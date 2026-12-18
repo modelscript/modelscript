@@ -23,7 +23,7 @@ import { ByteBuf, emitByte, emitBytes, emitI32, emitU32, newBuf } from "../stage
 
 function emitStrToData(dataBuf: usize, baseAddr: i32, ptr: usize, len: i32): i32 {
   if (ptr == 0 || len <= 0) return 0;
-  let b = changetype<ByteBuf>(dataBuf);
+  let b = dataBuf as ByteBuf;
   let addr = baseAddr + b.len;
   emitBytes(dataBuf, ptr, len);
   emitByte(dataBuf, 0);
@@ -33,8 +33,8 @@ function emitStrToData(dataBuf: usize, baseAddr: i32, ptr: usize, len: i32): i32
 @unsafe
 function emitSymNode(dataBuf: usize, baseAddr: i32, nodePtr: usize): i32 {
   if (nodePtr == 0) return 0;
-  let node = changetype<AstNode>(nodePtr);
-  let b = changetype<ByteBuf>(dataBuf);
+  let node = nodePtr as AstNode;
+  let b = dataBuf as ByteBuf;
   while ((b.len & 7) != 0) emitByte(dataBuf, 0);
   let myAddr = baseAddr + b.len;
   let startLen = b.len;
@@ -49,7 +49,7 @@ function emitSymNode(dataBuf: usize, baseAddr: i32, nodePtr: usize): i32 {
   let leftNodePtr = node.left;
   if (node.kind == NK_CALL) {
     if (node.left != 0) {
-      let callee = changetype<AstNode>(node.left);
+      let callee = node.left as AstNode;
       if (callee.namePtr != 0 && callee.nameLen > 0) {
         nameAddr = emitStrToData(dataBuf, baseAddr, callee.namePtr, callee.nameLen);
         node.nameLen = callee.nameLen;
@@ -64,7 +64,7 @@ function emitSymNode(dataBuf: usize, baseAddr: i32, nodePtr: usize): i32 {
   let rightAddr = emitSymNode(dataBuf, baseAddr, node.right);
   let nextAddr = emitSymNode(dataBuf, baseAddr, node.next);
 
-  let p = changetype<ByteBuf>(dataBuf).data + (startLen as usize);
+  let p = (dataBuf as ByteBuf).data + (startLen as usize);
   store<i32>(p + 0, node.kind);
   store<i32>(p + 4, node.op);
   store<i32>(p + 8, node.resolvedType);
@@ -81,12 +81,12 @@ function emitSymNode(dataBuf: usize, baseAddr: i32, nodePtr: usize): i32 {
 function countPropOverrides(recNode: usize): i32 {
   if (recNode == 0) return 0;
   let c = 0;
-  let ov = changetype<AstNode>(recNode).firstChild;
+  let ov = (recNode as AstNode).firstChild;
   while (ov != 0) {
-    let ovNode = changetype<AstNode>(ov);
+    let ovNode = ov as AstNode;
     if (ovNode.kind == NK_PROP) {
       c += 1;
-      if (ovNode.right != 0 && changetype<AstNode>(ovNode.right).kind == NK_RECORD_LIT) {
+      if (ovNode.right != 0 && (ovNode.right as AstNode).kind == NK_RECORD_LIT) {
         c += countPropOverrides(ovNode.right);
       }
     }
@@ -105,25 +105,25 @@ function emitPropOverrides(
   recNode: usize
 ): void {
   if (recNode == 0) return;
-  let ov = changetype<AstNode>(recNode).firstChild;
+  let ov = (recNode as AstNode).firstChild;
   while (ov != 0) {
-    let ovNode = changetype<AstNode>(ov);
+    let ovNode = ov as AstNode;
     if (ovNode.kind == NK_PROP) {
       let ovEntAddr = emitStrToData(dataBuf, 1024, prefixPtr, prefixLen);
       let ovNameAddr = emitStrToData(dataBuf, 1024, ovNode.namePtr, ovNode.nameLen);
       let ovVal: f64 = 0.0;
       if (ovNode.right != 0) {
-        let orv = changetype<AstNode>(ovNode.right);
+        let orv = ovNode.right as AstNode;
         if (orv.kind == NK_FLOAT) ovVal = orv.floatVal;
         else if (orv.kind == NK_INT) ovVal = orv.intVal as f64;
         else if (orv.kind == NK_UNARY && orv.op == TK_MINUS && orv.left != 0) {
-          let oinner = changetype<AstNode>(orv.left);
+          let oinner = orv.left as AstNode;
           if (oinner.kind == NK_FLOAT) ovVal = -oinner.floatVal;
           else if (oinner.kind == NK_INT) ovVal = -(oinner.intVal as f64);
         }
       }
       let pIdx = load<i32>(propIdxPtr);
-      let opPtr = changetype<ByteBuf>(dataBuf).data + ((propStart + pIdx * 32) as usize);
+      let opPtr = (dataBuf as ByteBuf).data + ((propStart + pIdx * 32) as usize);
       store<i32>(opPtr + 0, ovEntAddr);
       store<i32>(opPtr + 4, prefixLen);
       store<i32>(opPtr + 8, ovNameAddr);
@@ -133,7 +133,7 @@ function emitPropOverrides(
       store<f64>(opPtr + 24, ovVal);
       store<i32>(propIdxPtr, pIdx + 1);
 
-      if (ovNode.right != 0 && changetype<AstNode>(ovNode.right).kind == NK_RECORD_LIT) {
+      if (ovNode.right != 0 && (ovNode.right as AstNode).kind == NK_RECORD_LIT) {
         let subLen = prefixLen + 1 + ovNode.nameLen;
         let subBuf = alloc(subLen);
         let i = 0;
@@ -152,7 +152,7 @@ function countAnnList(annPtr: usize): i32 {
   let c = 0;
   let cur = annPtr;
   while (cur != 0) {
-    let an = changetype<AstNode>(cur);
+    let an = cur as AstNode;
     if (an.kind == NK_ANNOTATION) c += 1;
     cur = an.next;
   }
@@ -174,14 +174,14 @@ function emitAnnRecords(
 ): void {
   let cur = annList;
   while (cur != 0) {
-    let an = changetype<AstNode>(cur);
+    let an = cur as AstNode;
     if (an.kind == NK_ANNOTATION) {
       let entAddr = emitStrToData(dataBuf, 1024, entPtr, entLen);
       let tAddr = emitStrToData(dataBuf, 1024, targetPtr, targetLen);
       let aAddr = emitStrToData(dataBuf, 1024, an.namePtr, an.nameLen);
-      let argAddr = an.extLen > 0 ? emitStrToData(dataBuf, 1024, an.extPtr, an.extLen) : 0;
+      let argAddr = emitStrToData(dataBuf, 1024, an.extPtr, an.extLen) if an.extLen > 0 else 0;
       let aIdx = load<i32>(annIdxPtr);
-      let ap = changetype<ByteBuf>(dataBuf).data + ((annStart + aIdx * 48) as usize);
+      let ap = (dataBuf as ByteBuf).data + ((annStart + aIdx * 48) as usize);
       store<i32>(ap + 0, targetKind);
       store<i32>(ap + 4, targetIdx);
       store<i32>(ap + 8, entAddr);
@@ -193,7 +193,7 @@ function emitAnnRecords(
       store<i32>(ap + 32, argAddr);
       store<i32>(ap + 36, an.extLen);
       store<i32>(ap + 40, an.intVal);
-      store<i32>(ap + 44, an.intVal != 0 ? 1 : 0);
+      store<i32>(ap + 44, 1 if an.intVal != 0 else 0);
       store<i32>(annIdxPtr, aIdx + 1);
     }
     cur = an.next;
@@ -207,8 +207,8 @@ export function emitSymData(
   symCount: i32,
   outAddrs: usize
 ): void {
-  let prog = changetype<AstNode>(progPtr);
-  let db = changetype<ByteBuf>(dataBuf);
+  let prog = progPtr as AstNode;
+  let db = dataBuf as ByteBuf;
   while ((db.len & 7) != 0) emitByte(dataBuf, 0);
   let symPtrAddr = 1024 + db.len;
   let hdrStart = db.len;
@@ -222,15 +222,15 @@ export function emitSymData(
   let symIdx = 0;
   let cur = prog.firstChild;
   while (cur != 0) {
-    let decl = changetype<AstNode>(cur);
+    let decl = cur as AstNode;
     if (decl.kind == NK_ENTITY || decl.kind == NK_METACLASS) {
       annCount += countAnnList(decl.extra);
-      if (decl.left != 0 && changetype<AstNode>(decl.left).kind == NK_TYPE_NAMED) {
+      if (decl.left != 0 && (decl.left as AstNode).kind == NK_TYPE_NAMED) {
         annCount += 1; // extends entry
       }
       let ch = decl.firstChild;
       while (ch != 0) {
-        let blk = changetype<AstNode>(ch);
+        let blk = ch as AstNode;
         if (blk.kind == NK_SYM_BLOCK) {
           annCount += countAnnList(blk.extra);
           let entAddr = emitStrToData(dataBuf, 1024, decl.namePtr, decl.nameLen);
@@ -238,9 +238,9 @@ export function emitSymData(
           let firstExprAddr = emitSymNode(dataBuf, 1024, blk.firstChild);
           let exprCount = 0;
           let ex = blk.firstChild;
-          while (ex != 0) { exprCount += 1; ex = changetype<AstNode>(ex).next; }
+          while (ex != 0) { exprCount += 1; ex = (ex as AstNode).next; }
 
-          let hp = changetype<ByteBuf>(dataBuf).data + ((hdrStart + symIdx * 24) as usize);
+          let hp = (dataBuf as ByteBuf).data + ((hdrStart + symIdx * 24) as usize);
           store<i32>(hp + 0, entAddr);
           store<i32>(hp + 4, decl.nameLen);
           store<i32>(hp + 8, blkAddr);
@@ -251,7 +251,7 @@ export function emitSymData(
         } else if (blk.kind == NK_PROP) {
           annCount += countAnnList(blk.extra);
           propCount += 1;
-          if (blk.right != 0 && changetype<AstNode>(blk.right).kind == NK_RECORD_LIT) {
+          if (blk.right != 0 && (blk.right as AstNode).kind == NK_RECORD_LIT) {
             propCount += countPropOverrides(blk.right);
           }
         }
@@ -262,9 +262,9 @@ export function emitSymData(
   }
 
   if (propCount > 0) {
-    while ((changetype<ByteBuf>(dataBuf).len & 7) != 0) emitByte(dataBuf, 0);
-    propPtrAddr = 1024 + changetype<ByteBuf>(dataBuf).len;
-    let propStart = changetype<ByteBuf>(dataBuf).len;
+    while (((dataBuf as ByteBuf).len & 7) != 0) emitByte(dataBuf, 0);
+    propPtrAddr = 1024 + (dataBuf as ByteBuf).len;
+    let propStart = (dataBuf as ByteBuf).len;
     let pi = 0;
     while (pi < propCount * 32) { emitByte(dataBuf, 0); pi += 1; }
 
@@ -272,18 +272,18 @@ export function emitSymData(
     store<i32>(propIdxBox, 0);
     cur = prog.firstChild;
     while (cur != 0) {
-      let decl = changetype<AstNode>(cur);
+      let decl = cur as AstNode;
       if (decl.kind == NK_ENTITY || decl.kind == NK_METACLASS) {
         let ch = decl.firstChild;
         while (ch != 0) {
-          let prop = changetype<AstNode>(ch);
+          let prop = ch as AstNode;
           if (prop.kind == NK_PROP) {
             let entAddr = emitStrToData(dataBuf, 1024, decl.namePtr, decl.nameLen);
             let pNameAddr = emitStrToData(dataBuf, 1024, prop.namePtr, prop.nameLen);
             let tNameAddr = 0;
             let tNameLen = 0;
             if (prop.typeNode != 0) {
-              let tn = changetype<AstNode>(prop.typeNode);
+              let tn = prop.typeNode as AstNode;
               if (tn.kind == NK_TYPE_NAMED || tn.kind == NK_IDENT) {
                 tNameAddr = emitStrToData(dataBuf, 1024, tn.namePtr, tn.nameLen);
                 tNameLen = tn.nameLen;
@@ -291,17 +291,17 @@ export function emitSymData(
             }
             let defVal: f64 = 0.0;
             if (prop.right != 0) {
-              let rv = changetype<AstNode>(prop.right);
+              let rv = prop.right as AstNode;
               if (rv.kind == NK_FLOAT) defVal = rv.floatVal;
               else if (rv.kind == NK_INT) defVal = rv.intVal as f64;
               else if (rv.kind == NK_UNARY && rv.op == TK_MINUS && rv.left != 0) {
-                let inner = changetype<AstNode>(rv.left);
+                let inner = rv.left as AstNode;
                 if (inner.kind == NK_FLOAT) defVal = -inner.floatVal;
                 else if (inner.kind == NK_INT) defVal = -(inner.intVal as f64);
               }
             }
             let propIdx = load<i32>(propIdxBox);
-            let pp = changetype<ByteBuf>(dataBuf).data + ((propStart + propIdx * 32) as usize);
+            let pp = (dataBuf as ByteBuf).data + ((propStart + propIdx * 32) as usize);
             store<i32>(pp + 0, entAddr);
             store<i32>(pp + 4, decl.nameLen);
             store<i32>(pp + 8, pNameAddr);
@@ -311,7 +311,7 @@ export function emitSymData(
             store<f64>(pp + 24, defVal);
             store<i32>(propIdxBox, propIdx + 1);
 
-            if (prop.right != 0 && changetype<AstNode>(prop.right).kind == NK_RECORD_LIT) {
+            if (prop.right != 0 && (prop.right as AstNode).kind == NK_RECORD_LIT) {
               let ovEntLen = decl.nameLen + 1 + prop.nameLen;
               let ovEntBuf = alloc(ovEntLen);
               let oi = 0;
@@ -336,9 +336,9 @@ export function emitSymData(
   }
 
   if (annCount > 0) {
-    while ((changetype<ByteBuf>(dataBuf).len & 7) != 0) emitByte(dataBuf, 0);
-    annPtrAddr = 1024 + changetype<ByteBuf>(dataBuf).len;
-    let annStart = changetype<ByteBuf>(dataBuf).len;
+    while (((dataBuf as ByteBuf).len & 7) != 0) emitByte(dataBuf, 0);
+    annPtrAddr = 1024 + (dataBuf as ByteBuf).len;
+    let annStart = (dataBuf as ByteBuf).len;
     let ai = 0;
     while (ai < annCount * 48) { emitByte(dataBuf, 0); ai += 1; }
 
@@ -348,17 +348,17 @@ export function emitSymData(
     let pIdx = 0;
     cur = prog.firstChild;
     while (cur != 0) {
-      let decl = changetype<AstNode>(cur);
+      let decl = cur as AstNode;
       if (decl.kind == NK_ENTITY || decl.kind == NK_METACLASS) {
         emitAnnRecords(dataBuf, annStart, annIdxBox, 1, -1, decl.namePtr, decl.nameLen, decl.namePtr, decl.nameLen, decl.extra);
-        if (decl.left != 0 && changetype<AstNode>(decl.left).kind == NK_TYPE_NAMED) {
-          let baseTy = changetype<AstNode>(decl.left);
+        if (decl.left != 0 && (decl.left as AstNode).kind == NK_TYPE_NAMED) {
+          let baseTy = decl.left as AstNode;
           let entAddr = emitStrToData(dataBuf, 1024, decl.namePtr, decl.nameLen);
           let bAddr = emitStrToData(dataBuf, 1024, baseTy.namePtr, baseTy.nameLen);
           let extStr = "extends" as usize;
           let eStrAddr = emitStrToData(dataBuf, 1024, extStr, 7);
           let aIdx = load<i32>(annIdxBox);
-          let ap = changetype<ByteBuf>(dataBuf).data + ((annStart + aIdx * 48) as usize);
+          let ap = (dataBuf as ByteBuf).data + ((annStart + aIdx * 48) as usize);
           store<i32>(ap + 0, 4);
           store<i32>(ap + 4, -1);
           store<i32>(ap + 8, entAddr);
@@ -375,14 +375,14 @@ export function emitSymData(
         }
         let ch = decl.firstChild;
         while (ch != 0) {
-          let mem = changetype<AstNode>(ch);
+          let mem = ch as AstNode;
           if (mem.kind == NK_SYM_BLOCK) {
             emitAnnRecords(dataBuf, annStart, annIdxBox, 3, sIdx, decl.namePtr, decl.nameLen, mem.namePtr, mem.nameLen, mem.extra);
             sIdx += 1;
           } else if (mem.kind == NK_PROP) {
             emitAnnRecords(dataBuf, annStart, annIdxBox, 2, pIdx, decl.namePtr, decl.nameLen, mem.namePtr, mem.nameLen, mem.extra);
             pIdx += 1;
-            if (mem.right != 0 && changetype<AstNode>(mem.right).kind == NK_RECORD_LIT) {
+            if (mem.right != 0 && (mem.right as AstNode).kind == NK_RECORD_LIT) {
               pIdx += countPropOverrides(mem.right);
             }
           }
@@ -413,7 +413,7 @@ export function emitWasmSymGetters(
   emitU32(b1, 0);
   emitByte(b1, 0x41); emitI32(b1, symPtrAddr);
   emitByte(b1, 0x0b);
-  let buf1 = changetype<ByteBuf>(b1);
+  let buf1 = b1 as ByteBuf;
   emitU32(codeSec, buf1.len);
   emitBytes(codeSec, buf1.data, buf1.len);
 
@@ -421,7 +421,7 @@ export function emitWasmSymGetters(
   emitU32(b2, 0);
   emitByte(b2, 0x41); emitI32(b2, symCount);
   emitByte(b2, 0x0b);
-  let buf2 = changetype<ByteBuf>(b2);
+  let buf2 = b2 as ByteBuf;
   emitU32(codeSec, buf2.len);
   emitBytes(codeSec, buf2.data, buf2.len);
 
@@ -429,7 +429,7 @@ export function emitWasmSymGetters(
   emitU32(b3, 0);
   emitByte(b3, 0x41); emitI32(b3, propPtrAddr);
   emitByte(b3, 0x0b);
-  let buf3 = changetype<ByteBuf>(b3);
+  let buf3 = b3 as ByteBuf;
   emitU32(codeSec, buf3.len);
   emitBytes(codeSec, buf3.data, buf3.len);
 
@@ -437,7 +437,7 @@ export function emitWasmSymGetters(
   emitU32(b4, 0);
   emitByte(b4, 0x41); emitI32(b4, propCount);
   emitByte(b4, 0x0b);
-  let buf4 = changetype<ByteBuf>(b4);
+  let buf4 = b4 as ByteBuf;
   emitU32(codeSec, buf4.len);
   emitBytes(codeSec, buf4.data, buf4.len);
 
@@ -445,7 +445,7 @@ export function emitWasmSymGetters(
   emitU32(b5, 0);
   emitByte(b5, 0x41); emitI32(b5, annPtrAddr);
   emitByte(b5, 0x0b);
-  let buf5 = changetype<ByteBuf>(b5);
+  let buf5 = b5 as ByteBuf;
   emitU32(codeSec, buf5.len);
   emitBytes(codeSec, buf5.data, buf5.len);
 
@@ -453,7 +453,7 @@ export function emitWasmSymGetters(
   emitU32(b6, 0);
   emitByte(b6, 0x41); emitI32(b6, annCount);
   emitByte(b6, 0x0b);
-  let buf6 = changetype<ByteBuf>(b6);
+  let buf6 = b6 as ByteBuf;
   emitU32(codeSec, buf6.len);
   emitBytes(codeSec, buf6.data, buf6.len);
 }

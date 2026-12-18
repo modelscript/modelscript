@@ -2,7 +2,7 @@
 // ISO-10303-21 STEP AP214/AP242 Serializer, Summary Parser, & 3D Assembly Mate Solver.
 
 import { stdScratchAlloc, scratchMark, scratchReset } from "../alloc/arena";
-import { floorF64 } from "../math/ad-dual-unboxed";
+import { floorF64 } from "../math/ad/dual-unboxed";
 import { fabs, fmax, fmin, sqrtF64 } from "../math/elementary";
 import { StdBuf as Buf, stdBufByte, stdBufI32 } from "../text/buf";
 import { TriMesh } from "./csg";
@@ -97,17 +97,17 @@ function emitStepF64(outPtr: usize, val: f64): void {
   let fScaled: i32 = floorF64((rounded - (intP as f64)) * 1000000.0) as i32;
   if (fScaled < 0) fScaled = 0;
   if (fScaled > 999999) fScaled = 999999;
-  if (intP == (0 as i64)) {
+  if (intP == (0i64)) {
     stdBufByte(outPtr, 48);
   } else {
     let mark: usize = scratchMark();
     let tmp: ptr<u8> = stdScratchAlloc(24) as ptr<u8>;
     let k: i32 = 0;
     let n: i64 = intP;
-    while (n > (0 as i64)) {
-      tmp[k] = (48 + ((n % (10 as i64)) as i32)) as u8;
+    while (n > (0i64)) {
+      tmp[k] = (48 + ((n % (10i64)) as i32)) as u8;
       k += 1;
-      n = n / (10 as i64);
+      n = n / (10i64);
     }
     while (k > 0) {
       k -= 1;
@@ -190,8 +190,8 @@ function emitStepDir(outPtr: usize, eid: i32, x: f64, y: f64, z: f64): void {
 @unsafe
 function computeOrthoDir(nx: f64, ny: f64, nz: f64, outR: ptr<f64>): void {
   let ax: f64 = fabs(nx);
-  let rx: f64 = ax < 0.9 ? 1.0 : 0.0;
-  let ry: f64 = ax < 0.9 ? 0.0 : 1.0;
+  let rx: f64 = 1.0 if ax < 0.9 else 0.0;
+  let ry: f64 = 0.0 if ax < 0.9 else 1.0;
   let rz: f64 = 0.0;
   // R = normalize(ref x N)
   let cx: f64 = ry * nz - rz * ny;
@@ -211,14 +211,14 @@ function computeOrthoDir(nx: f64, ny: f64, nz: f64, outR: ptr<f64>): void {
 }
 
 @unsafe
-export fn stepExportMesh(
+export function stepExportMesh(
   meshPtr: usize,
   productNamePtr: usize,
   productNameLen: i32,
   out: ptr<Buf>
 ): i32 {
   if (meshPtr == 0 || (out as usize) == 0) return -1;
-  let m: TriMesh = changetype<TriMesh>(meshPtr);
+  let m: TriMesh = (meshPtr as TriMesh);
   let outPtr: usize = out as usize;
 
   emitStepHeaderAndBoilerplate(outPtr, productNamePtr, productNameLen, 10);
@@ -231,7 +231,7 @@ export fn stepExportMesh(
   }
 
   let mark: usize = scratchMark();
-  let faceIds: ptr<i32> = stdScratchAlloc((m.triCount > 0 ? m.triCount : 1) * 4) as ptr<i32>;
+  let faceIds: ptr<i32> = stdScratchAlloc((m.triCount if m.triCount > 0 else 1) * 4) as ptr<i32>;
   let orthoTmp: ptr<f64> = stdScratchAlloc(24) as ptr<f64>;
 
   for (let t: i32 = 0; t < m.triCount; t += 1) {
@@ -359,7 +359,7 @@ function emitBoxFace(
     stdBufByte(outPtr, 35); stdBufI32(outPtr, oArr[k]);
     emitCStr(outPtr, "=ORIENTED_EDGE('',*,*,#" as ptr<u8>);
     stdBufI32(outPtr, eArr[k]);
-    emitCStr(outPtr, sArr[k] != 0 ? ",.T.);\n" as ptr<u8> : ",.F.);\n" as ptr<u8>);
+    emitCStr(outPtr, ",.T.);\n" as ptr<u8> if sArr[k] != 0 else ",.F.);\n" as ptr<u8>);
   }
 
   stdBufByte(outPtr, 35); stdBufI32(outPtr, loopId);
@@ -412,7 +412,7 @@ function emitBoxEdge(
 }
 
 @unsafe
-export fn stepExportBoxSolid(
+export function stepExportBoxSolid(
   namePtr: usize,
   nameLen: i32,
   lx: f64,
@@ -587,15 +587,15 @@ function parseStepF64(buf: usize, len: i32, posPtr: ptr<i32>): f64 {
         pow10 = pow10 * 10.0;
         exp -= 1;
       }
-      val = eNeg ? (val / pow10) : (val * pow10);
+      val = (val / pow10) if eNeg else (val * pow10);
     }
   }
   posPtr[0] = i;
-  return neg ? -val : val;
+  return -val if neg else val;
 }
 
 @unsafe
-export fn stepParseSummary(
+export function stepParseSummary(
   stepPtr: usize,
   stepLen: i32,
   outPoints: ptr<i32>,
@@ -806,19 +806,19 @@ function evalMates(
     let b: i32 = partB[m];
     if (a < 0 || a >= partCount || b < 0 || b >= partCount || a == b) continue;
 
-    let ax: i32 = a > 0 ? (a - 1) * 3 : -1;
-    let ay: i32 = ax >= 0 ? ax + 1 : -1;
-    let az: i32 = ax >= 0 ? ax + 2 : -1;
-    let bx: i32 = b > 0 ? (b - 1) * 3 : -1;
-    let by: i32 = bx >= 0 ? bx + 1 : -1;
-    let bz: i32 = bx >= 0 ? bx + 2 : -1;
+    let ax: i32 = (a - 1) * 3 if a > 0 else -1;
+    let ay: i32 = ax + 1 if ax >= 0 else -1;
+    let az: i32 = ax + 2 if ax >= 0 else -1;
+    let bx: i32 = (b - 1) * 3 if b > 0 else -1;
+    let by: i32 = bx + 1 if bx >= 0 else -1;
+    let bz: i32 = bx + 2 if bx >= 0 else -1;
 
     let ox: f64 = offX[m];
     let oy: f64 = offY[m];
     let oz: f64 = offZ[m];
     let mk: i32 = kind[m];
 
-    match (mk) {
+    switch (mk) {
       0 => {
         // MateKind.Coincident
         let rx: f64 = (tx[b] - tx[a]) - ox;
@@ -887,7 +887,7 @@ function evalMates(
   return 0.5 * sumSq;
 }
 
-export fn assemblyMatesSolve(
+export function assemblyMatesSolve(
   partCount: i32,
   tx: ptr<f64>,
   ty: ptr<f64>,
@@ -913,7 +913,7 @@ export fn assemblyMatesSolve(
 
   if (n <= 0) {
     evalMates(partCount, tx, ty, tz, mateCount, kind, partA, partB, offX, offY, offZ, 0, false, 0 as ptr<f64>, 0 as ptr<f64>, cols, vals, maxAbsBox);
-    let ok: i32 = maxAbsBox[0] <= 1.0e-6 ? 1 : 0;
+    let ok: i32 = 1 if maxAbsBox[0] <= 1.0e-6 else 0;
     scratchReset(mark);
     return ok;
   }

@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Precedence- and associativity-aware GLR ambiguity & deferred-node disambiguation
+// Ported from packages/dsl/src/codegen/runtime/parser/loop/{loop-deferred,loop-glr,loop-tree}.ts
+import { scratchAlloc } from "@modelscript/std/mem/arena";
+import { CST_ERROR, CstArena, CstNode } from "./cst";
+
+export enum Associativity {
+  None = 0,
+  Left = 1,
+  Right = 2,
+  NonAssoc = 3,
+}
+
+struct GlrPrecedenceRule {
+  ruleId: i32;
+  prec: i32;
+  assoc: i32;
+  isFragile: i32;
+}
+
+class GlrPrecedenceTable {
+  entriesPtr: usize;
+  count: i32;
+  cap: i32;
+}
+
+// Structural view matching GlrStack in recovery.ms to avoid cyclic imports.
+class GlrStackHeader {
+  statesPtr: usize;
+  nodesPtr: usize;
+  depth: i32;
+  cap: i32;
+  next: GlrStackHeader?;
+  reduceCount: i32;
+}
+
+let activePrecTblPtr: usize = 0;
+
+export function glrActivePrecTable(): usize {
+  return activePrecTblPtr;
+}
+
+function findPrecRule(precTblPtr: usize, ruleId: i32): usize {
+  if (precTblPtr == 0) return 0;
+  let t = precTblPtr as GlrPrecedenceTable;
+  for (let i = 0; i < t.count; i++) {
+    let rp = t.entriesPtr + ((i * sizeof(GlrPrecedenceRule)) as usize);
+    if ((rp as GlrPrecedenceRule).ruleId == ruleId) return rp;
+  }
+  return 0;
+}
+
+// Returns < 0 if ruleA is preferred, > 0 if ruleB is preferred, 0 if tied.
+function glrPickByPrec(precTblPtr: usize, ruleA: i32, ruleB: i32): i32 {
+  if (ruleA == ruleB) return 0;
+  let rpA = findPrecRule(precTblPtr, ruleA);
+  let rpB = findPrecRule(precTblPtr, ruleB);
+  if (rpA == 0 || rpB == 0) return 0;
+  let precA = (rpA as GlrPrecedenceRule).prec;
+  let precB = (rpB as GlrPrecedenceRule).prec;
+  if (precA != precB) return -1 if precA > precB else 1;
+
+  let fragA = (rpA as GlrPrecedenceRule).isFragile if rpA != 0 else 0;
+  let fragB = (rpB as GlrPrecedenceRule).isFragile if rpB != 0 else 0;
+  if (fragA != fragB) return -1 if fragA < fragB else 1;
+
+  let assocA = (rpA as GlrPrecedenceRule).assoc if rpA != 0 else Associativity.None;
+  let assocB = (rpB as GlrPrecedenceRule).assoc if rpB != 0 else Associativity.None;
+  if (assocA == Associativity.Left && assocB != Associativity.Left) return -1;
+  if (assocB == Associativity.Left && assocA != Associativity.Left) return 1;
+  if (assocA == Associativity.Right && assocB != Associativity.Right) return 1;
+  if (assocB == Associativity.Right && assocA != Associativity.Right) return -1;
+  return 0;
+}
+
+function countSubtreeErrors(arena: CstArena, rootId: i32, maxVisit: i32): i32 {
+  if ((arena as usize) == 0 || rootId < 0) return 0;
+  let stack = scratchAlloc(maxVisit * 4) as i32*;
+  let sp = 0;
+  stack[sp] = rootId;
+  sp += 1;
+  let errs = 0;
+  let visited = 0;
+  while (sp > 0 && visited < maxVisit) {
+    sp -= 1;
+    visited += 1;
+    let nid = stack[sp];
+    let n = arena.nodePtr(nid) as CstNode;
+    if (n.kind == CST_ERROR) errs += 1;
+    let c = n.firstChild;
+    while (c >= 0 && sp < maxVisit) {
+      stack[sp] = c;
+      sp += 1;
+      c = (arena.nodePtr(c) as CstNode).nextSibling;
+    }
+  }
+  return errs;
+}
+
+export function glrIsPreferredSubtree(
+  arena: CstArena,
+  nodeA: i32,
+  nodeB: i32,
+  reduceCountA: i32,
+  reduceCountB: i32,
+  precTblPtr: usize
+): bool {
+  if (nodeA >= 0 && nodeB < 0) return true;
+  if (nodeA < 0 && nodeB >= 0) return false;
+
+  if ((arena as usize) != 0 && nodeA >= 0 && nodeB >= 0) {
+    let nA = arena.nodePtr(nodeA) as CstNode;
+    let nB = arena.nodePtr(nodeB) as CstNode;
+
+    let isErrA = nA.kind == CST_ERROR;
+    let isErrB = nB.kind == CST_ERROR;
+    if (isErrA != isErrB) return !isErrA;
+
+    let errsA = countSubtreeErrors(arena, nodeA, 256);
+    let errsB = countSubtreeErrors(arena, nodeB, 256);
+    if (errsA != errsB) return errsA < errsB;
+
+    if (precTblPtr != 0) {
+      let cmp = glrPickByPrec(precTblPtr, nA.kind, nB.kind);
+      if (cmp != 0) return cmp < 0;
+    }
+
+    if (reduceCountA != reduceCountB) return reduceCountA < reduceCountB;
+
+    let chA = arena.childCount(nodeA);
+    let chB = arena.childCount(nodeB);
+    if (chA != chB) return chA < chB;
+
+    let spanA = nA.end - nA.start;
+    let spanB = nB.end - nB.start;
+    if (spanA != spanB) return spanA > spanB;
+  }
+
+  return reduceCountA < reduceCountB;
+}
+
+function stackTopNode(s: GlrStackHeader): i32 {
+  if (s.depth <= 0) return -1;
+  return (s.nodesPtr as i32*)[s.depth - 1];
+}
+
+function glrPruneStacksByPrecNodes(
+  arena: CstArena,
+  head: GlrStackHeader?,
+  maxStacks: i32,
+  precTblPtr: usize
+): GlrStackHeader? {
+  if (head == null || maxStacks <= 0) return head;
+  let total = 0;
+  let cur: GlrStackHeader? = head;
+  while (cur != null) {
+    total += 1;
+    cur = cur.next;
+  }
+  if (total <= maxStacks) return head;
+
+  let arr = scratchAlloc(total * 8) as usize*;
+  cur = head;
+  let idx = 0;
+  while (cur != null) {
+    let nxt = cur.next;
+    cur.next = null;
+    arr[idx] = cur as usize;
+    idx += 1;
+    cur = nxt;
+  }
+
+  // Selection-rank top `maxStacks` preferred stacks in place.
+  for (let i = 0; i < maxStacks; i++) {
+    let bestIdx = i;
+    for (let j = i + 1; j < total; j++) {
+      let sBest = arr[bestIdx] as GlrStackHeader;
+      let sCand = arr[j] as GlrStackHeader;
+      let nBest = stackTopNode(sBest);
+      let nCand = stackTopNode(sCand);
+      if (glrIsPreferredSubtree(arena, nCand, nBest, sCand.reduceCount, sBest.reduceCount, precTblPtr)) {
+        bestIdx = j;
+      }
+    }
+    if (bestIdx != i) {
+      let tmp = arr[i];
+      arr[i] = arr[bestIdx];
+      arr[bestIdx] = tmp;
+    }
+  }
+
+  let outHead: GlrStackHeader? = null;
+  let i = maxStacks - 1;
+  while (i >= 0) {
+    let sp = arr[i] as GlrStackHeader;
+    sp.next = outHead;
+    outHead = sp;
+    i -= 1;
+  }
+  return outHead;
+}
+
+// Keep `usize` boundary signature for `parse/recovery.ms` while typing internal stack nodes.
+export function glrPruneStacksByPrec(
+  arena: CstArena,
+  headPtr: usize,
+  maxStacks: i32,
+  precTblPtr: usize
+): usize {
+  let head = (headPtr as GlrStackHeader) if headPtr != 0 else null;
+  let res = glrPruneStacksByPrecNodes(arena, head, maxStacks, precTblPtr);
+  return (res as usize) if res != null else 0;
+}
+
+
+export function glrIsPassThroughPrecRule(ruleId: i32): bool {
+  if (activePrecTblPtr == 0) return false;
+  let pt = activePrecTblPtr as GlrPrecedenceTable;
+  let i = 0;
+  while (i < pt.count) {
+    let e = (pt.entriesPtr + ((i * sizeof(GlrPrecedenceRule)) as usize)) as GlrPrecedenceRule;
+    if (e.ruleId == ruleId) return (e.prec >= 3 && e.prec <= 9) || (e.prec >= 11 && e.prec <= 14);
+    i += 1;
+  }
+  return false;
+}

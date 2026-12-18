@@ -24,7 +24,7 @@ export struct Mos6502Target {
 
 export function mos6502TargetNewDefault(): usize {
   let ptr: usize = alloc(sizeof(Mos6502Target));
-  let t: Mos6502Target = changetype<Mos6502Target>(ptr);
+  let t: Mos6502Target = ptr as Mos6502Target;
   t.preset = MOS_PRESET_SIM;
   t.org = 0x0200;
   t.ramBase = 0x0200;
@@ -40,7 +40,7 @@ export function mos6502TargetNewDefault(): usize {
 }
 
 export function mos6502TargetApplyPreset(tPtr: usize, namePtr: usize, nameLen: i32): bool {
-  let t: Mos6502Target = changetype<Mos6502Target>(tPtr);
+  let t: Mos6502Target = tPtr as Mos6502Target;
   if (nameLen == 8 && sliceEq(namePtr, nameLen, "6502-sim" as ptr<u8> as usize, 8)) {
     t.preset = MOS_PRESET_SIM;
     t.org = 0x0200;
@@ -97,7 +97,7 @@ export function mos6502TargetApplyPreset(tPtr: usize, namePtr: usize, nameLen: i
 }
 
 export function mos6502TargetParseFlag(tPtr: usize, argBuf: usize, al: i32): bool {
-  let t: Mos6502Target = changetype<Mos6502Target>(tPtr);
+  let t: Mos6502Target = tPtr as Mos6502Target;
   if (hasPrefix(argBuf, al, "--target=" as ptr<u8>, 9)) {
     return mos6502TargetApplyPreset(tPtr, argBuf + 9, al - 9);
   }

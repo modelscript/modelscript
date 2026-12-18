@@ -7,13 +7,13 @@ import { moFlattenClass } from "../languages/modelica/flattener/flattener";
 import { MO_ARRAY_SCALARIZE } from "../languages/modelica/flattener/state";
 import { testFinish, testNew, testRun } from "../std/test/assert";
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
-export fn test_package_alias(): i32 {
+export function test_package_alias(): i32 {
   let moPtr: usize = "
     package Units
       package SI
@@ -39,7 +39,7 @@ export fn test_package_alias(): i32 {
   return 0;
 }
 
-export fn test_conditional_component(): i32 {
+export function test_conditional_component(): i32 {
   let moPtr: usize = "
     model CondTest
       parameter Boolean useOpt = false;
@@ -61,7 +61,7 @@ export fn test_conditional_component(): i32 {
   return 0;
 }
 
-export fn test_enumeration(): i32 {
+export function test_enumeration(): i32 {
   let moPtr: usize = "
     model EnumTest
       type Mode = enumeration(Off, On, Fault);
@@ -81,7 +81,7 @@ export fn test_enumeration(): i32 {
   return 0;
 }
 
-export fn test_expandable_bus(): i32 {
+export function test_expandable_bus(): i32 {
   let moPtr: usize = "
     expandable connector Bus
     end Bus;
@@ -104,7 +104,7 @@ export fn test_expandable_bus(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let t: usize = testNew("modelica-msl-features" as usize, 21);
   testRun(t, test_package_alias(), "package_alias" as usize, 13);
   testRun(t, test_conditional_component(), "conditional_component" as usize, 21);

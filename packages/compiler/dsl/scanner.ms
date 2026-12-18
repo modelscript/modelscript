@@ -15,7 +15,7 @@ export struct IndentScanner {
 
 export function indentScannerNew(): usize {
   let sp: usize = alloc(sizeof(IndentScanner));
-  let sc: IndentScanner = changetype<IndentScanner>(sp);
+  let sc: IndentScanner = sp as IndentScanner;
   sc.cap = 128;
   sc.stackPtr = alloc(sc.cap * 4);
   let st: ptr<i32> = sc.stackPtr as ptr<i32>;
@@ -67,7 +67,7 @@ export function indentScanSource(
 ): i32 {
   if (srcPtr == 0 || srcLen < 0 || maxToks <= 0) return 0;
   let scPtr: usize = indentScannerNew();
-  let sc: IndentScanner = changetype<IndentScanner>(scPtr);
+  let sc: IndentScanner = scPtr as IndentScanner;
   let st: ptr<i32> = sc.stackPtr as ptr<i32>;
   let src: ptr<u8> = srcPtr as ptr<u8>;
   let countPtr: ptr<i32> = alloc(8) as ptr<i32>;

@@ -7,13 +7,13 @@ import { alloc } from "../stage0/arena";
 import { atanF64, cosF64, expF64, logF64, sigmoidF64, sinF64, sqrtF64, tanhF64 } from "../std/math/elementary";
 
 @autodiff
-fn poly(x: f64, y: f64): f64 {
+function poly(x: f64, y: f64): f64 {
   let z: f64 = x * x + y * 3.0;
   return z / y;
 }
 
 @autodiff
-fn loopPow(x: f64, n: i32): f64 {
+function loopPow(x: f64, n: i32): f64 {
   let acc: f64 = 1.0;
   for (let i: i32 = 0; i < n; i += 1) {
     acc = acc * x;
@@ -22,7 +22,7 @@ fn loopPow(x: f64, n: i32): f64 {
 }
 
 @autodiff
-fn branchFn(x: f64): f64 {
+function branchFn(x: f64): f64 {
   if (x > 0.0) {
     return x * x;
   } else {
@@ -31,32 +31,32 @@ fn branchFn(x: f64): f64 {
 }
 
 @autodiff
-fn transFn(x: f64, y: f64): f64 {
+function transFn(x: f64, y: f64): f64 {
   return sinF64(x) * cosF64(y) + expF64(x - y) + logF64(y) + sqrtF64(x * x + 1.0) + tanhF64(x) + sigmoidF64(x) + atanF64(y);
 }
 
 @autodiff
-fn compFn(x: f64, y: f64): f64 {
+function compFn(x: f64, y: f64): f64 {
   let z: f64 = x;
   z += y * x;
   return z;
 }
 
 @autodiff
-fn nestedFn(x: f64, y: f64): f64 {
+function nestedFn(x: f64, y: f64): f64 {
   let p: f64 = poly(x, y);
   return p * p + x;
 }
 
 @autodiff
-fn reassignFn(x: f64, y: f64): f64 {
+function reassignFn(x: f64, y: f64): f64 {
   let z: f64 = x + y;
   z = z * x;
   return z;
 }
 
 @autodiff
-fn vecEnergy(x: ptr<f64>, n: i32): f64 {
+function vecEnergy(x: ptr<f64>, n: i32): f64 {
   let acc: f64 = 0.0;
   for (let i: i32 = 0; i < n; i += 1) {
     let xi: f64 = x[i];
@@ -66,21 +66,21 @@ fn vecEnergy(x: ptr<f64>, n: i32): f64 {
 }
 
 @autodiff
-fn odeRhs(y: ptr<f64>, p: ptr<f64>, dy: ptr<f64>): void {
+function odeRhs(y: ptr<f64>, p: ptr<f64>, dy: ptr<f64>): void {
   dy[0] = -p[0] * y[0] + p[1] * y[1];
   dy[1] = p[0] * y[0] - p[1] * y[1];
 }
 
 @autodiff
-fn vecQuad(x: ptr<f64>): f64 {
+function vecQuad(x: ptr<f64>): f64 {
   return x[0] * x[0] + 3.0 * x[0] * x[1] + 2.0 * x[1] * x[1];
 }
 
-fn fabs(x: f64): f64 {
-  return x < 0.0 ? -x : x;
+function fabs(x: f64): f64 {
+  return -x if x < 0.0 else x;
 }
 
-export fn runAutodiffTest(): i32 {
+export function runAutodiffTest(): i32 {
   // d/dx (x^2 + 3y)/y = 2x/y; at (3, 2) -> 3.0
   let d1: f64 = poly__jvp(3.0, 2.0, 1.0, 0.0);
   if (fabs(d1 - 3.0) > 1.0e-12) return -1;

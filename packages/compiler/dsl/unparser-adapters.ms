@@ -115,7 +115,7 @@ export function unparseXmlElement(
   outBuf: usize
 ): i32 {
   if (outBuf == 0 || tagPtr == 0 || tagLen <= 0) return 0;
-  let q: i32 = quoteCh == 39 ? 39 : 34;
+  let q: i32 = 39 if quoteCh == 39 else 34;
   bufByte(outBuf, 60);
   bufBytes(outBuf, tagPtr as ptr<u8>, tagLen);
   for (let i: i32 = 0; i < attrCount; i++) {

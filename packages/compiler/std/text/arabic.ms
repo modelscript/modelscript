@@ -148,8 +148,8 @@ export function arabicShapeAndReorder(
   let idx: i32 = 0;
   while (idx < inCount && outCount < maxOut) {
     let cur: i32 = load<i32>(scratchBuf + ((idx * 4) as usize));
-    let prev: i32 = idx > 0 ? load<i32>(scratchBuf + (((idx - 1) * 4) as usize)) : 0;
-    let next: i32 = idx + 1 < inCount ? load<i32>(scratchBuf + (((idx + 1) * 4) as usize)) : 0;
+    let prev: i32 = load<i32>(scratchBuf + (((idx - 1) * 4) as usize)) if idx > 0 else 0;
+    let next: i32 = load<i32>(scratchBuf + (((idx + 1) * 4) as usize)) if idx + 1 < inCount else 0;
     let prevConn: bool = arabicConnectsNext(prev);
 
     // Lam-Alif ligature (ل + ا/أ/إ/آ)
@@ -158,7 +158,7 @@ export function arabicShapeAndReorder(
       if (next == 0x0622) ligBase = 0xFEF5;
       else if (next == 0x0623) ligBase = 0xFEF7;
       else if (next == 0x0625) ligBase = 0xFEF9;
-      let shaped: i32 = ligBase + (prevConn ? 1 : 0);
+      let shaped: i32 = ligBase + (1 if prevConn else 0);
       store<i32>(outRunes + ((outCount * 4) as usize), shaped);
       outCount += 1;
       idx += 2;

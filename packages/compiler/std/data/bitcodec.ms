@@ -9,9 +9,9 @@ export struct BitStream {
 }
 
 @unsafe
-export fn bitStreamNew(bufPtr: usize, byteLen: i32): usize {
+export function bitStreamNew(bufPtr: usize, byteLen: i32): usize {
   let sPtr: usize = stdAlloc(sizeof(BitStream) as i32);
-  let s: BitStream = changetype<BitStream>(sPtr);
+  let s: BitStream = (sPtr as BitStream);
   s.bufPtr = bufPtr;
   s.byteLen = byteLen;
   s.bitPos = 0;
@@ -19,8 +19,8 @@ export fn bitStreamNew(bufPtr: usize, byteLen: i32): usize {
 }
 
 @unsafe
-export fn bitWriteBe(sPtr: usize, val: u32, nBits: i32): void {
-  let s: BitStream = changetype<BitStream>(sPtr);
+export function bitWriteBe(sPtr: usize, val: u32, nBits: i32): void {
+  let s: BitStream = (sPtr as BitStream);
   let i: i32 = nBits - 1;
   while (i >= 0) {
     let byteIdx: i32 = s.bitPos >> 3;
@@ -38,8 +38,8 @@ export fn bitWriteBe(sPtr: usize, val: u32, nBits: i32): void {
 }
 
 @unsafe
-export fn bitReadBe(sPtr: usize, nBits: i32): u32 {
-  let s: BitStream = changetype<BitStream>(sPtr);
+export function bitReadBe(sPtr: usize, nBits: i32): u32 {
+  let s: BitStream = (sPtr as BitStream);
   let acc: u32 = 0;
   let i: i32 = 0;
   while (i < nBits) {
@@ -58,7 +58,7 @@ export fn bitReadBe(sPtr: usize, nBits: i32): u32 {
 }
 
 @unsafe
-export fn crc16Ccitt(bufPtr: usize, len: i32): u32 {
+export function crc16Ccitt(bufPtr: usize, len: i32): u32 {
   let crc: u32 = 0xFFFF;
   for (let i: i32 = 0; i < len; i++) {
     crc ^= ((load<u8>(bufPtr + (i as usize)) as u32) << 8);

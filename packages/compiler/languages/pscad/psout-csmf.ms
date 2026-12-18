@@ -3,7 +3,7 @@
 
 import { ScratchPool } from "../../std/alloc/scratch-pool";
 import { stdBufByte, stdBufI32, stdBufStr } from "../../std/text/buf";
-import { EmtSolver } from "../../std/sci/power-systems";
+import { EmtSolver } from "../../std/domain/power/power-systems";
 import { XmlDoc, XmlElem, xmlElemPtr, xmlGetAttrValueSpan, xmlNewDoc, xmlParse } from "../../dsl/xml";
 
 export struct PscadCsmfSummary {
@@ -12,7 +12,7 @@ export struct PscadCsmfSummary {
   nPlls: i32;
 }
 
-fn eqLit(p: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
+function eqLit(p: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
   if (len != litLen) return false;
   for (let i: i32 = 0; i < len; i += 1) {
     if (load<u8>(p + (i as usize)) != load<u8>((lit as usize) + (i as usize))) return false;
@@ -20,7 +20,7 @@ fn eqLit(p: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
   return true;
 }
 
-export fn pscadExtractCsmf(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<PscadCsmfSummary> {
+export function pscadExtractCsmf(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<PscadCsmfSummary> {
   let summary: ptr<PscadCsmfSummary> = pool.allocBytes(sizeof(PscadCsmfSummary) as i32) as ptr<PscadCsmfSummary>;
   summary.nGains = 0;
   summary.nIntegrators = 0;
@@ -28,11 +28,11 @@ export fn pscadExtractCsmf(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<Ps
 
   let docPtr: usize = xmlNewDoc(src, len);
   xmlParse(docPtr);
-  let doc: XmlDoc = changetype<XmlDoc>(docPtr);
+  let doc: XmlDoc = (docPtr as XmlDoc);
   let spanBuf: ptr<i32> = pool.allocI32(2);
 
   for (let eid: i32 = 0; eid < doc.elemCount; eid += 1) {
-    let ep: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, eid));
+    let ep: XmlElem = ((xmlElemPtr(docPtr, eid)) as XmlElem);
     let tagPtr: usize = doc.srcPtr + (ep.nameOff as usize);
     if (eqLit(tagPtr, ep.nameLen, "User" as ptr<u8>, 4) || eqLit(tagPtr, ep.nameLen, "Component" as ptr<u8>, 9)) {
       let ok: i32 = xmlGetAttrValueSpan(docPtr, eid, "name" as ptr<u8> as usize, 4, spanBuf, ((spanBuf as usize) + 4) as ptr<i32>);
@@ -47,7 +47,7 @@ export fn pscadExtractCsmf(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<Ps
   return summary;
 }
 
-export fn pscadWriteTrajectoryStep(buf: usize, emt: ptr<EmtSolver>): void {
+export function pscadWriteTrajectoryStep(buf: usize, emt: ptr<EmtSolver>): void {
   stdBufI32(buf, emt.stepCount);
   for (let i: i32 = 0; i < emt.nNodes; i += 1) {
     stdBufStr(buf, "," as ptr<u8>);
@@ -57,7 +57,7 @@ export fn pscadWriteTrajectoryStep(buf: usize, emt: ptr<EmtSolver>): void {
 }
 
 // IEEE C37.111 COMTRADE .cfg header emitter
-export fn pscadWriteComtradeCfg(buf: usize, emt: ptr<EmtSolver>, freqHz: f64): void {
+export function pscadWriteComtradeCfg(buf: usize, emt: ptr<EmtSolver>, freqHz: f64): void {
   stdBufStr(buf, "MODELSCRIPT_EMT,1,2013\n" as ptr<u8>);
   stdBufI32(buf, emt.nNodes);
   stdBufByte(buf, 44);
@@ -71,7 +71,7 @@ export fn pscadWriteComtradeCfg(buf: usize, emt: ptr<EmtSolver>, freqHz: f64): v
   }
   stdBufI32(buf, freqHz as i32);
   stdBufStr(buf, "\n1\n" as ptr<u8>);
-  let sampleRate: i32 = (emt.dt > 1.0e-9 ? (1.0 / emt.dt) : 20000.0) as i32;
+  let sampleRate: i32 = ((1.0 / emt.dt) if emt.dt > 1.0e-9 else 20000.0) as i32;
   stdBufI32(buf, sampleRate);
   stdBufByte(buf, 44);
   stdBufI32(buf, emt.stepCount);
@@ -79,7 +79,7 @@ export fn pscadWriteComtradeCfg(buf: usize, emt: ptr<EmtSolver>, freqHz: f64): v
 }
 
 // IEEE C37.111 COMTRADE ASCII .dat sample row emitter
-export fn pscadWriteComtradeDat(buf: usize, emt: ptr<EmtSolver>, sampleIdx: i32): void {
+export function pscadWriteComtradeDat(buf: usize, emt: ptr<EmtSolver>, sampleIdx: i32): void {
   stdBufI32(buf, sampleIdx);
   stdBufByte(buf, 44);
   stdBufI32(buf, (emt.time * 1000000.0) as i32);

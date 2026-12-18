@@ -12,7 +12,7 @@ import {
 import { CstNode, cstNodePtr } from "../../dsl/linear-cst";
 import { ScratchPool } from "../../std/alloc/scratch-pool";
 import { sqrtF64 } from "../../std/math/elementary";
-import { EmtSolver } from "../../std/sci/power-systems";
+import { EmtSolver } from "../../std/domain/power/power-systems";
 import { stdBufByte, stdBufI32 } from "../../std/text/buf";
 import {
   CST_R_BRACKET_SECTION,
@@ -29,7 +29,7 @@ export struct PscadTlineParams {
 }
 
 // Compute Bergeron surge impedance Zc = sqrt(L'/C') and travel time tau = length * sqrt(L'*C').
-export fn pscadComputeTlineParams(
+export function pscadComputeTlineParams(
   pool: ptr<ScratchPool>,
   lengthKm: f64,
   rPerKm: f64,
@@ -37,8 +37,8 @@ export fn pscadComputeTlineParams(
   cPerKm: f64
 ): ptr<PscadTlineParams> {
   let p: ptr<PscadTlineParams> = pool.allocBytes(sizeof(PscadTlineParams) as i32) as ptr<PscadTlineParams>;
-  let lSafe: f64 = lPerKm > 1.0e-12 ? lPerKm : 1.0e-3;
-  let cSafe: f64 = cPerKm > 1.0e-12 ? cPerKm : 1.0e-8;
+  let lSafe: f64 = lPerKm if lPerKm > 1.0e-12 else 1.0e-3;
+  let cSafe: f64 = cPerKm if cPerKm > 1.0e-12 else 1.0e-8;
   p.zcOhm = sqrtF64(lSafe / cSafe);
   p.tauSec = lengthKm * sqrtF64(lSafe * cSafe);
   p.rTotalOhm = lengthKm * rPerKm;
@@ -50,20 +50,20 @@ export struct PscadV4Summary {
   nComponents: i32;
 }
 
-fn countV4CstNodes(arenaPtr: usize, nid: i32, s: ptr<PscadV4Summary>): void {
+function countV4CstNodes(arenaPtr: usize, nid: i32, s: ptr<PscadV4Summary>): void {
   if (nid < 0) return;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nid));
+  let n: CstNode = ((cstNodePtr(arenaPtr, nid)) as CstNode);
   if (n.kind == CST_R_SECTION_BLOCK || n.kind == CST_R_BRACKET_SECTION) s.nSections += 1;
   else if (n.kind == CST_R_COMP_DECL) s.nComponents += 1;
   let ch: i32 = n.firstChild;
   while (ch >= 0) {
     countV4CstNodes(arenaPtr, ch, s);
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
   }
 }
 
 // Count SECTION / bracket-section / component blocks via pscad.grammar.ms AOT GLR CST.
-export fn pscadParseV4Summary(pool: ptr<ScratchPool>, srcPtr: usize, srcLen: i32): ptr<PscadV4Summary> {
+export function pscadParseV4Summary(pool: ptr<ScratchPool>, srcPtr: usize, srcLen: i32): ptr<PscadV4Summary> {
   let s: ptr<PscadV4Summary> = pool.allocBytes(sizeof(PscadV4Summary) as i32) as ptr<PscadV4Summary>;
   s.nSections = 0;
   s.nComponents = 0;
@@ -74,7 +74,7 @@ export fn pscadParseV4Summary(pool: ptr<ScratchPool>, srcPtr: usize, srcLen: i32
 }
 
 // Emit binary .psout-style header ("PSO1" magic + nChannels + stepCount) into a byte buffer.
-export fn pscadWritePsoutHeader(buf: usize, emt: ptr<EmtSolver>): void {
+export function pscadWritePsoutHeader(buf: usize, emt: ptr<EmtSolver>): void {
   stdBufByte(buf, 80); // 'P'
   stdBufByte(buf, 83); // 'S'
   stdBufByte(buf, 79); // 'O'
@@ -84,7 +84,7 @@ export fn pscadWritePsoutHeader(buf: usize, emt: ptr<EmtSolver>): void {
 }
 
 // Declarative Binary-to-SoA schema for PSCAD v5+ binary .psout header.
-export fn pscadPsoutCodecSchema(pool: ptr<ScratchPool>): ptr<BinaryCodecSchema> {
+export function pscadPsoutCodecSchema(pool: ptr<ScratchPool>): ptr<BinaryCodecSchema> {
   let s: ptr<BinaryCodecSchema> = bcSchemaNew(pool, 6, BC_LE);
   bcAddMagic(s, "PSOU" as ptr<u8> as usize, 4); // 0: magic
   bcAddU32(s);                                   // 1: version

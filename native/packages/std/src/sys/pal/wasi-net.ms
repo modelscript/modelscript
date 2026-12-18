@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// WASI PAL capability: sockets. WASI Preview 1 can only accept on pre-opened listening sockets
+// (e.g. `wasmtime --tcplisten`) and send / receive on connected descriptors; it cannot connect.
+import { SCRATCH_COUNT, SCRATCH_DESCRIPTOR, SCRATCH_IOVEC } from "@modelscript/std/sys/pal";
+
+@external("wasi_snapshot_preview1", "sock_accept")
+@alloc(NoRetain)
+declare function wasiSockAccept(fd: i32, flags: i32, outFd: usize): i32;
+
+@external("wasi_snapshot_preview1", "sock_recv")
+@alloc(NoRetain)
+declare function wasiSockRecv(fd: i32, iovs: usize, iovsLen: i32, riFlags: i32, nread: usize, roFlags: usize): i32;
+
+@external("wasi_snapshot_preview1", "sock_send")
+@alloc(NoRetain)
+declare function wasiSockSend(fd: i32, iovs: usize, iovsLen: i32, siFlags: i32, nwritten: usize): i32;
+
+@external("wasi_snapshot_preview1", "sock_shutdown")
+@alloc(NoRetain)
+declare function wasiSockShutdown(fd: i32, how: i32): i32;
+
+export const SHUTDOWN_READ: i32 = 1;
+export const SHUTDOWN_WRITE: i32 = 2;
+export const SHUTDOWN_BOTH: i32 = 3;
+
+// Accepts one connection on a listening descriptor. Returns the connection descriptor or `-errno`.
+export function acceptConnection(listener: i32): i32 {
+  let err = wasiSockAccept(listener, 0, SCRATCH_DESCRIPTOR);
+  if (err != 0) return -err;
+  return (SCRATCH_DESCRIPTOR as i32*)[0];
+}
+
+// Receives up to `len` bytes. Returns the byte count (0 = peer closed) or `-errno`.
+export function receiveSocket(socket: i32, ptr: usize, len: usize): i32 {
+  if (len == 0) return 0;
+  let iov = SCRATCH_IOVEC as i32*;
+  iov[0] = ptr as i32;
+  iov[1] = len as i32;
+  let err = wasiSockRecv(socket, SCRATCH_IOVEC, 1, 0, SCRATCH_COUNT, SCRATCH_COUNT + 4);
+  if (err != 0) return -err;
+  return (SCRATCH_COUNT as i32*)[0];
+}
+
+// Sends the whole range, retrying partial sends. Returns bytes sent or `-errno`.
+export function sendSocket(socket: i32, ptr: usize, len: usize): i32 {
+  let iov = SCRATCH_IOVEC as i32*;
+  let sent: usize = 0;
+  while (sent < len) {
+    iov[0] = (ptr + sent) as i32;
+    iov[1] = (len - sent) as i32;
+    let err = wasiSockSend(socket, SCRATCH_IOVEC, 1, 0, SCRATCH_COUNT);
+    if (err != 0) return -err;
+    let n = (SCRATCH_COUNT as i32*)[0];
+    if (n <= 0) break;
+    sent += n as usize;
+  }
+  return sent as i32;
+}
+
+export function shutdownSocket(socket: i32, how: i32): i32 {
+  return -wasiSockShutdown(socket, how);
+}

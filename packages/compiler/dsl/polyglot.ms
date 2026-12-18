@@ -31,9 +31,9 @@ struct U64Map {
 }
 
 function u64MapNew(initCapPow2: i32): usize {
-  let cap: i32 = initCapPow2 >= 16 ? initCapPow2 : 64;
+  let cap: i32 = initCapPow2 if initCapPow2 >= 16 else 64;
   let mp: usize = alloc(sizeof(U64Map));
-  let m: U64Map = changetype<U64Map>(mp);
+  let m: U64Map = mp as U64Map;
   m.keysPtr = alloc(cap * 8) as ptr<u64>;
   m.valsPtr = alloc(cap * 4) as ptr<u32>;
   m.cap = cap;
@@ -81,7 +81,7 @@ function u64MapRehash(m: U64Map, newCap: i32): void {
 
 function u64MapGet(mp: usize, key: u64): u32 {
   if (mp == 0 || key == 0) return 0;
-  let m: U64Map = changetype<U64Map>(mp);
+  let m: U64Map = mp as U64Map;
   let mask: i32 = m.cap - 1;
   let slot: i32 = hashU64(key) & mask;
   let probes: i32 = 0;
@@ -97,7 +97,7 @@ function u64MapGet(mp: usize, key: u64): u32 {
 
 function u64MapSet(mp: usize, key: u64, val: u32): void {
   if (mp == 0 || key == 0) return;
-  let m: U64Map = changetype<U64Map>(mp);
+  let m: U64Map = mp as U64Map;
   if ((m.len + 1) * 10 >= m.cap * 7) {
     u64MapRehash(m, m.cap * 2);
   }
@@ -121,7 +121,7 @@ function u64MapSet(mp: usize, key: u64, val: u32): void {
 
 function u64MapClear(mp: usize): void {
   if (mp == 0) return;
-  let m: U64Map = changetype<U64Map>(mp);
+  let m: U64Map = mp as U64Map;
   for (let i: i32 = 0; i < m.cap; i++) {
     m.keysPtr[i] = 0;
     m.valsPtr[i] = 0;
@@ -143,9 +143,9 @@ export struct ThreadHypergraph {
 }
 
 export function threadHypergraphNew(initialCapacity: i32): usize {
-  let cap: i32 = initialCapacity > 16 ? initialCapacity : 128;
+  let cap: i32 = initialCapacity if initialCapacity > 16 else 128;
   let ptr: usize = alloc(sizeof(ThreadHypergraph));
-  let hg: ThreadHypergraph = changetype<ThreadHypergraph>(ptr);
+  let hg: ThreadHypergraph = ptr as ThreadHypergraph;
   hg.dataPtr = alloc(cap * THREAD_STRIDE * 4) as ptr<u32>;
   hg.count = 0;
   hg.cap = cap;
@@ -170,7 +170,7 @@ function threadEnsureCap(hg: ThreadHypergraph, needed: i32): void {
 
 export function threadCreate(hgPtr: usize, threadId: u32, revision: u32): i32 {
   if (hgPtr == 0) return -1;
-  let hg: ThreadHypergraph = changetype<ThreadHypergraph>(hgPtr);
+  let hg: ThreadHypergraph = hgPtr as ThreadHypergraph;
   let tidKey: u64 = (threadId as u64) + 1;
   let existingPlusOne: u32 = u64MapGet(hg.threadIdToSlot, tidKey);
   if (existingPlusOne != 0) {
@@ -207,7 +207,7 @@ export function threadCreate(hgPtr: usize, threadId: u32, revision: u32): i32 {
 
 export function threadFindSlot(hgPtr: usize, threadId: u32): i32 {
   if (hgPtr == 0) return -1;
-  let hg: ThreadHypergraph = changetype<ThreadHypergraph>(hgPtr);
+  let hg: ThreadHypergraph = hgPtr as ThreadHypergraph;
   let slotPlusOne: u32 = u64MapGet(hg.threadIdToSlot, (threadId as u64) + 1);
   if (slotPlusOne == 0) return -1;
   return (slotPlusOne - 1) as i32;
@@ -215,7 +215,7 @@ export function threadFindSlot(hgPtr: usize, threadId: u32): i32 {
 
 export function threadBindDomainNode(hgPtr: usize, slot: i32, domainIdx: u32, nodeId: u32): void {
   if (hgPtr == 0 || slot < 0) return;
-  let hg: ThreadHypergraph = changetype<ThreadHypergraph>(hgPtr);
+  let hg: ThreadHypergraph = hgPtr as ThreadHypergraph;
   if (slot >= hg.count) return;
 
   let prevNodeId: u32 = 0;
@@ -226,14 +226,14 @@ export function threadBindDomainNode(hgPtr: usize, slot: i32, domainIdx: u32, no
     let base: i32 = slot * THREAD_STRIDE;
     let mask: u32 = hg.dataPtr[base + THREAD_FIELD_MASK];
     prevNodeId = hg.dataPtr[base + THREAD_HEADER_WORDS + domI32];
-    hadPrev = (mask & ((1 as u32) << domainIdx)) != 0 ? 1 : 0;
-    mask = mask | ((1 as u32) << domainIdx);
+    hadPrev = 1 if (mask & ((1u32) << domainIdx)) != 0 else 0;
+    mask = mask | ((1u32) << domainIdx);
     hg.dataPtr[base + THREAD_FIELD_MASK] = mask;
     hg.dataPtr[base + THREAD_HEADER_WORDS + domI32] = nodeId;
   } else {
     let ovKey: u64 = (((slot as u64) << 32) | (domainIdx as u64)) + 1;
     prevNodeId = u64MapGet(hg.overflowDomainNodes, ovKey);
-    hadPrev = prevNodeId != 0 ? 1 : 0;
+    hadPrev = 1 if prevNodeId != 0 else 0;
     u64MapSet(hg.overflowDomainNodes, ovKey, nodeId);
   }
 
@@ -250,7 +250,7 @@ export function threadBindDomainNode(hgPtr: usize, slot: i32, domainIdx: u32, no
 
 export function threadGetDomainNode(hgPtr: usize, slot: i32, domainIdx: u32): u32 {
   if (hgPtr == 0 || slot < 0) return 0;
-  let hg: ThreadHypergraph = changetype<ThreadHypergraph>(hgPtr);
+  let hg: ThreadHypergraph = hgPtr as ThreadHypergraph;
   if (slot >= hg.count) return 0;
   let domI32: i32 = domainIdx as i32;
   if (domI32 < MAX_THREAD_DOMAINS) {
@@ -262,7 +262,7 @@ export function threadGetDomainNode(hgPtr: usize, slot: i32, domainIdx: u32): u3
 
 export function threadFindByDomainNode(hgPtr: usize, domainIdx: u32, nodeId: u32): u32 {
   if (hgPtr == 0) return 0;
-  let hg: ThreadHypergraph = changetype<ThreadHypergraph>(hgPtr);
+  let hg: ThreadHypergraph = hgPtr as ThreadHypergraph;
   let key: u64 = (((domainIdx as u64) << 32) | (nodeId as u64)) + 1;
   let slotPlusOne: u32 = u64MapGet(hg.nodeToThreadSlot, key);
   if (slotPlusOne == 0) return 0;
@@ -275,7 +275,7 @@ export function threadFindByDomainNode(hgPtr: usize, domainIdx: u32, nodeId: u32
 
 export function threadMarkStale(hgPtr: usize, slot: i32): void {
   if (hgPtr == 0 || slot < 0) return;
-  let hg: ThreadHypergraph = changetype<ThreadHypergraph>(hgPtr);
+  let hg: ThreadHypergraph = hgPtr as ThreadHypergraph;
   if (slot >= hg.count) return;
   let idx: i32 = slot * THREAD_STRIDE + THREAD_FIELD_STATUS;
   hg.dataPtr[idx] = hg.dataPtr[idx] | THREAD_STATUS_STALE;
@@ -283,7 +283,7 @@ export function threadMarkStale(hgPtr: usize, slot: i32): void {
 
 export function threadClearStale(hgPtr: usize, slot: i32): void {
   if (hgPtr == 0 || slot < 0) return;
-  let hg: ThreadHypergraph = changetype<ThreadHypergraph>(hgPtr);
+  let hg: ThreadHypergraph = hgPtr as ThreadHypergraph;
   if (slot >= hg.count) return;
   let idx: i32 = slot * THREAD_STRIDE + THREAD_FIELD_STATUS;
   hg.dataPtr[idx] = hg.dataPtr[idx] & ~THREAD_STATUS_STALE;
@@ -291,14 +291,14 @@ export function threadClearStale(hgPtr: usize, slot: i32): void {
 
 export function threadIsStale(hgPtr: usize, slot: i32): i32 {
   if (hgPtr == 0 || slot < 0) return 0;
-  let hg: ThreadHypergraph = changetype<ThreadHypergraph>(hgPtr);
+  let hg: ThreadHypergraph = hgPtr as ThreadHypergraph;
   if (slot >= hg.count) return 0;
-  return (hg.dataPtr[slot * THREAD_STRIDE + THREAD_FIELD_STATUS] & THREAD_STATUS_STALE) != 0 ? 1 : 0;
+  return 1 if (hg.dataPtr[slot * THREAD_STRIDE + THREAD_FIELD_STATUS] & THREAD_STATUS_STALE) != 0 else 0;
 }
 
 export function threadMarkConflict(hgPtr: usize, slot: i32): void {
   if (hgPtr == 0 || slot < 0) return;
-  let hg: ThreadHypergraph = changetype<ThreadHypergraph>(hgPtr);
+  let hg: ThreadHypergraph = hgPtr as ThreadHypergraph;
   if (slot >= hg.count) return;
   let idx: i32 = slot * THREAD_STRIDE + THREAD_FIELD_STATUS;
   hg.dataPtr[idx] = hg.dataPtr[idx] | THREAD_STATUS_CONFLICT;
@@ -306,7 +306,7 @@ export function threadMarkConflict(hgPtr: usize, slot: i32): void {
 
 export function threadClearConflict(hgPtr: usize, slot: i32): void {
   if (hgPtr == 0 || slot < 0) return;
-  let hg: ThreadHypergraph = changetype<ThreadHypergraph>(hgPtr);
+  let hg: ThreadHypergraph = hgPtr as ThreadHypergraph;
   if (slot >= hg.count) return;
   let idx: i32 = slot * THREAD_STRIDE + THREAD_FIELD_STATUS;
   hg.dataPtr[idx] = hg.dataPtr[idx] & ~THREAD_STATUS_CONFLICT;
@@ -314,7 +314,7 @@ export function threadClearConflict(hgPtr: usize, slot: i32): void {
 
 export function threadMarkRemoved(hgPtr: usize, slot: i32): void {
   if (hgPtr == 0 || slot < 0) return;
-  let hg: ThreadHypergraph = changetype<ThreadHypergraph>(hgPtr);
+  let hg: ThreadHypergraph = hgPtr as ThreadHypergraph;
   if (slot >= hg.count) return;
   let idx: i32 = slot * THREAD_STRIDE + THREAD_FIELD_STATUS;
   hg.dataPtr[idx] = hg.dataPtr[idx] | THREAD_STATUS_REMOVED;
@@ -322,14 +322,14 @@ export function threadMarkRemoved(hgPtr: usize, slot: i32): void {
 
 export function threadIsRemoved(hgPtr: usize, slot: i32): i32 {
   if (hgPtr == 0 || slot < 0) return 0;
-  let hg: ThreadHypergraph = changetype<ThreadHypergraph>(hgPtr);
+  let hg: ThreadHypergraph = hgPtr as ThreadHypergraph;
   if (slot >= hg.count) return 0;
-  return (hg.dataPtr[slot * THREAD_STRIDE + THREAD_FIELD_STATUS] & THREAD_STATUS_REMOVED) != 0 ? 1 : 0;
+  return 1 if (hg.dataPtr[slot * THREAD_STRIDE + THREAD_FIELD_STATUS] & THREAD_STATUS_REMOVED) != 0 else 0;
 }
 
 export function threadHypergraphReset(hgPtr: usize): void {
   if (hgPtr == 0) return;
-  let hg: ThreadHypergraph = changetype<ThreadHypergraph>(hgPtr);
+  let hg: ThreadHypergraph = hgPtr as ThreadHypergraph;
   hg.count = 0;
   u64MapClear(hg.threadIdToSlot);
   u64MapClear(hg.nodeToThreadSlot);
@@ -359,7 +359,7 @@ struct InternPool {
 
 function internPoolNew(): usize {
   let p: usize = alloc(sizeof(InternPool));
-  let pool: InternPool = changetype<InternPool>(p);
+  let pool: InternPool = p as InternPool;
   pool.bytesCap = 4096;
   pool.bytesPtr = alloc(pool.bytesCap) as ptr<u8>;
   pool.bytesLen = 0;
@@ -407,7 +407,7 @@ function internPoolRehash(pool: InternPool, newCap: i32): void {
 
 function internPoolIntern(poolPtr: usize, strPtr: usize, len: i32): u32 {
   if (poolPtr == 0 || strPtr == 0 || len < 0) return 0;
-  let pool: InternPool = changetype<InternPool>(poolPtr);
+  let pool: InternPool = poolPtr as InternPool;
   let src: ptr<u8> = strPtr as ptr<u8>;
   if ((pool.count + 1) * 10 >= pool.bucketCap * 7) {
     internPoolRehash(pool, pool.bucketCap * 2);
@@ -472,10 +472,10 @@ export struct PolyglotArena {
 }
 
 export function polyglotArenaNew(maxLanguages: i32, initialExtends: i32): usize {
-  let ml: i32 = maxLanguages > 16 ? maxLanguages : 128;
-  let ie: i32 = initialExtends > 16 ? initialExtends : 512;
+  let ml: i32 = maxLanguages if maxLanguages > 16 else 128;
+  let ie: i32 = initialExtends if initialExtends > 16 else 512;
   let ptr: usize = alloc(sizeof(PolyglotArena));
-  let a: PolyglotArena = changetype<PolyglotArena>(ptr);
+  let a: PolyglotArena = ptr as PolyglotArena;
   a.rootsPtr = alloc(ml * 4) as ptr<u32>;
   a.versionsPtr = alloc(ml * 4) as ptr<u32>;
   for (let i: i32 = 0; i < ml; i++) {
@@ -512,7 +512,7 @@ function polyglotEnsureLangs(a: PolyglotArena, needed: i32): void {
 
 export function polyglotRegisterLangRoot(arenaPtr: usize, languageId: i32, rootNodePtr: u32): void {
   if (arenaPtr == 0 || languageId < 0) return;
-  let a: PolyglotArena = changetype<PolyglotArena>(arenaPtr);
+  let a: PolyglotArena = arenaPtr as PolyglotArena;
   polyglotEnsureLangs(a, languageId + 1);
   if (languageId + 1 > a.langCount) a.langCount = languageId + 1;
   a.rootsPtr[languageId] = rootNodePtr;
@@ -520,7 +520,7 @@ export function polyglotRegisterLangRoot(arenaPtr: usize, languageId: i32, rootN
 
 export function polyglotGetLangRoot(arenaPtr: usize, languageId: i32): u32 {
   if (arenaPtr == 0 || languageId < 0) return 0;
-  let a: PolyglotArena = changetype<PolyglotArena>(arenaPtr);
+  let a: PolyglotArena = arenaPtr as PolyglotArena;
   if (languageId >= a.langCount) return 0;
   return a.rootsPtr[languageId];
 }
@@ -533,7 +533,7 @@ export function polyglotAddExtends(
   parentLangId: i32
 ): i32 {
   if (arenaPtr == 0) return -1;
-  let a: PolyglotArena = changetype<PolyglotArena>(arenaPtr);
+  let a: PolyglotArena = arenaPtr as PolyglotArena;
   if (a.extendsCount >= a.extendsCap) {
     let nc: i32 = a.extendsCap * 2;
     let ne: ptr<u32> = alloc(nc * EXTENDS_STRIDE * 4) as ptr<u32>;
@@ -553,47 +553,47 @@ export function polyglotAddExtends(
 
 export function polyglotGetExtendsCount(arenaPtr: usize): i32 {
   if (arenaPtr == 0) return 0;
-  return changetype<PolyglotArena>(arenaPtr).extendsCount;
+  return (arenaPtr as PolyglotArena).extendsCount;
 }
 
 export function polyglotGetExtendsChild(arenaPtr: usize, index: i32): u32 {
   if (arenaPtr == 0 || index < 0) return 0;
-  let a: PolyglotArena = changetype<PolyglotArena>(arenaPtr);
+  let a: PolyglotArena = arenaPtr as PolyglotArena;
   if (index >= a.extendsCount) return 0;
   return a.extendsPtr[index * EXTENDS_STRIDE + EXTENDS_CHILD];
 }
 
 export function polyglotGetExtendsParent(arenaPtr: usize, index: i32): u32 {
   if (arenaPtr == 0 || index < 0) return 0;
-  let a: PolyglotArena = changetype<PolyglotArena>(arenaPtr);
+  let a: PolyglotArena = arenaPtr as PolyglotArena;
   if (index >= a.extendsCount) return 0;
   return a.extendsPtr[index * EXTENDS_STRIDE + EXTENDS_PARENT];
 }
 
 export function polyglotGetExtendsChildLang(arenaPtr: usize, index: i32): i32 {
   if (arenaPtr == 0 || index < 0) return 0;
-  let a: PolyglotArena = changetype<PolyglotArena>(arenaPtr);
+  let a: PolyglotArena = arenaPtr as PolyglotArena;
   if (index >= a.extendsCount) return 0;
   return ((a.extendsPtr[index * EXTENDS_STRIDE + EXTENDS_LANGS] >> 16) & 0xffff) as i32;
 }
 
 export function polyglotGetExtendsParentLang(arenaPtr: usize, index: i32): i32 {
   if (arenaPtr == 0 || index < 0) return 0;
-  let a: PolyglotArena = changetype<PolyglotArena>(arenaPtr);
+  let a: PolyglotArena = arenaPtr as PolyglotArena;
   if (index >= a.extendsCount) return 0;
   return (a.extendsPtr[index * EXTENDS_STRIDE + EXTENDS_LANGS] & 0xffff) as i32;
 }
 
 export function polyglotGetLangVersion(arenaPtr: usize, langId: i32): u32 {
   if (arenaPtr == 0 || langId < 0) return 0;
-  let a: PolyglotArena = changetype<PolyglotArena>(arenaPtr);
+  let a: PolyglotArena = arenaPtr as PolyglotArena;
   if (langId >= a.maxLangs) return 0;
   return a.versionsPtr[langId];
 }
 
 export function polyglotIncrementLangVersion(arenaPtr: usize, langId: i32): u32 {
   if (arenaPtr == 0 || langId < 0) return 0;
-  let a: PolyglotArena = changetype<PolyglotArena>(arenaPtr);
+  let a: PolyglotArena = arenaPtr as PolyglotArena;
   polyglotEnsureLangs(a, langId + 1);
   let next: u32 = a.versionsPtr[langId] + 1;
   a.versionsPtr[langId] = next;
@@ -601,19 +601,19 @@ export function polyglotIncrementLangVersion(arenaPtr: usize, langId: i32): u32 
 }
 
 export function polyglotHasLangChanged(arenaPtr: usize, langId: i32, snapshotVersion: u32): i32 {
-  return polyglotGetLangVersion(arenaPtr, langId) != snapshotVersion ? 1 : 0;
+  return 1 if polyglotGetLangVersion(arenaPtr, langId) != snapshotVersion else 0;
 }
 
 export function polyglotInternString(arenaPtr: usize, strPtr: usize, len: i32): u32 {
   if (arenaPtr == 0) return 0;
-  let a: PolyglotArena = changetype<PolyglotArena>(arenaPtr);
+  let a: PolyglotArena = arenaPtr as PolyglotArena;
   return internPoolIntern(a.stringPoolPtr, strPtr, len);
 }
 
 export function polyglotGetStringOffset(arenaPtr: usize, id: u32): i32 {
   if (arenaPtr == 0 || id == 0) return 0;
-  let a: PolyglotArena = changetype<PolyglotArena>(arenaPtr);
-  let pool: InternPool = changetype<InternPool>(a.stringPoolPtr);
+  let a: PolyglotArena = arenaPtr as PolyglotArena;
+  let pool: InternPool = a.stringPoolPtr as InternPool;
   let idx: i32 = (id as i32) - 1;
   if (idx < 0 || idx >= pool.count) return 0;
   return pool.offPtr[idx];
@@ -621,8 +621,8 @@ export function polyglotGetStringOffset(arenaPtr: usize, id: u32): i32 {
 
 export function polyglotGetStringLength(arenaPtr: usize, id: u32): i32 {
   if (arenaPtr == 0 || id == 0) return 0;
-  let a: PolyglotArena = changetype<PolyglotArena>(arenaPtr);
-  let pool: InternPool = changetype<InternPool>(a.stringPoolPtr);
+  let a: PolyglotArena = arenaPtr as PolyglotArena;
+  let pool: InternPool = a.stringPoolPtr as InternPool;
   let idx: i32 = (id as i32) - 1;
   if (idx < 0 || idx >= pool.count) return 0;
   return pool.lenPtr[idx];
@@ -630,8 +630,8 @@ export function polyglotGetStringLength(arenaPtr: usize, id: u32): i32 {
 
 export function polyglotGetStringPtr(arenaPtr: usize, id: u32): usize {
   if (arenaPtr == 0 || id == 0) return 0;
-  let a: PolyglotArena = changetype<PolyglotArena>(arenaPtr);
-  let pool: InternPool = changetype<InternPool>(a.stringPoolPtr);
+  let a: PolyglotArena = arenaPtr as PolyglotArena;
+  let pool: InternPool = a.stringPoolPtr as InternPool;
   let idx: i32 = (id as i32) - 1;
   if (idx < 0 || idx >= pool.count) return 0;
   return (pool.bytesPtr as usize) + (pool.offPtr[idx] as usize);
@@ -639,12 +639,12 @@ export function polyglotGetStringPtr(arenaPtr: usize, id: u32): usize {
 
 export function polyglotArenaReset(arenaPtr: usize): void {
   if (arenaPtr == 0) return;
-  let a: PolyglotArena = changetype<PolyglotArena>(arenaPtr);
+  let a: PolyglotArena = arenaPtr as PolyglotArena;
   for (let i: i32 = 0; i < a.langCount; i++) a.rootsPtr[i] = 0;
   for (let i: i32 = 0; i < a.maxLangs; i++) a.versionsPtr[i] = 0;
   a.langCount = 0;
   a.extendsCount = 0;
-  let pool: InternPool = changetype<InternPool>(a.stringPoolPtr);
+  let pool: InternPool = a.stringPoolPtr as InternPool;
   pool.bytesLen = 0;
   pool.count = 0;
   for (let i: i32 = 0; i < pool.bucketCap; i++) pool.bucketPtr[i] = 0;

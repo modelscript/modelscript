@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// AST node kinds, declaration flag constants, AstNode struct, and shared node-construction helpers.
+import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
+import { StringView } from "@modelscript/std/text/string-view";
+
+export const DECL_FLAG_EXPORT: i32 = 1;
+export const DECL_FLAG_DECLARE: i32 = 2;
+export const DECL_FLAG_SSA: i32 = 8;
+export const DECL_FLAG_NO_GC: i32 = 16;
+export const DECL_FLAG_PRIVATE: i32 = 32;
+export const DECL_FLAG_PROTECTED: i32 = 64;
+export const DECL_FLAG_STATIC: i32 = 128;
+export const DECL_FLAG_OVERRIDE: i32 = 256;
+
+// Node kinds
+export enum NodeKind {
+  Program = 1,
+  Struct = 2,
+  Field = 3,
+  Fn = 4,
+  Param = 5,
+  GlobalLet = 6,
+  Import = 7,
+  Metaclass = 8,
+  Entity = 9,
+  TypeNamed = 10,
+  Prop = 11,
+  SymBlock = 12,
+  MacroFn = 13,
+  Annotation = 14,
+  Block = 20,
+  Let = 21,
+  Return = 22,
+  If = 23,
+  While = 24,
+  ExprStmt = 25,
+  Break = 26,
+  Continue = 27,
+  For = 28,
+  Label = 29,
+  Jump = 45,
+  Int = 30,
+  Bool = 31,
+  Str = 32,
+  Ident = 33,
+  Unary = 34,
+  Binary = 35,
+  Assign = 36,
+  Call = 37,
+  Member = 38,
+  Index = 39,
+  Cast = 40,
+  Ternary = 41,
+  Float = 42,
+  RecordLit = 43,
+  ArrayLit = 44,
+  Class = 46,
+  Trait = 47,
+  Impl = 48,
+  Defer = 49,
+  Enum = 50,
+  Match = 51,
+  With = 52,
+  ComptimeIf = 53,
+  Newtype = 54,
+  Range = 55,
+  Comp = 56,
+  ForIn = 57,
+  OptMember = 58,
+  Coalesce = 59,
+  Lambda = 60,
+  Slice = 61,
+  Spread = 62,
+  Query = 63,
+  Fstr = 64,
+  Prefix = 65,
+  Qname = 66,
+  PathRec = 67,
+  PathInv = 68,
+  Is = 69,
+  Throw = 70,
+  Try = 71,
+  NewExpr = 72,
+  DeleteStmt = 73,
+  Null = 74,
+}
+
+export class AstNode {
+  kind: i32;
+  line: i32;
+  col: i32;
+  op: i32;
+  intVal: i32;
+  floatVal: f64;
+  namePtr: usize;
+  nameLen: i32;
+  typeNode: AstNode?;
+  left: AstNode?;
+  right: AstNode?;
+  extra: AstNode?;
+  firstChild: AstNode?;
+  next: AstNode?;
+  resolvedType: i32;
+  resolvedIdx: i32;
+  extPtr: usize;
+  extLen: i32;
+  endLine: i32;
+  endCol: i32;
+  intVal64: i64;
+  fileId: i32;
+  throwsType: AstNode?;
+
+  // Named role accessors (zero-cost readability wrappers over compact AstNode slots).
+  nameView(): StringView { return StringView.new(this.namePtr, this.nameLen as isize); }
+  setNameView(name: StringView): void { this.namePtr = name.data as usize; this.nameLen = name.len as i32; }
+  extView(): StringView { return StringView.new(this.extPtr, this.extLen as isize); }
+  hasName(name: StringView): bool { return this.nameLen == (name.len as i32) && bytesSliceEqual(this.namePtr, this.nameLen, name.data as usize, name.len as i32); }
+  isExport(): bool { return (this.op & DECL_FLAG_EXPORT) != 0; }
+  isDeclare(): bool { return (this.op & DECL_FLAG_DECLARE) != 0; }
+  isStatic(): bool { return (this.op & DECL_FLAG_STATIC) != 0; }
+  isPrivate(): bool { return (this.op & DECL_FLAG_PRIVATE) != 0; }
+  isProtected(): bool { return (this.op & DECL_FLAG_PROTECTED) != 0; }
+  isOverride(): bool { return (this.op & DECL_FLAG_OVERRIDE) != 0; }
+  fnTypeParams(): AstNode? { return this.left; }
+  fnRetType(): AstNode? { return this.extra; }
+  fnBody(): AstNode? { return this.right; }
+  ifCond(): AstNode? { return this.left; }
+  ifThen(): AstNode? { return this.right; }
+  ifElse(): AstNode? { return this.extra; }
+  forInit(): AstNode? { return this.extra; }
+  forCond(): AstNode? { return this.left; }
+  forStep(): AstNode? { return this.right; }
+  forBody(): AstNode? { return this.firstChild; }
+}
+
+export function newNode(kind: i32, line: i32, col: i32): AstNode {
+  return AstNode { kind: kind, line: line, col: col };
+}
+
+export function nodeNameView(node: AstNode): StringView {
+  return StringView.new(node.namePtr, node.nameLen);
+}
+
+export function makeIdentView(name: StringView, line: i32, col: i32): AstNode {
+  return makeIdent(name.data as usize, name.len as i32, line, col);
+}
+
+export function makeTypeView(name: StringView, line: i32, col: i32): AstNode {
+  return makeType(name.data as usize, name.len as i32, line, col);
+}
+
+export function makeLetView(name: StringView, initNode: AstNode?, line: i32, col: i32): AstNode {
+  return makeLet(name.data as usize, name.len as i32, initNode, line, col);
+}
+
+export function makeIdent(namePtr: usize, nameLen: i32, line: i32, col: i32): AstNode {
+  let n = newNode(NodeKind.Ident, line, col);
+  n.namePtr = namePtr;
+  n.nameLen = nameLen;
+  return n;
+}
+
+export function makeType(namePtr: usize, nameLen: i32, line: i32, col: i32): AstNode {
+  let n = newNode(NodeKind.TypeNamed, line, col);
+  n.namePtr = namePtr;
+  n.nameLen = nameLen;
+  return n;
+}
+
+export function makeParam(namePtr: usize, nameLen: i32, tyNode: AstNode?, line: i32, col: i32): AstNode {
+  let n = newNode(NodeKind.Param, line, col);
+  n.namePtr = namePtr;
+  n.nameLen = nameLen;
+  n.typeNode = tyNode;
+  return n;
+}
+
+export function makeMember(baseNode: AstNode?, namePtr: usize, nameLen: i32, line: i32, col: i32): AstNode {
+  let n = newNode(NodeKind.Member, line, col);
+  n.left = baseNode;
+  n.namePtr = namePtr;
+  n.nameLen = nameLen;
+  return n;
+}
+
+export function makeInt(value: i32, line: i32, col: i32): AstNode {
+  let n = newNode(NodeKind.Int, line, col);
+  n.intVal = value;
+  n.intVal64 = value as i64;
+  return n;
+}
+
+export function makeBool(val: i32, line: i32, col: i32): AstNode {
+  let n = newNode(NodeKind.Bool, line, col);
+  n.intVal = val;
+  return n;
+}
+
+export function makeLet(namePtr: usize, nameLen: i32, initNode: AstNode?, line: i32, col: i32): AstNode {
+  let n = newNode(NodeKind.Let, line, col);
+  n.namePtr = namePtr;
+  n.nameLen = nameLen;
+  n.right = initNode;
+  return n;
+}
+
+export function makeProp(namePtr: usize, nameLen: i32, valNode: AstNode?, line: i32, col: i32): AstNode {
+  let n = newNode(NodeKind.Prop, line, col);
+  n.namePtr = namePtr;
+  n.nameLen = nameLen;
+  n.right = valNode;
+  return n;
+}
+
+export function makeField(namePtr: usize, nameLen: i32, tyNode: AstNode?, line: i32, col: i32): AstNode {
+  let n = newNode(NodeKind.Field, line, col);
+  n.namePtr = namePtr;
+  n.nameLen = nameLen;
+  n.typeNode = tyNode;
+  return n;
+}
+
+export function makeCall(calleeNode: AstNode?, line: i32, col: i32): AstNode {
+  let n = newNode(NodeKind.Call, line, col);
+  n.left = calleeNode;
+  return n;
+}
+
+export function makeBlock(line: i32, col: i32): AstNode {
+  return newNode(NodeKind.Block, line, col);
+}
+
+export function appendChild(parentNode: AstNode?, childNode: AstNode?): void {
+  if (parentNode == null || childNode == null) return;
+  let parent = parentNode;
+  let fc = parent.firstChild;
+  if (fc == null) {
+    parent.firstChild = childNode;
+    return;
+  }
+  let cur: AstNode = fc;
+  while (true) {
+    let nxt = cur.next;
+    if (nxt == null) break;
+    cur = nxt;
+  }
+  cur.next = childNode;
+}

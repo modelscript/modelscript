@@ -32,7 +32,7 @@ import {
   queryMemoValLen,
   queryMemoValPtr,
   querySetInput,
-} from "../std/incremental/query";
+} from "../std/query/query";
 import {
   ByteBuf,
   emitByte,
@@ -77,10 +77,10 @@ function emitCfgBody(st: EmitState, bodyPtr: usize, labelCount: i32): void {
     emitByte(b, 0x04); emitByte(b, 0x40); // if (void)
     st.blockDepth += 1;
 
-    let cur = changetype<AstNode>(bodyPtr).firstChild;
+    let cur = (bodyPtr as AstNode).firstChild;
     let emitting = false;
     while (cur != 0) {
-      let s = changetype<AstNode>(cur);
+      let s = cur as AstNode;
       if (s.kind == NK_LABEL) {
         if (s.resolvedIdx == li) emitting = true;
         else if (emitting) break;
@@ -112,7 +112,7 @@ function writePaddedI32Leb5(bufPtr: usize, off: i32, val: i32): void {
 
 function collectStrNodes(nodePtr: usize, outArr: ptr<usize>, maxCnt: i32, cntPtr: ptr<i32>, depth: i32): void {
   if (nodePtr == 0 || depth > 128) return;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_STR) {
     let idx: i32 = cntPtr[0];
     if (idx < maxCnt) outArr[idx] = nodePtr;
@@ -124,14 +124,14 @@ function collectStrNodes(nodePtr: usize, outArr: ptr<usize>, maxCnt: i32, cntPtr
   let ch: usize = n.firstChild;
   while (ch != 0) {
     collectStrNodes(ch, outArr, maxCnt, cntPtr, depth + 1);
-    ch = changetype<AstNode>(ch).next;
+    ch = (ch as AstNode).next;
   }
 }
 
 @unsafe
 function hashAstSubtree(nodePtr: usize, h: i32, strCountOut: ptr<i32>, scratch8: usize, depth: i32): i32 {
   if (nodePtr == 0 || depth > 128) return h;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_STR) store<i32>(strCountOut, load<i32>(strCountOut) + 1);
   h = (h ^ n.kind) * 16777619;
   h = (h ^ n.op) * 16777619;
@@ -155,16 +155,16 @@ function hashAstSubtree(nodePtr: usize, h: i32, strCountOut: ptr<i32>, scratch8:
   let ch: usize = n.firstChild;
   while (ch != 0) {
     h = hashAstSubtree(ch, h, strCountOut, scratch8, depth + 1);
-    ch = changetype<AstNode>(ch).next;
+    ch = (ch as AstNode).next;
   }
   return h;
 }
 
 function computeProgLayoutHash(progPtr: usize, symCount: i32, globalCount: i32): i32 {
   let h: i32 = ((symCount + 1) * 16777619) ^ (globalCount * 2246822519);
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     h = (h ^ d.kind ^ (d.resolvedIdx * 31) ^ (d.resolvedType * 131) ^ d.op) * 16777619;
     if (d.namePtr != 0 && d.nameLen > 0) {
       h = (h ^ queryHashLo(d.namePtr, d.nameLen)) * 16777619;
@@ -175,16 +175,16 @@ function computeProgLayoutHash(progPtr: usize, symCount: i32, globalCount: i32):
 }
 
 function isDeclManagedWasm(progPtr: usize, declPtr: usize): bool {
-  let prog = changetype<AstNode>(progPtr);
+  let prog = progPtr as AstNode;
   if (prog.extra != 0) {
-    let sc: usize = changetype<CheckContext>(prog.extra).firstStruct;
+    let sc: usize = (prog.extra as CheckContext).firstStruct;
     while (sc != 0) {
-      let si = changetype<StructInfo>(sc);
+      let si = sc as StructInfo;
       if (si.nodePtr == declPtr) return si.isManaged != 0;
       sc = si.next;
     }
   }
-  return changetype<AstNode>(declPtr).kind == NK_CLASS;
+  return (declPtr as AstNode).kind == NK_CLASS;
 }
 
 @unsafe
@@ -198,39 +198,39 @@ function emitWasmTier1Impl(
   wasmGc: i32,
   customHeapBase: i32
 ): usize {
-  let sharedMem: i32 = (memFlags & 1) != 0 ? 1 : 0;
-  let importMem: i32 = (memFlags & 3) != 0 ? 1 : 0;
-  let libMode: i32 = (memFlags & 4) != 0 ? 1 : 0;
-  let omitMemExport: i32 = (importMem != 0 && libMode != 0) ? 1 : 0;
-  let prog = changetype<AstNode>(progPtr);
+  let sharedMem: i32 = 1 if (memFlags & 1) != 0 else 0;
+  let importMem: i32 = 1 if (memFlags & 3) != 0 else 0;
+  let libMode: i32 = 1 if (memFlags & 4) != 0 else 0;
+  let omitMemExport: i32 = 1 if (importMem != 0 && libMode != 0) else 0;
+  let prog = progPtr as AstNode;
   let outPtr = newBuf(65536);
   if (outHitsPtr != 0) store<i32>(outHitsPtr, 0);
   if (outMissesPtr != 0) store<i32>(outMissesPtr, 0);
 
   let symCount = 0;
   if (prog.extra != 0) {
-    symCount = changetype<CheckContext>(prog.extra).symBlockCount;
+    symCount = (prog.extra as CheckContext).symBlockCount;
   }
-  let extraSymFns = symCount > 0 ? 6 : 0;
+  let extraSymFns = 6 if symCount > 0 else 0;
 
   emitByte(outPtr, 0x00); emitByte(outPtr, 0x61); emitByte(outPtr, 0x73); emitByte(outPtr, 0x6d);
   emitByte(outPtr, 0x01); emitByte(outPtr, 0x00); emitByte(outPtr, 0x00); emitByte(outPtr, 0x00);
 
   let concFlags: i32 = scanWasmConcFlags(progPtr, 0);
-  let usesSharedThreads: i32 = (sharedMem != 0 && (concFlags & 2) != 0) ? 1 : 0;
-  let emitTable: i32 = ((concFlags & 1) != 0 || usesSharedThreads != 0) ? 1 : 0;
-  let threadImpCount: i32 = usesSharedThreads != 0 ? 2 : 0;
+  let usesSharedThreads: i32 = 1 if (sharedMem != 0 && (concFlags & 2) != 0) else 0;
+  let emitTable: i32 = 1 if ((concFlags & 1) != 0 || usesSharedThreads != 0) else 0;
+  let threadImpCount: i32 = 2 if usesSharedThreads != 0 else 0;
 
   let totalFns = extraSymFns;
   let defFns = extraSymFns;
   let importCount = 0;
   let globalCount = 0;
-  let exportCount = (omitMemExport != 0 ? 0 : 1) + extraSymFns + emitTable;
+  let exportCount = (0 if omitMemExport != 0 else 1) + extraSymFns + emitTable;
 
   let gcStructCount: i32 = 0;
   let cur = prog.firstChild;
   while (cur != 0) {
-    let d = changetype<AstNode>(cur);
+    let d = cur as AstNode;
     if (d.kind == NK_FN) {
       totalFns += 1;
       if ((d.op & 2) != 0) importCount += 1;
@@ -248,10 +248,10 @@ function emitWasmTier1Impl(
 
   // 1. Type section
   let typeSec = newBuf(1024);
-  emitU32(typeSec, totalWithThreads + gcStructCount + (emitTable != 0 ? 2 : 0));
+  emitU32(typeSec, totalWithThreads + gcStructCount + (2 if emitTable != 0 else 0));
   cur = prog.firstChild;
   while (cur != 0) {
-    let d = changetype<AstNode>(cur);
+    let d = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) != 0) emitFnType(typeSec, d);
     cur = d.next;
   }
@@ -263,7 +263,7 @@ function emitWasmTier1Impl(
   }
   cur = prog.firstChild;
   while (cur != 0) {
-    let d = changetype<AstNode>(cur);
+    let d = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0) emitFnType(typeSec, d);
     cur = d.next;
   }
@@ -278,30 +278,30 @@ function emitWasmTier1Impl(
   if (wasmGc != 0 && gcStructCount > 0) {
     cur = prog.firstChild;
     while (cur != 0) {
-      let d = changetype<AstNode>(cur);
+      let d = cur as AstNode;
       if ((d.kind == NK_CLASS || d.kind == NK_STRUCT || d.kind == NK_ENTITY || d.kind == NK_METACLASS) && isDeclManagedWasm(progPtr, cur)) {
         emitByte(typeSec, 0x5f); // WASM-GC struct type constructor
         let fc: i32 = 0;
         let ch = d.firstChild;
         while (ch != 0) {
-          let ck = changetype<AstNode>(ch).kind;
+          let ck = (ch as AstNode).kind;
           if (ck == NK_FIELD || ck == NK_PROP) fc += 1;
-          ch = changetype<AstNode>(ch).next;
+          ch = (ch as AstNode).next;
         }
         emitU32(typeSec, fc);
         let stPtr: usize = 0;
         if (prog.extra != 0) {
-          let sc = changetype<CheckContext>(prog.extra).firstStruct;
+          let sc = (prog.extra as CheckContext).firstStruct;
           while (sc != 0) {
-            let si = changetype<StructInfo>(sc);
+            let si = sc as StructInfo;
             if (si.nodePtr == cur) { stPtr = sc; break; }
             sc = si.next;
           }
         }
         if (stPtr != 0) {
-          let fPtr = changetype<StructInfo>(stPtr).firstField;
+          let fPtr = (stPtr as StructInfo).firstField;
           while (fPtr != 0) {
-            let fi = changetype<FieldInfo>(fPtr);
+            let fi = fPtr as FieldInfo;
             emitByte(typeSec, wasmValType(fi.typeId));
             emitByte(typeSec, 0x01); // mut: var
             fPtr = fi.next;
@@ -322,16 +322,16 @@ function emitWasmTier1Impl(
   // 2. Import section
   if (importCount > 0 || threadImpCount > 0 || importMem != 0) {
     let impSec = newBuf(1024);
-    emitU32(impSec, importCount + threadImpCount + (importMem != 0 ? 1 : 0));
+    emitU32(impSec, importCount + threadImpCount + (1 if importMem != 0 else 0));
     let envPtr = alloc(4);
     store<u8>(envPtr, 101); store<u8>(envPtr + 1, 110); store<u8>(envPtr + 2, 118);
     cur = prog.firstChild;
     while (cur != 0) {
-      let d = changetype<AstNode>(cur);
+      let d = cur as AstNode;
       if (d.kind == NK_FN && (d.op & 2) != 0) {
         emitName(impSec, envPtr, 3);
-        let nPtr = d.extLen > 0 ? d.extPtr : d.namePtr;
-        let nLen = d.extLen > 0 ? d.extLen : d.nameLen;
+        let nPtr = d.extPtr if d.extLen > 0 else d.namePtr;
+        let nLen = d.extLen if d.extLen > 0 else d.nameLen;
         emitName(impSec, nPtr, nLen);
         emitByte(impSec, 0x00);
         emitU32(impSec, d.resolvedIdx);
@@ -385,7 +385,7 @@ function emitWasmTier1Impl(
     emitU32(fnSec, defFns);
     cur = prog.firstChild;
     while (cur != 0) {
-      let d = changetype<AstNode>(cur);
+      let d = cur as AstNode;
       if (d.kind == NK_FN && (d.op & 2) == 0) {
         emitU32(fnSec, d.resolvedIdx + threadImpCount);
       }
@@ -408,10 +408,10 @@ function emitWasmTier1Impl(
   // Data segment buffer
   let dataBuf = newBuf(4096);
   if (prog.extra != 0) {
-    let ctx = changetype<CheckContext>(prog.extra);
+    let ctx = prog.extra as CheckContext;
     let sPtr = ctx.firstStr;
     while (sPtr != 0) {
-      let s = changetype<StrEntry>(sPtr);
+      let s = sPtr as StrEntry;
       emitBytes(dataBuf, s.ptr, s.len);
       emitByte(dataBuf, 0);
       sPtr = s.next;
@@ -432,7 +432,7 @@ function emitWasmTier1Impl(
     annPtrAddr = load<i32>(outAddrs + 12);
     annCount = load<i32>(outAddrs + 16);
   }
-  let totalDataLen = changetype<ByteBuf>(dataBuf).len;
+  let totalDataLen = (dataBuf as ByteBuf).len;
   let bumpStart = (1024 + totalDataLen + 7) & ~7;
   if (bumpStart < 65536) bumpStart = 65536;
   if (customHeapBase > bumpStart) bumpStart = (customHeapBase + 7) & ~7;
@@ -451,7 +451,7 @@ function emitWasmTier1Impl(
   emitU32(globSec, globalCount + 1);
   cur = prog.firstChild;
   while (cur != 0) {
-    let d = changetype<AstNode>(cur);
+    let d = cur as AstNode;
     if (d.kind == NK_GLOBAL_LET) {
       let gTy = d.resolvedType;
       emitByte(globSec, wasmValType(gTy));
@@ -459,28 +459,28 @@ function emitWasmTier1Impl(
       if (gTy == TY_F64) {
         emitByte(globSec, 0x44);
         let fInit: f64 = 0.0;
-        if (d.right != 0 && changetype<AstNode>(d.right).kind == NK_FLOAT) fInit = changetype<AstNode>(d.right).floatVal;
+        if (d.right != 0 && (d.right as AstNode).kind == NK_FLOAT) fInit = (d.right as AstNode).floatVal;
         emitF64(globSec, fInit);
       } else if (gTy == TY_F32) {
         emitByte(globSec, 0x43);
         let fInit32: f64 = 0.0;
-        if (d.right != 0 && changetype<AstNode>(d.right).kind == NK_FLOAT) fInit32 = changetype<AstNode>(d.right).floatVal;
+        if (d.right != 0 && (d.right as AstNode).kind == NK_FLOAT) fInit32 = (d.right as AstNode).floatVal;
         emitF32(globSec, fInit32);
       } else if (gTy == TY_I64 || gTy == TY_U64) {
         emitByte(globSec, 0x42);
-        let iInit64: i64 = 0 as i64;
+        let iInit64: i64 = 0i64;
         let gInitNode64: usize = d.right;
-        while (gInitNode64 != 0 && changetype<AstNode>(gInitNode64).kind == NK_CAST) {
-          gInitNode64 = changetype<AstNode>(gInitNode64).left;
+        while (gInitNode64 != 0 && (gInitNode64 as AstNode).kind == NK_CAST) {
+          gInitNode64 = (gInitNode64 as AstNode).left;
         }
         if (gInitNode64 != 0) {
-          let gn = changetype<AstNode>(gInitNode64);
+          let gn = gInitNode64 as AstNode;
           if (gn.kind == NK_INT) {
             iInit64 = nodeInt64Val(gn);
           } else if (gn.kind == NK_BOOL) {
             iInit64 = gn.intVal as i64;
-          } else if (gn.kind == NK_UNARY && gn.op == TK_MINUS && gn.left != 0 && changetype<AstNode>(gn.left).kind == NK_INT) {
-            iInit64 = (0 as i64) - nodeInt64Val(changetype<AstNode>(gn.left));
+          } else if (gn.kind == NK_UNARY && gn.op == TK_MINUS && gn.left != 0 && (gn.left as AstNode).kind == NK_INT) {
+            iInit64 = (0i64) - nodeInt64Val(gn.left as AstNode);
           }
         }
         emitI64(globSec, iInit64);
@@ -488,11 +488,11 @@ function emitWasmTier1Impl(
         emitByte(globSec, 0x41);
         let iInit = 0;
         let gInitNode: usize = d.right;
-        while (gInitNode != 0 && changetype<AstNode>(gInitNode).kind == 40) {
-          gInitNode = changetype<AstNode>(gInitNode).left;
+        while (gInitNode != 0 && (gInitNode as AstNode).kind == 40) {
+          gInitNode = (gInitNode as AstNode).left;
         }
-        if (gInitNode != 0 && (changetype<AstNode>(gInitNode).kind == 30 || changetype<AstNode>(gInitNode).kind == 31)) {
-          iInit = changetype<AstNode>(gInitNode).intVal;
+        if (gInitNode != 0 && ((gInitNode as AstNode).kind == 30 || (gInitNode as AstNode).kind == 31)) {
+          iInit = (gInitNode as AstNode).intVal;
         }
         emitI32(globSec, iInit);
       }
@@ -519,7 +519,7 @@ function emitWasmTier1Impl(
 
   cur = prog.firstChild;
   while (cur != 0) {
-    let d = changetype<AstNode>(cur);
+    let d = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 1) != 0) {
       emitName(expSec, d.namePtr, d.nameLen);
       emitByte(expSec, 0x00);
@@ -579,16 +579,16 @@ function emitWasmTier1Impl(
   if (defFns > 0) {
     let codeSec = newBuf(65536);
     emitU32(codeSec, defFns);
-    let sigHash: i32 = queryDb != 0 ? computeProgLayoutHash(progPtr, symCount, globalCount) : 0;
-    let hashBuf: usize = queryDb != 0 ? alloc(16) : 0;
-    let strCntPtr: ptr<i32> = queryDb != 0 ? (alloc(4) as ptr<i32>) : (0 as ptr<i32>);
-    let strNodes: ptr<usize> = queryDb != 0 ? (alloc(64 * 8) as ptr<usize>) : (0 as ptr<usize>);
-    let origOffs: ptr<i32> = queryDb != 0 ? (alloc(64 * 4) as ptr<i32>) : (0 as ptr<i32>);
-    let patchOffs: ptr<i32> = queryDb != 0 ? (alloc(64 * 4) as ptr<i32>) : (0 as ptr<i32>);
-    let scratch8: usize = queryDb != 0 ? alloc(8) : 0;
+    let sigHash: i32 = computeProgLayoutHash(progPtr, symCount, globalCount) if queryDb != 0 else 0;
+    let hashBuf: usize = alloc(16) if queryDb != 0 else 0;
+    let strCntPtr: ptr<i32> = (alloc(4) as ptr<i32>) if queryDb != 0 else (0 as ptr<i32>);
+    let strNodes: ptr<usize> = (alloc(64 * 8) as ptr<usize>) if queryDb != 0 else (0 as ptr<usize>);
+    let origOffs: ptr<i32> = (alloc(64 * 4) as ptr<i32>) if queryDb != 0 else (0 as ptr<i32>);
+    let patchOffs: ptr<i32> = (alloc(64 * 4) as ptr<i32>) if queryDb != 0 else (0 as ptr<i32>);
+    let scratch8: usize = alloc(8) if queryDb != 0 else 0;
     cur = prog.firstChild;
     while (cur != 0) {
-      let d = changetype<AstNode>(cur);
+      let d = cur as AstNode;
       if (d.kind == NK_FN && (d.op & 2) == 0) {
         let fnKey: i32 = 0;
         let canCacheFn: bool = false;
@@ -625,7 +625,7 @@ function emitWasmTier1Impl(
                   for (let ri: i32 = 0; ri < relCnt; ri++) {
                     let pOff: i32 = load<i32>(cPtr + ((8 + ri * 4) as usize));
                     if (pOff >= 0 && pOff + 5 <= bLen) {
-                      writePaddedI32Leb5(patched, pOff, changetype<AstNode>(strNodes[ri]).resolvedIdx);
+                      writePaddedI32Leb5(patched, pOff, ((strNodes[ri]) as AstNode).resolvedIdx);
                     }
                   }
                   if (outHitsPtr != 0) store<i32>(outHitsPtr, load<i32>(outHitsPtr) + 1);
@@ -641,7 +641,7 @@ function emitWasmTier1Impl(
 
         if (canCacheFn && strCnt > 0) {
           for (let ri: i32 = 0; ri < strCnt; ri++) {
-            let sn: AstNode = changetype<AstNode>(strNodes[ri]);
+            let sn: AstNode = (strNodes[ri]) as AstNode;
             origOffs[ri] = sn.resolvedIdx;
             sn.resolvedIdx = 1879048192 + ri; // 0x70000000 + ri -> exact 5-byte LEB128 sentinel
           }
@@ -652,7 +652,7 @@ function emitWasmTier1Impl(
         let p = d.firstChild;
         while (p != 0) {
           paramCount += 1;
-          p = changetype<AstNode>(p).next;
+          p = (p as AstNode).next;
         }
         let extraLocals = d.intVal - paramCount;
         emitU32(bodyBuf, extraLocals + 9);
@@ -676,7 +676,7 @@ function emitWasmTier1Impl(
         emitU32(bodyBuf, 1); emitByte(bodyBuf, 0x7e); // rmw des64 i64 (+8)
 
         let stPtr = alloc(128);
-        let st = changetype<EmitState>(stPtr);
+        let st = stPtr as EmitState;
         st.out = bodyBuf;
         st.blockDepth = 0;
         st.scratchLocal = d.intVal;
@@ -688,10 +688,10 @@ function emitWasmTier1Impl(
         st.propCount = propCount;
         st.impCount = importCount;
         st.threadShift = threadImpCount;
-        st.spawnFnIdx = usesSharedThreads != 0 ? importCount : -1;
-        st.tidFnIdx = usesSharedThreads != 0 ? importCount + 1 : -1;
-        st.typeCall1Idx = emitTable != 0 ? totalWithThreads + gcStructCount : -1;
-        st.typeCallRangeIdx = emitTable != 0 ? totalWithThreads + gcStructCount + 1 : -1;
+        st.spawnFnIdx = importCount if usesSharedThreads != 0 else -1;
+        st.tidFnIdx = importCount + 1 if usesSharedThreads != 0 else -1;
+        st.typeCall1Idx = totalWithThreads + gcStructCount if emitTable != 0 else -1;
+        st.typeCallRangeIdx = totalWithThreads + gcStructCount + 1 if emitTable != 0 else -1;
         if (d.extLen > 0) {
           emitCfgBody(st, d.right, d.extLen);
         } else {
@@ -708,11 +708,11 @@ function emitWasmTier1Impl(
         }
         emitByte(bodyBuf, 0x0b);
 
-        let body = changetype<ByteBuf>(bodyBuf);
+        let body = bodyBuf as ByteBuf;
         if (canCacheFn && strCnt > 0) {
           let foundAll: bool = true;
           for (let ri: i32 = 0; ri < strCnt; ri++) {
-            changetype<AstNode>(strNodes[ri]).resolvedIdx = origOffs[ri];
+            ((strNodes[ri]) as AstNode).resolvedIdx = origOffs[ri];
             let pOff: i32 = -1;
             let k: i32 = 0;
             while (k + 6 <= body.len) {
@@ -775,7 +775,7 @@ function emitWasmTier1Impl(
     emitI32(dataSec, 1024);
     emitByte(dataSec, 0x0b);
     emitU32(dataSec, totalDataLen);
-    emitBytes(dataSec, changetype<ByteBuf>(dataBuf).data, totalDataLen);
+    emitBytes(dataSec, (dataBuf as ByteBuf).data, totalDataLen);
     emitSection(outPtr, 11, dataSec);
   }
 
@@ -786,7 +786,7 @@ function emitWasmTier1Impl(
     let nIdx: i32 = 0;
     cur = prog.firstChild;
     while (cur != 0) {
-      let d = changetype<AstNode>(cur);
+      let d = cur as AstNode;
       if (d.kind == NK_FN && (d.op & 2) != 0) {
         emitU32(fnNamesSub, nIdx);
         emitName(fnNamesSub, d.namePtr, d.nameLen);
@@ -811,7 +811,7 @@ function emitWasmTier1Impl(
     }
     cur = prog.firstChild;
     while (cur != 0) {
-      let d = changetype<AstNode>(cur);
+      let d = cur as AstNode;
       if (d.kind == NK_FN && (d.op & 2) == 0) {
         emitU32(fnNamesSub, nIdx);
         emitName(fnNamesSub, d.namePtr, d.nameLen);
@@ -831,13 +831,13 @@ function emitWasmTier1Impl(
     store<u8>(secTag, 110); store<u8>(secTag + 1, 97); store<u8>(secTag + 2, 109); store<u8>(secTag + 3, 101); // "name"
     emitName(nameSec, secTag, 4);
     emitByte(nameSec, 0x01); // subsection 1: function names
-    let fnSubBuf = changetype<ByteBuf>(fnNamesSub);
+    let fnSubBuf = fnNamesSub as ByteBuf;
     emitU32(nameSec, fnSubBuf.len);
     emitBytes(nameSec, fnSubBuf.data, fnSubBuf.len);
     emitSection(outPtr, 0, nameSec);
   }
 
-  let out = changetype<ByteBuf>(outPtr);
+  let out = outPtr as ByteBuf;
   store<i32>(outLenPtr, out.len);
   return out.data;
 }

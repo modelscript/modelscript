@@ -11,7 +11,7 @@ import { arenaInit, host_eprint, host_print, stdAlloc } from "../std/alloc/arena
 import { ScratchPool, scratchPoolNew } from "../std/alloc/scratch-pool";
 import { fabs } from "../std/math/elementary";
 import { SymBlockHeader, symLitEq, symStrEq } from "../dsl/sym";
-import { PowerFlowResult, PowerFlowSolver } from "../std/sci/power-systems";
+import { PowerFlowResult, PowerFlowSolver } from "../std/domain/power/power-systems";
 import { powerLowerSymTablesToPowerFlow, powerSolveAcCase } from "../domains/power-lowerer";
 import {
   DAE_KIND_COMPOSED,
@@ -51,7 +51,7 @@ import {
   ontoIsSubtype,
   OntologyModel,
   ontoAddSubClass,
-} from "../std/formal/ontology";
+} from "../std/knowledge/ontology";
 
 // Compile-time verified ontology contract against imported models
 entity PolyglotContract {
@@ -65,13 +65,13 @@ entity PolyglotContract {
   }
 }
 
-fn fail(msg: ptr<u8>, len: i32): i32 {
+function fail(msg: ptr<u8>, len: i32): i32 {
   host_eprint(msg as usize, len);
   return 1;
 }
 
 @unsafe
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(128);
 
   // 1. Zero-copy static DAE & Ontology views from .rodata for all 4 imported languages
@@ -90,7 +90,7 @@ export fn main(): i32 {
   daeBindStaticProps(sSysDae, propPtr, propCnt, 0);
   daeBindStaticProps(sPsseDae, propPtr, propCnt, 0);
   daeBindStaticProps(sPscadDae, propPtr, propCnt, 0);
-  if (changetype<DaeModel>(sMoDae).kind != DAE_KIND_STATIC) {
+  if ((sMoDae as DaeModel).kind != DAE_KIND_STATIC) {
     return fail("FAIL: expected DAE_KIND_STATIC\n" as ptr<u8>, 32);
   }
 
@@ -101,7 +101,7 @@ export fn main(): i32 {
   if (sMoOnto == 0 || sSysOnto == 0 || sPsseOnto == 0 || sPscadOnto == 0) {
     return fail("FAIL: ontoFromEntity returned 0\n" as ptr<u8>, 31);
   }
-  if (changetype<OntologyModel>(sPsseOnto).kind != ONTO_KIND_STATIC) {
+  if ((sPsseOnto as OntologyModel).kind != ONTO_KIND_STATIC) {
     return fail("FAIL: expected ONTO_KIND_STATIC\n" as ptr<u8>, 33);
   }
 
@@ -117,7 +117,7 @@ export fn main(): i32 {
   daeEq(dDyn, daeDer(dDyn, zId), daeExprMul(dDyn, daeExprConst(dDyn, -1.0), daeExprMul(dDyn, daeExprVar(dDyn, tauId), daeExprVar(dDyn, zId))));
 
   let composedDae: usize = daeCompose(sMoDae, dDyn);
-  if (changetype<DaeModel>(composedDae).kind != DAE_KIND_COMPOSED) {
+  if ((composedDae as DaeModel).kind != DAE_KIND_COMPOSED) {
     return fail("FAIL: expected DAE_KIND_COMPOSED\n" as ptr<u8>, 34);
   }
   daeStructuralSimplify(composedDae);
@@ -154,7 +154,7 @@ export fn main(): i32 {
   compOnto = ontoCompose(compOnto, sPscadOnto);
   compOnto = ontoCompose(compOnto, sMoOnto);
   compOnto = ontoCompose(compOnto, sSysOnto);
-  if (changetype<OntologyModel>(compOnto).kind != ONTO_KIND_COMPOSED) {
+  if ((compOnto as OntologyModel).kind != ONTO_KIND_COMPOSED) {
     return fail("FAIL: expected ONTO_KIND_COMPOSED\n" as ptr<u8>, 35);
   }
   ontoClassify(compOnto);
@@ -178,7 +178,7 @@ export fn main(): i32 {
   let emtTblCnt: i32 = 0;
   let sysTblCnt: i32 = 0;
   for (let i: i32 = 0; i < symCnt; i += 1) {
-    let hdr: SymBlockHeader = changetype<SymBlockHeader>(symPtr + ((i * 24) as usize));
+    let hdr: SymBlockHeader = ((symPtr + ((i * 24) as usize)) as SymBlockHeader);
     if (symLitEq(hdr.blkPtr, hdr.blkLen, "table" as usize)) {
       if (symStrEq(hdr.entPtr, hdr.entLen, "Grid" as usize, 4)) gridTblCnt += 1;
       if (symStrEq(hdr.entPtr, hdr.entLen, "EmtNet" as usize, 6)) emtTblCnt += 1;

@@ -7,7 +7,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { applyProjectionEdits, buildProjection, handleRuntimeCommand } from "./lsp-projection.mjs";
 import { analyzeFilesParallel, createCancelToken } from "./query-pool.mjs";
 
-const pkgDir = path.resolve(import.meta.dirname, "..");
+const pkgDir = fs.existsSync(path.join(process.cwd(), "dist"))
+  ? process.cwd()
+  : path.resolve(import.meta.dirname, "..");
 const tblbWasmPath = path.join(pkgDir, "dist", "msx-lsp-tblb.wasm");
 const lspWasmPath = fs.existsSync(tblbWasmPath) ? tblbWasmPath : path.join(pkgDir, "dist", "msx-lsp.wasm");
 const fmtWasmPath = path.join(pkgDir, "dist", "dsl_unparser.wasm");
@@ -456,6 +458,77 @@ function range1To0(line1, col1, len) {
   return { start: { line: l, character: c }, end: { line: l, character: c + Math.max(1, len || 1) } };
 }
 
+function wordAtPos(text, pos) {
+  if (!text || !pos) return "";
+  const off = offsetAt(text, pos);
+  let s = off;
+  let e = off;
+  const isIdent = (ch) => /[A-Za-z0-9_]/.test(ch);
+  while (s > 0 && isIdent(text[s - 1])) s--;
+  while (e < text.length && isIdent(text[e])) e++;
+  const word = text.slice(s, e);
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(word) ? word : "";
+}
+
+function formatSymbolMarkdown(sym) {
+  const sig =
+    sym.signature ||
+    (sym.detail ? `${sym.kind || "entity"} ${sym.name}: ${sym.detail}` : `${sym.kind || "entity"} ${sym.name}`);
+  return { contents: { kind: "markdown", value: `\`\`\`modelscript\n${sig}\n\`\`\`` } };
+}
+
+function computeBraceFoldingRanges(text) {
+  if (!text) return [];
+  const lines = text.split(/\r?\n/);
+  const stack = [];
+  const out = [];
+  let inBlockComment = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    let inStr = false;
+    let strCh = "";
+    for (let j = 0; j < line.length; j++) {
+      const ch = line[j];
+      const next = line[j + 1] || "";
+      if (inBlockComment) {
+        if (ch === "*" && next === "/") {
+          inBlockComment = false;
+          j++;
+        }
+        continue;
+      }
+      if (inStr) {
+        if (ch === "\\") {
+          j++;
+        } else if (ch === strCh) {
+          inStr = false;
+        }
+        continue;
+      }
+      if (ch === "/" && next === "/") break;
+      if (ch === "/" && next === "*") {
+        inBlockComment = true;
+        j++;
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === "`") {
+        inStr = true;
+        strCh = ch;
+        continue;
+      }
+      if (ch === "{") {
+        stack.push(i);
+      } else if (ch === "}" && stack.length > 0) {
+        const startLine = stack.pop();
+        if (i > startLine) {
+          out.push({ startLine, endLine: i, kind: "region" });
+        }
+      }
+    }
+  }
+  return out;
+}
+
 async function formatWithUnparser(text) {
   if (!fs.existsSync(fmtWasmPath)) return null;
   if (!cachedFmtMod) {
@@ -464,6 +537,7 @@ async function formatWithUnparser(text) {
   const srcBytes = enc.encode(text);
   let fMem = null;
   let out = "";
+  let truncated = false;
   const inst = await WebAssembly.instantiate(cachedFmtMod, {
     env: {
       host_print(p, l) {
@@ -473,9 +547,12 @@ async function formatWithUnparser(text) {
       host_read_file(pp, pl, op, ml) {
         const reqPath = dec.decode(new Uint8Array(fMem.buffer, pp, pl));
         if (reqPath !== "main.ms") return -1;
-        const n = Math.min(srcBytes.length, ml);
-        new Uint8Array(fMem.buffer, op, n).set(srcBytes.subarray(0, n));
-        return n;
+        if (srcBytes.length > ml) {
+          truncated = true;
+          return -1;
+        }
+        new Uint8Array(fMem.buffer, op, srcBytes.length).set(srcBytes);
+        return srcBytes.length;
       },
       host_write_file() {
         return 0;
@@ -516,7 +593,8 @@ async function formatWithUnparser(text) {
   } catch (e) {
     if (!(e instanceof ExitSignal)) throw e;
   }
-  return out || null;
+  if (truncated || !out) return null;
+  return out;
 }
 
 function polyglotStemName(impPath) {
@@ -918,19 +996,20 @@ async function handleRpc(msg) {
       return;
     }
     const wasmSyms = doc ? await runWasmLspFileQuery("lspDocumentSymbols", uri) : undefined;
-    const syms = Array.isArray(wasmSyms)
-      ? wasmSyms.map((s) => ({
-          name: s.name,
-          detail: s.detail,
-          kind: s.kind,
-          location: { uri, range: range1To0(s.line, s.col, s.len || s.name.length) },
-        }))
-      : (doc?.analysis?.symbols || []).map((s) => ({
-          name: s.name,
-          detail: s.signature || s.detail,
-          kind: s.kind === "fn" ? 12 : s.kind === "struct" || s.kind === "entity" ? 23 : 13,
-          location: { uri, range: range1To0(s.line, s.col, s.name.length) },
-        }));
+    const syms =
+      Array.isArray(wasmSyms) && wasmSyms.length > 0
+        ? wasmSyms.map((s) => ({
+            name: s.name,
+            detail: s.detail,
+            kind: s.kind,
+            location: { uri, range: range1To0(s.line, s.col, s.len || s.name.length) },
+          }))
+        : (doc?.analysis?.symbols || []).map((s) => ({
+            name: s.name,
+            detail: s.signature || s.detail,
+            kind: s.kind === "fn" ? 12 : s.kind === "struct" || s.kind === "entity" ? 23 : 13,
+            location: { uri, range: range1To0(s.line, s.col, s.name.length) },
+          }));
     sendMsg({ jsonrpc: "2.0", id: msg.id, result: syms });
   } else if (msg.method === "textDocument/hover") {
     const uri = msg.params.textDocument.uri;
@@ -959,8 +1038,27 @@ async function handleRpc(msg) {
             (sym.detail ? `${sym.kind || "entity"} ${sym.name}: ${sym.detail}` : `${sym.kind || "entity"} ${sym.name}`);
           result = { contents: { kind: "markdown", value: `\`\`\`modelscript\n${sig}\n\`\`\`` } };
         }
-      } else if (wasmHover !== undefined) {
+      } else if (wasmHover) {
         result = wasmHover;
+      }
+      if (!result) {
+        const word = wordAtPos(doc.text, pos);
+        if (word) {
+          const localSym = (doc.analysis?.symbols || []).find((s) => s.name === word);
+          if (localSym) {
+            result = formatSymbolMarkdown(localSym);
+          } else {
+            const localVar = (doc.analysis?.locals || []).find((l) => l.name === word);
+            if (localVar) {
+              result = formatSymbolMarkdown(localVar);
+            } else {
+              const impHit = await resolveImportedSymbol(uri, doc.analysis, word);
+              if (impHit?.sym) {
+                result = formatSymbolMarkdown(impHit.sym);
+              }
+            }
+          }
+        }
       }
     }
     sendMsg({ jsonrpc: "2.0", id: msg.id, result });
@@ -983,6 +1081,29 @@ async function handleRpc(msg) {
         }
       } else if (wasmDef && wasmDef.line) {
         result = { uri, range: range1To0(wasmDef.line, wasmDef.col, wasmDef.len || 1) };
+      }
+      if (!result) {
+        const word = wordAtPos(doc.text, pos);
+        if (word) {
+          const localSym = (doc.analysis?.symbols || []).find((s) => s.name === word);
+          if (localSym && localSym.line) {
+            result = { uri, range: range1To0(localSym.line, localSym.col || 1, localSym.name.length) };
+          } else {
+            const localVar = (doc.analysis?.locals || []).find((l) => l.name === word && l.line);
+            if (localVar) {
+              result = { uri, range: range1To0(localVar.line, localVar.col || 1, localVar.name.length) };
+            } else {
+              const impHit = await resolveImportedSymbol(uri, doc.analysis, word);
+              if (impHit?.sym) {
+                const symName = impHit.sym.name || word;
+                result = {
+                  uri: impHit.uri,
+                  range: range1To0(impHit.sym.line || 1, impHit.sym.col || 1, symName.length),
+                };
+              }
+            }
+          }
+        }
       }
     }
     sendMsg({ jsonrpc: "2.0", id: msg.id, result });
@@ -1042,16 +1163,18 @@ async function handleRpc(msg) {
           uri,
           range: range1To0(r.line, r.col, Math.max(1, (r.endCol || r.col + 1) - r.col)),
         }));
-      } else if (wasmRefs && wasmRefs.word) {
-        const word = wasmRefs.word;
-        for (const [docUri, entry] of collectWorkspaceEntries().entries()) {
-          const cstRefs = (entry.analysis?.references || {})[word] || [];
-          const ranges =
-            cstRefs.length > 0
-              ? cstRefs.map((r) => range1To0(r.line, r.col, Math.max(1, (r.endCol || r.col + word.length) - r.col)))
-              : await findIdentRefsViaCst(entry.text, word);
-          for (const range of dedupRanges(ranges)) {
-            locs.push({ uri: docUri, range });
+      } else {
+        const word = (wasmRefs && wasmRefs.word) || wordAtPos(doc.text, pos);
+        if (word) {
+          for (const [docUri, entry] of collectWorkspaceEntries().entries()) {
+            const cstRefs = (entry.analysis?.references || {})[word] || [];
+            const ranges =
+              cstRefs.length > 0
+                ? cstRefs.map((r) => range1To0(r.line, r.col, Math.max(1, (r.endCol || r.col + word.length) - r.col)))
+                : await findIdentRefsViaCst(entry.text, word);
+            for (const range of dedupRanges(ranges)) {
+              locs.push({ uri: docUri, range });
+            }
           }
         }
       }
@@ -1061,13 +1184,17 @@ async function handleRpc(msg) {
     const uri = msg.params.textDocument.uri;
     const doc = docs.get(uri);
     const wasmFolds = doc && !doc.extSpec ? await runWasmLspFileQuery("lspFoldingRanges", uri) : undefined;
-    const ranges = Array.isArray(wasmFolds)
-      ? wasmFolds
-      : (doc?.analysis?.foldingRanges || []).map((r) => ({
-          startLine: Math.max(0, r.startLine - 1),
-          endLine: Math.max(0, r.endLine - 1),
-          kind: "region",
-        }));
+    let ranges =
+      Array.isArray(wasmFolds) && wasmFolds.length > 0
+        ? wasmFolds
+        : (doc?.analysis?.foldingRanges || []).map((r) => ({
+            startLine: Math.max(0, r.startLine - 1),
+            endLine: Math.max(0, r.endLine - 1),
+            kind: "region",
+          }));
+    if (ranges.length === 0 && doc?.text) {
+      ranges = computeBraceFoldingRanges(doc.text);
+    }
     sendMsg({ jsonrpc: "2.0", id: msg.id, result: ranges });
   } else if (msg.method === "textDocument/inlayHint") {
     const uri = msg.params.textDocument.uri;
@@ -1082,19 +1209,20 @@ async function handleRpc(msg) {
             reqRange ? reqRange.end.line : -1,
           )
         : undefined;
-    const hints = Array.isArray(wasmHints)
-      ? wasmHints
-      : (doc?.analysis?.inlayHints || [])
-          .filter((h) => {
-            if (!reqRange) return true;
-            const l0 = Math.max(0, h.line - 1);
-            return l0 >= reqRange.start.line && l0 <= reqRange.end.line;
-          })
-          .map((h) => ({
-            position: { line: Math.max(0, h.line - 1), character: Math.max(0, h.col - 1) },
-            label: h.label,
-            kind: 1,
-          }));
+    const hints =
+      Array.isArray(wasmHints) && wasmHints.length > 0
+        ? wasmHints
+        : (doc?.analysis?.inlayHints || [])
+            .filter((h) => {
+              if (!reqRange) return true;
+              const l0 = Math.max(0, h.line - 1);
+              return l0 >= reqRange.start.line && l0 <= reqRange.end.line;
+            })
+            .map((h) => ({
+              position: { line: Math.max(0, h.line - 1), character: Math.max(0, h.col - 1) },
+              label: h.label,
+              kind: 1,
+            }));
     sendMsg({ jsonrpc: "2.0", id: msg.id, result: hints });
   } else if (msg.method === "textDocument/completion") {
     const uri = msg.params.textDocument.uri;
@@ -1132,11 +1260,21 @@ async function handleRpc(msg) {
     let highlights = [];
     if (doc && !doc.extSpec) {
       const wasmHl = await runWasmLspQuery("lspDocumentHighlight", uri, doc.text, pos.line, pos.character);
-      if (Array.isArray(wasmHl)) {
+      if (Array.isArray(wasmHl) && wasmHl.length > 0) {
         highlights = wasmHl.map((r) => ({
           range: range1To0(r.line, r.col, Math.max(1, (r.endCol || r.col + 1) - r.col)),
           kind: r.kind || 1,
         }));
+      } else {
+        const word = wordAtPos(doc.text, pos);
+        if (word) {
+          const cstRefs = (doc.analysis?.references || {})[word] || [];
+          const ranges =
+            cstRefs.length > 0
+              ? cstRefs.map((r) => range1To0(r.line, r.col, Math.max(1, (r.endCol || r.col + word.length) - r.col)))
+              : await findIdentRefsViaCst(doc.text, word);
+          highlights = dedupRanges(ranges).map((range) => ({ range, kind: 1 }));
+        }
       }
     }
     sendMsg({ jsonrpc: "2.0", id: msg.id, result: highlights });

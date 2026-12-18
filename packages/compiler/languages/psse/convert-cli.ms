@@ -3,12 +3,12 @@
 
 import { alloc, arenaInit, host_arg_count, host_arg_get, host_eprint, host_print, host_read_file, sliceEq } from "../../stage0/arena";
 import { ScratchPool, scratchPoolNew } from "../../std/alloc/scratch-pool";
-import { stdBufDataPtr, stdBufLen, stdBufNew } from "../../std/text/buf";
+import { StdBuf, stdBufDataPtr, stdBufLen, stdBufNew } from "../../std/text/buf";
 import { PsseRawCase, psseParseRaw } from "./raw-parser";
 import { psseRawToModelica, psseRawToModelScript, psseRawToPscadPscx } from "../../domains/power-convert";
 
 @unsafe
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 2) {
@@ -22,7 +22,7 @@ export fn main(): i32 {
   let fmtLen: i32 = host_arg_get(1, fmtBuf, 64);
   let fmtPtr: usize = fmtBuf;
   if (fmtLen > 5 && sliceEq(fmtBuf, 5, "--to=" as ptr<u8> as usize, 5)) {
-    fmtPtr = fmtBuf + (5 as usize);
+    fmtPtr = fmtBuf + (5usize);
     fmtLen -= 5;
   }
 
@@ -33,7 +33,7 @@ export fn main(): i32 {
 
   let pool: ptr<ScratchPool> = scratchPoolNew(24 * 1024 * 1024);
   let rawCase: ptr<PsseRawCase> = psseParseRaw(pool, rawBuf, rawLen);
-  let out: usize = stdBufNew(65536);
+  let out: StdBuf = stdBufNew(65536);
   if (sliceEq(fmtPtr, fmtLen, "pscx" as ptr<u8> as usize, 4)) {
     psseRawToPscadPscx(out, rawCase);
   } else if (sliceEq(fmtPtr, fmtLen, "mo" as ptr<u8> as usize, 2)) {

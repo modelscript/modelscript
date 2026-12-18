@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Architecture-neutral, IRQ-spinlock-safe multi-size-class kernel slab allocator.
 // Size classes: 16, 32, 64, 128, 256, 512, 1024, 2048 bytes.
-import { memZero } from "../sys/core/types";
-import { irqSpinInit, irqSpinLockSave, irqSpinUnlockRestore } from "../sys/rtos/sync_smp";
+import { memZero } from "../platform/sys/core/types";
+import { irqSpinInit, irqSpinLockSave, irqSpinUnlockRestore } from "../platform/sys/rtos/sync_smp";
 
 export const SLAB_NUM_CLASSES: i32 = 8;
 export const SLAB_MIN_CLASS_BYTES: i32 = 16;
@@ -86,16 +86,16 @@ export function slabInitAtWithHal(
   backingPtr: usize,
   backingBytes: i32,
   halPtr: usize
-): usize {
-  if (memPtr == 0) return 0;
+): SlabAllocator {
+  if (memPtr == 0) return 0 as SlabAllocator;
   memZero(memPtr, sizeof(SlabAllocator));
-  let s: SlabAllocator = changetype<SlabAllocator>(memPtr);
+  let s: SlabAllocator = memPtr as SlabAllocator;
   irqSpinInit((&s.lockNextTicket) as usize);
   s.halPtr = halPtr;
 
   if (backingPtr != 0 && backingBytes > 0) {
-    let rem: i64 = (backingPtr as i64) & (15 as i64);
-    let alignPad: i64 = rem == (0 as i64) ? (0 as i64) : ((16 as i64) - rem);
+    let rem: i64 = (backingPtr as i64) & (15i64);
+    let alignPad: i64 = (0i64) if rem == (0i64) else ((16i64) - rem);
     let usable: i32 = backingBytes - (alignPad as i32);
     if (usable > 0) {
       let alignedCap: i32 = usable & ~15;
@@ -104,16 +104,15 @@ export function slabInitAtWithHal(
       s.freeBytes = alignedCap;
     }
   }
-  return memPtr;
+  return s;
 }
 
-export function slabInitAt(memPtr: usize, backingPtr: usize, backingBytes: i32): usize {
-  return slabInitAtWithHal(memPtr, backingPtr, backingBytes, 0 as usize);
+export function slabInitAt(memPtr: usize, backingPtr: usize, backingBytes: i32): SlabAllocator {
+  return slabInitAtWithHal(memPtr, backingPtr, backingBytes, 0usize);
 }
 
-export function slabSetHal(sPtr: usize, halPtr: usize): void {
-  if (sPtr == 0) return;
-  let s: SlabAllocator = changetype<SlabAllocator>(sPtr);
+export function slabSetHal(s: SlabAllocator, halPtr: usize): void {
+  if ((s as usize) == 0) return;
   let lockPtr: usize = (&s.lockNextTicket) as usize;
   let oldHal: usize = s.halPtr;
   let saved: usize = irqSpinLockSave(lockPtr, oldHal);
@@ -122,13 +121,12 @@ export function slabSetHal(sPtr: usize, halPtr: usize): void {
 }
 
 @unsafe
-export function slabAlloc(sPtr: usize, bytes: i32): usize {
-  if (sPtr == 0 || bytes <= 0 || bytes > SLAB_MAX_CLASS_BYTES) return 0;
+export function slabAlloc(s: SlabAllocator, bytes: i32): usize {
+  if ((s as usize) == 0 || bytes <= 0 || bytes > SLAB_MAX_CLASS_BYTES) return 0;
   let cIdx: i32 = slabClassForBytes(bytes);
   if (cIdx < 0) return 0;
   let classSize: i32 = slabClassSize(cIdx);
 
-  let s: SlabAllocator = changetype<SlabAllocator>(sPtr);
   let lockPtr: usize = (&s.lockNextTicket) as usize;
   let halPtr: usize = s.halPtr;
   let saved: usize = irqSpinLockSave(lockPtr, halPtr);
@@ -143,7 +141,7 @@ export function slabAlloc(sPtr: usize, bytes: i32): usize {
     if (curFreeCnt > 0) store<i32>(countSlot, curFreeCnt - 1);
 
     let hdrPtr: usize = freeHead - (SLAB_HDR_SIZE as usize);
-    let hdr: SlabObjHdr = changetype<SlabObjHdr>(hdrPtr);
+    let hdr: SlabObjHdr = hdrPtr as SlabObjHdr;
     hdr.state = SLAB_STATE_LIVE;
     hdr.classIdx = cIdx;
     hdr.cookie = (hdrPtr as i32) ^ SLAB_COOKIE_XOR;
@@ -167,7 +165,7 @@ export function slabAlloc(sPtr: usize, bytes: i32): usize {
   let objPtr: usize = hdrPtr + (SLAB_HDR_SIZE as usize);
   s.bumpOffset += totalNeeded;
 
-  let hdr: SlabObjHdr = changetype<SlabObjHdr>(hdrPtr);
+  let hdr: SlabObjHdr = hdrPtr as SlabObjHdr;
   hdr.state = SLAB_STATE_LIVE;
   hdr.classIdx = cIdx;
   hdr.cookie = (hdrPtr as i32) ^ SLAB_COOKIE_XOR;
@@ -183,9 +181,8 @@ export function slabAlloc(sPtr: usize, bytes: i32): usize {
 }
 
 @unsafe
-export function slabFree(sPtr: usize, ptr: usize): bool {
-  if (sPtr == 0 || ptr == 0) return false;
-  let s: SlabAllocator = changetype<SlabAllocator>(sPtr);
+export function slabFree(s: SlabAllocator, ptr: usize): bool {
+  if ((s as usize) == 0 || ptr == 0) return false;
   let lockPtr: usize = (&s.lockNextTicket) as usize;
   let halPtr: usize = s.halPtr;
   let saved: usize = irqSpinLockSave(lockPtr, halPtr);
@@ -203,12 +200,12 @@ export function slabFree(sPtr: usize, ptr: usize): bool {
   }
 
   let hdrPtr: usize = ptr - (SLAB_HDR_SIZE as usize);
-  if (((hdrPtr as i64) & (15 as i64)) != (0 as i64)) {
+  if (((hdrPtr as i64) & (15i64)) != (0i64)) {
     irqSpinUnlockRestore(lockPtr, halPtr, saved);
     return false;
   }
 
-  let hdr: SlabObjHdr = changetype<SlabObjHdr>(hdrPtr);
+  let hdr: SlabObjHdr = hdrPtr as SlabObjHdr;
   if (hdr.state != SLAB_STATE_LIVE || hdr.cookie != ((hdrPtr as i32) ^ SLAB_COOKIE_XOR)) {
     irqSpinUnlockRestore(lockPtr, halPtr, saved);
     return false;
@@ -249,9 +246,8 @@ export function slabFree(sPtr: usize, ptr: usize): bool {
   return true;
 }
 
-export function slabLiveCount(sPtr: usize): i32 {
-  if (sPtr == 0) return 0;
-  let s: SlabAllocator = changetype<SlabAllocator>(sPtr);
+export function slabLiveCount(s: SlabAllocator): i32 {
+  if ((s as usize) == 0) return 0;
   let lockPtr: usize = (&s.lockNextTicket) as usize;
   let saved: usize = irqSpinLockSave(lockPtr, s.halPtr);
   let v: i32 = s.liveCount;
@@ -259,9 +255,8 @@ export function slabLiveCount(sPtr: usize): i32 {
   return v;
 }
 
-export function slabLiveBytes(sPtr: usize): i32 {
-  if (sPtr == 0) return 0;
-  let s: SlabAllocator = changetype<SlabAllocator>(sPtr);
+export function slabLiveBytes(s: SlabAllocator): i32 {
+  if ((s as usize) == 0) return 0;
   let lockPtr: usize = (&s.lockNextTicket) as usize;
   let saved: usize = irqSpinLockSave(lockPtr, s.halPtr);
   let v: i32 = s.liveBytes;
@@ -269,9 +264,8 @@ export function slabLiveBytes(sPtr: usize): i32 {
   return v;
 }
 
-export function slabFreeBytes(sPtr: usize): i32 {
-  if (sPtr == 0) return 0;
-  let s: SlabAllocator = changetype<SlabAllocator>(sPtr);
+export function slabFreeBytes(s: SlabAllocator): i32 {
+  if ((s as usize) == 0) return 0;
   let lockPtr: usize = (&s.lockNextTicket) as usize;
   let saved: usize = irqSpinLockSave(lockPtr, s.halPtr);
   let v: i32 = s.freeBytes;

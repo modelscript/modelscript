@@ -200,7 +200,7 @@ function extractManagedSetting(entPtr: usize): void {
     if (ch.kind == NK_PROP && ch.right != 0 && changetype<AstNode>(ch.right).kind == NK_BOOL) {
       let bVal = changetype<AstNode>(ch.right).intVal;
       if (isManagedLit(ch.namePtr, ch.nameLen)) {
-        ent.intVal = (ent.intVal & ~6) | (bVal != 0 ? 2 : 4);
+        ent.intVal = (ent.intVal & ~6) | ( 2 if bVal != 0 else 4);
         handled = true;
       }
     }
@@ -284,6 +284,51 @@ function joinMethodName(clsPtr: usize, clsLen: i32, mPtr: usize, mLen: i32, outL
 }
 
 @unsafe
+function isThisName(ptr: usize, len: i32): bool {
+  return len == 4 && load<u8>(ptr) == 116 && load<u8>(ptr + 1) == 104 && load<u8>(ptr + 2) == 105 && load<u8>(ptr + 3) == 115;
+}
+
+@unsafe
+function isSelfName(ptr: usize, len: i32): bool {
+  return len == 4 && load<u8>(ptr) == 115 && load<u8>(ptr + 1) == 101 && load<u8>(ptr + 2) == 108 && load<u8>(ptr + 3) == 102;
+}
+
+@unsafe
+function bodyUsesThis(nodePtr: usize): bool {
+  if (nodePtr == 0) return false;
+  let n = changetype<AstNode>(nodePtr);
+  if (n.kind == NK_IDENT && isThisName(n.namePtr, n.nameLen)) return true;
+  if (bodyUsesThis(n.left)) return true;
+  if (bodyUsesThis(n.right)) return true;
+  if (bodyUsesThis(n.extra)) return true;
+  let c = n.firstChild;
+  while (c != 0) {
+    if (bodyUsesThis(c)) return true;
+    c = changetype<AstNode>(c).next;
+  }
+  return false;
+}
+
+@unsafe
+function maybePrependThisParam(fnPtr: usize, tyNodePtr: usize): void {
+  let fnNode = changetype<AstNode>(fnPtr);
+  if (fnNode.firstChild != 0) {
+    let p0 = changetype<AstNode>(fnNode.firstChild);
+    if (isThisName(p0.namePtr, p0.nameLen) || isSelfName(p0.namePtr, p0.nameLen)) return;
+  }
+  if (!bodyUsesThis(fnNode.right)) return;
+  let pPtr = newNode(NK_PARAM, fnNode.line, fnNode.col);
+  let p = changetype<AstNode>(pPtr);
+  let nm = alloc(5);
+  store<u8>(nm, 116); store<u8>(nm + 1, 104); store<u8>(nm + 2, 105); store<u8>(nm + 3, 115); store<u8>(nm + 4, 0);
+  p.namePtr = nm;
+  p.nameLen = 4;
+  p.typeNode = tyNodePtr;
+  p.next = fnNode.firstChild;
+  fnNode.firstChild = pPtr;
+}
+
+@unsafe
 export function hoistMethods(progPtr: usize, declPtr: usize): void {
   let decl = changetype<AstNode>(declPtr);
   let lenOut = alloc(4);
@@ -296,6 +341,11 @@ export function hoistMethods(progPtr: usize, declPtr: usize): void {
       if (prev == 0) decl.firstChild = next;
       else changetype<AstNode>(prev).next = next;
       ch.next = 0;
+      let tyPtr = newNode(NK_TYPE_NAMED, decl.line, decl.col);
+      let ty = changetype<AstNode>(tyPtr);
+      ty.namePtr = decl.namePtr;
+      ty.nameLen = decl.nameLen;
+      maybePrependThisParam(cur, tyPtr);
       let mPtr = joinMethodName(decl.namePtr, decl.nameLen, ch.namePtr, ch.nameLen, lenOut);
       ch.namePtr = mPtr;
       ch.nameLen = load<i32>(lenOut);
@@ -409,26 +459,34 @@ function lowerImplDecl(progPtr: usize, implPtr: usize): void {
     let next = ch.next;
     if (ch.kind == NK_FN) {
       ch.next = 0;
+      maybePrependThisParam(cur, im.typeNode);
       let origNamePtr = ch.namePtr;
       let origNameLen = ch.nameLen;
-      let mangledPtr = joinImplMethodName(
-        im.namePtr,
-        im.nameLen,
-        tyNode.namePtr,
-        tyNode.nameLen,
-        origNamePtr,
-        origNameLen,
-        lenOut
-      );
-      let mangledLen = load<i32>(lenOut);
-      ch.namePtr = mangledPtr;
-      ch.nameLen = mangledLen;
-      appendChild(progPtr, cur);
+      if (im.nameLen == 0) {
+        let shortPtr = joinMethodName(tyNode.namePtr, tyNode.nameLen, origNamePtr, origNameLen, lenOut);
+        ch.namePtr = shortPtr;
+        ch.nameLen = load<i32>(lenOut);
+        appendChild(progPtr, cur);
+      } else {
+        let mangledPtr = joinImplMethodName(
+          im.namePtr,
+          im.nameLen,
+          tyNode.namePtr,
+          tyNode.nameLen,
+          origNamePtr,
+          origNameLen,
+          lenOut
+        );
+        let mangledLen = load<i32>(lenOut);
+        ch.namePtr = mangledPtr;
+        ch.nameLen = mangledLen;
+        appendChild(progPtr, cur);
 
-      let shortPtr = joinMethodName(tyNode.namePtr, tyNode.nameLen, origNamePtr, origNameLen, lenOut);
-      let shortLen = load<i32>(lenOut);
-      if (!hasFnByName(progPtr, shortPtr, shortLen)) {
-        appendChild(progPtr, makeForwardWrapper(cur, shortPtr, shortLen, mangledPtr, mangledLen));
+        let shortPtr = joinMethodName(tyNode.namePtr, tyNode.nameLen, origNamePtr, origNameLen, lenOut);
+        let shortLen = load<i32>(lenOut);
+        if (!hasFnByName(progPtr, shortPtr, shortLen)) {
+          appendChild(progPtr, makeForwardWrapper(cur, shortPtr, shortLen, mangledPtr, mangledLen));
+        }
       }
     }
     cur = next;
@@ -516,7 +574,7 @@ function evalComptimeExpr(exprPtr: usize): i32 {
   if (exprPtr == 0) return 0;
   let n = changetype<AstNode>(exprPtr);
   if (n.kind == NK_INT || n.kind == NK_BOOL) return n.intVal;
-  if (n.kind == NK_STR) return n.nameLen > 0 ? 1 : 0;
+  if (n.kind == NK_STR) return 1 if n.nameLen > 0 else 0;
   if (n.kind == NK_IDENT) {
     // WASM=1, COMPTIME=1, PTR_SIZE=4
     if (n.nameLen == 4 && load<u8>(n.namePtr) == 87 && load<u8>(n.namePtr + 1) == 65 && load<u8>(n.namePtr + 2) == 83 && load<u8>(n.namePtr + 3) == 77) return 1;
@@ -526,7 +584,7 @@ function evalComptimeExpr(exprPtr: usize): i32 {
   }
   if (n.kind == NK_UNARY) {
     let v = evalComptimeExpr(n.left);
-    if (n.op == TK_BANG) return v == 0 ? 1 : 0;
+    if (n.op == TK_BANG) return 1 if v == 0 else 0;
     if (n.op == TK_MINUS) return -v;
     return v;
   }
@@ -535,9 +593,9 @@ function evalComptimeExpr(exprPtr: usize): i32 {
       let ln = changetype<AstNode>(n.left);
       let rn = changetype<AstNode>(n.right);
       if (ln.kind == NK_STR && rn.kind == NK_STR) {
-        let eq = sliceEq(ln.namePtr, ln.nameLen, rn.namePtr, rn.nameLen) ? 1 : 0;
+        let eq = 1 if sliceEq(ln.namePtr, ln.nameLen, rn.namePtr, rn.nameLen) else 0;
         if (n.op == TK_EQEQ) return eq;
-        if (n.op == TK_NEQ) return eq == 0 ? 1 : 0;
+        if (n.op == TK_NEQ) return 1 if eq == 0 else 0;
       }
     }
     let lv = evalComptimeExpr(n.left);
@@ -545,15 +603,15 @@ function evalComptimeExpr(exprPtr: usize): i32 {
     if (n.op == TK_PLUS) return lv + rv;
     if (n.op == TK_MINUS) return lv - rv;
     if (n.op == TK_STAR) return lv * rv;
-    if (n.op == TK_SLASH) return rv != 0 ? (lv / rv) : 0;
-    if (n.op == TK_EQEQ) return lv == rv ? 1 : 0;
-    if (n.op == TK_NEQ) return lv != rv ? 1 : 0;
-    if (n.op == TK_LT) return lv < rv ? 1 : 0;
-    if (n.op == TK_LTE) return lv <= rv ? 1 : 0;
-    if (n.op == TK_GT) return lv > rv ? 1 : 0;
-    if (n.op == TK_GTE) return lv >= rv ? 1 : 0;
-    if (n.op == TK_ANDAND) return (lv != 0 && rv != 0) ? 1 : 0;
-    if (n.op == TK_OROR) return (lv != 0 || rv != 0) ? 1 : 0;
+    if (n.op == TK_SLASH) return (lv / rv) if rv != 0 else 0;
+    if (n.op == TK_EQEQ) return 1 if lv == rv else 0;
+    if (n.op == TK_NEQ) return 1 if lv != rv else 0;
+    if (n.op == TK_LT) return 1 if lv < rv else 0;
+    if (n.op == TK_LTE) return 1 if lv <= rv else 0;
+    if (n.op == TK_GT) return 1 if lv > rv else 0;
+    if (n.op == TK_GTE) return 1 if lv >= rv else 0;
+    if (n.op == TK_ANDAND) return 1 if (lv != 0 && rv != 0) else 0;
+    if (n.op == TK_OROR) return 1 if (lv != 0 || rv != 0) else 0;
   }
   return 0;
 }
@@ -596,7 +654,7 @@ function lowerEnumDecl(progPtr: usize, enumPtr: usize): void {
     ch = en.firstChild;
     while (ch != 0) {
       let vn = changetype<AstNode>(ch);
-      let tagVal = vn.right != 0 ? evalComptimeExpr(vn.right) : nextTag;
+      let tagVal = evalComptimeExpr(vn.right) if vn.right != 0 else nextTag;
       nextTag = tagVal + 1;
 
       let evPtr = alloc(48);
@@ -664,7 +722,7 @@ function lowerEnumDecl(progPtr: usize, enumPtr: usize): void {
     ev.enumNamePtr = en.namePtr;
     ev.enumNameLen = en.nameLen;
     ev.tag = tagVal;
-    ev.hasPayload = vn.typeNode != 0 ? 1 : 0;
+    ev.hasPayload = 1 if vn.typeNode != 0 else 0;
     ev.isTaggedEnum = 1;
     ev.next = firstEnumVar;
     firstEnumVar = evPtr;
@@ -1338,7 +1396,7 @@ function parseFstrMul(ptr: usize, len: i32, posPtr: usize, line: i32, col: i32):
     if (b == 42 || b == 47) {
       store<i32>(posPtr, p + 1);
       let rhs = parseFstrPostfix(ptr, len, posPtr, line, col);
-      lhs = makeElabBin(b == 42 ? TK_STAR : TK_SLASH, lhs, rhs, line, col);
+      lhs = makeElabBin( TK_STAR if b == 42 else TK_SLASH, lhs, rhs, line, col);
     } else {
       break;
     }
@@ -1357,7 +1415,7 @@ function parseFstrAdd(ptr: usize, len: i32, posPtr: usize, line: i32, col: i32):
     if (b == 43 || b == 45) {
       store<i32>(posPtr, p + 1);
       let rhs = parseFstrMul(ptr, len, posPtr, line, col);
-      lhs = makeElabBin(b == 43 ? TK_PLUS : TK_MINUS, lhs, rhs, line, col);
+      lhs = makeElabBin( TK_PLUS if b == 43 else TK_MINUS, lhs, rhs, line, col);
     } else {
       break;
     }
@@ -1726,7 +1784,7 @@ function matchElabBufCounterName(bufPtr: usize, bufLen: i32, outPtr: usize): i32
   for (let i = 5; i < bufLen && i < 31; i++) {
     store<u8>(outPtr + (i as usize), load<u8>(bufPtr + (i as usize)));
   }
-  return bufLen < 31 ? bufLen : 31;
+  return bufLen if bufLen < 31 else 31;
 }
 
 @unsafe
@@ -1767,7 +1825,7 @@ function isNameLit6(ptr: usize, len: i32, a: u8, b: u8, c: u8, d: u8, e: u8, f: 
 function lowerBroadcastLoop(n: AstNode, op: i32, lhs: usize, rhs: usize, isPow: bool, hoistBlkPtr: usize): bool {
   let lLen = inferElabArrLen(lhs);
   let rLen = inferElabArrLen(rhs);
-  let bLen = lLen > 0 ? lLen : rLen;
+  let bLen = lLen if lLen > 0 else rLen;
   if (bLen <= 0) return false;
   lowerExprInStmt(lhs, hoistBlkPtr);
   lowerExprInStmt(rhs, hoistBlkPtr);
@@ -1778,7 +1836,7 @@ function lowerBroadcastLoop(n: AstNode, op: i32, lhs: usize, rhs: usize, isPow: 
   let lenOutB = alloc(4); let bName = makeElabTempName(98, 99, 98, tid, lenOutB); let bNLen = load<i32>(lenOutB);
   let lenOutI = alloc(4); let iName = makeElabTempName(98, 99, 105, tid, lenOutI); let iNLen = load<i32>(lenOutI);
   let isF64 = isLikelyFloatExpr(lhs) || isLikelyFloatExpr(rhs);
-  let elemSz: i32 = isF64 ? 8 : 4;
+  let elemSz: i32 = 8 if isF64 else 4;
   appendChild(hoistBlkPtr, makeElabLet(lName, lNLen, 0, lhs, n.line, n.col));
   appendChild(hoistBlkPtr, makeElabLet(rName, rNLen, 0, rhs, n.line, n.col));
   let castAlloc = newNode(NK_CAST, n.line, n.col);
@@ -1787,11 +1845,11 @@ function lowerBroadcastLoop(n: AstNode, op: i32, lhs: usize, rhs: usize, isPow: 
   appendChild(hoistBlkPtr, makeElabLet(bName, bNLen, makeElabPtrType(isF64, n.line, n.col), castAlloc, n.line, n.col));
   let lpRec = alloc(40);
   let lr = changetype<ElabLocal>(lpRec);
-  lr.varPtr = bName; lr.varLen = bNLen; lr.typeKind = isF64 ? 1 : 0; lr.arrLen = bLen; lr.next = gElabLocalHead;
+  lr.varPtr = bName; lr.varLen = bNLen; lr.typeKind = 1 if isF64 else 0; lr.arrLen = bLen; lr.next = gElabLocalHead;
   gElabLocalHead = lpRec;
 
-  let lhsEl = lLen > 0 ? makeElabIdx(lName, lNLen, makeElabIdent(iName, iNLen, n.line, n.col), n.line, n.col) : makeElabIdent(lName, lNLen, n.line, n.col);
-  let rhsEl = rLen > 0 ? makeElabIdx(rName, rNLen, makeElabIdent(iName, iNLen, n.line, n.col), n.line, n.col) : makeElabIdent(rName, rNLen, n.line, n.col);
+  let lhsEl = makeElabIdx(lName, lNLen, makeElabIdent(iName, iNLen, n.line, n.col), n.line, n.col) if lLen > 0 else makeElabIdent(lName, lNLen, n.line, n.col);
+  let rhsEl = makeElabIdx(rName, rNLen, makeElabIdent(iName, iNLen, n.line, n.col), n.line, n.col) if rLen > 0 else makeElabIdent(rName, rNLen, n.line, n.col);
   let valExpr: usize = 0;
   if (isPow) {
     let cp = newNode(NK_CALL, n.line, n.col);
@@ -1818,6 +1876,75 @@ function lowerBroadcastLoop(n: AstNode, op: i32, lhs: usize, rhs: usize, isPow: 
 }
 
 @unsafe
+function findElabFnNode(progPtr: usize, namePtr: usize, nameLen: i32): usize {
+  let c = changetype<AstNode>(progPtr).firstChild;
+  while (c != 0) {
+    let cn = changetype<AstNode>(c);
+    if (cn.kind == NK_FN && cn.nameLen == nameLen && sliceEq(cn.namePtr, cn.nameLen, namePtr, nameLen)) return c;
+    c = cn.next;
+  }
+  return 0;
+}
+
+@unsafe
+function reorderNamedCallArgs(callNode: AstNode): void {
+  if (gElabProgPtr == 0 || callNode.left == 0 || changetype<AstNode>(callNode.left).kind != NK_IDENT) return;
+  let hasNamed = false;
+  let cur = callNode.firstChild;
+  while (cur != 0) {
+    if (changetype<AstNode>(cur).kind == NK_PROP) { hasNamed = true; break; }
+    cur = changetype<AstNode>(cur).next;
+  }
+  if (!hasNamed) return;
+  let cal = changetype<AstNode>(callNode.left);
+  let fnPtr = findElabFnNode(gElabProgPtr, cal.namePtr, cal.nameLen);
+  if (fnPtr == 0) return;
+  let pCount = 0;
+  let pCur = changetype<AstNode>(fnPtr).firstChild;
+  let params = alloc(64 * 8);
+  while (pCur != 0 && pCount < 64) {
+    store<usize>(params + ((pCount * 8) as usize), pCur);
+    pCount += 1;
+    pCur = changetype<AstNode>(pCur).next;
+  }
+  if (pCount == 0) return;
+  let slots = alloc(64 * 8);
+  for (let i = 0; i < pCount; i += 1) store<usize>(slots + ((i * 8) as usize), 0);
+  let posIdx = 0;
+  cur = callNode.firstChild;
+  while (cur != 0) {
+    let nxt = changetype<AstNode>(cur).next;
+    changetype<AstNode>(cur).next = 0;
+    let cn = changetype<AstNode>(cur);
+    if (cn.kind == NK_PROP) {
+      for (let i = 0; i < pCount; i += 1) {
+        let pn = changetype<AstNode>(load<usize>(params + ((i * 8) as usize)));
+        if (pn.nameLen == cn.nameLen && sliceEq(pn.namePtr, pn.nameLen, cn.namePtr, cn.nameLen)) {
+          store<usize>(slots + ((i * 8) as usize), cn.right);
+          break;
+        }
+      }
+    } else if (posIdx < pCount) {
+      store<usize>(slots + ((posIdx * 8) as usize), cur);
+      posIdx += 1;
+    }
+    cur = nxt;
+  }
+  callNode.firstChild = 0;
+  for (let i = 0; i < pCount; i += 1) {
+    let v = load<usize>(slots + ((i * 8) as usize));
+    if (v == 0) {
+      let pn = changetype<AstNode>(load<usize>(params + ((i * 8) as usize)));
+      if (pn.right != 0) v = cloneAstSubstIdent(pn.right, 0, 0, 0, 0);
+    }
+    if (v != 0) {
+      changetype<AstNode>(v).next = 0;
+      appendChild(changetype<usize>(callNode), v);
+    }
+  }
+}
+
+@unsafe
 function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
   if (exprPtr == 0) return;
   let n = changetype<AstNode>(exprPtr);
@@ -1830,6 +1957,13 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
       n.kind = NK_STR;
       n.namePtr = uriPtr;
       n.nameLen = load<i32>(lenOut);
+      n.extPtr = 0;
+      n.extLen = 0;
+    } else if (n.extPtr != 0) {
+      let lhs = makeElabIdent(n.extPtr, n.extLen, n.line, n.col);
+      n.kind = NK_MEMBER;
+      n.op = 0;
+      n.left = lhs;
       n.extPtr = 0;
       n.extLen = 0;
     } else {
@@ -2037,10 +2171,17 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
         defVal = rhsVal;
       } else {
         store<usize>(armArr + ((armCnt * 8) as usize), armCur);
+        let armRhs: usize = 0;
+        if (arm.op == 1) {
+          armRhs = makeElabInt(arm.intVal, arm.line, arm.col);
+        } else {
+          let evPtr = findEnumVar(arm.namePtr, arm.nameLen);
+          armRhs = makeElabInt(changetype<EnumVariantInfo>(evPtr).tag, arm.line, arm.col) if evPtr != 0 else makeElabIdent(arm.namePtr, arm.nameLen, arm.line, arm.col);
+        }
         let condExpr: usize = makeElabBin(
           TK_EQEQ,
           makeElabIdent(mName, mLen, arm.line, arm.col),
-          arm.op == 1 ? makeElabInt(arm.intVal, arm.line, arm.col) : makeElabIdent(arm.namePtr, arm.nameLen, arm.line, arm.col),
+          armRhs,
           arm.line,
           arm.col
         );
@@ -2079,6 +2220,7 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
   }
 
   if (k == NK_CALL && n.left != 0 && changetype<AstNode>(n.left).kind == NK_IDENT) {
+    reorderNamedCallArgs(n);
     let calId = changetype<AstNode>(n.left);
     // Handle __pow(a, b) / __bpow(a, b) from ** / .**
     let powLit = makeStrLitBuf(95, 95, 112, 111, 119, 0, 0, 0, 0, 0, 0, 0, 0, 5);
@@ -2195,7 +2337,7 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
     }
 
     // Handle named call arguments (foo(x = 1)) and default parameter values
-    let targetFn = gElabProgPtr != 0 ? findFnByName(gElabProgPtr, calId.namePtr, calId.nameLen) : 0;
+    let targetFn = findFnByName(gElabProgPtr, calId.namePtr, calId.nameLen) if gElabProgPtr != 0 else 0;
     if (targetFn != 0) {
       let fnNode = changetype<AstNode>(targetFn);
       let paramCount = 0;
@@ -2409,22 +2551,22 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
           let accName = makeElabTempName(115, 97, 99, tid, lenOutA); // _sac_N
           let accLen = load<i32>(lenOutA);
           let initExpr: usize = 0;
-          if (termKind == 1 || termKind == 2 || termKind == 5) initExpr = isF64 ? makeElabFloat(0.0, n.line, n.col) : makeElabInt(0, n.line, n.col);
+          if (termKind == 1 || termKind == 2 || termKind == 5) initExpr = makeElabFloat(0.0, n.line, n.col) if isF64 else makeElabInt(0, n.line, n.col);
           else if (termKind == 6) initExpr = makeElabInt(1, n.line, n.col);
-          else if (termKind == 3) initExpr = isF64 ? makeElabFloat(1e300, n.line, n.col) : makeElabInt(2147483647, n.line, n.col);
-          else initExpr = isF64 ? makeElabFloat(-1e300, n.line, n.col) : makeElabInt(-2147483647, n.line, n.col);
+          else if (termKind == 3) initExpr = makeElabFloat(1e300, n.line, n.col) if isF64 else makeElabInt(2147483647, n.line, n.col);
+          else initExpr = makeElabFloat(-1e300, n.line, n.col) if isF64 else makeElabInt(-2147483647, n.line, n.col);
           appendChild(hoistBlkPtr, makeElabLet(accName, accLen, 0, initExpr, n.line, n.col));
 
           let stepStmt: usize = 0;
           if (termKind == 1 || termKind == 2) {
-            let rhsV = termKind == 2 ? makeElabInt(1, n.line, n.col) : bodyExpr;
+            let rhsV = makeElabInt(1, n.line, n.col) if termKind == 2 else bodyExpr;
             stepStmt = makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdent(accName, accLen, n.line, n.col), makeElabBin(TK_PLUS, makeElabIdent(accName, accLen, n.line, n.col), rhsV, n.line, n.col), n.line, n.col), n.line, n.col);
           } else if (termKind == 3 || termKind == 4) {
             let lenOutTmp = alloc(4);
             let tName = makeElabTempName(115, 116, 109, tid, lenOutTmp);
             let tLen = load<i32>(lenOutTmp);
             let letT = makeElabLet(tName, tLen, 0, bodyExpr, n.line, n.col);
-            let cmpOp = termKind == 3 ? TK_LT : TK_GT;
+            let cmpOp = TK_LT if termKind == 3 else TK_GT;
             let ifP = newNode(NK_IF, n.line, n.col);
             changetype<AstNode>(ifP).left = makeElabBin(cmpOp, makeElabIdent(tName, tLen, n.line, n.col), makeElabIdent(accName, accLen, n.line, n.col), n.line, n.col);
             changetype<AstNode>(ifP).right = makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdent(accName, accLen, n.line, n.col), makeElabIdent(tName, tLen, n.line, n.col), n.line, n.col), n.line, n.col);
@@ -2433,9 +2575,9 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
             appendChild(bP, ifP);
             stepStmt = bP;
           } else {
-            let cmpOp = termKind == 5 ? TK_NEQ : TK_EQEQ;
+            let cmpOp = TK_NEQ if termKind == 5 else TK_EQEQ;
             let bP = newNode(NK_BLOCK, n.line, n.col);
-            appendChild(bP, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdent(accName, accLen, n.line, n.col), makeElabInt(termKind == 5 ? 1 : 0, n.line, n.col), n.line, n.col), n.line, n.col));
+            appendChild(bP, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdent(accName, accLen, n.line, n.col), makeElabInt( 1 if termKind == 5 else 0, n.line, n.col), n.line, n.col), n.line, n.col));
             appendChild(bP, newNode(NK_BREAK, n.line, n.col));
             let ifP = newNode(NK_IF, n.line, n.col);
             changetype<AstNode>(ifP).left = makeElabBin(cmpOp, bodyExpr, makeElabInt(0, n.line, n.col), n.line, n.col);
@@ -2538,11 +2680,11 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
     lowerExprInStmt(n.left, hoistBlkPtr);
     if (n.right != 0) lowerExprInStmt(n.right, hoistBlkPtr);
     if (n.extra != 0) lowerExprInStmt(n.extra, hoistBlkPtr);
-    let loExpr = n.right != 0 ? n.right : makeElabInt(0, n.line, n.col);
+    let loExpr = n.right if n.right != 0 else makeElabInt(0, n.line, n.col);
     if (n.firstChild != 0) {
       let stepExpr = n.firstChild;
       lowerExprInStmt(stepExpr, hoistBlkPtr);
-      let hiExpr = n.extra != 0 ? n.extra : makeElabInt(8, n.line, n.col);
+      let hiExpr = n.extra if n.extra != 0 else makeElabInt(8, n.line, n.col);
       let tid = compTempCounter;
       compTempCounter += 1;
       let lenOutA = alloc(4);
@@ -2559,7 +2701,7 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
       let kLen = load<i32>(lenOutK);
 
       let isF64 = isLikelyFloatExpr(n.left);
-      let elemSz: i32 = isF64 ? 8 : 4;
+      let elemSz: i32 = 8 if isF64 else 4;
       appendChild(hoistBlkPtr, makeElabLet(aName, aLen, 0, n.left, n.line, n.col));
       let castAlloc = newNode(NK_CAST, n.line, n.col);
       changetype<AstNode>(castAlloc).left = makeElabAllocCall(makeElabInt(64 * elemSz, n.line, n.col), n.line, n.col);
@@ -2638,7 +2780,7 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
           else if (cb == 58 && depthP == 0) colonPos = fi; // ':'
           fi += 1;
         }
-        let exprEnd = colonPos >= start ? colonPos : fi;
+        let exprEnd = colonPos if colonPos >= start else fi;
         let exprLen = exprEnd - start;
         let fmtKind = 0; // 0=auto, 1=f64, 2=str, 3=bool, 4=i32
         if (colonPos >= start && colonPos + 1 < fi) {
@@ -2959,16 +3101,14 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
     store<u8>(qiName, 113); store<u8>(qiName + 1, 103); store<u8>(qiName + 2, 114);
     store<u8>(qiName + 3, 97); store<u8>(qiName + 4, 112); store<u8>(qiName + 5, 104);
     store<u8>(qiName + 6, 73); store<u8>(qiName + 7, 110);
-    let hasFn = k == NK_PATH_REC
-      ? (gElabProgPtr != 0 && hasFnByName(gElabProgPtr, qrName, 11))
-      : (gElabProgPtr != 0 && hasFnByName(gElabProgPtr, qiName, 8));
+    let hasFn = (gElabProgPtr != 0 && hasFnByName(gElabProgPtr, qrName, 11)) if k == NK_PATH_REC else (gElabProgPtr != 0 && hasFnByName(gElabProgPtr, qiName, 8));
     if (hasFn) {
       let baseNode = changetype<AstNode>(n.left);
       let gpExpr: usize = makeElabInt(0, n.line, n.col);
       let startExpr: usize = n.left;
       if ((baseNode.kind == NK_INDEX || baseNode.kind == NK_MEMBER) && baseNode.left != 0) {
         gpExpr = baseNode.left;
-        startExpr = baseNode.kind == NK_INDEX ? baseNode.right : makeElabInt(0, n.line, n.col);
+        startExpr = baseNode.right if baseNode.kind == NK_INDEX else makeElabInt(0, n.line, n.col);
       }
       let tid = compTempCounter;
       compTempCounter += 1;
@@ -2983,9 +3123,7 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
       changetype<AstNode>(castAlloc).typeNode = makeElabPtrType(false, n.line, n.col);
       appendChild(hoistBlkPtr, makeElabLet(pName, pLen, makeElabPtrType(false, n.line, n.col), castAlloc, n.line, n.col));
       let callP = newNode(NK_CALL, n.line, n.col);
-      changetype<AstNode>(callP).left = k == NK_PATH_REC
-        ? makeElabIdent(qrName, 11, n.line, n.col)
-        : makeElabIdent(qiName, 8, n.line, n.col);
+      changetype<AstNode>(callP).left = makeElabIdent(qrName, 11, n.line, n.col) if k == NK_PATH_REC else makeElabIdent(qiName, 8, n.line, n.col);
       let lblNode = newNode(NK_STR, n.line, n.col);
       if (k == NK_PATH_REC && n.op == 1) {
         let starBuf = alloc(1);
@@ -2997,7 +3135,7 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
         changetype<AstNode>(lblNode).nameLen = n.nameLen;
       }
       let lblCast = makeElabCast(lblNode, makeElabUsizeType(n.line, n.col), n.line, n.col);
-      let lblLenNode = makeElabInt((k == NK_PATH_REC && n.op == 1) ? 1 : n.nameLen, n.line, n.col);
+      let lblLenNode = makeElabInt( 1 if (k == NK_PATH_REC && n.op == 1) else n.nameLen, n.line, n.col);
       appendChild(callP, gpExpr);
       appendChild(callP, startExpr);
       appendChild(callP, lblCast);
@@ -3035,7 +3173,7 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
     let letHead: usize = 0;
     let letTail: usize = 0;
     let extraFromNode: usize = 0;
-    let isDistinct: i32 = n.intVal == 2 ? 1 : 0;
+    let isDistinct: i32 = 1 if n.intVal == 2 else 0;
     let cl = n.firstChild;
     while (cl != 0) {
       let cn = changetype<AstNode>(cl);
@@ -3100,7 +3238,7 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
       let idxName = makeElabTempName(103, 105, 120, tid, lenOutI); // _gix_N
       let idxLen = load<i32>(lenOutI);
       let isF64 = isLikelyFloatExpr(n.right);
-      let elemSz = isF64 ? 8 : 4;
+      let elemSz = 8 if isF64 else 4;
       let castAlloc = newNode(NK_CAST, n.line, n.col);
       changetype<AstNode>(castAlloc).left = makeElabAllocCall(makeElabInt(64 * elemSz, n.line, n.col), n.line, n.col);
       changetype<AstNode>(castAlloc).typeNode = makeElabPtrType(isF64, n.line, n.col);
@@ -3172,7 +3310,7 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
       let idxName = makeElabTempName(113, 105, 110, tid, lenOutI); // _qin_N
       let idxLen = load<i32>(lenOutI);
       let isF64 = isLikelyFloatExpr(n.right);
-      let elemSz = isF64 ? 8 : 4;
+      let elemSz = 8 if isF64 else 4;
       let castAlloc = newNode(NK_CAST, n.line, n.col);
       changetype<AstNode>(castAlloc).left = makeElabAllocCall(makeElabInt(64 * elemSz, n.line, n.col), n.line, n.col);
       changetype<AstNode>(castAlloc).typeNode = makeElabPtrType(isF64, n.line, n.col);
@@ -3261,35 +3399,13 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
 
         // Collect grouped rows into _qbf_N
         let lenOutGi = alloc(4); let giName = makeElabTempName(103, 105, 116, tid, lenOutGi); let giLen = load<i32>(lenOutGi);
-        let selSub = groupVarPtr != 0
-          ? cloneAstSubstGroup(
-              n.right,
-              groupVarPtr,
-              groupVarLen,
-              makeElabIdx(gkName, gkLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col),
-              makeElabIdx(gcName, gcLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col),
-              makeElabIdx(gsName, gsLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col),
-              makeElabIdx(gmnName, gmnLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col),
-              makeElabIdx(gmxName, gmxLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col)
-            )
-          : n.right;
+        let selSub = cloneAstSubstGroup(n.right, groupVarPtr, groupVarLen, makeElabIdx(gkName, gkLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col), makeElabIdx(gcName, gcLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col), makeElabIdx(gsName, gsLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col), makeElabIdx(gmnName, gmnLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col), makeElabIdx(gmxName, gmxLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col)) if groupVarPtr != 0 else n.right;
         let colBlk = newNode(NK_BLOCK, n.line, n.col);
         appendChild(colBlk, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdx(bufName, bufLen, makeElabIdent(idxName, idxLen, n.line, n.col), n.line, n.col), selSub, n.line, n.col), n.line, n.col));
         appendChild(colBlk, makeElabExprStmt(makeElabAssign(TK_PLUSEQ, makeElabIdent(idxName, idxLen, n.line, n.col), makeElabInt(1, n.line, n.col), n.line, n.col), n.line, n.col));
         let colStmt: usize = colBlk;
         if (havingExpr != 0) {
-          let havSub = groupVarPtr != 0
-            ? cloneAstSubstGroup(
-                havingExpr,
-                groupVarPtr,
-                groupVarLen,
-                makeElabIdx(gkName, gkLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col),
-                makeElabIdx(gcName, gcLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col),
-                makeElabIdx(gsName, gsLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col),
-                makeElabIdx(gmnName, gmnLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col),
-                makeElabIdx(gmxName, gmxLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col)
-              )
-            : havingExpr;
+          let havSub = cloneAstSubstGroup(havingExpr, groupVarPtr, groupVarLen, makeElabIdx(gkName, gkLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col), makeElabIdx(gcName, gcLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col), makeElabIdx(gsName, gsLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col), makeElabIdx(gmnName, gmnLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col), makeElabIdx(gmxName, gmxLen, makeElabIdent(giName, giLen, n.line, n.col), n.line, n.col)) if groupVarPtr != 0 else havingExpr;
           let havIf = newNode(NK_IF, n.line, n.col);
           changetype<AstNode>(havIf).left = havSub;
           changetype<AstNode>(havIf).right = colBlk;
@@ -3405,7 +3521,7 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
           let lenOutSj = alloc(4); let sjName = makeElabTempName(115, 111, 106, tid, lenOutSj); let sjLen = load<i32>(lenOutSj);
           let lenOutTk = alloc(4); let tkName = makeElabTempName(115, 116, 107, tid, lenOutTk); let tkLen = load<i32>(lenOutTk);
           let lenOutTv = alloc(4); let tvName = makeElabTempName(115, 116, 118, tid, lenOutTv); let tvLen = load<i32>(lenOutTv);
-          let cmpOp = orderDesc != 0 ? TK_LT : TK_GT;
+          let cmpOp = TK_LT if orderDesc != 0 else TK_GT;
           let swBlk = newNode(NK_BLOCK, n.line, n.col);
           appendChild(swBlk, makeElabLet(tkName, tkLen, 0, makeElabIdx(okName, okLen, makeElabIdent(siName, siLen, n.line, n.col), n.line, n.col), n.line, n.col));
           appendChild(swBlk, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdx(okName, okLen, makeElabIdent(siName, siLen, n.line, n.col), n.line, n.col), makeElabIdx(okName, okLen, makeElabIdent(sjName, sjLen, n.line, n.col), n.line, n.col), n.line, n.col), n.line, n.col));
@@ -3519,7 +3635,7 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
 
   if (k == NK_CALL && n.left != 0 && n.firstChild != 0 && changetype<AstNode>(n.firstChild).kind == NK_COMP) {
     let cal = changetype<AstNode>(n.left);
-    let redKind = cal.kind == NK_IDENT ? matchCompReductionKind(cal.namePtr, cal.nameLen) : 0;
+    let redKind = matchCompReductionKind(cal.namePtr, cal.nameLen) if cal.kind == NK_IDENT else 0;
     if (redKind != 0) {
       let comp = changetype<AstNode>(n.firstChild);
       lowerExprInStmt(comp.left, hoistBlkPtr);
@@ -3537,13 +3653,13 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
 
         let initExpr: usize = 0;
         if (redKind == 1 || redKind == 2 || redKind == 5) {
-          initExpr = isF64 ? makeElabFloat(0.0, n.line, n.col) : makeElabInt(0, n.line, n.col);
+          initExpr = makeElabFloat(0.0, n.line, n.col) if isF64 else makeElabInt(0, n.line, n.col);
         } else if (redKind == 6) {
           initExpr = makeElabInt(1, n.line, n.col);
         } else if (redKind == 3) {
-          initExpr = isF64 ? makeElabFloat(1e300, n.line, n.col) : makeElabInt(2147483647, n.line, n.col);
+          initExpr = makeElabFloat(1e300, n.line, n.col) if isF64 else makeElabInt(2147483647, n.line, n.col);
         } else {
-          initExpr = isF64 ? makeElabFloat(-1e300, n.line, n.col) : makeElabInt(-2147483647, n.line, n.col);
+          initExpr = makeElabFloat(-1e300, n.line, n.col) if isF64 else makeElabInt(-2147483647, n.line, n.col);
         }
         appendChild(hoistBlkPtr, makeElabLet(accName, accLen, 0, initExpr, n.line, n.col));
 
@@ -3553,7 +3669,7 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
           let an = changetype<AstNode>(asg);
           an.op = TK_EQ;
           an.left = makeElabIdent(accName, accLen, n.line, n.col);
-          let rhsVal = redKind == 2 ? makeElabInt(1, n.line, n.col) : comp.left;
+          let rhsVal = makeElabInt(1, n.line, n.col) if redKind == 2 else comp.left;
           an.right = makeElabBin(TK_PLUS, makeElabIdent(accName, accLen, n.line, n.col), rhsVal, n.line, n.col);
           let es = newNode(NK_EXPR_STMT, n.line, n.col);
           changetype<AstNode>(es).left = asg;
@@ -3563,7 +3679,7 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
           let vName = makeElabTempName(118, 97, 108, tid, lenOutV);
           let vLen = load<i32>(lenOutV);
           let letV = makeElabLet(vName, vLen, 0, comp.left, n.line, n.col);
-          let cmpOp = redKind == 3 ? TK_LT : TK_GT;
+          let cmpOp = TK_LT if redKind == 3 else TK_GT;
           let condCmp = makeElabBin(cmpOp, makeElabIdent(vName, vLen, n.line, n.col), makeElabIdent(accName, accLen, n.line, n.col), n.line, n.col);
           let asg = newNode(NK_ASSIGN, n.line, n.col);
           changetype<AstNode>(asg).op = TK_EQ;
@@ -3580,12 +3696,12 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
           stepStmt = bP;
         } else {
           // any (5) or all (6)
-          let cmpOp = redKind == 5 ? TK_NEQ : TK_EQEQ;
+          let cmpOp = TK_NEQ if redKind == 5 else TK_EQEQ;
           let condCmp = makeElabBin(cmpOp, comp.left, makeElabInt(0, n.line, n.col), n.line, n.col);
           let asg = newNode(NK_ASSIGN, n.line, n.col);
           changetype<AstNode>(asg).op = TK_EQ;
           changetype<AstNode>(asg).left = makeElabIdent(accName, accLen, n.line, n.col);
-          changetype<AstNode>(asg).right = makeElabInt(redKind == 5 ? 1 : 0, n.line, n.col);
+          changetype<AstNode>(asg).right = makeElabInt( 1 if redKind == 5 else 0, n.line, n.col);
           let es = newNode(NK_EXPR_STMT, n.line, n.col);
           changetype<AstNode>(es).left = asg;
           let brk = newNode(NK_BREAK, n.line, n.col);
@@ -3621,7 +3737,7 @@ function lowerExprInStmt(exprPtr: usize, hoistBlkPtr: usize): void {
     let iterNode = changetype<AstNode>(n.right);
     if (iterNode.kind == NK_RANGE) {
       let isF64 = isLikelyFloatExpr(n.left);
-      let elemSz = isF64 ? 8 : 4;
+      let elemSz = 8 if isF64 else 4;
       let tid = compTempCounter;
       compTempCounter += 1;
 
@@ -3808,7 +3924,7 @@ function lowerStmtNode(stmtPtr: usize): void {
 
   if (k == NK_COMPTIME_IF) {
     let condVal = evalComptimeExpr(node.left);
-    let chosen = condVal != 0 ? node.right : node.extra;
+    let chosen = node.right if condVal != 0 else node.extra;
     if (chosen == 0) {
       node.kind = NK_EXPR_STMT;
       node.left = 0;
@@ -4064,7 +4180,7 @@ function lowerStmtNode(stmtPtr: usize): void {
         let lenOutFe = alloc(4);
         let feName = makeElabTempName(102, 101, 108, tid, lenOutFe); // _fel_N
         let feLen = load<i32>(lenOutFe);
-        let feTy: usize = isTupElem ? cloneAstSubstIdent(tupTy, 0, 0, 0, 0) : 0;
+        let feTy: usize = cloneAstSubstIdent(tupTy, 0, 0, 0, 0) if isTupElem else 0;
         appendChild(bodyBlk, makeElabLet(feName, feLen, feTy, idxNode, node.line, node.col));
         let bCur = node.firstChild;
         let bIdx: i32 = 0;

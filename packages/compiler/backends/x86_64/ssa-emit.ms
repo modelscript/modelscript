@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Target-aware x86-64 Instruction Selection and Machine Code Emitter for SSA IR.
 import { scratchAlloc as alloc } from "../../stage0/arena";
+import { Buf } from "../../src/buf";
 import {
   TY_BOOL,
   TY_F32,
@@ -128,7 +129,7 @@ const VF_VEC4: i32 = 32;
 
 struct EmitCtx {
   st: XState;
-  b: usize;
+  b: Buf;
   f: SsaFunc;
   ra: RegAllocResult;
   hasFrame: i32;
@@ -156,7 +157,7 @@ struct EmitCtx {
 // ---------- Low-level x86-64 ModRM / SIB / REX Encoders ----------
 
 @unsafe
-function emitRex(b: usize, w: i32, r: i32, x: i32, rm: i32, forceRex: bool): void {
+function emitRex(b: Buf, w: i32, r: i32, x: i32, rm: i32, forceRex: bool): void {
   let rex: i32 = 0x40;
   if (w != 0) rex = rex | 8;
   if (r >= 8) rex = rex | 4;
@@ -168,12 +169,12 @@ function emitRex(b: usize, w: i32, r: i32, x: i32, rm: i32, forceRex: bool): voi
 }
 
 @unsafe
-function emitModRmReg(b: usize, reg: i32, rm: i32): void {
+function emitModRmReg(b: Buf, reg: i32, rm: i32): void {
   xByte(b, 0xc0 | ((reg & 7) << 3) | (rm & 7));
 }
 
 @unsafe
-function emitModRmMem(b: usize, regField: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
+function emitModRmMem(b: Buf, regField: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
   let reg7: i32 = regField & 7;
   let base7: i32 = base & 7;
   let modBits: i32 = 2;
@@ -206,7 +207,7 @@ function emitModRmMem(b: usize, regField: i32, base: i32, idx: i32, scale: i32, 
 }
 
 @unsafe
-function emitRipRel32(b: usize, regField: i32): i32 {
+function emitRipRel32(b: Buf, regField: i32): i32 {
   xByte(b, ((regField & 7) << 3) | 5);
   let pOff: i32 = xLen(b);
   xU32(b, 0);
@@ -214,26 +215,26 @@ function emitRipRel32(b: usize, regField: i32): i32 {
 }
 
 @unsafe
-function emitPushGpr(b: usize, r: i32): void {
+function emitPushGpr(b: Buf, r: i32): void {
   if (r >= 8) xByte(b, 0x41);
   xByte(b, 0x50 + (r & 7));
 }
 
 @unsafe
-function emitPopGpr(b: usize, r: i32): void {
+function emitPopGpr(b: Buf, r: i32): void {
   if (r >= 8) xByte(b, 0x41);
   xByte(b, 0x58 + (r & 7));
 }
 
 @unsafe
-function emitLea(b: usize, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
-  emitRex(b, 1, dst, idx >= 0 ? idx : 0, base, false);
+function emitLea(b: Buf, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
+  emitRex(b, 1, dst, idx if idx >= 0 else 0, base, false);
   xByte(b, 0x8d);
   emitModRmMem(b, dst, base, idx, scale, disp);
 }
 
 @unsafe
-function emitMovRR(b: usize, dst: i32, src: i32): void {
+function emitMovRR(b: Buf, dst: i32, src: i32): void {
   if (dst == src) return;
   emitRex(b, 1, src, 0, dst, false);
   xByte(b, 0x89);
@@ -241,129 +242,129 @@ function emitMovRR(b: usize, dst: i32, src: i32): void {
 }
 
 @unsafe
-function emitMovR32R32(b: usize, dst: i32, src: i32): void {
+function emitMovR32R32(b: Buf, dst: i32, src: i32): void {
   emitRex(b, 0, src, 0, dst, false);
   xByte(b, 0x89);
   emitModRmReg(b, src, dst);
 }
 
 @unsafe
-function emitMovRM(b: usize, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
-  emitRex(b, 1, dst, idx >= 0 ? idx : 0, base, false);
+function emitMovRM(b: Buf, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
+  emitRex(b, 1, dst, idx if idx >= 0 else 0, base, false);
   xByte(b, 0x8b);
   emitModRmMem(b, dst, base, idx, scale, disp);
 }
 
 @unsafe
-function emitMovMR(b: usize, base: i32, idx: i32, scale: i32, disp: i32, src: i32): void {
-  emitRex(b, 1, src, idx >= 0 ? idx : 0, base, false);
+function emitMovMR(b: Buf, base: i32, idx: i32, scale: i32, disp: i32, src: i32): void {
+  emitRex(b, 1, src, idx if idx >= 0 else 0, base, false);
   xByte(b, 0x89);
   emitModRmMem(b, src, base, idx, scale, disp);
 }
 
 @unsafe
-function emitMovR32M(b: usize, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
-  emitRex(b, 0, dst, idx >= 0 ? idx : 0, base, false);
+function emitMovR32M(b: Buf, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
+  emitRex(b, 0, dst, idx if idx >= 0 else 0, base, false);
   xByte(b, 0x8b);
   emitModRmMem(b, dst, base, idx, scale, disp);
 }
 
 @unsafe
-function emitMovMR32(b: usize, base: i32, idx: i32, scale: i32, disp: i32, src: i32): void {
-  emitRex(b, 0, src, idx >= 0 ? idx : 0, base, false);
+function emitMovMR32(b: Buf, base: i32, idx: i32, scale: i32, disp: i32, src: i32): void {
+  emitRex(b, 0, src, idx if idx >= 0 else 0, base, false);
   xByte(b, 0x89);
   emitModRmMem(b, src, base, idx, scale, disp);
 }
 
 @unsafe
-function emitMovsxdRM(b: usize, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
-  emitRex(b, 1, dst, idx >= 0 ? idx : 0, base, false);
+function emitMovsxdRM(b: Buf, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
+  emitRex(b, 1, dst, idx if idx >= 0 else 0, base, false);
   xByte(b, 0x63);
   emitModRmMem(b, dst, base, idx, scale, disp);
 }
 
 @unsafe
-function emitMovzxR32M8(b: usize, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
-  emitRex(b, 0, dst, idx >= 0 ? idx : 0, base, false);
+function emitMovzxR32M8(b: Buf, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
+  emitRex(b, 0, dst, idx if idx >= 0 else 0, base, false);
   xByte(b, 0x0f);
   xByte(b, 0xb6);
   emitModRmMem(b, dst, base, idx, scale, disp);
 }
 
 @unsafe
-function emitMovsxR64M8(b: usize, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
-  emitRex(b, 1, dst, idx >= 0 ? idx : 0, base, false);
+function emitMovsxR64M8(b: Buf, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
+  emitRex(b, 1, dst, idx if idx >= 0 else 0, base, false);
   xByte(b, 0x0f);
   xByte(b, 0xbe);
   emitModRmMem(b, dst, base, idx, scale, disp);
 }
 
 @unsafe
-function emitMovzxR32M16(b: usize, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
-  emitRex(b, 0, dst, idx >= 0 ? idx : 0, base, false);
+function emitMovzxR32M16(b: Buf, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
+  emitRex(b, 0, dst, idx if idx >= 0 else 0, base, false);
   xByte(b, 0x0f);
   xByte(b, 0xb7);
   emitModRmMem(b, dst, base, idx, scale, disp);
 }
 
 @unsafe
-function emitMovsxR64M16(b: usize, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
-  emitRex(b, 1, dst, idx >= 0 ? idx : 0, base, false);
+function emitMovsxR64M16(b: Buf, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
+  emitRex(b, 1, dst, idx if idx >= 0 else 0, base, false);
   xByte(b, 0x0f);
   xByte(b, 0xbf);
   emitModRmMem(b, dst, base, idx, scale, disp);
 }
 
 @unsafe
-function emitMovMR8(b: usize, base: i32, idx: i32, scale: i32, disp: i32, src: i32): void {
-  emitRex(b, 0, src, idx >= 0 ? idx : 0, base, src >= 4);
+function emitMovMR8(b: Buf, base: i32, idx: i32, scale: i32, disp: i32, src: i32): void {
+  emitRex(b, 0, src, idx if idx >= 0 else 0, base, src >= 4);
   xByte(b, 0x88);
   emitModRmMem(b, src, base, idx, scale, disp);
 }
 
 @unsafe
-function emitMovMR16(b: usize, base: i32, idx: i32, scale: i32, disp: i32, src: i32): void {
+function emitMovMR16(b: Buf, base: i32, idx: i32, scale: i32, disp: i32, src: i32): void {
   xByte(b, 0x66);
-  emitRex(b, 0, src, idx >= 0 ? idx : 0, base, false);
+  emitRex(b, 0, src, idx if idx >= 0 else 0, base, false);
   xByte(b, 0x89);
   emitModRmMem(b, src, base, idx, scale, disp);
 }
 
 @unsafe
-function emitMovMImm8(b: usize, base: i32, idx: i32, scale: i32, disp: i32, imm: i32): void {
-  emitRex(b, 0, 0, idx >= 0 ? idx : 0, base, false);
+function emitMovMImm8(b: Buf, base: i32, idx: i32, scale: i32, disp: i32, imm: i32): void {
+  emitRex(b, 0, 0, idx if idx >= 0 else 0, base, false);
   xByte(b, 0xc6);
   emitModRmMem(b, 0, base, idx, scale, disp);
   xByte(b, imm & 255);
 }
 
 @unsafe
-function emitMovMImm16(b: usize, base: i32, idx: i32, scale: i32, disp: i32, imm: i32): void {
+function emitMovMImm16(b: Buf, base: i32, idx: i32, scale: i32, disp: i32, imm: i32): void {
   xByte(b, 0x66);
-  emitRex(b, 0, 0, idx >= 0 ? idx : 0, base, false);
+  emitRex(b, 0, 0, idx if idx >= 0 else 0, base, false);
   xByte(b, 0xc7);
   emitModRmMem(b, 0, base, idx, scale, disp);
   xU16(b, imm & 65535);
 }
 
 @unsafe
-function emitMovMImm32(b: usize, base: i32, idx: i32, scale: i32, disp: i32, imm: i32): void {
-  emitRex(b, 0, 0, idx >= 0 ? idx : 0, base, false);
+function emitMovMImm32(b: Buf, base: i32, idx: i32, scale: i32, disp: i32, imm: i32): void {
+  emitRex(b, 0, 0, idx if idx >= 0 else 0, base, false);
   xByte(b, 0xc7);
   emitModRmMem(b, 0, base, idx, scale, disp);
   xU32(b, imm);
 }
 
 @unsafe
-function emitMovMImm64(b: usize, base: i32, idx: i32, scale: i32, disp: i32, imm32: i32): void {
-  emitRex(b, 1, 0, idx >= 0 ? idx : 0, base, false);
+function emitMovMImm64(b: Buf, base: i32, idx: i32, scale: i32, disp: i32, imm32: i32): void {
+  emitRex(b, 1, 0, idx if idx >= 0 else 0, base, false);
   xByte(b, 0xc7);
   emitModRmMem(b, 0, base, idx, scale, disp);
   xU32(b, imm32);
 }
 
 @unsafe
-function emitXorR32Self(b: usize, r: i32): void {
+function emitXorR32Self(b: Buf, r: i32): void {
   emitRex(b, 0, r, 0, r, false);
   xByte(b, 0x31);
   emitModRmReg(b, r, r);
@@ -371,24 +372,24 @@ function emitXorR32Self(b: usize, r: i32): void {
 
 @unsafe
 function fitsImm32(v: i64): bool {
-  let minI32: i64 = (0 as i64) - ((1 as i64) << (31 as i64));
-  let maxI32: i64 = ((1 as i64) << (31 as i64)) - (1 as i64);
+  let minI32: i64 = (0i64) - ((1i64) << (31i64));
+  let maxI32: i64 = ((1i64) << (31i64)) - (1i64);
   return v >= minI32 && v <= maxI32;
 }
 
 @unsafe
 function fitsImm8(v: i64): bool {
-  return v >= (-128 as i64) && v <= (127 as i64);
+  return v >= (-128i64) && v <= (127i64);
 }
 
 @unsafe
-function emitMovImm64(b: usize, dst: i32, imm: i64): void {
-  if (imm == (0 as i64)) {
+function emitMovImm64(b: Buf, dst: i32, imm: i64): void {
+  if (imm == (0i64)) {
     emitXorR32Self(b, dst);
     return;
   }
-  let maxI32: i64 = ((1 as i64) << (31 as i64)) - (1 as i64);
-  if (imm > (0 as i64) && imm <= maxI32) {
+  let maxI32: i64 = ((1i64) << (31i64)) - (1i64);
+  if (imm > (0i64) && imm <= maxI32) {
     if (dst >= 8) xByte(b, 0x41);
     xByte(b, 0xb8 + (dst & 7));
     xU32(b, imm as i32);
@@ -403,14 +404,14 @@ function emitMovImm64(b: usize, dst: i32, imm: i64): void {
   }
   emitRex(b, 1, 0, 0, dst, false);
   xByte(b, 0xb8 + (dst & 7));
-  xU64(b, imm as i32, (imm >> (32 as i64)) as i32);
+  xU64(b, imm as i32, (imm >> (32i64)) as i32);
 }
 
 // Materializes an immediate into dst without modifying RFLAGS (uses mov r32, 0 instead of xor r32, r32).
 @unsafe
-function emitMovImm64KeepFlags(b: usize, dst: i32, imm: i64): void {
-  let maxI32: i64 = ((1 as i64) << (31 as i64)) - (1 as i64);
-  if (imm >= (0 as i64) && imm <= maxI32) {
+function emitMovImm64KeepFlags(b: Buf, dst: i32, imm: i64): void {
+  let maxI32: i64 = ((1i64) << (31i64)) - (1i64);
+  if (imm >= (0i64) && imm <= maxI32) {
     if (dst >= 8) xByte(b, 0x41);
     xByte(b, 0xb8 + (dst & 7));
     xU32(b, imm as i32);
@@ -439,21 +440,21 @@ function aluImmExt(op: i32): i32 {
 }
 
 @unsafe
-function emitAluRR(b: usize, op: i32, dst: i32, src: i32): void {
+function emitAluRR(b: Buf, op: i32, dst: i32, src: i32): void {
   emitRex(b, 1, dst, 0, src, false);
   xByte(b, aluReadOpcode(op));
   emitModRmReg(b, dst, src);
 }
 
 @unsafe
-function emitAluRM(b: usize, op: i32, dst: i32, base: i32, disp: i32): void {
+function emitAluRM(b: Buf, op: i32, dst: i32, base: i32, disp: i32): void {
   emitRex(b, 1, dst, 0, base, false);
   xByte(b, aluReadOpcode(op));
   emitModRmMem(b, dst, base, -1, 1, disp);
 }
 
 @unsafe
-function emitAluRImm(b: usize, op: i32, dst: i32, imm: i64): void {
+function emitAluRImm(b: Buf, op: i32, dst: i32, imm: i64): void {
   let ext: i32 = aluImmExt(op);
   emitRex(b, 1, 0, 0, dst, false);
   if (fitsImm8(imm)) {
@@ -468,28 +469,28 @@ function emitAluRImm(b: usize, op: i32, dst: i32, imm: i64): void {
 }
 
 @unsafe
-function emitCmpRR(b: usize, is64: i32, lhs: i32, rhs: i32): void {
+function emitCmpRR(b: Buf, is64: i32, lhs: i32, rhs: i32): void {
   emitRex(b, is64, lhs, 0, rhs, false);
   xByte(b, 0x3b);
   emitModRmReg(b, lhs, rhs);
 }
 
 @unsafe
-function emitCmpRM(b: usize, is64: i32, lhs: i32, base: i32, disp: i32): void {
+function emitCmpRM(b: Buf, is64: i32, lhs: i32, base: i32, disp: i32): void {
   emitRex(b, is64, lhs, 0, base, false);
   xByte(b, 0x3b);
   emitModRmMem(b, lhs, base, -1, 1, disp);
 }
 
 @unsafe
-function emitCmpMR(b: usize, is64: i32, base: i32, disp: i32, rhs: i32): void {
+function emitCmpMR(b: Buf, is64: i32, base: i32, disp: i32, rhs: i32): void {
   emitRex(b, is64, rhs, 0, base, false);
   xByte(b, 0x39);
   emitModRmMem(b, rhs, base, -1, 1, disp);
 }
 
 @unsafe
-function emitCmpRImm(b: usize, is64: i32, lhs: i32, imm: i64): void {
+function emitCmpRImm(b: Buf, is64: i32, lhs: i32, imm: i64): void {
   emitRex(b, is64, 0, 0, lhs, false);
   if (fitsImm8(imm)) {
     xByte(b, 0x83);
@@ -503,7 +504,7 @@ function emitCmpRImm(b: usize, is64: i32, lhs: i32, imm: i64): void {
 }
 
 @unsafe
-function emitCmpMImm(b: usize, is64: i32, base: i32, disp: i32, imm: i64): void {
+function emitCmpMImm(b: Buf, is64: i32, base: i32, disp: i32, imm: i64): void {
   emitRex(b, is64, 0, 0, base, false);
   if (fitsImm8(imm)) {
     xByte(b, 0x83);
@@ -517,7 +518,7 @@ function emitCmpMImm(b: usize, is64: i32, base: i32, disp: i32, imm: i64): void 
 }
 
 @unsafe
-function emitImulRR(b: usize, is64: i32, dst: i32, src: i32): void {
+function emitImulRR(b: Buf, is64: i32, dst: i32, src: i32): void {
   emitRex(b, is64, dst, 0, src, false);
   xByte(b, 0x0f);
   xByte(b, 0xaf);
@@ -525,7 +526,7 @@ function emitImulRR(b: usize, is64: i32, dst: i32, src: i32): void {
 }
 
 @unsafe
-function emitImulRM(b: usize, is64: i32, dst: i32, base: i32, disp: i32): void {
+function emitImulRM(b: Buf, is64: i32, dst: i32, base: i32, disp: i32): void {
   emitRex(b, is64, dst, 0, base, false);
   xByte(b, 0x0f);
   xByte(b, 0xaf);
@@ -533,7 +534,7 @@ function emitImulRM(b: usize, is64: i32, dst: i32, base: i32, disp: i32): void {
 }
 
 @unsafe
-function emitImulRRI(b: usize, is64: i32, dst: i32, src: i32, imm: i64): void {
+function emitImulRRI(b: Buf, is64: i32, dst: i32, src: i32, imm: i64): void {
   emitRex(b, is64, dst, 0, src, false);
   if (fitsImm8(imm)) {
     xByte(b, 0x6b);
@@ -547,7 +548,7 @@ function emitImulRRI(b: usize, is64: i32, dst: i32, src: i32, imm: i64): void {
 }
 
 @unsafe
-function emitImulRMI(b: usize, is64: i32, dst: i32, base: i32, disp: i32, imm: i64): void {
+function emitImulRMI(b: Buf, is64: i32, dst: i32, base: i32, disp: i32, imm: i64): void {
   emitRex(b, is64, dst, 0, base, false);
   if (fitsImm8(imm)) {
     xByte(b, 0x6b);
@@ -561,36 +562,36 @@ function emitImulRMI(b: usize, is64: i32, dst: i32, base: i32, disp: i32, imm: i
 }
 
 @unsafe
-function emitShiftImm(b: usize, is64: i32, isSar: bool, dst: i32, imm: i32): void {
+function emitShiftImm(b: Buf, is64: i32, isSar: bool, dst: i32, imm: i32): void {
   emitRex(b, is64, 0, 0, dst, false);
   xByte(b, 0xc1);
-  emitModRmReg(b, isSar ? 7 : 4, dst);
+  emitModRmReg(b, 7 if isSar else 4, dst);
   xByte(b, imm & 63);
 }
 
 @unsafe
-function emitShiftCl(b: usize, is64: i32, isSar: bool, dst: i32): void {
+function emitShiftCl(b: Buf, is64: i32, isSar: bool, dst: i32): void {
   emitRex(b, is64, 0, 0, dst, false);
   xByte(b, 0xd3);
-  emitModRmReg(b, isSar ? 7 : 4, dst);
+  emitModRmReg(b, 7 if isSar else 4, dst);
 }
 
 @unsafe
-function emitUnaryF7(b: usize, is64: i32, ext: i32, dst: i32): void {
+function emitUnaryF7(b: Buf, is64: i32, ext: i32, dst: i32): void {
   emitRex(b, is64, 0, 0, dst, false);
   xByte(b, 0xf7);
   emitModRmReg(b, ext, dst);
 }
 
 @unsafe
-function emitTestRR(b: usize, is64: i32, r1: i32, r2: i32): void {
+function emitTestRR(b: Buf, is64: i32, r1: i32, r2: i32): void {
   emitRex(b, is64, r1, 0, r2, false);
   xByte(b, 0x85);
   emitModRmReg(b, r1, r2);
 }
 
 @unsafe
-function emitSetccR8(b: usize, ccByte: i32, dst: i32): void {
+function emitSetccR8(b: Buf, ccByte: i32, dst: i32): void {
   emitRex(b, 0, 0, 0, dst, dst >= 4);
   xByte(b, 0x0f);
   xByte(b, ccByte);
@@ -598,7 +599,7 @@ function emitSetccR8(b: usize, ccByte: i32, dst: i32): void {
 }
 
 @unsafe
-function emitMovzxR64R8(b: usize, dst: i32, src: i32): void {
+function emitMovzxR64R8(b: Buf, dst: i32, src: i32): void {
   emitRex(b, 1, dst, 0, src, false);
   xByte(b, 0x0f);
   xByte(b, 0xb6);
@@ -606,7 +607,7 @@ function emitMovzxR64R8(b: usize, dst: i32, src: i32): void {
 }
 
 @unsafe
-function emitCmovccRR(b: usize, cmovByte: i32, dst: i32, src: i32): void {
+function emitCmovccRR(b: Buf, cmovByte: i32, dst: i32, src: i32): void {
   emitRex(b, 1, dst, 0, src, false);
   xByte(b, 0x0f);
   xByte(b, cmovByte);
@@ -614,7 +615,7 @@ function emitCmovccRR(b: usize, cmovByte: i32, dst: i32, src: i32): void {
 }
 
 @unsafe
-function emitCmovccRM(b: usize, cmovByte: i32, dst: i32, base: i32, disp: i32): void {
+function emitCmovccRM(b: Buf, cmovByte: i32, dst: i32, base: i32, disp: i32): void {
   emitRex(b, 1, dst, 0, base, false);
   xByte(b, 0x0f);
   xByte(b, cmovByte);
@@ -624,7 +625,7 @@ function emitCmovccRM(b: usize, cmovByte: i32, dst: i32, base: i32, disp: i32): 
 // ---------- SSE2 XMM Encoders ----------
 
 @unsafe
-function emitXorpdRR(b: usize, dst: i32, src: i32): void {
+function emitXorpdRR(b: Buf, dst: i32, src: i32): void {
   xByte(b, 0x66);
   emitRex(b, 0, dst, 0, src, false);
   xByte(b, 0x0f);
@@ -633,7 +634,7 @@ function emitXorpdRR(b: usize, dst: i32, src: i32): void {
 }
 
 @unsafe
-function emitMovapdRR(b: usize, dst: i32, src: i32): void {
+function emitMovapdRR(b: Buf, dst: i32, src: i32): void {
   if (dst == src) return;
   xByte(b, 0x66);
   emitRex(b, 0, dst, 0, src, false);
@@ -643,7 +644,7 @@ function emitMovapdRR(b: usize, dst: i32, src: i32): void {
 }
 
 @unsafe
-function emitMovsdRR(b: usize, dst: i32, src: i32): void {
+function emitMovsdRR(b: Buf, dst: i32, src: i32): void {
   if (dst == src) return;
   xByte(b, 0xf2);
   emitRex(b, 0, dst, 0, src, false);
@@ -653,43 +654,43 @@ function emitMovsdRR(b: usize, dst: i32, src: i32): void {
 }
 
 @unsafe
-function emitMovsdRM(b: usize, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
+function emitMovsdRM(b: Buf, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
   xByte(b, 0xf2);
-  emitRex(b, 0, dst, idx >= 0 ? idx : 0, base, false);
+  emitRex(b, 0, dst, idx if idx >= 0 else 0, base, false);
   xByte(b, 0x0f);
   xByte(b, 0x10);
   emitModRmMem(b, dst, base, idx, scale, disp);
 }
 
 @unsafe
-function emitMovsdMR(b: usize, base: i32, idx: i32, scale: i32, disp: i32, src: i32): void {
+function emitMovsdMR(b: Buf, base: i32, idx: i32, scale: i32, disp: i32, src: i32): void {
   xByte(b, 0xf2);
-  emitRex(b, 0, src, idx >= 0 ? idx : 0, base, false);
+  emitRex(b, 0, src, idx if idx >= 0 else 0, base, false);
   xByte(b, 0x0f);
   xByte(b, 0x11);
   emitModRmMem(b, src, base, idx, scale, disp);
 }
 
 @unsafe
-function emitMovssRM(b: usize, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
+function emitMovssRM(b: Buf, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
   xByte(b, 0xf3);
-  emitRex(b, 0, dst, idx >= 0 ? idx : 0, base, false);
+  emitRex(b, 0, dst, idx if idx >= 0 else 0, base, false);
   xByte(b, 0x0f);
   xByte(b, 0x10);
   emitModRmMem(b, dst, base, idx, scale, disp);
 }
 
 @unsafe
-function emitMovssMR(b: usize, base: i32, idx: i32, scale: i32, disp: i32, src: i32): void {
+function emitMovssMR(b: Buf, base: i32, idx: i32, scale: i32, disp: i32, src: i32): void {
   xByte(b, 0xf3);
-  emitRex(b, 0, src, idx >= 0 ? idx : 0, base, false);
+  emitRex(b, 0, src, idx if idx >= 0 else 0, base, false);
   xByte(b, 0x0f);
   xByte(b, 0x11);
   emitModRmMem(b, src, base, idx, scale, disp);
 }
 
 @unsafe
-function emitCvtss2sdRR(b: usize, dst: i32, src: i32): void {
+function emitCvtss2sdRR(b: Buf, dst: i32, src: i32): void {
   xByte(b, 0xf3);
   emitRex(b, 0, dst, 0, src, false);
   xByte(b, 0x0f);
@@ -698,7 +699,7 @@ function emitCvtss2sdRR(b: usize, dst: i32, src: i32): void {
 }
 
 @unsafe
-function emitCvtsd2ssRR(b: usize, dst: i32, src: i32): void {
+function emitCvtsd2ssRR(b: Buf, dst: i32, src: i32): void {
   xByte(b, 0xf2);
   emitRex(b, 0, dst, 0, src, false);
   xByte(b, 0x0f);
@@ -707,25 +708,25 @@ function emitCvtsd2ssRR(b: usize, dst: i32, src: i32): void {
 }
 
 @unsafe
-function emitMovupdRM(b: usize, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
+function emitMovupdRM(b: Buf, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
   xByte(b, 0x66);
-  emitRex(b, 0, dst, idx >= 0 ? idx : 0, base, false);
+  emitRex(b, 0, dst, idx if idx >= 0 else 0, base, false);
   xByte(b, 0x0f);
   xByte(b, 0x10);
   emitModRmMem(b, dst, base, idx, scale, disp);
 }
 
 @unsafe
-function emitMovupdMR(b: usize, base: i32, idx: i32, scale: i32, disp: i32, src: i32): void {
+function emitMovupdMR(b: Buf, base: i32, idx: i32, scale: i32, disp: i32, src: i32): void {
   xByte(b, 0x66);
-  emitRex(b, 0, src, idx >= 0 ? idx : 0, base, false);
+  emitRex(b, 0, src, idx if idx >= 0 else 0, base, false);
   xByte(b, 0x0f);
   xByte(b, 0x11);
   emitModRmMem(b, src, base, idx, scale, disp);
 }
 
 @unsafe
-function emitMovdquRM(b: usize, dst: i32, base: i32, disp: i32): void {
+function emitMovdquRM(b: Buf, dst: i32, base: i32, disp: i32): void {
   xByte(b, 0xf3);
   emitRex(b, 0, dst, 0, base, false);
   xByte(b, 0x0f);
@@ -734,7 +735,7 @@ function emitMovdquRM(b: usize, dst: i32, base: i32, disp: i32): void {
 }
 
 @unsafe
-function emitMovdquMR(b: usize, base: i32, disp: i32, src: i32): void {
+function emitMovdquMR(b: Buf, base: i32, disp: i32, src: i32): void {
   xByte(b, 0xf3);
   emitRex(b, 0, src, 0, base, false);
   xByte(b, 0x0f);
@@ -743,7 +744,7 @@ function emitMovdquMR(b: usize, base: i32, disp: i32, src: i32): void {
 }
 
 @unsafe
-function emitSseSdRR(b: usize, opByte: i32, dst: i32, src: i32): void {
+function emitSseSdRR(b: Buf, opByte: i32, dst: i32, src: i32): void {
   xByte(b, 0xf2);
   emitRex(b, 0, dst, 0, src, false);
   xByte(b, 0x0f);
@@ -752,7 +753,7 @@ function emitSseSdRR(b: usize, opByte: i32, dst: i32, src: i32): void {
 }
 
 @unsafe
-function emitSseSdRM(b: usize, opByte: i32, dst: i32, base: i32, disp: i32): void {
+function emitSseSdRM(b: Buf, opByte: i32, dst: i32, base: i32, disp: i32): void {
   xByte(b, 0xf2);
   emitRex(b, 0, dst, 0, base, false);
   xByte(b, 0x0f);
@@ -761,7 +762,7 @@ function emitSseSdRM(b: usize, opByte: i32, dst: i32, base: i32, disp: i32): voi
 }
 
 @unsafe
-function emitSsePdRR(b: usize, opByte: i32, dst: i32, src: i32): void {
+function emitSsePdRR(b: Buf, opByte: i32, dst: i32, src: i32): void {
   xByte(b, 0x66);
   emitRex(b, 0, dst, 0, src, false);
   xByte(b, 0x0f);
@@ -770,7 +771,7 @@ function emitSsePdRR(b: usize, opByte: i32, dst: i32, src: i32): void {
 }
 
 @unsafe
-function emitSsePdRM(b: usize, opByte: i32, dst: i32, base: i32, disp: i32): void {
+function emitSsePdRM(b: Buf, opByte: i32, dst: i32, base: i32, disp: i32): void {
   xByte(b, 0x66);
   emitRex(b, 0, dst, 0, base, false);
   xByte(b, 0x0f);
@@ -779,7 +780,7 @@ function emitSsePdRM(b: usize, opByte: i32, dst: i32, base: i32, disp: i32): voi
 }
 
 @unsafe
-function emitUnpcklpdRR(b: usize, dst: i32, src: i32): void {
+function emitUnpcklpdRR(b: Buf, dst: i32, src: i32): void {
   xByte(b, 0x66);
   emitRex(b, 0, dst, 0, src, false);
   xByte(b, 0x0f);
@@ -788,7 +789,7 @@ function emitUnpcklpdRR(b: usize, dst: i32, src: i32): void {
 }
 
 @unsafe
-function emitUnpckhpdRR(b: usize, dst: i32, src: i32): void {
+function emitUnpckhpdRR(b: Buf, dst: i32, src: i32): void {
   xByte(b, 0x66);
   emitRex(b, 0, dst, 0, src, false);
   xByte(b, 0x0f);
@@ -797,7 +798,7 @@ function emitUnpckhpdRR(b: usize, dst: i32, src: i32): void {
 }
 
 @unsafe
-function emitUcomisdRR(b: usize, lhs: i32, rhs: i32): void {
+function emitUcomisdRR(b: Buf, lhs: i32, rhs: i32): void {
   xByte(b, 0x66);
   emitRex(b, 0, lhs, 0, rhs, false);
   xByte(b, 0x0f);
@@ -806,7 +807,7 @@ function emitUcomisdRR(b: usize, lhs: i32, rhs: i32): void {
 }
 
 @unsafe
-function emitUcomisdRM(b: usize, lhs: i32, base: i32, disp: i32): void {
+function emitUcomisdRM(b: Buf, lhs: i32, base: i32, disp: i32): void {
   xByte(b, 0x66);
   emitRex(b, 0, lhs, 0, base, false);
   xByte(b, 0x0f);
@@ -815,7 +816,7 @@ function emitUcomisdRM(b: usize, lhs: i32, base: i32, disp: i32): void {
 }
 
 @unsafe
-function emitMovqXR(b: usize, xmmDst: i32, gprSrc: i32): void {
+function emitMovqXR(b: Buf, xmmDst: i32, gprSrc: i32): void {
   xByte(b, 0x66);
   emitRex(b, 1, xmmDst, 0, gprSrc, false);
   xByte(b, 0x0f);
@@ -824,7 +825,7 @@ function emitMovqXR(b: usize, xmmDst: i32, gprSrc: i32): void {
 }
 
 @unsafe
-function emitMovqXM(b: usize, xmmDst: i32, base: i32, disp: i32): void {
+function emitMovqXM(b: Buf, xmmDst: i32, base: i32, disp: i32): void {
   xByte(b, 0x66);
   emitRex(b, 1, xmmDst, 0, base, false);
   xByte(b, 0x0f);
@@ -833,7 +834,7 @@ function emitMovqXM(b: usize, xmmDst: i32, base: i32, disp: i32): void {
 }
 
 @unsafe
-function emitMovqRX(b: usize, gprDst: i32, xmmSrc: i32): void {
+function emitMovqRX(b: Buf, gprDst: i32, xmmSrc: i32): void {
   xByte(b, 0x66);
   emitRex(b, 1, xmmSrc, 0, gprDst, false);
   xByte(b, 0x0f);
@@ -842,7 +843,7 @@ function emitMovqRX(b: usize, gprDst: i32, xmmSrc: i32): void {
 }
 
 @unsafe
-function emitMovqMX(b: usize, base: i32, disp: i32, xmmSrc: i32): void {
+function emitMovqMX(b: Buf, base: i32, disp: i32, xmmSrc: i32): void {
   xByte(b, 0x66);
   emitRex(b, 1, xmmSrc, 0, base, false);
   xByte(b, 0x0f);
@@ -851,7 +852,7 @@ function emitMovqMX(b: usize, base: i32, disp: i32, xmmSrc: i32): void {
 }
 
 @unsafe
-function emitCvtsi2sdRR(b: usize, is64: i32, xmmDst: i32, gprSrc: i32): void {
+function emitCvtsi2sdRR(b: Buf, is64: i32, xmmDst: i32, gprSrc: i32): void {
   xByte(b, 0xf2);
   emitRex(b, is64, xmmDst, 0, gprSrc, false);
   xByte(b, 0x0f);
@@ -860,7 +861,7 @@ function emitCvtsi2sdRR(b: usize, is64: i32, xmmDst: i32, gprSrc: i32): void {
 }
 
 @unsafe
-function emitCvtsi2sdRM(b: usize, is64: i32, xmmDst: i32, base: i32, disp: i32): void {
+function emitCvtsi2sdRM(b: Buf, is64: i32, xmmDst: i32, base: i32, disp: i32): void {
   xByte(b, 0xf2);
   emitRex(b, is64, xmmDst, 0, base, false);
   xByte(b, 0x0f);
@@ -869,7 +870,7 @@ function emitCvtsi2sdRM(b: usize, is64: i32, xmmDst: i32, base: i32, disp: i32):
 }
 
 @unsafe
-function emitCvttsd2siRR(b: usize, is64: i32, gprDst: i32, xmmSrc: i32): void {
+function emitCvttsd2siRR(b: Buf, is64: i32, gprDst: i32, xmmSrc: i32): void {
   xByte(b, 0xf2);
   emitRex(b, is64, gprDst, 0, xmmSrc, false);
   xByte(b, 0x0f);
@@ -878,7 +879,7 @@ function emitCvttsd2siRR(b: usize, is64: i32, gprDst: i32, xmmSrc: i32): void {
 }
 
 @unsafe
-function emitCvttsd2siRM(b: usize, is64: i32, gprDst: i32, base: i32, disp: i32): void {
+function emitCvttsd2siRM(b: Buf, is64: i32, gprDst: i32, base: i32, disp: i32): void {
   xByte(b, 0xf2);
   emitRex(b, is64, gprDst, 0, base, false);
   xByte(b, 0x0f);
@@ -890,7 +891,7 @@ function emitCvttsd2siRM(b: usize, is64: i32, gprDst: i32, base: i32, disp: i32)
 
 @unsafe
 function emitVex3(
-  b: usize,
+  b: Buf,
   map: i32,
   w: i32,
   l: i32,
@@ -912,7 +913,7 @@ function emitVex3(
 }
 
 @unsafe
-function emitVmovupdRR(b: usize, dst: i32, src: i32): void {
+function emitVmovupdRR(b: Buf, dst: i32, src: i32): void {
   if (dst == src) return;
   emitVex3(b, 1, 0, 1, 1, dst, 0, src, 0);
   xByte(b, 0x10);
@@ -920,35 +921,35 @@ function emitVmovupdRR(b: usize, dst: i32, src: i32): void {
 }
 
 @unsafe
-function emitVmovupdRM(b: usize, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
-  emitVex3(b, 1, 0, 1, 1, dst, idx >= 0 ? idx : 0, base, 0);
+function emitVmovupdRM(b: Buf, dst: i32, base: i32, idx: i32, scale: i32, disp: i32): void {
+  emitVex3(b, 1, 0, 1, 1, dst, idx if idx >= 0 else 0, base, 0);
   xByte(b, 0x10);
   emitModRmMem(b, dst, base, idx, scale, disp);
 }
 
 @unsafe
-function emitVmovupdMR(b: usize, base: i32, idx: i32, scale: i32, disp: i32, src: i32): void {
-  emitVex3(b, 1, 0, 1, 1, src, idx >= 0 ? idx : 0, base, 0);
+function emitVmovupdMR(b: Buf, base: i32, idx: i32, scale: i32, disp: i32, src: i32): void {
+  emitVex3(b, 1, 0, 1, 1, src, idx if idx >= 0 else 0, base, 0);
   xByte(b, 0x11);
   emitModRmMem(b, src, base, idx, scale, disp);
 }
 
 @unsafe
-function emitVexPdRR(b: usize, l: i32, opByte: i32, dst: i32, src1: i32, src2: i32): void {
+function emitVexPdRR(b: Buf, l: i32, opByte: i32, dst: i32, src1: i32, src2: i32): void {
   emitVex3(b, 1, 0, l, 1, dst, 0, src2, src1);
   xByte(b, opByte);
   emitModRmReg(b, dst, src2);
 }
 
 @unsafe
-function emitVexPdRM(b: usize, l: i32, opByte: i32, dst: i32, src1: i32, base: i32, disp: i32): void {
+function emitVexPdRM(b: Buf, l: i32, opByte: i32, dst: i32, src1: i32, base: i32, disp: i32): void {
   emitVex3(b, 1, 0, l, 1, dst, 0, base, src1);
   xByte(b, opByte);
   emitModRmMem(b, dst, base, -1, 1, disp);
 }
 
 @unsafe
-function emitVbroadcastsdRR(b: usize, dst: i32, src: i32): void {
+function emitVbroadcastsdRR(b: Buf, dst: i32, src: i32): void {
   // VEX.256.66.0F38.W0 19 /r
   emitVex3(b, 2, 0, 1, 1, dst, 0, src, 0);
   xByte(b, 0x19);
@@ -956,7 +957,7 @@ function emitVbroadcastsdRR(b: usize, dst: i32, src: i32): void {
 }
 
 @unsafe
-function emitVextractf128RR(b: usize, xmmDst: i32, ymmSrc: i32, imm8: i32): void {
+function emitVextractf128RR(b: Buf, xmmDst: i32, ymmSrc: i32, imm8: i32): void {
   // VEX.256.66.0F3A.W0 19 /r ib (reg=ymmSrc, rm=xmmDst)
   emitVex3(b, 3, 0, 1, 1, ymmSrc, 0, xmmDst, 0);
   xByte(b, 0x19);
@@ -965,22 +966,22 @@ function emitVextractf128RR(b: usize, xmmDst: i32, ymmSrc: i32, imm8: i32): void
 }
 
 @unsafe
-function emitVfmadd231RR(b: usize, isVec: i32, dst: i32, src1: i32, src2: i32): void {
-  let lBit: i32 = isVec == 2 ? 0x04 : 0x00;
+function emitVfmadd231RR(b: Buf, isVec: i32, dst: i32, src1: i32, src2: i32): void {
+  let lBit: i32 = 0x04 if isVec == 2 else 0x00;
   xByte(b, 0xc4);
   xByte(b, ((~(dst >> 3) & 1) << 7) | 0x40 | ((~(src2 >> 3) & 1) << 5) | 0x02);
   xByte(b, 0x80 | (((~src1) & 15) << 3) | lBit | 0x01);
-  xByte(b, isVec != 0 ? 0xb8 : 0xb9);
+  xByte(b, 0xb8 if isVec != 0 else 0xb9);
   xByte(b, 0xc0 | ((dst & 7) << 3) | (src2 & 7));
 }
 
 @unsafe
-function emitVfmadd231RM(b: usize, isVec: i32, dst: i32, src1: i32, base: i32, disp: i32): void {
-  let lBit: i32 = isVec == 2 ? 0x04 : 0x00;
+function emitVfmadd231RM(b: Buf, isVec: i32, dst: i32, src1: i32, base: i32, disp: i32): void {
+  let lBit: i32 = 0x04 if isVec == 2 else 0x00;
   xByte(b, 0xc4);
   xByte(b, ((~(dst >> 3) & 1) << 7) | 0x40 | ((~(base >> 3) & 1) << 5) | 0x02);
   xByte(b, 0x80 | (((~src1) & 15) << 3) | lBit | 0x01);
-  xByte(b, isVec != 0 ? 0xb8 : 0xb9);
+  xByte(b, 0xb8 if isVec != 0 else 0xb9);
   emitModRmMem(b, dst, base, -1, 1, disp);
 }
 
@@ -1051,10 +1052,10 @@ function rematImm(ctx: EmitCtx, v: i32): i64 {
     }
     let defId: i32 = ctx.f.valDefInstPtr[v];
     if (defId >= 0 && defId < ctx.f.instCount) {
-      return changetype<SsaInst>(ssaInstPtr(ctx.f, defId)).imm64;
+      return (ssaInstPtr(ctx.f, defId) as SsaInst).imm64;
     }
   }
-  return 0 as i64;
+  return 0i64;
 }
 
 @unsafe
@@ -1087,7 +1088,7 @@ function locSpillOffVec(ctx: EmitCtx, loc: i32, isVec: i32): i32 {
 @unsafe
 function emitLocMove(ctx: EmitCtx, dstLoc: i32, srcLoc: i32, isVec: i32): void {
   if (dstLoc < 0 || srcLoc < 0 || dstLoc == srcLoc) return;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
 
   if (isVec == 2) {
     if (isXmmLoc(dstLoc) && isXmmLoc(srcLoc)) {
@@ -1253,7 +1254,7 @@ function emitParallelCopies(ctx: EmitCtx, count: i32): void {
       // Break a cycle using R11 (GPR/scalar) or XMM14 (XMM/vec), leaving XMM15 free for spill->spill
       let origSrc: i32 = ctx.pcSrc[0];
       let vecFlag: i32 = ctx.pcIsVec[0];
-      let scratchLoc: i32 = (vecFlag != 0 || isXmmLoc(origSrc)) ? (LOC_XMM_BASE + XMM14) : GPR_R11;
+      let scratchLoc: i32 = (LOC_XMM_BASE + XMM14) if (vecFlag != 0 || isXmmLoc(origSrc)) else GPR_R11;
       emitLocMove(ctx, scratchLoc, origSrc, vecFlag);
       for (let j: i32 = 0; j < rem; j++) {
         if (ctx.pcSrc[j] == origSrc) {
@@ -1268,8 +1269,8 @@ function emitParallelCopies(ctx: EmitCtx, count: i32): void {
 function edgeHasNonTrivialCopy(ctx: EmitCtx, targetBlkId: i32, argStart: i32, argCount: i32): bool {
   if (argCount <= 0 || targetBlkId < 0) return false;
   let f: SsaFunc = ctx.f;
-  let tblk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, targetBlkId));
-  let n: i32 = argCount < tblk.paramCount ? argCount : tblk.paramCount;
+  let tblk: SsaBlock = ssaBlockPtr(f, targetBlkId) as SsaBlock;
+  let n: i32 = argCount if argCount < tblk.paramCount else tblk.paramCount;
   for (let i: i32 = 0; i < n; i++) {
     let dstVal: i32 = f.blockParamsPtr[tblk.paramStart + i];
     let srcVal: i32 = f.jmpArgsPtr[argStart + i];
@@ -1284,8 +1285,8 @@ function edgeHasNonTrivialCopy(ctx: EmitCtx, targetBlkId: i32, argStart: i32, ar
 function emitEdgeCopies(ctx: EmitCtx, targetBlkId: i32, argStart: i32, argCount: i32): void {
   if (argCount <= 0 || targetBlkId < 0) return;
   let f: SsaFunc = ctx.f;
-  let tblk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, targetBlkId));
-  let n: i32 = argCount < tblk.paramCount ? argCount : tblk.paramCount;
+  let tblk: SsaBlock = ssaBlockPtr(f, targetBlkId) as SsaBlock;
+  let n: i32 = argCount if argCount < tblk.paramCount else tblk.paramCount;
   if (n <= 0) return;
   ensurePcCap(ctx, n);
   let pcN: i32 = 0;
@@ -1299,7 +1300,7 @@ function emitEdgeCopies(ctx: EmitCtx, targetBlkId: i32, argStart: i32, argCount:
       let vk1: i32 = vecKind(ctx, srcVal);
       ctx.pcDst[pcN] = dLoc;
       ctx.pcSrc[pcN] = sLoc;
-      ctx.pcIsVec[pcN] = vk0 > vk1 ? vk0 : vk1;
+      ctx.pcIsVec[pcN] = vk0 if vk0 > vk1 else vk1;
       pcN += 1;
     }
   }
@@ -1336,7 +1337,7 @@ function abiParamGpr(abi: i32, idx: i32): i32 {
 
 @unsafe
 function abiMaxRegArgs(abi: i32): i32 {
-  return abi == ABI_WIN64 ? 4 : 6;
+  return 4 if abi == ABI_WIN64 else 6;
 }
 
 // ---------- Jump Patching ----------
@@ -1382,7 +1383,7 @@ function emitJccBlk(ctx: EmitCtx, jccOp2: i32, targetBlk: i32): void {
 
 @unsafe
 function emitPrologue(ctx: EmitCtx): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   if (ctx.hasFrame != 0) {
     xByte(b, 0x55); // push rbp
     xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0xe5); // mov rbp, rsp
@@ -1407,7 +1408,7 @@ function emitPrologue(ctx: EmitCtx): void {
 
 @unsafe
 function emitEpilogueRestore(ctx: EmitCtx): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   if (ctx.hasFrame == 0) {
     if (ctx.subBytes > 0) {
       if (ctx.subBytes <= 127) {
@@ -1468,11 +1469,11 @@ struct MemAddr {
 // If R11 is returned as base or idx, R11 holds the computed register value/address.
 @unsafe
 function resolveMemAddr(ctx: EmitCtx, baseVal: i32, idxVal: i32, scale: i32, disp64: i64, out: MemAddr): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let disp: i32 = disp64 as i32;
-  let effScale: i32 = scale > 0 ? scale : 1;
+  let effScale: i32 = scale if scale > 0 else 1;
   let baseLoc: i32 = valLoc(ctx, baseVal);
-  let idxLoc: i32 = idxVal >= 0 ? valLoc(ctx, idxVal) : -1;
+  let idxLoc: i32 = valLoc(ctx, idxVal) if idxVal >= 0 else -1;
   let sibScale: bool = effScale == 1 || effScale == 2 || effScale == 4 || effScale == 8;
 
   if (idxVal >= 0 && isRematLoc(idxLoc)) {
@@ -1601,11 +1602,11 @@ function mapFloatSetCc(cc: i32): i32 {
 
 @unsafe
 function emitConstI64Inst(ctx: EmitCtx, dstLoc: i32, imm: i64): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   if (isGprLoc(dstLoc)) {
     emitMovImm64(b, dstLoc, imm);
   } else if (isXmmLoc(dstLoc)) {
-    if (imm == (0 as i64)) {
+    if (imm == (0i64)) {
       emitXorpdRR(b, dstLoc - LOC_XMM_BASE, dstLoc - LOC_XMM_BASE);
     } else {
       emitMovImm64(b, GPR_R11, imm);
@@ -1627,10 +1628,10 @@ function emitConstI64Inst(ctx: EmitCtx, dstLoc: i32, imm: i64): void {
 
 @unsafe
 function emitConstF64Inst(ctx: EmitCtx, dstLoc: i32, bits: i64): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   if (isXmmLoc(dstLoc)) {
     let x: i32 = dstLoc - LOC_XMM_BASE;
-    if (bits == (0 as i64)) {
+    if (bits == (0i64)) {
       emitXorpdRR(b, x, x);
     } else {
       emitMovImm64(b, GPR_R11, bits);
@@ -1643,20 +1644,20 @@ function emitConstF64Inst(ctx: EmitCtx, dstLoc: i32, bits: i64): void {
 
 @unsafe
 function emitBinaryAluImm(ctx: EmitCtx, op: i32, dstLoc: i32, srcVal: i32, imm: i64): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let srcLoc: i32 = valLoc(ctx, srcVal);
   if (isGprLoc(dstLoc)) {
-    if (op == OP_ADD && isGprLoc(srcLoc) && dstLoc != srcLoc && imm != (0 as i64)) {
+    if (op == OP_ADD && isGprLoc(srcLoc) && dstLoc != srcLoc && imm != (0i64)) {
       emitLea(b, dstLoc, srcLoc, -1, 1, imm as i32);
       return;
     }
     if (dstLoc != srcLoc) moveValToLoc(ctx, dstLoc, srcVal, srcLoc, 0);
-    if (imm != (0 as i64) || op == OP_AND) {
+    if (imm != (0i64) || op == OP_AND) {
       emitAluRImm(b, op, dstLoc, imm);
     }
   } else if (isSpillLoc(dstLoc)) {
     moveValToLoc(ctx, GPR_R11, srcVal, srcLoc, 0);
-    if (imm != (0 as i64) || op == OP_AND) {
+    if (imm != (0i64) || op == OP_AND) {
       emitAluRImm(b, op, GPR_R11, imm);
     }
     emitMovMR(b, GPR_RBP, -1, 1, locSpillOff(ctx, dstLoc), GPR_R11);
@@ -1686,7 +1687,7 @@ function emitBinaryAlu(ctx: EmitCtx, inst: SsaInst): void {
     }
   }
 
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let loc0: i32 = valLoc(ctx, inst.arg0);
   let loc1: i32 = valLoc(ctx, inst.arg1);
 
@@ -1758,11 +1759,11 @@ function emitBinaryAlu(ctx: EmitCtx, inst: SsaInst): void {
 
 @unsafe
 function emitMulImm(ctx: EmitCtx, dstLoc: i32, srcVal: i32, srcLoc: i32, imm: i64, is64: i32): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let leaScale: i32 = 0;
-  if (imm == (3 as i64)) leaScale = 2;
-  else if (imm == (5 as i64)) leaScale = 4;
-  else if (imm == (9 as i64)) leaScale = 8;
+  if (imm == (3i64)) leaScale = 2;
+  else if (imm == (5i64)) leaScale = 4;
+  else if (imm == (9i64)) leaScale = 8;
 
   if (leaScale != 0) {
     if (isGprLoc(dstLoc)) {
@@ -1808,10 +1809,10 @@ function emitMulImm(ctx: EmitCtx, dstLoc: i32, srcVal: i32, srcLoc: i32, imm: i6
 @unsafe
 function emitMulInst(ctx: EmitCtx, inst: SsaInst): void {
   let f: SsaFunc = ctx.f;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let dstLoc: i32 = valLoc(ctx, inst.dstVal);
   if (dstLoc < 0) return;
-  let is64: i32 = is64BitType(inst.ty) ? 1 : 0;
+  let is64: i32 = 1 if is64BitType(inst.ty) else 0;
 
   // Immediate strength-reduction (lea *3/*5/*9) and 3-operand imul
   if (isConstI64Val(f, inst.arg1) && fitsImm32(f.valConstPtr[inst.arg1])) {
@@ -1872,7 +1873,7 @@ function emitMulInst(ctx: EmitCtx, inst: SsaInst): void {
 
 @unsafe
 function emitDivRemInst(ctx: EmitCtx, inst: SsaInst): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let dstLoc: i32 = valLoc(ctx, inst.dstVal);
   if (dstLoc < 0) return;
 
@@ -1893,7 +1894,7 @@ function emitDivRemInst(ctx: EmitCtx, inst: SsaInst): void {
   xByte(b, 0x48); xByte(b, 0x99); // cqo
   xByte(b, 0x49); xByte(b, 0xf7); xByte(b, 0xfb); // idiv r11
 
-  let resReg: i32 = inst.op == OP_SREM ? GPR_RDX : GPR_RAX;
+  let resReg: i32 = GPR_RDX if inst.op == OP_SREM else GPR_RAX;
   if (isGprLoc(dstLoc)) {
     if (dstLoc != resReg) emitMovRR(b, dstLoc, resReg);
   } else if (isSpillLoc(dstLoc)) {
@@ -1907,16 +1908,16 @@ function emitDivRemInst(ctx: EmitCtx, inst: SsaInst): void {
 @unsafe
 function emitShiftInst(ctx: EmitCtx, inst: SsaInst): void {
   let f: SsaFunc = ctx.f;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let isSar: bool = inst.op == OP_ASHR;
   let dstLoc: i32 = valLoc(ctx, inst.dstVal);
   if (dstLoc < 0) return;
-  let is64: i32 = is64BitType(inst.ty) ? 1 : 0;
+  let is64: i32 = 1 if is64BitType(inst.ty) else 0;
 
   let loc0: i32 = valLoc(ctx, inst.arg0);
   if (isConstI64Val(f, inst.arg1)) {
     let imm: i64 = f.valConstPtr[inst.arg1];
-    if (imm >= (0 as i64) && imm < (64 as i64)) {
+    if (imm >= (0i64) && imm < (64i64)) {
       if (isGprLoc(dstLoc)) {
         if (dstLoc != loc0) moveValToLoc(ctx, dstLoc, inst.arg0, loc0, 0);
         emitShiftImm(b, is64, isSar, dstLoc, imm as i32);
@@ -1948,14 +1949,14 @@ function emitShiftInst(ctx: EmitCtx, inst: SsaInst): void {
 }
 
 @unsafe
-function emitVecOrSseRR(b: usize, isVec: i32, opByte: i32, dst: i32, src: i32): void {
+function emitVecOrSseRR(b: Buf, isVec: i32, opByte: i32, dst: i32, src: i32): void {
   if (isVec == 2) emitVexPdRR(b, 1, opByte, dst, dst, src);
   else if (isVec != 0) emitSsePdRR(b, opByte, dst, src);
   else emitSseSdRR(b, opByte, dst, src);
 }
 
 @unsafe
-function emitVecOrSseRM(b: usize, isVec: i32, opByte: i32, dst: i32, base: i32, disp: i32): void {
+function emitVecOrSseRM(b: Buf, isVec: i32, opByte: i32, dst: i32, base: i32, disp: i32): void {
   if (isVec == 2) emitVexPdRM(b, 1, opByte, dst, dst, base, disp);
   else if (isVec != 0) emitSsePdRM(b, opByte, dst, base, disp);
   else emitSseSdRM(b, opByte, dst, base, disp);
@@ -1963,7 +1964,7 @@ function emitVecOrSseRM(b: usize, isVec: i32, opByte: i32, dst: i32, base: i32, 
 
 @unsafe
 function emitSseBinInst(ctx: EmitCtx, inst: SsaInst, opByte: i32, isVec: i32): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let dstLoc: i32 = valLoc(ctx, inst.dstVal);
   if (dstLoc < 0) return;
   let loc0: i32 = valLoc(ctx, inst.arg0);
@@ -2022,7 +2023,7 @@ function emitSseBinInst(ctx: EmitCtx, inst: SsaInst, opByte: i32, isVec: i32): v
 
 @unsafe
 function emitFmaInst(ctx: EmitCtx, inst: SsaInst, isVec: i32): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let dstLoc: i32 = valLoc(ctx, inst.dstVal);
   if (dstLoc < 0) return;
   let loc0: i32 = valLoc(ctx, inst.arg0);
@@ -2102,8 +2103,8 @@ function emitFmaInst(ctx: EmitCtx, inst: SsaInst, isVec: i32): void {
 @unsafe
 function emitCmpFlags(ctx: EmitCtx, inst: SsaInst): i32 {
   let f: SsaFunc = ctx.f;
-  let b: usize = ctx.b;
-  let is64: i32 = inst.imm64 != (0 as i64) ? 1 : 0;
+  let b: Buf = ctx.b;
+  let is64: i32 = 1 if inst.imm64 != (0i64) else 0;
   let cc: i32 = inst.aux;
   let loc0: i32 = valLoc(ctx, inst.arg0);
   let loc1: i32 = valLoc(ctx, inst.arg1);
@@ -2153,7 +2154,7 @@ function emitCmpFlags(ctx: EmitCtx, inst: SsaInst): i32 {
 
 @unsafe
 function emitCmpInst(ctx: EmitCtx, inst: SsaInst): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let dstLoc: i32 = valLoc(ctx, inst.dstVal);
   if (dstLoc < 0) return;
 
@@ -2171,7 +2172,7 @@ function emitCmpInst(ctx: EmitCtx, inst: SsaInst): void {
 
 @unsafe
 function emitFcmpFlags(ctx: EmitCtx, inst: SsaInst): i32 {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let loc0: i32 = valLoc(ctx, inst.arg0);
   let loc1: i32 = valLoc(ctx, inst.arg1);
   if (isXmmLoc(loc0)) {
@@ -2200,7 +2201,7 @@ function emitFcmpFlags(ctx: EmitCtx, inst: SsaInst): i32 {
 
 @unsafe
 function emitFcmpInst(ctx: EmitCtx, inst: SsaInst): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let dstLoc: i32 = valLoc(ctx, inst.dstVal);
   if (dstLoc < 0) return;
 
@@ -2218,14 +2219,14 @@ function emitFcmpInst(ctx: EmitCtx, inst: SsaInst): void {
 
 @unsafe
 function emitTestVal(ctx: EmitCtx, v: i32): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let loc: i32 = valLoc(ctx, v);
   let ty: i32 = ctx.f.valTypePtr[v];
-  let is64: i32 = is64BitType(ty) ? 1 : 0;
+  let is64: i32 = 1 if is64BitType(ty) else 0;
   if (isGprLoc(loc)) {
     emitTestRR(b, is64, loc, loc);
   } else if (isSpillLoc(loc)) {
-    emitCmpMImm(b, is64, GPR_RBP, locSpillOff(ctx, loc), 0 as i64);
+    emitCmpMImm(b, is64, GPR_RBP, locSpillOff(ctx, loc), 0i64);
   } else {
     moveValToLoc(ctx, GPR_R11, v, loc, 0);
     emitTestRR(b, is64, GPR_R11, GPR_R11);
@@ -2234,7 +2235,7 @@ function emitTestVal(ctx: EmitCtx, v: i32): void {
 
 @unsafe
 function emitSelectInst(ctx: EmitCtx, inst: SsaInst): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let dstLoc: i32 = valLoc(ctx, inst.dstVal);
   if (dstLoc < 0) return;
 
@@ -2308,7 +2309,7 @@ function emitSelectInst(ctx: EmitCtx, inst: SsaInst): void {
 
 @unsafe
 function emitLoadInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let dstLoc: i32 = valLoc(ctx, inst.dstVal);
   if (dstLoc < 0) return;
 
@@ -2331,7 +2332,7 @@ function emitLoadInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
   }
 
   if (memTy == TY_F32) {
-    let targetXmm: i32 = isXmmLoc(dstLoc) ? (dstLoc - LOC_XMM_BASE) : XMM15;
+    let targetXmm: i32 = (dstLoc - LOC_XMM_BASE) if isXmmLoc(dstLoc) else XMM15;
     emitMovssRM(b, targetXmm, addr.base, addr.idx, addr.scale, addr.disp);
     emitCvtss2sdRR(b, targetXmm, targetXmm);
     if (!isXmmLoc(dstLoc)) {
@@ -2340,7 +2341,7 @@ function emitLoadInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
     return;
   }
 
-  let regDst: i32 = isGprLoc(dstLoc) ? dstLoc : GPR_R11;
+  let regDst: i32 = dstLoc if isGprLoc(dstLoc) else GPR_R11;
   if (memTy == TY_U8) {
     emitMovzxR32M8(b, regDst, addr.base, addr.idx, addr.scale, addr.disp);
   } else if (memTy == TY_I8) {
@@ -2364,7 +2365,7 @@ function emitLoadInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
 
 @unsafe
 function emitStoreInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let memTy: i32 = inst.ty;
   let auxTy: i32 = inst.aux & 65535;
   if (auxTy != 0) memTy = auxTy;
@@ -2499,13 +2500,13 @@ function emitCallRegArgs(ctx: EmitCtx, argStart: i32, regArgs: i32): void {
 @unsafe
 function emitCallInst(ctx: EmitCtx, inst: SsaInst): void {
   let f: SsaFunc = ctx.f;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let st: XState = ctx.st;
   let argStart: i32 = inst.arg0;
   let argc: i32 = inst.arg1;
   let fnIdx: i32 = inst.aux;
   let maxReg: i32 = abiMaxRegArgs(st.abi);
-  let stackArgs: i32 = argc > maxReg ? (argc - maxReg) : 0;
+  let stackArgs: i32 = (argc - maxReg) if argc > maxReg else 0;
 
   // 1. Push stack args in reverse order (before touching any reg arg)
   if (stackArgs > 0) {
@@ -2534,7 +2535,7 @@ function emitCallInst(ctx: EmitCtx, inst: SsaInst): void {
   }
 
   // 2-3. Move GPR, XMM, and spilled args into ABI GPRs
-  let regArgs: i32 = argc < maxReg ? argc : maxReg;
+  let regArgs: i32 = argc if argc < maxReg else maxReg;
   emitCallRegArgs(ctx, argStart, regArgs);
 
   // 4. Emit builtin syscall or direct rel32 call
@@ -2577,7 +2578,7 @@ function emitCallInst(ctx: EmitCtx, inst: SsaInst): void {
     let patchOff: i32 = xLen(b);
     xU32(b, 0);
     st.callFixups = addFixup(st.callFixups, patchOff, fnIdx);
-    let cleanBytes: i32 = stackArgs * 8 + (st.abi == ABI_WIN64 ? 32 : 0);
+    let cleanBytes: i32 = stackArgs * 8 + (32 if st.abi == ABI_WIN64 else 0);
     if (cleanBytes > 0) {
       if (cleanBytes <= 127) {
         xByte(b, 0x48); xByte(b, 0x83); xByte(b, 0xc4); xByte(b, cleanBytes);
@@ -2607,7 +2608,7 @@ function emitEntryParams(ctx: EmitCtx, firstInstId: i32): i32 {
   let paramCount: i32 = 0;
 
   while (cur >= 0) {
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, cur));
+    let inst: SsaInst = ssaInstPtr(f, cur) as SsaInst;
     if (inst.op != OP_PARAM) break;
     paramCount += 1;
     cur = inst.nextInst;
@@ -2620,7 +2621,7 @@ function emitEntryParams(ctx: EmitCtx, firstInstId: i32): i32 {
   // Step 1: ABI GPR params whose dst is XMM or spill (cannot clobber any ABI GPR)
   let pCur: i32 = firstInstId;
   while (pCur != cur) {
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, pCur));
+    let inst: SsaInst = ssaInstPtr(f, pCur) as SsaInst;
     if ((inst.flags & IF_DEAD) == 0) {
       let pi: i32 = inst.aux;
       let dLoc: i32 = valLoc(ctx, inst.dstVal);
@@ -2643,14 +2644,14 @@ function emitEntryParams(ctx: EmitCtx, firstInstId: i32): i32 {
   if (pcN > 0) emitParallelCopies(ctx, pcN);
 
   // Step 3: Stack params (pi >= maxReg)
-  let baseReg: i32 = ctx.hasFrame != 0 ? GPR_RBP : GPR_RSP;
-  let baseOff: i32 = st.abi == ABI_WIN64 ? (ctx.hasFrame != 0 ? 48 : 40) : (ctx.hasFrame != 0 ? 16 : 8);
+  let baseReg: i32 = GPR_RBP if ctx.hasFrame != 0 else GPR_RSP;
+  let baseOff: i32 = (48 if ctx.hasFrame != 0 else 40) if st.abi == ABI_WIN64 else (16 if ctx.hasFrame != 0 else 8);
   if (ctx.hasFrame == 0) {
     baseOff = baseOff + ctx.pushedGprCount * 8 + ctx.subBytes;
   }
   pCur = firstInstId;
   while (pCur != cur) {
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, pCur));
+    let inst: SsaInst = ssaInstPtr(f, pCur) as SsaInst;
     if ((inst.flags & IF_DEAD) == 0) {
       let pi: i32 = inst.aux;
       let dLoc: i32 = valLoc(ctx, inst.dstVal);
@@ -2676,7 +2677,7 @@ function emitEntryParams(ctx: EmitCtx, firstInstId: i32): i32 {
 function emitSsaInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
   if ((inst.flags & IF_DEAD) != 0) return;
   let op: i32 = inst.op;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
 
   if (op == OP_NOP || op == OP_BLK_PARAM || op == OP_PARAM) return;
 
@@ -2695,7 +2696,7 @@ function emitSsaInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
   if (op == OP_STR_ADDR) {
     let dstLoc: i32 = valLoc(ctx, inst.dstVal);
     if (dstLoc < 0) return;
-    let regDst: i32 = isGprLoc(dstLoc) ? dstLoc : GPR_R11;
+    let regDst: i32 = dstLoc if isGprLoc(dstLoc) else GPR_R11;
     emitRex(b, 1, regDst, 0, 0, false);
     xByte(b, 0x8d); // lea regDst, [rip + rel32]
     let pOff: i32 = emitRipRel32(b, regDst);
@@ -2710,7 +2711,7 @@ function emitSsaInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
     let srcLoc: i32 = valLoc(ctx, inst.arg0);
     let vk0: i32 = vecKind(ctx, inst.dstVal);
     let vk1: i32 = vecKind(ctx, inst.arg0);
-    let isVec: i32 = vk0 > vk1 ? vk0 : vk1;
+    let isVec: i32 = vk0 if vk0 > vk1 else vk1;
     moveValToLoc(ctx, dstLoc, inst.arg0, srcLoc, isVec);
     return;
   }
@@ -2738,9 +2739,9 @@ function emitSsaInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
   if (op == OP_NEG || op == OP_NOT) {
     let dstLoc: i32 = valLoc(ctx, inst.dstVal);
     if (dstLoc < 0) return;
-    let is64: i32 = is64BitType(inst.ty) ? 1 : 0;
+    let is64: i32 = 1 if is64BitType(inst.ty) else 0;
     let loc0: i32 = valLoc(ctx, inst.arg0);
-    let ext: i32 = op == OP_NEG ? 3 : 2;
+    let ext: i32 = 3 if op == OP_NEG else 2;
     if (isGprLoc(dstLoc)) {
       if (dstLoc != loc0) moveValToLoc(ctx, dstLoc, inst.arg0, loc0, 0);
       emitUnaryF7(b, is64, ext, dstLoc);
@@ -2756,7 +2757,7 @@ function emitSsaInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
     let dstLoc: i32 = valLoc(ctx, inst.dstVal);
     if (dstLoc < 0) return;
     emitTestVal(ctx, inst.arg0);
-    let regDst: i32 = isGprLoc(dstLoc) ? dstLoc : GPR_R11;
+    let regDst: i32 = dstLoc if isGprLoc(dstLoc) else GPR_R11;
     emitSetccR8(b, 0x94, regDst);
     emitMovzxR64R8(b, regDst, regDst);
     if (!isGprLoc(dstLoc)) emitLocMove(ctx, dstLoc, GPR_R11, 0);
@@ -2792,8 +2793,8 @@ function emitSsaInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
     let dstLoc: i32 = valLoc(ctx, inst.dstVal);
     if (dstLoc < 0) return;
     let loc0: i32 = valLoc(ctx, inst.arg0);
-    let srcTy: i32 = inst.aux != 0 ? inst.aux : ctx.f.valTypePtr[inst.arg0];
-    let targetXmm: i32 = isXmmLoc(dstLoc) ? (dstLoc - LOC_XMM_BASE) : XMM15;
+    let srcTy: i32 = inst.aux if inst.aux != 0 else ctx.f.valTypePtr[inst.arg0];
+    let targetXmm: i32 = (dstLoc - LOC_XMM_BASE) if isXmmLoc(dstLoc) else XMM15;
     let isSigned32: bool = srcTy == TY_I32 || srcTy == TY_I8 || srcTy == TY_I16 || srcTy == TY_BOOL;
     let isUnsigned32: bool = srcTy == TY_U32 || srcTy == TY_U8 || srcTy == TY_U16;
     if (isUnsigned32) {
@@ -2804,7 +2805,7 @@ function emitSsaInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
       else emitLocMove(ctx, GPR_R11, loc0, 0);
       emitCvtsi2sdRR(b, 1, targetXmm, GPR_R11);
     } else {
-      let is64: i32 = isSigned32 ? 0 : 1;
+      let is64: i32 = 0 if isSigned32 else 1;
       if (isGprLoc(loc0)) emitCvtsi2sdRR(b, is64, targetXmm, loc0);
       else if (isSpillLoc(loc0)) emitCvtsi2sdRM(b, is64, targetXmm, GPR_RBP, locSpillOff(ctx, loc0));
       else {
@@ -2820,9 +2821,9 @@ function emitSsaInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
     let dstLoc: i32 = valLoc(ctx, inst.dstVal);
     if (dstLoc < 0) return;
     let loc0: i32 = valLoc(ctx, inst.arg0);
-    let dstTy: i32 = inst.ty != 0 ? inst.ty : inst.aux;
-    let is64: i32 = (dstTy == TY_I64 || dstTy == TY_U64 || dstTy == TY_USIZE) ? 1 : 0;
-    let regDst: i32 = isGprLoc(dstLoc) ? dstLoc : GPR_R11;
+    let dstTy: i32 = inst.ty if inst.ty != 0 else inst.aux;
+    let is64: i32 = 1 if (dstTy == TY_I64 || dstTy == TY_U64 || dstTy == TY_USIZE) else 0;
+    let regDst: i32 = dstLoc if isGprLoc(dstLoc) else GPR_R11;
     if (isXmmLoc(loc0)) emitCvttsd2siRR(b, is64, regDst, loc0 - LOC_XMM_BASE);
     else if (isSpillLoc(loc0)) emitCvttsd2siRM(b, is64, regDst, GPR_RBP, locSpillOff(ctx, loc0));
     else {
@@ -2844,7 +2845,7 @@ function emitSsaInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
     if (dstLoc < 0) return;
     let loc0: i32 = valLoc(ctx, inst.arg0);
     let srcTy: i32 = inst.aux;
-    let regDst: i32 = isGprLoc(dstLoc) ? dstLoc : GPR_R11;
+    let regDst: i32 = dstLoc if isGprLoc(dstLoc) else GPR_R11;
     if (srcTy == TY_I8) {
       if (isGprLoc(loc0)) {
         emitRex(b, 1, regDst, 0, loc0, false);
@@ -2903,7 +2904,7 @@ function emitSsaInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
       let pOff: i32 = emitRipRel32(b, dx);
       ctx.st.globalFixups = addFixup(ctx.st.globalFixups, pOff, inst.aux);
     } else {
-      let regDst: i32 = isGprLoc(dstLoc) ? dstLoc : GPR_R11;
+      let regDst: i32 = dstLoc if isGprLoc(dstLoc) else GPR_R11;
       emitRex(b, 1, regDst, 0, 0, false);
       xByte(b, 0x8b);
       let pOff: i32 = emitRipRel32(b, regDst);
@@ -2924,7 +2925,7 @@ function emitSsaInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
       let pOff: i32 = emitRipRel32(b, sx);
       ctx.st.globalFixups = addFixup(ctx.st.globalFixups, pOff, inst.aux);
     } else {
-      let regSrc: i32 = isGprLoc(srcLoc) ? srcLoc : GPR_R11;
+      let regSrc: i32 = srcLoc if isGprLoc(srcLoc) else GPR_R11;
       if (!isGprLoc(srcLoc)) moveValToLoc(ctx, GPR_R11, inst.arg0, srcLoc, 0);
       emitRex(b, 1, regSrc, 0, 0, false);
       xByte(b, 0x89);
@@ -2980,22 +2981,22 @@ function emitSsaInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
 
   if (op == OP_VEC_ADD) {
     let vk: i32 = vecKind(ctx, inst.dstVal);
-    emitSseBinInst(ctx, inst, 0x58, vk != 0 ? vk : 1);
+    emitSseBinInst(ctx, inst, 0x58, vk if vk != 0 else 1);
     return;
   }
   if (op == OP_VEC_SUB) {
     let vk: i32 = vecKind(ctx, inst.dstVal);
-    emitSseBinInst(ctx, inst, 0x5c, vk != 0 ? vk : 1);
+    emitSseBinInst(ctx, inst, 0x5c, vk if vk != 0 else 1);
     return;
   }
   if (op == OP_VEC_MUL) {
     let vk: i32 = vecKind(ctx, inst.dstVal);
-    emitSseBinInst(ctx, inst, 0x59, vk != 0 ? vk : 1);
+    emitSseBinInst(ctx, inst, 0x59, vk if vk != 0 else 1);
     return;
   }
   if (op == OP_VEC_FMA) {
     let vk: i32 = vecKind(ctx, inst.dstVal);
-    emitFmaInst(ctx, inst, vk != 0 ? vk : 1);
+    emitFmaInst(ctx, inst, vk if vk != 0 else 1);
     return;
   }
 
@@ -3005,7 +3006,7 @@ function emitSsaInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
     let vk: i32 = vecKind(ctx, inst.dstVal);
     if (vk == 0) vk = 1;
     let loc0: i32 = valLoc(ctx, inst.arg0);
-    let targetXmm: i32 = isXmmLoc(dstLoc) ? (dstLoc - LOC_XMM_BASE) : XMM15;
+    let targetXmm: i32 = (dstLoc - LOC_XMM_BASE) if isXmmLoc(dstLoc) else XMM15;
     if (dstLoc != loc0) moveValToLoc(ctx, LOC_XMM_BASE + targetXmm, inst.arg0, loc0, 0);
     if (vk == 2) emitVbroadcastsdRR(b, targetXmm, targetXmm);
     else emitUnpcklpdRR(b, targetXmm, targetXmm);
@@ -3018,7 +3019,7 @@ function emitSsaInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
     if (dstLoc < 0) return;
     let loc0: i32 = valLoc(ctx, inst.arg0);
     let srcVk: i32 = vecKind(ctx, inst.arg0);
-    let targetXmm: i32 = isXmmLoc(dstLoc) ? (dstLoc - LOC_XMM_BASE) : XMM14;
+    let targetXmm: i32 = (dstLoc - LOC_XMM_BASE) if isXmmLoc(dstLoc) else XMM14;
     if (srcVk == 2) {
       if (isXmmLoc(loc0)) {
         let srcYmm: i32 = loc0 - LOC_XMM_BASE;
@@ -3046,16 +3047,16 @@ function emitSsaInst(ctx: EmitCtx, inst: SsaInst, addr: MemAddr): void {
 
 @unsafe
 function computeSsaUseCounts(f: SsaFunc, orderCount: i32): ptr<i32> {
-  let vc: i32 = f.valCount > 0 ? f.valCount : 1;
+  let vc: i32 = f.valCount if f.valCount > 0 else 1;
   let cnt: ptr<i32> = alloc(vc * 4) as ptr<i32>;
   for (let i: i32 = 0; i < vc; i++) cnt[i] = 0;
 
   for (let ri: i32 = 0; ri < orderCount; ri++) {
-    let bId: i32 = f.rpoCount > 0 ? f.rpoPtr[ri] : ri;
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let bId: i32 = f.rpoPtr[ri] if f.rpoCount > 0 else ri;
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     let instId: i32 = blk.firstInst;
     while (instId >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+      let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
       if (inst.op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
         if (inst.op == OP_CALL) {
           for (let k: i32 = 0; k < inst.arg1; k++) {
@@ -3093,7 +3094,7 @@ function findLastLiveInst(f: SsaFunc, blk: SsaBlock): i32 {
   let lastId: i32 = -1;
   let cur: i32 = blk.firstInst;
   while (cur >= 0) {
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, cur));
+    let inst: SsaInst = ssaInstPtr(f, cur) as SsaInst;
     if (inst.op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
       lastId = cur;
     }
@@ -3109,12 +3110,12 @@ function analyzeBlockFusions(ctx: EmitCtx, orderCount: i32): void {
   let maxReg: i32 = abiMaxRegArgs(ctx.st.abi);
 
   for (let ri: i32 = 0; ri < orderCount; ri++) {
-    let bId: i32 = f.rpoCount > 0 ? f.rpoPtr[ri] : ri;
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let bId: i32 = f.rpoPtr[ri] if f.rpoCount > 0 else ri;
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     let lastId: i32 = findLastLiveInst(f, blk);
     if (lastId < 0) continue;
 
-    let lastInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, lastId));
+    let lastInst: SsaInst = ssaInstPtr(f, lastId) as SsaInst;
     if (
       blk.termOp == TERM_BR &&
       blk.condVal >= 0 &&
@@ -3158,7 +3159,7 @@ function analyzeBlockFusions(ctx: EmitCtx, orderCount: i32): void {
 @unsafe
 function emitTerminator(ctx: EmitCtx, blk: SsaBlock, nextBlkId: i32): void {
   let term: i32 = blk.termOp;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
 
   if (term == TERM_JMP) {
     emitEdgeCopies(ctx, blk.succ0, blk.jmpArg0Start, blk.jmpArg0Count);
@@ -3175,7 +3176,7 @@ function emitTerminator(ctx: EmitCtx, blk: SsaBlock, nextBlkId: i32): void {
     let jccThen: i32 = 0x85; // jnz (default for unfused test val, val)
     let fusedId: i32 = ctx.blkFusedInst[blk.id];
     if (fusedId >= 0) {
-      let cmpInst: SsaInst = changetype<SsaInst>(ssaInstPtr(ctx.f, fusedId));
+      let cmpInst: SsaInst = ssaInstPtr(ctx.f, fusedId) as SsaInst;
       if (cmpInst.op == OP_CMP) {
         let cc: i32 = emitCmpFlags(ctx, cmpInst);
         jccThen = mapIntSetCc(cc) - 0x10;
@@ -3229,7 +3230,7 @@ function emitTerminator(ctx: EmitCtx, blk: SsaBlock, nextBlkId: i32): void {
   if (term == TERM_RET) {
     let fusedId: i32 = ctx.blkFusedInst[blk.id];
     if (fusedId >= 0) {
-      let callInst: SsaInst = changetype<SsaInst>(ssaInstPtr(ctx.f, fusedId));
+      let callInst: SsaInst = ssaInstPtr(ctx.f, fusedId) as SsaInst;
       emitCallRegArgs(ctx, callInst.arg0, callInst.arg1);
       emitEpilogueRestore(ctx);
       xByte(b, 0xe9); // jmp rel32 (tail call)
@@ -3267,7 +3268,7 @@ function isShrinkWrapParam(ctx: EmitCtx, v: i32, maxReg: i32): bool {
   if (v < 0 || v >= f.valCount) return false;
   let defId: i32 = f.valDefInstPtr[v];
   if (defId < 0 || defId >= f.instCount) return false;
-  let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, defId));
+  let inst: SsaInst = ssaInstPtr(f, defId) as SsaInst;
   if (inst.op != OP_PARAM || (inst.flags & IF_DEAD) != 0) return false;
   if (inst.aux < 0 || inst.aux >= maxReg) return false;
   if (isFloatScalarType(f.valTypePtr[v]) || ctx.ra.valIsXmmPtr[v] != 0 || vecKind(ctx, v) != 0) {
@@ -3285,12 +3286,12 @@ function isShrinkWrapConst32(ctx: EmitCtx, v: i32): bool {
 function isShrinkWrapFastRetBlock(ctx: EmitCtx, blkId: i32, edgeArgCount: i32, maxReg: i32): bool {
   let f: SsaFunc = ctx.f;
   if (blkId < 0 || blkId >= f.blockCount || edgeArgCount != 0) return false;
-  let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, blkId));
+  let blk: SsaBlock = ssaBlockPtr(f, blkId) as SsaBlock;
   if (blk.predCount != 1 || blk.termOp != TERM_RET) return false;
 
   let cur: i32 = blk.firstInst;
   while (cur >= 0) {
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, cur));
+    let inst: SsaInst = ssaInstPtr(f, cur) as SsaInst;
     if ((inst.flags & IF_DEAD) == 0 && inst.op != OP_NOP) {
       if (inst.op != OP_CONST_I64 || !isRematLoc(valLoc(ctx, inst.dstVal))) {
         return false;
@@ -3319,7 +3320,7 @@ function findShrinkWrapCmp(ctx: EmitCtx, b0: SsaBlock, maxReg: i32): i32 {
   let cmpInstId: i32 = -1;
   let cur: i32 = b0.firstInst;
   while (cur >= 0) {
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, cur));
+    let inst: SsaInst = ssaInstPtr(f, cur) as SsaInst;
     if ((inst.flags & IF_DEAD) == 0 && inst.op != OP_NOP) {
       if (inst.op == OP_PARAM) {
         if (!isShrinkWrapParam(ctx, inst.dstVal, maxReg)) return -1;
@@ -3354,12 +3355,12 @@ function emitShrinkWrappedFn(
 ): void {
   let f: SsaFunc = ctx.f;
   let st: XState = ctx.st;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   ctx.blkOffsets[b0.id] = xLen(b);
 
   // Emit entry guard OP_CMP directly against incoming ABI argument registers
-  let cmpInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, cmpInstId));
-  let is64: i32 = cmpInst.imm64 != (0 as i64) ? 1 : 0;
+  let cmpInst: SsaInst = ssaInstPtr(f, cmpInstId) as SsaInst;
+  let is64: i32 = 1 if cmpInst.imm64 != (0i64) else 0;
   let cc: i32 = cmpInst.aux;
   let arg0: i32 = cmpInst.arg0;
   let arg1: i32 = cmpInst.arg1;
@@ -3367,7 +3368,7 @@ function emitShrinkWrappedFn(
   if (isShrinkWrapConst32(ctx, arg1)) {
     let imm1: i64 = rematImm(ctx, arg1);
     if (isShrinkWrapParam(ctx, arg0, abiMaxRegArgs(st.abi))) {
-      let p0: SsaInst = changetype<SsaInst>(ssaInstPtr(f, f.valDefInstPtr[arg0]));
+      let p0: SsaInst = ssaInstPtr(f, f.valDefInstPtr[arg0]) as SsaInst;
       emitCmpRImm(b, is64, abiParamGpr(st.abi, p0.aux), imm1);
     } else {
       emitConstI64Inst(ctx, GPR_R11, rematImm(ctx, arg0));
@@ -3376,22 +3377,22 @@ function emitShrinkWrappedFn(
   } else if (isShrinkWrapConst32(ctx, arg0)) {
     let imm0: i64 = rematImm(ctx, arg0);
     cc = flipCmpCc(cc);
-    let p1: SsaInst = changetype<SsaInst>(ssaInstPtr(f, f.valDefInstPtr[arg1]));
+    let p1: SsaInst = ssaInstPtr(f, f.valDefInstPtr[arg1]) as SsaInst;
     emitCmpRImm(b, is64, abiParamGpr(st.abi, p1.aux), imm0);
   } else {
-    let p0: SsaInst = changetype<SsaInst>(ssaInstPtr(f, f.valDefInstPtr[arg0]));
-    let p1: SsaInst = changetype<SsaInst>(ssaInstPtr(f, f.valDefInstPtr[arg1]));
+    let p0: SsaInst = ssaInstPtr(f, f.valDefInstPtr[arg0]) as SsaInst;
+    let p1: SsaInst = ssaInstPtr(f, f.valDefInstPtr[arg1]) as SsaInst;
     emitCmpRR(b, is64, abiParamGpr(st.abi, p0.aux), abiParamGpr(st.abi, p1.aux));
   }
 
   let jccThen: i32 = mapIntSetCc(cc) - 0x10;
-  let jccFast: i32 = fastOnTrue ? jccThen : (jccThen ^ 1);
+  let jccFast: i32 = jccThen if fastOnTrue else (jccThen ^ 1);
   emitJccBlk(ctx, jccFast, fastRetBlk);
 
   // Slow path: run full prologue + entry param moves, then fall through into slowBlk
   emitPrologue(ctx);
   if (b0.firstInst >= 0) {
-    let first: SsaInst = changetype<SsaInst>(ssaInstPtr(f, b0.firstInst));
+    let first: SsaInst = ssaInstPtr(f, b0.firstInst) as SsaInst;
     if (first.op == OP_PARAM) {
       emitEntryParams(ctx, b0.firstInst);
     }
@@ -3399,7 +3400,7 @@ function emitShrinkWrappedFn(
 
   let firstSlowBlk: i32 = -1;
   for (let ri: i32 = 1; ri < orderCount; ri++) {
-    let candId: i32 = f.rpoCount > 0 ? f.rpoPtr[ri] : ri;
+    let candId: i32 = f.rpoPtr[ri] if f.rpoCount > 0 else ri;
     if (candId != fastRetBlk) {
       firstSlowBlk = candId;
       break;
@@ -3410,13 +3411,13 @@ function emitShrinkWrappedFn(
   }
 
   for (let ri: i32 = 1; ri < orderCount; ri++) {
-    let bId: i32 = f.rpoCount > 0 ? f.rpoPtr[ri] : ri;
+    let bId: i32 = f.rpoPtr[ri] if f.rpoCount > 0 else ri;
     if (bId == fastRetBlk) continue;
 
     let nextBlkId: i32 = -1;
     let nri: i32 = ri + 1;
     while (nri < orderCount) {
-      let cand: i32 = f.rpoCount > 0 ? f.rpoPtr[nri] : nri;
+      let cand: i32 = f.rpoPtr[nri] if f.rpoCount > 0 else nri;
       if (cand != fastRetBlk) {
         nextBlkId = cand;
         break;
@@ -3426,10 +3427,10 @@ function emitShrinkWrappedFn(
     if (nextBlkId < 0) nextBlkId = fastRetBlk;
 
     ctx.blkOffsets[bId] = xLen(b);
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     let curInst: i32 = blk.firstInst;
     while (curInst >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, curInst));
+      let inst: SsaInst = ssaInstPtr(f, curInst) as SsaInst;
       if (ctx.instFused[curInst] == 0) {
         emitSsaInst(ctx, inst, addr);
       }
@@ -3440,12 +3441,12 @@ function emitShrinkWrappedFn(
 
   // Fast early-return block at function tail (no prologue/epilogue)
   ctx.blkOffsets[fastRetBlk] = xLen(b);
-  let fastBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, fastRetBlk));
+  let fastBlk: SsaBlock = ssaBlockPtr(f, fastRetBlk) as SsaBlock;
   if (fastBlk.retVal >= 0) {
     if (isShrinkWrapConst32(ctx, fastBlk.retVal)) {
       emitConstI64Inst(ctx, GPR_RAX, rematImm(ctx, fastBlk.retVal));
     } else {
-      let pDef: SsaInst = changetype<SsaInst>(ssaInstPtr(f, f.valDefInstPtr[fastBlk.retVal]));
+      let pDef: SsaInst = ssaInstPtr(f, f.valDefInstPtr[fastBlk.retVal]) as SsaInst;
       let srcGpr: i32 = abiParamGpr(st.abi, pDef.aux);
       if (srcGpr != GPR_RAX) {
         emitLocMove(ctx, GPR_RAX, srcGpr, 0);
@@ -3460,11 +3461,11 @@ function emitShrinkWrappedFn(
 @unsafe
 export function emitSsaFnX64Ex(st: XState, ssaFnPtr: usize, raPtr: usize, preserveAll: i32): void {
   if (ssaFnPtr == 0 || raPtr == 0) return;
-  let f: SsaFunc = changetype<SsaFunc>(ssaFnPtr);
-  let ra: RegAllocResult = changetype<RegAllocResult>(raPtr);
-  let b: usize = st.buf;
+  let f: SsaFunc = ssaFnPtr as SsaFunc;
+  let ra: RegAllocResult = raPtr as RegAllocResult;
+  let b: Buf = st.buf;
 
-  let effXmmMask: i32 = st.abi == ABI_WIN64 ? (ra.usedXmmCalleeMask & 0x3fc0) : 0;
+  let effXmmMask: i32 = (ra.usedXmmCalleeMask & 0x3fc0) if st.abi == ABI_WIN64 else 0;
   let savedXmms: ptr<i32> = alloc(8 * 4) as ptr<i32>;
   let savedXmmCount: i32 = 0;
   if (st.abi == ABI_WIN64) {
@@ -3507,16 +3508,16 @@ export function emitSsaFnX64Ex(st: XState, ssaFnPtr: usize, raPtr: usize, preser
   let xmmBytes: i32 = savedXmmCount * 16;
   let totalFrame: i32 = gprBytes + spillBytes + xmmBytes;
   let alignedTotal: i32 = (totalFrame + 15) & ~15;
-  let subBytes: i32 = noFrame ? 0 : (alignedTotal - gprBytes);
+  let subBytes: i32 = 0 if noFrame else (alignedTotal - gprBytes);
   if (subBytes < 0) subBytes = 0;
 
   let ctxPtr: usize = alloc(sizeof(EmitCtx));
-  let ctx: EmitCtx = changetype<EmitCtx>(ctxPtr);
+  let ctx: EmitCtx = ctxPtr as EmitCtx;
   ctx.st = st;
   ctx.b = b;
   ctx.f = f;
   ctx.ra = ra;
-  ctx.hasFrame = noFrame ? 0 : 1;
+  ctx.hasFrame = 0 if noFrame else 1;
   ctx.preserveAll = preserveAll;
   ctx.pushedGprCount = pushedCount;
   ctx.pushedGprs = pushedGprs;
@@ -3526,14 +3527,14 @@ export function emitSsaFnX64Ex(st: XState, ssaFnPtr: usize, raPtr: usize, preser
   ctx.spillBaseOff = gprBytes;
   ctx.xmmSaveBaseOff = gprBytes + spillBytes;
 
-  let nBlks: i32 = f.blockCount > 0 ? f.blockCount : 1;
+  let nBlks: i32 = f.blockCount if f.blockCount > 0 else 1;
   ctx.blkOffsets = alloc(nBlks * 4) as ptr<i32>;
   ctx.blkFusedInst = alloc(nBlks * 4) as ptr<i32>;
   for (let i: i32 = 0; i < nBlks; i++) {
     ctx.blkOffsets[i] = 0;
     ctx.blkFusedInst[i] = -1;
   }
-  let nInsts: i32 = f.instCount > 0 ? f.instCount : 1;
+  let nInsts: i32 = f.instCount if f.instCount > 0 else 1;
   ctx.instFused = alloc(nInsts * 4) as ptr<i32>;
   for (let i: i32 = 0; i < nInsts; i++) ctx.instFused[i] = 0;
 
@@ -3547,9 +3548,9 @@ export function emitSsaFnX64Ex(st: XState, ssaFnPtr: usize, raPtr: usize, preser
   ctx.pcIsVec = alloc(ctx.pcCap * 4) as ptr<i32>;
 
   let addrScratch: usize = alloc(sizeof(MemAddr));
-  let addr: MemAddr = changetype<MemAddr>(addrScratch);
+  let addr: MemAddr = addrScratch as MemAddr;
 
-  let orderCount: i32 = f.rpoCount > 0 ? f.rpoCount : f.blockCount;
+  let orderCount: i32 = f.rpoCount if f.rpoCount > 0 else f.blockCount;
   if (orderCount <= 0) {
     emitPrologue(ctx);
     emitEpilogue(ctx);
@@ -3560,8 +3561,8 @@ export function emitSsaFnX64Ex(st: XState, ssaFnPtr: usize, raPtr: usize, preser
 
   let shrinkWrapped: bool = false;
   if (ctx.preserveAll == 0 && (ctx.hasFrame != 0 || ctx.pushedGprCount > 0) && orderCount >= 3) {
-    let b0Id: i32 = f.rpoCount > 0 ? f.rpoPtr[0] : 0;
-    let b0: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, b0Id));
+    let b0Id: i32 = f.rpoPtr[0] if f.rpoCount > 0 else 0;
+    let b0: SsaBlock = ssaBlockPtr(f, b0Id) as SsaBlock;
     let maxReg: i32 = abiMaxRegArgs(st.abi);
     let swCmpId: i32 = findShrinkWrapCmp(ctx, b0, maxReg);
     if (swCmpId >= 0) {
@@ -3591,21 +3592,21 @@ export function emitSsaFnX64Ex(st: XState, ssaFnPtr: usize, raPtr: usize, preser
     emitPrologue(ctx);
 
     for (let ri: i32 = 0; ri < orderCount; ri++) {
-      let bId: i32 = f.rpoCount > 0 ? f.rpoPtr[ri] : ri;
-      let nextBlkId: i32 = (ri + 1 < orderCount) ? (f.rpoCount > 0 ? f.rpoPtr[ri + 1] : (ri + 1)) : -1;
+      let bId: i32 = f.rpoPtr[ri] if f.rpoCount > 0 else ri;
+      let nextBlkId: i32 = (f.rpoPtr[ri + 1] if f.rpoCount > 0 else (ri + 1)) if (ri + 1 < orderCount) else -1;
       ctx.blkOffsets[bId] = xLen(b);
 
-      let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+      let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
       let curInst: i32 = blk.firstInst;
       if (ri == 0 && curInst >= 0) {
-        let first: SsaInst = changetype<SsaInst>(ssaInstPtr(f, curInst));
+        let first: SsaInst = ssaInstPtr(f, curInst) as SsaInst;
         if (first.op == OP_PARAM) {
           curInst = emitEntryParams(ctx, curInst);
         }
       }
 
       while (curInst >= 0) {
-        let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, curInst));
+        let inst: SsaInst = ssaInstPtr(f, curInst) as SsaInst;
         if (ctx.instFused[curInst] == 0) {
           emitSsaInst(ctx, inst, addr);
         }
@@ -3620,7 +3621,7 @@ export function emitSsaFnX64Ex(st: XState, ssaFnPtr: usize, raPtr: usize, preser
   for (let pi: i32 = 0; pi < ctx.jmpPatchCount; pi++) {
     let pOff: i32 = ctx.jmpPatches[pi];
     let targetBlk: i32 = ctx.jmpTargets[pi];
-    let targetOff: i32 = (targetBlk >= 0 && targetBlk < f.blockCount) ? ctx.blkOffsets[targetBlk] : 0;
+    let targetOff: i32 = ctx.blkOffsets[targetBlk] if (targetBlk >= 0 && targetBlk < f.blockCount) else 0;
     xPatch32(b, pOff, targetOff - (pOff + 4));
   }
 }

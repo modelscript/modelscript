@@ -75,7 +75,7 @@ export function xmlParse(srcPtr: usize, srcLen: i32, outArenaSlot: usize): i32 {
         pos += 1;
         if (depth <= 0) return -1;
         if (!spanEq(p, tagStart[depth], tagLen[depth], ns, nl)) return -1;
-        changetype<CstNode>(cstNodePtr(arenaPtr, nodeStk[depth])).end = pos;
+        ((cstNodePtr(arenaPtr, nodeStk[depth])) as CstNode).end = pos;
         depth -= 1;
         continue;
       }
@@ -126,7 +126,7 @@ export function xmlParse(srcPtr: usize, srcLen: i32, outArenaSlot: usize): i32 {
       }
 
       if (selfClose) {
-        changetype<CstNode>(cstNodePtr(arenaPtr, eid)).end = pos;
+        ((cstNodePtr(arenaPtr, eid)) as CstNode).end = pos;
       } else {
         if (depth + 1 >= maxDepth) return -1;
         depth += 1;
@@ -154,12 +154,12 @@ export function xmlParse(srcPtr: usize, srcLen: i32, outArenaSlot: usize): i32 {
 
 export function xmlCountByKind(arenaPtr: usize, nodeId: i32, kind: i32): i32 {
   if (arenaPtr == 0 || nodeId < 0) return 0;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
-  let cnt: i32 = n.kind == kind ? 1 : 0;
+  let n: CstNode = ((cstNodePtr(arenaPtr, nodeId)) as CstNode);
+  let cnt: i32 = 1 if n.kind == kind else 0;
   let ch: i32 = n.firstChild;
   while (ch >= 0) {
     cnt += xmlCountByKind(arenaPtr, ch, kind);
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
   }
   return cnt;
 }
@@ -174,6 +174,6 @@ export function xmlSpliceElement(
   outBuf: usize
 ): i32 {
   if (arenaPtr == 0 || nodeId < 0) return -1;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let n: CstNode = ((cstNodePtr(arenaPtr, nodeId)) as CstNode);
   return unparseSplice(srcPtr, srcLen, n.start, n.end, replPtr, replLen, outBuf);
 }

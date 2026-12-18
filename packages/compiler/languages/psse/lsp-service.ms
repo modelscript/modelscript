@@ -5,7 +5,7 @@ import { ScratchPool, scratchPoolNew } from "../../std/alloc/scratch-pool";
 import { diagBufEmit, diagBufNew, stdBufI32, stdBufNew, stdBufStr } from "../../std/text/buf";
 import { PsseRawCase, psseParseRaw } from "./raw-parser";
 
-export fn psseLspDiagnostics(srcPtr: usize, srcLen: i32): usize {
+export function psseLspDiagnostics(srcPtr: usize, srcLen: i32): usize {
   let pool: ptr<ScratchPool> = scratchPoolNew(1024 * 1024);
   let raw: ptr<PsseRawCase> = psseParseRaw(pool, srcPtr, srcLen);
   let dbuf: usize = diagBufNew(0, 16);
@@ -23,7 +23,7 @@ export fn psseLspDiagnostics(srcPtr: usize, srcLen: i32): usize {
   return dbuf;
 }
 
-export fn psseLspHover(srcPtr: usize, srcLen: i32): usize {
+export function psseLspHover(srcPtr: usize, srcLen: i32): usize {
   let pool: ptr<ScratchPool> = scratchPoolNew(1024 * 1024);
   let raw: ptr<PsseRawCase> = psseParseRaw(pool, srcPtr, srcLen);
   let buf: usize = stdBufNew(64);

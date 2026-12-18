@@ -23,7 +23,7 @@ export struct CodeGraph {
 
 export function cgNew(arenaPtr: usize, rootId: i32): usize {
   let cgPtr: usize = alloc(sizeof(CodeGraph));
-  let cg: CodeGraph = changetype<CodeGraph>(cgPtr);
+  let cg: CodeGraph = cgPtr as CodeGraph;
   cg.arenaPtr = arenaPtr;
   cg.rootId = rootId;
   return cgPtr;
@@ -46,7 +46,7 @@ function cgNextPreorder(cur: usize): bool {
 }
 
 export function cgCountKind(cgPtr: usize, kind: i32): i32 {
-  let cg: CodeGraph = changetype<CodeGraph>(cgPtr);
+  let cg: CodeGraph = cgPtr as CodeGraph;
   if (cg.arenaPtr == 0 || cg.rootId < 0) return 0;
   let cur: usize = cursorNew(cg.arenaPtr, cg.rootId);
   let cnt: i32 = 0;
@@ -65,15 +65,15 @@ export function cgFindIdentRefs(
   outEnds: ptr<i32>,
   maxRefs: i32
 ): i32 {
-  let cg: CodeGraph = changetype<CodeGraph>(cgPtr);
+  let cg: CodeGraph = cgPtr as CodeGraph;
   if (cg.arenaPtr == 0 || cg.rootId < 0 || nameLen <= 0) return 0;
-  let a: CstArena = changetype<CstArena>(cg.arenaPtr);
+  let a: CstArena = cg.arenaPtr as CstArena;
   let cur: usize = cursorNew(cg.arenaPtr, cg.rootId);
   let found: i32 = 0;
 
   while (found < maxRefs) {
     let nid: i32 = cursorNodeId(cur);
-    let n: CstNode = changetype<CstNode>(cstNodePtr(cg.arenaPtr, nid));
+    let n: CstNode = cstNodePtr(cg.arenaPtr, nid) as CstNode;
     if (n.firstChild < 0 && n.kind == LEX_IDENT && (n.end - n.start) == nameLen && n.end <= a.srcLen) {
       let eq: bool = true;
       for (let i: i32 = 0; i < nameLen; i++) {
@@ -99,9 +99,9 @@ export function cgCollectFoldingRanges(
   outEndLines: ptr<i32>,
   maxRanges: i32
 ): i32 {
-  let cg: CodeGraph = changetype<CodeGraph>(cgPtr);
+  let cg: CodeGraph = cgPtr as CodeGraph;
   if (cg.arenaPtr == 0 || cg.rootId < 0) return 0;
-  let a: CstArena = changetype<CstArena>(cg.arenaPtr);
+  let a: CstArena = cg.arenaPtr as CstArena;
   let cur: usize = cursorNew(cg.arenaPtr, cg.rootId);
   let braceLines: ptr<i32> = alloc(256 * 4) as ptr<i32>;
   let braceSp: i32 = 0;
@@ -109,7 +109,7 @@ export function cgCollectFoldingRanges(
 
   while (ranges < maxRanges) {
     let nid: i32 = cursorNodeId(cur);
-    let n: CstNode = changetype<CstNode>(cstNodePtr(cg.arenaPtr, nid));
+    let n: CstNode = cstNodePtr(cg.arenaPtr, nid) as CstNode;
     if (n.firstChild < 0 && n.end > n.start) {
       if (n.kind == 1123) { // '{'
         if (braceSp < 256) {
@@ -133,7 +133,7 @@ export function cgCollectFoldingRanges(
 }
 
 export function cgLintEmptyBlocks(cgPtr: usize, outOffsets: ptr<i32>, maxDiags: i32): i32 {
-  let cg: CodeGraph = changetype<CodeGraph>(cgPtr);
+  let cg: CodeGraph = cgPtr as CodeGraph;
   if (cg.arenaPtr == 0 || cg.rootId < 0) return 0;
   let cur: usize = cursorNew(cg.arenaPtr, cg.rootId);
   let prevKind: i32 = -1;
@@ -142,7 +142,7 @@ export function cgLintEmptyBlocks(cgPtr: usize, outOffsets: ptr<i32>, maxDiags: 
 
   while (diags < maxDiags) {
     let nid: i32 = cursorNodeId(cur);
-    let n: CstNode = changetype<CstNode>(cstNodePtr(cg.arenaPtr, nid));
+    let n: CstNode = cstNodePtr(cg.arenaPtr, nid) as CstNode;
     if (n.firstChild < 0 && n.end > n.start) {
       if (prevKind == 1123 && n.kind == 1125) {
         outOffsets[diags] = prevStart;
@@ -167,9 +167,9 @@ export function cgRenameSymbol(
   outBuf: usize
 ): i32 {
   if (cgPtr == 0 || outBuf == 0) return 0;
-  let cg: CodeGraph = changetype<CodeGraph>(cgPtr);
+  let cg: CodeGraph = cgPtr as CodeGraph;
   if (cg.arenaPtr == 0 || cg.rootId < 0) return 0;
-  let arena: CstArena = changetype<CstArena>(cg.arenaPtr);
+  let arena: CstArena = cg.arenaPtr as CstArena;
   let maxRefs: i32 = 256;
   let starts: ptr<i32> = alloc(maxRefs * 4) as ptr<i32>;
   let ends: ptr<i32> = alloc(maxRefs * 4) as ptr<i32>;

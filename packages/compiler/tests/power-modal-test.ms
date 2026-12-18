@@ -10,13 +10,13 @@ import {
   modalAnalyzeMatrix,
   modalComputeEigenvalues,
   modalReduceStateMatrix,
-} from "../std/sci/power-modal";
+} from "../std/domain/power/power-modal";
 
-fn getMode(res: ptr<ModalAnalysisResult>, idx: i32): ptr<ModalMode> {
+function getMode(res: ptr<ModalAnalysisResult>, idx: i32): ptr<ModalMode> {
   return ((res.modes as usize) + ((idx as usize) * (sizeof(ModalMode) as usize))) as ptr<ModalMode>;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(32);
   let pool: ptr<ScratchPool> = scratchPoolNew(256 * 1024);
 
@@ -133,7 +133,7 @@ export fn main(): i32 {
   let eigSumRe: f64 = 0.0;
   for (let i: i32 = 0; i < resRed.nModes; i += 1) {
     let mp: ptr<ModalMode> = getMode(resRed, i);
-    eigSumRe += (mp.im > 1.0e-8) ? (2.0 * mp.re) : mp.re;
+    eigSumRe += (2.0 * mp.re) if (mp.im > 1.0e-8) else mp.re;
 
     if (mp.dominantState < 0 || mp.dominantState >= 3) return 46;
     let colSum: f64 = 0.0;
@@ -194,7 +194,7 @@ export fn main(): i32 {
   let a6: ptr<f64> = pool.allocF64(36);
   for (let i: i32 = 0; i < 6; i += 1) {
     for (let j: i32 = 0; j < 6; j += 1) {
-      let idVal: f64 = i == j ? 1.0 : 0.0;
+      let idVal: f64 = 1.0 if i == j else 0.0;
       tMat[i * 6 + j] = idVal + vVec[i] * wVec[j];
       tInv[i * 6 + j] = idVal - vVec[i] * wVec[j];
     }

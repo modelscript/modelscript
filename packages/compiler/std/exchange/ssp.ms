@@ -2,7 +2,7 @@
 // OMG / Modelica System Structure and Parameterization (.ssp) binary ZIP builder & inspector.
 
 import { stdSliceEq } from "../alloc/arena";
-import { floorF64 } from "../math/ad-dual-unboxed";
+import { floorF64 } from "../math/ad/dual-unboxed";
 import {
   StdBuf as Buf,
   stdBufByte,
@@ -179,7 +179,7 @@ function emitEndpointAttrs(
   }
 }
 
-export fn sspBuildArchive(
+export function sspBuildArchive(
   sysNamePtr: usize,
   sysNameLen: i32,
   compCount: i32,
@@ -197,11 +197,11 @@ export fn sspBuildArchive(
 ): i32 {
   if ((outZip as usize) == 0) return -1;
 
-  let sNamePtr: usize = sysNamePtr != 0 && sysNameLen > 0 ? sysNamePtr : ("System" as usize);
-  let sNameLen: i32 = sysNamePtr != 0 && sysNameLen > 0 ? sysNameLen : 6;
+  let sNamePtr: usize = sysNamePtr if sysNamePtr != 0 && sysNameLen > 0 else ("System" as usize);
+  let sNameLen: i32 = sysNameLen if sysNamePtr != 0 && sysNameLen > 0 else 6;
 
   // 1. Build SystemStructure.ssd
-  let ssd: usize = stdBufNew(2048);
+  let ssd: StdBuf = stdBufNew(2048);
   stdBufStr(ssd, "<?xml version=" as ptr<u8>);
   emitQuote(ssd);
   stdBufStr(ssd, "1.0" as ptr<u8>);
@@ -303,7 +303,7 @@ export fn sspBuildArchive(
   emitNl(ssd);
 
   // 2. Build resources/parameters.ssv
-  let ssv: usize = stdBufNew(512);
+  let ssv: StdBuf = stdBufNew(512);
   stdBufStr(ssv, "<?xml version=" as ptr<u8>);
   emitQuote(ssv);
   stdBufStr(ssv, "1.0" as ptr<u8>);
@@ -385,7 +385,7 @@ function countXmlTag(xmlPtr: usize, xmlLen: i32, tagPtr: usize, tagLen: i32): i3
   return cnt;
 }
 
-export fn sspInspectArchive(
+export function sspInspectArchive(
   zipPtr: usize,
   zipLen: i32,
   outComponents: ptr<i32>,
@@ -398,7 +398,7 @@ export fn sspInspectArchive(
   let count: i32 = zipReaderCount(zr);
   if (count <= 0) return -1;
 
-  let tmpBuf: usize = stdBufNew(2048);
+  let tmpBuf: StdBuf = stdBufNew(2048);
   let hasSsd: bool = false;
   let comps: i32 = 0;
   let conns: i32 = 0;

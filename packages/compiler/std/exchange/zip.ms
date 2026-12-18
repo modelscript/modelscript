@@ -2,7 +2,7 @@
 // High-speed linear-memory ZIP archive reader/writer (Stored & DEFLATE) + IEEE 802.3 CRC-32.
 
 import { stdAlloc, stdSliceEq } from "../alloc/arena";
-import { scratchAlloc, scratchMark, scratchReset } from "../../stage0/arena";
+import { stdScratchAlloc as scratchAlloc, stdScratchMark as scratchMark, stdScratchReset as scratchReset } from "../alloc/arena";
 import {
   StdBuf as Buf,
   stdBufByte,
@@ -27,10 +27,10 @@ function ensureCrcTable(): usize {
   for (let i: i32 = 0; i < 256; i += 1) {
     let c: i64 = i as i64;
     for (let k: i32 = 0; k < 8; k += 1) {
-      if ((c & (1 as i64)) != (0 as i64)) {
-        c = poly ^ ((c >> (1 as i64)) & (0x7FFFFFFF as i64));
+      if ((c & (1i64)) != (0i64)) {
+        c = poly ^ ((c >> (1i64)) & (0x7FFFFFFF as i64));
       } else {
-        c = (c >> (1 as i64)) & (0x7FFFFFFF as i64);
+        c = (c >> (1i64)) & (0x7FFFFFFF as i64);
       }
     }
     store<i32>(tbl + ((i * 4) as usize), (c & (0xFFFFFFFF as i64)) as i32);
@@ -39,15 +39,15 @@ function ensureCrcTable(): usize {
   return tbl;
 }
 
-export fn zipCrc32(dataPtr: usize, len: i32): i32 {
+export function zipCrc32(dataPtr: usize, len: i32): i32 {
   if (dataPtr == 0 || len <= 0) return 0;
   let tbl: usize = ensureCrcTable();
   let c: i64 = 0xFFFFFFFF as i64;
   for (let i: i32 = 0; i < len; i += 1) {
-    let b: i64 = (load<u8>(dataPtr + (i as usize)) as i64) & (255 as i64);
-    let idx: i32 = ((c ^ b) & (255 as i64)) as i32;
+    let b: i64 = (load<u8>(dataPtr + (i as usize)) as i64) & (255i64);
+    let idx: i32 = ((c ^ b) & (255i64)) as i32;
     let tVal: i64 = (load<i32>(tbl + ((idx * 4) as usize)) as i64) & (0xFFFFFFFF as i64);
-    c = tVal ^ ((c >> (8 as i64)) & (0x00FFFFFF as i64));
+    c = tVal ^ ((c >> (8i64)) & (0x00FFFFFF as i64));
   }
   return ((c ^ (0xFFFFFFFF as i64)) & (0xFFFFFFFF as i64)) as i32;
 }
@@ -85,11 +85,11 @@ export struct ZipWriter {
   localOffs: ptr<i32>;
 }
 
-export fn zipWriterNew(cap: i32): usize {
-  let c: i32 = cap > 4 ? cap : 16;
+export function zipWriterNew(cap: i32): usize {
+  let c: i32 = cap if cap > 4 else 16;
   let wp: usize = stdAlloc(sizeof(ZipWriter));
   if (wp == 0) return 0;
-  let w: ZipWriter = changetype<ZipWriter>(wp);
+  let w: ZipWriter = (wp as ZipWriter);
   w.count = 0;
   w.cap = c;
   w.bodyBuf = stdBufNew(1024);
@@ -119,7 +119,7 @@ function zipWriterGrow(w: ZipWriter): void {
   w.cap = nc;
 }
 
-export fn zipWriterAddStored(
+export function zipWriterAddStored(
   wPtr: usize,
   namePtr: usize,
   nameLen: i32,
@@ -128,7 +128,7 @@ export fn zipWriterAddStored(
 ): i32 {
   if (wPtr == 0 || namePtr == 0 || nameLen <= 0 || nameLen > 65535 || dataLen < 0) return -1;
   if (dataLen > 0 && dataPtr == 0) return -1;
-  let w: ZipWriter = changetype<ZipWriter>(wPtr);
+  let w: ZipWriter = (wPtr as ZipWriter);
   if (w.count >= w.cap) zipWriterGrow(w);
 
   let crc: i32 = zipCrc32(dataPtr, dataLen);
@@ -159,9 +159,9 @@ export fn zipWriterAddStored(
   return idx;
 }
 
-export fn zipWriterFinish(wPtr: usize, out: ptr<Buf>): i32 {
+export function zipWriterFinish(wPtr: usize, out: ptr<Buf>): i32 {
   if (wPtr == 0 || (out as usize) == 0) return -1;
-  let w: ZipWriter = changetype<ZipWriter>(wPtr);
+  let w: ZipWriter = (wPtr as ZipWriter);
   let b: usize = out as usize;
   let baseOff: i32 = stdBufLen(b);
 
@@ -255,7 +255,7 @@ function zipReaderGrow(r: ZipReader): void {
   r.cap = nc;
 }
 
-export fn zipReaderOpen(zipPtr: usize, zipLen: i32): usize {
+export function zipReaderOpen(zipPtr: usize, zipLen: i32): usize {
   if (zipPtr == 0 || zipLen < 22) return 0;
 
   let minSearch: i32 = zipLen - 65557;
@@ -279,10 +279,10 @@ export fn zipReaderOpen(zipPtr: usize, zipLen: i32): usize {
   let cdOff: i32 = readU32LE(zipPtr, eocdOff + 16);
   if (cdOff < 0 || cdSize < 0 || cdOff + cdSize > zipLen) return 0;
 
-  let initCap: i32 = totalEntries > 8 ? totalEntries : 16;
+  let initCap: i32 = totalEntries if totalEntries > 8 else 16;
   let rp: usize = stdAlloc(sizeof(ZipReader));
   if (rp == 0) return 0;
-  let r: ZipReader = changetype<ZipReader>(rp);
+  let r: ZipReader = (rp as ZipReader);
   r.zipPtr = zipPtr;
   r.zipLen = zipLen;
   r.count = 0;
@@ -326,36 +326,36 @@ export fn zipReaderOpen(zipPtr: usize, zipLen: i32): usize {
   return rp;
 }
 
-export fn zipReaderCount(rPtr: usize): i32 {
-  return rPtr != 0 ? changetype<ZipReader>(rPtr).count : 0;
+export function zipReaderCount(rPtr: usize): i32 {
+  return (rPtr as ZipReader).count if rPtr != 0 else 0;
 }
 
-export fn zipReaderNamePtr(rPtr: usize, idx: i32): usize {
+export function zipReaderNamePtr(rPtr: usize, idx: i32): usize {
   if (rPtr == 0 || idx < 0) return 0;
-  let r: ZipReader = changetype<ZipReader>(rPtr);
+  let r: ZipReader = (rPtr as ZipReader);
   if (idx >= r.count) return 0;
   return r.namePtrs[idx];
 }
 
-export fn zipReaderNameLen(rPtr: usize, idx: i32): i32 {
+export function zipReaderNameLen(rPtr: usize, idx: i32): i32 {
   if (rPtr == 0 || idx < 0) return 0;
-  let r: ZipReader = changetype<ZipReader>(rPtr);
+  let r: ZipReader = (rPtr as ZipReader);
   if (idx >= r.count) return 0;
   return r.nameLens[idx];
 }
 
-export fn zipReaderFind(rPtr: usize, namePtr: usize, nameLen: i32): i32 {
+export function zipReaderFind(rPtr: usize, namePtr: usize, nameLen: i32): i32 {
   if (rPtr == 0 || namePtr == 0 || nameLen <= 0) return -1;
-  let r: ZipReader = changetype<ZipReader>(rPtr);
+  let r: ZipReader = (rPtr as ZipReader);
   for (let i: i32 = 0; i < r.count; i += 1) {
     if (stdSliceEq(r.namePtrs[i], r.nameLens[i], namePtr, nameLen)) return i;
   }
   return -1;
 }
 
-export fn zipReaderExtract(rPtr: usize, idx: i32, out: ptr<Buf>): i32 {
+export function zipReaderExtract(rPtr: usize, idx: i32, out: ptr<Buf>): i32 {
   if (rPtr == 0 || (out as usize) == 0 || idx < 0) return -1;
-  let r: ZipReader = changetype<ZipReader>(rPtr);
+  let r: ZipReader = (rPtr as ZipReader);
   if (idx >= r.count) return -1;
 
   let localOff: i32 = r.localOffs[idx];
@@ -383,7 +383,7 @@ export fn zipReaderExtract(rPtr: usize, idx: i32, out: ptr<Buf>): i32 {
     let uncompSize: i32 = r.uncompSizes[idx];
     let mark: usize = scratchMark();
     let scratch: usize = scratchAlloc(8192);
-    let cap: i32 = uncompSize > 0 ? (uncompSize + 64) : (compSize * 16 + 4096);
+    let cap: i32 = (uncompSize + 64) if uncompSize > 0 else (compSize * 16 + 4096);
     let tmp: usize = scratchAlloc(cap);
     let got: i32 = inflateDeflate(r.zipPtr + (dataStart as usize), compSize, tmp, cap, scratch);
     if (got == -7 || got == -9 || got == -3) {

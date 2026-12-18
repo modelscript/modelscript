@@ -1,0 +1,834 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Table-driven lexer runtime (`DslLexer`, `Token`, keyword/operator/regex rules).
+import { alloc } from "@modelscript/std/mem/arena";
+import { copyBytes } from "@modelscript/std/mem/bytes";
+import { StringView } from "@modelscript/std/text/string-view";
+import { DfaTable, compileRegexToDfa, dfaMatch } from "./regex";
+// Indentation-scanner pseudo-token kinds.
+export const SCAN_INDENT: i32 = 900;
+export const SCAN_DEDENT: i32 = 901;
+export const SCAN_NEWLINE: i32 = 902;
+
+export const LEX_EOF: i32 = 0;
+export const LEX_IDENT: i32 = 1;
+export const LEX_INT: i32 = 2;
+export const LEX_STR: i32 = 3;
+export const LEX_PUNCT: i32 = 4;
+export const LEX_FLOAT: i32 = 5;
+export const LEX_KW_BASE: i32 = 100;
+export const LEX_OP_BASE: i32 = 500;
+
+export const LANG_EN: i32 = 1;
+export const LANG_AR: i32 = 2;
+export const LANG_ES: i32 = 4;
+export const LANG_FR: i32 = 8;
+export const LANG_DE: i32 = 16;
+export const LANG_JA: i32 = 32;
+export const LANG_ZH: i32 = 64;
+export const LANG_RU: i32 = 128;
+export const LANG_ALL: i32 = -1;
+
+export struct Token {
+  kind: i32;
+  start: i32;
+  end: i32;
+}
+
+export class KeywordEntry {
+  ptr: usize;
+  len: i32;
+  kind: i32;
+  langMask: i32;
+  next: usize;
+
+  view(): StringView {
+    return StringView.new(this.ptr, this.len as isize);
+  }
+}
+
+export class LineCommentRule {
+  ptr: usize;
+  len: i32;
+  col0Only: i32;
+  next: usize;
+
+  view(): StringView {
+    return StringView.new(this.ptr, this.len as isize);
+  }
+}
+
+export class BlockCommentRule {
+  openPtr: usize;
+  openLen: i32;
+  closePtr: usize;
+  closeLen: i32;
+  next: usize;
+
+  openView(): StringView {
+    return StringView.new(this.openPtr, this.openLen as isize);
+  }
+
+  closeView(): StringView {
+    return StringView.new(this.closePtr, this.closeLen as isize);
+  }
+}
+
+export class RegexTokenRule {
+  dfaPtr: usize;
+  kind: i32;
+  next: usize;
+}
+
+export class DslLexer {
+  srcPtr: usize;
+  srcLen: i32;
+  pos: i32;
+  firstKw: usize;
+  firstOp: usize;
+  toksPtr: usize;
+  tokCount: i32;
+  tokCap: i32;
+  caseInsensitive: i32;
+  defaultComments: i32;
+  firstLineComment: usize;
+  firstBlockComment: usize;
+  firstRegexTok: usize;
+  indentEnabled: i32;
+  activeLangMask: i32;
+  singleQuoteIdent: i32;
+
+  constructor(srcPtr: usize, srcLen: i32) {
+    this.srcPtr = srcPtr;
+    this.srcLen = srcLen;
+    this.pos = 0;
+    this.firstKw = 0;
+    this.firstOp = 0;
+    this.tokCap = 512;
+    this.toksPtr = alloc(512 * sizeof(Token));
+    this.tokCount = 0;
+    this.caseInsensitive = 0;
+    this.defaultComments = 1;
+    this.firstLineComment = 0;
+    this.firstBlockComment = 0;
+    this.firstRegexTok = 0;
+    this.indentEnabled = 0;
+    this.activeLangMask = LANG_EN | LANG_AR;
+    this.singleQuoteIdent = 0;
+  }
+
+  setCaseInsensitive(enabled: i32): void {
+    if ((this as usize) == 0) return;
+    this.caseInsensitive = 1 if enabled != 0 else 0;
+  }
+
+  setDefaultComments(enabled: i32): void {
+    if ((this as usize) == 0) return;
+    this.defaultComments = 1 if enabled != 0 else 0;
+  }
+
+  enableIndentScanner(enabled: i32): void {
+    if ((this as usize) == 0) return;
+    this.indentEnabled = 1 if enabled != 0 else 0;
+  }
+
+  setSingleQuoteIdent(enabled: i32): void {
+    if ((this as usize) == 0) return;
+    this.singleQuoteIdent = 1 if enabled != 0 else 0;
+  }
+
+  srcView(): StringView {
+    return StringView.new(this.srcPtr, this.srcLen as isize);
+  }
+
+  tokenView(tok: Token): StringView {
+    return StringView.new(this.srcPtr + (tok.start as usize), (tok.end - tok.start) as isize);
+  }
+
+  addLineCommentView(prefix: StringView, col0Only: i32): void {
+    if ((this as usize) == 0 || (prefix.data as usize) == 0 || prefix.len <= 0) return;
+    let r = LineCommentRule {
+      ptr: prefix.data as usize,
+      len: prefix.len as i32,
+      col0Only: 1 if col0Only != 0 else 0,
+      next: this.firstLineComment,
+    };
+    this.firstLineComment = r as usize;
+  }
+
+  addLineComment(prefixPtr: usize, prefixLen: i32, col0Only: i32): void {
+    this.addLineCommentView(StringView.new(prefixPtr, prefixLen as isize), col0Only);
+  }
+
+  addBlockCommentView(open: StringView, close: StringView): void {
+    if ((this as usize) == 0 || (open.data as usize) == 0 || open.len <= 0 || (close.data as usize) == 0 || close.len <= 0) return;
+    let r = BlockCommentRule {
+      openPtr: open.data as usize,
+      openLen: open.len as i32,
+      closePtr: close.data as usize,
+      closeLen: close.len as i32,
+      next: this.firstBlockComment,
+    };
+    this.firstBlockComment = r as usize;
+  }
+
+  addBlockComment(openPtr: usize, openLen: i32, closePtr: usize, closeLen: i32): void {
+    this.addBlockCommentView(StringView.new(openPtr, openLen as isize), StringView.new(closePtr, closeLen as isize));
+  }
+
+  addRegexTokenView(pat: StringView, kind: i32): bool {
+    if ((this as usize) == 0 || (pat.data as usize) == 0 || pat.len <= 0) return false;
+    let dfa = compileRegexToDfa(pat, kind);
+    if ((dfa as usize) == 0) return false;
+    let r = RegexTokenRule { dfaPtr: dfa as usize, kind: kind, next: this.firstRegexTok };
+    this.firstRegexTok = r as usize;
+    return true;
+  }
+
+  addRegexToken(patPtr: usize, patLen: i32, kind: i32): bool {
+    return this.addRegexTokenView(StringView.new(patPtr, patLen as isize), kind);
+  }
+
+  addKeywordLangView(kw: StringView, kind: i32, langMask: i32): void {
+    if ((this as usize) == 0 || (kw.data as usize) == 0 || kw.len <= 0) return;
+    let k = KeywordEntry { ptr: kw.data as usize, len: kw.len as i32, kind: kind, langMask: langMask, next: this.firstKw };
+    this.firstKw = k as usize;
+  }
+
+  addKeywordLang(kwPtr: usize, kwLen: i32, kind: i32, langMask: i32): void {
+    this.addKeywordLangView(StringView.new(kwPtr, kwLen as isize), kind, langMask);
+  }
+
+  addKeywordView(kw: StringView, kind: i32): void {
+    this.addKeywordLangView(kw, kind, LANG_ALL);
+  }
+
+  addKeyword(kwPtr: usize, kwLen: i32, kind: i32): void {
+    this.addKeywordLangView(StringView.new(kwPtr, kwLen as isize), kind, LANG_ALL);
+  }
+
+  addOpView(op: StringView, kind: i32): void {
+    if ((this as usize) == 0 || (op.data as usize) == 0 || op.len <= 0) return;
+    let o = KeywordEntry { ptr: op.data as usize, len: op.len as i32, kind: kind, next: this.firstOp };
+    this.firstOp = o as usize;
+  }
+
+  addOp(opPtr: usize, opLen: i32, kind: i32): void {
+    this.addOpView(StringView.new(opPtr, opLen as isize), kind);
+  }
+
+  tokenize(): i32 {
+    return this.tokenizeImpl();
+  }
+
+  tokenAt(idx: i32): usize {
+    let clamped = idx if idx < this.tokCount else this.tokCount - 1;
+    return this.toksPtr + ((clamped * sizeof(Token)) as usize);
+  }
+
+  private pushTok(kind: i32, start: i32, end: i32): void {
+    if (this.tokCount >= this.tokCap) {
+      let nc = this.tokCap * 2;
+      let nb = alloc(nc * sizeof(Token));
+      copyBytes(nb, this.toksPtr, this.tokCount * sizeof(Token));
+      this.toksPtr = nb;
+      this.tokCap = nc;
+    }
+    let tp = this.toksPtr + ((this.tokCount * 12) as usize);
+    let t = tp as Token;
+    t.kind = kind;
+    t.start = start;
+    t.end = end;
+    this.tokCount += 1;
+  }
+
+  private matchKw(start: i32, end: i32): i32 {
+    let len = end - start;
+    let kPtr = this.firstKw;
+    while (kPtr != 0) {
+      let k = kPtr as KeywordEntry;
+      if ((k.langMask & this.activeLangMask) != 0 && k.len == len) {
+        let ok = true;
+        let i = 0;
+        while (i < len) {
+          let a = (this.srcPtr as u8*)[start + i] as i32;
+          let b = (k.ptr as u8*)[i] as i32;
+          if (this.caseInsensitive != 0) {
+            a = foldAsciiLower(a);
+            b = foldAsciiLower(b);
+          }
+          if (a != b) {
+            ok = false;
+            break;
+          }
+          i += 1;
+        }
+        if (ok) return k.kind;
+      }
+      kPtr = k.next;
+    }
+    return LEX_IDENT;
+  }
+
+  private matchBestRegex(src: StringView, pos: i32, outKindPtr: i32*): i32 {
+    let bestLen = 0;
+    let bestKind = 0;
+    let tail = src.slice(pos as isize, src.len);
+    let cur = this.firstRegexTok;
+    while (cur != 0) {
+      let r = cur as RegexTokenRule;
+      let m = dfaMatch(r.dfaPtr as DfaTable, tail, 0) as i32;
+      if (m > bestLen) {
+        bestLen = m;
+        bestKind = r.kind;
+      }
+      cur = r.next;
+    }
+    outKindPtr[0] = bestKind;
+    return bestLen;
+  }
+
+  private scanLangDirective(src: StringView): void {
+    // Scan first 512 bytes for `@lang("es,fr")` or `// @lang: es,fr` to activate scoped lexicons
+    let limit = this.srcLen if this.srcLen < 512 else 512;
+    let i = 0;
+    while (i + 6 < limit) {
+      if (
+        ((this.srcPtr as u8*)[i] as i32) == '@' &&
+        ((this.srcPtr as u8*)[i + 1] as i32) == 'l' &&
+        ((this.srcPtr as u8*)[i + 2] as i32) == 'a' &&
+        ((this.srcPtr as u8*)[i + 3] as i32) == 'n' &&
+        ((this.srcPtr as u8*)[i + 4] as i32) == 'g'
+      ) {
+        let j = i + 5;
+        while (j < limit) {
+          let ch = (this.srcPtr as u8*)[j] as i32;
+          if (ch == '\n' || ch == ')') break;
+          if (ch >= 'a' && ch <= 'z') {
+            let ts = j;
+            while (j < limit && ((this.srcPtr as u8*)[j] as i32) >= 'a' && ((this.srcPtr as u8*)[j] as i32) <= 'z') j += 1;
+            this.activeLangMask = this.activeLangMask | dslLangTagToMaskView(src.slice(ts as isize, j as isize));
+          } else {
+            j += 1;
+          }
+        }
+        return;
+      }
+      i += 1;
+    }
+  }
+
+  private tokenizeImpl(): i32 {
+    let src = this.srcView();
+    this.scanLangDirective(src);
+    let indStack = 0 as i32*;
+    let indDepth = 1;
+    if (this.indentEnabled != 0) {
+      indStack = alloc(128 * 4) as i32*;
+      indStack[0] = 0;
+    }
+    let rxKindBox = alloc(4);
+    let cpLenBox = alloc(4);
+    let atLineStart = true;
+    let i = 0;
+
+    while (i < this.srcLen) {
+      if (this.indentEnabled != 0 && atLineStart) {
+        let lineStart = i;
+        let col = 0;
+        while (i < this.srcLen) {
+          let wc = (this.srcPtr as u8*)[i] as i32;
+          if (wc == ' ') { col += 1; i += 1; }
+          else if (wc == '\t') { col += 4; i += 1; }
+          else break;
+        }
+        if (i >= this.srcLen) break;
+        let nc = (this.srcPtr as u8*)[i] as i32;
+        if (nc == '\r') { i += 1; if (i < this.srcLen && ((this.srcPtr as u8*)[i] as i32) == '\n') i += 1; continue; }
+        if (nc == '\n') { i += 1; continue; }
+
+        // Check if line starts cleanly with a comment before emitting indent changes
+        let isCommentLine = false;
+        if (this.defaultComments != 0 && nc == '/' && i + 1 < this.srcLen) {
+          let nc2 = (this.srcPtr as u8*)[i + 1] as i32;
+          if (nc2 == '/' || nc2 == '*') isCommentLine = true;
+        }
+        if (!isCommentLine) {
+          let lcr = this.firstLineComment;
+          while (lcr != 0) {
+            let lc = lcr as LineCommentRule;
+            if ((lc.col0Only == 0 || i == lineStart) && matchSliceAt(src, i, lc.view())) {
+              isCommentLine = true;
+              break;
+            }
+            lcr = lc.next;
+          }
+        }
+        if (!isCommentLine) {
+          let topCol = indStack[indDepth - 1];
+          if (col > topCol && indDepth < 128) {
+            indStack[indDepth] = col;
+            indDepth += 1;
+            this.pushTok(SCAN_INDENT, lineStart, i);
+          } else {
+            while (indDepth > 1 && col < indStack[indDepth - 1]) {
+              indDepth -= 1;
+              this.pushTok(SCAN_DEDENT, lineStart, lineStart);
+            }
+          }
+          atLineStart = false;
+        }
+      }
+
+      let c = (this.srcPtr as u8*)[i] as i32;
+      if (c == '\n' || c == '\r') {
+        if (this.indentEnabled != 0 && !atLineStart) {
+          this.pushTok(SCAN_NEWLINE, i, i + 1);
+        }
+        if (c == '\r' && i + 1 < this.srcLen && ((this.srcPtr as u8*)[i + 1] as i32) == '\n') i += 2;
+        else i += 1;
+        atLineStart = true;
+        continue;
+      }
+      if (c == ' ' || c == '\t') {
+        i += 1;
+        continue;
+      }
+
+      // Registered custom line comments
+      let skippedComment = false;
+      let lcrPtr = this.firstLineComment;
+      while (lcrPtr != 0) {
+        let lc = lcrPtr as LineCommentRule;
+        if ((lc.col0Only == 0 || atLineStart) && matchSliceAt(src, i, lc.view())) {
+          i += lc.len;
+          while (i < this.srcLen && ((this.srcPtr as u8*)[i] as i32) != '\n') i += 1;
+          skippedComment = true;
+          break;
+        }
+        lcrPtr = lc.next;
+      }
+      if (skippedComment) continue;
+
+      // Registered custom block comments
+      let bcrPtr = this.firstBlockComment;
+      while (bcrPtr != 0) {
+        let bc = bcrPtr as BlockCommentRule;
+        if (matchSliceAt(src, i, bc.openView())) {
+          i += bc.openLen;
+          while (i < this.srcLen) {
+            if (matchSliceAt(src, i, bc.closeView())) {
+              i += bc.closeLen;
+              break;
+            }
+            i += 1;
+          }
+          skippedComment = true;
+          break;
+        }
+        bcrPtr = bc.next;
+      }
+      if (skippedComment) continue;
+
+      // Built-in // and /* */ comments when defaultComments is enabled
+      if (this.defaultComments != 0) {
+        if (c == '/' && i + 1 < this.srcLen && ((this.srcPtr as u8*)[i + 1] as i32) == '/') {
+          i += 2;
+          while (i < this.srcLen && ((this.srcPtr as u8*)[i] as i32) != '\n') i += 1;
+          continue;
+        }
+        if (c == '/' && i + 1 < this.srcLen && ((this.srcPtr as u8*)[i + 1] as i32) == '*') {
+          i += 2;
+          while (i + 1 < this.srcLen) {
+            if (((this.srcPtr as u8*)[i] as i32) == '*' && ((this.srcPtr as u8*)[i + 1] as i32) == '/') {
+              i += 2;
+              break;
+            }
+            i += 1;
+          }
+          continue;
+        }
+      }
+
+      atLineStart = false;
+      let rxLen = 0;
+      let rxKind = 0;
+      if (this.firstRegexTok != 0) {
+        rxLen = this.matchBestRegex(src, i, rxKindBox);
+        rxKind = rxKindBox[0];
+      }
+
+      let firstStep = 1;
+      let isIdentStart = false;
+      if (c < 0x80) {
+        isIdentStart = isAlpha(c);
+      } else {
+        let cp = decodeUtf8At(src, i, cpLenBox);
+        firstStep = cpLenBox[0];
+        if (cp >= 0) isIdentStart = isUnicodeIdentStart(cp);
+      }
+
+      if (isIdentStart) {
+        let start = i;
+        let j = i + firstStep;
+        while (j < this.srcLen) {
+          let ch = (this.srcPtr as u8*)[j] as i32;
+          if (ch < 0x80) {
+            if (!isAlpha(ch) && !isDigit(ch)) break;
+            j += 1;
+          } else {
+            let cp2 = decodeUtf8At(src, j, cpLenBox);
+            if (cp2 < 0 || !isUnicodeIdentCont(cp2)) break;
+            j += cpLenBox[0];
+          }
+        }
+        let identLen = j - start;
+        if (rxLen > identLen) {
+          this.pushTok(rxKind, start, start + rxLen);
+          i = start + rxLen;
+          continue;
+        }
+        let kwKind = this.matchKw(start, j);
+        if (kwKind == LEX_IDENT && rxLen == identLen && rxLen > 0) {
+          this.pushTok(rxKind, start, start + rxLen);
+          i = start + rxLen;
+          continue;
+        }
+        i = j;
+        this.pushTok(kwKind, start, i);
+        continue;
+      }
+      if (c == '.' && i + 1 < this.srcLen && isDigit((this.srcPtr as u8*)[i + 1] as i32)) {
+        let prevKind = ((this.toksPtr + (((this.tokCount - 1) * 12) as usize)) as Token).kind if this.tokCount > 0 else -1;
+        if (prevKind != LEX_IDENT && prevKind != LEX_INT && prevKind != LEX_FLOAT && prevKind != 1041 && prevKind != 1093) {
+          let start = i;
+          let j = i + 2;
+          while (j < this.srcLen && digitStepVal(src, j, cpLenBox) >= 0) j += cpLenBox[0];
+          if (j < this.srcLen && (((this.srcPtr as u8*)[j] as i32) == 'e' || ((this.srcPtr as u8*)[j] as i32) == 'E')) {
+            j += 1;
+            if (j < this.srcLen && (((this.srcPtr as u8*)[j] as i32) == '-' || ((this.srcPtr as u8*)[j] as i32) == '+')) j += 1;
+            while (j < this.srcLen && digitStepVal(src, j, cpLenBox) >= 0) j += cpLenBox[0];
+          }
+          if (rxLen > j - start) {
+            this.pushTok(rxKind, start, start + rxLen);
+            i = start + rxLen;
+          } else {
+            i = j;
+            this.pushTok(LEX_FLOAT, start, i);
+          }
+          continue;
+        }
+      }
+      let firstDigStep = 1;
+      let isNumStart = isDigit(c);
+      if (!isNumStart && c >= 0x80) {
+        if (digitStepVal(src, i, cpLenBox) >= 0) {
+          isNumStart = true;
+          firstDigStep = cpLenBox[0];
+        }
+      }
+      if (isNumStart) {
+        let start = i;
+        let j = i;
+        let isFlt = false;
+        let c1 = (this.srcPtr as u8*)[j + 1] as i32 if (j + 1 < this.srcLen) else 0;
+        if (c == '0' && j + 1 < this.srcLen && (c1 == 'x' || c1 == 'X' || c1 == 'b' || c1 == 'B' || c1 == 'o' || c1 == 'O')) {
+          let radixHex = (c1 == 'x' || c1 == 'X');
+          j += 2;
+          while (j < this.srcLen) {
+            let dc = (this.srcPtr as u8*)[j] as i32;
+            let okDigit = isHexDigit(dc) if radixHex else (dc >= '0' && dc <= '9');
+            if (!okDigit && dc != '_') break;
+            j += 1;
+          }
+          if (rxLen > j - start) {
+            this.pushTok(rxKind, start, start + rxLen);
+            i = start + rxLen;
+          } else {
+            i = j;
+            this.pushTok(LEX_INT, start, i);
+          }
+          continue;
+        }
+        j += firstDigStep;
+        while (j < this.srcLen) {
+          if (digitStepVal(src, j, cpLenBox) >= 0) {
+            j += cpLenBox[0];
+          } else if (
+            ((this.srcPtr as u8*)[j] as i32) == '_' &&
+            j + 1 < this.srcLen &&
+            digitStepVal(src, j + 1, cpLenBox) >= 0
+          ) {
+            j += 1;
+          } else {
+            break;
+          }
+        }
+        if (
+          j + 1 < this.srcLen &&
+          ((this.srcPtr as u8*)[j] as i32) == '.' &&
+          digitStepVal(src, j + 1, cpLenBox) >= 0
+        ) {
+          isFlt = true;
+          j += 1;
+          while (j < this.srcLen && digitStepVal(src, j, cpLenBox) >= 0) j += cpLenBox[0];
+        }
+        if (j < this.srcLen && (((this.srcPtr as u8*)[j] as i32) == 'e' || ((this.srcPtr as u8*)[j] as i32) == 'E')) {
+          isFlt = true;
+          j += 1;
+          if (j < this.srcLen && (((this.srcPtr as u8*)[j] as i32) == '-' || ((this.srcPtr as u8*)[j] as i32) == '+')) j += 1;
+          while (j < this.srcLen && digitStepVal(src, j, cpLenBox) >= 0) j += cpLenBox[0];
+        }
+        if (rxLen > j - start) {
+          this.pushTok(rxKind, start, start + rxLen);
+          i = start + rxLen;
+        } else {
+          i = j;
+          this.pushTok(LEX_FLOAT if isFlt else LEX_INT, start, i);
+        }
+        continue;
+      }
+      if (rxLen > 0) {
+        let bestOpLen = 0;
+        let opCheck = this.firstOp;
+        while (opCheck != 0) {
+          let opc = opCheck as KeywordEntry;
+          if (opc.len > bestOpLen && matchSliceAt(src, i, opc.view())) {
+            bestOpLen = opc.len;
+          }
+          opCheck = opc.next;
+        }
+        if (rxLen >= bestOpLen && c != '"') {
+          this.pushTok(rxKind, i, i + rxLen);
+          i += rxLen;
+          continue;
+        }
+      }
+      if (c == '"') {
+        let start = i;
+        i += 1;
+        while (i < this.srcLen && ((this.srcPtr as u8*)[i] as i32) != '"') {
+          if (((this.srcPtr as u8*)[i] as i32) == '\\' && i + 1 < this.srcLen) i += 2;
+          else i += 1;
+        }
+        if (i < this.srcLen) i += 1;
+        this.pushTok(LEX_STR, start, i);
+        continue;
+      }
+      if (this.singleQuoteIdent != 0 && c == '\'') {
+        let start = i;
+        i += 1;
+        while (i < this.srcLen && ((this.srcPtr as u8*)[i] as i32) != '\'') {
+          if (((this.srcPtr as u8*)[i] as i32) == '\\' && i + 1 < this.srcLen) i += 2;
+          else i += 1;
+        }
+        if (i < this.srcLen) i += 1;
+        this.pushTok(LEX_IDENT, start, i);
+        continue;
+      }
+      if (this.singleQuoteIdent == 0 && c == '\'') {
+        let start = i;
+        i += 1;
+        if (i < this.srcLen && ((this.srcPtr as u8*)[i] as i32) == '\\' && i + 1 < this.srcLen) i += 2;
+        else if (i < this.srcLen) i += 1;
+        if (i < this.srcLen && ((this.srcPtr as u8*)[i] as i32) == '\'') i += 1;
+        this.pushTok(LEX_INT, start, i);
+        continue;
+      }
+      // Check registered multi-char operators (longest match)
+      let bestLen = 0;
+      let bestKind = 0;
+      let opPtr = this.firstOp;
+      while (opPtr != 0) {
+        let op = opPtr as KeywordEntry;
+        if (op.len > bestLen && matchSliceAt(src, i, op.view())) {
+          bestLen = op.len;
+          bestKind = op.kind;
+        }
+        opPtr = op.next;
+      }
+      if (bestLen > 0) {
+        this.pushTok(bestKind, i, i + bestLen);
+        i += bestLen;
+        continue;
+      }
+      // Single-char / single-codepoint punctuation encoded as 1000 + first byte
+      let step = 1 if c < 0x80 else utf8SeqLen(c);
+      if (i + step > this.srcLen) step = this.srcLen - i;
+      this.pushTok(1000 + c, i, i + step);
+      i += step;
+    }
+    if (this.indentEnabled != 0) {
+      while (indDepth > 1) {
+        indDepth -= 1;
+        this.pushTok(SCAN_DEDENT, this.srcLen, this.srcLen);
+      }
+    }
+    this.pushTok(LEX_EOF, this.srcLen, this.srcLen);
+    return this.tokCount;
+  }
+}
+
+export function dslLangTagToMaskView(tag: StringView): i32 {
+  if (tag.len == 2) {
+    let a = tag.data[0] as i32;
+    let b = tag.data[1] as i32;
+    if (a == 'e' && b == 'n') return LANG_EN;
+    if (a == 'a' && b == 'r') return LANG_AR;
+    if (a == 'e' && b == 's') return LANG_ES;
+    if (a == 'f' && b == 'r') return LANG_FR;
+    if (a == 'd' && b == 'e') return LANG_DE;
+    if (a == 'j' && b == 'a') return LANG_JA;
+    if (a == 'z' && b == 'h') return LANG_ZH;
+    if (a == 'r' && b == 'u') return LANG_RU;
+  } else if (tag.len == 3 && (tag.data[0] as i32) == 'a' && (tag.data[1] as i32) == 'l' && (tag.data[2] as i32) == 'l') {
+    return LANG_ALL;
+  }
+  return LANG_ALL;
+}
+
+export function dslLangTagToMask(ptr: usize, len: i32): i32 {
+  return dslLangTagToMaskView(StringView.new(ptr, len as isize));
+}
+
+function isAlpha(c: i32): bool {
+  return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+}
+
+function utf8SeqLen(b: i32): i32 {
+  if (b < 0x80) return 1;
+  if ((b & 0xE0) == 0xC0) return 2;
+  if ((b & 0xF0) == 0xE0) return 3;
+  if ((b & 0xF8) == 0xF0) return 4;
+  return 1;
+}
+
+function decodeUtf8At(src: StringView, pos: i32, outLenPtr: i32*): i32 {
+  let srcLen = src.len as i32;
+  let b0 = src.data[pos as isize] as i32;
+  if (b0 < 0x80) {
+    outLenPtr[0] = 1;
+    return b0;
+  }
+  if ((b0 & 0xE0) == 0xC0 && pos + 1 < srcLen) {
+    let b1 = src.data[(pos + 1) as isize] as i32;
+    if ((b1 & 0xC0) == 0x80) {
+      let cp = ((b0 & 0x1F) << 6) | (b1 & 0x3F);
+      if (cp >= 0x80) {
+        outLenPtr[0] = 2;
+        return cp;
+      }
+    }
+  } else if ((b0 & 0xF0) == 0xE0 && pos + 2 < srcLen) {
+    let b1 = src.data[(pos + 1) as isize] as i32;
+    let b2 = src.data[(pos + 2) as isize] as i32;
+    if ((b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80) {
+      let cp = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F);
+      if (cp >= 0x800 && !(cp >= 0xD800 && cp <= 0xDFFF)) {
+        outLenPtr[0] = 3;
+        return cp;
+      }
+    }
+  } else if ((b0 & 0xF8) == 0xF0 && pos + 3 < srcLen) {
+    let b1 = src.data[(pos + 1) as isize] as i32;
+    let b2 = src.data[(pos + 2) as isize] as i32;
+    let b3 = src.data[(pos + 3) as isize] as i32;
+    if ((b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80) {
+      let cp = ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
+      if (cp >= 0x10000 && cp <= 0x10FFFF) {
+        outLenPtr[0] = 4;
+        return cp;
+      }
+    }
+  }
+  outLenPtr[0] = 1;
+  return -1;
+}
+
+function isUnicodeIdentStart(cp: i32): bool {
+  if (cp < 0x80) return isAlpha(cp);
+  if (cp < 0xC0) return cp == 0xAA || cp == 0xB5 || cp == 0xBA;
+  if (cp == 0xD7 || cp == 0xF7) return false;
+  if (cp <= 0x05FF) return true; // Latin-Ext, Greek, Cyrillic, Armenian, Hebrew
+  if (cp <= 0x08FF) {
+    // Arabic, Syriac, Thaana, NKo, Samaritan, Mandaic: exclude punctuation, digits, and combining marks
+    if (cp <= 0x061F) return false;
+    if (cp >= 0x064B && cp <= 0x066D) return false;
+    if (cp == 0x06D4) return false;
+    if (cp >= 0x06D6 && cp <= 0x06ED) return false;
+    if (cp >= 0x06F0 && cp <= 0x06F9) return false;
+    return true;
+  }
+  if (cp <= 0x1FFF) return true; // Indic, Thai, Tibetan, Georgian, Ethiopic, Greek Ext
+  if (cp <= 0x2BFF) return false; // Punctuation, spaces, arrows, math operators, symbols
+  if (cp <= 0x2FEF) return true; // Glagolitic, Coptic, Tifinagh, CJK Radicals
+  if (cp <= 0x303F) return false; // CJK Symbols and Punctuation (incl. U+3000 space)
+  if (cp <= 0xD7AF) return true; // Hiragana, Katakana, Bopomofo, CJK Unified, Yi, Hangul
+  if (cp >= 0xF900 && cp <= 0xFAFF) return true; // CJK Compatibility Ideographs
+  if (cp >= 0xFB50 && cp <= 0xFDFF) return true; // Arabic Presentation Forms-A
+  if (cp >= 0xFE70 && cp <= 0xFEFC) return true; // Arabic Presentation Forms-B
+  if (cp >= 0xFF21 && cp <= 0xFF3A) return true; // Fullwidth A-Z
+  if (cp >= 0xFF41 && cp <= 0xFF5A) return true; // Fullwidth a-z
+  if (cp >= 0xFF66 && cp <= 0xFFDC) return true; // Halfwidth Katakana / Hangul
+  if (cp >= 0x10000 && cp <= 0x1EFFF) return true; // Historic scripts, Adlam, Math Alphanum
+  return false;
+}
+
+function isUnicodeIdentCont(cp: i32): bool {
+  if (cp < 0x80) return isAlpha(cp) || isDigit(cp);
+  if (isUnicodeIdentStart(cp)) return true;
+  if (cp >= 0x0300 && cp <= 0x036F) return true; // Combining Diacritical Marks
+  if (cp >= 0x064B && cp <= 0x065F) return true; // Arabic tashkeel / harakat
+  if (cp >= 0x0660 && cp <= 0x0669) return true; // Arabic-Indic digits
+  if (cp == 0x0670) return true; // Arabic superscript alef
+  if (cp >= 0x06D6 && cp <= 0x06ED) return true; // Arabic Quranic/combining marks
+  if (cp >= 0x06F0 && cp <= 0x06F9) return true; // Extended Arabic-Indic digits
+  if (cp == 0x200C || cp == 0x200D) return true; // ZWNJ / ZWJ
+  if (cp >= 0xFF10 && cp <= 0xFF19) return true; // Fullwidth digits
+  return false;
+}
+
+function isDigit(c: i32): bool {
+  return c >= '0' && c <= '9';
+}
+
+function digitStepVal(src: StringView, pos: i32, outStepPtr: i32*): i32 {
+  let srcLen = src.len as i32;
+  if (pos >= srcLen) return -1;
+  let b0 = src.data[pos as isize] as i32;
+  if (b0 >= '0' && b0 <= '9') {
+    outStepPtr[0] = 1;
+    return b0 - '0';
+  }
+  if (pos + 1 < srcLen) {
+    let b1 = src.data[(pos + 1) as isize] as i32;
+    if (b0 == 0xD9 && b1 >= 0xA0 && b1 <= 0xA9) {
+      outStepPtr[0] = 2;
+      return b1 - 0xA0;
+    }
+    if (b0 == 0xDB && b1 >= 0xB0 && b1 <= 0xB9) {
+      outStepPtr[0] = 2;
+      return b1 - 0xB0;
+    }
+  }
+  return -1;
+}
+
+function isHexDigit(c: i32): bool {
+  return isDigit(c) || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
+}
+
+function foldAsciiLower(b: i32): i32 {
+  if (b >= 'A' && b <= 'Z') return b + 32;
+  return b;
+}
+
+function matchSliceAt(src: StringView, pos: i32, pat: StringView): bool {
+  if (pos < 0 || ((pos as isize) + pat.len) > src.len) return false;
+  let i: isize = 0;
+  while (i < pat.len) {
+    if (src.data[(pos as isize) + i] != pat.data[i]) return false;
+    i += 1;
+  }
+  return true;
+}
+

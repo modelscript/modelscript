@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SysML v2 Contract, Parametric Constraint, Requirement Satisfaction, & UNSAT Core Verifier.
-// Wired directly into std/formal/lra-simplex.ms, std/formal/verify-pipeline.ms, & std/data/reporters.ms.
+// Wired directly into std/verify/lra-simplex.ms, std/verify/verify-pipeline.ms, & std/data/reporters.ms.
 
 import { stdAlloc, stdSliceEq } from "../../../std/alloc/arena";
 import { ScratchPool, scratchPoolNew } from "../../../std/alloc/scratch-pool";
 import { diagBufCode, diagBufCount, diagBufEmit, diagBufMsgLen, diagBufMsgPtr, diagBufStart, StdBuf, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufSlice, stdBufStr } from "../../../std/text/buf";
 import { stringInternerIntern } from "../../../std/text/interner";
 import { CtrfReporter, DiagSeverity, SarifReporter, TestOutcome } from "../../../std/data/reporters";
-import { BoundKind, LraLitId, LraSimplex, LraStatus, LraVarId } from "../../../std/formal/lra-simplex";
-import { RelOp } from "../../../std/formal/dpll-t";
-import { MultiPoly, NlsatConstraintId, NlsatSolver, NlsatStatus, NlsatVarId } from "../../../std/formal/nlsat-provers";
-import { FormalVerifyPipeline, VerifyLevel, VerifyReport } from "../../../std/formal/verify-pipeline";
+import { BoundKind, LraLitId, LraSimplex, LraStatus, LraVarId } from "../../../std/verify/lra-simplex";
+import { RelOp } from "../../../std/verify/dpll-t";
+import { MultiPoly, NlsatConstraintId, NlsatSolver, NlsatStatus, NlsatVarId } from "../../../std/verify/nlsat-provers";
+import { FormalVerifyPipeline, VerifyLevel, VerifyReport } from "../../../std/verify/verify-pipeline";
 import { CST_ANON_LIST, CstArena, CstNode, cstNodePtr } from "../../../dsl/linear-cst";
 import { CST_R_BLOCK_BODY, CST_R_EXPR, CST_R_NAMESPACE_MEMBER, CST_R_STMT_END, CST_R_VALUE_INIT } from "../glr-tables";
 import {
@@ -52,7 +52,7 @@ import {
 } from "../expr-ir";
 import { sysmlQueryResolve } from "../queries";
 
-fn kwIs(tp: usize, kwId: i32, lit: ptr<u8>, len: i32): bool {
+function kwIs(tp: usize, kwId: i32, lit: ptr<u8>, len: i32): bool {
   if (kwId < 0) return false;
   return stdSliceEq(sysmlStrPtr(tp, kwId), sysmlStrLen(tp, kwId), lit as usize, len);
 }
@@ -68,7 +68,7 @@ function collectConstraintExprNodes(
   depth: i32
 ): void {
   if (nodeId < 0 || depth > 24 || cntPtr[0] >= maxOut) return;
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, nodeId));
+  let cn: CstNode = ((cstNodePtr(cstArenaPtr, nodeId)) as CstNode);
   let k: i32 = cn.kind;
   if (k == CST_R_EXPR) {
     outIds[cntPtr[0]] = nodeId;
@@ -78,7 +78,7 @@ function collectConstraintExprNodes(
   if (k == CST_R_NAMESPACE_MEMBER) {
     let ch: i32 = cn.firstChild;
     while (ch >= 0) {
-      let chn: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, ch));
+      let chn: CstNode = ((cstNodePtr(cstArenaPtr, ch)) as CstNode);
       if (chn.kind == CST_R_EXPR) {
         outIds[cntPtr[0]] = ch;
         cntPtr[0] = cntPtr[0] + 1;
@@ -92,14 +92,14 @@ function collectConstraintExprNodes(
     let ch: i32 = cn.firstChild;
     while (ch >= 0) {
       collectConstraintExprNodes(cstArenaPtr, ch, outIds, cntPtr, maxOut, depth + 1);
-      ch = changetype<CstNode>(cstNodePtr(cstArenaPtr, ch)).nextSibling;
+      ch = ((cstNodePtr(cstArenaPtr, ch)) as CstNode).nextSibling;
     }
   }
 }
 
 // Extract linear form `sum(coeffs[i]*vars[i]) <=/>=/== rhs` from an expr node.
 // Returns true if comparison expression was successfully linearized.
-export fn sysmlLinearizeCmp(
+export function sysmlLinearizeCmp(
   lra: ptr<LraSimplex>,
   ea: usize,
   exprId: i32,
@@ -115,7 +115,7 @@ export fn sysmlLinearizeCmp(
   negate: bool
 ): bool {
   if (ea == 0 || exprId < 0) return false;
-  let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, exprId));
+  let en: SysmlExprNode = ((sysmlExprPtr(ea, exprId)) as SysmlExprNode);
   if (en.kind != SE_BIN) return false;
   let op: i32 = en.op;
   if (op != SOP_LE && op != SOP_LT && op != SOP_GE && op != SOP_GT && op != SOP_EQ) return false;
@@ -192,7 +192,7 @@ function collectLinearSide(
   constBox: ptr<f64>
 ): bool {
   if (eid < 0) return false;
-  let n: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
+  let n: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
   if (n.kind == SE_NUM) {
     constBox[0] = constBox[0] + sign * n.numVal;
     return true;
@@ -224,8 +224,8 @@ function collectLinearSide(
         collectLinearSide(lra, ea, n.right, -sign, varNameIds, lraVars, varCountPtr, tp, outVars, outCoeffs, lenBox, constBox);
     }
     if (n.op == SOP_MUL) {
-      let ln: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, n.left));
-      let rn: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, n.right));
+      let ln: SysmlExprNode = ((sysmlExprPtr(ea, n.left)) as SysmlExprNode);
+      let rn: SysmlExprNode = ((sysmlExprPtr(ea, n.right)) as SysmlExprNode);
       if (ln.kind == SE_NUM) {
         return collectLinearSide(lra, ea, n.right, sign * ln.numVal, varNameIds, lraVars, varCountPtr, tp, outVars, outCoeffs, lenBox, constBox);
       }
@@ -237,19 +237,19 @@ function collectLinearSide(
   return false;
 }
 
-fn stringInternerLookupOrIntern(tp: usize, p: usize, len: i32): i32 {
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+function stringInternerLookupOrIntern(tp: usize, p: usize, len: i32): i32 {
+  let tbl: SysmlTable = (tp as SysmlTable);
   return sysmlInternHelper(tbl.internerPtr, p, len);
 }
 
-fn sysmlInternHelper(ip: usize, p: usize, len: i32): i32 {
+function sysmlInternHelper(ip: usize, p: usize, len: i32): i32 {
   return stringInternerIntern(ip, p, len);
 }
 
 // Run constraint/requirement/contract/UNSAT-core verification (5001, 5002, 5003, 5009, 5010, 5011)
-export fn sysmlVerifyContracts(tp: usize, diagBufPtr: usize, level: VerifyLevel): i32 {
+export function sysmlVerifyContracts(tp: usize, diagBufPtr: usize, level: VerifyLevel): i32 {
   if (tp == 0 || diagBufPtr == 0) return 0;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let pool: ptr<ScratchPool> = scratchPoolNew(262144);
   let pipe: ptr<FormalVerifyPipeline> = FormalVerifyPipeline.create(level, pool);
   let lra: ptr<LraSimplex> = LraSimplex.create(64);
@@ -276,7 +276,7 @@ export fn sysmlVerifyContracts(tp: usize, diagBufPtr: usize, level: VerifyLevel)
   let reqLitSymMap: ptr<i32> = stdAlloc(128 * 4) as ptr<i32>;
 
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     let seArena: usize = sysmlSymArena(tp, i);
 
     // Bind scalar attribute values into LRA for global/package consistency checks
@@ -297,7 +297,7 @@ export fn sysmlVerifyContracts(tp: usize, diagBufPtr: usize, level: VerifyLevel)
       // Gather sibling attribute bindings from enclosing scope
       let nBinds: i32 = 0;
       for (let j: i32 = 0; j < tbl.symCount && nBinds < maxVars; j += 1) {
-        let sib: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, j));
+        let sib: SysmlSymEntry = ((sysmlSymPtr(tp, j)) as SysmlSymEntry);
         if (sib.parentId == se.parentId && sib.valCstId >= 0 && kwIs(tp, sib.elemKwId, "attribute" as ptr<u8>, 9) && sib.nameId >= 0) {
           let ve: i32 = sysmlLowerCstExpr(ea, sysmlSymArena(tp, j), sib.valCstId);
           let val: f64 = sysmlEvalExpr(ea, ve, 0, 0 as ptr<i32>, 0 as ptr<f64>, 0, okBox);
@@ -318,22 +318,20 @@ export fn sysmlVerifyContracts(tp: usize, diagBufPtr: usize, level: VerifyLevel)
       let nExprs: i32 = exprCntBox[0];
       for (let ei0: i32 = 0; ei0 < nExprs; ei0 += 1) {
         let curE: i32 = exprBuf[ei0];
-        let chN: CstNode = changetype<CstNode>(cstNodePtr(seArena, curE));
+        let chN: CstNode = ((cstNodePtr(seArena, curE)) as CstNode);
         let eid: i32 = sysmlLowerCstExpr(ea, seArena, curE);
         if (eid >= 0) {
           let evalRes: f64 = sysmlEvalExpr(ea, eid, bindNames as usize, bindLens, bindVals, nBinds, okBox);
           if (okBox[0] != 0 && evalRes == 0.0) {
-            let code: i32 = isRequire ? 5002 : (isAssume ? 5003 : 5001);
-            let msg: ptr<u8> = isRequire
-              ? ("Requirement constraint evaluated to false." as ptr<u8>)
-              : (isAssume ? ("Interface assumption contract violated." as ptr<u8>) : ("Assert constraint evaluated to false." as ptr<u8>));
-            let msgLen: i32 = isRequire ? 42 : (isAssume ? 39 : 37);
+            let code: i32 = 5002 if isRequire else (5003 if isAssume else 5001);
+            let msg: ptr<u8> = ("Requirement constraint evaluated to false." as ptr<u8>) if isRequire else (("Interface assumption contract violated." as ptr<u8>) if isAssume else ("Assert constraint evaluated to false." as ptr<u8>));
+            let msgLen: i32 = 42 if isRequire else (39 if isAssume else 37);
             diagBufEmit(diagBufPtr, code, chN.start, chN.end, msg as usize, msgLen);
           }
           if (sysmlLinearizeCmp(lra, ea, eid, varNameIds, lraVars, varCountPtr, tp, outKind, outVars, outCoeffs, outLen, outRhs, false)) {
             let litId: i32 = 1000 + reqConstraintLits;
             if (reqConstraintLits < 128) {
-              reqLitSymMap[reqConstraintLits] = se.parentId >= 0 ? se.parentId : i;
+              reqLitSymMap[reqConstraintLits] = se.parentId if se.parentId >= 0 else i;
               reqConstraintLits += 1;
             }
             lra.assertLinear(outVars, outCoeffs, outLen[0], outKind[0] as BoundKind, outRhs[0], litId as LraLitId);
@@ -360,17 +358,17 @@ export fn sysmlVerifyContracts(tp: usize, diagBufPtr: usize, level: VerifyLevel)
 
   // Check `satisfy req by part` against evaluated requirements (5009)
   for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
     if (r.kind != REL_SATISFIES || r.srcNameId < 0) continue;
     let reqSym: i32 = sysmlQueryResolve(tp, r.ownerSymId, r.srcNameId);
     if (reqSym < 0) continue;
-    let partSym: i32 = r.tgtNameId >= 0 ? sysmlQueryResolve(tp, r.ownerSymId, r.tgtNameId) : r.ownerSymId;
+    let partSym: i32 = sysmlQueryResolve(tp, r.ownerSymId, r.tgtNameId) if r.tgtNameId >= 0 else r.ownerSymId;
     if (partSym < 0) continue;
 
     // Gather part attribute bindings
     let nBinds: i32 = 0;
     for (let j: i32 = 0; j < tbl.symCount && nBinds < maxVars; j += 1) {
-      let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, j));
+      let ch: SysmlSymEntry = ((sysmlSymPtr(tp, j)) as SysmlSymEntry);
       if (ch.parentId == partSym && ch.valCstId >= 0 && ch.nameId >= 0) {
         let ve: i32 = sysmlLowerCstExpr(ea, sysmlSymArena(tp, j), ch.valCstId);
         let val: f64 = sysmlEvalExpr(ea, ve, 0, 0 as ptr<i32>, 0 as ptr<f64>, 0, okBox);
@@ -386,7 +384,7 @@ export fn sysmlVerifyContracts(tp: usize, diagBufPtr: usize, level: VerifyLevel)
 
     // Evaluate require constraints inside reqSym
     for (let j: i32 = 0; j < tbl.symCount; j += 1) {
-      let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, j));
+      let ch: SysmlSymEntry = ((sysmlSymPtr(tp, j)) as SysmlSymEntry);
       if (ch.parentId == reqSym && (kwIs(tp, ch.elemKwId, "require" as ptr<u8>, 7) || kwIs(tp, ch.elemKwId, "constraint" as ptr<u8>, 10))) {
         let chArena: usize = sysmlSymArena(tp, j);
         let exprBuf: ptr<i32> = stdAlloc(64 * 4) as ptr<i32>;
@@ -415,7 +413,7 @@ export fn sysmlVerifyContracts(tp: usize, diagBufPtr: usize, level: VerifyLevel)
   let nlsatCount: i32 = 0;
   if (level == VerifyLevel.Exhaustive) {
     for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-      let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+      let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
       if (!kwIs(tp, se.elemKwId, "assert" as ptr<u8>, 6) && !kwIs(tp, se.elemKwId, "require" as ptr<u8>, 7)) continue;
       let seArena: usize = sysmlSymArena(tp, i);
       let exprBuf: ptr<i32> = stdAlloc(64 * 4) as ptr<i32>;
@@ -425,7 +423,7 @@ export fn sysmlVerifyContracts(tp: usize, diagBufPtr: usize, level: VerifyLevel)
       for (let ei0: i32 = 0; ei0 < exprCntBox[0]; ei0 += 1) {
         let eid: i32 = sysmlLowerCstExpr(ea, seArena, exprBuf[ei0]);
         if (eid >= 0) {
-          let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
+          let en: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
           if (en.kind == SE_BIN && (en.op == SOP_LE || en.op == SOP_LT || en.op == SOP_GE || en.op == SOP_GT || en.op == SOP_EQ)) {
             if (!sysmlLinearizeCmp(lra, ea, eid, varNameIds, lraVars, varCountPtr, tp, outKind, outVars, outCoeffs, outLen, outRhs, false)) {
               let lhsP: ptr<MultiPoly> = lowerToMultiPoly(ea, en.left, tp, nlVarNames, nlVarCountPtr);
@@ -456,14 +454,14 @@ export fn sysmlVerifyContracts(tp: usize, diagBufPtr: usize, level: VerifyLevel)
 
   // 5011: Interprocedural contract check on `perform` / `calc` calls with `assume`/`in` preconditions
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let callSym: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let callSym: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (callSym.typeNameId < 0 || !kwIs(tp, callSym.elemKwId, "perform" as ptr<u8>, 7)) continue;
     let calleeId: i32 = sysmlQueryResolve(tp, callSym.parentId, callSym.typeNameId);
     if (calleeId < 0) continue;
     // Gather caller sibling bindings
     let nBinds: i32 = 0;
     for (let j: i32 = 0; j < tbl.symCount && nBinds < maxVars; j += 1) {
-      let sib: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, j));
+      let sib: SysmlSymEntry = ((sysmlSymPtr(tp, j)) as SysmlSymEntry);
       if (sib.parentId == callSym.parentId && sib.valCstId >= 0 && sib.nameId >= 0) {
         let ve: i32 = sysmlLowerCstExpr(ea, sysmlSymArena(tp, j), sib.valCstId);
         let val: f64 = sysmlEvalExpr(ea, ve, 0, 0 as ptr<i32>, 0 as ptr<f64>, 0, okBox);
@@ -477,7 +475,7 @@ export fn sysmlVerifyContracts(tp: usize, diagBufPtr: usize, level: VerifyLevel)
     }
     if (nBinds == 0) continue;
     for (let j: i32 = 0; j < tbl.symCount; j += 1) {
-      let pre: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, j));
+      let pre: SysmlSymEntry = ((sysmlSymPtr(tp, j)) as SysmlSymEntry);
       if (pre.parentId == calleeId && kwIs(tp, pre.elemKwId, "assume" as ptr<u8>, 6)) {
         let preArena: usize = sysmlSymArena(tp, j);
         let exprBuf: ptr<i32> = stdAlloc(64 * 4) as ptr<i32>;
@@ -510,7 +508,7 @@ function lowerToMultiPoly(
   varCountPtr: ptr<i32>
 ): ptr<MultiPoly> {
   if (eid < 0) return 0 as ptr<MultiPoly>;
-  let n: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
+  let n: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
   if (n.kind == SE_NUM) return MultiPoly.constant(8, n.numVal);
   if (n.kind == SE_UNIT) return lowerToMultiPoly(ea, n.left, tp, varNameIds, varCountPtr);
   if (n.kind == SE_IDENT) {
@@ -530,7 +528,7 @@ function lowerToMultiPoly(
   }
   if (n.kind == SE_UNARY && n.op == SOP_NEG) {
     let inner: ptr<MultiPoly> = lowerToMultiPoly(ea, n.left, tp, varNameIds, varCountPtr);
-    return (inner as usize) != 0 ? inner.scale(-1.0) : (0 as ptr<MultiPoly>);
+    return inner.scale(-1.0) if (inner as usize) != 0 else (0 as ptr<MultiPoly>);
   }
   if (n.kind == SE_BIN) {
     let l: ptr<MultiPoly> = lowerToMultiPoly(ea, n.left, tp, varNameIds, varCountPtr);
@@ -544,16 +542,16 @@ function lowerToMultiPoly(
 }
 
 // Emit OASIS SARIF 2.1.0 report JSON from DiagBuf
-export fn sysmlEmitSarifReport(diagBufPtr: usize, uriPtr: usize, uriLen: i32): usize {
+export function sysmlEmitSarifReport(diagBufPtr: usize, uriPtr: usize, uriLen: i32): usize {
   let rep: ptr<SarifReporter> = SarifReporter.create("modelscript-sysml2" as usize, 18, "2.0.0" as usize, 5, 0 as ptr<ScratchPool>);
   rep.setDefaultTarget(uriPtr, uriLen);
   let n: i32 = diagBufCount(diagBufPtr);
   for (let i: i32 = 0; i < n; i += 1) {
     let code: i32 = diagBufCode(diagBufPtr, i);
-    let rb: usize = stdBufNew(16);
+    let rb: StdBuf = stdBufNew(16);
     stdBufStr(rb, "SYSML" as ptr<u8>);
     stdBufI32(rb, code);
-    let sev: DiagSeverity = code >= 4000 || (code >= 2002 && code <= 3999) ? DiagSeverity.Error : DiagSeverity.Warning;
+    let sev: DiagSeverity = DiagSeverity.Error if code >= 4000 || (code >= 2002 && code <= 3999) else DiagSeverity.Warning;
     rep.addResult(
       stdBufDataPtr(rb),
       stdBufLen(rb),
@@ -575,14 +573,14 @@ export fn sysmlEmitSarifReport(diagBufPtr: usize, uriPtr: usize, uriLen: i32): u
 }
 
 // Emit CTRF JSON report from DiagBuf
-export fn sysmlEmitCtrfReport(diagBufPtr: usize): usize {
+export function sysmlEmitCtrfReport(diagBufPtr: usize): usize {
   let ctrf: ptr<CtrfReporter> = CtrfReporter.create("modelscript-sysml2" as usize, 18, "2.0.0" as usize, 5, 0 as ptr<ScratchPool>);
   let n: i32 = diagBufCount(diagBufPtr);
   if (n == 0) {
     ctrf.addTest("sysml2-verify" as usize, 13, TestOutcome.Passed, 1, 0, 0);
   } else {
     for (let i: i32 = 0; i < n; i += 1) {
-      let tb: usize = stdBufNew(16);
+      let tb: StdBuf = stdBufNew(16);
       stdBufStr(tb, "SYSML" as ptr<u8>);
       stdBufI32(tb, diagBufCode(diagBufPtr, i));
       ctrf.addTest(

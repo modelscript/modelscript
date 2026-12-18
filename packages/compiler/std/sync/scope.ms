@@ -62,12 +62,12 @@ function getOrAllocSlotStack(scopePtr: usize, idx: i32): usize {
   let stackSize: i32 = load<i32>(scopePtr + OFF_SCOPE_STACK_SIZE);
   let fresh: usize = allocThreadStack(stackSize);
   let prev: usize = atomicCas<usize>(slotPtr, 0, fresh, ORDER_SEQCST);
-  return prev != 0 ? prev : fresh;
+  return prev if prev != 0 else fresh;
 }
 
 export function scopeNew(maxThreads: i32, stackSize: i32): usize {
-  let mt: i32 = maxThreads > 0 ? maxThreads : DEFAULT_SCOPE_THREADS;
-  let ss: i32 = stackSize > 0 ? stackSize : DEFAULT_SCOPE_STACK_BYTES;
+  let mt: i32 = maxThreads if maxThreads > 0 else DEFAULT_SCOPE_THREADS;
+  let ss: i32 = stackSize if stackSize > 0 else DEFAULT_SCOPE_STACK_BYTES;
   let scopePtr: usize = stdAlloc(sizeof(ThreadScope));
   let tasksPtr: usize = stdAlloc(mt * SCOPED_TASK_STRIDE);
   let stacksPtr: usize = stdAlloc(mt * PTR_SLOT_STRIDE);
@@ -126,9 +126,9 @@ export function scopePrepareTask(scopePtr: usize, userArg: usize): usize {
   store<i64>(taskPtr + OFF_TASK_SCOPE_PTR, scopePtr as i64);
   store<i64>(taskPtr + OFF_TASK_ARG, userArg as i64);
   store<i64>(taskPtr + OFF_TASK_STACK_TOP, stackTop as i64);
-  store<i64>(taskPtr + OFF_TASK_RESULT, 0 as i64);
+  store<i64>(taskPtr + OFF_TASK_RESULT, 0i64);
   store<i32>(taskPtr + OFF_TASK_INDEX, idx);
-  store<i64>(taskPtr + OFF_TASK_FN_PTR, 0 as i64);
+  store<i64>(taskPtr + OFF_TASK_FN_PTR, 0i64);
   atomicStore<i32>(taskPtr + OFF_TASK_STATE, TASK_ACTIVE, ORDER_RELEASE);
 
   scopeOnSpawn(scopePtr);
@@ -155,7 +155,7 @@ export function scopeJoinAll(scopePtr: usize): void {
   while (true) {
     let cur: i32 = atomicLoad<i32>(scopePtr + OFF_SCOPE_ACTIVE_COUNT, ORDER_ACQUIRE);
     if (cur <= 0) return;
-    atomicWait32(scopePtr + OFF_SCOPE_ACTIVE_COUNT, cur, -1 as i64);
+    atomicWait32(scopePtr + OFF_SCOPE_ACTIVE_COUNT, cur, -1i64);
   }
 }
 
@@ -170,9 +170,9 @@ export function scopeReset(scopePtr: usize): bool {
   while (i < mt) {
     let taskPtr: usize = tasksPtr + ((i * SCOPED_TASK_STRIDE) as usize);
     atomicStore<i32>(taskPtr + OFF_TASK_STATE, TASK_FREE, ORDER_RELAXED);
-    store<i64>(taskPtr + OFF_TASK_RESULT, 0 as i64);
-    store<i64>(taskPtr + OFF_TASK_ARG, 0 as i64);
-    store<i64>(taskPtr + OFF_TASK_FN_PTR, 0 as i64);
+    store<i64>(taskPtr + OFF_TASK_RESULT, 0i64);
+    store<i64>(taskPtr + OFF_TASK_ARG, 0i64);
+    store<i64>(taskPtr + OFF_TASK_FN_PTR, 0i64);
     i += 1;
   }
   atomicStore<i32>(scopePtr + OFF_SCOPE_TOTAL_SPAWNED, 0, ORDER_RELAXED);
@@ -229,7 +229,7 @@ export function scopeTaskSetResult(taskPtr: usize, res: i64): void {
 }
 
 export function scopeTaskResult(taskPtr: usize): i64 {
-  if (taskPtr == 0) return 0 as i64;
+  if (taskPtr == 0) return 0i64;
   return atomicLoad<i64>(taskPtr + OFF_TASK_RESULT, ORDER_ACQUIRE);
 }
 

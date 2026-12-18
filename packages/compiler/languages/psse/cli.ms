@@ -4,17 +4,17 @@
 import { alloc, arenaInit, host_arg_count, host_arg_get, host_eprint, host_print, host_read_file } from "../../stage0/arena";
 import { fabs } from "../../std/math/elementary";
 import { ScratchPool, scratchPoolNew } from "../../std/alloc/scratch-pool";
-import { stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufStr } from "../../std/text/buf";
-import { PowerFlowResult, PowerFlowSolver } from "../../std/sci/power-systems";
-import { pfContingencyScreenKernel } from "../../std/sci/power-studies";
-import { ModalAnalysisResult, ModalMode } from "../../std/sci/power-modal";
+import { StdBuf, stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufStr } from "../../std/text/buf";
+import { PowerFlowResult, PowerFlowSolver } from "../../std/domain/power/power-systems";
+import { pfContingencyScreenKernel } from "../../std/domain/power/power-studies";
+import { ModalAnalysisResult, ModalMode } from "../../std/domain/power/power-modal";
 import {
   rmsDaeAddEvent,
   rmsDaeInitFromPowerFlow,
   rmsDaeRun,
   rmsDaeSetProbeBus,
   RmsDaeSystem,
-} from "../../std/sci/power-rms-dae";
+} from "../../std/domain/power/power-rms-dae";
 import { powerLowerTablesToPowerFlow, powerSolveAcCase } from "../../domains/power-lowerer";
 import { psseParseRaw, psseSolveRawCase, PsseRawCase } from "./raw-parser";
 import { psseParseDyr, PsseDyrCase } from "./dyr-parser";
@@ -22,7 +22,7 @@ import { psseParseCon, psseParseSeq, PsseContingencyCase, PsseSeqCase } from "./
 import { psseBuildRmsDae, psseComputeModalAnalysis, psseFindBusIndex } from "./rms-modal-bridge";
 
 @unsafe
-fn hasExt4(pathPtr: usize, pathLen: i32, ext: ptr<u8>): bool {
+function hasExt4(pathPtr: usize, pathLen: i32, ext: ptr<u8>): bool {
   if (pathLen < 4) return false;
   let start: i32 = pathLen - 4;
   for (let i: i32 = 0; i < 4; i += 1) {
@@ -36,7 +36,7 @@ fn hasExt4(pathPtr: usize, pathLen: i32, ext: ptr<u8>): bool {
 }
 
 @unsafe
-fn strEqLit(ptr: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
+function strEqLit(ptr: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
   if (len != litLen) return false;
   for (let i: i32 = 0; i < litLen; i += 1) {
     if (load<u8>(ptr + (i as usize)) != load<u8>((lit as usize) + (i as usize))) return false;
@@ -45,7 +45,7 @@ fn strEqLit(ptr: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
 }
 
 @unsafe
-fn startsWithLit(ptr: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
+function startsWithLit(ptr: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
   if (len < litLen) return false;
   for (let i: i32 = 0; i < litLen; i += 1) {
     if (load<u8>(ptr + (i as usize)) != load<u8>((lit as usize) + (i as usize))) return false;
@@ -54,7 +54,7 @@ fn startsWithLit(ptr: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
 }
 
 @unsafe
-fn parseArgF64(ptr: usize, start: i32, len: i32): f64 {
+function parseArgF64(ptr: usize, start: i32, len: i32): f64 {
   let p: i32 = start;
   let neg: bool = false;
   if (p < len && load<u8>(ptr + (p as usize)) == 45) { neg = true; p += 1; }
@@ -74,16 +74,16 @@ fn parseArgF64(ptr: usize, start: i32, len: i32): f64 {
       else break;
     }
   }
-  return neg ? -val : val;
+  return -val if neg else val;
 }
 
 @unsafe
-fn parseArgI32(ptr: usize, start: i32, len: i32): i32 {
+function parseArgI32(ptr: usize, start: i32, len: i32): i32 {
   return parseArgF64(ptr, start, len) as i32;
 }
 
 @unsafe
-fn appendFixed6(out: usize, v: f64): void {
+function appendFixed6(out: usize, v: f64): void {
   if (v < 0.0) {
     stdBufByte(out, 45);
     v = -v;
@@ -104,7 +104,7 @@ fn appendFixed6(out: usize, v: f64): void {
 }
 
 @unsafe
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(2048);
   let argc: i32 = host_arg_count();
   if (argc < 1) {
@@ -232,7 +232,7 @@ export fn main(): i32 {
     }
   }
 
-  let out: usize = stdBufNew(16384);
+  let out: StdBuf = stdBufNew(16384);
   if (runSim) {
     let sys: ptr<RmsDaeSystem> = psseBuildRmsDae(pool, rawCase, dyrCase);
     let initRes: f64 = rmsDaeInitFromPowerFlow(sys, pool);
@@ -251,7 +251,7 @@ export fn main(): i32 {
         }
       }
     }
-    let maxPts: i32 = ((tEnd / (dt > 1.0e-5 ? dt : 0.01)) as i32) + 32;
+    let maxPts: i32 = ((tEnd / (dt if dt > 1.0e-5 else 0.01)) as i32) + 32;
     if (maxPts < 64) maxPts = 64;
     let outT: ptr<f64> = pool.allocF64(maxPts);
     let outD0: ptr<f64> = pool.allocF64(maxPts);
@@ -283,7 +283,7 @@ export fn main(): i32 {
     stdBufStr(out, "buses=" as ptr<u8>);
     stdBufI32(out, rawCase.nBuses);
     stdBufStr(out, " converged=" as ptr<u8>);
-    stdBufI32(out, res.converged ? 1 : 0);
+    stdBufI32(out, 1 if res.converged else 0);
     stdBufStr(out, " simPts=" as ptr<u8>);
     stdBufI32(out, nPts);
     stdBufStr(out, " initRes1e9=" as ptr<u8>);
@@ -349,7 +349,7 @@ export fn main(): i32 {
   stdBufStr(out, " branches=" as ptr<u8>);
   stdBufI32(out, rawCase.nBranches);
   stdBufStr(out, " converged=" as ptr<u8>);
-  stdBufI32(out, res.converged ? 1 : 0);
+  stdBufI32(out, 1 if res.converged else 0);
   stdBufStr(out, " iters=" as ptr<u8>);
   stdBufI32(out, res.iterations);
   stdBufStr(out, " maxMisU=" as ptr<u8>);

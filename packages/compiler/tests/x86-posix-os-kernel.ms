@@ -5,10 +5,10 @@
 //   3. VirtIO-Net legacy PCI DMA + live Ethernet/ARP reply from QEMU SLIRP gateway (10.0.2.2) + UDP checksum round-trip
 //   4. Ring-3 ELF64 PT_LOAD user shell performing open/read/pipe/write/close/exit over syscall/sysretq + persistent disk write
 import { alloc, arenaInit } from "../stage0/arena";
-import { serialInit, serialWrite } from "../std/sys/rtos/x86_mmio";
-import { idtLoad, idtSetGate } from "../std/sys/rtos/x86_idt";
-import { pmmAllocPage, pmmInit, vmmCloneKernelPml4, vmmMapPage4k } from "../std/sys/mp/vmm";
-import { buildInitialTrapFrame, elf64LoadSegments } from "../std/sys/mp/elf_loader";
+import { serialInit, serialWrite } from "../std/platform/sys/rtos/x86_mmio";
+import { idtLoad, idtSetGate } from "../std/platform/sys/rtos/x86_idt";
+import { pmmAllocPage, pmmInit, vmmCloneKernelPml4, vmmMapPage4k } from "../std/platform/sys/mp/vmm";
+import { buildInitialTrapFrame, elf64LoadSegments } from "../std/platform/sys/mp/elf_loader";
 import {
   gdtInstallFull64,
   IA32_KERNEL_GS_BASE,
@@ -17,14 +17,14 @@ import {
   lapicEoi,
   perCpuInstallGs,
   x86InitSyscallMsrs,
-} from "../std/sys/rtos/x86_smp";
-import { AcpiInfo, acpiParseMadt, ioapicRouteIrq, picMaskAll } from "../std/sys/rtos/acpi_ioapic";
-import { virtioPciFindDevice, VirtqRing } from "../std/sys/drv/virtio";
-import { VirtioBlkDev, virtioBlkInit } from "../std/sys/drv/virtio_blk";
-import { Fat32Fs, fat32Mount, fat32ReadFile } from "../std/fs/fat32";
-import { vfsClose, vfsInit, vfsOpen, vfsPipe, vfsRead, vfsWrite, VfsState } from "../std/fs/vfs";
-import { VirtioNetDev, virtioNetInit, virtioNetPollRecv, virtioNetSendFrame } from "../std/sys/drv/virtio_net";
-import { netBuildArpRequest, netBuildUdpPacket, netIsArpReplyFrom, netParseUdpPayload } from "../std/net/netstack";
+} from "../std/platform/sys/rtos/x86_smp";
+import { AcpiInfo, acpiParseMadt, ioapicRouteIrq, picMaskAll } from "../std/platform/sys/rtos/acpi_ioapic";
+import { virtioPciFindDevice, VirtqRing } from "../std/platform/sys/drv/virtio";
+import { VirtioBlkDev, virtioBlkInit } from "../std/platform/sys/drv/virtio_blk";
+import { Fat32Fs, fat32Mount, fat32ReadFile } from "../std/platform/fs/fat32";
+import { vfsClose, vfsInit, vfsOpen, vfsPipe, vfsRead, vfsWrite, VfsState } from "../std/platform/fs/vfs";
+import { VirtioNetDev, virtioNetInit, virtioNetPollRecv, virtioNetSendFrame } from "../std/platform/sys/drv/virtio_net";
+import { netBuildArpRequest, netBuildUdpPacket, netIsArpReplyFrom, netParseUdpPayload } from "../std/platform/net/netstack";
 
 let gIoapicHitsPtr: usize = 0;
 let gKernelFrame: usize = 0;
@@ -34,9 +34,9 @@ let gVfsPtr: usize = 0;
 let gNetOk: i32 = 0;
 
 @interrupt(0x24)
-fn com1IoapicIsr(): void {
+function com1IoapicIsr(): void {
   // Mask COM1 THRE IRQ and read IIR so level/edge does not re-trigger
-  outb(0x3F9, 0 as u8);
+  outb(0x3F9, 0u8);
   let iir: i32 = inb(0x3FA);
   let cur: i32 = volatileLoad<i32>(gIoapicHitsPtr);
   volatileStore<i32>(gIoapicHitsPtr, cur + 1);
@@ -45,41 +45,41 @@ fn com1IoapicIsr(): void {
 }
 
 @interrupt
-fn dropToUserIsr(frame: usize): usize {
+function dropToUserIsr(frame: usize): usize {
   gKernelFrame = frame;
   return gUserFrame;
 }
 
 @interrupt
-fn exitUserIsr(frame: usize): usize {
+function exitUserIsr(frame: usize): usize {
   return gKernelFrame;
 }
 
 @syscall_entry
-fn posixSyscall(sysno: i64, arg1: i64, arg2: i64, arg3: i64): i64 {
-  if (sysno == (0 as i64)) {
+function posixSyscall(sysno: i64, arg1: i64, arg2: i64, arg3: i64): i64 {
+  if (sysno == (0i64)) {
     return vfsRead(gVfsPtr, arg1 as i32, arg2 as usize, arg3 as i32) as i64;
   }
-  if (sysno == (1 as i64)) {
+  if (sysno == (1i64)) {
     return vfsWrite(gVfsPtr, arg1 as i32, arg2 as usize, arg3 as i32) as i64;
   }
-  if (sysno == (2 as i64)) {
+  if (sysno == (2i64)) {
     return vfsOpen(gVfsPtr, arg1 as usize, arg2 as i32) as i64;
   }
-  if (sysno == (3 as i64)) {
+  if (sysno == (3i64)) {
     return vfsClose(gVfsPtr, arg1 as i32) as i64;
   }
-  if (sysno == (22 as i64)) {
+  if (sysno == (22i64)) {
     return vfsPipe(gVfsPtr, arg1 as usize) as i64;
   }
-  if (sysno == (40 as i64)) {
+  if (sysno == (40i64)) {
     return gNetOk as i64;
   }
-  if (sysno == (60 as i64)) {
+  if (sysno == (60i64)) {
     gUserExitVal = arg1;
-    return 0 as i64;
+    return 0i64;
   }
-  return -1 as i64;
+  return -1i64;
 }
 
 function storeStr(dst: usize, s: ptr<u8>, len: i32): void {
@@ -97,40 +97,40 @@ function memEqStr(buf: usize, s: ptr<u8>, len: i32): bool {
 
 function emitU32Le(buf: usize, pos: usize, v: i32): usize {
   store<i32>(buf + pos, v);
-  return pos + (4 as usize);
+  return pos + (4usize);
 }
 
 function buildPosixShellElf64(buf: usize): void {
   for (let i: i32 = 0; i < 512; i++) {
-    store<u8>(buf + (i as usize), 0 as u8);
+    store<u8>(buf + (i as usize), 0u8);
   }
   // ELF64 header
   store<u8>(buf + 0, 0x7F as u8);
   store<u8>(buf + 1, 0x45 as u8); // 'E'
   store<u8>(buf + 2, 0x4C as u8); // 'L'
   store<u8>(buf + 3, 0x46 as u8); // 'F'
-  store<u8>(buf + 4, 2 as u8);    // ELFCLASS64
-  store<u8>(buf + 5, 1 as u8);    // ELFDATA2LSB
-  store<u8>(buf + 6, 1 as u8);    // EV_CURRENT
-  store<u8>(buf + 16, 2 as u8);   // ET_EXEC
-  store<u8>(buf + 18, 62 as u8);  // EM_X86_64
+  store<u8>(buf + 4, 2u8);    // ELFCLASS64
+  store<u8>(buf + 5, 1u8);    // ELFDATA2LSB
+  store<u8>(buf + 6, 1u8);    // EV_CURRENT
+  store<u8>(buf + 16, 2u8);   // ET_EXEC
+  store<u8>(buf + 18, 62u8);  // EM_X86_64
   store<i32>(buf + 20, 1);        // e_version
   store<i64>(buf + 24, 0x00800000 as i64); // e_entry
-  store<i64>(buf + 32, 64 as i64);         // e_phoff
-  store<u8>(buf + 52, 64 as u8);           // e_ehsize
-  store<u8>(buf + 54, 56 as u8);           // e_phentsize
-  store<u8>(buf + 56, 1 as u8);            // e_phnum
+  store<i64>(buf + 32, 64i64);         // e_phoff
+  store<u8>(buf + 52, 64u8);           // e_ehsize
+  store<u8>(buf + 54, 56u8);           // e_phentsize
+  store<u8>(buf + 56, 1u8);            // e_phnum
 
   // PT_LOAD program header at offset 64 (code at offset 128, up to 384 bytes)
   let ph: usize = buf + 64;
   store<i32>(ph + 0, 1);                   // PT_LOAD
   store<i32>(ph + 4, 7);                   // PF_R | PF_W | PF_X
-  store<i64>(ph + 8, 128 as i64);          // p_offset
+  store<i64>(ph + 8, 128i64);          // p_offset
   store<i64>(ph + 16, 0x00800000 as i64);  // p_vaddr
   store<i64>(ph + 24, 0x00800000 as i64);  // p_paddr
-  store<i64>(ph + 32, 320 as i64);         // p_filesz
-  store<i64>(ph + 40, 320 as i64);         // p_memsz
-  store<i64>(ph + 48, 4096 as i64);        // p_align
+  store<i64>(ph + 32, 320i64);         // p_filesz
+  store<i64>(ph + 40, 320i64);         // p_memsz
+  store<i64>(ph + 48, 4096i64);        // p_align
 
   // User data page is mapped at 0x00820000:
   //   0x00820000: "HELLO   TXT"
@@ -225,7 +225,7 @@ function buildPosixShellElf64(buf: usize): void {
   store<u8>(c + o, 0xCD as u8); o += 1; store<u8>(c + o, 0x22 as u8); o += 1;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   serialInit();
   picMaskAll();
@@ -256,7 +256,7 @@ export fn main(): i32 {
   // 1. Parse ACPI MADT & verify live external COM1 IRQ 4 via IOAPIC
   let acpiBuf: usize = alloc(sizeof(AcpiInfo));
   if (acpiParseMadt(acpiBuf) != 1) return 1;
-  let acpi: AcpiInfo = changetype<AcpiInfo>(acpiBuf);
+  let acpi: AcpiInfo = (acpiBuf as AcpiInfo);
   if (acpi.cpuCount < 2 || acpi.ioapicBase == 0) return 2;
   vmmMapPage4k(kPml4, acpi.ioapicBase, acpi.ioapicBase, 0x13 as i64);
 
@@ -284,7 +284,7 @@ export fn main(): i32 {
   let blkDev: usize = alloc(sizeof(VirtioBlkDev));
   let blkRing: usize = alloc(sizeof(VirtqRing));
   let rawBlkQ: usize = alloc(24576);
-  let blkQMem: usize = (rawBlkQ + (4095 as usize)) & ~(4095 as usize);
+  let blkQMem: usize = (rawBlkQ + (4095usize)) & ~(4095usize);
   let blkScratch: usize = alloc(64);
   if (virtioBlkInit(blkDev, blkSlot, blkRing, blkQMem, blkScratch) != 0) return 5;
 
@@ -303,14 +303,14 @@ export fn main(): i32 {
   let rxRing: usize = alloc(sizeof(VirtqRing));
   let txRing: usize = alloc(sizeof(VirtqRing));
   let rawRxQ: usize = alloc(24576);
-  let rxQMem: usize = (rawRxQ + (4095 as usize)) & ~(4095 as usize);
+  let rxQMem: usize = (rawRxQ + (4095usize)) & ~(4095usize);
   let rawTxQ: usize = alloc(24576);
-  let txQMem: usize = (rawTxQ + (4095 as usize)) & ~(4095 as usize);
+  let txQMem: usize = (rawTxQ + (4095usize)) & ~(4095usize);
   let netRxBuf: usize = alloc(2048);
   let netTxBuf: usize = alloc(2048);
   if (virtioNetInit(netDev, netSlot, rxRing, txRing, rxQMem, txQMem, netRxBuf, netTxBuf) != 0) return 8;
 
-  let nd: VirtioNetDev = changetype<VirtioNetDev>(netDev);
+  let nd: VirtioNetDev = (netDev as VirtioNetDev);
   let srcMac: usize = alloc(8);
   store<u8>(srcMac + 0, nd.mac0);
   store<u8>(srcMac + 1, nd.mac1);
@@ -345,7 +345,7 @@ export fn main(): i32 {
   let outPortPtr: usize = alloc(8);
   let outPayPtr: usize = alloc(32);
   let parsedUdpLen: i32 = netParseUdpPayload(udpTx, udpLen, outPortPtr, outPayPtr);
-  let udpOk: i32 = (parsedUdpLen == 7 && load<i32>(outPortPtr) == 8080 && memEqStr(outPayPtr, "MSX-UDP" as ptr<u8>, 7)) ? 1 : 0;
+  let udpOk: i32 = 1 if (parsedUdpLen == 7 && load<i32>(outPortPtr) == 8080 && memEqStr(outPayPtr, "MSX-UDP" as ptr<u8>, 7)) else 0;
 
   if (arpOk != 1) return 9;
   if (udpOk != 1) return 10;
@@ -371,7 +371,7 @@ export fn main(): i32 {
   let kSyscallStack: usize = pmmAllocPage();
   let cpu0PerCpu: usize = alloc(64);
   store<i64>(cpu0PerCpu + 0, (kSyscallStack + 4096) as i64);
-  store<i64>(cpu0PerCpu + 8, 0 as i64);
+  store<i64>(cpu0PerCpu + 8, 0i64);
   perCpuInstallGs(0);
   wrmsr(IA32_KERNEL_GS_BASE, cpu0PerCpu as i64);
   x86InitSyscallMsrs(fnAddr(posixSyscall));
@@ -383,7 +383,7 @@ export fn main(): i32 {
   intTrigger(0x21);
   writeCr3(kPml4 as i64);
 
-  if (gUserExitVal != (77 as i64)) return 12;
+  if (gUserExitVal != (77i64)) return 12;
   if (load<i32>(userDataPhys + 0x1C0) != 12) return 13;
   if (load<i32>(userDataPhys + 0x1C4) != 8) return 14;
   if (load<i32>(userDataPhys + 0x1C8) != 1) return 15;

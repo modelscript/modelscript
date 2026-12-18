@@ -22,9 +22,9 @@ export struct WritebackBatch {
 }
 
 export function writebackBatchNew(initCap: i32): usize {
-  let cap: i32 = initCap > 8 ? initCap : 16;
+  let cap: i32 = initCap if initCap > 8 else 16;
   let p: usize = alloc(sizeof(WritebackBatch));
-  let b: WritebackBatch = changetype<WritebackBatch>(p);
+  let b: WritebackBatch = p as WritebackBatch;
   b.editsPtr = alloc(cap * sizeof(WritebackEdit));
   b.count = 0;
   b.cap = cap;
@@ -39,7 +39,7 @@ export function writebackAddEdit(
   textLen: i32
 ): i32 {
   if (batchPtr == 0) return -1;
-  let b: WritebackBatch = changetype<WritebackBatch>(batchPtr);
+  let b: WritebackBatch = batchPtr as WritebackBatch;
   if (b.count >= b.cap) {
     let nc: i32 = b.cap * 2;
     let nb: usize = alloc(nc * sizeof(WritebackEdit));
@@ -51,7 +51,7 @@ export function writebackAddEdit(
     b.cap = nc;
   }
   let idx: i32 = b.count;
-  let e: WritebackEdit = changetype<WritebackEdit>(b.editsPtr + ((idx * sizeof(WritebackEdit)) as usize));
+  let e: WritebackEdit = (b.editsPtr + ((idx * sizeof(WritebackEdit)) as usize)) as WritebackEdit;
   e.startOffset = startOffset;
   e.endOffset = endOffset;
   e.textPtr = textPtr;
@@ -68,7 +68,7 @@ export function writebackApplyEdits(srcPtr: usize, srcLen: i32, batchPtr: usize,
     bufBytes(outBuf, srcPtr as ptr<u8>, srcLen);
     return bufLen(outBuf);
   }
-  let b: WritebackBatch = changetype<WritebackBatch>(batchPtr);
+  let b: WritebackBatch = batchPtr as WritebackBatch;
   if (b.count <= 0) {
     bufBytes(outBuf, srcPtr as ptr<u8>, srcLen);
     return bufLen(outBuf);
@@ -79,11 +79,11 @@ export function writebackApplyEdits(srcPtr: usize, srcLen: i32, batchPtr: usize,
   for (let i: i32 = 0; i < b.count; i++) order[i] = i;
   for (let i: i32 = 1; i < b.count; i++) {
     let keyIdx: i32 = order[i];
-    let keyStart: i32 = changetype<WritebackEdit>(b.editsPtr + ((keyIdx * sizeof(WritebackEdit)) as usize)).startOffset;
+    let keyStart: i32 = ((b.editsPtr + ((keyIdx * sizeof(WritebackEdit)) as usize)) as WritebackEdit).startOffset;
     let j: i32 = i - 1;
     while (j >= 0) {
       let curIdx: i32 = order[j];
-      let curStart: i32 = changetype<WritebackEdit>(b.editsPtr + ((curIdx * sizeof(WritebackEdit)) as usize)).startOffset;
+      let curStart: i32 = ((b.editsPtr + ((curIdx * sizeof(WritebackEdit)) as usize)) as WritebackEdit).startOffset;
       if (curStart <= keyStart) break;
       order[j + 1] = curIdx;
       j -= 1;
@@ -93,9 +93,9 @@ export function writebackApplyEdits(srcPtr: usize, srcLen: i32, batchPtr: usize,
 
   let cursor: i32 = 0;
   for (let i: i32 = 0; i < b.count; i++) {
-    let e: WritebackEdit = changetype<WritebackEdit>(b.editsPtr + ((order[i] * sizeof(WritebackEdit)) as usize));
-    let s: i32 = e.startOffset < 0 ? 0 : (e.startOffset > srcLen ? srcLen : e.startOffset);
-    let end: i32 = e.endOffset < s ? s : (e.endOffset > srcLen ? srcLen : e.endOffset);
+    let e: WritebackEdit = (b.editsPtr + ((order[i] * sizeof(WritebackEdit)) as usize)) as WritebackEdit;
+    let s: i32 = 0 if e.startOffset < 0 else (srcLen if e.startOffset > srcLen else e.startOffset);
+    let end: i32 = s if e.endOffset < s else (srcLen if e.endOffset > srcLen else e.endOffset);
     if (s > cursor) {
       bufBytes(outBuf, (srcPtr + (cursor as usize)) as ptr<u8>, s - cursor);
     }
@@ -159,7 +159,7 @@ export struct SectionSchemaDef {
 
 export function sectionSchemaNew(namePtr: usize, nameLen: i32, kind: i32, affectsTopology: i32): usize {
   let p: usize = alloc(sizeof(SectionSchemaDef));
-  let s: SectionSchemaDef = changetype<SectionSchemaDef>(p);
+  let s: SectionSchemaDef = p as SectionSchemaDef;
   s.namePtr = namePtr;
   s.nameLen = nameLen;
   s.kind = kind;
@@ -179,7 +179,7 @@ export function sectionSchemaAddField(
   affectsTopology: i32
 ): i32 {
   if (schemaPtr == 0) return -1;
-  let s: SectionSchemaDef = changetype<SectionSchemaDef>(schemaPtr);
+  let s: SectionSchemaDef = schemaPtr as SectionSchemaDef;
   if (s.fieldCount >= s.fieldCap) {
     let nc: i32 = s.fieldCap * 2;
     let nf: usize = alloc(nc * sizeof(SectionFieldDef));
@@ -189,7 +189,7 @@ export function sectionSchemaAddField(
     s.fieldCap = nc;
   }
   let idx: i32 = s.fieldCount;
-  let f: SectionFieldDef = changetype<SectionFieldDef>(s.fieldsPtr + ((idx * sizeof(SectionFieldDef)) as usize));
+  let f: SectionFieldDef = (s.fieldsPtr + ((idx * sizeof(SectionFieldDef)) as usize)) as SectionFieldDef;
   f.namePtr = namePtr;
   f.nameLen = nameLen;
   f.fieldType = fieldType;
@@ -230,21 +230,21 @@ function emitTabColTypeName(b: usize, colType: i32): void {
 // Emit TabularSheet JSON descriptor from a SectionSchemaDef.
 export function sectionSchemaEmitTabularJson(schemaPtr: usize, outBuf: usize): i32 {
   if (schemaPtr == 0 || outBuf == 0) return 0;
-  let s: SectionSchemaDef = changetype<SectionSchemaDef>(schemaPtr);
+  let s: SectionSchemaDef = schemaPtr as SectionSchemaDef;
   bufStr(outBuf, "{\"id\":");
   bufJsonStr(outBuf, s.namePtr, s.nameLen);
   bufStr(outBuf, ",\"affectsTopology\":");
-  bufStr(outBuf, s.affectsTopology != 0 ? "true" : "false");
+  bufStr(outBuf, "true" if s.affectsTopology != 0 else "false");
   bufStr(outBuf, ",\"columns\":[");
   for (let i: i32 = 0; i < s.fieldCount; i++) {
     if (i > 0) bufByte(outBuf, 44);
-    let f: SectionFieldDef = changetype<SectionFieldDef>(s.fieldsPtr + ((i * sizeof(SectionFieldDef)) as usize));
+    let f: SectionFieldDef = (s.fieldsPtr + ((i * sizeof(SectionFieldDef)) as usize)) as SectionFieldDef;
     bufStr(outBuf, "{\"key\":");
     bufJsonStr(outBuf, f.namePtr, f.nameLen);
     bufStr(outBuf, ",\"type\":");
     emitTabColTypeName(outBuf, sectionFieldToTabularType(f.fieldType));
     bufStr(outBuf, ",\"optional\":");
-    bufStr(outBuf, f.optional != 0 ? "true" : "false");
+    bufStr(outBuf, "true" if f.optional != 0 else "false");
     bufByte(outBuf, 125);
   }
   bufStr(outBuf, "]}");
@@ -309,7 +309,7 @@ export struct DiagramConfig {
 
 export function diagramConfigNew(placementSchema: i32, autoLayout: i32, invertY: i32): usize {
   let p: usize = alloc(sizeof(DiagramConfig));
-  let d: DiagramConfig = changetype<DiagramConfig>(p);
+  let d: DiagramConfig = p as DiagramConfig;
   d.placementSchema = placementSchema;
   d.autoLayout = autoLayout;
   d.invertY = invertY;
@@ -336,7 +336,7 @@ export function diagramAddNodeSpec(
   defaultH: i32
 ): i32 {
   if (cfgPtr == 0) return -1;
-  let d: DiagramConfig = changetype<DiagramConfig>(cfgPtr);
+  let d: DiagramConfig = cfgPtr as DiagramConfig;
   if (d.nodeCount >= d.nodeCap) {
     let nc: i32 = d.nodeCap * 2;
     let np: usize = alloc(nc * sizeof(DiagramNodeSpec));
@@ -346,7 +346,7 @@ export function diagramAddNodeSpec(
     d.nodeCap = nc;
   }
   let idx: i32 = d.nodeCount;
-  let n: DiagramNodeSpec = changetype<DiagramNodeSpec>(d.nodesPtr + ((idx * sizeof(DiagramNodeSpec)) as usize));
+  let n: DiagramNodeSpec = (d.nodesPtr + ((idx * sizeof(DiagramNodeSpec)) as usize)) as DiagramNodeSpec;
   n.kindPtr = kindPtr;
   n.kindLen = kindLen;
   n.shapePtr = shapePtr;
@@ -370,7 +370,7 @@ export function diagramAddEdgeSpec(
   strokeLen: i32
 ): i32 {
   if (cfgPtr == 0) return -1;
-  let d: DiagramConfig = changetype<DiagramConfig>(cfgPtr);
+  let d: DiagramConfig = cfgPtr as DiagramConfig;
   if (d.edgeCount >= d.edgeCap) {
     let nc: i32 = d.edgeCap * 2;
     let np: usize = alloc(nc * sizeof(DiagramEdgeSpec));
@@ -380,7 +380,7 @@ export function diagramAddEdgeSpec(
     d.edgeCap = nc;
   }
   let idx: i32 = d.edgeCount;
-  let e: DiagramEdgeSpec = changetype<DiagramEdgeSpec>(d.edgesPtr + ((idx * sizeof(DiagramEdgeSpec)) as usize));
+  let e: DiagramEdgeSpec = (d.edgesPtr + ((idx * sizeof(DiagramEdgeSpec)) as usize)) as DiagramEdgeSpec;
   e.kindPtr = kindPtr;
   e.kindLen = kindLen;
   e.router = router;
@@ -392,17 +392,17 @@ export function diagramAddEdgeSpec(
 
 export function diagramConfigEmitJson(cfgPtr: usize, outBuf: usize): i32 {
   if (cfgPtr == 0 || outBuf == 0) return 0;
-  let d: DiagramConfig = changetype<DiagramConfig>(cfgPtr);
+  let d: DiagramConfig = cfgPtr as DiagramConfig;
   bufStr(outBuf, "{\"schema\":");
   bufI32(outBuf, d.placementSchema);
   bufStr(outBuf, ",\"autoLayout\":");
   bufI32(outBuf, d.autoLayout);
   bufStr(outBuf, ",\"invertY\":");
-  bufStr(outBuf, d.invertY != 0 ? "true" : "false");
+  bufStr(outBuf, "true" if d.invertY != 0 else "false");
   bufStr(outBuf, ",\"nodes\":[");
   for (let i: i32 = 0; i < d.nodeCount; i++) {
     if (i > 0) bufByte(outBuf, 44);
-    let n: DiagramNodeSpec = changetype<DiagramNodeSpec>(d.nodesPtr + ((i * sizeof(DiagramNodeSpec)) as usize));
+    let n: DiagramNodeSpec = (d.nodesPtr + ((i * sizeof(DiagramNodeSpec)) as usize)) as DiagramNodeSpec;
     bufStr(outBuf, "{\"kind\":");
     bufJsonStr(outBuf, n.kindPtr, n.kindLen);
     bufStr(outBuf, ",\"shape\":");
@@ -416,7 +416,7 @@ export function diagramConfigEmitJson(cfgPtr: usize, outBuf: usize): i32 {
   bufStr(outBuf, "],\"edges\":[");
   for (let i: i32 = 0; i < d.edgeCount; i++) {
     if (i > 0) bufByte(outBuf, 44);
-    let e: DiagramEdgeSpec = changetype<DiagramEdgeSpec>(d.edgesPtr + ((i * sizeof(DiagramEdgeSpec)) as usize));
+    let e: DiagramEdgeSpec = (d.edgesPtr + ((i * sizeof(DiagramEdgeSpec)) as usize)) as DiagramEdgeSpec;
     bufStr(outBuf, "{\"kind\":");
     bufJsonStr(outBuf, e.kindPtr, e.kindLen);
     bufStr(outBuf, ",\"router\":");
@@ -477,7 +477,7 @@ export struct ContainerEntryMeta {
 
 export function uiPanelEmitJson(pPtr: usize, outBuf: usize): i32 {
   if (pPtr == 0 || outBuf == 0) return 0;
-  let p: UiPanelDecl = changetype<UiPanelDecl>(pPtr);
+  let p: UiPanelDecl = pPtr as UiPanelDecl;
   bufStr(outBuf, "{\"id\":");
   bufJsonStr(outBuf, p.idPtr, p.idLen);
   bufStr(outBuf, ",\"title\":");

@@ -20,9 +20,9 @@ export struct CodecSchema {
 }
 
 export function codecNewSchema(cap: i32): usize {
-  let c: i32 = cap > 0 ? cap : 64;
+  let c: i32 = cap if cap > 0 else 64;
   let sp: usize = stdAlloc(sizeof(CodecSchema));
-  let s: CodecSchema = changetype<CodecSchema>(sp);
+  let s: CodecSchema = (sp as CodecSchema);
   s.cap = c;
   s.count = 0;
   s.totalBytes = 0;
@@ -32,13 +32,13 @@ export function codecNewSchema(cap: i32): usize {
 
 export function codecAddField(schemaPtr: usize, kind: i32): i32 {
   if (schemaPtr == 0) return -1;
-  let s: CodecSchema = changetype<CodecSchema>(schemaPtr);
+  let s: CodecSchema = (schemaPtr as CodecSchema);
   if (s.count >= s.cap) return -1;
   let sz: i32 = 1;
   if (kind == CODEC_I32_LE) sz = 4;
   else if (kind == CODEC_F64_LE) sz = 8;
   let idx: i32 = s.count;
-  let f: CodecField = changetype<CodecField>(s.fieldsPtr + ((idx * sizeof(CodecField)) as usize));
+  let f: CodecField = ((s.fieldsPtr + ((idx * sizeof(CodecField)) as usize)) as CodecField);
   f.kind = kind;
   f.offset = s.totalBytes;
   f.size = sz;
@@ -48,14 +48,14 @@ export function codecAddField(schemaPtr: usize, kind: i32): i32 {
 }
 
 export function codecTotalBytes(schemaPtr: usize): i32 {
-  return schemaPtr != 0 ? changetype<CodecSchema>(schemaPtr).totalBytes : 0;
+  return (schemaPtr as CodecSchema).totalBytes if schemaPtr != 0 else 0;
 }
 
 export function codecFieldOffset(schemaPtr: usize, idx: i32): i32 {
   if (schemaPtr == 0) return -1;
-  let s: CodecSchema = changetype<CodecSchema>(schemaPtr);
+  let s: CodecSchema = (schemaPtr as CodecSchema);
   if (idx < 0 || idx >= s.count) return -1;
-  return changetype<CodecField>(s.fieldsPtr + ((idx * sizeof(CodecField)) as usize)).offset;
+  return ((s.fieldsPtr + ((idx * sizeof(CodecField)) as usize)) as CodecField).offset;
 }
 
 export function codecWriteU8(schemaPtr: usize, bufPtr: usize, idx: i32, val: i32): void {

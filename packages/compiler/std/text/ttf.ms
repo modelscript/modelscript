@@ -91,7 +91,7 @@ export function beI32(p: usize): i32 {
 
 export function ttfFindTable(fontPtr: usize, tag: i32): i32 {
   if (fontPtr == 0) return -1;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.data == 0 || f.sfntOff < 0) return -1;
   if (f.isWoff != 0) {
     if (f.len < 44) return -1;
@@ -126,7 +126,7 @@ export function ttfFindTable(fontPtr: usize, tag: i32): i32 {
 
 export function ttfFindTableLen(fontPtr: usize, tag: i32): i32 {
   if (fontPtr == 0) return -1;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.data == 0 || f.sfntOff < 0 || f.isWoff != 0) return -1;
   if (f.sfntOff + 12 > f.len) return -1;
   let sfnt: usize = f.data + (f.sfntOff as usize);
@@ -154,7 +154,7 @@ export function ttfInitCollection(fontPtr: usize, data: usize, len: i32, faceIdx
   } else if (faceIdx != 0) {
     return -1;
   }
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   f.data = data;
   f.len = len;
   f.sfntOff = sfntOff;
@@ -274,7 +274,7 @@ export function ttfInitWoff(
     writeBeU32(sRec + 8, outOff);
     writeBeU32(sRec + 12, origLen);
     let pad: i32 = (4 - (origLen & 3)) & 3;
-    for (let p: i32 = 0; p < pad; p++) store<u8>(outSfntBuf + ((outOff + origLen + p) as usize), 0 as u8);
+    for (let p: i32 = 0; p < pad; p++) store<u8>(outSfntBuf + ((outOff + origLen + p) as usize), 0u8);
     outOff += origLen + pad;
   }
   return ttfInit(fontPtr, outSfntBuf, outOff);
@@ -425,7 +425,7 @@ function woff2ReconstructGlyfLoca(
 
   let gOut: i32 = 0;
   for (let g: i32 = 0; g < numGlyphs; g++) {
-    let locaOff: usize = outLoca + ((indexFormat == 0 ? g * 2 : g * 4) as usize);
+    let locaOff: usize = outLoca + ((g * 2 if indexFormat == 0 else g * 4) as usize);
     if (indexFormat == 0) writeBeU16(locaOff, gOut >> 1);
     else writeBeU32(locaOff, gOut);
 
@@ -446,7 +446,7 @@ function woff2ReconstructGlyfLoca(
       let fp: i32 = load<i32>(flagPos);
       let fl: i32 = load<u8>(flagPtr + (fp as usize)) as i32;
       store<i32>(flagPos, fp + 1);
-      let onC: i32 = (fl & 0x80) == 0 ? 1 : 0;
+      let onC: i32 = 1 if (fl & 0x80) == 0 else 0;
       let idx: i32 = fl & 0x7F;
       let dx: i32 = 0; let dy: i32 = 0;
       let gp: i32 = load<i32>(glyphPos);
@@ -454,18 +454,18 @@ function woff2ReconstructGlyfLoca(
       if (idx < 10) {
         let b0: i32 = load<u8>(glyphPtr + (gp as usize)) as i32; gp += 1;
         let mag: i32 = ((idx >> 1) << 8) + b0;
-        dy = (idx & 1) != 0 ? mag : -mag;
+        dy = mag if (idx & 1) != 0 else -mag;
       } else if (idx < 20) {
         let b0: i32 = load<u8>(glyphPtr + (gp as usize)) as i32; gp += 1;
         let mag: i32 = (((idx - 10) >> 1) << 8) + b0;
-        dx = ((idx - 10) & 1) != 0 ? mag : -mag;
+        dx = mag if ((idx - 10) & 1) != 0 else -mag;
       } else if (idx < 84) {
         let b0: i32 = load<u8>(glyphPtr + (gp as usize)) as i32; gp += 1;
         let bidx: i32 = idx - 20;
         let xMag: i32 = 1 + (((bidx >> 4) & 3) << 4) + (b0 >> 4);
         let yMag: i32 = 1 + (((bidx >> 2) & 3) << 4) + (b0 & 15);
-        dx = (bidx & 1) != 0 ? xMag : -xMag;
-        dy = (bidx & 2) != 0 ? yMag : -yMag;
+        dx = xMag if (bidx & 1) != 0 else -xMag;
+        dy = yMag if (bidx & 2) != 0 else -yMag;
       } else if (idx < 120) {
         let b0: i32 = load<u8>(glyphPtr + (gp as usize)) as i32;
         let b1: i32 = load<u8>(glyphPtr + ((gp + 1) as usize)) as i32;
@@ -473,8 +473,8 @@ function woff2ReconstructGlyfLoca(
         let bidx: i32 = idx - 84;
         let xMag: i32 = 1 + ((bidx / 12) << 8) + b0;
         let yMag: i32 = 1 + (((bidx % 12) >> 2) << 8) + b1;
-        dx = (bidx & 1) != 0 ? xMag : -xMag;
-        dy = (bidx & 2) != 0 ? yMag : -yMag;
+        dx = xMag if (bidx & 1) != 0 else -xMag;
+        dy = yMag if (bidx & 2) != 0 else -yMag;
       } else if (idx < 124) {
         let b0: i32 = load<u8>(glyphPtr + (gp as usize)) as i32;
         let b1: i32 = load<u8>(glyphPtr + ((gp + 1) as usize)) as i32;
@@ -482,14 +482,14 @@ function woff2ReconstructGlyfLoca(
         gp += 3;
         let xMag: i32 = (b0 << 4) | (b1 >> 4);
         let yMag: i32 = ((b1 & 15) << 8) | b2;
-        dx = (idx & 1) != 0 ? xMag : -xMag;
-        dy = (idx & 2) != 0 ? yMag : -yMag;
+        dx = xMag if (idx & 1) != 0 else -xMag;
+        dy = yMag if (idx & 2) != 0 else -yMag;
       } else {
         let xMag: i32 = ((load<u8>(glyphPtr + (gp as usize)) as i32) << 8) | (load<u8>(glyphPtr + ((gp + 1) as usize)) as i32);
         let yMag: i32 = ((load<u8>(glyphPtr + ((gp + 2) as usize)) as i32) << 8) | (load<u8>(glyphPtr + ((gp + 3) as usize)) as i32);
         gp += 4;
-        dx = (idx & 1) != 0 ? xMag : -xMag;
-        dy = (idx & 2) != 0 ? yMag : -yMag;
+        dx = xMag if (idx & 1) != 0 else -xMag;
+        dy = yMag if (idx & 2) != 0 else -yMag;
       }
       store<i32>(glyphPos, gp);
       curX += dx; curY += dy;
@@ -532,13 +532,13 @@ function woff2ReconstructGlyfLoca(
       writeBeU16(dst + (w as usize), load<i32>(ptsYBuf + ((p * 4) as usize)));
       w += 2;
     }
-    if ((w & 1) != 0) { store<u8>(dst + (w as usize), 0 as u8); w += 1; }
+    if ((w & 1) != 0) { store<u8>(dst + (w as usize), 0u8); w += 1; }
     gOut += w;
   }
-  let endLocaOff: usize = outLoca + ((indexFormat == 0 ? numGlyphs * 2 : numGlyphs * 4) as usize);
+  let endLocaOff: usize = outLoca + ((numGlyphs * 2 if indexFormat == 0 else numGlyphs * 4) as usize);
   if (indexFormat == 0) writeBeU16(endLocaOff, gOut >> 1);
   else writeBeU32(endLocaOff, gOut);
-  store<i32>(outLocaLenPtr, (numGlyphs + 1) * (indexFormat == 0 ? 2 : 4));
+  store<i32>(outLocaLenPtr, (numGlyphs + 1) * (2 if indexFormat == 0 else 4));
   return gOut;
 }
 
@@ -658,7 +658,7 @@ export function ttfInitWoff2(
     writeBeU32(sRec + 8, outOff);
     writeBeU32(sRec + 12, origLen);
     let pad: i32 = (4 - (streamLen & 3)) & 3;
-    for (let p: i32 = 0; p < pad; p++) store<u8>(outSfntBuf + ((outOff + streamLen + p) as usize), 0 as u8);
+    for (let p: i32 = 0; p < pad; p++) store<u8>(outSfntBuf + ((outOff + streamLen + p) as usize), 0u8);
     srcOff += streamLen;
     outOff += streamLen + pad;
   }
@@ -676,7 +676,7 @@ export function ttfInitWoff2(
     );
     if (gWritten < 0) return -7;
     let gPad: i32 = (4 - (gWritten & 3)) & 3;
-    for (let p: i32 = 0; p < gPad; p++) store<u8>(outSfntBuf + ((glyfOff + gWritten + p) as usize), 0 as u8);
+    for (let p: i32 = 0; p < gPad; p++) store<u8>(outSfntBuf + ((glyfOff + gWritten + p) as usize), 0u8);
     let gRec: usize = outSfntBuf + ((12 + glyfRecIdx * 16) as usize);
     writeBeU32(gRec + 0, TTF_TAG_GLYF);
     writeBeU32(gRec + 4, 0);
@@ -703,16 +703,16 @@ export function ttfInitWoff2(
     // WOFF2 Section 5.2 Transformed hmtx reconstruction
     let numG: i32 = beU16(outSfntBuf + ((maxpOff + 4) as usize));
     let numHM: i32 = beU16(outSfntBuf + ((hheaOff + 34) as usize));
-    let idxFmt: i32 = (headOff >= 0) ? beI16(outSfntBuf + ((headOff + 50) as usize)) : 0;
-    let glyfBase: usize = (glyfRecIdx >= 0) ? (outSfntBuf + (beU32(outSfntBuf + ((12 + glyfRecIdx * 16 + 8) as usize)) as usize)) : 0;
-    let locaBase: usize = (locaRecIdx >= 0) ? (outSfntBuf + (beU32(outSfntBuf + ((12 + locaRecIdx * 16 + 8) as usize)) as usize)) : 0;
+    let idxFmt: i32 = beI16(outSfntBuf + ((headOff + 50) as usize)) if (headOff >= 0) else 0;
+    let glyfBase: usize = (outSfntBuf + (beU32(outSfntBuf + ((12 + glyfRecIdx * 16 + 8) as usize)) as usize)) if (glyfRecIdx >= 0) else 0;
+    let locaBase: usize = (outSfntBuf + (beU32(outSfntBuf + ((12 + locaRecIdx * 16 + 8) as usize)) as usize)) if (locaRecIdx >= 0) else 0;
     let hmtxFlags: i32 = load<u8>(xhmtxSrc) as i32;
     let hasPropLsb: bool = (hmtxFlags & 1) == 0;
     let hasMonoLsb: bool = (hmtxFlags & 2) == 0;
     let advPtr: usize = xhmtxSrc + 1;
     let propLsbPtr: usize = advPtr + ((numHM * 2) as usize);
-    let monoLsbPtr: usize = propLsbPtr + (hasPropLsb ? ((numHM * 2) as usize) : 0);
-    let hmtxNeed: i32 = numHM * 4 + (numG > numHM ? (numG - numHM) * 2 : 0);
+    let monoLsbPtr: usize = propLsbPtr + (((numHM * 2) as usize) if hasPropLsb else 0);
+    let hmtxNeed: i32 = numHM * 4 + ((numG - numHM) * 2 if numG > numHM else 0);
     if (outOff + hmtxNeed <= outSfntCap) {
       let dstH: usize = outSfntBuf + (outOff as usize);
       for (let g: i32 = 0; g < numG; g++) {
@@ -722,8 +722,8 @@ export function ttfInitWoff2(
         } else if (g >= numHM && hasMonoLsb) {
           lsbVal = beI16(monoLsbPtr + (((g - numHM) * 2) as usize));
         } else if (glyfBase != 0 && locaBase != 0) {
-          let g0: i32 = (idxFmt != 0) ? beU32(locaBase + ((g * 4) as usize)) : (beU16(locaBase + ((g * 2) as usize)) * 2);
-          let g1: i32 = (idxFmt != 0) ? beU32(locaBase + (((g + 1) * 4) as usize)) : (beU16(locaBase + (((g + 1) * 2) as usize)) * 2);
+          let g0: i32 = beU32(locaBase + ((g * 4) as usize)) if (idxFmt != 0) else (beU16(locaBase + ((g * 2) as usize)) * 2);
+          let g1: i32 = beU32(locaBase + (((g + 1) * 4) as usize)) if (idxFmt != 0) else (beU16(locaBase + (((g + 1) * 2) as usize)) * 2);
           if (g1 > g0) lsbVal = beI16(glyfBase + ((g0 + 2) as usize));
         }
         if (g < numHM) {
@@ -740,7 +740,7 @@ export function ttfInitWoff2(
       writeBeU32(hRec + 8, outOff);
       writeBeU32(hRec + 12, hmtxNeed);
       let hPad: i32 = (4 - (hmtxNeed & 3)) & 3;
-      for (let p: i32 = 0; p < hPad; p++) store<u8>(outSfntBuf + ((outOff + hmtxNeed + p) as usize), 0 as u8);
+      for (let p: i32 = 0; p < hPad; p++) store<u8>(outSfntBuf + ((outOff + hmtxNeed + p) as usize), 0u8);
       outOff += hmtxNeed + hPad;
     }
   }
@@ -777,7 +777,7 @@ function colrV1ReadColorStopArgb(
   stopIdx: i32,
   isVar: bool
 ): i32 {
-  let stride: i32 = isVar ? 10 : 6;
+  let stride: i32 = 10 if isVar else 6;
   let base: usize = cl + ((3 + stopIdx * stride) as usize);
   let palIdx: i32 = beU16(base + 2);
   let aF214: i32 = beI16(base + 4);
@@ -807,10 +807,10 @@ function colrV1Sin16(angF214: i32): i32 {
     neg = true;
   }
   let p: i64 = (a as i64) * ((16384 - a) as i64);
-  let num: i64 = (16 as i64) * p * (65536 as i64);
-  let den: i64 = (5 as i64) * (16384 as i64) * (16384 as i64) - (4 as i64) * p;
-  let res: i32 = (den > (0 as i64) ? (num / den) : (0 as i64)) as i32;
-  return neg ? -res : res;
+  let num: i64 = (16i64) * p * (65536i64);
+  let den: i64 = (5i64) * (16384i64) * (16384i64) - (4i64) * p;
+  let res: i32 = ((num / den) if den > (0i64) else (0i64)) as i32;
+  return -res if neg else res;
 }
 
 function colrV1Cos16(angF214: i32): i32 {
@@ -905,44 +905,44 @@ function colrV1EmitPaint(
   }
   if (fmt == 4 || fmt == 5 || fmt == 6 || fmt == 7 || fmt == 8 || fmt == 9) {
     let isVar: bool = (fmt == 5 || fmt == 7 || fmt == 9);
-    let baseFmt: i32 = (fmt == 5) ? 4 : ((fmt == 7) ? 6 : ((fmt == 9) ? 8 : fmt));
+    let baseFmt: i32 = 4 if (fmt == 5) else (6 if (fmt == 7) else (8 if (fmt == 9) else fmt));
     let clOff: i32 = ((load<u8>(p + 1) as i32) << 16) | ((load<u8>(p + 2) as i32) << 8) | (load<u8>(p + 3) as i32);
     let cl: usize = p + (clOff as usize);
-    let extend: i32 = load<u8>(cl + 0) as i32;
+    let extendMode: i32 = load<u8>(cl + 0) as i32;
     let nStops: i32 = beU16(cl + 1);
-    let stride: i32 = isVar ? 10 : 6;
+    let stride: i32 = 10 if isVar else 6;
     if (nStops > 0 && curGid >= 0 && curIdx < maxLayers) {
       let rgb0: i32 = colrV1ReadColorStop(cpal, colorsOff, cl, 0, stride);
-      let rgb1: i32 = (nStops >= 2) ? colrV1ReadColorStop(cpal, colorsOff, cl, nStops - 1, stride) : rgb0;
+      let rgb1: i32 = colrV1ReadColorStop(cpal, colorsOff, cl, nStops - 1, stride) if (nStops >= 2) else rgb0;
       if (outLayers != 0) {
         let dst: usize = outLayers + ((curIdx * 12) as usize);
         store<i32>(dst + 0, curGid); store<i32>(dst + 4, rgb0); store<i32>(dst + 8, 255);
       }
-      let vBase: i32 = isVar ? beU32(p + ((baseFmt == 8) ? 12 : 16)) : -1;
-      let rawX0: i32 = beI16(p + 4) + (isVar ? colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 0) : 0);
-      let rawY0: i32 = beI16(p + 6) + (isVar ? colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 1) : 0);
+      let vBase: i32 = beU32(p + (12 if (baseFmt == 8) else 16)) if isVar else -1;
+      let rawX0: i32 = beI16(p + 4) + (colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 0) if isVar else 0);
+      let rawY0: i32 = beI16(p + 6) + (colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 1) if isVar else 0);
       let tx0: i32 = (((mXX as i64) * (rawX0 as i64) + (mXY as i64) * (rawY0 as i64) + (mDX as i64)) >> 16) as i32;
       let ty0: i32 = (((mYX as i64) * (rawX0 as i64) + (mYY as i64) * (rawY0 as i64) + (mDY as i64)) >> 16) as i32;
       let tx1: i32 = 0; let ty1: i32 = 0; let tr0: i32 = 0; let tr1: i32 = 0;
       if (baseFmt == 4) {
-        let rawX1: i32 = beI16(p + 8) + (isVar ? colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 2) : 0);
-        let rawY1: i32 = beI16(p + 10) + (isVar ? colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 3) : 0);
+        let rawX1: i32 = beI16(p + 8) + (colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 2) if isVar else 0);
+        let rawY1: i32 = beI16(p + 10) + (colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 3) if isVar else 0);
         tx1 = (((mXX as i64) * (rawX1 as i64) + (mXY as i64) * (rawY1 as i64) + (mDX as i64)) >> 16) as i32;
         ty1 = (((mYX as i64) * (rawX1 as i64) + (mYY as i64) * (rawY1 as i64) + (mDY as i64)) >> 16) as i32;
       } else if (baseFmt == 6) {
-        let rawR0: i32 = beU16(p + 8) + (isVar ? colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 2) : 0);
-        let rawX1: i32 = beI16(p + 10) + (isVar ? colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 3) : 0);
-        let rawY1: i32 = beI16(p + 12) + (isVar ? colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 4) : 0);
-        let rawR1: i32 = beU16(p + 14) + (isVar ? colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 5) : 0);
+        let rawR0: i32 = beU16(p + 8) + (colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 2) if isVar else 0);
+        let rawX1: i32 = beI16(p + 10) + (colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 3) if isVar else 0);
+        let rawY1: i32 = beI16(p + 12) + (colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 4) if isVar else 0);
+        let rawR1: i32 = beU16(p + 14) + (colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 5) if isVar else 0);
         tx1 = (((mXX as i64) * (rawX1 as i64) + (mXY as i64) * (rawY1 as i64) + (mDX as i64)) >> 16) as i32;
         ty1 = (((mYX as i64) * (rawX1 as i64) + (mYY as i64) * (rawY1 as i64) + (mDY as i64)) >> 16) as i32;
-        let avgScale: i64 = (((mXX < 0 ? -mXX : mXX) + (mYY < 0 ? -mYY : mYY)) >> 1) as i64;
+        let avgScale: i64 = (((-mXX if mXX < 0 else mXX) + (-mYY if mYY < 0 else mYY)) >> 1) as i64;
         tr0 = (((rawR0 as i64) * avgScale) >> 16) as i32;
         tr1 = (((rawR1 as i64) * avgScale) >> 16) as i32;
       } else {
         // PaintSweepGradient: x1 = startAngle (F2DOT14 * 180 deg), y1 = endAngle (F2DOT14 * 180 deg)
-        tx1 = beI16(p + 8) + (isVar ? colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 2) : 0);
-        ty1 = beI16(p + 10) + (isVar ? colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 3) : 0);
+        tx1 = beI16(p + 8) + (colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 2) if isVar else 0);
+        ty1 = beI16(p + 10) + (colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 3) if isVar else 0);
       }
       if (outRich != 0) {
         let rDst: usize = outRich + ((curIdx * 40) as usize);
@@ -954,12 +954,12 @@ function colrV1EmitPaint(
       }
       if (outRichEx != 0) {
         let eDst: usize = outRichEx + ((curIdx * 136) as usize);
-        let cnt: i32 = nStops < 8 ? nStops : 8;
+        let cnt: i32 = nStops if nStops < 8 else 8;
         store<i32>(eDst + 0, curGid); store<i32>(eDst + 4, baseFmt);
         store<i32>(eDst + 8, tx0); store<i32>(eDst + 12, ty0);
         store<i32>(eDst + 16, tx1); store<i32>(eDst + 20, ty1);
         store<i32>(eDst + 24, tr0); store<i32>(eDst + 28, tr1);
-        store<i32>(eDst + 32, compMode); store<i32>(eDst + 36, extend);
+        store<i32>(eDst + 32, compMode); store<i32>(eDst + 36, extendMode);
         store<i32>(eDst + 40, cnt);
         store<i32>(eDst + 44, mXX); store<i32>(eDst + 48, mYX);
         store<i32>(eDst + 52, mXY); store<i32>(eDst + 56, mYY);
@@ -1025,11 +1025,11 @@ function colrV1EmitPaint(
     let subOff: i32 = ((load<u8>(p + 1) as i32) << 16) | ((load<u8>(p + 2) as i32) << 8) | (load<u8>(p + 3) as i32);
     let isVar: bool = (fmt & 1) != 0;
     let sxRaw: i32 = beI16(p + 4);
-    let syRaw: i32 = (fmt >= 20) ? sxRaw : beI16(p + 6);
-    let cxRaw: i32 = (fmt == 18 || fmt == 19) ? beI16(p + 8) : ((fmt == 22 || fmt == 23) ? beI16(p + 6) : 0);
-    let cyRaw: i32 = (fmt == 18 || fmt == 19) ? beI16(p + 10) : ((fmt == 22 || fmt == 23) ? beI16(p + 8) : 0);
+    let syRaw: i32 = sxRaw if (fmt >= 20) else beI16(p + 6);
+    let cxRaw: i32 = beI16(p + 8) if (fmt == 18 || fmt == 19) else (beI16(p + 6) if (fmt == 22 || fmt == 23) else 0);
+    let cyRaw: i32 = beI16(p + 10) if (fmt == 18 || fmt == 19) else (beI16(p + 8) if (fmt == 22 || fmt == 23) else 0);
     if (isVar) {
-      let vOff: i32 = (fmt == 17) ? 8 : ((fmt == 19) ? 12 : ((fmt == 21) ? 6 : 10));
+      let vOff: i32 = 8 if (fmt == 17) else (12 if (fmt == 19) else (6 if (fmt == 21) else 10));
       let vBase: i32 = beU32(p + (vOff as usize));
       sxRaw += colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 0);
       if (fmt >= 20) {
@@ -1062,10 +1062,10 @@ function colrV1EmitPaint(
     let subOff: i32 = ((load<u8>(p + 1) as i32) << 16) | ((load<u8>(p + 2) as i32) << 8) | (load<u8>(p + 3) as i32);
     let isVar: bool = (fmt & 1) != 0;
     let ang: i32 = beI16(p + 4);
-    let cxRaw: i32 = (fmt >= 26) ? beI16(p + 6) : 0;
-    let cyRaw: i32 = (fmt >= 26) ? beI16(p + 8) : 0;
+    let cxRaw: i32 = beI16(p + 6) if (fmt >= 26) else 0;
+    let cyRaw: i32 = beI16(p + 8) if (fmt >= 26) else 0;
     if (isVar) {
-      let vBase: i32 = beU32(p + ((fmt == 27 ? 10 : 6) as usize));
+      let vBase: i32 = beU32(p + ((10 if fmt == 27 else 6) as usize));
       ang += colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 0);
       if (fmt == 27) {
         cxRaw += colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 1);
@@ -1091,10 +1091,10 @@ function colrV1EmitPaint(
     let isVar: bool = (fmt & 1) != 0;
     let xSkew: i32 = beI16(p + 4);
     let ySkew: i32 = beI16(p + 6);
-    let cxRaw: i32 = (fmt >= 30) ? beI16(p + 8) : 0;
-    let cyRaw: i32 = (fmt >= 30) ? beI16(p + 10) : 0;
+    let cxRaw: i32 = beI16(p + 8) if (fmt >= 30) else 0;
+    let cyRaw: i32 = beI16(p + 10) if (fmt >= 30) else 0;
     if (isVar) {
-      let vBase: i32 = beU32(p + ((fmt == 31 ? 12 : 8) as usize));
+      let vBase: i32 = beU32(p + ((12 if fmt == 31 else 8) as usize));
       xSkew += colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 0);
       ySkew += colrV1Delta(fontPtr, ivsPtr, varIdxMapPtr, vBase, 1);
       if (fmt == 31) {
@@ -1106,8 +1106,8 @@ function colrV1EmitPaint(
     let sinX: i32 = colrV1Sin16(xSkew);
     let cosY: i32 = colrV1Cos16(ySkew);
     let sinY: i32 = colrV1Sin16(ySkew);
-    let cxy: i32 = (cosX != 0) ? (((-(sinX as i64)) << 16) / (cosX as i64)) as i32 : 0;
-    let cyx: i32 = (cosY != 0) ? (((sinY as i64) << 16) / (cosY as i64)) as i32 : 0;
+    let cxy: i32 = (((-(sinX as i64)) << 16) / (cosX as i64)) as i32 if (cosX != 0) else 0;
+    let cyx: i32 = (((sinY as i64) << 16) / (cosY as i64)) as i32 if (cosY != 0) else 0;
     let cx: i32 = cxRaw << 16;
     let cy: i32 = cyRaw << 16;
     let cdx: i32 = -colrV1Mul16(cxy, cy);
@@ -1133,7 +1133,7 @@ function colrV1EmitPaint(
 
 function ttfLookupColrV1PaintOff(fontPtr: usize, glyphId: i32, outColr: usize, outCpal: usize, outColorsOff: usize, outLayerList: usize, outBglOff: usize): i32 {
   if (fontPtr == 0) return -1;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.colrOff < 0 || f.cpalOff < 0 || f.colrOff + 26 > f.len || f.cpalOff + 12 > f.len) return -1;
   let colr: usize = f.data + (f.colrOff as usize);
   if (beU16(colr) != 1) return -1;
@@ -1144,7 +1144,7 @@ function ttfLookupColrV1PaintOff(fontPtr: usize, glyphId: i32, outColr: usize, o
   if (baseGlyphListOff <= 0) return -1;
   let bgl: usize = colr + (baseGlyphListOff as usize);
   let nBaseV1: i32 = beU32(bgl);
-  let layerListPtr: usize = (layerListOff > 0) ? (colr + (layerListOff as usize)) : 0;
+  let layerListPtr: usize = (colr + (layerListOff as usize)) if (layerListOff > 0) else 0;
   let lo1: i32 = 0; let hi1: i32 = nBaseV1 - 1;
   while (lo1 <= hi1) {
     let mid1: i32 = (lo1 + hi1) >> 1;
@@ -1168,7 +1168,7 @@ function ttfLookupColrV1PaintOff(fontPtr: usize, glyphId: i32, outColr: usize, o
 // Lookup COLRv1 rich gradient/solid layers (40 bytes per layer: gid, fmt, x0, y0, x1, y1, r0, r1, rgb0, rgb1).
 export function ttfGetColrV1Layers(fontPtr: usize, glyphId: i32, outRich: usize, maxLayers: i32): i32 {
   if (fontPtr == 0 || outRich == 0 || maxLayers <= 0) return 0;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.colrOff < 0 || f.cpalOff < 0 || f.colrOff + 26 > f.len || f.cpalOff + 12 > f.len) return 0;
   let colr: usize = f.data + (f.colrOff as usize);
   if (beU16(colr) != 1) return 0;
@@ -1179,7 +1179,7 @@ export function ttfGetColrV1Layers(fontPtr: usize, glyphId: i32, outRich: usize,
   if (baseGlyphListOff <= 0) return 0;
   let bgl: usize = colr + (baseGlyphListOff as usize);
   let nBaseV1: i32 = beU32(bgl);
-  let layerListPtr: usize = (layerListOff > 0) ? (colr + (layerListOff as usize)) : 0;
+  let layerListPtr: usize = (colr + (layerListOff as usize)) if (layerListOff > 0) else 0;
   let varIdxMapPtr: usize = 0;
   let ivsPtr: usize = 0;
   if (f.colrOff + 34 <= f.len) {
@@ -1207,7 +1207,7 @@ export function ttfGetColrV1Layers(fontPtr: usize, glyphId: i32, outRich: usize,
 // PaintSweepGradient angles, composed 2x3 affine matrix, and PaintComposite mode.
 export function ttfGetColrV1LayersEx(fontPtr: usize, glyphId: i32, outRichEx: usize, maxLayers: i32): i32 {
   if (fontPtr == 0 || outRichEx == 0 || maxLayers <= 0) return 0;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.colrOff < 0 || f.cpalOff < 0 || f.colrOff + 26 > f.len || f.cpalOff + 12 > f.len) return 0;
   let colr: usize = f.data + (f.colrOff as usize);
   if (beU16(colr) != 1) return 0;
@@ -1218,7 +1218,7 @@ export function ttfGetColrV1LayersEx(fontPtr: usize, glyphId: i32, outRichEx: us
   if (baseGlyphListOff <= 0) return 0;
   let bgl: usize = colr + (baseGlyphListOff as usize);
   let nBaseV1: i32 = beU32(bgl);
-  let layerListPtr: usize = (layerListOff > 0) ? (colr + (layerListOff as usize)) : 0;
+  let layerListPtr: usize = (colr + (layerListOff as usize)) if (layerListOff > 0) else 0;
   let varIdxMapPtr: usize = 0;
   let ivsPtr: usize = 0;
   if (f.colrOff + 34 <= f.len) {
@@ -1247,7 +1247,7 @@ export function ttfGetColrV1LayersEx(fontPtr: usize, glyphId: i32, outRichEx: us
 // Returns number of color layers (0 if monochrome).
 export function ttfGetColorLayers(fontPtr: usize, glyphId: i32, outLayers: usize, maxLayers: i32): i32 {
   if (fontPtr == 0 || outLayers == 0 || maxLayers <= 0) return 0;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.colrOff < 0 || f.cpalOff < 0 || f.colrOff + 14 > f.len || f.cpalOff + 12 > f.len) return 0;
   let colr: usize = f.data + (f.colrOff as usize);
   let cpal: usize = f.data + (f.cpalOff as usize);
@@ -1259,7 +1259,7 @@ export function ttfGetColorLayers(fontPtr: usize, glyphId: i32, outLayers: usize
     if (baseGlyphListOff > 0) {
       let bgl: usize = colr + (baseGlyphListOff as usize);
       let nBaseV1: i32 = beU32(bgl);
-      let layerListPtr: usize = (layerListOff > 0) ? (colr + (layerListOff as usize)) : 0;
+      let layerListPtr: usize = (colr + (layerListOff as usize)) if (layerListOff > 0) else 0;
       let varIdxMapPtr: usize = 0;
       let ivsPtr: usize = 0;
       if (f.colrOff + 34 <= f.len) {
@@ -1298,7 +1298,7 @@ export function ttfGetColorLayers(fontPtr: usize, glyphId: i32, outLayers: usize
     else {
       let firstIdx: i32 = beU16(rec + 2);
       let nLayers: i32 = beU16(rec + 4);
-      let outCnt: i32 = nLayers < maxLayers ? nLayers : maxLayers;
+      let outCnt: i32 = nLayers if nLayers < maxLayers else maxLayers;
       for (let i: i32 = 0; i < outCnt; i++) {
         let lRec: usize = colr + ((layerOff + (firstIdx + i) * 4) as usize);
         let lGid: i32 = beU16(lRec);
@@ -1377,7 +1377,7 @@ function cmapLookupFmt12(data: usize, subOff: i32, cp: i32): i32 {
 
 export function ttfGetGlyphIndex(fontPtr: usize, cp: i32): i32 {
   if (fontPtr == 0) return 0;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.cmapOff < 0) return 0;
   let cmap: usize = f.data + (f.cmapOff as usize);
   let numSub: i32 = beU16(cmap + 2);
@@ -1435,7 +1435,7 @@ function hvarGetAdvDelta(f: TtfFont, glyphId: i32): i32 {
     let map: usize = hvar + (advMapOff as usize);
     let fmt: i32 = load<u8>(map + 0) as i32;
     let mapCnt: i32 = beU16(map + 2);
-    let g: i32 = glyphId < mapCnt ? glyphId : (mapCnt - 1);
+    let g: i32 = glyphId if glyphId < mapCnt else (mapCnt - 1);
     if (g >= 0) {
       let innerBits: i32 = (fmt & 0x0F) + 1;
       let entrySize: i32 = ((fmt & 0x30) >> 4) + 1;
@@ -1473,7 +1473,7 @@ function hvarGetAdvDelta(f: TtfFont, glyphId: i32): i32 {
       else if (c > peakC && endC > peakC) scalar = (scalar * (((endC - c) * 16384) / (endC - peakC))) >> 14;
     }
     if (scalar != 0) {
-      let d: i32 = r < wordDeltaCnt ? beI16(rowPtr + ((r * 2) as usize)) : gvarReadDeltaByte(rowPtr, load<u8>(rowPtr + ((wordDeltaCnt + r) as usize)) as i32);
+      let d: i32 = beI16(rowPtr + ((r * 2) as usize)) if r < wordDeltaCnt else gvarReadDeltaByte(rowPtr, load<u8>(rowPtr + ((wordDeltaCnt + r) as usize)) as i32);
       deltaSum += (d * scalar) >> 14;
     }
   }
@@ -1482,7 +1482,7 @@ function hvarGetAdvDelta(f: TtfFont, glyphId: i32): i32 {
 
 export function ttfGetHMetrics(fontPtr: usize, glyphId: i32, outAdv: usize, outLsb: usize): void {
   if (fontPtr == 0) return;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.hmtxOff < 0 || f.numHMetrics <= 0) {
     if (outAdv != 0) store<i32>(outAdv, f.unitsPerEm >> 1);
     if (outLsb != 0) store<i32>(outLsb, 0);
@@ -1509,7 +1509,7 @@ export function ttfGetHMetrics(fontPtr: usize, glyphId: i32, outAdv: usize, outL
 
 export function ttfGetVHeader(fontPtr: usize, outAscent: usize, outDescent: usize, outLineGap: usize): bool {
   if (fontPtr == 0) return false;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   let vheaOff: i32 = ttfFindTable(fontPtr, TTF_TAG_VHEA);
   if (vheaOff < 0 || vheaOff + 36 > f.len) return false;
   if (outAscent != 0) store<i32>(outAscent, beI16(f.data + ((vheaOff + 4) as usize)));
@@ -1520,16 +1520,16 @@ export function ttfGetVHeader(fontPtr: usize, outAscent: usize, outDescent: usiz
 
 export function ttfGetVMetrics(fontPtr: usize, glyphId: i32, outAdv: usize, outTsb: usize): void {
   if (fontPtr == 0) return;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   let vheaOff: i32 = ttfFindTable(fontPtr, TTF_TAG_VHEA);
   let vmtxOff: i32 = ttfFindTable(fontPtr, TTF_TAG_VMTX);
-  let numVMetrics: i32 = (vheaOff >= 0 && vheaOff + 36 <= f.len) ? beU16(f.data + ((vheaOff + 34) as usize)) : 0;
+  let numVMetrics: i32 = beU16(f.data + ((vheaOff + 34) as usize)) if (vheaOff >= 0 && vheaOff + 36 <= f.len) else 0;
   if (vmtxOff < 0 || numVMetrics <= 0 || glyphId < 0) {
-    if (outAdv != 0) store<i32>(outAdv, f.unitsPerEm > 0 ? f.unitsPerEm : 1000);
+    if (outAdv != 0) store<i32>(outAdv, f.unitsPerEm if f.unitsPerEm > 0 else 1000);
     if (outTsb != 0) store<i32>(outTsb, 0);
     return;
   }
-  let adv: i32 = f.unitsPerEm > 0 ? f.unitsPerEm : 1000;
+  let adv: i32 = f.unitsPerEm if f.unitsPerEm > 0 else 1000;
   let tsb: i32 = 0;
   if (glyphId < numVMetrics) {
     let off: i32 = vmtxOff + glyphId * 4;
@@ -1550,7 +1550,7 @@ export function ttfGetVMetrics(fontPtr: usize, glyphId: i32, outAdv: usize, outT
 
 export function ttfGetKerning(fontPtr: usize, leftGid: i32, rightGid: i32): i32 {
   if (fontPtr == 0) return 0;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.kernOff < 0 || f.kernOff + 4 > f.len) return 0;
   let kern: usize = f.data + (f.kernOff as usize);
   let nTables: i32 = beU16(kern + 2);
@@ -1582,7 +1582,7 @@ export function ttfGetKerning(fontPtr: usize, leftGid: i32, rightGid: i32): i32 
 
 export function ttfGetGlyphOffset(fontPtr: usize, glyphId: i32): i32 {
   if (fontPtr == 0) return -1;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.locaOff < 0 || f.glyfOff < 0 || glyphId < 0 || glyphId >= f.numGlyphs) return -1;
   let g1: i32 = 0;
   let g2: i32 = 0;
@@ -1611,7 +1611,7 @@ export function ttfGetGlyphBox(fontPtr: usize, glyphId: i32, out4i32: usize): i3
     store<i32>(out4i32 + 12, 0);
     return -1;
   }
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   let g: usize = f.data + (off as usize);
   store<i32>(out4i32 + 0, beI16(g + 2));
   store<i32>(out4i32 + 4, beI16(g + 4));
@@ -1722,7 +1722,7 @@ function readContoursRec(
   if (depth > 4) return 0;
   let off: i32 = ttfGetGlyphOffset(fontPtr, glyphId);
   if (off < 0) return 0;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   let g: usize = f.data + (off as usize);
   let nContours: i32 = beI16(g);
   if (nContours >= 0) {
@@ -1769,8 +1769,8 @@ function readContoursRec(
       matC = beI16(comp + 4); matD = beI16(comp + 6); comp += 8;
     }
 
-    let subDx: i32 = (flags & 0x02) != 0 ? dxOff + arg1 : dxOff;
-    let subDy: i32 = (flags & 0x02) != 0 ? dyOff + arg2 : dyOff;
+    let subDx: i32 = dxOff + arg1 if (flags & 0x02) != 0 else dxOff;
+    let subDy: i32 = dyOff + arg2 if (flags & 0x02) != 0 else dyOff;
     let subPts: i32 = readContoursRec(
       fontPtr, subGid, outPts, ptBase + totalPts, maxPts, outEndPts,
       totalC, maxContours, outTotalContours, 0, 0, depth + 1
@@ -1844,7 +1844,7 @@ function cffReadContours(
   maxContours: i32,
   outNumContours: usize
 ): i32 {
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.cffOff < 0 || f.cffOff + 4 > f.len) return -1;
   let cff: usize = f.data + (f.cffOff as usize);
   let hdrSize: i32 = load<u8>(cff + 2) as i32;
@@ -1958,8 +1958,8 @@ function cffReadContours(
       if (sp > 0 && callDepth < 8) {
         sp -= 1;
         let subrNum: i32 = load<i32>(stk + ((sp * 4) as usize));
-        let targetIdx: usize = b0 == 10 ? lsubrIdx : gsubrIdx;
-        let bias: i32 = b0 == 10 ? lsubrBias : gsubrBias;
+        let targetIdx: usize = lsubrIdx if b0 == 10 else gsubrIdx;
+        let bias: i32 = lsubrBias if b0 == 10 else gsubrBias;
         let realIdx: i32 = subrNum + bias;
         if (targetIdx != 0 && cffIndexGet(targetIdx, realIdx, outEndPts, outNumContours) == 0) {
           let sStart: i32 = load<i32>(outEndPts);
@@ -1991,7 +1991,7 @@ function cffReadContours(
         store<i32>(outEndPts + ((nContours * 4) as usize), nPts - 1);
         nContours += 1;
       }
-      let idx: i32 = (b0 == 21 && (sp & 1) != 0) ? 1 : (b0 != 21 && sp > 1 ? 1 : 0);
+      let idx: i32 = 1 if (b0 == 21 && (sp & 1) != 0) else (1 if b0 != 21 && sp > 1 else 0);
       if (b0 == 21 && idx + 1 < sp) {
         curX += load<i32>(stk + ((idx * 4) as usize));
         curY += load<i32>(stk + (((idx + 1) * 4) as usize));
@@ -2068,7 +2068,7 @@ function cffReadContours(
 // Returns normalized 2.14 coordinate (-16384..+16384), or 0 if axis not found.
 export function ttfSetAxisNorm(fontPtr: usize, axisIdx: i32, norm2_14: i32): void {
   if (fontPtr == 0) return;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (axisIdx == 0) f.varNorm0 = norm2_14;
   else if (axisIdx == 1) f.varNorm1 = norm2_14;
   else if (axisIdx == 2) f.varNorm2 = norm2_14;
@@ -2077,16 +2077,16 @@ export function ttfSetAxisNorm(fontPtr: usize, axisIdx: i32, norm2_14: i32): voi
 
 export function ttfSetVarCoords(fontPtr: usize, coordsPtr: usize, axisCount: i32): void {
   if (fontPtr == 0 || coordsPtr == 0 || axisCount <= 0) return;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
-  f.varNorm0 = axisCount > 0 ? load<i32>(coordsPtr + 0) : 0;
-  f.varNorm1 = axisCount > 1 ? load<i32>(coordsPtr + 4) : 0;
-  f.varNorm2 = axisCount > 2 ? load<i32>(coordsPtr + 8) : 0;
-  f.varNorm3 = axisCount > 3 ? load<i32>(coordsPtr + 12) : 0;
+  let f: TtfFont = (fontPtr as TtfFont);
+  f.varNorm0 = load<i32>(coordsPtr + 0) if axisCount > 0 else 0;
+  f.varNorm1 = load<i32>(coordsPtr + 4) if axisCount > 1 else 0;
+  f.varNorm2 = load<i32>(coordsPtr + 8) if axisCount > 2 else 0;
+  f.varNorm3 = load<i32>(coordsPtr + 12) if axisCount > 3 else 0;
 }
 
 export function ttfSetAxis(fontPtr: usize, axisTag: i32, val16_16: i32): i32 {
   if (fontPtr == 0) return 0;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.fvarOff < 0 || f.fvarOff + 16 > f.len) return 0;
   let fvar: usize = f.data + (f.fvarOff as usize);
   let axesOff: i32 = beU16(fvar + 4);
@@ -2102,10 +2102,10 @@ export function ttfSetAxis(fontPtr: usize, axisTag: i32, val16_16: i32): i32 {
       let norm: i32 = 0;
       if (v > defV && maxV > defV) {
         if (v > maxV) v = maxV;
-        norm = (((v - defV) * (16384 as i64)) / (maxV - defV)) as i32;
+        norm = (((v - defV) * (16384i64)) / (maxV - defV)) as i32;
       } else if (v < defV && defV > minV) {
         if (v < minV) v = minV;
-        norm = -((((defV - v) * (16384 as i64)) / (defV - minV)) as i32);
+        norm = -((((defV - v) * (16384i64)) / (defV - minV)) as i32);
       }
       if (f.avarOff >= 0 && f.avarOff + 8 <= f.len) {
         let avar: usize = f.data + (f.avarOff as usize);
@@ -2159,7 +2159,7 @@ function gvarReadDeltaByte(pPtr: usize, bVal: i32): i32 {
 }
 
 function applyGvarDeltas(fontPtr: usize, glyphId: i32, outPts: usize, nPts: i32): void {
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.gvarOff < 0 || (f.varNorm0 == 0 && f.varNorm1 == 0 && f.varNorm2 == 0 && f.varNorm3 == 0) || glyphId < 0 || glyphId >= f.numGlyphs) return;
   let gvar: usize = f.data + (f.gvarOff as usize);
   if (f.gvarOff + 20 > f.len) return;
@@ -2208,7 +2208,7 @@ function applyGvarDeltas(fontPtr: usize, glyphId: i32, outPts: usize, nPts: i32)
     }
     if (scalar != 0 && (tupIdx & 0x2000) == 0) { // Direct delta list for all points (packed X then packed Y)
       let p: usize = serPtr;
-      if (load<u8>(p) == (0 as u8)) p += 1; // 0 = all points
+      if (load<u8>(p) == (0u8)) p += 1; // 0 = all points
       // Unpack X deltas for nPts, then Y deltas for nPts
       for (let xy: i32 = 0; xy < 2; xy++) {
         let idx: i32 = 0;
@@ -2274,7 +2274,7 @@ function cff2IndexGet(idx: usize, itemIdx: i32, outStart: usize, outEnd: usize):
 
 export function ttfEvalItemVariationStore(fontPtr: usize, ivsPtr: usize, varIdxMapPtr: usize, varIdx: i32): i32 {
   if (fontPtr == 0 || ivsPtr == 0 || varIdx == -1) return 0;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.varNorm0 == 0 && f.varNorm1 == 0 && f.varNorm2 == 0 && f.varNorm3 == 0) return 0;
   let outer: i32 = (varIdx >> 16) & 0xFFFF;
   let inner: i32 = varIdx & 0xFFFF;
@@ -2283,10 +2283,10 @@ export function ttfEvalItemVariationStore(fontPtr: usize, ivsPtr: usize, varIdxM
     let entryFmt: i32 = load<u8>(varIdxMapPtr + 1) as i32;
     let innerBits: i32 = (entryFmt & 0x0F) + 1;
     let entrySize: i32 = ((entryFmt >> 4) & 0x03) + 1;
-    let mapCnt: i32 = (mapFmt == 0) ? beU16(varIdxMapPtr + 2) : beU32(varIdxMapPtr + 2);
-    let dataOff: usize = (mapFmt == 0) ? 4 : 6;
+    let mapCnt: i32 = beU16(varIdxMapPtr + 2) if (mapFmt == 0) else beU32(varIdxMapPtr + 2);
+    let dataOff: usize = 4 if (mapFmt == 0) else 6;
     if (mapCnt <= 0) return 0;
-    let idx: i32 = (varIdx >= 0 && varIdx < mapCnt) ? varIdx : (mapCnt - 1);
+    let idx: i32 = varIdx if (varIdx >= 0 && varIdx < mapCnt) else (mapCnt - 1);
     let ep: usize = varIdxMapPtr + dataOff + ((idx * entrySize) as usize);
     let entry: i32 = 0;
     for (let b: i32 = 0; b < entrySize; b++) {
@@ -2307,7 +2307,7 @@ export function ttfEvalItemVariationStore(fontPtr: usize, ivsPtr: usize, varIdxM
   let wordCnt: i32 = wordDeltaCnt & 0x7FFF;
   let regIdxCnt: i32 = beU16(ivd + 4);
   if (regIdxCnt <= 0) return 0;
-  let rowBytes: i32 = longWords ? (wordCnt * 4 + (regIdxCnt - wordCnt) * 2) : (wordCnt * 2 + (regIdxCnt - wordCnt));
+  let rowBytes: i32 = (wordCnt * 4 + (regIdxCnt - wordCnt) * 2) if longWords else (wordCnt * 2 + (regIdxCnt - wordCnt));
   let rowPtr: usize = ivd + ((6 + regIdxCnt * 2 + inner * rowBytes) as usize);
   let deltaSum: i64 = 0;
   let rp: usize = rowPtr;
@@ -2346,7 +2346,7 @@ function cff2ComputeRegionScalar(f: TtfFont, ivs: usize, vsIndex: i32, rIdx: i32
   let rPtr: usize = regList + ((4 + regIdx * axisCnt * 6) as usize);
   let scalar: i32 = 16384;
   for (let a: i32 = 0; a < axisCnt && a < 4; a++) {
-    let coord: i32 = (a == 0) ? f.varNorm0 : ((a == 1) ? f.varNorm1 : ((a == 2) ? f.varNorm2 : f.varNorm3));
+    let coord: i32 = f.varNorm0 if (a == 0) else (f.varNorm1 if (a == 1) else (f.varNorm2 if (a == 2) else f.varNorm3));
     let startC: i32 = beI16(rPtr + ((a * 6) as usize));
     let peakC: i32 = beI16(rPtr + ((a * 6 + 2) as usize));
     let endC: i32 = beI16(rPtr + ((a * 6 + 4) as usize));
@@ -2379,7 +2379,7 @@ function cff2ReadContours(
   maxContours: i32,
   outNumContours: usize
 ): i32 {
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.cff2Off < 0 || f.cff2Off + 5 > f.len) return -1;
   let cff2: usize = f.data + (f.cff2Off as usize);
   let major: i32 = load<u8>(cff2 + 0) as i32;
@@ -2422,7 +2422,7 @@ function cff2ReadContours(
     }
   }
 
-  let stackPts: i32 = maxPts >= 32 ? 16 : (maxPts >> 2);
+  let stackPts: i32 = 16 if maxPts >= 32 else (maxPts >> 2);
   let usablePts: i32 = maxPts - stackPts;
   let stackMax: i32 = stackPts * 3; // 12 bytes per pt / 4 bytes per i32 = 3 i32s per pt (48 slots when maxPts>=32)
   let stk: usize = outPts + ((usablePts * 12) as usize);
@@ -2555,7 +2555,7 @@ export function ttfReadContours(
 ): i32 {
   if (fontPtr == 0 || outPts == 0 || outEndPts == 0 || outNumContours == 0) return -1;
   store<i32>(outNumContours, 0);
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.glyfOff < 0 && f.cff2Off >= 0) {
     return cff2ReadContours(fontPtr, glyphId, outPts, maxPts, outEndPts, maxContours, outNumContours);
   }
@@ -2575,7 +2575,7 @@ export function ttfReadContours(
 export function ttfGetGlyphInstr(fontPtr: usize, glyphId: i32, outLenPtr: usize): usize {
   store<i32>(outLenPtr, 0);
   if (fontPtr == 0 || glyphId < 0) return 0;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.glyfOff < 0 || f.locaOff < 0) return 0;
   let gOff: i32 = ttfGetGlyphOffset(fontPtr, glyphId);
   if (gOff < 0 || gOff + 10 > f.len) return 0;
@@ -2711,7 +2711,7 @@ function ttHintExec(
       if (fnId >= 0 && fnId < 64) {
         let fd: usize = fdefs + ((fnId * 8) as usize);
         store<i32>(fd + 0, (instrPtr - fData) as i32 + bodyStart);
-        store<i32>(fd + 4, (endIp - bodyStart) > 0 ? (endIp - bodyStart - 1) : 0);
+        store<i32>(fd + 4, (endIp - bodyStart - 1) if (endIp - bodyStart) > 0 else 0);
       }
       ip = endIp;
     } else if (op == 0x2D) {
@@ -2775,14 +2775,14 @@ function ttHintExec(
     } else if (op == 0x45 && sp >= 1) {
       // RCVT
       let idx: i32 = load<i32>(stack + (((sp - 1) * 4) as usize));
-      let val: i32 = (idx >= 0 && idx < cvtCount) ? load<i32>(cvtLocal + ((idx * 4) as usize)) : 0;
+      let val: i32 = load<i32>(cvtLocal + ((idx * 4) as usize)) if (idx >= 0 && idx < cvtCount) else 0;
       store<i32>(stack + (((sp - 1) * 4) as usize), val);
     } else if ((op == 0x44 || op == 0x70) && sp >= 2) {
       // WCVTP / WCVTF
       sp -= 1; let val: i32 = load<i32>(stack + ((sp * 4) as usize));
       sp -= 1; let idx: i32 = load<i32>(stack + ((sp * 4) as usize));
       if (idx >= 0 && idx < cvtCount) {
-        let storeV: i32 = (op == 0x70) ? ((val * ppem * 64) / uem) : val;
+        let storeV: i32 = ((val * ppem * 64) / uem) if (op == 0x70) else val;
         store<i32>(cvtLocal + ((idx * 4) as usize), storeV);
       }
     } else if (op == 0x40 && ip < iLen) {
@@ -2814,34 +2814,34 @@ function ttHintExec(
       let b: i32 = load<i32>(stack + ((sp * 4) as usize));
       let a: i32 = load<i32>(stack + (((sp - 1) * 4) as usize));
       let res: i32 = 0;
-      if (op == 0x50) res = (a < b) ? 1 : 0;
-      else if (op == 0x51) res = (a <= b) ? 1 : 0;
-      else if (op == 0x52) res = (a > b) ? 1 : 0;
-      else if (op == 0x53) res = (a >= b) ? 1 : 0;
-      else if (op == 0x54) res = (a == b) ? 1 : 0;
-      else res = (a != b) ? 1 : 0;
+      if (op == 0x50) res = 1 if (a < b) else 0;
+      else if (op == 0x51) res = 1 if (a <= b) else 0;
+      else if (op == 0x52) res = 1 if (a > b) else 0;
+      else if (op == 0x53) res = 1 if (a >= b) else 0;
+      else if (op == 0x54) res = 1 if (a == b) else 0;
+      else res = 1 if (a != b) else 0;
       store<i32>(stack + (((sp - 1) * 4) as usize), res);
     } else if ((op == 0x5A || op == 0x5B) && sp >= 2) {
       sp -= 1;
       let b: i32 = load<i32>(stack + ((sp * 4) as usize));
       let a: i32 = load<i32>(stack + (((sp - 1) * 4) as usize));
-      store<i32>(stack + (((sp - 1) * 4) as usize), (op == 0x5A) ? ((a != 0 && b != 0) ? 1 : 0) : ((a != 0 || b != 0) ? 1 : 0));
+      store<i32>(stack + (((sp - 1) * 4) as usize), (1 if (a != 0 && b != 0) else 0) if (op == 0x5A) else (1 if (a != 0 || b != 0) else 0));
     } else if (op == 0x5C && sp >= 1) {
       let a: i32 = load<i32>(stack + (((sp - 1) * 4) as usize));
-      store<i32>(stack + (((sp - 1) * 4) as usize), (a == 0) ? 1 : 0);
+      store<i32>(stack + (((sp - 1) * 4) as usize), 1 if (a == 0) else 0);
     } else if ((op >= 0x60 && op <= 0x63) && sp >= 2) {
       sp -= 1;
       let b: i32 = load<i32>(stack + ((sp * 4) as usize));
       let a: i32 = load<i32>(stack + (((sp - 1) * 4) as usize));
       let r: i32 = a + b;
       if (op == 0x61) r = a - b;
-      else if (op == 0x62) r = (b != 0) ? ((a * 64) / b) : 0;
+      else if (op == 0x62) r = ((a * 64) / b) if (b != 0) else 0;
       else if (op == 0x63) r = (a * b) / 64;
       store<i32>(stack + (((sp - 1) * 4) as usize), r);
     } else if ((op == 0x64 || op == 0x65 || op == 0x66 || op == 0x67) && sp >= 1) {
       let a: i32 = load<i32>(stack + (((sp - 1) * 4) as usize));
       let r: i32 = a;
-      if (op == 0x64) r = a < 0 ? -a : a;
+      if (op == 0x64) r = -a if a < 0 else a;
       else if (op == 0x65) r = -a;
       else if (op == 0x66) r = a & ~63;
       else r = (a + 63) & ~63;
@@ -2850,17 +2850,17 @@ function ttHintExec(
       sp -= 1;
       let b: i32 = load<i32>(stack + ((sp * 4) as usize));
       let a: i32 = load<i32>(stack + (((sp - 1) * 4) as usize));
-      store<i32>(stack + (((sp - 1) * 4) as usize), (op == 0x8B) ? (a > b ? a : b) : (a < b ? a : b));
+      store<i32>(stack + (((sp - 1) * 4) as usize), (a if a > b else b) if (op == 0x8B) else (a if a < b else b));
     } else if ((op == 0x2E || op == 0x2F) && sp >= 1) {
       sp -= 1;
       let ptIdx: i32 = load<i32>(stack + ((sp * 4) as usize));
       if (ptIdx >= 0 && ptIdx < nPts && ptIdx < 128) {
-        let arr: usize = fvX != 0 ? pxX : pxY;
+        let arr: usize = pxX if fvX != 0 else pxY;
         if (op == 0x2F) {
           let cur: i32 = load<i32>(arr + ((ptIdx * 4) as usize));
           store<i32>(arr + ((ptIdx * 4) as usize), (cur + 32) & ~63);
         }
-        let tMask: i32 = fvX != 0 ? 1 : 2;
+        let tMask: i32 = 1 if fvX != 0 else 2;
         store<u8>(touch + (ptIdx as usize), ((load<u8>(touch + (ptIdx as usize)) as i32) | tMask) as u8);
         rp0 = ptIdx; rp1 = ptIdx;
       }
@@ -2870,21 +2870,21 @@ function ttHintExec(
       if (ptIdx >= 0 && ptIdx < nPts && ptIdx < 128 && cvtIdx >= 0 && cvtIdx < cvtCount) {
         let cvtVal: i32 = load<i32>(cvtLocal + ((cvtIdx * 4) as usize));
         if (op == 0x3F) cvtVal = (cvtVal + 32) & ~63;
-        let arr: usize = fvX != 0 ? pxX : pxY;
+        let arr: usize = pxX if fvX != 0 else pxY;
         store<i32>(arr + ((ptIdx * 4) as usize), cvtVal);
-        let tMask: i32 = fvX != 0 ? 1 : 2;
+        let tMask: i32 = 1 if fvX != 0 else 2;
         store<u8>(touch + (ptIdx as usize), ((load<u8>(touch + (ptIdx as usize)) as i32) | tMask) as u8);
         rp0 = ptIdx; rp1 = ptIdx;
       }
     } else if (op >= 0xC0 && op <= 0xDF && sp >= 1) {
       sp -= 1; let ptIdx: i32 = load<i32>(stack + ((sp * 4) as usize));
       if (ptIdx >= 0 && ptIdx < nPts && ptIdx < 128 && rp0 >= 0 && rp0 < nPts) {
-        let arr: usize = fvX != 0 ? pxX : pxY;
-        let oArr: usize = fvX != 0 ? origX : origY;
+        let arr: usize = pxX if fvX != 0 else pxY;
+        let oArr: usize = origX if fvX != 0 else origY;
         let dist: i32 = load<i32>(oArr + ((ptIdx * 4) as usize)) - load<i32>(oArr + ((rp0 * 4) as usize));
-        if ((op & 4) != 0) dist = dist >= 0 ? ((dist + 32) & ~63) : -((-dist + 32) & ~63);
+        if ((op & 4) != 0) dist = ((dist + 32) & ~63) if dist >= 0 else -((-dist + 32) & ~63);
         store<i32>(arr + ((ptIdx * 4) as usize), load<i32>(arr + ((rp0 * 4) as usize)) + dist);
-        let tMask: i32 = fvX != 0 ? 1 : 2;
+        let tMask: i32 = 1 if fvX != 0 else 2;
         store<u8>(touch + (ptIdx as usize), ((load<u8>(touch + (ptIdx as usize)) as i32) | tMask) as u8);
         rp1 = rp0; rp2 = ptIdx;
         if ((op & 16) != 0) rp0 = ptIdx;
@@ -2893,21 +2893,21 @@ function ttHintExec(
       sp -= 1; let cvtIdx: i32 = load<i32>(stack + ((sp * 4) as usize));
       sp -= 1; let ptIdx: i32 = load<i32>(stack + ((sp * 4) as usize));
       if (ptIdx >= 0 && ptIdx < nPts && ptIdx < 128 && rp0 >= 0 && rp0 < nPts && cvtIdx >= 0 && cvtIdx < cvtCount) {
-        let arr: usize = fvX != 0 ? pxX : pxY;
+        let arr: usize = pxX if fvX != 0 else pxY;
         let cvtVal: i32 = load<i32>(cvtLocal + ((cvtIdx * 4) as usize));
-        if ((op & 4) != 0) cvtVal = cvtVal >= 0 ? ((cvtVal + 32) & ~63) : -((-cvtVal + 32) & ~63);
+        if ((op & 4) != 0) cvtVal = ((cvtVal + 32) & ~63) if cvtVal >= 0 else -((-cvtVal + 32) & ~63);
         store<i32>(arr + ((ptIdx * 4) as usize), load<i32>(arr + ((rp0 * 4) as usize)) + cvtVal);
-        let tMask: i32 = fvX != 0 ? 1 : 2;
+        let tMask: i32 = 1 if fvX != 0 else 2;
         store<u8>(touch + (ptIdx as usize), ((load<u8>(touch + (ptIdx as usize)) as i32) | tMask) as u8);
         rp1 = rp0; rp2 = ptIdx;
         if ((op & 16) != 0) rp0 = ptIdx;
       }
     } else if ((op == 0x32 || op == 0x33) && sp >= 1) {
-      let refPt: i32 = (op == 0x32) ? rp2 : rp1;
-      let arr: usize = fvX != 0 ? pxX : pxY;
-      let oArr: usize = fvX != 0 ? origX : origY;
-      let delta: i32 = (refPt >= 0 && refPt < nPts) ? (load<i32>(arr + ((refPt * 4) as usize)) - load<i32>(oArr + ((refPt * 4) as usize))) : 0;
-      let tMask: i32 = fvX != 0 ? 1 : 2;
+      let refPt: i32 = rp2 if (op == 0x32) else rp1;
+      let arr: usize = pxX if fvX != 0 else pxY;
+      let oArr: usize = origX if fvX != 0 else origY;
+      let delta: i32 = (load<i32>(arr + ((refPt * 4) as usize)) - load<i32>(oArr + ((refPt * 4) as usize))) if (refPt >= 0 && refPt < nPts) else 0;
+      let tMask: i32 = 1 if fvX != 0 else 2;
       for (let k: i32 = 0; k < sloop && sp > 0; k++) {
         sp -= 1; let ptIdx: i32 = load<i32>(stack + ((sp * 4) as usize));
         if (ptIdx >= 0 && ptIdx < nPts && ptIdx < 128) {
@@ -2918,9 +2918,9 @@ function ttHintExec(
       sloop = 1;
     } else if (op == 0x30 || op == 0x31) {
       let isX: bool = (op == 0x31);
-      let arr: usize = isX ? pxX : pxY;
-      let oArr: usize = isX ? origX : origY;
-      let tMask: i32 = isX ? 1 : 2;
+      let arr: usize = pxX if isX else pxY;
+      let oArr: usize = origX if isX else origY;
+      let tMask: i32 = 1 if isX else 2;
       let cStart: i32 = 0;
       for (let c: i32 = 0; c < nContours; c++) {
         let cEnd: i32 = load<i32>(endPts + ((c * 4) as usize));
@@ -2942,7 +2942,7 @@ function ttHintExec(
       // DELTAP1/2/3 (0x5D, 0x71, 0x72) & DELTAC1/2/3 (0x73, 0x74, 0x75)
       sp -= 1;
       let nExc: i32 = load<i32>(stack + ((sp * 4) as usize));
-      let basePpem: i32 = 9 + ((op == 0x71 || op == 0x74) ? 16 : ((op == 0x72 || op == 0x75) ? 32 : 0));
+      let basePpem: i32 = 9 + (16 if (op == 0x71 || op == 0x74) else (32 if (op == 0x72 || op == 0x75) else 0));
       let isCvt: bool = (op >= 0x73);
       for (let k: i32 = 0; k < nExc && sp >= 2; k++) {
         sp -= 1; let idx: i32 = load<i32>(stack + ((sp * 4) as usize));
@@ -2950,14 +2950,14 @@ function ttHintExec(
         let relPpem: i32 = (arg >> 4) & 15;
         if (ppem == basePpem + relPpem) {
           let mag: i32 = arg & 15;
-          let step: i32 = (mag >= 8) ? (mag - 7) : (mag - 8);
+          let step: i32 = (mag - 7) if (mag >= 8) else (mag - 8);
           let d26: i32 = step * 8; // 1/8th pixel (8 in 26.6)
           if (isCvt) {
             if (idx >= 0 && idx < cvtCount) {
               store<i32>(cvtLocal + ((idx * 4) as usize), load<i32>(cvtLocal + ((idx * 4) as usize)) + d26);
             }
           } else if (idx >= 0 && idx < nPts && idx < 128) {
-            let arr: usize = fvX != 0 ? pxX : pxY;
+            let arr: usize = pxX if fvX != 0 else pxY;
             store<i32>(arr + ((idx * 4) as usize), load<i32>(arr + ((idx * 4) as usize)) + d26);
           }
         }
@@ -2982,7 +2982,7 @@ export function ttHintGlyph(
   scratch: usize
 ): i32 {
   if (fontPtr == 0 || ppem <= 0 || pts == 0 || nPts <= 0 || scratch == 0) return 0;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   let iLenPtr: usize = scratch;
   let instrPtr: usize = ttfGetGlyphInstr(fontPtr, glyphId, iLenPtr);
   let iLen: i32 = load<i32>(iLenPtr);
@@ -3004,7 +3004,7 @@ export function ttHintGlyph(
     store<i32>(fdefs + ((i * 8 + 4) as usize), 0);
   }
 
-  let uem: i32 = f.unitsPerEm > 0 ? f.unitsPerEm : 1000;
+  let uem: i32 = f.unitsPerEm if f.unitsPerEm > 0 else 1000;
   for (let i: i32 = 0; i < nPts && i < 128; i++) {
     let p: usize = pts + ((i * 12) as usize);
     let x26: i32 = (load<i32>(p + 0) * ppem * 64) / uem;
@@ -3013,13 +3013,13 @@ export function ttHintGlyph(
     store<i32>(pxY + ((i * 4) as usize), y26);
     store<i32>(origX + ((i * 4) as usize), x26);
     store<i32>(origY + ((i * 4) as usize), y26);
-    store<u8>(touch + (i as usize), 0 as u8);
+    store<u8>(touch + (i as usize), 0u8);
   }
 
   let cvtCount: i32 = 0;
   if (f.cvtOff >= 0) {
     let cvtLen: i32 = ttfFindTableLen(fontPtr, TTF_TAG_CVT);
-    cvtCount = (cvtLen > 0) ? (cvtLen >> 1) : 64;
+    cvtCount = (cvtLen >> 1) if (cvtLen > 0) else 64;
     if (cvtCount > 128) cvtCount = 128;
     let cvtPtr: usize = f.data + (f.cvtOff as usize);
     for (let i: i32 = 0; i < cvtCount; i++) {
@@ -3064,7 +3064,7 @@ export function ttfLookupCbdtGlyph(fontPtr: usize, glyphId: i32, targetPpem: i32
   let cblcOff: i32 = ttfFindTable(fontPtr, TTF_TAG_CBLC);
   let cbdtOff: i32 = ttfFindTable(fontPtr, TTF_TAG_CBDT);
   if (cblcOff < 0 || cbdtOff < 0) return 0;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   let cblc: usize = f.data + (cblcOff as usize);
   let cbdt: usize = f.data + (cbdtOff as usize);
   let numSizes: i32 = beU32(cblc + 4);
@@ -3073,7 +3073,7 @@ export function ttfLookupCbdtGlyph(fontPtr: usize, glyphId: i32, targetPpem: i32
   for (let s: i32 = 0; s < numSizes && s < 32; s++) {
     let rec: usize = cblc + ((8 + s * 48) as usize);
     let ppemX: i32 = load<u8>(rec + 44) as i32;
-    let d: i32 = ppemX >= targetPpem ? (ppemX - targetPpem) : (targetPpem - ppemX + 100);
+    let d: i32 = (ppemX - targetPpem) if ppemX >= targetPpem else (targetPpem - ppemX + 100);
     if (d < bestDiff) { bestDiff = d; bestIdx = s; }
   }
   if (bestIdx < 0) return 0;
@@ -3136,7 +3136,7 @@ export function ttfLookupSbixGlyph(fontPtr: usize, glyphId: i32, targetPpem: i32
   if (fontPtr == 0 || glyphId < 0 || outInfo == 0) return 0;
   let sbixOff: i32 = ttfFindTable(fontPtr, TTF_TAG_SBIX);
   if (sbixOff < 0) return 0;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   let sbix: usize = f.data + (sbixOff as usize);
   let numStrikes: i32 = beU32(sbix + 4);
   let bestIdx: i32 = -1;
@@ -3144,7 +3144,7 @@ export function ttfLookupSbixGlyph(fontPtr: usize, glyphId: i32, targetPpem: i32
   for (let s: i32 = 0; s < numStrikes && s < 32; s++) {
     let sOff: i32 = beU32(sbix + ((8 + s * 4) as usize));
     let ppem: i32 = beU16(sbix + (sOff as usize));
-    let d: i32 = ppem >= targetPpem ? (ppem - targetPpem) : (targetPpem - ppem + 100);
+    let d: i32 = (ppem - targetPpem) if ppem >= targetPpem else (targetPpem - ppem + 100);
     if (d < bestDiff) { bestDiff = d; bestIdx = s; }
   }
   if (bestIdx < 0) return 0;
@@ -3172,7 +3172,7 @@ export function ttfLookupSvgGlyph(fontPtr: usize, glyphId: i32, outInfo: usize):
   if (fontPtr == 0 || glyphId < 0 || outInfo == 0) return 0;
   let svgOff: i32 = ttfFindTable(fontPtr, TTF_TAG_SVG);
   if (svgOff < 0) return 0;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (svgOff + 10 > f.len) return 0;
   let svgTbl: usize = f.data + (svgOff as usize);
   let listOff: i32 = beU32(svgTbl + 2);

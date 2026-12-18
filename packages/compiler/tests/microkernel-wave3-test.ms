@@ -13,7 +13,7 @@ import {
   MM_WRITE,
   alignUpPage,
   memZero,
-} from "../std/sys/core/types";
+} from "../std/platform/sys/core/types";
 import {
   KLOG_DEBUG,
   KLOG_ERROR,
@@ -29,42 +29,42 @@ import {
   klogRequiredBytes,
   klogTotalWritten,
   klogWrite,
-} from "../std/sys/core/klog";
+} from "../std/platform/sys/core/klog";
 import {
   kpanicCode,
   kpanicInitAt,
   kpanicRequiredBytes,
   kpanicTrigger,
   kpanicTriggered,
-} from "../std/sys/core/kpanic";
-import { ArchHal, HalCallArgs } from "../std/sys/arch/hal";
+} from "../std/platform/sys/core/kpanic";
+import { ArchHal, HalCallArgs } from "../std/platform/sys/arch/hal";
 import {
   WasmSimHalState,
   provideWasmSimHal,
   wasmSimAdvanceTimeNs,
   wasmSimSetCpuId,
-} from "../std/sys/arch/wasm_sim";
+} from "../std/platform/sys/arch/wasm_sim";
 import {
   CAP_ALL,
   CAP_READ,
   CAP_SEND,
   CAP_WRITE,
-} from "../std/sys/cap/rights";
+} from "../std/platform/sys/cap/rights";
 import {
   CAP_OBJ_ENDPOINT,
   CAP_OBJ_IORING,
   CAP_OBJ_VMO,
   capObjAlloc,
-} from "../std/sys/cap/objects";
+} from "../std/platform/sys/cap/objects";
 import {
   CSpace,
   cspaceDerive,
   cspaceInitAt,
   cspaceMint,
   cspaceRequiredBytes,
-} from "../std/sys/cap/cspace";
-import { Endpoint, ipcEndpointInit } from "../std/sys/micro/ipc";
-import { microThreadSpawn } from "../std/sys/micro/sched";
+} from "../std/platform/sys/cap/cspace";
+import { Endpoint, ipcEndpointInit } from "../std/platform/sys/micro/ipc";
+import { microThreadSpawn } from "../std/platform/sys/micro/sched";
 import {
   IORING_OP_NET_RX,
   IORING_OP_NET_TX,
@@ -72,8 +72,8 @@ import {
   ioRingInitAt,
   ioRingPopCqe,
   ioRingRequiredBytes,
-} from "../std/sys/io/io_uring";
-import { vmoCreate } from "../std/sys/mm/vmo";
+} from "../std/platform/sys/io/io_uring";
+import { vmoCreate } from "../std/platform/sys/mm/vmo";
 import {
   KernelConfig,
   MEM_KIND_RAM,
@@ -82,15 +82,15 @@ import {
   kernelConfigDefaultBufferAt,
   kernelConfigRequiredBytes,
   validateKernelConfig,
-} from "../std/sys/config/config";
+} from "../std/platform/sys/config/config";
 import {
   MicroKernel,
   kernelBootFromConfig,
   kernelBootRequiredBytes,
   kernelGetLastBooted,
-} from "../std/sys/config/boot";
-import { registryResolve } from "../std/sys/config/registry";
-import { VirtioMmioDev, virtioMmioRingBytes } from "../std/sys/drv/virtio_mmio";
+} from "../std/platform/sys/config/boot";
+import { registryResolve } from "../std/platform/sys/config/registry";
+import { VirtioMmioDev, virtioMmioRingBytes } from "../std/platform/sys/drv/virtio_mmio";
 import {
   VirtioNetMmioDev,
   virtioNetMmioGetMac,
@@ -101,15 +101,15 @@ import {
   virtioNetMmioSimSetup,
   virtioNetMmioSubmitRx,
   virtioNetMmioSubmitTx,
-} from "../std/sys/drv/virtio_net_mmio";
-import { netBuildUdpPacket, netParseUdpPayload } from "../std/net/netstack";
+} from "../std/platform/sys/drv/virtio_net_mmio";
+import { netBuildUdpPacket, netParseUdpPayload } from "../std/platform/net/netstack";
 import {
   blkServerHandleIpcOnce,
   blkServerInitAt,
   blkServerRegister,
   blkServerRequiredBytes,
   blkServerSetCaps,
-} from "../std/sys/servers/blk_server";
+} from "../std/platform/sys/servers/blk_server";
 import {
   FS_O_CREAT,
   FS_O_RDONLY,
@@ -118,13 +118,13 @@ import {
   fsServerInitAt,
   fsServerPollPendingBlk,
   fsServerRequiredBytes,
-} from "../std/sys/servers/fs_server";
+} from "../std/platform/sys/servers/fs_server";
 import {
   netServerHandleIpcOnce,
   netServerInitAt,
   netServerRequiredBytes,
   netServerSetCaps,
-} from "../std/sys/servers/net_server";
+} from "../std/platform/sys/servers/net_server";
 import {
   microPosixAttachPump,
   microPosixClose,
@@ -137,32 +137,32 @@ import {
   microPosixSetNetAddr,
   microPosixStat,
   microPosixWrite,
-} from "../std/sys/posix/micro_posix";
+} from "../std/platform/sys/posix/micro_posix";
 
-const WAVE3_CONST_I64: i64 = 512 as i64;
+const WAVE3_CONST_I64: i64 = 512i64;
 const WAVE3_CONST_MASK: i64 = 0x123456789 as i64;
 
 function waveLog(msg: ptr<u8>, len: i32): void {
   host_print(msg as usize, len);
   let nl: usize = stdAlloc(4);
-  store<u8>(nl, 10 as u8);
+  store<u8>(nl, 10u8);
   host_print(nl, 1);
 }
 
 function failStep(code: i32): i32 {
   let buf: usize = stdAlloc(32);
-  store<u8>(buf + 0, 70 as u8);
-  store<u8>(buf + 1, 65 as u8);
-  store<u8>(buf + 2, 73 as u8);
-  store<u8>(buf + 3, 76 as u8);
-  store<u8>(buf + 4, 32 as u8);
+  store<u8>(buf + 0, 70u8);
+  store<u8>(buf + 1, 65u8);
+  store<u8>(buf + 2, 73u8);
+  store<u8>(buf + 3, 76u8);
+  store<u8>(buf + 4, 32u8);
   let d2: i32 = (code / 100) % 10;
   let d1: i32 = (code / 10) % 10;
   let d0: i32 = code % 10;
   store<u8>(buf + 5, (48 + d2) as u8);
   store<u8>(buf + 6, (48 + d1) as u8);
   store<u8>(buf + 7, (48 + d0) as u8);
-  store<u8>(buf + 8, 10 as u8);
+  store<u8>(buf + 8, 10u8);
   host_print(buf, 9);
   return code;
 }
@@ -186,31 +186,31 @@ function bytesContain(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i
 function testWave3EmitterFixes(): i32 {
   // 1a) Unary ~ on i64 and u64
   let invI64: i64 = ~(0xFF as i64);
-  let expI64: i64 = (-1 as i64) ^ (0xFF as i64);
+  let expI64: i64 = (-1i64) ^ (0xFF as i64);
   if (invI64 != expI64) return failStep(101);
-  if (((invI64 >> (32 as i64)) & (0xFFFFFFFF as i64)) != (0xFFFFFFFF as i64)) return failStep(102);
+  if (((invI64 >> (32i64)) & (0xFFFFFFFF as i64)) != (0xFFFFFFFF as i64)) return failStep(102);
 
   let invU64: u64 = ~(0xFF as u64);
-  let expU64: u64 = ((-1 as i64) as u64) ^ (0xFF as u64);
+  let expU64: u64 = ((-1i64) as u64) ^ (0xFF as u64);
   if (invU64 != expU64) return failStep(103);
 
   // 1b) NK_RECORD_LIT with i64 fields
   let pkt: HalCallArgs = HalCallArgs {
     a0: 0x123456789 as i64,
     a1: 0x1020304050607080 as i64,
-    a2: -42 as i64,
-    a3: 0 as i64,
-    ret: 99 as i64,
+    a2: -42i64,
+    a3: 0i64,
+    ret: 99i64,
   };
   if (pkt.a0 != (0x123456789 as i64)) return failStep(104);
   if (pkt.a1 != (0x1020304050607080 as i64)) return failStep(105);
-  if (pkt.a2 != (-42 as i64)) return failStep(106);
-  if (pkt.a3 != (0 as i64)) return failStep(107);
-  if (pkt.ret != (99 as i64)) return failStep(108);
+  if (pkt.a2 != (-42i64)) return failStep(106);
+  if (pkt.a3 != (0i64)) return failStep(107);
+  if (pkt.ret != (99i64)) return failStep(108);
 
   // 1c) Module const i64
-  if (WAVE3_CONST_I64 != (512 as i64)) return failStep(109);
-  if ((WAVE3_CONST_MASK + WAVE3_CONST_I64) != ((0x123456789 as i64) + (512 as i64))) {
+  if (WAVE3_CONST_I64 != (512i64)) return failStep(109);
+  if ((WAVE3_CONST_MASK + WAVE3_CONST_I64) != ((0x123456789 as i64) + (512i64))) {
     return failStep(110);
   }
 
@@ -226,25 +226,25 @@ function testWave3KlogAndKpanic(halPtr: usize): i32 {
   if (logPtr == 0) return failStep(201);
 
   wasmSimSetCpuId(halPtr, 0);
-  wasmSimAdvanceTimeNs(halPtr, 1000 as i64);
+  wasmSimAdvanceTimeNs(halPtr, 1000i64);
   if (klogWrite(logPtr, KLOG_DEBUG, "boot cpu0" as usize, 9) != 0) return failStep(202);
 
   wasmSimSetCpuId(halPtr, 1);
-  wasmSimAdvanceTimeNs(halPtr, 2500 as i64);
+  wasmSimAdvanceTimeNs(halPtr, 2500i64);
   if (klogWrite(logPtr, KLOG_INFO, "sched cpu1" as usize, 10) != 1) return failStep(203);
 
   wasmSimSetCpuId(halPtr, 2);
-  wasmSimAdvanceTimeNs(halPtr, 5000 as i64);
+  wasmSimAdvanceTimeNs(halPtr, 5000i64);
   if (klogWrite(logPtr, KLOG_WARN, "warn cpu2" as usize, 9) != 2) return failStep(204);
 
   wasmSimSetCpuId(halPtr, 3);
-  wasmSimAdvanceTimeNs(halPtr, 10000 as i64);
+  wasmSimAdvanceTimeNs(halPtr, 10000i64);
   if (klogWrite(logPtr, KLOG_ERROR, "err cpu3" as usize, 8) != 3) return failStep(205);
 
   // Write 10 more entries to force ring wraparound (cap = 8, total = 14)
   for (let i: i32 = 0; i < 10; i++) {
     wasmSimSetCpuId(halPtr, i & 3);
-    wasmSimAdvanceTimeNs(halPtr, 500 as i64);
+    wasmSimAdvanceTimeNs(halPtr, 500i64);
     let seq: i32 = klogWrite(logPtr, KLOG_INFO, "ring wrap msg" as usize, 13);
     if (seq != 4 + i) return failStep(206);
   }
@@ -253,16 +253,16 @@ function testWave3KlogAndKpanic(halPtr: usize): i32 {
   if (klogCount(logPtr) != 8) return failStep(208);
 
   let entPtr: usize = stdAlloc(sizeof(KLogEntry));
-  let ent: KLogEntry = changetype<KLogEntry>(entPtr);
+  let ent: KLogEntry = (entPtr as KLogEntry);
 
   if (!klogReadEntry(logPtr, 0, entPtr)) return failStep(209);
   if (ent.seq != 6 || ent.cpuId != 2) return failStep(210);
 
   if (!klogReadEntry(logPtr, 7, entPtr)) return failStep(211);
-  if (ent.seq != 13 || ent.cpuId != 1 || ent.timestampNs <= (18500 as i64)) return failStep(212);
+  if (ent.seq != 13 || ent.cpuId != 1 || ent.timestampNs <= (18500i64)) return failStep(212);
 
   // Flush ring buffer into wasm_sim console
-  let st: WasmSimHalState = changetype<WasmSimHalState>(changetype<ArchHal>(halPtr).statePtr);
+  let st: WasmSimHalState = ((halPtr as ArchHal).statePtr) as WasmSimHalState;
   let beforeBytes: i32 = st.consoleTotalBytes;
   let flushed: i32 = klogFlushToHal(logPtr, halPtr);
   if (flushed != 8) return failStep(213);
@@ -304,7 +304,7 @@ function testWave3VirtioNetMmio(): i32 {
   memZero(notifPtr, 8);
 
   virtioNetMmioSimSetup(mmioBase, qSize);
-  if (virtioNetMmioInit(devPtr, mmioBase, rxRingMem, txRingMem, qSize, notifPtr, 3 as i64) != KERR_OK) {
+  if (virtioNetMmioInit(devPtr, mmioBase, rxRingMem, txRingMem, qSize, notifPtr, 3i64) != KERR_OK) {
     return failStep(301);
   }
 
@@ -339,8 +339,8 @@ function testWave3VirtioNetMmio(): i32 {
   let rxFrameBuf: usize = stdAlloc(256);
   memZero(rxFrameBuf, 256);
 
-  if (virtioNetMmioSubmitRx(devPtr, rxFrameBuf, 256, 2001 as i64) != KERR_OK) return failStep(305);
-  if (virtioNetMmioSubmitTx(devPtr, txFrameBuf, frameLen, 1001 as i64) != KERR_OK) return failStep(306);
+  if (virtioNetMmioSubmitRx(devPtr, rxFrameBuf, 256, 2001i64) != KERR_OK) return failStep(305);
+  if (virtioNetMmioSubmitTx(devPtr, txFrameBuf, frameLen, 1001i64) != KERR_OK) return failStep(306);
 
   if (virtioNetMmioSimLoopback(devPtr) != 1) return failStep(307);
   if ((load<i32>(notifPtr) & (1 << 3)) == 0) return failStep(308);
@@ -352,15 +352,15 @@ function testWave3VirtioNetMmio(): i32 {
   if (completed != 2) return failStep(310);
 
   let cqePtr: usize = stdAlloc(sizeof(IoCqe));
-  let cqe: IoCqe = changetype<IoCqe>(cqePtr);
+  let cqe: IoCqe = (cqePtr as IoCqe);
 
   if (!ioRingPopCqe(ioRingPtr, cqePtr)) return failStep(311);
-  if (cqe.opcode != IORING_OP_NET_TX || cqe.userData != (1001 as i64) || cqe.res != (frameLen as i64)) {
+  if (cqe.opcode != IORING_OP_NET_TX || cqe.userData != (1001i64) || cqe.res != (frameLen as i64)) {
     return failStep(312);
   }
 
   if (!ioRingPopCqe(ioRingPtr, cqePtr)) return failStep(313);
-  if (cqe.opcode != IORING_OP_NET_RX || cqe.userData != (2001 as i64) || cqe.res != (frameLen as i64)) {
+  if (cqe.opcode != IORING_OP_NET_RX || cqe.userData != (2001i64) || cqe.res != (frameLen as i64)) {
     return failStep(314);
   }
 
@@ -392,15 +392,15 @@ struct Wave3PumpCtx {
 
 function wave3ServerPump(ctxPtr: usize): i32 {
   if (ctxPtr == 0) return 0;
-  let p: Wave3PumpCtx = changetype<Wave3PumpCtx>(ctxPtr);
-  if (changetype<Endpoint>(p.fsEpPtr).sendHeadTid >= 0) {
+  let p: Wave3PumpCtx = (ctxPtr as Wave3PumpCtx);
+  if ((p.fsEpPtr as Endpoint).sendHeadTid >= 0) {
     fsServerHandleIpcOnce(p.fsSrvPtr, p.schedPtr, p.tFs);
   }
   fsServerPollPendingBlk(p.fsSrvPtr, p.schedPtr, p.tFs);
-  if (changetype<Endpoint>(p.blkEpPtr).sendHeadTid >= 0) {
+  if ((p.blkEpPtr as Endpoint).sendHeadTid >= 0) {
     blkServerHandleIpcOnce(p.blkSrvPtr, p.schedPtr, p.tBlk);
   }
-  if (changetype<Endpoint>(p.netEpPtr).sendHeadTid >= 0) {
+  if ((p.netEpPtr as Endpoint).sendHeadTid >= 0) {
     netServerHandleIpcOnce(p.netSrvPtr, p.schedPtr, p.tNet);
   }
   return 0;
@@ -410,7 +410,7 @@ function testWave3MicroPosix(halPtr: usize): i32 {
   // Declarative KernelConfig + kernelBootFromConfig
   let cfgMem: usize = stdAlloc(kernelConfigRequiredBytes(4, 4));
   let cfgPtr: usize = kernelConfigDefaultBufferAt(cfgMem, 4, 4);
-  let cfg: KernelConfig = changetype<KernelConfig>(cfgPtr);
+  let cfg: KernelConfig = (cfgPtr as KernelConfig);
 
   let ramBytes: usize = 256 * 1024;
   let ramBase: usize = alignUpPage(stdAlloc((ramBytes as i32) + 4096));
@@ -423,9 +423,9 @@ function testWave3MicroPosix(halPtr: usize): i32 {
   cfg.caps.maxCdtNodes = 128;
   cfg.caps.defaultCSpaceSlots = 32;
 
-  if (kernelConfigAddService(cfgPtr, "blk_svc" as usize, 7, 24, 0, 0 as usize, 0 as usize) < 0) return failStep(402);
-  if (kernelConfigAddService(cfgPtr, "fs_svc" as usize, 6, 22, 0, 0 as usize, 0 as usize) < 0) return failStep(403);
-  if (kernelConfigAddService(cfgPtr, "net_svc" as usize, 7, 20, 0, 0 as usize, 0 as usize) < 0) return failStep(404);
+  if (kernelConfigAddService(cfgPtr, "blk_svc" as usize, 7, 24, 0, 0usize, 0usize) < 0) return failStep(402);
+  if (kernelConfigAddService(cfgPtr, "fs_svc" as usize, 6, 22, 0, 0usize, 0usize) < 0) return failStep(403);
+  if (kernelConfigAddService(cfgPtr, "net_svc" as usize, 7, 20, 0, 0usize, 0usize) < 0) return failStep(404);
   if (validateKernelConfig(cfgPtr) != KERR_OK) return failStep(405);
 
   let bootNeed: i32 = kernelBootRequiredBytes(cfgPtr);
@@ -435,7 +435,7 @@ function testWave3MicroPosix(halPtr: usize): i32 {
 
   let mkPtr: usize = kernelGetLastBooted();
   if (mkPtr == 0) return failStep(408);
-  let mk: MicroKernel = changetype<MicroKernel>(mkPtr);
+  let mk: MicroKernel = (mkPtr as MicroKernel);
   if (mk.serviceCount != 3) return failStep(409);
 
   let schedPtr: usize = mk.schedPtr;
@@ -455,10 +455,10 @@ function testWave3MicroPosix(halPtr: usize): i32 {
   cspaceInitAt(csNet, stdAlloc(cspaceRequiredBytes(24)), 24, objTblPtr, cdtPoolPtr);
   cspaceInitAt(csCli, stdAlloc(cspaceRequiredBytes(24)), 24, objTblPtr, cdtPoolPtr);
 
-  let tBlk: i32 = microThreadSpawn(schedPtr, 0, 24, 0 as usize, csBlk);
-  let tFs: i32 = microThreadSpawn(schedPtr, 0, 22, 0 as usize, csFs);
-  let tNet: i32 = microThreadSpawn(schedPtr, 0, 20, 0 as usize, csNet);
-  let tCli: i32 = microThreadSpawn(schedPtr, 0, 18, 0 as usize, csCli);
+  let tBlk: i32 = microThreadSpawn(schedPtr, 0, 24, 0usize, csBlk);
+  let tFs: i32 = microThreadSpawn(schedPtr, 0, 22, 0usize, csFs);
+  let tNet: i32 = microThreadSpawn(schedPtr, 0, 20, 0usize, csNet);
+  let tCli: i32 = microThreadSpawn(schedPtr, 0, 18, 0usize, csCli);
   if (tBlk < 0 || tFs < 0 || tNet < 0 || tCli < 0) return failStep(410);
 
   // Endpoints & client capability derivations
@@ -468,42 +468,42 @@ function testWave3MicroPosix(halPtr: usize): i32 {
   ipcEndpointInit(blkEpPtr);
   ipcEndpointInit(fsEpPtr);
   ipcEndpointInit(netEpPtr);
-  let blkEpId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, blkEpPtr, 0 as i64, 0 as i64);
-  let fsEpId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, fsEpPtr, 0 as i64, 0 as i64);
-  let netEpId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, netEpPtr, 0 as i64, 0 as i64);
+  let blkEpId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, blkEpPtr, 0i64, 0i64);
+  let fsEpId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, fsEpPtr, 0i64, 0i64);
+  let netEpId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, netEpPtr, 0i64, 0i64);
 
-  let blkEpCap: i32 = cspaceMint(csBlk, CAP_OBJ_ENDPOINT, blkEpId, CAP_ALL, 1 as i64);
-  let fsEpCap: i32 = cspaceMint(csFs, CAP_OBJ_ENDPOINT, fsEpId, CAP_ALL, 2 as i64);
-  let netEpCap: i32 = cspaceMint(csNet, CAP_OBJ_ENDPOINT, netEpId, CAP_ALL, 3 as i64);
+  let blkEpCap: i32 = cspaceMint(csBlk, CAP_OBJ_ENDPOINT, blkEpId, CAP_ALL, 1i64);
+  let fsEpCap: i32 = cspaceMint(csFs, CAP_OBJ_ENDPOINT, fsEpId, CAP_ALL, 2i64);
+  let netEpCap: i32 = cspaceMint(csNet, CAP_OBJ_ENDPOINT, netEpId, CAP_ALL, 3i64);
 
-  let fsBlkEpCap: i32 = cspaceDerive(csBlk, blkEpCap, csFs, CAP_SEND, 10 as i64);
-  let cliFsEpCap: i32 = cspaceDerive(csFs, fsEpCap, csCli, CAP_SEND, 20 as i64);
-  let cliNetEpCap: i32 = cspaceDerive(csNet, netEpCap, csCli, CAP_SEND, 30 as i64);
+  let fsBlkEpCap: i32 = cspaceDerive(csBlk, blkEpCap, csFs, CAP_SEND, 10i64);
+  let cliFsEpCap: i32 = cspaceDerive(csFs, fsEpCap, csCli, CAP_SEND, 20i64);
+  let cliNetEpCap: i32 = cspaceDerive(csNet, netEpCap, csCli, CAP_SEND, 30i64);
   if (fsBlkEpCap < 0 || cliFsEpCap < 0 || cliNetEpCap < 0) return failStep(411);
 
   // VMOs + IoRings
-  let blkDmaVmo: usize = vmoCreate(slabPtr, pmmPtr, 32768 as usize, true, true);
-  let fsBlkVmo: usize = vmoCreate(slabPtr, pmmPtr, 32768 as usize, false, false);
-  let netPktVmo: usize = vmoCreate(slabPtr, pmmPtr, 32768 as usize, false, false);
-  let cliSharedVmo: usize = vmoCreate(slabPtr, pmmPtr, 4096 as usize, false, false);
+  let blkDmaVmo: usize = vmoCreate(slabPtr, pmmPtr, 32768usize, true, true);
+  let fsBlkVmo: usize = vmoCreate(slabPtr, pmmPtr, 32768usize, false, false);
+  let netPktVmo: usize = vmoCreate(slabPtr, pmmPtr, 32768usize, false, false);
+  let cliSharedVmo: usize = vmoCreate(slabPtr, pmmPtr, 4096usize, false, false);
   if (blkDmaVmo == 0 || fsBlkVmo == 0 || netPktVmo == 0 || cliSharedVmo == 0) return failStep(412);
 
-  let blkDmaId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, blkDmaVmo, 0 as i64, 0 as i64);
-  let fsBlkId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, fsBlkVmo, 0 as i64, 0 as i64);
-  let netPktId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, netPktVmo, 0 as i64, 0 as i64);
-  let cliVmoId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, cliSharedVmo, 0 as i64, 0 as i64);
+  let blkDmaId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, blkDmaVmo, 0i64, 0i64);
+  let fsBlkId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, fsBlkVmo, 0i64, 0i64);
+  let netPktId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, netPktVmo, 0i64, 0i64);
+  let cliVmoId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, cliSharedVmo, 0i64, 0i64);
 
-  let blkDmaCap: i32 = cspaceMint(csBlk, CAP_OBJ_VMO, blkDmaId, CAP_READ | CAP_WRITE, 0 as i64);
-  let fsBlkVmoCap: i32 = cspaceMint(csFs, CAP_OBJ_VMO, fsBlkId, CAP_READ | CAP_WRITE, 0 as i64);
-  let netPktCap: i32 = cspaceMint(csNet, CAP_OBJ_VMO, netPktId, CAP_READ | CAP_WRITE, 0 as i64);
-  let cliVmoCap: i32 = cspaceMint(csCli, CAP_OBJ_VMO, cliVmoId, CAP_ALL, 0 as i64);
+  let blkDmaCap: i32 = cspaceMint(csBlk, CAP_OBJ_VMO, blkDmaId, CAP_READ | CAP_WRITE, 0i64);
+  let fsBlkVmoCap: i32 = cspaceMint(csFs, CAP_OBJ_VMO, fsBlkId, CAP_READ | CAP_WRITE, 0i64);
+  let netPktCap: i32 = cspaceMint(csNet, CAP_OBJ_VMO, netPktId, CAP_READ | CAP_WRITE, 0i64);
+  let cliVmoCap: i32 = cspaceMint(csCli, CAP_OBJ_VMO, cliVmoId, CAP_ALL, 0i64);
 
   let blkRingPtr: usize = ioRingInitAt(stdAlloc(ioRingRequiredBytes(8, 8, 2)), 8, 8, 2);
   let netRingPtr: usize = ioRingInitAt(stdAlloc(ioRingRequiredBytes(8, 8, 2)), 8, 8, 2);
-  let blkRingId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_IORING, blkRingPtr, 0 as i64, 0 as i64);
-  let netRingId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_IORING, netRingPtr, 0 as i64, 0 as i64);
-  let blkRingCap: i32 = cspaceMint(csBlk, CAP_OBJ_IORING, blkRingId, CAP_READ | CAP_WRITE, 0 as i64);
-  let netRingCap: i32 = cspaceMint(csNet, CAP_OBJ_IORING, netRingId, CAP_READ | CAP_WRITE, 0 as i64);
+  let blkRingId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_IORING, blkRingPtr, 0i64, 0i64);
+  let netRingId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_IORING, netRingPtr, 0i64, 0i64);
+  let blkRingCap: i32 = cspaceMint(csBlk, CAP_OBJ_IORING, blkRingId, CAP_READ | CAP_WRITE, 0i64);
+  let netRingCap: i32 = cspaceMint(csNet, CAP_OBJ_IORING, netRingId, CAP_READ | CAP_WRITE, 0i64);
 
   // Initialize and register blk_server, fs_server, net_server
   let blkSrvPtr: usize = stdAlloc(blkServerRequiredBytes());
@@ -541,7 +541,7 @@ function testWave3MicroPosix(halPtr: usize): i32 {
   ) != KERR_OK) return failStep(422);
 
   let pumpCtxPtr: usize = stdAlloc(sizeof(Wave3PumpCtx));
-  let pumpCtx: Wave3PumpCtx = changetype<Wave3PumpCtx>(pumpCtxPtr);
+  let pumpCtx: Wave3PumpCtx = (pumpCtxPtr as Wave3PumpCtx);
   pumpCtx.schedPtr = schedPtr;
   pumpCtx.blkSrvPtr = blkSrvPtr;
   pumpCtx.fsSrvPtr = fsSrvPtr;
@@ -608,7 +608,7 @@ function testWave3MicroPosix(halPtr: usize): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(128);
 
   let rc: i32 = testWave3EmitterFixes();

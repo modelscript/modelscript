@@ -213,6 +213,7 @@ export function runCi(argv = process.argv.slice(2)) {
         dryRun: opts.dryRun,
       });
       runStep("hygiene:lint-scripts", "pnpm", ["run", "lint:scripts"], { env, dryRun: opts.dryRun });
+      runStep("hygiene:std-layers", "pnpm", ["run", "lint:std-layers"], { env, dryRun: opts.dryRun });
     } else if (stage === "lint") {
       const lintEnv = { ...env, NODE_OPTIONS: env.NODE_OPTIONS || "--max-old-space-size=12288" };
       runStep(

@@ -47,20 +47,20 @@ function evalHdlExpr(
   prevVals: ptr<i32>
 ): i32 {
   if (nodePtr == 0) return 0;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_INT) return n.intVal;
   if (n.kind == NK_FLOAT) return n.floatVal as i32;
   if (n.kind == NK_IDENT) {
     let idx: i32 = findSigIdx(names, lens, count, n.namePtr, n.nameLen);
-    return idx >= 0 ? curVals[idx] : 0;
+    return curVals[idx] if idx >= 0 else 0;
   }
   if (n.kind == NK_CALL && n.left != 0 && n.firstChild != 0) {
-    let cal: AstNode = changetype<AstNode>(n.left);
+    let cal: AstNode = n.left as AstNode;
     if (sliceEq(cal.namePtr, cal.nameLen, "pre" as usize, 3)) {
-      let arg: AstNode = changetype<AstNode>(n.firstChild);
+      let arg: AstNode = n.firstChild as AstNode;
       if (arg.kind == NK_IDENT) {
         let idx: i32 = findSigIdx(names, lens, count, arg.namePtr, arg.nameLen);
-        return idx >= 0 ? prevVals[idx] : 0;
+        return prevVals[idx] if idx >= 0 else 0;
       }
     }
   }
@@ -81,7 +81,7 @@ function evalHdlExpr(
 function bufInt(b: usize, v: i32): void {
   let tmp: ptr<u8> = alloc(16) as ptr<u8>;
   let len: i32 = 0;
-  let x: i32 = v < 0 ? -v : v;
+  let x: i32 = -v if v < 0 else v;
   if (v < 0) bufByte(b, 45);
   if (x == 0) { tmp[0] = 48; len = 1; }
   else {
@@ -94,7 +94,7 @@ function bufInt(b: usize, v: i32): void {
 }
 
 @unsafe
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) {
@@ -104,16 +104,16 @@ export fn main(): i32 {
   let inBuf: usize = alloc(512);
   let inLen: i32 = host_arg_get(0, inBuf, 512);
   let entBuf: usize = alloc(128);
-  let entLen: i32 = argc >= 2 ? host_arg_get(1, entBuf, 128) : 0;
+  let entLen: i32 = host_arg_get(1, entBuf, 128) if argc >= 2 else 0;
 
   let progPtr: usize = loadEntryProgramGlr(inBuf, inLen);
   if (progPtr == 0) return 1;
   elaborateProgram(progPtr);
 
   let targetEnt: usize = 0;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_ENTITY && (entLen == 0 || sliceEq(d.namePtr, d.nameLen, entBuf, entLen))) {
       targetEnt = cur;
       if (entLen > 0) break;
@@ -131,13 +131,13 @@ export fn main(): i32 {
   let prevVals: ptr<i32> = alloc(64 * 4) as ptr<i32>;
   let sigCount: i32 = 0;
 
-  let ch: usize = changetype<AstNode>(targetEnt).firstChild;
+  let ch: usize = (targetEnt as AstNode).firstChild;
   while (ch != 0) {
-    let mem: AstNode = changetype<AstNode>(ch);
+    let mem: AstNode = ch as AstNode;
     if (mem.kind == NK_PROP && sigCount < 64) {
       let iv: i32 = 0;
       if (mem.right != 0) {
-        let rv: AstNode = changetype<AstNode>(mem.right);
+        let rv: AstNode = mem.right as AstNode;
         if (rv.kind == NK_INT) iv = rv.intVal;
         else if (rv.kind == NK_FLOAT) iv = rv.floatVal as i32;
       }
@@ -152,17 +152,17 @@ export fn main(): i32 {
 
   for (let cyc: i32 = 0; cyc < 5; cyc++) {
     for (let k: i32 = 0; k < sigCount; k++) prevVals[k] = curVals[k];
-    ch = changetype<AstNode>(targetEnt).firstChild;
+    ch = (targetEnt as AstNode).firstChild;
     while (ch != 0) {
-      let mem: AstNode = changetype<AstNode>(ch);
+      let mem: AstNode = ch as AstNode;
       if (mem.kind == NK_SYM_BLOCK && (sliceEq(mem.namePtr, mem.nameLen, "process" as usize, 7) || sliceEq(mem.namePtr, mem.nameLen, "always" as usize, 6))) {
         let ex: usize = mem.firstChild;
         while (ex != 0) {
-          let en: AstNode = changetype<AstNode>(ex);
-          let exprPtr: usize = (en.kind == NK_EXPR_STMT && en.left != 0) ? en.left : ex;
-          let asn: AstNode = changetype<AstNode>(exprPtr);
+          let en: AstNode = ex as AstNode;
+          let exprPtr: usize = en.left if (en.kind == NK_EXPR_STMT && en.left != 0) else ex;
+          let asn: AstNode = exprPtr as AstNode;
           if (asn.kind == NK_ASSIGN && asn.op == TK_EQ && asn.left != 0) {
-            let lhs: AstNode = changetype<AstNode>(asn.left);
+            let lhs: AstNode = asn.left as AstNode;
             if (lhs.kind == NK_IDENT) {
               let idx: i32 = findSigIdx(names, lens, sigCount, lhs.namePtr, lhs.nameLen);
               if (idx >= 0) curVals[idx] = evalHdlExpr(asn.right, names, lens, sigCount, curVals, prevVals);
@@ -184,7 +184,7 @@ export fn main(): i32 {
     bufInt(out, curVals[k]);
   }
   bufStr(out, "}\n");
-  let ob: Buf = changetype<Buf>(out);
+  let ob: Buf = out as Buf;
   host_print(ob.data, ob.len);
   return 0;
 }

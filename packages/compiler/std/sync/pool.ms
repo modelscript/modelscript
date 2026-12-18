@@ -91,10 +91,10 @@ export struct PoolWorkerCtx {
 }
 
 export function poolNew(numWorkers: i32, arenaBytesPerWorker: i32): usize {
-  let n: i32 = numWorkers > 0 ? numWorkers : 1;
-  let ab: i32 = arenaBytesPerWorker > 0 ? ((arenaBytesPerWorker + 7) & ~7) : DEFAULT_ARENA_BYTES;
+  let n: i32 = numWorkers if numWorkers > 0 else 1;
+  let ab: i32 = ((arenaBytesPerWorker + 7) & ~7) if arenaBytesPerWorker > 0 else DEFAULT_ARENA_BYTES;
   let pPtr: usize = alloc(sizeof(WorkPool));
-  let p: WorkPool = changetype<WorkPool>(pPtr);
+  let p: WorkPool = (pPtr as WorkPool);
   p.numWorkers = n;
   p.arenaBytesPerWorker = ab;
 
@@ -118,10 +118,10 @@ export function poolNew(numWorkers: i32, arenaBytesPerWorker: i32): usize {
   atomicStore<i32>(pPtr + OFF_STOP_FLAG, 0, ORDER_RELAXED);
   atomicStore<i32>(pPtr + OFF_ACTIVE_WORKERS, 0, ORDER_RELAXED);
   atomicStore<i32>(pPtr + OFF_PENDING_TASKS, 0, ORDER_RELAXED);
-  store<i64>(pPtr + OFF_WORKER_CTXS_PTR, 0 as i64);
+  store<i64>(pPtr + OFF_WORKER_CTXS_PTR, 0i64);
   store<i32>(pPtr + OFF_WORKER_STACK_BYTES, 0);
-  store<i64>(pPtr + OFF_RANGE_FN_PTR, 0 as i64);
-  store<i64>(pPtr + OFF_RANGE_CTX_PTR, 0 as i64);
+  store<i64>(pPtr + OFF_RANGE_FN_PTR, 0i64);
+  store<i64>(pPtr + OFF_RANGE_CTX_PTR, 0i64);
   atomicStore<i32>(pPtr + OFF_RANGE_DONE_COUNT, 0, ORDER_RELAXED);
 
   let i: i32 = 0;
@@ -140,12 +140,12 @@ export function poolNew(numWorkers: i32, arenaBytesPerWorker: i32): usize {
 
 export function poolNumWorkers(poolPtr: usize): i32 {
   if (poolPtr == 0) return 0;
-  return changetype<WorkPool>(poolPtr).numWorkers;
+  return (poolPtr as WorkPool).numWorkers;
 }
 
 export function poolWorkerArena(poolPtr: usize, workerId: i32): usize {
   if (poolPtr == 0) return 0;
-  let p: WorkPool = changetype<WorkPool>(poolPtr);
+  let p: WorkPool = (poolPtr as WorkPool);
   if (workerId < 0 || workerId >= p.numWorkers) return 0;
   let arenasPtr: usize = load<i64>(poolPtr + OFF_ARENAS_PTR) as usize;
   return arenasPtr + ((workerId * WORKER_SLOT_STRIDE) as usize);
@@ -153,7 +153,7 @@ export function poolWorkerArena(poolPtr: usize, workerId: i32): usize {
 
 export function poolWorkerDeque(poolPtr: usize, workerId: i32): usize {
   if (poolPtr == 0) return 0;
-  let p: WorkPool = changetype<WorkPool>(poolPtr);
+  let p: WorkPool = (poolPtr as WorkPool);
   if (workerId < 0 || workerId >= p.numWorkers) return 0;
   let dequesPtr: usize = load<i64>(poolPtr + OFF_DEQUES_PTR) as usize;
   return atomicLoad<usize>(dequesPtr + ((workerId * PTR_SLOT_STRIDE) as usize), ORDER_RELAXED);
@@ -161,10 +161,10 @@ export function poolWorkerDeque(poolPtr: usize, workerId: i32): usize {
 
 export function poolSubmitRange(poolPtr: usize, start: i32, end: i32, chunkSize: i32): i32 {
   if (poolPtr == 0 || end <= start) return 0;
-  let p: WorkPool = changetype<WorkPool>(poolPtr);
+  let p: WorkPool = (poolPtr as WorkPool);
   let n: i32 = p.numWorkers;
   if (n <= 0) return 0;
-  let cs: i32 = chunkSize > 0 ? chunkSize : 1;
+  let cs: i32 = chunkSize if chunkSize > 0 else 1;
   let total: i32 = end - start;
   let numTasks: i32 = (total + cs - 1) / cs;
 
@@ -213,7 +213,7 @@ export function poolStealOrPop(
   outHiPtr: usize
 ): bool {
   if (poolPtr == 0) return false;
-  let p: WorkPool = changetype<WorkPool>(poolPtr);
+  let p: WorkPool = (poolPtr as WorkPool);
   let n: i32 = p.numWorkers;
   if (workerId < 0 || workerId >= n) return false;
 
@@ -268,12 +268,12 @@ export function poolDrainCount(poolPtr: usize, workerId: i32): i32 {
 
 export function poolTotalSubmitted(poolPtr: usize): i32 {
   if (poolPtr == 0) return 0;
-  return changetype<WorkPool>(poolPtr).totalSubmitted;
+  return (poolPtr as WorkPool).totalSubmitted;
 }
 
 export function poolResetWorkerArenas(poolPtr: usize): void {
   if (poolPtr == 0) return;
-  let p: WorkPool = changetype<WorkPool>(poolPtr);
+  let p: WorkPool = (poolPtr as WorkPool);
   let arenasPtr: usize = load<i64>(poolPtr + OFF_ARENAS_PTR) as usize;
   let arenaBufsPtr: usize = load<i64>(poolPtr + OFF_ARENA_BUFS_PTR) as usize;
   let i: i32 = 0;
@@ -289,11 +289,11 @@ export function poolResetWorkerArenas(poolPtr: usize): void {
 
 export function poolPrepareWorkers(poolPtr: usize, stackBytes: i32, userArg: usize): i32 {
   if (poolPtr == 0) return 0;
-  let p: WorkPool = changetype<WorkPool>(poolPtr);
+  let p: WorkPool = (poolPtr as WorkPool);
   let n: i32 = p.numWorkers;
   if (n <= 0) return 0;
 
-  let reqStack: i32 = stackBytes > 0 ? stackBytes : DEFAULT_STACK_BYTES;
+  let reqStack: i32 = stackBytes if stackBytes > 0 else DEFAULT_STACK_BYTES;
   let ctxsPtr: usize = load<i64>(poolPtr + OFF_WORKER_CTXS_PTR) as usize;
   if (ctxsPtr == 0) {
     ctxsPtr = alloc(n * WORKER_CTX_STRIDE);
@@ -326,7 +326,7 @@ export function poolPrepareWorkers(poolPtr: usize, stackBytes: i32, userArg: usi
 
 export function poolWorkerCtx(poolPtr: usize, workerId: i32): usize {
   if (poolPtr == 0) return 0;
-  let p: WorkPool = changetype<WorkPool>(poolPtr);
+  let p: WorkPool = (poolPtr as WorkPool);
   if (workerId < 0 || workerId >= p.numWorkers) return 0;
   let ctxsPtr: usize = load<i64>(poolPtr + OFF_WORKER_CTXS_PTR) as usize;
   if (ctxsPtr == 0) return 0;
@@ -404,8 +404,8 @@ export function poolWorkerAcquireTask(
   if (ctxPtr == 0) return false;
   let poolPtr: usize = load<i64>(ctxPtr + OFF_CTX_POOL_PTR) as usize;
   let wid: i32 = load<i32>(ctxPtr + OFF_CTX_WORKER_ID);
-  let loDst: usize = outLoPtr != 0 ? outLoPtr : (ctxPtr + OFF_CTX_LO);
-  let hiDst: usize = outHiPtr != 0 ? outHiPtr : (ctxPtr + OFF_CTX_HI);
+  let loDst: usize = outLoPtr if outLoPtr != 0 else (ctxPtr + OFF_CTX_LO);
+  let hiDst: usize = outHiPtr if outHiPtr != 0 else (ctxPtr + OFF_CTX_HI);
   return poolStealOrPop(poolPtr, wid, loDst, hiDst);
 }
 
@@ -418,8 +418,8 @@ export function poolWorkerWaitAcquire(
   let poolPtr: usize = load<i64>(ctxPtr + OFF_CTX_POOL_PTR) as usize;
   if (poolPtr == 0) return false;
   let wid: i32 = load<i32>(ctxPtr + OFF_CTX_WORKER_ID);
-  let loDst: usize = outLoPtr != 0 ? outLoPtr : (ctxPtr + OFF_CTX_LO);
-  let hiDst: usize = outHiPtr != 0 ? outHiPtr : (ctxPtr + OFF_CTX_HI);
+  let loDst: usize = outLoPtr if outLoPtr != 0 else (ctxPtr + OFF_CTX_LO);
+  let hiDst: usize = outHiPtr if outHiPtr != 0 else (ctxPtr + OFF_CTX_HI);
 
   while (true) {
     let seq: i32 = atomicLoad<i32>(poolPtr + OFF_WORK_SEQ, ORDER_SEQCST);
@@ -429,7 +429,7 @@ export function poolWorkerWaitAcquire(
     if (atomicLoad<i32>(poolPtr + OFF_STOP_FLAG, ORDER_ACQUIRE) != 0) {
       return poolStealOrPop(poolPtr, wid, loDst, hiDst);
     }
-    atomicWait32(poolPtr + OFF_WORK_SEQ, seq, -1 as i64);
+    atomicWait32(poolPtr + OFF_WORK_SEQ, seq, -1i64);
   }
   return false;
 }
@@ -449,7 +449,7 @@ export function poolWaitTasks(poolPtr: usize): void {
   while (true) {
     let rem: i32 = atomicLoad<i32>(poolPtr + OFF_PENDING_TASKS, ORDER_ACQUIRE);
     if (rem <= 0) return;
-    atomicWait32(poolPtr + OFF_PENDING_TASKS, rem, -1 as i64);
+    atomicWait32(poolPtr + OFF_PENDING_TASKS, rem, -1i64);
   }
 }
 
@@ -465,7 +465,7 @@ export function poolWaitIdle(poolPtr: usize): void {
   while (true) {
     let act: i32 = atomicLoad<i32>(poolPtr + OFF_ACTIVE_WORKERS, ORDER_ACQUIRE);
     if (act <= 0) return;
-    atomicWait32(poolPtr + OFF_ACTIVE_WORKERS, act, -1 as i64);
+    atomicWait32(poolPtr + OFF_ACTIVE_WORKERS, act, -1i64);
   }
 }
 
@@ -520,7 +520,7 @@ export function poolParallelFor(
   ctxPtr: usize
 ): i32 {
   if (poolPtr == 0 || hi <= lo) return 0;
-  let p: WorkPool = changetype<WorkPool>(poolPtr);
+  let p: WorkPool = (poolPtr as WorkPool);
   let n: i32 = p.numWorkers;
   if (n <= 0) return 0;
 

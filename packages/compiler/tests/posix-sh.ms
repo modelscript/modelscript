@@ -14,11 +14,11 @@ import {
   sysSpawn,
   sysWaitpid,
   sysWrite,
-} from "../std/sys/posix/sys";
+} from "../std/platform/sys/posix/sys";
 
 function strLenZ(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
@@ -30,13 +30,13 @@ function writeStr(fd: i32, s: ptr<u8>): void {
 function writeInt(fd: i32, v: i32): void {
   let buf: usize = alloc(16);
   if (v == 0) {
-    store<u8>(buf, 48 as u8);
+    store<u8>(buf, 48u8);
     sysWrite(fd, buf, 1);
     return;
   }
   let n: i32 = v;
   if (n < 0) {
-    store<u8>(buf, 45 as u8);
+    store<u8>(buf, 45u8);
     sysWrite(fd, buf, 1);
     n = -n;
   }
@@ -61,7 +61,7 @@ function tokEq(tok: usize, s: ptr<u8>): bool {
     let ca: u8 = load<u8>(a + (i as usize));
     let cb: u8 = load<u8>(b + (i as usize));
     if (ca != cb) return false;
-    if (ca == (0 as u8)) return true;
+    if (ca == (0u8)) return true;
     i += 1;
   }
   return false;
@@ -82,7 +82,7 @@ function readLine(buf: usize, maxLen: i32): i32 {
     store<u8>(buf + (pos as usize), ch as u8);
     pos += 1;
   }
-  store<u8>(buf + (pos as usize), 0 as u8);
+  store<u8>(buf + (pos as usize), 0u8);
   return pos;
 }
 
@@ -96,7 +96,7 @@ function splitTokens(line: usize, len: i32, toks: usize, maxToks: i32): i32 {
     n += 1;
     while (i < len && (load<u8>(line + (i as usize)) as i32) > 32) i += 1;
     if (i < len) {
-      store<u8>(line + (i as usize), 0 as u8);
+      store<u8>(line + (i as usize), 0u8);
       i += 1;
     }
   }
@@ -121,9 +121,9 @@ function runCommand(toks: usize, argc: i32, inFd: i32, outFd: i32): i32 {
   }
   if (tokEq(cmd, "echo" as ptr<u8>)) {
     let sp: usize = alloc(2);
-    store<u8>(sp, 32 as u8);
+    store<u8>(sp, 32u8);
     let nl: usize = alloc(2);
-    store<u8>(nl, 10 as u8);
+    store<u8>(nl, 10u8);
     for (let i: i32 = 1; i < argc; i++) {
       if (i > 1) sysWrite(outFd, sp, 1);
       let arg: usize = load<i64>(toks + ((i * 8) as usize)) as usize;
@@ -169,7 +169,7 @@ function runCommand(toks: usize, argc: i32, inFd: i32, outFd: i32): i32 {
   return sysWaitpid(childPid);
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(4);
   let lineBuf: usize = alloc(256);
   let toks: usize = alloc(256);

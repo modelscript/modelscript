@@ -190,7 +190,7 @@ function copyMemBytes(dst: usize, src: usize, bytes: i32): void {
 @unsafe
 export function ssaFuncNew(fnIdx: i32, paramCount: i32, retType: i32): usize {
   let fPtr: usize = alloc(sizeof(SsaFunc));
-  let f: SsaFunc = changetype<SsaFunc>(fPtr);
+  let f: SsaFunc = fPtr as SsaFunc;
   f.fnIdx = fnIdx;
   f.paramCount = paramCount;
   f.retType = retType;
@@ -374,7 +374,7 @@ export function ssaNewVal(f: SsaFunc, ty: i32): i32 {
   f.valDefInstPtr[v] = -1;
   f.valAliasRegionPtr[v] = 0;
   f.valFlagsPtr[v] = 0;
-  f.valConstPtr[v] = 0 as i64;
+  f.valConstPtr[v] = 0i64;
   return v;
 }
 
@@ -383,7 +383,7 @@ export function ssaAddBlock(f: SsaFunc): i32 {
   let id: i32 = f.blockCount;
   ensureBlockCap(f, id + 1);
   f.blockCount = id + 1;
-  let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, id));
+  let blk: SsaBlock = ssaBlockPtr(f, id) as SsaBlock;
   blk.id = id;
   blk.firstInst = -1;
   blk.lastInst = -1;
@@ -445,7 +445,7 @@ export function ssaAddInst(
     }
   }
 
-  let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, id));
+  let inst: SsaInst = ssaInstPtr(f, id) as SsaInst;
   inst.op = op;
   inst.ty = ty;
   inst.dstVal = dst;
@@ -455,15 +455,15 @@ export function ssaAddInst(
   inst.imm64 = imm64;
   inst.aux = aux;
   inst.aliasRegion = 0;
-  inst.flags = ssaIsPureOp(op) ? IF_PURE : 0;
+  inst.flags = IF_PURE if ssaIsPureOp(op) else 0;
   inst.blockId = blockId;
 
-  let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, blockId));
+  let blk: SsaBlock = ssaBlockPtr(f, blockId) as SsaBlock;
   let tail: i32 = blk.lastInst;
   inst.prevInst = tail;
   inst.nextInst = -1;
   if (tail >= 0) {
-    changetype<SsaInst>(ssaInstPtr(f, tail)).nextInst = id;
+    (ssaInstPtr(f, tail) as SsaInst).nextInst = id;
   } else {
     blk.firstInst = id;
   }
@@ -502,7 +502,7 @@ export function ssaInsertBefore(
     }
   }
 
-  let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, id));
+  let inst: SsaInst = ssaInstPtr(f, id) as SsaInst;
   inst.op = op;
   inst.ty = ty;
   inst.dstVal = dst;
@@ -512,17 +512,17 @@ export function ssaInsertBefore(
   inst.imm64 = imm64;
   inst.aux = aux;
   inst.aliasRegion = 0;
-  inst.flags = ssaIsPureOp(op) ? IF_PURE : 0;
+  inst.flags = IF_PURE if ssaIsPureOp(op) else 0;
   inst.blockId = blockId;
 
-  let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, blockId));
-  let bInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, beforeInstId));
+  let blk: SsaBlock = ssaBlockPtr(f, blockId) as SsaBlock;
+  let bInst: SsaInst = ssaInstPtr(f, beforeInstId) as SsaInst;
   let prevId: i32 = bInst.prevInst;
   inst.prevInst = prevId;
   inst.nextInst = beforeInstId;
   bInst.prevInst = id;
   if (prevId >= 0) {
-    changetype<SsaInst>(ssaInstPtr(f, prevId)).nextInst = id;
+    (ssaInstPtr(f, prevId) as SsaInst).nextInst = id;
   } else {
     blk.firstInst = id;
   }
@@ -532,14 +532,14 @@ export function ssaInsertBefore(
 @unsafe
 export function ssaRemoveInst(f: SsaFunc, instId: i32): void {
   if (instId < 0 || instId >= f.instCount) return;
-  let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+  let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
   if (inst.blockId < 0) return;
-  let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, inst.blockId));
+  let blk: SsaBlock = ssaBlockPtr(f, inst.blockId) as SsaBlock;
   let p: i32 = inst.prevInst;
   let n: i32 = inst.nextInst;
-  if (p >= 0) changetype<SsaInst>(ssaInstPtr(f, p)).nextInst = n;
+  if (p >= 0) (ssaInstPtr(f, p) as SsaInst).nextInst = n;
   else blk.firstInst = n;
-  if (n >= 0) changetype<SsaInst>(ssaInstPtr(f, n)).prevInst = p;
+  if (n >= 0) (ssaInstPtr(f, n) as SsaInst).prevInst = p;
   else blk.lastInst = p;
   inst.op = OP_NOP;
   inst.flags = inst.flags | IF_DEAD;
@@ -550,40 +550,40 @@ export function ssaRemoveInst(f: SsaFunc, instId: i32): void {
 
 @unsafe
 export function ssaAppendExistingInst(f: SsaFunc, blockId: i32, instId: i32): void {
-  let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+  let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
   // Unlink from old block if still linked
   if (inst.blockId >= 0) {
-    let oldBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, inst.blockId));
+    let oldBlk: SsaBlock = ssaBlockPtr(f, inst.blockId) as SsaBlock;
     let p: i32 = inst.prevInst;
     let n: i32 = inst.nextInst;
-    if (p >= 0) changetype<SsaInst>(ssaInstPtr(f, p)).nextInst = n;
+    if (p >= 0) (ssaInstPtr(f, p) as SsaInst).nextInst = n;
     else oldBlk.firstInst = n;
-    if (n >= 0) changetype<SsaInst>(ssaInstPtr(f, n)).prevInst = p;
+    if (n >= 0) (ssaInstPtr(f, n) as SsaInst).prevInst = p;
     else oldBlk.lastInst = p;
   }
-  let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, blockId));
+  let blk: SsaBlock = ssaBlockPtr(f, blockId) as SsaBlock;
   let tail: i32 = blk.lastInst;
   inst.blockId = blockId;
   inst.prevInst = tail;
   inst.nextInst = -1;
-  if (tail >= 0) changetype<SsaInst>(ssaInstPtr(f, tail)).nextInst = instId;
+  if (tail >= 0) (ssaInstPtr(f, tail) as SsaInst).nextInst = instId;
   else blk.firstInst = instId;
   blk.lastInst = instId;
 }
 
 @unsafe
 export function ssaAddBlockParam(f: SsaFunc, blockId: i32, ty: i32): i32 {
-  let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, blockId));
+  let blk: SsaBlock = ssaBlockPtr(f, blockId) as SsaBlock;
   let pIdx: i32 = blk.paramCount;
   // Insert OP_BLK_PARAM after existing OP_BLK_PARAMs (or at head of block)
   let insertBeforeId: i32 = blk.firstInst;
   while (insertBeforeId >= 0) {
-    let cur: SsaInst = changetype<SsaInst>(ssaInstPtr(f, insertBeforeId));
+    let cur: SsaInst = ssaInstPtr(f, insertBeforeId) as SsaInst;
     if (cur.op != OP_BLK_PARAM) break;
     insertBeforeId = cur.nextInst;
   }
-  let instId: i32 = ssaInsertBefore(f, blockId, insertBeforeId, OP_BLK_PARAM, ty, -1, -1, -1, 0 as i64, pIdx, true);
-  let valId: i32 = changetype<SsaInst>(ssaInstPtr(f, instId)).dstVal;
+  let instId: i32 = ssaInsertBefore(f, blockId, insertBeforeId, OP_BLK_PARAM, ty, -1, -1, -1, 0i64, pIdx, true);
+  let valId: i32 = (ssaInstPtr(f, instId) as SsaInst).dstVal;
 
   // Rebuild contiguous slice if needed or append if paramStart+paramCount == blockParamCount
   if (blk.paramCount == 0) {
@@ -608,7 +608,7 @@ export function ssaAddBlockParam(f: SsaFunc, blockId: i32, ty: i32): i32 {
 
 @unsafe
 export function ssaSetTermJmp(f: SsaFunc, blockId: i32, targetBlock: i32, argStart: i32, argCount: i32): void {
-  let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, blockId));
+  let blk: SsaBlock = ssaBlockPtr(f, blockId) as SsaBlock;
   blk.termOp = TERM_JMP;
   blk.succ0 = targetBlock;
   blk.succ1 = -1;
@@ -632,7 +632,7 @@ export function ssaSetTermBr(
   elseArgStart: i32,
   elseArgCount: i32
 ): void {
-  let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, blockId));
+  let blk: SsaBlock = ssaBlockPtr(f, blockId) as SsaBlock;
   blk.termOp = TERM_BR;
   blk.condVal = condVal;
   blk.succ0 = thenBlock;
@@ -646,7 +646,7 @@ export function ssaSetTermBr(
 
 @unsafe
 export function ssaSetTermRet(f: SsaFunc, blockId: i32, retVal: i32): void {
-  let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, blockId));
+  let blk: SsaBlock = ssaBlockPtr(f, blockId) as SsaBlock;
   blk.termOp = TERM_RET;
   blk.succ0 = -1;
   blk.succ1 = -1;
@@ -660,7 +660,7 @@ export function ssaSetTermRet(f: SsaFunc, blockId: i32, retVal: i32): void {
 
 @unsafe
 export function ssaComputeRpoAndPreds(fnPtr: usize): void {
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   let n: i32 = f.blockCount;
   if (n <= 0) {
     f.rpoCount = 0;
@@ -675,7 +675,7 @@ export function ssaComputeRpoAndPreds(fnPtr: usize): void {
   for (let i: i32 = 0; i < n; i++) {
     visited[i] = 0;
     f.rpoPosPtr[i] = -1;
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, i));
+    let blk: SsaBlock = ssaBlockPtr(f, i) as SsaBlock;
     blk.predCount = 0;
     blk.predStart = 0;
   }
@@ -691,7 +691,7 @@ export function ssaComputeRpoAndPreds(fnPtr: usize): void {
     let top: i32 = sp - 1;
     let bId: i32 = stackBlk[top];
     let st: i32 = stackState[top];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
 
     if (st == 0) {
       if (visited[bId] != 0) {
@@ -729,13 +729,13 @@ export function ssaComputeRpoAndPreds(fnPtr: usize): void {
   let totalPreds: i32 = 0;
   for (let ri: i32 = 0; ri < poCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     if (blk.succ0 >= 0 && f.rpoPosPtr[blk.succ0] >= 0) {
-      changetype<SsaBlock>(ssaBlockPtr(f, blk.succ0)).predCount += 1;
+      (ssaBlockPtr(f, blk.succ0) as SsaBlock).predCount += 1;
       totalPreds += 1;
     }
     if (blk.succ1 >= 0 && blk.succ1 != blk.succ0 && f.rpoPosPtr[blk.succ1] >= 0) {
-      changetype<SsaBlock>(ssaBlockPtr(f, blk.succ1)).predCount += 1;
+      (ssaBlockPtr(f, blk.succ1) as SsaBlock).predCount += 1;
       totalPreds += 1;
     }
   }
@@ -751,7 +751,7 @@ export function ssaComputeRpoAndPreds(fnPtr: usize): void {
   let curOff: i32 = 0;
   let writeCursor: ptr<i32> = alloc(n * 4) as ptr<i32>;
   for (let i: i32 = 0; i < n; i++) {
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, i));
+    let blk: SsaBlock = ssaBlockPtr(f, i) as SsaBlock;
     blk.predStart = curOff;
     writeCursor[i] = curOff;
     curOff += blk.predCount;
@@ -759,7 +759,7 @@ export function ssaComputeRpoAndPreds(fnPtr: usize): void {
 
   for (let ri: i32 = 0; ri < poCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     if (blk.succ0 >= 0 && f.rpoPosPtr[blk.succ0] >= 0) {
       let s0: i32 = blk.succ0;
       let pos: i32 = writeCursor[s0];
@@ -794,16 +794,16 @@ function intersectDom(f: SsaFunc, b1: i32, b2: i32): i32 {
 
 @unsafe
 export function ssaComputeDomTree(fnPtr: usize): void {
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   let n: i32 = f.blockCount;
   if (n <= 0 || f.rpoCount <= 0) return;
 
   for (let i: i32 = 0; i < n; i++) {
     f.idomPtr[i] = -1;
-    changetype<SsaBlock>(ssaBlockPtr(f, i)).idom = -1;
+    (ssaBlockPtr(f, i) as SsaBlock).idom = -1;
   }
   f.idomPtr[0] = 0;
-  changetype<SsaBlock>(ssaBlockPtr(f, 0)).idom = 0;
+  (ssaBlockPtr(f, 0) as SsaBlock).idom = 0;
 
   let changed: bool = true;
   let iters: i32 = 0;
@@ -812,7 +812,7 @@ export function ssaComputeDomTree(fnPtr: usize): void {
     iters += 1;
     for (let ri: i32 = 1; ri < f.rpoCount; ri++) {
       let bId: i32 = f.rpoPtr[ri];
-      let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+      let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
       let newIdom: i32 = -1;
       for (let pi: i32 = 0; pi < blk.predCount; pi++) {
         let p: i32 = f.predsPtr[blk.predStart + pi];
@@ -829,7 +829,7 @@ export function ssaComputeDomTree(fnPtr: usize): void {
     }
   }
   for (let i: i32 = 0; i < n; i++) {
-    changetype<SsaBlock>(ssaBlockPtr(f, i)).idom = f.idomPtr[i];
+    (ssaBlockPtr(f, i) as SsaBlock).idom = f.idomPtr[i];
   }
 }
 
@@ -837,7 +837,7 @@ export function ssaComputeDomTree(fnPtr: usize): void {
 export function ssaDominates(fnPtr: usize, a: i32, b: i32): bool {
   if (a < 0 || b < 0) return false;
   if (a == b) return true;
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   let cur: i32 = b;
   let steps: i32 = 0;
   while (cur > 0 && steps < f.blockCount + 2) {
@@ -852,13 +852,13 @@ export function ssaDominates(fnPtr: usize, a: i32, b: i32): bool {
 
 @unsafe
 export function ssaComputeLoops(fnPtr: usize): void {
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   let n: i32 = f.blockCount;
   if (n <= 0) return;
 
   for (let i: i32 = 0; i < n; i++) {
     f.loopDepthPtr[i] = 0;
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, i));
+    let blk: SsaBlock = ssaBlockPtr(f, i) as SsaBlock;
     blk.loopDepth = 0;
     blk.loopHeaderId = -1;
   }
@@ -869,7 +869,7 @@ export function ssaComputeLoops(fnPtr: usize): void {
   // Backedge u -> h where h dominates u
   for (let hi: i32 = 0; hi < f.rpoCount; hi++) {
     let h: i32 = f.rpoPtr[hi];
-    let hBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, h));
+    let hBlk: SsaBlock = ssaBlockPtr(f, h) as SsaBlock;
     let hasBackedge: bool = false;
     for (let i: i32 = 0; i < n; i++) inLoop[i] = 0;
     let wp: i32 = 0;
@@ -891,7 +891,7 @@ export function ssaComputeLoops(fnPtr: usize): void {
       wp -= 1;
       let cur: i32 = work[wp];
       if (cur == h) continue;
-      let cBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, cur));
+      let cBlk: SsaBlock = ssaBlockPtr(f, cur) as SsaBlock;
       for (let pi: i32 = 0; pi < cBlk.predCount; pi++) {
         let p: i32 = f.predsPtr[cBlk.predStart + pi];
         if (inLoop[p] == 0 && f.rpoPosPtr[p] >= 0) {
@@ -904,7 +904,7 @@ export function ssaComputeLoops(fnPtr: usize): void {
     for (let i: i32 = 0; i < n; i++) {
       if (inLoop[i] != 0) {
         f.loopDepthPtr[i] += 1;
-        let b: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, i));
+        let b: SsaBlock = ssaBlockPtr(f, i) as SsaBlock;
         b.loopDepth = f.loopDepthPtr[i];
         if (b.loopHeaderId < 0) b.loopHeaderId = h;
       }

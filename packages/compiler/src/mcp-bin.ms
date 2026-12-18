@@ -12,7 +12,7 @@ import {
   stdBufSlice,
   stdBufStr,
 } from "../std/text/buf";
-import { floorF64 } from "../std/math/ad-dual-unboxed";
+import { floorF64 } from "../std/math/ad/dual-unboxed";
 import { unitInitTable } from "../std/units/units";
 import { closedLoopSuggestFixes } from "../dsl/closed-loop";
 import { sysmlGlrCountCstErrors, sysmlGlrLastArena, sysmlGlrParseArena } from "../languages/sysml2/glr-tables";
@@ -76,7 +76,7 @@ function copyOwnedSrc(srcPtr: usize, srcLen: i32): usize {
   for (let i: i32 = 0; i < srcLen; i += 1) {
     store<u8>(owned + (i as usize), load<u8>(srcPtr + (i as usize)));
   }
-  store<u8>(owned + (srcLen as usize), 0 as u8);
+  store<u8>(owned + (srcLen as usize), 0u8);
   return owned;
 }
 
@@ -188,16 +188,16 @@ function emitJsonF64(out: usize, val: f64): void {
   if (fScaled < 0) fScaled = 0;
   if (fScaled > 999999) fScaled = 999999;
 
-  if (intP == (0 as i64)) {
+  if (intP == (0i64)) {
     stdBufByte(out, 48);
   } else {
     let tmp: ptr<u8> = stdAlloc(24) as ptr<u8>;
     let k: i32 = 0;
     let n: i64 = intP;
-    while (n > (0 as i64)) {
-      tmp[k] = (48 + ((n % (10 as i64)) as i32)) as u8;
+    while (n > (0i64)) {
+      tmp[k] = (48 + ((n % (10i64)) as i32)) as u8;
       k += 1;
-      n = n / (10 as i64);
+      n = n / (10i64);
     }
     while (k > 0) {
       k -= 1;
@@ -269,7 +269,7 @@ function emitSchemaProp(out: usize, name: ptr<u8>, ty: ptr<u8>, desc: ptr<u8>): 
   stdBufByte(out, 125);
 }
 
-export fn mcp_alloc(size: i32): i32 {
+export function mcp_alloc(size: i32): i32 {
   ensureMcpInit();
   let sz: i32 = (size + 7) & ~7;
   if (sz < 8) sz = 8;
@@ -284,18 +284,18 @@ export fn mcp_alloc(size: i32): i32 {
   return p as i32;
 }
 
-export fn mcp_res_ptr(): i32 {
+export function mcp_res_ptr(): i32 {
   return gResPtr as i32;
 }
 
-export fn mcp_res_len(): i32 {
+export function mcp_res_len(): i32 {
   return gResLen;
 }
 
-export fn mcp_tools_list(): i32 {
+export function mcp_tools_list(): i32 {
   ensureMcpInit();
   resetIfSafe(0);
-  let out: usize = stdBufNew(2048);
+  let out: StdBuf = stdBufNew(2048);
   stdBufByte(out, 91);
 
   emitSourceToolDesc(
@@ -364,10 +364,10 @@ export fn mcp_tools_list(): i32 {
   return commitBuf(out);
 }
 
-export fn mcp_call_sysml_check(srcPtr: i32, srcLen: i32): i32 {
+export function mcp_call_sysml_check(srcPtr: i32, srcLen: i32): i32 {
   ensureMcpInit();
   resetIfSafe(srcPtr as usize);
-  let out: usize = stdBufNew(1024);
+  let out: StdBuf = stdBufNew(1024);
   if (srcPtr == 0 || srcLen <= 0) {
     stdBufByte(out, 123);
     emitJsonKey(out, "parseErrors" as ptr<u8>);
@@ -382,7 +382,7 @@ export fn mcp_call_sysml_check(srcPtr: i32, srcLen: i32): i32 {
   let owned: usize = copyOwnedSrc(srcPtr as usize, srcLen);
   let diagsBuf: usize = sysmlLspDiagnostics(owned, srcLen);
   let arenaPtr: usize = sysmlGlrLastArena();
-  let parseErrs: i32 = arenaPtr != 0 ? sysmlGlrCountCstErrors(arenaPtr) : 0;
+  let parseErrs: i32 = sysmlGlrCountCstErrors(arenaPtr) if arenaPtr != 0 else 0;
 
   stdBufByte(out, 123);
   emitJsonKey(out, "parseErrors" as ptr<u8>);
@@ -398,10 +398,10 @@ export fn mcp_call_sysml_check(srcPtr: i32, srcLen: i32): i32 {
   return commitBuf(out);
 }
 
-export fn mcp_call_sysml_prove(srcPtr: i32, srcLen: i32): i32 {
+export function mcp_call_sysml_prove(srcPtr: i32, srcLen: i32): i32 {
   ensureMcpInit();
   resetIfSafe(srcPtr as usize);
-  let out: usize = stdBufNew(1024);
+  let out: StdBuf = stdBufNew(1024);
   if (srcPtr == 0 || srcLen <= 0) {
     stdBufByte(out, 123);
     emitJsonKey(out, "verdicts" as ptr<u8>);
@@ -422,10 +422,10 @@ export fn mcp_call_sysml_prove(srcPtr: i32, srcLen: i32): i32 {
   return commitBuf(out);
 }
 
-export fn mcp_call_sysml_eval(srcPtr: i32, srcLen: i32): i32 {
+export function mcp_call_sysml_eval(srcPtr: i32, srcLen: i32): i32 {
   ensureMcpInit();
   resetIfSafe(srcPtr as usize);
-  let out: usize = stdBufNew(1024);
+  let out: StdBuf = stdBufNew(1024);
   if (srcPtr == 0 || srcLen <= 0) {
     stdBufStr(out, "[]" as ptr<u8>);
     return commitBuf(out);
@@ -434,15 +434,15 @@ export fn mcp_call_sysml_eval(srcPtr: i32, srcLen: i32): i32 {
   let owned: usize = copyOwnedSrc(srcPtr as usize, srcLen);
   let arenaPtr: usize = sysmlGlrParseArena(owned, srcLen);
   let tp: usize = sysmlIndexProgram(arenaPtr, 1);
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = tp as SysmlTable;
   let evBox: usize = stdAlloc(sizeof(SysmlEvalVal));
-  let ev: SysmlEvalVal = changetype<SysmlEvalVal>(evBox);
-  let unitBuf: usize = stdBufNew(64);
+  let ev: SysmlEvalVal = evBox as SysmlEvalVal;
+  let unitBuf: StdBuf = stdBufNew(64);
 
   stdBufByte(out, 91);
   let emitted: i32 = 0;
   for (let si: i32 = 0; si < tbl.symCount; si += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, si));
+    let se: SysmlSymEntry = sysmlSymPtr(tp, si) as SysmlSymEntry;
     if (se.kind != SYM_USAGE || se.valCstId < 0 || se.nameId < 0) continue;
     if (sysmlEvalAttr(tp as ptr<SysmlTable>, si, evBox as ptr<SysmlEvalVal>) == 0) continue;
 
@@ -455,14 +455,14 @@ export fn mcp_call_sysml_eval(srcPtr: i32, srcLen: i32): i32 {
     stdBufByte(out, 44);
     emitJsonKey(out, "value" as ptr<u8>);
     if (ev.isBool != 0) {
-      stdBufStr(out, (ev.val != 0.0 ? "true" : "false") as ptr<u8>);
+      stdBufStr(out, ("true" if ev.val != 0.0 else "false") as ptr<u8>);
     } else {
       emitJsonF64(out, ev.val);
     }
     stdBufByte(out, 44);
     emitJsonKey(out, "unit" as ptr<u8>);
     if (ev.hasUnit != 0 && ev.unitPtr != 0) {
-      changetype<Buf>(unitBuf).len = 0;
+      (unitBuf as Buf).len = 0;
       sysmlEvalFormatUnit(ev.unitPtr, unitBuf);
       emitJsonStrSlice(out, stdBufDataPtr(unitBuf), stdBufLen(unitBuf));
     } else {
@@ -475,10 +475,10 @@ export fn mcp_call_sysml_eval(srcPtr: i32, srcLen: i32): i32 {
   return commitBuf(out);
 }
 
-export fn mcp_call_sysml_svg(srcPtr: i32, srcLen: i32): i32 {
+export function mcp_call_sysml_svg(srcPtr: i32, srcLen: i32): i32 {
   ensureMcpInit();
   resetIfSafe(srcPtr as usize);
-  let out: usize = stdBufNew(4096);
+  let out: StdBuf = stdBufNew(4096);
   if (srcPtr == 0 || srcLen <= 0) {
     stdBufStr(out, "<svg xmlns=" as ptr<u8>);
     stdBufByte(out, 34);
@@ -503,15 +503,15 @@ export fn mcp_call_sysml_svg(srcPtr: i32, srcLen: i32): i32 {
   return commitBuf(out);
 }
 
-export fn mcp_call_quickfix(srcPtr: i32, srcLen: i32, diagCode: i32, startOff: i32, endOff: i32): i32 {
+export function mcp_call_quickfix(srcPtr: i32, srcLen: i32, diagCode: i32, startOff: i32, endOff: i32): i32 {
   ensureMcpInit();
   resetIfSafe(srcPtr as usize);
-  let out: usize = stdBufNew(512);
+  let out: StdBuf = stdBufNew(512);
   closedLoopSuggestFixes(srcPtr as usize, srcLen, diagCode, startOff, endOff, 0, 0, out as ptr<Buf>);
   return commitBuf(out);
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   ensureMcpInit();
   return 0;
 }

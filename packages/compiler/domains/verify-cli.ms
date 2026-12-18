@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Standalone Formal Verification CLI entrypoint (`msx verify --pipeline`) over std/formal/verify-pipeline.ms.
+// Standalone Formal Verification CLI entrypoint (`msx verify --pipeline`) over std/verify/verify-pipeline.ms.
 // Supports `--level=fast|standard|exhaustive`, `--sarif=<file>`, `--ctrf=<file>`, and optional `<uri.ms>`.
 
 import {
@@ -23,41 +23,41 @@ import {
   stdBufNew,
   stdBufStr,
 } from "../std/text/buf";
-import { Interval } from "../std/solve/interval";
-import { AiVarId, ReducedProductState } from "../std/formal/ai-domains";
-import { BoundKind, LraLitId, LraSimplex, LraVarId } from "../std/formal/lra-simplex";
-import { RelOp } from "../std/formal/dpll-t";
-import { ChcSystem, LinearAtom, PdrEngine, PredId, StateId } from "../std/formal/chc-spacer";
-import { MultiPoly, NlsatConstraintId, NlsatSolver, NlsatVarId } from "../std/formal/nlsat-provers";
-import { FormalVerifyPipeline, VerifyLevel, VerifyReport } from "../std/formal/verify-pipeline";
+import { Interval } from "../std/math/interval";
+import { AiVarId, ReducedProductState } from "../std/verify/ai-domains";
+import { BoundKind, LraLitId, LraSimplex, LraVarId } from "../std/verify/lra-simplex";
+import { RelOp } from "../std/verify/dpll-t";
+import { ChcSystem, LinearAtom, PdrEngine, PredId, StateId } from "../std/verify/chc-spacer";
+import { MultiPoly, NlsatConstraintId, NlsatSolver, NlsatVarId } from "../std/verify/nlsat-provers";
+import { FormalVerifyPipeline, VerifyLevel, VerifyReport } from "../std/verify/verify-pipeline";
 
-fn startsWithFlag(buf: usize, len: i32, pfx: ptr<u8>, pfxLen: i32): bool {
+function startsWithFlag(buf: usize, len: i32, pfx: ptr<u8>, pfxLen: i32): bool {
   if (len < pfxLen) return false;
   return sliceEq(buf, pfxLen, pfx as usize, pfxLen);
 }
 
-fn copySliceZ(dst: usize, src: usize, start: i32, len: i32): i32 {
+function copySliceZ(dst: usize, src: usize, start: i32, len: i32): i32 {
   let outLen: i32 = len - start;
   if (outLen <= 0) {
-    store<u8>(dst, 0 as u8);
+    store<u8>(dst, 0u8);
     return 0;
   }
   for (let i: i32 = 0; i < outLen; i += 1) {
     store<u8>(dst + (i as usize), load<u8>(src + ((start + i) as usize)));
   }
-  store<u8>(dst + (outLen as usize), 0 as u8);
+  store<u8>(dst + (outLen as usize), 0u8);
   return outLen;
 }
 
-fn parseVerifyLevel(ptr: usize, len: i32): VerifyLevel {
+function parseVerifyLevel(ptr: usize, len: i32): VerifyLevel {
   if (len == 4 && sliceEq(ptr, 4, "fast" as usize, 4)) return VerifyLevel.Fast;
   if (len == 8 && sliceEq(ptr, 8, "standard" as usize, 8)) return VerifyLevel.Standard;
   if (len == 10 && sliceEq(ptr, 10, "exhaustive" as usize, 10)) return VerifyLevel.Exhaustive;
   return VerifyLevel.Standard;
 }
 
-fn levelNamePtr(level: VerifyLevel): ptr<u8> {
-  match (level) {
+function levelNamePtr(level: VerifyLevel): ptr<u8> {
+  switch (level) {
     Fast => { return "fast" as ptr<u8>; },
     Standard => { return "standard" as ptr<u8>; },
     Exhaustive => { return "exhaustive" as ptr<u8>; },
@@ -65,7 +65,7 @@ fn levelNamePtr(level: VerifyLevel): ptr<u8> {
   }
 }
 
-fn pushJsonFieldInt(bPtr: usize, key: ptr<u8>, val: i32, comma: bool): void {
+function pushJsonFieldInt(bPtr: usize, key: ptr<u8>, val: i32, comma: bool): void {
   if (comma) stdBufByte(bPtr, 44);
   stdBufByte(bPtr, 34);
   stdBufStr(bPtr, key);
@@ -74,7 +74,7 @@ fn pushJsonFieldInt(bPtr: usize, key: ptr<u8>, val: i32, comma: bool): void {
   stdBufI32(bPtr, val);
 }
 
-fn pushJsonFieldStr(bPtr: usize, key: ptr<u8>, val: ptr<u8>, comma: bool): void {
+function pushJsonFieldStr(bPtr: usize, key: ptr<u8>, val: ptr<u8>, comma: bool): void {
   if (comma) stdBufByte(bPtr, 44);
   stdBufByte(bPtr, 34);
   stdBufStr(bPtr, key);
@@ -85,23 +85,23 @@ fn pushJsonFieldStr(bPtr: usize, key: ptr<u8>, val: ptr<u8>, comma: bool): void 
   stdBufByte(bPtr, 34);
 }
 
-fn pushJsonFieldBool(bPtr: usize, key: ptr<u8>, val: bool, comma: bool): void {
+function pushJsonFieldBool(bPtr: usize, key: ptr<u8>, val: bool, comma: bool): void {
   if (comma) stdBufByte(bPtr, 44);
   stdBufByte(bPtr, 34);
   stdBufStr(bPtr, key);
   stdBufByte(bPtr, 34);
   stdBufByte(bPtr, 58);
-  stdBufStr(bPtr, (val ? "true" : "false") as ptr<u8>);
+  stdBufStr(bPtr, ("true" if val else "false") as ptr<u8>);
 }
 
-fn printUsage(): void {
-  let b: usize = stdBufNew(128);
+function printUsage(): void {
+  let b: StdBuf = stdBufNew(128);
   stdBufStr(b, "Usage: msx verify --pipeline [--level=fast|standard|exhaustive] [--sarif=<file>] [--ctrf=<file>] [file.ms]" as ptr<u8>);
   stdBufByte(b, 10);
   host_eprint(stdBufDataPtr(b), stdBufLen(b));
 }
 
-fn registerPipelineChecks(vp: ptr<FormalVerifyPipeline>, uriPtr: usize, uriLen: i32): void {
+function registerPipelineChecks(vp: ptr<FormalVerifyPipeline>, uriPtr: usize, uriLen: i32): void {
   // 1. AI Reduced Product check: interval [1, 5] disjoint from forbidden [10, 20]
   let rp: ptr<ReducedProductState> = ReducedProductState.top(2);
   rp.setInterval(0 as AiVarId, Interval.fromBounds(1.0, 5.0));
@@ -157,7 +157,7 @@ fn registerPipelineChecks(vp: ptr<FormalVerifyPipeline>, uriPtr: usize, uriLen: 
   vp.addNlsatCheck("nlsat_nonlinear_cad" as usize, 19, nls, 32, uriPtr, uriLen, 5);
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(128);
 
   let argc: i32 = host_arg_count();
@@ -181,7 +181,7 @@ export fn main(): i32 {
     } else if (al == 10 && sliceEq(argBuf, 10, "--pipeline" as usize, 10)) {
       continue;
     } else if (startsWithFlag(argBuf, al, "--level=" as ptr<u8>, 8)) {
-      let lvPtr: usize = argBuf + (8 as usize);
+      let lvPtr: usize = argBuf + (8usize);
       let lvLen: i32 = al - 8;
       if (
         (lvLen == 4 && sliceEq(lvPtr, 4, "fast" as usize, 4)) ||
@@ -209,20 +209,20 @@ export fn main(): i32 {
     } else if (al == 7 && sliceEq(argBuf, 7, "--sarif" as usize, 7) && ai + 1 < argc) {
       ai += 1;
       sarifLen = host_arg_get(ai, sarifPath, 512);
-      if (sarifLen > 0) store<u8>(sarifPath + (sarifLen as usize), 0 as u8);
+      if (sarifLen > 0) store<u8>(sarifPath + (sarifLen as usize), 0u8);
     } else if (startsWithFlag(argBuf, al, "--ctrf=" as ptr<u8>, 7)) {
       ctrfLen = copySliceZ(ctrfPath, argBuf, 7, al);
     } else if (al == 6 && sliceEq(argBuf, 6, "--ctrf" as usize, 6) && ai + 1 < argc) {
       ai += 1;
       ctrfLen = host_arg_get(ai, ctrfPath, 512);
-      if (ctrfLen > 0) store<u8>(ctrfPath + (ctrfLen as usize), 0 as u8);
-    } else if (load<u8>(argBuf) != (45 as u8) && uriLen == 0) {
+      if (ctrfLen > 0) store<u8>(ctrfPath + (ctrfLen as usize), 0u8);
+    } else if (load<u8>(argBuf) != (45u8) && uriLen == 0) {
       uriLen = copySliceZ(uriPath, argBuf, 0, al);
     }
   }
 
   if (unknownLevel) {
-    let eb: usize = stdBufNew(96);
+    let eb: StdBuf = stdBufNew(96);
     stdBufStr(eb, "verify-cli: invalid --level (expected fast, standard, or exhaustive)" as ptr<u8>);
     stdBufByte(eb, 10);
     host_eprint(stdBufDataPtr(eb), stdBufLen(eb));
@@ -242,10 +242,10 @@ export fn main(): i32 {
   let report: VerifyReport = vp.runAll();
 
   if (sarifLen > 0) {
-    let sarifBuf: usize = stdBufNew(2048);
+    let sarifBuf: StdBuf = stdBufNew(2048);
     vp.exportSarif(sarifBuf as ptr<StdBuf>);
     if (host_write_file(sarifPath, sarifLen, stdBufDataPtr(sarifBuf), stdBufLen(sarifBuf)) < 0) {
-      let wb: usize = stdBufNew(64);
+      let wb: StdBuf = stdBufNew(64);
       stdBufStr(wb, "verify-cli: failed to write SARIF file" as ptr<u8>);
       stdBufByte(wb, 10);
       host_eprint(stdBufDataPtr(wb), stdBufLen(wb));
@@ -256,10 +256,10 @@ export fn main(): i32 {
   }
 
   if (ctrfLen > 0) {
-    let ctrfBuf: usize = stdBufNew(2048);
+    let ctrfBuf: StdBuf = stdBufNew(2048);
     vp.exportCtrf(ctrfBuf as ptr<StdBuf>);
     if (host_write_file(ctrfPath, ctrfLen, stdBufDataPtr(ctrfBuf), stdBufLen(ctrfBuf)) < 0) {
-      let wb: usize = stdBufNew(64);
+      let wb: StdBuf = stdBufNew(64);
       stdBufStr(wb, "verify-cli: failed to write CTRF file" as ptr<u8>);
       stdBufByte(wb, 10);
       host_eprint(stdBufDataPtr(wb), stdBufLen(wb));
@@ -269,7 +269,7 @@ export fn main(): i32 {
     }
   }
 
-  let outBuf: usize = stdBufNew(256);
+  let outBuf: StdBuf = stdBufNew(256);
   stdBufByte(outBuf, 123); // '{'
   pushJsonFieldStr(outBuf, "level" as ptr<u8>, levelNamePtr(report.level), false);
   pushJsonFieldInt(outBuf, "totalChecks" as ptr<u8>, report.totalChecks, true);
@@ -285,5 +285,5 @@ export fn main(): i32 {
 
   vp.dispose();
   pool.dispose();
-  return report.allSafe ? 0 : 1;
+  return 0 if report.allSafe else 1;
 }

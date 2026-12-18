@@ -44,11 +44,11 @@ import {
   dosWriteFile,
   dosXhciStatus,
   dosYield,
-} from "../std/sys/dos/dos";
+} from "../std/platform/sys/dos/dos";
 
 function strLenZ(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
@@ -84,7 +84,7 @@ function splitArgs(line: usize, len: i32, toks: usize, maxToks: i32): i32 {
     store<i64>(toks + ((n * 8) as usize), (line + (i as usize)) as i64);
     n += 1;
     while (i < len && (load<u8>(line + (i as usize)) as i32) > 32) i += 1;
-    store<u8>(line + (i as usize), 0 as u8);
+    store<u8>(line + (i as usize), 0u8);
     i += 1;
   }
   return n;
@@ -141,8 +141,8 @@ function cmdCls(toks: usize, argc: i32): i32 {
 }
 
 function cmdEcho(toks: usize, argc: i32): i32 {
-  let sp: usize = alloc(2); store<u8>(sp, 32 as u8);
-  let nl: usize = alloc(2); store<u8>(nl, 10 as u8);
+  let sp: usize = alloc(2); store<u8>(sp, 32u8);
+  let nl: usize = alloc(2); store<u8>(nl, 10u8);
   for (let i: i32 = 1; i < argc; i++) {
     if (i > 1) dosWrite(sp, 1);
     let arg: usize = load<i64>(toks + ((i * 8) as usize)) as usize;
@@ -218,7 +218,7 @@ function cmdChcp(toks: usize, argc: i32): i32 {
 }
 
 const CMD_COUNT: i32 = 41;
-let gCurDriveChar: u8 = 67 as u8; // 'C'
+let gCurDriveChar: u8 = 67u8; // 'C'
 let gCmdNames: usize = 0;
 let gCmdFns: usize = 0;
 let gEnvKeys: usize = 0;
@@ -246,7 +246,7 @@ function envLookup(key: usize, kLen: i32): usize {
         isMatch = false; break;
       }
     }
-    if (isMatch && load<u8>(ek + (kLen as usize)) == (0 as u8)) {
+    if (isMatch && load<u8>(ek + (kLen as usize)) == (0u8)) {
       return load<i64>(gEnvVals + ((i * 8) as usize)) as usize;
     }
   }
@@ -259,8 +259,8 @@ function cmdSet(toks: usize, argc: i32): i32 {
     gEnvVals = alloc(16 * 8);
   }
   if (argc < 2) {
-    let eq: usize = alloc(2); store<u8>(eq, 61 as u8);
-    let nl: usize = alloc(2); store<u8>(nl, 10 as u8);
+    let eq: usize = alloc(2); store<u8>(eq, 61u8);
+    let nl: usize = alloc(2); store<u8>(nl, 10u8);
     for (let i: i32 = 0; i < gEnvCnt; i++) {
       let ek: usize = load<i64>(gEnvKeys + ((i * 8) as usize)) as usize;
       let ev: usize = load<i64>(gEnvVals + ((i * 8) as usize)) as usize;
@@ -275,16 +275,16 @@ function cmdSet(toks: usize, argc: i32): i32 {
   let alen: i32 = strLenZ(arg);
   let eqPos: i32 = -1;
   for (let i: i32 = 0; i < alen; i++) {
-    if (load<u8>(arg + (i as usize)) == (61 as u8)) { eqPos = i; break; }
+    if (load<u8>(arg + (i as usize)) == (61u8)) { eqPos = i; break; }
   }
   if (eqPos <= 0 || gEnvCnt >= 16) return 1;
   let kBuf: usize = alloc(64);
   for (let i: i32 = 0; i < eqPos && i < 63; i++) store<u8>(kBuf + (i as usize), load<u8>(arg + (i as usize)));
-  store<u8>(kBuf + (eqPos as usize), 0 as u8);
+  store<u8>(kBuf + (eqPos as usize), 0u8);
   let vBuf: usize = alloc(128);
   let vLen: i32 = alen - eqPos - 1;
   for (let i: i32 = 0; i < vLen && i < 127; i++) store<u8>(vBuf + (i as usize), load<u8>(arg + ((eqPos + 1 + i) as usize)));
-  store<u8>(vBuf + (vLen as usize), 0 as u8);
+  store<u8>(vBuf + (vLen as usize), 0u8);
   store<i64>(gEnvKeys + ((gEnvCnt * 8) as usize), kBuf as i64);
   store<i64>(gEnvVals + ((gEnvCnt * 8) as usize), vBuf as i64);
   gEnvCnt += 1;
@@ -312,7 +312,7 @@ function parseIpBe(s: usize): i32 {
 }
 
 function cmdPing(toks: usize, argc: i32): i32 {
-  let ipStr: usize = (argc >= 2) ? (load<i64>(toks + 8) as usize) : ("10.0.2.2" as ptr<u8> as usize);
+  let ipStr: usize = (load<i64>(toks + 8) as usize) if (argc >= 2) else ("10.0.2.2" as ptr<u8> as usize);
   let ipBe: i32 = parseIpBe(ipStr);
   let rtt: i32 = dosPing(ipBe);
   if (rtt >= 0) {
@@ -329,7 +329,7 @@ function cmdTftp(toks: usize, argc: i32): i32 {
   if (argc < 3) { dosPrint("Usage: TFTP <ip> <remote> [local]\n" as ptr<u8>); return 1; }
   let ipBe: i32 = parseIpBe(load<i64>(toks + 8) as usize);
   let remote: usize = load<i64>(toks + 16) as usize;
-  let local: usize = (argc >= 4) ? (load<i64>(toks + 24) as usize) : remote;
+  let local: usize = (load<i64>(toks + 24) as usize) if (argc >= 4) else remote;
   let buf: usize = alloc(4096);
   let n: i32 = dosTftpGet(ipBe, remote, buf, 4096);
   if (n < 0) { dosPrint("TFTP transfer failed\n" as ptr<u8>); return 1; }
@@ -346,9 +346,9 @@ function printIpBe(ip: i32): void {
     if (oct >= 100) { store<u8>(b + (pos as usize), (48 + oct / 100) as u8); pos += 1; }
     if (oct >= 10) { store<u8>(b + (pos as usize), (48 + (oct / 10) % 10) as u8); pos += 1; }
     store<u8>(b + (pos as usize), (48 + (oct % 10)) as u8); pos += 1;
-    if (s > 0) { store<u8>(b + (pos as usize), 46 as u8); pos += 1; }
+    if (s > 0) { store<u8>(b + (pos as usize), 46u8); pos += 1; }
   }
-  store<u8>(b + (pos as usize), 10 as u8); pos += 1;
+  store<u8>(b + (pos as usize), 10u8); pos += 1;
   dosWrite(b, pos);
 }
 
@@ -375,7 +375,7 @@ function cmdHttpGet(toks: usize, argc: i32): i32 {
   let portStr: usize = load<i64>(toks + 16) as usize;
   let port: i32 = 0;
   let pi: i32 = 0;
-  while (load<u8>(portStr + (pi as usize)) >= (48 as u8) && load<u8>(portStr + (pi as usize)) <= (57 as u8)) {
+  while (load<u8>(portStr + (pi as usize)) >= (48u8) && load<u8>(portStr + (pi as usize)) <= (57u8)) {
     port = port * 10 + ((load<u8>(portStr + (pi as usize)) as i32) - 48);
     pi += 1;
   }
@@ -392,7 +392,7 @@ function cmdHttpGet(toks: usize, argc: i32): i32 {
 function parseDecI64(tok: usize): i64 {
   let val: i64 = 0;
   let ti: i32 = 0;
-  while (load<u8>(tok + (ti as usize)) >= (48 as u8) && load<u8>(tok + (ti as usize)) <= (57 as u8)) {
+  while (load<u8>(tok + (ti as usize)) >= (48u8) && load<u8>(tok + (ti as usize)) <= (57u8)) {
     val = val * 10 + ((load<u8>(tok + (ti as usize)) as i64) - 48);
     ti += 1;
   }
@@ -412,11 +412,11 @@ function cmdNvme(toks: usize, argc: i32): i32 {
     return 1;
   }
   let nLen: i32 = 0;
-  while (nLen < 64 && load<u8>(sec + (nLen as usize)) >= (32 as u8) && load<u8>(sec + (nLen as usize)) < (127 as u8)) {
+  while (nLen < 64 && load<u8>(sec + (nLen as usize)) >= (32u8) && load<u8>(sec + (nLen as usize)) < (127u8)) {
     nLen += 1;
   }
   dosPrint("NVME OK: " as ptr<u8>);
-  store<u8>(sec + (nLen as usize), 0 as u8);
+  store<u8>(sec + (nLen as usize), 0u8);
   if (nLen > 0) dosPrint(sec as ptr<u8>);
   dosPrint("\n" as ptr<u8>);
   return 0;
@@ -429,18 +429,18 @@ function cmdNvmeWrite(toks: usize, argc: i32): i32 {
   }
   let lba: i64 = parseDecI64(load<i64>(toks + 8) as usize);
   let sec: usize = alloc(512);
-  for (let z: i32 = 0; z < 512; z++) store<u8>(sec + (z as usize), 0 as u8);
+  for (let z: i32 = 0; z < 512; z++) store<u8>(sec + (z as usize), 0u8);
   let pos: i32 = 0;
   for (let i: i32 = 2; i < argc && pos < 511; i++) {
     if (i > 2) {
-      store<u8>(sec + (pos as usize), 32 as u8);
+      store<u8>(sec + (pos as usize), 32u8);
       pos += 1;
     }
     let a: usize = load<i64>(toks + ((i * 8) as usize)) as usize;
     let k: i32 = 0;
     while (pos < 511) {
       let ch: u8 = load<u8>(a + (k as usize));
-      if (ch == (0 as u8)) break;
+      if (ch == (0u8)) break;
       store<u8>(sec + (pos as usize), ch);
       pos += 1;
       k += 1;
@@ -462,8 +462,8 @@ function printDecI32(val: i32): void {
   let n: i32 = 0;
   let v: i32 = val;
   if (v <= 0) {
-    store<u8>(numBuf + 0, 48 as u8);
-    store<u8>(numBuf + 1, 0 as u8);
+    store<u8>(numBuf + 0, 48u8);
+    store<u8>(numBuf + 1, 0u8);
   } else {
     while (v > 0 && n < 15) {
       store<u8>(revBuf + (n as usize), (48 + (v % 10)) as u8);
@@ -473,7 +473,7 @@ function printDecI32(val: i32): void {
     for (let i: i32 = 0; i < n; i++) {
       store<u8>(numBuf + (i as usize), load<u8>(revBuf + ((n - 1 - i) as usize)));
     }
-    store<u8>(numBuf + (n as usize), 0 as u8);
+    store<u8>(numBuf + (n as usize), 0u8);
   }
   dosPrint(numBuf as ptr<u8>);
 }
@@ -541,19 +541,19 @@ function cmdWait(toks: usize, argc: i32): i32 {
 
 function cmdDriveC(toks: usize, argc: i32): i32 {
   if (dosSetDrive(0) != 0) { dosPrint("Drive C: not ready\n" as ptr<u8>); return 1; }
-  gCurDriveChar = 67 as u8;
+  gCurDriveChar = 67u8;
   return 0;
 }
 
 function cmdDriveD(toks: usize, argc: i32): i32 {
   if (dosSetDrive(1) != 0) { dosPrint("Drive D: not ready\n" as ptr<u8>); return 1; }
-  gCurDriveChar = 68 as u8;
+  gCurDriveChar = 68u8;
   return 0;
 }
 
 function cmdDriveE(toks: usize, argc: i32): i32 {
   if (dosSetDrive(2) != 0) { dosPrint("Drive E: not ready\n" as ptr<u8>); return 1; }
-  gCurDriveChar = 69 as u8;
+  gCurDriveChar = 69u8;
   return 0;
 }
 
@@ -676,8 +676,8 @@ function formatErrLevel(): usize {
   let v: i32 = gErrorLevel;
   if (v < 0) v = -v;
   if (v == 0) {
-    store<u8>(gErrLevelStr + 0, 48 as u8);
-    store<u8>(gErrLevelStr + 1, 0 as u8);
+    store<u8>(gErrLevelStr + 0, 48u8);
+    store<u8>(gErrLevelStr + 1, 0u8);
     return gErrLevelStr;
   }
   let tmp: i32 = v;
@@ -692,7 +692,7 @@ function formatErrLevel(): usize {
     store<u8>(gErrLevelStr + (i as usize), load<u8>(gErrLevelStr + ((digits - 1 - i) as usize)));
     store<u8>(gErrLevelStr + ((digits - 1 - i) as usize), t);
   }
-  store<u8>(gErrLevelStr + (digits as usize), 0 as u8);
+  store<u8>(gErrLevelStr + (digits as usize), 0u8);
   return gErrLevelStr;
 }
 
@@ -722,7 +722,7 @@ function expandEnvVars(line: usize, len: i32): i32 {
       }
       let endPct: i32 = -1;
       for (let j: i32 = i + 1; j < len; j++) {
-        if (load<u8>(line + (j as usize)) == (37 as u8)) { endPct = j; break; }
+        if (load<u8>(line + (j as usize)) == (37u8)) { endPct = j; break; }
       }
       if (endPct > i + 1) {
         let keyLen: i32 = endPct - i - 1;
@@ -747,7 +747,7 @@ function expandEnvVars(line: usize, len: i32): i32 {
     outLen += 1;
     i += 1;
   }
-  store<u8>(gExpBuf + (outLen as usize), 0 as u8);
+  store<u8>(gExpBuf + (outLen as usize), 0u8);
   return outLen;
 }
 
@@ -759,7 +759,7 @@ function writeOrAppendFile(path: usize, buf: usize, len: i32, append: bool): voi
   let full: usize = alloc(2048);
   let oldN: i32 = dosReadFile(path, full, 1536);
   if (oldN < 0) oldN = 0;
-  let toCopy: i32 = len < (2048 - oldN) ? len : (2048 - oldN);
+  let toCopy: i32 = len if len < (2048 - oldN) else (2048 - oldN);
   for (let i: i32 = 0; i < toCopy; i++) {
     store<u8>(full + ((oldN + i) as usize), load<u8>(buf + (i as usize)));
   }
@@ -770,12 +770,12 @@ function execLine(line: usize, len: i32, toks: usize): i32 {
   let expLen: i32 = expandEnvVars(line, len);
   if (expLen <= 0) return 0;
   // Ignore batch label lines `:label`
-  if (load<u8>(gExpBuf) == (58 as u8)) return 0;
+  if (load<u8>(gExpBuf) == (58u8)) return 0;
 
   // Support `|` pipe: `LHS | RHS` -> write LHS to _PIPE.TMP and run `RHS _PIPE.TMP`
   let pipePos: i32 = -1;
   for (let i: i32 = 0; i < expLen; i++) {
-    if (load<u8>(gExpBuf + (i as usize)) == (124 as u8)) { pipePos = i; break; }
+    if (load<u8>(gExpBuf + (i as usize)) == (124u8)) { pipePos = i; break; }
   }
   if (pipePos > 0) {
     let rhs: usize = alloc(256);
@@ -811,14 +811,14 @@ function execLine(line: usize, len: i32, toks: usize): i32 {
   // Support `FOR %v IN (a b c) DO <cmd>`
   if (cmdEq(cmdFirst, "FOR" as ptr<u8>) && argc >= 6) {
     let varTok: usize = load<i64>(toks + 8) as usize;
-    let varCh: i32 = (strLenZ(varTok) >= 2) ? (load<u8>(varTok + 1) as i32) : 0;
+    let varCh: i32 = (load<u8>(varTok + 1) as i32) if (strLenZ(varTok) >= 2) else 0;
     let openIdx: i32 = -1;
     let closeIdx: i32 = -1;
     let doIdx: i32 = -1;
     for (let i: i32 = 2; i < argc; i++) {
       let tk: usize = load<i64>(toks + ((i * 8) as usize)) as usize;
-      if (openIdx < 0 && load<u8>(tk) == (40 as u8)) openIdx = i;
-      if (load<u8>(tk + ((strLenZ(tk) - 1) as usize)) == (41 as u8) && closeIdx < 0) closeIdx = i;
+      if (openIdx < 0 && load<u8>(tk) == (40u8)) openIdx = i;
+      if (load<u8>(tk + ((strLenZ(tk) - 1) as usize)) == (41u8) && closeIdx < 0) closeIdx = i;
       if (cmdEq(tk, "DO" as ptr<u8>)) { doIdx = i; break; }
     }
     if (varCh != 0 && openIdx >= 0 && closeIdx >= openIdx && doIdx > closeIdx && doIdx + 1 < argc) {
@@ -826,7 +826,7 @@ function execLine(line: usize, len: i32, toks: usize): i32 {
       let cmdTpl: usize = alloc(256);
       let tLen: i32 = 0;
       for (let i: i32 = doIdx + 1; i < argc; i++) {
-        if (i > doIdx + 1 && tLen < 254) { store<u8>(cmdTpl + (tLen as usize), 32 as u8); tLen += 1; }
+        if (i > doIdx + 1 && tLen < 254) { store<u8>(cmdTpl + (tLen as usize), 32u8); tLen += 1; }
         let a: usize = load<i64>(toks + ((i * 8) as usize)) as usize;
         let al: i32 = strLenZ(a);
         for (let k: i32 = 0; k < al && tLen < 254; k++) {
@@ -837,13 +837,13 @@ function execLine(line: usize, len: i32, toks: usize): i32 {
       for (let ti: i32 = openIdx; ti <= closeIdx; ti++) {
         let it: usize = load<i64>(toks + ((ti * 8) as usize)) as usize;
         let itL: i32 = strLenZ(it);
-        let sOff: i32 = (load<u8>(it) == (40 as u8)) ? 1 : 0;
-        let eOff: i32 = (itL > 0 && load<u8>(it + ((itL - 1) as usize)) == (41 as u8)) ? (itL - 1) : itL;
+        let sOff: i32 = 1 if (load<u8>(it) == (40u8)) else 0;
+        let eOff: i32 = (itL - 1) if (itL > 0 && load<u8>(it + ((itL - 1) as usize)) == (41u8)) else itL;
         if (eOff <= sOff) continue;
         let outL: i32 = 0;
         for (let k: i32 = 0; k < tLen && outL < 254; k++) {
           let c: u8 = load<u8>(cmdTpl + (k as usize));
-          if (c == (37 as u8) && k + 1 < tLen && (load<u8>(cmdTpl + ((k + 1) as usize)) as i32) == varCh) {
+          if (c == (37u8) && k + 1 < tLen && (load<u8>(cmdTpl + ((k + 1) as usize)) as i32) == varCh) {
             for (let m: i32 = sOff; m < eOff && outL < 254; m++) {
               store<u8>(itemBuf + (outL as usize), load<u8>(it + (m as usize)));
               outL += 1;
@@ -900,7 +900,7 @@ function execLine(line: usize, len: i32, toks: usize): i32 {
       let nTok: usize = load<i64>(toks + 16) as usize;
       let thresh: i32 = 0;
       let ni: i32 = 0;
-      while (load<u8>(nTok + (ni as usize)) >= (48 as u8) && load<u8>(nTok + (ni as usize)) <= (57 as u8)) {
+      while (load<u8>(nTok + (ni as usize)) >= (48u8) && load<u8>(nTok + (ni as usize)) <= (57u8)) {
         thresh = thresh * 10 + ((load<u8>(nTok + (ni as usize)) as i32) - 48);
         ni += 1;
       }
@@ -910,7 +910,7 @@ function execLine(line: usize, len: i32, toks: usize): i32 {
       let cLen: i32 = strLenZ(cond);
       let eqIdx: i32 = -1;
       for (let i: i32 = 0; i + 1 < cLen; i++) {
-        if (load<u8>(cond + (i as usize)) == (61 as u8) && load<u8>(cond + ((i + 1) as usize)) == (61 as u8)) {
+        if (load<u8>(cond + (i as usize)) == (61u8) && load<u8>(cond + ((i + 1) as usize)) == (61u8)) {
           eqIdx = i; break;
         }
       }
@@ -928,7 +928,7 @@ function execLine(line: usize, len: i32, toks: usize): i32 {
     let sub: usize = alloc(256);
     let subLen: i32 = 0;
     for (let i: i32 = cmdStartIdx; i < argc; i++) {
-      if (i > cmdStartIdx && subLen < 254) { store<u8>(sub + (subLen as usize), 32 as u8); subLen += 1; }
+      if (i > cmdStartIdx && subLen < 254) { store<u8>(sub + (subLen as usize), 32u8); subLen += 1; }
       let a: usize = load<i64>(toks + ((i * 8) as usize)) as usize;
       let al: i32 = strLenZ(a);
       for (let k: i32 = 0; k < al && subLen < 254; k++) {
@@ -944,10 +944,10 @@ function execLine(line: usize, len: i32, toks: usize): i32 {
   let redirAppend: bool = false;
   if (argc >= 3) {
     let maybeGt: usize = load<i64>(toks + (((argc - 2) * 8) as usize)) as usize;
-    if (load<u8>(maybeGt) == (62 as u8) && load<u8>(maybeGt + 1) == (0 as u8)) {
+    if (load<u8>(maybeGt) == (62u8) && load<u8>(maybeGt + 1) == (0u8)) {
       redirPath = load<i64>(toks + (((argc - 1) * 8) as usize)) as usize;
       argc -= 2;
-    } else if (load<u8>(maybeGt) == (62 as u8) && load<u8>(maybeGt + 1) == (62 as u8) && load<u8>(maybeGt + 2) == (0 as u8)) {
+    } else if (load<u8>(maybeGt) == (62u8) && load<u8>(maybeGt + 1) == (62u8) && load<u8>(maybeGt + 2) == (0u8)) {
       redirPath = load<i64>(toks + (((argc - 1) * 8) as usize)) as usize;
       redirAppend = true;
       argc -= 2;
@@ -959,12 +959,12 @@ function execLine(line: usize, len: i32, toks: usize): i32 {
     let outN: i32 = 0;
     if (cmdEq(cmd, "ECHO" as ptr<u8>) || cmdEq(cmd, "اطبع" as ptr<u8>)) {
       for (let i: i32 = 1; i < argc; i++) {
-        if (i > 1 && outN < 510) { store<u8>(outBuf + (outN as usize), 32 as u8); outN += 1; }
+        if (i > 1 && outN < 510) { store<u8>(outBuf + (outN as usize), 32u8); outN += 1; }
         let a: usize = load<i64>(toks + ((i * 8) as usize)) as usize;
         let al: i32 = strLenZ(a);
         for (let k: i32 = 0; k < al && outN < 510; k++) { store<u8>(outBuf + (outN as usize), load<u8>(a + (k as usize))); outN += 1; }
       }
-      store<u8>(outBuf + (outN as usize), 10 as u8); outN += 1;
+      store<u8>(outBuf + (outN as usize), 10u8); outN += 1;
       writeOrAppendFile(redirPath, outBuf, outN, redirAppend);
       return 0;
     }
@@ -994,7 +994,7 @@ function execLine(line: usize, len: i32, toks: usize): i32 {
       let tryBuf: usize = alloc(128);
       let s: i32 = 0;
       for (let i: i32 = 0; i <= pLen; i++) {
-        if (i == pLen || load<u8>(pathVal + (i as usize)) == (59 as u8)) {
+        if (i == pLen || load<u8>(pathVal + (i as usize)) == (59u8)) {
           let segL: i32 = i - s;
           if (segL > 0 && segL + cLen + 2 < 128) {
             if (dosChdir(pathVal + (s as usize)) == 0) {
@@ -1021,22 +1021,22 @@ function runBatchBuf(bat: usize, n: i32, toks: usize): i32 {
   let start: i32 = 0;
   let i: i32 = 0;
   while (i <= n) {
-    if (i == n || load<u8>(bat + (i as usize)) == (10 as u8) || load<u8>(bat + (i as usize)) == (13 as u8)) {
+    if (i == n || load<u8>(bat + (i as usize)) == (10u8) || load<u8>(bat + (i as usize)) == (13u8)) {
       let lineLen: i32 = i - start;
       if (lineLen > 0) {
         let lPtr: usize = bat + (start as usize);
-        if (load<u8>(lPtr) == (58 as u8)) { start = i + 1; i += 1; continue; }
-        if (lineLen > 5 && toUpperAscii(load<u8>(lPtr + 0) as i32) == 71 && toUpperAscii(load<u8>(lPtr + 1) as i32) == 79 && toUpperAscii(load<u8>(lPtr + 2) as i32) == 84 && toUpperAscii(load<u8>(lPtr + 3) as i32) == 79 && load<u8>(lPtr + 4) == (32 as u8)) {
+        if (load<u8>(lPtr) == (58u8)) { start = i + 1; i += 1; continue; }
+        if (lineLen > 5 && toUpperAscii(load<u8>(lPtr + 0) as i32) == 71 && toUpperAscii(load<u8>(lPtr + 1) as i32) == 79 && toUpperAscii(load<u8>(lPtr + 2) as i32) == 84 && toUpperAscii(load<u8>(lPtr + 3) as i32) == 79 && load<u8>(lPtr + 4) == (32u8)) {
           let lblStart: i32 = 5;
-          if (lblStart < lineLen && load<u8>(lPtr + (lblStart as usize)) == (58 as u8)) lblStart += 1;
+          if (lblStart < lineLen && load<u8>(lPtr + (lblStart as usize)) == (58u8)) lblStart += 1;
           let lblLen: i32 = lineLen - lblStart;
           let pos: i32 = 0;
           let jumped: bool = false;
           while (pos < n) {
             let ls: i32 = pos;
-            while (pos < n && load<u8>(bat + (pos as usize)) != (10 as u8) && load<u8>(bat + (pos as usize)) != (13 as u8)) pos += 1;
+            while (pos < n && load<u8>(bat + (pos as usize)) != (10u8) && load<u8>(bat + (pos as usize)) != (13u8)) pos += 1;
             let ll: i32 = pos - ls;
-            if (ll == lblLen + 1 && load<u8>(bat + (ls as usize)) == (58 as u8)) {
+            if (ll == lblLen + 1 && load<u8>(bat + (ls as usize)) == (58u8)) {
               let ok: bool = true;
               for (let k: i32 = 0; k < lblLen; k++) {
                 if (toUpperAscii(load<u8>(bat + ((ls + 1 + k) as usize)) as i32) != toUpperAscii(load<u8>(lPtr + ((lblStart + k) as usize)) as i32)) { ok = false; break; }
@@ -1063,7 +1063,7 @@ function runAutoexec(toks: usize): i32 {
   return runBatchBuf(bat, n, toks);
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(4);
   initCmdTable();
   let lineBuf: usize = alloc(256);
@@ -1076,10 +1076,10 @@ export fn main(): i32 {
   }
 
   let promptBuf: usize = alloc(8);
-  store<u8>(promptBuf + 0, 67 as u8); // 'C'
-  store<u8>(promptBuf + 1, 58 as u8); // ':'
-  store<u8>(promptBuf + 2, 92 as u8); // '\'
-  store<u8>(promptBuf + 3, 62 as u8); // '>'
+  store<u8>(promptBuf + 0, 67u8); // 'C'
+  store<u8>(promptBuf + 1, 58u8); // ':'
+  store<u8>(promptBuf + 2, 92u8); // '\'
+  store<u8>(promptBuf + 3, 62u8); // '>'
 
   let lastBuf: usize = alloc(256);
   let lastLen: i32 = 0;
@@ -1120,16 +1120,16 @@ export fn main(): i32 {
       if (ch == 9) {
         // Tab filename completion on current word prefix
         let wStart: i32 = curPos;
-        while (wStart > 0 && load<u8>(lineBuf + ((wStart - 1) as usize)) != (32 as u8)) wStart -= 1;
+        while (wStart > 0 && load<u8>(lineBuf + ((wStart - 1) as usize)) != (32u8)) wStart -= 1;
         let pLen: i32 = curPos - wStart;
         if (pLen > 0) {
           let dirB: usize = alloc(512);
           let dirN: i32 = dosDir(dirB, 512);
           let s: i32 = 0;
           for (let i: i32 = 0; i <= dirN; i++) {
-            if (i == dirN || load<u8>(dirB + (i as usize)) == (10 as u8)) {
+            if (i == dirN || load<u8>(dirB + (i as usize)) == (10u8)) {
               let eLen: i32 = 0;
-              while (s + eLen < i && load<u8>(dirB + ((s + eLen) as usize)) != (32 as u8)) eLen += 1;
+              while (s + eLen < i && load<u8>(dirB + ((s + eLen) as usize)) != (32u8)) eLen += 1;
               if (eLen > pLen) {
                 let ok: bool = true;
                 for (let k: i32 = 0; k < pLen; k++) {
@@ -1168,7 +1168,7 @@ export fn main(): i32 {
       store<u8>(lineBuf + (curPos as usize), ch as u8);
       len += 1; curPos += 1;
     }
-    store<u8>(lineBuf + (len as usize), 0 as u8);
+    store<u8>(lineBuf + (len as usize), 0u8);
     if (len > 0) {
       for (let k: i32 = 0; k < len; k++) store<u8>(lastBuf + (k as usize), load<u8>(lineBuf + (k as usize)));
       lastLen = len;

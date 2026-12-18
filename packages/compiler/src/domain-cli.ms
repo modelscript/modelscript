@@ -26,7 +26,7 @@ import { TK_EQ, TK_EQEQ, TK_GTE, TK_LTE, TK_MINUS, TK_PLUS, TK_STAR } from "../s
 import { Buf, bufByte, bufBytes, bufNew, bufStr } from "./buf";
 import { loadEntryProgramGlr } from "./loader";
 import { simplexNew, simplexSetConstraint, simplexSetObjective, simplexSolve } from "../std/math/simplex";
-import { ssaAddReaction, ssaAddSpecies, ssaGetPop, ssaNew, ssaRun } from "../std/sci/ssa";
+import { ssaAddReaction, ssaAddSpecies, ssaGetPop, ssaNew, ssaRun } from "../std/numeric/ode/ssa";
 
 @unsafe
 function findNameIdx(names: ptr<usize>, lens: ptr<i32>, count: i32, p: usize, l: i32): i32 {
@@ -39,9 +39,9 @@ function findNameIdx(names: ptr<usize>, lens: ptr<i32>, count: i32, p: usize, l:
 @unsafe
 function findTargetEntity(progPtr: usize, entBuf: usize, entLen: i32): usize {
   let targetEnt: usize = 0;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_ENTITY && (entLen == 0 || sliceEq(d.namePtr, d.nameLen, entBuf, entLen))) {
       targetEnt = cur;
       if (entLen > 0) break;
@@ -55,7 +55,7 @@ function findTargetEntity(progPtr: usize, entBuf: usize, entLen: i32): usize {
 function hasSymAnn(annList: usize, litPtr: usize, litLen: i32): bool {
   let c: usize = annList;
   while (c != 0) {
-    let a: AstNode = changetype<AstNode>(c);
+    let a: AstNode = c as AstNode;
     if (a.kind == NK_ANNOTATION && sliceEq(a.namePtr, a.nameLen, litPtr, litLen)) return true;
     c = a.next;
   }
@@ -66,7 +66,7 @@ function hasSymAnn(annList: usize, litPtr: usize, litLen: i32): bool {
 function bufInt(b: usize, v: i32): void {
   let tmp: ptr<u8> = alloc(16) as ptr<u8>;
   let len: i32 = 0;
-  let x: i32 = v < 0 ? -v : v;
+  let x: i32 = -v if v < 0 else v;
   if (v < 0) bufByte(b, 45);
   if (x == 0) { tmp[0] = 48; len = 1; }
   else {
@@ -81,7 +81,7 @@ function bufInt(b: usize, v: i32): void {
 @unsafe
 function bufF64(b: usize, v: f64): void {
   let neg: bool = v < 0.0;
-  let av: f64 = neg ? -v : v;
+  let av: f64 = -v if neg else v;
   if (neg) bufByte(b, 45);
   let iv: i32 = av as i32;
   let frac: i32 = ((av - (iv as f64)) * 10000.0 + 0.5) as i32;
@@ -108,7 +108,7 @@ function extractLinear(
   scale: f64
 ): void {
   if (nodePtr == 0) return;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_INT) { rhsPtr[0] = rhsPtr[0] - scale * (n.intVal as f64); return; }
   if (n.kind == NK_FLOAT) { rhsPtr[0] = rhsPtr[0] - scale * n.floatVal; return; }
   if (n.kind == NK_IDENT) {
@@ -132,8 +132,8 @@ function extractLinear(
       return;
     }
     if (n.op == TK_STAR && n.left != 0 && n.right != 0) {
-      let ln: AstNode = changetype<AstNode>(n.left);
-      let rn: AstNode = changetype<AstNode>(n.right);
+      let ln: AstNode = n.left as AstNode;
+      let rn: AstNode = n.right as AstNode;
       if (ln.kind == NK_INT) { extractLinear(n.right, names, lens, varCount, coeffs, rhsPtr, scale * (ln.intVal as f64)); return; }
       if (ln.kind == NK_FLOAT) { extractLinear(n.right, names, lens, varCount, coeffs, rhsPtr, scale * ln.floatVal); return; }
       if (rn.kind == NK_INT) { extractLinear(n.left, names, lens, varCount, coeffs, rhsPtr, scale * (rn.intVal as f64)); return; }
@@ -157,9 +157,9 @@ export function runOptimCli(inBuf: usize, inLen: i32, entBuf: usize, entLen: i32
   let lens: ptr<i32> = alloc(64 * 4) as ptr<i32>;
   let varCount: i32 = 0;
   let conCount: i32 = 0;
-  let ch: usize = changetype<AstNode>(targetEnt).firstChild;
+  let ch: usize = (targetEnt as AstNode).firstChild;
   while (ch != 0) {
-    let mem: AstNode = changetype<AstNode>(ch);
+    let mem: AstNode = ch as AstNode;
     if (mem.kind == NK_PROP && varCount < 64) {
       names[varCount] = mem.namePtr;
       lens[varCount] = mem.nameLen;
@@ -168,7 +168,7 @@ export function runOptimCli(inBuf: usize, inLen: i32, entBuf: usize, entLen: i32
       let isCon: bool = hasSymAnn(mem.extra, "subject_to" as usize, 10) || sliceEq(mem.namePtr, mem.nameLen, "constraint" as usize, 10);
       if (isCon) {
         let ex: usize = mem.firstChild;
-        while (ex != 0) { conCount += 1; ex = changetype<AstNode>(ex).next; }
+        while (ex != 0) { conCount += 1; ex = (ex as AstNode).next; }
       }
     }
     ch = mem.next;
@@ -183,28 +183,28 @@ export function runOptimCli(inBuf: usize, inLen: i32, entBuf: usize, entLen: i32
   let aRow: ptr<f64> = alloc(varCount * 8) as ptr<f64>;
   let rhsBox: ptr<f64> = alloc(8) as ptr<f64>;
   let rowIdx: i32 = 0;
-  ch = changetype<AstNode>(targetEnt).firstChild;
+  ch = (targetEnt as AstNode).firstChild;
   while (ch != 0) {
-    let mem: AstNode = changetype<AstNode>(ch);
+    let mem: AstNode = ch as AstNode;
     if (mem.kind == NK_SYM_BLOCK) {
       let isMin: bool = hasSymAnn(mem.extra, "minimize" as usize, 8) || sliceEq(mem.namePtr, mem.nameLen, "minimize" as usize, 8);
       let isMax: bool = hasSymAnn(mem.extra, "maximize" as usize, 8) || sliceEq(mem.namePtr, mem.nameLen, "maximize" as usize, 8);
       let isCon: bool = hasSymAnn(mem.extra, "subject_to" as usize, 10) || sliceEq(mem.namePtr, mem.nameLen, "constraint" as usize, 10);
       let ex: usize = mem.firstChild;
       while (ex != 0) {
-        let en: AstNode = changetype<AstNode>(ex);
-        let exprPtr: usize = (en.kind == NK_EXPR_STMT && en.left != 0) ? en.left : ex;
+        let en: AstNode = ex as AstNode;
+        let exprPtr: usize = en.left if (en.kind == NK_EXPR_STMT && en.left != 0) else ex;
         if (isMin || isMax) {
           for (let k: i32 = 0; k < varCount; k++) cVec[k] = 0.0;
           rhsBox[0] = 0.0;
-          extractLinear(exprPtr, names, lens, varCount, cVec, rhsBox, isMax ? 1.0 : -1.0);
+          extractLinear(exprPtr, names, lens, varCount, cVec, rhsBox, 1.0 if isMax else -1.0);
           simplexSetObjective(lp, cVec);
         } else if (isCon) {
-          let bn: AstNode = changetype<AstNode>(exprPtr);
+          let bn: AstNode = exprPtr as AstNode;
           if (bn.kind == NK_BINARY && (bn.op == TK_LTE || bn.op == TK_GTE || bn.op == TK_EQEQ)) {
             for (let k: i32 = 0; k < varCount; k++) aRow[k] = 0.0;
             rhsBox[0] = 0.0;
-            let sgn: f64 = bn.op == TK_GTE ? -1.0 : 1.0;
+            let sgn: f64 = -1.0 if bn.op == TK_GTE else 1.0;
             extractLinear(bn.left, names, lens, varCount, aRow, rhsBox, sgn);
             extractLinear(bn.right, names, lens, varCount, aRow, rhsBox, -sgn);
             simplexSetConstraint(lp, rowIdx, aRow, rhsBox[0]);
@@ -232,7 +232,7 @@ export function runOptimCli(inBuf: usize, inLen: i32, entBuf: usize, entLen: i32
     bufF64(out, outX[k]);
   }
   bufStr(out, "}\n");
-  let ob: Buf = changetype<Buf>(out);
+  let ob: Buf = out as Buf;
   host_print(ob.data, ob.len);
   return 0;
 }
@@ -250,7 +250,7 @@ function collectTermIds(
   outCnt: ptr<i32>
 ): void {
   if (nodePtr == 0) return;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_BINARY && n.op == TK_PLUS) {
     collectTermIds(n.left, names, lens, count, outIds, outCnt);
     collectTermIds(n.right, names, lens, count, outIds, outCnt);
@@ -269,7 +269,7 @@ function collectTermIds(
 function getRateAnn(annList: usize): f64 {
   let c: usize = annList;
   while (c != 0) {
-    let a: AstNode = changetype<AstNode>(c);
+    let a: AstNode = c as AstNode;
     if (a.kind == NK_ANNOTATION && (sliceEq(a.namePtr, a.nameLen, "rate" as usize, 4) || sliceEq(a.namePtr, a.nameLen, "reaction" as usize, 8))) {
       if (a.intVal > 0) return a.intVal as f64;
     }
@@ -294,13 +294,13 @@ export function runSsaCli(inBuf: usize, inLen: i32, entBuf: usize, entLen: i32):
   let lens: ptr<i32> = alloc(64 * 4) as ptr<i32>;
   let spCount: i32 = 0;
 
-  let ch: usize = changetype<AstNode>(targetEnt).firstChild;
+  let ch: usize = (targetEnt as AstNode).firstChild;
   while (ch != 0) {
-    let mem: AstNode = changetype<AstNode>(ch);
+    let mem: AstNode = ch as AstNode;
     if (mem.kind == NK_PROP && spCount < 64) {
       let pop: i32 = 0;
       if (mem.right != 0) {
-        let rv: AstNode = changetype<AstNode>(mem.right);
+        let rv: AstNode = mem.right as AstNode;
         if (rv.kind == NK_INT) pop = rv.intVal;
         else if (rv.kind == NK_FLOAT) pop = rv.floatVal as i32;
       }
@@ -315,16 +315,16 @@ export function runSsaCli(inBuf: usize, inLen: i32, entBuf: usize, entLen: i32):
   let rIds: ptr<i32> = alloc(8) as ptr<i32>;
   let pIds: ptr<i32> = alloc(8) as ptr<i32>;
   let cntBox: ptr<i32> = alloc(4) as ptr<i32>;
-  ch = changetype<AstNode>(targetEnt).firstChild;
+  ch = (targetEnt as AstNode).firstChild;
   while (ch != 0) {
-    let mem: AstNode = changetype<AstNode>(ch);
+    let mem: AstNode = ch as AstNode;
     if (mem.kind == NK_SYM_BLOCK && (sliceEq(mem.namePtr, mem.nameLen, "rule" as usize, 4) || sliceEq(mem.namePtr, mem.nameLen, "rules" as usize, 5))) {
       let rate: f64 = getRateAnn(mem.extra);
       let ex: usize = mem.firstChild;
       while (ex != 0) {
-        let en: AstNode = changetype<AstNode>(ex);
-        let exprPtr: usize = (en.kind == NK_EXPR_STMT && en.left != 0) ? en.left : ex;
-        let asn: AstNode = changetype<AstNode>(exprPtr);
+        let en: AstNode = ex as AstNode;
+        let exprPtr: usize = en.left if (en.kind == NK_EXPR_STMT && en.left != 0) else ex;
+        let asn: AstNode = exprPtr as AstNode;
         if (asn.kind == NK_ASSIGN && asn.op == TK_EQ) {
           rIds[0] = -1; rIds[1] = -1; cntBox[0] = 0;
           collectTermIds(asn.left, names, lens, spCount, rIds, cntBox);
@@ -349,7 +349,7 @@ export function runSsaCli(inBuf: usize, inLen: i32, entBuf: usize, entLen: i32):
     bufInt(out, ssaGetPop(ssa, k));
   }
   bufStr(out, "}\n");
-  let ob: Buf = changetype<Buf>(out);
+  let ob: Buf = out as Buf;
   host_print(ob.data, ob.len);
   return 0;
 }
@@ -367,20 +367,20 @@ function evalHdlExpr(
   prevVals: ptr<i32>
 ): i32 {
   if (nodePtr == 0) return 0;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_INT) return n.intVal;
   if (n.kind == NK_FLOAT) return n.floatVal as i32;
   if (n.kind == NK_IDENT) {
     let idx: i32 = findNameIdx(names, lens, count, n.namePtr, n.nameLen);
-    return idx >= 0 ? curVals[idx] : 0;
+    return curVals[idx] if idx >= 0 else 0;
   }
   if (n.kind == NK_CALL && n.left != 0 && n.firstChild != 0) {
-    let cal: AstNode = changetype<AstNode>(n.left);
+    let cal: AstNode = n.left as AstNode;
     if (sliceEq(cal.namePtr, cal.nameLen, "pre" as usize, 3)) {
-      let arg: AstNode = changetype<AstNode>(n.firstChild);
+      let arg: AstNode = n.firstChild as AstNode;
       if (arg.kind == NK_IDENT) {
         let idx: i32 = findNameIdx(names, lens, count, arg.namePtr, arg.nameLen);
-        return idx >= 0 ? prevVals[idx] : 0;
+        return prevVals[idx] if idx >= 0 else 0;
       }
     }
   }
@@ -400,11 +400,11 @@ function evalHdlExpr(
 @unsafe
 function emitVerilogExpr(b: usize, nodePtr: usize): void {
   if (nodePtr == 0) { bufStr(b, "0"); return; }
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_INT) { bufInt(b, n.intVal); return; }
   if (n.kind == NK_IDENT) { bufBytes(b, n.namePtr, n.nameLen); return; }
   if (n.kind == NK_CALL && n.left != 0 && n.firstChild != 0) {
-    let cal: AstNode = changetype<AstNode>(n.left);
+    let cal: AstNode = n.left as AstNode;
     if (sliceEq(cal.namePtr, cal.nameLen, "pre" as usize, 3)) {
       emitVerilogExpr(b, n.firstChild);
       return;
@@ -439,7 +439,7 @@ export function runHdlCli(inBuf: usize, inLen: i32, entBuf: usize, entLen: i32, 
     return 1;
   }
 
-  let entNode: AstNode = changetype<AstNode>(targetEnt);
+  let entNode: AstNode = targetEnt as AstNode;
   let names: ptr<usize> = alloc(64 * 8) as ptr<usize>;
   let lens: ptr<i32> = alloc(64 * 4) as ptr<i32>;
   let curVals: ptr<i32> = alloc(64 * 4) as ptr<i32>;
@@ -448,11 +448,11 @@ export function runHdlCli(inBuf: usize, inLen: i32, entBuf: usize, entLen: i32, 
 
   let ch: usize = entNode.firstChild;
   while (ch != 0) {
-    let mem: AstNode = changetype<AstNode>(ch);
+    let mem: AstNode = ch as AstNode;
     if (mem.kind == NK_PROP && sigCount < 64) {
       let iv: i32 = 0;
       if (mem.right != 0) {
-        let rv: AstNode = changetype<AstNode>(mem.right);
+        let rv: AstNode = mem.right as AstNode;
         if (rv.kind == NK_INT) iv = rv.intVal;
         else if (rv.kind == NK_FLOAT) iv = rv.floatVal as i32;
       }
@@ -479,22 +479,22 @@ export function runHdlCli(inBuf: usize, inLen: i32, entBuf: usize, entLen: i32, 
     }
     ch = entNode.firstChild;
     while (ch != 0) {
-      let mem: AstNode = changetype<AstNode>(ch);
+      let mem: AstNode = ch as AstNode;
       if (mem.kind == NK_SYM_BLOCK && (sliceEq(mem.namePtr, mem.nameLen, "process" as usize, 7) || sliceEq(mem.namePtr, mem.nameLen, "always" as usize, 6))) {
         let isComb: bool = hasSymAnn(mem.extra, "comb" as usize, 4);
         if (isComb) bufStr(vb, "  always @(*) begin\n");
         else bufStr(vb, "  always @(posedge clk) begin\n");
         let ex: usize = mem.firstChild;
         while (ex != 0) {
-          let en: AstNode = changetype<AstNode>(ex);
-          let exprPtr: usize = (en.kind == NK_EXPR_STMT && en.left != 0) ? en.left : ex;
-          let asn: AstNode = changetype<AstNode>(exprPtr);
+          let en: AstNode = ex as AstNode;
+          let exprPtr: usize = en.left if (en.kind == NK_EXPR_STMT && en.left != 0) else ex;
+          let asn: AstNode = exprPtr as AstNode;
           if (asn.kind == NK_ASSIGN && asn.op == TK_EQ && asn.left != 0) {
-            let lhs: AstNode = changetype<AstNode>(asn.left);
+            let lhs: AstNode = asn.left as AstNode;
             if (lhs.kind == NK_IDENT) {
               bufStr(vb, "    ");
               bufBytes(vb, lhs.namePtr, lhs.nameLen);
-              bufStr(vb, isComb ? " = " : " <= ");
+              bufStr(vb, " = " if isComb else " <= ");
               emitVerilogExpr(vb, asn.right);
               bufStr(vb, ";\n");
             }
@@ -506,7 +506,7 @@ export function runHdlCli(inBuf: usize, inLen: i32, entBuf: usize, entLen: i32, 
       ch = mem.next;
     }
     bufStr(vb, "endmodule\n");
-    let vob: Buf = changetype<Buf>(vb);
+    let vob: Buf = vb as Buf;
     host_print(vob.data, vob.len);
     return 0;
   }
@@ -515,15 +515,15 @@ export function runHdlCli(inBuf: usize, inLen: i32, entBuf: usize, entLen: i32, 
     for (let k: i32 = 0; k < sigCount; k++) prevVals[k] = curVals[k];
     ch = entNode.firstChild;
     while (ch != 0) {
-      let mem: AstNode = changetype<AstNode>(ch);
+      let mem: AstNode = ch as AstNode;
       if (mem.kind == NK_SYM_BLOCK && (sliceEq(mem.namePtr, mem.nameLen, "process" as usize, 7) || sliceEq(mem.namePtr, mem.nameLen, "always" as usize, 6))) {
         let ex: usize = mem.firstChild;
         while (ex != 0) {
-          let en: AstNode = changetype<AstNode>(ex);
-          let exprPtr: usize = (en.kind == NK_EXPR_STMT && en.left != 0) ? en.left : ex;
-          let asn: AstNode = changetype<AstNode>(exprPtr);
+          let en: AstNode = ex as AstNode;
+          let exprPtr: usize = en.left if (en.kind == NK_EXPR_STMT && en.left != 0) else ex;
+          let asn: AstNode = exprPtr as AstNode;
           if (asn.kind == NK_ASSIGN && asn.op == TK_EQ && asn.left != 0) {
-            let lhs: AstNode = changetype<AstNode>(asn.left);
+            let lhs: AstNode = asn.left as AstNode;
             if (lhs.kind == NK_IDENT) {
               let idx: i32 = findNameIdx(names, lens, sigCount, lhs.namePtr, lhs.nameLen);
               if (idx >= 0) curVals[idx] = evalHdlExpr(asn.right, names, lens, sigCount, curVals, prevVals);
@@ -545,7 +545,7 @@ export function runHdlCli(inBuf: usize, inLen: i32, entBuf: usize, entLen: i32, 
     bufInt(out, curVals[k]);
   }
   bufStr(out, "}\n");
-  let ob: Buf = changetype<Buf>(out);
+  let ob: Buf = out as Buf;
   host_print(ob.data, ob.len);
   return 0;
 }

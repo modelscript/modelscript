@@ -19,13 +19,13 @@ export function csrFromDense(rows: i32, cols: i32, dense: ptr<f64>, eps: f64): u
     if (fabs(dense[i]) > eps) nnz += 1;
   }
   let mp: usize = stdAlloc(sizeof(CsrMatrix));
-  let m: CsrMatrix = changetype<CsrMatrix>(mp);
+  let m: CsrMatrix = (mp as CsrMatrix);
   m.rows = rows;
   m.cols = cols;
   m.nnz = nnz;
   m.rowPtr = stdAlloc((rows + 1) * 4);
-  m.colIdx = stdAlloc((nnz > 0 ? nnz : 1) * 4);
-  m.valsPtr = stdAlloc((nnz > 0 ? nnz : 1) * 8);
+  m.colIdx = stdAlloc((nnz if nnz > 0 else 1) * 4);
+  m.valsPtr = stdAlloc((nnz if nnz > 0 else 1) * 8);
 
   let rp: ptr<i32> = m.rowPtr as ptr<i32>;
   let ci: ptr<i32> = m.colIdx as ptr<i32>;
@@ -49,7 +49,7 @@ export function csrFromDense(rows: i32, cols: i32, dense: ptr<f64>, eps: f64): u
 
 export function csrMatVec(matPtr: usize, x: ptr<f64>, outY: ptr<f64>): void {
   if (matPtr == 0) return;
-  let m: CsrMatrix = changetype<CsrMatrix>(matPtr);
+  let m: CsrMatrix = (matPtr as CsrMatrix);
   let rp: ptr<i32> = m.rowPtr as ptr<i32>;
   let ci: ptr<i32> = m.colIdx as ptr<i32>;
   let vp: ptr<f64> = m.valsPtr as ptr<f64>;

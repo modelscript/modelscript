@@ -39,19 +39,19 @@ export const PEEL_SQRT: i32 = 9;
 // ---------------------------------------------------------------------------
 
 function isWs(c: i32): i32 {
-  return (c == 32 || c == 9 || c == 10 || c == 13) ? 1 : 0;
+  return 1 if (c == 32 || c == 9 || c == 10 || c == 13) else 0;
 }
 
 function isAlpha(c: i32): i32 {
-  return ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95) ? 1 : 0;
+  return 1 if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95) else 0;
 }
 
 function isDigit(c: i32): i32 {
-  return (c >= 48 && c <= 57) ? 1 : 0;
+  return 1 if (c >= 48 && c <= 57) else 0;
 }
 
 function isIdentChar(c: i32): i32 {
-  return (isAlpha(c) != 0 || isDigit(c) != 0) ? 1 : 0;
+  return 1 if (isAlpha(c) != 0 || isDigit(c) != 0) else 0;
 }
 
 function trimSpan(p: ptr<u8>, s: i32, e: i32, outS: ptr<i32>, outE: ptr<i32>): void {
@@ -164,8 +164,8 @@ export function invertExpression(
   e = sp1[0];
   if (s >= e) return INV_NONE;
 
-  let tgtPtr: ptr<u8> = targetVarPtr != 0 && targetVarLen > 0 ? (targetVarPtr as ptr<u8>) : ("y" as ptr<u8>);
-  let tgtLen: i32 = targetVarPtr != 0 && targetVarLen > 0 ? targetVarLen : 1;
+  let tgtPtr: ptr<u8> = (targetVarPtr as ptr<u8>) if targetVarPtr != 0 && targetVarLen > 0 else ("y" as ptr<u8>);
+  let tgtLen: i32 = targetVarLen if targetVarPtr != 0 && targetVarLen > 0 else 1;
   let hintPtr: ptr<u8> = sourceHintPtr as ptr<u8>;
   let hintLen: i32 = sourceHintLen;
 
@@ -173,7 +173,7 @@ export function invertExpression(
   for (let i: i32 = s + 1; i < e; i++) {
     if ((p[i] as i32) == 61) {
       let prev: i32 = p[i - 1] as i32;
-      let next: i32 = (i + 1 < e) ? (p[i + 1] as i32) : 0;
+      let next: i32 = (p[i + 1] as i32) if (i + 1 < e) else 0;
       if (next != 61 && prev != 33 && prev != 60 && prev != 62) {
         trimSpan(p, s, i, sp0, sp1);
         if (isIdentSpan(p, sp0[0], sp1[0]) != 0) {
@@ -359,10 +359,10 @@ export function invertExpression(
               solveForV2 = 1;
             }
           }
-          let srcS: i32 = solveForV2 != 0 ? bS[0] : aS[0];
-          let srcE: i32 = solveForV2 != 0 ? bE[0] : aE[0];
-          let othS: i32 = solveForV2 != 0 ? aS[0] : bS[0];
-          let othE: i32 = solveForV2 != 0 ? aE[0] : bE[0];
+          let srcS: i32 = bS[0] if solveForV2 != 0 else aS[0];
+          let srcE: i32 = bE[0] if solveForV2 != 0 else aE[0];
+          let othS: i32 = aS[0] if solveForV2 != 0 else bS[0];
+          let othE: i32 = aE[0] if solveForV2 != 0 else bE[0];
           emitSpan(outSrcVarBuf, p, srcS, srcE);
           emitSpan(outTgtVarBuf, tgtPtr, 0, tgtLen);
           if (op == 43) {
@@ -556,7 +556,7 @@ export function invertExpression(
   // 9. Relational Equality: lhs == rhs or lhs = rhs
   for (let i: i32 = s + 1; i < e - 1; i++) {
     if ((p[i] as i32) == 61) {
-      let opLen: i32 = ((p[i + 1] as i32) == 61) ? 2 : 1;
+      let opLen: i32 = 2 if ((p[i + 1] as i32) == 61) else 1;
       if (i + opLen < e) {
         trimSpan(p, s, i, aS, aE);
         trimSpan(p, i + opLen, e, bS, bE);
@@ -653,7 +653,7 @@ export function inverseTanh(x: f64): f64 {
 export function lambertW0(z: f64): f64 {
   if (z < -0.36787944117144233) return 0.0;
   if (z == 0.0) return 0.0;
-  let w: f64 = z < 1.0 ? z : logF64(z);
+  let w: f64 = z if z < 1.0 else logF64(z);
   for (let i: i32 = 0; i < 32; i++) {
     let ew: f64 = expF64(w);
     let wew: f64 = w * ew;
@@ -683,14 +683,14 @@ export function isolateQuadraticBranch(a: f64, b: f64, c: f64, branch: f64): f64
   let disc: f64 = b * b - 4.0 * a * c;
   if (disc < 0.0) return 0.0;
   let sqrtDisc: f64 = sqrtF64(disc);
-  let sgn: f64 = b >= 0.0 ? 1.0 : -1.0;
+  let sgn: f64 = 1.0 if b >= 0.0 else -1.0;
   let q: f64 = -0.5 * (b + sgn * sqrtDisc);
   if (branch >= 0.0) {
-    if (b >= 0.0) return q != 0.0 ? c / q : 0.0;
-    return a != 0.0 ? q / a : 0.0;
+    if (b >= 0.0) return c / q if q != 0.0 else 0.0;
+    return q / a if a != 0.0 else 0.0;
   }
-  if (b >= 0.0) return a != 0.0 ? q / a : 0.0;
-  return q != 0.0 ? c / q : 0.0;
+  if (b >= 0.0) return q / a if a != 0.0 else 0.0;
+  return c / q if q != 0.0 else 0.0;
 }
 
 export function isolateQuadratic(a: f64, b: f64, c: f64): f64 {

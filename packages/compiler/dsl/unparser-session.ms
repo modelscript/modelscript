@@ -85,11 +85,11 @@ function detectEol(p: usize, len: i32): EolKind {
       }
     }
   }
-  return hasCrlf ? EolKind.Crlf : EolKind.Lf;
+  return EolKind.Crlf if hasCrlf else EolKind.Lf;
 }
 
 function copyBytesOwned(srcPtr: usize, len: i32): usize {
-  let allocLen: i32 = len > 0 ? len + 1 : 1;
+  let allocLen: i32 = len + 1 if len > 0 else 1;
   let dst: usize = stdAlloc(allocLen);
   if (srcPtr != 0 && len > 0) {
     let s: ptr<u8> = srcPtr as ptr<u8>;
@@ -98,7 +98,7 @@ function copyBytesOwned(srcPtr: usize, len: i32): usize {
       d[i] = s[i];
     }
   }
-  store<u8>(dst + (len > 0 ? len : 0) as usize, 0 as u8);
+  store<u8>(dst + (len if len > 0 else 0) as usize, 0u8);
   return dst;
 }
 
@@ -112,7 +112,7 @@ function recomputeDocLines(doc: ptr<DocBuffer>): void {
     }
   }
   if (linesNeeded > doc.lineCap || (doc.lineStartsPtr as usize) == 0) {
-    let nc: i32 = linesNeeded > 32 ? linesNeeded * 2 : 32;
+    let nc: i32 = linesNeeded * 2 if linesNeeded > 32 else 32;
     doc.lineStartsPtr = stdAlloc(nc * 4) as ptr<i32>;
     doc.lineCap = nc;
   }
@@ -134,7 +134,7 @@ function recomputeDocLines(doc: ptr<DocBuffer>): void {
 @no_gc
 function isSessionDirtyOrTx(st: SessionState): bool {
   let dirty: bool = false;
-  match (st) {
+  switch (st) {
     Dirty => { dirty = true; },
     InTransaction => { dirty = true; },
     _ => { dirty = false; }
@@ -154,14 +154,14 @@ export struct UnparserSession {
   state: SessionState;
   scratch: ptr<ScratchPool>;
 
-  fn create(maxDocs: i32): ptr<UnparserSession> {
-    let cap: i32 = maxDocs > 0 && maxDocs < 64 ? maxDocs : 32;
+  create(maxDocs: i32): ptr<UnparserSession> {
+    let cap: i32 = maxDocs if maxDocs > 0 && maxDocs < 64 else 32;
     let symCap: i32 = cap * 4;
     let sess: ptr<UnparserSession> = stdAlloc(sizeof(UnparserSession) as i32) as ptr<UnparserSession>;
     sess.docsPtr = stdAlloc(cap * (sizeof(DocBuffer) as i32)) as ptr<DocBuffer>;
     sess.docCount = 0;
     sess.docCap = cap;
-    sess.maxDocs = maxDocs > 0 ? maxDocs : 0;
+    sess.maxDocs = maxDocs if maxDocs > 0 else 0;
     sess.uriInternerPtr = stringInternerNew(0, symCap, 4096);
     sess.docByUriSym = stdAlloc(symCap * 4) as ptr<i32>;
     for (let i: i32 = 0; i < symCap; i += 1) sess.docByUriSym[i] = -1;
@@ -172,44 +172,44 @@ export struct UnparserSession {
     return sess;
   }
 
-  fn docPtr(self: ptr<UnparserSession>, docId: DocSessionId): ptr<DocBuffer> {
+  docPtr(docId: DocSessionId): ptr<DocBuffer> {
     let idx: i32 = docId as i32;
-    if ((self as usize) == 0 || idx < 0 || idx >= self.docCount) return 0 as ptr<DocBuffer>;
-    return (((self.docsPtr as usize) + ((idx * (sizeof(DocBuffer) as i32)) as usize)) as ptr<DocBuffer>);
+    if ((this as usize) == 0 || idx < 0 || idx >= this.docCount) return 0 as ptr<DocBuffer>;
+    return (((this.docsPtr as usize) + ((idx * (sizeof(DocBuffer) as i32)) as usize)) as ptr<DocBuffer>);
   }
 
-  fn findDoc(self: ptr<UnparserSession>, uriPtr: usize, uriLen: i32): DocSessionId {
-    if ((self as usize) == 0 || uriPtr == 0 || uriLen <= 0) return -1 as DocSessionId;
-    let sym: i32 = stringInternerLookup(self.uriInternerPtr, uriPtr, uriLen);
-    if (sym < 0 || sym >= self.symCap) return -1 as DocSessionId;
-    let idx: i32 = self.docByUriSym[sym];
-    if (idx < 0 || idx >= self.docCount) return -1 as DocSessionId;
-    let d: ptr<DocBuffer> = self.docPtr(idx as DocSessionId);
-    match (d.state) {
+  findDoc(uriPtr: usize, uriLen: i32): DocSessionId {
+    if ((this as usize) == 0 || uriPtr == 0 || uriLen <= 0) return -1 as DocSessionId;
+    let sym: i32 = stringInternerLookup(this.uriInternerPtr, uriPtr, uriLen);
+    if (sym < 0 || sym >= this.symCap) return -1 as DocSessionId;
+    let idx: i32 = this.docByUriSym[sym];
+    if (idx < 0 || idx >= this.docCount) return -1 as DocSessionId;
+    let d: ptr<DocBuffer> = this.docPtr(idx as DocSessionId);
+    switch (d.state) {
       Disposed => { return -1 as DocSessionId; },
       _ => {}
     }
-    self.tick = self.tick + 1;
-    d.lastTick = self.tick;
+    this.tick = this.tick + 1;
+    d.lastTick = this.tick;
     return idx as DocSessionId;
   }
 
-  fn ensureSymCap(self: ptr<UnparserSession>, sym: i32): void {
-    if (sym < self.symCap) return;
-    let nc: i32 = self.symCap * 2;
+  ensureSymCap(sym: i32): void {
+    if (sym < this.symCap) return;
+    let nc: i32 = this.symCap * 2;
     while (nc <= sym) nc *= 2;
     let na: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-    for (let i: i32 = 0; i < self.symCap; i += 1) na[i] = self.docByUriSym[i];
-    for (let i: i32 = self.symCap; i < nc; i += 1) na[i] = -1;
-    self.docByUriSym = na;
-    self.symCap = nc;
+    for (let i: i32 = 0; i < this.symCap; i += 1) na[i] = this.docByUriSym[i];
+    for (let i: i32 = this.symCap; i < nc; i += 1) na[i] = -1;
+    this.docByUriSym = na;
+    this.symCap = nc;
   }
 
-  fn findLruEvictSlot(self: ptr<UnparserSession>): i32 {
+  findLruEvictSlot(): i32 {
     let bestIdx: i32 = -1;
     let bestTick: i32 = 0x7FFFFFFF;
-    for (let i: i32 = 0; i < self.docCount; i += 1) {
-      let d: ptr<DocBuffer> = self.docPtr(i as DocSessionId);
+    for (let i: i32 = 0; i < this.docCount; i += 1) {
+      let d: ptr<DocBuffer> = this.docPtr(i as DocSessionId);
       if (!isSessionDirtyOrTx(d.state) && d.lastTick < bestTick) {
         bestTick = d.lastTick;
         bestIdx = i;
@@ -217,34 +217,33 @@ export struct UnparserSession {
     }
     if (bestIdx >= 0) return bestIdx;
     // Fallback: evict oldest slot even if dirty if all are dirty
-    for (let i: i32 = 0; i < self.docCount; i += 1) {
-      let d: ptr<DocBuffer> = self.docPtr(i as DocSessionId);
+    for (let i: i32 = 0; i < this.docCount; i += 1) {
+      let d: ptr<DocBuffer> = this.docPtr(i as DocSessionId);
       if (d.lastTick < bestTick) {
         bestTick = d.lastTick;
         bestIdx = i;
       }
     }
-    return bestIdx >= 0 ? bestIdx : 0;
+    return bestIdx if bestIdx >= 0 else 0;
   }
 
-  fn openDoc(
-    self: ptr<UnparserSession>,
+  openDoc(
     uriPtr: usize,
     uriLen: i32,
     textPtr: usize,
     textLen: i32,
     version: i32
   ): DocSessionId {
-    if ((self as usize) == 0 || uriPtr == 0 || uriLen <= 0) return -1 as DocSessionId;
-    let existing: DocSessionId = self.findDoc(uriPtr, uriLen);
+    if ((this as usize) == 0 || uriPtr == 0 || uriLen <= 0) return -1 as DocSessionId;
+    let existing: DocSessionId = this.findDoc(uriPtr, uriLen);
     if ((existing as i32) >= 0) {
-      let ed: ptr<DocBuffer> = self.docPtr(existing);
+      let ed: ptr<DocBuffer> = this.docPtr(existing);
       let owned: usize = copyBytesOwned(textPtr, textLen);
       ed.textPtr = owned;
       ed.textLen = textLen;
       ed.committedPtr = owned;
       ed.committedLen = textLen;
-      ed.version = version > 0 ? version : ed.version + 1;
+      ed.version = version if version > 0 else ed.version + 1;
       ed.state = SessionState.Clean;
       ed.editSessPtr = 0;
       ed.activeTxPtr = 0;
@@ -252,38 +251,38 @@ export struct UnparserSession {
       return existing;
     }
 
-    let sym: i32 = stringInternerIntern(self.uriInternerPtr, uriPtr, uriLen);
-    self.ensureSymCap(sym);
+    let sym: i32 = stringInternerIntern(this.uriInternerPtr, uriPtr, uriLen);
+    this.ensureSymCap(sym);
 
     let slot: i32 = -1;
-    if (self.maxDocs > 0 && self.docCount >= self.maxDocs) {
-      slot = self.findLruEvictSlot();
-      let oldDoc: ptr<DocBuffer> = self.docPtr(slot as DocSessionId);
-      if (oldDoc.uriSym >= 0 && oldDoc.uriSym < self.symCap) {
-        self.docByUriSym[oldDoc.uriSym] = -1;
+    if (this.maxDocs > 0 && this.docCount >= this.maxDocs) {
+      slot = this.findLruEvictSlot();
+      let oldDoc: ptr<DocBuffer> = this.docPtr(slot as DocSessionId);
+      if (oldDoc.uriSym >= 0 && oldDoc.uriSym < this.symCap) {
+        this.docByUriSym[oldDoc.uriSym] = -1;
       }
     } else {
-      if (self.docCount >= self.docCap) {
-        let nc: i32 = self.docCap * 2;
+      if (this.docCount >= this.docCap) {
+        let nc: i32 = this.docCap * 2;
         let nd: ptr<DocBuffer> = stdAlloc(nc * (sizeof(DocBuffer) as i32)) as ptr<DocBuffer>;
-        for (let i: i32 = 0; i < self.docCount; i += 1) nd[i] = self.docsPtr[i];
-        self.docsPtr = nd;
-        self.docCap = nc;
+        for (let i: i32 = 0; i < this.docCount; i += 1) nd[i] = this.docsPtr[i];
+        this.docsPtr = nd;
+        this.docCap = nc;
       }
-      slot = self.docCount;
-      self.docCount = slot + 1;
+      slot = this.docCount;
+      this.docCount = slot + 1;
     }
 
-    self.tick = self.tick + 1;
+    this.tick = this.tick + 1;
     let owned: usize = copyBytesOwned(textPtr, textLen);
-    let d: ptr<DocBuffer> = self.docPtr(slot as DocSessionId);
+    let d: ptr<DocBuffer> = this.docPtr(slot as DocSessionId);
     d.id = slot as DocSessionId;
     d.uriSym = sym;
     d.textPtr = owned;
     d.textLen = textLen;
     d.committedPtr = owned;
     d.committedLen = textLen;
-    d.version = version > 0 ? version : 1;
+    d.version = version if version > 0 else 1;
     d.state = SessionState.Clean;
     d.eol = EolKind.Lf;
     d.arenaPtr = 0;
@@ -293,25 +292,25 @@ export struct UnparserSession {
     d.lineStartsPtr = 0 as ptr<i32>;
     d.lineCount = 0;
     d.lineCap = 0;
-    d.lastTick = self.tick;
+    d.lastTick = this.tick;
     d.lastCommitOps = 0;
     recomputeDocLines(d);
-    self.docByUriSym[sym] = slot;
+    this.docByUriSym[sym] = slot;
     return slot as DocSessionId;
   }
 
-  fn attachCst(self: ptr<UnparserSession>, docId: DocSessionId, arenaPtr: usize, rootId: i32): bool {
-    let d: ptr<DocBuffer> = self.docPtr(docId);
+  attachCst(docId: DocSessionId, arenaPtr: usize, rootId: i32): bool {
+    let d: ptr<DocBuffer> = this.docPtr(docId);
     if ((d as usize) == 0 || arenaPtr == 0 || rootId < 0) return false;
     d.arenaPtr = arenaPtr;
     d.rootId = rootId;
     return true;
   }
 
-  fn beginTx(self: ptr<UnparserSession>, docId: DocSessionId): bool {
-    let d: ptr<DocBuffer> = self.docPtr(docId);
+  beginTx(docId: DocSessionId): bool {
+    let d: ptr<DocBuffer> = this.docPtr(docId);
     if ((d as usize) == 0) return false;
-    match (d.state) {
+    switch (d.state) {
       Disposed => { return false; },
       _ => {}
     }
@@ -322,89 +321,85 @@ export struct UnparserSession {
     d.editSessPtr = es;
     d.activeTxPtr = tx;
     d.state = SessionState.InTransaction;
-    self.state = SessionState.InTransaction;
+    this.state = SessionState.InTransaction;
     return true;
   }
 
-  fn replaceRange(
-    self: ptr<UnparserSession>,
+  replaceRange(
     docId: DocSessionId,
     startOff: i32,
     endOff: i32,
     replPtr: usize,
     replLen: i32
   ): bool {
-    let d: ptr<DocBuffer> = self.docPtr(docId);
+    let d: ptr<DocBuffer> = this.docPtr(docId);
     if ((d as usize) == 0) return false;
     if (d.activeTxPtr == 0) {
-      if (!self.beginTx(docId)) return false;
+      if (!this.beginTx(docId)) return false;
     }
     let ok: bool = unparseTxReplaceRange(d.activeTxPtr, startOff, endOff, replPtr, replLen);
     if (ok) {
-      self.tick = self.tick + 1;
-      d.lastTick = self.tick;
+      this.tick = this.tick + 1;
+      d.lastTick = this.tick;
     }
     return ok;
   }
 
-  fn insertAt(
-    self: ptr<UnparserSession>,
+  insertAt(
     docId: DocSessionId,
     offset: i32,
     textPtr: usize,
     textLen: i32
   ): bool {
-    let d: ptr<DocBuffer> = self.docPtr(docId);
+    let d: ptr<DocBuffer> = this.docPtr(docId);
     if ((d as usize) == 0) return false;
     if (d.activeTxPtr == 0) {
-      if (!self.beginTx(docId)) return false;
+      if (!this.beginTx(docId)) return false;
     }
     let ok: bool = unparseTxInsertAt(d.activeTxPtr, offset, textPtr, textLen);
     if (ok) {
-      self.tick = self.tick + 1;
-      d.lastTick = self.tick;
+      this.tick = this.tick + 1;
+      d.lastTick = this.tick;
     }
     return ok;
   }
 
-  fn deleteRange(
-    self: ptr<UnparserSession>,
+  deleteRange(
     docId: DocSessionId,
     startOff: i32,
     endOff: i32
   ): bool {
-    let d: ptr<DocBuffer> = self.docPtr(docId);
+    let d: ptr<DocBuffer> = this.docPtr(docId);
     if ((d as usize) == 0) return false;
     if (d.activeTxPtr == 0) {
-      if (!self.beginTx(docId)) return false;
+      if (!this.beginTx(docId)) return false;
     }
     let ok: bool = unparseTxDeleteRange(d.activeTxPtr, startOff, endOff);
     if (ok) {
-      self.tick = self.tick + 1;
-      d.lastTick = self.tick;
+      this.tick = this.tick + 1;
+      d.lastTick = this.tick;
     }
     return ok;
   }
 
-  fn replaceNode(
-    self: ptr<UnparserSession>,
+  replaceNode(
     docId: DocSessionId,
     nodeId: i32,
     replPtr: usize,
     replLen: i32
   ): bool {
-    let d: ptr<DocBuffer> = self.docPtr(docId);
+    let d: ptr<DocBuffer> = this.docPtr(docId);
     if ((d as usize) == 0 || d.arenaPtr == 0 || nodeId < 0) return false;
-    let n: CstNode = changetype<CstNode>(cstNodePtr(d.arenaPtr, nodeId));
+    let n: CstNode = cstNodePtr(d.arenaPtr, nodeId) as CstNode;
     if (n.kind == CST_ERROR) return false;
     if (d.activeTxPtr == 0) {
-      if (!self.beginTx(docId)) return false;
+      if (!this.beginTx(docId)) return false;
     }
     return unparseTxReplaceNode(d.activeTxPtr, d.arenaPtr, nodeId, replPtr, replLen);
   }
 
-  fn setDirtyText(self: ptr<UnparserSession>, docId: DocSessionId, nextPtr: usize, nextLen: i32): bool {
-    let d: ptr<DocBuffer> = self.docPtr(docId);
+  setDirtyText(docId: DocSessionId, nextPtr: usize, nextLen: i32): bool {
+    let d: ptr<DocBuffer> = this.docPtr(docId);
     if ((d as usize) == 0) return false;
     let owned: usize = copyBytesOwned(nextPtr, nextLen);
     d.textPtr = owned;
@@ -413,23 +408,23 @@ export struct UnparserSession {
     d.activeTxPtr = 0;
     d.editSessPtr = 0;
     recomputeDocLines(d);
-    self.state = SessionState.Dirty;
+    this.state = SessionState.Dirty;
     return true;
   }
 
-  fn unparseAttachedCst(self: ptr<UnparserSession>, docId: DocSessionId, outStdBuf: usize): i32 {
-    let d: ptr<DocBuffer> = self.docPtr(docId);
+  unparseAttachedCst(docId: DocSessionId, outStdBuf: usize): i32 {
+    let d: ptr<DocBuffer> = this.docPtr(docId);
     if ((d as usize) == 0 || d.arenaPtr == 0 || d.rootId < 0 || outStdBuf == 0) return 0;
-    let tmpBuf: usize = bufNew(d.textLen > 64 ? d.textLen + 64 : 256);
+    let tmpBuf: usize = bufNew(d.textLen + 64 if d.textLen > 64 else 256);
     let len: i32 = unparseCst(d.arenaPtr, d.rootId, tmpBuf);
-    let b: Buf = changetype<Buf>(tmpBuf);
+    let b: Buf = tmpBuf as Buf;
     stdBufReset(outStdBuf);
     if (len > 0) stdBufSlice(outStdBuf, b.data as usize, len);
     return stdBufLen(outStdBuf);
   }
 
-  fn commitDoc(self: ptr<UnparserSession>, docId: DocSessionId): i32 {
-    let d: ptr<DocBuffer> = self.docPtr(docId);
+  commitDoc(docId: DocSessionId): i32 {
+    let d: ptr<DocBuffer> = this.docPtr(docId);
     if ((d as usize) == 0) return -1;
     let ops: i32 = 0;
     if (d.activeTxPtr != 0) {
@@ -437,7 +432,7 @@ export struct UnparserSession {
       if (ops < 0) return -1;
       let outBuf: usize = bufNew(d.textLen + 128);
       let outLen: i32 = unparseSessionEmit(d.editSessPtr, outBuf);
-      let b: Buf = changetype<Buf>(outBuf);
+      let b: Buf = outBuf as Buf;
       let nextOwned: usize = copyBytesOwned(b.data as usize, outLen);
       d.textPtr = nextOwned;
       d.textLen = outLen;
@@ -453,12 +448,12 @@ export struct UnparserSession {
     d.lastCommitOps = ops;
     d.state = SessionState.Committed;
     recomputeDocLines(d);
-    if (self.dirtyCount() == 0) self.state = SessionState.Committed;
+    if (this.dirtyCount() == 0) this.state = SessionState.Committed;
     return ops;
   }
 
-  fn rollbackDoc(self: ptr<UnparserSession>, docId: DocSessionId): bool {
-    let d: ptr<DocBuffer> = self.docPtr(docId);
+  rollbackDoc(docId: DocSessionId): bool {
+    let d: ptr<DocBuffer> = this.docPtr(docId);
     if ((d as usize) == 0) return false;
     if (d.activeTxPtr != 0) {
       unparseTxRollback(d.activeTxPtr);
@@ -469,52 +464,52 @@ export struct UnparserSession {
     d.textLen = d.committedLen;
     d.state = SessionState.RolledBack;
     recomputeDocLines(d);
-    if (self.dirtyCount() == 0) self.state = SessionState.RolledBack;
+    if (this.dirtyCount() == 0) this.state = SessionState.RolledBack;
     return true;
   }
 
-  fn commitAll(self: ptr<UnparserSession>): i32 {
-    if ((self as usize) == 0) return 0;
+  commitAll(): i32 {
+    if ((this as usize) == 0) return 0;
     let committedDocs: i32 = 0;
-    for (let i: i32 = 0; i < self.docCount; i += 1) {
-      let d: ptr<DocBuffer> = self.docPtr(i as DocSessionId);
+    for (let i: i32 = 0; i < this.docCount; i += 1) {
+      let d: ptr<DocBuffer> = this.docPtr(i as DocSessionId);
       if (isSessionDirtyOrTx(d.state)) {
-        if (self.commitDoc(i as DocSessionId) >= 0) committedDocs += 1;
+        if (this.commitDoc(i as DocSessionId) >= 0) committedDocs += 1;
       }
     }
-    if (self.dirtyCount() == 0) self.state = SessionState.Committed;
+    if (this.dirtyCount() == 0) this.state = SessionState.Committed;
     return committedDocs;
   }
 
-  fn rollbackAll(self: ptr<UnparserSession>): i32 {
-    if ((self as usize) == 0) return 0;
+  rollbackAll(): i32 {
+    if ((this as usize) == 0) return 0;
     let rolledDocs: i32 = 0;
-    for (let i: i32 = 0; i < self.docCount; i += 1) {
-      let d: ptr<DocBuffer> = self.docPtr(i as DocSessionId);
+    for (let i: i32 = 0; i < this.docCount; i += 1) {
+      let d: ptr<DocBuffer> = this.docPtr(i as DocSessionId);
       if (isSessionDirtyOrTx(d.state)) {
-        if (self.rollbackDoc(i as DocSessionId)) rolledDocs += 1;
+        if (this.rollbackDoc(i as DocSessionId)) rolledDocs += 1;
       }
     }
-    if (self.dirtyCount() == 0) self.state = SessionState.RolledBack;
+    if (this.dirtyCount() == 0) this.state = SessionState.RolledBack;
     return rolledDocs;
   }
 
-  fn dirtyCount(self: ptr<UnparserSession>): i32 {
-    if ((self as usize) == 0) return 0;
+  dirtyCount(): i32 {
+    if ((this as usize) == 0) return 0;
     let c: i32 = 0;
-    for (let i: i32 = 0; i < self.docCount; i += 1) {
-      let d: ptr<DocBuffer> = self.docPtr(i as DocSessionId);
+    for (let i: i32 = 0; i < this.docCount; i += 1) {
+      let d: ptr<DocBuffer> = this.docPtr(i as DocSessionId);
       if (isSessionDirtyOrTx(d.state)) c += 1;
     }
     return c;
   }
 
-  fn offsetToPosition(self: ptr<UnparserSession>, docId: DocSessionId, offset: i32): UnparsePosition {
-    let d: ptr<DocBuffer> = self.docPtr(docId);
+  offsetToPosition(docId: DocSessionId, offset: i32): UnparsePosition {
+    let d: ptr<DocBuffer> = this.docPtr(docId);
     if ((d as usize) == 0 || d.lineCount <= 0) {
       return UnparsePosition { line: 0, character: 0 };
     }
-    let clamped: i32 = offset < 0 ? 0 : (offset > d.textLen ? d.textLen : offset);
+    let clamped: i32 = 0 if offset < 0 else (d.textLen if offset > d.textLen else offset);
     let low: i32 = 0;
     let high: i32 = d.lineCount - 1;
     while (low <= high) {
@@ -525,54 +520,54 @@ export struct UnparserSession {
         high = mid - 1;
       }
     }
-    let line: i32 = low > 1 ? low - 1 : 0;
+    let line: i32 = low - 1 if low > 1 else 0;
     return UnparsePosition {
       line: line,
       character: clamped - d.lineStartsPtr[line],
     };
   }
 
-  fn positionToOffset(self: ptr<UnparserSession>, docId: DocSessionId, pos: UnparsePosition): i32 {
-    let d: ptr<DocBuffer> = self.docPtr(docId);
+  positionToOffset(docId: DocSessionId, pos: UnparsePosition): i32 {
+    let d: ptr<DocBuffer> = this.docPtr(docId);
     if ((d as usize) == 0) return 0;
     if (pos.line < 0) return 0;
     if (pos.line >= d.lineCount) return d.textLen;
     let lineStart: i32 = d.lineStartsPtr[pos.line];
-    let maxOff: i32 = pos.line + 1 < d.lineCount ? d.lineStartsPtr[pos.line + 1] : d.textLen;
-    let ch: i32 = pos.character > 0 ? pos.character : 0;
+    let maxOff: i32 = d.lineStartsPtr[pos.line + 1] if pos.line + 1 < d.lineCount else d.textLen;
+    let ch: i32 = pos.character if pos.character > 0 else 0;
     let target: i32 = lineStart + ch;
-    return target < maxOff ? target : maxOff;
+    return target if target < maxOff else maxOff;
   }
 
-  fn docState(self: ptr<UnparserSession>, docId: DocSessionId): SessionState {
-    let d: ptr<DocBuffer> = self.docPtr(docId);
+  docState(docId: DocSessionId): SessionState {
+    let d: ptr<DocBuffer> = this.docPtr(docId);
     if ((d as usize) == 0) return SessionState.Disposed;
     return d.state;
   }
 
-  fn docTextPtr(self: ptr<UnparserSession>, docId: DocSessionId): usize {
-    let d: ptr<DocBuffer> = self.docPtr(docId);
-    return (d as usize) != 0 ? d.textPtr : 0;
+  docTextPtr(docId: DocSessionId): usize {
+    let d: ptr<DocBuffer> = this.docPtr(docId);
+    return d.textPtr if (d as usize) != 0 else 0;
   }
 
-  fn docTextLen(self: ptr<UnparserSession>, docId: DocSessionId): i32 {
-    let d: ptr<DocBuffer> = self.docPtr(docId);
-    return (d as usize) != 0 ? d.textLen : 0;
+  docTextLen(docId: DocSessionId): i32 {
+    let d: ptr<DocBuffer> = this.docPtr(docId);
+    return d.textLen if (d as usize) != 0 else 0;
   }
 
-  fn docVersion(self: ptr<UnparserSession>, docId: DocSessionId): i32 {
-    let d: ptr<DocBuffer> = self.docPtr(docId);
-    return (d as usize) != 0 ? d.version : 0;
+  docVersion(docId: DocSessionId): i32 {
+    let d: ptr<DocBuffer> = this.docPtr(docId);
+    return d.version if (d as usize) != 0 else 0;
   }
 
-  fn docCountActive(self: ptr<UnparserSession>): i32 {
-    return (self as usize) != 0 ? self.docCount : 0;
+  docCountActive(): i32 {
+    return this.docCount if (this as usize) != 0 else 0;
   }
 
-  fn dispose(self: ptr<UnparserSession>): void {
-    if ((self as usize) == 0) return;
-    for (let i: i32 = 0; i < self.docCount; i += 1) {
-      let d: ptr<DocBuffer> = self.docPtr(i as DocSessionId);
+  dispose(): void {
+    if ((this as usize) == 0) return;
+    for (let i: i32 = 0; i < this.docCount; i += 1) {
+      let d: ptr<DocBuffer> = this.docPtr(i as DocSessionId);
       if (d.activeTxPtr != 0) {
         unparseTxRollback(d.activeTxPtr);
         d.activeTxPtr = 0;
@@ -580,7 +575,7 @@ export struct UnparserSession {
       d.editSessPtr = 0;
       d.state = SessionState.Disposed;
     }
-    self.state = SessionState.Disposed;
-    if ((self.scratch as usize) != 0) self.scratch.dispose();
+    this.state = SessionState.Disposed;
+    if ((this.scratch as usize) != 0) this.scratch.dispose();
   }
 }

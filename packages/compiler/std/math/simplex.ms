@@ -14,7 +14,7 @@ export function simplexNew(m: i32, n: i32): usize {
   let rows: i32 = m + 1;
   let cols: i32 = n + m + 1;
   let lpPtr: usize = stdAlloc(sizeof(SimplexLp));
-  let lp: SimplexLp = changetype<SimplexLp>(lpPtr);
+  let lp: SimplexLp = (lpPtr as SimplexLp);
   lp.m = m;
   lp.n = n;
   lp.cols = cols;
@@ -28,7 +28,7 @@ export function simplexNew(m: i32, n: i32): usize {
 
 export function simplexSetConstraint(lpPtr: usize, row: i32, aRow: ptr<f64>, rhs: f64): void {
   if (lpPtr == 0) return;
-  let lp: SimplexLp = changetype<SimplexLp>(lpPtr);
+  let lp: SimplexLp = (lpPtr as SimplexLp);
   if (row < 0 || row >= lp.m) return;
   let t: ptr<f64> = lp.tabPtr as ptr<f64>;
   let base: i32 = row * lp.cols;
@@ -40,7 +40,7 @@ export function simplexSetConstraint(lpPtr: usize, row: i32, aRow: ptr<f64>, rhs
 
 export function simplexSetObjective(lpPtr: usize, cVec: ptr<f64>): void {
   if (lpPtr == 0) return;
-  let lp: SimplexLp = changetype<SimplexLp>(lpPtr);
+  let lp: SimplexLp = (lpPtr as SimplexLp);
   let t: ptr<f64> = lp.tabPtr as ptr<f64>;
   let base: i32 = lp.m * lp.cols;
   for (let j: i32 = 0; j < lp.n; j++) {
@@ -51,7 +51,7 @@ export function simplexSetObjective(lpPtr: usize, cVec: ptr<f64>): void {
 // Solve LP using Simplex tableau. Returns 1 = optimal, 0 = unbounded, -1 = iter limit.
 export function simplexSolve(lpPtr: usize, outX: ptr<f64>, outOpt: ptr<f64>): i32 {
   if (lpPtr == 0) return -1;
-  let lp: SimplexLp = changetype<SimplexLp>(lpPtr);
+  let lp: SimplexLp = (lpPtr as SimplexLp);
   let t: ptr<f64> = lp.tabPtr as ptr<f64>;
   let m: i32 = lp.m;
   let n: i32 = lp.n;
@@ -79,7 +79,7 @@ export function simplexSolve(lpPtr: usize, outX: ptr<f64>, outOpt: ptr<f64>): i3
             break;
           }
         }
-        outX[j] = (isBasic && oneRow >= 0 && oneRow < m) ? t[oneRow * cols + rhsCol] : 0.0;
+        outX[j] = t[oneRow * cols + rhsCol] if (isBasic && oneRow >= 0 && oneRow < m) else 0.0;
       }
       outOpt[0] = t[m * cols + rhsCol];
       return 1;

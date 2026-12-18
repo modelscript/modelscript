@@ -6,32 +6,28 @@ export struct TopoGraph {
   numNodes: i32;
   edgeCap: i32;
   edgeCount: i32;
-  srcPtr: usize;
-  dstPtr: usize;
+  srcPtr: ptr<i32>;
+  dstPtr: ptr<i32>;
 }
 
-export function topoNew(numNodes: i32, edgeCap: i32): usize {
-  let n: i32 = numNodes > 0 ? numNodes : 16;
-  let ec: i32 = edgeCap > 0 ? edgeCap : 256;
-  let gp: usize = stdAlloc(sizeof(TopoGraph));
-  let g: TopoGraph = changetype<TopoGraph>(gp);
+export function topoNew(numNodes: i32, edgeCap: i32): TopoGraph {
+  let n: i32 = numNodes if numNodes > 0 else 16;
+  let ec: i32 = edgeCap if edgeCap > 0 else 256;
+  let g: TopoGraph = stdAlloc(sizeof(TopoGraph)) as TopoGraph;
   g.numNodes = n;
   g.edgeCap = ec;
   g.edgeCount = 0;
-  g.srcPtr = stdAlloc(ec * 4);
-  g.dstPtr = stdAlloc(ec * 4);
-  return gp;
+  g.srcPtr = stdAlloc(ec * 4) as ptr<i32>;
+  g.dstPtr = stdAlloc(ec * 4) as ptr<i32>;
+  return g;
 }
 
-export function topoAddEdge(gPtr: usize, fromNode: i32, toNode: i32): bool {
-  if (gPtr == 0) return false;
-  let g: TopoGraph = changetype<TopoGraph>(gPtr);
+export function topoAddEdge(g: TopoGraph, fromNode: i32, toNode: i32): bool {
+  if ((g as usize) == 0) return false;
   if (fromNode < 0 || toNode < 0 || fromNode >= g.numNodes || toNode >= g.numNodes) return false;
   if (g.edgeCount >= g.edgeCap) return false;
-  let sp: ptr<i32> = g.srcPtr as ptr<i32>;
-  let dp: ptr<i32> = g.dstPtr as ptr<i32>;
-  sp[g.edgeCount] = fromNode;
-  dp[g.edgeCount] = toNode;
+  g.srcPtr[g.edgeCount] = fromNode;
+  g.dstPtr[g.edgeCount] = toNode;
   g.edgeCount += 1;
   return true;
 }
@@ -55,11 +51,9 @@ function strongConnect(g: TopoGraph, st: TarjanState, v: i32): void {
   st.stkTop += 1;
   st.onStk[v] = 1;
 
-  let sp: ptr<i32> = g.srcPtr as ptr<i32>;
-  let dp: ptr<i32> = g.dstPtr as ptr<i32>;
-  for (let e: i32 = 0; e < g.edgeCount; e++) {
-    if (sp[e] == v) {
-      let w: i32 = dp[e];
+  for (e in 0..g.edgeCount) {
+    if (g.srcPtr[e] == v) {
+      let w: i32 = g.dstPtr[e];
       if (st.idxArr[w] < 0) {
         strongConnect(g, st, w);
         if (st.lowArr[w] < st.lowArr[v]) st.lowArr[v] = st.lowArr[w];
@@ -82,12 +76,10 @@ function strongConnect(g: TopoGraph, st: TarjanState, v: i32): void {
   }
 }
 
-export function topoTarjanScc(gPtr: usize, outSccId: ptr<i32>): i32 {
-  if (gPtr == 0) return 0;
-  let g: TopoGraph = changetype<TopoGraph>(gPtr);
+export function topoTarjanScc(g: TopoGraph, outSccId: ptr<i32>): i32 {
+  if ((g as usize) == 0) return 0;
   let n: i32 = g.numNodes;
-  let stPtr: usize = stdAlloc(sizeof(TarjanState));
-  let st: TarjanState = changetype<TarjanState>(stPtr);
+  let st: TarjanState = stdAlloc(sizeof(TarjanState)) as TarjanState;
   st.idxArr = stdAlloc(n * 4) as ptr<i32>;
   st.lowArr = stdAlloc(n * 4) as ptr<i32>;
   st.onStk = stdAlloc(n * 4) as ptr<i32>;
@@ -97,14 +89,14 @@ export function topoTarjanScc(gPtr: usize, outSccId: ptr<i32>): i32 {
   st.sccCnt = 0;
   st.outScc = outSccId;
 
-  for (let i: i32 = 0; i < n; i++) {
+  for (i in 0..n) {
     st.idxArr[i] = -1;
     st.lowArr[i] = -1;
     st.onStk[i] = 0;
     outSccId[i] = -1;
   }
 
-  for (let v: i32 = 0; v < n; v++) {
+  for (v in 0..n) {
     if (st.idxArr[v] < 0) {
       strongConnect(g, st, v);
     }
@@ -112,15 +104,12 @@ export function topoTarjanScc(gPtr: usize, outSccId: ptr<i32>): i32 {
   return st.sccCnt;
 }
 
-export function topoHasCycle(gPtr: usize): bool {
-  if (gPtr == 0) return false;
-  let g: TopoGraph = changetype<TopoGraph>(gPtr);
-  let sp: ptr<i32> = g.srcPtr as ptr<i32>;
-  let dp: ptr<i32> = g.dstPtr as ptr<i32>;
-  for (let e: i32 = 0; e < g.edgeCount; e++) {
-    if (sp[e] == dp[e]) return true;
+export function topoHasCycle(g: TopoGraph): bool {
+  if ((g as usize) == 0) return false;
+  for (e in 0..g.edgeCount) {
+    if (g.srcPtr[e] == g.dstPtr[e]) return true;
   }
   let scc: ptr<i32> = stdAlloc(g.numNodes * 4) as ptr<i32>;
-  let cnt: i32 = topoTarjanScc(gPtr, scc);
+  let cnt: i32 = topoTarjanScc(g, scc);
   return cnt < g.numNodes;
 }

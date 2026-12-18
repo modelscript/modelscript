@@ -22,7 +22,7 @@ import {
   MM_WRITE,
   alignUpPage,
   memZero,
-} from "../std/sys/core/types";
+} from "../std/platform/sys/core/types";
 import {
   ArchHal,
   halConsoleWrite,
@@ -30,7 +30,7 @@ import {
   halMmMapPage,
   halMmSwitchRoot,
   halMmTranslate,
-} from "../std/sys/arch/hal";
+} from "../std/platform/sys/arch/hal";
 import {
   ARM64_PL011_DEFAULT,
   Arm64HalState,
@@ -40,19 +40,19 @@ import {
   arm64HalSetExTable,
   arm64PsciCpuOnFid,
   arm64PsciFormatCpuOn,
-} from "../std/sys/arch/aarch64";
+} from "../std/platform/sys/arch/aarch64";
 import {
   exTableAdd,
   exTableInitAt,
   exTableRequiredBytes,
-} from "../std/sys/mm/ex_table";
+} from "../std/platform/sys/mm/ex_table";
 import {
   microSchedCurrentTid,
   microSchedInitAt,
   microSchedRequiredBytes,
   microSchedTick,
   microThreadSpawn,
-} from "../std/sys/micro/sched";
+} from "../std/platform/sys/micro/sched";
 
 const ORDER_ACQUIRE: i32 = 1;
 const ORDER_RELEASE: i32 = 2;
@@ -92,31 +92,31 @@ function uartFlush(): void {
 
 function failCode(code: i32, detail: i32): i32 {
   let buf: usize = stdAlloc(32);
-  store<u8>(buf + 0, 65 as u8);   // 'A'
-  store<u8>(buf + 1, 82 as u8);   // 'R'
-  store<u8>(buf + 2, 77 as u8);   // 'M'
-  store<u8>(buf + 3, 54 as u8);   // '6'
-  store<u8>(buf + 4, 52 as u8);   // '4'
-  store<u8>(buf + 5, 45 as u8);   // '-'
-  store<u8>(buf + 6, 70 as u8);   // 'F'
-  store<u8>(buf + 7, 65 as u8);   // 'A'
-  store<u8>(buf + 8, 73 as u8);   // 'I'
-  store<u8>(buf + 9, 76 as u8);   // 'L'
-  store<u8>(buf + 10, 58 as u8);  // ':'
+  store<u8>(buf + 0, 65u8);   // 'A'
+  store<u8>(buf + 1, 82u8);   // 'R'
+  store<u8>(buf + 2, 77u8);   // 'M'
+  store<u8>(buf + 3, 54u8);   // '6'
+  store<u8>(buf + 4, 52u8);   // '4'
+  store<u8>(buf + 5, 45u8);   // '-'
+  store<u8>(buf + 6, 70u8);   // 'F'
+  store<u8>(buf + 7, 65u8);   // 'A'
+  store<u8>(buf + 8, 73u8);   // 'I'
+  store<u8>(buf + 9, 76u8);   // 'L'
+  store<u8>(buf + 10, 58u8);  // ':'
   store<u8>(buf + 11, (48 + ((code / 10) % 10)) as u8);
   store<u8>(buf + 12, (48 + (code % 10)) as u8);
-  store<u8>(buf + 13, 40 as u8);  // '('
-  let v: i32 = detail < 0 ? -detail : detail;
+  store<u8>(buf + 13, 40u8);  // '('
+  let v: i32 = -detail if detail < 0 else detail;
   if (detail < 0) {
-    store<u8>(buf + 14, 45 as u8);
+    store<u8>(buf + 14, 45u8);
   } else {
-    store<u8>(buf + 14, 43 as u8);
+    store<u8>(buf + 14, 43u8);
   }
   store<u8>(buf + 15, (48 + ((v / 10) % 10)) as u8);
   store<u8>(buf + 16, (48 + (v % 10)) as u8);
-  store<u8>(buf + 17, 41 as u8);  // ')'
-  store<u8>(buf + 18, 13 as u8);
-  store<u8>(buf + 19, 10 as u8);
+  store<u8>(buf + 17, 41u8);  // ')'
+  store<u8>(buf + 18, 13u8);
+  store<u8>(buf + 19, 10u8);
   for (let i: i32 = 0; i < 20; i++) {
     uartPutc(load<u8>(buf + (i as usize)));
   }
@@ -162,7 +162,7 @@ function buildMpidrStub(): usize {
 }
 
 function ap1Entry(ctxPtr: usize): void {
-  let ctx: Ap1Context = changetype<Ap1Context>(ctxPtr);
+  let ctx: Ap1Context = (ctxPtr as Ap1Context);
   let schedPtr: usize = ctx.schedPtr as usize;
   let counterPtr: usize = ctx.counterPtr as usize;
   let readyFlagPtr: usize = ctx.readyFlagPtr as usize;
@@ -171,7 +171,7 @@ function ap1Entry(ctxPtr: usize): void {
   let mpidrPtr: usize = ctx.mpidrPtr as usize;
   let mpidrStubPtr: usize = ctx.mpidrStubPtr as usize;
 
-  let mpidrRaw: i32 = callIndirect1(mpidrStubPtr, 0 as usize);
+  let mpidrRaw: i32 = callIndirect1(mpidrStubPtr, 0usize);
   atomicStore<i32>(mpidrPtr, mpidrRaw & 0xFF, ORDER_RELEASE);
 
   let picked: i32 = microSchedTick(schedPtr, 1);
@@ -190,7 +190,7 @@ function ap1Entry(ctxPtr: usize): void {
   }
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(64);
 
   let halPtr: usize = stdAlloc(sizeof(ArchHal));
@@ -201,10 +201,10 @@ export fn main(): i32 {
   memZero(stateBuf, sizeof(Arm64HalState));
   memZero(kTtbr0, 4096);
 
-  if (arm64HalInitAt(halPtr, stateBuf, ptPool, 64, kTtbr0, ARM64_PL011_DEFAULT, 0 as usize, 0 as usize) == 0) {
+  if (arm64HalInitAt(halPtr, stateBuf, ptPool, 64, kTtbr0, ARM64_PL011_DEFAULT, 0usize, 0usize) == 0) {
     return failCode(1, 0);
   }
-  changetype<ArchHal>(halPtr).cpuCount = 2;
+  (halPtr as ArchHal).cpuCount = 2;
 
   // ExTable setup + arm64HalFaultFixup hit/miss verification
   let exTblPtr: usize = stdAlloc(exTableRequiredBytes(8) as i32);
@@ -216,7 +216,7 @@ export fn main(): i32 {
   arm64HalSetExTable(halPtr, exTblPtr);
 
   let fixOut: usize = stdAlloc(8);
-  store<usize>(fixOut, 0 as usize);
+  store<usize>(fixOut, 0usize);
   if (arm64HalFaultFixup(halPtr, 0x401000 as usize, 0x7FFF0000 as usize, fixOut) != KERR_OK) {
     return failCode(7, 0);
   }
@@ -224,7 +224,7 @@ export fn main(): i32 {
   if (arm64HalFaultFixup(halPtr, 0x999999 as usize, 0x7FFF0000 as usize, fixOut) != KERR_FAULT) {
     return failCode(9, 0);
   }
-  if (load<usize>(fixOut) != (0 as usize)) return failCode(10, 0);
+  if (load<usize>(fixOut) != (0usize)) return failCode(10, 0);
 
   // 4-level TTBR0 W^X page mapping + translation verification
   let userRoot: usize = halMmCreateRootVal(halPtr);
@@ -244,7 +244,7 @@ export fn main(): i32 {
   if (wxRc != KERR_PERM && wxRc != KERR_INVAL) {
     return failCode(14, wxRc);
   }
-  if (halMmTranslate(halPtr, userRoot, badWxVa) != (0 as usize)) {
+  if (halMmTranslate(halPtr, userRoot, badWxVa) != (0usize)) {
     return failCode(15, 0);
   }
   if (halMmSwitchRoot(halPtr, userRoot) != KERR_OK) return failCode(16, 0);
@@ -254,8 +254,8 @@ export fn main(): i32 {
   let schedPtr: usize = stdAlloc(microSchedRequiredBytes(16));
   if (microSchedInitAt(schedPtr, halPtr, 16, 2) == 0) return failCode(18, 0);
 
-  let tid0: i32 = microThreadSpawn(schedPtr, 0, 12, kTtbr0, 0 as usize);
-  let tid1: i32 = microThreadSpawn(schedPtr, 1, 15, kTtbr0, 0 as usize);
+  let tid0: i32 = microThreadSpawn(schedPtr, 0, 12, kTtbr0, 0usize);
+  let tid1: i32 = microThreadSpawn(schedPtr, 1, 15, kTtbr0, 0usize);
   if (tid0 < 0 || tid1 < 0) return failCode(19, 0);
 
   let picked0: i32 = microSchedTick(schedPtr, 0);
@@ -280,11 +280,11 @@ export fn main(): i32 {
   let ap1Trampoline: usize = buildAp1Trampoline();
   let mpidrStub: usize = buildMpidrStub();
   let ap1StackBase: usize = alignUpPage(stdAlloc(20480));
-  let ap1StackTop: usize = ap1StackBase + (16384 as usize);
+  let ap1StackTop: usize = ap1StackBase + (16384usize);
 
   let ctxPtr: usize = stdAlloc(sizeof(Ap1Context));
   memZero(ctxPtr, sizeof(Ap1Context));
-  let ctx: Ap1Context = changetype<Ap1Context>(ctxPtr);
+  let ctx: Ap1Context = (ctxPtr as Ap1Context);
   ctx.stackTop = ap1StackTop as i64;
   ctx.ap1FnAddr = fnAddr(ap1Entry) as i64;
   ctx.schedPtr = schedPtr as i64;
@@ -297,13 +297,13 @@ export fn main(): i32 {
 
   let psciArgsPtr: usize = stdAlloc(sizeof(Arm64PsciArgs));
   memZero(psciArgsPtr, sizeof(Arm64PsciArgs));
-  let psci: Arm64PsciArgs = changetype<Arm64PsciArgs>(psciArgsPtr);
+  let psci: Arm64PsciArgs = (psciArgsPtr as Arm64PsciArgs);
 
   // Probe PSCI_VERSION via HVC #0 conduit first
   psci.fid = PSCI_VERSION_FID;
-  psci.arg0 = 0 as i64;
-  psci.arg1 = 0 as i64;
-  psci.arg2 = 0 as i64;
+  psci.arg0 = 0i64;
+  psci.arg1 = 0i64;
+  psci.arg2 = 0i64;
   ioBarrier();
   let psciVer: i32 = callIndirect1(psciHvcStub, psciArgsPtr);
   if (psciVer < 0) return failCode(21, psciVer);
@@ -311,7 +311,7 @@ export fn main(): i32 {
   if ((arm64PsciCpuOnFid() & (0xFFFFFFFF as i64)) != (0xC4000003 as i64)) {
     return failCode(22, 0);
   }
-  if (arm64PsciFormatCpuOn(psciArgsPtr, 1 as i64, ap1Trampoline, ctxPtr) != KERR_OK) {
+  if (arm64PsciFormatCpuOn(psciArgsPtr, 1i64, ap1Trampoline, ctxPtr) != KERR_OK) {
     return failCode(23, 0);
   }
   // Ensure upper 32 bits of SMC64/HVC64 FID are zeroed (ARM SMCCC convention)
@@ -346,9 +346,9 @@ export fn main(): i32 {
 
   // Request clean VM shutdown via PSCI SYSTEM_OFF, fallback to WFI spin
   psci.fid = PSCI_SYSTEM_OFF_FID;
-  psci.arg0 = 0 as i64;
-  psci.arg1 = 0 as i64;
-  psci.arg2 = 0 as i64;
+  psci.arg0 = 0i64;
+  psci.arg1 = 0i64;
+  psci.arg2 = 0i64;
   ioBarrier();
   callIndirect1(psciHvcStub, psciArgsPtr);
 

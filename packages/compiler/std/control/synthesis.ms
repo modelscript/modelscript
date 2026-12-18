@@ -10,7 +10,7 @@ import { atan2F64, sqrtF64 } from "../math/elementary";
 
 // Computes SISO frequency response G(j*omega) = c * (j*omega*I - A)^-1 * b + d.
 // Outputs magOut[0] = |G| and phaseOut[0] = arg(G) in radians.
-export fn ctrlFreqRespSiso(
+export function ctrlFreqRespSiso(
   n: i32,
   aMat: ptr<f64>,
   bVec: ptr<f64>,
@@ -60,7 +60,7 @@ export fn ctrlFreqRespSiso(
 
 // Solves 1D/nD discrete-time LQR via Riccati value iteration:
 // P_{k+1} = Q + A^T P A - A^T P B (R + B^T P B)^-1 B^T P A, returns K (m x n).
-export fn ctrlLqrDare(
+export function ctrlLqrDare(
   n: i32,
   m: i32,
   aMat: ptr<f64>,
@@ -130,7 +130,7 @@ export fn ctrlLqrDare(
 }
 
 // Single-barrier CBF-QP safety filter: min ||u - uNom||^2 s.t. Lf_h + Lg_h * u + alpha * h >= 0.
-export fn ctrlCbfSafetyFilter(
+export function ctrlCbfSafetyFilter(
   m: i32,
   uNom: ptr<f64>,
   lfH: f64,

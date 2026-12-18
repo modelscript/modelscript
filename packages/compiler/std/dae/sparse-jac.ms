@@ -5,7 +5,7 @@ import { stdAlloc } from "../alloc/arena";
 
 // Greedy Curtis-Powell-Reid column coloring on CSR sparsity pattern (n x n).
 // Returns number of colors used; outColor[c] in 0..(numColors-1).
-export fn sparseColorCpr(
+export function sparseColorCpr(
   n: i32,
   rowPtr: ptr<i32>,
   colIdx: ptr<i32>,
@@ -20,7 +20,7 @@ export fn sparseColorCpr(
   for (let k: i32 = 0; k < nnz; k += 1) colCounts[colIdx[k]] += 1;
 
   let cscPtr: ptr<i32> = stdAlloc((n + 1) * 4) as ptr<i32>;
-  let cscRow: ptr<i32> = stdAlloc((nnz > 0 ? nnz : 1) * 4) as ptr<i32>;
+  let cscRow: ptr<i32> = stdAlloc((nnz if nnz > 0 else 1) * 4) as ptr<i32>;
   let curOff: ptr<i32> = stdAlloc(n * 4) as ptr<i32>;
   for (let c: i32 = 0; c < n; c += 1) {
     cscPtr[c + 1] = cscPtr[c] + colCounts[c];
@@ -58,7 +58,7 @@ export fn sparseColorCpr(
 
 // Scatters a perturbed residual difference (fPert - fBase)/h for color `colorId` into CSR `vals`.
 @no_gc
-export fn sparseJacScatterColor(
+export function sparseJacScatterColor(
   n: i32,
   rowPtr: ptr<i32>,
   colIdx: ptr<i32>,
@@ -95,12 +95,12 @@ export struct SparseJacBuilder {
   numColors: i32;
   algo: i32;
 
-  fn create(dim: i32, rowPtr: ptr<i32>, colIdx: ptr<i32>, vals: ptr<f64>): ptr<SparseJacBuilder> {
-    let n: i32 = dim > 0 ? dim : 1;
+  create(dim: i32, rowPtr: ptr<i32>, colIdx: ptr<i32>, vals: ptr<f64>): ptr<SparseJacBuilder> {
+    let n: i32 = dim if dim > 0 else 1;
     let p: usize = stdAlloc(sizeof(SparseJacBuilder));
     let s: ptr<SparseJacBuilder> = p as ptr<SparseJacBuilder>;
-    s.dim = dim > 0 ? dim : 0;
-    s.nnz = dim > 0 ? rowPtr[dim] : 0;
+    s.dim = dim if dim > 0 else 0;
+    s.nnz = rowPtr[dim] if dim > 0 else 0;
     s.rowPtr = rowPtr;
     s.colIdx = colIdx;
     s.vals = vals;
@@ -111,31 +111,31 @@ export struct SparseJacBuilder {
     return s;
   }
 
-  fn computeColoring(self: ptr<SparseJacBuilder>): i32 {
-    if ((self as usize) == 0 || self.dim <= 0) return 0;
-    self.numColors = sparseColorCpr(self.dim, self.rowPtr, self.colIdx, self.colColors);
-    return self.numColors;
+  computeColoring(): i32 {
+    if ((this as usize) == 0 || this.dim <= 0) return 0;
+    this.numColors = sparseColorCpr(this.dim, this.rowPtr, this.colIdx, this.colColors);
+    return this.numColors;
   }
 
-  fn colorCount(self: ptr<SparseJacBuilder>): i32 {
-    if ((self as usize) == 0) return 0;
-    return self.numColors;
+  colorCount(): i32 {
+    if ((this as usize) == 0) return 0;
+    return this.numColors;
   }
 
-  fn colorOf(self: ptr<SparseJacBuilder>, col: i32): ColorId {
-    if ((self as usize) == 0 || col < 0 || col >= self.dim) return (-1) as ColorId;
-    return self.colColors[col] as ColorId;
+  colorOf(col: i32): ColorId {
+    if ((this as usize) == 0 || col < 0 || col >= this.dim) return (-1) as ColorId;
+    return this.colColors[col] as ColorId;
   }
 
-  fn scatterColor(self: ptr<SparseJacBuilder>, colorId: ColorId, fBase: ptr<f64>, fPert: ptr<f64>, invH: f64): void {
-    if ((self as usize) == 0 || self.dim <= 0) return;
+  scatterColor(colorId: ColorId, fBase: ptr<f64>, fPert: ptr<f64>, invH: f64): void {
+    if ((this as usize) == 0 || this.dim <= 0) return;
     sparseJacScatterColor(
-      self.dim,
-      self.rowPtr,
-      self.colIdx,
-      self.vals,
+      this.dim,
+      this.rowPtr,
+      this.colIdx,
+      this.vals,
       colorId as i32,
-      self.colColors,
+      this.colColors,
       fBase,
       fPert,
       invH

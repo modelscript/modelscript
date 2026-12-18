@@ -35,11 +35,11 @@ export struct DfaTable {
 }
 
 function newNfaState(bPtr: usize, kind: i32, lo: i32, hi: i32): i32 {
-  let b: NfaBuilder = changetype<NfaBuilder>(bPtr);
+  let b: NfaBuilder = bPtr as NfaBuilder;
   if (b.count >= b.cap) return b.cap - 1;
   let id: i32 = b.count;
   b.count += 1;
-  let s: NfaState = changetype<NfaState>(b.statesPtr + ((id * 20) as usize));
+  let s: NfaState = (b.statesPtr + ((id * 20) as usize)) as NfaState;
   s.kind = kind;
   s.lo = lo;
   s.hi = hi;
@@ -50,19 +50,19 @@ function newNfaState(bPtr: usize, kind: i32, lo: i32, hi: i32): i32 {
 
 function mkFrag(start: i32, end: i32): usize {
   let p: usize = alloc(8);
-  let f: NfaFrag = changetype<NfaFrag>(p);
+  let f: NfaFrag = p as NfaFrag;
   f.start = start;
   f.end = end;
   return p;
 }
 
 function nfaStatePtr(bPtr: usize, id: i32): NfaState {
-  return changetype<NfaState>(changetype<NfaBuilder>(bPtr).statesPtr + ((id * 20) as usize));
+  return ((bPtr as NfaBuilder).statesPtr + ((id * 20) as usize)) as NfaState;
 }
 
 @unsafe
 function parseAtom(bPtr: usize): usize {
-  let b: NfaBuilder = changetype<NfaBuilder>(bPtr);
+  let b: NfaBuilder = bPtr as NfaBuilder;
   if (b.pos >= b.patLen) {
     let s: i32 = newNfaState(bPtr, NFA_EPS, 0, 0);
     return mkFrag(s, s);
@@ -109,14 +109,14 @@ function parseAtom(bPtr: usize): usize {
 
 @unsafe
 function parsePostfix(bPtr: usize): usize {
-  let b: NfaBuilder = changetype<NfaBuilder>(bPtr);
+  let b: NfaBuilder = bPtr as NfaBuilder;
   let fPtr: usize = parseAtom(bPtr);
   while (b.pos < b.patLen) {
     let op: i32 = load<u8>(b.patPtr + (b.pos as usize)) as i32;
     if (op == 42) {
       // '*'
       b.pos += 1;
-      let f: NfaFrag = changetype<NfaFrag>(fPtr);
+      let f: NfaFrag = fPtr as NfaFrag;
       let s0: i32 = newNfaState(bPtr, NFA_EPS, 0, 0);
       let s1: i32 = newNfaState(bPtr, NFA_EPS, 0, 0);
       nfaStatePtr(bPtr, s0).out1 = f.start;
@@ -127,7 +127,7 @@ function parsePostfix(bPtr: usize): usize {
     } else if (op == 43) {
       // '+'
       b.pos += 1;
-      let f: NfaFrag = changetype<NfaFrag>(fPtr);
+      let f: NfaFrag = fPtr as NfaFrag;
       let s1: i32 = newNfaState(bPtr, NFA_EPS, 0, 0);
       nfaStatePtr(bPtr, f.end).out1 = f.start;
       nfaStatePtr(bPtr, f.end).out2 = s1;
@@ -135,7 +135,7 @@ function parsePostfix(bPtr: usize): usize {
     } else if (op == 63) {
       // '?'
       b.pos += 1;
-      let f: NfaFrag = changetype<NfaFrag>(fPtr);
+      let f: NfaFrag = fPtr as NfaFrag;
       let s0: i32 = newNfaState(bPtr, NFA_EPS, 0, 0);
       let s1: i32 = newNfaState(bPtr, NFA_EPS, 0, 0);
       nfaStatePtr(bPtr, s0).out1 = f.start;
@@ -151,14 +151,14 @@ function parsePostfix(bPtr: usize): usize {
 
 @unsafe
 function parseConcat(bPtr: usize): usize {
-  let b: NfaBuilder = changetype<NfaBuilder>(bPtr);
+  let b: NfaBuilder = bPtr as NfaBuilder;
   let acc: usize = parsePostfix(bPtr);
   while (b.pos < b.patLen) {
     let ch: i32 = load<u8>(b.patPtr + (b.pos as usize)) as i32;
     if (ch == 124 || ch == 41) break;
     let rhs: usize = parsePostfix(bPtr);
-    let af: NfaFrag = changetype<NfaFrag>(acc);
-    let rf: NfaFrag = changetype<NfaFrag>(rhs);
+    let af: NfaFrag = acc as NfaFrag;
+    let rf: NfaFrag = rhs as NfaFrag;
     nfaStatePtr(bPtr, af.end).out1 = rf.start;
     acc = mkFrag(af.start, rf.end);
   }
@@ -167,13 +167,13 @@ function parseConcat(bPtr: usize): usize {
 
 @unsafe
 function parseAlt(bPtr: usize): usize {
-  let b: NfaBuilder = changetype<NfaBuilder>(bPtr);
+  let b: NfaBuilder = bPtr as NfaBuilder;
   let acc: usize = parseConcat(bPtr);
   while (b.pos < b.patLen && (load<u8>(b.patPtr + (b.pos as usize)) as i32) == 124) {
     b.pos += 1;
     let rhs: usize = parseConcat(bPtr);
-    let af: NfaFrag = changetype<NfaFrag>(acc);
-    let rf: NfaFrag = changetype<NfaFrag>(rhs);
+    let af: NfaFrag = acc as NfaFrag;
+    let rf: NfaFrag = rhs as NfaFrag;
     let s0: i32 = newNfaState(bPtr, NFA_EPS, 0, 0);
     let s1: i32 = newNfaState(bPtr, NFA_EPS, 0, 0);
     nfaStatePtr(bPtr, s0).out1 = af.start;
@@ -198,7 +198,7 @@ function hasBit(bits: usize, id: i32): bool {
 }
 
 function epsClosure(bPtr: usize, bits: usize, words: i32): void {
-  let nfaCount: i32 = changetype<NfaBuilder>(bPtr).count;
+  let nfaCount: i32 = (bPtr as NfaBuilder).count;
   let changed: bool = true;
   while (changed) {
     changed = false;
@@ -239,7 +239,7 @@ function setEmpty(a: usize, words: i32): bool {
 @unsafe
 export function compileRegexToDfa(patPtr: usize, patLen: i32, tokKind: i32): usize {
   let bPtr: usize = alloc(24);
-  let b: NfaBuilder = changetype<NfaBuilder>(bPtr);
+  let b: NfaBuilder = bPtr as NfaBuilder;
   b.cap = 128;
   b.statesPtr = alloc(128 * 20);
   b.count = 0;
@@ -248,7 +248,7 @@ export function compileRegexToDfa(patPtr: usize, patLen: i32, tokKind: i32): usi
   b.pos = 0;
 
   let fragPtr: usize = parseAlt(bPtr);
-  let frag: NfaFrag = changetype<NfaFrag>(fragPtr);
+  let frag: NfaFrag = fragPtr as NfaFrag;
   let words: i32 = (b.count + 31) >> 5;
   if (words < 1) words = 1;
 
@@ -269,7 +269,7 @@ export function compileRegexToDfa(patPtr: usize, patLen: i32, tokKind: i32): usi
 
   while (curState < stateCount) {
     let curSet: usize = dfaSets + ((curState * words * 4) as usize);
-    store<i32>(acceptPtr + ((curState * 4) as usize), hasBit(curSet, frag.end) ? tokKind : 0);
+    store<i32>(acceptPtr + ((curState * 4) as usize), tokKind if hasBit(curSet, frag.end) else 0);
 
     let ch: i32 = 0;
     while (ch < 128) {
@@ -318,7 +318,7 @@ export function compileRegexToDfa(patPtr: usize, patLen: i32, tokKind: i32): usi
   }
 
   let dPtr: usize = alloc(16);
-  let dt: DfaTable = changetype<DfaTable>(dPtr);
+  let dt: DfaTable = dPtr as DfaTable;
   dt.transPtr = transPtr;
   dt.acceptPtr = acceptPtr;
   dt.stateCount = stateCount;
@@ -327,7 +327,7 @@ export function compileRegexToDfa(patPtr: usize, patLen: i32, tokKind: i32): usi
 
 @unsafe
 export function dfaMatch(dfaPtr: usize, srcPtr: usize, start: i32, srcLen: i32): i32 {
-  let dt: DfaTable = changetype<DfaTable>(dfaPtr);
+  let dt: DfaTable = dfaPtr as DfaTable;
   let state: i32 = 0;
   let lastAcceptEnd: i32 = -1;
   if (load<i32>(dt.acceptPtr) != 0) lastAcceptEnd = start;

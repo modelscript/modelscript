@@ -45,12 +45,12 @@ function copyI32Buf(dst: ptr<i32>, src: ptr<i32>, n: i32): void {
   }
 }
 
-export fn gcsNew(maxPts: i32, maxCons: i32): usize {
-  let pc: i32 = maxPts > 0 ? maxPts : 32;
-  let cc: i32 = maxCons > 0 ? maxCons : 64;
+export function gcsNew(maxPts: i32, maxCons: i32): usize {
+  let pc: i32 = maxPts if maxPts > 0 else 32;
+  let cc: i32 = maxCons if maxCons > 0 else 64;
   let gp: usize = stdAlloc(sizeof(GcsSystem));
   if (gp == 0) return 0;
-  let g: GcsSystem = changetype<GcsSystem>(gp);
+  let g: GcsSystem = (gp as GcsSystem);
   g.ptCap = pc;
   g.ptCount = 0;
   g.px = stdAlloc(pc * 8) as ptr<f64>;
@@ -106,19 +106,19 @@ function gcsGrowCons(g: GcsSystem): void {
   g.conCap = nc;
 }
 
-export fn gcsAddPoint(gPtr: usize, x: f64, y: f64, fixed: i32): i32 {
+export function gcsAddPoint(gPtr: usize, x: f64, y: f64, fixed: i32): i32 {
   if (gPtr == 0) return -1;
-  let g: GcsSystem = changetype<GcsSystem>(gPtr);
+  let g: GcsSystem = (gPtr as GcsSystem);
   if (g.ptCount >= g.ptCap) gcsGrowPoints(g);
   let id: i32 = g.ptCount;
   g.px[id] = x;
   g.py[id] = y;
-  g.fixedMask[id] = fixed != 0 ? 1 : 0;
+  g.fixedMask[id] = 1 if fixed != 0 else 0;
   g.ptCount = id + 1;
   return id;
 }
 
-export fn gcsAddConstraint(
+export function gcsAddConstraint(
   gPtr: usize,
   kind: GcsKind,
   p0: i32,
@@ -128,7 +128,7 @@ export fn gcsAddConstraint(
   targetVal: f64
 ): i32 {
   if (gPtr == 0) return -1;
-  let g: GcsSystem = changetype<GcsSystem>(gPtr);
+  let g: GcsSystem = (gPtr as GcsSystem);
   if (g.conCount >= g.conCap) gcsGrowCons(g);
   let id: i32 = g.conCount;
   g.cKind[id] = kind as i32;
@@ -138,7 +138,7 @@ export fn gcsAddConstraint(
   g.cP3[id] = p3;
   g.cVal[id] = targetVal;
   g.conCount = id + 1;
-  match (kind as i32) {
+  switch (kind as i32) {
     0 => {
       // GcsKind.Fixed
       if (p0 >= 0 && p0 < g.ptCount) {
@@ -150,16 +150,16 @@ export fn gcsAddConstraint(
   return id;
 }
 
-export fn gcsGetX(gPtr: usize, pid: i32): f64 {
+export function gcsGetX(gPtr: usize, pid: i32): f64 {
   if (gPtr == 0 || pid < 0) return 0.0;
-  let g: GcsSystem = changetype<GcsSystem>(gPtr);
+  let g: GcsSystem = (gPtr as GcsSystem);
   if (pid >= g.ptCount) return 0.0;
   return g.px[pid];
 }
 
-export fn gcsGetY(gPtr: usize, pid: i32): f64 {
+export function gcsGetY(gPtr: usize, pid: i32): f64 {
   if (gPtr == 0 || pid < 0) return 0.0;
-  let g: GcsSystem = changetype<GcsSystem>(gPtr);
+  let g: GcsSystem = (gPtr as GcsSystem);
   if (pid >= g.ptCount) return 0.0;
   return g.py[pid];
 }
@@ -270,16 +270,16 @@ function evalSystem(
     let p3: i32 = g.cP3[ci];
     let tv: f64 = g.cVal[ci];
 
-    let c0x: i32 = validPt(g, p0) ? varMap[p0] : -1;
-    let c0y: i32 = c0x >= 0 ? c0x + 1 : -1;
-    let c1x: i32 = validPt(g, p1) ? varMap[p1] : -1;
-    let c1y: i32 = c1x >= 0 ? c1x + 1 : -1;
-    let c2x: i32 = validPt(g, p2) ? varMap[p2] : -1;
-    let c2y: i32 = c2x >= 0 ? c2x + 1 : -1;
-    let c3x: i32 = validPt(g, p3) ? varMap[p3] : -1;
-    let c3y: i32 = c3x >= 0 ? c3x + 1 : -1;
+    let c0x: i32 = varMap[p0] if validPt(g, p0) else -1;
+    let c0y: i32 = c0x + 1 if c0x >= 0 else -1;
+    let c1x: i32 = varMap[p1] if validPt(g, p1) else -1;
+    let c1y: i32 = c1x + 1 if c1x >= 0 else -1;
+    let c2x: i32 = varMap[p2] if validPt(g, p2) else -1;
+    let c2y: i32 = c2x + 1 if c2x >= 0 else -1;
+    let c3x: i32 = varMap[p3] if validPt(g, p3) else -1;
+    let c3y: i32 = c3x + 1 if c3x >= 0 else -1;
 
-    match (k) {
+    switch (k) {
       0 => {}, // GcsKind.Fixed
       1 => {
         // GcsKind.Distance
@@ -292,8 +292,8 @@ function evalSystem(
           let ar: f64 = fabs(r);
           if (ar > maxAbs) maxAbs = ar;
           if (buildNormalEq) {
-            let ux: f64 = dist > 1.0e-12 ? dx / dist : 1.0;
-            let uy: f64 = dist > 1.0e-12 ? dy / dist : 0.0;
+            let ux: f64 = dx / dist if dist > 1.0e-12 else 1.0;
+            let uy: f64 = dy / dist if dist > 1.0e-12 else 0.0;
             cols[0] = c0x; vals[0] = -ux;
             cols[1] = c0y; vals[1] = -uy;
             cols[2] = c1x; vals[2] = ux;
@@ -519,11 +519,11 @@ function solveDenseLinear(n: i32, a: ptr<f64>, b: ptr<f64>, x: ptr<f64>): bool {
   return true;
 }
 
-export fn gcsSolve(gPtr: usize, maxItersIn: i32, tolIn: f64, outResidual: ptr<f64>): i32 {
+export function gcsSolve(gPtr: usize, maxItersIn: i32, tolIn: f64, outResidual: ptr<f64>): i32 {
   if (gPtr == 0) return 0;
-  let g: GcsSystem = changetype<GcsSystem>(gPtr);
-  let tol: f64 = tolIn > 0.0 ? tolIn : 1.0e-9;
-  let maxIters: i32 = maxItersIn > 0 ? maxItersIn : 50;
+  let g: GcsSystem = (gPtr as GcsSystem);
+  let tol: f64 = tolIn if tolIn > 0.0 else 1.0e-9;
+  let maxIters: i32 = maxItersIn if maxItersIn > 0 else 50;
 
   let mark: usize = scratchMark();
   let varMap: ptr<i32> = stdScratchAlloc(g.ptCount * 4 + 4) as ptr<i32>;
@@ -546,7 +546,7 @@ export fn gcsSolve(gPtr: usize, maxItersIn: i32, tolIn: f64, outResidual: ptr<f6
     let res0: f64 = sqrtF64(2.0 * cost0);
     if ((outResidual as usize) != 0) outResidual[0] = res0;
     scratchReset(mark);
-    return (res0 <= tol || maxAbsBox[0] <= tol) ? 1 : 0;
+    return 1 if (res0 <= tol || maxAbsBox[0] <= tol) else 0;
   }
 
   let matA: ptr<f64> = stdScratchAlloc(n * n * 8) as ptr<f64>;

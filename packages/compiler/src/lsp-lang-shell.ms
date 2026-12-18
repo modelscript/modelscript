@@ -9,7 +9,7 @@ import { glrParse, GlrTable } from "../dsl/glr-runtime";
 import { CST_ERROR, CstArena, CstNode, cstNewArena, cstNodePtr } from "../dsl/linear-cst";
 import { glrLoadTablesBlob, glrLoadTablesBlobLexer } from "../dsl/tables-blob";
 import { unparseCst } from "../dsl/unparser";
-import { queryNew } from "../std/incremental/query";
+import { queryNew } from "../std/query/query";
 import {
   WS_DOMAIN_DEFAULT,
   WorkspaceIndex,
@@ -21,7 +21,7 @@ import {
   wsSymbolAtIndex,
   wsSymbolCount,
   wsUpsertSymbol,
-} from "../std/incremental/workspace-index";
+} from "../std/query/workspace-index";
 
 export const TBLB_LEN_ADDR: usize = 524284;
 export const TBLB_DATA_ADDR: usize = 524288;
@@ -57,7 +57,7 @@ function ensureShellInit(): void {
   gRegRuleCount = 0;
   gFilesPtr = alloc(MAX_LANG_FILES * sizeof(LangFileSlot));
   for (let i: i32 = 0; i < MAX_LANG_FILES; i++) {
-    changetype<LangFileSlot>(gFilesPtr + ((i * sizeof(LangFileSlot)) as usize)).active = 0;
+    ((gFilesPtr + ((i * sizeof(LangFileSlot)) as usize)) as LangFileSlot).active = 0;
   }
 }
 
@@ -75,7 +75,7 @@ function ensureTblLoaded(): bool {
 }
 
 function slotByIdx(i: i32): LangFileSlot {
-  return changetype<LangFileSlot>(gFilesPtr + ((i * sizeof(LangFileSlot)) as usize));
+  return (gFilesPtr + ((i * sizeof(LangFileSlot)) as usize)) as LangFileSlot;
 }
 
 function findOrAllocFileSlot(fileId: i32, create: bool): usize {
@@ -87,7 +87,7 @@ function findOrAllocFileSlot(fileId: i32, create: bool): usize {
   }
   if (!create || freeIdx < 0) return 0;
   let sp: usize = gFilesPtr + ((freeIdx * sizeof(LangFileSlot)) as usize);
-  let sn: LangFileSlot = changetype<LangFileSlot>(sp);
+  let sn: LangFileSlot = sp as LangFileSlot;
   sn.fileId = fileId;
   sn.active = 1;
   sn.srcPtr = 0;
@@ -109,19 +109,19 @@ function copyArenaBytes(srcPtr: usize, len: i32): usize {
 
 function countErrNodes(arenaPtr: usize, nid: i32, depth: i32): i32 {
   if (arenaPtr == 0 || nid < 0 || depth > 512) return 0;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nid));
-  let cnt: i32 = n.kind == CST_ERROR ? 1 : 0;
+  let n: CstNode = cstNodePtr(arenaPtr, nid) as CstNode;
+  let cnt: i32 = 1 if n.kind == CST_ERROR else 0;
   let ch: i32 = n.firstChild;
   while (ch >= 0) {
     cnt += countErrNodes(arenaPtr, ch, depth + 1);
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = (cstNodePtr(arenaPtr, ch) as CstNode).nextSibling;
   }
   return cnt;
 }
 
 function collectErrJson(arenaPtr: usize, nid: i32, out: usize, firstPtr: usize, depth: i32): void {
   if (arenaPtr == 0 || nid < 0 || depth > 512) return;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nid));
+  let n: CstNode = cstNodePtr(arenaPtr, nid) as CstNode;
   if (n.kind == CST_ERROR) {
     if (load<i32>(firstPtr) == 0) bufByte(out, 44);
     store<i32>(firstPtr, 0);
@@ -136,7 +136,7 @@ function collectErrJson(arenaPtr: usize, nid: i32, out: usize, firstPtr: usize, 
   let ch: i32 = n.firstChild;
   while (ch >= 0) {
     collectErrJson(arenaPtr, ch, out, firstPtr, depth + 1);
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = (cstNodePtr(arenaPtr, ch) as CstNode).nextSibling;
   }
 }
 
@@ -150,7 +150,7 @@ function hashSlice(ptr: usize, len: i32): i32 {
 
 // Generic fallback indexer: indexes non-root CST nodes (`kind >= 100`) that directly hold a LEX_IDENT name.
 function autoIndexGenericCst(arenaPtr: usize, rootId: i32, wsPtr: usize, resourceId: i32): i32 {
-  let arena: CstArena = changetype<CstArena>(arenaPtr);
+  let arena: CstArena = arenaPtr as CstArena;
   if (arena.nodeCount <= 0 || rootId < 0) return 0;
   wsBeginResourceUpdate(wsPtr, resourceId);
 
@@ -166,14 +166,14 @@ function autoIndexGenericCst(arenaPtr: usize, rootId: i32, wsPtr: usize, resourc
     sp -= 1;
     let nid: i32 = stkNode[sp];
     if (nid < 0 || nid >= arena.nodeCount) continue;
-    let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nid));
+    let n: CstNode = cstNodePtr(arenaPtr, nid) as CstNode;
     if (n.kind == CST_ERROR) continue;
 
     if (nid != rootId && n.kind >= 100) {
       let c: i32 = n.firstChild;
       let identId: i32 = -1;
       while (c >= 0) {
-        let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, c));
+        let cn: CstNode = cstNodePtr(arenaPtr, c) as CstNode;
         if (cn.kind == LEX_IDENT && cn.end > cn.start) {
           identId = c;
           break;
@@ -181,7 +181,7 @@ function autoIndexGenericCst(arenaPtr: usize, rootId: i32, wsPtr: usize, resourc
         c = cn.nextSibling;
       }
       if (identId >= 0) {
-        let inn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, identId));
+        let inn: CstNode = cstNodePtr(arenaPtr, identId) as CstNode;
         let nPtr: usize = arena.srcPtr + (inn.start as usize);
         let nLen: i32 = inn.end - inn.start;
         let symId: i32 = (resourceId * 4096) + seqId;
@@ -197,7 +197,7 @@ function autoIndexGenericCst(arenaPtr: usize, rootId: i32, wsPtr: usize, resourc
     while (ch >= 0 && cc < arena.nodeCount + 8) {
       childScratch[cc] = ch;
       cc += 1;
-      ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+      ch = (cstNodePtr(arenaPtr, ch) as CstNode).nextSibling;
     }
     for (let i: i32 = cc - 1; i >= 0 && sp < stackCap; i--) {
       stkNode[sp] = childScratch[i];
@@ -224,31 +224,31 @@ function bufJsonBytes(out: usize, ptr: usize, len: i32): void {
 }
 
 function copyBufOut(b: usize, outPtr: usize, outCap: i32): i32 {
-  let ob: Buf = changetype<Buf>(b);
-  let n: i32 = ob.len < outCap ? ob.len : outCap;
+  let ob: Buf = b as Buf;
+  let n: i32 = ob.len if ob.len < outCap else outCap;
   for (let i: i32 = 0; i < n; i++) {
     store<u8>(outPtr + (i as usize), load<u8>((ob.data as usize) + (i as usize)));
   }
   return n;
 }
 
-export fn langAlloc(bytes: i32): usize {
+export function langAlloc(bytes: i32): usize {
   ensureShellInit();
   return alloc(bytes);
 }
 
-export fn langRegisterDeclRule(cstKind: i32, symRuleKind: i32, nameFieldId: i32): i32 {
+export function langRegisterDeclRule(cstKind: i32, symRuleKind: i32, nameFieldId: i32): i32 {
   ensureShellInit();
   gRegRuleCount += 1;
   return cstSchemaAddDecl(gSchemaPtr, cstKind, symRuleKind, nameFieldId);
 }
 
-export fn langOpenFile(fileId: i32, srcPtr: usize, srcLen: i32): i32 {
+export function langOpenFile(fileId: i32, srcPtr: usize, srcLen: i32): i32 {
   ensureShellInit();
   if (!ensureTblLoaded()) return -1;
   let sp: usize = findOrAllocFileSlot(fileId, true);
   if (sp == 0) return -2;
-  let slot: LangFileSlot = changetype<LangFileSlot>(sp);
+  let slot: LangFileSlot = sp as LangFileSlot;
 
   let copySrc: usize = copyArenaBytes(srcPtr, srcLen);
   let lexPtr: usize = dslNewLexer(copySrc, srcLen);
@@ -256,7 +256,7 @@ export fn langOpenFile(fileId: i32, srcPtr: usize, srcLen: i32): i32 {
   glrLoadTablesBlobLexer(TBLB_DATA_ADDR, blobLen, lexPtr);
   dslTokenize(lexPtr);
 
-  let tbl: GlrTable = changetype<GlrTable>(gTblPtr);
+  let tbl: GlrTable = gTblPtr as GlrTable;
   let arenaPtr: usize = cstNewArena(copySrc, srcLen, 1024);
   let rootId: i32 = glrParse(gTblPtr, lexPtr, arenaPtr, gTermMapPtr, tbl.numTerms);
 
@@ -264,7 +264,7 @@ export fn langOpenFile(fileId: i32, srcPtr: usize, srcLen: i32): i32 {
   slot.srcLen = srcLen;
   slot.arenaPtr = arenaPtr;
   slot.rootId = rootId;
-  slot.errCount = rootId < 0 ? 1 : countErrNodes(arenaPtr, rootId, 0);
+  slot.errCount = 1 if rootId < 0 else countErrNodes(arenaPtr, rootId, 0);
 
   if (rootId < 0) return 0;
   if (gRegRuleCount > 0) {
@@ -274,7 +274,7 @@ export fn langOpenFile(fileId: i32, srcPtr: usize, srcLen: i32): i32 {
 }
 
 // Multi-format dispatch entrypoint: prepends `__FMT_<fmt>__ ` marker and delegates to GLR `langOpenFile`.
-export fn langOpenFileFormat(fileId: i32, fmtPtr: usize, fmtLen: i32, srcPtr: usize, srcLen: i32): i32 {
+export function langOpenFileFormat(fileId: i32, fmtPtr: usize, fmtLen: i32, srcPtr: usize, srcLen: i32): i32 {
   ensureShellInit();
   if (fmtLen <= 0 || fmtLen > 64) {
     return langOpenFile(fileId, srcPtr, srcLen);
@@ -303,13 +303,13 @@ export fn langOpenFileFormat(fileId: i32, fmtPtr: usize, fmtLen: i32, srcPtr: us
   return langOpenFile(fileId, tmp, totalLen);
 }
 
-export fn langCloseFile(fileId: i32): i32 {
+export function langCloseFile(fileId: i32): i32 {
   ensureShellInit();
   wsBeginResourceUpdate(gWsPtr, fileId);
   let removed: i32 = wsFinishResourceUpdate(gWsPtr, fileId);
   let sp: usize = findOrAllocFileSlot(fileId, false);
   if (sp != 0) {
-    let slot: LangFileSlot = changetype<LangFileSlot>(sp);
+    let slot: LangFileSlot = sp as LangFileSlot;
     slot.active = 0;
     slot.arenaPtr = 0;
     slot.rootId = -1;
@@ -318,20 +318,20 @@ export fn langCloseFile(fileId: i32): i32 {
   return removed;
 }
 
-export fn langErrorCount(fileId: i32): i32 {
+export function langErrorCount(fileId: i32): i32 {
   ensureShellInit();
   let sp: usize = findOrAllocFileSlot(fileId, false);
   if (sp == 0) return 0;
-  return changetype<LangFileSlot>(sp).errCount;
+  return (sp as LangFileSlot).errCount;
 }
 
-export fn langGetErrorsJson(fileId: i32, outPtr: usize, outCap: i32): i32 {
+export function langGetErrorsJson(fileId: i32, outPtr: usize, outCap: i32): i32 {
   ensureShellInit();
   let b: usize = bufNew(1024);
   bufByte(b, 91); // '['
   let sp: usize = findOrAllocFileSlot(fileId, false);
   if (sp != 0) {
-    let slot: LangFileSlot = changetype<LangFileSlot>(sp);
+    let slot: LangFileSlot = sp as LangFileSlot;
     if (slot.arenaPtr != 0 && slot.rootId >= 0) {
       let firstBox: usize = alloc(4);
       store<i32>(firstBox, 1);
@@ -349,16 +349,16 @@ export fn langGetErrorsJson(fileId: i32, outPtr: usize, outCap: i32): i32 {
   return copyBufOut(b, outPtr, outCap);
 }
 
-export fn langGetSymbolsJson(outPtr: usize, outCap: i32): i32 {
+export function langGetSymbolsJson(outPtr: usize, outCap: i32): i32 {
   ensureShellInit();
-  let ws: WorkspaceIndex = changetype<WorkspaceIndex>(gWsPtr);
+  let ws: WorkspaceIndex = gWsPtr as WorkspaceIndex;
   let b: usize = bufNew(4096);
   bufByte(b, 91); // '['
   let first: bool = true;
   for (let i: i32 = 0; i < ws.symbolCount; i++) {
     let sp: usize = wsSymbolAtIndex(gWsPtr, i);
     if (sp == 0) continue;
-    let sym: WsSymbol = changetype<WsSymbol>(sp);
+    let sym: WsSymbol = sp as WsSymbol;
     if (!first) bufByte(b, 44);
     first = false;
     bufByte(b, 123);
@@ -377,27 +377,27 @@ export fn langGetSymbolsJson(outPtr: usize, outCap: i32): i32 {
   return copyBufOut(b, outPtr, outCap);
 }
 
-export fn langFindSymbol(fqnPtr: usize, fqnLen: i32): i32 {
+export function langFindSymbol(fqnPtr: usize, fqnLen: i32): i32 {
   ensureShellInit();
   return wsResolvePolyglotSymbol(gWsPtr, fqnPtr, fqnLen, WS_DOMAIN_DEFAULT);
 }
 
-export fn langSymbolCount(): i32 {
+export function langSymbolCount(): i32 {
   ensureShellInit();
   return wsSymbolCount(gWsPtr);
 }
 
-export fn langFormatFile(fileId: i32, outPtr: usize, outCap: i32): i32 {
+export function langFormatFile(fileId: i32, outPtr: usize, outCap: i32): i32 {
   ensureShellInit();
   let sp: usize = findOrAllocFileSlot(fileId, false);
   if (sp == 0) return -1;
-  let slot: LangFileSlot = changetype<LangFileSlot>(sp);
+  let slot: LangFileSlot = sp as LangFileSlot;
   if (slot.arenaPtr == 0 || slot.rootId < 0) return -1;
   let b: usize = bufNew(8192);
   unparseCst(slot.arenaPtr, slot.rootId, b);
   return copyBufOut(b, outPtr, outCap);
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   return 0;
 }

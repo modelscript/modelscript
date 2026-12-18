@@ -3,7 +3,7 @@
 //   Phase 1: std/cad/* (BVH, CSG/SDF/OBJ/STL, 2D GCS, STEP AP242 & Assembly Mates)
 //   Phase 2: std/diagram/* (IR, Sugiyama/Force Layout, Orthogonal Routing, SVG)
 //   Phase 3: std/exchange/* (ZIP CRC-32, SSP, FMI Master Co-Sim, Gmsh & AASX)
-//   Phase 4: std/sci/estimation, std/control/qp-mpc, std/formal/{ai-ext,reach-poly}, std/dae/event-relax
+//   Phase 4: std/numeric/estimation, std/control/qp-mpc, std/formal/{ai-ext,reach-poly}, std/dae/event-relax
 //   Phase 5: dsl/closed-loop (Self-Healing Quickfix Engine)
 
 import { alloc, arenaInit, host_eprint, host_print } from "../stage0/arena";
@@ -37,7 +37,7 @@ import { sspBuildArchive, sspInspectArchive } from "../std/exchange/ssp";
 import { fmiMasterAddSlave, fmiMasterConnect, fmiMasterEventCount, fmiMasterNew, fmiMasterRun, fmiMasterSetStepEvent, fmiMasterSlaveX, FmiStepMode } from "../std/exchange/fmi-master";
 import { aasxBuildPackage, gmshExportTetMesh, gmshParseSummary } from "../std/exchange/cae-mesh";
 
-import { bayesCalibrate, palcTraceBranch, ukfGetMean, ukfInitState, ukfNew, ukfPredictLinearOrFn, ukfUpdateLinear } from "../std/sci/estimation";
+import { bayesCalibrate, palcTraceBranch, ukfGetMean, ukfInitState, ukfNew, ukfPredictLinearOrFn, ukfUpdateLinear } from "../std/numeric/estimation";
 import { cbfClfFilter, directCollocate, solveBoxQp } from "../std/control/qp-mpc";
 import {
   feAdd,
@@ -62,25 +62,25 @@ import {
   tvpiGetLower,
   tvpiGetUpper,
   tvpiNew,
-} from "../std/formal/ai-ext";
-import { pzEncloseBox, pzFromBox, pzLinearMap, pzMinkowskiSum, verifyQuadraticBarrier } from "../std/formal/reach-poly";
+} from "../std/verify/ai-ext";
+import { pzEncloseBox, pzFromBox, pzLinearMap, pzMinkowskiSum, verifyQuadraticBarrier } from "../std/verify/reach-poly";
 import { DaeHomotopyKind, daeHomotopySolve, relaxSwitch, smoothAbs, smoothMax, smoothMin, smoothStep } from "../std/dae/event-relax";
 
 import { closedLoopSuggestFixes } from "../dsl/closed-loop";
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
-fn fail(msg: ptr<u8>): i32 {
+function fail(msg: ptr<u8>): i32 {
   host_eprint(msg as usize, cstrLen(msg as usize));
   return 1;
 }
 
 @unsafe
-fn bufContainsLit(bufPtr: usize, lit: ptr<u8>): bool {
+function bufContainsLit(bufPtr: usize, lit: ptr<u8>): bool {
   let dp: usize = stdBufDataPtr(bufPtr);
   let dl: i32 = stdBufLen(bufPtr);
   let lp: usize = lit as usize;
@@ -100,7 +100,7 @@ fn bufContainsLit(bufPtr: usize, lit: ptr<u8>): bool {
 }
 
 @unsafe
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(64);
 
   // --- Phase 1: Core CAD (std/cad/*) ---
@@ -310,8 +310,8 @@ export fn main(): i32 {
 
   let fe: FloatErrorInterval = feMul(feAdd(feConst(2.0), feConst(3.0)), feConst(4.0));
   if (fe.lo > 20.0 || fe.hi < 20.0 || fe.maxErr <= 0.0) return fail("FAIL: FloatErrorInterval\n" as ptr<u8>);
-  let kb: KnownBits64 = kbJoin(kbConst(6 as u64), kbConst(2 as u64));
-  if (!kbContains(kb, 6 as u64) || !kbContains(kb, 2 as u64)) return fail("FAIL: KnownBits64\n" as ptr<u8>);
+  let kb: KnownBits64 = kbJoin(kbConst(6u64), kbConst(2u64));
+  if (!kbContains(kb, 6u64) || !kbContains(kb, 2u64)) return fail("FAIL: KnownBits64\n" as ptr<u8>);
   let tk: TaintKind = taintJoin(TaintKind.Clean, TaintKind.Tainted);
   if (taintIsSafe(tk) || !taintIsSafe(taintSanitize(tk))) return fail("FAIL: TaintKind\n" as ptr<u8>);
   let ts: usize = tsNew(3, 2, 0);

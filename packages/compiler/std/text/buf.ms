@@ -1,42 +1,39 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Self-contained growable byte/text buffer for std/ modules (zero src/ coupling).
-import { allocBytes } from "../alloc/allocator";
+import { Allocator, allocBytes } from "../alloc/allocator";
 import { stdAlloc } from "../alloc/arena";
 
 export struct StdBuf {
   data: ptr<u8>;
   len: i32;
   cap: i32;
-  allocPtr: usize;
+  allocPtr: Allocator;
 }
 
-function bufAllocBytes(allocPtr: usize, bytes: i32): usize {
-  if (allocPtr != 0) return allocBytes(allocPtr, bytes);
+function bufAllocBytes(a: Allocator, bytes: i32): usize {
+  if ((a as usize) != 0) return allocBytes(a, bytes);
   return stdAlloc(bytes);
 }
 
-export fn stdBufNew(cap: i32): usize {
-  let c: i32 = cap > 0 ? cap : 16;
-  let bPtr: usize = bufAllocBytes(0, sizeof(StdBuf));
-  if (bPtr == 0) return 0;
-  let dPtr: usize = bufAllocBytes(0, c);
-  if (dPtr == 0) return 0;
-  let b: StdBuf = changetype<StdBuf>(bPtr);
-  b.data = dPtr as ptr<u8>;
+export function stdBufNew(cap: i32): StdBuf {
+  let c: i32 = cap if cap > 0 else 16;
+  let b: StdBuf = bufAllocBytes(0 as Allocator, sizeof(StdBuf)) as StdBuf;
+  if ((b as usize) == 0) return 0 as StdBuf;
+  let d: ptr<u8> = bufAllocBytes(0 as Allocator, c) as ptr<u8>;
+  if ((d as usize) == 0) return 0 as StdBuf;
+  b.data = d;
   b.len = 0;
   b.cap = c;
-  b.allocPtr = 0;
-  return bPtr;
+  b.allocPtr = 0 as Allocator;
+  return b;
 }
 
-export fn stdBufByte(bPtr: usize, v: i32): void {
-  if (bPtr == 0) return;
-  let b: StdBuf = changetype<StdBuf>(bPtr);
+export function stdBufByte(b: StdBuf, v: i32): void {
+  if ((b as usize) == 0) return;
   if (b.len + 1 > b.cap) {
-    let nc: i32 = b.cap > 0 ? b.cap * 2 : 16;
-    let ndPtr: usize = bufAllocBytes(b.allocPtr, nc);
-    let nd: ptr<u8> = ndPtr as ptr<u8>;
-    for (let i: i32 = 0; i < b.len; i += 1) nd[i] = b.data[i];
+    let nc: i32 = b.cap * 2 if b.cap > 0 else 16;
+    let nd: ptr<u8> = bufAllocBytes(b.allocPtr, nc) as ptr<u8>;
+    for (i in 0..b.len) nd[i] = b.data[i];
     b.data = nd;
     b.cap = nc;
   }
@@ -44,55 +41,53 @@ export fn stdBufByte(bPtr: usize, v: i32): void {
   b.len += 1;
 }
 
-export fn stdBufLen(bPtr: usize): i32 {
-  return bPtr != 0 ? changetype<StdBuf>(bPtr).len : 0;
+export function stdBufLen(b: StdBuf): i32 {
+  if ((b as usize) == 0) return 0;
+  return b.len;
 }
 
-export fn stdBufStr(bPtr: usize, s: ptr<u8>): void {
-  if (bPtr == 0 || (s as usize) == 0) return;
+export function stdBufStr(b: StdBuf, s: ptr<u8>): void {
+  if ((b as usize) == 0 || (s as usize) == 0) return;
   let i: i32 = 0;
-  while (true) {
-    let ch: i32 = load<u8>((s as usize) + (i as usize)) as i32;
-    if (ch == 0) break;
-    stdBufByte(bPtr, ch);
+  while (s[i] != 0) {
+    stdBufByte(b, s[i] as i32);
     i += 1;
   }
 }
 
-export fn stdBufI32(bPtr: usize, v: i32): void {
-  if (bPtr == 0) return;
+export function stdBufI32(b: StdBuf, v: i32): void {
+  if ((b as usize) == 0) return;
   if (v == 0) {
-    stdBufByte(bPtr, 48);
+    stdBufByte(b, 48);
     return;
   }
   let n: i64 = v as i64;
   if (n < 0) {
-    stdBufByte(bPtr, 45);
+    stdBufByte(b, 45);
     n = -n;
   }
   let tmp: ptr<u8> = stdAlloc(16) as ptr<u8>;
   let k: i32 = 0;
   while (n > 0) {
-    store<u8>((tmp as usize) + (k as usize), (48 + ((n % 10) as i32)) as u8);
+    tmp[k] = (48 + ((n % 10) as i32)) as u8;
     k += 1;
     n = n / 10;
   }
   while (k > 0) {
     k -= 1;
-    stdBufByte(bPtr, load<u8>((tmp as usize) + (k as usize)) as i32);
+    stdBufByte(b, tmp[k] as i32);
   }
 }
 
-export fn stdBufU32(bPtr: usize, v: i32): void {
-  stdBufByte(bPtr, v & 255);
-  stdBufByte(bPtr, (v >> 8) & 255);
-  stdBufByte(bPtr, (v >> 16) & 255);
-  stdBufByte(bPtr, (v >> 24) & 255);
+export function stdBufU32(b: StdBuf, v: i32): void {
+  stdBufByte(b, v & 255);
+  stdBufByte(b, (v >> 8) & 255);
+  stdBufByte(b, (v >> 16) & 255);
+  stdBufByte(b, (v >> 24) & 255);
 }
 
-export fn stdBufPatch32(bPtr: usize, offset: i32, v: i32): void {
-  if (bPtr == 0) return;
-  let b: StdBuf = changetype<StdBuf>(bPtr);
+export function stdBufPatch32(b: StdBuf, offset: i32, v: i32): void {
+  if ((b as usize) == 0) return;
   if (offset < 0 || offset + 4 > b.len) return;
   b.data[offset] = (v & 255) as u8;
   b.data[offset + 1] = ((v >> 8) & 255) as u8;
@@ -100,18 +95,19 @@ export fn stdBufPatch32(bPtr: usize, offset: i32, v: i32): void {
   b.data[offset + 3] = ((v >> 24) & 255) as u8;
 }
 
-export fn stdBufReset(bPtr: usize): void {
-  if (bPtr != 0) changetype<StdBuf>(bPtr).len = 0;
+export function stdBufReset(b: StdBuf): void {
+  if ((b as usize) != 0) b.len = 0;
 }
 
-export fn stdBufDataPtr(bPtr: usize): usize {
-  return bPtr != 0 ? (changetype<StdBuf>(bPtr).data as usize) : 0;
+export function stdBufDataPtr(b: StdBuf): usize {
+  let sb: StdBuf = b as StdBuf;
+  return (sb.data as usize) if (sb as usize) != 0 else 0;
 }
 
-export fn stdBufSlice(bPtr: usize, ptr: usize, len: i32): void {
-  if (bPtr == 0 || ptr == 0 || len <= 0) return;
-  for (let i: i32 = 0; i < len; i += 1) {
-    stdBufByte(bPtr, load<u8>(ptr + (i as usize)) as i32);
+export function stdBufSlice(b: StdBuf, p: ptr<u8>, len: i32): void {
+  if ((b as usize) == 0 || (p as usize) == 0 || len <= 0) return;
+  for (i in 0..len) {
+    stdBufByte(b, p[i] as i32);
   }
 }
 
@@ -127,32 +123,33 @@ export struct DiagBuf {
   count: i32;
   cap: i32;
   entriesPtr: ptr<DiagEntry>;
-  textBufPtr: usize;
-  allocPtr: usize;
+  textBufPtr: StdBuf;
+  allocPtr: Allocator;
 }
 
-export fn diagBufNew(allocPtr: usize, initCap: i32): usize {
-  let c: i32 = initCap > 16 ? initCap : 16;
-  let dp: usize = bufAllocBytes(allocPtr, sizeof(DiagBuf));
-  let d: DiagBuf = changetype<DiagBuf>(dp);
+function diagEntryAt(d: DiagBuf, idx: i32): DiagEntry {
+  return ((d.entriesPtr as usize) + ((idx * sizeof(DiagEntry)) as usize)) as DiagEntry;
+}
+
+export function diagBufNew(a: Allocator, initCap: i32): DiagBuf {
+  let c: i32 = initCap if initCap > 16 else 16;
+  let d: DiagBuf = bufAllocBytes(a, sizeof(DiagBuf)) as DiagBuf;
   d.count = 0;
   d.cap = c;
-  d.allocPtr = allocPtr;
-  d.entriesPtr = bufAllocBytes(allocPtr, c * sizeof(DiagEntry)) as ptr<DiagEntry>;
+  d.allocPtr = a;
+  d.entriesPtr = bufAllocBytes(a, c * sizeof(DiagEntry)) as ptr<DiagEntry>;
   d.textBufPtr = stdBufNew(1024);
-  return dp;
+  return d;
 }
 
-export fn diagBufReset(dp: usize): void {
-  if (dp == 0) return;
-  let d: DiagBuf = changetype<DiagBuf>(dp);
+export function diagBufReset(d: DiagBuf): void {
+  if ((d as usize) == 0) return;
   d.count = 0;
   stdBufReset(d.textBufPtr);
 }
 
-export fn diagBufEmit(dp: usize, code: i32, startByte: i32, endByte: i32, msgPtr: usize, msgLen: i32): i32 {
-  if (dp == 0) return -1;
-  let d: DiagBuf = changetype<DiagBuf>(dp);
+export function diagBufEmit(d: DiagBuf, code: i32, startByte: i32, endByte: i32, msgPtr: usize, msgLen: i32): i32 {
+  if ((d as usize) == 0) return -1;
   if (d.count >= d.cap) {
     let nc: i32 = d.cap * 2;
     let ne: ptr<DiagEntry> = bufAllocBytes(d.allocPtr, nc * sizeof(DiagEntry)) as ptr<DiagEntry>;
@@ -161,54 +158,45 @@ export fn diagBufEmit(dp: usize, code: i32, startByte: i32, endByte: i32, msgPtr
     d.cap = nc;
   }
   let off: i32 = stdBufLen(d.textBufPtr);
-  stdBufSlice(d.textBufPtr, msgPtr, msgLen);
+  stdBufSlice(d.textBufPtr, msgPtr as ptr<u8>, msgLen);
   let idx: i32 = d.count;
-  let e: DiagEntry = changetype<DiagEntry>((d.entriesPtr as usize) + ((idx * sizeof(DiagEntry)) as usize));
+  let e: DiagEntry = diagEntryAt(d, idx);
   e.code = code;
   e.startByte = startByte;
   e.endByte = endByte;
   e.msgOff = off;
-  e.msgLen = msgLen > 0 ? msgLen : 0;
+  e.msgLen = msgLen if msgLen > 0 else 0;
   d.count = idx + 1;
   return idx;
 }
 
-export fn diagBufCount(dp: usize): i32 {
-  return dp != 0 ? changetype<DiagBuf>(dp).count : 0;
+export function diagBufCount(d: DiagBuf): i32 {
+  if ((d as usize) == 0) return 0;
+  return d.count;
 }
 
-export fn diagBufCode(dp: usize, idx: i32): i32 {
-  if (dp == 0 || idx < 0) return 0;
-  let d: DiagBuf = changetype<DiagBuf>(dp);
-  if (idx >= d.count) return 0;
-  return changetype<DiagEntry>((d.entriesPtr as usize) + ((idx * sizeof(DiagEntry)) as usize)).code;
+export function diagBufCode(d: DiagBuf, idx: i32): i32 {
+  if ((d as usize) == 0 || idx < 0 || idx >= d.count) return 0;
+  return diagEntryAt(d, idx).code;
 }
 
-export fn diagBufStart(dp: usize, idx: i32): i32 {
-  if (dp == 0 || idx < 0) return 0;
-  let d: DiagBuf = changetype<DiagBuf>(dp);
-  if (idx >= d.count) return 0;
-  return changetype<DiagEntry>((d.entriesPtr as usize) + ((idx * sizeof(DiagEntry)) as usize)).startByte;
+export function diagBufStart(d: DiagBuf, idx: i32): i32 {
+  if ((d as usize) == 0 || idx < 0 || idx >= d.count) return 0;
+  return diagEntryAt(d, idx).startByte;
 }
 
-export fn diagBufEnd(dp: usize, idx: i32): i32 {
-  if (dp == 0 || idx < 0) return 0;
-  let d: DiagBuf = changetype<DiagBuf>(dp);
-  if (idx >= d.count) return 0;
-  return changetype<DiagEntry>((d.entriesPtr as usize) + ((idx * sizeof(DiagEntry)) as usize)).endByte;
+export function diagBufEnd(d: DiagBuf, idx: i32): i32 {
+  if ((d as usize) == 0 || idx < 0 || idx >= d.count) return 0;
+  return diagEntryAt(d, idx).endByte;
 }
 
-export fn diagBufMsgPtr(dp: usize, idx: i32): usize {
-  if (dp == 0 || idx < 0) return 0;
-  let d: DiagBuf = changetype<DiagBuf>(dp);
-  if (idx >= d.count) return 0;
-  let off: i32 = changetype<DiagEntry>((d.entriesPtr as usize) + ((idx * sizeof(DiagEntry)) as usize)).msgOff;
+export function diagBufMsgPtr(d: DiagBuf, idx: i32): usize {
+  if ((d as usize) == 0 || idx < 0 || idx >= d.count) return 0;
+  let off: i32 = diagEntryAt(d, idx).msgOff;
   return stdBufDataPtr(d.textBufPtr) + (off as usize);
 }
 
-export fn diagBufMsgLen(dp: usize, idx: i32): i32 {
-  if (dp == 0 || idx < 0) return 0;
-  let d: DiagBuf = changetype<DiagBuf>(dp);
-  if (idx >= d.count) return 0;
-  return changetype<DiagEntry>((d.entriesPtr as usize) + ((idx * sizeof(DiagEntry)) as usize)).msgLen;
+export function diagBufMsgLen(d: DiagBuf, idx: i32): i32 {
+  if ((d as usize) == 0 || idx < 0 || idx >= d.count) return 0;
+  return diagEntryAt(d, idx).msgLen;
 }

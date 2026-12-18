@@ -15,13 +15,13 @@ import {
 } from "../std/dae/dae-builder";
 import { sparseColorCpr, sparseJacScatterColor } from "../std/dae/sparse-jac";
 import { tearSccGreedy } from "../std/dae/tearing";
-import { bdfNew, bdfStep } from "../std/sci/bdf";
+import { bdfNew, bdfStep } from "../std/numeric/ode/bdf";
 import { daeEmitC99Hil } from "../std/dae/hil-codegen";
 import { ctrlCbfSafetyFilter, ctrlFreqRespSiso, ctrlLqrDare } from "../std/control/synthesis";
-import { sysidArxFit } from "../std/sci/sysid";
+import { sysidArxFit } from "../std/numeric/sysid";
 import { testFinish, testNew, testRun } from "../std/test/assert";
 
-export fn test_sparse_jac_tearing_bdf(): i32 {
+export function test_sparse_jac_tearing_bdf(): i32 {
   // 1. CPR coloring on 4x4 diagonal + first-row dense CSR
   let rowPtr: ptr<i32> = stdAlloc(5 * 4) as ptr<i32>;
   let colIdx: ptr<i32> = stdAlloc(7 * 4) as ptr<i32>;
@@ -61,7 +61,7 @@ export fn test_sparse_jac_tearing_bdf(): i32 {
   return 0;
 }
 
-export fn test_hil_control_sysid(): i32 {
+export function test_hil_control_sysid(): i32 {
   // 4. C99 HIL codegen
   let db: usize = daeBuilderNew("Plant" as usize, 5);
   let uV: i32 = dbAddVar(db, "u" as usize, 1, DAE_TYPE_REAL, DAE_VAR_CONTINUOUS, DAE_CAUS_INPUT, DAE_VFLAG_NONE, 0.0);
@@ -108,7 +108,7 @@ export fn test_hil_control_sysid(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let t: usize = testNew("dae-all6" as usize, 8);
   testRun(t, test_sparse_jac_tearing_bdf(), "sparse_jac_tearing_bdf" as usize, 22);
   testRun(t, test_hil_control_sysid(), "hil_control_sysid" as usize, 17);

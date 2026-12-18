@@ -2,7 +2,7 @@
 // Orthogonal Manhattan / Z-Bend / Obstacle-Avoiding Edge Router.
 // Pure GC-free ModelScript using scratchMark/scratchReset; safe on WASM32 & x86-64 ELF64.
 
-import { scratchAlloc, scratchMark, scratchReset } from "../../stage0/arena";
+import { stdScratchAlloc as scratchAlloc, stdScratchMark as scratchMark, stdScratchReset as scratchReset } from "../alloc/arena";
 import { fabs, fmax, fmin } from "../math/elementary";
 import { DiagNodeKind, DiagramScene, diagPushWaypoint } from "./ir";
 
@@ -88,13 +88,13 @@ function findObstacleH(
 function chooseDetourX(sc: DiagramScene, k: i32, xRef: f64, gap: f64): f64 {
   let leftX: f64 = sc.x[k] - gap;
   let rightX: f64 = sc.x[k] + sc.w[k] + gap;
-  return fabs(leftX - xRef) <= fabs(rightX - xRef) ? leftX : rightX;
+  return leftX if fabs(leftX - xRef) <= fabs(rightX - xRef) else rightX;
 }
 
 function chooseDetourY(sc: DiagramScene, k: i32, yRef: f64, gap: f64): f64 {
   let topY: f64 = sc.y[k] - gap;
   let botY: f64 = sc.y[k] + sc.h[k] + gap;
-  return fabs(topY - yRef) <= fabs(botY - yRef) ? topY : botY;
+  return topY if fabs(topY - yRef) <= fabs(botY - yRef) else botY;
 }
 
 function chooseFaces(sc: DiagramScene, s: i32, d: i32, outFaces: ptr<i32>): void {
@@ -166,7 +166,7 @@ function faceAnchorX(sc: DiagramScene, node: i32, face: i32, slot: i32, total: i
   if (face == FACE_TOP || face == FACE_BOTTOM) {
     return sc.x[node] + sc.w[node] * t;
   }
-  return face == FACE_RIGHT ? (sc.x[node] + sc.w[node]) : sc.x[node];
+  return (sc.x[node] + sc.w[node]) if face == FACE_RIGHT else sc.x[node];
 }
 
 function faceAnchorY(sc: DiagramScene, node: i32, face: i32, slot: i32, total: i32): f64 {
@@ -174,18 +174,18 @@ function faceAnchorY(sc: DiagramScene, node: i32, face: i32, slot: i32, total: i
   if (face == FACE_LEFT || face == FACE_RIGHT) {
     return sc.y[node] + sc.h[node] * t;
   }
-  return face == FACE_BOTTOM ? (sc.y[node] + sc.h[node]) : sc.y[node];
+  return (sc.y[node] + sc.h[node]) if face == FACE_BOTTOM else sc.y[node];
 }
 
-export fn diagRouteOrthogonal(scPtr: usize, channelGap: f64): i32 {
+export function diagRouteOrthogonal(scPtr: usize, channelGap: f64): i32 {
   if (scPtr == 0) return -1;
-  let sc: DiagramScene = changetype<DiagramScene>(scPtr);
+  let sc: DiagramScene = (scPtr as DiagramScene);
   let n: i32 = sc.nodeCount;
   let m: i32 = sc.edgeCount;
   sc.ptsCount = 0;
   if (n <= 0 || m <= 0) return 0;
 
-  let gap: f64 = channelGap > 2.0 ? channelGap : 14.0;
+  let gap: f64 = channelGap if channelGap > 2.0 else 14.0;
   let mark: usize = scratchMark();
   let i32Stride: i32 = 4;
 
@@ -278,9 +278,9 @@ export fn diagRouteOrthogonal(scPtr: usize, channelGap: f64): i32 {
           diagPushWaypoint(scPtr, x1, midY);
           diagPushWaypoint(scPtr, x1, y1);
         } else {
-          let obs: i32 = obs1 >= 0 ? obs1 : obs2;
-          let stepY1: f64 = sf == FACE_BOTTOM ? (y0 + gap) : (y0 - gap);
-          let stepY2: f64 = df == FACE_TOP ? (y1 - gap) : (y1 + gap);
+          let obs: i32 = obs1 if obs1 >= 0 else obs2;
+          let stepY1: f64 = (y0 + gap) if sf == FACE_BOTTOM else (y0 - gap);
+          let stepY2: f64 = (y1 - gap) if df == FACE_TOP else (y1 + gap);
           let detX: f64 = chooseDetourX(sc, obs, (x0 + x1) * 0.5, gap) + chanOff * 0.5;
           for (let iter: i32 = 0; iter < 2; iter += 1) {
             let obsDet: i32 = findObstacleV(sc, n, s, d, detX, stepY1, stepY2, 4.0);
@@ -319,9 +319,9 @@ export fn diagRouteOrthogonal(scPtr: usize, channelGap: f64): i32 {
           diagPushWaypoint(scPtr, midX, y1);
           diagPushWaypoint(scPtr, x1, y1);
         } else {
-          let obs: i32 = obs1 >= 0 ? obs1 : obs2;
-          let stepX1: f64 = sf == FACE_RIGHT ? (x0 + gap) : (x0 - gap);
-          let stepX2: f64 = df == FACE_LEFT ? (x1 - gap) : (x1 + gap);
+          let obs: i32 = obs1 if obs1 >= 0 else obs2;
+          let stepX1: f64 = (x0 + gap) if sf == FACE_RIGHT else (x0 - gap);
+          let stepX2: f64 = (x1 - gap) if df == FACE_LEFT else (x1 + gap);
           let detY: f64 = chooseDetourY(sc, obs, (y0 + y1) * 0.5, gap) + chanOff * 0.5;
           for (let iter: i32 = 0; iter < 2; iter += 1) {
             let obsDet: i32 = findObstacleH(sc, n, s, d, detY, stepX1, stepX2, 4.0);
@@ -339,17 +339,13 @@ export fn diagRouteOrthogonal(scPtr: usize, channelGap: f64): i32 {
     } else if (sf == df) {
       // Same-face U-turn channel
       if (sf == FACE_TOP || sf == FACE_BOTTOM) {
-        let chY: f64 = sf == FACE_TOP
-          ? (fmin(y0, y1) - gap - fabs(chanOff))
-          : (fmax(y0, y1) + gap + fabs(chanOff));
+        let chY: f64 = (fmin(y0, y1) - gap - fabs(chanOff)) if sf == FACE_TOP else (fmax(y0, y1) + gap + fabs(chanOff));
         diagPushWaypoint(scPtr, x0, y0);
         diagPushWaypoint(scPtr, x0, chY);
         diagPushWaypoint(scPtr, x1, chY);
         diagPushWaypoint(scPtr, x1, y1);
       } else {
-        let chX: f64 = sf == FACE_LEFT
-          ? (fmin(x0, x1) - gap - fabs(chanOff))
-          : (fmax(x0, x1) + gap + fabs(chanOff));
+        let chX: f64 = (fmin(x0, x1) - gap - fabs(chanOff)) if sf == FACE_LEFT else (fmax(x0, x1) + gap + fabs(chanOff));
         diagPushWaypoint(scPtr, x0, y0);
         diagPushWaypoint(scPtr, chX, y0);
         diagPushWaypoint(scPtr, chX, y1);
@@ -364,8 +360,8 @@ export fn diagRouteOrthogonal(scPtr: usize, channelGap: f64): i32 {
         diagPushWaypoint(scPtr, x0, y1);
         diagPushWaypoint(scPtr, x1, y1);
       } else {
-        let stepY: f64 = sf == FACE_BOTTOM ? (y0 + gap) : (y0 - gap);
-        let stepX: f64 = df == FACE_RIGHT ? (x1 + gap) : (x1 - gap);
+        let stepY: f64 = (y0 + gap) if sf == FACE_BOTTOM else (y0 - gap);
+        let stepX: f64 = (x1 + gap) if df == FACE_RIGHT else (x1 - gap);
         diagPushWaypoint(scPtr, x0, y0);
         diagPushWaypoint(scPtr, x0, stepY);
         diagPushWaypoint(scPtr, stepX, stepY);
@@ -381,8 +377,8 @@ export fn diagRouteOrthogonal(scPtr: usize, channelGap: f64): i32 {
         diagPushWaypoint(scPtr, x1, y0);
         diagPushWaypoint(scPtr, x1, y1);
       } else {
-        let stepX: f64 = sf == FACE_RIGHT ? (x0 + gap) : (x0 - gap);
-        let stepY: f64 = df == FACE_BOTTOM ? (y1 + gap) : (y1 - gap);
+        let stepX: f64 = (x0 + gap) if sf == FACE_RIGHT else (x0 - gap);
+        let stepY: f64 = (y1 + gap) if df == FACE_BOTTOM else (y1 - gap);
         diagPushWaypoint(scPtr, x0, y0);
         diagPushWaypoint(scPtr, stepX, y0);
         diagPushWaypoint(scPtr, stepX, stepY);

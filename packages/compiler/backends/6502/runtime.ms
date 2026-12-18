@@ -95,7 +95,7 @@ export struct MosRuntime {
   offEq64: i32;
 }
 
-function emitClearZp4(b: usize, zp: i32): void {
+function emitClearZp4(b: Buf, zp: i32): void {
   mLdaImm(b, 0);
   mStaZp(b, zp);
   mStaZp(b, zp + 1);
@@ -103,7 +103,7 @@ function emitClearZp4(b: usize, zp: i32): void {
   mStaZp(b, zp + 3);
 }
 
-function emitNegZp4(b: usize, zp: i32): void {
+function emitNegZp4(b: Buf, zp: i32): void {
   mSec(b);
   for (let i: i32 = 0; i < 4; i++) {
     mLdaImm(b, 0);
@@ -112,7 +112,7 @@ function emitNegZp4(b: usize, zp: i32): void {
   }
 }
 
-export function emitMosRuntime(b: usize, tgt: Mos6502Target, rt: MosRuntime): void {
+export function emitMosRuntime(b: Buf, tgt: Mos6502Target, rt: MosRuntime): void {
   let zp: i32 = tgt.zpBase;
   let r0: i32 = zp + ZP_OFF_R0;
   let r1: i32 = zp + ZP_OFF_R1;

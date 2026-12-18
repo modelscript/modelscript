@@ -59,26 +59,26 @@ function cloneAstSubtree(srcPtr: usize, cloneNext: bool): usize {
     store<u8>(dstPtr + i, load<u8>(srcPtr + i));
     i += 1;
   }
-  let src = changetype<AstNode>(srcPtr);
-  let dst = changetype<AstNode>(dstPtr);
+  let src = srcPtr as AstNode;
+  let dst = dstPtr as AstNode;
   dst.left = cloneAstSubtree(src.left, false);
   dst.right = cloneAstSubtree(src.right, false);
   dst.extra = cloneAstSubtree(src.extra, false);
   dst.firstChild = cloneAstSubtree(src.firstChild, true);
-  dst.next = cloneNext ? cloneAstSubtree(src.next, true) : 0;
+  dst.next = cloneAstSubtree(src.next, true) if cloneNext else 0;
   return dstPtr;
 }
 
 // Returns 1 if statically non-error (void, 0, false), 2 if statically error (non-zero int), 0 if runtime check needed.
 function classifyReturnExpr(retExprPtr: usize): i32 {
   if (retExprPtr == 0) return 1;
-  let n = changetype<AstNode>(retExprPtr);
+  let n = retExprPtr as AstNode;
   if (n.kind == NK_INT || n.kind == NK_BOOL) {
-    return n.intVal == 0 ? 1 : 2;
+    return 1 if n.intVal == 0 else 2;
   }
   if (n.kind == NK_UNARY && n.op == TK_MINUS && n.left != 0) {
-    let inner = changetype<AstNode>(n.left);
-    if (inner.kind == NK_INT) return inner.intVal == 0 ? 1 : 2;
+    let inner = n.left as AstNode;
+    if (inner.kind == NK_INT) return 1 if inner.intVal == 0 else 2;
   }
   return 0;
 }
@@ -89,30 +89,30 @@ function buildDeferForReturn(d: DeferEntry, retExprPtr: usize): usize {
   if (cls == 1) return 0;
   if (cls == 2) return cloneAstSubtree(d.stmtPtr, false);
 
-  let s = changetype<AstNode>(d.stmtPtr);
+  let s = d.stmtPtr as AstNode;
   let zeroLit = newNode(NK_INT, s.line, s.col);
-  changetype<AstNode>(zeroLit).intVal = 0;
+  (zeroLit as AstNode).intVal = 0;
   let cond = newNode(NK_BINARY, s.line, s.col);
-  changetype<AstNode>(cond).op = TK_NEQ;
-  changetype<AstNode>(cond).left = cloneAstSubtree(retExprPtr, false);
-  changetype<AstNode>(cond).right = zeroLit;
+  (cond as AstNode).op = TK_NEQ;
+  (cond as AstNode).left = cloneAstSubtree(retExprPtr, false);
+  (cond as AstNode).right = zeroLit;
 
   let body = cloneAstSubtree(d.stmtPtr, false);
-  if (changetype<AstNode>(body).kind != NK_BLOCK) {
+  if ((body as AstNode).kind != NK_BLOCK) {
     let blk = newNode(NK_BLOCK, s.line, s.col);
     appendChild(blk, body);
     body = blk;
   }
   let ifNode = newNode(NK_IF, s.line, s.col);
-  changetype<AstNode>(ifNode).left = cond;
-  changetype<AstNode>(ifNode).right = body;
+  (ifNode as AstNode).left = cond;
+  (ifNode as AstNode).right = body;
   return ifNode;
 }
 
 function emitDefersAboveDepth(ctx: LowerCtx, minDepth: i32, isReturn: bool, retExprPtr: usize): void {
   let cur = ctx.deferHead;
   while (cur != 0) {
-    let d = changetype<DeferEntry>(cur);
+    let d = cur as DeferEntry;
     if (d.blockDepth <= minDepth) break;
     if (isReturn) {
       let stmt = buildDeferForReturn(d, retExprPtr);
@@ -156,16 +156,16 @@ function formatIdxName(p0: u8, p1: u8, id: i32, outLenPtr: usize): usize {
 @unsafe
 function needsRetHoist(exprPtr: usize): bool {
   if (exprPtr == 0) return false;
-  let n = changetype<AstNode>(exprPtr);
+  let n = exprPtr as AstNode;
   let k = n.kind;
   if (k == NK_INT || k == NK_FLOAT || k == NK_BOOL || k == NK_STR) return false;
-  if (k == NK_UNARY && n.left != 0 && changetype<AstNode>(n.left).kind == NK_INT) return false;
+  if (k == NK_UNARY && n.left != 0 && (n.left as AstNode).kind == NK_INT) return false;
   return true;
 }
 
 @unsafe
 function allocRetLocal(ctx: LowerCtx, valType: i32): i32 {
-  let fnN = changetype<AstNode>(ctx.fnNodePtr);
+  let fnN = ctx.fnNodePtr as AstNode;
   let idx = fnN.intVal;
   let newTypes = alloc((idx + 1) * 4);
   if (fnN.extPtr != 0) {
@@ -183,20 +183,20 @@ function allocRetLocal(ctx: LowerCtx, valType: i32): i32 {
 
 @unsafe
 function hoistReturnExpr(ctx: LowerCtx, dstBlkPtr: usize, retNodePtr: usize): usize {
-  let ret = changetype<AstNode>(retNodePtr);
+  let ret = retNodePtr as AstNode;
   if (ret.left == 0 || ctx.fnNodePtr == 0 || !needsRetHoist(ret.left)) {
     return ret.left;
   }
-  let fnN = changetype<AstNode>(ctx.fnNodePtr);
-  let exprTy = changetype<AstNode>(ret.left).resolvedType;
-  let ty = fnN.resolvedType != 0 ? fnN.resolvedType : exprTy;
+  let fnN = ctx.fnNodePtr as AstNode;
+  let exprTy = (ret.left as AstNode).resolvedType;
+  let ty = fnN.resolvedType if fnN.resolvedType != 0 else exprTy;
   let retIdx = allocRetLocal(ctx, ty);
   let lenBuf = alloc(4);
   let namePtr = formatIdxName(95, 114, retIdx, lenBuf); // "_r<id>"
   let nameLen = load<i32>(lenBuf);
 
   let letPtr = newNode(NK_LET, ret.line, ret.col);
-  let letN = changetype<AstNode>(letPtr);
+  let letN = letPtr as AstNode;
   letN.namePtr = namePtr;
   letN.nameLen = nameLen;
   letN.resolvedIdx = retIdx;
@@ -205,7 +205,7 @@ function hoistReturnExpr(ctx: LowerCtx, dstBlkPtr: usize, retNodePtr: usize): us
   appendChild(dstBlkPtr, letPtr);
 
   let idPtr = newNode(NK_IDENT, ret.line, ret.col);
-  let idN = changetype<AstNode>(idPtr);
+  let idN = idPtr as AstNode;
   idN.namePtr = namePtr;
   idN.nameLen = nameLen;
   idN.resolvedIdx = retIdx;
@@ -220,7 +220,7 @@ function makeLabel(ctx: LowerCtx, line: i32, col: i32): usize {
   let id = ctx.nextLabelId;
   ctx.nextLabelId += 1;
   let lPtr = newNode(NK_LABEL, line, col);
-  let l = changetype<AstNode>(lPtr);
+  let l = lPtr as AstNode;
   l.resolvedIdx = id;
   // Generate unique label name `_b<id>` for C99 emitter compatibility
   let lenBuf = alloc(4);
@@ -230,9 +230,9 @@ function makeLabel(ctx: LowerCtx, line: i32, col: i32): usize {
 }
 
 function makeJump(targetLblPtr: usize, line: i32, col: i32): usize {
-  let tgt = changetype<AstNode>(targetLblPtr);
+  let tgt = targetLblPtr as AstNode;
   let jPtr = newNode(NK_JUMP, line, col);
-  let j = changetype<AstNode>(jPtr);
+  let j = jPtr as AstNode;
   j.namePtr = tgt.namePtr;
   j.nameLen = tgt.nameLen;
   j.resolvedIdx = tgt.resolvedIdx;
@@ -241,10 +241,10 @@ function makeJump(targetLblPtr: usize, line: i32, col: i32): usize {
 }
 
 function makeCondJump(cond: usize, thenLblPtr: usize, elseLblPtr: usize, line: i32, col: i32): usize {
-  let tLbl = changetype<AstNode>(thenLblPtr);
-  let eLbl = changetype<AstNode>(elseLblPtr);
+  let tLbl = thenLblPtr as AstNode;
+  let eLbl = elseLblPtr as AstNode;
   let jPtr = newNode(NK_JUMP, line, col);
-  let j = changetype<AstNode>(jPtr);
+  let j = jPtr as AstNode;
   j.left = cond;
   j.namePtr = tLbl.namePtr;
   j.nameLen = tLbl.nameLen;
@@ -259,19 +259,19 @@ function makeCondJump(cond: usize, thenLblPtr: usize, elseLblPtr: usize, line: i
 
 function lowerStmt(ctx: LowerCtx, stmtPtr: usize): void {
   if (stmtPtr == 0) return;
-  let node = changetype<AstNode>(stmtPtr);
+  let node = stmtPtr as AstNode;
   let k = node.kind;
 
   if (k == NK_BLOCK) {
     ctx.blockDepth += 1;
     let cur = node.firstChild;
     while (cur != 0) {
-      let nxt = changetype<AstNode>(cur).next;
+      let nxt = (cur as AstNode).next;
       lowerStmt(ctx, cur);
       cur = nxt;
     }
     while (ctx.deferHead != 0) {
-      let d = changetype<DeferEntry>(ctx.deferHead);
+      let d = ctx.deferHead as DeferEntry;
       if (d.blockDepth != ctx.blockDepth) break;
       ctx.deferHead = d.next;
       if (d.isErrDefer == 0) {
@@ -285,7 +285,7 @@ function lowerStmt(ctx: LowerCtx, stmtPtr: usize): void {
   if (k == NK_DEFER) {
     if (node.left != 0) {
       let entPtr = alloc(sizeof(DeferEntry));
-      let ent = changetype<DeferEntry>(entPtr);
+      let ent = entPtr as DeferEntry;
       ent.stmtPtr = node.left;
       ent.blockDepth = ctx.blockDepth;
       ent.isErrDefer = node.op;
@@ -299,14 +299,14 @@ function lowerStmt(ctx: LowerCtx, stmtPtr: usize): void {
     let hasAny = false;
     let dc = ctx.deferHead;
     while (dc != 0) {
-      let de = changetype<DeferEntry>(dc);
+      let de = dc as DeferEntry;
       if (de.isErrDefer == 0 || classifyReturnExpr(node.left) != 1) {
         hasAny = true;
         break;
       }
       dc = de.next;
     }
-    let retExpr = hasAny ? hoistReturnExpr(ctx, ctx.irBody, stmtPtr) : node.left;
+    let retExpr = hoistReturnExpr(ctx, ctx.irBody, stmtPtr) if hasAny else node.left;
     emitDefersAboveDepth(ctx, 0, true, retExpr);
     node.next = 0;
     appendChild(ctx.irBody, stmtPtr);
@@ -316,7 +316,7 @@ function lowerStmt(ctx: LowerCtx, stmtPtr: usize): void {
   if (k == NK_IF) {
     let thenLbl = makeLabel(ctx, node.line, node.col);
     let endLbl = makeLabel(ctx, node.line, node.col);
-    let elseLbl = node.extra != 0 ? makeLabel(ctx, node.line, node.col) : endLbl;
+    let elseLbl = makeLabel(ctx, node.line, node.col) if node.extra != 0 else endLbl;
 
     appendChild(ctx.irBody, makeCondJump(node.left, thenLbl, elseLbl, node.line, node.col));
     appendChild(ctx.irBody, thenLbl);
@@ -385,7 +385,7 @@ function lowerStmt(ctx: LowerCtx, stmtPtr: usize): void {
     appendChild(ctx.irBody, stepLbl);
     if (node.right != 0) {
       let stepStmt = newNode(NK_EXPR_STMT, node.line, node.col);
-      changetype<AstNode>(stepStmt).left = node.right;
+      (stepStmt as AstNode).left = node.right;
       appendChild(ctx.irBody, stepStmt);
     }
     appendChild(ctx.irBody, makeJump(condLbl, node.line, node.col));
@@ -415,11 +415,11 @@ function lowerStmt(ctx: LowerCtx, stmtPtr: usize): void {
 }
 
 export function lowerFnToIr(fnNodePtr: usize): void {
-  let fnNode = changetype<AstNode>(fnNodePtr);
+  let fnNode = fnNodePtr as AstNode;
   if (fnNode.kind != NK_FN || (fnNode.op & 2) != 0 || fnNode.extLen > 0 || fnNode.right == 0) return;
 
   let ctxPtr = alloc(sizeof(LowerCtx));
-  let ctx = changetype<LowerCtx>(ctxPtr);
+  let ctx = ctxPtr as LowerCtx;
   ctx.irBody = newNode(NK_BLOCK, fnNode.line, fnNode.col);
   ctx.nextLabelId = 0;
   ctx.deferHead = 0;
@@ -437,9 +437,9 @@ export function lowerFnToIr(fnNodePtr: usize): void {
 }
 
 export function lowerProgramToIr(progPtr: usize): void {
-  let cur = changetype<AstNode>(progPtr).firstChild;
+  let cur = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d = changetype<AstNode>(cur);
+    let d = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0 && d.extLen == 0) {
       lowerFnToIr(cur);
     }
@@ -449,12 +449,12 @@ export function lowerProgramToIr(progPtr: usize): void {
 
 function appendStmtOrUnwrapBlock(dstBlkPtr: usize, stmtPtr: usize): void {
   if (stmtPtr == 0) return;
-  let st = changetype<AstNode>(stmtPtr);
+  let st = stmtPtr as AstNode;
   if (st.kind == NK_BLOCK) {
     let c = st.firstChild;
     while (c != 0) {
-      let nxt = changetype<AstNode>(c).next;
-      changetype<AstNode>(c).next = 0;
+      let nxt = (c as AstNode).next;
+      (c as AstNode).next = 0;
       appendChild(dstBlkPtr, c);
       c = nxt;
     }
@@ -466,7 +466,7 @@ function appendStmtOrUnwrapBlock(dstBlkPtr: usize, stmtPtr: usize): void {
 
 function lowerDeferInStmt(ctx: LowerCtx, stmtPtr: usize): usize {
   if (stmtPtr == 0) return 0;
-  let n = changetype<AstNode>(stmtPtr);
+  let n = stmtPtr as AstNode;
   let k = n.kind;
   if (k == NK_BLOCK) {
     ctx.blockDepth += 1;
@@ -474,13 +474,13 @@ function lowerDeferInStmt(ctx: LowerCtx, stmtPtr: usize): usize {
     let lastKind: i32 = 0;
     let cur = n.firstChild;
     while (cur != 0) {
-      let nxt = changetype<AstNode>(cur).next;
-      let s = changetype<AstNode>(cur);
+      let nxt = (cur as AstNode).next;
+      let s = cur as AstNode;
       s.next = 0;
       if (s.kind == NK_DEFER) {
         if (s.left != 0) {
           let entPtr = alloc(sizeof(DeferEntry));
-          let ent = changetype<DeferEntry>(entPtr);
+          let ent = entPtr as DeferEntry;
           ent.stmtPtr = s.left;
           ent.blockDepth = ctx.blockDepth;
           ent.isErrDefer = s.op;
@@ -491,17 +491,17 @@ function lowerDeferInStmt(ctx: LowerCtx, stmtPtr: usize): usize {
         let hasAny = false;
         let dc = ctx.deferHead;
         while (dc != 0) {
-          let de = changetype<DeferEntry>(dc);
+          let de = dc as DeferEntry;
           if (de.isErrDefer == 0 || classifyReturnExpr(s.left) != 1) {
             hasAny = true;
             break;
           }
           dc = de.next;
         }
-        let retExpr = hasAny ? hoistReturnExpr(ctx, newList, cur) : s.left;
+        let retExpr = hoistReturnExpr(ctx, newList, cur) if hasAny else s.left;
         dc = ctx.deferHead;
         while (dc != 0) {
-          let de = changetype<DeferEntry>(dc);
+          let de = dc as DeferEntry;
           let st = buildDeferForReturn(de, retExpr);
           if (st != 0) appendStmtOrUnwrapBlock(newList, st);
           dc = de.next;
@@ -511,7 +511,7 @@ function lowerDeferInStmt(ctx: LowerCtx, stmtPtr: usize): usize {
       } else if (s.kind == NK_BREAK || s.kind == NK_CONTINUE) {
         let dc = ctx.deferHead;
         while (dc != 0) {
-          let de = changetype<DeferEntry>(dc);
+          let de = dc as DeferEntry;
           if (de.blockDepth <= ctx.loopDepth) break;
           if (de.isErrDefer == 0) {
             appendStmtOrUnwrapBlock(newList, cloneAstSubtree(de.stmtPtr, false));
@@ -523,31 +523,31 @@ function lowerDeferInStmt(ctx: LowerCtx, stmtPtr: usize): usize {
       } else {
         let res = lowerDeferInStmt(ctx, cur);
         if (res != 0) {
-          changetype<AstNode>(res).next = 0;
+          (res as AstNode).next = 0;
           appendChild(newList, res);
-          lastKind = changetype<AstNode>(res).kind;
+          lastKind = (res as AstNode).kind;
         }
       }
       cur = nxt;
     }
     while (ctx.deferHead != 0) {
-      let de = changetype<DeferEntry>(ctx.deferHead);
+      let de = ctx.deferHead as DeferEntry;
       if (de.blockDepth != ctx.blockDepth) break;
       ctx.deferHead = de.next;
       if (de.isErrDefer == 0 && lastKind != NK_RETURN && lastKind != NK_BREAK && lastKind != NK_CONTINUE) {
         appendStmtOrUnwrapBlock(newList, cloneAstSubtree(de.stmtPtr, false));
       }
     }
-    n.firstChild = changetype<AstNode>(newList).firstChild;
+    n.firstChild = (newList as AstNode).firstChild;
     ctx.blockDepth -= 1;
     return stmtPtr;
   }
   if (k == NK_RETURN || k == NK_BREAK || k == NK_CONTINUE) {
-    let minD = k == NK_RETURN ? 0 : ctx.loopDepth;
+    let minD = 0 if k == NK_RETURN else ctx.loopDepth;
     let hasAny = false;
     let dc = ctx.deferHead;
     while (dc != 0) {
-      let de = changetype<DeferEntry>(dc);
+      let de = dc as DeferEntry;
       if (de.blockDepth <= minD) break;
       if (k == NK_RETURN || de.isErrDefer == 0) {
         if (k != NK_RETURN || de.isErrDefer == 0 || classifyReturnExpr(n.left) != 1) {
@@ -559,10 +559,10 @@ function lowerDeferInStmt(ctx: LowerCtx, stmtPtr: usize): usize {
     }
     if (!hasAny) return stmtPtr;
     let blk = newNode(NK_BLOCK, n.line, n.col);
-    let retExpr = k == NK_RETURN ? hoistReturnExpr(ctx, blk, stmtPtr) : n.left;
+    let retExpr = hoistReturnExpr(ctx, blk, stmtPtr) if k == NK_RETURN else n.left;
     dc = ctx.deferHead;
     while (dc != 0) {
-      let de = changetype<DeferEntry>(dc);
+      let de = dc as DeferEntry;
       if (de.blockDepth <= minD) break;
       if (k == NK_RETURN) {
         let st = buildDeferForReturn(de, retExpr);
@@ -600,10 +600,10 @@ function lowerDeferInStmt(ctx: LowerCtx, stmtPtr: usize): usize {
 
 export function lowerDeferProgram(progPtr: usize): void {
   let ctxPtr = alloc(sizeof(LowerCtx));
-  let ctx = changetype<LowerCtx>(ctxPtr);
-  let cur = changetype<AstNode>(progPtr).firstChild;
+  let ctx = ctxPtr as LowerCtx;
+  let cur = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d = changetype<AstNode>(cur);
+    let d = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0 && d.right != 0) {
       ctx.deferHead = 0;
       ctx.blockDepth = 0;

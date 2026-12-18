@@ -103,7 +103,7 @@ export struct SubtypeEdge {
 @no_gc
 function isErrorKind(k: TypeKind): bool {
   let r: bool = false;
-  match (k) {
+  switch (k) {
     Error => { r = true; },
     _ => { r = false; }
   }
@@ -113,7 +113,7 @@ function isErrorKind(k: TypeKind): bool {
 @no_gc
 function isVarKind(k: TypeKind): bool {
   let r: bool = false;
-  match (k) {
+  switch (k) {
     Variable => { r = true; },
     _ => { r = false; }
   }
@@ -123,7 +123,7 @@ function isVarKind(k: TypeKind): bool {
 @no_gc
 function isPointerKind(k: TypeKind): bool {
   let r: bool = false;
-  match (k) {
+  switch (k) {
     Pointer => { r = true; },
     _ => { r = false; }
   }
@@ -133,7 +133,7 @@ function isPointerKind(k: TypeKind): bool {
 @no_gc
 function isCtorNone(t: TypeCtorTag): bool {
   let r: bool = false;
-  match (t) {
+  switch (t) {
     None => { r = true; },
     _ => { r = false; }
   }
@@ -156,8 +156,8 @@ export struct TypeSysSchema {
   subtypeCap: i32;
   unifyErrorCount: i32;
 
-  fn create(initCap: i32): ptr<TypeSysSchema> {
-    let cap: i32 = initCap > 16 ? initCap : 128;
+  create(initCap: i32): ptr<TypeSysSchema> {
+    let cap: i32 = initCap if initCap > 16 else 128;
     let sCap: i32 = 64;
     let ts: ptr<TypeSysSchema> = stdAlloc(sizeof(TypeSysSchema) as i32) as ptr<TypeSysSchema>;
     ts.kindsPtr = stdAlloc(cap * 4) as ptr<TypeKind>;
@@ -184,8 +184,8 @@ export struct TypeSysSchema {
     return ts;
   }
 
-  fn growTypes(self: ptr<TypeSysSchema>): void {
-    let nc: i32 = self.cap * 2;
+  growTypes(): void {
+    let nc: i32 = this.cap * 2;
     let nk: ptr<TypeKind> = stdAlloc(nc * 4) as ptr<TypeKind>;
     let nf: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
     let ns: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
@@ -193,27 +193,26 @@ export struct TypeSysSchema {
     let ne: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
     let nct: ptr<TypeCtorTag> = stdAlloc(nc * 4) as ptr<TypeCtorTag>;
     let nca2: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-    for (let i: i32 = 0; i < self.count; i += 1) {
-      nk[i] = self.kindsPtr[i];
-      nf[i] = self.flagsPtr[i];
-      ns[i] = self.sizesPtr[i];
-      nb[i] = self.basesPtr[i];
-      ne[i] = self.extrasPtr[i];
-      nct[i] = self.ctorTagsPtr[i];
-      nca2[i] = self.ctorArg2Ptr[i];
+    for (let i: i32 = 0; i < this.count; i += 1) {
+      nk[i] = this.kindsPtr[i];
+      nf[i] = this.flagsPtr[i];
+      ns[i] = this.sizesPtr[i];
+      nb[i] = this.basesPtr[i];
+      ne[i] = this.extrasPtr[i];
+      nct[i] = this.ctorTagsPtr[i];
+      nca2[i] = this.ctorArg2Ptr[i];
     }
-    self.kindsPtr = nk;
-    self.flagsPtr = nf;
-    self.sizesPtr = ns;
-    self.basesPtr = nb;
-    self.extrasPtr = ne;
-    self.ctorTagsPtr = nct;
-    self.ctorArg2Ptr = nca2;
-    self.cap = nc;
+    this.kindsPtr = nk;
+    this.flagsPtr = nf;
+    this.sizesPtr = ns;
+    this.basesPtr = nb;
+    this.extrasPtr = ne;
+    this.ctorTagsPtr = nct;
+    this.ctorArg2Ptr = nca2;
+    this.cap = nc;
   }
 
-  fn allocType(
-    self: ptr<TypeSysSchema>,
+  allocType(
     kind: TypeKind,
     size: i32,
     baseType: TypeId,
@@ -221,164 +220,164 @@ export struct TypeSysSchema {
     ctorTag: TypeCtorTag,
     ctorArg2: TypeId
   ): TypeId {
-    if ((self as usize) == 0) return 0 as TypeId;
-    if (self.count >= self.cap) self.growTypes();
-    let id: i32 = self.count;
-    self.kindsPtr[id] = kind;
-    self.flagsPtr[id] = 0;
-    self.sizesPtr[id] = size;
-    self.basesPtr[id] = baseType as i32;
-    self.extrasPtr[id] = extra;
-    self.ctorTagsPtr[id] = ctorTag;
-    self.ctorArg2Ptr[id] = ctorArg2 as i32;
-    self.count = id + 1;
+    if ((this as usize) == 0) return 0 as TypeId;
+    if (this.count >= this.cap) this.growTypes();
+    let id: i32 = this.count;
+    this.kindsPtr[id] = kind;
+    this.flagsPtr[id] = 0;
+    this.sizesPtr[id] = size;
+    this.basesPtr[id] = baseType as i32;
+    this.extrasPtr[id] = extra;
+    this.ctorTagsPtr[id] = ctorTag;
+    this.ctorArg2Ptr[id] = ctorArg2 as i32;
+    this.count = id + 1;
     return id as TypeId;
   }
 
-  fn allocTypeVar(self: ptr<TypeSysSchema>): TypeId {
-    return self.allocType(TypeKind.Variable, 0, 0 as TypeId, 0, TypeCtorTag.None, 0 as TypeId);
+  allocTypeVar(): TypeId {
+    return this.allocType(TypeKind.Variable, 0, 0 as TypeId, 0, TypeCtorTag.None, 0 as TypeId);
   }
 
-  fn allocPointer(self: ptr<TypeSysSchema>, baseType: TypeId): TypeId {
-    return self.allocType(TypeKind.Pointer, 4, baseType, 0, TypeCtorTag.Pointer, 0 as TypeId);
+  allocPointer(baseType: TypeId): TypeId {
+    return this.allocType(TypeKind.Pointer, 4, baseType, 0, TypeCtorTag.Pointer, 0 as TypeId);
   }
 
-  fn allocArray(self: ptr<TypeSysSchema>, elemType: TypeId, length: i32): TypeId {
-    return self.allocType(TypeKind.Array, length, elemType, length, TypeCtorTag.Array, 0 as TypeId);
+  allocArray(elemType: TypeId, length: i32): TypeId {
+    return this.allocType(TypeKind.Array, length, elemType, length, TypeCtorTag.Array, 0 as TypeId);
   }
 
-  fn allocFunction(self: ptr<TypeSysSchema>, argType: TypeId, retType: TypeId): TypeId {
-    return self.allocType(TypeKind.Function, 4, argType, 0, TypeCtorTag.Function, retType);
+  allocFunction(argType: TypeId, retType: TypeId): TypeId {
+    return this.allocType(TypeKind.Function, 4, argType, 0, TypeCtorTag.Function, retType);
   }
 
-  fn addSubtype(self: ptr<TypeSysSchema>, sourceId: TypeId, targetId: TypeId): bool {
-    if ((self as usize) == 0) return false;
-    if (self.subtypeCount >= self.subtypeCap) {
-      let nc: i32 = self.subtypeCap * 2;
+  addSubtype(sourceId: TypeId, targetId: TypeId): bool {
+    if ((this as usize) == 0) return false;
+    if (this.subtypeCount >= this.subtypeCap) {
+      let nc: i32 = this.subtypeCap * 2;
       let ns: ptr<SubtypeEdge> = stdAlloc(nc * (sizeof(SubtypeEdge) as i32)) as ptr<SubtypeEdge>;
-      for (let i: i32 = 0; i < self.subtypeCount; i += 1) ns[i] = self.subtypesPtr[i];
-      self.subtypesPtr = ns;
-      self.subtypeCap = nc;
+      for (let i: i32 = 0; i < this.subtypeCount; i += 1) ns[i] = this.subtypesPtr[i];
+      this.subtypesPtr = ns;
+      this.subtypeCap = nc;
     }
-    let idx: i32 = self.subtypeCount;
-    self.subtypesPtr[idx] = SubtypeEdge { sourceId: sourceId, targetId: targetId };
-    self.subtypeCount = idx + 1;
+    let idx: i32 = this.subtypeCount;
+    this.subtypesPtr[idx] = SubtypeEdge { sourceId: sourceId, targetId: targetId };
+    this.subtypeCount = idx + 1;
     return true;
   }
 
-  fn kindOf(self: ptr<TypeSysSchema>, typeId: TypeId): TypeKind {
+  kindOf(typeId: TypeId): TypeKind {
     let idx: i32 = typeId as i32;
-    if ((self as usize) == 0 || idx <= 0 || idx >= self.count) return TypeKind.Error;
-    return self.kindsPtr[idx];
+    if ((this as usize) == 0 || idx <= 0 || idx >= this.count) return TypeKind.Error;
+    return this.kindsPtr[idx];
   }
 
-  fn find(self: ptr<TypeSysSchema>, typeId: TypeId): TypeId {
+  find(typeId: TypeId): TypeId {
     let idx: i32 = typeId as i32;
-    if ((self as usize) == 0 || idx <= 0 || idx >= self.count) return 0 as TypeId;
+    if ((this as usize) == 0 || idx <= 0 || idx >= this.count) return 0 as TypeId;
     let root: i32 = idx;
     while (true) {
-      if (!isVarKind(self.kindsPtr[root])) break;
-      if (!isCtorNone(self.ctorTagsPtr[root])) break;
-      let parent: i32 = self.basesPtr[root];
-      if (parent <= 0 || parent >= self.count) break;
+      if (!isVarKind(this.kindsPtr[root])) break;
+      if (!isCtorNone(this.ctorTagsPtr[root])) break;
+      let parent: i32 = this.basesPtr[root];
+      if (parent <= 0 || parent >= this.count) break;
       root = parent;
     }
     let curr: i32 = idx;
     while (curr != root) {
-      if (!isVarKind(self.kindsPtr[curr])) break;
-      if (!isCtorNone(self.ctorTagsPtr[curr])) break;
-      let parent: i32 = self.basesPtr[curr];
-      if (parent <= 0 || parent >= self.count) break;
-      self.basesPtr[curr] = root;
+      if (!isVarKind(this.kindsPtr[curr])) break;
+      if (!isCtorNone(this.ctorTagsPtr[curr])) break;
+      let parent: i32 = this.basesPtr[curr];
+      if (parent <= 0 || parent >= this.count) break;
+      this.basesPtr[curr] = root;
       curr = parent;
     }
     return root as TypeId;
   }
 
-  fn occursIn(self: ptr<TypeSysSchema>, varId: TypeId, typeId: TypeId): bool {
-    let root: TypeId = self.find(typeId);
+  occursIn(varId: TypeId, typeId: TypeId): bool {
+    let root: TypeId = this.find(typeId);
     let r: i32 = root as i32;
     if (r == (varId as i32)) return true;
     if (r <= 0) return false;
-    let ctor: TypeCtorTag = self.ctorTagsPtr[r];
+    let ctor: TypeCtorTag = this.ctorTagsPtr[r];
     if (!isCtorNone(ctor)) {
-      let arg1: i32 = self.basesPtr[r];
-      let arg2: i32 = self.ctorArg2Ptr[r];
-      if (arg1 > 0 && self.occursIn(varId, arg1 as TypeId)) return true;
-      if (arg2 > 0 && self.occursIn(varId, arg2 as TypeId)) return true;
+      let arg1: i32 = this.basesPtr[r];
+      let arg2: i32 = this.ctorArg2Ptr[r];
+      if (arg1 > 0 && this.occursIn(varId, arg1 as TypeId)) return true;
+      if (arg2 > 0 && this.occursIn(varId, arg2 as TypeId)) return true;
     }
     return false;
   }
 
-  fn unify(self: ptr<TypeSysSchema>, t1: TypeId, t2: TypeId): bool {
-    let root1: TypeId = self.find(t1);
-    let root2: TypeId = self.find(t2);
+  unify(t1: TypeId, t2: TypeId): bool {
+    let root1: TypeId = this.find(t1);
+    let root2: TypeId = this.find(t2);
     let r1: i32 = root1 as i32;
     let r2: i32 = root2 as i32;
     if (r1 == r2) return true;
     if (r1 <= 0 || r2 <= 0) return r1 == 0 && r2 == 0;
 
-    let k1: TypeKind = self.kindsPtr[r1];
-    let k2: TypeKind = self.kindsPtr[r2];
-    let c1: TypeCtorTag = self.ctorTagsPtr[r1];
-    let c2: TypeCtorTag = self.ctorTagsPtr[r2];
+    let k1: TypeKind = this.kindsPtr[r1];
+    let k2: TypeKind = this.kindsPtr[r2];
+    let c1: TypeCtorTag = this.ctorTagsPtr[r1];
+    let c2: TypeCtorTag = this.ctorTagsPtr[r2];
 
     if (isVarKind(k1) && isCtorNone(c1)) {
-      if (!isCtorNone(c2) && self.occursIn(root1, root2)) {
-        self.unifyErrorCount = self.unifyErrorCount + 1;
+      if (!isCtorNone(c2) && this.occursIn(root1, root2)) {
+        this.unifyErrorCount = this.unifyErrorCount + 1;
         return false;
       }
-      self.basesPtr[r1] = r2;
+      this.basesPtr[r1] = r2;
       return true;
     }
     if (isVarKind(k2) && isCtorNone(c2)) {
-      if (!isCtorNone(c1) && self.occursIn(root2, root1)) {
-        self.unifyErrorCount = self.unifyErrorCount + 1;
+      if (!isCtorNone(c1) && this.occursIn(root2, root1)) {
+        this.unifyErrorCount = this.unifyErrorCount + 1;
         return false;
       }
-      self.basesPtr[r2] = r1;
+      this.basesPtr[r2] = r1;
       return true;
     }
 
     if (!isCtorNone(c1) && !isCtorNone(c2)) {
       if ((c1 as i32) != (c2 as i32)) {
-        self.unifyErrorCount = self.unifyErrorCount + 1;
+        this.unifyErrorCount = this.unifyErrorCount + 1;
         return false;
       }
-      let a11: i32 = self.basesPtr[r1];
-      let a12: i32 = self.basesPtr[r2];
-      if (!self.unify(a11 as TypeId, a12 as TypeId)) return false;
-      let a21: i32 = self.ctorArg2Ptr[r1];
-      let a22: i32 = self.ctorArg2Ptr[r2];
+      let a11: i32 = this.basesPtr[r1];
+      let a12: i32 = this.basesPtr[r2];
+      if (!this.unify(a11 as TypeId, a12 as TypeId)) return false;
+      let a21: i32 = this.ctorArg2Ptr[r1];
+      let a22: i32 = this.ctorArg2Ptr[r2];
       if (a21 > 0 || a22 > 0) {
-        if (!self.unify(a21 as TypeId, a22 as TypeId)) return false;
+        if (!this.unify(a21 as TypeId, a22 as TypeId)) return false;
       }
-      if (isVarKind(k2)) self.basesPtr[r2] = r1;
+      if (isVarKind(k2)) this.basesPtr[r2] = r1;
       return true;
     }
 
-    if ((k1 as i32) == (k2 as i32) && self.basesPtr[r1] == self.basesPtr[r2] && self.sizesPtr[r1] == self.sizesPtr[r2]) {
+    if ((k1 as i32) == (k2 as i32) && this.basesPtr[r1] == this.basesPtr[r2] && this.sizesPtr[r1] == this.sizesPtr[r2]) {
       return true;
     }
-    self.unifyErrorCount = self.unifyErrorCount + 1;
+    this.unifyErrorCount = this.unifyErrorCount + 1;
     return false;
   }
 
-  fn isAssignableTo(self: ptr<TypeSysSchema>, targetId: TypeId, sourceId: TypeId): bool {
-    let t: TypeId = self.find(targetId);
-    let s: TypeId = self.find(sourceId);
+  isAssignableTo(targetId: TypeId, sourceId: TypeId): bool {
+    let t: TypeId = this.find(targetId);
+    let s: TypeId = this.find(sourceId);
     if ((t as i32) == (s as i32)) return true;
 
-    for (let i: i32 = 0; i < self.subtypeCount; i += 1) {
-      let e: SubtypeEdge = self.subtypesPtr[i];
+    for (let i: i32 = 0; i < this.subtypeCount; i += 1) {
+      let e: SubtypeEdge = this.subtypesPtr[i];
       if ((e.sourceId as i32) == (s as i32) && (e.targetId as i32) == (t as i32)) return true;
     }
 
-    let tKind: TypeKind = self.kindOf(t);
-    let sKind: TypeKind = self.kindOf(s);
+    let tKind: TypeKind = this.kindOf(t);
+    let sKind: TypeKind = this.kindOf(s);
     if (isErrorKind(tKind) || isErrorKind(sKind)) return true;
     if (isPointerKind(tKind) && isPointerKind(sKind)) {
-      return self.isAssignableTo(self.basesPtr[t as i32] as TypeId, self.basesPtr[s as i32] as TypeId);
+      return this.isAssignableTo(this.basesPtr[t as i32] as TypeId, this.basesPtr[s as i32] as TypeId);
     }
     return false;
   }
@@ -408,7 +407,7 @@ export struct TransformMixin {
   noiseCounter: i32;
   opMask: u32;
 
-  fn create(kind: TransformMixinKind): ptr<TransformMixin> {
+  create(kind: TransformMixinKind): ptr<TransformMixin> {
     let m: ptr<TransformMixin> = stdAlloc(sizeof(TransformMixin) as i32) as ptr<TransformMixin>;
     m.kind = kind;
     m.noiseCounter = 0;
@@ -416,15 +415,15 @@ export struct TransformMixin {
     return m;
   }
 
-  fn nextNoiseSymbol(self: ptr<TransformMixin>): i32 {
-    self.noiseCounter = self.noiseCounter + 1;
-    return self.noiseCounter;
+  nextNoiseSymbol(): i32 {
+    this.noiseCounter = this.noiseCounter + 1;
+    return this.noiseCounter;
   }
 
-  fn evalIntervalBinary(self: ptr<TransformMixin>, op: TransformOpKind, a: IntervalPair, b: IntervalPair): IntervalPair {
+  evalIntervalBinary(op: TransformOpKind, a: IntervalPair, b: IntervalPair): IntervalPair {
     let lo: f64 = 0.0;
     let hi: f64 = 0.0;
-    match (op) {
+    switch (op) {
       Add => {
         lo = a.lo + b.lo;
         hi = a.hi + b.hi;
@@ -462,10 +461,10 @@ export struct TransformMixin {
     return IntervalPair { lo: lo, hi: hi };
   }
 
-  fn evalIntervalUnary(self: ptr<TransformMixin>, op: TransformOpKind, a: IntervalPair): IntervalPair {
+  evalIntervalUnary(op: TransformOpKind, a: IntervalPair): IntervalPair {
     let lo: f64 = a.lo;
     let hi: f64 = a.hi;
-    match (op) {
+    switch (op) {
       Neg => {
         lo = -a.hi;
         hi = -a.lo;
@@ -483,8 +482,8 @@ export struct TransformMixin {
         hi = expF64(a.hi);
       },
       Relu => {
-        lo = a.lo > 0.0 ? a.lo : 0.0;
-        hi = a.hi > 0.0 ? a.hi : 0.0;
+        lo = a.lo if a.lo > 0.0 else 0.0;
+        hi = a.hi if a.hi > 0.0 else 0.0;
       },
       Sigmoid => {
         lo = sigmoidF64(a.lo);
@@ -495,16 +494,15 @@ export struct TransformMixin {
         hi = tanhF64(a.hi);
       },
       Sqrt => {
-        lo = a.lo > 0.0 ? sqrtF64(a.lo) : 0.0;
-        hi = a.hi > 0.0 ? sqrtF64(a.hi) : 0.0;
+        lo = sqrtF64(a.lo) if a.lo > 0.0 else 0.0;
+        hi = sqrtF64(a.hi) if a.hi > 0.0 else 0.0;
       },
       _ => {}
     }
     return IntervalPair { lo: lo, hi: hi };
   }
 
-  fn evalMcCormickMul(
-    self: ptr<TransformMixin>,
+  evalMcCormickMul(
     x: f64,
     y: f64,
     xLo: f64,
@@ -526,10 +524,10 @@ export struct TransformMixin {
     };
   }
 
-  fn evalTangentBinary(self: ptr<TransformMixin>, op: TransformOpKind, a: DualPair, b: DualPair): DualPair {
+  evalTangentBinary(op: TransformOpKind, a: DualPair, b: DualPair): DualPair {
     let v: f64 = 0.0;
     let dv: f64 = 0.0;
-    match (op) {
+    switch (op) {
       Add => {
         v = a.val + b.val;
         dv = a.deriv + b.deriv;
@@ -554,10 +552,10 @@ export struct TransformMixin {
     return DualPair { val: v, deriv: dv };
   }
 
-  fn evalTangentUnary(self: ptr<TransformMixin>, op: TransformOpKind, a: DualPair): DualPair {
+  evalTangentUnary(op: TransformOpKind, a: DualPair): DualPair {
     let v: f64 = a.val;
     let dv: f64 = a.deriv;
-    match (op) {
+    switch (op) {
       Neg => {
         v = -a.val;
         dv = -a.deriv;
@@ -581,8 +579,8 @@ export struct TransformMixin {
         dv = a.deriv / (2.0 * s);
       },
       Relu => {
-        v = a.val > 0.0 ? a.val : 0.0;
-        dv = a.val > 0.0 ? a.deriv : 0.0;
+        v = a.val if a.val > 0.0 else 0.0;
+        dv = a.deriv if a.val > 0.0 else 0.0;
       },
       Sigmoid => {
         let sig: f64 = sigmoidF64(a.val);
@@ -599,12 +597,12 @@ export struct TransformMixin {
     return DualPair { val: v, deriv: dv };
   }
 
-  fn evalAdjointMul(self: ptr<TransformMixin>, a: f64, b: f64, adjoint: f64): DualPair {
+  evalAdjointMul(a: f64, b: f64, adjoint: f64): DualPair {
     return DualPair { val: adjoint * b, deriv: adjoint * a };
   }
 
-  fn evalSparsityOr(self: ptr<TransformMixin>, a: i32, b: i32): i32 {
-    return (a != 0 || b != 0) ? 1 : 0;
+  evalSparsityOr(a: i32, b: i32): i32 {
+    return 1 if (a != 0 || b != 0) else 0;
   }
 }
 
@@ -628,7 +626,7 @@ export struct WritebackSpec {
   editCap: i32;
   scratch: ptr<ScratchPool>;
 
-  fn create(mode: WritebackMode, valueFieldPtr: usize, valueFieldLen: i32): ptr<WritebackSpec> {
+  create(mode: WritebackMode, valueFieldPtr: usize, valueFieldLen: i32): ptr<WritebackSpec> {
     let cap: i32 = 16;
     let wb: ptr<WritebackSpec> = stdAlloc(sizeof(WritebackSpec) as i32) as ptr<WritebackSpec>;
     wb.mode = mode;
@@ -645,53 +643,53 @@ export struct WritebackSpec {
     return wb;
   }
 
-  fn setTemplate(self: ptr<WritebackSpec>, tplPtr: usize, tplLen: i32): void {
-    self.templatePtr = tplPtr;
-    self.templateLen = tplLen;
+  setTemplate(tplPtr: usize, tplLen: i32): void {
+    this.templatePtr = tplPtr;
+    this.templateLen = tplLen;
   }
 
-  fn addEdit(self: ptr<WritebackSpec>, startOffset: i32, endOffset: i32, newTextPtr: usize, newTextLen: i32): bool {
-    if ((self as usize) == 0) return false;
-    if (self.editCount >= self.editCap) {
-      let nc: i32 = self.editCap * 2;
+  addEdit(startOffset: i32, endOffset: i32, newTextPtr: usize, newTextLen: i32): bool {
+    if ((this as usize) == 0) return false;
+    if (this.editCount >= this.editCap) {
+      let nc: i32 = this.editCap * 2;
       let ne: ptr<WritebackEdit> = stdAlloc(nc * (sizeof(WritebackEdit) as i32)) as ptr<WritebackEdit>;
-      for (let i: i32 = 0; i < self.editCount; i += 1) ne[i] = self.editsPtr[i];
-      self.editsPtr = ne;
-      self.editCap = nc;
+      for (let i: i32 = 0; i < this.editCount; i += 1) ne[i] = this.editsPtr[i];
+      this.editsPtr = ne;
+      this.editCap = nc;
     }
-    let idx: i32 = self.editCount;
-    self.editsPtr[idx] = WritebackEdit {
+    let idx: i32 = this.editCount;
+    this.editsPtr[idx] = WritebackEdit {
       startOffset: startOffset,
       endOffset: endOffset,
       newTextPtr: newTextPtr,
-      newTextLen: newTextLen > 0 ? newTextLen : 0,
+      newTextLen: newTextLen if newTextLen > 0 else 0,
     };
-    self.editCount = idx + 1;
+    this.editCount = idx + 1;
     return true;
   }
 
-  fn clearEdits(self: ptr<WritebackSpec>): void {
-    if ((self as usize) != 0) self.editCount = 0;
+  clearEdits(): void {
+    if ((this as usize) != 0) this.editCount = 0;
   }
 
-  fn applyEdits(self: ptr<WritebackSpec>, srcPtr: usize, srcLen: i32, outBuf: usize): i32 {
-    if ((self as usize) == 0 || outBuf == 0) return 0;
-    let n: i32 = self.editCount;
+  applyEdits(srcPtr: usize, srcLen: i32, outBuf: usize): i32 {
+    if ((this as usize) == 0 || outBuf == 0) return 0;
+    let n: i32 = this.editCount;
     if (n == 0) {
       if (srcPtr != 0 && srcLen > 0) stdBufSlice(outBuf, srcPtr, srcLen);
       return stdBufLen(outBuf);
     }
 
-    with (scratchScope(self.scratch)) {
+    with (scratchScope(this.scratch)) {
       // Sort ascending by startOffset (then endOffset) for single-pass linear splice
-      let order: ptr<i32> = self.scratch.allocI32(n);
+      let order: ptr<i32> = this.scratch.allocI32(n);
       for (let i: i32 = 0; i < n; i += 1) order[i] = i;
       for (let i: i32 = 1; i < n; i += 1) {
         let key: i32 = order[i];
-        let keyEd: WritebackEdit = self.editsPtr[key];
+        let keyEd: WritebackEdit = this.editsPtr[key];
         let j: i32 = i - 1;
         while (j >= 0) {
-          let cur: WritebackEdit = self.editsPtr[order[j]];
+          let cur: WritebackEdit = this.editsPtr[order[j]];
           if (cur.startOffset <= keyEd.startOffset) break;
           order[j + 1] = order[j];
           j -= 1;
@@ -701,9 +699,9 @@ export struct WritebackSpec {
 
       let cursor: i32 = 0;
       for (let i: i32 = 0; i < n; i += 1) {
-        let ed: WritebackEdit = self.editsPtr[order[i]];
-        let st: i32 = ed.startOffset < 0 ? 0 : (ed.startOffset > srcLen ? srcLen : ed.startOffset);
-        let en: i32 = ed.endOffset < st ? st : (ed.endOffset > srcLen ? srcLen : ed.endOffset);
+        let ed: WritebackEdit = this.editsPtr[order[i]];
+        let st: i32 = 0 if ed.startOffset < 0 else (srcLen if ed.startOffset > srcLen else ed.startOffset);
+        let en: i32 = st if ed.endOffset < st else (srcLen if ed.endOffset > srcLen else ed.endOffset);
         if (st < cursor) continue;
         if (st > cursor && srcPtr != 0) {
           stdBufSlice(outBuf, srcPtr + (cursor as usize), st - cursor);
@@ -783,7 +781,7 @@ export struct TabularSchema {
   cellCap: i32;
   rowCount: i32;
 
-  fn create(sheetIdPtr: usize, sheetIdLen: i32, kind: TabularSheetKind): ptr<TabularSchema> {
+  create(sheetIdPtr: usize, sheetIdLen: i32, kind: TabularSheetKind): ptr<TabularSchema> {
     let cCap: i32 = 16;
     let cellCap: i32 = 64;
     let ts: ptr<TabularSchema> = stdAlloc(sizeof(TabularSchema) as i32) as ptr<TabularSchema>;
@@ -800,8 +798,7 @@ export struct TabularSchema {
     return ts;
   }
 
-  fn addColumn(
-    self: ptr<TabularSchema>,
+  addColumn(
     namePtr: usize,
     nameLen: i32,
     headerPtr: usize,
@@ -810,16 +807,16 @@ export struct TabularSchema {
     editable: bool,
     writebackMode: WritebackMode
   ): ColId {
-    if ((self as usize) == 0) return -1 as ColId;
-    if (self.colCount >= self.colCap) {
-      let nc: i32 = self.colCap * 2;
+    if ((this as usize) == 0) return -1 as ColId;
+    if (this.colCount >= this.colCap) {
+      let nc: i32 = this.colCap * 2;
       let nCols: ptr<TabularColumnSpec> = stdAlloc(nc * (sizeof(TabularColumnSpec) as i32)) as ptr<TabularColumnSpec>;
-      for (let i: i32 = 0; i < self.colCount; i += 1) nCols[i] = self.colsPtr[i];
-      self.colsPtr = nCols;
-      self.colCap = nc;
+      for (let i: i32 = 0; i < this.colCount; i += 1) nCols[i] = this.colsPtr[i];
+      this.colsPtr = nCols;
+      this.colCap = nc;
     }
-    let cid: i32 = self.colCount;
-    self.colsPtr[cid] = TabularColumnSpec {
+    let cid: i32 = this.colCount;
+    this.colsPtr[cid] = TabularColumnSpec {
       id: cid as ColId,
       namePtr: namePtr,
       nameLen: nameLen,
@@ -832,27 +829,26 @@ export struct TabularSchema {
       filterable: true,
       writebackMode: writebackMode,
     };
-    self.colCount = cid + 1;
+    this.colCount = cid + 1;
     return cid as ColId;
   }
 
-  fn addRow(self: ptr<TabularSchema>): RowId {
-    if ((self as usize) == 0) return -1 as RowId;
-    let rid: i32 = self.rowCount;
-    self.rowCount = rid + 1;
+  addRow(): RowId {
+    if ((this as usize) == 0) return -1 as RowId;
+    let rid: i32 = this.rowCount;
+    this.rowCount = rid + 1;
     return rid as RowId;
   }
 
-  fn findCellIndex(self: ptr<TabularSchema>, rowId: RowId, colId: ColId): i32 {
-    for (let i: i32 = 0; i < self.cellCount; i += 1) {
-      let c: TabularCell = self.cellsPtr[i];
+  findCellIndex(rowId: RowId, colId: ColId): i32 {
+    for (let i: i32 = 0; i < this.cellCount; i += 1) {
+      let c: TabularCell = this.cellsPtr[i];
       if ((c.rowId as i32) == (rowId as i32) && (c.colId as i32) == (colId as i32)) return i;
     }
     return -1;
   }
 
-  fn setCell(
-    self: ptr<TabularSchema>,
+  setCell(
     rowId: RowId,
     colId: ColId,
     valPtr: usize,
@@ -860,20 +856,20 @@ export struct TabularSchema {
     startOffset: i32,
     endOffset: i32
   ): bool {
-    if ((self as usize) == 0) return false;
-    let idx: i32 = self.findCellIndex(rowId, colId);
+    if ((this as usize) == 0) return false;
+    let idx: i32 = this.findCellIndex(rowId, colId);
     if (idx < 0) {
-      if (self.cellCount >= self.cellCap) {
-        let nc: i32 = self.cellCap * 2;
+      if (this.cellCount >= this.cellCap) {
+        let nc: i32 = this.cellCap * 2;
         let nCells: ptr<TabularCell> = stdAlloc(nc * (sizeof(TabularCell) as i32)) as ptr<TabularCell>;
-        for (let i: i32 = 0; i < self.cellCount; i += 1) nCells[i] = self.cellsPtr[i];
-        self.cellsPtr = nCells;
-        self.cellCap = nc;
+        for (let i: i32 = 0; i < this.cellCount; i += 1) nCells[i] = this.cellsPtr[i];
+        this.cellsPtr = nCells;
+        this.cellCap = nc;
       }
-      idx = self.cellCount;
-      self.cellCount = idx + 1;
+      idx = this.cellCount;
+      this.cellCount = idx + 1;
     }
-    self.cellsPtr[idx] = TabularCell {
+    this.cellsPtr[idx] = TabularCell {
       rowId: rowId,
       colId: colId,
       valPtr: valPtr,
@@ -882,29 +878,28 @@ export struct TabularSchema {
       endOffset: endOffset,
       valid: true,
     };
-    let ok: bool = self.validateCell(rowId, colId);
-    self.cellsPtr[idx].valid = ok;
+    let ok: bool = this.validateCell(rowId, colId);
+    this.cellsPtr[idx].valid = ok;
     return ok;
   }
 
-  fn validateCell(self: ptr<TabularSchema>, rowId: RowId, colId: ColId): bool {
-    let cIdx: i32 = self.findCellIndex(rowId, colId);
+  validateCell(rowId: RowId, colId: ColId): bool {
+    let cIdx: i32 = this.findCellIndex(rowId, colId);
     if (cIdx < 0) return true;
     let colIdx: i32 = colId as i32;
-    if (colIdx < 0 || colIdx >= self.colCount) return false;
-    let cell: TabularCell = self.cellsPtr[cIdx];
-    let col: TabularColumnSpec = self.colsPtr[colIdx];
+    if (colIdx < 0 || colIdx >= this.colCount) return false;
+    let cell: TabularCell = this.cellsPtr[cIdx];
+    let col: TabularColumnSpec = this.colsPtr[colIdx];
     let valid: bool = true;
-    match (col.colType) {
+    switch (col.colType) {
       Number => { valid = isNumericSlice(cell.valPtr, cell.valLen); },
       _ => { valid = true; }
     }
-    self.cellsPtr[cIdx].valid = valid;
+    this.cellsPtr[cIdx].valid = valid;
     return valid;
   }
 
-  fn updateCellWriteback(
-    self: ptr<TabularSchema>,
+  updateCellWriteback(
     rowId: RowId,
     colId: ColId,
     newValPtr: usize,
@@ -912,39 +907,39 @@ export struct TabularSchema {
     wb: ptr<WritebackSpec>
   ): bool {
     let colIdx: i32 = colId as i32;
-    if ((self as usize) == 0 || (wb as usize) == 0 || colIdx < 0 || colIdx >= self.colCount) return false;
-    if (!self.colsPtr[colIdx].editable) return false;
-    let cIdx: i32 = self.findCellIndex(rowId, colId);
+    if ((this as usize) == 0 || (wb as usize) == 0 || colIdx < 0 || colIdx >= this.colCount) return false;
+    if (!this.colsPtr[colIdx].editable) return false;
+    let cIdx: i32 = this.findCellIndex(rowId, colId);
     if (cIdx < 0) return false;
-    let oldCell: TabularCell = self.cellsPtr[cIdx];
+    let oldCell: TabularCell = this.cellsPtr[cIdx];
     if (oldCell.startOffset < 0 || oldCell.endOffset < oldCell.startOffset) return false;
 
     if (!wb.addEdit(oldCell.startOffset, oldCell.endOffset, newValPtr, newValLen)) return false;
-    self.cellsPtr[cIdx].valPtr = newValPtr;
-    self.cellsPtr[cIdx].valLen = newValLen;
-    return self.validateCell(rowId, colId);
+    this.cellsPtr[cIdx].valPtr = newValPtr;
+    this.cellsPtr[cIdx].valLen = newValLen;
+    return this.validateCell(rowId, colId);
   }
 
-  fn exportCsv(self: ptr<TabularSchema>, outBuf: usize): i32 {
-    if ((self as usize) == 0 || outBuf == 0) return 0;
+  exportCsv(outBuf: usize): i32 {
+    if ((this as usize) == 0 || outBuf == 0) return 0;
     let firstCol: bool = true;
-    for (let ci: i32 = 0; ci < self.colCount; ci += 1) {
-      if (self.colsPtr[ci].hidden) continue;
+    for (let ci: i32 = 0; ci < this.colCount; ci += 1) {
+      if (this.colsPtr[ci].hidden) continue;
       if (!firstCol) stdBufByte(outBuf, 44);
       firstCol = false;
-      stdBufSlice(outBuf, self.colsPtr[ci].headerPtr, self.colsPtr[ci].headerLen);
+      stdBufSlice(outBuf, this.colsPtr[ci].headerPtr, this.colsPtr[ci].headerLen);
     }
     stdBufByte(outBuf, 10);
 
-    for (let ri: i32 = 0; ri < self.rowCount; ri += 1) {
+    for (let ri: i32 = 0; ri < this.rowCount; ri += 1) {
       let firstCell: bool = true;
-      for (let ci: i32 = 0; ci < self.colCount; ci += 1) {
-        if (self.colsPtr[ci].hidden) continue;
+      for (let ci: i32 = 0; ci < this.colCount; ci += 1) {
+        if (this.colsPtr[ci].hidden) continue;
         if (!firstCell) stdBufByte(outBuf, 44);
         firstCell = false;
-        let idx: i32 = self.findCellIndex(ri as RowId, ci as ColId);
+        let idx: i32 = this.findCellIndex(ri as RowId, ci as ColId);
         if (idx >= 0) {
-          let cell: TabularCell = self.cellsPtr[idx];
+          let cell: TabularCell = this.cellsPtr[idx];
           let needsQuote: bool = false;
           let bp: ptr<u8> = cell.valPtr as ptr<u8>;
           for (let k: i32 = 0; k < cell.valLen; k += 1) {
@@ -972,26 +967,26 @@ export struct TabularSchema {
     return stdBufLen(outBuf);
   }
 
-  fn exportTsv(self: ptr<TabularSchema>, outBuf: usize): i32 {
-    if ((self as usize) == 0 || outBuf == 0) return 0;
+  exportTsv(outBuf: usize): i32 {
+    if ((this as usize) == 0 || outBuf == 0) return 0;
     let firstCol: bool = true;
-    for (let ci: i32 = 0; ci < self.colCount; ci += 1) {
-      if (self.colsPtr[ci].hidden) continue;
+    for (let ci: i32 = 0; ci < this.colCount; ci += 1) {
+      if (this.colsPtr[ci].hidden) continue;
       if (!firstCol) stdBufByte(outBuf, 9);
       firstCol = false;
-      stdBufSlice(outBuf, self.colsPtr[ci].headerPtr, self.colsPtr[ci].headerLen);
+      stdBufSlice(outBuf, this.colsPtr[ci].headerPtr, this.colsPtr[ci].headerLen);
     }
     stdBufByte(outBuf, 10);
 
-    for (let ri: i32 = 0; ri < self.rowCount; ri += 1) {
+    for (let ri: i32 = 0; ri < this.rowCount; ri += 1) {
       let firstCell: bool = true;
-      for (let ci: i32 = 0; ci < self.colCount; ci += 1) {
-        if (self.colsPtr[ci].hidden) continue;
+      for (let ci: i32 = 0; ci < this.colCount; ci += 1) {
+        if (this.colsPtr[ci].hidden) continue;
         if (!firstCell) stdBufByte(outBuf, 9);
         firstCell = false;
-        let idx: i32 = self.findCellIndex(ri as RowId, ci as ColId);
+        let idx: i32 = this.findCellIndex(ri as RowId, ci as ColId);
         if (idx >= 0) {
-          let cell: TabularCell = self.cellsPtr[idx];
+          let cell: TabularCell = this.cellsPtr[idx];
           let bp: ptr<u8> = cell.valPtr as ptr<u8>;
           for (let k: i32 = 0; k < cell.valLen; k += 1) {
             let ch: i32 = bp[k] as i32;

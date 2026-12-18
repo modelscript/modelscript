@@ -12,7 +12,7 @@ import { softmaxRowsF32 } from "./activations";
 // Linear Layer: Y = X * W^T + b  (X: batch x inDim, W: outDim x inDim, b: outDim)
 // ============================================================================
 
-export fn linearForwardF32(
+export function linearForwardF32(
   x: ptr<f32>,
   w: ptr<f32>,
   b: ptr<f32>,
@@ -27,7 +27,7 @@ export fn linearForwardF32(
     let yOff: i32 = n * outDim;
     for (let o: i32 = 0; o < outDim; o += 1) {
       let wOff: i32 = o * inDim;
-      let acc: f32 = hasBias ? b[o] : (0.0 as f32);
+      let acc: f32 = b[o] if hasBias else (0.0f32);
       for (let i: i32 = 0; i < inDim; i += 1) {
         acc = acc + x[xOff + i] * w[wOff + i];
       }
@@ -37,7 +37,7 @@ export fn linearForwardF32(
 }
 
 // Backward pass for Linear layer: accumulates into dW, dB, and writes dX.
-export fn linearBackwardF32(
+export function linearBackwardF32(
   x: ptr<f32>,
   w: ptr<f32>,
   dY: ptr<f32>,
@@ -54,14 +54,14 @@ export fn linearBackwardF32(
 
   if (hasDX) {
     // dX = dY * W (batch x outDim) * (outDim x inDim)
-    gemmF32(batch, inDim, outDim, 1.0 as f32, dY, w, 0.0 as f32, dX);
+    gemmF32(batch, inDim, outDim, 1.0f32, dY, w, 0.0f32, dX);
   }
   if (hasDW) {
     // dW += dY^T * X
     for (let o: i32 = 0; o < outDim; o += 1) {
       let wOff: i32 = o * inDim;
       for (let i: i32 = 0; i < inDim; i += 1) {
-        let acc: f32 = 0.0 as f32;
+        let acc: f32 = 0.0f32;
         for (let n: i32 = 0; n < batch; n += 1) {
           acc = acc + dY[n * outDim + o] * x[n * inDim + i];
         }
@@ -71,7 +71,7 @@ export fn linearBackwardF32(
   }
   if (hasDB) {
     for (let o: i32 = 0; o < outDim; o += 1) {
-      let acc: f32 = 0.0 as f32;
+      let acc: f32 = 0.0f32;
       for (let n: i32 = 0; n < batch; n += 1) {
         acc = acc + dY[n * outDim + o];
       }
@@ -84,7 +84,7 @@ export fn linearBackwardF32(
 // LayerNorm & RMSNorm (row-wise over `rows x dim`)
 // ============================================================================
 
-export fn layerNormForwardF32(
+export function layerNormForwardF32(
   x: ptr<f32>,
   gamma: ptr<f32>,
   beta: ptr<f32>,
@@ -93,16 +93,16 @@ export fn layerNormForwardF32(
   dim: i32,
   eps: f32
 ): void {
-  let invD: f32 = (1.0 as f32) / (dim as f32);
+  let invD: f32 = (1.0f32) / (dim as f32);
   let hasGamma: bool = (gamma as usize) != 0;
   let hasBeta: bool = (beta as usize) != 0;
   for (let r: i32 = 0; r < rows; r += 1) {
     let off: i32 = r * dim;
-    let sum: f32 = 0.0 as f32;
+    let sum: f32 = 0.0f32;
     for (let i: i32 = 0; i < dim; i += 1) sum = sum + x[off + i];
     let mean: f32 = sum * invD;
 
-    let varSum: f32 = 0.0 as f32;
+    let varSum: f32 = 0.0f32;
     for (let i: i32 = 0; i < dim; i += 1) {
       let d: f32 = x[off + i] - mean;
       varSum = varSum + d * d;
@@ -110,14 +110,14 @@ export fn layerNormForwardF32(
     let invStd: f32 = rsqrtF32(varSum * invD + eps);
     for (let i: i32 = 0; i < dim; i += 1) {
       let norm: f32 = (x[off + i] - mean) * invStd;
-      let g: f32 = hasGamma ? gamma[i] : (1.0 as f32);
-      let b: f32 = hasBeta ? beta[i] : (0.0 as f32);
+      let g: f32 = gamma[i] if hasGamma else (1.0f32);
+      let b: f32 = beta[i] if hasBeta else (0.0f32);
       out[off + i] = norm * g + b;
     }
   }
 }
 
-export fn rmsNormForwardF32(
+export function rmsNormForwardF32(
   x: ptr<f32>,
   gamma: ptr<f32>,
   out: ptr<f32>,
@@ -125,18 +125,18 @@ export fn rmsNormForwardF32(
   dim: i32,
   eps: f32
 ): void {
-  let invD: f32 = (1.0 as f32) / (dim as f32);
+  let invD: f32 = (1.0f32) / (dim as f32);
   let hasGamma: bool = (gamma as usize) != 0;
   for (let r: i32 = 0; r < rows; r += 1) {
     let off: i32 = r * dim;
-    let ss: f32 = 0.0 as f32;
+    let ss: f32 = 0.0f32;
     for (let i: i32 = 0; i < dim; i += 1) {
       let v: f32 = x[off + i];
       ss = ss + v * v;
     }
     let invRms: f32 = rsqrtF32(ss * invD + eps);
     for (let i: i32 = 0; i < dim; i += 1) {
-      let g: f32 = hasGamma ? gamma[i] : (1.0 as f32);
+      let g: f32 = gamma[i] if hasGamma else (1.0f32);
       out[off + i] = x[off + i] * invRms * g;
     }
   }
@@ -146,7 +146,7 @@ export fn rmsNormForwardF32(
 // Token Embedding Lookup & Scaled Dot-Product Attention
 // ============================================================================
 
-export fn embeddingForwardF32(
+export function embeddingForwardF32(
   table: ptr<f32>,
   indices: ptr<i32>,
   out: ptr<f32>,
@@ -166,7 +166,7 @@ export fn embeddingForwardF32(
 // Scaled Dot-Product Attention: softmax((Q * K^T) / sqrt(dK)) * V
 // Q: seqQ x dK, K: seqK x dK, V: seqK x dV, out: seqQ x dV
 // `scoresScratch` must have length >= seqQ * seqK.
-export fn scaledDotProductAttentionF32(
+export function scaledDotProductAttentionF32(
   q: ptr<f32>,
   k: ptr<f32>,
   v: ptr<f32>,
@@ -188,7 +188,7 @@ export fn scaledDotProductAttentionF32(
         scoresScratch[sOff + j] = negInf;
       } else {
         let kOff: i32 = j * dK;
-        let dot: f32 = 0.0 as f32;
+        let dot: f32 = 0.0f32;
         for (let d: i32 = 0; d < dK; d += 1) {
           dot = dot + q[qOff + d] * k[kOff + d];
         }
@@ -197,14 +197,14 @@ export fn scaledDotProductAttentionF32(
     }
   }
   softmaxRowsF32(scoresScratch, scoresScratch, seqQ, seqK);
-  gemmF32(seqQ, dV, seqK, 1.0 as f32, scoresScratch, v, 0.0 as f32, out);
+  gemmF32(seqQ, dV, seqK, 1.0f32, scoresScratch, v, 0.0f32, out);
 }
 
 // ============================================================================
 // Backward Kernels: LayerNorm, RMSNorm, Embedding
 // ============================================================================
 
-export fn layerNormBackwardF32(
+export function layerNormBackwardF32(
   x: ptr<f32>,
   gamma: ptr<f32>,
   dOut: ptr<f32>,
@@ -215,30 +215,30 @@ export fn layerNormBackwardF32(
   dim: i32,
   eps: f32
 ): void {
-  let invD: f32 = (1.0 as f32) / (dim as f32);
+  let invD: f32 = (1.0f32) / (dim as f32);
   let hasGamma: bool = (gamma as usize) != 0;
   let hasDGamma: bool = (dGamma as usize) != 0;
   let hasDBeta: bool = (dBeta as usize) != 0;
 
   for (let r: i32 = 0; r < rows; r += 1) {
     let off: i32 = r * dim;
-    let sum: f32 = 0.0 as f32;
+    let sum: f32 = 0.0f32;
     for (let i: i32 = 0; i < dim; i += 1) sum = sum + x[off + i];
     let mean: f32 = sum * invD;
 
-    let varSum: f32 = 0.0 as f32;
+    let varSum: f32 = 0.0f32;
     for (let i: i32 = 0; i < dim; i += 1) {
       let d: f32 = x[off + i] - mean;
       varSum = varSum + d * d;
     }
     let invStd: f32 = rsqrtF32(varSum * invD + eps);
 
-    let sumDyG: f32 = 0.0 as f32;
-    let sumDyGXhat: f32 = 0.0 as f32;
+    let sumDyG: f32 = 0.0f32;
+    let sumDyGXhat: f32 = 0.0f32;
     for (let i: i32 = 0; i < dim; i += 1) {
       let xHat: f32 = (x[off + i] - mean) * invStd;
       let dy: f32 = dOut[off + i];
-      let g: f32 = hasGamma ? gamma[i] : (1.0 as f32);
+      let g: f32 = gamma[i] if hasGamma else (1.0f32);
       let dyG: f32 = dy * g;
       sumDyG = sumDyG + dyG;
       sumDyGXhat = sumDyGXhat + dyG * xHat;
@@ -248,14 +248,14 @@ export fn layerNormBackwardF32(
 
     for (let i: i32 = 0; i < dim; i += 1) {
       let xHat: f32 = (x[off + i] - mean) * invStd;
-      let g: f32 = hasGamma ? gamma[i] : (1.0 as f32);
+      let g: f32 = gamma[i] if hasGamma else (1.0f32);
       let dyG: f32 = dOut[off + i] * g;
       dX[off + i] = invStd * (dyG - invD * (sumDyG + xHat * sumDyGXhat));
     }
   }
 }
 
-export fn embeddingBackwardF32(
+export function embeddingBackwardF32(
   dOut: ptr<f32>,
   indices: ptr<i32>,
   dTable: ptr<f32>,
@@ -272,7 +272,7 @@ export fn embeddingBackwardF32(
   }
 }
 
-export fn rmsNormBackwardF32(
+export function rmsNormBackwardF32(
   x: ptr<f32>,
   gamma: ptr<f32>,
   dOut: ptr<f32>,
@@ -282,34 +282,34 @@ export fn rmsNormBackwardF32(
   dim: i32,
   eps: f32
 ): void {
-  let invD: f32 = (1.0 as f32) / (dim as f32);
+  let invD: f32 = (1.0f32) / (dim as f32);
   let hasGamma: bool = (gamma as usize) != 0;
   let hasDGamma: bool = (dGamma as usize) != 0;
   for (let r: i32 = 0; r < rows; r += 1) {
     let off: i32 = r * dim;
-    let ss: f32 = 0.0 as f32;
+    let ss: f32 = 0.0f32;
     for (let i: i32 = 0; i < dim; i += 1) {
       let v: f32 = x[off + i];
       ss = ss + v * v;
     }
     let invRms: f32 = rsqrtF32(ss * invD + eps);
     let invRms3: f32 = invRms * invRms * invRms;
-    let dotDyGX: f32 = 0.0 as f32;
+    let dotDyGX: f32 = 0.0f32;
     for (let i: i32 = 0; i < dim; i += 1) {
-      let g: f32 = hasGamma ? gamma[i] : (1.0 as f32);
+      let g: f32 = gamma[i] if hasGamma else (1.0f32);
       let dy: f32 = dOut[off + i];
       dotDyGX = dotDyGX + dy * g * x[off + i];
       if (hasDGamma) dGamma[i] = dGamma[i] + dy * x[off + i] * invRms;
     }
     let coeff: f32 = invD * dotDyGX * invRms3;
     for (let i: i32 = 0; i < dim; i += 1) {
-      let g: f32 = hasGamma ? gamma[i] : (1.0 as f32);
+      let g: f32 = gamma[i] if hasGamma else (1.0f32);
       dX[off + i] = dOut[off + i] * g * invRms - x[off + i] * coeff;
     }
   }
 }
 
-export fn conv2dBackwardF32(
+export function conv2dBackwardF32(
   x: ptr<f32>,
   w: ptr<f32>,
   dOut: ptr<f32>,
@@ -358,7 +358,7 @@ export fn conv2dBackwardF32(
 // Backward pass for Scaled Dot-Product Attention.
 // `probs` (seqQ x seqK) is the post-softmax attention matrix from the forward pass.
 // `dScoresScratch` must have length >= seqQ * seqK.
-export fn scaledDotProductAttentionBackwardF32(
+export function scaledDotProductAttentionBackwardF32(
   q: ptr<f32>,
   k: ptr<f32>,
   v: ptr<f32>,
@@ -377,7 +377,7 @@ export fn scaledDotProductAttentionBackwardF32(
   // dV = probs^T * dOut
   for (let j: i32 = 0; j < seqK; j += 1) {
     for (let d: i32 = 0; d < dVLen; d += 1) {
-      let acc: f32 = 0.0 as f32;
+      let acc: f32 = 0.0f32;
       for (let i: i32 = 0; i < seqQ; i += 1) {
         acc = acc + probs[i * seqK + j] * dOut[i * dVLen + d];
       }
@@ -386,9 +386,9 @@ export fn scaledDotProductAttentionBackwardF32(
   }
   // dProbs = dOut * V^T, then softmax backward -> dScores
   for (let i: i32 = 0; i < seqQ; i += 1) {
-    let rowSum: f32 = 0.0 as f32;
+    let rowSum: f32 = 0.0f32;
     for (let j: i32 = 0; j < seqK; j += 1) {
-      let dp: f32 = 0.0 as f32;
+      let dp: f32 = 0.0f32;
       for (let d: i32 = 0; d < dVLen; d += 1) {
         dp = dp + dOut[i * dVLen + d] * v[j * dVLen + d];
       }
@@ -401,10 +401,10 @@ export fn scaledDotProductAttentionBackwardF32(
     }
   }
   // dQ = dScores * K, dK = dScores^T * Q
-  gemmF32(seqQ, dKLen, seqK, 1.0 as f32, dScoresScratch, k, 0.0 as f32, dQ);
+  gemmF32(seqQ, dKLen, seqK, 1.0f32, dScoresScratch, k, 0.0f32, dQ);
   for (let j: i32 = 0; j < seqK; j += 1) {
     for (let d: i32 = 0; d < dKLen; d += 1) {
-      let acc: f32 = 0.0 as f32;
+      let acc: f32 = 0.0f32;
       for (let i: i32 = 0; i < seqQ; i += 1) {
         acc = acc + dScoresScratch[i * seqK + j] * q[i * dKLen + d];
       }
@@ -417,7 +417,7 @@ export fn scaledDotProductAttentionBackwardF32(
 // Spatial Layers: Conv2d (NCHW), MaxPool2d (NCHW), & Inverted Dropout
 // ============================================================================
 
-export fn conv2dForwardF32(
+export function conv2dForwardF32(
   x: ptr<f32>,
   w: ptr<f32>,
   b: ptr<f32>,
@@ -436,7 +436,7 @@ export fn conv2dForwardF32(
   let hasBias: bool = (b as usize) != 0;
 
   for (let oc: i32 = 0; oc < outC; oc += 1) {
-    let bias: f32 = hasBias ? b[oc] : (0.0 as f32);
+    let bias: f32 = b[oc] if hasBias else (0.0f32);
     for (let oh: i32 = 0; oh < outH; oh += 1) {
       for (let ow: i32 = 0; ow < outW; ow += 1) {
         let acc: f32 = bias;
@@ -459,7 +459,7 @@ export fn conv2dForwardF32(
   }
 }
 
-export fn maxPool2dForwardF32(
+export function maxPool2dForwardF32(
   x: ptr<f32>,
   out: ptr<f32>,
   channels: i32,
@@ -486,7 +486,7 @@ export fn maxPool2dForwardF32(
   }
 }
 
-export fn dropoutForwardF32(
+export function dropoutForwardF32(
   rng: Pcg32,
   x: ptr<f32>,
   out: ptr<f32>,
@@ -495,16 +495,16 @@ export fn dropoutForwardF32(
   dropProb: f32,
   training: bool
 ): void {
-  if (!training || dropProb <= (0.0 as f32)) {
+  if (!training || dropProb <= (0.0f32)) {
     for (let i: i32 = 0; i < len; i += 1) out[i] = x[i];
     return;
   }
-  let keepProb: f32 = (1.0 as f32) - dropProb;
-  let invKeep: f32 = (1.0 as f32) / keepProb;
+  let keepProb: f32 = (1.0f32) - dropProb;
+  let invKeep: f32 = (1.0f32) / keepProb;
   let hasMask: bool = (mask as usize) != 0;
   for (let i: i32 = 0; i < len; i += 1) {
     let keep: bool = pcg32UniformF32(rng) >= dropProb;
-    if (hasMask) mask[i] = keep ? (1 as u8) : (0 as u8);
-    out[i] = keep ? (x[i] * invKeep) : (0.0 as f32);
+    if (hasMask) mask[i] = (1u8) if keep else (0u8);
+    out[i] = (x[i] * invKeep) if keep else (0.0f32);
   }
 }

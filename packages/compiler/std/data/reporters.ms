@@ -2,6 +2,7 @@
 // OASIS SARIF 2.1.0 & Common Test Report Format (CTRF 0.0.1) + JUnit XML Reporters.
 // Ported from packages/runtime/src/util/{sarif_reporter,ctrf_reporter}.ts.
 
+import { cstrLen } from "../core/mem";
 import { stdAlloc } from "../alloc/arena";
 import { ScratchPool, ScratchScope, scratchPoolNew, scratchScope } from "../alloc/scratch-pool";
 import { isFiniteF64, isNaNF64 } from "../math/elementary";
@@ -34,8 +35,8 @@ export enum TestOutcome {
 // Shared JSON / XML Formatting Helpers (using StdBuf + ScratchPool)
 // ============================================================================
 
-fn diagSeverityStr(sev: DiagSeverity): ptr<u8> {
-  match (sev) {
+function diagSeverityStr(sev: DiagSeverity): ptr<u8> {
+  switch (sev) {
     Error => { return "error" as ptr<u8>; },
     Warning => { return "warning" as ptr<u8>; },
     Note => { return "note" as ptr<u8>; },
@@ -44,8 +45,8 @@ fn diagSeverityStr(sev: DiagSeverity): ptr<u8> {
   }
 }
 
-fn testOutcomeStr(out: TestOutcome): ptr<u8> {
-  match (out) {
+function testOutcomeStr(out: TestOutcome): ptr<u8> {
+  switch (out) {
     Passed => { return "passed" as ptr<u8>; },
     Failed => { return "failed" as ptr<u8>; },
     Pending => { return "pending" as ptr<u8>; },
@@ -54,12 +55,12 @@ fn testOutcomeStr(out: TestOutcome): ptr<u8> {
   }
 }
 
-fn hexLower(n: i32): i32 {
+function hexLower(n: i32): i32 {
   let d: i32 = n & 15;
-  return d < 10 ? 48 + d : 87 + d;
+  return 48 + d if d < 10 else 87 + d;
 }
 
-fn bufPushJsonStr(bPtr: usize, ptr: usize, len: i32): void {
+function bufPushJsonStr(bPtr: usize, ptr: usize, len: i32): void {
   stdBufByte(bPtr, 34); // '"'
   if (ptr != 0 && len > 0) {
     for (let i: i32 = 0; i < len; i += 1) {
@@ -93,21 +94,21 @@ fn bufPushJsonStr(bPtr: usize, ptr: usize, len: i32): void {
   stdBufByte(bPtr, 34); // '"'
 }
 
-fn bufPushJsonKey(bPtr: usize, keyCstr: ptr<u8>): void {
+function bufPushJsonKey(bPtr: usize, keyCstr: ptr<u8>): void {
   stdBufByte(bPtr, 34);
   stdBufStr(bPtr, keyCstr);
   stdBufByte(bPtr, 34);
   stdBufByte(bPtr, 58);
 }
 
-fn bufPushJsonKeyValCstr(bPtr: usize, keyCstr: ptr<u8>, valCstr: ptr<u8>): void {
+function bufPushJsonKeyValCstr(bPtr: usize, keyCstr: ptr<u8>, valCstr: ptr<u8>): void {
   bufPushJsonKey(bPtr, keyCstr);
   stdBufByte(bPtr, 34);
   stdBufStr(bPtr, valCstr);
   stdBufByte(bPtr, 34);
 }
 
-fn bufPushXmlEscaped(bPtr: usize, ptr: usize, len: i32): void {
+function bufPushXmlEscaped(bPtr: usize, ptr: usize, len: i32): void {
   if (ptr == 0 || len <= 0) return;
   for (let i: i32 = 0; i < len; i += 1) {
     let c: i32 = load<u8>(ptr + (i as usize)) as i32;
@@ -127,7 +128,7 @@ fn bufPushXmlEscaped(bPtr: usize, ptr: usize, len: i32): void {
   }
 }
 
-fn bufPushI64(bPtr: usize, val: i64): void {
+function bufPushI64(bPtr: usize, val: i64): void {
   if (val == 0) {
     stdBufByte(bPtr, 48);
     return;
@@ -147,7 +148,7 @@ fn bufPushI64(bPtr: usize, val: i64): void {
   }
 }
 
-fn bufPushF64(bPtr: usize, val: f64, pool: ptr<ScratchPool>): void {
+function bufPushF64(bPtr: usize, val: f64, pool: ptr<ScratchPool>): void {
   if (isNaNF64(val) || !isFiniteF64(val)) {
     stdBufStr(bPtr, "null" as ptr<u8>);
     return;
@@ -198,14 +199,7 @@ fn bufPushF64(bPtr: usize, val: f64, pool: ptr<ScratchPool>): void {
   }
 }
 
-fn cstrLen(p: usize): i32 {
-  if (p == 0) return 0;
-  let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
-  return n;
-}
-
-fn storeSlice(textBuf: usize, p: usize, len: i32, outOff: ptr<i32>, outLen: ptr<i32>, idx: i32): void {
+function storeSlice(textBuf: usize, p: usize, len: i32, outOff: ptr<i32>, outLen: ptr<i32>, idx: i32): void {
   if (p == 0 || len <= 0) {
     outOff[idx] = -1;
     outLen[idx] = 0;
@@ -216,7 +210,7 @@ fn storeSlice(textBuf: usize, p: usize, len: i32, outOff: ptr<i32>, outLen: ptr<
   stdBufSlice(textBuf, p, len);
 }
 
-fn sliceEqBytes(aPtr: usize, aLen: i32, bPtr: usize, bLen: i32): bool {
+function sliceEqBytes(aPtr: usize, aLen: i32, bPtr: usize, bLen: i32): bool {
   if (aLen != bLen) return false;
   for (let i: i32 = 0; i < aLen; i += 1) {
     if (load<u8>(aPtr + (i as usize)) != load<u8>(bPtr + (i as usize))) return false;
@@ -276,7 +270,7 @@ export struct SarifReporter {
   resHasMargin: ptr<u8>;
   resMargin: ptr<f64>;
 
-  export fn create(
+  export create(
     toolNamePtr: usize,
     toolNameLen: i32,
     versionPtr: usize,
@@ -293,14 +287,14 @@ export struct SarifReporter {
       r.ownsPool = false;
     }
 
-    let tnPtr: usize = toolNamePtr != 0 ? toolNamePtr : ("ModelScript Formal Verifier" as usize);
-    let tnLen: i32 = toolNamePtr != 0 ? toolNameLen : cstrLen(tnPtr);
+    let tnPtr: usize = toolNamePtr if toolNamePtr != 0 else ("ModelScript Formal Verifier" as usize);
+    let tnLen: i32 = toolNameLen if toolNamePtr != 0 else cstrLen(tnPtr);
     r.toolNameOff = stdBufLen(r.textBuf);
     r.toolNameLen = tnLen;
     stdBufSlice(r.textBuf, tnPtr, tnLen);
 
-    let tvPtr: usize = versionPtr != 0 ? versionPtr : ("0.1.0" as usize);
-    let tvLen: i32 = versionPtr != 0 ? versionLen : cstrLen(tvPtr);
+    let tvPtr: usize = versionPtr if versionPtr != 0 else ("0.1.0" as usize);
+    let tvLen: i32 = versionLen if versionPtr != 0 else cstrLen(tvPtr);
     r.toolVerOff = stdBufLen(r.textBuf);
     r.toolVerLen = tvLen;
     stdBufSlice(r.textBuf, tvPtr, tvLen);
@@ -353,23 +347,23 @@ export struct SarifReporter {
     return r;
   }
 
-  export fn dispose(self: ptr<SarifReporter>): void {
-    if (self.ownsPool && (self.pool as usize) != 0) {
-      self.pool.dispose();
-      self.pool = 0 as ptr<ScratchPool>;
+  export dispose(): void {
+    if (this.ownsPool && (this.pool as usize) != 0) {
+      this.pool.dispose();
+      this.pool = 0 as ptr<ScratchPool>;
     }
   }
 
-  export fn setDefaultTarget(self: ptr<SarifReporter>, uriPtr: usize, uriLen: i32): void {
+  export setDefaultTarget(uriPtr: usize, uriLen: i32): void {
     if (uriPtr == 0 || uriLen <= 0) return;
-    self.defaultTargetOff = stdBufLen(self.textBuf);
-    self.defaultTargetLen = uriLen;
-    stdBufSlice(self.textBuf, uriPtr, uriLen);
+    this.defaultTargetOff = stdBufLen(this.textBuf);
+    this.defaultTargetLen = uriLen;
+    stdBufSlice(this.textBuf, uriPtr, uriLen);
   }
 
-  fn ensureRuleCap(self: ptr<SarifReporter>): void {
-    if (self.ruleCount < self.ruleCap) return;
-    let nc: i32 = self.ruleCap * 2;
+  ensureRuleCap(): void {
+    if (this.ruleCount < this.ruleCap) return;
+    let nc: i32 = this.ruleCap * 2;
     let nIdO: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
     let nIdL: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
     let nNmO: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
@@ -377,22 +371,22 @@ export struct SarifReporter {
     let nDsO: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
     let nDsL: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
     let nLv: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-    for (let i: i32 = 0; i < self.ruleCount; i += 1) {
-      nIdO[i] = self.ruleIdOff[i]; nIdL[i] = self.ruleIdLen[i];
-      nNmO[i] = self.ruleNameOff[i]; nNmL[i] = self.ruleNameLen[i];
-      nDsO[i] = self.ruleDescOff[i]; nDsL[i] = self.ruleDescLen[i];
-      nLv[i] = self.ruleLevel[i];
+    for (let i: i32 = 0; i < this.ruleCount; i += 1) {
+      nIdO[i] = this.ruleIdOff[i]; nIdL[i] = this.ruleIdLen[i];
+      nNmO[i] = this.ruleNameOff[i]; nNmL[i] = this.ruleNameLen[i];
+      nDsO[i] = this.ruleDescOff[i]; nDsL[i] = this.ruleDescLen[i];
+      nLv[i] = this.ruleLevel[i];
     }
-    self.ruleIdOff = nIdO; self.ruleIdLen = nIdL;
-    self.ruleNameOff = nNmO; self.ruleNameLen = nNmL;
-    self.ruleDescOff = nDsO; self.ruleDescLen = nDsL;
-    self.ruleLevel = nLv;
-    self.ruleCap = nc;
+    this.ruleIdOff = nIdO; this.ruleIdLen = nIdL;
+    this.ruleNameOff = nNmO; this.ruleNameLen = nNmL;
+    this.ruleDescOff = nDsO; this.ruleDescLen = nDsL;
+    this.ruleLevel = nLv;
+    this.ruleCap = nc;
   }
 
-  fn ensureResultCap(self: ptr<SarifReporter>): void {
-    if (self.resCount < self.resCap) return;
-    let nc: i32 = self.resCap * 2;
+  ensureResultCap(): void {
+    if (this.resCount < this.resCap) return;
+    let nc: i32 = this.resCap * 2;
     let nRo: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
     let nRl: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
     let nSv: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
@@ -413,43 +407,42 @@ export struct SarifReporter {
     let nHm: ptr<u8> = stdAlloc(nc) as ptr<u8>;
     let nMg: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
 
-    for (let i: i32 = 0; i < self.resCount; i += 1) {
-      nRo[i] = self.resRuleOff[i]; nRl[i] = self.resRuleLen[i];
-      nSv[i] = self.resSeverity[i];
-      nMo[i] = self.resMsgOff[i]; nMl[i] = self.resMsgLen[i];
-      nUo[i] = self.resUriOff[i]; nUl[i] = self.resUriLen[i];
-      nSl[i] = self.resStartLine[i]; nSc[i] = self.resStartCol[i];
-      nEl[i] = self.resEndLine[i]; nEc[i] = self.resEndCol[i];
-      nStO[i] = self.resStageOff[i]; nStL[i] = self.resStageLen[i];
-      nSdO[i] = self.resStdOff[i]; nSdL[i] = self.resStdLen[i];
-      nClO[i] = self.resClauseOff[i]; nClL[i] = self.resClauseLen[i];
-      nHm[i] = self.resHasMargin[i]; nMg[i] = self.resMargin[i];
+    for (let i: i32 = 0; i < this.resCount; i += 1) {
+      nRo[i] = this.resRuleOff[i]; nRl[i] = this.resRuleLen[i];
+      nSv[i] = this.resSeverity[i];
+      nMo[i] = this.resMsgOff[i]; nMl[i] = this.resMsgLen[i];
+      nUo[i] = this.resUriOff[i]; nUl[i] = this.resUriLen[i];
+      nSl[i] = this.resStartLine[i]; nSc[i] = this.resStartCol[i];
+      nEl[i] = this.resEndLine[i]; nEc[i] = this.resEndCol[i];
+      nStO[i] = this.resStageOff[i]; nStL[i] = this.resStageLen[i];
+      nSdO[i] = this.resStdOff[i]; nSdL[i] = this.resStdLen[i];
+      nClO[i] = this.resClauseOff[i]; nClL[i] = this.resClauseLen[i];
+      nHm[i] = this.resHasMargin[i]; nMg[i] = this.resMargin[i];
     }
-    self.resRuleOff = nRo; self.resRuleLen = nRl;
-    self.resSeverity = nSv;
-    self.resMsgOff = nMo; self.resMsgLen = nMl;
-    self.resUriOff = nUo; self.resUriLen = nUl;
-    self.resStartLine = nSl; self.resStartCol = nSc;
-    self.resEndLine = nEl; self.resEndCol = nEc;
-    self.resStageOff = nStO; self.resStageLen = nStL;
-    self.resStdOff = nSdO; self.resStdLen = nSdL;
-    self.resClauseOff = nClO; self.resClauseLen = nClL;
-    self.resHasMargin = nHm; self.resMargin = nMg;
-    self.resCap = nc;
+    this.resRuleOff = nRo; this.resRuleLen = nRl;
+    this.resSeverity = nSv;
+    this.resMsgOff = nMo; this.resMsgLen = nMl;
+    this.resUriOff = nUo; this.resUriLen = nUl;
+    this.resStartLine = nSl; this.resStartCol = nSc;
+    this.resEndLine = nEl; this.resEndCol = nEc;
+    this.resStageOff = nStO; this.resStageLen = nStL;
+    this.resStdOff = nSdO; this.resStdLen = nSdL;
+    this.resClauseOff = nClO; this.resClauseLen = nClL;
+    this.resHasMargin = nHm; this.resMargin = nMg;
+    this.resCap = nc;
   }
 
-  export fn hasRule(self: ptr<SarifReporter>, idPtr: usize, idLen: i32): bool {
-    let base: usize = stdBufDataPtr(self.textBuf);
-    for (let i: i32 = 0; i < self.ruleCount; i += 1) {
-      if (sliceEqBytes(base + (self.ruleIdOff[i] as usize), self.ruleIdLen[i], idPtr, idLen)) {
+  export hasRule(idPtr: usize, idLen: i32): bool {
+    let base: usize = stdBufDataPtr(this.textBuf);
+    for (let i: i32 = 0; i < this.ruleCount; i += 1) {
+      if (sliceEqBytes(base + (this.ruleIdOff[i] as usize), this.ruleIdLen[i], idPtr, idLen)) {
         return true;
       }
     }
     return false;
   }
 
-  export fn addRule(
-    self: ptr<SarifReporter>,
+  export addRule(
     idPtr: usize,
     idLen: i32,
     namePtr: usize,
@@ -458,89 +451,89 @@ export struct SarifReporter {
     descLen: i32,
     level: DiagSeverity
   ): i32 {
-    if (self.hasRule(idPtr, idLen)) return -1;
-    self.ensureRuleCap();
-    let idx: i32 = self.ruleCount;
-    storeSlice(self.textBuf, idPtr, idLen, self.ruleIdOff, self.ruleIdLen, idx);
-    storeSlice(self.textBuf, namePtr, nameLen, self.ruleNameOff, self.ruleNameLen, idx);
-    storeSlice(self.textBuf, descPtr, descLen, self.ruleDescOff, self.ruleDescLen, idx);
-    self.ruleLevel[idx] = level as i32;
-    self.ruleCount = idx + 1;
+    if (this.hasRule(idPtr, idLen)) return -1;
+    this.ensureRuleCap();
+    let idx: i32 = this.ruleCount;
+    storeSlice(this.textBuf, idPtr, idLen, this.ruleIdOff, this.ruleIdLen, idx);
+    storeSlice(this.textBuf, namePtr, nameLen, this.ruleNameOff, this.ruleNameLen, idx);
+    storeSlice(this.textBuf, descPtr, descLen, this.ruleDescOff, this.ruleDescLen, idx);
+    this.ruleLevel[idx] = level as i32;
+    this.ruleCount = idx + 1;
     return idx;
   }
 
-  fn addRuleCstr(self: ptr<SarifReporter>, idC: usize, nameC: usize, descC: usize, level: DiagSeverity): void {
-    self.addRule(idC, cstrLen(idC), nameC, cstrLen(nameC), descC, cstrLen(descC), level);
+  addRuleCstr(idC: usize, nameC: usize, descC: usize, level: DiagSeverity): void {
+    this.addRule(idC, cstrLen(idC), nameC, cstrLen(nameC), descC, cstrLen(descC), level);
   }
 
-  export fn addDefaultRules(self: ptr<SarifReporter>): void {
-    self.addRuleCstr(
+  export addDefaultRules(): void {
+    this.addRuleCstr(
       "MSC-VERIFY-DECISION-GAP" as usize,
       "DecisionTableUncoveredGap" as usize,
       "Uncovered operational gap in decision table logic." as usize,
       DiagSeverity.Error
     );
-    self.addRuleCstr(
+    this.addRuleCstr(
       "MSC-VERIFY-DECISION-OVERLAP" as usize,
       "DecisionTableNonDeterministicOverlap" as usize,
       "Non-deterministic overlapping branches in decision table logic." as usize,
       DiagSeverity.Error
     );
-    self.addRuleCstr(
+    this.addRuleCstr(
       "MSC-VERIFY-CONTRACT-VIOLATION" as usize,
       "ContractRefinementViolation" as usize,
       "Assume-Guarantee contract compatibility or refinement failure." as usize,
       DiagSeverity.Error
     );
-    self.addRuleCstr(
+    this.addRuleCstr(
       "MSC-VERIFY-STATE-DEADLOCK" as usize,
       "StateMachineDeadlockOrSoundnessViolation" as usize,
       "Deadlock, unreachable state, or activity workflow soundness violation." as usize,
       DiagSeverity.Error
     );
-    self.addRuleCstr(
+    this.addRuleCstr(
       "MSC-VERIFY-FLOWPIPE-UNSAFE" as usize,
       "ReachabilityFlowpipeSafetyViolation" as usize,
       "Continuous or hybrid reachability tube violates invariant safety bounds." as usize,
       DiagSeverity.Error
     );
-    self.addRuleCstr(
+    this.addRuleCstr(
       "MSC-VERIFY-BARRIER-FAILURE" as usize,
       "BarrierCertificateInfeasible" as usize,
       "Sum-of-squares barrier or Lyapunov certificate could not be synthesized." as usize,
       DiagSeverity.Warning
     );
-    self.addRuleCstr(
+    this.addRuleCstr(
       "MSC-VERIFY-TRAJECTORY-VIOLATION" as usize,
       "TrajectoryRequirementViolation" as usize,
       "Dynamic simulation trajectory violates a formal requirement constraint." as usize,
       DiagSeverity.Error
     );
-    self.addRuleCstr(
+    this.addRuleCstr(
       "MSC-VERIFY-CAD-COLLISION" as usize,
       "AssemblyClearanceCollision" as usize,
       "Geometric collision or clearance violation between physical parts." as usize,
       DiagSeverity.Error
     );
-    self.addRuleCstr(
+    this.addRuleCstr(
       "MSC-VERIFY-ALGO-DEFECT" as usize,
       "AlgorithmicDefiniteRunTimeError" as usize,
       "Definite run-time defect formally proven." as usize,
       DiagSeverity.Error
     );
-    self.addRuleCstr(
+    this.addRuleCstr(
       "MSC-VERIFY-ALGO-UNPROVEN" as usize,
       "AlgorithmicUnprovenCondition" as usize,
       "Potential run-time error could not be formally proven safe." as usize,
       DiagSeverity.Warning
     );
-    self.addRuleCstr(
+    this.addRuleCstr(
       "MSC-VERIFY-GENERAL" as usize,
       "FormalVerificationViolation" as usize,
       "Formal verification safety violation." as usize,
       DiagSeverity.Error
     );
-    self.addRuleCstr(
+    this.addRuleCstr(
       "MSC-VERIFY-STANDARD-COMPLIANCE" as usize,
       "StandardComplianceViolation" as usize,
       "Engineering model violates an external standard requirement or code clause." as usize,
@@ -548,8 +541,7 @@ export struct SarifReporter {
     );
   }
 
-  export fn addResult(
-    self: ptr<SarifReporter>,
+  export addResult(
     ruleIdPtr: usize,
     ruleIdLen: i32,
     severity: DiagSeverity,
@@ -562,32 +554,31 @@ export struct SarifReporter {
     endLine: i32,
     endCol: i32
   ): i32 {
-    self.ensureResultCap();
-    let idx: i32 = self.resCount;
-    let rPtr: usize = ruleIdPtr != 0 ? ruleIdPtr : ("MSC-VERIFY-GENERAL" as usize);
-    let rLen: i32 = ruleIdPtr != 0 ? ruleIdLen : cstrLen(rPtr);
-    storeSlice(self.textBuf, rPtr, rLen, self.resRuleOff, self.resRuleLen, idx);
-    self.resSeverity[idx] = severity as i32;
-    storeSlice(self.textBuf, msgPtr, msgLen, self.resMsgOff, self.resMsgLen, idx);
-    storeSlice(self.textBuf, uriPtr, uriLen, self.resUriOff, self.resUriLen, idx);
-    self.resStartLine[idx] = startLine;
-    self.resStartCol[idx] = startCol > 0 ? startCol : 1;
-    self.resEndLine[idx] = endLine > 0 ? endLine : startLine;
-    self.resEndCol[idx] = endCol > 0 ? endCol : 80;
-    self.resStageOff[idx] = -1;
-    self.resStageLen[idx] = 0;
-    self.resStdOff[idx] = -1;
-    self.resStdLen[idx] = 0;
-    self.resClauseOff[idx] = -1;
-    self.resClauseLen[idx] = 0;
-    self.resHasMargin[idx] = 0 as u8;
-    self.resMargin[idx] = 0.0;
-    self.resCount = idx + 1;
+    this.ensureResultCap();
+    let idx: i32 = this.resCount;
+    let rPtr: usize = ruleIdPtr if ruleIdPtr != 0 else ("MSC-VERIFY-GENERAL" as usize);
+    let rLen: i32 = ruleIdLen if ruleIdPtr != 0 else cstrLen(rPtr);
+    storeSlice(this.textBuf, rPtr, rLen, this.resRuleOff, this.resRuleLen, idx);
+    this.resSeverity[idx] = severity as i32;
+    storeSlice(this.textBuf, msgPtr, msgLen, this.resMsgOff, this.resMsgLen, idx);
+    storeSlice(this.textBuf, uriPtr, uriLen, this.resUriOff, this.resUriLen, idx);
+    this.resStartLine[idx] = startLine;
+    this.resStartCol[idx] = startCol if startCol > 0 else 1;
+    this.resEndLine[idx] = endLine if endLine > 0 else startLine;
+    this.resEndCol[idx] = endCol if endCol > 0 else 80;
+    this.resStageOff[idx] = -1;
+    this.resStageLen[idx] = 0;
+    this.resStdOff[idx] = -1;
+    this.resStdLen[idx] = 0;
+    this.resClauseOff[idx] = -1;
+    this.resClauseLen[idx] = 0;
+    this.resHasMargin[idx] = 0u8;
+    this.resMargin[idx] = 0.0;
+    this.resCount = idx + 1;
     return idx;
   }
 
-  export fn setResultCompliance(
-    self: ptr<SarifReporter>,
+  export setResultCompliance(
     idx: i32,
     stagePtr: usize,
     stageLen: i32,
@@ -598,27 +589,27 @@ export struct SarifReporter {
     hasMargin: bool,
     margin: f64
   ): void {
-    if (idx < 0 || idx >= self.resCount) return;
-    storeSlice(self.textBuf, stagePtr, stageLen, self.resStageOff, self.resStageLen, idx);
-    storeSlice(self.textBuf, stdPtr, stdLen, self.resStdOff, self.resStdLen, idx);
-    storeSlice(self.textBuf, clausePtr, clauseLen, self.resClauseOff, self.resClauseLen, idx);
-    self.resHasMargin[idx] = hasMargin ? (1 as u8) : (0 as u8);
-    self.resMargin[idx] = margin;
+    if (idx < 0 || idx >= this.resCount) return;
+    storeSlice(this.textBuf, stagePtr, stageLen, this.resStageOff, this.resStageLen, idx);
+    storeSlice(this.textBuf, stdPtr, stdLen, this.resStdOff, this.resStdLen, idx);
+    storeSlice(this.textBuf, clausePtr, clauseLen, this.resClauseOff, this.resClauseLen, idx);
+    this.resHasMargin[idx] = (1u8) if hasMargin else (0u8);
+    this.resMargin[idx] = margin;
   }
 
-  export fn resultCount(self: ptr<SarifReporter>): i32 {
-    return self.resCount;
+  export resultCount(): i32 {
+    return this.resCount;
   }
 
-  export fn ruleCountTotal(self: ptr<SarifReporter>): i32 {
-    return self.ruleCount;
+  export ruleCountTotal(): i32 {
+    return this.ruleCount;
   }
 
-  export fn formatSarif(self: ptr<SarifReporter>, outBuf: ptr<StdBuf>): i32 {
+  export formatSarif(outBuf: ptr<StdBuf>): i32 {
     let bPtr: usize = outBuf as usize;
     if (bPtr == 0) return 0;
     let startLen: i32 = stdBufLen(bPtr);
-    let tBase: usize = stdBufDataPtr(self.textBuf);
+    let tBase: usize = stdBufDataPtr(this.textBuf);
 
     stdBufByte(bPtr, 123); // '{'
     bufPushJsonKeyValCstr(bPtr, "$schema" as ptr<u8>, "https://json.schemastore.org/sarif-2.1.0.json" as ptr<u8>);
@@ -632,34 +623,34 @@ export struct SarifReporter {
     bufPushJsonKey(bPtr, "driver" as ptr<u8>);
     stdBufByte(bPtr, 123);
     bufPushJsonKey(bPtr, "name" as ptr<u8>);
-    bufPushJsonStr(bPtr, tBase + (self.toolNameOff as usize), self.toolNameLen);
+    bufPushJsonStr(bPtr, tBase + (this.toolNameOff as usize), this.toolNameLen);
     stdBufByte(bPtr, 44);
     bufPushJsonKey(bPtr, "version" as ptr<u8>);
-    bufPushJsonStr(bPtr, tBase + (self.toolVerOff as usize), self.toolVerLen);
+    bufPushJsonStr(bPtr, tBase + (this.toolVerOff as usize), this.toolVerLen);
     stdBufByte(bPtr, 44);
     bufPushJsonKey(bPtr, "informationUri" as ptr<u8>);
-    bufPushJsonStr(bPtr, tBase + (self.infoUriOff as usize), self.infoUriLen);
+    bufPushJsonStr(bPtr, tBase + (this.infoUriOff as usize), this.infoUriLen);
     stdBufByte(bPtr, 44);
     bufPushJsonKey(bPtr, "rules" as ptr<u8>);
     stdBufByte(bPtr, 91);
 
-    for (let i: i32 = 0; i < self.ruleCount; i += 1) {
+    for (let i: i32 = 0; i < this.ruleCount; i += 1) {
       if (i > 0) stdBufByte(bPtr, 44);
       stdBufByte(bPtr, 123);
       bufPushJsonKey(bPtr, "id" as ptr<u8>);
-      bufPushJsonStr(bPtr, tBase + (self.ruleIdOff[i] as usize), self.ruleIdLen[i]);
+      bufPushJsonStr(bPtr, tBase + (this.ruleIdOff[i] as usize), this.ruleIdLen[i]);
       stdBufByte(bPtr, 44);
       bufPushJsonKey(bPtr, "name" as ptr<u8>);
-      bufPushJsonStr(bPtr, tBase + (self.ruleNameOff[i] as usize), self.ruleNameLen[i]);
+      bufPushJsonStr(bPtr, tBase + (this.ruleNameOff[i] as usize), this.ruleNameLen[i]);
       stdBufByte(bPtr, 44);
       bufPushJsonKey(bPtr, "shortDescription" as ptr<u8>);
       stdBufByte(bPtr, 123);
       bufPushJsonKey(bPtr, "text" as ptr<u8>);
-      bufPushJsonStr(bPtr, tBase + (self.ruleDescOff[i] as usize), self.ruleDescLen[i]);
+      bufPushJsonStr(bPtr, tBase + (this.ruleDescOff[i] as usize), this.ruleDescLen[i]);
       stdBufStr(bPtr, "}," as ptr<u8>);
       bufPushJsonKey(bPtr, "defaultConfiguration" as ptr<u8>);
       stdBufByte(bPtr, 123);
-      bufPushJsonKeyValCstr(bPtr, "level" as ptr<u8>, diagSeverityStr(self.ruleLevel[i] as DiagSeverity));
+      bufPushJsonKeyValCstr(bPtr, "level" as ptr<u8>, diagSeverityStr(this.ruleLevel[i] as DiagSeverity));
       stdBufStr(bPtr, "}}" as ptr<u8>);
     }
 
@@ -668,18 +659,18 @@ export struct SarifReporter {
     bufPushJsonKey(bPtr, "results" as ptr<u8>);
     stdBufByte(bPtr, 91);
 
-    for (let i: i32 = 0; i < self.resCount; i += 1) {
+    for (let i: i32 = 0; i < this.resCount; i += 1) {
       if (i > 0) stdBufByte(bPtr, 44);
       stdBufByte(bPtr, 123);
       bufPushJsonKey(bPtr, "ruleId" as ptr<u8>);
-      bufPushJsonStr(bPtr, tBase + (self.resRuleOff[i] as usize), self.resRuleLen[i]);
+      bufPushJsonStr(bPtr, tBase + (this.resRuleOff[i] as usize), this.resRuleLen[i]);
       stdBufByte(bPtr, 44);
-      bufPushJsonKeyValCstr(bPtr, "level" as ptr<u8>, diagSeverityStr(self.resSeverity[i] as DiagSeverity));
+      bufPushJsonKeyValCstr(bPtr, "level" as ptr<u8>, diagSeverityStr(this.resSeverity[i] as DiagSeverity));
       stdBufByte(bPtr, 44);
       bufPushJsonKey(bPtr, "message" as ptr<u8>);
       stdBufByte(bPtr, 123);
       bufPushJsonKey(bPtr, "text" as ptr<u8>);
-      bufPushJsonStr(bPtr, tBase + (self.resMsgOff[i] as usize), self.resMsgLen[i]);
+      bufPushJsonStr(bPtr, tBase + (this.resMsgOff[i] as usize), this.resMsgLen[i]);
       stdBufStr(bPtr, "}," as ptr<u8>);
       bufPushJsonKey(bPtr, "locations" as ptr<u8>);
       stdBufStr(bPtr, "[{" as ptr<u8>);
@@ -688,62 +679,62 @@ export struct SarifReporter {
       bufPushJsonKey(bPtr, "artifactLocation" as ptr<u8>);
       stdBufByte(bPtr, 123);
       bufPushJsonKey(bPtr, "uri" as ptr<u8>);
-      if (self.resUriOff[i] >= 0 && self.resUriLen[i] > 0) {
-        bufPushJsonStr(bPtr, tBase + (self.resUriOff[i] as usize), self.resUriLen[i]);
+      if (this.resUriOff[i] >= 0 && this.resUriLen[i] > 0) {
+        bufPushJsonStr(bPtr, tBase + (this.resUriOff[i] as usize), this.resUriLen[i]);
       } else {
-        bufPushJsonStr(bPtr, tBase + (self.defaultTargetOff as usize), self.defaultTargetLen);
+        bufPushJsonStr(bPtr, tBase + (this.defaultTargetOff as usize), this.defaultTargetLen);
       }
       stdBufByte(bPtr, 125); // '}'
-      if (self.resStartLine[i] > 0) {
+      if (this.resStartLine[i] > 0) {
         stdBufByte(bPtr, 44);
         bufPushJsonKey(bPtr, "region" as ptr<u8>);
         stdBufByte(bPtr, 123);
         bufPushJsonKey(bPtr, "startLine" as ptr<u8>);
-        stdBufI32(bPtr, self.resStartLine[i]);
+        stdBufI32(bPtr, this.resStartLine[i]);
         stdBufByte(bPtr, 44);
         bufPushJsonKey(bPtr, "startColumn" as ptr<u8>);
-        stdBufI32(bPtr, self.resStartCol[i]);
+        stdBufI32(bPtr, this.resStartCol[i]);
         stdBufByte(bPtr, 44);
         bufPushJsonKey(bPtr, "endLine" as ptr<u8>);
-        stdBufI32(bPtr, self.resEndLine[i]);
+        stdBufI32(bPtr, this.resEndLine[i]);
         stdBufByte(bPtr, 44);
         bufPushJsonKey(bPtr, "endColumn" as ptr<u8>);
-        stdBufI32(bPtr, self.resEndCol[i]);
+        stdBufI32(bPtr, this.resEndCol[i]);
         stdBufByte(bPtr, 125);
       }
       stdBufStr(bPtr, "}}]" as ptr<u8>);
 
       let hasProps: bool =
-        self.resStageOff[i] >= 0 ||
-        self.resStdOff[i] >= 0 ||
-        self.resClauseOff[i] >= 0 ||
-        self.resHasMargin[i] != (0 as u8);
+        this.resStageOff[i] >= 0 ||
+        this.resStdOff[i] >= 0 ||
+        this.resClauseOff[i] >= 0 ||
+        this.resHasMargin[i] != (0u8);
       if (hasProps) {
         stdBufByte(bPtr, 44);
         bufPushJsonKey(bPtr, "properties" as ptr<u8>);
         stdBufByte(bPtr, 123);
         let firstProp: bool = true;
-        if (self.resStageOff[i] >= 0) {
+        if (this.resStageOff[i] >= 0) {
           bufPushJsonKey(bPtr, "stage" as ptr<u8>);
-          bufPushJsonStr(bPtr, tBase + (self.resStageOff[i] as usize), self.resStageLen[i]);
+          bufPushJsonStr(bPtr, tBase + (this.resStageOff[i] as usize), this.resStageLen[i]);
           firstProp = false;
         }
-        if (self.resStdOff[i] >= 0) {
+        if (this.resStdOff[i] >= 0) {
           if (!firstProp) stdBufByte(bPtr, 44);
           bufPushJsonKey(bPtr, "standard" as ptr<u8>);
-          bufPushJsonStr(bPtr, tBase + (self.resStdOff[i] as usize), self.resStdLen[i]);
+          bufPushJsonStr(bPtr, tBase + (this.resStdOff[i] as usize), this.resStdLen[i]);
           firstProp = false;
         }
-        if (self.resClauseOff[i] >= 0) {
+        if (this.resClauseOff[i] >= 0) {
           if (!firstProp) stdBufByte(bPtr, 44);
           bufPushJsonKey(bPtr, "clauseId" as ptr<u8>);
-          bufPushJsonStr(bPtr, tBase + (self.resClauseOff[i] as usize), self.resClauseLen[i]);
+          bufPushJsonStr(bPtr, tBase + (this.resClauseOff[i] as usize), this.resClauseLen[i]);
           firstProp = false;
         }
-        if (self.resHasMargin[i] != (0 as u8)) {
+        if (this.resHasMargin[i] != (0u8)) {
           if (!firstProp) stdBufByte(bPtr, 44);
           bufPushJsonKey(bPtr, "margin" as ptr<u8>);
-          bufPushF64(bPtr, self.resMargin[i], self.pool);
+          bufPushF64(bPtr, this.resMargin[i], this.pool);
         }
         stdBufByte(bPtr, 125);
       }
@@ -789,7 +780,7 @@ export struct CtrfReporter {
   clauseOff: ptr<i32>;
   clauseLen: ptr<i32>;
 
-  export fn create(
+  export create(
     toolNamePtr: usize,
     toolNameLen: i32,
     versionPtr: usize,
@@ -806,14 +797,14 @@ export struct CtrfReporter {
       r.ownsPool = false;
     }
 
-    let tnPtr: usize = toolNamePtr != 0 ? toolNamePtr : ("modelscript-verify" as usize);
-    let tnLen: i32 = toolNamePtr != 0 ? toolNameLen : cstrLen(tnPtr);
+    let tnPtr: usize = toolNamePtr if toolNamePtr != 0 else ("modelscript-verify" as usize);
+    let tnLen: i32 = toolNameLen if toolNamePtr != 0 else cstrLen(tnPtr);
     r.toolNameOff = stdBufLen(r.textBuf);
     r.toolNameLen = tnLen;
     stdBufSlice(r.textBuf, tnPtr, tnLen);
 
-    let tvPtr: usize = versionPtr != 0 ? versionPtr : ("0.1.0" as usize);
-    let tvLen: i32 = versionPtr != 0 ? versionLen : cstrLen(tvPtr);
+    let tvPtr: usize = versionPtr if versionPtr != 0 else ("0.1.0" as usize);
+    let tvLen: i32 = versionLen if versionPtr != 0 else cstrLen(tvPtr);
     r.toolVerOff = stdBufLen(r.textBuf);
     r.toolVerLen = tvLen;
     stdBufSlice(r.textBuf, tvPtr, tvLen);
@@ -839,21 +830,21 @@ export struct CtrfReporter {
     return r;
   }
 
-  export fn dispose(self: ptr<CtrfReporter>): void {
-    if (self.ownsPool && (self.pool as usize) != 0) {
-      self.pool.dispose();
-      self.pool = 0 as ptr<ScratchPool>;
+  export dispose(): void {
+    if (this.ownsPool && (this.pool as usize) != 0) {
+      this.pool.dispose();
+      this.pool = 0 as ptr<ScratchPool>;
     }
   }
 
-  export fn setTimestamps(self: ptr<CtrfReporter>, startMs: i64, stopMs: i64): void {
-    self.startMs = startMs;
-    self.stopMs = stopMs;
+  export setTimestamps(startMs: i64, stopMs: i64): void {
+    this.startMs = startMs;
+    this.stopMs = stopMs;
   }
 
-  fn ensureTestCap(self: ptr<CtrfReporter>): void {
-    if (self.testCount < self.testCap) return;
-    let nc: i32 = self.testCap * 2;
+  ensureTestCap(): void {
+    if (this.testCount < this.testCap) return;
+    let nc: i32 = this.testCap * 2;
     let nNo: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
     let nNl: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
     let nOu: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
@@ -869,29 +860,28 @@ export struct CtrfReporter {
     let nCo: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
     let nCl: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
 
-    for (let i: i32 = 0; i < self.testCount; i += 1) {
-      nNo[i] = self.nameOff[i]; nNl[i] = self.nameLen[i];
-      nOu[i] = self.outcomes[i];
-      nDu[i] = self.durationMs[i];
-      nMo[i] = self.msgOff[i]; nMl[i] = self.msgLen[i];
-      nRq[i] = self.reqId[i]; nCi[i] = self.constraintId[i];
-      nHm[i] = self.hasMetrics[i];
-      nPk[i] = self.peakVal[i]; nLm[i] = self.limitVal[i]; nMg[i] = self.margin[i];
-      nCo[i] = self.clauseOff[i]; nCl[i] = self.clauseLen[i];
+    for (let i: i32 = 0; i < this.testCount; i += 1) {
+      nNo[i] = this.nameOff[i]; nNl[i] = this.nameLen[i];
+      nOu[i] = this.outcomes[i];
+      nDu[i] = this.durationMs[i];
+      nMo[i] = this.msgOff[i]; nMl[i] = this.msgLen[i];
+      nRq[i] = this.reqId[i]; nCi[i] = this.constraintId[i];
+      nHm[i] = this.hasMetrics[i];
+      nPk[i] = this.peakVal[i]; nLm[i] = this.limitVal[i]; nMg[i] = this.margin[i];
+      nCo[i] = this.clauseOff[i]; nCl[i] = this.clauseLen[i];
     }
-    self.nameOff = nNo; self.nameLen = nNl;
-    self.outcomes = nOu;
-    self.durationMs = nDu;
-    self.msgOff = nMo; self.msgLen = nMl;
-    self.reqId = nRq; self.constraintId = nCi;
-    self.hasMetrics = nHm;
-    self.peakVal = nPk; self.limitVal = nLm; self.margin = nMg;
-    self.clauseOff = nCo; self.clauseLen = nCl;
-    self.testCap = nc;
+    this.nameOff = nNo; this.nameLen = nNl;
+    this.outcomes = nOu;
+    this.durationMs = nDu;
+    this.msgOff = nMo; this.msgLen = nMl;
+    this.reqId = nRq; this.constraintId = nCi;
+    this.hasMetrics = nHm;
+    this.peakVal = nPk; this.limitVal = nLm; this.margin = nMg;
+    this.clauseOff = nCo; this.clauseLen = nCl;
+    this.testCap = nc;
   }
 
-  export fn addTest(
-    self: ptr<CtrfReporter>,
+  export addTest(
     namePtr: usize,
     nameLen: i32,
     outcome: TestOutcome,
@@ -899,26 +889,25 @@ export struct CtrfReporter {
     msgPtr: usize,
     msgLen: i32
   ): i32 {
-    self.ensureTestCap();
-    let idx: i32 = self.testCount;
-    storeSlice(self.textBuf, namePtr, nameLen, self.nameOff, self.nameLen, idx);
-    self.outcomes[idx] = outcome as i32;
-    self.durationMs[idx] = durationMs >= 0 ? durationMs : 0;
-    storeSlice(self.textBuf, msgPtr, msgLen, self.msgOff, self.msgLen, idx);
-    self.reqId[idx] = -1;
-    self.constraintId[idx] = -1;
-    self.hasMetrics[idx] = 0 as u8;
-    self.peakVal[idx] = 0.0;
-    self.limitVal[idx] = 0.0;
-    self.margin[idx] = 0.0;
-    self.clauseOff[idx] = -1;
-    self.clauseLen[idx] = 0;
-    self.testCount = idx + 1;
+    this.ensureTestCap();
+    let idx: i32 = this.testCount;
+    storeSlice(this.textBuf, namePtr, nameLen, this.nameOff, this.nameLen, idx);
+    this.outcomes[idx] = outcome as i32;
+    this.durationMs[idx] = durationMs if durationMs >= 0 else 0;
+    storeSlice(this.textBuf, msgPtr, msgLen, this.msgOff, this.msgLen, idx);
+    this.reqId[idx] = -1;
+    this.constraintId[idx] = -1;
+    this.hasMetrics[idx] = 0u8;
+    this.peakVal[idx] = 0.0;
+    this.limitVal[idx] = 0.0;
+    this.margin[idx] = 0.0;
+    this.clauseOff[idx] = -1;
+    this.clauseLen[idx] = 0;
+    this.testCount = idx + 1;
     return idx;
   }
 
-  export fn setTestDetails(
-    self: ptr<CtrfReporter>,
+  export setTestDetails(
     idx: i32,
     reqId: i32,
     constraintId: i32,
@@ -928,39 +917,39 @@ export struct CtrfReporter {
     clausePtr: usize,
     clauseLen: i32
   ): void {
-    if (idx < 0 || idx >= self.testCount) return;
-    self.reqId[idx] = reqId;
-    self.constraintId[idx] = constraintId;
-    self.hasMetrics[idx] = 1 as u8;
-    self.peakVal[idx] = peakVal;
-    self.limitVal[idx] = limitVal;
-    self.margin[idx] = margin;
-    storeSlice(self.textBuf, clausePtr, clauseLen, self.clauseOff, self.clauseLen, idx);
+    if (idx < 0 || idx >= this.testCount) return;
+    this.reqId[idx] = reqId;
+    this.constraintId[idx] = constraintId;
+    this.hasMetrics[idx] = 1u8;
+    this.peakVal[idx] = peakVal;
+    this.limitVal[idx] = limitVal;
+    this.margin[idx] = margin;
+    storeSlice(this.textBuf, clausePtr, clauseLen, this.clauseOff, this.clauseLen, idx);
   }
 
-  export fn totalTests(self: ptr<CtrfReporter>): i32 {
-    return self.testCount;
+  export totalTests(): i32 {
+    return this.testCount;
   }
 
-  export fn countByOutcome(self: ptr<CtrfReporter>, target: TestOutcome): i32 {
+  export countByOutcome(target: TestOutcome): i32 {
     let t: i32 = target as i32;
     let c: i32 = 0;
-    for (let i: i32 = 0; i < self.testCount; i += 1) {
-      if (self.outcomes[i] == t) c += 1;
+    for (let i: i32 = 0; i < this.testCount; i += 1) {
+      if (this.outcomes[i] == t) c += 1;
     }
     return c;
   }
 
-  export fn formatCtrf(self: ptr<CtrfReporter>, outBuf: ptr<StdBuf>): i32 {
+  export formatCtrf(outBuf: ptr<StdBuf>): i32 {
     let bPtr: usize = outBuf as usize;
     if (bPtr == 0) return 0;
     let startLen: i32 = stdBufLen(bPtr);
-    let tBase: usize = stdBufDataPtr(self.textBuf);
+    let tBase: usize = stdBufDataPtr(this.textBuf);
 
-    let passed: i32 = self.countByOutcome(TestOutcome.Passed);
-    let failed: i32 = self.countByOutcome(TestOutcome.Failed);
-    let pending: i32 = self.countByOutcome(TestOutcome.Pending);
-    let skipped: i32 = self.countByOutcome(TestOutcome.Skipped);
+    let passed: i32 = this.countByOutcome(TestOutcome.Passed);
+    let failed: i32 = this.countByOutcome(TestOutcome.Failed);
+    let pending: i32 = this.countByOutcome(TestOutcome.Pending);
+    let skipped: i32 = this.countByOutcome(TestOutcome.Skipped);
 
     stdBufByte(bPtr, 123);
     bufPushJsonKey(bPtr, "report" as ptr<u8>);
@@ -974,16 +963,16 @@ export struct CtrfReporter {
     bufPushJsonKey(bPtr, "tool" as ptr<u8>);
     stdBufByte(bPtr, 123);
     bufPushJsonKey(bPtr, "name" as ptr<u8>);
-    bufPushJsonStr(bPtr, tBase + (self.toolNameOff as usize), self.toolNameLen);
+    bufPushJsonStr(bPtr, tBase + (this.toolNameOff as usize), this.toolNameLen);
     stdBufByte(bPtr, 44);
     bufPushJsonKey(bPtr, "version" as ptr<u8>);
-    bufPushJsonStr(bPtr, tBase + (self.toolVerOff as usize), self.toolVerLen);
+    bufPushJsonStr(bPtr, tBase + (this.toolVerOff as usize), this.toolVerLen);
     stdBufStr(bPtr, "}," as ptr<u8>);
 
     bufPushJsonKey(bPtr, "summary" as ptr<u8>);
     stdBufByte(bPtr, 123);
     bufPushJsonKey(bPtr, "tests" as ptr<u8>);
-    stdBufI32(bPtr, self.testCount);
+    stdBufI32(bPtr, this.testCount);
     stdBufByte(bPtr, 44);
     bufPushJsonKey(bPtr, "passed" as ptr<u8>);
     stdBufI32(bPtr, passed);
@@ -1001,52 +990,52 @@ export struct CtrfReporter {
     stdBufByte(bPtr, 48);
     stdBufByte(bPtr, 44);
     bufPushJsonKey(bPtr, "start" as ptr<u8>);
-    bufPushI64(bPtr, self.startMs);
+    bufPushI64(bPtr, this.startMs);
     stdBufByte(bPtr, 44);
     bufPushJsonKey(bPtr, "stop" as ptr<u8>);
-    bufPushI64(bPtr, self.stopMs);
+    bufPushI64(bPtr, this.stopMs);
     stdBufStr(bPtr, "}," as ptr<u8>);
 
     bufPushJsonKey(bPtr, "tests" as ptr<u8>);
     stdBufByte(bPtr, 91);
 
-    for (let i: i32 = 0; i < self.testCount; i += 1) {
+    for (let i: i32 = 0; i < this.testCount; i += 1) {
       if (i > 0) stdBufByte(bPtr, 44);
       stdBufByte(bPtr, 123);
       bufPushJsonKey(bPtr, "name" as ptr<u8>);
-      bufPushJsonStr(bPtr, tBase + (self.nameOff[i] as usize), self.nameLen[i]);
+      bufPushJsonStr(bPtr, tBase + (this.nameOff[i] as usize), this.nameLen[i]);
       stdBufByte(bPtr, 44);
-      bufPushJsonKeyValCstr(bPtr, "status" as ptr<u8>, testOutcomeStr(self.outcomes[i] as TestOutcome));
+      bufPushJsonKeyValCstr(bPtr, "status" as ptr<u8>, testOutcomeStr(this.outcomes[i] as TestOutcome));
       stdBufByte(bPtr, 44);
       bufPushJsonKey(bPtr, "duration" as ptr<u8>);
-      stdBufI32(bPtr, self.durationMs[i]);
-      if (self.msgOff[i] >= 0 && self.msgLen[i] > 0) {
+      stdBufI32(bPtr, this.durationMs[i]);
+      if (this.msgOff[i] >= 0 && this.msgLen[i] > 0) {
         stdBufByte(bPtr, 44);
         bufPushJsonKey(bPtr, "message" as ptr<u8>);
-        bufPushJsonStr(bPtr, tBase + (self.msgOff[i] as usize), self.msgLen[i]);
+        bufPushJsonStr(bPtr, tBase + (this.msgOff[i] as usize), this.msgLen[i]);
       }
-      if (self.hasMetrics[i] != (0 as u8)) {
+      if (this.hasMetrics[i] != (0u8)) {
         stdBufByte(bPtr, 44);
         bufPushJsonKey(bPtr, "extra" as ptr<u8>);
         stdBufByte(bPtr, 123);
         bufPushJsonKey(bPtr, "requirementId" as ptr<u8>);
-        stdBufI32(bPtr, self.reqId[i]);
+        stdBufI32(bPtr, this.reqId[i]);
         stdBufByte(bPtr, 44);
         bufPushJsonKey(bPtr, "constraintId" as ptr<u8>);
-        stdBufI32(bPtr, self.constraintId[i]);
+        stdBufI32(bPtr, this.constraintId[i]);
         stdBufByte(bPtr, 44);
         bufPushJsonKey(bPtr, "peakValue" as ptr<u8>);
-        bufPushF64(bPtr, self.peakVal[i], self.pool);
+        bufPushF64(bPtr, this.peakVal[i], this.pool);
         stdBufByte(bPtr, 44);
         bufPushJsonKey(bPtr, "limitValue" as ptr<u8>);
-        bufPushF64(bPtr, self.limitVal[i], self.pool);
+        bufPushF64(bPtr, this.limitVal[i], this.pool);
         stdBufByte(bPtr, 44);
         bufPushJsonKey(bPtr, "margin" as ptr<u8>);
-        bufPushF64(bPtr, self.margin[i], self.pool);
-        if (self.clauseOff[i] >= 0) {
+        bufPushF64(bPtr, this.margin[i], this.pool);
+        if (this.clauseOff[i] >= 0) {
           stdBufByte(bPtr, 44);
           bufPushJsonKey(bPtr, "standardClause" as ptr<u8>);
-          bufPushJsonStr(bPtr, tBase + (self.clauseOff[i] as usize), self.clauseLen[i]);
+          bufPushJsonStr(bPtr, tBase + (this.clauseOff[i] as usize), this.clauseLen[i]);
         }
         stdBufByte(bPtr, 125);
       }
@@ -1057,8 +1046,7 @@ export struct CtrfReporter {
     return stdBufLen(bPtr) - startLen;
   }
 
-  export fn formatJUnit(
-    self: ptr<CtrfReporter>,
+  export formatJUnit(
     suiteNamePtr: usize,
     suiteNameLen: i32,
     outBuf: ptr<StdBuf>
@@ -1066,11 +1054,11 @@ export struct CtrfReporter {
     let bPtr: usize = outBuf as usize;
     if (bPtr == 0) return 0;
     let startLen: i32 = stdBufLen(bPtr);
-    let tBase: usize = stdBufDataPtr(self.textBuf);
-    let failures: i32 = self.countByOutcome(TestOutcome.Failed);
+    let tBase: usize = stdBufDataPtr(this.textBuf);
+    let failures: i32 = this.countByOutcome(TestOutcome.Failed);
 
     let totalDurMs: i32 = 0;
-    for (let i: i32 = 0; i < self.testCount; i += 1) totalDurMs += self.durationMs[i];
+    for (let i: i32 = 0; i < this.testCount; i += 1) totalDurMs += this.durationMs[i];
 
     stdBufStr(bPtr, "<?xml version=" as ptr<u8>);
     stdBufByte(bPtr, 34); stdBufStr(bPtr, "1.0" as ptr<u8>); stdBufByte(bPtr, 34);
@@ -1082,41 +1070,41 @@ export struct CtrfReporter {
     stdBufStr(bPtr, "<testsuites name=" as ptr<u8>);
     stdBufByte(bPtr, 34); bufPushXmlEscaped(bPtr, suiteNamePtr, suiteNameLen); stdBufByte(bPtr, 34);
     stdBufStr(bPtr, " tests=" as ptr<u8>);
-    stdBufByte(bPtr, 34); stdBufI32(bPtr, self.testCount); stdBufByte(bPtr, 34);
+    stdBufByte(bPtr, 34); stdBufI32(bPtr, this.testCount); stdBufByte(bPtr, 34);
     stdBufStr(bPtr, " failures=" as ptr<u8>);
     stdBufByte(bPtr, 34); stdBufI32(bPtr, failures); stdBufByte(bPtr, 34);
     stdBufStr(bPtr, " errors=" as ptr<u8>);
     stdBufByte(bPtr, 34); stdBufByte(bPtr, 48); stdBufByte(bPtr, 34);
     stdBufStr(bPtr, " time=" as ptr<u8>);
-    stdBufByte(bPtr, 34); bufPushF64(bPtr, (totalDurMs as f64) / 1000.0, self.pool); stdBufByte(bPtr, 34);
+    stdBufByte(bPtr, 34); bufPushF64(bPtr, (totalDurMs as f64) / 1000.0, this.pool); stdBufByte(bPtr, 34);
     stdBufByte(bPtr, 62); stdBufByte(bPtr, 10);
 
     stdBufStr(bPtr, "  <testsuite name=" as ptr<u8>);
     stdBufByte(bPtr, 34); bufPushXmlEscaped(bPtr, suiteNamePtr, suiteNameLen); stdBufByte(bPtr, 34);
     stdBufStr(bPtr, " tests=" as ptr<u8>);
-    stdBufByte(bPtr, 34); stdBufI32(bPtr, self.testCount); stdBufByte(bPtr, 34);
+    stdBufByte(bPtr, 34); stdBufI32(bPtr, this.testCount); stdBufByte(bPtr, 34);
     stdBufStr(bPtr, " failures=" as ptr<u8>);
     stdBufByte(bPtr, 34); stdBufI32(bPtr, failures); stdBufByte(bPtr, 34);
     stdBufStr(bPtr, " errors=" as ptr<u8>);
     stdBufByte(bPtr, 34); stdBufByte(bPtr, 48); stdBufByte(bPtr, 34);
     stdBufStr(bPtr, " time=" as ptr<u8>);
-    stdBufByte(bPtr, 34); bufPushF64(bPtr, (totalDurMs as f64) / 1000.0, self.pool); stdBufByte(bPtr, 34);
+    stdBufByte(bPtr, 34); bufPushF64(bPtr, (totalDurMs as f64) / 1000.0, this.pool); stdBufByte(bPtr, 34);
     stdBufByte(bPtr, 62); stdBufByte(bPtr, 10);
 
-    for (let i: i32 = 0; i < self.testCount; i += 1) {
+    for (let i: i32 = 0; i < this.testCount; i += 1) {
       stdBufStr(bPtr, "    <testcase name=" as ptr<u8>);
-      stdBufByte(bPtr, 34); bufPushXmlEscaped(bPtr, tBase + (self.nameOff[i] as usize), self.nameLen[i]); stdBufByte(bPtr, 34);
+      stdBufByte(bPtr, 34); bufPushXmlEscaped(bPtr, tBase + (this.nameOff[i] as usize), this.nameLen[i]); stdBufByte(bPtr, 34);
       stdBufStr(bPtr, " classname=" as ptr<u8>);
       stdBufByte(bPtr, 34); stdBufStr(bPtr, "verification." as ptr<u8>); bufPushXmlEscaped(bPtr, suiteNamePtr, suiteNameLen); stdBufByte(bPtr, 34);
       stdBufStr(bPtr, " time=" as ptr<u8>);
-      stdBufByte(bPtr, 34); bufPushF64(bPtr, (self.durationMs[i] as f64) / 1000.0, self.pool); stdBufByte(bPtr, 34);
+      stdBufByte(bPtr, 34); bufPushF64(bPtr, (this.durationMs[i] as f64) / 1000.0, this.pool); stdBufByte(bPtr, 34);
       stdBufByte(bPtr, 62); stdBufByte(bPtr, 10);
 
-      if (self.outcomes[i] == (TestOutcome.Failed as i32)) {
+      if (this.outcomes[i] == (TestOutcome.Failed as i32)) {
         stdBufStr(bPtr, "      <failure message=" as ptr<u8>);
         stdBufByte(bPtr, 34);
-        if (self.msgOff[i] >= 0 && self.msgLen[i] > 0) {
-          bufPushXmlEscaped(bPtr, tBase + (self.msgOff[i] as usize), self.msgLen[i]);
+        if (this.msgOff[i] >= 0 && this.msgLen[i] > 0) {
+          bufPushXmlEscaped(bPtr, tBase + (this.msgOff[i] as usize), this.msgLen[i]);
         } else {
           stdBufStr(bPtr, "Constraint violated" as ptr<u8>);
         }

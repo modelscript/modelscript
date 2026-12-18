@@ -70,7 +70,7 @@ function trimEnd(srcPtr: usize, s: i32, e: i32): i32 {
 
 @unsafe
 function copyIntoOut(tmpBuf: usize, out: ptr<Buf>): void {
-  let tb: InternalBuf = changetype<InternalBuf>(tmpBuf);
+  let tb: InternalBuf = (tmpBuf as InternalBuf);
   if (tb.len > 0 && (tb.data as usize) != 0) {
     stdBufSlice(out as usize, tb.data as usize, tb.len);
   }
@@ -107,7 +107,7 @@ function resolveFlexibleSym(tp: usize, namePtr: usize, nameLen: i32): i32 {
         cur = sysmlLookupByName(tp, segId);
       } else if (cur >= 0) {
         let ch: i32 = sysmlLookupChild(tp, cur, segId);
-        cur = ch >= 0 ? ch : sysmlResolveMember(tp, cur, segId);
+        cur = ch if ch >= 0 else sysmlResolveMember(tp, cur, segId);
       }
       segIdx += 1;
     }
@@ -123,9 +123,9 @@ function findDeepFieldNoBlock(arenaPtr: usize, nodeId: i32, fieldId: i32, depth:
   if (nodeId < 0 || depth > 10) return -1;
   let d: i32 = cstChildByField(arenaPtr, nodeId, fieldId);
   if (d >= 0) return d;
-  let ch: i32 = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId)).firstChild;
+  let ch: i32 = ((cstNodePtr(arenaPtr, nodeId)) as CstNode).firstChild;
   while (ch >= 0) {
-    let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, ch));
+    let cn: CstNode = ((cstNodePtr(arenaPtr, ch)) as CstNode);
     if (cn.kind != CST_R_BLOCK_BODY) {
       let sub: i32 = findDeepFieldNoBlock(arenaPtr, ch, fieldId, depth + 1);
       if (sub >= 0) return sub;
@@ -138,13 +138,13 @@ function findDeepFieldNoBlock(arenaPtr: usize, nodeId: i32, fieldId: i32, depth:
 @unsafe
 function findBlockBodyNode(arenaPtr: usize, nodeId: i32, depth: i32): i32 {
   if (nodeId < 0 || depth > 6) return -1;
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let cn: CstNode = ((cstNodePtr(arenaPtr, nodeId)) as CstNode);
   if (cn.kind == CST_R_BLOCK_BODY) return nodeId;
   let ch: i32 = cn.firstChild;
   while (ch >= 0) {
     let sub: i32 = findBlockBodyNode(arenaPtr, ch, depth + 1);
     if (sub >= 0) return sub;
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
   }
   return -1;
 }
@@ -202,7 +202,7 @@ function insertStmtIntoParent(
 
   let bodyNode: i32 = findBlockBodyNode(arenaPtr, parentSym.cstNodeId, 0);
   if (bodyNode >= 0) {
-    let bn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, bodyNode));
+    let bn: CstNode = ((cstNodePtr(arenaPtr, bodyNode)) as CstNode);
     let braceOff: i32 = bn.end - 1;
     if (braceOff >= srcLen) braceOff = srcLen - 1;
     while (braceOff > bn.start && (load<u8>(srcPtr + (braceOff as usize)) as i32) != 125) {
@@ -227,7 +227,7 @@ function insertStmtIntoParent(
       emitCstr(frag, "  " as ptr<u8>);
       emitSlice(frag, stmtPtr, stmtLen);
       bufByte(frag, 10);
-      let fb: InternalBuf = changetype<InternalBuf>(frag);
+      let fb: InternalBuf = (frag as InternalBuf);
       return unparseTxInsertAt(txPtr, lineStart, fb.data as usize, fb.len);
     } else {
       bufByte(frag, 10);
@@ -236,7 +236,7 @@ function insertStmtIntoParent(
       emitSlice(frag, stmtPtr, stmtLen);
       bufByte(frag, 10);
       emitSlice(frag, pIndPtr, pIndLen);
-      let fb: InternalBuf = changetype<InternalBuf>(frag);
+      let fb: InternalBuf = (frag as InternalBuf);
       return unparseTxInsertAt(txPtr, braceOff, fb.data as usize, fb.len);
     }
   }
@@ -257,13 +257,13 @@ function insertStmtIntoParent(
   bufByte(frag, 10);
   emitSlice(frag, pIndPtr, pIndLen);
   bufByte(frag, 125);
-  let fb: InternalBuf = changetype<InternalBuf>(frag);
+  let fb: InternalBuf = (frag as InternalBuf);
   return unparseTxReplaceRange(txPtr, semiOff, semiOff + 1, fb.data as usize, fb.len);
 }
 
 // 1. Add a `part <partName> : <typeName>;` declaration inside `parentName`.
 @unsafe
-export fn sysmlWbAddPart(
+export function sysmlWbAddPart(
   srcPtr: ptr<u8>,
   srcLen: i32,
   parentNamePtr: ptr<u8>,
@@ -284,7 +284,7 @@ export fn sysmlWbAddPart(
 
   let parentSymId: i32 = resolveFlexibleSym(tp, parentNamePtr as usize, parentNameLen);
   if (parentSymId < 0) return -1;
-  let parentSym: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, parentSymId));
+  let parentSym: SysmlSymEntry = ((sysmlSymPtr(tp, parentSymId)) as SysmlSymEntry);
 
   let stmt: usize = bufNew(partNameLen + typeNameLen + 16);
   emitCstr(stmt, "part " as ptr<u8>);
@@ -294,7 +294,7 @@ export fn sysmlWbAddPart(
     emitSlice(stmt, typeNamePtr as usize, typeNameLen);
   }
   bufByte(stmt, 59); // ';'
-  let sb: InternalBuf = changetype<InternalBuf>(stmt);
+  let sb: InternalBuf = (stmt as InternalBuf);
 
   let sess: usize = unparseSessionNew(srcAddr, srcLen);
   let tx: usize = unparseTxBegin(sess);
@@ -339,8 +339,8 @@ function collectIdentMatchesInSubtree(
   depth: i32
 ): void {
   if (nodeId < 0 || depth > 32 || cntPtr[0] >= maxOut) return;
-  let a: CstArena = changetype<CstArena>(arenaPtr);
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let a: CstArena = (arenaPtr as CstArena);
+  let cn: CstNode = ((cstNodePtr(arenaPtr, nodeId)) as CstNode);
   let k: i32 = cn.kind;
   if (
     k == CST_R_NAME_IDENT ||
@@ -358,16 +358,16 @@ function collectIdentMatchesInSubtree(
   let ch: i32 = cn.firstChild;
   while (ch >= 0) {
     collectIdentMatchesInSubtree(arenaPtr, ch, targetPtr, targetLen, starts, ends, cntPtr, maxOut, depth + 1);
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
   }
 }
 
 @unsafe
 function isAmbiguousLeafName(tp: usize, leafId: i32, targetSymId: i32): bool {
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
     if (i == targetSymId) continue;
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (se.nameId == leafId) return true;
   }
   return false;
@@ -375,11 +375,11 @@ function isAmbiguousLeafName(tp: usize, leafId: i32, targetSymId: i32): bool {
 
 @unsafe
 function enclosingSymAtOffset(tp: usize, off: i32): i32 {
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let best: i32 = -1;
   let bestSpan: i32 = 0x7FFFFFFF;
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (off >= se.startByte && off <= se.endByte) {
       let sp: i32 = se.endByte - se.startByte;
       if (sp < bestSpan) {
@@ -393,7 +393,7 @@ function enclosingSymAtOffset(tp: usize, off: i32): i32 {
 
 // 2. Rename symbol `oldName` and all CST identifier references to `newName` while preserving comments/formatting.
 @unsafe
-export fn sysmlWbRename(
+export function sysmlWbRename(
   srcPtr: ptr<u8>,
   srcLen: i32,
   oldNamePtr: ptr<u8>,
@@ -420,10 +420,10 @@ export fn sysmlWbRename(
 
   let targetSymId: i32 = resolveFlexibleSym(tp, oldNamePtr as usize, oldNameLen);
   if (targetSymId < 0) return -1;
-  let targetSym: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, targetSymId));
+  let targetSym: SysmlSymEntry = ((sysmlSymPtr(tp, targetSymId)) as SysmlSymEntry);
 
-  let leafPtr: usize = targetSym.nameId >= 0 ? sysmlStrPtr(tp, targetSym.nameId) : (oldNamePtr as usize);
-  let leafLen: i32 = targetSym.nameId >= 0 ? sysmlStrLen(tp, targetSym.nameId) : oldNameLen;
+  let leafPtr: usize = sysmlStrPtr(tp, targetSym.nameId) if targetSym.nameId >= 0 else (oldNamePtr as usize);
+  let leafLen: i32 = sysmlStrLen(tp, targetSym.nameId) if targetSym.nameId >= 0 else oldNameLen;
   let leafId: i32 = sysmlIntern(tp, leafPtr, leafLen);
   let ambiguous: bool = isAmbiguousLeafName(tp, leafId, targetSymId);
 
@@ -435,7 +435,7 @@ export fn sysmlWbRename(
   // Declaration name span
   let declNameNode: i32 = findDeepFieldNoBlock(arenaPtr, targetSym.cstNodeId, CST_F_NAME, 0);
   if (declNameNode >= 0) {
-    let dn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, declNameNode));
+    let dn: CstNode = ((cstNodePtr(arenaPtr, declNameNode)) as CstNode);
     let ds: i32 = trimStart(srcAddr, dn.start, dn.end);
     let de: i32 = trimEnd(srcAddr, ds, dn.end);
     if (de - ds == leafLen && stdSliceEq(srcAddr + (ds as usize), de - ds, leafPtr, leafLen)) {
@@ -444,9 +444,9 @@ export fn sysmlWbRename(
   }
 
   // Walk all CST identifier tokens (strictly excludes comments & string literals)
-  let ca: CstArena = changetype<CstArena>(arenaPtr);
+  let ca: CstArena = (arenaPtr as CstArena);
   for (let ni: i32 = 0; ni < ca.nodeCount && cntBox[0] < 512; ni += 1) {
-    let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, ni));
+    let cn: CstNode = ((cstNodePtr(arenaPtr, ni)) as CstNode);
     let k: i32 = cn.kind;
     if (
       k != CST_R_NAME_IDENT &&
@@ -467,7 +467,7 @@ export fn sysmlWbRename(
       if (encSym == targetSymId) {
         addUniqueSpan(starts, ends, cntBox, 512, s, e);
       } else {
-        let scopeId: i32 = encSym >= 0 ? encSym : -1;
+        let scopeId: i32 = encSym if encSym >= 0 else -1;
         let resSym: i32 = sysmlResolveName(tp, scopeId, leafId);
         if (resSym == targetSymId) {
           addUniqueSpan(starts, ends, cntBox, 512, s, e);
@@ -498,11 +498,11 @@ export fn sysmlWbRename(
 @unsafe
 function findTypedRelTargetNode(arenaPtr: usize, srcPtr: usize, nodeId: i32, depth: i32): i32 {
   if (nodeId < 0 || depth > 10) return -1;
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let cn: CstNode = ((cstNodePtr(arenaPtr, nodeId)) as CstNode);
   if (cn.kind == CST_R_REL_PART) {
     let opC: i32 = cstChildByField(arenaPtr, nodeId, CST_F_OP);
     if (opC >= 0) {
-      let opn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, opC));
+      let opn: CstNode = ((cstNodePtr(arenaPtr, opC)) as CstNode);
       let os: i32 = trimStart(srcPtr, opn.start, opn.end);
       let oe: i32 = trimEnd(srcPtr, os, opn.end);
       let ol: i32 = oe - os;
@@ -513,7 +513,7 @@ function findTypedRelTargetNode(arenaPtr: usize, srcPtr: usize, nodeId: i32, dep
       ) {
         let ch: i32 = cn.firstChild;
         while (ch >= 0) {
-          let chn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, ch));
+          let chn: CstNode = ((cstNodePtr(arenaPtr, ch)) as CstNode);
           if (chn.kind == CST_R_REL_TARGET) return ch;
           ch = chn.nextSibling;
         }
@@ -526,14 +526,14 @@ function findTypedRelTargetNode(arenaPtr: usize, srcPtr: usize, nodeId: i32, dep
   while (ch >= 0) {
     let sub: i32 = findTypedRelTargetNode(arenaPtr, srcPtr, ch, depth + 1);
     if (sub >= 0) return sub;
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
   }
   return -1;
 }
 
 // 3. Change (or add) the declared `: Type` of `elemName` to `newType`.
 @unsafe
-export fn sysmlWbRetype(
+export function sysmlWbRetype(
   srcPtr: ptr<u8>,
   srcLen: i32,
   elemNamePtr: ptr<u8>,
@@ -560,23 +560,23 @@ export fn sysmlWbRetype(
 
   let targetSymId: i32 = resolveFlexibleSym(tp, elemNamePtr as usize, elemNameLen);
   if (targetSymId < 0) return -1;
-  let targetSym: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, targetSymId));
+  let targetSym: SysmlSymEntry = ((sysmlSymPtr(tp, targetSymId)) as SysmlSymEntry);
 
   let sess: usize = unparseSessionNew(srcAddr, srcLen);
   let tx: usize = unparseTxBegin(sess);
 
   let tgtNode: i32 = findTypedRelTargetNode(arenaPtr, srcAddr, targetSym.cstNodeId, 0);
   if (tgtNode >= 0) {
-    let tn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, tgtNode));
+    let tn: CstNode = ((cstNodePtr(arenaPtr, tgtNode)) as CstNode);
     let s: i32 = trimStart(srcAddr, tn.start, tn.end);
     let e: i32 = trimEnd(srcAddr, s, tn.end);
     unparseTxReplaceRange(tx, s, e, newTypePtr as usize, newTypeLen);
   } else {
     // Fallback: check REL_TYPED_BY edge in SysmlTable
-    let tbl: SysmlTable = changetype<SysmlTable>(tp);
+    let tbl: SysmlTable = (tp as SysmlTable);
     let foundRel: bool = false;
     for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-      let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+      let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
       if (r.ownerSymId == targetSymId && r.kind == REL_TYPED_BY) {
         let s: i32 = trimStart(srcAddr, r.startByte, r.endByte);
         let e: i32 = trimEnd(srcAddr, s, r.endByte);
@@ -589,12 +589,12 @@ export fn sysmlWbRetype(
       // Insert ` : <newType>` after the element name
       let nameNode: i32 = findDeepFieldNoBlock(arenaPtr, targetSym.cstNodeId, CST_F_NAME, 0);
       if (nameNode < 0) return -1;
-      let nn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nameNode));
+      let nn: CstNode = ((cstNodePtr(arenaPtr, nameNode)) as CstNode);
       let insPos: i32 = trimEnd(srcAddr, nn.start, nn.end);
       let frag: usize = bufNew(newTypeLen + 8);
       emitCstr(frag, " : " as ptr<u8>);
       emitSlice(frag, newTypePtr as usize, newTypeLen);
-      let fb: InternalBuf = changetype<InternalBuf>(frag);
+      let fb: InternalBuf = (frag as InternalBuf);
       unparseTxInsertAt(tx, insPos, fb.data as usize, fb.len);
     }
   }
@@ -608,7 +608,7 @@ export fn sysmlWbRetype(
 
 // 4. Insert `connect <srcEnd> to <dstEnd>;` inside `parentName`.
 @unsafe
-export fn sysmlWbConnect(
+export function sysmlWbConnect(
   srcPtr: ptr<u8>,
   srcLen: i32,
   parentNamePtr: ptr<u8>,
@@ -639,7 +639,7 @@ export fn sysmlWbConnect(
 
   let parentSymId: i32 = resolveFlexibleSym(tp, parentNamePtr as usize, parentNameLen);
   if (parentSymId < 0) return -1;
-  let parentSym: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, parentSymId));
+  let parentSym: SysmlSymEntry = ((sysmlSymPtr(tp, parentSymId)) as SysmlSymEntry);
 
   let stmt: usize = bufNew(srcEndLen + dstEndLen + 24);
   emitCstr(stmt, "connect " as ptr<u8>);
@@ -647,7 +647,7 @@ export fn sysmlWbConnect(
   emitCstr(stmt, " to " as ptr<u8>);
   emitSlice(stmt, dstEndPtr as usize, dstEndLen);
   bufByte(stmt, 59); // ';'
-  let sb: InternalBuf = changetype<InternalBuf>(stmt);
+  let sb: InternalBuf = (stmt as InternalBuf);
 
   let sess: usize = unparseSessionNew(srcAddr, srcLen);
   let tx: usize = unparseTxBegin(sess);
@@ -663,7 +663,7 @@ export fn sysmlWbConnect(
 
 // 5. Update (or insert) the initializer expression of attribute/feature `attrName` to `newExpr`.
 @unsafe
-export fn sysmlWbUpdateAttr(
+export function sysmlWbUpdateAttr(
   srcPtr: ptr<u8>,
   srcLen: i32,
   attrNamePtr: ptr<u8>,
@@ -690,13 +690,13 @@ export fn sysmlWbUpdateAttr(
 
   let attrSymId: i32 = resolveFlexibleSym(tp, attrNamePtr as usize, attrNameLen);
   if (attrSymId < 0) return -1;
-  let attrSym: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, attrSymId));
+  let attrSym: SysmlSymEntry = ((sysmlSymPtr(tp, attrSymId)) as SysmlSymEntry);
 
   let sess: usize = unparseSessionNew(srcAddr, srcLen);
   let tx: usize = unparseTxBegin(sess);
 
   if (attrSym.valCstId >= 0) {
-    let vn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, attrSym.valCstId));
+    let vn: CstNode = ((cstNodePtr(arenaPtr, attrSym.valCstId)) as CstNode);
     let s: i32 = trimStart(srcAddr, vn.start, vn.end);
     let e: i32 = trimEnd(srcAddr, s, vn.end);
     unparseTxReplaceRange(tx, s, e, newExprPtr as usize, newExprLen);
@@ -718,7 +718,7 @@ export fn sysmlWbUpdateAttr(
     let frag: usize = bufNew(newExprLen + 8);
     emitCstr(frag, " = " as ptr<u8>);
     emitSlice(frag, newExprPtr as usize, newExprLen);
-    let fb: InternalBuf = changetype<InternalBuf>(frag);
+    let fb: InternalBuf = (frag as InternalBuf);
     unparseTxInsertAt(tx, insPos, fb.data as usize, fb.len);
   }
 

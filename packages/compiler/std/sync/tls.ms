@@ -36,7 +36,7 @@ function hashTid(tid: i32): i32 {
 }
 
 export function tlsNew(maxThreadsPow2: i32): usize {
-  let req: i32 = maxThreadsPow2 > 2 ? maxThreadsPow2 : 16;
+  let req: i32 = maxThreadsPow2 if maxThreadsPow2 > 2 else 16;
   let cap: i32 = 4;
   while (cap < req) {
     cap = cap << 1;
@@ -129,18 +129,18 @@ export function tlsSet(slotPtr: usize, val: i64): bool {
 }
 
 export function tlsGet(slotPtr: usize): i64 {
-  if (slotPtr == 0) return 0 as i64;
+  if (slotPtr == 0) return 0i64;
   let cap: i32 = load<i32>(slotPtr + OFF_TLS_CAP);
   let mask: i32 = load<i32>(slotPtr + OFF_TLS_MASK);
   let entriesPtr: usize = load<i64>(slotPtr + OFF_TLS_ENTRIES_PTR) as usize;
-  if (cap <= 0 || entriesPtr == 0) return 0 as i64;
+  if (cap <= 0 || entriesPtr == 0) return 0i64;
 
   let tid: i32 = threadId();
   let idx: i32 = hashTid(tid) & mask;
   for (let p: i32 = 0; p < cap; p++) {
     let entry: usize = entriesPtr + ((idx * TLS_ENTRY_BYTES) as usize);
     let st: i32 = atomicLoad<i32>(entry, ORDER_ACQUIRE);
-    if (st == TLS_EMPTY) return 0 as i64;
+    if (st == TLS_EMPTY) return 0i64;
     while (st == TLS_WRITING) {
       threadYield();
       st = atomicLoad<i32>(entry, ORDER_ACQUIRE);
@@ -150,7 +150,7 @@ export function tlsGet(slotPtr: usize): i64 {
     }
     idx = (idx + 1) & mask;
   }
-  return 0 as i64;
+  return 0i64;
 }
 
 export function tlsHas(slotPtr: usize): bool {
@@ -196,7 +196,7 @@ export function tlsClear(slotPtr: usize): bool {
       st = atomicLoad<i32>(entry, ORDER_ACQUIRE);
     }
     if (st == TLS_READY && atomicLoad<i32>(entry + 4, ORDER_RELAXED) == tid) {
-      atomicStore<i64>(entry + 8, 0 as i64, ORDER_RELAXED);
+      atomicStore<i64>(entry + 8, 0i64, ORDER_RELAXED);
       atomicStore<i32>(entry, TLS_TOMBSTONE, ORDER_RELEASE);
       return true;
     }

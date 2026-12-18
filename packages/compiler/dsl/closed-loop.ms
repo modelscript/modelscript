@@ -84,18 +84,18 @@ function copyBytesLoop(dst: usize, src: usize, len: i32): void {
 
 @unsafe
 function allocCopyBytes(src: usize, len: i32): usize {
-  let n: i32 = len > 0 ? len : 0;
+  let n: i32 = len if len > 0 else 0;
   let dst: usize = stdAlloc(n + 1);
   if (n > 0 && src != 0) copyBytesLoop(dst, src, n);
-  store<u8>(dst + (n as usize), 0 as u8);
+  store<u8>(dst + (n as usize), 0u8);
   return dst;
 }
 
 @unsafe
-export fn closedLoopArenaNew(initCap: i32): usize {
-  let cap: i32 = initCap > 4 ? initCap : 8;
+export function closedLoopArenaNew(initCap: i32): usize {
+  let cap: i32 = initCap if initCap > 4 else 8;
   let ap: usize = stdAlloc(sizeof(ClosedLoopPatch));
-  let p: ClosedLoopPatch = changetype<ClosedLoopPatch>(ap);
+  let p: ClosedLoopPatch = ap as ClosedLoopPatch;
   p.count = 0;
   p.cap = cap;
   p.titlePtr = stdAlloc(cap * sizeof(usize)) as ptr<usize>;
@@ -110,7 +110,7 @@ export fn closedLoopArenaNew(initCap: i32): usize {
 
 @unsafe
 function closedLoopArenaGrow(p: ClosedLoopPatch): void {
-  let nc: i32 = p.cap > 0 ? p.cap * 2 : 8;
+  let nc: i32 = p.cap * 2 if p.cap > 0 else 8;
   let nTitlePtr: ptr<usize> = stdAlloc(nc * sizeof(usize)) as ptr<usize>;
   let nTitleLen: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
   let nStartOff: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
@@ -327,7 +327,7 @@ function isOffsetInsideCommentOrString(srcPtr: usize, srcLen: i32, off: i32): bo
 }
 
 @unsafe
-export fn closedLoopValidatePatch(
+export function closedLoopValidatePatch(
   srcPtr: usize,
   srcLen: i32,
   diagCode: i32,
@@ -372,7 +372,7 @@ export fn closedLoopValidatePatch(
   copyBytesLoop(patched, srcPtr, startOff);
   copyBytesLoop(patched + (startOff as usize), newTextPtr, newTextLen);
   copyBytesLoop(patched + ((startOff + newTextLen) as usize), srcPtr + (endOff as usize), srcLen - endOff);
-  store<u8>(patched + (outLen as usize), 0 as u8);
+  store<u8>(patched + (outLen as usize), 0u8);
 
   let origOpenBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
   let origCloseBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
@@ -393,7 +393,7 @@ export fn closedLoopValidatePatch(
   }
 
   stdArenaReset(mark);
-  return delimOk ? 1 : 0;
+  return 1 if delimOk else 0;
 }
 
 @unsafe
@@ -409,7 +409,7 @@ function closedLoopPushPatch(
   newTextPtr: usize,
   newTextLen: i32
 ): i32 {
-  let p: ClosedLoopPatch = changetype<ClosedLoopPatch>(ap);
+  let p: ClosedLoopPatch = ap as ClosedLoopPatch;
   if (closedLoopHasDuplicate(p, startOff, endOff, newTextPtr, newTextLen)) return 0;
   let ok: i32 = closedLoopValidatePatch(srcPtr, srcLen, diagCode, startOff, endOff, newTextPtr, newTextLen);
   if (ok == 0) return 0;
@@ -647,9 +647,9 @@ function suggestNamingFix(
   if (!wantUpper && !isUpperAscii(c0)) return;
 
   let newBuf: usize = allocCopyBytes(srcPtr + (idStart as usize), idLen);
-  store<u8>(newBuf, (wantUpper ? (c0 - 32) : (c0 + 32)) as u8);
+  store<u8>(newBuf, ((c0 - 32) if wantUpper else (c0 + 32)) as u8);
 
-  let titleB: usize = stdBufNew(64);
+  let titleB: StdBuf = stdBufNew(64);
   if (diagCode == 1003) stdBufStr(titleB, "Capitalize definition name to '" as ptr<u8>);
   else if (diagCode == 1005) stdBufStr(titleB, "Capitalize package name to '" as ptr<u8>);
   else stdBufStr(titleB, "Lowercase usage name to '" as ptr<u8>);
@@ -677,8 +677,8 @@ function parseUnsignedDigits(p: usize, len: i32, outVal: ptr<i32>): bool {
   for (let i: i32 = 0; i < len; i += 1) {
     let c: i32 = load<u8>(p + (i as usize)) as i32;
     if (!isDigit(c)) return false;
-    acc = acc * (10 as i64) + ((c - 48) as i64);
-    if (acc > (2147483647 as i64)) return false;
+    acc = acc * (10i64) + ((c - 48) as i64);
+    if (acc > (2147483647i64)) return false;
   }
   outVal[0] = acc as i32;
   return true;
@@ -766,12 +766,12 @@ function suggestMultiplicityFix(
             inverted = true;
           }
           if (inverted) {
-            let newB: usize = stdBufNew(lLen + rLen + 4);
+            let newB: StdBuf = stdBufNew(lLen + rLen + 4);
             stdBufSlice(newB, srcPtr + (rs as usize), rLen);
             stdBufStr(newB, ".." as ptr<u8>);
             stdBufSlice(newB, srcPtr + (ls as usize), lLen);
 
-            let titleB: usize = stdBufNew(64);
+            let titleB: StdBuf = stdBufNew(64);
             stdBufStr(titleB, "Swap multiplicity bounds to [" as ptr<u8>);
             stdBufSlice(titleB, stdBufDataPtr(newB), stdBufLen(newB));
             stdBufByte(titleB, 93);
@@ -884,7 +884,7 @@ function suggestMissingDelimFix(
 
   // 2. Scan inside [s0, e0) (or line starting at s0) for statement lacking trailing ';'
   let lineEnd: i32 = s0;
-  let limit: i32 = e0 > s0 ? e0 : srcLen;
+  let limit: i32 = e0 if e0 > s0 else srcLen;
   while (lineEnd < limit) {
     let ch: i32 = load<u8>(srcPtr + (lineEnd as usize)) as i32;
     if (ch == 10 || ch == 125 || ch == 59 || ch == 123) break;
@@ -997,7 +997,7 @@ function headerHasPackageKw(srcPtr: usize, braceIdx: i32): bool {
 function sliceContainsScalarImport(srcPtr: usize, lo: i32, hi: i32): bool {
   let needle: usize = "ScalarValues::*" as usize;
   let nLen: i32 = 15;
-  let s: i32 = lo < 0 ? 0 : lo;
+  let s: i32 = 0 if lo < 0 else lo;
   for (let i: i32 = s; i + nLen <= hi; i += 1) {
     if (stdSliceEq(srcPtr + (i as usize), nLen, needle, nLen)) return true;
   }
@@ -1089,7 +1089,7 @@ function suggestScalarImportFix(
     if (c == 123) {
       if (sp < maxDepth) {
         stkOff[sp] = i;
-        stkPkg[sp] = headerHasPackageKw(srcPtr, i) ? 1 : 0;
+        stkPkg[sp] = 1 if headerHasPackageKw(srcPtr, i) else 0;
         sp += 1;
       }
     } else if (c == 125 && sp > 0) {
@@ -1110,7 +1110,7 @@ function suggestScalarImportFix(
   if (pkgBrace >= 0) {
     if (sliceContainsScalarImport(srcPtr, pkgBrace + 1, s0)) return;
     let insOff: i32 = pkgBrace + 1;
-    let editB: usize = stdBufNew(48);
+    let editB: StdBuf = stdBufNew(48);
     let pAfter: i32 = insOff;
     let hasNl: bool = false;
     while (pAfter < srcLen) {
@@ -1209,7 +1209,7 @@ function emitJsonKey(out: usize, key: ptr<u8>): void {
 }
 
 @unsafe
-export fn closedLoopSuggestFixes(
+export function closedLoopSuggestFixes(
   srcPtr: usize,
   srcLen: i32,
   diagCode: i32,
@@ -1235,7 +1235,7 @@ export fn closedLoopSuggestFixes(
   else if (diagCode == 2002) kind = ClosedLoopDiagKind.UnresolvedScalar;
   else if (diagCode == 3004) kind = ClosedLoopDiagKind.InvertedMult;
 
-  match (kind) {
+  switch (kind) {
     DefNaming => {
       suggestNamingFix(ap, srcPtr, srcLen, diagCode, startOff, endOff, targetNamePtr, targetNameLen);
     }
@@ -1257,7 +1257,7 @@ export fn closedLoopSuggestFixes(
     _ => {}
   }
 
-  let p: ClosedLoopPatch = changetype<ClosedLoopPatch>(ap);
+  let p: ClosedLoopPatch = ap as ClosedLoopPatch;
   stdBufByte(outAddr, 91);
   let emitted: i32 = 0;
   for (let i: i32 = 0; i < p.count; i += 1) {

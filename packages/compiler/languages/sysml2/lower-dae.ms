@@ -94,13 +94,13 @@ function kwIs(tp: usize, kwId: i32, lit: ptr<u8>, len: i32): bool {
 
 function lowerExprToDae(bp: usize, ea: usize, exprId: i32, scopePrefixPtr: usize, scopePrefixLen: i32): i32 {
   if (ea == 0 || exprId < 0) return dbExprReal(bp, 0.0);
-  let n: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, exprId));
+  let n: SysmlExprNode = ((sysmlExprPtr(ea, exprId)) as SysmlExprNode);
   if (n.kind == SE_NUM) return dbExprReal(bp, n.numVal);
-  if (n.kind == SE_BOOL) return dbExprReal(bp, n.boolVal != 0 ? 1.0 : 0.0);
+  if (n.kind == SE_BOOL) return dbExprReal(bp, 1.0 if n.boolVal != 0 else 0.0);
   if (n.kind == SE_UNIT) return lowerExprToDae(bp, ea, n.left, scopePrefixPtr, scopePrefixLen);
   if (n.kind == SE_UNARY) {
     let inner: i32 = lowerExprToDae(bp, ea, n.left, scopePrefixPtr, scopePrefixLen);
-    return n.op == SOP_NEG ? dbExprNeg(bp, inner) : inner;
+    return dbExprNeg(bp, inner) if n.op == SOP_NEG else inner;
   }
   if (n.kind == SE_IDENT) {
     if (stdSliceEq(n.textPtr, n.textLen, "time" as usize, 4)) return dbExprTime(bp);
@@ -112,7 +112,7 @@ function lowerExprToDae(bp: usize, ea: usize, exprId: i32, scopePrefixPtr: usize
   }
   if (n.kind == SE_MEMBER) {
     // Flatten `a.b` as variable lookup `a_b` or `b`
-    let inner: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, n.left));
+    let inner: SysmlExprNode = ((sysmlExprPtr(ea, n.left)) as SysmlExprNode);
     let vid: i32 = dbFindVar(bp, n.textPtr, n.textLen);
     if (vid < 0) {
       vid = dbAddVar(bp, n.textPtr, n.textLen, DAE_TYPE_REAL, DAE_VAR_CONTINUOUS, DAE_CAUS_LOCAL, DAE_VFLAG_NONE, 0.0);
@@ -120,8 +120,8 @@ function lowerExprToDae(bp: usize, ea: usize, exprId: i32, scopePrefixPtr: usize
     return dbExprVar(bp, vid);
   }
   if (n.kind == SE_CALL) {
-    let a0: i32 = n.left >= 0 ? lowerExprToDae(bp, ea, n.left, scopePrefixPtr, scopePrefixLen) : -1;
-    let a1: i32 = n.right >= 0 ? lowerExprToDae(bp, ea, n.right, scopePrefixPtr, scopePrefixLen) : -1;
+    let a0: i32 = lowerExprToDae(bp, ea, n.left, scopePrefixPtr, scopePrefixLen) if n.left >= 0 else -1;
+    let a1: i32 = lowerExprToDae(bp, ea, n.right, scopePrefixPtr, scopePrefixLen) if n.right >= 0 else -1;
     if (stdSliceEq(n.textPtr, n.textLen, "der" as usize, 3) && a0 >= 0) return dbExprDer(bp, a0);
     if (stdSliceEq(n.textPtr, n.textLen, "sin" as usize, 3)) return dbExprCall(bp, DB_FN_SIN, a0, -1);
     if (stdSliceEq(n.textPtr, n.textLen, "cos" as usize, 3)) return dbExprCall(bp, DB_FN_COS, a0, -1);
@@ -131,7 +131,7 @@ function lowerExprToDae(bp: usize, ea: usize, exprId: i32, scopePrefixPtr: usize
     if (stdSliceEq(n.textPtr, n.textLen, "abs" as usize, 3)) return dbExprCall(bp, DB_FN_ABS, a0, -1);
     if (stdSliceEq(n.textPtr, n.textLen, "min" as usize, 3)) return dbExprCall(bp, DB_FN_MIN, a0, a1);
     if (stdSliceEq(n.textPtr, n.textLen, "max" as usize, 3)) return dbExprCall(bp, DB_FN_MAX, a0, a1);
-    return a0 >= 0 ? a0 : dbExprReal(bp, 0.0);
+    return a0 if a0 >= 0 else dbExprReal(bp, 0.0);
   }
   if (n.kind == SE_BIN) {
     let l: i32 = lowerExprToDae(bp, ea, n.left, scopePrefixPtr, scopePrefixLen);
@@ -146,25 +146,25 @@ function lowerExprToDae(bp: usize, ea: usize, exprId: i32, scopePrefixPtr: usize
   return dbExprReal(bp, 0.0);
 }
 
-fn isDescendantOrSelf(tp: usize, symId: i32, rootSymId: i32): bool {
+function isDescendantOrSelf(tp: usize, symId: i32, rootSymId: i32): bool {
   if (rootSymId < 0) return true;
   let cur: i32 = symId;
   while (cur >= 0) {
     if (cur == rootSymId) return true;
-    cur = changetype<SysmlSymEntry>(sysmlSymPtr(tp, cur)).parentId;
+    cur = ((sysmlSymPtr(tp, cur)) as SysmlSymEntry).parentId;
   }
   return false;
 }
 
-export fn sysmlLowerToDae(tp: usize, targetNamePtr: usize, targetNameLen: i32): usize {
+export function sysmlLowerToDae(tp: usize, targetNamePtr: usize, targetNameLen: i32): usize {
   let rootSym: i32 = -1;
   let modelNamePtr: usize = "SysmlModel" as usize;
   let modelNameLen: i32 = 10;
 
   if (tp != 0 && targetNamePtr != 0 && targetNameLen > 0) {
-    let tbl: SysmlTable = changetype<SysmlTable>(tp);
+    let tbl: SysmlTable = (tp as SysmlTable);
     for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-      let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+      let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
       if (se.nameId >= 0 && stdSliceEq(sysmlStrPtr(tp, se.nameId), sysmlStrLen(tp, se.nameId), targetNamePtr, targetNameLen)) {
         rootSym = i;
         modelNamePtr = sysmlStrPtr(tp, se.nameId);
@@ -173,9 +173,9 @@ export fn sysmlLowerToDae(tp: usize, targetNamePtr: usize, targetNameLen: i32): 
       }
     }
   } else if (tp != 0) {
-    let tbl: SysmlTable = changetype<SysmlTable>(tp);
+    let tbl: SysmlTable = (tp as SysmlTable);
     for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-      let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+      let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
       if (se.kind == SYM_DEF && kwIs(tp, se.elemKwId, "part" as ptr<u8>, 4) && se.nameId >= 0) {
         rootSym = i;
         modelNamePtr = sysmlStrPtr(tp, se.nameId);
@@ -188,13 +188,13 @@ export fn sysmlLowerToDae(tp: usize, targetNamePtr: usize, targetNameLen: i32): 
   let bp: usize = daeBuilderNew(modelNamePtr, modelNameLen);
   if (tp == 0) return bp;
 
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let ea: usize = sysmlExprArenaNew(64);
   let okBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
 
   // 1. Lower scalar attributes / parameters / states into DAE variables
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (!isDescendantOrSelf(tp, i, rootSym)) continue;
     if (se.nameId < 0) continue;
 
@@ -239,35 +239,35 @@ export fn sysmlLowerToDae(tp: usize, targetNamePtr: usize, targetNameLen: i32): 
 
   // 2. Lower constraint / assert equality equations `lhs == rhs` into DAE equations
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (!isDescendantOrSelf(tp, i, rootSym)) continue;
     if (kwIs(tp, se.elemKwId, "constraint" as ptr<u8>, 10) || kwIs(tp, se.elemKwId, "assert" as ptr<u8>, 6) || kwIs(tp, se.elemKwId, "calc" as ptr<u8>, 4)) {
       let seArena: usize = sysmlSymArena(tp, i);
-      let cstN: CstNode = changetype<CstNode>(cstNodePtr(seArena, se.cstNodeId));
+      let cstN: CstNode = ((cstNodePtr(seArena, se.cstNodeId)) as CstNode);
       let c0: i32 = cstN.firstChild;
       while (c0 >= 0) {
-        let cn0: CstNode = changetype<CstNode>(cstNodePtr(seArena, c0));
+        let cn0: CstNode = ((cstNodePtr(seArena, c0)) as CstNode);
         let bodyNode: i32 = -1;
         if (cn0.kind == CST_R_BLOCK_BODY) {
           bodyNode = c0;
         } else if (cn0.kind == CST_R_STMT_END) {
           let sc: i32 = cn0.firstChild;
           while (sc >= 0) {
-            if (changetype<CstNode>(cstNodePtr(seArena, sc)).kind == CST_R_BLOCK_BODY) {
+            if (((cstNodePtr(seArena, sc)) as CstNode).kind == CST_R_BLOCK_BODY) {
               bodyNode = sc;
               break;
             }
-            sc = changetype<CstNode>(cstNodePtr(seArena, sc)).nextSibling;
+            sc = ((cstNodePtr(seArena, sc)) as CstNode).nextSibling;
           }
         }
         if (bodyNode >= 0) {
-          let sub: i32 = changetype<CstNode>(cstNodePtr(seArena, bodyNode)).firstChild;
+          let sub: i32 = ((cstNodePtr(seArena, bodyNode)) as CstNode).firstChild;
           while (sub >= 0) {
-            let subN: CstNode = changetype<CstNode>(cstNodePtr(seArena, sub));
+            let subN: CstNode = ((cstNodePtr(seArena, sub)) as CstNode);
             if (subN.kind == CST_R_NAMESPACE_MEMBER || subN.kind == CST_R_EXPR) {
               let eid: i32 = sysmlLowerCstExpr(ea, seArena, sub);
               if (eid >= 0) {
-                let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
+                let en: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
                 if (en.kind == SE_BIN && en.op == SOP_EQ) {
                   let lhsD: i32 = lowerExprToDae(bp, ea, en.left, 0, 0);
                   let rhsD: i32 = lowerExprToDae(bp, ea, en.right, 0, 0);
@@ -285,7 +285,7 @@ export fn sysmlLowerToDae(tp: usize, targetNamePtr: usize, targetNameLen: i32): 
 
   // 3. Lower port connections (`connect a to b`) as algebraic coupling equations
   for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
     if (r.kind != REL_CONNECTS || r.srcNameId < 0 || r.tgtNameId < 0) continue;
     if (!isDescendantOrSelf(tp, r.ownerSymId, rootSym)) continue;
     let sVid: i32 = dbFindVar(bp, sysmlStrPtr(tp, r.srcNameId), sysmlStrLen(tp, r.srcNameId));

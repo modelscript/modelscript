@@ -309,11 +309,11 @@ function emitGap(st: SysmlFmtState, gapStart: i32, gapEnd: i32, nextIsEof: bool,
 }
 
 @unsafe
-export fn sysmlFormatSource(srcPtr: usize, srcLen: i32, indentWidth: i32): usize {
-  let out: usize = stdBufNew(srcLen > 64 ? srcLen + 64 : 64);
+export function sysmlFormatSource(srcPtr: usize, srcLen: i32, indentWidth: i32): usize {
+  let out: usize = stdBufNew(srcLen + 64 if srcLen > 64 else 64);
   if (srcPtr == 0 || srcLen <= 0) return out;
 
-  let iw: i32 = indentWidth > 0 ? indentWidth : 2;
+  let iw: i32 = indentWidth if indentWidth > 0 else 2;
   let lexPtr: usize = dslNewLexer(srcPtr, srcLen);
   dslAddOp(lexPtr, "::" as usize, 2, OP_COLON_COLON);
   dslAddOp(lexPtr, ":=" as usize, 2, OP_ASSIGN);
@@ -338,7 +338,7 @@ export fn sysmlFormatSource(srcPtr: usize, srcLen: i32, indentWidth: i32): usize
   dslSetSingleQuoteIdent(lexPtr, 1);
 
   let tokCount: i32 = dslTokenize(lexPtr);
-  let st: SysmlFmtState = changetype<SysmlFmtState>(stdAlloc(sizeof(SysmlFmtState)));
+  let st: SysmlFmtState = ((stdAlloc(sizeof(SysmlFmtState))) as SysmlFmtState);
   st.out = out;
   st.srcPtr = srcPtr;
   st.srcLen = srcLen;
@@ -353,7 +353,7 @@ export fn sysmlFormatSource(srcPtr: usize, srcLen: i32, indentWidth: i32): usize
   let prevTokStart: i32 = 0;
   let ti: i32 = 0;
   while (ti < tokCount) {
-    let tok: DslTok = changetype<DslTok>(dslTokAt(lexPtr, ti));
+    let tok: DslTok = ((dslTokAt(lexPtr, ti)) as DslTok);
     if (tok.kind == LEX_EOF) {
       emitGap(st, st.prevEnd, tok.start, true, false);
       break;

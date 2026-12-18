@@ -60,7 +60,7 @@ export async function runPolyglotImportSuite({ pkgDir, run, runExpectExit, runWa
         "    subClass(SlackBus, Generator);",
         "  }",
         "}",
-        "export fn main(): i32 { return 0; }",
+        "export function main(): i32 { return 0; }",
         "",
       ].join("\n")
     );
@@ -87,7 +87,7 @@ export async function runPolyglotImportSuite({ pkgDir, run, runExpectExit, runWa
   const lspSrc = [
     'import { Plant } from "./sample-plant.mo";',
     'import { Grid } from "./sample-3bus.raw";',
-    "export fn main(): i32 {",
+    "export function main(): i32 {",
     "  let p: Plant;",
     "  let g: Grid;",
     "  return 0;",

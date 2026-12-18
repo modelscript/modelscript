@@ -19,15 +19,15 @@ import {
 import { smAddTransition, smEmitWhenEqs, smNew, smStep } from "../std/dae/state-machine";
 import { dbEgraphSimplifyExpr } from "../std/dae/egraph";
 import { adjointAccumStep, smoothIf } from "../std/dae/adjoint";
-import { zonoAffineMap, zonoBoxBounds, zonoNew, Zonotope } from "../std/formal/zonotope";
-import { certVerifyEnclosure, certNew, oiAdd, oiMul, ProofCert } from "../std/formal/cert";
-import { ontoAddClass, ontoAddSubClass, ontoCheckBundle, ontoDynamicNew } from "../std/formal/ontology";
-import { catAddDependency, catAddPort, catBlastRadius, catNew, catPortsCompatible } from "../std/formal/catalog";
-import { featherstonePlanarAba } from "../std/robotics/featherstone";
+import { zonoAffineMap, zonoBoxBounds, zonoNew, Zonotope } from "../std/verify/zonotope";
+import { certVerifyEnclosure, certNew, oiAdd, oiMul, ProofCert } from "../std/verify/cert";
+import { ontoAddClass, ontoAddSubClass, ontoCheckBundle, ontoDynamicNew } from "../std/knowledge/ontology";
+import { catAddDependency, catAddPort, catBlastRadius, catNew, catPortsCompatible } from "../std/knowledge/catalog";
+import { featherstonePlanarAba } from "../std/domain/robotics/featherstone";
 import { molHeat1D } from "../std/dae/pde-mol";
 import { testFinish, testNew, testRun } from "../std/test/assert";
 
-export fn test_kv_sm_egraph_adjoint(): i32 {
+export function test_kv_sm_egraph_adjoint(): i32 {
   // 1. Generic KV Extractor over CstArena ("Evaluate = true, Icon(1)")
   let src: ptr<u8> = "Evaluate = true, Icon(1)" as ptr<u8>;
   let arena: usize = cstNewArena(src as usize, 24, 32);
@@ -84,10 +84,10 @@ export fn test_kv_sm_egraph_adjoint(): i32 {
   return 0;
 }
 
-export fn test_zono_cert_cat_aba_mol(): i32 {
+export function test_zono_cert_cat_aba_mol(): i32 {
   // 5. Zonotope affine map & box bounds
   let zp: usize = zonoNew(1, 1);
-  let z: Zonotope = changetype<Zonotope>(zp);
+  let z: Zonotope = (zp as Zonotope);
   z.cPtr[0] = 2.0; z.gPtr[0] = 0.5;
   let zp2: usize = zonoNew(1, 1);
   let aMat: ptr<f64> = stdAlloc(8) as ptr<f64>;
@@ -105,7 +105,7 @@ export fn test_zono_cert_cat_aba_mol(): i32 {
   oiMul(oi, oi[0], oi[1], 2.0, 2.0);
   let cp: usize = certNew(4);
   if (!certVerifyEnclosure(cp, 1, oi[0], oi[1], 10.0)) return 2;
-  if (changetype<ProofCert>(cp).allPassed != 1) return 3;
+  if ((cp as ProofCert).allPassed != 1) return 3;
 
   // 7. Ontology Catalog & Blast Radius
   let op: usize = ontoDynamicNew();
@@ -145,7 +145,7 @@ export fn test_zono_cert_cat_aba_mol(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let t: usize = testNew("dae-polyglot8" as usize, 13);
   testRun(t, test_kv_sm_egraph_adjoint(), "kv_sm_egraph_adjoint" as usize, 20);
   testRun(t, test_zono_cert_cat_aba_mol(), "zono_cert_cat_aba_mol" as usize, 21);

@@ -29,7 +29,7 @@ declare function gfx_ubo_f32(idx: i32): f32;
 declare function gfx_out_color(r: f32, g: f32, b: f32, a: f32): void;
 
 @fragment
-export fn main(): void {
+export function main(): void {
   let nx: f32 = gfx_in_normal_x();
   let ny: f32 = gfx_in_normal_y();
   let nz: f32 = gfx_in_normal_z();
@@ -40,19 +40,19 @@ export fn main(): void {
   let amb: f32 = gfx_ubo_f32(19);
 
   let ndotl: f32 = nx * lx + ny * ly + nz * lz;
-  if (ndotl < (0.0 as f32)) {
-    ndotl = 0.0 as f32;
+  if (ndotl < (0.0f32)) {
+    ndotl = 0.0f32;
   }
-  let shade: f32 = amb + ((1.0 as f32) - amb) * ndotl;
-  if (shade > (1.0 as f32)) {
-    shade = 1.0 as f32;
+  let shade: f32 = amb + ((1.0f32) - amb) * ndotl;
+  if (shade > (1.0f32)) {
+    shade = 1.0f32;
   }
 
   let _u: f32 = gfx_in_uv_x();
   let _v: f32 = gfx_in_uv_y();
-  let checker: f32 = 1.0 as f32;
-  if ((_u < (0.0 as f32)) && (_v < (0.0 as f32))) {
-    checker = 0.9 as f32;
+  let checker: f32 = 1.0f32;
+  if ((_u < (0.0f32)) && (_v < (0.0f32))) {
+    checker = 0.9f32;
   }
 
   gfx_out_color(

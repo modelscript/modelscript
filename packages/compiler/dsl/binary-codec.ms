@@ -47,7 +47,7 @@ export struct BinaryCodecRecord {
   ok: bool;
 }
 
-export fn bcSchemaNew(pool: ptr<ScratchPool>, maxFields: i32, endian: i32): ptr<BinaryCodecSchema> {
+export function bcSchemaNew(pool: ptr<ScratchPool>, maxFields: i32, endian: i32): ptr<BinaryCodecSchema> {
   let s: ptr<BinaryCodecSchema> = pool.allocBytes(sizeof(BinaryCodecSchema) as i32) as ptr<BinaryCodecSchema>;
   s.nFields = 0;
   s.maxFields = maxFields;
@@ -63,7 +63,7 @@ export fn bcSchemaNew(pool: ptr<ScratchPool>, maxFields: i32, endian: i32): ptr<
   return s;
 }
 
-fn bcPushField(
+function bcPushField(
   s: ptr<BinaryCodecSchema>,
   k: i32,
   colLen: i32,
@@ -86,51 +86,51 @@ fn bcPushField(
   return idx;
 }
 
-export fn bcAddMagic(s: ptr<BinaryCodecSchema>, ptrMagic: usize, len: i32): i32 {
+export function bcAddMagic(s: ptr<BinaryCodecSchema>, ptrMagic: usize, len: i32): i32 {
   return bcPushField(s, BC_MAGIC, len, -1, 0, 0, ptrMagic, len);
 }
 
-export fn bcAddU8(s: ptr<BinaryCodecSchema>): i32 {
+export function bcAddU8(s: ptr<BinaryCodecSchema>): i32 {
   return bcPushField(s, BC_U8, 1, -1, 0, 0, 0, 0);
 }
 
-export fn bcAddU16(s: ptr<BinaryCodecSchema>): i32 {
+export function bcAddU16(s: ptr<BinaryCodecSchema>): i32 {
   return bcPushField(s, BC_U16, 2, -1, 0, 0, 0, 0);
 }
 
-export fn bcAddI32(s: ptr<BinaryCodecSchema>): i32 {
+export function bcAddI32(s: ptr<BinaryCodecSchema>): i32 {
   return bcPushField(s, BC_I32, 4, -1, 0, 0, 0, 0);
 }
 
-export fn bcAddU32(s: ptr<BinaryCodecSchema>): i32 {
+export function bcAddU32(s: ptr<BinaryCodecSchema>): i32 {
   return bcPushField(s, BC_U32, 4, -1, 0, 0, 0, 0);
 }
 
-export fn bcAddF32(s: ptr<BinaryCodecSchema>): i32 {
+export function bcAddF32(s: ptr<BinaryCodecSchema>): i32 {
   return bcPushField(s, BC_F32, 4, -1, 0, 0, 0, 0);
 }
 
-export fn bcAddF64(s: ptr<BinaryCodecSchema>): i32 {
+export function bcAddF64(s: ptr<BinaryCodecSchema>): i32 {
   return bcPushField(s, BC_F64, 8, -1, 0, 0, 0, 0);
 }
 
-export fn bcAddFixedStr(s: ptr<BinaryCodecSchema>, byteLen: i32): i32 {
+export function bcAddFixedStr(s: ptr<BinaryCodecSchema>, byteLen: i32): i32 {
   return bcPushField(s, BC_FIXED_STR, byteLen, -1, 0, 0, 0, 0);
 }
 
-export fn bcAddBitfieldU32(s: ptr<BinaryCodecSchema>, shift: i32, mask: i32): i32 {
+export function bcAddBitfieldU32(s: ptr<BinaryCodecSchema>, shift: i32, mask: i32): i32 {
   return bcPushField(s, BC_BITFIELD_U32, 4, -1, shift, mask, 0, 0);
 }
 
-export fn bcAddArrayI32(s: ptr<BinaryCodecSchema>, countFieldIdx: i32): i32 {
+export function bcAddArrayI32(s: ptr<BinaryCodecSchema>, countFieldIdx: i32): i32 {
   return bcPushField(s, BC_ARRAY_I32, 4, countFieldIdx, 0, 0, 0, 0);
 }
 
-export fn bcAddArrayF64(s: ptr<BinaryCodecSchema>, countFieldIdx: i32): i32 {
+export function bcAddArrayF64(s: ptr<BinaryCodecSchema>, countFieldIdx: i32): i32 {
   return bcPushField(s, BC_ARRAY_F64, 8, countFieldIdx, 0, 0, 0, 0);
 }
 
-export fn bcRecordNew(pool: ptr<ScratchPool>, s: ptr<BinaryCodecSchema>): ptr<BinaryCodecRecord> {
+export function bcRecordNew(pool: ptr<ScratchPool>, s: ptr<BinaryCodecSchema>): ptr<BinaryCodecRecord> {
   let nf: i32 = s.nFields;
   let r: ptr<BinaryCodecRecord> = pool.allocBytes(sizeof(BinaryCodecRecord) as i32) as ptr<BinaryCodecRecord>;
   r.nFields = nf;
@@ -144,7 +144,7 @@ export fn bcRecordNew(pool: ptr<ScratchPool>, s: ptr<BinaryCodecSchema>): ptr<Bi
   r.bytesRead = 0;
   r.ok = false;
   for (let i: i32 = 0; i < nf; i += 1) {
-    r.i64Vals[i] = 0 as i64;
+    r.i64Vals[i] = 0i64;
     r.f64Vals[i] = 0.0;
     r.strPtrs[i] = 0;
     r.strLens[i] = 0;
@@ -155,13 +155,13 @@ export fn bcRecordNew(pool: ptr<ScratchPool>, s: ptr<BinaryCodecSchema>): ptr<Bi
   return r;
 }
 
-fn readU16End(p: usize, endian: i32): i32 {
+function readU16End(p: usize, endian: i32): i32 {
   let b0: i32 = load<u8>(p) as i32;
   let b1: i32 = load<u8>(p + 1) as i32;
-  return endian == BC_BE ? ((b0 << 8) | b1) : (b0 | (b1 << 8));
+  return ((b0 << 8) | b1) if endian == BC_BE else (b0 | (b1 << 8));
 }
 
-fn readI32End(p: usize, endian: i32): i32 {
+function readI32End(p: usize, endian: i32): i32 {
   let b0: i32 = load<u8>(p) as i32;
   let b1: i32 = load<u8>(p + 1) as i32;
   let b2: i32 = load<u8>(p + 2) as i32;
@@ -170,25 +170,25 @@ fn readI32End(p: usize, endian: i32): i32 {
   return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
 }
 
-fn readF32End(p: usize, scratch: usize, endian: i32): f64 {
+function readF32End(p: usize, scratch: usize, endian: i32): f64 {
   for (let k: i32 = 0; k < 4; k += 1) {
-    let srcOff: i32 = endian == BC_BE ? (3 - k) : k;
+    let srcOff: i32 = (3 - k) if endian == BC_BE else k;
     store<u8>(scratch + (k as usize), load<u8>(p + (srcOff as usize)));
   }
   let fp: ptr<f32> = scratch as ptr<f32>;
   return fp[0] as f64;
 }
 
-fn readF64End(p: usize, scratch: usize, endian: i32): f64 {
+function readF64End(p: usize, scratch: usize, endian: i32): f64 {
   for (let k: i32 = 0; k < 8; k += 1) {
-    let srcOff: i32 = endian == BC_BE ? (7 - k) : k;
+    let srcOff: i32 = (7 - k) if endian == BC_BE else k;
     store<u8>(scratch + (k as usize), load<u8>(p + (srcOff as usize)));
   }
   let fp: ptr<f64> = scratch as ptr<f64>;
   return fp[0];
 }
 
-fn writeU16End(buf: usize, v: i32, endian: i32): void {
+function writeU16End(buf: usize, v: i32, endian: i32): void {
   if (endian == BC_BE) {
     stdBufByte(buf, (v >> 8) & 255);
     stdBufByte(buf, v & 255);
@@ -198,7 +198,7 @@ fn writeU16End(buf: usize, v: i32, endian: i32): void {
   }
 }
 
-fn writeI32End(buf: usize, v: i32, endian: i32): void {
+function writeI32End(buf: usize, v: i32, endian: i32): void {
   if (endian == BC_BE) {
     stdBufByte(buf, (v >> 24) & 255);
     stdBufByte(buf, (v >> 16) & 255);
@@ -212,25 +212,25 @@ fn writeI32End(buf: usize, v: i32, endian: i32): void {
   }
 }
 
-fn writeF32End(buf: usize, v: f64, scratch: usize, endian: i32): void {
+function writeF32End(buf: usize, v: f64, scratch: usize, endian: i32): void {
   let fp: ptr<f32> = scratch as ptr<f32>;
   fp[0] = v as f32;
   for (let k: i32 = 0; k < 4; k += 1) {
-    let idx: i32 = endian == BC_BE ? (3 - k) : k;
+    let idx: i32 = (3 - k) if endian == BC_BE else k;
     stdBufByte(buf, load<u8>(scratch + (idx as usize)) as i32);
   }
 }
 
-fn writeF64End(buf: usize, v: f64, scratch: usize, endian: i32): void {
+function writeF64End(buf: usize, v: f64, scratch: usize, endian: i32): void {
   let fp: ptr<f64> = scratch as ptr<f64>;
   fp[0] = v;
   for (let k: i32 = 0; k < 8; k += 1) {
-    let idx: i32 = endian == BC_BE ? (7 - k) : k;
+    let idx: i32 = (7 - k) if endian == BC_BE else k;
     stdBufByte(buf, load<u8>(scratch + (idx as usize)) as i32);
   }
 }
 
-export fn bcDecode(pool: ptr<ScratchPool>, s: ptr<BinaryCodecSchema>, srcPtr: usize, srcLen: i32): ptr<BinaryCodecRecord> {
+export function bcDecode(pool: ptr<ScratchPool>, s: ptr<BinaryCodecSchema>, srcPtr: usize, srcLen: i32): ptr<BinaryCodecRecord> {
   let r: ptr<BinaryCodecRecord> = bcRecordNew(pool, s);
   let pos: i32 = 0;
   for (let i: i32 = 0; i < s.nFields; i += 1) {
@@ -254,7 +254,7 @@ export fn bcDecode(pool: ptr<ScratchPool>, s: ptr<BinaryCodecSchema>, srcPtr: us
     } else if (k == BC_I32 || k == BC_U32) {
       if (pos + 4 > srcLen) return r;
       let iv: i32 = readI32End(srcPtr + (pos as usize), s.endian);
-      r.i64Vals[i] = k == BC_U32 ? ((iv as i64) & (0xffffffff as i64)) : (iv as i64);
+      r.i64Vals[i] = ((iv as i64) & (0xffffffff as i64)) if k == BC_U32 else (iv as i64);
       pos += 4;
     } else if (k == BC_BITFIELD_U32) {
       if (pos + 4 > srcLen) return r;
@@ -278,17 +278,17 @@ export fn bcDecode(pool: ptr<ScratchPool>, s: ptr<BinaryCodecSchema>, srcPtr: us
       for (let c: i32 = 0; c < slen; c += 1) {
         let ch: u8 = load<u8>(srcPtr + ((pos + c) as usize));
         store<u8>(dst + (c as usize), ch);
-        if (ch != (0 as u8) && actual == c) actual = c + 1;
+        if (ch != (0u8) && actual == c) actual = c + 1;
       }
-      store<u8>(dst + (slen as usize), 0 as u8);
+      store<u8>(dst + (slen as usize), 0u8);
       r.strPtrs[i] = dst;
       r.strLens[i] = actual;
       pos += slen;
     } else if (k == BC_ARRAY_I32) {
       let cf: i32 = s.countFieldIdx[i];
-      let cnt: i32 = (cf >= 0 && cf < i) ? (r.i64Vals[cf] as i32) : s.countOrLen[i];
+      let cnt: i32 = (r.i64Vals[cf] as i32) if (cf >= 0 && cf < i) else s.countOrLen[i];
       if (cnt < 0 || pos + cnt * 4 > srcLen) return r;
-      let arr: ptr<i32> = pool.allocI32(cnt > 0 ? cnt : 1);
+      let arr: ptr<i32> = pool.allocI32(cnt if cnt > 0 else 1);
       for (let j: i32 = 0; j < cnt; j += 1) {
         arr[j] = readI32End(srcPtr + ((pos + j * 4) as usize), s.endian);
       }
@@ -297,9 +297,9 @@ export fn bcDecode(pool: ptr<ScratchPool>, s: ptr<BinaryCodecSchema>, srcPtr: us
       pos += cnt * 4;
     } else if (k == BC_ARRAY_F64) {
       let cf: i32 = s.countFieldIdx[i];
-      let cnt: i32 = (cf >= 0 && cf < i) ? (r.i64Vals[cf] as i32) : s.countOrLen[i];
+      let cnt: i32 = (r.i64Vals[cf] as i32) if (cf >= 0 && cf < i) else s.countOrLen[i];
       if (cnt < 0 || pos + cnt * 8 > srcLen) return r;
-      let arr: ptr<f64> = pool.allocF64(cnt > 0 ? cnt : 1);
+      let arr: ptr<f64> = pool.allocF64(cnt if cnt > 0 else 1);
       for (let j: i32 = 0; j < cnt; j += 1) {
         arr[j] = readF64End(srcPtr + ((pos + j * 8) as usize), s.scratch, s.endian);
       }
@@ -313,7 +313,7 @@ export fn bcDecode(pool: ptr<ScratchPool>, s: ptr<BinaryCodecSchema>, srcPtr: us
   return r;
 }
 
-export fn bcEncode(s: ptr<BinaryCodecSchema>, r: ptr<BinaryCodecRecord>, outBuf: usize): bool {
+export function bcEncode(s: ptr<BinaryCodecSchema>, r: ptr<BinaryCodecRecord>, outBuf: usize): bool {
   for (let i: i32 = 0; i < s.nFields; i += 1) {
     let k: i32 = s.kind[i];
     if (k == BC_MAGIC) {
@@ -338,7 +338,7 @@ export fn bcEncode(s: ptr<BinaryCodecSchema>, r: ptr<BinaryCodecRecord>, outBuf:
       let sp: usize = r.strPtrs[i];
       let rl: i32 = r.strLens[i];
       for (let c: i32 = 0; c < slen; c += 1) {
-        let b: i32 = (sp != 0 && c < rl) ? (load<u8>(sp + (c as usize)) as i32) : 0;
+        let b: i32 = (load<u8>(sp + (c as usize)) as i32) if (sp != 0 && c < rl) else 0;
         stdBufByte(outBuf, b);
       }
     } else if (k == BC_ARRAY_I32) {
@@ -355,7 +355,7 @@ export fn bcEncode(s: ptr<BinaryCodecSchema>, r: ptr<BinaryCodecRecord>, outBuf:
 }
 
 // O(1) fixed-stride byte-offset random-access reader for packed f64 trajectory tables (.out / .psout).
-export fn bcDecodeWindowF64(
+export function bcDecodeWindowF64(
   srcPtr: usize,
   srcLen: i32,
   headerBytes: i32,
@@ -370,7 +370,7 @@ export fn bcDecodeWindowF64(
   let off: i32 = headerBytes + startRow * rowBytes;
   if (off < headerBytes || off >= srcLen) return 0;
   let availRows: i32 = (srcLen - off) / rowBytes;
-  let take: i32 = availRows < rowCount ? availRows : rowCount;
+  let take: i32 = availRows if availRows < rowCount else rowCount;
   let scratch: usize = stdAlloc(16);
   for (let r: i32 = 0; r < take; r += 1) {
     let rowBase: usize = srcPtr + ((off + r * rowBytes) as usize);

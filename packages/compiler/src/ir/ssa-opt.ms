@@ -129,7 +129,7 @@ const LAT_OVERDEF: i32 = 2;
 let ssaTargetVecLanes: i32 = 2;
 
 export function ssaSetTargetVecLanes(lanes: i32): void {
-  ssaTargetVecLanes = (lanes == 4) ? 4 : 2;
+  ssaTargetVecLanes = 4 if (lanes == 4) else 2;
 }
 
 struct ValMap {
@@ -172,9 +172,9 @@ function isIntTy(ty: i32): bool {
 
 @unsafe
 function newValMap(initCap: i32): usize {
-  let cap: i32 = initCap < 64 ? 64 : initCap;
+  let cap: i32 = 64 if initCap < 64 else initCap;
   let vmPtr: usize = alloc(sizeof(ValMap));
-  let vm: ValMap = changetype<ValMap>(vmPtr);
+  let vm: ValMap = vmPtr as ValMap;
   vm.cap = cap;
   vm.repPtr = alloc(cap * 4) as ptr<i32>;
   for (let i: i32 = 0; i < cap; i++) vm.repPtr[i] = -1;
@@ -183,7 +183,7 @@ function newValMap(initCap: i32): usize {
 
 @unsafe
 function ensureValMapCap(vmPtr: usize, need: i32): void {
-  let vm: ValMap = changetype<ValMap>(vmPtr);
+  let vm: ValMap = vmPtr as ValMap;
   if (need <= vm.cap) return;
   let newCap: i32 = vm.cap * 2;
   while (newCap < need) newCap *= 2;
@@ -196,7 +196,7 @@ function ensureValMapCap(vmPtr: usize, need: i32): void {
 
 @unsafe
 function resolveVal(vmPtr: usize, v: i32): i32 {
-  let vm: ValMap = changetype<ValMap>(vmPtr);
+  let vm: ValMap = vmPtr as ValMap;
   if (v < 0 || v >= vm.cap) return v;
   let cur: i32 = v;
   let steps: i32 = 0;
@@ -222,20 +222,20 @@ function resolveVal(vmPtr: usize, v: i32): i32 {
 @unsafe
 function setValReplace(vmPtr: usize, fromVal: i32, toVal: i32): void {
   if (fromVal < 0 || toVal < 0) return;
-  let maxIdx: i32 = fromVal > toVal ? fromVal + 1 : toVal + 1;
+  let maxIdx: i32 = fromVal + 1 if fromVal > toVal else toVal + 1;
   ensureValMapCap(vmPtr, maxIdx);
   let rTo: i32 = resolveVal(vmPtr, toVal);
   if (rTo == fromVal) return;
-  let vm: ValMap = changetype<ValMap>(vmPtr);
+  let vm: ValMap = vmPtr as ValMap;
   vm.repPtr[fromVal] = rTo;
 }
 
 @unsafe
 function rewriteBlockUses(f: SsaFunc, bi: i32, vmPtr: usize): void {
-  let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bi));
+  let blk: SsaBlock = ssaBlockPtr(f, bi) as SsaBlock;
   let instId: i32 = blk.firstInst;
   while (instId >= 0) {
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+    let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
     let nxt: i32 = inst.nextInst;
     if (inst.op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
       if (inst.op == OP_CALL) {
@@ -275,13 +275,13 @@ function rewriteAllUses(f: SsaFunc, vmPtr: usize): void {
 
 @unsafe
 function computeUseCounts(f: SsaFunc): ptr<i32> {
-  let cnt: ptr<i32> = alloc((f.valCount > 0 ? f.valCount : 1) * 4) as ptr<i32>;
+  let cnt: ptr<i32> = alloc((f.valCount if f.valCount > 0 else 1) * 4) as ptr<i32>;
   for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     let instId: i32 = blk.firstInst;
     while (instId >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+      let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
       if (inst.op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
         if (inst.op == OP_CALL) {
           for (let k: i32 = 0; k < inst.arg1; k++) {
@@ -316,7 +316,7 @@ function computeUseCounts(f: SsaFunc): ptr<i32> {
 
 @unsafe
 function ensureCfgAnalysis(fnPtr: usize): void {
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   if (f.blockCount <= 0) return;
   if (f.rpoCount <= 0) {
     ssaComputeRpoAndPreds(fnPtr);
@@ -331,14 +331,14 @@ function ensureCfgAnalysis(fnPtr: usize): void {
 
 @unsafe
 function maskIntByType(val: i64, ty: i32): i64 {
-  if (ty == TY_BOOL) return val != (0 as i64) ? (1 as i64) : (0 as i64);
-  if (ty == TY_I8) return (val << (56 as i64)) >> (56 as i64);
-  if (ty == TY_U8) return val & (255 as i64);
-  if (ty == TY_I16) return (val << (48 as i64)) >> (48 as i64);
-  if (ty == TY_U16) return val & (65535 as i64);
+  if (ty == TY_BOOL) return (1i64) if val != (0i64) else (0i64);
+  if (ty == TY_I8) return (val << (56i64)) >> (56i64);
+  if (ty == TY_U8) return val & (255i64);
+  if (ty == TY_I16) return (val << (48i64)) >> (48i64);
+  if (ty == TY_U16) return val & (65535i64);
   if (ty == TY_I32) return (val as i32) as i64;
   if (ty == TY_U32) {
-    let mask32: i64 = ((1 as i64) << (32 as i64)) - (1 as i64);
+    let mask32: i64 = ((1i64) << (32i64)) - (1i64);
     return val & mask32;
   }
   return val;
@@ -347,34 +347,34 @@ function maskIntByType(val: i64, ty: i32): i64 {
 @unsafe
 function evalCmpI64(cc: i32, a: i64, b: i64, is64: bool): i64 {
   if (is64) {
-    if (cc == CC_EQ) return a == b ? (1 as i64) : (0 as i64);
-    if (cc == CC_NE) return a != b ? (1 as i64) : (0 as i64);
-    if (cc == CC_LT) return a < b ? (1 as i64) : (0 as i64);
-    if (cc == CC_LE) return a <= b ? (1 as i64) : (0 as i64);
-    if (cc == CC_GT) return a > b ? (1 as i64) : (0 as i64);
-    if (cc == CC_GE) return a >= b ? (1 as i64) : (0 as i64);
-    return 0 as i64;
+    if (cc == CC_EQ) return (1i64) if a == b else (0i64);
+    if (cc == CC_NE) return (1i64) if a != b else (0i64);
+    if (cc == CC_LT) return (1i64) if a < b else (0i64);
+    if (cc == CC_LE) return (1i64) if a <= b else (0i64);
+    if (cc == CC_GT) return (1i64) if a > b else (0i64);
+    if (cc == CC_GE) return (1i64) if a >= b else (0i64);
+    return 0i64;
   }
   let a32: i32 = a as i32;
   let b32: i32 = b as i32;
-  if (cc == CC_EQ) return a32 == b32 ? (1 as i64) : (0 as i64);
-  if (cc == CC_NE) return a32 != b32 ? (1 as i64) : (0 as i64);
-  if (cc == CC_LT) return a32 < b32 ? (1 as i64) : (0 as i64);
-  if (cc == CC_LE) return a32 <= b32 ? (1 as i64) : (0 as i64);
-  if (cc == CC_GT) return a32 > b32 ? (1 as i64) : (0 as i64);
-  if (cc == CC_GE) return a32 >= b32 ? (1 as i64) : (0 as i64);
-  return 0 as i64;
+  if (cc == CC_EQ) return (1i64) if a32 == b32 else (0i64);
+  if (cc == CC_NE) return (1i64) if a32 != b32 else (0i64);
+  if (cc == CC_LT) return (1i64) if a32 < b32 else (0i64);
+  if (cc == CC_LE) return (1i64) if a32 <= b32 else (0i64);
+  if (cc == CC_GT) return (1i64) if a32 > b32 else (0i64);
+  if (cc == CC_GE) return (1i64) if a32 >= b32 else (0i64);
+  return 0i64;
 }
 
 @unsafe
 function evalCmpF64(cc: i32, a: f64, b: f64): i64 {
-  if (cc == CC_EQ) return a == b ? (1 as i64) : (0 as i64);
-  if (cc == CC_NE) return a != b ? (1 as i64) : (0 as i64);
-  if (cc == CC_LT) return a < b ? (1 as i64) : (0 as i64);
-  if (cc == CC_LE) return a <= b ? (1 as i64) : (0 as i64);
-  if (cc == CC_GT) return a > b ? (1 as i64) : (0 as i64);
-  if (cc == CC_GE) return a >= b ? (1 as i64) : (0 as i64);
-  return 0 as i64;
+  if (cc == CC_EQ) return (1i64) if a == b else (0i64);
+  if (cc == CC_NE) return (1i64) if a != b else (0i64);
+  if (cc == CC_LT) return (1i64) if a < b else (0i64);
+  if (cc == CC_LE) return (1i64) if a <= b else (0i64);
+  if (cc == CC_GT) return (1i64) if a > b else (0i64);
+  if (cc == CC_GE) return (1i64) if a >= b else (0i64);
+  return 0i64;
 }
 
 @unsafe
@@ -420,8 +420,8 @@ function propagateEdgeArgs(
     blkExec[targetBlkId] = 1;
     changed = true;
   }
-  let tBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, targetBlkId));
-  let cnt: i32 = argCount < tBlk.paramCount ? argCount : tBlk.paramCount;
+  let tBlk: SsaBlock = ssaBlockPtr(f, targetBlkId) as SsaBlock;
+  let cnt: i32 = argCount if argCount < tBlk.paramCount else tBlk.paramCount;
   for (let k: i32 = 0; k < cnt; k++) {
     let argVal: i32 = f.jmpArgsPtr[argStart + k];
     let pVal: i32 = f.blockParamsPtr[tBlk.paramStart + k];
@@ -436,12 +436,12 @@ function propagateEdgeArgs(
 
 @unsafe
 function posPow2Shift(c: i64): i32 {
-  if (c <= (1 as i64)) return -1;
-  if ((c & (c - (1 as i64))) != (0 as i64)) return -1;
+  if (c <= (1i64)) return -1;
+  if ((c & (c - (1i64))) != (0i64)) return -1;
   let k: i32 = 0;
   let v: i64 = c;
-  while (v > (1 as i64) && k < 63) {
-    v = v >> (1 as i64);
+  while (v > (1i64) && k < 63) {
+    v = v >> (1i64);
     k += 1;
   }
   return k;
@@ -460,15 +460,15 @@ function isValProvenNonNegByDom(
   let steps: i32 = 0;
   while (cur > 0 && steps < f.blockCount) {
     steps += 1;
-    let curBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, cur));
+    let curBlk: SsaBlock = ssaBlockPtr(f, cur) as SsaBlock;
     let p: i32 = f.idomPtr[cur];
     if (p < 0 || p == cur) break;
     if (curBlk.predCount == 1) {
-      let pBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, p));
+      let pBlk: SsaBlock = ssaBlockPtr(f, p) as SsaBlock;
       if (pBlk.termOp == TERM_BR && pBlk.condVal >= 0 && pBlk.succ0 != pBlk.succ1) {
         let cDef: i32 = f.valDefInstPtr[pBlk.condVal];
         if (cDef >= 0) {
-          let cmp: SsaInst = changetype<SsaInst>(ssaInstPtr(f, cDef));
+          let cmp: SsaInst = ssaInstPtr(f, cDef) as SsaInst;
           if (cmp.op == OP_CMP && (cmp.flags & IF_DEAD) == 0) {
             let ca0: i32 = resolveVal(vmPtr, cmp.arg0);
             let ca1: i32 = resolveVal(vmPtr, cmp.arg1);
@@ -477,20 +477,20 @@ function isValProvenNonNegByDom(
             if (ca0 == v && ca1 >= 0 && ca1 < f.valCount && latPtr[ca1] == LAT_CONST) {
               let c: i64 = cValPtr[ca1];
               if (isTrueBranch) {
-                if ((cc == CC_EQ || cc == CC_GE) && c >= (0 as i64)) return true;
-                if (cc == CC_GT && c >= (-1 as i64)) return true;
+                if ((cc == CC_EQ || cc == CC_GE) && c >= (0i64)) return true;
+                if (cc == CC_GT && c >= (-1i64)) return true;
               } else {
-                if ((cc == CC_NE || cc == CC_LT) && c >= (0 as i64)) return true;
-                if (cc == CC_LE && c >= (-1 as i64)) return true;
+                if ((cc == CC_NE || cc == CC_LT) && c >= (0i64)) return true;
+                if (cc == CC_LE && c >= (-1i64)) return true;
               }
             } else if (ca1 == v && ca0 >= 0 && ca0 < f.valCount && latPtr[ca0] == LAT_CONST) {
               let c: i64 = cValPtr[ca0];
               if (isTrueBranch) {
-                if ((cc == CC_EQ || cc == CC_LE) && c >= (0 as i64)) return true;
-                if (cc == CC_LT && c >= (-1 as i64)) return true;
+                if ((cc == CC_EQ || cc == CC_LE) && c >= (0i64)) return true;
+                if (cc == CC_LT && c >= (-1i64)) return true;
               } else {
-                if ((cc == CC_NE || cc == CC_GT) && c >= (0 as i64)) return true;
-                if (cc == CC_GE && c >= (-1 as i64)) return true;
+                if ((cc == CC_NE || cc == CC_GT) && c >= (0i64)) return true;
+                if (cc == CC_GE && c >= (-1i64)) return true;
               }
             }
           }
@@ -504,9 +504,9 @@ function isValProvenNonNegByDom(
 
 @unsafe
 function setInstConst(f: SsaFunc, instId: i32, isF: bool, bits: i64): void {
-  let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+  let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
   let dst: i32 = inst.dstVal;
-  inst.op = isF ? OP_CONST_F64 : OP_CONST_I64;
+  inst.op = OP_CONST_F64 if isF else OP_CONST_I64;
   inst.arg0 = -1;
   inst.arg1 = -1;
   inst.arg2 = -1;
@@ -544,23 +544,23 @@ function sccpEvalInst(
     op == OP_CALL ||
     op == OP_VEC_LOAD
   ) {
-    return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0 as i64);
+    return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0i64);
   }
 
   let a0: i32 = inst.arg0;
   let a1: i32 = inst.arg1;
   let a2: i32 = inst.arg2;
-  let l0: i32 = a0 >= 0 ? latPtr[a0] : LAT_OVERDEF;
-  let l1: i32 = a1 >= 0 ? latPtr[a1] : LAT_OVERDEF;
-  let l2: i32 = a2 >= 0 ? latPtr[a2] : LAT_OVERDEF;
-  let v0: i64 = a0 >= 0 ? cValPtr[a0] : (0 as i64);
-  let v1: i64 = a1 >= 0 ? cValPtr[a1] : (0 as i64);
-  let v2: i64 = a2 >= 0 ? cValPtr[a2] : (0 as i64);
+  let l0: i32 = latPtr[a0] if a0 >= 0 else LAT_OVERDEF;
+  let l1: i32 = latPtr[a1] if a1 >= 0 else LAT_OVERDEF;
+  let l2: i32 = latPtr[a2] if a2 >= 0 else LAT_OVERDEF;
+  let v0: i64 = cValPtr[a0] if a0 >= 0 else (0i64);
+  let v1: i64 = cValPtr[a1] if a1 >= 0 else (0i64);
+  let v2: i64 = cValPtr[a2] if a2 >= 0 else (0i64);
 
   if (op == OP_COPY) {
     if (l0 == LAT_UNDEF) return false;
-    if (l0 == LAT_OVERDEF) return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0 as i64);
-    let res: i64 = isFloatTy(inst.ty) ? v0 : maskIntByType(v0, inst.ty);
+    if (l0 == LAT_OVERDEF) return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0i64);
+    let res: i64 = v0 if isFloatTy(inst.ty) else maskIntByType(v0, inst.ty);
     return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, res);
   }
 
@@ -570,16 +570,16 @@ function sccpEvalInst(
     }
     if (l0 == LAT_UNDEF) return false;
     if (l0 == LAT_CONST) {
-      let chosenLat: i32 = v0 != (0 as i64) ? l1 : l2;
-      let chosenVal: i64 = v0 != (0 as i64) ? v1 : v2;
+      let chosenLat: i32 = l1 if v0 != (0i64) else l2;
+      let chosenVal: i64 = v1 if v0 != (0i64) else v2;
       return meetSccpValue(latPtr, cValPtr, dst, chosenLat, chosenVal);
     }
     if (l1 == LAT_OVERDEF || l2 == LAT_OVERDEF) {
-      return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0 as i64);
+      return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0i64);
     }
     if (l1 == LAT_CONST && l2 == LAT_CONST) {
       if (v1 == v2) return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, v1);
-      return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0 as i64);
+      return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0i64);
     }
     return false;
   }
@@ -587,16 +587,16 @@ function sccpEvalInst(
   // Unary ops
   if (op == OP_NEG || op == OP_NOT || op == OP_LNOT || op == OP_FNEG || op == OP_ITOF || op == OP_FTOI || op == OP_SEXT) {
     if (l0 == LAT_UNDEF) return false;
-    if (l0 == LAT_OVERDEF) return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0 as i64);
+    if (l0 == LAT_OVERDEF) return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0i64);
 
     if (op == OP_NEG) {
-      return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, maskIntByType((0 as i64) - v0, inst.ty));
+      return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, maskIntByType((0i64) - v0, inst.ty));
     }
     if (op == OP_NOT) {
       return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, maskIntByType(~v0, inst.ty));
     }
     if (op == OP_LNOT) {
-      let b: i64 = v0 == (0 as i64) ? (1 as i64) : (0 as i64);
+      let b: i64 = (1i64) if v0 == (0i64) else (0i64);
       return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, b);
     }
     if (op == OP_FNEG) {
@@ -624,14 +624,14 @@ function sccpEvalInst(
     if (op == OP_FTOI) {
       let fv: f64 = i64BitsToF64(scratch8, v0);
       // Avoid trapping on NaN or out-of-range conversions
-      if (fv != fv) return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0 as i64);
+      if (fv != fv) return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0i64);
       if (inst.ty == TY_I32 || inst.ty == TY_U32 || inst.ty == TY_I16 || inst.ty == TY_U16 || inst.ty == TY_I8 || inst.ty == TY_U8) {
         if (fv < -2147483648.0 || fv > 2147483647.0) {
-          return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0 as i64);
+          return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0i64);
         }
       } else {
-        if (fv < -9223372036854774784.0 || fv > 9223372036854774784.0) {
-          return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0 as i64);
+        if (fv < (-9223372036854774784i64 as f64) || fv > (9223372036854774784i64 as f64)) {
+          return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0i64);
         }
       }
       return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, maskIntByType(fv as i64, inst.ty));
@@ -647,8 +647,8 @@ function sccpEvalInst(
   ) {
     // Absorbing constants when other side is non-undef
     if (op == OP_MUL || op == OP_AND) {
-      if ((l0 == LAT_CONST && v0 == (0 as i64) && l1 != LAT_UNDEF) || (l1 == LAT_CONST && v1 == (0 as i64) && l0 != LAT_UNDEF)) {
-        return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, 0 as i64);
+      if ((l0 == LAT_CONST && v0 == (0i64) && l1 != LAT_UNDEF) || (l1 == LAT_CONST && v1 == (0i64) && l0 != LAT_UNDEF)) {
+        return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, 0i64);
       }
     }
     if (op == OP_FMUL && inst.ty == TY_F64) {
@@ -659,7 +659,7 @@ function sccpEvalInst(
     }
     if (l0 == LAT_UNDEF || l1 == LAT_UNDEF) return false;
     if (l0 == LAT_OVERDEF || l1 == LAT_OVERDEF) {
-      return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0 as i64);
+      return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0i64);
     }
 
     if (op == OP_ADD) return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, maskIntByType(v0 + v1, inst.ty));
@@ -670,20 +670,20 @@ function sccpEvalInst(
     if (op == OP_XOR) return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, maskIntByType(v0 ^ v1, inst.ty));
 
     if (op == OP_SDIV || op == OP_SREM) {
-      let minI64: i64 = (1 as i64) << (63 as i64);
+      let minI64: i64 = (1i64) << (63i64);
       if (inst.ty == TY_I32) {
         let a32: i32 = v0 as i32;
         let b32: i32 = v1 as i32;
         if (b32 == 0 || (a32 == -2147483648 && b32 == -1)) {
-          return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0 as i64);
+          return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0i64);
         }
-        let r32: i32 = op == OP_SDIV ? (a32 / b32) : (a32 % b32);
+        let r32: i32 = (a32 / b32) if op == OP_SDIV else (a32 % b32);
         return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, r32 as i64);
       }
-      if (v1 == (0 as i64) || (v0 == minI64 && v1 == (-1 as i64))) {
-        return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0 as i64);
+      if (v1 == (0i64) || (v0 == minI64 && v1 == (-1i64))) {
+        return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0i64);
       }
-      let r64: i64 = op == OP_SDIV ? (v0 / v1) : (v0 % v1);
+      let r64: i64 = (v0 / v1) if op == OP_SDIV else (v0 % v1);
       return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, maskIntByType(r64, inst.ty));
     }
 
@@ -692,18 +692,18 @@ function sccpEvalInst(
         let r: i32 = (v0 as i32) << ((v1 as i32) & 31);
         return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, maskIntByType(r as i64, inst.ty));
       }
-      return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, maskIntByType(v0 << (v1 & (63 as i64)), inst.ty));
+      return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, maskIntByType(v0 << (v1 & (63i64)), inst.ty));
     }
     if (op == OP_ASHR) {
       if (inst.ty == TY_I32 || inst.ty == TY_U32) {
         let r: i32 = (v0 as i32) >> ((v1 as i32) & 31);
         return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, maskIntByType(r as i64, inst.ty));
       }
-      return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, maskIntByType(v0 >> (v1 & (63 as i64)), inst.ty));
+      return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, maskIntByType(v0 >> (v1 & (63i64)), inst.ty));
     }
 
     if (op == OP_CMP) {
-      return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, evalCmpI64(inst.aux, v0, v1, inst.imm64 != (0 as i64)));
+      return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, evalCmpI64(inst.aux, v0, v1, inst.imm64 != (0i64)));
     }
 
     let fa: f64 = i64BitsToF64(scratch8, v0);
@@ -715,7 +715,7 @@ function sccpEvalInst(
     if (op == OP_FCMP) return meetSccpValue(latPtr, cValPtr, dst, LAT_CONST, evalCmpF64(inst.aux, fa, fb));
   }
 
-  return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0 as i64);
+  return meetSccpValue(latPtr, cValPtr, dst, LAT_OVERDEF, 0i64);
 }
 
 @unsafe
@@ -744,14 +744,14 @@ function isSameF64CancelTerm(
   if (!cOk || !isFiniteF64Bits(scratch8, cBits)) return false;
   let tOk: bool = (termVal < vCount && latPtr[termVal] == LAT_CONST) || ((f.valFlagsPtr[termVal] & VF_CONST) != 0);
   if (!tOk) return false;
-  let tBits: i64 = (termVal < vCount && latPtr[termVal] == LAT_CONST) ? cValPtr[termVal] : f.valConstPtr[termVal];
+  let tBits: i64 = cValPtr[termVal] if (termVal < vCount && latPtr[termVal] == LAT_CONST) else f.valConstPtr[termVal];
   return tBits == cBits;
 }
 
 @unsafe
 export function ssaConstFoldAndSimplify(fnPtr: usize): void {
   if (fnPtr == 0) return;
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   if (f.blockCount <= 0) return;
   ensureCfgAnalysis(fnPtr);
 
@@ -761,7 +761,7 @@ export function ssaConstFoldAndSimplify(fnPtr: usize): void {
   let cfgChanged: bool = false;
 
   for (let round: i32 = 0; round < 3; round++) {
-    let vCount: i32 = f.valCount > 0 ? f.valCount : 1;
+    let vCount: i32 = f.valCount if f.valCount > 0 else 1;
     let latPtr: ptr<i32> = alloc(vCount * 4) as ptr<i32>;
     let cValPtr: ptr<i64> = alloc(vCount * 8) as ptr<i64>;
     let blkExec: ptr<i32> = alloc(f.blockCount * 4) as ptr<i32>;
@@ -772,12 +772,12 @@ export function ssaConstFoldAndSimplify(fnPtr: usize): void {
         cValPtr[v] = f.valConstPtr[v];
       } else {
         latPtr[v] = LAT_UNDEF;
-        cValPtr[v] = 0 as i64;
+        cValPtr[v] = 0i64;
       }
     }
 
     // Entry block parameters (if any) cannot be assumed constant
-    let blk0: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, 0));
+    let blk0: SsaBlock = ssaBlockPtr(f, 0) as SsaBlock;
     for (let k: i32 = 0; k < blk0.paramCount; k++) {
       let pv: i32 = f.blockParamsPtr[blk0.paramStart + k];
       if (pv >= 0 && pv < f.valCount) latPtr[pv] = LAT_OVERDEF;
@@ -792,10 +792,10 @@ export function ssaConstFoldAndSimplify(fnPtr: usize): void {
       for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
         let bId: i32 = f.rpoPtr[ri];
         if (blkExec[bId] == 0) continue;
-        let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+        let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
         let instId: i32 = blk.firstInst;
         while (instId >= 0) {
-          let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+          let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
           if (sccpEvalInst(f, inst, latPtr, cValPtr, scratch8)) {
             sccpChanged = true;
           }
@@ -807,9 +807,9 @@ export function ssaConstFoldAndSimplify(fnPtr: usize): void {
           }
         } else if (blk.termOp == TERM_BR) {
           let cv: i32 = blk.condVal;
-          let cLat: i32 = cv >= 0 && cv < f.valCount ? latPtr[cv] : LAT_OVERDEF;
+          let cLat: i32 = latPtr[cv] if cv >= 0 && cv < f.valCount else LAT_OVERDEF;
           if (cLat == LAT_CONST) {
-            if (cValPtr[cv] != (0 as i64)) {
+            if (cValPtr[cv] != (0i64)) {
               if (propagateEdgeArgs(f, blk.succ0, blk.jmpArg0Start, blk.jmpArg0Count, blkExec, latPtr, cValPtr)) {
                 sccpChanged = true;
               }
@@ -837,7 +837,7 @@ export function ssaConstFoldAndSimplify(fnPtr: usize): void {
     for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
       let bId: i32 = f.rpoPtr[ri];
       if (blkExec[bId] == 0) continue;
-      let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+      let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
 
       if (bId != 0) {
         for (let k: i32 = 0; k < blk.paramCount; k++) {
@@ -846,26 +846,26 @@ export function ssaConstFoldAndSimplify(fnPtr: usize): void {
             f.valFlagsPtr[pv] = f.valFlagsPtr[pv] | VF_CONST;
             f.valConstPtr[pv] = cValPtr[pv];
             let pTy: i32 = f.valTypePtr[pv];
-            let cOp: i32 = isFloatTy(pTy) ? OP_CONST_F64 : OP_CONST_I64;
+            let cOp: i32 = OP_CONST_F64 if isFloatTy(pTy) else OP_CONST_I64;
             let insBefore: i32 = blk.firstInst;
             while (insBefore >= 0) {
-              let biInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, insBefore));
+              let biInst: SsaInst = ssaInstPtr(f, insBefore) as SsaInst;
               if (biInst.op != OP_PARAM && biInst.op != OP_BLK_PARAM) break;
               insBefore = biInst.nextInst;
             }
             let cInstId: i32 = ssaInsertBefore(f, bId, insBefore, cOp, pTy, -1, -1, -1, cValPtr[pv], 0, true);
-            let cValId: i32 = changetype<SsaInst>(ssaInstPtr(f, cInstId)).dstVal;
+            let cValId: i32 = (ssaInstPtr(f, cInstId) as SsaInst).dstVal;
             setValReplace(vmPtr, pv, cValId);
             anySimplify = true;
           }
         }
       }
 
-      blk = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+      blk = ssaBlockPtr(f, bId) as SsaBlock;
       if (blk.termOp == TERM_BR && blk.condVal >= 0 && blk.condVal < vCount) {
         let cv: i32 = blk.condVal;
         if (latPtr[cv] == LAT_CONST) {
-          if (cValPtr[cv] != (0 as i64)) {
+          if (cValPtr[cv] != (0i64)) {
             ssaSetTermJmp(f, bId, blk.succ0, blk.jmpArg0Start, blk.jmpArg0Count);
           } else {
             ssaSetTermJmp(f, bId, blk.succ1, blk.jmpArg1Start, blk.jmpArg1Count);
@@ -880,9 +880,9 @@ export function ssaConstFoldAndSimplify(fnPtr: usize): void {
     for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
       let bId: i32 = f.rpoPtr[ri];
       if (blkExec[bId] == 0) continue;
-      let instId: i32 = changetype<SsaBlock>(ssaBlockPtr(f, bId)).firstInst;
+      let instId: i32 = (ssaBlockPtr(f, bId) as SsaBlock).firstInst;
       while (instId >= 0) {
-        let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+        let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
         let nxt: i32 = inst.nextInst;
         let op: i32 = inst.op;
         if (op == OP_NOP || (inst.flags & IF_DEAD) != 0 || op == OP_BLK_PARAM || op == OP_PARAM) {
@@ -915,8 +915,8 @@ export function ssaConstFoldAndSimplify(fnPtr: usize): void {
         let a2: i32 = inst.arg2;
         let c0Ok: bool = a0 >= 0 && ((a0 < vCount && latPtr[a0] == LAT_CONST) || (f.valFlagsPtr[a0] & VF_CONST) != 0);
         let c1Ok: bool = a1 >= 0 && ((a1 < vCount && latPtr[a1] == LAT_CONST) || (f.valFlagsPtr[a1] & VF_CONST) != 0);
-        let c0Val: i64 = c0Ok ? (a0 < vCount && latPtr[a0] == LAT_CONST ? cValPtr[a0] : f.valConstPtr[a0]) : (0 as i64);
-        let c1Val: i64 = c1Ok ? (a1 < vCount && latPtr[a1] == LAT_CONST ? cValPtr[a1] : f.valConstPtr[a1]) : (0 as i64);
+        let c0Val: i64 = (cValPtr[a0] if a0 < vCount && latPtr[a0] == LAT_CONST else f.valConstPtr[a0]) if c0Ok else (0i64);
+        let c1Val: i64 = (cValPtr[a1] if a1 < vCount && latPtr[a1] == LAT_CONST else f.valConstPtr[a1]) if c1Ok else (0i64);
 
         if (op == OP_COPY && dst >= 0 && a0 >= 0) {
           let srcTy: i32 = f.valTypePtr[a0];
@@ -931,7 +931,7 @@ export function ssaConstFoldAndSimplify(fnPtr: usize): void {
 
         if (op == OP_SELECT && dst >= 0) {
           if (c0Ok) {
-            setValReplace(vmPtr, dst, c0Val != (0 as i64) ? a1 : a2);
+            setValReplace(vmPtr, dst, a1 if c0Val != (0i64) else a2);
             ssaRemoveInst(f, instId);
             anySimplify = true;
           } else if (a1 >= 0 && a1 == a2) {
@@ -944,42 +944,42 @@ export function ssaConstFoldAndSimplify(fnPtr: usize): void {
         }
 
         if (op == OP_ADD && dst >= 0) {
-          if (c1Ok && c1Val == (0 as i64)) {
+          if (c1Ok && c1Val == (0i64)) {
             setValReplace(vmPtr, dst, a0);
             ssaRemoveInst(f, instId);
             anySimplify = true;
-          } else if (c0Ok && c0Val == (0 as i64)) {
+          } else if (c0Ok && c0Val == (0i64)) {
             setValReplace(vmPtr, dst, a1);
             ssaRemoveInst(f, instId);
             anySimplify = true;
           }
         } else if (op == OP_SUB && dst >= 0) {
-          if (c1Ok && c1Val == (0 as i64)) {
+          if (c1Ok && c1Val == (0i64)) {
             setValReplace(vmPtr, dst, a0);
             ssaRemoveInst(f, instId);
             anySimplify = true;
           } else if (a0 >= 0 && a0 == a1) {
-            setInstConst(f, instId, false, 0 as i64);
+            setInstConst(f, instId, false, 0i64);
             anySimplify = true;
           }
         } else if (op == OP_MUL && dst >= 0) {
-          if (c1Ok && c1Val == (1 as i64)) {
+          if (c1Ok && c1Val == (1i64)) {
             setValReplace(vmPtr, dst, a0);
             ssaRemoveInst(f, instId);
             anySimplify = true;
-          } else if (c0Ok && c0Val == (1 as i64)) {
+          } else if (c0Ok && c0Val == (1i64)) {
             setValReplace(vmPtr, dst, a1);
             ssaRemoveInst(f, instId);
             anySimplify = true;
-          } else if ((c1Ok && c1Val == (0 as i64)) || (c0Ok && c0Val == (0 as i64))) {
-            setInstConst(f, instId, false, 0 as i64);
+          } else if ((c1Ok && c1Val == (0i64)) || (c0Ok && c0Val == (0i64))) {
+            setInstConst(f, instId, false, 0i64);
             anySimplify = true;
           } else if (c1Ok) {
             let sh: i32 = posPow2Shift(c1Val);
             if (sh > 0 && (inst.ty != TY_I32 || sh < 31)) {
               let shInst: i32 = ssaInsertBefore(f, bId, instId, OP_CONST_I64, inst.ty, -1, -1, -1, sh as i64, 0, true);
-              let shVal: i32 = changetype<SsaInst>(ssaInstPtr(f, shInst)).dstVal;
-              let curI: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+              let shVal: i32 = (ssaInstPtr(f, shInst) as SsaInst).dstVal;
+              let curI: SsaInst = ssaInstPtr(f, instId) as SsaInst;
               curI.op = OP_SHL;
               curI.arg1 = shVal;
               anySimplify = true;
@@ -988,8 +988,8 @@ export function ssaConstFoldAndSimplify(fnPtr: usize): void {
             let sh: i32 = posPow2Shift(c0Val);
             if (sh > 0 && (inst.ty != TY_I32 || sh < 31)) {
               let shInst: i32 = ssaInsertBefore(f, bId, instId, OP_CONST_I64, inst.ty, -1, -1, -1, sh as i64, 0, true);
-              let shVal: i32 = changetype<SsaInst>(ssaInstPtr(f, shInst)).dstVal;
-              let curI: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+              let shVal: i32 = (ssaInstPtr(f, shInst) as SsaInst).dstVal;
+              let curI: SsaInst = ssaInstPtr(f, instId) as SsaInst;
               curI.op = OP_SHL;
               curI.arg0 = a1;
               curI.arg1 = shVal;
@@ -998,20 +998,20 @@ export function ssaConstFoldAndSimplify(fnPtr: usize): void {
           }
         } else if (op == OP_XOR && dst >= 0) {
           if (a0 >= 0 && a0 == a1) {
-            setInstConst(f, instId, false, 0 as i64);
+            setInstConst(f, instId, false, 0i64);
             anySimplify = true;
-          } else if (c1Ok && c1Val == (0 as i64)) {
+          } else if (c1Ok && c1Val == (0i64)) {
             setValReplace(vmPtr, dst, a0);
             ssaRemoveInst(f, instId);
             anySimplify = true;
-          } else if (c0Ok && c0Val == (0 as i64)) {
+          } else if (c0Ok && c0Val == (0i64)) {
             setValReplace(vmPtr, dst, a1);
             ssaRemoveInst(f, instId);
             anySimplify = true;
           }
         } else if (op == OP_AND && dst >= 0) {
-          if ((c1Ok && c1Val == (0 as i64)) || (c0Ok && c0Val == (0 as i64))) {
-            setInstConst(f, instId, false, 0 as i64);
+          if ((c1Ok && c1Val == (0i64)) || (c0Ok && c0Val == (0i64))) {
+            setInstConst(f, instId, false, 0i64);
             anySimplify = true;
           } else if (a0 >= 0 && a0 == a1) {
             setValReplace(vmPtr, dst, a0);
@@ -1019,11 +1019,11 @@ export function ssaConstFoldAndSimplify(fnPtr: usize): void {
             anySimplify = true;
           }
         } else if (op == OP_OR && dst >= 0) {
-          if (c1Ok && c1Val == (0 as i64)) {
+          if (c1Ok && c1Val == (0i64)) {
             setValReplace(vmPtr, dst, a0);
             ssaRemoveInst(f, instId);
             anySimplify = true;
-          } else if (c0Ok && c0Val == (0 as i64)) {
+          } else if (c0Ok && c0Val == (0i64)) {
             setValReplace(vmPtr, dst, a1);
             ssaRemoveInst(f, instId);
             anySimplify = true;
@@ -1033,13 +1033,13 @@ export function ssaConstFoldAndSimplify(fnPtr: usize): void {
             anySimplify = true;
           }
         } else if ((op == OP_SHL || op == OP_ASHR) && dst >= 0) {
-          if (c1Ok && c1Val == (0 as i64)) {
+          if (c1Ok && c1Val == (0i64)) {
             setValReplace(vmPtr, dst, a0);
             ssaRemoveInst(f, instId);
             anySimplify = true;
           }
         } else if (op == OP_SDIV && dst >= 0) {
-          if (c1Ok && c1Val == (1 as i64)) {
+          if (c1Ok && c1Val == (1i64)) {
             setValReplace(vmPtr, dst, a0);
             ssaRemoveInst(f, instId);
             anySimplify = true;
@@ -1054,8 +1054,8 @@ export function ssaConstFoldAndSimplify(fnPtr: usize): void {
                 isValProvenNonNegByDom(f, bId, a0, vmPtr, latPtr, cValPtr)
               ) {
                 let shInst: i32 = ssaInsertBefore(f, bId, instId, OP_CONST_I64, inst.ty, -1, -1, -1, sh as i64, 0, true);
-                let shVal: i32 = changetype<SsaInst>(ssaInstPtr(f, shInst)).dstVal;
-                let curI: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+                let shVal: i32 = (ssaInstPtr(f, shInst) as SsaInst).dstVal;
+                let curI: SsaInst = ssaInstPtr(f, instId) as SsaInst;
                 curI.op = OP_ASHR;
                 curI.arg1 = shVal;
                 anySimplify = true;
@@ -1088,7 +1088,7 @@ export function ssaConstFoldAndSimplify(fnPtr: usize): void {
             let simplified: bool = false;
             let d0: i32 = f.valDefInstPtr[a0];
             if (d0 >= 0) {
-              let subI: SsaInst = changetype<SsaInst>(ssaInstPtr(f, d0));
+              let subI: SsaInst = ssaInstPtr(f, d0) as SsaInst;
               if (subI.op == OP_FSUB && (subI.flags & IF_DEAD) == 0 && subI.ty == TY_F64) {
                 let sa0: i32 = resolveVal(vmPtr, subI.arg0);
                 let sa1: i32 = resolveVal(vmPtr, subI.arg1);
@@ -1103,7 +1103,7 @@ export function ssaConstFoldAndSimplify(fnPtr: usize): void {
             if (!simplified) {
               let d1: i32 = f.valDefInstPtr[a1];
               if (d1 >= 0) {
-                let subI: SsaInst = changetype<SsaInst>(ssaInstPtr(f, d1));
+                let subI: SsaInst = ssaInstPtr(f, d1) as SsaInst;
                 if (subI.op == OP_FSUB && (subI.flags & IF_DEAD) == 0 && subI.ty == TY_F64) {
                   let sa0: i32 = resolveVal(vmPtr, subI.arg0);
                   let sa1: i32 = resolveVal(vmPtr, subI.arg1);
@@ -1127,7 +1127,7 @@ export function ssaConstFoldAndSimplify(fnPtr: usize): void {
           } else if (a0 >= 0 && a1 >= 0) {
             let d0: i32 = f.valDefInstPtr[a0];
             if (d0 >= 0) {
-              let addI: SsaInst = changetype<SsaInst>(ssaInstPtr(f, d0));
+              let addI: SsaInst = ssaInstPtr(f, d0) as SsaInst;
               if (addI.op == OP_FADD && (addI.flags & IF_DEAD) == 0 && addI.ty == TY_F64) {
                 let aa0: i32 = resolveVal(vmPtr, addI.arg0);
                 let aa1: i32 = resolveVal(vmPtr, addI.arg1);
@@ -1235,7 +1235,7 @@ function flipCc(cc: i32): i32 {
 @unsafe
 function lookupGvn(ctx: GvnCtx, op: i32, ty: i32, a0: i32, a1: i32, a2: i32, imm64: i64, aux: i32): i32 {
   for (let i: i32 = ctx.gvnCount - 1; i >= 0; i--) {
-    let e: GvnEntry = changetype<GvnEntry>(ctx.gvnBuf + ((i * sizeof(GvnEntry)) as usize));
+    let e: GvnEntry = (ctx.gvnBuf + ((i * sizeof(GvnEntry)) as usize)) as GvnEntry;
     if (
       e.op == op &&
       e.ty == ty &&
@@ -1257,8 +1257,8 @@ function pushGvn(ctx: GvnCtx, op: i32, ty: i32, a0: i32, a1: i32, a2: i32, imm64
     let newCap: i32 = ctx.gvnCap * 2;
     let nb: usize = alloc(newCap * sizeof(GvnEntry));
     for (let i: i32 = 0; i < ctx.gvnCount; i++) {
-      let src: GvnEntry = changetype<GvnEntry>(ctx.gvnBuf + ((i * sizeof(GvnEntry)) as usize));
-      let dst: GvnEntry = changetype<GvnEntry>(nb + ((i * sizeof(GvnEntry)) as usize));
+      let src: GvnEntry = (ctx.gvnBuf + ((i * sizeof(GvnEntry)) as usize)) as GvnEntry;
+      let dst: GvnEntry = (nb + ((i * sizeof(GvnEntry)) as usize)) as GvnEntry;
       dst.op = src.op;
       dst.ty = src.ty;
       dst.arg0 = src.arg0;
@@ -1271,7 +1271,7 @@ function pushGvn(ctx: GvnCtx, op: i32, ty: i32, a0: i32, a1: i32, a2: i32, imm64
     ctx.gvnBuf = nb;
     ctx.gvnCap = newCap;
   }
-  let e: GvnEntry = changetype<GvnEntry>(ctx.gvnBuf + ((ctx.gvnCount * sizeof(GvnEntry)) as usize));
+  let e: GvnEntry = (ctx.gvnBuf + ((ctx.gvnCount * sizeof(GvnEntry)) as usize)) as GvnEntry;
   e.op = op;
   e.ty = ty;
   e.arg0 = a0;
@@ -1285,9 +1285,9 @@ function pushGvn(ctx: GvnCtx, op: i32, ty: i32, a0: i32, a1: i32, a2: i32, imm64
 
 @unsafe
 function findMemEntry(ctx: GvnCtx, baseVal: i32, idxVal: i32, imm64: i64, aux: i32, ty: i32): i32 {
-  let f: SsaFunc = changetype<SsaFunc>(ctx.fPtr);
+  let f: SsaFunc = ctx.fPtr as SsaFunc;
   for (let i: i32 = ctx.memCount - 1; i >= 0; i--) {
-    let m: MemEntry = changetype<MemEntry>(ctx.memBuf + ((i * sizeof(MemEntry)) as usize));
+    let m: MemEntry = (ctx.memBuf + ((i * sizeof(MemEntry)) as usize)) as MemEntry;
     if (
       m.baseVal == baseVal &&
       m.idxVal == idxVal &&
@@ -1319,8 +1319,8 @@ function pushMemEntry(
     let newCap: i32 = ctx.memCap * 2;
     let nb: usize = alloc(newCap * sizeof(MemEntry));
     for (let i: i32 = 0; i < ctx.memCount; i++) {
-      let src: MemEntry = changetype<MemEntry>(ctx.memBuf + ((i * sizeof(MemEntry)) as usize));
-      let dst: MemEntry = changetype<MemEntry>(nb + ((i * sizeof(MemEntry)) as usize));
+      let src: MemEntry = (ctx.memBuf + ((i * sizeof(MemEntry)) as usize)) as MemEntry;
+      let dst: MemEntry = (nb + ((i * sizeof(MemEntry)) as usize)) as MemEntry;
       dst.baseVal = src.baseVal;
       dst.idxVal = src.idxVal;
       dst.imm64 = src.imm64;
@@ -1333,7 +1333,7 @@ function pushMemEntry(
     ctx.memBuf = nb;
     ctx.memCap = newCap;
   }
-  let m: MemEntry = changetype<MemEntry>(ctx.memBuf + ((ctx.memCount * sizeof(MemEntry)) as usize));
+  let m: MemEntry = (ctx.memBuf + ((ctx.memCount * sizeof(MemEntry)) as usize)) as MemEntry;
   m.baseVal = baseVal;
   m.idxVal = idxVal;
   m.imm64 = imm64;
@@ -1353,10 +1353,10 @@ function invalidateMemByRegion(ctx: GvnCtx, reg: i32, isNoAlias: i32): void {
   }
   let w: i32 = 0;
   for (let i: i32 = 0; i < ctx.memCount; i++) {
-    let src: MemEntry = changetype<MemEntry>(ctx.memBuf + ((i * sizeof(MemEntry)) as usize));
+    let src: MemEntry = (ctx.memBuf + ((i * sizeof(MemEntry)) as usize)) as MemEntry;
     if (src.aliasRegion != 0 && src.aliasRegion != reg && src.isNoAlias != 0) {
       if (w != i) {
-        let dst: MemEntry = changetype<MemEntry>(ctx.memBuf + ((w * sizeof(MemEntry)) as usize));
+        let dst: MemEntry = (ctx.memBuf + ((w * sizeof(MemEntry)) as usize)) as MemEntry;
         dst.baseVal = src.baseVal;
         dst.idxVal = src.idxVal;
         dst.imm64 = src.imm64;
@@ -1377,8 +1377,8 @@ function snapshotMem(ctx: GvnCtx): usize {
   if (ctx.memCount <= 0) return 0;
   let snap: usize = alloc(ctx.memCount * sizeof(MemEntry));
   for (let i: i32 = 0; i < ctx.memCount; i++) {
-    let src: MemEntry = changetype<MemEntry>(ctx.memBuf + ((i * sizeof(MemEntry)) as usize));
-    let dst: MemEntry = changetype<MemEntry>(snap + ((i * sizeof(MemEntry)) as usize));
+    let src: MemEntry = (ctx.memBuf + ((i * sizeof(MemEntry)) as usize)) as MemEntry;
+    let dst: MemEntry = (snap + ((i * sizeof(MemEntry)) as usize)) as MemEntry;
     dst.baseVal = src.baseVal;
     dst.idxVal = src.idxVal;
     dst.imm64 = src.imm64;
@@ -1396,8 +1396,8 @@ function restoreMem(ctx: GvnCtx, snap: usize, cnt: i32): void {
   ctx.memCount = cnt;
   if (cnt <= 0 || snap == 0) return;
   for (let i: i32 = 0; i < cnt; i++) {
-    let src: MemEntry = changetype<MemEntry>(snap + ((i * sizeof(MemEntry)) as usize));
-    let dst: MemEntry = changetype<MemEntry>(ctx.memBuf + ((i * sizeof(MemEntry)) as usize));
+    let src: MemEntry = (snap + ((i * sizeof(MemEntry)) as usize)) as MemEntry;
+    let dst: MemEntry = (ctx.memBuf + ((i * sizeof(MemEntry)) as usize)) as MemEntry;
     dst.baseVal = src.baseVal;
     dst.idxVal = src.idxVal;
     dst.imm64 = src.imm64;
@@ -1411,8 +1411,8 @@ function restoreMem(ctx: GvnCtx, snap: usize, cnt: i32): void {
 
 @unsafe
 function gvnWalkBlock(ctx: GvnCtx, bId: i32): void {
-  let f: SsaFunc = changetype<SsaFunc>(ctx.fPtr);
-  let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+  let f: SsaFunc = ctx.fPtr as SsaFunc;
+  let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
 
   let savedGvnCount: i32 = ctx.gvnCount;
   // Inherit memory state only across single-predecessor direct edges
@@ -1423,7 +1423,7 @@ function gvnWalkBlock(ctx: GvnCtx, bId: i32): void {
 
   let instId: i32 = blk.firstInst;
   while (instId >= 0) {
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+    let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
     let nxt: i32 = inst.nextInst;
     let op: i32 = inst.op;
 
@@ -1460,7 +1460,7 @@ function gvnWalkBlock(ctx: GvnCtx, bId: i32): void {
         setValReplace(ctx.vmPtr, inst.dstVal, hitVal);
         ssaRemoveInst(f, instId);
       } else if (inst.dstVal >= 0) {
-        let isNoA: i32 = (inst.flags & IF_NOALIAS) != 0 ? 1 : 0;
+        let isNoA: i32 = 1 if (inst.flags & IF_NOALIAS) != 0 else 0;
         pushMemEntry(ctx, baseV, idxV, inst.imm64, inst.aux, inst.aliasRegion, isNoA, inst.ty, inst.dstVal);
       }
       instId = nxt;
@@ -1471,7 +1471,7 @@ function gvnWalkBlock(ctx: GvnCtx, bId: i32): void {
       let baseV: i32 = inst.arg0;
       let idxV: i32 = inst.arg1;
       let storedV: i32 = inst.arg2;
-      let isNoA: i32 = (inst.flags & IF_NOALIAS) != 0 ? 1 : 0;
+      let isNoA: i32 = 1 if (inst.flags & IF_NOALIAS) != 0 else 0;
       invalidateMemByRegion(ctx, inst.aliasRegion, isNoA);
       if (storedV >= 0) {
         pushMemEntry(ctx, baseV, idxV, inst.imm64, inst.aux, inst.aliasRegion, isNoA, inst.ty, storedV);
@@ -1481,7 +1481,7 @@ function gvnWalkBlock(ctx: GvnCtx, bId: i32): void {
     }
 
     if (op == OP_VEC_STORE) {
-      let isNoA: i32 = (inst.flags & IF_NOALIAS) != 0 ? 1 : 0;
+      let isNoA: i32 = 1 if (inst.flags & IF_NOALIAS) != 0 else 0;
       invalidateMemByRegion(ctx, inst.aliasRegion, isNoA);
       instId = nxt;
       continue;
@@ -1545,7 +1545,7 @@ function gvnWalkBlock(ctx: GvnCtx, bId: i32): void {
 @unsafe
 export function ssaGvnAndMemOpt(fnPtr: usize): void {
   if (fnPtr == 0) return;
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   if (f.blockCount <= 0) return;
   ensureCfgAnalysis(fnPtr);
 
@@ -1567,7 +1567,7 @@ export function ssaGvnAndMemOpt(fnPtr: usize): void {
   }
 
   let ctxPtr: usize = alloc(sizeof(GvnCtx));
-  let ctx: GvnCtx = changetype<GvnCtx>(ctxPtr);
+  let ctx: GvnCtx = ctxPtr as GvnCtx;
   ctx.fPtr = fnPtr;
   ctx.vmPtr = newValMap(f.valCount + 64);
   ctx.gvnCap = 256;
@@ -1597,7 +1597,7 @@ function internValInEgraph(
 ): i32 {
   if (v < 0 || v >= valToEcCap) return -1;
   if (valToEc[v] >= 0) return egraphFind(egPtr, valToEc[v]);
-  let eg: EGraph = changetype<EGraph>(egPtr);
+  let eg: EGraph = egPtr as EGraph;
   if (eg.nodeCount >= 460) return -1;
   let ec: i32 = -1;
   if ((f.valFlagsPtr[v] & VF_CONST) != 0 && !isFloatTy(f.valTypePtr[v])) {
@@ -1615,10 +1615,10 @@ function internValInEgraph(
 
 @unsafe
 function findVarInEclass(f: SsaFunc, egPtr: usize, cid: i32, ty: i32, definedOk: ptr<i32>, cap: i32, excludeVal: i32): i32 {
-  let eg: EGraph = changetype<EGraph>(egPtr);
+  let eg: EGraph = egPtr as EGraph;
   let r: i32 = egraphFind(egPtr, cid);
   for (let i: i32 = 0; i < eg.nodeCount; i++) {
-    let n: ENode = changetype<ENode>(eg.nodesPtr + ((i * sizeof(ENode)) as usize));
+    let n: ENode = ((eg.nodesPtr as usize) + ((i * sizeof(ENode)) as usize)) as ENode;
     if (n.op == EG_VAR && egraphFind(egPtr, n.eclass) == r) {
       let v: i32 = n.imm;
       if (v >= 0 && v < cap && v != excludeVal && definedOk[v] != 0 && f.valTypePtr[v] == ty) {
@@ -1631,10 +1631,10 @@ function findVarInEclass(f: SsaFunc, egPtr: usize, cid: i32, ty: i32, definedOk:
 
 @unsafe
 function findConstInEclass(egPtr: usize, cid: i32, outVal: ptr<i32>): bool {
-  let eg: EGraph = changetype<EGraph>(egPtr);
+  let eg: EGraph = egPtr as EGraph;
   let r: i32 = egraphFind(egPtr, cid);
   for (let i: i32 = 0; i < eg.nodeCount; i++) {
-    let n: ENode = changetype<ENode>(eg.nodesPtr + ((i * sizeof(ENode)) as usize));
+    let n: ENode = ((eg.nodesPtr as usize) + ((i * sizeof(ENode)) as usize)) as ENode;
     if (n.op == EG_CONST && egraphFind(egPtr, n.eclass) == r) {
       outVal[0] = n.imm;
       return true;
@@ -1667,7 +1667,7 @@ function matchMulFactorPair(
 @unsafe
 export function ssaEgraphOpt(fnPtr: usize): void {
   if (fnPtr == 0) return;
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   if (f.blockCount <= 0) return;
   ensureCfgAnalysis(fnPtr);
 
@@ -1676,7 +1676,7 @@ export function ssaEgraphOpt(fnPtr: usize): void {
   let vmPtr: usize = newValMap(origValCount + 64);
 
   // Track values available before each block (dominated by entry/preds via RPO)
-  let definedOk: ptr<i32> = alloc((origValCount > 0 ? origValCount : 1) * 4) as ptr<i32>;
+  let definedOk: ptr<i32> = alloc((origValCount if origValCount > 0 else 1) * 4) as ptr<i32>;
   for (let v: i32 = 0; v < origValCount; v++) {
     let defId: i32 = f.valDefInstPtr[v];
     if (defId < 0) definedOk[v] = 1;
@@ -1686,18 +1686,18 @@ export function ssaEgraphOpt(fnPtr: usize): void {
   let outA: ptr<i32> = alloc(4) as ptr<i32>;
   let outB: ptr<i32> = alloc(4) as ptr<i32>;
   let outC: ptr<i32> = alloc(4) as ptr<i32>;
-  let valToEc: ptr<i32> = alloc((origValCount > 0 ? origValCount : 1) * 4) as ptr<i32>;
+  let valToEc: ptr<i32> = alloc((origValCount if origValCount > 0 else 1) * 4) as ptr<i32>;
 
   for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
 
     // Mark values defined outside this block that dominate this block as available
     // (For safety, mark all values defined in strict dominators of bId)
     for (let v: i32 = 0; v < origValCount; v++) {
       let defId: i32 = f.valDefInstPtr[v];
       if (defId >= 0) {
-        let defBlk: i32 = changetype<SsaInst>(ssaInstPtr(f, defId)).blockId;
+        let defBlk: i32 = (ssaInstPtr(f, defId) as SsaInst).blockId;
         if (defBlk >= 0 && defBlk != bId && ssaDominates(fnPtr, defBlk, bId)) {
           definedOk[v] = 1;
         } else {
@@ -1713,7 +1713,7 @@ export function ssaEgraphOpt(fnPtr: usize): void {
 
     let instId: i32 = blk.firstInst;
     while (instId >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+      let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
       if (inst.op != OP_NOP && (inst.flags & IF_DEAD) == 0 && inst.op != OP_CALL) {
         if (inst.arg0 >= 0) inst.arg0 = resolveVal(vmPtr, inst.arg0);
         if (inst.arg1 >= 0) inst.arg1 = resolveVal(vmPtr, inst.arg1);
@@ -1723,12 +1723,12 @@ export function ssaEgraphOpt(fnPtr: usize): void {
           if (inst.op == OP_ADD || inst.op == OP_SUB || inst.op == OP_MUL) {
             let e0: i32 = internValInEgraph(f, egPtr, inst.arg0, valToEc, origValCount);
             let e1: i32 = internValInEgraph(f, egPtr, inst.arg1, valToEc, origValCount);
-            if (e0 >= 0 && e1 >= 0 && changetype<EGraph>(egPtr).nodeCount < 460) {
-              let egOp: i32 = inst.op == OP_ADD ? EG_ADD : (inst.op == OP_SUB ? EG_SUB : EG_MUL);
+            if (e0 >= 0 && e1 >= 0 && (egPtr as EGraph).nodeCount < 460) {
+              let egOp: i32 = EG_ADD if inst.op == OP_ADD else (EG_SUB if inst.op == OP_SUB else EG_MUL);
               valToEc[dst] = egraphAdd(egPtr, egOp, e0, e1, 0);
             }
           } else if (inst.op == OP_CONST_I64 && inst.imm64 == ((inst.imm64 as i32) as i64)) {
-            if (changetype<EGraph>(egPtr).nodeCount < 460) {
+            if ((egPtr as EGraph).nodeCount < 460) {
               valToEc[dst] = egraphAdd(egPtr, EG_CONST, -1, -1, inst.imm64 as i32);
             }
           }
@@ -1741,18 +1741,18 @@ export function ssaEgraphOpt(fnPtr: usize): void {
     egraphSaturate(egPtr, 4);
 
     // Saturate (a + b) - b -> a and a * c + b * c -> (a + b) * c
-    let eg: EGraph = changetype<EGraph>(egPtr);
+    let eg: EGraph = egPtr as EGraph;
     for (let satIter: i32 = 0; satIter < 2; satIter++) {
       let satChanged: i32 = 0;
       let curNodes: i32 = eg.nodeCount;
       for (let ni: i32 = 0; ni < curNodes; ni++) {
-        let n: ENode = changetype<ENode>(eg.nodesPtr + ((ni * sizeof(ENode)) as usize));
+        let n: ENode = ((eg.nodesPtr as usize) + ((ni * sizeof(ENode)) as usize)) as ENode;
         let ec: i32 = egraphFind(egPtr, n.eclass);
         if (n.op == EG_SUB) {
           let rL: i32 = egraphFind(egPtr, n.c0);
           let rR: i32 = egraphFind(egPtr, n.c1);
           for (let mi: i32 = 0; mi < curNodes; mi++) {
-            let m: ENode = changetype<ENode>(eg.nodesPtr + ((mi * sizeof(ENode)) as usize));
+            let m: ENode = ((eg.nodesPtr as usize) + ((mi * sizeof(ENode)) as usize)) as ENode;
             if (m.op == EG_ADD && egraphFind(egPtr, m.eclass) == rL) {
               if (egraphFind(egPtr, m.c1) == rR) {
                 satChanged += egraphUnion(egPtr, ec, m.c0);
@@ -1765,10 +1765,10 @@ export function ssaEgraphOpt(fnPtr: usize): void {
           let rL: i32 = egraphFind(egPtr, n.c0);
           let rR: i32 = egraphFind(egPtr, n.c1);
           for (let i1: i32 = 0; i1 < curNodes; i1++) {
-            let m1: ENode = changetype<ENode>(eg.nodesPtr + ((i1 * sizeof(ENode)) as usize));
+            let m1: ENode = ((eg.nodesPtr as usize) + ((i1 * sizeof(ENode)) as usize)) as ENode;
             if (m1.op != EG_MUL || egraphFind(egPtr, m1.eclass) != rL) continue;
             for (let i2: i32 = 0; i2 < curNodes; i2++) {
-              let m2: ENode = changetype<ENode>(eg.nodesPtr + ((i2 * sizeof(ENode)) as usize));
+              let m2: ENode = ((eg.nodesPtr as usize) + ((i2 * sizeof(ENode)) as usize)) as ENode;
               if (m2.op != EG_MUL || egraphFind(egPtr, m2.eclass) != rR) continue;
               let l0: i32 = egraphFind(egPtr, m1.c0);
               let l1: i32 = egraphFind(egPtr, m1.c1);
@@ -1795,9 +1795,9 @@ export function ssaEgraphOpt(fnPtr: usize): void {
     }
 
     // Step B: Extract e-graph rewrites & perform FMA fusion in block order
-    instId = changetype<SsaBlock>(ssaBlockPtr(f, bId)).firstInst;
+    instId = (ssaBlockPtr(f, bId) as SsaBlock).firstInst;
     while (instId >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+      let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
       let nxt: i32 = inst.nextInst;
       let op: i32 = inst.op;
 
@@ -1840,8 +1840,8 @@ export function ssaEgraphOpt(fnPtr: usize): void {
           let d0: i32 = f.valDefInstPtr[inst.arg0];
           let d1: i32 = f.valDefInstPtr[inst.arg1];
           if (d0 >= 0 && d1 >= 0 && d0 != d1 && useCount[inst.arg0] == 1 && useCount[inst.arg1] == 1) {
-            let m1: SsaInst = changetype<SsaInst>(ssaInstPtr(f, d0));
-            let m2: SsaInst = changetype<SsaInst>(ssaInstPtr(f, d1));
+            let m1: SsaInst = ssaInstPtr(f, d0) as SsaInst;
+            let m2: SsaInst = ssaInstPtr(f, d1) as SsaInst;
             if (
               m1.op == OP_MUL &&
               m2.op == OP_MUL &&
@@ -1867,9 +1867,9 @@ export function ssaEgraphOpt(fnPtr: usize): void {
                 ) {
                   let origA0: i32 = inst.arg0;
                   let origA1: i32 = inst.arg1;
-                  let addId: i32 = ssaInsertBefore(f, bId, instId, OP_ADD, inst.ty, fa, fb, -1, 0 as i64, 0, true);
-                  let addDst: i32 = changetype<SsaInst>(ssaInstPtr(f, addId)).dstVal;
-                  let curI: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+                  let addId: i32 = ssaInsertBefore(f, bId, instId, OP_ADD, inst.ty, fa, fb, -1, 0i64, 0, true);
+                  let addDst: i32 = (ssaInstPtr(f, addId) as SsaInst).dstVal;
+                  let curI: SsaInst = ssaInstPtr(f, instId) as SsaInst;
                   curI.op = OP_MUL;
                   curI.arg0 = addDst;
                   curI.arg1 = fc;
@@ -1895,7 +1895,7 @@ export function ssaEgraphOpt(fnPtr: usize): void {
         if (a0 >= 0 && a0 < origValCount && useCount[a0] == 1) {
           let d0: i32 = f.valDefInstPtr[a0];
           if (d0 >= 0) {
-            let mInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, d0));
+            let mInst: SsaInst = ssaInstPtr(f, d0) as SsaInst;
             if (mInst.op == OP_FMUL && mInst.ty == TY_F64 && (mInst.flags & IF_DEAD) == 0) {
               let ma: i32 = resolveVal(vmPtr, mInst.arg0);
               let mb: i32 = resolveVal(vmPtr, mInst.arg1);
@@ -1912,7 +1912,7 @@ export function ssaEgraphOpt(fnPtr: usize): void {
         if (!fused && a1 >= 0 && a1 < origValCount && useCount[a1] == 1) {
           let d1: i32 = f.valDefInstPtr[a1];
           if (d1 >= 0) {
-            let mInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, d1));
+            let mInst: SsaInst = ssaInstPtr(f, d1) as SsaInst;
             if (mInst.op == OP_FMUL && mInst.ty == TY_F64 && (mInst.flags & IF_DEAD) == 0) {
               let ma: i32 = resolveVal(vmPtr, mInst.arg0);
               let mb: i32 = resolveVal(vmPtr, mInst.arg1);
@@ -1979,7 +1979,7 @@ function peelAddrWrappers(f: SsaFunc, v: i32): i32 {
     if (cur < 0 || cur >= f.valCount) return cur;
     let d: i32 = f.valDefInstPtr[cur];
     if (d < 0) return cur;
-    let di: SsaInst = changetype<SsaInst>(ssaInstPtr(f, d));
+    let di: SsaInst = ssaInstPtr(f, d) as SsaInst;
     if ((di.flags & IF_DEAD) != 0) return cur;
     if (di.op == OP_COPY && di.arg0 >= 0 && di.arg0 < f.valCount) {
       if (isAddrPreservingCopy(di.ty, f.valTypePtr[di.arg0])) {
@@ -1989,7 +1989,7 @@ function peelAddrWrappers(f: SsaFunc, v: i32): i32 {
       return cur;
     }
     if (di.op == OP_SEXT && di.arg0 >= 0 && di.arg0 < f.valCount) {
-      let srcTy: i32 = di.aux != 0 ? di.aux : f.valTypePtr[di.arg0];
+      let srcTy: i32 = di.aux if di.aux != 0 else f.valTypePtr[di.arg0];
       if (isUnsignedOrIndexSext(srcTy)) {
         cur = di.arg0;
         continue;
@@ -2007,7 +2007,7 @@ function isConstI64AddrVal(f: SsaFunc, v: i32): bool {
   if ((f.valFlagsPtr[v] & VF_CONST) != 0 && !isFloatTy(f.valTypePtr[v])) return true;
   let d: i32 = f.valDefInstPtr[v];
   if (d >= 0) {
-    let di: SsaInst = changetype<SsaInst>(ssaInstPtr(f, d));
+    let di: SsaInst = ssaInstPtr(f, d) as SsaInst;
     if (di.op == OP_CONST_I64 && (di.flags & IF_DEAD) == 0) return true;
   }
   return false;
@@ -2018,9 +2018,9 @@ function getConstI64AddrVal(f: SsaFunc, v: i32): i64 {
   if ((f.valFlagsPtr[v] & VF_CONST) != 0) return f.valConstPtr[v];
   let d: i32 = f.valDefInstPtr[v];
   if (d >= 0) {
-    return changetype<SsaInst>(ssaInstPtr(f, d)).imm64;
+    return (ssaInstPtr(f, d) as SsaInst).imm64;
   }
-  return 0 as i64;
+  return 0i64;
 }
 
 @unsafe
@@ -2032,8 +2032,8 @@ function tryFoldAddAddr(f: SsaFunc, inst: SsaInst, rawBase: i32, rawOffset: i32)
   if (isConstI64AddrVal(f, off)) {
     let c: i64 = getConstI64AddrVal(f, off);
     let newDisp: i64 = inst.imm64 + c;
-    let minI32: i64 = (0 as i64) - ((1 as i64) << (31 as i64));
-    let maxI32: i64 = ((1 as i64) << (31 as i64)) - (1 as i64);
+    let minI32: i64 = (0i64) - ((1i64) << (31i64));
+    let maxI32: i64 = ((1i64) << (31i64)) - (1i64);
     if (newDisp >= minI32 && newDisp <= maxI32) {
       inst.arg0 = base;
       inst.imm64 = newDisp;
@@ -2044,12 +2044,12 @@ function tryFoldAddAddr(f: SsaFunc, inst: SsaInst, rawBase: i32, rawOffset: i32)
 
   let od: i32 = f.valDefInstPtr[off];
   if (od < 0) return false;
-  let oi: SsaInst = changetype<SsaInst>(ssaInstPtr(f, od));
+  let oi: SsaInst = ssaInstPtr(f, od) as SsaInst;
   if ((oi.flags & IF_DEAD) != 0) return false;
 
   if (oi.op == OP_SHL && oi.arg0 >= 0 && oi.arg1 >= 0 && isConstI64AddrVal(f, oi.arg1)) {
     let k: i64 = getConstI64AddrVal(f, oi.arg1);
-    if (k >= (0 as i64) && k <= (3 as i64)) {
+    if (k >= (0i64) && k <= (3i64)) {
       let scale: i32 = 1 << (k as i32);
       inst.arg0 = base;
       inst.arg1 = peelAddrWrappers(f, oi.arg0);
@@ -2060,7 +2060,7 @@ function tryFoldAddAddr(f: SsaFunc, inst: SsaInst, rawBase: i32, rawOffset: i32)
 
   if (oi.op == OP_MUL && oi.arg0 >= 0 && oi.arg1 >= 0) {
     let idx: i32 = -1;
-    let sc: i64 = 0 as i64;
+    let sc: i64 = 0i64;
     if (isConstI64AddrVal(f, oi.arg1)) {
       idx = oi.arg0;
       sc = getConstI64AddrVal(f, oi.arg1);
@@ -2068,7 +2068,7 @@ function tryFoldAddAddr(f: SsaFunc, inst: SsaInst, rawBase: i32, rawOffset: i32)
       idx = oi.arg1;
       sc = getConstI64AddrVal(f, oi.arg0);
     }
-    if (idx >= 0 && (sc == (1 as i64) || sc == (2 as i64) || sc == (4 as i64) || sc == (8 as i64))) {
+    if (idx >= 0 && (sc == (1i64) || sc == (2i64) || sc == (4i64) || sc == (8i64))) {
       let scale: i32 = sc as i32;
       inst.arg0 = base;
       inst.arg1 = peelAddrWrappers(f, idx);
@@ -2087,7 +2087,7 @@ function peelIdxWrappers(f: SsaFunc, v: i32): i32 {
     if (cur < 0 || cur >= f.valCount) return cur;
     let d: i32 = f.valDefInstPtr[cur];
     if (d < 0) return cur;
-    let di: SsaInst = changetype<SsaInst>(ssaInstPtr(f, d));
+    let di: SsaInst = ssaInstPtr(f, d) as SsaInst;
     if ((di.flags & IF_DEAD) != 0) return cur;
     if (di.op == OP_COPY && di.arg0 >= 0 && di.arg0 < f.valCount) {
       let srcTy: i32 = f.valTypePtr[di.arg0];
@@ -2098,7 +2098,7 @@ function peelIdxWrappers(f: SsaFunc, v: i32): i32 {
       return cur;
     }
     if (di.op == OP_SEXT && di.arg0 >= 0 && di.arg0 < f.valCount) {
-      let srcTy: i32 = di.aux != 0 ? di.aux : f.valTypePtr[di.arg0];
+      let srcTy: i32 = di.aux if di.aux != 0 else f.valTypePtr[di.arg0];
       if (srcTy == TY_I32 || isUnsignedOrIndexSext(srcTy)) {
         cur = di.arg0;
         continue;
@@ -2116,8 +2116,8 @@ function tryFoldIdxDisp(f: SsaFunc, inst: SsaInst): bool {
   let scale: i32 = (inst.aux >> 16) & 65535;
   if (scale < 1 || scale > 8) return false;
 
-  let minI32: i64 = (0 as i64) - ((1 as i64) << (31 as i64));
-  let maxI32: i64 = ((1 as i64) << (31 as i64)) - (1 as i64);
+  let minI32: i64 = (0i64) - ((1i64) << (31i64));
+  let maxI32: i64 = ((1i64) << (31i64)) - (1i64);
   let anyFolded: bool = false;
 
   for (let round: i32 = 0; round < 4; round++) {
@@ -2125,13 +2125,13 @@ function tryFoldIdxDisp(f: SsaFunc, inst: SsaInst): bool {
     if (idxPeeled < 0 || idxPeeled >= f.valCount) break;
     let d1: i32 = f.valDefInstPtr[idxPeeled];
     if (d1 < 0) break;
-    let di: SsaInst = changetype<SsaInst>(ssaInstPtr(f, d1));
+    let di: SsaInst = ssaInstPtr(f, d1) as SsaInst;
     if ((di.flags & IF_DEAD) != 0) break;
     if (di.op != OP_ADD && di.op != OP_SUB) break;
     if (di.ty != TY_I32 && di.ty != TY_I64 && di.ty != TY_USIZE && di.ty != TY_U64) break;
 
     let iv: i32 = -1;
-    let c: i64 = 0 as i64;
+    let c: i64 = 0i64;
     let matched: bool = false;
     if (di.op == OP_ADD) {
       if (di.arg0 >= 0 && di.arg1 >= 0 && isConstI64AddrVal(f, di.arg1)) {
@@ -2147,7 +2147,7 @@ function tryFoldIdxDisp(f: SsaFunc, inst: SsaInst): bool {
       if (di.arg0 >= 0 && di.arg1 >= 0 && isConstI64AddrVal(f, di.arg1)) {
         iv = di.arg0;
         let raw: i64 = getConstI64AddrVal(f, di.arg1);
-        c = di.ty == TY_I32 ? -((raw as i32) as i64) : -raw;
+        c = -((raw as i32) as i64) if di.ty == TY_I32 else -raw;
         matched = true;
       }
     }
@@ -2182,7 +2182,7 @@ function disjointAliasPtrs(f: SsaFunc, a: i32, b: i32): bool {
 @unsafe
 function findIncomingArgFromPred(f: SsaFunc, predId: i32, targetBlk: i32, paramIdx: i32): i32 {
   if (predId < 0 || predId >= f.blockCount) return -1;
-  let pBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, predId));
+  let pBlk: SsaBlock = ssaBlockPtr(f, predId) as SsaBlock;
   if (pBlk.termOp == TERM_JMP && pBlk.succ0 == targetBlk) {
     if (paramIdx >= 0 && paramIdx < pBlk.jmpArg0Count) {
       return f.jmpArgsPtr[pBlk.jmpArg0Start + paramIdx];
@@ -2208,20 +2208,20 @@ function matchDiamondMerge(
   outFArg: ptr<i32>,
   outParamVal: ptr<i32>
 ): bool {
-  let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+  let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
   if (blk.predCount != 2 || blk.paramCount != 1) return false;
   let p0: i32 = f.predsPtr[blk.predStart];
   let p1: i32 = f.predsPtr[blk.predStart + 1];
   if (p0 < 0 || p1 < 0 || p0 == p1) return false;
-  let p0Blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, p0));
-  let p1Blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, p1));
+  let p0Blk: SsaBlock = ssaBlockPtr(f, p0) as SsaBlock;
+  let p1Blk: SsaBlock = ssaBlockPtr(f, p1) as SsaBlock;
   if (p0Blk.predCount != 1 || p1Blk.predCount != 1) return false;
   if (p0Blk.termOp != TERM_JMP || p0Blk.succ0 != bId) return false;
   if (p1Blk.termOp != TERM_JMP || p1Blk.succ0 != bId) return false;
   let br0: i32 = f.predsPtr[p0Blk.predStart];
   let br1: i32 = f.predsPtr[p1Blk.predStart];
   if (br0 < 0 || br0 != br1) return false;
-  let brBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, br0));
+  let brBlk: SsaBlock = ssaBlockPtr(f, br0) as SsaBlock;
   if (brBlk.termOp != TERM_BR || brBlk.condVal < 0) return false;
   if (!((brBlk.succ0 == p0 && brBlk.succ1 == p1) || (brBlk.succ0 == p1 && brBlk.succ1 == p0))) {
     return false;
@@ -2245,14 +2245,14 @@ function propagateComplementarySelectAliases(fnPtr: usize, f: SsaFunc): bool {
     if (f.valAliasRegionPtr[v] > maxReg) maxReg = f.valAliasRegionPtr[v];
   }
   for (let ii: i32 = 0; ii < f.instCount; ii++) {
-    let ins: SsaInst = changetype<SsaInst>(ssaInstPtr(f, ii));
+    let ins: SsaInst = ssaInstPtr(f, ii) as SsaInst;
     if (ins.aliasRegion > maxReg) maxReg = ins.aliasRegion;
   }
   let nextFreshReg: i32 = maxReg + 1;
 
   // Case 1: Two OP_BLK_PARAMs in the same block with complementary (bufA, bufB) / (bufB, bufA)
   for (let bi: i32 = 0; bi < f.blockCount; bi++) {
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bi));
+    let blk: SsaBlock = ssaBlockPtr(f, bi) as SsaBlock;
     if (blk.predCount != 2 || blk.paramCount < 2) continue;
     let p0: i32 = f.predsPtr[blk.predStart];
     let p1: i32 = f.predsPtr[blk.predStart + 1];
@@ -2350,17 +2350,17 @@ function propagateComplementarySelectAliases(fnPtr: usize, f: SsaFunc): bool {
 @unsafe
 function foldAddressingImpl(fnPtr: usize): bool {
   if (fnPtr == 0) return false;
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   if (f.blockCount <= 0) return false;
   ensureCfgAnalysis(fnPtr);
 
   let changed: bool = propagateComplementarySelectAliases(fnPtr, f);
   for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
     let bi: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bi));
+    let blk: SsaBlock = ssaBlockPtr(f, bi) as SsaBlock;
     let instId: i32 = blk.firstInst;
     while (instId >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+      let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
       let nxt: i32 = inst.nextInst;
       let op: i32 = inst.op;
 
@@ -2387,7 +2387,7 @@ function foldAddressingImpl(fnPtr: usize): bool {
 
           let d0: i32 = f.valDefInstPtr[inst.arg0];
           if (d0 < 0) break;
-          let addInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, d0));
+          let addInst: SsaInst = ssaInstPtr(f, d0) as SsaInst;
           if (addInst.op != OP_ADD || (addInst.flags & IF_DEAD) != 0) break;
 
           let b0: i32 = addInst.arg0;
@@ -2447,7 +2447,7 @@ export function ssaFoldAddressing(fnPtr: usize): void {
 function collectNaturalLoop(f: SsaFunc, fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>): bool {
   let n: i32 = f.blockCount;
   for (let i: i32 = 0; i < n; i++) inLoop[i] = 0;
-  let hBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, h));
+  let hBlk: SsaBlock = ssaBlockPtr(f, h) as SsaBlock;
   let wp: i32 = 0;
   let hasBackedge: bool = false;
 
@@ -2468,7 +2468,7 @@ function collectNaturalLoop(f: SsaFunc, fnPtr: usize, h: i32, inLoop: ptr<i32>, 
     wp -= 1;
     let cur: i32 = work[wp];
     if (cur == h) continue;
-    let cBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, cur));
+    let cBlk: SsaBlock = ssaBlockPtr(f, cur) as SsaBlock;
     for (let pi: i32 = 0; pi < cBlk.predCount; pi++) {
       let p: i32 = f.predsPtr[cBlk.predStart + pi];
       if (inLoop[p] == 0 && f.rpoPosPtr[p] >= 0) {
@@ -2483,7 +2483,7 @@ function collectNaturalLoop(f: SsaFunc, fnPtr: usize, h: i32, inLoop: ptr<i32>, 
 
 @unsafe
 function findUniquePreheader(f: SsaFunc, h: i32, inLoop: ptr<i32>): i32 {
-  let hBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, h));
+  let hBlk: SsaBlock = ssaBlockPtr(f, h) as SsaBlock;
   let pre: i32 = -1;
   for (let pi: i32 = 0; pi < hBlk.predCount; pi++) {
     let p: i32 = f.predsPtr[hBlk.predStart + pi];
@@ -2493,7 +2493,7 @@ function findUniquePreheader(f: SsaFunc, h: i32, inLoop: ptr<i32>): i32 {
     }
   }
   if (pre < 0 || f.rpoPosPtr[pre] < 0) return -1;
-  let pBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, pre));
+  let pBlk: SsaBlock = ssaBlockPtr(f, pre) as SsaBlock;
   if (pBlk.termOp != TERM_JMP || pBlk.succ0 != h) return -1;
   return pre;
 }
@@ -2512,7 +2512,7 @@ function isLicmHoistablePureOp(op: i32): bool {
 @unsafe
 export function ssaLicm(fnPtr: usize): void {
   if (fnPtr == 0) return;
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   if (f.blockCount <= 0) return;
   ensureCfgAnalysis(fnPtr);
 
@@ -2522,16 +2522,16 @@ export function ssaLicm(fnPtr: usize): void {
 
   let maxReg: i32 = 16;
   for (let i: i32 = 0; i < f.instCount; i++) {
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, i));
+    let inst: SsaInst = ssaInstPtr(f, i) as SsaInst;
     if (inst.aliasRegion > maxReg) maxReg = inst.aliasRegion;
   }
   let writtenReg: ptr<i32> = alloc((maxReg + 1) * 4) as ptr<i32>;
-  let valInLoop: ptr<i32> = alloc((f.valCount > 0 ? f.valCount : 1) * 4) as ptr<i32>;
+  let valInLoop: ptr<i32> = alloc((f.valCount if f.valCount > 0 else 1) * 4) as ptr<i32>;
 
   // Inner loops first (reverse RPO visits inner loop headers before outer headers)
   for (let hi: i32 = f.rpoCount - 1; hi >= 0; hi--) {
     let h: i32 = f.rpoPtr[hi];
-    let hBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, h));
+    let hBlk: SsaBlock = ssaBlockPtr(f, h) as SsaBlock;
     if (hBlk.loopDepth <= 0 || hBlk.loopHeaderId < 0) continue;
     if (!collectNaturalLoop(f, fnPtr, h, inLoop, work)) continue;
 
@@ -2546,9 +2546,9 @@ export function ssaLicm(fnPtr: usize): void {
     for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
       let bId: i32 = f.rpoPtr[ri];
       if (inLoop[bId] == 0) continue;
-      let instId: i32 = changetype<SsaBlock>(ssaBlockPtr(f, bId)).firstInst;
+      let instId: i32 = (ssaBlockPtr(f, bId) as SsaBlock).firstInst;
       while (instId >= 0) {
-        let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+        let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
         if (inst.op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
           if (inst.dstVal >= 0 && inst.dstVal < f.valCount) {
             valInLoop[inst.dstVal] = 1;
@@ -2578,9 +2578,9 @@ export function ssaLicm(fnPtr: usize): void {
       for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
         let bId: i32 = f.rpoPtr[ri];
         if (inLoop[bId] == 0) continue;
-        let instId: i32 = changetype<SsaBlock>(ssaBlockPtr(f, bId)).firstInst;
+        let instId: i32 = (ssaBlockPtr(f, bId) as SsaBlock).firstInst;
         while (instId >= 0) {
-          let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+          let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
           let nxt: i32 = inst.nextInst;
           let op: i32 = inst.op;
 
@@ -2644,7 +2644,7 @@ function isIvIndexVal(f: SsaFunc, v: i32, ivVal: i32): bool {
     if (cur < 0 || cur >= f.valCount) return false;
     let d: i32 = f.valDefInstPtr[cur];
     if (d < 0) return false;
-    let di: SsaInst = changetype<SsaInst>(ssaInstPtr(f, d));
+    let di: SsaInst = ssaInstPtr(f, d) as SsaInst;
     if ((di.flags & IF_DEAD) != 0) return false;
     if (di.op == OP_COPY && di.arg0 >= 0) {
       if (isAddrPreservingCopy(di.ty, f.valTypePtr[di.arg0])) {
@@ -2666,7 +2666,7 @@ function isIvIndexVal(f: SsaFunc, v: i32, ivVal: i32): bool {
 function findConstOne(f: SsaFunc, v: i32): bool {
   if (v < 0 || v >= f.valCount) return false;
   if ((f.valFlagsPtr[v] & VF_CONST) == 0) return false;
-  return f.valConstPtr[v] == (1 as i64);
+  return f.valConstPtr[v] == (1i64);
 }
 
 @unsafe
@@ -2674,7 +2674,7 @@ function tryMatchStepOne(f: SsaFunc, nextVal: i32, expectedBase: i32): bool {
   if (nextVal < 0 || nextVal >= f.valCount) return false;
   let d: i32 = f.valDefInstPtr[nextVal];
   if (d < 0) return false;
-  let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, d));
+  let inst: SsaInst = ssaInstPtr(f, d) as SsaInst;
   if (inst.op != OP_ADD || (inst.flags & IF_DEAD) != 0) return false;
   if (inst.arg0 == expectedBase && findConstOne(f, inst.arg1)) return true;
   if (inst.arg1 == expectedBase && findConstOne(f, inst.arg0)) return true;
@@ -2693,9 +2693,9 @@ function getOrCreateSplat(
   if (scalarVal < origValCount && splatMap[scalarVal] >= 0) {
     return splatMap[scalarVal];
   }
-  let spId: i32 = ssaAddInst(f, vecPre, OP_VEC_SPLAT, TY_F64, scalarVal, -1, -1, 0 as i64, 0, true);
-  let spDst: i32 = changetype<SsaInst>(ssaInstPtr(f, spId)).dstVal;
-  let vecFlag: i32 = ssaTargetVecLanes == 4 ? VF_VEC4 : VF_VEC2;
+  let spId: i32 = ssaAddInst(f, vecPre, OP_VEC_SPLAT, TY_F64, scalarVal, -1, -1, 0i64, 0, true);
+  let spDst: i32 = (ssaInstPtr(f, spId) as SsaInst).dstVal;
+  let vecFlag: i32 = VF_VEC4 if ssaTargetVecLanes == 4 else VF_VEC2;
   f.valFlagsPtr[spDst] = f.valFlagsPtr[spDst] | vecFlag;
   if (scalarVal < origValCount) splatMap[scalarVal] = spDst;
   return spDst;
@@ -2717,10 +2717,10 @@ function emitVecBodyChunk(
   zeroVecVal: i32,
   dispOff: i64
 ): void {
-  let vecFlag: i32 = ssaTargetVecLanes == 4 ? VF_VEC4 : VF_VEC2;
-  let bInstId: i32 = changetype<SsaBlock>(ssaBlockPtr(f, body)).firstInst;
+  let vecFlag: i32 = VF_VEC4 if ssaTargetVecLanes == 4 else VF_VEC2;
+  let bInstId: i32 = (ssaBlockPtr(f, body) as SsaBlock).firstInst;
   while (bInstId >= 0) {
-    let bi: SsaInst = changetype<SsaInst>(ssaInstPtr(f, bInstId));
+    let bi: SsaInst = ssaInstPtr(f, bInstId) as SsaInst;
     let op: i32 = bi.op;
     let nxt: i32 = bi.nextInst;
     let biFlags: i32 = bi.flags;
@@ -2741,16 +2741,16 @@ function emitVecBodyChunk(
     }
 
     if (op == OP_CONST_F64) {
-      if (dispOff == (0 as i64)) {
+      if (dispOff == (0i64)) {
         let cCopyId: i32 = ssaAddInst(f, vecLimitBlk, OP_CONST_F64, TY_F64, -1, -1, -1, biImm, 0, true);
-        let cCopyVal: i32 = changetype<SsaInst>(ssaInstPtr(f, cCopyId)).dstVal;
+        let cCopyVal: i32 = (ssaInstPtr(f, cCopyId) as SsaInst).dstVal;
         let sp: i32 = getOrCreateSplat(f, vecLimitBlk, cCopyVal, splatMap, origValCount);
         curVecMap[biDst] = sp;
         if ((otherVecMap as usize) != 0) otherVecMap[biDst] = sp;
       }
     } else if (op == OP_LOAD) {
       let vlId: i32 = ssaAddInst(f, vecBody, OP_VEC_LOAD, TY_F64, biArg0, vecIv, -1, biImm + dispOff, biAux, true);
-      let vlInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, vlId));
+      let vlInst: SsaInst = ssaInstPtr(f, vlId) as SsaInst;
       vlInst.aliasRegion = biReg;
       vlInst.flags = vlInst.flags | (biFlags & (IF_NOALIAS | IF_NOTRAP));
       let vlDst: i32 = vlInst.dstVal;
@@ -2758,36 +2758,36 @@ function emitVecBodyChunk(
       curVecMap[biDst] = vlDst;
     } else if (op == OP_STORE) {
       let sv: i32 = biArg2;
-      let vv: i32 = sv < origValCount && curVecMap[sv] >= 0 ? curVecMap[sv] : getOrCreateSplat(f, vecLimitBlk, sv, splatMap, origValCount);
+      let vv: i32 = curVecMap[sv] if sv < origValCount && curVecMap[sv] >= 0 else getOrCreateSplat(f, vecLimitBlk, sv, splatMap, origValCount);
       let vsId: i32 = ssaAddInst(f, vecBody, OP_VEC_STORE, TY_F64, biArg0, vecIv, vv, biImm + dispOff, biAux, false);
-      let vsInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, vsId));
+      let vsInst: SsaInst = ssaInstPtr(f, vsId) as SsaInst;
       vsInst.aliasRegion = biReg;
       vsInst.flags = vsInst.flags | (biFlags & (IF_NOALIAS | IF_NOTRAP));
     } else if (op == OP_COPY) {
       if (bi.ty == TY_F64) {
         let sv: i32 = biArg0;
-        curVecMap[biDst] = sv < origValCount && curVecMap[sv] >= 0 ? curVecMap[sv] : getOrCreateSplat(f, vecLimitBlk, sv, splatMap, origValCount);
+        curVecMap[biDst] = curVecMap[sv] if sv < origValCount && curVecMap[sv] >= 0 else getOrCreateSplat(f, vecLimitBlk, sv, splatMap, origValCount);
       }
     } else if (op == OP_FNEG) {
       let sv: i32 = biArg0;
-      let vv: i32 = sv < origValCount && curVecMap[sv] >= 0 ? curVecMap[sv] : getOrCreateSplat(f, vecLimitBlk, sv, splatMap, origValCount);
-      let vnId: i32 = ssaAddInst(f, vecBody, OP_VEC_SUB, TY_F64, zeroVecVal, vv, -1, 0 as i64, 0, true);
-      let vnDst: i32 = changetype<SsaInst>(ssaInstPtr(f, vnId)).dstVal;
+      let vv: i32 = curVecMap[sv] if sv < origValCount && curVecMap[sv] >= 0 else getOrCreateSplat(f, vecLimitBlk, sv, splatMap, origValCount);
+      let vnId: i32 = ssaAddInst(f, vecBody, OP_VEC_SUB, TY_F64, zeroVecVal, vv, -1, 0i64, 0, true);
+      let vnDst: i32 = (ssaInstPtr(f, vnId) as SsaInst).dstVal;
       f.valFlagsPtr[vnDst] = f.valFlagsPtr[vnDst] | vecFlag;
       curVecMap[biDst] = vnDst;
     } else if (op == OP_FADD || op == OP_FSUB || op == OP_FMUL || op == OP_FMA) {
       let s0: i32 = biArg0;
       let s1: i32 = biArg1;
-      let v0: i32 = s0 < origValCount && curVecMap[s0] >= 0 ? curVecMap[s0] : getOrCreateSplat(f, vecLimitBlk, s0, splatMap, origValCount);
-      let v1: i32 = s1 < origValCount && curVecMap[s1] >= 0 ? curVecMap[s1] : getOrCreateSplat(f, vecLimitBlk, s1, splatMap, origValCount);
-      let vOp: i32 = op == OP_FADD ? OP_VEC_ADD : (op == OP_FSUB ? OP_VEC_SUB : (op == OP_FMUL ? OP_VEC_MUL : OP_VEC_FMA));
+      let v0: i32 = curVecMap[s0] if s0 < origValCount && curVecMap[s0] >= 0 else getOrCreateSplat(f, vecLimitBlk, s0, splatMap, origValCount);
+      let v1: i32 = curVecMap[s1] if s1 < origValCount && curVecMap[s1] >= 0 else getOrCreateSplat(f, vecLimitBlk, s1, splatMap, origValCount);
+      let vOp: i32 = OP_VEC_ADD if op == OP_FADD else (OP_VEC_SUB if op == OP_FSUB else (OP_VEC_MUL if op == OP_FMUL else OP_VEC_FMA));
       let v2: i32 = -1;
       if (op == OP_FMA) {
         let s2: i32 = biArg2;
-        v2 = s2 < origValCount && curVecMap[s2] >= 0 ? curVecMap[s2] : getOrCreateSplat(f, vecLimitBlk, s2, splatMap, origValCount);
+        v2 = curVecMap[s2] if s2 < origValCount && curVecMap[s2] >= 0 else getOrCreateSplat(f, vecLimitBlk, s2, splatMap, origValCount);
       }
-      let vrId: i32 = ssaAddInst(f, vecBody, vOp, TY_F64, v0, v1, v2, 0 as i64, 0, true);
-      let vrDst: i32 = changetype<SsaInst>(ssaInstPtr(f, vrId)).dstVal;
+      let vrId: i32 = ssaAddInst(f, vecBody, vOp, TY_F64, v0, v1, v2, 0i64, 0, true);
+      let vrDst: i32 = (ssaInstPtr(f, vrId) as SsaInst).dstVal;
       f.valFlagsPtr[vrDst] = f.valFlagsPtr[vrDst] | vecFlag;
       curVecMap[biDst] = vrDst;
     }
@@ -2805,8 +2805,8 @@ function markRealLiveEdge(
   live: ptr<i32>
 ): bool {
   if (targetBlk < 0 || targetBlk >= f.blockCount) return false;
-  let tBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, targetBlk));
-  let cnt: i32 = argCount < tBlk.paramCount ? argCount : tBlk.paramCount;
+  let tBlk: SsaBlock = ssaBlockPtr(f, targetBlk) as SsaBlock;
+  let cnt: i32 = argCount if argCount < tBlk.paramCount else tBlk.paramCount;
   let changed: bool = false;
   for (let k: i32 = 0; k < cnt; k++) {
     let pv: i32 = f.blockParamsPtr[tBlk.paramStart + k];
@@ -2823,16 +2823,16 @@ function markRealLiveEdge(
 
 @unsafe
 function computeRealLiveVals(f: SsaFunc): ptr<i32> {
-  let nVals: i32 = f.valCount > 0 ? f.valCount : 1;
+  let nVals: i32 = f.valCount if f.valCount > 0 else 1;
   let live: ptr<i32> = alloc(nVals * 4) as ptr<i32>;
   for (let i: i32 = 0; i < nVals; i++) live[i] = 0;
 
   for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     let instId: i32 = blk.firstInst;
     while (instId >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+      let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
       let op: i32 = inst.op;
       if (op != OP_NOP && (inst.flags & IF_DEAD) == 0 && op != OP_COPY && op != OP_PARAM && op != OP_BLK_PARAM) {
         if (op == OP_CALL) {
@@ -2863,10 +2863,10 @@ function computeRealLiveVals(f: SsaFunc): ptr<i32> {
     iters += 1;
     for (let ri: i32 = f.rpoCount - 1; ri >= 0; ri--) {
       let bId: i32 = f.rpoPtr[ri];
-      let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+      let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
       let instId: i32 = blk.lastInst;
       while (instId >= 0) {
-        let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+        let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
         if (inst.op == OP_COPY && (inst.flags & IF_DEAD) == 0 && inst.dstVal >= 0 && inst.dstVal < f.valCount) {
           if (live[inst.dstVal] != 0 && inst.arg0 >= 0 && inst.arg0 < f.valCount && live[inst.arg0] == 0) {
             live[inst.arg0] = 1;
@@ -2889,10 +2889,10 @@ function computeRealLiveVals(f: SsaFunc): ptr<i32> {
 @unsafe
 function countValUsesInBlock(f: SsaFunc, bId: i32, v: i32, includeExitJmp1: bool): i32 {
   let c: i32 = 0;
-  let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+  let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
   let instId: i32 = blk.firstInst;
   while (instId >= 0) {
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+    let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
     if (inst.op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
       if (inst.op == OP_CALL) {
         for (let k: i32 = 0; k < inst.arg1; k++) {
@@ -2921,13 +2921,13 @@ function countValUsesInBlock(f: SsaFunc, bId: i32, v: i32, includeExitJmp1: bool
 
 @unsafe
 function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>): bool {
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   if (!collectNaturalLoop(f, fnPtr, h, inLoop, work)) return false;
 
   let pre: i32 = findUniquePreheader(f, h, inLoop);
   if (pre < 0) return false;
 
-  let hBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, h));
+  let hBlk: SsaBlock = ssaBlockPtr(f, h) as SsaBlock;
   if (hBlk.termOp != TERM_BR) return false;
 
   // Identify loop body B and exit E
@@ -2944,13 +2944,13 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
   }
 
   let latch: i32 = -1;
-  let bBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, body));
+  let bBlk: SsaBlock = ssaBlockPtr(f, body) as SsaBlock;
   if (bBlk.termOp != TERM_JMP) return false;
   if (bBlk.succ0 == h && loopBlkCount == 2) {
     latch = body;
   } else if (bBlk.succ0 >= 0 && bBlk.succ0 != h && inLoop[bBlk.succ0] != 0 && loopBlkCount == 3) {
     latch = bBlk.succ0;
-    let lBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, latch));
+    let lBlk: SsaBlock = ssaBlockPtr(f, latch) as SsaBlock;
     if (lBlk.predCount != 1 || lBlk.termOp != TERM_JMP || lBlk.succ0 != h) return false;
   } else {
     return false;
@@ -2961,12 +2961,12 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
   if (condVal < 0 || condVal >= f.valCount) return false;
   let cmpDef: i32 = f.valDefInstPtr[condVal];
   if (cmpDef < 0) return false;
-  let cmpInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, cmpDef));
+  let cmpInst: SsaInst = ssaInstPtr(f, cmpDef) as SsaInst;
   if (cmpInst.op != OP_CMP || cmpInst.blockId != h) return false;
 
   let hInstId: i32 = hBlk.firstInst;
   while (hInstId >= 0) {
-    let hi: SsaInst = changetype<SsaInst>(ssaInstPtr(f, hInstId));
+    let hi: SsaInst = ssaInstPtr(f, hInstId) as SsaInst;
     if (hi.op != OP_NOP && (hi.flags & IF_DEAD) == 0 && hi.op != OP_BLK_PARAM) {
       if (hi.op != OP_CMP && hi.op != OP_CONST_I64 && hi.op != OP_COPY) return false;
     }
@@ -2989,7 +2989,7 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
   // boundVal must be defined outside the loop
   let bndDef: i32 = f.valDefInstPtr[boundVal];
   if (bndDef >= 0) {
-    let bndBlk: i32 = changetype<SsaInst>(ssaInstPtr(f, bndDef)).blockId;
+    let bndBlk: i32 = (ssaInstPtr(f, bndDef) as SsaInst).blockId;
     if (bndBlk >= 0 && inLoop[bndBlk] != 0) return false;
   }
 
@@ -3008,11 +3008,11 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
   if (!isIntIndVarTy(ivTy)) return false;
 
   // Verify latch jumps back with matching paramCount
-  let lBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, latch));
+  let lBlk: SsaBlock = ssaBlockPtr(f, latch) as SsaBlock;
   if (lBlk.jmpArg0Count != paramCount) return false;
 
   // In 3-block for loop, verify latch only computes iv_next = iv + 1 and passes through other params
-  let lParamToBArg: ptr<i32> = alloc((lBlk.paramCount > 0 ? lBlk.paramCount : 1) * 4) as ptr<i32>;
+  let lParamToBArg: ptr<i32> = alloc((lBlk.paramCount if lBlk.paramCount > 0 else 1) * 4) as ptr<i32>;
   if (latch != body) {
     if (bBlk.jmpArg0Count != lBlk.paramCount) return false;
     for (let k: i32 = 0; k < lBlk.paramCount; k++) {
@@ -3020,7 +3020,7 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
     }
     let liId: i32 = lBlk.firstInst;
     while (liId >= 0) {
-      let li: SsaInst = changetype<SsaInst>(ssaInstPtr(f, liId));
+      let li: SsaInst = ssaInstPtr(f, liId) as SsaInst;
       if (li.op != OP_NOP && (li.flags & IF_DEAD) == 0 && li.op != OP_BLK_PARAM) {
         if (li.op != OP_ADD && li.op != OP_CONST_I64 && li.op != OP_COPY) return false;
       }
@@ -3049,8 +3049,8 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
     } else {
       // Trace L's param back to B's jmpArg0
       let lDef: i32 = f.valDefInstPtr[lv];
-      if (lDef >= 0 && changetype<SsaInst>(ssaInstPtr(f, lDef)).blockId == latch) {
-        let lInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, lDef));
+      if (lDef >= 0 && (ssaInstPtr(f, lDef) as SsaInst).blockId == latch) {
+        let lInst: SsaInst = ssaInstPtr(f, lDef) as SsaInst;
         if (lInst.op == OP_BLK_PARAM && lInst.aux >= 0 && lInst.aux < lBlk.paramCount) {
           backValInBody[pi] = lParamToBArg[lInst.aux];
         } else {
@@ -3069,7 +3069,7 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
   if (latch != body) {
     let d: i32 = f.valDefInstPtr[ivBackRaw];
     if (d < 0) return false;
-    let stInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, d));
+    let stInst: SsaInst = ssaInstPtr(f, d) as SsaInst;
     if (stInst.op == OP_BLK_PARAM && stInst.blockId == latch && stInst.aux >= 0 && stInst.aux < lBlk.paramCount) {
       let bodyStepVal: i32 = lParamToBArg[stInst.aux];
       if (!tryMatchStepOne(f, bodyStepVal, ivVal)) return false;
@@ -3080,12 +3080,12 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
       if (useCnt[ivBackRaw] != 1) return false;
     } else {
       if (stInst.blockId != latch || stInst.op != OP_ADD) return false;
-      let candBase: i32 = findConstOne(f, stInst.arg1) ? stInst.arg0 : (findConstOne(f, stInst.arg0) ? stInst.arg1 : -1);
+      let candBase: i32 = stInst.arg0 if findConstOne(f, stInst.arg1) else (stInst.arg1 if findConstOne(f, stInst.arg0) else -1);
       if (candBase < 0) return false;
       if (candBase != ivVal) {
         let cDef: i32 = f.valDefInstPtr[candBase];
         if (cDef < 0) return false;
-        let cpInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, cDef));
+        let cpInst: SsaInst = ssaInstPtr(f, cDef) as SsaInst;
         if (cpInst.blockId != latch || cpInst.op != OP_BLK_PARAM) return false;
         if (lParamToBArg[cpInst.aux] != ivVal) return false;
       }
@@ -3109,7 +3109,7 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
     if (f.valTypePtr[pv] != TY_F64) return false;
     let bd: i32 = f.valDefInstPtr[bv];
     if (bd < 0) return false;
-    let rInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, bd));
+    let rInst: SsaInst = ssaInstPtr(f, bd) as SsaInst;
     if (rInst.blockId != body || rInst.ty != TY_F64) return false;
     if (rInst.op == OP_FADD) {
       if (rInst.arg0 == pv && rInst.arg1 != pv) {
@@ -3150,16 +3150,16 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
   let storeRegCnt: i32 = 0;
   let hasMemOp: bool = false;
   let hasFmaNeedZero: bool = false;
-  let minI32: i64 = (0 as i64) - ((1 as i64) << (31 as i64));
-  let maxI32: i64 = ((1 as i64) << (31 as i64)) - (1 as i64);
+  let minI32: i64 = (0i64) - ((1i64) << (31i64));
+  let maxI32: i64 = ((1i64) << (31i64)) - (1i64);
 
   let isVec4: bool = ssaTargetVecLanes == 4;
-  let vecFlag: i32 = isVec4 ? VF_VEC4 : VF_VEC2;
-  let chunk1Disp: i64 = isVec4 ? (32 as i64) : (16 as i64);
+  let vecFlag: i32 = VF_VEC4 if isVec4 else VF_VEC2;
+  let chunk1Disp: i64 = (32i64) if isVec4 else (16i64);
 
   let bInstId: i32 = bBlk.firstInst;
   while (bInstId >= 0) {
-    let bi: SsaInst = changetype<SsaInst>(ssaInstPtr(f, bInstId));
+    let bi: SsaInst = ssaInstPtr(f, bInstId) as SsaInst;
     let op: i32 = bi.op;
     if (op == OP_NOP || (bi.flags & IF_DEAD) != 0) {
       bInstId = bi.nextInst;
@@ -3174,16 +3174,16 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
       if (bi.ty != TY_F64) return false;
       if ((bi.aux >> 16) != 8) return false;
       if (op == OP_STORE) {
-        if (bi.imm64 != (0 as i64)) return false;
+        if (bi.imm64 != (0i64)) return false;
       } else {
         if (bi.imm64 < minI32 || bi.imm64 + chunk1Disp > maxI32) return false;
       }
       if (!isIvIndexVal(f, bi.arg1, ivVal)) return false;
       if (bi.aliasRegion <= 0) return false;
       // Base pointer must be defined outside the loop
-      let baseDef: i32 = bi.arg0 >= 0 ? f.valDefInstPtr[bi.arg0] : -1;
+      let baseDef: i32 = f.valDefInstPtr[bi.arg0] if bi.arg0 >= 0 else -1;
       if (baseDef >= 0) {
-        let baseBlk: i32 = changetype<SsaInst>(ssaInstPtr(f, baseDef)).blockId;
+        let baseBlk: i32 = (ssaInstPtr(f, baseDef) as SsaInst).blockId;
         if (baseBlk >= 0 && inLoop[baseBlk] != 0) return false;
       }
       hasMemOp = true;
@@ -3253,7 +3253,7 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
   // Check if any instruction in body escapes outside {B, L}
   bInstId = bBlk.firstInst;
   while (bInstId >= 0) {
-    let bi: SsaInst = changetype<SsaInst>(ssaInstPtr(f, bInstId));
+    let bi: SsaInst = ssaInstPtr(f, bInstId) as SsaInst;
     if (bi.op != OP_NOP && (bi.flags & IF_DEAD) == 0 && bi.dstVal >= 0) {
       // Check uses in H exit args or other blocks
       for (let k: i32 = 0; k < hBlk.jmpArg1Count; k++) {
@@ -3264,7 +3264,7 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
   }
 
   // Check preheader's original jmpArgs to H
-  let pBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, pre));
+  let pBlk: SsaBlock = ssaBlockPtr(f, pre) as SsaBlock;
   if (pBlk.jmpArg0Count != paramCount) return false;
   let origPreArgStart: i32 = pBlk.jmpArg0Start;
   let origPreArgCount: i32 = pBlk.jmpArg0Count;
@@ -3300,19 +3300,19 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
   let initIv: i32 = f.jmpArgsPtr[origPreArgStart + ivParamIdx];
   let is64Cmp: i64 = cmpInst.imm64;
   let c0Inst: i32 = ssaAddInst(f, vecPre, OP_CMP, TY_BOOL, initIv, boundVal, -1, is64Cmp, CC_LT, true);
-  let c0Val: i32 = changetype<SsaInst>(ssaInstPtr(f, c0Inst)).dstVal;
+  let c0Val: i32 = (ssaInstPtr(f, c0Inst) as SsaInst).dstVal;
   ssaSetTermBr(f, vecPre, c0Val, vecLimitBlk, 0, 0, h, origPreArgStart, origPreArgCount);
 
   // vecLimitBlk: safe boundVal - 3 (or boundVal - 7 for 4-wide)
-  let limSubAmt: i64 = isVec4 ? (7 as i64) : (3 as i64);
+  let limSubAmt: i64 = (7i64) if isVec4 else (3i64);
   let threeVInst: i32 = ssaAddInst(f, vecLimitBlk, OP_CONST_I64, ivTy, -1, -1, -1, limSubAmt, 0, true);
-  let threeV: i32 = changetype<SsaInst>(ssaInstPtr(f, threeVInst)).dstVal;
-  let limInst: i32 = ssaAddInst(f, vecLimitBlk, OP_SUB, ivTy, boundVal, threeV, -1, 0 as i64, 0, true);
-  let vecLimitVal: i32 = changetype<SsaInst>(ssaInstPtr(f, limInst)).dstVal;
+  let threeV: i32 = (ssaInstPtr(f, threeVInst) as SsaInst).dstVal;
+  let limInst: i32 = ssaAddInst(f, vecLimitBlk, OP_SUB, ivTy, boundVal, threeV, -1, 0i64, 0, true);
+  let vecLimitVal: i32 = (ssaInstPtr(f, limInst) as SsaInst).dstVal;
 
   let scratch8: usize = alloc(8);
   let zeroFInst: i32 = ssaAddInst(f, vecLimitBlk, OP_CONST_F64, TY_F64, -1, -1, -1, f64ToI64Bits(scratch8, 0.0), 0, true);
-  let zeroFVal: i32 = changetype<SsaInst>(ssaInstPtr(f, zeroFInst)).dstVal;
+  let zeroFVal: i32 = (ssaInstPtr(f, zeroFInst) as SsaInst).dstVal;
   let zeroVecVal: i32 = -1;
   if (hasFmaNeedZero) {
     zeroVecVal = getOrCreateSplat(f, vecLimitBlk, zeroFVal, splatMap, origValCount);
@@ -3330,7 +3330,7 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
 
   let limJa: i32 = ssaAllocJmpArgs(f, vecParamCount);
   for (let pi: i32 = 0; pi < paramCount; pi++) {
-    let origParam: i32 = f.blockParamsPtr[changetype<SsaBlock>(ssaBlockPtr(f, h)).paramStart + pi];
+    let origParam: i32 = f.blockParamsPtr[(ssaBlockPtr(f, h) as SsaBlock).paramStart + pi];
     if (pKind[pi] == 0) {
       vecHdrParams[pi] = ssaAddBlockParam(f, vecHdr, ivTy);
       vecExitParams[pi] = ssaAddBlockParam(f, vecExit, ivTy);
@@ -3342,8 +3342,8 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
       f.valFlagsPtr[vecHdrParams[pi]] = f.valFlagsPtr[vecHdrParams[pi]] | vecFlag;
       vecExitParams[pi] = ssaAddBlockParam(f, vecExit, TY_F64);
       f.valFlagsPtr[vecExitParams[pi]] = f.valFlagsPtr[vecExitParams[pi]] | vecFlag;
-      let zRedId: i32 = ssaAddInst(f, vecLimitBlk, OP_VEC_SPLAT, TY_F64, zeroFVal, -1, -1, 0 as i64, 0, true);
-      let zRedVal: i32 = changetype<SsaInst>(ssaInstPtr(f, zRedId)).dstVal;
+      let zRedId: i32 = ssaAddInst(f, vecLimitBlk, OP_VEC_SPLAT, TY_F64, zeroFVal, -1, -1, 0i64, 0, true);
+      let zRedVal: i32 = (ssaInstPtr(f, zRedId) as SsaInst).dstVal;
       f.valFlagsPtr[zRedVal] = f.valFlagsPtr[zRedVal] | vecFlag;
       f.jmpArgsPtr[limJa + pi] = zRedVal;
       vecValMap0[origParam] = vecHdrParams[pi];
@@ -3359,13 +3359,13 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
   let rSlot: i32 = paramCount;
   for (let pi: i32 = 0; pi < paramCount; pi++) {
     if (pKind[pi] == 2) {
-      let origParam: i32 = f.blockParamsPtr[changetype<SsaBlock>(ssaBlockPtr(f, h)).paramStart + pi];
+      let origParam: i32 = f.blockParamsPtr[(ssaBlockPtr(f, h) as SsaBlock).paramStart + pi];
       vecHdrAcc1[pi] = ssaAddBlockParam(f, vecHdr, TY_F64);
       f.valFlagsPtr[vecHdrAcc1[pi]] = f.valFlagsPtr[vecHdrAcc1[pi]] | vecFlag;
       vecExitAcc1[pi] = ssaAddBlockParam(f, vecExit, TY_F64);
       f.valFlagsPtr[vecExitAcc1[pi]] = f.valFlagsPtr[vecExitAcc1[pi]] | vecFlag;
-      let zRedId1: i32 = ssaAddInst(f, vecLimitBlk, OP_VEC_SPLAT, TY_F64, zeroFVal, -1, -1, 0 as i64, 0, true);
-      let zRedVal1: i32 = changetype<SsaInst>(ssaInstPtr(f, zRedId1)).dstVal;
+      let zRedId1: i32 = ssaAddInst(f, vecLimitBlk, OP_VEC_SPLAT, TY_F64, zeroFVal, -1, -1, 0i64, 0, true);
+      let zRedVal1: i32 = (ssaInstPtr(f, zRedId1) as SsaInst).dstVal;
       f.valFlagsPtr[zRedVal1] = f.valFlagsPtr[zRedVal1] | vecFlag;
       f.jmpArgsPtr[limJa + rSlot] = zRedVal1;
       vecValMap1[origParam] = vecHdrAcc1[pi];
@@ -3377,7 +3377,7 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
   // vecHdr: vCond = (vecIv < vecLimitVal)
   let vecIv: i32 = vecHdrParams[ivParamIdx];
   let vCondInst: i32 = ssaAddInst(f, vecHdr, OP_CMP, TY_BOOL, vecIv, vecLimitVal, -1, is64Cmp, CC_LT, true);
-  let vCondVal: i32 = changetype<SsaInst>(ssaInstPtr(f, vCondInst)).dstVal;
+  let vCondVal: i32 = (ssaInstPtr(f, vCondInst) as SsaInst).dstVal;
   let vExitJa: i32 = ssaAllocJmpArgs(f, vecParamCount);
   for (let pi: i32 = 0; pi < paramCount; pi++) {
     f.jmpArgsPtr[vExitJa + pi] = vecHdrParams[pi];
@@ -3392,15 +3392,15 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
   ssaSetTermBr(f, vecHdr, vCondVal, vecBody, 0, 0, vecExit, vExitJa, vecParamCount);
 
   // Emit 2x-unrolled vector body: chunk 0 at disp + 0, chunk 1 at disp + 16 (or + 32 for 4-wide)
-  emitVecBodyChunk(f, body, vecBody, vecLimitBlk, vecIv, ivBackRaw, latch, origValCount, vecValMap0, vecValMap1, splatMap, zeroVecVal, 0 as i64);
+  emitVecBodyChunk(f, body, vecBody, vecLimitBlk, vecIv, ivBackRaw, latch, origValCount, vecValMap0, vecValMap1, splatMap, zeroVecVal, 0i64);
   emitVecBodyChunk(f, body, vecBody, vecLimitBlk, vecIv, ivBackRaw, latch, origValCount, vecValMap1, 0 as ptr<i32>, splatMap, zeroVecVal, chunk1Disp);
 
   // Step vecIv by 4 (or 8 for 4-wide) and jump back to vecHdr
-  let stepAmt: i64 = isVec4 ? (8 as i64) : (4 as i64);
+  let stepAmt: i64 = (8i64) if isVec4 else (4i64);
   let fourId: i32 = ssaAddInst(f, vecBody, OP_CONST_I64, ivTy, -1, -1, -1, stepAmt, 0, true);
-  let fourVal: i32 = changetype<SsaInst>(ssaInstPtr(f, fourId)).dstVal;
-  let vecIvNextId: i32 = ssaAddInst(f, vecBody, OP_ADD, ivTy, vecIv, fourVal, -1, 0 as i64, 0, true);
-  let vecIvNextVal: i32 = changetype<SsaInst>(ssaInstPtr(f, vecIvNextId)).dstVal;
+  let fourVal: i32 = (ssaInstPtr(f, fourId) as SsaInst).dstVal;
+  let vecIvNextId: i32 = ssaAddInst(f, vecBody, OP_ADD, ivTy, vecIv, fourVal, -1, 0i64, 0, true);
+  let vecIvNextVal: i32 = (ssaInstPtr(f, vecIvNextId) as SsaInst).dstVal;
 
   let vBackJa: i32 = ssaAllocJmpArgs(f, vecParamCount);
   for (let pi: i32 = 0; pi < paramCount; pi++) {
@@ -3428,13 +3428,13 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
   for (let pi: i32 = 0; pi < paramCount; pi++) {
     if (pKind[pi] == 2) {
       let initAcc: i32 = f.jmpArgsPtr[origPreArgStart + pi];
-      let combId: i32 = ssaAddInst(f, vecExit, OP_VEC_ADD, TY_F64, vecExitParams[pi], vecExitAcc1[pi], -1, 0 as i64, 0, true);
-      let combVal: i32 = changetype<SsaInst>(ssaInstPtr(f, combId)).dstVal;
+      let combId: i32 = ssaAddInst(f, vecExit, OP_VEC_ADD, TY_F64, vecExitParams[pi], vecExitAcc1[pi], -1, 0i64, 0, true);
+      let combVal: i32 = (ssaInstPtr(f, combId) as SsaInst).dstVal;
       f.valFlagsPtr[combVal] = f.valFlagsPtr[combVal] | vecFlag;
-      let haddId: i32 = ssaAddInst(f, vecExit, OP_VEC_HADD, TY_F64, combVal, -1, -1, 0 as i64, 0, true);
-      let haddVal: i32 = changetype<SsaInst>(ssaInstPtr(f, haddId)).dstVal;
-      let sumId: i32 = ssaAddInst(f, vecExit, OP_FADD, TY_F64, initAcc, haddVal, -1, 0 as i64, 0, true);
-      f.jmpArgsPtr[remJa + pi] = changetype<SsaInst>(ssaInstPtr(f, sumId)).dstVal;
+      let haddId: i32 = ssaAddInst(f, vecExit, OP_VEC_HADD, TY_F64, combVal, -1, -1, 0i64, 0, true);
+      let haddVal: i32 = (ssaInstPtr(f, haddId) as SsaInst).dstVal;
+      let sumId: i32 = ssaAddInst(f, vecExit, OP_FADD, TY_F64, initAcc, haddVal, -1, 0i64, 0, true);
+      f.jmpArgsPtr[remJa + pi] = (ssaInstPtr(f, sumId) as SsaInst).dstVal;
     } else {
       f.jmpArgsPtr[remJa + pi] = vecExitParams[pi];
     }
@@ -3447,7 +3447,7 @@ function tryVectorizeLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>
 @unsafe
 export function ssaVectorizeLoops(fnPtr: usize): void {
   if (fnPtr == 0) return;
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   if (f.blockCount <= 0) return;
   ensureCfgAnalysis(fnPtr);
 
@@ -3458,7 +3458,7 @@ export function ssaVectorizeLoops(fnPtr: usize): void {
   let candCount: i32 = 0;
   for (let ri: i32 = f.rpoCount - 1; ri >= 0; ri--) {
     let bId: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     if (blk.loopDepth > 0 && blk.loopHeaderId >= 0) {
       candHeaders[candCount] = bId;
       candCount += 1;
@@ -3542,7 +3542,7 @@ function cloneHeaderInstForInvert(
   let a1: i32 = mapInvertVal(hi.arg1, vMap, origValCount);
   let a2: i32 = mapInvertVal(hi.arg2, vMap, origValCount);
   let newId: i32 = ssaAddInst(f, targetBlk, hi.op, hi.ty, a0, a1, a2, hi.imm64, hi.aux, hasDst);
-  let newInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, newId));
+  let newInst: SsaInst = ssaInstPtr(f, newId) as SsaInst;
   newInst.aliasRegion = hi.aliasRegion;
   newInst.flags = hi.flags;
   if (hasDst && newInst.dstVal >= 0 && hi.dstVal < origValCount) {
@@ -3558,10 +3558,10 @@ function cloneHeaderInstForInvert(
 
 @unsafe
 function blockUsesSsaVal(f: SsaFunc, bi: i32, valId: i32): bool {
-  let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bi));
+  let blk: SsaBlock = ssaBlockPtr(f, bi) as SsaBlock;
   let iid: i32 = blk.firstInst;
   while (iid >= 0) {
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, iid));
+    let inst: SsaInst = ssaInstPtr(f, iid) as SsaInst;
     if (inst.op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
       if (inst.op == OP_CALL) {
         for (let c: i32 = 0; c < inst.arg1; c++) {
@@ -3586,13 +3586,13 @@ function blockUsesSsaVal(f: SsaFunc, bi: i32, valId: i32): bool {
 
 @unsafe
 function tryInvertLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>): bool {
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   if (!collectNaturalLoop(f, fnPtr, h, inLoop, work)) return false;
 
   let pre: i32 = findUniquePreheader(f, h, inLoop);
   if (pre < 0) return false;
 
-  let hBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, h));
+  let hBlk: SsaBlock = ssaBlockPtr(f, h) as SsaBlock;
   if (hBlk.predCount != 2) return false;
   if (hBlk.termOp != TERM_BR || hBlk.condVal < 0 || hBlk.condVal >= f.valCount) return false;
   if (hBlk.succ0 < 0 || hBlk.succ0 >= f.blockCount || hBlk.succ1 < 0 || hBlk.succ1 >= f.blockCount) return false;
@@ -3605,8 +3605,8 @@ function tryInvertLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>): 
   } else {
     return false;
   }
-  let body: i32 = bodyOnTrue ? hBlk.succ0 : hBlk.succ1;
-  let exitBlk: i32 = bodyOnTrue ? hBlk.succ1 : hBlk.succ0;
+  let body: i32 = hBlk.succ0 if bodyOnTrue else hBlk.succ1;
+  let exitBlk: i32 = hBlk.succ1 if bodyOnTrue else hBlk.succ0;
   if (body == h) return false;
 
   let latch: i32 = -1;
@@ -3619,8 +3619,8 @@ function tryInvertLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>): 
   }
   if (latch < 0 || latch == h) return false;
 
-  let pBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, pre));
-  let lBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, latch));
+  let pBlk: SsaBlock = ssaBlockPtr(f, pre) as SsaBlock;
+  let lBlk: SsaBlock = ssaBlockPtr(f, latch) as SsaBlock;
   if (pBlk.termOp != TERM_JMP || pBlk.succ0 != h) return false;
   if (lBlk.termOp != TERM_JMP || lBlk.succ0 != h) return false;
 
@@ -3631,7 +3631,7 @@ function tryInvertLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>): 
   let hInstCount: i32 = 0;
   let hInstId: i32 = hBlk.firstInst;
   while (hInstId >= 0) {
-    let hi: SsaInst = changetype<SsaInst>(ssaInstPtr(f, hInstId));
+    let hi: SsaInst = ssaInstPtr(f, hInstId) as SsaInst;
     if (hi.op != OP_NOP && (hi.flags & IF_DEAD) == 0 && hi.op != OP_BLK_PARAM) {
       if (hInstCount >= 8) return false;
       if (!isPureInvertibleHeaderOp(hi.op)) return false;
@@ -3643,10 +3643,10 @@ function tryInvertLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>): 
     hInstId = hi.nextInst;
   }
 
-  let bodyArgStart: i32 = bodyOnTrue ? hBlk.jmpArg0Start : hBlk.jmpArg1Start;
-  let bodyArgCount: i32 = bodyOnTrue ? hBlk.jmpArg0Count : hBlk.jmpArg1Count;
-  let exitArgStart: i32 = bodyOnTrue ? hBlk.jmpArg1Start : hBlk.jmpArg0Start;
-  let exitArgCount: i32 = bodyOnTrue ? hBlk.jmpArg1Count : hBlk.jmpArg0Count;
+  let bodyArgStart: i32 = hBlk.jmpArg0Start if bodyOnTrue else hBlk.jmpArg1Start;
+  let bodyArgCount: i32 = hBlk.jmpArg0Count if bodyOnTrue else hBlk.jmpArg1Count;
+  let exitArgStart: i32 = hBlk.jmpArg1Start if bodyOnTrue else hBlk.jmpArg0Start;
+  let exitArgCount: i32 = hBlk.jmpArg1Count if bodyOnTrue else hBlk.jmpArg0Count;
 
   // Ensure none of h's non-param dstVals are used outside h (except h's condVal and exitArgs)
   if (hInstCount > 0) {
@@ -3655,10 +3655,10 @@ function tryInvertLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>): 
     }
     for (let bi: i32 = 0; bi < f.blockCount; bi++) {
       if (bi == h) continue;
-      let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bi));
+      let blk: SsaBlock = ssaBlockPtr(f, bi) as SsaBlock;
       let iid: i32 = blk.firstInst;
       while (iid >= 0) {
-        let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, iid));
+        let inst: SsaInst = ssaInstPtr(f, iid) as SsaInst;
         if (inst.op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
           if (inst.op == OP_CALL) {
             for (let k: i32 = 0; k < inst.arg1; k++) {
@@ -3684,12 +3684,12 @@ function tryInvertLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>): 
   }
 
   let origValCount: i32 = f.valCount;
-  let extraExitCap: i32 = paramCount > 0 ? paramCount : 1;
+  let extraExitCap: i32 = paramCount if paramCount > 0 else 1;
   let extraExitSrc: ptr<i32> = alloc(extraExitCap * 4) as ptr<i32>;
   let extraExitCount: i32 = 0;
 
   if (paramCount > 0) {
-    let eBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, exitBlk));
+    let eBlk: SsaBlock = ssaBlockPtr(f, exitBlk) as SsaBlock;
     let needsExitParam: ptr<i32> = alloc(extraExitCap * 4) as ptr<i32>;
     // Pass 1: validate all outside uses before mutating any IR.
     for (let k: i32 = 0; k < paramCount; k++) {
@@ -3715,10 +3715,10 @@ function tryInvertLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>): 
       f.valFlagsPtr[ep] = f.valFlagsPtr[hp];
       for (let bi: i32 = 0; bi < f.blockCount; bi++) {
         if (inLoop[bi] != 0 || !ssaDominates(fnPtr, exitBlk, bi)) continue;
-        let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bi));
+        let blk: SsaBlock = ssaBlockPtr(f, bi) as SsaBlock;
         let iid: i32 = blk.firstInst;
         while (iid >= 0) {
-          let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, iid));
+          let inst: SsaInst = ssaInstPtr(f, iid) as SsaInst;
           if (inst.op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
             if (inst.op == OP_CALL) {
               for (let c: i32 = 0; c < inst.arg1; c++) {
@@ -3746,7 +3746,7 @@ function tryInvertLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>): 
     }
   }
 
-  let mapCap: i32 = f.valCount > 0 ? f.valCount : 1;
+  let mapCap: i32 = f.valCount if f.valCount > 0 else 1;
   let gMap: ptr<i32> = alloc(mapCap * 4) as ptr<i32>;
   let lMap: ptr<i32> = alloc(mapCap * 4) as ptr<i32>;
   for (let v: i32 = 0; v < origValCount; v++) {
@@ -3754,7 +3754,7 @@ function tryInvertLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>): 
     lMap[v] = v;
   }
 
-  let pCap: i32 = paramCount > 0 ? paramCount : 1;
+  let pCap: i32 = paramCount if paramCount > 0 else 1;
   let initArgs: ptr<i32> = alloc(pCap * 4) as ptr<i32>;
   let backArgs: ptr<i32> = alloc(pCap * 4) as ptr<i32>;
   for (let k: i32 = 0; k < paramCount; k++) {
@@ -3771,9 +3771,9 @@ function tryInvertLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>): 
   let guard: i32 = ssaAddBlock(f);
   ssaSetTermJmp(f, pre, guard, 0, 0);
 
-  hInstId = changetype<SsaBlock>(ssaBlockPtr(f, h)).firstInst;
+  hInstId = (ssaBlockPtr(f, h) as SsaBlock).firstInst;
   while (hInstId >= 0) {
-    let hi: SsaInst = changetype<SsaInst>(ssaInstPtr(f, hInstId));
+    let hi: SsaInst = ssaInstPtr(f, hInstId) as SsaInst;
     let nxt: i32 = hi.nextInst;
     if (hi.op != OP_NOP && (hi.flags & IF_DEAD) == 0 && hi.op != OP_BLK_PARAM) {
       cloneHeaderInstForInvert(f, guard, hi, gMap, origValCount);
@@ -3827,7 +3827,7 @@ function tryInvertLoop(fnPtr: usize, h: i32, inLoop: ptr<i32>, work: ptr<i32>): 
 @unsafe
 export function ssaInvertLoops(fnPtr: usize): void {
   if (fnPtr == 0) return;
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   if (f.blockCount <= 0) return;
   ensureCfgAnalysis(fnPtr);
 
@@ -3837,7 +3837,7 @@ export function ssaInvertLoops(fnPtr: usize): void {
   let candCount: i32 = 0;
   for (let ri: i32 = f.rpoCount - 1; ri >= 0; ri--) {
     let bId: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     if (blk.loopDepth > 0 && blk.loopHeaderId >= 0) {
       candHeaders[candCount] = bId;
       candCount += 1;
@@ -3888,12 +3888,12 @@ function markValLive(
 @unsafe
 export function ssaDce(fnPtr: usize): void {
   if (fnPtr == 0) return;
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   if (f.blockCount <= 0) return;
   ssaComputeRpoAndPreds(fnPtr);
 
-  let vCap: i32 = f.valCount > 0 ? f.valCount : 1;
-  let iCap: i32 = f.instCount > 0 ? f.instCount : 1;
+  let vCap: i32 = f.valCount if f.valCount > 0 else 1;
+  let iCap: i32 = f.instCount if f.instCount > 0 else 1;
   let valLive: ptr<i32> = alloc(vCap * 4) as ptr<i32>;
   let instLive: ptr<i32> = alloc(iCap * 4) as ptr<i32>;
   let work: ptr<i32> = alloc(iCap * 4) as ptr<i32>;
@@ -3903,10 +3903,10 @@ export function ssaDce(fnPtr: usize): void {
   // Seed live roots from reachable blocks
   for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     let instId: i32 = blk.firstInst;
     while (instId >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+      let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
       let op: i32 = inst.op;
       if (op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
         if (
@@ -3947,7 +3947,7 @@ export function ssaDce(fnPtr: usize): void {
     let wp: i32 = wpPtr[0] - 1;
     wpPtr[0] = wp;
     let instId: i32 = work[wp];
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+    let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
     if (inst.op == OP_CALL) {
       for (let k: i32 = 0; k < inst.arg1; k++) {
         markValLive(f, f.callArgsPtr[inst.arg0 + k], valLive, instLive, work, wpPtr);
@@ -3961,10 +3961,10 @@ export function ssaDce(fnPtr: usize): void {
 
   // Remove dead instructions across all blocks (preserving OP_PARAM / OP_BLK_PARAM)
   for (let bi: i32 = 0; bi < f.blockCount; bi++) {
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bi));
+    let blk: SsaBlock = ssaBlockPtr(f, bi) as SsaBlock;
     let instId: i32 = blk.firstInst;
     while (instId >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+      let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
       let nxt: i32 = inst.nextInst;
       let op: i32 = inst.op;
       if (op != OP_NOP && (inst.flags & IF_DEAD) == 0 && op != OP_PARAM && op != OP_BLK_PARAM) {
@@ -3992,25 +3992,25 @@ function moveInstBefore(f: SsaFunc, targetBlkId: i32, beforeInstId: i32, instId:
     ssaAppendExistingInst(f, targetBlkId, instId);
     return;
   }
-  let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+  let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
   if (inst.blockId >= 0) {
-    let oldBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, inst.blockId));
+    let oldBlk: SsaBlock = ssaBlockPtr(f, inst.blockId) as SsaBlock;
     let p: i32 = inst.prevInst;
     let n: i32 = inst.nextInst;
-    if (p >= 0) changetype<SsaInst>(ssaInstPtr(f, p)).nextInst = n;
+    if (p >= 0) (ssaInstPtr(f, p) as SsaInst).nextInst = n;
     else oldBlk.firstInst = n;
-    if (n >= 0) changetype<SsaInst>(ssaInstPtr(f, n)).prevInst = p;
+    if (n >= 0) (ssaInstPtr(f, n) as SsaInst).prevInst = p;
     else oldBlk.lastInst = p;
   }
-  let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, targetBlkId));
-  let bInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, beforeInstId));
+  let blk: SsaBlock = ssaBlockPtr(f, targetBlkId) as SsaBlock;
+  let bInst: SsaInst = ssaInstPtr(f, beforeInstId) as SsaInst;
   let prevId: i32 = bInst.prevInst;
   inst.blockId = targetBlkId;
   inst.prevInst = prevId;
   inst.nextInst = beforeInstId;
   bInst.prevInst = instId;
   if (prevId >= 0) {
-    changetype<SsaInst>(ssaInstPtr(f, prevId)).nextInst = instId;
+    (ssaInstPtr(f, prevId) as SsaInst).nextInst = instId;
   } else {
     blk.firstInst = instId;
   }
@@ -4061,7 +4061,7 @@ function recordSinkUse(
   let ci: i32 = valToCand[v];
   if (ci < 0) return;
   let cur: i32 = candLcd[ci];
-  candLcd[ci] = cur < 0 ? bId : sinkIntersectDom(f, cur, bId);
+  candLcd[ci] = bId if cur < 0 else sinkIntersectDom(f, cur, bId);
 }
 
 @unsafe
@@ -4076,9 +4076,9 @@ function sinkOneOpKind(fnPtr: usize, f: SsaFunc, targetOp: i32): void {
   let candCnt: i32 = 0;
   for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
-    let instId: i32 = changetype<SsaBlock>(ssaBlockPtr(f, bId)).firstInst;
+    let instId: i32 = (ssaBlockPtr(f, bId) as SsaBlock).firstInst;
     while (instId >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+      let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
       if (inst.op == targetOp && (inst.flags & IF_DEAD) == 0 && inst.dstVal >= 0 && inst.dstVal < vCount) {
         valToCand[inst.dstVal] = candCnt;
         candIds[candCnt] = instId;
@@ -4094,10 +4094,10 @@ function sinkOneOpKind(fnPtr: usize, f: SsaFunc, targetOp: i32): void {
 
   for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     let instId: i32 = blk.firstInst;
     while (instId >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+      let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
       if (inst.op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
         if (inst.op == OP_CALL) {
           for (let k: i32 = 0; k < inst.arg1; k++) {
@@ -4128,7 +4128,7 @@ function sinkOneOpKind(fnPtr: usize, f: SsaFunc, targetOp: i32): void {
 
   for (let ci: i32 = 0; ci < candCnt; ci++) {
     let instId: i32 = candIds[ci];
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+    let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
     if (inst.op != targetOp || (inst.flags & IF_DEAD) != 0) continue;
     let v: i32 = inst.dstVal;
     let defBlk: i32 = inst.blockId;
@@ -4145,11 +4145,11 @@ function sinkOneOpKind(fnPtr: usize, f: SsaFunc, targetOp: i32): void {
       steps += 1;
     }
 
-    let targetBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, lcdBlk));
-    let scanId: i32 = (lcdBlk == defBlk) ? inst.nextInst : targetBlk.firstInst;
+    let targetBlk: SsaBlock = ssaBlockPtr(f, lcdBlk) as SsaBlock;
+    let scanId: i32 = inst.nextInst if (lcdBlk == defBlk) else targetBlk.firstInst;
     let firstUseInst: i32 = -1;
     while (scanId >= 0) {
-      let si: SsaInst = changetype<SsaInst>(ssaInstPtr(f, scanId));
+      let si: SsaInst = ssaInstPtr(f, scanId) as SsaInst;
       if (si.op != OP_NOP && (si.flags & IF_DEAD) == 0 && si.op != OP_PARAM && si.op != OP_BLK_PARAM) {
         if (instUsesVal(f, si, v)) {
           firstUseInst = scanId;
@@ -4174,7 +4174,7 @@ function sinkOneOpKind(fnPtr: usize, f: SsaFunc, targetOp: i32): void {
 @unsafe
 export function ssaSinkConstants(fnPtr: usize): void {
   if (fnPtr == 0) return;
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   if (f.blockCount <= 0 || f.instCount <= 0) return;
 
   ssaComputeRpoAndPreds(fnPtr);
@@ -4205,18 +4205,18 @@ function classifyTailRecBlock(
   outAddId: ptr<i32>,
   outOtherVal: ptr<i32>
 ): i32 {
-  let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+  let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
   if (blk.termOp != TERM_RET) return 0;
 
   let lastId: i32 = blk.lastInst;
   while (lastId >= 0) {
-    let li: SsaInst = changetype<SsaInst>(ssaInstPtr(f, lastId));
+    let li: SsaInst = ssaInstPtr(f, lastId) as SsaInst;
     if (li.op != OP_NOP && (li.flags & IF_DEAD) == 0) break;
     lastId = li.prevInst;
   }
   if (lastId < 0) return 0;
 
-  let lastInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, lastId));
+  let lastInst: SsaInst = ssaInstPtr(f, lastId) as SsaInst;
   if (lastInst.op == OP_CALL && lastInst.aux == f.fnIdx && lastInst.arg1 == f.paramCount) {
     if (blk.retVal == lastInst.dstVal || (f.retType == TY_VOID && blk.retVal < 0)) {
       outCallId[0] = lastId;
@@ -4239,7 +4239,7 @@ function classifyTailRecBlock(
   let otherVal: i32 = -1;
   let cur: i32 = lastInst.prevInst;
   while (cur >= 0) {
-    let ci: SsaInst = changetype<SsaInst>(ssaInstPtr(f, cur));
+    let ci: SsaInst = ssaInstPtr(f, cur) as SsaInst;
     if (ci.op != OP_NOP && (ci.flags & IF_DEAD) == 0) {
       if (cur == d0 && ci.op == OP_CALL && ci.aux == f.fnIdx && ci.arg1 == f.paramCount && ci.dstVal == a0) {
         callId = cur;
@@ -4257,7 +4257,7 @@ function classifyTailRecBlock(
   }
   if (callId < 0 || otherVal < 0) return 0;
 
-  let callDst: i32 = changetype<SsaInst>(ssaInstPtr(f, callId)).dstVal;
+  let callDst: i32 = (ssaInstPtr(f, callId) as SsaInst).dstVal;
   if (callDst < 0 || callDst >= useCntLen || useCnt[callDst] != 1) return 0;
   if (lastInst.dstVal < 0 || lastInst.dstVal >= useCntLen || useCnt[lastInst.dstVal] != 1) return 0;
   if (f.valTypePtr[callDst] != f.retType || f.valTypePtr[otherVal] != f.retType) return 0;
@@ -4271,13 +4271,13 @@ function classifyTailRecBlock(
 @unsafe
 export function ssaTailRecToLoop(fnPtr: usize): void {
   if (fnPtr == 0) return;
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   if (f.blockCount <= 0 || f.fnIdx < 0 || f.paramCount < 0) return;
 
-  let blk0: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, 0));
+  let blk0: SsaBlock = ssaBlockPtr(f, 0) as SsaBlock;
   if (blk0.paramCount != 0) return;
 
-  let pCap: i32 = f.paramCount > 0 ? f.paramCount : 1;
+  let pCap: i32 = f.paramCount if f.paramCount > 0 else 1;
   let paramVals: ptr<i32> = alloc(pCap * 4) as ptr<i32>;
   let paramTypes: ptr<i32> = alloc(pCap * 4) as ptr<i32>;
   for (let i: i32 = 0; i < f.paramCount; i++) {
@@ -4288,7 +4288,7 @@ export function ssaTailRecToLoop(fnPtr: usize): void {
   let seenNonParam: bool = false;
   let instId: i32 = blk0.firstInst;
   while (instId >= 0) {
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+    let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
     if (inst.op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
       if (inst.op == OP_PARAM) {
         if (seenNonParam) return;
@@ -4307,9 +4307,9 @@ export function ssaTailRecToLoop(fnPtr: usize): void {
   }
 
   ssaComputeRpoAndPreds(fnPtr);
-  if (changetype<SsaBlock>(ssaBlockPtr(f, 0)).predCount != 0) return;
+  if ((ssaBlockPtr(f, 0) as SsaBlock).predCount != 0) return;
 
-  let useCntLen: i32 = f.valCount > 0 ? f.valCount : 1;
+  let useCntLen: i32 = f.valCount if f.valCount > 0 else 1;
   let useCnt: ptr<i32> = computeUseCounts(f);
   let outCallId: ptr<i32> = alloc(4) as ptr<i32>;
   let outAddId: ptr<i32> = alloc(4) as ptr<i32>;
@@ -4335,12 +4335,12 @@ export function ssaTailRecToLoop(fnPtr: usize): void {
   for (let i: i32 = 0; i < f.paramCount; i++) {
     hdrParams[i] = ssaAddBlockParam(f, loopHdr, paramTypes[i]);
   }
-  let accParam: i32 = hasCaseB ? ssaAddBlockParam(f, loopHdr, f.retType) : -1;
+  let accParam: i32 = ssaAddBlockParam(f, loopHdr, f.retType) if hasCaseB else -1;
 
   // Move all non-OP_PARAM instructions and terminator from block 0 into loopHdr
-  let curId: i32 = changetype<SsaBlock>(ssaBlockPtr(f, 0)).firstInst;
+  let curId: i32 = (ssaBlockPtr(f, 0) as SsaBlock).firstInst;
   while (curId >= 0) {
-    let curInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, curId));
+    let curInst: SsaInst = ssaInstPtr(f, curId) as SsaInst;
     let nxtId: i32 = curInst.nextInst;
     if (curInst.op != OP_PARAM) {
       ssaAppendExistingInst(f, loopHdr, curId);
@@ -4348,8 +4348,8 @@ export function ssaTailRecToLoop(fnPtr: usize): void {
     curId = nxtId;
   }
 
-  let hdrBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, loopHdr));
-  let b0: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, 0));
+  let hdrBlk: SsaBlock = ssaBlockPtr(f, loopHdr) as SsaBlock;
+  let b0: SsaBlock = ssaBlockPtr(f, 0) as SsaBlock;
   hdrBlk.termOp = b0.termOp;
   hdrBlk.succ0 = b0.succ0;
   hdrBlk.succ1 = b0.succ1;
@@ -4372,11 +4372,11 @@ export function ssaTailRecToLoop(fnPtr: usize): void {
   }
 
   // Terminate entry block 0 with TERM_JMP loopHdr(param0, ..., [0])
-  let totalHdrParams: i32 = f.paramCount + (hasCaseB ? 1 : 0);
+  let totalHdrParams: i32 = f.paramCount + (1 if hasCaseB else 0);
   let zeroAccVal: i32 = -1;
   if (hasCaseB) {
-    let zId: i32 = ssaAddInst(f, 0, OP_CONST_I64, f.retType, -1, -1, -1, 0 as i64, 0, true);
-    zeroAccVal = changetype<SsaInst>(ssaInstPtr(f, zId)).dstVal;
+    let zId: i32 = ssaAddInst(f, 0, OP_CONST_I64, f.retType, -1, -1, -1, 0i64, 0, true);
+    zeroAccVal = (ssaInstPtr(f, zId) as SsaInst).dstVal;
   }
   let entryJa: i32 = ssaAllocJmpArgs(f, totalHdrParams);
   for (let i: i32 = 0; i < f.paramCount; i++) {
@@ -4392,14 +4392,14 @@ export function ssaTailRecToLoop(fnPtr: usize): void {
   for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
     if (bId == 0) continue;
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     if (blk.termOp != TERM_RET) continue;
 
     let kind: i32 = classifyTailRecBlock(f, bId, useCnt, useCntLen, outCallId, outAddId, outOtherVal);
     if (kind == 1) {
       let callId: i32 = outCallId[0];
       let ja: i32 = ssaAllocJmpArgs(f, totalHdrParams);
-      let callInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, callId));
+      let callInst: SsaInst = ssaInstPtr(f, callId) as SsaInst;
       let cStart: i32 = callInst.arg0;
       for (let k: i32 = 0; k < f.paramCount; k++) {
         f.jmpArgsPtr[ja + k] = f.callArgsPtr[cStart + k];
@@ -4414,13 +4414,13 @@ export function ssaTailRecToLoop(fnPtr: usize): void {
       let addId: i32 = outAddId[0];
       let otherVal: i32 = outOtherVal[0];
       let ja: i32 = ssaAllocJmpArgs(f, totalHdrParams);
-      let callInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, callId));
+      let callInst: SsaInst = ssaInstPtr(f, callId) as SsaInst;
       let cStart: i32 = callInst.arg0;
       for (let k: i32 = 0; k < f.paramCount; k++) {
         f.jmpArgsPtr[ja + k] = f.callArgsPtr[cStart + k];
       }
-      let accNextId: i32 = ssaAddInst(f, bId, OP_ADD, f.retType, accParam, otherVal, -1, 0 as i64, 0, true);
-      let accNextVal: i32 = changetype<SsaInst>(ssaInstPtr(f, accNextId)).dstVal;
+      let accNextId: i32 = ssaAddInst(f, bId, OP_ADD, f.retType, accParam, otherVal, -1, 0i64, 0, true);
+      let accNextVal: i32 = (ssaInstPtr(f, accNextId) as SsaInst).dstVal;
       f.jmpArgsPtr[ja + f.paramCount] = accNextVal;
       ssaSetTermJmp(f, bId, loopHdr, ja, totalHdrParams);
       ssaRemoveInst(f, addId);
@@ -4428,8 +4428,8 @@ export function ssaTailRecToLoop(fnPtr: usize): void {
     } else if (hasCaseB) {
       let baseVal: i32 = blk.retVal;
       if (baseVal >= 0) {
-        let retSumId: i32 = ssaAddInst(f, bId, OP_ADD, f.retType, accParam, baseVal, -1, 0 as i64, 0, true);
-        let retSumVal: i32 = changetype<SsaInst>(ssaInstPtr(f, retSumId)).dstVal;
+        let retSumId: i32 = ssaAddInst(f, bId, OP_ADD, f.retType, accParam, baseVal, -1, 0i64, 0, true);
+        let retSumVal: i32 = (ssaInstPtr(f, retSumId) as SsaInst).dstVal;
         ssaSetTermRet(f, bId, retSumVal);
       }
     }
@@ -4461,13 +4461,13 @@ function copyBytesInline(dst: usize, src: usize, bytes: i32): void {
 function mapSnapVal(valMap: ptr<i32>, snapValCount: i32, oldVal: i32): i32 {
   if (oldVal < 0 || oldVal >= snapValCount) return oldVal;
   let nv: i32 = valMap[oldVal];
-  return nv >= 0 ? nv : oldVal;
+  return nv if nv >= 0 else oldVal;
 }
 
 @unsafe
 export function ssaSelfInline(fnPtr: usize): void {
   if (fnPtr == 0) return;
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   if (f.blockCount <= 0 || f.fnIdx < 0 || f.paramCount < 0) return;
   if (f.instCount > 48 || f.blockCount > 10) return;
 
@@ -4475,9 +4475,9 @@ export function ssaSelfInline(fnPtr: usize): void {
   let initSelfCalls: i32 = 0;
   for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
-    let instId: i32 = changetype<SsaBlock>(ssaBlockPtr(f, bId)).firstInst;
+    let instId: i32 = (ssaBlockPtr(f, bId) as SsaBlock).firstInst;
     while (instId >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+      let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
       if (
         inst.op == OP_CALL &&
         (inst.flags & IF_DEAD) == 0 &&
@@ -4491,11 +4491,11 @@ export function ssaSelfInline(fnPtr: usize): void {
   }
   if (initSelfCalls == 0) return;
 
-  let maxRounds: i32 = initSelfCalls > 1 ? 1 : 2;
+  let maxRounds: i32 = 1 if initSelfCalls > 1 else 2;
   let maxInsts: i32 = 120;
   let maxBlocks: i32 = 32;
 
-  let pCap: i32 = f.paramCount > 0 ? f.paramCount : 1;
+  let pCap: i32 = f.paramCount if f.paramCount > 0 else 1;
   let snapParamVals: ptr<i32> = alloc(pCap * 4) as ptr<i32>;
   let callArgs: ptr<i32> = alloc(pCap * 4) as ptr<i32>;
   let callIds: ptr<i32> = alloc(16) as ptr<i32>;
@@ -4503,7 +4503,7 @@ export function ssaSelfInline(fnPtr: usize): void {
   for (let round: i32 = 0; round < maxRounds; round++) {
     if (f.instCount > maxInsts || f.blockCount > maxBlocks) break;
 
-    let blk0: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, 0));
+    let blk0: SsaBlock = ssaBlockPtr(f, 0) as SsaBlock;
     if (blk0.paramCount != 0) break;
 
     for (let i: i32 = 0; i < f.paramCount; i++) snapParamVals[i] = -1;
@@ -4511,7 +4511,7 @@ export function ssaSelfInline(fnPtr: usize): void {
     let paramsOk: bool = true;
     let pScan: i32 = blk0.firstInst;
     while (pScan >= 0) {
-      let pi: SsaInst = changetype<SsaInst>(ssaInstPtr(f, pScan));
+      let pi: SsaInst = ssaInstPtr(f, pScan) as SsaInst;
       if (pi.op != OP_NOP && (pi.flags & IF_DEAD) == 0) {
         if (pi.op == OP_PARAM) {
           if (seenNonParam) { paramsOk = false; break; }
@@ -4534,9 +4534,9 @@ export function ssaSelfInline(fnPtr: usize): void {
     let callCnt: i32 = 0;
     for (let ri: i32 = 0; ri < f.rpoCount && callCnt < 4; ri++) {
       let bId: i32 = f.rpoPtr[ri];
-      let instId: i32 = changetype<SsaBlock>(ssaBlockPtr(f, bId)).firstInst;
+      let instId: i32 = (ssaBlockPtr(f, bId) as SsaBlock).firstInst;
       while (instId >= 0 && callCnt < 4) {
-        let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+        let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
         if (
           inst.op == OP_CALL &&
           (inst.flags & IF_DEAD) == 0 &&
@@ -4560,22 +4560,22 @@ export function ssaSelfInline(fnPtr: usize): void {
     let snapBlocksPtr: usize = alloc(snapBlockCount * sizeof(SsaBlock));
     copyBytesInline(snapBlocksPtr, f.blocksPtr, snapBlockCount * sizeof(SsaBlock));
 
-    let snapInstsPtr: usize = alloc((snapInstCount > 0 ? snapInstCount : 1) * sizeof(SsaInst));
+    let snapInstsPtr: usize = alloc((snapInstCount if snapInstCount > 0 else 1) * sizeof(SsaInst));
     if (snapInstCount > 0) copyBytesInline(snapInstsPtr, f.instsPtr, snapInstCount * sizeof(SsaInst));
 
     let snapCallArgCount: i32 = f.callArgCount;
-    let snapCallArgs: ptr<i32> = alloc((snapCallArgCount > 0 ? snapCallArgCount : 1) * 4) as ptr<i32>;
+    let snapCallArgs: ptr<i32> = alloc((snapCallArgCount if snapCallArgCount > 0 else 1) * 4) as ptr<i32>;
     if (snapCallArgCount > 0) copyBytesInline(snapCallArgs as usize, f.callArgsPtr as usize, snapCallArgCount * 4);
 
     let snapJmpArgCount: i32 = f.jmpArgCount;
-    let snapJmpArgs: ptr<i32> = alloc((snapJmpArgCount > 0 ? snapJmpArgCount : 1) * 4) as ptr<i32>;
+    let snapJmpArgs: ptr<i32> = alloc((snapJmpArgCount if snapJmpArgCount > 0 else 1) * 4) as ptr<i32>;
     if (snapJmpArgCount > 0) copyBytesInline(snapJmpArgs as usize, f.jmpArgsPtr as usize, snapJmpArgCount * 4);
 
     let snapBlkParamCount: i32 = f.blockParamCount;
-    let snapBlkParams: ptr<i32> = alloc((snapBlkParamCount > 0 ? snapBlkParamCount : 1) * 4) as ptr<i32>;
+    let snapBlkParams: ptr<i32> = alloc((snapBlkParamCount if snapBlkParamCount > 0 else 1) * 4) as ptr<i32>;
     if (snapBlkParamCount > 0) copyBytesInline(snapBlkParams as usize, f.blockParamsPtr as usize, snapBlkParamCount * 4);
 
-    let svCap: i32 = snapValCount > 0 ? snapValCount : 1;
+    let svCap: i32 = snapValCount if snapValCount > 0 else 1;
     let snapValType: ptr<i32> = alloc(svCap * 4) as ptr<i32>;
     let snapValFlags: ptr<i32> = alloc(svCap * 4) as ptr<i32>;
     let snapValAlias: ptr<i32> = alloc(svCap * 4) as ptr<i32>;
@@ -4587,7 +4587,7 @@ export function ssaSelfInline(fnPtr: usize): void {
       copyBytesInline(snapValConst as usize, f.valConstPtr as usize, snapValCount * 8);
     }
 
-    let snapRpo: ptr<i32> = alloc((snapRpoCount > 0 ? snapRpoCount : 1) * 4) as ptr<i32>;
+    let snapRpo: ptr<i32> = alloc((snapRpoCount if snapRpoCount > 0 else 1) * 4) as ptr<i32>;
     if (snapRpoCount > 0) copyBytesInline(snapRpo as usize, f.rpoPtr as usize, snapRpoCount * 4);
 
     let blkMap: ptr<i32> = alloc(snapBlockCount * 4) as ptr<i32>;
@@ -4597,30 +4597,30 @@ export function ssaSelfInline(fnPtr: usize): void {
       if (f.instCount > maxInsts || f.blockCount > maxBlocks) break;
 
       let callId: i32 = callIds[ci];
-      let cInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, callId));
+      let cInst: SsaInst = ssaInstPtr(f, callId) as SsaInst;
       if (cInst.op != OP_CALL || (cInst.flags & IF_DEAD) != 0 || cInst.blockId < 0) continue;
 
       let callBlk: i32 = cInst.blockId;
       let origDst: i32 = cInst.dstVal;
       let hasRetVal: bool = f.retType != TY_VOID && cInst.ty != TY_VOID && origDst >= 0;
-      let retTy: i32 = hasRetVal ? f.valTypePtr[origDst] : TY_I64;
+      let retTy: i32 = f.valTypePtr[origDst] if hasRetVal else TY_I64;
       for (let k: i32 = 0; k < f.paramCount; k++) {
         callArgs[k] = f.callArgsPtr[cInst.arg0 + k];
       }
 
       // Split callBlk at callId: move trailing instructions + terminator to postBlk
       let postBlk: i32 = ssaAddBlock(f);
-      let retParam: i32 = hasRetVal ? ssaAddBlockParam(f, postBlk, retTy) : -1;
+      let retParam: i32 = ssaAddBlockParam(f, postBlk, retTy) if hasRetVal else -1;
 
-      let moveId: i32 = changetype<SsaInst>(ssaInstPtr(f, callId)).nextInst;
+      let moveId: i32 = (ssaInstPtr(f, callId) as SsaInst).nextInst;
       while (moveId >= 0) {
-        let nxtMove: i32 = changetype<SsaInst>(ssaInstPtr(f, moveId)).nextInst;
+        let nxtMove: i32 = (ssaInstPtr(f, moveId) as SsaInst).nextInst;
         ssaAppendExistingInst(f, postBlk, moveId);
         moveId = nxtMove;
       }
 
-      let cBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, callBlk));
-      let pBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, postBlk));
+      let cBlk: SsaBlock = ssaBlockPtr(f, callBlk) as SsaBlock;
+      let pBlk: SsaBlock = ssaBlockPtr(f, postBlk) as SsaBlock;
       pBlk.termOp = cBlk.termOp;
       pBlk.succ0 = cBlk.succ0;
       pBlk.succ1 = cBlk.succ1;
@@ -4651,7 +4651,7 @@ export function ssaSelfInline(fnPtr: usize): void {
         let ob: i32 = snapRpo[ri];
         let nb: i32 = ssaAddBlock(f);
         blkMap[ob] = nb;
-        let sBlk: SsaBlock = changetype<SsaBlock>(snapBlocksPtr + ((ob * sizeof(SsaBlock)) as usize));
+        let sBlk: SsaBlock = (snapBlocksPtr + ((ob * sizeof(SsaBlock)) as usize)) as SsaBlock;
         for (let k: i32 = 0; k < sBlk.paramCount; k++) {
           let oldPv: i32 = snapBlkParams[sBlk.paramStart + k];
           let npv: i32 = ssaAddBlockParam(f, nb, snapValType[oldPv]);
@@ -4671,10 +4671,10 @@ export function ssaSelfInline(fnPtr: usize): void {
       for (let ri: i32 = 0; ri < snapRpoCount; ri++) {
         let ob: i32 = snapRpo[ri];
         let nb: i32 = blkMap[ob];
-        let sBlk: SsaBlock = changetype<SsaBlock>(snapBlocksPtr + ((ob * sizeof(SsaBlock)) as usize));
+        let sBlk: SsaBlock = (snapBlocksPtr + ((ob * sizeof(SsaBlock)) as usize)) as SsaBlock;
         let sid: i32 = sBlk.firstInst;
         while (sid >= 0) {
-          let si: SsaInst = changetype<SsaInst>(snapInstsPtr + ((sid * sizeof(SsaInst)) as usize));
+          let si: SsaInst = (snapInstsPtr + ((sid * sizeof(SsaInst)) as usize)) as SsaInst;
           let nxt: i32 = si.nextInst;
           if (si.op != OP_NOP && (si.flags & IF_DEAD) == 0 && si.op != OP_PARAM && si.op != OP_BLK_PARAM) {
             let hasDst: bool = si.dstVal >= 0;
@@ -4691,7 +4691,7 @@ export function ssaSelfInline(fnPtr: usize): void {
               let a2: i32 = mapSnapVal(valMap, snapValCount, si.arg2);
               newId = ssaAddInst(f, nb, si.op, si.ty, a0, a1, a2, si.imm64, si.aux, hasDst);
             }
-            let newInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, newId));
+            let newInst: SsaInst = ssaInstPtr(f, newId) as SsaInst;
             newInst.aliasRegion = si.aliasRegion;
             newInst.flags = si.flags;
             if (hasDst && newInst.dstVal >= 0) {
@@ -4713,7 +4713,7 @@ export function ssaSelfInline(fnPtr: usize): void {
       for (let ri: i32 = 0; ri < snapRpoCount; ri++) {
         let ob: i32 = snapRpo[ri];
         let nb: i32 = blkMap[ob];
-        let sBlk: SsaBlock = changetype<SsaBlock>(snapBlocksPtr + ((ob * sizeof(SsaBlock)) as usize));
+        let sBlk: SsaBlock = (snapBlocksPtr + ((ob * sizeof(SsaBlock)) as usize)) as SsaBlock;
         if (sBlk.termOp == TERM_RET) {
           if (hasRetVal && retParam >= 0) {
             let rv: i32 = mapSnapVal(valMap, snapValCount, sBlk.retVal);
@@ -4724,7 +4724,7 @@ export function ssaSelfInline(fnPtr: usize): void {
             ssaSetTermJmp(f, nb, postBlk, 0, 0);
           }
         } else if (sBlk.termOp == TERM_JMP) {
-          let t0: i32 = (sBlk.succ0 >= 0 && sBlk.succ0 < snapBlockCount) ? blkMap[sBlk.succ0] : -1;
+          let t0: i32 = blkMap[sBlk.succ0] if (sBlk.succ0 >= 0 && sBlk.succ0 < snapBlockCount) else -1;
           let c0: i32 = sBlk.jmpArg0Count;
           let ja0: i32 = ssaAllocJmpArgs(f, c0);
           for (let k: i32 = 0; k < c0; k++) {
@@ -4733,13 +4733,13 @@ export function ssaSelfInline(fnPtr: usize): void {
           ssaSetTermJmp(f, nb, t0, ja0, c0);
         } else if (sBlk.termOp == TERM_BR) {
           let cond: i32 = mapSnapVal(valMap, snapValCount, sBlk.condVal);
-          let t0: i32 = (sBlk.succ0 >= 0 && sBlk.succ0 < snapBlockCount) ? blkMap[sBlk.succ0] : -1;
+          let t0: i32 = blkMap[sBlk.succ0] if (sBlk.succ0 >= 0 && sBlk.succ0 < snapBlockCount) else -1;
           let c0: i32 = sBlk.jmpArg0Count;
           let ja0: i32 = ssaAllocJmpArgs(f, c0);
           for (let k: i32 = 0; k < c0; k++) {
             f.jmpArgsPtr[ja0 + k] = mapSnapVal(valMap, snapValCount, snapJmpArgs[sBlk.jmpArg0Start + k]);
           }
-          let t1: i32 = (sBlk.succ1 >= 0 && sBlk.succ1 < snapBlockCount) ? blkMap[sBlk.succ1] : -1;
+          let t1: i32 = blkMap[sBlk.succ1] if (sBlk.succ1 >= 0 && sBlk.succ1 < snapBlockCount) else -1;
           let c1: i32 = sBlk.jmpArg1Count;
           let ja1: i32 = ssaAllocJmpArgs(f, c1);
           for (let k: i32 = 0; k < c1; k++) {
@@ -4747,7 +4747,7 @@ export function ssaSelfInline(fnPtr: usize): void {
           }
           ssaSetTermBr(f, nb, cond, t0, ja0, c0, t1, ja1, c1);
         } else {
-          changetype<SsaBlock>(ssaBlockPtr(f, nb)).termOp = sBlk.termOp;
+          (ssaBlockPtr(f, nb) as SsaBlock).termOp = sBlk.termOp;
         }
       }
     }
@@ -4767,27 +4767,27 @@ export function ssaSelfInline(fnPtr: usize): void {
 @unsafe
 function inlineCallFromTemplate(fnPtr: usize, callId: i32, tplPtr: usize): bool {
   if (fnPtr == 0 || tplPtr == 0 || fnPtr == tplPtr) return false;
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
-  let tpl: SsaFunc = changetype<SsaFunc>(tplPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
+  let tpl: SsaFunc = tplPtr as SsaFunc;
   if (tpl.blockCount <= 0 || tpl.paramCount < 0) return false;
   if (tpl.rpoCount <= 0) ssaComputeRpoAndPreds(tplPtr);
   if (tpl.rpoCount <= 0 || tpl.rpoPtr[0] != 0) return false;
 
-  let cInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, callId));
+  let cInst: SsaInst = ssaInstPtr(f, callId) as SsaInst;
   if (cInst.op != OP_CALL || (cInst.flags & IF_DEAD) != 0 || cInst.blockId < 0) return false;
   if (cInst.arg1 != tpl.paramCount) return false;
 
-  let tplBlk0: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(tpl, 0));
+  let tplBlk0: SsaBlock = ssaBlockPtr(tpl, 0) as SsaBlock;
   if (tplBlk0.paramCount != 0) return false;
 
-  let pCap: i32 = tpl.paramCount > 0 ? tpl.paramCount : 1;
+  let pCap: i32 = tpl.paramCount if tpl.paramCount > 0 else 1;
   let tplParamVals: ptr<i32> = alloc(pCap * 4) as ptr<i32>;
   for (let i: i32 = 0; i < tpl.paramCount; i++) tplParamVals[i] = -1;
 
   let seenNonParam: bool = false;
   let pScan: i32 = tplBlk0.firstInst;
   while (pScan >= 0) {
-    let pi: SsaInst = changetype<SsaInst>(ssaInstPtr(tpl, pScan));
+    let pi: SsaInst = ssaInstPtr(tpl, pScan) as SsaInst;
     if (pi.op != OP_NOP && (pi.flags & IF_DEAD) == 0) {
       if (pi.op == OP_PARAM) {
         if (seenNonParam) return false;
@@ -4807,7 +4807,7 @@ function inlineCallFromTemplate(fnPtr: usize, callId: i32, tplPtr: usize): bool 
   let callBlk: i32 = cInst.blockId;
   let origDst: i32 = cInst.dstVal;
   let hasRetVal: bool = tpl.retType != TY_VOID && cInst.ty != TY_VOID && origDst >= 0;
-  let retTy: i32 = hasRetVal ? f.valTypePtr[origDst] : TY_I64;
+  let retTy: i32 = f.valTypePtr[origDst] if hasRetVal else TY_I64;
 
   let callArgs: ptr<i32> = alloc(pCap * 4) as ptr<i32>;
   for (let k: i32 = 0; k < tpl.paramCount; k++) {
@@ -4816,17 +4816,17 @@ function inlineCallFromTemplate(fnPtr: usize, callId: i32, tplPtr: usize): bool 
 
   // Split callBlk at callId: move trailing instructions + terminator to postBlk
   let postBlk: i32 = ssaAddBlock(f);
-  let retParam: i32 = hasRetVal ? ssaAddBlockParam(f, postBlk, retTy) : -1;
+  let retParam: i32 = ssaAddBlockParam(f, postBlk, retTy) if hasRetVal else -1;
 
-  let moveId: i32 = changetype<SsaInst>(ssaInstPtr(f, callId)).nextInst;
+  let moveId: i32 = (ssaInstPtr(f, callId) as SsaInst).nextInst;
   while (moveId >= 0) {
-    let nxtMove: i32 = changetype<SsaInst>(ssaInstPtr(f, moveId)).nextInst;
+    let nxtMove: i32 = (ssaInstPtr(f, moveId) as SsaInst).nextInst;
     ssaAppendExistingInst(f, postBlk, moveId);
     moveId = nxtMove;
   }
 
-  let cBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, callBlk));
-  let pBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, postBlk));
+  let cBlk: SsaBlock = ssaBlockPtr(f, callBlk) as SsaBlock;
+  let pBlk: SsaBlock = ssaBlockPtr(f, postBlk) as SsaBlock;
   pBlk.termOp = cBlk.termOp;
   pBlk.succ0 = cBlk.succ0;
   pBlk.succ1 = cBlk.succ1;
@@ -4847,7 +4847,7 @@ function inlineCallFromTemplate(fnPtr: usize, callId: i32, tplPtr: usize): bool 
 
   let tplBlockCount: i32 = tpl.blockCount;
   let tplValCount: i32 = tpl.valCount;
-  let tvCap: i32 = tplValCount > 0 ? tplValCount : 1;
+  let tvCap: i32 = tplValCount if tplValCount > 0 else 1;
   let blkMap: ptr<i32> = alloc(tplBlockCount * 4) as ptr<i32>;
   let valMap: ptr<i32> = alloc(tvCap * 4) as ptr<i32>;
   for (let i: i32 = 0; i < tplBlockCount; i++) blkMap[i] = -1;
@@ -4861,7 +4861,7 @@ function inlineCallFromTemplate(fnPtr: usize, callId: i32, tplPtr: usize): bool 
     let ob: i32 = tpl.rpoPtr[ri];
     let nb: i32 = ssaAddBlock(f);
     blkMap[ob] = nb;
-    let tBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(tpl, ob));
+    let tBlk: SsaBlock = ssaBlockPtr(tpl, ob) as SsaBlock;
     for (let k: i32 = 0; k < tBlk.paramCount; k++) {
       let oldPv: i32 = tpl.blockParamsPtr[tBlk.paramStart + k];
       let npv: i32 = ssaAddBlockParam(f, nb, tpl.valTypePtr[oldPv]);
@@ -4881,10 +4881,10 @@ function inlineCallFromTemplate(fnPtr: usize, callId: i32, tplPtr: usize): bool 
   for (let ri: i32 = 0; ri < tpl.rpoCount; ri++) {
     let ob: i32 = tpl.rpoPtr[ri];
     let nb: i32 = blkMap[ob];
-    let tBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(tpl, ob));
+    let tBlk: SsaBlock = ssaBlockPtr(tpl, ob) as SsaBlock;
     let sid: i32 = tBlk.firstInst;
     while (sid >= 0) {
-      let si: SsaInst = changetype<SsaInst>(ssaInstPtr(tpl, sid));
+      let si: SsaInst = ssaInstPtr(tpl, sid) as SsaInst;
       let nxt: i32 = si.nextInst;
       if (si.op != OP_NOP && (si.flags & IF_DEAD) == 0 && si.op != OP_PARAM && si.op != OP_BLK_PARAM) {
         let hasDst: bool = si.dstVal >= 0;
@@ -4901,7 +4901,7 @@ function inlineCallFromTemplate(fnPtr: usize, callId: i32, tplPtr: usize): bool 
           let a2: i32 = mapSnapVal(valMap, tplValCount, si.arg2);
           newId = ssaAddInst(f, nb, si.op, si.ty, a0, a1, a2, si.imm64, si.aux, hasDst);
         }
-        let newInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, newId));
+        let newInst: SsaInst = ssaInstPtr(f, newId) as SsaInst;
         newInst.aliasRegion = si.aliasRegion;
         newInst.flags = si.flags;
         if (hasDst && newInst.dstVal >= 0) {
@@ -4923,7 +4923,7 @@ function inlineCallFromTemplate(fnPtr: usize, callId: i32, tplPtr: usize): bool 
   for (let ri: i32 = 0; ri < tpl.rpoCount; ri++) {
     let ob: i32 = tpl.rpoPtr[ri];
     let nb: i32 = blkMap[ob];
-    let tBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(tpl, ob));
+    let tBlk: SsaBlock = ssaBlockPtr(tpl, ob) as SsaBlock;
     if (tBlk.termOp == TERM_RET) {
       if (hasRetVal && retParam >= 0) {
         let rv: i32 = mapSnapVal(valMap, tplValCount, tBlk.retVal);
@@ -4934,7 +4934,7 @@ function inlineCallFromTemplate(fnPtr: usize, callId: i32, tplPtr: usize): bool 
         ssaSetTermJmp(f, nb, postBlk, 0, 0);
       }
     } else if (tBlk.termOp == TERM_JMP) {
-      let t0: i32 = (tBlk.succ0 >= 0 && tBlk.succ0 < tplBlockCount) ? blkMap[tBlk.succ0] : -1;
+      let t0: i32 = blkMap[tBlk.succ0] if (tBlk.succ0 >= 0 && tBlk.succ0 < tplBlockCount) else -1;
       let c0: i32 = tBlk.jmpArg0Count;
       let ja0: i32 = ssaAllocJmpArgs(f, c0);
       for (let k: i32 = 0; k < c0; k++) {
@@ -4943,13 +4943,13 @@ function inlineCallFromTemplate(fnPtr: usize, callId: i32, tplPtr: usize): bool 
       ssaSetTermJmp(f, nb, t0, ja0, c0);
     } else if (tBlk.termOp == TERM_BR) {
       let cond: i32 = mapSnapVal(valMap, tplValCount, tBlk.condVal);
-      let t0: i32 = (tBlk.succ0 >= 0 && tBlk.succ0 < tplBlockCount) ? blkMap[tBlk.succ0] : -1;
+      let t0: i32 = blkMap[tBlk.succ0] if (tBlk.succ0 >= 0 && tBlk.succ0 < tplBlockCount) else -1;
       let c0: i32 = tBlk.jmpArg0Count;
       let ja0: i32 = ssaAllocJmpArgs(f, c0);
       for (let k: i32 = 0; k < c0; k++) {
         f.jmpArgsPtr[ja0 + k] = mapSnapVal(valMap, tplValCount, tpl.jmpArgsPtr[tBlk.jmpArg0Start + k]);
       }
-      let t1: i32 = (tBlk.succ1 >= 0 && tBlk.succ1 < tplBlockCount) ? blkMap[tBlk.succ1] : -1;
+      let t1: i32 = blkMap[tBlk.succ1] if (tBlk.succ1 >= 0 && tBlk.succ1 < tplBlockCount) else -1;
       let c1: i32 = tBlk.jmpArg1Count;
       let ja1: i32 = ssaAllocJmpArgs(f, c1);
       for (let k: i32 = 0; k < c1; k++) {
@@ -4957,7 +4957,7 @@ function inlineCallFromTemplate(fnPtr: usize, callId: i32, tplPtr: usize): bool 
       }
       ssaSetTermBr(f, nb, cond, t0, ja0, c0, t1, ja1, c1);
     } else {
-      changetype<SsaBlock>(ssaBlockPtr(f, nb)).termOp = tBlk.termOp;
+      (ssaBlockPtr(f, nb) as SsaBlock).termOp = tBlk.termOp;
     }
   }
 
@@ -4972,11 +4972,11 @@ export function ssaInlineCallees(
   inlineBudget: i32,
 ): void {
   if (fnPtr == 0 || calleeMapPtr == 0 || calleeMapLen <= 0 || inlineBudget <= 0) return;
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   if (f.blockCount <= 0) return;
 
-  let maxCallerInsts: i32 = f.instCount <= 260 ? 380 : (f.instCount + 180);
-  let maxCallerBlocks: i32 = f.blockCount <= 48 ? 64 : (f.blockCount + 36);
+  let maxCallerInsts: i32 = 380 if f.instCount <= 260 else (f.instCount + 180);
+  let maxCallerBlocks: i32 = 64 if f.blockCount <= 48 else (f.blockCount + 36);
   let isLargeCaller: bool = f.instCount > 260 || f.blockCount > 48;
 
   let calleeMap: ptr<usize> = calleeMapPtr as ptr<usize>;
@@ -4999,18 +4999,18 @@ export function ssaInlineCallees(
       if (pass == 1 && (round == 1 || isLargeCaller)) break;
       for (let ri: i32 = 0; ri < f.rpoCount && callCnt < maxCalls; ri++) {
         let bId: i32 = f.rpoPtr[ri];
-        let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+        let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
         if (pass == 0 && blk.loopDepth <= 0) continue;
         if (pass == 1 && blk.loopDepth > 0) continue;
         let instId: i32 = blk.firstInst;
         while (instId >= 0 && callCnt < maxCalls) {
-          let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+          let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
           if (inst.op == OP_CALL && (inst.flags & IF_DEAD) == 0) {
             let cid: i32 = inst.aux;
             if (cid >= 0 && cid < calleeMapLen && cid != f.fnIdx) {
               let tplPtr: usize = calleeMap[cid];
               if (tplPtr != 0 && tplPtr != fnPtr) {
-                let tpl: SsaFunc = changetype<SsaFunc>(tplPtr);
+                let tpl: SsaFunc = tplPtr as SsaFunc;
                 if (
                   tpl.blockCount > 0 &&
                   tpl.blockCount <= 6 &&
@@ -5021,9 +5021,9 @@ export function ssaInlineCallees(
                   let isSelfRec: bool = false;
                   for (let tri: i32 = 0; tri < tpl.rpoCount && !isSelfRec; tri++) {
                     let tbId: i32 = tpl.rpoPtr[tri];
-                    let tInstId: i32 = changetype<SsaBlock>(ssaBlockPtr(tpl, tbId)).firstInst;
+                    let tInstId: i32 = (ssaBlockPtr(tpl, tbId) as SsaBlock).firstInst;
                     while (tInstId >= 0) {
-                      let tInst: SsaInst = changetype<SsaInst>(ssaInstPtr(tpl, tInstId));
+                      let tInst: SsaInst = ssaInstPtr(tpl, tInstId) as SsaInst;
                       if (tInst.op == OP_CALL && (tInst.flags & IF_DEAD) == 0 && (tInst.aux == cid || tInst.aux == f.fnIdx)) {
                         isSelfRec = true;
                         break;
@@ -5075,7 +5075,7 @@ export function ssaInlineCallees(
 @unsafe
 export function ssaRunOptPasses(fnPtr: usize): void {
   if (fnPtr == 0) return;
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   if (f.blockCount <= 0) return;
 
   ssaTailRecToLoop(fnPtr);
@@ -5103,7 +5103,7 @@ export function ssaRunOptPasses(fnPtr: usize): void {
 @unsafe
 export function ssaRunScalarOptPasses(fnPtr: usize): void {
   if (fnPtr == 0) return;
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   if (f.blockCount <= 0) return;
 
   ssaTailRecToLoop(fnPtr);

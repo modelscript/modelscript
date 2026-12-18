@@ -29,13 +29,13 @@ import { moFlattenClass } from "../languages/modelica/flattener/flattener";
 import { MO_ARRAY_SCALARIZE } from "../languages/modelica/flattener/state";
 import { testCheck, testFinish, testNew, testRun } from "../std/test/assert";
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
-fn containsSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bool {
+function containsSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bool {
   if (needleLen <= 0 || hayLen < needleLen) return false;
   for (let i: i32 = 0; i <= hayLen - needleLen; i += 1) {
     let ok: bool = true;
@@ -51,7 +51,7 @@ fn containsSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bo
 }
 
 // 1. Hybrid event flattening: when h < 0 then reinit(v, -0.8 * pre(v))
-export fn test_when_reinit_bouncing_ball(): i32 {
+export function test_when_reinit_bouncing_ball(): i32 {
   let moPtr: usize = "
     model Ball
       Real h(start = 1.0);
@@ -78,7 +78,7 @@ export fn test_when_reinit_bouncing_ball(): i32 {
 }
 
 // 2. Array literal bindings + sum(x) + if-expr + abs() + time
-export fn test_arrays_if_math(): i32 {
+export function test_arrays_if_math(): i32 {
   let moPtr: usize = "
     model MathTest
       Real x[3] = {2.0, 4.0, 6.0};
@@ -101,7 +101,7 @@ export fn test_arrays_if_math(): i32 {
 }
 
 // 3. Wildcard `import Pkg.*;` + M2001 duplicate component + M4001 circular extends
-export fn test_wildcard_import_and_lints(): i32 {
+export function test_wildcard_import_and_lints(): i32 {
   let moWild: usize = "
     package Pkg
       model Sub
@@ -140,7 +140,7 @@ export fn test_wildcard_import_and_lints(): i32 {
 }
 
 // 4. Executable C99 HIL loop generation for DB_EQ_FOR over shaped arrays
-export fn test_exec_array_hil(): i32 {
+export function test_exec_array_hil(): i32 {
   let bp: usize = daeBuilderNew("ExecHil" as usize, 7);
   let vId: i32 = dbAddVar(bp, "vec" as usize, 3, DAE_TYPE_REAL, DAE_VAR_CONTINUOUS, DAE_CAUS_LOCAL, DAE_VFLAG_NONE, 1.0);
   dbSetVarShape(bp, vId, shapeNew1(4));
@@ -153,7 +153,7 @@ export fn test_exec_array_hil(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let t: usize = testNew("modelica-advanced" as usize, 17);
   testRun(t, test_when_reinit_bouncing_ball(), "when_reinit_bouncing_ball" as usize, 25);
   testRun(t, test_arrays_if_math(), "arrays_if_math" as usize, 14);

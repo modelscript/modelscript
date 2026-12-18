@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SysML v2 Variation Point SAT Configuration Resolver & State/Action/Event Trace Explorer.
-// Pure GC-free linear-memory ModelScript composing std/formal/sat.ms & std/text/buf.ms.
+// Pure GC-free linear-memory ModelScript composing std/verify/sat.ms & std/text/buf.ms.
 
 import { stdAlloc, stdSliceEq } from "../../std/alloc/arena";
 import { StdBuf as Buf, stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufSlice, stdBufStr } from "../../std/text/buf";
-import { satAddClause, satModelVal, satNew, satSolve } from "../../std/formal/sat";
+import { satAddClause, satModelVal, satNew, satSolve } from "../../std/verify/sat";
 import { CST_ANON_LIST, CstArena, CstNode, cstNodePtr } from "../../dsl/linear-cst";
 import {
   CST_R_BLOCK_BODY,
@@ -122,15 +122,15 @@ function cstSpanEqLit(srcPtr: usize, s: i32, e: i32, lit: ptr<u8>, len: i32): bo
 @unsafe
 function hasCstPrefixKw(arenaPtr: usize, nodeId: i32, lit: ptr<u8>, len: i32, depth: i32): bool {
   if (arenaPtr == 0 || nodeId < 0 || depth > 12) return false;
-  let a: CstArena = changetype<CstArena>(arenaPtr);
-  let rn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let a: CstArena = (arenaPtr as CstArena);
+  let rn: CstNode = ((cstNodePtr(arenaPtr, nodeId)) as CstNode);
   if (rn.kind == CST_R_PREFIX_KW) {
     return cstSpanEqLit(a.srcPtr, rn.start, rn.end, lit, len);
   }
   if (depth == 0 || rn.kind == CST_R_PREFIX_LIST || rn.kind == CST_ANON_LIST || (rn.firstChild >= 0 && !sysmlGlrIsNamedRule(rn.kind))) {
     let ch: i32 = rn.firstChild;
     while (ch >= 0) {
-      let chn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, ch));
+      let chn: CstNode = ((cstNodePtr(arenaPtr, ch)) as CstNode);
       if (chn.kind != CST_R_BLOCK_BODY) {
         if (hasCstPrefixKw(arenaPtr, ch, lit, len, depth + 1)) return true;
       }
@@ -142,14 +142,14 @@ function hasCstPrefixKw(arenaPtr: usize, nodeId: i32, lit: ptr<u8>, len: i32, de
 
 @unsafe
 function symIsVariation(tp: usize, symId: i32): bool {
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, symId));
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp, symId)) as SysmlSymEntry);
   if (kwIs(tp, se.elemKwId, "variation" as ptr<u8>, 9)) return true;
   return hasCstPrefixKw(sysmlSymArena(tp, symId), se.cstNodeId, "variation" as ptr<u8>, 9, 0);
 }
 
 @unsafe
 function symIsVariant(tp: usize, symId: i32): bool {
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, symId));
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp, symId)) as SysmlSymEntry);
   if (kwIs(tp, se.elemKwId, "variant" as ptr<u8>, 7)) return true;
   return hasCstPrefixKw(sysmlSymArena(tp, symId), se.cstNodeId, "variant" as ptr<u8>, 7, 0);
 }
@@ -157,11 +157,11 @@ function symIsVariant(tp: usize, symId: i32): bool {
 @unsafe
 function hasNotPrefixToken(arenaPtr: usize, nodeId: i32): bool {
   if (arenaPtr == 0 || nodeId < 0) return false;
-  let a: CstArena = changetype<CstArena>(arenaPtr);
-  let rn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let a: CstArena = (arenaPtr as CstArena);
+  let rn: CstNode = ((cstNodePtr(arenaPtr, nodeId)) as CstNode);
   let ch: i32 = rn.firstChild;
   while (ch >= 0) {
-    let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, ch));
+    let cn: CstNode = ((cstNodePtr(arenaPtr, ch)) as CstNode);
     if (cn.firstChild < 0 && cstSpanEqLit(a.srcPtr, cn.start, cn.end, "not" as ptr<u8>, 3)) {
       return true;
     }
@@ -173,7 +173,7 @@ function hasNotPrefixToken(arenaPtr: usize, nodeId: i32): bool {
 @unsafe
 function collectConstraintExprs(arenaPtr: usize, nodeId: i32, outIds: ptr<i32>, cntPtr: ptr<i32>, maxOut: i32, depth: i32): void {
   if (arenaPtr == 0 || nodeId < 0 || depth > 20 || cntPtr[0] >= maxOut) return;
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let cn: CstNode = ((cstNodePtr(arenaPtr, nodeId)) as CstNode);
   let k: i32 = cn.kind;
   if (k == CST_R_EXPR) {
     outIds[cntPtr[0]] = nodeId;
@@ -184,14 +184,14 @@ function collectConstraintExprs(arenaPtr: usize, nodeId: i32, outIds: ptr<i32>, 
     let ch: i32 = rnFirst(arenaPtr, nodeId);
     while (ch >= 0) {
       collectConstraintExprs(arenaPtr, ch, outIds, cntPtr, maxOut, depth + 1);
-      ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+      ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
     }
   }
 }
 
 @inline
 function rnFirst(arenaPtr: usize, nodeId: i32): i32 {
-  return changetype<CstNode>(cstNodePtr(arenaPtr, nodeId)).firstChild;
+  return ((cstNodePtr(arenaPtr, nodeId)) as CstNode).firstChild;
 }
 
 struct ClauseBuf {
@@ -206,7 +206,7 @@ struct ClauseBuf {
 
 function clauseBufNew(): ClauseBuf {
   let p: usize = stdAlloc(sizeof(ClauseBuf) as i32);
-  let cb: ClauseBuf = changetype<ClauseBuf>(p);
+  let cb: ClauseBuf = (p as ClauseBuf);
   cb.litCap = 1024;
   cb.litCount = 0;
   cb.lits = stdAlloc(cb.litCap * 4) as ptr<i32>;
@@ -272,7 +272,7 @@ function findVariantSatVarByText(
 ): i32 {
   if (textPtr == 0 || textLen <= 0) return 0;
   for (let i: i32 = 0; i < varCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, varSymIds[i]));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, varSymIds[i])) as SysmlSymEntry);
     if (se.nameId >= 0 && stdSliceEq(sysmlStrPtr(tp, se.nameId), sysmlStrLen(tp, se.nameId), textPtr, textLen)) {
       return i + 1;
     }
@@ -294,7 +294,7 @@ function encodeVariantBoolExpr(
   nextVarPtr: ptr<i32>
 ): i32 {
   if (eid < 0) return 0;
-  let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
+  let en: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
   if (en.kind == SE_IDENT) {
     return findVariantSatVarByText(tp, en.textPtr, en.textLen, varSymIds, varCount);
   }
@@ -306,7 +306,7 @@ function encodeVariantBoolExpr(
   if (en.kind == SE_BOOL) {
     let aux: i32 = nextVarPtr[0];
     nextVarPtr[0] = aux + 1;
-    cbPush1(cb, en.boolVal != 0 ? aux : -aux);
+    cbPush1(cb, aux if en.boolVal != 0 else -aux);
     return aux;
   }
   if (en.kind == SE_UNARY && en.op == SOP_NOT) {
@@ -316,13 +316,13 @@ function encodeVariantBoolExpr(
   if (en.kind == SE_BIN) {
     if (en.op == SOP_AND || en.op == SOP_OR || en.op == SOP_IMPLIES || en.op == SOP_XOR || en.op == SOP_EQ || en.op == SOP_NEQ) {
       // Allow `variant == true` / `variant == false` / `variant == 1` / `variant == 0`
-      let rn: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, en.right));
+      let rn: SysmlExprNode = ((sysmlExprPtr(ea, en.right)) as SysmlExprNode);
       if ((en.op == SOP_EQ || en.op == SOP_NEQ) && (rn.kind == SE_BOOL || rn.kind == SE_NUM)) {
         let lv: i32 = encodeVariantBoolExpr(cb, ea, en.left, tp, varSymIds, varCount, nextVarPtr);
         if (lv == 0) return 0;
-        let isTrueVal: bool = rn.kind == SE_BOOL ? (rn.boolVal != 0) : (rn.numVal != 0.0);
+        let isTrueVal: bool = (rn.boolVal != 0) if rn.kind == SE_BOOL else (rn.numVal != 0.0);
         if (en.op == SOP_NEQ) isTrueVal = !isTrueVal;
-        return isTrueVal ? lv : -lv;
+        return lv if isTrueVal else -lv;
       }
       let a: i32 = encodeVariantBoolExpr(cb, ea, en.left, tp, varSymIds, varCount, nextVarPtr);
       let b: i32 = encodeVariantBoolExpr(cb, ea, en.right, tp, varSymIds, varCount, nextVarPtr);
@@ -361,11 +361,11 @@ function encodeVariantBoolExpr(
 
 // Resolve SysML v2 variation points and valid configurations via DPLL SAT solver.
 @unsafe
-export fn sysmlResolveVariations(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
+export function sysmlResolveVariations(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   let tpAddr: usize = tp as usize;
   let outAddr: usize = out as usize;
   if (tpAddr == 0 || outAddr == 0) return -1;
-  let tbl: SysmlTable = changetype<SysmlTable>(tpAddr);
+  let tbl: SysmlTable = (tpAddr as SysmlTable);
 
   let maxGroups: i32 = 64;
   let maxVariants: i32 = 128;
@@ -393,7 +393,7 @@ export fn sysmlResolveVariations(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   // 2. Collect variant choices and map each to its owning variation group
   for (let i: i32 = 0; i < tbl.symCount && varCount < maxVariants; i += 1) {
     if (!symIsVariant(tpAddr, i)) continue;
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tpAddr, i)) as SysmlSymEntry);
     let gIdx: i32 = -1;
 
     // Match ancestor variation group
@@ -407,13 +407,13 @@ export fn sysmlResolveVariations(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
         }
       }
       if (gIdx >= 0) break;
-      curP = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, curP)).parentId;
+      curP = ((sysmlSymPtr(tpAddr, curP)) as SysmlSymEntry).parentId;
       hop += 1;
     }
 
     // Or match typed/specialized variation group
     if (gIdx < 0 && (se.typeNameId >= 0 || se.superNameId >= 0)) {
-      let targetNameId: i32 = se.typeNameId >= 0 ? se.typeNameId : se.superNameId;
+      let targetNameId: i32 = se.typeNameId if se.typeNameId >= 0 else se.superNameId;
       let tSym: i32 = sysmlQueryResolve(tpAddr, se.parentId, targetNameId);
       if (tSym >= 0) {
         for (let g: i32 = 0; g < grpCount; g += 1) {
@@ -435,7 +435,7 @@ export fn sysmlResolveVariations(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
       }
       if (gIdx < 0 && grpCount < maxGroups) {
         gIdx = grpCount;
-        grpSymIds[grpCount] = se.parentId >= 0 ? se.parentId : i;
+        grpSymIds[grpCount] = se.parentId if se.parentId >= 0 else i;
         grpIsImplicit[grpCount] = 1;
         grpParentKey[grpCount] = se.parentId;
         grpVarCounts[grpCount] = 0;
@@ -479,13 +479,13 @@ export fn sysmlResolveVariations(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
 
   // Disjoint edges between variants/variations
   for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tpAddr, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tpAddr, ri)) as SysmlRelEdge);
     if (r.kind != REL_DISJOINT || r.ownerSymId < 0 || r.tgtNameId < 0) continue;
     let vA: i32 = 0;
     for (let v: i32 = 0; v < varCount; v += 1) {
       if (varSymIds[v] == r.ownerSymId) { vA = v + 1; break; }
     }
-    let ownerSe: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, r.ownerSymId));
+    let ownerSe: SysmlSymEntry = ((sysmlSymPtr(tpAddr, r.ownerSymId)) as SysmlSymEntry);
     let tgtSym: i32 = sysmlQueryResolve(tpAddr, ownerSe.parentId, r.tgtNameId);
     let vB: i32 = 0;
     if (tgtSym >= 0) {
@@ -503,7 +503,7 @@ export fn sysmlResolveVariations(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   let exprCstBuf: ptr<i32> = stdAlloc(64 * 4) as ptr<i32>;
   let exprCntBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tpAddr, i)) as SysmlSymEntry);
     let isConstraintNode: bool = (
       kwIs(tpAddr, se.elemKwId, "require" as ptr<u8>, 7) ||
       kwIs(tpAddr, se.elemKwId, "assume" as ptr<u8>, 6) ||
@@ -521,7 +521,7 @@ export fn sysmlResolveVariations(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
       if (eid >= 0) {
         let rootLit: i32 = encodeVariantBoolExpr(cb, ea, eid, tpAddr, varSymIds, varCount, nextVarBox);
         if (rootLit != 0) {
-          cbPush1(cb, negStmt ? -rootLit : rootLit);
+          cbPush1(cb, -rootLit if negStmt else rootLit);
         }
       }
     }
@@ -574,7 +574,7 @@ export fn sysmlResolveVariations(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
     if (g > 0) stdBufByte(outAddr, 44);
     stdBufByte(outAddr, 123);
     emitJsonKey(outAddr, "name" as ptr<u8>);
-    let gSe: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, grpSymIds[g]));
+    let gSe: SysmlSymEntry = ((sysmlSymPtr(tpAddr, grpSymIds[g])) as SysmlSymEntry);
     if (gSe.nameId >= 0) {
       emitJsonStrSlice(outAddr, sysmlStrPtr(tpAddr, gSe.nameId), sysmlStrLen(tpAddr, gSe.nameId));
     } else {
@@ -587,7 +587,7 @@ export fn sysmlResolveVariations(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
     for (let v: i32 = 0; v < varCount; v += 1) {
       if (varGroupIdx[v] != g) continue;
       if (emittedV > 0) stdBufByte(outAddr, 44);
-      let vSe: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, varSymIds[v]));
+      let vSe: SysmlSymEntry = ((sysmlSymPtr(tpAddr, varSymIds[v])) as SysmlSymEntry);
       if (vSe.nameId >= 0) {
         emitJsonStrSlice(outAddr, sysmlStrPtr(tpAddr, vSe.nameId), sysmlStrLen(tpAddr, vSe.nameId));
       } else {
@@ -610,7 +610,7 @@ export fn sysmlResolveVariations(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
     for (let k: i32 = 0; k < clen; k += 1) {
       if (k > 0) stdBufByte(outAddr, 44);
       let vIdx: i32 = cfgChoices[c * maxVariants + k];
-      let vSe: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, varSymIds[vIdx]));
+      let vSe: SysmlSymEntry = ((sysmlSymPtr(tpAddr, varSymIds[vIdx])) as SysmlSymEntry);
       if (vSe.nameId >= 0) {
         emitJsonStrSlice(outAddr, sysmlStrPtr(tpAddr, vSe.nameId), sysmlStrLen(tpAddr, vSe.nameId));
       } else {
@@ -655,9 +655,9 @@ function isTerminalStateName(tp: usize, nameId: i32): bool {
 
 @unsafe
 function hasChildBehaviorSyms(tp: usize, symId: i32): bool {
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let ch: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (ch.parentId != symId) continue;
     if (kwIs(tp, ch.elemKwId, "state" as ptr<u8>, 5) || kwIs(tp, ch.elemKwId, "action" as ptr<u8>, 6)) {
       return true;
@@ -690,20 +690,20 @@ function getOrAddTraceNode(
   if (n >= maxNodes) return -1;
   nodeNameIds[n] = nameId;
   nodeSymIds[n] = symId;
-  nodeTerminal[n] = isTerminalStateName(tp, nameId) ? 1 : 0;
+  nodeTerminal[n] = 1 if isTerminalStateName(tp, nameId) else 0;
   nodeCountPtr[0] = n + 1;
   return n;
 }
 
 // Explore state/action/event transition graph via bounded BFS up to maxDepth (1..32).
 @unsafe
-export fn sysmlExploreEventTrace(tp: ptr<SysmlTable>, maxDepth: i32, out: ptr<Buf>): i32 {
+export function sysmlExploreEventTrace(tp: ptr<SysmlTable>, maxDepth: i32, out: ptr<Buf>): i32 {
   let tpAddr: usize = tp as usize;
   let outAddr: usize = out as usize;
   if (tpAddr == 0 || outAddr == 0) return -1;
-  let tbl: SysmlTable = changetype<SysmlTable>(tpAddr);
+  let tbl: SysmlTable = (tpAddr as SysmlTable);
 
-  let depthLim: i32 = maxDepth < 1 ? 1 : (maxDepth > 32 ? 32 : maxDepth);
+  let depthLim: i32 = 1 if maxDepth < 1 else (32 if maxDepth > 32 else maxDepth);
   let maxNodes: i32 = 256;
   let nodeNameIds: ptr<i32> = stdAlloc(maxNodes * 4) as ptr<i32>;
   let nodeSymIds: ptr<i32> = stdAlloc(maxNodes * 4) as ptr<i32>;
@@ -719,7 +719,7 @@ export fn sysmlExploreEventTrace(tp: ptr<SysmlTable>, maxDepth: i32, out: ptr<Bu
 
   // 1. Collect leaf state / action / event symbols
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tpAddr, i)) as SysmlSymEntry);
     if (se.nameId < 0) continue;
     let isState: bool = kwIs(tpAddr, se.elemKwId, "state" as ptr<u8>, 5);
     let isAction: bool = kwIs(tpAddr, se.elemKwId, "action" as ptr<u8>, 6);
@@ -741,7 +741,7 @@ export fn sysmlExploreEventTrace(tp: ptr<SysmlTable>, maxDepth: i32, out: ptr<Bu
   let edgeCount: i32 = 0;
 
   for (let ri: i32 = 0; ri < tbl.relCount && edgeCount < maxEdges; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tpAddr, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tpAddr, ri)) as SysmlRelEdge);
     if (r.kind != REL_TRANSITIONS || r.srcNameId < 0 || r.tgtNameId < 0) continue;
     let u: i32 = getOrAddTraceNode(tpAddr, nodeNameIds, nodeSymIds, nodeTerminal, nodeCountBox, maxNodes, r.srcNameId, -1);
     let v: i32 = getOrAddTraceNode(tpAddr, nodeNameIds, nodeSymIds, nodeTerminal, nodeCountBox, maxNodes, r.tgtNameId, -1);

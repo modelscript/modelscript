@@ -18,25 +18,25 @@ import {
 const GOT_DLOPEN_ADDR: usize = 0x400400 as usize;
 const GOT_DLSYM_ADDR: usize = 0x400408 as usize;
 
-fn zeroMem(p: usize, bytes: i32): void {
+function zeroMem(p: usize, bytes: i32): void {
   let i: i32 = 0;
   while (i + 8 <= bytes) {
-    store<i64>(p + (i as usize), 0 as i64);
+    store<i64>(p + (i as usize), 0i64);
     i += 8;
   }
   while (i < bytes) {
-    store<u8>(p + (i as usize), 0 as u8);
+    store<u8>(p + (i as usize), 0u8);
     i += 1;
   }
 }
 
-fn allocZero(bytes: i32): usize {
+function allocZero(bytes: i32): usize {
   let p: usize = alloc(bytes);
   zeroMem(p, bytes);
   return p;
 }
 
-fn copyMem(dst: usize, src: usize, bytes: i32): void {
+function copyMem(dst: usize, src: usize, bytes: i32): void {
   let i: i32 = 0;
   while (i + 8 <= bytes) {
     store<i64>(dst + (i as usize), load<i64>(src + (i as usize)));
@@ -48,7 +48,7 @@ fn copyMem(dst: usize, src: usize, bytes: i32): void {
   }
 }
 
-fn copyToHost64(dst64: i64, src: usize, bytes: i32): void {
+function copyToHost64(dst64: i64, src: usize, bytes: i32): void {
   let i: i32 = 0;
   while (i + 8 <= bytes) {
     let off: i64 = i as i64;
@@ -62,13 +62,13 @@ fn copyToHost64(dst64: i64, src: usize, bytes: i32): void {
   }
 }
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
   while (load<u8>(p + (n as usize)) != 0) n += 1;
   return n;
 }
 
-fn cstrEq(a: usize, b: usize): bool {
+function cstrEq(a: usize, b: usize): bool {
   let i: i32 = 0;
   while (true) {
     let ca: u8 = load<u8>(a + (i as usize));
@@ -80,7 +80,7 @@ fn cstrEq(a: usize, b: usize): bool {
   return true;
 }
 
-fn parsePositiveInt(p: usize): i32 {
+function parsePositiveInt(p: usize): i32 {
   let v: i32 = 0;
   let i: i32 = 0;
   let any: bool = false;
@@ -91,10 +91,10 @@ fn parsePositiveInt(p: usize): i32 {
     any = true;
     i += 1;
   }
-  return any ? v : 0;
+  return v if any else 0;
 }
 
-fn alignUp(v: i32, a: i32): i32 {
+function alignUp(v: i32, a: i32): i32 {
   return (v + a - 1) & ~(a - 1);
 }
 
@@ -106,7 +106,7 @@ struct StrOut {
   cap: i32;
 }
 
-fn strOutNew(cap: i32): usize {
+function strOutNew(cap: i32): usize {
   let sPtr: usize = alloc(sizeof(StrOut));
   let s: StrOut = changetype<StrOut>(sPtr);
   s.buf = alloc(cap);
@@ -115,7 +115,7 @@ fn strOutNew(cap: i32): usize {
   return sPtr;
 }
 
-fn outByte(sPtr: usize, ch: i32): void {
+function outByte(sPtr: usize, ch: i32): void {
   let s: StrOut = changetype<StrOut>(sPtr);
   if (s.len < s.cap) {
     store<u8>(s.buf + (s.len as usize), ch as u8);
@@ -123,28 +123,28 @@ fn outByte(sPtr: usize, ch: i32): void {
   }
 }
 
-fn outStr(sPtr: usize, litPtr: usize): void {
+function outStr(sPtr: usize, litPtr: usize): void {
   let n: i32 = cstrLen(litPtr);
   for (let i: i32 = 0; i < n; i += 1) {
     outByte(sPtr, load<u8>(litPtr + (i as usize)) as i32);
   }
 }
 
-fn outU32(sPtr: usize, val: i32): void {
+function outU32(sPtr: usize, val: i32): void {
   let hi: i64 = (((val >> 16) & 0xFFFF) as i64) << 16;
   let lo: i64 = (val & 0xFFFF) as i64;
   let u: i64 = hi | lo;
-  if (u == (0 as i64)) {
+  if (u == (0i64)) {
     outByte(sPtr, 48);
     return;
   }
   let tmp: usize = alloc(16);
   let k: i32 = 0;
-  while (u > (0 as i64)) {
-    let d: i32 = (u % (10 as i64)) as i32;
+  while (u > (0i64)) {
+    let d: i32 = (u % (10i64)) as i32;
     store<u8>(tmp + (k as usize), (48 + d) as u8);
     k += 1;
-    u = u / (10 as i64);
+    u = u / (10i64);
   }
   while (k > 0) {
     k -= 1;
@@ -152,7 +152,7 @@ fn outU32(sPtr: usize, val: i32): void {
   }
 }
 
-fn printSkip(reason: usize): void {
+function printSkip(reason: usize): void {
   let s: usize = strOutNew(512);
   outStr(s, "{\"skipped\":true,\"reason\":\"" as usize);
   outStr(s, reason);
@@ -161,12 +161,12 @@ fn printSkip(reason: usize): void {
   host_print(so.buf, so.len);
 }
 
-fn printWinErr(): void {
+function printWinErr(): void {
   let msg: usize = "{\"error\":\"no X11/XCB display available\"}\n" as usize;
   host_eprint(msg, cstrLen(msg));
 }
 
-fn printDispErr(): void {
+function printDispErr(): void {
   let msg: usize = "{\"error\":\"no VK_KHR_display available\"}\n" as usize;
   host_eprint(msg, cstrLen(msg));
 }
@@ -234,7 +234,7 @@ struct GfxScene {
   textures: usize;
 }
 
-fn parseGfx1(data: usize, len: i32, outPtr: usize): i32 {
+function parseGfx1(data: usize, len: i32, outPtr: usize): i32 {
   zeroMem(outPtr, sizeof(GfxScene) as i32);
   if (len < 16) return -1;
   if (load<i32>(data) != 0x31584647) return -1; // "GFX1"
@@ -346,7 +346,7 @@ fn parseGfx1(data: usize, len: i32, outPtr: usize): i32 {
   return 0;
 }
 
-fn findGfxBuf(scenePtr: usize, id: i32): usize {
+function findGfxBuf(scenePtr: usize, id: i32): usize {
   let s: GfxScene = changetype<GfxScene>(scenePtr);
   let stride: i32 = sizeof(GfxBuf) as i32;
   for (let i: i32 = 0; i < s.bufferCount; i += 1) {
@@ -356,7 +356,7 @@ fn findGfxBuf(scenePtr: usize, id: i32): usize {
   return 0;
 }
 
-fn findGfxPipe(scenePtr: usize, id: i32): usize {
+function findGfxPipe(scenePtr: usize, id: i32): usize {
   let s: GfxScene = changetype<GfxScene>(scenePtr);
   let stride: i32 = sizeof(GfxPipe) as i32;
   for (let i: i32 = 0; i < s.pipelineCount; i += 1) {
@@ -366,7 +366,7 @@ fn findGfxPipe(scenePtr: usize, id: i32): usize {
   return 0;
 }
 
-fn findGfxTex(scenePtr: usize, texId: i32): usize {
+function findGfxTex(scenePtr: usize, texId: i32): usize {
   if (texId <= 0) return 0;
   let s: GfxScene = changetype<GfxScene>(scenePtr);
   if (s.textures == 0) return 0;
@@ -378,22 +378,22 @@ fn findGfxTex(scenePtr: usize, texId: i32): usize {
   return 0;
 }
 
-fn findTexDset(scenePtr: usize, texId: i32, defaultDset: i64): i64 {
+function findTexDset(scenePtr: usize, texId: i32, defaultDset: i64): i64 {
   if (texId == 0) return defaultDset;
   let s: GfxScene = changetype<GfxScene>(scenePtr);
   if (s.textures == 0) return defaultDset;
   let stride: i32 = sizeof(GfxTex) as i32;
   for (let i: i32 = 0; i < s.texCount; i += 1) {
     let t: GfxTex = changetype<GfxTex>(s.textures + ((i * stride) as usize));
-    if (t.id == texId && t.vkDset != (0 as i64)) return t.vkDset;
+    if (t.id == texId && t.vkDset != (0i64)) return t.vkDset;
   }
   return defaultDset;
 }
 
-fn convertTexToRgba8(texPtr: usize, outW: usize, outH: usize): usize {
+function convertTexToRgba8(texPtr: usize, outW: usize, outH: usize): usize {
   let t: GfxTex = changetype<GfxTex>(texPtr);
-  let w: i32 = t.width > 0 ? t.width : 1;
-  let h: i32 = t.height > 0 ? t.height : 1;
+  let w: i32 = t.width if t.width > 0 else 1;
+  let h: i32 = t.height if t.height > 0 else 1;
   let pxCount: i32 = w * h;
   let rgba: usize = allocZero(pxCount * 4);
   let fmt: i32 = t.format & 15;
@@ -410,9 +410,9 @@ fn convertTexToRgba8(texPtr: usize, outW: usize, outH: usize): usize {
     } else if (fmt == 3) {
       for (let i: i32 = 0; i < pxCount && i < t.byteLen; i += 1) {
         let dOff: usize = (i * 4) as usize;
-        store<u8>(rgba + dOff + 0, 255 as u8);
-        store<u8>(rgba + dOff + 1, 255 as u8);
-        store<u8>(rgba + dOff + 2, 255 as u8);
+        store<u8>(rgba + dOff + 0, 255u8);
+        store<u8>(rgba + dOff + 1, 255u8);
+        store<u8>(rgba + dOff + 2, 255u8);
         store<u8>(rgba + dOff + 3, load<u8>(t.cpuData + (i as usize)));
       }
     } else {
@@ -426,7 +426,7 @@ fn convertTexToRgba8(texPtr: usize, outW: usize, outH: usize): usize {
   return rgba;
 }
 
-fn findMemType(memPropsPtr: usize, typeBits: i32, reqFlags: i32, fallbackFlags: i32): i32 {
+function findMemType(memPropsPtr: usize, typeBits: i32, reqFlags: i32, fallbackFlags: i32): i32 {
   let count: i32 = load<i32>(memPropsPtr);
   for (let i: i32 = 0; i < count; i += 1) {
     let flags: i32 = load<i32>(memPropsPtr + ((4 + i * 8) as usize));
@@ -441,35 +441,35 @@ fn findMemType(memPropsPtr: usize, typeBits: i32, reqFlags: i32, fallbackFlags: 
 
 // --- Vulkan Probe WSI ---
 
-fn probeWsi(dlopenFn: i64, dlsymFn: i64): i32 {
+function probeWsi(dlopenFn: i64, dlsymFn: i64): i32 {
   let hasSurface: bool = false;
   let hasXcb: bool = false;
   let hasWayland: bool = false;
   let hasDisplayExt: bool = false;
 
   let xcbLib: i64 = callPtr(dlopenFn, "libxcb.so.1" as usize, 1);
-  let hasLibxcb: bool = xcbLib != (0 as i64);
+  let hasLibxcb: bool = xcbLib != (0i64);
 
-  let getenvFn: i64 = 0 as i64;
+  let getenvFn: i64 = 0i64;
   let libc: i64 = callPtr(dlopenFn, "libc.so.6" as usize, 1);
-  if (libc != (0 as i64)) {
+  if (libc != (0i64)) {
     getenvFn = callPtr(dlsymFn, libc, "getenv" as usize);
   }
-  let disp: i64 = getenvFn != (0 as i64) ? callPtr(getenvFn, "DISPLAY" as usize) : (0 as i64);
-  let hasDisplay: bool = disp != (0 as i64) && load<u8>(disp as usize) != 0;
+  let disp: i64 = callPtr(getenvFn, "DISPLAY" as usize) if getenvFn != (0i64) else (0i64);
+  let hasDisplay: bool = disp != (0i64) && load<u8>(disp as usize) != 0;
 
   let vkLib: i64 = callPtr(dlopenFn, "libvulkan.so.1" as usize, 2);
-  if (vkLib != (0 as i64)) {
+  if (vkLib != (0i64)) {
     let getInstProc: i64 = callPtr(dlsymFn, vkLib, "vkGetInstanceProcAddr" as usize);
-    if (getInstProc != (0 as i64)) {
-      let enumExt: i64 = callPtr(getInstProc, 0 as i64, "vkEnumerateInstanceExtensionProperties" as usize);
-      if (enumExt != (0 as i64)) {
+    if (getInstProc != (0i64)) {
+      let enumExt: i64 = callPtr(getInstProc, 0i64, "vkEnumerateInstanceExtensionProperties" as usize);
+      if (enumExt != (0i64)) {
         let cntPtr: usize = allocZero(4);
-        if ((callPtr(enumExt, 0 as i64, cntPtr, 0 as i64) as i32) == 0) {
+        if ((callPtr(enumExt, 0i64, cntPtr, 0i64) as i32) == 0) {
           let cnt: i32 = load<i32>(cntPtr);
           if (cnt > 0) {
             let props: usize = allocZero(cnt * 260);
-            if ((callPtr(enumExt, 0 as i64, cntPtr, props) as i32) == 0) {
+            if ((callPtr(enumExt, 0i64, cntPtr, props) as i32) == 0) {
               for (let i: i32 = 0; i < cnt; i += 1) {
                 let namePtr: usize = props + ((i * 260) as usize);
                 if (cstrEq(namePtr, "VK_KHR_surface" as usize)) hasSurface = true;
@@ -486,17 +486,17 @@ fn probeWsi(dlopenFn: i64, dlsymFn: i64): i32 {
 
   let s: usize = strOutNew(256);
   outStr(s, "{\"surface\":" as usize);
-  outStr(s, (hasSurface ? "true" : "false") as usize);
+  outStr(s, ("true" if hasSurface else "false") as usize);
   outStr(s, ",\"xcb\":" as usize);
-  outStr(s, (hasXcb ? "true" : "false") as usize);
+  outStr(s, ("true" if hasXcb else "false") as usize);
   outStr(s, ",\"wayland\":" as usize);
-  outStr(s, (hasWayland ? "true" : "false") as usize);
+  outStr(s, ("true" if hasWayland else "false") as usize);
   outStr(s, ",\"display\":" as usize);
-  outStr(s, (hasDisplayExt ? "true" : "false") as usize);
+  outStr(s, ("true" if hasDisplayExt else "false") as usize);
   outStr(s, ",\"hasDisplay\":" as usize);
-  outStr(s, (hasDisplay ? "true" : "false") as usize);
+  outStr(s, ("true" if hasDisplay else "false") as usize);
   outStr(s, ",\"libxcb\":" as usize);
-  outStr(s, (hasLibxcb ? "true" : "false") as usize);
+  outStr(s, ("true" if hasLibxcb else "false") as usize);
   outStr(s, "}\n" as usize);
   let so: StrOut = changetype<StrOut>(s);
   host_print(so.buf, so.len);
@@ -505,7 +505,7 @@ fn probeWsi(dlopenFn: i64, dlsymFn: i64): i32 {
 
 // --- Vulkan Helpers ---
 
-fn vkAllocBindImage(
+function vkAllocBindImage(
   device: i64,
   memPropsPtr: usize,
   vkGetImageMemReq: i64,
@@ -524,13 +524,13 @@ fn vkAllocBindImage(
   store<i64>(ai + 16, sz);
   store<i32>(ai + 24, memIdx);
   let outMem: usize = allocZero(8);
-  callPtr(vkAllocateMemory, device, ai, 0 as i64, outMem);
+  callPtr(vkAllocateMemory, device, ai, 0i64, outMem);
   let mem: i64 = load<i64>(outMem);
-  callPtr(vkBindImageMemory, device, img, mem, 0 as i64);
+  callPtr(vkBindImageMemory, device, img, mem, 0i64);
   return mem;
 }
 
-fn vkCreateBufWithMem(
+function vkCreateBufWithMem(
   device: i64,
   memPropsPtr: usize,
   vkCreateBuffer: i64,
@@ -547,7 +547,7 @@ fn vkCreateBufWithMem(
   store<i64>(bi + 24, sizeBytes);
   store<i32>(bi + 32, usage);
   let outBuf: usize = allocZero(8);
-  callPtr(vkCreateBuffer, device, bi, 0 as i64, outBuf);
+  callPtr(vkCreateBuffer, device, bi, 0i64, outBuf);
   let buf: i64 = load<i64>(outBuf);
 
   let req: usize = allocZero(24);
@@ -561,14 +561,14 @@ fn vkCreateBufWithMem(
   store<i64>(ai + 16, allocSz);
   store<i32>(ai + 24, mIdx);
   let outMem: usize = allocZero(8);
-  callPtr(vkAllocateMemory, device, ai, 0 as i64, outMem);
+  callPtr(vkAllocateMemory, device, ai, 0i64, outMem);
   let mem: i64 = load<i64>(outMem);
-  callPtr(vkBindBufferMemory, device, buf, mem, 0 as i64);
+  callPtr(vkBindBufferMemory, device, buf, mem, 0i64);
   store<i64>(outMemPtr, mem);
   return buf;
 }
 
-fn vkCreateTexImage2DMips(device: i64, vkCreateImage: i64, w: i32, h: i32, format: i32, usage: i32, mipLevels: i32): i64 {
+function vkCreateTexImage2DMips(device: i64, vkCreateImage: i64, w: i32, h: i32, format: i32, usage: i32, mipLevels: i32): i64 {
   let ti: usize = allocZero(88);
   store<i32>(ti, 14);
   store<i32>(ti + 20, 1); // 2D
@@ -581,15 +581,15 @@ fn vkCreateTexImage2DMips(device: i64, vkCreateImage: i64, w: i32, h: i32, forma
   store<i32>(ti + 48, 1);
   store<i32>(ti + 56, usage);
   let outImg: usize = allocZero(8);
-  if ((callPtr(vkCreateImage, device, ti, 0 as i64, outImg) as i32) != 0) return 0 as i64;
+  if ((callPtr(vkCreateImage, device, ti, 0i64, outImg) as i32) != 0) return 0i64;
   return load<i64>(outImg);
 }
 
-fn vkCreateTexImage2D(device: i64, vkCreateImage: i64, w: i32, h: i32, format: i32, usage: i32): i64 {
+function vkCreateTexImage2D(device: i64, vkCreateImage: i64, w: i32, h: i32, format: i32, usage: i32): i64 {
   return vkCreateTexImage2DMips(device, vkCreateImage, w, h, format, usage, 1);
 }
 
-fn vkCreateImgView2DMips(device: i64, vkCreateImageView: i64, img: i64, format: i32, aspect: i32, levelCount: i32): i64 {
+function vkCreateImgView2DMips(device: i64, vkCreateImageView: i64, img: i64, format: i32, aspect: i32, levelCount: i32): i64 {
   let vi: usize = allocZero(80);
   store<i32>(vi, 15);
   store<i64>(vi + 24, img);
@@ -599,15 +599,15 @@ fn vkCreateImgView2DMips(device: i64, vkCreateImageView: i64, img: i64, format: 
   store<i32>(vi + 64, levelCount);
   store<i32>(vi + 72, 1);
   let outView: usize = allocZero(8);
-  callPtr(vkCreateImageView, device, vi, 0 as i64, outView);
+  callPtr(vkCreateImageView, device, vi, 0i64, outView);
   return load<i64>(outView);
 }
 
-fn vkCreateImgView2D(device: i64, vkCreateImageView: i64, img: i64, format: i32, aspect: i32): i64 {
+function vkCreateImgView2D(device: i64, vkCreateImageView: i64, img: i64, format: i32, aspect: i32): i64 {
   return vkCreateImgView2DMips(device, vkCreateImageView, img, format, aspect, 1);
 }
 
-fn vkEmitImageBarrierLevels(
+function vkEmitImageBarrierLevels(
   cmd: i64,
   vkCmdPipelineBarrier: i64,
   img: i64,
@@ -631,10 +631,10 @@ fn vkEmitImageBarrierLevels(
   store<i32>(b + 48, 1);
   store<i32>(b + 56, levelCount);
   store<i32>(b + 64, 1);
-  callPtr(vkCmdPipelineBarrier, cmd, srcStage, dstStage, 0, 0, 0 as i64, 0, 0 as i64, 1, b);
+  callPtr(vkCmdPipelineBarrier, cmd, srcStage, dstStage, 0, 0, 0i64, 0, 0i64, 1, b);
 }
 
-fn vkEmitImageBarrier(
+function vkEmitImageBarrier(
   cmd: i64,
   vkCmdPipelineBarrier: i64,
   img: i64,
@@ -648,7 +648,7 @@ fn vkEmitImageBarrier(
   vkEmitImageBarrierLevels(cmd, vkCmdPipelineBarrier, img, srcStage, dstStage, srcAccess, dstAccess, oldLayout, newLayout, 1);
 }
 
-fn vkCreateOffscreenRtRenderPass(device: i64, vkCreateRenderPass: i64): i64 {
+function vkCreateOffscreenRtRenderPass(device: i64, vkCreateRenderPass: i64): i64 {
   let atts: usize = allocZero(72);
   // Attachment 0: RGBA8_UNORM (37), finalLayout = SHADER_READ_ONLY_OPTIMAL (5)
   store<i32>(atts + 4, 37);
@@ -707,7 +707,7 @@ fn vkCreateOffscreenRtRenderPass(device: i64, vkCreateRenderPass: i64): i64 {
   store<i32>(rpInfo + 48, 2);
   store<i64>(rpInfo + 56, deps as i64);
   let outRp: usize = allocZero(8);
-  callPtr(vkCreateRenderPass, device, rpInfo, 0 as i64, outRp);
+  callPtr(vkCreateRenderPass, device, rpInfo, 0i64, outRp);
   return load<i64>(outRp);
 }
 
@@ -747,7 +747,7 @@ struct RecordCtx {
   scissor: usize;
 }
 
-fn recordSceneToFb(ctxPtr: usize, targetFb: i64): void {
+function recordSceneToFb(ctxPtr: usize, targetFb: i64): void {
   let ctx: RecordCtx = changetype<RecordCtx>(ctxPtr);
   let cmd: i64 = ctx.cmd;
   let beginInfo: usize = ctx.beginInfo;
@@ -784,10 +784,10 @@ fn recordSceneToFb(ctxPtr: usize, targetFb: i64): void {
       if (gc.op == 1) { // BEGIN_PASS
         if (inPass) callPtr(ctx.vkCmdEndRenderPass, cmd);
         zeroMem(cvs, 32);
-        store<f32>(cvs + 0, ((gc.arg0 & 0xFF) as f32) / (255.0 as f32));
-        store<f32>(cvs + 4, (((gc.arg0 >> 8) & 0xFF) as f32) / (255.0 as f32));
-        store<f32>(cvs + 8, (((gc.arg0 >> 16) & 0xFF) as f32) / (255.0 as f32));
-        store<f32>(cvs + 12, (((gc.arg0 >> 24) & 0xFF) as f32) / (255.0 as f32));
+        store<f32>(cvs + 0, ((gc.arg0 & 0xFF) as f32) / (255.0f32));
+        store<f32>(cvs + 4, (((gc.arg0 >> 8) & 0xFF) as f32) / (255.0f32));
+        store<f32>(cvs + 8, (((gc.arg0 >> 16) & 0xFF) as f32) / (255.0f32));
+        store<f32>(cvs + 12, (((gc.arg0 >> 24) & 0xFF) as f32) / (255.0f32));
         store<i32>(cvs + 16, gc.arg1); // f32 bits of clearDepth
 
         zeroMem(rpBegin, 64);
@@ -801,12 +801,12 @@ fn recordSceneToFb(ctxPtr: usize, targetFb: i64): void {
         callPtr(ctx.vkCmdBeginRenderPass, cmd, rpBegin, 0);
         inPass = true;
 
-        store<f32>(ctx.vp + 0, 0.0 as f32);
+        store<f32>(ctx.vp + 0, 0.0f32);
         store<f32>(ctx.vp + 4, curH as f32);
         store<f32>(ctx.vp + 8, curW as f32);
         store<f32>(ctx.vp + 12, -(curH as f32));
-        store<f32>(ctx.vp + 16, 0.0 as f32);
-        store<f32>(ctx.vp + 20, 1.0 as f32);
+        store<f32>(ctx.vp + 16, 0.0f32);
+        store<f32>(ctx.vp + 20, 1.0f32);
         store<i32>(ctx.scissor + 0, 0);
         store<i32>(ctx.scissor + 4, 0);
         store<i32>(ctx.scissor + 8, curW);
@@ -819,21 +819,21 @@ fn recordSceneToFb(ctxPtr: usize, targetFb: i64): void {
         callPtr(ctx.vkCmdBindDescriptorSets, cmd, 0, ctx.pl, 0, 1, dsPtrBox, 1, dynOffBox);
         if (curPipePtr != 0) {
           let gp: GfxPipe = changetype<GfxPipe>(curPipePtr);
-          let vkP: i64 = (activeRtTexId > 0 && gp.vkRtPipe != (0 as i64)) ? gp.vkRtPipe : gp.vkPipe;
+          let vkP: i64 = gp.vkRtPipe if (activeRtTexId > 0 && gp.vkRtPipe != (0i64)) else gp.vkPipe;
           callPtr(ctx.vkCmdBindPipeline, cmd, 0, vkP);
           hasBoundPipe = true;
         } else if (!hasBoundPipe || activeRtTexId > 0 || ctx.defaultRtPipe != ctx.defaultPipe) {
-          let defP: i64 = (activeRtTexId > 0 && ctx.defaultRtPipe != (0 as i64)) ? ctx.defaultRtPipe : ctx.defaultPipe;
+          let defP: i64 = ctx.defaultRtPipe if (activeRtTexId > 0 && ctx.defaultRtPipe != (0i64)) else ctx.defaultPipe;
           callPtr(ctx.vkCmdBindPipeline, cmd, 0, defP);
           hasBoundPipe = true;
         }
       } else if (gc.op == 2) { // SET_PIPELINE
         let gpPtr: usize = findGfxPipe(ctx.scenePtr, gc.arg0);
         curPipePtr = gpPtr;
-        let vkP: i64 = (activeRtTexId > 0 && ctx.defaultRtPipe != (0 as i64)) ? ctx.defaultRtPipe : ctx.defaultPipe;
+        let vkP: i64 = ctx.defaultRtPipe if (activeRtTexId > 0 && ctx.defaultRtPipe != (0i64)) else ctx.defaultPipe;
         if (gpPtr != 0) {
           let gp: GfxPipe = changetype<GfxPipe>(gpPtr);
-          vkP = (activeRtTexId > 0 && gp.vkRtPipe != (0 as i64)) ? gp.vkRtPipe : gp.vkPipe;
+          vkP = gp.vkRtPipe if (activeRtTexId > 0 && gp.vkRtPipe != (0i64)) else gp.vkPipe;
         }
         callPtr(ctx.vkCmdBindPipeline, cmd, 0, vkP);
         hasBoundPipe = true;
@@ -841,7 +841,7 @@ fn recordSceneToFb(ctxPtr: usize, targetFb: i64): void {
         let gbPtr: usize = findGfxBuf(ctx.scenePtr, gc.arg0);
         if (gbPtr != 0) {
           let gb: GfxBuf = changetype<GfxBuf>(gbPtr);
-          if (gb.vkBuf != (0 as i64)) {
+          if (gb.vkBuf != (0i64)) {
             store<i64>(vbufBox, gb.vkBuf);
             store<i64>(voffBox, gc.arg1 as i64);
             callPtr(ctx.vkCmdBindVertexBuffers, cmd, 0, 1, vbufBox, voffBox);
@@ -851,7 +851,7 @@ fn recordSceneToFb(ctxPtr: usize, targetFb: i64): void {
         let gbPtr: usize = findGfxBuf(ctx.scenePtr, gc.arg0);
         if (gbPtr != 0) {
           let gb: GfxBuf = changetype<GfxBuf>(gbPtr);
-          if (gb.vkBuf != (0 as i64)) {
+          if (gb.vkBuf != (0i64)) {
             callPtr(ctx.vkCmdBindIndexBuffer, cmd, gb.vkBuf, gc.arg1 as i64, 1);
           }
         }
@@ -861,11 +861,11 @@ fn recordSceneToFb(ctxPtr: usize, targetFb: i64): void {
           let gb: GfxBuf = changetype<GfxBuf>(gbPtr);
           if (gb.cpuData != 0 && gc.arg1 >= 0 && gc.arg1 < gb.byteLen) {
             let avail: i32 = gb.byteLen - gc.arg1;
-            let copyLen: i32 = gc.arg2 < avail ? gc.arg2 : avail;
+            let copyLen: i32 = gc.arg2 if gc.arg2 < avail else avail;
             if (uboCursor + copyLen <= ctx.totalUboBytes) {
               copyToHost64(ctx.dynUboMapped + (uboCursor as i64), gb.cpuData + (gc.arg1 as usize), copyLen);
               curDynOff = uboCursor;
-              uboCursor += alignUp(copyLen > 0 ? copyLen : 4, 256);
+              uboCursor += alignUp(copyLen if copyLen > 0 else 4, 256);
               store<i64>(dsPtrBox, findTexDset(ctx.scenePtr, curTexId, ctx.defaultDset));
               store<i32>(dynOffBox, curDynOff);
               callPtr(ctx.vkCmdBindDescriptorSets, cmd, 0, ctx.pl, 0, 1, dsPtrBox, 1, dynOffBox);
@@ -898,14 +898,14 @@ fn recordSceneToFb(ctxPtr: usize, targetFb: i64): void {
           store<i64>(dsPtrBox, findTexDset(ctx.scenePtr, curTexId, ctx.defaultDset));
           store<i32>(dynOffBox, curDynOff);
           callPtr(ctx.vkCmdBindDescriptorSets, cmd, 0, ctx.pl, 0, 1, dsPtrBox, 1, dynOffBox);
-          callPtr(ctx.vkCmdDraw, cmd, gc.arg0, gc.arg1 > 0 ? gc.arg1 : 1, gc.arg2, gc.arg3);
+          callPtr(ctx.vkCmdDraw, cmd, gc.arg0, gc.arg1 if gc.arg1 > 0 else 1, gc.arg2, gc.arg3);
         }
       } else if (gc.op == 11) { // DRAW_INDEXED_INSTANCED
         if (inPass) {
           store<i64>(dsPtrBox, findTexDset(ctx.scenePtr, curTexId, ctx.defaultDset));
           store<i32>(dynOffBox, curDynOff);
           callPtr(ctx.vkCmdBindDescriptorSets, cmd, 0, ctx.pl, 0, 1, dsPtrBox, 1, dynOffBox);
-          callPtr(ctx.vkCmdDrawIndexed, cmd, gc.arg0, gc.arg1 > 0 ? gc.arg1 : 1, gc.arg2, 0, gc.arg3);
+          callPtr(ctx.vkCmdDrawIndexed, cmd, gc.arg0, gc.arg1 if gc.arg1 > 0 else 1, gc.arg2, 0, gc.arg3);
         }
       } else if (gc.op == 12) { // SET_RENDER_TARGET
         if (inPass) {
@@ -916,12 +916,12 @@ fn recordSceneToFb(ctxPtr: usize, targetFb: i64): void {
           let rtPtr: usize = findGfxTex(ctx.scenePtr, gc.arg0);
           if (rtPtr != 0) {
             let rt: GfxTex = changetype<GfxTex>(rtPtr);
-            if (rt.rtFb != (0 as i64) && rt.rtRenderPass != (0 as i64)) {
+            if (rt.rtFb != (0i64) && rt.rtRenderPass != (0i64)) {
               activeRtTexId = gc.arg0;
               curRp = rt.rtRenderPass;
               curFb = rt.rtFb;
-              curW = rt.width > 0 ? rt.width : ctx.width;
-              curH = rt.height > 0 ? rt.height : ctx.height;
+              curW = rt.width if rt.width > 0 else ctx.width;
+              curH = rt.height if rt.height > 0 else ctx.height;
             } else {
               activeRtTexId = 0;
               curRp = ctx.renderPass;
@@ -948,10 +948,10 @@ fn recordSceneToFb(ctxPtr: usize, targetFb: i64): void {
           curTexId = gc.arg1;
         }
       } else if (gc.op == 14) { // SET_VIEWPORT
-        let vx: i32 = gc.arg0 < 0 ? 0 : (gc.arg0 > curW ? curW : gc.arg0);
-        let vy: i32 = gc.arg1 < 0 ? 0 : (gc.arg1 > curH ? curH : gc.arg1);
-        let vw: i32 = gc.arg2 < 0 ? 0 : gc.arg2;
-        let vh: i32 = gc.arg3 < 0 ? 0 : gc.arg3;
+        let vx: i32 = 0 if gc.arg0 < 0 else (curW if gc.arg0 > curW else gc.arg0);
+        let vy: i32 = 0 if gc.arg1 < 0 else (curH if gc.arg1 > curH else gc.arg1);
+        let vw: i32 = 0 if gc.arg2 < 0 else gc.arg2;
+        let vh: i32 = 0 if gc.arg3 < 0 else gc.arg3;
         if (vx + vw > curW) vw = curW - vx;
         if (vy + vh > curH) vh = curH - vy;
         if (inPass) {
@@ -960,8 +960,8 @@ fn recordSceneToFb(ctxPtr: usize, targetFb: i64): void {
             store<f32>(ctx.vp + 4, (vy + vh) as f32);
             store<f32>(ctx.vp + 8, vw as f32);
             store<f32>(ctx.vp + 12, -(vh as f32));
-            store<f32>(ctx.vp + 16, 0.0 as f32);
-            store<f32>(ctx.vp + 20, 1.0 as f32);
+            store<f32>(ctx.vp + 16, 0.0f32);
+            store<f32>(ctx.vp + 20, 1.0f32);
             callPtr(ctx.vkCmdSetViewport, cmd, 0, 1, ctx.vp);
           }
           store<i32>(ctx.scissor + 0, vx);
@@ -977,8 +977,8 @@ fn recordSceneToFb(ctxPtr: usize, targetFb: i64): void {
     if (inPass) callPtr(ctx.vkCmdEndRenderPass, cmd);
   } else {
     zeroMem(cvs, 32);
-    store<f32>(cvs + 12, 1.0 as f32);
-    store<f32>(cvs + 16, 1.0 as f32);
+    store<f32>(cvs + 12, 1.0f32);
+    store<f32>(cvs + 16, 1.0f32);
     zeroMem(rpBegin, 64);
     store<i32>(rpBegin, 43);
     store<i64>(rpBegin + 16, ctx.renderPass);
@@ -988,12 +988,12 @@ fn recordSceneToFb(ctxPtr: usize, targetFb: i64): void {
     store<i32>(rpBegin + 48, 2);
     store<i64>(rpBegin + 56, cvs as i64);
     callPtr(ctx.vkCmdBeginRenderPass, cmd, rpBegin, 0);
-    store<f32>(ctx.vp + 0, 0.0 as f32);
+    store<f32>(ctx.vp + 0, 0.0f32);
     store<f32>(ctx.vp + 4, ctx.height as f32);
     store<f32>(ctx.vp + 8, ctx.width as f32);
     store<f32>(ctx.vp + 12, -(ctx.height as f32));
-    store<f32>(ctx.vp + 16, 0.0 as f32);
-    store<f32>(ctx.vp + 20, 1.0 as f32);
+    store<f32>(ctx.vp + 16, 0.0f32);
+    store<f32>(ctx.vp + 20, 1.0f32);
     store<i32>(ctx.scissor + 8, ctx.width);
     store<i32>(ctx.scissor + 12, ctx.height);
     callPtr(ctx.vkCmdSetViewport, cmd, 0, 1, ctx.vp);
@@ -1003,7 +1003,7 @@ fn recordSceneToFb(ctxPtr: usize, targetFb: i64): void {
     store<i32>(dynOffBox, 0);
     callPtr(ctx.vkCmdBindDescriptorSets, cmd, 0, ctx.pl, 0, 1, dsPtrBox, 1, dynOffBox);
     store<i64>(vbufBox, ctx.builtinVbuf);
-    store<i64>(voffBox, 0 as i64);
+    store<i64>(voffBox, 0i64);
     callPtr(ctx.vkCmdBindVertexBuffers, cmd, 0, 1, vbufBox, voffBox);
     callPtr(ctx.vkCmdDraw, cmd, 3, 1, 0, 0);
     callPtr(ctx.vkCmdEndRenderPass, cmd);
@@ -1053,9 +1053,9 @@ struct SwapState {
   vkDestroySemaphore: i64;
 }
 
-fn recreateSwapchain(ssPtr: usize): bool {
+function recreateSwapchain(ssPtr: usize): bool {
   let ss: SwapState = changetype<SwapState>(ssPtr);
-  if (ss.vkDeviceWaitIdle != (0 as i64)) callPtr(ss.vkDeviceWaitIdle, ss.device);
+  if (ss.vkDeviceWaitIdle != (0i64)) callPtr(ss.vkDeviceWaitIdle, ss.device);
   if ((callPtr(ss.vkGetPhysicalDeviceSurfaceCapabilitiesKHR, ss.chosen, ss.surface, ss.surfCaps) as i32) != 0) {
     return false;
   }
@@ -1080,20 +1080,20 @@ fn recreateSwapchain(ssPtr: usize): bool {
   for (let i: i32 = 0; i < ss.swapImgCount; i += 1) {
     let fb: i64 = load<i64>(ss.swapFbs + ((i * 8) as usize));
     let vw: i64 = load<i64>(ss.swapViews + ((i * 8) as usize));
-    if (fb != (0 as i64)) {
-      callPtr(ss.vkDestroyFramebuffer, ss.device, fb, 0 as i64);
-      store<i64>(ss.swapFbs + ((i * 8) as usize), 0 as i64);
+    if (fb != (0i64)) {
+      callPtr(ss.vkDestroyFramebuffer, ss.device, fb, 0i64);
+      store<i64>(ss.swapFbs + ((i * 8) as usize), 0i64);
     }
-    if (vw != (0 as i64)) {
-      callPtr(ss.vkDestroyImageView, ss.device, vw, 0 as i64);
-      store<i64>(ss.swapViews + ((i * 8) as usize), 0 as i64);
+    if (vw != (0i64)) {
+      callPtr(ss.vkDestroyImageView, ss.device, vw, 0i64);
+      store<i64>(ss.swapViews + ((i * 8) as usize), 0i64);
     }
   }
   ss.swapImgCount = 0;
 
-  if (ss.depthView != (0 as i64)) { callPtr(ss.vkDestroyImageView, ss.device, ss.depthView, 0 as i64); ss.depthView = 0 as i64; }
-  if (ss.depthImg != (0 as i64)) { callPtr(ss.vkDestroyImage, ss.device, ss.depthImg, 0 as i64); ss.depthImg = 0 as i64; }
-  if (ss.depthMem != (0 as i64)) { callPtr(ss.vkFreeMemory, ss.device, ss.depthMem, 0 as i64); ss.depthMem = 0 as i64; }
+  if (ss.depthView != (0i64)) { callPtr(ss.vkDestroyImageView, ss.device, ss.depthView, 0i64); ss.depthView = 0i64; }
+  if (ss.depthImg != (0i64)) { callPtr(ss.vkDestroyImage, ss.device, ss.depthImg, 0i64); ss.depthImg = 0i64; }
+  if (ss.depthMem != (0i64)) { callPtr(ss.vkFreeMemory, ss.device, ss.depthMem, 0i64); ss.depthMem = 0i64; }
 
   let curTrans: i32 = load<i32>(ss.surfCaps + 40);
   let oldSc: i64 = ss.swapchain;
@@ -1108,24 +1108,24 @@ fn recreateSwapchain(ssPtr: usize): bool {
   store<i32>(scInfo + 52, 1);
   store<i32>(scInfo + 56, 0x10);
   store<i32>(scInfo + 60, 0);
-  store<i32>(scInfo + 80, curTrans != 0 ? curTrans : 0x01);
+  store<i32>(scInfo + 80, curTrans if curTrans != 0 else 0x01);
   store<i32>(scInfo + 84, ss.compAlpha);
   store<i32>(scInfo + 88, ss.chosenPM);
   store<i32>(scInfo + 92, 1);
   store<i64>(scInfo + 96, oldSc);
 
   let outSc: usize = allocZero(8);
-  if ((callPtr(ss.vkCreateSwapchainKHR, ss.device, scInfo, 0 as i64, outSc) as i32) != 0 || load<i64>(outSc) == (0 as i64)) {
+  if ((callPtr(ss.vkCreateSwapchainKHR, ss.device, scInfo, 0i64, outSc) as i32) != 0 || load<i64>(outSc) == (0i64)) {
     return false;
   }
   let newSc: i64 = load<i64>(outSc);
-  if (oldSc != (0 as i64)) {
-    callPtr(ss.vkDestroySwapchainKHR, ss.device, oldSc, 0 as i64);
+  if (oldSc != (0i64)) {
+    callPtr(ss.vkDestroySwapchainKHR, ss.device, oldSc, 0i64);
   }
   ss.swapchain = newSc;
 
   let scCntPtr: usize = allocZero(4);
-  callPtr(ss.vkGetSwapchainImagesKHR, ss.device, ss.swapchain, scCntPtr, 0 as i64);
+  callPtr(ss.vkGetSwapchainImagesKHR, ss.device, ss.swapchain, scCntPtr, 0i64);
   let cnt: i32 = load<i32>(scCntPtr);
   if (cnt > 16) cnt = 16;
   ss.swapImgCount = cnt;
@@ -1154,19 +1154,19 @@ fn recreateSwapchain(ssPtr: usize): bool {
     store<i32>(fbInfo + 52, ss.height);
     store<i32>(fbInfo + 56, 1);
     let outFb: usize = allocZero(8);
-    callPtr(ss.vkCreateFramebuffer, ss.device, fbInfo, 0 as i64, outFb);
+    callPtr(ss.vkCreateFramebuffer, ss.device, fbInfo, 0i64, outFb);
     store<i64>(ss.swapFbs + ((i * 8) as usize), load<i64>(outFb));
   }
 
-  if (ss.imageAvailSem != (0 as i64)) callPtr(ss.vkDestroySemaphore, ss.device, ss.imageAvailSem, 0 as i64);
-  if (ss.renderFinSem != (0 as i64)) callPtr(ss.vkDestroySemaphore, ss.device, ss.renderFinSem, 0 as i64);
+  if (ss.imageAvailSem != (0i64)) callPtr(ss.vkDestroySemaphore, ss.device, ss.imageAvailSem, 0i64);
+  if (ss.renderFinSem != (0i64)) callPtr(ss.vkDestroySemaphore, ss.device, ss.renderFinSem, 0i64);
   let semInfo: usize = allocZero(24);
   store<i32>(semInfo + 0, 9);
   let outSem: usize = allocZero(8);
-  callPtr(ss.vkCreateSemaphore, ss.device, semInfo, 0 as i64, outSem);
+  callPtr(ss.vkCreateSemaphore, ss.device, semInfo, 0i64, outSem);
   ss.imageAvailSem = load<i64>(outSem);
-  store<i64>(outSem, 0 as i64);
-  callPtr(ss.vkCreateSemaphore, ss.device, semInfo, 0 as i64, outSem);
+  store<i64>(outSem, 0i64);
+  callPtr(ss.vkCreateSemaphore, ss.device, semInfo, 0i64, outSem);
   ss.renderFinSem = load<i64>(outSem);
 
   return true;
@@ -1174,12 +1174,12 @@ fn recreateSwapchain(ssPtr: usize): bool {
 
 // --- Entry Point ---
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(256);
 
   let dlopenFn: i64 = load<i64>(GOT_DLOPEN_ADDR);
   let dlsymFn: i64 = load<i64>(GOT_DLSYM_ADDR);
-  if (dlopenFn == (0 as i64) || dlsymFn == (0 as i64)) {
+  if (dlopenFn == (0i64) || dlsymFn == (0i64)) {
     printSkip("dynamic linker GOT not initialized" as usize);
     return 0;
   }
@@ -1202,7 +1202,7 @@ export fn main(): i32 {
   while (ai < argc) {
     let arg: usize = allocZero(512);
     let al: i32 = host_arg_get(ai, arg, 511);
-    store<u8>(arg + (al as usize), 0 as u8);
+    store<u8>(arg + (al as usize), 0u8);
     if (cstrEq(arg, "--probe-wsi" as usize)) {
       doProbeWsi = true;
     } else if (cstrEq(arg, "--window" as usize)) {
@@ -1219,7 +1219,7 @@ export fn main(): i32 {
       ai += 1;
       cmdbufPath = allocZero(512);
       let cl: i32 = host_arg_get(ai, cmdbufPath, 511);
-      store<u8>(cmdbufPath + (cl as usize), 0 as u8);
+      store<u8>(cmdbufPath + (cl as usize), 0u8);
     } else if (cstrEq(arg, "--width" as usize) && ai + 1 < argc) {
       ai += 1;
       let wb: usize = allocZero(64);
@@ -1236,7 +1236,7 @@ export fn main(): i32 {
       ai += 1;
       outPpmPath = allocZero(512);
       let ol: i32 = host_arg_get(ai, outPpmPath, 511);
-      store<u8>(outPpmPath + (ol as usize), 0 as u8);
+      store<u8>(outPpmPath + (ol as usize), 0u8);
     } else if (load<u8>(arg) != 45) {
       if (vertPath == 0) vertPath = arg;
       else if (fragPath == 0) fragPath = arg;
@@ -1285,27 +1285,27 @@ export fn main(): i32 {
   }
 
   // XCB window setup if --window is requested
-  let xcbConn: i64 = 0 as i64;
+  let xcbConn: i64 = 0i64;
   let xcbWin: i32 = 0;
   let wmDeleteAtom: i32 = 0;
-  let xcb_poll_for_event: i64 = 0 as i64;
-  let xcb_disconnect: i64 = 0 as i64;
-  let freeFn: i64 = 0 as i64;
+  let xcb_poll_for_event: i64 = 0i64;
+  let xcb_disconnect: i64 = 0i64;
+  let freeFn: i64 = 0i64;
 
   if (windowMode) {
     let libc: i64 = callPtr(dlopenFn, "libc.so.6" as usize, 1);
-    let getenvFn: i64 = 0 as i64;
-    if (libc != (0 as i64)) {
+    let getenvFn: i64 = 0i64;
+    if (libc != (0i64)) {
       getenvFn = callPtr(dlsymFn, libc, "getenv" as usize);
       freeFn = callPtr(dlsymFn, libc, "free" as usize);
     }
-    let disp: i64 = getenvFn != (0 as i64) ? callPtr(getenvFn, "DISPLAY" as usize) : (0 as i64);
-    if (disp == (0 as i64) || load<u8>(disp as usize) == 0) {
+    let disp: i64 = callPtr(getenvFn, "DISPLAY" as usize) if getenvFn != (0i64) else (0i64);
+    if (disp == (0i64) || load<u8>(disp as usize) == 0) {
       printWinErr();
       return 1;
     }
     let xcbLib: i64 = callPtr(dlopenFn, "libxcb.so.1" as usize, 1);
-    if (xcbLib == (0 as i64)) {
+    if (xcbLib == (0i64)) {
       printWinErr();
       return 1;
     }
@@ -1323,25 +1323,25 @@ export fn main(): i32 {
     let xcb_intern_atom_reply: i64 = callPtr(dlsymFn, xcbLib, "xcb_intern_atom_reply" as usize);
     let xcb_change_property: i64 = callPtr(dlsymFn, xcbLib, "xcb_change_property" as usize);
 
-    if (xcb_connect == (0 as i64) || xcb_connection_has_error == (0 as i64) ||
-        xcb_get_setup == (0 as i64) || xcb_setup_roots_iterator == (0 as i64) ||
-        xcb_generate_id == (0 as i64) || xcb_create_window == (0 as i64) ||
-        xcb_map_window == (0 as i64) || xcb_flush == (0 as i64) ||
-        xcb_poll_for_event == (0 as i64) || xcb_disconnect == (0 as i64)) {
+    if (xcb_connect == (0i64) || xcb_connection_has_error == (0i64) ||
+        xcb_get_setup == (0i64) || xcb_setup_roots_iterator == (0i64) ||
+        xcb_generate_id == (0i64) || xcb_create_window == (0i64) ||
+        xcb_map_window == (0i64) || xcb_flush == (0i64) ||
+        xcb_poll_for_event == (0i64) || xcb_disconnect == (0i64)) {
       printWinErr();
       return 1;
     }
 
-    xcbConn = callPtr(xcb_connect, disp, 0 as i64);
-    if (xcbConn == (0 as i64) || (callPtr(xcb_connection_has_error, xcbConn) as i32) != 0) {
-      if (xcbConn != (0 as i64)) callPtr(xcb_disconnect, xcbConn);
+    xcbConn = callPtr(xcb_connect, disp, 0i64);
+    if (xcbConn == (0i64) || (callPtr(xcb_connection_has_error, xcbConn) as i32) != 0) {
+      if (xcbConn != (0i64)) callPtr(xcb_disconnect, xcbConn);
       printWinErr();
       return 1;
     }
 
     let setup: i64 = callPtr(xcb_get_setup, xcbConn);
-    let scr: i64 = setup != (0 as i64) ? callPtr(xcb_setup_roots_iterator, setup) : (0 as i64);
-    if (scr == (0 as i64)) {
+    let scr: i64 = callPtr(xcb_setup_roots_iterator, setup) if setup != (0i64) else (0i64);
+    if (scr == (0i64)) {
       callPtr(xcb_disconnect, xcbConn);
       printWinErr();
       return 1;
@@ -1350,28 +1350,28 @@ export fn main(): i32 {
     xcbWin = callPtr(xcb_generate_id, xcbConn) as i32;
     let cwMask: i32 = 2 | 2048; // XCB_CW_BACK_PIXEL | XCB_CW_EVENT_MASK
     let cwVals: usize = allocZero(8);
-    store<i32>(cwVals + 0, load<i32>((scr + (12 as i64)) as usize)); // black_pixel
+    store<i32>(cwVals + 0, load<i32>((scr + (12i64)) as usize)); // black_pixel
     store<i32>(cwVals + 4, 0x00000001 | 0x00000002 | 0x00008000 | 0x00020000);
     let rootWin: i32 = load<i32>(scr as usize);
-    let rootVisual: i32 = load<i32>((scr + (32 as i64)) as usize);
+    let rootVisual: i32 = load<i32>((scr + (32i64)) as usize);
     callPtr(xcb_create_window, xcbConn, 0, xcbWin, rootWin, 0, 0,
             width, height, 0, 1, rootVisual, cwMask, cwVals);
 
-    if (xcb_intern_atom != (0 as i64) && xcb_intern_atom_reply != (0 as i64) && xcb_change_property != (0 as i64)) {
+    if (xcb_intern_atom != (0i64) && xcb_intern_atom_reply != (0i64) && xcb_change_property != (0i64)) {
       let cProt: i64 = callPtr(xcb_intern_atom, xcbConn, 1, 12, "WM_PROTOCOLS" as usize);
       let cDel: i64 = callPtr(xcb_intern_atom, xcbConn, 0, 16, "WM_DELETE_WINDOW" as usize);
-      let rProt: i64 = callPtr(xcb_intern_atom_reply, xcbConn, cProt, 0 as i64);
-      let rDel: i64 = callPtr(xcb_intern_atom_reply, xcbConn, cDel, 0 as i64);
-      if (rProt != (0 as i64) && rDel != (0 as i64)) {
-        wmDeleteAtom = load<i32>((rDel + (8 as i64)) as usize);
-        let protAtom: i32 = load<i32>((rProt + (8 as i64)) as usize);
+      let rProt: i64 = callPtr(xcb_intern_atom_reply, xcbConn, cProt, 0i64);
+      let rDel: i64 = callPtr(xcb_intern_atom_reply, xcbConn, cDel, 0i64);
+      if (rProt != (0i64) && rDel != (0i64)) {
+        wmDeleteAtom = load<i32>((rDel + (8i64)) as usize);
+        let protAtom: i32 = load<i32>((rProt + (8i64)) as usize);
         let atomBox: usize = allocZero(4);
         store<i32>(atomBox, wmDeleteAtom);
         callPtr(xcb_change_property, xcbConn, 0, xcbWin, protAtom, 4, 32, 1, atomBox);
       }
-      if (freeFn != (0 as i64)) {
-        if (rProt != (0 as i64)) callPtr(freeFn, rProt);
-        if (rDel != (0 as i64)) callPtr(freeFn, rDel);
+      if (freeFn != (0i64)) {
+        if (rProt != (0i64)) callPtr(freeFn, rProt);
+        if (rDel != (0i64)) callPtr(freeFn, rDel);
       }
     }
 
@@ -1380,20 +1380,20 @@ export fn main(): i32 {
   }
 
   let lib: i64 = callPtr(dlopenFn, "libvulkan.so.1" as usize, 2);
-  if (lib == (0 as i64)) {
-    if (xcbConn != (0 as i64) && xcb_disconnect != (0 as i64)) callPtr(xcb_disconnect, xcbConn);
+  if (lib == (0i64)) {
+    if (xcbConn != (0i64) && xcb_disconnect != (0i64)) callPtr(xcb_disconnect, xcbConn);
     printSkip("libvulkan.so.1 not available" as usize);
     return 0;
   }
   let vkGetInstanceProcAddr: i64 = callPtr(dlsymFn, lib, "vkGetInstanceProcAddr" as usize);
-  if (vkGetInstanceProcAddr == (0 as i64)) {
-    if (xcbConn != (0 as i64) && xcb_disconnect != (0 as i64)) callPtr(xcb_disconnect, xcbConn);
+  if (vkGetInstanceProcAddr == (0i64)) {
+    if (xcbConn != (0i64) && xcb_disconnect != (0i64)) callPtr(xcb_disconnect, xcbConn);
     printSkip("vkGetInstanceProcAddr not found" as usize);
     return 0;
   }
-  let vkCreateInstance: i64 = callPtr(vkGetInstanceProcAddr, 0 as i64, "vkCreateInstance" as usize);
-  if (vkCreateInstance == (0 as i64)) {
-    if (xcbConn != (0 as i64) && xcb_disconnect != (0 as i64)) callPtr(xcb_disconnect, xcbConn);
+  let vkCreateInstance: i64 = callPtr(vkGetInstanceProcAddr, 0i64, "vkCreateInstance" as usize);
+  if (vkCreateInstance == (0i64)) {
+    if (xcbConn != (0i64) && xcb_disconnect != (0i64)) callPtr(xcb_disconnect, xcbConn);
     printSkip("vkCreateInstance not found" as usize);
     return 0;
   }
@@ -1419,8 +1419,8 @@ export fn main(): i32 {
   }
 
   let outInst: usize = allocZero(8);
-  if ((callPtr(vkCreateInstance, instInfo, 0 as i64, outInst) as i32) != 0) {
-    if (xcbConn != (0 as i64) && xcb_disconnect != (0 as i64)) callPtr(xcb_disconnect, xcbConn);
+  if ((callPtr(vkCreateInstance, instInfo, 0i64, outInst) as i32) != 0) {
+    if (xcbConn != (0i64) && xcb_disconnect != (0i64)) callPtr(xcb_disconnect, xcbConn);
     if (displayMode) {
       printDispErr();
       return 1;
@@ -1429,8 +1429,8 @@ export fn main(): i32 {
     return 0;
   }
   let instance: i64 = load<i64>(outInst);
-  if (instance == (0 as i64)) {
-    if (xcbConn != (0 as i64) && xcb_disconnect != (0 as i64)) callPtr(xcb_disconnect, xcbConn);
+  if (instance == (0i64)) {
+    if (xcbConn != (0i64) && xcb_disconnect != (0i64)) callPtr(xcb_disconnect, xcbConn);
     if (displayMode) {
       printDispErr();
       return 1;
@@ -1457,13 +1457,13 @@ export fn main(): i32 {
   let vkGetDisplayModePropertiesKHR: i64 = callPtr(vkGetInstanceProcAddr, instance, "vkGetDisplayModePropertiesKHR" as usize);
   let vkCreateDisplayPlaneSurfaceKHR: i64 = callPtr(vkGetInstanceProcAddr, instance, "vkCreateDisplayPlaneSurfaceKHR" as usize);
 
-  let surface: i64 = 0 as i64;
+  let surface: i64 = 0i64;
   if (windowMode) {
-    if (vkCreateXcbSurfaceKHR == (0 as i64) || vkDestroySurfaceKHR == (0 as i64) ||
-        vkGetPhysicalDeviceSurfaceSupportKHR == (0 as i64) || vkGetPhysicalDeviceSurfaceCapabilitiesKHR == (0 as i64) ||
-        vkGetPhysicalDeviceSurfaceFormatsKHR == (0 as i64) || vkGetPhysicalDeviceSurfacePresentModesKHR == (0 as i64)) {
-      callPtr(vkDestroyInstance, instance, 0 as i64);
-      if (xcbConn != (0 as i64) && xcb_disconnect != (0 as i64)) callPtr(xcb_disconnect, xcbConn);
+    if (vkCreateXcbSurfaceKHR == (0i64) || vkDestroySurfaceKHR == (0i64) ||
+        vkGetPhysicalDeviceSurfaceSupportKHR == (0i64) || vkGetPhysicalDeviceSurfaceCapabilitiesKHR == (0i64) ||
+        vkGetPhysicalDeviceSurfaceFormatsKHR == (0i64) || vkGetPhysicalDeviceSurfacePresentModesKHR == (0i64)) {
+      callPtr(vkDestroyInstance, instance, 0i64);
+      if (xcbConn != (0i64) && xcb_disconnect != (0i64)) callPtr(xcb_disconnect, xcbConn);
       printSkip("VK_KHR_xcb_surface functions missing" as usize);
       return 0;
     }
@@ -1472,36 +1472,36 @@ export fn main(): i32 {
     store<i64>(sInfo + 24, xcbConn);
     store<i32>(sInfo + 32, xcbWin);
     let outSurf: usize = allocZero(8);
-    if ((callPtr(vkCreateXcbSurfaceKHR, instance, sInfo, 0 as i64, outSurf) as i32) != 0 || load<i64>(outSurf) == (0 as i64)) {
-      callPtr(vkDestroyInstance, instance, 0 as i64);
-      if (xcbConn != (0 as i64) && xcb_disconnect != (0 as i64)) callPtr(xcb_disconnect, xcbConn);
+    if ((callPtr(vkCreateXcbSurfaceKHR, instance, sInfo, 0i64, outSurf) as i32) != 0 || load<i64>(outSurf) == (0i64)) {
+      callPtr(vkDestroyInstance, instance, 0i64);
+      if (xcbConn != (0i64) && xcb_disconnect != (0i64)) callPtr(xcb_disconnect, xcbConn);
       printSkip("vkCreateXcbSurfaceKHR failed" as usize);
       return 0;
     }
     surface = load<i64>(outSurf);
   } else if (displayMode) {
-    if (vkGetPhysicalDeviceDisplayPropertiesKHR == (0 as i64) ||
-        vkGetPhysicalDeviceDisplayPlanePropertiesKHR == (0 as i64) ||
-        vkGetDisplayModePropertiesKHR == (0 as i64) ||
-        vkCreateDisplayPlaneSurfaceKHR == (0 as i64) ||
-        vkDestroySurfaceKHR == (0 as i64) ||
-        vkGetPhysicalDeviceSurfaceSupportKHR == (0 as i64) ||
-        vkGetPhysicalDeviceSurfaceCapabilitiesKHR == (0 as i64) ||
-        vkGetPhysicalDeviceSurfaceFormatsKHR == (0 as i64) ||
-        vkGetPhysicalDeviceSurfacePresentModesKHR == (0 as i64)) {
-      callPtr(vkDestroyInstance, instance, 0 as i64);
+    if (vkGetPhysicalDeviceDisplayPropertiesKHR == (0i64) ||
+        vkGetPhysicalDeviceDisplayPlanePropertiesKHR == (0i64) ||
+        vkGetDisplayModePropertiesKHR == (0i64) ||
+        vkCreateDisplayPlaneSurfaceKHR == (0i64) ||
+        vkDestroySurfaceKHR == (0i64) ||
+        vkGetPhysicalDeviceSurfaceSupportKHR == (0i64) ||
+        vkGetPhysicalDeviceSurfaceCapabilitiesKHR == (0i64) ||
+        vkGetPhysicalDeviceSurfaceFormatsKHR == (0i64) ||
+        vkGetPhysicalDeviceSurfacePresentModesKHR == (0i64)) {
+      callPtr(vkDestroyInstance, instance, 0i64);
       printDispErr();
       return 1;
     }
   }
 
   let devCountPtr: usize = allocZero(4);
-  callPtr(vkEnumeratePhysicalDevices, instance, devCountPtr, 0 as i64);
+  callPtr(vkEnumeratePhysicalDevices, instance, devCountPtr, 0i64);
   let devCount: i32 = load<i32>(devCountPtr);
   if (devCount <= 0) {
-    if (surface != (0 as i64) && vkDestroySurfaceKHR != (0 as i64)) callPtr(vkDestroySurfaceKHR, instance, surface, 0 as i64);
-    callPtr(vkDestroyInstance, instance, 0 as i64);
-    if (xcbConn != (0 as i64) && xcb_disconnect != (0 as i64)) callPtr(xcb_disconnect, xcbConn);
+    if (surface != (0i64) && vkDestroySurfaceKHR != (0i64)) callPtr(vkDestroySurfaceKHR, instance, surface, 0i64);
+    callPtr(vkDestroyInstance, instance, 0i64);
+    if (xcbConn != (0i64) && xcb_disconnect != (0i64)) callPtr(xcb_disconnect, xcbConn);
     if (displayMode) {
       printDispErr();
       return 1;
@@ -1514,7 +1514,7 @@ export fn main(): i32 {
   let devs: usize = allocZero(16 * 8);
   callPtr(vkEnumeratePhysicalDevices, instance, devCountPtr, devs);
 
-  let chosen: i64 = 0 as i64;
+  let chosen: i64 = 0i64;
   let chosenProps: usize = allocZero(2560);
   let chosenQF: i32 = 0;
   let bestScore: i32 = -1;
@@ -1525,7 +1525,7 @@ export fn main(): i32 {
   let dispCntPtr: usize = allocZero(4);
   let planeCntPtr: usize = allocZero(4);
   let modeCntPtr: usize = allocZero(4);
-  let chosenDispMode: i64 = 0 as i64;
+  let chosenDispMode: i64 = 0i64;
   let chosenModeW: i32 = 0;
   let chosenModeH: i32 = 0;
 
@@ -1534,7 +1534,7 @@ export fn main(): i32 {
     zeroMem(tmpProps, 2560);
     callPtr(vkGetPhysicalDeviceProperties, pd, tmpProps);
     store<i32>(qfCountPtr, 0);
-    callPtr(vkGetPhysicalDeviceQueueFamilyProperties, pd, qfCountPtr, 0 as i64);
+    callPtr(vkGetPhysicalDeviceQueueFamilyProperties, pd, qfCountPtr, 0i64);
     let qfCount: i32 = load<i32>(qfCountPtr);
     if (qfCount <= 0 || qfCount > 32) continue;
     callPtr(vkGetPhysicalDeviceQueueFamilyProperties, pd, qfCountPtr, qfs);
@@ -1555,12 +1555,12 @@ export fn main(): i32 {
     }
     if (gfxIdx < 0) continue;
 
-    let candDispMode: i64 = 0 as i64;
+    let candDispMode: i64 = 0i64;
     let candModeW: i32 = 0;
     let candModeH: i32 = 0;
     if (displayMode) {
       store<i32>(dispCntPtr, 0);
-      if ((callPtr(vkGetPhysicalDeviceDisplayPropertiesKHR, pd, dispCntPtr, 0 as i64) as i32) != 0) continue;
+      if ((callPtr(vkGetPhysicalDeviceDisplayPropertiesKHR, pd, dispCntPtr, 0i64) as i32) != 0) continue;
       let dCnt: i32 = load<i32>(dispCntPtr);
       if (dCnt <= 0) continue;
       if (dCnt > 16) dCnt = 16;
@@ -1572,14 +1572,14 @@ export fn main(): i32 {
       if (dCnt <= 0) continue;
 
       store<i32>(planeCntPtr, 0);
-      if ((callPtr(vkGetPhysicalDeviceDisplayPlanePropertiesKHR, pd, planeCntPtr, 0 as i64) as i32) != 0) continue;
+      if ((callPtr(vkGetPhysicalDeviceDisplayPlanePropertiesKHR, pd, planeCntPtr, 0i64) as i32) != 0) continue;
       if (load<i32>(planeCntPtr) <= 0) continue;
 
       for (let d: i32 = 0; d < dCnt; d += 1) {
         let dispHandle: i64 = load<i64>(dProps + ((d * 48) as usize));
-        if (dispHandle == (0 as i64)) continue;
+        if (dispHandle == (0i64)) continue;
         store<i32>(modeCntPtr, 0);
-        if ((callPtr(vkGetDisplayModePropertiesKHR, pd, dispHandle, modeCntPtr, 0 as i64) as i32) != 0) continue;
+        if ((callPtr(vkGetDisplayModePropertiesKHR, pd, dispHandle, modeCntPtr, 0i64) as i32) != 0) continue;
         let mCnt: i32 = load<i32>(modeCntPtr);
         if (mCnt <= 0) continue;
         if (mCnt > 64) mCnt = 64;
@@ -1590,14 +1590,14 @@ export fn main(): i32 {
         let dm: i64 = load<i64>(mProps + 0);
         let mw: i32 = load<i32>(mProps + 8);
         let mh: i32 = load<i32>(mProps + 12);
-        if (dm != (0 as i64) && mw > 0 && mh > 0) {
+        if (dm != (0i64) && mw > 0 && mh > 0) {
           candDispMode = dm;
           candModeW = mw;
           candModeH = mh;
           break;
         }
       }
-      if (candDispMode == (0 as i64)) continue;
+      if (candDispMode == (0i64)) continue;
     }
 
     let dType: i32 = load<i32>(tmpProps + 16);
@@ -1618,10 +1618,10 @@ export fn main(): i32 {
     }
   }
 
-  if (chosen == (0 as i64)) {
-    if (surface != (0 as i64) && vkDestroySurfaceKHR != (0 as i64)) callPtr(vkDestroySurfaceKHR, instance, surface, 0 as i64);
-    callPtr(vkDestroyInstance, instance, 0 as i64);
-    if (xcbConn != (0 as i64) && xcb_disconnect != (0 as i64)) callPtr(xcb_disconnect, xcbConn);
+  if (chosen == (0i64)) {
+    if (surface != (0i64) && vkDestroySurfaceKHR != (0i64)) callPtr(vkDestroySurfaceKHR, instance, surface, 0i64);
+    callPtr(vkDestroyInstance, instance, 0i64);
+    if (xcbConn != (0i64) && xcb_disconnect != (0i64)) callPtr(xcb_disconnect, xcbConn);
     if (displayMode) {
       printDispErr();
       return 1;
@@ -1637,20 +1637,20 @@ export fn main(): i32 {
     store<i32>(dInfo + 32, 0); // planeIndex
     store<i32>(dInfo + 36, 0); // planeStackIndex
     store<i32>(dInfo + 40, 1); // VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
-    store<f32>(dInfo + 44, 1.0 as f32); // globalAlpha
+    store<f32>(dInfo + 44, 1.0f32); // globalAlpha
     store<i32>(dInfo + 48, 1); // VK_DISPLAY_PLANE_ALPHA_OPAQUE_BIT_KHR
     store<i32>(dInfo + 52, chosenModeW);
     store<i32>(dInfo + 56, chosenModeH);
     let outSurf: usize = allocZero(8);
-    if ((callPtr(vkCreateDisplayPlaneSurfaceKHR, instance, dInfo, 0 as i64, outSurf) as i32) != 0 || load<i64>(outSurf) == (0 as i64)) {
-      callPtr(vkDestroyInstance, instance, 0 as i64);
+    if ((callPtr(vkCreateDisplayPlaneSurfaceKHR, instance, dInfo, 0i64, outSurf) as i32) != 0 || load<i64>(outSurf) == (0i64)) {
+      callPtr(vkDestroyInstance, instance, 0i64);
       printDispErr();
       return 1;
     }
     surface = load<i64>(outSurf);
 
     store<i32>(qfCountPtr, 0);
-    callPtr(vkGetPhysicalDeviceQueueFamilyProperties, chosen, qfCountPtr, 0 as i64);
+    callPtr(vkGetPhysicalDeviceQueueFamilyProperties, chosen, qfCountPtr, 0i64);
     let cQfCount: i32 = load<i32>(qfCountPtr);
     if (cQfCount > 32) cQfCount = 32;
     callPtr(vkGetPhysicalDeviceQueueFamilyProperties, chosen, qfCountPtr, qfs);
@@ -1666,8 +1666,8 @@ export fn main(): i32 {
       }
     }
     if (suppQF < 0) {
-      if (surface != (0 as i64) && vkDestroySurfaceKHR != (0 as i64)) callPtr(vkDestroySurfaceKHR, instance, surface, 0 as i64);
-      callPtr(vkDestroyInstance, instance, 0 as i64);
+      if (surface != (0i64) && vkDestroySurfaceKHR != (0i64)) callPtr(vkDestroySurfaceKHR, instance, surface, 0i64);
+      callPtr(vkDestroyInstance, instance, 0i64);
       printDispErr();
       return 1;
     }
@@ -1677,7 +1677,7 @@ export fn main(): i32 {
   }
 
   let qPrio: usize = allocZero(4);
-  store<f32>(qPrio, 1.0 as f32);
+  store<f32>(qPrio, 1.0f32);
   let qInfo: usize = allocZero(40);
   store<i32>(qInfo, 2);
   store<i32>(qInfo + 20, chosenQF);
@@ -1696,10 +1696,10 @@ export fn main(): i32 {
   }
 
   let outDev: usize = allocZero(8);
-  if ((callPtr(vkCreateDevice, chosen, devInfo, 0 as i64, outDev) as i32) != 0) {
-    if (surface != (0 as i64) && vkDestroySurfaceKHR != (0 as i64)) callPtr(vkDestroySurfaceKHR, instance, surface, 0 as i64);
-    callPtr(vkDestroyInstance, instance, 0 as i64);
-    if (xcbConn != (0 as i64) && xcb_disconnect != (0 as i64)) callPtr(xcb_disconnect, xcbConn);
+  if ((callPtr(vkCreateDevice, chosen, devInfo, 0i64, outDev) as i32) != 0) {
+    if (surface != (0i64) && vkDestroySurfaceKHR != (0i64)) callPtr(vkDestroySurfaceKHR, instance, surface, 0i64);
+    callPtr(vkDestroyInstance, instance, 0i64);
+    if (xcbConn != (0i64) && xcb_disconnect != (0i64)) callPtr(xcb_disconnect, xcbConn);
     printSkip("vkCreateDevice failed" as usize);
     return 0;
   }
@@ -1777,16 +1777,16 @@ export fn main(): i32 {
 
   // Swapchain (presentMode) or offscreen color image (R8G8B8A8_UNORM = 37)
   let colorFormat: i32 = 37;
-  let colorImg: i64 = 0 as i64;
-  let colorMem: i64 = 0 as i64;
-  let colorView: i64 = 0 as i64;
-  let swapchain: i64 = 0 as i64;
+  let colorImg: i64 = 0i64;
+  let colorMem: i64 = 0i64;
+  let colorView: i64 = 0i64;
+  let swapchain: i64 = 0i64;
   let swapImgCount: i32 = 0;
   let swapImgs: usize = allocZero(16 * 8);
   let swapViews: usize = allocZero(16 * 8);
   let swapFbs: usize = allocZero(16 * 8);
-  let imageAvailSem: i64 = 0 as i64;
-  let renderFinSem: i64 = 0 as i64;
+  let imageAvailSem: i64 = 0i64;
+  let renderFinSem: i64 = 0i64;
   let surfCaps: usize = allocZero(56);
   let chosenFmt: i32 = 44; // B8G8R8A8_UNORM
   let chosenCS: i32 = 0;
@@ -1796,10 +1796,10 @@ export fn main(): i32 {
 
   if (presentMode) {
     if ((callPtr(vkGetPhysicalDeviceSurfaceCapabilitiesKHR, chosen, surface, surfCaps) as i32) != 0) {
-      callPtr(vkDestroyDevice, device, 0 as i64);
-      if (surface != (0 as i64) && vkDestroySurfaceKHR != (0 as i64)) callPtr(vkDestroySurfaceKHR, instance, surface, 0 as i64);
-      callPtr(vkDestroyInstance, instance, 0 as i64);
-      if (xcbConn != (0 as i64) && xcb_disconnect != (0 as i64)) callPtr(xcb_disconnect, xcbConn);
+      callPtr(vkDestroyDevice, device, 0i64);
+      if (surface != (0i64) && vkDestroySurfaceKHR != (0i64)) callPtr(vkDestroySurfaceKHR, instance, surface, 0i64);
+      callPtr(vkDestroyInstance, instance, 0i64);
+      if (xcbConn != (0i64) && xcb_disconnect != (0i64)) callPtr(xcb_disconnect, xcbConn);
       printSkip("vkGetPhysicalDeviceSurfaceCapabilitiesKHR failed" as usize);
       return 0;
     }
@@ -1820,7 +1820,7 @@ export fn main(): i32 {
     }
 
     let fmtCountPtr: usize = allocZero(4);
-    callPtr(vkGetPhysicalDeviceSurfaceFormatsKHR, chosen, surface, fmtCountPtr, 0 as i64);
+    callPtr(vkGetPhysicalDeviceSurfaceFormatsKHR, chosen, surface, fmtCountPtr, 0i64);
     let fmtCount: i32 = load<i32>(fmtCountPtr);
     if (fmtCount > 32) fmtCount = 32;
     store<i32>(fmtCountPtr, fmtCount);
@@ -1844,7 +1844,7 @@ export fn main(): i32 {
     colorFormat = chosenFmt;
 
     let pmCountPtr: usize = allocZero(4);
-    callPtr(vkGetPhysicalDeviceSurfacePresentModesKHR, chosen, surface, pmCountPtr, 0 as i64);
+    callPtr(vkGetPhysicalDeviceSurfacePresentModesKHR, chosen, surface, pmCountPtr, 0i64);
     let pmCount: i32 = load<i32>(pmCountPtr);
     if (pmCount > 16) pmCount = 16;
     store<i32>(pmCountPtr, pmCount);
@@ -1882,24 +1882,24 @@ export fn main(): i32 {
     store<i32>(scInfo + 52, 1);
     store<i32>(scInfo + 56, 0x10); // COLOR_ATTACHMENT_BIT
     store<i32>(scInfo + 60, 0);
-    store<i32>(scInfo + 80, curTrans != 0 ? curTrans : 0x01);
+    store<i32>(scInfo + 80, curTrans if curTrans != 0 else 0x01);
     store<i32>(scInfo + 84, compAlpha);
     store<i32>(scInfo + 88, chosenPM);
     store<i32>(scInfo + 92, 1);
 
     let outSc: usize = allocZero(8);
-    if ((callPtr(vkCreateSwapchainKHR, device, scInfo, 0 as i64, outSc) as i32) != 0 || load<i64>(outSc) == (0 as i64)) {
-      callPtr(vkDestroyDevice, device, 0 as i64);
-      if (surface != (0 as i64) && vkDestroySurfaceKHR != (0 as i64)) callPtr(vkDestroySurfaceKHR, instance, surface, 0 as i64);
-      callPtr(vkDestroyInstance, instance, 0 as i64);
-      if (xcbConn != (0 as i64) && xcb_disconnect != (0 as i64)) callPtr(xcb_disconnect, xcbConn);
+    if ((callPtr(vkCreateSwapchainKHR, device, scInfo, 0i64, outSc) as i32) != 0 || load<i64>(outSc) == (0i64)) {
+      callPtr(vkDestroyDevice, device, 0i64);
+      if (surface != (0i64) && vkDestroySurfaceKHR != (0i64)) callPtr(vkDestroySurfaceKHR, instance, surface, 0i64);
+      callPtr(vkDestroyInstance, instance, 0i64);
+      if (xcbConn != (0i64) && xcb_disconnect != (0i64)) callPtr(xcb_disconnect, xcbConn);
       printSkip("vkCreateSwapchainKHR failed" as usize);
       return 0;
     }
     swapchain = load<i64>(outSc);
 
     let scCntPtr: usize = allocZero(4);
-    callPtr(vkGetSwapchainImagesKHR, device, swapchain, scCntPtr, 0 as i64);
+    callPtr(vkGetSwapchainImagesKHR, device, swapchain, scCntPtr, 0i64);
     swapImgCount = load<i32>(scCntPtr);
     if (swapImgCount > 16) swapImgCount = 16;
     store<i32>(scCntPtr, swapImgCount);
@@ -1913,10 +1913,10 @@ export fn main(): i32 {
     let semInfo: usize = allocZero(24);
     store<i32>(semInfo + 0, 9);
     let outSem: usize = allocZero(8);
-    callPtr(vkCreateSemaphore, device, semInfo, 0 as i64, outSem);
+    callPtr(vkCreateSemaphore, device, semInfo, 0i64, outSem);
     imageAvailSem = load<i64>(outSem);
-    store<i64>(outSem, 0 as i64);
-    callPtr(vkCreateSemaphore, device, semInfo, 0 as i64, outSem);
+    store<i64>(outSem, 0i64);
+    callPtr(vkCreateSemaphore, device, semInfo, 0i64, outSem);
     renderFinSem = load<i64>(outSem);
   } else {
     colorImg = vkCreateTexImage2D(device, vkCreateImage, width, height, colorFormat, 0x10 | 0x01);
@@ -1937,7 +1937,7 @@ export fn main(): i32 {
   store<i32>(atts + 20, 2);
   store<i32>(atts + 24, 2);
   store<i32>(atts + 28, 0);
-  store<i32>(atts + 32, presentMode ? 1000001002 : 2); // PRESENT_SRC_KHR : COLOR_ATTACHMENT_OPTIMAL
+  store<i32>(atts + 32, 1000001002 if presentMode else 2); // PRESENT_SRC_KHR : COLOR_ATTACHMENT_OPTIMAL
 
   store<i32>(atts + 40, 126);
   store<i32>(atts + 44, 1);
@@ -1974,10 +1974,10 @@ export fn main(): i32 {
   store<i32>(rpInfo + 48, 1);
   store<i64>(rpInfo + 56, dep as i64);
   let outRp: usize = allocZero(8);
-  callPtr(vkCreateRenderPass, device, rpInfo, 0 as i64, outRp);
+  callPtr(vkCreateRenderPass, device, rpInfo, 0i64, outRp);
   let renderPass: i64 = load<i64>(outRp);
 
-  let framebuffer: i64 = 0 as i64;
+  let framebuffer: i64 = 0i64;
   if (presentMode) {
     for (let i: i32 = 0; i < swapImgCount; i += 1) {
       let fbViews: usize = allocZero(16);
@@ -1992,7 +1992,7 @@ export fn main(): i32 {
       store<i32>(fbInfo + 52, height);
       store<i32>(fbInfo + 56, 1);
       let outFb: usize = allocZero(8);
-      callPtr(vkCreateFramebuffer, device, fbInfo, 0 as i64, outFb);
+      callPtr(vkCreateFramebuffer, device, fbInfo, 0i64, outFb);
       store<i64>(swapFbs + ((i * 8) as usize), load<i64>(outFb));
     }
   } else {
@@ -2008,7 +2008,7 @@ export fn main(): i32 {
     store<i32>(fbInfo + 52, height);
     store<i32>(fbInfo + 56, 1);
     let outFb: usize = allocZero(8);
-    callPtr(vkCreateFramebuffer, device, fbInfo, 0 as i64, outFb);
+    callPtr(vkCreateFramebuffer, device, fbInfo, 0i64, outFb);
     framebuffer = load<i64>(outFb);
   }
 
@@ -2018,7 +2018,7 @@ export fn main(): i32 {
   store<i64>(vsmInfo + 24, vertSize as i64);
   store<i64>(vsmInfo + 32, vertBuf as i64);
   let outVsm: usize = allocZero(8);
-  if ((callPtr(vkCreateShaderModule, device, vsmInfo, 0 as i64, outVsm) as i32) != 0) {
+  if ((callPtr(vkCreateShaderModule, device, vsmInfo, 0i64, outVsm) as i32) != 0) {
     printSkip("vkCreateShaderModule(vert) failed" as usize);
     return 0;
   }
@@ -2029,7 +2029,7 @@ export fn main(): i32 {
   store<i64>(fsmInfo + 24, fragSize as i64);
   store<i64>(fsmInfo + 32, fragBuf as i64);
   let outFsm: usize = allocZero(8);
-  if ((callPtr(vkCreateShaderModule, device, fsmInfo, 0 as i64, outFsm) as i32) != 0) {
+  if ((callPtr(vkCreateShaderModule, device, fsmInfo, 0i64, outFsm) as i32) != 0) {
     printSkip("vkCreateShaderModule(frag) failed" as usize);
     return 0;
   }
@@ -2051,7 +2051,7 @@ export fn main(): i32 {
   store<i32>(dslInfo + 20, 2);
   store<i64>(dslInfo + 24, dslBinds as i64);
   let outDsl: usize = allocZero(8);
-  callPtr(vkCreateDescriptorSetLayout, device, dslInfo, 0 as i64, outDsl);
+  callPtr(vkCreateDescriptorSetLayout, device, dslInfo, 0i64, outDsl);
   let dsl: i64 = load<i64>(outDsl);
 
   let dslPtrBuf: usize = allocZero(8);
@@ -2061,7 +2061,7 @@ export fn main(): i32 {
   store<i32>(plInfo + 20, 1);
   store<i64>(plInfo + 24, dslPtrBuf as i64);
   let outPl: usize = allocZero(8);
-  callPtr(vkCreatePipelineLayout, device, plInfo, 0 as i64, outPl);
+  callPtr(vkCreatePipelineLayout, device, plInfo, 0i64, outPl);
   let pl: i64 = load<i64>(outPl);
 
   // Pipelines
@@ -2092,12 +2092,12 @@ export fn main(): i32 {
   store<i64>(viState + 40, vAttrs as i64);
 
   let vp: usize = allocZero(24);
-  store<f32>(vp + 0, 0.0 as f32);
+  store<f32>(vp + 0, 0.0f32);
   store<f32>(vp + 4, height as f32);
   store<f32>(vp + 8, width as f32);
   store<f32>(vp + 12, -(height as f32));
-  store<f32>(vp + 16, 0.0 as f32);
-  store<f32>(vp + 20, 1.0 as f32);
+  store<f32>(vp + 16, 0.0f32);
+  store<f32>(vp + 20, 1.0f32);
 
   let scissor: usize = allocZero(16);
   store<i32>(scissor + 8, width);
@@ -2122,9 +2122,9 @@ export fn main(): i32 {
   store<i32>(dynState + 20, 2);
   store<i64>(dynState + 24, dynStates as i64);
 
-  let numPipes: i32 = (hasCmdbuf && scene.pipelineCount > 0) ? scene.pipelineCount : 1;
-  let defaultPipe: i64 = 0 as i64;
-  let defaultRtPipe: i64 = 0 as i64;
+  let numPipes: i32 = scene.pipelineCount if (hasCmdbuf && scene.pipelineCount > 0) else 1;
+  let defaultPipe: i64 = 0i64;
+  let defaultRtPipe: i64 = 0i64;
   let pStride: i32 = sizeof(GfxPipe) as i32;
 
   let hasRtTex: bool = false;
@@ -2138,7 +2138,7 @@ export fn main(): i32 {
       }
     }
   }
-  let rtPipeRp: i64 = (hasRtTex && colorFormat != 37) ? vkCreateOffscreenRtRenderPass(device, vkCreateRenderPass) : (0 as i64);
+  let rtPipeRp: i64 = vkCreateOffscreenRtRenderPass(device, vkCreateRenderPass) if (hasRtTex && colorFormat != 37) else (0i64);
 
   for (let i: i32 = 0; i < numPipes; i += 1) {
     let topo: i32 = 0;
@@ -2155,22 +2155,22 @@ export fn main(): i32 {
 
     let iaState: usize = allocZero(32);
     store<i32>(iaState, 20);
-    store<i32>(iaState + 20, topo == 1 ? 1 : 3);
+    store<i32>(iaState + 20, 1 if topo == 1 else 3);
 
     let rsState: usize = allocZero(64);
     store<i32>(rsState, 23);
-    store<i32>(rsState + 32, cull == 1 ? 2 : 0);
-    store<f32>(rsState + 56, 1.0 as f32);
+    store<i32>(rsState + 32, 2 if cull == 1 else 0);
+    store<f32>(rsState + 56, 1.0f32);
 
-    let depthEn: i32 = (depthTest & 1) != 0 ? 1 : 0;
+    let depthEn: i32 = 1 if (depthTest & 1) != 0 else 0;
     let dsState: usize = allocZero(104);
     store<i32>(dsState, 25);
     store<i32>(dsState + 20, depthEn);
     store<i32>(dsState + 24, depthEn);
-    store<i32>(dsState + 28, depthEn != 0 ? 3 : 7);
+    store<i32>(dsState + 28, 3 if depthEn != 0 else 7);
 
     let cbAtt: usize = allocZero(32);
-    store<i32>(cbAtt + 0, blend != 0 ? 1 : 0);
+    store<i32>(cbAtt + 0, 1 if blend != 0 else 0);
     store<i32>(cbAtt + 4, 6);
     store<i32>(cbAtt + 8, 7);
     store<i32>(cbAtt + 12, 0);
@@ -2200,16 +2200,16 @@ export fn main(): i32 {
     store<i64>(gpInfo + 112, renderPass);
 
     let outPipe: usize = allocZero(8);
-    if ((callPtr(vkCreateGraphicsPipelines, device, 0 as i64, 1, gpInfo, 0 as i64, outPipe) as i32) != 0) {
+    if ((callPtr(vkCreateGraphicsPipelines, device, 0i64, 1, gpInfo, 0i64, outPipe) as i32) != 0) {
       printSkip("vkCreateGraphicsPipelines failed" as usize);
       return 0;
     }
     let pipe: i64 = load<i64>(outPipe);
     let rtPipe: i64 = pipe;
-    if (rtPipeRp != (0 as i64)) {
+    if (rtPipeRp != (0i64)) {
       store<i64>(gpInfo + 112, rtPipeRp);
       let outRtPipe: usize = allocZero(8);
-      if ((callPtr(vkCreateGraphicsPipelines, device, 0 as i64, 1, gpInfo, 0 as i64, outRtPipe) as i32) == 0) {
+      if ((callPtr(vkCreateGraphicsPipelines, device, 0i64, 1, gpInfo, 0i64, outRtPipe) as i32) == 0) {
         rtPipe = load<i64>(outRtPipe);
       }
     }
@@ -2223,7 +2223,7 @@ export fn main(): i32 {
       defaultRtPipe = rtPipe;
     }
   }
-  if (rtPipeRp != (0 as i64)) callPtr(vkDestroyRenderPass, device, rtPipeRp, 0 as i64);
+  if (rtPipeRp != (0i64)) callPtr(vkDestroyRenderPass, device, rtPipeRp, 0i64);
 
   // Dynamic UBO
   let maxUboSlice: i32 = 256;
@@ -2233,7 +2233,7 @@ export fn main(): i32 {
     for (let i: i32 = 0; i < scene.cmdCount; i += 1) {
       let gc: GfxCmd = changetype<GfxCmd>(scene.cmds + ((i * cStride) as usize));
       if (gc.op == 5) {
-        let bl: i32 = gc.arg2 > 0 ? gc.arg2 : 4;
+        let bl: i32 = gc.arg2 if gc.arg2 > 0 else 4;
         let aligned: i32 = alignUp(bl, 256);
         if (aligned > maxUboSlice) maxUboSlice = aligned;
         totalUboBytes += aligned;
@@ -2251,23 +2251,23 @@ export fn main(): i32 {
   let dynUboMem: i64 = load<i64>(dynUboMemBox);
 
   let ppMapped: usize = allocZero(8);
-  callPtr(vkMapMemory, device, dynUboMem, 0 as i64, totalUboBytes as i64, 0, ppMapped);
+  callPtr(vkMapMemory, device, dynUboMem, 0i64, totalUboBytes as i64, 0, ppMapped);
   let dynUboMapped: i64 = load<i64>(ppMapped);
   let ident: usize = allocZero(64);
-  store<f32>(ident + 0, 1.0 as f32);
-  store<f32>(ident + 20, 1.0 as f32);
-  store<f32>(ident + 40, 1.0 as f32);
-  store<f32>(ident + 60, 1.0 as f32);
+  store<f32>(ident + 0, 1.0f32);
+  store<f32>(ident + 20, 1.0f32);
+  store<f32>(ident + 40, 1.0f32);
+  store<f32>(ident + 60, 1.0f32);
   copyToHost64(dynUboMapped, ident, 64);
 
   // Upload GFX1 buffers or built-in triangle
-  let builtinVbuf: i64 = 0 as i64;
-  let builtinVmem: i64 = 0 as i64;
+  let builtinVbuf: i64 = 0i64;
+  let builtinVmem: i64 = 0i64;
   let bStride: i32 = sizeof(GfxBuf) as i32;
   if (hasCmdbuf) {
     for (let i: i32 = 0; i < scene.bufferCount; i += 1) {
       let gb: GfxBuf = changetype<GfxBuf>(scene.buffers + ((i * bStride) as usize));
-      let bl: i32 = gb.byteLen > 0 ? gb.byteLen : 16;
+      let bl: i32 = gb.byteLen if gb.byteLen > 0 else 16;
       let mBox: usize = allocZero(8);
       gb.vkBuf = vkCreateBufWithMem(
         device, memPropsPtr, vkCreateBuffer, vkGetBufferMemReq, vkAllocateMemory, vkBindBufferMemory,
@@ -2276,7 +2276,7 @@ export fn main(): i32 {
       gb.vkMem = load<i64>(mBox);
       if (gb.byteLen > 0 && gb.cpuData != 0) {
         let pm: usize = allocZero(8);
-        callPtr(vkMapMemory, device, gb.vkMem, 0 as i64, gb.byteLen as i64, 0, pm);
+        callPtr(vkMapMemory, device, gb.vkMem, 0i64, gb.byteLen as i64, 0, pm);
         copyToHost64(load<i64>(pm), gb.cpuData, gb.byteLen);
         callPtr(vkUnmapMemory, device, gb.vkMem);
       }
@@ -2284,20 +2284,20 @@ export fn main(): i32 {
   } else {
     let triVerts: usize = allocZero(3 * 48);
     // v0
-    store<f32>(triVerts + 0, 0.0 as f32); store<f32>(triVerts + 4, -0.6 as f32); store<f32>(triVerts + 8, 0.0 as f32);
-    store<f32>(triVerts + 20, 1.0 as f32);
-    store<f32>(triVerts + 24, 1.0 as f32); store<f32>(triVerts + 28, 0.2 as f32); store<f32>(triVerts + 32, 0.2 as f32); store<f32>(triVerts + 36, 1.0 as f32);
-    store<f32>(triVerts + 40, 0.5 as f32); store<f32>(triVerts + 44, 0.0 as f32);
+    store<f32>(triVerts + 0, 0.0f32); store<f32>(triVerts + 4, -0.6f32); store<f32>(triVerts + 8, 0.0f32);
+    store<f32>(triVerts + 20, 1.0f32);
+    store<f32>(triVerts + 24, 1.0f32); store<f32>(triVerts + 28, 0.2f32); store<f32>(triVerts + 32, 0.2f32); store<f32>(triVerts + 36, 1.0f32);
+    store<f32>(triVerts + 40, 0.5f32); store<f32>(triVerts + 44, 0.0f32);
     // v1
-    store<f32>(triVerts + 48, 0.6 as f32); store<f32>(triVerts + 52, 0.6 as f32); store<f32>(triVerts + 56, 0.0 as f32);
-    store<f32>(triVerts + 68, 1.0 as f32);
-    store<f32>(triVerts + 72, 0.2 as f32); store<f32>(triVerts + 76, 1.0 as f32); store<f32>(triVerts + 80, 0.3 as f32); store<f32>(triVerts + 84, 1.0 as f32);
-    store<f32>(triVerts + 88, 1.0 as f32); store<f32>(triVerts + 92, 1.0 as f32);
+    store<f32>(triVerts + 48, 0.6f32); store<f32>(triVerts + 52, 0.6f32); store<f32>(triVerts + 56, 0.0f32);
+    store<f32>(triVerts + 68, 1.0f32);
+    store<f32>(triVerts + 72, 0.2f32); store<f32>(triVerts + 76, 1.0f32); store<f32>(triVerts + 80, 0.3f32); store<f32>(triVerts + 84, 1.0f32);
+    store<f32>(triVerts + 88, 1.0f32); store<f32>(triVerts + 92, 1.0f32);
     // v2
-    store<f32>(triVerts + 96, -0.6 as f32); store<f32>(triVerts + 100, 0.6 as f32); store<f32>(triVerts + 104, 0.0 as f32);
-    store<f32>(triVerts + 116, 1.0 as f32);
-    store<f32>(triVerts + 120, 0.2 as f32); store<f32>(triVerts + 124, 0.5 as f32); store<f32>(triVerts + 128, 1.0 as f32); store<f32>(triVerts + 132, 1.0 as f32);
-    store<f32>(triVerts + 136, 0.0 as f32); store<f32>(triVerts + 140, 1.0 as f32);
+    store<f32>(triVerts + 96, -0.6f32); store<f32>(triVerts + 100, 0.6f32); store<f32>(triVerts + 104, 0.0f32);
+    store<f32>(triVerts + 116, 1.0f32);
+    store<f32>(triVerts + 120, 0.2f32); store<f32>(triVerts + 124, 0.5f32); store<f32>(triVerts + 128, 1.0f32); store<f32>(triVerts + 132, 1.0f32);
+    store<f32>(triVerts + 136, 0.0f32); store<f32>(triVerts + 140, 1.0f32);
 
     let bvMemBox: usize = allocZero(8);
     builtinVbuf = vkCreateBufWithMem(
@@ -2306,13 +2306,13 @@ export fn main(): i32 {
     );
     builtinVmem = load<i64>(bvMemBox);
     let pm: usize = allocZero(8);
-    callPtr(vkMapMemory, device, builtinVmem, 0 as i64, (3 * 48) as i64, 0, pm);
+    callPtr(vkMapMemory, device, builtinVmem, 0i64, (3 * 48) as i64, 0, pm);
     copyToHost64(load<i64>(pm), triVerts, 3 * 48);
     callPtr(vkUnmapMemory, device, builtinVmem);
   }
 
   // Staging buffer for RGBA8 readback
-  let imgBytes: i64 = (width as i64) * (height as i64) * (4 as i64);
+  let imgBytes: i64 = (width as i64) * (height as i64) * (4i64);
   let stgMemBox: usize = allocZero(8);
   let stagingBuf: i64 = vkCreateBufWithMem(
     device, memPropsPtr, vkCreateBuffer, vkGetBufferMemReq, vkAllocateMemory, vkBindBufferMemory,
@@ -2326,7 +2326,7 @@ export fn main(): i32 {
   store<i32>(cpInfo + 16, 2);
   store<i32>(cpInfo + 20, chosenQF);
   let outCp: usize = allocZero(8);
-  callPtr(vkCreateCommandPool, device, cpInfo, 0 as i64, outCp);
+  callPtr(vkCreateCommandPool, device, cpInfo, 0i64, outCp);
   let cmdPool: i64 = load<i64>(outCp);
 
   let cbAlloc: usize = allocZero(32);
@@ -2344,10 +2344,10 @@ export fn main(): i32 {
   store<i32>(sampInfo + 32, 2);
   store<i32>(sampInfo + 36, 2);
   store<i32>(sampInfo + 40, 2);
-  store<f32>(sampInfo + 52, 1.0 as f32);
+  store<f32>(sampInfo + 52, 1.0f32);
   store<i32>(sampInfo + 72, 3);
   let outSamp: usize = allocZero(8);
-  callPtr(vkCreateSampler, device, sampInfo, 0 as i64, outSamp);
+  callPtr(vkCreateSampler, device, sampInfo, 0i64, outSamp);
   let sampler: i64 = load<i64>(outSamp);
 
   // Linear Sampler (VK_FILTER_LINEAR = 1)
@@ -2359,11 +2359,11 @@ export fn main(): i32 {
   store<i32>(linSampInfo + 32, 2);
   store<i32>(linSampInfo + 36, 2);
   store<i32>(linSampInfo + 40, 2);
-  store<f32>(linSampInfo + 52, 4.0 as f32);
-  store<f32>(linSampInfo + 68, 4.0 as f32); // maxLod = 4.0
+  store<f32>(linSampInfo + 52, 4.0f32);
+  store<f32>(linSampInfo + 68, 4.0f32); // maxLod = 4.0
   store<i32>(linSampInfo + 72, 3);
   let outLinSamp: usize = allocZero(8);
-  callPtr(vkCreateSampler, device, linSampInfo, 0 as i64, outLinSamp);
+  callPtr(vkCreateSampler, device, linSampInfo, 0i64, outLinSamp);
   let linearSampler: i64 = load<i64>(outLinSamp);
 
   // Upload default 1x1 white texture + TEX1 textures
@@ -2378,12 +2378,12 @@ export fn main(): i32 {
   let defStgMemBox: usize = allocZero(8);
   let defaultTexStgBuf: i64 = vkCreateBufWithMem(
     device, memPropsPtr, vkCreateBuffer, vkGetBufferMemReq, vkAllocateMemory, vkBindBufferMemory,
-    4 as i64, 0x01, hostFlags, defStgMemBox
+    4i64, 0x01, hostFlags, defStgMemBox
   );
   let defaultTexStgMem: i64 = load<i64>(defStgMemBox);
   {
     let pm: usize = allocZero(8);
-    callPtr(vkMapMemory, device, defaultTexStgMem, 0 as i64, 4 as i64, 0, pm);
+    callPtr(vkMapMemory, device, defaultTexStgMem, 0i64, 4i64, 0, pm);
     store<i32>((load<i64>(pm)) as usize, -1);
     callPtr(vkUnmapMemory, device, defaultTexStgMem);
   }
@@ -2404,11 +2404,11 @@ export fn main(): i32 {
       let gtPtr: usize = scene.textures + ((i * tStride) as usize);
       let gt: GfxTex = changetype<GfxTex>(gtPtr);
       let isRt: bool = (gt.format & 64) != 0;
-      let tw: i32 = gt.width > 0 ? gt.width : 1;
-      let th: i32 = gt.height > 0 ? gt.height : 1;
+      let tw: i32 = gt.width if gt.width > 0 else 1;
+      let th: i32 = gt.height if gt.height > 0 else 1;
       let hasMips: bool = !isRt && (gt.format & 128) != 0 && tw >= 2 && th >= 2;
-      let mipLevels: i32 = hasMips ? 2 : 1;
-      let imgUsage: i32 = isRt ? (4 | 2 | 16) : (4 | 2);
+      let mipLevels: i32 = 2 if hasMips else 1;
+      let imgUsage: i32 = (4 | 2 | 16) if isRt else (4 | 2);
 
       gt.vkImg = vkCreateTexImage2DMips(device, vkCreateImage, tw, th, 37, imgUsage, mipLevels);
       gt.vkMem = vkAllocBindImage(device, memPropsPtr, vkGetImageMemReq, vkAllocateMemory, vkBindImageMemory, gt.vkImg, 1);
@@ -2459,7 +2459,7 @@ export fn main(): i32 {
         );
         gt.stgMem = load<i64>(stgMBox);
         let pm: usize = allocZero(8);
-        callPtr(vkMapMemory, device, gt.stgMem, 0 as i64, totalBytes as i64, 0, pm);
+        callPtr(vkMapMemory, device, gt.stgMem, 0i64, totalBytes as i64, 0, pm);
         let mapped: i64 = load<i64>(pm);
         copyToHost64(mapped, rgba, mip0Bytes);
         if (hasMips && mip1 != 0) {
@@ -2468,7 +2468,7 @@ export fn main(): i32 {
         callPtr(vkUnmapMemory, device, gt.stgMem);
 
         vkEmitImageBarrierLevels(uploadCmd, vkCmdPipelineBarrier, gt.vkImg, 0x0001, 0x1000, 0, 0x1000, 0, 7, mipLevels);
-        let regionCount: i32 = hasMips ? 2 : 1;
+        let regionCount: i32 = 2 if hasMips else 1;
         let cp: usize = allocZero(56 * regionCount);
         store<i32>(cp + 16, 1); store<i32>(cp + 28, 1);
         store<i32>(cp + 44, tw); store<i32>(cp + 48, th); store<i32>(cp + 52, 1);
@@ -2499,7 +2499,7 @@ export fn main(): i32 {
         store<i32>(rtFbInfo + 52, th);
         store<i32>(rtFbInfo + 56, 1);
         let outRtFb: usize = allocZero(8);
-        callPtr(vkCreateFramebuffer, device, rtFbInfo, 0 as i64, outRtFb);
+        callPtr(vkCreateFramebuffer, device, rtFbInfo, 0i64, outRtFb);
         gt.rtFb = load<i64>(outRtFb);
       }
     }
@@ -2513,22 +2513,22 @@ export fn main(): i32 {
     store<i32>(usub, 4);
     store<i32>(usub + 40, 1);
     store<i64>(usub + 48, ucmdPtr as i64);
-    callPtr(vkQueueSubmit, queue, 1, usub, 0 as i64);
+    callPtr(vkQueueSubmit, queue, 1, usub, 0i64);
     callPtr(vkQueueWaitIdle, queue);
   }
 
-  callPtr(vkFreeMemory, device, defaultTexStgMem, 0 as i64);
-  callPtr(vkDestroyBuffer, device, defaultTexStgBuf, 0 as i64);
+  callPtr(vkFreeMemory, device, defaultTexStgMem, 0i64);
+  callPtr(vkDestroyBuffer, device, defaultTexStgBuf, 0i64);
   if (hasCmdbuf && scene.texCount > 0) {
     for (let i: i32 = 0; i < scene.texCount; i += 1) {
       let gt: GfxTex = changetype<GfxTex>(scene.textures + ((i * tStride) as usize));
-      if (gt.stgMem != (0 as i64)) callPtr(vkFreeMemory, device, gt.stgMem, 0 as i64);
-      if (gt.stgBuf != (0 as i64)) callPtr(vkDestroyBuffer, device, gt.stgBuf, 0 as i64);
+      if (gt.stgMem != (0i64)) callPtr(vkFreeMemory, device, gt.stgMem, 0i64);
+      if (gt.stgBuf != (0i64)) callPtr(vkDestroyBuffer, device, gt.stgBuf, 0i64);
     }
   }
 
   // DescriptorPool & Sets
-  let totalTexSets: i32 = 1 + (hasCmdbuf ? scene.texCount : 0);
+  let totalTexSets: i32 = 1 + (scene.texCount if hasCmdbuf else 0);
   let dpSizes: usize = allocZero(16);
   store<i32>(dpSizes + 0, 8); store<i32>(dpSizes + 4, totalTexSets);
   store<i32>(dpSizes + 8, 1); store<i32>(dpSizes + 12, totalTexSets);
@@ -2538,7 +2538,7 @@ export fn main(): i32 {
   store<i32>(dpInfo + 24, 2);
   store<i64>(dpInfo + 32, dpSizes as i64);
   let outDp: usize = allocZero(8);
-  callPtr(vkCreateDescriptorPool, device, dpInfo, 0 as i64, outDp);
+  callPtr(vkCreateDescriptorPool, device, dpInfo, 0i64, outDp);
   let dpool: i64 = load<i64>(outDp);
 
   let allocLayouts: usize = allocZero(totalTexSets * 8);
@@ -2556,7 +2556,7 @@ export fn main(): i32 {
 
   let dbInfo: usize = allocZero(24);
   store<i64>(dbInfo + 0, dynUboBuf);
-  store<i64>(dbInfo + 8, 0 as i64);
+  store<i64>(dbInfo + 8, 0i64);
   store<i64>(dbInfo + 16, maxUboSlice as i64);
 
   {
@@ -2569,14 +2569,14 @@ export fn main(): i32 {
     store<i32>(writes + 32, 1); store<i32>(writes + 36, 8); store<i64>(writes + 48, dbInfo as i64);
     store<i32>(writes + 64, 35); store<i64>(writes + 80, defaultDset); store<i32>(writes + 88, 1);
     store<i32>(writes + 96, 1); store<i32>(writes + 100, 1); store<i64>(writes + 104, diInfo as i64);
-    callPtr(vkUpdateDescriptorSets, device, 2, writes, 0, 0 as i64);
+    callPtr(vkUpdateDescriptorSets, device, 2, writes, 0, 0i64);
   }
   if (hasCmdbuf && scene.texCount > 0) {
     for (let i: i32 = 0; i < scene.texCount; i += 1) {
       let gt: GfxTex = changetype<GfxTex>(scene.textures + ((i * tStride) as usize));
       gt.vkDset = load<i64>(allocSets + (((1 + i) * 8) as usize));
-      let tv: i64 = gt.vkView != (0 as i64) ? gt.vkView : defaultTexView;
-      let texSampler: i64 = ((gt.format & 32) != 0 && linearSampler != (0 as i64)) ? linearSampler : sampler;
+      let tv: i64 = gt.vkView if gt.vkView != (0i64) else defaultTexView;
+      let texSampler: i64 = linearSampler if ((gt.format & 32) != 0 && linearSampler != (0i64)) else sampler;
       let diInfo: usize = allocZero(24);
       store<i64>(diInfo + 0, texSampler);
       store<i64>(diInfo + 8, tv);
@@ -2586,7 +2586,7 @@ export fn main(): i32 {
       store<i32>(writes + 32, 1); store<i32>(writes + 36, 8); store<i64>(writes + 48, dbInfo as i64);
       store<i32>(writes + 64, 35); store<i64>(writes + 80, gt.vkDset); store<i32>(writes + 88, 1);
       store<i32>(writes + 96, 1); store<i32>(writes + 100, 1); store<i64>(writes + 104, diInfo as i64);
-      callPtr(vkUpdateDescriptorSets, device, 2, writes, 0, 0 as i64);
+      callPtr(vkUpdateDescriptorSets, device, 2, writes, 0, 0i64);
     }
   }
 
@@ -2705,30 +2705,30 @@ export fn main(): i32 {
     for (let f: i32 = 0; f < frames; f += 1) {
       let shouldClose: bool = false;
       let needResize: bool = false;
-      if (windowMode && xcbConn != (0 as i64) && xcb_poll_for_event != (0 as i64)) {
+      if (windowMode && xcbConn != (0i64) && xcb_poll_for_event != (0i64)) {
         let ev: i64 = callPtr(xcb_poll_for_event, xcbConn);
-        while (ev != (0 as i64)) {
+        while (ev != (0i64)) {
           let rtype: i32 = (load<u8>(ev as usize) as i32) & 0x7f;
           if (rtype == 2) { // XCB_KEY_PRESS
-            let keycode: i32 = load<u8>((ev + (1 as i64)) as usize) as i32;
+            let keycode: i32 = load<u8>((ev + (1i64)) as usize) as i32;
             if (keycode == 9) { // Escape
               shouldClose = true;
             }
           } else if (rtype == 22) { // XCB_CONFIGURE_NOTIFY
-            let newW: i32 = load<u16>((ev + (20 as i64)) as usize) as i32;
-            let newH: i32 = load<u16>((ev + (22 as i64)) as usize) as i32;
+            let newW: i32 = load<u16>((ev + (20i64)) as usize) as i32;
+            let newH: i32 = load<u16>((ev + (22i64)) as usize) as i32;
             if (newW > 0 && newH > 0 && (newW != width || newH != height)) {
               width = newW;
               height = newH;
               needResize = true;
             }
           } else if (rtype == 33) { // XCB_CLIENT_MESSAGE
-            let d0: i32 = load<i32>((ev + (12 as i64)) as usize);
+            let d0: i32 = load<i32>((ev + (12i64)) as usize);
             if (wmDeleteAtom == 0 || d0 == wmDeleteAtom) {
               shouldClose = true;
             }
           }
-          if (freeFn != (0 as i64)) callPtr(freeFn, ev);
+          if (freeFn != (0i64)) callPtr(freeFn, ev);
           ev = callPtr(xcb_poll_for_event, xcbConn);
         }
       }
@@ -2757,7 +2757,7 @@ export fn main(): i32 {
       }
 
       store<i32>(imgIdxPtr, 0);
-      let acqRc: i32 = callPtr(vkAcquireNextImageKHR, device, swapchain, (-1 as i64), imageAvailSem, 0 as i64, imgIdxPtr) as i32;
+      let acqRc: i32 = callPtr(vkAcquireNextImageKHR, device, swapchain, (-1i64), imageAvailSem, 0i64, imgIdxPtr) as i32;
       if (acqRc == -1000001004) { // VK_ERROR_OUT_OF_DATE_KHR
         ss.width = width;
         ss.height = height;
@@ -2778,7 +2778,7 @@ export fn main(): i32 {
         store<i64>(renderFinPtr, renderFinSem);
         if (!okResize) break;
         store<i32>(imgIdxPtr, 0);
-        acqRc = callPtr(vkAcquireNextImageKHR, device, swapchain, (-1 as i64), imageAvailSem, 0 as i64, imgIdxPtr) as i32;
+        acqRc = callPtr(vkAcquireNextImageKHR, device, swapchain, (-1i64), imageAvailSem, 0i64, imgIdxPtr) as i32;
       }
       let imgIdx: i32 = load<i32>(imgIdxPtr);
       if ((acqRc < 0 && acqRc != -1000001003) || imgIdx < 0 || imgIdx >= swapImgCount) break;
@@ -2786,7 +2786,7 @@ export fn main(): i32 {
       recordSceneToFb(recCtxPtr, load<i64>(swapFbs + ((imgIdx * 8) as usize)));
       callPtr(vkEndCommandBuffer, cmd);
 
-      callPtr(vkQueueSubmit, queue, 1, sub, 0 as i64);
+      callPtr(vkQueueSubmit, queue, 1, sub, 0i64);
       let presRc: i32 = callPtr(vkQueuePresentKHR, queue, pInfo) as i32;
       callPtr(vkQueueWaitIdle, queue);
       renderedFrames += 1;
@@ -2852,37 +2852,37 @@ export fn main(): i32 {
       store<i32>(sub, 4);
       store<i32>(sub + 40, 1);
       store<i64>(sub + 48, cmdPtrBox as i64);
-      callPtr(vkQueueSubmit, queue, 1, sub, 0 as i64);
+      callPtr(vkQueueSubmit, queue, 1, sub, 0i64);
       callPtr(vkQueueWaitIdle, queue);
     }
 
     let ppPix: usize = allocZero(8);
-    callPtr(vkMapMemory, device, stagingMem, 0 as i64, imgBytes, 0, ppPix);
+    callPtr(vkMapMemory, device, stagingMem, 0i64, imgBytes, 0, ppPix);
     let pix64: i64 = load<i64>(ppPix);
 
     let nonBlack: i32 = 0;
-    let mask32: i64 = ((1 as i64) << 32) - (1 as i64);
-    let checksum64: i64 = 2166136261 as i64;
+    let mask32: i64 = ((1i64) << 32) - (1i64);
+    let checksum64: i64 = 2166136261i64;
     let totalPx: i32 = width * height;
     for (let i: i32 = 0; i < totalPx; i += 1) {
       let pOff: i64 = (i * 4) as i64;
       let r: i32 = load<u8>((pix64 + pOff) as usize) as i32;
-      let g: i32 = load<u8>((pix64 + pOff + (1 as i64)) as usize) as i32;
-      let b: i32 = load<u8>((pix64 + pOff + (2 as i64)) as usize) as i32;
-      let a: i32 = load<u8>((pix64 + pOff + (3 as i64)) as usize) as i32;
+      let g: i32 = load<u8>((pix64 + pOff + (1i64)) as usize) as i32;
+      let b: i32 = load<u8>((pix64 + pOff + (2i64)) as usize) as i32;
+      let a: i32 = load<u8>((pix64 + pOff + (3i64)) as usize) as i32;
       if (r != 0 || g != 0 || b != 0) nonBlack += 1;
-      checksum64 = ((checksum64 ^ (r as i64)) * (16777619 as i64)) & mask32;
-      checksum64 = ((checksum64 ^ (g as i64)) * (16777619 as i64)) & mask32;
-      checksum64 = ((checksum64 ^ (b as i64)) * (16777619 as i64)) & mask32;
-      checksum64 = ((checksum64 ^ (a as i64)) * (16777619 as i64)) & mask32;
+      checksum64 = ((checksum64 ^ (r as i64)) * (16777619i64)) & mask32;
+      checksum64 = ((checksum64 ^ (g as i64)) * (16777619i64)) & mask32;
+      checksum64 = ((checksum64 ^ (b as i64)) * (16777619i64)) & mask32;
+      checksum64 = ((checksum64 ^ (a as i64)) * (16777619i64)) & mask32;
     }
     let checksum: i32 = checksum64 as i32;
 
     let cOff: i64 = (((height / 2) * width + (width / 2)) * 4) as i64;
     let cr: i32 = load<u8>((pix64 + cOff) as usize) as i32;
-    let cg: i32 = load<u8>((pix64 + cOff + (1 as i64)) as usize) as i32;
-    let cb: i32 = load<u8>((pix64 + cOff + (2 as i64)) as usize) as i32;
-    let ca: i32 = load<u8>((pix64 + cOff + (3 as i64)) as usize) as i32;
+    let cg: i32 = load<u8>((pix64 + cOff + (1i64)) as usize) as i32;
+    let cb: i32 = load<u8>((pix64 + cOff + (2i64)) as usize) as i32;
+    let ca: i32 = load<u8>((pix64 + cOff + (3i64)) as usize) as i32;
 
     if (outPpmPath != 0) {
       let hdr: usize = strOutNew(64);
@@ -2898,8 +2898,8 @@ export fn main(): i32 {
       for (let i: i32 = 0; i < totalPx; i += 1) {
         let sOff: i64 = (i * 4) as i64;
         store<u8>(ppmBuf + (dstOff as usize), load<u8>((pix64 + sOff) as usize));
-        store<u8>(ppmBuf + ((dstOff + 1) as usize), load<u8>((pix64 + sOff + (1 as i64)) as usize));
-        store<u8>(ppmBuf + ((dstOff + 2) as usize), load<u8>((pix64 + sOff + (2 as i64)) as usize));
+        store<u8>(ppmBuf + ((dstOff + 1) as usize), load<u8>((pix64 + sOff + (1i64)) as usize));
+        store<u8>(ppmBuf + ((dstOff + 2) as usize), load<u8>((pix64 + sOff + (2i64)) as usize));
         dstOff += 3;
       }
       host_write_file(outPpmPath, cstrLen(outPpmPath), ppmBuf, dstOff);
@@ -2929,76 +2929,76 @@ export fn main(): i32 {
   }
 
   // Cleanup
-  callPtr(vkDestroyCommandPool, device, cmdPool, 0 as i64);
-  callPtr(vkDestroyDescriptorPool, device, dpool, 0 as i64);
-  callPtr(vkDestroySampler, device, sampler, 0 as i64);
-  if (linearSampler != (0 as i64)) callPtr(vkDestroySampler, device, linearSampler, 0 as i64);
-  callPtr(vkDestroyImageView, device, defaultTexView, 0 as i64);
-  callPtr(vkDestroyImage, device, defaultTexImg, 0 as i64);
-  callPtr(vkFreeMemory, device, defaultTexMem, 0 as i64);
+  callPtr(vkDestroyCommandPool, device, cmdPool, 0i64);
+  callPtr(vkDestroyDescriptorPool, device, dpool, 0i64);
+  callPtr(vkDestroySampler, device, sampler, 0i64);
+  if (linearSampler != (0i64)) callPtr(vkDestroySampler, device, linearSampler, 0i64);
+  callPtr(vkDestroyImageView, device, defaultTexView, 0i64);
+  callPtr(vkDestroyImage, device, defaultTexImg, 0i64);
+  callPtr(vkFreeMemory, device, defaultTexMem, 0i64);
   if (hasCmdbuf) {
     for (let i: i32 = 0; i < scene.texCount; i += 1) {
       let gt: GfxTex = changetype<GfxTex>(scene.textures + ((i * tStride) as usize));
-      if (gt.rtFb != (0 as i64)) callPtr(vkDestroyFramebuffer, device, gt.rtFb, 0 as i64);
-      if (gt.rtRenderPass != (0 as i64)) callPtr(vkDestroyRenderPass, device, gt.rtRenderPass, 0 as i64);
-      if (gt.rtDepthView != (0 as i64)) callPtr(vkDestroyImageView, device, gt.rtDepthView, 0 as i64);
-      if (gt.rtDepthImg != (0 as i64)) callPtr(vkDestroyImage, device, gt.rtDepthImg, 0 as i64);
-      if (gt.rtDepthMem != (0 as i64)) callPtr(vkFreeMemory, device, gt.rtDepthMem, 0 as i64);
-      if (gt.vkView != (0 as i64)) callPtr(vkDestroyImageView, device, gt.vkView, 0 as i64);
-      if (gt.vkImg != (0 as i64)) callPtr(vkDestroyImage, device, gt.vkImg, 0 as i64);
-      if (gt.vkMem != (0 as i64)) callPtr(vkFreeMemory, device, gt.vkMem, 0 as i64);
+      if (gt.rtFb != (0i64)) callPtr(vkDestroyFramebuffer, device, gt.rtFb, 0i64);
+      if (gt.rtRenderPass != (0i64)) callPtr(vkDestroyRenderPass, device, gt.rtRenderPass, 0i64);
+      if (gt.rtDepthView != (0i64)) callPtr(vkDestroyImageView, device, gt.rtDepthView, 0i64);
+      if (gt.rtDepthImg != (0i64)) callPtr(vkDestroyImage, device, gt.rtDepthImg, 0i64);
+      if (gt.rtDepthMem != (0i64)) callPtr(vkFreeMemory, device, gt.rtDepthMem, 0i64);
+      if (gt.vkView != (0i64)) callPtr(vkDestroyImageView, device, gt.vkView, 0i64);
+      if (gt.vkImg != (0i64)) callPtr(vkDestroyImage, device, gt.vkImg, 0i64);
+      if (gt.vkMem != (0i64)) callPtr(vkFreeMemory, device, gt.vkMem, 0i64);
     }
     for (let i: i32 = 0; i < scene.bufferCount; i += 1) {
       let gb: GfxBuf = changetype<GfxBuf>(scene.buffers + ((i * bStride) as usize));
-      if (gb.vkMem != (0 as i64)) callPtr(vkFreeMemory, device, gb.vkMem, 0 as i64);
-      if (gb.vkBuf != (0 as i64)) callPtr(vkDestroyBuffer, device, gb.vkBuf, 0 as i64);
+      if (gb.vkMem != (0i64)) callPtr(vkFreeMemory, device, gb.vkMem, 0i64);
+      if (gb.vkBuf != (0i64)) callPtr(vkDestroyBuffer, device, gb.vkBuf, 0i64);
     }
     for (let i: i32 = 0; i < scene.pipelineCount; i += 1) {
       let gp: GfxPipe = changetype<GfxPipe>(scene.pipelines + ((i * pStride) as usize));
-      if (gp.vkRtPipe != (0 as i64) && gp.vkRtPipe != gp.vkPipe) callPtr(vkDestroyPipeline, device, gp.vkRtPipe, 0 as i64);
-      if (gp.vkPipe != (0 as i64)) callPtr(vkDestroyPipeline, device, gp.vkPipe, 0 as i64);
+      if (gp.vkRtPipe != (0i64) && gp.vkRtPipe != gp.vkPipe) callPtr(vkDestroyPipeline, device, gp.vkRtPipe, 0i64);
+      if (gp.vkPipe != (0i64)) callPtr(vkDestroyPipeline, device, gp.vkPipe, 0i64);
     }
     if (scene.pipelineCount == 0) {
-      if (defaultRtPipe != (0 as i64) && defaultRtPipe != defaultPipe) callPtr(vkDestroyPipeline, device, defaultRtPipe, 0 as i64);
-      if (defaultPipe != (0 as i64)) callPtr(vkDestroyPipeline, device, defaultPipe, 0 as i64);
+      if (defaultRtPipe != (0i64) && defaultRtPipe != defaultPipe) callPtr(vkDestroyPipeline, device, defaultRtPipe, 0i64);
+      if (defaultPipe != (0i64)) callPtr(vkDestroyPipeline, device, defaultPipe, 0i64);
     }
   } else {
-    if (builtinVmem != (0 as i64)) callPtr(vkFreeMemory, device, builtinVmem, 0 as i64);
-    if (builtinVbuf != (0 as i64)) callPtr(vkDestroyBuffer, device, builtinVbuf, 0 as i64);
-    if (defaultRtPipe != (0 as i64) && defaultRtPipe != defaultPipe) callPtr(vkDestroyPipeline, device, defaultRtPipe, 0 as i64);
-    if (defaultPipe != (0 as i64)) callPtr(vkDestroyPipeline, device, defaultPipe, 0 as i64);
+    if (builtinVmem != (0i64)) callPtr(vkFreeMemory, device, builtinVmem, 0i64);
+    if (builtinVbuf != (0i64)) callPtr(vkDestroyBuffer, device, builtinVbuf, 0i64);
+    if (defaultRtPipe != (0i64) && defaultRtPipe != defaultPipe) callPtr(vkDestroyPipeline, device, defaultRtPipe, 0i64);
+    if (defaultPipe != (0i64)) callPtr(vkDestroyPipeline, device, defaultPipe, 0i64);
   }
-  callPtr(vkFreeMemory, device, stagingMem, 0 as i64);
-  callPtr(vkDestroyBuffer, device, stagingBuf, 0 as i64);
-  callPtr(vkFreeMemory, device, dynUboMem, 0 as i64);
-  callPtr(vkDestroyBuffer, device, dynUboBuf, 0 as i64);
-  callPtr(vkDestroyPipelineLayout, device, pl, 0 as i64);
-  callPtr(vkDestroyDescriptorSetLayout, device, dsl, 0 as i64);
-  callPtr(vkDestroyShaderModule, device, fragMod, 0 as i64);
-  callPtr(vkDestroyShaderModule, device, vertMod, 0 as i64);
+  callPtr(vkFreeMemory, device, stagingMem, 0i64);
+  callPtr(vkDestroyBuffer, device, stagingBuf, 0i64);
+  callPtr(vkFreeMemory, device, dynUboMem, 0i64);
+  callPtr(vkDestroyBuffer, device, dynUboBuf, 0i64);
+  callPtr(vkDestroyPipelineLayout, device, pl, 0i64);
+  callPtr(vkDestroyDescriptorSetLayout, device, dsl, 0i64);
+  callPtr(vkDestroyShaderModule, device, fragMod, 0i64);
+  callPtr(vkDestroyShaderModule, device, vertMod, 0i64);
   if (presentMode) {
-    if (imageAvailSem != (0 as i64)) callPtr(vkDestroySemaphore, device, imageAvailSem, 0 as i64);
-    if (renderFinSem != (0 as i64)) callPtr(vkDestroySemaphore, device, renderFinSem, 0 as i64);
+    if (imageAvailSem != (0i64)) callPtr(vkDestroySemaphore, device, imageAvailSem, 0i64);
+    if (renderFinSem != (0i64)) callPtr(vkDestroySemaphore, device, renderFinSem, 0i64);
     for (let i: i32 = 0; i < swapImgCount; i += 1) {
       let fb: i64 = load<i64>(swapFbs + ((i * 8) as usize));
       let vw: i64 = load<i64>(swapViews + ((i * 8) as usize));
-      if (fb != (0 as i64)) callPtr(vkDestroyFramebuffer, device, fb, 0 as i64);
-      if (vw != (0 as i64)) callPtr(vkDestroyImageView, device, vw, 0 as i64);
+      if (fb != (0i64)) callPtr(vkDestroyFramebuffer, device, fb, 0i64);
+      if (vw != (0i64)) callPtr(vkDestroyImageView, device, vw, 0i64);
     }
-    if (swapchain != (0 as i64)) callPtr(vkDestroySwapchainKHR, device, swapchain, 0 as i64);
+    if (swapchain != (0i64)) callPtr(vkDestroySwapchainKHR, device, swapchain, 0i64);
   } else {
-    if (framebuffer != (0 as i64)) callPtr(vkDestroyFramebuffer, device, framebuffer, 0 as i64);
-    if (colorView != (0 as i64)) callPtr(vkDestroyImageView, device, colorView, 0 as i64);
-    if (colorImg != (0 as i64)) callPtr(vkDestroyImage, device, colorImg, 0 as i64);
-    if (colorMem != (0 as i64)) callPtr(vkFreeMemory, device, colorMem, 0 as i64);
+    if (framebuffer != (0i64)) callPtr(vkDestroyFramebuffer, device, framebuffer, 0i64);
+    if (colorView != (0i64)) callPtr(vkDestroyImageView, device, colorView, 0i64);
+    if (colorImg != (0i64)) callPtr(vkDestroyImage, device, colorImg, 0i64);
+    if (colorMem != (0i64)) callPtr(vkFreeMemory, device, colorMem, 0i64);
   }
-  callPtr(vkDestroyRenderPass, device, renderPass, 0 as i64);
-  if (depthView != (0 as i64)) callPtr(vkDestroyImageView, device, depthView, 0 as i64);
-  if (depthImg != (0 as i64)) callPtr(vkDestroyImage, device, depthImg, 0 as i64);
-  if (depthMem != (0 as i64)) callPtr(vkFreeMemory, device, depthMem, 0 as i64);
-  callPtr(vkDestroyDevice, device, 0 as i64);
-  if (surface != (0 as i64) && vkDestroySurfaceKHR != (0 as i64)) callPtr(vkDestroySurfaceKHR, instance, surface, 0 as i64);
-  callPtr(vkDestroyInstance, instance, 0 as i64);
-  if (xcbConn != (0 as i64) && xcb_disconnect != (0 as i64)) callPtr(xcb_disconnect, xcbConn);
+  callPtr(vkDestroyRenderPass, device, renderPass, 0i64);
+  if (depthView != (0i64)) callPtr(vkDestroyImageView, device, depthView, 0i64);
+  if (depthImg != (0i64)) callPtr(vkDestroyImage, device, depthImg, 0i64);
+  if (depthMem != (0i64)) callPtr(vkFreeMemory, device, depthMem, 0i64);
+  callPtr(vkDestroyDevice, device, 0i64);
+  if (surface != (0i64) && vkDestroySurfaceKHR != (0i64)) callPtr(vkDestroySurfaceKHR, instance, surface, 0i64);
+  callPtr(vkDestroyInstance, instance, 0i64);
+  if (xcbConn != (0i64) && xcb_disconnect != (0i64)) callPtr(xcb_disconnect, xcbConn);
   return 0;
 }

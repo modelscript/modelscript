@@ -5,12 +5,12 @@
 // 2) Zero-alloc Interactive DesktopSession loop (drag, close, keymap typing -> 5x7 text render, VSYNC step)
 
 import { host_print, stdAlloc, stdArenaInit } from "../std/alloc/arena";
-import { KERR_OK } from "../std/sys/core/types";
-import { serialInit, serialWrite } from "../std/sys/rtos/x86_mmio";
-import { idtLoad, idtSetGate } from "../std/sys/rtos/x86_idt";
-import { lapicEnable, lapicEoi, lapicTimerInit, lapicTimerStop } from "../std/sys/rtos/x86_smp";
-import { picMaskAll } from "../std/sys/rtos/acpi_ioapic";
-import { Notification, notifInit, notifSignal, notifTryPoll } from "../std/sys/micro/ipc";
+import { KERR_OK } from "../std/platform/sys/core/types";
+import { serialInit, serialWrite } from "../std/platform/sys/rtos/x86_mmio";
+import { idtLoad, idtSetGate } from "../std/platform/sys/rtos/x86_idt";
+import { lapicEnable, lapicEoi, lapicTimerInit, lapicTimerStop } from "../std/platform/sys/rtos/x86_smp";
+import { picMaskAll } from "../std/platform/sys/rtos/acpi_ioapic";
+import { Notification, notifInit, notifSignal, notifTryPoll } from "../std/platform/sys/micro/ipc";
 import {
   INPUT_EV_KEY_DOWN,
   INPUT_EV_KEY_UP,
@@ -18,21 +18,21 @@ import {
   INPUT_EV_POINTER_MOVE,
   INPUT_EV_POINTER_UP,
   PresentInputEvent,
-} from "../std/present/input";
-import { KEY_A, KEY_LEFTSHIFT, KeymapState, keymapInit } from "../std/present/keymap";
+} from "../std/platform/present/input";
+import { KEY_A, KEY_LEFTSHIFT, KeymapState, keymapInit } from "../std/platform/present/keymap";
 import {
   DesktopShell,
   DesktopWindow,
   desktopAddWindow,
   desktopInit,
   desktopWindowsRequiredBytes,
-} from "../std/present/desktop_shell";
+} from "../std/platform/present/desktop_shell";
 import {
   DesktopSession,
   desktopSessionHandleEvent,
   desktopSessionInit,
   desktopSessionStepFrame,
-} from "../std/present/desktop_session";
+} from "../std/platform/present/desktop_session";
 
 let gVsyncNotif: usize = 0;
 let gAudioNotif: usize = 0;
@@ -40,26 +40,26 @@ let gTimerIrqsPtr: usize = 0;
 let gAudioIrqsPtr: usize = 0;
 
 @interrupt(0x20)
-fn vsyncTimerIsr(): void {
+function vsyncTimerIsr(): void {
   if (gTimerIrqsPtr != 0) {
     let cur: i32 = volatileLoad<i32>(gTimerIrqsPtr);
     volatileStore<i32>(gTimerIrqsPtr, cur + 1);
   }
   if (gVsyncNotif != 0) {
-    notifSignal(0 as usize, gVsyncNotif, 1 as i64);
+    notifSignal(0usize, gVsyncNotif, 1i64);
   }
   ioBarrier();
   lapicEoi();
 }
 
 @interrupt(0x40)
-fn audioIrqIsr(): void {
+function audioIrqIsr(): void {
   if (gAudioIrqsPtr != 0) {
     let cur: i32 = volatileLoad<i32>(gAudioIrqsPtr);
     volatileStore<i32>(gAudioIrqsPtr, cur + 1);
   }
   if (gAudioNotif != 0) {
-    notifSignal(0 as usize, gAudioNotif, 2 as i64);
+    notifSignal(0usize, gAudioNotif, 2i64);
   }
   ioBarrier();
   lapicEoi();
@@ -75,15 +75,15 @@ function emitLog(isBareMetal: i32, msg: ptr<u8>, len: i32): void {
 
 function failCode(isBareMetal: i32, code: i32): i32 {
   let buf: usize = stdAlloc(32);
-  store<u8>(buf + 0, 70 as u8);
-  store<u8>(buf + 1, 65 as u8);
-  store<u8>(buf + 2, 73 as u8);
-  store<u8>(buf + 3, 76 as u8);
-  store<u8>(buf + 4, 32 as u8);
+  store<u8>(buf + 0, 70u8);
+  store<u8>(buf + 1, 65u8);
+  store<u8>(buf + 2, 73u8);
+  store<u8>(buf + 3, 76u8);
+  store<u8>(buf + 4, 32u8);
   store<u8>(buf + 5, (48 + ((code / 100) % 10)) as u8);
   store<u8>(buf + 6, (48 + ((code / 10) % 10)) as u8);
   store<u8>(buf + 7, (48 + (code % 10)) as u8);
-  store<u8>(buf + 8, 10 as u8);
+  store<u8>(buf + 8, 10u8);
   emitLog(isBareMetal, buf as ptr<u8>, 9);
   return code;
 }
@@ -96,12 +96,12 @@ function sendEv(
   y: i32,
   keyOrBtn: i32
 ): i32 {
-  let ev: PresentInputEvent = changetype<PresentInputEvent>(evPtr);
+  let ev: PresentInputEvent = (evPtr as PresentInputEvent);
   ev.kind = kind;
   ev.x = x;
   ev.y = y;
   ev.keyOrBtn = keyOrBtn;
-  ev.timestampNs = 0 as i64;
+  ev.timestampNs = 0i64;
   return desktopSessionHandleEvent(sessPtr, evPtr);
 }
 
@@ -122,11 +122,11 @@ function runInteractiveDesktopTest(isBareMetal: i32): i32 {
   }
 
   let ksPtr: usize = stdAlloc(sizeof(KeymapState));
-  keymapInit(ksPtr, 400000000 as i64, 40000000 as i64);
+  keymapInit(ksPtr, 400000000i64, 40000000i64);
 
   let sessPtr: usize = stdAlloc(sizeof(DesktopSession));
   if (desktopSessionInit(sessPtr, dsPtr, ksPtr) != KERR_OK) return failCode(isBareMetal, 4);
-  let sess: DesktopSession = changetype<DesktopSession>(sessPtr);
+  let sess: DesktopSession = (sessPtr as DesktopSession);
   if (sess.activeWinIdx != 1) return failCode(isBareMetal, 5);
 
   let evPtr: usize = stdAlloc(sizeof(PresentInputEvent));
@@ -136,7 +136,7 @@ function runInteractiveDesktopTest(isBareMetal: i32): i32 {
   sendEv(sessPtr, evPtr, INPUT_EV_POINTER_MOVE, 30, 14, 0);
   sendEv(sessPtr, evPtr, INPUT_EV_POINTER_UP, 30, 14, 272);
 
-  let win1: DesktopWindow = changetype<DesktopWindow>(winMem + (sizeof(DesktopWindow) as usize));
+  let win1: DesktopWindow = ((winMem + (sizeof(DesktopWindow) as usize)) as DesktopWindow);
   if (win1.x != 24 || win1.y != 12) return failCode(isBareMetal, 6);
 
   // 2) Type Shift + 'A' into active window
@@ -153,18 +153,18 @@ function runInteractiveDesktopTest(isBareMetal: i32): i32 {
     store<i32>(mediaPx + ((i * 4) as usize), 0xFF33AA55 as i32);
   }
   if (desktopSessionStepFrame(sessPtr, mediaPx, 12, 8) != KERR_OK) return failCode(isBareMetal, 8);
-  if (sess.framesPresented != (1 as i64)) return failCode(isBareMetal, 9);
+  if (sess.framesPresented != (1i64)) return failCode(isBareMetal, 9);
 
   // 4) Click close button on Window 0 at (24, 6) -> closes Window 0
   sendEv(sessPtr, evPtr, INPUT_EV_POINTER_DOWN, 24, 6, 272);
-  let win0: DesktopWindow = changetype<DesktopWindow>(winMem);
+  let win0: DesktopWindow = (winMem as DesktopWindow);
   if (win0.used != 0) return failCode(isBareMetal, 10);
 
   emitLog(isBareMetal, "DESKTOP-SESSION-INTERACTIVE OK\n" as ptr<u8>, 31);
   return 0;
 }
 
-export fn kernelMain(): i32 {
+export function kernelMain(): i32 {
   serialInit();
   stdArenaInit(128);
   picMaskAll();
@@ -179,7 +179,7 @@ export fn kernelMain(): i32 {
   volatileStore<i32>(gAudioIrqsPtr, 0);
 
   let idtRaw: usize = stdAlloc(8192);
-  let idt: usize = (idtRaw + (4095 as usize)) & (~(4095 as usize));
+  let idt: usize = (idtRaw + (4095usize)) & (~(4095usize));
   let idtr: usize = stdAlloc(16);
   idtSetGate(idt, 0x20, fnAddr(vsyncTimerIsr), 0x8E as u8);
   idtSetGate(idt, 0x40, fnAddr(audioIrqIsr), 0x8E as u8);
@@ -192,7 +192,7 @@ export fn kernelMain(): i32 {
   // Wait for 3 real asynchronous hardware LAPIC timer IRQs waking gVsyncNotif
   let wakes: i32 = 0;
   for (let i: i32 = 0; i < 20000000; i++) {
-    if (notifTryPoll(gVsyncNotif, 1 as i64) == (1 as i64)) {
+    if (notifTryPoll(gVsyncNotif, 1i64) == (1i64)) {
       wakes = wakes + 1;
       if (wakes >= 3) break;
     }
@@ -210,7 +210,7 @@ export fn kernelMain(): i32 {
   // Trigger audio IRQ vector 0x40 -> verify audioIrqIsr signals gAudioNotif
   intTrigger(0x40);
   cli();
-  if (volatileLoad<i32>(gAudioIrqsPtr) < 1 || notifTryPoll(gAudioNotif, 2 as i64) != (2 as i64)) {
+  if (volatileLoad<i32>(gAudioIrqsPtr) < 1 || notifTryPoll(gAudioNotif, 2i64) != (2i64)) {
     return failCode(1, 21);
   }
   serialWrite("IRQ-QEMU-AUDIO-NOTIF OK\n" as usize, 24);
@@ -222,7 +222,7 @@ export fn kernelMain(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(128);
   let probe: usize = stdAlloc(8);
   if (probe >= (0x00200000 as usize)) {

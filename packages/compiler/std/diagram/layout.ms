@@ -2,7 +2,7 @@
 // Deterministic Sugiyama Layered Graph Layout & Fruchterman-Reingold Force Layout.
 // Pure GC-free ModelScript using scratchMark/scratchReset; safe on WASM32 & x86-64 ELF64.
 
-import { scratchAlloc, scratchMark, scratchReset } from "../../stage0/arena";
+import { stdScratchAlloc as scratchAlloc, stdScratchMark as scratchMark, stdScratchReset as scratchReset } from "../alloc/arena";
 import { cosF64, fabs, fmax, fmin, sinF64, sqrtF64 } from "../math/elementary";
 import { DiagramScene } from "./ir";
 
@@ -128,10 +128,10 @@ function finalizeContainersAndOrigin(sc: DiagramScene, n: i32): void {
         let oy: f64 = fmin(ay2, by2) - fmax(ay1, by1) + margin;
         if (ox > 0.0 && oy > 0.0) {
           if (ox <= oy) {
-            let dirX: f64 = (bx1 + sc.w[b] * 0.5) >= (ax1 + sc.w[a] * 0.5) ? ox : -ox;
+            let dirX: f64 = ox if (bx1 + sc.w[b] * 0.5) >= (ax1 + sc.w[a] * 0.5) else -ox;
             shiftSubtree(sc, n, b, dirX, 0.0);
           } else {
-            let dirY: f64 = (by1 + sc.h[b] * 0.5) >= (ay1 + sc.h[a] * 0.5) ? oy : -oy;
+            let dirY: f64 = oy if (by1 + sc.h[b] * 0.5) >= (ay1 + sc.h[a] * 0.5) else -oy;
             shiftSubtree(sc, n, b, 0.0, dirY);
           }
           moved = true;
@@ -149,8 +149,8 @@ function finalizeContainersAndOrigin(sc: DiagramScene, n: i32): void {
     if (sc.x[i] < minX) minX = sc.x[i];
     if (sc.y[i] < minY) minY = sc.y[i];
   }
-  let shiftX: f64 = minX < 32.0 ? (32.0 - minX) : 0.0;
-  let shiftY: f64 = minY < 32.0 ? (32.0 - minY) : 0.0;
+  let shiftX: f64 = (32.0 - minX) if minX < 32.0 else 0.0;
+  let shiftY: f64 = (32.0 - minY) if minY < 32.0 else 0.0;
   if (shiftX > 0.0 || shiftY > 0.0) {
     for (let i: i32 = 0; i < n; i += 1) {
       sc.x[i] = sc.x[i] + shiftX;
@@ -161,17 +161,17 @@ function finalizeContainersAndOrigin(sc: DiagramScene, n: i32): void {
 
 @inline
 function dagEdgeSrc(sc: DiagramScene, revFlag: ptr<u8>, e: i32): i32 {
-  return revFlag[e] != 0 ? sc.edgeDst[e] : sc.edgeSrc[e];
+  return sc.edgeDst[e] if revFlag[e] != 0 else sc.edgeSrc[e];
 }
 
 @inline
 function dagEdgeDst(sc: DiagramScene, revFlag: ptr<u8>, e: i32): i32 {
-  return revFlag[e] != 0 ? sc.edgeSrc[e] : sc.edgeDst[e];
+  return sc.edgeSrc[e] if revFlag[e] != 0 else sc.edgeDst[e];
 }
 
-export fn diagLayoutSugiyama(scPtr: usize, hGap: f64, vGap: f64): i32 {
+export function diagLayoutSugiyama(scPtr: usize, hGap: f64, vGap: f64): i32 {
   if (scPtr == 0) return -1;
-  let sc: DiagramScene = changetype<DiagramScene>(scPtr);
+  let sc: DiagramScene = (scPtr as DiagramScene);
   let n: i32 = sc.nodeCount;
   if (n <= 0) return 0;
   if (n == 1) {
@@ -191,7 +191,7 @@ export fn diagLayoutSugiyama(scPtr: usize, hGap: f64, vGap: f64): i32 {
   let depthBuf: ptr<i32> = scratchAlloc(n * i32Stride) as ptr<i32>;
   computeParentsAndDepth(sc, n, isParent, depthBuf);
 
-  let mAlloc: i32 = m > 0 ? m : 1;
+  let mAlloc: i32 = m if m > 0 else 1;
   let revFlag: ptr<u8> = scratchAlloc(mAlloc) as ptr<u8>;
   let edgeActive: ptr<u8> = scratchAlloc(mAlloc) as ptr<u8>;
   let nextOut: ptr<i32> = scratchAlloc(mAlloc * i32Stride) as ptr<i32>;
@@ -336,7 +336,7 @@ export fn diagLayoutSugiyama(scPtr: usize, hGap: f64, vGap: f64): i32 {
       while (j >= sOff) {
         let cur: i32 = layerNodes[j];
         let cp: i32 = sc.parentIdx[cur];
-        let moveRight: bool = cp != kp ? (cp > kp) : (cur > key);
+        let moveRight: bool = (cp > kp) if cp != kp else (cur > key);
         if (!moveRight) break;
         layerNodes[j + 1] = cur;
         j -= 1;
@@ -350,7 +350,7 @@ export fn diagLayoutSugiyama(scPtr: usize, hGap: f64, vGap: f64): i32 {
 
   // Build incoming + outgoing edge lists in scratch so barycenter sweeps are O(V + E)
   let adjHead: ptr<i32> = scratchAlloc(n * i32Stride) as ptr<i32>;
-  let adjEdgeCount: i32 = (m > 0 ? m * 2 : 1);
+  let adjEdgeCount: i32 = (m * 2 if m > 0 else 1);
   let adjTo: ptr<i32> = scratchAlloc(adjEdgeCount * i32Stride) as ptr<i32>;
   let adjNext: ptr<i32> = scratchAlloc(adjEdgeCount * i32Stride) as ptr<i32>;
   for (let i: i32 = 0; i < n; i += 1) adjHead[i] = -1;
@@ -372,9 +372,9 @@ export fn diagLayoutSugiyama(scPtr: usize, hGap: f64, vGap: f64): i32 {
 
   for (let sweep: i32 = 0; sweep < 4; sweep += 1) {
     let topDown: bool = (sweep & 1) == 0;
-    let step: i32 = topDown ? 1 : -1;
-    let lStart: i32 = topDown ? 1 : (layerCount - 2);
-    let lEnd: i32 = topDown ? layerCount : -1;
+    let step: i32 = 1 if topDown else -1;
+    let lStart: i32 = 1 if topDown else (layerCount - 2);
+    let lEnd: i32 = layerCount if topDown else -1;
     let l: i32 = lStart;
     while (l != lEnd) {
       let adjLayer: i32 = l - step;
@@ -393,7 +393,7 @@ export fn diagLayoutSugiyama(scPtr: usize, hGap: f64, vGap: f64): i32 {
           }
           ae = adjNext[ae];
         }
-        bary[u] = deg > 0 ? (sumOrd / (deg as f64)) : (sc.order[u] as f64);
+        bary[u] = (sumOrd / (deg as f64)) if deg > 0 else (sc.order[u] as f64);
       }
 
       // Insertion sort within layer l by (bary[u], parentIdx[u], order[u])
@@ -430,8 +430,8 @@ export fn diagLayoutSugiyama(scPtr: usize, hGap: f64, vGap: f64): i32 {
   }
 
   // 4. X / Y Coordinate assignment
-  let hg: f64 = hGap > 4.0 ? hGap : 48.0;
-  let vg: f64 = vGap > 4.0 ? vGap : 64.0;
+  let hg: f64 = hGap if hGap > 4.0 else 48.0;
+  let vg: f64 = vGap if vGap > 4.0 else 64.0;
   let layerW: ptr<f64> = scratchAlloc(layerCount * f64Stride) as ptr<f64>;
   let maxRowW: f64 = 0.0;
   let curY: f64 = 48.0;
@@ -457,7 +457,7 @@ export fn diagLayoutSugiyama(scPtr: usize, hGap: f64, vGap: f64): i32 {
       prevParent = p;
       cnt += 1;
     }
-    let rowW: f64 = cnt > 0 ? (curX - hg - 48.0) : 0.0;
+    let rowW: f64 = (curX - hg - 48.0) if cnt > 0 else 0.0;
     layerW[l] = rowW;
     if (rowW > maxRowW) maxRowW = rowW;
     if (cnt > 0) curY += maxH + vg;
@@ -482,13 +482,13 @@ export fn diagLayoutSugiyama(scPtr: usize, hGap: f64, vGap: f64): i32 {
   return layerCount;
 }
 
-export fn diagLayoutForce(scPtr: usize, iterations: i32): i32 {
+export function diagLayoutForce(scPtr: usize, iterations: i32): i32 {
   if (scPtr == 0) return -1;
-  let sc: DiagramScene = changetype<DiagramScene>(scPtr);
+  let sc: DiagramScene = (scPtr as DiagramScene);
   let n: i32 = sc.nodeCount;
   if (n <= 0) return 0;
 
-  let iters: i32 = iterations > 0 ? iterations : 60;
+  let iters: i32 = iterations if iterations > 0 else 60;
   let mark: usize = scratchMark();
   let i32Stride: i32 = 4;
   let f64Stride: i32 = 8;
@@ -619,11 +619,11 @@ export fn diagLayoutForce(scPtr: usize, iterations: i32): i32 {
         if (ox > 0.0 && oy > 0.0) {
           anyOverlap = true;
           if (ox < oy) {
-            let sx: f64 = dx >= 0.0 ? (ox * 0.52) : (-ox * 0.52);
+            let sx: f64 = (ox * 0.52) if dx >= 0.0 else (-ox * 0.52);
             sc.x[u] = sc.x[u] + sx;
             sc.x[v] = sc.x[v] - sx;
           } else {
-            let sy: f64 = dy >= 0.0 ? (oy * 0.52) : (-oy * 0.52);
+            let sy: f64 = (oy * 0.52) if dy >= 0.0 else (-oy * 0.52);
             sc.y[u] = sc.y[u] + sy;
             sc.y[v] = sc.y[v] - sy;
           }

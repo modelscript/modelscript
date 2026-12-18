@@ -41,7 +41,7 @@ export function tnpCreateTag(
   cz: f64,
 ): usize {
   let ptr: usize = alloc(sizeof(TnpFaceTag) as i32);
-  let tag: TnpFaceTag = changetype<TnpFaceTag>(ptr);
+  let tag: TnpFaceTag = ptr as TnpFaceTag;
   tag.featureId = featureId;
   tag.role = role;
   tag.subIndex = subIndex;
@@ -57,7 +57,7 @@ export function tnpCreateTag(
 @unsafe
 export function brepCreateBox(featureId: i32, w: f64, h: f64, d: f64): usize {
   let boxPtr: usize = alloc(sizeof(BrepBox) as i32);
-  let bx: BrepBox = changetype<BrepBox>(boxPtr);
+  let bx: BrepBox = boxPtr as BrepBox;
   bx.featureId = featureId;
   bx.w = w;
   bx.h = h;
@@ -83,7 +83,7 @@ export function brepCreateBox(featureId: i32, w: f64, h: f64, d: f64): usize {
 
 @unsafe
 export function brepOffsetFace(boxPtr: usize, role: i32, delta: f64): f64 {
-  let bx: BrepBox = changetype<BrepBox>(boxPtr);
+  let bx: BrepBox = boxPtr as BrepBox;
   if (role == TNP_ROLE_TOP || role == TNP_ROLE_BOTTOM) {
     bx.d = bx.d + delta;
     return bx.d;

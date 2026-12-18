@@ -49,7 +49,7 @@ export function datalogNew(): usize {
   let pCap: i32 = 512;
   let rCap: i32 = 64;
   let ptr: usize = alloc(sizeof(DatalogEngine));
-  let dl: DatalogEngine = changetype<DatalogEngine>(ptr);
+  let dl: DatalogEngine = ptr as DatalogEngine;
   dl.factsPtr = alloc(fCap * DL_FACT_STRIDE * 4) as ptr<u32>;
   dl.factCount = 0;
   dl.factCap = fCap;
@@ -91,7 +91,7 @@ function dlFindFact(dl: DatalogEngine, pred: u32, a0: u32, a1: u32, a2: u32): i3
 
 export function datalogFactExists(dlPtr: usize, pred: u32, a0: u32, a1: u32, a2: u32): bool {
   if (dlPtr == 0) return false;
-  let dl: DatalogEngine = changetype<DatalogEngine>(dlPtr);
+  let dl: DatalogEngine = dlPtr as DatalogEngine;
   return dlFindFact(dl, pred, a0, a1, a2) >= 0;
 }
 
@@ -113,7 +113,7 @@ function dlRehash(dl: DatalogEngine): void {
 
 export function datalogAddFact(dlPtr: usize, pred: u32, a0: u32, a1: u32, a2: u32): i32 {
   if (dlPtr == 0 || pred == 0) return -1;
-  let dl: DatalogEngine = changetype<DatalogEngine>(dlPtr);
+  let dl: DatalogEngine = dlPtr as DatalogEngine;
   let existing: i32 = dlFindFact(dl, pred, a0, a1, a2);
   if (existing >= 0) return existing;
 
@@ -168,7 +168,7 @@ export function datalogAddRule(
   negPred: u32
 ): i32 {
   if (dlPtr == 0) return -1;
-  let dl: DatalogEngine = changetype<DatalogEngine>(dlPtr);
+  let dl: DatalogEngine = dlPtr as DatalogEngine;
   if (dl.ruleCount >= dl.ruleCap) {
     let newCap: i32 = dl.ruleCap * 2;
     let newBuf: usize = alloc(newCap * sizeof(DatalogRule));
@@ -181,7 +181,7 @@ export function datalogAddRule(
   }
   let idx: i32 = dl.ruleCount;
   dl.ruleCount += 1;
-  let r: DatalogRule = changetype<DatalogRule>(dl.rulesPtr + ((idx * sizeof(DatalogRule)) as usize));
+  let r: DatalogRule = (dl.rulesPtr + ((idx * sizeof(DatalogRule)) as usize)) as DatalogRule;
   r.headPred = headPred;
   r.headVar0 = headVar0;
   r.headVar1 = headVar1;
@@ -221,9 +221,9 @@ function dlEvalRuleRange(
     env[r.b1Var1] = a11;
 
     if (r.b2Pred == 0) {
-      let ha0: u32 = r.headVar0 >= 0 ? env[r.headVar0] : 0;
-      let ha1: u32 = r.headVar1 >= 0 ? env[r.headVar1] : 0;
-      let ha2: u32 = r.headVar2 >= 0 ? env[r.headVar2] : 0;
+      let ha0: u32 = env[r.headVar0] if r.headVar0 >= 0 else 0;
+      let ha1: u32 = env[r.headVar1] if r.headVar1 >= 0 else 0;
+      let ha2: u32 = env[r.headVar2] if r.headVar2 >= 0 else 0;
       if (r.negPred == 0 || dlFindFact(dl, r.negPred, ha0, ha1, 0) < 0) {
         datalogAddFact(dlPtr, r.headPred, ha0, ha1, ha2);
       }
@@ -247,9 +247,9 @@ function dlEvalRuleRange(
 
         env[r.b2Var0] = a20;
         env[r.b2Var1] = a21;
-        let ha0: u32 = r.headVar0 >= 0 ? env[r.headVar0] : 0;
-        let ha1: u32 = r.headVar1 >= 0 ? env[r.headVar1] : 0;
-        let ha2: u32 = r.headVar2 >= 0 ? env[r.headVar2] : 0;
+        let ha0: u32 = env[r.headVar0] if r.headVar0 >= 0 else 0;
+        let ha1: u32 = env[r.headVar1] if r.headVar1 >= 0 else 0;
+        let ha2: u32 = env[r.headVar2] if r.headVar2 >= 0 else 0;
         if (r.negPred == 0 || dlFindFact(dl, r.negPred, ha0, ha1, 0) < 0) {
           datalogAddFact(dlPtr, r.headPred, ha0, ha1, ha2);
         }
@@ -260,8 +260,8 @@ function dlEvalRuleRange(
 
 export function datalogSolve(dlPtr: usize, maxIter: i32): i32 {
   if (dlPtr == 0) return 0;
-  let dl: DatalogEngine = changetype<DatalogEngine>(dlPtr);
-  let limit: i32 = maxIter > 0 ? maxIter : 100;
+  let dl: DatalogEngine = dlPtr as DatalogEngine;
+  let limit: i32 = maxIter if maxIter > 0 else 100;
   let deltaStart: i32 = 0;
   let deltaEnd: i32 = dl.factCount;
   let env: ptr<u32> = alloc(16 * 4) as ptr<u32>;
@@ -270,7 +270,7 @@ export function datalogSolve(dlPtr: usize, maxIter: i32): i32 {
   while (iter < limit && deltaStart < deltaEnd) {
     let prevEnd: i32 = dl.factCount;
     for (let rIdx: i32 = 0; rIdx < dl.ruleCount; rIdx++) {
-      let r: DatalogRule = changetype<DatalogRule>(dl.rulesPtr + ((rIdx * sizeof(DatalogRule)) as usize));
+      let r: DatalogRule = (dl.rulesPtr + ((rIdx * sizeof(DatalogRule)) as usize)) as DatalogRule;
       dlEvalRuleRange(dlPtr, dl, r, deltaStart, deltaEnd, env);
     }
     deltaStart = prevEnd;
@@ -306,10 +306,10 @@ export struct SatSolver {
 }
 
 export function satNew(numVars: i32): usize {
-  let nv: i32 = numVars > 0 ? numVars : 16;
+  let nv: i32 = numVars if numVars > 0 else 16;
   let cCap: i32 = 128;
   let ptr: usize = alloc(sizeof(SatSolver));
-  let s: SatSolver = changetype<SatSolver>(ptr);
+  let s: SatSolver = ptr as SatSolver;
   s.numVars = nv;
   s.assignPtr = alloc((nv + 1) * 4) as ptr<i32>;
   s.levelPtr = alloc((nv + 1) * 4) as ptr<i32>;
@@ -335,14 +335,14 @@ function satLitVal(s: SatSolver, lit: u32): i32 {
   if (asgn == SAT_UNASSIGNED) return SAT_UNASSIGNED;
   let sign: u32 = lit & 1;
   if (sign == 0) return asgn;
-  return asgn == SAT_TRUE ? SAT_FALSE : SAT_TRUE;
+  return SAT_FALSE if asgn == SAT_TRUE else SAT_TRUE;
 }
 
 function satAssign(s: SatSolver, lit: u32): bool {
   let v: i32 = (lit >> 1) as i32;
   if (v <= 0 || v > s.numVars) return false;
   let sign: u32 = lit & 1;
-  let targetVal: i32 = sign == 0 ? SAT_TRUE : SAT_FALSE;
+  let targetVal: i32 = SAT_TRUE if sign == 0 else SAT_FALSE;
   let cur: i32 = s.assignPtr[v];
   if (cur == SAT_UNASSIGNED) {
     s.assignPtr[v] = targetVal;
@@ -356,7 +356,7 @@ function satAssign(s: SatSolver, lit: u32): bool {
 
 export function satAddClause(satPtr: usize, litsPtr: ptr<u32>, len: i32): bool {
   if (satPtr == 0 || len <= 0) return false;
-  let s: SatSolver = changetype<SatSolver>(satPtr);
+  let s: SatSolver = satPtr as SatSolver;
   if (len == 1) {
     if (!satAssign(s, litsPtr[0])) {
       s.unsatOnInit = 1;
@@ -376,7 +376,7 @@ export function satAddClause(satPtr: usize, litsPtr: ptr<u32>, len: i32): bool {
   }
   let idx: i32 = s.clauseCount;
   s.clauseCount += 1;
-  let cl: SatClause = changetype<SatClause>(s.clausesPtr + ((idx * sizeof(SatClause)) as usize));
+  let cl: SatClause = (s.clausesPtr + ((idx * sizeof(SatClause)) as usize)) as SatClause;
   cl.size = len;
   cl.litsPtr = alloc(len * 4) as ptr<u32>;
   for (let i: i32 = 0; i < len; i++) {
@@ -390,7 +390,7 @@ function satPropagate(s: SatSolver): bool {
   while (changed) {
     changed = false;
     for (let i: i32 = 0; i < s.clauseCount; i++) {
-      let cl: SatClause = changetype<SatClause>(s.clausesPtr + ((i * sizeof(SatClause)) as usize));
+      let cl: SatClause = (s.clausesPtr + ((i * sizeof(SatClause)) as usize)) as SatClause;
       let sat: bool = false;
       let unassignedCount: i32 = 0;
       let lastUnassigned: u32 = 0;
@@ -461,14 +461,14 @@ function satDpllRec(s: SatSolver): bool {
 
 export function satSolve(satPtr: usize): bool {
   if (satPtr == 0) return false;
-  let s: SatSolver = changetype<SatSolver>(satPtr);
+  let s: SatSolver = satPtr as SatSolver;
   if (s.unsatOnInit != 0) return false;
   return satDpllRec(s);
 }
 
 export function satGetValue(satPtr: usize, varIdx: i32): i32 {
   if (satPtr == 0) return SAT_UNASSIGNED;
-  let s: SatSolver = changetype<SatSolver>(satPtr);
+  let s: SatSolver = satPtr as SatSolver;
   if (varIdx <= 0 || varIdx > s.numVars) return SAT_UNASSIGNED;
   return s.assignPtr[varIdx];
 }
@@ -477,7 +477,7 @@ export function satGetValue(satPtr: usize, varIdx: i32): i32 {
 
 export function reasonerAddSubtype(dlPtr: usize, subTypeHash: u32, superTypeHash: u32): void {
   if (dlPtr == 0) return;
-  let dl: DatalogEngine = changetype<DatalogEngine>(dlPtr);
+  let dl: DatalogEngine = dlPtr as DatalogEngine;
   if (dl.subtypeRuleAdded == 0) {
     // subClassOf(X, Z) :- subClassOf(X, Y), subClassOf(Y, Z)
     datalogAddRule(dlPtr, DL_PRED_SUBCLASS_OF, 0, 2, -1, DL_PRED_SUBCLASS_OF, 0, 1, DL_PRED_SUBCLASS_OF, 1, 2, 0);

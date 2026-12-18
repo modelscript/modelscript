@@ -49,10 +49,10 @@ function dceCopyNodeKeepNext(dst: AstNode, src: AstNode): void {
 
 function dceEvalIntConst(exprPtr: usize, okPtr: ptr<i32>): i32 {
   if (exprPtr == 0) { okPtr[0] = 0; return 0; }
-  let n = changetype<AstNode>(exprPtr);
+  let n = exprPtr as AstNode;
   if (n.kind == NK_INT) { okPtr[0] = 1; return n.intVal; }
   if (n.kind == NK_UNARY && n.op == TK_MINUS && n.left != 0) {
-    let inner = changetype<AstNode>(n.left);
+    let inner = n.left as AstNode;
     if (inner.kind == NK_INT) { okPtr[0] = 1; return -inner.intVal; }
   }
   okPtr[0] = 0;
@@ -61,23 +61,23 @@ function dceEvalIntConst(exprPtr: usize, okPtr: ptr<i32>): i32 {
 
 function dceInvalidateAssigned(nodePtr: usize, known: ptr<i32>, maxLocals: i32): void {
   if (nodePtr == 0) return;
-  let n = changetype<AstNode>(nodePtr);
+  let n = nodePtr as AstNode;
   let k = n.kind;
   if (k == NK_ASSIGN && n.left != 0) {
-    let lhs = changetype<AstNode>(n.left);
+    let lhs = n.left as AstNode;
     if (lhs.kind == NK_IDENT && lhs.intVal == 0 && lhs.resolvedIdx >= 0 && lhs.resolvedIdx < maxLocals) {
       known[lhs.resolvedIdx] = 0;
     }
   }
   if (k == NK_UNARY && (n.op == TK_PLUSPLUS || n.op == TK_MINUSMINUS) && n.left != 0) {
-    let opnd = changetype<AstNode>(n.left);
+    let opnd = n.left as AstNode;
     if (opnd.kind == NK_IDENT && opnd.intVal == 0 && opnd.resolvedIdx >= 0 && opnd.resolvedIdx < maxLocals) {
       known[opnd.resolvedIdx] = 0;
     }
   }
   if (k == NK_BLOCK) {
     let c = n.firstChild;
-    while (c != 0) { dceInvalidateAssigned(c, known, maxLocals); c = changetype<AstNode>(c).next; }
+    while (c != 0) { dceInvalidateAssigned(c, known, maxLocals); c = (c as AstNode).next; }
     return;
   }
   if (n.left != 0) dceInvalidateAssigned(n.left, known, maxLocals);
@@ -88,7 +88,7 @@ function dceInvalidateAssigned(nodePtr: usize, known: ptr<i32>, maxLocals: i32):
     let c = n.firstChild;
     while (c != 0) {
       dceInvalidateAssigned(c, known, maxLocals);
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
   }
 }
@@ -97,7 +97,7 @@ function dceInvalidateAssigned(nodePtr: usize, known: ptr<i32>, maxLocals: i32):
 @unsafe
 function dcePruneOctagonBlock(blkPtr: usize, maxLocals: i32): void {
   if (blkPtr == 0) return;
-  let node = changetype<AstNode>(blkPtr);
+  let node = blkPtr as AstNode;
   if (node.kind != NK_BLOCK) return;
   if (maxLocals < 64) maxLocals = 64;
 
@@ -107,7 +107,7 @@ function dcePruneOctagonBlock(blkPtr: usize, maxLocals: i32): void {
 
   let cur = node.firstChild;
   while (cur != 0) {
-    let s = changetype<AstNode>(cur);
+    let s = cur as AstNode;
     if (s.kind == NK_LET) {
       if (s.right != 0) dceInvalidateAssigned(s.right, known, maxLocals);
       if (s.resolvedIdx >= 0 && s.resolvedIdx < maxLocals && s.right != 0) {
@@ -120,14 +120,14 @@ function dcePruneOctagonBlock(blkPtr: usize, maxLocals: i32): void {
         }
       }
     } else if (s.kind == NK_IF && s.left != 0) {
-      let cond = changetype<AstNode>(s.left);
+      let cond = s.left as AstNode;
       let decided: i32 = 0; // 1 = always true, -1 = always false
       if (cond.kind == NK_BOOL || cond.kind == NK_INT) {
-        decided = cond.intVal != 0 ? 1 : -1;
+        decided = 1 if cond.intVal != 0 else -1;
       } else if (cond.kind == NK_BINARY && cond.left != 0 && cond.right != 0) {
         let op = cond.op;
         if (op == TK_LT || op == TK_LTE || op == TK_GT || op == TK_GTE || op == TK_EQEQ) {
-          let lhs = changetype<AstNode>(cond.left);
+          let lhs = cond.left as AstNode;
           let c = dceEvalIntConst(cond.right, okPtr);
           if (okPtr[0] != 0 && lhs.kind == NK_IDENT && lhs.intVal == 0 && lhs.resolvedIdx >= 0 && lhs.resolvedIdx < maxLocals && known[lhs.resolvedIdx] != 0) {
             let kv: i32 = vals[lhs.resolvedIdx];
@@ -137,15 +137,15 @@ function dcePruneOctagonBlock(blkPtr: usize, maxLocals: i32): void {
             else if (op == TK_GT) condTrue = kv > c;
             else if (op == TK_GTE) condTrue = kv >= c;
             else condTrue = kv == c;
-            decided = condTrue ? 1 : -1;
+            decided = 1 if condTrue else -1;
           }
         }
       }
       if (decided == -1) {
-        if (s.extra != 0) dceCopyNodeKeepNext(s, changetype<AstNode>(s.extra));
+        if (s.extra != 0) dceCopyNodeKeepNext(s, s.extra as AstNode);
         else { s.kind = NK_BLOCK; s.firstChild = 0; s.left = 0; s.right = 0; s.extra = 0; }
       } else if (decided == 1 && s.right != 0) {
-        dceCopyNodeKeepNext(s, changetype<AstNode>(s.right));
+        dceCopyNodeKeepNext(s, s.right as AstNode);
       }
       dceInvalidateAssigned(cur, known, maxLocals);
     } else if (s.kind == NK_WHILE || s.kind == NK_FOR) {
@@ -159,7 +159,7 @@ function dcePruneOctagonBlock(blkPtr: usize, maxLocals: i32): void {
 
 function dceStructuredBlock(blkPtr: usize, maxLocals: i32): void {
   if (blkPtr == 0) return;
-  let node = changetype<AstNode>(blkPtr);
+  let node = blkPtr as AstNode;
   if (node.kind == NK_IF) {
     dceStructuredBlock(node.right, maxLocals);
     dceStructuredBlock(node.extra, maxLocals);
@@ -174,7 +174,7 @@ function dceStructuredBlock(blkPtr: usize, maxLocals: i32): void {
   dcePruneOctagonBlock(blkPtr, maxLocals);
   let cur = node.firstChild;
   while (cur != 0) {
-    let s = changetype<AstNode>(cur);
+    let s = cur as AstNode;
     dceStructuredBlock(cur, maxLocals);
     if (s.kind == NK_RETURN || s.kind == NK_BREAK || s.kind == NK_CONTINUE) {
       // Drop unreachable statements after terminator in this block
@@ -199,9 +199,9 @@ function dceCfgFn(fnNode: AstNode): void {
     changed = false;
     let curBlk = 0;
     let terminated = false;
-    let cur = changetype<AstNode>(fnNode.right).firstChild;
+    let cur = (fnNode.right as AstNode).firstChild;
     while (cur != 0) {
-      let s = changetype<AstNode>(cur);
+      let s = cur as AstNode;
       if (s.kind == NK_LABEL) {
         if (!terminated && s.resolvedIdx > 0 && curBlk < s.resolvedIdx && load<i32>(reach + ((curBlk * 4) as usize)) != 0) {
           let rAddr = reach + ((s.resolvedIdx * 4) as usize);
@@ -246,10 +246,10 @@ function dceCfgFn(fnNode: AstNode): void {
   let curBlk = 0;
   let keep = load<i32>(reach) != 0;
   let term = false;
-  let cur = changetype<AstNode>(fnNode.right).firstChild;
+  let cur = (fnNode.right as AstNode).firstChild;
   while (cur != 0) {
-    let nxt = changetype<AstNode>(cur).next;
-    let s = changetype<AstNode>(cur);
+    let nxt = (cur as AstNode).next;
+    let s = cur as AstNode;
     if (s.kind == NK_LABEL) {
       curBlk = s.resolvedIdx;
       let newId = load<i32>(remap + ((curBlk * 4) as usize));
@@ -281,13 +281,13 @@ function dceCfgFn(fnNode: AstNode): void {
 }
 
 export function dceProgram(progPtr: usize): void {
-  let cur = changetype<AstNode>(progPtr).firstChild;
+  let cur = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d = changetype<AstNode>(cur);
+    let d = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0 && d.right != 0) {
       if (d.extLen > 0) dceCfgFn(d);
       else {
-        let maxLocals: i32 = d.intVal > 64 ? d.intVal : 64;
+        let maxLocals: i32 = d.intVal if d.intVal > 64 else 64;
         dceStructuredBlock(d.right, maxLocals);
       }
     }

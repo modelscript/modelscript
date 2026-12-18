@@ -9,9 +9,9 @@ import { CsrMatrix } from "../math/sparse-matrix";
 
 // Solve symmetric A * x = b where A is n x n CSR matrix using sparse-row LDL^T
 // (scatter-gather dense row workspace of size n, O(nnz(L)) flops).
-export fn csrSolveLdltF64(csrPtr: usize, b: ptr<f64>, outX: ptr<f64>): bool {
+export function csrSolveLdltF64(csrPtr: usize, b: ptr<f64>, outX: ptr<f64>): bool {
   if (csrPtr == 0) return false;
-  let m: CsrMatrix = changetype<CsrMatrix>(csrPtr);
+  let m: CsrMatrix = (csrPtr as CsrMatrix);
   let n: i32 = m.rows;
   if (n <= 0 || m.cols != n) return false;
 
@@ -87,7 +87,7 @@ export fn csrSolveLdltF64(csrPtr: usize, b: ptr<f64>, outX: ptr<f64>): bool {
 // Direct sparse-input LU solver for general nonsymmetric CSR matrix A * x = b.
 // Uses dense threshold-pivoted LU for n <= 64 and RCM + Gilbert-Peierls sparse LU for n > 64.
 @unsafe
-fn csrSolveLuSparseF64(m: CsrMatrix, b: ptr<f64>, outX: ptr<f64>): bool {
+function csrSolveLuSparseF64(m: CsrMatrix, b: ptr<f64>, outX: ptr<f64>): bool {
   let n: i32 = m.rows;
   let rp: ptr<i32> = m.rowPtr as ptr<i32>;
   let ci: ptr<i32> = m.colIdx as ptr<i32>;
@@ -120,7 +120,7 @@ fn csrSolveLuSparseF64(m: CsrMatrix, b: ptr<f64>, outX: ptr<f64>): bool {
     acc += deg[i];
   }
   symRowPtr[n] = acc;
-  let symColIdx: ptr<i32> = stdAlloc((acc > 0 ? acc : 1) * 4) as ptr<i32>;
+  let symColIdx: ptr<i32> = stdAlloc((acc if acc > 0 else 1) * 4) as ptr<i32>;
   for (let r: i32 = 0; r < n; r += 1) {
     let s: i32 = rp[r];
     let e: i32 = rp[r + 1];
@@ -222,8 +222,8 @@ fn csrSolveLuSparseF64(m: CsrMatrix, b: ptr<f64>, outX: ptr<f64>): bool {
     cAcc += colCounts[j];
   }
   aColPtr[n] = cAcc;
-  let aRowIdx: ptr<i32> = stdAlloc((cAcc > 0 ? cAcc : 1) * 4) as ptr<i32>;
-  let aVals: ptr<f64> = stdAlloc((cAcc > 0 ? cAcc : 1) * 8) as ptr<f64>;
+  let aRowIdx: ptr<i32> = stdAlloc((cAcc if cAcc > 0 else 1) * 4) as ptr<i32>;
+  let aVals: ptr<f64> = stdAlloc((cAcc if cAcc > 0 else 1) * 8) as ptr<f64>;
   for (let r: i32 = 0; r < n; r += 1) {
     let pr: i32 = invPerm[r];
     let s: i32 = rp[r];
@@ -279,7 +279,7 @@ fn csrSolveLuSparseF64(m: CsrMatrix, b: ptr<f64>, outX: ptr<f64>): bool {
         dfsStk[0] = row;
         mark[row] = stamp;
         let k0: i32 = pinv[row];
-        dfsP[0] = k0 >= 0 ? lColStart[k0] : 0;
+        dfsP[0] = lColStart[k0] if k0 >= 0 else 0;
         while (head >= 0) {
           let cur: i32 = dfsStk[head];
           let kStep: i32 = pinv[cur];
@@ -296,7 +296,7 @@ fn csrSolveLuSparseF64(m: CsrMatrix, b: ptr<f64>, outX: ptr<f64>): bool {
                 head += 1;
                 dfsStk[head] = r2;
                 let k2: i32 = pinv[r2];
-                dfsP[head] = k2 >= 0 ? lColStart[k2] : 0;
+                dfsP[head] = lColStart[k2] if k2 >= 0 else 0;
                 advanced = true;
                 break;
               }
@@ -435,9 +435,9 @@ fn csrSolveLuSparseF64(m: CsrMatrix, b: ptr<f64>, outX: ptr<f64>): bool {
   return true;
 }
 
-export fn csrSolveLuF64(csrPtr: usize, b: ptr<f64>, outX: ptr<f64>): bool {
+export function csrSolveLuF64(csrPtr: usize, b: ptr<f64>, outX: ptr<f64>): bool {
   if (csrPtr == 0) return false;
-  let m: CsrMatrix = changetype<CsrMatrix>(csrPtr);
+  let m: CsrMatrix = (csrPtr as CsrMatrix);
   let n: i32 = m.rows;
   if (n <= 0 || m.cols != n) return false;
   if (n > 64) {

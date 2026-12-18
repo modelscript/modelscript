@@ -23,9 +23,9 @@ export struct FloorplanSegment2D {
 
 @unsafe
 export function sliceWallAtHeight(wallPtr: usize, cutZ: f64): usize {
-  let w: IfcWall3D = changetype<IfcWall3D>(wallPtr);
+  let w: IfcWall3D = wallPtr as IfcWall3D;
   let segPtr: usize = alloc(sizeof(FloorplanSegment2D) as i32);
-  let seg: FloorplanSegment2D = changetype<FloorplanSegment2D>(segPtr);
+  let seg: FloorplanSegment2D = segPtr as FloorplanSegment2D;
   seg.entityId = w.entityId;
   if (cutZ < w.zMin || cutZ > w.zMax) {
     seg.hit = 0;

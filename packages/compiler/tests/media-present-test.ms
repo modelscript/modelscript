@@ -2,7 +2,7 @@
 // Comprehensive Verification Suite for Capability-Based Zero-Copy Multimedia & Presentation Architecture.
 // Covers:
 //   Layer 1: std/media/{format,clock,pool,graph} (Sysmem negotiation, vsync clock, 1-to-2 zero-copy fan-out, DAG + attenuation)
-//   Layer 2: std/present/{scene,compositor} + std/gfx/rhi (view-token KERR_PERM, Z-order alpha blend, damage skip, RHI VMO/pool target)
+//   Layer 2: std/present/{scene,compositor} + std/platform/gfx/rhi (view-token KERR_PERM, Z-order alpha blend, damage skip, RHI VMO/pool target)
 //   Layer 3: std/sys/servers/{media_server,compositor_server} (CSpace attenuation, zero-copy VMO commit, release Notification fences)
 
 import { host_print, stdAlloc, stdArenaInit } from "../std/alloc/arena";
@@ -17,9 +17,9 @@ import {
   MM_WRITE,
   alignUpPage,
   memZero,
-} from "../std/sys/core/types";
-import { ArchHal } from "../std/sys/arch/hal";
-import { WasmSimHalState, provideWasmSimHal } from "../std/sys/arch/wasm_sim";
+} from "../std/platform/sys/core/types";
+import { ArchHal } from "../std/platform/sys/arch/hal";
+import { WasmSimHalState, provideWasmSimHal } from "../std/platform/sys/arch/wasm_sim";
 import {
   CAP_ALL,
   CAP_DERIVE,
@@ -27,14 +27,14 @@ import {
   CAP_READ,
   CAP_SEND,
   CAP_WRITE,
-} from "../std/sys/cap/rights";
+} from "../std/platform/sys/cap/rights";
 import {
   CAP_OBJ_ENDPOINT,
   CAP_OBJ_IORING,
   CAP_OBJ_NOTIFICATION,
   CAP_OBJ_VMO,
   capObjAlloc,
-} from "../std/sys/cap/objects";
+} from "../std/platform/sys/cap/objects";
 import {
   IORING_OP_COMP_COMPOSE,
   IORING_OP_MEDIA_RELEASE,
@@ -45,7 +45,7 @@ import {
   ioRingPopCqe,
   ioRingPushSqe,
   ioRingRequiredBytes,
-} from "../std/sys/io/io_uring";
+} from "../std/platform/sys/io/io_uring";
 import {
   CSpace,
   CapSlot,
@@ -53,9 +53,9 @@ import {
   cspaceLookup,
   cspaceMint,
   cspaceRequiredBytes,
-} from "../std/sys/cap/cspace";
-import { vmoCreate, vmoDestroy, vmoPhysAt, vmoRead, vmoWrite } from "../std/sys/mm/vmo";
-import { microThreadSpawn } from "../std/sys/micro/sched";
+} from "../std/platform/sys/cap/cspace";
+import { vmoCreate, vmoDestroy, vmoPhysAt, vmoRead, vmoWrite } from "../std/platform/sys/mm/vmo";
+import { microThreadSpawn } from "../std/platform/sys/micro/sched";
 import {
   Endpoint,
   IpcMessage,
@@ -65,16 +65,16 @@ import {
   ipcRecv,
   notifInit,
   notifTryPoll,
-} from "../std/sys/micro/ipc";
+} from "../std/platform/sys/micro/ipc";
 import {
   KernelConfig,
   MEM_KIND_RAM,
   kernelConfigAddRegion,
   kernelConfigDefaultBufferAt,
   kernelConfigRequiredBytes,
-} from "../std/sys/config/config";
-import { registryResolve } from "../std/sys/config/registry";
-import { MicroKernel, kernelGetLastBooted, provideMicroKernel } from "../std/sys/config/boot";
+} from "../std/platform/sys/config/config";
+import { registryResolve } from "../std/platform/sys/config/registry";
+import { MicroKernel, kernelGetLastBooted, provideMicroKernel } from "../std/platform/sys/config/boot";
 
 import {
   AUD_FMT_F32,
@@ -88,7 +88,7 @@ import {
   mediaConstraintsNegotiate,
   mediaFmtBit,
   mediaFormatTotalBytes,
-} from "../std/media/format";
+} from "../std/platform/media/format";
 import {
   MediaClock,
   mediaClockAdvance,
@@ -96,7 +96,7 @@ import {
   mediaClockNextVsync,
   mediaClockSetRate,
   mediaClockStepFrame,
-} from "../std/media/clock";
+} from "../std/platform/media/clock";
 import {
   MediaBufferPool,
   MediaBufferSlot,
@@ -109,7 +109,7 @@ import {
   mediaPoolReleaseConsume,
   mediaPoolRequiredBytes,
   mediaPoolSlotPtr,
-} from "../std/media/pool";
+} from "../std/platform/media/pool";
 import {
   MEDIA_NODE_MIXER,
   MEDIA_NODE_PRODUCER,
@@ -134,7 +134,7 @@ import {
   mediaGraphInitAt,
   mediaGraphRequiredBytes,
   mediaGraphTick,
-} from "../std/media/graph";
+} from "../std/platform/media/graph";
 import {
   PresentScene,
   SCENE_NODE_OPAQUE,
@@ -148,7 +148,7 @@ import {
   presentSceneSetFlags,
   presentSceneSetLayout,
   presentSceneWorldPos,
-} from "../std/present/scene";
+} from "../std/platform/present/scene";
 import {
   PresentCompositor,
   presentCompositorCommitSurface,
@@ -156,7 +156,7 @@ import {
   presentCompositorComposeGfx,
   presentCompositorImportSurfaceTexture,
   presentCompositorInit,
-} from "../std/present/compositor";
+} from "../std/platform/present/compositor";
 import {
   INPUT_EV_KEY_DOWN,
   INPUT_EV_POINTER_DOWN,
@@ -168,7 +168,7 @@ import {
   presentInputRouteEvent,
   presentInputRouterInitAt,
   presentInputRouterRequiredBytes,
-} from "../std/present/input";
+} from "../std/platform/present/input";
 import {
   GFX_BACKEND_SOFT,
   GFX_BUF_VERTEX,
@@ -177,9 +177,9 @@ import {
   gfxCreateDevice,
   gfxDeviceGetTexture,
   gfxImportExternalBuffer,
-} from "../std/gfx/rhi";
-import { gfx2dBegin, gfx2dCreate, gfx2dEncoder, gfx2dFillRect, gfx2dFlush } from "../std/gfx/gfx2d";
-import { gfxSoftSubmit } from "../std/gfx/backend_soft";
+} from "../std/platform/gfx/rhi";
+import { gfx2dBegin, gfx2dCreate, gfx2dEncoder, gfx2dFillRect, gfx2dFlush } from "../std/platform/gfx/gfx2d";
+import { gfxSoftSubmit } from "../std/platform/gfx/backend_soft";
 import {
   MEDIA_SVC_ATTACH_VMO,
   MEDIA_SVC_DERIVE_CONSUMER,
@@ -192,7 +192,7 @@ import {
   mediaServerRegister,
   mediaServerRequiredBytes,
   mediaServerSetIoRing,
-} from "../std/sys/servers/media_server";
+} from "../std/platform/sys/servers/media_server";
 import {
   COMP_SVC_COMMIT_VMO,
   COMP_SVC_COMPOSE,
@@ -212,7 +212,7 @@ import {
   compositorServerSetInputRouter,
   compositorServerSetIoRing,
   compositorServerSetScanout,
-} from "../std/sys/servers/compositor_server";
+} from "../std/platform/sys/servers/compositor_server";
 import {
   VIRTIO_ABS_X,
   VIRTIO_ABS_Y,
@@ -226,7 +226,7 @@ import {
   virtioInputRingBytes,
   virtioInputSimPushRaw,
   virtioInputSimSetup,
-} from "../std/sys/drv/virtio_input";
+} from "../std/platform/sys/drv/virtio_input";
 import {
   VIRTIO_SND_PCM_FMT_FLOAT,
   VirtioSndDev,
@@ -237,12 +237,12 @@ import {
   virtioSndSetIrqNotif,
   virtioSndSimProcess,
   virtioSndSimSetup,
-} from "../std/sys/drv/virtio_snd";
+} from "../std/platform/sys/drv/virtio_snd";
 import {
   ScanoutLfbTarget,
   presentScanoutLfbCallback,
   presentScanoutLfbInit,
-} from "../std/present/scanout";
+} from "../std/platform/present/scanout";
 import {
   mediaAdpcmDecode,
   mediaAdpcmEncode,
@@ -255,7 +255,7 @@ import {
   mediaQoiEncode,
   mediaWavParseHeader,
   mediaWavWriteHeader,
-} from "../std/media/codecs";
+} from "../std/platform/media/codecs";
 import {
   MediaTimelineFence,
   mediaTimelineArmWait,
@@ -265,39 +265,39 @@ import {
   mediaTimelineIsReached,
   mediaTimelineSignal,
   mediaTimelineValue,
-} from "../std/media/sync";
+} from "../std/platform/media/sync";
 
 function klog(msg: ptr<u8>, len: i32): void {
   host_print(msg as usize, len);
   let nl: usize = stdAlloc(4);
-  store<u8>(nl, 10 as u8);
+  store<u8>(nl, 10u8);
   host_print(nl, 1);
 }
 
-fn failStep(code: i32): i32 {
+function failStep(code: i32): i32 {
   let buf: usize = stdAlloc(32);
-  store<u8>(buf + 0, 70 as u8);  // 'F'
-  store<u8>(buf + 1, 65 as u8);  // 'A'
-  store<u8>(buf + 2, 73 as u8);  // 'I'
-  store<u8>(buf + 3, 76 as u8);  // 'L'
-  store<u8>(buf + 4, 32 as u8);  // ' '
+  store<u8>(buf + 0, 70u8);  // 'F'
+  store<u8>(buf + 1, 65u8);  // 'A'
+  store<u8>(buf + 2, 73u8);  // 'I'
+  store<u8>(buf + 3, 76u8);  // 'L'
+  store<u8>(buf + 4, 32u8);  // ' '
   let d2: i32 = (code / 100) % 10;
   let d1: i32 = (code / 10) % 10;
   let d0: i32 = code % 10;
   store<u8>(buf + 5, (48 + d2) as u8);
   store<u8>(buf + 6, (48 + d1) as u8);
   store<u8>(buf + 7, (48 + d0) as u8);
-  store<u8>(buf + 8, 10 as u8);
+  store<u8>(buf + 8, 10u8);
   host_print(buf, 9);
   return code;
 }
 
 @Provide
-fn provideMediaKernelConfig(): KernelConfig {
+function provideMediaKernelConfig(): KernelConfig {
   let cfgBytes: i32 = kernelConfigRequiredBytes(4, 2);
   let cfgMem: usize = stdAlloc(cfgBytes);
   let cfgPtr: usize = kernelConfigDefaultBufferAt(cfgMem, 4, 2);
-  let cfg: KernelConfig = changetype<KernelConfig>(cfgPtr);
+  let cfg: KernelConfig = (cfgPtr as KernelConfig);
 
   let ramBytes: usize = 512 * 1024;
   let ramBase: usize = alignUpPage(stdAlloc((ramBytes as i32) + 4096));
@@ -315,7 +315,7 @@ fn provideMediaKernelConfig(): KernelConfig {
 }
 
 @Provide
-fn provideMediaBootKernel(cfg: KernelConfig, hal: ArchHal): MicroKernel {
+function provideMediaBootKernel(cfg: KernelConfig, hal: ArchHal): MicroKernel {
   return provideMicroKernel(cfg, hal);
 }
 
@@ -324,9 +324,9 @@ function testLayer1FormatAndClock(): i32 {
   let caPtr: usize = stdAlloc(sizeof(MediaConstraints));
   let cbPtr: usize = stdAlloc(sizeof(MediaConstraints));
   let fmtPtr: usize = stdAlloc(sizeof(MediaFormat));
-  let ca: MediaConstraints = changetype<MediaConstraints>(caPtr);
-  let cb: MediaConstraints = changetype<MediaConstraints>(cbPtr);
-  let fmt: MediaFormat = changetype<MediaFormat>(fmtPtr);
+  let ca: MediaConstraints = (caPtr as MediaConstraints);
+  let cb: MediaConstraints = (cbPtr as MediaConstraints);
+  let fmt: MediaFormat = (fmtPtr as MediaFormat);
 
   ca.kind = MEDIA_KIND_VIDEO;
   ca.fmtMask = mediaFmtBit(PIX_FMT_RGBA8) | mediaFmtBit(PIX_FMT_BGRA8);
@@ -364,15 +364,15 @@ function testLayer1FormatAndClock(): i32 {
 
   // Vsync clock check
   let clkPtr: usize = stdAlloc(sizeof(MediaClock));
-  if (mediaClockInit(clkPtr, 1000000 as i64, 16666667 as i64) != KERR_OK) return failStep(108);
-  let clk: MediaClock = changetype<MediaClock>(clkPtr);
+  if (mediaClockInit(clkPtr, 1000000i64, 16666667i64) != KERR_OK) return failStep(108);
+  let clk: MediaClock = (clkPtr as MediaClock);
   if (mediaClockNextVsync(clkPtr) != (1000000 + 16666667) as i64) return failStep(109);
-  mediaClockAdvance(clkPtr, 5000000 as i64);
-  if (clk.nowNs != (6000000 as i64)) return failStep(110);
+  mediaClockAdvance(clkPtr, 5000000i64);
+  if (clk.nowNs != (6000000i64)) return failStep(110);
   mediaClockSetRate(clkPtr, 2, 1);
-  mediaClockAdvance(clkPtr, 1000000 as i64);
-  if (clk.nowNs != (8000000 as i64)) return failStep(111);
-  if (mediaClockStepFrame(clkPtr) != (1 as i64)) return failStep(112);
+  mediaClockAdvance(clkPtr, 1000000i64);
+  if (clk.nowNs != (8000000i64)) return failStep(111);
+  if (mediaClockStepFrame(clkPtr) != (1i64)) return failStep(112);
 
   klog("LAYER 1 FORMAT+CLOCK OK" as ptr<u8>, 23);
   return 0;
@@ -392,7 +392,7 @@ function testLayer1PoolAndFanout(): i32 {
   store<i32>(buf0, 0x11223344);
 
   // Commit with 2 fan-out consumers
-  if (mediaPoolCommitProduce(poolPtr, s0, 500 as i64, 2, 1) != KERR_OK) return failStep(204);
+  if (mediaPoolCommitProduce(poolPtr, s0, 500i64, 2, 1) != KERR_OK) return failStep(204);
 
   // Producer cannot acquire another slot while this single slot is in flight
   if (mediaPoolAcquireProduce(poolPtr) != KERR_NOSPC) return failStep(205);
@@ -408,7 +408,7 @@ function testLayer1PoolAndFanout(): i32 {
 
   // Second release frees the slot (returns 1)
   if (mediaPoolReleaseConsume(poolPtr, s0) != 1) return failStep(209);
-  if (changetype<MediaBufferSlot>(mediaPoolSlotPtr(poolPtr, s0)).state != SLOT_FREE) {
+  if (((mediaPoolSlotPtr(poolPtr, s0)) as MediaBufferSlot).state != SLOT_FREE) {
     return failStep(210);
   }
   if (mediaPoolAcquireProduce(poolPtr) != 0) return failStep(211);
@@ -439,10 +439,10 @@ function testLayer1Graph(): i32 {
     mediaPoolAttachSlot(pM, i, stdAlloc(16), 16, i);
   }
 
-  let nSrc0: i32 = mediaGraphAddNode(gPtr, MEDIA_NODE_PRODUCER, MEDIA_OP_AUDIO_CONST, 0, 2.0, 0 as usize);
-  let nSrc1: i32 = mediaGraphAddNode(gPtr, MEDIA_NODE_PRODUCER, MEDIA_OP_AUDIO_CONST, 0, 3.0, 0 as usize);
-  let nGain: i32 = mediaGraphAddNode(gPtr, MEDIA_NODE_TRANSFORM, MEDIA_OP_AUDIO_GAIN, 0, 0.5, 0 as usize);
-  let nMix: i32 = mediaGraphAddNode(gPtr, MEDIA_NODE_MIXER, MEDIA_OP_AUDIO_MIX, 0, 1.0, 0 as usize);
+  let nSrc0: i32 = mediaGraphAddNode(gPtr, MEDIA_NODE_PRODUCER, MEDIA_OP_AUDIO_CONST, 0, 2.0, 0usize);
+  let nSrc1: i32 = mediaGraphAddNode(gPtr, MEDIA_NODE_PRODUCER, MEDIA_OP_AUDIO_CONST, 0, 3.0, 0usize);
+  let nGain: i32 = mediaGraphAddNode(gPtr, MEDIA_NODE_TRANSFORM, MEDIA_OP_AUDIO_GAIN, 0, 0.5, 0usize);
+  let nMix: i32 = mediaGraphAddNode(gPtr, MEDIA_NODE_MIXER, MEDIA_OP_AUDIO_MIX, 0, 1.0, 0usize);
   let sinkOut: usize = stdAlloc(16);
   let nSink: i32 = mediaGraphAddNode(gPtr, MEDIA_NODE_SINK, MEDIA_OP_NONE, 16, 0.0, sinkOut);
 
@@ -462,10 +462,10 @@ function testLayer1Graph(): i32 {
   if (mediaGraphConnect(gPtr, nMix, nSink, pM, CAP_READ | CAP_WRITE, CAP_READ) < 0) return failStep(307);
 
   if (mediaGraphCompile(gPtr) != KERR_OK) return failStep(308);
-  if (mediaGraphTick(gPtr, 1000 as i64) != KERR_OK) return failStep(309);
+  if (mediaGraphTick(gPtr, 1000i64) != KERR_OK) return failStep(309);
   for (let i: i32 = 0; i < 4; i++) {
     let val: f32 = load<f32>(sinkOut + ((i * 4) as usize));
-    if (val < (3.99 as f32) || val > (4.01 as f32)) return failStep(310);
+    if (val < (3.99f32) || val > (4.01f32)) return failStep(310);
   }
 
   // Video fill -> copy -> sink verification
@@ -478,20 +478,20 @@ function testLayer1Graph(): i32 {
   mediaPoolAttachSlot(pV0, 0, stdAlloc(16), 16, 0);
   mediaPoolAttachSlot(pV1, 0, stdAlloc(16), 16, 1);
 
-  let vFill: i32 = mediaGraphAddNode(gVidPtr, MEDIA_NODE_PRODUCER, MEDIA_OP_VIDEO_FILL, 0xFF00AA55 as i32, 0.0, 0 as usize);
-  let vCopy: i32 = mediaGraphAddNode(gVidPtr, MEDIA_NODE_TRANSFORM, MEDIA_OP_VIDEO_COPY, 0, 0.0, 0 as usize);
+  let vFill: i32 = mediaGraphAddNode(gVidPtr, MEDIA_NODE_PRODUCER, MEDIA_OP_VIDEO_FILL, 0xFF00AA55 as i32, 0.0, 0usize);
+  let vCopy: i32 = mediaGraphAddNode(gVidPtr, MEDIA_NODE_TRANSFORM, MEDIA_OP_VIDEO_COPY, 0, 0.0, 0usize);
   let vOut: usize = stdAlloc(16);
   let vSink: i32 = mediaGraphAddNode(gVidPtr, MEDIA_NODE_SINK, MEDIA_OP_NONE, 16, 0.0, vOut);
   mediaGraphConnect(gVidPtr, vFill, vCopy, pV0, CAP_READ | CAP_WRITE, CAP_READ);
   mediaGraphConnect(gVidPtr, vCopy, vSink, pV1, CAP_READ | CAP_WRITE, CAP_READ);
-  if (mediaGraphTick(gVidPtr, 2000 as i64) != KERR_OK) return failStep(311);
+  if (mediaGraphTick(gVidPtr, 2000i64) != KERR_OK) return failStep(311);
   if (load<i32>(vOut) != (0xFF00AA55 as i32)) return failStep(312);
 
   // Cycle rejection check on a separate cyclic graph
   let gCycPtr: usize = stdAlloc(sizeof(MediaGraph));
   mediaGraphInitAt(gCycPtr, stdAlloc(mediaGraphRequiredBytes(4, 4)), 4, 4);
-  let c0: i32 = mediaGraphAddNode(gCycPtr, MEDIA_NODE_TRANSFORM, MEDIA_OP_NONE, 0, 0.0, 0 as usize);
-  let c1: i32 = mediaGraphAddNode(gCycPtr, MEDIA_NODE_TRANSFORM, MEDIA_OP_NONE, 0, 0.0, 0 as usize);
+  let c0: i32 = mediaGraphAddNode(gCycPtr, MEDIA_NODE_TRANSFORM, MEDIA_OP_NONE, 0, 0.0, 0usize);
+  let c1: i32 = mediaGraphAddNode(gCycPtr, MEDIA_NODE_TRANSFORM, MEDIA_OP_NONE, 0, 0.0, 0usize);
   mediaGraphConnect(gCycPtr, c0, c1, pV0, CAP_READ | CAP_WRITE, CAP_READ);
   mediaGraphConnect(gCycPtr, c1, c0, pV1, CAP_READ | CAP_WRITE, CAP_READ);
   if (mediaGraphCompile(gCycPtr) != KERR_INVAL) return failStep(313);
@@ -506,8 +506,8 @@ function testLayer2SceneAndCompositor(): i32 {
   let scMem: usize = stdAlloc(presentSceneRequiredBytes(8, 4));
   if (presentSceneInitAt(scPtr, scMem, 8, 4) == 0) return failStep(401);
 
-  let tokA: i64 = 101 as i64;
-  let tokB: i64 = 202 as i64;
+  let tokA: i64 = 101i64;
+  let tokB: i64 = 202i64;
   let sidA: i32 = presentSceneCreateSurface(scPtr, 4, 4, 16, PIX_FMT_RGBA8, tokA);
   let sidB: i32 = presentSceneCreateSurface(scPtr, 4, 4, 16, PIX_FMT_RGBA8, tokB);
   let nidA: i32 = presentSceneCreateNode(scPtr, 0, tokA);
@@ -541,10 +541,10 @@ function testLayer2SceneAndCompositor(): i32 {
   let g2d: usize = gfx2dCreate(devPtr, 4);
   // Clear to opaque red: R=255, G=0, B=0, A=255 -> 0xFF0000FF
   gfx2dBegin(g2d, 0xFF0000FF as i32);
-  gfx2dFillRect(g2d, 0.0 as f32, 0.0 as f32, 4.0 as f32, 4.0 as f32, 1.0 as f32, 0.0 as f32, 0.0 as f32, 1.0 as f32);
+  gfx2dFillRect(g2d, 0.0f32, 0.0f32, 4.0f32, 4.0f32, 1.0f32, 0.0f32, 0.0f32, 1.0f32);
   gfx2dFlush(g2d);
   gfxSoftSubmit(devPtr, gfx2dEncoder(g2d));
-  mediaPoolCommitProduce(poolA, sA, 100 as i64, 1, 1);
+  mediaPoolCommitProduce(poolA, sA, 100i64, 1, 1);
 
   // Pool B has semi-transparent green (A=128, G=255 -> 0x8000FF00)
   let poolB: usize = stdAlloc(sizeof(MediaBufferPool));
@@ -555,20 +555,20 @@ function testLayer2SceneAndCompositor(): i32 {
   for (let i: i32 = 0; i < 16; i++) {
     store<i32>(bufB + ((i * 4) as usize), 0x8000FF00 as i32);
   }
-  mediaPoolCommitProduce(poolB, sB, 100 as i64, 1, 1);
+  mediaPoolCommitProduce(poolB, sB, 100i64, 1, 1);
 
   let dstFb: usize = stdAlloc(64);
   let clkPtr: usize = stdAlloc(sizeof(MediaClock));
-  mediaClockInit(clkPtr, 0 as i64, 16666667 as i64);
+  mediaClockInit(clkPtr, 0i64, 16666667i64);
   let compPtr: usize = stdAlloc(sizeof(PresentCompositor));
-  if (presentCompositorInit(compPtr, scPtr, clkPtr, dstFb, 4, 4, 16, 0xFF000000 as i32, 0 as usize) != KERR_OK) {
+  if (presentCompositorInit(compPtr, scPtr, clkPtr, dstFb, 4, 4, 16, 0xFF000000 as i32, 0usize) != KERR_OK) {
     return failStep(412);
   }
 
-  if (presentCompositorCommitSurface(compPtr, sidA, tokA, poolA, sA, 0 as usize) != KERR_OK) return failStep(413);
-  if (presentCompositorCommitSurface(compPtr, sidB, tokB, poolB, sB, 0 as usize) != KERR_OK) return failStep(414);
+  if (presentCompositorCommitSurface(compPtr, sidA, tokA, poolA, sA, 0usize) != KERR_OK) return failStep(413);
+  if (presentCompositorCommitSurface(compPtr, sidB, tokB, poolB, sB, 0usize) != KERR_OK) return failStep(414);
 
-  if (presentCompositorComposeFrame(compPtr, 16666667 as i64) != 1) return failStep(415);
+  if (presentCompositorComposeFrame(compPtr, 16666667i64) != 1) return failStep(415);
 
   // Pixel (0,0) is only surface A (opaque red: R=255, G=0, B=0, A=255)
   let px00: i32 = load<i32>(dstFb);
@@ -581,9 +581,9 @@ function testLayer2SceneAndCompositor(): i32 {
   if (r11 < 110 || r11 > 145 || g11 < 110 || g11 > 145) return failStep(417);
 
   // Clean frame with no new damage must skip composition
-  if (presentCompositorComposeFrame(compPtr, 33333334 as i64) != 0) return failStep(418);
-  let comp: PresentCompositor = changetype<PresentCompositor>(compPtr);
-  if (comp.framesComposed != (1 as i64) || comp.framesSkipped != (1 as i64)) return failStep(419);
+  if (presentCompositorComposeFrame(compPtr, 33333334i64) != 0) return failStep(418);
+  let comp: PresentCompositor = (compPtr as PresentCompositor);
+  if (comp.framesComposed != (1i64) || comp.framesSkipped != (1i64)) return failStep(419);
 
   klog("LAYER 2 SCENE+COMPOSITOR OK" as ptr<u8>, 28);
   return 0;
@@ -607,59 +607,59 @@ function testLayer3Servers(mk: MicroKernel): i32 {
   cspaceInitAt(csAppA, stdAlloc(cspaceRequiredBytes(24)), 24, objTblPtr, cdtPoolPtr);
   cspaceInitAt(csAppB, stdAlloc(cspaceRequiredBytes(24)), 24, objTblPtr, cdtPoolPtr);
 
-  let tMed: i32 = microThreadSpawn(schedPtr, 0, 22, 0 as usize, csMed);
-  let tComp: i32 = microThreadSpawn(schedPtr, 0, 24, 0 as usize, csComp);
-  let tAppA: i32 = microThreadSpawn(schedPtr, 0, 18, 0 as usize, csAppA);
-  let tAppB: i32 = microThreadSpawn(schedPtr, 0, 18, 0 as usize, csAppB);
+  let tMed: i32 = microThreadSpawn(schedPtr, 0, 22, 0usize, csMed);
+  let tComp: i32 = microThreadSpawn(schedPtr, 0, 24, 0usize, csComp);
+  let tAppA: i32 = microThreadSpawn(schedPtr, 0, 18, 0usize, csAppA);
+  let tAppB: i32 = microThreadSpawn(schedPtr, 0, 18, 0usize, csAppB);
   if (tMed < 0 || tComp < 0 || tAppA < 0 || tAppB < 0) return failStep(501);
 
   let medEpPtr: usize = stdAlloc(sizeof(Endpoint));
   let compEpPtr: usize = stdAlloc(sizeof(Endpoint));
   ipcEndpointInit(medEpPtr);
   ipcEndpointInit(compEpPtr);
-  let medEpId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, medEpPtr, 0 as i64, 0 as i64);
-  let compEpId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, compEpPtr, 0 as i64, 0 as i64);
-  let medEpCap: i32 = cspaceMint(csMed, CAP_OBJ_ENDPOINT, medEpId, CAP_ALL, 1 as i64);
-  let compEpCap: i32 = cspaceMint(csComp, CAP_OBJ_ENDPOINT, compEpId, CAP_ALL, 2 as i64);
+  let medEpId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, medEpPtr, 0i64, 0i64);
+  let compEpId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, compEpPtr, 0i64, 0i64);
+  let medEpCap: i32 = cspaceMint(csMed, CAP_OBJ_ENDPOINT, medEpId, CAP_ALL, 1i64);
+  let compEpCap: i32 = cspaceMint(csComp, CAP_OBJ_ENDPOINT, compEpId, CAP_ALL, 2i64);
 
   // Contiguous VMOs for display, media pool slot, and two isolated client surfaces
-  let dispVmo: usize = vmoCreate(slabPtr, pmmPtr, 4096 as usize, true, false);
-  let medVmo: usize = vmoCreate(slabPtr, pmmPtr, 4096 as usize, true, false);
-  let appAVmo0: usize = vmoCreate(slabPtr, pmmPtr, 4096 as usize, true, false);
-  let appAVmo1: usize = vmoCreate(slabPtr, pmmPtr, 4096 as usize, true, false);
-  let appBVmo0: usize = vmoCreate(slabPtr, pmmPtr, 4096 as usize, true, false);
+  let dispVmo: usize = vmoCreate(slabPtr, pmmPtr, 4096usize, true, false);
+  let medVmo: usize = vmoCreate(slabPtr, pmmPtr, 4096usize, true, false);
+  let appAVmo0: usize = vmoCreate(slabPtr, pmmPtr, 4096usize, true, false);
+  let appAVmo1: usize = vmoCreate(slabPtr, pmmPtr, 4096usize, true, false);
+  let appBVmo0: usize = vmoCreate(slabPtr, pmmPtr, 4096usize, true, false);
   if (dispVmo == 0 || medVmo == 0 || appAVmo0 == 0 || appAVmo1 == 0 || appBVmo0 == 0) {
     return failStep(502);
   }
 
-  let dispVmoId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, dispVmo, 0 as i64, 0 as i64);
-  let medVmoId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, medVmo, 0 as i64, 0 as i64);
-  let appAVmo0Id: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, appAVmo0, 0 as i64, 0 as i64);
-  let appAVmo1Id: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, appAVmo1, 0 as i64, 0 as i64);
-  let appBVmo0Id: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, appBVmo0, 0 as i64, 0 as i64);
+  let dispVmoId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, dispVmo, 0i64, 0i64);
+  let medVmoId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, medVmo, 0i64, 0i64);
+  let appAVmo0Id: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, appAVmo0, 0i64, 0i64);
+  let appAVmo1Id: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, appAVmo1, 0i64, 0i64);
+  let appBVmo0Id: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, appBVmo0, 0i64, 0i64);
 
-  let dispVmoCap: i32 = cspaceMint(csComp, CAP_OBJ_VMO, dispVmoId, CAP_READ | CAP_WRITE, 0 as i64);
-  let appAMedCap: i32 = cspaceMint(csAppA, CAP_OBJ_VMO, medVmoId, CAP_READ | CAP_WRITE | CAP_DERIVE | CAP_MAP, 0 as i64);
-  let appACap0: i32 = cspaceMint(csAppA, CAP_OBJ_VMO, appAVmo0Id, CAP_ALL, 0 as i64);
-  let appACap1: i32 = cspaceMint(csAppA, CAP_OBJ_VMO, appAVmo1Id, CAP_ALL, 0 as i64);
-  let appBCap0: i32 = cspaceMint(csAppB, CAP_OBJ_VMO, appBVmo0Id, CAP_ALL, 0 as i64);
+  let dispVmoCap: i32 = cspaceMint(csComp, CAP_OBJ_VMO, dispVmoId, CAP_READ | CAP_WRITE, 0i64);
+  let appAMedCap: i32 = cspaceMint(csAppA, CAP_OBJ_VMO, medVmoId, CAP_READ | CAP_WRITE | CAP_DERIVE | CAP_MAP, 0i64);
+  let appACap0: i32 = cspaceMint(csAppA, CAP_OBJ_VMO, appAVmo0Id, CAP_ALL, 0i64);
+  let appACap1: i32 = cspaceMint(csAppA, CAP_OBJ_VMO, appAVmo1Id, CAP_ALL, 0i64);
+  let appBCap0: i32 = cspaceMint(csAppB, CAP_OBJ_VMO, appBVmo0Id, CAP_ALL, 0i64);
 
   // Release Notifications for fence verification
   let notifMedPtr: usize = stdAlloc(sizeof(Notification));
   let notifAppAPtr: usize = stdAlloc(sizeof(Notification));
   notifInit(notifMedPtr);
   notifInit(notifAppAPtr);
-  let notifMedId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_NOTIFICATION, notifMedPtr, 0 as i64, 0 as i64);
-  let notifAppAId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_NOTIFICATION, notifAppAPtr, 0 as i64, 0 as i64);
-  let notifMedCap: i32 = cspaceMint(csAppA, CAP_OBJ_NOTIFICATION, notifMedId, CAP_ALL, 0 as i64);
-  let notifAppACap: i32 = cspaceMint(csAppA, CAP_OBJ_NOTIFICATION, notifAppAId, CAP_ALL, 0 as i64);
+  let notifMedId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_NOTIFICATION, notifMedPtr, 0i64, 0i64);
+  let notifAppAId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_NOTIFICATION, notifAppAPtr, 0i64, 0i64);
+  let notifMedCap: i32 = cspaceMint(csAppA, CAP_OBJ_NOTIFICATION, notifMedId, CAP_ALL, 0i64);
+  let notifAppACap: i32 = cspaceMint(csAppA, CAP_OBJ_NOTIFICATION, notifAppAId, CAP_ALL, 0i64);
 
   // Initialize & register media_server
   let medSrvPtr: usize = stdAlloc(mediaServerRequiredBytes());
   let medPoolPtr: usize = stdAlloc(sizeof(MediaBufferPool));
   let medPoolSlots: usize = stdAlloc(mediaPoolRequiredBytes(4));
   if (mediaServerInitAt(
-    medSrvPtr, csMed, objTblPtr, medEpCap, medPoolPtr, medPoolSlots, 4, 64, MEDIA_KIND_VIDEO, 0 as usize
+    medSrvPtr, csMed, objTblPtr, medEpCap, medPoolPtr, medPoolSlots, 4, 64, MEDIA_KIND_VIDEO, 0usize
   ) != KERR_OK) return failStep(503);
   if (mediaServerRegister(medSrvPtr, regPtr) < 0) return failStep(504);
 
@@ -682,21 +682,21 @@ function testLayer3Servers(mk: MicroKernel): i32 {
 
   let reqPtr: usize = stdAlloc(sizeof(IpcMessage));
   let repPtr: usize = stdAlloc(sizeof(IpcMessage));
-  let req: IpcMessage = changetype<IpcMessage>(reqPtr);
-  let rep: IpcMessage = changetype<IpcMessage>(repPtr);
+  let req: IpcMessage = (reqPtr as IpcMessage);
+  let rep: IpcMessage = (repPtr as IpcMessage);
 
   // A) media_server: attach VMO slot 0 with release notification, submit, derive attenuated consumer cap, release
   memZero(reqPtr, sizeof(IpcMessage));
   memZero(repPtr, sizeof(IpcMessage));
   req.w0 = MEDIA_SVC_ATTACH_VMO;
-  req.w1 = 0 as i64;
-  req.w2 = 64 as i64;
+  req.w1 = 0i64;
+  req.w2 = 64i64;
   req.capCount = 2;
   req.cap0 = appAMedCap;
   req.rights0 = CAP_READ | CAP_WRITE;
   req.cap1 = notifMedCap;
   req.rights1 = CAP_ALL;
-  if (ipcCall(schedPtr, medEpPtr, tAppA, reqPtr, repPtr, 1 as i64) != 1) return failStep(509);
+  if (ipcCall(schedPtr, medEpPtr, tAppA, reqPtr, repPtr, 1i64) != 1) return failStep(509);
   if (mediaServerHandleIpcOnce(medSrvPtr, schedPtr, tMed) != KERR_OK) return failStep(510);
   if (rep.w0 != (KERR_OK as i64)) return failStep(511);
 
@@ -704,46 +704,46 @@ function testLayer3Servers(mk: MicroKernel): i32 {
   memZero(reqPtr, sizeof(IpcMessage));
   memZero(repPtr, sizeof(IpcMessage));
   req.w0 = MEDIA_SVC_DERIVE_CONSUMER;
-  req.w1 = 77 as i64;
+  req.w1 = 77i64;
   req.capCount = 1;
   req.cap0 = appAMedCap;
   req.rights0 = CAP_READ | CAP_MAP | CAP_DERIVE;
-  if (ipcCall(schedPtr, medEpPtr, tAppA, reqPtr, repPtr, 1 as i64) != 1) return failStep(512);
+  if (ipcCall(schedPtr, medEpPtr, tAppA, reqPtr, repPtr, 1i64) != 1) return failStep(512);
   if (mediaServerHandleIpcOnce(medSrvPtr, schedPtr, tMed) != KERR_OK) return failStep(513);
-  if (rep.w0 != (KERR_OK as i64) || rep.w1 < (0 as i64)) return failStep(514);
+  if (rep.w0 != (KERR_OK as i64) || rep.w1 < (0i64)) return failStep(514);
   let consCap: i32 = rep.w1 as i32;
   let consSlotPtr: usize = stdAlloc(sizeof(CapSlot));
   if (cspaceLookup(csAppA, consCap, CAP_READ | CAP_MAP, consSlotPtr) != KERR_OK) return failStep(515);
-  let consSlot: CapSlot = changetype<CapSlot>(consSlotPtr);
+  let consSlot: CapSlot = (consSlotPtr as CapSlot);
   if ((consSlot.rights & CAP_WRITE) != 0) return failStep(516);
 
   // Submit slot 0 with 1 consumer, then release -> release Notification signaled!
   memZero(reqPtr, sizeof(IpcMessage));
   memZero(repPtr, sizeof(IpcMessage));
   req.w0 = MEDIA_SVC_SUBMIT_SLOT;
-  req.w1 = 0 as i64;
-  req.w2 = 12345 as i64;
-  req.w3 = 1 as i64;
-  if (ipcCall(schedPtr, medEpPtr, tAppA, reqPtr, repPtr, 1 as i64) != 1) return failStep(517);
+  req.w1 = 0i64;
+  req.w2 = 12345i64;
+  req.w3 = 1i64;
+  if (ipcCall(schedPtr, medEpPtr, tAppA, reqPtr, repPtr, 1i64) != 1) return failStep(517);
   if (mediaServerHandleIpcOnce(medSrvPtr, schedPtr, tMed) != KERR_OK) return failStep(518);
 
   memZero(reqPtr, sizeof(IpcMessage));
   memZero(repPtr, sizeof(IpcMessage));
   req.w0 = MEDIA_SVC_RELEASE_SLOT;
-  req.w1 = 0 as i64;
-  if (ipcCall(schedPtr, medEpPtr, tAppA, reqPtr, repPtr, 1 as i64) != 1) return failStep(519);
+  req.w1 = 0i64;
+  if (ipcCall(schedPtr, medEpPtr, tAppA, reqPtr, repPtr, 1i64) != 1) return failStep(519);
   if (mediaServerHandleIpcOnce(medSrvPtr, schedPtr, tMed) != KERR_OK) return failStep(520);
-  if (notifTryPoll(notifMedPtr, 1 as i64) != (1 as i64)) return failStep(521);
+  if (notifTryPoll(notifMedPtr, 1i64) != (1i64)) return failStep(521);
 
   // B) compositor_server: App A (badge=1001) & App B (badge=1002) create surfaces and commit VMOs zero-copy
-  let badgeA: i64 = 1001 as i64;
-  let badgeB: i64 = 1002 as i64;
+  let badgeA: i64 = 1001i64;
+  let badgeB: i64 = 1002i64;
 
   // App A creates surface
   memZero(reqPtr, sizeof(IpcMessage));
   memZero(repPtr, sizeof(IpcMessage));
   req.w0 = COMP_SVC_CREATE_SURFACE;
-  req.w1 = 4 as i64; req.w2 = 4 as i64; req.w3 = 16 as i64; req.w4 = PIX_FMT_RGBA8 as i64;
+  req.w1 = 4i64; req.w2 = 4i64; req.w3 = 16i64; req.w4 = PIX_FMT_RGBA8 as i64;
   if (ipcCall(schedPtr, compEpPtr, tAppA, reqPtr, repPtr, badgeA) != 1) return failStep(522);
   if (compositorServerHandleIpcOnce(compSrvPtr, schedPtr, tComp) != KERR_OK) return failStep(523);
   if (rep.w0 != (KERR_OK as i64)) return failStep(524);
@@ -754,7 +754,7 @@ function testLayer3Servers(mk: MicroKernel): i32 {
   memZero(reqPtr, sizeof(IpcMessage));
   memZero(repPtr, sizeof(IpcMessage));
   req.w0 = COMP_SVC_CREATE_SURFACE;
-  req.w1 = 2 as i64; req.w2 = 2 as i64; req.w3 = 8 as i64; req.w4 = PIX_FMT_RGBA8 as i64;
+  req.w1 = 2i64; req.w2 = 2i64; req.w3 = 8i64; req.w4 = PIX_FMT_RGBA8 as i64;
   if (ipcCall(schedPtr, compEpPtr, tAppB, reqPtr, repPtr, badgeB) != 1) return failStep(525);
   if (compositorServerHandleIpcOnce(compSrvPtr, schedPtr, tComp) != KERR_OK) return failStep(526);
   let sidB: i64 = rep.w1;
@@ -765,7 +765,7 @@ function testLayer3Servers(mk: MicroKernel): i32 {
   memZero(repPtr, sizeof(IpcMessage));
   req.w0 = COMP_SVC_SET_LAYOUT;
   req.w1 = nidA;
-  req.w4 = ((4 as i64) << 32) | (4 as i64);
+  req.w4 = ((4i64) << 32) | (4i64);
   if (ipcCall(schedPtr, compEpPtr, tAppB, reqPtr, repPtr, badgeB) != 1) return failStep(527);
   if (compositorServerHandleIpcOnce(compSrvPtr, schedPtr, tComp) != KERR_PERM) return failStep(528);
   if (rep.w0 != (KERR_PERM as i64)) return failStep(529);
@@ -773,53 +773,53 @@ function testLayer3Servers(mk: MicroKernel): i32 {
   // Set valid layouts: App A opaque background (z=1), App B opaque foreground at (1,1) (z=2)
   memZero(reqPtr, sizeof(IpcMessage));
   req.w0 = COMP_SVC_SET_LAYOUT;
-  req.w1 = nidA; req.w2 = 0 as i64; req.w3 = 0 as i64;
-  req.w4 = ((4 as i64) << 32) | (4 as i64);
-  req.w5 = ((1 as i64) << 32) | ((1 as i64) << 16) | (255 as i64);
+  req.w1 = nidA; req.w2 = 0i64; req.w3 = 0i64;
+  req.w4 = ((4i64) << 32) | (4i64);
+  req.w5 = ((1i64) << 32) | ((1i64) << 16) | (255i64);
   ipcCall(schedPtr, compEpPtr, tAppA, reqPtr, repPtr, badgeA);
   if (compositorServerHandleIpcOnce(compSrvPtr, schedPtr, tComp) != KERR_OK) return failStep(530);
 
   memZero(reqPtr, sizeof(IpcMessage));
   req.w0 = COMP_SVC_SET_LAYOUT;
-  req.w1 = nidB; req.w2 = 1 as i64; req.w3 = 1 as i64;
-  req.w4 = ((2 as i64) << 32) | (2 as i64);
-  req.w5 = ((2 as i64) << 32) | ((1 as i64) << 16) | (255 as i64);
+  req.w1 = nidB; req.w2 = 1i64; req.w3 = 1i64;
+  req.w4 = ((2i64) << 32) | (2i64);
+  req.w5 = ((2i64) << 32) | ((1i64) << 16) | (255i64);
   ipcCall(schedPtr, compEpPtr, tAppB, reqPtr, repPtr, badgeB);
   if (compositorServerHandleIpcOnce(compSrvPtr, schedPtr, tComp) != KERR_OK) return failStep(531);
 
   // Populate App A buffer 0 (blue: 0xFFFF0000), App A buffer 1 (red: 0xFF0000FF), App B buffer 0 (white: 0xFFFFFFFF)
   let tmpPix: usize = stdAlloc(64);
   for (let i: i32 = 0; i < 16; i++) store<i32>(tmpPix + ((i * 4) as usize), 0xFFFF0000 as i32);
-  vmoWrite(appAVmo0, 0 as usize, tmpPix, 64);
+  vmoWrite(appAVmo0, 0usize, tmpPix, 64);
   for (let i: i32 = 0; i < 16; i++) store<i32>(tmpPix + ((i * 4) as usize), 0xFF0000FF as i32);
-  vmoWrite(appAVmo1, 0 as usize, tmpPix, 64);
+  vmoWrite(appAVmo1, 0usize, tmpPix, 64);
   for (let i: i32 = 0; i < 4; i++) store<i32>(tmpPix + ((i * 4) as usize), 0xFFFFFFFF as i32);
-  vmoWrite(appBVmo0, 0 as usize, tmpPix, 16);
+  vmoWrite(appBVmo0, 0usize, tmpPix, 16);
 
   // App A commits buffer 0 with release Notification, then commits buffer 1 -> buffer 0 Notification must fire!
   memZero(reqPtr, sizeof(IpcMessage));
   req.w0 = COMP_SVC_COMMIT_VMO;
-  req.w1 = sidA; req.w2 = 64 as i64; req.w3 = 1000 as i64;
+  req.w1 = sidA; req.w2 = 64i64; req.w3 = 1000i64;
   req.capCount = 2;
   req.cap0 = appACap0; req.rights0 = CAP_READ;
   req.cap1 = notifAppACap; req.rights1 = CAP_ALL;
   ipcCall(schedPtr, compEpPtr, tAppA, reqPtr, repPtr, badgeA);
   if (compositorServerHandleIpcOnce(compSrvPtr, schedPtr, tComp) != KERR_OK) return failStep(532);
-  if (notifTryPoll(notifAppAPtr, 1 as i64) != (0 as i64)) return failStep(533);
+  if (notifTryPoll(notifAppAPtr, 1i64) != (0i64)) return failStep(533);
 
   memZero(reqPtr, sizeof(IpcMessage));
   req.w0 = COMP_SVC_COMMIT_VMO;
-  req.w1 = sidA; req.w2 = 64 as i64; req.w3 = 2000 as i64;
+  req.w1 = sidA; req.w2 = 64i64; req.w3 = 2000i64;
   req.capCount = 1;
   req.cap0 = appACap1; req.rights0 = CAP_READ;
   ipcCall(schedPtr, compEpPtr, tAppA, reqPtr, repPtr, badgeA);
   if (compositorServerHandleIpcOnce(compSrvPtr, schedPtr, tComp) != KERR_OK) return failStep(534);
-  if (notifTryPoll(notifAppAPtr, 1 as i64) != (1 as i64)) return failStep(535);
+  if (notifTryPoll(notifAppAPtr, 1i64) != (1i64)) return failStep(535);
 
   // App B commits buffer 0
   memZero(reqPtr, sizeof(IpcMessage));
   req.w0 = COMP_SVC_COMMIT_VMO;
-  req.w1 = sidB; req.w2 = 16 as i64; req.w3 = 2000 as i64;
+  req.w1 = sidB; req.w2 = 16i64; req.w3 = 2000i64;
   req.capCount = 1;
   req.cap0 = appBCap0; req.rights0 = CAP_READ;
   ipcCall(schedPtr, compEpPtr, tAppB, reqPtr, repPtr, badgeB);
@@ -828,13 +828,13 @@ function testLayer3Servers(mk: MicroKernel): i32 {
   // Compose into display VMO and read back pixels
   memZero(reqPtr, sizeof(IpcMessage));
   req.w0 = COMP_SVC_COMPOSE;
-  req.w1 = 16666667 as i64;
+  req.w1 = 16666667i64;
   ipcCall(schedPtr, compEpPtr, tAppA, reqPtr, repPtr, badgeA);
   if (compositorServerHandleIpcOnce(compSrvPtr, schedPtr, tComp) != KERR_OK) return failStep(537);
-  if (rep.w1 != (1 as i64)) return failStep(538);
+  if (rep.w1 != (1i64)) return failStep(538);
 
   let readDisp: usize = stdAlloc(64);
-  vmoRead(dispVmo, 0 as usize, readDisp, 64);
+  vmoRead(dispVmo, 0usize, readDisp, 64);
   // Pixel (0,0) = App A buffer 1 (red: 0xFF0000FF)
   if (load<i32>(readDisp) != (0xFF0000FF as i32)) return failStep(539);
   // Pixel (1,1) = App B buffer 0 (white: 0xFFFFFFFF)
@@ -845,13 +845,13 @@ function testLayer3Servers(mk: MicroKernel): i32 {
   req.w0 = COMP_SVC_STATS;
   ipcCall(schedPtr, compEpPtr, tAppA, reqPtr, repPtr, badgeA);
   if (compositorServerHandleIpcOnce(compSrvPtr, schedPtr, tComp) != KERR_OK) return failStep(541);
-  if (rep.w1 != (1 as i64)) return failStep(542);
+  if (rep.w1 != (1i64)) return failStep(542);
 
   memZero(reqPtr, sizeof(IpcMessage));
   req.w0 = MEDIA_SVC_STATS;
-  ipcCall(schedPtr, medEpPtr, tAppA, reqPtr, repPtr, 1 as i64);
+  ipcCall(schedPtr, medEpPtr, tAppA, reqPtr, repPtr, 1i64);
   if (mediaServerHandleIpcOnce(medSrvPtr, schedPtr, tMed) != KERR_OK) return failStep(543);
-  if (rep.w2 != (1 as i64) || rep.w3 != (1 as i64)) return failStep(544);
+  if (rep.w2 != (1i64) || rep.w3 != (1i64)) return failStep(544);
 
   vmoDestroy(slabPtr, pmmPtr, dispVmo);
   vmoDestroy(slabPtr, pmmPtr, medVmo);
@@ -865,10 +865,10 @@ function testLayer3Servers(mk: MicroKernel): i32 {
 
 // --- Test 6: Wave 2 Callback Graph Nodes & RGBA8 <-> NV12 Color Conversion ---
 function customBiasTransform(argsPtr: usize): i32 {
-  let a: MediaNodeCallArgs = changetype<MediaNodeCallArgs>(argsPtr);
-  let n: MediaNode = changetype<MediaNode>(a.nodePtr);
+  let a: MediaNodeCallArgs = (argsPtr as MediaNodeCallArgs);
+  let n: MediaNode = (a.nodePtr as MediaNode);
   let bias: f32 = n.paramF64 as f32;
-  let count: i32 = (a.in0Bytes < a.outBytes ? a.in0Bytes : a.outBytes) >> 2;
+  let count: i32 = (a.in0Bytes if a.in0Bytes < a.outBytes else a.outBytes) >> 2;
   for (let i: i32 = 0; i < count; i++) {
     let off: usize = (i * 4) as usize;
     store<f32>(a.outPtr + off, load<f32>(a.in0Ptr + off) + bias);
@@ -888,16 +888,16 @@ function testWave2CallbackAndNv12(): i32 {
   mediaPoolAttachSlot(p0, 0, stdAlloc(16), 16, 0);
   mediaPoolAttachSlot(p1, 0, stdAlloc(16), 16, 1);
 
-  let nSrc: i32 = mediaGraphAddNode(gPtr, MEDIA_NODE_PRODUCER, MEDIA_OP_AUDIO_CONST, 0, 2.5, 0 as usize);
-  let nCb: i32 = mediaGraphAddCallbackNode(gPtr, MEDIA_NODE_TRANSFORM, fnAddr(customBiasTransform), 0, 1.5, 0 as usize);
+  let nSrc: i32 = mediaGraphAddNode(gPtr, MEDIA_NODE_PRODUCER, MEDIA_OP_AUDIO_CONST, 0, 2.5, 0usize);
+  let nCb: i32 = mediaGraphAddCallbackNode(gPtr, MEDIA_NODE_TRANSFORM, fnAddr(customBiasTransform), 0, 1.5, 0usize);
   let cbOut: usize = stdAlloc(16);
   let nSink: i32 = mediaGraphAddNode(gPtr, MEDIA_NODE_SINK, MEDIA_OP_NONE, 16, 0.0, cbOut);
   if (nCb < 0) return failStep(601);
   mediaGraphConnect(gPtr, nSrc, nCb, p0, CAP_READ | CAP_WRITE, CAP_READ);
   mediaGraphConnect(gPtr, nCb, nSink, p1, CAP_READ | CAP_WRITE, CAP_READ);
-  if (mediaGraphTick(gPtr, 100 as i64) != KERR_OK) return failStep(602);
+  if (mediaGraphTick(gPtr, 100i64) != KERR_OK) return failStep(602);
   let cbVal: f32 = load<f32>(cbOut);
-  if (cbVal < (3.99 as f32) || cbVal > (4.01 as f32)) return failStep(603);
+  if (cbVal < (3.99f32) || cbVal > (4.01f32)) return failStep(603);
 
   // 2) RGBA8 -> NV12 -> RGBA8 round-trip on 2x2 image (pure green 0xFF00FF00)
   let gVid: usize = stdAlloc(sizeof(MediaGraph));
@@ -913,15 +913,15 @@ function testWave2CallbackAndNv12(): i32 {
   mediaPoolAttachSlot(pv2, 0, stdAlloc(16), 16, 2);
 
   let wh: i32 = (2 << 16) | 2;
-  let nvFill: i32 = mediaGraphAddNode(gVid, MEDIA_NODE_PRODUCER, MEDIA_OP_VIDEO_FILL, 0xFF00FF00 as i32, 0.0, 0 as usize);
-  let toNv12: i32 = mediaGraphAddNode(gVid, MEDIA_NODE_TRANSFORM, MEDIA_OP_RGBA8_TO_NV12, wh, 0.0, 0 as usize);
-  let toRgba: i32 = mediaGraphAddNode(gVid, MEDIA_NODE_TRANSFORM, MEDIA_OP_NV12_TO_RGBA8, wh, 0.0, 0 as usize);
+  let nvFill: i32 = mediaGraphAddNode(gVid, MEDIA_NODE_PRODUCER, MEDIA_OP_VIDEO_FILL, 0xFF00FF00 as i32, 0.0, 0usize);
+  let toNv12: i32 = mediaGraphAddNode(gVid, MEDIA_NODE_TRANSFORM, MEDIA_OP_RGBA8_TO_NV12, wh, 0.0, 0usize);
+  let toRgba: i32 = mediaGraphAddNode(gVid, MEDIA_NODE_TRANSFORM, MEDIA_OP_NV12_TO_RGBA8, wh, 0.0, 0usize);
   let rgbaOut: usize = stdAlloc(16);
   let nvSink: i32 = mediaGraphAddNode(gVid, MEDIA_NODE_SINK, MEDIA_OP_NONE, 16, 0.0, rgbaOut);
   mediaGraphConnect(gVid, nvFill, toNv12, pv0, CAP_READ | CAP_WRITE, CAP_READ);
   mediaGraphConnect(gVid, toNv12, toRgba, pv1, CAP_READ | CAP_WRITE, CAP_READ);
   mediaGraphConnect(gVid, toRgba, nvSink, pv2, CAP_READ | CAP_WRITE, CAP_READ);
-  if (mediaGraphTick(gVid, 200 as i64) != KERR_OK) return failStep(604);
+  if (mediaGraphTick(gVid, 200i64) != KERR_OK) return failStep(604);
 
   let outPx: i32 = load<i32>(rgbaOut);
   let rOut: i32 = outPx & 255;
@@ -939,9 +939,9 @@ function testWave2ViewInputAndTex(): i32 {
   let scMem: usize = stdAlloc(presentSceneRequiredBytes(8, 4));
   presentSceneInitAt(scPtr, scMem, 8, 4);
 
-  let tokParent: i64 = 11 as i64;
-  let tokChild: i64 = 22 as i64;
-  let tokIntruder: i64 = 99 as i64;
+  let tokParent: i64 = 11i64;
+  let tokChild: i64 = 22i64;
+  let tokIntruder: i64 = 99i64;
 
   let sidP: i32 = presentSceneCreateSurface(scPtr, 4, 4, 16, PIX_FMT_RGBA8, tokParent);
   let sidC: i32 = presentSceneCreateSurface(scPtr, 2, 2, 8, PIX_FMT_RGBA8, tokChild);
@@ -972,7 +972,7 @@ function testWave2ViewInputAndTex(): i32 {
   mediaPoolAttachSlot(poolP, 0, bufP, 64, 1);
   let sP: i32 = mediaPoolAcquireProduce(poolP);
   for (let i: i32 = 0; i < 16; i++) store<i32>(bufP + ((i * 4) as usize), 0xFF0000AA as i32);
-  mediaPoolCommitProduce(poolP, sP, 100 as i64, 1, 1);
+  mediaPoolCommitProduce(poolP, sP, 100i64, 1, 1);
 
   let poolC: usize = stdAlloc(sizeof(MediaBufferPool));
   let bufC: usize = stdAlloc(16);
@@ -980,14 +980,14 @@ function testWave2ViewInputAndTex(): i32 {
   mediaPoolAttachSlot(poolC, 0, bufC, 16, 2);
   let sC: i32 = mediaPoolAcquireProduce(poolC);
   for (let i: i32 = 0; i < 4; i++) store<i32>(bufC + ((i * 4) as usize), 0xFF00FF00 as i32);
-  mediaPoolCommitProduce(poolC, sC, 100 as i64, 1, 1);
+  mediaPoolCommitProduce(poolC, sC, 100i64, 1, 1);
 
   let dstFb: usize = stdAlloc(6 * 6 * 4);
   let compPtr: usize = stdAlloc(sizeof(PresentCompositor));
-  presentCompositorInit(compPtr, scPtr, 0 as usize, dstFb, 6, 6, 24, 0xFF000000 as i32, 0 as usize);
-  presentCompositorCommitSurface(compPtr, sidP, tokParent, poolP, sP, 0 as usize);
-  presentCompositorCommitSurface(compPtr, sidC, tokChild, poolC, sC, 0 as usize);
-  if (presentCompositorComposeFrame(compPtr, 100 as i64) != 1) return failStep(705);
+  presentCompositorInit(compPtr, scPtr, 0usize, dstFb, 6, 6, 24, 0xFF000000 as i32, 0usize);
+  presentCompositorCommitSurface(compPtr, sidP, tokParent, poolP, sP, 0usize);
+  presentCompositorCommitSurface(compPtr, sidC, tokChild, poolC, sC, 0usize);
+  if (presentCompositorComposeFrame(compPtr, 100i64) != 1) return failStep(705);
   if (load<i32>(dstFb + (((1 * 6 + 1) * 4) as usize)) != (0xFF0000AA as i32)) return failStep(706);
   if (load<i32>(dstFb + (((2 * 6 + 2) * 4) as usize)) != (0xFF00FF00 as i32)) return failStep(707);
 
@@ -996,7 +996,7 @@ function testWave2ViewInputAndTex(): i32 {
   let texId: i32 = presentCompositorImportSurfaceTexture(compPtr, devPtr, sidC);
   if (texId <= 0) return failStep(708);
   let texPtr: usize = gfxDeviceGetTexture(devPtr, texId);
-  if (texPtr == 0 || changetype<GfxTexture>(texPtr).dataPtr != bufC) return failStep(709);
+  if (texPtr == 0 || (texPtr as GfxTexture).dataPtr != bufC) return failStep(709);
 
   // Input hit-testing & focus-isolated routing
   let rtrPtr: usize = stdAlloc(sizeof(PresentInputRouter));
@@ -1016,7 +1016,7 @@ function testWave2ViewInputAndTex(): i32 {
   if (lxPtr[0] != 1 || lyPtr[0] != 1) return failStep(711);
 
   let evPtr: usize = stdAlloc(sizeof(PresentInputEvent));
-  let ev: PresentInputEvent = changetype<PresentInputEvent>(evPtr);
+  let ev: PresentInputEvent = (evPtr as PresentInputEvent);
   // Pointer down on child sets focus to child
   ev.kind = INPUT_EV_POINTER_DOWN; ev.x = 2; ev.y = 2; ev.keyOrBtn = 1;
   if (presentInputRouteEvent(rtrPtr, scPtr, evPtr, outNid, outTok, lxPtr, lyPtr) != epC) return failStep(712);
@@ -1036,12 +1036,12 @@ function testWave2ViewInputAndTex(): i32 {
 }
 
 // --- Test 8: Wave 2 io_uring Batched Media/Compositor Data Plane & Scanout Callback ---
-fn testScanoutHook(argsPtr: usize): i32 {
-  let sa: CompositorScanoutArgs = changetype<CompositorScanoutArgs>(argsPtr);
+function testScanoutHook(argsPtr: usize): i32 {
+  let sa: CompositorScanoutArgs = (argsPtr as CompositorScanoutArgs);
   if (sa.ctxPtr == 0 || sa.dstPtr == 0) return KERR_INVAL;
   // Copy first pixel and frameSeq into ctxPtr[0..8] to prove live scanout delivery
   store<i32>(sa.ctxPtr, load<i32>(sa.dstPtr));
-  store<i32>(sa.ctxPtr + (4 as usize), sa.frameSeq);
+  store<i32>(sa.ctxPtr + (4usize), sa.frameSeq);
   return KERR_OK;
 }
 
@@ -1056,52 +1056,52 @@ function testWave2IoRingAndScanout(mk: MicroKernel): i32 {
 
   let epPtr: usize = stdAlloc(sizeof(Endpoint));
   ipcEndpointInit(epPtr);
-  let epId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, epPtr, 0 as i64, 0 as i64);
-  let epCap: i32 = cspaceMint(csSrv, CAP_OBJ_ENDPOINT, epId, CAP_ALL, 1 as i64);
+  let epId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, epPtr, 0i64, 0i64);
+  let epCap: i32 = cspaceMint(csSrv, CAP_OBJ_ENDPOINT, epId, CAP_ALL, 1i64);
 
   let ringMedPtr: usize = ioRingInitAt(stdAlloc(ioRingRequiredBytes(8, 8, 2)), 8, 8, 2);
   let ringCompPtr: usize = ioRingInitAt(stdAlloc(ioRingRequiredBytes(8, 8, 2)), 8, 8, 2);
-  let ringMedId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_IORING, ringMedPtr, 0 as i64, 0 as i64);
-  let ringCompId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_IORING, ringCompPtr, 0 as i64, 0 as i64);
-  let ringMedCap: i32 = cspaceMint(csSrv, CAP_OBJ_IORING, ringMedId, CAP_READ | CAP_WRITE, 0 as i64);
-  let ringCompCap: i32 = cspaceMint(csSrv, CAP_OBJ_IORING, ringCompId, CAP_READ | CAP_WRITE, 0 as i64);
+  let ringMedId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_IORING, ringMedPtr, 0i64, 0i64);
+  let ringCompId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_IORING, ringCompPtr, 0i64, 0i64);
+  let ringMedCap: i32 = cspaceMint(csSrv, CAP_OBJ_IORING, ringMedId, CAP_READ | CAP_WRITE, 0i64);
+  let ringCompCap: i32 = cspaceMint(csSrv, CAP_OBJ_IORING, ringCompId, CAP_READ | CAP_WRITE, 0i64);
 
   // MediaServer + IoRing batched submit & release
   let medSrvPtr: usize = stdAlloc(mediaServerRequiredBytes());
   let medPoolPtr: usize = stdAlloc(sizeof(MediaBufferPool));
   mediaServerInitAt(
-    medSrvPtr, csSrv, objTblPtr, epCap, medPoolPtr, stdAlloc(mediaPoolRequiredBytes(2)), 2, 64, MEDIA_KIND_VIDEO, 0 as usize
+    medSrvPtr, csSrv, objTblPtr, epCap, medPoolPtr, stdAlloc(mediaPoolRequiredBytes(2)), 2, 64, MEDIA_KIND_VIDEO, 0usize
   );
   mediaPoolAttachSlot(medPoolPtr, 0, stdAlloc(64), 64, 1);
   if (mediaServerSetIoRing(medSrvPtr, ringMedCap) != KERR_OK) return failStep(801);
 
   let sqePtr: usize = stdAlloc(sizeof(IoSqe));
   let cqePtr: usize = stdAlloc(sizeof(IoCqe));
-  let sqe: IoSqe = changetype<IoSqe>(sqePtr);
-  let cqe: IoCqe = changetype<IoCqe>(cqePtr);
+  let sqe: IoSqe = (sqePtr as IoSqe);
+  let cqe: IoCqe = (cqePtr as IoCqe);
 
   memZero(sqePtr, sizeof(IoSqe));
   sqe.opcode = IORING_OP_MEDIA_SUBMIT;
   sqe.bufIdx = 0;
-  sqe.offset = 7777 as i64;
+  sqe.offset = 7777i64;
   sqe.len = 1;
-  sqe.userData = 1001 as i64;
+  sqe.userData = 1001i64;
   ioRingPushSqe(ringMedPtr, sqePtr);
 
   memZero(sqePtr, sizeof(IoSqe));
   sqe.opcode = IORING_OP_MEDIA_RELEASE;
   sqe.bufIdx = 0;
-  sqe.userData = 1002 as i64;
+  sqe.userData = 1002i64;
   ioRingPushSqe(ringMedPtr, sqePtr);
 
-  if (mediaServerProcessIoRing(medSrvPtr, mk.schedPtr, 5000 as i64) != 2) return failStep(802);
+  if (mediaServerProcessIoRing(medSrvPtr, mk.schedPtr, 5000i64) != 2) return failStep(802);
   if (!ioRingPopCqe(ringMedPtr, cqePtr) || cqe.res != (KERR_OK as i64)) return failStep(803);
-  if (!ioRingPopCqe(ringMedPtr, cqePtr) || cqe.res != (1 as i64)) return failStep(804);
+  if (!ioRingPopCqe(ringMedPtr, cqePtr) || cqe.res != (1i64)) return failStep(804);
 
   // CompositorServer + IoRing compose + scanout callback
-  let dispVmo: usize = vmoCreate(slabPtr, pmmPtr, 4096 as usize, true, false);
-  let dispId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, dispVmo, 0 as i64, 0 as i64);
-  let dispCap: i32 = cspaceMint(csSrv, CAP_OBJ_VMO, dispId, CAP_READ | CAP_WRITE, 0 as i64);
+  let dispVmo: usize = vmoCreate(slabPtr, pmmPtr, 4096usize, true, false);
+  let dispId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, dispVmo, 0i64, 0i64);
+  let dispCap: i32 = cspaceMint(csSrv, CAP_OBJ_VMO, dispId, CAP_READ | CAP_WRITE, 0i64);
 
   let compSrvPtr: usize = stdAlloc(compositorServerRequiredBytes());
   let scPtr: usize = stdAlloc(sizeof(PresentScene));
@@ -1118,7 +1118,7 @@ function testWave2IoRingAndScanout(mk: MicroKernel): i32 {
   if (compositorServerSetScanout(compSrvPtr, fnAddr(testScanoutHook), scanoutCtx) != KERR_OK) return failStep(806);
 
   // Create a damaged region on scene so IORING_OP_COMP_COMPOSE composes & triggers scanout
-  let tok: i64 = 55 as i64;
+  let tok: i64 = 55i64;
   let sid: i32 = presentSceneCreateSurface(scPtr, 4, 4, 16, PIX_FMT_RGBA8, tok);
   let nid: i32 = presentSceneCreateNode(scPtr, 0, tok);
   presentSceneBindSurface(scPtr, nid, sid, tok);
@@ -1126,13 +1126,13 @@ function testWave2IoRingAndScanout(mk: MicroKernel): i32 {
 
   memZero(sqePtr, sizeof(IoSqe));
   sqe.opcode = IORING_OP_COMP_COMPOSE;
-  sqe.offset = 16666667 as i64;
-  sqe.userData = 2001 as i64;
+  sqe.offset = 16666667i64;
+  sqe.userData = 2001i64;
   ioRingPushSqe(ringCompPtr, sqePtr);
 
-  if (compositorServerProcessIoRing(compSrvPtr, mk.schedPtr, 16666667 as i64) != 1) return failStep(807);
-  if (!ioRingPopCqe(ringCompPtr, cqePtr) || cqe.res != (1 as i64)) return failStep(808);
-  if (load<i32>(scanoutCtx) != (0xFF123456 as i32) || load<i32>(scanoutCtx + (4 as usize)) != 1) {
+  if (compositorServerProcessIoRing(compSrvPtr, mk.schedPtr, 16666667i64) != 1) return failStep(807);
+  if (!ioRingPopCqe(ringCompPtr, cqePtr) || cqe.res != (1i64)) return failStep(808);
+  if (load<i32>(scanoutCtx) != (0xFF123456 as i32) || load<i32>(scanoutCtx + (4usize)) != 1) {
     return failStep(809);
   }
 
@@ -1158,7 +1158,7 @@ function testWave3VirtioSndAndGraph(mk: MicroKernel): i32 {
 
   let irqNotif: usize = stdAlloc(sizeof(Notification));
   notifInit(irqNotif);
-  virtioSndSetIrqNotif(devPtr, irqNotif, 2 as i64);
+  virtioSndSetIrqNotif(devPtr, irqNotif, 2i64);
 
   // Build MediaGraph: AUDIO_CONST(2.0, 4 samples) -> Resample(4 -> 8 samples) -> VirtIO-Snd Sink
   let gPtr: usize = stdAlloc(sizeof(MediaGraph));
@@ -1171,26 +1171,26 @@ function testWave3VirtioSndAndGraph(mk: MicroKernel): i32 {
   mediaPoolAttachSlot(p0, 0, stdAlloc(16), 16, 0);
   mediaPoolAttachSlot(p1, 0, stdAlloc(32), 32, 1);
 
-  let nSrc: i32 = mediaGraphAddNode(gPtr, MEDIA_NODE_PRODUCER, MEDIA_OP_AUDIO_CONST, 0, 2.0, 0 as usize);
-  let nRes: i32 = mediaGraphAddCallbackNode(gPtr, MEDIA_NODE_TRANSFORM, fnAddr(mediaNodeResampleCallback), 0, 0.0, 0 as usize);
+  let nSrc: i32 = mediaGraphAddNode(gPtr, MEDIA_NODE_PRODUCER, MEDIA_OP_AUDIO_CONST, 0, 2.0, 0usize);
+  let nRes: i32 = mediaGraphAddCallbackNode(gPtr, MEDIA_NODE_TRANSFORM, fnAddr(mediaNodeResampleCallback), 0, 0.0, 0usize);
   let nSnd: i32 = mediaGraphAddCallbackNode(gPtr, MEDIA_NODE_SINK, fnAddr(mediaNodeVirtioSndSinkCallback), 0, 0.0, devPtr);
   if (nRes < 0 || nSnd < 0) return failStep(903);
 
   mediaGraphConnect(gPtr, nSrc, nRes, p0, CAP_READ | CAP_WRITE, CAP_READ);
   mediaGraphConnect(gPtr, nRes, nSnd, p1, CAP_READ | CAP_WRITE, CAP_READ);
 
-  if (mediaGraphTick(gPtr, 10000 as i64) != KERR_OK) return failStep(904);
+  if (mediaGraphTick(gPtr, 10000i64) != KERR_OK) return failStep(904);
   if (virtioSndSimProcess(devPtr) != 1) return failStep(905);
   if (virtioSndHandleIrq(devPtr, mk.schedPtr) != 1) return failStep(906);
 
   // Verify 8 resampled f32 samples == 2.0 landed in simSink and Notification bit 2 fired
   for (let i: i32 = 0; i < 8; i++) {
     let s: f32 = load<f32>(simSink + ((i * 4) as usize));
-    if (s < (1.99 as f32) || s > (2.01 as f32)) return failStep(907);
+    if (s < (1.99f32) || s > (2.01f32)) return failStep(907);
   }
-  if (notifTryPoll(irqNotif, 4 as i64) != (4 as i64)) return failStep(908);
-  let dev: VirtioSndDev = changetype<VirtioSndDev>(devPtr);
-  if (dev.bytesPlayed != (32 as i64) || dev.completedCount != (1 as i64)) return failStep(909);
+  if (notifTryPoll(irqNotif, 4i64) != (4i64)) return failStep(908);
+  let dev: VirtioSndDev = (devPtr as VirtioSndDev);
+  if (dev.bytesPlayed != (32i64) || dev.completedCount != (1i64)) return failStep(909);
 
   klog("WAVE 3 VIRTIO-SND+GRAPH OK" as ptr<u8>, 26);
   return 0;
@@ -1203,9 +1203,7 @@ function testWave3CodecsAndScanout(mk: MicroKernel): i32 {
   let decImg: usize = stdAlloc(64);
   let qoiBuf: usize = stdAlloc(256);
   for (let i: i32 = 0; i < 16; i++) {
-    let px: i32 = (i < 6)
-      ? (0xFF112233 as i32)
-      : ((i < 12) ? (0xFF445566 as i32) : (0x80AABBCC as i32));
+    let px: i32 = (0xFF112233 as i32) if (i < 6) else ((0xFF445566 as i32) if (i < 12) else (0x80AABBCC as i32));
     store<i32>(srcImg + ((i * 4) as usize), px);
   }
   let encLen: i32 = mediaQoiEncode(srcImg, 4, 4, qoiBuf, 256);
@@ -1243,16 +1241,16 @@ function testWave3CodecsAndScanout(mk: MicroKernel): i32 {
   cspaceInitAt(csSrv, stdAlloc(cspaceRequiredBytes(8)), 8, objTblPtr, cdtPoolPtr);
   let epPtr: usize = stdAlloc(sizeof(Endpoint));
   ipcEndpointInit(epPtr);
-  let epId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, epPtr, 0 as i64, 0 as i64);
-  let epCap: i32 = cspaceMint(csSrv, CAP_OBJ_ENDPOINT, epId, CAP_ALL, 1 as i64);
+  let epId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, epPtr, 0i64, 0i64);
+  let epCap: i32 = cspaceMint(csSrv, CAP_OBJ_ENDPOINT, epId, CAP_ALL, 1i64);
 
-  let dispVmo: usize = vmoCreate(slabPtr, pmmPtr, 4096 as usize, true, false);
-  let dispId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, dispVmo, 0 as i64, 0 as i64);
-  let dispCap: i32 = cspaceMint(csSrv, CAP_OBJ_VMO, dispId, CAP_READ | CAP_WRITE, 0 as i64);
+  let dispVmo: usize = vmoCreate(slabPtr, pmmPtr, 4096usize, true, false);
+  let dispId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, dispVmo, 0i64, 0i64);
+  let dispCap: i32 = cspaceMint(csSrv, CAP_OBJ_VMO, dispId, CAP_READ | CAP_WRITE, 0i64);
 
   let ringPtr: usize = ioRingInitAt(stdAlloc(ioRingRequiredBytes(4, 4, 1)), 4, 4, 1);
-  let ringId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_IORING, ringPtr, 0 as i64, 0 as i64);
-  let ringCap: i32 = cspaceMint(csSrv, CAP_OBJ_IORING, ringId, CAP_READ | CAP_WRITE, 0 as i64);
+  let ringId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_IORING, ringPtr, 0i64, 0i64);
+  let ringCap: i32 = cspaceMint(csSrv, CAP_OBJ_IORING, ringId, CAP_READ | CAP_WRITE, 0i64);
 
   // Clear RGBA8 = 0xFF332211 (R=0x11, G=0x22, B=0x33, A=0xFF) -> BGRA8 = 0xFF112233
   let compSrvPtr: usize = stdAlloc(compositorServerRequiredBytes());
@@ -1270,7 +1268,7 @@ function testWave3CodecsAndScanout(mk: MicroKernel): i32 {
   presentScanoutLfbInit(lfbTargetPtr, lfbMem, 16, 1);
   compositorServerSetScanout(compSrvPtr, fnAddr(presentScanoutLfbCallback), lfbTargetPtr);
 
-  let tok: i64 = 77 as i64;
+  let tok: i64 = 77i64;
   let sid: i32 = presentSceneCreateSurface(scPtr, 4, 4, 16, PIX_FMT_RGBA8, tok);
   let nid: i32 = presentSceneCreateNode(scPtr, 0, tok);
   presentSceneBindSurface(scPtr, nid, sid, tok);
@@ -1278,17 +1276,17 @@ function testWave3CodecsAndScanout(mk: MicroKernel): i32 {
 
   let sqePtr: usize = stdAlloc(sizeof(IoSqe));
   let cqePtr: usize = stdAlloc(sizeof(IoCqe));
-  let sqe: IoSqe = changetype<IoSqe>(sqePtr);
+  let sqe: IoSqe = (sqePtr as IoSqe);
   memZero(sqePtr, sizeof(IoSqe));
   sqe.opcode = IORING_OP_COMP_COMPOSE;
-  sqe.offset = 33333334 as i64;
-  sqe.userData = 3001 as i64;
+  sqe.offset = 33333334i64;
+  sqe.userData = 3001i64;
   ioRingPushSqe(ringPtr, sqePtr);
 
-  if (compositorServerProcessIoRing(compSrvPtr, mk.schedPtr, 33333334 as i64) != 1) return failStep(936);
+  if (compositorServerProcessIoRing(compSrvPtr, mk.schedPtr, 33333334i64) != 1) return failStep(936);
   if (!ioRingPopCqe(ringPtr, cqePtr)) return failStep(937);
   if (load<i32>(lfbMem) != (0xFF112233 as i32)) return failStep(938);
-  if (changetype<ScanoutLfbTarget>(lfbTargetPtr).framesFlushed != (1 as i64)) return failStep(939);
+  if ((lfbTargetPtr as ScanoutLfbTarget).framesFlushed != (1i64)) return failStep(939);
 
   vmoDestroy(slabPtr, pmmPtr, dispVmo);
   klog("WAVE 3 CODECS+SCANOUT OK" as ptr<u8>, 25);
@@ -1300,8 +1298,8 @@ function testWave4GfxCompositor(): i32 {
   let scPtr: usize = stdAlloc(sizeof(PresentScene));
   presentSceneInitAt(scPtr, stdAlloc(presentSceneRequiredBytes(8, 4)), 8, 4);
 
-  let tokA: i64 = 10 as i64;
-  let tokB: i64 = 20 as i64;
+  let tokA: i64 = 10i64;
+  let tokB: i64 = 20i64;
   let sidA: i32 = presentSceneCreateSurface(scPtr, 4, 4, 16, PIX_FMT_RGBA8, tokA);
   let sidB: i32 = presentSceneCreateSurface(scPtr, 2, 2, 8, PIX_FMT_RGBA8, tokB);
   let nidA: i32 = presentSceneCreateNode(scPtr, 0, tokA);
@@ -1319,7 +1317,7 @@ function testWave4GfxCompositor(): i32 {
   mediaPoolAttachSlot(poolA, 1, bufA1, 64, 2);
   let sA0: i32 = mediaPoolAcquireProduce(poolA);
   for (let i: i32 = 0; i < 16; i++) store<i32>(bufA0 + ((i * 4) as usize), 0xFF0000FF as i32); // Red
-  mediaPoolCommitProduce(poolA, sA0, 100 as i64, 1, 1);
+  mediaPoolCommitProduce(poolA, sA0, 100i64, 1, 1);
 
   let poolB: usize = stdAlloc(sizeof(MediaBufferPool));
   let bufB: usize = stdAlloc(16);
@@ -1327,19 +1325,19 @@ function testWave4GfxCompositor(): i32 {
   mediaPoolAttachSlot(poolB, 0, bufB, 16, 3);
   let sB: i32 = mediaPoolAcquireProduce(poolB);
   for (let i: i32 = 0; i < 4; i++) store<i32>(bufB + ((i * 4) as usize), 0xFF00FF00 as i32); // Green
-  mediaPoolCommitProduce(poolB, sB, 100 as i64, 1, 1);
+  mediaPoolCommitProduce(poolB, sB, 100i64, 1, 1);
 
   let dstFb: usize = stdAlloc(64);
   let compPtr: usize = stdAlloc(sizeof(PresentCompositor));
-  presentCompositorInit(compPtr, scPtr, 0 as usize, dstFb, 4, 4, 16, 0xFF000000 as i32, 0 as usize);
-  presentCompositorCommitSurface(compPtr, sidA, tokA, poolA, sA0, 0 as usize);
-  presentCompositorCommitSurface(compPtr, sidB, tokB, poolB, sB, 0 as usize);
+  presentCompositorInit(compPtr, scPtr, 0usize, dstFb, 4, 4, 16, 0xFF000000 as i32, 0usize);
+  presentCompositorCommitSurface(compPtr, sidA, tokA, poolA, sA0, 0usize);
+  presentCompositorCommitSurface(compPtr, sidB, tokB, poolB, sB, 0usize);
 
   let devPtr: usize = gfxCreateDevice(GFX_BACKEND_SOFT, 4, 4);
   if (gfxBindColorTarget(devPtr, dstFb, 4, 4) != 0) return failStep(951);
   let g2d: usize = gfx2dCreate(devPtr, 16);
 
-  if (presentCompositorComposeGfx(compPtr, devPtr, g2d, 1000 as i64) != 1) return failStep(952);
+  if (presentCompositorComposeGfx(compPtr, devPtr, g2d, 1000i64) != 1) return failStep(952);
   gfxSoftSubmit(devPtr, gfx2dEncoder(g2d));
   if (load<i32>(dstFb) != (0xFF0000FF as i32)) return failStep(953);
   if (load<i32>(dstFb + ((5 * 4) as usize)) != (0xFF00FF00 as i32)) return failStep(954);
@@ -1348,12 +1346,12 @@ function testWave4GfxCompositor(): i32 {
   let texId0: i32 = presentCompositorImportSurfaceTexture(compPtr, devPtr, sidA);
   let sA1: i32 = mediaPoolAcquireProduce(poolA);
   for (let i: i32 = 0; i < 16; i++) store<i32>(bufA1 + ((i * 4) as usize), 0xFFFF0000 as i32);
-  mediaPoolCommitProduce(poolA, sA1, 200 as i64, 1, 1);
-  presentCompositorCommitSurface(compPtr, sidA, tokA, poolA, sA1, 0 as usize);
+  mediaPoolCommitProduce(poolA, sA1, 200i64, 1, 1);
+  presentCompositorCommitSurface(compPtr, sidA, tokA, poolA, sA1, 0usize);
   let texId1: i32 = presentCompositorImportSurfaceTexture(compPtr, devPtr, sidA);
   if (texId0 <= 0 || texId1 != texId0) return failStep(955);
 
-  if (presentCompositorComposeGfx(compPtr, devPtr, g2d, 2000 as i64) != 1) return failStep(956);
+  if (presentCompositorComposeGfx(compPtr, devPtr, g2d, 2000i64) != 1) return failStep(956);
   gfxSoftSubmit(devPtr, gfx2dEncoder(g2d));
   if (load<i32>(dstFb) != (0xFFFF0000 as i32)) return failStep(957);
 
@@ -1376,9 +1374,9 @@ function testWave4VirtioInputRouting(mk: MicroKernel): i32 {
   cspaceInitAt(csAppA, stdAlloc(cspaceRequiredBytes(24)), 24, objTblPtr, cdtPoolPtr);
   cspaceInitAt(csAppB, stdAlloc(cspaceRequiredBytes(24)), 24, objTblPtr, cdtPoolPtr);
 
-  let tComp: i32 = microThreadSpawn(schedPtr, 0, 24, 0 as usize, csComp);
-  let tAppA: i32 = microThreadSpawn(schedPtr, 0, 18, 0 as usize, csAppA);
-  let tAppB: i32 = microThreadSpawn(schedPtr, 0, 18, 0 as usize, csAppB);
+  let tComp: i32 = microThreadSpawn(schedPtr, 0, 24, 0usize, csComp);
+  let tAppA: i32 = microThreadSpawn(schedPtr, 0, 18, 0usize, csAppA);
+  let tAppB: i32 = microThreadSpawn(schedPtr, 0, 18, 0usize, csAppB);
   if (tComp < 0 || tAppA < 0 || tAppB < 0) return failStep(970);
 
   let compEpPtr: usize = stdAlloc(sizeof(Endpoint));
@@ -1388,17 +1386,17 @@ function testWave4VirtioInputRouting(mk: MicroKernel): i32 {
   ipcEndpointInit(inEpAPtr);
   ipcEndpointInit(inEpBPtr);
 
-  let compEpId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, compEpPtr, 0 as i64, 0 as i64);
-  let inEpAId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, inEpAPtr, 0 as i64, 0 as i64);
-  let inEpBId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, inEpBPtr, 0 as i64, 0 as i64);
+  let compEpId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, compEpPtr, 0i64, 0i64);
+  let inEpAId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, inEpAPtr, 0i64, 0i64);
+  let inEpBId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_ENDPOINT, inEpBPtr, 0i64, 0i64);
 
-  let compEpCap: i32 = cspaceMint(csComp, CAP_OBJ_ENDPOINT, compEpId, CAP_ALL, 1 as i64);
-  let inEpACap: i32 = cspaceMint(csAppA, CAP_OBJ_ENDPOINT, inEpAId, CAP_ALL, 0 as i64);
-  let inEpBCap: i32 = cspaceMint(csAppB, CAP_OBJ_ENDPOINT, inEpBId, CAP_ALL, 0 as i64);
+  let compEpCap: i32 = cspaceMint(csComp, CAP_OBJ_ENDPOINT, compEpId, CAP_ALL, 1i64);
+  let inEpACap: i32 = cspaceMint(csAppA, CAP_OBJ_ENDPOINT, inEpAId, CAP_ALL, 0i64);
+  let inEpBCap: i32 = cspaceMint(csAppB, CAP_OBJ_ENDPOINT, inEpBId, CAP_ALL, 0i64);
 
-  let dispVmo: usize = vmoCreate(slabPtr, pmmPtr, 4096 as usize, true, false);
-  let dispId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, dispVmo, 0 as i64, 0 as i64);
-  let dispCap: i32 = cspaceMint(csComp, CAP_OBJ_VMO, dispId, CAP_READ | CAP_WRITE, 0 as i64);
+  let dispVmo: usize = vmoCreate(slabPtr, pmmPtr, 4096usize, true, false);
+  let dispId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_VMO, dispVmo, 0i64, 0i64);
+  let dispCap: i32 = cspaceMint(csComp, CAP_OBJ_VMO, dispId, CAP_READ | CAP_WRITE, 0i64);
 
   let compSrvPtr: usize = stdAlloc(compositorServerRequiredBytes());
   let scPtr: usize = stdAlloc(sizeof(PresentScene));
@@ -1413,35 +1411,35 @@ function testWave4VirtioInputRouting(mk: MicroKernel): i32 {
   presentInputRouterInitAt(rtrPtr, stdAlloc(presentInputRouterRequiredBytes(8)), 8);
   if (compositorServerSetInputRouter(compSrvPtr, rtrPtr) != KERR_OK) return failStep(971);
 
-  let badgeA: i64 = 1001 as i64;
-  let badgeB: i64 = 1002 as i64;
+  let badgeA: i64 = 1001i64;
+  let badgeB: i64 = 1002i64;
   let reqPtr: usize = stdAlloc(sizeof(IpcMessage));
   let repPtr: usize = stdAlloc(sizeof(IpcMessage));
-  let req: IpcMessage = changetype<IpcMessage>(reqPtr);
-  let rep: IpcMessage = changetype<IpcMessage>(repPtr);
+  let req: IpcMessage = (reqPtr as IpcMessage);
+  let rep: IpcMessage = (repPtr as IpcMessage);
 
   // Create surfaces & nodes for App A (0,0 8x8 z=1) and App B (2,2 4x4 z=2)
   memZero(reqPtr, sizeof(IpcMessage));
-  req.w0 = COMP_SVC_CREATE_SURFACE; req.w1 = 8 as i64; req.w2 = 8 as i64; req.w3 = 32 as i64;
+  req.w0 = COMP_SVC_CREATE_SURFACE; req.w1 = 8i64; req.w2 = 8i64; req.w3 = 32i64;
   ipcCall(schedPtr, compEpPtr, tAppA, reqPtr, repPtr, badgeA);
   compositorServerHandleIpcOnce(compSrvPtr, schedPtr, tComp);
   let nidA: i64 = rep.w2;
 
   memZero(reqPtr, sizeof(IpcMessage));
-  req.w0 = COMP_SVC_CREATE_SURFACE; req.w1 = 4 as i64; req.w2 = 4 as i64; req.w3 = 16 as i64;
+  req.w0 = COMP_SVC_CREATE_SURFACE; req.w1 = 4i64; req.w2 = 4i64; req.w3 = 16i64;
   ipcCall(schedPtr, compEpPtr, tAppB, reqPtr, repPtr, badgeB);
   compositorServerHandleIpcOnce(compSrvPtr, schedPtr, tComp);
   let nidB: i64 = rep.w2;
 
   memZero(reqPtr, sizeof(IpcMessage));
-  req.w0 = COMP_SVC_SET_LAYOUT; req.w1 = nidA; req.w4 = ((8 as i64) << 32) | (8 as i64);
-  req.w5 = ((1 as i64) << 32) | (255 as i64);
+  req.w0 = COMP_SVC_SET_LAYOUT; req.w1 = nidA; req.w4 = ((8i64) << 32) | (8i64);
+  req.w5 = ((1i64) << 32) | (255i64);
   ipcCall(schedPtr, compEpPtr, tAppA, reqPtr, repPtr, badgeA);
   compositorServerHandleIpcOnce(compSrvPtr, schedPtr, tComp);
 
   memZero(reqPtr, sizeof(IpcMessage));
-  req.w0 = COMP_SVC_SET_LAYOUT; req.w1 = nidB; req.w2 = 2 as i64; req.w3 = 2 as i64;
-  req.w4 = ((4 as i64) << 32) | (4 as i64); req.w5 = ((2 as i64) << 32) | (255 as i64);
+  req.w0 = COMP_SVC_SET_LAYOUT; req.w1 = nidB; req.w2 = 2i64; req.w3 = 2i64;
+  req.w4 = ((4i64) << 32) | (4i64); req.w5 = ((2i64) << 32) | (255i64);
   ipcCall(schedPtr, compEpPtr, tAppB, reqPtr, repPtr, badgeB);
   compositorServerHandleIpcOnce(compSrvPtr, schedPtr, tComp);
 
@@ -1469,8 +1467,8 @@ function testWave4VirtioInputRouting(mk: MicroKernel): i32 {
   // Clients post async ipcRecv listeners on their private input Endpoints
   let rxEvAPtr: usize = stdAlloc(sizeof(IpcMessage));
   let rxEvBPtr: usize = stdAlloc(sizeof(IpcMessage));
-  let rxEvA: IpcMessage = changetype<IpcMessage>(rxEvAPtr);
-  let rxEvB: IpcMessage = changetype<IpcMessage>(rxEvBPtr);
+  let rxEvA: IpcMessage = (rxEvAPtr as IpcMessage);
+  let rxEvB: IpcMessage = (rxEvBPtr as IpcMessage);
   memZero(rxEvAPtr, sizeof(IpcMessage));
   memZero(rxEvBPtr, sizeof(IpcMessage));
   if (ipcRecv(schedPtr, inEpAPtr, tAppA, rxEvAPtr) != 1) return failStep(975);
@@ -1482,20 +1480,20 @@ function testWave4VirtioInputRouting(mk: MicroKernel): i32 {
   virtioInputSimPushRaw(inDevPtr, VIRTIO_EV_KEY, VIRTIO_BTN_LEFT, 1);
 
   let evPtr: usize = stdAlloc(sizeof(PresentInputEvent));
-  if (virtioInputPollPresentEvent(inDevPtr, evPtr, 5000 as i64) != 1) return failStep(977);
+  if (virtioInputPollPresentEvent(inDevPtr, evPtr, 5000i64) != 1) return failStep(977);
   if (compositorServerDispatchInput(compSrvPtr, schedPtr, tComp, evPtr) != KERR_OK) return failStep(978);
-  if (rxEvB.w0 != (INPUT_EV_POINTER_DOWN as i64) || rxEvB.w1 != (1 as i64) || rxEvB.w2 != (1 as i64)) {
+  if (rxEvB.w0 != (INPUT_EV_POINTER_DOWN as i64) || rxEvB.w1 != (1i64) || rxEvB.w2 != (1i64)) {
     return failStep(979);
   }
-  if (rxEvB.badge != badgeB || rxEvA.w0 != (0 as i64)) return failStep(980);
+  if (rxEvB.badge != badgeB || rxEvA.w0 != (0i64)) return failStep(980);
 
   // Re-arm App B listener and inject keyboard key 65 -> routes exclusively to App B
   memZero(rxEvBPtr, sizeof(IpcMessage));
   if (ipcRecv(schedPtr, inEpBPtr, tAppB, rxEvBPtr) != 1) return failStep(981);
   virtioInputSimPushRaw(inDevPtr, VIRTIO_EV_KEY, 65, 1);
-  if (virtioInputPollPresentEvent(inDevPtr, evPtr, 6000 as i64) != 1) return failStep(982);
+  if (virtioInputPollPresentEvent(inDevPtr, evPtr, 6000i64) != 1) return failStep(982);
   if (compositorServerDispatchInput(compSrvPtr, schedPtr, tComp, evPtr) != KERR_OK) return failStep(983);
-  if (rxEvB.w0 != (INPUT_EV_KEY_DOWN as i64) || rxEvB.w3 != (65 as i64) || rxEvA.w0 != (0 as i64)) {
+  if (rxEvB.w0 != (INPUT_EV_KEY_DOWN as i64) || rxEvB.w3 != (65i64) || rxEvA.w0 != (0i64)) {
     return failStep(984);
   }
 
@@ -1510,18 +1508,18 @@ function testWave5SyncAndCodecs(mk: MicroKernel): i32 {
   let fencePtr: usize = stdAlloc(sizeof(MediaTimelineFence));
   let notifPtr: usize = stdAlloc(sizeof(Notification));
   notifInit(notifPtr);
-  mediaTimelineInit(fencePtr, 10 as i64);
-  mediaTimelineBindNotif(fencePtr, notifPtr, 2 as i64);
-  mediaTimelineBindGpuHandle(fencePtr, 4242 as i64);
+  mediaTimelineInit(fencePtr, 10i64);
+  mediaTimelineBindNotif(fencePtr, notifPtr, 2i64);
+  mediaTimelineBindGpuHandle(fencePtr, 4242i64);
   // Regression must be rejected
-  if (mediaTimelineSignal(fencePtr, mk.schedPtr, 5 as i64) != KERR_INVAL) return failStep(851);
-  mediaTimelineArmWait(fencePtr, mk.schedPtr, 20 as i64);
-  if (mediaTimelineSignal(fencePtr, mk.schedPtr, 15 as i64) != KERR_OK) return failStep(852);
-  if (mediaTimelineIsReached(fencePtr, 20 as i64) != 0) return failStep(853);
-  if (notifTryPoll(notifPtr, 2 as i64) != (0 as i64)) return failStep(854);
-  if (mediaTimelineSignal(fencePtr, mk.schedPtr, 20 as i64) != KERR_OK) return failStep(855);
-  if (mediaTimelineValue(fencePtr) != (20 as i64)) return failStep(856);
-  if (notifTryPoll(notifPtr, 2 as i64) != (2 as i64)) return failStep(857);
+  if (mediaTimelineSignal(fencePtr, mk.schedPtr, 5i64) != KERR_INVAL) return failStep(851);
+  mediaTimelineArmWait(fencePtr, mk.schedPtr, 20i64);
+  if (mediaTimelineSignal(fencePtr, mk.schedPtr, 15i64) != KERR_OK) return failStep(852);
+  if (mediaTimelineIsReached(fencePtr, 20i64) != 0) return failStep(853);
+  if (notifTryPoll(notifPtr, 2i64) != (0i64)) return failStep(854);
+  if (mediaTimelineSignal(fencePtr, mk.schedPtr, 20i64) != KERR_OK) return failStep(855);
+  if (mediaTimelineValue(fencePtr) != (20i64)) return failStep(856);
+  if (notifTryPoll(notifPtr, 2i64) != (2i64)) return failStep(857);
 
   // 2) Multi-channel F32 remix (mono -> stereo -> mono)
   let monoIn: usize = stdAlloc(16);
@@ -1534,7 +1532,7 @@ function testWave5SyncAndCodecs(mk: MicroKernel): i32 {
   if (mediaAudioRemixF32(stereoOut, 4, 2, monoBack, 1) != 4) return failStep(859);
   for (let i: i32 = 0; i < 4; i++) {
     let diff: f32 = load<f32>(monoBack + ((i * 4) as usize)) - ((i + 1) as f32);
-    if (diff < (-0.01 as f32) || diff > (0.01 as f32)) return failStep(860);
+    if (diff < (-0.01f32) || diff > (0.01f32)) return failStep(860);
   }
 
   // 3) IMA-ADPCM 4-bit audio encode + decode (15 S16 ramp samples -> 11 bytes -> close reconstruction)
@@ -1549,8 +1547,8 @@ function testWave5SyncAndCodecs(mk: MicroKernel): i32 {
   let adpBytes: i32 = mediaAdpcmEncode(pcmIn, 15, adpcmBuf, 32);
   if (adpBytes != 11) return failStep(861);
   if (mediaAdpcmDecode(adpcmBuf, adpBytes, pcmOut, 15) != 15) return failStep(862);
-  let s14Lo: i32 = load<u8>(pcmOut + (28 as usize)) as i32;
-  let s14Hi: i32 = load<u8>(pcmOut + (29 as usize)) as i32;
+  let s14Lo: i32 = load<u8>(pcmOut + (28usize)) as i32;
+  let s14Hi: i32 = load<u8>(pcmOut + (29usize)) as i32;
   let s14: i32 = s14Lo | (s14Hi << 8);
   if (s14 < 5000 || s14 > 6200) return failStep(863);
 
@@ -1562,7 +1560,7 @@ function testWave5SyncAndCodecs(mk: MicroKernel): i32 {
   for (let i: i32 = 0; i < 16; i++) {
     let basePx: i32 = 0xFF102030 as i32;
     store<i32>(prevFr + ((i * 4) as usize), basePx);
-    store<i32>(curFr + ((i * 4) as usize), (i >= 5 && i <= 7) ? (0xFFAA5500 as i32) : basePx);
+    store<i32>(curFr + ((i * 4) as usize), (0xFFAA5500 as i32) if (i >= 5 && i <= 7) else basePx);
   }
   let dLen: i32 = mediaDeltaVideoEncode(prevFr, curFr, 16, deltaBuf, 128);
   if (dLen <= 0 || dLen >= 64) return failStep(864);
@@ -1577,13 +1575,13 @@ function testWave5SyncAndCodecs(mk: MicroKernel): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(128);
   diBootAll();
 
   let mkPtr: usize = kernelGetLastBooted();
   if (mkPtr == 0) return failStep(1);
-  let mk: MicroKernel = changetype<MicroKernel>(mkPtr);
+  let mk: MicroKernel = (mkPtr as MicroKernel);
 
   let rc: i32 = testLayer1FormatAndClock();
   if (rc != 0) return rc;

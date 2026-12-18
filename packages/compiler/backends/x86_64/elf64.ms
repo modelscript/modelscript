@@ -27,7 +27,7 @@ import {
   queryNew,
   querySaveSnapshot,
   querySetInput,
-} from "../../std/incremental/query";
+} from "../../std/query/query";
 import { emitElf64Dynamic, emitElf64SingleLoad } from "../common/elf";
 import {
   addFixup,
@@ -109,7 +109,7 @@ function x64ResolveImport(basePtr: usize, baseLen: i32, relPtr: usize, relLen: i
     if (dirLen > 0) {
       let k: i32 = dirLen - 2;
       while (k >= 0 && (load<u8>(basePtr + (k as usize)) as i32) != 47) k -= 1;
-      dirLen = k >= 0 ? k + 1 : 0;
+      dirLen = k + 1 if k >= 0 else 0;
     }
     rStart += 3;
   }
@@ -119,7 +119,7 @@ function x64ResolveImport(basePtr: usize, baseLen: i32, relPtr: usize, relLen: i
     (load<u8>(relPtr + ((relLen - 3) as usize)) as i32) == 46 &&
     (load<u8>(relPtr + ((relLen - 2) as usize)) as i32) == 109 &&
     (load<u8>(relPtr + ((relLen - 1) as usize)) as i32) == 115;
-  let total: i32 = dirLen + rem + (hasExt ? 0 : 3);
+  let total: i32 = dirLen + rem + (0 if hasExt else 3);
   let out: usize = alloc(total + 4);
   for (let i: i32 = 0; i < dirLen; i++) store<u8>(out + (i as usize), load<u8>(basePtr + (i as usize)));
   for (let i: i32 = 0; i < rem; i++) store<u8>(out + ((dirLen + i) as usize), load<u8>(relPtr + ((rStart + i) as usize)));
@@ -199,7 +199,7 @@ function x64CollectClosure(
   return count;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) return 1;
@@ -304,13 +304,13 @@ export fn main(): i32 {
       let wrHit: i32 = host_write_file(outPath, outLen, queryMemoValPtr(db, hitIdx), queryMemoValLen(db, hitIdx));
       if (wrHit < 0) return 3;
       if (printStats) {
-        let sb: usize = bufNew(128);
+        let sb: Buf = bufNew(128);
         bufStr(sb, "cache_hit=1 files=");
         bufI32(sb, closureCount);
         bufStr(sb, " merkle=");
         bufI32(sb, merkleRoot);
         bufByte(sb, 10);
-        host_eprint(changetype<Buf>(sb).data as usize, bufLen(sb));
+        host_eprint(sb.data as usize, bufLen(sb));
       }
       if (traceLen > 0) {
         let dotBuf: usize = alloc(131072);
@@ -339,7 +339,7 @@ export fn main(): i32 {
 
   let progPtr: usize = prepareX64ProgramMode(inPath, inLen, strictMem, safeMem);
   if (progPtr == 0) return 2;
-  let b: usize = newXBuf(65536);
+  let b: Buf = newXBuf(65536);
 
   // _start at offset 0 (vaddr 0x401000): save argc/argv; mmap(0, 64MB) -> __elf_bump; call main; exit(eax)
   xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x04); xByte(b, 0x24);
@@ -366,13 +366,12 @@ export fn main(): i32 {
   xByte(b, 0xe8);
   let startCallPatch: i32 = xLen(b); xU32(b, 0);
   xByte(b, 0x89); xByte(b, 0xc7);
-  xByte(b, 0xb8); xU32(b, dynamicElf ? 231 : 60); // SYS_exit_group : SYS_exit
+  xByte(b, 0xb8); xU32(b, 231 if dynamicElf else 60); // SYS_exit_group : SYS_exit
   xByte(b, 0x0f); xByte(b, 0x05);
 
-  let stPtr: usize = createX64State(progPtr, b);
-  let st: XState = changetype<XState>(stPtr);
-  st.targetMode = userland ? 2 : 1;
-  st.noSsa = noSsa ? 1 : 0;
+  let st: XState = createX64State(progPtr, b) as XState;
+  st.targetMode = 2 if userland else 1;
+  st.noSsa = 1 if noSsa else 0;
   if (startBumpPatch != 0) {
     st.bumpFixups = addFixup(st.bumpFixups, startBumpPatch, 0);
   }
@@ -381,9 +380,7 @@ export fn main(): i32 {
 
   let hitsPtr: usize = alloc(4);
   let missesPtr: usize = alloc(4);
-  let mainWasmIdx: i32 = db != 0
-    ? emitX64FunctionsCached(progPtr, st, db, hitsPtr, missesPtr)
-    : emitX64Functions(progPtr, st);
+  let mainWasmIdx: i32 = emitX64FunctionsCached(progPtr, st, db, hitsPtr, missesPtr) if db != 0 else emitX64Functions(progPtr, st);
   patchX64CallsAndStrings(b, st, startCallPatch, mainWasmIdx);
 
   while ((xLen(b) & 7) != 0) xByte(b, 0);
@@ -395,28 +392,26 @@ export fn main(): i32 {
 
   let bf: usize = st.bumpFixups;
   while (bf != 0) {
-    let fx: Fixup = changetype<Fixup>(bf);
+    let fx: Fixup = bf as Fixup;
     xPatch32(b, fx.patchOffset, bumpOff - (fx.patchOffset + 4));
     bf = fx.next;
   }
   let af1: usize = st.argcFixups;
   while (af1 != 0) {
-    let fx: Fixup = changetype<Fixup>(af1);
+    let fx: Fixup = af1 as Fixup;
     xPatch32(b, fx.patchOffset, argcOff - (fx.patchOffset + 4));
     af1 = fx.next;
   }
   let af2: usize = st.argvFixups;
   while (af2 != 0) {
-    let fx: Fixup = changetype<Fixup>(af2);
+    let fx: Fixup = af2 as Fixup;
     xPatch32(b, fx.patchOffset, argvOff - (fx.patchOffset + 4));
     af2 = fx.next;
   }
 
-  let memLen: i32 = userland ? (codeLen + 0x100000) : codeLen;
-  let elf: usize = dynamicElf
-    ? emitElf64Dynamic(b, 0x401000, 0x1000, memLen)
-    : emitElf64SingleLoad(b, 2, 0x3e, 0, 0, 0, 0x401000, 0x401000, 0x1000, memLen, 7);
-  let elfPtr: usize = changetype<Buf>(elf).data as usize;
+  let memLen: i32 = (codeLen + 0x100000) if userland else codeLen;
+  let elf: Buf = emitElf64Dynamic(b, 0x401000, 0x1000, memLen) if dynamicElf else emitElf64SingleLoad(b, 2, 0x3e, 0, 0, 0, 0x401000, 0x401000, 0x1000, memLen, 7);
+  let elfPtr: usize = elf.data as usize;
   let elfLen: i32 = bufLen(elf);
   let wr: i32 = host_write_file(outPath, outLen, elfPtr, elfLen);
   if (wr < 0) return 3;
@@ -435,7 +430,7 @@ export fn main(): i32 {
       host_write_file(cachePath, cacheLen, outSnap, sLen);
     }
     if (printStats) {
-      let sb: usize = bufNew(192);
+      let sb: Buf = bufNew(192);
       bufStr(sb, "cache_hit=0 files=");
       bufI32(sb, closureCount);
       bufStr(sb, " fn_hits=");
@@ -449,7 +444,7 @@ export fn main(): i32 {
       bufStr(sb, " merkle=");
       bufI32(sb, merkleRoot);
       bufByte(sb, 10);
-      host_eprint(changetype<Buf>(sb).data as usize, bufLen(sb));
+      host_eprint(sb.data as usize, bufLen(sb));
     }
     if (traceLen > 0) {
       let dotBuf: usize = alloc(131072);

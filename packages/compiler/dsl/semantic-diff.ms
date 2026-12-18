@@ -16,15 +16,15 @@ function leafTextEq(arenaA: usize, na: CstNode, arenaB: usize, nb: CstNode): i32
   let lenA: i32 = na.end - na.start;
   let lenB: i32 = nb.end - nb.start;
   if (lenA != lenB) return 0;
-  let srcA: usize = changetype<CstArena>(arenaA).srcPtr;
-  let srcB: usize = changetype<CstArena>(arenaB).srcPtr;
+  let srcA: usize = (arenaA as CstArena).srcPtr;
+  let srcB: usize = (arenaB as CstArena).srcPtr;
   for (let i: i32 = 0; i < lenA; i++) {
     if (load<u8>(srcA + ((na.start + i) as usize)) != load<u8>(srcB + ((nb.start + i) as usize))) return 0;
   }
   return 1;
 }
 
-export fn cstDiff(
+export function cstDiff(
   arenaA: usize,
   idA: i32,
   arenaB: usize,
@@ -37,8 +37,8 @@ export fn cstDiff(
   if (idA < 0) { counts[0] += 1; return; }
   if (idB < 0) { counts[1] += 1; return; }
 
-  let na: CstNode = changetype<CstNode>(cstNodePtr(arenaA, idA));
-  let nb: CstNode = changetype<CstNode>(cstNodePtr(arenaB, idB));
+  let na: CstNode = cstNodePtr(arenaA, idA) as CstNode;
+  let nb: CstNode = cstNodePtr(arenaB, idB) as CstNode;
   if (na.kind != nb.kind) {
     counts[2] += 1;
     return;
@@ -53,16 +53,16 @@ export fn cstDiff(
   let cb: i32 = nb.firstChild;
   while (ca >= 0 && cb >= 0) {
     cstDiff(arenaA, ca, arenaB, cb, counts, depth + 1);
-    ca = changetype<CstNode>(cstNodePtr(arenaA, ca)).nextSibling;
-    cb = changetype<CstNode>(cstNodePtr(arenaB, cb)).nextSibling;
+    ca = (cstNodePtr(arenaA, ca) as CstNode).nextSibling;
+    cb = (cstNodePtr(arenaB, cb) as CstNode).nextSibling;
   }
   while (cb >= 0) {
     counts[0] += 1;
-    cb = changetype<CstNode>(cstNodePtr(arenaB, cb)).nextSibling;
+    cb = (cstNodePtr(arenaB, cb) as CstNode).nextSibling;
   }
   while (ca >= 0) {
     counts[1] += 1;
-    ca = changetype<CstNode>(cstNodePtr(arenaA, ca)).nextSibling;
+    ca = (cstNodePtr(arenaA, ca) as CstNode).nextSibling;
   }
 }
 
@@ -81,10 +81,10 @@ function buildStructuredCst(srcPtr: usize, srcLen: i32, outRoot: ptr<i32>): usiz
 
   let ti: i32 = 0;
   while (ti < 4096) {
-    let tok: DslTok = changetype<DslTok>(dslTokAt(lexPtr, ti));
+    let tok: DslTok = dslTokAt(lexPtr, ti) as DslTok;
     if (tok.kind == LEX_EOF) break;
     let tokLen: i32 = tok.end - tok.start;
-    let ch0: i32 = tokLen == 1 ? (load<u8>(srcPtr + (tok.start as usize)) as i32) : 0;
+    let ch0: i32 = (load<u8>(srcPtr + (tok.start as usize)) as i32) if tokLen == 1 else 0;
 
     if (ch0 == 125 && sp > 0) { // '}'
       if (stmtStack[sp] >= 0) {
@@ -125,7 +125,7 @@ function buildStructuredCst(srcPtr: usize, srcLen: i32, outRoot: ptr<i32>): usiz
   return arenaPtr;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 2) return 1;
@@ -151,14 +151,14 @@ export fn main(): i32 {
   counts[0] = 0; counts[1] = 0; counts[2] = 0;
   cstDiff(arenaA, roots[0], arenaB, roots[1], counts, 0);
 
-  let eq: i32 = (counts[0] == 0 && counts[1] == 0 && counts[2] == 0) ? 1 : 0;
+  let eq: i32 = 1 if (counts[0] == 0 && counts[1] == 0 && counts[2] == 0) else 0;
   let out: usize = bufNew(256);
   bufStr(out, "{\"equal\":");
-  bufStr(out, eq != 0 ? "true" : "false");
+  bufStr(out, "true" if eq != 0 else "false");
   bufStr(out, ",\"added\":"); bufI32(out, counts[0]);
   bufStr(out, ",\"removed\":"); bufI32(out, counts[1]);
   bufStr(out, ",\"modified\":"); bufI32(out, counts[2]);
   bufStr(out, "}\n");
-  host_print(changetype<Buf>(out).data as usize, bufLen(out));
+  host_print((out as Buf).data as usize, bufLen(out));
   return 0;
 }

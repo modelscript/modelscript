@@ -2,8 +2,8 @@
 // Unified SysML v2 / KerML Diagnostic Lints (1001-4011 + KerML Normative Rules).
 
 import { stdAlloc, stdSliceEq } from "../../std/alloc/arena";
-import { diagBufEmit, stdBufDataPtr, stdBufLen, stdBufNew, stdBufSlice, stdBufStr } from "../../std/text/buf";
-import { ontoAreDisjoint, ontoIntern } from "../../std/formal/ontology";
+import { StdBuf, diagBufEmit, stdBufDataPtr, stdBufLen, stdBufNew, stdBufSlice, stdBufStr } from "../../std/text/buf";
+import { ontoAreDisjoint, ontoIntern } from "../../std/knowledge/ontology";
 import { unitCompatible } from "../../std/units/units";
 import { CST_ERROR, CstArena, CstNode, cstNodePtr } from "../../dsl/linear-cst";
 import { CST_R_ARG_LIST, CST_R_CALL_ARG } from "./glr-tables";
@@ -48,7 +48,7 @@ function kwEq(tp: usize, kwId: i32, lit: ptr<u8>, len: i32): bool {
 }
 
 function emitDiagStr(diagBufPtr: usize, code: i32, s: i32, e: i32, prefix: ptr<u8>, namePtr: usize, nameLen: i32, suffix: ptr<u8>): void {
-  let b: usize = stdBufNew(128);
+  let b: StdBuf = stdBufNew(128);
   if ((prefix as usize) != 0) stdBufStr(b, prefix);
   if (namePtr != 0 && nameLen > 0) stdBufSlice(b, namePtr, nameLen);
   if ((suffix as usize) != 0) stdBufStr(b, suffix);
@@ -248,12 +248,12 @@ function isKnownStdlibTypeName(p: usize, len: i32): bool {
 @unsafe
 function findChildByName(tp: usize, childHead: ptr<i32>, childNext: ptr<i32>, parentSym: i32, nameId: i32): i32 {
   if (parentSym < 0 || nameId < 0) return -1;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   if (parentSym >= tbl.symCount) return -1;
   let cur: i32 = childHead[parentSym];
   while (cur >= 0) {
     let sp: usize = sysmlSymPtr(tp, cur);
-    if (sp != 0 && changetype<SysmlSymEntry>(sp).nameId == nameId) return cur;
+    if (sp != 0 && (sp as SysmlSymEntry).nameId == nameId) return cur;
     cur = childNext[cur];
   }
   return -1;
@@ -267,7 +267,7 @@ function resolveInScopeOrInherited(
   scopeId: i32,
   nameId: i32
 ): i32 {
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let cur: i32 = scopeId;
   let guard: i32 = 0;
   while (cur >= 0 && cur < tbl.symCount && guard < 16) {
@@ -287,7 +287,7 @@ function resolveInScopeOrInherited(
         let hit: i32 = findChildByName(tp, childHead, childNext, u, nameId);
         if (hit >= 0) return hit;
       }
-      let ei: i32 = (u >= 0 && u < tbl.impHeadCap) ? tbl.specHead[u] : -1;
+      let ei: i32 = tbl.specHead[u] if (u >= 0 && u < tbl.impHeadCap) else -1;
       while (ei >= 0) {
         let sup: i32 = tbl.specTgt[ei];
         if (sup >= 0 && tail < 32) {
@@ -298,7 +298,7 @@ function resolveInScopeOrInherited(
         ei = tbl.specNext[ei];
       }
     }
-    cur = changetype<SysmlSymEntry>(sysmlSymPtr(tp, cur)).parentId;
+    cur = ((sysmlSymPtr(tp, cur)) as SysmlSymEntry).parentId;
   }
   return sysmlQueryResolve(tp, scopeId, nameId);
 }
@@ -306,7 +306,7 @@ function resolveInScopeOrInherited(
 @unsafe
 function isRootClassifierQName(tp: usize, symId: i32): bool {
   if (symId < 0) return true;
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, symId));
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp, symId)) as SysmlSymEntry);
   if (se.qNameId < 0) return false;
   let qp: usize = sysmlStrPtr(tp, se.qNameId);
   let ql: i32 = sysmlStrLen(tp, se.qNameId);
@@ -323,7 +323,7 @@ function isRootClassifierQName(tp: usize, symId: i32): bool {
 @unsafe
 function hasCommonNonRootAncestor(tp: usize, symA: i32, symB: i32): bool {
   if (tp == 0 || symA < 0 || symB < 0) return false;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let q: ptr<i32> = stdAlloc(32 * 4) as ptr<i32>;
   let head: i32 = 0;
   let tail: i32 = 0;
@@ -335,7 +335,7 @@ function hasCommonNonRootAncestor(tp: usize, symA: i32, symB: i32): bool {
     if (cur != symB && !isRootClassifierQName(tp, cur)) {
       if (sysmlIsSubtype(tp, symA, cur)) return true;
     }
-    let ei: i32 = (cur >= 0 && cur < tbl.impHeadCap) ? tbl.specHead[cur] : -1;
+    let ei: i32 = tbl.specHead[cur] if (cur >= 0 && cur < tbl.impHeadCap) else -1;
     while (ei >= 0) {
       let sup: i32 = tbl.specTgt[ei];
       if (sup >= 0 && tail < 32) {
@@ -365,14 +365,14 @@ function resolveMemberDeep(
   let tail: i32 = 0;
   q[tail] = baseSym;
   tail += 1;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   while (head < tail) {
     let cur: i32 = q[head];
     head += 1;
     let direct: i32 = findChildByName(tp, childHead, childNext, cur, memberId);
     if (direct >= 0) return direct;
     if (cur < 0 || cur >= tbl.symCount) continue;
-    let ce: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, cur));
+    let ce: SysmlSymEntry = ((sysmlSymPtr(tp, cur)) as SysmlSymEntry);
     if (ce.typeNameId >= 0) {
       let tSym: i32 = sysmlQueryResolve(tp, ce.parentId, ce.typeNameId);
       if (tSym >= 0 && tail < 64) {
@@ -392,7 +392,7 @@ function resolveMemberDeep(
     }
     let ri: i32 = ownerRelHead[cur];
     while (ri >= 0) {
-      let rr: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+      let rr: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
       if ((rr.kind == REL_SPECIALIZES || rr.kind == REL_REDEFINES) && rr.tgtNameId >= 0) {
         let tgt: i32 = resolveInScopeOrInherited(tp, childHead, childNext, ce.parentId, rr.tgtNameId);
         if (tgt < 0) tgt = sysmlResolveSuperTarget(tp, cur, ce.parentId, rr.tgtNameId);
@@ -435,11 +435,11 @@ function resolveFeatureChainInScope(
         if (stdSliceEq(segPtr, sl, "self" as usize, 4)) {
           curSym = findChildByName(tp, childHead, childNext, bodyScopeId, segId);
           if (curSym < 0) curSym = findChildByName(tp, childHead, childNext, scopeId, segId);
-          if (curSym < 0) curSym = scopeId >= 0 ? scopeId : bodyScopeId;
+          if (curSym < 0) curSym = scopeId if scopeId >= 0 else bodyScopeId;
         } else if (stdSliceEq(segPtr, sl, "that" as usize, 4)) {
           curSym = findChildByName(tp, childHead, childNext, bodyScopeId, segId);
           if (curSym < 0 && bodyScopeId >= 0) {
-            curSym = changetype<SysmlSymEntry>(sysmlSymPtr(tp, bodyScopeId)).parentId;
+            curSym = ((sysmlSymPtr(tp, bodyScopeId)) as SysmlSymEntry).parentId;
           }
           if (curSym < 0) curSym = scopeId;
         } else {
@@ -496,7 +496,7 @@ function resolveRedefinedTarget(
     let tail: i32 = 0;
     q[tail] = ownerClass;
     tail += 1;
-    let tbl: SysmlTable = changetype<SysmlTable>(tp);
+    let tbl: SysmlTable = (tp as SysmlTable);
     while (head < tail) {
       let cur: i32 = q[head];
       head += 1;
@@ -505,7 +505,7 @@ function resolveRedefinedTarget(
         if (hit >= 0) return hit;
       }
       if (cur < 0 || cur >= tbl.symCount) continue;
-      let ce: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, cur));
+      let ce: SysmlSymEntry = ((sysmlSymPtr(tp, cur)) as SysmlSymEntry);
       if (ce.superNameId >= 0) {
         let sSym: i32 = sysmlResolveSuperTarget(tp, cur, ce.parentId, ce.superNameId);
         if (sSym >= 0 && tail < 64) {
@@ -524,7 +524,7 @@ function resolveRedefinedTarget(
       }
       let ri: i32 = ownerRelHead[cur];
       while (ri >= 0) {
-        let rr: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+        let rr: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
         if ((rr.kind == REL_SPECIALIZES || rr.kind == REL_REDEFINES) && rr.tgtNameId >= 0) {
           let tgt: i32 = sysmlResolveSuperTarget(tp, cur, ce.parentId, rr.tgtNameId);
           if (tgt >= 0 && tail < 64) {
@@ -540,14 +540,14 @@ function resolveRedefinedTarget(
   return -1;
 }
 
-export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
+export function sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
   if (tp == 0 || diagBufPtr == 0) return 0;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let startCount: i32 = 0;
 
   // Build O(S + R) adjacency indices once so requirement/verification/ontology/satisfaction checks never scan O(S*R) or O(R^2)
-  let symN: i32 = tbl.symCount > 0 ? tbl.symCount : 1;
-  let relN: i32 = tbl.relCount > 0 ? tbl.relCount : 1;
+  let symN: i32 = tbl.symCount if tbl.symCount > 0 else 1;
+  let relN: i32 = tbl.relCount if tbl.relCount > 0 else 1;
   let childHead: ptr<i32> = stdAlloc(symN * 4) as ptr<i32>;
   let childNext: ptr<i32> = stdAlloc(symN * 4) as ptr<i32>;
   let ownerRelHead: ptr<i32> = stdAlloc(symN * 4) as ptr<i32>;
@@ -558,14 +558,14 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
     ownerRelHead[i] = -1;
   }
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let pId: i32 = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i)).parentId;
+    let pId: i32 = ((sysmlSymPtr(tp, i)) as SysmlSymEntry).parentId;
     if (pId >= 0 && pId < tbl.symCount) {
       childNext[i] = childHead[pId];
       childHead[pId] = i;
     }
   }
   for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-    let oId: i32 = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri)).ownerSymId;
+    let oId: i32 = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge).ownerSymId;
     if (oId >= 0 && oId < tbl.symCount) {
       ownerRelNext[ri] = ownerRelHead[oId];
       ownerRelHead[oId] = ri;
@@ -575,9 +575,9 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
   }
 
   // 1001: CST parse errors
-  let ca: CstArena = changetype<CstArena>(tbl.arenaPtr);
+  let ca: CstArena = (tbl.arenaPtr as CstArena);
   for (let i: i32 = 0; i < ca.nodeCount; i += 1) {
-    let cn: CstNode = changetype<CstNode>(cstNodePtr(tbl.arenaPtr, i));
+    let cn: CstNode = ((cstNodePtr(tbl.arenaPtr, i)) as CstNode);
     if (cn.kind == CST_ERROR) {
       let msg: ptr<u8> = "Parse error in SysML v2 / KerML construct." as ptr<u8>;
       diagBufEmit(diagBufPtr, 1001, cn.start, cn.end, msg as usize, 41);
@@ -587,7 +587,7 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
   // 2001: Duplicate members
   for (let di: i32 = 0; di < tbl.dupCount; di += 1) {
     let cid: i32 = tbl.dupCstIdsPtr[di];
-    let cn: CstNode = changetype<CstNode>(cstNodePtr(tbl.arenaPtr, cid));
+    let cn: CstNode = ((cstNodePtr(tbl.arenaPtr, cid)) as CstNode);
     let msg: ptr<u8> = "Duplicate member declared in namespace." as ptr<u8>;
     diagBufEmit(diagBufPtr, 2001, cn.start, cn.end, msg as usize, 39);
   }
@@ -595,7 +595,7 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
   // 4001: Circular specialization cycles
   for (let ci: i32 = 0; ci < tbl.cycleCount; ci += 1) {
     let sid: i32 = tbl.cycleSymIdsPtr[ci];
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, sid));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, sid)) as SysmlSymEntry);
     emitDiagStr(
       diagBufPtr,
       4001,
@@ -611,7 +611,7 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
   // Track which requirements have at least one verifier
   let verifiedFlags: ptr<i32> = stdAllocCheck(tbl.symCount);
   for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
     if (r.kind == REL_VERIFIES && r.srcNameId >= 0) {
       let scopeId: i32 = r.ownerSymId;
       let targetSym: i32 = sysmlQueryResolve(tp, scopeId, r.srcNameId);
@@ -624,7 +624,7 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
 
   // Symbol-level lints: 1003, 1004, 1005, 3003, 3004, 4003, 4006, 4007, 4008, 4009, 4010, 4011
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     let np: usize = sysmlStrPtr(tp, se.nameId);
     let nl: i32 = sysmlStrLen(tp, se.nameId);
 
@@ -647,18 +647,18 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
     // 3001: Type mismatch on literal assignment vs declared scalar type & 3015 call arity
     if (se.valCstId >= 0) {
       let symArena: usize = sysmlSymArena(tp, i);
-      let symSrc: usize = symArena != 0 ? changetype<CstArena>(symArena).srcPtr : ca.srcPtr;
+      let symSrc: usize = (symArena as CstArena).srcPtr if symArena != 0 else ca.srcPtr;
       let needExprLower: bool = se.typeNameId >= 0;
       if (!needExprLower && symArena != 0) {
-        let vnNode: CstNode = changetype<CstNode>(cstNodePtr(symArena, se.valCstId));
+        let vnNode: CstNode = ((cstNodePtr(symArena, se.valCstId)) as CstNode);
         needExprLower = spanHasChar(symSrc, vnNode.start, vnNode.end, 40) || spanHasChar(symSrc, vnNode.start, vnNode.end, 62);
       }
       if (needExprLower && symArena != 0) {
       if (valEa == 0) valEa = sysmlExprArenaNew(64);
-      changetype<SysmlExprArena>(valEa).count = 0;
+      (valEa as SysmlExprArena).count = 0;
       let valEid: i32 = sysmlLowerCstExpr(valEa, symArena, se.valCstId);
       if (valEid >= 0) {
-        let vn: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(valEa, valEid));
+        let vn: SysmlExprNode = ((sysmlExprPtr(valEa, valEid)) as SysmlExprNode);
         if (se.typeNameId >= 0) {
           let tpPtr: usize = sysmlStrPtr(tp, se.typeNameId);
           let tpLen: i32 = sysmlStrLen(tp, se.typeNameId);
@@ -691,14 +691,14 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
           }
         }
         // 3015: Invocation argument arity check on action/calc/function calls
-        let exprCnt: i32 = changetype<SysmlExprArena>(valEa).count;
+        let exprCnt: i32 = (valEa as SysmlExprArena).count;
         for (let ei: i32 = 0; ei < exprCnt; ei += 1) {
-          let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(valEa, ei));
+          let en: SysmlExprNode = ((sysmlExprPtr(valEa, ei)) as SysmlExprNode);
           if (en.kind == SE_CALL && en.textPtr != 0 && en.textLen > 0) {
             let calleeId: i32 = sysmlIntern(tp, en.textPtr, en.textLen);
             let calleeSym: i32 = sysmlQueryResolve(tp, se.parentId, calleeId);
             if (calleeSym >= 0 && calleeSym < tbl.symCount) {
-              let ce: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, calleeSym));
+              let ce: SysmlSymEntry = ((sysmlSymPtr(tp, calleeSym)) as SysmlSymEntry);
               if (ce.kind == SYM_DEF && (kwEq(tp, ce.elemKwId, "calc" as ptr<u8>, 4) || kwEq(tp, ce.elemKwId, "action" as ptr<u8>, 6) || kwEq(tp, ce.elemKwId, "function" as ptr<u8>, 8))) {
                 let minMaxBox: ptr<i32> = stdAlloc(8) as ptr<i32>;
                 computeCalleeArity(tp, childHead, childNext, ownerRelHead, ownerRelNext, calleeSym, minMaxBox);
@@ -723,7 +723,7 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
       let sup1: i32 = -1;
       let ri: i32 = ownerRelHead[i];
       while (ri >= 0) {
-        let rr: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+        let rr: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
         if (rr.kind == REL_SPECIALIZES && rr.tgtNameId >= 0) {
           if (sup1 < 0) {
             sup1 = rr.tgtNameId;
@@ -754,7 +754,7 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
     if (kwEq(tp, se.elemKwId, "requirement" as ptr<u8>, 11) && (se.flags & SYF_ABSTRACT) != 0 && se.superNameId >= 0) {
       let supReqSym: i32 = sysmlQueryResolve(tp, se.parentId, se.superNameId);
       if (supReqSym >= 0) {
-        let supReqE: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, supReqSym));
+        let supReqE: SysmlSymEntry = ((sysmlSymPtr(tp, supReqSym)) as SysmlSymEntry);
         if ((supReqE.flags & SYF_ABSTRACT) == 0) {
           let msg4: ptr<u8> = "Cannot make an existing concrete requirement abstract." as ptr<u8>;
           diagBufEmit(diagBufPtr, 4004, se.startByte, se.endByte, msg4 as usize, 52);
@@ -768,7 +768,7 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
       let hasReqConstraint: bool = false;
       let j: i32 = childHead[i];
       while (j >= 0) {
-        let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, j));
+        let ch: SysmlSymEntry = ((sysmlSymPtr(tp, j)) as SysmlSymEntry);
         if (kwEq(tp, ch.elemKwId, "subject" as ptr<u8>, 7)) hasSubject = true;
         if (kwEq(tp, ch.elemKwId, "require" as ptr<u8>, 7) || kwEq(tp, ch.elemKwId, "constraint" as ptr<u8>, 10)) {
           hasReqConstraint = true;
@@ -791,7 +791,7 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
       let hasObj: bool = false;
       let j: i32 = childHead[i];
       while (j >= 0) {
-        let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, j));
+        let ch: SysmlSymEntry = ((sysmlSymPtr(tp, j)) as SysmlSymEntry);
         if (kwEq(tp, ch.elemKwId, "objective" as ptr<u8>, 9)) {
           hasObj = true;
           break;
@@ -801,7 +801,7 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
       if (!hasObj) {
         let rj: i32 = ownerRelHead[i];
         while (rj >= 0) {
-          let rr: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, rj));
+          let rr: SysmlRelEdge = ((sysmlRelPtr(tp, rj)) as SysmlRelEdge);
           if (rr.kind == REL_VERIFIES) {
             hasObj = true;
             break;
@@ -817,8 +817,8 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
 
   // Relationship-level lints: 2002, 2003, 2004, 2005, 2006, 3002, 3005, 3006, 3007, 4005
   for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
-    let scopeId: i32 = r.ownerSymId >= 0 ? changetype<SysmlSymEntry>(sysmlSymPtr(tp, r.ownerSymId)).parentId : -1;
+    let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
+    let scopeId: i32 = ((sysmlSymPtr(tp, r.ownerSymId)) as SysmlSymEntry).parentId if r.ownerSymId >= 0 else -1;
     let bodyScope: i32 = r.ownerSymId;
 
     if (r.kind == REL_TYPED_BY || r.kind == REL_SPECIALIZES) {
@@ -858,8 +858,8 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
         let sSym: i32 = resolveFeatureChainInScope(tp, childHead, childNext, ownerRelHead, ownerRelNext, bodyScope, bodyScope, sysmlStrPtr(tp, r.srcNameId), sysmlStrLen(tp, r.srcNameId));
         let tSym: i32 = resolveFeatureChainInScope(tp, childHead, childNext, ownerRelHead, ownerRelNext, bodyScope, bodyScope, sysmlStrPtr(tp, r.tgtNameId), sysmlStrLen(tp, r.tgtNameId));
         if (sSym >= 0 && tSym >= 0) {
-          let sE: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, sSym));
-          let tE: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, tSym));
+          let sE: SysmlSymEntry = ((sysmlSymPtr(tp, sSym)) as SysmlSymEntry);
+          let tE: SysmlSymEntry = ((sysmlSymPtr(tp, tSym)) as SysmlSymEntry);
           if (kwEq(tp, sE.elemKwId, "port" as ptr<u8>, 4) && kwEq(tp, tE.elemKwId, "port" as ptr<u8>, 4)) {
             if (!sysmlPortsCompatible(tp, sSym, tSym)) {
               emitDiagStr(diagBufPtr, 3002, r.startByte, r.endByte, "Incompatible port connection at '" as ptr<u8>, sysmlStrPtr(tp, r.srcNameId), sysmlStrLen(tp, r.srcNameId), "'." as ptr<u8>);
@@ -875,7 +875,7 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
     } else if (r.kind == REL_SATISFIES && r.srcNameId >= 0) {
       let reqSym: i32 = sysmlQueryResolve(tp, bodyScope, r.srcNameId);
       if (reqSym >= 0) {
-        let rs: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, reqSym));
+        let rs: SysmlSymEntry = ((sysmlSymPtr(tp, reqSym)) as SysmlSymEntry);
         if (!kwEq(tp, rs.elemKwId, "requirement" as ptr<u8>, 11)) {
           emitDiagStr(diagBufPtr, 3005, r.startByte, r.endByte, "Target of satisfy '" as ptr<u8>, sysmlStrPtr(tp, r.srcNameId), sysmlStrLen(tp, r.srcNameId), "' is not a requirement." as ptr<u8>);
         }
@@ -893,10 +893,10 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
       }
     } else if (r.kind == REL_REDEFINES && r.ownerSymId >= 0 && r.tgtNameId >= 0) {
       // SOTA KerML normative: redefinition covariance (3001) & multiplicity refinement (3004)
-      let subE: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, r.ownerSymId));
+      let subE: SysmlSymEntry = ((sysmlSymPtr(tp, r.ownerSymId)) as SysmlSymEntry);
       let supSym: i32 = resolveRedefinedTarget(tp, childHead, childNext, ownerRelHead, ownerRelNext, subE, r.tgtNameId);
       if (supSym >= 0) {
-        let supE: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, supSym));
+        let supE: SysmlSymEntry = ((sysmlSymPtr(tp, supSym)) as SysmlSymEntry);
         if (subE.typeNameId >= 0 && supE.typeNameId >= 0) {
           let tSub: i32 = sysmlQueryResolve(tp, subE.parentId, subE.typeNameId);
           let tSup: i32 = sysmlQueryResolve(tp, supE.parentId, supE.typeNameId);
@@ -916,7 +916,7 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
     } else if (r.kind == REL_VERIFIES && r.srcNameId >= 0) {
       let reqSym: i32 = sysmlQueryResolve(tp, bodyScope, r.srcNameId);
       if (reqSym >= 0) {
-        let rs: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, reqSym));
+        let rs: SysmlSymEntry = ((sysmlSymPtr(tp, reqSym)) as SysmlSymEntry);
         if (!kwEq(tp, rs.elemKwId, "requirement" as ptr<u8>, 11)) {
           emitDiagStr(diagBufPtr, 3006, r.startByte, r.endByte, "Target of verify '" as ptr<u8>, sysmlStrPtr(tp, r.srcNameId), sysmlStrLen(tp, r.srcNameId), "' is not a requirement." as ptr<u8>);
         }
@@ -926,16 +926,16 @@ export fn sysmlRunStaticLints(tp: usize, diagBufPtr: usize): i32 {
 
   // 4002: Circular satisfaction check on REL_SATISFIES graph (O(R) via ownerRelHead)
   for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
     if (r.kind != REL_SATISFIES || r.srcNameId < 0 || r.ownerSymId < 0 || r.ownerSymId >= tbl.symCount) continue;
-    let ownerE: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, r.ownerSymId));
+    let ownerE: SysmlSymEntry = ((sysmlSymPtr(tp, r.ownerSymId)) as SysmlSymEntry);
     let targetReq: i32 = sysmlQueryResolve(tp, r.ownerSymId, r.srcNameId);
     if (targetReq == r.ownerSymId) {
       emitDiagStr(diagBufPtr, 4002, r.startByte, r.endByte, "Circular satisfaction on '" as ptr<u8>, sysmlStrPtr(tp, ownerE.nameId), sysmlStrLen(tp, ownerE.nameId), "'." as ptr<u8>);
     } else if (targetReq >= 0 && targetReq < tbl.symCount) {
       let rj: i32 = ownerRelHead[targetReq];
       while (rj >= 0) {
-        let r2: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, rj));
+        let r2: SysmlRelEdge = ((sysmlRelPtr(tp, rj)) as SysmlRelEdge);
         if (r2.kind == REL_SATISFIES && r2.srcNameId >= 0) {
           let backSym: i32 = sysmlQueryResolve(tp, targetReq, r2.srcNameId);
           if (backSym == r.ownerSymId) {
@@ -968,7 +968,7 @@ function computeCalleeArity(
   let tail: i32 = 0;
   q[tail] = calleeSym;
   tail += 1;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   while (head < tail) {
     let cur: i32 = q[head];
     head += 1;
@@ -977,7 +977,7 @@ function computeCalleeArity(
     let curMax: i32 = 0;
     let ci: i32 = childHead[cur];
     while (ci >= 0) {
-      let cp: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, ci));
+      let cp: SysmlSymEntry = ((sysmlSymPtr(tp, ci)) as SysmlSymEntry);
       if ((cp.flags & SYF_IN) != 0) {
         curMax += 1;
         let isOpt: bool = cp.valCstId >= 0 || (cp.hasMult != 0 && cp.multLow == 0);
@@ -990,7 +990,7 @@ function computeCalleeArity(
       maxIn = curMax;
       break;
     }
-    let ce: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, cur));
+    let ce: SysmlSymEntry = ((sysmlSymPtr(tp, cur)) as SysmlSymEntry);
     if (ce.superNameId >= 0) {
       let sSym: i32 = sysmlResolveSuperTarget(tp, cur, ce.parentId, ce.superNameId);
       if (sSym >= 0 && tail < 16) {
@@ -1001,7 +1001,7 @@ function computeCalleeArity(
     }
     let ri: i32 = ownerRelHead[cur];
     while (ri >= 0) {
-      let rr: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+      let rr: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
       if (rr.kind == REL_SPECIALIZES && rr.tgtNameId >= 0) {
         let sSym2: i32 = sysmlResolveSuperTarget(tp, cur, ce.parentId, rr.tgtNameId);
         if (sSym2 >= 0 && tail < 16) {
@@ -1020,12 +1020,12 @@ function computeCalleeArity(
 @unsafe
 function countCallArgsInList(arenaPtr: usize, nodeId: i32, depth: i32): i32 {
   if (arenaPtr == 0 || nodeId < 0 || depth > 24) return 0;
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let cn: CstNode = ((cstNodePtr(arenaPtr, nodeId)) as CstNode);
   if (cn.kind == CST_R_CALL_ARG) return 1;
   let cnt: i32 = 0;
   let ch: i32 = cn.firstChild;
   while (ch >= 0) {
-    let chn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, ch));
+    let chn: CstNode = ((cstNodePtr(arenaPtr, ch)) as CstNode);
     if (chn.kind == CST_R_CALL_ARG) {
       cnt += 1;
     } else if (chn.kind != CST_R_ARG_LIST) {
@@ -1039,7 +1039,7 @@ function countCallArgsInList(arenaPtr: usize, nodeId: i32, depth: i32): i32 {
 @unsafe
 function findArgListAtOffset(arenaPtr: usize, nodeId: i32, minStart: i32, bestPtr: ptr<i32>, bestStartPtr: ptr<i32>, depth: i32): void {
   if (arenaPtr == 0 || nodeId < 0 || depth > 32) return;
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let cn: CstNode = ((cstNodePtr(arenaPtr, nodeId)) as CstNode);
   if (cn.end <= minStart) return;
   if (cn.kind == CST_R_ARG_LIST && cn.start >= minStart) {
     if (bestPtr[0] < 0 || cn.start < bestStartPtr[0]) {
@@ -1051,14 +1051,14 @@ function findArgListAtOffset(arenaPtr: usize, nodeId: i32, minStart: i32, bestPt
   let ch: i32 = cn.firstChild;
   while (ch >= 0) {
     findArgListAtOffset(arenaPtr, ch, minStart, bestPtr, bestStartPtr, depth + 1);
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
   }
 }
 
 @unsafe
 function countCallArgsAtSite(arenaPtr: usize, srcPtr: usize, valCstId: i32, textPtr: usize, textLen: i32): i32 {
   if (arenaPtr == 0 || srcPtr == 0 || textPtr == 0 || textLen <= 0) return -1;
-  let ca: CstArena = changetype<CstArena>(arenaPtr);
+  let ca: CstArena = (arenaPtr as CstArena);
   let nameOff: i32 = (textPtr - srcPtr) as i32;
   if (nameOff < 0 || nameOff + textLen > ca.srcLen) return -1;
 
@@ -1099,7 +1099,7 @@ function countCallArgsAtSite(arenaPtr: usize, srcPtr: usize, valCstId: i32, text
       if (bestBox[0] < 0) return -1;
       argCnt = countCallArgsInList(arenaPtr, bestBox[0], 0);
     }
-    return isArrow ? argCnt + 1 : argCnt;
+    return argCnt + 1 if isArrow else argCnt;
   }
   if (isArrow) {
     if (afterPos < ca.srcLen) {
@@ -1114,7 +1114,7 @@ function countCallArgsAtSite(arenaPtr: usize, srcPtr: usize, valCstId: i32, text
 }
 
 function stdAllocCheck(cnt: i32): ptr<i32> {
-  let n: i32 = cnt > 0 ? cnt : 1;
+  let n: i32 = cnt if cnt > 0 else 1;
   let p: ptr<i32> = stdAlloc(n * 4) as ptr<i32>;
   for (let i: i32 = 0; i < n; i += 1) p[i] = 0;
   return p;

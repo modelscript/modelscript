@@ -26,7 +26,7 @@ import {
   xU64,
 } from "./codegen";
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) return 1;
@@ -64,7 +64,7 @@ export fn main(): i32 {
 
   let progPtr: usize = prepareX64ProgramMode(inPath, inLen, strictMem, safeMem);
   if (progPtr == 0) return 2;
-  let b: usize = newXBuf(65536);
+  let b: Buf = newXBuf(65536);
 
   // _start at offset 0: lea rax, [rip + __bm_heap]; mov [rip + __bm_bump], rax; call main; cli; hlt; jmp -2
   xByte(b, 0x48); xByte(b, 0x8d); xByte(b, 0x05); // lea rax, [rip + rel32(__bm_heap)]
@@ -77,8 +77,7 @@ export fn main(): i32 {
   xByte(b, 0xf4); // hlt
   xByte(b, 0xeb); xByte(b, 0xfd); // jmp -3 (back to hlt)
 
-  let stPtr: usize = createX64State(progPtr, b);
-  let st: XState = changetype<XState>(stPtr);
+  let st: XState = createX64State(progPtr, b);
   st.targetMode = 3;
   st.bumpFixups = addFixup(st.bumpFixups, startBumpPatch, 0);
 
@@ -92,11 +91,11 @@ export fn main(): i32 {
   xPatch32(b, heapLeaPatch, heapOff - (heapLeaPatch + 4));
   let bf: usize = st.bumpFixups;
   while (bf != 0) {
-    let fx: Fixup = changetype<Fixup>(bf);
+    let fx: Fixup = bf as Fixup;
     xPatch32(b, fx.patchOffset, bumpOff - (fx.patchOffset + 4));
     bf = fx.next;
   }
 
-  host_write_file(outPath, outLen, changetype<Buf>(b).data as usize, xLen(b));
+  host_write_file(outPath, outLen, b.data as usize, xLen(b));
   return 0;
 }

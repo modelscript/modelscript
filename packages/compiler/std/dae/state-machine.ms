@@ -45,16 +45,15 @@ export struct StateMachine {
   transCap: i32;
   transPtr: ptr<SmTransition>;
 
-  fn createRaw(bp: usize, modeNamePtr: usize, modeNameLen: i32, initialState: SmStateId): ptr<StateMachine> {
+  createRaw(bp: usize, modeNamePtr: usize, modeNameLen: i32, initialState: SmStateId): ptr<StateMachine> {
     return smNew(bp, modeNamePtr, modeNameLen, initialState as i32) as ptr<StateMachine>;
   }
 
-  fn create(b: ptr<DaeBuilder>, modeNamePtr: usize, modeNameLen: i32, initialState: SmStateId): ptr<StateMachine> {
+  create(b: ptr<DaeBuilder>, modeNamePtr: usize, modeNameLen: i32, initialState: SmStateId): ptr<StateMachine> {
     return smNew(b as usize, modeNamePtr, modeNameLen, initialState as i32) as ptr<StateMachine>;
   }
 
-  fn addTransition(
-    self: ptr<StateMachine>,
+  addTransition(
     fromState: SmStateId,
     toState: SmStateId,
     condExpr: ExprId,
@@ -63,7 +62,7 @@ export struct StateMachine {
     resetKind: SmResetKind
   ): void {
     smAddTransition(
-      self as usize,
+      this as usize,
       fromState as i32,
       toState as i32,
       condExpr as i32,
@@ -73,33 +72,33 @@ export struct StateMachine {
     );
   }
 
-  fn step(self: ptr<StateMachine>, condFlags: ptr<i32>): SmStateId {
-    return smStep(self as usize, condFlags) as SmStateId;
+  step(condFlags: ptr<i32>): SmStateId {
+    return smStep(this as usize, condFlags) as SmStateId;
   }
 
-  fn emitWhenEqs(self: ptr<StateMachine>, b: ptr<DaeBuilder>): i32 {
-    return smEmitWhenEqs(self as usize, b as usize);
+  emitWhenEqs(b: ptr<DaeBuilder>): i32 {
+    return smEmitWhenEqs(this as usize, b as usize);
   }
 
-  fn currentState(self: ptr<StateMachine>): SmStateId {
-    if ((self as usize) == 0) return (-1) as SmStateId;
-    return self.activeState as SmStateId;
+  currentState(): SmStateId {
+    if ((this as usize) == 0) return (-1) as SmStateId;
+    return this.activeState as SmStateId;
   }
 
-  fn modeVar(self: ptr<StateMachine>): VarId {
-    if ((self as usize) == 0) return (-1) as VarId;
-    return self.modeVarId as VarId;
+  modeVar(): VarId {
+    if ((this as usize) == 0) return (-1) as VarId;
+    return this.modeVarId as VarId;
   }
 
-  fn transitionCount(self: ptr<StateMachine>): i32 {
-    if ((self as usize) == 0) return 0;
-    return self.transCount;
+  transitionCount(): i32 {
+    if ((this as usize) == 0) return 0;
+    return this.transCount;
   }
 }
 
-export fn smNew(bp: usize, modeNamePtr: usize, modeNameLen: i32, initialState: i32): usize {
+export function smNew(bp: usize, modeNamePtr: usize, modeNameLen: i32, initialState: i32): usize {
   let sp: usize = stdAlloc(sizeof(StateMachine));
-  let sm: StateMachine = changetype<StateMachine>(sp);
+  let sm: StateMachine = sp as StateMachine;
   sm.modeVarId = dbAddVar(
     bp,
     modeNamePtr,
@@ -118,7 +117,7 @@ export fn smNew(bp: usize, modeNamePtr: usize, modeNameLen: i32, initialState: i
   return sp;
 }
 
-export fn smAddTransition(
+export function smAddTransition(
   sp: usize,
   fromState: i32,
   toState: i32,
@@ -127,7 +126,7 @@ export fn smAddTransition(
   immediate: i32,
   reset: i32
 ): void {
-  let sm: StateMachine = changetype<StateMachine>(sp);
+  let sm: StateMachine = sp as StateMachine;
   if (sm.transCount >= sm.transCap) {
     let nc: i32 = sm.transCap * 2;
     let nt: ptr<SmTransition> = stdAlloc(nc * sizeof(SmTransition)) as ptr<SmTransition>;
@@ -135,7 +134,7 @@ export fn smAddTransition(
     sm.transPtr = nt;
     sm.transCap = nc;
   }
-  let t: SmTransition = changetype<SmTransition>((sm.transPtr as usize) + ((sm.transCount * sizeof(SmTransition)) as usize));
+  let t: SmTransition = ((sm.transPtr as usize) + ((sm.transCount * sizeof(SmTransition)) as usize)) as SmTransition;
   t.fromState = fromState;
   t.toState = toState;
   t.condExpr = condExpr;
@@ -147,29 +146,29 @@ export fn smAddTransition(
 
 // Steps runtime state machine given caller-evaluated condition flags condFlags[0..transCount-1].
 // Returns new activeState.
-export fn smStep(sp: usize, condFlags: ptr<i32>): i32 {
-  let sm: StateMachine = changetype<StateMachine>(sp);
+export function smStep(sp: usize, condFlags: ptr<i32>): i32 {
+  let sm: StateMachine = sp as StateMachine;
   let bestIdx: i32 = -1;
   let bestPrio: i32 = 2147483647;
   for (let i: i32 = 0; i < sm.transCount; i += 1) {
-    let t: SmTransition = changetype<SmTransition>((sm.transPtr as usize) + ((i * sizeof(SmTransition)) as usize));
+    let t: SmTransition = ((sm.transPtr as usize) + ((i * sizeof(SmTransition)) as usize)) as SmTransition;
     if (t.fromState == sm.activeState && condFlags[i] != 0 && t.priority < bestPrio) {
       bestPrio = t.priority;
       bestIdx = i;
     }
   }
   if (bestIdx >= 0) {
-    let chosen: SmTransition = changetype<SmTransition>((sm.transPtr as usize) + ((bestIdx * sizeof(SmTransition)) as usize));
+    let chosen: SmTransition = ((sm.transPtr as usize) + ((bestIdx * sizeof(SmTransition)) as usize)) as SmTransition;
     sm.activeState = chosen.toState;
   }
   return sm.activeState;
 }
 
 // Lowers transitions into DB_EQ_WHEN equations on `modeVarId`.
-export fn smEmitWhenEqs(sp: usize, bp: usize): i32 {
-  let sm: StateMachine = changetype<StateMachine>(sp);
+export function smEmitWhenEqs(sp: usize, bp: usize): i32 {
+  let sm: StateMachine = sp as StateMachine;
   for (let i: i32 = 0; i < sm.transCount; i += 1) {
-    let t: SmTransition = changetype<SmTransition>((sm.transPtr as usize) + ((i * sizeof(SmTransition)) as usize));
+    let t: SmTransition = ((sm.transPtr as usize) + ((i * sizeof(SmTransition)) as usize)) as SmTransition;
     dbAddEq(bp, DB_EQ_WHEN, dbExprVar(bp, sm.modeVarId), dbExprInt(bp, t.toState), 0);
   }
   return sm.transCount;

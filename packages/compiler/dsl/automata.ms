@@ -79,7 +79,7 @@ export struct DslLexer {
 
 export function dslNewLexer(srcPtr: usize, srcLen: i32): usize {
   let lPtr: usize = alloc(sizeof(DslLexer));
-  let l: DslLexer = changetype<DslLexer>(lPtr);
+  let l: DslLexer = lPtr as DslLexer;
   l.srcPtr = srcPtr;
   l.srcLen = srcLen;
   l.pos = 0;
@@ -101,7 +101,7 @@ export function dslNewLexer(srcPtr: usize, srcLen: i32): usize {
 
 export function dslSetLangMask(lexPtr: usize, mask: i32): void {
   if (lexPtr == 0) return;
-  changetype<DslLexer>(lexPtr).activeLangMask = mask;
+  (lexPtr as DslLexer).activeLangMask = mask;
 }
 
 export function dslLangTagToMask(ptr: usize, len: i32): i32 {
@@ -125,7 +125,7 @@ export function dslLangTagToMask(ptr: usize, len: i32): i32 {
 @unsafe
 export function dslDetectSourceLangMask(srcPtr: usize, srcLen: i32): i32 {
   if (srcPtr == 0 || srcLen <= 0) return LANG_EN;
-  let dirLimit: i32 = srcLen < 512 ? srcLen : 512;
+  let dirLimit: i32 = srcLen if srcLen < 512 else 512;
   let i: i32 = 0;
   while (i + 6 < dirLimit) {
     if (
@@ -154,7 +154,7 @@ export function dslDetectSourceLangMask(srcPtr: usize, srcLen: i32): i32 {
     i += 1;
   }
 
-  let limit: i32 = srcLen < 8192 ? srcLen : 8192;
+  let limit: i32 = srcLen if srcLen < 8192 else 8192;
   for (let k: i32 = 0; k + 1 < limit; k++) {
     let b0: i32 = load<u8>(srcPtr + (k as usize)) as i32;
     if (b0 < 0x80) continue;
@@ -175,32 +175,32 @@ export function dslDetectSourceLangMask(srcPtr: usize, srcLen: i32): i32 {
 
 export function dslSetCaseInsensitive(lexPtr: usize, enabled: i32): void {
   if (lexPtr == 0) return;
-  changetype<DslLexer>(lexPtr).caseInsensitive = enabled != 0 ? 1 : 0;
+  (lexPtr as DslLexer).caseInsensitive = 1 if enabled != 0 else 0;
 }
 
 export function dslSetDefaultComments(lexPtr: usize, enabled: i32): void {
   if (lexPtr == 0) return;
-  changetype<DslLexer>(lexPtr).defaultComments = enabled != 0 ? 1 : 0;
+  (lexPtr as DslLexer).defaultComments = 1 if enabled != 0 else 0;
 }
 
 export function dslEnableIndentScanner(lexPtr: usize, enabled: i32): void {
   if (lexPtr == 0) return;
-  changetype<DslLexer>(lexPtr).indentEnabled = enabled != 0 ? 1 : 0;
+  (lexPtr as DslLexer).indentEnabled = 1 if enabled != 0 else 0;
 }
 
 export function dslSetSingleQuoteIdent(lexPtr: usize, enabled: i32): void {
   if (lexPtr == 0) return;
-  changetype<DslLexer>(lexPtr).singleQuoteIdent = enabled != 0 ? 1 : 0;
+  (lexPtr as DslLexer).singleQuoteIdent = 1 if enabled != 0 else 0;
 }
 
 export function dslAddLineComment(lexPtr: usize, prefixPtr: usize, prefixLen: i32, col0Only: i32): void {
   if (lexPtr == 0 || prefixPtr == 0 || prefixLen <= 0) return;
-  let l: DslLexer = changetype<DslLexer>(lexPtr);
+  let l: DslLexer = lexPtr as DslLexer;
   let rPtr: usize = alloc(sizeof(LineCommentRule));
-  let r: LineCommentRule = changetype<LineCommentRule>(rPtr);
+  let r: LineCommentRule = rPtr as LineCommentRule;
   r.ptr = prefixPtr;
   r.len = prefixLen;
-  r.col0Only = col0Only != 0 ? 1 : 0;
+  r.col0Only = 1 if col0Only != 0 else 0;
   r.next = l.firstLineComment;
   l.firstLineComment = rPtr;
 }
@@ -213,9 +213,9 @@ export function dslAddBlockComment(
   closeLen: i32
 ): void {
   if (lexPtr == 0 || openPtr == 0 || openLen <= 0 || closePtr == 0 || closeLen <= 0) return;
-  let l: DslLexer = changetype<DslLexer>(lexPtr);
+  let l: DslLexer = lexPtr as DslLexer;
   let rPtr: usize = alloc(sizeof(BlockCommentRule));
-  let r: BlockCommentRule = changetype<BlockCommentRule>(rPtr);
+  let r: BlockCommentRule = rPtr as BlockCommentRule;
   r.openPtr = openPtr;
   r.openLen = openLen;
   r.closePtr = closePtr;
@@ -228,9 +228,9 @@ export function dslAddRegexToken(lexPtr: usize, patPtr: usize, patLen: i32, kind
   if (lexPtr == 0 || patPtr == 0 || patLen <= 0) return false;
   let dfaPtr: usize = compileRegexToDfa(patPtr, patLen, kind);
   if (dfaPtr == 0) return false;
-  let l: DslLexer = changetype<DslLexer>(lexPtr);
+  let l: DslLexer = lexPtr as DslLexer;
   let rPtr: usize = alloc(sizeof(RegexTokRule));
-  let r: RegexTokRule = changetype<RegexTokRule>(rPtr);
+  let r: RegexTokRule = rPtr as RegexTokRule;
   r.dfaPtr = dfaPtr;
   r.kind = kind;
   r.next = l.firstRegexTok;
@@ -240,9 +240,9 @@ export function dslAddRegexToken(lexPtr: usize, patPtr: usize, patLen: i32, kind
 
 export function dslAddKeywordLang(lexPtr: usize, kwPtr: usize, kwLen: i32, kind: i32, langMask: i32): void {
   if (lexPtr == 0 || kwPtr == 0 || kwLen <= 0) return;
-  let l: DslLexer = changetype<DslLexer>(lexPtr);
+  let l: DslLexer = lexPtr as DslLexer;
   let kPtr: usize = alloc(sizeof(KwEntry));
-  let k: KwEntry = changetype<KwEntry>(kPtr);
+  let k: KwEntry = kPtr as KwEntry;
   k.ptr = kwPtr;
   k.len = kwLen;
   k.kind = kind;
@@ -256,9 +256,9 @@ export function dslAddKeyword(lexPtr: usize, kwPtr: usize, kwLen: i32, kind: i32
 }
 
 export function dslAddOp(lexPtr: usize, opPtr: usize, opLen: i32, kind: i32): void {
-  let l: DslLexer = changetype<DslLexer>(lexPtr);
+  let l: DslLexer = lexPtr as DslLexer;
   let oPtr: usize = alloc(sizeof(KwEntry));
-  let o: KwEntry = changetype<KwEntry>(oPtr);
+  let o: KwEntry = oPtr as KwEntry;
   o.ptr = opPtr;
   o.len = opLen;
   o.kind = kind;
@@ -268,7 +268,7 @@ export function dslAddOp(lexPtr: usize, opPtr: usize, opLen: i32, kind: i32): vo
 
 @unsafe
 function dslPushTok(lexPtr: usize, kind: i32, start: i32, end: i32): void {
-  let l: DslLexer = changetype<DslLexer>(lexPtr);
+  let l: DslLexer = lexPtr as DslLexer;
   if (l.tokCount >= l.tokCap) {
     let nc: i32 = l.tokCap * 2;
     let nb: usize = alloc(nc * 12);
@@ -281,7 +281,7 @@ function dslPushTok(lexPtr: usize, kind: i32, start: i32, end: i32): void {
     l.tokCap = nc;
   }
   let tp: usize = l.toksPtr + ((l.tokCount * 12) as usize);
-  let t: DslTok = changetype<DslTok>(tp);
+  let t: DslTok = tp as DslTok;
   t.kind = kind;
   t.start = start;
   t.end = end;
@@ -431,11 +431,11 @@ function matchSliceAt(srcPtr: usize, srcLen: i32, pos: i32, patPtr: usize, patLe
 
 @unsafe
 function matchKw(lexPtr: usize, start: i32, end: i32): i32 {
-  let l: DslLexer = changetype<DslLexer>(lexPtr);
+  let l: DslLexer = lexPtr as DslLexer;
   let len: i32 = end - start;
   let kPtr: usize = l.firstKw;
   while (kPtr != 0) {
-    let k: KwEntry = changetype<KwEntry>(kPtr);
+    let k: KwEntry = kPtr as KwEntry;
     if ((k.langMask & l.activeLangMask) != 0 && k.len == len) {
       let ok: bool = true;
       let i: i32 = 0;
@@ -465,7 +465,7 @@ function matchBestRegex(l: DslLexer, pos: i32, outKindPtr: usize): i32 {
   let bestKind: i32 = 0;
   let cur: usize = l.firstRegexTok;
   while (cur != 0) {
-    let r: RegexTokRule = changetype<RegexTokRule>(cur);
+    let r: RegexTokRule = cur as RegexTokRule;
     let m: i32 = dfaMatch(r.dfaPtr, l.srcPtr + (pos as usize), 0, l.srcLen - pos);
     if (m > bestLen) {
       bestLen = m;
@@ -480,7 +480,7 @@ function matchBestRegex(l: DslLexer, pos: i32, outKindPtr: usize): i32 {
 @unsafe
 function dslScanLangDirective(l: DslLexer): void {
   // Scan first 512 bytes for `@lang("es,fr")` or `// @lang: es,fr` to activate scoped lexicons
-  let limit: i32 = l.srcLen < 512 ? l.srcLen : 512;
+  let limit: i32 = l.srcLen if l.srcLen < 512 else 512;
   let i: i32 = 0;
   while (i + 6 < limit) {
     if (
@@ -510,7 +510,7 @@ function dslScanLangDirective(l: DslLexer): void {
 
 @unsafe
 export function dslTokenize(lexPtr: usize): i32 {
-  let l: DslLexer = changetype<DslLexer>(lexPtr);
+  let l: DslLexer = lexPtr as DslLexer;
   dslScanLangDirective(l);
   let indStack: ptr<i32> = 0 as ptr<i32>;
   let indDepth: i32 = 1;
@@ -547,7 +547,7 @@ export function dslTokenize(lexPtr: usize): i32 {
       if (!isCommentLine) {
         let lcr: usize = l.firstLineComment;
         while (lcr != 0) {
-          let lc: LineCommentRule = changetype<LineCommentRule>(lcr);
+          let lc: LineCommentRule = lcr as LineCommentRule;
           if ((lc.col0Only == 0 || i == lineStart) && matchSliceAt(l.srcPtr, l.srcLen, i, lc.ptr, lc.len)) {
             isCommentLine = true;
             break;
@@ -590,7 +590,7 @@ export function dslTokenize(lexPtr: usize): i32 {
     let skippedComment: bool = false;
     let lcrPtr: usize = l.firstLineComment;
     while (lcrPtr != 0) {
-      let lc: LineCommentRule = changetype<LineCommentRule>(lcrPtr);
+      let lc: LineCommentRule = lcrPtr as LineCommentRule;
       if ((lc.col0Only == 0 || atLineStart) && matchSliceAt(l.srcPtr, l.srcLen, i, lc.ptr, lc.len)) {
         i += lc.len;
         while (i < l.srcLen && (load<u8>(l.srcPtr + (i as usize)) as i32) != 10) i += 1;
@@ -604,7 +604,7 @@ export function dslTokenize(lexPtr: usize): i32 {
     // Registered custom block comments
     let bcrPtr: usize = l.firstBlockComment;
     while (bcrPtr != 0) {
-      let bc: BlockCommentRule = changetype<BlockCommentRule>(bcrPtr);
+      let bc: BlockCommentRule = bcrPtr as BlockCommentRule;
       if (matchSliceAt(l.srcPtr, l.srcLen, i, bc.openPtr, bc.openLen)) {
         i += bc.openLen;
         while (i < l.srcLen) {
@@ -690,7 +690,7 @@ export function dslTokenize(lexPtr: usize): i32 {
       continue;
     }
     if (c == 46 && i + 1 < l.srcLen && isDigit(load<u8>(l.srcPtr + ((i + 1) as usize)) as i32)) {
-      let prevKind: i32 = l.tokCount > 0 ? changetype<DslTok>(l.toksPtr + (((l.tokCount - 1) * 12) as usize)).kind : -1;
+      let prevKind: i32 = ((l.toksPtr + (((l.tokCount - 1) * 12) as usize)) as DslTok).kind if l.tokCount > 0 else -1;
       if (prevKind != LEX_IDENT && prevKind != LEX_INT && prevKind != LEX_FLOAT && prevKind != 1041 && prevKind != 1093) {
         let start: i32 = i;
         let j: i32 = i + 2;
@@ -756,7 +756,7 @@ export function dslTokenize(lexPtr: usize): i32 {
         i = start + rxLen;
       } else {
         i = j;
-        dslPushTok(lexPtr, isFlt ? LEX_FLOAT : LEX_INT, start, i);
+        dslPushTok(lexPtr, LEX_FLOAT if isFlt else LEX_INT, start, i);
       }
       continue;
     }
@@ -764,7 +764,7 @@ export function dslTokenize(lexPtr: usize): i32 {
       let bestOpLen: i32 = 0;
       let opCheck: usize = l.firstOp;
       while (opCheck != 0) {
-        let opc: KwEntry = changetype<KwEntry>(opCheck);
+        let opc: KwEntry = opCheck as KwEntry;
         if (opc.len > bestOpLen && matchSliceAt(l.srcPtr, l.srcLen, i, opc.ptr, opc.len)) {
           bestOpLen = opc.len;
         }
@@ -803,7 +803,7 @@ export function dslTokenize(lexPtr: usize): i32 {
     let bestKind: i32 = 0;
     let opPtr: usize = l.firstOp;
     while (opPtr != 0) {
-      let op: KwEntry = changetype<KwEntry>(opPtr);
+      let op: KwEntry = opPtr as KwEntry;
       if (op.len > bestLen && i + op.len <= l.srcLen) {
         let ok: bool = true;
         let k: i32 = 0;
@@ -827,7 +827,7 @@ export function dslTokenize(lexPtr: usize): i32 {
       continue;
     }
     // Single-char / single-codepoint punctuation encoded as 1000 + first byte
-    let step: i32 = c < 0x80 ? 1 : utf8SeqLen(c);
+    let step: i32 = 1 if c < 0x80 else utf8SeqLen(c);
     if (i + step > l.srcLen) step = l.srcLen - i;
     dslPushTok(lexPtr, 1000 + c, i, i + step);
     i += step;
@@ -845,10 +845,10 @@ export function dslTokenize(lexPtr: usize): i32 {
 @unsafe
 export function dslLookupKwForLang(lexPtr: usize, kind: i32, langMask: i32, outLenPtr: usize): usize {
   if (lexPtr == 0) return 0;
-  let l: DslLexer = changetype<DslLexer>(lexPtr);
+  let l: DslLexer = lexPtr as DslLexer;
   let kPtr: usize = l.firstKw;
   while (kPtr != 0) {
-    let k: KwEntry = changetype<KwEntry>(kPtr);
+    let k: KwEntry = kPtr as KwEntry;
     if (k.kind == kind && (k.langMask & langMask) != 0) {
       store<i32>(outLenPtr, k.len);
       return k.ptr;
@@ -860,7 +860,7 @@ export function dslLookupKwForLang(lexPtr: usize, kind: i32, langMask: i32, outL
 
 @unsafe
 export function dslTokAt(lexPtr: usize, idx: i32): usize {
-  let l: DslLexer = changetype<DslLexer>(lexPtr);
-  let clamped: i32 = idx < l.tokCount ? idx : l.tokCount - 1;
+  let l: DslLexer = lexPtr as DslLexer;
+  let clamped: i32 = idx if idx < l.tokCount else l.tokCount - 1;
   return l.toksPtr + ((clamped * 12) as usize);
 }

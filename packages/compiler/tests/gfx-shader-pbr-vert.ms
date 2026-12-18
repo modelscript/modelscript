@@ -42,7 +42,7 @@ declare function gfx_out_normal(nx: f32, ny: f32, nz: f32): void;
 declare function gfx_out_uv(u: f32, v: f32): void;
 
 @vertex
-export fn main(): void {
+export function main(): void {
   let x: f32 = gfx_in_pos_x();
   let y: f32 = gfx_in_pos_y();
   let z: f32 = gfx_in_pos_z();

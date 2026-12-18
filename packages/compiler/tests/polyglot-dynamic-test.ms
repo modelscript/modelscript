@@ -37,7 +37,7 @@ import {
   ontoFindSymbol,
   ontoHasFact,
   ontoIsSubtype,
-} from "../std/formal/ontology";
+} from "../std/knowledge/ontology";
 import { msImportFile } from "../std/interop/lang-import";
 import {
   LANG_MODELICA,
@@ -47,24 +47,24 @@ import {
   PolyglotImportResult,
 } from "../std/interop/polyglot-types";
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
-fn fail(msg: ptr<u8>, len: i32): i32 {
+function fail(msg: ptr<u8>, len: i32): i32 {
   host_eprint(msg as usize, cstrLen(msg as usize));
   return 1;
 }
 
 @unsafe
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(128);
 
   // 1. Modelica (.mo): dynamic import + DAE solve + Ontology check
   let moResPtr: usize = msImportFile("tests/sample-plant.mo" as usize, 21, "Plant" as usize, 5);
-  let moRes: PolyglotImportResult = changetype<PolyglotImportResult>(moResPtr);
+  let moRes: PolyglotImportResult = (moResPtr as PolyglotImportResult);
   if (moRes.lang != LANG_MODELICA || moRes.errCount != 0 || moRes.daePtr == 0 || moRes.ontoPtr == 0) {
     return fail("FAIL: Modelica msImportFile failed\n" as ptr<u8>, 34);
   }
@@ -94,7 +94,7 @@ export fn main(): i32 {
 
   // 2. SysML v2 (.sysml): dynamic import + Table + Ontology + DAE solve
   let sysResPtr: usize = msImportFile("tests/sample-system.sysml" as usize, 25, "Airframe" as usize, 8);
-  let sysRes: PolyglotImportResult = changetype<PolyglotImportResult>(sysResPtr);
+  let sysRes: PolyglotImportResult = (sysResPtr as PolyglotImportResult);
   if (sysRes.lang != LANG_SYSML2 || sysRes.errCount != 0 || sysRes.daePtr == 0 || sysRes.ontoPtr == 0) {
     return fail("FAIL: SysML2 msImportFile failed\n" as ptr<u8>, 32);
   }
@@ -119,7 +119,7 @@ export fn main(): i32 {
 
   // 3. PSS/E (.raw + automatic sibling .dyr): dynamic import + DAE + Ontology + Table
   let psseResPtr: usize = msImportFile("tests/sample-3bus.raw" as usize, 21, 0, 0);
-  let psseRes: PolyglotImportResult = changetype<PolyglotImportResult>(psseResPtr);
+  let psseRes: PolyglotImportResult = (psseResPtr as PolyglotImportResult);
   if (psseRes.lang != LANG_PSSE || psseRes.errCount != 0 || psseRes.daePtr == 0 || psseRes.ontoPtr == 0) {
     return fail("FAIL: PSSE msImportFile failed\n" as ptr<u8>, 30);
   }
@@ -155,7 +155,7 @@ export fn main(): i32 {
 
   // 4. PSCAD (.pscx): dynamic import + DAE + Ontology + Table
   let pscadResPtr: usize = msImportFile("tests/sample-emt.pscx" as usize, 21, 0, 0);
-  let pscadRes: PolyglotImportResult = changetype<PolyglotImportResult>(pscadResPtr);
+  let pscadRes: PolyglotImportResult = (pscadResPtr as PolyglotImportResult);
   if (pscadRes.lang != LANG_PSCAD || pscadRes.errCount != 0 || pscadRes.daePtr == 0 || pscadRes.ontoPtr == 0) {
     return fail("FAIL: PSCAD msImportFile failed\n" as ptr<u8>, 31);
   }

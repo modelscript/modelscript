@@ -2,7 +2,7 @@
 // Single-threaded open-addressing HashMap (i32 -> i64) & fixed-capacity RingBufF32.
 // Allocates via std/alloc/allocator (no stage0 dependency).
 
-import { allocBytes } from "../alloc/allocator";
+import { Allocator, allocBytes } from "../alloc/allocator";
 
 const HM_EMPTY: i32 = 0;
 const HM_FULL: i32 = 1;
@@ -15,31 +15,30 @@ export struct HashMapI32 {
   statesPtr: ptr<i32>;
   keysPtr: ptr<i32>;
   valsPtr: ptr<i64>;
-  allocPtr: usize;
+  allocPtr: Allocator;
 }
 
 function hashI32(k: i32): i32 {
   let x: u32 = k as u32;
-  x = ((x >> (16 as u32)) ^ x) * (0x45d9f3b as u32);
-  x = ((x >> (16 as u32)) ^ x) * (0x45d9f3b as u32);
-  x = (x >> (16 as u32)) ^ x;
+  x = ((x >> (16u32)) ^ x) * (0x45d9f3b as u32);
+  x = ((x >> (16u32)) ^ x) * (0x45d9f3b as u32);
+  x = (x >> (16u32)) ^ x;
   return (x as i32) & 0x7FFFFFFF;
 }
 
-export fn hashMapNew(allocPtr: usize, initCapPow2: i32): usize {
+export function hashMapNew(a: Allocator, initCapPow2: i32): HashMapI32 {
   let cap: i32 = 16;
   while (cap < initCapPow2) cap = cap << 1;
-  let mp: usize = allocBytes(allocPtr, sizeof(HashMapI32));
-  let m: HashMapI32 = changetype<HashMapI32>(mp);
+  let m: HashMapI32 = allocBytes(a, sizeof(HashMapI32)) as HashMapI32;
   m.cap = cap;
   m.len = 0;
   m.tombstones = 0;
-  m.allocPtr = allocPtr;
-  m.statesPtr = allocBytes(allocPtr, cap * 4) as ptr<i32>;
-  m.keysPtr = allocBytes(allocPtr, cap * 4) as ptr<i32>;
-  m.valsPtr = allocBytes(allocPtr, cap * 8) as ptr<i64>;
-  for (let i: i32 = 0; i < cap; i += 1) m.statesPtr[i] = HM_EMPTY;
-  return mp;
+  m.allocPtr = a;
+  m.statesPtr = allocBytes(a, cap * 4) as ptr<i32>;
+  m.keysPtr = allocBytes(a, cap * 4) as ptr<i32>;
+  m.valsPtr = allocBytes(a, cap * 8) as ptr<i64>;
+  for (i in 0..cap) m.statesPtr[i] = HM_EMPTY;
+  return m;
 }
 
 function hashMapRehash(m: HashMapI32, newCap: i32): void {
@@ -54,10 +53,10 @@ function hashMapRehash(m: HashMapI32, newCap: i32): void {
   m.statesPtr = allocBytes(m.allocPtr, newCap * 4) as ptr<i32>;
   m.keysPtr = allocBytes(m.allocPtr, newCap * 4) as ptr<i32>;
   m.valsPtr = allocBytes(m.allocPtr, newCap * 8) as ptr<i64>;
-  for (let i: i32 = 0; i < newCap; i += 1) m.statesPtr[i] = HM_EMPTY;
+  for (i in 0..newCap) m.statesPtr[i] = HM_EMPTY;
 
   let mask: i32 = newCap - 1;
-  for (let i: i32 = 0; i < oldCap; i += 1) {
+  for (i in 0..oldCap) {
     if (oldStates[i] == HM_FULL) {
       let key: i32 = oldKeys[i];
       let slot: i32 = hashI32(key) & mask;
@@ -70,19 +69,18 @@ function hashMapRehash(m: HashMapI32, newCap: i32): void {
   }
 }
 
-export fn hashMapPut(mp: usize, key: i32, val: i64): bool {
-  if (mp == 0) return false;
-  let m: HashMapI32 = changetype<HashMapI32>(mp);
+export function hashMapPut(m: HashMapI32, key: i32, val: i64): bool {
+  if ((m as usize) == 0) return false;
   if ((m.len + m.tombstones + 1) * 10 >= m.cap * 7) {
     hashMapRehash(m, m.cap * 2);
   }
   let mask: i32 = m.cap - 1;
   let slot: i32 = hashI32(key) & mask;
   let firstTomb: i32 = -1;
-  for (let p: i32 = 0; p < m.cap; p += 1) {
+  for (p in 0..m.cap) {
     let st: i32 = m.statesPtr[slot];
     if (st == HM_EMPTY) {
-      let dst: i32 = firstTomb >= 0 ? firstTomb : slot;
+      let dst: i32 = firstTomb if firstTomb >= 0 else slot;
       if (firstTomb >= 0) m.tombstones -= 1;
       m.statesPtr[dst] = HM_FULL;
       m.keysPtr[dst] = key;
@@ -100,12 +98,11 @@ export fn hashMapPut(mp: usize, key: i32, val: i64): bool {
   return false;
 }
 
-export fn hashMapGet(mp: usize, key: i32, outVal: ptr<i64>): bool {
-  if (mp == 0) return false;
-  let m: HashMapI32 = changetype<HashMapI32>(mp);
+export function hashMapGet(m: HashMapI32, key: i32, outVal: ptr<i64>): bool {
+  if ((m as usize) == 0) return false;
   let mask: i32 = m.cap - 1;
   let slot: i32 = hashI32(key) & mask;
-  for (let p: i32 = 0; p < m.cap; p += 1) {
+  for (p in 0..m.cap) {
     let st: i32 = m.statesPtr[slot];
     if (st == HM_EMPTY) return false;
     if (st == HM_FULL && m.keysPtr[slot] == key) {
@@ -117,12 +114,11 @@ export fn hashMapGet(mp: usize, key: i32, outVal: ptr<i64>): bool {
   return false;
 }
 
-export fn hashMapDelete(mp: usize, key: i32): bool {
-  if (mp == 0) return false;
-  let m: HashMapI32 = changetype<HashMapI32>(mp);
+export function hashMapDelete(m: HashMapI32, key: i32): bool {
+  if ((m as usize) == 0) return false;
   let mask: i32 = m.cap - 1;
   let slot: i32 = hashI32(key) & mask;
-  for (let p: i32 = 0; p < m.cap; p += 1) {
+  for (p in 0..m.cap) {
     let st: i32 = m.statesPtr[slot];
     if (st == HM_EMPTY) return false;
     if (st == HM_FULL && m.keysPtr[slot] == key) {
@@ -136,8 +132,8 @@ export fn hashMapDelete(mp: usize, key: i32): bool {
   return false;
 }
 
-export fn hashMapLen(mp: usize): i32 {
-  return mp != 0 ? changetype<HashMapI32>(mp).len : 0;
+export function hashMapLen(m: HashMapI32): i32 {
+  return m.len if (m as usize) != 0 else 0;
 }
 
 // --- Ring Buffer (f32) ---
@@ -150,21 +146,19 @@ export struct RingBufF32 {
   dataPtr: ptr<f32>;
 }
 
-export fn ringBufF32New(allocPtr: usize, cap: i32): usize {
-  let c: i32 = cap > 0 ? cap : 16;
-  let rp: usize = allocBytes(allocPtr, sizeof(RingBufF32));
-  let r: RingBufF32 = changetype<RingBufF32>(rp);
+export function ringBufF32New(a: Allocator, cap: i32): RingBufF32 {
+  let c: i32 = cap if cap > 0 else 16;
+  let r: RingBufF32 = allocBytes(a, sizeof(RingBufF32)) as RingBufF32;
   r.cap = c;
   r.head = 0;
   r.tail = 0;
   r.len = 0;
-  r.dataPtr = allocBytes(allocPtr, c * 4) as ptr<f32>;
-  return rp;
+  r.dataPtr = allocBytes(a, c * 4) as ptr<f32>;
+  return r;
 }
 
-export fn ringBufF32Push(rp: usize, val: f32): bool {
-  if (rp == 0) return false;
-  let r: RingBufF32 = changetype<RingBufF32>(rp);
+export function ringBufF32Push(r: RingBufF32, val: f32): bool {
+  if ((r as usize) == 0) return false;
   if (r.len >= r.cap) return false;
   r.dataPtr[r.tail] = val;
   r.tail = (r.tail + 1) % r.cap;
@@ -172,9 +166,8 @@ export fn ringBufF32Push(rp: usize, val: f32): bool {
   return true;
 }
 
-export fn ringBufF32Pop(rp: usize, outVal: ptr<f32>): bool {
-  if (rp == 0) return false;
-  let r: RingBufF32 = changetype<RingBufF32>(rp);
+export function ringBufF32Pop(r: RingBufF32, outVal: ptr<f32>): bool {
+  if ((r as usize) == 0) return false;
   if (r.len <= 0) return false;
   if ((outVal as usize) != 0) outVal[0] = r.dataPtr[r.head];
   r.head = (r.head + 1) % r.cap;

@@ -5,14 +5,14 @@
 //   - VFAT Long Filename (0x0F) UTF-8 directory listing (`fat32ListDirLfn`)
 //   - Arabic PS/2 keyboard mode (`ps2SetArabicMode` / `ps2IsArabicMode`)
 import { alloc } from "../stage0/arena";
-import { OS_TARGET_KERNEL64, osWriteConsole } from "../std/os/os";
-import { KernelBootState, kernelBootX64 } from "../std/sys/rtos/kernel_boot";
-import { fbClear, fbDrawGlyph8x16, fbFillRect, vbeInit } from "../std/sys/drv/vbe_fb";
-import { ps2Init, ps2IsArabicMode, ps2SetArabicMode } from "../std/sys/drv/ps2_kbd";
+import { OS_TARGET_KERNEL64, osWriteConsole } from "../std/platform/os/os";
+import { KernelBootState, kernelBootX64 } from "../std/platform/sys/rtos/kernel_boot";
+import { fbClear, fbDrawGlyph8x16, fbFillRect, vbeInit } from "../std/platform/sys/drv/vbe_fb";
+import { ps2Init, ps2IsArabicMode, ps2SetArabicMode } from "../std/platform/sys/drv/ps2_kbd";
 import { arabicShapeAndReorder } from "../std/text/arabic";
-import { virtioPciFindDevice, VirtqRing } from "../std/sys/drv/virtio";
-import { VirtioBlkDev, virtioBlkInit } from "../std/sys/drv/virtio_blk";
-import { Fat32Fs, fat32ListDirLfn, fat32Mount } from "../std/fs/fat32";
+import { virtioPciFindDevice, VirtqRing } from "../std/platform/sys/drv/virtio";
+import { VirtioBlkDev, virtioBlkInit } from "../std/platform/sys/drv/virtio_blk";
+import { Fat32Fs, fat32ListDirLfn, fat32Mount } from "../std/platform/fs/fat32";
 
 function kprint(s: ptr<u8>, len: i32): void {
   osWriteConsole(OS_TARGET_KERNEL64, s as usize, len);
@@ -33,9 +33,9 @@ function bytesContain(buf: usize, len: i32, pat: ptr<u8>, patLen: i32): bool {
   return false;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let bsPtr: usize = kernelBootX64(0x00800000 as usize, 4096, 0, 0, 0);
-  let bs: KernelBootState = changetype<KernelBootState>(bsPtr);
+  let bs: KernelBootState = (bsPtr as KernelBootState);
 
   // 1. Initialize VBE 640x480x32bpp Linear Framebuffer
   let lfb: usize = vbeInit(bs.kPml4, bs.ecamBase, 640, 480);
@@ -79,7 +79,7 @@ export fn main(): i32 {
   let blkDev: usize = alloc(sizeof(VirtioBlkDev));
   let blkRing: usize = alloc(sizeof(VirtqRing));
   let rawBlkQ: usize = alloc(24576);
-  let blkQMem: usize = (rawBlkQ + (4095 as usize)) & ((~(4095 as i64)) as usize);
+  let blkQMem: usize = (rawBlkQ + (4095usize)) & ((~(4095i64)) as usize);
   if (virtioBlkInit(blkDev, blkSlot, blkRing, blkQMem, alloc(64)) != 0) return 10;
 
   let fatFs: usize = alloc(sizeof(Fat32Fs));

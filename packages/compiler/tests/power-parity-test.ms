@@ -24,7 +24,7 @@ import {
   EmtBranchKind,
   pfSolveAcNrKernel,
   powerFlowSolverNew,
-} from "../std/sci/power-systems";
+} from "../std/domain/power/power-systems";
 import {
   EmtVscState,
   emtFreqScanKernel,
@@ -36,7 +36,7 @@ import {
   pfContinuationStepKernel,
   pfDetectIslandsKernel,
   rmsCctSearchKernel,
-} from "../std/sci/power-studies";
+} from "../std/domain/power/power-studies";
 import {
   HybridCosimState,
   Ieee2800Cert,
@@ -44,7 +44,7 @@ import {
   pfVoltageSensitivityDP,
   pfVoltageSensitivityDQ,
   verifyIeee2800IntervalKernel,
-} from "../std/sci/power-beyond";
+} from "../std/domain/power/power-beyond";
 import { PsseRawCase, psseParseRaw, psseSolveRawCase } from "../languages/psse/raw-parser";
 import { psseSerializeRaw } from "../languages/psse/raw-serializer";
 import { psseParseRawxToCase, psseSavCodecSchema } from "../languages/psse/rawx-sav-parser";
@@ -63,16 +63,16 @@ import {
   bcRecordNew,
 } from "../dsl/binary-codec";
 
-fn unescapeLit(pool: ptr<ScratchPool>, p: ptr<u8>, outLen: ptr<i32>): usize {
+function unescapeLit(pool: ptr<ScratchPool>, p: ptr<u8>, outLen: ptr<i32>): usize {
   let buf: usize = pool.allocBytes(2048);
   let i: i32 = 0;
   let o: i32 = 0;
-  while (load<u8>((p as usize) + (i as usize)) != (0 as u8) && o < 2040) {
+  while (load<u8>((p as usize) + (i as usize)) != (0u8) && o < 2040) {
     let c: u8 = load<u8>((p as usize) + (i as usize));
     if (c == 92) {
       let nxt: u8 = load<u8>((p as usize) + ((i + 1) as usize));
-      if (nxt == 110) { store<u8>(buf + (o as usize), 10 as u8); o += 1; i += 2; continue; }
-      if (nxt == 34) { store<u8>(buf + (o as usize), 34 as u8); o += 1; i += 2; continue; }
+      if (nxt == 110) { store<u8>(buf + (o as usize), 10u8); o += 1; i += 2; continue; }
+      if (nxt == 34) { store<u8>(buf + (o as usize), 34u8); o += 1; i += 2; continue; }
     }
     store<u8>(buf + (o as usize), c);
     o += 1;
@@ -82,7 +82,7 @@ fn unescapeLit(pool: ptr<ScratchPool>, p: ptr<u8>, outLen: ptr<i32>): usize {
   return buf;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(32);
   let pool: ptr<ScratchPool> = scratchPoolNew(512 * 1024);
   let lenBox: ptr<i32> = pool.allocI32(1);
@@ -209,11 +209,11 @@ export fn main(): i32 {
   // --- Phase 6: Declarative Binary-to-SoA Codecs (.sav, .psout, O(1) window seek) ---
   let savSchema: ptr<BinaryCodecSchema> = psseSavCodecSchema(pool);
   let savIn: ptr<BinaryCodecRecord> = bcRecordNew(pool, savSchema);
-  savIn.i64Vals[1] = 35 as i64;
+  savIn.i64Vals[1] = 35i64;
   savIn.i64Vals[2] = 0x5a as i64;
   savIn.strPtrs[3] = "IEEE_3BUS" as ptr<u8> as usize;
   savIn.strLens[3] = 9;
-  savIn.i64Vals[4] = 3 as i64;
+  savIn.i64Vals[4] = 3i64;
   let busIdsArr: ptr<i32> = pool.allocI32(3);
   busIdsArr[0] = 101; busIdsArr[1] = 102; busIdsArr[2] = 103;
   let busVmArr: ptr<f64> = pool.allocF64(3);
@@ -230,8 +230,8 @@ export fn main(): i32 {
 
   let psoSchema: ptr<BinaryCodecSchema> = pscadPsoutCodecSchema(pool);
   let psoIn: ptr<BinaryCodecRecord> = bcRecordNew(pool, psoSchema);
-  psoIn.i64Vals[1] = 5 as i64;
-  psoIn.i64Vals[2] = 2 as i64;
+  psoIn.i64Vals[1] = 5i64;
+  psoIn.i64Vals[2] = 2i64;
   psoIn.f64Vals[3] = 5.0e-5;
   let psoBuf: usize = stdBufNew(128);
   bcEncode(psoSchema, psoIn, psoBuf);

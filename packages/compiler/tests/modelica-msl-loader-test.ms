@@ -5,13 +5,13 @@ import { moLoadMslPackageSource } from "../languages/modelica/loader";
 import { omcRunSingleFile, omcRunSingleFileEx } from "../languages/modelica/omc-runner";
 import { testFinish, testNew, testRun } from "../std/test/assert";
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
-fn containsSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bool {
+function containsSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bool {
   if (needleLen <= 0 || hayLen < needleLen) return false;
   for (let i: i32 = 0; i <= hayLen - needleLen; i += 1) {
     let ok: bool = true;
@@ -26,7 +26,7 @@ fn containsSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bo
   return false;
 }
 
-export fn test_omc_exact_mode(): i32 {
+export function test_omc_exact_mode(): i32 {
   let p1: usize = "languages/modelica/testsuite/OpenModelica/flattening/modelica/equations/Circle.mo" as usize;
   if (omcRunSingleFile(p1, cstrLen(p1), false) != 0) return 1;
 
@@ -41,7 +41,7 @@ export fn test_omc_exact_mode(): i32 {
   return 0;
 }
 
-export fn test_repo_package_loader(): i32 {
+export function test_repo_package_loader(): i32 {
   let root: usize = "languages/modelica/testsuite/OpenModelica/flattening/modelica/ffi/FFITest" as usize;
   let fqn: usize = "FFITest.Basic" as usize;
   let leafStartBox: ptr<i32> = alloc(4) as ptr<i32>;
@@ -55,7 +55,7 @@ export fn test_repo_package_loader(): i32 {
   return 0;
 }
 
-export fn test_msl_recursive_loader_if_present(): i32 {
+export function test_msl_recursive_loader_if_present(): i32 {
   let root: usize = "/home/omar/.openmodelica/libraries/Modelica 4.1.0+maint.om" as usize;
   let probe: usize = alloc(1024);
   if (host_list_dir(root, cstrLen(root), probe, 1024) <= 0) {
@@ -78,7 +78,7 @@ export fn test_msl_recursive_loader_if_present(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let t: usize = testNew("modelica-msl-loader" as usize, 19);
   testRun(t, test_omc_exact_mode(), "omc_exact_mode" as usize, 14);
   testRun(t, test_repo_package_loader(), "repo_package_loader" as usize, 19);

@@ -18,7 +18,7 @@ import {
   MM_WRITE,
   alignUpPage,
   memZero,
-} from "../std/sys/core/types";
+} from "../std/platform/sys/core/types";
 import {
   ArchHal,
   halConsoleWrite,
@@ -26,7 +26,7 @@ import {
   halMmDestroyRoot,
   halMmMapPage,
   halMmTranslate,
-} from "../std/sys/arch/hal";
+} from "../std/platform/sys/arch/hal";
 import {
   RV32_SBI_EXT_HSM,
   RV32_SBI_HSM_HART_START_FID,
@@ -39,19 +39,19 @@ import {
   rv32SbiFormatHartStart,
   rv32SbiHsmStartEid,
   rv32SbiHsmStartFid,
-} from "../std/sys/arch/riscv32";
+} from "../std/platform/sys/arch/riscv32";
 import {
   exTableAdd,
   exTableInitAt,
   exTableRequiredBytes,
-} from "../std/sys/mm/ex_table";
+} from "../std/platform/sys/mm/ex_table";
 import {
   microSchedCurrentTid,
   microSchedInitAt,
   microSchedRequiredBytes,
   microSchedTick,
   microThreadSpawn,
-} from "../std/sys/micro/sched";
+} from "../std/platform/sys/micro/sched";
 
 const ORDER_ACQUIRE: i32 = 1;
 const ORDER_RELEASE: i32 = 2;
@@ -68,7 +68,7 @@ struct Hart1Ctx {
 
 function uartPutc(ch: u8): void {
   let spin: i32 = 0;
-  while (((volatileLoad<u8>(RV32_UART_DEFAULT + (5 as usize)) as i32) & 0x20) == 0 && spin < 100000) {
+  while (((volatileLoad<u8>(RV32_UART_DEFAULT + (5usize)) as i32) & 0x20) == 0 && spin < 100000) {
     spin += 1;
   }
   volatileStore<u8>(RV32_UART_DEFAULT, ch);
@@ -78,7 +78,7 @@ function uartPutc(ch: u8): void {
 function uartWriteStr(ptr: usize, len: i32): void {
   for (let i: i32 = 0; i < len; i++) {
     let ch: u8 = load<u8>(((ptr as i32) + i) as usize);
-    if (ch == (10 as u8)) uartPutc(13 as u8);
+    if (ch == (10u8)) uartPutc(13u8);
     uartPutc(ch);
   }
 }
@@ -87,13 +87,13 @@ function failCode(code: i32): i32 {
   uartWriteStr("RV32-FAIL:" as usize, 10);
   uartPutc((48 + ((code / 10) % 10)) as u8);
   uartPutc((48 + (code % 10)) as u8);
-  uartPutc(10 as u8);
+  uartPutc(10u8);
   return code;
 }
 
-export fn hart1Entry(ctxPtr: usize): void {
-  if (ctxPtr != (0 as usize)) {
-    let ctx: Hart1Ctx = changetype<Hart1Ctx>(ctxPtr);
+export function hart1Entry(ctxPtr: usize): void {
+  if (ctxPtr != (0usize)) {
+    let ctx: Hart1Ctx = (ctxPtr as Hart1Ctx);
     let picked1: i32 = microSchedTick(ctx.schedPtr, 1);
     if (picked1 == ctx.expectedTid1 && microSchedCurrentTid(ctx.schedPtr, 1) == ctx.expectedTid1) {
       atomicAdd<i32>(ctx.counterPtr, 1, ORDER_SEQ_CST);
@@ -107,7 +107,7 @@ export fn hart1Entry(ctxPtr: usize): void {
   }
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(16);
 
   if ((sizeof(usize) as i32) != 4) {
@@ -122,10 +122,10 @@ export fn main(): i32 {
   memZero(stateBuf, sizeof(Rv32HalState));
   memZero(kRoot, 4096);
 
-  if (rv32HalInitAt(halPtr, stateBuf, ptPool, 16, kRoot, RV32_UART_DEFAULT, 0 as usize) == (0 as usize)) {
+  if (rv32HalInitAt(halPtr, stateBuf, ptPool, 16, kRoot, RV32_UART_DEFAULT, 0usize) == (0usize)) {
     return failCode(2);
   }
-  changetype<ArchHal>(halPtr).cpuCount = 2;
+  (halPtr as ArchHal).cpuCount = 2;
 
   // ExTable initialization & fault fixup verification
   let exMem: usize = stdAlloc(exTableRequiredBytes(8) as i32);
@@ -137,7 +137,7 @@ export fn main(): i32 {
 
   // Sv32 2-level page table + W^X enforcement + translation verification
   let userRoot: usize = halMmCreateRootVal(halPtr);
-  if (userRoot == (0 as usize)) return failCode(5);
+  if (userRoot == (0usize)) return failCode(5);
 
   let testVa: usize = 0x10002000 as usize;
   let testPa: usize = 0x80040000 as usize;
@@ -162,7 +162,7 @@ export fn main(): i32 {
 
   // rv32HalFaultFixup hit & miss verification
   let fixOut: usize = stdAlloc(sizeof(usize));
-  store<usize>(fixOut, 0 as usize);
+  store<usize>(fixOut, 0usize);
   if (rv32HalFaultFixup(halPtr, 0x00401000 as usize, 0x00020000 as usize, fixOut) != KERR_OK) {
     return failCode(10);
   }
@@ -170,7 +170,7 @@ export fn main(): i32 {
   if (rv32HalFaultFixup(halPtr, 0x00409999 as usize, 0x00020000 as usize, fixOut) != KERR_FAULT) {
     return failCode(12);
   }
-  if (load<usize>(fixOut) != (0 as usize)) return failCode(13);
+  if (load<usize>(fixOut) != (0usize)) return failCode(13);
 
   // SBI HSM Hart Start formatting verification
   if (rv32SbiHsmStartEid() != RV32_SBI_EXT_HSM || rv32SbiHsmStartFid() != RV32_SBI_HSM_HART_START_FID) {
@@ -181,7 +181,7 @@ export fn main(): i32 {
   if (rv32SbiFormatHartStart(sbiBuf, 1, h1EntryAddr, 0xCAFE as usize) != KERR_OK) {
     return failCode(15);
   }
-  let sbi: Rv32SbiArgs = changetype<Rv32SbiArgs>(sbiBuf);
+  let sbi: Rv32SbiArgs = (sbiBuf as Rv32SbiArgs);
   if (
     sbi.eid != RV32_SBI_EXT_HSM ||
     sbi.fid != RV32_SBI_HSM_HART_START_FID ||
@@ -195,10 +195,10 @@ export fn main(): i32 {
   // 2-CPU MicroSched setup & Hart 0 tick
   let schedMem: usize = stdAlloc(microSchedRequiredBytes(16));
   let schedPtr: usize = microSchedInitAt(schedMem, halPtr, 16, 2);
-  if (schedPtr == (0 as usize)) return failCode(17);
+  if (schedPtr == (0usize)) return failCode(17);
 
-  let tid0: i32 = microThreadSpawn(schedPtr, 0, 20, 0 as usize, 0 as usize);
-  let tid1: i32 = microThreadSpawn(schedPtr, 1, 20, 0 as usize, 0 as usize);
+  let tid0: i32 = microThreadSpawn(schedPtr, 0, 20, 0usize, 0usize);
+  let tid1: i32 = microThreadSpawn(schedPtr, 1, 20, 0usize, 0usize);
   if (tid0 < 0 || tid1 < 0) return failCode(18);
   if (microSchedTick(schedPtr, 0) != tid0) return failCode(19);
   if (microSchedCurrentTid(schedPtr, 0) != tid0) return failCode(20);
@@ -210,7 +210,7 @@ export fn main(): i32 {
   atomicStore<i32>(readyFlagPtr, 0, ORDER_SEQ_CST);
 
   let ctxPtr: usize = stdAlloc(sizeof(Hart1Ctx));
-  let ctx: Hart1Ctx = changetype<Hart1Ctx>(ctxPtr);
+  let ctx: Hart1Ctx = (ctxPtr as Hart1Ctx);
   ctx.schedPtr = schedPtr;
   ctx.counterPtr = counterPtr;
   ctx.readyFlagPtr = readyFlagPtr;
@@ -220,8 +220,8 @@ export fn main(): i32 {
   let h1StackTop: usize = (((h1StackRaw as i32) + 16384) & -16) as usize;
 
   // Wake Hart 1 via baremetal.ms mailbox at 0x800FF000: [0]=entryPc, [4]=sp, [8]=arg0
-  volatileStore<i32>(RV32_MAILBOX_ADDR + (4 as usize), h1StackTop as i32);
-  volatileStore<i32>(RV32_MAILBOX_ADDR + (8 as usize), ctxPtr as i32);
+  volatileStore<i32>(RV32_MAILBOX_ADDR + (4usize), h1StackTop as i32);
+  volatileStore<i32>(RV32_MAILBOX_ADDR + (8usize), ctxPtr as i32);
   ioBarrier();
   volatileStore<i32>(RV32_MAILBOX_ADDR, h1EntryAddr as i32);
   ioBarrier();

@@ -54,16 +54,16 @@ export struct StrSlice {
   ptr: usize;
   len: i32;
 
-  fn isEmpty(self: StrSlice): bool {
-    return self.len <= 0 || self.ptr == 0;
+  isEmpty(): bool {
+    return this.len <= 0 || this.ptr == 0;
   }
 
-  fn eq(self: StrSlice, other: StrSlice): bool {
-    return self.len == other.len && sliceEq(self.ptr, self.len, other.ptr, other.len);
+  eq(other: StrSlice): bool {
+    return this.len == other.len && sliceEq(this.ptr, this.len, other.ptr, other.len);
   }
 
-  fn eqLit(self: StrSlice, lit: ptr<u8>, litLen: i32): bool {
-    return self.len == litLen && sliceEq(self.ptr, self.len, lit as usize, litLen);
+  eqLit(lit: ptr<u8>, litLen: i32): bool {
+    return this.len == litLen && sliceEq(this.ptr, this.len, lit as usize, litLen);
   }
 }
 
@@ -72,8 +72,8 @@ export struct CallInfo {
   argCont: CstId;
   isCall: bool;
 
-  fn hasArgs(self: CallInfo): bool {
-    return self.isCall && self.argCont >= 0;
+  hasArgs(): bool {
+    return this.isCall && this.argCont >= 0;
   }
 }
 
@@ -103,7 +103,7 @@ export struct ClassSections {
 }
 
 @inline
-export fn strSlice(ptr: usize, len: i32): StrSlice {
+export function strSlice(ptr: usize, len: i32): StrSlice {
   let s: StrSlice = scratchAlloc(sizeof(StrSlice)) as StrSlice;
   s.ptr = ptr;
   s.len = len;
@@ -111,63 +111,63 @@ export fn strSlice(ptr: usize, len: i32): StrSlice {
 }
 
 @inline
-export fn cstNode(arena: CstArena, id: CstId): CstNode {
+export function cstNode(arena: CstArena, id: CstId): CstNode {
   return (arena.nodesPtr + ((id * 28) as usize)) as CstNode;
 }
 
 @inline
-export fn moCstKind(arena: CstArena, id: CstId): i32 {
+export function moCstKind(arena: CstArena, id: CstId): i32 {
   if (id < 0) return -1;
   return cstNode(arena, id).kind;
 }
 
 @inline
-export fn cstStart(arena: CstArena, id: CstId): i32 {
+export function cstStart(arena: CstArena, id: CstId): i32 {
   if (id < 0) return 0;
   return cstNode(arena, id).start;
 }
 
 @inline
-export fn cstEnd(arena: CstArena, id: CstId): i32 {
+export function cstEnd(arena: CstArena, id: CstId): i32 {
   if (id < 0) return 0;
   return cstNode(arena, id).end;
 }
 
 @inline
-export fn cstField(arena: CstArena, id: CstId): i32 {
+export function cstField(arena: CstArena, id: CstId): i32 {
   if (id < 0) return 0;
   return cstNode(arena, id).fieldId;
 }
 
 @inline
-export fn cstFirstChild(arena: CstArena, id: CstId): CstId {
+export function cstFirstChild(arena: CstArena, id: CstId): CstId {
   if (id < 0) return CST_NONE;
   return cstNode(arena, id).firstChild;
 }
 
 @inline
-export fn cstLastChild(arena: CstArena, id: CstId): CstId {
+export function cstLastChild(arena: CstArena, id: CstId): CstId {
   if (id < 0) return CST_NONE;
   return cstNode(arena, id).lastChild;
 }
 
 @inline
-export fn cstNextSibling(arena: CstArena, id: CstId): CstId {
+export function cstNextSibling(arena: CstArena, id: CstId): CstId {
   if (id < 0) return CST_NONE;
   return cstNode(arena, id).nextSibling;
 }
 
 @inline
-export fn cstTextPtr(arena: CstArena, id: CstId): usize {
+export function cstTextPtr(arena: CstArena, id: CstId): usize {
   if (id < 0) return arena.srcPtr;
   let n: CstNode = cstNode(arena, id);
   return arena.srcPtr + (n.start as usize);
 }
 
 @inline
-export fn cstTextLen(arena: CstArena, id: CstId): i32 {
+export function cstTextLen(arena: CstArena, id: CstId): i32 {
   if (id < 0) return 0;
   let n: CstNode = cstNode(arena, id);
   let l: i32 = n.end - n.start;
-  return l > 0 ? l : 0;
+  return l if l > 0 else 0;
 }

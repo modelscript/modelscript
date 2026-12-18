@@ -20,15 +20,15 @@ function collectDeclUnits(
   depth: i32
 ): void {
   if (nodeId < 0 || depth > 1024 || countPtr[0] >= maxUnits) return;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let n: CstNode = cstNodePtr(arenaPtr, nodeId) as CstNode;
   if (
     n.kind == 100 ||
-    (n.firstChild >= 0 && changetype<CstNode>(cstNodePtr(arenaPtr, n.firstChild)).kind == n.kind)
+    (n.firstChild >= 0 && (cstNodePtr(arenaPtr, n.firstChild) as CstNode).kind == n.kind)
   ) {
     let ch: i32 = n.firstChild;
     while (ch >= 0) {
       collectDeclUnits(arenaPtr, ch, outIds, countPtr, maxUnits, depth + 1);
-      ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+      ch = (cstNodePtr(arenaPtr, ch) as CstNode).nextSibling;
     }
     return;
   }
@@ -39,13 +39,13 @@ function collectDeclUnits(
 }
 
 function spanTextEq(arenaA: usize, idA: i32, arenaB: usize, idB: i32): bool {
-  let na: CstNode = changetype<CstNode>(cstNodePtr(arenaA, idA));
-  let nb: CstNode = changetype<CstNode>(cstNodePtr(arenaB, idB));
+  let na: CstNode = cstNodePtr(arenaA, idA) as CstNode;
+  let nb: CstNode = cstNodePtr(arenaB, idB) as CstNode;
   let lenA: i32 = na.end - na.start;
   let lenB: i32 = nb.end - nb.start;
   if (lenA != lenB) return false;
-  let srcA: usize = changetype<CstArena>(arenaA).srcPtr;
-  let srcB: usize = changetype<CstArena>(arenaB).srcPtr;
+  let srcA: usize = (arenaA as CstArena).srcPtr;
+  let srcB: usize = (arenaB as CstArena).srcPtr;
   for (let i: i32 = 0; i < lenA; i++) {
     if (load<u8>(srcA + ((na.start + i) as usize)) != load<u8>(srcB + ((nb.start + i) as usize))) {
       return false;
@@ -55,8 +55,8 @@ function spanTextEq(arenaA: usize, idA: i32, arenaB: usize, idB: i32): bool {
 }
 
 function emitNodeSpan(arenaPtr: usize, nodeId: i32, outBuf: usize): void {
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
-  let src: usize = changetype<CstArena>(arenaPtr).srcPtr;
+  let n: CstNode = cstNodePtr(arenaPtr, nodeId) as CstNode;
+  let src: usize = (arenaPtr as CstArena).srcPtr;
   let len: i32 = n.end - n.start;
   if (len > 0) bufBytes(outBuf, (src + (n.start as usize)) as ptr<u8>, len);
   bufByte(outBuf, 10);
@@ -72,7 +72,7 @@ export function cstMerge3Way(
   outBuf: usize,
   statsPtr: usize
 ): i32 {
-  let stats: MergeStats = changetype<MergeStats>(statsPtr);
+  let stats: MergeStats = statsPtr as MergeStats;
   stats.tookBase = 0;
   stats.tookOurs = 0;
   stats.tookTheirs = 0;
@@ -86,15 +86,15 @@ export function cstMerge3Way(
   let oCnt: ptr<i32> = alloc(4) as ptr<i32>;
   let tCnt: ptr<i32> = alloc(4) as ptr<i32>;
 
-  let rb: CstNode = changetype<CstNode>(cstNodePtr(baseArena, baseRoot));
+  let rb: CstNode = cstNodePtr(baseArena, baseRoot) as CstNode;
   let chB: i32 = rb.firstChild;
-  while (chB >= 0) { collectDeclUnits(baseArena, chB, bIds, bCnt, maxUnits, 0); chB = changetype<CstNode>(cstNodePtr(baseArena, chB)).nextSibling; }
-  let ro: CstNode = changetype<CstNode>(cstNodePtr(oursArena, oursRoot));
+  while (chB >= 0) { collectDeclUnits(baseArena, chB, bIds, bCnt, maxUnits, 0); chB = (cstNodePtr(baseArena, chB) as CstNode).nextSibling; }
+  let ro: CstNode = cstNodePtr(oursArena, oursRoot) as CstNode;
   let chO: i32 = ro.firstChild;
-  while (chO >= 0) { collectDeclUnits(oursArena, chO, oIds, oCnt, maxUnits, 0); chO = changetype<CstNode>(cstNodePtr(oursArena, chO)).nextSibling; }
-  let rt: CstNode = changetype<CstNode>(cstNodePtr(theirsArena, theirsRoot));
+  while (chO >= 0) { collectDeclUnits(oursArena, chO, oIds, oCnt, maxUnits, 0); chO = (cstNodePtr(oursArena, chO) as CstNode).nextSibling; }
+  let rt: CstNode = cstNodePtr(theirsArena, theirsRoot) as CstNode;
   let chT: i32 = rt.firstChild;
-  while (chT >= 0) { collectDeclUnits(theirsArena, chT, tIds, tCnt, maxUnits, 0); chT = changetype<CstNode>(cstNodePtr(theirsArena, chT)).nextSibling; }
+  while (chT >= 0) { collectDeclUnits(theirsArena, chT, tIds, tCnt, maxUnits, 0); chT = (cstNodePtr(theirsArena, chT) as CstNode).nextSibling; }
 
   let n: i32 = bCnt[0];
   if (oCnt[0] > n) n = oCnt[0];

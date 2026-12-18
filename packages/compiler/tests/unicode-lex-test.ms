@@ -7,7 +7,7 @@ function cstrlen(p: usize): i32 {
   return n;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let src: usize = "متغير س١ = 42; функция αβγ = 7; 変数 名 = 1;";
   let lx: usize = dslNewLexer(src, cstrlen(src));
   let kwAr: usize = "متغير";
@@ -22,13 +22,13 @@ export fn main(): i32 {
   // 5: KW(функция), 6: IDENT(αβγ), 7: '=', 8: INT(7), 9: ';'
   // 10: KW(変数), 11: IDENT(名), 12: '=', 13: INT(1), 14: ';', 15: EOF
   if (n != 16) return 100 + n;
-  let t0: DslTok = changetype<DslTok>(dslTokAt(lx, 0));
-  let t1: DslTok = changetype<DslTok>(dslTokAt(lx, 1));
-  let t3: DslTok = changetype<DslTok>(dslTokAt(lx, 3));
-  let t5: DslTok = changetype<DslTok>(dslTokAt(lx, 5));
-  let t6: DslTok = changetype<DslTok>(dslTokAt(lx, 6));
-  let t10: DslTok = changetype<DslTok>(dslTokAt(lx, 10));
-  let t11: DslTok = changetype<DslTok>(dslTokAt(lx, 11));
+  let t0: DslTok = ((dslTokAt(lx, 0)) as DslTok);
+  let t1: DslTok = ((dslTokAt(lx, 1)) as DslTok);
+  let t3: DslTok = ((dslTokAt(lx, 3)) as DslTok);
+  let t5: DslTok = ((dslTokAt(lx, 5)) as DslTok);
+  let t6: DslTok = ((dslTokAt(lx, 6)) as DslTok);
+  let t10: DslTok = ((dslTokAt(lx, 10)) as DslTok);
+  let t11: DslTok = ((dslTokAt(lx, 11)) as DslTok);
   if (t0.kind != LEX_KW_BASE + 1) return 1;
   if (t1.kind != LEX_IDENT) return 2;
   if (t3.kind != LEX_INT) return 3;

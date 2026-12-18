@@ -5,7 +5,9 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-const pkgDir = path.resolve(import.meta.dirname, "..");
+const pkgDir = fs.existsSync(path.join(process.cwd(), "dist"))
+  ? process.cwd()
+  : path.resolve(import.meta.dirname, "..");
 const args = process.argv.slice(2);
 if (args.length < 2) {
   console.error("Usage: node host/patch-tblb.mjs <in.wasm> <out.wasm>");

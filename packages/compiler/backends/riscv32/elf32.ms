@@ -23,7 +23,7 @@ import {
   RState,
 } from "./codegen";
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) return 1;
@@ -64,7 +64,7 @@ export fn main(): i32 {
 
   let progPtr: usize = prepareRv32ProgramMode(inPath, inLen, strictMem, safeMem);
   if (progPtr == 0) return 2;
-  let code: usize = newRBuf(65536);
+  let code: Buf = newRBuf(65536);
 
   // _start at 0x80000000: lui sp, 0x80100 (SP = 0x80100000)
   rU32(code, 0x80100137);
@@ -80,8 +80,7 @@ export fn main(): i32 {
   rU32(code, 0x10500073); // wfi
   rU32(code, 0xFFDFF06F); // j -4
 
-  let stPtr: usize = createRiscv32State(progPtr, code);
-  let st: RState = changetype<RState>(stPtr);
+  let st: RState = createRiscv32State(progPtr, code);
   st.bumpFixups = addRFixup(st.bumpFixups, bumpAuipcPatch, 0);
 
   let mainIdx: i32 = emitRiscv32Functions(progPtr, st);
@@ -95,7 +94,7 @@ export fn main(): i32 {
   rPatchAuipcAddi(code, heapAuipcPatch, heapOff);
   let bf: usize = st.bumpFixups;
   while (bf != 0) {
-    let fx: RFixup = changetype<RFixup>(bf);
+    let fx: RFixup = bf as RFixup;
     rPatchAuipcAddi(code, fx.patchOffset, bumpOff);
     bf = fx.next;
   }
@@ -103,7 +102,7 @@ export fn main(): i32 {
   let codeLen: i32 = rLen(code);
   let fileAlignOff: i32 = 0x100;
   let vaddr: i32 = 0x80000000 as i32;
-  let elf: usize = emitElf32WithDebug(
+  let elf: Buf = emitElf32WithDebug(
     code,
     2,
     243,
@@ -119,6 +118,6 @@ export fn main(): i32 {
     inLen
   );
 
-  host_write_file(outPath, outLen, changetype<Buf>(elf).data as usize, bufLen(elf));
+  host_write_file(outPath, outLen, elf.data as usize, bufLen(elf));
   return 0;
 }

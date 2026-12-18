@@ -14,32 +14,33 @@ export struct CpaRule {
 }
 
 export struct CpaEngine {
-  arrPtr: usize;
+  arrPtr: ptr<CpaRule>;
   count: i32;
   cap: i32;
 }
 
-export function cpaNew(cap: i32): usize {
-  let c: i32 = cap > 0 ? cap : 64;
-  let ep: usize = stdAlloc(sizeof(CpaEngine));
-  let e: CpaEngine = changetype<CpaEngine>(ep);
+function cpaRuleAt(e: CpaEngine, idx: i32): CpaRule {
+  return ((e.arrPtr as usize) + ((idx * sizeof(CpaRule)) as usize)) as CpaRule;
+}
+
+export function cpaNew(cap: i32): CpaEngine {
+  let c: i32 = cap if cap > 0 else 64;
+  let e: CpaEngine = stdAlloc(sizeof(CpaEngine)) as CpaEngine;
   e.cap = c;
   e.count = 0;
-  e.arrPtr = stdAlloc(c * sizeof(CpaRule));
-  return ep;
+  e.arrPtr = stdAlloc(c * sizeof(CpaRule)) as ptr<CpaRule>;
+  return e;
 }
 
 export function cpaAddRule(
-  cpaPtr: usize,
+  e: CpaEngine,
   ruleId: i32,
   srcType: i32,
   tgtType: i32,
   priority: i32
 ): bool {
-  if (cpaPtr == 0) return false;
-  let e: CpaEngine = changetype<CpaEngine>(cpaPtr);
-  if (e.count >= e.cap) return false;
-  let r: CpaRule = changetype<CpaRule>(e.arrPtr + ((e.count * sizeof(CpaRule)) as usize));
+  if ((e as usize) == 0 || e.count >= e.cap) return false;
+  let r: CpaRule = cpaRuleAt(e, e.count);
   r.ruleId = ruleId;
   r.srcType = srcType;
   r.tgtType = tgtType;
@@ -50,8 +51,8 @@ export function cpaAddRule(
 
 function canReachType(e: CpaEngine, curType: i32, targetType: i32, visited: ptr<i32>, depth: i32): i32 {
   if (depth > e.count) return -1;
-  for (let i: i32 = 0; i < e.count; i++) {
-    let r: CpaRule = changetype<CpaRule>(e.arrPtr + ((i * sizeof(CpaRule)) as usize));
+  for (i in 0..e.count) {
+    let r: CpaRule = cpaRuleAt(e, i);
     if (r.srcType == curType) {
       if (r.tgtType == targetType) return r.ruleId;
       if (visited[i] == 0) {
@@ -68,20 +69,19 @@ function canReachType(e: CpaEngine, curType: i32, targetType: i32, visited: ptr<
 // Analyze all rules for source overlaps, target collisions, and rewriting cycles.
 // Returns total conflict count recorded up to `maxOut`.
 export function cpaAnalyze(
-  cpaPtr: usize,
+  e: CpaEngine,
   outKinds: ptr<i32>,
   outR1: ptr<i32>,
   outR2: ptr<i32>,
   maxOut: i32
 ): i32 {
-  if (cpaPtr == 0 || maxOut <= 0) return 0;
-  let e: CpaEngine = changetype<CpaEngine>(cpaPtr);
+  if ((e as usize) == 0 || maxOut <= 0) return 0;
   let found: i32 = 0;
 
   for (let i: i32 = 0; i < e.count && found < maxOut; i++) {
-    let r1: CpaRule = changetype<CpaRule>(e.arrPtr + ((i * sizeof(CpaRule)) as usize));
+    let r1: CpaRule = cpaRuleAt(e, i);
     for (let j: i32 = i + 1; j < e.count && found < maxOut; j++) {
-      let r2: CpaRule = changetype<CpaRule>(e.arrPtr + ((j * sizeof(CpaRule)) as usize));
+      let r2: CpaRule = cpaRuleAt(e, j);
       if (r1.srcType == r2.srcType && r1.priority == r2.priority) {
         outKinds[found] = CPA_OVERLAP;
         outR1[found] = r1.ruleId;
@@ -98,8 +98,8 @@ export function cpaAnalyze(
 
   let visited: ptr<i32> = stdAlloc((e.count + 4) * 4) as ptr<i32>;
   for (let i: i32 = 0; i < e.count && found < maxOut; i++) {
-    let r1: CpaRule = changetype<CpaRule>(e.arrPtr + ((i * sizeof(CpaRule)) as usize));
-    for (let k: i32 = 0; k < e.count; k++) visited[k] = 0;
+    let r1: CpaRule = cpaRuleAt(e, i);
+    for (k in 0..e.count) visited[k] = 0;
     visited[i] = 1;
     let nextRule: i32 = canReachType(e, r1.tgtType, r1.srcType, visited, 0);
     if (nextRule >= 0 && r1.ruleId <= nextRule) {

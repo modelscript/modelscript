@@ -19,9 +19,9 @@ export struct LinearLayer {
   vb: ptr<f32>;
 }
 
-export fn linearLayerNew(rng: Pcg32, inDim: i32, outDim: i32): usize {
+export function linearLayerNew(rng: Pcg32, inDim: i32, outDim: i32): usize {
   let lp: usize = stdAlloc(sizeof(LinearLayer));
-  let l: LinearLayer = changetype<LinearLayer>(lp);
+  let l: LinearLayer = (lp as LinearLayer);
   l.inDim = inDim;
   l.outDim = outDim;
   let wLen: i32 = inDim * outDim;
@@ -44,33 +44,33 @@ export fn linearLayerNew(rng: Pcg32, inDim: i32, outDim: i32): usize {
   return lp;
 }
 
-export fn linearLayerForward(lp: usize, x: ptr<f32>, y: ptr<f32>, batch: i32): void {
-  let l: LinearLayer = changetype<LinearLayer>(lp);
+export function linearLayerForward(lp: usize, x: ptr<f32>, y: ptr<f32>, batch: i32): void {
+  let l: LinearLayer = (lp as LinearLayer);
   linearForwardF32(x, l.w, l.b, y, batch, l.inDim, l.outDim);
 }
 
-export fn linearLayerBackward(lp: usize, x: ptr<f32>, dY: ptr<f32>, dX: ptr<f32>, batch: i32): void {
-  let l: LinearLayer = changetype<LinearLayer>(lp);
+export function linearLayerBackward(lp: usize, x: ptr<f32>, dY: ptr<f32>, dX: ptr<f32>, batch: i32): void {
+  let l: LinearLayer = (lp as LinearLayer);
   linearBackwardF32(x, l.w, dY, dX, l.dw, l.db, batch, l.inDim, l.outDim);
 }
 
-export fn linearLayerZeroGrad(lp: usize): void {
-  let l: LinearLayer = changetype<LinearLayer>(lp);
+export function linearLayerZeroGrad(lp: usize): void {
+  let l: LinearLayer = (lp as LinearLayer);
   zeroGradF32(l.dw, l.inDim * l.outDim);
   zeroGradF32(l.db, l.outDim);
 }
 
-export fn linearLayerStepAdamW(lp: usize, stepNum: i32, lr: f32, weightDecay: f32): void {
-  let l: LinearLayer = changetype<LinearLayer>(lp);
-  let b1: f32 = 0.9 as f32;
-  let b2: f32 = 0.999 as f32;
+export function linearLayerStepAdamW(lp: usize, stepNum: i32, lr: f32, weightDecay: f32): void {
+  let l: LinearLayer = (lp as LinearLayer);
+  let b1: f32 = 0.9f32;
+  let b2: f32 = 0.999f32;
   let eps: f32 = 1.0e-8 as f32;
   adamWStepF32(l.w, l.dw, l.mw, l.vw, l.inDim * l.outDim, stepNum, lr, b1, b2, eps, weightDecay);
-  adamWStepF32(l.b, l.db, l.mb, l.vb, l.outDim, stepNum, lr, b1, b2, eps, 0.0 as f32);
+  adamWStepF32(l.b, l.db, l.mb, l.vb, l.outDim, stepNum, lr, b1, b2, eps, 0.0f32);
 }
 
 // Gather a mini-batch of `batchSize` rows using shuffled `indices[start..start+batchSize]`.
-export fn dataLoaderBatchF32(
+export function dataLoaderBatchF32(
   x: ptr<f32>,
   y: ptr<f32>,
   indices: ptr<i32>,
@@ -104,7 +104,7 @@ export struct DatasetF32 {
   indices: ptr<i32>;
 }
 
-export fn datasetF32New(
+export function datasetF32New(
   x: ptr<f32>,
   y: ptr<f32>,
   numSamples: i32,
@@ -113,29 +113,29 @@ export fn datasetF32New(
   batchSize: i32
 ): usize {
   let dp: usize = stdAlloc(sizeof(DatasetF32));
-  let d: DatasetF32 = changetype<DatasetF32>(dp);
+  let d: DatasetF32 = (dp as DatasetF32);
   d.x = x;
   d.y = y;
   d.numSamples = numSamples;
   d.inDim = inDim;
   d.outDim = outDim;
-  d.batchSize = batchSize > 0 ? batchSize : 1;
+  d.batchSize = batchSize if batchSize > 0 else 1;
   d.cursor = 0;
-  d.indices = stdAlloc((numSamples > 0 ? numSamples : 1) * 4) as ptr<i32>;
+  d.indices = stdAlloc((numSamples if numSamples > 0 else 1) * 4) as ptr<i32>;
   for (let i: i32 = 0; i < numSamples; i += 1) d.indices[i] = i;
   return dp;
 }
 
-export fn datasetF32Reset(dp: usize): void {
-  if (dp != 0) changetype<DatasetF32>(dp).cursor = 0;
+export function datasetF32Reset(dp: usize): void {
+  if (dp != 0) (dp as DatasetF32).cursor = 0;
 }
 
-export fn datasetF32NextBatch(dp: usize, outX: ptr<f32>, outY: ptr<f32>): i32 {
+export function datasetF32NextBatch(dp: usize, outX: ptr<f32>, outY: ptr<f32>): i32 {
   if (dp == 0) return 0;
-  let d: DatasetF32 = changetype<DatasetF32>(dp);
+  let d: DatasetF32 = (dp as DatasetF32);
   if (d.cursor >= d.numSamples) return 0;
   let rem: i32 = d.numSamples - d.cursor;
-  let bs: i32 = rem < d.batchSize ? rem : d.batchSize;
+  let bs: i32 = rem if rem < d.batchSize else d.batchSize;
   dataLoaderBatchF32(d.x, d.y, d.indices, d.cursor, bs, d.inDim, d.outDim, outX, outY);
   d.cursor += bs;
   return bs;

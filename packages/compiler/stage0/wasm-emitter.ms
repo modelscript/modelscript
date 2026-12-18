@@ -38,7 +38,7 @@ import {
   NK_UNARY,
   NK_WHILE,
 } from "./ast";
-import { CheckContext, isPtrType, ptrElemType, StrEntry, TY_F32, TY_F64, TY_I32, TY_I64, TY_U32, TY_U64, TY_U8, TY_USIZE, TY_VOID } from "./checker";
+import { CheckContext, isPtrType, ptrElemType, StrEntry, TY_BOOL, TY_F32, TY_F64, TY_I32, TY_I64, TY_U32, TY_U64, TY_U8, TY_USIZE, TY_VOID } from "./checker";
 import {
   TK_AMP,
   TK_ANDAND,
@@ -54,8 +54,10 @@ import {
   TK_NEQ,
   TK_OROR,
   TK_PERCENT,
+  TK_QUESTION,
   TK_PIPE,
   TK_PLUS,
+  TK_QUESTION,
   TK_PLUSEQ,
   TK_SHL,
   TK_SHR,
@@ -267,7 +269,7 @@ function scanFnScratchFlags(nodePtr: usize, depth: i32): i32 {
   let n = changetype<AstNode>(nodePtr);
   let fl: i32 = 0;
   let k: i32 = n.kind;
-  if (k == NK_RECORD_LIT || k == NK_ARRAY_LIT) {
+  if (k == NK_RECORD_LIT || k == NK_ARRAY_LIT || (k == NK_UNARY && n.op == 999)) {
     fl = fl | 1;
   } else if (k == NK_LABEL || k == NK_JUMP) {
     fl = fl | 2;
@@ -300,7 +302,7 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
   if (k == NK_INT || k == NK_BOOL || k == NK_IS) {
     if (node.resolvedType == TY_I64 || node.resolvedType == TY_U64) {
       emitByte(b, 0x42); // i64.const
-      emitI64(b, k == NK_INT ? nodeInt64Val(node) : (node.intVal as i64));
+      emitI64(b, nodeInt64Val(node) if k == NK_INT else (node.intVal as i64));
     } else {
       emitByte(b, 0x41); // i32.const
       emitI32(b, node.intVal);
@@ -351,9 +353,9 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       else if (src == TY_U64) emitByte(b, 0xb5); // f32.convert_i64_u
       else if (src != TY_F32) emitByte(b, 0xb2); // f32.convert_i32_s
     } else if (dst == TY_I64 || dst == TY_U64) {
-      if (src == TY_F64) emitByte(b, dst == TY_U64 ? 0xb1 : 0xb0); // i64.trunc_f64_{u,s}
-      else if (src == TY_F32) emitByte(b, dst == TY_U64 ? 0xaf : 0xae); // i64.trunc_f32_{u,s}
-      else if (src != TY_I64 && src != TY_U64) emitByte(b, (dst == TY_U64 || src == TY_U32) ? 0xad : 0xac); // i64.extend_i32_{u,s}
+      if (src == TY_F64) emitByte(b, 0xb1 if dst == TY_U64 else 0xb0); // i64.trunc_f64_{u,s}
+      else if (src == TY_F32) emitByte(b, 0xaf if dst == TY_U64 else 0xae); // i64.trunc_f32_{u,s}
+      else if (src != TY_I64 && src != TY_U64) emitByte(b, 0xad if (dst == TY_U64 || src == TY_U32) else 0xac); // i64.extend_i32_{u,s}
     } else {
       if (src == TY_F64) emitByte(b, 0xaa); // i32.trunc_f64_s
       else if (src == TY_F32) emitByte(b, 0xa8); // i32.trunc_f32_s
@@ -363,6 +365,45 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
   }
 
   if (k == NK_UNARY) {
+    if (node.op == 999) {
+      emitExpr(st, node.left);
+      emitByte(b, 0x22); emitU32(b, st.scratchLocal); // local.tee scratch
+      emitByte(b, 0x2d); emitByte(b, 0x00); emitByte(b, 0x00); // i32.load8_u offset=0 (ok/hasVal)
+      emitByte(b, 0x45); // i32.eqz
+      emitByte(b, 0x04); emitByte(b, 0x40); // if void
+      if (node.intVal == 1) {
+        let rSize = ((node.intVal64 >> 32) & 65535) as i32;
+        let srcErrOff = ((node.intVal64 >> 16) & 65535) as i32;
+        let dstErrOff = (node.intVal64 & 65535) as i32;
+        emitByte(b, 0x23); emitU32(b, st.bumpGlobalIdx);
+        emitByte(b, 0x41); emitI32(b, 0);
+        emitByte(b, 0x3a); emitByte(b, 0x00); emitByte(b, 0x00); // i32.store8 offset=0 (ok=0)
+        if (srcErrOff != 65535 && dstErrOff != 65535) {
+          emitByte(b, 0x23); emitU32(b, st.bumpGlobalIdx);
+          emitByte(b, 0x20); emitU32(b, st.scratchLocal);
+          emitByte(b, 0x28); emitByte(b, 0x02); emitU32(b, srcErrOff);
+          emitByte(b, 0x36); emitByte(b, 0x02); emitU32(b, dstErrOff);
+        }
+        emitByte(b, 0x23); emitU32(b, st.bumpGlobalIdx); // retPtr
+        emitByte(b, 0x23); emitU32(b, st.bumpGlobalIdx);
+        emitByte(b, 0x41); emitI32(b, rSize);
+        emitByte(b, 0x6a);
+        emitByte(b, 0x24); emitU32(b, st.bumpGlobalIdx);
+      } else {
+        emitByte(b, 0x20); emitU32(b, st.scratchLocal); // local.get scratch
+      }
+      emitByte(b, 0x0f); // return
+      emitByte(b, 0x0b); // end
+      emitByte(b, 0x20); emitU32(b, st.scratchLocal); // local.get scratch
+      let rty = node.resolvedType;
+      let off = node.resolvedIdx;
+      if (rty == TY_F64) { emitByte(b, 0x2b); emitByte(b, 0x03); emitU32(b, off); }
+      else if (rty == TY_F32) { emitByte(b, 0x2a); emitByte(b, 0x02); emitU32(b, off); }
+      else if (rty == TY_I64 || rty == TY_U64) { emitByte(b, 0x29); emitByte(b, 0x03); emitU32(b, off); }
+      else if (rty == TY_U8 || rty == TY_BOOL) { emitByte(b, 0x2d); emitByte(b, 0x00); emitU32(b, off); }
+      else { emitByte(b, 0x28); emitByte(b, 0x02); emitU32(b, off); }
+      return;
+    }
     if (node.op == TK_MINUS) {
       if (node.resolvedType == TY_F64) {
         emitExpr(st, node.left);
@@ -449,7 +490,7 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       else if (lt == TY_U64) emitByte(b, 0xb5);
       else if (lt != TY_F32) emitByte(b, 0xb2);
     } else if ((node.intVal == TY_I64 || node.intVal == TY_U64) && lt != TY_I64 && lt != TY_U64) {
-      emitByte(b, (node.intVal == TY_U64 || lt == TY_U32) ? 0xad : 0xac); // i64.extend_i32_{u,s}
+      emitByte(b, 0xad if (node.intVal == TY_U64 || lt == TY_U32) else 0xac); // i64.extend_i32_{u,s}
     }
     emitExpr(st, node.right);
     let rt = changetype<AstNode>(node.right).resolvedType;
@@ -464,7 +505,7 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       else if (rt == TY_U64) emitByte(b, 0xb5);
       else if (rt != TY_F32) emitByte(b, 0xb2);
     } else if ((node.intVal == TY_I64 || node.intVal == TY_U64) && rt != TY_I64 && rt != TY_U64) {
-      emitByte(b, (node.intVal == TY_U64 || rt == TY_U32) ? 0xad : 0xac); // i64.extend_i32_{u,s}
+      emitByte(b, 0xad if (node.intVal == TY_U64 || rt == TY_U32) else 0xac); // i64.extend_i32_{u,s}
     }
 
     if (node.intVal == TY_F64) {
@@ -498,19 +539,19 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       if (op == TK_PLUS) emitByte(b, 0x7c);
       else if (op == TK_MINUS) emitByte(b, 0x7d);
       else if (op == TK_STAR) emitByte(b, 0x7e);
-      else if (op == TK_SLASH) emitByte(b, isU64Op ? 0x80 : 0x7f);
-      else if (op == TK_PERCENT) emitByte(b, isU64Op ? 0x82 : 0x81);
+      else if (op == TK_SLASH) emitByte(b, 0x80 if isU64Op else 0x7f);
+      else if (op == TK_PERCENT) emitByte(b, 0x82 if isU64Op else 0x81);
       else if (op == TK_AMP) emitByte(b, 0x83);
       else if (op == TK_PIPE) emitByte(b, 0x84);
       else if (op == TK_CARET) emitByte(b, 0x85);
       else if (op == TK_SHL) emitByte(b, 0x86);
-      else if (op == TK_SHR) emitByte(b, isU64Op ? 0x88 : 0x87);
+      else if (op == TK_SHR) emitByte(b, 0x88 if isU64Op else 0x87);
       else if (op == TK_EQEQ) emitByte(b, 0x51);
       else if (op == TK_NEQ) emitByte(b, 0x52);
-      else if (op == TK_LT) emitByte(b, isU64Op ? 0x54 : 0x53);
-      else if (op == TK_GT) emitByte(b, isU64Op ? 0x56 : 0x55);
-      else if (op == TK_LTE) emitByte(b, isU64Op ? 0x58 : 0x57);
-      else if (op == TK_GTE) emitByte(b, isU64Op ? 0x5a : 0x59);
+      else if (op == TK_LT) emitByte(b, 0x54 if isU64Op else 0x53);
+      else if (op == TK_GT) emitByte(b, 0x56 if isU64Op else 0x55);
+      else if (op == TK_LTE) emitByte(b, 0x58 if isU64Op else 0x57);
+      else if (op == TK_GTE) emitByte(b, 0x5a if isU64Op else 0x59);
       return;
     }
 
@@ -528,22 +569,32 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     if (op == TK_PLUS) emitByte(b, 0x6a);
     else if (op == TK_MINUS) emitByte(b, 0x6b);
     else if (op == TK_STAR) emitByte(b, 0x6c);
-    else if (op == TK_SLASH) emitByte(b, isU32Op ? 0x6e : 0x6d);
-    else if (op == TK_PERCENT) emitByte(b, isU32Op ? 0x70 : 0x6f);
+    else if (op == TK_SLASH) emitByte(b, 0x6e if isU32Op else 0x6d);
+    else if (op == TK_PERCENT) emitByte(b, 0x70 if isU32Op else 0x6f);
     else if (op == TK_AMP) emitByte(b, 0x71);
     else if (op == TK_PIPE) emitByte(b, 0x72);
     else if (op == TK_CARET) emitByte(b, 0x73);
     else if (op == TK_SHL) emitByte(b, 0x74);
-    else if (op == TK_SHR) emitByte(b, (isU32Op || node.resolvedType == TY_U32 || node.resolvedType == TY_USIZE) ? 0x76 : 0x75);
+    else if (op == TK_SHR) emitByte(b, 0x76 if (isU32Op || node.resolvedType == TY_U32 || node.resolvedType == TY_USIZE) else 0x75);
     else if (op == TK_EQEQ) emitByte(b, 0x46);
     else if (op == TK_NEQ) emitByte(b, 0x47);
-    else if (op == TK_LT) emitByte(b, isU32Op ? 0x49 : 0x48);
-    else if (op == TK_GT) emitByte(b, isU32Op ? 0x4b : 0x4a);
-    else if (op == TK_LTE) emitByte(b, isU32Op ? 0x4d : 0x4c);
-    else if (op == TK_GTE) emitByte(b, isU32Op ? 0x4f : 0x4e);
+    else if (op == TK_LT) emitByte(b, 0x49 if isU32Op else 0x48);
+    else if (op == TK_GT) emitByte(b, 0x4b if isU32Op else 0x4a);
+    else if (op == TK_LTE) emitByte(b, 0x4d if isU32Op else 0x4c);
+    else if (op == TK_GTE) emitByte(b, 0x4f if isU32Op else 0x4e);
     return;
   }
 
+  if (k == NK_BLOCK) {
+    let c = node.firstChild;
+    while (c != 0) {
+      let nxt = changetype<AstNode>(c).next;
+      if (nxt == 0) emitExpr(st, c);
+      else emitStmt(st, c);
+      c = nxt;
+    }
+    return;
+  }
   if (k == NK_TERNARY) {
     emitExpr(st, node.left);
     emitByte(b, 0x04); emitByte(b, wasmValType(node.resolvedType));
@@ -585,16 +636,16 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
         emitExpr(st, node.left);
         emitExpr(st, node.right);
         if (lhs.resolvedType == TY_F64) {
-          emitByte(b, node.op == TK_PLUSEQ ? 0xa0 : 0xa1);
+          emitByte(b, 0xa0 if node.op == TK_PLUSEQ else 0xa1);
         } else if (lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) {
-          emitByte(b, node.op == TK_PLUSEQ ? 0x7c : 0x7d);
+          emitByte(b, 0x7c if node.op == TK_PLUSEQ else 0x7d);
         } else {
-          emitByte(b, node.op == TK_PLUSEQ ? 0x6a : 0x6b);
+          emitByte(b, 0x6a if node.op == TK_PLUSEQ else 0x6b);
         }
       } else {
         emitExpr(st, node.right);
         let rTy = changetype<AstNode>(node.right).resolvedType;
-        if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) emitByte(b, (lhs.resolvedType == TY_U64 || rTy == TY_U32) ? 0xad : 0xac);
+        if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) emitByte(b, 0xad if (lhs.resolvedType == TY_U64 || rTy == TY_U32) else 0xac);
       }
       if (lhs.resolvedIdx >= 0) {
         emitByte(b, 0x22); // local.tee
@@ -612,16 +663,16 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
         emitExpr(st, node.left);
         emitExpr(st, node.right);
         if (lhs.resolvedType == TY_F64) {
-          emitByte(b, node.op == TK_PLUSEQ ? 0xa0 : 0xa1);
+          emitByte(b, 0xa0 if node.op == TK_PLUSEQ else 0xa1);
         } else if (lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) {
-          emitByte(b, node.op == TK_PLUSEQ ? 0x7c : 0x7d);
+          emitByte(b, 0x7c if node.op == TK_PLUSEQ else 0x7d);
         } else {
-          emitByte(b, node.op == TK_PLUSEQ ? 0x6a : 0x6b);
+          emitByte(b, 0x6a if node.op == TK_PLUSEQ else 0x6b);
         }
       } else {
         emitExpr(st, node.right);
         let rTy = changetype<AstNode>(node.right).resolvedType;
-        if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) emitByte(b, (lhs.resolvedType == TY_U64 || rTy == TY_U32) ? 0xad : 0xac);
+        if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) emitByte(b, 0xad if (lhs.resolvedType == TY_U64 || rTy == TY_U32) else 0xac);
       }
       if (lhs.resolvedType == TY_U8) {
         emitByte(b, 0x3a); // i32.store8
@@ -644,7 +695,7 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       emitByte(b, 0x41);
       emitI32(b, 0);
     } else if (lhs.kind == NK_INDEX) {
-      let elemSize = lhs.resolvedIdx > 0 ? lhs.resolvedIdx : 4;
+      let elemSize = lhs.resolvedIdx if lhs.resolvedIdx > 0 else 4;
       emitExpr(st, lhs.left);
       emitExpr(st, lhs.right);
       if (elemSize > 1) {
@@ -658,22 +709,22 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
         let rTy = changetype<AstNode>(node.right).resolvedType;
         if (lhs.resolvedType == TY_I64 && rTy != TY_I64) emitByte(b, 0xac);
         else if (lhs.resolvedType == TY_F32 && rTy == TY_F64) emitByte(b, 0xb6);
-        else if (lhs.resolvedType == TY_F64 && rTy != TY_F64) emitByte(b, rTy == TY_F32 ? 0xbb : 0xb7);
+        else if (lhs.resolvedType == TY_F64 && rTy != TY_F64) emitByte(b, 0xbb if rTy == TY_F32 else 0xb7);
         if (lhs.resolvedType == TY_F64) {
-          emitByte(b, node.op == TK_PLUSEQ ? 0xa0 : 0xa1);
+          emitByte(b, 0xa0 if node.op == TK_PLUSEQ else 0xa1);
         } else if (lhs.resolvedType == TY_F32) {
-          emitByte(b, node.op == TK_PLUSEQ ? 0x92 : 0x93);
+          emitByte(b, 0x92 if node.op == TK_PLUSEQ else 0x93);
         } else if (lhs.resolvedType == TY_I64) {
-          emitByte(b, node.op == TK_PLUSEQ ? 0x7c : 0x7d);
+          emitByte(b, 0x7c if node.op == TK_PLUSEQ else 0x7d);
         } else {
-          emitByte(b, node.op == TK_PLUSEQ ? 0x6a : 0x6b);
+          emitByte(b, 0x6a if node.op == TK_PLUSEQ else 0x6b);
         }
       } else {
         emitExpr(st, node.right);
         let rTy = changetype<AstNode>(node.right).resolvedType;
-        if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) emitByte(b, (lhs.resolvedType == TY_U64 || rTy == TY_U32) ? 0xad : 0xac);
+        if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) emitByte(b, 0xad if (lhs.resolvedType == TY_U64 || rTy == TY_U32) else 0xac);
         else if (lhs.resolvedType == TY_F32 && rTy == TY_F64) emitByte(b, 0xb6);
-        else if (lhs.resolvedType == TY_F64 && rTy != TY_F64) emitByte(b, rTy == TY_F32 ? 0xbb : 0xb7);
+        else if (lhs.resolvedType == TY_F64 && rTy != TY_F64) emitByte(b, 0xbb if rTy == TY_F32 else 0xb7);
       }
       if (lhs.resolvedType == TY_U8) { emitByte(b, 0x3a); emitU32(b, 0); emitU32(b, 0); }
       else if (lhs.resolvedType == TY_F64) { emitByte(b, 0x39); emitU32(b, 3); emitU32(b, 0); }
@@ -686,9 +737,9 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       emitExpr(st, lhs.left);
       emitExpr(st, node.right);
       let rTy = changetype<AstNode>(node.right).resolvedType;
-      if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) emitByte(b, (lhs.resolvedType == TY_U64 || rTy == TY_U32) ? 0xad : 0xac);
+      if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) emitByte(b, 0xad if (lhs.resolvedType == TY_U64 || rTy == TY_U32) else 0xac);
       else if (lhs.resolvedType == TY_F32 && rTy == TY_F64) emitByte(b, 0xb6);
-      else if (lhs.resolvedType == TY_F64 && rTy != TY_F64) emitByte(b, rTy == TY_F32 ? 0xbb : 0xb7);
+      else if (lhs.resolvedType == TY_F64 && rTy != TY_F64) emitByte(b, 0xbb if rTy == TY_F32 else 0xb7);
       if (lhs.resolvedType == TY_U8) { emitByte(b, 0x3a); emitU32(b, 0); emitU32(b, 0); }
       else if (lhs.resolvedType == TY_F64) { emitByte(b, 0x39); emitU32(b, 3); emitU32(b, 0); }
       else if (lhs.resolvedType == TY_F32) { emitByte(b, 0x38); emitU32(b, 2); emitU32(b, 0); }
@@ -724,7 +775,7 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       let arg1 = changetype<AstNode>(arg0).next;
       emitExpr(st, arg0);
       emitExpr(st, arg1);
-      let storeTy = node.extra != 0 ? changetype<AstNode>(node.extra).resolvedType : 1;
+      let storeTy = changetype<AstNode>(node.extra).resolvedType if node.extra != 0 else 1;
       if (storeTy == TY_U8) {
         emitByte(b, 0x3a); emitU32(b, 0); emitU32(b, 0);
       } else if (storeTy == TY_F64) {
@@ -753,8 +804,8 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     if (node.resolvedIdx == -30) {
       // memory.copy(dst, src, len) -> 0xfc 0x0a 0x00 0x00
       let a0 = node.firstChild;
-      let a1 = a0 != 0 ? changetype<AstNode>(a0).next : 0;
-      let a2 = a1 != 0 ? changetype<AstNode>(a1).next : 0;
+      let a1 = changetype<AstNode>(a0).next if a0 != 0 else 0;
+      let a2 = changetype<AstNode>(a1).next if a1 != 0 else 0;
       emitExpr(st, a0);
       emitExpr(st, a1);
       emitExpr(st, a2);
@@ -767,8 +818,8 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     if (node.resolvedIdx == -31) {
       // memory.fill(dst, val, len) -> 0xfc 0x0b 0x00
       let a0 = node.firstChild;
-      let a1 = a0 != 0 ? changetype<AstNode>(a0).next : 0;
-      let a2 = a1 != 0 ? changetype<AstNode>(a1).next : 0;
+      let a1 = changetype<AstNode>(a0).next if a0 != 0 else 0;
+      let a2 = changetype<AstNode>(a1).next if a1 != 0 else 0;
       emitExpr(st, a0);
       emitExpr(st, a1);
       emitExpr(st, a2);
@@ -780,7 +831,7 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     if (node.resolvedIdx == -20) {
       // atomicLoad<T>(ptr, order)
       let arg0 = node.firstChild;
-      let arg1 = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
+      let arg1 = changetype<AstNode>(arg0).next if arg0 != 0 else 0;
       let elemTy = atomicElemTypeS0(node, arg0, 0);
       emitExpr(st, arg0);
       if (arg1 != 0 && changetype<AstNode>(arg1).kind != NK_INT) {
@@ -798,8 +849,8 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     if (node.resolvedIdx == -21) {
       // atomicStore<T>(ptr, val, order)
       let arg0 = node.firstChild;
-      let arg1 = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2 = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      let arg1 = changetype<AstNode>(arg0).next if arg0 != 0 else 0;
+      let arg2 = changetype<AstNode>(arg1).next if arg1 != 0 else 0;
       let elemTy = atomicElemTypeS0(node, arg0, arg1);
       emitExpr(st, arg0);
       emitExpr(st, arg1);
@@ -818,9 +869,9 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     if (node.resolvedIdx == -22) {
       // atomicCas<T>(ptr, expected, desired, order)
       let arg0 = node.firstChild;
-      let arg1 = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2 = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
-      let arg3 = arg2 != 0 ? changetype<AstNode>(arg2).next : 0;
+      let arg1 = changetype<AstNode>(arg0).next if arg0 != 0 else 0;
+      let arg2 = changetype<AstNode>(arg1).next if arg1 != 0 else 0;
+      let arg3 = changetype<AstNode>(arg2).next if arg2 != 0 else 0;
       let elemTy = atomicElemTypeS0(node, arg0, arg1);
       emitExpr(st, arg0);
       emitExpr(st, arg1);
@@ -840,8 +891,8 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     if (node.resolvedIdx == -23) {
       // atomicAdd<T>(ptr, delta, order)
       let arg0 = node.firstChild;
-      let arg1 = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2 = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      let arg1 = changetype<AstNode>(arg0).next if arg0 != 0 else 0;
+      let arg2 = changetype<AstNode>(arg1).next if arg1 != 0 else 0;
       let elemTy = atomicElemTypeS0(node, arg0, arg1);
       emitExpr(st, arg0);
       emitExpr(st, arg1);
@@ -871,8 +922,8 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     if (node.resolvedIdx == -25) {
       // atomicWait32(ptr, expected, timeoutNs) -> memory.atomic.wait32 (0xfe 0x01)
       let arg0 = node.firstChild;
-      let arg1 = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2 = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      let arg1 = changetype<AstNode>(arg0).next if arg0 != 0 else 0;
+      let arg2 = changetype<AstNode>(arg1).next if arg1 != 0 else 0;
       emitExpr(st, arg0);
       emitExpr(st, arg1);
       if (arg2 != 0 && changetype<AstNode>(arg2).resolvedType != TY_I64) {
@@ -890,7 +941,7 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     if (node.resolvedIdx == -26) {
       // atomicNotify(ptr, count) -> memory.atomic.notify (0xfe 0x00)
       let arg0 = node.firstChild;
-      let arg1 = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
+      let arg1 = changetype<AstNode>(arg0).next if arg0 != 0 else 0;
       emitExpr(st, arg0);
       if (arg1 != 0) emitExpr(st, arg1);
       else { emitByte(b, 0x41); emitI32(b, -1); }
@@ -905,8 +956,8 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     if (node.resolvedIdx == -28) {
       // threadSpawn(workerFn, stackTop, argPtr)
       let a0 = node.firstChild;
-      let a1 = a0 != 0 ? changetype<AstNode>(a0).next : 0;
-      let a2 = a1 != 0 ? changetype<AstNode>(a1).next : 0;
+      let a1 = changetype<AstNode>(a0).next if a0 != 0 else 0;
+      let a2 = changetype<AstNode>(a1).next if a1 != 0 else 0;
       if (st.spawnFnIdx >= 0 && a0 != 0) {
         let a0Node = changetype<AstNode>(a0);
         if (a0Node.kind == NK_IDENT) {
@@ -937,8 +988,8 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     if (node.resolvedIdx == -52) {
       // atomicWait64(ptr, expected, timeoutNs) -> memory.atomic.wait64 (0xfe 0x02)
       let arg0 = node.firstChild;
-      let arg1 = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2 = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      let arg1 = changetype<AstNode>(arg0).next if arg0 != 0 else 0;
+      let arg2 = changetype<AstNode>(arg1).next if arg1 != 0 else 0;
       emitExpr(st, arg0);
       emitExpr(st, arg1);
       if (arg2 != 0 && changetype<AstNode>(arg2).resolvedType != TY_I64) {
@@ -974,7 +1025,7 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     if (node.resolvedIdx == -55) {
       // callIndirect1(fnPtr, arg0) -> (i32) -> i32
       let a0 = node.firstChild;
-      let a1 = a0 != 0 ? changetype<AstNode>(a0).next : 0;
+      let a1 = changetype<AstNode>(a0).next if a0 != 0 else 0;
       if (a1 != 0) emitExpr(st, a1);
       else { emitByte(b, 0x41); emitI32(b, 0); }
       if (a0 != 0) emitExpr(st, a0);
@@ -985,9 +1036,9 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     if (node.resolvedIdx == -56) {
       // callIndirectRange(fnPtr, lo, hi, ctx) -> (i32, i32, i32) -> i32
       let a0 = node.firstChild;
-      let a1 = a0 != 0 ? changetype<AstNode>(a0).next : 0;
-      let a2 = a1 != 0 ? changetype<AstNode>(a1).next : 0;
-      let a3 = a2 != 0 ? changetype<AstNode>(a2).next : 0;
+      let a1 = changetype<AstNode>(a0).next if a0 != 0 else 0;
+      let a2 = changetype<AstNode>(a1).next if a1 != 0 else 0;
+      let a3 = changetype<AstNode>(a2).next if a2 != 0 else 0;
       if (a1 != 0) emitExpr(st, a1);
       else { emitByte(b, 0x41); emitI32(b, 0); }
       if (a2 != 0) emitExpr(st, a2);
@@ -1002,8 +1053,8 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     if (node.resolvedIdx <= -45 && node.resolvedIdx >= -49 && node.firstChild != 0) {
       // atomicExchange (-45), atomicAnd (-46), atomicOr (-47), atomicXor (-48), atomicSub (-49)
       let arg0 = node.firstChild;
-      let arg1 = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2 = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      let arg1 = changetype<AstNode>(arg0).next if arg0 != 0 else 0;
+      let arg2 = changetype<AstNode>(arg1).next if arg1 != 0 else 0;
       let elemTy = atomicElemTypeS0(node, arg0, arg1);
       emitExpr(st, arg0);
       emitExpr(st, arg1);
@@ -1028,12 +1079,12 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     if ((node.resolvedIdx == -50 || node.resolvedIdx == -51) && node.firstChild != 0) {
       // atomicMin (-50) / atomicMax (-51) via lock-free atomic CAS loop
       let arg0 = node.firstChild;
-      let arg1 = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2 = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      let arg1 = changetype<AstNode>(arg0).next if arg0 != 0 else 0;
+      let arg2 = changetype<AstNode>(arg1).next if arg1 != 0 else 0;
       let elemTy = atomicElemTypeS0(node, arg0, arg1);
       let is64: bool = elemTy == TY_I64;
       let isMax: bool = node.resolvedIdx == -51;
-      let ptrLoc: i32 = st.hasExplicitRmwLocals != 0 ? st.rmwPtrLocal : (st.scratchLocal + 2);
+      let ptrLoc: i32 = st.rmwPtrLocal if st.hasExplicitRmwLocals != 0 else (st.scratchLocal + 2);
       emitExpr(st, arg0);
       emitExpr(st, arg1);
       if (arg2 != 0 && changetype<AstNode>(arg2).kind != NK_INT) {
@@ -1041,7 +1092,7 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
         emitByte(b, 0x1a); // drop
       }
       if (is64) {
-        let base64: i32 = st.hasExplicitRmwLocals != 0 ? st.rmw64BaseLocal : (st.scratchLocal + 6);
+        let base64: i32 = st.rmw64BaseLocal if st.hasExplicitRmwLocals != 0 else (st.scratchLocal + 6);
         let val64Loc: i32 = base64;
         let old64Loc: i32 = base64 + 1;
         let des64Loc: i32 = base64 + 2;
@@ -1055,7 +1106,7 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
         emitByte(b, 0x20); emitU32(b, old64Loc);
         emitByte(b, 0x20); emitU32(b, val64Loc);
         emitByte(b, 0x20); emitU32(b, old64Loc);
-        emitByte(b, isMax ? 0x55 : 0x53); // i64.gt_s / i64.lt_s
+        emitByte(b, 0x55 if isMax else 0x53); // i64.gt_s / i64.lt_s
         emitByte(b, 0x1b); // select
         emitByte(b, 0x21); emitU32(b, des64Loc);
         emitByte(b, 0x20); emitU32(b, ptrLoc);
@@ -1073,11 +1124,11 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
         emitByte(b, 0x0b); // end loop
         emitByte(b, 0x20); emitU32(b, des64Loc);
       } else {
-        let base32: i32 = st.hasExplicitRmwLocals != 0 ? st.rmw32BaseLocal : (st.scratchLocal + 3);
+        let base32: i32 = st.rmw32BaseLocal if st.hasExplicitRmwLocals != 0 else (st.scratchLocal + 3);
         let val32Loc: i32 = base32;
         let old32Loc: i32 = base32 + 1;
         let des32Loc: i32 = base32 + 2;
-        let cmpOp: i32 = elemTy == TY_U32 ? (isMax ? 0x4b : 0x49) : (isMax ? 0x4a : 0x48);
+        let cmpOp: i32 = ( 0x4b if isMax else 0x49) if elemTy == TY_U32 else ( 0x4a if isMax else 0x48);
         emitByte(b, 0x21); emitU32(b, val32Loc);
         emitByte(b, 0x21); emitU32(b, ptrLoc);
         emitByte(b, 0x20); emitU32(b, ptrLoc);
@@ -1162,10 +1213,10 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
     if (node.resolvedIdx == -61) {
       // volatileStore<T>(ptr, val)
       let arg0 = node.firstChild;
-      let arg1 = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
+      let arg1 = changetype<AstNode>(arg0).next if arg0 != 0 else 0;
       emitExpr(st, arg0);
       emitExpr(st, arg1);
-      let storeTy = node.extra != 0 ? changetype<AstNode>(node.extra).resolvedType : TY_I32;
+      let storeTy = changetype<AstNode>(node.extra).resolvedType if node.extra != 0 else TY_I32;
       if (node.extra == 0 && arg0 != 0) {
         let pTy = changetype<AstNode>(arg0).resolvedType;
         if (isPtrType(pTy)) storeTy = ptrElemType(pTy);
@@ -1274,7 +1325,7 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
   }
 
   if (k == NK_INDEX) {
-    let elemSize = node.resolvedIdx > 0 ? node.resolvedIdx : 4;
+    let elemSize = node.resolvedIdx if node.resolvedIdx > 0 else 4;
     emitExpr(st, node.left);
     emitExpr(st, node.right);
     if (elemSize > 1) {
@@ -1291,7 +1342,7 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
   }
 
   if (k == NK_RECORD_LIT || k == NK_ARRAY_LIT) {
-    let size = node.resolvedIdx > 0 ? node.resolvedIdx : (k == NK_RECORD_LIT ? 8 : 4);
+    let size = node.resolvedIdx if node.resolvedIdx > 0 else ( 8 if k == NK_RECORD_LIT else 4);
     let b2 = st.out;
     // Grow memory if __bump + size > (memory.size() << 16)
     emitByte(b2, 0x23); emitU32(b2, st.bumpGlobalIdx);
@@ -1322,10 +1373,12 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
           emitExpr(st, prop.right);
           let rTy = changetype<AstNode>(prop.right).resolvedType;
           if ((prop.resolvedType == TY_I64 || prop.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) {
-            emitByte(b2, (prop.resolvedType == TY_U64 || rTy == TY_U32) ? 0xad : 0xac);
+            emitByte(b2, 0xad if (prop.resolvedType == TY_U64 || rTy == TY_U32) else 0xac);
           }
           if (prop.resolvedType == TY_U8) {
             emitByte(b2, 0x3a); emitU32(b2, 0);
+          } else if (prop.resolvedType == TY_F32) {
+            emitByte(b2, 0x38); emitU32(b2, 2);
           } else if (prop.resolvedType == TY_F64) {
             emitByte(b2, 0x39); emitU32(b2, 3);
           } else if (prop.resolvedType == TY_I64 || prop.resolvedType == TY_U64) {
@@ -1347,6 +1400,9 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
         if (elem.resolvedType == TY_F64) {
           emitByte(b2, 0x39); emitU32(b2, 3); emitU32(b2, off);
           off += 8;
+        } else if (elem.resolvedType == TY_F32) {
+          emitByte(b2, 0x38); emitU32(b2, 2); emitU32(b2, off);
+          off += 4;
         } else {
           emitByte(b2, 0x36); emitU32(b2, 2); emitU32(b2, off);
           off += 4;
@@ -1379,7 +1435,7 @@ export function emitStmt(st: EmitState, stmtPtr: usize): void {
       emitExpr(st, node.right);
       let rTy = changetype<AstNode>(node.right).resolvedType;
       if ((node.resolvedType == TY_I64 || node.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) {
-        emitByte(b, (node.resolvedType == TY_U64 || rTy == TY_U32) ? 0xad : 0xac);
+        emitByte(b, 0xad if (node.resolvedType == TY_U64 || rTy == TY_U32) else 0xac);
       }
       emitByte(b, 0x21); // local.set
       emitU32(b, node.resolvedIdx);
@@ -1663,7 +1719,7 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
   emitByte(outPtr, 0x01); emitByte(outPtr, 0x00); emitByte(outPtr, 0x00); emitByte(outPtr, 0x00);
 
   let concFlags = scanWasmConcFlags(progPtr, 0);
-  let emitTable: i32 = (concFlags & 1) != 0 ? 1 : 0;
+  let emitTable: i32 = 1 if (concFlags & 1) != 0 else 0;
 
   // Count functions, imports, globals, exports
   let totalFns = 0;
@@ -1688,7 +1744,7 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
 
   // 1. Type section (imports first, then defined, then indirect types)
   let typeSec = newBuf(1024);
-  emitU32(typeSec, totalFns + (emitTable != 0 ? 2 : 0));
+  emitU32(typeSec, totalFns + ( 2 if emitTable != 0 else 0));
   cur = prog.firstChild;
   while (cur != 0) {
     let d = changetype<AstNode>(cur);
@@ -1716,8 +1772,8 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
       let d = changetype<AstNode>(cur);
       if (d.kind == NK_FN && (d.op & 2) != 0) {
         emitName(impSec, envPtr, 3);
-        let nPtr = d.extLen > 0 ? d.extPtr : d.namePtr;
-        let nLen = d.extLen > 0 ? d.extLen : d.nameLen;
+        let nPtr = d.extPtr if d.extLen > 0 else d.namePtr;
+        let nLen = d.extLen if d.extLen > 0 else d.nameLen;
         emitName(impSec, nPtr, nLen);
         emitByte(impSec, 0x00); // func
         emitU32(impSec, d.resolvedIdx);
@@ -1884,9 +1940,9 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
         let needRmw32: bool = (scFlags & 4) != 0;
         let needRmw64: bool = (scFlags & 8) != 0;
         let needRmwPtr: bool = needRmw32 || needRmw64;
-        let i32ScratchCnt: i32 = (needLit ? 1 : 0) + (needPc ? 1 : 0) + (needRmwPtr ? 1 : 0) + (needRmw32 ? 3 : 0);
-        let i64ScratchCnt: i32 = needRmw64 ? 3 : 0;
-        let localGroups: i32 = extraLocals + (i32ScratchCnt > 0 ? 1 : 0) + (i64ScratchCnt > 0 ? 1 : 0);
+        let i32ScratchCnt: i32 = ( 1 if needLit else 0) + ( 1 if needPc else 0) + ( 1 if needRmwPtr else 0) + ( 3 if needRmw32 else 0);
+        let i64ScratchCnt: i32 = 3 if needRmw64 else 0;
+        let localGroups: i32 = extraLocals + ( 1 if i32ScratchCnt > 0 else 0) + ( 1 if i64ScratchCnt > 0 else 0);
         emitU32(bodyBuf, localGroups);
         if (extraLocals > 0 && d.extPtr != 0) {
           let li = paramCount;
@@ -1923,8 +1979,8 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
         st.threadShift = 0;
         st.spawnFnIdx = -1;
         st.tidFnIdx = -1;
-        st.typeCall1Idx = emitTable != 0 ? totalFns : -1;
-        st.typeCallRangeIdx = emitTable != 0 ? totalFns + 1 : -1;
+        st.typeCall1Idx = totalFns if emitTable != 0 else -1;
+        st.typeCallRangeIdx = totalFns + 1 if emitTable != 0 else -1;
         emitStmt(st, d.right);
         // Implicit fallback return
         if (d.resolvedType == TY_F64) {

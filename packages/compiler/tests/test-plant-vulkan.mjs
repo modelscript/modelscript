@@ -246,9 +246,9 @@ try {
 
   // 4. Compile shaders to SPIR-V and render PBR & X-Ray frames with live ./dist/vk-gfx-ms
   console.log("4. Compiling PBR & X-Ray SPIR-V shaders and rendering on live Vulkan (./dist/vk-gfx-ms)...");
-  run("node", ["host/ms.mjs", "std/gfx/shaders/common_vert.ms", "--target=spirv", "-o", "dist/tmp_plant_vert.spv"]);
-  run("node", ["host/ms.mjs", "std/gfx/shaders/pbr_frag.ms", "--target=spirv", "-o", "dist/tmp_plant_pbr_frag.spv"]);
-  run("node", ["host/ms.mjs", "std/gfx/shaders/xray_frag.ms", "--target=spirv", "-o", "dist/tmp_plant_xray_frag.spv"]);
+  run("node", ["host/ms.mjs", "std/platform/gfx/shaders/common_vert.ms", "--target=spirv", "-o", "dist/tmp_plant_vert.spv"]);
+  run("node", ["host/ms.mjs", "std/platform/gfx/shaders/pbr_frag.ms", "--target=spirv", "-o", "dist/tmp_plant_pbr_frag.spv"]);
+  run("node", ["host/ms.mjs", "std/platform/gfx/shaders/xray_frag.ms", "--target=spirv", "-o", "dist/tmp_plant_xray_frag.spv"]);
 
   if (spawnSync("which", ["spirv-val"], { encoding: "utf8" }).status === 0) {
     run("spirv-val", ["dist/tmp_plant_vert.spv"]);
@@ -314,8 +314,8 @@ try {
 
   // 5. Track P3-A: Dynamic LSP-Hydrated SceneIr & Multi-Shader Registration
   console.log("5. Verifying Track P3-A dynamic SceneIr hydration & multi-shader registration...");
-  run("node", ["host/ms.mjs", "std/gfx/shaders/water_frag.ms", "--target=spirv", "-o", "dist/tmp_plant_water_frag.spv"]);
-  run("node", ["host/ms.mjs", "std/gfx/shaders/particles_frag.ms", "--target=spirv", "-o", "dist/tmp_plant_particles_frag.spv"]);
+  run("node", ["host/ms.mjs", "std/platform/gfx/shaders/water_frag.ms", "--target=spirv", "-o", "dist/tmp_plant_water_frag.spv"]);
+  run("node", ["host/ms.mjs", "std/platform/gfx/shaders/particles_frag.ms", "--target=spirv", "-o", "dist/tmp_plant_particles_frag.spv"]);
 
   const vertSpv = fs.readFileSync(path.join(pkgDir, "dist/tmp_plant_vert.spv"));
   const pbrSpv = fs.readFileSync(path.join(pkgDir, "dist/tmp_plant_pbr_frag.spv"));

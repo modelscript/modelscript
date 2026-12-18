@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Track D Phase 1 Verification:
-// 1. Software backend (std/gfx/backend_soft.ms): GFX_CMD_SET_TEXTURE_SLOT, GFX_CMD_SET_VIEWPORT, GFX_CMD_SET_SHADER, gfxSoftReadPickId
+// 1. Software backend (std/platform/gfx/backend_soft.ms): GFX_CMD_SET_TEXTURE_SLOT, GFX_CMD_SET_VIEWPORT, GFX_CMD_SET_SHADER, gfxSoftReadPickId
 // 2. WebGPU bridge (host/wgpu-bridge.mjs): CMD_SET_VIEWPORT, CMD_SET_SHADER + SHD1 decoding, Canvas2D viewport & wgpu_read_pick_id
 // 3. Vulkan runner (host/vk-gfx.ms): --dynamic compile + GFX1+TEX1+SHD1 command buffer execution
 
@@ -109,7 +109,7 @@ const tmpFiles = [
 ];
 
 try {
-  console.log("1. Compiling & running std/gfx/backend_soft.ms Phase 1 test in WASM...");
+  console.log("1. Compiling & running std/platform/gfx/backend_soft.ms Phase 1 test in WASM...");
   run("node", [runWasm, "dist/msx.wasm", "tests/gfx-backends-phase1.ms", "-o", "dist/tmp_backends_phase1.wasm"]);
   const wasmBytes = fs.readFileSync(path.join(pkgDir, "dist/tmp_backends_phase1.wasm"));
   let mem = null;

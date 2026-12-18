@@ -16,7 +16,7 @@ import {
 let gReadBuf: usize = 0;
 let gReadCap: i32 = 0;
 
-fn readFileGrowable(pathPtr: usize, pathLen: i32): i32 {
+function readFileGrowable(pathPtr: usize, pathLen: i32): i32 {
   if (gReadCap <= 0) {
     gReadCap = 1048576; // 1 MB initial read buffer
     gReadBuf = alloc(gReadCap);
@@ -30,7 +30,7 @@ fn readFileGrowable(pathPtr: usize, pathLen: i32): i32 {
   }
 }
 
-fn endsWithMo(p: usize, len: i32): bool {
+function endsWithMo(p: usize, len: i32): bool {
   return (
     len > 3 &&
     (load<u8>(p + ((len - 3) as usize)) as i32) == 46 &&
@@ -39,12 +39,12 @@ fn endsWithMo(p: usize, len: i32): bool {
   );
 }
 
-fn fastBufAppend(bPtr: usize, srcPtr: usize, addLen: i32): void {
+function fastBufAppend(bPtr: usize, srcPtr: usize, addLen: i32): void {
   if (bPtr == 0 || srcPtr == 0 || addLen <= 0) return;
   let b: StdBuf = bPtr as StdBuf;
   let need: i32 = b.len + addLen;
   if (need > b.cap) {
-    let nc: i32 = b.cap > 0 ? b.cap * 2 : 64;
+    let nc: i32 = b.cap * 2 if b.cap > 0 else 64;
     while (nc < need) nc = nc * 2;
     let ndPtr: usize = stdAlloc(nc);
     if (b.len > 0) memory.copy(ndPtr, b.data as usize, b.len);
@@ -55,11 +55,11 @@ fn fastBufAppend(bPtr: usize, srcPtr: usize, addLen: i32): void {
   b.len = need;
 }
 
-fn fastBufByte(bPtr: usize, v: i32): void {
+function fastBufByte(bPtr: usize, v: i32): void {
   if (bPtr == 0) return;
   let b: StdBuf = bPtr as StdBuf;
   if (b.len + 1 > b.cap) {
-    let nc: i32 = b.cap > 0 ? b.cap * 2 : 64;
+    let nc: i32 = b.cap * 2 if b.cap > 0 else 64;
     let ndPtr: usize = stdAlloc(nc);
     if (b.len > 0) memory.copy(ndPtr, b.data as usize, b.len);
     b.data = ndPtr as ptr<u8>;
@@ -69,7 +69,7 @@ fn fastBufByte(bPtr: usize, v: i32): void {
   b.len += 1;
 }
 
-export fn appendFileIfReadable(dstBuf: usize, pathPtr: usize, pathLen: i32): i32 {
+export function appendFileIfReadable(dstBuf: usize, pathPtr: usize, pathLen: i32): i32 {
   let n: i32 = readFileGrowable(pathPtr, pathLen);
   if (n > 0) {
     fastBufAppend(dstBuf, gReadBuf, n);
@@ -79,7 +79,7 @@ export fn appendFileIfReadable(dstBuf: usize, pathPtr: usize, pathLen: i32): i32
   return 0;
 }
 
-export fn appendMoFilesInDir(dstBuf: usize, dirPtr: usize, dirLen: i32, limitFiles: i32): i32 {
+export function appendMoFilesInDir(dstBuf: usize, dirPtr: usize, dirLen: i32, limitFiles: i32): i32 {
   let mark: usize = scratchMark();
   let listCap: i32 = 131072;
   let listBuf: usize = scratchAlloc(listCap);
@@ -98,7 +98,7 @@ export fn appendMoFilesInDir(dstBuf: usize, dirPtr: usize, dirLen: i32, limitFil
       let m2: usize = scratchMark();
       let fp: usize = scratchAlloc(dirLen + 1 + eLen);
       memory.copy(fp, dirPtr, dirLen);
-      store<u8>(fp + (dirLen as usize), 47 as u8);
+      store<u8>(fp + (dirLen as usize), 47u8);
       memory.copy(fp + ((dirLen + 1) as usize), listBuf + (i as usize), eLen);
       if (appendFileIfReadable(dstBuf, fp, dirLen + 1 + eLen) > 0) loaded += 1;
       scratchReset(m2);
@@ -132,19 +132,19 @@ struct LoaderState {
   withinB: usize;
 }
 
-fn isIdentStart(ch: i32): bool {
+function isIdentStart(ch: i32): bool {
   return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch == 95;
 }
 
-fn isIdentChar(ch: i32): bool {
+function isIdentChar(ch: i32): bool {
   return isIdentStart(ch) || (ch >= 48 && ch <= 57);
 }
 
-fn isHwsOrNl(ch: i32): bool {
+function isHwsOrNl(ch: i32): bool {
   return ch == 32 || ch == 9 || ch == 10 || ch == 13;
 }
 
-fn pathExistsDir(dirPtr: usize, dirLen: i32): bool {
+function pathExistsDir(dirPtr: usize, dirLen: i32): bool {
   let mark: usize = scratchMark();
   let tmp: usize = scratchAlloc(256);
   let nb: i32 = host_list_dir(dirPtr, dirLen, tmp, 256);
@@ -152,16 +152,16 @@ fn pathExistsDir(dirPtr: usize, dirLen: i32): bool {
   return nb >= 0;
 }
 
-fn pathExistsDirCached(st: LoaderState, dirPtr: usize, dirLen: i32): bool {
+function pathExistsDirCached(st: LoaderState, dirPtr: usize, dirLen: i32): bool {
   let pid: i32 = stringInternerIntern(st.pathInterner, dirPtr, dirLen);
-  let c: i64 = hashMapU64Get(st.dirExistsMap, pid as u64, 0 as i64);
+  let c: i64 = hashMapU64Get(st.dirExistsMap, pid as u64, 0i64);
   if (c != 0) return c == 2;
   let ex: bool = pathExistsDir(dirPtr, dirLen);
-  hashMapU64Set(st.dirExistsMap, pid as u64, (ex ? 2 : 1) as i64);
+  hashMapU64Set(st.dirExistsMap, pid as u64, (2 if ex else 1) as i64);
   return ex;
 }
 
-fn isTopLevelPkgName(st: LoaderState, p: usize, len: i32): bool {
+function isTopLevelPkgName(st: LoaderState, p: usize, len: i32): bool {
   if (st.topPkgLen > 0 && sliceEq(p, len, st.topPkgPtr, st.topPkgLen)) return true;
   if (len == 8 && sliceEq(p, len, "Modelica" as usize, 8)) return true;
   if (len == 7 && sliceEq(p, len, "Complex" as usize, 7)) return true;
@@ -169,11 +169,11 @@ fn isTopLevelPkgName(st: LoaderState, p: usize, len: i32): bool {
   return false;
 }
 
-fn isUsersGuideSeg(p: usize, len: i32): bool {
+function isUsersGuideSeg(p: usize, len: i32): bool {
   return len == 10 && sliceEq(p, len, "UsersGuide" as usize, 10);
 }
 
-fn enqueueFqn(st: LoaderState, p: usize, len: i32): void {
+function enqueueFqn(st: LoaderState, p: usize, len: i32): void {
   if (len <= 0) return;
   while (len > 0 && ((load<u8>(p) as i32) == 46 || isHwsOrNl(load<u8>(p) as i32))) {
     p += 1;
@@ -185,8 +185,8 @@ fn enqueueFqn(st: LoaderState, p: usize, len: i32): void {
   if (len <= 0) return;
 
   let id: i32 = stringInternerIntern(st.fqnInterner, p, len);
-  if (hashMapU64Get(st.seenFqns, id as u64, 0 as i64) != 0) return;
-  hashMapU64Set(st.seenFqns, id as u64, 1 as i64);
+  if (hashMapU64Get(st.seenFqns, id as u64, 0i64) != 0) return;
+  hashMapU64Set(st.seenFqns, id as u64, 1i64);
 
   if (st.qTail >= st.qCap) {
     let nc: i32 = st.qCap * 2;
@@ -199,14 +199,14 @@ fn enqueueFqn(st: LoaderState, p: usize, len: i32): void {
   st.qTail += 1;
 }
 
-fn markFileSeen(st: LoaderState, pathPtr: usize, pathLen: i32): bool {
+function markFileSeen(st: LoaderState, pathPtr: usize, pathLen: i32): bool {
   let pid: i32 = stringInternerIntern(st.pathInterner, pathPtr, pathLen);
-  if (hashMapU64Get(st.seenFiles, pid as u64, 0 as i64) != 0) return false;
-  hashMapU64Set(st.seenFiles, pid as u64, 1 as i64);
+  if (hashMapU64Get(st.seenFiles, pid as u64, 0i64) != 0) return false;
+  hashMapU64Set(st.seenFiles, pid as u64, 1i64);
   return true;
 }
 
-fn sliceHasSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bool {
+function sliceHasSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bool {
   if (needleLen <= 0 || hayLen < needleLen) return false;
   let first: u8 = load<u8>(needlePtr);
   let lim: i32 = hayLen - needleLen;
@@ -218,7 +218,7 @@ fn sliceHasSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bo
   return false;
 }
 
-fn appendEnumerationStrippingDesc(
+function appendEnumerationStrippingDesc(
   dstBuf: usize,
   src: usize,
   copyFrom: i32,
@@ -281,7 +281,7 @@ fn appendEnumerationStrippingDesc(
   }
 }
 
-fn appendStrippingLargeAnnotations(dstBuf: usize, src: usize, n: i32): void {
+function appendStrippingLargeAnnotations(dstBuf: usize, src: usize, n: i32): void {
   let copyFrom: i32 = 0;
   let pos: i32 = 0;
   while (pos < n) {
@@ -306,7 +306,7 @@ fn appendStrippingLargeAnnotations(dstBuf: usize, src: usize, n: i32): void {
         qPos += 1;
         if (sc == 39) { closed = true; break; }
       }
-      pos = closed ? qPos : pos + 1;
+      pos = qPos if closed else pos + 1;
       continue;
     }
     if (ch == 47 && pos + 1 < n) {
@@ -365,7 +365,7 @@ fn appendStrippingLargeAnnotations(dstBuf: usize, src: usize, n: i32): void {
   if (n > copyFrom) fastBufAppend(dstBuf, src + (copyFrom as usize), n - copyFrom);
 }
 
-fn loadFileDedup(st: LoaderState, pathPtr: usize, pathLen: i32): bool {
+function loadFileDedup(st: LoaderState, pathPtr: usize, pathLen: i32): bool {
   if (!markFileSeen(st, pathPtr, pathLen)) return false;
   if (st.filesLoaded >= st.maxFiles || stdBufLen(st.comb) >= 33554432) return false;
   let n: i32 = readFileGrowable(pathPtr, pathLen);
@@ -379,22 +379,22 @@ fn loadFileDedup(st: LoaderState, pathPtr: usize, pathLen: i32): bool {
   return true;
 }
 
-fn internMemberFqn(st: LoaderState, pkgFqnPtr: usize, pkgFqnLen: i32, segPtr: usize, segLen: i32): void {
+function internMemberFqn(st: LoaderState, pkgFqnPtr: usize, pkgFqnLen: i32, segPtr: usize, segLen: i32): void {
   let mark: usize = scratchMark();
-  let sep: i32 = pkgFqnLen > 0 ? 1 : 0;
+  let sep: i32 = 1 if pkgFqnLen > 0 else 0;
   let totalLen: i32 = pkgFqnLen + sep + segLen;
   let buf: usize = scratchAlloc(totalLen);
   if (pkgFqnLen > 0) {
     memory.copy(buf, pkgFqnPtr, pkgFqnLen);
-    store<u8>(buf + (pkgFqnLen as usize), 46 as u8);
+    store<u8>(buf + (pkgFqnLen as usize), 46u8);
   }
   memory.copy(buf + ((pkgFqnLen + sep) as usize), segPtr, segLen);
   let mId: i32 = stringInternerIntern(st.fqnInterner, buf, totalLen);
-  hashMapU64Set(st.knownMembers, mId as u64, 1 as i64);
+  hashMapU64Set(st.knownMembers, mId as u64, 1i64);
   scratchReset(mark);
 }
 
-fn loadDirOrder(st: LoaderState, dirPtr: usize, dirLen: i32, pkgFqnPtr: usize, pkgFqnLen: i32): void {
+function loadDirOrder(st: LoaderState, dirPtr: usize, dirLen: i32, pkgFqnPtr: usize, pkgFqnLen: i32): void {
   let mark: usize = scratchMark();
   let ordPath: usize = scratchAlloc(dirLen + 14);
   memory.copy(ordPath, dirPtr, dirLen);
@@ -449,7 +449,7 @@ fn loadDirOrder(st: LoaderState, dirPtr: usize, dirLen: i32, pkgFqnPtr: usize, p
   scratchReset(mark);
 }
 
-fn loadDirMoFilesDedup(st: LoaderState, dirPtr: usize, dirLen: i32, limitFiles: i32): i32 {
+function loadDirMoFilesDedup(st: LoaderState, dirPtr: usize, dirLen: i32, limitFiles: i32): i32 {
   let mark: usize = scratchMark();
   let listCap: i32 = 131072;
   let listBuf: usize = scratchAlloc(listCap);
@@ -469,7 +469,7 @@ fn loadDirMoFilesDedup(st: LoaderState, dirPtr: usize, dirLen: i32, limitFiles: 
         let m2: usize = scratchMark();
         let fp: usize = scratchAlloc(dirLen + 1 + eLen);
         memory.copy(fp, dirPtr, dirLen);
-        store<u8>(fp + (dirLen as usize), 47 as u8);
+        store<u8>(fp + (dirLen as usize), 47u8);
         memory.copy(fp + ((dirLen + 1) as usize), listBuf + (i as usize), eLen);
         let ok: bool = loadFileDedup(st, fp, dirLen + 1 + eLen);
         scratchReset(m2);
@@ -482,7 +482,7 @@ fn loadDirMoFilesDedup(st: LoaderState, dirPtr: usize, dirLen: i32, limitFiles: 
   return loaded;
 }
 
-fn loadJoinedFile(st: LoaderState, basePtr: usize, baseLen: i32, suffixPtr: usize, suffixLen: i32): void {
+function loadJoinedFile(st: LoaderState, basePtr: usize, baseLen: i32, suffixPtr: usize, suffixLen: i32): void {
   let mark: usize = scratchMark();
   let buf: usize = scratchAlloc(baseLen + suffixLen);
   memory.copy(buf, basePtr, baseLen);
@@ -491,7 +491,7 @@ fn loadJoinedFile(st: LoaderState, basePtr: usize, baseLen: i32, suffixPtr: usiz
   scratchReset(mark);
 }
 
-fn loadPkgDirSupport(st: LoaderState, dirPtr: usize, dirLen: i32, pkgFqnPtr: usize, pkgFqnLen: i32): void {
+function loadPkgDirSupport(st: LoaderState, dirPtr: usize, dirLen: i32, pkgFqnPtr: usize, pkgFqnLen: i32): void {
   loadJoinedFile(st, dirPtr, dirLen, "/package.mo" as usize, 11);
   loadDirOrder(st, dirPtr, dirLen, pkgFqnPtr, pkgFqnLen);
   loadJoinedFile(st, dirPtr, dirLen, "/Constants.mo" as usize, 13);
@@ -511,12 +511,12 @@ fn loadPkgDirSupport(st: LoaderState, dirPtr: usize, dirLen: i32, pkgFqnPtr: usi
   memory.copy(ifDir + (dirLen as usize), "/Interfaces" as usize, 11);
   if (pathExistsDirCached(st, ifDir, dirLen + 11)) {
     loadJoinedFile(st, ifDir, dirLen + 11, "/package.mo" as usize, 11);
-    let sep: i32 = pkgFqnLen > 0 ? 1 : 0;
+    let sep: i32 = 1 if pkgFqnLen > 0 else 0;
     let ifFqnLen: i32 = pkgFqnLen + sep + 10;
     let ifFqn: usize = scratchAlloc(ifFqnLen);
     if (pkgFqnLen > 0) {
       memory.copy(ifFqn, pkgFqnPtr, pkgFqnLen);
-      store<u8>(ifFqn + (pkgFqnLen as usize), 46 as u8);
+      store<u8>(ifFqn + (pkgFqnLen as usize), 46u8);
     }
     memory.copy(ifFqn + ((pkgFqnLen + sep) as usize), "Interfaces" as usize, 10);
     loadDirOrder(st, ifDir, dirLen + 11, ifFqn, ifFqnLen);
@@ -525,7 +525,7 @@ fn loadPkgDirSupport(st: LoaderState, dirPtr: usize, dirLen: i32, pkgFqnPtr: usi
   scratchReset(mark);
 }
 
-fn skipWsAndComments(src: usize, endOff: i32, pos: i32): i32 {
+function skipWsAndComments(src: usize, endOff: i32, pos: i32): i32 {
   while (pos < endOff) {
     let ch: i32 = load<u8>(src + (pos as usize)) as i32;
     if (isHwsOrNl(ch)) {
@@ -556,7 +556,7 @@ fn skipWsAndComments(src: usize, endOff: i32, pos: i32): i32 {
   return pos;
 }
 
-fn skipBalancedParens(src: usize, endOff: i32, pos: i32): i32 {
+function skipBalancedParens(src: usize, endOff: i32, pos: i32): i32 {
   if (pos >= endOff || (load<u8>(src + (pos as usize)) as i32) != 40) return pos;
   let depth: i32 = 0;
   while (pos < endOff) {
@@ -583,7 +583,7 @@ fn skipBalancedParens(src: usize, endOff: i32, pos: i32): i32 {
   return pos;
 }
 
-fn readDottedEnd(src: usize, endOff: i32, start: i32): i32 {
+function readDottedEnd(src: usize, endOff: i32, start: i32): i32 {
   let pos: i32 = start;
   if (pos >= endOff || !isIdentStart(load<u8>(src + (pos as usize)) as i32)) return start;
   while (pos < endOff && isIdentChar(load<u8>(src + (pos as usize)) as i32)) pos += 1;
@@ -596,14 +596,14 @@ fn readDottedEnd(src: usize, endOff: i32, start: i32): i32 {
   return pos;
 }
 
-fn recordAlias(st: LoaderState, aliasPtr: usize, aliasLen: i32, targetPtr: usize, targetLen: i32): void {
+function recordAlias(st: LoaderState, aliasPtr: usize, aliasLen: i32, targetPtr: usize, targetLen: i32): void {
   if (aliasLen <= 0 || targetLen <= 0) return;
   let aid: i32 = stringInternerIntern(st.fqnInterner, aliasPtr, aliasLen);
   let tid: i32 = stringInternerIntern(st.fqnInterner, targetPtr, targetLen);
   hashMapU64Set(st.aliasMap, aid as u64, tid as i64);
 }
 
-fn tryResolveKnownPrefix(
+function tryResolveKnownPrefix(
   st: LoaderState,
   withinPtr: usize,
   withinLen: i32,
@@ -617,12 +617,12 @@ fn tryResolveKnownPrefix(
   // 1. Check import aliases for first segment.
   let aliasId: i32 = stringInternerLookup(st.fqnInterner, refPtr, firstSegLen);
   if (aliasId >= 0) {
-    let targetId: i64 = hashMapU64Get(st.aliasMap, aliasId as u64, -1 as i64);
+    let targetId: i64 = hashMapU64Get(st.aliasMap, aliasId as u64, -1i64);
     if (targetId >= 0) {
       let mark: usize = scratchMark();
       let tp: usize = stringInternerPtr(st.fqnInterner, targetId as i32);
       let tl: i32 = stringInternerLen(st.fqnInterner, targetId as i32);
-      let tailLen: i32 = refLen > firstSegLen ? refLen - firstSegLen : 0;
+      let tailLen: i32 = refLen - firstSegLen if refLen > firstSegLen else 0;
       let qb: usize = scratchAlloc(tl + tailLen);
       memory.copy(qb, tp, tl);
       if (tailLen > 0) memory.copy(qb + (tl as usize), refPtr + (firstSegLen as usize), tailLen);
@@ -636,21 +636,21 @@ fn tryResolveKnownPrefix(
   let pLen: i32 = withinLen;
   while (true) {
     let mark: usize = scratchMark();
-    let sep: i32 = pLen > 0 ? 1 : 0;
+    let sep: i32 = 1 if pLen > 0 else 0;
     let candFirstLen: i32 = pLen + sep + firstSegLen;
     let candFirst: usize = scratchAlloc(candFirstLen);
     if (pLen > 0) {
       memory.copy(candFirst, withinPtr, pLen);
-      store<u8>(candFirst + (pLen as usize), 46 as u8);
+      store<u8>(candFirst + (pLen as usize), 46u8);
     }
     memory.copy(candFirst + ((pLen + sep) as usize), refPtr, firstSegLen);
     let candId: i32 = stringInternerLookup(st.fqnInterner, candFirst, candFirstLen);
-    if (candId >= 0 && hashMapU64Get(st.knownMembers, candId as u64, 0 as i64) != 0) {
+    if (candId >= 0 && hashMapU64Get(st.knownMembers, candId as u64, 0i64) != 0) {
       let fullLen: i32 = pLen + sep + refLen;
       let fullBuf: usize = scratchAlloc(fullLen);
       if (pLen > 0) {
         memory.copy(fullBuf, withinPtr, pLen);
-        store<u8>(fullBuf + (pLen as usize), 46 as u8);
+        store<u8>(fullBuf + (pLen as usize), 46u8);
       }
       memory.copy(fullBuf + ((pLen + sep) as usize), refPtr, refLen);
       enqueueFqn(st, fullBuf, fullLen);
@@ -663,12 +663,12 @@ fn tryResolveKnownPrefix(
     for (let k: i32 = 0; k < pLen; k += 1) {
       if ((load<u8>(withinPtr + (k as usize)) as i32) == 46) lastDot = k;
     }
-    pLen = lastDot >= 0 ? lastDot : 0;
+    pLen = lastDot if lastDot >= 0 else 0;
   }
   return false;
 }
 
-fn fqnToFsDirScratch(st: LoaderState, fqnPtr: usize, fqnLen: i32, outLen: ptr<i32>): usize {
+function fqnToFsDirScratch(st: LoaderState, fqnPtr: usize, fqnLen: i32, outLen: ptr<i32>): usize {
   let maxLen: i32 = st.rootLen + fqnLen + 8;
   let buf: usize = scratchAlloc(maxLen);
   memory.copy(buf, st.rootPtr, st.rootLen);
@@ -681,7 +681,7 @@ fn fqnToFsDirScratch(st: LoaderState, fqnPtr: usize, fqnLen: i32, outLen: ptr<i3
     let sLen: i32 = pos - sStart;
     let skipFirst: bool = segIdx == 0 && st.stripTop && isTopLevelPkgName(st, fqnPtr + (sStart as usize), sLen);
     if (!skipFirst && sLen > 0) {
-      store<u8>(buf + (len as usize), 47 as u8);
+      store<u8>(buf + (len as usize), 47u8);
       len += 1;
       memory.copy(buf + (len as usize), fqnPtr + (sStart as usize), sLen);
       len += sLen;
@@ -693,7 +693,7 @@ fn fqnToFsDirScratch(st: LoaderState, fqnPtr: usize, fqnLen: i32, outLen: ptr<i3
   return buf;
 }
 
-fn probeAndEnqueueWithin(
+function probeAndEnqueueWithin(
   st: LoaderState,
   withinPtr: usize,
   withinLen: i32,
@@ -714,12 +714,12 @@ fn probeAndEnqueueWithin(
   let pLen: i32 = withinLen;
   while (true) {
     let mark: usize = scratchMark();
-    let sep: i32 = pLen > 0 ? 1 : 0;
+    let sep: i32 = 1 if pLen > 0 else 0;
     let candLen: i32 = pLen + sep + refLen;
     let candPtr: usize = scratchAlloc(candLen);
     if (pLen > 0) {
       memory.copy(candPtr, withinPtr, pLen);
-      store<u8>(candPtr + (pLen as usize), 46 as u8);
+      store<u8>(candPtr + (pLen as usize), 46u8);
     }
     memory.copy(candPtr + ((pLen + sep) as usize), refPtr, refLen);
 
@@ -749,11 +749,11 @@ fn probeAndEnqueueWithin(
     for (let k: i32 = 0; k < pLen; k += 1) {
       if ((load<u8>(withinPtr + (k as usize)) as i32) == 46) lastDot = k;
     }
-    pLen = lastDot >= 0 ? lastDot : 0;
+    pLen = lastDot if lastDot >= 0 else 0;
   }
 }
 
-fn isClassDeclOrEndKw(p: usize, len: i32): bool {
+function isClassDeclOrEndKw(p: usize, len: i32): bool {
   if (len == 3 && sliceEq(p, 3, "end" as usize, 3)) return true;
   if (len == 4 && sliceEq(p, 4, "type" as usize, 4)) return true;
   if (len == 5 && (sliceEq(p, 5, "model" as usize, 5) || sliceEq(p, 5, "block" as usize, 5) || sliceEq(p, 5, "class" as usize, 5))) return true;
@@ -764,7 +764,7 @@ fn isClassDeclOrEndKw(p: usize, len: i32): bool {
   return false;
 }
 
-fn scanAndEnqueueDeps(st: LoaderState, startOff: i32, endOff: i32): void {
+function scanAndEnqueueDeps(st: LoaderState, startOff: i32, endOff: i32): void {
   let src: usize = stdBufDataPtr(st.comb);
   let withinB: usize = st.withinB;
   stdBufReset(withinB);
@@ -797,7 +797,7 @@ fn scanAndEnqueueDeps(st: LoaderState, startOff: i32, endOff: i32): void {
         qPos += 1;
         if (sc == 39) { closed = true; break; }
       }
-      pos = closed ? qPos : pos + 1;
+      pos = qPos if closed else pos + 1;
       continue;
     }
 
@@ -923,12 +923,12 @@ fn scanAndEnqueueDeps(st: LoaderState, startOff: i32, endOff: i32): void {
   }
 }
 
-fn resolveAndLoadFqn(st: LoaderState, fqnPtr: usize, fqnLen: i32): void {
+function resolveAndLoadFqn(st: LoaderState, fqnPtr: usize, fqnLen: i32): void {
   if (fqnLen <= 0) return;
   let isWild: bool = fqnLen > 2 &&
     (load<u8>(fqnPtr + ((fqnLen - 2) as usize)) as i32) == 46 &&
     (load<u8>(fqnPtr + ((fqnLen - 1) as usize)) as i32) == 42;
-  let cleanLen: i32 = isWild ? fqnLen - 2 : fqnLen;
+  let cleanLen: i32 = fqnLen - 2 if isWild else fqnLen;
 
   let mark: usize = scratchMark();
   let dirPtr: usize = scratchAlloc(st.rootLen + cleanLen + 16);
@@ -946,7 +946,7 @@ fn resolveAndLoadFqn(st: LoaderState, fqnPtr: usize, fqnLen: i32): void {
     if (sLen <= 0) break;
 
     if (curFqnLen > 0) {
-      store<u8>(curFqnPtr + (curFqnLen as usize), 46 as u8);
+      store<u8>(curFqnPtr + (curFqnLen as usize), 46u8);
       curFqnLen += 1;
     }
     memory.copy(curFqnPtr + (curFqnLen as usize), fqnPtr + (sStart as usize), sLen);
@@ -954,7 +954,7 @@ fn resolveAndLoadFqn(st: LoaderState, fqnPtr: usize, fqnLen: i32): void {
 
     let skipFirst: bool = segIdx == 0 && st.stripTop && isTopLevelPkgName(st, fqnPtr + (sStart as usize), sLen);
     if (!skipFirst) {
-      store<u8>(dirPtr + (dirLen as usize), 47 as u8);
+      store<u8>(dirPtr + (dirLen as usize), 47u8);
       dirLen += 1;
       memory.copy(dirPtr + (dirLen as usize), fqnPtr + (sStart as usize), sLen);
       dirLen += sLen;
@@ -977,7 +977,7 @@ fn resolveAndLoadFqn(st: LoaderState, fqnPtr: usize, fqnLen: i32): void {
   scratchReset(mark);
 }
 
-fn detectStripTop(st: LoaderState): void {
+function detectStripTop(st: LoaderState): void {
   if (st.topPkgLen <= 0) {
     st.stripTop = false;
     return;
@@ -986,7 +986,7 @@ fn detectStripTop(st: LoaderState): void {
   let subDirLen: i32 = st.rootLen + 1 + st.topPkgLen;
   let subDir: usize = scratchAlloc(subDirLen);
   memory.copy(subDir, st.rootPtr, st.rootLen);
-  store<u8>(subDir + (st.rootLen as usize), 47 as u8);
+  store<u8>(subDir + (st.rootLen as usize), 47u8);
   memory.copy(subDir + ((st.rootLen + 1) as usize), st.topPkgPtr, st.topPkgLen);
   if (pathExistsDirCached(st, subDir, subDirLen)) {
     st.stripTop = false;
@@ -1010,7 +1010,7 @@ fn detectStripTop(st: LoaderState): void {
 }
 
 // Loads multi-file MSL package.mo chain + leaf class + transitive dependencies into a combined source buffer.
-export fn moLoadMslPackageSource(
+export function moLoadMslPackageSource(
   rootPtr: usize,
   rootLen: i32,
   fqnPtr: usize,
@@ -1030,7 +1030,7 @@ export fn moLoadMslPackageSource(
       lastDot = i;
     }
   }
-  let leafStart: i32 = lastDot >= 0 ? lastDot + 1 : 0;
+  let leafStart: i32 = lastDot + 1 if lastDot >= 0 else 0;
   let leafLen: i32 = fqnLen - leafStart;
 
   let st: LoaderState = alloc(sizeof(LoaderState)) as LoaderState;

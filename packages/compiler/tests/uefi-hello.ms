@@ -3,7 +3,7 @@
 @external("uefi", "uefi_print")
 declare function uefi_print(sysTable: usize, s: usize, len: i32): void;
 
-export fn main(imageHandle: usize, systemTable: usize): i32 {
+export function main(imageHandle: usize, systemTable: usize): i32 {
   uefi_print(systemTable, "Hello from ModelScript UEFI (64-bit Long Mode)!\n", 48);
   return 0;
 }

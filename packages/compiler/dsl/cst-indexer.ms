@@ -7,7 +7,7 @@ import {
   wsBeginResourceUpdate,
   wsUpsertSymbol,
   wsFinishResourceUpdate,
-} from "../std/incremental/workspace-index";
+} from "../std/query/workspace-index";
 
 function cstrLen(sPtr: usize): i32 {
   let n: i32 = 0;
@@ -72,9 +72,9 @@ export struct CstIndexSchema {
 }
 
 export function cstSchemaNew(maxRules: i32): usize {
-  let rc: i32 = maxRules > 4 ? maxRules : 32;
+  let rc: i32 = maxRules if maxRules > 4 else 32;
   let sp: usize = alloc(sizeof(CstIndexSchema));
-  let s: CstIndexSchema = changetype<CstIndexSchema>(sp);
+  let s: CstIndexSchema = sp as CstIndexSchema;
   s.cap = rc;
   s.count = 0;
   s.entriesPtr = alloc(rc * 12);
@@ -84,7 +84,7 @@ export function cstSchemaNew(maxRules: i32): usize {
 
 export function cstSchemaSetIdentKind(schemaPtr: usize, identCstKind: i32): void {
   if (schemaPtr == 0) return;
-  changetype<CstIndexSchema>(schemaPtr).identCstKind = identCstKind;
+  (schemaPtr as CstIndexSchema).identCstKind = identCstKind;
 }
 
 export function cstSchemaAddDecl(
@@ -94,11 +94,11 @@ export function cstSchemaAddDecl(
   nameFieldId: i32
 ): i32 {
   if (schemaPtr == 0) return -1;
-  let s: CstIndexSchema = changetype<CstIndexSchema>(schemaPtr);
+  let s: CstIndexSchema = schemaPtr as CstIndexSchema;
   if (s.count >= s.cap) return -1;
   let idx: i32 = s.count;
   s.count += 1;
-  let e: CstDeclSchemaEntry = changetype<CstDeclSchemaEntry>(s.entriesPtr + ((idx * 12) as usize));
+  let e: CstDeclSchemaEntry = (s.entriesPtr + ((idx * 12) as usize)) as CstDeclSchemaEntry;
   e.cstKind = cstKind;
   e.symRuleKind = symRuleKind;
   e.nameFieldId = nameFieldId;
@@ -106,10 +106,10 @@ export function cstSchemaAddDecl(
 }
 
 function cstFindSchemaRule(schemaPtr: usize, cstKind: i32): usize {
-  let s: CstIndexSchema = changetype<CstIndexSchema>(schemaPtr);
+  let s: CstIndexSchema = schemaPtr as CstIndexSchema;
   for (let i: i32 = 0; i < s.count; i++) {
     let ep: usize = s.entriesPtr + ((i * 12) as usize);
-    let e: CstDeclSchemaEntry = changetype<CstDeclSchemaEntry>(ep);
+    let e: CstDeclSchemaEntry = ep as CstDeclSchemaEntry;
     if (e.cstKind == cstKind) return ep;
   }
   return 0;
@@ -120,9 +120,9 @@ function cstFindNameChild(arenaPtr: usize, parentId: i32, nameFieldId: i32, iden
     let byField: i32 = cstChildByField(arenaPtr, parentId, nameFieldId);
     if (byField >= 0) return byField;
   }
-  let c: i32 = changetype<CstNode>(cstNodePtr(arenaPtr, parentId)).firstChild;
+  let c: i32 = (cstNodePtr(arenaPtr, parentId) as CstNode).firstChild;
   while (c >= 0) {
-    let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, c));
+    let cn: CstNode = cstNodePtr(arenaPtr, c) as CstNode;
     if (cn.kind == identCstKind && cn.end > cn.start) return c;
     c = cn.nextSibling;
   }
@@ -147,9 +147,9 @@ export function cstIndexRootIntoWorkspace(
   domainId: i32
 ): i32 {
   if (arenaPtr == 0 || schemaPtr == 0 || wsPtr == 0) return 0;
-  let arena: CstArena = changetype<CstArena>(arenaPtr);
+  let arena: CstArena = arenaPtr as CstArena;
   if (arena.nodeCount <= 0) return 0;
-  let schema: CstIndexSchema = changetype<CstIndexSchema>(schemaPtr);
+  let schema: CstIndexSchema = schemaPtr as CstIndexSchema;
 
   wsBeginResourceUpdate(wsPtr, resourceId);
 
@@ -166,7 +166,7 @@ export function cstIndexRootIntoWorkspace(
   let fqnLen: i32 = 0;
   let symDepth: i32 = 0;
 
-  let startNode: i32 = (rootId >= 0 && rootId < arena.nodeCount) ? rootId : 0;
+  let startNode: i32 = rootId if (rootId >= 0 && rootId < arena.nodeCount) else 0;
   let sp: i32 = 0;
   store<i32>(stkNodePtr, startNode);
   store<i32>(stkPhasePtr, 0);
@@ -189,20 +189,20 @@ export function cstIndexRootIntoWorkspace(
     }
 
     if (nodeId < 0 || nodeId >= arena.nodeCount) continue;
-    let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+    let n: CstNode = cstNodePtr(arenaPtr, nodeId) as CstNode;
     if (n.kind == CST_ERROR) continue;
 
     let pushedScope: bool = false;
     let ep: usize = cstFindSchemaRule(schemaPtr, n.kind);
     if (ep != 0) {
-      let entry: CstDeclSchemaEntry = changetype<CstDeclSchemaEntry>(ep);
+      let entry: CstDeclSchemaEntry = ep as CstDeclSchemaEntry;
       let nameNodeId: i32 = cstFindNameChild(arenaPtr, nodeId, entry.nameFieldId, schema.identCstKind);
       if (nameNodeId >= 0) {
-        let nn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nameNodeId));
+        let nn: CstNode = cstNodePtr(arenaPtr, nameNodeId) as CstNode;
         let nLen: i32 = nn.end - nn.start;
         if (nLen > 0 && symDepth < symDepthCap && (fqnLen + nLen + 2) < 4096) {
           let namePtr: usize = arena.srcPtr + (nn.start as usize);
-          let parentSymId: i32 = symDepth > 0 ? load<i32>(symIdStack + (((symDepth - 1) * 4) as usize)) : -1;
+          let parentSymId: i32 = load<i32>(symIdStack + (((symDepth - 1) * 4) as usize)) if symDepth > 0 else -1;
           let symId: i32 = (resourceId * 4096) + nextLocalId;
           nextLocalId += 1;
 
@@ -255,7 +255,7 @@ export function cstIndexRootIntoWorkspace(
     while (c >= 0 && cCount < childScratchCap) {
       store<i32>(childScratch + ((cCount * 4) as usize), c);
       cCount += 1;
-      c = changetype<CstNode>(cstNodePtr(arenaPtr, c)).nextSibling;
+      c = (cstNodePtr(arenaPtr, c) as CstNode).nextSibling;
     }
     for (let i: i32 = cCount - 1; i >= 0; i--) {
       if (sp >= stackCap) break;

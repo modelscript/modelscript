@@ -27,7 +27,7 @@ import {
   rU32,
 } from "./codegen";
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) return 1;
@@ -69,10 +69,10 @@ export fn main(): i32 {
     ai += 1;
   }
 
-  let tgt: McuTarget = changetype<McuTarget>(tPtr);
+  let tgt: McuTarget = tPtr as McuTarget;
   let progPtr: usize = prepareRv32ProgramMode(inPath, inLen, strictMem, safeMem);
   if (progPtr == 0) return 2;
-  let b: usize = newRBuf(65536);
+  let b: Buf = newRBuf(65536);
 
   // _start at offset 0: park secondary harts (mhartid != 0) polling 16B mailbox at (stackTop - 0x1000)
   // Mailbox layout: [0]=entryPc (non-zero wakes), [4]=sp, [8]=arg0
@@ -136,8 +136,7 @@ export fn main(): i32 {
   rU32(b, 0x10500073);
   rU32(b, 0xFFDFF06F);
 
-  let stPtr: usize = createRiscv32State(progPtr, b);
-  let st: RState = changetype<RState>(stPtr);
+  let st: RState = createRiscv32State(progPtr, b);
   if (bumpAuipcPatch >= 0) {
     st.bumpFixups = addRFixup(st.bumpFixups, bumpAuipcPatch, 0);
   }
@@ -147,7 +146,7 @@ export fn main(): i32 {
     let trapOff: i32 = load<i32>(st.fnOffsets + ((st.trapFnIdx * 4) as usize));
     rPatchAuipcAddi(b, mtvecPatch, trapOff);
   } else {
-    let bData: usize = changetype<Buf>(b).data as usize;
+    let bData: usize = b.data as usize;
     store<i32>(bData + ((mtvecPatch + 8) as usize), 0x00000013); // nop
   }
   patchRiscv32CallsAndStrings(b, st, startCallPatch, mainIdx);
@@ -161,12 +160,12 @@ export fn main(): i32 {
     rPatchAuipcAddi(b, heapAuipcPatch, heapOff);
     let bf: usize = st.bumpFixups;
     while (bf != 0) {
-      let fx: RFixup = changetype<RFixup>(bf);
+      let fx: RFixup = bf as RFixup;
       rPatchAuipcAddi(b, fx.patchOffset, bumpOff);
       bf = fx.next;
     }
   }
 
-  host_write_file(outPath, outLen, changetype<Buf>(b).data as usize, rLen(b));
+  host_write_file(outPath, outLen, b.data as usize, rLen(b));
   return 0;
 }

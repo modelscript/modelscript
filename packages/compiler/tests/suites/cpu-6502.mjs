@@ -16,7 +16,7 @@ export async function runCpu6502Suite({ pkgDir, run, runWasm, shouldRun }) {
   fs.writeFileSync(
     helloPath,
     `import { host_print } from "../stage0/arena";
-export fn main(): i32 {
+export function main(): i32 {
   let msg = "Hello, 6502!";
   host_print(msg as usize, 12);
   return 42;
@@ -64,16 +64,16 @@ export fn main(): i32 {
 
 let gCounter: i32 = 10;
 
-fn fib(n: i32): i32 {
+function fib(n: i32): i32 {
   if (n <= 1) return n;
   return fib(n - 1) + fib(n - 2);
 }
 
-fn addTwo(x: i32): i32 {
+function addTwo(x: i32): i32 {
   return x + 2;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   // Recursion: fib(10) = 55
   let f: i32 = fib(10);
   if (f != 55) return 1;

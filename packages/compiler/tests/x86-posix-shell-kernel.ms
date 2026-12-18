@@ -2,11 +2,11 @@
 // Minimalist x86-64 POSIX Kernel booting a real compiled Ring-3 `.ms` shell (`posix-sh.elf`)
 // over COM1 serial TTY, ACPI MADT+MCFG PCIe ECAM, VirtIO-Blk FAT32, VFS (/dev/pci + pipes + dup2).
 import { alloc, arenaInit } from "../stage0/arena";
-import { OS_TARGET_KERNEL64, osWriteConsole } from "../std/os/os";
-import { serialInit } from "../std/sys/rtos/x86_mmio";
-import { idtLoad, idtSetGate } from "../std/sys/rtos/x86_idt";
-import { pmmAllocPage, pmmInit, vmmCloneKernelPml4, vmmMapPage4k } from "../std/sys/mp/vmm";
-import { buildInitialTrapFrame, elf64LoadSegments } from "../std/sys/mp/elf_loader";
+import { OS_TARGET_KERNEL64, osWriteConsole } from "../std/platform/os/os";
+import { serialInit } from "../std/platform/sys/rtos/x86_mmio";
+import { idtLoad, idtSetGate } from "../std/platform/sys/rtos/x86_idt";
+import { pmmAllocPage, pmmInit, vmmCloneKernelPml4, vmmMapPage4k } from "../std/platform/sys/mp/vmm";
+import { buildInitialTrapFrame, elf64LoadSegments } from "../std/platform/sys/mp/elf_loader";
 import {
   gdtInstallFull64,
   IA32_KERNEL_GS_BASE,
@@ -14,13 +14,13 @@ import {
   lapicEnable,
   perCpuInstallGs,
   x86InitSyscallMsrs,
-} from "../std/sys/rtos/x86_smp";
-import { AcpiInfo, acpiParseMadt, acpiParseMcfg, McfgInfo, picMaskAll } from "../std/sys/rtos/acpi_ioapic";
-import { pciEnableAndMapBar, pciEnableMsi, pciFindDevice, PciDev } from "../std/sys/drv/pci";
-import { virtioPciFindDevice, VirtqRing } from "../std/sys/drv/virtio";
-import { VirtioBlkDev, virtioBlkInit, virtioBlkReadSector } from "../std/sys/drv/virtio_blk";
-import { Fat32Fs, fat32Mount, fat32ReadFile } from "../std/fs/fat32";
-import { vfsClose, vfsInit, vfsOpen, vfsPipe, vfsRead, vfsWrite, VfsState } from "../std/fs/vfs";
+} from "../std/platform/sys/rtos/x86_smp";
+import { AcpiInfo, acpiParseMadt, acpiParseMcfg, McfgInfo, picMaskAll } from "../std/platform/sys/rtos/acpi_ioapic";
+import { pciEnableAndMapBar, pciEnableMsi, pciFindDevice, PciDev } from "../std/platform/sys/drv/pci";
+import { virtioPciFindDevice, VirtqRing } from "../std/platform/sys/drv/virtio";
+import { VirtioBlkDev, virtioBlkInit, virtioBlkReadSector } from "../std/platform/sys/drv/virtio_blk";
+import { Fat32Fs, fat32Mount, fat32ReadFile } from "../std/platform/fs/fat32";
+import { vfsClose, vfsInit, vfsOpen, vfsPipe, vfsRead, vfsWrite, VfsState } from "../std/platform/fs/vfs";
 
 const FD_NONE: i32 = 0;
 const FD_TTY_IN: i32 = 1;
@@ -85,7 +85,7 @@ function cstrEq(a: usize, b: ptr<u8>): bool {
     let ca: u8 = load<u8>(a + (i as usize));
     let cb: u8 = load<u8>(bp + (i as usize));
     if (ca != cb) return false;
-    if (ca == (0 as u8)) return true;
+    if (ca == (0u8)) return true;
     i += 1;
   }
   return false;
@@ -98,15 +98,15 @@ function toUpperAscii(ch: i32): i32 {
 
 // Convert "hello.txt" or "HELLO   TXT" -> 11-byte FAT32 8.3 name
 function normalizeName83(pathPtr: usize, out11: usize): void {
-  for (let i: i32 = 0; i < 11; i++) store<u8>(out11 + (i as usize), 32 as u8);
+  for (let i: i32 = 0; i < 11; i++) store<u8>(out11 + (i as usize), 32u8);
   let p: usize = pathPtr;
-  if (load<u8>(p) == (47 as u8)) p += 1; // skip leading '/'
+  if (load<u8>(p) == (47u8)) p += 1; // skip leading '/'
   let len: i32 = 0;
-  while (load<u8>(p + (len as usize)) != (0 as u8) && len < 32) len += 1;
+  while (load<u8>(p + (len as usize)) != (0u8) && len < 32) len += 1;
   if (len == 11) {
     let hasDot: bool = false;
     for (let i: i32 = 0; i < 11; i++) {
-      if (load<u8>(p + (i as usize)) == (46 as u8)) hasDot = true;
+      if (load<u8>(p + (i as usize)) == (46u8)) hasDot = true;
     }
     if (!hasDot) {
       for (let i: i32 = 0; i < 11; i++) {
@@ -139,29 +139,29 @@ function normalizeName83(pathPtr: usize, out11: usize): void {
 }
 
 @interrupt
-fn dropToUserIsr(frame: usize): usize {
+function dropToUserIsr(frame: usize): usize {
   gKernelFrame = frame;
   return gUserFrame;
 }
 
 @interrupt
-fn exitUserIsr(frame: usize): usize {
+function exitUserIsr(frame: usize): usize {
   return gKernelFrame;
 }
 
 function sysReadImpl(fd: i32, buf: usize, count: i32): i64 {
-  if (fd < 0 || fd >= MAX_PROC_FDS || buf == 0 || count <= 0) return -1 as i64;
+  if (fd < 0 || fd >= MAX_PROC_FDS || buf == 0 || count <= 0) return -1i64;
   let kind: i32 = load<i32>(gFdKind + ((fd * 4) as usize));
   if (kind == FD_TTY_IN) {
     let ch: u8 = com1ReadCharBlocking();
     store<u8>(buf, ch);
-    return 1 as i64;
+    return 1i64;
   }
   if (kind == FD_DEV_PCI) {
     let pos: i32 = load<i32>(gFdPos + ((fd * 4) as usize));
-    if (pos >= gPciInfoLen) return 0 as i64;
+    if (pos >= gPciInfoLen) return 0i64;
     let avail: i32 = gPciInfoLen - pos;
-    let n: i32 = count < avail ? count : avail;
+    let n: i32 = count if count < avail else avail;
     for (let i: i32 = 0; i < n; i++) {
       store<u8>(buf + (i as usize), load<u8>(gPciInfoBuf + ((pos + i) as usize)));
     }
@@ -172,12 +172,12 @@ function sysReadImpl(fd: i32, buf: usize, count: i32): i64 {
     let vfd: i32 = load<i32>(gFdTarget + ((fd * 4) as usize));
     return vfsRead(gVfsPtr, vfd, buf, count) as i64;
   }
-  return -1 as i64;
+  return -1i64;
 }
 
 function sysWriteImpl(fd: i32, buf: usize, count: i32): i64 {
-  if (fd < 0 || fd >= MAX_PROC_FDS || buf == 0 || count < 0) return -1 as i64;
-  if (count == 0) return 0 as i64;
+  if (fd < 0 || fd >= MAX_PROC_FDS || buf == 0 || count < 0) return -1i64;
+  if (count == 0) return 0i64;
   let kind: i32 = load<i32>(gFdKind + ((fd * 4) as usize));
   if (kind == FD_TTY_OUT) {
     return osWriteConsole(OS_TARGET_KERNEL64, buf, count) as i64;
@@ -186,13 +186,13 @@ function sysWriteImpl(fd: i32, buf: usize, count: i32): i64 {
     let vfd: i32 = load<i32>(gFdTarget + ((fd * 4) as usize));
     return vfsWrite(gVfsPtr, vfd, buf, count) as i64;
   }
-  return -1 as i64;
+  return -1i64;
 }
 
 function sysOpenImpl(pathPtr: usize, flags: i32): i64 {
-  if (pathPtr == 0) return -1 as i64;
+  if (pathPtr == 0) return -1i64;
   let fd: i32 = allocProcFd();
-  if (fd < 0) return -1 as i64;
+  if (fd < 0) return -1i64;
   if (cstrEq(pathPtr, "/dev/pci" as ptr<u8>)) {
     store<i32>(gFdKind + ((fd * 4) as usize), FD_DEV_PCI);
     store<i32>(gFdPos + ((fd * 4) as usize), 0);
@@ -201,14 +201,14 @@ function sysOpenImpl(pathPtr: usize, flags: i32): i64 {
   let name11: usize = alloc(16);
   normalizeName83(pathPtr, name11);
   let vfd: i32 = vfsOpen(gVfsPtr, name11, flags);
-  if (vfd < 0) return -1 as i64;
+  if (vfd < 0) return -1i64;
   store<i32>(gFdKind + ((fd * 4) as usize), FD_VFS);
   store<i32>(gFdTarget + ((fd * 4) as usize), vfd);
   return fd as i64;
 }
 
 function sysCloseImpl(fd: i32): i64 {
-  if (fd < 0 || fd >= MAX_PROC_FDS) return -1 as i64;
+  if (fd < 0 || fd >= MAX_PROC_FDS) return -1i64;
   let kind: i32 = load<i32>(gFdKind + ((fd * 4) as usize));
   if (kind == FD_VFS) {
     let vfd: i32 = load<i32>(gFdTarget + ((fd * 4) as usize));
@@ -216,31 +216,31 @@ function sysCloseImpl(fd: i32): i64 {
   }
   store<i32>(gFdKind + ((fd * 4) as usize), FD_NONE);
   store<i32>(gFdTarget + ((fd * 4) as usize), -1);
-  return 0 as i64;
+  return 0i64;
 }
 
 function sysPipeImpl(fdsPtr: usize): i64 {
-  if (fdsPtr == 0) return -1 as i64;
+  if (fdsPtr == 0) return -1i64;
   let tmp: usize = alloc(8);
-  if (vfsPipe(gVfsPtr, tmp) != 0) return -1 as i64;
+  if (vfsPipe(gVfsPtr, tmp) != 0) return -1i64;
   let fd0: i32 = allocProcFd();
-  if (fd0 < 0) return -1 as i64;
+  if (fd0 < 0) return -1i64;
   store<i32>(gFdKind + ((fd0 * 4) as usize), FD_VFS);
   store<i32>(gFdTarget + ((fd0 * 4) as usize), load<i32>(tmp + 0));
   let fd1: i32 = allocProcFd();
   if (fd1 < 0) {
     store<i32>(gFdKind + ((fd0 * 4) as usize), FD_NONE);
-    return -1 as i64;
+    return -1i64;
   }
   store<i32>(gFdKind + ((fd1 * 4) as usize), FD_VFS);
   store<i32>(gFdTarget + ((fd1 * 4) as usize), load<i32>(tmp + 4));
   store<i32>(fdsPtr + 0, fd0);
   store<i32>(fdsPtr + 4, fd1);
-  return 0 as i64;
+  return 0i64;
 }
 
 function sysDup2Impl(oldFd: i32, newFd: i32): i64 {
-  if (oldFd < 0 || oldFd >= MAX_PROC_FDS || newFd < 0 || newFd >= MAX_PROC_FDS) return -1 as i64;
+  if (oldFd < 0 || oldFd >= MAX_PROC_FDS || newFd < 0 || newFd >= MAX_PROC_FDS) return -1i64;
   store<i32>(gFdKind + ((newFd * 4) as usize), load<i32>(gFdKind + ((oldFd * 4) as usize)));
   store<i32>(gFdTarget + ((newFd * 4) as usize), load<i32>(gFdTarget + ((oldFd * 4) as usize)));
   store<i32>(gFdPos + ((newFd * 4) as usize), load<i32>(gFdPos + ((oldFd * 4) as usize)));
@@ -248,11 +248,11 @@ function sysDup2Impl(oldFd: i32, newFd: i32): i64 {
 }
 
 function sysReaddirImpl(outBuf: usize, maxLen: i32): i64 {
-  if (outBuf == 0 || maxLen <= 0 || gFatFs == 0) return -1 as i64;
-  let fs: Fat32Fs = changetype<Fat32Fs>(gFatFs);
+  if (outBuf == 0 || maxLen <= 0 || gFatFs == 0) return -1i64;
+  let fs: Fat32Fs = (gFatFs as Fat32Fs);
   let rootLba: i32 = fs.dataStartLba + (fs.rootClus - 2) * fs.secPerClus;
   let sec: usize = alloc(512);
-  if (virtioBlkReadSector(fs.blkDev, rootLba, sec) != 0) return -1 as i64;
+  if (virtioBlkReadSector(fs.blkDev, rootLba, sec) != 0) return -1i64;
   let pos: i32 = 0;
   for (let i: i32 = 0; i < 16; i++) {
     let ent: usize = sec + ((i * 32) as usize);
@@ -263,24 +263,24 @@ function sysReaddirImpl(outBuf: usize, maxLen: i32): i64 {
     if ((attr & 0x0F) == 0x0F || (attr & 0x08) != 0) continue;
     for (let k: i32 = 0; k < 8; k++) {
       let c: u8 = load<u8>(ent + (k as usize));
-      if (c != (32 as u8) && pos < maxLen - 1) {
+      if (c != (32u8) && pos < maxLen - 1) {
         store<u8>(outBuf + (pos as usize), c);
         pos += 1;
       }
     }
-    if (load<u8>(ent + 8) != (32 as u8) && pos < maxLen - 1) {
-      store<u8>(outBuf + (pos as usize), 46 as u8);
+    if (load<u8>(ent + 8) != (32u8) && pos < maxLen - 1) {
+      store<u8>(outBuf + (pos as usize), 46u8);
       pos += 1;
       for (let k: i32 = 8; k < 11; k++) {
         let c: u8 = load<u8>(ent + (k as usize));
-        if (c != (32 as u8) && pos < maxLen - 1) {
+        if (c != (32u8) && pos < maxLen - 1) {
           store<u8>(outBuf + (pos as usize), c);
           pos += 1;
         }
       }
     }
     if (pos < maxLen - 1) {
-      store<u8>(outBuf + (pos as usize), 10 as u8);
+      store<u8>(outBuf + (pos as usize), 10u8);
       pos += 1;
     }
   }
@@ -288,31 +288,31 @@ function sysReaddirImpl(outBuf: usize, maxLen: i32): i64 {
 }
 
 @syscall_entry
-fn posixSyscall(sysno: i64, arg1: i64, arg2: i64, arg3: i64): i64 {
-  if (sysno == (0 as i64)) return sysReadImpl(arg1 as i32, arg2 as usize, arg3 as i32);
-  if (sysno == (1 as i64)) return sysWriteImpl(arg1 as i32, arg2 as usize, arg3 as i32);
-  if (sysno == (2 as i64)) return sysOpenImpl(arg1 as usize, arg2 as i32);
-  if (sysno == (3 as i64)) return sysCloseImpl(arg1 as i32);
-  if (sysno == (22 as i64)) return sysPipeImpl(arg1 as usize);
-  if (sysno == (33 as i64)) return sysDup2Impl(arg1 as i32, arg2 as i32);
-  if (sysno == (39 as i64)) return gCurrentPid as i64;
-  if (sysno == (217 as i64)) return sysReaddirImpl(arg1 as usize, arg2 as i32);
-  if (sysno == (60 as i64)) {
+function posixSyscall(sysno: i64, arg1: i64, arg2: i64, arg3: i64): i64 {
+  if (sysno == (0i64)) return sysReadImpl(arg1 as i32, arg2 as usize, arg3 as i32);
+  if (sysno == (1i64)) return sysWriteImpl(arg1 as i32, arg2 as usize, arg3 as i32);
+  if (sysno == (2i64)) return sysOpenImpl(arg1 as usize, arg2 as i32);
+  if (sysno == (3i64)) return sysCloseImpl(arg1 as i32);
+  if (sysno == (22i64)) return sysPipeImpl(arg1 as usize);
+  if (sysno == (33i64)) return sysDup2Impl(arg1 as i32, arg2 as i32);
+  if (sysno == (39i64)) return gCurrentPid as i64;
+  if (sysno == (217i64)) return sysReaddirImpl(arg1 as usize, arg2 as i32);
+  if (sysno == (60i64)) {
     gUserExitVal = arg1;
     intTrigger(0x22);
-    return 0 as i64;
+    return 0i64;
   }
-  return -1 as i64;
+  return -1i64;
 }
 
 function storeStrZ(dst: usize, s: ptr<u8>, len: i32): void {
   for (let i: i32 = 0; i < len; i++) {
     store<u8>(dst + (i as usize), load<u8>((s as usize) + (i as usize)));
   }
-  store<u8>(dst + (len as usize), 0 as u8);
+  store<u8>(dst + (len as usize), 0u8);
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   serialInit();
   picMaskAll();
@@ -339,17 +339,17 @@ export fn main(): i32 {
 
   let acpiBuf: usize = alloc(sizeof(AcpiInfo));
   if (acpiParseMadt(acpiBuf) != 1) return 1;
-  let acpi: AcpiInfo = changetype<AcpiInfo>(acpiBuf);
+  let acpi: AcpiInfo = (acpiBuf as AcpiInfo);
   vmmMapPage4k(kPml4, acpi.ioapicBase, acpi.ioapicBase, 0x13 as i64);
 
   // Parse ACPI MCFG for PCIe ECAM & probe VirtIO-Blk via PCIe ECAM + BAR + MSI
   let mcfgBuf: usize = alloc(sizeof(McfgInfo));
   let ecamBase: usize = 0;
   if (acpiParseMcfg(mcfgBuf) == 1) {
-    let mcfg: McfgInfo = changetype<McfgInfo>(mcfgBuf);
+    let mcfg: McfgInfo = (mcfgBuf as McfgInfo);
     ecamBase = mcfg.ecamBase;
     // Map bus 0 ECAM (1MB) uncacheable
-    for (let off: usize = 0; off < (0x100000 as usize); off += (4096 as usize)) {
+    for (let off: usize = 0; off < (0x100000 as usize); off += (4096usize)) {
       vmmMapPage4k(kPml4, ecamBase + off, ecamBase + off, 0x1B as i64);
     }
   }
@@ -375,7 +375,7 @@ export fn main(): i32 {
   let blkDev: usize = alloc(sizeof(VirtioBlkDev));
   let blkRing: usize = alloc(sizeof(VirtqRing));
   let rawBlkQ: usize = alloc(24576);
-  let blkQMem: usize = (rawBlkQ + (4095 as usize)) & ~(4095 as usize);
+  let blkQMem: usize = (rawBlkQ + (4095usize)) & ~(4095usize);
   let blkScratch: usize = alloc(64);
   if (virtioBlkInit(blkDev, blkSlot, blkRing, blkQMem, blkScratch) != 0) return 3;
 
@@ -401,7 +401,7 @@ export fn main(): i32 {
   if (userEntry == 0) return 6;
 
   // Map 16KB user stack at 0x00810000..0x00814000
-  for (let sp: usize = 0; sp < (16384 as usize); sp += (4096 as usize)) {
+  for (let sp: usize = 0; sp < (16384usize); sp += (4096usize)) {
     let stackPhys: usize = pmmAllocPage();
     vmmMapPage4k(userPml4, (0x00810000 as usize) + sp, stackPhys, 0x07 as i64);
   }
@@ -409,7 +409,7 @@ export fn main(): i32 {
   let kSyscallStack: usize = pmmAllocPage();
   let cpu0PerCpu: usize = alloc(64);
   store<i64>(cpu0PerCpu + 0, (kSyscallStack + 4096) as i64);
-  store<i64>(cpu0PerCpu + 8, 0 as i64);
+  store<i64>(cpu0PerCpu + 8, 0i64);
   perCpuInstallGs(0);
   wrmsr(IA32_KERNEL_GS_BASE, cpu0PerCpu as i64);
   x86InitSyscallMsrs(fnAddr(posixSyscall));

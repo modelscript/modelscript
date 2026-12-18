@@ -79,7 +79,7 @@ export struct HookEntry {
 @no_gc
 function computeLine1Based(srcPtr: usize, srcLen: i32, byteOff: i32): i32 {
   if (srcPtr == 0 || byteOff <= 0) return 1;
-  let limit: i32 = byteOff < srcLen ? byteOff : srcLen;
+  let limit: i32 = byteOff if byteOff < srcLen else srcLen;
   let line: i32 = 1;
   let p: ptr<u8> = srcPtr as ptr<u8>;
   for (let i: i32 = 0; i < limit; i += 1) {
@@ -116,7 +116,7 @@ function appendPoEscaped(outBuf: usize, p: usize, len: i32): void {
 
 @no_gc
 function hookKindNamePtr(kind: HookKind): ptr<u8> {
-  match (kind) {
+  switch (kind) {
     Indexer => { return "indexer" as ptr<u8>; },
     Query => { return "query" as ptr<u8>; },
     Lint => { return "lint" as ptr<u8>; },
@@ -149,8 +149,8 @@ export struct I18nExtractor {
   scopeCap: i32;
   scratch: ptr<ScratchPool>;
 
-  fn create(initCap: i32): ptr<I18nExtractor> {
-    let eCap: i32 = initCap > 16 ? initCap : 64;
+  create(initCap: i32): ptr<I18nExtractor> {
+    let eCap: i32 = initCap if initCap > 16 else 64;
     let lCap: i32 = eCap * 2;
     let rCap: i32 = 32;
     let sCap: i32 = 32;
@@ -173,8 +173,7 @@ export struct I18nExtractor {
     return ext;
   }
 
-  fn addRule(
-    self: ptr<I18nExtractor>,
+  addRule(
     nodeKind: i32,
     fieldId: i32,
     contextMode: I18nContextMode,
@@ -182,16 +181,16 @@ export struct I18nExtractor {
     scopeFieldId: i32,
     stripQuotes: bool
   ): bool {
-    if ((self as usize) == 0) return false;
-    if (self.ruleCount >= self.ruleCap) {
-      let nc: i32 = self.ruleCap * 2;
+    if ((this as usize) == 0) return false;
+    if (this.ruleCount >= this.ruleCap) {
+      let nc: i32 = this.ruleCap * 2;
       let nr: ptr<I18nRuleSpec> = stdAlloc(nc * (sizeof(I18nRuleSpec) as i32)) as ptr<I18nRuleSpec>;
-      for (let i: i32 = 0; i < self.ruleCount; i += 1) nr[i] = self.rulesPtr[i];
-      self.rulesPtr = nr;
-      self.ruleCap = nc;
+      for (let i: i32 = 0; i < this.ruleCount; i += 1) nr[i] = this.rulesPtr[i];
+      this.rulesPtr = nr;
+      this.ruleCap = nc;
     }
-    let idx: i32 = self.ruleCount;
-    self.rulesPtr[idx] = I18nRuleSpec {
+    let idx: i32 = this.ruleCount;
+    this.rulesPtr[idx] = I18nRuleSpec {
       nodeKind: nodeKind,
       fieldId: fieldId,
       contextMode: contextMode,
@@ -199,56 +198,55 @@ export struct I18nExtractor {
       scopeFieldId: scopeFieldId,
       stripQuotes: stripQuotes,
     };
-    self.ruleCount = idx + 1;
+    this.ruleCount = idx + 1;
     return true;
   }
 
-  fn findEntryByKey(self: ptr<I18nExtractor>, keySym: StrSymId): I18nEntryId {
-    for (let i: i32 = 0; i < self.entryCount; i += 1) {
-      if ((self.entriesPtr[i].keySym as i32) == (keySym as i32)) {
+  findEntryByKey(keySym: StrSymId): I18nEntryId {
+    for (let i: i32 = 0; i < this.entryCount; i += 1) {
+      if ((this.entriesPtr[i].keySym as i32) == (keySym as i32)) {
         return i as I18nEntryId;
       }
     }
     return -1 as I18nEntryId;
   }
 
-  fn appendLoc(self: ptr<I18nExtractor>, entryIdx: i32, locSym: i32): void {
+  appendLoc(entryIdx: i32, locSym: i32): void {
     // Deduplicate existing location for this entry
-    let cur: i32 = self.entriesPtr[entryIdx].locHead;
+    let cur: i32 = this.entriesPtr[entryIdx].locHead;
     while (cur >= 0) {
-      if (self.locSymIds[cur] == locSym) return;
-      cur = self.locNexts[cur];
+      if (this.locSymIds[cur] == locSym) return;
+      cur = this.locNexts[cur];
     }
-    if (self.locCount >= self.locCap) {
-      let nc: i32 = self.locCap * 2;
+    if (this.locCount >= this.locCap) {
+      let nc: i32 = this.locCap * 2;
       let ns: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nn: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-      for (let i: i32 = 0; i < self.locCount; i += 1) {
-        ns[i] = self.locSymIds[i];
-        nn[i] = self.locNexts[i];
+      for (let i: i32 = 0; i < this.locCount; i += 1) {
+        ns[i] = this.locSymIds[i];
+        nn[i] = this.locNexts[i];
       }
-      self.locSymIds = ns;
-      self.locNexts = nn;
-      self.locCap = nc;
+      this.locSymIds = ns;
+      this.locNexts = nn;
+      this.locCap = nc;
     }
-    let locIdx: i32 = self.locCount;
-    self.locSymIds[locIdx] = locSym;
-    self.locNexts[locIdx] = -1;
-    self.locCount = locIdx + 1;
+    let locIdx: i32 = this.locCount;
+    this.locSymIds[locIdx] = locSym;
+    this.locNexts[locIdx] = -1;
+    this.locCount = locIdx + 1;
 
-    if (self.entriesPtr[entryIdx].locHead < 0) {
-      self.entriesPtr[entryIdx].locHead = locIdx;
-      self.entriesPtr[entryIdx].locTail = locIdx;
+    if (this.entriesPtr[entryIdx].locHead < 0) {
+      this.entriesPtr[entryIdx].locHead = locIdx;
+      this.entriesPtr[entryIdx].locTail = locIdx;
     } else {
-      let tail: i32 = self.entriesPtr[entryIdx].locTail;
-      self.locNexts[tail] = locIdx;
-      self.entriesPtr[entryIdx].locTail = locIdx;
+      let tail: i32 = this.entriesPtr[entryIdx].locTail;
+      this.locNexts[tail] = locIdx;
+      this.entriesPtr[entryIdx].locTail = locIdx;
     }
-    self.entriesPtr[entryIdx].locCount = self.entriesPtr[entryIdx].locCount + 1;
+    this.entriesPtr[entryIdx].locCount = this.entriesPtr[entryIdx].locCount + 1;
   }
 
-  fn addEntry(
-    self: ptr<I18nExtractor>,
+  addEntry(
     msgPtr: usize,
     msgLen: i32,
     ctxtPtr: usize,
@@ -258,7 +256,7 @@ export struct I18nExtractor {
     line: i32,
     stripQuotes: bool
   ): I18nEntryId {
-    if ((self as usize) == 0 || msgPtr == 0 || msgLen <= 0) return -1 as I18nEntryId;
+    if ((this as usize) == 0 || msgPtr == 0 || msgLen <= 0) return -1 as I18nEntryId;
     let mPtr: usize = msgPtr;
     let mLen: i32 = msgLen;
     if (stripQuotes && mLen >= 2) {
@@ -271,36 +269,36 @@ export struct I18nExtractor {
     }
     if (mLen <= 0) return -1 as I18nEntryId;
 
-    let msgSym: StrSymId = stringInternerIntern(self.internerPtr, mPtr, mLen) as StrSymId;
-    let cLen: i32 = ctxtPtr != 0 && ctxtLen > 0 ? ctxtLen : 0;
-    let ctxtSym: StrSymId = (cLen > 0 ? stringInternerIntern(self.internerPtr, ctxtPtr, cLen) : -1) as StrSymId;
+    let msgSym: StrSymId = stringInternerIntern(this.internerPtr, mPtr, mLen) as StrSymId;
+    let cLen: i32 = ctxtLen if ctxtPtr != 0 && ctxtLen > 0 else 0;
+    let ctxtSym: StrSymId = (stringInternerIntern(this.internerPtr, ctxtPtr, cLen) if cLen > 0 else -1) as StrSymId;
 
     let keySym: StrSymId = -1 as StrSymId;
-    with (scratchScope(self.scratch)) {
+    with (scratchScope(this.scratch)) {
       let keyLen: i32 = cLen + 1 + mLen;
-      let keyMem: ptr<u8> = self.scratch.allocU8(keyLen + 1);
+      let keyMem: ptr<u8> = this.scratch.allocU8(keyLen + 1);
       for (let i: i32 = 0; i < cLen; i += 1) {
         keyMem[i] = load<u8>(ctxtPtr + (i as usize));
       }
-      keyMem[cLen] = 4 as u8; // '\x04' context separator matching gettext & i18n-extractor.ts
+      keyMem[cLen] = 4u8; // '\x04' context separator matching gettext & i18n-extractor.ts
       for (let i: i32 = 0; i < mLen; i += 1) {
         keyMem[cLen + 1 + i] = load<u8>(mPtr + (i as usize));
       }
-      keySym = stringInternerIntern(self.internerPtr, keyMem as usize, keyLen) as StrSymId;
+      keySym = stringInternerIntern(this.internerPtr, keyMem as usize, keyLen) as StrSymId;
     }
 
-    let existing: I18nEntryId = self.findEntryByKey(keySym);
+    let existing: I18nEntryId = this.findEntryByKey(keySym);
     let idx: i32 = existing as i32;
     if (idx < 0) {
-      if (self.entryCount >= self.entryCap) {
-        let nc: i32 = self.entryCap * 2;
+      if (this.entryCount >= this.entryCap) {
+        let nc: i32 = this.entryCap * 2;
         let ne: ptr<I18nEntry> = stdAlloc(nc * (sizeof(I18nEntry) as i32)) as ptr<I18nEntry>;
-        for (let i: i32 = 0; i < self.entryCount; i += 1) ne[i] = self.entriesPtr[i];
-        self.entriesPtr = ne;
-        self.entryCap = nc;
+        for (let i: i32 = 0; i < this.entryCount; i += 1) ne[i] = this.entriesPtr[i];
+        this.entriesPtr = ne;
+        this.entryCap = nc;
       }
-      idx = self.entryCount;
-      self.entriesPtr[idx] = I18nEntry {
+      idx = this.entryCount;
+      this.entriesPtr[idx] = I18nEntry {
         id: idx as I18nEntryId,
         msgIdSym: msgSym,
         msgCtxtSym: ctxtSym,
@@ -308,21 +306,21 @@ export struct I18nExtractor {
         locHead: -1,
         locTail: -1,
         locCount: 0,
-        firstLine: line > 0 ? line : 1,
+        firstLine: line if line > 0 else 1,
       };
-      self.entryCount = idx + 1;
+      this.entryCount = idx + 1;
     }
 
     if (srcFilePtr != 0 && srcFileLen > 0 && line > 0) {
-      with (scratchScope(self.scratch)) {
-        let locMem: ptr<u8> = self.scratch.allocU8(srcFileLen + 20);
+      with (scratchScope(this.scratch)) {
+        let locMem: ptr<u8> = this.scratch.allocU8(srcFileLen + 20);
         for (let i: i32 = 0; i < srcFileLen; i += 1) {
           locMem[i] = load<u8>(srcFilePtr + (i as usize));
         }
-        locMem[srcFileLen] = 58 as u8; // ':'
+        locMem[srcFileLen] = 58u8; // ':'
         let pos: i32 = srcFileLen + 1;
         let v: i32 = line;
-        let rev: ptr<u8> = self.scratch.allocU8(16);
+        let rev: ptr<u8> = this.scratch.allocU8(16);
         let rn: i32 = 0;
         while (v > 0) {
           rev[rn] = (48 + (v % 10)) as u8;
@@ -334,15 +332,15 @@ export struct I18nExtractor {
           locMem[pos] = rev[rn];
           pos += 1;
         }
-        let locSym: i32 = stringInternerIntern(self.internerPtr, locMem as usize, pos);
-        self.appendLoc(idx, locSym);
+        let locSym: i32 = stringInternerIntern(this.internerPtr, locMem as usize, pos);
+        this.appendLoc(idx, locSym);
       }
     }
 
     return idx as I18nEntryId;
   }
 
-  fn pushScope(self: ptr<I18nExtractor>, ptr: usize, len: i32, stripQuotes: bool): bool {
+  pushScope(ptr: usize, len: i32, stripQuotes: bool): bool {
     if (ptr == 0 || len <= 0) return false;
     let p: usize = ptr;
     let l: i32 = len;
@@ -355,33 +353,33 @@ export struct I18nExtractor {
       }
     }
     if (l <= 0) return false;
-    if (self.scopeDepth >= self.scopeCap) {
-      let nc: i32 = self.scopeCap * 2;
+    if (this.scopeDepth >= this.scopeCap) {
+      let nc: i32 = this.scopeCap * 2;
       let ns: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-      for (let i: i32 = 0; i < self.scopeDepth; i += 1) ns[i] = self.scopeStackPtr[i];
-      self.scopeStackPtr = ns;
-      self.scopeCap = nc;
+      for (let i: i32 = 0; i < this.scopeDepth; i += 1) ns[i] = this.scopeStackPtr[i];
+      this.scopeStackPtr = ns;
+      this.scopeCap = nc;
     }
-    let sym: i32 = stringInternerIntern(self.internerPtr, p, l);
-    self.scopeStackPtr[self.scopeDepth] = sym;
-    self.scopeDepth = self.scopeDepth + 1;
+    let sym: i32 = stringInternerIntern(this.internerPtr, p, l);
+    this.scopeStackPtr[this.scopeDepth] = sym;
+    this.scopeDepth = this.scopeDepth + 1;
     return true;
   }
 
-  fn popScope(self: ptr<I18nExtractor>): void {
-    if (self.scopeDepth > 0) self.scopeDepth = self.scopeDepth - 1;
+  popScope(): void {
+    if (this.scopeDepth > 0) this.scopeDepth = this.scopeDepth - 1;
   }
 
-  fn buildScopeContext(self: ptr<I18nExtractor>, outMem: ptr<u8>, maxBytes: i32): i32 {
+  buildScopeContext(outMem: ptr<u8>, maxBytes: i32): i32 {
     let pos: i32 = 0;
-    for (let i: i32 = 0; i < self.scopeDepth; i += 1) {
+    for (let i: i32 = 0; i < this.scopeDepth; i += 1) {
       if (i > 0 && pos < maxBytes) {
-        outMem[pos] = 46 as u8; // '.'
+        outMem[pos] = 46u8; // '.'
         pos += 1;
       }
-      let sym: i32 = self.scopeStackPtr[i];
-      let sp: usize = stringInternerPtr(self.internerPtr, sym);
-      let sl: i32 = stringInternerLen(self.internerPtr, sym);
+      let sym: i32 = this.scopeStackPtr[i];
+      let sp: usize = stringInternerPtr(this.internerPtr, sym);
+      let sl: i32 = stringInternerLen(this.internerPtr, sym);
       for (let k: i32 = 0; k < sl && pos < maxBytes; k += 1) {
         outMem[pos] = load<u8>(sp + (k as usize));
         pos += 1;
@@ -390,8 +388,7 @@ export struct I18nExtractor {
     return pos;
   }
 
-  fn walkNode(
-    self: ptr<I18nExtractor>,
+  walkNode(
     arenaPtr: usize,
     nodeId: i32,
     srcFilePtr: usize,
@@ -399,22 +396,22 @@ export struct I18nExtractor {
     depth: i32
   ): i32 {
     if (nodeId < 0 || depth > 128) return 0;
-    let a: CstArena = changetype<CstArena>(arenaPtr);
-    let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+    let a: CstArena = arenaPtr as CstArena;
+    let n: CstNode = cstNodePtr(arenaPtr, nodeId) as CstNode;
     if (n.kind == CST_ERROR) return 0;
 
     let added: i32 = 0;
     let pushedScopes: i32 = 0;
 
     // 1. Push any scope names declared on matching rules
-    for (let ri: i32 = 0; ri < self.ruleCount; ri += 1) {
-      let r: I18nRuleSpec = self.rulesPtr[ri];
+    for (let ri: i32 = 0; ri < this.ruleCount; ri += 1) {
+      let r: I18nRuleSpec = this.rulesPtr[ri];
       if (r.nodeKind != n.kind || !r.pushesScope) continue;
-      let scNodeId: i32 = r.scopeFieldId >= 0 ? cstChildByField(arenaPtr, nodeId, r.scopeFieldId) : nodeId;
+      let scNodeId: i32 = cstChildByField(arenaPtr, nodeId, r.scopeFieldId) if r.scopeFieldId >= 0 else nodeId;
       if (scNodeId >= 0) {
-        let sn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, scNodeId));
+        let sn: CstNode = cstNodePtr(arenaPtr, scNodeId) as CstNode;
         if (sn.end > sn.start && sn.kind != CST_ERROR) {
-          if (self.pushScope(a.srcPtr + (sn.start as usize), sn.end - sn.start, r.stripQuotes)) {
+          if (this.pushScope(a.srcPtr + (sn.start as usize), sn.end - sn.start, r.stripQuotes)) {
             pushedScopes += 1;
           }
         }
@@ -423,24 +420,24 @@ export struct I18nExtractor {
 
     // 2. Extract i18n text entries for matching rules
     let line: i32 = computeLine1Based(a.srcPtr, a.srcLen, n.start);
-    for (let ri: i32 = 0; ri < self.ruleCount; ri += 1) {
-      let r: I18nRuleSpec = self.rulesPtr[ri];
+    for (let ri: i32 = 0; ri < this.ruleCount; ri += 1) {
+      let r: I18nRuleSpec = this.rulesPtr[ri];
       if (r.nodeKind != n.kind || r.fieldId < -1) continue;
-      let txtNodeId: i32 = r.fieldId >= 0 ? cstChildByField(arenaPtr, nodeId, r.fieldId) : nodeId;
+      let txtNodeId: i32 = cstChildByField(arenaPtr, nodeId, r.fieldId) if r.fieldId >= 0 else nodeId;
       if (txtNodeId < 0) continue;
-      let tn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, txtNodeId));
+      let tn: CstNode = cstNodePtr(arenaPtr, txtNodeId) as CstNode;
       if (tn.end <= tn.start || tn.kind == CST_ERROR) continue;
 
       let txtPtr: usize = a.srcPtr + (tn.start as usize);
       let txtLen: i32 = tn.end - tn.start;
 
-      with (scratchScope(self.scratch)) {
-        let ctxtBuf: ptr<u8> = self.scratch.allocU8(2048);
-        let ctxtLen: i32 = self.buildScopeContext(ctxtBuf, 2000);
-        match (r.contextMode) {
+      with (scratchScope(this.scratch)) {
+        let ctxtBuf: ptr<u8> = this.scratch.allocU8(2048);
+        let ctxtLen: i32 = this.buildScopeContext(ctxtBuf, 2000);
+        switch (r.contextMode) {
           Self => {
             if (ctxtLen > 0 && ctxtLen < 2000) {
-              ctxtBuf[ctxtLen] = 46 as u8;
+              ctxtBuf[ctxtLen] = 46u8;
               ctxtLen += 1;
             }
             for (let k: i32 = 0; k < txtLen && ctxtLen < 2040; k += 1) {
@@ -451,7 +448,7 @@ export struct I18nExtractor {
           Scope => {},
           _ => {}
         }
-        let eid: I18nEntryId = self.addEntry(
+        let eid: I18nEntryId = this.addEntry(
           txtPtr,
           txtLen,
           ctxtBuf as usize,
@@ -468,56 +465,55 @@ export struct I18nExtractor {
     // 3. Recurse over healthy children
     let ch: i32 = n.firstChild;
     while (ch >= 0) {
-      added += self.walkNode(arenaPtr, ch, srcFilePtr, srcFileLen, depth + 1);
-      ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+      added += this.walkNode(arenaPtr, ch, srcFilePtr, srcFileLen, depth + 1);
+      ch = (cstNodePtr(arenaPtr, ch) as CstNode).nextSibling;
     }
 
     // 4. Pop pushed scopes
     for (let p: i32 = 0; p < pushedScopes; p += 1) {
-      self.popScope();
+      this.popScope();
     }
     return added;
   }
 
-  fn extractFromCst(
-    self: ptr<I18nExtractor>,
+  extractFromCst(
     arenaPtr: usize,
     rootId: i32,
     srcFilePtr: usize,
     srcFileLen: i32
   ): i32 {
-    if ((self as usize) == 0 || arenaPtr == 0 || rootId < 0) return 0;
-    return self.walkNode(arenaPtr, rootId, srcFilePtr, srcFileLen, 0);
+    if ((this as usize) == 0 || arenaPtr == 0 || rootId < 0) return 0;
+    return this.walkNode(arenaPtr, rootId, srcFilePtr, srcFileLen, 0);
   }
 
-  fn count(self: ptr<I18nExtractor>): i32 {
-    return (self as usize) != 0 ? self.entryCount : 0;
+  count(): i32 {
+    return this.entryCount if (this as usize) != 0 else 0;
   }
 
-  fn entryAt(self: ptr<I18nExtractor>, id: I18nEntryId): I18nEntry {
-    return self.entriesPtr[id as i32];
+  entryAt(id: I18nEntryId): I18nEntry {
+    return this.entriesPtr[id as i32];
   }
 
-  fn msgIdPtr(self: ptr<I18nExtractor>, id: I18nEntryId): usize {
-    return stringInternerPtr(self.internerPtr, self.entriesPtr[id as i32].msgIdSym as i32);
+  msgIdPtr(id: I18nEntryId): usize {
+    return stringInternerPtr(this.internerPtr, this.entriesPtr[id as i32].msgIdSym as i32);
   }
 
-  fn msgIdLen(self: ptr<I18nExtractor>, id: I18nEntryId): i32 {
-    return stringInternerLen(self.internerPtr, self.entriesPtr[id as i32].msgIdSym as i32);
+  msgIdLen(id: I18nEntryId): i32 {
+    return stringInternerLen(this.internerPtr, this.entriesPtr[id as i32].msgIdSym as i32);
   }
 
-  fn msgCtxtPtr(self: ptr<I18nExtractor>, id: I18nEntryId): usize {
-    let sym: i32 = self.entriesPtr[id as i32].msgCtxtSym as i32;
-    return sym >= 0 ? stringInternerPtr(self.internerPtr, sym) : 0;
+  msgCtxtPtr(id: I18nEntryId): usize {
+    let sym: i32 = this.entriesPtr[id as i32].msgCtxtSym as i32;
+    return stringInternerPtr(this.internerPtr, sym) if sym >= 0 else 0;
   }
 
-  fn msgCtxtLen(self: ptr<I18nExtractor>, id: I18nEntryId): i32 {
-    let sym: i32 = self.entriesPtr[id as i32].msgCtxtSym as i32;
-    return sym >= 0 ? stringInternerLen(self.internerPtr, sym) : 0;
+  msgCtxtLen(id: I18nEntryId): i32 {
+    let sym: i32 = this.entriesPtr[id as i32].msgCtxtSym as i32;
+    return stringInternerLen(this.internerPtr, sym) if sym >= 0 else 0;
   }
 
-  fn generatePot(self: ptr<I18nExtractor>, outBuf: usize): i32 {
-    if ((self as usize) == 0 || outBuf == 0) return 0;
+  generatePot(outBuf: usize): i32 {
+    if ((this as usize) == 0 || outBuf == 0) return 0;
     // msgid ""
     stdBufStr(outBuf, "msgid " as ptr<u8>);
     stdBufByte(outBuf, 34);
@@ -551,19 +547,19 @@ export struct I18nExtractor {
     stdBufByte(outBuf, 10);
     stdBufByte(outBuf, 10);
 
-    for (let i: i32 = 0; i < self.entryCount; i += 1) {
-      let e: I18nEntry = self.entriesPtr[i];
+    for (let i: i32 = 0; i < this.entryCount; i += 1) {
+      let e: I18nEntry = this.entriesPtr[i];
       let curLoc: i32 = e.locHead;
       while (curLoc >= 0) {
-        let lSym: i32 = self.locSymIds[curLoc];
+        let lSym: i32 = this.locSymIds[curLoc];
         stdBufStr(outBuf, "#: " as ptr<u8>);
-        stdBufSlice(outBuf, stringInternerPtr(self.internerPtr, lSym), stringInternerLen(self.internerPtr, lSym));
+        stdBufSlice(outBuf, stringInternerPtr(this.internerPtr, lSym), stringInternerLen(this.internerPtr, lSym));
         stdBufByte(outBuf, 10);
-        curLoc = self.locNexts[curLoc];
+        curLoc = this.locNexts[curLoc];
       }
       if ((e.msgCtxtSym as i32) >= 0) {
-        let cp: usize = stringInternerPtr(self.internerPtr, e.msgCtxtSym as i32);
-        let cl: i32 = stringInternerLen(self.internerPtr, e.msgCtxtSym as i32);
+        let cp: usize = stringInternerPtr(this.internerPtr, e.msgCtxtSym as i32);
+        let cl: i32 = stringInternerLen(this.internerPtr, e.msgCtxtSym as i32);
         if (cl > 0) {
           stdBufStr(outBuf, "msgctxt " as ptr<u8>);
           appendPoEscaped(outBuf, cp, cl);
@@ -573,8 +569,8 @@ export struct I18nExtractor {
       stdBufStr(outBuf, "msgid " as ptr<u8>);
       appendPoEscaped(
         outBuf,
-        stringInternerPtr(self.internerPtr, e.msgIdSym as i32),
-        stringInternerLen(self.internerPtr, e.msgIdSym as i32)
+        stringInternerPtr(this.internerPtr, e.msgIdSym as i32),
+        stringInternerLen(this.internerPtr, e.msgIdSym as i32)
       );
       stdBufByte(outBuf, 10);
       stdBufStr(outBuf, "msgstr " as ptr<u8>);
@@ -597,8 +593,8 @@ export struct HookExtractor {
   ruleCap: i32;
   scratch: ptr<ScratchPool>;
 
-  fn create(initCap: i32): ptr<HookExtractor> {
-    let eCap: i32 = initCap > 16 ? initCap : 64;
+  create(initCap: i32): ptr<HookExtractor> {
+    let eCap: i32 = initCap if initCap > 16 else 64;
     let rCap: i32 = 32;
     let hx: ptr<HookExtractor> = stdAlloc(sizeof(HookExtractor) as i32) as ptr<HookExtractor>;
     hx.internerPtr = stringInternerNew(0, eCap * 4, 8192);
@@ -612,8 +608,7 @@ export struct HookExtractor {
     return hx;
   }
 
-  fn addRule(
-    self: ptr<HookExtractor>,
+  addRule(
     nodeKind: i32,
     fieldId: i32,
     kind: HookKind,
@@ -623,22 +618,18 @@ export struct HookExtractor {
     targetKindLen: i32,
     resolveQualified: bool
   ): bool {
-    if ((self as usize) == 0) return false;
-    if (self.ruleCount >= self.ruleCap) {
-      let nc: i32 = self.ruleCap * 2;
+    if ((this as usize) == 0) return false;
+    if (this.ruleCount >= this.ruleCap) {
+      let nc: i32 = this.ruleCap * 2;
       let nr: ptr<HookRuleSpec> = stdAlloc(nc * (sizeof(HookRuleSpec) as i32)) as ptr<HookRuleSpec>;
-      for (let i: i32 = 0; i < self.ruleCount; i += 1) nr[i] = self.rulesPtr[i];
-      self.rulesPtr = nr;
-      self.ruleCap = nc;
+      for (let i: i32 = 0; i < this.ruleCount; i += 1) nr[i] = this.rulesPtr[i];
+      this.rulesPtr = nr;
+      this.ruleCap = nc;
     }
-    let hnSym: StrSymId = (hookNamePtr != 0 && hookNameLen > 0
-      ? stringInternerIntern(self.internerPtr, hookNamePtr, hookNameLen)
-      : -1) as StrSymId;
-    let tkSym: StrSymId = (targetKindPtr != 0 && targetKindLen > 0
-      ? stringInternerIntern(self.internerPtr, targetKindPtr, targetKindLen)
-      : -1) as StrSymId;
-    let idx: i32 = self.ruleCount;
-    self.rulesPtr[idx] = HookRuleSpec {
+    let hnSym: StrSymId = (stringInternerIntern(this.internerPtr, hookNamePtr, hookNameLen) if hookNamePtr != 0 && hookNameLen > 0 else -1) as StrSymId;
+    let tkSym: StrSymId = (stringInternerIntern(this.internerPtr, targetKindPtr, targetKindLen) if targetKindPtr != 0 && targetKindLen > 0 else -1) as StrSymId;
+    let idx: i32 = this.ruleCount;
+    this.rulesPtr[idx] = HookRuleSpec {
       nodeKind: nodeKind,
       fieldId: fieldId,
       kind: kind,
@@ -646,12 +637,11 @@ export struct HookExtractor {
       targetKindSym: tkSym,
       resolveQualified: resolveQualified,
     };
-    self.ruleCount = idx + 1;
+    this.ruleCount = idx + 1;
     return true;
   }
 
-  fn registerHook(
-    self: ptr<HookExtractor>,
+  registerHook(
     kind: HookKind,
     nodeId: i32,
     nodeKind: i32,
@@ -665,25 +655,19 @@ export struct HookExtractor {
     targetLen: i32,
     resolveQualified: bool
   ): HookEntryId {
-    if ((self as usize) == 0) return -1 as HookEntryId;
-    if (self.entryCount >= self.entryCap) {
-      let nc: i32 = self.entryCap * 2;
+    if ((this as usize) == 0) return -1 as HookEntryId;
+    if (this.entryCount >= this.entryCap) {
+      let nc: i32 = this.entryCap * 2;
       let ne: ptr<HookEntry> = stdAlloc(nc * (sizeof(HookEntry) as i32)) as ptr<HookEntry>;
-      for (let i: i32 = 0; i < self.entryCount; i += 1) ne[i] = self.entriesPtr[i];
-      self.entriesPtr = ne;
-      self.entryCap = nc;
+      for (let i: i32 = 0; i < this.entryCount; i += 1) ne[i] = this.entriesPtr[i];
+      this.entriesPtr = ne;
+      this.entryCap = nc;
     }
-    let rSym: StrSymId = (ruleNamePtr != 0 && ruleNameLen > 0
-      ? stringInternerIntern(self.internerPtr, ruleNamePtr, ruleNameLen)
-      : -1) as StrSymId;
-    let hSym: StrSymId = (hookNamePtr != 0 && hookNameLen > 0
-      ? stringInternerIntern(self.internerPtr, hookNamePtr, hookNameLen)
-      : -1) as StrSymId;
-    let tSym: StrSymId = (targetPtr != 0 && targetLen > 0
-      ? stringInternerIntern(self.internerPtr, targetPtr, targetLen)
-      : -1) as StrSymId;
-    let idx: i32 = self.entryCount;
-    self.entriesPtr[idx] = HookEntry {
+    let rSym: StrSymId = (stringInternerIntern(this.internerPtr, ruleNamePtr, ruleNameLen) if ruleNamePtr != 0 && ruleNameLen > 0 else -1) as StrSymId;
+    let hSym: StrSymId = (stringInternerIntern(this.internerPtr, hookNamePtr, hookNameLen) if hookNamePtr != 0 && hookNameLen > 0 else -1) as StrSymId;
+    let tSym: StrSymId = (stringInternerIntern(this.internerPtr, targetPtr, targetLen) if targetPtr != 0 && targetLen > 0 else -1) as StrSymId;
+    let idx: i32 = this.entryCount;
+    this.entriesPtr[idx] = HookEntry {
       id: idx as HookEntryId,
       kind: kind,
       nodeId: nodeId,
@@ -695,18 +679,18 @@ export struct HookExtractor {
       targetSym: tSym,
       resolveQualified: resolveQualified,
     };
-    self.entryCount = idx + 1;
+    this.entryCount = idx + 1;
     return idx as HookEntryId;
   }
 
-  fn extractFromCst(self: ptr<HookExtractor>, arenaPtr: usize, rootId: i32): i32 {
-    if ((self as usize) == 0 || arenaPtr == 0 || rootId < 0) return 0;
-    let a: CstArena = changetype<CstArena>(arenaPtr);
+  extractFromCst(arenaPtr: usize, rootId: i32): i32 {
+    if ((this as usize) == 0 || arenaPtr == 0 || rootId < 0) return 0;
+    let a: CstArena = arenaPtr as CstArena;
     let extracted: i32 = 0;
 
-    with (scratchScope(self.scratch)) {
-      let stackCap: i32 = a.nodeCount > 64 ? a.nodeCount : 64;
-      let stack: ptr<i32> = self.scratch.allocI32(stackCap);
+    with (scratchScope(this.scratch)) {
+      let stackCap: i32 = a.nodeCount if a.nodeCount > 64 else 64;
+      let stack: ptr<i32> = this.scratch.allocI32(stackCap);
       let top: i32 = 0;
       stack[top] = rootId;
       top += 1;
@@ -715,29 +699,29 @@ export struct HookExtractor {
         top -= 1;
         let nid: i32 = stack[top];
         if (nid < 0) continue;
-        let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nid));
+        let n: CstNode = cstNodePtr(arenaPtr, nid) as CstNode;
         if (n.kind == CST_ERROR) continue;
 
-        for (let ri: i32 = 0; ri < self.ruleCount; ri += 1) {
-          let r: HookRuleSpec = self.rulesPtr[ri];
+        for (let ri: i32 = 0; ri < this.ruleCount; ri += 1) {
+          let r: HookRuleSpec = this.rulesPtr[ri];
           if (r.nodeKind != n.kind) continue;
 
-          let nameNodeId: i32 = r.fieldId >= 0 ? cstChildByField(arenaPtr, nid, r.fieldId) : nid;
+          let nameNodeId: i32 = cstChildByField(arenaPtr, nid, r.fieldId) if r.fieldId >= 0 else nid;
           let rulePtr: usize = 0;
           let ruleLen: i32 = 0;
           if (nameNodeId >= 0) {
-            let nn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nameNodeId));
+            let nn: CstNode = cstNodePtr(arenaPtr, nameNodeId) as CstNode;
             if (nn.end > nn.start && nn.kind != CST_ERROR) {
               rulePtr = a.srcPtr + (nn.start as usize);
               ruleLen = nn.end - nn.start;
             }
           }
-          let hnPtr: usize = (r.hookNameSym as i32) >= 0 ? stringInternerPtr(self.internerPtr, r.hookNameSym as i32) : 0;
-          let hnLen: i32 = (r.hookNameSym as i32) >= 0 ? stringInternerLen(self.internerPtr, r.hookNameSym as i32) : 0;
-          let tkPtr: usize = (r.targetKindSym as i32) >= 0 ? stringInternerPtr(self.internerPtr, r.targetKindSym as i32) : 0;
-          let tkLen: i32 = (r.targetKindSym as i32) >= 0 ? stringInternerLen(self.internerPtr, r.targetKindSym as i32) : 0;
+          let hnPtr: usize = stringInternerPtr(this.internerPtr, r.hookNameSym as i32) if (r.hookNameSym as i32) >= 0 else 0;
+          let hnLen: i32 = stringInternerLen(this.internerPtr, r.hookNameSym as i32) if (r.hookNameSym as i32) >= 0 else 0;
+          let tkPtr: usize = stringInternerPtr(this.internerPtr, r.targetKindSym as i32) if (r.targetKindSym as i32) >= 0 else 0;
+          let tkLen: i32 = stringInternerLen(this.internerPtr, r.targetKindSym as i32) if (r.targetKindSym as i32) >= 0 else 0;
 
-          let hid: HookEntryId = self.registerHook(
+          let hid: HookEntryId = this.registerHook(
             r.kind,
             nid,
             n.kind,
@@ -759,7 +743,7 @@ export struct HookExtractor {
         let ch: i32 = n.firstChild;
         while (ch >= 0) {
           childCount += 1;
-          ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+          ch = (cstNodePtr(arenaPtr, ch) as CstNode).nextSibling;
         }
         if (childCount > 0 && top + childCount <= stackCap) {
           let writeIdx: i32 = top + childCount - 1;
@@ -767,7 +751,7 @@ export struct HookExtractor {
           while (ch >= 0) {
             stack[writeIdx] = ch;
             writeIdx -= 1;
-            ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+            ch = (cstNodePtr(arenaPtr, ch) as CstNode).nextSibling;
           }
           top += childCount;
         }
@@ -776,39 +760,39 @@ export struct HookExtractor {
     return extracted;
   }
 
-  fn count(self: ptr<HookExtractor>): i32 {
-    return (self as usize) != 0 ? self.entryCount : 0;
+  count(): i32 {
+    return this.entryCount if (this as usize) != 0 else 0;
   }
 
-  fn countByKind(self: ptr<HookExtractor>, kind: HookKind): i32 {
-    if ((self as usize) == 0) return 0;
+  countByKind(kind: HookKind): i32 {
+    if ((this as usize) == 0) return 0;
     let c: i32 = 0;
-    for (let i: i32 = 0; i < self.entryCount; i += 1) {
-      if ((self.entriesPtr[i].kind as i32) == (kind as i32)) c += 1;
+    for (let i: i32 = 0; i < this.entryCount; i += 1) {
+      if ((this.entriesPtr[i].kind as i32) == (kind as i32)) c += 1;
     }
     return c;
   }
 
-  fn entryAt(self: ptr<HookExtractor>, id: HookEntryId): HookEntry {
-    return self.entriesPtr[id as i32];
+  entryAt(id: HookEntryId): HookEntry {
+    return this.entriesPtr[id as i32];
   }
 
-  fn emitJson(self: ptr<HookExtractor>, outBuf: usize): i32 {
-    if ((self as usize) == 0 || outBuf == 0) return 0;
+  emitJson(outBuf: usize): i32 {
+    if ((this as usize) == 0 || outBuf == 0) return 0;
     stdBufByte(outBuf, 123); // '{'
     stdBufByte(outBuf, 34);
     stdBufStr(outBuf, "count" as ptr<u8>);
     stdBufByte(outBuf, 34);
     stdBufByte(outBuf, 58); // ':'
-    stdBufI32(outBuf, self.entryCount);
+    stdBufI32(outBuf, this.entryCount);
     stdBufByte(outBuf, 44); // ','
     stdBufByte(outBuf, 34);
     stdBufStr(outBuf, "hooks" as ptr<u8>);
     stdBufByte(outBuf, 34);
     stdBufStr(outBuf, ":[" as ptr<u8>);
-    for (let i: i32 = 0; i < self.entryCount; i += 1) {
+    for (let i: i32 = 0; i < this.entryCount; i += 1) {
       if (i > 0) stdBufByte(outBuf, 44);
-      let e: HookEntry = self.entriesPtr[i];
+      let e: HookEntry = this.entriesPtr[i];
       stdBufByte(outBuf, 123);
       stdBufByte(outBuf, 34);
       stdBufStr(outBuf, "kind" as ptr<u8>);
@@ -831,8 +815,8 @@ export struct HookExtractor {
       if ((e.ruleNameSym as i32) >= 0) {
         appendPoEscaped(
           outBuf,
-          stringInternerPtr(self.internerPtr, e.ruleNameSym as i32),
-          stringInternerLen(self.internerPtr, e.ruleNameSym as i32)
+          stringInternerPtr(this.internerPtr, e.ruleNameSym as i32),
+          stringInternerLen(this.internerPtr, e.ruleNameSym as i32)
         );
       } else {
         stdBufByte(outBuf, 34);
@@ -846,8 +830,8 @@ export struct HookExtractor {
       if ((e.hookNameSym as i32) >= 0) {
         appendPoEscaped(
           outBuf,
-          stringInternerPtr(self.internerPtr, e.hookNameSym as i32),
-          stringInternerLen(self.internerPtr, e.hookNameSym as i32)
+          stringInternerPtr(this.internerPtr, e.hookNameSym as i32),
+          stringInternerLen(this.internerPtr, e.hookNameSym as i32)
         );
       } else {
         stdBufByte(outBuf, 34);

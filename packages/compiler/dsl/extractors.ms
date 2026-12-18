@@ -27,7 +27,7 @@ export function extractHooksJson(symPtr: usize, symCount: i32, outBuf: usize, ba
   let relSymPtr: usize = symPtr + baseDelta;
   for (let i: i32 = 0; i < symCount; i++) {
     if (i > 0) bufByte(outBuf, 44);
-    let hdr: SymBlockHeader = changetype<SymBlockHeader>(relSymPtr + ((i * 24) as usize));
+    let hdr: SymBlockHeader = (relSymPtr + ((i * 24) as usize)) as SymBlockHeader;
     bufJsonBytes(outBuf, reloc(hdr.blkPtr, baseDelta) as ptr<u8>, hdr.blkLen);
   }
   bufStr(outBuf, "]}");

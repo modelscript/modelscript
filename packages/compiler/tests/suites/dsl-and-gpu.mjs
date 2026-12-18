@@ -17,13 +17,13 @@ export async function runDslAndGpuSuite({ pkgDir, run, runWasm, shouldRun }) {
     assert.ok(parsed.symbols.some((s) => s.name === "main" && s.kind === "fn"));
 
     const tmpBad = path.join(pkgDir, "dist", "tmp_bad_lsp.ms");
-    fs.writeFileSync(tmpBad, "fn bad( { return 1; }\n");
+    fs.writeFileSync(tmpBad, "function bad( { return 1; }\n");
     const badRes = spawnSync("node", [runWasm, "dist/msx-lsp.wasm", "dist/tmp_bad_lsp.ms"], {
       cwd: pkgDir,
       encoding: "utf8",
     });
     fs.unlinkSync(tmpBad);
-    assert.ok(badRes.stderr.includes("1:9-1:10: error: Unexpected"), `expected syntax error range in stderr, got: ${badRes.stderr}`);
+    assert.ok(badRes.stderr.includes("1:15-1:16: error: Unexpected"), `expected syntax error range in stderr, got: ${badRes.stderr}`);
     console.log(`   OK: msx-lsp.wasm analyzed tests/sample.ms (${parsed.symbols.length} symbols) + reported syntax errors`);
   }
 
@@ -102,7 +102,7 @@ language calc {
     );
   }
 }
-export fn main(): i32 { return 0; }
+export function main(): i32 { return 0; }
 `;
     const tmpCalc = path.join(pkgDir, "dist", "tmp_calc_dsl.ms");
     fs.writeFileSync(tmpCalc, calcDsl);
@@ -174,13 +174,13 @@ export fn main(): i32 { return 0; }
     console.log("51. Testing linear CST unparser / formatter (dsl/unparser.ms -> msx fmt)...");
     run("node", [runWasm, "dist/msx.wasm", "dsl/fmt-cli.ms", "-o", "dist/dsl_unparser.wasm"]);
     const tmpUnfmt = path.join(pkgDir, "dist", "tmp_unfmt.ms");
-    fs.writeFileSync(tmpUnfmt, "fn add(a:i32,b:i32):i32{return a+b;}\n");
+    fs.writeFileSync(tmpUnfmt, "function add(a:i32,b:i32):i32{return a+b;}\n");
     const formatted = execFileSync("node", ["host/ms.mjs", "fmt", "dist/tmp_unfmt.ms"], {
       cwd: pkgDir,
       encoding: "utf8",
     });
     fs.unlinkSync(tmpUnfmt);
-    assert.ok(formatted.includes("fn add(a: i32, b: i32): i32 {"), `unexpected formatted output: ${formatted}`);
+    assert.ok(formatted.includes("function add(a: i32, b: i32): i32 {"), `unexpected formatted output: ${formatted}`);
     assert.ok(formatted.includes("  return a + b;"));
     console.log("   OK: msx fmt formatted source via dsl/unparser.ms");
   }
@@ -222,7 +222,7 @@ language det {
     stmt = seq(semanticToken("keyword", "let"), ident, "=", int_lit, ";");
   }
 }
-export fn main(): i32 { return 0; }
+export function main(): i32 { return 0; }
 `;
     const tmpDet = path.join(pkgDir, "dist", "tmp_det_dsl.ms");
     fs.writeFileSync(tmpDet, detDsl);
@@ -260,7 +260,7 @@ export fn main(): i32 { return 0; }
     }
     const input =
       rpcFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) +
-      rpcFrame({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: "file:///t.ms", text: "fn foo(): i32 { return 1; }\n)asd\n" } } }) +
+      rpcFrame({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: "file:///t.ms", text: "function foo(): i32 { return 1; }\n)asd\n" } } }) +
       rpcFrame({ jsonrpc: "2.0", id: 2, method: "textDocument/documentSymbol", params: { textDocument: { uri: "file:///t.ms" } } }) +
       rpcFrame({ jsonrpc: "2.0", id: 3, method: "shutdown" }) +
       rpcFrame({ jsonrpc: "2.0", method: "exit" });

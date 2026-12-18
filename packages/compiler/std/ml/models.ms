@@ -8,7 +8,7 @@ import { sigmoidF64 } from "../math/elementary";
 // Fit Ridge Regression: min ||X w - y||^2 + lambda ||w||^2
 // X: rows x cols, y: rows, outW: cols
 // `work`: caller buffer of size (cols * cols + cols) f64s.
-export fn ridgeFitF64(
+export function ridgeFitF64(
   x: ptr<f64>,
   y: ptr<f64>,
   rows: i32,
@@ -45,7 +45,7 @@ export fn ridgeFitF64(
   return true;
 }
 
-export fn linearPredictF64(x: ptr<f64>, w: ptr<f64>, bias: f64, outY: ptr<f64>, rows: i32, cols: i32): void {
+export function linearPredictF64(x: ptr<f64>, w: ptr<f64>, bias: f64, outY: ptr<f64>, rows: i32, cols: i32): void {
   for (let r: i32 = 0; r < rows; r += 1) {
     let off: i32 = r * cols;
     let acc: f64 = bias;
@@ -59,7 +59,7 @@ export fn linearPredictF64(x: ptr<f64>, w: ptr<f64>, bias: f64, outY: ptr<f64>, 
 // Lloyd's K-Means clustering on `rows x cols` data.
 // `centroids`: k x cols (initialized by caller, updated in-place).
 // `assign`: rows i32s, `counts`: k i32s.
-export fn kmeansFitF64(
+export function kmeansFitF64(
   x: ptr<f64>,
   rows: i32,
   cols: i32,
@@ -135,7 +135,7 @@ export fn kmeansFitF64(
 
 // Fit PCA on `x` (rows x cols) and project to `nComp` components (`outProj`: rows x nComp).
 // `work` must have size >= (cols*cols + cols*cols + cols + cols) f64s.
-export fn pcaFitTransformF64(
+export function pcaFitTransformF64(
   x: ptr<f64>,
   rows: i32,
   cols: i32,
@@ -185,7 +185,7 @@ export fn pcaFitTransformF64(
 // Binary Logistic Regression (L2-regularized Gradient Descent) & KNN
 // ============================================================================
 
-export fn logisticFitF64(
+export function logisticFitF64(
   x: ptr<f64>,
   y: ptr<f64>,
   rows: i32,
@@ -216,7 +216,7 @@ export fn logisticFitF64(
   return w[cols];
 }
 
-export fn knnPredictClassF64(
+export function knnPredictClassF64(
   trainX: ptr<f64>,
   trainY: ptr<i32>,
   nTrain: i32,
@@ -274,7 +274,7 @@ export struct DecisionStump {
   bestGini: f64;
 }
 
-export fn decisionStumpFitF64(
+export function decisionStumpFitF64(
   x: ptr<f64>,
   y: ptr<i32>,
   rows: i32,
@@ -302,22 +302,22 @@ export fn decisionStumpFitF64(
       }
       let nl: i32 = l0 + l1;
       let nr: i32 = r0 + r1;
-      let giniL: f64 = nl > 0 ? (1.0 - ((l0 as f64) * (l0 as f64) + (l1 as f64) * (l1 as f64)) / ((nl as f64) * (nl as f64))) : 0.0;
-      let giniR: f64 = nr > 0 ? (1.0 - ((r0 as f64) * (r0 as f64) + (r1 as f64) * (r1 as f64)) / ((nr as f64) * (nr as f64))) : 0.0;
+      let giniL: f64 = (1.0 - ((l0 as f64) * (l0 as f64) + (l1 as f64) * (l1 as f64)) / ((nl as f64) * (nl as f64))) if nl > 0 else 0.0;
+      let giniR: f64 = (1.0 - ((r0 as f64) * (r0 as f64) + (r1 as f64) * (r1 as f64)) / ((nr as f64) * (nr as f64))) if nr > 0 else 0.0;
       let weighted: f64 = ((nl as f64) * giniL + (nr as f64) * giniR) / (rows as f64);
       if (weighted < stump.bestGini) {
         stump.bestGini = weighted;
         stump.featureIdx = c;
         stump.threshold = thr;
-        stump.leftClass = l0 >= l1 ? 0 : 1;
-        stump.rightClass = r0 >= r1 ? 0 : 1;
+        stump.leftClass = 0 if l0 >= l1 else 1;
+        stump.rightClass = 0 if r0 >= r1 else 1;
       }
     }
   }
 }
 
-export fn decisionStumpPredict(stump: DecisionStump, row: ptr<f64>): i32 {
-  return row[stump.featureIdx] <= stump.threshold ? stump.leftClass : stump.rightClass;
+export function decisionStumpPredict(stump: DecisionStump, row: ptr<f64>): i32 {
+  return stump.leftClass if row[stump.featureIdx] <= stump.threshold else stump.rightClass;
 }
 
 // ============================================================================
@@ -349,7 +349,7 @@ function fitTreeNode(
   for (let i: i32 = 0; i < count; i += 1) {
     if (y[rowIdx[i]] == 0) c0 += 1; else c1 += 1;
   }
-  let maj: i32 = c0 >= c1 ? 0 : 1;
+  let maj: i32 = 0 if c0 >= c1 else 1;
   if (depth >= maxDepth || c0 == 0 || c1 == 0 || (nodeIdx * 2 + 2) >= dt.maxNodes) {
     dt.featIdx[nodeIdx] = -1;
     dt.leafClass[nodeIdx] = maj;
@@ -416,7 +416,7 @@ function fitTreeNode(
   fitTreeNode(dt, nodeIdx * 2 + 2, x, y, ((rowIdx as usize) + ((lCount * 4) as usize)) as ptr<i32>, rCount, cols, depth + 1, maxDepth, ((scratchRowIdx as usize) + ((count * 4) as usize)) as ptr<i32>);
 }
 
-export fn decisionTreeFitF64(
+export function decisionTreeFitF64(
   dt: DecisionTree,
   maxNodes: i32,
   featBuf: ptr<i32>,
@@ -443,12 +443,12 @@ export fn decisionTreeFitF64(
   fitTreeNode(dt, 0, x, y, rowIdx, rows, cols, 0, maxDepth, scratch);
 }
 
-export fn decisionTreePredict(dt: DecisionTree, row: ptr<f64>): i32 {
+export function decisionTreePredict(dt: DecisionTree, row: ptr<f64>): i32 {
   let idx: i32 = 0;
   while (idx >= 0 && idx < dt.maxNodes) {
     let f: i32 = dt.featIdx[idx];
     if (f < 0) return dt.leafClass[idx];
-    idx = row[f] <= dt.thresh[idx] ? (idx * 2 + 1) : (idx * 2 + 2);
+    idx = (idx * 2 + 1) if row[f] <= dt.thresh[idx] else (idx * 2 + 2);
   }
   return 0;
 }

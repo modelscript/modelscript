@@ -67,7 +67,7 @@ function mMatchLit(ptr: usize, len: i32, c0: i32, c1: i32, c2: i32, c3: i32, c4:
 function getVar(vars: usize, ptr: usize, len: i32): i32 {
   let c = vars;
   while (c != 0) {
-    let v = changetype<MacroVar>(c);
+    let v = c as MacroVar;
     if (mStrEq(v.namePtr, v.nameLen, ptr, len)) return v.val;
     c = v.next;
   }
@@ -79,7 +79,7 @@ function setVar(varsPtr: usize, ptr: usize, len: i32, val: i32): void {
   let head = load<usize>(varsPtr);
   let c = head;
   while (c != 0) {
-    let v = changetype<MacroVar>(c);
+    let v = c as MacroVar;
     if (mStrEq(v.namePtr, v.nameLen, ptr, len)) {
       v.val = val;
       return;
@@ -87,7 +87,7 @@ function setVar(varsPtr: usize, ptr: usize, len: i32, val: i32): void {
     c = v.next;
   }
   let nvPtr = alloc(24);
-  let nv = changetype<MacroVar>(nvPtr);
+  let nv = nvPtr as MacroVar;
   nv.namePtr = ptr;
   nv.nameLen = len;
   nv.val = val;
@@ -97,20 +97,20 @@ function setVar(varsPtr: usize, ptr: usize, len: i32, val: i32): void {
 
 function astSetRetInt(fnPtr: usize, val: i32): void {
   if (fnPtr == 0) return;
-  let f = changetype<AstNode>(fnPtr);
+  let f = fnPtr as AstNode;
   if (f.right == 0) return;
-  let blk = changetype<AstNode>(f.right);
+  let blk = f.right as AstNode;
   let s = blk.firstChild;
   while (s != 0) {
-    let sn = changetype<AstNode>(s);
+    let sn = s as AstNode;
     if (sn.kind == NK_RETURN && sn.left != 0) {
-      let lit = changetype<AstNode>(sn.left);
+      let lit = sn.left as AstNode;
       if (lit.kind == NK_INT) {
         lit.intVal = val;
         return;
       }
       let newLit = newNode(NK_INT, sn.line, sn.col);
-      changetype<AstNode>(newLit).intVal = val;
+      (newLit as AstNode).intVal = val;
       sn.left = newLit;
       return;
     }
@@ -121,7 +121,7 @@ function astSetRetInt(fnPtr: usize, val: i32): void {
 @unsafe
 function evalMacroExpr(varsPtr: usize, nodePtr: usize): i32 {
   if (nodePtr == 0) return 0;
-  let n = changetype<AstNode>(nodePtr);
+  let n = nodePtr as AstNode;
   if (n.kind == NK_INT) return n.intVal;
   if (n.kind == NK_IDENT) return getVar(load<usize>(varsPtr), n.namePtr, n.nameLen);
   if (n.kind == NK_BINARY) {
@@ -130,25 +130,25 @@ function evalMacroExpr(varsPtr: usize, nodePtr: usize): i32 {
     if (n.op == TK_PLUS) return l + r;
     if (n.op == TK_MINUS) return l - r;
     if (n.op == TK_STAR) return l * r;
-    if (n.op == TK_EQEQ) return l == r ? 1 : 0;
-    if (n.op == TK_NEQ) return l != r ? 1 : 0;
-    if (n.op == TK_LT) return l < r ? 1 : 0;
-    if (n.op == TK_GT) return l > r ? 1 : 0;
+    if (n.op == TK_EQEQ) return 1 if l == r else 0;
+    if (n.op == TK_NEQ) return 1 if l != r else 0;
+    if (n.op == TK_LT) return 1 if l < r else 0;
+    if (n.op == TK_GT) return 1 if l > r else 0;
     return 0;
   }
   if (n.kind == NK_ASSIGN) {
     let rv = evalMacroExpr(varsPtr, n.right);
-    let lhs = changetype<AstNode>(n.left);
+    let lhs = n.left as AstNode;
     if (lhs.kind == NK_IDENT) setVar(varsPtr, lhs.namePtr, lhs.nameLen, rv);
     return rv;
   }
   if (n.kind == NK_CALL) {
-    let callee = changetype<AstNode>(n.left);
+    let callee = n.left as AstNode;
     if (callee.kind == NK_IDENT) {
       // "ast_set_ret_int" (15)
       if (mMatchLit(callee.namePtr, callee.nameLen, 97, 115, 116, 95, 115, 101, 116, 95, 114, 101, 116, 95, 105, 110, 116, 15)) {
         let a1 = n.firstChild;
-        let a2 = a1 != 0 ? changetype<AstNode>(a1).next : 0;
+        let a2 = (a1 as AstNode).next if a1 != 0 else 0;
         let targetFn = evalMacroExpr(varsPtr, a1) as usize;
         let val = evalMacroExpr(varsPtr, a2);
         astSetRetInt(targetFn, val);
@@ -162,7 +162,7 @@ function evalMacroExpr(varsPtr: usize, nodePtr: usize): i32 {
       // "store" (5)
       if (mMatchLit(callee.namePtr, callee.nameLen, 115, 116, 111, 114, 101, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5)) {
         let a1 = n.firstChild;
-        let a2 = a1 != 0 ? changetype<AstNode>(a1).next : 0;
+        let a2 = (a1 as AstNode).next if a1 != 0 else 0;
         let addr = evalMacroExpr(varsPtr, a1) as usize;
         let val = evalMacroExpr(varsPtr, a2);
         store<i32>(addr, val);
@@ -175,12 +175,12 @@ function evalMacroExpr(varsPtr: usize, nodePtr: usize): i32 {
 
 function evalMacroStmt(varsPtr: usize, stmtPtr: usize): void {
   if (stmtPtr == 0) return;
-  let n = changetype<AstNode>(stmtPtr);
+  let n = stmtPtr as AstNode;
   if (n.kind == NK_BLOCK) {
     let c = n.firstChild;
     while (c != 0) {
       evalMacroStmt(varsPtr, c);
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return;
   }
@@ -217,7 +217,7 @@ function fnvQueryKind(namePtr: usize, nameLen: i32): i32 {
 
 function mMakeType(namePtr: usize, nameLen: i32): usize {
   let p: usize = newNode(NK_TYPE_NAMED, 1, 1);
-  let n: AstNode = changetype<AstNode>(p);
+  let n: AstNode = p as AstNode;
   n.namePtr = namePtr;
   n.nameLen = nameLen;
   return p;
@@ -225,7 +225,7 @@ function mMakeType(namePtr: usize, nameLen: i32): usize {
 
 function mMakeIdent(namePtr: usize, nameLen: i32): usize {
   let p: usize = newNode(NK_IDENT, 1, 1);
-  let n: AstNode = changetype<AstNode>(p);
+  let n: AstNode = p as AstNode;
   n.namePtr = namePtr;
   n.nameLen = nameLen;
   return p;
@@ -233,13 +233,13 @@ function mMakeIdent(namePtr: usize, nameLen: i32): usize {
 
 function mMakeInt(v: i32): usize {
   let p: usize = newNode(NK_INT, 1, 1);
-  changetype<AstNode>(p).intVal = v;
+  (p as AstNode).intVal = v;
   return p;
 }
 
 function mMakeCall(calleePtr: usize, calleeLen: i32, typeArg: usize): usize {
   let p: usize = newNode(NK_CALL, 1, 1);
-  let n: AstNode = changetype<AstNode>(p);
+  let n: AstNode = p as AstNode;
   n.left = mMakeIdent(calleePtr, calleeLen);
   n.extra = typeArg;
   return p;
@@ -260,7 +260,7 @@ struct LoweredQueryInfo {
 @unsafe
 function retTypeKind(typeNodePtr: usize): i32 {
   if (typeNodePtr == 0) return 0; // i32
-  let t: AstNode = changetype<AstNode>(typeNodePtr);
+  let t: AstNode = typeNodePtr as AstNode;
   if (t.nameLen == 3) {
     if (load<u8>(t.namePtr) == 105 && load<u8>(t.namePtr + 1) == 54 && load<u8>(t.namePtr + 2) == 52) return 1; // i64
     if (load<u8>(t.namePtr) == 102 && load<u8>(t.namePtr + 1) == 54 && load<u8>(t.namePtr + 2) == 52) return 2; // f64
@@ -281,22 +281,22 @@ function retTypeKind(typeNodePtr: usize): i32 {
 
 @unsafe
 function lowerQueryAnnotationFn(progPtr: usize, declPtr: usize, qKind: i32, listHeadPtr: usize): void {
-  let decl: AstNode = changetype<AstNode>(declPtr);
+  let decl: AstNode = declPtr as AstNode;
   let p1Ptr: usize = decl.firstChild;
   if (p1Ptr == 0) return;
-  let p2Ptr: usize = changetype<AstNode>(p1Ptr).next;
+  let p2Ptr: usize = (p1Ptr as AstNode).next;
   if (p2Ptr == 0) return;
-  let p1: AstNode = changetype<AstNode>(p1Ptr);
-  let p2: AstNode = changetype<AstNode>(p2Ptr);
+  let p1: AstNode = p1Ptr as AstNode;
+  let p2: AstNode = p2Ptr as AstNode;
 
   let rKind: i32 = retTypeKind(decl.extra);
-  let valTypeNode: usize = decl.extra != 0 ? decl.extra : mMakeType("i32" as usize, 3);
-  let valBytes: i32 = rKind != 0 ? 8 : 4;
+  let valTypeNode: usize = decl.extra if decl.extra != 0 else mMakeType("i32" as usize, 3);
+  let valBytes: i32 = 8 if rKind != 0 else 4;
 
   // Record 2-arg query in pull dispatcher list
-  if (changetype<AstNode>(p2Ptr).next == 0) {
+  if ((p2Ptr as AstNode).next == 0) {
     let qiPtr: usize = alloc(sizeof(LoweredQueryInfo));
-    let qi: LoweredQueryInfo = changetype<LoweredQueryInfo>(qiPtr);
+    let qi: LoweredQueryInfo = qiPtr as LoweredQueryInfo;
     qi.namePtr = decl.namePtr;
     qi.nameLen = decl.nameLen;
     qi.qKind = qKind;
@@ -319,7 +319,7 @@ function lowerQueryAnnotationFn(progPtr: usize, declPtr: usize, qKind: i32, list
   store<u8>(implName + ((prefixLen + decl.nameLen) as usize), 0);
 
   let implPtr: usize = newNode(NK_FN, decl.line, decl.col);
-  let implFn: AstNode = changetype<AstNode>(implPtr);
+  let implFn: AstNode = implPtr as AstNode;
   implFn.namePtr = implName;
   implFn.nameLen = prefixLen + decl.nameLen;
   implFn.op = 0;
@@ -329,9 +329,9 @@ function lowerQueryAnnotationFn(progPtr: usize, declPtr: usize, qKind: i32, list
   // Clone parameter list into implFn and record argument names for wrapper call
   let curP: usize = decl.firstChild;
   while (curP != 0) {
-    let pn: AstNode = changetype<AstNode>(curP);
+    let pn: AstNode = curP as AstNode;
     let cpPtr: usize = newNode(NK_PARAM, pn.line, pn.col);
-    let cp: AstNode = changetype<AstNode>(cpPtr);
+    let cp: AstNode = cpPtr as AstNode;
     cp.namePtr = pn.namePtr;
     cp.nameLen = pn.nameLen;
     cp.typeNode = pn.typeNode;
@@ -347,7 +347,7 @@ function lowerQueryAnnotationFn(progPtr: usize, declPtr: usize, qKind: i32, list
   let skAlloc: usize = mMakeCall("alloc" as usize, 5, 0);
   appendChild(skAlloc, mMakeInt(8));
   let skLetPtr: usize = newNode(NK_LET, decl.line, decl.col);
-  let skLet: AstNode = changetype<AstNode>(skLetPtr);
+  let skLet: AstNode = skLetPtr as AstNode;
   skLet.namePtr = "__qsk" as usize;
   skLet.nameLen = 5;
   skLet.typeNode = mMakeType("usize" as usize, 5);
@@ -358,7 +358,7 @@ function lowerQueryAnnotationFn(progPtr: usize, declPtr: usize, qKind: i32, list
   //   if (__ms_query_pull(db, load<i32>(__qsk), load<i32>(__qsk + 4)) == 0) { break; }
   // }
   let plus4Ptr: usize = newNode(NK_BINARY, decl.line, decl.col);
-  let plus4: AstNode = changetype<AstNode>(plus4Ptr);
+  let plus4: AstNode = plus4Ptr as AstNode;
   plus4.op = TK_PLUS;
   plus4.left = mMakeIdent("__qsk" as usize, 5);
   plus4.right = mMakeInt(4);
@@ -371,7 +371,7 @@ function lowerQueryAnnotationFn(progPtr: usize, declPtr: usize, qKind: i32, list
   appendChild(staleCall, plus4Ptr);
 
   let wCondPtr: usize = newNode(NK_BINARY, decl.line, decl.col);
-  let wCond: AstNode = changetype<AstNode>(wCondPtr);
+  let wCond: AstNode = wCondPtr as AstNode;
   wCond.op = TK_NEQ;
   wCond.left = staleCall;
   wCond.right = mMakeInt(0);
@@ -379,7 +379,7 @@ function lowerQueryAnnotationFn(progPtr: usize, declPtr: usize, qKind: i32, list
   let ldKind: usize = mMakeCall("load" as usize, 4, mMakeType("i32" as usize, 3));
   appendChild(ldKind, mMakeIdent("__qsk" as usize, 5));
   let plus4bPtr: usize = newNode(NK_BINARY, decl.line, decl.col);
-  let plus4b: AstNode = changetype<AstNode>(plus4bPtr);
+  let plus4b: AstNode = plus4bPtr as AstNode;
   plus4b.op = TK_PLUS;
   plus4b.left = mMakeIdent("__qsk" as usize, 5);
   plus4b.right = mMakeInt(4);
@@ -392,7 +392,7 @@ function lowerQueryAnnotationFn(progPtr: usize, declPtr: usize, qKind: i32, list
   appendChild(pullCall, ldKey);
 
   let pCondPtr: usize = newNode(NK_BINARY, decl.line, decl.col);
-  let pCond: AstNode = changetype<AstNode>(pCondPtr);
+  let pCond: AstNode = pCondPtr as AstNode;
   pCond.op = TK_EQEQ;
   pCond.left = pullCall;
   pCond.right = mMakeInt(0);
@@ -400,15 +400,15 @@ function lowerQueryAnnotationFn(progPtr: usize, declPtr: usize, qKind: i32, list
   let brkBlk: usize = newNode(NK_BLOCK, decl.line, decl.col);
   appendChild(brkBlk, newNode(NK_BREAK, decl.line, decl.col));
   let pIfPtr: usize = newNode(NK_IF, decl.line, decl.col);
-  changetype<AstNode>(pIfPtr).left = pCondPtr;
-  changetype<AstNode>(pIfPtr).right = brkBlk;
+  (pIfPtr as AstNode).left = pCondPtr;
+  (pIfPtr as AstNode).right = brkBlk;
 
   let wBody: usize = newNode(NK_BLOCK, decl.line, decl.col);
   appendChild(wBody, pIfPtr);
 
   let whilePtr: usize = newNode(NK_WHILE, decl.line, decl.col);
-  changetype<AstNode>(whilePtr).left = wCondPtr;
-  changetype<AstNode>(whilePtr).right = wBody;
+  (whilePtr as AstNode).left = wCondPtr;
+  (whilePtr as AstNode).right = wBody;
   appendChild(blkPtr, whilePtr);
 
   // let __qhit: i32 = queryCheckMemo(db, qKind, key);
@@ -417,7 +417,7 @@ function lowerQueryAnnotationFn(progPtr: usize, declPtr: usize, qKind: i32, list
   appendChild(hitCall, mMakeInt(qKind));
   appendChild(hitCall, mMakeIdent(p2.namePtr, p2.nameLen));
   let hitLetPtr: usize = newNode(NK_LET, decl.line, decl.col);
-  let hitLet: AstNode = changetype<AstNode>(hitLetPtr);
+  let hitLet: AstNode = hitLetPtr as AstNode;
   hitLet.namePtr = "__qhit" as usize;
   hitLet.nameLen = 6;
   hitLet.typeNode = mMakeType("i32" as usize, 3);
@@ -426,7 +426,7 @@ function lowerQueryAnnotationFn(progPtr: usize, declPtr: usize, qKind: i32, list
 
   // if (__qhit >= 0) { return load<T>(queryMemoValPtr(db, __qhit)); }
   let condPtr: usize = newNode(NK_BINARY, decl.line, decl.col);
-  let cond: AstNode = changetype<AstNode>(condPtr);
+  let cond: AstNode = condPtr as AstNode;
   cond.op = TK_GTE;
   cond.left = mMakeIdent("__qhit" as usize, 6);
   cond.right = mMakeInt(0);
@@ -437,11 +437,11 @@ function lowerQueryAnnotationFn(progPtr: usize, declPtr: usize, qKind: i32, list
   let loadCall: usize = mMakeCall("load" as usize, 4, valTypeNode);
   appendChild(loadCall, valPtrCall);
   let hitRetPtr: usize = newNode(NK_RETURN, decl.line, decl.col);
-  changetype<AstNode>(hitRetPtr).left = loadCall;
+  (hitRetPtr as AstNode).left = loadCall;
   let thenBlkPtr: usize = newNode(NK_BLOCK, decl.line, decl.col);
   appendChild(thenBlkPtr, hitRetPtr);
   let ifPtr: usize = newNode(NK_IF, decl.line, decl.col);
-  let ifNode: AstNode = changetype<AstNode>(ifPtr);
+  let ifNode: AstNode = ifPtr as AstNode;
   ifNode.left = condPtr;
   ifNode.right = thenBlkPtr;
   appendChild(blkPtr, ifPtr);
@@ -452,7 +452,7 @@ function lowerQueryAnnotationFn(progPtr: usize, declPtr: usize, qKind: i32, list
   appendChild(beginCall, mMakeInt(qKind));
   appendChild(beginCall, mMakeIdent(p2.namePtr, p2.nameLen));
   let mLetPtr: usize = newNode(NK_LET, decl.line, decl.col);
-  let mLet: AstNode = changetype<AstNode>(mLetPtr);
+  let mLet: AstNode = mLetPtr as AstNode;
   mLet.namePtr = "__qm" as usize;
   mLet.nameLen = 4;
   mLet.typeNode = mMakeType("i32" as usize, 3);
@@ -463,12 +463,12 @@ function lowerQueryAnnotationFn(progPtr: usize, declPtr: usize, qKind: i32, list
   let implCall: usize = mMakeCall(implName, prefixLen + decl.nameLen, 0);
   curP = decl.firstChild;
   while (curP != 0) {
-    let pn: AstNode = changetype<AstNode>(curP);
+    let pn: AstNode = curP as AstNode;
     appendChild(implCall, mMakeIdent(pn.namePtr, pn.nameLen));
     curP = pn.next;
   }
   let resLetPtr: usize = newNode(NK_LET, decl.line, decl.col);
-  let resLet: AstNode = changetype<AstNode>(resLetPtr);
+  let resLet: AstNode = resLetPtr as AstNode;
   resLet.namePtr = "__qres" as usize;
   resLet.nameLen = 6;
   resLet.typeNode = valTypeNode;
@@ -479,7 +479,7 @@ function lowerQueryAnnotationFn(progPtr: usize, declPtr: usize, qKind: i32, list
   let allocCall: usize = mMakeCall("alloc" as usize, 5, 0);
   appendChild(allocCall, mMakeInt(valBytes));
   let bufLetPtr: usize = newNode(NK_LET, decl.line, decl.col);
-  let bufLet: AstNode = changetype<AstNode>(bufLetPtr);
+  let bufLet: AstNode = bufLetPtr as AstNode;
   bufLet.namePtr = "__qbuf" as usize;
   bufLet.nameLen = 6;
   bufLet.typeNode = mMakeType("usize" as usize, 5);
@@ -491,7 +491,7 @@ function lowerQueryAnnotationFn(progPtr: usize, declPtr: usize, qKind: i32, list
   appendChild(storeCall, mMakeIdent("__qbuf" as usize, 6));
   appendChild(storeCall, mMakeIdent("__qres" as usize, 6));
   let storeStmtPtr: usize = newNode(NK_EXPR_STMT, decl.line, decl.col);
-  changetype<AstNode>(storeStmtPtr).left = storeCall;
+  (storeStmtPtr as AstNode).left = storeCall;
   appendChild(blkPtr, storeStmtPtr);
 
   // queryEndCompute(db, __qm, __qbuf, valBytes);
@@ -501,12 +501,12 @@ function lowerQueryAnnotationFn(progPtr: usize, declPtr: usize, qKind: i32, list
   appendChild(endCall, mMakeIdent("__qbuf" as usize, 6));
   appendChild(endCall, mMakeInt(valBytes));
   let endStmtPtr: usize = newNode(NK_EXPR_STMT, decl.line, decl.col);
-  changetype<AstNode>(endStmtPtr).left = endCall;
+  (endStmtPtr as AstNode).left = endCall;
   appendChild(blkPtr, endStmtPtr);
 
   // return __qres;
   let finalRetPtr: usize = newNode(NK_RETURN, decl.line, decl.col);
-  changetype<AstNode>(finalRetPtr).left = mMakeIdent("__qres" as usize, 6);
+  (finalRetPtr as AstNode).left = mMakeIdent("__qres" as usize, 6);
   appendChild(blkPtr, finalRetPtr);
 
   decl.right = blkPtr;
@@ -514,61 +514,61 @@ function lowerQueryAnnotationFn(progPtr: usize, declPtr: usize, qKind: i32, list
 
 function appendQueryPullDispatcher(progPtr: usize, head: usize): void {
   let fnPtr: usize = newNode(NK_FN, 1, 1);
-  let f: AstNode = changetype<AstNode>(fnPtr);
+  let f: AstNode = fnPtr as AstNode;
   f.namePtr = "__ms_query_pull" as usize;
   f.nameLen = 15;
   f.op = 0;
   f.extra = mMakeType("i32" as usize, 3);
 
   let pDb: usize = newNode(NK_PARAM, 1, 1);
-  changetype<AstNode>(pDb).namePtr = "db" as usize;
-  changetype<AstNode>(pDb).nameLen = 2;
-  changetype<AstNode>(pDb).typeNode = mMakeType("usize" as usize, 5);
+  (pDb as AstNode).namePtr = "db" as usize;
+  (pDb as AstNode).nameLen = 2;
+  (pDb as AstNode).typeNode = mMakeType("usize" as usize, 5);
   appendChild(fnPtr, pDb);
 
   let pKind: usize = newNode(NK_PARAM, 1, 1);
-  changetype<AstNode>(pKind).namePtr = "qk" as usize;
-  changetype<AstNode>(pKind).nameLen = 2;
-  changetype<AstNode>(pKind).typeNode = mMakeType("i32" as usize, 3);
+  (pKind as AstNode).namePtr = "qk" as usize;
+  (pKind as AstNode).nameLen = 2;
+  (pKind as AstNode).typeNode = mMakeType("i32" as usize, 3);
   appendChild(fnPtr, pKind);
 
   let pKey: usize = newNode(NK_PARAM, 1, 1);
-  changetype<AstNode>(pKey).namePtr = "k" as usize;
-  changetype<AstNode>(pKey).nameLen = 1;
-  changetype<AstNode>(pKey).typeNode = mMakeType("i32" as usize, 3);
+  (pKey as AstNode).namePtr = "k" as usize;
+  (pKey as AstNode).nameLen = 1;
+  (pKey as AstNode).typeNode = mMakeType("i32" as usize, 3);
   appendChild(fnPtr, pKey);
 
   let body: usize = newNode(NK_BLOCK, 1, 1);
   let cur: usize = head;
   while (cur != 0) {
-    let qi: LoweredQueryInfo = changetype<LoweredQueryInfo>(cur);
+    let qi: LoweredQueryInfo = cur as LoweredQueryInfo;
     let eqCond: usize = newNode(NK_BINARY, 1, 1);
-    changetype<AstNode>(eqCond).op = TK_EQEQ;
-    changetype<AstNode>(eqCond).left = mMakeIdent("qk" as usize, 2);
-    changetype<AstNode>(eqCond).right = mMakeInt(qi.qKind);
+    (eqCond as AstNode).op = TK_EQEQ;
+    (eqCond as AstNode).left = mMakeIdent("qk" as usize, 2);
+    (eqCond as AstNode).right = mMakeInt(qi.qKind);
 
     let callFn: usize = mMakeCall(qi.namePtr, qi.nameLen, 0);
     appendChild(callFn, mMakeIdent("db" as usize, 2));
     appendChild(callFn, mMakeIdent("k" as usize, 1));
     let stmtCall: usize = newNode(NK_EXPR_STMT, 1, 1);
-    changetype<AstNode>(stmtCall).left = callFn;
+    (stmtCall as AstNode).left = callFn;
 
     let ret1: usize = newNode(NK_RETURN, 1, 1);
-    changetype<AstNode>(ret1).left = mMakeInt(1);
+    (ret1 as AstNode).left = mMakeInt(1);
 
     let thenB: usize = newNode(NK_BLOCK, 1, 1);
     appendChild(thenB, stmtCall);
     appendChild(thenB, ret1);
 
     let ifS: usize = newNode(NK_IF, 1, 1);
-    changetype<AstNode>(ifS).left = eqCond;
-    changetype<AstNode>(ifS).right = thenB;
+    (ifS as AstNode).left = eqCond;
+    (ifS as AstNode).right = thenB;
     appendChild(body, ifS);
 
     cur = qi.next;
   }
   let ret0: usize = newNode(NK_RETURN, 1, 1);
-  changetype<AstNode>(ret0).left = mMakeInt(0);
+  (ret0 as AstNode).left = mMakeInt(0);
   appendChild(body, ret0);
 
   f.right = body;
@@ -577,18 +577,18 @@ function appendQueryPullDispatcher(progPtr: usize, head: usize): void {
 
 @unsafe
 function isMacroFnDecl(fnPtr: usize): bool {
-  let d: AstNode = changetype<AstNode>(fnPtr);
+  let d: AstNode = fnPtr as AstNode;
   if (d.kind == NK_MACRO_FN) return true;
   if (d.kind != NK_FN) return false;
   let ann: usize = d.typeNode;
   while (ann != 0) {
-    let an: AstNode = changetype<AstNode>(ann);
+    let an: AstNode = ann as AstNode;
     if (an.kind == NK_ANNOTATION && sliceEq(an.namePtr, an.nameLen, "macro" as usize, 5)) return true;
     ann = an.next;
   }
   ann = d.extra;
   while (ann != 0) {
-    let an2: AstNode = changetype<AstNode>(ann);
+    let an2: AstNode = ann as AstNode;
     if (an2.kind == NK_ANNOTATION && sliceEq(an2.namePtr, an2.nameLen, "macro" as usize, 5)) return true;
     ann = an2.next;
   }
@@ -597,9 +597,9 @@ function isMacroFnDecl(fnPtr: usize): bool {
 
 @unsafe
 function findMacroFn(progPtr: usize, namePtr: usize, nameLen: i32): usize {
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (isMacroFnDecl(cur) && sliceEq(d.namePtr, d.nameLen, namePtr, nameLen)) return cur;
     cur = d.next;
   }
@@ -609,9 +609,9 @@ function findMacroFn(progPtr: usize, namePtr: usize, nameLen: i32): usize {
 @unsafe
 function unwrapQuoteBlock(blkPtr: usize): usize {
   if (blkPtr == 0) return 0;
-  let b: AstNode = changetype<AstNode>(blkPtr);
-  if (b.kind == NK_BLOCK && b.firstChild != 0 && changetype<AstNode>(b.firstChild).next == 0) {
-    let s: AstNode = changetype<AstNode>(b.firstChild);
+  let b: AstNode = blkPtr as AstNode;
+  if (b.kind == NK_BLOCK && b.firstChild != 0 && (b.firstChild as AstNode).next == 0) {
+    let s: AstNode = b.firstChild as AstNode;
     if ((s.kind == NK_EXPR_STMT || s.kind == NK_RETURN) && s.left != 0) return s.left;
   }
   return blkPtr;
@@ -619,17 +619,17 @@ function unwrapQuoteBlock(blkPtr: usize): usize {
 
 @unsafe
 function extractMacroQuoteTemplate(macroFnPtr: usize): usize {
-  let body: usize = changetype<AstNode>(macroFnPtr).right;
+  let body: usize = (macroFnPtr as AstNode).right;
   if (body == 0) return 0;
-  let cur: usize = changetype<AstNode>(body).firstChild;
+  let cur: usize = (body as AstNode).firstChild;
   while (cur != 0) {
-    let st: AstNode = changetype<AstNode>(cur);
+    let st: AstNode = cur as AstNode;
     let inner: usize = 0;
     if ((st.kind == NK_RETURN || st.kind == NK_EXPR_STMT) && st.left != 0) inner = st.left;
     if (inner != 0) {
-      let inN: AstNode = changetype<AstNode>(inner);
+      let inN: AstNode = inner as AstNode;
       if (inN.kind == NK_CALL && inN.left != 0 && inN.firstChild != 0) {
-        let cal: AstNode = changetype<AstNode>(inN.left);
+        let cal: AstNode = inN.left as AstNode;
         if (sliceEq(cal.namePtr, cal.nameLen, "__quote" as usize, 7)) {
           return unwrapQuoteBlock(inN.firstChild);
         }
@@ -644,21 +644,21 @@ function extractMacroQuoteTemplate(macroFnPtr: usize): usize {
 @unsafe
 function cloneMacroAstWithSubst(nodePtr: usize, paramHead: usize, argHead: usize, depth: i32): usize {
   if (nodePtr == 0 || depth > 64) return 0;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_IDENT && paramHead != 0) {
     let p: usize = paramHead;
     let a: usize = argHead;
     while (p != 0 && a != 0) {
-      let pn: AstNode = changetype<AstNode>(p);
+      let pn: AstNode = p as AstNode;
       if (sliceEq(n.namePtr, n.nameLen, pn.namePtr, pn.nameLen)) {
         return cloneMacroAstWithSubst(a, 0, 0, depth + 1);
       }
       p = pn.next;
-      a = changetype<AstNode>(a).next;
+      a = (a as AstNode).next;
     }
   }
   let cp: usize = newNode(n.kind, n.line, n.col);
-  let c: AstNode = changetype<AstNode>(cp);
+  let c: AstNode = cp as AstNode;
   c.op = n.op;
   c.intVal = n.intVal;
   c.floatVal = n.floatVal;
@@ -675,7 +675,7 @@ function cloneMacroAstWithSubst(nodePtr: usize, paramHead: usize, argHead: usize
   let ch: usize = n.firstChild;
   while (ch != 0) {
     appendChild(cp, cloneMacroAstWithSubst(ch, paramHead, argHead, depth + 1));
-    ch = changetype<AstNode>(ch).next;
+    ch = (ch as AstNode).next;
   }
   return cp;
 }
@@ -683,8 +683,8 @@ function cloneMacroAstWithSubst(nodePtr: usize, paramHead: usize, argHead: usize
 @unsafe
 function overwriteAstNodeInPlace(dstPtr: usize, srcPtr: usize): void {
   if (dstPtr == 0 || srcPtr == 0) return;
-  let dst: AstNode = changetype<AstNode>(dstPtr);
-  let src: AstNode = changetype<AstNode>(srcPtr);
+  let dst: AstNode = dstPtr as AstNode;
+  let src: AstNode = srcPtr as AstNode;
   dst.kind = src.kind;
   dst.op = src.op;
   dst.intVal = src.intVal;
@@ -703,24 +703,24 @@ function overwriteAstNodeInPlace(dstPtr: usize, srcPtr: usize): void {
 @unsafe
 function expandMacrosInNode(progPtr: usize, nodePtr: usize, depth: i32): void {
   if (nodePtr == 0 || depth > 64) return;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   expandMacrosInNode(progPtr, n.left, depth + 1);
   expandMacrosInNode(progPtr, n.right, depth + 1);
   expandMacrosInNode(progPtr, n.extra, depth + 1);
   let ch: usize = n.firstChild;
   while (ch != 0) {
-    let nxt: usize = changetype<AstNode>(ch).next;
+    let nxt: usize = (ch as AstNode).next;
     expandMacrosInNode(progPtr, ch, depth + 1);
     ch = nxt;
   }
   if (n.kind == NK_CALL && n.left != 0) {
-    let cal: AstNode = changetype<AstNode>(n.left);
+    let cal: AstNode = n.left as AstNode;
     if (n.op == 2) {
       let mFn: usize = findMacroFn(progPtr, cal.namePtr, cal.nameLen);
       if (mFn != 0) {
         let tmpl: usize = extractMacroQuoteTemplate(mFn);
         if (tmpl != 0) {
-          let expanded: usize = cloneMacroAstWithSubst(tmpl, changetype<AstNode>(mFn).firstChild, n.firstChild, 0);
+          let expanded: usize = cloneMacroAstWithSubst(tmpl, (mFn as AstNode).firstChild, n.firstChild, 0);
           overwriteAstNodeInPlace(nodePtr, expanded);
           expandMacrosInNode(progPtr, nodePtr, depth + 1);
           return;
@@ -737,44 +737,44 @@ function expandMacrosInNode(progPtr: usize, nodePtr: usize, depth: i32): void {
 
 @unsafe
 export function macroExpandProgram(progPtr: usize): void {
-  let prog = changetype<AstNode>(progPtr);
+  let prog = progPtr as AstNode;
   let qListHeadPtr: usize = alloc(8);
   store<usize>(qListHeadPtr, 0);
   let cur = prog.firstChild;
   while (cur != 0) {
-    let decl = changetype<AstNode>(cur);
+    let decl = cur as AstNode;
     let isFnAnn = decl.kind == NK_FN && decl.typeNode != 0;
     let isEntAnn = decl.kind == NK_ENTITY && decl.extra != 0;
     if (isFnAnn || isEntAnn) {
-      let annPtr = isFnAnn ? decl.typeNode : decl.extra;
+      let annPtr = decl.typeNode if isFnAnn else decl.extra;
       let keptHead: usize = 0;
       let keptTail: usize = 0;
       while (annPtr != 0) {
-        let ann = changetype<AstNode>(annPtr);
+        let ann = annPtr as AstNode;
         let nextAnn: usize = ann.next;
         let consumed: bool = false;
         if (ann.kind == NK_ANNOTATION) {
           let isQueryAnn: bool = mMatchLit(ann.namePtr, ann.nameLen, 113, 117, 101, 114, 121, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5);
           let isTrackedAnn: bool = mMatchLit(ann.namePtr, ann.nameLen, 116, 114, 97, 99, 107, 101, 100, 0, 0, 0, 0, 0, 0, 0, 0, 7);
           if (decl.kind == NK_FN && (isQueryAnn || isTrackedAnn)) {
-            let qk: i32 = ann.intVal > 0 ? ann.intVal : fnvQueryKind(decl.namePtr, decl.nameLen);
+            let qk: i32 = ann.intVal if ann.intVal > 0 else fnvQueryKind(decl.namePtr, decl.nameLen);
             lowerQueryAnnotationFn(progPtr, cur, qk, qListHeadPtr);
             consumed = true;
           } else {
             // Find matching NK_MACRO_FN
             let mCur = prog.firstChild;
             while (mCur != 0) {
-              let mNode = changetype<AstNode>(mCur);
+              let mNode = mCur as AstNode;
               if (mNode.kind == NK_MACRO_FN && mStrEq(mNode.namePtr, mNode.nameLen, ann.namePtr, ann.nameLen)) {
                 let varsPtr = alloc(8);
                 store<usize>(varsPtr, 0);
                 let p1 = mNode.firstChild;
                 if (p1 != 0) {
-                  let pn1 = changetype<AstNode>(p1);
+                  let pn1 = p1 as AstNode;
                   setVar(varsPtr, pn1.namePtr, pn1.nameLen, cur as i32);
                   let p2 = pn1.next;
                   if (p2 != 0) {
-                    let pn2 = changetype<AstNode>(p2);
+                    let pn2 = p2 as AstNode;
                     setVar(varsPtr, pn2.namePtr, pn2.nameLen, ann.intVal);
                   }
                 }
@@ -792,7 +792,7 @@ export function macroExpandProgram(progPtr: usize): void {
             keptHead = annPtr;
             keptTail = annPtr;
           } else {
-            changetype<AstNode>(keptTail).next = annPtr;
+            (keptTail as AstNode).next = annPtr;
             keptTail = annPtr;
           }
         }
@@ -811,7 +811,7 @@ export function macroExpandProgram(progPtr: usize): void {
   // Expand expression/statement-level `@macro(...)` calls and `quote { ... }`
   cur = prog.firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (!isMacroFnDecl(cur) && (d.kind == NK_FN || d.kind == NK_GLOBAL_LET)) {
       expandMacrosInNode(progPtr, cur, 0);
     }
@@ -822,11 +822,11 @@ export function macroExpandProgram(progPtr: usize): void {
   let prevM: usize = 0;
   cur = prog.firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     let nxt: usize = d.next;
     if (isMacroFnDecl(cur)) {
       if (prevM == 0) prog.firstChild = nxt;
-      else changetype<AstNode>(prevM).next = nxt;
+      else (prevM as AstNode).next = nxt;
     } else {
       prevM = cur;
     }

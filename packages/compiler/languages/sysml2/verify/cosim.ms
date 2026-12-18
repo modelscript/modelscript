@@ -5,7 +5,7 @@
 import { stdAlloc, stdSliceEq } from "../../../std/alloc/arena";
 import { diagBufNew, stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufSlice, stdBufStr } from "../../../std/text/buf";
 import { fabs } from "../../../std/math/elementary";
-import { floorF64 } from "../../../std/math/ad-dual-unboxed";
+import { floorF64 } from "../../../std/math/ad/dual-unboxed";
 import { daeBuilderToModel, DaeBuilder, DaeVarRec, dbStrLen, dbStrPtr, dbVarPtr } from "../../../std/dae/dae-builder";
 import {
   daeActiveIndexOfVar,
@@ -75,8 +75,8 @@ function kwIs(tp: usize, kwId: i32, lit: ptr<u8>, len: i32): bool {
 }
 
 function symArena(tp: usize, symId: i32): usize {
-  let a: usize = symId >= 0 ? sysmlSymArena(tp, symId) : 0;
-  return a != 0 ? a : changetype<SysmlTable>(tp).arenaPtr;
+  let a: usize = sysmlSymArena(tp, symId) if symId >= 0 else 0;
+  return a if a != 0 else (tp as SysmlTable).arenaPtr;
 }
 
 struct FumlEnv {
@@ -90,9 +90,9 @@ struct FumlEnv {
 }
 
 function fumlEnvNew(cap: i32): ptr<FumlEnv> {
-  let c: i32 = cap > 16 ? cap : 64;
+  let c: i32 = cap if cap > 16 else 64;
   let ep: usize = stdAlloc(sizeof(FumlEnv));
-  let e: FumlEnv = changetype<FumlEnv>(ep);
+  let e: FumlEnv = (ep as FumlEnv);
   e.namesPtr = stdAlloc(c * sizeof(usize)) as ptr<usize>;
   e.lensPtr = stdAlloc(c * 4) as ptr<i32>;
   e.valsPtr = stdAlloc(c * 8) as ptr<f64>;
@@ -105,7 +105,7 @@ function fumlEnvNew(cap: i32): ptr<FumlEnv> {
 
 function fumlEnvSet(env: ptr<FumlEnv>, namePtr: usize, nameLen: i32, val: f64): void {
   if (namePtr == 0 || nameLen <= 0) return;
-  let e: FumlEnv = changetype<FumlEnv>(env as usize);
+  let e: FumlEnv = ((env as usize) as FumlEnv);
   for (let i: i32 = 0; i < e.count; i += 1) {
     let np: usize = load<usize>((e.namesPtr as usize) + ((i * sizeof(usize)) as usize));
     if (stdSliceEq(np, e.lensPtr[i], namePtr, nameLen)) {
@@ -123,7 +123,7 @@ function fumlEnvSet(env: ptr<FumlEnv>, namePtr: usize, nameLen: i32, val: f64): 
 }
 
 function fumlEnvGet(env: ptr<FumlEnv>, namePtr: usize, nameLen: i32, okBox: ptr<i32>): f64 {
-  let e: FumlEnv = changetype<FumlEnv>(env as usize);
+  let e: FumlEnv = ((env as usize) as FumlEnv);
   for (let i: i32 = 0; i < e.count; i += 1) {
     let np: usize = load<usize>((e.namesPtr as usize) + ((i * sizeof(usize)) as usize));
     if (stdSliceEq(np, e.lensPtr[i], namePtr, nameLen)) {
@@ -137,7 +137,7 @@ function fumlEnvGet(env: ptr<FumlEnv>, namePtr: usize, nameLen: i32, okBox: ptr<
 
 @unsafe
 function trimCstSpan(srcPtr: usize, nodeId: i32, aPtr: usize, outStart: ptr<i32>, outEnd: ptr<i32>): void {
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(aPtr, nodeId));
+  let cn: CstNode = ((cstNodePtr(aPtr, nodeId)) as CstNode);
   let s: i32 = cn.start;
   let e: i32 = cn.end;
   while (s < e) {
@@ -157,11 +157,11 @@ function trimCstSpan(srcPtr: usize, nodeId: i32, aPtr: usize, outStart: ptr<i32>
 @unsafe
 function findDeepFieldLocal(aPtr: usize, nodeId: i32, fieldId: i32, depth: i32): i32 {
   if (aPtr == 0 || nodeId < 0 || depth > 10) return -1;
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(aPtr, nodeId));
+  let cn: CstNode = ((cstNodePtr(aPtr, nodeId)) as CstNode);
   if (cn.fieldId == fieldId) return nodeId;
   let ch: i32 = cn.firstChild;
   while (ch >= 0) {
-    let chn: CstNode = changetype<CstNode>(cstNodePtr(aPtr, ch));
+    let chn: CstNode = ((cstNodePtr(aPtr, ch)) as CstNode);
     if (chn.fieldId == fieldId) return ch;
     if (
       chn.kind == CST_ANON_LIST ||
@@ -181,11 +181,11 @@ function findDeepFieldLocal(aPtr: usize, nodeId: i32, fieldId: i32, depth: i32):
 @unsafe
 function findActionBlockBody(aPtr: usize, nodeId: i32, depth: i32): i32 {
   if (aPtr == 0 || nodeId < 0 || depth > 8) return -1;
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(aPtr, nodeId));
+  let cn: CstNode = ((cstNodePtr(aPtr, nodeId)) as CstNode);
   if (cn.kind == CST_R_BLOCK_BODY) return nodeId;
   let ch: i32 = cn.firstChild;
   while (ch >= 0) {
-    let chn: CstNode = changetype<CstNode>(cstNodePtr(aPtr, ch));
+    let chn: CstNode = ((cstNodePtr(aPtr, ch)) as CstNode);
     if (chn.kind == CST_R_BLOCK_BODY) return ch;
     if (chn.kind == CST_R_STMT_END || chn.kind == CST_ANON_LIST || (chn.firstChild >= 0 && !sysmlGlrIsNamedRule(chn.kind))) {
       let sub: i32 = findActionBlockBody(aPtr, ch, depth + 1);
@@ -203,14 +203,14 @@ function evalFumlNode(aPtr: usize, ea: usize, exprCstId: i32, env: ptr<FumlEnv>,
     okBox[0] = 0;
     return 0.0;
   }
-  let e: FumlEnv = changetype<FumlEnv>(env as usize);
+  let e: FumlEnv = ((env as usize) as FumlEnv);
   return sysmlEvalExpr(ea, eid, e.namesPtr as usize, e.lensPtr, e.valsPtr, e.count, okBox);
 }
 
 @unsafe
 function execAssign(aPtr: usize, ea: usize, lhsCstId: i32, rhsCstId: i32, env: ptr<FumlEnv>): void {
   if (lhsCstId < 0 || rhsCstId < 0) return;
-  let ca: CstArena = changetype<CstArena>(aPtr);
+  let ca: CstArena = (aPtr as CstArena);
   let sBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
   let eBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
   let okBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
@@ -223,11 +223,11 @@ function execAssign(aPtr: usize, ea: usize, lhsCstId: i32, rhsCstId: i32, env: p
 
 @unsafe
 function findCtrlElseBranch(aPtr: usize, ctrlNodeId: i32): i32 {
-  let ca: CstArena = changetype<CstArena>(aPtr);
-  let ch: i32 = changetype<CstNode>(cstNodePtr(aPtr, ctrlNodeId)).firstChild;
+  let ca: CstArena = (aPtr as CstArena);
+  let ch: i32 = ((cstNodePtr(aPtr, ctrlNodeId)) as CstNode).firstChild;
   let sawElse: bool = false;
   while (ch >= 0) {
-    let cn: CstNode = changetype<CstNode>(cstNodePtr(aPtr, ch));
+    let cn: CstNode = ((cstNodePtr(aPtr, ch)) as CstNode);
     if (!sawElse) {
       if (cn.firstChild < 0 && stdSliceEq(ca.srcPtr + (cn.start as usize), cn.end - cn.start, "else" as usize, 4)) {
         sawElse = true;
@@ -244,11 +244,11 @@ function findCtrlElseBranch(aPtr: usize, ctrlNodeId: i32): i32 {
 
 @unsafe
 function findCtrlUntilExpr(aPtr: usize, ctrlNodeId: i32): i32 {
-  let ca: CstArena = changetype<CstArena>(aPtr);
-  let ch: i32 = changetype<CstNode>(cstNodePtr(aPtr, ctrlNodeId)).firstChild;
+  let ca: CstArena = (aPtr as CstArena);
+  let ch: i32 = ((cstNodePtr(aPtr, ctrlNodeId)) as CstNode).firstChild;
   let sawUntil: bool = false;
   while (ch >= 0) {
-    let cn: CstNode = changetype<CstNode>(cstNodePtr(aPtr, ch));
+    let cn: CstNode = ((cstNodePtr(aPtr, ch)) as CstNode);
     if (!sawUntil) {
       if (cn.firstChild < 0 && stdSliceEq(ca.srcPtr + (cn.start as usize), cn.end - cn.start, "until" as usize, 5)) {
         sawUntil = true;
@@ -264,15 +264,15 @@ function findCtrlUntilExpr(aPtr: usize, ctrlNodeId: i32): i32 {
 @unsafe
 function execStmtNode(aPtr: usize, ea: usize, nodeId: i32, env: ptr<FumlEnv>, depth: i32): void {
   if (aPtr == 0 || nodeId < 0 || depth > 32) return;
-  let ca: CstArena = changetype<CstArena>(aPtr);
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(aPtr, nodeId));
+  let ca: CstArena = (aPtr as CstArena);
+  let cn: CstNode = ((cstNodePtr(aPtr, nodeId)) as CstNode);
   let k: i32 = cn.kind;
 
   if (k == CST_R_BLOCK_BODY) {
     let ch: i32 = cn.firstChild;
     while (ch >= 0) {
       execStmtNode(aPtr, ea, ch, env, depth + 1);
-      ch = changetype<CstNode>(cstNodePtr(aPtr, ch)).nextSibling;
+      ch = ((cstNodePtr(aPtr, ch)) as CstNode).nextSibling;
     }
     return;
   }
@@ -281,7 +281,7 @@ function execStmtNode(aPtr: usize, ea: usize, nodeId: i32, env: ptr<FumlEnv>, de
     let ch: i32 = cn.firstChild;
     while (ch >= 0) {
       execStmtNode(aPtr, ea, ch, env, depth + 1);
-      ch = changetype<CstNode>(cstNodePtr(aPtr, ch)).nextSibling;
+      ch = ((cstNodePtr(aPtr, ch)) as CstNode).nextSibling;
     }
     return;
   }
@@ -302,7 +302,7 @@ function execStmtNode(aPtr: usize, ea: usize, nodeId: i32, env: ptr<FumlEnv>, de
     }
     let fc: i32 = cn.firstChild;
     if (fc < 0) return;
-    let fcn: CstNode = changetype<CstNode>(cstNodePtr(aPtr, fc));
+    let fcn: CstNode = ((cstNodePtr(aPtr, fc)) as CstNode);
     let flen: i32 = fcn.end - fcn.start;
     let okBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
 
@@ -355,11 +355,11 @@ function execStmtNode(aPtr: usize, ea: usize, nodeId: i32, env: ptr<FumlEnv>, de
       if (varNode < 0) {
         let ch: i32 = cn.firstChild;
         while (ch >= 0) {
-          if (changetype<CstNode>(cstNodePtr(aPtr, ch)).kind == CST_R_NAME_IDENT) {
+          if (((cstNodePtr(aPtr, ch)) as CstNode).kind == CST_R_NAME_IDENT) {
             varNode = ch;
             break;
           }
-          ch = changetype<CstNode>(cstNodePtr(aPtr, ch)).nextSibling;
+          ch = ((cstNodePtr(aPtr, ch)) as CstNode).nextSibling;
         }
       }
       let guardC: i32 = cstField_guard(aPtr, nodeId);
@@ -367,14 +367,14 @@ function execStmtNode(aPtr: usize, ea: usize, nodeId: i32, env: ptr<FumlEnv>, de
       if (varNode >= 0 && guardC >= 0 && bodyC >= 0) {
         let geid: i32 = sysmlLowerCstExpr(ea, aPtr, guardC);
         if (geid >= 0) {
-          let gen: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, geid));
+          let gen: SysmlExprNode = ((sysmlExprPtr(ea, geid)) as SysmlExprNode);
           if (gen.kind == SE_BIN && gen.op == SOP_RANGE) {
-            let eObj: FumlEnv = changetype<FumlEnv>(env as usize);
+            let eObj: FumlEnv = ((env as usize) as FumlEnv);
             let loV: f64 = sysmlEvalExpr(ea, gen.left, eObj.namesPtr as usize, eObj.lensPtr, eObj.valsPtr, eObj.count, okBox);
             let okLo: i32 = okBox[0];
             let hiV: f64 = sysmlEvalExpr(ea, gen.right, eObj.namesPtr as usize, eObj.lensPtr, eObj.valsPtr, eObj.count, okBox);
             if (okLo != 0 && okBox[0] != 0) {
-              let vn: CstNode = changetype<CstNode>(cstNodePtr(aPtr, varNode));
+              let vn: CstNode = ((cstNodePtr(aPtr, varNode)) as CstNode);
               let loI: i32 = floorF64(loV) as i32;
               let hiI: i32 = floorF64(hiV) as i32;
               let limit: i32 = hiI - loI + 1;
@@ -407,7 +407,7 @@ function execStmtNode(aPtr: usize, ea: usize, nodeId: i32, env: ptr<FumlEnv>, de
             fumlEnvSet(env, ca.srcPtr + (sBox[0] as usize), eBox[0] - sBox[0], val);
           }
         } else {
-          let eObj: FumlEnv = changetype<FumlEnv>(env as usize);
+          let eObj: FumlEnv = ((env as usize) as FumlEnv);
           eObj.hasLastExpr = 1;
           eObj.lastExprVal = val;
         }
@@ -420,7 +420,7 @@ function execStmtNode(aPtr: usize, ea: usize, nodeId: i32, env: ptr<FumlEnv>, de
     let okBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
     let val: f64 = evalFumlNode(aPtr, ea, nodeId, env, okBox);
     if (okBox[0] != 0) {
-      let eObj: FumlEnv = changetype<FumlEnv>(env as usize);
+      let eObj: FumlEnv = ((env as usize) as FumlEnv);
       eObj.hasLastExpr = 1;
       eObj.lastExprVal = val;
     }
@@ -429,7 +429,7 @@ function execStmtNode(aPtr: usize, ea: usize, nodeId: i32, env: ptr<FumlEnv>, de
 }
 
 // Concrete fUML execution of an action/calc body; writes output variable values to outValsPtr and returns output count
-export fn sysmlRunActionFuml(
+export function sysmlRunActionFuml(
   tp: usize,
   actionSymId: i32,
   inNamesPtr: usize,
@@ -439,23 +439,23 @@ export fn sysmlRunActionFuml(
   outValsPtr: ptr<f64>
 ): i32 {
   if (tp == 0 || actionSymId < 0) return 0;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   if (actionSymId >= tbl.symCount) return 0;
 
-  let act: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, actionSymId));
+  let act: SysmlSymEntry = ((sysmlSymPtr(tp, actionSymId)) as SysmlSymEntry);
   let ea: usize = sysmlExprArenaNew(64);
   let env: ptr<FumlEnv> = fumlEnvNew(64);
   let okBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
 
   // 1. Seed defaults from child attributes/parameters
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let ch: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (ch.parentId != actionSymId || ch.nameId < 0) continue;
     let np: usize = sysmlStrPtr(tp, ch.nameId);
     let nl: i32 = sysmlStrLen(tp, ch.nameId);
     if (ch.valCstId >= 0) {
       let val: f64 = evalFumlNode(symArena(tp, i), ea, ch.valCstId, env, okBox);
-      fumlEnvSet(env, np, nl, okBox[0] != 0 ? val : 0.0);
+      fumlEnvSet(env, np, nl, val if okBox[0] != 0 else 0.0);
     } else {
       fumlEnvSet(env, np, nl, 0.0);
     }
@@ -472,7 +472,7 @@ export fn sysmlRunActionFuml(
 
   // 3. Re-evaluate non-`in` child valCstId bindings against bound inputs
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let ch: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (ch.parentId != actionSymId || ch.valCstId < 0) continue;
     if ((ch.flags & SYF_IN) != 0) continue;
     let val: f64 = evalFumlNode(symArena(tp, i), ea, ch.valCstId, env, okBox);
@@ -480,7 +480,7 @@ export fn sysmlRunActionFuml(
       if (ch.nameId >= 0) {
         fumlEnvSet(env, sysmlStrPtr(tp, ch.nameId), sysmlStrLen(tp, ch.nameId), val);
       } else {
-        let eObj: FumlEnv = changetype<FumlEnv>(env as usize);
+        let eObj: FumlEnv = ((env as usize) as FumlEnv);
         eObj.hasLastExpr = 1;
         eObj.lastExprVal = val;
       }
@@ -497,7 +497,7 @@ export fn sysmlRunActionFuml(
   // 5. Collect output values (`out` / `return` parameters, or trailing calc expression)
   let outCount: i32 = 0;
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let ch: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (ch.parentId != actionSymId) continue;
     let isOut: bool = (ch.flags & SYF_OUT) != 0 || kwIs(tp, ch.elemKwId, "return" as ptr<u8>, 6);
     if (!isOut) continue;
@@ -510,7 +510,7 @@ export fn sysmlRunActionFuml(
     } else if (ch.valCstId >= 0) {
       v = evalFumlNode(symArena(tp, i), ea, ch.valCstId, env, okBox);
     } else {
-      let eObj: FumlEnv = changetype<FumlEnv>(env as usize);
+      let eObj: FumlEnv = ((env as usize) as FumlEnv);
       if (eObj.hasLastExpr != 0) v = eObj.lastExprVal;
     }
     if ((outValsPtr as usize) != 0) outValsPtr[outCount] = v;
@@ -518,7 +518,7 @@ export fn sysmlRunActionFuml(
   }
 
   if (outCount == 0) {
-    let eObj: FumlEnv = changetype<FumlEnv>(env as usize);
+    let eObj: FumlEnv = ((env as usize) as FumlEnv);
     if (eObj.hasLastExpr != 0) {
       if ((outValsPtr as usize) != 0) outValsPtr[0] = eObj.lastExprVal;
       outCount = 1;
@@ -626,7 +626,7 @@ function pushCsvF64(buf: usize, val: f64): void {
 }
 
 // Co-simulate discrete state machine / fUML action events alongside continuous DAE stepping; returns CSV stdBuf
-export fn sysmlStepCoSim(tp: usize, tStart: f64, tEnd: f64, dt: f64): usize {
+export function sysmlStepCoSim(tp: usize, tStart: f64, tEnd: f64, dt: f64): usize {
   let out: usize = stdBufNew(4096);
   if (tp == 0 || dt <= 0.0 || tEnd < tStart) {
     stdBufStr(out, "time" as ptr<u8>);
@@ -634,7 +634,7 @@ export fn sysmlStepCoSim(tp: usize, tStart: f64, tEnd: f64, dt: f64): usize {
     return out;
   }
 
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let ea: usize = sysmlExprArenaNew(64);
   let okBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
 
@@ -647,7 +647,7 @@ export fn sysmlStepCoSim(tp: usize, tStart: f64, tEnd: f64, dt: f64): usize {
   let stateNameIds: ptr<i32> = stdAlloc(maxStates * 4) as ptr<i32>;
   let stateCount: i32 = 0;
   for (let i: i32 = 0; i < tbl.symCount && stateCount < maxStates; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (se.kind == SYM_USAGE && se.nameId >= 0 && kwIs(tp, se.elemKwId, "state" as ptr<u8>, 5)) {
       let dup: bool = false;
       if (stateCount > 0) {
@@ -673,7 +673,7 @@ export fn sysmlStepCoSim(tp: usize, tStart: f64, tEnd: f64, dt: f64): usize {
   let trCount: i32 = 0;
   if (stateCount > 0) {
     for (let ri: i32 = 0; ri < tbl.relCount && trCount < maxTrans; ri += 1) {
-      let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+      let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
       if (r.kind != REL_TRANSITIONS || r.srcNameId < 0 || r.tgtNameId < 0) continue;
       let sIdx: i32 = -1;
       let tIdx: i32 = -1;
@@ -684,7 +684,7 @@ export fn sysmlStepCoSim(tp: usize, tStart: f64, tEnd: f64, dt: f64): usize {
       if (sIdx >= 0 && tIdx >= 0) {
         trSrcIdx[trCount] = sIdx;
         trTgtIdx[trCount] = tIdx;
-        trGuardEid[trCount] = r.guardCstId >= 0 ? sysmlLowerCstExpr(ea, symArena(tp, r.ownerSymId), r.guardCstId) : -1;
+        trGuardEid[trCount] = sysmlLowerCstExpr(ea, symArena(tp, r.ownerSymId), r.guardCstId) if r.guardCstId >= 0 else -1;
         trCount += 1;
       }
     }
@@ -695,7 +695,7 @@ export fn sysmlStepCoSim(tp: usize, tStart: f64, tEnd: f64, dt: f64): usize {
   let actSymIds: ptr<i32> = stdAlloc(maxActs * 4) as ptr<i32>;
   let actCount: i32 = 0;
   for (let i: i32 = 0; i < tbl.symCount && actCount < maxActs; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (se.kind == SYM_DEF && (kwIs(tp, se.elemKwId, "action" as ptr<u8>, 6) || kwIs(tp, se.elemKwId, "calc" as ptr<u8>, 4))) {
       actSymIds[actCount] = i;
       actCount += 1;
@@ -704,7 +704,7 @@ export fn sysmlStepCoSim(tp: usize, tStart: f64, tEnd: f64, dt: f64): usize {
 
   // Step count
   let dur: f64 = tEnd - tStart;
-  let steps: i32 = dur > 0.0 ? (floorF64(dur / dt + 1.0e-9) as i32) : 0;
+  let steps: i32 = (floorF64(dur / dt + 1.0e-9) as i32) if dur > 0.0 else 0;
   if (dur > 0.0 && steps <= 0) steps = 1;
   if (steps > 10000) steps = 10000;
 
@@ -736,14 +736,14 @@ export fn sysmlStepCoSim(tp: usize, tStart: f64, tEnd: f64, dt: f64): usize {
   colDaeIdx[0] = -1;
 
   if (daeOk) {
-    let b: DaeBuilder = changetype<DaeBuilder>(bp);
+    let b: DaeBuilder = (bp as DaeBuilder);
     for (let i: i32 = 0; i < nActive && colCount < maxCols; i += 1) {
       let np: usize = daeActiveVarNamePtr(mPtr, i);
       let nl: i32 = daeActiveVarNameLen(mPtr, i);
       if (np == 0 || nl <= 0) continue;
       let initV: f64 = 0.0;
       for (let vi: i32 = 0; vi < b.varCount; vi += 1) {
-        let dv: DaeVarRec = changetype<DaeVarRec>(dbVarPtr(bp, vi));
+        let dv: DaeVarRec = ((dbVarPtr(bp, vi)) as DaeVarRec);
         if (stdSliceEq(dbStrPtr(bp, dv.nameId), dbStrLen(bp, dv.nameId), np, nl)) {
           initV = dv.startVal;
           break;
@@ -758,7 +758,7 @@ export fn sysmlStepCoSim(tp: usize, tStart: f64, tEnd: f64, dt: f64): usize {
     }
     // Also include simplified/aliased DAE variables (e.g. algebraic equations solved by daeStructuralSimplify)
     for (let vi: i32 = 0; vi < b.varCount && colCount < maxCols; vi += 1) {
-      let dv: DaeVarRec = changetype<DaeVarRec>(dbVarPtr(bp, vi));
+      let dv: DaeVarRec = ((dbVarPtr(bp, vi)) as DaeVarRec);
       if (dv.removed != 0) continue;
       let np: usize = dbStrPtr(bp, dv.nameId);
       let nl: i32 = dbStrLen(bp, dv.nameId);
@@ -771,7 +771,7 @@ export fn sysmlStepCoSim(tp: usize, tStart: f64, tEnd: f64, dt: f64): usize {
       }
       if (dup) continue;
       let mVid: i32 = daeFindVar(mPtr, np, nl);
-      let vVal: f64 = mVid >= 0 ? daeGetState(mPtr, mVid) : dv.startVal;
+      let vVal: f64 = daeGetState(mPtr, mVid) if mVid >= 0 else dv.startVal;
       store<usize>((colNames as usize) + ((colCount * sizeof(usize)) as usize), np);
       colLens[colCount] = nl;
       colVals[colCount] = vVal;
@@ -781,7 +781,7 @@ export fn sysmlStepCoSim(tp: usize, tStart: f64, tEnd: f64, dt: f64): usize {
     }
   } else {
     for (let i: i32 = 0; i < tbl.symCount && colCount < maxCols; i += 1) {
-      let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+      let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
       if (se.nameId < 0) continue;
       if (!kwIs(tp, se.elemKwId, "attribute" as ptr<u8>, 9) && !kwIs(tp, se.elemKwId, "feature" as ptr<u8>, 7)) continue;
       let np: usize = sysmlStrPtr(tp, se.nameId);
@@ -837,7 +837,7 @@ export fn sysmlStepCoSim(tp: usize, tStart: f64, tEnd: f64, dt: f64): usize {
       for (let c: i32 = 1; c < colCount; c += 1) {
         let dIdx: i32 = colDaeIdx[c];
         if (dIdx >= 0) {
-          colVals[c] = s == 0 ? colInitVals[c] : outStates[(s - 1) * nActive + dIdx];
+          colVals[c] = colInitVals[c] if s == 0 else outStates[(s - 1) * nActive + dIdx];
         }
       }
     }
@@ -849,7 +849,7 @@ export fn sysmlStepCoSim(tp: usize, tStart: f64, tEnd: f64, dt: f64): usize {
       if (nOut > 0) {
         let outIdx: i32 = 0;
         for (let si: i32 = 0; si < tbl.symCount && outIdx < nOut; si += 1) {
-          let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, si));
+          let ch: SysmlSymEntry = ((sysmlSymPtr(tp, si)) as SysmlSymEntry);
           if (ch.parentId != aSymId) continue;
           if ((ch.flags & SYF_OUT) == 0 && !kwIs(tp, ch.elemKwId, "return" as ptr<u8>, 6)) continue;
           if (ch.nameId >= 0) {

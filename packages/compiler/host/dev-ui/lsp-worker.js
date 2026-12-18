@@ -45,6 +45,12 @@ async function ensurePersistentWorkerLsp(vfs) {
       host_write_file() {
         return -1;
       },
+      host_list_dir() {
+        return -1;
+      },
+      host_exec() {
+        return -1;
+      },
       host_arg_count() {
         return 0;
       },
@@ -131,6 +137,12 @@ async function runCompiledMod(mod, args, vfs) {
         copy.set(new Uint8Array(memory.buffer, dataPtr, dataLen));
         vfs.set(p, copy);
         return dataLen;
+      },
+      host_list_dir() {
+        return -1;
+      },
+      host_exec() {
+        return -1;
       },
       host_arg_count() {
         return args.length;
@@ -316,6 +328,12 @@ self.onmessage = async (ev) => {
             host_write_file() {
               return 0;
             },
+            host_list_dir() {
+              return -1;
+            },
+            host_exec() {
+              return -1;
+            },
             host_arg_count() {
               return 0;
             },
@@ -413,6 +431,12 @@ self.onmessage = async (ev) => {
           },
           host_write_file() {
             return 0;
+          },
+          host_list_dir() {
+            return -1;
+          },
+          host_exec() {
+            return -1;
           },
           host_arg_count() {
             return 1;

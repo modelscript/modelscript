@@ -4,7 +4,7 @@
 import { cosF64, fabs, fmax, fmin, powF64, sinF64, sqrtF64 } from "../../std/math/elementary";
 import { CsrMatrix } from "../../std/math/sparse-matrix";
 import { ScratchPool, ScratchScope } from "../../std/alloc/scratch-pool";
-import { pfBuildYbusCsrDirectKernel, PowerFlowSolver } from "../../std/sci/power-systems";
+import { pfBuildYbusCsrDirectKernel, PowerFlowSolver } from "../../std/domain/power/power-systems";
 import {
   PbOut,
   pbClamp,
@@ -14,8 +14,8 @@ import {
   pbNonWindupLagInto,
   pbQuadraticSat,
   pbWashoutInto,
-} from "../../std/sci/power-blocks";
-import { DyrModelBank, DyrModelFamily, DyrModelKind, DyrModelRecord } from "../../std/sci/power-models/registry";
+} from "../../std/domain/power/power-blocks";
+import { DyrModelBank, DyrModelFamily, DyrModelKind, DyrModelRecord } from "../../std/domain/power/models/registry";
 import {
   rmsDaeAddDynLoad,
   rmsDaeAddFacts,
@@ -30,20 +30,20 @@ import {
   rmsDaeSetMachinePss,
   rmsDaeSetMachineSat,
   RmsDaeSystem,
-} from "../../std/sci/power-rms-dae";
-import { ModalAnalysisResult, ModalMode, modalAnalyzeMatrix, modalReduceStateMatrix } from "../../std/sci/power-modal";
-import { modalSparseShiftInvert, SparseModalResult } from "../../std/sci/power-modal-sparse";
+} from "../../std/domain/power/power-rms-dae";
+import { ModalAnalysisResult, ModalMode, modalAnalyzeMatrix, modalReduceStateMatrix } from "../../std/domain/power/power-modal";
+import { modalSparseShiftInvert, SparseModalResult } from "../../std/domain/power/power-modal-sparse";
 import { powerLowerTablesToPowerFlow, powerSolveAcCase } from "../../domains/power-lowerer";
 import { PsseRawCase } from "./raw-parser";
 import { PsseDyrCase } from "./dyr-parser";
 
 @no_gc
-fn dyrRecAt(bank: ptr<DyrModelBank>, idx: i32): ptr<DyrModelRecord> {
+function dyrRecAt(bank: ptr<DyrModelBank>, idx: i32): ptr<DyrModelRecord> {
   return ((bank.records as usize) + ((idx * (sizeof(DyrModelRecord) as i32)) as usize)) as ptr<DyrModelRecord>;
 }
 
 @no_gc
-fn findRawBusIdx(raw: ptr<PsseRawCase>, busNum: i32): i32 {
+function findRawBusIdx(raw: ptr<PsseRawCase>, busNum: i32): i32 {
   for (let i: i32 = 0; i < raw.nBuses; i += 1) {
     if (raw.busIds[i] == busNum) return i;
   }
@@ -51,7 +51,7 @@ fn findRawBusIdx(raw: ptr<PsseRawCase>, busNum: i32): i32 {
 }
 
 @no_gc
-fn isSyncGenKind(kind: i32): bool {
+function isSyncGenKind(kind: i32): bool {
   return (
     kind == (DyrModelKind.GENCLS as i32) ||
     kind == (DyrModelKind.GENROU as i32) ||
@@ -62,11 +62,11 @@ fn isSyncGenKind(kind: i32): bool {
   );
 }
 
-export fn psseFindBusIndex(raw: ptr<PsseRawCase>, busNum: i32): i32 {
+export function psseFindBusIndex(raw: ptr<PsseRawCase>, busNum: i32): i32 {
   return findRawBusIdx(raw, busNum);
 }
 
-export fn psseBuildRmsDae(
+export function psseBuildRmsDae(
   pool: ptr<ScratchPool>,
   raw: ptr<PsseRawCase>,
   dyr: ptr<PsseDyrCase>
@@ -129,35 +129,35 @@ export fn psseBuildRmsDae(
       let s12: f64 = 0.0;
 
       if (rec.kind == (DyrModelKind.GENCLS as i32)) {
-        hSec = pc > 0 && p[0] > 0.0 ? p[0] : 4.0;
-        dPu = pc > 1 && p[1] >= 0.0 ? p[1] : 1.0;
+        hSec = p[0] if pc > 0 && p[0] > 0.0 else 4.0;
+        dPu = p[1] if pc > 1 && p[1] >= 0.0 else 1.0;
         xd = 0.3; xq = 0.3; xdp = 0.3; xqp = 0.3;
         td0p = 8.0; tq0p = 8.0; xl = 0.1;
       } else if (rec.kind == (DyrModelKind.GENSAL as i32) || rec.kind == (DyrModelKind.GENSAE as i32)) {
-        td0p = pc > 0 && p[0] > 0.0 ? p[0] : 5.0;
-        hSec = pc > 3 && p[3] > 0.0 ? p[3] : 4.0;
-        dPu = pc > 4 && p[4] >= 0.0 ? p[4] : 1.0;
-        xd = pc > 5 && p[5] > 0.0 ? p[5] : 1.8;
-        xq = pc > 6 && p[6] > 0.0 ? p[6] : 1.2;
-        xdp = pc > 7 && p[7] > 0.0 ? p[7] : 0.35;
+        td0p = p[0] if pc > 0 && p[0] > 0.0 else 5.0;
+        hSec = p[3] if pc > 3 && p[3] > 0.0 else 4.0;
+        dPu = p[4] if pc > 4 && p[4] >= 0.0 else 1.0;
+        xd = p[5] if pc > 5 && p[5] > 0.0 else 1.8;
+        xq = p[6] if pc > 6 && p[6] > 0.0 else 1.2;
+        xdp = p[7] if pc > 7 && p[7] > 0.0 else 0.35;
         xqp = xq;
         tq0p = 0.5;
-        xl = pc > 9 && p[9] >= 0.0 ? p[9] : 0.12;
-        s10 = pc > 10 && p[10] >= 0.0 ? p[10] : 0.0;
-        s12 = pc > 11 && p[11] >= 0.0 ? p[11] : 0.0;
+        xl = p[9] if pc > 9 && p[9] >= 0.0 else 0.12;
+        s10 = p[10] if pc > 10 && p[10] >= 0.0 else 0.0;
+        s12 = p[11] if pc > 11 && p[11] >= 0.0 else 0.0;
       } else {
         // GENROU / GENROE / GENTPJ
-        td0p = pc > 0 && p[0] > 0.0 ? p[0] : 5.0;
-        tq0p = pc > 2 && p[2] > 0.0 ? p[2] : 0.5;
-        hSec = pc > 4 && p[4] > 0.0 ? p[4] : 4.0;
-        dPu = pc > 5 && p[5] >= 0.0 ? p[5] : 1.0;
-        xd = pc > 6 && p[6] > 0.0 ? p[6] : 1.8;
-        xq = pc > 7 && p[7] > 0.0 ? p[7] : 1.7;
-        xdp = pc > 8 && p[8] > 0.0 ? p[8] : 0.3;
-        xqp = pc > 9 && p[9] > 0.0 ? p[9] : 0.5;
-        xl = pc > 11 && p[11] >= 0.0 ? p[11] : 0.12;
-        s10 = pc > 12 && p[12] >= 0.0 ? p[12] : 0.0;
-        s12 = pc > 13 && p[13] >= 0.0 ? p[13] : 0.0;
+        td0p = p[0] if pc > 0 && p[0] > 0.0 else 5.0;
+        tq0p = p[2] if pc > 2 && p[2] > 0.0 else 0.5;
+        hSec = p[4] if pc > 4 && p[4] > 0.0 else 4.0;
+        dPu = p[5] if pc > 5 && p[5] >= 0.0 else 1.0;
+        xd = p[6] if pc > 6 && p[6] > 0.0 else 1.8;
+        xq = p[7] if pc > 7 && p[7] > 0.0 else 1.7;
+        xdp = p[8] if pc > 8 && p[8] > 0.0 else 0.3;
+        xqp = p[9] if pc > 9 && p[9] > 0.0 else 0.5;
+        xl = p[11] if pc > 11 && p[11] >= 0.0 else 0.12;
+        s10 = p[12] if pc > 12 && p[12] >= 0.0 else 0.0;
+        s12 = p[13] if pc > 13 && p[13] >= 0.0 else 0.0;
       }
 
       let mIdx: i32 = rmsDaeAddMachine(
@@ -182,44 +182,44 @@ export fn psseBuildRmsDae(
           let vrMin: f64 = -5.0;
           let vrMax: f64 = 5.0;
           if (aux.kind == (DyrModelKind.SEXS as i32)) {
-            ka = apc > 2 && ap[2] > 0.0 ? ap[2] : 100.0;
-            ta = apc > 3 && ap[3] > 1.0e-4 ? ap[3] : 0.05;
-            vrMin = apc > 4 ? ap[4] : 0.0;
-            vrMax = apc > 5 ? ap[5] : 5.0;
+            ka = ap[2] if apc > 2 && ap[2] > 0.0 else 100.0;
+            ta = ap[3] if apc > 3 && ap[3] > 1.0e-4 else 0.05;
+            vrMin = ap[4] if apc > 4 else 0.0;
+            vrMax = ap[5] if apc > 5 else 5.0;
           } else if (aux.kind == (DyrModelKind.ESST1A as i32)) {
-            ka = apc > 7 && ap[7] > 0.0 ? ap[7] : 200.0;
-            ta = apc > 8 && ap[8] > 1.0e-4 ? ap[8] : 0.02;
-            vrMax = apc > 11 ? ap[11] : 5.0;
-            vrMin = apc > 12 ? ap[12] : -5.0;
+            ka = ap[7] if apc > 7 && ap[7] > 0.0 else 200.0;
+            ta = ap[8] if apc > 8 && ap[8] > 1.0e-4 else 0.02;
+            vrMax = ap[11] if apc > 11 else 5.0;
+            vrMin = ap[12] if apc > 12 else -5.0;
           } else if (aux.kind == (DyrModelKind.EXST1 as i32)) {
-            ka = apc > 4 && ap[4] > 0.0 ? ap[4] : 100.0;
-            ta = apc > 5 && ap[5] > 1.0e-4 ? ap[5] : 0.02;
-            vrMax = apc > 6 ? ap[6] : 5.0;
-            vrMin = apc > 7 ? ap[7] : -5.0;
+            ka = ap[4] if apc > 4 && ap[4] > 0.0 else 100.0;
+            ta = ap[5] if apc > 5 && ap[5] > 1.0e-4 else 0.02;
+            vrMax = ap[6] if apc > 6 else 5.0;
+            vrMin = ap[7] if apc > 7 else -5.0;
           } else {
-            ka = apc > 1 && ap[1] > 0.0 ? ap[1] : 100.0;
-            ta = apc > 2 && ap[2] > 1.0e-4 ? ap[2] : 0.04;
-            vrMax = apc > 3 ? ap[3] : 5.0;
-            vrMin = apc > 4 ? ap[4] : -5.0;
+            ka = ap[1] if apc > 1 && ap[1] > 0.0 else 100.0;
+            ta = ap[2] if apc > 2 && ap[2] > 1.0e-4 else 0.04;
+            vrMax = ap[3] if apc > 3 else 5.0;
+            vrMin = ap[4] if apc > 4 else -5.0;
           }
           if (vrMax <= vrMin) { vrMin = -5.0; vrMax = 5.0; }
           rmsDaeSetMachineAvr(sys, mIdx, ka, ta, vrMin, vrMax);
           avrDone = true;
         } else if (!govDone && aux.family == (DyrModelFamily.Governor as i32)) {
-          let rDr: f64 = apc > 0 && ap[0] > 1.0e-4 ? ap[0] : 0.05;
-          let t1: f64 = apc > 1 && ap[1] > 1.0e-4 ? ap[1] : 0.5;
-          let vMax: f64 = apc > 2 && ap[2] > 0.0 ? ap[2] : 1.5;
-          let vMin: f64 = apc > 3 ? ap[3] : 0.0;
-          let t2: f64 = apc > 4 && ap[4] >= 0.0 ? ap[4] : 0.0;
-          let t3: f64 = apc > 5 && ap[5] > 1.0e-4 ? ap[5] : 1.0;
+          let rDr: f64 = ap[0] if apc > 0 && ap[0] > 1.0e-4 else 0.05;
+          let t1: f64 = ap[1] if apc > 1 && ap[1] > 1.0e-4 else 0.5;
+          let vMax: f64 = ap[2] if apc > 2 && ap[2] > 0.0 else 1.5;
+          let vMin: f64 = ap[3] if apc > 3 else 0.0;
+          let t2: f64 = ap[4] if apc > 4 && ap[4] >= 0.0 else 0.0;
+          let t3: f64 = ap[5] if apc > 5 && ap[5] > 1.0e-4 else 1.0;
           if (vMax <= vMin) vMax = vMin + 1.5;
           rmsDaeSetMachineGov(sys, mIdx, rDr, t1, t2, t3, vMin, vMax);
           govDone = true;
         } else if (!pssDone && aux.family == (DyrModelFamily.Stabilizer as i32)) {
-          let tw1: f64 = apc > 1 && ap[1] > 1.0e-4 ? ap[1] : 5.0;
-          let ks1: f64 = apc > 7 && fabs(ap[7]) > 0.0 ? ap[7] : 5.0;
-          let t1: f64 = apc > 9 && ap[9] >= 0.0 ? ap[9] : 0.2;
-          let t2: f64 = apc > 10 && ap[10] > 1.0e-4 ? ap[10] : 0.05;
+          let tw1: f64 = ap[1] if apc > 1 && ap[1] > 1.0e-4 else 5.0;
+          let ks1: f64 = ap[7] if apc > 7 && fabs(ap[7]) > 0.0 else 5.0;
+          let t1: f64 = ap[9] if apc > 9 && ap[9] >= 0.0 else 0.2;
+          let t2: f64 = ap[10] if apc > 10 && ap[10] > 1.0e-4 else 0.05;
           rmsDaeSetMachinePss(sys, mIdx, ks1, tw1, t1, t2, -0.1, 0.1);
           pssDone = true;
         }
@@ -238,12 +238,12 @@ export fn psseBuildRmsDae(
       let pc: i32 = rec.paramCount;
 
       if (k == (DyrModelKind.REGFM_A1 as i32)) {
-        let mp: f64 = pc > 0 && p[0] > 1.0e-4 ? p[0] : 0.05;
-        let mq: f64 = pc > 1 && p[1] >= 0.0 ? p[1] : 0.05;
-        let tp: f64 = pc > 2 && p[2] > 1.0e-4 ? p[2] : 0.02;
-        let xv: f64 = pc > 5 && p[5] > 1.0e-3 ? p[5] : 0.15;
-        let iMax: f64 = pc > 6 && p[6] > 0.1 ? p[6] : 1.2;
-        let hSynth: f64 = pc > 7 && p[7] > 0.05 ? p[7] : 2.0;
+        let mp: f64 = p[0] if pc > 0 && p[0] > 1.0e-4 else 0.05;
+        let mq: f64 = p[1] if pc > 1 && p[1] >= 0.0 else 0.05;
+        let tp: f64 = p[2] if pc > 2 && p[2] > 1.0e-4 else 0.02;
+        let xv: f64 = p[5] if pc > 5 && p[5] > 1.0e-3 else 0.15;
+        let iMax: f64 = p[6] if pc > 6 && p[6] > 0.1 else 1.2;
+        let hSynth: f64 = p[7] if pc > 7 && p[7] > 0.05 else 2.0;
         if (rmsDaeAddIbr(sys, busIdx, k, raw.sbase, iMax, 0.0, 0.0, tp, mp, mq, hSynth, xv) >= 0) {
           addedAny = true;
         }
@@ -251,9 +251,9 @@ export fn psseBuildRmsDae(
       }
 
       if (k == (DyrModelKind.DER_A as i32)) {
-        let kqv: f64 = pc > 2 && p[2] >= 0.0 ? p[2] : 2.0;
-        let tG: f64 = pc > 4 && p[4] > 1.0e-4 ? p[4] : 0.02;
-        let iMax: f64 = pc > 10 && p[10] > 0.1 ? p[10] : 1.2;
+        let kqv: f64 = p[2] if pc > 2 && p[2] >= 0.0 else 2.0;
+        let tG: f64 = p[4] if pc > 4 && p[4] > 1.0e-4 else 0.02;
+        let iMax: f64 = p[10] if pc > 10 && p[10] > 0.1 else 1.2;
         if (rmsDaeAddIbr(sys, busIdx, k, raw.sbase, iMax, kqv, 0.05, tG, 0.05, 0.05, 2.0, 0.15) >= 0) {
           addedAny = true;
         }
@@ -288,7 +288,7 @@ export fn psseBuildRmsDae(
         if (hasRegcOnBus || (isRepc && hasReecOnBus)) continue;
       }
 
-      let tG: f64 = isRegc && pc > 0 && p[0] > 1.0e-4 ? p[0] : 0.02;
+      let tG: f64 = p[0] if isRegc && pc > 0 && p[0] > 1.0e-4 else 0.02;
       let iMax: f64 = 1.25;
       let kqv: f64 = 2.0;
       let dbd: f64 = 0.05;
@@ -331,24 +331,24 @@ export fn psseBuildRmsDae(
       let dExp: f64 = 2.0;
 
       if (k == (DyrModelKind.CLOD as i32)) {
-        let pctLg: f64 = pc > 0 ? p[0] : 25.0;
-        let pctSm: f64 = pc > 1 ? p[1] : 25.0;
+        let pctLg: f64 = p[0] if pc > 0 else 25.0;
+        let pctSm: f64 = p[1] if pc > 1 else 25.0;
         fMot = (pctLg + pctSm) / 100.0;
         if (fMot < 0.0) fMot = 0.0;
         if (fMot > 1.0) fMot = 1.0;
-        hMot = pc > 5 && p[5] > 0.05 ? p[5] : 1.5;
+        hMot = p[5] if pc > 5 && p[5] > 0.05 else 1.5;
       } else if (k == (DyrModelKind.CIM5 as i32)) {
         fMot = 1.0;
-        rr = pc > 3 && p[3] > 1.0e-4 ? p[3] : 0.015;
-        xLr = pc > 4 && p[4] > 1.0e-3 ? p[4] : 0.12;
-        hMot = pc > 7 && p[7] > 0.05 ? p[7] : 1.2;
-        dExp = pc > 8 && p[8] >= 0.0 ? p[8] : 2.0;
+        rr = p[3] if pc > 3 && p[3] > 1.0e-4 else 0.015;
+        xLr = p[4] if pc > 4 && p[4] > 1.0e-3 else 0.12;
+        hMot = p[7] if pc > 7 && p[7] > 0.05 else 1.2;
+        dExp = p[8] if pc > 8 && p[8] >= 0.0 else 2.0;
       } else if (k == (DyrModelKind.IEEEL as i32)) {
         fMot = 0.0;
       } else if (k == (DyrModelKind.LD1PAC as i32)) {
         fMot = 1.0;
-        rr = pc > 0 && p[0] > 0.05 ? p[0] : 0.6;
-        hMot = pc > 1 && p[1] > 1.0e-3 ? p[1] : 0.033;
+        rr = p[0] if pc > 0 && p[0] > 0.05 else 0.6;
+        hMot = p[1] if pc > 1 && p[1] > 1.0e-3 else 0.033;
       }
       rmsDaeAddDynLoad(sys, busIdx, k, 0.0, 0.0, fMot, hMot, rr, xLr, dExp);
     }
@@ -369,29 +369,29 @@ export fn psseBuildRmsDae(
       let bMax: f64 = 1.5;
 
       if (k == (DyrModelKind.CSVGN1 as i32)) {
-        gain = pc > 0 && p[0] > 0.0 ? p[0] : 100.0;
-        tReg = pc > 3 && p[3] > 1.0e-4 ? p[3] : 0.02;
-        bMin = pc > 6 ? p[6] : -1.0;
-        bMax = pc > 7 ? p[7] : 1.5;
+        gain = p[0] if pc > 0 && p[0] > 0.0 else 100.0;
+        tReg = p[3] if pc > 3 && p[3] > 1.0e-4 else 0.02;
+        bMin = p[6] if pc > 6 else -1.0;
+        bMax = p[7] if pc > 7 else 1.5;
       } else if (k == (DyrModelKind.SVSMO1 as i32)) {
-        gain = pc > 1 && p[1] > 0.0 ? p[1] : 50.0;
-        tReg = pc > 4 && p[4] > 1.0e-4 ? p[4] : 0.02;
-        bMax = pc > 5 ? p[5] : 1.5;
-        bMin = pc > 6 ? p[6] : -1.0;
+        gain = p[1] if pc > 1 && p[1] > 0.0 else 50.0;
+        tReg = p[4] if pc > 4 && p[4] > 1.0e-4 else 0.02;
+        bMax = p[5] if pc > 5 else 1.5;
+        bMin = p[6] if pc > 6 else -1.0;
       } else if (k == (DyrModelKind.SVSMO3 as i32)) {
-        tReg = pc > 0 && p[0] > 1.0e-4 ? p[0] : 0.01;
-        gain = pc > 1 && p[1] > 0.0 ? p[1] : 10.0;
-        bMax = pc > 3 ? p[3] : 1.1;
-        bMin = pc > 4 ? p[4] : -1.1;
+        tReg = p[0] if pc > 0 && p[0] > 1.0e-4 else 0.01;
+        gain = p[1] if pc > 1 && p[1] > 0.0 else 10.0;
+        bMax = p[3] if pc > 3 else 1.1;
+        bMin = p[4] if pc > 4 else -1.1;
       } else if (k == (DyrModelKind.CDC4T as i32)) {
-        tReg = pc > 3 && p[3] > 1.0e-4 ? p[3] : 0.02;
+        tReg = p[3] if pc > 3 && p[3] > 1.0e-4 else 0.02;
         gain = 5.0;
         bMin = -1.2;
         bMax = 1.2;
       } else if (k == (DyrModelKind.VSC_DC as i32)) {
-        tReg = pc > 0 && p[0] > 1.0e-4 ? p[0] : 0.02;
-        gain = pc > 2 && p[2] > 0.0 ? p[2] : 5.0;
-        let iMax: f64 = pc > 3 && p[3] > 0.1 ? p[3] : 1.1;
+        tReg = p[0] if pc > 0 && p[0] > 1.0e-4 else 0.02;
+        gain = p[2] if pc > 2 && p[2] > 0.0 else 5.0;
+        let iMax: f64 = p[3] if pc > 3 && p[3] > 0.1 else 1.1;
         bMin = -iMax;
         bMax = iMax;
       }
@@ -414,22 +414,22 @@ export fn psseBuildRmsDae(
       let tPickup: f64 = 0.15;
 
       if (k == (DyrModelKind.FRQTPAT as i32)) {
-        vLow = pc > 0 && p[0] > 0.0 ? p[0] : 57.5;
-        vHigh = pc > 1 && p[1] > 0.0 ? p[1] : 61.5;
-        let tp: f64 = pc > 2 && p[2] >= 0.0 ? p[2] : 0.1;
-        let tb: f64 = pc > 3 && p[3] >= 0.0 ? p[3] : 0.05;
+        vLow = p[0] if pc > 0 && p[0] > 0.0 else 57.5;
+        vHigh = p[1] if pc > 1 && p[1] > 0.0 else 61.5;
+        let tp: f64 = p[2] if pc > 2 && p[2] >= 0.0 else 0.1;
+        let tb: f64 = p[3] if pc > 3 && p[3] >= 0.0 else 0.05;
         tPickup = tp + tb;
       } else if (k == (DyrModelKind.VTGTPAT as i32)) {
-        vLow = pc > 0 && p[0] > 0.0 ? p[0] : 0.7;
-        vHigh = pc > 1 && p[1] > 0.0 ? p[1] : 1.2;
-        let tp: f64 = pc > 2 && p[2] >= 0.0 ? p[2] : 0.2;
-        let tb: f64 = pc > 3 && p[3] >= 0.0 ? p[3] : 0.05;
+        vLow = p[0] if pc > 0 && p[0] > 0.0 else 0.7;
+        vHigh = p[1] if pc > 1 && p[1] > 0.0 else 1.2;
+        let tp: f64 = p[2] if pc > 2 && p[2] >= 0.0 else 0.2;
+        let tb: f64 = p[3] if pc > 3 && p[3] >= 0.0 else 0.05;
         tPickup = tp + tb;
       } else {
-        vLow = pc > 0 && p[0] > 0.0 ? p[0] : 0.85;
+        vLow = p[0] if pc > 0 && p[0] > 0.0 else 0.85;
         vHigh = 0.0;
-        let t1: f64 = pc > 1 && p[1] >= 0.0 ? p[1] : 0.0;
-        let tb: f64 = pc > 6 && p[6] >= 0.0 ? p[6] : 0.05;
+        let t1: f64 = p[1] if pc > 1 && p[1] >= 0.0 else 0.0;
+        let tb: f64 = p[6] if pc > 6 && p[6] >= 0.0 else 0.05;
         tPickup = t1 + tb;
       }
 
@@ -484,7 +484,7 @@ struct BridgeDynAdm {
 }
 
 @no_gc
-fn rebuildBusDeviceIndexLocal(
+function rebuildBusDeviceIndexLocal(
   nb: i32,
   nDev: i32,
   devBus: ptr<i32>,
@@ -515,7 +515,7 @@ fn rebuildBusDeviceIndexLocal(
 }
 
 @no_gc
-fn ensureBusDeviceIndex(sys: ptr<RmsDaeSystem>): void {
+function ensureBusDeviceIndex(sys: ptr<RmsDaeSystem>): void {
   let nb: i32 = sys.nBuses;
   if (sys.busMachStart[nb] != sys.nMachines) {
     rebuildBusDeviceIndexLocal(nb, sys.nMachines, sys.machBus, sys.busMachStart, sys.busMachList);
@@ -532,7 +532,7 @@ fn ensureBusDeviceIndex(sys: ptr<RmsDaeSystem>): void {
 }
 
 @no_gc
-fn evalMachineFLocal(
+function evalMachineFLocal(
   sys: ptr<RmsDaeSystem>,
   m: i32,
   x: ptr<f64>,
@@ -564,7 +564,7 @@ fn evalMachineFLocal(
   let xdp: f64 = sys.machXdp[m];
   let xqp: f64 = sys.machXqp[m];
   let det: f64 = ra * ra + xdp * xqp;
-  let invDet: f64 = det > 1.0e-12 ? (1.0 / det) : 1.0;
+  let invDet: f64 = (1.0 / det) if det > 1.0e-12 else 1.0;
 
   let dAng: f64 = delta - thB;
   let sDA: f64 = sinF64(dAng);
@@ -639,7 +639,7 @@ fn evalMachineFLocal(
   if (govIdx >= 0) {
     let xValve: f64 = x[off + govIdx];
     let xTurb: f64 = x[off + govIdx + 1];
-    let rDroop: f64 = sys.machR[m] > 1.0e-6 ? sys.machR[m] : 0.05;
+    let rDroop: f64 = sys.machR[m] if sys.machR[m] > 1.0e-6 else 0.05;
     let uGov: f64 = sys.machPref[m] - (omega - 1.0) / rDroop;
     pbNonWindupLagInto(
       xValve,
@@ -665,7 +665,7 @@ fn evalMachineFLocal(
 }
 
 @no_gc
-fn evalIbrGLocal2(
+function evalIbrGLocal2(
   sys: ptr<RmsDaeSystem>,
   k: i32,
   x: ptr<f64>,
@@ -708,7 +708,7 @@ fn evalIbrGLocal2(
 }
 
 @no_gc
-fn evalIbrG2(
+function evalIbrG2(
   sys: ptr<RmsDaeSystem>,
   k: i32,
   x: ptr<f64>,
@@ -720,7 +720,7 @@ fn evalIbrG2(
 }
 
 @no_gc
-fn evalIbrFLocal(
+function evalIbrFLocal(
   sys: ptr<RmsDaeSystem>,
   k: i32,
   x: ptr<f64>,
@@ -771,7 +771,7 @@ fn evalIbrFLocal(
 
   let vRef: f64 = sys.ibrVref[k];
   let dvDb: f64 = pbDeadband(vRef - vFilt, -sys.ibrDbd[k], sys.ibrDbd[k]);
-  let kiQ: f64 = sys.ibrKqv[k] > 0.0 ? 1.0 : 0.0;
+  let kiQ: f64 = 1.0 if sys.ibrKqv[k] > 0.0 else 0.0;
   let nwQ: PbOut = pbNonWindupIntegrator(qInt, kiQ * dvDb, 1.0, -iMax, iMax);
   fLocal[3] = nwQ.dx;
 
@@ -779,7 +779,7 @@ fn evalIbrFLocal(
   let ipRem: f64 = sqrtF64(fmax(1.0e-6, iMax * iMax - iq * iq));
   let brkpt: f64 = fmin(0.85, 0.9 * vRef);
   let zerox: f64 = 0.4 * brkpt;
-  let lvScale: f64 = vFilt < brkpt ? pbClamp((vFilt - zerox) / fmax(0.1, brkpt - zerox), 0.0, 1.0) : 1.0;
+  let lvScale: f64 = pbClamp((vFilt - zerox) / fmax(0.1, brkpt - zerox), 0.0, 1.0) if vFilt < brkpt else 1.0;
   let p0: f64 = sys.ibrP0[k];
   let ipCmd: f64 = pbClamp(p0 / fmax(0.15, vFilt), -ipRem, ipRem);
   if (p0 >= 0.0) ipCmd *= lvScale;
@@ -789,7 +789,7 @@ fn evalIbrFLocal(
 }
 
 @no_gc
-fn evalDynLoadAdmLocal(
+function evalDynLoadAdmLocal(
   sys: ptr<RmsDaeSystem>,
   d: i32,
   x: ptr<f64>,
@@ -799,7 +799,7 @@ fn evalDynLoadAdmLocal(
     return BridgeDynAdm { gTot: 0.0, bTot: 0.0, gMot: 0.0 };
   }
   let off: i32 = sys.loadStateOff[d];
-  let v0: f64 = sys.loadV0[d] > 0.1 ? sys.loadV0[d] : 1.0;
+  let v0: f64 = sys.loadV0[d] if sys.loadV0[d] > 0.1 else 1.0;
   let v02: f64 = v0 * v0;
   let p0: f64 = sys.loadP0[d];
   let q0: f64 = sys.loadQ0[d];
@@ -838,7 +838,7 @@ fn evalDynLoadAdmLocal(
 }
 
 @no_gc
-fn evalDynLoadGLocal(
+function evalDynLoadGLocal(
   sys: ptr<RmsDaeSystem>,
   d: i32,
   x: ptr<f64>,
@@ -861,7 +861,7 @@ fn evalDynLoadGLocal(
 }
 
 @no_gc
-fn evalDynLoadFLocal(
+function evalDynLoadFLocal(
   sys: ptr<RmsDaeSystem>,
   d: i32,
   x: ptr<f64>,
@@ -880,7 +880,7 @@ fn evalDynLoadFLocal(
   if (sys.loadKind[d] == (DyrModelKind.LD1PAC as i32)) {
     let vStall: f64 = sys.loadRr[d];
     let tStall: f64 = sys.loadHMot[d];
-    let stallTarget: f64 = vB >= vStall ? 0.0 : pbClamp((vStall - vB) / 0.05, 0.0, 1.0);
+    let stallTarget: f64 = 0.0 if vB >= vStall else pbClamp((vStall - vB) / 0.05, 0.0, 1.0);
     let pb: ptr<PbOut> = sys.pbTmp;
     pbNonWindupLagInto(x[off], stallTarget, 1.0, tStall, 0.0, 1.0, pb);
     fLocal[0] = pb.dx;
@@ -905,7 +905,7 @@ fn evalDynLoadFLocal(
 }
 
 @no_gc
-fn evalFactsGLocal(
+function evalFactsGLocal(
   sys: ptr<RmsDaeSystem>,
   f: i32,
   x: ptr<f64>,
@@ -932,18 +932,16 @@ fn evalFactsGLocal(
     return BridgeComplex { re: iqStat * sTh, im: -iqStat * cTh };
   }
 
-  let iMax: f64 = sys.factsBmax[f] > 0.05 ? sys.factsBmax[f] : 1.2;
+  let iMax: f64 = sys.factsBmax[f] if sys.factsBmax[f] > 0.05 else 1.2;
   let vEff: f64 = fmax(0.15, vB);
   let ip: f64 = pbClamp(x[off] / vEff, -iMax, iMax);
   let iqBase: f64 = sys.factsQ0[f] / vEff;
-  let iq: f64 = k == (DyrModelKind.VSC_DC as i32)
-    ? pbClamp(iqBase + sys.factsGain[f] * (sys.factsVref[f] - vB), -iMax, iMax)
-    : pbClamp(iqBase, -iMax, iMax);
+  let iq: f64 = pbClamp(iqBase + sys.factsGain[f] * (sys.factsVref[f] - vB), -iMax, iMax) if k == (DyrModelKind.VSC_DC as i32) else pbClamp(iqBase, -iMax, iMax);
   return BridgeComplex { re: ip * cTh + iq * sTh, im: ip * sTh - iq * cTh };
 }
 
 @no_gc
-fn evalFactsFLocal(
+function evalFactsFLocal(
   sys: ptr<RmsDaeSystem>,
   f: i32,
   x: ptr<f64>,
@@ -963,7 +961,7 @@ fn evalFactsFLocal(
 
   if (k == (DyrModelKind.CDC4T as i32) || k == (DyrModelKind.VSC_DC as i32)) {
     let vRef: f64 = sys.factsVref[f];
-    let vBlock: f64 = k == (DyrModelKind.CDC4T as i32) ? 0.35 : 0.20;
+    let vBlock: f64 = 0.35 if k == (DyrModelKind.CDC4T as i32) else 0.20;
     let vKnee: f64 = fmax(vBlock + 0.1, 0.85 * vRef);
     let vdcol: f64 = pbClamp((vB - vBlock) / fmax(0.1, vKnee - vBlock), 0.0, 1.0);
     let pTarget: f64 = sys.factsP0[f] * vdcol;
@@ -979,7 +977,7 @@ fn evalFactsFLocal(
 }
 
 @no_gc
-fn evalDevFLocal(
+function evalDevFLocal(
   sys: ptr<RmsDaeSystem>,
   devKind: i32,
   devIdx: i32,
@@ -998,15 +996,15 @@ fn evalDevFLocal(
   }
 }
 
-fn makeModalCsr(
+function makeModalCsr(
   pool: ptr<ScratchPool>,
   rows: i32,
   cols: i32,
   maxNnz: i32
 ): ptr<CsrMatrix> {
-  let cap: i32 = maxNnz > 0 ? maxNnz : 1;
+  let cap: i32 = maxNnz if maxNnz > 0 else 1;
   let mp: usize = pool.allocBytes(sizeof(CsrMatrix) as i32);
-  let m: CsrMatrix = changetype<CsrMatrix>(mp);
+  let m: CsrMatrix = (mp as CsrMatrix);
   m.rows = rows;
   m.cols = cols;
   m.nnz = 0;
@@ -1017,7 +1015,7 @@ fn makeModalCsr(
 }
 
 @no_gc
-fn stampDevFxFy(
+function stampDevFxFy(
   sys: ptr<RmsDaeSystem>,
   devKind: i32,
   devIdx: i32,
@@ -1143,7 +1141,7 @@ fn stampDevFxFy(
   countsOut[1] = fyNnz;
 }
 
-fn assembleSparseFxFy(
+function assembleSparseFxFy(
   pool: ptr<ScratchPool>,
   sys: ptr<RmsDaeSystem>,
   fxCsr: ptr<CsrMatrix>,
@@ -1186,7 +1184,7 @@ fn assembleSparseFxFy(
 }
 
 @no_gc
-fn assembleSparseGxGy(
+function assembleSparseGxGy(
   sys: ptr<RmsDaeSystem>,
   gxCsr: ptr<CsrMatrix>,
   gyCsr: ptr<CsrMatrix>
@@ -1241,7 +1239,7 @@ fn assembleSparseGxGy(
         let xdp: f64 = sys.machXdp[m];
         let xqp: f64 = sys.machXqp[m];
         let det: f64 = ra * ra + xdp * xqp;
-        let invDet: f64 = det > 1.0e-12 ? (1.0 / det) : 1.0;
+        let invDet: f64 = (1.0 / det) if det > 1.0e-12 else 1.0;
 
         let dAng: f64 = delta - thI;
         let sDA: f64 = sinF64(dAng);
@@ -1316,7 +1314,7 @@ fn assembleSparseGxGy(
         if (sys.ibrOnline[k] == 0) continue;
         let off: i32 = sys.ibrStateOff[k];
         let c0: BridgeComplex = evalIbrG2(sys, k, x, y);
-        let baseVal: f64 = isImag == 0 ? c0.re : c0.im;
+        let baseVal: f64 = c0.re if isImag == 0 else c0.im;
 
         for (let c: i32 = 0; c < 4; c += 1) {
           let orig: f64 = x[off + c];
@@ -1324,7 +1322,7 @@ fn assembleSparseGxGy(
           x[off + c] = orig + eps;
           let cP: BridgeComplex = evalIbrG2(sys, k, x, y);
           x[off + c] = orig;
-          let dVal: f64 = ((isImag == 0 ? cP.re : cP.im) - baseVal) / eps;
+          let dVal: f64 = ((cP.re if isImag == 0 else cP.im) - baseVal) / eps;
           if (fabs(dVal) > 1.0e-15) {
             gxCi[gxNnz] = off + c;
             gxVp[gxNnz] = dVal;
@@ -1336,13 +1334,13 @@ fn assembleSparseGxGy(
         y[busIdx] = thI + epsTh;
         let cTh: BridgeComplex = evalIbrG2(sys, k, x, y);
         y[busIdx] = thI;
-        dGenDTh += ((isImag == 0 ? cTh.re : cTh.im) - baseVal) / epsTh;
+        dGenDTh += ((cTh.re if isImag == 0 else cTh.im) - baseVal) / epsTh;
 
         let epsV: f64 = 1.0e-7 * (1.0 + fabs(vI));
         y[nb + busIdx] = vI + epsV;
         let cV: BridgeComplex = evalIbrG2(sys, k, x, y);
         y[nb + busIdx] = vI;
-        dGenDV += ((isImag == 0 ? cV.re : cV.im) - baseVal) / epsV;
+        dGenDV += ((cV.re if isImag == 0 else cV.im) - baseVal) / epsV;
       }
 
       // 1c. Dynamic Load state columns
@@ -1353,14 +1351,14 @@ fn assembleSparseGxGy(
         if (sys.loadOnline[d] == 0) continue;
         let off: i32 = sys.loadStateOff[d];
         let cD0: BridgeComplex = evalDynLoadGLocal(sys, d, x, y);
-        let baseDraw: f64 = isImag == 0 ? cD0.re : cD0.im;
+        let baseDraw: f64 = cD0.re if isImag == 0 else cD0.im;
 
         let orig: f64 = x[off];
         let eps: f64 = 1.0e-7 * (1.0 + fabs(orig));
         x[off] = orig + eps;
         let cDP: BridgeComplex = evalDynLoadGLocal(sys, d, x, y);
         x[off] = orig;
-        let dCol: f64 = -((isImag == 0 ? cDP.re : cDP.im) - baseDraw) / eps;
+        let dCol: f64 = -((cDP.re if isImag == 0 else cDP.im) - baseDraw) / eps;
         if (fabs(dCol) > 1.0e-15) {
           gxCi[gxNnz] = off;
           gxVp[gxNnz] = dCol;
@@ -1371,13 +1369,13 @@ fn assembleSparseGxGy(
         y[busIdx] = thI + epsTh;
         let cDTh: BridgeComplex = evalDynLoadGLocal(sys, d, x, y);
         y[busIdx] = thI;
-        dDynLoadDTh += ((isImag == 0 ? cDTh.re : cDTh.im) - baseDraw) / epsTh;
+        dDynLoadDTh += ((cDTh.re if isImag == 0 else cDTh.im) - baseDraw) / epsTh;
 
         let epsV: f64 = 1.0e-7 * (1.0 + fabs(vI));
         y[nb + busIdx] = vI + epsV;
         let cDV: BridgeComplex = evalDynLoadGLocal(sys, d, x, y);
         y[nb + busIdx] = vI;
-        dDynLoadDV += ((isImag == 0 ? cDV.re : cDV.im) - baseDraw) / epsV;
+        dDynLoadDV += ((cDV.re if isImag == 0 else cDV.im) - baseDraw) / epsV;
       }
 
       // 1d. FACTS / HVDC state columns
@@ -1388,14 +1386,14 @@ fn assembleSparseGxGy(
         if (sys.factsOnline[f] == 0) continue;
         let off: i32 = sys.factsStateOff[f];
         let cF0: BridgeComplex = evalFactsGLocal(sys, f, x, y);
-        let baseInj: f64 = isImag == 0 ? cF0.re : cF0.im;
+        let baseInj: f64 = cF0.re if isImag == 0 else cF0.im;
 
         let orig: f64 = x[off];
         let eps: f64 = 1.0e-7 * (1.0 + fabs(orig));
         x[off] = orig + eps;
         let cFP: BridgeComplex = evalFactsGLocal(sys, f, x, y);
         x[off] = orig;
-        let dCol: f64 = ((isImag == 0 ? cFP.re : cFP.im) - baseInj) / eps;
+        let dCol: f64 = ((cFP.re if isImag == 0 else cFP.im) - baseInj) / eps;
         if (fabs(dCol) > 1.0e-15) {
           gxCi[gxNnz] = off;
           gxVp[gxNnz] = dCol;
@@ -1406,19 +1404,19 @@ fn assembleSparseGxGy(
         y[busIdx] = thI + epsTh;
         let cFTh: BridgeComplex = evalFactsGLocal(sys, f, x, y);
         y[busIdx] = thI;
-        dGenDTh += ((isImag == 0 ? cFTh.re : cFTh.im) - baseInj) / epsTh;
+        dGenDTh += ((cFTh.re if isImag == 0 else cFTh.im) - baseInj) / epsTh;
 
         let epsV: f64 = 1.0e-7 * (1.0 + fabs(vI));
         y[nb + busIdx] = vI + epsV;
         let cFV: BridgeComplex = evalFactsGLocal(sys, f, x, y);
         y[nb + busIdx] = vI;
-        dGenDV += ((isImag == 0 ? cFV.re : cFV.im) - baseInj) / epsV;
+        dGenDV += ((cFV.re if isImag == 0 else cFV.im) - baseInj) / epsV;
       }
 
       let gL: f64 = sys.busLoadG[busIdx];
       let bL: f64 = sys.busLoadB[busIdx];
-      let dLoadDTh: f64 = (isImag == 0 ? (-gL * viI - bL * vrI) : (gL * vrI - bL * viI)) + dDynLoadDTh;
-      let dLoadDV: f64 = (isImag == 0 ? (gL * cThI - bL * sThI) : (gL * sThI + bL * cThI)) + dDynLoadDV;
+      let dLoadDTh: f64 = ((-gL * viI - bL * vrI) if isImag == 0 else (gL * vrI - bL * viI)) + dDynLoadDTh;
+      let dLoadDV: f64 = ((gL * cThI - bL * sThI) if isImag == 0 else (gL * sThI + bL * cThI)) + dDynLoadDV;
 
       // 2. theta_k columns (0 .. nb - 1, strictly increasing)
       let rs: i32 = pf.yRowPtr[busIdx];
@@ -1438,7 +1436,7 @@ fn assembleSparseGxGy(
         let viK: f64 = vk * sinF64(thk);
         let g: f64 = pf.yG[idx];
         let b: f64 = pf.yB[idx];
-        let dNetDTh: f64 = isImag == 0 ? (-g * viK - b * vrK) : (g * vrK - b * viK);
+        let dNetDTh: f64 = (-g * viK - b * vrK) if isImag == 0 else (g * vrK - b * viK);
         let val: f64 = -dNetDTh;
         if (k == busIdx) {
           val += dGenDTh - dLoadDTh;
@@ -1471,7 +1469,7 @@ fn assembleSparseGxGy(
         let sThK: f64 = sinF64(thk);
         let g: f64 = pf.yG[idx];
         let b: f64 = pf.yB[idx];
-        let dNetDV: f64 = isImag == 0 ? (g * cThK - b * sThK) : (g * sThK + b * cThK);
+        let dNetDV: f64 = (g * cThK - b * sThK) if isImag == 0 else (g * sThK + b * cThK);
         let val: f64 = -dNetDV;
         if (k == busIdx) {
           val += dGenDV - dLoadDV;
@@ -1497,7 +1495,7 @@ fn assembleSparseGxGy(
   gyCsr.nnz = gyNnz;
 }
 
-fn psseComputeModalAnalysisSparse(
+function psseComputeModalAnalysisSparse(
   pool: ptr<ScratchPool>,
   sys: ptr<RmsDaeSystem>
 ): ptr<ModalAnalysisResult> {
@@ -1532,7 +1530,7 @@ fn psseComputeModalAnalysisSparse(
 
   let nConv: i32 = sp.nConverged;
   let res: ptr<ModalAnalysisResult> = pool.allocBytes(sizeof(ModalAnalysisResult) as i32) as ptr<ModalAnalysisResult>;
-  let modes: ptr<ModalMode> = pool.allocBytes((sizeof(ModalMode) as i32) * (nConv > 0 ? nConv : 1)) as ptr<ModalMode>;
+  let modes: ptr<ModalMode> = pool.allocBytes((sizeof(ModalMode) as i32) * (nConv if nConv > 0 else 1)) as ptr<ModalMode>;
   let modeStride: usize = sizeof(ModalMode) as usize;
 
   let minDamp: f64 = 1.0;
@@ -1572,7 +1570,7 @@ fn psseComputeModalAnalysisSparse(
   return res;
 }
 
-export fn psseComputeModalAnalysis(
+export function psseComputeModalAnalysis(
   pool: ptr<ScratchPool>,
   sys: ptr<RmsDaeSystem>
 ): ptr<ModalAnalysisResult> {

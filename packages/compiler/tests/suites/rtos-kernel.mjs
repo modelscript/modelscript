@@ -32,7 +32,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
       [
         'import { alloc, arenaInit } from "../stage0/arena";',
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(16);",
         "  let buf: usize = alloc(32);",
         "  volatileStore<i32>(buf, 42);",
@@ -100,7 +100,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
 
   if (shouldRun(151)) {
     console.log("151. Booting Multiboot1 x86-64 kernel (kernel-mp.ms) in live QEMU x86_64...");
-    run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+    run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
     run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/kernel-mp.ms", "-o", "dist/kernel_mp_x64.elf"]);
 
     const serialLog = path.join(pkgDir, "dist", "kernel_mp_serial.log");
@@ -147,16 +147,16 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
         'import { verifyRtosConstraints } from "../src/passes/verify-requires";',
         "",
         "function strLen(p: ptr<u8>): i32 { let n: i32 = 0; while (load<u8>((p as usize) + (n as usize)) != 0) n += 1; return n; }",
-        "export fn testCleanIsr(): i32 {",
+        "export function testCleanIsr(): i32 {",
         "  arenaInit(64);",
-        '  let s: ptr<u8> = "@isr_safe fn okIsr(p: usize): void { volatileStore<i32>(p, 1); ioBarrier(); }" as ptr<u8>;',
+        '  let s: ptr<u8> = "@isr_safe function okIsr(p: usize): void { volatileStore<i32>(p, 1); ioBarrier(); }" as ptr<u8>;',
         "  let prog: usize = parseProgram(tokenize(s as usize, strLen(s)));",
         "  checkProgram(prog);",
         "  return verifyRtosConstraints(prog);",
         "}",
-        "export fn testAllocInIsr(): i32 {",
+        "export function testAllocInIsr(): i32 {",
         "  arenaInit(64);",
-        '  let s: ptr<u8> = "declare fn alloc(n: i32): usize; fn helper(): usize { return alloc(16); } @isr_safe fn badIsr(): usize { return helper(); }" as ptr<u8>;',
+        '  let s: ptr<u8> = "declare function alloc(n: i32): usize; function helper(): usize { return alloc(16); } @isr_safe function badIsr(): usize { return helper(); }" as ptr<u8>;',
         "  let prog: usize = parseProgram(tokenize(s as usize, strLen(s)));",
         "  checkProgram(prog);",
         "  return verifyRtosConstraints(prog);",
@@ -284,7 +284,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
 
   if (shouldRun(178)) {
     console.log("178. Testing x86-64 @interrupt + IDT + intTrigger + SMP IrqSpinLock/SeqLock + VirtIO ring in QEMU x86_64...");
-    run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+    run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
     run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-irq-kernel.ms", "-o", "dist/x86_irq_kernel.elf"]);
 
     const irqLog = path.join(pkgDir, "dist", "x86_irq_serial.log");
@@ -383,23 +383,23 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
           'import { verifyStaticStackAndPins } from "../src/passes/verify-requires";',
           "",
           "function strLen(p: ptr<u8>): i32 { let n: i32 = 0; while (load<u8>((p as usize) + (n as usize)) != 0) n += 1; return n; }",
-          "export fn testClean(): i32 {",
+          "export function testClean(): i32 {",
           "  arenaInit(64);",
-          '  let s: ptr<u8> = "fn pinClaim(port: i32, pin: i32): void {} fn ok(): void { pinClaim(0, 3); pinClaim(0, 4); }" as ptr<u8>;',
+          '  let s: ptr<u8> = "function pinClaim(port: i32, pin: i32): void {} function ok(): void { pinClaim(0, 3); pinClaim(0, 4); }" as ptr<u8>;',
           "  let prog: usize = parseProgram(tokenize(s as usize, strLen(s)));",
           "  checkProgram(prog);",
           "  return verifyStaticStackAndPins(prog, 64);",
           "}",
-          "export fn testPinConflict(): i32 {",
+          "export function testPinConflict(): i32 {",
           "  arenaInit(64);",
-          '  let s: ptr<u8> = "fn pinClaim(port: i32, pin: i32): void {} fn dupPin(): void { pinClaim(0, 5); pinClaim(0, 5); }" as ptr<u8>;',
+          '  let s: ptr<u8> = "function pinClaim(port: i32, pin: i32): void {} function dupPin(): void { pinClaim(0, 5); pinClaim(0, 5); }" as ptr<u8>;',
           "  let prog: usize = parseProgram(tokenize(s as usize, strLen(s)));",
           "  checkProgram(prog);",
           "  return verifyStaticStackAndPins(prog, 64);",
           "}",
-          "export fn testBigStack(): i32 {",
+          "export function testBigStack(): i32 {",
           "  arenaInit(64);",
-          '  let s: ptr<u8> = "fn big(): i32 { let a: i32 = 1; let b: i32 = 2; let c: i32 = 3; let d: i32 = 4; let e: i32 = 5; let f: i32 = 6; let g: i32 = 7; let h: i32 = 8; return a + b + c + d + e + f + g + h; }" as ptr<u8>;',
+          '  let s: ptr<u8> = "function big(): i32 { let a: i32 = 1; let b: i32 = 2; let c: i32 = 3; let d: i32 = 4; let e: i32 = 5; let f: i32 = 6; let g: i32 = 7; let h: i32 = 8; return a + b + c + d + e + f + g + h; }" as ptr<u8>;',
           "  let prog: usize = parseProgram(tokenize(s as usize, strLen(s)));",
           "  checkProgram(prog);",
           "  return verifyStaticStackAndPins(prog, 32);",
@@ -432,7 +432,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
     console.log("196. Testing preemptive x86-64 iretq scheduler + ELF64 + GS TLS + LAPIC + VirtIO PCI...");
     const preemptLog = path.join(pkgDir, "dist", "x86_preempt_serial.log");
     if (fs.existsSync(preemptLog)) fs.unlinkSync(preemptLog);
-    run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+    run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
     run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-preempt-kernel.ms", "-o", "dist/x86_preempt_kernel.elf"]);
     const elf = fs.readFileSync(path.join(pkgDir, "dist", "x86_preempt_kernel.elf"));
     assert.equal(elf[0], 0x7f);
@@ -515,8 +515,8 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
       fs.writeFileSync(
         badMs,
         [
-          'import { pinClaim } from "../std/sys/bsp/uno_r4";',
-          "export fn main(): i32 {",
+          'import { pinClaim } from "../std/platform/sys/bsp/uno_r4";',
+          "export function main(): i32 {",
           "  let g: usize = 0x20001000 as usize;",
           "  pinClaim(g, 5);",
           "  pinClaim(g, 5);",
@@ -535,8 +535,8 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
       fs.writeFileSync(
         okMs,
         [
-          'import { pinClaim } from "../std/sys/bsp/uno_r4";',
-          "export fn main(): i32 {",
+          'import { pinClaim } from "../std/platform/sys/bsp/uno_r4";',
+          "export function main(): i32 {",
           "  let g: usize = 0x20001000 as usize;",
           "  pinClaim(g, 3);",
           "  pinClaim(g, 4);",
@@ -564,7 +564,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
     console.log("190. Testing full x86-64 OS (#PF demand paging, Ring-3 ELF64 syscall/sysretq, -smp 2, LAPIC timer, VirtIO-RNG DMA)...");
     const fullLog = path.join(pkgDir, "dist", "x86_full_os_serial.log");
     if (fs.existsSync(fullLog)) fs.unlinkSync(fullLog);
-    run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+    run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
     run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-full-os-kernel.ms", "-o", "dist/x86_full_os_kernel.elf"]);
     const elf = fs.readFileSync(path.join(pkgDir, "dist", "x86_full_os_kernel.elf"));
     assert.equal(elf[0], 0x7f);
@@ -643,7 +643,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
       img.write("MSX-FAT32-OK", 65 * 512, "ascii");
       fs.writeFileSync(diskImg, img);
 
-      run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+      run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-posix-os-kernel.ms", "-o", "dist/x86_posix_os_kernel.elf"]);
       const elf = fs.readFileSync(path.join(pkgDir, "dist", "x86_posix_os_kernel.elf"));
       assert.equal(elf[0], 0x7f);
@@ -702,7 +702,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
     try {
       ensureArchX64();
       if (!fs.existsSync(path.join(pkgDir, "dist/arch_x86_64_kernel.wasm"))) {
-        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       }
       run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/posix-sh.ms", "--userland", "-o", "dist/posix_sh.elf"]);
       run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-posix-shell-kernel.ms", "-o", "dist/x86_posix_shell_kernel.elf"]);
@@ -848,7 +848,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
     try {
       ensureArchX64();
       if (!fs.existsSync(path.join(pkgDir, "dist/arch_x86_64_kernel.wasm"))) {
-        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       }
       // Compile linux-compat-user.ms as a standard Linux ELF64 binary (without --userland)
       run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/linux-compat-user.ms", "-o", "dist/linux_compat_user.elf"]);
@@ -936,7 +936,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
     try {
       ensureArchX64();
       if (!fs.existsSync(path.join(pkgDir, "dist/arch_x86_64_kernel.wasm"))) {
-        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       }
       run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/linux-compat-user.ms", "-o", "dist/linux_compat_user.elf"]);
       run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-di-linux-kernel.ms", "-o", "dist/x86_di_linux_kernel.elf"]);
@@ -1022,7 +1022,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
     try {
       ensureArchX64();
       if (!fs.existsSync(path.join(pkgDir, "dist/arch_x86_64_kernel.wasm"))) {
-        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       }
       run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/linux-compat-full.ms", "-o", "dist/linux_compat_full.elf"]);
       run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/linux-exec-child.ms", "-o", "dist/linux_exec_child.elf"]);
@@ -1142,7 +1142,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
       }
       ensureArchX64();
       if (!fs.existsSync(path.join(pkgDir, "dist/arch_x86_64_kernel.wasm"))) {
-        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       }
 
       // Real C program compiled with gcc -static -nostdlib
@@ -1199,7 +1199,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
         launcherMs,
         [
           'import { alloc, arenaInit } from "../stage0/arena";',
-          "export fn main(): i32 {",
+          "export function main(): i32 {",
           "  arenaInit(2);",
           "  let argv: usize = alloc(32);",
           '  let a0: ptr<u8> = "CAPP.ELF" as ptr<u8>;',
@@ -1308,7 +1308,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
     try {
       ensureArchX64();
       if (!fs.existsSync(path.join(pkgDir, "dist/arch_x86_64_kernel.wasm"))) {
-        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       }
       run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/dos-command.ms", "--userland", "-o", "dist/dos_command.elf"]);
       run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/dos-hello.ms", "--userland", "-o", "dist/dos_hello.elf"]);
@@ -1461,7 +1461,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
         'import { arabicShapeAndReorder } from "../std/text/arabic";',
         'import { utf8RuneCount } from "../std/text/utf8";',
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(4);",
         "  // \"سلام 99\" -> س(D8 B3) ل(D9 84) ا(D8 A7) م(D9 85) ' ' '9' '9'",
         "  let s: usize = alloc(32);",
@@ -1502,7 +1502,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
     const diskImg = path.join(pkgDir, "dist", "tmp_arabic_dos_disk.img");
     try {
       if (!fs.existsSync(path.join(pkgDir, "dist/arch_x86_64_kernel.wasm"))) {
-        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       }
       run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-arabic-dos-kernel.ms", "-o", "dist/x86_arabic_dos_kernel.elf"]);
 
@@ -1592,10 +1592,10 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
       fs.writeFileSync(
         probeMs,
         `import { alloc } from "../stage0/arena";
-import { OS_TARGET_KERNEL64, osWriteConsole } from "../std/os/os";
-import { KernelBootState, kernelBootX64 } from "../std/sys/rtos/kernel_boot";
-import { pmmAllocPage } from "../std/sys/mp/vmm";
-import { AhciCtrl, ahciInit, ahciReadSector } from "../std/sys/drv/ahci";
+import { OS_TARGET_KERNEL64, osWriteConsole } from "../std/platform/os/os";
+import { KernelBootState, kernelBootX64 } from "../std/platform/sys/rtos/kernel_boot";
+import { pmmAllocPage } from "../std/platform/sys/mp/vmm";
+import { AhciCtrl, ahciInit, ahciReadSector } from "../std/platform/sys/drv/ahci";
 
 @packed
 struct PackedHdr {
@@ -1603,12 +1603,12 @@ struct PackedHdr {
   val32: i32;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let bootPtr: usize = kernelBootX64(0x00800000 as usize, 4096, 0, 0, 0);
-  let bs: KernelBootState = changetype<KernelBootState>(bootPtr);
+  let bs: KernelBootState = (bootPtr as KernelBootState);
 
   let p: usize = alloc(16);
-  let hdr: PackedHdr = changetype<PackedHdr>(p);
+  let hdr: PackedHdr = (p as PackedHdr);
   hdr.tag = 0x5A as u8;
   hdr.val32 = 0x12345678;
   let eb: usize = embedBytes("dist/tmp_stage206_embed.txt");
@@ -1624,7 +1624,7 @@ export fn main(): i32 {
   let ctba: usize = pmmAllocPage();
   let sec: usize = pmmAllocPage();
   if (ahciInit(bs.kPml4, 0, ctrl, devScr, clb, fb, ctba) == 0) {
-    let c: AhciCtrl = changetype<AhciCtrl>(ctrl);
+    let c: AhciCtrl = (ctrl as AhciCtrl);
     if (c.activePort >= 0 && ahciReadSector(ctrl, 0 as i64, sec) == 0) {
       if ((load<u8>(sec + 510) as i32) == 0x55 && (load<u8>(sec + 511) as i32) == 0xAA) {
         let ok2: ptr<u8> = "AHCI_SATA_OK\\n" as ptr<u8>;
@@ -1957,7 +1957,7 @@ import { ttfEmitPathToBuf, PATH_MOVE, PATH_QUAD } from "../std/text/raster";
 import { shapeTextRun } from "../std/text/shaper";
 import { GlyphAtlas, glyphAtlasInit, ttfDrawText32 } from "../std/text/atlas";
 
-export fn runTest(fontData: usize, fontLen: i32): i32 {
+export function runTest(fontData: usize, fontLen: i32): i32 {
   arenaInit(4);
   let fontPtr: usize = alloc(128);
   if (ttfInit(fontPtr, fontData, fontLen) != 0) return -1;
@@ -2011,7 +2011,7 @@ export fn runTest(fontData: usize, fontLen: i32): i32 {
   ttfDrawText32(atlasPtr, fb, fbW * 4, fbW, fbH, 8, 8, msg, 9, 1, 0x00FFFFFF, drawScr);
   ttfDrawText32(atlasPtr, fb, fbW * 4, fbW, fbH, 8, 32, msg, 9, 1, 0x00FFFFFF, drawScr);
 
-  let atl: GlyphAtlas = changetype<GlyphAtlas>(atlasPtr);
+  let atl: GlyphAtlas = (atlasPtr as GlyphAtlas);
   if (atl.hits <= 0) return -7;
 
   let litPixels: i32 = 0;
@@ -2041,16 +2041,16 @@ export fn runTest(fontData: usize, fontLen: i32): i32 {
       fs.writeFileSync(
         qemuMs,
         `import { alloc } from "../stage0/arena";
-import { OS_TARGET_KERNEL64, osWriteConsole } from "../std/os/os";
-import { KernelBootState, kernelBootX64 } from "../std/sys/rtos/kernel_boot";
-import { pmmAllocPage } from "../std/sys/mp/vmm";
-import { fbClear, vbeInit } from "../std/sys/drv/vbe_fb";
+import { OS_TARGET_KERNEL64, osWriteConsole } from "../std/platform/os/os";
+import { KernelBootState, kernelBootX64 } from "../std/platform/sys/rtos/kernel_boot";
+import { pmmAllocPage } from "../std/platform/sys/mp/vmm";
+import { fbClear, vbeInit } from "../std/platform/sys/drv/vbe_fb";
 import { ttfInit } from "../std/text/ttf";
 import { glyphAtlasInit, ttfDrawText32 } from "../std/text/atlas";
 
-export fn main(): i32 {
+export function main(): i32 {
   let bootPtr: usize = kernelBootX64(0x00800000 as usize, 4096, 0, 0, 0);
-  let bs: KernelBootState = changetype<KernelBootState>(bootPtr);
+  let bs: KernelBootState = (bootPtr as KernelBootState);
   let lfb: usize = vbeInit(bs.kPml4, 0, 640, 480);
   if (lfb == 0) return 1;
   fbClear(0x00000000);
@@ -2337,7 +2337,7 @@ import { ttfEmitPathToBuf, ttfRasterizeGlyph, PATH_CUBIC } from "../std/text/ras
 import { shapeTextRun } from "../std/text/shaper";
 import { glyphAtlasInit, ttfDrawWrappedText32 } from "../std/text/atlas";
 
-export fn runTest(otfData: usize, otfLen: i32, ttfData: usize, ttfLen: i32): i32 {
+export function runTest(otfData: usize, otfLen: i32, ttfData: usize, ttfLen: i32): i32 {
   arenaInit(4);
   // 1. CFF (.otf) cubic path + coverage-delta AA sweep
   let otfPtr: usize = alloc(128);
@@ -2575,7 +2575,7 @@ import { ttfEmitPathToBuf, PATH_CUBIC } from "../std/text/raster";
 import { shapeTextRun } from "../std/text/shaper";
 import { GlyphAtlas, glyphAtlasInit, glyphAtlasSetPxSize } from "../std/text/atlas";
 
-export fn runTest(otfData: usize, otfLen: i32, ttfData: usize, ttfLen: i32): i32 {
+export function runTest(otfData: usize, otfLen: i32, ttfData: usize, ttfLen: i32): i32 {
   arenaInit(4);
   // 1. CFF callgsubr + return
   let otfPtr: usize = alloc(128);
@@ -2615,7 +2615,7 @@ export fn runTest(otfData: usize, otfLen: i32, ttfData: usize, ttfLen: i32): i32
   let rScr: usize = alloc(32768);
   glyphAtlasInit(atlasPtr, ttfPtr, 16, 32, 32, 16, keys, pool, rScr);
   glyphAtlasSetPxSize(atlasPtr, 28);
-  if (changetype<GlyphAtlas>(atlasPtr).pxSize != 28) return -8;
+  if ((atlasPtr as GlyphAtlas).pxSize != 28) return -8;
   return 1;
 }
 `,
@@ -2721,7 +2721,7 @@ import { BIDI_AL, unicodeBidiClass, unicodeBidiMirror, utf8NextGrapheme } from "
 import { shapeTextRun } from "../std/text/shaper";
 import { GlyphAtlas, glyphAtlasInit, glyphAtlasGetSub, ttfHitTestText, ttfCaretX } from "../std/text/atlas";
 
-export fn runTest(ttfData: usize, ttfLen: i32): i32 {
+export function runTest(ttfData: usize, ttfLen: i32): i32 {
   arenaInit(4);
   // 1. Unicode BiDi classes, mirroring, & UAX #29 grapheme clusters
   if (unicodeBidiClass(0x0710) != BIDI_AL) return -1; // Syriac
@@ -2760,7 +2760,7 @@ export fn runTest(ttfData: usize, ttfLen: i32): i32 {
   glyphAtlasInit(atlasPtr, ttfPtr, 20, 32, 32, 16, keys, pool, rScr);
   glyphAtlasGetSub(atlasPtr, 3, 0);
   glyphAtlasGetSub(atlasPtr, 3, 2);
-  if (changetype<GlyphAtlas>(atlasPtr).misses != 2) return -7;
+  if ((atlasPtr as GlyphAtlas).misses != 2) return -7;
 
   let bTxt: usize = alloc(8);
   store<u8>(bTxt + 0, 0x42 as u8); store<u8>(bTxt + 1, 0x43 as u8); // "BC" (adv=10px each at 20px)
@@ -2822,15 +2822,15 @@ export fn runTest(ttfData: usize, ttfLen: i32): i32 {
       fs.writeFileSync(
         qemuMs,
         `import { alloc } from "../stage0/arena";
-import { OS_TARGET_KERNEL64, osWriteConsole } from "../std/os/os";
-import { KernelBootState, kernelBootX64 } from "../std/sys/rtos/kernel_boot";
-import { pmmAllocPage } from "../std/sys/mp/vmm";
-import { ahciInit, ahciWriteSector } from "../std/sys/drv/ahci";
-import { fat32MountAhci, fat32ReadFile, fat32WriteFile } from "../std/fs/fat32";
+import { OS_TARGET_KERNEL64, osWriteConsole } from "../std/platform/os/os";
+import { KernelBootState, kernelBootX64 } from "../std/platform/sys/rtos/kernel_boot";
+import { pmmAllocPage } from "../std/platform/sys/mp/vmm";
+import { ahciInit, ahciWriteSector } from "../std/platform/sys/drv/ahci";
+import { fat32MountAhci, fat32ReadFile, fat32WriteFile } from "../std/platform/fs/fat32";
 
-export fn main(): i32 {
+export function main(): i32 {
   let bootPtr: usize = kernelBootX64(0x00800000 as usize, 4096, 0, 0, 0);
-  let bs: KernelBootState = changetype<KernelBootState>(bootPtr);
+  let bs: KernelBootState = (bootPtr as KernelBootState);
   let ctrl: usize = pmmAllocPage();
   let devScr: usize = pmmAllocPage();
   let clb: usize = pmmAllocPage();
@@ -2961,7 +2961,7 @@ import { ttfInitCollection, ttfGetGlyphIndex } from "../std/text/ttf";
 import { ttfRasterizeGlyphHinted, ttfBlitLcd32, ttfDrawColorGlyph32 } from "../std/text/raster";
 import { nfcComposePair } from "../std/text/shaper";
 
-export fn runTest(ttcData: usize, ttcLen: i32): i32 {
+export function runTest(ttcData: usize, ttcLen: i32): i32 {
   arenaInit(4);
   let fontPtr: usize = alloc(128);
   if (ttfInitCollection(fontPtr, ttcData, ttcLen, 1) != 0) return -1;
@@ -3116,7 +3116,7 @@ export fn runTest(ttcData: usize, ttcLen: i32): i32 {
 import { ttfInit, ttfGetGlyphIndex, ttfSetAxis, ttfReadContours } from "../std/text/ttf";
 import { shapeTextRun } from "../std/text/shaper";
 
-export fn runTest(woffData: usize, woffLen: i32): i32 {
+export function runTest(woffData: usize, woffLen: i32): i32 {
   arenaInit(4);
   let fontPtr: usize = alloc(192);
   if (ttfInit(fontPtr, woffData, woffLen) != 0) return -1;
@@ -3260,7 +3260,7 @@ export fn runTest(woffData: usize, woffLen: i32): i32 {
         `import { alloc, arenaInit } from "../stage0/arena";
 import { ttfInitWoff, ttfGetGlyphIndex, ttfSetAxis, ttfReadContours, ttfGetHMetrics } from "../std/text/ttf";
 
-export fn runTest(woffData: usize, woffLen: i32): i32 {
+export function runTest(woffData: usize, woffLen: i32): i32 {
   arenaInit(4);
   let fontPtr: usize = alloc(256);
   let sfntBuf: usize = alloc(16384);
@@ -3939,7 +3939,7 @@ export function runTest(wPtr: usize, wLen: i32): i32 {
       ensureArchX64();
       const archKernelPath = path.join(pkgDir, "dist/arch_x86_64_kernel.wasm");
       if (!fs.existsSync(archKernelPath)) {
-        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       }
       run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/dos-command.ms", "-o", cmdElfPath, "--userland"]);
       run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-dos-kernel.ms", "-o", kernElfPath]);
@@ -4175,15 +4175,15 @@ export function runTest(pngPtr: usize, pngLen: i32, sfntPtr: usize, sfntLen: i32
       ensureArchX64();
       const archKernelPath = path.join(pkgDir, "dist/arch_x86_64_kernel.wasm");
       if (!fs.existsSync(archKernelPath)) {
-        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       }
       fs.mkdirSync(tftpDir, { recursive: true });
       fs.writeFileSync(path.join(tftpDir, "REMOTE.TXT"), "TFTP_PAYLOAD_OK\n", "utf8");
       fs.writeFileSync(
         appMsPath,
         `
-import { dosBrk, dosExit, dosWrite } from "../std/sys/dos/dos";
-export fn main(): i32 {
+import { dosBrk, dosExit, dosWrite } from "../std/platform/sys/dos/dos";
+export function main(): i32 {
   let cur: usize = dosBrk(0);
   let endPtr: usize = dosBrk(cur + (8192 as usize));
   if (endPtr < cur + (8192 as usize)) { dosExit(1); return 1; }
@@ -4386,7 +4386,7 @@ export function runTest(sfntPtr: usize, sfntLen: i32): i32 {
       ensureArchX64();
       const archKernelPath = path.join(pkgDir, "dist/arch_x86_64_kernel.wasm");
       if (!fs.existsSync(archKernelPath)) {
-        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       }
       srv = http.createServer((req, res) => {
         res.writeHead(200, { "Content-Type": "text/plain", "Connection": "close" });
@@ -4661,7 +4661,7 @@ export function runTest(sfntPtr: usize, sfntLen: i32): i32 {
       ensureArchX64();
       const archKernelPath = path.join(pkgDir, "dist/arch_x86_64_kernel.wasm");
       if (!fs.existsSync(archKernelPath)) {
-        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       }
 
       run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/dos-command.ms", "-o", cmdElfPath, "--userland"]);
@@ -5186,7 +5186,7 @@ export function runTest(sfPtr: usize, sfLen: i32): i32 {
       fs.writeFileSync(
         linuxMsPath,
         `
-export fn main(): i32 {
+export function main(): i32 {
   // Linux x86-64 ABI: mmap(0, 4096, PROT_RW=3, MAP_ANON=34) -> syscall 9
   let mem: usize = syscall(9 as i64, 0 as i64, 4096 as i64, 3 as i64, 34 as i64) as usize;
   if (mem == 0) { syscall(231 as i64, 1 as i64); return 1; }
@@ -5305,20 +5305,20 @@ export fn main(): i32 {
         kernMsPath,
         `
 import { alloc } from "../stage0/arena";
-import { OS_TARGET_KERNEL64, osWriteConsole } from "../std/os/os";
-import { KernelBootState, kernelBootX64 } from "../std/sys/rtos/kernel_boot";
-import { AhciDev, ahciInitDev } from "../std/sys/drv/ahci";
-import { NvmeDev, nvmeInit } from "../std/sys/drv/nvme";
-import { BLK_KIND_AHCI, BLK_KIND_NVME, BlockDev, blockInit, blockReadSector, blockWriteSector, gptFindPartition } from "../std/sys/drv/block";
-import { Fat32Fs, fat32MountBlock, fat32ReadFile } from "../std/fs/fat32";
+import { OS_TARGET_KERNEL64, osWriteConsole } from "../std/platform/os/os";
+import { KernelBootState, kernelBootX64 } from "../std/platform/sys/rtos/kernel_boot";
+import { AhciDev, ahciInitDev } from "../std/platform/sys/drv/ahci";
+import { NvmeDev, nvmeInit } from "../std/platform/sys/drv/nvme";
+import { BLK_KIND_AHCI, BLK_KIND_NVME, BlockDev, blockInit, blockReadSector, blockWriteSector, gptFindPartition } from "../std/platform/sys/drv/block";
+import { Fat32Fs, fat32MountBlock, fat32ReadFile } from "../std/platform/fs/fat32";
 
 function kOut(s: ptr<u8>, len: i32): void {
   osWriteConsole(OS_TARGET_KERNEL64, s as usize, len);
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let bootPtr: usize = kernelBootX64(0x00A00000 as usize, 4096, 0 as usize, 0 as usize, 0 as usize);
-  let bs: KernelBootState = changetype<KernelBootState>(bootPtr);
+  let bs: KernelBootState = (bootPtr as KernelBootState);
 
   // 1. AHCI SATA via ahciInitDev + BlockDev write/read roundtrip
   let aDev: usize = alloc(sizeof(AhciDev));
@@ -5583,8 +5583,8 @@ export function runTest(sfPtr: usize, sfLen: i32): i32 {
       fs.writeFileSync(
         bgMsPath,
         `
-import { dosExit, dosWrite, dosYield } from "../std/sys/dos/dos";
-export fn main(): i32 {
+import { dosExit, dosWrite, dosYield } from "../std/platform/sys/dos/dos";
+export function main(): i32 {
   let m1: ptr<u8> = "BG_YIELD_1\\n" as ptr<u8>;
   dosWrite(m1 as usize, 11);
   dosYield();
@@ -5602,7 +5602,7 @@ export fn main(): i32 {
         fdMsPath,
         `
 import { alloc, arenaInit } from "../stage0/arena";
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(2);
   let tid: usize = alloc(8);
   if (syscall(218 as i64, tid as i64) <= 0) { syscall(231 as i64, 1 as i64); return 1; }
@@ -5840,8 +5840,8 @@ export function runTest(sfPtr: usize, sfLen: i32): i32 {
       fs.writeFileSync(
         preMsPath,
         `
-import { dosExit, dosGetTicks, dosWrite } from "../std/sys/dos/dos";
-export fn main(): i32 {
+import { dosExit, dosGetTicks, dosWrite } from "../std/platform/sys/dos/dos";
+export function main(): i32 {
   let t0: i32 = dosGetTicks();
   while (dosGetTicks() - t0 < 3) {
     // spin in Ring-3 until timer IRQ fires and preempts
@@ -6379,7 +6379,7 @@ export function runTest(sfntPtr: usize, sfntLen: i32): i32 {
       fs.writeFileSync(
         testMs,
         `import { alloc } from "../stage0/arena";
-import { XhciDev, xhciMscInquiry, xhciMscReadCapacity10, xhciReadSectors, xhciWriteSectors, xhciHidInit, xhciHidPollLive } from "../std/sys/drv/xhci";
+import { XhciDev, xhciMscInquiry, xhciMscReadCapacity10, xhciReadSectors, xhciWriteSectors, xhciHidInit, xhciHidPollLive } from "../std/platform/sys/drv/xhci";
 
 export function runTest(): i32 {
   let sz: usize = sizeof(XhciDev);
@@ -6615,7 +6615,7 @@ export function runTest(sfPtr: usize, sfLen: i32): i32 {
     try {
       fs.writeFileSync(
         testMs,
-        `import { xhciHubProbe } from "../std/sys/drv/xhci";
+        `import { xhciHubProbe } from "../std/platform/sys/drv/xhci";
 export function runTest(): i32 {
   if (xhciHubProbe(0, 1) != -1) return -1;
   return 1;

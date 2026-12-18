@@ -83,7 +83,7 @@ export struct TFixup {
 }
 
 export struct TState {
-  buf: usize;
+  buf: Buf;
   progPtr: usize;
   fnOffsets: usize;
   labelOffsets: usize;
@@ -104,54 +104,54 @@ export struct TState {
   irqFnIndices: usize;
 }
 
-export function newTBuf(cap: i32): usize { return bufNew(cap); }
-export function tLen(b: usize): i32 { return changetype<Buf>(b).len; }
-export function tByte(b: usize, v: i32): void { bufByte(b, v); }
+export function newTBuf(cap: i32): Buf { return bufNew(cap); }
+export function tLen(b: Buf): i32 { return changetype<Buf>(b).len; }
+export function tByte(b: Buf, v: i32): void { bufByte(b, v); }
 
-export function tU16(b: usize, v: i32): void {
+export function tU16(b: Buf, v: i32): void {
   tByte(b, v & 255);
   tByte(b, (v >> 8) & 255);
 }
 
-export function tU32(b: usize, hw1: i32, hw2: i32): void {
+export function tU32(b: Buf, hw1: i32, hw2: i32): void {
   tU16(b, hw1);
   tU16(b, hw2);
 }
 
-export function tU32Word(b: usize, v: i32): void {
+export function tU32Word(b: Buf, v: i32): void {
   tByte(b, v & 255);
   tByte(b, (v >> 8) & 255);
   tByte(b, (v >> 16) & 255);
   tByte(b, (v >> 24) & 255);
 }
 
-export function tPatch16(b: usize, off: i32, v: i32): void {
-  let d: usize = changetype<Buf>(b).data as usize;
+export function tPatch16(b: Buf, off: i32, v: i32): void {
+  let d: usize = b.data as usize;
   store<u8>(d + (off as usize), (v & 255) as u8);
   store<u8>(d + ((off + 1) as usize), ((v >> 8) & 255) as u8);
 }
 
-export function emitTMovW(b: usize, rd: i32, imm16: i32): void {
+export function emitTMovW(b: Buf, rd: i32, imm16: i32): void {
   let v: i32 = imm16 & 0xFFFF;
   let hw1: i32 = 0xF240 | (((v >> 11) & 1) << 10) | ((v >> 12) & 0xF);
   let hw2: i32 = (((v >> 8) & 7) << 12) | (rd << 8) | (v & 0xFF);
   tU32(b, hw1, hw2);
 }
 
-export function emitTMovT(b: usize, rd: i32, imm16: i32): void {
+export function emitTMovT(b: Buf, rd: i32, imm16: i32): void {
   let v: i32 = imm16 & 0xFFFF;
   let hw1: i32 = 0xF2C0 | (((v >> 11) & 1) << 10) | ((v >> 12) & 0xF);
   let hw2: i32 = (((v >> 8) & 7) << 12) | (rd << 8) | (v & 0xFF);
   tU32(b, hw1, hw2);
 }
 
-export function emitTMovImm32(b: usize, rd: i32, val: i32): void {
+export function emitTMovImm32(b: Buf, rd: i32, val: i32): void {
   emitTMovW(b, rd, val & 0xFFFF);
   let hi: i32 = (val >> 16) & 0xFFFF;
   if (hi != 0) emitTMovT(b, rd, hi);
 }
 
-export function tPatchMovImm32(b: usize, off: i32, val: i32, rd: i32): void {
+export function tPatchMovImm32(b: Buf, off: i32, val: i32, rd: i32): void {
   let lo: i32 = val & 0xFFFF;
   let hi: i32 = (val >> 16) & 0xFFFF;
   let hw1: i32 = 0xF240 | (((lo >> 11) & 1) << 10) | ((lo >> 12) & 0xF);
@@ -164,7 +164,7 @@ export function tPatchMovImm32(b: usize, off: i32, val: i32, rd: i32): void {
   tPatch16(b, off + 6, thw2);
 }
 
-export function tPatchBranch24(b: usize, off: i32, targetOff: i32, isLink: i32): void {
+export function tPatchBranch24(b: Buf, off: i32, targetOff: i32, isLink: i32): void {
   let delta: i32 = (targetOff - (off + 4)) >> 1;
   let s: i32 = (delta >> 23) & 1;
   let j1: i32 = (~(delta >> 22) ^ s) & 1;
@@ -172,13 +172,13 @@ export function tPatchBranch24(b: usize, off: i32, targetOff: i32, isLink: i32):
   let imm10: i32 = (delta >> 11) & 0x3FF;
   let imm11: i32 = delta & 0x7FF;
   let hw1: i32 = 0xF000 | (s << 10) | imm10;
-  let base2: i32 = isLink != 0 ? 0xD000 : 0x9000;
+  let base2: i32 = 0xD000 if isLink != 0 else 0x9000;
   let hw2: i32 = base2 | (j1 << 13) | (j2 << 11) | imm11;
   tPatch16(b, off, hw1);
   tPatch16(b, off + 2, hw2);
 }
 
-export function tPatchCondBranch20(b: usize, off: i32, targetOff: i32, cond: i32): void {
+export function tPatchCondBranch20(b: Buf, off: i32, targetOff: i32, cond: i32): void {
   let delta: i32 = (targetOff - (off + 4)) >> 1;
   let s: i32 = (delta >> 19) & 1;
   let j2: i32 = (delta >> 18) & 1;
@@ -193,7 +193,7 @@ export function tPatchCondBranch20(b: usize, off: i32, targetOff: i32, cond: i32
 
 function addTFixup(head: usize, off: i32, tgt: i32): usize {
   let fPtr: usize = alloc(sizeof(TFixup));
-  let f: TFixup = changetype<TFixup>(fPtr);
+  let f: TFixup = fPtr as TFixup;
   f.patchOffset = off;
   f.targetIdx = tgt;
   f.next = head;
@@ -202,7 +202,7 @@ function addTFixup(head: usize, off: i32, tgt: i32): usize {
 
 function addTLabelFixup(head: usize, off: i32, lblId: i32, isCond: i32, condCode: i32): usize {
   let fPtr: usize = alloc(sizeof(TFixup));
-  let f: TFixup = changetype<TFixup>(fPtr);
+  let f: TFixup = fPtr as TFixup;
   f.patchOffset = off;
   f.targetIdx = lblId;
   f.isCond = isCond;
@@ -213,7 +213,7 @@ function addTLabelFixup(head: usize, off: i32, lblId: i32, isCond: i32, condCode
 
 function addTStrFixup(head: usize, off: i32, ptr: usize, len: i32): usize {
   let fPtr: usize = alloc(sizeof(TFixup));
-  let f: TFixup = changetype<TFixup>(fPtr);
+  let f: TFixup = fPtr as TFixup;
   f.patchOffset = off;
   f.ptr = ptr;
   f.len = len;
@@ -221,15 +221,15 @@ function addTStrFixup(head: usize, off: i32, ptr: usize, len: i32): usize {
   return fPtr;
 }
 
-function emitTPush(b: usize, reg: i32): void {
+function emitTPush(b: Buf, reg: i32): void {
   tU16(b, 0xB400 | (1 << reg));
 }
 
-function emitTPop(b: usize, reg: i32): void {
+function emitTPop(b: Buf, reg: i32): void {
   tU16(b, 0xBC00 | (1 << reg));
 }
 
-function emitTLoadLocal(b: usize, rd: i32, localIdx: i32): void {
+function emitTLoadLocal(b: Buf, rd: i32, localIdx: i32): void {
   let off: i32 = localIdx * 4;
   if (off >= 0 && off < 4096) {
     tU32(b, 0xF8D7, (rd << 12) | off);
@@ -240,7 +240,7 @@ function emitTLoadLocal(b: usize, rd: i32, localIdx: i32): void {
   }
 }
 
-function emitTStoreLocal(b: usize, rs: i32, localIdx: i32): void {
+function emitTStoreLocal(b: Buf, rs: i32, localIdx: i32): void {
   let off: i32 = localIdx * 4;
   if (off >= 0 && off < 4096) {
     tU32(b, 0xF8C7, (rs << 12) | off);
@@ -251,7 +251,7 @@ function emitTStoreLocal(b: usize, rs: i32, localIdx: i32): void {
   }
 }
 
-function emitTEvalCondSet(b: usize, cond: i32): void {
+function emitTEvalCondSet(b: Buf, cond: i32): void {
   // cmp r1, r0 -> b<cond> +6 (to movs r0,#1) -> movs r0, #0 -> b +2 -> movs r0, #1
   tU16(b, 0x4280 | (R0 << 3) | R1);
   tU16(b, 0xD001 | ((cond & 0xF) << 8));
@@ -261,20 +261,20 @@ function emitTEvalCondSet(b: usize, cond: i32): void {
 }
 
 function atomicElemTypeT(node: AstNode, ptrArg: usize, valArg: usize): i32 {
-  if (node.extra != 0) return changetype<AstNode>(node.extra).resolvedType;
+  if (node.extra != 0) return (node.extra as AstNode).resolvedType;
   if (node.resolvedIdx != -21 && node.resolvedType != 0) return node.resolvedType;
   if (ptrArg != 0) {
-    let pTy: i32 = changetype<AstNode>(ptrArg).resolvedType;
+    let pTy: i32 = (ptrArg as AstNode).resolvedType;
     if (isPtrType(pTy)) return ptrElemType(pTy);
   }
-  if (valArg != 0) return changetype<AstNode>(valArg).resolvedType;
+  if (valArg != 0) return (valArg as AstNode).resolvedType;
   return TY_I32;
 }
 
 export function emitTExpr(st: TState, exprPtr: usize): void {
   if (exprPtr == 0) return;
-  let b: usize = st.buf;
-  let node: AstNode = changetype<AstNode>(exprPtr);
+  let b: Buf = st.buf;
+  let node: AstNode = exprPtr as AstNode;
   let k: i32 = node.kind;
 
   if (k == NK_INT || k == NK_BOOL) {
@@ -309,7 +309,7 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
   }
   if (k == NK_ARRAY_LIT) {
     let count: i32 = node.intVal;
-    let totalBytes: i32 = count > 0 ? count * 4 : 4;
+    let totalBytes: i32 = count * 4 if count > 0 else 4;
     let pOff: i32 = tLen(b);
     emitTMovW(b, R1, 0);
     emitTMovT(b, R1, 0);
@@ -327,13 +327,13 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
       tU16(b, 0xB400 | (1 << R1));
       tU32(b, 0xF8C1, (R0 << 12) | ((ei * 4) & 0xFFF));
       ei++;
-      el = changetype<AstNode>(el).next;
+      el = (el as AstNode).next;
     }
     emitTPop(b, R0);
     return;
   }
   if (k == NK_RECORD_LIT) {
-    let sz: i32 = node.resolvedIdx > 0 ? node.resolvedIdx : 16;
+    let sz: i32 = node.resolvedIdx if node.resolvedIdx > 0 else 16;
     let pOff: i32 = tLen(b);
     emitTMovW(b, R1, 0);
     emitTMovT(b, R1, 0);
@@ -345,7 +345,7 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
     emitTPush(b, R0);
     let f: usize = node.firstChild;
     while (f != 0) {
-      let fld: AstNode = changetype<AstNode>(f);
+      let fld: AstNode = f as AstNode;
       emitTExpr(st, fld.right);
       emitTPop(b, R1);
       emitTPush(b, R1);
@@ -442,8 +442,8 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
     emitTPush(b, R0);
     emitTExpr(st, node.right);
     emitTPop(b, R1); // r1 = lhs, r0 = rhs
-    let lt: i32 = changetype<AstNode>(node.left).resolvedType;
-    let rt: i32 = changetype<AstNode>(node.right).resolvedType;
+    let lt: i32 = (node.left as AstNode).resolvedType;
+    let rt: i32 = (node.right as AstNode).resolvedType;
     let isF32: bool = lt == TY_F32 || rt == TY_F32 || node.resolvedType == TY_F32;
     if (isF32) {
       tU32(b, 0xEE00, 0x1A90); // vmov s1, r1
@@ -534,7 +534,7 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
     return;
   }
   if (k == NK_INDEX) {
-    let elemSize: i32 = node.resolvedIdx > 0 ? node.resolvedIdx : 4;
+    let elemSize: i32 = node.resolvedIdx if node.resolvedIdx > 0 else 4;
     emitTExpr(st, node.left);
     emitTPush(b, R0);
     emitTExpr(st, node.right);
@@ -549,7 +549,7 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
     return;
   }
   if (k == NK_ASSIGN) {
-    let lhs: AstNode = changetype<AstNode>(node.left);
+    let lhs: AstNode = node.left as AstNode;
     if (lhs.kind == NK_IDENT) {
       if (node.op == TK_PLUSEQ || node.op == TK_MINUSEQ) {
         emitTExpr(st, node.left);
@@ -598,7 +598,7 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
       if (lhs.resolvedType == TY_U8) tU16(b, 0x7000 | (R1 << 3) | R0);
       else tU16(b, 0x6000 | (R1 << 3) | R0);
     } else if (lhs.kind == NK_INDEX) {
-      let elemSize: i32 = lhs.resolvedIdx > 0 ? lhs.resolvedIdx : 4;
+      let elemSize: i32 = lhs.resolvedIdx if lhs.resolvedIdx > 0 else 4;
       emitTExpr(st, lhs.left);
       emitTPush(b, R0);
       emitTExpr(st, lhs.right);
@@ -628,15 +628,15 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
     }
     if (node.resolvedIdx == -3 || node.resolvedIdx == -61) {
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
       emitTExpr(st, arg0);
       emitTPush(b, R0);
       emitTExpr(st, arg1);
       emitTPop(b, R1);
       let storeTy: i32 = TY_I32;
-      if (node.extra != 0) storeTy = changetype<AstNode>(node.extra).resolvedType;
-      else if (arg0 != 0 && isPtrType(changetype<AstNode>(arg0).resolvedType)) storeTy = ptrElemType(changetype<AstNode>(arg0).resolvedType);
-      else if (arg1 != 0) storeTy = changetype<AstNode>(arg1).resolvedType;
+      if (node.extra != 0) storeTy = (node.extra as AstNode).resolvedType;
+      else if (arg0 != 0 && isPtrType((arg0 as AstNode).resolvedType)) storeTy = ptrElemType((arg0 as AstNode).resolvedType);
+      else if (arg1 != 0) storeTy = (arg1 as AstNode).resolvedType;
       if (storeTy == TY_U8 || storeTy == TY_I8) tU16(b, 0x7000 | (R1 << 3) | R0);
       else if (storeTy == TY_U16 || storeTy == TY_I16) tU16(b, 0x8000 | (R1 << 3) | R0);
       else tU16(b, 0x6000 | (R1 << 3) | R0);
@@ -667,10 +667,10 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
     if (node.resolvedIdx == -20) {
       // atomicLoad<T>(ptr, order)
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
       let elemTy: i32 = atomicElemTypeT(node, arg0, 0);
       emitTExpr(st, arg0);
-      if (arg1 != 0 && changetype<AstNode>(arg1).kind != NK_INT) {
+      if (arg1 != 0 && (arg1 as AstNode).kind != NK_INT) {
         emitTPush(b, R0);
         emitTExpr(st, arg1);
         emitTPop(b, R0);
@@ -684,13 +684,13 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
     if (node.resolvedIdx == -21) {
       // atomicStore<T>(ptr, val, order)
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
       let elemTy: i32 = atomicElemTypeT(node, arg0, arg1);
       emitTExpr(st, arg0);
       emitTPush(b, R0); // ptr
       emitTExpr(st, arg1); // val -> r0
-      if (arg2 != 0 && changetype<AstNode>(arg2).kind != NK_INT) {
+      if (arg2 != 0 && (arg2 as AstNode).kind != NK_INT) {
         emitTPush(b, R0);
         emitTExpr(st, arg2);
         emitTPop(b, R0);
@@ -705,15 +705,15 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
     if (node.resolvedIdx == -22) {
       // atomicCas<T>(ptr, expected, desired, order) -> hardware ldrex/strex + clrex + dmb sy
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
-      let arg3: usize = arg2 != 0 ? changetype<AstNode>(arg2).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
+      let arg3: usize = (arg2 as AstNode).next if arg2 != 0 else 0;
       emitTExpr(st, arg0);
       emitTPush(b, R0); // ptr
       emitTExpr(st, arg1);
       emitTPush(b, R0); // expected
       emitTExpr(st, arg2); // desired -> r0
-      if (arg3 != 0 && changetype<AstNode>(arg3).kind != NK_INT) {
+      if (arg3 != 0 && (arg3 as AstNode).kind != NK_INT) {
         emitTPush(b, R0);
         emitTExpr(st, arg3);
         emitTPop(b, R0);
@@ -735,13 +735,13 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
     if ((node.resolvedIdx == -23 || (node.resolvedIdx <= -45 && node.resolvedIdx >= -51)) && node.firstChild != 0) {
       // atomicAdd (-23), Exchange (-45), And (-46), Or (-47), Xor (-48), Sub (-49), Min (-50), Max (-51)
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
       let elemTy: i32 = atomicElemTypeT(node, arg0, arg1);
       emitTExpr(st, arg0);
       emitTPush(b, R0); // ptr
       emitTExpr(st, arg1); // val -> r0
-      if (arg2 != 0 && changetype<AstNode>(arg2).kind != NK_INT) {
+      if (arg2 != 0 && (arg2 as AstNode).kind != NK_INT) {
         emitTPush(b, R0);
         emitTExpr(st, arg2);
         emitTPop(b, R0);
@@ -768,12 +768,12 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
       } else if (node.resolvedIdx == -50) {
         tU16(b, 0x4602); // mov r2, r0
         tU16(b, 0x4281); // cmp r1, r0
-        tU16(b, elemTy == TY_U32 ? 0xD200 : 0xDA00); // bhs/bge +2
+        tU16(b, 0xD200 if elemTy == TY_U32 else 0xDA00); // bhs/bge +2
         tU16(b, 0x460A); // mov r2, r1
       } else {
         tU16(b, 0x4602); // mov r2, r0
         tU16(b, 0x4281); // cmp r1, r0
-        tU16(b, elemTy == TY_U32 ? 0xD900 : 0xDD00); // bls/ble +2
+        tU16(b, 0xD900 if elemTy == TY_U32 else 0xDD00); // bls/ble +2
         tU16(b, 0x460A); // mov r2, r1
       }
       tU32(b, 0xE843, 0x2C00); // strex r12, r2, [r3]
@@ -786,7 +786,7 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
     }
     if (node.resolvedIdx == -24) {
       // fence(order) -> dmb sy
-      if (node.firstChild != 0 && changetype<AstNode>(node.firstChild).kind != NK_INT) {
+      if (node.firstChild != 0 && (node.firstChild as AstNode).kind != NK_INT) {
         emitTExpr(st, node.firstChild);
       }
       tU32(b, 0xF3BF, 0x8F5F); // dmb sy
@@ -797,7 +797,7 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
       let a: usize = node.firstChild;
       while (a != 0) {
         emitTExpr(st, a);
-        a = changetype<AstNode>(a).next;
+        a = (a as AstNode).next;
       }
       tU16(b, 0xBF20); // wfe
       tU16(b, 0x2000); // movs r0, #0
@@ -808,7 +808,7 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
       let a: usize = node.firstChild;
       while (a != 0) {
         emitTExpr(st, a);
-        a = changetype<AstNode>(a).next;
+        a = (a as AstNode).next;
       }
       tU16(b, 0xBF40); // sev
       tU16(b, 0x2000); // movs r0, #0
@@ -826,10 +826,10 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
     if (node.resolvedIdx == -28) {
       // threadSpawn -> eval/drop args, return 0
       let a: usize = node.firstChild;
-      if (a != 0) a = changetype<AstNode>(a).next;
+      if (a != 0) a = (a as AstNode).next;
       while (a != 0) {
         emitTExpr(st, a);
-        a = changetype<AstNode>(a).next;
+        a = (a as AstNode).next;
       }
       tU16(b, 0x2000); // movs r0, #0
       return;
@@ -842,7 +842,7 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
     if (node.resolvedIdx == -55) {
       // callIndirect1(fnPtr, arg0) -> r3 = fnPtr, r0 = arg0, blx r3
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
       if (arg0 != 0) emitTExpr(st, arg0);
       else tU16(b, 0x2000); // movs r0, #0
       emitTPush(b, R0); // fnPtr
@@ -855,9 +855,9 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
     if (node.resolvedIdx == -56) {
       // callIndirectRange(fnPtr, lo, hi, ctx) -> r3 = fnPtr, r0 = lo, r1 = hi, r2 = ctx, blx r3
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
-      let arg3: usize = arg2 != 0 ? changetype<AstNode>(arg2).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
+      let arg3: usize = (arg2 as AstNode).next if arg2 != 0 else 0;
       if (arg0 != 0) emitTExpr(st, arg0);
       else tU16(b, 0x2000);
       emitTPush(b, R0); // fnPtr
@@ -910,7 +910,7 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
       emitTExpr(st, a);
       emitTPush(b, R0);
       nArgs++;
-      a = changetype<AstNode>(a).next;
+      a = (a as AstNode).next;
     }
     if (nArgs <= 4) {
       let idx: i32 = nArgs - 1;
@@ -946,8 +946,8 @@ export function emitTExpr(st: TState, exprPtr: usize): void {
 
 export function emitTStmt(st: TState, stmtPtr: usize): void {
   if (stmtPtr == 0) return;
-  let b: usize = st.buf;
-  let node: AstNode = changetype<AstNode>(stmtPtr);
+  let b: Buf = st.buf;
+  let node: AstNode = stmtPtr as AstNode;
   let k: i32 = node.kind;
 
   if (k == NK_LET) {
@@ -969,7 +969,7 @@ export function emitTStmt(st: TState, stmtPtr: usize): void {
   }
   if (k == NK_BLOCK) {
     let s: usize = node.firstChild;
-    while (s != 0) { emitTStmt(st, s); s = changetype<AstNode>(s).next; }
+    while (s != 0) { emitTStmt(st, s); s = (s as AstNode).next; }
     return;
   }
   if (k == NK_IF) {
@@ -1001,9 +1001,9 @@ export function emitTStmt(st: TState, stmtPtr: usize): void {
     let loopEnd: i32 = tLen(b);
     tPatchCondBranch20(b, jExit, loopEnd, 0);
     let bf: usize = st.breakFixups;
-    while (bf != 0) { let fx: TFixup = changetype<TFixup>(bf); tPatchBranch24(b, fx.patchOffset, loopEnd, 0); bf = fx.next; }
+    while (bf != 0) { let fx: TFixup = bf as TFixup; tPatchBranch24(b, fx.patchOffset, loopEnd, 0); bf = fx.next; }
     let cf: usize = st.continueFixups;
-    while (cf != 0) { let fx: TFixup = changetype<TFixup>(cf); tPatchBranch24(b, fx.patchOffset, loopStart, 0); cf = fx.next; }
+    while (cf != 0) { let fx: TFixup = cf as TFixup; tPatchBranch24(b, fx.patchOffset, loopStart, 0); cf = fx.next; }
     st.breakFixups = oldBrk; st.continueFixups = oldCont;
     return;
   }
@@ -1027,9 +1027,9 @@ export function emitTStmt(st: TState, stmtPtr: usize): void {
     let loopEnd: i32 = tLen(b);
     if (jExit >= 0) tPatchCondBranch20(b, jExit, loopEnd, 0);
     let bf: usize = st.breakFixups;
-    while (bf != 0) { let fx: TFixup = changetype<TFixup>(bf); tPatchBranch24(b, fx.patchOffset, loopEnd, 0); bf = fx.next; }
+    while (bf != 0) { let fx: TFixup = bf as TFixup; tPatchBranch24(b, fx.patchOffset, loopEnd, 0); bf = fx.next; }
     let cf: usize = st.continueFixups;
-    while (cf != 0) { let fx: TFixup = changetype<TFixup>(cf); tPatchBranch24(b, fx.patchOffset, contTarget, 0); cf = fx.next; }
+    while (cf != 0) { let fx: TFixup = cf as TFixup; tPatchBranch24(b, fx.patchOffset, contTarget, 0); cf = fx.next; }
     st.breakFixups = oldBrk; st.continueFixups = oldCont;
     return;
   }
@@ -1069,25 +1069,25 @@ export function prepareThumbProgram(inPath: usize, inLen: i32): usize {
 
 function countMaxLabelIdT(nodePtr: usize): i32 {
   if (nodePtr == 0) return 0;
-  let n: AstNode = changetype<AstNode>(nodePtr);
-  let mx: i32 = n.kind == NK_LABEL ? n.resolvedIdx : 0;
+  let n: AstNode = nodePtr as AstNode;
+  let mx: i32 = n.resolvedIdx if n.kind == NK_LABEL else 0;
   let a: i32 = countMaxLabelIdT(n.left); if (a > mx) mx = a;
   let b: i32 = countMaxLabelIdT(n.right); if (b > mx) mx = b;
   let c: i32 = countMaxLabelIdT(n.extra); if (c > mx) mx = c;
   let ch: usize = n.firstChild;
   while (ch != 0) {
     let cm: i32 = countMaxLabelIdT(ch); if (cm > mx) mx = cm;
-    ch = changetype<AstNode>(ch).next;
+    ch = (ch as AstNode).next;
   }
   return mx;
 }
 
-export function createThumbState(progPtr: usize, b: usize): usize {
+export function createThumbState(progPtr: usize, b: Buf): TState {
   let maxFnIdx: i32 = 0;
   let maxLabelIdx: i32 = 0;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let sd: AstNode = changetype<AstNode>(cur);
+    let sd: AstNode = cur as AstNode;
     if (sd.kind == NK_FN && (sd.op & 2) == 0) {
       if (sd.resolvedIdx > maxFnIdx) maxFnIdx = sd.resolvedIdx;
       let ml: i32 = countMaxLabelIdT(sd.right);
@@ -1096,7 +1096,7 @@ export function createThumbState(progPtr: usize, b: usize): usize {
     cur = sd.next;
   }
   let stPtr: usize = alloc(sizeof(TState));
-  let st: TState = changetype<TState>(stPtr);
+  let st: TState = stPtr as TState;
   st.buf = b;
   st.progPtr = progPtr;
   st.callFixups = 0;
@@ -1118,10 +1118,10 @@ export function createThumbState(progPtr: usize, b: usize): usize {
 }
 
 export function emitThumbGlobalInits(st: TState): void {
-  let b: usize = st.buf;
-  let cur: usize = changetype<AstNode>(st.progPtr).firstChild;
+  let b: Buf = st.buf;
+  let cur: usize = (st.progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let gd: AstNode = changetype<AstNode>(cur);
+    let gd: AstNode = cur as AstNode;
     if (gd.kind == NK_GLOBAL_LET && gd.resolvedIdx >= 0 && gd.right != 0) {
       emitTExpr(st, gd.right);
       let off: i32 = tLen(b);
@@ -1134,35 +1134,35 @@ export function emitThumbGlobalInits(st: TState): void {
   }
 }
 
-function emitTCbz(b: usize, reg: i32, isNz: i32): i32 {
+function emitTCbz(b: Buf, reg: i32, isNz: i32): i32 {
   let off: i32 = tLen(b);
-  let base: i32 = isNz != 0 ? 0xB900 : 0xB100;
+  let base: i32 = 0xB900 if isNz != 0 else 0xB100;
   tU16(b, base | (reg & 7));
   return off;
 }
 
-function tPatchCbz(b: usize, off: i32, targetOff: i32, isNz: i32): void {
+function tPatchCbz(b: Buf, off: i32, targetOff: i32, isNz: i32): void {
   let delta: i32 = targetOff - (off + 4);
   let iBit: i32 = (delta >> 6) & 1;
   let imm5: i32 = (delta >> 1) & 0x1F;
-  let base: i32 = isNz != 0 ? 0xB900 : 0xB100;
-  let reg: i32 = (load<u8>((changetype<Buf>(b).data as usize) + (off as usize)) as i32) & 7;
+  let base: i32 = 0xB900 if isNz != 0 else 0xB100;
+  let reg: i32 = (load<u8>((b.data as usize) + (off as usize)) as i32) & 7;
   tPatch16(b, off, base | (iBit << 9) | (imm5 << 3) | reg);
 }
 
 export function emitThumbFunctions(progPtr: usize, st: TState): i32 {
-  let b: usize = st.buf;
+  let b: Buf = st.buf;
   let mainIdx: i32 = -1;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0) {
       while ((tLen(b) & 3) != 0) tU16(b, 0xBF00); // nop align
       store<i32>(st.fnOffsets + ((d.resolvedIdx * 4) as usize), tLen(b));
       if (sliceEq(d.namePtr, d.nameLen, "main", 4)) mainIdx = d.resolvedIdx;
       let annPtr: usize = d.typeNode;
       while (annPtr != 0) {
-        let ann: AstNode = changetype<AstNode>(annPtr);
+        let ann: AstNode = annPtr as AstNode;
         if (ann.kind == NK_ANNOTATION && sliceEq(ann.namePtr, ann.nameLen, "interrupt", 9)) {
           if (ann.intVal >= 2 && ann.intVal < 128) {
             store<i32>(st.irqFnIndices + ((ann.intVal * 4) as usize), d.resolvedIdx);
@@ -1181,7 +1181,7 @@ export function emitThumbFunctions(progPtr: usize, st: TState): i32 {
         store<i32>(st.irqFnIndices + (14 * 4), d.resolvedIdx);
       }
 
-      st.curFnIsPendSvSwitch = (d.resolvedIdx == st.pendsvFnIdx && d.resolvedType != 0) ? 1 : 0;
+      st.curFnIsPendSvSwitch = 1 if (d.resolvedIdx == st.pendsvFnIdx && d.resolvedType != 0) else 0;
 
       let frameSize: i32 = ((d.intVal + 2) * 4 + 7) & ~7;
       if (frameSize < 16) frameSize = 16;
@@ -1210,7 +1210,7 @@ export function emitThumbFunctions(progPtr: usize, st: TState): i32 {
       let p: usize = d.firstChild;
       let pIdx: i32 = 0;
       while (p != 0) {
-        let pn: AstNode = changetype<AstNode>(p);
+        let pn: AstNode = p as AstNode;
         if (pIdx < 4) {
           emitTStoreLocal(b, R0 + pIdx, pn.resolvedIdx);
         } else {
@@ -1233,14 +1233,14 @@ export function emitThumbFunctions(progPtr: usize, st: TState): i32 {
       let epiOff: i32 = tLen(b);
       let ef: usize = st.epilogueFixups;
       while (ef != 0) {
-        let fx: TFixup = changetype<TFixup>(ef);
+        let fx: TFixup = ef as TFixup;
         tPatchBranch24(b, fx.patchOffset, epiOff, 0);
         ef = fx.next;
       }
 
       let lf: usize = st.labelFixups;
       while (lf != 0) {
-        let lfx: TFixup = changetype<TFixup>(lf);
+        let lfx: TFixup = lf as TFixup;
         let tOff: i32 = load<i32>(st.labelOffsets + ((lfx.targetIdx * 4) as usize));
         if (lfx.isCond != 0) tPatchCondBranch20(b, lfx.patchOffset, tOff, lfx.condCode);
         else tPatchBranch24(b, lfx.patchOffset, tOff, 0);
@@ -1303,7 +1303,7 @@ export function emitThumbFunctions(progPtr: usize, st: TState): i32 {
 }
 
 export function patchThumbFixups(
-  b: usize,
+  b: Buf,
   st: TState,
   startCallPatch: i32,
   mainIdx: i32,
@@ -1317,14 +1317,14 @@ export function patchThumbFixups(
   }
   let cf: usize = st.callFixups;
   while (cf != 0) {
-    let fx: TFixup = changetype<TFixup>(cf);
+    let fx: TFixup = cf as TFixup;
     let targetOff: i32 = load<i32>(st.fnOffsets + ((fx.targetIdx * 4) as usize));
     tPatchBranch24(b, fx.patchOffset, targetOff, 1);
     cf = fx.next;
   }
   let sf: usize = st.strFixups;
   while (sf != 0) {
-    let fx: TFixup = changetype<TFixup>(sf);
+    let fx: TFixup = sf as TFixup;
     while ((tLen(b) & 3) != 0) tByte(b, 0);
     let strOff: i32 = tLen(b);
     for (let i: i32 = 0; i < fx.len; i++) {
@@ -1341,19 +1341,19 @@ export function patchThumbFixups(
   }
   let bf: usize = st.bumpFixups;
   while (bf != 0) {
-    let fx: TFixup = changetype<TFixup>(bf);
+    let fx: TFixup = bf as TFixup;
     tPatchMovImm32(b, fx.patchOffset, sramBumpAddr, R1);
     bf = fx.next;
   }
   let gf: usize = st.globalFixups;
   while (gf != 0) {
-    let fx: TFixup = changetype<TFixup>(gf);
+    let fx: TFixup = gf as TFixup;
     tPatchMovImm32(b, fx.patchOffset, sramGlobalsBase + fx.targetIdx * 4, R1);
     gf = fx.next;
   }
   let faf: usize = st.fnAddrFixups;
   while (faf != 0) {
-    let fx: TFixup = changetype<TFixup>(faf);
+    let fx: TFixup = faf as TFixup;
     let targetOff: i32 = load<i32>(st.fnOffsets + ((fx.targetIdx * 4) as usize));
     tPatchMovImm32(b, fx.patchOffset, (flashBaseAddr + targetOff) | 1, R0);
     faf = fx.next;

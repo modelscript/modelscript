@@ -28,16 +28,16 @@ import {
 import { dbFoldExpr } from "./simplify";
 
 // Differentiates `exprId` symbolically with respect to `wrtVarId`, then simplifies constants.
-export fn dbDiffExpr(bp: usize, exprId: i32, wrtVarId: i32): i32 {
+export function dbDiffExpr(bp: usize, exprId: i32, wrtVarId: i32): i32 {
   let ep: usize = dbExprPtr(bp, exprId);
   if (ep == 0) return dbExprReal(bp, 0.0);
-  let e: DaeExprRec = changetype<DaeExprRec>(ep);
+  let e: DaeExprRec = ep as DaeExprRec;
 
   if (e.kind == DB_EXPR_REAL || e.kind == DB_EXPR_INT) {
     return dbExprReal(bp, 0.0);
   }
   if (e.kind == DB_EXPR_VAR) {
-    return dbExprReal(bp, e.data1 == wrtVarId ? 1.0 : 0.0);
+    return dbExprReal(bp, 1.0 if e.data1 == wrtVarId else 0.0);
   }
   if (e.kind == DB_EXPR_DER) {
     return dbExprReal(bp, 0.0);
@@ -68,7 +68,7 @@ export fn dbDiffExpr(bp: usize, exprId: i32, wrtVarId: i32): i32 {
       return dbFoldExpr(bp, dbExprBin(bp, DB_OP_DIV, num, den));
     }
     if (e.op == DB_OP_POW) {
-      let ve: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, v));
+      let ve: DaeExprRec = dbExprPtr(bp, v) as DaeExprRec;
       if (ve.kind == DB_EXPR_REAL || ve.kind == DB_EXPR_INT) {
         let nVal: f64 = ve.realVal;
         let coeff: i32 = dbExprReal(bp, nVal);
@@ -82,10 +82,10 @@ export fn dbDiffExpr(bp: usize, exprId: i32, wrtVarId: i32): i32 {
 }
 
 // Total time derivative d/dt(exprId) for Pantelides equation differentiation.
-export fn dbDiffTime(bp: usize, exprId: i32): i32 {
+export function dbDiffTime(bp: usize, exprId: i32): i32 {
   let ep: usize = dbExprPtr(bp, exprId);
   if (ep == 0) return dbExprReal(bp, 0.0);
-  let e: DaeExprRec = changetype<DaeExprRec>(ep);
+  let e: DaeExprRec = ep as DaeExprRec;
 
   if (e.kind == DB_EXPR_REAL || e.kind == DB_EXPR_INT) {
     return dbExprReal(bp, 0.0);
@@ -131,50 +131,49 @@ export enum DiffMode {
 }
 
 export struct SymbolicDiff {
-  daePtr: usize;
+  daePtr: ptr<DaeBuilder>;
   mode: i32;
   diffCount: i32;
 
-  fn create(daePtr: usize): ptr<SymbolicDiff> {
-    let p: usize = stdAlloc(sizeof(SymbolicDiff));
-    let d: ptr<SymbolicDiff> = p as ptr<SymbolicDiff>;
+  create(daePtr: ptr<DaeBuilder>): ptr<SymbolicDiff> {
+    let d: ptr<SymbolicDiff> = stdAlloc(sizeof(SymbolicDiff)) as ptr<SymbolicDiff>;
     d.daePtr = daePtr;
     d.mode = DiffMode.PartialVar as i32;
     d.diffCount = 0;
     return d;
   }
 
-  fn fromBuilder(b: ptr<DaeBuilder>): ptr<SymbolicDiff> {
-    return SymbolicDiff.create(b as usize);
+  fromBuilder(b: ptr<DaeBuilder>): ptr<SymbolicDiff> {
+    return SymbolicDiff.create(b);
   }
 
-  fn setMode(self: ptr<SymbolicDiff>, mode: DiffMode): void {
-    if ((self as usize) == 0) return;
-    self.mode = mode as i32;
+  setMode(mode: DiffMode): void {
+    if ((this as usize) == 0) return;
+    this.mode = mode as i32;
   }
 
-  fn diffWrt(self: ptr<SymbolicDiff>, exprId: ExprId, wrtVarId: VarId): ExprId {
-    if ((self as usize) == 0) return (-1) as ExprId;
-    self.diffCount += 1;
-    return dbDiffExpr(self.daePtr, exprId as i32, wrtVarId as i32) as ExprId;
+  diffWrt(exprId: ExprId, wrtVarId: VarId): ExprId {
+    if ((this as usize) == 0) return (-1) as ExprId;
+    this.diffCount += 1;
+    return dbDiffExpr(this.daePtr as usize, exprId as i32, wrtVarId as i32) as ExprId;
   }
 
-  fn diffTime(self: ptr<SymbolicDiff>, exprId: ExprId): ExprId {
-    if ((self as usize) == 0) return (-1) as ExprId;
-    self.diffCount += 1;
-    return dbDiffTime(self.daePtr, exprId as i32) as ExprId;
+  diffTime(exprId: ExprId): ExprId {
+    if ((this as usize) == 0) return (-1) as ExprId;
+    this.diffCount += 1;
+    return dbDiffTime(this.daePtr as usize, exprId as i32) as ExprId;
   }
 
-  fn differentiate(self: ptr<SymbolicDiff>, exprId: ExprId, wrtVarId: VarId): ExprId {
-    if ((self as usize) == 0) return (-1) as ExprId;
-    if (self.mode == (DiffMode.TotalTime as i32)) {
-      return self.diffTime(exprId);
+  differentiate(exprId: ExprId, wrtVarId: VarId): ExprId {
+    if ((this as usize) == 0) return (-1) as ExprId;
+    if (this.mode == (DiffMode.TotalTime as i32)) {
+      return this.diffTime(exprId);
     }
-    return self.diffWrt(exprId, wrtVarId);
+    return this.diffWrt(exprId, wrtVarId);
   }
 
-  fn totalDiffs(self: ptr<SymbolicDiff>): i32 {
-    if ((self as usize) == 0) return 0;
-    return self.diffCount;
+  totalDiffs(): i32 {
+    if ((this as usize) == 0) return 0;
+    return this.diffCount;
   }
 }

@@ -6,7 +6,7 @@ declare function uefi_print(sysTable: usize, s: usize, len: i32): void;
 @external("uefi", "uefi_gop_init")
 declare function uefi_gop_init(sysTable: usize, outInfo: ptr<i64>): i32;
 
-fn fillRect(
+function fillRect(
   fb: ptr<i32>,
   stride: i32,
   x0: i32,
@@ -23,7 +23,7 @@ fn fillRect(
   }
 }
 
-export fn main(imageHandle: usize, systemTable: usize): i32 {
+export function main(imageHandle: usize, systemTable: usize): i32 {
   let info: ptr<i64> = [0, 0, 0, 0];
   let rc: i32 = uefi_gop_init(systemTable, info);
   if (rc != 0) {

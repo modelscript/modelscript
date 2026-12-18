@@ -11,8 +11,8 @@ function emitF64_6(buf: usize, val: f64): void {
     v = -v;
   }
   let scaled: i64 = ((v * 1000000.0) + 0.5) as i64;
-  let whole: i32 = (scaled / (1000000 as i64)) as i32;
-  let frac: i32 = (scaled % (1000000 as i64)) as i32;
+  let whole: i32 = (scaled / (1000000i64)) as i32;
+  let frac: i32 = (scaled % (1000000i64)) as i32;
   stdBufI32(buf, whole);
   stdBufByte(buf, 46);
   if (frac < 100000) stdBufByte(buf, 48);
@@ -30,7 +30,7 @@ function emitAttrStart(buf: usize, name: ptr<u8>): void {
   stdBufByte(buf, 34);
 }
 
-export fn pscadSerializePscx(buf: usize, c: ptr<PscadCircuit>): void {
+export function pscadSerializePscx(buf: usize, c: ptr<PscadCircuit>): void {
   stdBufStr(buf, "<project name=" as ptr<u8>);
   stdBufByte(buf, 34);
   stdBufStr(buf, "modelscript_export" as ptr<u8>);

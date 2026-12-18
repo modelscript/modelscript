@@ -2,7 +2,7 @@
 // Array Variable & for-Equation Scalarization Helpers for DaeBuilder.
 
 import { stdAlloc } from "../alloc/arena";
-import { stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufSlice, stdBufStr } from "../text/buf";
+import { StdBuf, stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufSlice, stdBufStr } from "../text/buf";
 import {
   DB_EQ_SIMPLE,
   DB_EXPR_BIN,
@@ -24,7 +24,7 @@ import {
 } from "./dae-builder";
 
 // Creates `count` scalar variables named `<prefix>[1]` .. `<prefix>[count]` and returns base varId.
-export fn dbAddArrayVar(
+export function dbAddArrayVar(
   bp: usize,
   prefixPtr: usize,
   prefixLen: i32,
@@ -36,11 +36,11 @@ export fn dbAddArrayVar(
   startVal: f64
 ): i32 {
   if (count <= 0) return -1;
-  let buf: usize = stdBufNew(prefixLen + 16);
+  let buf: StdBuf = stdBufNew(prefixLen + 16);
   let firstId: i32 = -1;
   for (let i: i32 = 1; i <= count; i += 1) {
     // Reset buffer by reusing a fresh slice each iteration
-    let b: usize = stdBufNew(prefixLen + 16);
+    let b: StdBuf = stdBufNew(prefixLen + 16);
     stdBufSlice(b, prefixPtr, prefixLen);
     stdBufByte(b, 91); // '['
     stdBufI32(b, i);
@@ -51,10 +51,10 @@ export fn dbAddArrayVar(
   return firstId;
 }
 
-fn cloneExprSubstLoopVar(bp: usize, exprId: i32, loopVarId: i32, iterVal: i32): i32 {
+function cloneExprSubstLoopVar(bp: usize, exprId: i32, loopVarId: i32, iterVal: i32): i32 {
   let ep: usize = dbExprPtr(bp, exprId);
   if (ep == 0) return exprId;
-  let e: DaeExprRec = changetype<DaeExprRec>(ep);
+  let e: DaeExprRec = ep as DaeExprRec;
   if (e.kind == DB_EXPR_VAR && e.data1 == loopVarId) {
     return dbExprInt(bp, iterVal);
   }
@@ -73,7 +73,7 @@ fn cloneExprSubstLoopVar(bp: usize, exprId: i32, loopVarId: i32, iterVal: i32): 
 }
 
 // Expands `for i in start:step:stop` equation template `lhs = rhs` into scalar equations.
-export fn dbExpandForEq(
+export function dbExpandForEq(
   bp: usize,
   loopVarId: i32,
   start: i32,
@@ -107,7 +107,7 @@ export struct Scalarizer {
   expandedVars: i32;
   expandedEqs: i32;
 
-  fn create(daePtr: usize): ptr<Scalarizer> {
+  create(daePtr: usize): ptr<Scalarizer> {
     let p: usize = stdAlloc(sizeof(Scalarizer));
     let s: ptr<Scalarizer> = p as ptr<Scalarizer>;
     s.daePtr = daePtr;
@@ -117,17 +117,16 @@ export struct Scalarizer {
     return s;
   }
 
-  fn fromBuilder(b: ptr<DaeBuilder>): ptr<Scalarizer> {
+  fromBuilder(b: ptr<DaeBuilder>): ptr<Scalarizer> {
     return Scalarizer.create(b as usize);
   }
 
-  fn setIndexing(self: ptr<Scalarizer>, indexing: ScalarizeIndexing): void {
-    if ((self as usize) == 0) return;
-    self.indexing = indexing as i32;
+  setIndexing(indexing: ScalarizeIndexing): void {
+    if ((this as usize) == 0) return;
+    this.indexing = indexing as i32;
   }
 
-  fn addArrayVar(
-    self: ptr<Scalarizer>,
+  addArrayVar(
     prefixPtr: usize,
     prefixLen: i32,
     count: i32,
@@ -137,9 +136,9 @@ export struct Scalarizer {
     flags: i32,
     startVal: f64
   ): VarId {
-    if ((self as usize) == 0 || count <= 0) return (-1) as VarId;
+    if ((this as usize) == 0 || count <= 0) return (-1) as VarId;
     let firstId: i32 = dbAddArrayVar(
-      self.daePtr,
+      this.daePtr,
       prefixPtr,
       prefixLen,
       count,
@@ -149,12 +148,11 @@ export struct Scalarizer {
       flags,
       startVal
     );
-    if (firstId >= 0) self.expandedVars += count;
+    if (firstId >= 0) this.expandedVars += count;
     return firstId as VarId;
   }
 
-  fn expandForEq(
-    self: ptr<Scalarizer>,
+  expandForEq(
     loopVar: VarId,
     start: i32,
     step: i32,
@@ -163,28 +161,28 @@ export struct Scalarizer {
     rhsTemplate: ExprId,
     isInitial: bool
   ): i32 {
-    if ((self as usize) == 0) return 0;
+    if ((this as usize) == 0) return 0;
     let n: i32 = dbExpandForEq(
-      self.daePtr,
+      this.daePtr,
       loopVar as i32,
       start,
       step,
       stop,
       lhsTemplate as i32,
       rhsTemplate as i32,
-      isInitial ? 1 : 0
+      1 if isInitial else 0
     );
-    self.expandedEqs += n;
+    this.expandedEqs += n;
     return n;
   }
 
-  fn totalExpandedVars(self: ptr<Scalarizer>): i32 {
-    if ((self as usize) == 0) return 0;
-    return self.expandedVars;
+  totalExpandedVars(): i32 {
+    if ((this as usize) == 0) return 0;
+    return this.expandedVars;
   }
 
-  fn totalExpandedEqs(self: ptr<Scalarizer>): i32 {
-    if ((self as usize) == 0) return 0;
-    return self.expandedEqs;
+  totalExpandedEqs(): i32 {
+    if ((this as usize) == 0) return 0;
+    return this.expandedEqs;
   }
 }

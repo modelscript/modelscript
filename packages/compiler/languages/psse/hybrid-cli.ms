@@ -3,15 +3,15 @@
 
 import { alloc, arenaInit, host_arg_count, host_arg_get, host_eprint, host_print, host_read_file } from "../../stage0/arena";
 import { ScratchPool, scratchPoolNew } from "../../std/alloc/scratch-pool";
-import { stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufStr } from "../../std/text/buf";
-import { EmtNodeId, EmtSolver, EmtSourceKind, emtAddSourceKernel } from "../../std/sci/power-systems";
-import { rmsDaeAddEvent, RmsDaeSystem } from "../../std/sci/power-rms-dae";
+import { StdBuf, stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufStr } from "../../std/text/buf";
+import { EmtNodeId, EmtSolver, EmtSourceKind, emtAddSourceKernel } from "../../std/domain/power/power-systems";
+import { rmsDaeAddEvent, RmsDaeSystem } from "../../std/domain/power/power-rms-dae";
 import {
   HybridRmsEmtSystem,
   hybridRmsEmtInit,
   hybridRmsEmtNew,
   hybridRmsEmtRun,
-} from "../../std/sci/power-hybrid-cosim";
+} from "../../std/domain/power/power-hybrid-cosim";
 import { powerLowerTablesToEmt } from "../../domains/power-lowerer";
 import { PscadCircuit, pscadParsePscx } from "../pscad/pscx-parser";
 import { psseParseRaw, PsseRawCase } from "./raw-parser";
@@ -19,7 +19,7 @@ import { psseParseDyr, PsseDyrCase } from "./dyr-parser";
 import { psseBuildRmsDae, psseFindBusIndex } from "./rms-modal-bridge";
 
 @unsafe
-fn hasExt4(pathPtr: usize, pathLen: i32, ext: ptr<u8>): bool {
+function hasExt4(pathPtr: usize, pathLen: i32, ext: ptr<u8>): bool {
   if (pathLen < 4) return false;
   let start: i32 = pathLen - 4;
   for (let i: i32 = 0; i < 4; i += 1) {
@@ -33,7 +33,7 @@ fn hasExt4(pathPtr: usize, pathLen: i32, ext: ptr<u8>): bool {
 }
 
 @unsafe
-fn hasExt5(pathPtr: usize, pathLen: i32, ext: ptr<u8>): bool {
+function hasExt5(pathPtr: usize, pathLen: i32, ext: ptr<u8>): bool {
   if (pathLen < 5) return false;
   let start: i32 = pathLen - 5;
   for (let i: i32 = 0; i < 5; i += 1) {
@@ -47,7 +47,7 @@ fn hasExt5(pathPtr: usize, pathLen: i32, ext: ptr<u8>): bool {
 }
 
 @unsafe
-fn strEqLit(ptr: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
+function strEqLit(ptr: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
   if (len != litLen) return false;
   for (let i: i32 = 0; i < litLen; i += 1) {
     if (load<u8>(ptr + (i as usize)) != load<u8>((lit as usize) + (i as usize))) return false;
@@ -56,7 +56,7 @@ fn strEqLit(ptr: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
 }
 
 @unsafe
-fn startsWithLit(ptr: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
+function startsWithLit(ptr: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
   if (len < litLen) return false;
   for (let i: i32 = 0; i < litLen; i += 1) {
     if (load<u8>(ptr + (i as usize)) != load<u8>((lit as usize) + (i as usize))) return false;
@@ -65,7 +65,7 @@ fn startsWithLit(ptr: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
 }
 
 @unsafe
-fn parseArgF64(ptr: usize, start: i32, len: i32): f64 {
+function parseArgF64(ptr: usize, start: i32, len: i32): f64 {
   let p: i32 = start;
   while (p < len && (load<u8>(ptr + (p as usize)) == 32 || load<u8>(ptr + (p as usize)) == 9)) p += 1;
   let neg: bool = false;
@@ -104,16 +104,16 @@ fn parseArgF64(ptr: usize, start: i32, len: i32): f64 {
       expVal -= 1;
     }
   }
-  return neg ? -val : val;
+  return -val if neg else val;
 }
 
 @unsafe
-fn parseArgI32(ptr: usize, start: i32, len: i32): i32 {
+function parseArgI32(ptr: usize, start: i32, len: i32): i32 {
   return parseArgF64(ptr, start, len) as i32;
 }
 
 @unsafe
-fn appendFixed6(out: usize, v: f64): void {
+function appendFixed6(out: usize, v: f64): void {
   if (v < 0.0) {
     stdBufByte(out, 45);
     v = -v;
@@ -134,7 +134,7 @@ fn appendFixed6(out: usize, v: f64): void {
 }
 
 @unsafe
-fn extractRawBusBaseKv(rawBuf: usize, rawLen: i32, targetBusId: i32): f64 {
+function extractRawBusBaseKv(rawBuf: usize, rawLen: i32, targetBusId: i32): f64 {
   // Skip first 3 header lines of PSS/E .raw
   let p: i32 = 0;
   for (let line: i32 = 0; line < 3 && p < rawLen; line += 1) {
@@ -183,7 +183,7 @@ fn extractRawBusBaseKv(rawBuf: usize, rawLen: i32, targetBusId: i32): f64 {
 }
 
 @unsafe
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 2) {
@@ -327,7 +327,7 @@ export fn main(): i32 {
   let boundaryEmtNode: i32 = 0;
   if (circ.nSources > 0) {
     boundarySrcIdx = 0;
-    boundaryEmtNode = circ.srcNode[0] >= 0 ? circ.srcNode[0] : 0;
+    boundaryEmtNode = circ.srcNode[0] if circ.srcNode[0] >= 0 else 0;
   } else {
     boundarySrcIdx = emtAddSourceKernel(emt, EmtSourceKind.Cosine, 0 as EmtNodeId, 100.0, 60.0, 0.0, 0.25);
     boundaryEmtNode = 0;
@@ -351,9 +351,7 @@ export fn main(): i32 {
   }
   if (boundaryBusIdx < 0) boundaryBusIdx = 0;
 
-  let baseKv: f64 = baseKvOverride > 0.0
-    ? baseKvOverride
-    : extractRawBusBaseKv(rawBuf, rawLen, rawCase.busIds[boundaryBusIdx]);
+  let baseKv: f64 = baseKvOverride if baseKvOverride > 0.0 else extractRawBusBaseKv(rawBuf, rawLen, rawCase.busIds[boundaryBusIdx]);
 
   let hSys: ptr<HybridRmsEmtSystem> = hybridRmsEmtNew(
     pool, rms, emt, boundaryBusIdx, boundaryEmtNode, boundarySrcIdx, baseKv, dtRms, dtEmt
@@ -371,7 +369,7 @@ export fn main(): i32 {
 
   let initRes: f64 = hybridRmsEmtInit(hSys, pool);
 
-  let maxPts: i32 = ((tEnd / (dtRms > 1.0e-6 ? dtRms : 0.005)) as i32) + 32;
+  let maxPts: i32 = ((tEnd / (dtRms if dtRms > 1.0e-6 else 0.005)) as i32) + 32;
   if (maxPts < 64) maxPts = 64;
   let outT: ptr<f64> = pool.allocF64(maxPts);
   let outRmsVm: ptr<f64> = pool.allocF64(maxPts);
@@ -384,7 +382,7 @@ export fn main(): i32 {
     return 1;
   }
 
-  let out: usize = stdBufNew(32768);
+  let out: StdBuf = stdBufNew(32768);
   if (emitCsv) {
     stdBufStr(out, "t,rms_vm_pu,emt_peak_v\n" as ptr<u8>);
     for (let i: i32 = 0; i < nPts; i += 1) {

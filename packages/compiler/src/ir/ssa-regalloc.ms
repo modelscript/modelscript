@@ -147,8 +147,8 @@ function win64ParamGprAt(idx: i32): i32 {
 }
 
 function fitsImm32(v: i64): bool {
-  let minI32: i64 = (0 as i64) - ((1 as i64) << (31 as i64));
-  let maxI32: i64 = ((1 as i64) << (31 as i64)) - (1 as i64);
+  let minI32: i64 = (0i64) - ((1i64) << (31i64));
+  let maxI32: i64 = ((1i64) << (31i64)) - (1i64);
   return v >= minI32 && v <= maxI32;
 }
 
@@ -170,7 +170,7 @@ function recordUse(
   if (pos > valEnd[v]) valEnd[v] = pos;
   if (useWords > 0 && bId >= 0 && bId < nBlocks) {
     let idx: i32 = v * useWords + (bId >> 6);
-    useMask[idx] = useMask[idx] | ((1 as u64) << ((bId & 63) as u64));
+    useMask[idx] = useMask[idx] | ((1u64) << ((bId & 63) as u64));
   }
 }
 
@@ -282,14 +282,14 @@ function linkBlockEdgeArgs(
   partnerCnt: ptr<i32>
 ): void {
   if (argCount <= 0 || targetBlkId < 0 || targetBlkId >= f.blockCount) return;
-  let tblk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, targetBlkId));
-  let n: i32 = argCount < tblk.paramCount ? argCount : tblk.paramCount;
+  let tblk: SsaBlock = ssaBlockPtr(f, targetBlkId) as SsaBlock;
+  let n: i32 = argCount if argCount < tblk.paramCount else tblk.paramCount;
   if (n <= 0) return;
   let d: i32 = srcLoopDepth;
   if (d < 0) d = 0;
   if (d > 4) d = 4;
   let isBack: bool = ssaDominates(fnPtr, targetBlkId, srcBlkId);
-  let prio: i32 = (1 << (d * 3)) + (isBack ? 1 : 0);
+  let prio: i32 = (1 << (d * 3)) + (1 if isBack else 0);
   for (let i: i32 = 0; i < n; i++) {
     let pVal: i32 = f.blockParamsPtr[tblk.paramStart + i];
     let edgeArgVal: i32 = f.jmpArgsPtr[argStart + i];
@@ -498,7 +498,7 @@ function allocGprInterval(
     }
   }
   if (chosen < 0) {
-    let calleeLimit: i32 = allowRbp ? 6 : 5;
+    let calleeLimit: i32 = 6 if allowRbp else 5;
     for (let i: i32 = 0; i < calleeLimit; i++) {
       let r: i32 = calleeGprAt(i);
       if (gprOwner[r] < 0) {
@@ -601,7 +601,7 @@ function allocXmmInterval(
 
   // 4. Free register from appropriate pool (xmm14, xmm15 reserved scratch)
   if (chosen < 0 && !cross) {
-    let callerLimit: i32 = abi == ABI_WIN64 ? 6 : 14;
+    let callerLimit: i32 = 6 if abi == ABI_WIN64 else 14;
     for (let r: i32 = 0; r < callerLimit; r++) {
       if (xmmOwner[r] < 0) {
         chosen = r;
@@ -689,7 +689,7 @@ function runLinearScan(
   res.usedCalleeSavedMask = 0;
   res.usedXmmCalleeMask = 0;
   for (let v: i32 = 0; v < valCount; v++) {
-    res.valLocPtr[v] = isRemat[v] != 0 ? LOC_REMAT : -1;
+    res.valLocPtr[v] = LOC_REMAT if isRemat[v] != 0 else -1;
     softHint[v] = baseSoftHint[v];
   }
   for (let r: i32 = 0; r < 16; r++) {
@@ -786,10 +786,10 @@ function runLinearScan(
 @unsafe
 export function ssaRegAlloc(fnPtr: usize, abi: i32): usize {
   if (fnPtr == 0) return 0;
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
 
   let resPtr: usize = alloc(sizeof(RegAllocResult));
-  let res: RegAllocResult = changetype<RegAllocResult>(resPtr);
+  let res: RegAllocResult = resPtr as RegAllocResult;
   res.usedCalleeSavedMask = 0;
   res.usedXmmCalleeMask = 0;
   res.spillSlotCount = 0;
@@ -806,7 +806,7 @@ export function ssaRegAlloc(fnPtr: usize, abi: i32): usize {
     res.valIsVecPtr = 0 as ptr<i32>;
   }
 
-  let valAllocCount: i32 = valCount > 0 ? valCount : 1;
+  let valAllocCount: i32 = valCount if valCount > 0 else 1;
   let isRemat: ptr<i32> = alloc(valAllocCount * 4) as ptr<i32>;
 
   // Classify every SSA value into GPR vs XMM and scalar vs 2-wide vector,
@@ -819,9 +819,9 @@ export function ssaRegAlloc(fnPtr: usize, abi: i32): usize {
     let defInst: i32 = f.valDefInstPtr[v];
     let op: i32 = -1;
     let isDeadDef: bool = false;
-    let imm64: i64 = 0 as i64;
+    let imm64: i64 = 0i64;
     if (defInst >= 0 && defInst < f.instCount) {
-      let dInst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, defInst));
+      let dInst: SsaInst = ssaInstPtr(f, defInst) as SsaInst;
       op = dInst.op;
       isDeadDef = (dInst.flags & IF_DEAD) != 0;
       imm64 = dInst.imm64;
@@ -864,7 +864,7 @@ export function ssaRegAlloc(fnPtr: usize, abi: i32): usize {
   } else {
     let hasDepth: bool = false;
     for (let b: i32 = 0; b < f.blockCount; b++) {
-      if (changetype<SsaBlock>(ssaBlockPtr(f, b)).loopDepth > 0) {
+      if ((ssaBlockPtr(f, b) as SsaBlock).loopDepth > 0) {
         hasDepth = true;
         break;
       }
@@ -906,18 +906,18 @@ export function ssaRegAlloc(fnPtr: usize, abi: i32): usize {
     partnerCnt[v] = 0;
   }
 
-  let callCap: i32 = f.instCount > 0 ? f.instCount : 1;
+  let callCap: i32 = f.instCount if f.instCount > 0 else 1;
   let callPos: ptr<i32> = alloc(callCap * 4) as ptr<i32>;
   let callBlk: ptr<i32> = alloc(callCap * 4) as ptr<i32>;
   let callCount: i32 = 0;
 
-  let useWords: i32 = nBlocks <= 2048 ? ((nBlocks + 63) >> 6) : 0;
+  let useWords: i32 = ((nBlocks + 63) >> 6) if nBlocks <= 2048 else 0;
   let useMask: ptr<u64> = 0 as ptr<u64>;
   if (useWords > 0) {
     let totalUseWords: i32 = valAllocCount * useWords;
     useMask = alloc(totalUseWords * 8) as ptr<u64>;
     for (let i: i32 = 0; i < totalUseWords; i++) {
-      useMask[i] = 0 as u64;
+      useMask[i] = 0u64;
     }
   }
 
@@ -929,7 +929,7 @@ export function ssaRegAlloc(fnPtr: usize, abi: i32): usize {
   // loop-depth weighted spill costs, and block-argument coalescing partners.
   for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     let bStart: i32 = curPos;
     blkStartPos[bId] = bStart;
 
@@ -950,7 +950,7 @@ export function ssaRegAlloc(fnPtr: usize, abi: i32): usize {
 
     let iid: i32 = blk.firstInst;
     while (iid >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, iid));
+      let inst: SsaInst = ssaInstPtr(f, iid) as SsaInst;
       let nextIid: i32 = inst.nextInst;
       if (inst.op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
         let pos: i32 = curPos;
@@ -961,7 +961,7 @@ export function ssaRegAlloc(fnPtr: usize, abi: i32): usize {
             isParamVal[dst] = 1;
             addSpillCost(spillCost, isRemat, valCount, dst, depthWeight);
             if (res.valIsXmmPtr[dst] == 0) {
-              let reg: i32 = abi == ABI_WIN64 ? win64ParamGprAt(inst.aux) : sysvParamGprAt(gprParamIdx);
+              let reg: i32 = win64ParamGprAt(inst.aux) if abi == ABI_WIN64 else sysvParamGprAt(gprParamIdx);
               if (reg >= 0) hintReg[dst] = reg;
               gprParamIdx += 1;
             } else {
@@ -1091,7 +1091,7 @@ export function ssaRegAlloc(fnPtr: usize, abi: i32): usize {
     curPos += 2;
   }
 
-  res.hasCalls = callCount > 0 ? 1 : 0;
+  res.hasCalls = 1 if callCount > 0 else 0;
   if (valCount <= 0) return resPtr;
 
   // Step 2: Extend live intervals across loop bodies (for every backedge u -> h)
@@ -1101,7 +1101,7 @@ export function ssaRegAlloc(fnPtr: usize, abi: i32): usize {
   for (let v: i32 = 0; v < valCount; v++) backedgeStamp[v] = 0;
   for (let hi: i32 = 0; hi < f.rpoCount; hi++) {
     let h: i32 = f.rpoPtr[hi];
-    let hBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, h));
+    let hBlk: SsaBlock = ssaBlockPtr(f, h) as SsaBlock;
     let hasBackedge: bool = false;
     for (let i: i32 = 0; i < nBlocks; i++) inLoop[i] = 0;
     let wp: i32 = 0;
@@ -1116,7 +1116,7 @@ export function ssaRegAlloc(fnPtr: usize, abi: i32): usize {
           work[wp] = u;
           wp += 1;
         }
-        let uBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, u));
+        let uBlk: SsaBlock = ssaBlockPtr(f, u) as SsaBlock;
         if (uBlk.termOp == TERM_JMP) {
           if (uBlk.succ0 == h) {
             for (let ai: i32 = 0; ai < uBlk.jmpArg0Count; ai++) {
@@ -1147,7 +1147,7 @@ export function ssaRegAlloc(fnPtr: usize, abi: i32): usize {
       wp -= 1;
       let cur: i32 = work[wp];
       if (cur == h) continue;
-      let cBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, cur));
+      let cBlk: SsaBlock = ssaBlockPtr(f, cur) as SsaBlock;
       for (let pi: i32 = 0; pi < cBlk.predCount; pi++) {
         let p: i32 = f.predsPtr[cBlk.predStart + pi];
         if (inLoop[p] == 0 && f.rpoPosPtr[p] >= 0) {
@@ -1184,14 +1184,14 @@ export function ssaRegAlloc(fnPtr: usize, abi: i32): usize {
   // coalesce dst with arg0 (or arg1 for commutative ops), and dst with arg2 for FMA ops.
   for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     let blkDepth: i32 = blk.loopDepth;
     if (blkDepth < 0) blkDepth = 0;
     if (blkDepth > 4) blkDepth = 4;
     let prio: i32 = 1 << (blkDepth * 3);
     let iid: i32 = blk.firstInst;
     while (iid >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, iid));
+      let inst: SsaInst = ssaInstPtr(f, iid) as SsaInst;
       let nextIid: i32 = inst.nextInst;
       if (inst.op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
         let dst: i32 = inst.dstVal;
@@ -1256,17 +1256,17 @@ export function ssaRegAlloc(fnPtr: usize, abi: i32): usize {
       let reachWords: i32 = nBlocks * useWords;
       let reach: ptr<u64> = alloc(reachWords * 8) as ptr<u64>;
       for (let i: i32 = 0; i < reachWords; i++) {
-        reach[i] = 0 as u64;
+        reach[i] = 0u64;
       }
       for (let b: i32 = 0; b < nBlocks; b++) {
         let rIdx: i32 = b * useWords + (b >> 6);
-        reach[rIdx] = reach[rIdx] | ((1 as u64) << ((b & 63) as u64));
+        reach[rIdx] = reach[rIdx] | ((1u64) << ((b & 63) as u64));
       }
       for (let pass: i32 = 0; pass < nBlocks + 2; pass++) {
         let changed: bool = false;
         for (let ri: i32 = f.rpoCount - 1; ri >= 0; ri--) {
           let b: i32 = f.rpoPtr[ri];
-          let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, b));
+          let blk: SsaBlock = ssaBlockPtr(f, b) as SsaBlock;
           let bBase: i32 = b * useWords;
           if ((blk.termOp == TERM_JMP || blk.termOp == TERM_BR) && blk.succ0 >= 0 && blk.succ0 < nBlocks) {
             let s0Base: i32 = blk.succ0 * useWords;
@@ -1311,7 +1311,7 @@ export function ssaRegAlloc(fnPtr: usize, abi: i32): usize {
           let rBase: i32 = cBlk * useWords;
           let hits: bool = false;
           for (let w: i32 = 0; w < useWords; w++) {
-            if ((reach[rBase + w] & useMask[uBase + w]) != (0 as u64)) {
+            if ((reach[rBase + w] & useMask[uBase + w]) != (0u64)) {
               hits = true;
               break;
             }

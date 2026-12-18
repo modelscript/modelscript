@@ -19,7 +19,7 @@ import {
   tanF64,
   tanhF64,
 } from "../math/elementary";
-import { Interval } from "../solve/interval";
+import { Interval } from "../math/interval";
 import {
   DB_EQ_SIMPLE,
   DB_EXPR_BIN,
@@ -151,19 +151,19 @@ export const FACET_SING_POW_DOMAIN: i32 = 1 << 7;
 // DaeBuilder Extended Expression Helpers & Zero-GC Evaluators
 // ============================================================================
 
-export fn dbExprCall1(b: ptr<DaeBuilder>, tag: FacetCallTag, namePtr: usize, nameLen: i32, arg0: ExprId): ExprId {
+export function dbExprCall1(b: ptr<DaeBuilder>, tag: FacetCallTag, namePtr: usize, nameLen: i32, arg0: ExprId): ExprId {
   let id: ExprId = b.exprReal(0.0);
   let rec: ptr<DaeExprRec> = b.exprPtr(id);
   rec.kind = DB_EXPR_CALL;
   rec.op = tag as i32;
-  rec.data1 = namePtr != 0 && nameLen > 0 ? b.intern(namePtr, nameLen) : -1;
+  rec.data1 = b.intern(namePtr, nameLen) if namePtr != 0 && nameLen > 0 else -1;
   rec.left = arg0 as i32;
   rec.right = -1;
   rec.extra = 1;
   return id;
 }
 
-export fn dbExprCall2(
+export function dbExprCall2(
   b: ptr<DaeBuilder>,
   tag: FacetCallTag,
   namePtr: usize,
@@ -175,14 +175,14 @@ export fn dbExprCall2(
   let rec: ptr<DaeExprRec> = b.exprPtr(id);
   rec.kind = DB_EXPR_CALL;
   rec.op = tag as i32;
-  rec.data1 = namePtr != 0 && nameLen > 0 ? b.intern(namePtr, nameLen) : -1;
+  rec.data1 = b.intern(namePtr, nameLen) if namePtr != 0 && nameLen > 0 else -1;
   rec.left = arg0 as i32;
   rec.right = arg1 as i32;
   rec.extra = 2;
   return id;
 }
 
-export fn dbExprIf(b: ptr<DaeBuilder>, condExpr: ExprId, thenExpr: ExprId, elseExpr: ExprId): ExprId {
+export function dbExprIf(b: ptr<DaeBuilder>, condExpr: ExprId, thenExpr: ExprId, elseExpr: ExprId): ExprId {
   let id: ExprId = b.exprReal(0.0);
   let rec: ptr<DaeExprRec> = b.exprPtr(id);
   rec.kind = DB_EXPR_IF;
@@ -193,7 +193,7 @@ export fn dbExprIf(b: ptr<DaeBuilder>, condExpr: ExprId, thenExpr: ExprId, elseE
 }
 
 @no_gc
-fn resolveCallTag(b: ptr<DaeBuilder>, op: i32, nameId: i32): i32 {
+function resolveCallTag(b: ptr<DaeBuilder>, op: i32, nameId: i32): i32 {
   if (op > 0) return op;
   if (nameId < 0) return 0;
   let p: usize = b.strPtr(nameId);
@@ -223,7 +223,7 @@ fn resolveCallTag(b: ptr<DaeBuilder>, op: i32, nameId: i32): i32 {
 }
 
 @no_gc
-export fn evalDaeExpr(b: ptr<DaeBuilder>, exprId: ExprId, vals: ptr<f64>): f64 {
+export function evalDaeExpr(b: ptr<DaeBuilder>, exprId: ExprId, vals: ptr<f64>): f64 {
   let eid: i32 = exprId as i32;
   if (eid < 0 || eid >= b.exprCount) return 0.0;
   let rec: ptr<DaeExprRec> = b.exprPtr(exprId);
@@ -248,19 +248,17 @@ export fn evalDaeExpr(b: ptr<DaeBuilder>, exprId: ExprId, vals: ptr<f64>): f64 {
     if (op == DB_OP_MUL) return l * r;
     if (op == DB_OP_DIV) return l / r;
     if (op == DB_OP_POW) return powF64(l, r);
-    if (op == DB_OP_EQ) return l == r ? 1.0 : 0.0;
-    if (op == DB_OP_NE) return l != r ? 1.0 : 0.0;
-    if (op == DB_OP_LT) return l < r ? 1.0 : 0.0;
-    if (op == DB_OP_LE) return l <= r ? 1.0 : 0.0;
-    if (op == DB_OP_GT) return l > r ? 1.0 : 0.0;
-    if (op == DB_OP_GE) return l >= r ? 1.0 : 0.0;
+    if (op == DB_OP_EQ) return 1.0 if l == r else 0.0;
+    if (op == DB_OP_NE) return 1.0 if l != r else 0.0;
+    if (op == DB_OP_LT) return 1.0 if l < r else 0.0;
+    if (op == DB_OP_LE) return 1.0 if l <= r else 0.0;
+    if (op == DB_OP_GT) return 1.0 if l > r else 0.0;
+    if (op == DB_OP_GE) return 1.0 if l >= r else 0.0;
     return 0.0;
   }
   if (kind == DB_EXPR_IF) {
     let cond: f64 = evalDaeExpr(b, rec.data1 as ExprId, vals);
-    return cond != 0.0
-      ? evalDaeExpr(b, rec.left as ExprId, vals)
-      : evalDaeExpr(b, rec.right as ExprId, vals);
+    return evalDaeExpr(b, rec.left as ExprId, vals) if cond != 0.0 else evalDaeExpr(b, rec.right as ExprId, vals);
   }
   if (kind == DB_EXPR_CALL) {
     let tag: i32 = resolveCallTag(b, rec.op, rec.data1);
@@ -273,7 +271,7 @@ export fn evalDaeExpr(b: ptr<DaeBuilder>, exprId: ExprId, vals: ptr<f64>): f64 {
     if (tag == (FacetCallTag.CallSqrt as i32)) return sqrtF64(a);
     if (tag == (FacetCallTag.CallTanh as i32)) return tanhF64(a);
     if (tag == (FacetCallTag.CallAbs as i32)) return fabs(a);
-    if (tag == (FacetCallTag.CallSign as i32)) return a > 0.0 ? 1.0 : (a < 0.0 ? -1.0 : 0.0);
+    if (tag == (FacetCallTag.CallSign as i32)) return 1.0 if a > 0.0 else (-1.0 if a < 0.0 else 0.0);
     if (tag == (FacetCallTag.CallMax as i32)) {
       let bVal: f64 = evalDaeExpr(b, rec.right as ExprId, vals);
       return fmax(a, bVal);
@@ -293,7 +291,7 @@ export struct DualVal {
 }
 
 @no_gc
-export fn evalDaeExprDual(
+export function evalDaeExprDual(
   b: ptr<DaeBuilder>,
   exprId: ExprId,
   vals: ptr<f64>,
@@ -333,17 +331,15 @@ export fn evalDaeExprDual(
     if (op == DB_OP_DIV) return DualVal { val: dl.val / dr.val, dot: (dl.dot * dr.val - dl.val * dr.dot) / (dr.val * dr.val) };
     if (op == DB_OP_POW) {
       let pv: f64 = powF64(dl.val, dr.val);
-      let termA: f64 = dl.val != 0.0 ? dr.val * powF64(dl.val, dr.val - 1.0) * dl.dot : 0.0;
-      let termB: f64 = (dr.dot != 0.0 && dl.val > 0.0) ? pv * logF64(dl.val) * dr.dot : 0.0;
+      let termA: f64 = dr.val * powF64(dl.val, dr.val - 1.0) * dl.dot if dl.val != 0.0 else 0.0;
+      let termB: f64 = pv * logF64(dl.val) * dr.dot if (dr.dot != 0.0 && dl.val > 0.0) else 0.0;
       return DualVal { val: pv, dot: termA + termB };
     }
     return DualVal { val: 0.0, dot: 0.0 };
   }
   if (kind == DB_EXPR_IF) {
     let cond: f64 = evalDaeExpr(b, rec.data1 as ExprId, vals);
-    return cond != 0.0
-      ? evalDaeExprDual(b, rec.left as ExprId, vals, dots)
-      : evalDaeExprDual(b, rec.right as ExprId, vals, dots);
+    return evalDaeExprDual(b, rec.left as ExprId, vals, dots) if cond != 0.0 else evalDaeExprDual(b, rec.right as ExprId, vals, dots);
   }
   if (kind == DB_EXPR_CALL) {
     let tag: i32 = resolveCallTag(b, rec.op, rec.data1);
@@ -362,22 +358,22 @@ export fn evalDaeExprDual(
     if (tag == (FacetCallTag.CallLog as i32)) return DualVal { val: logF64(a), dot: da.dot / a };
     if (tag == (FacetCallTag.CallSqrt as i32)) {
       let sv: f64 = sqrtF64(a);
-      return DualVal { val: sv, dot: sv != 0.0 ? da.dot / (2.0 * sv) : 0.0 };
+      return DualVal { val: sv, dot: da.dot / (2.0 * sv) if sv != 0.0 else 0.0 };
     }
     if (tag == (FacetCallTag.CallTanh as i32)) {
       let th: f64 = tanhF64(a);
       return DualVal { val: th, dot: da.dot * (1.0 - th * th) };
     }
     if (tag == (FacetCallTag.CallAbs as i32)) {
-      return DualVal { val: fabs(a), dot: a >= 0.0 ? da.dot : -da.dot };
+      return DualVal { val: fabs(a), dot: da.dot if a >= 0.0 else -da.dot };
     }
     if (tag == (FacetCallTag.CallMax as i32)) {
       let db: DualVal = evalDaeExprDual(b, rec.right as ExprId, vals, dots);
-      return a >= db.val ? da : db;
+      return da if a >= db.val else db;
     }
     if (tag == (FacetCallTag.CallMin as i32)) {
       let db: DualVal = evalDaeExprDual(b, rec.right as ExprId, vals, dots);
-      return a <= db.val ? da : db;
+      return da if a <= db.val else db;
     }
   }
   return DualVal { val: 0.0, dot: 0.0 };
@@ -399,7 +395,7 @@ export struct BvpFacet {
   bcCount: i32;
   bcCap: i32;
 
-  fn create(dae: ptr<DaeBuilder>): ptr<BvpFacet> {
+  create(dae: ptr<DaeBuilder>): ptr<BvpFacet> {
     let f: ptr<BvpFacet> = stdAlloc(sizeof(BvpFacet) as i32) as ptr<BvpFacet>;
     f.dae = dae;
     f.method = BvpMethod.Collocation;
@@ -414,85 +410,84 @@ export struct BvpFacet {
     return f;
   }
 
-  fn setConfig(self: ptr<BvpFacet>, method: BvpMethod, intervals: i32): void {
-    self.method = method;
-    if (intervals > 0) self.intervals = intervals;
+  setConfig(method: BvpMethod, intervals: i32): void {
+    this.method = method;
+    if (intervals > 0) this.intervals = intervals;
   }
 
-  fn addBoundaryPoint(self: ptr<BvpFacet>, tVal: f64): i32 {
-    if (self.bpCount >= self.bpCap) {
-      let nc: i32 = self.bpCap * 2;
+  addBoundaryPoint(tVal: f64): i32 {
+    if (this.bpCount >= this.bpCap) {
+      let nc: i32 = this.bpCap * 2;
       let np: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
-      for (let i: i32 = 0; i < self.bpCount; i += 1) np[i] = self.boundaryPoints[i];
-      self.boundaryPoints = np;
-      self.bpCap = nc;
+      for (let i: i32 = 0; i < this.bpCount; i += 1) np[i] = this.boundaryPoints[i];
+      this.boundaryPoints = np;
+      this.bpCap = nc;
     }
-    let idx: i32 = self.bpCount;
-    self.boundaryPoints[idx] = tVal;
-    self.bpCount = idx + 1;
+    let idx: i32 = this.bpCount;
+    this.boundaryPoints[idx] = tVal;
+    this.bpCount = idx + 1;
     return idx;
   }
 
-  fn boundaryPointCount(self: ptr<BvpFacet>): i32 {
-    return self.bpCount;
+  boundaryPointCount(): i32 {
+    return this.bpCount;
   }
 
-  fn boundaryPoint(self: ptr<BvpFacet>, idx: i32): f64 {
-    if (idx < 0 || idx >= self.bpCount) return 0.0;
-    return self.boundaryPoints[idx];
+  boundaryPoint(idx: i32): f64 {
+    if (idx < 0 || idx >= this.bpCount) return 0.0;
+    return this.boundaryPoints[idx];
   }
 
-  fn atPoint(self: ptr<BvpFacet>, varId: VarId, boundaryPointIdx: i32): ExprId {
-    let eid: ExprId = self.dae.exprReal(0.0);
-    let rec: ptr<DaeExprRec> = self.dae.exprPtr(eid);
+  atPoint(varId: VarId, boundaryPointIdx: i32): ExprId {
+    let eid: ExprId = this.dae.exprReal(0.0);
+    let rec: ptr<DaeExprRec> = this.dae.exprPtr(eid);
     rec.kind = FACET_EXPR_AT_BOUNDARY;
     rec.data1 = varId as i32;
     rec.left = boundaryPointIdx;
     return eid;
   }
 
-  fn atStart(self: ptr<BvpFacet>, varId: VarId): ExprId {
-    return self.atPoint(varId, 0);
+  atStart(varId: VarId): ExprId {
+    return this.atPoint(varId, 0);
   }
 
-  fn atEnd(self: ptr<BvpFacet>, varId: VarId): ExprId {
-    return self.atPoint(varId, 1);
+  atEnd(varId: VarId): ExprId {
+    return this.atPoint(varId, 1);
   }
 
-  fn addBoundaryEquation(self: ptr<BvpFacet>, lhsExpr: ExprId, rhsExpr: ExprId, flags: i32): BvpEqId {
-    let eqId: EqId = self.dae.addEq(DaeEqKind.Simple, lhsExpr, rhsExpr, false);
-    if (self.bcCount >= self.bcCap) {
-      let nc: i32 = self.bcCap * 2;
+  addBoundaryEquation(lhsExpr: ExprId, rhsExpr: ExprId, flags: i32): BvpEqId {
+    let eqId: EqId = this.dae.addEq(DaeEqKind.Simple, lhsExpr, rhsExpr, false);
+    if (this.bcCount >= this.bcCap) {
+      let nc: i32 = this.bcCap * 2;
       let ne: ptr<EqId> = stdAlloc(nc * 4) as ptr<EqId>;
       let nf: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-      for (let i: i32 = 0; i < self.bcCount; i += 1) {
-        ne[i] = self.bcEqIds[i];
-        nf[i] = self.bcFlags[i];
+      for (let i: i32 = 0; i < this.bcCount; i += 1) {
+        ne[i] = this.bcEqIds[i];
+        nf[i] = this.bcFlags[i];
       }
-      self.bcEqIds = ne;
-      self.bcFlags = nf;
-      self.bcCap = nc;
+      this.bcEqIds = ne;
+      this.bcFlags = nf;
+      this.bcCap = nc;
     }
-    let id: i32 = self.bcCount;
-    self.bcEqIds[id] = eqId;
-    self.bcFlags[id] = flags | FACET_EQ_BOUNDARY;
-    self.bcCount = id + 1;
+    let id: i32 = this.bcCount;
+    this.bcEqIds[id] = eqId;
+    this.bcFlags[id] = flags | FACET_EQ_BOUNDARY;
+    this.bcCount = id + 1;
     return id as BvpEqId;
   }
 
-  fn evalBoundaryResiduals(
-    self: ptr<BvpFacet>,
+  evalBoundaryResiduals(
     ya: ptr<f64>,
     yb: ptr<f64>,
     params: ptr<f64>,
     outRes: ptr<f64>
   ): i32 {
-    return bvpEvalBoundaryResiduals(self, ya, yb, params, outRes);
+    return bvpEvalBoundaryResiduals(this, ya, yb, params, outRes);
   }
 }
 
 @no_gc
-fn evalBoundaryExprNode(
+function evalBoundaryExprNode(
   b: ptr<DaeBuilder>,
   exprId: ExprId,
   ya: ptr<f64>,
@@ -507,7 +502,7 @@ fn evalBoundaryExprNode(
     let varIdx: i32 = rec.data1;
     let bIdx: i32 = rec.left;
     if (varIdx < 0 || varIdx >= b.varCount) return 0.0;
-    return bIdx == 0 ? ya[varIdx] : yb[varIdx];
+    return ya[varIdx] if bIdx == 0 else yb[varIdx];
   }
   if (kind == DB_EXPR_REAL) return rec.realVal;
   if (kind == DB_EXPR_INT || kind == DB_EXPR_BOOL) return rec.data1 as f64;
@@ -531,7 +526,7 @@ fn evalBoundaryExprNode(
 }
 
 @no_gc
-export fn bvpEvalBoundaryResiduals(
+export function bvpEvalBoundaryResiduals(
   facet: ptr<BvpFacet>,
   ya: ptr<f64>,
   yb: ptr<f64>,
@@ -569,7 +564,7 @@ export struct DelayFacet {
   histTimes: ptr<f64>;
   histStates: ptr<f64>; // histLen * histVars
 
-  fn create(dae: ptr<DaeBuilder>, maxHistorySteps: i32): ptr<DelayFacet> {
+  create(dae: ptr<DaeBuilder>, maxHistorySteps: i32): ptr<DelayFacet> {
     let f: ptr<DelayFacet> = stdAlloc(sizeof(DelayFacet) as i32) as ptr<DelayFacet>;
     f.dae = dae;
     f.count = 0;
@@ -580,64 +575,62 @@ export struct DelayFacet {
     f.historyDerivExprs = stdAlloc(f.cap * 4) as ptr<ExprId>;
     f.flagsArr = stdAlloc(f.cap * 4) as ptr<i32>;
 
-    f.histVars = dae.varCount > 0 ? dae.varCount : 16;
+    f.histVars = dae.varCount if dae.varCount > 0 else 16;
     f.histLen = 0;
-    f.histCap = maxHistorySteps > 16 ? maxHistorySteps : 256;
+    f.histCap = maxHistorySteps if maxHistorySteps > 16 else 256;
     f.histTimes = stdAlloc(f.histCap * 8) as ptr<f64>;
     f.histStates = stdAlloc(f.histCap * f.histVars * 8) as ptr<f64>;
     return f;
   }
 
-  fn addChannel(
-    self: ptr<DelayFacet>,
+  addChannel(
     targetExpr: ExprId,
     tauExpr: ExprId,
     historyExpr: ExprId,
     historyDerivExpr: ExprId,
     flags: i32
   ): DelayChannelId {
-    if (self.count >= self.cap) {
-      let nc: i32 = self.cap * 2;
+    if (this.count >= this.cap) {
+      let nc: i32 = this.cap * 2;
       let nt: ptr<ExprId> = stdAlloc(nc * 4) as ptr<ExprId>;
       let ntau: ptr<ExprId> = stdAlloc(nc * 4) as ptr<ExprId>;
       let nh: ptr<ExprId> = stdAlloc(nc * 4) as ptr<ExprId>;
       let nhd: ptr<ExprId> = stdAlloc(nc * 4) as ptr<ExprId>;
       let nf: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-      for (let i: i32 = 0; i < self.count; i += 1) {
-        nt[i] = self.targetExprs[i];
-        ntau[i] = self.tauExprs[i];
-        nh[i] = self.historyExprs[i];
-        nhd[i] = self.historyDerivExprs[i];
-        nf[i] = self.flagsArr[i];
+      for (let i: i32 = 0; i < this.count; i += 1) {
+        nt[i] = this.targetExprs[i];
+        ntau[i] = this.tauExprs[i];
+        nh[i] = this.historyExprs[i];
+        nhd[i] = this.historyDerivExprs[i];
+        nf[i] = this.flagsArr[i];
       }
-      self.targetExprs = nt;
-      self.tauExprs = ntau;
-      self.historyExprs = nh;
-      self.historyDerivExprs = nhd;
-      self.flagsArr = nf;
-      self.cap = nc;
+      this.targetExprs = nt;
+      this.tauExprs = ntau;
+      this.historyExprs = nh;
+      this.historyDerivExprs = nhd;
+      this.flagsArr = nf;
+      this.cap = nc;
     }
-    let idx: i32 = self.count;
-    self.targetExprs[idx] = targetExpr;
-    self.tauExprs[idx] = tauExpr;
-    self.historyExprs[idx] = historyExpr;
-    self.historyDerivExprs[idx] = historyDerivExpr;
-    self.flagsArr[idx] = flags;
-    self.count = idx + 1;
+    let idx: i32 = this.count;
+    this.targetExprs[idx] = targetExpr;
+    this.tauExprs[idx] = tauExpr;
+    this.historyExprs[idx] = historyExpr;
+    this.historyDerivExprs[idx] = historyDerivExpr;
+    this.flagsArr[idx] = flags;
+    this.count = idx + 1;
     return idx as DelayChannelId;
   }
 
-  fn addDelayExpr(
-    self: ptr<DelayFacet>,
+  addDelayExpr(
     targetExpr: ExprId,
     tauExpr: ExprId,
     historyExpr: ExprId,
     historyDerivExpr: ExprId,
     flags: i32
   ): ExprId {
-    let ch: DelayChannelId = self.addChannel(targetExpr, tauExpr, historyExpr, historyDerivExpr, flags);
-    let eid: ExprId = self.dae.exprReal(0.0);
-    let rec: ptr<DaeExprRec> = self.dae.exprPtr(eid);
+    let ch: DelayChannelId = this.addChannel(targetExpr, tauExpr, historyExpr, historyDerivExpr, flags);
+    let eid: ExprId = this.dae.exprReal(0.0);
+    let rec: ptr<DaeExprRec> = this.dae.exprPtr(eid);
     rec.kind = FACET_EXPR_DELAY;
     rec.data1 = ch as i32;
     rec.left = targetExpr as i32;
@@ -645,80 +638,80 @@ export struct DelayFacet {
     return eid;
   }
 
-  fn channelCount(self: ptr<DelayFacet>): i32 {
-    return self.count;
+  channelCount(): i32 {
+    return this.count;
   }
 
-  fn evalTau(self: ptr<DelayFacet>, ch: DelayChannelId, vals: ptr<f64>): f64 {
+  evalTau(ch: DelayChannelId, vals: ptr<f64>): f64 {
     let idx: i32 = ch as i32;
-    if (idx < 0 || idx >= self.count) return 0.0;
-    let tauExpr: ExprId = self.tauExprs[idx];
-    return (tauExpr as i32) >= 0 ? evalDaeExpr(self.dae, tauExpr, vals) : 0.0;
+    if (idx < 0 || idx >= this.count) return 0.0;
+    let tauExpr: ExprId = this.tauExprs[idx];
+    return evalDaeExpr(this.dae, tauExpr, vals) if (tauExpr as i32) >= 0 else 0.0;
   }
 
-  fn evalHistory(self: ptr<DelayFacet>, ch: DelayChannelId, vals: ptr<f64>): f64 {
+  evalHistory(ch: DelayChannelId, vals: ptr<f64>): f64 {
     let idx: i32 = ch as i32;
-    if (idx < 0 || idx >= self.count) return 0.0;
-    let hExpr: ExprId = self.historyExprs[idx];
-    if ((hExpr as i32) >= 0) return evalDaeExpr(self.dae, hExpr, vals);
-    let tExpr: ExprId = self.targetExprs[idx];
-    return (tExpr as i32) >= 0 ? evalDaeExpr(self.dae, tExpr, vals) : 0.0;
+    if (idx < 0 || idx >= this.count) return 0.0;
+    let hExpr: ExprId = this.historyExprs[idx];
+    if ((hExpr as i32) >= 0) return evalDaeExpr(this.dae, hExpr, vals);
+    let tExpr: ExprId = this.targetExprs[idx];
+    return evalDaeExpr(this.dae, tExpr, vals) if (tExpr as i32) >= 0 else 0.0;
   }
 
-  fn recordHistory(self: ptr<DelayFacet>, t: f64, vals: ptr<f64>, nVars: i32): void {
-    let nv: i32 = nVars < self.histVars ? nVars : self.histVars;
-    if (self.histLen >= self.histCap) {
-      let nc: i32 = self.histCap * 2;
+  recordHistory(t: f64, vals: ptr<f64>, nVars: i32): void {
+    let nv: i32 = nVars if nVars < this.histVars else this.histVars;
+    if (this.histLen >= this.histCap) {
+      let nc: i32 = this.histCap * 2;
       let nt: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
-      let ns: ptr<f64> = stdAlloc(nc * self.histVars * 8) as ptr<f64>;
-      for (let i: i32 = 0; i < self.histLen; i += 1) {
-        nt[i] = self.histTimes[i];
-        let base: i32 = i * self.histVars;
-        for (let v: i32 = 0; v < self.histVars; v += 1) ns[base + v] = self.histStates[base + v];
+      let ns: ptr<f64> = stdAlloc(nc * this.histVars * 8) as ptr<f64>;
+      for (let i: i32 = 0; i < this.histLen; i += 1) {
+        nt[i] = this.histTimes[i];
+        let base: i32 = i * this.histVars;
+        for (let v: i32 = 0; v < this.histVars; v += 1) ns[base + v] = this.histStates[base + v];
       }
-      self.histTimes = nt;
-      self.histStates = ns;
-      self.histCap = nc;
+      this.histTimes = nt;
+      this.histStates = ns;
+      this.histCap = nc;
     }
-    let row: i32 = self.histLen;
-    self.histTimes[row] = t;
-    let base: i32 = row * self.histVars;
-    for (let v: i32 = 0; v < nv; v += 1) self.histStates[base + v] = vals[v];
-    self.histLen = row + 1;
+    let row: i32 = this.histLen;
+    this.histTimes[row] = t;
+    let base: i32 = row * this.histVars;
+    for (let v: i32 = 0; v < nv; v += 1) this.histStates[base + v] = vals[v];
+    this.histLen = row + 1;
   }
 
   // Evaluates delayed target expression at t - tau via linear history interpolation (or historyExpr if t - tau <= t0).
-  fn evalDelayed(self: ptr<DelayFacet>, ch: DelayChannelId, t: f64, vals: ptr<f64>, scratch: ptr<f64>): f64 {
+  evalDelayed(ch: DelayChannelId, t: f64, vals: ptr<f64>, scratch: ptr<f64>): f64 {
     let idx: i32 = ch as i32;
-    if (idx < 0 || idx >= self.count) return 0.0;
-    let tau: f64 = self.evalTau(ch, vals);
+    if (idx < 0 || idx >= this.count) return 0.0;
+    let tau: f64 = this.evalTau(ch, vals);
     let tQuery: f64 = t - tau;
-    if (self.histLen == 0 || tQuery <= self.histTimes[0]) {
-      return self.evalHistory(ch, vals);
+    if (this.histLen == 0 || tQuery <= this.histTimes[0]) {
+      return this.evalHistory(ch, vals);
     }
-    let last: i32 = self.histLen - 1;
-    if (tQuery >= self.histTimes[last]) {
-      let base: i32 = last * self.histVars;
-      for (let v: i32 = 0; v < self.histVars; v += 1) scratch[v] = self.histStates[base + v];
-      return evalDaeExpr(self.dae, self.targetExprs[idx], scratch);
+    let last: i32 = this.histLen - 1;
+    if (tQuery >= this.histTimes[last]) {
+      let base: i32 = last * this.histVars;
+      for (let v: i32 = 0; v < this.histVars; v += 1) scratch[v] = this.histStates[base + v];
+      return evalDaeExpr(this.dae, this.targetExprs[idx], scratch);
     }
     // Binary search for bracketing interval [lo, hi]
     let lo: i32 = 0;
     let hi: i32 = last;
     while (lo + 1 < hi) {
       let mid: i32 = (lo + hi) >> 1;
-      if (self.histTimes[mid] <= tQuery) lo = mid;
+      if (this.histTimes[mid] <= tQuery) lo = mid;
       else hi = mid;
     }
-    let t0: f64 = self.histTimes[lo];
-    let t1: f64 = self.histTimes[hi];
-    let alpha: f64 = t1 > t0 ? (tQuery - t0) / (t1 - t0) : 0.0;
-    let b0: i32 = lo * self.histVars;
-    let b1: i32 = hi * self.histVars;
-    for (let v: i32 = 0; v < self.histVars; v += 1) {
-      scratch[v] = self.histStates[b0 + v] * (1.0 - alpha) + self.histStates[b1 + v] * alpha;
+    let t0: f64 = this.histTimes[lo];
+    let t1: f64 = this.histTimes[hi];
+    let alpha: f64 = (tQuery - t0) / (t1 - t0) if t1 > t0 else 0.0;
+    let b0: i32 = lo * this.histVars;
+    let b1: i32 = hi * this.histVars;
+    for (let v: i32 = 0; v < this.histVars; v += 1) {
+      scratch[v] = this.histStates[b0 + v] * (1.0 - alpha) + this.histStates[b1 + v] * alpha;
     }
-    return evalDaeExpr(self.dae, self.targetExprs[idx], scratch);
+    return evalDaeExpr(this.dae, this.targetExprs[idx], scratch);
   }
 }
 
@@ -730,38 +723,38 @@ export struct FacetRng {
   state: i64;
   inc: i64;
 
-  fn init(self: ptr<FacetRng>, seed: i64, seq: i64): void {
-    self.state = 0 as i64;
-    self.inc = (seq << (1 as i64)) | (1 as i64);
-    self.nextU32();
-    self.state = self.state + seed;
-    self.nextU32();
+  init(seed: i64, seq: i64): void {
+    this.state = 0i64;
+    this.inc = (seq << (1i64)) | (1i64);
+    this.nextU32();
+    this.state = this.state + seed;
+    this.nextU32();
   }
 
-  fn nextU32(self: ptr<FacetRng>): u32 {
-    let oldstate: i64 = self.state;
-    self.state = oldstate * (6364136223846793005 as i64) + self.inc;
-    let xorshifted: u32 = ((((oldstate >> (18 as i64)) ^ oldstate) >> (27 as i64)) & (0xFFFFFFFF as i64)) as u32;
-    let rot: u32 = ((oldstate >> (59 as i64)) & (31 as i64)) as u32;
-    return (xorshifted >> rot) | (xorshifted << (((0 as u32) - rot) & (31 as u32)));
+  nextU32(): u32 {
+    let oldstate: i64 = this.state;
+    this.state = oldstate * (6364136223846793005i64) + this.inc;
+    let xorshifted: u32 = ((((oldstate >> (18i64)) ^ oldstate) >> (27i64)) & (0xFFFFFFFF as i64)) as u32;
+    let rot: u32 = ((oldstate >> (59i64)) & (31i64)) as u32;
+    return (xorshifted >> rot) | (xorshifted << (((0u32) - rot) & (31u32)));
   }
 
-  fn uniformF64(self: ptr<FacetRng>): f64 {
-    let a: u32 = self.nextU32() >> (5 as u32);
-    let b: u32 = self.nextU32() >> (6 as u32);
+  uniformF64(): f64 {
+    let a: u32 = this.nextU32() >> (5u32);
+    let b: u32 = this.nextU32() >> (6u32);
     return ((a as f64) * 67108864.0 + (b as f64)) * (1.0 / 9007199254740992.0);
   }
 
-  fn normalF64(self: ptr<FacetRng>): f64 {
-    let u1: f64 = self.uniformF64();
+  normalF64(): f64 {
+    let u1: f64 = this.uniformF64();
     if (u1 < 1.0e-15) u1 = 1.0e-15;
-    let u2: f64 = self.uniformF64();
+    let u2: f64 = this.uniformF64();
     return sqrtF64(-2.0 * logF64(u1)) * cosF64(MATH_TWO_PI * u2);
   }
 }
 
 @no_gc
-fn samplePoissonKnuth(rng: ptr<FacetRng>, lambda: f64): i32 {
+function samplePoissonKnuth(rng: ptr<FacetRng>, lambda: f64): i32 {
   if (lambda <= 0.0) return 0;
   if (lambda < 30.0) {
     let l: f64 = expF64(-lambda);
@@ -776,7 +769,7 @@ fn samplePoissonKnuth(rng: ptr<FacetRng>, lambda: f64): i32 {
   }
   let s: f64 = lambda + sqrtF64(lambda) * rng.normalF64();
   let r: i32 = (s + 0.5) as i32;
-  return r > 0 ? r : 0;
+  return r if r > 0 else 0;
 }
 
 export struct JumpResetFacet {
@@ -796,7 +789,7 @@ export struct JumpResetFacet {
 
   pool: ptr<ScratchPool>;
 
-  fn create(dae: ptr<DaeBuilder>, pool: ptr<ScratchPool>): ptr<JumpResetFacet> {
+  create(dae: ptr<DaeBuilder>, pool: ptr<ScratchPool>): ptr<JumpResetFacet> {
     let f: ptr<JumpResetFacet> = stdAlloc(sizeof(JumpResetFacet) as i32) as ptr<JumpResetFacet>;
     f.dae = dae;
     f.jumpCount = 0;
@@ -811,97 +804,95 @@ export struct JumpResetFacet {
     f.affectVars = stdAlloc(f.affectCap * 4) as ptr<VarId>;
     f.affectExprs = stdAlloc(f.affectCap * 4) as ptr<ExprId>;
     f.affectModes = stdAlloc(f.affectCap * 4) as ptr<i32>;
-    f.pool = (pool as usize) != 0 ? pool : scratchPoolNew(8192);
+    f.pool = pool if (pool as usize) != 0 else scratchPoolNew(8192);
     return f;
   }
 
-  fn addJump(self: ptr<JumpResetFacet>, propensityExpr: ExprId, rateKind: JumpRateKind): JumpId {
-    if (self.jumpCount >= self.jumpCap) {
-      let nc: i32 = self.jumpCap * 2;
+  addJump(propensityExpr: ExprId, rateKind: JumpRateKind): JumpId {
+    if (this.jumpCount >= this.jumpCap) {
+      let nc: i32 = this.jumpCap * 2;
       let np: ptr<ExprId> = stdAlloc(nc * 4) as ptr<ExprId>;
       let nf: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let ns: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let ncnt: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-      for (let i: i32 = 0; i < self.jumpCount; i += 1) {
-        np[i] = self.propensityExprs[i];
-        nf[i] = self.jumpFlags[i];
-        ns[i] = self.affectStarts[i];
-        ncnt[i] = self.affectCounts[i];
+      for (let i: i32 = 0; i < this.jumpCount; i += 1) {
+        np[i] = this.propensityExprs[i];
+        nf[i] = this.jumpFlags[i];
+        ns[i] = this.affectStarts[i];
+        ncnt[i] = this.affectCounts[i];
       }
-      self.propensityExprs = np;
-      self.jumpFlags = nf;
-      self.affectStarts = ns;
-      self.affectCounts = ncnt;
-      self.jumpCap = nc;
+      this.propensityExprs = np;
+      this.jumpFlags = nf;
+      this.affectStarts = ns;
+      this.affectCounts = ncnt;
+      this.jumpCap = nc;
     }
-    let id: i32 = self.jumpCount;
-    self.propensityExprs[id] = propensityExpr;
-    self.jumpFlags[id] = rateKind as i32;
-    self.affectStarts[id] = self.affectCount;
-    self.affectCounts[id] = 0;
-    self.jumpCount = id + 1;
+    let id: i32 = this.jumpCount;
+    this.propensityExprs[id] = propensityExpr;
+    this.jumpFlags[id] = rateKind as i32;
+    this.affectStarts[id] = this.affectCount;
+    this.affectCounts[id] = 0;
+    this.jumpCount = id + 1;
     return id as JumpId;
   }
 
-  fn addAffect(
-    self: ptr<JumpResetFacet>,
+  addAffect(
     jumpId: JumpId,
     targetVar: VarId,
     deltaExpr: ExprId,
     mode: JumpAffectMode
   ): void {
     let jid: i32 = jumpId as i32;
-    if (jid < 0 || jid >= self.jumpCount) return;
-    if (self.affectCount >= self.affectCap) {
-      let nc: i32 = self.affectCap * 2;
+    if (jid < 0 || jid >= this.jumpCount) return;
+    if (this.affectCount >= this.affectCap) {
+      let nc: i32 = this.affectCap * 2;
       let nv: ptr<VarId> = stdAlloc(nc * 4) as ptr<VarId>;
       let ne: ptr<ExprId> = stdAlloc(nc * 4) as ptr<ExprId>;
       let nm: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-      for (let i: i32 = 0; i < self.affectCount; i += 1) {
-        nv[i] = self.affectVars[i];
-        ne[i] = self.affectExprs[i];
-        nm[i] = self.affectModes[i];
+      for (let i: i32 = 0; i < this.affectCount; i += 1) {
+        nv[i] = this.affectVars[i];
+        ne[i] = this.affectExprs[i];
+        nm[i] = this.affectModes[i];
       }
-      self.affectVars = nv;
-      self.affectExprs = ne;
-      self.affectModes = nm;
-      self.affectCap = nc;
+      this.affectVars = nv;
+      this.affectExprs = ne;
+      this.affectModes = nm;
+      this.affectCap = nc;
     }
-    let idx: i32 = self.affectCount;
-    self.affectVars[idx] = targetVar;
-    self.affectExprs[idx] = deltaExpr;
-    self.affectModes[idx] = mode as i32;
-    self.affectCount = idx + 1;
-    self.affectCounts[jid] = self.affectCounts[jid] + 1;
+    let idx: i32 = this.affectCount;
+    this.affectVars[idx] = targetVar;
+    this.affectExprs[idx] = deltaExpr;
+    this.affectModes[idx] = mode as i32;
+    this.affectCount = idx + 1;
+    this.affectCounts[jid] = this.affectCounts[jid] + 1;
   }
 
-  fn count(self: ptr<JumpResetFacet>): i32 {
-    return self.jumpCount;
+  count(): i32 {
+    return this.jumpCount;
   }
 
-  fn evalPropensities(self: ptr<JumpResetFacet>, vals: ptr<f64>, outProps: ptr<f64>): f64 {
-    return jumpEvalPropensities(self, vals, outProps);
+  evalPropensities(vals: ptr<f64>, outProps: ptr<f64>): f64 {
+    return jumpEvalPropensities(this, vals, outProps);
   }
 
-  fn applyJump(self: ptr<JumpResetFacet>, jIdx: i32, vals: ptr<f64>, mult: f64, clampNonNeg: bool): void {
-    let start: i32 = self.affectStarts[jIdx];
-    let cnt: i32 = self.affectCounts[jIdx];
+  applyJump(jIdx: i32, vals: ptr<f64>, mult: f64, clampNonNeg: bool): void {
+    let start: i32 = this.affectStarts[jIdx];
+    let cnt: i32 = this.affectCounts[jIdx];
     for (let a: i32 = 0; a < cnt; a += 1) {
       let idx: i32 = start + a;
-      let vIdx: i32 = self.affectVars[idx] as i32;
-      let dExpr: ExprId = self.affectExprs[idx];
-      let dVal: f64 = (dExpr as i32) >= 0 ? evalDaeExpr(self.dae, dExpr, vals) : 0.0;
-      if (self.affectModes[idx] == (JumpAffectMode.Assign as i32)) {
+      let vIdx: i32 = this.affectVars[idx] as i32;
+      let dExpr: ExprId = this.affectExprs[idx];
+      let dVal: f64 = evalDaeExpr(this.dae, dExpr, vals) if (dExpr as i32) >= 0 else 0.0;
+      if (this.affectModes[idx] == (JumpAffectMode.Assign as i32)) {
         vals[vIdx] = dVal;
       } else {
         let nextV: f64 = vals[vIdx] + dVal * mult;
-        vals[vIdx] = (clampNonNeg && nextV < 0.0) ? 0.0 : nextV;
+        vals[vIdx] = 0.0 if (clampNonNeg && nextV < 0.0) else nextV;
       }
     }
   }
 
-  fn runGillespie(
-    self: ptr<JumpResetFacet>,
+  runGillespie(
     trackedVars: ptr<VarId>,
     nTracked: i32,
     t0: f64,
@@ -913,13 +904,13 @@ export struct JumpResetFacet {
     outStates: ptr<f64>,
     outJumpIds: ptr<i32>
   ): i32 {
-    if (self.jumpCount == 0 || nTracked <= 0 || maxEvents <= 0) return 0;
-    let nJ: i32 = self.jumpCount;
+    if (this.jumpCount == 0 || nTracked <= 0 || maxEvents <= 0) return 0;
+    let nJ: i32 = this.jumpCount;
     let propBuf: ptr<f64> = 0 as ptr<f64>;
-    with (scratchScope(self.pool)) {
-      let rng: ptr<FacetRng> = self.pool.allocBytes(sizeof(FacetRng) as i32) as ptr<FacetRng>;
-      rng.init(seed != (0 as i64) ? seed : (42 as i64), 1 as i64);
-      propBuf = self.pool.allocF64(nJ);
+    with (scratchScope(this.pool)) {
+      let rng: ptr<FacetRng> = this.pool.allocBytes(sizeof(FacetRng) as i32) as ptr<FacetRng>;
+      rng.init(seed if seed != (0i64) else (42i64), 1i64);
+      propBuf = this.pool.allocF64(nJ);
       let t: f64 = t0;
       let recIdx: i32 = 0;
 
@@ -931,7 +922,7 @@ export struct JumpResetFacet {
       recIdx = 1;
 
       while (t < tEnd && recIdx < maxEvents) {
-        let a0: f64 = jumpEvalPropensities(self, vals, propBuf);
+        let a0: f64 = jumpEvalPropensities(this, vals, propBuf);
         if (a0 <= 1.0e-15) break;
         let r1: f64 = rng.uniformF64();
         if (r1 < 1.0e-15) r1 = 1.0e-15;
@@ -949,7 +940,7 @@ export struct JumpResetFacet {
             break;
           }
         }
-        self.applyJump(chosen, vals, 1.0, false);
+        this.applyJump(chosen, vals, 1.0, false);
 
         outTimes[recIdx] = t;
         outJumpIds[recIdx] = chosen;
@@ -964,8 +955,7 @@ export struct JumpResetFacet {
     return 0;
   }
 
-  fn runTauLeaping(
-    self: ptr<JumpResetFacet>,
+  runTauLeaping(
     trackedVars: ptr<VarId>,
     nTracked: i32,
     t0: f64,
@@ -976,22 +966,22 @@ export struct JumpResetFacet {
     outTimes: ptr<f64>,
     outStates: ptr<f64>
   ): i32 {
-    if (self.jumpCount == 0 || nTracked <= 0 || steps <= 0) return 0;
-    let nJ: i32 = self.jumpCount;
+    if (this.jumpCount == 0 || nTracked <= 0 || steps <= 0) return 0;
+    let nJ: i32 = this.jumpCount;
     let dt: f64 = (tEnd - t0) / (steps as f64);
-    with (scratchScope(self.pool)) {
-      let rng: ptr<FacetRng> = self.pool.allocBytes(sizeof(FacetRng) as i32) as ptr<FacetRng>;
-      rng.init(seed != (0 as i64) ? seed : (42 as i64), 1 as i64);
-      let propBuf: ptr<f64> = self.pool.allocF64(nJ);
+    with (scratchScope(this.pool)) {
+      let rng: ptr<FacetRng> = this.pool.allocBytes(sizeof(FacetRng) as i32) as ptr<FacetRng>;
+      rng.init(seed if seed != (0i64) else (42i64), 1i64);
+      let propBuf: ptr<f64> = this.pool.allocF64(nJ);
       outTimes[0] = t0;
       for (let k: i32 = 0; k < nTracked; k += 1) {
         outStates[k] = vals[trackedVars[k] as i32];
       }
       for (let s: i32 = 1; s <= steps; s += 1) {
-        jumpEvalPropensities(self, vals, propBuf);
+        jumpEvalPropensities(this, vals, propBuf);
         for (let j: i32 = 0; j < nJ; j += 1) {
           let kFires: i32 = samplePoissonKnuth(rng, propBuf[j] * dt);
-          if (kFires > 0) self.applyJump(j, vals, kFires as f64, true);
+          if (kFires > 0) this.applyJump(j, vals, kFires as f64, true);
         }
         outTimes[s] = t0 + (s as f64) * dt;
         let rowOff: i32 = s * nTracked;
@@ -1004,8 +994,7 @@ export struct JumpResetFacet {
     return 0;
   }
 
-  fn runHybridOdeSsa(
-    self: ptr<JumpResetFacet>,
+  runHybridOdeSsa(
     odeVars: ptr<VarId>,
     odeDrifts: ptr<ExprId>,
     nOde: i32,
@@ -1020,13 +1009,13 @@ export struct JumpResetFacet {
     outStates: ptr<f64>
   ): i32 {
     if (steps <= 0 || nTracked <= 0) return 0;
-    let nJ: i32 = self.jumpCount;
+    let nJ: i32 = this.jumpCount;
     let dt: f64 = (tEnd - t0) / (steps as f64);
-    with (scratchScope(self.pool)) {
-      let rng: ptr<FacetRng> = self.pool.allocBytes(sizeof(FacetRng) as i32) as ptr<FacetRng>;
-      rng.init(seed != (0 as i64) ? seed : (42 as i64), 1 as i64);
-      let propBuf: ptr<f64> = self.pool.allocF64(nJ > 0 ? nJ : 1);
-      let k1Buf: ptr<f64> = self.pool.allocF64(nOde > 0 ? nOde : 1);
+    with (scratchScope(this.pool)) {
+      let rng: ptr<FacetRng> = this.pool.allocBytes(sizeof(FacetRng) as i32) as ptr<FacetRng>;
+      rng.init(seed if seed != (0i64) else (42i64), 1i64);
+      let propBuf: ptr<f64> = this.pool.allocF64(nJ if nJ > 0 else 1);
+      let k1Buf: ptr<f64> = this.pool.allocF64(nOde if nOde > 0 else 1);
 
       let u0: f64 = rng.uniformF64();
       if (u0 < 1.0e-15) u0 = 1.0e-15;
@@ -1041,14 +1030,14 @@ export struct JumpResetFacet {
       for (let s: i32 = 1; s <= steps; s += 1) {
         for (let i: i32 = 0; i < nOde; i += 1) {
           let fId: ExprId = odeDrifts[i];
-          k1Buf[i] = (fId as i32) >= 0 ? evalDaeExpr(self.dae, fId, vals) : 0.0;
+          k1Buf[i] = evalDaeExpr(this.dae, fId, vals) if (fId as i32) >= 0 else 0.0;
         }
         for (let i: i32 = 0; i < nOde; i += 1) {
           let vIdx: i32 = odeVars[i] as i32;
           vals[vIdx] = vals[vIdx] + dt * k1Buf[i];
         }
         if (nJ > 0) {
-          let a0: f64 = jumpEvalPropensities(self, vals, propBuf);
+          let a0: f64 = jumpEvalPropensities(this, vals, propBuf);
           accumHazard += a0 * dt;
           let guard: i32 = 0;
           while (accumHazard >= nextJumpHazard && a0 > 1.0e-15 && guard < 16) {
@@ -1065,8 +1054,8 @@ export struct JumpResetFacet {
               cum += propBuf[j];
               if (cum >= thr) { chosen = j; break; }
             }
-            self.applyJump(chosen, vals, 1.0, false);
-            a0 = jumpEvalPropensities(self, vals, propBuf);
+            this.applyJump(chosen, vals, 1.0, false);
+            a0 = jumpEvalPropensities(this, vals, propBuf);
           }
         }
         outTimes[s] = t0 + (s as f64) * dt;
@@ -1082,11 +1071,11 @@ export struct JumpResetFacet {
 }
 
 @no_gc
-export fn jumpEvalPropensities(facet: ptr<JumpResetFacet>, vals: ptr<f64>, outProps: ptr<f64>): f64 {
+export function jumpEvalPropensities(facet: ptr<JumpResetFacet>, vals: ptr<f64>, outProps: ptr<f64>): f64 {
   let total: f64 = 0.0;
   for (let i: i32 = 0; i < facet.jumpCount; i += 1) {
     let pExpr: ExprId = facet.propensityExprs[i];
-    let r: f64 = (pExpr as i32) >= 0 ? evalDaeExpr(facet.dae, pExpr, vals) : 0.0;
+    let r: f64 = evalDaeExpr(facet.dae, pExpr, vals) if (pExpr as i32) >= 0 else 0.0;
     if (r < 0.0) r = 0.0;
     outProps[i] = r;
     total += r;
@@ -1115,13 +1104,13 @@ export struct StochasticFacet {
 
   pool: ptr<ScratchPool>;
 
-  fn create(dae: ptr<DaeBuilder>, pool: ptr<ScratchPool>): ptr<StochasticFacet> {
+  create(dae: ptr<DaeBuilder>, pool: ptr<ScratchPool>): ptr<StochasticFacet> {
     let f: ptr<StochasticFacet> = stdAlloc(sizeof(StochasticFacet) as i32) as ptr<StochasticFacet>;
     f.dae = dae;
     f.noiseType = SdeNoiseType.Diagonal;
     f.calculus = SdeCalculus.Ito;
     f.brownianDim = 0;
-    f.seed = 1337 as i64;
+    f.seed = 1337i64;
     f.ensemblePaths = 64;
     f.diffCount = 0;
     f.diffCap = 32;
@@ -1129,65 +1118,62 @@ export struct StochasticFacet {
     f.noiseChannels = stdAlloc(f.diffCap * 4) as ptr<i32>;
     f.diffExprs = stdAlloc(f.diffCap * 4) as ptr<ExprId>;
     f.diffFlags = stdAlloc(f.diffCap * 4) as ptr<i32>;
-    f.pool = (pool as usize) != 0 ? pool : scratchPoolNew(16384);
+    f.pool = pool if (pool as usize) != 0 else scratchPoolNew(16384);
     return f;
   }
 
-  fn setConfig(
-    self: ptr<StochasticFacet>,
+  setConfig(
     noiseType: SdeNoiseType,
     calculus: SdeCalculus,
     brownianDim: i32,
     seed: i64,
     ensemblePaths: i32
   ): void {
-    self.noiseType = noiseType;
-    self.calculus = calculus;
-    if (brownianDim >= 0) self.brownianDim = brownianDim;
-    if (seed != (0 as i64)) self.seed = seed;
-    if (ensemblePaths > 0) self.ensemblePaths = ensemblePaths;
+    this.noiseType = noiseType;
+    this.calculus = calculus;
+    if (brownianDim >= 0) this.brownianDim = brownianDim;
+    if (seed != (0i64)) this.seed = seed;
+    if (ensemblePaths > 0) this.ensemblePaths = ensemblePaths;
   }
 
-  fn addDiffusion(
-    self: ptr<StochasticFacet>,
+  addDiffusion(
     stateVar: VarId,
     exprId: ExprId,
     noiseChannel: i32,
     flags: i32
   ): DiffusionId {
-    if (self.diffCount >= self.diffCap) {
-      let nc: i32 = self.diffCap * 2;
+    if (this.diffCount >= this.diffCap) {
+      let nc: i32 = this.diffCap * 2;
       let nsv: ptr<VarId> = stdAlloc(nc * 4) as ptr<VarId>;
       let nch: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nex: ptr<ExprId> = stdAlloc(nc * 4) as ptr<ExprId>;
       let nfl: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-      for (let i: i32 = 0; i < self.diffCount; i += 1) {
-        nsv[i] = self.stateVars[i];
-        nch[i] = self.noiseChannels[i];
-        nex[i] = self.diffExprs[i];
-        nfl[i] = self.diffFlags[i];
+      for (let i: i32 = 0; i < this.diffCount; i += 1) {
+        nsv[i] = this.stateVars[i];
+        nch[i] = this.noiseChannels[i];
+        nex[i] = this.diffExprs[i];
+        nfl[i] = this.diffFlags[i];
       }
-      self.stateVars = nsv;
-      self.noiseChannels = nch;
-      self.diffExprs = nex;
-      self.diffFlags = nfl;
-      self.diffCap = nc;
+      this.stateVars = nsv;
+      this.noiseChannels = nch;
+      this.diffExprs = nex;
+      this.diffFlags = nfl;
+      this.diffCap = nc;
     }
-    let idx: i32 = self.diffCount;
-    self.stateVars[idx] = stateVar;
-    self.noiseChannels[idx] = noiseChannel >= 0 ? noiseChannel : idx;
-    self.diffExprs[idx] = exprId;
-    self.diffFlags[idx] = flags;
-    self.diffCount = idx + 1;
+    let idx: i32 = this.diffCount;
+    this.stateVars[idx] = stateVar;
+    this.noiseChannels[idx] = noiseChannel if noiseChannel >= 0 else idx;
+    this.diffExprs[idx] = exprId;
+    this.diffFlags[idx] = flags;
+    this.diffCount = idx + 1;
     return idx as DiffusionId;
   }
 
-  fn evalDiffusions(self: ptr<StochasticFacet>, vals: ptr<f64>, outVals: ptr<f64>): i32 {
-    return sdeEvalDiffusions(self, vals, outVals);
+  evalDiffusions(vals: ptr<f64>, outVals: ptr<f64>): i32 {
+    return sdeEvalDiffusions(this, vals, outVals);
   }
 
-  fn runEulerMaruyama(
-    self: ptr<StochasticFacet>,
+  runEulerMaruyama(
     stateVars: ptr<VarId>,
     driftExprs: ptr<ExprId>,
     nStates: i32,
@@ -1200,14 +1186,14 @@ export struct StochasticFacet {
     outStates: ptr<f64>
   ): i32 {
     if (steps <= 0 || nStates <= 0) return 0;
-    let mBrown: i32 = self.brownianDim > 0 ? self.brownianDim : nStates;
+    let mBrown: i32 = this.brownianDim if this.brownianDim > 0 else nStates;
     let dt: f64 = (tEnd - t0) / (steps as f64);
     let sqrtDt: f64 = sqrtF64(dt);
-    with (scratchScope(self.pool)) {
-      let rng: ptr<FacetRng> = self.pool.allocBytes(sizeof(FacetRng) as i32) as ptr<FacetRng>;
-      rng.init(seed != (0 as i64) ? seed : self.seed, 1 as i64);
-      let dWBuf: ptr<f64> = self.pool.allocF64(mBrown);
-      let nextBuf: ptr<f64> = self.pool.allocF64(nStates);
+    with (scratchScope(this.pool)) {
+      let rng: ptr<FacetRng> = this.pool.allocBytes(sizeof(FacetRng) as i32) as ptr<FacetRng>;
+      rng.init(seed if seed != (0i64) else this.seed, 1i64);
+      let dWBuf: ptr<f64> = this.pool.allocF64(mBrown);
+      let nextBuf: ptr<f64> = this.pool.allocF64(nStates);
 
       outTimes[0] = t0;
       for (let i: i32 = 0; i < nStates; i += 1) {
@@ -1220,16 +1206,16 @@ export struct StochasticFacet {
         for (let i: i32 = 0; i < nStates; i += 1) {
           let vIdx: i32 = stateVars[i] as i32;
           let fExpr: ExprId = driftExprs[i];
-          let fVal: f64 = (fExpr as i32) >= 0 ? evalDaeExpr(self.dae, fExpr, vals) : 0.0;
+          let fVal: f64 = evalDaeExpr(this.dae, fExpr, vals) if (fExpr as i32) >= 0 else 0.0;
           nextBuf[i] = vals[vIdx] + fVal * dt;
         }
 
-        for (let d: i32 = 0; d < self.diffCount; d += 1) {
-          let stVar: i32 = self.stateVars[d] as i32;
-          let ch: i32 = self.noiseChannels[d];
-          let gExpr: ExprId = self.diffExprs[d];
+        for (let d: i32 = 0; d < this.diffCount; d += 1) {
+          let stVar: i32 = this.stateVars[d] as i32;
+          let ch: i32 = this.noiseChannels[d];
+          let gExpr: ExprId = this.diffExprs[d];
           if ((gExpr as i32) < 0 || ch < 0 || ch >= mBrown) continue;
-          let gVal: f64 = evalDaeExpr(self.dae, gExpr, vals);
+          let gVal: f64 = evalDaeExpr(this.dae, gExpr, vals);
           let dW: f64 = dWBuf[ch];
           for (let i: i32 = 0; i < nStates; i += 1) {
             if ((stateVars[i] as i32) == stVar) {
@@ -1252,8 +1238,7 @@ export struct StochasticFacet {
     return 0;
   }
 
-  fn runMilstein(
-    self: ptr<StochasticFacet>,
+  runMilstein(
     stateVars: ptr<VarId>,
     driftExprs: ptr<ExprId>,
     nStates: i32,
@@ -1266,16 +1251,16 @@ export struct StochasticFacet {
     outStates: ptr<f64>
   ): i32 {
     if (steps <= 0 || nStates <= 0) return 0;
-    let vc: i32 = self.dae.varCount > nStates ? self.dae.varCount : nStates;
-    let mBrown: i32 = self.brownianDim > 0 ? self.brownianDim : nStates;
+    let vc: i32 = this.dae.varCount if this.dae.varCount > nStates else nStates;
+    let mBrown: i32 = this.brownianDim if this.brownianDim > 0 else nStates;
     let dt: f64 = (tEnd - t0) / (steps as f64);
     let sqrtDt: f64 = sqrtF64(dt);
-    with (scratchScope(self.pool)) {
-      let rng: ptr<FacetRng> = self.pool.allocBytes(sizeof(FacetRng) as i32) as ptr<FacetRng>;
-      rng.init(seed != (0 as i64) ? seed : self.seed, 1 as i64);
-      let dWBuf: ptr<f64> = self.pool.allocF64(mBrown);
-      let nextBuf: ptr<f64> = self.pool.allocF64(nStates);
-      let dots: ptr<f64> = self.pool.allocF64(vc);
+    with (scratchScope(this.pool)) {
+      let rng: ptr<FacetRng> = this.pool.allocBytes(sizeof(FacetRng) as i32) as ptr<FacetRng>;
+      rng.init(seed if seed != (0i64) else this.seed, 1i64);
+      let dWBuf: ptr<f64> = this.pool.allocF64(mBrown);
+      let nextBuf: ptr<f64> = this.pool.allocF64(nStates);
+      let dots: ptr<f64> = this.pool.allocF64(vc);
       for (let v: i32 = 0; v < vc; v += 1) dots[v] = 0.0;
 
       outTimes[0] = t0;
@@ -1289,18 +1274,18 @@ export struct StochasticFacet {
         for (let i: i32 = 0; i < nStates; i += 1) {
           let vIdx: i32 = stateVars[i] as i32;
           let fExpr: ExprId = driftExprs[i];
-          let fVal: f64 = (fExpr as i32) >= 0 ? evalDaeExpr(self.dae, fExpr, vals) : 0.0;
+          let fVal: f64 = evalDaeExpr(this.dae, fExpr, vals) if (fExpr as i32) >= 0 else 0.0;
           nextBuf[i] = vals[vIdx] + fVal * dt;
         }
 
-        for (let d: i32 = 0; d < self.diffCount; d += 1) {
-          let stVar: i32 = self.stateVars[d] as i32;
-          let ch: i32 = self.noiseChannels[d];
-          let gExpr: ExprId = self.diffExprs[d];
+        for (let d: i32 = 0; d < this.diffCount; d += 1) {
+          let stVar: i32 = this.stateVars[d] as i32;
+          let ch: i32 = this.noiseChannels[d];
+          let gExpr: ExprId = this.diffExprs[d];
           if ((gExpr as i32) < 0 || ch < 0 || ch >= mBrown || stVar < 0 || stVar >= vc) continue;
 
           dots[stVar] = 1.0;
-          let gDual: DualVal = evalDaeExprDual(self.dae, gExpr, vals, dots);
+          let gDual: DualVal = evalDaeExprDual(this.dae, gExpr, vals, dots);
           dots[stVar] = 0.0;
 
           let gVal: f64 = gDual.val;
@@ -1329,8 +1314,7 @@ export struct StochasticFacet {
     return 0;
   }
 
-  fn runSRIW1(
-    self: ptr<StochasticFacet>,
+  runSRIW1(
     stateVars: ptr<VarId>,
     driftExprs: ptr<ExprId>,
     nStates: i32,
@@ -1347,28 +1331,28 @@ export struct StochasticFacet {
     let sqrtH: f64 = sqrtF64(h);
     let h32: f64 = h * sqrtH;
     let invSqrt3: f64 = 0.5773502691896257;
-    with (scratchScope(self.pool)) {
-      let rng: ptr<FacetRng> = self.pool.allocBytes(sizeof(FacetRng) as i32) as ptr<FacetRng>;
-      rng.init(seed != (0 as i64) ? seed : self.seed, 1 as i64);
-      let gExprByState: ptr<i32> = self.pool.allocI32(nStates);
+    with (scratchScope(this.pool)) {
+      let rng: ptr<FacetRng> = this.pool.allocBytes(sizeof(FacetRng) as i32) as ptr<FacetRng>;
+      rng.init(seed if seed != (0i64) else this.seed, 1i64);
+      let gExprByState: ptr<i32> = this.pool.allocI32(nStates);
       for (let i: i32 = 0; i < nStates; i += 1) {
         gExprByState[i] = -1;
         let stVar: i32 = stateVars[i] as i32;
-        for (let d: i32 = 0; d < self.diffCount; d += 1) {
-          if ((self.stateVars[d] as i32) == stVar) {
-            gExprByState[i] = self.diffExprs[d] as i32;
+        for (let d: i32 = 0; d < this.diffCount; d += 1) {
+          if ((this.stateVars[d] as i32) == stVar) {
+            gExprByState[i] = this.diffExprs[d] as i32;
             break;
           }
         }
       }
-      let y0Buf: ptr<f64> = self.pool.allocF64(nStates);
-      let f1Buf: ptr<f64> = self.pool.allocF64(nStates);
-      let f2Buf: ptr<f64> = self.pool.allocF64(nStates);
-      let g1Buf: ptr<f64> = self.pool.allocF64(nStates);
-      let g2Buf: ptr<f64> = self.pool.allocF64(nStates);
-      let g3Buf: ptr<f64> = self.pool.allocF64(nStates);
-      let i1Buf: ptr<f64> = self.pool.allocF64(nStates);
-      let i10Buf: ptr<f64> = self.pool.allocF64(nStates);
+      let y0Buf: ptr<f64> = this.pool.allocF64(nStates);
+      let f1Buf: ptr<f64> = this.pool.allocF64(nStates);
+      let f2Buf: ptr<f64> = this.pool.allocF64(nStates);
+      let g1Buf: ptr<f64> = this.pool.allocF64(nStates);
+      let g2Buf: ptr<f64> = this.pool.allocF64(nStates);
+      let g3Buf: ptr<f64> = this.pool.allocF64(nStates);
+      let i1Buf: ptr<f64> = this.pool.allocF64(nStates);
+      let i10Buf: ptr<f64> = this.pool.allocF64(nStates);
 
       outTimes[0] = t0;
       for (let i: i32 = 0; i < nStates; i += 1) outStates[i] = vals[stateVars[i] as i32];
@@ -1384,8 +1368,8 @@ export struct StochasticFacet {
         for (let i: i32 = 0; i < nStates; i += 1) {
           let fId: i32 = driftExprs[i] as i32;
           let gId: i32 = gExprByState[i];
-          f1Buf[i] = fId >= 0 ? evalDaeExpr(self.dae, fId as ExprId, vals) : 0.0;
-          g1Buf[i] = gId >= 0 ? evalDaeExpr(self.dae, gId as ExprId, vals) : 0.0;
+          f1Buf[i] = evalDaeExpr(this.dae, fId as ExprId, vals) if fId >= 0 else 0.0;
+          g1Buf[i] = evalDaeExpr(this.dae, gId as ExprId, vals) if gId >= 0 else 0.0;
         }
         for (let i: i32 = 0; i < nStates; i += 1) {
           vals[stateVars[i] as i32] = y0Buf[i] + h * f1Buf[i] + sqrtH * g1Buf[i];
@@ -1393,15 +1377,15 @@ export struct StochasticFacet {
         for (let i: i32 = 0; i < nStates; i += 1) {
           let fId: i32 = driftExprs[i] as i32;
           let gId: i32 = gExprByState[i];
-          f2Buf[i] = fId >= 0 ? evalDaeExpr(self.dae, fId as ExprId, vals) : 0.0;
-          g2Buf[i] = gId >= 0 ? evalDaeExpr(self.dae, gId as ExprId, vals) : 0.0;
+          f2Buf[i] = evalDaeExpr(this.dae, fId as ExprId, vals) if fId >= 0 else 0.0;
+          g2Buf[i] = evalDaeExpr(this.dae, gId as ExprId, vals) if gId >= 0 else 0.0;
         }
         for (let i: i32 = 0; i < nStates; i += 1) {
           vals[stateVars[i] as i32] = y0Buf[i] + h * f1Buf[i] - sqrtH * g1Buf[i];
         }
         for (let i: i32 = 0; i < nStates; i += 1) {
           let gId: i32 = gExprByState[i];
-          g3Buf[i] = gId >= 0 ? evalDaeExpr(self.dae, gId as ExprId, vals) : 0.0;
+          g3Buf[i] = evalDaeExpr(this.dae, gId as ExprId, vals) if gId >= 0 else 0.0;
         }
         outTimes[s] = t0 + (s as f64) * h;
         let rowOff: i32 = s * nStates;
@@ -1422,8 +1406,7 @@ export struct StochasticFacet {
   }
 
   // Runs `numPaths` trajectories and computes Welford online mean & sample variance.
-  fn runEnsemble(
-    self: ptr<StochasticFacet>,
+  runEnsemble(
     stateVars: ptr<VarId>,
     driftExprs: ptr<ExprId>,
     nStates: i32,
@@ -1439,24 +1422,24 @@ export struct StochasticFacet {
     outVar: ptr<f64>
   ): i32 {
     if (numPaths <= 0 || steps <= 0 || nStates <= 0) return 0;
-    let vc: i32 = self.dae.varCount > nStates ? self.dae.varCount : nStates;
+    let vc: i32 = this.dae.varCount if this.dae.varCount > nStates else nStates;
     let totalElems: i32 = (steps + 1) * nStates;
     for (let i: i32 = 0; i < totalElems; i += 1) {
       outMean[i] = 0.0;
       outVar[i] = 0.0;
     }
 
-    with (scratchScope(self.pool)) {
-      let scratchVals: ptr<f64> = self.pool.allocF64(vc);
-      let pathStates: ptr<f64> = self.pool.allocF64(totalElems);
+    with (scratchScope(this.pool)) {
+      let scratchVals: ptr<f64> = this.pool.allocF64(vc);
+      let pathStates: ptr<f64> = this.pool.allocF64(totalElems);
 
       for (let p: i32 = 0; p < numPaths; p += 1) {
         for (let v: i32 = 0; v < vc; v += 1) scratchVals[v] = initVals[v];
-        let pSeed: i64 = baseSeed + ((p as i64) * (7919 as i64)) + (1 as i64);
+        let pSeed: i64 = baseSeed + ((p as i64) * (7919i64)) + (1i64);
         if (useMilstein) {
-          self.runMilstein(stateVars, driftExprs, nStates, t0, tEnd, steps, pSeed, scratchVals, outTimes, pathStates);
+          this.runMilstein(stateVars, driftExprs, nStates, t0, tEnd, steps, pSeed, scratchVals, outTimes, pathStates);
         } else {
-          self.runEulerMaruyama(stateVars, driftExprs, nStates, t0, tEnd, steps, pSeed, scratchVals, outTimes, pathStates);
+          this.runEulerMaruyama(stateVars, driftExprs, nStates, t0, tEnd, steps, pSeed, scratchVals, outTimes, pathStates);
         }
 
         let invN: f64 = 1.0 / ((p + 1) as f64);
@@ -1484,10 +1467,10 @@ export struct StochasticFacet {
 }
 
 @no_gc
-export fn sdeEvalDiffusions(facet: ptr<StochasticFacet>, vals: ptr<f64>, outVals: ptr<f64>): i32 {
+export function sdeEvalDiffusions(facet: ptr<StochasticFacet>, vals: ptr<f64>, outVals: ptr<f64>): i32 {
   for (let i: i32 = 0; i < facet.diffCount; i += 1) {
     let e: ExprId = facet.diffExprs[i];
-    outVals[i] = (e as i32) >= 0 ? evalDaeExpr(facet.dae, e, vals) : 0.0;
+    outVals[i] = evalDaeExpr(facet.dae, e, vals) if (e as i32) >= 0 else 0.0;
   }
   return facet.diffCount;
 }
@@ -1524,7 +1507,7 @@ export struct UncertaintyFacet {
 
   pool: ptr<ScratchPool>;
 
-  fn create(dae: ptr<DaeBuilder>, pool: ptr<ScratchPool>): ptr<UncertaintyFacet> {
+  create(dae: ptr<DaeBuilder>, pool: ptr<ScratchPool>): ptr<UncertaintyFacet> {
     let f: ptr<UncertaintyFacet> = stdAlloc(sizeof(UncertaintyFacet) as i32) as ptr<UncertaintyFacet>;
     f.dae = dae;
     f.uncCount = 0;
@@ -1550,50 +1533,48 @@ export struct UncertaintyFacet {
     f.invLo = stdAlloc(f.invCap * 8) as ptr<f64>;
     f.invHi = stdAlloc(f.invCap * 8) as ptr<f64>;
 
-    f.pool = (pool as usize) != 0 ? pool : scratchPoolNew(8192);
+    f.pool = pool if (pool as usize) != 0 else scratchPoolNew(8192);
     return f;
   }
 
-  fn setDistribution(
-    self: ptr<UncertaintyFacet>,
+  setDistribution(
     varId: VarId,
     distKind: UncertaintyDistKind,
     p1: f64,
     p2: f64
   ): i32 {
-    if (self.uncCount >= self.uncCap) {
-      let nc: i32 = self.uncCap * 2;
+    if (this.uncCount >= this.uncCap) {
+      let nc: i32 = this.uncCap * 2;
       let nv: ptr<VarId> = stdAlloc(nc * 4) as ptr<VarId>;
       let nd: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let np1: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
       let np2: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
-      for (let i: i32 = 0; i < self.uncCount; i += 1) {
-        nv[i] = self.uncVars[i];
-        nd[i] = self.uncDists[i];
-        np1[i] = self.uncP1[i];
-        np2[i] = self.uncP2[i];
+      for (let i: i32 = 0; i < this.uncCount; i += 1) {
+        nv[i] = this.uncVars[i];
+        nd[i] = this.uncDists[i];
+        np1[i] = this.uncP1[i];
+        np2[i] = this.uncP2[i];
       }
-      self.uncVars = nv;
-      self.uncDists = nd;
-      self.uncP1 = np1;
-      self.uncP2 = np2;
-      self.uncCap = nc;
+      this.uncVars = nv;
+      this.uncDists = nd;
+      this.uncP1 = np1;
+      this.uncP2 = np2;
+      this.uncCap = nc;
     }
-    let idx: i32 = self.uncCount;
-    self.uncVars[idx] = varId;
-    self.uncDists[idx] = distKind as i32;
-    self.uncP1[idx] = p1;
-    self.uncP2[idx] = p2;
-    self.uncCount = idx + 1;
+    let idx: i32 = this.uncCount;
+    this.uncVars[idx] = varId;
+    this.uncDists[idx] = distKind as i32;
+    this.uncP1[idx] = p1;
+    this.uncP2[idx] = p2;
+    this.uncCount = idx + 1;
     return idx;
   }
 
-  fn setInterval(self: ptr<UncertaintyFacet>, varId: VarId, lo: f64, hi: f64): i32 {
-    return self.setDistribution(varId, UncertaintyDistKind.Interval, lo, hi);
+  setInterval(varId: VarId, lo: f64, hi: f64): i32 {
+    return this.setDistribution(varId, UncertaintyDistKind.Interval, lo, hi);
   }
 
-  fn addStlNode(
-    self: ptr<UncertaintyFacet>,
+  addStlNode(
     op: StlOp,
     leftId: i32,
     rightId: i32,
@@ -1601,145 +1582,143 @@ export struct UncertaintyFacet {
     tHi: f64,
     flags: i32
   ): StlNodeId {
-    if (self.stlCount >= self.stlCap) {
-      let nc: i32 = self.stlCap * 2;
+    if (this.stlCount >= this.stlCap) {
+      let nc: i32 = this.stlCap * 2;
       let no: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nl: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nr: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nlo: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
       let nhi: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
       let nf: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-      for (let i: i32 = 0; i < self.stlCount; i += 1) {
-        no[i] = self.stlOps[i];
-        nl[i] = self.stlLefts[i];
-        nr[i] = self.stlRights[i];
-        nlo[i] = self.stlTLo[i];
-        nhi[i] = self.stlTHi[i];
-        nf[i] = self.stlFlags[i];
+      for (let i: i32 = 0; i < this.stlCount; i += 1) {
+        no[i] = this.stlOps[i];
+        nl[i] = this.stlLefts[i];
+        nr[i] = this.stlRights[i];
+        nlo[i] = this.stlTLo[i];
+        nhi[i] = this.stlTHi[i];
+        nf[i] = this.stlFlags[i];
       }
-      self.stlOps = no;
-      self.stlLefts = nl;
-      self.stlRights = nr;
-      self.stlTLo = nlo;
-      self.stlTHi = nhi;
-      self.stlFlags = nf;
-      self.stlCap = nc;
+      this.stlOps = no;
+      this.stlLefts = nl;
+      this.stlRights = nr;
+      this.stlTLo = nlo;
+      this.stlTHi = nhi;
+      this.stlFlags = nf;
+      this.stlCap = nc;
     }
-    let idx: i32 = self.stlCount;
-    self.stlOps[idx] = op as i32;
-    self.stlLefts[idx] = leftId;
-    self.stlRights[idx] = rightId;
-    self.stlTLo[idx] = tLo;
-    self.stlTHi[idx] = tHi;
-    self.stlFlags[idx] = flags;
-    self.stlCount = idx + 1;
+    let idx: i32 = this.stlCount;
+    this.stlOps[idx] = op as i32;
+    this.stlLefts[idx] = leftId;
+    this.stlRights[idx] = rightId;
+    this.stlTLo[idx] = tLo;
+    this.stlTHi[idx] = tHi;
+    this.stlFlags[idx] = flags;
+    this.stlCount = idx + 1;
     return idx as StlNodeId;
   }
 
-  fn addStlAtomic(self: ptr<UncertaintyFacet>, exprId: ExprId, flags: i32): StlNodeId {
-    return self.addStlNode(StlOp.StlAtomic, exprId as i32, -1, 0.0, 0.0, flags);
+  addStlAtomic(exprId: ExprId, flags: i32): StlNodeId {
+    return this.addStlNode(StlOp.StlAtomic, exprId as i32, -1, 0.0, 0.0, flags);
   }
 
-  fn addStlNot(self: ptr<UncertaintyFacet>, child: StlNodeId): StlNodeId {
-    return self.addStlNode(StlOp.StlNot, child as i32, -1, 0.0, 0.0, 0);
+  addStlNot(child: StlNodeId): StlNodeId {
+    return this.addStlNode(StlOp.StlNot, child as i32, -1, 0.0, 0.0, 0);
   }
 
-  fn addStlAnd(self: ptr<UncertaintyFacet>, left: StlNodeId, right: StlNodeId): StlNodeId {
-    return self.addStlNode(StlOp.StlAnd, left as i32, right as i32, 0.0, 0.0, 0);
+  addStlAnd(left: StlNodeId, right: StlNodeId): StlNodeId {
+    return this.addStlNode(StlOp.StlAnd, left as i32, right as i32, 0.0, 0.0, 0);
   }
 
-  fn addStlOr(self: ptr<UncertaintyFacet>, left: StlNodeId, right: StlNodeId): StlNodeId {
-    return self.addStlNode(StlOp.StlOr, left as i32, right as i32, 0.0, 0.0, 0);
+  addStlOr(left: StlNodeId, right: StlNodeId): StlNodeId {
+    return this.addStlNode(StlOp.StlOr, left as i32, right as i32, 0.0, 0.0, 0);
   }
 
-  fn addStlAlways(self: ptr<UncertaintyFacet>, child: StlNodeId, tLo: f64, tHi: f64): StlNodeId {
-    return self.addStlNode(StlOp.StlAlways, child as i32, -1, tLo, tHi, 0);
+  addStlAlways(child: StlNodeId, tLo: f64, tHi: f64): StlNodeId {
+    return this.addStlNode(StlOp.StlAlways, child as i32, -1, tLo, tHi, 0);
   }
 
-  fn addStlEventually(self: ptr<UncertaintyFacet>, child: StlNodeId, tLo: f64, tHi: f64): StlNodeId {
-    return self.addStlNode(StlOp.StlEventually, child as i32, -1, tLo, tHi, 0);
+  addStlEventually(child: StlNodeId, tLo: f64, tHi: f64): StlNodeId {
+    return this.addStlNode(StlOp.StlEventually, child as i32, -1, tLo, tHi, 0);
   }
 
-  fn addStlUntil(self: ptr<UncertaintyFacet>, left: StlNodeId, right: StlNodeId, tLo: f64, tHi: f64): StlNodeId {
-    return self.addStlNode(StlOp.StlUntil, left as i32, right as i32, tLo, tHi, 0);
+  addStlUntil(left: StlNodeId, right: StlNodeId, tLo: f64, tHi: f64): StlNodeId {
+    return this.addStlNode(StlOp.StlUntil, left as i32, right as i32, tLo, tHi, 0);
   }
 
-  fn addStateInvariant(self: ptr<UncertaintyFacet>, stateId: StateId, varId: VarId, lo: f64, hi: f64): i32 {
-    if (self.invCount >= self.invCap) {
-      let nc: i32 = self.invCap * 2;
+  addStateInvariant(stateId: StateId, varId: VarId, lo: f64, hi: f64): i32 {
+    if (this.invCount >= this.invCap) {
+      let nc: i32 = this.invCap * 2;
       let ns: ptr<StateId> = stdAlloc(nc * 4) as ptr<StateId>;
       let nv: ptr<VarId> = stdAlloc(nc * 4) as ptr<VarId>;
       let nlo: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
       let nhi: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
-      for (let i: i32 = 0; i < self.invCount; i += 1) {
-        ns[i] = self.invStates[i];
-        nv[i] = self.invVars[i];
-        nlo[i] = self.invLo[i];
-        nhi[i] = self.invHi[i];
+      for (let i: i32 = 0; i < this.invCount; i += 1) {
+        ns[i] = this.invStates[i];
+        nv[i] = this.invVars[i];
+        nlo[i] = this.invLo[i];
+        nhi[i] = this.invHi[i];
       }
-      self.invStates = ns;
-      self.invVars = nv;
-      self.invLo = nlo;
-      self.invHi = nhi;
-      self.invCap = nc;
+      this.invStates = ns;
+      this.invVars = nv;
+      this.invLo = nlo;
+      this.invHi = nhi;
+      this.invCap = nc;
     }
-    let idx: i32 = self.invCount;
-    self.invStates[idx] = stateId;
-    self.invVars[idx] = varId;
-    self.invLo[idx] = lo;
-    self.invHi[idx] = hi;
-    self.invCount = idx + 1;
+    let idx: i32 = this.invCount;
+    this.invStates[idx] = stateId;
+    this.invVars[idx] = varId;
+    this.invLo[idx] = lo;
+    this.invHi[idx] = hi;
+    this.invCount = idx + 1;
     return idx;
   }
 
-  fn evalTrajectoryRobustness(
-    self: ptr<UncertaintyFacet>,
+  evalTrajectoryRobustness(
     rootStl: StlNodeId,
     times: ptr<f64>,
     traj: ptr<f64>,
     numTimes: i32,
     nVars: i32
   ): f64 {
-    return uncEvalStlTrajectoryRobustness(self, rootStl, 0, times, traj, numTimes, nVars);
+    return uncEvalStlTrajectoryRobustness(this, rootStl, 0, times, traj, numTimes, nVars);
   }
 
-  fn checkStateInvariantMargin(self: ptr<UncertaintyFacet>, stateId: StateId, vals: ptr<f64>): f64 {
-    return uncCheckStateMargin(self, stateId, vals);
+  checkStateInvariantMargin(stateId: StateId, vals: ptr<f64>): f64 {
+    return uncCheckStateMargin(this, stateId, vals);
   }
 
-  fn evalExprInterval(
-    self: ptr<UncertaintyFacet>,
+  evalExprInterval(
     exprId: ExprId,
     nominalVals: ptr<f64>,
     outLo: ptr<f64>,
     outHi: ptr<f64>
   ): i32 {
-    let vc: i32 = self.dae.varCount > 0 ? self.dae.varCount : 1;
-    with (scratchScope(self.pool)) {
-      let loBuf: ptr<f64> = self.pool.allocF64(vc);
-      let hiBuf: ptr<f64> = self.pool.allocF64(vc);
+    let vc: i32 = this.dae.varCount if this.dae.varCount > 0 else 1;
+    with (scratchScope(this.pool)) {
+      let loBuf: ptr<f64> = this.pool.allocF64(vc);
+      let hiBuf: ptr<f64> = this.pool.allocF64(vc);
       for (let v: i32 = 0; v < vc; v += 1) {
-        let nom: f64 = (nominalVals as usize) != 0 ? nominalVals[v] : 0.0;
+        let nom: f64 = nominalVals[v] if (nominalVals as usize) != 0 else 0.0;
         loBuf[v] = nom;
         hiBuf[v] = nom;
       }
-      for (let i: i32 = 0; i < self.uncCount; i += 1) {
-        let vIdx: i32 = self.uncVars[i] as i32;
+      for (let i: i32 = 0; i < this.uncCount; i += 1) {
+        let vIdx: i32 = this.uncVars[i] as i32;
         if (vIdx < 0 || vIdx >= vc) continue;
-        let p1: f64 = self.uncP1[i];
-        let p2: f64 = self.uncP2[i];
+        let p1: f64 = this.uncP1[i];
+        let p2: f64 = this.uncP2[i];
         let lo: f64 = p1;
         let hi: f64 = p2;
-        if (self.uncDists[i] == (UncertaintyDistKind.Normal as i32)) {
+        if (this.uncDists[i] == (UncertaintyDistKind.Normal as i32)) {
           lo = p1 - 3.0 * p2;
           hi = p1 + 3.0 * p2;
         }
         loBuf[vIdx] = lo;
         hiBuf[vIdx] = hi;
       }
-      let maskPtr: ptr<i32> = self.pool.allocI32(1);
+      let maskPtr: ptr<i32> = this.pool.allocI32(1);
       maskPtr[0] = 0;
-      let iv: Interval = evalDaeExprInterval(self.dae, exprId, loBuf, hiBuf, maskPtr);
+      let iv: Interval = evalDaeExprInterval(this.dae, exprId, loBuf, hiBuf, maskPtr);
       outLo[0] = iv.lo;
       outHi[0] = iv.hi;
       return maskPtr[0];
@@ -1749,7 +1728,7 @@ export struct UncertaintyFacet {
 }
 
 @no_gc
-export fn uncEvalStlTrajectoryRobustness(
+export function uncEvalStlTrajectoryRobustness(
   facet: ptr<UncertaintyFacet>,
   nodeId: StlNodeId,
   timeIdx: i32,
@@ -1764,7 +1743,7 @@ export fn uncEvalStlTrajectoryRobustness(
   let leftId: i32 = facet.stlLefts[nid];
   let rightId: i32 = facet.stlRights[nid];
 
-  match (op) {
+  switch (op) {
     StlAtomic => {
       let rowPtr: ptr<f64> = ((traj as usize) + ((timeIdx * nVars * 8) as usize)) as ptr<f64>;
       return evalDaeExpr(facet.dae, leftId as ExprId, rowPtr);
@@ -1796,7 +1775,7 @@ export fn uncEvalStlTrajectoryRobustness(
         if (v < minVal) minVal = v;
         found = true;
       }
-      return found ? minVal : 0.0;
+      return minVal if found else 0.0;
     },
     StlEventually => {
       let tNow: f64 = times[timeIdx];
@@ -1812,7 +1791,7 @@ export fn uncEvalStlTrajectoryRobustness(
         if (v > maxVal) maxVal = v;
         found = true;
       }
-      return found ? maxVal : 0.0;
+      return maxVal if found else 0.0;
     },
     StlUntil => {
       let tNow: f64 = times[timeIdx];
@@ -1832,14 +1811,14 @@ export fn uncEvalStlTrajectoryRobustness(
         if (cand > best) best = cand;
         found = true;
       }
-      return found ? best : 0.0;
+      return best if found else 0.0;
     },
     _ => { return 0.0; }
   }
 }
 
 @no_gc
-export fn uncCheckStateMargin(facet: ptr<UncertaintyFacet>, stateId: StateId, vals: ptr<f64>): f64 {
+export function uncCheckStateMargin(facet: ptr<UncertaintyFacet>, stateId: StateId, vals: ptr<f64>): f64 {
   if (facet.invCount == 0) return 1.0e300;
   let minMargin: f64 = 1.0e300;
   let sid: i32 = stateId as i32;
@@ -1856,7 +1835,7 @@ export fn uncCheckStateMargin(facet: ptr<UncertaintyFacet>, stateId: StateId, va
 }
 
 @no_gc
-export fn evalDaeExprInterval(
+export function evalDaeExprInterval(
   b: ptr<DaeBuilder>,
   exprId: ExprId,
   loVals: ptr<f64>,
@@ -1935,8 +1914,8 @@ export struct DaeOriginMap {
   eqCap: i32;
   eqOrigins: ptr<OriginSymbolId>;
 
-  fn create(initCap: i32): ptr<DaeOriginMap> {
-    let c: i32 = initCap > 16 ? initCap : 64;
+  create(initCap: i32): ptr<DaeOriginMap> {
+    let c: i32 = initCap if initCap > 16 else 64;
     let m: ptr<DaeOriginMap> = stdAlloc(sizeof(DaeOriginMap) as i32) as ptr<DaeOriginMap>;
     m.varCap = c;
     m.varOrigins = stdAlloc(c * 4) as ptr<OriginSymbolId>;
@@ -1949,64 +1928,64 @@ export struct DaeOriginMap {
     return m;
   }
 
-  fn ensureVarCap(self: ptr<DaeOriginMap>, need: i32): void {
-    if (need <= self.varCap) return;
-    let nc: i32 = self.varCap * 2;
+  ensureVarCap(need: i32): void {
+    if (need <= this.varCap) return;
+    let nc: i32 = this.varCap * 2;
     while (nc < need) nc = nc * 2;
     let nv: ptr<OriginSymbolId> = stdAlloc(nc * 4) as ptr<OriginSymbolId>;
-    for (let i: i32 = 0; i < self.varCap; i += 1) nv[i] = self.varOrigins[i];
-    for (let i: i32 = self.varCap; i < nc; i += 1) nv[i] = -1 as OriginSymbolId;
-    self.varOrigins = nv;
-    self.varCap = nc;
+    for (let i: i32 = 0; i < this.varCap; i += 1) nv[i] = this.varOrigins[i];
+    for (let i: i32 = this.varCap; i < nc; i += 1) nv[i] = -1 as OriginSymbolId;
+    this.varOrigins = nv;
+    this.varCap = nc;
   }
 
-  fn ensureEqCap(self: ptr<DaeOriginMap>, need: i32): void {
-    if (need <= self.eqCap) return;
-    let nc: i32 = self.eqCap * 2;
+  ensureEqCap(need: i32): void {
+    if (need <= this.eqCap) return;
+    let nc: i32 = this.eqCap * 2;
     while (nc < need) nc = nc * 2;
     let ne: ptr<OriginSymbolId> = stdAlloc(nc * 4) as ptr<OriginSymbolId>;
-    for (let i: i32 = 0; i < self.eqCap; i += 1) ne[i] = self.eqOrigins[i];
-    for (let i: i32 = self.eqCap; i < nc; i += 1) ne[i] = -1 as OriginSymbolId;
-    self.eqOrigins = ne;
-    self.eqCap = nc;
+    for (let i: i32 = 0; i < this.eqCap; i += 1) ne[i] = this.eqOrigins[i];
+    for (let i: i32 = this.eqCap; i < nc; i += 1) ne[i] = -1 as OriginSymbolId;
+    this.eqOrigins = ne;
+    this.eqCap = nc;
   }
 
-  fn setVarOrigin(self: ptr<DaeOriginMap>, varId: VarId, sym: OriginSymbolId): void {
+  setVarOrigin(varId: VarId, sym: OriginSymbolId): void {
     let idx: i32 = varId as i32;
     if (idx < 0) return;
-    self.ensureVarCap(idx + 1);
-    self.varOrigins[idx] = sym;
+    this.ensureVarCap(idx + 1);
+    this.varOrigins[idx] = sym;
   }
 
-  fn setEqOrigin(self: ptr<DaeOriginMap>, eqId: EqId, sym: OriginSymbolId): void {
+  setEqOrigin(eqId: EqId, sym: OriginSymbolId): void {
     let idx: i32 = eqId as i32;
     if (idx < 0) return;
-    self.ensureEqCap(idx + 1);
-    self.eqOrigins[idx] = sym;
+    this.ensureEqCap(idx + 1);
+    this.eqOrigins[idx] = sym;
   }
 
-  fn recordVarRange(self: ptr<DaeOriginMap>, startVar: i32, endVar: i32, sym: OriginSymbolId): void {
+  recordVarRange(startVar: i32, endVar: i32, sym: OriginSymbolId): void {
     if (endVar <= startVar) return;
-    self.ensureVarCap(endVar);
-    for (let v: i32 = startVar; v < endVar; v += 1) self.varOrigins[v] = sym;
+    this.ensureVarCap(endVar);
+    for (let v: i32 = startVar; v < endVar; v += 1) this.varOrigins[v] = sym;
   }
 
-  fn recordEqRange(self: ptr<DaeOriginMap>, startEq: i32, endEq: i32, sym: OriginSymbolId): void {
+  recordEqRange(startEq: i32, endEq: i32, sym: OriginSymbolId): void {
     if (endEq <= startEq) return;
-    self.ensureEqCap(endEq);
-    for (let e: i32 = startEq; e < endEq; e += 1) self.eqOrigins[e] = sym;
+    this.ensureEqCap(endEq);
+    for (let e: i32 = startEq; e < endEq; e += 1) this.eqOrigins[e] = sym;
   }
 
-  fn getVarOrigin(self: ptr<DaeOriginMap>, varId: VarId): OriginSymbolId {
+  getVarOrigin(varId: VarId): OriginSymbolId {
     let idx: i32 = varId as i32;
-    if (idx < 0 || idx >= self.varCap) return -1 as OriginSymbolId;
-    return self.varOrigins[idx];
+    if (idx < 0 || idx >= this.varCap) return -1 as OriginSymbolId;
+    return this.varOrigins[idx];
   }
 
-  fn getEqOrigin(self: ptr<DaeOriginMap>, eqId: EqId): OriginSymbolId {
+  getEqOrigin(eqId: EqId): OriginSymbolId {
     let idx: i32 = eqId as i32;
-    if (idx < 0 || idx >= self.eqCap) return -1 as OriginSymbolId;
-    return self.eqOrigins[idx];
+    if (idx < 0 || idx >= this.eqCap) return -1 as OriginSymbolId;
+    return this.eqOrigins[idx];
   }
 }
 
@@ -2021,41 +2000,39 @@ export struct PolyglotInliner {
   dae: ptr<DaeBuilder>;
   originMap: ptr<DaeOriginMap>;
 
-  fn create(dae: ptr<DaeBuilder>, originMap: ptr<DaeOriginMap>): ptr<PolyglotInliner> {
+  create(dae: ptr<DaeBuilder>, originMap: ptr<DaeOriginMap>): ptr<PolyglotInliner> {
     let p: ptr<PolyglotInliner> = stdAlloc(sizeof(PolyglotInliner) as i32) as ptr<PolyglotInliner>;
     p.dae = dae;
-    p.originMap = (originMap as usize) != 0 ? originMap : DaeOriginMap.create(64);
+    p.originMap = originMap if (originMap as usize) != 0 else DaeOriginMap.create(64);
     return p;
   }
 
-  fn recordComponentRange(
-    self: ptr<PolyglotInliner>,
+  recordComponentRange(
     startVar: i32,
     endVar: i32,
     startEq: i32,
     endEq: i32,
     originSym: OriginSymbolId
   ): void {
-    self.originMap.recordVarRange(startVar, endVar, originSym);
-    self.originMap.recordEqRange(startEq, endEq, originSym);
+    this.originMap.recordVarRange(startVar, endVar, originSym);
+    this.originMap.recordEqRange(startEq, endEq, originSym);
   }
 
   // Emits v_a = v_b, i_a + i_b = 0.0, and sig_a = sig_b into DaeBuilder. Returns count of equations added.
-  fn bindPorts(
-    self: ptr<PolyglotInliner>,
+  bindPorts(
     portA: LoweredPortBinding,
     portB: LoweredPortBinding,
     originSym: OriginSymbolId,
     outEqIds: ptr<EqId>
   ): i32 {
-    let b: ptr<DaeBuilder> = self.dae;
+    let b: ptr<DaeBuilder> = this.dae;
     let added: i32 = 0;
 
     if ((portA.potentialVarId as i32) >= 0 && (portB.potentialVarId as i32) >= 0) {
       let lhs: ExprId = b.exprVar(portA.potentialVarId);
       let rhs: ExprId = b.exprVar(portB.potentialVarId);
       let eqId: EqId = b.addEq(DaeEqKind.Simple, lhs, rhs, false);
-      self.originMap.setEqOrigin(eqId, originSym);
+      this.originMap.setEqOrigin(eqId, originSym);
       if ((outEqIds as usize) != 0) outEqIds[added] = eqId;
       added += 1;
     }
@@ -2064,7 +2041,7 @@ export struct PolyglotInliner {
       let sumExpr: ExprId = b.exprBin(DaeBinOp.Add, b.exprVar(portA.flowVarId), b.exprVar(portB.flowVarId));
       let zero: ExprId = b.exprReal(0.0);
       let eqId: EqId = b.addEq(DaeEqKind.Simple, sumExpr, zero, false);
-      self.originMap.setEqOrigin(eqId, originSym);
+      this.originMap.setEqOrigin(eqId, originSym);
       if ((outEqIds as usize) != 0) outEqIds[added] = eqId;
       added += 1;
     }
@@ -2073,7 +2050,7 @@ export struct PolyglotInliner {
       let lhs: ExprId = b.exprVar(portA.signalVarId);
       let rhs: ExprId = b.exprVar(portB.signalVarId);
       let eqId: EqId = b.addEq(DaeEqKind.Simple, lhs, rhs, false);
-      self.originMap.setEqOrigin(eqId, originSym);
+      this.originMap.setEqOrigin(eqId, originSym);
       if ((outEqIds as usize) != 0) outEqIds[added] = eqId;
       added += 1;
     }
@@ -2082,17 +2059,16 @@ export struct PolyglotInliner {
   }
 
   // Emits N-way acausal junction conservation: (N-1) across equalities + 1 KCL flow sum + (N-1) signal fan-outs.
-  fn bindPortJunction(
-    self: ptr<PolyglotInliner>,
+  bindPortJunction(
     ports: ptr<LoweredPortBinding>,
     nPorts: i32,
     originSym: OriginSymbolId,
     outEqIds: ptr<EqId>
   ): i32 {
     if (nPorts < 2) return 0;
-    if (nPorts == 2) return self.bindPorts(ports[0], ports[1], originSym, outEqIds);
+    if (nPorts == 2) return this.bindPorts(ports[0], ports[1], originSym, outEqIds);
 
-    let b: ptr<DaeBuilder> = self.dae;
+    let b: ptr<DaeBuilder> = this.dae;
     let added: i32 = 0;
 
     // 1. Potential equalities
@@ -2104,7 +2080,7 @@ export struct PolyglotInliner {
           anchorPot = pv;
         } else {
           let eqId: EqId = b.addEq(DaeEqKind.Simple, b.exprVar(anchorPot as VarId), b.exprVar(pv as VarId), false);
-          self.originMap.setEqOrigin(eqId, originSym);
+          this.originMap.setEqOrigin(eqId, originSym);
           if ((outEqIds as usize) != 0) outEqIds[added] = eqId;
           added += 1;
         }
@@ -2128,7 +2104,7 @@ export struct PolyglotInliner {
     }
     if (flowCnt >= 2) {
       let eqId: EqId = b.addEq(DaeEqKind.Simple, flowSum as ExprId, b.exprReal(0.0), false);
-      self.originMap.setEqOrigin(eqId, originSym);
+      this.originMap.setEqOrigin(eqId, originSym);
       if ((outEqIds as usize) != 0) outEqIds[added] = eqId;
       added += 1;
     }
@@ -2142,7 +2118,7 @@ export struct PolyglotInliner {
           anchorSig = sv;
         } else {
           let eqId: EqId = b.addEq(DaeEqKind.Simple, b.exprVar(anchorSig as VarId), b.exprVar(sv as VarId), false);
-          self.originMap.setEqOrigin(eqId, originSym);
+          this.originMap.setEqOrigin(eqId, originSym);
           if ((outEqIds as usize) != 0) outEqIds[added] = eqId;
           added += 1;
         }
@@ -2173,8 +2149,8 @@ export struct UnboxedExternalFnRegistry {
   scratch: ptr<f64>;
   scratchCap: i32;
 
-  fn create(scratchDoubles: i32): ptr<UnboxedExternalFnRegistry> {
-    let sc: i32 = scratchDoubles > 16 ? scratchDoubles : 1024;
+  create(scratchDoubles: i32): ptr<UnboxedExternalFnRegistry> {
+    let sc: i32 = scratchDoubles if scratchDoubles > 16 else 1024;
     let r: ptr<UnboxedExternalFnRegistry> = stdAlloc(sizeof(UnboxedExternalFnRegistry) as i32) as ptr<UnboxedExternalFnRegistry>;
     r.count = 0;
     r.cap = 32;
@@ -2190,54 +2166,52 @@ export struct UnboxedExternalFnRegistry {
     return r;
   }
 
-  fn register(
-    self: ptr<UnboxedExternalFnRegistry>,
+  register(
     nameId: i32,
     kind: ExtFnKind,
     coeffs: ptr<f64>,
     coeffLen: i32
   ): ExtFnId {
-    if (self.count >= self.cap) {
-      let nc: i32 = self.cap * 2;
+    if (this.count >= this.cap) {
+      let nc: i32 = this.cap * 2;
       let nn: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nk: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let no: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nl: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-      for (let i: i32 = 0; i < self.count; i += 1) {
-        nn[i] = self.nameIds[i];
-        nk[i] = self.kinds[i];
-        no[i] = self.paramOffs[i];
-        nl[i] = self.paramLens[i];
+      for (let i: i32 = 0; i < this.count; i += 1) {
+        nn[i] = this.nameIds[i];
+        nk[i] = this.kinds[i];
+        no[i] = this.paramOffs[i];
+        nl[i] = this.paramLens[i];
       }
-      self.nameIds = nn;
-      self.kinds = nk;
-      self.paramOffs = no;
-      self.paramLens = nl;
-      self.cap = nc;
+      this.nameIds = nn;
+      this.kinds = nk;
+      this.paramOffs = no;
+      this.paramLens = nl;
+      this.cap = nc;
     }
-    let plen: i32 = coeffLen > 0 ? coeffLen : 0;
-    if (self.paramBufLen + plen > self.paramBufCap) {
-      let nc: i32 = self.paramBufCap * 2 + plen;
+    let plen: i32 = coeffLen if coeffLen > 0 else 0;
+    if (this.paramBufLen + plen > this.paramBufCap) {
+      let nc: i32 = this.paramBufCap * 2 + plen;
       let np: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
-      for (let i: i32 = 0; i < self.paramBufLen; i += 1) np[i] = self.paramBuf[i];
-      self.paramBuf = np;
-      self.paramBufCap = nc;
+      for (let i: i32 = 0; i < this.paramBufLen; i += 1) np[i] = this.paramBuf[i];
+      this.paramBuf = np;
+      this.paramBufCap = nc;
     }
-    let off: i32 = self.paramBufLen;
-    for (let i: i32 = 0; i < plen; i += 1) self.paramBuf[off + i] = coeffs[i];
-    self.paramBufLen = off + plen;
+    let off: i32 = this.paramBufLen;
+    for (let i: i32 = 0; i < plen; i += 1) this.paramBuf[off + i] = coeffs[i];
+    this.paramBufLen = off + plen;
 
-    let id: i32 = self.count;
-    self.nameIds[id] = nameId;
-    self.kinds[id] = kind as i32;
-    self.paramOffs[id] = off;
-    self.paramLens[id] = plen;
-    self.count = id + 1;
+    let id: i32 = this.count;
+    this.nameIds[id] = nameId;
+    this.kinds[id] = kind as i32;
+    this.paramOffs[id] = off;
+    this.paramLens[id] = plen;
+    this.count = id + 1;
     return id as ExtFnId;
   }
 
-  fn invokeInPlace(
-    self: ptr<UnboxedExternalFnRegistry>,
+  invokeInPlace(
     fnId: ExtFnId,
     mem: ptr<f64>,
     argsOff: i32,
@@ -2245,25 +2219,25 @@ export struct UnboxedExternalFnRegistry {
     outOff: i32,
     outCount: i32
   ): i32 {
-    return unboxedExtInvokeInPlace(self, fnId, mem, argsOff, argCount, outOff, outCount);
+    return unboxedExtInvokeInPlace(this, fnId, mem, argsOff, argCount, outOff, outCount);
   }
 
-  fn invokeScalar1(self: ptr<UnboxedExternalFnRegistry>, fnId: ExtFnId, arg0: f64): f64 {
-    self.scratch[0] = arg0;
-    let status: i32 = unboxedExtInvokeInPlace(self, fnId, self.scratch, 0, 1, 1, 1);
-    return status == 0 ? self.scratch[1] : 0.0;
+  invokeScalar1(fnId: ExtFnId, arg0: f64): f64 {
+    this.scratch[0] = arg0;
+    let status: i32 = unboxedExtInvokeInPlace(this, fnId, this.scratch, 0, 1, 1, 1);
+    return this.scratch[1] if status == 0 else 0.0;
   }
 
-  fn invokeScalar2(self: ptr<UnboxedExternalFnRegistry>, fnId: ExtFnId, arg0: f64, arg1: f64): f64 {
-    self.scratch[0] = arg0;
-    self.scratch[1] = arg1;
-    let status: i32 = unboxedExtInvokeInPlace(self, fnId, self.scratch, 0, 2, 2, 1);
-    return status == 0 ? self.scratch[2] : 0.0;
+  invokeScalar2(fnId: ExtFnId, arg0: f64, arg1: f64): f64 {
+    this.scratch[0] = arg0;
+    this.scratch[1] = arg1;
+    let status: i32 = unboxedExtInvokeInPlace(this, fnId, this.scratch, 0, 2, 2, 1);
+    return this.scratch[2] if status == 0 else 0.0;
   }
 }
 
 @no_gc
-export fn unboxedExtInvokeInPlace(
+export function unboxedExtInvokeInPlace(
   reg: ptr<UnboxedExternalFnRegistry>,
   fnId: ExtFnId,
   mem: ptr<f64>,
@@ -2278,10 +2252,10 @@ export fn unboxedExtInvokeInPlace(
   let off: i32 = reg.paramOffs[id];
   let plen: i32 = reg.paramLens[id];
 
-  match (kind) {
+  switch (kind) {
     Affine => {
       // y = bias + sum_i w_i * x_i where coeffs = [bias, w_0, w_1, ...]
-      let acc: f64 = plen > 0 ? reg.paramBuf[off] : 0.0;
+      let acc: f64 = reg.paramBuf[off] if plen > 0 else 0.0;
       for (let i: i32 = 0; i < argCount && (i + 1) < plen; i += 1) {
         acc += reg.paramBuf[off + 1 + i] * mem[argsOff + i];
       }
@@ -2290,7 +2264,7 @@ export fn unboxedExtInvokeInPlace(
     },
     Poly => {
       // Horner evaluation over x = mem[argsOff]
-      let x: f64 = argCount > 0 ? mem[argsOff] : 0.0;
+      let x: f64 = mem[argsOff] if argCount > 0 else 0.0;
       let acc: f64 = 0.0;
       let k: i32 = plen - 1;
       while (k >= 0) {
@@ -2304,7 +2278,7 @@ export fn unboxedExtInvokeInPlace(
       // coeffs = [x0, y0, x1, y1, ...] sorted in x
       let nPts: i32 = plen / 2;
       if (nPts <= 0) return -1;
-      let x: f64 = argCount > 0 ? mem[argsOff] : 0.0;
+      let x: f64 = mem[argsOff] if argCount > 0 else 0.0;
       if (x <= reg.paramBuf[off]) { mem[outOff] = reg.paramBuf[off + 1]; return 0; }
       let lastX: f64 = reg.paramBuf[off + (nPts - 1) * 2];
       if (x >= lastX) { mem[outOff] = reg.paramBuf[off + (nPts - 1) * 2 + 1]; return 0; }
@@ -2314,7 +2288,7 @@ export fn unboxedExtInvokeInPlace(
         if (x >= x0 && x <= x1) {
           let y0: f64 = reg.paramBuf[off + i * 2 + 1];
           let y1: f64 = reg.paramBuf[off + (i + 1) * 2 + 1];
-          let alpha: f64 = x1 > x0 ? (x - x0) / (x1 - x0) : 0.0;
+          let alpha: f64 = (x - x0) / (x1 - x0) if x1 > x0 else 0.0;
           mem[outOff] = y0 + alpha * (y1 - y0);
           return 0;
         }
@@ -2323,10 +2297,10 @@ export fn unboxedExtInvokeInPlace(
     },
     SinHarmonic => {
       // y = amp * sin(freq * x + phase)
-      let x: f64 = argCount > 0 ? mem[argsOff] : 0.0;
-      let amp: f64 = plen > 0 ? reg.paramBuf[off] : 1.0;
-      let freq: f64 = plen > 1 ? reg.paramBuf[off + 1] : 1.0;
-      let phase: f64 = plen > 2 ? reg.paramBuf[off + 2] : 0.0;
+      let x: f64 = mem[argsOff] if argCount > 0 else 0.0;
+      let amp: f64 = reg.paramBuf[off] if plen > 0 else 1.0;
+      let freq: f64 = reg.paramBuf[off + 1] if plen > 1 else 1.0;
+      let phase: f64 = reg.paramBuf[off + 2] if plen > 2 else 0.0;
       mem[outOff] = amp * sinF64(freq * x + phase);
       return 0;
     },

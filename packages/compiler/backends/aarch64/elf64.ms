@@ -26,7 +26,7 @@ import {
   prepareA64ProgramMode,
 } from "./codegen";
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) return 1;
@@ -64,7 +64,7 @@ export fn main(): i32 {
 
   let progPtr: usize = prepareA64ProgramMode(inPath, inLen, strictMem, safeMem);
   if (progPtr == 0) return 2;
-  let code: usize = newABuf(65536);
+  let code: Buf = newABuf(65536);
 
   // _start: init bump heap, call main(), then Linux sys_exit (x8 = 93, svc #0)
   let heapAdrPatch: i32 = aLen(code);
@@ -77,8 +77,7 @@ export fn main(): i32 {
   aU32(code, 0xD2800BA8); // mov x8, #93 (sys_exit)
   aU32(code, 0xD4000001); // svc #0
 
-  let stPtr: usize = createAArch64State(progPtr, code);
-  let st: AState = changetype<AState>(stPtr);
+  let st: AState = createAArch64State(progPtr, code);
   st.bumpFixups = addAFixup(st.bumpFixups, bumpAdrPatch, 0);
 
   let mainIdx: i32 = emitAArch64Functions(progPtr, st);
@@ -92,13 +91,13 @@ export fn main(): i32 {
   aPatchAdr21(code, heapAdrPatch, heapOff);
   let bf: usize = st.bumpFixups;
   while (bf != 0) {
-    let fx: AFixup = changetype<AFixup>(bf);
+    let fx: AFixup = bf as AFixup;
     aPatchAdr21(code, fx.patchOffset, bumpOff);
     bf = fx.next;
   }
 
   let codeLen: i32 = aLen(code);
-  let elf: usize = emitElf64SingleLoad(code, 2, 183, 0, 0, 0, 0x401000, 0x401000, 0x1000, codeLen + 0x100000, 7);
-  host_write_file(outPath, outLen, changetype<Buf>(elf).data as usize, aLen(elf));
+  let elf: Buf = emitElf64SingleLoad(code, 2, 183, 0, 0, 0, 0x401000, 0x401000, 0x1000, codeLen + 0x100000, 7);
+  host_write_file(outPath, outLen, elf.data as usize, aLen(elf));
   return 0;
 }

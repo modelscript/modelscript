@@ -3,7 +3,7 @@
 import {
   cortexBuildInitialPspFrame,
   cortexPendSvTrigger,
-} from "../std/sys/hal/ra4m1";
+} from "../std/platform/sys/hal/ra4m1";
 
 let gPsp0: usize = 0;
 let gPsp1: usize = 0;
@@ -11,12 +11,12 @@ let gPsp2: usize = 0;
 let gCurTask: i32 = 0;
 let gCountA: i32 = 0;
 let gCountB: i32 = 0;
-let gSumA: f32 = 0.0 as f32;
-let gSumB: f32 = 0.0 as f32;
+let gSumA: f32 = 0.0f32;
+let gSumB: f32 = 0.0f32;
 let gDone: i32 = 0;
 
 @interrupt(14)
-fn PendSV_Handler(curPsp: usize): usize {
+function PendSV_Handler(curPsp: usize): usize {
   if (gCurTask == 0) {
     gPsp0 = curPsp;
   } else if (gCurTask == 1) {
@@ -39,31 +39,31 @@ fn PendSV_Handler(curPsp: usize): usize {
   return gPsp1;
 }
 
-fn threadA(): void {
-  let acc: f32 = 0.0 as f32;
+function threadA(): void {
+  let acc: f32 = 0.0f32;
   while (true) {
     if (gCountA < 3) {
       gCountA += 1;
-      acc = acc + (1.5 as f32);
+      acc = acc + (1.5f32);
       gSumA = acc;
     }
     cortexPendSvTrigger();
   }
 }
 
-fn threadB(): void {
-  let acc: f32 = 0.0 as f32;
+function threadB(): void {
+  let acc: f32 = 0.0f32;
   while (true) {
     if (gCountB < 3) {
       gCountB += 1;
-      acc = acc + (3.0 as f32);
+      acc = acc + (3.0f32);
       gSumB = acc;
     }
     cortexPendSvTrigger();
   }
 }
 
-fn uartPutc(ch: i32): void {
+function uartPutc(ch: i32): void {
   let dataReg: usize = 0x40004000 as usize;
   let stateReg: usize = 0x40004004 as usize;
   let spin: i32 = 0;
@@ -74,13 +74,13 @@ fn uartPutc(ch: i32): void {
   ioBarrier();
 }
 
-fn uartWrite(s: ptr<u8>, len: i32): void {
+function uartWrite(s: ptr<u8>, len: i32): void {
   for (let i: i32 = 0; i < len; i++) {
     uartPutc(s[i] as i32);
   }
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   // Enable CMSDK APB UART0 TX on MPS2-AN386
   volatileStore<i32>(0x40004010 as usize, 16);
   volatileStore<i32>(0x40004008 as usize, 1);
@@ -93,8 +93,8 @@ export fn main(): i32 {
   gCurTask = 0;
   gCountA = 0;
   gCountB = 0;
-  gSumA = 0.0 as f32;
-  gSumB = 0.0 as f32;
+  gSumA = 0.0f32;
+  gSumB = 0.0f32;
   gDone = 0;
 
   setBasepri(0);
@@ -110,7 +110,7 @@ export fn main(): i32 {
     uartWrite("ERR-COUNT\n" as ptr<u8>, 10);
     return 1;
   }
-  if (gSumA != (4.5 as f32) || gSumB != (9.0 as f32)) {
+  if (gSumA != (4.5f32) || gSumB != (9.0f32)) {
     uartWrite("ERR-VFP\n" as ptr<u8>, 8);
     return 2;
   }

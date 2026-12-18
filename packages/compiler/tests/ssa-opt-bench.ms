@@ -5,7 +5,7 @@
 import { alloc, arenaInit } from "../stage0/arena";
 
 // 1. Integer hot loop + high register pressure (10 live i64 accumulators)
-fn benchInt(iters: i32): i64 {
+function benchInt(iters: i32): i64 {
   let r0: i64 = 17;
   let r1: i64 = 31;
   let r2: i64 = 53;
@@ -35,7 +35,7 @@ fn benchInt(iters: i32): i64 {
 }
 
 // 2. f64 AXPY & dot-product (XMM regalloc, FMA/E-graph, LICM, SSE2 vectorization)
-fn benchF64Vec(n: i32, reps: i32): i64 {
+function benchF64Vec(n: i32, reps: i32): i64 {
   let a: ptr<f64> = alloc(n * 8) as ptr<f64>;
   let b: ptr<f64> = alloc(n * 8) as ptr<f64>;
   let c: ptr<f64> = alloc(n * 8) as ptr<f64>;
@@ -70,17 +70,17 @@ fn benchF64Vec(n: i32, reps: i32): i64 {
 }
 
 // 3. Call-heavy recursion (leaf/non-leaf prologues & multi-arg ABI passing)
-fn fib(n: i32): i32 {
+function fib(n: i32): i32 {
   if (n <= 1) return n;
   return fib(n - 1) + fib(n - 2);
 }
 
-fn tak(x: i32, y: i32, z: i32): i32 {
+function tak(x: i32, y: i32, z: i32): i32 {
   if (y >= x) return z;
   return tak(tak(x - 1, y, z), tak(y - 1, z, x), tak(z - 1, x, y));
 }
 
-fn benchCalls(fibN: i32, takReps: i32): i64 {
+function benchCalls(fibN: i32, takReps: i32): i64 {
   let f: i64 = fib(fibN) as i64;
   let tSum: i64 = 0;
   for (let r: i32 = 0; r < takReps; r += 1) {
@@ -90,7 +90,7 @@ fn benchCalls(fibN: i32, takReps: i32): i64 {
 }
 
 // 4. Algebraic / GVN / LICM stencil (repeated invariant subexpressions & redundant loads)
-fn benchStencil(n: i32, reps: i32): i64 {
+function benchStencil(n: i32, reps: i32): i64 {
   let bufA: ptr<f64> = alloc(n * 8) as ptr<f64>;
   let bufB: ptr<f64> = alloc(n * 8) as ptr<f64>;
 
@@ -106,8 +106,8 @@ fn benchStencil(n: i32, reps: i32): i64 {
   let acc: f64 = 0.0;
 
   for (let r: i32 = 0; r < reps; r += 1) {
-    let src: ptr<f64> = (r & 1) == 0 ? bufA : bufB;
-    let dst: ptr<f64> = (r & 1) == 0 ? bufB : bufA;
+    let src: ptr<f64> = bufA if (r & 1) == 0 else bufB;
+    let dst: ptr<f64> = bufB if (r & 1) == 0 else bufA;
     for (let i: i32 = 1; i < n - 1; i += 1) {
       // Loop-invariant expressions (LICM) + algebraic identities (c0 == 1.0, c1 - c1 == 0.0)
       let c0: f64 = (k1 * 0.5 + k2 * 0.25) * 1.0 + 0.0;
@@ -130,7 +130,7 @@ fn benchStencil(n: i32, reps: i32): i64 {
   return (acc * 1024.0) as i64;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
 
   let cInt: i64 = benchInt(6000000);

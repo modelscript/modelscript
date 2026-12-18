@@ -38,11 +38,11 @@ declare function gfx_sample_a(u: f32, v: f32): f32;
 declare function gfx_out_color(r: f32, g: f32, b: f32, a: f32): void;
 
 function clamp01(x: f32): f32 {
-  if (x < (0.0 as f32)) {
-    return 0.0 as f32;
+  if (x < (0.0f32)) {
+    return 0.0f32;
   }
-  if (x > (1.0 as f32)) {
-    return 1.0 as f32;
+  if (x > (1.0f32)) {
+    return 1.0f32;
   }
   return x;
 }
@@ -53,20 +53,20 @@ function pow5(x: f32): f32 {
 }
 
 function sqrtApprox(x: f32): f32 {
-  if (x <= (0.0 as f32)) {
-    return 0.0 as f32;
+  if (x <= (0.0f32)) {
+    return 0.0f32;
   }
-  let g: f32 = x * (0.5 as f32) + (0.5 as f32);
+  let g: f32 = x * (0.5f32) + (0.5f32);
   let i: i32 = 0;
   while (i < 5) {
-    g = (0.5 as f32) * (g + x / g);
+    g = (0.5f32) * (g + x / g);
     i = i + 1;
   }
   return g;
 }
 
 @fragment
-export fn main(): void {
+export function main(): void {
   let u: f32 = gfx_in_uv_x();
   let v: f32 = gfx_in_uv_y();
 
@@ -79,15 +79,15 @@ export fn main(): void {
   let ny: f32 = gfx_in_normal_y();
   let nz: f32 = gfx_in_normal_z();
   let nLen: f32 = sqrtApprox(nx * nx + ny * ny + nz * nz);
-  if (nLen > (0.0001 as f32)) {
-    let invN: f32 = (1.0 as f32) / nLen;
+  if (nLen > (0.0001f32)) {
+    let invN: f32 = (1.0f32) / nLen;
     nx = nx * invN;
     ny = ny * invN;
     nz = nz * invN;
   } else {
-    nx = 0.0 as f32;
-    ny = 0.0 as f32;
-    nz = 1.0 as f32;
+    nx = 0.0f32;
+    ny = 0.0f32;
+    nz = 1.0f32;
   }
 
   let lx: f32 = gfx_ubo_f32(16);
@@ -95,27 +95,27 @@ export fn main(): void {
   let lz: f32 = gfx_ubo_f32(18);
   let amb: f32 = gfx_ubo_f32(19);
   let lLen: f32 = sqrtApprox(lx * lx + ly * ly + lz * lz);
-  if (lLen > (0.0001 as f32)) {
-    let invL: f32 = (1.0 as f32) / lLen;
+  if (lLen > (0.0001f32)) {
+    let invL: f32 = (1.0f32) / lLen;
     lx = lx * invL;
     ly = ly * invL;
     lz = lz * invL;
   } else {
-    lx = 0.577350 as f32;
-    ly = 0.577350 as f32;
-    lz = 0.577350 as f32;
+    lx = 0.577350f32;
+    ly = 0.577350f32;
+    lz = 0.577350f32;
   }
 
-  let vx: f32 = 0.0 as f32;
-  let vy: f32 = 0.196116 as f32;
-  let vz: f32 = 0.980581 as f32;
+  let vx: f32 = 0.0f32;
+  let vy: f32 = 0.196116f32;
+  let vz: f32 = 0.980581f32;
 
   let hx: f32 = lx + vx;
   let hy: f32 = ly + vy;
   let hz: f32 = lz + vz;
   let hLen: f32 = sqrtApprox(hx * hx + hy * hy + hz * hz);
-  if (hLen > (0.0001 as f32)) {
-    let invH: f32 = (1.0 as f32) / hLen;
+  if (hLen > (0.0001f32)) {
+    let invH: f32 = (1.0f32) / hLen;
     hx = hx * invH;
     hy = hy * invH;
     hz = hz * invH;
@@ -123,51 +123,51 @@ export fn main(): void {
 
   let ndotl: f32 = clamp01(nx * lx + ny * ly + nz * lz);
   let ndotv: f32 = clamp01(nx * vx + ny * vy + nz * vz);
-  if (ndotv < (0.001 as f32)) {
-    ndotv = 0.001 as f32;
+  if (ndotv < (0.001f32)) {
+    ndotv = 0.001f32;
   }
   let ndoth: f32 = clamp01(nx * hx + ny * hy + nz * hz);
   let vdoth: f32 = clamp01(vx * hx + vy * hy + vz * hz);
 
   let metallic: f32 = clamp01(gfx_ubo_f32(20));
   let roughness: f32 = clamp01(gfx_ubo_f32(21));
-  if (roughness < (0.08 as f32)) {
-    roughness = 0.35 as f32;
+  if (roughness < (0.08f32)) {
+    roughness = 0.35f32;
   }
 
   // Schlick Fresnel: F0 + (1 - F0) * (1 - VdotH)^5
-  let dielec: f32 = (0.04 as f32) * ((1.0 as f32) - metallic);
+  let dielec: f32 = (0.04f32) * ((1.0f32) - metallic);
   let f0R: f32 = dielec + albR * metallic;
   let f0G: f32 = dielec + albG * metallic;
   let f0B: f32 = dielec + albB * metallic;
-  let fresFactor: f32 = pow5((1.0 as f32) - vdoth);
-  let fR: f32 = f0R + ((1.0 as f32) - f0R) * fresFactor;
-  let fG: f32 = f0G + ((1.0 as f32) - f0G) * fresFactor;
-  let fB: f32 = f0B + ((1.0 as f32) - f0B) * fresFactor;
+  let fresFactor: f32 = pow5((1.0f32) - vdoth);
+  let fR: f32 = f0R + ((1.0f32) - f0R) * fresFactor;
+  let fG: f32 = f0G + ((1.0f32) - f0G) * fresFactor;
+  let fB: f32 = f0B + ((1.0f32) - f0B) * fresFactor;
 
   // GGX normal distribution + Smith geometry
   let a: f32 = roughness * roughness;
   let a2: f32 = a * a;
-  let denomPart: f32 = ndoth * ndoth * (a2 - (1.0 as f32)) + (1.0 as f32);
-  let pi: f32 = 3.141593 as f32;
-  let ndf: f32 = a2 / (pi * denomPart * denomPart + (0.0001 as f32));
+  let denomPart: f32 = ndoth * ndoth * (a2 - (1.0f32)) + (1.0f32);
+  let pi: f32 = 3.141593f32;
+  let ndf: f32 = a2 / (pi * denomPart * denomPart + (0.0001f32));
 
-  let rp1: f32 = roughness + (1.0 as f32);
-  let k: f32 = (rp1 * rp1) / (8.0 as f32);
-  let gV: f32 = ndotv / (ndotv * ((1.0 as f32) - k) + k);
-  let gL: f32 = ndotl / (ndotl * ((1.0 as f32) - k) + k);
-  let vis: f32 = (ndf * gV * gL) / ((4.0 as f32) * ndotv * ndotl + (0.001 as f32));
+  let rp1: f32 = roughness + (1.0f32);
+  let k: f32 = (rp1 * rp1) / (8.0f32);
+  let gV: f32 = ndotv / (ndotv * ((1.0f32) - k) + k);
+  let gL: f32 = ndotl / (ndotl * ((1.0f32) - k) + k);
+  let vis: f32 = (ndf * gV * gL) / ((4.0f32) * ndotv * ndotl + (0.001f32));
 
   // Soft procedural shadow factor from light direction & surface UV
-  let shadowSlope: f32 = clamp01((ndotl - (0.05 as f32)) * (2.5 as f32));
-  let uvBias: f32 = (0.85 as f32) + (0.15 as f32) * clamp01(u * lx + v * ly + (0.5 as f32));
-  let shadow: f32 = (0.20 as f32) + (0.80 as f32) * shadowSlope * uvBias;
+  let shadowSlope: f32 = clamp01((ndotl - (0.05f32)) * (2.5f32));
+  let uvBias: f32 = (0.85f32) + (0.15f32) * clamp01(u * lx + v * ly + (0.5f32));
+  let shadow: f32 = (0.20f32) + (0.80f32) * shadowSlope * uvBias;
 
-  let invPi: f32 = 0.318310 as f32;
-  let kdScale: f32 = (1.0 as f32) - metallic;
-  let diffR: f32 = ((1.0 as f32) - fR) * kdScale * albR * invPi;
-  let diffG: f32 = ((1.0 as f32) - fG) * kdScale * albG * invPi;
-  let diffB: f32 = ((1.0 as f32) - fB) * kdScale * albB * invPi;
+  let invPi: f32 = 0.318310f32;
+  let kdScale: f32 = (1.0f32) - metallic;
+  let diffR: f32 = ((1.0f32) - fR) * kdScale * albR * invPi;
+  let diffG: f32 = ((1.0f32) - fG) * kdScale * albG * invPi;
+  let diffB: f32 = ((1.0f32) - fB) * kdScale * albB * invPi;
 
   let outR: f32 = clamp01(amb * albR + (diffR + fR * vis) * ndotl * shadow);
   let outG: f32 = clamp01(amb * albG + (diffG + fG * vis) * ndotl * shadow);

@@ -64,7 +64,7 @@ struct CompCtx {
 function internName(headPtr: usize, countPtr: usize, ptr: usize, len: i32, baseKind: i32, isNewPtr: usize): i32 {
   let cur: usize = load<usize>(headPtr);
   while (cur != 0) {
-    let e: RuleNameEntry = changetype<RuleNameEntry>(cur);
+    let e: RuleNameEntry = cur as RuleNameEntry;
     if (symStrEq(e.ptr, e.len, ptr, len)) {
       if (isNewPtr != 0) store<i32>(isNewPtr, 0);
       return e.id;
@@ -75,7 +75,7 @@ function internName(headPtr: usize, countPtr: usize, ptr: usize, len: i32, baseK
   store<i32>(countPtr, idx + 1);
   let id: i32 = baseKind + idx;
   let nPtr: usize = alloc(16);
-  let ne: RuleNameEntry = changetype<RuleNameEntry>(nPtr);
+  let ne: RuleNameEntry = nPtr as RuleNameEntry;
   ne.ptr = ptr;
   ne.len = len;
   ne.id = id;
@@ -95,7 +95,7 @@ function isKeywordStr(ptr: usize, len: i32): bool {
 function findRuleId(ctx: CompCtx, ptr: usize, len: i32): i32 {
   let cur: usize = ctx.rulesHead;
   while (cur != 0) {
-    let e: RuleNameEntry = changetype<RuleNameEntry>(cur);
+    let e: RuleNameEntry = cur as RuleNameEntry;
     if (symStrEq(e.ptr, e.len, ptr, len)) return e.id;
     cur = e.next;
   }
@@ -105,9 +105,9 @@ function findRuleId(ctx: CompCtx, ptr: usize, len: i32): i32 {
 @unsafe
 function compileSymRule(ctxPtr: usize, rawNodePtr: usize): usize {
   if (rawNodePtr == 0) return rBlank();
-  let ctx: CompCtx = changetype<CompCtx>(ctxPtr);
+  let ctx: CompCtx = ctxPtr as CompCtx;
   let nodePtr: usize = reloc(rawNodePtr, ctx.delta);
-  let n: SymNode = changetype<SymNode>(nodePtr);
+  let n: SymNode = nodePtr as SymNode;
   let k: i32 = n.kind;
   let namePtr: usize = reloc(n.namePtr, ctx.delta);
 
@@ -151,14 +151,14 @@ function compileSymRule(ctxPtr: usize, rawNodePtr: usize): usize {
       while (a != 0 && count < 32) {
         store<i32>(argPtrs + ((count * 4) as usize), compileSymRule(ctxPtr, a) as i32);
         count += 1;
-        a = changetype<SymNode>(reloc(a, ctx.delta)).nextPtr;
+        a = (reloc(a, ctx.delta) as SymNode).nextPtr;
       }
       if (count == 0) return rBlank();
       let acc: usize = load<i32>(argPtrs + (((count - 1) * 4) as usize)) as usize;
       let idx: i32 = count - 2;
       while (idx >= 0) {
         let curR: usize = load<i32>(argPtrs + ((idx * 4) as usize)) as usize;
-        acc = isSeq ? rSeq(curR, acc) : rAlt(curR, acc);
+        acc = rSeq(curR, acc) if isSeq else rAlt(curR, acc);
         idx -= 1;
       }
       return acc;
@@ -174,17 +174,17 @@ function compileSymRule(ctxPtr: usize, rawNodePtr: usize): usize {
     }
     if (symLitEq(namePtr, n.nameLen, "field")) {
       let a1: usize = n.leftPtr;
-      let a2: usize = a1 != 0 ? changetype<SymNode>(reloc(a1, ctx.delta)).nextPtr : 0;
+      let a2: usize = (reloc(a1, ctx.delta) as SymNode).nextPtr if a1 != 0 else 0;
       return rField(1, compileSymRule(ctxPtr, a2));
     }
     if (symLitEq(namePtr, n.nameLen, "prec")) {
       let a1: usize = n.leftPtr;
-      let a2: usize = a1 != 0 ? changetype<SymNode>(reloc(a1, ctx.delta)).nextPtr : 0;
+      let a2: usize = (reloc(a1, ctx.delta) as SymNode).nextPtr if a1 != 0 else 0;
       return compileSymRule(ctxPtr, a2);
     }
     if (symLitEq(namePtr, n.nameLen, "semanticToken")) {
       let a1: usize = n.leftPtr;
-      let a2: usize = a1 != 0 ? changetype<SymNode>(reloc(a1, ctx.delta)).nextPtr : 0;
+      let a2: usize = (reloc(a1, ctx.delta) as SymNode).nextPtr if a1 != 0 else 0;
       return compileSymRule(ctxPtr, a2);
     }
     if (symLitEq(namePtr, n.nameLen, "token")) {
@@ -243,14 +243,14 @@ function kwTokenName(ptr: usize, len: i32): usize {
 function addUniqueStr(headPtr: usize, countPtr: usize, ptr: usize, len: i32): void {
   let cur: usize = load<usize>(headPtr);
   while (cur != 0) {
-    let item: StrItem = changetype<StrItem>(cur);
+    let item: StrItem = cur as StrItem;
     if (symStrEq(item.ptr, item.len, ptr, len)) return;
     cur = item.next;
   }
   let idx: i32 = load<i32>(countPtr);
   store<i32>(countPtr, idx + 1);
   let nPtr: usize = alloc(16);
-  let ni: StrItem = changetype<StrItem>(nPtr);
+  let ni: StrItem = nPtr as StrItem;
   ni.ptr = ptr;
   ni.len = len;
   ni.id = idx;
@@ -261,7 +261,7 @@ function addUniqueStr(headPtr: usize, countPtr: usize, ptr: usize, len: i32): vo
 @unsafe
 function collectKeywords(nodePtr: usize, delta: usize, kwHeadPtr: usize, kwCountPtr: usize): void {
   if (nodePtr == 0) return;
-  let n: SymNode = changetype<SymNode>(reloc(nodePtr, delta));
+  let n: SymNode = reloc(nodePtr, delta) as SymNode;
   let namePtr: usize = reloc(n.namePtr, delta);
   if (n.kind == NK_STR && isKeywordStr(namePtr, n.nameLen)) {
     if (kwTokenName(namePtr, n.nameLen) != 0) {
@@ -282,7 +282,7 @@ function compileAndParseImpl(symPtr: usize, symCount: i32, srcPtr: usize, srcLen
   let i: i32 = 0;
   let relSymPtr: usize = symPtr + baseDelta;
   while (i < symCount) {
-    let hdr: SymBlockHeader = changetype<SymBlockHeader>(relSymPtr + ((i * 24) as usize));
+    let hdr: SymBlockHeader = (relSymPtr + ((i * 24) as usize)) as SymBlockHeader;
     if (symLitEq(reloc(hdr.blkPtr, baseDelta), hdr.blkLen, "rules")) {
       rulesFirstExpr = hdr.firstExpr;
       break;
@@ -292,7 +292,7 @@ function compileAndParseImpl(symPtr: usize, symCount: i32, srcPtr: usize, srcLen
   if (rulesFirstExpr == 0) return -2;
 
   let ctxPtr: usize = alloc(64);
-  let ctx: CompCtx = changetype<CompCtx>(ctxPtr);
+  let ctx: CompCtx = ctxPtr as CompCtx;
   ctx.gramPtr = newGrammar(128);
   ctx.lexPtr = dslNewLexer(srcPtr, srcLen);
   ctx.rulesHead = 0;
@@ -306,9 +306,9 @@ function compileAndParseImpl(symPtr: usize, symCount: i32, srcPtr: usize, srcLen
   // Pass 1: Collect all rule names and assign IDs
   let cur: usize = rulesFirstExpr;
   while (cur != 0) {
-    let stmt: SymNode = changetype<SymNode>(reloc(cur, baseDelta));
+    let stmt: SymNode = reloc(cur, baseDelta) as SymNode;
     if (stmt.kind == NK_ASSIGN && stmt.leftPtr != 0) {
-      let lhs: SymNode = changetype<SymNode>(reloc(stmt.leftPtr, baseDelta));
+      let lhs: SymNode = reloc(stmt.leftPtr, baseDelta) as SymNode;
       if (lhs.kind == NK_IDENT) {
         internName(ctxPtr + 8, ctxPtr + 12, reloc(lhs.namePtr, baseDelta), lhs.nameLen, 0, 0);
       }
@@ -319,9 +319,9 @@ function compileAndParseImpl(symPtr: usize, symCount: i32, srcPtr: usize, srcLen
   // Pass 2: Compile rule bodies into Grammar
   cur = rulesFirstExpr;
   while (cur != 0) {
-    let stmt: SymNode = changetype<SymNode>(reloc(cur, baseDelta));
+    let stmt: SymNode = reloc(cur, baseDelta) as SymNode;
     if (stmt.kind == NK_ASSIGN && stmt.leftPtr != 0) {
-      let lhs: SymNode = changetype<SymNode>(reloc(stmt.leftPtr, baseDelta));
+      let lhs: SymNode = reloc(stmt.leftPtr, baseDelta) as SymNode;
       if (lhs.kind == NK_IDENT) {
         let rid: i32 = findRuleId(ctx, reloc(lhs.namePtr, baseDelta), lhs.nameLen);
         let compiled: usize = compileSymRule(ctxPtr, stmt.rightPtr);
@@ -339,7 +339,7 @@ function compileAndParseImpl(symPtr: usize, symCount: i32, srcPtr: usize, srcLen
   let rootId: i32 = dslParse(ctx.gramPtr, progRuleId, ctx.lexPtr, arena);
   if (rootId < 0) return -4;
 
-  return changetype<CstArena>(arena).nodeCount;
+  return (arena as CstArena).nodeCount;
 }
 
 @unsafe
@@ -355,7 +355,7 @@ function emitStage0Impl(
   let i: i32 = 0;
   let relSymPtr: usize = symPtr + baseDelta;
   while (i < symCount) {
-    let hdr: SymBlockHeader = changetype<SymBlockHeader>(relSymPtr + ((i * 24) as usize));
+    let hdr: SymBlockHeader = (relSymPtr + ((i * 24) as usize)) as SymBlockHeader;
     if (symLitEq(reloc(hdr.blkPtr, baseDelta), hdr.blkLen, "rules")) {
       rulesFirstExpr = hdr.firstExpr;
       break;
@@ -372,7 +372,7 @@ function emitStage0Impl(
 
   let cur: usize = rulesFirstExpr;
   while (cur != 0) {
-    let stmt: SymNode = changetype<SymNode>(reloc(cur, baseDelta));
+    let stmt: SymNode = reloc(cur, baseDelta) as SymNode;
     if (stmt.kind == NK_ASSIGN && stmt.leftPtr != 0) {
       ruleCount += 1;
       collectKeywords(stmt.rightPtr, baseDelta, kwHeadPtr, kwCountPtr);
@@ -404,7 +404,7 @@ function emitStage0Impl(
   outStr(b, "@unsafe\nexport function classifyGeneratedKeyword(ptr: usize, len: i32): i32 {\n");
   let kCur: usize = load<usize>(kwHeadPtr);
   while (kCur != 0) {
-    let ki: StrItem = changetype<StrItem>(kCur);
+    let ki: StrItem = kCur as StrItem;
     let tkName: usize = kwTokenName(ki.ptr, ki.len);
     outStr(b, "  if (len == ");
     outInt(b, ki.len);
@@ -426,7 +426,7 @@ function emitStage0Impl(
   outStr(b, "  return TK_IDENT;\n");
   outStr(b, "}\n");
 
-  let ob: Buf = changetype<Buf>(b);
+  let ob: Buf = b as Buf;
   if (ob.len > outCap) return -2;
   let copyLen: i32 = ob.len;
   let outP: ptr<u8> = outBufPtr as ptr<u8>;
@@ -440,20 +440,20 @@ export meta language {
   name: i32 = 1;
   version: i32 = 1;
 
-  export fn allocBuf(bytes: i32): usize {
+  export allocBuf(bytes: i32): usize {
     return alloc(bytes);
   }
 
-  export fn compileRegex(patPtr: usize, patLen: i32, tokKind: i32): usize {
+  export compileRegex(patPtr: usize, patLen: i32, tokKind: i32): usize {
     arenaInit(32);
     return compileRegexToDfa(patPtr, patLen, tokKind);
   }
 
-  export fn matchRegex(dfaPtr: usize, srcPtr: usize, start: i32, srcLen: i32): i32 {
+  export matchRegex(dfaPtr: usize, srcPtr: usize, start: i32, srcLen: i32): i32 {
     return dfaMatch(dfaPtr, srcPtr, start, srcLen);
   }
 
-  export fn parseGlr(
+  export parseGlr(
     tblPtr: usize,
     lexPtr: usize,
     arenaPtr: usize,
@@ -463,47 +463,47 @@ export meta language {
     return glrParse(tblPtr, lexPtr, arenaPtr, termMapPtr, numTerms);
   }
 
-  export fn compileAndParse(symPtr: usize, symCount: i32, srcPtr: usize, srcLen: i32, baseDelta: usize): i32 {
+  export compileAndParse(symPtr: usize, symCount: i32, srcPtr: usize, srcLen: i32, baseDelta: usize): i32 {
     return compileAndParseImpl(symPtr, symCount, srcPtr, srcLen, baseDelta);
   }
 
-  export fn compileToGlr(symPtr: usize, symCount: i32, srcPtr: usize, srcLen: i32, baseDelta: usize): i32 {
+  export compileToGlr(symPtr: usize, symCount: i32, srcPtr: usize, srcLen: i32, baseDelta: usize): i32 {
     return compileLanguageToGlr(symPtr, symCount, srcPtr, srcLen, baseDelta);
   }
 
-  export fn emitGlrTables(symPtr: usize, symCount: i32, outBufPtr: usize, outCap: i32, baseDelta: usize): i32 {
+  export emitGlrTables(symPtr: usize, symCount: i32, outBufPtr: usize, outCap: i32, baseDelta: usize): i32 {
     return emitLanguageGlrTablesMs(symPtr, symCount, outBufPtr, outCap, baseDelta);
   }
 
-  export fn emitTablesBlob(symPtr: usize, symCount: i32, outBufPtr: usize, outCap: i32, baseDelta: usize): i32 {
+  export emitTablesBlob(symPtr: usize, symCount: i32, outBufPtr: usize, outCap: i32, baseDelta: usize): i32 {
     return emitLanguageTablesBlob(symPtr, symCount, outBufPtr, outCap, baseDelta);
   }
 
-  export fn emitSemanticLsp(symPtr: usize, symCount: i32, srcPtr: usize, srcLen: i32, baseDelta: usize): i32 {
+  export emitSemanticLsp(symPtr: usize, symCount: i32, srcPtr: usize, srcLen: i32, baseDelta: usize): i32 {
     return emitSemanticLspJson(symPtr, symCount, srcPtr, srcLen, baseDelta);
   }
 
-  export fn emitTextMate(symPtr: usize, symCount: i32, outBufPtr: usize, outCap: i32, baseDelta: usize): i32 {
+  export emitTextMate(symPtr: usize, symCount: i32, outBufPtr: usize, outCap: i32, baseDelta: usize): i32 {
     return emitTextMateJson(symPtr, symCount, outBufPtr, outCap, baseDelta);
   }
 
-  export fn emitWit(symPtr: usize, symCount: i32, outBufPtr: usize, outCap: i32, baseDelta: usize): i32 {
+  export emitWit(symPtr: usize, symCount: i32, outBufPtr: usize, outCap: i32, baseDelta: usize): i32 {
     return emitWitIdl(symPtr, symCount, outBufPtr, outCap, baseDelta);
   }
 
-  export fn emitMcp(symPtr: usize, symCount: i32, outBufPtr: usize, outCap: i32, baseDelta: usize): i32 {
+  export emitMcp(symPtr: usize, symCount: i32, outBufPtr: usize, outCap: i32, baseDelta: usize): i32 {
     return emitMcpSchemaJson(symPtr, symCount, outBufPtr, outCap, baseDelta);
   }
 
-  export fn unparse(arenaPtr: usize, rootId: i32, outBuf: usize): i32 {
+  export unparse(arenaPtr: usize, rootId: i32, outBuf: usize): i32 {
     return unparseCst(arenaPtr, rootId, outBuf);
   }
 
-  export fn fuzz(symPtr: usize, symCount: i32, seed: i32, maxDepth: i32, outBuf: usize, baseDelta: usize): i32 {
+  export fuzz(symPtr: usize, symCount: i32, seed: i32, maxDepth: i32, outBuf: usize, baseDelta: usize): i32 {
     return fuzzLanguage(symPtr, symCount, seed, maxDepth, outBuf, baseDelta);
   }
 
-  export fn emitStage0(
+  export emitStage0(
     symPtr: usize,
     symCount: i32,
     outBufPtr: usize,

@@ -45,8 +45,8 @@ export struct AdTape {
   hashCap: i32;
   valScratch: ptr<f64>;
 
-  export fn create(initCap: i32): ptr<AdTape> {
-    let cap: i32 = initCap > 16 ? initCap : 64;
+  export create(initCap: i32): ptr<AdTape> {
+    let cap: i32 = initCap if initCap > 16 else 64;
     let hCap: i32 = 128;
     while (hCap < cap * 2) hCap = hCap << 1;
 
@@ -67,44 +67,44 @@ export struct AdTape {
     return t;
   }
 
-  export fn reset(self: ptr<AdTape>): void {
-    self.length = 0;
-    for (let i: i32 = 0; i < self.hashCap; i += 1) {
-      self.hashBuckets[i] = -1;
+  export reset(): void {
+    this.length = 0;
+    for (let i: i32 = 0; i < this.hashCap; i += 1) {
+      this.hashBuckets[i] = -1;
     }
   }
 
-  export fn nodeCount(self: ptr<AdTape>): i32 {
-    return self.length;
+  export nodeCount(): i32 {
+    return this.length;
   }
 
-  fn hashKey(self: ptr<AdTape>, op: i32, d1: i32, d2: i32, d3: i32, val: f64): i32 {
-    self.valScratch[0] = val;
-    let bits: u64 = load<u64>(self.valScratch as usize);
+  hashKey(op: i32, d1: i32, d2: i32, d3: i32, val: f64): i32 {
+    this.valScratch[0] = val;
+    let bits: u64 = load<u64>(this.valScratch as usize);
     let lo: u32 = (bits & (0xffffffff as u64)) as u32;
     let hi: u32 = ((bits >> 32) & (0xffffffff as u64)) as u32;
-    let h: u32 = 2166136261 as u32;
-    h = (h ^ (op as u32)) * (16777619 as u32);
-    h = (h ^ (d1 as u32)) * (16777619 as u32);
-    h = (h ^ (d2 as u32)) * (16777619 as u32);
-    h = (h ^ (d3 as u32)) * (16777619 as u32);
-    h = (h ^ lo) * (16777619 as u32);
-    h = (h ^ hi) * (16777619 as u32);
+    let h: u32 = 2166136261u32;
+    h = (h ^ (op as u32)) * (16777619u32);
+    h = (h ^ (d1 as u32)) * (16777619u32);
+    h = (h ^ (d2 as u32)) * (16777619u32);
+    h = (h ^ (d3 as u32)) * (16777619u32);
+    h = (h ^ lo) * (16777619u32);
+    h = (h ^ hi) * (16777619u32);
     return (h as i32) & 0x7fffffff;
   }
 
-  fn f64BitsEq(self: ptr<AdTape>, a: f64, b: f64): bool {
-    self.valScratch[0] = a;
-    let ba: u64 = load<u64>(self.valScratch as usize);
-    self.valScratch[0] = b;
-    let bb: u64 = load<u64>(self.valScratch as usize);
+  f64BitsEq(a: f64, b: f64): bool {
+    this.valScratch[0] = a;
+    let ba: u64 = load<u64>(this.valScratch as usize);
+    this.valScratch[0] = b;
+    let bb: u64 = load<u64>(this.valScratch as usize);
     return ba == bb;
   }
 
-  fn ensureCapacity(self: ptr<AdTape>, extra: i32): void {
-    let need: i32 = self.length + extra;
-    if (need <= self.capacity) return;
-    let nc: i32 = self.capacity * 2;
+  ensureCapacity(extra: i32): void {
+    let need: i32 = this.length + extra;
+    if (need <= this.capacity) return;
+    let nc: i32 = this.capacity * 2;
     while (nc < need) nc = nc * 2;
 
     let nk: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
@@ -113,186 +113,183 @@ export struct AdTape {
     let nd3: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
     let nv: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
 
-    for (let i: i32 = 0; i < self.length; i += 1) {
-      nk[i] = self.kinds[i];
-      nd1[i] = self.data1[i];
-      nd2[i] = self.data2[i];
-      nd3[i] = self.data3[i];
-      nv[i] = self.vals[i];
+    for (let i: i32 = 0; i < this.length; i += 1) {
+      nk[i] = this.kinds[i];
+      nd1[i] = this.data1[i];
+      nd2[i] = this.data2[i];
+      nd3[i] = this.data3[i];
+      nv[i] = this.vals[i];
     }
-    self.kinds = nk;
-    self.data1 = nd1;
-    self.data2 = nd2;
-    self.data3 = nd3;
-    self.vals = nv;
-    self.capacity = nc;
+    this.kinds = nk;
+    this.data1 = nd1;
+    this.data2 = nd2;
+    this.data3 = nd3;
+    this.vals = nv;
+    this.capacity = nc;
   }
 
-  fn rehash(self: ptr<AdTape>, newHCap: i32): void {
+  rehash(newHCap: i32): void {
     let nb: ptr<i32> = stdAlloc(newHCap * 4) as ptr<i32>;
     for (let i: i32 = 0; i < newHCap; i += 1) nb[i] = -1;
     let mask: i32 = newHCap - 1;
-    for (let idx: i32 = 0; idx < self.length; idx += 1) {
-      let op: i32 = self.kinds[idx];
+    for (let idx: i32 = 0; idx < this.length; idx += 1) {
+      let op: i32 = this.kinds[idx];
       if (op == (TapeOp.Nop as i32) || op >= (TapeOp.VecVar as i32)) continue;
-      let h: i32 = self.hashKey(op, self.data1[idx], self.data2[idx], self.data3[idx], self.vals[idx]);
+      let h: i32 = this.hashKey(op, this.data1[idx], this.data2[idx], this.data3[idx], this.vals[idx]);
       let slot: i32 = h & mask;
       while (nb[slot] >= 0) slot = (slot + 1) & mask;
       nb[slot] = idx;
     }
-    self.hashBuckets = nb;
-    self.hashCap = newHCap;
+    this.hashBuckets = nb;
+    this.hashCap = newHCap;
   }
 
-  export fn pushScalar(self: ptr<AdTape>, op: TapeOp, d1: i32, d2: i32, d3: i32, val: f64): i32 {
+  export pushScalar(op: TapeOp, d1: i32, d2: i32, d3: i32, val: f64): i32 {
     let opInt: i32 = op as i32;
-    let storeVal: f64 = op == TapeOp.Const ? val : 0.0;
-    let h: i32 = self.hashKey(opInt, d1, d2, d3, storeVal);
-    let mask: i32 = self.hashCap - 1;
+    let storeVal: f64 = val if op == TapeOp.Const else 0.0;
+    let h: i32 = this.hashKey(opInt, d1, d2, d3, storeVal);
+    let mask: i32 = this.hashCap - 1;
     let slot: i32 = h & mask;
     while (true) {
-      let existing: i32 = self.hashBuckets[slot];
+      let existing: i32 = this.hashBuckets[slot];
       if (existing < 0) break;
       if (
-        self.kinds[existing] == opInt &&
-        self.data1[existing] == d1 &&
-        self.data2[existing] == d2 &&
-        self.data3[existing] == d3 &&
-        self.f64BitsEq(self.vals[existing], storeVal)
+        this.kinds[existing] == opInt &&
+        this.data1[existing] == d1 &&
+        this.data2[existing] == d2 &&
+        this.data3[existing] == d3 &&
+        this.f64BitsEq(this.vals[existing], storeVal)
       ) {
         return existing;
       }
       slot = (slot + 1) & mask;
     }
 
-    if ((self.length + 1) * 10 >= self.hashCap * 7) {
-      self.rehash(self.hashCap * 2);
-      mask = self.hashCap - 1;
+    if ((this.length + 1) * 10 >= this.hashCap * 7) {
+      this.rehash(this.hashCap * 2);
+      mask = this.hashCap - 1;
       slot = h & mask;
-      while (self.hashBuckets[slot] >= 0) slot = (slot + 1) & mask;
+      while (this.hashBuckets[slot] >= 0) slot = (slot + 1) & mask;
     }
 
-    self.ensureCapacity(1);
-    let idx: i32 = self.length;
-    self.kinds[idx] = opInt;
-    self.data1[idx] = d1;
-    self.data2[idx] = d2;
-    self.data3[idx] = d3;
-    self.vals[idx] = storeVal;
-    self.length = idx + 1;
-    self.hashBuckets[slot] = idx;
+    this.ensureCapacity(1);
+    let idx: i32 = this.length;
+    this.kinds[idx] = opInt;
+    this.data1[idx] = d1;
+    this.data2[idx] = d2;
+    this.data3[idx] = d3;
+    this.vals[idx] = storeVal;
+    this.length = idx + 1;
+    this.hashBuckets[slot] = idx;
     return idx;
   }
 
-  export fn pushConst(self: ptr<AdTape>, val: f64): i32 {
-    return self.pushScalar(TapeOp.Const, 0, 0, 0, val);
+  export pushConst(val: f64): i32 {
+    return this.pushScalar(TapeOp.Const, 0, 0, 0, val);
   }
 
-  export fn pushVar(self: ptr<AdTape>, varIdx: i32): i32 {
-    return self.pushScalar(TapeOp.Var, varIdx, 0, 0, 0.0);
+  export pushVar(varIdx: i32): i32 {
+    return this.pushScalar(TapeOp.Var, varIdx, 0, 0, 0.0);
   }
 
-  export fn pushAdd(self: ptr<AdTape>, a: i32, b: i32): i32 {
-    return self.pushScalar(TapeOp.Add, a, b, 0, 0.0);
+  export pushAdd(a: i32, b: i32): i32 {
+    return this.pushScalar(TapeOp.Add, a, b, 0, 0.0);
   }
 
-  export fn pushSub(self: ptr<AdTape>, a: i32, b: i32): i32 {
-    return self.pushScalar(TapeOp.Sub, a, b, 0, 0.0);
+  export pushSub(a: i32, b: i32): i32 {
+    return this.pushScalar(TapeOp.Sub, a, b, 0, 0.0);
   }
 
-  export fn pushMul(self: ptr<AdTape>, a: i32, b: i32): i32 {
-    return self.pushScalar(TapeOp.Mul, a, b, 0, 0.0);
+  export pushMul(a: i32, b: i32): i32 {
+    return this.pushScalar(TapeOp.Mul, a, b, 0, 0.0);
   }
 
-  export fn pushDiv(self: ptr<AdTape>, a: i32, b: i32): i32 {
-    return self.pushScalar(TapeOp.Div, a, b, 0, 0.0);
+  export pushDiv(a: i32, b: i32): i32 {
+    return this.pushScalar(TapeOp.Div, a, b, 0, 0.0);
   }
 
-  export fn pushPow(self: ptr<AdTape>, a: i32, b: i32): i32 {
-    return self.pushScalar(TapeOp.Pow, a, b, 0, 0.0);
+  export pushPow(a: i32, b: i32): i32 {
+    return this.pushScalar(TapeOp.Pow, a, b, 0, 0.0);
   }
 
-  export fn pushNeg(self: ptr<AdTape>, a: i32): i32 {
-    return self.pushScalar(TapeOp.Neg, a, 0, 0, 0.0);
+  export pushNeg(a: i32): i32 {
+    return this.pushScalar(TapeOp.Neg, a, 0, 0, 0.0);
   }
 
-  export fn pushSin(self: ptr<AdTape>, a: i32): i32 {
-    return self.pushScalar(TapeOp.Sin, a, 0, 0, 0.0);
+  export pushSin(a: i32): i32 {
+    return this.pushScalar(TapeOp.Sin, a, 0, 0, 0.0);
   }
 
-  export fn pushCos(self: ptr<AdTape>, a: i32): i32 {
-    return self.pushScalar(TapeOp.Cos, a, 0, 0, 0.0);
+  export pushCos(a: i32): i32 {
+    return this.pushScalar(TapeOp.Cos, a, 0, 0, 0.0);
   }
 
-  export fn pushTan(self: ptr<AdTape>, a: i32): i32 {
-    return self.pushScalar(TapeOp.Tan, a, 0, 0, 0.0);
+  export pushTan(a: i32): i32 {
+    return this.pushScalar(TapeOp.Tan, a, 0, 0, 0.0);
   }
 
-  export fn pushExp(self: ptr<AdTape>, a: i32): i32 {
-    return self.pushScalar(TapeOp.Exp, a, 0, 0, 0.0);
+  export pushExp(a: i32): i32 {
+    return this.pushScalar(TapeOp.Exp, a, 0, 0, 0.0);
   }
 
-  export fn pushLog(self: ptr<AdTape>, a: i32): i32 {
-    return self.pushScalar(TapeOp.Log, a, 0, 0, 0.0);
+  export pushLog(a: i32): i32 {
+    return this.pushScalar(TapeOp.Log, a, 0, 0, 0.0);
   }
 
-  export fn pushSqrt(self: ptr<AdTape>, a: i32): i32 {
-    return self.pushScalar(TapeOp.Sqrt, a, 0, 0, 0.0);
+  export pushSqrt(a: i32): i32 {
+    return this.pushScalar(TapeOp.Sqrt, a, 0, 0, 0.0);
   }
 
-  export fn pushVecOp(self: ptr<AdTape>, op: TapeOp, size: i32, d1: i32, d3: i32, vecVals: ptr<f64>): i32 {
-    let sz: i32 = size > 0 ? size : 1;
-    self.ensureCapacity(sz);
-    let idx: i32 = self.length;
-    self.kinds[idx] = op as i32;
-    self.data1[idx] = d1;
-    self.data2[idx] = sz;
-    self.data3[idx] = d3;
-    self.vals[idx] = 0.0;
+  export pushVecOp(op: TapeOp, size: i32, d1: i32, d3: i32, vecVals: ptr<f64>): i32 {
+    let sz: i32 = size if size > 0 else 1;
+    this.ensureCapacity(sz);
+    let idx: i32 = this.length;
+    this.kinds[idx] = op as i32;
+    this.data1[idx] = d1;
+    this.data2[idx] = sz;
+    this.data3[idx] = d3;
+    this.vals[idx] = 0.0;
     if (op == TapeOp.VecConst && (vecVals as usize) != 0) {
       for (let k: i32 = 0; k < sz; k += 1) {
-        self.vals[idx + k] = vecVals[k];
+        this.vals[idx + k] = vecVals[k];
       }
     }
     for (let k: i32 = 1; k < sz; k += 1) {
-      self.kinds[idx + k] = TapeOp.Nop as i32;
-      self.data1[idx + k] = 0;
-      self.data2[idx + k] = 0;
-      self.data3[idx + k] = 0;
-      if (op != TapeOp.VecConst) self.vals[idx + k] = 0.0;
+      this.kinds[idx + k] = TapeOp.Nop as i32;
+      this.data1[idx + k] = 0;
+      this.data2[idx + k] = 0;
+      this.data3[idx + k] = 0;
+      if (op != TapeOp.VecConst) this.vals[idx + k] = 0.0;
     }
-    self.length = idx + sz;
+    this.length = idx + sz;
     return idx;
   }
 
-  export fn evalForward(self: ptr<AdTape>, varVals: ptr<f64>, numVars: i32, tBuf: ptr<f64>): f64 {
-    return adTapeEvalForward(self, varVals, numVars, tBuf);
+  export evalForward(varVals: ptr<f64>, numVars: i32, tBuf: ptr<f64>): f64 {
+    return adTapeEvalForward(this, varVals, numVars, tBuf);
   }
 
-  export fn evalReverse(
-    self: ptr<AdTape>,
+  export evalReverse(
     tBuf: ptr<f64>,
     dtBuf: ptr<f64>,
     outputIdx: i32,
     outGrads: ptr<f64>,
     numVars: i32
   ): void {
-    adTapeEvalReverse(self, tBuf, dtBuf, outputIdx, outGrads, numVars);
+    adTapeEvalReverse(this, tBuf, dtBuf, outputIdx, outGrads, numVars);
   }
 
-  export fn evalForwardDirectional(
-    self: ptr<AdTape>,
+  export evalForwardDirectional(
     tBuf: ptr<f64>,
     dotTBuf: ptr<f64>,
     varTangents: ptr<f64>,
     numVars: i32
   ): void {
-    adTapeEvalForwardDirectional(self, tBuf, dotTBuf, varTangents, numVars);
+    adTapeEvalForwardDirectional(this, tBuf, dotTBuf, varTangents, numVars);
   }
 
   // Second-order forward-over-reverse sweep computing exact H(x) * v into `outHvp[0..numVars-1]`.
-  export fn evalReverseDirectional(
-    self: ptr<AdTape>,
+  export evalReverseDirectional(
     tBuf: ptr<f64>,
     dotTBuf: ptr<f64>,
     dtBuf: ptr<f64>,
@@ -301,21 +298,21 @@ export struct AdTape {
     outHvp: ptr<f64>,
     numVars: i32
   ): void {
-    adTapeEvalReverseDirectional(self, tBuf, dotTBuf, dtBuf, dotDtBuf, outputIdx, outHvp, numVars);
+    adTapeEvalReverseDirectional(this, tBuf, dotTBuf, dtBuf, dotDtBuf, outputIdx, outHvp, numVars);
   }
 }
 
 @no_gc
-export fn adTapeEvalForward(tape: ptr<AdTape>, varVals: ptr<f64>, numVars: i32, tBuf: ptr<f64>): f64 {
+export function adTapeEvalForward(tape: ptr<AdTape>, varVals: ptr<f64>, numVars: i32, tBuf: ptr<f64>): f64 {
   let len: i32 = tape.length;
   for (let i: i32 = 0; i < len; i += 1) {
     let op: TapeOp = tape.kinds[i] as TapeOp;
     let a: i32 = tape.data1[i];
     let b: i32 = tape.data2[i];
     let c: i32 = tape.data3[i];
-    match (op) {
+    switch (op) {
       Const => { tBuf[i] = tape.vals[i]; },
-      Var => { tBuf[i] = (a >= 0 && a < numVars) ? varVals[a] : 0.0; },
+      Var => { tBuf[i] = varVals[a] if (a >= 0 && a < numVars) else 0.0; },
       Add => { tBuf[i] = tBuf[a] + tBuf[b]; },
       Sub => { tBuf[i] = tBuf[a] - tBuf[b]; },
       Mul => { tBuf[i] = tBuf[a] * tBuf[b]; },
@@ -331,7 +328,7 @@ export fn adTapeEvalForward(tape: ptr<AdTape>, varVals: ptr<f64>, numVars: i32, 
       VecVar => {
         for (let k: i32 = 0; k < b; k += 1) {
           let vid: i32 = a + k;
-          tBuf[i + k] = (vid >= 0 && vid < numVars) ? varVals[vid] : 0.0;
+          tBuf[i + k] = varVals[vid] if (vid >= 0 && vid < numVars) else 0.0;
         }
       },
       VecConst => {
@@ -354,11 +351,11 @@ export fn adTapeEvalForward(tape: ptr<AdTape>, varVals: ptr<f64>, numVars: i32, 
       _ => {}
     }
   }
-  return len > 0 ? tBuf[len - 1] : 0.0;
+  return tBuf[len - 1] if len > 0 else 0.0;
 }
 
 @no_gc
-export fn adTapeEvalReverse(
+export function adTapeEvalReverse(
   tape: ptr<AdTape>,
   tBuf: ptr<f64>,
   dtBuf: ptr<f64>,
@@ -380,7 +377,7 @@ export fn adTapeEvalReverse(
       let a: i32 = tape.data1[i];
       let b: i32 = tape.data2[i];
       let c: i32 = tape.data3[i];
-      match (op) {
+      switch (op) {
         Var => {
           if (a >= 0 && a < numVars) outGrads[a] = outGrads[a] + dti;
         },
@@ -507,7 +504,7 @@ export fn adTapeEvalReverse(
 }
 
 @no_gc
-export fn adTapeEvalForwardDirectional(
+export function adTapeEvalForwardDirectional(
   tape: ptr<AdTape>,
   tBuf: ptr<f64>,
   dotTBuf: ptr<f64>,
@@ -519,9 +516,9 @@ export fn adTapeEvalForwardDirectional(
     let op: TapeOp = tape.kinds[i] as TapeOp;
     let a: i32 = tape.data1[i];
     let b: i32 = tape.data2[i];
-    match (op) {
+    switch (op) {
       Const => { dotTBuf[i] = 0.0; },
-      Var => { dotTBuf[i] = (a >= 0 && a < numVars) ? varTangents[a] : 0.0; },
+      Var => { dotTBuf[i] = varTangents[a] if (a >= 0 && a < numVars) else 0.0; },
       Add => { dotTBuf[i] = dotTBuf[a] + dotTBuf[b]; },
       Sub => { dotTBuf[i] = dotTBuf[a] - dotTBuf[b]; },
       Mul => { dotTBuf[i] = dotTBuf[a] * tBuf[b] + tBuf[a] * dotTBuf[b]; },
@@ -533,8 +530,8 @@ export fn adTapeEvalForwardDirectional(
         let ta: f64 = tBuf[a];
         let tb: f64 = tBuf[b];
         let ti: f64 = tBuf[i];
-        let termB: f64 = dotTBuf[b] != 0.0 && ta > 0.0 ? dotTBuf[b] * logF64(ta) : 0.0;
-        let termA: f64 = ta != 0.0 ? tb * dotTBuf[a] / ta : 0.0;
+        let termB: f64 = dotTBuf[b] * logF64(ta) if dotTBuf[b] != 0.0 && ta > 0.0 else 0.0;
+        let termA: f64 = tb * dotTBuf[a] / ta if ta != 0.0 else 0.0;
         dotTBuf[i] = ti * (termB + termA);
       },
       Neg => { dotTBuf[i] = -dotTBuf[a]; },
@@ -550,7 +547,7 @@ export fn adTapeEvalForwardDirectional(
 }
 
 @no_gc
-export fn adTapeEvalReverseDirectional(
+export function adTapeEvalReverseDirectional(
   tape: ptr<AdTape>,
   tBuf: ptr<f64>,
   dotTBuf: ptr<f64>,
@@ -577,7 +574,7 @@ export fn adTapeEvalReverseDirectional(
       let op: TapeOp = tape.kinds[i] as TapeOp;
       let a: i32 = tape.data1[i];
       let b: i32 = tape.data2[i];
-      match (op) {
+      switch (op) {
         Var => {
           if (a >= 0 && a < numVars) outHvp[a] = outHvp[a] + ddti;
         },
@@ -686,7 +683,7 @@ export struct HessianColoring {
   colPtr: ptr<i32>;
   rowIdx: ptr<i32>;
 
-  export fn compute(
+  export compute(
     n: i32,
     edgeU: ptr<i32>,
     edgeV: ptr<i32>,
@@ -697,7 +694,7 @@ export struct HessianColoring {
     hc.n = n;
     hc.numColors = 0;
     hc.nnz = 0;
-    hc.colorOf = stdAlloc((n > 0 ? n : 1) * 4) as ptr<i32>;
+    hc.colorOf = stdAlloc((n if n > 0 else 1) * 4) as ptr<i32>;
     hc.colPtr = stdAlloc((n + 1) * 4) as ptr<i32>;
     if (n <= 0) {
       hc.colPtr[0] = 0;
@@ -706,7 +703,7 @@ export struct HessianColoring {
     }
 
     let ownPool: bool = (pool as usize) == 0;
-    let p: ptr<ScratchPool> = ownPool ? scratchPoolNew(4096) : pool;
+    let p: ptr<ScratchPool> = scratchPoolNew(4096) if ownPool else pool;
 
     with (scratchScope(p)) {
       // Count upper-bound entries per vertex (diagonal + symmetric edges)
@@ -774,7 +771,7 @@ export struct HessianColoring {
       }
       hc.colPtr[n] = nnz;
       hc.nnz = nnz;
-      hc.rowIdx = stdAlloc((nnz > 0 ? nnz : 1) * 4) as ptr<i32>;
+      hc.rowIdx = stdAlloc((nnz if nnz > 0 else 1) * 4) as ptr<i32>;
       for (let k: i32 = 0; k < nnz; k += 1) hc.rowIdx[k] = tmpRowIdx[k];
 
       // Order vertices by descending degree (Largest-First heuristic)
@@ -827,23 +824,22 @@ export struct HessianColoring {
     return hc;
   }
 
-  export fn colorCount(self: ptr<HessianColoring>): i32 {
-    return self.numColors;
+  export colorCount(): i32 {
+    return this.numColors;
   }
 
-  export fn getColor(self: ptr<HessianColoring>, v: i32): i32 {
-    if (v < 0 || v >= self.n) return -1;
-    return self.colorOf[v];
+  export getColor(v: i32): i32 {
+    if (v < 0 || v >= this.n) return -1;
+    return this.colorOf[v];
   }
 
   // Decompresses `compressedCols[c * n + i]` into symmetrized CCS `outValues[0..nnz-1]`.
-  export fn decompressIntoCcs(self: ptr<HessianColoring>, compressedCols: ptr<f64>, outValues: ptr<f64>): void {
-    hessianDecompressCcs(self, compressedCols, outValues);
+  export decompressIntoCcs(compressedCols: ptr<f64>, outValues: ptr<f64>): void {
+    hessianDecompressCcs(this, compressedCols, outValues);
   }
 
   // Exact sparse Hessian recovery in `numColors` forward-over-reverse AD sweeps.
-  export fn evalSparseHessianAd(
-    self: ptr<HessianColoring>,
+  export evalSparseHessianAd(
     tape: ptr<AdTape>,
     outputIdx: i32,
     x: ptr<f64>,
@@ -851,21 +847,21 @@ export struct HessianColoring {
     outCcsValues: ptr<f64>,
     pool: ptr<ScratchPool>
   ): i32 {
-    let n: i32 = self.n;
+    let n: i32 = this.n;
     let tapeLen: i32 = tape.length;
     if (n <= 0 || tapeLen <= 0 || outputIdx < 0 || outputIdx >= tapeLen) return 0;
 
     let ownPool: bool = (pool as usize) == 0;
-    let p: ptr<ScratchPool> = ownPool ? scratchPoolNew(8192) : pool;
-    let numColors: i32 = self.numColors;
+    let p: ptr<ScratchPool> = scratchPoolNew(8192) if ownPool else pool;
+    let numColors: i32 = this.numColors;
 
     with (scratchScope(p)) {
       let tBuf: ptr<f64> = p.allocF64(tapeLen);
       let dotTBuf: ptr<f64> = p.allocF64(tapeLen);
       let dtBuf: ptr<f64> = p.allocF64(tapeLen);
       let dotDtBuf: ptr<f64> = p.allocF64(tapeLen);
-      let tangents: ptr<f64> = p.allocF64(numVars > n ? numVars : n);
-      let hvpOut: ptr<f64> = p.allocF64(numVars > n ? numVars : n);
+      let tangents: ptr<f64> = p.allocF64(numVars if numVars > n else n);
+      let hvpOut: ptr<f64> = p.allocF64(numVars if numVars > n else n);
       let compressed: ptr<f64> = p.allocF64(numColors * n);
 
       tape.evalForward(x, numVars, tBuf);
@@ -873,7 +869,7 @@ export struct HessianColoring {
       for (let c: i32 = 0; c < numColors; c += 1) {
         for (let j: i32 = 0; j < numVars; j += 1) tangents[j] = 0.0;
         for (let j: i32 = 0; j < n; j += 1) {
-          if (self.colorOf[j] == c) tangents[j] = 1.0;
+          if (this.colorOf[j] == c) tangents[j] = 1.0;
         }
         tape.evalForwardDirectional(tBuf, dotTBuf, tangents, numVars);
         tape.evalReverseDirectional(tBuf, dotTBuf, dtBuf, dotDtBuf, outputIdx, hvpOut, numVars);
@@ -881,7 +877,7 @@ export struct HessianColoring {
           compressed[c * n + i] = hvpOut[i];
         }
       }
-      self.decompressIntoCcs(compressed, outCcsValues);
+      this.decompressIntoCcs(compressed, outCcsValues);
     }
 
     if (ownPool) p.dispose();
@@ -889,8 +885,7 @@ export struct HessianColoring {
   }
 
   // Central-difference compressed sparse Hessian recovery in `2 * numColors` gradient evaluations.
-  export fn evalSparseHessianFd(
-    self: ptr<HessianColoring>,
+  export evalSparseHessianFd(
     tape: ptr<AdTape>,
     outputIdx: i32,
     x: ptr<f64>,
@@ -899,32 +894,32 @@ export struct HessianColoring {
     outCcsValues: ptr<f64>,
     pool: ptr<ScratchPool>
   ): i32 {
-    let n: i32 = self.n;
+    let n: i32 = this.n;
     let tapeLen: i32 = tape.length;
     if (n <= 0 || tapeLen <= 0 || outputIdx < 0 || outputIdx >= tapeLen) return 0;
 
     let ownPool: bool = (pool as usize) == 0;
-    let p: ptr<ScratchPool> = ownPool ? scratchPoolNew(8192) : pool;
-    let numColors: i32 = self.numColors;
+    let p: ptr<ScratchPool> = scratchPoolNew(8192) if ownPool else pool;
+    let numColors: i32 = this.numColors;
     let inv2Eps: f64 = 0.5 / eps;
 
     with (scratchScope(p)) {
       let tBuf: ptr<f64> = p.allocF64(tapeLen);
       let dtBuf: ptr<f64> = p.allocF64(tapeLen);
-      let xPert: ptr<f64> = p.allocF64(numVars > n ? numVars : n);
-      let gPlus: ptr<f64> = p.allocF64(numVars > n ? numVars : n);
-      let gMinus: ptr<f64> = p.allocF64(numVars > n ? numVars : n);
+      let xPert: ptr<f64> = p.allocF64(numVars if numVars > n else n);
+      let gPlus: ptr<f64> = p.allocF64(numVars if numVars > n else n);
+      let gMinus: ptr<f64> = p.allocF64(numVars if numVars > n else n);
       let compressed: ptr<f64> = p.allocF64(numColors * n);
 
       for (let c: i32 = 0; c < numColors; c += 1) {
         for (let j: i32 = 0; j < numVars; j += 1) {
-          xPert[j] = (j < n && self.colorOf[j] == c) ? (x[j] + eps) : x[j];
+          xPert[j] = (x[j] + eps) if (j < n && this.colorOf[j] == c) else x[j];
         }
         tape.evalForward(xPert, numVars, tBuf);
         tape.evalReverse(tBuf, dtBuf, outputIdx, gPlus, numVars);
 
         for (let j: i32 = 0; j < numVars; j += 1) {
-          xPert[j] = (j < n && self.colorOf[j] == c) ? (x[j] - eps) : x[j];
+          xPert[j] = (x[j] - eps) if (j < n && this.colorOf[j] == c) else x[j];
         }
         tape.evalForward(xPert, numVars, tBuf);
         tape.evalReverse(tBuf, dtBuf, outputIdx, gMinus, numVars);
@@ -933,7 +928,7 @@ export struct HessianColoring {
           compressed[c * n + i] = (gPlus[i] - gMinus[i]) * inv2Eps;
         }
       }
-      self.decompressIntoCcs(compressed, outCcsValues);
+      this.decompressIntoCcs(compressed, outCcsValues);
     }
 
     if (ownPool) p.dispose();
@@ -942,7 +937,7 @@ export struct HessianColoring {
 }
 
 @no_gc
-export fn hessianDecompressCcs(hc: ptr<HessianColoring>, compressedCols: ptr<f64>, outValues: ptr<f64>): void {
+export function hessianDecompressCcs(hc: ptr<HessianColoring>, compressedCols: ptr<f64>, outValues: ptr<f64>): void {
   let n: i32 = hc.n;
   for (let j: i32 = 0; j < n; j += 1) {
     let cj: i32 = hc.colorOf[j];

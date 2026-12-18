@@ -31,9 +31,9 @@ export async function runMicrokernelSuite({ pkgDir, run, runWasm, shouldRun }) {
     if (distMtime < latestSrcMtime) {
       const tmpAbs = path.join(pkgDir, tmpRel);
       tmpFiles.push(tmpAbs);
-      const bootCompiler = fs.existsSync(path.join(pkgDir, "dist/bootstrap.wasm"))
-        ? "dist/bootstrap.wasm"
-        : "dist/msx.wasm";
+      const bootCompiler = fs.existsSync(path.join(pkgDir, "dist/msx.wasm"))
+        ? "dist/msx.wasm"
+        : "dist/bootstrap.wasm";
       run("node", [runWasm, bootCompiler, srcRels[0], "-o", tmpRel]);
       return tmpRel;
     }
@@ -156,26 +156,26 @@ export async function runMicrokernelSuite({ pkgDir, run, runWasm, shouldRun }) {
       // B) Link ArchHal backends + microkernel-arch-smoke.ms (strip standalone main() into tmp library)
       const smokeSrc = fs
         .readFileSync(path.join(pkgDir, "tests/microkernel-arch-smoke.ms"), "utf8")
-        .replace("export fn main(): i32 {", "export fn smokeStandaloneMain(): i32 {");
+        .replace("export function main(): i32 {", "export function smokeStandaloneMain(): i32 {");
       fs.writeFileSync(smokeLib.abs, smokeSrc);
 
       fs.writeFileSync(
         wsimWrapper.abs,
         [
           'import { stdAlloc, stdArenaInit } from "../std/alloc/arena";',
-          'import { alignUpPage } from "../std/sys/core/types";',
-          'import { ArchHal } from "../std/sys/arch/hal";',
-          'import { WasmSimHalState, provideWasmSimHal } from "../std/sys/arch/wasm_sim";',
+          'import { alignUpPage } from "../std/platform/sys/core/types";',
+          'import { ArchHal } from "../std/platform/sys/arch/hal";',
+          'import { WasmSimHalState, provideWasmSimHal } from "../std/platform/sys/arch/wasm_sim";',
           'import { smokeMicrokernelWithHal } from "./tmp_smoke_lib_231";',
           "",
-          "export fn main(): i32 {",
+          "export function main(): i32 {",
           "  stdArenaInit(64);",
           "  let hal: ArchHal = provideWasmSimHal();",
           "  let halPtr: usize = hal as usize;",
           "  let ramBase: usize = alignUpPage(stdAlloc(131072 + 4096));",
           "  let rc: i32 = smokeMicrokernelWithHal(halPtr, ramBase, 131072 as usize);",
           "  if (rc != 0) return rc;",
-          "  let st: WasmSimHalState = changetype<WasmSimHalState>(hal.statePtr);",
+          "  let st: WasmSimHalState = (hal.statePtr as WasmSimHalState);",
           "  if (st.consoleTotalBytes < 26) return 99;",
           "  return 0;",
           "}",
@@ -190,13 +190,13 @@ export async function runMicrokernelSuite({ pkgDir, run, runWasm, shouldRun }) {
         x64Wrapper.abs,
         [
           'import { stdAlloc, stdArenaInit } from "../std/alloc/arena";',
-          'import { alignUpPage, memZero } from "../std/sys/core/types";',
-          'import { ArchHal } from "../std/sys/arch/hal";',
-          'import { X86HalState, x86HalInitAt } from "../std/sys/arch/x86_64";',
-          'import { serialInit, serialWrite } from "../std/sys/rtos/x86_mmio";',
+          'import { alignUpPage, memZero } from "../std/platform/sys/core/types";',
+          'import { ArchHal } from "../std/platform/sys/arch/hal";',
+          'import { X86HalState, x86HalInitAt } from "../std/platform/sys/arch/x86_64";',
+          'import { serialInit, serialWrite } from "../std/platform/sys/rtos/x86_mmio";',
           'import { smokeMicrokernelWithHal } from "./tmp_smoke_lib_231";',
           "",
-          "export fn main(): i32 {",
+          "export function main(): i32 {",
           "  serialInit();",
           "  stdArenaInit(64);",
           "  let halPtr: usize = stdAlloc(sizeof(ArchHal));",
@@ -206,7 +206,7 @@ export async function runMicrokernelSuite({ pkgDir, run, runWasm, shouldRun }) {
           "  memZero(stateBuf, sizeof(X86HalState));",
           "  x86HalInitAt(halPtr, stateBuf, ptPool, 64, 0 as usize);",
           "  // Keep IF masked because kernel64 boots with cli and no 64-bit IDT loaded",
-          "  changetype<X86HalState>(stateBuf).irqEnabled = 0;",
+          "  (stateBuf as X86HalState).irqEnabled = 0;",
           "  let ramBase: usize = alignUpPage(stdAlloc(131072 + 4096));",
           "  let rc: i32 = smokeMicrokernelWithHal(halPtr, ramBase, 131072 as usize);",
           "  if (rc != 0) {",
@@ -229,12 +229,12 @@ export async function runMicrokernelSuite({ pkgDir, run, runWasm, shouldRun }) {
         a64Wrapper.abs,
         [
           'import { stdAlloc, stdArenaInit } from "../std/alloc/arena";',
-          'import { alignUpPage, memZero } from "../std/sys/core/types";',
-          'import { ArchHal, halConsoleWrite } from "../std/sys/arch/hal";',
-          'import { Arm64HalState, arm64HalInitAt, arm64HalSetUartBase } from "../std/sys/arch/aarch64";',
+          'import { alignUpPage, memZero } from "../std/platform/sys/core/types";',
+          'import { ArchHal, halConsoleWrite } from "../std/platform/sys/arch/hal";',
+          'import { Arm64HalState, arm64HalInitAt, arm64HalSetUartBase } from "../std/platform/sys/arch/aarch64";',
           'import { smokeMicrokernelWithHal } from "./tmp_smoke_lib_231";',
           "",
-          "export fn main(): i32 {",
+          "export function main(): i32 {",
           "  stdArenaInit(16);",
           "  let halPtr: usize = stdAlloc(sizeof(ArchHal));",
           "  let stateBuf: usize = stdAlloc(sizeof(Arm64HalState));",
@@ -267,12 +267,12 @@ export async function runMicrokernelSuite({ pkgDir, run, runWasm, shouldRun }) {
         rv32Wrapper.abs,
         [
           'import { stdAlloc, stdArenaInit } from "../std/alloc/arena";',
-          'import { alignUpPage, memZero } from "../std/sys/core/types";',
-          'import { ArchHal, halConsoleWrite } from "../std/sys/arch/hal";',
-          'import { RV32_UART_DEFAULT, Rv32HalState, rv32HalInitAt } from "../std/sys/arch/riscv32";',
+          'import { alignUpPage, memZero } from "../std/platform/sys/core/types";',
+          'import { ArchHal, halConsoleWrite } from "../std/platform/sys/arch/hal";',
+          'import { RV32_UART_DEFAULT, Rv32HalState, rv32HalInitAt } from "../std/platform/sys/arch/riscv32";',
           'import { smokeMicrokernelWithHal } from "./tmp_smoke_lib_231";',
           "",
-          "export fn main(): i32 {",
+          "export function main(): i32 {",
           "  // Keep initial arena = 8 pages (512KB) so heap stays below SP=0x80100000 in elf32.ms",
           "  stdArenaInit(8);",
           "  let halPtr: usize = stdAlloc(sizeof(ArchHal));",
@@ -417,19 +417,13 @@ export async function runMicrokernelSuite({ pkgDir, run, runWasm, shouldRun }) {
     try {
       let wasmCompilerRel = "dist/arch_wasm.wasm";
       if (fs.statSync(path.join(pkgDir, wasmCompilerRel)).mtimeMs < msxMtime) {
-        const bootCompiler = fs.existsSync(path.join(pkgDir, "dist/bootstrap.wasm"))
-          ? "dist/bootstrap.wasm"
-          : "dist/msx.wasm";
-        run("node", [runWasm, bootCompiler, "backends/wasm/wasm.ms", "-o", tmpArchWasmRel]);
+        run("node", [runWasm, "dist/msx.wasm", "backends/wasm/wasm.ms", "-o", tmpArchWasmRel]);
         wasmCompilerRel = tmpArchWasmRel;
       }
 
       let x64CompilerRel = "dist/arch_x86_64.wasm";
       if (fs.statSync(path.join(pkgDir, x64CompilerRel)).mtimeMs < msxMtime) {
-        const bootCompiler = fs.existsSync(path.join(pkgDir, "dist/bootstrap.wasm"))
-          ? "dist/bootstrap.wasm"
-          : "dist/msx.wasm";
-        run("node", [runWasm, bootCompiler, "backends/x86_64/elf64.ms", "-o", tmpArchX64Rel]);
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/elf64.ms", "-o", tmpArchX64Rel]);
         x64CompilerRel = tmpArchX64Rel;
       }
 

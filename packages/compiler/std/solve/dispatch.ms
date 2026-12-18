@@ -3,16 +3,16 @@
 // Ported from packages/solve/src/{problems.ts,algorithms.ts,solve.ts}.
 
 import { stdAlloc, stdArenaMark, stdArenaReset } from "../alloc/arena";
-import { octClose } from "../formal/octagon";
-import { satModelVal, satSolve } from "../formal/sat";
+import { octClose } from "../verify/octagon";
+import { satModelVal, satSolve } from "../verify/sat";
 import { fabs } from "../math/elementary";
 import { newtonSolve2x2, newtonStepDense } from "../math/newton";
 import { simplexNew, simplexSetConstraint, simplexSetObjective, simplexSolve } from "../math/simplex";
-import { bdfNew, bdfStep } from "../sci/bdf";
-import { qpSolveBoxF64 } from "../sci/nlp";
-import { Rk45Stepper, rk45Advance } from "../sci/ode";
+import { bdfNew, bdfStep } from "../numeric/ode/bdf";
+import { qpSolveBoxF64 } from "../numeric/nlp";
+import { Rk45Stepper, rk45Advance } from "../numeric/ode/ode";
 import { CertStatus, ProofCertificate } from "./cert";
-import { Interval } from "./interval";
+import { Interval } from "../math/interval";
 
 export enum ProblemKind {
   LP = 0,
@@ -45,8 +45,8 @@ export enum SolveReturnCode {
   Failure = 6
 }
 
-export fn defaultAlgoForProblem(kind: ProblemKind): SolverAlgo {
-  match (kind) {
+export function defaultAlgoForProblem(kind: ProblemKind): SolverAlgo {
+  switch (kind) {
     LP => { return SolverAlgo.Simplex; },
     QP => { return SolverAlgo.Newton; },
     NLP => { return SolverAlgo.Newton; },
@@ -86,7 +86,7 @@ export struct SolveRequest {
   param1: f64;
   cert: ptr<ProofCertificate>;
 
-  export fn empty(kind: ProblemKind, algo: SolverAlgo): SolveRequest {
+  export empty(kind: ProblemKind, algo: SolverAlgo): SolveRequest {
     let zeroF64: ptr<f64> = 0 as ptr<f64>;
     let zeroI32: ptr<i32> = 0 as ptr<i32>;
     let zeroCert: ptr<ProofCertificate> = 0 as ptr<ProofCertificate>;
@@ -119,7 +119,7 @@ export struct SolveRequest {
     };
   }
 
-  export fn lp(lpHandle: usize, outX: ptr<f64>, outOpt: ptr<f64>): SolveRequest {
+  export lp(lpHandle: usize, outX: ptr<f64>, outOpt: ptr<f64>): SolveRequest {
     let r: SolveRequest = SolveRequest.empty(ProblemKind.LP, SolverAlgo.Simplex);
     r.handle = lpHandle;
     r.outX = outX;
@@ -127,7 +127,7 @@ export struct SolveRequest {
     return r;
   }
 
-  export fn lpDense(
+  export lpDense(
     m: i32,
     n: i32,
     aMat: ptr<f64>,
@@ -147,7 +147,7 @@ export struct SolveRequest {
     return r;
   }
 
-  export fn qp(
+  export qp(
     n: i32,
     hMat: ptr<f64>,
     cVec: ptr<f64>,
@@ -170,7 +170,7 @@ export struct SolveRequest {
     return r;
   }
 
-  export fn sat(satHandle: usize, numVars: i32, outModel: ptr<i32>): SolveRequest {
+  export sat(satHandle: usize, numVars: i32, outModel: ptr<i32>): SolveRequest {
     let r: SolveRequest = SolveRequest.empty(ProblemKind.SAT, SolverAlgo.DPLL);
     r.handle = satHandle;
     r.n = numVars;
@@ -178,19 +178,19 @@ export struct SolveRequest {
     return r;
   }
 
-  export fn octagon(octHandle: usize): SolveRequest {
+  export octagon(octHandle: usize): SolveRequest {
     let r: SolveRequest = SolveRequest.empty(ProblemKind.Octagon, SolverAlgo.OctagonClosure);
     r.handle = octHandle;
     return r;
   }
 
-  export fn odeRk45(stepperPtr: usize): SolveRequest {
+  export odeRk45(stepperPtr: usize): SolveRequest {
     let r: SolveRequest = SolveRequest.empty(ProblemKind.ODE, SolverAlgo.RK45);
     r.handle = stepperPtr;
     return r;
   }
 
-  export fn daeBdf(bdfHandle: usize, dt: f64, maxOrder: i32, f0: ptr<f64>, jMat: ptr<f64>, yOut: ptr<f64>): SolveRequest {
+  export daeBdf(bdfHandle: usize, dt: f64, maxOrder: i32, f0: ptr<f64>, jMat: ptr<f64>, yOut: ptr<f64>): SolveRequest {
     let r: SolveRequest = SolveRequest.empty(ProblemKind.DAE, SolverAlgo.BDF);
     r.handle = bdfHandle;
     r.dt = dt;
@@ -201,7 +201,7 @@ export struct SolveRequest {
     return r;
   }
 
-  export fn newtonDense(n: i32, xVec: ptr<f64>, fVec: ptr<f64>, jacMat: ptr<f64>, tol: f64): SolveRequest {
+  export newtonDense(n: i32, xVec: ptr<f64>, fVec: ptr<f64>, jacMat: ptr<f64>, tol: f64): SolveRequest {
     let r: SolveRequest = SolveRequest.empty(ProblemKind.RootFinding, SolverAlgo.Newton);
     r.n = n;
     r.xVec = xVec;
@@ -212,7 +212,7 @@ export struct SolveRequest {
     return r;
   }
 
-  export fn intervalNewton(box: Interval, fMid: f64, dfLo: f64, dfHi: f64, tol: f64): SolveRequest {
+  export intervalNewton(box: Interval, fMid: f64, dfLo: f64, dfHi: f64, tol: f64): SolveRequest {
     let r: SolveRequest = SolveRequest.empty(ProblemKind.RootFinding, SolverAlgo.IntervalNewton);
     r.ivBox = box;
     r.param0 = fMid;
@@ -236,7 +236,7 @@ export struct SolveOutcome {
   certStatus: CertStatus;
 }
 
-fn makeOutcome(kind: ProblemKind, algo: SolverAlgo): SolveOutcome {
+function makeOutcome(kind: ProblemKind, algo: SolverAlgo): SolveOutcome {
   return SolveOutcome {
     kind: kind,
     algo: algo,
@@ -251,7 +251,7 @@ fn makeOutcome(kind: ProblemKind, algo: SolverAlgo): SolveOutcome {
   };
 }
 
-fn dispatchLP(req: SolveRequest): SolveOutcome {
+function dispatchLP(req: SolveRequest): SolveOutcome {
   let out: SolveOutcome = makeOutcome(req.kind, req.algo);
   let lpHandle: usize = req.handle;
   let rc: i32 = -1;
@@ -300,13 +300,13 @@ fn dispatchLP(req: SolveRequest): SolveOutcome {
   return out;
 }
 
-fn dispatchQP(req: SolveRequest): SolveOutcome {
+function dispatchQP(req: SolveRequest): SolveOutcome {
   let out: SolveOutcome = makeOutcome(req.kind, req.algo);
   if (req.n <= 0 || (req.aMat as usize) == 0 || (req.cVec as usize) == 0 || (req.xVec as usize) == 0) {
     return out;
   }
-  let maxIt: i32 = req.maxIter > 0 ? req.maxIter : 200;
-  let tol: f64 = req.tol > 0.0 ? req.tol : 1.0e-8;
+  let maxIt: i32 = req.maxIter if req.maxIter > 0 else 200;
+  let tol: f64 = req.tol if req.tol > 0.0 else 1.0e-8;
   let iters: i32 = 0;
   if ((req.work as usize) != 0) {
     iters = qpSolveBoxF64(req.n, req.aMat, req.cVec, req.lb, req.ub, req.xVec, req.work, maxIt, tol);
@@ -322,11 +322,11 @@ fn dispatchQP(req: SolveRequest): SolveOutcome {
   out.iters = iters;
   out.converged = iters < maxIt;
   out.consistent = true;
-  out.retcode = out.converged ? SolveReturnCode.Success : SolveReturnCode.MaxIters;
+  out.retcode = SolveReturnCode.Success if out.converged else SolveReturnCode.MaxIters;
   return out;
 }
 
-fn dispatchNewtonOrRoot(req: SolveRequest): SolveOutcome {
+function dispatchNewtonOrRoot(req: SolveRequest): SolveOutcome {
   let out: SolveOutcome = makeOutcome(req.kind, req.algo);
   if (req.algo == SolverAlgo.IntervalNewton) {
     if (req.ivBox.isEmpty()) {
@@ -351,7 +351,7 @@ fn dispatchNewtonOrRoot(req: SolveRequest): SolveOutcome {
       out.consistent = false;
       return out;
     }
-    let tol: f64 = req.tol > 0.0 ? req.tol : 1.0e-12;
+    let tol: f64 = req.tol if req.tol > 0.0 else 1.0e-12;
     out.scalar = contracted.mid();
     out.converged = contracted.width() <= tol;
     out.consistent = true;
@@ -375,7 +375,7 @@ fn dispatchNewtonOrRoot(req: SolveRequest): SolveOutcome {
       for (let i: i32 = 0; i < req.n; i += 1) req.outX[i] = req.xVec[i];
     }
     if ((req.outScalar as usize) != 0) req.outScalar[0] = step;
-    let tol: f64 = req.tol > 0.0 ? req.tol : 1.0e-9;
+    let tol: f64 = req.tol if req.tol > 0.0 else 1.0e-9;
     out.iters = 1;
     out.scalar = step;
     out.converged = step <= tol;
@@ -394,10 +394,10 @@ fn dispatchNewtonOrRoot(req: SolveRequest): SolveOutcome {
   }
 
   if (req.n == 2 && (req.outX as usize) != 0) {
-    let maxIt: i32 = req.maxIter > 0 ? req.maxIter : 50;
-    let tol: f64 = req.tol > 0.0 ? req.tol : 1.0e-9;
-    let x0: f64 = (req.xVec as usize) != 0 ? req.xVec[0] : 1.0;
-    let y0: f64 = (req.xVec as usize) != 0 ? req.xVec[1] : 0.0;
+    let maxIt: i32 = req.maxIter if req.maxIter > 0 else 50;
+    let tol: f64 = req.tol if req.tol > 0.0 else 1.0e-9;
+    let x0: f64 = req.xVec[0] if (req.xVec as usize) != 0 else 1.0;
+    let y0: f64 = req.xVec[1] if (req.xVec as usize) != 0 else 0.0;
     let mark: usize = stdArenaMark();
     let iters: i32 = newtonSolve2x2(x0, y0, req.param0, req.param1, req.outX, maxIt, tol);
     stdArenaReset(mark);
@@ -415,7 +415,7 @@ fn dispatchNewtonOrRoot(req: SolveRequest): SolveOutcome {
   return out;
 }
 
-fn dispatchSAT(req: SolveRequest): SolveOutcome {
+function dispatchSAT(req: SolveRequest): SolveOutcome {
   let out: SolveOutcome = makeOutcome(req.kind, req.algo);
   if (req.handle == 0) return out;
   let mark: usize = stdArenaMark();
@@ -442,25 +442,25 @@ fn dispatchSAT(req: SolveRequest): SolveOutcome {
   return out;
 }
 
-fn dispatchOctagon(req: SolveRequest): SolveOutcome {
+function dispatchOctagon(req: SolveRequest): SolveOutcome {
   let out: SolveOutcome = makeOutcome(req.kind, req.algo);
   if (req.handle == 0) return out;
   let ok: bool = octClose(req.handle);
   out.iters = 1;
   out.converged = true;
   out.consistent = ok;
-  out.scalar = ok ? 1.0 : 0.0;
-  out.retcode = ok ? SolveReturnCode.Success : SolveReturnCode.Infeasible;
+  out.scalar = 1.0 if ok else 0.0;
+  out.retcode = SolveReturnCode.Success if ok else SolveReturnCode.Infeasible;
   return out;
 }
 
-fn dispatchODE(req: SolveRequest): SolveOutcome {
+function dispatchODE(req: SolveRequest): SolveOutcome {
   let out: SolveOutcome = makeOutcome(req.kind, req.algo);
   if (req.algo == SolverAlgo.BDF) {
     return dispatchDAE(req);
   }
   if (req.handle == 0) return out;
-  let st: Rk45Stepper = changetype<Rk45Stepper>(req.handle);
+  let st: Rk45Stepper = (req.handle as Rk45Stepper);
   let more: bool = rk45Advance(st);
   out.iters = st.stage;
   out.scalar = st.lastErr;
@@ -474,17 +474,17 @@ fn dispatchODE(req: SolveRequest): SolveOutcome {
   return out;
 }
 
-fn dispatchDAE(req: SolveRequest): SolveOutcome {
+function dispatchDAE(req: SolveRequest): SolveOutcome {
   let out: SolveOutcome = makeOutcome(req.kind, req.algo);
   if ((req.bVec as usize) == 0 || (req.aMat as usize) == 0) return out;
-  let maxOrd: i32 = req.maxOrder > 0 ? req.maxOrder : 5;
+  let maxOrd: i32 = req.maxOrder if req.maxOrder > 0 else 5;
   let ok: bool = false;
   if (req.handle != 0) {
-    let yOut: ptr<f64> = (req.outX as usize) != 0 ? req.outX : req.xVec;
+    let yOut: ptr<f64> = req.outX if (req.outX as usize) != 0 else req.xVec;
     if ((yOut as usize) == 0) return out;
     ok = bdfStep(req.handle, req.dt, maxOrd, req.bVec, req.aMat, yOut);
   } else if (req.n > 0 && (req.xVec as usize) != 0) {
-    let yOut: ptr<f64> = (req.outX as usize) != 0 ? req.outX : req.xVec;
+    let yOut: ptr<f64> = req.outX if (req.outX as usize) != 0 else req.xVec;
     let mark: usize = stdArenaMark();
     let bp: usize = bdfNew(req.n, req.xVec);
     ok = bdfStep(bp, req.dt, maxOrd, req.bVec, req.aMat, yOut);
@@ -495,13 +495,13 @@ fn dispatchDAE(req: SolveRequest): SolveOutcome {
   out.iters = 1;
   out.converged = ok;
   out.consistent = ok;
-  out.retcode = ok ? SolveReturnCode.Success : SolveReturnCode.Singular;
+  out.retcode = SolveReturnCode.Success if ok else SolveReturnCode.Singular;
   return out;
 }
 
 // Unified single-verb solver entry point routing to std/ solvers.
-export fn solveDispatch(req: SolveRequest): SolveOutcome {
-  match (req.kind) {
+export function solveDispatch(req: SolveRequest): SolveOutcome {
+  switch (req.kind) {
     LP => { return dispatchLP(req); },
     QP => { return dispatchQP(req); },
     NLP => { return dispatchNewtonOrRoot(req); },

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Portable Zero-Cost Allocator Interface: Bump (Arena), Fixed Stack Buffer, and O(1) Freelist Pool.
+import { ByteAllocator } from "../core/traits";
 import { stdAlloc } from "../alloc/arena";
 
 export const ALLOC_BUMP: i32 = 1;
@@ -44,7 +45,8 @@ function initPoolFreelist(a: Allocator): void {
   let sz: i32 = a.elemSize;
   for (let i: i32 = 0; i < a.cap; i++) {
     let slot: usize = a.base + ((i * sz) as usize);
-    let nextSlot: usize = i + 1 < a.cap ? a.base + (((i + 1) * sz) as usize) : 0;
+    let nextSlot: usize = 0;
+    if (i + 1 < a.cap) nextSlot = a.base + (((i + 1) * sz) as usize);
     store<usize>(slot, nextSlot);
   }
   a.freeHead = a.base;
@@ -54,91 +56,95 @@ function initPoolFreelist(a: Allocator): void {
 @unsafe
 function initMtPoolFreelist(aPtr: usize, base: usize, sz: i32, cap: i32): void {
   if (base == 0 || cap <= 0 || sz < 8) {
-    atomicStore<i64>(aPtr + OFF_FREE_HEAD, 0 as i64, ATOMIC_RELEASE);
+    atomicStore<i64>(aPtr + OFF_FREE_HEAD, (0 as i64), ATOMIC_RELEASE);
     atomicStore<i32>(aPtr + OFF_OFFSET, 0, ATOMIC_RELEASE);
     return;
   }
   for (let i: i32 = 0; i < cap; i++) {
     let slot: usize = base + ((i * sz) as usize);
-    let nextIdx1: i32 = i + 1 < cap ? i + 2 : 0;
+    let nextIdx1: i32 = 0;
+    if (i + 1 < cap) nextIdx1 = i + 2;
     atomicStore<i32>(slot, nextIdx1, ATOMIC_RELAXED);
   }
-  let prevTag: i32 = (atomicLoad<i64>(aPtr + OFF_FREE_HEAD, ATOMIC_RELAXED) >> (32 as i64)) as i32;
+  let prevTag: i32 = (atomicLoad<i64>(aPtr + OFF_FREE_HEAD, ATOMIC_RELAXED) >> ((32 as i64))) as i32;
   let nextTag: i32 = (prevTag + 1) & 2147483647;
-  let initHead: i64 = ((nextTag as i64) << (32 as i64)) | (1 as i64);
+  let initHead: i64 = ((nextTag as i64) << ((32 as i64))) | ((1 as i64));
   atomicStore<i64>(aPtr + OFF_FREE_HEAD, initHead, ATOMIC_RELEASE);
   atomicStore<i32>(aPtr + OFF_OFFSET, 0, ATOMIC_RELEASE);
 }
 
-export function allocBumpNew(): usize {
-  let aPtr: usize = stdAlloc(sizeof(Allocator));
-  let a: Allocator = changetype<Allocator>(aPtr);
+export function allocBumpNew(): Allocator {
+  let a: Allocator = stdAlloc(sizeof(Allocator)) as Allocator;
   a.kind = ALLOC_BUMP;
   a.base = 0;
   a.offset = 0;
   a.cap = 0;
   a.elemSize = 0;
   a.freeHead = 0;
-  return aPtr;
+  return a;
 }
 
-export function allocStackNew(bufPtr: usize, cap: i32): usize {
-  let aPtr: usize = stdAlloc(sizeof(Allocator));
-  let a: Allocator = changetype<Allocator>(aPtr);
+export function allocStackNew(bufPtr: usize, cap: i32): Allocator {
+  let a: Allocator = stdAlloc(sizeof(Allocator)) as Allocator;
   a.kind = ALLOC_STACK;
   a.base = bufPtr;
   a.offset = 0;
-  a.cap = bufPtr != 0 && cap > 0 ? cap : 0;
+  a.cap = 0;
+  if (bufPtr != 0 && cap > 0) a.cap = cap;
   a.elemSize = 0;
   a.freeHead = 0;
-  return aPtr;
+  return a;
 }
 
-export function allocPoolNew(bufPtr: usize, elemSize: i32, count: i32): usize {
-  let aPtr: usize = stdAlloc(sizeof(Allocator));
-  let a: Allocator = changetype<Allocator>(aPtr);
-  let sz: i32 = elemSize < 4 ? 4 : ((elemSize + 3) & ~3);
+export function allocPoolNew(bufPtr: usize, elemSize: i32, count: i32): Allocator {
+  let a: Allocator = stdAlloc(sizeof(Allocator)) as Allocator;
+  let sz: i32 = (elemSize + 3) & ~3;
+  if (elemSize < 4) sz = 4;
   a.kind = ALLOC_POOL;
   a.base = bufPtr;
   a.offset = 0;
-  a.cap = bufPtr != 0 && count > 0 && elemSize > 0 ? count : 0;
+  a.cap = 0;
+  if (bufPtr != 0 && count > 0 && elemSize > 0) a.cap = count;
   a.elemSize = sz;
   a.freeHead = 0;
   initPoolFreelist(a);
-  return aPtr;
+  return a;
 }
 
 @unsafe
-export function allocAtomicBumpNew(bufPtr: usize, cap: i32): usize {
+export function allocAtomicBumpNew(bufPtr: usize, cap: i32): Allocator {
   let aPtr: usize = stdAlloc(sizeof(Allocator));
-  let a: Allocator = changetype<Allocator>(aPtr);
+  let a: Allocator = aPtr as Allocator;
   a.kind = ALLOC_ATOMIC_BUMP;
   a.offset = 0;
-  a.cap = bufPtr != 0 && cap > 0 ? cap : 0;
+  a.cap = 0;
+  if (bufPtr != 0 && cap > 0) a.cap = cap;
   a.elemSize = 0;
   atomicStore<usize>(aPtr + OFF_BASE, bufPtr, ATOMIC_RELAXED);
-  atomicStore<usize>(aPtr + OFF_FREE_HEAD, 0 as usize, ATOMIC_RELEASE);
-  return aPtr;
+  atomicStore<usize>(aPtr + OFF_FREE_HEAD, (0 as usize), ATOMIC_RELEASE);
+  return a;
 }
 
-export function allocMtPoolNew(bufPtr: usize, elemSize: i32, count: i32): usize {
+export function allocMtPoolNew(bufPtr: usize, elemSize: i32, count: i32): Allocator {
   let aPtr: usize = stdAlloc(sizeof(Allocator));
-  let a: Allocator = changetype<Allocator>(aPtr);
-  let sz: i32 = elemSize < 8 ? 8 : ((elemSize + 7) & ~7);
-  let c: i32 = bufPtr != 0 && count > 0 && elemSize > 0 ? count : 0;
+  let a: Allocator = aPtr as Allocator;
+  let sz: i32 = (elemSize + 7) & ~7;
+  if (elemSize < 8) sz = 8;
+  let c: i32 = 0;
+  if (bufPtr != 0 && count > 0 && elemSize > 0) c = count;
   a.kind = ALLOC_MT_POOL;
   a.offset = 0;
   a.cap = c;
   a.elemSize = sz;
   atomicStore<usize>(aPtr + OFF_BASE, bufPtr, ATOMIC_RELAXED);
   initMtPoolFreelist(aPtr, bufPtr, sz, c);
-  return aPtr;
+  return a;
 }
 
 @unsafe
-export function allocBytes(aPtr: usize, bytes: i32): usize {
+export function allocBytes(a: Allocator, bytes: i32): usize {
+  let aPtr: usize = a as usize;
   if (aPtr == 0 || bytes <= 0) return 0;
-  let a: Allocator = changetype<Allocator>(aPtr);
   if (a.kind == ALLOC_BUMP) {
     let p: usize = stdAlloc(bytes);
     a.offset += bytes;
@@ -187,7 +193,7 @@ export function allocBytes(aPtr: usize, bytes: i32): usize {
     let sz: i32 = a.elemSize;
     let cap: i32 = a.cap;
     if (base == 0 || cap <= 0 || sz < 8) return 0;
-    let mask32: i64 = ((1 as i64) << (32 as i64)) - (1 as i64);
+    let mask32: i64 = (((1 as i64)) << ((32 as i64))) - ((1 as i64));
     while (true) {
       let head: i64 = atomicLoad<i64>(aPtr + OFF_FREE_HEAD, ATOMIC_ACQUIRE);
       let idx1: i32 = (head & mask32) as i32;
@@ -195,8 +201,8 @@ export function allocBytes(aPtr: usize, bytes: i32): usize {
       let slot: usize = base + (((idx1 - 1) * sz) as usize);
       let nextIdx1: i32 = atomicLoad<i32>(slot, ATOMIC_RELAXED);
       if (nextIdx1 < 0 || nextIdx1 > cap) continue;
-      let tag: i32 = (((head >> (32 as i64)) as i32) + 1) & 2147483647;
-      let nextHead: i64 = ((tag as i64) << (32 as i64)) | ((nextIdx1 as i64) & mask32);
+      let tag: i32 = (((head >> ((32 as i64))) as i32) + 1) & 2147483647;
+      let nextHead: i64 = ((tag as i64) << ((32 as i64))) | ((nextIdx1 as i64) & mask32);
       let prev: i64 = atomicCas<i64>(aPtr + OFF_FREE_HEAD, head, nextHead, ATOMIC_SEQCST);
       if (prev == head) {
         atomicAdd<i32>(aPtr + OFF_OFFSET, sz, ATOMIC_RELAXED);
@@ -209,9 +215,9 @@ export function allocBytes(aPtr: usize, bytes: i32): usize {
 }
 
 @unsafe
-export function allocFree(aPtr: usize, ptr: usize): void {
+export function allocFree(a: Allocator, ptr: usize): void {
+  let aPtr: usize = a as usize;
   if (aPtr == 0 || ptr == 0) return;
-  let a: Allocator = changetype<Allocator>(aPtr);
   if (a.kind == ALLOC_POOL) {
     if (a.base == 0 || a.cap <= 0 || a.elemSize < 4) return;
     let end: usize = a.base + ((a.cap * a.elemSize) as usize);
@@ -230,15 +236,15 @@ export function allocFree(aPtr: usize, ptr: usize): void {
     if (base == 0 || cap <= 0 || sz < 8) return;
     let end: usize = base + ((cap * sz) as usize);
     if (ptr < base || ptr >= end) return;
-    let mask32: i64 = ((1 as i64) << (32 as i64)) - (1 as i64);
+    let mask32: i64 = (((1 as i64)) << ((32 as i64))) - ((1 as i64));
     let idx0: i32 = ((ptr - base) as i32) / sz;
     let idx1: i32 = idx0 + 1;
     while (true) {
       let head: i64 = atomicLoad<i64>(aPtr + OFF_FREE_HEAD, ATOMIC_ACQUIRE);
       let curIdx1: i32 = (head & mask32) as i32;
       atomicStore<i32>(ptr, curIdx1, ATOMIC_RELAXED);
-      let tag: i32 = (((head >> (32 as i64)) as i32) + 1) & 2147483647;
-      let nextHead: i64 = ((tag as i64) << (32 as i64)) | ((idx1 as i64) & mask32);
+      let tag: i32 = (((head >> ((32 as i64))) as i32) + 1) & 2147483647;
+      let nextHead: i64 = ((tag as i64) << ((32 as i64))) | ((idx1 as i64) & mask32);
       let prev: i64 = atomicCas<i64>(aPtr + OFF_FREE_HEAD, head, nextHead, ATOMIC_SEQCST);
       if (prev == head) {
         atomicAdd<i32>(aPtr + OFF_OFFSET, -sz, ATOMIC_RELAXED);
@@ -248,9 +254,9 @@ export function allocFree(aPtr: usize, ptr: usize): void {
   }
 }
 
-export function allocReset(aPtr: usize): void {
+export function allocReset(a: Allocator): void {
+  let aPtr: usize = a as usize;
   if (aPtr == 0) return;
-  let a: Allocator = changetype<Allocator>(aPtr);
   if (a.kind == ALLOC_BUMP) {
     a.offset = 0;
     return;
@@ -273,11 +279,22 @@ export function allocReset(aPtr: usize): void {
   }
 }
 
-export function allocUsed(aPtr: usize): i32 {
+export function allocUsed(a: Allocator): i32 {
+  let aPtr: usize = a as usize;
   if (aPtr == 0) return 0;
-  let a: Allocator = changetype<Allocator>(aPtr);
   if (a.kind == ALLOC_ATOMIC_BUMP || a.kind == ALLOC_MT_POOL) {
     return atomicLoad<i32>(aPtr + OFF_OFFSET, ATOMIC_ACQUIRE);
   }
   return a.offset;
+}
+
+extend Allocator implements ByteAllocator {
+  alloc(bytes: i32): usize {
+    return allocBytes(this as Allocator, bytes);
+  }
+
+  free(ptr: usize): i32 {
+    allocFree(this as Allocator, ptr);
+    return 0;
+  }
 }

@@ -45,7 +45,7 @@ export function parseHexOrDecI32(ptr: usize, len: i32): i32 {
       i += 1;
     }
   }
-  return neg != 0 ? -val : val;
+  return -val if neg != 0 else val;
 }
 
 @unsafe
@@ -59,7 +59,7 @@ export function hasPrefix(buf: usize, len: i32, pat: ptr<u8>, patLen: i32): bool
 
 export function mcuTargetNewThumbDefault(): usize {
   let ptr: usize = alloc(sizeof(McuTarget));
-  let t: McuTarget = changetype<McuTarget>(ptr);
+  let t: McuTarget = ptr as McuTarget;
   t.flashBase = 0x00000000;
   t.flashSize = 0x00040000; // 256 KB
   t.ramBase = 0x20000000;
@@ -75,12 +75,12 @@ export function mcuTargetNewThumbDefault(): usize {
 
 export function mcuTargetNewRv32Default(isElf: i32): usize {
   let ptr: usize = alloc(sizeof(McuTarget));
-  let t: McuTarget = changetype<McuTarget>(ptr);
-  t.flashBase = isElf != 0 ? (0x80000000 as i32) : 0x00000000;
+  let t: McuTarget = ptr as McuTarget;
+  t.flashBase = (0x80000000 as i32) if isElf != 0 else 0x00000000;
   t.flashSize = 0x00100000;
-  t.ramBase = isElf != 0 ? (0x80000000 as i32) : 0x20000000;
+  t.ramBase = (0x80000000 as i32) if isElf != 0 else 0x20000000;
   t.ramSize = 0x00100000;
-  t.stackTop = isElf != 0 ? (0x80100000 as i32) : 0x20010000;
+  t.stackTop = (0x80100000 as i32) if isElf != 0 else 0x20010000;
   t.globalsBase = t.ramBase + 0x0100;
   t.globalsSize = 0x00000F00;
   t.heapBase = t.ramBase + 0x1000;
@@ -90,7 +90,7 @@ export function mcuTargetNewRv32Default(isElf: i32): usize {
 }
 
 export function mcuTargetApplyPreset(tPtr: usize, namePtr: usize, nameLen: i32): bool {
-  let t: McuTarget = changetype<McuTarget>(tPtr);
+  let t: McuTarget = tPtr as McuTarget;
   if ((nameLen == 5 && sliceEq(namePtr, nameLen, "ra4m1" as ptr<u8> as usize, 5)) ||
       (nameLen == 6 && sliceEq(namePtr, nameLen, "uno-r4" as ptr<u8> as usize, 6))) {
     t.flashBase = 0x00004000;
@@ -161,7 +161,7 @@ export function mcuTargetApplyPreset(tPtr: usize, namePtr: usize, nameLen: i32):
 }
 
 export function mcuTargetParseFlag(tPtr: usize, argBuf: usize, al: i32): bool {
-  let t: McuTarget = changetype<McuTarget>(tPtr);
+  let t: McuTarget = tPtr as McuTarget;
   if (hasPrefix(argBuf, al, "--target=" as ptr<u8>, 9)) {
     return mcuTargetApplyPreset(tPtr, argBuf + 9, al - 9);
   }

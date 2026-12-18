@@ -2,6 +2,7 @@
 // Declarative ModelScript Modeling Frontend (`msDslCompile`) with compile-time
 // dimensional unit compatibility (`std/units/units.ms`) and polyglot `.mo` import.
 
+import { cstrLen } from "../core/mem";
 import { stdAlloc, stdSliceEq } from "../alloc/arena";
 import {
   dslAddKeyword,
@@ -141,12 +142,6 @@ const MS_LBRACK: i32 = 1091;
 const MS_RBRACK: i32 = 1093;
 const MS_CARET: i32 = 1094;
 
-fn cstrLen(p: usize): i32 {
-  let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
-  return n;
-}
-
 function addKw(lp: usize, s: ptr<u8>, kind: i32): void {
   dslAddKeyword(lp, s as usize, cstrLen(s as usize), kind);
 }
@@ -155,7 +150,7 @@ function addOpTok(lp: usize, s: ptr<u8>, kind: i32): void {
   dslAddOp(lp, s as usize, cstrLen(s as usize), kind);
 }
 
-export fn msDslCheckUnits(u1Ptr: usize, u1Len: i32, u2Ptr: usize, u2Len: i32): bool {
+export function msDslCheckUnits(u1Ptr: usize, u1Len: i32, u2Ptr: usize, u2Len: i32): bool {
   let u1: usize = unitLookup(u1Ptr, u1Len);
   let u2: usize = unitLookup(u2Ptr, u2Len);
   if (u1 == 0 || u2 == 0) return false;
@@ -173,7 +168,7 @@ struct MsDslParser {
 
 function tokKind(p: MsDslParser): i32 {
   if (p.pos >= p.tokCount) return LEX_EOF;
-  return changetype<DslTok>(dslTokAt(p.lexPtr, p.pos)).kind;
+  return (dslTokAt(p.lexPtr, p.pos) as DslTok).kind;
 }
 
 function tokPtr(p: MsDslParser): usize {
@@ -187,12 +182,12 @@ function adv(p: MsDslParser): usize {
 }
 
 function tokTextPtr(p: MsDslParser, tp: usize): usize {
-  let t: DslTok = changetype<DslTok>(tp);
+  let t: DslTok = tp as DslTok;
   return p.srcPtr + (t.start as usize);
 }
 
 function tokTextLen(tp: usize): i32 {
-  let t: DslTok = changetype<DslTok>(tp);
+  let t: DslTok = tp as DslTok;
   return t.end - t.start;
 }
 
@@ -283,7 +278,7 @@ function parsePrimaryExpr(p: MsDslParser): i32 {
   if (k == LEX_INT || k == LEX_FLOAT) {
     let tp: usize = adv(p);
     let v: f64 = parseDslNum(tokTextPtr(p, tp), tokTextLen(tp), p.evalBox);
-    return (k == LEX_FLOAT || p.evalBox[0] != 0) ? dbExprReal(p.bp, v) : dbExprInt(p.bp, v as i32);
+    return dbExprReal(p.bp, v) if (k == LEX_FLOAT || p.evalBox[0] != 0) else dbExprInt(p.bp, v as i32);
   }
   if (k == MS_KW_DER) {
     adv(p);
@@ -310,7 +305,7 @@ function parsePrimaryExpr(p: MsDslParser): i32 {
       if (tokKind(p) == MS_RPAREN) adv(p);
       let fnId: i32 = resolveDslFnId(np, nl);
       if (fnId >= 0) return dbExprCall(p.bp, fnId, a0, a1);
-      return a0 >= 0 ? a0 : dbExprReal(p.bp, 0.0);
+      return a0 if a0 >= 0 else dbExprReal(p.bp, 0.0);
     }
     if (stdSliceEq(np, nl, "time" as usize, 4)) return dbExprTime(p.bp);
     if (stdSliceEq(np, nl, "true" as usize, 4)) return dbExprReal(p.bp, 1.0);
@@ -338,7 +333,7 @@ function parseExprMul(p: MsDslParser): i32 {
     let op: i32 = tokKind(p);
     adv(p);
     let r: i32 = parseExprPow(p);
-    l = dbExprBin(p.bp, op == MS_STAR ? DB_OP_MUL : DB_OP_DIV, l, r);
+    l = dbExprBin(p.bp, DB_OP_MUL if op == MS_STAR else DB_OP_DIV, l, r);
   }
   return l;
 }
@@ -349,7 +344,7 @@ function parseExprSum(p: MsDslParser): i32 {
     let op: i32 = tokKind(p);
     adv(p);
     let r: i32 = parseExprMul(p);
-    l = dbExprBin(p.bp, op == MS_PLUS ? DB_OP_ADD : DB_OP_SUB, l, r);
+    l = dbExprBin(p.bp, DB_OP_ADD if op == MS_PLUS else DB_OP_SUB, l, r);
   }
   return l;
 }
@@ -393,7 +388,7 @@ function parseDslEqStmt(p: MsDslParser, isInitial: i32, inWhen: bool, whenCond: 
     let tp: usize = tokPtr(p);
     let np: usize = tokTextPtr(p, tp);
     let nl: i32 = tokTextLen(tp);
-    if (stdSliceEq(np, nl, "reinit" as usize, 6) && p.pos + 1 < p.tokCount && changetype<DslTok>(dslTokAt(p.lexPtr, p.pos + 1)).kind == MS_LPAREN) {
+    if (stdSliceEq(np, nl, "reinit" as usize, 6) && p.pos + 1 < p.tokCount && (dslTokAt(p.lexPtr, p.pos + 1) as DslTok).kind == MS_LPAREN) {
       adv(p);
       adv(p);
       let vExpr: i32 = parseExprCmp(p);
@@ -405,7 +400,7 @@ function parseDslEqStmt(p: MsDslParser, isInitial: i32, inWhen: bool, whenCond: 
       if (inWhen) dbAddEq(p.bp, DB_EQ_WHEN, whenCond, act, 0);
       return;
     }
-    if (stdSliceEq(np, nl, "assert" as usize, 6) && p.pos + 1 < p.tokCount && changetype<DslTok>(dslTokAt(p.lexPtr, p.pos + 1)).kind == MS_LPAREN) {
+    if (stdSliceEq(np, nl, "assert" as usize, 6) && p.pos + 1 < p.tokCount && (dslTokAt(p.lexPtr, p.pos + 1) as DslTok).kind == MS_LPAREN) {
       adv(p);
       adv(p);
       let cExpr: i32 = parseExprCmp(p);
@@ -423,7 +418,7 @@ function parseDslEqStmt(p: MsDslParser, isInitial: i32, inWhen: bool, whenCond: 
       }
       return;
     }
-    if (stdSliceEq(np, nl, "terminate" as usize, 9) && p.pos + 1 < p.tokCount && changetype<DslTok>(dslTokAt(p.lexPtr, p.pos + 1)).kind == MS_LPAREN) {
+    if (stdSliceEq(np, nl, "terminate" as usize, 9) && p.pos + 1 < p.tokCount && (dslTokAt(p.lexPtr, p.pos + 1) as DslTok).kind == MS_LPAREN) {
       adv(p);
       adv(p);
       if (tokKind(p) != MS_RPAREN && tokKind(p) != LEX_EOF) {
@@ -448,14 +443,14 @@ function parseDslEqStmt(p: MsDslParser, isInitial: i32, inWhen: bool, whenCond: 
     if (inWhen) {
       dbAddEq(p.bp, DB_EQ_WHEN, whenCond, dbExprBin(p.bp, DB_OP_EQ, lhs, rhs), 0);
     } else {
-      let eqK: i32 = isInitial != 0 ? DB_EQ_INITIAL : DB_EQ_SIMPLE;
+      let eqK: i32 = DB_EQ_INITIAL if isInitial != 0 else DB_EQ_SIMPLE;
       dbAddEq(p.bp, eqK, lhs, rhs, isInitial);
     }
   }
   if (tokKind(p) == MS_SEMI) adv(p);
 }
 
-export fn msDslCompile(
+export function msDslCompile(
   srcPtr: usize,
   srcLen: i32,
   modelNamePtr: usize,
@@ -489,15 +484,15 @@ export fn msDslCompile(
   dslTokenize(lexPtr);
 
   let pPtr: usize = stdAlloc(sizeof(MsDslParser));
-  let p: MsDslParser = changetype<MsDslParser>(pPtr);
+  let p: MsDslParser = pPtr as MsDslParser;
   p.srcPtr = srcPtr;
   p.lexPtr = lexPtr;
   p.pos = 0;
-  p.tokCount = changetype<DslLexer>(lexPtr).tokCount;
+  p.tokCount = (lexPtr as DslLexer).tokCount;
   p.bp = daeBuilderNew(modelNamePtr, modelNameLen);
   p.evalBox = stdAlloc(4) as ptr<i32>;
 
-  let b: DaeBuilder = changetype<DaeBuilder>(p.bp);
+  let b: DaeBuilder = p.bp as DaeBuilder;
 
   while (tokKind(p) != LEX_EOF) {
     let k: i32 = tokKind(p);
@@ -550,15 +545,15 @@ export fn msDslCompile(
         let unitPtr: usize = 0;
         let unitLen: i32 = 0;
         if (tokKind(p) == LEX_STR) {
-          let ut: DslTok = changetype<DslTok>(adv(p));
+          let ut: DslTok = adv(p) as DslTok;
           unitPtr = srcPtr + ((ut.start + 1) as usize);
           unitLen = (ut.end - ut.start) - 2;
         } else if (tokKind(p) == MS_LBRACK) {
-          let lb: DslTok = changetype<DslTok>(adv(p));
+          let lb: DslTok = adv(p) as DslTok;
           let uStart: i32 = lb.end;
           let uEnd: i32 = uStart;
           while (tokKind(p) != MS_RBRACK && tokKind(p) != LEX_EOF) {
-            let ut2: DslTok = changetype<DslTok>(adv(p));
+            let ut2: DslTok = adv(p) as DslTok;
             uEnd = ut2.end;
           }
           if (tokKind(p) == MS_RBRACK) adv(p);
@@ -572,7 +567,7 @@ export fn msDslCompile(
           bindExpr = parseExprCmp(p);
           startV = dbEvalExpr(p.bp, bindExpr, p.evalBox);
         }
-        let varb: i32 = isParam ? DAE_VAR_PARAM : (isDiscrete ? DAE_VAR_DISCRETE : DAE_VAR_CONTINUOUS);
+        let varb: i32 = DAE_VAR_PARAM if isParam else (DAE_VAR_DISCRETE if isDiscrete else DAE_VAR_CONTINUOUS);
         let vid: i32 = dbAddVar(
           p.bp,
           tokTextPtr(p, nameT), tokTextLen(nameT),
@@ -595,7 +590,7 @@ export fn msDslCompile(
       if (
         stdSliceEq(tokTextPtr(p, tp0), tokTextLen(tp0), "initial" as usize, 7) &&
         p.pos + 1 < p.tokCount &&
-        changetype<DslTok>(dslTokAt(p.lexPtr, p.pos + 1)).kind == MS_KW_EQUATION
+        (dslTokAt(p.lexPtr, p.pos + 1) as DslTok).kind == MS_KW_EQUATION
       ) {
         adv(p);
         adv(p);
@@ -621,7 +616,7 @@ export fn msDslCompile(
   return p.bp;
 }
 
-export fn msDslSolveCsv(
+export function msDslSolveCsv(
   srcPtr: usize,
   srcLen: i32,
   modelNamePtr: usize,
@@ -637,13 +632,13 @@ export fn msDslSolveCsv(
   let dm: usize = daeBuilderToModel(bp);
   daeStructuralSimplify(dm);
   let n: i32 = daeActiveVarCount(dm);
-  let outStates: ptr<f64> = stdAlloc(steps * (n > 0 ? n : 1) * 8) as ptr<f64>;
+  let outStates: ptr<f64> = stdAlloc(steps * (n if n > 0 else 1) * 8) as ptr<f64>;
   let rc: i32 = daeSolve(dm, tEnd, steps, outStates);
   if (rc < 0) return 0;
   return daeFormatCsv(bp, dm, outStates, steps, tEnd / (steps as f64));
 }
 
-export fn msDslEmitFmu(
+export function msDslEmitFmu(
   srcPtr: usize,
   srcLen: i32,
   modelNamePtr: usize,
@@ -655,12 +650,12 @@ export fn msDslEmitFmu(
 ): usize {
   let bp: usize = msDslCompile(srcPtr, srcLen, modelNamePtr, modelNameLen, extMoSrcPtr, extMoSrcLen);
   dbSimplify(bp);
-  let gp: usize = (guidPtr != 0 && guidLen > 0) ? guidPtr : ("{ms-dsl-guid}" as usize);
-  let gl: i32 = (guidPtr != 0 && guidLen > 0) ? guidLen : 13;
+  let gp: usize = guidPtr if (guidPtr != 0 && guidLen > 0) else ("{ms-dsl-guid}" as usize);
+  let gl: i32 = guidLen if (guidPtr != 0 && guidLen > 0) else 13;
   return daeEmitFmuXml(bp, gp, gl);
 }
 
-export fn msDslEmitHil(
+export function msDslEmitHil(
   srcPtr: usize,
   srcLen: i32,
   modelNamePtr: usize,

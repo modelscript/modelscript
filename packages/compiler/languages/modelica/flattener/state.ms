@@ -54,18 +54,18 @@ export struct MoFlattenerState {
   inheritedPfx: i32;       // inherited component prefixes (flow/input/output/param/const/discrete)
 }
 
-fn isIdentByte(b: u8): bool {
+function isIdentByte(b: u8): bool {
   let c: i32 = b as i32;
   return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95;
 }
 
-fn hasRecordComplexDef(hay: usize, hayLen: i32): bool {
+function hasRecordComplexDef(hay: usize, hayLen: i32): bool {
   let needle: ptr<u8> = "record Complex" as ptr<u8>;
   let needleLen: i32 = 14;
   if (hayLen < needleLen) return false;
   let limit: i32 = hayLen - needleLen;
   for (let i: i32 = 0; i <= limit; i += 1) {
-    if (load<u8>(hay + (i as usize)) == (114 as u8)) { // 'r'
+    if (load<u8>(hay + (i as usize)) == (114u8)) { // 'r'
       let ok: bool = true;
       for (let j: i32 = 1; j < needleLen; j += 1) {
         if (load<u8>(hay + ((i + j) as usize)) != load<u8>((needle as usize) + (j as usize))) {
@@ -201,7 +201,7 @@ end Complex;
 " as ptr<u8>;
 const BUILTIN_COMPLEX_LEN: i32 = 1978;
 
-export fn moFlattenerStateNew(
+export function moFlattenerStateNew(
   srcPtr: usize,
   srcLen: i32,
   rootNamePtr: usize,
@@ -212,12 +212,12 @@ export fn moFlattenerStateNew(
   let parseSrcLen: i32 = srcLen;
   if (!hasRecordComplexDef(srcPtr, srcLen)) {
     let cLen: i32 = 0;
-    while (load<u8>((BUILTIN_COMPLEX_SRC as usize) + (cLen as usize)) != (0 as u8)) cLen += 1;
+    while (load<u8>((BUILTIN_COMPLEX_SRC as usize) + (cLen as usize)) != (0u8)) cLen += 1;
     parseSrcLen = cLen + srcLen;
     parseSrcPtr = stdAlloc(parseSrcLen + 1);
     memory.copy(parseSrcPtr, BUILTIN_COMPLEX_SRC as usize, cLen);
     memory.copy(parseSrcPtr + (cLen as usize), srcPtr, srcLen);
-    store<u8>(parseSrcPtr + (parseSrcLen as usize), 0 as u8);
+    store<u8>(parseSrcPtr + (parseSrcLen as usize), 0u8);
   }
   let mark: usize = scratchMark();
   let rootBox: ptr<CstId> = scratchAlloc(4) as ptr<CstId>;
@@ -265,12 +265,12 @@ export fn moFlattenerStateNew(
   return st;
 }
 
-export fn moIntern(st: MoFlattenerState, p: usize, len: i32): NameId {
+export function moIntern(st: MoFlattenerState, p: usize, len: i32): NameId {
   return stringInternerIntern(st.dae.internerPtr, p, len);
 }
 
-export fn moBuildQualifiedBuf(st: MoFlattenerState, pathId: PathId, localPtr: usize, localLen: i32): StdBuf {
-  let buf: usize = stdBufNew(64);
+export function moBuildQualifiedBuf(st: MoFlattenerState, pathId: PathId, localPtr: usize, localLen: i32): StdBuf {
+  let buf: StdBuf = stdBufNew(64);
   if (pathId >= 0) {
     pathMaterialize(st.pathPoolPtr, pathId, st.dae.internerPtr, buf);
     if (localLen > 0) stdBufByte(buf, 46); // '.'
@@ -279,7 +279,7 @@ export fn moBuildQualifiedBuf(st: MoFlattenerState, pathId: PathId, localPtr: us
   return buf as StdBuf;
 }
 
-fn pathMaterializedLen(pool: PathPool, pathId: PathId, internerPtr: usize): i32 {
+function pathMaterializedLen(pool: PathPool, pathId: PathId, internerPtr: usize): i32 {
   let total: i32 = 0;
   let cur: PathId = pathId;
   while (cur >= 0 && cur < pool.count) {
@@ -291,7 +291,7 @@ fn pathMaterializedLen(pool: PathPool, pathId: PathId, internerPtr: usize): i32 
   return total;
 }
 
-fn writePathToMem(pool: PathPool, pathId: PathId, internerPtr: usize, dst: usize, endOff: i32): void {
+function writePathToMem(pool: PathPool, pathId: PathId, internerPtr: usize, dst: usize, endOff: i32): void {
   let pos: i32 = endOff;
   let cur: PathId = pathId;
   let first: bool = true;
@@ -299,7 +299,7 @@ fn writePathToMem(pool: PathPool, pathId: PathId, internerPtr: usize, dst: usize
     let pn: PathNode = ((pool.nodesPtr as usize) + ((cur * sizeof(PathNode)) as usize)) as PathNode;
     if (!first) {
       pos -= 1;
-      store<u8>(dst + (pos as usize), 46 as u8);
+      store<u8>(dst + (pos as usize), 46u8);
     }
     first = false;
     let slen: i32 = stringInternerLen(internerPtr, pn.nameId);
@@ -310,8 +310,8 @@ fn writePathToMem(pool: PathPool, pathId: PathId, internerPtr: usize, dst: usize
   }
 }
 
-export fn moScratchBufNew(cap: i32): usize {
-  let c: i32 = cap > 0 ? cap : 64;
+export function moScratchBufNew(cap: i32): usize {
+  let c: i32 = cap if cap > 0 else 64;
   let bPtr: usize = scratchAlloc(sizeof(StdBuf));
   let dPtr: usize = scratchAlloc(c);
   let b: StdBuf = bPtr as StdBuf;
@@ -322,7 +322,7 @@ export fn moScratchBufNew(cap: i32): usize {
   return bPtr;
 }
 
-export fn moBuildQualifiedScratch(
+export function moBuildQualifiedScratch(
   st: MoFlattenerState,
   pathId: PathId,
   localPtr: usize,
@@ -336,17 +336,17 @@ export fn moBuildQualifiedScratch(
   let pool: PathPool = st.pathPoolPtr as PathPool;
   let internerPtr: usize = st.dae.internerPtr;
   let pLen: i32 = pathMaterializedLen(pool, pathId, internerPtr);
-  let sep: i32 = (pLen > 0 && localLen > 0) ? 1 : 0;
+  let sep: i32 = 1 if (pLen > 0 && localLen > 0) else 0;
   let totalLen: i32 = pLen + sep + localLen;
-  let buf: usize = scratchAlloc(totalLen > 0 ? totalLen : 1);
+  let buf: usize = scratchAlloc(totalLen if totalLen > 0 else 1);
   if (pLen > 0) writePathToMem(pool, pathId, internerPtr, buf, pLen);
-  if (sep != 0) store<u8>(buf + (pLen as usize), 46 as u8);
+  if (sep != 0) store<u8>(buf + (pLen as usize), 46u8);
   if (localLen > 0) memory.copy(buf + ((pLen + sep) as usize), localPtr, localLen);
   outLenBox[0] = totalLen;
   return buf;
 }
 
-export fn moFindVarFast(st: MoFlattenerState, p: usize, len: i32): VarId {
+export function moFindVarFast(st: MoFlattenerState, p: usize, len: i32): VarId {
   let daePtr: usize = st.dae as usize;
   if (daePtr != st.mainDaePtr) return dbFindVar(daePtr, p, len);
   let b: DaeBuilder = st.dae;
@@ -354,7 +354,7 @@ export fn moFindVarFast(st: MoFlattenerState, p: usize, len: i32): VarId {
     let vid: i32 = st.indexedVarCount;
     let v: DaeVarRec = ((b.varsPtr as usize) + ((vid * sizeof(DaeVarRec)) as usize)) as DaeVarRec;
     if (v.removed == 0 && v.nameId >= 0) {
-      if (hashMapU64Get(st.varNameMap, v.nameId as u64, 0 as i64) == 0) {
+      if (hashMapU64Get(st.varNameMap, v.nameId as u64, 0i64) == 0) {
         hashMapU64Set(st.varNameMap, v.nameId as u64, (vid + 1) as i64);
       }
     }
@@ -362,64 +362,64 @@ export fn moFindVarFast(st: MoFlattenerState, p: usize, len: i32): VarId {
   }
   let nid: i32 = stringInternerLookup(b.internerPtr, p, len);
   if (nid < 0) return VAR_NONE;
-  let hit: i64 = hashMapU64Get(st.varNameMap, nid as u64, 0 as i64);
-  return hit > 0 ? ((hit as i32) - 1) : VAR_NONE;
+  let hit: i64 = hashMapU64Get(st.varNameMap, nid as u64, 0i64);
+  return ((hit as i32) - 1) if hit > 0 else VAR_NONE;
 }
 
-fn syncPathChildMap(st: MoFlattenerState): void {
+function syncPathChildMap(st: MoFlattenerState): void {
   let pool: PathPool = st.pathPoolPtr as PathPool;
   while (st.indexedPathCount < pool.count) {
     let idx: i32 = st.indexedPathCount;
     let pn: PathNode = ((pool.nodesPtr as usize) + ((idx * sizeof(PathNode)) as usize)) as PathNode;
     let key: u64 = moPairKey(pn.parentId, pn.nameId);
-    if (hashMapU64Get(st.pathChildMap, key, 0 as i64) == 0) {
+    if (hashMapU64Get(st.pathChildMap, key, 0i64) == 0) {
       hashMapU64Set(st.pathChildMap, key, (idx + 1) as i64);
     }
     st.indexedPathCount = idx + 1;
   }
 }
 
-export fn moFindPathChild(st: MoFlattenerState, parentId: PathId, nameId: NameId): PathId {
+export function moFindPathChild(st: MoFlattenerState, parentId: PathId, nameId: NameId): PathId {
   syncPathChildMap(st);
-  let hit: i64 = hashMapU64Get(st.pathChildMap, moPairKey(parentId, nameId), 0 as i64);
-  return hit > 0 ? ((hit as i32) - 1) : PATH_NONE;
+  let hit: i64 = hashMapU64Get(st.pathChildMap, moPairKey(parentId, nameId), 0i64);
+  return ((hit as i32) - 1) if hit > 0 else PATH_NONE;
 }
 
-export fn moPathIntern(st: MoFlattenerState, parentId: PathId, nameId: NameId): PathId {
+export function moPathIntern(st: MoFlattenerState, parentId: PathId, nameId: NameId): PathId {
   syncPathChildMap(st);
   let id: PathId = pathIntern(st.pathPoolPtr, parentId, nameId);
   let key: u64 = moPairKey(parentId, nameId);
-  if (hashMapU64Get(st.pathChildMap, key, 0 as i64) == 0) {
+  if (hashMapU64Get(st.pathChildMap, key, 0i64) == 0) {
     hashMapU64Set(st.pathChildMap, key, (id + 1) as i64);
   }
   if (st.indexedPathCount == id) st.indexedPathCount = id + 1;
   return id;
 }
 
-fn findVarQualified(st: MoFlattenerState, pathId: PathId, localPtr: usize, localLen: i32): VarId {
+function findVarQualified(st: MoFlattenerState, pathId: PathId, localPtr: usize, localLen: i32): VarId {
   if (pathId < 0) return moFindVarFast(st, localPtr, localLen);
   let pool: PathPool = st.pathPoolPtr as PathPool;
   let internerPtr: usize = st.dae.internerPtr;
   let pLen: i32 = pathMaterializedLen(pool, pathId, internerPtr);
-  let sep: i32 = (pLen > 0 && localLen > 0) ? 1 : 0;
+  let sep: i32 = 1 if (pLen > 0 && localLen > 0) else 0;
   let totalLen: i32 = pLen + sep + localLen;
   let mark: usize = scratchMark();
-  let buf: usize = scratchAlloc(totalLen > 0 ? totalLen : 1);
+  let buf: usize = scratchAlloc(totalLen if totalLen > 0 else 1);
   if (pLen > 0) writePathToMem(pool, pathId, internerPtr, buf, pLen);
-  if (sep != 0) store<u8>(buf + (pLen as usize), 46 as u8);
+  if (sep != 0) store<u8>(buf + (pLen as usize), 46u8);
   if (localLen > 0) memory.copy(buf + ((pLen + sep) as usize), localPtr, localLen);
   let vid: VarId = moFindVarFast(st, buf, totalLen);
   scratchReset(mark);
   return vid;
 }
 
-fn resolveOuterPathFrom(st: MoFlattenerState, startPath: PathId, localPtr: usize, localLen: i32): VarId {
+function resolveOuterPathFrom(st: MoFlattenerState, startPath: PathId, localPtr: usize, localLen: i32): VarId {
   let curP: PathId = startPath;
   let pos: i32 = 0;
   let usedAlias: bool = false;
   while (pos < localLen) {
     let segStart: i32 = pos;
-    while (pos < localLen && load<u8>(localPtr + (pos as usize)) != (46 as u8)) pos += 1;
+    while (pos < localLen && load<u8>(localPtr + (pos as usize)) != (46u8)) pos += 1;
     let segLen: i32 = pos - segStart;
     if (segLen <= 0) break;
     let segId: NameId = stringInternerLookup(st.dae.internerPtr, localPtr + (segStart as usize), segLen);
@@ -431,17 +431,17 @@ fn resolveOuterPathFrom(st: MoFlattenerState, startPath: PathId, localPtr: usize
       }
       break;
     }
-    let aliasTarget: i64 = hashMapU64Get(st.outerAliasMap, moPairKey(curP, segId), -2 as i64);
-    if (aliasTarget != (-2 as i64)) {
+    let aliasTarget: i64 = hashMapU64Get(st.outerAliasMap, moPairKey(curP, segId), -2i64);
+    if (aliasTarget != (-2i64)) {
       curP = aliasTarget as PathId;
       usedAlias = true;
-      if (pos < localLen && load<u8>(localPtr + (pos as usize)) == (46 as u8)) pos += 1;
+      if (pos < localLen && load<u8>(localPtr + (pos as usize)) == (46u8)) pos += 1;
       continue;
     }
     let matched: PathId = moFindPathChild(st, curP, segId);
     if (matched >= 0) {
       curP = matched;
-      if (pos < localLen && load<u8>(localPtr + (pos as usize)) == (46 as u8)) pos += 1;
+      if (pos < localLen && load<u8>(localPtr + (pos as usize)) == (46u8)) pos += 1;
       continue;
     }
     if (usedAlias) {
@@ -455,7 +455,7 @@ fn resolveOuterPathFrom(st: MoFlattenerState, startPath: PathId, localPtr: usize
 }
 
 // Resolves `localPtr` relative to `pathId`, walking up enclosing paths until found in `st.dae`.
-export fn moResolveVarId(st: MoFlattenerState, pathId: PathId, localPtr: usize, localLen: i32): VarId {
+export function moResolveVarId(st: MoFlattenerState, pathId: PathId, localPtr: usize, localLen: i32): VarId {
   let pool: PathPool = st.pathPoolPtr as PathPool;
   let curPath: PathId = pathId;
   while (curPath >= 0) {
@@ -474,18 +474,18 @@ export fn moResolveVarId(st: MoFlattenerState, pathId: PathId, localPtr: usize, 
   // Check inner/outer fallback
   let nameId: NameId = stringInternerLookup(st.dae.internerPtr, localPtr, localLen);
   if (nameId >= 0) {
-    let scalarInner: VarId = hashMapU64Get(st.innerMap, nameId as u64, -1 as i64) as VarId;
+    let scalarInner: VarId = hashMapU64Get(st.innerMap, nameId as u64, -1i64) as VarId;
     if (scalarInner >= 0) return scalarInner;
   }
 
   // Check inner array element fallback (`a[i]` -> `<innerPath>.a[i]`)
   let brPos: i32 = -1;
   for (let i: i32 = 0; i < localLen; i += 1) {
-    if (load<u8>(localPtr + (i as usize)) == (91 as u8)) { brPos = i; break; }
+    if (load<u8>(localPtr + (i as usize)) == (91u8)) { brPos = i; break; }
   }
   if (brPos > 0) {
     let baseId: NameId = stringInternerLookup(st.dae.internerPtr, localPtr, brPos);
-    let firstVid: VarId = baseId >= 0 ? (hashMapU64Get(st.innerArrayMap, baseId as u64, -1 as i64) as VarId) : VAR_NONE;
+    let firstVid: VarId = (hashMapU64Get(st.innerArrayMap, baseId as u64, -1i64) as VarId) if baseId >= 0 else VAR_NONE;
     if (firstVid >= 0) {
       let fvPtr: usize = dbVarPtr(st.dae as usize, firstVid);
       if (fvPtr != 0) {
@@ -494,7 +494,7 @@ export fn moResolveVarId(st: MoFlattenerState, pathId: PathId, localPtr: usize, 
         let fnL: i32 = dbStrLen(st.dae as usize, fnId);
         let fvBr: i32 = -1;
         for (let k: i32 = 0; k < fnL; k += 1) {
-          if (load<u8>(fnP + (k as usize)) == (91 as u8)) { fvBr = k; break; }
+          if (load<u8>(fnP + (k as usize)) == (91u8)) { fvBr = k; break; }
         }
         if (fvBr > 0) {
           let mark: usize = scratchMark();
@@ -512,7 +512,7 @@ export fn moResolveVarId(st: MoFlattenerState, pathId: PathId, localPtr: usize, 
   return VAR_NONE;
 }
 
-export fn moResolvePortAndSign(
+export function moResolvePortAndSign(
   st: MoFlattenerState,
   pathId: PathId,
   identPtr: usize,
@@ -526,14 +526,14 @@ export fn moResolvePortAndSign(
   let crossedAlias: bool = false;
   while (pos < identLen) {
     let segStart: i32 = pos;
-    while (pos < identLen && load<u8>(identPtr + (pos as usize)) != (46 as u8)) pos += 1;
+    while (pos < identLen && load<u8>(identPtr + (pos as usize)) != (46u8)) pos += 1;
     let segLen: i32 = pos - segStart;
     let segId: NameId = stringInternerLookup(st.dae.internerPtr, identPtr + (segStart as usize), segLen);
     if (segId < 0) return PORT_NONE;
     let matchedPath: PathId = moFindPathChild(st, curPath, segId);
     if (matchedPath < 0) {
-      let aliasTarget: i64 = hashMapU64Get(st.outerAliasMap, moPairKey(curPath, segId), -2 as i64);
-      if (aliasTarget != (-2 as i64)) {
+      let aliasTarget: i64 = hashMapU64Get(st.outerAliasMap, moPairKey(curPath, segId), -2i64);
+      if (aliasTarget != (-2i64)) {
         matchedPath = aliasTarget as PathId;
         crossedAlias = true;
       }
@@ -541,24 +541,24 @@ export fn moResolvePortAndSign(
     if (matchedPath < 0) return PORT_NONE;
     curPath = matchedPath;
     segCount += 1;
-    if (pos < identLen && load<u8>(identPtr + (pos as usize)) == (46 as u8)) pos += 1;
+    if (pos < identLen && load<u8>(identPtr + (pos as usize)) == (46u8)) pos += 1;
   }
   if ((outInvert as usize) != 0) {
-    outInvert[0] = (pathId >= 0 && segCount == 1 && !crossedAlias) ? 1 : 0;
+    outInvert[0] = 1 if (pathId >= 0 && segCount == 1 && !crossedAlias) else 0;
   }
-  return hashMapU64Get(st.portMap, curPath as u64, -1 as i64) as PortId;
+  return hashMapU64Get(st.portMap, curPath as u64, -1i64) as PortId;
 }
 
-export fn moResolvePortId(st: MoFlattenerState, pathId: PathId, identPtr: usize, identLen: i32): PortId {
+export function moResolvePortId(st: MoFlattenerState, pathId: PathId, identPtr: usize, identLen: i32): PortId {
   return moResolvePortAndSign(st, pathId, identPtr, identLen, 0 as ptr<i32>);
 }
 
 @inline
-export fn moPairKey(a: i32, b: i32): u64 {
-  return (((a as u64) & (0xFFFFFFFF as u64)) << (32 as u64)) | ((b as u64) & (0xFFFFFFFF as u64));
+export function moPairKey(a: i32, b: i32): u64 {
+  return (((a as u64) & (0xFFFFFFFF as u64)) << (32u64)) | ((b as u64) & (0xFFFFFFFF as u64));
 }
 
-export fn moSetLoopVar(st: MoFlattenerState, nameId: NameId, val: i32, active: bool): void {
+export function moSetLoopVar(st: MoFlattenerState, nameId: NameId, val: i32, active: bool): void {
   hashMapU64Set(st.loopVarMap, nameId as u64, val as i64);
-  hashMapU64Set(st.loopActiveMap, nameId as u64, (active ? 1 : 0) as i64);
+  hashMapU64Set(st.loopActiveMap, nameId as u64, (1 if active else 0) as i64);
 }

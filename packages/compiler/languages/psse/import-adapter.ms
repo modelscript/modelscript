@@ -4,7 +4,7 @@
 import { stdAlloc } from "../../std/alloc/arena";
 import { ScratchPool, scratchPoolNew } from "../../std/alloc/scratch-pool";
 import { asinF64, clampF64, fabs, MATH_PI, MATH_TWO_PI, sinF64 } from "../../std/math/elementary";
-import { stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufReset, stdBufStr } from "../../std/text/buf";
+import { StdBuf, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufReset, stdBufStr } from "../../std/text/buf";
 import {
   DAE_CAUS_LOCAL,
   DAE_VFLAG_NONE,
@@ -36,9 +36,9 @@ import {
   ontoDynamicNew,
   ontoFindSymbol,
   ontoIntern,
-} from "../../std/formal/ontology";
+} from "../../std/knowledge/ontology";
 import { LANG_PSSE, PolyglotImportResult, polyglotResultNew } from "../../std/interop/polyglot-types";
-import { DyrModelBank, DyrModelFamily, DyrModelKind, DyrModelRecord } from "../../std/sci/power-models/registry";
+import { DyrModelBank, DyrModelFamily, DyrModelKind, DyrModelRecord } from "../../std/domain/power/models/registry";
 import { psseParseRaw, PsseRawCase } from "./raw-parser";
 import { psseParseDyr, PsseDyrCase } from "./dyr-parser";
 
@@ -54,12 +54,12 @@ export struct PsseBusRow {
 }
 
 @no_gc
-fn dyrRecAt(bank: ptr<DyrModelBank>, idx: i32): ptr<DyrModelRecord> {
+function dyrRecAt(bank: ptr<DyrModelBank>, idx: i32): ptr<DyrModelRecord> {
   return ((bank.records as usize) + ((idx * (sizeof(DyrModelRecord) as i32)) as usize)) as ptr<DyrModelRecord>;
 }
 
 @no_gc
-fn findRawBusIdx(raw: ptr<PsseRawCase>, busNum: i32): i32 {
+function findRawBusIdx(raw: ptr<PsseRawCase>, busNum: i32): i32 {
   for (let i: i32 = 0; i < raw.nBuses; i += 1) {
     if (raw.busIds[i] == busNum) return i;
   }
@@ -67,7 +67,7 @@ fn findRawBusIdx(raw: ptr<PsseRawCase>, busNum: i32): i32 {
 }
 
 @no_gc
-fn isSyncGenKind(kind: i32): bool {
+function isSyncGenKind(kind: i32): bool {
   return (
     kind == (DyrModelKind.GENCLS as i32) ||
     kind == (DyrModelKind.GENROU as i32) ||
@@ -78,13 +78,13 @@ fn isSyncGenKind(kind: i32): bool {
   );
 }
 
-fn pushPrefixAndId(buf: usize, prefix: ptr<u8>, id: i32): void {
+function pushPrefixAndId(buf: usize, prefix: ptr<u8>, id: i32): void {
   stdBufReset(buf);
   stdBufStr(buf, prefix);
   stdBufI32(buf, id);
 }
 
-fn pushBusGenName(buf: usize, prefix: ptr<u8>, busId: i32, genIdx: i32): void {
+function pushBusGenName(buf: usize, prefix: ptr<u8>, busId: i32, genIdx: i32): void {
   stdBufReset(buf);
   stdBufStr(buf, prefix);
   stdBufI32(buf, busId);
@@ -92,13 +92,13 @@ fn pushBusGenName(buf: usize, prefix: ptr<u8>, busId: i32, genIdx: i32): void {
   stdBufI32(buf, genIdx);
 }
 
-fn accumExpr(bp: usize, acc: i32, term: i32): i32 {
+function accumExpr(bp: usize, acc: i32, term: i32): i32 {
   if (acc < 0) return term;
   return dbExprBin(bp, DB_OP_ADD, acc, term);
 }
 
 @unsafe
-export fn psseToDae(rawPtr: usize, dyrPtr: usize, namePtr: usize, nameLen: i32): usize {
+export function psseToDae(rawPtr: usize, dyrPtr: usize, namePtr: usize, nameLen: i32): usize {
   let effNamePtr: usize = namePtr;
   let effNameLen: i32 = nameLen;
   if (effNamePtr == 0 || effNameLen <= 0) {
@@ -112,15 +112,15 @@ export fn psseToDae(rawPtr: usize, dyrPtr: usize, namePtr: usize, nameLen: i32):
   let nBuses: i32 = raw.nBuses;
   if (nBuses <= 0) return bp;
 
-  let sbase: f64 = raw.sbase > 0.0 ? raw.sbase : 100.0;
-  let nameBuf: usize = stdBufNew(64);
+  let sbase: f64 = raw.sbase if raw.sbase > 0.0 else 100.0;
+  let nameBuf: StdBuf = stdBufNew(64);
 
   // 1. Add bus voltage angle (theta_<busNum>) and magnitude (V_<busNum>) variables
   let thetaVars: ptr<i32> = stdAlloc(nBuses * 4) as ptr<i32>;
   let vVars: ptr<i32> = stdAlloc(nBuses * 4) as ptr<i32>;
   for (let i: i32 = 0; i < nBuses; i += 1) {
     let busId: i32 = raw.busIds[i];
-    let vm0: f64 = raw.busVm[i] > 0.0 ? raw.busVm[i] : 1.0;
+    let vm0: f64 = raw.busVm[i] if raw.busVm[i] > 0.0 else 1.0;
     let va0: f64 = raw.busVaRad[i];
 
     pushPrefixAndId(nameBuf, "theta_" as ptr<u8>, busId);
@@ -171,7 +171,7 @@ export fn psseToDae(rawPtr: usize, dyrPtr: usize, namePtr: usize, nameLen: i32):
     let gs: f64 = r / denom;
     let bs: f64 = -x / denom;
     let bHalf: f64 = 0.5 * raw.brB[k];
-    let tap: f64 = raw.brTap[k] > 1.0e-6 ? raw.brTap[k] : 1.0;
+    let tap: f64 = raw.brTap[k] if raw.brTap[k] > 1.0e-6 else 1.0;
     let tap2: f64 = tap * tap;
 
     gBus[f * nBuses + f] += gs / tap2;
@@ -190,7 +190,7 @@ export fn psseToDae(rawPtr: usize, dyrPtr: usize, namePtr: usize, nameLen: i32):
   // 3. Emit nodal AC power flow / slack / PV boundary equations (2 equations per bus -> square)
   for (let i: i32 = 0; i < nBuses; i += 1) {
     let bt: i32 = raw.busTypes[i]; // 0=Slack (ide 3), 1=PV (ide 2), 2=PQ (ide 1)
-    let vm0: f64 = raw.busVm[i] > 0.0 ? raw.busVm[i] : 1.0;
+    let vm0: f64 = raw.busVm[i] if raw.busVm[i] > 0.0 else 1.0;
     let va0: f64 = raw.busVaRad[i];
     let viE: i32 = dbExprVar(bp, vVars[i]);
     let tiE: i32 = dbExprVar(bp, thetaVars[i]);
@@ -294,18 +294,18 @@ export fn psseToDae(rawPtr: usize, dyrPtr: usize, namePtr: usize, nameLen: i32):
         let xdp: f64 = 0.3;
 
         if (rec.kind == (DyrModelKind.GENCLS as i32)) {
-          hSec = pc > 0 && p[0] > 0.0 ? p[0] : 4.0;
-          dPu = pc > 1 && p[1] >= 0.0 ? p[1] : 1.0;
+          hSec = p[0] if pc > 0 && p[0] > 0.0 else 4.0;
+          dPu = p[1] if pc > 1 && p[1] >= 0.0 else 1.0;
           xdp = 0.3;
         } else if (rec.kind == (DyrModelKind.GENSAL as i32) || rec.kind == (DyrModelKind.GENSAE as i32)) {
-          hSec = pc > 3 && p[3] > 0.0 ? p[3] : 4.0;
-          dPu = pc > 4 && p[4] >= 0.0 ? p[4] : 1.0;
-          xdp = pc > 7 && p[7] > 1.0e-4 ? p[7] : 0.35;
+          hSec = p[3] if pc > 3 && p[3] > 0.0 else 4.0;
+          dPu = p[4] if pc > 4 && p[4] >= 0.0 else 1.0;
+          xdp = p[7] if pc > 7 && p[7] > 1.0e-4 else 0.35;
         } else {
           // GENROU / GENROE / GENTPJ
-          hSec = pc > 4 && p[4] > 0.0 ? p[4] : 4.0;
-          dPu = pc > 5 && p[5] >= 0.0 ? p[5] : 1.0;
-          xdp = pc > 8 && p[8] > 1.0e-4 ? p[8] : 0.3;
+          hSec = p[4] if pc > 4 && p[4] > 0.0 else 4.0;
+          dPu = p[5] if pc > 5 && p[5] >= 0.0 else 1.0;
+          xdp = p[8] if pc > 8 && p[8] > 1.0e-4 else 0.3;
         }
 
         // Look up co-located Exciter and Governor on the same bus
@@ -323,29 +323,29 @@ export fn psseToDae(rawPtr: usize, dyrPtr: usize, namePtr: usize, nameLen: i32):
           let apc: i32 = aux.paramCount;
           if (!hasExc && aux.family == (DyrModelFamily.Exciter as i32)) {
             if (aux.kind == (DyrModelKind.SEXS as i32)) {
-              ka = apc > 2 && ap[2] > 0.0 ? ap[2] : 100.0;
-              ta = apc > 3 && ap[3] > 1.0e-3 ? ap[3] : 0.05;
+              ka = ap[2] if apc > 2 && ap[2] > 0.0 else 100.0;
+              ta = ap[3] if apc > 3 && ap[3] > 1.0e-3 else 0.05;
             } else if (aux.kind == (DyrModelKind.ESST1A as i32)) {
-              ka = apc > 7 && ap[7] > 0.0 ? ap[7] : 200.0;
-              ta = apc > 8 && ap[8] > 1.0e-3 ? ap[8] : 0.02;
+              ka = ap[7] if apc > 7 && ap[7] > 0.0 else 200.0;
+              ta = ap[8] if apc > 8 && ap[8] > 1.0e-3 else 0.02;
             } else if (aux.kind == (DyrModelKind.EXST1 as i32)) {
-              ka = apc > 4 && ap[4] > 0.0 ? ap[4] : 100.0;
-              ta = apc > 5 && ap[5] > 1.0e-3 ? ap[5] : 0.02;
+              ka = ap[4] if apc > 4 && ap[4] > 0.0 else 100.0;
+              ta = ap[5] if apc > 5 && ap[5] > 1.0e-3 else 0.02;
             } else {
-              ka = apc > 1 && ap[1] > 0.0 ? ap[1] : 100.0;
-              ta = apc > 2 && ap[2] > 1.0e-3 ? ap[2] : 0.04;
+              ka = ap[1] if apc > 1 && ap[1] > 0.0 else 100.0;
+              ta = ap[2] if apc > 2 && ap[2] > 1.0e-3 else 0.04;
             }
             hasExc = true;
           } else if (!hasGov && aux.family == (DyrModelFamily.Governor as i32)) {
-            rDroop = apc > 0 && ap[0] > 1.0e-4 ? ap[0] : 0.05;
-            tGov = apc > 1 && ap[1] > 1.0e-3 ? ap[1] : 0.5;
+            rDroop = ap[0] if apc > 0 && ap[0] > 1.0e-4 else 0.05;
+            tGov = ap[1] if apc > 1 && ap[1] > 1.0e-3 else 0.5;
             hasGov = true;
           }
         }
 
-        let v0: f64 = raw.busVm[busIdx] > 0.0 ? raw.busVm[busIdx] : 1.0;
+        let v0: f64 = raw.busVm[busIdx] if raw.busVm[busIdx] > 0.0 else 1.0;
         let theta0: f64 = raw.busVaRad[busIdx];
-        let efd0: f64 = v0 > 1.0 ? v0 + 0.06 : 1.08;
+        let efd0: f64 = v0 + 0.06 if v0 > 1.0 else 1.08;
         let pGenPu: f64 = raw.busPMw[busIdx] / sbase;
         if (pGenPu <= 0.0) pGenPu = 0.5;
         let pMaxPu: f64 = (efd0 * v0) / xdp;
@@ -423,9 +423,7 @@ export fn psseToDae(rawPtr: usize, dyrPtr: usize, namePtr: usize, nameLen: i32):
         // Swing equation 2: 2.0 * H * der(omega) = Pm - Pe - D * (omega - 1.0)
         let sw2Lhs: i32 = dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, 2.0 * hSec), dbExprDer(bp, omegaE));
         let pmMinusPe: i32 = dbExprBin(bp, DB_OP_SUB, pmE, peE);
-        let sw2Rhs: i32 = dPu > 0.0
-          ? dbExprBin(bp, DB_OP_SUB, pmMinusPe, dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, dPu), dOmega))
-          : pmMinusPe;
+        let sw2Rhs: i32 = dbExprBin(bp, DB_OP_SUB, pmMinusPe, dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, dPu), dOmega)) if dPu > 0.0 else pmMinusPe;
         dbAddEq(bp, DB_EQ_SIMPLE, sw2Lhs, sw2Rhs, 0);
 
         // Electrical power coupling: Pe = (Efd * V_bus / Xdp) * sin(delta - theta_bus)
@@ -441,13 +439,13 @@ export fn psseToDae(rawPtr: usize, dyrPtr: usize, namePtr: usize, nameLen: i32):
   return bp;
 }
 
-fn internPrefixedId(oPtr: usize, buf: usize, prefix: ptr<u8>, id: i32): i32 {
+function internPrefixedId(oPtr: usize, buf: usize, prefix: ptr<u8>, id: i32): i32 {
   pushPrefixAndId(buf, prefix, id);
   return ontoIntern(oPtr, stdBufDataPtr(buf), stdBufLen(buf));
 }
 
 @unsafe
-export fn psseToOntology(rawPtr: usize, dyrPtr: usize): usize {
+export function psseToOntology(rawPtr: usize, dyrPtr: usize): usize {
   let oPtr: usize = ontoDynamicNew();
 
   // TBox taxonomy
@@ -480,12 +478,12 @@ export fn psseToOntology(rawPtr: usize, dyrPtr: usize): usize {
   let pAttTo: i32 = ontoIntern(oPtr, "attachedTo" as ptr<u8> as usize, 10);
   let pIsA: i32 = ontoFindSymbol(oPtr, "isA" as ptr<u8> as usize, 3);
 
-  let nameBuf: usize = stdBufNew(64);
+  let nameBuf: StdBuf = stdBufNew(64);
 
   if (rawPtr != 0) {
     let raw: ptr<PsseRawCase> = rawPtr as ptr<PsseRawCase>;
     let nBuses: i32 = raw.nBuses;
-    let busSyms: ptr<i32> = stdAlloc((nBuses > 0 ? nBuses : 1) * 4) as ptr<i32>;
+    let busSyms: ptr<i32> = stdAlloc((nBuses if nBuses > 0 else 1) * 4) as ptr<i32>;
 
     // Buses + implicit Generators & Loads
     for (let i: i32 = 0; i < nBuses; i += 1) {
@@ -495,7 +493,7 @@ export fn psseToOntology(rawPtr: usize, dyrPtr: usize): usize {
       if (bSym <= 0) continue;
 
       let bt: i32 = raw.busTypes[i];
-      let bCls: i32 = bt == 0 ? cSlack : (bt == 1 ? cPv : cPq);
+      let bCls: i32 = cSlack if bt == 0 else (cPv if bt == 1 else cPq);
       ontoAddFact(oPtr, pTypeOf, bSym, bCls, 0, 1);
       if (pIsA > 0) ontoAddFact(oPtr, pIsA, bSym, bCls, 0, 1);
 
@@ -524,8 +522,8 @@ export fn psseToOntology(rawPtr: usize, dyrPtr: usize): usize {
       let tIdx: i32 = raw.brTo[k];
       if (fIdx < 0 || fIdx >= nBuses || tIdx < 0 || tIdx >= nBuses) continue;
       let isXfmr: bool = fabs(raw.brTap[k] - 1.0) > 1.0e-6;
-      let brSym: i32 = internPrefixedId(oPtr, nameBuf, isXfmr ? ("xfmr_" as ptr<u8>) : ("branch_" as ptr<u8>), k + 1);
-      let brCls: i32 = isXfmr ? cXfmr : cBranch;
+      let brSym: i32 = internPrefixedId(oPtr, nameBuf, ("xfmr_" as ptr<u8>) if isXfmr else ("branch_" as ptr<u8>), k + 1);
+      let brCls: i32 = cXfmr if isXfmr else cBranch;
       if (brSym > 0) {
         ontoAddFact(oPtr, pTypeOf, brSym, brCls, 0, 1);
         if (pIsA > 0) ontoAddFact(oPtr, pIsA, brSym, brCls, 0, 1);
@@ -574,7 +572,7 @@ export fn psseToOntology(rawPtr: usize, dyrPtr: usize): usize {
 }
 
 @unsafe
-export fn psseToTable(rawPtr: usize): usize {
+export function psseToTable(rawPtr: usize): usize {
   if (rawPtr == 0) return tableNew(0, 8);
   let raw: ptr<PsseRawCase> = rawPtr as ptr<PsseRawCase>;
   let count: i32 = raw.nBuses;
@@ -582,7 +580,7 @@ export fn psseToTable(rawPtr: usize): usize {
   let radToDeg: f64 = 180.0 / MATH_PI;
   for (let i: i32 = 0; i < count; i += 1) {
     let rp: usize = stdAlloc(sizeof(PsseBusRow));
-    let row: PsseBusRow = changetype<PsseBusRow>(rp);
+    let row: PsseBusRow = (rp as PsseBusRow);
     row.busId = raw.busIds[i];
     row.busType = raw.busTypes[i];
     row.vmPu = raw.busVm[i];
@@ -597,7 +595,7 @@ export fn psseToTable(rawPtr: usize): usize {
 }
 
 @unsafe
-export fn psseImportSource(
+export function psseImportSource(
   rawSrcPtr: usize,
   rawSrcLen: i32,
   dyrSrcPtr: usize,
@@ -606,7 +604,7 @@ export fn psseImportSource(
   targetLen: i32
 ): usize {
   let resPtr: usize = polyglotResultNew(LANG_PSSE);
-  let r: PolyglotImportResult = changetype<PolyglotImportResult>(resPtr);
+  let r: PolyglotImportResult = (resPtr as PolyglotImportResult);
 
   if (rawSrcPtr == 0 || rawSrcLen <= 0) {
     if (dyrSrcPtr != 0 && dyrSrcLen > 0) {
@@ -614,7 +612,7 @@ export fn psseImportSource(
       let dyr: ptr<PsseDyrCase> = psseParseDyr(pool, dyrSrcPtr, dyrSrcLen);
       if ((dyr as usize) != 0) {
         r.auxPtr = dyr as usize;
-        r.daePtr = daeBuilderNew(targetLen > 0 ? targetPtr : ("PsseDyr" as usize), targetLen > 0 ? targetLen : 7);
+        r.daePtr = daeBuilderNew(targetPtr if targetLen > 0 else ("PsseDyr" as usize), targetLen if targetLen > 0 else 7);
         r.ontoPtr = psseToOntology(0, dyr as usize);
         r.tablePtr = tableNew(0, 8);
         return resPtr;

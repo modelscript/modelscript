@@ -46,13 +46,13 @@ function parseIntArg(p: usize, len: i32, fallback: i32): i32 {
       any = true;
     }
   }
-  return any ? v : fallback;
+  return v if any else fallback;
 }
 
 function countRdErrors(arena: CstArena, nodeId: CstId, depth: i32): i32 {
   if ((arena as usize) == 0 || nodeId < 0 || depth > 1024) return 0;
   let n: CstNode = (arena.nodesPtr + ((nodeId * 28) as usize)) as CstNode;
-  let cnt: i32 = n.kind == CST_ERROR ? 1 : 0;
+  let cnt: i32 = 1 if n.kind == CST_ERROR else 0;
   let ch: CstId = n.firstChild;
   while (ch >= 0) {
     cnt += countRdErrors(arena, ch, depth + 1);
@@ -62,7 +62,7 @@ function countRdErrors(arena: CstArena, nodeId: CstId, depth: i32): i32 {
 }
 
 @unsafe
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(64);
   let argc: i32 = host_arg_count();
   if (argc < 3) {
@@ -111,13 +111,13 @@ export fn main(): i32 {
       let r: CstId = parseWithAotGlr(srcPtr, srcLen);
       let a: usize = aotGlrLastArena();
       if (i == iters - 1) {
-        lastNodes = a != 0 ? (a as CstArena).nodeCount : 0;
+        lastNodes = (a as CstArena).nodeCount if a != 0 else 0;
         lastErrs = aotGlrCountErrors(r, 0);
       }
     } else {
       let a: CstArena = moParseProgram(srcPtr, srcLen, rootBox);
       if (i == iters - 1) {
-        lastNodes = (a as usize) != 0 ? a.nodeCount : 0;
+        lastNodes = a.nodeCount if (a as usize) != 0 else 0;
         lastErrs = countRdErrors(a, rootBox[0], 0);
       }
     }
@@ -129,7 +129,7 @@ export fn main(): i32 {
 
   let out: usize = stdBufNew(256);
   stdBufStr(out, "BENCH mode=" as ptr<u8>);
-  stdBufStr(out, (isGlr ? "glr" : "rd") as ptr<u8>);
+  stdBufStr(out, ("glr" if isGlr else "rd") as ptr<u8>);
   stdBufStr(out, " bytes=" as ptr<u8>);
   stdBufI32(out, srcLen);
   stdBufStr(out, " iters=" as ptr<u8>);

@@ -146,7 +146,7 @@ function ssaValWasmType(f: SsaFunc, v: i32): i32 {
 function resolveStrOffset(firstStrPtr: usize, strPtr: usize, strLen: i32): i32 {
   let cur: usize = firstStrPtr;
   while (cur != 0) {
-    let s: StrEntry = changetype<StrEntry>(cur);
+    let s: StrEntry = cur as StrEntry;
     if (s.len == strLen && (s.ptr == strPtr || (s.ptr != 0 && strPtr != 0 && sliceEq(s.ptr, s.len, strPtr, strLen)))) {
       return s.offset;
     }
@@ -203,7 +203,7 @@ export function isSsaFnEligibleWasm(
   hostTimeNsIdx: i32
 ): bool {
   if (ssaFnPtr == 0) return false;
-  let f: SsaFunc = changetype<SsaFunc>(ssaFnPtr);
+  let f: SsaFunc = ssaFnPtr as SsaFunc;
   if (f.blockCount <= 0 || f.paramCount < 0) return false;
   if (f.rpoCount <= 0) {
     ssaComputeRpoAndPreds(ssaFnPtr);
@@ -213,7 +213,7 @@ export function isSsaFnEligibleWasm(
 
   for (let ri: i32 = 0; ri < orderCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     if (
       blk.termOp != TERM_JMP &&
       blk.termOp != TERM_BR &&
@@ -232,7 +232,7 @@ export function isSsaFnEligibleWasm(
 
     let iid: i32 = blk.firstInst;
     while (iid >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, iid));
+      let inst: SsaInst = ssaInstPtr(f, iid) as SsaInst;
       let nxt: i32 = inst.nextInst;
       let op: i32 = inst.op;
       if (op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
@@ -279,11 +279,11 @@ function emitCoerceWasm(b: usize, fromWty: i32, toWty: i32, isUnsigned: bool): v
 
   if (fromWty == WASM_I32) {
     if (toWty == WASM_I64) {
-      emitByte(b, isUnsigned ? 0xad : 0xac); // i64.extend_i32_{u,s}
+      emitByte(b, 0xad if isUnsigned else 0xac); // i64.extend_i32_{u,s}
     } else if (toWty == WASM_F64) {
-      emitByte(b, isUnsigned ? 0xb8 : 0xb7); // f64.convert_i32_{u,s}
+      emitByte(b, 0xb8 if isUnsigned else 0xb7); // f64.convert_i32_{u,s}
     } else if (toWty == WASM_F32) {
-      emitByte(b, isUnsigned ? 0xb3 : 0xb2); // f32.convert_i32_{u,s}
+      emitByte(b, 0xb3 if isUnsigned else 0xb2); // f32.convert_i32_{u,s}
     }
     return;
   }
@@ -292,9 +292,9 @@ function emitCoerceWasm(b: usize, fromWty: i32, toWty: i32, isUnsigned: bool): v
     if (toWty == WASM_I32) {
       emitByte(b, 0xa7); // i32.wrap_i64
     } else if (toWty == WASM_F64) {
-      emitByte(b, isUnsigned ? 0xba : 0xb9); // f64.convert_i64_{u,s}
+      emitByte(b, 0xba if isUnsigned else 0xb9); // f64.convert_i64_{u,s}
     } else if (toWty == WASM_F32) {
-      emitByte(b, isUnsigned ? 0xb5 : 0xb4); // f32.convert_i64_{u,s}
+      emitByte(b, 0xb5 if isUnsigned else 0xb4); // f32.convert_i64_{u,s}
     }
     return;
   }
@@ -303,9 +303,9 @@ function emitCoerceWasm(b: usize, fromWty: i32, toWty: i32, isUnsigned: bool): v
     if (toWty == WASM_F64) {
       emitByte(b, 0xbb); // f64.promote_f32
     } else if (toWty == WASM_I32) {
-      emitByte(b, isUnsigned ? 0xa9 : 0xa8); // i32.trunc_f32_{u,s}
+      emitByte(b, 0xa9 if isUnsigned else 0xa8); // i32.trunc_f32_{u,s}
     } else if (toWty == WASM_I64) {
-      emitByte(b, isUnsigned ? 0xaf : 0xae); // i64.trunc_f32_{u,s}
+      emitByte(b, 0xaf if isUnsigned else 0xae); // i64.trunc_f32_{u,s}
     }
     return;
   }
@@ -314,9 +314,9 @@ function emitCoerceWasm(b: usize, fromWty: i32, toWty: i32, isUnsigned: bool): v
     if (toWty == WASM_F32) {
       emitByte(b, 0xb6); // f32.demote_f64
     } else if (toWty == WASM_I32) {
-      emitByte(b, isUnsigned ? 0xab : 0xaa); // i32.trunc_f64_{u,s}
+      emitByte(b, 0xab if isUnsigned else 0xaa); // i32.trunc_f64_{u,s}
     } else if (toWty == WASM_I64) {
-      emitByte(b, isUnsigned ? 0xb1 : 0xb0); // i64.trunc_f64_{u,s}
+      emitByte(b, 0xb1 if isUnsigned else 0xb0); // i64.trunc_f64_{u,s}
     }
   }
 }
@@ -398,7 +398,7 @@ function emitPushCondI32(ctx: WasmSsaCtx, condVal: i32): void {
 @unsafe
 function emitMemAddr(ctx: WasmSsaCtx, baseVal: i32, idxVal: i32, scale: i32, disp64: i64): i32 {
   let b: usize = ctx.b;
-  let effScale: i32 = scale > 0 ? scale : 1;
+  let effScale: i32 = scale if scale > 0 else 1;
   let disp: i32 = disp64 as i32;
 
   emitGetVal(ctx, baseVal, WASM_I32);
@@ -448,16 +448,16 @@ function emitIntBinOp(ctx: WasmSsaCtx, inst: SsaInst): void {
   emitGetVal(ctx, inst.arg0, dstWty);
   emitGetVal(ctx, inst.arg1, dstWty);
 
-  if (op == OP_ADD) emitByte(b, is64 ? 0x7c : 0x6a);
-  else if (op == OP_SUB) emitByte(b, is64 ? 0x7d : 0x6b);
-  else if (op == OP_MUL) emitByte(b, is64 ? 0x7e : 0x6c);
-  else if (op == OP_SDIV) emitByte(b, is64 ? (isU ? 0x80 : 0x7f) : (isU ? 0x6e : 0x6d));
-  else if (op == OP_SREM) emitByte(b, is64 ? (isU ? 0x82 : 0x81) : (isU ? 0x70 : 0x6f));
-  else if (op == OP_AND) emitByte(b, is64 ? 0x83 : 0x71);
-  else if (op == OP_OR) emitByte(b, is64 ? 0x84 : 0x72);
-  else if (op == OP_XOR) emitByte(b, is64 ? 0x85 : 0x73);
-  else if (op == OP_SHL) emitByte(b, is64 ? 0x86 : 0x74);
-  else if (op == OP_ASHR) emitByte(b, is64 ? (isU ? 0x88 : 0x87) : (isU ? 0x76 : 0x75));
+  if (op == OP_ADD) emitByte(b, 0x7c if is64 else 0x6a);
+  else if (op == OP_SUB) emitByte(b, 0x7d if is64 else 0x6b);
+  else if (op == OP_MUL) emitByte(b, 0x7e if is64 else 0x6c);
+  else if (op == OP_SDIV) emitByte(b, (0x80 if isU else 0x7f) if is64 else (0x6e if isU else 0x6d));
+  else if (op == OP_SREM) emitByte(b, (0x82 if isU else 0x81) if is64 else (0x70 if isU else 0x6f));
+  else if (op == OP_AND) emitByte(b, 0x83 if is64 else 0x71);
+  else if (op == OP_OR) emitByte(b, 0x84 if is64 else 0x72);
+  else if (op == OP_XOR) emitByte(b, 0x85 if is64 else 0x73);
+  else if (op == OP_SHL) emitByte(b, 0x86 if is64 else 0x74);
+  else if (op == OP_ASHR) emitByte(b, (0x88 if isU else 0x87) if is64 else (0x76 if isU else 0x75));
 
   emitSetOrDropDst(ctx, inst.dstVal);
 }
@@ -474,10 +474,10 @@ function emitFloatBinOp(ctx: WasmSsaCtx, inst: SsaInst): void {
   emitGetVal(ctx, inst.arg0, dstWty);
   emitGetVal(ctx, inst.arg1, dstWty);
 
-  if (op == OP_FADD) emitByte(b, isF32 ? 0x92 : 0xa0);
-  else if (op == OP_FSUB) emitByte(b, isF32 ? 0x93 : 0xa1);
-  else if (op == OP_FMUL) emitByte(b, isF32 ? 0x94 : 0xa2);
-  else if (op == OP_FDIV) emitByte(b, isF32 ? 0x95 : 0xa3);
+  if (op == OP_FADD) emitByte(b, 0x92 if isF32 else 0xa0);
+  else if (op == OP_FSUB) emitByte(b, 0x93 if isF32 else 0xa1);
+  else if (op == OP_FMUL) emitByte(b, 0x94 if isF32 else 0xa2);
+  else if (op == OP_FDIV) emitByte(b, 0x95 if isF32 else 0xa3);
 
   emitSetOrDropDst(ctx, inst.dstVal);
 }
@@ -488,7 +488,7 @@ function emitCmpOp(ctx: WasmSsaCtx, inst: SsaInst): void {
   let b: usize = ctx.b;
   let w0: i32 = ssaValWasmType(f, inst.arg0);
   let w1: i32 = ssaValWasmType(f, inst.arg1);
-  let cmpWty: i32 = (w0 == WASM_I64 || w1 == WASM_I64) ? WASM_I64 : WASM_I32;
+  let cmpWty: i32 = WASM_I64 if (w0 == WASM_I64 || w1 == WASM_I64) else WASM_I32;
   let is64: bool = cmpWty == WASM_I64;
   let isU: bool = isUnsignedSsaType(f.valTypePtr[inst.arg0]) || isUnsignedSsaType(f.valTypePtr[inst.arg1]);
   let cc: i32 = inst.aux;
@@ -496,12 +496,12 @@ function emitCmpOp(ctx: WasmSsaCtx, inst: SsaInst): void {
   emitGetVal(ctx, inst.arg0, cmpWty);
   emitGetVal(ctx, inst.arg1, cmpWty);
 
-  if (cc == CC_EQ) emitByte(b, is64 ? 0x51 : 0x46);
-  else if (cc == CC_NE) emitByte(b, is64 ? 0x52 : 0x47);
-  else if (cc == CC_LT) emitByte(b, is64 ? (isU ? 0x54 : 0x53) : (isU ? 0x49 : 0x48));
-  else if (cc == CC_GT) emitByte(b, is64 ? (isU ? 0x56 : 0x55) : (isU ? 0x4b : 0x4a));
-  else if (cc == CC_LE) emitByte(b, is64 ? (isU ? 0x58 : 0x57) : (isU ? 0x4d : 0x4c));
-  else emitByte(b, is64 ? (isU ? 0x5a : 0x59) : (isU ? 0x4f : 0x4e)); // CC_GE
+  if (cc == CC_EQ) emitByte(b, 0x51 if is64 else 0x46);
+  else if (cc == CC_NE) emitByte(b, 0x52 if is64 else 0x47);
+  else if (cc == CC_LT) emitByte(b, (0x54 if isU else 0x53) if is64 else (0x49 if isU else 0x48));
+  else if (cc == CC_GT) emitByte(b, (0x56 if isU else 0x55) if is64 else (0x4b if isU else 0x4a));
+  else if (cc == CC_LE) emitByte(b, (0x58 if isU else 0x57) if is64 else (0x4d if isU else 0x4c));
+  else emitByte(b, (0x5a if isU else 0x59) if is64 else (0x4f if isU else 0x4e)); // CC_GE
 
   let dstWty: i32 = ssaValWasmType(f, inst.dstVal);
   if (dstWty != WASM_I32) emitCoerceWasm(b, WASM_I32, dstWty, true);
@@ -514,19 +514,19 @@ function emitFcmpOp(ctx: WasmSsaCtx, inst: SsaInst): void {
   let b: usize = ctx.b;
   let w0: i32 = ssaValWasmType(f, inst.arg0);
   let w1: i32 = ssaValWasmType(f, inst.arg1);
-  let cmpWty: i32 = (w0 == WASM_F32 && w1 == WASM_F32) ? WASM_F32 : WASM_F64;
+  let cmpWty: i32 = WASM_F32 if (w0 == WASM_F32 && w1 == WASM_F32) else WASM_F64;
   let isF32: bool = cmpWty == WASM_F32;
   let cc: i32 = inst.aux;
 
   emitGetVal(ctx, inst.arg0, cmpWty);
   emitGetVal(ctx, inst.arg1, cmpWty);
 
-  if (cc == CC_EQ) emitByte(b, isF32 ? 0x5b : 0x61);
-  else if (cc == CC_NE) emitByte(b, isF32 ? 0x5c : 0x62);
-  else if (cc == CC_LT) emitByte(b, isF32 ? 0x5d : 0x63);
-  else if (cc == CC_GT) emitByte(b, isF32 ? 0x5e : 0x64);
-  else if (cc == CC_LE) emitByte(b, isF32 ? 0x5f : 0x65);
-  else emitByte(b, isF32 ? 0x60 : 0x66); // CC_GE
+  if (cc == CC_EQ) emitByte(b, 0x5b if isF32 else 0x61);
+  else if (cc == CC_NE) emitByte(b, 0x5c if isF32 else 0x62);
+  else if (cc == CC_LT) emitByte(b, 0x5d if isF32 else 0x63);
+  else if (cc == CC_GT) emitByte(b, 0x5e if isF32 else 0x64);
+  else if (cc == CC_LE) emitByte(b, 0x5f if isF32 else 0x65);
+  else emitByte(b, 0x60 if isF32 else 0x66); // CC_GE
 
   let dstWty: i32 = ssaValWasmType(f, inst.dstVal);
   if (dstWty != WASM_I32) emitCoerceWasm(b, WASM_I32, dstWty, true);
@@ -572,7 +572,7 @@ function emitLoadOp(ctx: WasmSsaCtx, inst: SsaInst): void {
   let f: SsaFunc = ctx.f;
   let b: usize = ctx.b;
   let auxTy: i32 = inst.aux & 65535;
-  let memTy: i32 = auxTy != 0 ? auxTy : inst.ty;
+  let memTy: i32 = auxTy if auxTy != 0 else inst.ty;
   let off: i32 = emitMemAddr(ctx, inst.arg0, inst.arg1, (inst.aux >> 16) & 65535, inst.imm64);
 
   let loadedWty: i32 = WASM_I32;
@@ -608,7 +608,7 @@ function emitLoadOp(ctx: WasmSsaCtx, inst: SsaInst): void {
 function emitStoreOp(ctx: WasmSsaCtx, inst: SsaInst): void {
   let b: usize = ctx.b;
   let auxTy: i32 = inst.aux & 65535;
-  let memTy: i32 = auxTy != 0 ? auxTy : inst.ty;
+  let memTy: i32 = auxTy if auxTy != 0 else inst.ty;
   let off: i32 = emitMemAddr(ctx, inst.arg0, inst.arg1, (inst.aux >> 16) & 65535, inst.imm64);
   let valWty: i32 = wasmValType(memTy);
 
@@ -732,7 +732,7 @@ function emitSsaInstWasm(ctx: WasmSsaCtx, inst: SsaInst): void {
     let dstWty: i32 = ssaValWasmType(f, inst.dstVal);
     if (dstWty == WASM_I64) {
       emitGetVal(ctx, inst.arg0, WASM_I64);
-      emitByte(b, 0x42); emitI64(b, -1 as i64);
+      emitByte(b, 0x42); emitI64(b, -1i64);
       emitByte(b, 0x85); // i64.xor
     } else {
       emitGetVal(ctx, inst.arg0, WASM_I32);
@@ -769,9 +769,9 @@ function emitSsaInstWasm(ctx: WasmSsaCtx, inst: SsaInst): void {
     let isF32: bool = dstWty == WASM_F32;
     emitGetVal(ctx, inst.arg0, dstWty);
     emitGetVal(ctx, inst.arg1, dstWty);
-    emitByte(b, isF32 ? 0x94 : 0xa2); // f{32,64}.mul
+    emitByte(b, 0x94 if isF32 else 0xa2); // f{32,64}.mul
     emitGetVal(ctx, inst.arg2, dstWty);
-    emitByte(b, isF32 ? 0x92 : 0xa0); // f{32,64}.add
+    emitByte(b, 0x92 if isF32 else 0xa0); // f{32,64}.add
     emitSetOrDropDst(ctx, inst.dstVal);
     return;
   }
@@ -780,7 +780,7 @@ function emitSsaInstWasm(ctx: WasmSsaCtx, inst: SsaInst): void {
     let dstWty: i32 = ssaValWasmType(f, inst.dstVal);
     if (dstWty != WASM_F32 && dstWty != WASM_F64) dstWty = WASM_F64;
     emitGetVal(ctx, inst.arg0, dstWty);
-    emitByte(b, dstWty == WASM_F32 ? 0x8c : 0x9a);
+    emitByte(b, 0x8c if dstWty == WASM_F32 else 0x9a);
     emitSetOrDropDst(ctx, inst.dstVal);
     return;
   }
@@ -799,7 +799,7 @@ function emitSsaInstWasm(ctx: WasmSsaCtx, inst: SsaInst): void {
   }
 
   if (op == OP_ITOF) {
-    let srcTy: i32 = inst.aux != 0 ? inst.aux : f.valTypePtr[inst.arg0];
+    let srcTy: i32 = inst.aux if inst.aux != 0 else f.valTypePtr[inst.arg0];
     let srcWty: i32 = ssaValWasmType(f, inst.arg0);
     let dstWty: i32 = ssaValWasmType(f, inst.dstVal);
     if (dstWty != WASM_F32 && dstWty != WASM_F64) dstWty = WASM_F64;
@@ -810,7 +810,7 @@ function emitSsaInstWasm(ctx: WasmSsaCtx, inst: SsaInst): void {
   }
 
   if (op == OP_FTOI) {
-    let dstTy: i32 = inst.ty != 0 ? inst.ty : inst.aux;
+    let dstTy: i32 = inst.ty if inst.ty != 0 else inst.aux;
     let srcWty: i32 = ssaValWasmType(f, inst.arg0);
     if (srcWty != WASM_F32 && srcWty != WASM_F64) srcWty = WASM_F64;
     let dstWty: i32 = ssaValWasmType(f, inst.dstVal);
@@ -833,7 +833,7 @@ function emitSsaInstWasm(ctx: WasmSsaCtx, inst: SsaInst): void {
   }
 
   if (op == OP_STORE_GLOBAL) {
-    let gWty: i32 = inst.ty != 0 ? wasmValType(inst.ty) : ssaValWasmType(f, inst.arg0);
+    let gWty: i32 = wasmValType(inst.ty) if inst.ty != 0 else ssaValWasmType(f, inst.arg0);
     emitGetVal(ctx, inst.arg0, gWty);
     emitByte(b, 0x24); // global.set
     emitU32(b, inst.aux);
@@ -917,8 +917,8 @@ function emitEdgeCopiesWasm(ctx: WasmSsaCtx, targetBlkId: i32, argStart: i32, ar
   if (argCount <= 0 || targetBlkId < 0) return;
   let f: SsaFunc = ctx.f;
   let b: usize = ctx.b;
-  let tBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, targetBlkId));
-  let cnt: i32 = argCount < tBlk.paramCount ? argCount : tBlk.paramCount;
+  let tBlk: SsaBlock = ssaBlockPtr(f, targetBlkId) as SsaBlock;
+  let cnt: i32 = argCount if argCount < tBlk.paramCount else tBlk.paramCount;
   if (cnt <= 0) return;
 
   // Push all edge args onto WASM stack first, then pop in reverse -> parallel-copy safe
@@ -1014,7 +1014,7 @@ function emitTerminatorWasm(
 
 @unsafe
 function markValUsed(used: ptr<u8>, valCount: i32, v: i32): void {
-  if (v >= 0 && v < valCount) used[v] = 1 as u8;
+  if (v >= 0 && v < valCount) used[v] = 1u8;
 }
 
 @unsafe
@@ -1032,34 +1032,34 @@ export function emitSsaFnWasmWithEnv(
     return false;
   }
 
-  let f: SsaFunc = changetype<SsaFunc>(ssaFnPtr);
+  let f: SsaFunc = ssaFnPtr as SsaFunc;
   let b: usize = st.out;
   let orderCount: i32 = f.rpoCount;
   let paramCount: i32 = f.paramCount;
-  let effBase: i32 = baseLocalCount > paramCount ? baseLocalCount : paramCount;
+  let effBase: i32 = baseLocalCount if baseLocalCount > paramCount else paramCount;
 
-  let vc: i32 = f.valCount > 0 ? f.valCount : 1;
+  let vc: i32 = f.valCount if f.valCount > 0 else 1;
   let valLocal: ptr<i32> = alloc(vc * 4) as ptr<i32>;
   let valWasmTy: ptr<i32> = alloc(vc * 4) as ptr<i32>;
   let needLocal: ptr<u8> = alloc(vc) as ptr<u8>;
   for (let v: i32 = 0; v < vc; v++) {
     valLocal[v] = -1;
-    valWasmTy[v] = v < f.valCount ? ssaValWasmType(f, v) : WASM_I32;
-    needLocal[v] = 0 as u8;
+    valWasmTy[v] = ssaValWasmType(f, v) if v < f.valCount else WASM_I32;
+    needLocal[v] = 0u8;
   }
 
-  let blk0: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, f.rpoPtr[0]));
+  let blk0: SsaBlock = ssaBlockPtr(f, f.rpoPtr[0]) as SsaBlock;
   let needCfgDispatch: bool = orderCount > 1 || blk0.termOp == TERM_JMP || blk0.termOp == TERM_BR;
 
   for (let ri: i32 = 0; ri < orderCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     for (let pi: i32 = 0; pi < blk.paramCount; pi++) {
       markValUsed(needLocal, f.valCount, f.blockParamsPtr[blk.paramStart + pi]);
     }
     let iid: i32 = blk.firstInst;
     while (iid >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, iid));
+      let inst: SsaInst = ssaInstPtr(f, iid) as SsaInst;
       if (inst.op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
         if (inst.op == OP_PARAM) {
           if (inst.dstVal >= 0 && inst.dstVal < f.valCount) {
@@ -1129,11 +1129,11 @@ export function emitSsaFnWasmWithEnv(
   }
 
   let localGroups: i32 =
-    (cntI32 > 0 ? 1 : 0) +
-    (cntI64 > 0 ? 1 : 0) +
-    (cntF32 > 0 ? 1 : 0) +
-    (cntF64 > 0 ? 1 : 0) +
-    (cntV128 > 0 ? 1 : 0);
+    (1 if cntI32 > 0 else 0) +
+    (1 if cntI64 > 0 else 0) +
+    (1 if cntF32 > 0 else 0) +
+    (1 if cntF64 > 0 else 0) +
+    (1 if cntV128 > 0 else 0);
   emitU32(b, localGroups);
   if (cntI32 > 0) { emitU32(b, cntI32); emitByte(b, WASM_I32); }
   if (cntI64 > 0) { emitU32(b, cntI64); emitByte(b, WASM_I64); }
@@ -1142,7 +1142,7 @@ export function emitSsaFnWasmWithEnv(
   if (cntV128 > 0) { emitU32(b, cntV128); emitByte(b, WASM_V128); }
 
   let ctxPtr: usize = alloc(sizeof(WasmSsaCtx));
-  let ctx: WasmSsaCtx = changetype<WasmSsaCtx>(ctxPtr);
+  let ctx: WasmSsaCtx = ctxPtr as WasmSsaCtx;
   ctx.st = st;
   ctx.b = b;
   ctx.f = f;
@@ -1159,7 +1159,7 @@ export function emitSsaFnWasmWithEnv(
   if (!needCfgDispatch) {
     let iid: i32 = blk0.firstInst;
     while (iid >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, iid));
+      let inst: SsaInst = ssaInstPtr(f, iid) as SsaInst;
       emitSsaInstWasm(ctx, inst);
       iid = inst.nextInst;
     }
@@ -1180,7 +1180,7 @@ export function emitSsaFnWasmWithEnv(
 
     for (let ri: i32 = 0; ri < orderCount; ri++) {
       let bId: i32 = f.rpoPtr[ri];
-      let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+      let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
 
       emitByte(b, 0x20); emitU32(b, pcLocal);
       emitByte(b, 0x41); emitI32(b, ri);
@@ -1190,7 +1190,7 @@ export function emitSsaFnWasmWithEnv(
 
       let iid: i32 = blk.firstInst;
       while (iid >= 0) {
-        let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, iid));
+        let inst: SsaInst = ssaInstPtr(f, iid) as SsaInst;
         emitSsaInstWasm(ctx, inst);
         iid = inst.nextInst;
       }

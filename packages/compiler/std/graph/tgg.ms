@@ -9,26 +9,27 @@ export struct TggRule {
 }
 
 export struct TggEngine {
-  arrPtr: usize;
+  arrPtr: ptr<TggRule>;
   count: i32;
   cap: i32;
 }
 
-export function tggNew(cap: i32): usize {
-  let c: i32 = cap > 0 ? cap : 64;
-  let tp: usize = stdAlloc(sizeof(TggEngine));
-  let t: TggEngine = changetype<TggEngine>(tp);
-  t.cap = c;
-  t.count = 0;
-  t.arrPtr = stdAlloc(c * sizeof(TggRule));
-  return tp;
+function tggRuleAt(t: TggEngine, idx: i32): TggRule {
+  return ((t.arrPtr as usize) + ((idx * sizeof(TggRule)) as usize)) as TggRule;
 }
 
-export function tggAddRule(tggPtr: usize, srcKind: i32, corrKind: i32, tgtKind: i32): bool {
-  if (tggPtr == 0) return false;
-  let t: TggEngine = changetype<TggEngine>(tggPtr);
-  if (t.count >= t.cap) return false;
-  let r: TggRule = changetype<TggRule>(t.arrPtr + ((t.count * sizeof(TggRule)) as usize));
+export function tggNew(cap: i32): TggEngine {
+  let c: i32 = cap if cap > 0 else 64;
+  let t: TggEngine = stdAlloc(sizeof(TggEngine)) as TggEngine;
+  t.cap = c;
+  t.count = 0;
+  t.arrPtr = stdAlloc(c * sizeof(TggRule)) as ptr<TggRule>;
+  return t;
+}
+
+export function tggAddRule(t: TggEngine, srcKind: i32, corrKind: i32, tgtKind: i32): bool {
+  if ((t as usize) == 0 || t.count >= t.cap) return false;
+  let r: TggRule = tggRuleAt(t, t.count);
   r.srcKind = srcKind;
   r.corrKind = corrKind;
   r.tgtKind = tgtKind;
@@ -38,7 +39,7 @@ export function tggAddRule(tggPtr: usize, srcKind: i32, corrKind: i32, tgtKind: 
 
 // Forward synchronization (Source -> Correspondence + Target). Returns -1 if any srcKind is unmapped.
 export function tggForward(
-  tggPtr: usize,
+  t: TggEngine,
   srcKinds: ptr<i32>,
   srcIds: ptr<i32>,
   count: i32,
@@ -46,13 +47,12 @@ export function tggForward(
   outTgtIds: ptr<i32>,
   outCorrKinds: ptr<i32>
 ): i32 {
-  if (tggPtr == 0 || count < 0) return -1;
-  let t: TggEngine = changetype<TggEngine>(tggPtr);
-  for (let i: i32 = 0; i < count; i++) {
+  if ((t as usize) == 0 || count < 0) return -1;
+  for (i in 0..count) {
     let sk: i32 = srcKinds[i];
     let matched: bool = false;
-    for (let j: i32 = 0; j < t.count; j++) {
-      let r: TggRule = changetype<TggRule>(t.arrPtr + ((j * sizeof(TggRule)) as usize));
+    for (j in 0..t.count) {
+      let r: TggRule = tggRuleAt(t, j);
       if (r.srcKind == sk) {
         outTgtKinds[i] = r.tgtKind;
         outTgtIds[i] = srcIds[i];
@@ -68,20 +68,19 @@ export function tggForward(
 
 // Backward synchronization (Target -> Source). Returns -1 if any tgtKind is unmapped.
 export function tggBackward(
-  tggPtr: usize,
+  t: TggEngine,
   tgtKinds: ptr<i32>,
   tgtIds: ptr<i32>,
   count: i32,
   outSrcKinds: ptr<i32>,
   outSrcIds: ptr<i32>
 ): i32 {
-  if (tggPtr == 0 || count < 0) return -1;
-  let t: TggEngine = changetype<TggEngine>(tggPtr);
-  for (let i: i32 = 0; i < count; i++) {
+  if ((t as usize) == 0 || count < 0) return -1;
+  for (i in 0..count) {
     let tk: i32 = tgtKinds[i];
     let matched: bool = false;
-    for (let j: i32 = 0; j < t.count; j++) {
-      let r: TggRule = changetype<TggRule>(t.arrPtr + ((j * sizeof(TggRule)) as usize));
+    for (j in 0..t.count) {
+      let r: TggRule = tggRuleAt(t, j);
       if (r.tgtKind == tk) {
         outSrcKinds[i] = r.srcKind;
         outSrcIds[i] = tgtIds[i];
@@ -96,23 +95,23 @@ export function tggBackward(
 
 // Verify forward-backward round-trip bijection preserves every node kind and ID.
 export function tggCheckLossless(
-  tggPtr: usize,
+  t: TggEngine,
   srcKinds: ptr<i32>,
   srcIds: ptr<i32>,
   count: i32
 ): bool {
-  if (tggPtr == 0 || count < 0) return false;
-  let sz: i32 = (count > 0 ? count : 1) * 4;
+  if ((t as usize) == 0 || count < 0) return false;
+  let sz: i32 = (count if count > 0 else 1) * 4;
   let tk: ptr<i32> = stdAlloc(sz) as ptr<i32>;
   let ti: ptr<i32> = stdAlloc(sz) as ptr<i32>;
   let ck: ptr<i32> = stdAlloc(sz) as ptr<i32>;
   let rk: ptr<i32> = stdAlloc(sz) as ptr<i32>;
   let ri: ptr<i32> = stdAlloc(sz) as ptr<i32>;
 
-  if (tggForward(tggPtr, srcKinds, srcIds, count, tk, ti, ck) != count) return false;
-  if (tggBackward(tggPtr, tk, ti, count, rk, ri) != count) return false;
+  if (tggForward(t, srcKinds, srcIds, count, tk, ti, ck) != count) return false;
+  if (tggBackward(t, tk, ti, count, rk, ri) != count) return false;
 
-  for (let i: i32 = 0; i < count; i++) {
+  for (i in 0..count) {
     if (rk[i] != srcKinds[i] || ri[i] != srcIds[i]) return false;
   }
   return true;

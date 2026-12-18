@@ -4,40 +4,36 @@ import { stdAlloc } from "../alloc/arena";
 
 export struct ColorGraph {
   numNodes: i32;
-  adjPtr: usize;
+  adjPtr: ptr<i32>;
 }
 
-export function colorGraphNew(numNodes: i32): usize {
-  let n: i32 = numNodes > 0 ? numNodes : 1;
-  let gp: usize = stdAlloc(sizeof(ColorGraph));
-  let g: ColorGraph = changetype<ColorGraph>(gp);
+export function colorGraphNew(numNodes: i32): ColorGraph {
+  let n: i32 = numNodes if numNodes > 0 else 1;
+  let g: ColorGraph = stdAlloc(sizeof(ColorGraph)) as ColorGraph;
   g.numNodes = n;
-  g.adjPtr = stdAlloc(n * n * 4);
-  return gp;
+  g.adjPtr = stdAlloc(n * n * 4) as ptr<i32>;
+  return g;
 }
 
-export function colorGraphAddEdge(gPtr: usize, u: i32, v: i32): void {
-  if (gPtr == 0) return;
-  let g: ColorGraph = changetype<ColorGraph>(gPtr);
+export function colorGraphAddEdge(g: ColorGraph, u: i32, v: i32): void {
+  if ((g as usize) == 0) return;
   if (u < 0 || v < 0 || u >= g.numNodes || v >= g.numNodes || u == v) return;
-  let adj: ptr<i32> = g.adjPtr as ptr<i32>;
-  adj[u * g.numNodes + v] = 1;
-  adj[v * g.numNodes + u] = 1;
+  g.adjPtr[u * g.numNodes + v] = 1;
+  g.adjPtr[v * g.numNodes + u] = 1;
 }
 
 // K-color the interference graph via Chaitin-Briggs simplify/spill/select.
 // Writes assigned colors (0..kColors-1, or -1 if spilled) to outColors and 1/0 to outSpills.
 // Returns total spilled vertex count.
 export function colorGraphSolve(
-  gPtr: usize,
+  g: ColorGraph,
   kColors: i32,
   outColors: ptr<i32>,
   outSpills: ptr<i32>
 ): i32 {
-  if (gPtr == 0 || kColors <= 0) return -1;
-  let g: ColorGraph = changetype<ColorGraph>(gPtr);
+  if ((g as usize) == 0 || kColors <= 0) return -1;
   let n: i32 = g.numNodes;
-  let adj: ptr<i32> = g.adjPtr as ptr<i32>;
+  let adj: ptr<i32> = g.adjPtr;
 
   let removed: ptr<i32> = stdAlloc(n * 4) as ptr<i32>;
   let deg: ptr<i32> = stdAlloc(n * 4) as ptr<i32>;

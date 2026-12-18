@@ -27,7 +27,7 @@ import {
   prepareA64ProgramMode,
 } from "./codegen";
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) return 1;
@@ -68,7 +68,7 @@ export fn main(): i32 {
 
   let progPtr: usize = prepareA64ProgramMode(inPath, inLen, strictMem, safeMem);
   if (progPtr == 0) return 2;
-  let b: usize = newABuf(65536);
+  let b: Buf = newABuf(65536);
 
   // _start at offset 0: park secondary cores (MPIDR_EL1 & 3 != 0)
   aU32(b, 0xD53800A0); // mrs x0, mpidr_el1
@@ -92,8 +92,7 @@ export fn main(): i32 {
   aU32(b, 0xD503205F); // wfe
   aU32(b, 0x17FFFFFF); // b -4
 
-  let stPtr: usize = createAArch64State(progPtr, b);
-  let st: AState = changetype<AState>(stPtr);
+  let st: AState = createAArch64State(progPtr, b);
   st.bumpFixups = addAFixup(st.bumpFixups, bumpAdrPatch, 0);
 
   let mainIdx: i32 = emitAArch64Functions(progPtr, st);
@@ -108,11 +107,11 @@ export fn main(): i32 {
   aPatchAdr21(b, heapAdrPatch, heapOff);
   let bf: usize = st.bumpFixups;
   while (bf != 0) {
-    let fx: AFixup = changetype<AFixup>(bf);
+    let fx: AFixup = bf as AFixup;
     aPatchAdr21(b, fx.patchOffset, bumpOff);
     bf = fx.next;
   }
 
-  host_write_file(outPath, outLen, changetype<Buf>(b).data as usize, aLen(b));
+  host_write_file(outPath, outLen, b.data as usize, aLen(b));
   return 0;
 }

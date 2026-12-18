@@ -93,7 +93,7 @@ let wgslGfxStage: i32 = 0;
 
 function scanWgslGpuFlags(nodePtr: usize): i32 {
   if (nodePtr == 0) return 0;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   let flags: i32 = 0;
   if (n.kind == NK_CALL) {
     let ri: i32 = n.resolvedIdx;
@@ -112,18 +112,18 @@ function scanWgslGpuFlags(nodePtr: usize): i32 {
   let c: usize = n.firstChild;
   while (c != 0) {
     flags = flags | scanWgslGpuFlags(c);
-    c = changetype<AstNode>(c).next;
+    c = (c as AstNode).next;
   }
   return flags;
 }
 
 function scanWgslGfxFlags(nodePtr: usize): i32 {
   if (nodePtr == 0) return 0;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_FN && (n.op & 2) != 0) return 0;
   let flags: i32 = 0;
   if (n.kind == NK_CALL && n.left != 0) {
-    let cal: AstNode = changetype<AstNode>(n.left);
+    let cal: AstNode = n.left as AstNode;
     if (cal.kind == NK_IDENT && cal.namePtr != 0) {
       let np: usize = cal.namePtr;
       let nl: i32 = cal.nameLen;
@@ -154,7 +154,7 @@ function scanWgslGfxFlags(nodePtr: usize): i32 {
   let c: usize = n.firstChild;
   while (c != 0) {
     flags = flags | scanWgslGfxFlags(c);
-    c = changetype<AstNode>(c).next;
+    c = (c as AstNode).next;
   }
   return flags;
 }
@@ -205,10 +205,10 @@ function emitWType(b: usize, ctxPtr: usize, ty: i32): void {
   if (ty == TY_BOOL) { wStr(b, "bool"); return; }
   if (ty == TY_F64 || ty == TY_F32) { wStr(b, "f32"); return; }
   if (ty >= TY_STRUCT_BASE) {
-    let ctx: CheckContext = changetype<CheckContext>(ctxPtr);
+    let ctx: CheckContext = ctxPtr as CheckContext;
     let sPtr: usize = ctx.firstStruct;
     while (sPtr != 0) {
-      let si: StructInfo = changetype<StructInfo>(sPtr);
+      let si: StructInfo = sPtr as StructInfo;
       if (si.id == ty) {
         wBytes(b, si.namePtr, si.nameLen);
         return;
@@ -230,9 +230,9 @@ function emitWGfxOutVec(b: usize, ctxPtr: usize, prefix: ptr<u8>, count: i32, fi
     wStr(b, "f32(");
     if (arg != 0) {
       emitWExpr(b, ctxPtr, arg);
-      arg = changetype<AstNode>(arg).next;
+      arg = (arg as AstNode).next;
     } else {
-      wStr(b, i == count - 1 ? defaultLast : "0.0");
+      wStr(b, defaultLast if i == count - 1 else "0.0");
     }
     wByte(b, 41);
   }
@@ -241,7 +241,7 @@ function emitWGfxOutVec(b: usize, ctxPtr: usize, prefix: ptr<u8>, count: i32, fi
 
 function emitWGfxTexSample(b: usize, ctxPtr: usize, firstArg: usize, suffix: ptr<u8>): void {
   let a0: usize = firstArg;
-  let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
+  let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
   wStr(b, "(textureSample(_ms_tex, _ms_samp, vec2<f32>(f32(");
   if (a0 != 0) emitWExpr(b, ctxPtr, a0);
   else wStr(b, "0.0");
@@ -254,7 +254,7 @@ function emitWGfxTexSample(b: usize, ctxPtr: usize, firstArg: usize, suffix: ptr
 
 function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
   if (nodePtr == 0) return;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_INT) {
     wI32(b, n.intVal);
     if (n.resolvedType == TY_U32 || n.resolvedType == TY_USIZE || n.resolvedType == TY_U8) {
@@ -267,7 +267,7 @@ function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
     return;
   }
   if (n.kind == NK_BOOL) {
-    wStr(b, n.intVal != 0 ? "true" : "false");
+    wStr(b, "true" if n.intVal != 0 else "false");
     return;
   }
   if (n.kind == NK_IDENT) {
@@ -317,7 +317,7 @@ function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
   }
   if (n.kind == NK_CALL) {
     if (wgslIsGfxShader && n.left != 0) {
-      let cal: AstNode = changetype<AstNode>(n.left);
+      let cal: AstNode = n.left as AstNode;
       if (cal.kind == NK_IDENT && cal.namePtr != 0) {
         let np: usize = cal.namePtr;
         let nl: i32 = cal.nameLen;
@@ -330,21 +330,21 @@ function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
           if (sliceEq(np, nl, "gfx_sample_b" as usize, 12)) { emitWGfxTexSample(b, ctxPtr, n.firstChild, ".b"); return; }
           if (sliceEq(np, nl, "gfx_sample_a" as usize, 12)) { emitWGfxTexSample(b, ctxPtr, n.firstChild, ".a"); return; }
         } else if (nl == 15) {
-          if (sliceEq(np, nl, "gfx_in_normal_x" as usize, 15)) { wStr(b, wgslGfxStage == 2 ? "_in_normal.x" : "_in.normal.x"); return; }
-          if (sliceEq(np, nl, "gfx_in_normal_y" as usize, 15)) { wStr(b, wgslGfxStage == 2 ? "_in_normal.y" : "_in.normal.y"); return; }
-          if (sliceEq(np, nl, "gfx_in_normal_z" as usize, 15)) { wStr(b, wgslGfxStage == 2 ? "_in_normal.z" : "_in.normal.z"); return; }
+          if (sliceEq(np, nl, "gfx_in_normal_x" as usize, 15)) { wStr(b, "_in_normal.x" if wgslGfxStage == 2 else "_in.normal.x"); return; }
+          if (sliceEq(np, nl, "gfx_in_normal_y" as usize, 15)) { wStr(b, "_in_normal.y" if wgslGfxStage == 2 else "_in.normal.y"); return; }
+          if (sliceEq(np, nl, "gfx_in_normal_z" as usize, 15)) { wStr(b, "_in_normal.z" if wgslGfxStage == 2 else "_in.normal.z"); return; }
         } else if (nl == 14) {
-          if (sliceEq(np, nl, "gfx_in_color_r" as usize, 14)) { wStr(b, wgslGfxStage == 2 ? "_in_color.r" : "_in.color.r"); return; }
-          if (sliceEq(np, nl, "gfx_in_color_g" as usize, 14)) { wStr(b, wgslGfxStage == 2 ? "_in_color.g" : "_in.color.g"); return; }
-          if (sliceEq(np, nl, "gfx_in_color_b" as usize, 14)) { wStr(b, wgslGfxStage == 2 ? "_in_color.b" : "_in.color.b"); return; }
-          if (sliceEq(np, nl, "gfx_in_color_a" as usize, 14)) { wStr(b, wgslGfxStage == 2 ? "_in_color.a" : "_in.color.a"); return; }
+          if (sliceEq(np, nl, "gfx_in_color_r" as usize, 14)) { wStr(b, "_in_color.r" if wgslGfxStage == 2 else "_in.color.r"); return; }
+          if (sliceEq(np, nl, "gfx_in_color_g" as usize, 14)) { wStr(b, "_in_color.g" if wgslGfxStage == 2 else "_in.color.g"); return; }
+          if (sliceEq(np, nl, "gfx_in_color_b" as usize, 14)) { wStr(b, "_in_color.b" if wgslGfxStage == 2 else "_in.color.b"); return; }
+          if (sliceEq(np, nl, "gfx_in_color_a" as usize, 14)) { wStr(b, "_in_color.a" if wgslGfxStage == 2 else "_in.color.a"); return; }
           if (sliceEq(np, nl, "gfx_out_normal" as usize, 14)) {
             emitWGfxOutVec(b, ctxPtr, "_out.normal", 3, n.firstChild, "0.0");
             return;
           }
         } else if (nl == 11) {
-          if (sliceEq(np, nl, "gfx_in_uv_x" as usize, 11)) { wStr(b, wgslGfxStage == 2 ? "_in_uv.x" : "_in.uv.x"); return; }
-          if (sliceEq(np, nl, "gfx_in_uv_y" as usize, 11)) { wStr(b, wgslGfxStage == 2 ? "_in_uv.y" : "_in.uv.y"); return; }
+          if (sliceEq(np, nl, "gfx_in_uv_x" as usize, 11)) { wStr(b, "_in_uv.x" if wgslGfxStage == 2 else "_in.uv.x"); return; }
+          if (sliceEq(np, nl, "gfx_in_uv_y" as usize, 11)) { wStr(b, "_in_uv.y" if wgslGfxStage == 2 else "_in.uv.y"); return; }
           if (sliceEq(np, nl, "gfx_ubo_f32" as usize, 11)) {
             wStr(b, "_ms_ubo[u32(");
             if (n.firstChild != 0) emitWExpr(b, ctxPtr, n.firstChild);
@@ -361,7 +361,7 @@ function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
           }
         } else if (nl == 13) {
           if (sliceEq(np, nl, "gfx_out_color" as usize, 13)) {
-            emitWGfxOutVec(b, ctxPtr, wgslGfxStage == 2 ? "_frag_out" : "_out.color", 4, n.firstChild, "1.0");
+            emitWGfxOutVec(b, ctxPtr, "_frag_out" if wgslGfxStage == 2 else "_out.color", 4, n.firstChild, "1.0");
             return;
           }
         } else if (nl == 10) {
@@ -381,7 +381,7 @@ function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
     }
     if (ri == -21) {
       let a0: usize = n.firstChild;
-      let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
+      let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
       wStr(b, "atomicStore(&_ms_abuf[u32(");
       emitWExpr(b, ctxPtr, a0);
       wStr(b, ")], i32(");
@@ -391,8 +391,8 @@ function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
     }
     if (ri == -22) {
       let a0: usize = n.firstChild;
-      let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
-      let a2: usize = a1 != 0 ? changetype<AstNode>(a1).next : 0;
+      let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
+      let a2: usize = (a1 as AstNode).next if a1 != 0 else 0;
       wStr(b, "atomicCompareExchangeWeak(&_ms_abuf[u32(");
       emitWExpr(b, ctxPtr, a0);
       wStr(b, ")], i32(");
@@ -404,7 +404,7 @@ function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
     }
     if (ri == -23) {
       let a0: usize = n.firstChild;
-      let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
+      let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
       wStr(b, "atomicAdd(&_ms_abuf[u32(");
       emitWExpr(b, ctxPtr, a0);
       wStr(b, ")], i32(");
@@ -417,27 +417,27 @@ function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
       return;
     }
     if (ri == -30) {
-      wStr(b, wgslInComputeEntry ? "i32(gid.x)" : "i32(_ms_gid.x)");
+      wStr(b, "i32(gid.x)" if wgslInComputeEntry else "i32(_ms_gid.x)");
       return;
     }
     if (ri == -31) {
-      wStr(b, wgslInComputeEntry ? "i32(gid.y)" : "i32(_ms_gid.y)");
+      wStr(b, "i32(gid.y)" if wgslInComputeEntry else "i32(_ms_gid.y)");
       return;
     }
     if (ri == -32) {
-      wStr(b, wgslInComputeEntry ? "i32(gid.z)" : "i32(_ms_gid.z)");
+      wStr(b, "i32(gid.z)" if wgslInComputeEntry else "i32(_ms_gid.z)");
       return;
     }
     if (ri == -33) {
-      wStr(b, wgslInComputeEntry ? "i32(wid.x)" : "i32(_ms_wid.x)");
+      wStr(b, "i32(wid.x)" if wgslInComputeEntry else "i32(_ms_wid.x)");
       return;
     }
     if (ri == -34) {
-      wStr(b, wgslInComputeEntry ? "i32(lid.x)" : "i32(_ms_lid.x)");
+      wStr(b, "i32(lid.x)" if wgslInComputeEntry else "i32(_ms_lid.x)");
       return;
     }
     if (ri == -35) {
-      wStr(b, wgslInComputeEntry ? "i32(sgid)" : "i32(_ms_sgid)");
+      wStr(b, "i32(sgid)" if wgslInComputeEntry else "i32(_ms_sgid)");
       return;
     }
     if (ri == -36) {
@@ -452,7 +452,7 @@ function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
     }
     if (ri == -38) {
       let a0: usize = n.firstChild;
-      let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
+      let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
       wStr(b, "subgroupShuffle(f32(");
       emitWExpr(b, ctxPtr, a0);
       wStr(b, "), u32(");
@@ -467,7 +467,7 @@ function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
         return;
       }
       wStr(b, "i32(subgroupBallot(");
-      if (changetype<AstNode>(a0).resolvedType == TY_BOOL) {
+      if ((a0 as AstNode).resolvedType == TY_BOOL) {
         emitWExpr(b, ctxPtr, a0);
       } else {
         wByte(b, 40);
@@ -486,7 +486,7 @@ function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
     }
     if (ri == -40) {
       let a0: usize = n.firstChild;
-      let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
+      let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
       wStr(b, "_ms_wg[u32(");
       if (a0 != 0) emitWExpr(b, ctxPtr, a0);
       else wByte(b, 48);
@@ -504,7 +504,7 @@ function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
       if (!first) wStr(b, ", ");
       emitWExpr(b, ctxPtr, a);
       first = false;
-      a = changetype<AstNode>(a).next;
+      a = (a as AstNode).next;
     }
     wByte(b, 41);
     return;
@@ -546,20 +546,20 @@ function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
     let first: bool = true;
     while (f != 0) {
       if (!first) wStr(b, ", ");
-      emitWExpr(b, ctxPtr, changetype<AstNode>(f).right);
+      emitWExpr(b, ctxPtr, (f as AstNode).right);
       first = false;
-      f = changetype<AstNode>(f).next;
+      f = (f as AstNode).next;
     }
     wByte(b, 41);
     return;
   }
   if (n.kind == NK_ARRAY_LIT) {
     let firstElem: usize = n.firstChild;
-    let elemTy: i32 = firstElem != 0 ? changetype<AstNode>(firstElem).resolvedType : TY_I32;
+    let elemTy: i32 = (firstElem as AstNode).resolvedType if firstElem != 0 else TY_I32;
     wStr(b, "array<");
     emitWType(b, ctxPtr, elemTy);
     wStr(b, ", ");
-    wI32(b, n.intVal > 0 ? n.intVal : 1);
+    wI32(b, n.intVal if n.intVal > 0 else 1);
     wStr(b, ">(");
     let el: usize = firstElem;
     let first: bool = true;
@@ -567,7 +567,7 @@ function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
       if (!first) wStr(b, ", ");
       emitWExpr(b, ctxPtr, el);
       first = false;
-      el = changetype<AstNode>(el).next;
+      el = (el as AstNode).next;
     }
     wByte(b, 41);
     return;
@@ -576,7 +576,7 @@ function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
 
 function emitWStmt(b: usize, ctxPtr: usize, nodePtr: usize, ind: i32): void {
   if (nodePtr == 0) return;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_BLOCK) {
     wIndent(b, ind);
     wStr(b, "{\n");
@@ -593,12 +593,12 @@ function emitWStmt(b: usize, ctxPtr: usize, nodePtr: usize, ind: i32): void {
     let c: usize = n.firstChild;
     let lastKind: i32 = 0;
     while (c != 0) {
-      lastKind = changetype<AstNode>(c).kind;
+      lastKind = (c as AstNode).kind;
       emitWStmt(b, ctxPtr, c, ind + 1);
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     if (ind == 0 && wgslGfxStage != 0 && lastKind != NK_RETURN) {
-      wStr(b, wgslGfxStage == 1 ? "  return _out;\n" : "  return _frag_out;\n");
+      wStr(b, "  return _out;\n" if wgslGfxStage == 1 else "  return _frag_out;\n");
     }
     wIndent(b, ind);
     wStr(b, "}\n");
@@ -641,11 +641,11 @@ function emitWStmt(b: usize, ctxPtr: usize, nodePtr: usize, ind: i32): void {
     emitWExpr(b, ctxPtr, n.left);
     wStr(b, ") {\n");
     let tc: usize = n.right;
-    if (tc != 0 && changetype<AstNode>(tc).kind == NK_BLOCK) {
-      let inner: usize = changetype<AstNode>(tc).firstChild;
+    if (tc != 0 && (tc as AstNode).kind == NK_BLOCK) {
+      let inner: usize = (tc as AstNode).firstChild;
       while (inner != 0) {
         emitWStmt(b, ctxPtr, inner, ind + 1);
-        inner = changetype<AstNode>(inner).next;
+        inner = (inner as AstNode).next;
       }
     } else if (tc != 0) {
       emitWStmt(b, ctxPtr, tc, ind + 1);
@@ -655,11 +655,11 @@ function emitWStmt(b: usize, ctxPtr: usize, nodePtr: usize, ind: i32): void {
     if (n.extra != 0) {
       wStr(b, " else {\n");
       let ec: usize = n.extra;
-      if (changetype<AstNode>(ec).kind == NK_BLOCK) {
-        let innerE: usize = changetype<AstNode>(ec).firstChild;
+      if ((ec as AstNode).kind == NK_BLOCK) {
+        let innerE: usize = (ec as AstNode).firstChild;
         while (innerE != 0) {
           emitWStmt(b, ctxPtr, innerE, ind + 1);
-          innerE = changetype<AstNode>(innerE).next;
+          innerE = (innerE as AstNode).next;
         }
       } else {
         emitWStmt(b, ctxPtr, ec, ind + 1);
@@ -675,11 +675,11 @@ function emitWStmt(b: usize, ctxPtr: usize, nodePtr: usize, ind: i32): void {
     wStr(b, "while (");
     emitWExpr(b, ctxPtr, n.left);
     wStr(b, ") {\n");
-    if (n.right != 0 && changetype<AstNode>(n.right).kind == NK_BLOCK) {
-      let inner: usize = changetype<AstNode>(n.right).firstChild;
+    if (n.right != 0 && (n.right as AstNode).kind == NK_BLOCK) {
+      let inner: usize = (n.right as AstNode).firstChild;
       while (inner != 0) {
         emitWStmt(b, ctxPtr, inner, ind + 1);
-        inner = changetype<AstNode>(inner).next;
+        inner = (inner as AstNode).next;
       }
     } else if (n.right != 0) {
       emitWStmt(b, ctxPtr, n.right, ind + 1);
@@ -692,7 +692,7 @@ function emitWStmt(b: usize, ctxPtr: usize, nodePtr: usize, ind: i32): void {
     wIndent(b, ind);
     wStr(b, "for (");
     if (n.extra != 0) {
-      let ini: AstNode = changetype<AstNode>(n.extra);
+      let ini: AstNode = n.extra as AstNode;
       if (ini.kind == NK_LET) {
         wStr(b, "var ");
         wBytes(b, ini.namePtr, ini.nameLen);
@@ -713,11 +713,11 @@ function emitWStmt(b: usize, ctxPtr: usize, nodePtr: usize, ind: i32): void {
     wStr(b, "; ");
     if (n.right != 0) emitWExpr(b, ctxPtr, n.right);
     wStr(b, ") {\n");
-    if (n.firstChild != 0 && changetype<AstNode>(n.firstChild).kind == NK_BLOCK) {
-      let inner: usize = changetype<AstNode>(n.firstChild).firstChild;
+    if (n.firstChild != 0 && (n.firstChild as AstNode).kind == NK_BLOCK) {
+      let inner: usize = (n.firstChild as AstNode).firstChild;
       while (inner != 0) {
         emitWStmt(b, ctxPtr, inner, ind + 1);
-        inner = changetype<AstNode>(inner).next;
+        inner = (inner as AstNode).next;
       }
     } else if (n.firstChild != 0) {
       emitWStmt(b, ctxPtr, n.firstChild, ind + 1);
@@ -746,32 +746,32 @@ function emitWStmt(b: usize, ctxPtr: usize, nodePtr: usize, ind: i32): void {
 
 function emitWBlockArgs(b: usize, ctxPtr: usize, argPtr: usize, lblPtr: usize, ind: i32): void {
   if (lblPtr == 0) return;
-  let lbl: AstNode = changetype<AstNode>(lblPtr);
+  let lbl: AstNode = lblPtr as AstNode;
   let p: usize = lbl.firstChild;
   let a: usize = argPtr;
   while (p != 0 && a != 0) {
-    let pn: AstNode = changetype<AstNode>(p);
+    let pn: AstNode = p as AstNode;
     wIndent(b, ind);
     wBytes(b, pn.namePtr, pn.nameLen);
     wStr(b, " = ");
     emitWExpr(b, ctxPtr, a);
     wStr(b, ";\n");
     p = pn.next;
-    a = changetype<AstNode>(a).next;
+    a = (a as AstNode).next;
   }
 }
 
 function emitWCfgBody(b: usize, ctxPtr: usize, bodyPtr: usize): void {
   wStr(b, "{\n");
-  let blk: AstNode = changetype<AstNode>(bodyPtr);
+  let blk: AstNode = bodyPtr as AstNode;
   // Pre-declare all block params and CFG locals at function scope
   let s: usize = blk.firstChild;
   while (s != 0) {
-    let sn: AstNode = changetype<AstNode>(s);
+    let sn: AstNode = s as AstNode;
     if (sn.kind == NK_LABEL) {
       let p: usize = sn.firstChild;
       while (p != 0) {
-        let pn: AstNode = changetype<AstNode>(p);
+        let pn: AstNode = p as AstNode;
         wStr(b, "  var ");
         wBytes(b, pn.namePtr, pn.nameLen);
         wStr(b, ": ");
@@ -795,7 +795,7 @@ function emitWCfgBody(b: usize, ctxPtr: usize, bodyPtr: usize): void {
   let openCase: bool = false;
   s = blk.firstChild;
   while (s != 0) {
-    let sn: AstNode = changetype<AstNode>(s);
+    let sn: AstNode = s as AstNode;
     if (sn.kind == NK_LABEL) {
       if (openCase) wStr(b, "      }\n");
       wStr(b, "      case ");
@@ -817,18 +817,18 @@ function emitWCfgBody(b: usize, ctxPtr: usize, bodyPtr: usize): void {
         wStr(b, ") {\n");
         emitWBlockArgs(b, ctxPtr, sn.firstChild, sn.extra, 5);
         wStr(b, "          _pc = ");
-        wI32(b, sn.extra != 0 ? changetype<AstNode>(sn.extra).resolvedIdx : 0);
+        wI32(b, (sn.extra as AstNode).resolvedIdx if sn.extra != 0 else 0);
         wStr(b, ";\n          continue;\n        } else {\n");
         if (sn.right != 0 && sn.typeNode != 0) {
-          emitWBlockArgs(b, ctxPtr, changetype<AstNode>(sn.right).firstChild, sn.typeNode, 5);
+          emitWBlockArgs(b, ctxPtr, (sn.right as AstNode).firstChild, sn.typeNode, 5);
         }
         wStr(b, "          _pc = ");
-        wI32(b, sn.typeNode != 0 ? changetype<AstNode>(sn.typeNode).resolvedIdx : 0);
+        wI32(b, (sn.typeNode as AstNode).resolvedIdx if sn.typeNode != 0 else 0);
         wStr(b, ";\n          continue;\n        }\n");
       } else {
         emitWBlockArgs(b, ctxPtr, sn.firstChild, sn.extra, 4);
         wStr(b, "        _pc = ");
-        wI32(b, sn.extra != 0 ? changetype<AstNode>(sn.extra).resolvedIdx : 0);
+        wI32(b, (sn.extra as AstNode).resolvedIdx if sn.extra != 0 else 0);
         wStr(b, ";\n        continue;\n");
       }
     } else {
@@ -859,7 +859,7 @@ function emitComputeSig(b: usize, wgSize: i32, namePtr: usize, nameLen: i32, ful
   wStr(b, ") ");
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) return 1;
@@ -901,9 +901,9 @@ export fn main(): i32 {
   let vertexFn: usize = findVertexFn(progPtr);
   let fragmentFn: usize = findFragmentFn(progPtr);
   let isGfxShader: bool = vertexFn != 0 || fragmentFn != 0;
-  let kernelFn: usize = isGfxShader ? 0 : findKernelFn(progPtr);
+  let kernelFn: usize = 0 if isGfxShader else findKernelFn(progPtr);
   let hasKernelAnnot: bool = kernelFn != 0 && isKernelFn(kernelFn);
-  let kernelWgSize: i32 = kernelFn != 0 ? getKernelWorkgroupSize(kernelFn) : 64;
+  let kernelWgSize: i32 = getKernelWorkgroupSize(kernelFn) if kernelFn != 0 else 64;
   macroExpandProgram(progPtr);
   let ctxPtr: usize = checkProgram(progPtr);
   let memErrs: i32 = verifyOwnershipProgramMode(progPtr, strictMem || safeMem, safeMem, 0);
@@ -913,8 +913,8 @@ export fn main(): i32 {
   }
   constFoldProgram(progPtr);
 
-  let gpuFlags: i32 = isGfxShader ? 0 : scanWgslGpuFlags(progPtr);
-  let gfxFlags: i32 = isGfxShader ? scanWgslGfxFlags(progPtr) : 0;
+  let gpuFlags: i32 = 0 if isGfxShader else scanWgslGpuFlags(progPtr);
+  let gfxFlags: i32 = scanWgslGfxFlags(progPtr) if isGfxShader else 0;
   let usesNormal: bool = (gfxFlags & 1) != 0;
   let usesUv: bool = (gfxFlags & 2) != 0;
   let usesTexSample: bool = (gfxFlags & 4) != 0;
@@ -925,9 +925,9 @@ export fn main(): i32 {
 
   let helperNeedsPriv: bool = false;
   if (!isGfxShader) {
-    let scanCur: usize = changetype<AstNode>(progPtr).firstChild;
+    let scanCur: usize = (progPtr as AstNode).firstChild;
     while (scanCur != 0) {
-      let sd: AstNode = changetype<AstNode>(scanCur);
+      let sd: AstNode = scanCur as AstNode;
       if (sd.kind == NK_FN && (sd.op & 2) == 0) {
         if (scanCur != kernelFn || sd.resolvedType != TY_VOID) {
           if ((scanWgslGpuFlags(scanCur) & 12) != 0) {
@@ -970,9 +970,9 @@ export fn main(): i32 {
       nextBinding = 2;
     }
     if (hasKernelAnnot && kernelFn != 0) {
-      let kp: usize = changetype<AstNode>(kernelFn).firstChild;
+      let kp: usize = (kernelFn as AstNode).firstChild;
       while (kp != 0) {
-        let kpn: AstNode = changetype<AstNode>(kp);
+        let kpn: AstNode = kp as AstNode;
         if (isPtrType(kpn.resolvedType)) {
           wStr(b, "@group(0) @binding(");
           wI32(b, nextBinding);
@@ -1000,21 +1000,21 @@ export fn main(): i32 {
   }
   wByte(b, 10);
 
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   let hasMain: bool = false;
   let mainRetTy: i32 = TY_VOID;
   let entryNamePtr: usize = 0;
   let entryNameLen: i32 = 0;
 
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_STRUCT) {
       wStr(b, "struct ");
       wBytes(b, d.namePtr, d.nameLen);
       wStr(b, " {\n");
       let f: usize = d.firstChild;
       while (f != 0) {
-        let fnNode: AstNode = changetype<AstNode>(f);
+        let fnNode: AstNode = f as AstNode;
         wStr(b, "  ");
         wBytes(b, fnNode.namePtr, fnNode.nameLen);
         wStr(b, ": ");
@@ -1059,7 +1059,7 @@ export fn main(): i32 {
           let p: usize = d.firstChild;
           let first: bool = true;
           while (p != 0) {
-            let pn: AstNode = changetype<AstNode>(p);
+            let pn: AstNode = p as AstNode;
             if (!(hasKernelAnnot && isPtrType(pn.resolvedType))) {
               if (!first) wStr(b, ", ");
               wBytes(b, pn.namePtr, pn.nameLen);
@@ -1080,7 +1080,7 @@ export fn main(): i32 {
         let p: usize = d.firstChild;
         let first: bool = true;
         while (p != 0) {
-          let pn: AstNode = changetype<AstNode>(p);
+          let pn: AstNode = p as AstNode;
           if (!first) wStr(b, ", ");
           wBytes(b, pn.namePtr, pn.nameLen);
           wStr(b, ": ");
@@ -1118,7 +1118,7 @@ export fn main(): i32 {
     wStr(b, "}\n");
   }
 
-  let outBuf: Buf = changetype<Buf>(b);
+  let outBuf: Buf = b as Buf;
   host_write_file(outPath, outLen, outBuf.data, outBuf.len);
   return 0;
 }

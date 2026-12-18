@@ -5,7 +5,7 @@ function byteAt(buf: usize, idx: i32): i32 {
   return load<u8>(buf + (idx as usize)) as i32;
 }
 
-export fn parseF64Slice(buf: ptr<u8>, start: i32, end: i32): f64 {
+export function parseF64Slice(buf: ptr<u8>, start: i32, end: i32): f64 {
   let base: usize = buf as usize;
   let i: i32 = start;
   while (i < end && (byteAt(base, i) == 32 || byteAt(base, i) == 9)) i += 1;
@@ -58,15 +58,15 @@ export fn parseF64Slice(buf: ptr<u8>, start: i32, end: i32): f64 {
     }
     let pow10: f64 = 1.0;
     for (let e: i32 = 0; e < exp; e += 1) pow10 *= 10.0;
-    val = expNeg ? (val / pow10) : (val * pow10);
+    val = (val / pow10) if expNeg else (val * pow10);
   }
 
-  return neg ? -val : val;
+  return -val if neg else val;
 }
 
 // Parse numeric CSV bytes into flat row-major `outF64` buffer (up to `maxVals`).
 // Skips `skipHeaderRows` leading lines. Returns total number of parsed values.
-export fn csvParseF64(
+export function csvParseF64(
   src: ptr<u8>,
   len: i32,
   skipHeaderRows: i32,

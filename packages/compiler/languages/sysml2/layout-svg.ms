@@ -123,10 +123,10 @@ function isMemberCompSym(tp: usize, se: SysmlSymEntry): bool {
 @unsafe
 function computePkgDepth(tp: usize, symId: i32): i32 {
   let d: i32 = 0;
-  let cur: i32 = changetype<SysmlSymEntry>(sysmlSymPtr(tp, symId)).parentId;
+  let cur: i32 = ((sysmlSymPtr(tp, symId)) as SysmlSymEntry).parentId;
   let guard: i32 = 0;
   while (cur >= 0 && guard < 16) {
-    let pe: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, cur));
+    let pe: SysmlSymEntry = ((sysmlSymPtr(tp, cur)) as SysmlSymEntry);
     if (pe.kind == SYM_PACKAGE) d += 1;
     cur = pe.parentId;
     guard += 1;
@@ -150,7 +150,7 @@ function computeSpecTier(
   if (visiting[symId] != 0) return 0;
   visiting[symId] = 1;
 
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, symId));
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp, symId)) as SysmlSymEntry);
   let best: i32 = 0;
   if (se.superNameId >= 0) {
     let sup: i32 = sysmlQueryResolve(tp, se.parentId, se.superNameId);
@@ -179,10 +179,10 @@ function computeSpecTier(
 
 @unsafe
 function countMembers(tp: usize, ownerSymId: i32): i32 {
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let cnt: i32 = 0;
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (se.parentId == ownerSymId && isMemberCompSym(tp, se)) {
       cnt += 1;
     }
@@ -192,7 +192,7 @@ function countMembers(tp: usize, ownerSymId: i32): i32 {
 
 @unsafe
 function nodeStrokeColor(kind: i32): ptr<u8> {
-  match (kind) {
+  switch (kind) {
     1 => { return "#38bdf8" as ptr<u8>; },
     2 => { return "#34d399" as ptr<u8>; },
     3 => { return "#60a5fa" as ptr<u8>; },
@@ -204,7 +204,7 @@ function nodeStrokeColor(kind: i32): ptr<u8> {
 
 @unsafe
 function nodeFillColor(kind: i32): ptr<u8> {
-  match (kind) {
+  switch (kind) {
     1 => { return "#162235" as ptr<u8>; },
     2 => { return "#122624" as ptr<u8>; },
     3 => { return "#172554" as ptr<u8>; },
@@ -253,7 +253,7 @@ function emitSvgMarker(out: usize, id: ptr<u8>, fill: ptr<u8>, stroke: ptr<u8>, 
   emitAttrLit(out, "orient" as ptr<u8>, "auto-start-reverse" as ptr<u8>);
   stdBufStr(out, "><path" as ptr<u8>);
   emitAttrLit(out, "d" as ptr<u8>, "M 0 1 L 10 5 L 0 9 z" as ptr<u8>);
-  emitAttrLit(out, "fill" as ptr<u8>, isHollow ? ("#0b1120" as ptr<u8>) : fill);
+  emitAttrLit(out, "fill" as ptr<u8>, ("#0b1120" as ptr<u8>) if isHollow else fill);
   emitAttrLit(out, "stroke" as ptr<u8>, stroke);
   emitAttrLit(out, "stroke-width" as ptr<u8>, "1.5" as ptr<u8>);
   stdBufStr(out, "/></marker>\n" as ptr<u8>);
@@ -269,14 +269,14 @@ function resolveSvgEndpoint(tp: usize, scopeId: i32, nameId: i32): i32 {
 
 // Compute deterministic layered/grid layout and emit self-contained dark-mode SVG diagram.
 @unsafe
-export fn sysmlExportSvg(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
+export function sysmlExportSvg(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   let tpAddr: usize = tp as usize;
   let outAddr: usize = out as usize;
   if (tpAddr == 0 || outAddr == 0) return -1;
 
-  let tbl: SysmlTable = changetype<SysmlTable>(tpAddr);
+  let tbl: SysmlTable = (tpAddr as SysmlTable);
   let nSyms: i32 = tbl.symCount;
-  let nAlloc: i32 = nSyms > 0 ? nSyms : 1;
+  let nAlloc: i32 = nSyms if nSyms > 0 else 1;
 
   let symToNode: ptr<i32> = stdAlloc(nAlloc * 4) as ptr<i32>;
   for (let i: i32 = 0; i < nSyms; i += 1) symToNode[i] = -1;
@@ -295,7 +295,7 @@ export fn sysmlExportSvg(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
 
   // 1. Collect diagram nodes (definitions, parts, ports, requirements, actions)
   for (let i: i32 = 0; i < nSyms && nodeCount < maxNodes; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tpAddr, i)) as SysmlSymEntry);
     let nk: i32 = classifySvgNode(tpAddr, se);
     if (nk == 0) continue;
     symToNode[i] = nodeCount;
@@ -304,16 +304,16 @@ export fn sysmlExportSvg(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
     nodePkgDepth[nodeCount] = computePkgDepth(tpAddr, i);
     nodeTier[nodeCount] = -1;
 
-    let nameLen: i32 = se.nameId >= 0 ? sysmlStrLen(tpAddr, se.nameId) : 8;
-    let kwLen: i32 = se.elemKwId >= 0 ? sysmlStrLen(tpAddr, se.elemKwId) : 7;
-    let estW: i32 = (nameLen > kwLen + 6 ? nameLen : kwLen + 6) * 8 + 44;
+    let nameLen: i32 = sysmlStrLen(tpAddr, se.nameId) if se.nameId >= 0 else 8;
+    let kwLen: i32 = sysmlStrLen(tpAddr, se.elemKwId) if se.elemKwId >= 0 else 7;
+    let estW: i32 = (nameLen if nameLen > kwLen + 6 else kwLen + 6) * 8 + 44;
     if (estW < 190) estW = 190;
     if (estW > 300) estW = 300;
     let mCnt: i32 = countMembers(tpAddr, i);
     if (mCnt > 6) mCnt = 6;
     nodeCompCnt[nodeCount] = mCnt;
     nodeW[nodeCount] = estW;
-    nodeH[nodeCount] = 48 + (mCnt > 0 ? (mCnt * 18 + 14) : 0);
+    nodeH[nodeCount] = 48 + ((mCnt * 18 + 14) if mCnt > 0 else 0);
     nodeCount += 1;
   }
 
@@ -325,7 +325,7 @@ export fn sysmlExportSvg(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   }
 
   // 3. Deterministic layered / grid sort by (pkgDepth, specTier, symId)
-  let order: ptr<i32> = stdAlloc((nodeCount > 0 ? nodeCount : 1) * 4) as ptr<i32>;
+  let order: ptr<i32> = stdAlloc((nodeCount if nodeCount > 0 else 1) * 4) as ptr<i32>;
   for (let i: i32 = 0; i < nodeCount; i += 1) order[i] = i;
   for (let i: i32 = 0; i < nodeCount; i += 1) {
     for (let j: i32 = i + 1; j < nodeCount; j += 1) {
@@ -376,7 +376,7 @@ export fn sysmlExportSvg(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   }
 
   let canvasW: i32 = maxCanvasW + padX;
-  let canvasH: i32 = (curY > padY ? curY : 200) + 40;
+  let canvasH: i32 = (curY if curY > padY else 200) + 40;
 
   // 4. Collect orthogonal relationship edges (REL_SPECIALIZES, REL_TYPED_BY, REL_CONNECTS, REL_SATISFIES)
   let maxEdges: i32 = 512;
@@ -386,7 +386,7 @@ export fn sysmlExportSvg(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   let eCount: i32 = 0;
 
   for (let ri: i32 = 0; ri < tbl.relCount && eCount < maxEdges; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tpAddr, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tpAddr, ri)) as SysmlRelEdge);
     if (r.kind != REL_SPECIALIZES && r.kind != REL_TYPED_BY && r.kind != REL_CONNECTS && r.kind != REL_SATISFIES) {
       continue;
     }
@@ -395,7 +395,7 @@ export fn sysmlExportSvg(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
     if (r.kind == REL_SPECIALIZES || r.kind == REL_TYPED_BY) {
       sSym = r.ownerSymId;
       if (sSym >= 0 && sSym < nSyms && r.tgtNameId >= 0) {
-        let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, sSym));
+        let se: SysmlSymEntry = ((sysmlSymPtr(tpAddr, sSym)) as SysmlSymEntry);
         tSym = resolveSvgEndpoint(tpAddr, se.parentId, r.tgtNameId);
       }
     } else if (r.kind == REL_SATISFIES) {
@@ -412,11 +412,11 @@ export fn sysmlExportSvg(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
     let tNode: i32 = symToNode[tSym];
     // Lift un-boxed child members (e.g. dotted port or part attribute) to parent node if needed
     if (sNode < 0) {
-      let ps: i32 = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, sSym)).parentId;
+      let ps: i32 = ((sysmlSymPtr(tpAddr, sSym)) as SysmlSymEntry).parentId;
       if (ps >= 0 && ps < nSyms) sNode = symToNode[ps];
     }
     if (tNode < 0) {
-      let pt: i32 = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, tSym)).parentId;
+      let pt: i32 = ((sysmlSymPtr(tpAddr, tSym)) as SysmlSymEntry).parentId;
       if (pt >= 0 && pt < nSyms) tNode = symToNode[pt];
     }
     if (sNode < 0 || tNode < 0 || sNode == tNode) continue;
@@ -458,19 +458,19 @@ export fn sysmlExportSvg(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
 
   // Package container frames computed from laid-out child bounds
   for (let pi: i32 = 0; pi < nSyms; pi += 1) {
-    let pe: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, pi));
+    let pe: SysmlSymEntry = ((sysmlSymPtr(tpAddr, pi)) as SysmlSymEntry);
     if (pe.kind != SYM_PACKAGE || pe.nameId < 0) continue;
     let minX: i32 = 1000000;
     let minY: i32 = 1000000;
     let maxX: i32 = -1;
     let maxY: i32 = -1;
     for (let ni: i32 = 0; ni < nodeCount; ni += 1) {
-      let curP: i32 = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, nodeSymIds[ni])).parentId;
+      let curP: i32 = ((sysmlSymPtr(tpAddr, nodeSymIds[ni])) as SysmlSymEntry).parentId;
       let inside: bool = false;
       let guard: i32 = 0;
       while (curP >= 0 && guard < 16) {
         if (curP == pi) { inside = true; break; }
-        curP = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, curP)).parentId;
+        curP = ((sysmlSymPtr(tpAddr, curP)) as SysmlSymEntry).parentId;
         guard += 1;
       }
       if (!inside) continue;
@@ -593,7 +593,7 @@ export fn sysmlExportSvg(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
 
     // Edge stereotype label
     let lx: i32 = (x1 + x2) / 2;
-    let ly: i32 = vertRoute ? (midY - 5) : ((y1 + y2) / 2 - 5);
+    let ly: i32 = (midY - 5) if vertRoute else ((y1 + y2) / 2 - 5);
     stdBufStr(outAddr, "  <text" as ptr<u8>);
     emitAttrI32(outAddr, "x" as ptr<u8>, lx);
     emitAttrI32(outAddr, "y" as ptr<u8>, ly);
@@ -609,7 +609,7 @@ export fn sysmlExportSvg(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   // Node cards with stereotype header & member compartment
   for (let ni: i32 = 0; ni < nodeCount; ni += 1) {
     let sid: i32 = nodeSymIds[ni];
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, sid));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tpAddr, sid)) as SysmlSymEntry);
     let x: i32 = nodeX[ni];
     let y: i32 = nodeY[ni];
     let w: i32 = nodeW[ni];
@@ -667,7 +667,7 @@ export fn sysmlExportSvg(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
 
       let drawn: i32 = 0;
       for (let m: i32 = 0; m < nSyms && drawn < 6; m += 1) {
-        let me: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, m));
+        let me: SysmlSymEntry = ((sysmlSymPtr(tpAddr, m)) as SysmlSymEntry);
         if (me.parentId != sid || !isMemberCompSym(tpAddr, me)) continue;
         stdBufStr(outAddr, "    <text" as ptr<u8>);
         emitAttrI32(outAddr, "x" as ptr<u8>, x + 10);

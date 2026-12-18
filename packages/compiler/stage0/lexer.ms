@@ -126,7 +126,9 @@ function hexVal(c: i32): i32 {
   return 10 + (c - 97);
 }
 
+@unsafe
 function classifyIdent(ptr: usize, len: i32): i32 {
+  if (len == 8 && load<u8>(ptr) == 102 && load<u8>(ptr + 1) == 117 && load<u8>(ptr + 2) == 110 && load<u8>(ptr + 3) == 99 && load<u8>(ptr + 4) == 116 && load<u8>(ptr + 5) == 105 && load<u8>(ptr + 6) == 111 && load<u8>(ptr + 7) == 110) return TK_FN;
   return classifyGeneratedKeyword(ptr, len);
 }
 
@@ -260,7 +262,7 @@ export function tokenize(srcPtr: usize, srcLen: i32): usize {
             }
             let k = 0;
             while (k < expVal) {
-              fval = expNeg ? (fval * 0.1) : (fval * 10.0);
+              fval = (fval * 0.1) if expNeg else (fval * 10.0);
               k += 1;
             }
           }
@@ -310,7 +312,7 @@ export function tokenize(srcPtr: usize, srcLen: i32): usize {
     }
 
     // Multi-char and single-char operators / punctuation
-    let c2 = i + 1 < srcLen ? (load<u8>(srcPtr + ((i + 1) as usize)) as i32) : 0;
+    let c2 = (load<u8>(srcPtr + ((i + 1) as usize)) as i32) if i + 1 < srcLen else 0;
     tok.ptr = srcPtr + (i as usize);
     tok.len = 1;
 

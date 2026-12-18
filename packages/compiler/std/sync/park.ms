@@ -12,7 +12,7 @@ export struct FutexLatch {
 
 export function latchNew(): usize {
   let lPtr: usize = stdAlloc(sizeof(FutexLatch));
-  let l: FutexLatch = changetype<FutexLatch>(lPtr);
+  let l: FutexLatch = (lPtr as FutexLatch);
   l.state = 0;
   l.waiters = 0;
   return lPtr;
@@ -27,7 +27,7 @@ export function latchSignal(lPtr: usize): void {
 export function latchWait(lPtr: usize): void {
   if (lPtr == 0) return;
   while (atomicLoad<i32>(lPtr, ORDER_ACQUIRE) == 0) {
-    atomicWait32(lPtr, 0, -1 as i64);
+    atomicWait32(lPtr, 0, -1i64);
   }
 }
 
@@ -38,9 +38,9 @@ export struct SpinBarrier {
 }
 
 export function barrierNew(n: i32): usize {
-  let count: i32 = n > 0 ? n : 1;
+  let count: i32 = n if n > 0 else 1;
   let bPtr: usize = stdAlloc(sizeof(SpinBarrier));
-  let b: SpinBarrier = changetype<SpinBarrier>(bPtr);
+  let b: SpinBarrier = (bPtr as SpinBarrier);
   b.total = count;
   b.arrived = 0;
   b.generation = 0;
@@ -49,7 +49,7 @@ export function barrierNew(n: i32): usize {
 
 export function barrierArriveAndWait(bPtr: usize): void {
   if (bPtr == 0) return;
-  let b: SpinBarrier = changetype<SpinBarrier>(bPtr);
+  let b: SpinBarrier = (bPtr as SpinBarrier);
   let arrivedPtr: usize = bPtr + 4;
   let genPtr: usize = bPtr + 8;
   let gen: i32 = atomicLoad<i32>(genPtr, ORDER_ACQUIRE);
@@ -65,15 +65,15 @@ export function barrierArriveAndWait(bPtr: usize): void {
       spins += 1;
     }
     while (atomicLoad<i32>(genPtr, ORDER_ACQUIRE) == gen) {
-      atomicWait32(genPtr, gen, -1 as i64);
+      atomicWait32(genPtr, gen, -1i64);
     }
   }
 }
 
 export function allocThreadStack(stackBytes: i32): usize {
-  let req: i32 = stackBytes > 0 ? stackBytes : DEFAULT_THREAD_STACK_BYTES;
+  let req: i32 = stackBytes if stackBytes > 0 else DEFAULT_THREAD_STACK_BYTES;
   let sz: i32 = (req + 15) & ~15;
   let base: usize = stdAlloc(sz + 16);
-  let rawTop: usize = base + (sz as usize) + (16 as usize);
+  let rawTop: usize = base + (sz as usize) + (16usize);
   return rawTop & ((~15) as usize);
 }

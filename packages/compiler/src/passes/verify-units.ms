@@ -44,16 +44,16 @@ struct UnitVar {
   dim: DimVec;
 }
 
-fn makeDim(valid: i32, l: i32, m: i32, t: i32, i: i32, th: i32, n: i32, j: i32): DimVec {
+function makeDim(valid: i32, l: i32, m: i32, t: i32, i: i32, th: i32, n: i32, j: i32): DimVec {
   let d: DimVec = DimVec { valid: valid, l: l, m: m, t: t, i: i, th: th, n: n, j: j };
   return d;
 }
 
-fn dimsEqual(a: DimVec, b: DimVec): bool {
+function dimsEqual(a: DimVec, b: DimVec): bool {
   return a.l == b.l && a.m == b.m && a.t == b.t && a.i == b.i && a.th == b.th && a.n == b.n && a.j == b.j;
 }
 
-fn addDims(a: DimVec, b: DimVec, sign: i32): DimVec {
+function addDims(a: DimVec, b: DimVec, sign: i32): DimVec {
   return makeDim(
     1,
     a.l + sign * b.l,
@@ -66,12 +66,12 @@ fn addDims(a: DimVec, b: DimVec, sign: i32): DimVec {
   );
 }
 
-fn scaleDim(a: DimVec, k: i32): DimVec {
+function scaleDim(a: DimVec, k: i32): DimVec {
   return makeDim(a.valid, a.l * k, a.m * k, a.t * k, a.i * k, a.th * k, a.n * k, a.j * k);
 }
 
 @unsafe
-fn parseBaseUnitAtom(ptr: usize, len: i32): DimVec {
+function parseBaseUnitAtom(ptr: usize, len: i32): DimVec {
   if (ptr == 0 || len <= 0) return makeDim(0, 0, 0, 0, 0, 0, 0, 0);
   if (sliceEq(ptr, len, "1" as usize, 1)) return makeDim(1, 0, 0, 0, 0, 0, 0, 0);
   if (sliceEq(ptr, len, "m" as usize, 1)) return makeDim(1, 1, 0, 0, 0, 0, 0, 0);
@@ -97,7 +97,7 @@ fn parseBaseUnitAtom(ptr: usize, len: i32): DimVec {
 }
 
 @unsafe
-fn parsePrefixedUnitAtom(ptr: usize, len: i32): DimVec {
+function parsePrefixedUnitAtom(ptr: usize, len: i32): DimVec {
   let d: DimVec = parseBaseUnitAtom(ptr, len);
   if (d.valid != 0) return d;
   if (len >= 2) {
@@ -111,7 +111,7 @@ fn parsePrefixedUnitAtom(ptr: usize, len: i32): DimVec {
 }
 
 @unsafe
-fn parseUnitStr(ptr: usize, len: i32): DimVec {
+function parseUnitStr(ptr: usize, len: i32): DimVec {
   if (ptr == 0 || len <= 0) return makeDim(0, 0, 0, 0, 0, 0, 0, 0);
   let acc: DimVec = makeDim(1, 0, 0, 0, 0, 0, 0, 0);
   let i: i32 = 0;
@@ -154,10 +154,10 @@ fn parseUnitStr(ptr: usize, len: i32): DimVec {
 }
 
 @unsafe
-fn findUnitAnn(annList: usize): DimVec {
+function findUnitAnn(annList: usize): DimVec {
   let cur: usize = annList;
   while (cur != 0) {
-    let an: AstNode = changetype<AstNode>(cur);
+    let an: AstNode = cur as AstNode;
     if (an.kind == NK_ANNOTATION && sliceEq(an.namePtr, an.nameLen, "unit" as usize, 4) && an.extLen > 0) {
       return parseUnitStr(an.extPtr, an.extLen);
     }
@@ -167,15 +167,15 @@ fn findUnitAnn(annList: usize): DimVec {
 }
 
 @unsafe
-fn findQuantityTypeDim(typeNodePtr: usize): DimVec {
+function findQuantityTypeDim(typeNodePtr: usize): DimVec {
   if (typeNodePtr == 0) return makeDim(0, 0, 0, 0, 0, 0, 0, 0);
-  let tn: AstNode = changetype<AstNode>(typeNodePtr);
+  let tn: AstNode = typeNodePtr as AstNode;
   if (tn.kind == NK_TYPE_NAMED && sliceEq(tn.namePtr, tn.nameLen, "Quantity" as usize, 8)) {
     // Quantity<T, Unit> -> second type arg (firstChild.next or right)
     let arg1: usize = tn.firstChild;
-    let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+    let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
     if (arg2 != 0) {
-      let u: AstNode = changetype<AstNode>(arg2);
+      let u: AstNode = arg2 as AstNode;
       if (u.nameLen > 0) return parseUnitStr(u.namePtr, u.nameLen);
     }
   }
@@ -185,7 +185,7 @@ fn findQuantityTypeDim(typeNodePtr: usize): DimVec {
 @unsafe
 function lookupVarDim(varsPtr: usize, varCount: i32, namePtr: usize, nameLen: i32): DimVec {
   for (let i: i32 = 0; i < varCount; i++) {
-    let uv: UnitVar = changetype<UnitVar>(varsPtr + ((i * (sizeof(UnitVar) as i32)) as usize));
+    let uv: UnitVar = (varsPtr + ((i * (sizeof(UnitVar) as i32)) as usize)) as UnitVar;
     if (sliceEq(uv.namePtr, uv.nameLen, namePtr, nameLen)) return uv.dim;
   }
   return makeDim(0, 0, 0, 0, 0, 0, 0, 0);
@@ -194,13 +194,13 @@ function lookupVarDim(varsPtr: usize, varCount: i32, namePtr: usize, nameLen: i3
 @unsafe
 function checkExprDim(nodePtr: usize, varsPtr: usize, varCount: i32, errPtr: ptr<i32>): DimVec {
   if (nodePtr == 0) return makeDim(0, 0, 0, 0, 0, 0, 0, 0);
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_IDENT) return lookupVarDim(varsPtr, varCount, n.namePtr, n.nameLen);
   if (n.kind == NK_INT || n.kind == NK_FLOAT) return makeDim(0, 0, 0, 0, 0, 0, 0, 0);
   if (n.kind == NK_UNARY) return checkExprDim(n.left, varsPtr, varCount, errPtr);
   if (n.kind == NK_CALL) {
     if (n.left != 0) {
-      let callee: AstNode = changetype<AstNode>(n.left);
+      let callee: AstNode = n.left as AstNode;
       if (sliceEq(callee.namePtr, callee.nameLen, "der" as usize, 3) && n.firstChild != 0) {
         let inner: DimVec = checkExprDim(n.firstChild, varsPtr, varCount, errPtr);
         if (inner.valid != 0) {
@@ -210,14 +210,14 @@ function checkExprDim(nodePtr: usize, varsPtr: usize, varCount: i32, errPtr: ptr
       } else if (sliceEq(callee.namePtr, callee.nameLen, "connect" as usize, 7) && n.firstChild != 0) {
         let aPtr: usize = n.firstChild;
         let ad: DimVec = checkExprDim(aPtr, varsPtr, varCount, errPtr);
-        let bPtr: usize = changetype<AstNode>(aPtr).next;
+        let bPtr: usize = (aPtr as AstNode).next;
         while (bPtr != 0) {
           let bd: DimVec = checkExprDim(bPtr, varsPtr, varCount, errPtr);
           if (ad.valid != 0 && bd.valid != 0 && !dimsEqual(ad, bd)) {
             host_eprint("Unit error: incompatible physical dimensions in connect()\n" as usize, 58);
             errPtr[0] = errPtr[0] + 1;
           }
-          bPtr = changetype<AstNode>(bPtr).next;
+          bPtr = (bPtr as AstNode).next;
         }
       }
     }
@@ -250,7 +250,7 @@ function checkExprDim(nodePtr: usize, varsPtr: usize, varCount: i32, errPtr: ptr
         errPtr[0] = errPtr[0] + 1;
         return makeDim(0, 0, 0, 0, 0, 0, 0, 0);
       }
-      return ld.valid != 0 ? ld : rd;
+      return ld if ld.valid != 0 else rd;
     }
   }
   return makeDim(0, 0, 0, 0, 0, 0, 0, 0);
@@ -262,11 +262,11 @@ function checkFnUnits(fnNode: AstNode, errPtr: ptr<i32>): void {
   let varsPtr: usize = alloc(cap * (sizeof(UnitVar) as i32));
   let varCount: i32 = 0;
   let ch: usize = fnNode.firstChild;
-  while (ch != 0 && changetype<AstNode>(ch).kind == NK_PARAM) {
-    let pm: AstNode = changetype<AstNode>(ch);
+  while (ch != 0 && (ch as AstNode).kind == NK_PARAM) {
+    let pm: AstNode = ch as AstNode;
     let dv: DimVec = findQuantityTypeDim(pm.typeNode);
     if (dv.valid != 0 && varCount < cap) {
-      let slot: UnitVar = changetype<UnitVar>(varsPtr + ((varCount * (sizeof(UnitVar) as i32)) as usize));
+      let slot: UnitVar = (varsPtr + ((varCount * (sizeof(UnitVar) as i32)) as usize)) as UnitVar;
       slot.namePtr = pm.namePtr;
       slot.nameLen = pm.nameLen;
       slot.dim = dv;
@@ -276,10 +276,10 @@ function checkFnUnits(fnNode: AstNode, errPtr: ptr<i32>): void {
   }
   let retDim: DimVec = findQuantityTypeDim(fnNode.typeNode);
   if (varCount == 0 && retDim.valid == 0) return;
-  if (fnNode.right != 0 && changetype<AstNode>(fnNode.right).kind == NK_BLOCK) {
-    let st: usize = changetype<AstNode>(fnNode.right).firstChild;
+  if (fnNode.right != 0 && (fnNode.right as AstNode).kind == NK_BLOCK) {
+    let st: usize = (fnNode.right as AstNode).firstChild;
     while (st != 0) {
-      let sn: AstNode = changetype<AstNode>(st);
+      let sn: AstNode = st as AstNode;
       if (sn.kind == NK_LET && sn.typeNode != 0 && varCount < cap) {
         let ldv: DimVec = findQuantityTypeDim(sn.typeNode);
         if (ldv.valid != 0) {
@@ -290,7 +290,7 @@ function checkFnUnits(fnNode: AstNode, errPtr: ptr<i32>): void {
               errPtr[0] = errPtr[0] + 1;
             }
           }
-          let slot: UnitVar = changetype<UnitVar>(varsPtr + ((varCount * (sizeof(UnitVar) as i32)) as usize));
+          let slot: UnitVar = (varsPtr + ((varCount * (sizeof(UnitVar) as i32)) as usize)) as UnitVar;
           slot.namePtr = sn.namePtr;
           slot.nameLen = sn.nameLen;
           slot.dim = ldv;
@@ -315,10 +315,10 @@ export function verifyUnitsProgram(progPtr: usize): i32 {
   if (progPtr == 0) return 0;
   let errBox: ptr<i32> = alloc(4) as ptr<i32>;
   errBox[0] = 0;
-  let prog: AstNode = changetype<AstNode>(progPtr);
+  let prog: AstNode = progPtr as AstNode;
   let cur: usize = prog.firstChild;
   while (cur != 0) {
-    let decl: AstNode = changetype<AstNode>(cur);
+    let decl: AstNode = cur as AstNode;
     if (decl.kind == NK_FN) {
       checkFnUnits(decl, errBox);
     } else if (decl.kind == NK_ENTITY || decl.kind == NK_METACLASS) {
@@ -327,12 +327,12 @@ export function verifyUnitsProgram(progPtr: usize): i32 {
       let varCount: i32 = 0;
       let ch: usize = decl.firstChild;
       while (ch != 0) {
-        let mem: AstNode = changetype<AstNode>(ch);
+        let mem: AstNode = ch as AstNode;
         if ((mem.kind == NK_PROP || mem.kind == NK_FIELD) && varCount < cap) {
-          let dv: DimVec = mem.extra != 0 ? findUnitAnn(mem.extra) : makeDim(0, 0, 0, 0, 0, 0, 0, 0);
+          let dv: DimVec = findUnitAnn(mem.extra) if mem.extra != 0 else makeDim(0, 0, 0, 0, 0, 0, 0, 0);
           if (dv.valid == 0 && mem.typeNode != 0) dv = findQuantityTypeDim(mem.typeNode);
           if (dv.valid != 0) {
-            let slot: UnitVar = changetype<UnitVar>(varsPtr + ((varCount * (sizeof(UnitVar) as i32)) as usize));
+            let slot: UnitVar = (varsPtr + ((varCount * (sizeof(UnitVar) as i32)) as usize)) as UnitVar;
             slot.namePtr = mem.namePtr;
             slot.nameLen = mem.nameLen;
             slot.dim = dv;
@@ -344,12 +344,12 @@ export function verifyUnitsProgram(progPtr: usize): i32 {
       if (varCount > 0) {
         ch = decl.firstChild;
         while (ch != 0) {
-          let mem: AstNode = changetype<AstNode>(ch);
+          let mem: AstNode = ch as AstNode;
           if (mem.kind == NK_SYM_BLOCK) {
             let ex: usize = mem.firstChild;
             while (ex != 0) {
-              let en: AstNode = changetype<AstNode>(ex);
-              let exprPtr: usize = (en.kind == NK_EXPR_STMT && en.left != 0) ? en.left : ex;
+              let en: AstNode = ex as AstNode;
+              let exprPtr: usize = en.left if (en.kind == NK_EXPR_STMT && en.left != 0) else ex;
               checkExprDim(exprPtr, varsPtr, varCount, errBox);
               ex = en.next;
             }

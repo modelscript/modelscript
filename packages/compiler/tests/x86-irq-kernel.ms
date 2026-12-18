@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Bare-metal x86-64 IRQ (@interrupt + IDT + software intTrigger), SMP sync, & VirtIO ring kernel test.
 import { alloc, arenaInit } from "../stage0/arena";
-import { serialInit, serialWrite } from "../std/sys/rtos/x86_mmio";
-import { idtLoad, idtSetGate } from "../std/sys/rtos/x86_idt";
+import { serialInit, serialWrite } from "../std/platform/sys/rtos/x86_mmio";
+import { idtLoad, idtSetGate } from "../std/platform/sys/rtos/x86_idt";
 import {
   IrqSpinLock,
   SeqLock,
@@ -14,17 +14,17 @@ import {
   ticketSpinInit,
   ticketSpinLock,
   ticketSpinUnlock,
-} from "../std/sys/rtos/sync_smp";
-import { virtqInit, virtqPushDesc, VirtqRing } from "../std/sys/drv/virtio";
+} from "../std/platform/sys/rtos/sync_smp";
+import { virtqInit, virtqPushDesc, VirtqRing } from "../std/platform/sys/drv/virtio";
 
 let gIrqHits: i32 = 0;
 
 @interrupt
-fn swIrqHandler(): void {
+function swIrqHandler(): void {
   gIrqHits += 1;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
 
   // 1. Allocate 4KB IDT, install @interrupt handler at vector 0x20, and load IDTR
@@ -43,7 +43,7 @@ export fn main(): i32 {
   let lock: usize = alloc(sizeof(IrqSpinLock));
   ticketSpinInit(lock);
   ticketSpinLock(lock);
-  let lp: IrqSpinLock = changetype<IrqSpinLock>(lock);
+  let lp: IrqSpinLock = (lock as IrqSpinLock);
   if (lp.locked != 1) return 2;
   ticketSpinUnlock(lock);
   if (lp.locked != 0 || lp.nowServing != 1) return 3;
@@ -68,7 +68,7 @@ export fn main(): i32 {
   let slot0: i32 = virtqPushDesc(vq, 0x1000 as i64, 512, 1);
   let slot1: i32 = virtqPushDesc(vq, 0x2000 as i64, 256, 2);
   if (slot0 != 0 || slot1 != 1) return 5;
-  let ring: VirtqRing = changetype<VirtqRing>(vq);
+  let ring: VirtqRing = (vq as VirtqRing);
   if (ring.nextIdx != 2) return 6;
   if (volatileLoad<i64>(descBuf) != (0x1000 as i64) || volatileLoad<i32>(descBuf + 8) != 512) return 7;
 

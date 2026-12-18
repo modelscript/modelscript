@@ -28,7 +28,7 @@ import {
   xU64,
 } from "./codegen";
 
-function xStrZ(b: usize, s: ptr<u8>): void {
+function xStrZ(b: Buf, s: ptr<u8>): void {
   let i: i32 = 0;
   while (s[i] != 0) {
     xByte(b, s[i] as i32);
@@ -37,7 +37,7 @@ function xStrZ(b: usize, s: ptr<u8>): void {
   xByte(b, 0);
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) return 1;
@@ -77,7 +77,7 @@ export fn main(): i32 {
   if (progPtr == 0) return 2;
 
   // Build .text section into a separate buffer first so we know exact .text size & RVAs
-  let textBuf: usize = newXBuf(65536);
+  let textBuf: Buf = newXBuf(65536);
 
   // Win64 _start at .text RVA 0x1000:
   // sub rsp, 40 (32-byte shadow space + 16-byte stack alignment)
@@ -99,8 +99,7 @@ export fn main(): i32 {
   xByte(textBuf, 0xff); xByte(textBuf, 0x15); // call qword ptr [rip + rel32(IAT_ExitProcess)]
   let epCallPatch: i32 = xLen(textBuf); xU32(textBuf, 0);
 
-  let stPtr: usize = createX64State(progPtr, textBuf);
-  let st: XState = changetype<XState>(stPtr);
+  let st: XState = createX64State(progPtr, textBuf);
   st.abi = ABI_WIN64;
   st.bumpFixups = addFixup(st.bumpFixups, startBumpPatch, 0);
 
@@ -111,7 +110,7 @@ export fn main(): i32 {
   let bumpOff: i32 = xLen(textBuf); xU64(textBuf, 0, 0);
   let bf: usize = st.bumpFixups;
   while (bf != 0) {
-    let fx: Fixup = changetype<Fixup>(bf);
+    let fx: Fixup = bf as Fixup;
     xPatch32(textBuf, fx.patchOffset, bumpOff - (fx.patchOffset + 4));
     bf = fx.next;
   }
@@ -139,7 +138,7 @@ export fn main(): i32 {
   xPatch32(textBuf, epCallPatch, (iatRva + 0) - (textRva + epCallPatch + 4));
   xPatch32(textBuf, vaCallPatch, (iatRva + 8) - (textRva + vaCallPatch + 4));
 
-  let idataBuf: usize = newXBuf(512);
+  let idataBuf: Buf = newXBuf(512);
   // IMAGE_IMPORT_DESCRIPTOR[0]
   xU32(idataBuf, iltRva);     // OriginalFirstThunk
   xU32(idataBuf, 0);          // TimeDateStamp
@@ -175,7 +174,7 @@ export fn main(): i32 {
   let idataFileOff: i32 = textFileOff + textRawSize;
 
   // Assemble full PE32+ file
-  let pe: usize = newXBuf(idataFileOff + idataRawSize + 64);
+  let pe: Buf = newXBuf(idataFileOff + idataRawSize + 64);
 
   // 1-2. DOS Header + PE Signature + COFF File Header (via shared PE helper)
   emitPeDosAndCoff(pe, 0x8664, 2, 0x0022);
@@ -236,14 +235,14 @@ export fn main(): i32 {
   // Pad headers to 0x200
   while (xLen(pe) < textFileOff) xByte(pe, 0);
   // Copy .text + pad
-  let tb: Buf = changetype<Buf>(textBuf);
+  let tb: Buf = textBuf as Buf;
   for (let ti: i32 = 0; ti < tb.len; ti++) xByte(pe, tb.data[ti] as i32);
   while (xLen(pe) < idataFileOff) xByte(pe, 0);
   // Copy .idata + pad
-  let ib: Buf = changetype<Buf>(idataBuf);
+  let ib: Buf = idataBuf as Buf;
   for (let ii: i32 = 0; ii < ib.len; ii++) xByte(pe, ib.data[ii] as i32);
   while (xLen(pe) < idataFileOff + idataRawSize) xByte(pe, 0);
 
-  host_write_file(outPath, outLen, changetype<Buf>(pe).data as usize, xLen(pe));
+  host_write_file(outPath, outLen, (pe as Buf).data as usize, xLen(pe));
   return 0;
 }

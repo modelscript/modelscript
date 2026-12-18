@@ -188,11 +188,11 @@ let gSecArenaNodeCount: i32 = -1;
 let gEmptySections: ClassSections = 0 as ClassSections;
 
 @inline
-fn moNormIsIdentChar(ch: i32): bool {
+function moNormIsIdentChar(ch: i32): bool {
   return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch == 95 || (ch >= 48 && ch <= 57);
 }
 
-fn moNormMatchEnumKw(src: usize, pos: i32, len: i32): bool {
+function moNormMatchEnumKw(src: usize, pos: i32, len: i32): bool {
   if (pos + 11 > len) return false;
   if (pos > 0 && moNormIsIdentChar(load<u8>(src + ((pos - 1) as usize)) as i32)) return false;
   if (pos + 11 < len && moNormIsIdentChar(load<u8>(src + ((pos + 11) as usize)) as i32)) return false;
@@ -203,7 +203,7 @@ fn moNormMatchEnumKw(src: usize, pos: i32, len: i32): bool {
   return true;
 }
 
-fn normalizeEnumerationDescIfPresent(src: usize, len: i32, outLenBox: ptr<i32>): usize {
+function normalizeEnumerationDescIfPresent(src: usize, len: i32, outLenBox: ptr<i32>): usize {
   let dst: usize = stdAlloc(len);
   let dstLen: i32 = 0;
   let copyFrom: i32 = 0;
@@ -231,7 +231,7 @@ fn normalizeEnumerationDescIfPresent(src: usize, len: i32, outLenBox: ptr<i32>):
         qPos += 1;
         if (sc == 39) { closed = true; break; }
       }
-      pos = closed ? qPos : pos + 1;
+      pos = qPos if closed else pos + 1;
       continue;
     }
     if (ch == 47 && pos + 1 < len) {
@@ -311,7 +311,7 @@ fn normalizeEnumerationDescIfPresent(src: usize, len: i32, outLenBox: ptr<i32>):
   return dst;
 }
 
-export fn moParseProgram(srcPtr: usize, srcLen: i32, outRootPtr: ptr<CstId>): CstArena {
+export function moParseProgram(srcPtr: usize, srcLen: i32, outRootPtr: ptr<CstId>): CstArena {
   gSecCacheMap = 0;
   gSecCacheMagicPtr = 0 as ptr<u64>;
   gSecArenaNodesPtr = 0;
@@ -331,27 +331,27 @@ export fn moParseProgram(srcPtr: usize, srcLen: i32, outRootPtr: ptr<CstId>): Cs
 }
 
 @inline
-export fn moIsRealLeaf(arena: CstArena, id: CstId): bool {
+export function moIsRealLeaf(arena: CstArena, id: CstId): bool {
   if (id < 0) return false;
   let n: CstNode = cstNode(arena, id);
   return n.firstChild < 0 && n.end > n.start;
 }
 
 @inline
-export fn moIsRule(arena: CstArena, id: CstId, ruleKind: RuleKind): bool {
+export function moIsRule(arena: CstArena, id: CstId, ruleKind: RuleKind): bool {
   if (id < 0) return false;
   let n: CstNode = cstNode(arena, id);
   return n.firstChild >= 0 && n.kind == ruleKind;
 }
 
 @inline
-export fn moIsTok(arena: CstArena, id: CstId, tokKind: TokKind): bool {
+export function moIsTok(arena: CstArena, id: CstId, tokKind: TokKind): bool {
   if (id < 0) return false;
   let n: CstNode = cstNode(arena, id);
   return n.firstChild < 0 && n.end > n.start && n.kind == tokKind;
 }
 
-export fn moFindChildRule(arena: CstArena, parentId: CstId, ruleKind: RuleKind): CstId {
+export function moFindChildRule(arena: CstArena, parentId: CstId, ruleKind: RuleKind): CstId {
   if (parentId < 0) return CST_NONE;
   let ch: CstId = cstNode(arena, parentId).firstChild;
   while (ch >= 0) {
@@ -362,7 +362,7 @@ export fn moFindChildRule(arena: CstArena, parentId: CstId, ruleKind: RuleKind):
   return CST_NONE;
 }
 
-export fn moFindChildTok(arena: CstArena, parentId: CstId, tokKind: TokKind): CstId {
+export function moFindChildTok(arena: CstArena, parentId: CstId, tokKind: TokKind): CstId {
   if (parentId < 0) return CST_NONE;
   let ch: CstId = cstNode(arena, parentId).firstChild;
   while (ch >= 0) {
@@ -374,14 +374,14 @@ export fn moFindChildTok(arena: CstArena, parentId: CstId, tokKind: TokKind): Cs
 }
 
 @inline
-export fn moHasChildTok(arena: CstArena, parentId: CstId, tokKind: TokKind): bool {
+export function moHasChildTok(arena: CstArena, parentId: CstId, tokKind: TokKind): bool {
   return moFindChildTok(arena, parentId, tokKind) >= 0;
 }
 
-export fn moFirstLeafKind(arena: CstArena, id: CstId): TokKind {
+export function moFirstLeafKind(arena: CstArena, id: CstId): TokKind {
   if (id < 0) return -1;
   let n: CstNode = cstNode(arena, id);
-  if (n.firstChild < 0) return n.end > n.start ? n.kind : -1;
+  if (n.firstChild < 0) return n.kind if n.end > n.start else -1;
   let ch: CstId = n.firstChild;
   while (ch >= 0) {
     let k: TokKind = moFirstLeafKind(arena, ch);
@@ -391,7 +391,7 @@ export fn moFirstLeafKind(arena: CstArena, id: CstId): TokKind {
   return -1;
 }
 
-export fn moHasTokRec(arena: CstArena, id: CstId, tokKind: TokKind): bool {
+export function moHasTokRec(arena: CstArena, id: CstId, tokKind: TokKind): bool {
   if (id < 0) return false;
   let n: CstNode = cstNode(arena, id);
   if (n.firstChild < 0) return n.end > n.start && n.kind == tokKind;
@@ -403,10 +403,10 @@ export fn moHasTokRec(arena: CstArena, id: CstId, tokKind: TokKind): bool {
   return false;
 }
 
-export fn moFindTokRec(arena: CstArena, id: CstId, tokKind: TokKind): CstId {
+export function moFindTokRec(arena: CstArena, id: CstId, tokKind: TokKind): CstId {
   if (id < 0) return CST_NONE;
   let n: CstNode = cstNode(arena, id);
-  if (n.firstChild < 0) return (n.end > n.start && n.kind == tokKind) ? id : CST_NONE;
+  if (n.firstChild < 0) return id if (n.end > n.start && n.kind == tokKind) else CST_NONE;
   let ch: CstId = n.firstChild;
   while (ch >= 0) {
     let r: CstId = moFindTokRec(arena, ch, tokKind);
@@ -416,7 +416,7 @@ export fn moFindTokRec(arena: CstArena, id: CstId, tokKind: TokKind): CstId {
   return CST_NONE;
 }
 
-export fn moClassSpec(arena: CstArena, clsDefId: CstId): CstId {
+export function moClassSpec(arena: CstArena, clsDefId: CstId): CstId {
   let specWrap: CstId = moFindChildRule(arena, clsDefId, CST_R_CLASS_SPECIFIER);
   if (specWrap < 0) return CST_NONE;
   let ch: CstId = cstNode(arena, specWrap).firstChild;
@@ -436,7 +436,7 @@ export fn moClassSpec(arena: CstArena, clsDefId: CstId): CstId {
   return CST_NONE;
 }
 
-export fn moClassNameNode(arena: CstArena, clsDefId: CstId): CstId {
+export function moClassNameNode(arena: CstArena, clsDefId: CstId): CstId {
   let arenaPtr: usize = arena as usize;
   let spec: CstId = moClassSpec(arena, clsDefId);
   if (spec >= 0) {
@@ -449,7 +449,7 @@ export fn moClassNameNode(arena: CstArena, clsDefId: CstId): CstId {
   return moFindChildRule(arena, clsDefId, CST_R_CLASS_IDENT);
 }
 
-export fn moClassEndIdentNode(arena: CstArena, clsDefId: CstId): CstId {
+export function moClassEndIdentNode(arena: CstArena, clsDefId: CstId): CstId {
   let spec: CstId = moClassSpec(arena, clsDefId);
   if (spec < 0 || !moIsRule(arena, spec, CST_R_LONG_CLASS_SPECIFIER)) return CST_NONE;
   let ch: CstId = cstNode(arena, spec).firstChild;
@@ -463,13 +463,13 @@ export fn moClassEndIdentNode(arena: CstArena, clsDefId: CstId): CstId {
   return CST_NONE;
 }
 
-export fn moClassComposition(arena: CstArena, clsDefId: CstId): CstId {
+export function moClassComposition(arena: CstArena, clsDefId: CstId): CstId {
   let spec: CstId = moClassSpec(arena, clsDefId);
   if (spec < 0 || !moIsRule(arena, spec, CST_R_LONG_CLASS_SPECIFIER)) return CST_NONE;
   return moFindChildRule(arena, spec, CST_R_COMPOSITION);
 }
 
-export fn moClassKindFlags(arena: CstArena, clsDefId: CstId, parentHolderId: CstId): ClassFlags {
+export function moClassKindFlags(arena: CstArena, clsDefId: CstId, parentHolderId: CstId): ClassFlags {
   if (clsDefId < 0) return MO_CLS_CLASS;
   let clsN: CstNode = cstNode(arena, clsDefId);
   if (clsN.fieldId > 0) return clsN.fieldId;
@@ -516,7 +516,7 @@ export fn moClassKindFlags(arena: CstArena, clsDefId: CstId, parentHolderId: Cst
   return baseKind | flags;
 }
 
-export fn moElemPrefixFlags(arena: CstArena, elemId: CstId, isProtected: CompFlags): CompFlags {
+export function moElemPrefixFlags(arena: CstArena, elemId: CstId, isProtected: CompFlags): CompFlags {
   let f: CompFlags = isProtected;
   if (elemId < 0) return f;
   if (moHasChildTok(arena, elemId, TOK_KW_REPLACEABLE)) f |= MO_PFX_REPLACEABLE;
@@ -535,7 +535,7 @@ export fn moElemPrefixFlags(arena: CstArena, elemId: CstId, isProtected: CompFla
   return f;
 }
 
-export fn moTypePrefixFlags(arena: CstArena, tpId: CstId): CompFlags {
+export function moTypePrefixFlags(arena: CstArena, tpId: CstId): CompFlags {
   if (tpId < 0) return 0;
   let f: CompFlags = 0;
   if (moHasTokRec(arena, tpId, TOK_KW_FLOW)) f |= MO_PFX_FLOW;
@@ -548,52 +548,52 @@ export fn moTypePrefixFlags(arena: CstArena, tpId: CstId): CompFlags {
   return f;
 }
 
-export fn moCompClauseFlags(arena: CstArena, clauseId: CstId, elemId: CstId, isProtected: CompFlags): CompFlags {
+export function moCompClauseFlags(arena: CstArena, clauseId: CstId, elemId: CstId, isProtected: CompFlags): CompFlags {
   let f: CompFlags = moElemPrefixFlags(arena, elemId, isProtected);
   let tp: CstId = moFindChildRule(arena, clauseId, CST_R_TYPE_PREFIX);
   return f | moTypePrefixFlags(arena, tp);
 }
 
 @inline
-export fn moCompClauseType(arena: CstArena, clauseId: CstId): CstId {
+export function moCompClauseType(arena: CstArena, clauseId: CstId): CstId {
   let byField: CstId = cstField_type(arena as usize, clauseId);
-  return byField >= 0 ? byField : moFindChildRule(arena, clauseId, CST_R_TYPE_SPECIFIER);
+  return byField if byField >= 0 else moFindChildRule(arena, clauseId, CST_R_TYPE_SPECIFIER);
 }
 
 @inline
-export fn moDeclNameNode(arena: CstArena, cdId: CstId): CstId {
+export function moDeclNameNode(arena: CstArena, cdId: CstId): CstId {
   let decl: CstId = moFindChildRule(arena, cdId, CST_R_DECLARATION);
   if (decl < 0) return CST_NONE;
   let n: CstId = cstField_name(arena as usize, decl);
-  return n >= 0 ? n : moFindChildTok(arena, decl, LEX_IDENT);
+  return n if n >= 0 else moFindChildTok(arena, decl, LEX_IDENT);
 }
 
 @inline
-export fn moDeclDims(arena: CstArena, cdId: CstId): CstId {
+export function moDeclDims(arena: CstArena, cdId: CstId): CstId {
   let decl: CstId = moFindChildRule(arena, cdId, CST_R_DECLARATION);
-  return decl >= 0 ? moFindChildRule(arena, decl, CST_R_ARRAY_SUBSCRIPTS) : CST_NONE;
+  return moFindChildRule(arena, decl, CST_R_ARRAY_SUBSCRIPTS) if decl >= 0 else CST_NONE;
 }
 
 @inline
-export fn moDeclMod(arena: CstArena, cdId: CstId): CstId {
+export function moDeclMod(arena: CstArena, cdId: CstId): CstId {
   let decl: CstId = moFindChildRule(arena, cdId, CST_R_DECLARATION);
-  return decl >= 0 ? moFindChildRule(arena, decl, CST_R_MODIFICATION) : CST_NONE;
+  return moFindChildRule(arena, decl, CST_R_MODIFICATION) if decl >= 0 else CST_NONE;
 }
 
 @inline
-export fn moDeclCondExpr(arena: CstArena, cdId: CstId): CstId {
+export function moDeclCondExpr(arena: CstArena, cdId: CstId): CstId {
   let ca: CstId = moFindChildRule(arena, cdId, CST_R_CONDITION_ATTRIBUTE);
   if (ca < 0) return CST_NONE;
   let c: CstId = cstField_cond(arena as usize, ca);
-  return c >= 0 ? c : moFindChildRule(arena, ca, CST_R_EXPRESSION);
+  return c if c >= 0 else moFindChildRule(arena, ca, CST_R_EXPRESSION);
 }
 
-export fn moDeclAnn(arena: CstArena, cdId: CstId): CstId {
+export function moDeclAnn(arena: CstArena, cdId: CstId): CstId {
   let d: CstId = moFindChildRule(arena, cdId, CST_R_DESCRIPTION);
-  return d >= 0 ? moFindChildRule(arena, d, CST_R_ANNOTATION_CLAUSE) : CST_NONE;
+  return moFindChildRule(arena, d, CST_R_ANNOTATION_CLAUSE) if d >= 0 else CST_NONE;
 }
 
-export fn moClassHasBody(arena: CstArena, clsDefId: CstId): bool {
+export function moClassHasBody(arena: CstArena, clsDefId: CstId): bool {
   let spec: CstId = moClassSpec(arena, clsDefId);
   if (spec < 0) return false;
   let sk: RuleKind = cstNode(arena, spec).kind;
@@ -621,7 +621,7 @@ export fn moClassHasBody(arena: CstArena, clsDefId: CstId): bool {
   return false;
 }
 
-export fn moUnwrapExpr(arena: CstArena, id: CstId): CstId {
+export function moUnwrapExpr(arena: CstArena, id: CstId): CstId {
   let cur: CstId = id;
   let guard: i32 = 0;
   while (cur >= 0 && guard < 32) {
@@ -677,31 +677,31 @@ export fn moUnwrapExpr(arena: CstArena, id: CstId): CstId {
   return cur;
 }
 
-export fn moModClassMod(arena: CstArena, modId: CstId): CstId {
+export function moModClassMod(arena: CstArena, modId: CstId): CstId {
   if (modId < 0) return CST_NONE;
   let k: RuleKind = cstNode(arena, modId).kind;
   if (k == CST_R_CLASS_MODIFICATION || k == CST_R_CLASS_OR_INH_MODIFICATION) return modId;
   return moFindChildRule(arena, modId, CST_R_CLASS_MODIFICATION);
 }
 
-export fn moModBindingExpr(arena: CstArena, modId: CstId): CstId {
+export function moModBindingExpr(arena: CstArena, modId: CstId): CstId {
   if (modId < 0) return CST_NONE;
   let k: RuleKind = cstNode(arena, modId).kind;
   if (k == CST_R_MODIFICATION_EXPRESSION) {
     let e: CstId = moFindChildRule(arena, modId, CST_R_EXPRESSION);
-    return e >= 0 ? e : moFindChildTok(arena, modId, TOK_KW_BREAK);
+    return e if e >= 0 else moFindChildTok(arena, modId, TOK_KW_BREAK);
   }
   if (k == CST_R_MODIFICATION) {
     let me: CstId = moFindChildRule(arena, modId, CST_R_MODIFICATION_EXPRESSION);
     if (me >= 0) {
       let e: CstId = moFindChildRule(arena, me, CST_R_EXPRESSION);
-      return e >= 0 ? e : moFindChildTok(arena, me, TOK_KW_BREAK);
+      return e if e >= 0 else moFindChildTok(arena, me, TOK_KW_BREAK);
     }
   }
   return CST_NONE;
 }
 
-fn unpackRedeclContainer(arena: CstArena, containerId: CstId, out: UnpackedArg): void {
+function unpackRedeclContainer(arena: CstArena, containerId: CstId, out: UnpackedArg): void {
   let arenaPtr: usize = arena as usize;
   let cc1: CstId = moFindChildRule(arena, containerId, CST_R_COMPONENT_CLAUSE1);
   let clsDef: CstId = moFindChildRule(arena, containerId, CST_R_CLASS_DEFINITION);
@@ -734,7 +734,7 @@ fn unpackRedeclContainer(arena: CstArena, containerId: CstId, out: UnpackedArg):
 }
 
 // Unpack CST_R_ARGUMENT (or CST_R_ARG_OR_INH) into normalized UnpackedArg allocated in scratch space.
-export fn moUnpackArgument(arena: CstArena, argOrInhId: CstId): UnpackedArg {
+export function moUnpackArgument(arena: CstArena, argOrInhId: CstId): UnpackedArg {
   let out: UnpackedArg = scratchAlloc(sizeof(UnpackedArg)) as UnpackedArg;
   out.valid = false;
   out.modFlags = 0;
@@ -809,7 +809,7 @@ export fn moUnpackArgument(arena: CstArena, argOrInhId: CstId): UnpackedArg {
   return out;
 }
 
-fn trimStart(srcPtr: usize, startOff: i32, endOff: i32): i32 {
+function trimStart(srcPtr: usize, startOff: i32, endOff: i32): i32 {
   let s: i32 = startOff;
   while (s < endOff) {
     let c: i32 = load<u8>(srcPtr + (s as usize)) as i32;
@@ -819,7 +819,7 @@ fn trimStart(srcPtr: usize, startOff: i32, endOff: i32): i32 {
   return s;
 }
 
-fn trimEnd(srcPtr: usize, startOff: i32, endOff: i32): i32 {
+function trimEnd(srcPtr: usize, startOff: i32, endOff: i32): i32 {
   let e: i32 = endOff;
   while (e > startOff) {
     let c: i32 = load<u8>(srcPtr + ((e - 1) as usize)) as i32;
@@ -830,7 +830,7 @@ fn trimEnd(srcPtr: usize, startOff: i32, endOff: i32): i32 {
 }
 
 // Extract Modelica annotation key-value entries into KvMap cleanly.
-export fn moExtractAnnotationKv(kv: KvMap, nodeId: CstId): i32 {
+export function moExtractAnnotationKv(kv: KvMap, nodeId: CstId): i32 {
   if ((kv as usize) == 0 || nodeId < 0) return 0;
   let arena: CstArena = kv.arenaPtr as CstArena;
   let n: CstNode = cstNode(arena, nodeId);
@@ -877,7 +877,7 @@ export fn moExtractAnnotationKv(kv: KvMap, nodeId: CstId): i32 {
 }
 
 // Extract call target & argument container into a scratch-allocated CallInfo struct.
-export fn moCallExtract(arena: CstArena, nodeId: CstId): CallInfo {
+export function moCallExtract(arena: CstArena, nodeId: CstId): CallInfo {
   let info: CallInfo = scratchAlloc(sizeof(CallInfo)) as CallInfo;
   info.callee = CST_NONE;
   info.argCont = CST_NONE;
@@ -889,7 +889,7 @@ export fn moCallExtract(arena: CstArena, nodeId: CstId): CallInfo {
   if (n.kind == CST_R_FUNCTION_CALL) {
     info.callee = moFindChildRule(arena, nodeId, CST_R_COMPONENT_REFERENCE);
     let fca: CstId = moFindChildRule(arena, nodeId, CST_R_FUNCTION_CALL_ARGS);
-    info.argCont = fca >= 0 ? moFindChildRule(arena, fca, CST_R_FUNCTION_ARGUMENTS) : CST_NONE;
+    info.argCont = moFindChildRule(arena, fca, CST_R_FUNCTION_ARGUMENTS) if fca >= 0 else CST_NONE;
     info.isCall = info.callee >= 0;
     return info;
   }
@@ -939,7 +939,7 @@ export fn moCallExtract(arena: CstArena, nodeId: CstId): CallInfo {
 }
 
 // Collect positional and named arguments from an argument container (`CST_R_FUNCTION_ARGUMENTS`, `CST_R_EXPRESSION_LIST`, `CST_R_NAMED_ARGUMENTS`).
-export fn moCollectCallArgs(
+export function moCollectCallArgs(
   arena: CstArena,
   argContainerId: CstId,
   outVals: ptr<CstId>,
@@ -987,7 +987,7 @@ export fn moCollectCallArgs(
   return cnt;
 }
 
-fn ensureSecCache(arena: CstArena): void {
+function ensureSecCache(arena: CstArena): void {
   if (
     gSecCacheMap != 0 &&
     (gSecCacheMagicPtr as usize) != 0 &&
@@ -1012,10 +1012,10 @@ fn ensureSecCache(arena: CstArena): void {
 }
 
 // Collect class body sections with per-class memoization (zero scratch allocation, exact sizing).
-export fn moCollectClassSections(arena: CstArena, clsDefId: CstId, maxCap: i32): ClassSections {
+export function moCollectClassSections(arena: CstArena, clsDefId: CstId, maxCap: i32): ClassSections {
   ensureSecCache(arena);
   if (clsDefId < 0) return gEmptySections;
-  let cached: usize = hashMapU64Get(gSecCacheMap, clsDefId as u64, 0 as i64) as usize;
+  let cached: usize = hashMapU64Get(gSecCacheMap, clsDefId as u64, 0i64) as usize;
   if (cached != 0) return cached as ClassSections;
 
   let comp: CstId = moClassComposition(arena, clsDefId);
@@ -1051,16 +1051,16 @@ export fn moCollectClassSections(arena: CstArena, clsDefId: CstId, maxCap: i32):
   }
 
   let sec: ClassSections = stdAlloc(sizeof(ClassSections)) as ClassSections;
-  sec.elLists = elCnt > 0 ? (stdAlloc(elCnt * 4) as ptr<CstId>) : (0 as ptr<CstId>);
-  sec.elProt = elCnt > 0 ? (stdAlloc(elCnt * 4) as ptr<CompFlags>) : (0 as ptr<CompFlags>);
+  sec.elLists = (stdAlloc(elCnt * 4) as ptr<CstId>) if elCnt > 0 else (0 as ptr<CstId>);
+  sec.elProt = (stdAlloc(elCnt * 4) as ptr<CompFlags>) if elCnt > 0 else (0 as ptr<CompFlags>);
   sec.elCount = 0;
-  sec.eqSecs = eqCnt > 0 ? (stdAlloc(eqCnt * 4) as ptr<CstId>) : (0 as ptr<CstId>);
-  sec.eqInit = eqCnt > 0 ? (stdAlloc(eqCnt * 4) as ptr<i32>) : (0 as ptr<i32>);
+  sec.eqSecs = (stdAlloc(eqCnt * 4) as ptr<CstId>) if eqCnt > 0 else (0 as ptr<CstId>);
+  sec.eqInit = (stdAlloc(eqCnt * 4) as ptr<i32>) if eqCnt > 0 else (0 as ptr<i32>);
   sec.eqCount = 0;
-  sec.algSecs = algCnt > 0 ? (stdAlloc(algCnt * 4) as ptr<CstId>) : (0 as ptr<CstId>);
-  sec.algInit = algCnt > 0 ? (stdAlloc(algCnt * 4) as ptr<i32>) : (0 as ptr<i32>);
+  sec.algSecs = (stdAlloc(algCnt * 4) as ptr<CstId>) if algCnt > 0 else (0 as ptr<CstId>);
+  sec.algInit = (stdAlloc(algCnt * 4) as ptr<i32>) if algCnt > 0 else (0 as ptr<i32>);
   sec.algCount = 0;
-  sec.extClauses = extCnt > 0 ? (stdAlloc(extCnt * 4) as ptr<CstId>) : (0 as ptr<CstId>);
+  sec.extClauses = (stdAlloc(extCnt * 4) as ptr<CstId>) if extCnt > 0 else (0 as ptr<CstId>);
   sec.extCount = 0;
 
   ch = cstNode(arena, comp).firstChild;
@@ -1076,17 +1076,17 @@ export fn moCollectClassSections(arena: CstArena, clsDefId: CstId, maxCap: i32):
         let algSec: CstId = moFindChildRule(arena, ch, CST_R_ALGORITHM_SECTION);
         if (eqSec >= 0) {
           sec.eqSecs[sec.eqCount] = eqSec;
-          sec.eqInit[sec.eqCount] = moHasChildTok(arena, eqSec, TOK_KW_INITIAL) ? 1 : 0;
+          sec.eqInit[sec.eqCount] = 1 if moHasChildTok(arena, eqSec, TOK_KW_INITIAL) else 0;
           sec.eqCount += 1;
         } else if (algSec >= 0) {
           sec.algSecs[sec.algCount] = algSec;
-          sec.algInit[sec.algCount] = moHasChildTok(arena, algSec, TOK_KW_INITIAL) ? 1 : 0;
+          sec.algInit[sec.algCount] = 1 if moHasChildTok(arena, algSec, TOK_KW_INITIAL) else 0;
           sec.algCount += 1;
         } else {
           let elL: CstId = moFindChildRule(arena, ch, CST_R_ELEMENT_LIST);
           if (elL >= 0) {
             sec.elLists[sec.elCount] = elL;
-            sec.elProt[sec.elCount] = moHasChildTok(arena, ch, TOK_KW_PROTECTED) ? MO_PFX_PROTECTED : 0;
+            sec.elProt[sec.elCount] = MO_PFX_PROTECTED if moHasChildTok(arena, ch, TOK_KW_PROTECTED) else 0;
             sec.elCount += 1;
           }
         }

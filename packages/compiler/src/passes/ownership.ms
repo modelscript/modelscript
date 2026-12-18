@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Zero-Syntax Ownership, Borrow, & Relational Memory Safety Pass.
-// Connects ModelScript AST to std/formal/memory-safety.ms (Polonius Datalog +
+// Connects ModelScript AST to std/verify/memory-safety.ms (Polonius Datalog +
 // Andersen Alias + Guard SAT + Index/Bounds Octagons + Graduated Tiers).
 
 import { alloc, host_eprint, sliceEq } from "../../stage0/arena";
@@ -150,14 +150,14 @@ import {
   shapeAddLseg,
   shapeAddPts,
   shapeFoldLseg,
-} from "../../std/formal/memory-safety";
+} from "../../std/verify/memory-safety";
 import {
   queryBeginCompute,
   queryCheckMemo,
   queryEndCompute,
   queryMemoValLen,
   queryMemoValPtr,
-} from "../../std/incremental/query";
+} from "../../std/query/query";
 import { Buf, bufByte, bufI32, bufLen, bufNew, bufStr } from "../buf";
 
 const Q_FN_OWNERSHIP: i32 = 15;
@@ -332,42 +332,42 @@ function getDiagAt(idx: i32): usize {
   while (cur != 0) {
     if (i == idx) return cur;
     i += 1;
-    cur = changetype<DiagEntry>(cur).next;
+    cur = (cur as DiagEntry).next;
   }
   return 0;
 }
 
 export function ownershipDiagCode(idx: i32): i32 {
   let d: usize = getDiagAt(idx);
-  return d != 0 ? changetype<DiagEntry>(d).code : 0;
+  return (d as DiagEntry).code if d != 0 else 0;
 }
 
 export function ownershipDiagLine(idx: i32): i32 {
   let d: usize = getDiagAt(idx);
-  return d != 0 ? changetype<DiagEntry>(d).line : 0;
+  return (d as DiagEntry).line if d != 0 else 0;
 }
 
 export function ownershipDiagKillLine(idx: i32): i32 {
   let d: usize = getDiagAt(idx);
-  return d != 0 ? changetype<DiagEntry>(d).killLine : 0;
+  return (d as DiagEntry).killLine if d != 0 else 0;
 }
 
 export function ownershipDiagProv(idx: i32): i32 {
   let d: usize = getDiagAt(idx);
-  return d != 0 ? changetype<DiagEntry>(d).prov : 0;
+  return (d as DiagEntry).prov if d != 0 else 0;
 }
 
 @unsafe
 function recordDiag(code: i32, line: i32, killLine: i32, prov: i32): void {
   let dp: usize = alloc(sizeof(DiagEntry));
-  let de: DiagEntry = changetype<DiagEntry>(dp);
+  let de: DiagEntry = dp as DiagEntry;
   de.code = code;
   de.line = line;
   de.killLine = killLine;
   de.prov = prov;
   de.next = 0;
   if (gLastDiag != 0) {
-    changetype<DiagEntry>(gLastDiag).next = dp;
+    (gLastDiag as DiagEntry).next = dp;
   } else {
     gFirstDiag = dp;
   }
@@ -394,12 +394,12 @@ function resetOwnershipTables(): void {
   if (gSummaryBuckets == 0) gSummaryBuckets = alloc(OWN_SUM_BUCKETS * 8);
   for (let i: i32 = 0; i < OWN_HASH_BUCKETS; i++) {
     let off: usize = (i * 8) as usize;
-    store<i64>(gTierBuckets + off, 0 as i64);
-    store<i64>(gReuseBuckets + off, 0 as i64);
-    store<i64>(gLastUseBuckets + off, 0 as i64);
+    store<i64>(gTierBuckets + off, 0i64);
+    store<i64>(gReuseBuckets + off, 0i64);
+    store<i64>(gLastUseBuckets + off, 0i64);
   }
   for (let i: i32 = 0; i < OWN_SUM_BUCKETS; i++) {
-    store<i64>(gSummaryBuckets + ((i * 8) as usize), 0 as i64);
+    store<i64>(gSummaryBuckets + ((i * 8) as usize), 0i64);
   }
 }
 
@@ -409,7 +409,7 @@ export function ownershipGetLastUseStmt(fnIdx: i32, localIdx: i32): usize {
   let b: i32 = ownPairBucket(fnIdx, localIdx);
   let cur: usize = load<i64>(gLastUseBuckets + ((b * 8) as usize)) as usize;
   while (cur != 0) {
-    let e: LastUseEntry = changetype<LastUseEntry>(cur);
+    let e: LastUseEntry = cur as LastUseEntry;
     if (e.fnIdx == fnIdx && e.localIdx == localIdx) return e.stmtPtr;
     cur = e.next;
   }
@@ -422,7 +422,7 @@ function recordLastUseStmt(fnIdx: i32, localIdx: i32, stmtPtr: usize): void {
   let b: i32 = ownPairBucket(fnIdx, localIdx);
   let off: usize = (b * 8) as usize;
   let ep: usize = alloc(sizeof(LastUseEntry));
-  let ne: LastUseEntry = changetype<LastUseEntry>(ep);
+  let ne: LastUseEntry = ep as LastUseEntry;
   ne.fnIdx = fnIdx;
   ne.localIdx = localIdx;
   ne.stmtPtr = stmtPtr;
@@ -442,7 +442,7 @@ export function ownershipGetReuseSource(fnIdx: i32, localIdx: i32): i32 {
   let b: i32 = ownPairBucket(fnIdx, localIdx);
   let cur: usize = load<i64>(gReuseBuckets + ((b * 8) as usize)) as usize;
   while (cur != 0) {
-    let e: ReuseEntry = changetype<ReuseEntry>(cur);
+    let e: ReuseEntry = cur as ReuseEntry;
     if (e.fnIdx == fnIdx && e.localIdx == localIdx) return e.srcLocalIdx;
     cur = e.next;
   }
@@ -455,7 +455,7 @@ function recordReuseSource(fnIdx: i32, localIdx: i32, srcLocalIdx: i32): void {
   let b: i32 = ownPairBucket(fnIdx, localIdx);
   let off: usize = (b * 8) as usize;
   let ep: usize = alloc(sizeof(ReuseEntry));
-  let ne: ReuseEntry = changetype<ReuseEntry>(ep);
+  let ne: ReuseEntry = ep as ReuseEntry;
   ne.fnIdx = fnIdx;
   ne.localIdx = localIdx;
   ne.srcLocalIdx = srcLocalIdx;
@@ -469,7 +469,7 @@ export function ownershipGetLocalTier(fnIdx: i32, localIdx: i32): i32 {
   let b: i32 = ownPairBucket(fnIdx, localIdx);
   let cur: usize = load<i64>(gTierBuckets + ((b * 8) as usize)) as usize;
   while (cur != 0) {
-    let e: TierEntry = changetype<TierEntry>(cur);
+    let e: TierEntry = cur as TierEntry;
     if (e.fnIdx == fnIdx && e.localIdx == localIdx) return e.tier;
     cur = e.next;
   }
@@ -484,7 +484,7 @@ function recordLocalTier(fnIdx: i32, localIdx: i32, tier: i32): void {
   let head: usize = load<i64>(gTierBuckets + off) as usize;
   let cur: usize = head;
   while (cur != 0) {
-    let e: TierEntry = changetype<TierEntry>(cur);
+    let e: TierEntry = cur as TierEntry;
     if (e.fnIdx == fnIdx && e.localIdx == localIdx) {
       e.tier = tier;
       return;
@@ -492,7 +492,7 @@ function recordLocalTier(fnIdx: i32, localIdx: i32, tier: i32): void {
     cur = e.next;
   }
   let ep: usize = alloc(sizeof(TierEntry));
-  let ne: TierEntry = changetype<TierEntry>(ep);
+  let ne: TierEntry = ep as TierEntry;
   ne.fnIdx = fnIdx;
   ne.localIdx = localIdx;
   ne.tier = tier;
@@ -506,7 +506,7 @@ export function ownershipFnSummaryEntry(fnIdx: i32): usize {
   let b: i32 = ownFnBucket(fnIdx);
   let cur: usize = load<i64>(gSummaryBuckets + ((b * 8) as usize)) as usize;
   while (cur != 0) {
-    let s: SummaryEntry = changetype<SummaryEntry>(cur);
+    let s: SummaryEntry = cur as SummaryEntry;
     if (s.fnIdx == fnIdx) return cur;
     cur = s.next;
   }
@@ -516,7 +516,7 @@ export function ownershipFnSummaryEntry(fnIdx: i32): usize {
 @unsafe
 export function ownershipFnSummary(fnIdx: i32): usize {
   let ePtr: usize = ownershipFnSummaryEntry(fnIdx);
-  return ePtr != 0 ? changetype<SummaryEntry>(ePtr).sumPtr : 0;
+  return (ePtr as SummaryEntry).sumPtr if ePtr != 0 else 0;
 }
 
 @unsafe
@@ -527,7 +527,7 @@ function recordFnSummaryWithCalls(fnIdx: i32, sumPtr: usize, hasCalls: i32): voi
   let head: usize = load<i64>(gSummaryBuckets + off) as usize;
   let cur: usize = head;
   while (cur != 0) {
-    let s: SummaryEntry = changetype<SummaryEntry>(cur);
+    let s: SummaryEntry = cur as SummaryEntry;
     if (s.fnIdx == fnIdx) {
       s.sumPtr = sumPtr;
       s.hasCalls = hasCalls;
@@ -536,7 +536,7 @@ function recordFnSummaryWithCalls(fnIdx: i32, sumPtr: usize, hasCalls: i32): voi
     cur = s.next;
   }
   let sp: usize = alloc(sizeof(SummaryEntry));
-  let ns: SummaryEntry = changetype<SummaryEntry>(sp);
+  let ns: SummaryEntry = sp as SummaryEntry;
   ns.fnIdx = fnIdx;
   ns.sumPtr = sumPtr;
   ns.hasCalls = hasCalls;
@@ -607,9 +607,9 @@ function isSafeRuntimeHookCall(c: AstNode): bool {
 
 function findProgramFnByIdx(progPtr: usize, wasmIdx: i32): usize {
   if (progPtr == 0 || wasmIdx < 0) return 0;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && d.resolvedIdx == wasmIdx) return cur;
     cur = d.next;
   }
@@ -618,9 +618,9 @@ function findProgramFnByIdx(progPtr: usize, wasmIdx: i32): usize {
 
 function findProgramFnByNamePtr(progPtr: usize, namePtr: usize, nameLen: i32): usize {
   if (progPtr == 0 || namePtr == 0 || nameLen <= 0) return 0;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && sliceEq(d.namePtr, d.nameLen, namePtr, nameLen)) return cur;
     cur = d.next;
   }
@@ -629,7 +629,7 @@ function findProgramFnByNamePtr(progPtr: usize, namePtr: usize, nameLen: i32): u
 
 function fieldTypeByteSizeFromAst(fNode: AstNode): i32 {
   if (fNode.typeNode != 0) {
-    let tn: AstNode = changetype<AstNode>(fNode.typeNode);
+    let tn: AstNode = fNode.typeNode as AstNode;
     if (tn.namePtr != 0) {
       if (sliceEq(tn.namePtr, tn.nameLen, "u8" as usize, 2)) return 1;
       if (sliceEq(tn.namePtr, tn.nameLen, "f64" as usize, 3) || sliceEq(tn.namePtr, tn.nameLen, "i64" as usize, 3)) {
@@ -639,7 +639,7 @@ function fieldTypeByteSizeFromAst(fNode: AstNode): i32 {
     return 4;
   }
   if (fNode.right != 0) {
-    let rk: i32 = changetype<AstNode>(fNode.right).kind;
+    let rk: i32 = (fNode.right as AstNode).kind;
     if (rk == NK_FLOAT) return 8;
   }
   return 4;
@@ -647,19 +647,19 @@ function fieldTypeByteSizeFromAst(fNode: AstNode): i32 {
 
 function isFieldI32Type(fNode: AstNode): bool {
   if (fNode.typeNode != 0) {
-    let tn: AstNode = changetype<AstNode>(fNode.typeNode);
+    let tn: AstNode = fNode.typeNode as AstNode;
     return tn.namePtr != 0 && sliceEq(tn.namePtr, tn.nameLen, "i32" as usize, 3);
   }
-  return fNode.right != 0 && changetype<AstNode>(fNode.right).kind == NK_INT;
+  return fNode.right != 0 && (fNode.right as AstNode).kind == NK_INT;
 }
 
 @unsafe
 function findStructLenFieldNode(progPtr: usize, structTypeId: i32, outOffsetPtr: usize): usize {
   if (progPtr == 0 || structTypeId < TY_STRUCT_BASE || structTypeId >= TY_PTR_TAG) return 0;
   let targetId: i32 = structTypeId - TY_STRUCT_BASE;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (
       (d.kind == NK_STRUCT || d.kind == NK_CLASS || d.kind == NK_ENTITY) &&
       d.resolvedIdx == targetId
@@ -668,10 +668,10 @@ function findStructLenFieldNode(progPtr: usize, structTypeId: i32, outOffsetPtr:
       let offset: i32 = 0;
       let fPtr: usize = d.firstChild;
       while (fPtr != 0) {
-        let fNode: AstNode = changetype<AstNode>(fPtr);
+        let fNode: AstNode = fPtr as AstNode;
         if (fNode.kind == NK_FIELD || fNode.kind == NK_PROP) {
           let fSize: i32 = fieldTypeByteSizeFromAst(fNode);
-          let align: i32 = isPacked != 0 ? 1 : fSize;
+          let align: i32 = 1 if isPacked != 0 else fSize;
           if (align > 1) {
             offset = (offset + align - 1) & ~(align - 1);
           }
@@ -701,9 +701,9 @@ function recordStructFieldIndexSite(
   pt: i32
 ): void {
   if (p.curBlockPtr == 0 || p.curBlockStmtPtr == 0 || idxNode.right == 0 || lenFieldPtr == 0) return;
-  let lf: AstNode = changetype<AstNode>(lenFieldPtr);
+  let lf: AstNode = lenFieldPtr as AstNode;
   let sp: usize = alloc(sizeof(IndexSite));
-  let s: IndexSite = changetype<IndexSite>(sp);
+  let s: IndexSite = sp as IndexSite;
   s.nodePtr = nodePtr;
   s.stmtPtr = p.curBlockStmtPtr;
   s.blockPtr = p.curBlockPtr;
@@ -730,7 +730,7 @@ function recordIndexSite(p: PassCtx, idxNode: AstNode, nodePtr: usize, baseVar: 
   let capL: i32 = load<i32>(p.localCapLocalsPtr + ((baseVar * 4) as usize));
   if (capC < 0 && capL < 0) return;
   let sp: usize = alloc(sizeof(IndexSite));
-  let s: IndexSite = changetype<IndexSite>(sp);
+  let s: IndexSite = sp as IndexSite;
   s.nodePtr = nodePtr;
   s.stmtPtr = p.curBlockStmtPtr;
   s.blockPtr = p.curBlockPtr;
@@ -750,7 +750,7 @@ function recordIndexSite(p: PassCtx, idxNode: AstNode, nodePtr: usize, baseVar: 
 }
 function isAllocCall(callNode: AstNode): bool {
   if (callNode.left == 0) return false;
-  let c: AstNode = changetype<AstNode>(callNode.left);
+  let c: AstNode = callNode.left as AstNode;
   return (
     isNameEq(c, "alloc" as usize, 5) ||
     isNameEq(c, "malloc" as usize, 6) ||
@@ -761,7 +761,7 @@ function isAllocCall(callNode: AstNode): bool {
 
 function isFreeCall(callNode: AstNode): bool {
   if (callNode.left == 0) return false;
-  let c: AstNode = changetype<AstNode>(callNode.left);
+  let c: AstNode = callNode.left as AstNode;
   return (
     isNameEq(c, "free" as usize, 4) ||
     isNameEq(c, "__ms_free" as usize, 9) ||
@@ -771,7 +771,7 @@ function isFreeCall(callNode: AstNode): bool {
 
 function extractBaseLocal(exprPtr: usize): i32 {
   if (exprPtr == 0) return -1;
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   if (n.kind == NK_IDENT) return n.resolvedIdx;
   if (n.kind == NK_CAST || n.kind == NK_MEMBER || n.kind == NK_INDEX) {
     return extractBaseLocal(n.left);
@@ -790,11 +790,11 @@ function extractBaseLocal(exprPtr: usize): i32 {
 
 function extractConstSize(exprPtr: usize): i32 {
   if (exprPtr == 0) return 0;
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   if (n.kind == NK_INT) return n.intVal;
   if (n.kind == NK_BINARY && n.op == TK_STAR && n.left != 0 && n.right != 0) {
-    let ln: AstNode = changetype<AstNode>(n.left);
-    let rn: AstNode = changetype<AstNode>(n.right);
+    let ln: AstNode = n.left as AstNode;
+    let rn: AstNode = n.right as AstNode;
     if (ln.kind == NK_INT && rn.kind == NK_INT) {
       return ln.intVal * rn.intVal;
     }
@@ -803,22 +803,22 @@ function extractConstSize(exprPtr: usize): i32 {
     return extractConstSize(n.firstChild);
   }
   if (n.kind == NK_RECORD_LIT) return 16;
-  if (n.kind == NK_ARRAY_LIT) return n.resolvedIdx > 0 ? n.resolvedIdx : 16;
+  if (n.kind == NK_ARRAY_LIT) return n.resolvedIdx if n.resolvedIdx > 0 else 16;
   return 0;
 }
 
 function extractAllocCapLocal(exprPtr: usize): i32 {
   if (exprPtr == 0) return -1;
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   if (n.kind == NK_CALL && isAllocCall(n) && n.firstChild != 0) {
-    let arg: AstNode = changetype<AstNode>(n.firstChild);
+    let arg: AstNode = n.firstChild as AstNode;
     if (arg.kind == NK_IDENT && arg.resolvedIdx >= 0) return arg.resolvedIdx;
     if (arg.kind == NK_BINARY && arg.op == TK_STAR) {
-      if (arg.left != 0 && changetype<AstNode>(arg.left).kind == NK_IDENT) {
-        return changetype<AstNode>(arg.left).resolvedIdx;
+      if (arg.left != 0 && (arg.left as AstNode).kind == NK_IDENT) {
+        return (arg.left as AstNode).resolvedIdx;
       }
-      if (arg.right != 0 && changetype<AstNode>(arg.right).kind == NK_IDENT) {
-        return changetype<AstNode>(arg.right).resolvedIdx;
+      if (arg.right != 0 && (arg.right as AstNode).kind == NK_IDENT) {
+        return (arg.right as AstNode).resolvedIdx;
       }
     }
   }
@@ -843,11 +843,12 @@ const SCAN_HAS_INDEX: i32 = 1;
 const SCAN_HAS_THREAD: i32 = 2;
 const SCAN_HAS_CALL: i32 = 4;
 const SCAN_HAS_HEAP_OR_PTR: i32 = 8;
+const SCAN_HAS_GLOBAL_MUT: i32 = 16;
 
 @unsafe
 function scanFnFeatures(stmtPtr: usize, flagsPtr: ptr<i32>): i32 {
   if (stmtPtr == 0) return 0;
-  let n: AstNode = changetype<AstNode>(stmtPtr);
+  let n: AstNode = stmtPtr as AstNode;
   let mx: i32 = 0;
   let k: i32 = n.kind;
   if (n.resolvedIdx > mx && (k == NK_LET || k == NK_IDENT)) mx = n.resolvedIdx;
@@ -874,6 +875,8 @@ function scanFnFeatures(stmtPtr: usize, flagsPtr: ptr<i32>): i32 {
     flagsPtr[0] = flagsPtr[0] | SCAN_HAS_HEAP_OR_PTR;
   } else if (k == NK_LET && (isManagedOrPtrType(n.resolvedType) || isPtrType(n.resolvedType))) {
     flagsPtr[0] = flagsPtr[0] | SCAN_HAS_HEAP_OR_PTR;
+  } else if (k == NK_ASSIGN && n.left != 0 && (n.left as AstNode).kind == NK_IDENT && (n.left as AstNode).resolvedIdx < 0) {
+    flagsPtr[0] = flagsPtr[0] | SCAN_HAS_GLOBAL_MUT;
   }
   let c: i32 = scanFnFeatures(n.left, flagsPtr);
   if (c > mx) mx = c;
@@ -885,14 +888,14 @@ function scanFnFeatures(stmtPtr: usize, flagsPtr: ptr<i32>): i32 {
   while (ch != 0) {
     c = scanFnFeatures(ch, flagsPtr);
     if (c > mx) mx = c;
-    ch = changetype<AstNode>(ch).next;
+    ch = (ch as AstNode).next;
   }
   return mx;
 }
 
 function applyRelationalGuardToOct(p: PassCtx, condPtr: usize, negate: bool): void {
   if (condPtr == 0) return;
-  let c: AstNode = changetype<AstNode>(condPtr);
+  let c: AstNode = condPtr as AstNode;
   if (c.kind != NK_BINARY) return;
   let op: i32 = c.op;
   if (op == TK_ANDAND && !negate) {
@@ -901,8 +904,8 @@ function applyRelationalGuardToOct(p: PassCtx, condPtr: usize, negate: bool): vo
     return;
   }
   if (c.left == 0 || c.right == 0) return;
-  let l: AstNode = changetype<AstNode>(c.left);
-  let r: AstNode = changetype<AstNode>(c.right);
+  let l: AstNode = c.left as AstNode;
+  let r: AstNode = c.right as AstNode;
 
   if (negate) {
     if (op == TK_LT) op = TK_GTE;
@@ -937,12 +940,12 @@ function applyRelationalGuardToOct(p: PassCtx, condPtr: usize, negate: bool): vo
 
 function extractBoolGuard(p: PassCtx, condPtr: usize): i32 {
   if (condPtr == 0) return 0;
-  let c: AstNode = changetype<AstNode>(condPtr);
+  let c: AstNode = condPtr as AstNode;
   if (c.kind == NK_IDENT && c.resolvedIdx >= 0) {
     return internGuardVar(p, c.resolvedIdx);
   }
   if (c.kind == NK_UNARY && c.op == TK_BANG && c.left != 0) {
-    let inner: AstNode = changetype<AstNode>(c.left);
+    let inner: AstNode = c.left as AstNode;
     if (inner.kind == NK_IDENT && inner.resolvedIdx >= 0) {
       return -internGuardVar(p, inner.resolvedIdx);
     }
@@ -953,14 +956,14 @@ function extractBoolGuard(p: PassCtx, condPtr: usize): i32 {
 @unsafe
 function analyzeExpr(p: PassCtx, exprPtr: usize, pt: i32, isWriteTarget: bool): void {
   if (exprPtr == 0) return;
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   let k: i32 = n.kind;
 
   if (k == NK_IDENT) {
     if (n.resolvedIdx >= 0 && n.resolvedIdx < p.maxVars) {
       markVarUsedInCurStmt(p, n.resolvedIdx);
       if (load<i32>(p.spawnedPtr + ((n.resolvedIdx * 4) as usize)) != 0) {
-        memAddThreadAccess(p.memCtx, pt, 0, n.resolvedIdx, isWriteTarget ? 1 : 0, -1, n.line);
+        memAddThreadAccess(p.memCtx, pt, 0, n.resolvedIdx, 1 if isWriteTarget else 0, -1, n.line);
       }
       if (isWriteTarget) {
         memAddWrite(p.memCtx, pt, n.resolvedIdx, p.curGuard, n.line);
@@ -1004,7 +1007,7 @@ function analyzeExpr(p: PassCtx, exprPtr: usize, pt: i32, isWriteTarget: bool): 
     let bv: i32 = extractBaseLocal(n.left);
     let idxOct: i32 = -1;
     if (n.right != 0) {
-      let rn: AstNode = changetype<AstNode>(n.right);
+      let rn: AstNode = n.right as AstNode;
       if (rn.kind == NK_IDENT && rn.resolvedIdx >= 0) {
         idxOct = internOctVar(p, rn.resolvedIdx);
       }
@@ -1012,15 +1015,15 @@ function analyzeExpr(p: PassCtx, exprPtr: usize, pt: i32, isWriteTarget: bool): 
     if (bv >= 0 && bv < p.maxVars) {
       markVarUsedInCurStmt(p, bv);
       if (load<i32>(p.spawnedPtr + ((bv * 4) as usize)) != 0) {
-        memAddThreadAccess(p.memCtx, pt, 0, bv, isWriteTarget ? 1 : 0, idxOct, n.line);
+        memAddThreadAccess(p.memCtx, pt, 0, bv, 1 if isWriteTarget else 0, idxOct, n.line);
       }
       if (isWriteTarget) memAddIndexWrite(p.memCtx, pt, bv, idxOct, n.line);
       else memAddIndexRead(p.memCtx, pt, bv, idxOct, n.line);
       let recordedStructCap: bool = false;
-      if (n.left != 0 && changetype<AstNode>(n.left).kind == NK_MEMBER) {
-        let memN: AstNode = changetype<AstNode>(n.left);
+      if (n.left != 0 && (n.left as AstNode).kind == NK_MEMBER) {
+        let memN: AstNode = n.left as AstNode;
         if (memN.left != 0) {
-          let memObj: AstNode = changetype<AstNode>(memN.left);
+          let memObj: AstNode = memN.left as AstNode;
           if (memObj.resolvedType >= TY_STRUCT_BASE && memObj.resolvedType < TY_PTR_TAG) {
             let offBox: usize = alloc(4);
             let lfPtr: usize = findStructLenFieldNode(p.progPtr, memObj.resolvedType, offBox);
@@ -1045,12 +1048,12 @@ function analyzeExpr(p: PassCtx, exprPtr: usize, pt: i32, isWriteTarget: bool): 
     if (p.soundMode != 0 && p.isUnsafeFn == 0 && (n.op == TK_PLUS || n.op == TK_MINUS)) {
       let lPtr: bool =
         n.left != 0 &&
-        isPtrType(changetype<AstNode>(n.left).resolvedType) &&
-        changetype<AstNode>(n.left).resolvedType != TY_USIZE;
+        isPtrType((n.left as AstNode).resolvedType) &&
+        (n.left as AstNode).resolvedType != TY_USIZE;
       let rPtr: bool =
         n.right != 0 &&
-        isPtrType(changetype<AstNode>(n.right).resolvedType) &&
-        changetype<AstNode>(n.right).resolvedType != TY_USIZE;
+        isPtrType((n.right as AstNode).resolvedType) &&
+        (n.right as AstNode).resolvedType != TY_USIZE;
       if (lPtr || rPtr || (isPtrType(n.resolvedType) && n.resolvedType != TY_USIZE)) {
         memRecordCustomViolation(p.memCtx, MEM_ERR_UNSAFE_RAW_PTR, pt, -1, n.line);
       }
@@ -1062,7 +1065,7 @@ function analyzeExpr(p: PassCtx, exprPtr: usize, pt: i32, isWriteTarget: bool): 
 
   if (k == NK_CAST) {
     if (p.soundMode != 0 && p.isUnsafeFn == 0 && n.left != 0) {
-      let src: AstNode = changetype<AstNode>(n.left);
+      let src: AstNode = n.left as AstNode;
       let isFromAlloc: bool = src.kind == NK_CALL && isAllocCall(src);
       if (!isFromAlloc && (isManagedOrPtrType(n.resolvedType) || isPtrType(n.resolvedType))) {
         if (!isManagedOrPtrType(src.resolvedType) && !isPtrType(src.resolvedType)) {
@@ -1084,7 +1087,7 @@ function analyzeExpr(p: PassCtx, exprPtr: usize, pt: i32, isWriteTarget: bool): 
   if (k == NK_ASSIGN) {
     let lhsPtr: usize = n.left;
     let rhsPtr: usize = n.right;
-    let lhs: AstNode = changetype<AstNode>(lhsPtr);
+    let lhs: AstNode = lhsPtr as AstNode;
 
     if (lhs.kind == NK_IDENT && lhs.resolvedIdx < 0 && p.soundMode != 0 && p.isUnsafeFn == 0) {
       memRecordCustomViolation(p.memCtx, MEM_ERR_UNSAFE_GLOBAL_MUT, pt, -1, n.line);
@@ -1094,10 +1097,10 @@ function analyzeExpr(p: PassCtx, exprPtr: usize, pt: i32, isWriteTarget: bool): 
       let dstVar: i32 = lhs.resolvedIdx;
       markVarUsedInCurStmt(p, dstVar);
       if (rhsPtr != 0) {
-        let rhs: AstNode = changetype<AstNode>(rhsPtr);
+        let rhs: AstNode = rhsPtr as AstNode;
         if ((rhs.kind == NK_CALL && isAllocCall(rhs)) || rhs.kind == NK_RECORD_LIT || rhs.kind == NK_ARRAY_LIT) {
           let sz: i32 = extractConstSize(rhsPtr);
-          memAddAlloc(p.memCtx, pt, dstVar, 0, sz > 0 ? sz : 16, n.line);
+          memAddAlloc(p.memCtx, pt, dstVar, 0, sz if sz > 0 else 16, n.line);
           if (rhs.kind == NK_ARRAY_LIT && rhs.intVal > 0) {
             memSetCapacity(p.memCtx, dstVar, rhs.intVal);
           }
@@ -1133,7 +1136,7 @@ function analyzeExpr(p: PassCtx, exprPtr: usize, pt: i32, isWriteTarget: bool): 
     if ((lhs.kind == NK_MEMBER || lhs.kind == NK_INDEX) && rhsPtr != 0) {
       let lbv: i32 = extractBaseLocal(lhs.left);
       let rVar: i32 = extractBaseLocal(rhsPtr);
-      let rNode: AstNode = changetype<AstNode>(rhsPtr);
+      let rNode: AstNode = rhsPtr as AstNode;
       if (lbv >= 0 && lbv < p.maxVars && rVar >= 0 && rVar < p.maxVars) {
         markVarUsedInCurStmt(p, lbv);
         markVarUsedInCurStmt(p, rVar);
@@ -1161,13 +1164,13 @@ function analyzeExpr(p: PassCtx, exprPtr: usize, pt: i32, isWriteTarget: bool): 
       } else if (n.resolvedIdx == -4) {
         let isAllocWrap: bool =
           n.firstChild != 0 &&
-          changetype<AstNode>(n.firstChild).kind == NK_CALL &&
-          isAllocCall(changetype<AstNode>(n.firstChild));
+          (n.firstChild as AstNode).kind == NK_CALL &&
+          isAllocCall(n.firstChild as AstNode);
         if (!isAllocWrap) {
           memRecordCustomViolation(p.memCtx, MEM_ERR_UNSAFE_RAW_PTR, pt, -1, n.line);
         }
       } else if (n.left != 0) {
-        let cn: AstNode = changetype<AstNode>(n.left);
+        let cn: AstNode = n.left as AstNode;
         if (cn.kind != NK_IDENT && n.resolvedIdx != -5) {
           if (!ssNodeHasAnnotation(p.fnNodePtr, "safe_indirect" as usize, 13)) {
             memRecordCustomViolation(p.memCtx, MEM_ERR_UNSAFE_INDIRECT, pt, -1, n.line);
@@ -1176,7 +1179,7 @@ function analyzeExpr(p: PassCtx, exprPtr: usize, pt: i32, isWriteTarget: bool): 
           let declFn: usize = findProgramFnByIdx(p.progPtr, n.resolvedIdx);
           if (declFn == 0) declFn = findProgramFnByNamePtr(p.progPtr, cn.namePtr, cn.nameLen);
           if (declFn != 0) {
-            let dfn: AstNode = changetype<AstNode>(declFn);
+            let dfn: AstNode = declFn as AstNode;
             if ((dfn.op & 2) != 0 && !ssNodeHasAnnotation(declFn, "safe" as usize, 4)) {
               memRecordCustomViolation(p.memCtx, MEM_ERR_UNSAFE_FFI, pt, -1, n.line);
             }
@@ -1187,8 +1190,8 @@ function analyzeExpr(p: PassCtx, exprPtr: usize, pt: i32, isWriteTarget: bool): 
 
     if (n.resolvedIdx == -28 && n.firstChild != 0) {
       // threadSpawn(workerFn, stackTop, argPtr)
-      let a1: usize = changetype<AstNode>(n.firstChild).next;
-      let a2: usize = a1 != 0 ? changetype<AstNode>(a1).next : 0;
+      let a1: usize = (n.firstChild as AstNode).next;
+      let a2: usize = (a1 as AstNode).next if a1 != 0 else 0;
       if (a2 != 0) {
         let argVar: i32 = extractBaseLocal(a2);
         if (argVar >= 0 && argVar < p.maxVars) {
@@ -1212,7 +1215,7 @@ function analyzeExpr(p: PassCtx, exprPtr: usize, pt: i32, isWriteTarget: bool): 
       return;
     }
 
-    // Builtin load<T>(p) -> -2, store<T>(p, v) -> -3, changetype<T>(p) -> -4
+    // Builtin load<T>(p) -> -2, store<T>(p, v) -> -3, p as T -> -4
     if (n.resolvedIdx == -2 && n.firstChild != 0) {
       let pv: i32 = extractBaseLocal(n.firstChild);
       if (pv >= 0 && pv < p.maxVars) {
@@ -1220,10 +1223,10 @@ function analyzeExpr(p: PassCtx, exprPtr: usize, pt: i32, isWriteTarget: bool): 
         memCheckDerefNull(p.memCtx, pt, pv, n.line);
         memAddRead(p.memCtx, pt, pv, p.curGuard, n.line);
       }
-      let rest: usize = changetype<AstNode>(n.firstChild).next;
+      let rest: usize = (n.firstChild as AstNode).next;
       while (rest != 0) {
         analyzeExpr(p, rest, pt, false);
-        rest = changetype<AstNode>(rest).next;
+        rest = (rest as AstNode).next;
       }
       return;
     }
@@ -1234,19 +1237,19 @@ function analyzeExpr(p: PassCtx, exprPtr: usize, pt: i32, isWriteTarget: bool): 
         memCheckDerefNull(p.memCtx, pt, pv, n.line);
         memAddWrite(p.memCtx, pt, pv, p.curGuard, n.line);
       }
-      let rest: usize = changetype<AstNode>(n.firstChild).next;
+      let rest: usize = (n.firstChild as AstNode).next;
       while (rest != 0) {
         analyzeExpr(p, rest, pt, false);
-        rest = changetype<AstNode>(rest).next;
+        rest = (rest as AstNode).next;
       }
       return;
     }
 
-    let sumPtr: usize = n.resolvedIdx >= 0 ? ownershipFnSummary(n.resolvedIdx) : 0;
+    let sumPtr: usize = ownershipFnSummary(n.resolvedIdx) if n.resolvedIdx >= 0 else 0;
     let argIdx: i32 = 0;
     let a: usize = n.firstChild;
     while (a != 0) {
-      let an: AstNode = changetype<AstNode>(a);
+      let an: AstNode = a as AstNode;
       if (an.kind == NK_IDENT && an.resolvedIdx >= 0 && an.resolvedIdx < p.maxVars && sumPtr != 0) {
         markVarUsedInCurStmt(p, an.resolvedIdx);
         let role: i32 = memSummaryParamRole(sumPtr, argIdx);
@@ -1271,7 +1274,7 @@ function analyzeExpr(p: PassCtx, exprPtr: usize, pt: i32, isWriteTarget: bool): 
   if (k == NK_RECORD_LIT || k == NK_ARRAY_LIT) {
     let ch: usize = n.firstChild;
     while (ch != 0) {
-      let cn: AstNode = changetype<AstNode>(ch);
+      let cn: AstNode = ch as AstNode;
       if (cn.kind == NK_PROP) analyzeExpr(p, cn.right, pt, false);
       else analyzeExpr(p, ch, pt, false);
       ch = cn.next;
@@ -1300,10 +1303,10 @@ function isSliceLenName(ptr: usize, len: i32): bool {
 
 function ensureBlockStmt(stmtPtr: usize): usize {
   if (stmtPtr == 0) return 0;
-  let s: AstNode = changetype<AstNode>(stmtPtr);
+  let s: AstNode = stmtPtr as AstNode;
   if (s.kind == NK_BLOCK) return stmtPtr;
   let blkPtr: usize = newNode(NK_BLOCK, s.line, s.col);
-  let blk: AstNode = changetype<AstNode>(blkPtr);
+  let blk: AstNode = blkPtr as AstNode;
   blk.firstChild = stmtPtr;
   blk.resolvedType = TY_VOID;
   s.next = 0;
@@ -1312,13 +1315,13 @@ function ensureBlockStmt(stmtPtr: usize): usize {
 
 function normalizeSoundBlocksStmt(stmtPtr: usize): void {
   if (stmtPtr == 0) return;
-  let n: AstNode = changetype<AstNode>(stmtPtr);
+  let n: AstNode = stmtPtr as AstNode;
   let k: i32 = n.kind;
   if (k == NK_BLOCK) {
     let ch: usize = n.firstChild;
     while (ch != 0) {
       normalizeSoundBlocksStmt(ch);
-      ch = changetype<AstNode>(ch).next;
+      ch = (ch as AstNode).next;
     }
     return;
   }
@@ -1326,7 +1329,7 @@ function normalizeSoundBlocksStmt(stmtPtr: usize): void {
     n.right = ensureBlockStmt(n.right);
     normalizeSoundBlocksStmt(n.right);
     if (n.extra != 0) {
-      if (changetype<AstNode>(n.extra).kind != NK_IF) {
+      if ((n.extra as AstNode).kind != NK_IF) {
         n.extra = ensureBlockStmt(n.extra);
       }
       normalizeSoundBlocksStmt(n.extra);
@@ -1365,13 +1368,13 @@ function isTraversalField(namePtr: usize, nameLen: i32): i32 {
 @unsafe
 function findCondTraversalInStmt(stmtPtr: usize, outCurVarPtr: usize): i32 {
   if (stmtPtr == 0) return 0;
-  let sn: AstNode = changetype<AstNode>(stmtPtr);
+  let sn: AstNode = stmtPtr as AstNode;
   if (sn.kind == NK_BLOCK) {
     let c: usize = sn.firstChild;
     while (c != 0) {
       let fk: i32 = findCondTraversalInStmt(c, outCurVarPtr);
       if (fk != 0) return fk;
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return 0;
   }
@@ -1381,10 +1384,10 @@ function findCondTraversalInStmt(stmtPtr: usize, outCurVarPtr: usize): i32 {
     return findCondTraversalInStmt(sn.extra, outCurVarPtr);
   }
   if (sn.kind == NK_EXPR_STMT && sn.left != 0) {
-    let expr: AstNode = changetype<AstNode>(sn.left);
+    let expr: AstNode = sn.left as AstNode;
     if (expr.kind == NK_ASSIGN && expr.left != 0 && expr.right != 0) {
-      let lhs: AstNode = changetype<AstNode>(expr.left);
-      let rhs: AstNode = changetype<AstNode>(expr.right);
+      let lhs: AstNode = expr.left as AstNode;
+      let rhs: AstNode = expr.right as AstNode;
       if (lhs.kind == NK_IDENT && lhs.resolvedIdx >= 0 && rhs.kind == NK_MEMBER) {
         let fk: i32 = isTraversalField(rhs.namePtr, rhs.nameLen);
         if (fk != 0) {
@@ -1403,8 +1406,8 @@ function findCondTraversalInStmt(stmtPtr: usize, outCurVarPtr: usize): i32 {
 @unsafe
 function foldWhileHeapLoop(p: PassCtx, condPtr: usize, bodyPtr: usize): bool {
   if (bodyPtr == 0) return false;
-  let bn: AstNode = changetype<AstNode>(bodyPtr);
-  let curStmt: usize = bn.kind == NK_BLOCK ? bn.firstChild : bodyPtr;
+  let bn: AstNode = bodyPtr as AstNode;
+  let curStmt: usize = bn.firstChild if bn.kind == NK_BLOCK else bodyPtr;
   let singleStmt: bool = bn.kind != NK_BLOCK;
 
   let curVar: i32 = -1;
@@ -1418,10 +1421,10 @@ function foldWhileHeapLoop(p: PassCtx, condPtr: usize, bodyPtr: usize): bool {
   let idx: i32 = 0;
 
   while (curStmt != 0) {
-    let sn: AstNode = changetype<AstNode>(curStmt);
+    let sn: AstNode = curStmt as AstNode;
     if (sn.kind == NK_LET && sn.resolvedIdx >= 0 && sn.right != 0) {
-      let rhs: AstNode = changetype<AstNode>(sn.right);
-      let fk: i32 = rhs.kind == NK_MEMBER ? isTraversalField(rhs.namePtr, rhs.nameLen) : 0;
+      let rhs: AstNode = sn.right as AstNode;
+      let fk: i32 = isTraversalField(rhs.namePtr, rhs.nameLen) if rhs.kind == NK_MEMBER else 0;
       if (fk != 0) {
         let bv: i32 = extractBaseLocal(rhs.left);
         if (bv >= 0 && bv != sn.resolvedIdx) {
@@ -1444,12 +1447,12 @@ function foldWhileHeapLoop(p: PassCtx, condPtr: usize, bodyPtr: usize): bool {
         }
       }
     } else if (sn.kind == NK_EXPR_STMT && sn.left != 0) {
-      let expr: AstNode = changetype<AstNode>(sn.left);
+      let expr: AstNode = sn.left as AstNode;
       if (expr.kind == NK_ASSIGN && expr.left != 0 && expr.right != 0) {
-        let lhs: AstNode = changetype<AstNode>(expr.left);
-        let rhs: AstNode = changetype<AstNode>(expr.right);
+        let lhs: AstNode = expr.left as AstNode;
+        let rhs: AstNode = expr.right as AstNode;
         if (lhs.kind == NK_IDENT && lhs.resolvedIdx >= 0) {
-          let fk2: i32 = rhs.kind == NK_MEMBER ? isTraversalField(rhs.namePtr, rhs.nameLen) : 0;
+          let fk2: i32 = isTraversalField(rhs.namePtr, rhs.nameLen) if rhs.kind == NK_MEMBER else 0;
           if (fk2 != 0) {
             let bv: i32 = extractBaseLocal(rhs.left);
             if (bv == lhs.resolvedIdx) {
@@ -1513,7 +1516,7 @@ function foldWhileHeapLoop(p: PassCtx, condPtr: usize, bodyPtr: usize): bool {
 @unsafe
 function analyzeStmt(p: PassCtx, stmtPtr: usize, entryPt: i32): i32 {
   if (stmtPtr == 0) return entryPt;
-  let n: AstNode = changetype<AstNode>(stmtPtr);
+  let n: AstNode = stmtPtr as AstNode;
   let k: i32 = n.kind;
 
   if (k == NK_BLOCK) {
@@ -1526,7 +1529,7 @@ function analyzeStmt(p: PassCtx, stmtPtr: usize, entryPt: i32): i32 {
       p.curBlockStmtPtr = c;
       curPt = analyzeStmt(p, c, curPt);
       if (p.terminated != 0) break;
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     p.curBlockPtr = prevBlk;
     p.curBlockStmtPtr = prevTop;
@@ -1540,10 +1543,10 @@ function analyzeStmt(p: PassCtx, stmtPtr: usize, entryPt: i32): i32 {
     if (vId >= 0 && vId < p.maxVars) {
       markVarUsedInCurStmt(p, vId);
       if (n.right != 0) {
-        let rhs: AstNode = changetype<AstNode>(n.right);
+        let rhs: AstNode = n.right as AstNode;
         let isExplicitZero: bool =
           (rhs.kind == NK_INT && rhs.intVal == 0) ||
-          (rhs.kind == NK_CAST && rhs.left != 0 && changetype<AstNode>(rhs.left).kind == NK_INT && changetype<AstNode>(rhs.left).intVal == 0);
+          (rhs.kind == NK_CAST && rhs.left != 0 && (rhs.left as AstNode).kind == NK_INT && (rhs.left as AstNode).intVal == 0);
         if (!isExplicitZero) {
           memSetNonNull(p.memCtx, vId);
         }
@@ -1561,12 +1564,12 @@ function analyzeStmt(p: PassCtx, stmtPtr: usize, entryPt: i32): i32 {
             analyzeExpr(p, n.right, pt, false);
             return pt;
           }
-        } else if ((rhs.kind == NK_CALL && isAllocCall(rhs)) || rhs.kind == NK_RECORD_LIT || rhs.kind == NK_ARRAY_LIT || (rhs.kind == NK_CAST && rhs.left != 0 && changetype<AstNode>(rhs.left).kind == NK_CALL && isAllocCall(changetype<AstNode>(rhs.left))) || (rhs.kind == NK_CALL && rhs.resolvedIdx == -4 && rhs.firstChild != 0 && changetype<AstNode>(rhs.firstChild).kind == NK_CALL && isAllocCall(changetype<AstNode>(rhs.firstChild)))) {
+        } else if ((rhs.kind == NK_CALL && isAllocCall(rhs)) || rhs.kind == NK_RECORD_LIT || rhs.kind == NK_ARRAY_LIT || (rhs.kind == NK_CAST && rhs.left != 0 && (rhs.left as AstNode).kind == NK_CALL && isAllocCall(rhs.left as AstNode)) || (rhs.kind == NK_CALL && rhs.resolvedIdx == -4 && rhs.firstChild != 0 && (rhs.firstChild as AstNode).kind == NK_CALL && isAllocCall(rhs.firstChild as AstNode))) {
           let allocExpr: usize = n.right;
           if (rhs.kind == NK_CAST && rhs.left != 0) allocExpr = rhs.left;
           else if (rhs.kind == NK_CALL && rhs.resolvedIdx == -4 && rhs.firstChild != 0) allocExpr = rhs.firstChild;
           let sz: i32 = extractConstSize(allocExpr);
-          memAddAlloc(p.memCtx, pt, vId, 0, sz > 0 ? sz : 16, n.line);
+          memAddAlloc(p.memCtx, pt, vId, 0, sz if sz > 0 else 16, n.line);
           if (rhs.kind == NK_ARRAY_LIT && rhs.intVal > 0) {
             memSetCapacity(p.memCtx, vId, rhs.intVal);
             store<i32>(p.localCapConstsPtr + ((vId * 4) as usize), rhs.intVal);
@@ -1578,7 +1581,7 @@ function analyzeStmt(p: PassCtx, stmtPtr: usize, entryPt: i32): i32 {
               store<i32>(p.localCapLocalsPtr + ((vId * 4) as usize), capLocal);
             } else if (sz > 0 && isPtrType(n.resolvedType) && n.resolvedType != TY_USIZE) {
               let ty: i32 = n.resolvedType;
-              let innerTy: i32 = ty >= TY_PTR_TAG ? ty - TY_PTR_TAG : ty;
+              let innerTy: i32 = ty - TY_PTR_TAG if ty >= TY_PTR_TAG else ty;
               let elemSz: i32 = 1;
               if (ty == TY_PTR_I32 || ty == TY_PTR_F32 || innerTy == TY_I32 || innerTy == TY_U32 || innerTy == TY_F32) {
                 elemSz = 4;
@@ -1597,7 +1600,7 @@ function analyzeStmt(p: PassCtx, stmtPtr: usize, entryPt: i32): i32 {
           analyzeExpr(p, n.right, pt, false);
           return pt;
         } else if (rhs.kind == NK_UNARY && rhs.op == TK_AMP && rhs.left != 0) {
-          let lhsNode: AstNode = changetype<AstNode>(rhs.left);
+          let lhsNode: AstNode = rhs.left as AstNode;
           if (lhsNode.kind == NK_MEMBER) {
             let mbv: i32 = extractBaseLocal(lhsNode.left);
             if (mbv >= 0 && mbv < p.maxVars) {
@@ -1622,7 +1625,7 @@ function analyzeStmt(p: PassCtx, stmtPtr: usize, entryPt: i32): i32 {
             return pt;
           }
         } else if (rhs.kind == NK_CALL && rhs.resolvedIdx == -4 && rhs.firstChild != 0) {
-          // changetype<T>(src)
+          // src as T
           let srcV: i32 = extractBaseLocal(rhs.firstChild);
           if (srcV >= 0 && srcV < p.maxVars) {
             memAddCopy(p.memCtx, pt, vId, srcV, n.line);
@@ -1639,9 +1642,9 @@ function analyzeStmt(p: PassCtx, stmtPtr: usize, entryPt: i32): i32 {
     let pt: i32 = allocPt(p);
     memAddEdge(p.memCtx, entryPt, pt);
     if (n.left != 0) {
-      let lnNode: AstNode = changetype<AstNode>(n.left);
-      if (lnNode.kind == NK_ASSIGN && lnNode.left != 0 && changetype<AstNode>(lnNode.left).kind == NK_IDENT) {
-        let lhs: AstNode = changetype<AstNode>(lnNode.left);
+      let lnNode: AstNode = n.left as AstNode;
+      if (lnNode.kind == NK_ASSIGN && lnNode.left != 0 && (lnNode.left as AstNode).kind == NK_IDENT) {
+        let lhs: AstNode = lnNode.left as AstNode;
         if (lhs.resolvedIdx >= 0 && lhs.resolvedIdx < p.maxVars) {
           let dstVar: i32 = lhs.resolvedIdx;
           markVarUsedInCurStmt(p, dstVar);
@@ -1649,11 +1652,11 @@ function analyzeStmt(p: PassCtx, stmtPtr: usize, entryPt: i32): i32 {
           memAddEdge(p.memCtx, pt, postPt);
           if (lnNode.right != 0) {
             let rhsPtr: usize = lnNode.right;
-            let rhs: AstNode = changetype<AstNode>(rhsPtr);
+            let rhs: AstNode = rhsPtr as AstNode;
             if ((rhs.kind == NK_CALL && isAllocCall(rhs)) || rhs.kind == NK_RECORD_LIT || rhs.kind == NK_ARRAY_LIT) {
               analyzeExpr(p, rhsPtr, pt, false);
               let sz: i32 = extractConstSize(rhsPtr);
-              memAddAlloc(p.memCtx, postPt, dstVar, 0, sz > 0 ? sz : 16, lnNode.line);
+              memAddAlloc(p.memCtx, postPt, dstVar, 0, sz if sz > 0 else 16, lnNode.line);
               if (rhs.kind == NK_ARRAY_LIT && rhs.intVal > 0) {
                 memSetCapacity(p.memCtx, dstVar, rhs.intVal);
               }
@@ -1693,7 +1696,7 @@ function analyzeStmt(p: PassCtx, stmtPtr: usize, entryPt: i32): i32 {
     let pt: i32 = allocPt(p);
     memAddEdge(p.memCtx, entryPt, pt);
     if (n.left != 0) {
-      let retN: AstNode = changetype<AstNode>(n.left);
+      let retN: AstNode = n.left as AstNode;
       if (
         retN.kind == NK_IDENT ||
         retN.kind == NK_CAST ||
@@ -1720,7 +1723,7 @@ function analyzeStmt(p: PassCtx, stmtPtr: usize, entryPt: i32): i32 {
 
     let gLit: i32 = extractBoolGuard(p, n.left);
     let savedGuard: i32 = p.curGuard;
-    let octSnap: usize = p.hasOctOps != 0 ? memSnapshotOct(p.memCtx) : 0;
+    let octSnap: usize = memSnapshotOct(p.memCtx) if p.hasOctOps != 0 else 0;
     let joinPt: i32 = allocPt(p);
 
     // Then branch
@@ -1758,7 +1761,7 @@ function analyzeStmt(p: PassCtx, stmtPtr: usize, entryPt: i32): i32 {
       memAddEdge(p.memCtx, condPt, joinPt);
     }
 
-    p.terminated = (thenTerm != 0 && elseTerm != 0 && n.extra != 0) ? 1 : 0;
+    p.terminated = 1 if (thenTerm != 0 && elseTerm != 0 && n.extra != 0) else 0;
     return joinPt;
   }
 
@@ -1771,7 +1774,7 @@ function analyzeStmt(p: PassCtx, stmtPtr: usize, entryPt: i32): i32 {
     memAddEdge(p.memCtx, condPt, bodyStart);
     memAddEdge(p.memCtx, condPt, exitPt);
 
-    let octSnap: usize = p.hasOctOps != 0 ? memSnapshotOct(p.memCtx) : 0;
+    let octSnap: usize = memSnapshotOct(p.memCtx) if p.hasOctOps != 0 else 0;
     if (p.hasOctOps != 0) {
       applyRelationalGuardToOct(p, n.left, false);
       memPinOct(p.memCtx);
@@ -1798,12 +1801,12 @@ function analyzeStmt(p: PassCtx, stmtPtr: usize, entryPt: i32): i32 {
     memAddEdge(p.memCtx, condPt, bodyStart);
     memAddEdge(p.memCtx, condPt, exitPt);
 
-    let octSnap: usize = p.hasOctOps != 0 ? memSnapshotOct(p.memCtx) : 0;
+    let octSnap: usize = memSnapshotOct(p.memCtx) if p.hasOctOps != 0 else 0;
     if (p.hasOctOps != 0) {
       if (n.extra != 0) {
-        let initN: AstNode = changetype<AstNode>(n.extra);
+        let initN: AstNode = n.extra as AstNode;
         if (initN.kind == NK_LET && initN.resolvedIdx >= 0 && initN.right != 0) {
-          let initRhs: AstNode = changetype<AstNode>(initN.right);
+          let initRhs: AstNode = initN.right as AstNode;
           if (initRhs.kind == NK_INT) {
             let iOct: i32 = internOctVar(p, initN.resolvedIdx);
             if (iOct >= 0) memAddOctLower(p.memCtx, iOct, initRhs.intVal);
@@ -1834,7 +1837,7 @@ function analyzeStmt(p: PassCtx, stmtPtr: usize, entryPt: i32): i32 {
 
 @unsafe
 function eprintViolation(fnNode: AstNode, code: i32, line: i32, killLine: i32, prov: i32): void {
-  let sb: usize = bufNew(192);
+  let sb: Buf = bufNew(192);
   bufStr(sb, "[memory-safety] ");
   if (code == MEM_ERR_USE_AFTER_FREE) bufStr(sb, "use-after-free");
   else if (code == MEM_ERR_DOUBLE_FREE) bufStr(sb, "double-free");
@@ -1869,7 +1872,7 @@ function eprintViolation(fnNode: AstNode, code: i32, line: i32, killLine: i32, p
   bufStr(sb, " (prov=");
   bufI32(sb, prov);
   bufStr(sb, ")\n");
-  host_eprint(changetype<Buf>(sb).data as usize, bufLen(sb));
+  host_eprint((sb as Buf).data as usize, bufLen(sb));
 }
 
 @unsafe
@@ -1880,14 +1883,14 @@ function analyzeFn(
   soundMode: bool,
   recordResults: bool
 ): i32 {
-  let fnNode: AstNode = changetype<AstNode>(fnNodePtr);
+  let fnNode: AstNode = fnNodePtr as AstNode;
   if (fnNode.kind != NK_FN || (fnNode.op & 2) != 0 || fnNode.right == 0) return 0;
 
   let paramCount: i32 = 0;
   let hasPtrParam: bool = false;
   let paramNode: usize = fnNode.firstChild;
   while (paramNode != 0) {
-    let pn: AstNode = changetype<AstNode>(paramNode);
+    let pn: AstNode = paramNode as AstNode;
     if (isManagedOrPtrType(pn.resolvedType) || isPtrType(pn.resolvedType)) {
       hasPtrParam = true;
     }
@@ -1899,9 +1902,10 @@ function analyzeFn(
   flagsBox[0] = 0;
   let maxLocal: i32 = scanFnFeatures(fnNode.right, flagsBox);
   let scanFlags: i32 = flagsBox[0];
-  let hasCalls: i32 = (scanFlags & SCAN_HAS_CALL) != 0 ? 1 : 0;
+  let hasCalls: i32 = 1 if (scanFlags & SCAN_HAS_CALL) != 0 else 0;
 
-  if (!hasPtrParam && (scanFlags & (SCAN_HAS_INDEX | SCAN_HAS_THREAD | SCAN_HAS_HEAP_OR_PTR)) == 0) {
+  let reqFlags: i32 = SCAN_HAS_INDEX | SCAN_HAS_THREAD | SCAN_HAS_HEAP_OR_PTR | ((SCAN_HAS_CALL | SCAN_HAS_GLOBAL_MUT) if soundMode else 0);
+  if (!hasPtrParam && (scanFlags & reqFlags) == 0) {
     if (!recordResults && ownershipFnSummary(fnNode.resolvedIdx) == 0) {
       let emptySum: usize = memComputeSummary(0, fnNode.resolvedIdx, paramCount);
       recordFnSummaryWithCalls(fnNode.resolvedIdx, emptySum, 0);
@@ -1909,15 +1913,15 @@ function analyzeFn(
     return 0;
   }
 
-  let maxVars: i32 = (maxLocal > paramCount ? maxLocal : paramCount) + 16;
+  let maxVars: i32 = (maxLocal if maxLocal > paramCount else paramCount) + 16;
   if (maxVars > 256) maxVars = 256;
 
   let pPtr: usize = alloc(sizeof(PassCtx));
-  let p: PassCtx = changetype<PassCtx>(pPtr);
+  let p: PassCtx = pPtr as PassCtx;
   p.progPtr = progPtr;
   p.fnNodePtr = fnNodePtr;
   let hasOct: bool = (scanFlags & (SCAN_HAS_INDEX | SCAN_HAS_THREAD)) != 0;
-  let maxPts: i32 = (strictMode || soundMode || hasOct) ? (maxVars <= 24 ? 48 : 128) : (maxVars <= 24 ? 24 : 48);
+  let maxPts: i32 = (48 if maxVars <= 24 else 128) if (strictMode || soundMode || hasOct) else (24 if maxVars <= 24 else 48);
   p.memCtx = memNew(maxVars, maxPts);
   p.maxVars = maxVars;
   p.paramCount = paramCount;
@@ -1939,10 +1943,10 @@ function analyzeFn(
     store<i32>(p.localCapLocalsPtr + ((ci * 4) as usize), -1);
   }
   p.firstIndexSite = 0;
-  p.soundMode = soundMode ? 1 : 0;
-  p.isUnsafeFn = ssNodeHasAnnotation(fnNodePtr, "unsafe" as usize, 6) ? 1 : 0;
+  p.soundMode = 1 if soundMode else 0;
+  p.isUnsafeFn = 1 if ssNodeHasAnnotation(fnNodePtr, "unsafe" as usize, 6) else 0;
   p.terminated = 0;
-  p.hasOctOps = (scanFlags & (SCAN_HAS_INDEX | SCAN_HAS_THREAD)) != 0 ? 1 : 0;
+  p.hasOctOps = 1 if (scanFlags & (SCAN_HAS_INDEX | SCAN_HAS_THREAD)) != 0 else 0;
 
   // Mark params non-null, register Octagon indices for int params, and pair (ptr, len) slices
   let pi: i32 = 0;
@@ -1950,7 +1954,7 @@ function analyzeFn(
   let uniqueLenParamIdx: i32 = -1;
   paramNode = fnNode.firstChild;
   while (paramNode != 0) {
-    let pn: AstNode = changetype<AstNode>(paramNode);
+    let pn: AstNode = paramNode as AstNode;
     memSetNonNull(p.memCtx, pi);
     if (p.hasOctOps != 0 && !isManagedOrPtrType(pn.resolvedType) && !isPtrType(pn.resolvedType)) {
       internOctVar(p, pi);
@@ -1966,11 +1970,11 @@ function analyzeFn(
   pi = 0;
   paramNode = fnNode.firstChild;
   while (paramNode != 0) {
-    let pn: AstNode = changetype<AstNode>(paramNode);
+    let pn: AstNode = paramNode as AstNode;
     if (isPtrType(pn.resolvedType) && pn.resolvedType != TY_USIZE) {
       let pairedLenIdx: i32 = -1;
       if (pn.next != 0) {
-        let nxtP: AstNode = changetype<AstNode>(pn.next);
+        let nxtP: AstNode = pn.next as AstNode;
         if (nxtP.resolvedType == TY_I32 && isSliceLenName(nxtP.namePtr, nxtP.nameLen)) {
           pairedLenIdx = pi + 1;
         }
@@ -1979,7 +1983,7 @@ function analyzeFn(
         let pj: i32 = 0;
         let pScan: usize = fnNode.firstChild;
         while (pScan != 0) {
-          let pjn: AstNode = changetype<AstNode>(pScan);
+          let pjn: AstNode = pScan as AstNode;
           if (pjn.resolvedType == TY_I32 && pn.nameLen > 0 && pn.namePtr != 0 && pjn.namePtr != 0) {
             if (
               pjn.nameLen == pn.nameLen + 3 &&
@@ -2034,9 +2038,9 @@ function analyzeFn(
 
     let sitePtr: usize = p.firstIndexSite;
     while (sitePtr != 0) {
-      let site: IndexSite = changetype<IndexSite>(sitePtr);
+      let site: IndexSite = sitePtr as IndexSite;
       let nextSite: usize = site.next;
-      site.proved = memIsBoundsProvedAt(p.memCtx, site.pt) ? 1 : 0;
+      site.proved = 1 if memIsBoundsProvedAt(p.memCtx, site.pt) else 0;
       site.next = gFirstIndexSite;
       gFirstIndexSite = sitePtr;
       sitePtr = nextSite;
@@ -2069,13 +2073,13 @@ function analyzeFn(
     }
   }
 
-  return p.isUnsafeFn != 0 ? 0 : activeViols;
+  return 0 if p.isUnsafeFn != 0 else activeViols;
 }
 
 @unsafe
 function fnAstDigest(nodePtr: usize, depth: i32): i32 {
   if (nodePtr == 0 || depth > 48) return 0;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   let h: i32 = (n.kind * 16777619) ^ (n.op * 131) ^ (n.intVal * 31) ^ n.resolvedIdx ^ n.resolvedType;
   if (n.namePtr != 0 && n.nameLen > 0) {
     for (let i: i32 = 0; i < n.nameLen; i++) {
@@ -2088,17 +2092,17 @@ function fnAstDigest(nodePtr: usize, depth: i32): i32 {
   let ch: usize = n.firstChild;
   while (ch != 0) {
     h = (h * 31) ^ fnAstDigest(ch, depth + 1);
-    ch = changetype<AstNode>(ch).next;
+    ch = (ch as AstNode).next;
   }
   return h & 0x7fffffff;
 }
 
 function cloneSimpleIndexExpr(srcPtr: usize): usize {
   if (srcPtr == 0) return 0;
-  let src: AstNode = changetype<AstNode>(srcPtr);
+  let src: AstNode = srcPtr as AstNode;
   if (src.kind != NK_IDENT && src.kind != NK_INT) return 0;
   let dstPtr: usize = newNode(src.kind, src.line, src.col);
-  let dst: AstNode = changetype<AstNode>(dstPtr);
+  let dst: AstNode = dstPtr as AstNode;
   dst.op = src.op;
   dst.intVal = src.intVal;
   dst.namePtr = src.namePtr;
@@ -2117,7 +2121,7 @@ export function insertSafeBoundsChecksProgram(progPtr: usize): i32 {
   let hostExitFn: usize = findProgramFnByNamePtr(progPtr, "host_exit" as usize, 9);
   let sitePtr: usize = gFirstIndexSite;
   while (sitePtr != 0) {
-    let site: IndexSite = changetype<IndexSite>(sitePtr);
+    let site: IndexSite = sitePtr as IndexSite;
     if (site.proved != 0) {
       gBoundsChecksElided += 1;
       sitePtr = site.next;
@@ -2129,7 +2133,7 @@ export function insertSafeBoundsChecksProgram(progPtr: usize): i32 {
       site.stmtPtr != 0 &&
       (site.capConst >= 0 || site.capLocalIdx >= 0 || (site.capBaseLocalIdx >= 0 && site.capFieldOffset >= 0))
     ) {
-      let idxNode: AstNode = changetype<AstNode>(site.idxNodePtr);
+      let idxNode: AstNode = site.idxNodePtr as AstNode;
       let ln: i32 = idxNode.line;
       let tmpLetPtr: usize = 0;
       let lhsIdx1: usize = 0;
@@ -2138,14 +2142,14 @@ export function insertSafeBoundsChecksProgram(progPtr: usize): i32 {
         lhsIdx1 = cloneSimpleIndexExpr(site.idxNodePtr);
         lhsIdx2 = cloneSimpleIndexExpr(site.idxNodePtr);
       } else if (site.fnNodePtr != 0 && site.nodePtr != 0) {
-        let fnN: AstNode = changetype<AstNode>(site.fnNodePtr);
+        let fnN: AstNode = site.fnNodePtr as AstNode;
         if (fnN.extPtr != 0 && fnN.intVal < 250) {
           let tmpIdx: i32 = fnN.intVal;
           fnN.intVal += 1;
           store<i32>(fnN.extPtr + ((tmpIdx * 4) as usize), TY_I32);
 
           tmpLetPtr = newNode(NK_LET, ln, 0);
-          let tmpLet: AstNode = changetype<AstNode>(tmpLetPtr);
+          let tmpLet: AstNode = tmpLetPtr as AstNode;
           tmpLet.namePtr = "__ms_idx" as usize;
           tmpLet.nameLen = 8;
           tmpLet.right = site.idxNodePtr;
@@ -2153,22 +2157,22 @@ export function insertSafeBoundsChecksProgram(progPtr: usize): i32 {
           tmpLet.resolvedType = TY_I32;
 
           let replPtr: usize = newNode(NK_IDENT, ln, 0);
-          let repl: AstNode = changetype<AstNode>(replPtr);
+          let repl: AstNode = replPtr as AstNode;
           repl.namePtr = "__ms_idx" as usize;
           repl.nameLen = 8;
           repl.resolvedIdx = tmpIdx;
           repl.resolvedType = TY_I32;
-          changetype<AstNode>(site.nodePtr).right = replPtr;
+          (site.nodePtr as AstNode).right = replPtr;
 
           lhsIdx1 = newNode(NK_IDENT, ln, 0);
-          let i1: AstNode = changetype<AstNode>(lhsIdx1);
+          let i1: AstNode = lhsIdx1 as AstNode;
           i1.namePtr = "__ms_idx" as usize;
           i1.nameLen = 8;
           i1.resolvedIdx = tmpIdx;
           i1.resolvedType = TY_I32;
 
           lhsIdx2 = newNode(NK_IDENT, ln, 0);
-          let i2: AstNode = changetype<AstNode>(lhsIdx2);
+          let i2: AstNode = lhsIdx2 as AstNode;
           i2.namePtr = "__ms_idx" as usize;
           i2.nameLen = 8;
           i2.resolvedIdx = tmpIdx;
@@ -2177,12 +2181,12 @@ export function insertSafeBoundsChecksProgram(progPtr: usize): i32 {
       }
       if (lhsIdx1 != 0 && lhsIdx2 != 0) {
         let zeroPtr: usize = newNode(NK_INT, ln, 0);
-        let zeroNode: AstNode = changetype<AstNode>(zeroPtr);
+        let zeroNode: AstNode = zeroPtr as AstNode;
         zeroNode.intVal = 0;
         zeroNode.resolvedType = TY_I32;
 
         let ltPtr: usize = newNode(NK_BINARY, ln, 0);
-        let ltNode: AstNode = changetype<AstNode>(ltPtr);
+        let ltNode: AstNode = ltPtr as AstNode;
         ltNode.op = TK_LT;
         ltNode.left = lhsIdx1;
         ltNode.right = zeroPtr;
@@ -2191,17 +2195,17 @@ export function insertSafeBoundsChecksProgram(progPtr: usize): i32 {
         let capExprPtr: usize = 0;
         if (site.capLocalIdx >= 0) {
           capExprPtr = newNode(NK_IDENT, ln, 0);
-          let capIdent: AstNode = changetype<AstNode>(capExprPtr);
+          let capIdent: AstNode = capExprPtr as AstNode;
           capIdent.resolvedIdx = site.capLocalIdx;
           capIdent.resolvedType = TY_I32;
         } else if (site.capBaseLocalIdx >= 0 && site.capFieldOffset >= 0) {
           let capObjPtr: usize = newNode(NK_IDENT, ln, 0);
-          let capObj: AstNode = changetype<AstNode>(capObjPtr);
+          let capObj: AstNode = capObjPtr as AstNode;
           capObj.resolvedIdx = site.capBaseLocalIdx;
           capObj.resolvedType = site.capBaseType;
 
           capExprPtr = newNode(NK_MEMBER, ln, 0);
-          let capMem: AstNode = changetype<AstNode>(capExprPtr);
+          let capMem: AstNode = capExprPtr as AstNode;
           capMem.left = capObjPtr;
           capMem.resolvedIdx = site.capFieldOffset;
           capMem.resolvedType = TY_I32;
@@ -2209,20 +2213,20 @@ export function insertSafeBoundsChecksProgram(progPtr: usize): i32 {
           capMem.nameLen = site.capFieldNameLen;
         } else {
           capExprPtr = newNode(NK_INT, ln, 0);
-          let capInt: AstNode = changetype<AstNode>(capExprPtr);
+          let capInt: AstNode = capExprPtr as AstNode;
           capInt.intVal = site.capConst;
           capInt.resolvedType = TY_I32;
         }
 
         let gtePtr: usize = newNode(NK_BINARY, ln, 0);
-        let gteNode: AstNode = changetype<AstNode>(gtePtr);
+        let gteNode: AstNode = gtePtr as AstNode;
         gteNode.op = TK_GTE;
         gteNode.left = lhsIdx2;
         gteNode.right = capExprPtr;
         gteNode.resolvedType = TY_BOOL;
 
         let condPtr: usize = newNode(NK_BINARY, ln, 0);
-        let condNode: AstNode = changetype<AstNode>(condPtr);
+        let condNode: AstNode = condPtr as AstNode;
         condNode.op = TK_OROR;
         condNode.left = ltPtr;
         condNode.right = gtePtr;
@@ -2230,36 +2234,36 @@ export function insertSafeBoundsChecksProgram(progPtr: usize): i32 {
 
         let trapStmtPtr: usize = 0;
         if (hostExitFn != 0) {
-          let hfn: AstNode = changetype<AstNode>(hostExitFn);
+          let hfn: AstNode = hostExitFn as AstNode;
           let argPtr: usize = newNode(NK_INT, ln, 0);
-          let argN: AstNode = changetype<AstNode>(argPtr);
+          let argN: AstNode = argPtr as AstNode;
           argN.intVal = 134;
           argN.resolvedType = TY_I32;
 
           let calleePtr: usize = newNode(NK_IDENT, ln, 0);
-          let calleeN: AstNode = changetype<AstNode>(calleePtr);
+          let calleeN: AstNode = calleePtr as AstNode;
           calleeN.namePtr = hfn.namePtr;
           calleeN.nameLen = hfn.nameLen;
           calleeN.resolvedIdx = hfn.resolvedIdx;
           calleeN.resolvedType = TY_VOID;
 
           let callPtr: usize = newNode(NK_CALL, ln, 0);
-          let callN: AstNode = changetype<AstNode>(callPtr);
+          let callN: AstNode = callPtr as AstNode;
           callN.left = calleePtr;
           callN.firstChild = argPtr;
           callN.resolvedIdx = hfn.resolvedIdx;
           callN.resolvedType = TY_VOID;
 
           trapStmtPtr = newNode(NK_EXPR_STMT, ln, 0);
-          let esN: AstNode = changetype<AstNode>(trapStmtPtr);
+          let esN: AstNode = trapStmtPtr as AstNode;
           esN.left = callPtr;
           esN.resolvedType = TY_VOID;
         } else {
           trapStmtPtr = newNode(NK_RETURN, ln, 0);
-          let retN: AstNode = changetype<AstNode>(trapStmtPtr);
-          if (site.fnNodePtr != 0 && changetype<AstNode>(site.fnNodePtr).resolvedType == TY_I32) {
+          let retN: AstNode = trapStmtPtr as AstNode;
+          if (site.fnNodePtr != 0 && (site.fnNodePtr as AstNode).resolvedType == TY_I32) {
             let rvPtr: usize = newNode(NK_INT, ln, 0);
-            let rvN: AstNode = changetype<AstNode>(rvPtr);
+            let rvN: AstNode = rvPtr as AstNode;
             rvN.intVal = -134;
             rvN.resolvedType = TY_I32;
             retN.left = rvPtr;
@@ -2270,34 +2274,34 @@ export function insertSafeBoundsChecksProgram(progPtr: usize): i32 {
         }
 
         let thenBlkPtr: usize = newNode(NK_BLOCK, ln, 0);
-        let thenBlk: AstNode = changetype<AstNode>(thenBlkPtr);
+        let thenBlk: AstNode = thenBlkPtr as AstNode;
         thenBlk.firstChild = trapStmtPtr;
         thenBlk.resolvedType = TY_VOID;
 
         let ifPtr: usize = newNode(NK_IF, ln, 0);
-        let ifN: AstNode = changetype<AstNode>(ifPtr);
+        let ifN: AstNode = ifPtr as AstNode;
         ifN.left = condPtr;
         ifN.right = thenBlkPtr;
         ifN.resolvedType = TY_VOID;
 
-        let blk: AstNode = changetype<AstNode>(site.blockPtr);
+        let blk: AstNode = site.blockPtr as AstNode;
         let prev: usize = 0;
         let cur: usize = blk.firstChild;
         while (cur != 0) {
           if (cur == site.stmtPtr) {
             let headSplice: usize = ifPtr;
             if (tmpLetPtr != 0) {
-              changetype<AstNode>(tmpLetPtr).next = ifPtr;
+              (tmpLetPtr as AstNode).next = ifPtr;
               headSplice = tmpLetPtr;
             }
             ifN.next = cur;
             if (prev == 0) blk.firstChild = headSplice;
-            else changetype<AstNode>(prev).next = headSplice;
+            else (prev as AstNode).next = headSplice;
             gBoundsChecksInserted += 1;
             break;
           }
           prev = cur;
-          cur = changetype<AstNode>(cur).next;
+          cur = (cur as AstNode).next;
         }
       }
     }
@@ -2333,9 +2337,9 @@ export function verifyOwnershipProgramMode(
   if (progPtr == 0) return 0;
 
   if (soundMode) {
-    let curNorm: usize = changetype<AstNode>(progPtr).firstChild;
+    let curNorm: usize = (progPtr as AstNode).firstChild;
     while (curNorm != 0) {
-      let dn: AstNode = changetype<AstNode>(curNorm);
+      let dn: AstNode = curNorm as AstNode;
       if (dn.kind == NK_FN && (dn.op & 2) == 0 && dn.right != 0) {
         normalizeSoundBlocksStmt(dn.right);
       }
@@ -2345,17 +2349,17 @@ export function verifyOwnershipProgramMode(
 
   // Iterative worklist/fixpoint over the call graph until all summaries stabilize
   let iter: i32 = 0;
-  let maxIters: i32 = (strictMode || soundMode) ? MAX_CG_ITERS : 3;
+  let maxIters: i32 = MAX_CG_ITERS if (strictMode || soundMode) else 3;
   while (iter < maxIters) {
     let changed: bool = false;
-    let cur: usize = changetype<AstNode>(progPtr).firstChild;
+    let cur: usize = (progPtr as AstNode).firstChild;
     while (cur != 0) {
-      let d: AstNode = changetype<AstNode>(cur);
+      let d: AstNode = cur as AstNode;
       if (d.kind == NK_FN && (d.op & 2) == 0) {
         let prevEntry: usize = ownershipFnSummaryEntry(d.resolvedIdx);
-        let prevSum: usize = prevEntry != 0 ? changetype<SummaryEntry>(prevEntry).sumPtr : 0;
-        let prevHash: i32 = prevSum != 0 ? changetype<FnOwnershipSummary>(prevSum).summaryHash : 0;
-        if (iter > 0 && prevEntry != 0 && changetype<SummaryEntry>(prevEntry).hasCalls == 0) {
+        let prevSum: usize = (prevEntry as SummaryEntry).sumPtr if prevEntry != 0 else 0;
+        let prevHash: i32 = (prevSum as FnOwnershipSummary).summaryHash if prevSum != 0 else 0;
+        if (iter > 0 && prevEntry != 0 && (prevEntry as SummaryEntry).hasCalls == 0) {
           cur = d.next;
           continue;
         }
@@ -2386,7 +2390,7 @@ export function verifyOwnershipProgramMode(
           }
         }
         let nextSum: usize = ownershipFnSummary(d.resolvedIdx);
-        let nextHash: i32 = nextSum != 0 ? changetype<FnOwnershipSummary>(nextSum).summaryHash : 0;
+        let nextHash: i32 = (nextSum as FnOwnershipSummary).summaryHash if nextSum != 0 else 0;
         if (prevSum == 0 || prevHash != nextHash) changed = true;
       }
       cur = d.next;
@@ -2399,9 +2403,9 @@ export function verifyOwnershipProgramMode(
   gLoopsFolded = 0;
 
   // Final verification pass: record tiers, Perceus reuse pairs, shape counts, & diagnostics
-  let cur2: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur2: usize = (progPtr as AstNode).firstChild;
   while (cur2 != 0) {
-    let d2: AstNode = changetype<AstNode>(cur2);
+    let d2: AstNode = cur2 as AstNode;
     if (d2.kind == NK_FN && (d2.op & 2) == 0) {
       gViolations += analyzeFn(progPtr, cur2, strictMode, soundMode, true);
     }
@@ -2464,7 +2468,7 @@ function ssMatchesMangledOrExact(namePtr: usize, nameLen: i32, targetPtr: usize,
 function ssAnnListHasName(annHead: usize, targetPtr: usize, targetLen: i32): bool {
   let cur: usize = annHead;
   while (cur != 0) {
-    let an: AstNode = changetype<AstNode>(cur);
+    let an: AstNode = cur as AstNode;
     if (an.kind != NK_ANNOTATION) break;
     if (an.namePtr != 0 && sliceEq(an.namePtr, an.nameLen, targetPtr, targetLen)) {
       return true;
@@ -2476,13 +2480,13 @@ function ssAnnListHasName(annHead: usize, targetPtr: usize, targetLen: i32): boo
 
 function ssNodeHasAnnotation(nodePtr: usize, targetPtr: usize, targetLen: i32): bool {
   if (nodePtr == 0) return false;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.typeNode != 0 && ssAnnListHasName(n.typeNode, targetPtr, targetLen)) return true;
   if (n.extra != 0 && ssAnnListHasName(n.extra, targetPtr, targetLen)) return true;
   if (n.left != 0 && ssAnnListHasName(n.left, targetPtr, targetLen)) return true;
   let ch: usize = n.firstChild;
   while (ch != 0) {
-    let cn: AstNode = changetype<AstNode>(ch);
+    let cn: AstNode = ch as AstNode;
     if (cn.kind == NK_ANNOTATION && cn.namePtr != 0 && sliceEq(cn.namePtr, cn.nameLen, targetPtr, targetLen)) {
       return true;
     }
@@ -2505,7 +2509,7 @@ function ssHasSharedAnn(nodePtr: usize): bool {
 
 function ssPushEntry(head: usize, id: i32, namePtr: usize, nameLen: i32, isNotSend: i32, isShared: i32, isLocal: i32): usize {
   let ep: usize = alloc(sizeof(SsDeclEntry));
-  let e: SsDeclEntry = changetype<SsDeclEntry>(ep);
+  let e: SsDeclEntry = ep as SsDeclEntry;
   e.id = id;
   e.namePtr = namePtr;
   e.nameLen = nameLen;
@@ -2521,17 +2525,17 @@ function ssIsNotSendType(ctx: SsCtx, typeId: i32, typeNodePtr: usize): bool {
     let sid: i32 = typeId - TY_STRUCT_BASE;
     let cur: usize = ctx.firstNotSendStruct;
     while (cur != 0) {
-      let e: SsDeclEntry = changetype<SsDeclEntry>(cur);
+      let e: SsDeclEntry = cur as SsDeclEntry;
       if (e.id == sid) return true;
       cur = e.next;
     }
   }
   if (typeNodePtr != 0) {
-    let tn: AstNode = changetype<AstNode>(typeNodePtr);
+    let tn: AstNode = typeNodePtr as AstNode;
     if ((tn.kind == NK_TYPE_NAMED || tn.kind == NK_IDENT) && tn.namePtr != 0 && tn.nameLen > 0) {
       let cur: usize = ctx.firstNotSendStruct;
       while (cur != 0) {
-        let e: SsDeclEntry = changetype<SsDeclEntry>(cur);
+        let e: SsDeclEntry = cur as SsDeclEntry;
         if (e.namePtr != 0 && sliceEq(e.namePtr, e.nameLen, tn.namePtr, tn.nameLen)) return true;
         cur = e.next;
       }
@@ -2545,7 +2549,7 @@ function ssFindEntryInList(head: usize, targetId: i32, namePtr: usize, nameLen: 
   if (targetId >= 0) {
     let cur: usize = head;
     while (cur != 0) {
-      let e: SsDeclEntry = changetype<SsDeclEntry>(cur);
+      let e: SsDeclEntry = cur as SsDeclEntry;
       if (e.id == targetId) {
         if (namePtr == 0 || nameLen <= 0 || e.namePtr == 0 || e.nameLen <= 0 || sliceEq(e.namePtr, e.nameLen, namePtr, nameLen)) {
           return cur;
@@ -2558,7 +2562,7 @@ function ssFindEntryInList(head: usize, targetId: i32, namePtr: usize, nameLen: 
   if (namePtr != 0 && nameLen > 0) {
     let cur: usize = head;
     while (cur != 0) {
-      let e: SsDeclEntry = changetype<SsDeclEntry>(cur);
+      let e: SsDeclEntry = cur as SsDeclEntry;
       if (e.namePtr != 0 && sliceEq(e.namePtr, e.nameLen, namePtr, nameLen)) {
         return cur;
       }
@@ -2582,7 +2586,7 @@ function ssIsNotSendFn(ctx: SsCtx, callee: AstNode): bool {
   if (callee.kind != NK_IDENT) return false;
   let cur: usize = ctx.firstNotSendFn;
   while (cur != 0) {
-    let e: SsDeclEntry = changetype<SsDeclEntry>(cur);
+    let e: SsDeclEntry = cur as SsDeclEntry;
     if (callee.resolvedIdx > 0 && e.id == callee.resolvedIdx) return true;
     if (e.namePtr != 0 && ssMatchesMangledOrExact(callee.namePtr, callee.nameLen, e.namePtr, e.nameLen)) {
       return true;
@@ -2594,7 +2598,7 @@ function ssIsNotSendFn(ctx: SsCtx, callee: AstNode): bool {
 
 function ssExtractAddrBaseIdent(exprPtr: usize): usize {
   if (exprPtr == 0) return 0;
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   if (n.kind == NK_IDENT) return exprPtr;
   if (n.kind == NK_MEMBER || n.kind == NK_INDEX || n.kind == NK_CAST) {
     return ssExtractAddrBaseIdent(n.left);
@@ -2605,16 +2609,16 @@ function ssExtractAddrBaseIdent(exprPtr: usize): usize {
 @unsafe
 function ssIsExprNotSendOrLocalBorrow(ctx: SsCtx, exprPtr: usize): bool {
   if (exprPtr == 0) return false;
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   let k: i32 = n.kind;
 
   if (k == NK_UNARY && n.op == TK_AMP) {
     let basePtr: usize = ssExtractAddrBaseIdent(n.left);
     if (basePtr != 0) {
-      let baseIdent: AstNode = changetype<AstNode>(basePtr);
+      let baseIdent: AstNode = basePtr as AstNode;
       let entryPtr: usize = ssLookupVar(ctx, baseIdent);
       if (entryPtr != 0) {
-        let e: SsDeclEntry = changetype<SsDeclEntry>(entryPtr);
+        let e: SsDeclEntry = entryPtr as SsDeclEntry;
         if (e.isNotSend != 0) return true;
         if (e.isLocal != 0 && e.isShared == 0) return true;
         return false;
@@ -2628,7 +2632,7 @@ function ssIsExprNotSendOrLocalBorrow(ctx: SsCtx, exprPtr: usize): bool {
 
   if (k == NK_IDENT) {
     let entryPtr: usize = ssLookupVar(ctx, n);
-    if (entryPtr != 0 && changetype<SsDeclEntry>(entryPtr).isNotSend != 0) return true;
+    if (entryPtr != 0 && (entryPtr as SsDeclEntry).isNotSend != 0) return true;
     if (ssIsNotSendType(ctx, n.resolvedType, 0)) return true;
     return false;
   }
@@ -2641,7 +2645,7 @@ function ssIsExprNotSendOrLocalBorrow(ctx: SsCtx, exprPtr: usize): bool {
     if (n.resolvedIdx == -4 && n.firstChild != 0) {
       return ssIsExprNotSendOrLocalBorrow(ctx, n.firstChild);
     }
-    if (n.left != 0 && ssIsNotSendFn(ctx, changetype<AstNode>(n.left))) {
+    if (n.left != 0 && ssIsNotSendFn(ctx, n.left as AstNode)) {
       return true;
     }
     return false;
@@ -2651,8 +2655,8 @@ function ssIsExprNotSendOrLocalBorrow(ctx: SsCtx, exprPtr: usize): bool {
     if (ssIsNotSendType(ctx, n.resolvedType, n.left)) return true;
     let ch: usize = n.firstChild;
     while (ch != 0) {
-      let cn: AstNode = changetype<AstNode>(ch);
-      let valPtr: usize = cn.kind == NK_PROP ? cn.right : ch;
+      let cn: AstNode = ch as AstNode;
+      let valPtr: usize = cn.right if cn.kind == NK_PROP else ch;
       if (ssIsExprNotSendOrLocalBorrow(ctx, valPtr)) return true;
       ch = cn.next;
     }
@@ -2676,7 +2680,7 @@ function ssIsExprNotSendOrLocalBorrow(ctx: SsCtx, exprPtr: usize): bool {
 
 @unsafe
 function eprintSendSyncViolation(fnNode: AstNode, line: i32): void {
-  let sb: usize = bufNew(160);
+  let sb: Buf = bufNew(160);
   bufStr(sb, "[memory-safety] send-sync-violation in ");
   if (fnNode.namePtr != 0 && fnNode.nameLen > 0) {
     for (let i: i32 = 0; i < fnNode.nameLen; i++) {
@@ -2688,21 +2692,21 @@ function eprintSendSyncViolation(fnNode: AstNode, line: i32): void {
   bufStr(sb, " at line ");
   bufI32(sb, line);
   bufStr(sb, "\n");
-  host_eprint(changetype<Buf>(sb).data as usize, bufLen(sb));
+  host_eprint((sb as Buf).data as usize, bufLen(sb));
 }
 
 @unsafe
 function ssRecordViolation(ctx: SsCtx, line: i32): void {
   gSendSyncViolations += 1;
   if (ctx.strictMode != 0 && ctx.curFnNodePtr != 0) {
-    eprintSendSyncViolation(changetype<AstNode>(ctx.curFnNodePtr), line);
+    eprintSendSyncViolation(ctx.curFnNodePtr as AstNode, line);
   }
 }
 
 function isThreadSpawnCall(n: AstNode): bool {
   if (n.resolvedIdx == -28) return true;
   if (n.left != 0) {
-    let cal: AstNode = changetype<AstNode>(n.left);
+    let cal: AstNode = n.left as AstNode;
     if (cal.kind == NK_IDENT && ssMatchesMangledOrExact(cal.namePtr, cal.nameLen, "threadSpawn" as usize, 11)) {
       return true;
     }
@@ -2712,7 +2716,7 @@ function isThreadSpawnCall(n: AstNode): bool {
 
 function isChannelSendCall(n: AstNode): bool {
   if (n.left == 0) return false;
-  let cal: AstNode = changetype<AstNode>(n.left);
+  let cal: AstNode = n.left as AstNode;
   if (cal.kind != NK_IDENT) return false;
   return (
     ssMatchesMangledOrExact(cal.namePtr, cal.nameLen, "mpmcSend" as usize, 8) ||
@@ -2726,20 +2730,20 @@ function isChannelSendCall(n: AstNode): bool {
 @unsafe
 function ssWalkExpr(ctx: SsCtx, exprPtr: usize): void {
   if (exprPtr == 0) return;
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   let k: i32 = n.kind;
 
   if (k == NK_CALL) {
     if (isThreadSpawnCall(n)) {
       let arg0: usize = n.firstChild;
       if (arg0 != 0) {
-        let a0: AstNode = changetype<AstNode>(arg0);
+        let a0: AstNode = arg0 as AstNode;
         if (a0.kind == NK_IDENT && ssIsNotSendFn(ctx, a0)) {
           ssRecordViolation(ctx, n.line);
         }
         let arg1: usize = a0.next;
         if (arg1 != 0) {
-          let arg2: usize = changetype<AstNode>(arg1).next;
+          let arg2: usize = (arg1 as AstNode).next;
           if (arg2 != 0 && ssIsExprNotSendOrLocalBorrow(ctx, arg2)) {
             ssRecordViolation(ctx, n.line);
           }
@@ -2748,19 +2752,19 @@ function ssWalkExpr(ctx: SsCtx, exprPtr: usize): void {
     } else if (isChannelSendCall(n)) {
       let arg0: usize = n.firstChild;
       if (arg0 != 0) {
-        let arg1: usize = changetype<AstNode>(arg0).next;
+        let arg1: usize = (arg0 as AstNode).next;
         if (arg1 != 0 && ssIsExprNotSendOrLocalBorrow(ctx, arg1)) {
           ssRecordViolation(ctx, n.line);
         }
       }
     }
-    if (n.left != 0 && changetype<AstNode>(n.left).kind != NK_IDENT) {
+    if (n.left != 0 && (n.left as AstNode).kind != NK_IDENT) {
       ssWalkExpr(ctx, n.left);
     }
     let ch: usize = n.firstChild;
     while (ch != 0) {
       ssWalkExpr(ctx, ch);
-      ch = changetype<AstNode>(ch).next;
+      ch = (ch as AstNode).next;
     }
     return;
   }
@@ -2768,10 +2772,10 @@ function ssWalkExpr(ctx: SsCtx, exprPtr: usize): void {
   if (k == NK_ASSIGN) {
     ssWalkExpr(ctx, n.left);
     ssWalkExpr(ctx, n.right);
-    if (n.left != 0 && changetype<AstNode>(n.left).kind == NK_IDENT && ssIsExprNotSendOrLocalBorrow(ctx, n.right)) {
-      let entryPtr: usize = ssLookupVar(ctx, changetype<AstNode>(n.left));
+    if (n.left != 0 && (n.left as AstNode).kind == NK_IDENT && ssIsExprNotSendOrLocalBorrow(ctx, n.right)) {
+      let entryPtr: usize = ssLookupVar(ctx, n.left as AstNode);
       if (entryPtr != 0) {
-        changetype<SsDeclEntry>(entryPtr).isNotSend = 1;
+        (entryPtr as SsDeclEntry).isNotSend = 1;
       }
     }
     return;
@@ -2780,7 +2784,7 @@ function ssWalkExpr(ctx: SsCtx, exprPtr: usize): void {
   if (k == NK_RECORD_LIT || k == NK_ARRAY_LIT) {
     let ch: usize = n.firstChild;
     while (ch != 0) {
-      let cn: AstNode = changetype<AstNode>(ch);
+      let cn: AstNode = ch as AstNode;
       if (cn.kind == NK_PROP) ssWalkExpr(ctx, cn.right);
       else ssWalkExpr(ctx, ch);
       ch = cn.next;
@@ -2795,22 +2799,22 @@ function ssWalkExpr(ctx: SsCtx, exprPtr: usize): void {
 
 function ssWalkStmt(ctx: SsCtx, stmtPtr: usize): void {
   if (stmtPtr == 0) return;
-  let n: AstNode = changetype<AstNode>(stmtPtr);
+  let n: AstNode = stmtPtr as AstNode;
   let k: i32 = n.kind;
 
   if (k == NK_BLOCK) {
     let ch: usize = n.firstChild;
     while (ch != 0) {
       ssWalkStmt(ctx, ch);
-      ch = changetype<AstNode>(ch).next;
+      ch = (ch as AstNode).next;
     }
     return;
   }
 
   if (k == NK_LET) {
     ssWalkExpr(ctx, n.right);
-    let isNs: i32 = (ssHasNotSendAnn(stmtPtr) || ssIsNotSendType(ctx, n.resolvedType, n.typeNode) || ssIsExprNotSendOrLocalBorrow(ctx, n.right)) ? 1 : 0;
-    let isSh: i32 = ssHasSharedAnn(stmtPtr) ? 1 : 0;
+    let isNs: i32 = 1 if (ssHasNotSendAnn(stmtPtr) || ssIsNotSendType(ctx, n.resolvedType, n.typeNode) || ssIsExprNotSendOrLocalBorrow(ctx, n.right)) else 0;
+    let isSh: i32 = 1 if ssHasSharedAnn(stmtPtr) else 0;
     ctx.firstLocal = ssPushEntry(ctx.firstLocal, n.resolvedIdx, n.namePtr, n.nameLen, isNs, isSh, 1);
     return;
   }
@@ -2852,19 +2856,19 @@ function verifyConcurrencySendSyncImpl(progPtr: usize, strictMode: bool): i32 {
   if (progPtr == 0) return 0;
 
   let ctxPtr: usize = alloc(sizeof(SsCtx));
-  let ctx: SsCtx = changetype<SsCtx>(ctxPtr);
+  let ctx: SsCtx = ctxPtr as SsCtx;
   ctx.progPtr = progPtr;
   ctx.firstNotSendStruct = 0;
   ctx.firstNotSendFn = 0;
   ctx.firstGlobal = 0;
   ctx.firstLocal = 0;
   ctx.curFnNodePtr = 0;
-  ctx.strictMode = strictMode ? 1 : 0;
+  ctx.strictMode = 1 if strictMode else 0;
 
   // Pass 1: collect @not_send structs/classes/newtypes/entities and functions
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_STRUCT || d.kind == NK_CLASS || d.kind == NK_NEWTYPE || d.kind == NK_ENTITY) {
       if (ssHasNotSendAnn(cur)) {
         ctx.firstNotSendStruct = ssPushEntry(ctx.firstNotSendStruct, d.resolvedIdx, d.namePtr, d.nameLen, 1, 0, 0);
@@ -2878,13 +2882,13 @@ function verifyConcurrencySendSyncImpl(progPtr: usize, strictMode: bool): i32 {
   }
 
   // Pass 2: collect structs/classes containing @not_send fields, and top-level @not_send globals
-  cur = changetype<AstNode>(progPtr).firstChild;
+  cur = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if ((d.kind == NK_STRUCT || d.kind == NK_CLASS) && !ssHasNotSendAnn(cur)) {
       let f: usize = d.firstChild;
       while (f != 0) {
-        let fnNode: AstNode = changetype<AstNode>(f);
+        let fnNode: AstNode = f as AstNode;
         if (fnNode.kind == NK_FIELD && (ssHasNotSendAnn(f) || ssIsNotSendType(ctx, fnNode.resolvedType, fnNode.typeNode))) {
           ctx.firstNotSendStruct = ssPushEntry(ctx.firstNotSendStruct, d.resolvedIdx, d.namePtr, d.nameLen, 1, 0, 0);
           break;
@@ -2892,26 +2896,26 @@ function verifyConcurrencySendSyncImpl(progPtr: usize, strictMode: bool): i32 {
         f = fnNode.next;
       }
     } else if (d.kind == NK_GLOBAL_LET) {
-      let isNs: i32 = (ssHasNotSendAnn(cur) || ssIsNotSendType(ctx, d.resolvedType, d.typeNode) || ssIsExprNotSendOrLocalBorrow(ctx, d.right)) ? 1 : 0;
-      let isSh: i32 = ssHasSharedAnn(cur) ? 1 : 0;
+      let isNs: i32 = 1 if (ssHasNotSendAnn(cur) || ssIsNotSendType(ctx, d.resolvedType, d.typeNode) || ssIsExprNotSendOrLocalBorrow(ctx, d.right)) else 0;
+      let isSh: i32 = 1 if ssHasSharedAnn(cur) else 0;
       ctx.firstGlobal = ssPushEntry(ctx.firstGlobal, d.resolvedIdx, d.namePtr, d.nameLen, isNs, isSh, 0);
     }
     cur = d.next;
   }
 
   // Pass 3: walk all function definitions
-  cur = changetype<AstNode>(progPtr).firstChild;
+  cur = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0 && d.right != 0) {
       ctx.firstLocal = 0;
       ctx.curFnNodePtr = cur;
       let pPtr: usize = d.firstChild;
       while (pPtr != 0) {
-        let pn: AstNode = changetype<AstNode>(pPtr);
+        let pn: AstNode = pPtr as AstNode;
         if (pn.kind == NK_PARAM) {
-          let isNs: i32 = (ssHasNotSendAnn(pPtr) || ssIsNotSendType(ctx, pn.resolvedType, pn.typeNode)) ? 1 : 0;
-          let isSh: i32 = ssHasSharedAnn(pPtr) ? 1 : 0;
+          let isNs: i32 = 1 if (ssHasNotSendAnn(pPtr) || ssIsNotSendType(ctx, pn.resolvedType, pn.typeNode)) else 0;
+          let isSh: i32 = 1 if ssHasSharedAnn(pPtr) else 0;
           ctx.firstLocal = ssPushEntry(ctx.firstLocal, pn.resolvedIdx, pn.namePtr, pn.nameLen, isNs, isSh, 1);
         }
         pPtr = pn.next;

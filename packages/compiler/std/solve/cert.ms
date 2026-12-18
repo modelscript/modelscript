@@ -6,7 +6,7 @@ import { stdAlloc, stdArenaMark, stdArenaReset } from "../alloc/arena";
 import { BufWriter, bwWriteBytes } from "../io/streams";
 import { fabs } from "../math/elementary";
 import { StdBuf, stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufStr } from "../text/buf";
-import { Interval, ivIsFinite, ivIsNaN } from "./interval";
+import { Interval, ivIsFinite, ivIsNaN } from "../math/interval";
 
 export enum RigorLevel {
   ExactRational = 0,
@@ -33,8 +33,8 @@ export newtype ClaimId = i32;
 
 export struct CertScratchScope {
   mark: usize;
-  export fn exit(self: CertScratchScope): void {
-    stdArenaReset(self.mark);
+  export exit(): void {
+    stdArenaReset(this.mark);
   }
 }
 
@@ -51,9 +51,9 @@ export struct CertClaim {
   passed: bool;
 }
 
-export fn isRigorFormal(rigor: RigorLevel): bool {
+export function isRigorFormal(rigor: RigorLevel): bool {
   let ok: bool = false;
-  match (rigor) {
+  switch (rigor) {
     ExactRational => { ok = true; },
     OutwardF64 => { ok = true; },
     _ => { ok = false; }
@@ -61,7 +61,7 @@ export fn isRigorFormal(rigor: RigorLevel): bool {
   return ok;
 }
 
-fn bufPushI64Exact(bufPtr: usize, val: i64): void {
+function bufPushI64Exact(bufPtr: usize, val: i64): void {
   if (val == 0) {
     stdBufByte(bufPtr, 48);
     return;
@@ -83,7 +83,7 @@ fn bufPushI64Exact(bufPtr: usize, val: i64): void {
   }
 }
 
-fn bufPushF64Json(bufPtr: usize, val: f64): void {
+function bufPushF64Json(bufPtr: usize, val: f64): void {
   if (ivIsNaN(val) || !ivIsFinite(val)) {
     stdBufStr(bufPtr, "null" as ptr<u8>);
     return;
@@ -139,8 +139,8 @@ fn bufPushF64Json(bufPtr: usize, val: f64): void {
   }
 }
 
-fn certStatusStr(status: CertStatus): ptr<u8> {
-  match (status) {
+function certStatusStr(status: CertStatus): ptr<u8> {
+  switch (status) {
     Pending => { return "pending" as ptr<u8>; },
     Proven => { return "proven" as ptr<u8>; },
     Violated => { return "violated" as ptr<u8>; },
@@ -149,8 +149,8 @@ fn certStatusStr(status: CertStatus): ptr<u8> {
   }
 }
 
-fn rigorLevelStr(rigor: RigorLevel): ptr<u8> {
-  match (rigor) {
+function rigorLevelStr(rigor: RigorLevel): ptr<u8> {
+  switch (rigor) {
     ExactRational => { return "exact-rational" as ptr<u8>; },
     OutwardF64 => { return "outward-f64" as ptr<u8>; },
     FloatingPoint => { return "floating-point" as ptr<u8>; },
@@ -159,8 +159,8 @@ fn rigorLevelStr(rigor: RigorLevel): ptr<u8> {
   }
 }
 
-fn claimKindStr(kind: ClaimKind): ptr<u8> {
-  match (kind) {
+function claimKindStr(kind: ClaimKind): ptr<u8> {
+  switch (kind) {
     Enclosure => { return "enclosure" as ptr<u8>; },
     Residual => { return "residual" as ptr<u8>; },
     Invariant => { return "invariant" as ptr<u8>; },
@@ -187,8 +187,8 @@ export struct ProofCertificate {
   tols: ptr<f64>;
   passeds: ptr<u8>;
 
-  export fn create(rigor: RigorLevel, initCap: i32): ptr<ProofCertificate> {
-    let cap: i32 = initCap > 8 ? initCap : 16;
+  export create(rigor: RigorLevel, initCap: i32): ptr<ProofCertificate> {
+    let cap: i32 = initCap if initCap > 8 else 16;
     let cert: ptr<ProofCertificate> = stdAlloc(sizeof(ProofCertificate)) as ptr<ProofCertificate>;
     cert.count = 0;
     cert.cap = cap;
@@ -208,9 +208,9 @@ export struct ProofCertificate {
     return cert;
   }
 
-  export fn ensureCapacity(self: ptr<ProofCertificate>): void {
-    if (self.count < self.cap) return;
-    let nc: i32 = self.cap * 2;
+  export ensureCapacity(): void {
+    if (this.count < this.cap) return;
+    let nc: i32 = this.cap * 2;
     let nIds: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
     let nKinds: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
     let nStatuses: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
@@ -222,87 +222,87 @@ export struct ProofCertificate {
     let nTols: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
     let nPasseds: ptr<u8> = stdAlloc(nc) as ptr<u8>;
 
-    for (let i: i32 = 0; i < self.count; i += 1) {
-      nIds[i] = self.ids[i];
-      nKinds[i] = self.kinds[i];
-      nStatuses[i] = self.statuses[i];
-      nRigors[i] = self.rigors[i];
-      nLos[i] = self.los[i];
-      nHis[i] = self.his[i];
-      nObserveds[i] = self.observeds[i];
-      nResiduals[i] = self.residuals[i];
-      nTols[i] = self.tols[i];
-      nPasseds[i] = self.passeds[i];
+    for (let i: i32 = 0; i < this.count; i += 1) {
+      nIds[i] = this.ids[i];
+      nKinds[i] = this.kinds[i];
+      nStatuses[i] = this.statuses[i];
+      nRigors[i] = this.rigors[i];
+      nLos[i] = this.los[i];
+      nHis[i] = this.his[i];
+      nObserveds[i] = this.observeds[i];
+      nResiduals[i] = this.residuals[i];
+      nTols[i] = this.tols[i];
+      nPasseds[i] = this.passeds[i];
     }
 
-    self.ids = nIds;
-    self.kinds = nKinds;
-    self.statuses = nStatuses;
-    self.rigors = nRigors;
-    self.los = nLos;
-    self.his = nHis;
-    self.observeds = nObserveds;
-    self.residuals = nResiduals;
-    self.tols = nTols;
-    self.passeds = nPasseds;
-    self.cap = nc;
+    this.ids = nIds;
+    this.kinds = nKinds;
+    this.statuses = nStatuses;
+    this.rigors = nRigors;
+    this.los = nLos;
+    this.his = nHis;
+    this.observeds = nObserveds;
+    this.residuals = nResiduals;
+    this.tols = nTols;
+    this.passeds = nPasseds;
+    this.cap = nc;
   }
 
-  export fn addEnclosureClaim(self: ptr<ProofCertificate>, lo: f64, hi: f64, observed: f64): ClaimId {
-    self.ensureCapacity();
-    let idx: i32 = self.count;
+  export addEnclosureClaim(lo: f64, hi: f64, observed: f64): ClaimId {
+    this.ensureCapacity();
+    let idx: i32 = this.count;
     let passed: bool = !ivIsNaN(lo) && !ivIsNaN(hi) && !ivIsNaN(observed) && lo <= hi && observed >= lo && observed <= hi;
     let st: CertStatus = CertStatus.Violated;
     if (passed) {
-      st = isRigorFormal(self.rigor) ? CertStatus.Proven : CertStatus.Unknown;
+      st = CertStatus.Proven if isRigorFormal(this.rigor) else CertStatus.Unknown;
     }
-    self.ids[idx] = idx;
-    self.kinds[idx] = ClaimKind.Enclosure as i32;
-    self.statuses[idx] = st as i32;
-    self.rigors[idx] = self.rigor as i32;
-    self.los[idx] = lo;
-    self.his[idx] = hi;
-    self.observeds[idx] = observed;
-    self.residuals[idx] = 0.0;
-    self.tols[idx] = 0.0;
-    self.passeds[idx] = passed ? (1 as u8) : (0 as u8);
-    self.count = idx + 1;
+    this.ids[idx] = idx;
+    this.kinds[idx] = ClaimKind.Enclosure as i32;
+    this.statuses[idx] = st as i32;
+    this.rigors[idx] = this.rigor as i32;
+    this.los[idx] = lo;
+    this.his[idx] = hi;
+    this.observeds[idx] = observed;
+    this.residuals[idx] = 0.0;
+    this.tols[idx] = 0.0;
+    this.passeds[idx] = (1u8) if passed else (0u8);
+    this.count = idx + 1;
     return idx as ClaimId;
   }
 
-  export fn addIntervalClaim(self: ptr<ProofCertificate>, iv: Interval, observed: f64): ClaimId {
-    return self.addEnclosureClaim(iv.lo, iv.hi, observed);
+  export addIntervalClaim(iv: Interval, observed: f64): ClaimId {
+    return this.addEnclosureClaim(iv.lo, iv.hi, observed);
   }
 
-  export fn addResidualClaim(self: ptr<ProofCertificate>, residual: f64, tol: f64): ClaimId {
-    self.ensureCapacity();
-    let idx: i32 = self.count;
+  export addResidualClaim(residual: f64, tol: f64): ClaimId {
+    this.ensureCapacity();
+    let idx: i32 = this.count;
     let passed: bool = !ivIsNaN(residual) && !ivIsNaN(tol) && tol >= 0.0 && fabs(residual) <= tol;
     let st: CertStatus = CertStatus.Violated;
     if (passed) {
-      st = isRigorFormal(self.rigor) ? CertStatus.Proven : CertStatus.Unknown;
+      st = CertStatus.Proven if isRigorFormal(this.rigor) else CertStatus.Unknown;
     }
-    self.ids[idx] = idx;
-    self.kinds[idx] = ClaimKind.Residual as i32;
-    self.statuses[idx] = st as i32;
-    self.rigors[idx] = self.rigor as i32;
-    self.los[idx] = -tol;
-    self.his[idx] = tol;
-    self.observeds[idx] = residual;
-    self.residuals[idx] = residual;
-    self.tols[idx] = tol;
-    self.passeds[idx] = passed ? (1 as u8) : (0 as u8);
-    self.count = idx + 1;
+    this.ids[idx] = idx;
+    this.kinds[idx] = ClaimKind.Residual as i32;
+    this.statuses[idx] = st as i32;
+    this.rigors[idx] = this.rigor as i32;
+    this.los[idx] = -tol;
+    this.his[idx] = tol;
+    this.observeds[idx] = residual;
+    this.residuals[idx] = residual;
+    this.tols[idx] = tol;
+    this.passeds[idx] = (1u8) if passed else (0u8);
+    this.count = idx + 1;
     return idx as ClaimId;
   }
 
-  export fn getClaim(self: ptr<ProofCertificate>, idx: i32): CertClaim {
-    if (idx < 0 || idx >= self.count) {
+  export getClaim(idx: i32): CertClaim {
+    if (idx < 0 || idx >= this.count) {
       return CertClaim {
         id: -1 as ClaimId,
         kind: ClaimKind.Enclosure,
         status: CertStatus.Unknown,
-        rigor: self.rigor,
+        rigor: this.rigor,
         lo: 0.0,
         hi: 0.0,
         observed: 0.0,
@@ -312,119 +312,119 @@ export struct ProofCertificate {
       };
     }
     return CertClaim {
-      id: self.ids[idx] as ClaimId,
-      kind: self.kinds[idx] as ClaimKind,
-      status: self.statuses[idx] as CertStatus,
-      rigor: self.rigors[idx] as RigorLevel,
-      lo: self.los[idx],
-      hi: self.his[idx],
-      observed: self.observeds[idx],
-      residual: self.residuals[idx],
-      tol: self.tols[idx],
-      passed: self.passeds[idx] != (0 as u8),
+      id: this.ids[idx] as ClaimId,
+      kind: this.kinds[idx] as ClaimKind,
+      status: this.statuses[idx] as CertStatus,
+      rigor: this.rigors[idx] as RigorLevel,
+      lo: this.los[idx],
+      hi: this.his[idx],
+      observed: this.observeds[idx],
+      residual: this.residuals[idx],
+      tol: this.tols[idx],
+      passed: this.passeds[idx] != (0u8),
     };
   }
 
-  export fn verifyAll(self: ptr<ProofCertificate>): CertStatus {
-    if (self.count <= 0) {
-      self.status = CertStatus.Pending;
-      self.isCertifiedSafe = false;
-      return self.status;
+  export verifyAll(): CertStatus {
+    if (this.count <= 0) {
+      this.status = CertStatus.Pending;
+      this.isCertifiedSafe = false;
+      return this.status;
     }
-    let formal: bool = isRigorFormal(self.rigor);
+    let formal: bool = isRigorFormal(this.rigor);
     let anyViolated: bool = false;
     let anyUnknown: bool = !formal;
 
-    for (let i: i32 = 0; i < self.count; i += 1) {
-      let kind: ClaimKind = self.kinds[i] as ClaimKind;
+    for (let i: i32 = 0; i < this.count; i += 1) {
+      let kind: ClaimKind = this.kinds[i] as ClaimKind;
       let ok: bool = false;
-      match (kind) {
+      switch (kind) {
         Enclosure => {
-          let lo: f64 = self.los[i];
-          let hi: f64 = self.his[i];
-          let obs: f64 = self.observeds[i];
+          let lo: f64 = this.los[i];
+          let hi: f64 = this.his[i];
+          let obs: f64 = this.observeds[i];
           ok = !ivIsNaN(lo) && !ivIsNaN(hi) && !ivIsNaN(obs) && lo <= hi && obs >= lo && obs <= hi;
         },
         Residual => {
-          let r: f64 = self.residuals[i];
-          let t: f64 = self.tols[i];
+          let r: f64 = this.residuals[i];
+          let t: f64 = this.tols[i];
           ok = !ivIsNaN(r) && !ivIsNaN(t) && t >= 0.0 && fabs(r) <= t;
         },
         _ => {
-          ok = self.passeds[i] != (0 as u8);
+          ok = this.passeds[i] != (0u8);
         }
       }
-      self.passeds[i] = ok ? (1 as u8) : (0 as u8);
+      this.passeds[i] = (1u8) if ok else (0u8);
       if (!ok) {
-        self.statuses[i] = CertStatus.Violated as i32;
+        this.statuses[i] = CertStatus.Violated as i32;
         anyViolated = true;
-      } else if (!formal || !isRigorFormal(self.rigors[i] as RigorLevel)) {
-        self.statuses[i] = CertStatus.Unknown as i32;
+      } else if (!formal || !isRigorFormal(this.rigors[i] as RigorLevel)) {
+        this.statuses[i] = CertStatus.Unknown as i32;
         anyUnknown = true;
       } else {
-        self.statuses[i] = CertStatus.Proven as i32;
+        this.statuses[i] = CertStatus.Proven as i32;
       }
     }
 
     if (anyViolated) {
-      self.status = CertStatus.Violated;
-      self.isCertifiedSafe = false;
+      this.status = CertStatus.Violated;
+      this.isCertifiedSafe = false;
     } else if (anyUnknown) {
-      self.status = CertStatus.Unknown;
-      self.isCertifiedSafe = false;
+      this.status = CertStatus.Unknown;
+      this.isCertifiedSafe = false;
     } else {
-      self.status = CertStatus.Proven;
-      self.isCertifiedSafe = true;
+      this.status = CertStatus.Proven;
+      this.isCertifiedSafe = true;
     }
-    return self.status;
+    return this.status;
   }
 
-  export fn isSafe(self: ptr<ProofCertificate>): bool {
-    return self.isCertifiedSafe && isRigorFormal(self.rigor);
+  export isSafe(): bool {
+    return this.isCertifiedSafe && isRigorFormal(this.rigor);
   }
 
-  export fn claimCount(self: ptr<ProofCertificate>): i32 {
-    return self.count;
+  export claimCount(): i32 {
+    return this.count;
   }
 
-  export fn formatJson(self: ptr<ProofCertificate>, buf: ptr<StdBuf>): i32 {
+  export formatJson(buf: ptr<StdBuf>): i32 {
     let bPtr: usize = buf as usize;
     if (bPtr == 0) return 0;
     let startLen: i32 = stdBufLen(bPtr);
-    self.verifyAll();
+    this.verifyAll();
 
     stdBufStr(bPtr, "{\"status\":\"" as ptr<u8>);
-    stdBufStr(bPtr, certStatusStr(self.status));
+    stdBufStr(bPtr, certStatusStr(this.status));
     stdBufStr(bPtr, "\",\"rigor\":\"" as ptr<u8>);
-    stdBufStr(bPtr, rigorLevelStr(self.rigor));
+    stdBufStr(bPtr, rigorLevelStr(this.rigor));
     stdBufStr(bPtr, "\",\"isCertifiedSafe\":" as ptr<u8>);
-    stdBufStr(bPtr, (self.isCertifiedSafe ? "true" : "false") as ptr<u8>);
+    stdBufStr(bPtr, ("true" if this.isCertifiedSafe else "false") as ptr<u8>);
     stdBufStr(bPtr, ",\"claimCount\":" as ptr<u8>);
-    stdBufI32(bPtr, self.count);
+    stdBufI32(bPtr, this.count);
     stdBufStr(bPtr, ",\"claims\":[" as ptr<u8>);
 
-    for (let i: i32 = 0; i < self.count; i += 1) {
+    for (let i: i32 = 0; i < this.count; i += 1) {
       if (i > 0) stdBufByte(bPtr, 44); // ','
-      let kind: ClaimKind = self.kinds[i] as ClaimKind;
-      let st: CertStatus = self.statuses[i] as CertStatus;
+      let kind: ClaimKind = this.kinds[i] as ClaimKind;
+      let st: CertStatus = this.statuses[i] as CertStatus;
       stdBufStr(bPtr, "{\"id\":" as ptr<u8>);
-      stdBufI32(bPtr, self.ids[i]);
+      stdBufI32(bPtr, this.ids[i]);
       stdBufStr(bPtr, ",\"kind\":\"" as ptr<u8>);
       stdBufStr(bPtr, claimKindStr(kind));
       stdBufStr(bPtr, "\",\"status\":\"" as ptr<u8>);
       stdBufStr(bPtr, certStatusStr(st));
       stdBufStr(bPtr, "\",\"lo\":" as ptr<u8>);
-      bufPushF64Json(bPtr, self.los[i]);
+      bufPushF64Json(bPtr, this.los[i]);
       stdBufStr(bPtr, ",\"hi\":" as ptr<u8>);
-      bufPushF64Json(bPtr, self.his[i]);
+      bufPushF64Json(bPtr, this.his[i]);
       stdBufStr(bPtr, ",\"observed\":" as ptr<u8>);
-      bufPushF64Json(bPtr, self.observeds[i]);
+      bufPushF64Json(bPtr, this.observeds[i]);
       stdBufStr(bPtr, ",\"residual\":" as ptr<u8>);
-      bufPushF64Json(bPtr, self.residuals[i]);
+      bufPushF64Json(bPtr, this.residuals[i]);
       stdBufStr(bPtr, ",\"tol\":" as ptr<u8>);
-      bufPushF64Json(bPtr, self.tols[i]);
+      bufPushF64Json(bPtr, this.tols[i]);
       stdBufStr(bPtr, ",\"passed\":" as ptr<u8>);
-      stdBufStr(bPtr, (self.passeds[i] != (0 as u8) ? "true" : "false") as ptr<u8>);
+      stdBufStr(bPtr, ("true" if this.passeds[i] != (0u8) else "false") as ptr<u8>);
       stdBufByte(bPtr, 125); // '}'
     }
 
@@ -432,13 +432,13 @@ export struct ProofCertificate {
     return stdBufLen(bPtr) - startLen;
   }
 
-  export fn formatJsonWriter(self: ptr<ProofCertificate>, bw: ptr<BufWriter>): i32 {
+  export formatJsonWriter(bw: ptr<BufWriter>): i32 {
     let bwPtr: usize = bw as usize;
     if (bwPtr == 0) return 0;
     let written: i32 = 0;
     with (CertScratchScope { mark: stdArenaMark() }) {
       let tmp: ptr<StdBuf> = stdBufNew(256) as ptr<StdBuf>;
-      let n: i32 = self.formatJson(tmp);
+      let n: i32 = this.formatJson(tmp);
       written = bwWriteBytes(bwPtr, stdBufDataPtr(tmp as usize), n);
     }
     return written;

@@ -18,13 +18,13 @@ export struct Deque {
 }
 
 export function dequeNew(capPow2: i32): usize {
-  let req: i32 = capPow2 > 0 ? capPow2 : 256;
+  let req: i32 = capPow2 if capPow2 > 0 else 256;
   let cap: i32 = 2;
   while (cap < req) {
     cap = cap << 1;
   }
   let dPtr: usize = stdAlloc(sizeof(Deque));
-  let d: Deque = changetype<Deque>(dPtr);
+  let d: Deque = (dPtr as Deque);
   d.top = 0;
   d.bottom = 0;
   d.mask = cap - 1;
@@ -35,7 +35,7 @@ export function dequeNew(capPow2: i32): usize {
 
 export function dequeCapacity(dPtr: usize): i32 {
   if (dPtr == 0) return 0;
-  return changetype<Deque>(dPtr).cap;
+  return (dPtr as Deque).cap;
 }
 
 export function dequeSize(dPtr: usize): i32 {
@@ -43,12 +43,12 @@ export function dequeSize(dPtr: usize): i32 {
   let b: i32 = atomicLoad<i32>(dPtr + 4, ORDER_RELAXED);
   let t: i32 = atomicLoad<i32>(dPtr, ORDER_RELAXED);
   let s: i32 = b - t;
-  return s > 0 ? s : 0;
+  return s if s > 0 else 0;
 }
 
 export function dequePush(dPtr: usize, val: i32): bool {
   if (dPtr == 0) return false;
-  let d: Deque = changetype<Deque>(dPtr);
+  let d: Deque = (dPtr as Deque);
   let b: i32 = atomicLoad<i32>(dPtr + 4, ORDER_RELAXED);
   let t: i32 = atomicLoad<i32>(dPtr, ORDER_ACQUIRE);
   if (b - t >= d.cap) {
@@ -63,7 +63,7 @@ export function dequePush(dPtr: usize, val: i32): bool {
 
 export function dequePop(dPtr: usize, outPtr: usize): bool {
   if (dPtr == 0) return false;
-  let d: Deque = changetype<Deque>(dPtr);
+  let d: Deque = (dPtr as Deque);
   let b: i32 = atomicLoad<i32>(dPtr + 4, ORDER_RELAXED) - 1;
   atomicStore<i32>(dPtr + 4, b, ORDER_RELAXED);
   fence(ORDER_SEQCST);
@@ -91,7 +91,7 @@ export function dequePop(dPtr: usize, outPtr: usize): bool {
 
 export function dequeSteal(dPtr: usize, outPtr: usize): bool {
   if (dPtr == 0) return false;
-  let d: Deque = changetype<Deque>(dPtr);
+  let d: Deque = (dPtr as Deque);
   let t: i32 = atomicLoad<i32>(dPtr, ORDER_ACQUIRE);
   fence(ORDER_SEQCST);
   let b: i32 = atomicLoad<i32>(dPtr + 4, ORDER_ACQUIRE);

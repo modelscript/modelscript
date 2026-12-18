@@ -10,7 +10,7 @@ import {
   queryHashLo,
   queryMemoValPtr,
   queryNew,
-} from "../../std/incremental/query";
+} from "../../std/query/query";
 import { unitCompatible, unitLookup } from "../../std/units/units";
 import { CstArena, CstNode, cstNodePtr } from "../../dsl/linear-cst";
 import {
@@ -58,9 +58,9 @@ function kwIs(tp: usize, kwId: i32, lit: ptr<u8>, len: i32): bool {
 }
 
 // Memoized Salsa query: resolve symbol name within scope
-export fn sysmlQueryResolve(tp: usize, scopeId: i32, nameId: i32): i32 {
+export function sysmlQueryResolve(tp: usize, scopeId: i32, nameId: i32): i32 {
   if (tp == 0 || nameId < 0) return -1;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let key: i32 = ((scopeId * 1315423911) ^ nameId) & 0x7FFFFFFF;
   let hit: i32 = queryCheckMemo(tbl.qdbPtr, Q_SYSML_RESOLVE, key);
   if (hit >= 0) {
@@ -75,10 +75,10 @@ export fn sysmlQueryResolve(tp: usize, scopeId: i32, nameId: i32): i32 {
 }
 
 // Memoized Salsa query: check specialization/subclassification subtype relation
-export fn sysmlQueryIsSubtype(tp: usize, childSymId: i32, parentSymId: i32): bool {
+export function sysmlQueryIsSubtype(tp: usize, childSymId: i32, parentSymId: i32): bool {
   if (tp == 0 || childSymId < 0 || parentSymId < 0) return false;
   if (childSymId == parentSymId) return true;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let key: i32 = ((childSymId * 2654435761) ^ parentSymId) & 0x7FFFFFFF;
   let hit: i32 = queryCheckMemo(tbl.qdbPtr, Q_SYSML_SUBTYPE, key);
   if (hit >= 0) {
@@ -87,7 +87,7 @@ export fn sysmlQueryIsSubtype(tp: usize, childSymId: i32, parentSymId: i32): boo
   let memoIdx: i32 = queryBeginCompute(tbl.qdbPtr, Q_SYSML_SUBTYPE, key);
   let ok: bool = sysmlIsSubtype(tp, childSymId, parentSymId);
   let outBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
-  outBox[0] = ok ? 1 : 0;
+  outBox[0] = 1 if ok else 0;
   queryEndCompute(tbl.qdbPtr, memoIdx, outBox as usize, 4);
   return ok;
 }
@@ -104,7 +104,7 @@ function matchIsqName(tpPtr: usize, tpLen: i32, shortLit: ptr<u8>, shortLen: i32
 @unsafe
 function declaredUnitSpecDepth(tp: usize, symId: i32, depth: i32): usize {
   if (tp == 0 || symId < 0 || depth > 4) return 0;
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, symId));
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp, symId)) as SysmlSymEntry);
   if (se.typeNameId >= 0) {
     let tpPtr: usize = sysmlStrPtr(tp, se.typeNameId);
     let tpLen: i32 = sysmlStrLen(tp, se.typeNameId);
@@ -182,16 +182,16 @@ function declaredUnitSpecDepth(tp: usize, symId: i32, depth: i32): usize {
 }
 
 // Resolve ISQ/SI UnitSpec pointer from symbol's declared type or specialization chain
-export fn sysmlDeclaredUnitSpec(tp: usize, symId: i32): usize {
+export function sysmlDeclaredUnitSpec(tp: usize, symId: i32): usize {
   return declaredUnitSpecDepth(tp, symId, 0);
 }
 
 // Return canonical OMG SysML v2 / KerML implied supertype name for an element keyword
 @unsafe
-export fn sysmlImpliedSupertypeName(tp: usize, symId: i32, outLenBox: ptr<i32>): usize {
+export function sysmlImpliedSupertypeName(tp: usize, symId: i32, outLenBox: ptr<i32>): usize {
   if ((outLenBox as usize) != 0) outLenBox[0] = 0;
   if (tp == 0 || symId < 0) return 0;
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, symId));
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp, symId)) as SysmlSymEntry);
   if (kwIs(tp, se.elemKwId, "part" as ptr<u8>, 4)) {
     if ((outLenBox as usize) != 0) outLenBox[0] = 11;
     return ("Parts::Part" as ptr<u8>) as usize;
@@ -252,7 +252,7 @@ export fn sysmlImpliedSupertypeName(tp: usize, symId: i32, outLenBox: ptr<i32>):
 }
 
 @unsafe
-export fn sysmlQueryImpliedSupertype(tp: usize, symId: i32): i32 {
+export function sysmlQueryImpliedSupertype(tp: usize, symId: i32): i32 {
   let lenBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
   let np: usize = sysmlImpliedSupertypeName(tp, symId, lenBox);
   if (np == 0 || lenBox[0] <= 0) return -1;
@@ -266,7 +266,7 @@ function resolveMemberDepth(tp: usize, ownerSymId: i32, memberNameId: i32, depth
   let direct: i32 = sysmlLookupChild(tp, ownerSymId, memberNameId);
   if (direct >= 0) return direct;
 
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, ownerSymId));
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp, ownerSymId)) as SysmlSymEntry);
   if (se.typeNameId >= 0) {
     let typeSym: i32 = sysmlQueryResolve(tp, se.parentId, se.typeNameId);
     if (typeSym >= 0 && typeSym != ownerSymId) {
@@ -281,9 +281,9 @@ function resolveMemberDepth(tp: usize, ownerSymId: i32, memberNameId: i32, depth
       if (sm >= 0) return sm;
     }
   }
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
     if (r.ownerSymId != ownerSymId || r.tgtNameId < 0) continue;
     if (r.kind == REL_SPECIALIZES || r.kind == REL_REDEFINES) {
       let tSym: i32 = sysmlQueryResolve(tp, se.parentId, r.tgtNameId);
@@ -297,13 +297,13 @@ function resolveMemberDepth(tp: usize, ownerSymId: i32, memberNameId: i32, depth
 }
 
 // Resolve direct, typed-by, or inherited member symbol on `ownerSymId`
-export fn sysmlResolveMember(tp: usize, ownerSymId: i32, memberNameId: i32): i32 {
+export function sysmlResolveMember(tp: usize, ownerSymId: i32, memberNameId: i32): i32 {
   return resolveMemberDepth(tp, ownerSymId, memberNameId, 0);
 }
 
 // Resolve dotted feature chain `a.b.c` from `scopeId`
 @unsafe
-export fn sysmlResolveFeatureChain(tp: usize, scopeId: i32, chainPtr: usize, chainLen: i32): i32 {
+export function sysmlResolveFeatureChain(tp: usize, scopeId: i32, chainPtr: usize, chainLen: i32): i32 {
   if (tp == 0 || chainPtr == 0 || chainLen <= 0) return -1;
   let segStart: i32 = 0;
   let curSym: i32 = -1;
@@ -337,13 +337,13 @@ function collectMembersRec(
   depth: i32
 ): void {
   if (tp == 0 || ownerSymId < 0 || depth > 5 || cntPtr[0] >= maxOut) return;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   for (let i: i32 = 0; i < tbl.symCount && cntPtr[0] < maxOut; i += 1) {
-    let e: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let e: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (e.parentId != ownerSymId || e.nameId < 0) continue;
     let dup: bool = false;
     for (let k: i32 = 0; k < cntPtr[0]; k += 1) {
-      let existing: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, outSymsPtr[k]));
+      let existing: SysmlSymEntry = ((sysmlSymPtr(tp, outSymsPtr[k])) as SysmlSymEntry);
       if (existing.nameId == e.nameId) {
         dup = true;
         break;
@@ -354,7 +354,7 @@ function collectMembersRec(
       cntPtr[0] = cntPtr[0] + 1;
     }
   }
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, ownerSymId));
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp, ownerSymId)) as SysmlSymEntry);
   if (se.typeNameId >= 0) {
     let tSym: i32 = sysmlQueryResolve(tp, se.parentId, se.typeNameId);
     if (tSym >= 0 && tSym != ownerSymId) collectMembersRec(tp, tSym, outSymsPtr, cntPtr, maxOut, depth + 1);
@@ -366,7 +366,7 @@ function collectMembersRec(
 }
 
 @unsafe
-export fn sysmlCollectMembers(tp: usize, ownerSymId: i32, outSymsPtr: ptr<i32>, maxOut: i32): i32 {
+export function sysmlCollectMembers(tp: usize, ownerSymId: i32, outSymsPtr: ptr<i32>, maxOut: i32): i32 {
   if (tp == 0 || ownerSymId < 0 || (outSymsPtr as usize) == 0 || maxOut <= 0) return 0;
   let cntBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
   cntBox[0] = 0;
@@ -375,12 +375,12 @@ export fn sysmlCollectMembers(tp: usize, ownerSymId: i32, outSymsPtr: ptr<i32>, 
 }
 
 // Infer ISQ/SI UnitSpec pointer for a symbol (declared type first, falling back to value expr `[unit]`)
-export fn sysmlInferUnitSpec(tp: usize, symId: i32): usize {
+export function sysmlInferUnitSpec(tp: usize, symId: i32): usize {
   if (tp == 0 || symId < 0) return 0;
   let decl: usize = sysmlDeclaredUnitSpec(tp, symId);
   if (decl != 0) return decl;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, symId));
+  let tbl: SysmlTable = (tp as SysmlTable);
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp, symId)) as SysmlSymEntry);
   if (se.valCstId >= 0) {
     let ea: usize = sysmlExprArenaNew(32);
     let eid: i32 = sysmlLowerCstExpr(ea, sysmlSymArena(tp, symId), se.valCstId);
@@ -391,10 +391,10 @@ export fn sysmlInferUnitSpec(tp: usize, symId: i32): usize {
 }
 
 // Check whether two connected port symbols are plug-compatible (matching port defs or conjugate)
-export fn sysmlPortsCompatible(tp: usize, portSymA: i32, portSymB: i32): bool {
+export function sysmlPortsCompatible(tp: usize, portSymA: i32, portSymB: i32): bool {
   if (tp == 0 || portSymA < 0 || portSymB < 0) return true;
-  let a: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, portSymA));
-  let b: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, portSymB));
+  let a: SysmlSymEntry = ((sysmlSymPtr(tp, portSymA)) as SysmlSymEntry);
+  let b: SysmlSymEntry = ((sysmlSymPtr(tp, portSymB)) as SysmlSymEntry);
   if (a.typeNameId < 0 || b.typeNameId < 0) return true;
   let defA: i32 = sysmlQueryResolve(tp, a.parentId, a.typeNameId);
   let defB: i32 = sysmlQueryResolve(tp, b.parentId, b.typeNameId);
@@ -403,9 +403,9 @@ export fn sysmlPortsCompatible(tp: usize, portSymA: i32, portSymB: i32): bool {
 }
 
 // Compute aggregate model summary statistics
-export fn sysmlComputeSummary(tp: usize): usize {
+export function sysmlComputeSummary(tp: usize): usize {
   let sp: usize = stdAlloc(sizeof(SysmlPkgSummary));
-  let s: SysmlPkgSummary = changetype<SysmlPkgSummary>(sp);
+  let s: SysmlPkgSummary = (sp as SysmlPkgSummary);
   s.pkgCount = 0;
   s.defCount = 0;
   s.usageCount = 0;
@@ -416,9 +416,9 @@ export fn sysmlComputeSummary(tp: usize): usize {
   s.actionCount = 0;
   if (tp == 0) return sp;
 
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let e: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let e: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (e.kind == SYM_PACKAGE) s.pkgCount += 1;
     else if (e.kind == SYM_DEF) s.defCount += 1;
     else if (e.kind == SYM_USAGE) s.usageCount += 1;

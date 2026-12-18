@@ -12,10 +12,10 @@ import {
   GlrTable,
 } from "../dsl/glr-runtime";
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let tblPtr: usize = alloc(sizeof(GlrTable));
-  let t: GlrTable = changetype<GlrTable>(tblPtr);
+  let t: GlrTable = (tblPtr as GlrTable);
   t.numStates = 5;
   t.numTerms = 3;
   t.numNonTerms = 1;

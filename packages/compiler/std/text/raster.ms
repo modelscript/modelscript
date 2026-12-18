@@ -15,11 +15,11 @@ export const PATH_CUBIC: i32 = 4;
 
 // Scale font-unit coordinate to 24.8 fixed-point pixels.
 function scaleX24_8(x: i32, pxSize: i32, upem: i32): i32 {
-  return ((x as i64 * (pxSize as i64) * (256 as i64)) / (upem as i64)) as i32;
+  return ((x as i64 * (pxSize as i64) * (256i64)) / (upem as i64)) as i32;
 }
 
 function scaleY24_8(y: i32, ascent: i32, pxSize: i32, upem: i32): i32 {
-  let yFromTop: i64 = ((ascent - y) as i64) * (pxSize as i64) * (256 as i64);
+  let yFromTop: i64 = ((ascent - y) as i64) * (pxSize as i64) * (256i64);
   return (yFromTop / (upem as i64)) as i32;
 }
 
@@ -39,8 +39,8 @@ export function ttfEmitPathToBuf(
   scratchBuf: usize
 ): i32 {
   if (fontPtr == 0 || outSegs == 0 || maxSegs <= 0 || scratchBuf == 0) return -1;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
-  let upem: i32 = f.unitsPerEm > 0 ? f.unitsPerEm : 1000;
+  let f: TtfFont = (fontPtr as TtfFont);
+  let upem: i32 = f.unitsPerEm if f.unitsPerEm > 0 else 1000;
   let pts: usize = scratchBuf;           // up to 256 pts * 12 = 3072 bytes
   let endPts: usize = scratchBuf + 3072; // up to 64 contours * 4 = 256 bytes
   let numC: usize = scratchBuf + 3328;
@@ -232,7 +232,7 @@ function scaleXMat24_8(x: i32, y: i32, mXX: i32, mXY: i32, mDX: i32, pxSize: i32
 
 function scaleYMat24_8(x: i32, y: i32, mYX: i32, mYY: i32, mDY: i32, ascent: i32, pxSize: i32, upem: i32): i32 {
   let fy: i64 = ((mYX as i64) * (x as i64) + (mYY as i64) * (y as i64) + (mDY as i64)) >> 8;
-  let yFromTop: i64 = (((ascent as i64) * (256 as i64)) - fy) * (pxSize as i64);
+  let yFromTop: i64 = (((ascent as i64) * (256i64)) - fy) * (pxSize as i64);
   return (yFromTop / (upem as i64)) as i32;
 }
 
@@ -265,10 +265,10 @@ export function ttfRasterizeGlyphTransformed(
   boxGlyphId: i32
 ): i32 {
   if (fontPtr == 0 || outAlpha == 0 || outW <= 0 || outH <= 0 || scratchBuf == 0) return -1;
-  for (let i: i32 = 0; i < outW * outH; i++) store<u8>(outAlpha + (i as usize), 0 as u8);
+  for (let i: i32 = 0; i < outW * outH; i++) store<u8>(outAlpha + (i as usize), 0u8);
 
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
-  let upem: i32 = f.unitsPerEm > 0 ? f.unitsPerEm : 1000;
+  let f: TtfFont = (fontPtr as TtfFont);
+  let upem: i32 = f.unitsPerEm if f.unitsPerEm > 0 else 1000;
 
   let pts: usize = scratchBuf;              // 3072 bytes (256 pts)
   let endPts: usize = scratchBuf + 3072;    // 256 bytes (64 contours)
@@ -282,7 +282,7 @@ export function ttfRasterizeGlyphTransformed(
   let box4: usize = scratchBuf + 3344;
   let xOff24_8: i32 = 0;
   let yOff24_8: i32 = 0;
-  let boxGid: i32 = boxGlyphId >= 0 ? boxGlyphId : glyphId;
+  let boxGid: i32 = boxGlyphId if boxGlyphId >= 0 else glyphId;
   let boxRc: i32 = ttfGetGlyphBox(fontPtr, boxGid, box4);
   if (boxRc != 0 && boxGid != glyphId) {
     boxRc = ttfGetGlyphBox(fontPtr, glyphId, box4);
@@ -379,7 +379,7 @@ export function ttfRasterizeGlyphTransformed(
   if (nEdges <= 0) return 0;
 
   // Fast O(H * nEdges + W * H) coverage-delta scanline AA sweep (4 vertical sub-scanlines)
-  let rowW: i32 = outW < 512 ? outW : 512;
+  let rowW: i32 = outW if outW < 512 else 512;
   for (let py: i32 = 0; py < outH; py++) {
     for (let px: i32 = 0; px < rowW; px++) store<i32>(rowAccum + ((px * 4) as usize), 0);
 
@@ -421,7 +421,7 @@ export function ttfRasterizeGlyphTransformed(
       let acc: i32 = 0;
       for (let px: i32 = 0; px < rowW; px++) {
         acc += load<i32>(covDelta + ((px * 4) as usize));
-        let cov: i32 = acc < 0 ? -acc : acc;
+        let cov: i32 = -acc if acc < 0 else acc;
         if (cov > 64) cov = 64;
         store<i32>(rowAccum + ((px * 4) as usize), load<i32>(rowAccum + ((px * 4) as usize)) + cov);
       }
@@ -429,7 +429,7 @@ export function ttfRasterizeGlyphTransformed(
 
     for (let px: i32 = 0; px < rowW; px++) {
       let sum: i32 = load<i32>(rowAccum + ((px * 4) as usize)); // 0..256
-      let alpha: i32 = sum >= 255 ? 255 : sum;
+      let alpha: i32 = 255 if sum >= 255 else sum;
       store<u8>(outAlpha + ((py * outW + px) as usize), alpha as u8);
     }
   }
@@ -437,9 +437,9 @@ export function ttfRasterizeGlyphTransformed(
 }
 
 function isqrt64(n: i64): i64 {
-  if (n <= (0 as i64)) return 0 as i64;
+  if (n <= (0i64)) return 0i64;
   let x: i64 = n;
-  let y: i64 = (x + (1 as i64)) >> 1;
+  let y: i64 = (x + (1i64)) >> 1;
   while (y < x) {
     x = y;
     y = (x + n / x) >> 1;
@@ -462,8 +462,8 @@ export function ttfGenerateSdf(
 ): i32 {
   if (fontPtr == 0 || outSdf == 0 || outW <= 0 || outH <= 0 || spreadPx <= 0 || scratchBuf == 0) return -1;
   // Reuse ttfRasterizeGlyph contour/edge extraction by calling it into a dummy? Better: extract edges directly!
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
-  let upem: i32 = f.unitsPerEm > 0 ? f.unitsPerEm : 1000;
+  let f: TtfFont = (fontPtr as TtfFont);
+  let upem: i32 = f.unitsPerEm if f.unitsPerEm > 0 else 1000;
   let pts: usize = scratchBuf;
   let endPts: usize = scratchBuf + 3072;
   let numC: usize = scratchBuf + 3328;
@@ -480,7 +480,7 @@ export function ttfGenerateSdf(
   }
   let nPts: i32 = ttfReadContours(fontPtr, glyphId, pts, 256, endPts, 64, numC);
   if (nPts <= 0) {
-    for (let i: i32 = 0; i < outW * outH; i++) store<u8>(outSdf + (i as usize), 0 as u8);
+    for (let i: i32 = 0; i < outW * outH; i++) store<u8>(outSdf + (i as usize), 0u8);
     return 0;
   }
   let nContours: i32 = load<i32>(numC);
@@ -531,7 +531,7 @@ export function ttfGenerateSdf(
     for (let px: i32 = 0; px < outW; px++) {
       let sx: i64 = ((px << 8) + 128) as i64;
       let wind: i32 = 0;
-      let minD2: i64 = (spread24_8 * spread24_8) + (1000000 as i64);
+      let minD2: i64 = (spread24_8 * spread24_8) + (1000000i64);
 
       for (let ei: i32 = 0; ei < nEdges; ei++) {
         let e: usize = edges + ((ei * 16) as usize);
@@ -541,11 +541,11 @@ export function ttfGenerateSdf(
         let y1: i64 = load<i32>(e + 12) as i64;
 
         // Winding test
-        let topY: i64 = y0 < y1 ? y0 : y1;
-        let botY: i64 = y0 < y1 ? y1 : y0;
-        let topX: i64 = y0 < y1 ? x0 : x1;
-        let botX: i64 = y0 < y1 ? x1 : x0;
-        let dir: i32 = y0 < y1 ? 1 : -1;
+        let topY: i64 = y0 if y0 < y1 else y1;
+        let botY: i64 = y1 if y0 < y1 else y0;
+        let topX: i64 = x0 if y0 < y1 else x1;
+        let botX: i64 = x1 if y0 < y1 else x0;
+        let dir: i32 = 1 if y0 < y1 else -1;
         if (sy >= topY && sy < botY) {
           let ix: i64 = topX + ((botX - topX) * (sy - topY)) / (botY - topY);
           if (ix <= sx) wind += dir;
@@ -556,9 +556,9 @@ export function ttfGenerateSdf(
         let dy: i64 = y1 - y0;
         let len2: i64 = dx * dx + dy * dy;
         let d2: i64 = 0;
-        if (len2 > (0 as i64)) {
+        if (len2 > (0i64)) {
           let tNum: i64 = (sx - x0) * dx + (sy - y0) * dy;
-          if (tNum <= (0 as i64)) {
+          if (tNum <= (0i64)) {
             d2 = (sx - x0) * (sx - x0) + (sy - y0) * (sy - y0);
           } else if (tNum >= len2) {
             d2 = (sx - x1) * (sx - x1) + (sy - y1) * (sy - y1);
@@ -573,8 +573,8 @@ export function ttfGenerateSdf(
 
       let dist: i64 = isqrt64(minD2);
       if (dist > spread24_8) dist = spread24_8;
-      let signedDist: i64 = wind != 0 ? dist : -dist;
-      let val: i32 = (128 as i32) + (((signedDist * (127 as i64)) / spread24_8) as i32);
+      let signedDist: i64 = dist if wind != 0 else -dist;
+      let val: i32 = (128i32) + (((signedDist * (127i64)) / spread24_8) as i32);
       if (val < 0) val = 0;
       if (val > 255) val = 255;
       store<u8>(outSdf + ((py * outW + px) as usize), val as u8);
@@ -629,9 +629,9 @@ export function ttfBlitLcd32(
     for (let x: i32 = 0; x < w; x++) {
       let px: i32 = dstX + x;
       if (px < 0 || px >= fbW) continue;
-      let aL: i32 = x > 0 ? (load<u8>(alphaBuf + ((y * w + x - 1) as usize)) as i32) : 0;
+      let aL: i32 = (load<u8>(alphaBuf + ((y * w + x - 1) as usize)) as i32) if x > 0 else 0;
       let aC: i32 = load<u8>(alphaBuf + ((y * w + x) as usize)) as i32;
-      let aR: i32 = x + 1 < w ? (load<u8>(alphaBuf + ((y * w + x + 1) as usize)) as i32) : 0;
+      let aR: i32 = (load<u8>(alphaBuf + ((y * w + x + 1) as usize)) as i32) if x + 1 < w else 0;
       if (aL == 0 && aC == 0 && aR == 0) continue;
       let cR: i32 = (aL + aC * 2) / 3;
       let cG: i32 = aC;
@@ -669,26 +669,26 @@ export function ttfDrawColorGlyph32(
   let rScr: usize = scratch40k + 6400;       // 34560 bytes
   let v1Cnt: i32 = ttfGetColrV1LayersEx(fontPtr, glyphId, layers, 16);
   if (v1Cnt > 0) {
-    let f: TtfFont = changetype<TtfFont>(fontPtr);
-    let upem: i32 = f.unitsPerEm > 0 ? f.unitsPerEm : 1000;
+    let f: TtfFont = (fontPtr as TtfFont);
+    let upem: i32 = f.unitsPerEm if f.unitsPerEm > 0 else 1000;
     for (let i: i32 = 0; i < v1Cnt; i++) {
       let rp: usize = layers + ((i * 136) as usize);
       let lGid: i32 = load<i32>(rp + 0);
       let fmt: i32 = load<i32>(rp + 4);
       let x0: i32 = (load<i32>(rp + 8) * pxSize) / upem;
       let y0: i32 = cellH - ((load<i32>(rp + 12) * pxSize) / upem);
-      let x1: i32 = (fmt == 8) ? load<i32>(rp + 16) : ((load<i32>(rp + 16) * pxSize) / upem);
-      let y1: i32 = (fmt == 8) ? load<i32>(rp + 20) : (cellH - ((load<i32>(rp + 20) * pxSize) / upem));
+      let x1: i32 = load<i32>(rp + 16) if (fmt == 8) else ((load<i32>(rp + 16) * pxSize) / upem);
+      let y1: i32 = load<i32>(rp + 20) if (fmt == 8) else (cellH - ((load<i32>(rp + 20) * pxSize) / upem));
       let r0: i32 = (load<i32>(rp + 24) * pxSize) / upem;
       let r1: i32 = (load<i32>(rp + 28) * pxSize) / upem;
       let compMode: i32 = load<i32>(rp + 32);
-      let extend: i32 = load<i32>(rp + 36);
+      let extendMode: i32 = load<i32>(rp + 36);
       let numStops: i32 = load<i32>(rp + 40);
       let mXX: i32 = load<i32>(rp + 44); let mYX: i32 = load<i32>(rp + 48);
       let mXY: i32 = load<i32>(rp + 52); let mYY: i32 = load<i32>(rp + 56);
       let mDX: i32 = load<i32>(rp + 60); let mDY: i32 = load<i32>(rp + 64);
       ttfRasterizeGlyphTransformed(fontPtr, lGid, pxSize, alpha, cellW, cellH, rScr, mXX, mYX, mXY, mYY, mDX, mDY, glyphId);
-      colrV1DrawLayerEx32(fbBase, pitchBytes, fbW, fbH, dstX, dstY, alpha, cellW, cellH, fmt, x0, y0, x1, y1, r0, r1, rp + 68, numStops, extend, compMode);
+      colrV1DrawLayerEx32(fbBase, pitchBytes, fbW, fbH, dstX, dstY, alpha, cellW, cellH, fmt, x0, y0, x1, y1, r0, r1, rp + 68, numStops, extendMode, compMode);
     }
     return v1Cnt;
   }
@@ -814,10 +814,10 @@ export function ttfDrawRichText32(
 
     ttfDrawEmojiOrColorGlyph32(chosenFont, gid, pxSize, fbBase, pitchBytes, fbW, fbH, penX, penY, cellW, cellH, fgRgb, scratch80k);
     let hmtxPtr: usize = scratch80k + 44;
-    ttfGetHMetrics(chosenFont, gid, hmtxPtr, 0 as usize);
+    ttfGetHMetrics(chosenFont, gid, hmtxPtr, 0usize);
     let advUnits: i32 = load<i32>(hmtxPtr);
-    let cf: TtfFont = changetype<TtfFont>(chosenFont);
-    let upem: i32 = cf.unitsPerEm > 0 ? cf.unitsPerEm : 1000;
+    let cf: TtfFont = (chosenFont as TtfFont);
+    let upem: i32 = cf.unitsPerEm if cf.unitsPerEm > 0 else 1000;
     let advPx: i32 = (advUnits * pxSize) / upem;
     if (advUnits > 0 && advPx <= 0) advPx = 1;
     penX += advPx;
@@ -889,8 +889,8 @@ export function ttfDrawVerticalText32(
     ttfGetVMetrics(chosenFont, gid, vmtxPtr, vmtxPtr + 4);
     let vAdvUnits: i32 = load<i32>(vmtxPtr);
     let tsbUnits: i32 = load<i32>(vmtxPtr + 4);
-    let cf: TtfFont = changetype<TtfFont>(chosenFont);
-    let upem: i32 = cf.unitsPerEm > 0 ? cf.unitsPerEm : 1000;
+    let cf: TtfFont = (chosenFont as TtfFont);
+    let upem: i32 = cf.unitsPerEm if cf.unitsPerEm > 0 else 1000;
     let tsbPx: i32 = (tsbUnits * pxSize) / upem;
     ttfDrawEmojiOrColorGlyph32(chosenFont, gid, pxSize, fbBase, pitchBytes, fbW, fbH, penX, penY + tsbPx, cellW, cellH, fgRgb, scratch80k);
     let vAdvPx: i32 = (vAdvUnits * pxSize) / upem;
@@ -1093,12 +1093,12 @@ export function blitSweepGradient32(
       let a: i32 = load<u8>(alphaBuf + ((y * w + x) as usize)) as i32;
       if (a == 0) continue;
       let dx: i32 = x - cx;
-      let ax: i32 = dx < 0 ? -dx : dx;
-      let ay: i32 = dy < 0 ? -dy : dy;
+      let ax: i32 = -dx if dx < 0 else dx;
+      let ay: i32 = -dy if dy < 0 else dy;
       // Integer octant angle in [0..256)
       let ang: i32 = 0;
       if (ax > 0 || ay > 0) {
-        let q: i32 = (ax >= ay) ? ((ay * 32) / ax) : (64 - (ax * 32) / ay);
+        let q: i32 = ((ay * 32) / ax) if (ax >= ay) else (64 - (ax * 32) / ay);
         if (dx >= 0 && dy >= 0) ang = q;
         else if (dx < 0 && dy >= 0) ang = 128 - q;
         else if (dx < 0 && dy < 0) ang = 128 + q;
@@ -1156,9 +1156,9 @@ export function blitComposite32(
         bG = 255 - (((255 - sG) * (255 - dG)) / 255);
         bB = 255 - (((255 - sB) * (255 - dB)) / 255);
       } else if (mode == 4) {
-        bR = sR < dR ? sR : dR; bG = sG < dG ? sG : dG; bB = sB < dB ? sB : dB;
+        bR = sR if sR < dR else dR; bG = sG if sG < dG else dG; bB = sB if sB < dB else dB;
       } else if (mode == 5) {
-        bR = sR > dR ? sR : dR; bG = sG > dG ? sG : dG; bB = sB > dB ? sB : dB;
+        bR = sR if sR > dR else dR; bG = sG if sG > dG else dG; bB = sB if sB > dB else dB;
       }
       if (mode == 1) {
         let r: i32 = (bR * sA) / 255;
@@ -1176,24 +1176,24 @@ export function blitComposite32(
   }
 }
 
-function colrV1ApplyExtend(t14: i32, extend: i32): i32 {
-  if (extend == 1) {
+function colrV1ApplyExtend(t14: i32, extendMode: i32): i32 {
+  if (extendMode == 1) {
     let r: i32 = t14 & 16383;
-    return (t14 < 0 && r > 0) ? (16384 - r) : r;
+    return (16384 - r) if (t14 < 0 && r > 0) else r;
   }
-  if (extend == 2) {
+  if (extendMode == 2) {
     let q: i32 = t14 >> 14;
     let r: i32 = t14 & 16383;
-    return (q & 1) != 0 ? (16384 - r) : r;
+    return (16384 - r) if (q & 1) != 0 else r;
   }
   if (t14 < 0) return 0;
   if (t14 > 16384) return 16384;
   return t14;
 }
 
-function colrV1SampleStops(stopsPtr: usize, numStops: i32, t14: i32, extend: i32): i32 {
+function colrV1SampleStops(stopsPtr: usize, numStops: i32, t14: i32, extendMode: i32): i32 {
   if (numStops <= 0) return 0xFF000000 as i32;
-  let u: i32 = colrV1ApplyExtend(t14, extend);
+  let u: i32 = colrV1ApplyExtend(t14, extendMode);
   if (numStops == 1 || u <= load<i32>(stopsPtr)) return load<i32>(stopsPtr + 32);
   let lastPos: i32 = load<i32>(stopsPtr + (((numStops - 1) * 4) as usize));
   if (u >= lastPos) return load<i32>(stopsPtr + ((32 + (numStops - 1) * 4) as usize));
@@ -1238,17 +1238,17 @@ function colrV1BlendPixel(dstPtr: usize, fgR: i32, fgG: i32, fgB: i32, fgA: i32,
     bG = 255 - (((255 - fgG) * (255 - dG)) / 255);
     bB = 255 - (((255 - fgB) * (255 - dB)) / 255);
   } else if (compMode == 15) { // DARKEN
-    bR = fgR < dR ? fgR : dR; bG = fgG < dG ? fgG : dG; bB = fgB < dB ? fgB : dB;
+    bR = fgR if fgR < dR else dR; bG = fgG if fgG < dG else dG; bB = fgB if fgB < dB else dB;
   } else if (compMode == 16) { // LIGHTEN
-    bR = fgR > dR ? fgR : dR; bG = fgG > dG ? fgG : dG; bB = fgB > dB ? fgB : dB;
+    bR = fgR if fgR > dR else dR; bG = fgG if fgG > dG else dG; bB = fgB if fgB > dB else dB;
   } else if (compMode == 14) { // OVERLAY
-    bR = dR < 128 ? ((2 * fgR * dR) / 255) : (255 - ((2 * (255 - fgR) * (255 - dR)) / 255));
-    bG = dG < 128 ? ((2 * fgG * dG) / 255) : (255 - ((2 * (255 - fgG) * (255 - dG)) / 255));
-    bB = dB < 128 ? ((2 * fgB * dB) / 255) : (255 - ((2 * (255 - fgB) * (255 - dB)) / 255));
+    bR = ((2 * fgR * dR) / 255) if dR < 128 else (255 - ((2 * (255 - fgR) * (255 - dR)) / 255));
+    bG = ((2 * fgG * dG) / 255) if dG < 128 else (255 - ((2 * (255 - fgG) * (255 - dG)) / 255));
+    bB = ((2 * fgB * dB) / 255) if dB < 128 else (255 - ((2 * (255 - fgB) * (255 - dB)) / 255));
   } else if (compMode == 21) { // DIFFERENCE
-    bR = fgR >= dR ? (fgR - dR) : (dR - fgR);
-    bG = fgG >= dG ? (fgG - dG) : (dG - fgG);
-    bB = fgB >= dB ? (fgB - dB) : (dB - fgB);
+    bR = (fgR - dR) if fgR >= dR else (dR - fgR);
+    bG = (fgG - dG) if fgG >= dG else (dG - fgG);
+    bB = (fgB - dB) if fgB >= dB else (dB - fgB);
   } else if (compMode == 22) { // EXCLUSION
     bR = fgR + dR - ((2 * fgR * dR) / 255);
     bG = fgG + dG - ((2 * fgG * dG) / 255);
@@ -1257,7 +1257,7 @@ function colrV1BlendPixel(dstPtr: usize, fgR: i32, fgG: i32, fgB: i32, fgA: i32,
     let rP: i32 = dR + ((fgR * fgA) / 255);
     let gP: i32 = dG + ((fgG * fgA) / 255);
     let bP: i32 = dB + ((fgB * fgA) / 255);
-    store<i32>(dstPtr, ((rP > 255 ? 255 : rP) << 16) | ((gP > 255 ? 255 : gP) << 8) | (bP > 255 ? 255 : bP));
+    store<i32>(dstPtr, ((255 if rP > 255 else rP) << 16) | ((255 if gP > 255 else gP) << 8) | (255 if bP > 255 else bP));
     return;
   }
   if (compMode == 5) { // SRC_IN
@@ -1295,7 +1295,7 @@ export function colrV1DrawLayerEx32(
   r1: i32,
   stopsPtr: usize,
   numStops: i32,
-  extend: i32,
+  extendMode: i32,
   compMode: i32
 ): void {
   if (fbBase == 0 || alphaBuf == 0 || stopsPtr == 0 || numStops <= 0) return;
@@ -1319,22 +1319,22 @@ export function colrV1DrawLayerEx32(
       let argb: i32 = 0;
       if (paintFmt == 4) {
         let proj: i32 = (x - x0) * dx + (y - y0) * dy;
-        let t14: i32 = (((proj as i64) * (16384 as i64)) / (lenSq as i64)) as i32;
-        argb = colrV1SampleStops(stopsPtr, numStops, t14, extend);
+        let t14: i32 = (((proj as i64) * (16384i64)) / (lenSq as i64)) as i32;
+        argb = colrV1SampleStops(stopsPtr, numStops, t14, extendMode);
       } else if (paintFmt == 6) {
         let rdx: i32 = x - x0;
         let rdy: i32 = y - y0;
         let dist: i32 = rasterISqrt(rdx * rdx + rdy * rdy);
-        let t14: i32 = (((dist - r0) as i64 * (16384 as i64)) / (radSpan as i64)) as i32;
-        argb = colrV1SampleStops(stopsPtr, numStops, t14, extend);
+        let t14: i32 = (((dist - r0) as i64 * (16384i64)) / (radSpan as i64)) as i32;
+        argb = colrV1SampleStops(stopsPtr, numStops, t14, extendMode);
       } else if (paintFmt == 8) {
         let sdx: i32 = x - x0;
         let sdy: i32 = y - y0;
-        let ax: i32 = sdx < 0 ? -sdx : sdx;
-        let ay: i32 = sdy < 0 ? -sdy : sdy;
+        let ax: i32 = -sdx if sdx < 0 else sdx;
+        let ay: i32 = -sdy if sdy < 0 else sdy;
         let ang: i32 = 0; // [0..32768) in F2DOT14 * 180 deg units
         if (ax > 0 || ay > 0) {
-          let q: i32 = (ax >= ay) ? ((ay * 4096) / ax) : (8192 - (ax * 4096) / ay);
+          let q: i32 = ((ay * 4096) / ax) if (ax >= ay) else (8192 - (ax * 4096) / ay);
           if (sdx >= 0 && sdy >= 0) ang = q;
           else if (sdx < 0 && sdy >= 0) ang = 16384 - q;
           else if (sdx < 0 && sdy < 0) ang = 16384 + q;
@@ -1342,8 +1342,8 @@ export function colrV1DrawLayerEx32(
         }
         let delta: i32 = ang - x1;
         if (delta < 0) delta += 32768;
-        let t14: i32 = (((delta as i64) * (16384 as i64)) / (sweepSpan as i64)) as i32;
-        argb = colrV1SampleStops(stopsPtr, numStops, t14, extend);
+        let t14: i32 = (((delta as i64) * (16384i64)) / (sweepSpan as i64)) as i32;
+        argb = colrV1SampleStops(stopsPtr, numStops, t14, extendMode);
       } else {
         argb = load<i32>(stopsPtr + 32);
       }
@@ -1397,9 +1397,9 @@ function pngBeU32(p: usize): i32 {
 
 function pngPaeth(a: i32, b: i32, c: i32): i32 {
   let p: i32 = a + b - c;
-  let pa: i32 = p >= a ? (p - a) : (a - p);
-  let pb: i32 = p >= b ? (p - b) : (b - p);
-  let pc: i32 = p >= c ? (p - c) : (c - p);
+  let pa: i32 = (p - a) if p >= a else (a - p);
+  let pb: i32 = (p - b) if p >= b else (b - p);
+  let pc: i32 = (p - c) if p >= c else (c - p);
   if (pa <= pb && pa <= pc) return a;
   if (pb <= pc) return b;
   return c;
@@ -1434,7 +1434,7 @@ export function decodePngRgba32(
       let bitDepth: i32 = load<u8>(dPtr + 8) as i32;
       colorType = load<u8>(dPtr + 9) as i32;
       if (bitDepth != 8 || (colorType != 2 && colorType != 6)) return -3;
-      bpp = (colorType == 6) ? 4 : 3;
+      bpp = 4 if (colorType == 6) else 3;
     } else if (cType == 0x49444154) { // 'IDAT'
       if (idatLen + cLen > 24576) return -4;
       for (let i: i32 = 0; i < cLen; i++) {
@@ -1458,13 +1458,13 @@ export function decodePngRgba32(
     let row: usize = scanBuf + ((y * stride) as usize);
     let filt: i32 = load<u8>(row) as i32;
     let cur: usize = row + 1;
-    let prev: usize = (y > 0) ? (scanBuf + (((y - 1) * stride + 1) as usize)) : 0;
+    let prev: usize = (scanBuf + (((y - 1) * stride + 1) as usize)) if (y > 0) else 0;
     let rowBytes: i32 = w * bpp;
     for (let x: i32 = 0; x < rowBytes; x++) {
       let rawB: i32 = load<u8>(cur + (x as usize)) as i32;
-      let a: i32 = (x >= bpp) ? (load<u8>(cur + ((x - bpp) as usize)) as i32) : 0;
-      let b: i32 = (prev != 0) ? (load<u8>(prev + (x as usize)) as i32) : 0;
-      let c: i32 = (prev != 0 && x >= bpp) ? (load<u8>(prev + ((x - bpp) as usize)) as i32) : 0;
+      let a: i32 = (load<u8>(cur + ((x - bpp) as usize)) as i32) if (x >= bpp) else 0;
+      let b: i32 = (load<u8>(prev + (x as usize)) as i32) if (prev != 0) else 0;
+      let c: i32 = (load<u8>(prev + ((x - bpp) as usize)) as i32) if (prev != 0 && x >= bpp) else 0;
       let val: i32 = rawB;
       if (filt == 1) val = (rawB + a) & 255;
       else if (filt == 2) val = (rawB + b) & 255;
@@ -1477,7 +1477,7 @@ export function decodePngRgba32(
       let r: i32 = load<u8>(p + 0) as i32;
       let g: i32 = load<u8>(p + 1) as i32;
       let bl: i32 = load<u8>(p + 2) as i32;
-      let al: i32 = (bpp == 4) ? (load<u8>(p + 3) as i32) : 255;
+      let al: i32 = (load<u8>(p + 3) as i32) if (bpp == 4) else 255;
       store<i32>(outRgba + (((y * w + x) * 4) as usize), (al << 24) | (r << 16) | (g << 8) | bl);
     }
   }
@@ -1534,7 +1534,7 @@ function svgParseNum256(ptr: usize, end: i32, posIn: i32): i32 {
     if (fDen > 1) frac256 = (fNum * 256) / fDen;
   }
   let res: i32 = (intPart << 8) + frac256;
-  return neg ? -res : res;
+  return -res if neg else res;
 }
 
 function svgSkipNum(ptr: usize, end: i32, posIn: i32): i32 {
@@ -1563,8 +1563,8 @@ function svgSkipNum(ptr: usize, end: i32, posIn: i32): i32 {
 function svgHslToRgb(h256: i32, s256: i32, l256: i32): i32 {
   let h: i32 = h256 / 256;
   h = ((h % 360) + 360) % 360;
-  let s: i32 = s256 < 0 ? 0 : (s256 > 256 ? 256 : s256);
-  let l: i32 = l256 < 0 ? 0 : (l256 > 256 ? 256 : l256);
+  let s: i32 = 0 if s256 < 0 else (256 if s256 > 256 else s256);
+  let l: i32 = 0 if l256 < 0 else (256 if l256 > 256 else l256);
   let twoL: i32 = 2 * l - 256;
   if (twoL < 0) twoL = -twoL;
   let c: i32 = ((256 - twoL) * s) >> 8;
@@ -1792,7 +1792,7 @@ function svgParseGradCoord(ptr: usize, start: i32, end: i32, vbOrigin: i32, vbSi
   while (e > p && svgIsWs(load<u8>(ptr + ((e - 1) as usize)) as i32)) e -= 1;
   if (e > p && (load<u8>(ptr + ((e - 1) as usize)) as i32) == 0x25) {
     let pct256: i32 = svgParseNum256(ptr, e - 1, p);
-    return vbOrigin + ((((vbSize as i64) * (pct256 as i64)) / (25600 as i64)) as i32);
+    return vbOrigin + ((((vbSize as i64) * (pct256 as i64)) / (25600i64)) as i32);
   }
   return svgParseNum256(ptr, e, p);
 }
@@ -1805,7 +1805,7 @@ function svgParseOffset14(ptr: usize, start: i32, end: i32): i32 {
   let pos14: i32 = 0;
   if (e > p && (load<u8>(ptr + ((e - 1) as usize)) as i32) == 0x25) {
     let pct256: i32 = svgParseNum256(ptr, e - 1, p);
-    pos14 = (((pct256 as i64) * (16384 as i64)) / (25600 as i64)) as i32;
+    pos14 = (((pct256 as i64) * (16384i64)) / (25600i64)) as i32;
   } else {
     let val256: i32 = svgParseNum256(ptr, e, p);
     pos14 = val256 * 64;
@@ -1888,11 +1888,11 @@ function svgEvalLinearGradPixel(
   let dy: i32 = gy2 - gy1;
   let lenSq: i64 = (dx as i64) * (dx as i64) + (dy as i64) * (dy as i64);
   let t14: i32 = 0;
-  if (lenSq > (0 as i64)) {
+  if (lenSq > (0i64)) {
     let px256: i32 = (pxCell << 8) + 128;
     let py256: i32 = (pyCell << 8) + 128;
     let proj: i64 = ((px256 - gx1) as i64) * (dx as i64) + ((py256 - gy1) as i64) * (dy as i64);
-    t14 = ((proj * (16384 as i64)) / lenSq) as i32;
+    t14 = ((proj * (16384i64)) / lenSq) as i32;
   }
   svgBlendStopColor(dstPtr, cov8, stopsPtr, numStops, t14, spreadMethod);
 }
@@ -1920,7 +1920,7 @@ function svgEvalRadialGradPixel(
     shift += 1;
   }
   let dist: i32 = rasterISqrt(dSq as i32) << shift;
-  let t14: i32 = r256 > 0 ? ((((dist as i64) * (16384 as i64)) / (r256 as i64)) as i32) : 16384;
+  let t14: i32 = ((((dist as i64) * (16384i64)) / (r256 as i64)) as i32) if r256 > 0 else 16384;
   svgBlendStopColor(dstPtr, cov8, stopsPtr, numStops, t14, spreadMethod);
 }
 
@@ -1933,8 +1933,8 @@ function svgSin16(deg256: i32): i32 {
     sign = -1;
   }
   let p: i64 = (d as i64) * ((46080 - d) as i64);
-  let num: i64 = (4 as i64) * p * (65536 as i64);
-  let den: i64 = (2654208000 as i64) - p;
+  let num: i64 = (4i64) * p * (65536i64);
+  let den: i64 = (2654208000i64) - p;
   let res: i32 = ((num + (den >> 1)) / den) as i32;
   return sign * res;
 }
@@ -2012,48 +2012,48 @@ function svgParseTransform(ptr: usize, start: i32, end: i32, dstRec: usize): voi
       && svgEq4(ptr, fnStart, fnStart + 4, 0x74, 0x72, 0x61, 0x6E)
       && svgEq5(ptr, fnStart + 4, fnEnd, 0x73, 0x6C, 0x61, 0x74, 0x65)) {
       let ap: i32 = argStart;
-      let ldx: i32 = svgHasNum(ptr, argEnd, ap) ? svgParseNum256(ptr, argEnd, ap) : 0;
+      let ldx: i32 = svgParseNum256(ptr, argEnd, ap) if svgHasNum(ptr, argEnd, ap) else 0;
       ap = svgSkipNum(ptr, argEnd, ap);
-      let ldy: i32 = svgHasNum(ptr, argEnd, ap) ? svgParseNum256(ptr, argEnd, ap) : 0;
+      let ldy: i32 = svgParseNum256(ptr, argEnd, ap) if svgHasNum(ptr, argEnd, ap) else 0;
       svgMulTransform(dstRec, 65536, 0, 0, 65536, ldx, ldy);
     } else if (svgEq5(ptr, fnStart, fnEnd, 0x73, 0x63, 0x61, 0x6C, 0x65)) {
       let ap: i32 = argStart;
-      let lsx16: i32 = svgHasNum(ptr, argEnd, ap) ? (svgParseNum256(ptr, argEnd, ap) << 8) : 65536;
+      let lsx16: i32 = (svgParseNum256(ptr, argEnd, ap) << 8) if svgHasNum(ptr, argEnd, ap) else 65536;
       ap = svgSkipNum(ptr, argEnd, ap);
-      let lsy16: i32 = svgHasNum(ptr, argEnd, ap) ? (svgParseNum256(ptr, argEnd, ap) << 8) : lsx16;
+      let lsy16: i32 = (svgParseNum256(ptr, argEnd, ap) << 8) if svgHasNum(ptr, argEnd, ap) else lsx16;
       svgMulTransform(dstRec, lsx16, 0, 0, lsy16, 0, 0);
     } else if (svgEq6(ptr, fnStart, fnEnd, 0x72, 0x6F, 0x74, 0x61, 0x74, 0x65)) {
       let ap: i32 = argStart;
-      let deg256: i32 = svgHasNum(ptr, argEnd, ap) ? svgParseNum256(ptr, argEnd, ap) : 0;
+      let deg256: i32 = svgParseNum256(ptr, argEnd, ap) if svgHasNum(ptr, argEnd, ap) else 0;
       ap = svgSkipNum(ptr, argEnd, ap);
-      let rcx256: i32 = svgHasNum(ptr, argEnd, ap) ? svgParseNum256(ptr, argEnd, ap) : 0;
+      let rcx256: i32 = svgParseNum256(ptr, argEnd, ap) if svgHasNum(ptr, argEnd, ap) else 0;
       ap = svgSkipNum(ptr, argEnd, ap);
-      let rcy256: i32 = svgHasNum(ptr, argEnd, ap) ? svgParseNum256(ptr, argEnd, ap) : 0;
+      let rcy256: i32 = svgParseNum256(ptr, argEnd, ap) if svgHasNum(ptr, argEnd, ap) else 0;
       let c16: i32 = svgCos16(deg256);
       let s16: i32 = svgSin16(deg256);
       let ldx256: i32 = rcx256 - ((((rcx256 as i64) * (c16 as i64) - (rcy256 as i64) * (s16 as i64)) >> 16) as i32);
       let ldy256: i32 = rcy256 - ((((rcx256 as i64) * (s16 as i64) + (rcy256 as i64) * (c16 as i64)) >> 16) as i32);
       svgMulTransform(dstRec, c16, s16, -s16, c16, ldx256, ldy256);
     } else if (svgEq5(ptr, fnStart, fnEnd, 0x73, 0x6B, 0x65, 0x77, 0x58)) { // "skewX"
-      let deg256: i32 = svgHasNum(ptr, argEnd, argStart) ? svgParseNum256(ptr, argEnd, argStart) : 0;
+      let deg256: i32 = svgParseNum256(ptr, argEnd, argStart) if svgHasNum(ptr, argEnd, argStart) else 0;
       let c16: i32 = svgCos16(deg256);
       let s16: i32 = svgSin16(deg256);
-      let tan16: i32 = c16 != 0 ? ((((s16 as i64) << 16) / (c16 as i64)) as i32) : 0;
+      let tan16: i32 = ((((s16 as i64) << 16) / (c16 as i64)) as i32) if c16 != 0 else 0;
       svgMulTransform(dstRec, 65536, 0, tan16, 65536, 0, 0);
     } else if (svgEq5(ptr, fnStart, fnEnd, 0x73, 0x6B, 0x65, 0x77, 0x59)) { // "skewY"
-      let deg256: i32 = svgHasNum(ptr, argEnd, argStart) ? svgParseNum256(ptr, argEnd, argStart) : 0;
+      let deg256: i32 = svgParseNum256(ptr, argEnd, argStart) if svgHasNum(ptr, argEnd, argStart) else 0;
       let c16: i32 = svgCos16(deg256);
       let s16: i32 = svgSin16(deg256);
-      let tan16: i32 = c16 != 0 ? ((((s16 as i64) << 16) / (c16 as i64)) as i32) : 0;
+      let tan16: i32 = ((((s16 as i64) << 16) / (c16 as i64)) as i32) if c16 != 0 else 0;
       svgMulTransform(dstRec, 65536, tan16, 0, 65536, 0, 0);
     } else if (svgEq6(ptr, fnStart, fnEnd, 0x6D, 0x61, 0x74, 0x72, 0x69, 0x78)) { // "matrix"
       let ap: i32 = argStart;
-      let a16: i32 = svgHasNum(ptr, argEnd, ap) ? (svgParseNum256(ptr, argEnd, ap) << 8) : 65536; ap = svgSkipNum(ptr, argEnd, ap);
-      let b16: i32 = svgHasNum(ptr, argEnd, ap) ? (svgParseNum256(ptr, argEnd, ap) << 8) : 0; ap = svgSkipNum(ptr, argEnd, ap);
-      let c16: i32 = svgHasNum(ptr, argEnd, ap) ? (svgParseNum256(ptr, argEnd, ap) << 8) : 0; ap = svgSkipNum(ptr, argEnd, ap);
-      let d16: i32 = svgHasNum(ptr, argEnd, ap) ? (svgParseNum256(ptr, argEnd, ap) << 8) : 65536; ap = svgSkipNum(ptr, argEnd, ap);
-      let e256: i32 = svgHasNum(ptr, argEnd, ap) ? svgParseNum256(ptr, argEnd, ap) : 0; ap = svgSkipNum(ptr, argEnd, ap);
-      let f256: i32 = svgHasNum(ptr, argEnd, ap) ? svgParseNum256(ptr, argEnd, ap) : 0;
+      let a16: i32 = (svgParseNum256(ptr, argEnd, ap) << 8) if svgHasNum(ptr, argEnd, ap) else 65536; ap = svgSkipNum(ptr, argEnd, ap);
+      let b16: i32 = (svgParseNum256(ptr, argEnd, ap) << 8) if svgHasNum(ptr, argEnd, ap) else 0; ap = svgSkipNum(ptr, argEnd, ap);
+      let c16: i32 = (svgParseNum256(ptr, argEnd, ap) << 8) if svgHasNum(ptr, argEnd, ap) else 0; ap = svgSkipNum(ptr, argEnd, ap);
+      let d16: i32 = (svgParseNum256(ptr, argEnd, ap) << 8) if svgHasNum(ptr, argEnd, ap) else 65536; ap = svgSkipNum(ptr, argEnd, ap);
+      let e256: i32 = svgParseNum256(ptr, argEnd, ap) if svgHasNum(ptr, argEnd, ap) else 0; ap = svgSkipNum(ptr, argEnd, ap);
+      let f256: i32 = svgParseNum256(ptr, argEnd, ap) if svgHasNum(ptr, argEnd, ap) else 0;
       svgMulTransform(dstRec, a16, b16, c16, d16, e256, f256);
     }
   }
@@ -2086,7 +2086,7 @@ function svgRasterizeEdges32(
   let nEdges: i32 = load<i32>(edgeCountPtr);
   if (nEdges <= 0) return false;
 
-  let rowW: i32 = cellW < 512 ? cellW : 512;
+  let rowW: i32 = cellW if cellW < 512 else 512;
   let covDelta: usize = scratchBuf + 16400; // (rowW + 2) * 4 <= 2056 bytes
   let rowAccum: usize = scratchBuf + 18464; // rowW * 4 <= 2048 bytes
 
@@ -2096,11 +2096,11 @@ function svgRasterizeEdges32(
   let hasAlpha: i32 = load<i32>(scratchBuf + 4);
   let alphaVal: i32 = load<i32>(scratchBuf + 8);
   let clipRectPtr: usize = load<usize>(scratchBuf + 12);
-  let hasClip: i32 = (clipRectPtr != 0) ? load<i32>(clipRectPtr) : 0;
-  let cX0: i32 = (hasClip != 0) ? load<i32>(clipRectPtr + 4) : 0;
-  let cY0: i32 = (hasClip != 0) ? load<i32>(clipRectPtr + 8) : 0;
-  let cX1: i32 = (hasClip != 0) ? load<i32>(clipRectPtr + 12) : cellW;
-  let cY1: i32 = (hasClip != 0) ? load<i32>(clipRectPtr + 16) : cellH;
+  let hasClip: i32 = load<i32>(clipRectPtr) if (clipRectPtr != 0) else 0;
+  let cX0: i32 = load<i32>(clipRectPtr + 4) if (hasClip != 0) else 0;
+  let cY0: i32 = load<i32>(clipRectPtr + 8) if (hasClip != 0) else 0;
+  let cX1: i32 = load<i32>(clipRectPtr + 12) if (hasClip != 0) else cellW;
+  let cY1: i32 = load<i32>(clipRectPtr + 16) if (hasClip != 0) else cellH;
 
   for (let py: i32 = 0; py < cellH; py++) {
     if (hasClip != 0 && (py < cY0 || py >= cY1)) continue;
@@ -2146,13 +2146,13 @@ function svgRasterizeEdges32(
       let acc: i32 = 0;
       for (let px: i32 = 0; px < rowW; px++) {
         acc += load<i32>(covDelta + ((px * 4) as usize));
-        let w: i32 = acc < 0 ? -acc : acc;
+        let w: i32 = -acc if acc < 0 else acc;
         let cov: i32 = 0;
         if (fillRule == 1) {
           let m: i32 = w & 127;
-          cov = m > 64 ? (128 - m) : m;
+          cov = (128 - m) if m > 64 else m;
         } else {
-          cov = w > 64 ? 64 : w;
+          cov = 64 if w > 64 else w;
         }
         store<i32>(rowAccum + ((px * 4) as usize), load<i32>(rowAccum + ((px * 4) as usize)) + cov);
       }
@@ -2161,7 +2161,7 @@ function svgRasterizeEdges32(
     for (let px: i32 = 0; px < rowW; px++) {
       if (hasClip != 0 && (px < cX0 || px >= cX1)) continue;
       let sum: i32 = load<i32>(rowAccum + ((px * 4) as usize));
-      let cov8: i32 = sum >= 256 ? 255 : sum;
+      let cov8: i32 = 255 if sum >= 256 else sum;
       if (hasAlpha != 0) cov8 = (cov8 * alphaVal) / 255;
       if (cov8 > 0) {
         let pxFb: i32 = dstX + px;
@@ -2184,18 +2184,18 @@ function svgRasterizeEdges32(
 }
 
 function svgAtan2Deg256(y: i64, x: i64): i32 {
-  if (x == (0 as i64) && y == (0 as i64)) return 0;
-  let ax: i64 = x < (0 as i64) ? -x : x;
-  let ay: i64 = y < (0 as i64) ? -y : y;
+  if (x == (0i64) && y == (0i64)) return 0;
+  let ax: i64 = -x if x < (0i64) else x;
+  let ay: i64 = -y if y < (0i64) else y;
   let swap: bool = ay > ax;
-  let num: i64 = swap ? ax : ay;
-  let den: i64 = swap ? ay : ax;
-  let t: i64 = den > (0 as i64) ? ((num << 16) / den) : (0 as i64);
-  let a: i32 = (((t * (11520 as i64)) >> 16) as i32)
-    + (((((t * ((65536 as i64) - t)) >> 16) * ((3597 as i64) + (((980 as i64) * t) >> 16))) >> 16) as i32);
+  let num: i64 = ax if swap else ay;
+  let den: i64 = ay if swap else ax;
+  let t: i64 = ((num << 16) / den) if den > (0i64) else (0i64);
+  let a: i32 = (((t * (11520i64)) >> 16) as i32)
+    + (((((t * ((65536i64) - t)) >> 16) * ((3597i64) + (((980i64) * t) >> 16))) >> 16) as i32);
   if (swap) a = 23040 - a;
-  if (x < (0 as i64)) a = 46080 - a;
-  if (y < (0 as i64)) a = 92160 - a;
+  if (x < (0i64)) a = 46080 - a;
+  if (y < (0i64)) a = 92160 - a;
   a = a % 92160;
   if (a < 0) a += 92160;
   return a;
@@ -2210,7 +2210,7 @@ function svgAddCircleEdges(
   r: i32
 ): void {
   if (r <= 0) return;
-  let d: i32 = ((r as i64) * (181 as i64) >> 8) as i32; // r * cos(45deg)
+  let d: i32 = ((r as i64) * (181i64) >> 8) as i32; // r * cos(45deg)
   let px0: i32 = cx + r; let py0: i32 = cy;
   let px1: i32 = cx + d; let py1: i32 = cy + d;
   let px2: i32 = cx;     let py2: i32 = cy + r;
@@ -2262,10 +2262,10 @@ function svgAddLineJoin(
   let dy2: i64 = (ny - vy) as i64;
   let len1: i64 = svgSegLen(dx1, dy1);
   let len2: i64 = svgSegLen(dx2, dy2);
-  if (len1 <= (0 as i64) || len2 <= (0 as i64)) return;
+  if (len1 <= (0i64) || len2 <= (0i64)) return;
   let cross: i64 = dx1 * dy2 - dy1 * dx2;
-  if (cross == (0 as i64)) return;
-  let s: i64 = (cross > (0 as i64)) ? (-1 as i64) : (1 as i64);
+  if (cross == (0i64)) return;
+  let s: i64 = (-1i64) if (cross > (0i64)) else (1i64);
   let n1x: i32 = ((s * (-dy1) * (halfW256 as i64)) / len1) as i32;
   let n1y: i32 = ((s * dx1 * (halfW256 as i64)) / len1) as i32;
   let n2x: i32 = ((s * (-dy2) * (halfW256 as i64)) / len2) as i32;
@@ -2275,7 +2275,7 @@ function svgAddLineJoin(
   if (lineJoin == 0) {
     // Miter join: intersect (ax,ay)+t*(dx1,dy1) and (bx,by)+u*(dx2,dy2)
     let denom: i64 = dx1 * dy2 - dy1 * dx2;
-    if (denom != (0 as i64)) {
+    if (denom != (0i64)) {
       let rx: i64 = (bx - ax) as i64;
       let ry: i64 = (by - ay) as i64;
       let num: i64 = rx * dy2 - ry * dx2;
@@ -2283,7 +2283,7 @@ function svgAddLineJoin(
       let my: i32 = ay + ((num * dy1) / denom) as i32;
       let mdx: i64 = (mx - vx) as i64;
       let mdy: i64 = (my - vy) as i64;
-      let mLim: i64 = (halfW256 as i64) * (4 as i64);
+      let mLim: i64 = (halfW256 as i64) * (4i64);
       if (mdx * mdx + mdy * mdy <= mLim * mLim) {
         addEdge(edges, countPtr, maxEdges, vx, vy, ax, ay);
         addEdge(edges, countPtr, maxEdges, ax, ay, mx, my);
@@ -2313,9 +2313,9 @@ function svgAddStrokeSegRaw(
 ): void {
   let dx: i64 = (x1 - x0) as i64;
   let dy: i64 = (y1 - y0) as i64;
-  if (dx == (0 as i64) && dy == (0 as i64)) return;
+  if (dx == (0i64) && dy == (0i64)) return;
   let len: i64 = svgSegLen(dx, dy);
-  if (len <= (0 as i64)) return;
+  if (len <= (0i64)) return;
   let sx0: i32 = x0; let sy0: i32 = y0;
   let sx1: i32 = x1; let sy1: i32 = y1;
   if (capStart == 2) {
@@ -2352,7 +2352,7 @@ function svgAddStrokeSeg(
 ): void {
   let dx: i64 = (x1 - x0) as i64;
   let dy: i64 = (y1 - y0) as i64;
-  if (dx == (0 as i64) && dy == (0 as i64)) return;
+  if (dx == (0i64) && dy == (0i64)) return;
   let st: usize = countPtr + 21680;
   if (load<i32>(st + 60) != 0x5354524B) {
     svgAddStrokeSegRaw(edges, countPtr, maxEdges, x0, y0, x1, y1, halfW256, 0, 0);
@@ -2365,7 +2365,7 @@ function svgAddStrokeSeg(
   let prevRec: usize = countPtr + 21744;
   if (dashCnt > 0) {
     let segLen: i64 = svgSegLen(dx, dy);
-    if (segLen <= (0 as i64)) return;
+    if (segLen <= (0i64)) return;
     let dIdx: i32 = load<i32>(st + 12);
     let dRem: i32 = load<i32>(st + 16);
     let dOn: i32 = load<i32>(st + 20);
@@ -2377,8 +2377,8 @@ function svgAddStrokeSeg(
         dOn = 1 - dOn;
         if (dRem <= 0) break;
       }
-      let take: i64 = (dRem as i64) < (segLen - pos) ? (dRem as i64) : (segLen - pos);
-      if (dOn != 0 && take > (0 as i64)) {
+      let take: i64 = (dRem as i64) if (dRem as i64) < (segLen - pos) else (segLen - pos);
+      if (dOn != 0 && take > (0i64)) {
         let sx0: i32 = x0 + ((dx * pos) / segLen) as i32;
         let sy0: i32 = y0 + ((dy * pos) / segLen) as i32;
         let sx1: i32 = x0 + ((dx * (pos + take)) / segLen) as i32;
@@ -2436,9 +2436,9 @@ function svgStrokeQuad(
   let steps: i32 = 8;
   for (let i: i32 = 1; i <= steps; i++) {
     let t: i64 = ((i << 8) / steps) as i64;
-    let it: i64 = (256 as i64) - t;
-    let nx: i32 = ((it * it * (x0 as i64) + (2 as i64) * it * t * (cx as i64) + t * t * (x1 as i64)) >> 16) as i32;
-    let ny: i32 = ((it * it * (y0 as i64) + (2 as i64) * it * t * (cy as i64) + t * t * (y1 as i64)) >> 16) as i32;
+    let it: i64 = (256i64) - t;
+    let nx: i32 = ((it * it * (x0 as i64) + (2i64) * it * t * (cx as i64) + t * t * (x1 as i64)) >> 16) as i32;
+    let ny: i32 = ((it * it * (y0 as i64) + (2i64) * it * t * (cy as i64) + t * t * (y1 as i64)) >> 16) as i32;
     if (i == steps) { nx = x1; ny = y1; }
     svgAddStrokeSeg(edges, countPtr, maxEdges, px, py, nx, ny, halfW256);
     px = nx; py = ny;
@@ -2464,12 +2464,12 @@ function svgStrokeCubic(
   let steps: i32 = 8;
   for (let i: i32 = 1; i <= steps; i++) {
     let t: i64 = ((i << 8) / steps) as i64;
-    let it: i64 = (256 as i64) - t;
+    let it: i64 = (256i64) - t;
     let it2: i64 = (it * it) >> 8;
     let t2: i64 = (t * t) >> 8;
     let w0: i64 = (it2 * it) >> 8;
-    let w1: i64 = ((3 as i64) * it2 * t) >> 8;
-    let w2: i64 = ((3 as i64) * it * t2) >> 8;
+    let w1: i64 = ((3i64) * it2 * t) >> 8;
+    let w2: i64 = ((3i64) * it * t2) >> 8;
     let w3: i64 = (t2 * t) >> 8;
     let nx: i32 = ((w0 * (x0 as i64) + w1 * (c1x as i64) + w2 * (c2x as i64) + w3 * (x1 as i64)) >> 8) as i32;
     let ny: i32 = ((w0 * (y0 as i64) + w1 * (c1y as i64) + w2 * (c2y as i64) + w3 * (y1 as i64)) >> 8) as i32;
@@ -2502,8 +2502,8 @@ function svgEmitArc(
   halfW256: i32
 ): void {
   if (x1 == x2 && y1 == y2) return;
-  let rx256: i32 = rxIn < 0 ? -rxIn : rxIn;
-  let ry256: i32 = ryIn < 0 ? -ryIn : ryIn;
+  let rx256: i32 = -rxIn if rxIn < 0 else rxIn;
+  let ry256: i32 = -ryIn if ryIn < 0 else ryIn;
   if (rx256 == 0 || ry256 == 0) {
     svgEmitLineOrStroke(
       edges, countPtr, maxEdges,
@@ -2524,7 +2524,7 @@ function svgEmitArc(
   let u: i64 = (x1p << 12) / (rx256 as i64);
   let v: i64 = (y1p << 12) / (ry256 as i64);
   let lam24: i64 = u * u + v * v;
-  let one24: i64 = (1 as i64) << 24;
+  let one24: i64 = (1i64) << 24;
   if (lam24 > one24) {
     let lTmp: i64 = lam24;
     let lShift: i32 = 0;
@@ -2541,7 +2541,7 @@ function svgEmitArc(
   }
 
   let factor12: i64 = 0;
-  if (lam24 > (0 as i64) && lam24 < one24) {
+  if (lam24 > (0i64) && lam24 < one24) {
     let ratio24: i64 = ((one24 - lam24) << 24) / lam24;
     let rShift: i32 = 0;
     while (ratio24 > (0x3FFFFFFF as i64)) {
@@ -2570,7 +2570,7 @@ function svgEmitArc(
   if (sweep == 0 && dTheta > 0) dTheta -= 92160;
   if (sweep != 0 && dTheta < 0) dTheta += 92160;
 
-  let absD: i32 = dTheta < 0 ? -dTheta : dTheta;
+  let absD: i32 = -dTheta if dTheta < 0 else dTheta;
   let nSegs: i32 = (absD + 2879) / 2880;
   if (nSegs < 1) nSegs = 1;
   if (nSegs > 32) nSegs = 32;
@@ -2686,7 +2686,7 @@ function svgRasterizePath32(
       subX = nx; subY = ny;
       hasSub = true;
       lastCmd = cmd;
-      cmd = (cmd == 0x4D) ? 0x4C : 0x6C; // subsequent pairs are implicit L / l
+      cmd = 0x4C if (cmd == 0x4D) else 0x6C; // subsequent pairs are implicit L / l
     } else if (cmd == 0x4C || cmd == 0x6C) { // L / l
       if (!svgHasNum(svgPtr, dEnd, pos)) { cmd = 0; continue; }
       let nx: i32 = svgParseNum256(svgPtr, dEnd, pos); pos = svgSkipNum(svgPtr, dEnd, pos);
@@ -2748,8 +2748,8 @@ function svgRasterizePath32(
       lastCmd = cmd;
     } else if (cmd == 0x54 || cmd == 0x74) { // T / t
       if (!svgHasNum(svgPtr, dEnd, pos)) { cmd = 0; continue; }
-      let cx: i32 = (lastCmd == 0x51 || lastCmd == 0x71 || lastCmd == 0x54 || lastCmd == 0x74) ? (2 * curX - lastCtrlX) : curX;
-      let cy: i32 = (lastCmd == 0x51 || lastCmd == 0x71 || lastCmd == 0x54 || lastCmd == 0x74) ? (2 * curY - lastCtrlY) : curY;
+      let cx: i32 = (2 * curX - lastCtrlX) if (lastCmd == 0x51 || lastCmd == 0x71 || lastCmd == 0x54 || lastCmd == 0x74) else curX;
+      let cy: i32 = (2 * curY - lastCtrlY) if (lastCmd == 0x51 || lastCmd == 0x71 || lastCmd == 0x54 || lastCmd == 0x74) else curY;
       let nx: i32 = svgParseNum256(svgPtr, dEnd, pos); pos = svgSkipNum(svgPtr, dEnd, pos);
       let ny: i32 = svgParseNum256(svgPtr, dEnd, pos); pos = svgSkipNum(svgPtr, dEnd, pos);
       if (cmd == 0x74) { nx += curX; ny += curY; }
@@ -2790,8 +2790,8 @@ function svgRasterizePath32(
       lastCmd = cmd;
     } else if (cmd == 0x53 || cmd == 0x73) { // S / s
       if (!svgHasNum(svgPtr, dEnd, pos)) { cmd = 0; continue; }
-      let c1x: i32 = (lastCmd == 0x43 || lastCmd == 0x63 || lastCmd == 0x53 || lastCmd == 0x73) ? (2 * curX - lastCtrlX) : curX;
-      let c1y: i32 = (lastCmd == 0x43 || lastCmd == 0x63 || lastCmd == 0x53 || lastCmd == 0x73) ? (2 * curY - lastCtrlY) : curY;
+      let c1x: i32 = (2 * curX - lastCtrlX) if (lastCmd == 0x43 || lastCmd == 0x63 || lastCmd == 0x53 || lastCmd == 0x73) else curX;
+      let c1y: i32 = (2 * curY - lastCtrlY) if (lastCmd == 0x43 || lastCmd == 0x63 || lastCmd == 0x53 || lastCmd == 0x73) else curY;
       let c2x: i32 = svgParseNum256(svgPtr, dEnd, pos); pos = svgSkipNum(svgPtr, dEnd, pos);
       let c2y: i32 = svgParseNum256(svgPtr, dEnd, pos); pos = svgSkipNum(svgPtr, dEnd, pos);
       let nx: i32 = svgParseNum256(svgPtr, dEnd, pos); pos = svgSkipNum(svgPtr, dEnd, pos);
@@ -2821,14 +2821,14 @@ function svgRasterizePath32(
       if (pos < dEnd) {
         let fc: i32 = load<u8>(svgPtr + (pos as usize)) as i32;
         if (fc == 0x30 || fc == 0x31) { largeArc = fc - 0x30; pos += 1; }
-        else { largeArc = svgParseNum256(svgPtr, dEnd, pos) != 0 ? 1 : 0; pos = svgSkipNum(svgPtr, dEnd, pos); }
+        else { largeArc = 1 if svgParseNum256(svgPtr, dEnd, pos) != 0 else 0; pos = svgSkipNum(svgPtr, dEnd, pos); }
       }
       while (pos < dEnd && svgIsNumSep(load<u8>(svgPtr + (pos as usize)) as i32)) pos += 1;
       let sweep: i32 = 0;
       if (pos < dEnd) {
         let fc: i32 = load<u8>(svgPtr + (pos as usize)) as i32;
         if (fc == 0x30 || fc == 0x31) { sweep = fc - 0x30; pos += 1; }
-        else { sweep = svgParseNum256(svgPtr, dEnd, pos) != 0 ? 1 : 0; pos = svgSkipNum(svgPtr, dEnd, pos); }
+        else { sweep = 1 if svgParseNum256(svgPtr, dEnd, pos) != 0 else 0; pos = svgSkipNum(svgPtr, dEnd, pos); }
       }
       let nx: i32 = svgParseNum256(svgPtr, dEnd, pos); pos = svgSkipNum(svgPtr, dEnd, pos);
       let ny: i32 = svgParseNum256(svgPtr, dEnd, pos); pos = svgSkipNum(svgPtr, dEnd, pos);
@@ -2854,7 +2854,7 @@ function svgRasterizePath32(
 
   return svgRasterizeEdges32(
     fbBase, pitchBytes, fbW, fbH, dstX, dstY, cellW, cellH,
-    fillRgb, halfW256 > 0 ? 0 : fillRule, scratchBuf, stopsPtr, numStops, gradKind, gx1, gy1, gx2, gy2, spreadMethod
+    fillRgb, 0 if halfW256 > 0 else fillRule, scratchBuf, stopsPtr, numStops, gradKind, gx1, gy1, gx2, gy2, spreadMethod
   );
 }
 
@@ -2933,7 +2933,7 @@ function svgParseDashArray(ptr: usize, start: i32, end: i32, st: usize, vbW: i32
     let v256: i32 = svgParseNum256(ptr, end, p);
     p = svgSkipNum(ptr, end, p);
     if (v256 < 0) v256 = 0;
-    let px256: i32 = (vbW > 0) ? ((((v256 as i64) * ((cellW << 8) as i64)) / (vbW as i64)) as i32) : v256;
+    let px256: i32 = ((((v256 as i64) * ((cellW << 8) as i64)) / (vbW as i64)) as i32) if (vbW > 0) else v256;
     if (px256 < 1 && v256 > 0) px256 = 1;
     store<i32>(st + ((24 + cnt * 4) as usize), px256);
     cnt += 1;
@@ -2958,7 +2958,7 @@ export function ttfDrawSvgGlyph32(
   cellW: i32,
   cellH: i32
 ): i32 {
-  return ttfDrawSvgGlyphWithScratch32(svgPtr, svgLen, fbBase, pitchBytes, fbW, fbH, dstX, dstY, cellW, cellH, 0 as usize);
+  return ttfDrawSvgGlyphWithScratch32(svgPtr, svgLen, fbBase, pitchBytes, fbW, fbH, dstX, dstY, cellW, cellH, 0usize);
 }
 
 export function ttfDrawSvgGlyphWithScratch32(
@@ -2975,7 +2975,7 @@ export function ttfDrawSvgGlyphWithScratch32(
   scratchBuf: usize
 ): i32 {
   if (svgPtr == 0 || svgLen <= 0 || fbBase == 0 || cellW <= 0 || cellH <= 0) return 0;
-  let mark: usize = 0 as usize;
+  let mark: usize = 0usize;
   let workScr: usize = scratchBuf;
   let ownScr: bool = false;
   if (workScr == 0) {
@@ -3000,7 +3000,7 @@ export function ttfDrawSvgGlyphWithScratch32(
   store<i32>(clipStack, -1);
   store<i32>(workScr + 4, 0);
   store<i32>(workScr + 8, 255);
-  store<usize>(workScr + 12, 0 as usize);
+  store<usize>(workScr + 12, 0usize);
   store<i32>(activeClipRect, 0);
   store<i32>(strokeSt + 60, 0);
   store<i32>(xformStack + 0, 65536); // xx16 = 1.0
@@ -3135,7 +3135,7 @@ export function ttfDrawSvgGlyphWithScratch32(
     let stopRgb: i32 = 0;
     let stopAlpha: i32 = 255;
 
-    let curClipRec: usize = 0 as usize;
+    let curClipRec: usize = 0usize;
     if (tagKind == 12 && clipCount < 8) {
       activeClipIdx = clipCount;
       clipCount += 1;
@@ -3145,7 +3145,7 @@ export function ttfDrawSvgGlyphWithScratch32(
       store<i32>(curClipRec + 8, 0);
     }
 
-    let curGradRec: usize = 0 as usize;
+    let curGradRec: usize = 0usize;
     if ((tagKind == 6 || tagKind == 9) && gradCount < 8) {
       activeGradIdx = gradCount;
       gradCount += 1;
@@ -3494,16 +3494,16 @@ export function ttfDrawSvgGlyphWithScratch32(
           store<i32>(uRec + 4, gDepth);
           store<i32>(uRec + 8, sp);
           store<i32>(uRec + 12, inDefs);
-          store<i32>(uRec + 16, isGroup != 0 ? 0 : 1);
+          store<i32>(uRec + 16, 0 if isGroup != 0 else 1);
           useDepth += 1;
           inDefs = 0;
           if (sp < 4) {
-            let srcXf: usize = attrHasXf ? tempXform : (xformStack + ((sp * 24) as usize));
+            let srcXf: usize = tempXform if attrHasXf else (xformStack + ((sp * 24) as usize));
             sp += 1;
             let dstRec: usize = xformStack + ((sp * 24) as usize);
             for (let k: i32 = 0; k < 6; k++) store<i32>(dstRec + ((k * 4) as usize), load<i32>(srcXf + ((k * 4) as usize)));
             let prevClip: i32 = load<i32>(clipStack + (((sp - 1) * 4) as usize));
-            store<i32>(clipStack + ((sp * 4) as usize), attrClipIdx >= 0 ? attrClipIdx : prevClip);
+            store<i32>(clipStack + ((sp * 4) as usize), attrClipIdx if attrClipIdx >= 0 else prevClip);
             if (attrX != 0 || attrY != 0) {
               let cxx: i32 = load<i32>(dstRec + 0); let cyx: i32 = load<i32>(dstRec + 4);
               let cxy: i32 = load<i32>(dstRec + 8); let cyy: i32 = load<i32>(dstRec + 12);
@@ -3528,7 +3528,7 @@ export function ttfDrawSvgGlyphWithScratch32(
           store<i32>(dstRec + 16, load<i32>(tempXform + 16));
           store<i32>(dstRec + 20, load<i32>(tempXform + 20));
           let prevClip: i32 = load<i32>(clipStack + (((sp - 1) * 4) as usize));
-          store<i32>(clipStack + ((sp * 4) as usize), attrClipIdx >= 0 ? attrClipIdx : prevClip);
+          store<i32>(clipStack + ((sp * 4) as usize), attrClipIdx if attrClipIdx >= 0 else prevClip);
         }
       }
       continue;
@@ -3564,14 +3564,14 @@ export function ttfDrawSvgGlyphWithScratch32(
     let drawFbH: i32 = fbH;
     let drawX: i32 = dstX;
     let drawY: i32 = dstY;
-    let clipMark: usize = 0 as usize;
-    let clipFb: usize = 0 as usize;
-    let elemFb: usize = 0 as usize;
+    let clipMark: usize = 0usize;
+    let clipFb: usize = 0usize;
+    let elemFb: usize = 0usize;
     let hasPathClip: bool = false;
     store<i32>(activeClipRect, 0);
-    store<usize>(workScr + 12, 0 as usize);
+    store<usize>(workScr + 12, 0usize);
 
-    let effClipIdx: i32 = attrClipIdx >= 0 ? attrClipIdx : load<i32>(clipStack + ((sp * 4) as usize));
+    let effClipIdx: i32 = attrClipIdx if attrClipIdx >= 0 else load<i32>(clipStack + ((sp * 4) as usize));
     if (effClipIdx >= 0) {
       let cRec: usize = clipTable + ((effClipIdx * 36) as usize);
       let cKind: i32 = load<i32>(cRec + 8);
@@ -3597,7 +3597,7 @@ export function ttfDrawSvgGlyphWithScratch32(
             svgPtr, load<i32>(cRec + 28), load<i32>(cRec + 32), vbX, vbY, vbW, vbH,
             clipFb, cellW * 4, cellW, cellH, 0, 0, cellW, cellH,
             0x00FFFFFF, 0, workScr, xformStack + ((sp * 24) as usize),
-            0 as usize, 0, 0, 0, 0, 0, 0, 0, 0
+            0usize, 0, 0, 0, 0, 0, 0, 0, 0
           );
           drawFb = elemFb;
           drawPitch = cellW * 4;
@@ -3638,15 +3638,15 @@ export function ttfDrawSvgGlyphWithScratch32(
               let curRecI: usize = xformStack + ((sp * 24) as usize);
               let px0: i32 = svgToPxXformX256(attrX, attrY, curRecI, vbX, vbW, cellW) >> 8;
               let py0: i32 = svgToPxXformY256(attrX, attrY, curRecI, vbY, vbH, cellH) >> 8;
-              let rw: i32 = attrW > 0 ? ((((attrW as i64) * (cellW as i64)) / (vbW as i64)) as i32) : iw;
-              let rh: i32 = attrH > 0 ? ((((attrH as i64) * (cellH as i64)) / (vbH as i64)) as i32) : ih;
+              let rw: i32 = ((((attrW as i64) * (cellW as i64)) / (vbW as i64)) as i32) if attrW > 0 else iw;
+              let rh: i32 = ((((attrH as i64) * (cellH as i64)) / (vbH as i64)) as i32) if attrH > 0 else ih;
               if (rw <= 0) rw = iw;
               if (rh <= 0) rh = ih;
               let hasC: i32 = load<i32>(activeClipRect);
-              let cx0: i32 = hasC != 0 ? load<i32>(activeClipRect + 4) : 0;
-              let cy0: i32 = hasC != 0 ? load<i32>(activeClipRect + 8) : 0;
-              let cx1: i32 = hasC != 0 ? load<i32>(activeClipRect + 12) : cellW;
-              let cy1: i32 = hasC != 0 ? load<i32>(activeClipRect + 16) : cellH;
+              let cx0: i32 = load<i32>(activeClipRect + 4) if hasC != 0 else 0;
+              let cy0: i32 = load<i32>(activeClipRect + 8) if hasC != 0 else 0;
+              let cx1: i32 = load<i32>(activeClipRect + 12) if hasC != 0 else cellW;
+              let cy1: i32 = load<i32>(activeClipRect + 16) if hasC != 0 else cellH;
               for (let yy: i32 = 0; yy < rh; yy++) {
                 let dy: i32 = py0 + yy;
                 if (dy < 0 || dy >= cellH || (hasC != 0 && (dy < cy0 || dy >= cy1))) continue;
@@ -3693,7 +3693,7 @@ export function ttfDrawSvgGlyphWithScratch32(
         stdArenaReset(clipMark);
       }
       store<i32>(activeClipRect, 0);
-      store<usize>(workScr + 12, 0 as usize);
+      store<usize>(workScr + 12, 0usize);
       if (useDepth > 0) {
         let uRec: usize = useStack + (((useDepth - 1) * 32) as usize);
         if (load<i32>(uRec + 16) != 0) {
@@ -3715,7 +3715,7 @@ export function ttfDrawSvgGlyphWithScratch32(
     let curDy: i32 = load<i32>(curRec + 20);
     let isAxisAligned: bool = curYx16 == 0 && curXy16 == 0;
 
-    let gStopsPtr: usize = 0 as usize;
+    let gStopsPtr: usize = 0usize;
     let gNumStops: i32 = 0;
     let gGradKind: i32 = 0;
     let gSpread: i32 = 0;
@@ -3812,15 +3812,15 @@ export function ttfDrawSvgGlyphWithScratch32(
     }
 
     if (hasFill) {
-      store<i32>(workScr + 4, attrFillAlpha < 255 ? 1 : 0);
+      store<i32>(workScr + 4, 1 if attrFillAlpha < 255 else 0);
       store<i32>(workScr + 8, attrFillAlpha);
     }
 
     let hasClipR: i32 = load<i32>(activeClipRect);
-    let clipX0: i32 = hasClipR != 0 ? load<i32>(activeClipRect + 4) : 0;
-    let clipY0: i32 = hasClipR != 0 ? load<i32>(activeClipRect + 8) : 0;
-    let clipX1: i32 = hasClipR != 0 ? load<i32>(activeClipRect + 12) : cellW;
-    let clipY1: i32 = hasClipR != 0 ? load<i32>(activeClipRect + 16) : cellH;
+    let clipX0: i32 = load<i32>(activeClipRect + 4) if hasClipR != 0 else 0;
+    let clipY0: i32 = load<i32>(activeClipRect + 8) if hasClipR != 0 else 0;
+    let clipX1: i32 = load<i32>(activeClipRect + 12) if hasClipR != 0 else cellW;
+    let clipY1: i32 = load<i32>(activeClipRect + 16) if hasClipR != 0 else cellH;
 
     if (tagKind == 2 && attrW > 0 && attrH > 0 && vbW > 0 && vbH > 0) {
       if (hasFill) {
@@ -3883,7 +3883,7 @@ export function ttfDrawSvgGlyphWithScratch32(
         }
       }
       if (hasStroke) {
-        store<i32>(workScr + 4, attrStrokeAlpha < 255 ? 1 : 0);
+        store<i32>(workScr + 4, 1 if attrStrokeAlpha < 255 else 0);
         store<i32>(workScr + 8, attrStrokeAlpha);
         store<i32>(strokeSt + 0, attrLineCap);
         store<i32>(strokeSt + 4, attrLineJoin);
@@ -3908,18 +3908,18 @@ export function ttfDrawSvgGlyphWithScratch32(
         svgAddStrokeSeg(edges, edgeCountPtr, 1024, px3, py3, px0, py0, halfW256);
         store<i32>(strokeSt + 60, 0);
         if (svgRasterizeEdges32(drawFb, drawPitch, drawFbW, drawFbH, drawX, drawY, cellW, cellH,
-          attrStroke, 0, workScr, 0 as usize, 0, 0, 0, 0, 0, 0, 0)) {
+          attrStroke, 0, workScr, 0usize, 0, 0, 0, 0, 0, 0, 0)) {
           drawn += 1;
         }
       }
     } else if ((tagKind == 3 || tagKind == 4) && vbW > 0 && vbH > 0) {
-      let rxVal: i32 = (tagKind == 3) ? attrR : attrRx;
-      let ryVal: i32 = (tagKind == 3) ? attrR : attrRy;
+      let rxVal: i32 = attrR if (tagKind == 3) else attrRx;
+      let ryVal: i32 = attrR if (tagKind == 3) else attrRy;
       if (rxVal > 0 && ryVal > 0) {
         if (hasFill) {
           if (isAxisAligned && attrFillAlpha == 255) {
-            let absSx16: i32 = curXx16 < 0 ? -curXx16 : curXx16;
-            let absSy16: i32 = curYy16 < 0 ? -curYy16 : curYy16;
+            let absSx16: i32 = -curXx16 if curXx16 < 0 else curXx16;
+            let absSy16: i32 = -curYy16 if curYy16 < 0 else curYy16;
             let tcx: i32 = svgXformX256(attrX, attrY, curRec);
             let tcy: i32 = svgXformY256(attrX, attrY, curRec);
             let trx: i32 = (((rxVal as i64) * (absSx16 as i64)) >> 16) as i32;
@@ -3928,8 +3928,8 @@ export function ttfDrawSvgGlyphWithScratch32(
             let pcy4: i64 = ((((tcy - vbY) as i64) * ((cellH << 4) as i64)) / (vbH as i64));
             let prx4: i64 = (((trx as i64) * ((cellW << 4) as i64)) / (vbW as i64));
             let pry4: i64 = (((tryVal as i64) * ((cellH << 4) as i64)) / (vbH as i64));
-            if (prx4 < (1 as i64)) prx4 = 1 as i64;
-            if (pry4 < (1 as i64)) pry4 = 1 as i64;
+            if (prx4 < (1i64)) prx4 = 1i64;
+            if (pry4 < (1i64)) pry4 = 1i64;
             let rx2: i64 = prx4 * prx4;
             let ry2: i64 = pry4 * pry4;
             let rhs: i64 = rx2 * ry2;
@@ -3964,8 +3964,8 @@ export function ttfDrawSvgGlyphWithScratch32(
             let edgeCountPtr: usize = workScr;
             let edges: usize = workScr + 16;
             store<i32>(edgeCountPtr, 0);
-            let krx: i32 = (((rxVal as i64) * (18098 as i64)) >> 15) as i32;
-            let kry: i32 = (((ryVal as i64) * (18098 as i64)) >> 15) as i32;
+            let krx: i32 = (((rxVal as i64) * (18098i64)) >> 15) as i32;
+            let kry: i32 = (((ryVal as i64) * (18098i64)) >> 15) as i32;
             let p0x: i32 = svgToPxXformX256(attrX + rxVal, attrY, curRec, vbX, vbW, cellW);
             let p0y: i32 = svgToPxXformY256(attrX + rxVal, attrY, curRec, vbY, vbH, cellH);
             let p3x: i32 = svgToPxXformX256(attrX, attrY + ryVal, curRec, vbX, vbW, cellW);
@@ -3997,7 +3997,7 @@ export function ttfDrawSvgGlyphWithScratch32(
           }
         }
         if (hasStroke) {
-          store<i32>(workScr + 4, attrStrokeAlpha < 255 ? 1 : 0);
+          store<i32>(workScr + 4, 1 if attrStrokeAlpha < 255 else 0);
           store<i32>(workScr + 8, attrStrokeAlpha);
           store<i32>(strokeSt + 0, attrLineCap);
           store<i32>(strokeSt + 4, attrLineJoin);
@@ -4022,7 +4022,7 @@ export function ttfDrawSvgGlyphWithScratch32(
           }
           store<i32>(strokeSt + 60, 0);
           if (svgRasterizeEdges32(drawFb, drawPitch, drawFbW, drawFbH, drawX, drawY, cellW, cellH,
-            attrStroke, 0, workScr, 0 as usize, 0, 0, 0, 0, 0, 0, 0)) {
+            attrStroke, 0, workScr, 0usize, 0, 0, 0, 0, 0, 0, 0)) {
             drawn += 1;
           }
         }
@@ -4038,7 +4038,7 @@ export function ttfDrawSvgGlyphWithScratch32(
         if (ok) drawn += 1;
       }
       if (hasStroke) {
-        store<i32>(workScr + 4, attrStrokeAlpha < 255 ? 1 : 0);
+        store<i32>(workScr + 4, 1 if attrStrokeAlpha < 255 else 0);
         store<i32>(workScr + 8, attrStrokeAlpha);
         store<i32>(strokeSt + 0, attrLineCap);
         store<i32>(strokeSt + 4, attrLineJoin);
@@ -4050,7 +4050,7 @@ export function ttfDrawSvgGlyphWithScratch32(
           svgPtr, dStart, dEnd, vbX, vbY, vbW, vbH,
           drawFb, drawPitch, drawFbW, drawFbH, drawX, drawY, cellW, cellH,
           attrStroke, 0, workScr, curRec,
-          0 as usize, 0, 0, 0, 0, 0, 0, 0, halfW256
+          0usize, 0, 0, 0, 0, 0, 0, 0, halfW256
         );
         store<i32>(strokeSt + 60, 0);
         if (okS) drawn += 1;
@@ -4084,7 +4084,7 @@ export function ttfDrawSvgGlyphWithScratch32(
         }
       }
       if (hasStroke) {
-        store<i32>(workScr + 4, attrStrokeAlpha < 255 ? 1 : 0);
+        store<i32>(workScr + 4, 1 if attrStrokeAlpha < 255 else 0);
         store<i32>(workScr + 8, attrStrokeAlpha);
         store<i32>(strokeSt + 0, attrLineCap);
         store<i32>(strokeSt + 4, attrLineJoin);
@@ -4115,14 +4115,14 @@ export function ttfDrawSvgGlyphWithScratch32(
         if (hasFirst && tagKind == 10) svgAddStrokeSeg(edges, edgeCountPtr, 1024, px0, py0, fx, fy, halfW256);
         store<i32>(strokeSt + 60, 0);
         if (svgRasterizeEdges32(drawFb, drawPitch, drawFbW, drawFbH, drawX, drawY, cellW, cellH,
-          attrStroke, 0, workScr, 0 as usize, 0, 0, 0, 0, 0, 0, 0)) {
+          attrStroke, 0, workScr, 0usize, 0, 0, 0, 0, 0, 0, 0)) {
           drawn += 1;
         }
       }
     }
     store<i32>(workScr + 4, 0);
     store<i32>(activeClipRect, 0);
-    store<usize>(workScr + 12, 0 as usize);
+    store<usize>(workScr + 12, 0usize);
     if (hasPathClip) {
       for (let py: i32 = 0; py < cellH; py++) {
         let pyFb: i32 = dstY + py;
@@ -4181,8 +4181,8 @@ export function ttfDrawStyledParagraph32(
   let ptrSz: i32 = sizeof(usize) as i32;
   let primaryFont: usize = load<usize>(fontListPtr);
   if (primaryFont == 0) return 0;
-  let pf: TtfFont = changetype<TtfFont>(primaryFont);
-  let upem: i32 = pf.unitsPerEm > 0 ? pf.unitsPerEm : 1000;
+  let pf: TtfFont = (primaryFont as TtfFont);
+  let upem: i32 = pf.unitsPerEm if pf.unitsPerEm > 0 else 1000;
 
   // Partition scratch80k[58368..66560] which is untouched by ttfDrawEmojiOrColorGlyph32
   // (ttfDrawColorGlyph32 uses 0..31048; decodePngRgba32 uses 0..57792 & 73728..81920).
@@ -4192,7 +4192,7 @@ export function ttfDrawStyledParagraph32(
   let lineCpsBuf: usize = scratch80k + 61952; // 128 * 4 = 512 bytes
   let shapeScr: usize = scratch80k + 62464;   // 4096 bytes
 
-  let maxWidthUnits: i32 = maxWidthPx > 0 ? ((((maxWidthPx as i64) * (upem as i64)) / (pxSize as i64)) as i32) : 0;
+  let maxWidthUnits: i32 = ((((maxWidthPx as i64) * (upem as i64)) / (pxSize as i64)) as i32) if maxWidthPx > 0 else 0;
   let lineCount: i32 = layoutParagraphLines(primaryFont, utf8Ptr, utf8Len, maxWidthUnits, linesBuf, 64, shapeScr);
   if (lineCount <= 0) return 0;
 
@@ -4235,7 +4235,7 @@ export function ttfDrawStyledParagraph32(
 
     for (let i: i32 = 0; i < nGlyphs; i++) {
       store<i32>(fontIdxBuf + ((i * 4) as usize), 0);
-      let cpIdx: i32 = (baseRtl != 0 && i < cpCnt) ? (cpCnt - 1 - i) : i;
+      let cpIdx: i32 = (cpCnt - 1 - i) if (baseRtl != 0 && i < cpCnt) else i;
       if (i < cpCnt && load<i32>(lineCpsBuf + ((cpIdx * 4) as usize)) == 0xAD) {
         // U+00AD soft hyphen is invisible inline
         let sRec: usize = shapedBuf + ((i * 16) as usize);
@@ -4251,10 +4251,10 @@ export function ttfDrawStyledParagraph32(
           let fbGid: i32 = ttfGetGlyphIndex(fbFont, cp);
           if (fbGid > 0) {
             let sRec: usize = shapedBuf + ((i * 16) as usize);
-            ttfGetHMetrics(fbFont, fbGid, shapeScr, 0 as usize);
+            ttfGetHMetrics(fbFont, fbGid, shapeScr, 0usize);
             let fbAdv: i32 = load<i32>(shapeScr);
-            let fbf: TtfFont = changetype<TtfFont>(fbFont);
-            let fbUpem: i32 = fbf.unitsPerEm > 0 ? fbf.unitsPerEm : 1000;
+            let fbf: TtfFont = (fbFont as TtfFont);
+            let fbUpem: i32 = fbf.unitsPerEm if fbf.unitsPerEm > 0 else 1000;
             let scaledAdv: i32 = (((fbAdv as i64) * (upem as i64)) / (fbUpem as i64)) as i32;
             store<i32>(sRec + 0, fbGid);
             store<i32>(sRec + 4, scaledAdv);
@@ -4269,7 +4269,7 @@ export function ttfDrawStyledParagraph32(
     if ((lFlags & 2) != 0 && nGlyphs < 128) {
       let hyphGid: i32 = ttfGetGlyphIndex(primaryFont, 0x2D);
       if (hyphGid > 0) {
-        ttfGetHMetrics(primaryFont, hyphGid, shapeScr, 0 as usize);
+        ttfGetHMetrics(primaryFont, hyphGid, shapeScr, 0usize);
         let hyphAdv: i32 = load<i32>(shapeScr);
         let hRec: usize = shapedBuf + ((nGlyphs * 16) as usize);
         store<i32>(hRec + 0, hyphGid);
@@ -4285,7 +4285,7 @@ export function ttfDrawStyledParagraph32(
     // Justify soft-wrapped lines (Arabic kashida or inter-word space stretching)
     if (justify != 0 && maxWidthUnits > 0 && (lFlags & 1) == 0 && nGlyphs > 0) {
       let oldN: i32 = nGlyphs;
-      let useKashida: i32 = (hasArabic || baseRtl != 0) ? 1 : 0;
+      let useKashida: i32 = 1 if (hasArabic || baseRtl != 0) else 0;
       let optHang: i32 = 0;
       if (lastCp == 0x2C || lastCp == 0x2E || lastCp == 0x3A || lastCp == 0x3B || lastCp == 0x21 || lastCp == 0x3F
         || lastCp == 0x2D || lastCp == 0x2013 || lastCp == 0x2014 || lastCp == 0x3001 || lastCp == 0x3002
@@ -4320,7 +4320,7 @@ export function ttfDrawStyledParagraph32(
       let xOffUnits: i32 = load<i32>(sRec + 8);
       let yOffUnits: i32 = load<i32>(sRec + 12);
       let fi: i32 = load<i32>(fontIdxBuf + ((i * 4) as usize));
-      let chosenFont: usize = (fi >= 0 && fi < fontCount) ? load<usize>(fontListPtr + ((fi * ptrSz) as usize)) : primaryFont;
+      let chosenFont: usize = load<usize>(fontListPtr + ((fi * ptrSz) as usize)) if (fi >= 0 && fi < fontCount) else primaryFont;
       if (chosenFont == 0) chosenFont = primaryFont;
 
       let gx: i32 = penX + ((((xOffUnits as i64) * (pxSize as i64)) / (upem as i64)) as i32);

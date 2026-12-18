@@ -3,7 +3,7 @@
 
 import { stdAlloc, stdSliceEq } from "../../std/alloc/arena";
 import { powF64 } from "../../std/math/elementary";
-import { Interval } from "../../std/solve/interval";
+import { Interval } from "../../std/math/interval";
 import { unitLookup } from "../../std/units/units";
 import { LEX_FLOAT, LEX_INT, LEX_STR } from "../../dsl/automata";
 import { CST_ANON_LIST, CstArena, CstNode, cstNodePtr } from "../../dsl/linear-cst";
@@ -93,10 +93,10 @@ export struct SysmlExprArena {
   cap: i32;
 }
 
-export fn sysmlExprArenaNew(initCap: i32): usize {
-  let c: i32 = initCap > 32 ? initCap : 128;
+export function sysmlExprArenaNew(initCap: i32): usize {
+  let c: i32 = initCap if initCap > 32 else 128;
   let ap: usize = stdAlloc(sizeof(SysmlExprArena));
-  let a: SysmlExprArena = changetype<SysmlExprArena>(ap);
+  let a: SysmlExprArena = (ap as SysmlExprArena);
   a.cap = c;
   a.count = 0;
   a.nodesPtr = stdAlloc(c * sizeof(SysmlExprNode));
@@ -104,14 +104,14 @@ export fn sysmlExprArenaNew(initCap: i32): usize {
 }
 
 @unsafe
-export fn sysmlExprPtr(ap: usize, id: i32): usize {
-  let a: SysmlExprArena = changetype<SysmlExprArena>(ap);
+export function sysmlExprPtr(ap: usize, id: i32): usize {
+  let a: SysmlExprArena = (ap as SysmlExprArena);
   return a.nodesPtr + ((id * sizeof(SysmlExprNode)) as usize);
 }
 
 @unsafe
 function allocExprNode(ap: usize, kind: i32, start: i32, end: i32): i32 {
-  let a: SysmlExprArena = changetype<SysmlExprArena>(ap);
+  let a: SysmlExprArena = (ap as SysmlExprArena);
   if (a.count >= a.cap) {
     let nc: i32 = a.cap * 2;
     let nb: usize = stdAlloc(nc * sizeof(SysmlExprNode));
@@ -121,7 +121,7 @@ function allocExprNode(ap: usize, kind: i32, start: i32, end: i32): i32 {
   }
   let id: i32 = a.count;
   a.count += 1;
-  let n: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ap, id));
+  let n: SysmlExprNode = ((sysmlExprPtr(ap, id)) as SysmlExprNode);
   n.kind = kind;
   n.op = 0;
   n.left = -1;
@@ -136,7 +136,7 @@ function allocExprNode(ap: usize, kind: i32, start: i32, end: i32): i32 {
   return id;
 }
 
-export fn sysmlParseF64Slice(p: usize, len: i32): f64 {
+export function sysmlParseF64Slice(p: usize, len: i32): f64 {
   if (p == 0 || len <= 0) return 0.0;
   let i: i32 = 0;
   let neg: bool = false;
@@ -180,10 +180,10 @@ export fn sysmlParseF64Slice(p: usize, len: i32): f64 {
       if (c >= 48 && c <= 57) { exp = exp * 10 + (c - 48); i += 1; }
       else break;
     }
-    let scale: f64 = powF64(10.0, eneg ? -(exp as f64) : (exp as f64));
+    let scale: f64 = powF64(10.0, -(exp as f64) if eneg else (exp as f64));
     val = val * scale;
   }
-  return neg ? -val : val;
+  return -val if neg else val;
 }
 
 function classifyOp(p: usize, len: i32): i32 {
@@ -247,9 +247,9 @@ function collectFlatExprItems(
   depth: i32
 ): void {
   if (nodeId < 0 || depth > 64) return;
-  let c: i32 = changetype<CstNode>(cstNodePtr(cstArenaPtr, nodeId)).firstChild;
+  let c: i32 = ((cstNodePtr(cstArenaPtr, nodeId)) as CstNode).firstChild;
   while (c >= 0) {
-    let cn: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, c));
+    let cn: CstNode = ((cstNodePtr(cstArenaPtr, c)) as CstNode);
     if (cn.firstChild < 0) {
       if (cn.end > cn.start && cntPtr[0] < cap) {
         outIds[cntPtr[0]] = c;
@@ -283,7 +283,7 @@ function lowerCallArgs(
   collectFlatExprItems(cstArenaPtr, argListId, items, cntBox, 32, 0);
   let placed: i32 = 0;
   for (let i: i32 = 0; i < cntBox[0] && placed < 2; i += 1) {
-    let cn: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, items[i]));
+    let cn: CstNode = ((cstNodePtr(cstArenaPtr, items[i])) as CstNode);
     if (cn.kind == CST_R_CALL_ARG) {
       let eid: i32 = sysmlLowerCstExpr(exprArenaPtr, cstArenaPtr, items[i]);
       if (eid >= 0) {
@@ -296,10 +296,10 @@ function lowerCallArgs(
 }
 
 @unsafe
-export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: i32): i32 {
+export function sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: i32): i32 {
   if (cstArenaPtr == 0 || cstNodeId < 0) return -1;
-  let ca: CstArena = changetype<CstArena>(cstArenaPtr);
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, cstNodeId));
+  let ca: CstArena = (cstArenaPtr as CstArena);
+  let cn: CstNode = ((cstNodePtr(cstArenaPtr, cstNodeId)) as CstNode);
   let k: i32 = cn.kind;
 
   if (k == CST_R_VALUE_INIT || k == CST_R_CONSTRAINT_ASSERT_STMT) {
@@ -309,7 +309,7 @@ export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: 
   if (k == CST_R_EXPR || k == CST_R_NAMESPACE_MEMBER || k == CST_ANON_LIST) {
     let ch: i32 = cn.firstChild;
     while (ch >= 0) {
-      let chn: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, ch));
+      let chn: CstNode = ((cstNodePtr(cstArenaPtr, ch)) as CstNode);
       if (chn.firstChild >= 0 || chn.kind == LEX_INT || chn.kind == LEX_FLOAT || chn.kind == LEX_STR) {
         let res: i32 = sysmlLowerCstExpr(exprArenaPtr, cstArenaPtr, ch);
         if (res >= 0) return res;
@@ -323,15 +323,15 @@ export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: 
     let firstE: i32 = -1;
     let lastE: i32 = -1;
     while (ch >= 0) {
-      let chn: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, ch));
+      let chn: CstNode = ((cstNodePtr(cstArenaPtr, ch)) as CstNode);
       if (chn.kind == CST_R_EXPR) {
         if (firstE < 0) firstE = ch;
         lastE = ch;
       }
       ch = chn.nextSibling;
     }
-    let pick: i32 = lastE >= 0 ? lastE : firstE;
-    return pick >= 0 ? sysmlLowerCstExpr(exprArenaPtr, cstArenaPtr, pick) : -1;
+    let pick: i32 = lastE if lastE >= 0 else firstE;
+    return sysmlLowerCstExpr(exprArenaPtr, cstArenaPtr, pick) if pick >= 0 else -1;
   }
 
   if (k == CST_R_COND_EXPR) {
@@ -342,7 +342,7 @@ export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: 
     let exprs: ptr<i32> = stdAlloc(4 * 4) as ptr<i32>;
     let ec: i32 = 0;
     for (let i: i32 = 0; i < cntBox[0] && ec < 3; i += 1) {
-      let inN: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, items[i]));
+      let inN: CstNode = ((cstNodePtr(cstArenaPtr, items[i])) as CstNode);
       if (inN.firstChild >= 0) {
         exprs[ec] = items[i];
         ec += 1;
@@ -354,7 +354,7 @@ export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: 
       let e1: i32 = sysmlLowerCstExpr(exprArenaPtr, cstArenaPtr, exprs[1]);
       let e2: i32 = sysmlLowerCstExpr(exprArenaPtr, cstArenaPtr, exprs[2]);
       let id: i32 = allocExprNode(exprArenaPtr, SE_IF, cn.start, cn.end);
-      let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, id));
+      let en: SysmlExprNode = ((sysmlExprPtr(exprArenaPtr, id)) as SysmlExprNode);
       en.left = e0;
       en.right = e1;
       en.extra = e2;
@@ -385,7 +385,7 @@ export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: 
     let pendingOp: i32 = -1;
     for (let i: i32 = 0; i < cntBox[0]; i += 1) {
       let cid: i32 = items[i];
-      let subN: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, cid));
+      let subN: CstNode = ((cstNodePtr(cstArenaPtr, cid)) as CstNode);
       if (subN.firstChild < 0) {
         pendingOp = cid;
       } else {
@@ -393,11 +393,11 @@ export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: 
         if (curId < 0) {
           curId = rhsId;
         } else if (rhsId >= 0 && pendingOp >= 0) {
-          let on: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, pendingOp));
-          let ln: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, curId));
-          let rn: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, rhsId));
+          let on: CstNode = ((cstNodePtr(cstArenaPtr, pendingOp)) as CstNode);
+          let ln: SysmlExprNode = ((sysmlExprPtr(exprArenaPtr, curId)) as SysmlExprNode);
+          let rn: SysmlExprNode = ((sysmlExprPtr(exprArenaPtr, rhsId)) as SysmlExprNode);
           let id: i32 = allocExprNode(exprArenaPtr, SE_BIN, ln.start, rn.end);
-          let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, id));
+          let en: SysmlExprNode = ((sysmlExprPtr(exprArenaPtr, id)) as SysmlExprNode);
           en.left = curId;
           en.right = rhsId;
           let os: i32 = trimExprStart(ca.srcPtr, on.start, on.end);
@@ -418,10 +418,10 @@ export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: 
     collectFlatExprItems(cstArenaPtr, cstNodeId, items, cntBox, 8, 0);
     if (cntBox[0] == 1) return sysmlLowerCstExpr(exprArenaPtr, cstArenaPtr, items[0]);
     if (cntBox[0] >= 2) {
-      let on: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, items[0]));
+      let on: CstNode = ((cstNodePtr(cstArenaPtr, items[0])) as CstNode);
       let lid: i32 = sysmlLowerCstExpr(exprArenaPtr, cstArenaPtr, items[1]);
       let id: i32 = allocExprNode(exprArenaPtr, SE_UNARY, on.start, cn.end);
-      let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, id));
+      let en: SysmlExprNode = ((sysmlExprPtr(exprArenaPtr, id)) as SysmlExprNode);
       en.left = lid;
       let os: i32 = trimExprStart(ca.srcPtr, on.start, on.end);
       let oe: i32 = trimExprEnd(ca.srcPtr, os, on.end);
@@ -445,16 +445,16 @@ export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: 
     let i: i32 = 1;
     while (i < cntBox[0]) {
       let cid: i32 = items[i];
-      let subN: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, cid));
+      let subN: CstNode = ((cstNodePtr(cstArenaPtr, cid)) as CstNode);
       if (subN.kind == CST_R_UNIT_REF) {
         let uNode: i32 = cstField_unit(cstArenaPtr, cid);
         if (uNode < 0) uNode = cid;
-        let un: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, uNode));
+        let un: CstNode = ((cstNodePtr(cstArenaPtr, uNode)) as CstNode);
         let us: i32 = trimExprStart(ca.srcPtr, un.start, un.end);
         let ue: i32 = trimExprEnd(ca.srcPtr, us, un.end);
-        let curStart: i32 = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, curId)).start;
+        let curStart: i32 = ((sysmlExprPtr(exprArenaPtr, curId)) as SysmlExprNode).start;
         let id: i32 = allocExprNode(exprArenaPtr, SE_UNIT, curStart, subN.end);
-        let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, id));
+        let en: SysmlExprNode = ((sysmlExprPtr(exprArenaPtr, id)) as SysmlExprNode);
         en.left = curId;
         en.textPtr = ca.srcPtr + (us as usize);
         en.textLen = ue - us;
@@ -462,13 +462,13 @@ export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: 
         i += 1;
       } else if (subN.firstChild < 0 && stdSliceEq(ca.srcPtr + (subN.start as usize), subN.end - subN.start, "." as usize, 1)) {
         if (i + 1 < cntBox[0]) {
-          let rn: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, items[i + 1]));
+          let rn: CstNode = ((cstNodePtr(cstArenaPtr, items[i + 1])) as CstNode);
           if (rn.kind == CST_R_MEMBER_IDENT || rn.kind == CST_R_NAME_IDENT) {
             let rs: i32 = trimExprStart(ca.srcPtr, rn.start, rn.end);
             let re: i32 = trimExprEnd(ca.srcPtr, rs, rn.end);
-            let curStart: i32 = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, curId)).start;
+            let curStart: i32 = ((sysmlExprPtr(exprArenaPtr, curId)) as SysmlExprNode).start;
             let id: i32 = allocExprNode(exprArenaPtr, SE_MEMBER, curStart, re);
-            let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, id));
+            let en: SysmlExprNode = ((sysmlExprPtr(exprArenaPtr, id)) as SysmlExprNode);
             en.left = curId;
             en.textPtr = ca.srcPtr + (rs as usize);
             en.textLen = re - rs;
@@ -479,18 +479,18 @@ export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: 
         }
         i += 1;
       } else if (subN.firstChild < 0 && stdSliceEq(ca.srcPtr + (subN.start as usize), subN.end - subN.start, "->" as usize, 2)) {
-        let curStart: i32 = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, curId)).start;
+        let curStart: i32 = ((sysmlExprPtr(exprArenaPtr, curId)) as SysmlExprNode).start;
         let id: i32 = allocExprNode(exprArenaPtr, SE_CALL, curStart, subN.end);
-        let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, id));
+        let en: SysmlExprNode = ((sysmlExprPtr(exprArenaPtr, id)) as SysmlExprNode);
         en.left = curId;
         if (i + 1 < cntBox[0]) {
-          let mn: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, items[i + 1]));
+          let mn: CstNode = ((cstNodePtr(cstArenaPtr, items[i + 1])) as CstNode);
           let ms: i32 = trimExprStart(ca.srcPtr, mn.start, mn.end);
           let me: i32 = trimExprEnd(ca.srcPtr, ms, mn.end);
           en.textPtr = ca.srcPtr + (ms as usize);
           en.textLen = me - ms;
           i += 2;
-          if (i < cntBox[0] && changetype<CstNode>(cstNodePtr(cstArenaPtr, items[i])).kind == CST_R_ARG_LIST) {
+          if (i < cntBox[0] && ((cstNodePtr(cstArenaPtr, items[i])) as CstNode).kind == CST_R_ARG_LIST) {
             let a0Box: ptr<i32> = stdAlloc(4) as ptr<i32>;
             let a1Box: ptr<i32> = stdAlloc(4) as ptr<i32>;
             lowerCallArgs(exprArenaPtr, cstArenaPtr, items[i], a0Box, a1Box);
@@ -502,12 +502,12 @@ export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: 
         }
         curId = id;
       } else if (subN.kind == CST_R_ARG_LIST) {
-        let prevEn: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, curId));
+        let prevEn: SysmlExprNode = ((sysmlExprPtr(exprArenaPtr, curId)) as SysmlExprNode);
         let a0Box: ptr<i32> = stdAlloc(4) as ptr<i32>;
         let a1Box: ptr<i32> = stdAlloc(4) as ptr<i32>;
         lowerCallArgs(exprArenaPtr, cstArenaPtr, cid, a0Box, a1Box);
         let id: i32 = allocExprNode(exprArenaPtr, SE_CALL, prevEn.start, subN.end);
-        let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, id));
+        let en: SysmlExprNode = ((sysmlExprPtr(exprArenaPtr, id)) as SysmlExprNode);
         en.left = a0Box[0];
         en.right = a1Box[0];
         en.textPtr = prevEn.textPtr;
@@ -531,7 +531,7 @@ export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: 
     let firstLeaf: i32 = -1;
     for (let i: i32 = 0; i < cntBox[0]; i += 1) {
       let cid: i32 = items[i];
-      let subN: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, cid));
+      let subN: CstNode = ((cstNodePtr(cstArenaPtr, cid)) as CstNode);
       if (subN.firstChild < 0) {
         if (firstLeaf < 0) firstLeaf = cid;
       } else if (subN.kind == CST_R_QNAME) {
@@ -541,7 +541,7 @@ export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: 
       }
     }
     if (qRaw >= 0) {
-      let qn: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, qRaw));
+      let qn: CstNode = ((cstNodePtr(cstArenaPtr, qRaw)) as CstNode);
       let qs: i32 = trimExprStart(ca.srcPtr, qn.start, qn.end);
       let qe: i32 = trimExprEnd(ca.srcPtr, qs, qn.end);
       if (alRaw >= 0) {
@@ -549,7 +549,7 @@ export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: 
         let a1Box: ptr<i32> = stdAlloc(4) as ptr<i32>;
         lowerCallArgs(exprArenaPtr, cstArenaPtr, alRaw, a0Box, a1Box);
         let id: i32 = allocExprNode(exprArenaPtr, SE_CALL, cn.start, cn.end);
-        let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, id));
+        let en: SysmlExprNode = ((sysmlExprPtr(exprArenaPtr, id)) as SysmlExprNode);
         en.left = a0Box[0];
         en.right = a1Box[0];
         en.textPtr = ca.srcPtr + (qs as usize);
@@ -557,18 +557,18 @@ export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: 
         return id;
       }
       let id: i32 = allocExprNode(exprArenaPtr, SE_IDENT, qs, qe);
-      let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, id));
+      let en: SysmlExprNode = ((sysmlExprPtr(exprArenaPtr, id)) as SysmlExprNode);
       en.textPtr = ca.srcPtr + (qs as usize);
       en.textLen = qe - qs;
       return id;
     }
     if (firstLeaf >= 0) {
-      let fn0: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, firstLeaf));
+      let fn0: CstNode = ((cstNodePtr(cstArenaPtr, firstLeaf)) as CstNode);
       let fs: i32 = trimExprStart(ca.srcPtr, fn0.start, fn0.end);
       let fe: i32 = trimExprEnd(ca.srcPtr, fs, fn0.end);
       if (fn0.kind == LEX_INT || fn0.kind == LEX_FLOAT) {
         let id: i32 = allocExprNode(exprArenaPtr, SE_NUM, fs, fe);
-        let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, id));
+        let en: SysmlExprNode = ((sysmlExprPtr(exprArenaPtr, id)) as SysmlExprNode);
         en.numVal = sysmlParseF64Slice(ca.srcPtr + (fs as usize), fe - fs);
         en.textPtr = ca.srcPtr + (fs as usize);
         en.textLen = fe - fs;
@@ -576,16 +576,16 @@ export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: 
       }
       if (fn0.kind == LEX_STR) {
         let id: i32 = allocExprNode(exprArenaPtr, SE_STR, fs, fe);
-        let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, id));
+        let en: SysmlExprNode = ((sysmlExprPtr(exprArenaPtr, id)) as SysmlExprNode);
         en.textPtr = ca.srcPtr + (fs as usize);
         en.textLen = fe - fs;
         return id;
       }
       if (stdSliceEq(ca.srcPtr + (fs as usize), fe - fs, "true" as usize, 4) || stdSliceEq(ca.srcPtr + (fs as usize), fe - fs, "false" as usize, 5)) {
         let id: i32 = allocExprNode(exprArenaPtr, SE_BOOL, fs, fe);
-        let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, id));
-        en.boolVal = stdSliceEq(ca.srcPtr + (fs as usize), fe - fs, "true" as usize, 4) ? 1 : 0;
-        en.numVal = en.boolVal != 0 ? 1.0 : 0.0;
+        let en: SysmlExprNode = ((sysmlExprPtr(exprArenaPtr, id)) as SysmlExprNode);
+        en.boolVal = 1 if stdSliceEq(ca.srcPtr + (fs as usize), fe - fs, "true" as usize, 4) else 0;
+        en.numVal = 1.0 if en.boolVal != 0 else 0.0;
         return id;
       }
       if ((stdSliceEq(ca.srcPtr + (fs as usize), fe - fs, "(" as usize, 1) || stdSliceEq(ca.srcPtr + (fs as usize), fe - fs, "[" as usize, 1)) && alRaw >= 0) {
@@ -595,7 +595,7 @@ export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: 
         return a0Box[0];
       }
       let id: i32 = allocExprNode(exprArenaPtr, SE_IDENT, fs, fe);
-      let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(exprArenaPtr, id));
+      let en: SysmlExprNode = ((sysmlExprPtr(exprArenaPtr, id)) as SysmlExprNode);
       en.textPtr = ca.srcPtr + (fs as usize);
       en.textLen = fe - fs;
       return id;
@@ -608,14 +608,14 @@ export fn sysmlLowerCstExpr(exprArenaPtr: usize, cstArenaPtr: usize, cstNodeId: 
     while (ch >= 0) {
       let res: i32 = sysmlLowerCstExpr(exprArenaPtr, cstArenaPtr, ch);
       if (res >= 0) return res;
-      ch = changetype<CstNode>(cstNodePtr(cstArenaPtr, ch)).nextSibling;
+      ch = ((cstNodePtr(cstArenaPtr, ch)) as CstNode).nextSibling;
     }
   }
   return -1;
 }
 
 // Evaluate constant/numeric expression (with optional single-variable binding table)
-export fn sysmlEvalExpr(
+export function sysmlEvalExpr(
   ap: usize,
   exprId: i32,
   varNamesPtr: usize,
@@ -628,7 +628,7 @@ export fn sysmlEvalExpr(
     if ((okOut as usize) != 0) okOut[0] = 0;
     return 0.0;
   }
-  let n: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ap, exprId));
+  let n: SysmlExprNode = ((sysmlExprPtr(ap, exprId)) as SysmlExprNode);
   if (n.kind == SE_NUM || n.kind == SE_BOOL) {
     if ((okOut as usize) != 0) okOut[0] = 1;
     return n.numVal;
@@ -651,7 +651,7 @@ export fn sysmlEvalExpr(
     let v: f64 = sysmlEvalExpr(ap, n.left, varNamesPtr, varNameLensPtr, varValsPtr, varCount, okOut);
     if ((okOut as usize) != 0 && okOut[0] == 0) return 0.0;
     if (n.op == SOP_NEG) return -v;
-    if (n.op == SOP_NOT) return v == 0.0 ? 1.0 : 0.0;
+    if (n.op == SOP_NOT) return 1.0 if v == 0.0 else 0.0;
     return v;
   }
   if (n.kind == SE_BIN) {
@@ -662,32 +662,32 @@ export fn sysmlEvalExpr(
     if (n.op == SOP_ADD) return l + r;
     if (n.op == SOP_SUB) return l - r;
     if (n.op == SOP_MUL) return l * r;
-    if (n.op == SOP_DIV) return r != 0.0 ? l / r : 0.0;
+    if (n.op == SOP_DIV) return l / r if r != 0.0 else 0.0;
     if (n.op == SOP_POW) return powF64(l, r);
-    if (n.op == SOP_EQ) return l == r ? 1.0 : 0.0;
-    if (n.op == SOP_NEQ) return l != r ? 1.0 : 0.0;
-    if (n.op == SOP_LT) return l < r ? 1.0 : 0.0;
-    if (n.op == SOP_LE) return l <= r ? 1.0 : 0.0;
-    if (n.op == SOP_GT) return l > r ? 1.0 : 0.0;
-    if (n.op == SOP_GE) return l >= r ? 1.0 : 0.0;
-    if (n.op == SOP_AND) return (l != 0.0 && r != 0.0) ? 1.0 : 0.0;
-    if (n.op == SOP_OR) return (l != 0.0 || r != 0.0) ? 1.0 : 0.0;
-    if (n.op == SOP_XOR) return ((l != 0.0) != (r != 0.0)) ? 1.0 : 0.0;
-    if (n.op == SOP_IMPLIES) return (l == 0.0 || r != 0.0) ? 1.0 : 0.0;
+    if (n.op == SOP_EQ) return 1.0 if l == r else 0.0;
+    if (n.op == SOP_NEQ) return 1.0 if l != r else 0.0;
+    if (n.op == SOP_LT) return 1.0 if l < r else 0.0;
+    if (n.op == SOP_LE) return 1.0 if l <= r else 0.0;
+    if (n.op == SOP_GT) return 1.0 if l > r else 0.0;
+    if (n.op == SOP_GE) return 1.0 if l >= r else 0.0;
+    if (n.op == SOP_AND) return 1.0 if (l != 0.0 && r != 0.0) else 0.0;
+    if (n.op == SOP_OR) return 1.0 if (l != 0.0 || r != 0.0) else 0.0;
+    if (n.op == SOP_XOR) return 1.0 if ((l != 0.0) != (r != 0.0)) else 0.0;
+    if (n.op == SOP_IMPLIES) return 1.0 if (l == 0.0 || r != 0.0) else 0.0;
   }
   if (n.kind == SE_IF) {
     let cond: f64 = sysmlEvalExpr(ap, n.left, varNamesPtr, varNameLensPtr, varValsPtr, varCount, okOut);
     if ((okOut as usize) != 0 && okOut[0] == 0) return 0.0;
-    return sysmlEvalExpr(ap, cond != 0.0 ? n.right : n.extra, varNamesPtr, varNameLensPtr, varValsPtr, varCount, okOut);
+    return sysmlEvalExpr(ap, n.right if cond != 0.0 else n.extra, varNamesPtr, varNameLensPtr, varValsPtr, varCount, okOut);
   }
   if ((okOut as usize) != 0) okOut[0] = 0;
   return 0.0;
 }
 
-// Interval evaluation over expression tree using outward-rounded std/solve/interval.ms
-export fn sysmlEvalInterval(ap: usize, exprId: i32): Interval {
+// Interval evaluation over expression tree using outward-rounded std/math/interval.ms
+export function sysmlEvalInterval(ap: usize, exprId: i32): Interval {
   if (ap == 0 || exprId < 0) return Interval.entire();
-  let n: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ap, exprId));
+  let n: SysmlExprNode = ((sysmlExprPtr(ap, exprId)) as SysmlExprNode);
   if (n.kind == SE_NUM) return Interval.fromPoint(n.numVal);
   if (n.kind == SE_UNIT) return sysmlEvalInterval(ap, n.left);
   if (n.kind == SE_UNARY) {
@@ -708,9 +708,9 @@ export fn sysmlEvalInterval(ap: usize, exprId: i32): Interval {
 }
 
 // Extract unit Spec pointer if expression carries an explicit unit `[unit]`
-export fn sysmlExprUnitSpec(ap: usize, exprId: i32): usize {
+export function sysmlExprUnitSpec(ap: usize, exprId: i32): usize {
   if (ap == 0 || exprId < 0) return 0;
-  let n: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ap, exprId));
+  let n: SysmlExprNode = ((sysmlExprPtr(ap, exprId)) as SysmlExprNode);
   if (n.kind == SE_UNIT && n.textPtr != 0 && n.textLen > 0) {
     return unitLookup(n.textPtr, n.textLen);
   }

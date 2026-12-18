@@ -47,7 +47,7 @@ export function cpaNew(): usize {
   let rCap: i32 = 64;
   let aCap: i32 = 256;
   let ptr: usize = alloc(sizeof(CpaAnalyzer));
-  let a: CpaAnalyzer = changetype<CpaAnalyzer>(ptr);
+  let a: CpaAnalyzer = ptr as CpaAnalyzer;
   a.rulesPtr = alloc(rCap * sizeof(CpaRulePattern));
   a.ruleCount = 0;
   a.ruleCap = rCap;
@@ -71,7 +71,7 @@ export function cpaAddRulePattern(
   guardValHash: u32
 ): i32 {
   if (cpaPtr == 0) return -1;
-  let a: CpaAnalyzer = changetype<CpaAnalyzer>(cpaPtr);
+  let a: CpaAnalyzer = cpaPtr as CpaAnalyzer;
   if (a.ruleCount >= a.ruleCap) {
     let newCap: i32 = a.ruleCap * 2;
     let newBuf: usize = alloc(newCap * sizeof(CpaRulePattern));
@@ -84,7 +84,7 @@ export function cpaAddRulePattern(
   }
   let idx: i32 = a.ruleCount;
   a.ruleCount += 1;
-  let r: CpaRulePattern = changetype<CpaRulePattern>(a.rulesPtr + ((idx * sizeof(CpaRulePattern)) as usize));
+  let r: CpaRulePattern = (a.rulesPtr + ((idx * sizeof(CpaRulePattern)) as usize)) as CpaRulePattern;
   r.ruleId = ruleId;
   r.srcTypeHash = srcTypeHash;
   r.tgtTypeHash = tgtTypeHash;
@@ -101,7 +101,7 @@ export function cpaAddRulePattern(
 
 export function cpaAddRuleAttr(cpaPtr: usize, ruleIdx: i32, attrHash: u32, isMapped: bool, isComplement: bool): void {
   if (cpaPtr == 0) return;
-  let a: CpaAnalyzer = changetype<CpaAnalyzer>(cpaPtr);
+  let a: CpaAnalyzer = cpaPtr as CpaAnalyzer;
   if (ruleIdx < 0 || ruleIdx >= a.ruleCount) return;
   if (a.attrCount >= a.attrCap) {
     let newCap: i32 = a.attrCap * 2;
@@ -113,24 +113,24 @@ export function cpaAddRuleAttr(cpaPtr: usize, ruleIdx: i32, attrHash: u32, isMap
     a.attrsPtr = newBuf;
     a.attrCap = newCap;
   }
-  let r: CpaRulePattern = changetype<CpaRulePattern>(a.rulesPtr + ((ruleIdx * sizeof(CpaRulePattern)) as usize));
+  let r: CpaRulePattern = (a.rulesPtr + ((ruleIdx * sizeof(CpaRulePattern)) as usize)) as CpaRulePattern;
   if (r.srcAttrCount == 0) r.srcAttrStart = a.attrCount;
   let aIdx: i32 = a.attrCount;
   a.attrCount += 1;
   r.srcAttrCount += 1;
-  let attr: LosslessAttr = changetype<LosslessAttr>(a.attrsPtr + ((aIdx * sizeof(LosslessAttr)) as usize));
+  let attr: LosslessAttr = (a.attrsPtr + ((aIdx * sizeof(LosslessAttr)) as usize)) as LosslessAttr;
   attr.attrHash = attrHash;
-  attr.isMapped = isMapped ? 1 : 0;
-  attr.isComplement = isComplement ? 1 : 0;
+  attr.isMapped = 1 if isMapped else 0;
+  attr.isComplement = 1 if isComplement else 0;
 }
 
 export function cpaCheckOverlap(cpaPtr: usize, idx1: i32, idx2: i32): i32 {
   if (cpaPtr == 0 || idx1 == idx2) return CPA_NO_CONFLICT;
-  let a: CpaAnalyzer = changetype<CpaAnalyzer>(cpaPtr);
+  let a: CpaAnalyzer = cpaPtr as CpaAnalyzer;
   if (idx1 < 0 || idx1 >= a.ruleCount || idx2 < 0 || idx2 >= a.ruleCount) return CPA_NO_CONFLICT;
 
-  let r1: CpaRulePattern = changetype<CpaRulePattern>(a.rulesPtr + ((idx1 * sizeof(CpaRulePattern)) as usize));
-  let r2: CpaRulePattern = changetype<CpaRulePattern>(a.rulesPtr + ((idx2 * sizeof(CpaRulePattern)) as usize));
+  let r1: CpaRulePattern = (a.rulesPtr + ((idx1 * sizeof(CpaRulePattern)) as usize)) as CpaRulePattern;
+  let r2: CpaRulePattern = (a.rulesPtr + ((idx2 * sizeof(CpaRulePattern)) as usize)) as CpaRulePattern;
 
   // Forward overlap check
   if (r1.srcTypeHash != 0 && r1.srcTypeHash == r2.srcTypeHash) {
@@ -174,9 +174,9 @@ function cpaCanChain(r1: CpaRulePattern, r2: CpaRulePattern): bool {
 
 function cpaDfsCycle(a: CpaAnalyzer, u: i32, color: ptr<i32>): void {
   color[u] = 1; // gray (in recursion stack)
-  let ru: CpaRulePattern = changetype<CpaRulePattern>(a.rulesPtr + ((u * sizeof(CpaRulePattern)) as usize));
+  let ru: CpaRulePattern = (a.rulesPtr + ((u * sizeof(CpaRulePattern)) as usize)) as CpaRulePattern;
   for (let v: i32 = 0; v < a.ruleCount; v++) {
-    let rv: CpaRulePattern = changetype<CpaRulePattern>(a.rulesPtr + ((v * sizeof(CpaRulePattern)) as usize));
+    let rv: CpaRulePattern = (a.rulesPtr + ((v * sizeof(CpaRulePattern)) as usize)) as CpaRulePattern;
     if (cpaCanChain(ru, rv)) {
       if (color[v] == 1) {
         a.cycleCount += 1;
@@ -190,7 +190,7 @@ function cpaDfsCycle(a: CpaAnalyzer, u: i32, color: ptr<i32>): void {
 
 export function cpaCountConflicts(cpaPtr: usize): i32 {
   if (cpaPtr == 0) return 0;
-  let a: CpaAnalyzer = changetype<CpaAnalyzer>(cpaPtr);
+  let a: CpaAnalyzer = cpaPtr as CpaAnalyzer;
   let conflicts: i32 = 0;
 
   for (let i: i32 = 0; i < a.ruleCount; i++) {
@@ -215,13 +215,13 @@ export function cpaCountConflicts(cpaPtr: usize): i32 {
 
 export function losslessCheckRule(cpaPtr: usize, ruleIdx: i32): i32 {
   if (cpaPtr == 0) return LOSSLESS_PROVEN;
-  let a: CpaAnalyzer = changetype<CpaAnalyzer>(cpaPtr);
+  let a: CpaAnalyzer = cpaPtr as CpaAnalyzer;
   if (ruleIdx < 0 || ruleIdx >= a.ruleCount) return LOSSLESS_PROVEN;
-  let r: CpaRulePattern = changetype<CpaRulePattern>(a.rulesPtr + ((ruleIdx * sizeof(CpaRulePattern)) as usize));
+  let r: CpaRulePattern = (a.rulesPtr + ((ruleIdx * sizeof(CpaRulePattern)) as usize)) as CpaRulePattern;
   let hasComplementUsed: bool = false;
   let hasLeak: bool = false;
   for (let i: i32 = 0; i < r.srcAttrCount; i++) {
-    let attr: LosslessAttr = changetype<LosslessAttr>(a.attrsPtr + (((r.srcAttrStart + i) * sizeof(LosslessAttr)) as usize));
+    let attr: LosslessAttr = (a.attrsPtr + (((r.srcAttrStart + i) * sizeof(LosslessAttr)) as usize)) as LosslessAttr;
     if (attr.isMapped == 0) {
       if (attr.isComplement != 0) {
         hasComplementUsed = true;
@@ -237,7 +237,7 @@ export function losslessCheckRule(cpaPtr: usize, ruleIdx: i32): i32 {
 
 export function losslessCheckRules(cpaPtr: usize): i32 {
   if (cpaPtr == 0) return 0;
-  let a: CpaAnalyzer = changetype<CpaAnalyzer>(cpaPtr);
+  let a: CpaAnalyzer = cpaPtr as CpaAnalyzer;
   let leakedRules: i32 = 0;
   for (let i: i32 = 0; i < a.ruleCount; i++) {
     if (losslessCheckRule(cpaPtr, i) == LOSSLESS_INFO_LOSS) {

@@ -1,0 +1,1258 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Statement, CFG/dominator, declaration, and whole-program type checking.
+import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
+import { alloc } from "@modelscript/std/mem/arena";
+import { AstNode, NodeKind } from "../ir/ast";
+import {
+  FieldInfo,
+  FunctionInfo,
+  GlobalInfo,
+  isNullableType,
+  isStructId,
+  LabelInfo,
+  LocalInfo,
+  NewtypeInfo,
+  StructInfo,
+  TY_BOOL,
+  TY_ERROR,
+  TY_F32,
+  TY_F64,
+  TY_I32,
+  TY_I64,
+  TY_STRUCT_BASE,
+  TY_U64,
+  TY_USIZE,
+  TY_VOID,
+  unwrapNullable,
+} from "../ir/types";
+import { diagReset } from "../diag";
+import {
+  CheckContext,
+  fnvHash256,
+  NarrowPathEntry,
+  typeByteSize,
+} from "../ir/symbols";
+import { checkError, checkErrorCode, exitOnCheckErrors, setAccumulateErrors } from "./diag";
+import {} from "./exprs";
+
+function setBit(arr: usize, words: i32, row: i32, bit: i32): void {
+  let addr = arr + (((row * words + (bit >> 5)) * 4) as usize);
+  (addr as i32*)[0] = (addr as i32*)[0] | (1 << (bit & 31));
+}
+
+function hasBit(arr: usize, words: i32, row: i32, bit: i32): bool {
+  let addr = arr + (((row * words + (bit >> 5)) * 4) as usize);
+  return ((addr as i32*)[0] & (1 << (bit & 31))) != 0;
+}
+
+export extend CheckContext {
+  findLabelInfo(namePtr: usize, nameLen: i32): usize {
+    let cur = this.firstLabel;
+    while (cur != 0) {
+      let l = (cur as LabelInfo);
+      if (bytesSliceEqual(l.namePtr, l.nameLen, namePtr, nameLen)) return cur;
+      cur = l.next;
+    }
+    return 0;
+  }
+
+  collectLabels(stmt: AstNode?): void {
+    if (stmt == null) return;
+    let node = stmt;
+    if (node.kind == NodeKind.Block) {
+      let cur = node.firstChild;
+      while (cur != null) {
+        this.collectLabels(cur);
+        cur = cur.next;
+      }
+    } else if (node.kind == NodeKind.Label) {
+      let lPtr = alloc(sizeof(LabelInfo));
+      let l = (lPtr as LabelInfo);
+      l.namePtr = node.namePtr;
+      l.nameLen = node.nameLen;
+      l.id = this.labelCount;
+      l.nodePtr = node;
+      node.resolvedIdx = l.id;
+      this.labelCount += 1;
+      l.next = this.firstLabel;
+      this.firstLabel = lPtr;
+
+      // Register block parameters as locals defined at this label's block
+      let pNode = node.firstChild;
+      while (pNode != null) {
+        let pTy = this.resolveTypeNode(pNode.typeNode);
+        pNode.resolvedType = this.unwrapPhysicalType(pTy);
+        pNode.resolvedIdx = this.addLocal(pNode.namePtr, pNode.nameLen, pTy, l.id);
+        pNode = pNode.next;
+      }
+    }
+  }
+
+  computeDominators(body: AstNode?): void {
+    if (this.labelCount <= 0 || body == null) return;
+    let n = this.labelCount;
+    let w = (n + 31) >> 5;
+    let preds = alloc(n * w * 4);
+    let dom = alloc(n * w * 4);
+
+    // Build CFG predecessor bitsets
+    let curBlk = 0;
+    let terminated = false;
+    let s = body.firstChild;
+    while (s != null) {
+      if (s.kind == NodeKind.Label) {
+        if (!terminated && s.resolvedIdx > 0 && curBlk < s.resolvedIdx) {
+          setBit(preds, w, s.resolvedIdx, curBlk);
+        }
+        curBlk = s.resolvedIdx;
+        terminated = false;
+      } else if (s.kind == NodeKind.Jump) {
+        let tInfo = this.findLabelInfo(s.namePtr, s.nameLen);
+        if (tInfo != 0) setBit(preds, w, (tInfo as LabelInfo).id, curBlk);
+        if (s.left != null) {
+          let eInfo = this.findLabelInfo(s.extPtr, s.extLen);
+          if (eInfo != 0) setBit(preds, w, (eInfo as LabelInfo).id, curBlk);
+        }
+        terminated = true;
+      } else if (s.kind == NodeKind.Return) {
+        terminated = true;
+      }
+      s = s.next;
+    }
+
+    // Iterative multi-word dominator fixed-point
+    setBit(dom, w, 0, 0); // dom[0] = {0}
+    let b = 1;
+    while (b < n) {
+      let wi = 0;
+      while (wi < w) {
+        (dom as i32*)[b * w + wi] = -1;
+        wi += 1;
+      }
+      b += 1;
+    }
+
+    let tmp = alloc(w * 4);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      b = 1;
+      while (b < n) {
+        let hasPred = false;
+        let wi = 0;
+        while (wi < w) { (tmp as i32*)[wi] = -1; wi += 1; }
+        let p = 0;
+        while (p < n) {
+          if (hasBit(preds, w, b, p)) {
+            hasPred = true;
+            wi = 0;
+            while (wi < w) {
+              let tAddr = tmp + ((wi * 4) as usize);
+              let pAddr = dom + (((p * w + wi) * 4) as usize);
+              (tAddr as i32*)[0] = (tAddr as i32*)[0] & (pAddr as i32*)[0];
+              wi += 1;
+            }
+          }
+          p += 1;
+        }
+        if (!hasPred) {
+          wi = 0;
+          while (wi < w) { (tmp as i32*)[wi] = 0; wi += 1; }
+        }
+        setBit(tmp, w, 0, b);
+        wi = 0;
+        while (wi < w) {
+          let newW = (tmp as i32*)[wi];
+          let dAddr = dom + (((b * w + wi) * 4) as usize);
+          if (newW != (dAddr as i32*)[0]) {
+            (dAddr as i32*)[0] = newW;
+            changed = true;
+          }
+          wi += 1;
+        }
+        b += 1;
+      }
+    }
+    this.domPtr = dom;
+    this.domWords = w;
+  }
+
+  registerFunctionInfo(decl: AstNode, fnIdx: i32, isDeclare: i32): void {
+    let fnPtr = alloc(sizeof(FunctionInfo));
+    let f = (fnPtr as FunctionInfo);
+    f.namePtr = decl.namePtr;
+    f.nameLen = decl.nameLen;
+    f.isExport = decl.op & 1;
+    f.isDeclare = isDeclare;
+    f.vis = (decl.op >> 5) & 3;
+    f.ownerStructId = -1;
+    if (isDeclare != 0) {
+      f.extPtr = decl.extPtr if decl.extLen > 0 else decl.namePtr;
+      f.extLen = decl.extLen if decl.extLen > 0 else decl.nameLen;
+      this.importCount += 1;
+    } else {
+      if (decl.extLen > 0) {
+        let ownSt = this.findStruct(decl.extPtr, decl.extLen);
+        if (ownSt != 0) f.ownerStructId = (ownSt as StructInfo).id;
+      }
+      this.defFnCount += 1;
+    }
+    f.retType = this.resolveTypeNode(decl.extra);
+    f.wasmIdx = fnIdx;
+    f.nodePtr = decl;
+
+    let pCount = 0;
+    let pNode = decl.firstChild;
+    while (pNode != null) {
+      pCount += 1;
+      pNode = pNode.next;
+    }
+    f.paramCount = pCount;
+    if (pCount > 0) {
+      let ptPtr = alloc(pCount * 4);
+      f.paramTypesPtr = ptPtr;
+      let pi = 0;
+      pNode = decl.firstChild;
+      while (pNode != null) {
+        let pNom = this.resolveTypeNode(pNode.typeNode);
+        (ptPtr as i32*)[pi] = pNom;
+        pNode.resolvedType = this.unwrapPhysicalType(pNom);
+        pi += 1;
+        pNode = pNode.next;
+      }
+    }
+    decl.resolvedIdx = f.wasmIdx;
+    let physFnRet = this.unwrapPhysicalType(f.retType);
+    decl.resolvedType = physFnRet;
+    if (isStructId(physFnRet)) {
+      let rstPtr = this.findStructById(physFnRet - TY_STRUCT_BASE);
+      if (rstPtr != 0 && (rstPtr as StructInfo).isValue != 0) {
+        decl.intVal64 = (rstPtr as StructInfo).size as i64;
+      }
+    }
+    f.next = this.firstFn;
+    this.firstFn = fnPtr;
+    if (this.fnBuckets != 0) {
+      let bIdx = fnvHash256(f.namePtr, f.nameLen);
+      let buckets = this.fnBuckets as usize*;
+      f.hashNext = buckets[bIdx];
+      buckets[bIdx] = fnPtr;
+    }
+  }
+
+  checkStmt(stmt: AstNode?): void {
+    if (stmt == null) return;
+    let node = stmt;
+    let k = node.kind;
+
+    if (k == NodeKind.Block) {
+      this.scopeDepth += 1;
+      let cur = node.firstChild;
+      while (cur != null) {
+        this.checkStmt(cur);
+        cur = cur.next;
+      }
+      this.popScopeLocals(this.scopeDepth);
+      this.scopeDepth -= 1;
+      return;
+    }
+    if (k == NodeKind.Let) {
+      let ty = TY_I32;
+      let initNode = node.right;
+      let hasInit = initNode != null;
+      let initTy = TY_I32;
+      if (initNode != null) {
+        initTy = this.checkExpr(initNode);
+        ty = initTy;
+      }
+      if (node.typeNode != null) {
+        ty = this.resolveTypeNode(node.typeNode);
+        if (initNode != null && ty != TY_ERROR && initTy != TY_ERROR && !this.isCompatibleType(ty, initTy)) {
+          checkErrorCode(initNode, CheckError.TypeMismatch, ty, initTy);
+        }
+        if (initNode != null) {
+          let uTy = this.unwrapNewtype(ty);
+          if ((uTy == TY_I64 || uTy == TY_U64) && initNode.kind == NodeKind.Int) initNode.resolvedType = this.unwrapPhysicalType(uTy);
+          else if (uTy == TY_F32 && initNode.kind == NodeKind.Float) initNode.resolvedType = TY_F32;
+        }
+      }
+      let idx = this.addLocal(node.namePtr, node.nameLen, ty, this.curBlock);
+      if (!hasInit) {
+        let lp = this.findLocal(node.namePtr, node.nameLen);
+        if (lp != 0) (lp as LocalInfo).initialized = 0;
+        if (isStructId(ty)) {
+          let stp = this.findStructById(ty - TY_STRUCT_BASE);
+          if (stp != 0 && (stp as StructInfo).isValue != 0) {
+            node.intVal = (stp as StructInfo).size;
+          }
+        }
+      }
+      node.resolvedIdx = idx;
+      node.resolvedType = this.unwrapPhysicalType(ty);
+      return;
+    }
+    if (k == NodeKind.Return) {
+      let lNode = node.left;
+      if (lNode != null) {
+        let rt = this.checkExpr(lNode);
+        if (rt != TY_ERROR) {
+          if (this.inferRet != 0) {
+            if (this.inferredRetType == TY_VOID) {
+              this.inferredRetType = rt;
+            } else if (this.inferredRetType != TY_ERROR && !this.isCompatibleType(this.inferredRetType, rt)) {
+              checkErrorCode(lNode, CheckError.ReturnMismatch, this.inferredRetType, rt);
+            }
+          } else if (this.curRetType == TY_VOID) {
+            checkErrorCode(node, CheckError.VoidReturn, 0, rt);
+          } else if (this.curRetType != TY_ERROR && !this.isCompatibleType(this.curRetType, rt)) {
+            checkErrorCode(lNode, CheckError.ReturnMismatch, this.curRetType, rt);
+          } else {
+            let uRet = this.unwrapNewtype(this.curRetType);
+            if ((uRet == TY_I64 || uRet == TY_U64) && lNode.kind == NodeKind.Int) {
+              lNode.resolvedType = this.unwrapPhysicalType(uRet);
+            }
+          }
+        }
+      } else if (this.inferRet == 0 && this.curRetType != TY_VOID && this.curRetType != TY_ERROR) {
+        checkErrorCode(node, CheckError.MissingReturn, this.curRetType, 0);
+      }
+      return;
+    }
+    if (k == NodeKind.If) {
+      let condNode = node.left;
+      let condTy = this.unwrapNewtype(this.checkExpr(condNode));
+      if (condNode != null && condTy != TY_ERROR && (condTy == TY_VOID || condTy == TY_STR || isStructId(condTy))) {
+        checkErrorCode(condNode, CheckError.TypeMismatch, TY_BOOL, condTy);
+      }
+      let nSnap = 0;
+      let curLoc = this.firstLocal;
+      while (curLoc != 0) {
+        nSnap += 1;
+        curLoc = (curLoc as LocalInfo).next;
+      }
+      let snapPtrs = 0 as usize*;
+      let snapTys = 0 as i32*;
+      let thenTys = 0 as i32*;
+      if (nSnap > 0) {
+        snapPtrs = alloc(nSnap * 4) as usize*;
+        snapTys = alloc(nSnap * 4) as i32*;
+        let si = 0;
+        curLoc = this.firstLocal;
+        while (curLoc != 0 && si < nSnap) {
+          let l = (curLoc as LocalInfo);
+          snapPtrs[si] = curLoc;
+          snapTys[si] = l.typeId;
+          si += 1;
+          curLoc = l.next;
+        }
+        nSnap = si;
+      }
+
+      let nNpSnap = 0;
+      let curNp = this.firstNarrowPath;
+      while (curNp != 0) {
+        nNpSnap += 1;
+        curNp = (curNp as NarrowPathEntry).next;
+      }
+      let snapNpPtrs = 0 as usize*;
+      let snapNpActives = 0 as i32*;
+      let thenNpActives = 0 as i32*;
+      if (nNpSnap > 0) {
+        snapNpPtrs = alloc(nNpSnap * 4) as usize*;
+        snapNpActives = alloc(nNpSnap * 4) as i32*;
+        let nsi = 0;
+        curNp = this.firstNarrowPath;
+        while (curNp != 0 && nsi < nNpSnap) {
+          let np = (curNp as NarrowPathEntry);
+          snapNpPtrs[nsi] = curNp;
+          snapNpActives[nsi] = np.active;
+          nsi += 1;
+          curNp = np.next;
+        }
+        nNpSnap = nsi;
+      }
+
+      this.scopeDepth += 1;
+      this.pushNarrowedFromCond(condNode, 1);
+      this.checkStmt(node.right);
+      this.popScopeLocals(this.scopeDepth);
+      this.scopeDepth -= 1;
+
+      let thenFalls = !(stmtAlwaysReturns(node.right) || stmtAlwaysExitsLoop(node.right));
+      if (nSnap > 0) {
+        if (thenFalls) thenTys = alloc(nSnap * 4) as i32*;
+        for (let k2 = 0; k2 < nSnap; k2++) {
+          let lp = (snapPtrs[k2] as LocalInfo);
+          if (thenFalls) thenTys[k2] = lp.typeId;
+          lp.typeId = snapTys[k2];
+        }
+      }
+      if (nNpSnap > 0) {
+        if (thenFalls) thenNpActives = alloc(nNpSnap * 4) as i32*;
+        for (let k2 = 0; k2 < nNpSnap; k2++) {
+          let np = (snapNpPtrs[k2] as NarrowPathEntry);
+          if (thenFalls) thenNpActives[k2] = np.active;
+          np.active = snapNpActives[k2];
+        }
+      }
+
+      if (node.extra != null) {
+        this.scopeDepth += 1;
+        this.pushNarrowedFromCond(condNode, 0);
+        this.checkStmt(node.extra);
+        this.popScopeLocals(this.scopeDepth);
+        this.scopeDepth -= 1;
+      }
+
+      let elseFalls = true;
+      if (node.extra != null) {
+        elseFalls = !(stmtAlwaysReturns(node.extra) || stmtAlwaysExitsLoop(node.extra));
+      }
+      if (nSnap > 0) {
+        for (let k3 = 0; k3 < nSnap; k3++) {
+          let lp = (snapPtrs[k3] as LocalInfo);
+          if (!elseFalls) lp.typeId = snapTys[k3];
+          if (thenFalls && thenTys[k3] != snapTys[k3]) lp.typeId = thenTys[k3];
+        }
+      }
+      if (nNpSnap > 0) {
+        for (let k3 = 0; k3 < nNpSnap; k3++) {
+          let np = (snapNpPtrs[k3] as NarrowPathEntry);
+          if (!elseFalls) np.active = snapNpActives[k3];
+          if (thenFalls && thenNpActives[k3] != snapNpActives[k3]) np.active = thenNpActives[k3];
+        }
+      }
+
+      if (stmtAlwaysReturns(node.right) || stmtAlwaysExitsLoop(node.right)) {
+        this.pushNarrowedFromCond(condNode, 0);
+      } else if (node.extra != null && (stmtAlwaysReturns(node.extra) || stmtAlwaysExitsLoop(node.extra))) {
+        this.pushNarrowedFromCond(condNode, 1);
+      }
+      return;
+    }
+    if (k == NodeKind.While) {
+      let condNode = node.left;
+      let condTy = this.unwrapNewtype(this.checkExpr(condNode));
+      if (condNode != null && condTy != TY_ERROR && (condTy == TY_VOID || condTy == TY_STR || isStructId(condTy))) {
+        checkErrorCode(condNode, CheckError.TypeMismatch, TY_BOOL, condTy);
+      }
+      node.resolvedIdx = this.addLocal("__lsp" as usize, 5, TY_I32, this.curBlock);
+      this.scopeDepth += 1;
+      this.pushNarrowedFromCond(condNode, 1);
+      this.loopDepth += 1;
+      this.checkStmt(node.right);
+      this.loopDepth -= 1;
+      this.popScopeLocals(this.scopeDepth);
+      this.scopeDepth -= 1;
+      return;
+    }
+    if (k == NodeKind.For) {
+      this.scopeDepth += 1;
+      if (node.extra != null) this.checkStmt(node.extra);
+      let condNode = node.left;
+      if (condNode != null) {
+        let condTy = this.unwrapNewtype(this.checkExpr(condNode));
+        if (condTy != TY_ERROR && (condTy == TY_VOID || condTy == TY_STR || isStructId(condTy))) {
+          checkErrorCode(condNode, CheckError.TypeMismatch, TY_BOOL, condTy);
+        }
+      }
+      if (node.right != null) this.checkExpr(node.right);
+      node.resolvedIdx = this.addLocal("__lsp" as usize, 5, TY_I32, this.curBlock);
+      this.loopDepth += 1;
+      if (node.firstChild != null) {
+        this.scopeDepth += 1;
+        this.pushNarrowedFromCond(condNode, 1);
+        this.checkStmt(node.firstChild);
+        this.popScopeLocals(this.scopeDepth);
+        this.scopeDepth -= 1;
+      }
+      this.loopDepth -= 1;
+      this.popScopeLocals(this.scopeDepth);
+      this.scopeDepth -= 1;
+      return;
+    }
+    if (k == NodeKind.ExprStmt) {
+      if (node.left != null) this.checkExpr(node.left);
+      return;
+    }
+    if (k == NodeKind.Break || k == NodeKind.Continue) {
+      if (this.loopDepth <= 0) {
+        checkError(node);
+      }
+      return;
+    }
+    if (k == NodeKind.Defer) {
+      if (node.left != null) this.checkStmt(node.left);
+      return;
+    }
+    if (k == NodeKind.Label) {
+      this.curBlock = node.resolvedIdx;
+      return;
+    }
+    if (k == NodeKind.Jump) {
+      let tPtr = this.findLabelInfo(node.namePtr, node.nameLen);
+      if (tPtr == 0) {
+        checkErrorCode(node, CheckError.UnknownLabel, 0, 0);
+        return;
+      }
+      let tInfo = (tPtr as LabelInfo);
+      node.resolvedIdx = tInfo.id;
+      let tNode = tInfo.nodePtr;
+      node.extra = tNode;
+      // Check block-argument types & arity
+      let argNode = node.firstChild;
+      let paramNode = tNode.firstChild if tNode != null else null;
+      while (argNode != null && paramNode != null) {
+        let aTy = this.checkExpr(argNode);
+        let paramLocPtr = this.findLocalByIdx(paramNode.resolvedIdx);
+        let pTy = (paramLocPtr as LocalInfo).typeId if paramLocPtr != 0 else paramNode.resolvedType;
+        if (aTy != TY_ERROR && pTy != TY_ERROR && !this.isCompatibleType(pTy, aTy)) checkErrorCode(argNode, CheckError.ArgTypeMismatch, pTy, aTy);
+        argNode = argNode.next;
+        paramNode = paramNode.next;
+      }
+      if (argNode != null || paramNode != null) checkErrorCode(node, CheckError.BranchArity, 0, 0);
+
+      if (node.left != null) {
+        this.checkExpr(node.left);
+        let ePtr = this.findLabelInfo(node.extPtr, node.extLen);
+        if (ePtr == 0) {
+          checkErrorCode(node, CheckError.UnknownLabel, 0, 0);
+          return;
+        }
+        let eInfo = (ePtr as LabelInfo);
+        node.intVal = eInfo.id;
+        let eNode = eInfo.nodePtr;
+        node.typeNode = eNode;
+        let rNode = node.right;
+        let eArgNode = rNode.firstChild if rNode != null else null;
+        let eParamNode = eNode.firstChild if eNode != null else null;
+        while (eArgNode != null && eParamNode != null) {
+          let eaTy = this.checkExpr(eArgNode);
+          let eParamLocPtr = this.findLocalByIdx(eParamNode.resolvedIdx);
+          let epTy = (eParamLocPtr as LocalInfo).typeId if eParamLocPtr != 0 else eParamNode.resolvedType;
+          if (eaTy != TY_ERROR && epTy != TY_ERROR && !this.isCompatibleType(epTy, eaTy)) checkErrorCode(eArgNode, CheckError.ArgTypeMismatch, epTy, eaTy);
+          eArgNode = eArgNode.next;
+          eParamNode = eParamNode.next;
+        }
+        if (eArgNode != null || eParamNode != null) checkErrorCode(node, CheckError.BranchArity, 0, 0);
+      }
+      return;
+    }
+  }
+}
+
+function resolveDeclIsManaged(decl: AstNode): i32 {
+  // `class` is a linear-memory reference type; WasmGC management is opt-in via `@managed`.
+  let res = 0;
+  if ((decl.intVal & 2) != 0) res = 1;
+  else if ((decl.intVal & 4) != 0) res = 0;
+  let an = decl.extra;
+  while (an != null) {
+    if (bytesSliceEqual(an.namePtr, an.nameLen, "managed" as usize, 7)) {
+      res = 1;
+    } else if (bytesSliceEqual(an.namePtr, an.nameLen, "unmanaged" as usize, 9)) {
+      res = 0;
+    }
+    an = an.next;
+  }
+  return res;
+}
+
+function resolveDeclIsValue(decl: AstNode): i32 {
+  if (decl.kind != NodeKind.Struct) return 0;
+  let an = decl.extra;
+  while (an != null) {
+    if (an.nameLen == 9 && bytesSliceEqual(an.namePtr, 9, "reference" as usize, 9)) return 0;
+    an = an.next;
+  }
+  return 1;
+}
+
+function resolveDeclIsMmio(decl: AstNode): i32 {
+  let an = decl.extra;
+  while (an != null) {
+    if (bytesSliceEqual(an.namePtr, an.nameLen, "mmio" as usize, 4)) {
+      return 1;
+    }
+    an = an.next;
+  }
+  return 0;
+}
+
+function resolveDeclIsPacked(decl: AstNode): i32 {
+  if ((decl.intVal & 1) != 0) return 1;
+  let an = decl.extra;
+  while (an != null) {
+    if (bytesSliceEqual(an.namePtr, an.nameLen, "packed" as usize, 6)) {
+      return 1;
+    }
+    an = an.next;
+  }
+  return 0;
+}
+
+function stmtHasBreak(stmt: AstNode?): bool {
+  if (stmt == null) return false;
+  let node = stmt;
+  let k = node.kind;
+  if (k == NodeKind.Break) return true;
+  if (k == NodeKind.While || k == NodeKind.For) return false;
+  if (k == NodeKind.Block) {
+    let cur = node.firstChild;
+    while (cur != null) {
+      if (stmtHasBreak(cur)) return true;
+      cur = cur.next;
+    }
+    return false;
+  }
+  if (k == NodeKind.If) {
+    return stmtHasBreak(node.right) || stmtHasBreak(node.extra);
+  }
+  if (k == NodeKind.Defer) {
+    return stmtHasBreak(node.left);
+  }
+  return false;
+}
+
+function stmtAlwaysReturns(stmt: AstNode?): bool {
+  if (stmt == null) return false;
+  let node = stmt;
+  let k = node.kind;
+  if (k == NodeKind.Return || k == NodeKind.Throw) return true;
+  if (k == NodeKind.Block) {
+    let cur = node.firstChild;
+    while (cur != null) {
+      if (stmtAlwaysReturns(cur)) return true;
+      cur = cur.next;
+    }
+    return false;
+  }
+  if (k == NodeKind.If) {
+    if (node.right != null && node.extra != null) {
+      return stmtAlwaysReturns(node.right) && stmtAlwaysReturns(node.extra);
+    }
+    return false;
+  }
+  if (k == NodeKind.While) {
+    let cond = node.left;
+    if (cond != null) {
+      if ((cond.kind == NodeKind.Bool && cond.intVal != 0) || (cond.kind == NodeKind.Int && (cond.intVal != 0 || cond.intVal64 != (0 as i64)))) {
+        if (!stmtHasBreak(node.right)) return true;
+      }
+    }
+    return false;
+  }
+  if (k == NodeKind.For) {
+    if (node.left == null && !stmtHasBreak(node.firstChild)) return true;
+    return false;
+  }
+  let e = node.left;
+  if (k == NodeKind.ExprStmt && e != null) {
+    let cal = e.left;
+    if (e.kind == NodeKind.Call && cal != null) {
+      if (cal.kind == NodeKind.Ident) {
+        if (
+          bytesSliceEqual(cal.namePtr, cal.nameLen, "host_exit" as usize, 9) ||
+          bytesSliceEqual(cal.namePtr, cal.nameLen, "exit" as usize, 4) ||
+          bytesSliceEqual(cal.namePtr, cal.nameLen, "trap" as usize, 4) ||
+          bytesSliceEqual(cal.namePtr, cal.nameLen, "unreachable" as usize, 11) ||
+          bytesSliceEqual(cal.namePtr, cal.nameLen, "panic" as usize, 5)
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function stmtAlwaysExitsLoop(stmt: AstNode?): bool {
+  if (stmt == null) return false;
+  let node = stmt;
+  let k = node.kind;
+  if (k == NodeKind.Break || k == NodeKind.Continue || k == NodeKind.Return || k == NodeKind.Throw) return true;
+  if (k == NodeKind.Block) {
+    let cur = node.firstChild;
+    while (cur != null) {
+      if (stmtAlwaysExitsLoop(cur)) return true;
+      cur = cur.next;
+    }
+    return false;
+  }
+  if (k == NodeKind.If) {
+    if (node.right != null && node.extra != null) {
+      return stmtAlwaysExitsLoop(node.right) && stmtAlwaysExitsLoop(node.extra);
+    }
+    return false;
+  }
+  return false;
+}
+
+function isAllowedEntityBlock(prog: AstNode, decl: AstNode, blkNamePtr: usize, blkNameLen: i32): bool {
+  let hasExplicit = false;
+  if (decl.extPtr != 0 && decl.extLen > 0) {
+    let mn = prog.firstChild;
+    while (mn != null) {
+      if (mn.kind == NodeKind.Metaclass && mn.nameLen == decl.extLen && bytesSliceEqual(mn.namePtr, mn.nameLen, decl.extPtr, decl.extLen)) {
+        let mcn = mn.firstChild;
+        while (mcn != null) {
+          if (mcn.kind == NodeKind.Prop && mcn.op == 9) {
+            hasExplicit = true;
+            let bn = mcn.firstChild;
+            while (bn != null) {
+              if (bn.nameLen == blkNameLen && bytesSliceEqual(bn.namePtr, bn.nameLen, blkNamePtr, blkNameLen)) return true;
+              bn = bn.next;
+            }
+          }
+          mcn = mcn.next;
+        }
+      }
+      mn = mn.next;
+    }
+  }
+  if (hasExplicit) return false;
+  if (!(decl.extLen == 6 && bytesSliceEqual(decl.extPtr, 6, "entity" as usize, 6))) return true;
+  if (blkNameLen == 8 && bytesSliceEqual(blkNamePtr, 8, "equation" as usize, 8)) return true;
+  if (blkNameLen == 7 && bytesSliceEqual(blkNamePtr, 7, "require" as usize, 7)) return true;
+  if (blkNameLen == 7 && bytesSliceEqual(blkNamePtr, 7, "process" as usize, 7)) return true;
+  if (blkNameLen == 4 && bytesSliceEqual(blkNamePtr, 4, "rule" as usize, 4)) return true;
+  if (blkNameLen == 5 && bytesSliceEqual(blkNamePtr, 5, "rules" as usize, 5)) return true;
+  if (blkNameLen == 5 && bytesSliceEqual(blkNamePtr, 5, "table" as usize, 5)) return true;
+  if (blkNameLen == 4 && bytesSliceEqual(blkNamePtr, 4, "when" as usize, 4)) return true;
+  return false;
+}
+
+function hasReceiverParam(fnDecl: AstNode?): bool {
+  if (fnDecl == null) return false;
+  let p = fnDecl.firstChild;
+  if (p == null) return false;
+  return (p.nameLen == 4 && bytesSliceEqual(p.namePtr, 4, "this" as usize, 4)) ||
+    (p.nameLen == 4 && bytesSliceEqual(p.namePtr, 4, "self" as usize, 4));
+}
+
+function isOverrideParamMatch(ctx: CheckContext, curTy: i32, baseTy: i32): bool {
+  if (curTy == baseTy || curTy == TY_ERROR || baseTy == TY_ERROR) return true;
+  if (isNullableType(curTy)) {
+    let uCur = unwrapNullable(curTy);
+    let uBase = unwrapNullable(baseTy);
+    if (isOverrideParamMatch(ctx, uCur, uBase)) return true;
+    if (!isNullableType(baseTy) && uCur == baseTy) return true;
+  }
+  if (isStructId(curTy) && isStructId(baseTy)) {
+    return ctx.isSubclassOf(baseTy - TY_STRUCT_BASE, curTy - TY_STRUCT_BASE);
+  }
+  return false;
+}
+
+function isOverrideReturnMatch(ctx: CheckContext, curRet: i32, baseRet: i32): bool {
+  if (curRet == baseRet || curRet == TY_ERROR || baseRet == TY_ERROR) return true;
+  if (baseRet == TY_VOID || curRet == TY_VOID) return false;
+  if (isNullableType(baseRet)) {
+    let uBase = unwrapNullable(baseRet);
+    let uCur = unwrapNullable(curRet);
+    return isOverrideReturnMatch(ctx, uCur, uBase);
+  }
+  if (isNullableType(curRet)) return false;
+  if (isStructId(curRet) && isStructId(baseRet)) {
+    return ctx.isSubclassOf(curRet - TY_STRUCT_BASE, baseRet - TY_STRUCT_BASE);
+  }
+  return false;
+}
+
+function countNonReceiverParams(fnDecl: AstNode): i32 {
+  let count = 0;
+  let p = fnDecl.firstChild;
+  let first = true;
+  while (p != null) {
+    let isRecv =
+      first &&
+      ((p.nameLen == 4 && bytesSliceEqual(p.namePtr, 4, "this" as usize, 4)) ||
+        (p.nameLen == 4 && bytesSliceEqual(p.namePtr, 4, "self" as usize, 4)));
+    first = false;
+    if (!isRecv) count += 1;
+    p = p.next;
+  }
+  return count;
+}
+
+export function checkProgram(prog: AstNode): CheckContext {
+  return checkProgramWithSkip(prog, 0, 0);
+}
+
+export function checkProgramWithSkip(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i32): CheckContext {
+  diagReset();
+  setAccumulateErrors(1);
+  let ctx = new CheckContext();
+
+  // Pass 1a: Register newtypes, structs, classes, entities, and metaclasses
+  let decl = prog.firstChild;
+  while (decl != null) {
+    if (decl.kind == NodeKind.Newtype) {
+      let ntPtr = alloc(sizeof(NewtypeInfo));
+      let nt = (ntPtr as NewtypeInfo);
+      nt.id = ctx.newtypeCount;
+      ctx.newtypeCount += 1;
+      nt.namePtr = decl.namePtr;
+      nt.nameLen = decl.nameLen;
+      nt.typeNode = decl.typeNode;
+      nt.unitPtr = decl.extPtr;
+      nt.unitLen = decl.extLen;
+      nt.next = ctx.firstNewtype;
+      ctx.firstNewtype = ntPtr;
+      if (ctx.newtypeBuckets != 0) {
+        let nbIdx = fnvHash256(nt.namePtr, nt.nameLen);
+        let nBuckets = ctx.newtypeBuckets as usize*;
+        nt.hashNext = nBuckets[nbIdx];
+        nBuckets[nbIdx] = ntPtr;
+      }
+    } else if (decl.kind == NodeKind.Struct || decl.kind == NodeKind.Class || decl.kind == NodeKind.Entity || decl.kind == NodeKind.Metaclass) {
+      let stPtr = alloc(sizeof(StructInfo));
+      let st = (stPtr as StructInfo);
+      st.id = ctx.structCount;
+      ctx.structCount += 1;
+      st.namePtr = decl.namePtr;
+      st.nameLen = decl.nameLen;
+      st.nodePtr = decl;
+      st.isManaged = resolveDeclIsManaged(decl);
+      st.isMmio = resolveDeclIsMmio(decl);
+      st.isValue = resolveDeclIsValue(decl);
+      st.align = 4;
+      st.baseStructId = -1;
+      st.next = ctx.firstStruct;
+      ctx.firstStruct = stPtr;
+      if (ctx.structBuckets != 0) {
+        let sbIdx = fnvHash256(st.namePtr, st.nameLen);
+        let sBuckets = ctx.structBuckets as usize*;
+        st.hashNext = sBuckets[sbIdx];
+        sBuckets[sbIdx] = stPtr;
+      }
+      decl.resolvedIdx = st.id;
+    }
+    decl = decl.next;
+  }
+
+  // Pass 1a-ext: Resolve single class inheritance baseStructId (supports forward-declared base classes)
+  decl = prog.firstChild;
+  while (decl != null) {
+    let baseTypeNode = decl.right;
+    if (decl.kind == NodeKind.Class && baseTypeNode != null) {
+      let stPtr = ctx.findStruct(decl.namePtr, decl.nameLen);
+      if (stPtr != 0) {
+        let baseStPtr = ctx.findStruct(baseTypeNode.namePtr, baseTypeNode.nameLen);
+        if (baseStPtr != 0) {
+          let baseSt = (baseStPtr as StructInfo);
+          if (baseSt.id != (stPtr as StructInfo).id) {
+            (stPtr as StructInfo).baseStructId = baseSt.id;
+          }
+        } else {
+          checkErrorCode(baseTypeNode, CheckError.UnknownType, 0, 0);
+        }
+      }
+    }
+    decl = decl.next;
+  }
+
+  // Pass 1b: Compute struct/class/entity field offsets & sizes (iterated so nested inline value structs & inheritance converge)
+  let layoutChanged = true;
+  let layoutPass = 0;
+  while (layoutChanged && layoutPass < 16) {
+    layoutChanged = false;
+    layoutPass += 1;
+    decl = prog.firstChild;
+    while (decl != null) {
+      if (decl.kind == NodeKind.Struct || decl.kind == NodeKind.Class || decl.kind == NodeKind.Entity || decl.kind == NodeKind.Metaclass) {
+        let stPtr = ctx.findStruct(decl.namePtr, decl.nameLen);
+        let st = (stPtr as StructInfo);
+        let prevSize = st.size;
+        st.firstField = 0;
+        let isPacked = resolveDeclIsPacked(decl);
+        let minAlign = (decl.intVal >> 8) & 255;
+        let offset = 0;
+        let lastField: usize = 0;
+        let maxFieldAlign = 4;
+        if (st.baseStructId >= 0) {
+          let baseStPtr = ctx.findStructById(st.baseStructId);
+          if (baseStPtr != 0) {
+            let baseSt = (baseStPtr as StructInfo);
+            if (isPacked == 0 && baseSt.align > maxFieldAlign) maxFieldAlign = baseSt.align;
+            let bfPtr = baseSt.firstField;
+            while (bfPtr != 0) {
+              let bf = (bfPtr as FieldInfo);
+              let fcPtr = alloc(sizeof(FieldInfo));
+              let fc = (fcPtr as FieldInfo);
+              fc.namePtr = bf.namePtr;
+              fc.nameLen = bf.nameLen;
+              fc.typeId = bf.typeId;
+              fc.nominalTypeId = bf.nominalTypeId;
+              fc.offset = bf.offset;
+              fc.size = bf.size;
+              fc.isInline = bf.isInline;
+              fc.vis = bf.vis;
+              fc.ownerStructId = bf.ownerStructId;
+              if (lastField == 0) st.firstField = fcPtr;
+              else (lastField as FieldInfo).next = fcPtr;
+              lastField = fcPtr;
+              bfPtr = bf.next;
+            }
+            offset = baseSt.size;
+          }
+        }
+        let fNode = decl.firstChild;
+        while (fNode != null) {
+          if (fNode.kind == NodeKind.Field || fNode.kind == NodeKind.Prop) {
+            let fTy = TY_I32;
+            let fr = fNode.right;
+            if (fNode.typeNode != null) {
+              fTy = ctx.resolveTypeNode(fNode.typeNode);
+            } else if (fr != null) {
+              let rk = fr.kind;
+              if (rk == NodeKind.Float) fTy = TY_F64;
+              else if (rk == NodeKind.Bool) fTy = TY_BOOL;
+              else if (rk == NodeKind.Str) fTy = TY_USIZE;
+            }
+            let physFTy = ctx.unwrapPhysicalType(fTy);
+            fNode.resolvedType = physFTy;
+            let fSize = typeByteSize(ctx.unwrapNewtype(fTy));
+            let fAlign = 1 if isPacked != 0 else fSize;
+            let fInline = 0;
+            if (isStructId(physFTy) && physFTy != TY_STRUCT_BASE + st.id) {
+              let fstPtr = ctx.findStructById(physFTy - TY_STRUCT_BASE);
+              if (fstPtr != 0) {
+                let fst = fstPtr as StructInfo;
+                if (fst.isValue != 0 && fst.size > 0) {
+                  fSize = fst.size;
+                  fAlign = 1 if isPacked != 0 else fst.align;
+                  fInline = 1;
+                }
+              }
+            }
+            if (isPacked == 0 && fAlign > maxFieldAlign) maxFieldAlign = fAlign;
+            if (fAlign > 1) {
+              offset = (offset + fAlign - 1) & ~(fAlign - 1);
+            }
+            let fInfoPtr = alloc(sizeof(FieldInfo));
+            let fInfo = (fInfoPtr as FieldInfo);
+            fInfo.namePtr = fNode.namePtr;
+            fInfo.nameLen = fNode.nameLen;
+            fInfo.typeId = physFTy;
+            fInfo.nominalTypeId = fTy;
+            fInfo.offset = offset;
+            fInfo.size = fSize;
+            fInfo.isInline = fInline;
+            fInfo.vis = (fNode.op >> 5) & 3;
+            fInfo.ownerStructId = st.id;
+            if (lastField == 0) st.firstField = fInfoPtr;
+            else (lastField as FieldInfo).next = fInfoPtr;
+            lastField = fInfoPtr;
+            offset += fSize;
+          }
+          fNode = fNode.next;
+        }
+        let structAlign = 1 if isPacked != 0 else maxFieldAlign;
+        if (minAlign > structAlign) structAlign = minAlign;
+        let newSize = offset if structAlign <= 1 else ((offset + structAlign - 1) & ~(structAlign - 1));
+        st.align = structAlign;
+        st.size = newSize;
+        decl.resolvedType = newSize;
+        if (newSize != prevSize) layoutChanged = true;
+      }
+      decl = decl.next;
+    }
+  }
+
+  // Pass 1c: Register globals and functions (imports first, then defined)
+  let fnIdx = 0;
+  // Imports
+  decl = prog.firstChild;
+  while (decl != null) {
+    if (decl.kind == NodeKind.Fn && (decl.op & 2) != 0) {
+      ctx.registerFunctionInfo(decl, fnIdx, 1);
+      fnIdx += 1;
+    }
+    decl = decl.next;
+  }
+
+  // Defined functions & globals
+  decl = prog.firstChild;
+  while (decl != null) {
+    if (decl.kind == NodeKind.Fn && (decl.op & 2) == 0) {
+      ctx.registerFunctionInfo(decl, fnIdx, 0);
+      fnIdx += 1;
+    } else if (decl.kind == NodeKind.GlobalLet) {
+      let gPtr = alloc(sizeof(GlobalInfo));
+      let g = (gPtr as GlobalInfo);
+      g.namePtr = decl.namePtr;
+      g.nameLen = decl.nameLen;
+      g.typeId = ctx.resolveTypeNode(decl.typeNode) if decl.typeNode != null else TY_I32;
+      g.globalIdx = ctx.globalCount;
+      g.nodePtr = decl;
+      ctx.globalCount += 1;
+      decl.resolvedIdx = g.globalIdx;
+      decl.resolvedType = ctx.unwrapPhysicalType(g.typeId);
+      g.next = ctx.firstGlobal;
+      ctx.firstGlobal = gPtr;
+      if (ctx.globalBuckets != 0) {
+        let gbIdx = fnvHash256(g.namePtr, g.nameLen);
+        let gBuckets = ctx.globalBuckets as usize*;
+        g.hashNext = gBuckets[gbIdx];
+        gBuckets[gbIdx] = gPtr;
+      }
+    }
+    decl = decl.next;
+  }
+
+  // Pass 1.5: Check global initializers before function bodies so forward references see inferred global types
+  decl = prog.firstChild;
+  while (decl != null) {
+    let rNode = decl.right;
+    if (decl.kind == NodeKind.GlobalLet && rNode != null) {
+      let gInitTy = ctx.checkExpr(rNode);
+      let gInfoPtr = ctx.findGlobal(decl.namePtr, decl.nameLen);
+      if (decl.typeNode == null) {
+        decl.resolvedType = ctx.unwrapPhysicalType(gInitTy);
+        if (gInfoPtr != 0) (gInfoPtr as GlobalInfo).typeId = gInitTy;
+      } else {
+        let gTy = (gInfoPtr as GlobalInfo).typeId if gInfoPtr != 0 else decl.resolvedType;
+        if (gTy != TY_ERROR && gInitTy != TY_ERROR && !ctx.isCompatibleType(gTy, gInitTy)) {
+          checkErrorCode(rNode, CheckError.TypeMismatch, gTy, gInitTy);
+        } else {
+          let uGTy = ctx.unwrapNewtype(gTy);
+          if ((uGTy == TY_I64 || uGTy == TY_U64) && rNode.kind == NodeKind.Int) {
+            rNode.resolvedType = ctx.unwrapPhysicalType(uGTy);
+          }
+        }
+      }
+    }
+    decl = decl.next;
+  }
+
+  // Pass 2: Check function bodies & symbolic blocks
+  let defFnIdx = 0;
+  decl = prog.firstChild;
+  while (decl != null) {
+    if (decl.kind == NodeKind.RecordLit || decl.kind == NodeKind.ArrayLit) {
+      ctx.checkExpr(decl);
+    } else if (decl.kind == NodeKind.Entity || decl.kind == NodeKind.Metaclass) {
+      let stPtr = ctx.findStruct(decl.namePtr, decl.nameLen);
+      if (stPtr != 0) {
+        ctx.firstLocal = 0;
+        ctx.firstNarrowPath = 0;
+        ctx.localCount = 0;
+        ctx.localTypesPtr = 0;
+        ctx.scopeDepth = 1;
+        let fPtr = (stPtr as StructInfo).firstField;
+        while (fPtr != 0) {
+          let f = (fPtr as FieldInfo);
+          ctx.addLocal(f.namePtr, f.nameLen, f.nominalTypeId if f.nominalTypeId != 0 else f.typeId, -1);
+          fPtr = f.next;
+        }
+        ctx.scopeDepth = 1;
+        ctx.inSymBlock = 1;
+        let ch = decl.firstChild;
+        while (ch != null) {
+          if (ch.kind == NodeKind.SymBlock) {
+            if (decl.kind == NodeKind.Entity && !isAllowedEntityBlock(prog, decl, ch.namePtr, ch.nameLen)) {
+              checkErrorCode(ch, CheckError.Unknown, 0, 0);
+            }
+            ctx.symBlockCount += 1;
+            let isTableBlk = ch.nameLen == 5 && (ch.namePtr as u8*)[0] == 't' && (ch.namePtr as u8*)[1] == 'a' && (ch.namePtr as u8*)[2] == 'b' && (ch.namePtr as u8*)[3] == 'l' && (ch.namePtr as u8*)[4] == 'e';
+            let stmtExpr = ch.firstChild;
+            if (isTableBlk) {
+              // Skip type ident and column-name array; check row expressions
+              if (stmtExpr != null) stmtExpr = stmtExpr.next;
+              if (stmtExpr != null) stmtExpr = stmtExpr.next;
+            }
+            while (stmtExpr != null) {
+              let sk = stmtExpr.kind;
+              if (isTableBlk && sk == NodeKind.ArrayLit) {
+                let cell = stmtExpr.firstChild;
+                while (cell != null) {
+                  ctx.checkExpr(cell);
+                  cell = cell.next;
+                }
+              } else if (sk == NodeKind.If || sk == NodeKind.Block || sk == NodeKind.ExprStmt || sk == NodeKind.Let || sk == NodeKind.For) {
+                ctx.checkStmt(stmtExpr);
+              } else {
+                ctx.checkExpr(stmtExpr);
+              }
+              stmtExpr = stmtExpr.next;
+            }
+          }
+          ch = ch.next;
+        }
+        ctx.inSymBlock = 0;
+        ctx.popScopeLocals(1);
+        ctx.scopeDepth = 0;
+        ctx.loopDepth = 0;
+      }
+    } else if (decl.kind == NodeKind.Fn && (decl.op & 2) == 0) {
+      let skipFn = skipMaskPtr != 0 && defFnIdx < skipMaskLen && (skipMaskPtr as u8*)[defFnIdx] != 0;
+      defFnIdx += 1;
+      if (skipFn) {
+        decl = decl.next;
+        continue;
+      }
+      let fnInfoPtr = ctx.findFunction(decl.namePtr, decl.nameLen);
+      if (decl.isOverride()) {
+        let validOverride = false;
+        if (!decl.isStatic() && fnInfoPtr != 0) {
+          let fi = fnInfoPtr as FunctionInfo;
+          if (fi.ownerStructId >= 0) {
+            let ownStPtr = ctx.findStructById(fi.ownerStructId);
+            if (ownStPtr != 0) {
+              let ownSt = ownStPtr as StructInfo;
+              let prefixLen = ownSt.nameLen + 1;
+              if (
+                decl.nameLen > prefixLen &&
+                (decl.namePtr as u8*)[ownSt.nameLen] == ('_' as u8) &&
+                bytesSliceEqual(decl.namePtr, ownSt.nameLen, ownSt.namePtr, ownSt.nameLen)
+              ) {
+                let mPtr = decl.namePtr + (prefixLen as usize);
+                let mLen = decl.nameLen - prefixLen;
+                let isSpecial =
+                  (mLen == 11 && bytesSliceEqual(mPtr, mLen, "constructor" as usize, 11)) ||
+                  (mLen == 10 && bytesSliceEqual(mPtr, mLen, "destructor" as usize, 10)) ||
+                  (mLen == 3 && bytesSliceEqual(mPtr, mLen, "new" as usize, 3));
+                if (!isSpecial) {
+                  let curBaseId = ownSt.baseStructId;
+                  let steps = 0;
+                  while (curBaseId >= 0 && steps < 32) {
+                    let baseStPtr = ctx.findStructById(curBaseId);
+                    if (baseStPtr == 0) break;
+                    let baseSt = baseStPtr as StructInfo;
+                    let candLen = baseSt.nameLen + 1 + mLen;
+                    let candBuf = alloc((candLen + 1) as usize);
+                    copyBytes(candBuf, baseSt.namePtr, baseSt.nameLen as usize);
+                    (candBuf as u8*)[baseSt.nameLen] = '_' as u8;
+                    copyBytes(candBuf + ((baseSt.nameLen + 1) as usize), mPtr, mLen as usize);
+                    (candBuf as u8*)[candLen] = 0 as u8;
+                    let baseFnPtr = ctx.findFunction(candBuf, candLen);
+                    if (baseFnPtr != 0) {
+                      let baseFi = baseFnPtr as FunctionInfo;
+                      let baseNode = baseFi.nodePtr;
+                      let baseIsStatic = baseNode != null && baseNode.isStatic();
+                      let curUserParams = countNonReceiverParams(decl);
+                      let baseUserParams = countNonReceiverParams(baseNode) if baseNode != null else baseFi.paramCount;
+                      if (!baseIsStatic && curUserParams == baseUserParams) {
+                        let curThrows = decl.throwsType;
+                        let baseThrows: AstNode? = null;
+                        if (baseNode != null) baseThrows = baseNode.throwsType;
+                        let curOrigRet = fi.retType;
+                        if (curThrows != null) curOrigRet = ctx.resolveTypeNode(curThrows.extra);
+                        let baseOrigRet = baseFi.retType;
+                        if (baseThrows != null) baseOrigRet = ctx.resolveTypeNode(baseThrows.extra);
+                        let sigOk = isOverrideReturnMatch(ctx, curOrigRet, baseOrigRet);
+                        if (sigOk) {
+                          if (baseNode == null) {
+                            if (curThrows != null) sigOk = false;
+                          } else if (baseThrows == null) {
+                            if (curThrows != null) sigOk = false;
+                          } else if (curThrows != null) {
+                            let baseErrTy = ctx.resolveTypeNode(baseThrows);
+                            let curErrTy = ctx.resolveTypeNode(curThrows);
+                            if (curErrTy != baseErrTy && !isOverrideReturnMatch(ctx, curErrTy, baseErrTy)) {
+                              sigOk = false;
+                            }
+                          }
+                        }
+                        if (sigOk && curUserParams > 0) {
+                          let curOff = 1 if hasReceiverParam(decl) else 0;
+                          let baseOff = 1 if hasReceiverParam(baseNode) else 0;
+                          let pi = 0;
+                          while (pi < curUserParams) {
+                            let curPTy = (fi.paramTypesPtr as i32*)[curOff + pi] if fi.paramTypesPtr != 0 && curOff + pi < fi.paramCount else TY_I32;
+                            let basePTy = (baseFi.paramTypesPtr as i32*)[baseOff + pi] if baseFi.paramTypesPtr != 0 && baseOff + pi < baseFi.paramCount else TY_I32;
+                            if (!isOverrideParamMatch(ctx, curPTy, basePTy)) {
+                              sigOk = false;
+                              break;
+                            }
+                            pi += 1;
+                          }
+                        }
+                        if (sigOk) validOverride = true;
+                      }
+                      break;
+                    }
+                    curBaseId = baseSt.baseStructId;
+                    steps += 1;
+                  }
+                }
+              }
+            }
+          }
+        }
+        if (!validOverride) {
+          checkErrorCode(decl, CheckError.InvalidOverride, 0, 0);
+        }
+      }
+      ctx.curOwnerStructId = (fnInfoPtr as FunctionInfo).ownerStructId if fnInfoPtr != 0 else -1;
+      ctx.firstLocal = 0;
+      ctx.firstNarrowPath = 0;
+      ctx.localCount = 0;
+      ctx.localTypesCap = 256;
+      ctx.localTypesPtr = alloc(1024);
+      ctx.scopeDepth = 0;
+      ctx.loopDepth = 0;
+      ctx.curRetType = (fnInfoPtr as FunctionInfo).retType if fnInfoPtr != 0 else decl.resolvedType;
+      ctx.inferRet = 1 if decl.extra == null else 0;
+      ctx.inferredRetType = TY_VOID;
+      ctx.isSsa = 1 if (decl.op & 8) != 0 else 0;
+      ctx.inNoGc = 1 if (decl.op & 16) != 0 else 0;
+      if (ctx.inNoGc == 0 && decl.typeNode != null) {
+        let an: AstNode? = decl.typeNode;
+        while (an != null) {
+          let isNoGc = bytesSliceEqual(an.namePtr, an.nameLen, "no_gc" as usize, 5);
+          let isKernel = bytesSliceEqual(an.namePtr, an.nameLen, "kernel" as usize, 6);
+          if (isNoGc || isKernel) { ctx.inNoGc = 1; break; }
+          an = an.next;
+        }
+      }
+      ctx.firstLabel = 0;
+      ctx.labelCount = 0;
+      ctx.curBlock = 0;
+      ctx.domPtr = 0;
+
+      let pNode = decl.firstChild;
+      let pi = 0;
+      while (pNode != null) {
+        let pNominalTy = pNode.resolvedType;
+        if (fnInfoPtr != 0) {
+          let fi = (fnInfoPtr as FunctionInfo);
+          if (fi.paramTypesPtr != 0 && pi < fi.paramCount) {
+            pNominalTy = (fi.paramTypesPtr as i32*)[pi];
+          }
+        }
+        pNode.resolvedIdx = ctx.addLocal(pNode.namePtr, pNode.nameLen, pNominalTy, -1);
+        pi += 1;
+        pNode = pNode.next;
+      }
+      ctx.collectLabels(decl.right);
+      if (ctx.isSsa != 0) {
+        ctx.computeDominators(decl.right);
+      }
+      ctx.checkStmt(decl.right);
+      if (ctx.inferRet != 0) {
+        decl.resolvedType = ctx.unwrapPhysicalType(ctx.inferredRetType);
+        if (fnInfoPtr != 0) (fnInfoPtr as FunctionInfo).retType = ctx.inferredRetType;
+      }
+      let finalRetTy = ctx.inferredRetType if ctx.inferRet != 0 else ctx.curRetType;
+      if (finalRetTy != TY_VOID && finalRetTy != TY_ERROR && decl.right != null && ctx.labelCount == 0 && decl.extLen == 0) {
+        if (!stmtAlwaysReturns(decl.right)) {
+          checkErrorCode(decl, CheckError.MissingReturn, finalRetTy, 0);
+        }
+      }
+      ctx.inferRet = 0;
+      ctx.isSsa = 0;
+      ctx.inNoGc = 0;
+      // Store total local count (params + body locals) in decl.intVal and labelCount in decl.extLen
+      decl.intVal = ctx.localCount;
+      decl.extPtr = ctx.localTypesPtr;
+      decl.extLen = ctx.labelCount;
+    }
+    decl = decl.next;
+  }
+
+  setAccumulateErrors(0);
+  exitOnCheckErrors();
+  return ctx;
+}

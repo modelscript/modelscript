@@ -9,13 +9,13 @@ import { msDslCheckUnits, msDslCompile } from "../std/dae/ms-dsl";
 import { moLspDefinitionOffset, moLspDiagnostics, moLspHover } from "../languages/modelica/lsp-service";
 import { testCheck, testFinish, testNew, testRun } from "../std/test/assert";
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
-fn containsSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bool {
+function containsSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bool {
   if (needleLen <= 0 || hayLen < needleLen) return false;
   for (let i: i32 = 0; i <= hayLen - needleLen; i += 1) {
     let ok: bool = true;
@@ -30,7 +30,7 @@ fn containsSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bo
   return false;
 }
 
-export fn test_ms_dsl_and_units(): i32 {
+export function test_ms_dsl_and_units(): i32 {
   if (!msDslCheckUnits("m" as usize, 1, "cm" as usize, 2)) return 1;
   if (msDslCheckUnits("m" as usize, 1, "s" as usize, 1)) return 2;
 
@@ -70,7 +70,7 @@ export fn test_ms_dsl_and_units(): i32 {
   return 0;
 }
 
-export fn test_mo_lsp_service(): i32 {
+export function test_mo_lsp_service(): i32 {
   let cleanMo: usize = "
     connector Pin
       Real v;
@@ -95,7 +95,7 @@ export fn test_mo_lsp_service(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let t: usize = testNew("modelica-lsp-dsl" as usize, 16);
   testRun(t, test_ms_dsl_and_units(), "ms_dsl_and_units" as usize, 16);
   testRun(t, test_mo_lsp_service(), "mo_lsp_service" as usize, 14);

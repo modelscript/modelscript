@@ -4,11 +4,11 @@
 // - Closed-Form Control Barrier Function Safety Filter (cbfClfFilter)
 // - Scalar Trajectory Optimization via Direct Collocation + Box-QP (directCollocate)
 
-import { scratchAlloc, scratchMark, scratchReset } from "../../stage0/arena";
+import { stdScratchAlloc as scratchAlloc, stdScratchMark as scratchMark, stdScratchReset as scratchReset } from "../alloc/arena";
 import { clampF64, fabs, fmax, fmin, isFiniteF64, sqrtF64 } from "../math/elementary";
 
 @inline
-fn zeroVecF64(v: ptr<f64>, n: i32): void {
+function zeroVecF64(v: ptr<f64>, n: i32): void {
   for (let i: i32 = 0; i < n; i += 1) {
     v[i] = 0.0;
   }
@@ -17,7 +17,7 @@ fn zeroVecF64(v: ptr<f64>, n: i32): void {
 // Solves min 0.5 * x^T H x + g^T x  s.t.  lb <= x <= ub
 // using Nesterov accelerated projected gradient with O'Donoghue-Candes adaptive restart.
 // Returns iteration count (>= 0) on convergence, or -1 on invalid input / maxIters reached.
-export fn solveBoxQp(
+export function solveBoxQp(
   n: i32,
   hMat: ptr<f64>,
   gVec: ptr<f64>,
@@ -30,11 +30,11 @@ export fn solveBoxQp(
   if (
     n <= 0 ||
     maxIters <= 0 ||
-    (hMat as usize) == (0 as usize) ||
-    (gVec as usize) == (0 as usize) ||
-    (lb as usize) == (0 as usize) ||
-    (ub as usize) == (0 as usize) ||
-    (outX as usize) == (0 as usize)
+    (hMat as usize) == (0usize) ||
+    (gVec as usize) == (0usize) ||
+    (lb as usize) == (0usize) ||
+    (ub as usize) == (0usize) ||
+    (outX as usize) == (0usize)
   ) {
     return -1;
   }
@@ -63,7 +63,7 @@ export fn solveBoxQp(
   }
   if (lip < 1.0e-12) lip = 1.0;
   let alpha: f64 = 1.0 / lip;
-  let effTol: f64 = tol > 0.0 ? tol : 1.0e-8;
+  let effTol: f64 = tol if tol > 0.0 else 1.0e-8;
 
   for (let i: i32 = 0; i < n; i += 1) {
     let xi: f64 = clampF64(outX[i], lb[i], ub[i]);
@@ -81,9 +81,9 @@ export fn solveBoxQp(
     }
     let viol: f64 = 0.0;
     if (x[i] <= lb[i] + 1.0e-12 && ub[i] - lb[i] > 1.0e-12) {
-      viol = gi < 0.0 ? -gi : 0.0;
+      viol = -gi if gi < 0.0 else 0.0;
     } else if (x[i] >= ub[i] - 1.0e-12 && ub[i] - lb[i] > 1.0e-12) {
-      viol = gi > 0.0 ? gi : 0.0;
+      viol = gi if gi > 0.0 else 0.0;
     } else if (ub[i] - lb[i] > 1.0e-12) {
       viol = fabs(gi);
     }
@@ -129,9 +129,9 @@ export fn solveBoxQp(
         if (ub[i] - lb[i] <= 1.0e-12) {
           viol = 0.0;
         } else if (xNext[i] <= lb[i] + 1.0e-12) {
-          viol = gi < 0.0 ? -gi : 0.0;
+          viol = -gi if gi < 0.0 else 0.0;
         } else if (xNext[i] >= ub[i] - 1.0e-12) {
-          viol = gi > 0.0 ? gi : 0.0;
+          viol = gi if gi > 0.0 else 0.0;
         } else {
           viol = fabs(gi);
         }
@@ -174,7 +174,7 @@ export fn solveBoxQp(
 //   min_u (u - uNom)^2
 //   s.t.  Lfh + Lgh * u + alpha * h >= 0  and  uMin <= u <= uMax
 // Returns 0 if uNom unchanged & feasible, 1 if modified & feasible, -1 if infeasible (safest fallback).
-export fn cbfClfFilter(
+export function cbfClfFilter(
   uNom: f64,
   h: f64,
   lfh: f64,
@@ -184,7 +184,7 @@ export fn cbfClfFilter(
   uMax: f64,
   outSafeU: ptr<f64>
 ): i32 {
-  if ((outSafeU as usize) == (0 as usize)) return -1;
+  if ((outSafeU as usize) == (0usize)) return -1;
   if (uMin > uMax || !isFiniteF64(uNom) || !isFiniteF64(h) || !isFiniteF64(lfh) || !isFiniteF64(lgh)) {
     outSafeU[0] = uNom;
     return -1;
@@ -196,7 +196,7 @@ export fn cbfClfFilter(
   if (fabs(lgh) <= 1.0e-15) {
     outSafeU[0] = uSafe;
     if (lfh + alpha * h < -1.0e-12) return -1;
-    return fabs(uSafe - uNom) <= 1.0e-12 ? 0 : 1;
+    return 0 if fabs(uSafe - uNom) <= 1.0e-12 else 1;
   }
 
   if (lgh > 0.0) {
@@ -220,14 +220,14 @@ export fn cbfClfFilter(
   }
 
   outSafeU[0] = uSafe;
-  return fabs(uSafe - uNom) <= 1.0e-12 ? 0 : 1;
+  return 0 if fabs(uSafe - uNom) <= 1.0e-12 else 1;
 }
 
 // Optimizes 1D scalar trajectory dx/dt = u over nSteps intervals of size dt:
 //   min  0.5 * sum_{k=1..nSteps} qWeight * (x_k - xTarget)^2 + 0.5 * sum_{k=0..nSteps-1} rWeight * u_k^2
 //   s.t. x_0 = x0,  x_{k+1} = x_k + dt * u_k,  uMin <= u_k <= uMax
 // Writes outX[0..nSteps] and outU[0..nSteps-1]; returns optimal objective cost (or -1.0 on error).
-export fn directCollocate(
+export function directCollocate(
   nSteps: i32,
   dt: f64,
   x0: f64,
@@ -243,8 +243,8 @@ export fn directCollocate(
     nSteps <= 0 ||
     dt <= 0.0 ||
     uMin > uMax ||
-    (outX as usize) == (0 as usize) ||
-    (outU as usize) == (0 as usize)
+    (outX as usize) == (0usize) ||
+    (outU as usize) == (0usize)
   ) {
     return -1.0;
   }

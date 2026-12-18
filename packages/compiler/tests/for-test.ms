@@ -2,7 +2,7 @@ struct Box {
   val: i32;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let sum: i32 = 0;
   for (let i: i32 = 0; i < 10; i += 1) {
     if (i == 3) continue;

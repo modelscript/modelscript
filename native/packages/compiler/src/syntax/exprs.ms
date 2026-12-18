@@ -1,0 +1,1284 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
+import { scratchAlloc } from "@modelscript/std/mem/arena";
+import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
+import {
+  TK_AMP,
+  TK_AMPEQ,
+  TK_ANDAND,
+  TK_BANG,
+  TK_CARET,
+  TK_CARETEQ,
+  TK_DOTDOT,
+  TK_EQ,
+  TK_EQEQ,
+  TK_GT,
+  TK_GTE,
+  TK_IN,
+  TK_IS,
+  TK_LT,
+  TK_LTE,
+  TK_MINUS,
+  TK_MINUSEQ,
+  TK_NEQ,
+  TK_OROR,
+  TK_PERCENT,
+  TK_PERCENTEQ,
+  TK_PIPE,
+  TK_PIPEEQ,
+  TK_PLUS,
+  TK_PLUSEQ,
+  TK_QMARK_QMARK,
+  TK_SHL,
+  TK_SHR,
+  TK_SLASH,
+  TK_SLASHEQ,
+  TK_STAR,
+  TK_STAREQ,
+  TK_TILDE,
+} from "../parse/tokens";
+import { LEX_FLOAT, LEX_IDENT, LEX_INT, LEX_STR } from "../parse/lexer";
+import {
+  CST_R_ARG,
+  CST_R_ARG_LIST,
+  CST_R_ARRAY_LIT,
+  CST_R_ASSIGN_EXPR,
+  CST_R_BLOCK,
+  CST_R_COALESCE_EXPR,
+  CST_R_COMP_CLAUSE,
+  CST_R_COMPTIME_IF_STMT,
+  CST_R_COND_EXPR,
+  CST_R_DO_EXPR,
+  CST_R_EXPR,
+  CST_R_EXPR_BLOCK,
+  CST_R_FROM_QUERY_EXPR,
+  CST_R_GRAPH_QUERY_EXPR,
+  CST_R_INDEX_ARGS,
+  CST_R_LAMBDA_EXPR,
+  CST_R_LAMBDA_PARAM,
+  CST_R_LAMBDA_PARAM_LIST,
+  CST_R_MACRO_CALL_EXPR,
+  CST_R_MATCH_ARM,
+  CST_R_MSX_ELEM,
+  CST_R_PATTERN,
+  CST_R_PATTERN_ATOM,
+  CST_R_POSTFIX_EXPR,
+  CST_R_POW_EXPR,
+  CST_R_PRIMARY_EXPR,
+  CST_R_QNAME,
+  CST_R_NEW_EXPR,
+  CST_R_QTY_LIT,
+  CST_R_QUOTE_EXPR,
+  CST_R_RANGE_EXPR,
+  CST_R_RECORD_LIT,
+  CST_R_REL_EXPR,
+  CST_R_RETURN_STMT,
+  CST_R_SHIFT_EXPR,
+  CST_R_SLICE_ITEM,
+  CST_R_STMT,
+  CST_R_STMT_EXPR,
+  CST_R_SWITCH_EXPR,
+  CST_R_TYPE_REF,
+  CST_R_TRY_EXPR,
+  CST_R_UNARY_EXPR,
+  TOK_KW_AS,
+  TOK_KW_FALSE,
+  TOK_KW_IN,
+  TOK_KW_IS,
+  TOK_KW_TRUE,
+} from "../../gen/cst-kinds";
+
+import { CstLoweringContext } from "./helpers";
+import {} from "./queries";
+import {} from "./stmts";
+import {} from "./types";
+
+function compoundBinOpCst(aOp: i32): i32 {
+  if (aOp == TK_STAREQ) return TK_STAR;
+  if (aOp == TK_SLASHEQ) return TK_SLASH;
+  if (aOp == TK_PERCENTEQ) return TK_PERCENT;
+  if (aOp == TK_AMPEQ) return TK_AMP;
+  if (aOp == TK_PIPEEQ) return TK_PIPE;
+  if (aOp == TK_CARETEQ) return TK_CARET;
+  return 0;
+}
+
+
+export extend CstLoweringContext {
+  lowerArgListInto(argListId: i32, callNode: AstNode): void {
+    let av = this.children(argListId);
+    for (let j = 0; j < av.count; j++) {
+      let aid = av.items[j];
+      let ak = this.node(aid).kind;
+      if (ak == CST_R_EXPR) {
+        appendChild(callNode, this.lowerExprCst(aid));
+      } else if (ak == CST_R_ARG) {
+        let gv = this.children(aid);
+        if (gv.count == 1 && this.node(gv.items[0]).kind == CST_R_EXPR) {
+          appendChild(callNode, this.lowerExprCst(gv.items[0]));
+        } else if (gv.count >= 3 && this.node(gv.items[2]).kind == CST_R_EXPR) {
+          let pn = newNode(NodeKind.Prop, 1, 1);
+          this.setNodeSpan(pn, aid);
+          pn.namePtr = this.textPtr(gv.items[0]);
+          pn.nameLen = this.textLen(gv.items[0]);
+          pn.right = this.lowerExprCst(gv.items[2]);
+          appendChild(callNode, pn);
+        }
+      }
+    }
+  }
+
+  isPrimTypeSuffix(tokId: i32): bool {
+    return (
+      this.litEq(tokId, "i8" as usize) || this.litEq(tokId, "i16" as usize) ||
+      this.litEq(tokId, "i32" as usize) || this.litEq(tokId, "i64" as usize) ||
+      this.litEq(tokId, "u8" as usize) || this.litEq(tokId, "u16" as usize) ||
+      this.litEq(tokId, "u32" as usize) || this.litEq(tokId, "u64" as usize) ||
+      this.litEq(tokId, "f32" as usize) || this.litEq(tokId, "f64" as usize) ||
+      this.litEq(tokId, "usize" as usize) || this.litEq(tokId, "isize" as usize)
+    );
+  }
+
+  lowerQtyLitCst(spanId: i32, nTok: i32, uTok: i32): AstNode {
+    if (this.isPrimTypeSuffix(uTok)) {
+      let litNode: AstNode = newNode(NodeKind.Float, 1, 1) if this.node(nTok).kind == LEX_FLOAT else newNode(NodeKind.Int, 1, 1);
+      this.setNodeSpan(litNode, nTok);
+      if (this.node(nTok).kind == LEX_FLOAT) {
+        litNode.floatVal = this.parseFloat(nTok);
+      } else {
+        let v64 = this.parseInt64(nTok);
+        litNode.intVal = v64 as i32;
+        litNode.intVal64 = v64;
+      }
+      let tyNode = newNode(NodeKind.Ident, 1, 1);
+      this.setNodeSpan(tyNode, uTok);
+      tyNode.namePtr = this.textPtr(uTok);
+      tyNode.nameLen = this.textLen(uTok);
+      let castNode = newNode(NodeKind.Cast, 1, 1);
+      this.setNodeSpan(castNode, spanId);
+      castNode.left = litNode;
+      castNode.typeNode = tyNode;
+      return castNode;
+    }
+    let callNode = newNode(NodeKind.Call, 1, 1);
+    this.setNodeSpan(callNode, spanId);
+    let fnId = newNode(NodeKind.Ident, 1, 1);
+    fnId.namePtr = "__qty" as usize;
+    fnId.nameLen = 5;
+    callNode.left = fnId;
+    let nk = this.node(nTok).kind;
+    if (nk == LEX_FLOAT) {
+      let fp = newNode(NodeKind.Float, 1, 1);
+      this.setNodeSpan(fp, nTok);
+      fp.floatVal = this.parseFloat(nTok);
+      appendChild(callNode, fp);
+    } else {
+      let ip = newNode(NodeKind.Int, 1, 1);
+      this.setNodeSpan(ip, nTok);
+      let v64 = this.parseInt64(nTok);
+      ip.intVal = v64 as i32;
+      ip.intVal64 = v64;
+      appendChild(callNode, ip);
+    }
+    let sp = newNode(NodeKind.Str, 1, 1);
+    this.setNodeSpan(sp, uTok);
+    sp.namePtr = this.textPtr(uTok);
+    sp.nameLen = this.textLen(uTok);
+    appendChild(callNode, sp);
+    // Flag whitespace-separated `<num> <ident>` so `query { ... }` can split fused `var in lo..hi nextVar in ...` clauses.
+    if (this.node(nTok).end < this.node(uTok).start) {
+      callNode.intVal = 1;
+    }
+    return callNode;
+  }
+
+  lowerPrimaryCst(priId: i32): AstNode {
+    let cv = this.children(priId);
+    if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
+    let first = cv.items[0];
+    let fk = this.node(first).kind;
+
+    if (fk == CST_R_MSX_ELEM) return this.lowerMsxElemCst(first);
+    if (fk == CST_R_FROM_QUERY_EXPR) return this.lowerFromQueryCst(first);
+    if (fk == CST_R_GRAPH_QUERY_EXPR) {
+      let gq = this.lowerGraphQueryCst(first);
+      return gq if gq != null else newNode(NodeKind.Int, 1, 1);
+    }
+    if (fk == CST_R_ARRAY_LIT) return this.lowerArrayLitCst(first);
+    if (fk == CST_R_RECORD_LIT) return this.lowerRecordLitCst(first);
+    if (fk == CST_R_DO_EXPR) {
+      let dv = this.children(first);
+      for (let j = 0; j < dv.count; j++) {
+        if (this.node(dv.items[j]).kind == CST_R_EXPR_BLOCK) {
+          let arm = this.lowerIfArmCst(dv.items[j]);
+          return arm if arm != null else newNode(NodeKind.Int, 1, 1);
+        }
+      }
+      return newNode(NodeKind.Int, 1, 1);
+    }
+    if (fk == CST_R_SWITCH_EXPR) return this.lowerMatchCst(first);
+    if (fk == CST_R_MACRO_CALL_EXPR) {
+      let mv = this.children(first);
+      let callNode = newNode(NodeKind.Call, 1, 1);
+      this.setNodeSpan(callNode, first);
+      callNode.op = 2;
+      if (mv.count >= 2) {
+        let idNode = newNode(NodeKind.Ident, 1, 1);
+        this.setNodeSpan(idNode, mv.items[1]);
+        idNode.namePtr = this.textPtr(mv.items[1]);
+        idNode.nameLen = this.textLen(mv.items[1]);
+        callNode.left = idNode;
+      }
+      for (let j = 2; j < mv.count; j++) {
+        if (this.node(mv.items[j]).kind == CST_R_ARG_LIST) this.lowerArgListInto(mv.items[j], callNode);
+      }
+      return callNode;
+    }
+    if (fk == CST_R_QUOTE_EXPR) {
+      let qv = this.children(first);
+      let callNode = newNode(NodeKind.Call, 1, 1);
+      this.setNodeSpan(callNode, first);
+      let idNode = newNode(NodeKind.Ident, 1, 1);
+      idNode.namePtr = "__quote" as usize;
+      idNode.nameLen = 7;
+      callNode.left = idNode;
+      for (let j = 0; j < qv.count; j++) {
+        if (this.node(qv.items[j]).kind == CST_R_BLOCK) appendChild(callNode, this.lowerBlockCst(qv.items[j]));
+      }
+      return callNode;
+    }
+    if (fk == CST_R_QNAME) {
+      let qv = this.children(first);
+      let qn = newNode(NodeKind.Qname, 1, 1);
+      this.setNodeSpan(qn, first);
+      if (qv.count >= 3) {
+        qn.extPtr = this.textPtr(qv.items[0]);
+        qn.extLen = this.textLen(qv.items[0]);
+        qn.namePtr = this.textPtr(qv.items[2]);
+        qn.nameLen = this.textLen(qv.items[2]);
+      }
+      return qn;
+    }
+    if (fk == CST_R_NEW_EXPR) {
+      let nv = this.children(first);
+      let nn = newNode(NodeKind.NewExpr, 1, 1);
+      this.setNodeSpan(nn, first);
+      let seenLt = false;
+      let seenGt = false;
+      for (let i = 0; i < nv.count; i++) {
+        let cid = nv.items[i];
+        let ck = this.node(cid).kind;
+        if (this.litEq(cid, "<" as usize)) {
+          seenLt = true;
+        } else if (this.litEq(cid, ">" as usize)) {
+          seenGt = true;
+        } else if (ck == CST_R_TYPE_REF) {
+          if (seenLt && !seenGt) nn.extra = this.lowerTypeRefCst(cid);
+          else nn.typeNode = this.lowerTypeRefCst(cid);
+        } else if (ck == CST_R_ARG_LIST) {
+          this.lowerArgListInto(cid, nn);
+        }
+      }
+      return nn;
+    }
+    if (fk == CST_R_QTY_LIT) {
+      let qv = this.children(first);
+      if (qv.count >= 2) return this.lowerQtyLitCst(first, qv.items[0], qv.items[1]);
+      if (qv.count == 1) {
+        let nTok = qv.items[0];
+        if (this.node(nTok).kind == LEX_FLOAT) {
+          let fp = newNode(NodeKind.Float, 1, 1);
+          this.setNodeSpan(fp, nTok);
+          fp.floatVal = this.parseFloat(nTok);
+          return fp;
+        }
+        let ip = newNode(NodeKind.Int, 1, 1);
+        this.setNodeSpan(ip, nTok);
+        let v64 = this.parseInt64(nTok);
+        ip.intVal = v64 as i32;
+        ip.intVal64 = v64;
+        return ip;
+      }
+      return newNode(NodeKind.Int, 1, 1);
+    }
+    if (cv.count >= 2 && (fk == LEX_FLOAT || fk == LEX_INT) && this.node(cv.items[1]).kind == LEX_IDENT) {
+      return this.lowerQtyLitCst(priId, first, cv.items[1]);
+    }
+    if (fk == LEX_FLOAT) {
+      let fp = newNode(NodeKind.Float, 1, 1);
+      this.setNodeSpan(fp, first);
+      fp.floatVal = this.parseFloat(first);
+      return fp;
+    }
+    if (fk == LEX_INT) {
+      let ip = newNode(NodeKind.Int, 1, 1);
+      this.setNodeSpan(ip, first);
+      let v64 = this.parseInt64(first);
+      ip.intVal = v64 as i32;
+      ip.intVal64 = v64;
+      return ip;
+    }
+    if (cv.count >= 2 && fk == LEX_IDENT && this.node(cv.items[1]).kind == LEX_STR) {
+      let lenOut = scratchAlloc(4) as i32*;
+      let fp = newNode(NodeKind.Fstr, 1, 1);
+      this.setNodeSpan(fp, priId);
+      fp.namePtr = this.unquote(cv.items[1], lenOut);
+      fp.nameLen = lenOut[0];
+      return fp;
+    }
+    if (fk == LEX_STR) {
+      let lenOut = scratchAlloc(4) as i32*;
+      let sp = newNode(NodeKind.Str, 1, 1);
+      this.setNodeSpan(sp, first);
+      sp.namePtr = this.unquote(first, lenOut);
+      sp.nameLen = lenOut[0];
+      return sp;
+    }
+    if (this.tokIs(first, TOK_KW_TRUE)) {
+      let bp = newNode(NodeKind.Bool, 1, 1);
+      this.setNodeSpan(bp, first);
+      bp.intVal = 1;
+      return bp;
+    }
+    if (this.tokIs(first, TOK_KW_FALSE)) {
+      let bp = newNode(NodeKind.Bool, 1, 1);
+      this.setNodeSpan(bp, first);
+      bp.intVal = 0;
+      return bp;
+    }
+    if (this.litEq(first, "null" as usize)) {
+      let np = newNode(NodeKind.Null, 1, 1);
+      this.setNodeSpan(np, first);
+      return np;
+    }
+    if (cv.count >= 2 && this.litEq(first, "(" as usize) && this.node(cv.items[1]).kind == CST_R_EXPR) {
+      let hasComma = false;
+      for (let j = 2; j < cv.count; j++) {
+        if (this.litEq(cv.items[j], "," as usize)) { hasComma = true; break; }
+      }
+      if (!hasComma) {
+        let innerExpr = this.lowerExprCst(cv.items[1]);
+        return innerExpr if innerExpr != null else newNode(NodeKind.Int, 1, 1);
+      }
+      let tupNode = newNode(NodeKind.ArrayLit, 1, 1);
+      this.setNodeSpan(tupNode, priId);
+      tupNode.op = 1;
+      for (let j = 1; j < cv.count; j++) {
+        if (this.node(cv.items[j]).kind == CST_R_EXPR) appendChild(tupNode, this.lowerExprCst(cv.items[j]));
+      }
+      return tupNode;
+    }
+    let idNode = newNode(NodeKind.Ident, 1, 1);
+    this.setNodeSpan(idNode, first);
+    idNode.namePtr = this.textPtr(first);
+    idNode.nameLen = this.textLen(first);
+    return idNode;
+  }
+
+  lowerPostfixCst(postId: i32): AstNode {
+    let cv = this.children(postId);
+    if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
+    let expr = this.lowerPrimaryCst(cv.items[0]);
+    let i = 1;
+    while (i < cv.count) {
+      let cid = cv.items[i];
+      if (this.litEq(cid, "<" as usize) && i + 2 < cv.count && this.node(cv.items[i + 1]).kind == CST_R_TYPE_REF) {
+        let tArg = this.lowerTypeRefCst(cv.items[i + 1]);
+        let tLast: AstNode? = tArg;
+        i += 2; // skip `<`, first type_ref
+        // Additional type arguments (`, type_ref`) are chained through `next`.
+        while (i + 1 < cv.count && this.litEq(cv.items[i], "," as usize) && this.node(cv.items[i + 1]).kind == CST_R_TYPE_REF) {
+          let tNext = this.lowerTypeRefCst(cv.items[i + 1]);
+          if (tLast != null) tLast.next = tNext;
+          tLast = tNext;
+          i += 2;
+        }
+        i += 1; // skip `>`
+        if (i < cv.count && this.litEq(cv.items[i], "(" as usize)) {
+          let gc = newNode(NodeKind.Call, 1, 1);
+          this.setNodeSpan(gc, postId);
+          gc.left = expr;
+          gc.extra = tArg;
+          i += 1;
+          if (i < cv.count && this.node(cv.items[i]).kind == CST_R_ARG_LIST) {
+            this.lowerArgListInto(cv.items[i], gc);
+            i += 1;
+          }
+          if (i < cv.count && this.litEq(cv.items[i], ")" as usize)) i += 1;
+          expr = gc;
+          continue;
+        } else if (i + 1 < cv.count && this.litEq(cv.items[i], "." as usize)) {
+          let mn = newNode(NodeKind.Member, 1, 1);
+          this.setNodeSpan(mn, postId);
+          mn.left = expr;
+          mn.extra = tArg;
+          let mTok = cv.items[i + 1];
+          mn.namePtr = this.textPtr(mTok);
+          mn.nameLen = this.textLen(mTok);
+          i += 2;
+          expr = mn;
+          continue;
+        }
+        continue;
+      }
+      if (this.litEq(cid, ".(" as usize)) {
+        let bCall = newNode(NodeKind.Call, 1, 1);
+        this.setNodeSpan(bCall, postId);
+        bCall.left = expr;
+        bCall.op = 1;
+        i += 1;
+        if (i < cv.count && this.node(cv.items[i]).kind == CST_R_ARG_LIST) {
+          this.lowerArgListInto(cv.items[i], bCall);
+          i += 1;
+        }
+        if (i < cv.count && this.litEq(cv.items[i], ")" as usize)) i += 1;
+        expr = bCall;
+        continue;
+      }
+      if (this.litEq(cid, "(" as usize)) {
+        let callNode = newNode(NodeKind.Call, 1, 1);
+        this.setNodeSpan(callNode, postId);
+        callNode.left = expr;
+        i += 1;
+        if (i < cv.count) {
+          let ak = this.node(cv.items[i]).kind;
+          if (ak == CST_R_COMP_CLAUSE) {
+            let cp = this.lowerCompClauseCst(cv.items[i]);
+            cp.intVal = 1;
+            appendChild(callNode, cp);
+            i += 1;
+          } else if (ak == CST_R_ARG_LIST) {
+            this.lowerArgListInto(cv.items[i], callNode);
+            i += 1;
+          }
+        }
+        if (i < cv.count && this.litEq(cv.items[i], ")" as usize)) i += 1;
+        expr = callNode;
+        continue;
+      }
+      if (this.litEq(cid, "?." as usize) && i + 1 < cv.count) {
+        let mId = cv.items[i + 1];
+        let mem = newNode(NodeKind.OptMember, 1, 1);
+        this.setNodeSpan(mem, mId);
+        mem.left = expr;
+        if (this.node(mId).kind == CST_R_QNAME) {
+          let qv = this.children(mId);
+          if (qv.count >= 3) {
+            mem.extPtr = this.textPtr(qv.items[0]);
+            mem.extLen = this.textLen(qv.items[0]);
+            mem.namePtr = this.textPtr(qv.items[2]);
+            mem.nameLen = this.textLen(qv.items[2]);
+            mem.op = 2;
+          }
+        } else {
+          mem.namePtr = this.textPtr(mId);
+          mem.nameLen = this.textLen(mId);
+        }
+        expr = mem;
+        i += 2;
+        continue;
+      }
+      if (this.litEq(cid, "." as usize) && i + 1 < cv.count) {
+        if (this.litEq(cv.items[i + 1], "^" as usize) && i + 2 < cv.count) {
+          let mId = cv.items[i + 2];
+          let inv = newNode(NodeKind.PathInv, 1, 1);
+          this.setNodeSpan(inv, mId);
+          inv.left = expr;
+          if (this.node(mId).kind == CST_R_QNAME) {
+            let qv = this.children(mId);
+            if (qv.count >= 3) {
+              inv.extPtr = this.textPtr(qv.items[0]);
+              inv.extLen = this.textLen(qv.items[0]);
+              inv.namePtr = this.textPtr(qv.items[2]);
+              inv.nameLen = this.textLen(qv.items[2]);
+              inv.op = 2;
+            }
+          } else {
+            inv.namePtr = this.textPtr(mId);
+            inv.nameLen = this.textLen(mId);
+          }
+          expr = inv;
+          i += 3;
+          continue;
+        }
+        let mId = cv.items[i + 1];
+        let mem = newNode(NodeKind.Member, 1, 1);
+        this.setNodeSpan(mem, mId);
+        mem.left = expr;
+        if (this.litEq(mId, "*" as usize)) {
+          mem.namePtr = this.textPtr(mId);
+          mem.nameLen = 1;
+          mem.op = 1;
+        } else if (this.node(mId).kind == CST_R_QNAME) {
+          let qv = this.children(mId);
+          if (qv.count >= 3) {
+            mem.extPtr = this.textPtr(qv.items[0]);
+            mem.extLen = this.textLen(qv.items[0]);
+            mem.namePtr = this.textPtr(qv.items[2]);
+            mem.nameLen = this.textLen(qv.items[2]);
+            mem.op = 2;
+          }
+        } else {
+          mem.namePtr = this.textPtr(mId);
+          mem.nameLen = this.textLen(mId);
+        }
+        expr = mem;
+        i += 2;
+        continue;
+      }
+      if (this.litEq(cid, ".." as usize) && i + 1 < cv.count) {
+        let mId = cv.items[i + 1];
+        let rec = newNode(NodeKind.PathRec, 1, 1);
+        this.setNodeSpan(rec, mId);
+        rec.left = expr;
+        if (this.node(mId).kind == CST_R_QNAME) {
+          let qv = this.children(mId);
+          if (qv.count >= 3) {
+            rec.extPtr = this.textPtr(qv.items[0]);
+            rec.extLen = this.textLen(qv.items[0]);
+            rec.namePtr = this.textPtr(qv.items[2]);
+            rec.nameLen = this.textLen(qv.items[2]);
+            rec.op = 2;
+          }
+        } else {
+          rec.namePtr = this.textPtr(mId);
+          rec.nameLen = this.textLen(mId);
+        }
+        expr = rec;
+        i += 2;
+        continue;
+      }
+      if (this.litEq(cid, "[" as usize)) {
+        i += 1;
+        if (i < cv.count && this.node(cv.items[i]).kind == CST_R_INDEX_ARGS) {
+          let iav = this.children(cv.items[i]);
+          let itemCount = 0;
+          for (let j = 0; j < iav.count; j++) {
+            if (this.node(iav.items[j]).kind == CST_R_SLICE_ITEM) {
+              let sv = this.children(iav.items[j]);
+              let hasColon = false;
+              let loExpr: AstNode? = null;
+              let hiExpr: AstNode? = null;
+              let stepExpr: AstNode? = null;
+              let k = 0;
+              if (k < sv.count && this.node(sv.items[k]).kind == CST_R_EXPR) {
+                loExpr = this.lowerExprCst(sv.items[k]);
+                k += 1;
+              }
+              if (k < sv.count && this.litEq(sv.items[k], ":" as usize)) {
+                hasColon = true;
+                k += 1;
+                if (k < sv.count && this.node(sv.items[k]).kind == CST_R_EXPR) {
+                  hiExpr = this.lowerExprCst(sv.items[k]);
+                  k += 1;
+                }
+                if (k < sv.count && this.litEq(sv.items[k], ":" as usize)) {
+                  k += 1;
+                  if (k < sv.count && this.node(sv.items[k]).kind == CST_R_EXPR) {
+                    stepExpr = this.lowerExprCst(sv.items[k]);
+                    k += 1;
+                  }
+                }
+              }
+              if (itemCount == 0 && iav.count == 1) {
+                if (hasColon) {
+                  let sl = newNode(NodeKind.Slice, 1, 1);
+                  this.setNodeSpan(sl, cid);
+                  sl.left = expr;
+                  sl.right = loExpr;
+                  sl.extra = hiExpr;
+                  if (stepExpr != null) appendChild(sl, stepExpr);
+                  expr = sl;
+                } else {
+                  let idxN = newNode(NodeKind.Index, 1, 1);
+                  this.setNodeSpan(idxN, cid);
+                  idxN.left = expr;
+                  idxN.right = loExpr;
+                  expr = idxN;
+                }
+              } else {
+                if (loExpr != null) {
+                  let idxN = newNode(NodeKind.Index, 1, 1);
+                  this.setNodeSpan(idxN, cid);
+                  idxN.left = expr;
+                  idxN.right = loExpr;
+                  expr = idxN;
+                }
+              }
+              itemCount += 1;
+            }
+          }
+          i += 1;
+        }
+        if (i < cv.count && this.litEq(cv.items[i], "]" as usize)) i += 1;
+        continue;
+      }
+      if (this.tokIs(cid, TOK_KW_AS) && i + 1 < cv.count) {
+        let isSafe = false;
+        let typeIdx = i + 1;
+        if (this.litEq(cv.items[i + 1], "?" as usize) && i + 2 < cv.count) {
+          isSafe = true;
+          typeIdx = i + 2;
+        }
+        let ty = this.lowerTypeRefCst(cv.items[typeIdx]);
+        let castN = newNode(NodeKind.Cast, 1, 1);
+        this.setNodeSpan(castN, cid);
+        castN.left = expr;
+        castN.typeNode = ty;
+        castN.op = 1 if isSafe else 0;
+        expr = castN;
+        i = typeIdx + 1;
+        continue;
+      }
+      if (this.litEq(cid, "++" as usize) || this.litEq(cid, "--" as usize)) {
+        let isInc = this.litEq(cid, "++" as usize);
+        let oneNode = newNode(NodeKind.Int, 1, 1);
+        oneNode.intVal = 1;
+        let a = newNode(NodeKind.Assign, 1, 1);
+        this.setNodeSpan(a, cid);
+        a.op = TK_PLUSEQ if isInc else TK_MINUSEQ;
+        a.left = expr;
+        a.right = oneNode;
+        expr = a;
+        i += 1;
+        continue;
+      }
+      if (this.litEq(cid, "?" as usize)) {
+        let un = newNode(NodeKind.Unary, 1, 1);
+        this.setNodeSpan(un, cid);
+        un.op = 999;
+        un.left = expr;
+        expr = un;
+        i += 1;
+        continue;
+      }
+      if (this.litEq(cid, ".?" as usize)) {
+        let qn = newNode(NodeKind.Unary, 1, 1);
+        this.setNodeSpan(qn, cid);
+        qn.op = 41; // TK_QUESTION
+        qn.left = expr;
+        expr = qn;
+        i += 1;
+        continue;
+      }
+      i += 1;
+    }
+    return expr;
+  }
+
+  lowerPowCst(powId: i32): AstNode {
+    let cv = this.children(powId);
+    if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
+    let lhs = this.lowerPostfixCst(cv.items[0]);
+    if (cv.count >= 3) {
+      let callNode = newNode(NodeKind.Call, 1, 1);
+      this.setNodeSpan(callNode, powId);
+      let idNode = newNode(NodeKind.Ident, 1, 1);
+      let isDot = this.litEq(cv.items[1], ".**" as usize);
+      idNode.namePtr = ("__bpow" if isDot else "__pow") as usize;
+      idNode.nameLen = 6 if isDot else 5;
+      callNode.left = idNode;
+      appendChild(callNode, lhs);
+      appendChild(callNode, this.lowerUnaryCst(cv.items[2]));
+      return callNode;
+    }
+    return lhs;
+  }
+
+  lowerTryExprCst(tryId: i32): AstNode {
+    let cv = this.children(tryId);
+    let tn = newNode(NodeKind.Try, 1, 1);
+    this.setNodeSpan(tn, tryId);
+    let i = 1; // skip `try`
+    if (i < cv.count && this.node(cv.items[i]).kind == CST_R_UNARY_EXPR) {
+      tn.left = this.lowerUnaryCst(cv.items[i]);
+      i += 1;
+    }
+    // Optional `catch (e) { ... }` or `catch fallbackUnaryExpr`
+    if (i < cv.count && this.litEq(cv.items[i], "catch" as usize)) {
+      i += 1;
+      if (i + 3 < cv.count && this.litEq(cv.items[i], "(" as usize)) {
+        let varTok = cv.items[i + 1];
+        tn.op = 1;
+        tn.namePtr = this.textPtr(varTok);
+        tn.nameLen = this.textLen(varTok);
+        // find CST_R_BLOCK
+        let bi = i + 3;
+        while (bi < cv.count && this.node(cv.items[bi]).kind != CST_R_BLOCK) bi += 1;
+        if (bi < cv.count) tn.right = this.lowerBlockCst(cv.items[bi]);
+      } else if (i < cv.count && this.node(cv.items[i]).kind == CST_R_UNARY_EXPR) {
+        tn.op = 2;
+        tn.right = this.lowerUnaryCst(cv.items[i]);
+      }
+    }
+    return tn;
+  }
+
+  lowerUnaryCst(unId: i32): AstNode {
+    let cv = this.children(unId);
+    if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
+    if (cv.count == 1 && this.node(cv.items[0]).kind == CST_R_TRY_EXPR) {
+      return this.lowerTryExprCst(cv.items[0]);
+    }
+    if (cv.count == 1 && this.node(cv.items[0]).kind == CST_R_POW_EXPR) {
+      return this.lowerPowCst(cv.items[0]);
+    }
+    if (cv.count >= 2) {
+      let opId = cv.items[0];
+      if (this.litEq(opId, "**" as usize)) {
+        let inner = newNode(NodeKind.Unary, 1, 1);
+        this.setNodeSpan(inner, unId);
+        inner.op = TK_STAR;
+        inner.left = this.lowerUnaryCst(cv.items[1]);
+        let outer = newNode(NodeKind.Unary, 1, 1);
+        this.setNodeSpan(outer, unId);
+        outer.op = TK_STAR;
+        outer.left = inner;
+        return outer;
+      }
+      let op = 0;
+      if (this.litEq(opId, "-" as usize)) op = TK_MINUS;
+      else if (this.litEq(opId, "!" as usize)) op = TK_BANG;
+      else if (this.litEq(opId, "~" as usize)) op = TK_TILDE;
+      else if (this.litEq(opId, "*" as usize)) op = TK_STAR;
+      else if (this.litEq(opId, "&" as usize)) op = TK_AMP;
+      let un = newNode(NodeKind.Unary, 1, 1);
+      this.setNodeSpan(un, unId);
+      un.op = op;
+      un.left = this.lowerUnaryCst(cv.items[1]);
+      return un;
+    }
+    return newNode(NodeKind.Int, 1, 1);
+  }
+
+  cstBinOpCode(opId: i32): i32 {
+    if (this.litEq(opId, "??" as usize)) return TK_QMARK_QMARK;
+    if (this.litEq(opId, "||" as usize)) return TK_OROR;
+    if (this.litEq(opId, "&&" as usize)) return TK_ANDAND;
+    if (this.litEq(opId, "|" as usize)) return TK_PIPE;
+    if (this.litEq(opId, "^" as usize)) return TK_CARET;
+    if (this.litEq(opId, "&" as usize)) return TK_AMP;
+    if (this.litEq(opId, "==" as usize)) return TK_EQEQ;
+    if (this.litEq(opId, "!=" as usize)) return TK_NEQ;
+    if (this.litEq(opId, "<=" as usize)) return TK_LTE;
+    if (this.litEq(opId, ">=" as usize)) return TK_GTE;
+    if (this.litEq(opId, "<" as usize)) return TK_LT;
+    if (this.litEq(opId, ">" as usize)) return TK_GT;
+    if (this.tokIs(opId, TOK_KW_IN)) return TK_IN;
+    if (this.tokIs(opId, TOK_KW_IS)) return TK_IS;
+    if (this.litEq(opId, ".." as usize)) return TK_DOTDOT;
+    if (this.litEq(opId, "<<" as usize)) return TK_SHL;
+    if (this.litEq(opId, ">>" as usize)) return TK_SHR;
+    if (this.litEq(opId, "+" as usize) || this.litEq(opId, ".+" as usize)) return TK_PLUS;
+    if (this.litEq(opId, "-" as usize) || this.litEq(opId, ".-" as usize)) return TK_MINUS;
+    if (this.litEq(opId, "*" as usize) || this.litEq(opId, ".*" as usize)) return TK_STAR;
+    if (this.litEq(opId, "/" as usize) || this.litEq(opId, "./" as usize)) return TK_SLASH;
+    if (this.litEq(opId, "%" as usize)) return TK_PERCENT;
+    return 0;
+  }
+
+  lowerBinLevelCst(id: i32): AstNode {
+    let k = this.node(id).kind;
+    if (k == CST_R_UNARY_EXPR) return this.lowerUnaryCst(id);
+    if (k == CST_R_POSTFIX_EXPR) return this.lowerPostfixCst(id);
+    if (k == CST_R_PRIMARY_EXPR) return this.lowerPrimaryCst(id);
+    let cv = this.children(id);
+    if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
+
+    if (k == CST_R_COALESCE_EXPR) {
+      let acc = this.lowerBinLevelCst(cv.items[0]);
+      let i = 1;
+      while (i + 1 < cv.count) {
+        let cNode = newNode(NodeKind.Coalesce, 1, 1);
+        this.setNodeSpan(cNode, cv.items[i]);
+        cNode.left = acc;
+        cNode.right = this.lowerBinLevelCst(cv.items[i + 1]);
+        acc = cNode;
+        i += 2;
+      }
+      return acc;
+    }
+
+    if (k == CST_R_RANGE_EXPR) {
+      let acc = this.lowerBinLevelCst(cv.items[0]);
+      if (cv.count >= 3 && this.litEq(cv.items[1], ".." as usize)) {
+        let rNode = newNode(NodeKind.Range, 1, 1);
+        this.setNodeSpan(rNode, cv.items[1]);
+        rNode.left = acc;
+        rNode.right = this.lowerBinLevelCst(cv.items[2]);
+        return rNode;
+      }
+      return acc;
+    }
+
+    if (k == CST_R_REL_EXPR && cv.count >= 3) {
+      let firstOp = this.cstBinOpCode(cv.items[1]);
+      if (firstOp == TK_IS) {
+        let isNode = newNode(NodeKind.Is, 1, 1);
+        this.setNodeSpan(isNode, cv.items[1]);
+        isNode.left = this.lowerBinLevelCst(cv.items[0]);
+        // Note: `rel_expr` has `range_expr` on RHS of `is`; extract type_ref or ident
+        let rhsExpr = this.lowerBinLevelCst(cv.items[2]);
+        if (rhsExpr.kind == NodeKind.Ident) {
+          let tNode = newNode(NodeKind.TypeNamed, 1, 1);
+          tNode.namePtr = rhsExpr.namePtr;
+          tNode.nameLen = rhsExpr.nameLen;
+          isNode.typeNode = tNode;
+        }
+        return isNode;
+      }
+      if (firstOp != TK_IN && cv.count >= 5) {
+        // Recover generic call `ident < Type > ( args )` when GLR picked `rel_expr`
+        if (this.litEq(cv.items[1], "<" as usize) && this.litEq(cv.items[3], ">" as usize)) {
+          let lhsE = this.lowerBinLevelCst(cv.items[0]);
+          let midE = this.lowerBinLevelCst(cv.items[2]);
+          let rhsE = this.lowerBinLevelCst(cv.items[4]);
+          if ((lhsE.kind == NodeKind.Ident || lhsE.kind == NodeKind.Member) && midE.kind == NodeKind.Ident) {
+            // Verify cv.items[4]'s leftmost token is `(` so we never rewrite `a < b > c`
+            let rProbe = cv.items[4];
+            while (rProbe >= 0 && this.node(rProbe).firstChild >= 0) {
+              rProbe = this.node(rProbe).firstChild;
+            }
+            if (rProbe >= 0 && this.litEq(rProbe, "(" as usize)) {
+              let tn = newNode(NodeKind.TypeNamed, 1, 1);
+              this.setNodeSpan(tn, cv.items[2]);
+              tn.namePtr = midE.namePtr;
+              tn.nameLen = midE.nameLen;
+              tn.extPtr = midE.extPtr;
+              tn.extLen = midE.extLen;
+              tn.op = midE.op;
+              // Find the innermost left-spine node that came from `(...)`
+              // Wait: if rhsE has postfix ops like `NodeKind.Member((x), field)`, walk left to the base expr
+              let parentOfBase: AstNode? = null;
+              let baseNode: AstNode? = rhsE;
+              while (baseNode != null) {
+                let bk = baseNode.kind;
+                if (bk == NodeKind.Member || bk == NodeKind.OptMember || bk == NodeKind.Index || bk == NodeKind.Slice || bk == NodeKind.Cast || bk == NodeKind.PathInv || bk == NodeKind.PathRec) {
+                  parentOfBase = baseNode;
+                  baseNode = baseNode.left;
+                } else {
+                  break;
+                }
+              }
+              let gc = newNode(NodeKind.Call, 1, 1);
+              this.setNodeSpan(gc, id);
+              gc.left = lhsE;
+              gc.extra = tn;
+              if (baseNode != null) {
+                if (baseNode.kind == NodeKind.ArrayLit && baseNode.op == 1) {
+                  let chArg = baseNode.firstChild;
+                  while (chArg != null) {
+                    let nxtArg = chArg.next;
+                    chArg.next = null;
+                    appendChild(gc, chArg);
+                    chArg = nxtArg;
+                  }
+                } else {
+                  appendChild(gc, baseNode);
+                }
+              }
+              let resNode = gc;
+              if (parentOfBase != null) {
+                parentOfBase.left = gc;
+                resNode = rhsE;
+              }
+              if (cv.count == 5) return resNode;
+              let chainAcc: AstNode? = null;
+              let prevRhs = resNode;
+              let i = 5;
+              while (i + 1 < cv.count) {
+                let rOp = this.cstBinOpCode(cv.items[i]);
+                let rhs = this.lowerBinLevelCst(cv.items[i + 1]);
+                let cm = newNode(NodeKind.Binary, 1, 1);
+                this.setNodeSpan(cm, cv.items[i]);
+                cm.op = rOp;
+                cm.left = prevRhs;
+                cm.right = rhs;
+                if (chainAcc == null) chainAcc = cm;
+                else {
+                  let an = newNode(NodeKind.Binary, 1, 1);
+                  an.op = TK_ANDAND;
+                  an.left = chainAcc;
+                  an.right = cm;
+                  chainAcc = an;
+                }
+                prevRhs = rhs;
+                i += 2;
+              }
+              return chainAcc if chainAcc != null else resNode;
+            }
+          }
+        }
+        // Chained relational comparisons: a < b < c -> (a < b) && (b < c)
+        let chainAcc: AstNode? = null;
+        let prevRhs = this.lowerBinLevelCst(cv.items[0]);
+        let i = 1;
+        while (i + 1 < cv.count) {
+          let rOp = this.cstBinOpCode(cv.items[i]);
+          let rhs = this.lowerBinLevelCst(cv.items[i + 1]);
+          let cm = newNode(NodeKind.Binary, 1, 1);
+          this.setNodeSpan(cm, cv.items[i]);
+          cm.op = rOp;
+          cm.left = prevRhs;
+          cm.right = rhs;
+          if (chainAcc == null) chainAcc = cm;
+          else {
+            let an = newNode(NodeKind.Binary, 1, 1);
+            an.op = TK_ANDAND;
+            an.left = chainAcc;
+            an.right = cm;
+            chainAcc = an;
+          }
+          prevRhs = rhs;
+          i += 2;
+        }
+        return chainAcc if chainAcc != null else prevRhs;
+      }
+    }
+
+    let acc = this.lowerBinLevelCst(cv.items[0]);
+    let i = 1;
+    while (i + 1 < cv.count) {
+      let op = this.cstBinOpCode(cv.items[i]);
+      let step = 2;
+      if (k == CST_R_SHIFT_EXPR && op == TK_GT && i + 2 < cv.count && this.litEq(cv.items[i + 1], ">" as usize)) {
+        op = TK_SHR;
+        step = 3;
+      }
+      let rhs = this.lowerBinLevelCst(cv.items[i + step - 1]);
+      let bn = newNode(NodeKind.Binary, 1, 1);
+      this.setNodeSpan(bn, cv.items[i]);
+      bn.op = op;
+      bn.left = acc;
+      bn.right = rhs;
+      if (this.textLen(cv.items[i]) == 2 && ((this.textPtr(cv.items[i]) as u8*)[0] as i32) == '.') {
+        bn.intVal = 1;
+      }
+      acc = bn;
+      i += step;
+    }
+    return acc;
+  }
+
+  lowerTernaryCst(id: i32): AstNode {
+    if (this.node(id).kind == CST_R_COND_EXPR) {
+      let cv = this.children(id);
+      if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
+      let thenExpr = this.lowerBinLevelCst(cv.items[0]);
+      if (cv.count >= 5) {
+        let tn = newNode(NodeKind.Ternary, 1, 1);
+        this.setNodeSpan(tn, id);
+        tn.left = this.lowerBinLevelCst(cv.items[2]);
+        tn.right = thenExpr;
+        tn.extra = this.lowerTernaryCst(cv.items[4]);
+        return tn;
+      }
+      return thenExpr;
+    }
+    return this.lowerBinLevelCst(id);
+  }
+
+  lowerLambdaCst(lamId: i32): AstNode {
+    let cv = this.children(lamId);
+    let lamNode = newNode(NodeKind.Lambda, 1, 1);
+    this.setNodeSpan(lamNode, lamId);
+    let i = 0;
+    if (i < cv.count && this.node(cv.items[i]).kind == LEX_IDENT) {
+      let pn = newNode(NodeKind.Param, 1, 1);
+      this.setNodeSpan(pn, cv.items[i]);
+      pn.namePtr = this.textPtr(cv.items[i]);
+      pn.nameLen = this.textLen(cv.items[i]);
+      appendChild(lamNode, pn);
+      i += 1;
+    } else {
+      while (i < cv.count && !this.litEq(cv.items[i], "=>" as usize)) {
+        if (this.node(cv.items[i]).kind == CST_R_LAMBDA_PARAM_LIST) {
+          let pv = this.children(cv.items[i]);
+          for (let j = 0; j < pv.count; j++) {
+            if (this.node(pv.items[j]).kind == CST_R_LAMBDA_PARAM) {
+              let lpv = this.children(pv.items[j]);
+              if (lpv.count >= 1) {
+                let pn = newNode(NodeKind.Param, 1, 1);
+                this.setNodeSpan(pn, pv.items[j]);
+                pn.namePtr = this.textPtr(lpv.items[0]);
+                pn.nameLen = this.textLen(lpv.items[0]);
+                if (lpv.count >= 3) pn.typeNode = this.lowerTypeRefCst(lpv.items[2]);
+                appendChild(lamNode, pn);
+              }
+            }
+          }
+        } else if (this.node(cv.items[i]).kind == CST_R_TYPE_REF) {
+          lamNode.typeNode = this.lowerTypeRefCst(cv.items[i]);
+        }
+        i += 1;
+      }
+    }
+    while (i < cv.count && !this.litEq(cv.items[i], "=>" as usize)) i += 1;
+    if (i + 1 < cv.count) {
+      let bodyId = cv.items[i + 1];
+      if (this.node(bodyId).kind == CST_R_BLOCK) {
+        lamNode.right = this.lowerBlockCst(bodyId);
+      } else {
+        lamNode.right = this.lowerExprCst(bodyId);
+      }
+    }
+    return lamNode;
+  }
+
+  lowerAssignOpCode(opId: i32): i32 {
+    if (this.litEq(opId, "=" as usize)) return TK_EQ;
+    if (this.litEq(opId, "+=" as usize)) return TK_PLUSEQ;
+    if (this.litEq(opId, "-=" as usize)) return TK_MINUSEQ;
+    if (this.litEq(opId, "*=" as usize)) return TK_STAREQ;
+    if (this.litEq(opId, "/=" as usize)) return TK_SLASHEQ;
+    if (this.litEq(opId, "%=" as usize)) return TK_PERCENTEQ;
+    if (this.litEq(opId, "&=" as usize)) return TK_AMPEQ;
+    if (this.litEq(opId, "|=" as usize)) return TK_PIPEEQ;
+    if (this.litEq(opId, "^=" as usize)) return TK_CARETEQ;
+    return 0;
+  }
+
+  lowerIfArmCst(armId: i32): AstNode? {
+    let k = this.node(armId).kind;
+    if (k == CST_R_EXPR) return this.lowerExprCst(armId);
+    if (k == CST_R_EXPR_BLOCK) {
+      let bv = this.children(armId);
+      let blkNode = newNode(NodeKind.Block, 1, 1);
+      this.setNodeSpan(blkNode, armId);
+      for (let i = 0; i < bv.count; i++) {
+        let ck = this.node(bv.items[i]).kind;
+        if (ck == CST_R_STMT) appendChild(blkNode, this.lowerStmtCst(bv.items[i]));
+        else if (ck == CST_R_EXPR) appendChild(blkNode, this.lowerExprCst(bv.items[i]));
+      }
+      return blkNode;
+    }
+    return newNode(NodeKind.Int, 1, 1);
+  }
+
+  lowerExprCst(id: i32): AstNode? {
+    if (id < 0) return null;
+    let n = this.node(id);
+    if (n.kind == CST_R_COALESCE_EXPR) return this.lowerBinLevelCst(id);
+    if (n.kind == CST_R_COND_EXPR) return this.lowerTernaryCst(id);
+    if (n.kind == CST_R_EXPR) {
+      let cv = this.children(id);
+      if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
+      return this.lowerExprCst(cv.items[0]);
+    }
+    if (n.kind == CST_R_ASSIGN_EXPR || n.kind == CST_R_STMT_EXPR) {
+      let cv = this.children(id);
+      if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
+      if (this.node(cv.items[0]).kind == CST_R_LAMBDA_EXPR) {
+        return this.lowerLambdaCst(cv.items[0]);
+      }
+      if (this.node(cv.items[0]).kind == CST_R_FROM_QUERY_EXPR) {
+        return this.lowerFromQueryCst(cv.items[0]);
+      }
+      let lhs = this.lowerTernaryCst(cv.items[0]);
+      if (cv.count >= 3) {
+        let aOp = this.lowerAssignOpCode(cv.items[1]);
+        if (aOp != 0) {
+          let rhs = this.lowerExprCst(cv.items[2]);
+          let binOp = compoundBinOpCst(aOp);
+          if (binOp != 0) {
+            let bn = newNode(NodeKind.Binary, 1, 1);
+            this.setNodeSpan(bn, id);
+            bn.op = binOp;
+            bn.left = lhs;
+            bn.right = rhs;
+            let an = newNode(NodeKind.Assign, 1, 1);
+            this.setNodeSpan(an, id);
+            an.op = TK_EQ;
+            an.left = lhs;
+            an.right = bn;
+            return an;
+          }
+          let an = newNode(NodeKind.Assign, 1, 1);
+          this.setNodeSpan(an, id);
+          an.op = aOp;
+          an.left = lhs;
+          an.right = rhs;
+          return an;
+        }
+      }
+      return lhs;
+    }
+    return this.lowerBinLevelCst(id);
+  }
+
+  lowerIfStmtCst(id: i32): AstNode {
+    let cv = this.children(id);
+    let isComptime = this.node(id).kind == CST_R_COMPTIME_IF_STMT;
+    let n = newNode(NodeKind.ComptimeIf if isComptime else NodeKind.If, 1, 1);
+    this.setNodeSpan(n, id);
+    let i = 0;
+    while (i < cv.count && this.node(cv.items[i]).kind != CST_R_EXPR) i += 1;
+    if (i < cv.count) {
+      n.left = this.lowerExprCst(cv.items[i]);
+      i += 1;
+    }
+    while (i < cv.count && this.node(cv.items[i]).kind != CST_R_STMT) i += 1;
+    if (i < cv.count) {
+      n.right = this.lowerStmtCst(cv.items[i]);
+      i += 1;
+    }
+    while (i < cv.count && this.node(cv.items[i]).kind != CST_R_STMT) i += 1;
+    if (i < cv.count) {
+      n.extra = this.lowerStmtCst(cv.items[i]);
+    }
+    return n;
+  }
+
+  lowerPatternAtomExprCst(atomId: i32): AstNode {
+    let av = this.children(atomId);
+    if (av.count == 0) return newNode(NodeKind.Int, 1, 1);
+    let i = 0;
+    let neg = false;
+    if (this.litEq(av.items[0], "-" as usize) && av.count >= 2) { neg = true; i = 1; }
+    let tokId = av.items[i];
+    let tk = this.node(tokId).kind;
+    if (tk == LEX_INT) {
+      let ip = newNode(NodeKind.Int, 1, 1);
+      this.setNodeSpan(ip, atomId);
+      let v64 = this.parseInt64(tokId);
+      if (neg) v64 = -v64;
+      ip.intVal = v64 as i32;
+      ip.intVal64 = v64;
+      return ip;
+    }
+    if (tk == LEX_FLOAT) {
+      let fp = newNode(NodeKind.Float, 1, 1);
+      this.setNodeSpan(fp, atomId);
+      let fv = this.parseFloat(tokId);
+      if (neg) fv = -fv;
+      fp.floatVal = fv;
+      return fp;
+    }
+    if (tk == LEX_STR) {
+      let sp = newNode(NodeKind.Str, 1, 1);
+      this.setNodeSpan(sp, atomId);
+      let lenOut = scratchAlloc(4) as i32*;
+      sp.namePtr = this.unquote(tokId, lenOut);
+      sp.nameLen = lenOut[0];
+      return sp;
+    }
+    if (this.tokIs(tokId, TOK_KW_TRUE) || this.tokIs(tokId, TOK_KW_FALSE)) {
+      let bp = newNode(NodeKind.Bool, 1, 1);
+      this.setNodeSpan(bp, atomId);
+      bp.intVal = 1 if this.tokIs(tokId, TOK_KW_TRUE) else 0;
+      return bp;
+    }
+    if (tk == CST_R_QNAME) {
+      let qv = this.children(tokId);
+      let qn = newNode(NodeKind.Qname, 1, 1);
+      this.setNodeSpan(qn, tokId);
+      if (qv.count >= 3) {
+        qn.extPtr = this.textPtr(qv.items[0]);
+        qn.extLen = this.textLen(qv.items[0]);
+        qn.namePtr = this.textPtr(qv.items[2]);
+        qn.nameLen = this.textLen(qv.items[2]);
+      }
+      return qn;
+    }
+    let idNode = newNode(NodeKind.Ident, 1, 1);
+    this.setNodeSpan(idNode, tokId);
+    idNode.namePtr = this.textPtr(tokId);
+    idNode.nameLen = this.textLen(tokId);
+    if (i + 2 < av.count && this.litEq(av.items[i + 1], "." as usize)) {
+      let memNode = newNode(NodeKind.Member, 1, 1);
+      this.setNodeSpan(memNode, atomId);
+      memNode.left = idNode;
+      memNode.namePtr = this.textPtr(av.items[i + 2]);
+      memNode.nameLen = this.textLen(av.items[i + 2]);
+      return memNode;
+    }
+    return idNode;
+  }
+
+  lowerMatchCst(id: i32): AstNode {
+    let cv = this.children(id);
+    let mNode = newNode(NodeKind.Match, 1, 1);
+    this.setNodeSpan(mNode, id);
+    if (cv.count >= 3 && this.node(cv.items[2]).kind == CST_R_EXPR) {
+      mNode.left = this.lowerExprCst(cv.items[2]);
+    }
+    for (let i = 4; i < cv.count; i++) {
+      let cid = cv.items[i];
+      if (this.node(cid).kind == CST_R_MATCH_ARM) {
+        let av = this.children(cid);
+        if (av.count == 0) continue;
+        let arm = newNode(NodeKind.Prop, 1, 1);
+        this.setNodeSpan(arm, cid);
+        let p0 = av.items[0];
+        if (this.node(p0).kind == CST_R_PATTERN) {
+          let pv = this.children(p0);
+          if (pv.count >= 1 && this.node(pv.items[0]).kind == CST_R_PATTERN_ATOM) {
+            let pav = this.children(pv.items[0]);
+            if (pav.count >= 1) {
+              let a0 = pav.items[0];
+              if (this.node(a0).kind == LEX_INT) {
+                arm.intVal = this.parseInt(a0);
+                arm.op = 1;
+              } else {
+                arm.namePtr = this.textPtr(a0);
+                arm.nameLen = this.textLen(a0);
+                if (arm.nameLen == 1 && ((arm.namePtr as u8*)[0] as i32) == '_') {
+                  arm.op = 2;
+                } else if (pav.count >= 3 && this.litEq(pav.items[1], "(" as usize)) {
+                  let inner = pav.items[2];
+                  arm.extPtr = this.textPtr(inner);
+                  arm.extLen = this.textLen(inner);
+                }
+              }
+            }
+          }
+        } else if (this.node(p0).kind == LEX_INT) {
+          arm.intVal = this.parseInt(p0);
+          arm.op = 1;
+        } else {
+          arm.namePtr = this.textPtr(p0);
+          arm.nameLen = this.textLen(p0);
+          if (arm.nameLen == 1 && ((arm.namePtr as u8*)[0] as i32) == '_') arm.op = 2;
+        }
+        let j = 1;
+        while (j < av.count && !this.litEq(av.items[j], "=>" as usize)) {
+          if (!this.litEq(av.items[j], "if" as usize)) {
+            arm.extra = this.lowerExprCst(av.items[j]);
+          }
+          j += 1;
+        }
+        if (j + 1 < av.count) {
+          let rhsId = av.items[j + 1];
+          let rk = this.node(rhsId).kind;
+          if (rk == CST_R_BLOCK || rk == CST_R_RETURN_STMT) {
+            arm.right = this.lowerStmtCst(rhsId);
+          } else if (rk == CST_R_EXPR) {
+            let es = newNode(NodeKind.ExprStmt, 1, 1);
+            this.setNodeSpan(es, rhsId);
+            es.left = this.lowerExprCst(rhsId);
+            arm.right = es;
+          }
+        }
+        appendChild(mNode, arm);
+      }
+    }
+    return mNode;
+  }
+
+  collectPatternIdentsInto(patNodeId: i32, targetNode: AstNode): void {
+    let cv = this.children(patNodeId);
+    for (let i = 0; i < cv.count; i++) {
+      let cid = cv.items[i];
+      let cn = this.node(cid);
+      if (cn.firstChild < 0 && cn.kind == LEX_IDENT) {
+        let idNode = newNode(NodeKind.Ident, 1, 1);
+        this.setNodeSpan(idNode, cid);
+        idNode.namePtr = this.textPtr(cid);
+        idNode.nameLen = this.textLen(cid);
+        appendChild(targetNode, idNode);
+      } else if (cn.firstChild >= 0) {
+        this.collectPatternIdentsInto(cid, targetNode);
+      }
+    }
+  }
+}

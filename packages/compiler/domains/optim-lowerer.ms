@@ -46,32 +46,32 @@ struct OptPropEntry {
   defaultVal: f64;
 }
 
-fn eqStr2(p: usize, l: i32, c0: u8, c1: u8): bool {
+function eqStr2(p: usize, l: i32, c0: u8, c1: u8): bool {
   return l == 2 && load<u8>(p) == c0 && load<u8>(p + 1) == c1;
 }
-fn eqStr3(p: usize, l: i32, c0: u8, c1: u8, c2: u8): bool {
+function eqStr3(p: usize, l: i32, c0: u8, c1: u8, c2: u8): bool {
   return l == 3 && load<u8>(p) == c0 && load<u8>(p + 1) == c1 && load<u8>(p + 2) == c2;
 }
-fn eqStr6(p: usize, l: i32, c0: u8, c1: u8, c2: u8, c3: u8, c4: u8, c5: u8): bool {
+function eqStr6(p: usize, l: i32, c0: u8, c1: u8, c2: u8, c3: u8, c4: u8, c5: u8): bool {
   return l == 6 && load<u8>(p) == c0 && load<u8>(p + 1) == c1 && load<u8>(p + 2) == c2 &&
     load<u8>(p + 3) == c3 && load<u8>(p + 4) == c4 && load<u8>(p + 5) == c5;
 }
-fn eqStr7(p: usize, l: i32, c0: u8, c1: u8, c2: u8, c3: u8, c4: u8, c5: u8, c6: u8): bool {
+function eqStr7(p: usize, l: i32, c0: u8, c1: u8, c2: u8, c3: u8, c4: u8, c5: u8, c6: u8): bool {
   return l == 7 && load<u8>(p) == c0 && load<u8>(p + 1) == c1 && load<u8>(p + 2) == c2 &&
     load<u8>(p + 3) == c3 && load<u8>(p + 4) == c4 && load<u8>(p + 5) == c5 && load<u8>(p + 6) == c6;
 }
-fn eqStr8(p: usize, l: i32, c0: u8, c1: u8, c2: u8, c3: u8, c4: u8, c5: u8, c6: u8, c7: u8): bool {
+function eqStr8(p: usize, l: i32, c0: u8, c1: u8, c2: u8, c3: u8, c4: u8, c5: u8, c6: u8, c7: u8): bool {
   return l == 8 && load<u8>(p) == c0 && load<u8>(p + 1) == c1 && load<u8>(p + 2) == c2 &&
     load<u8>(p + 3) == c3 && load<u8>(p + 4) == c4 && load<u8>(p + 5) == c5 &&
     load<u8>(p + 6) == c6 && load<u8>(p + 7) == c7;
 }
-fn eqStr10(p: usize, l: i32, c0: u8, c1: u8, c2: u8, c3: u8, c4: u8, c5: u8, c6: u8, c7: u8, c8: u8, c9: u8): bool {
+function eqStr10(p: usize, l: i32, c0: u8, c1: u8, c2: u8, c3: u8, c4: u8, c5: u8, c6: u8, c7: u8, c8: u8, c9: u8): bool {
   return l == 10 && load<u8>(p) == c0 && load<u8>(p + 1) == c1 && load<u8>(p + 2) == c2 &&
     load<u8>(p + 3) == c3 && load<u8>(p + 4) == c4 && load<u8>(p + 5) == c5 &&
     load<u8>(p + 6) == c6 && load<u8>(p + 7) == c7 && load<u8>(p + 8) == c8 && load<u8>(p + 9) == c9;
 }
 
-fn hasPropAnnKind(
+function hasPropAnnKind(
   annPtr: usize,
   annCount: i32,
   entPtr: usize,
@@ -82,7 +82,7 @@ fn hasPropAnnKind(
 ): bool {
   let k: i32 = 0;
   while (k < annCount) {
-    let ae: SymAnnEntry = changetype<SymAnnEntry>(annPtr + ((k * 48) as usize));
+    let ae: SymAnnEntry = (annPtr + ((k * 48) as usize)) as SymAnnEntry;
     if (
       ae.targetKind == 2 &&
       symStrEq(ae.entPtr, ae.entLen, entPtr, entLen) &&
@@ -97,11 +97,11 @@ fn hasPropAnnKind(
   return false;
 }
 
-fn hasBlkAnnKind(annPtr: usize, annCount: i32, symIdx: i32, kind: i32): bool {
+function hasBlkAnnKind(annPtr: usize, annCount: i32, symIdx: i32, kind: i32): bool {
   // kind: 1 = minimize, 2 = maximize, 3 = subject_to
   let k: i32 = 0;
   while (k < annCount) {
-    let ae: SymAnnEntry = changetype<SymAnnEntry>(annPtr + ((k * 48) as usize));
+    let ae: SymAnnEntry = (annPtr + ((k * 48) as usize)) as SymAnnEntry;
     if (ae.targetKind == 3 && ae.targetIdx == symIdx) {
       if (kind == 1 && eqStr8(ae.annPtr, ae.annLen, 109, 105, 110, 105, 109, 105, 122, 101)) return true; // minimize
       if (kind == 2 && eqStr8(ae.annPtr, ae.annLen, 109, 97, 120, 105, 109, 105, 122, 101)) return true; // maximize
@@ -117,16 +117,16 @@ let optLoopLen: i32 = 0;
 let optLoopVal: i32 = 0;
 let optLoopAct: i32 = 0;
 
-fn isSumCall(p: usize, l: i32): bool {
+function isSumCall(p: usize, l: i32): bool {
   return l == 3 && load<u8>(p) == 115 && load<u8>(p + 1) == 117 && load<u8>(p + 2) == 109;
 }
-fn isProdCall(p: usize, l: i32): bool {
+function isProdCall(p: usize, l: i32): bool {
   return l == 4 && load<u8>(p) == 112 && load<u8>(p + 1) == 114 && load<u8>(p + 2) == 111 && load<u8>(p + 3) == 100;
 }
 
-fn lowerOptExpr(nodePtr: usize): i32 {
+function lowerOptExpr(nodePtr: usize): i32 {
   if (nodePtr == 0) return -1;
-  let n: SymNode = changetype<SymNode>(nodePtr);
+  let n: SymNode = nodePtr as SymNode;
   if (n.kind == NK_INT) return opt_real(n.intVal as f64);
   if (n.kind == NK_FLOAT) return opt_real(n.floatVal);
   if (n.kind == NK_IDENT) {
@@ -145,15 +145,15 @@ fn lowerOptExpr(nodePtr: usize): i32 {
     let isSum: bool = isSumCall(n.namePtr, n.nameLen);
     let isProd: bool = isProdCall(n.namePtr, n.nameLen);
     if ((isSum || isProd) && n.leftPtr != 0) {
-      let a0: SymNode = changetype<SymNode>(n.leftPtr);
+      let a0: SymNode = n.leftPtr as SymNode;
       let a1Ptr: usize = a0.nextPtr;
-      let a2Ptr: usize = a1Ptr != 0 ? changetype<SymNode>(a1Ptr).nextPtr : 0;
-      let a3Ptr: usize = a2Ptr != 0 ? changetype<SymNode>(a2Ptr).nextPtr : 0;
+      let a2Ptr: usize = (a1Ptr as SymNode).nextPtr if a1Ptr != 0 else 0;
+      let a3Ptr: usize = (a2Ptr as SymNode).nextPtr if a2Ptr != 0 else 0;
       if (a3Ptr != 0) {
-        let loN: SymNode = changetype<SymNode>(a1Ptr);
-        let hiN: SymNode = changetype<SymNode>(a2Ptr);
-        let loV: i32 = loN.kind == NK_INT ? loN.intVal : 0;
-        let hiV: i32 = hiN.kind == NK_INT ? hiN.intVal : 0;
+        let loN: SymNode = a1Ptr as SymNode;
+        let hiN: SymNode = a2Ptr as SymNode;
+        let loV: i32 = loN.intVal if loN.kind == NK_INT else 0;
+        let hiV: i32 = hiN.intVal if hiN.kind == NK_INT else 0;
         let prevPtr: usize = optLoopPtr;
         let prevLen: i32 = optLoopLen;
         let prevVal: i32 = optLoopVal;
@@ -161,12 +161,12 @@ fn lowerOptExpr(nodePtr: usize): i32 {
         optLoopPtr = a0.namePtr;
         optLoopLen = a0.nameLen;
         optLoopAct = 1;
-        let acc: i32 = opt_real(isProd ? 1.0 : 0.0);
+        let acc: i32 = opt_real(1.0 if isProd else 0.0);
         let idx: i32 = loV;
         while (idx < hiV) {
           optLoopVal = idx;
           let term: i32 = lowerOptExpr(a3Ptr);
-          acc = opt_bin(isProd ? 52 : 50, acc, term); // TK_STAR=52, TK_PLUS=50
+          acc = opt_bin(52 if isProd else 50, acc, term); // TK_STAR=52, TK_PLUS=50
           idx += 1;
         }
         optLoopPtr = prevPtr;
@@ -181,18 +181,18 @@ fn lowerOptExpr(nodePtr: usize): i32 {
   return -1;
 }
 
-fn lowerOptConList(firstPtr: usize): i32 {
+function lowerOptConList(firstPtr: usize): i32 {
   let cnt: i32 = 0;
   let cur: usize = firstPtr;
   while (cur != 0) {
-    let node: SymNode = changetype<SymNode>(cur);
+    let node: SymNode = cur as SymNode;
     if (node.kind == NK_FOR_IN && node.leftPtr != 0 && node.rightPtr != 0) {
-      let rng: SymNode = changetype<SymNode>(node.leftPtr);
+      let rng: SymNode = node.leftPtr as SymNode;
       if ((rng.kind == NK_RANGE || rng.kind == NK_BINARY) && rng.leftPtr != 0 && rng.rightPtr != 0) {
-        let loN: SymNode = changetype<SymNode>(rng.leftPtr);
-        let hiN: SymNode = changetype<SymNode>(rng.rightPtr);
-        let loV: i32 = loN.kind == NK_INT ? loN.intVal : 0;
-        let hiV: i32 = hiN.kind == NK_INT ? hiN.intVal : 0;
+        let loN: SymNode = rng.leftPtr as SymNode;
+        let hiN: SymNode = rng.rightPtr as SymNode;
+        let loV: i32 = loN.intVal if loN.kind == NK_INT else 0;
+        let hiV: i32 = hiN.intVal if hiN.kind == NK_INT else 0;
         let prevPtr: usize = optLoopPtr;
         let prevLen: i32 = optLoopLen;
         let prevVal: i32 = optLoopVal;
@@ -203,8 +203,8 @@ fn lowerOptConList(firstPtr: usize): i32 {
         let idx: i32 = loV;
         while (idx < hiV) {
           optLoopVal = idx;
-          let bNode: SymNode = changetype<SymNode>(node.rightPtr);
-          let bPtr: usize = bNode.kind == NK_BLOCK ? bNode.leftPtr : node.rightPtr;
+          let bNode: SymNode = node.rightPtr as SymNode;
+          let bPtr: usize = bNode.leftPtr if bNode.kind == NK_BLOCK else node.rightPtr;
           cnt += lowerOptConList(bPtr);
           idx += 1;
         }
@@ -214,8 +214,8 @@ fn lowerOptConList(firstPtr: usize): i32 {
         optLoopAct = prevAct;
       }
     } else {
-      let exprPtr: usize = (node.kind == NK_EXPR_STMT && node.leftPtr != 0) ? node.leftPtr : cur;
-      let en: SymNode = changetype<SymNode>(exprPtr);
+      let exprPtr: usize = node.leftPtr if (node.kind == NK_EXPR_STMT && node.leftPtr != 0) else cur;
+      let en: SymNode = exprPtr as SymNode;
       if (en.kind == NK_BINARY && (en.op == TK_LTE || en.op == TK_GTE || en.op == TK_EQEQ)) {
         let lhs: i32 = lowerOptExpr(en.leftPtr);
         let rhs: i32 = lowerOptExpr(en.rightPtr);
@@ -228,7 +228,7 @@ fn lowerOptConList(firstPtr: usize): i32 {
   return cnt;
 }
 
-export fn lowerToOptim(
+export function lowerToOptim(
   propPtr: usize,
   propCount: i32,
   symPtr: usize,
@@ -242,23 +242,23 @@ export fn lowerToOptim(
 
   let j: i32 = 0;
   while (j < propCount) {
-    let pr: OptPropEntry = changetype<OptPropEntry>(propPtr + ((j * 32) as usize));
+    let pr: OptPropEntry = (propPtr + ((j * 32) as usize)) as OptPropEntry;
     if (symStrEq(pr.entPtr, pr.entLen, targetPtr, targetLen)) {
       let isBin: bool = hasPropAnnKind(annPtr, annCount, targetPtr, targetLen, pr.propPtr, pr.propLen, 1);
       let isInt: bool = isBin || hasPropAnnKind(annPtr, annCount, targetPtr, targetLen, pr.propPtr, pr.propLen, 2);
-      let lb: f64 = isBin ? 0.0 : -1.0e18;
-      let ub: f64 = isBin ? 1.0 : 1.0e18;
+      let lb: f64 = 0.0 if isBin else -1.0e18;
+      let ub: f64 = 1.0 if isBin else 1.0e18;
       if (hasPropAnnKind(annPtr, annCount, targetPtr, targetLen, pr.propPtr, pr.propLen, 3)) {
         lb = 0.0;
       }
-      opt_add_var(pr.propPtr, pr.propLen, pr.defaultVal, isInt ? 1 : 0, lb, ub);
+      opt_add_var(pr.propPtr, pr.propLen, pr.defaultVal, 1 if isInt else 0, lb, ub);
     }
     j += 1;
   }
 
   let i: i32 = 0;
   while (i < symCount) {
-    let hdr: SymBlockHeader = changetype<SymBlockHeader>(symPtr + ((i * 24) as usize));
+    let hdr: SymBlockHeader = (symPtr + ((i * 24) as usize)) as SymBlockHeader;
     if (symStrEq(hdr.entPtr, hdr.entLen, targetPtr, targetLen)) {
       let isMin: bool = hasBlkAnnKind(annPtr, annCount, i, 1) || eqStr8(hdr.blkPtr, hdr.blkLen, 109, 105, 110, 105, 109, 105, 122, 101);
       let isMax: bool = hasBlkAnnKind(annPtr, annCount, i, 2) || eqStr8(hdr.blkPtr, hdr.blkLen, 109, 97, 120, 105, 109, 105, 122, 101);
@@ -270,11 +270,11 @@ export fn lowerToOptim(
       if (isMin || isMax) {
         let cur: usize = hdr.firstExpr;
         while (cur != 0) {
-          let node: SymNode = changetype<SymNode>(cur);
-          let exprPtr: usize = (node.kind == NK_EXPR_STMT && node.leftPtr != 0) ? node.leftPtr : cur;
+          let node: SymNode = cur as SymNode;
+          let exprPtr: usize = node.leftPtr if (node.kind == NK_EXPR_STMT && node.leftPtr != 0) else cur;
           let eid: i32 = lowerOptExpr(exprPtr);
           if (eid >= 0) {
-            opt_set_objective(isMax ? 1 : 0, eid);
+            opt_set_objective(1 if isMax else 0, eid);
             count += 1;
           }
           cur = node.nextPtr;

@@ -2,7 +2,7 @@
 // Constructive Solid Geometry (CSG) Signed Distance Field (SDF) Tape, Dual Surface Nets Mesher, & OBJ/Binary-STL Exporters.
 
 import { stdAlloc, stdScratchAlloc, scratchMark, scratchReset } from "../alloc/arena";
-import { floorF64 } from "../math/ad-dual-unboxed";
+import { floorF64 } from "../math/ad/dual-unboxed";
 import { clampF64, fabs, fmax, fmin, sqrtF64 } from "../math/elementary";
 import { StdBuf as Buf, stdBufByte, stdBufI32, stdBufU32 } from "../text/buf";
 
@@ -126,17 +126,17 @@ function emitF64Text(out: ptr<Buf>, val: f64): void {
   let fScaled: i32 = floorF64((rounded - (intP as f64)) * 1000000.0) as i32;
   if (fScaled < 0) fScaled = 0;
   if (fScaled > 999999) fScaled = 999999;
-  if (intP == (0 as i64)) {
+  if (intP == (0i64)) {
     stdBufByte(out as usize, 48);
   } else {
     let mark: usize = scratchMark();
     let tmp: ptr<u8> = stdScratchAlloc(24) as ptr<u8>;
     let k: i32 = 0;
     let n: i64 = intP;
-    while (n > (0 as i64)) {
-      tmp[k] = (48 + ((n % (10 as i64)) as i32)) as u8;
+    while (n > (0i64)) {
+      tmp[k] = (48 + ((n % (10i64)) as i32)) as u8;
       k += 1;
-      n = n / (10 as i64);
+      n = n / (10i64);
     }
     while (k > 0) {
       k -= 1;
@@ -157,11 +157,11 @@ function emitF64Text(out: ptr<Buf>, val: f64): void {
   }
 }
 
-export fn sdfTapeNew(cap: i32): usize {
-  let c: i32 = cap > 0 ? cap : 32;
+export function sdfTapeNew(cap: i32): usize {
+  let c: i32 = cap if cap > 0 else 32;
   let tp: usize = stdAlloc(sizeof(SdfTape));
   if (tp == 0) return 0;
-  let t: SdfTape = changetype<SdfTape>(tp);
+  let t: SdfTape = (tp as SdfTape);
   t.cap = c;
   t.count = 0;
   t.op = stdAlloc(c * 4) as ptr<i32>;
@@ -208,7 +208,7 @@ function sdfPushRaw(
   p2: f64
 ): i32 {
   if (tp == 0) return -1;
-  let t: SdfTape = changetype<SdfTape>(tp);
+  let t: SdfTape = (tp as SdfTape);
   sdfTapeEnsure(t);
   let id: i32 = t.count;
   t.op[id] = op as i32;
@@ -221,46 +221,46 @@ function sdfPushRaw(
   return id;
 }
 
-export fn sdfPushBox(t: usize, hx: f64, hy: f64, hz: f64): i32 {
+export function sdfPushBox(t: usize, hx: f64, hy: f64, hz: f64): i32 {
   return sdfPushRaw(t, SdfOp.Box, -1, -1, fabs(hx), fabs(hy), fabs(hz));
 }
 
-export fn sdfPushSphere(t: usize, r: f64): i32 {
+export function sdfPushSphere(t: usize, r: f64): i32 {
   return sdfPushRaw(t, SdfOp.Sphere, -1, -1, fabs(r), 0.0, 0.0);
 }
 
-export fn sdfPushCylinder(t: usize, r: f64, h: f64): i32 {
+export function sdfPushCylinder(t: usize, r: f64, h: f64): i32 {
   return sdfPushRaw(t, SdfOp.Cylinder, -1, -1, fabs(r), fabs(h), 0.0);
 }
 
-export fn sdfPushCone(t: usize, r: f64, h: f64): i32 {
+export function sdfPushCone(t: usize, r: f64, h: f64): i32 {
   return sdfPushRaw(t, SdfOp.Cone, -1, -1, fabs(r), fabs(h), 0.0);
 }
 
-export fn sdfPushTorus(t: usize, R: f64, r: f64): i32 {
+export function sdfPushTorus(t: usize, R: f64, r: f64): i32 {
   return sdfPushRaw(t, SdfOp.Torus, -1, -1, fabs(R), fabs(r), 0.0);
 }
 
-export fn sdfPushBool(t: usize, op: SdfOp, left: i32, right: i32, k: f64): i32 {
+export function sdfPushBool(t: usize, op: SdfOp, left: i32, right: i32, k: f64): i32 {
   return sdfPushRaw(t, op, left, right, k, 0.0, 0.0);
 }
 
-export fn sdfPushTransform(t: usize, op: SdfOp, child: i32, x: f64, y: f64, z: f64): i32 {
+export function sdfPushTransform(t: usize, op: SdfOp, child: i32, x: f64, y: f64, z: f64): i32 {
   return sdfPushRaw(t, op, child, -1, x, y, z);
 }
 
 function sdfEvalNode(t: SdfTape, nodeId: i32, x: f64, y: f64, z: f64): f64 {
   if (nodeId < 0 || nodeId >= t.count) return 1.0e30;
   let opKind: i32 = t.op[nodeId];
-  match (opKind) {
+  switch (opKind) {
     0 => {
       // SdfOp.Box
       let qx: f64 = fabs(x) - t.p0[nodeId];
       let qy: f64 = fabs(y) - t.p1[nodeId];
       let qz: f64 = fabs(z) - t.p2[nodeId];
-      let ox: f64 = qx > 0.0 ? qx : 0.0;
-      let oy: f64 = qy > 0.0 ? qy : 0.0;
-      let oz: f64 = qz > 0.0 ? qz : 0.0;
+      let ox: f64 = qx if qx > 0.0 else 0.0;
+      let oy: f64 = qy if qy > 0.0 else 0.0;
+      let oz: f64 = qz if qz > 0.0 else 0.0;
       let outD: f64 = sqrtF64(ox * ox + oy * oy + oz * oz);
       let inD: f64 = fmin(fmax(qx, fmax(qy, qz)), 0.0);
       return outD + inD;
@@ -273,8 +273,8 @@ function sdfEvalNode(t: SdfTape, nodeId: i32, x: f64, y: f64, z: f64): f64 {
       // SdfOp.Cylinder
       let dx: f64 = sqrtF64(x * x + z * z) - t.p0[nodeId];
       let dy: f64 = fabs(y) - 0.5 * t.p1[nodeId];
-      let ox: f64 = dx > 0.0 ? dx : 0.0;
-      let oy: f64 = dy > 0.0 ? dy : 0.0;
+      let ox: f64 = dx if dx > 0.0 else 0.0;
+      let oy: f64 = dy if dy > 0.0 else 0.0;
       return fmin(fmax(dx, dy), 0.0) + sqrtF64(ox * ox + oy * oy);
     },
     3 => {
@@ -283,13 +283,13 @@ function sdfEvalNode(t: SdfTape, nodeId: i32, x: f64, y: f64, z: f64): f64 {
       let hh: f64 = 0.5 * t.p1[nodeId];
       if (hh <= 1.0e-12) {
         let qx0: f64 = sqrtF64(x * x + z * z);
-        let dx0: f64 = qx0 > r ? qx0 - r : 0.0;
+        let dx0: f64 = qx0 - r if qx0 > r else 0.0;
         return sqrtF64(dx0 * dx0 + y * y);
       }
       let qx: f64 = sqrtF64(x * x + z * z);
       let qy: f64 = y;
-      let rLim: f64 = qy < 0.0 ? r : 0.0;
-      let cax: f64 = qx - (qx < rLim ? qx : rLim);
+      let rLim: f64 = r if qy < 0.0 else 0.0;
+      let cax: f64 = qx - (qx if qx < rLim else rLim);
       let cay: f64 = fabs(qy) - hh;
       let k2x: f64 = -r;
       let k2y: f64 = 2.0 * hh;
@@ -298,7 +298,7 @@ function sdfEvalNode(t: SdfTape, nodeId: i32, x: f64, y: f64, z: f64): f64 {
       let tc: f64 = clampF64(proj, 0.0, 1.0);
       let cbx: f64 = qx + k2x * tc;
       let cby: f64 = qy - hh + k2y * tc;
-      let s: f64 = (cbx < 0.0 && cay < 0.0) ? -1.0 : 1.0;
+      let s: f64 = -1.0 if (cbx < 0.0 && cay < 0.0) else 1.0;
       let d2a: f64 = cax * cax + cay * cay;
       let d2b: f64 = cbx * cbx + cby * cby;
       return s * sqrtF64(fmin(d2a, d2b));
@@ -362,12 +362,12 @@ function sdfEvalNode(t: SdfTape, nodeId: i32, x: f64, y: f64, z: f64): f64 {
   }
 }
 
-export fn sdfEval(t: usize, rootId: i32, x: f64, y: f64, z: f64): f64 {
+export function sdfEval(t: usize, rootId: i32, x: f64, y: f64, z: f64): f64 {
   if (t == 0) return 1.0e30;
-  return sdfEvalNode(changetype<SdfTape>(t), rootId, x, y, z);
+  return sdfEvalNode((t as SdfTape), rootId, x, y, z);
 }
 
-export fn sdfGrad(
+export function sdfGrad(
   t: usize,
   rootId: i32,
   x: f64,
@@ -378,7 +378,7 @@ export fn sdfGrad(
   gz: ptr<f64>
 ): void {
   if (t == 0) return;
-  let tape: SdfTape = changetype<SdfTape>(t);
+  let tape: SdfTape = (t as SdfTape);
   let eps: f64 = 1.0e-5;
   let inv4e: f64 = 1.0 / (4.0 * eps);
   let d0: f64 = sdfEvalNode(tape, rootId, x + eps, y - eps, z - eps);
@@ -391,11 +391,11 @@ export fn sdfGrad(
 }
 
 function triMeshNew(vCapIn: i32, tCapIn: i32): usize {
-  let vc: i32 = vCapIn > 16 ? vCapIn : 64;
-  let tc: i32 = tCapIn > 16 ? tCapIn : 128;
+  let vc: i32 = vCapIn if vCapIn > 16 else 64;
+  let tc: i32 = tCapIn if tCapIn > 16 else 128;
   let mp: usize = stdAlloc(sizeof(TriMesh));
   if (mp == 0) return 0;
-  let m: TriMesh = changetype<TriMesh>(mp);
+  let m: TriMesh = (mp as TriMesh);
   m.vCap = vc;
   m.tCap = tc;
   m.vertCount = 0;
@@ -466,10 +466,10 @@ function cellIdx(cx: i32, cy: i32, cz: i32, res: i32): i32 {
 }
 
 // Surface Nets dual-cell SDF mesher
-export fn sdfExtractMesh(t: usize, rootId: i32, minB: f64, maxB: f64, resIn: i32): usize {
+export function sdfExtractMesh(t: usize, rootId: i32, minB: f64, maxB: f64, resIn: i32): usize {
   if (t == 0) return 0;
-  let tape: SdfTape = changetype<SdfTape>(t);
-  let res: i32 = resIn >= 2 ? resIn : 2;
+  let tape: SdfTape = (t as SdfTape);
+  let res: i32 = resIn if resIn >= 2 else 2;
   let lo: f64 = fmin(minB, maxB);
   let hi: f64 = fmax(minB, maxB);
   let span: f64 = hi - lo;
@@ -497,7 +497,7 @@ export fn sdfExtractMesh(t: usize, rootId: i32, minB: f64, maxB: f64, resIn: i32
 
   let estVerts: i32 = res * res * 4;
   let mp: usize = triMeshNew(estVerts, estVerts * 2);
-  let mesh: TriMesh = changetype<TriMesh>(mp);
+  let mesh: TriMesh = (mp as TriMesh);
 
   // Place one dual vertex per active cell
   for (let cz: i32 = 0; cz < res; cz += 1) {
@@ -590,10 +590,10 @@ export fn sdfExtractMesh(t: usize, rootId: i32, minB: f64, maxB: f64, resIn: i32
           sx += 1.0; sy += 1.0; sz += u; ec += 1;
         }
 
-        let invEc: f64 = ec > 0 ? (1.0 / (ec as f64)) : 0.5;
-        let px: f64 = x0 + (ec > 0 ? sx * invEc : 0.5) * step;
-        let py: f64 = y0 + (ec > 0 ? sy * invEc : 0.5) * step;
-        let pz: f64 = z0 + (ec > 0 ? sz * invEc : 0.5) * step;
+        let invEc: f64 = (1.0 / (ec as f64)) if ec > 0 else 0.5;
+        let px: f64 = x0 + (sx * invEc if ec > 0 else 0.5) * step;
+        let py: f64 = y0 + (sy * invEc if ec > 0 else 0.5) * step;
+        let pz: f64 = z0 + (sz * invEc if ec > 0 else 0.5) * step;
 
         // 1 Newton projection step onto SDF=0, clamped inside cell
         let fv: f64 = sdfEvalNode(tape, rootId, px, py, pz);
@@ -686,9 +686,9 @@ export fn sdfExtractMesh(t: usize, rootId: i32, minB: f64, maxB: f64, resIn: i32
 }
 
 @unsafe
-export fn meshExportObj(meshPtr: usize, out: ptr<Buf>): i32 {
+export function meshExportObj(meshPtr: usize, out: ptr<Buf>): i32 {
   if (meshPtr == 0 || (out as usize) == 0) return -1;
-  let m: TriMesh = changetype<TriMesh>(meshPtr);
+  let m: TriMesh = (meshPtr as TriMesh);
   emitCStr(out, "# ModelScript CAD TriMesh OBJ" as ptr<u8>);
   stdBufByte(out as usize, 10);
 
@@ -721,9 +721,9 @@ function emitF32Le(outPtr: usize, tmpPtr: usize, val: f64): void {
 }
 
 @unsafe
-export fn meshExportStlBinary(meshPtr: usize, out: ptr<Buf>): i32 {
+export function meshExportStlBinary(meshPtr: usize, out: ptr<Buf>): i32 {
   if (meshPtr == 0 || (out as usize) == 0) return -1;
-  let m: TriMesh = changetype<TriMesh>(meshPtr);
+  let m: TriMesh = (meshPtr as TriMesh);
   let outPtr: usize = out as usize;
 
   // 80-byte binary STL header

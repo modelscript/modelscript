@@ -20,7 +20,7 @@ import {
   stdBufStr,
 } from "../../std/text/buf";
 import { truncF64 } from "../../std/math/elementary";
-import { VerifyLevel } from "../../std/formal/verify-pipeline";
+import { VerifyLevel } from "../../std/verify/verify-pipeline";
 import { UnitSpec } from "../../std/units/units";
 import { CstArena } from "../../dsl/linear-cst";
 import { sysmlGlrParseArena } from "./glr-tables";
@@ -80,8 +80,8 @@ let lastTp: ptr<SysmlTable> = 0 as ptr<SysmlTable>;
 
 @inline
 function fnv1a64(p: usize, len: i32): i64 {
-  let h: u64 = 14695981039346656037 as u64;
-  let prime: u64 = 1099511628211 as u64;
+  let h: u64 = 14695981039346656037u64;
+  let prime: u64 = 1099511628211u64;
   for (let i: i32 = 0; i < len; i += 1) {
     h = h ^ (load<u8>(p + (i as usize)) as u64);
     h = h * prime;
@@ -90,19 +90,19 @@ function fnv1a64(p: usize, len: i32): i64 {
 }
 
 @unsafe
-export fn sysmlLspSessionMatches(srcPtr: usize, srcLen: i32): i32 {
+export function sysmlLspSessionMatches(srcPtr: usize, srcLen: i32): i32 {
   if (srcPtr == 0 || srcLen <= 0 || lastSrcLen != srcLen || (lastArenaPtr as usize) == 0 || (lastTp as usize) == 0) {
     return 0;
   }
   let h: i64 = fnv1a64(srcPtr, srcLen);
   if (h != lastSrcHash) return 0;
-  let cachedSrc: usize = changetype<CstArena>(lastArenaPtr as usize).srcPtr;
+  let cachedSrc: usize = ((lastArenaPtr as usize) as CstArena).srcPtr;
   if (cachedSrc == 0 || !stdSliceEq(cachedSrc, srcLen, srcPtr, srcLen)) return 0;
   return 1;
 }
 
 @unsafe
-export fn sysmlLspResetCache(): void {
+export function sysmlLspResetCache(): void {
   lastSrcHash = 0;
   lastSrcLen = -1;
   lastArenaPtr = 0 as ptr<CstArena>;
@@ -110,7 +110,7 @@ export fn sysmlLspResetCache(): void {
 }
 
 @unsafe
-export fn sysmlLspWarmSession(srcPtr: usize, srcLen: i32): void {
+export function sysmlLspWarmSession(srcPtr: usize, srcLen: i32): void {
   getOrParseSession(srcPtr, srcLen);
 }
 
@@ -119,7 +119,7 @@ function getOrParseSession(srcPtr: usize, srcLen: i32): usize {
   if (srcPtr == 0 || srcLen <= 0) return 0;
   let h: i64 = fnv1a64(srcPtr, srcLen);
   if (lastSrcLen == srcLen && lastSrcHash == h && (lastArenaPtr as usize) != 0 && (lastTp as usize) != 0) {
-    let cachedSrc: usize = changetype<CstArena>(lastArenaPtr as usize).srcPtr;
+    let cachedSrc: usize = ((lastArenaPtr as usize) as CstArena).srcPtr;
     if (cachedSrc != 0 && stdSliceEq(cachedSrc, srcLen, srcPtr, srcLen)) {
       return lastTp as usize;
     }
@@ -128,7 +128,7 @@ function getOrParseSession(srcPtr: usize, srcLen: i32): usize {
   for (let i: i32 = 0; i < srcLen; i += 1) {
     store<u8>(ownedSrc + (i as usize), load<u8>(srcPtr + (i as usize)));
   }
-  store<u8>(ownedSrc + (srcLen as usize), 0 as u8);
+  store<u8>(ownedSrc + (srcLen as usize), 0u8);
   let arenaPtr: usize = sysmlGlrParseArena(ownedSrc, srcLen);
   let tp: usize = sysmlIndexProgram(arenaPtr, 1);
   lastSrcHash = h;
@@ -159,7 +159,7 @@ function emitJsonKey(b: usize, key: ptr<u8>): void {
 }
 
 // Run unified lint + fast formal checks and return JSON diagnostics array
-export fn sysmlLspDiagnostics(srcPtr: usize, srcLen: i32): usize {
+export function sysmlLspDiagnostics(srcPtr: usize, srcLen: i32): usize {
   let tp: usize = getOrParseSession(srcPtr, srcLen);
   if (tp == 0) {
     let emptyOut: usize = stdBufNew(8);
@@ -181,9 +181,7 @@ export fn sysmlLspDiagnostics(srcPtr: usize, srcLen: i32): usize {
   for (let i: i32 = 0; i < n; i += 1) {
     if (i > 0) stdBufByte(out, 44);
     let code: i32 = diagBufCode(diagBufPtr, i);
-    let sev: i32 = (code == 1003 || code == 1004 || code == 1005 || code == 4003 || code == 4006 || code == 4007 || code == 4008 || code == 4009)
-      ? 3
-      : ((code == 2001 || code == 4010 || code == 4011 || code == 5004 || code == 5012 || code == 5013 || code == 5015) ? 2 : 1);
+    let sev: i32 = 3 if (code == 1003 || code == 1004 || code == 1005 || code == 4003 || code == 4006 || code == 4007 || code == 4008 || code == 4009) else (2 if (code == 2001 || code == 4010 || code == 4011 || code == 5004 || code == 5012 || code == 5013 || code == 5015) else 1);
     stdBufByte(out, 123);
     emitJsonKey(out, "code" as ptr<u8>);
     stdBufI32(out, code);
@@ -206,11 +204,11 @@ export fn sysmlLspDiagnostics(srcPtr: usize, srcLen: i32): usize {
 }
 
 function findSymbolAtOffset(tp: usize, offset: i32): i32 {
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let best: i32 = -1;
   let bestSpan: i32 = 2147483647;
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (offset >= se.startByte && offset <= se.endByte) {
       let sp: i32 = se.endByte - se.startByte;
       if (sp <= bestSpan) {
@@ -223,14 +221,14 @@ function findSymbolAtOffset(tp: usize, offset: i32): i32 {
 }
 
 // Markdown hover for symbol at byte offset (includes FQN, type, specialization, multiplicity, & doc /* ... */)
-export fn sysmlLspHover(srcPtr: usize, srcLen: i32, offset: i32): usize {
+export function sysmlLspHover(srcPtr: usize, srcLen: i32, offset: i32): usize {
   let out: usize = stdBufNew(256);
   let tp: usize = getOrParseSession(srcPtr, srcLen);
   if (tp == 0) return out;
   let sid: i32 = findSymbolAtOffset(tp, offset);
   if (sid < 0) return out;
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, sid));
-  let ca: CstArena = changetype<CstArena>(changetype<SysmlTable>(tp).arenaPtr);
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp, sid)) as SysmlSymEntry);
+  let ca: CstArena = ((tp as SysmlTable).arenaPtr) as CstArena;
 
   stdBufStr(out, "**" as ptr<u8>);
   if (se.elemKwId >= 0) stdBufSlice(out, sysmlStrPtr(tp, se.elemKwId), sysmlStrLen(tp, se.elemKwId));
@@ -261,7 +259,7 @@ export fn sysmlLspHover(srcPtr: usize, srcLen: i32, offset: i32): usize {
   }
   let uPtr: usize = sysmlInferUnitSpec(tp, sid);
   if (uPtr != 0) {
-    let us: UnitSpec = changetype<UnitSpec>(uPtr);
+    let us: UnitSpec = (uPtr as UnitSpec);
     if (us.namePtr != 0 && us.nameLen > 0) {
       stdBufStr(out, " `[" as ptr<u8>);
       stdBufSlice(out, us.namePtr, us.nameLen);
@@ -285,21 +283,21 @@ export fn sysmlLspHover(srcPtr: usize, srcLen: i32, offset: i32): usize {
 }
 
 // Go-to-definition byte offset (resolves typed-by or specialized target from symbol at `offset`)
-export fn sysmlLspDefinitionOffset(srcPtr: usize, srcLen: i32, offset: i32): i32 {
+export function sysmlLspDefinitionOffset(srcPtr: usize, srcLen: i32, offset: i32): i32 {
   let tp: usize = getOrParseSession(srcPtr, srcLen);
   if (tp == 0) return -1;
   let sid: i32 = findSymbolAtOffset(tp, offset);
   if (sid < 0) return -1;
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, sid));
-  let tgtNameId: i32 = se.typeNameId >= 0 ? se.typeNameId : se.superNameId;
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp, sid)) as SysmlSymEntry);
+  let tgtNameId: i32 = se.typeNameId if se.typeNameId >= 0 else se.superNameId;
   if (tgtNameId < 0) return se.startByte;
   let targetSym: i32 = sysmlQueryResolve(tp, se.parentId, tgtNameId);
   if (targetSym < 0) return -1;
-  return changetype<SysmlSymEntry>(sysmlSymPtr(tp, targetSym)).startByte;
+  return ((sysmlSymPtr(tp, targetSym)) as SysmlSymEntry).startByte;
 }
 
 // Extract BDD/IBD/STM nodes & edges JSON for visual diagram panels
-export fn sysmlLspExtractDiagramJson(srcPtr: usize, srcLen: i32): usize {
+export function sysmlLspExtractDiagramJson(srcPtr: usize, srcLen: i32): usize {
   let tp: usize = getOrParseSession(srcPtr, srcLen);
   if (tp == 0) {
     let emptyOut: usize = stdBufNew(32);
@@ -311,14 +309,14 @@ export fn sysmlLspExtractDiagramJson(srcPtr: usize, srcLen: i32): usize {
     stdBufByte(emptyOut, 125);
     return emptyOut;
   }
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let out: usize = stdBufNew(1024);
   stdBufByte(out, 123);
   emitJsonKey(out, "nodes" as ptr<u8>);
   stdBufByte(out, 91);
   let firstN: bool = true;
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (se.nameId < 0) continue;
     if (!firstN) stdBufByte(out, 44);
     firstN = false;
@@ -343,7 +341,7 @@ export fn sysmlLspExtractDiagramJson(srcPtr: usize, srcLen: i32): usize {
   stdBufByte(out, 91);
   let firstE: bool = true;
   for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
     if (r.kind != REL_CONNECTS && r.kind != REL_TRANSITIONS) continue;
     if (!firstE) stdBufByte(out, 44);
     firstE = false;
@@ -405,7 +403,7 @@ function lineForByteOffset(lineStarts: ptr<i32>, lineCount: i32, byteOff: i32): 
 // Compute JSON array of code lenses for definitions & requirements:
 // [{"line":..., "title":"N usages / M satisfies", "symId":...}]
 @unsafe
-export fn sysmlLspCodeLenses(srcPtr: usize, srcLen: i32): usize {
+export function sysmlLspCodeLenses(srcPtr: usize, srcLen: i32): usize {
   let out: usize = stdBufNew(1024);
   if (srcPtr == 0 || srcLen <= 0) {
     stdBufStr(out, "[]" as ptr<u8>);
@@ -417,7 +415,7 @@ export fn sysmlLspCodeLenses(srcPtr: usize, srcLen: i32): usize {
     stdBufStr(out, "[]" as ptr<u8>);
     return out;
   }
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
 
   if (tbl.symCount <= 0) {
     stdBufStr(out, "[]" as ptr<u8>);
@@ -436,22 +434,22 @@ export fn sysmlLspCodeLenses(srcPtr: usize, srcLen: i32): usize {
   }
 
   for (let u: i32 = 0; u < tbl.symCount; u += 1) {
-    let ue: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, u));
-    let tSym: i32 = ue.typeNameId >= 0 ? sysmlQueryResolve(tp, ue.parentId, ue.typeNameId) : -1;
+    let ue: SysmlSymEntry = ((sysmlSymPtr(tp, u)) as SysmlSymEntry);
+    let tSym: i32 = sysmlQueryResolve(tp, ue.parentId, ue.typeNameId) if ue.typeNameId >= 0 else -1;
     if (tSym >= 0 && tSym < tbl.symCount && tSym != u) {
       usageCounts[tSym] = usageCounts[tSym] + 1;
     }
-    let sSym: i32 = ue.superNameId >= 0 ? sysmlQueryResolve(tp, ue.parentId, ue.superNameId) : -1;
+    let sSym: i32 = sysmlQueryResolve(tp, ue.parentId, ue.superNameId) if ue.superNameId >= 0 else -1;
     if (sSym >= 0 && sSym < tbl.symCount && sSym != u && sSym != tSym) {
       usageCounts[sSym] = usageCounts[sSym] + 1;
     }
   }
 
   for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
     if (r.kind != REL_SATISFIES) continue;
-    let reqSym: i32 = r.srcNameId >= 0 ? sysmlQueryResolve(tp, r.ownerSymId, r.srcNameId) : -1;
-    let tgtSym: i32 = r.tgtNameId >= 0 ? sysmlQueryResolve(tp, r.ownerSymId, r.tgtNameId) : -1;
+    let reqSym: i32 = sysmlQueryResolve(tp, r.ownerSymId, r.srcNameId) if r.srcNameId >= 0 else -1;
+    let tgtSym: i32 = sysmlQueryResolve(tp, r.ownerSymId, r.tgtNameId) if r.tgtNameId >= 0 else -1;
     if (reqSym >= 0 && reqSym < tbl.symCount) {
       satisfyCounts[reqSym] = satisfyCounts[reqSym] + 1;
     }
@@ -466,7 +464,7 @@ export fn sysmlLspCodeLenses(srcPtr: usize, srcLen: i32): usize {
   stdBufByte(out, 91);
   let first: bool = true;
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     let isReqUsage: bool =
       se.kind == SYM_USAGE &&
       se.elemKwId >= 0 &&
@@ -498,7 +496,7 @@ export fn sysmlLspCodeLenses(srcPtr: usize, srcLen: i32): usize {
 }
 
 // Format SysML v2 / KerML source text with default 2-space indentation
-export fn sysmlLspFormat(srcPtr: usize, srcLen: i32): usize {
+export function sysmlLspFormat(srcPtr: usize, srcLen: i32): usize {
   return sysmlFormatSource(srcPtr, srcLen, 2);
 }
 
@@ -547,13 +545,13 @@ function emitCompItem(out: usize, firstBox: ptr<i32>, labelPtr: usize, labelLen:
 
 // Context-aware LSP completions: feature-chain `.`, typing `:`, specialization `:>`, & keyword/scope completion
 @unsafe
-export fn sysmlLspCompletions(srcPtr: usize, srcLen: i32, offset: i32): usize {
+export function sysmlLspCompletions(srcPtr: usize, srcLen: i32, offset: i32): usize {
   let out: usize = stdBufNew(1024);
   if (srcPtr == 0 || srcLen <= 0) {
     stdBufStr(out, "[]" as ptr<u8>);
     return out;
   }
-  let pos: i32 = offset < 0 ? 0 : (offset > srcLen ? srcLen : offset);
+  let pos: i32 = 0 if offset < 0 else (srcLen if offset > srcLen else offset);
   let pfxStart: i32 = pos;
   while (pfxStart > 0 && isIdentChar(load<u8>(srcPtr + ((pfxStart - 1) as usize)) as i32)) {
     pfxStart -= 1;
@@ -568,7 +566,7 @@ export fn sysmlLspCompletions(srcPtr: usize, srcLen: i32, offset: i32): usize {
     if (ch != 32 && ch != 9 && ch != 10 && ch != 13) break;
     trigPos -= 1;
   }
-  let trigChar: i32 = trigPos > 0 ? (load<u8>(srcPtr + ((trigPos - 1) as usize)) as i32) : 0;
+  let trigChar: i32 = (load<u8>(srcPtr + ((trigPos - 1) as usize)) as i32) if trigPos > 0 else 0;
 
   // Prepare tolerance copy for incomplete buffer (`a.b.` / `part e :` / unclosed `{`)
   let balance: i32 = 0;
@@ -580,24 +578,24 @@ export fn sysmlLspCompletions(srcPtr: usize, srcLen: i32, offset: i32): usize {
   let parsePtr: usize = srcPtr;
   let parseLen: i32 = srcLen;
   if (trigChar == 46 || trigChar == 58 || trigChar == 62 || balance > 0) {
-    let extra: i32 = (balance > 0 ? balance : 0) + 4;
+    let extra: i32 = (balance if balance > 0 else 0) + 4;
     let pb: usize = stdAlloc(srcLen + extra);
     memory.copy(pb, srcPtr, srcLen);
     if ((trigChar == 46 || trigChar == 58 || trigChar == 62) && trigPos > 0) {
       let cut: i32 = trigPos - 1;
       if (trigChar == 62 && cut > 0 && (load<u8>(srcPtr + ((cut - 1) as usize)) as i32) == 58) cut -= 1;
       if ((trigChar == 58 || trigChar == 62) && cut > 0 && (load<u8>(srcPtr + ((cut - 1) as usize)) as i32) == 58) cut -= 1;
-      store<u8>(pb + (cut as usize), 59 as u8); // ';'
+      store<u8>(pb + (cut as usize), 59u8); // ';'
       for (let j: i32 = cut + 1; j < pos; j += 1) {
-        store<u8>(pb + (j as usize), 32 as u8);
+        store<u8>(pb + (j as usize), 32u8);
       }
     }
     let wOff: i32 = srcLen;
     if (balance > 0) {
-      store<u8>(pb + (wOff as usize), 59 as u8);
+      store<u8>(pb + (wOff as usize), 59u8);
       wOff += 1;
       for (let b: i32 = 0; b < balance; b += 1) {
-        store<u8>(pb + (wOff as usize), 125 as u8);
+        store<u8>(pb + (wOff as usize), 125u8);
         wOff += 1;
       }
     }
@@ -605,14 +603,12 @@ export fn sysmlLspCompletions(srcPtr: usize, srcLen: i32, offset: i32): usize {
     parseLen = wOff;
   }
 
-  let tp: usize = parsePtr == srcPtr
-    ? getOrParseSession(srcPtr, srcLen)
-    : sysmlIndexProgram(sysmlGlrParseArena(parsePtr, parseLen), 1);
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tp: usize = getOrParseSession(srcPtr, srcLen) if parsePtr == srcPtr else sysmlIndexProgram(sysmlGlrParseArena(parsePtr, parseLen), 1);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let scopeSym: i32 = findSymbolAtOffset(tp, pos);
   if (scopeSym < 0 && tbl.symCount > 0) {
     for (let i: i32 = tbl.symCount - 1; i >= 0; i -= 1) {
-      let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+      let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
       if (se.startByte <= pos && (se.kind == SYM_PACKAGE || se.kind == SYM_DEF)) {
         scopeSym = i;
         break;
@@ -639,14 +635,14 @@ export fn sysmlLspCompletions(srcPtr: usize, srcLen: i32, offset: i32): usize {
         let memBuf: ptr<i32> = stdAlloc(64 * 4) as ptr<i32>;
         let mCnt: i32 = sysmlCollectMembers(tp, ownerSym, memBuf, 64);
         for (let i: i32 = 0; i < mCnt; i += 1) {
-          let me: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, memBuf[i]));
+          let me: SysmlSymEntry = ((sysmlSymPtr(tp, memBuf[i])) as SysmlSymEntry);
           if (me.nameId < 0) continue;
           let mp: usize = sysmlStrPtr(tp, me.nameId);
           let ml: i32 = sysmlStrLen(tp, me.nameId);
           if (!startsWithInsensitive(mp, ml, pfxPtr, pfxLen)) continue;
-          let dp: usize = me.typeNameId >= 0 ? sysmlStrPtr(tp, me.typeNameId) : 0;
-          let dl: i32 = me.typeNameId >= 0 ? sysmlStrLen(tp, me.typeNameId) : 0;
-          emitCompItem(out, firstBox, mp, ml, (me.kind == SYM_DEF ? "type" : "field") as ptr<u8>, dp, dl);
+          let dp: usize = sysmlStrPtr(tp, me.typeNameId) if me.typeNameId >= 0 else 0;
+          let dl: i32 = sysmlStrLen(tp, me.typeNameId) if me.typeNameId >= 0 else 0;
+          emitCompItem(out, firstBox, mp, ml, ("type" if me.kind == SYM_DEF else "field") as ptr<u8>, dp, dl);
         }
       }
     }
@@ -658,15 +654,15 @@ export fn sysmlLspCompletions(srcPtr: usize, srcLen: i32, offset: i32): usize {
   if (trigChar == 58 || trigChar == 62) {
     let emitted: i32 = 0;
     for (let i: i32 = 0; i < tbl.symCount && emitted < 64; i += 1) {
-      let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+      let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
       if (se.nameId < 0) continue;
       if (se.kind != SYM_DEF && se.kind != SYM_PACKAGE && se.kind != SYM_USAGE) continue;
       let np: usize = sysmlStrPtr(tp, se.nameId);
       let nl: i32 = sysmlStrLen(tp, se.nameId);
       if (!startsWithInsensitive(np, nl, pfxPtr, pfxLen)) continue;
-      let dp: usize = se.qNameId >= 0 ? sysmlStrPtr(tp, se.qNameId) : 0;
-      let dl: i32 = se.qNameId >= 0 ? sysmlStrLen(tp, se.qNameId) : 0;
-      emitCompItem(out, firstBox, np, nl, (se.kind == SYM_DEF ? "type" : (se.kind == SYM_PACKAGE ? "module" : "field")) as ptr<u8>, dp, dl);
+      let dp: usize = sysmlStrPtr(tp, se.qNameId) if se.qNameId >= 0 else 0;
+      let dl: i32 = sysmlStrLen(tp, se.qNameId) if se.qNameId >= 0 else 0;
+      emitCompItem(out, firstBox, np, nl, ("type" if se.kind == SYM_DEF else ("module" if se.kind == SYM_PACKAGE else "field")) as ptr<u8>, dp, dl);
       emitted += 1;
     }
     stdBufByte(out, 93);
@@ -692,14 +688,14 @@ export fn sysmlLspCompletions(srcPtr: usize, srcLen: i32, offset: i32): usize {
 
   let symEmit: i32 = 0;
   for (let i: i32 = 0; i < tbl.symCount && symEmit < 48; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (se.nameId < 0) continue;
     let np: usize = sysmlStrPtr(tp, se.nameId);
     let nl: i32 = sysmlStrLen(tp, se.nameId);
     if (!startsWithInsensitive(np, nl, pfxPtr, pfxLen)) continue;
-    let dp: usize = se.qNameId >= 0 ? sysmlStrPtr(tp, se.qNameId) : 0;
-    let dl: i32 = se.qNameId >= 0 ? sysmlStrLen(tp, se.qNameId) : 0;
-    emitCompItem(out, firstBox, np, nl, (se.kind == SYM_DEF ? "type" : (se.kind == SYM_PACKAGE ? "module" : "variable")) as ptr<u8>, dp, dl);
+    let dp: usize = sysmlStrPtr(tp, se.qNameId) if se.qNameId >= 0 else 0;
+    let dl: i32 = sysmlStrLen(tp, se.qNameId) if se.qNameId >= 0 else 0;
+    emitCompItem(out, firstBox, np, nl, ("type" if se.kind == SYM_DEF else ("module" if se.kind == SYM_PACKAGE else "variable")) as ptr<u8>, dp, dl);
     symEmit += 1;
   }
   stdBufByte(out, 93);
@@ -709,8 +705,8 @@ export fn sysmlLspCompletions(srcPtr: usize, srcLen: i32, offset: i32): usize {
 @unsafe
 function findWordInRange(srcPtr: usize, srcLen: i32, rStart: i32, rEnd: i32, minOff: i32, wordPtr: usize, wordLen: i32): i32 {
   if (srcPtr == 0 || wordPtr == 0 || wordLen <= 0) return -1;
-  let lo: i32 = rStart > minOff ? rStart : minOff;
-  let hi: i32 = rEnd < srcLen ? rEnd : srcLen;
+  let lo: i32 = rStart if rStart > minOff else minOff;
+  let hi: i32 = rEnd if rEnd < srcLen else srcLen;
   let i: i32 = lo;
   while (i + wordLen <= hi) {
     let prevOk: bool = i == 0 || !isIdentChar(load<u8>(srcPtr + ((i - 1) as usize)) as i32);
@@ -768,7 +764,7 @@ function collectSymbolRefSpans(
   maxOut: i32
 ): i32 {
   if (tp == 0 || srcPtr == 0 || srcLen <= 0) return 0;
-  let pos: i32 = offset < 0 ? 0 : (offset >= srcLen ? srcLen - 1 : offset);
+  let pos: i32 = 0 if offset < 0 else (srcLen - 1 if offset >= srcLen else offset);
   let ws: i32 = pos;
   let we: i32 = pos;
   if (isIdentChar(load<u8>(srcPtr + (pos as usize)) as i32)) {
@@ -787,15 +783,15 @@ function collectSymbolRefSpans(
   let enclSym: i32 = findSymbolAtOffset(tp, pos);
   let targetSym: i32 = -1;
   if (enclSym >= 0) {
-    let es: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, enclSym));
+    let es: SysmlSymEntry = ((sysmlSymPtr(tp, enclSym)) as SysmlSymEntry);
     if (es.nameId == wId) {
-      let declMin: i32 = es.startByte + (es.elemKwId >= 0 ? sysmlStrLen(tp, es.elemKwId) : 0);
+      let declMin: i32 = es.startByte + (sysmlStrLen(tp, es.elemKwId) if es.elemKwId >= 0 else 0);
       let dOff: i32 = findWordInRange(srcPtr, srcLen, es.startByte, es.endByte, declMin, sysmlStrPtr(tp, es.nameId), sysmlStrLen(tp, es.nameId));
       if (dOff == ws) targetSym = enclSym;
     }
   }
   if (targetSym < 0) {
-    let scopeId: i32 = enclSym >= 0 ? changetype<SysmlSymEntry>(sysmlSymPtr(tp, enclSym)).parentId : -1;
+    let scopeId: i32 = ((sysmlSymPtr(tp, enclSym)) as SysmlSymEntry).parentId if enclSym >= 0 else -1;
     if (enclSym >= 0) {
       let hitEncl: i32 = sysmlQueryResolve(tp, enclSym, wId);
       if (hitEncl >= 0) targetSym = hitEncl;
@@ -804,7 +800,7 @@ function collectSymbolRefSpans(
   }
   if (targetSym < 0) return 0;
 
-  let ts: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, targetSym));
+  let ts: SysmlSymEntry = ((sysmlSymPtr(tp, targetSym)) as SysmlSymEntry);
   if (ts.nameId < 0) return 0;
   let tPtr: usize = sysmlStrPtr(tp, ts.nameId);
   let tLen: i32 = sysmlStrLen(tp, ts.nameId);
@@ -813,17 +809,17 @@ function collectSymbolRefSpans(
   cntBox[0] = 0;
 
   // Declaration occurrence
-  let dMin: i32 = ts.startByte + (ts.elemKwId >= 0 ? sysmlStrLen(tp, ts.elemKwId) : 0);
+  let dMin: i32 = ts.startByte + (sysmlStrLen(tp, ts.elemKwId) if ts.elemKwId >= 0 else 0);
   let declPos: i32 = findWordInRange(srcPtr, srcLen, ts.startByte, ts.endByte, dMin, tPtr, tLen);
   if (declPos < 0) declPos = findWordInRange(srcPtr, srcLen, ts.startByte, ts.endByte, ts.startByte, tPtr, tLen);
   if (declPos >= 0) addUniqueRefSpan(starts, ends, isDecl, cntBox, maxOut, declPos, declPos + tLen, 1);
 
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let segLenBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
   // Type / specialization references on symbol declarations
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
-    let searchMin: i32 = se.nameId >= 0 ? (se.startByte + sysmlStrLen(tp, se.nameId) + 1) : se.startByte;
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
+    let searchMin: i32 = (se.startByte + sysmlStrLen(tp, se.nameId) + 1) if se.nameId >= 0 else se.startByte;
     if (se.typeNameId >= 0 && sysmlQueryResolve(tp, se.parentId, se.typeNameId) == targetSym) {
       let sp: usize = nameLastSegment(tp, se.typeNameId, segLenBox);
       if (stdSliceEq(sp, segLenBox[0], tPtr, tLen)) {
@@ -842,7 +838,7 @@ function collectSymbolRefSpans(
 
   // Relationship references (`REL_SPECIALIZES`, `REL_REDEFINES`, `REL_CONNECTS`, `REL_SATISFIES`, etc.)
   for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
     if (
       r.kind != REL_SPECIALIZES &&
       r.kind != REL_REDEFINES &&
@@ -875,7 +871,7 @@ function collectSymbolRefSpans(
 
 // Find all declaration + reference spans of symbol at `offset`: [{"start":..,"end":..,"line":..,"kind":"decl|ref"}]
 @unsafe
-export fn sysmlLspReferences(srcPtr: usize, srcLen: i32, offset: i32): usize {
+export function sysmlLspReferences(srcPtr: usize, srcLen: i32, offset: i32): usize {
   let out: usize = stdBufNew(512);
   if (srcPtr == 0 || srcLen <= 0) {
     stdBufStr(out, "[]" as ptr<u8>);
@@ -914,7 +910,7 @@ export fn sysmlLspReferences(srcPtr: usize, srcLen: i32, offset: i32): usize {
     stdBufI32(out, lineForByteOffset(lineStarts, lineCount, starts[i]));
     stdBufByte(out, 44);
     emitJsonKey(out, "kind" as ptr<u8>);
-    emitJsonStr(out, (isDecl[i] != 0 ? "decl" : "ref") as usize, isDecl[i] != 0 ? 4 : 3);
+    emitJsonStr(out, ("decl" if isDecl[i] != 0 else "ref") as usize, 4 if isDecl[i] != 0 else 3);
     stdBufByte(out, 125);
   }
   stdBufByte(out, 93);
@@ -923,7 +919,7 @@ export fn sysmlLspReferences(srcPtr: usize, srcLen: i32, offset: i32): usize {
 
 // Compute rename text edits [{"start":..,"end":..,"newText":"..."}] for symbol at `offset`
 @unsafe
-export fn sysmlLspRename(srcPtr: usize, srcLen: i32, offset: i32, newNamePtr: usize, newNameLen: i32): usize {
+export function sysmlLspRename(srcPtr: usize, srcLen: i32, offset: i32, newNamePtr: usize, newNameLen: i32): usize {
   let out: usize = stdBufNew(512);
   if (srcPtr == 0 || srcLen <= 0 || newNamePtr == 0 || newNameLen <= 0) {
     stdBufStr(out, "[]" as ptr<u8>);
@@ -1054,7 +1050,7 @@ function emitInlayHintObj(
 
 // Compute LSP inlay hints [{"offset":N,"label":"...","kind":K}] for evaluated values, inferred types, & implied supertypes
 @unsafe
-export fn sysmlLspInlayHints(srcPtr: ptr<u8>, srcLen: i32, out: ptr<Buf>): i32 {
+export function sysmlLspInlayHints(srcPtr: ptr<u8>, srcLen: i32, out: ptr<Buf>): i32 {
   if ((out as usize) == 0) return -1;
   let b: usize = out as usize;
   if ((srcPtr as usize) == 0 || srcLen <= 0) {
@@ -1067,25 +1063,25 @@ export fn sysmlLspInlayHints(srcPtr: ptr<u8>, srcLen: i32, out: ptr<Buf>): i32 {
     stdBufStr(b, "[]" as ptr<u8>);
     return 0;
   }
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
-  let ownedSrc: usize = changetype<CstArena>(tbl.arenaPtr).srcPtr;
+  let tbl: SysmlTable = (tp as SysmlTable);
+  let ownedSrc: usize = (tbl.arenaPtr as CstArena).srcPtr;
 
   stdBufByte(b, 91);
   let countBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
   countBox[0] = 0;
   let impLenBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
   let evalBox: usize = stdAlloc(sizeof(SysmlEvalVal));
-  let ev: SysmlEvalVal = changetype<SysmlEvalVal>(evalBox);
+  let ev: SysmlEvalVal = (evalBox as SysmlEvalVal);
 
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (se.nameId < 0) continue;
     let np: usize = sysmlStrPtr(tp, se.nameId);
     let nl: i32 = sysmlStrLen(tp, se.nameId);
-    let dMin: i32 = se.startByte + (se.elemKwId >= 0 ? sysmlStrLen(tp, se.elemKwId) : 0);
+    let dMin: i32 = se.startByte + (sysmlStrLen(tp, se.elemKwId) if se.elemKwId >= 0 else 0);
     let declOff: i32 = findWordInRange(ownedSrc, srcLen, se.startByte, se.endByte, dMin, np, nl);
     if (declOff < 0) declOff = findWordInRange(ownedSrc, srcLen, se.startByte, se.endByte, se.startByte, np, nl);
-    let nameEndOff: i32 = declOff >= 0 ? (declOff + nl) : se.startByte;
+    let nameEndOff: i32 = (declOff + nl) if declOff >= 0 else se.startByte;
 
     let evalOk: i32 = 0;
     let loweredKind: i32 = 0;
@@ -1094,7 +1090,7 @@ export fn sysmlLspInlayHints(srcPtr: ptr<u8>, srcLen: i32, out: ptr<Buf>): i32 {
       if (symArena != 0) {
         let ea: usize = sysmlExprArenaNew(16);
         let eid: i32 = sysmlLowerCstExpr(ea, symArena, se.valCstId);
-        if (eid >= 0) loweredKind = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid)).kind;
+        if (eid >= 0) loweredKind = ((sysmlExprPtr(ea, eid)) as SysmlExprNode).kind;
       }
       evalOk = sysmlEvalAttr(tp as ptr<SysmlTable>, i, evalBox as ptr<SysmlEvalVal>);
     }
@@ -1102,7 +1098,7 @@ export fn sysmlLspInlayHints(srcPtr: ptr<u8>, srcLen: i32, out: ptr<Buf>): i32 {
     // 1. Inferred types on untyped attributes/usages (kind = 1)
     if (se.kind == SYM_USAGE && se.typeNameId < 0 && se.superNameId < 0) {
       if (evalOk != 0) {
-        let tb: usize = stdBufNew(48);
+        let tb: StdBuf = stdBufNew(48);
         if (ev.isBool != 0) {
           stdBufStr(tb, ": Boolean" as ptr<u8>);
         } else {
@@ -1123,7 +1119,7 @@ export fn sysmlLspInlayHints(srcPtr: ptr<u8>, srcLen: i32, out: ptr<Buf>): i32 {
     if ((se.kind == SYM_USAGE || se.kind == SYM_DEF) && se.typeNameId < 0 && se.superNameId < 0) {
       let impPtr: usize = sysmlImpliedSupertypeName(tp, i, impLenBox);
       if (impPtr != 0 && impLenBox[0] > 0) {
-        let sb: usize = stdBufNew(64);
+        let sb: StdBuf = stdBufNew(64);
         stdBufStr(sb, ":> " as ptr<u8>);
         stdBufSlice(sb, impPtr, impLenBox[0]);
         emitInlayHintObj(b, countBox, nameEndOff, stdBufDataPtr(sb), stdBufLen(sb), 1);
@@ -1133,10 +1129,10 @@ export fn sysmlLspInlayHints(srcPtr: ptr<u8>, srcLen: i32, out: ptr<Buf>): i32 {
     // 3. Evaluated constant attribute values (kind = 2)
     if (se.kind == SYM_USAGE && se.valCstId >= 0 && evalOk != 0) {
       if ((loweredKind != SE_NUM && loweredKind != SE_BOOL) || ev.hasUnit != 0) {
-        let vb: usize = stdBufNew(64);
+        let vb: StdBuf = stdBufNew(64);
         stdBufStr(vb, "= " as ptr<u8>);
         if (ev.isBool != 0) {
-          stdBufStr(vb, (ev.val != 0.0 ? "true" : "false") as ptr<u8>);
+          stdBufStr(vb, ("true" if ev.val != 0.0 else "false") as ptr<u8>);
         } else {
           emitHintF64(vb, ev.val);
           if (ev.hasUnit != 0 && ev.unitPtr != 0) {
@@ -1177,12 +1173,12 @@ function copyBytesAlloc(srcPtr: usize, len: i32): usize {
       store<u8>(dst + (i as usize), load<u8>(srcPtr + (i as usize)));
     }
   }
-  store<u8>(dst + (len as usize), 0 as u8);
+  store<u8>(dst + (len as usize), 0u8);
   return dst;
 }
 
 @unsafe
-export fn sysmlLspWsReset(): void {
+export function sysmlLspWsReset(): void {
   gWsDocCount = 0;
   gWsDocCap = 0;
   gWsDocUriPtrs = 0 as ptr<usize>;
@@ -1192,8 +1188,8 @@ export fn sysmlLspWsReset(): void {
 }
 
 @unsafe
-export fn sysmlLspWsAddDoc(uriPtr: usize, uriLen: i32, srcPtr: usize, srcLen: i32): i32 {
-  let uLen: i32 = uriLen > 0 ? uriLen : 0;
+export function sysmlLspWsAddDoc(uriPtr: usize, uriLen: i32, srcPtr: usize, srcLen: i32): i32 {
+  let uLen: i32 = uriLen if uriLen > 0 else 0;
   let ownedUri: usize = copyBytesAlloc(uriPtr, uLen);
   let arenaPtr: usize = 0;
   if (srcPtr != 0 && srcLen > 0) {
@@ -1201,7 +1197,7 @@ export fn sysmlLspWsAddDoc(uriPtr: usize, uriLen: i32, srcPtr: usize, srcLen: i3
     arenaPtr = sysmlGlrParseArena(ownedSrc, srcLen);
   }
   if (gWsDocCount >= gWsDocCap) {
-    let newCap: i32 = gWsDocCap > 0 ? gWsDocCap * 2 : 16;
+    let newCap: i32 = gWsDocCap * 2 if gWsDocCap > 0 else 16;
     let np: ptr<usize> = stdAlloc(newCap * 8) as ptr<usize>;
     let nl: ptr<i32> = stdAlloc(newCap * 4) as ptr<i32>;
     let na: ptr<usize> = stdAlloc(newCap * 8) as ptr<usize>;
@@ -1224,7 +1220,7 @@ export fn sysmlLspWsAddDoc(uriPtr: usize, uriLen: i32, srcPtr: usize, srcLen: i3
 }
 
 @unsafe
-export fn sysmlLspWsFinalize(): i32 {
+export function sysmlLspWsFinalize(): i32 {
   if (gWsDocCount <= 0) {
     gWsTable = 0;
     return 0;
@@ -1235,14 +1231,14 @@ export fn sysmlLspWsFinalize(): i32 {
     let ap: usize = gWsDocArenas[i];
     if (ap != 0) {
       if (firstArena == 0) firstArena = ap;
-      nodeHint += changetype<CstArena>(ap).nodeCount;
+      nodeHint += (ap as CstArena).nodeCount;
     }
   }
   if (firstArena == 0) {
     gWsTable = 0;
     return 0;
   }
-  let tp: usize = sysmlTableNewSized(firstArena, nodeHint > 4096 ? nodeHint : 16000);
+  let tp: usize = sysmlTableNewSized(firstArena, nodeHint if nodeHint > 4096 else 16000);
   for (let i: i32 = 0; i < gWsDocCount; i += 1) {
     let ap: usize = gWsDocArenas[i];
     if (ap != 0) {
@@ -1251,7 +1247,7 @@ export fn sysmlLspWsFinalize(): i32 {
   }
   sysmlFinalizeTable(tp);
   gWsTable = tp;
-  return changetype<SysmlTable>(tp).symCount;
+  return (tp as SysmlTable).symCount;
 }
 
 @unsafe
@@ -1325,7 +1321,7 @@ function lspSymbolKindForSym(tp: usize, se: SysmlSymEntry): i32 {
 }
 
 @unsafe
-export fn sysmlLspWsSymbols(queryPtr: usize, queryLen: i32, out: ptr<Buf>): i32 {
+export function sysmlLspWsSymbols(queryPtr: usize, queryLen: i32, out: ptr<Buf>): i32 {
   if ((out as usize) == 0) return -1;
   let b: usize = out as usize;
   let tp: usize = gWsTable;
@@ -1333,20 +1329,20 @@ export fn sysmlLspWsSymbols(queryPtr: usize, queryLen: i32, out: ptr<Buf>): i32 
     stdBufStr(b, "[]" as ptr<u8>);
     return 0;
   }
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   stdBufByte(b, 91);
   let emitted: i32 = 0;
   let prevArena: usize = 0;
   let prevDocIdx: i32 = -1;
 
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (se.nameId < 0) continue;
     let np: usize = sysmlStrPtr(tp, se.nameId);
     let nl: i32 = sysmlStrLen(tp, se.nameId);
     if (np == 0 || nl <= 0) continue;
-    let qp: usize = se.qNameId >= 0 ? sysmlStrPtr(tp, se.qNameId) : np;
-    let ql: i32 = se.qNameId >= 0 ? sysmlStrLen(tp, se.qNameId) : nl;
+    let qp: usize = sysmlStrPtr(tp, se.qNameId) if se.qNameId >= 0 else np;
+    let ql: i32 = sysmlStrLen(tp, se.qNameId) if se.qNameId >= 0 else nl;
     if (queryLen > 0) {
       if (!containsInsensitive(np, nl, queryPtr, queryLen) && !containsInsensitive(qp, ql, queryPtr, queryLen)) {
         continue;
@@ -1405,12 +1401,12 @@ function docIdxForArena(arenaPtr: usize): i32 {
 
 @unsafe
 function findWsSymbolAtOffset(tp: usize, arenaPtr: usize, offset: i32): i32 {
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let best: i32 = -1;
   let bestSpan: i32 = 2147483647;
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
     if (sysmlSymArena(tp, i) != arenaPtr) continue;
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (offset >= se.startByte && offset <= se.endByte) {
       let sp: i32 = se.endByte - se.startByte;
       if (sp <= bestSpan) {
@@ -1428,17 +1424,17 @@ function wsDeclSpanForSym(tp: usize, symId: i32, outStartBox: ptr<i32>, outEndBo
   let arenaPtr: usize = sysmlSymArena(tp, symId);
   let docIdx: i32 = docIdxForArena(arenaPtr);
   if (docIdx < 0) return -1;
-  let ca: CstArena = changetype<CstArena>(arenaPtr);
+  let ca: CstArena = (arenaPtr as CstArena);
   let srcPtr: usize = ca.srcPtr;
   let srcLen: i32 = ca.srcLen;
-  let ts: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, symId));
+  let ts: SysmlSymEntry = ((sysmlSymPtr(tp, symId)) as SysmlSymEntry);
   let declStart: i32 = ts.startByte;
-  let declEnd: i32 = ts.endByte > ts.startByte ? ts.endByte : ts.startByte + 1;
+  let declEnd: i32 = ts.endByte if ts.endByte > ts.startByte else ts.startByte + 1;
   if (srcPtr != 0 && srcLen > 0 && ts.nameId >= 0) {
     let tPtr: usize = sysmlStrPtr(tp, ts.nameId);
     let tLen: i32 = sysmlStrLen(tp, ts.nameId);
     if (tPtr != 0 && tLen > 0) {
-      let dMin: i32 = ts.startByte + (ts.elemKwId >= 0 ? sysmlStrLen(tp, ts.elemKwId) : 0);
+      let dMin: i32 = ts.startByte + (sysmlStrLen(tp, ts.elemKwId) if ts.elemKwId >= 0 else 0);
       let dOff: i32 = findWordInRange(srcPtr, srcLen, ts.startByte, ts.endByte, dMin, tPtr, tLen);
       if (dOff < 0) dOff = findWordInRange(srcPtr, srcLen, ts.startByte, ts.endByte, ts.startByte, tPtr, tLen);
       if (dOff >= 0) {
@@ -1458,12 +1454,12 @@ function resolveWsTargetAtOffset(docIdx: i32, offset: i32): i32 {
   if (tp == 0 || docIdx < 0 || docIdx >= gWsDocCount) return -1;
   let arenaPtr: usize = gWsDocArenas[docIdx];
   if (arenaPtr == 0) return -1;
-  let ca: CstArena = changetype<CstArena>(arenaPtr);
+  let ca: CstArena = (arenaPtr as CstArena);
   let srcPtr: usize = ca.srcPtr;
   let srcLen: i32 = ca.srcLen;
   if (srcPtr == 0 || srcLen <= 0) return -1;
 
-  let pos: i32 = offset < 0 ? 0 : (offset >= srcLen ? srcLen - 1 : offset);
+  let pos: i32 = 0 if offset < 0 else (srcLen - 1 if offset >= srcLen else offset);
   let ws: i32 = pos;
   let we: i32 = pos;
   if (isIdentChar(load<u8>(srcPtr + (pos as usize)) as i32)) {
@@ -1502,16 +1498,16 @@ function resolveWsTargetAtOffset(docIdx: i32, offset: i32): i32 {
   let wId: i32 = sysmlIntern(tp, srcPtr + (ws as usize), we - ws);
   let enclSym: i32 = findWsSymbolAtOffset(tp, arenaPtr, pos);
   if (enclSym >= 0 && chainStart == ws) {
-    let es: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, enclSym));
+    let es: SysmlSymEntry = ((sysmlSymPtr(tp, enclSym)) as SysmlSymEntry);
     if (es.nameId == wId) {
-      let declMin: i32 = es.startByte + (es.elemKwId >= 0 ? sysmlStrLen(tp, es.elemKwId) : 0);
+      let declMin: i32 = es.startByte + (sysmlStrLen(tp, es.elemKwId) if es.elemKwId >= 0 else 0);
       let dOff: i32 = findWordInRange(srcPtr, srcLen, es.startByte, es.endByte, declMin, sysmlStrPtr(tp, es.nameId), sysmlStrLen(tp, es.nameId));
       if (dOff < 0) dOff = findWordInRange(srcPtr, srcLen, es.startByte, es.endByte, es.startByte, sysmlStrPtr(tp, es.nameId), sysmlStrLen(tp, es.nameId));
       if (dOff == ws) return enclSym;
     }
   }
 
-  let scopeId: i32 = enclSym >= 0 ? changetype<SysmlSymEntry>(sysmlSymPtr(tp, enclSym)).parentId : -1;
+  let scopeId: i32 = ((sysmlSymPtr(tp, enclSym)) as SysmlSymEntry).parentId if enclSym >= 0 else -1;
   let targetSym: i32 = -1;
   if (chainStart < ws) {
     let chainPtr: usize = srcPtr + (chainStart as usize);
@@ -1585,7 +1581,7 @@ function collectWsSymbolRefSpans(
   let targetSym: i32 = resolveWsTargetAtOffset(docIdx, offset);
   if (targetSym < 0) return 0;
 
-  let ts: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, targetSym));
+  let ts: SysmlSymEntry = ((sysmlSymPtr(tp, targetSym)) as SysmlSymEntry);
   if (ts.nameId < 0) return 0;
   let tPtr: usize = sysmlStrPtr(tp, ts.nameId);
   let tLen: i32 = sysmlStrLen(tp, ts.nameId);
@@ -1601,22 +1597,22 @@ function collectWsSymbolRefSpans(
     addUniqueWsRefSpan(docs, starts, ends, isDecl, cntBox, maxOut, declDoc, declSBox[0], declEBox[0], 1);
   }
 
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let segLenBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
 
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     let sArena: usize = sysmlSymArena(tp, i);
     let sDocIdx: i32 = docIdxForArena(sArena);
     if (sDocIdx < 0) continue;
-    let sCa: CstArena = changetype<CstArena>(sArena);
+    let sCa: CstArena = (sArena as CstArena);
     let sSrc: usize = sCa.srcPtr;
     let sSrcLen: i32 = sCa.srcLen;
     if (sSrc == 0 || sSrcLen <= 0) continue;
 
     let searchMin: i32 = se.startByte;
     if (se.nameId >= 0) {
-      let ownMin: i32 = se.startByte + (se.elemKwId >= 0 ? sysmlStrLen(tp, se.elemKwId) : 0);
+      let ownMin: i32 = se.startByte + (sysmlStrLen(tp, se.elemKwId) if se.elemKwId >= 0 else 0);
       let ownOff: i32 = findWordInRange(sSrc, sSrcLen, se.startByte, se.endByte, ownMin, sysmlStrPtr(tp, se.nameId), sysmlStrLen(tp, se.nameId));
       if (ownOff >= 0) searchMin = ownOff + sysmlStrLen(tp, se.nameId);
       else searchMin = se.startByte + sysmlStrLen(tp, se.nameId) + 1;
@@ -1647,7 +1643,7 @@ function collectWsSymbolRefSpans(
   }
 
   for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
     if (
       r.kind != REL_SPECIALIZES &&
       r.kind != REL_REDEFINES &&
@@ -1664,7 +1660,7 @@ function collectWsSymbolRefSpans(
     let rArena: usize = sysmlRelArena(tp, ri);
     let rDocIdx: i32 = docIdxForArena(rArena);
     if (rDocIdx < 0) continue;
-    let rCa: CstArena = changetype<CstArena>(rArena);
+    let rCa: CstArena = (rArena as CstArena);
     let rSrc: usize = rCa.srcPtr;
     let rSrcLen: i32 = rCa.srcLen;
     if (rSrc == 0 || rSrcLen <= 0) continue;
@@ -1695,18 +1691,18 @@ function collectWsSymbolRefSpans(
     if (r.tgtNameId >= 0) {
       let rt: i32 = -1;
       if (r.kind == REL_SPECIALIZES && scopeR >= 0) {
-        let ownerParent: i32 = changetype<SysmlSymEntry>(sysmlSymPtr(tp, scopeR)).parentId;
+        let ownerParent: i32 = ((sysmlSymPtr(tp, scopeR)) as SysmlSymEntry).parentId;
         rt = sysmlResolveSuperTarget(tp, scopeR, ownerParent, r.tgtNameId);
       }
       if (rt < 0) {
         rt = sysmlResolveFeatureChain(tp, scopeR, sysmlStrPtr(tp, r.tgtNameId), sysmlStrLen(tp, r.tgtNameId));
       }
       if (rt < 0 && scopeR >= 0) {
-        let ownerParent2: i32 = changetype<SysmlSymEntry>(sysmlSymPtr(tp, scopeR)).parentId;
+        let ownerParent2: i32 = ((sysmlSymPtr(tp, scopeR)) as SysmlSymEntry).parentId;
         rt = sysmlQueryResolve(tp, ownerParent2, r.tgtNameId);
       }
       if (rt == targetSym) {
-        let tMin: i32 = o1 >= 0 ? (o1 + tLen) : r.startByte;
+        let tMin: i32 = (o1 + tLen) if o1 >= 0 else r.startByte;
         let o2: i32 = findWordInRange(rSrc, rSrcLen, r.startByte, r.endByte, tMin, tPtr, tLen);
         if (o2 < 0 && o1 >= 0) o2 = findWordInRange(rSrc, rSrcLen, r.startByte, r.endByte, r.startByte, tPtr, tLen);
         if (o2 >= 0) addUniqueWsRefSpan(docs, starts, ends, isDecl, cntBox, maxOut, rDocIdx, o2, o2 + tLen, 0);
@@ -1718,7 +1714,7 @@ function collectWsSymbolRefSpans(
 
 // Cross-file Go-to-Definition: writes {"docIdx":D,"start":S,"end":E} into `out`, returns 1 (0 if not found, -1 if out==0)
 @unsafe
-export fn sysmlLspWsDefinition(docIdx: i32, offset: i32, out: ptr<Buf>): i32 {
+export function sysmlLspWsDefinition(docIdx: i32, offset: i32, out: ptr<Buf>): i32 {
   if ((out as usize) == 0) return -1;
   let targetSym: i32 = resolveWsTargetAtOffset(docIdx, offset);
   if (targetSym < 0) return 0;
@@ -1742,7 +1738,7 @@ export fn sysmlLspWsDefinition(docIdx: i32, offset: i32, out: ptr<Buf>): i32 {
 
 // Cross-file Find References: writes [{"docIdx":D,"start":S,"end":E,"kind":"decl|ref"}] into `out`, returns hit count
 @unsafe
-export fn sysmlLspWsReferences(docIdx: i32, offset: i32, out: ptr<Buf>): i32 {
+export function sysmlLspWsReferences(docIdx: i32, offset: i32, out: ptr<Buf>): i32 {
   if ((out as usize) == 0) return -1;
   let b: usize = out as usize;
   let maxOut: i32 = 512;
@@ -1769,7 +1765,7 @@ export fn sysmlLspWsReferences(docIdx: i32, offset: i32, out: ptr<Buf>): i32 {
     stdBufI32(b, ends[i]);
     stdBufByte(b, 44);
     emitJsonKey(b, "kind" as ptr<u8>);
-    emitJsonStr(b, (isDecl[i] != 0 ? "decl" : "ref") as usize, isDecl[i] != 0 ? 4 : 3);
+    emitJsonStr(b, ("decl" if isDecl[i] != 0 else "ref") as usize, 4 if isDecl[i] != 0 else 3);
     stdBufByte(b, 125);
   }
   stdBufByte(b, 93);
@@ -1778,7 +1774,7 @@ export fn sysmlLspWsReferences(docIdx: i32, offset: i32, out: ptr<Buf>): i32 {
 
 // Cross-file Rename: writes [{"docIdx":D,"start":S,"end":E,"newText":"..."}] into `out`, returns edit count
 @unsafe
-export fn sysmlLspWsRename(docIdx: i32, offset: i32, newNamePtr: usize, newNameLen: i32, out: ptr<Buf>): i32 {
+export function sysmlLspWsRename(docIdx: i32, offset: i32, newNamePtr: usize, newNameLen: i32, out: ptr<Buf>): i32 {
   if ((out as usize) == 0) return -1;
   let b: usize = out as usize;
   if (newNamePtr == 0 || newNameLen <= 0 || !isIdentStartChar(load<u8>(newNamePtr) as i32)) {
@@ -2123,7 +2119,7 @@ function pushSemTokMultiLine(v: SemTokVec, srcPtr: usize, s: i32, e: i32, tType:
 }
 
 @unsafe
-export fn sysmlLspSemanticTokens(srcPtr: usize, srcLen: i32, out: ptr<Buf>): i32 {
+export function sysmlLspSemanticTokens(srcPtr: usize, srcLen: i32, out: ptr<Buf>): i32 {
   if ((out as usize) == 0) return -1;
   let b: usize = out as usize;
   if (srcPtr == 0 || srcLen <= 0) {
@@ -2132,7 +2128,7 @@ export fn sysmlLspSemanticTokens(srcPtr: usize, srcLen: i32, out: ptr<Buf>): i32
   }
 
   let vPtr: usize = stdAlloc(sizeof(SemTokVec));
-  let v: SemTokVec = changetype<SemTokVec>(vPtr);
+  let v: SemTokVec = (vPtr as SemTokVec);
   v.cap = 256;
   v.cnt = 0;
   v.starts = stdAlloc(v.cap * 4) as ptr<i32>;
@@ -2253,7 +2249,7 @@ export fn sysmlLspSemanticTokens(srcPtr: usize, srcLen: i32, out: ptr<Buf>): i32
       let s: i32 = i;
       i += 1;
       while (i < srcLen && isIdentChar(load<u8>(srcPtr + (i as usize)) as i32)) i += 1;
-      let tType: i32 = isSysmlKeywordSlice(srcPtr + (s as usize), i - s) ? 6 : 4;
+      let tType: i32 = 6 if isSysmlKeywordSlice(srcPtr + (s as usize), i - s) else 4;
       pushSemTok(v, s, i, tType, 0);
       continue;
     }
@@ -2264,14 +2260,14 @@ export fn sysmlLspSemanticTokens(srcPtr: usize, srcLen: i32, out: ptr<Buf>): i32
   // 2. Semantic enrichment from parsed SymbolTable (upgrade declarations & type refs in-place)
   let tp: usize = getOrParseSession(srcPtr, srcLen);
   if (tp != 0 && v.cnt > 0) {
-    let tbl: SysmlTable = changetype<SysmlTable>(tp);
-    let ownedSrc: usize = changetype<CstArena>(tbl.arenaPtr).srcPtr;
+    let tbl: SysmlTable = (tp as SysmlTable);
+    let ownedSrc: usize = (tbl.arenaPtr as CstArena).srcPtr;
     let segLenBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
 
     for (let si: i32 = 0; si < tbl.symCount; si += 1) {
-      let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, si));
+      let se: SysmlSymEntry = ((sysmlSymPtr(tp, si)) as SysmlSymEntry);
       let hdrEnd: i32 = findHeaderEnd(ownedSrc, se.startByte, se.endByte);
-      let dMin: i32 = se.startByte + (se.elemKwId >= 0 ? sysmlStrLen(tp, se.elemKwId) : 0);
+      let dMin: i32 = se.startByte + (sysmlStrLen(tp, se.elemKwId) if se.elemKwId >= 0 else 0);
 
       if (se.nameId >= 0) {
         let np: usize = sysmlStrPtr(tp, se.nameId);
@@ -2284,7 +2280,7 @@ export fn sysmlLspSemanticTokens(srcPtr: usize, srcLen: i32, out: ptr<Buf>): i32
             ti = findTokByStart(v.starts, v.cnt, declOff - 1);
           }
           if (ti >= 0 && (v.types[ti] == 4 || v.types[ti] == 6)) {
-            let sMod: i32 = (se.kind == SYM_PACKAGE || se.kind == SYM_DEF) ? 2 : 1;
+            let sMod: i32 = 2 if (se.kind == SYM_PACKAGE || se.kind == SYM_DEF) else 1;
             if ((se.flags & SYF_READONLY) != 0) sMod = sMod | 4;
             if ((se.flags & SYF_ABSTRACT) != 0) sMod = sMod | 8;
             v.types[ti] = semTokTypeForSym(tp, se);
@@ -2293,7 +2289,7 @@ export fn sysmlLspSemanticTokens(srcPtr: usize, srcLen: i32, out: ptr<Buf>): i32
         }
       }
 
-      let searchMin: i32 = se.nameId >= 0 ? (se.startByte + sysmlStrLen(tp, se.nameId) + 1) : se.startByte;
+      let searchMin: i32 = (se.startByte + sysmlStrLen(tp, se.nameId) + 1) if se.nameId >= 0 else se.startByte;
       if (se.typeNameId >= 0) {
         let sp: usize = nameLastSegment(tp, se.typeNameId, segLenBox);
         let tOff: i32 = findWordInRange(ownedSrc, srcLen, se.startByte, hdrEnd, searchMin, sp, segLenBox[0]);
@@ -2301,8 +2297,8 @@ export fn sysmlLspSemanticTokens(srcPtr: usize, srcLen: i32, out: ptr<Buf>): i32
           let ti2: i32 = findTokByStart(v.starts, v.cnt, tOff);
           if (ti2 >= 0 && v.types[ti2] == 4) {
             let tSym: i32 = sysmlQueryResolve(tp, se.parentId, se.typeNameId);
-            v.types[ti2] = (tSym >= 0 && changetype<SysmlSymEntry>(sysmlSymPtr(tp, tSym)).kind == SYM_PACKAGE) ? 0 : 1;
-            if (tSym >= 0 && (changetype<SysmlSymEntry>(sysmlSymPtr(tp, tSym)).flags & SYF_ABSTRACT) != 0) {
+            v.types[ti2] = 0 if (tSym >= 0 && ((sysmlSymPtr(tp, tSym)) as SysmlSymEntry).kind == SYM_PACKAGE) else 1;
+            if (tSym >= 0 && (((sysmlSymPtr(tp, tSym)) as SysmlSymEntry).flags & SYF_ABSTRACT) != 0) {
               v.mods[ti2] = v.mods[ti2] | 8;
             }
           }
@@ -2315,8 +2311,8 @@ export fn sysmlLspSemanticTokens(srcPtr: usize, srcLen: i32, out: ptr<Buf>): i32
           let ti3: i32 = findTokByStart(v.starts, v.cnt, sOff);
           if (ti3 >= 0 && v.types[ti3] == 4) {
             let sSym: i32 = sysmlQueryResolve(tp, se.parentId, se.superNameId);
-            v.types[ti3] = (sSym >= 0 && changetype<SysmlSymEntry>(sysmlSymPtr(tp, sSym)).kind == SYM_PACKAGE) ? 0 : 1;
-            if (sSym >= 0 && (changetype<SysmlSymEntry>(sysmlSymPtr(tp, sSym)).flags & SYF_ABSTRACT) != 0) {
+            v.types[ti3] = 0 if (sSym >= 0 && ((sysmlSymPtr(tp, sSym)) as SysmlSymEntry).kind == SYM_PACKAGE) else 1;
+            if (sSym >= 0 && (((sysmlSymPtr(tp, sSym)) as SysmlSymEntry).flags & SYF_ABSTRACT) != 0) {
               v.mods[ti3] = v.mods[ti3] | 8;
             }
           }
@@ -2339,7 +2335,7 @@ export fn sysmlLspSemanticTokens(srcPtr: usize, srcLen: i32, out: ptr<Buf>): i32
     let tLen: i32 = utf16SpanLen(srcPtr, s, e);
     if (tLen <= 0) continue;
     let dLine: i32 = line - prevLine;
-    let dChar: i32 = dLine == 0 ? (col - prevChar) : col;
+    let dChar: i32 = (col - prevChar) if dLine == 0 else col;
     if (dLine < 0 || dChar < 0) continue;
     if (emittedToks > 0) stdBufByte(b, 44);
     stdBufI32(b, dLine);

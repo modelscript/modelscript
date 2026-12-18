@@ -2,11 +2,11 @@
 // Shared PE32+ EFI Application container emitter (x86-64 Machine=0x8664 & ARM64 Machine=0xAA64).
 import { Buf, bufByte, bufLen, bufNew, bufU16, bufU32, bufU64 } from "../../src/buf";
 
-export fn alignUp(val: i32, align: i32): i32 {
+export function alignUp(val: i32, align: i32): i32 {
   return (val + align - 1) & ~(align - 1);
 }
 
-export fn emitPeDosAndCoff(pe: usize, machine: i32, numSections: i32, chars: i32): void {
+export function emitPeDosAndCoff(pe: usize, machine: i32, numSections: i32, chars: i32): void {
   // DOS Header (64 bytes)
   bufByte(pe, 0x4d); bufByte(pe, 0x5a);
   for (let i: i32 = 2; i < 60; i++) bufByte(pe, 0);
@@ -21,7 +21,7 @@ export fn emitPeDosAndCoff(pe: usize, machine: i32, numSections: i32, chars: i32
   bufU16(pe, chars);
 }
 
-export fn emitUefiPe32Plus(textBuf: usize, machine: i32): usize {
+export function emitUefiPe32Plus(textBuf: usize, machine: i32): usize {
   let textLen: i32 = bufLen(textBuf);
   let textRawSize: i32 = alignUp(textLen, 0x200);
   let textVirtSize: i32 = textLen + 0x100000;
@@ -66,7 +66,7 @@ export fn emitUefiPe32Plus(textBuf: usize, machine: i32): usize {
   bufU32(pe, 0xE0000020);
 
   while (bufLen(pe) < textFileOff) bufByte(pe, 0);
-  let tData: ptr<u8> = changetype<Buf>(textBuf).data;
+  let tData: ptr<u8> = (textBuf as Buf).data;
   for (let i: i32 = 0; i < textLen; i++) bufByte(pe, tData[i] as i32);
   while (bufLen(pe) < textFileOff + textRawSize) bufByte(pe, 0);
   return pe;

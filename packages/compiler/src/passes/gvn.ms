@@ -32,11 +32,11 @@ function invalidateLocal(headPtr: usize, localIdx: i32): void {
   let prev: usize = 0;
   let cur: usize = load<usize>(headPtr);
   while (cur != 0) {
-    let e = changetype<GvnEntry>(cur);
+    let e = cur as GvnEntry;
     let hit = e.leftLocal == localIdx || (e.isRightInt == 0 && e.rightLocal == localIdx) || e.dstLocal == localIdx;
     if (hit) {
       if (prev == 0) store<usize>(headPtr, e.next);
-      else changetype<GvnEntry>(prev).next = e.next;
+      else (prev as GvnEntry).next = e.next;
     } else {
       prev = cur;
     }
@@ -47,12 +47,12 @@ function invalidateLocal(headPtr: usize, localIdx: i32): void {
 function findGvn(head: usize, op: i32, leftLocal: i32, rightLocal: i32, rightInt: i32, isRightInt: i32): usize {
   let cur = head;
   while (cur != 0) {
-    let e = changetype<GvnEntry>(cur);
+    let e = cur as GvnEntry;
     if (
       e.op == op &&
       e.leftLocal == leftLocal &&
       e.isRightInt == isRightInt &&
-      (isRightInt != 0 ? e.rightInt == rightInt : e.rightLocal == rightLocal)
+      (e.rightInt == rightInt if isRightInt != 0 else e.rightLocal == rightLocal)
     ) {
       return cur;
     }
@@ -64,7 +64,7 @@ function findGvn(head: usize, op: i32, leftLocal: i32, rightLocal: i32, rightInt
 @unsafe
 function gvnBlock(blkPtr: usize): void {
   if (blkPtr == 0) return;
-  let blk = changetype<AstNode>(blkPtr);
+  let blk = blkPtr as AstNode;
   if (blk.kind != NK_BLOCK) return;
 
   let headPtr = alloc(8);
@@ -72,19 +72,19 @@ function gvnBlock(blkPtr: usize): void {
 
   let cur = blk.firstChild;
   while (cur != 0) {
-    let st = changetype<AstNode>(cur);
+    let st = cur as AstNode;
     if (st.kind == NK_LET && st.right != 0) {
       // Invalidate prior entries using st.resolvedIdx before rewriting or inserting
       invalidateLocal(headPtr, st.resolvedIdx);
-      let rhs = changetype<AstNode>(st.right);
+      let rhs = st.right as AstNode;
       if (rhs.kind == NK_BINARY && rhs.left != 0 && rhs.right != 0) {
-        let ln = changetype<AstNode>(rhs.left);
-        let rn = changetype<AstNode>(rhs.right);
+        let ln = rhs.left as AstNode;
+        let rn = rhs.right as AstNode;
         if (ln.kind == NK_IDENT && ln.intVal == 0 && ((rn.kind == NK_IDENT && rn.intVal == 0) || rn.kind == NK_INT)) {
-          let isInt = rn.kind == NK_INT ? 1 : 0;
+          let isInt = 1 if rn.kind == NK_INT else 0;
           let hit = findGvn(load<usize>(headPtr), rhs.op, ln.resolvedIdx, rn.resolvedIdx, rn.intVal, isInt);
           if (hit != 0) {
-            let e = changetype<GvnEntry>(hit);
+            let e = hit as GvnEntry;
             rhs.kind = NK_IDENT;
             rhs.namePtr = e.dstNamePtr;
             rhs.nameLen = e.dstNameLen;
@@ -95,7 +95,7 @@ function gvnBlock(blkPtr: usize): void {
             rhs.right = 0;
           } else {
             let ePtr = alloc(48);
-            let e = changetype<GvnEntry>(ePtr);
+            let e = ePtr as GvnEntry;
             e.op = rhs.op;
             e.leftLocal = ln.resolvedIdx;
             e.rightLocal = rn.resolvedIdx;
@@ -111,9 +111,9 @@ function gvnBlock(blkPtr: usize): void {
         }
       }
     } else if (st.kind == NK_EXPR_STMT && st.left != 0) {
-      let ex = changetype<AstNode>(st.left);
+      let ex = st.left as AstNode;
       if (ex.kind == NK_ASSIGN && ex.left != 0) {
-        let lhs = changetype<AstNode>(ex.left);
+        let lhs = ex.left as AstNode;
         if (lhs.kind == NK_IDENT && lhs.intVal == 0) {
           invalidateLocal(headPtr, lhs.resolvedIdx);
         }
@@ -128,10 +128,10 @@ function gvnBlock(blkPtr: usize): void {
 }
 
 export function gvnProgram(progPtr: usize): void {
-  let prog = changetype<AstNode>(progPtr);
+  let prog = progPtr as AstNode;
   let cur = prog.firstChild;
   while (cur != 0) {
-    let d = changetype<AstNode>(cur);
+    let d = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0 && d.extLen == 0) {
       gvnBlock(d.right);
     }

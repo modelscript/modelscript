@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Self-hosted ModelScript compiler (`msc`) CLI entrypoint and pipeline driver.
+// Supports:
+//   msc <input.ms> [-o <out.wasm>]   Compile to WebAssembly
+//   msc check <input.ms>             Parse, elaborate, and typecheck without codegen
+import { alloc, arenaAllocatedBytes, arenaInit, scratchAllocatedBytes } from "@modelscript/std/mem/arena";
+import { writeFile } from "@modelscript/std/fs";
+import { printError } from "@modelscript/std/io";
+import { argumentCount, getArgument } from "@modelscript/std/sys";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { StringView } from "@modelscript/std/text/string-view";
+import { emitWasmTier1, setEmitWasmNames } from "./emit/wasm";
+import { setEmitBoundsCheck } from "./emit/exprs";
+import { diagError, diagErrorCount, diagReset, diagSetWarningsAsErrors } from "./diag";
+import { setPkgTarget } from "./module/package";
+import { loadEntryProgram } from "./module/loader";
+import { checkErrorCount, DiagnosticLocale, setCheckDiagLocale } from "./check/diag";
+import { checkProgram } from "./check/index";
+import { elaborateProgram } from "./elaborate/index";
+import { expandMacros } from "./passes/macros";
+import { deferLowerProgram } from "./passes/defer";
+import { monomorphProgram } from "./passes/monomorph";
+import {
+  ALLOC_FALLBACK_ARENA,
+  ALLOC_FALLBACK_HEAP,
+  ALLOC_FALLBACK_RC,
+  getAllocStats,
+  setAllocFallback,
+  setAllocStats,
+  setAutoPlacementEnabled,
+  setExplainAlloc,
+  setStackAllocLimit,
+  setWarnPtrLaunder,
+  setWarnRedundantStackGuard,
+} from "./passes/alloc-config";
+import { analyzeAndLowerAllocations } from "./passes/alloc-analysis";
+import { lowerNewExprs } from "./passes/new-expr";
+import { lowerVirtualDispatch } from "./passes/virtual-dispatch";
+import { pruneUnusedExterns } from "./passes/dce";
+import { lowerRaii } from "./passes/raii";
+import { lowerThrows } from "./passes/throws";
+import { lowerInterfaceValues } from "./passes/interfaces";
+import { lowerValueStructs } from "./passes/value-structs";
+import { inlineAnnotatedFunctions } from "./passes/inline";
+import { optimizeProgram } from "./passes/opt";
+
+function readArgStr(idx: i32, maxLen: i32): StringView {
+  let buf = alloc(maxLen);
+  let len = getArgument(idx, buf, maxLen);
+  return StringView.new(buf, len);
+}
+
+function parsePositiveI32(sv: StringView): i32 {
+  if (sv.len <= 0) return -1;
+  let acc: i32 = 0;
+  let i: isize = 0;
+  while (i < sv.len) {
+    let c = sv.data[i] as i32;
+    if (c < 48 || c > 57) return -1;
+    acc = acc * 10 + (c - 48);
+    i += 1;
+  }
+  return acc;
+}
+
+function printAllocStatsSummary(): void {
+  let b = new ByteBuffer(128);
+  b.writeString("alloc-stats: arena=" as u8*);
+  b.writeDecimalI32(arenaAllocatedBytes() as i32);
+  b.writeString("B scratch=" as u8*);
+  b.writeDecimalI32(scratchAllocatedBytes() as i32);
+  b.writeString("B\n" as u8*);
+  printError(b.data as usize, b.len);
+}
+
+export function main(): i32 {
+  arenaInit(32);
+  diagReset();
+
+  let argc = argumentCount();
+  if (argc < 1) {
+    diagError("usage: msc [check] <input.ms> [-o <out.wasm>]");
+    return 1;
+  }
+
+  let arg0 = readArgStr(0, 512);
+  if (arg0.len <= 0) {
+    diagError("empty input path");
+    return 1;
+  }
+
+  let checkOnly = arg0.equals(StringView.fromCString("check" as usize));
+  let inPath = arg0;
+  let nextArg = 1;
+
+  if (checkOnly) {
+    if (argc < 2) {
+      diagError("usage: msc check <input.ms>");
+      return 1;
+    }
+    inPath = readArgStr(1, 512);
+    nextArg = 2;
+  }
+
+  // `--lang=ar` selects Arabic type-checker diagnostics; `--check-bounds` enables runtime slice bounds checks.
+  let langAr = StringView.fromCString("--lang=ar" as usize);
+  let targetPrefix = StringView.fromCString("--target=" as usize);
+  let flagCheckBounds = StringView.fromCString("--check-bounds" as usize);
+  let flagEmitNames = StringView.fromCString("--emit-names" as usize);
+  let flagDebug = StringView.fromCString("--debug" as usize);
+  let flagExplainAlloc = StringView.fromCString("--explain-alloc" as usize);
+  let flagAllocStats = StringView.fromCString("--alloc-stats" as usize);
+  let flagWarnRedundantStack = StringView.fromCString("--warn-redundant-stack-guard" as usize);
+  let flagWarnPtrLaunder = StringView.fromCString("--warn-ptr-launder" as usize);
+  let flagWarningsAsErrors = StringView.fromCString("--warnings-as-errors" as usize);
+  let flagNoAutoAlloc = StringView.fromCString("--no-auto-alloc" as usize);
+  let stackLimitPrefix = StringView.fromCString("--stack-alloc-limit=" as usize);
+  let fallbackPrefix = StringView.fromCString("--alloc-fallback=" as usize);
+  let flagO = StringView.fromCString("-o" as usize);
+  let outPath = StringView.fromCString("out.wasm" as usize);
+
+  for (let i = nextArg; i < argc; i += 1) {
+    let arg = readArgStr(i, 128);
+    if (arg.equals(langAr)) setCheckDiagLocale(DiagnosticLocale.Ar);
+    if (arg.equals(flagCheckBounds)) setEmitBoundsCheck(1);
+    if (arg.equals(flagEmitNames) || arg.equals(flagDebug)) setEmitWasmNames(true);
+    if (arg.equals(flagExplainAlloc)) setExplainAlloc(true);
+    if (arg.equals(flagAllocStats)) setAllocStats(true);
+    if (arg.equals(flagWarnRedundantStack)) setWarnRedundantStackGuard(true);
+    if (arg.equals(flagWarnPtrLaunder)) setWarnPtrLaunder(true);
+    if (arg.equals(flagWarningsAsErrors)) diagSetWarningsAsErrors(true);
+    if (arg.equals(flagNoAutoAlloc)) setAutoPlacementEnabled(false);
+    if (arg.startsWith(targetPrefix)) {
+      setPkgTarget(arg.slice(9, arg.len));
+    }
+    if (arg.startsWith(stackLimitPrefix)) {
+      let lim = parsePositiveI32(arg.slice(20, arg.len));
+      if (lim >= 0) setStackAllocLimit(lim);
+    }
+    if (arg.startsWith(fallbackPrefix)) {
+      let mode = arg.slice(17, arg.len);
+      if (mode.equals(StringView.fromCString("heap" as usize))) setAllocFallback(ALLOC_FALLBACK_HEAP);
+      else if (mode.equals(StringView.fromCString("rc" as usize))) setAllocFallback(ALLOC_FALLBACK_RC);
+      else setAllocFallback(ALLOC_FALLBACK_ARENA);
+    }
+    if (arg.equals(flagO) && i + 1 < argc) {
+      outPath = readArgStr(i + 1, 512);
+    }
+  }
+
+  let prog = loadEntryProgram(inPath);
+  if (prog == null) return 2;
+  expandMacros(prog);
+  elaborateProgram(prog);
+  monomorphProgram(prog);
+  analyzeAndLowerAllocations(prog);
+  if (diagErrorCount() > 0) return 2;
+  lowerNewExprs(prog);
+  lowerVirtualDispatch(prog);
+  lowerThrows(prog);
+  lowerInterfaceValues(prog);
+  lowerValueStructs(prog);
+  lowerRaii(prog);
+  deferLowerProgram(prog);
+  inlineAnnotatedFunctions(prog);
+  optimizeProgram(prog);
+  pruneUnusedExterns(prog);
+  let checkCtx = checkProgram(prog);
+  if (checkErrorCount() > 0 || diagErrorCount() > 0) return 2;
+  if (checkOnly) {
+    if (getAllocStats()) printAllocStatsSummary();
+    return 0;
+  }
+
+  let wasm = emitWasmTier1(prog, checkCtx);
+  let wr = writeFile(outPath.data as usize, outPath.len, wasm.data as usize, wasm.len);
+  if (wr < 0) {
+    diagError("failed to write output wasm");
+    return 3;
+  }
+  if (getAllocStats()) printAllocStatsSummary();
+  return 0;
+}

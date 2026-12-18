@@ -1,0 +1,397 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Core semantic type system IDs, pointer helpers, and symbol/check structs.
+import { alloc } from "@modelscript/std/mem/arena";
+import { AstNode } from "./ast";
+
+export const TY_VOID: i32 = 0;
+export const TY_I32: i32 = 1;
+export const TY_U8: i32 = 2;
+export const TY_BOOL: i32 = 3;
+export const TY_USIZE: i32 = 4;
+export const TY_U32: i32 = 5;
+export const TY_F64: i32 = 6;
+export const TY_PTR_U8: i32 = 7;
+export const TY_PTR_I32: i32 = 8;
+export const TY_PTR_F64: i32 = 9;
+export const TY_I64: i32 = 10;
+export const TY_F32: i32 = 11;
+export const TY_PTR_I64: i32 = 12;
+export const TY_PTR_F32: i32 = 13;
+export const TY_I8: i32 = 14;
+export const TY_I16: i32 = 15;
+export const TY_U16: i32 = 16;
+export const TY_U64: i32 = 17;
+export const TY_STR: i32 = 18;
+export const TY_NULL: i32 = 19;
+export const TY_ERROR: i32 = 99;
+export const TY_STRUCT_BASE: i32 = 100;
+export const TY_PTR_TAG: i32 = 10000;
+export const TY_NEWTYPE_BASE: i32 = 50000;
+export const TY_NEWTYPE_LIMIT: i32 = 60000;
+export const TY_COMPOUND_BASE: i32 = 0x04000000;
+export const TY_COMPOUND_LIMIT: i32 = 0x08000000;
+export const TY_PTR_OF_OPT_BIT: i32 = 0x10000000;
+export const TY_OPT_BIT: i32 = 0x20000000;
+export const TY_OPT_TAG: i32 = TY_OPT_BIT;
+
+const COMPOUND_PTR: i32 = 1;
+const COMPOUND_OPT: i32 = 2;
+const COMPOUND_FN: i32 = 3;
+
+let gCompoundKind: usize = 0;
+let gCompoundInner: usize = 0;
+let gCompoundCount: i32 = 0;
+let gCompoundCap: i32 = 0;
+
+let gFnParamTypes: usize = 0;
+let gFnParamCounts: usize = 0;
+let gFnRetTypes: usize = 0;
+let gFnSigCount: i32 = 0;
+let gFnSigCap: i32 = 0;
+
+// Builtin intrinsic call IDs stored in `AstNode.resolvedIdx` (negative to distinguish from Wasm fn indices).
+export const BUILTIN_LOAD: i32 = -2;
+export const BUILTIN_STORE: i32 = -3;
+export const BUILTIN_CHANGETYPE: i32 = -4;
+export const BUILTIN_MEM_GROW: i32 = -5;
+export const BUILTIN_SYMBOLIC: i32 = -10;
+export const BUILTIN_ATOMIC_LOAD: i32 = -20;
+export const BUILTIN_ATOMIC_STORE: i32 = -21;
+export const BUILTIN_ATOMIC_CAS: i32 = -22;
+export const BUILTIN_ATOMIC_ADD: i32 = -23;
+export const BUILTIN_ATOMIC_SUB: i32 = -24;
+export const BUILTIN_ATOMIC_XCHG: i32 = -25;
+export const BUILTIN_ATOMIC_WAIT: i32 = -26;
+export const BUILTIN_ATOMIC_NOTIFY: i32 = -27;
+export const BUILTIN_CALL_INDIRECT: i32 = -28;
+export const BUILTIN_MEM_COPY: i32 = -30;
+export const BUILTIN_MEM_FILL: i32 = -31;
+export const BUILTIN_VOLATILE_LOAD: i32 = -60;
+export const BUILTIN_VOLATILE_STORE: i32 = -61;
+export const BUILTIN_IO_BARRIER: i32 = -62;
+export const BUILTIN_FN_ADDR: i32 = -76;
+export const BUILTIN_STACK_ALLOC: i32 = -89;
+
+export function isNewtypeId(ty: i32): bool {
+  return ty >= TY_NEWTYPE_BASE && ty < TY_NEWTYPE_LIMIT;
+}
+
+export function isStructId(ty: i32): bool {
+  return ty >= TY_STRUCT_BASE && ty < TY_PTR_TAG;
+}
+
+function isCompoundType(ty: i32): bool {
+  return ty >= TY_COMPOUND_BASE && ty < TY_COMPOUND_LIMIT;
+}
+
+export function internCompoundType(kind: i32, inner: i32): i32 {
+  let kinds = gCompoundKind as i32*;
+  let inners = gCompoundInner as i32*;
+  let i = 0;
+  while (i < gCompoundCount) {
+    if (kinds[i] == kind && inners[i] == inner) {
+      return TY_COMPOUND_BASE + i;
+    }
+    i += 1;
+  }
+  if (gCompoundCount >= gCompoundCap) {
+    let newCap = gCompoundCap * 2 if gCompoundCap > 0 else 64;
+    let newKinds = alloc((newCap * 4) as usize);
+    let newInners = alloc((newCap * 4) as usize);
+    let j = 0;
+    while (j < gCompoundCount) {
+      (newKinds as i32*)[j] = kinds[j];
+      (newInners as i32*)[j] = inners[j];
+      j += 1;
+    }
+    gCompoundKind = newKinds;
+    gCompoundInner = newInners;
+    gCompoundCap = newCap;
+    kinds = newKinds as i32*;
+    inners = newInners as i32*;
+  }
+  let idx = gCompoundCount;
+  kinds[idx] = kind;
+  inners[idx] = inner;
+  gCompoundCount = idx + 1;
+  return TY_COMPOUND_BASE + idx;
+}
+
+export function compoundTypeKind(ty: i32): i32 {
+  let idx = ty - TY_COMPOUND_BASE;
+  if (idx < 0 || idx >= gCompoundCount) return 0;
+  return (gCompoundKind as i32*)[idx];
+}
+
+export function compoundTypeInner(ty: i32): i32 {
+  let idx = ty - TY_COMPOUND_BASE;
+  if (idx < 0 || idx >= gCompoundCount) return TY_ERROR;
+  return (gCompoundInner as i32*)[idx];
+}
+
+export function internFnType(paramTypesPtr: usize, paramCount: i32, retType: i32): i32 {
+  let pts = gFnParamTypes as usize*;
+  let pcs = gFnParamCounts as i32*;
+  let rts = gFnRetTypes as i32*;
+  let pArr = paramTypesPtr as i32*;
+  let i = 0;
+  while (i < gFnSigCount) {
+    if (pcs[i] == paramCount && rts[i] == retType) {
+      let existing = pts[i] as i32*;
+      let matchAll = true;
+      let j = 0;
+      while (j < paramCount) {
+        if (existing[j] != pArr[j]) {
+          matchAll = false;
+          break;
+        }
+        j += 1;
+      }
+      if (matchAll) return internCompoundType(COMPOUND_FN, i);
+    }
+    i += 1;
+  }
+  if (gFnSigCount >= gFnSigCap) {
+    let newCap = gFnSigCap * 2 if gFnSigCap > 0 else 64;
+    let newPts = alloc((newCap * 8) as usize);
+    let newPcs = alloc((newCap * 4) as usize);
+    let newRts = alloc((newCap * 4) as usize);
+    let j = 0;
+    while (j < gFnSigCount) {
+      (newPts as usize*)[j] = pts[j];
+      (newPcs as i32*)[j] = pcs[j];
+      (newRts as i32*)[j] = rts[j];
+      j += 1;
+    }
+    gFnParamTypes = newPts;
+    gFnParamCounts = newPcs;
+    gFnRetTypes = newRts;
+    gFnSigCap = newCap;
+    pts = newPts as usize*;
+    pcs = newPcs as i32*;
+    rts = newRts as i32*;
+  }
+  let copiedPtr: usize = 0;
+  if (paramCount > 0) {
+    copiedPtr = alloc((paramCount * 4) as usize);
+    let cp = copiedPtr as i32*;
+    let k = 0;
+    while (k < paramCount) {
+      cp[k] = pArr[k];
+      k += 1;
+    }
+  }
+  let idx = gFnSigCount;
+  pts[idx] = copiedPtr;
+  pcs[idx] = paramCount;
+  rts[idx] = retType;
+  gFnSigCount = idx + 1;
+  return internCompoundType(COMPOUND_FN, idx);
+}
+
+export function isFnType(ty: i32): bool {
+  return isCompoundType(ty) && compoundTypeKind(ty) == COMPOUND_FN;
+}
+
+export function fnTypeParamCount(ty: i32): i32 {
+  if (!isFnType(ty)) return 0;
+  let sigIdx = compoundTypeInner(ty);
+  if (sigIdx < 0 || sigIdx >= gFnSigCount) return 0;
+  return (gFnParamCounts as i32*)[sigIdx];
+}
+
+export function fnTypeParamAt(ty: i32, idx: i32): i32 {
+  if (!isFnType(ty)) return TY_ERROR;
+  let sigIdx = compoundTypeInner(ty);
+  if (sigIdx < 0 || sigIdx >= gFnSigCount) return TY_ERROR;
+  let cnt = (gFnParamCounts as i32*)[sigIdx];
+  if (idx < 0 || idx >= cnt) return TY_ERROR;
+  let pt = (gFnParamTypes as usize*)[sigIdx] as i32*;
+  return pt[idx];
+}
+
+export function fnTypeRetType(ty: i32): i32 {
+  if (!isFnType(ty)) return TY_ERROR;
+  let sigIdx = compoundTypeInner(ty);
+  if (sigIdx < 0 || sigIdx >= gFnSigCount) return TY_ERROR;
+  return (gFnRetTypes as i32*)[sigIdx];
+}
+
+export function isTypedPtr(ty: i32): bool {
+  if (isNullableType(ty)) return false;
+  if (isCompoundType(ty)) return compoundTypeKind(ty) == COMPOUND_PTR;
+  return (
+    ty == TY_PTR_U8 ||
+    ty == TY_PTR_I32 ||
+    ty == TY_PTR_F64 ||
+    ty == TY_PTR_I64 ||
+    ty == TY_PTR_F32 ||
+    (ty & TY_PTR_OF_OPT_BIT) != 0 ||
+    (ty >= TY_PTR_TAG && ty < TY_NEWTYPE_BASE) ||
+    (ty >= TY_NEWTYPE_LIMIT && ty < TY_COMPOUND_BASE)
+  );
+}
+
+export function isPtrType(ty: i32): bool {
+  return ty == TY_USIZE || isTypedPtr(ty);
+}
+
+export function isNullableType(ty: i32): bool {
+  if (ty == TY_ERROR) return false;
+  if ((ty & TY_OPT_BIT) != 0) return true;
+  if (isCompoundType(ty)) return compoundTypeKind(ty) == COMPOUND_OPT;
+  return false;
+}
+
+export function makeNullableType(inner: i32): i32 {
+  if (inner == TY_ERROR) return TY_ERROR;
+  if (isNullableType(inner)) return inner;
+  if (isCompoundType(inner)) return internCompoundType(COMPOUND_OPT, inner);
+  return inner | TY_OPT_BIT;
+}
+
+export function unwrapNullable(ty: i32): i32 {
+  if (ty == TY_ERROR) return TY_ERROR;
+  if ((ty & TY_OPT_BIT) != 0) return ty - TY_OPT_BIT;
+  if (isCompoundType(ty) && compoundTypeKind(ty) == COMPOUND_OPT) {
+    return compoundTypeInner(ty);
+  }
+  return ty;
+}
+
+export function ptrElemType(ty: i32): i32 {
+  if (isNullableType(ty)) return TY_I32;
+  if (isCompoundType(ty)) {
+    if (compoundTypeKind(ty) == COMPOUND_PTR) return compoundTypeInner(ty);
+    return TY_I32;
+  }
+  if ((ty & TY_PTR_OF_OPT_BIT) != 0) return TY_OPT_BIT | (ty - TY_PTR_OF_OPT_BIT);
+  if (ty >= TY_STRUCT_BASE && ty < TY_PTR_TAG) return ty;
+  if (ty == TY_PTR_U8) return TY_U8;
+  if (ty == TY_PTR_F64) return TY_F64;
+  if (ty == TY_PTR_I64) return TY_I64;
+  if (ty == TY_PTR_F32) return TY_F32;
+  if ((ty >= TY_PTR_TAG && ty < TY_NEWTYPE_BASE) || (ty >= TY_NEWTYPE_LIMIT && ty < TY_COMPOUND_BASE)) return ty - TY_PTR_TAG;
+  return TY_I32;
+}
+
+export function makePtrType(inner: i32): i32 {
+  if (inner == TY_ERROR) return TY_ERROR;
+  if (isNullableType(inner)) {
+    let u = unwrapNullable(inner);
+    if (u < TY_COMPOUND_BASE && (u & TY_PTR_OF_OPT_BIT) == 0) {
+      return TY_PTR_OF_OPT_BIT | u;
+    }
+    return internCompoundType(COMPOUND_PTR, inner);
+  }
+  if ((inner & TY_PTR_OF_OPT_BIT) != 0 || inner >= TY_COMPOUND_BASE - TY_PTR_TAG) {
+    return internCompoundType(COMPOUND_PTR, inner);
+  }
+  if (inner == TY_U8) return TY_PTR_U8;
+  if (inner == TY_F64) return TY_PTR_F64;
+  if (inner == TY_I64) return TY_PTR_I64;
+  if (inner == TY_F32) return TY_PTR_F32;
+  if (inner == TY_I32) return TY_PTR_I32;
+  return TY_PTR_TAG + inner;
+}
+
+export enum Visibility {
+  Public = 0,
+  Private = 1,
+  Protected = 2,
+}
+
+export class FieldInfo {
+  namePtr: usize;
+  nameLen: i32;
+  typeId: i32;
+  offset: i32;
+  size: i32;
+  next: usize;
+  nominalTypeId: i32;
+  isInline: i32;
+  vis: i32;
+  ownerStructId: i32;
+}
+
+export class StructInfo {
+  id: i32;
+  namePtr: usize;
+  nameLen: i32;
+  firstField: usize;
+  size: i32;
+  nodePtr: AstNode?;
+  next: usize;
+  isManaged: i32;
+  isMmio: i32;
+  hashNext: usize;
+  isValue: i32;
+  align: i32;
+  baseStructId: i32;
+}
+
+export class FunctionInfo {
+  namePtr: usize;
+  nameLen: i32;
+  isExport: i32;
+  isDeclare: i32;
+  extPtr: usize;
+  extLen: i32;
+  paramCount: i32;
+  retType: i32;
+  wasmIdx: i32;
+  nodePtr: AstNode?;
+  next: usize;
+  hashNext: usize;
+  paramTypesPtr: usize;
+  vis: i32;
+  ownerStructId: i32;
+}
+
+export class GlobalInfo {
+  namePtr: usize;
+  nameLen: i32;
+  typeId: i32;
+  globalIdx: i32;
+  nodePtr: AstNode?;
+  next: usize;
+  hashNext: usize;
+}
+
+export class LocalInfo {
+  namePtr: usize;
+  nameLen: i32;
+  typeId: i32;
+  localIdx: i32;
+  depth: i32;
+  defBlock: i32;
+  initialized: i32;
+  next: usize;
+}
+
+export class StringLiteralEntry {
+  ptr: usize;
+  len: i32;
+  offset: i32;
+  next: usize;
+}
+
+export class LabelInfo {
+  namePtr: usize;
+  nameLen: i32;
+  id: i32;
+  nodePtr: AstNode?;
+  next: usize;
+}
+
+export class NewtypeInfo {
+  namePtr: usize;
+  nameLen: i32;
+  typeNode: AstNode?;
+  baseType: i32;
+  unitPtr: usize;
+  unitLen: i32;
+  next: usize;
+  id: i32;
+  hashNext: usize;
+}

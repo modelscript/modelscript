@@ -5,8 +5,8 @@
 import { stdAlloc } from "../alloc/arena";
 import { hashMapU64Get, hashMapU64New, hashMapU64Set } from "../collections/hashmap-u64";
 import { stringInternerIntern, stringInternerLen, stringInternerNew, stringInternerPtr } from "../text/interner";
-import { diagBufNew, stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufSlice, stdBufStr } from "../text/buf";
-import { floorF64 } from "../math/ad-dual-unboxed";
+import { StdBuf, diagBufNew, stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufSlice, stdBufStr } from "../text/buf";
+import { floorF64 } from "../math/ad/dual-unboxed";
 import {
   acosF64,
   asinF64,
@@ -300,24 +300,23 @@ export struct DaeBuilder {
   eqCap: i32;
   eqsPtr: ptr<DaeEqRec>;
 
-  fn create(namePtr: usize, nameLen: i32): ptr<DaeBuilder> {
+  create(namePtr: usize, nameLen: i32): ptr<DaeBuilder> {
     return daeBuilderNew(namePtr, nameLen) as ptr<DaeBuilder>;
   }
 
-  fn intern(self: ptr<DaeBuilder>, p: usize, len: i32): i32 {
-    return dbIntern(self as usize, p, len);
+  intern(p: usize, len: i32): i32 {
+    return dbIntern(this as usize, p, len);
   }
 
-  fn strPtr(self: ptr<DaeBuilder>, id: i32): usize {
-    return dbStrPtr(self as usize, id);
+  strPtr(id: i32): usize {
+    return dbStrPtr(this as usize, id);
   }
 
-  fn strLen(self: ptr<DaeBuilder>, id: i32): i32 {
-    return dbStrLen(self as usize, id);
+  strLen(id: i32): i32 {
+    return dbStrLen(this as usize, id);
   }
 
-  fn addVar(
-    self: ptr<DaeBuilder>,
+  addVar(
     namePtr: usize,
     nameLen: i32,
     varType: i32,
@@ -327,7 +326,7 @@ export struct DaeBuilder {
     startVal: f64
   ): VarId {
     return dbAddVar(
-      self as usize,
+      this as usize,
       namePtr,
       nameLen,
       varType,
@@ -338,66 +337,66 @@ export struct DaeBuilder {
     ) as VarId;
   }
 
-  fn varPtr(self: ptr<DaeBuilder>, varId: VarId): ptr<DaeVarRec> {
-    return dbVarPtr(self as usize, varId as i32) as ptr<DaeVarRec>;
+  varPtr(varId: VarId): ptr<DaeVarRec> {
+    return dbVarPtr(this as usize, varId as i32) as ptr<DaeVarRec>;
   }
 
-  fn setVarBind(self: ptr<DaeBuilder>, varId: VarId, exprId: ExprId): void {
-    dbSetVarBind(self as usize, varId as i32, exprId as i32);
+  setVarBind(varId: VarId, exprId: ExprId): void {
+    dbSetVarBind(this as usize, varId as i32, exprId as i32);
   }
 
-  fn setVarUnit(self: ptr<DaeBuilder>, varId: VarId, unitPtr: usize, unitLen: i32): void {
-    dbSetVarUnit(self as usize, varId as i32, unitPtr, unitLen);
+  setVarUnit(varId: VarId, unitPtr: usize, unitLen: i32): void {
+    dbSetVarUnit(this as usize, varId as i32, unitPtr, unitLen);
   }
 
-  fn findVar(self: ptr<DaeBuilder>, namePtr: usize, nameLen: i32): VarId {
-    return dbFindVar(self as usize, namePtr, nameLen) as VarId;
+  findVar(namePtr: usize, nameLen: i32): VarId {
+    return dbFindVar(this as usize, namePtr, nameLen) as VarId;
   }
 
-  fn exprPtr(self: ptr<DaeBuilder>, exprId: ExprId): ptr<DaeExprRec> {
-    return dbExprPtr(self as usize, exprId as i32) as ptr<DaeExprRec>;
+  exprPtr(exprId: ExprId): ptr<DaeExprRec> {
+    return dbExprPtr(this as usize, exprId as i32) as ptr<DaeExprRec>;
   }
 
-  fn exprReal(self: ptr<DaeBuilder>, val: f64): ExprId {
-    return dbExprReal(self as usize, val) as ExprId;
+  exprReal(val: f64): ExprId {
+    return dbExprReal(this as usize, val) as ExprId;
   }
 
-  fn exprInt(self: ptr<DaeBuilder>, val: i32): ExprId {
-    return dbExprInt(self as usize, val) as ExprId;
+  exprInt(val: i32): ExprId {
+    return dbExprInt(this as usize, val) as ExprId;
   }
 
-  fn exprVar(self: ptr<DaeBuilder>, varId: VarId): ExprId {
-    return dbExprVar(self as usize, varId as i32) as ExprId;
+  exprVar(varId: VarId): ExprId {
+    return dbExprVar(this as usize, varId as i32) as ExprId;
   }
 
-  fn exprDer(self: ptr<DaeBuilder>, innerExprId: ExprId): ExprId {
-    return dbExprDer(self as usize, innerExprId as i32) as ExprId;
+  exprDer(innerExprId: ExprId): ExprId {
+    return dbExprDer(this as usize, innerExprId as i32) as ExprId;
   }
 
-  fn exprNeg(self: ptr<DaeBuilder>, innerExprId: ExprId): ExprId {
-    return dbExprNeg(self as usize, innerExprId as i32) as ExprId;
+  exprNeg(innerExprId: ExprId): ExprId {
+    return dbExprNeg(this as usize, innerExprId as i32) as ExprId;
   }
 
-  fn exprBin(self: ptr<DaeBuilder>, op: DaeBinOp, left: ExprId, right: ExprId): ExprId {
-    return dbExprBin(self as usize, op as i32, left as i32, right as i32) as ExprId;
+  exprBin(op: DaeBinOp, left: ExprId, right: ExprId): ExprId {
+    return dbExprBin(this as usize, op as i32, left as i32, right as i32) as ExprId;
   }
 
-  fn addEq(self: ptr<DaeBuilder>, kind: DaeEqKind, lhs: ExprId, rhs: ExprId, isInitial: bool): EqId {
-    return dbAddEq(self as usize, kind as i32, lhs as i32, rhs as i32, isInitial ? 1 : 0) as EqId;
+  addEq(kind: DaeEqKind, lhs: ExprId, rhs: ExprId, isInitial: bool): EqId {
+    return dbAddEq(this as usize, kind as i32, lhs as i32, rhs as i32, 1 if isInitial else 0) as EqId;
   }
 
-  fn eqPtr(self: ptr<DaeBuilder>, eqId: EqId): ptr<DaeEqRec> {
-    return dbEqPtr(self as usize, eqId as i32) as ptr<DaeEqRec>;
+  eqPtr(eqId: EqId): ptr<DaeEqRec> {
+    return dbEqPtr(this as usize, eqId as i32) as ptr<DaeEqRec>;
   }
 
-  fn toModel(self: ptr<DaeBuilder>): usize {
-    return daeBuilderToModel(self as usize);
+  toModel(): usize {
+    return daeBuilderToModel(this as usize);
   }
 }
 
-export fn daeBuilderNew(namePtr: usize, nameLen: i32): usize {
+export function daeBuilderNew(namePtr: usize, nameLen: i32): usize {
   let bp: usize = stdAlloc(sizeof(DaeBuilder));
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+  let b: DaeBuilder = bp as DaeBuilder;
   b.internerPtr = stringInternerNew(0, 256, 8192);
   b.diagBufPtr = diagBufNew(0, 32);
   b.exprDagMap = hashMapU64New(0, 512);
@@ -417,19 +416,19 @@ export fn daeBuilderNew(namePtr: usize, nameLen: i32): usize {
   return bp;
 }
 
-export fn dbIntern(bp: usize, p: usize, len: i32): i32 {
-  return stringInternerIntern(changetype<DaeBuilder>(bp).internerPtr, p, len);
+export function dbIntern(bp: usize, p: usize, len: i32): i32 {
+  return stringInternerIntern((bp as DaeBuilder).internerPtr, p, len);
 }
 
-export fn dbStrPtr(bp: usize, id: i32): usize {
-  return stringInternerPtr(changetype<DaeBuilder>(bp).internerPtr, id);
+export function dbStrPtr(bp: usize, id: i32): usize {
+  return stringInternerPtr((bp as DaeBuilder).internerPtr, id);
 }
 
-export fn dbStrLen(bp: usize, id: i32): i32 {
-  return stringInternerLen(changetype<DaeBuilder>(bp).internerPtr, id);
+export function dbStrLen(bp: usize, id: i32): i32 {
+  return stringInternerLen((bp as DaeBuilder).internerPtr, id);
 }
 
-export fn dbAddVar(
+export function dbAddVar(
   bp: usize,
   namePtr: usize,
   nameLen: i32,
@@ -439,7 +438,7 @@ export fn dbAddVar(
   flags: i32,
   startVal: f64
 ): i32 {
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+  let b: DaeBuilder = bp as DaeBuilder;
   if (b.varCount >= b.varCap) {
     let nc: i32 = b.varCap * 2;
     let nv: ptr<DaeVarRec> = stdAlloc(nc * sizeof(DaeVarRec)) as ptr<DaeVarRec>;
@@ -448,7 +447,7 @@ export fn dbAddVar(
     b.varCap = nc;
   }
   let id: i32 = b.varCount;
-  let v: DaeVarRec = changetype<DaeVarRec>((b.varsPtr as usize) + ((id * sizeof(DaeVarRec)) as usize));
+  let v: DaeVarRec = ((b.varsPtr as usize) + ((id * sizeof(DaeVarRec)) as usize)) as DaeVarRec;
   v.nameId = dbIntern(bp, namePtr, nameLen);
   v.varType = varType;
   v.variability = variability;
@@ -466,46 +465,46 @@ export fn dbAddVar(
   return id;
 }
 
-export fn dbSetVarShape(bp: usize, varId: i32, shapePtr: usize): void {
+export function dbSetVarShape(bp: usize, varId: i32, shapePtr: usize): void {
   let vp: usize = dbVarPtr(bp, varId);
-  if (vp != 0) changetype<DaeVarRec>(vp).shapePtr = shapePtr;
+  if (vp != 0) (vp as DaeVarRec).shapePtr = shapePtr;
 }
 
-export fn dbVarShape(bp: usize, varId: i32): usize {
+export function dbVarShape(bp: usize, varId: i32): usize {
   let vp: usize = dbVarPtr(bp, varId);
-  return vp != 0 ? changetype<DaeVarRec>(vp).shapePtr : 0;
+  return (vp as DaeVarRec).shapePtr if vp != 0 else 0;
 }
 
-export fn dbVarPtr(bp: usize, varId: i32): usize {
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+export function dbVarPtr(bp: usize, varId: i32): usize {
+  let b: DaeBuilder = bp as DaeBuilder;
   if (varId < 0 || varId >= b.varCount) return 0;
   return (b.varsPtr as usize) + ((varId * sizeof(DaeVarRec)) as usize);
 }
 
-export fn dbSetVarBind(bp: usize, varId: i32, exprId: i32): void {
+export function dbSetVarBind(bp: usize, varId: i32, exprId: i32): void {
   let vp: usize = dbVarPtr(bp, varId);
-  if (vp != 0) changetype<DaeVarRec>(vp).bindExpr = exprId;
+  if (vp != 0) (vp as DaeVarRec).bindExpr = exprId;
 }
 
-export fn dbSetVarUnit(bp: usize, varId: i32, unitPtr: usize, unitLen: i32): void {
+export function dbSetVarUnit(bp: usize, varId: i32, unitPtr: usize, unitLen: i32): void {
   let vp: usize = dbVarPtr(bp, varId);
   if (vp != 0 && unitPtr != 0 && unitLen > 0) {
-    changetype<DaeVarRec>(vp).unitId = dbIntern(bp, unitPtr, unitLen);
+    (vp as DaeVarRec).unitId = dbIntern(bp, unitPtr, unitLen);
   }
 }
 
-export fn dbFindVar(bp: usize, namePtr: usize, nameLen: i32): i32 {
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+export function dbFindVar(bp: usize, namePtr: usize, nameLen: i32): i32 {
+  let b: DaeBuilder = bp as DaeBuilder;
   let targetId: i32 = dbIntern(bp, namePtr, nameLen);
   for (let i: i32 = 0; i < b.varCount; i += 1) {
-    let v: DaeVarRec = changetype<DaeVarRec>((b.varsPtr as usize) + ((i * sizeof(DaeVarRec)) as usize));
+    let v: DaeVarRec = ((b.varsPtr as usize) + ((i * sizeof(DaeVarRec)) as usize)) as DaeVarRec;
     if (v.removed == 0 && v.nameId == targetId) return i;
   }
   return -1;
 }
 
 function dbAllocExpr(bp: usize): i32 {
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+  let b: DaeBuilder = bp as DaeBuilder;
   if (b.exprCount >= b.exprCap) {
     let nc: i32 = b.exprCap * 2;
     let ne: ptr<DaeExprRec> = stdAlloc(nc * sizeof(DaeExprRec)) as ptr<DaeExprRec>;
@@ -518,93 +517,93 @@ function dbAllocExpr(bp: usize): i32 {
   return id;
 }
 
-export fn dbExprPtr(bp: usize, exprId: i32): usize {
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+export function dbExprPtr(bp: usize, exprId: i32): usize {
+  let b: DaeBuilder = bp as DaeBuilder;
   if (exprId < 0 || exprId >= b.exprCount) return 0;
   return (b.exprsPtr as usize) + ((exprId * sizeof(DaeExprRec)) as usize);
 }
 
-export fn dbExprReal(bp: usize, val: f64): i32 {
+export function dbExprReal(bp: usize, val: f64): i32 {
   let id: i32 = dbAllocExpr(bp);
-  let e: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, id));
+  let e: DaeExprRec = dbExprPtr(bp, id) as DaeExprRec;
   e.kind = DB_EXPR_REAL;
   e.realVal = val;
   return id;
 }
 
-export fn dbExprInt(bp: usize, val: i32): i32 {
+export function dbExprInt(bp: usize, val: i32): i32 {
   let id: i32 = dbAllocExpr(bp);
-  let e: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, id));
+  let e: DaeExprRec = dbExprPtr(bp, id) as DaeExprRec;
   e.kind = DB_EXPR_INT;
   e.data1 = val;
   e.realVal = val as f64;
   return id;
 }
 
-fn exprDagKey(kind: i32, op: i32, a: i32, b: i32): u64 {
-  let hi: u64 = (((kind & 255) as u64) << (24 as u64)) | (((op & 255) as u64) << (16 as u64)) | ((a & 65535) as u64);
-  let lo: u64 = ((a as u64) * (2654435761 as u64)) ^ ((b as u64) & (0xFFFFFFFF as u64));
-  return (hi << (32 as u64)) | (lo & (0xFFFFFFFF as u64));
+function exprDagKey(kind: i32, op: i32, a: i32, b: i32): u64 {
+  let hi: u64 = (((kind & 255) as u64) << (24u64)) | (((op & 255) as u64) << (16u64)) | ((a & 65535) as u64);
+  let lo: u64 = ((a as u64) * (2654435761u64)) ^ ((b as u64) & (0xFFFFFFFF as u64));
+  return (hi << (32u64)) | (lo & (0xFFFFFFFF as u64));
 }
 
-export fn dbExprVar(bp: usize, varId: i32): i32 {
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+export function dbExprVar(bp: usize, varId: i32): i32 {
+  let b: DaeBuilder = bp as DaeBuilder;
   let key: u64 = exprDagKey(DB_EXPR_VAR, 0, varId, 0);
-  let hit: i64 = hashMapU64Get(b.exprDagMap, key, -1 as i64);
+  let hit: i64 = hashMapU64Get(b.exprDagMap, key, -1i64);
   if (hit >= 0) {
-    let eHit: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, hit as i32));
+    let eHit: DaeExprRec = dbExprPtr(bp, hit as i32) as DaeExprRec;
     if (eHit.kind == DB_EXPR_VAR && eHit.data1 == varId) return hit as i32;
   }
   let id: i32 = dbAllocExpr(bp);
-  let e: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, id));
+  let e: DaeExprRec = dbExprPtr(bp, id) as DaeExprRec;
   e.kind = DB_EXPR_VAR;
   e.data1 = varId;
   hashMapU64Set(b.exprDagMap, key, id as i64);
   return id;
 }
 
-export fn dbExprDer(bp: usize, innerExprId: i32): i32 {
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+export function dbExprDer(bp: usize, innerExprId: i32): i32 {
+  let b: DaeBuilder = bp as DaeBuilder;
   let key: u64 = exprDagKey(DB_EXPR_DER, 0, innerExprId, 0);
-  let hit: i64 = hashMapU64Get(b.exprDagMap, key, -1 as i64);
+  let hit: i64 = hashMapU64Get(b.exprDagMap, key, -1i64);
   if (hit >= 0) {
-    let eHit: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, hit as i32));
+    let eHit: DaeExprRec = dbExprPtr(bp, hit as i32) as DaeExprRec;
     if (eHit.kind == DB_EXPR_DER && eHit.left == innerExprId) return hit as i32;
   }
   let id: i32 = dbAllocExpr(bp);
-  let e: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, id));
+  let e: DaeExprRec = dbExprPtr(bp, id) as DaeExprRec;
   e.kind = DB_EXPR_DER;
   e.left = innerExprId;
   hashMapU64Set(b.exprDagMap, key, id as i64);
   return id;
 }
 
-export fn dbExprNeg(bp: usize, innerExprId: i32): i32 {
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+export function dbExprNeg(bp: usize, innerExprId: i32): i32 {
+  let b: DaeBuilder = bp as DaeBuilder;
   let key: u64 = exprDagKey(DB_EXPR_NEG, 0, innerExprId, 0);
-  let hit: i64 = hashMapU64Get(b.exprDagMap, key, -1 as i64);
+  let hit: i64 = hashMapU64Get(b.exprDagMap, key, -1i64);
   if (hit >= 0) {
-    let eHit: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, hit as i32));
+    let eHit: DaeExprRec = dbExprPtr(bp, hit as i32) as DaeExprRec;
     if (eHit.kind == DB_EXPR_NEG && eHit.left == innerExprId) return hit as i32;
   }
   let id: i32 = dbAllocExpr(bp);
-  let e: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, id));
+  let e: DaeExprRec = dbExprPtr(bp, id) as DaeExprRec;
   e.kind = DB_EXPR_NEG;
   e.left = innerExprId;
   hashMapU64Set(b.exprDagMap, key, id as i64);
   return id;
 }
 
-export fn dbExprBin(bp: usize, op: i32, left: i32, right: i32): i32 {
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+export function dbExprBin(bp: usize, op: i32, left: i32, right: i32): i32 {
+  let b: DaeBuilder = bp as DaeBuilder;
   let key: u64 = exprDagKey(DB_EXPR_BIN, op, left, right);
-  let hit: i64 = hashMapU64Get(b.exprDagMap, key, -1 as i64);
+  let hit: i64 = hashMapU64Get(b.exprDagMap, key, -1i64);
   if (hit >= 0) {
-    let eHit: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, hit as i32));
+    let eHit: DaeExprRec = dbExprPtr(bp, hit as i32) as DaeExprRec;
     if (eHit.kind == DB_EXPR_BIN && eHit.op == op && eHit.left == left && eHit.right == right) return hit as i32;
   }
   let id: i32 = dbAllocExpr(bp);
-  let e: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, id));
+  let e: DaeExprRec = dbExprPtr(bp, id) as DaeExprRec;
   e.kind = DB_EXPR_BIN;
   e.op = op;
   e.left = left;
@@ -613,9 +612,9 @@ export fn dbExprBin(bp: usize, op: i32, left: i32, right: i32): i32 {
   return id;
 }
 
-export fn dbExprCall(bp: usize, fnId: i32, arg0: i32, arg1: i32): i32 {
+export function dbExprCall(bp: usize, fnId: i32, arg0: i32, arg1: i32): i32 {
   let id: i32 = dbAllocExpr(bp);
-  let e: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, id));
+  let e: DaeExprRec = dbExprPtr(bp, id) as DaeExprRec;
   e.kind = DB_EXPR_CALL;
   e.data1 = fnId;
   e.left = arg0;
@@ -623,9 +622,9 @@ export fn dbExprCall(bp: usize, fnId: i32, arg0: i32, arg1: i32): i32 {
   return id;
 }
 
-export fn dbExprIf(bp: usize, condId: i32, thenId: i32, elseId: i32): i32 {
+export function dbExprIf(bp: usize, condId: i32, thenId: i32, elseId: i32): i32 {
   let id: i32 = dbAllocExpr(bp);
-  let e: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, id));
+  let e: DaeExprRec = dbExprPtr(bp, id) as DaeExprRec;
   e.kind = DB_EXPR_IF;
   e.data1 = condId;
   e.left = thenId;
@@ -633,12 +632,12 @@ export fn dbExprIf(bp: usize, condId: i32, thenId: i32, elseId: i32): i32 {
   return id;
 }
 
-export fn dbExprTime(bp: usize): i32 {
+export function dbExprTime(bp: usize): i32 {
   return dbExprCall(bp, DB_FN_TIME, -1, -1);
 }
 
-export fn dbAddEq(bp: usize, kind: i32, lhs: i32, rhs: i32, isInitial: i32): i32 {
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+export function dbAddEq(bp: usize, kind: i32, lhs: i32, rhs: i32, isInitial: i32): i32 {
+  let b: DaeBuilder = bp as DaeBuilder;
   if (b.eqCount >= b.eqCap) {
     let nc: i32 = b.eqCap * 2;
     let nq: ptr<DaeEqRec> = stdAlloc(nc * sizeof(DaeEqRec)) as ptr<DaeEqRec>;
@@ -647,7 +646,7 @@ export fn dbAddEq(bp: usize, kind: i32, lhs: i32, rhs: i32, isInitial: i32): i32
     b.eqCap = nc;
   }
   let id: i32 = b.eqCount;
-  let eq: DaeEqRec = changetype<DaeEqRec>((b.eqsPtr as usize) + ((id * sizeof(DaeEqRec)) as usize));
+  let eq: DaeEqRec = ((b.eqsPtr as usize) + ((id * sizeof(DaeEqRec)) as usize)) as DaeEqRec;
   eq.kind = kind;
   eq.lhs = lhs;
   eq.rhs = rhs;
@@ -659,20 +658,20 @@ export fn dbAddEq(bp: usize, kind: i32, lhs: i32, rhs: i32, isInitial: i32): i32
   return id;
 }
 
-export fn dbSetEqMode(bp: usize, eqId: i32, modeId: i32): void {
+export function dbSetEqMode(bp: usize, eqId: i32, modeId: i32): void {
   let ep: usize = dbEqPtr(bp, eqId);
-  if (ep != 0) changetype<DaeEqRec>(ep).modeId = modeId;
+  if (ep != 0) (ep as DaeEqRec).modeId = modeId;
 }
 
-export fn dbEqMode(bp: usize, eqId: i32): i32 {
+export function dbEqMode(bp: usize, eqId: i32): i32 {
   let ep: usize = dbEqPtr(bp, eqId);
-  return ep != 0 ? changetype<DaeEqRec>(ep).modeId : -1;
+  return (ep as DaeEqRec).modeId if ep != 0 else -1;
 }
 
 function cloneExprInto(dstBp: usize, srcBp: usize, srcExprId: i32, varMap: ptr<i32>): i32 {
   let ep: usize = dbExprPtr(srcBp, srcExprId);
   if (ep == 0) return dbExprReal(dstBp, 0.0);
-  let e: DaeExprRec = changetype<DaeExprRec>(ep);
+  let e: DaeExprRec = ep as DaeExprRec;
   if (e.kind == DB_EXPR_REAL) return dbExprReal(dstBp, e.realVal);
   if (e.kind == DB_EXPR_INT) return dbExprInt(dstBp, e.data1);
   if (e.kind == DB_EXPR_VAR) return dbExprVar(dstBp, varMap[e.data1]);
@@ -684,8 +683,8 @@ function cloneExprInto(dstBp: usize, srcBp: usize, srcExprId: i32, varMap: ptr<i
     return dbExprBin(dstBp, e.op, l, r);
   }
   if (e.kind == DB_EXPR_CALL) {
-    let a0: i32 = e.left >= 0 ? cloneExprInto(dstBp, srcBp, e.left, varMap) : -1;
-    let a1: i32 = e.right >= 0 ? cloneExprInto(dstBp, srcBp, e.right, varMap) : -1;
+    let a0: i32 = cloneExprInto(dstBp, srcBp, e.left, varMap) if e.left >= 0 else -1;
+    let a1: i32 = cloneExprInto(dstBp, srcBp, e.right, varMap) if e.right >= 0 else -1;
     return dbExprCall(dstBp, e.data1, a0, a1);
   }
   if (e.kind == DB_EXPR_IF) {
@@ -698,18 +697,18 @@ function cloneExprInto(dstBp: usize, srcBp: usize, srcExprId: i32, varMap: ptr<i
 }
 
 // Composes a cached sub-component DaeBuilder `srcBp` into `dstBp` under `prefix.` (incremental linking).
-export fn dbComposeInto(dstBp: usize, srcBp: usize, prefixPtr: usize, prefixLen: i32): i32 {
-  let src: DaeBuilder = changetype<DaeBuilder>(srcBp);
-  let varMap: ptr<i32> = stdAlloc((src.varCount > 0 ? src.varCount : 1) * 4) as ptr<i32>;
+export function dbComposeInto(dstBp: usize, srcBp: usize, prefixPtr: usize, prefixLen: i32): i32 {
+  let src: DaeBuilder = srcBp as DaeBuilder;
+  let varMap: ptr<i32> = stdAlloc((src.varCount if src.varCount > 0 else 1) * 4) as ptr<i32>;
   let firstVar: i32 = -1;
 
   for (let i: i32 = 0; i < src.varCount; i += 1) {
-    let sv: DaeVarRec = changetype<DaeVarRec>(dbVarPtr(srcBp, i));
+    let sv: DaeVarRec = dbVarPtr(srcBp, i) as DaeVarRec;
     if (sv.removed != 0) {
       varMap[i] = -1;
       continue;
     }
-    let nb: usize = stdBufNew(prefixLen + dbStrLen(srcBp, sv.nameId) + 4);
+    let nb: StdBuf = stdBufNew(prefixLen + dbStrLen(srcBp, sv.nameId) + 4);
     if (prefixLen > 0) {
       stdBufSlice(nb, prefixPtr, prefixLen);
       stdBufByte(nb, 46); // '.'
@@ -732,14 +731,14 @@ export fn dbComposeInto(dstBp: usize, srcBp: usize, prefixPtr: usize, prefixLen:
 
   for (let i: i32 = 0; i < src.varCount; i += 1) {
     if (varMap[i] < 0) continue;
-    let sv: DaeVarRec = changetype<DaeVarRec>(dbVarPtr(srcBp, i));
+    let sv: DaeVarRec = dbVarPtr(srcBp, i) as DaeVarRec;
     if (sv.bindExpr >= 0) {
       dbSetVarBind(dstBp, varMap[i], cloneExprInto(dstBp, srcBp, sv.bindExpr, varMap));
     }
   }
 
   for (let i: i32 = 0; i < src.eqCount; i += 1) {
-    let eq: DaeEqRec = changetype<DaeEqRec>(dbEqPtr(srcBp, i));
+    let eq: DaeEqRec = dbEqPtr(srcBp, i) as DaeEqRec;
     if (eq.kind == DB_EQ_REMOVED) continue;
     let nl: i32 = cloneExprInto(dstBp, srcBp, eq.lhs, varMap);
     let nr: i32 = cloneExprInto(dstBp, srcBp, eq.rhs, varMap);
@@ -749,8 +748,8 @@ export fn dbComposeInto(dstBp: usize, srcBp: usize, prefixPtr: usize, prefixLen:
   return firstVar;
 }
 
-export fn dbEqPtr(bp: usize, eqId: i32): usize {
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+export function dbEqPtr(bp: usize, eqId: i32): usize {
+  let b: DaeBuilder = bp as DaeBuilder;
   if (eqId < 0 || eqId >= b.eqCount) return 0;
   return (b.eqsPtr as usize) + ((eqId * sizeof(DaeEqRec)) as usize);
 }
@@ -771,7 +770,7 @@ function evalConstDbExpr(bp: usize, exprId: i32, okOut: ptr<i32>): f64 {
   okOut[0] = 0;
   let ep: usize = dbExprPtr(bp, exprId);
   if (ep == 0) return 0.0;
-  let e: DaeExprRec = changetype<DaeExprRec>(ep);
+  let e: DaeExprRec = ep as DaeExprRec;
   if (e.kind == DB_EXPR_REAL) {
     okOut[0] = 1;
     return e.realVal;
@@ -783,7 +782,7 @@ function evalConstDbExpr(bp: usize, exprId: i32, okOut: ptr<i32>): f64 {
   if (e.kind == DB_EXPR_VAR) {
     let vp: usize = dbVarPtr(bp, e.data1);
     if (vp == 0) return 0.0;
-    let v: DaeVarRec = changetype<DaeVarRec>(vp);
+    let v: DaeVarRec = vp as DaeVarRec;
     if (v.variability != DAE_VAR_CONST && v.variability != DAE_VAR_PARAM) return 0.0;
     if (v.bindExpr >= 0 && v.bindExpr != exprId) {
       let bv: f64 = evalConstDbExpr(bp, v.bindExpr, okOut);
@@ -801,7 +800,7 @@ function evalConstDbExpr(bp: usize, exprId: i32, okOut: ptr<i32>): f64 {
   if (e.kind == DB_EXPR_IF) {
     let cond: f64 = evalConstDbExpr(bp, e.data1, okOut);
     if (okOut[0] == 0) return 0.0;
-    return cond != 0.0 ? evalConstDbExpr(bp, e.left, okOut) : evalConstDbExpr(bp, e.right, okOut);
+    return evalConstDbExpr(bp, e.left, okOut) if cond != 0.0 else evalConstDbExpr(bp, e.right, okOut);
   }
   if (e.kind == DB_EXPR_BIN) {
     let lv: f64 = evalConstDbExpr(bp, e.left, okOut);
@@ -819,12 +818,12 @@ function evalConstDbExpr(bp: usize, exprId: i32, okOut: ptr<i32>): f64 {
       return lv / rv;
     }
     if (e.op == DB_OP_POW) return powF64(lv, rv);
-    if (e.op == DB_OP_EQ) return lv == rv ? 1.0 : 0.0;
-    if (e.op == DB_OP_NE) return lv != rv ? 1.0 : 0.0;
-    if (e.op == DB_OP_LT) return lv < rv ? 1.0 : 0.0;
-    if (e.op == DB_OP_LE) return lv <= rv ? 1.0 : 0.0;
-    if (e.op == DB_OP_GT) return lv > rv ? 1.0 : 0.0;
-    if (e.op == DB_OP_GE) return lv >= rv ? 1.0 : 0.0;
+    if (e.op == DB_OP_EQ) return 1.0 if lv == rv else 0.0;
+    if (e.op == DB_OP_NE) return 1.0 if lv != rv else 0.0;
+    if (e.op == DB_OP_LT) return 1.0 if lv < rv else 0.0;
+    if (e.op == DB_OP_LE) return 1.0 if lv <= rv else 0.0;
+    if (e.op == DB_OP_GT) return 1.0 if lv > rv else 0.0;
+    if (e.op == DB_OP_GE) return 1.0 if lv >= rv else 0.0;
   }
   if (e.kind == DB_EXPR_CALL) {
     let fnId: i32 = e.data1;
@@ -841,12 +840,12 @@ function evalConstDbExpr(bp: usize, exprId: i32, okOut: ptr<i32>): f64 {
     if (fnId == DB_FN_COSH) return coshF64(av);
     if (fnId == DB_FN_TANH) return tanhF64(av);
     if (fnId == DB_FN_EXP) return expF64(av);
-    if (fnId == DB_FN_LOG) return av > 0.0 ? logF64(av) : 0.0;
-    if (fnId == DB_FN_SQRT) return av >= 0.0 ? sqrtF64(av) : 0.0;
+    if (fnId == DB_FN_LOG) return logF64(av) if av > 0.0 else 0.0;
+    if (fnId == DB_FN_SQRT) return sqrtF64(av) if av >= 0.0 else 0.0;
     if (fnId == DB_FN_ABS) return fabs(av);
     if (fnId == DB_FN_FLOOR) return -ceilF64(-av);
     if (fnId == DB_FN_CEIL) return ceilF64(av);
-    if (fnId == DB_FN_SIGN) return av > 0.0 ? 1.0 : (av < 0.0 ? -1.0 : 0.0);
+    if (fnId == DB_FN_SIGN) return 1.0 if av > 0.0 else (-1.0 if av < 0.0 else 0.0);
     if (e.right >= 0) {
       let bv: f64 = evalConstDbExpr(bp, e.right, okOut);
       if (okOut[0] == 0) return 0.0;
@@ -871,18 +870,18 @@ function evalConstDbExpr(bp: usize, exprId: i32, okOut: ptr<i32>): f64 {
 function isClockExpr(bp: usize, exprId: i32): bool {
   let ep: usize = dbExprPtr(bp, exprId);
   if (ep == 0) return false;
-  let e: DaeExprRec = changetype<DaeExprRec>(ep);
+  let e: DaeExprRec = ep as DaeExprRec;
   if (e.kind == DB_EXPR_CALL) {
     return e.data1 == DB_FN_CLOCK || e.data1 == DB_FN_SUBSAMPLE || e.data1 == DB_FN_SUPERSAMPLE;
   }
   if (e.kind == DB_EXPR_VAR && e.data1 >= 0) {
     let vp: usize = dbVarPtr(bp, e.data1);
     if (vp != 0) {
-      let v: DaeVarRec = changetype<DaeVarRec>(vp);
+      let v: DaeVarRec = vp as DaeVarRec;
       if (v.bindExpr >= 0) {
         let bep: usize = dbExprPtr(bp, v.bindExpr);
         if (bep != 0) {
-          let be: DaeExprRec = changetype<DaeExprRec>(bep);
+          let be: DaeExprRec = bep as DaeExprRec;
           if (be.kind == DB_EXPR_CALL && (be.data1 == DB_FN_CLOCK || be.data1 == DB_FN_SUBSAMPLE || be.data1 == DB_FN_SUPERSAMPLE)) {
             return true;
           }
@@ -892,12 +891,12 @@ function isClockExpr(bp: usize, exprId: i32): bool {
       let nl: i32 = dbStrLen(bp, v.nameId);
       if (nl >= 6 && np != 0) {
         if (
-          load<u8>(np + ((nl - 6) as usize)) == (46 as u8) &&
-          load<u8>(np + ((nl - 5) as usize)) == (99 as u8) &&
-          load<u8>(np + ((nl - 4) as usize)) == (108 as u8) &&
-          load<u8>(np + ((nl - 3) as usize)) == (111 as u8) &&
-          load<u8>(np + ((nl - 2) as usize)) == (99 as u8) &&
-          load<u8>(np + ((nl - 1) as usize)) == (107 as u8)
+          load<u8>(np + ((nl - 6) as usize)) == (46u8) &&
+          load<u8>(np + ((nl - 5) as usize)) == (99u8) &&
+          load<u8>(np + ((nl - 4) as usize)) == (108u8) &&
+          load<u8>(np + ((nl - 3) as usize)) == (111u8) &&
+          load<u8>(np + ((nl - 2) as usize)) == (99u8) &&
+          load<u8>(np + ((nl - 1) as usize)) == (107u8)
         ) {
           return true;
         }
@@ -911,7 +910,7 @@ function markExprVarRefsDepth(bp: usize, exprId: i32, refs: ptr<i32>, nV: i32, d
   if (depth > 64) return;
   let ep: usize = dbExprPtr(bp, exprId);
   if (ep == 0) return;
-  let e: DaeExprRec = changetype<DaeExprRec>(ep);
+  let e: DaeExprRec = ep as DaeExprRec;
   if (e.kind == DB_EXPR_VAR) {
     if (e.data1 >= 0 && e.data1 < nV) refs[e.data1] = 1;
     return;
@@ -935,12 +934,12 @@ function markExprVarRefsDepth(bp: usize, exprId: i32, refs: ptr<i32>, nV: i32, d
 function lowerExprToModel(bp: usize, exprId: i32, mPtr: usize, varMap: ptr<i32>): i32 {
   let ep: usize = dbExprPtr(bp, exprId);
   if (ep == 0) return daeExprConst(mPtr, 0.0);
-  let e: DaeExprRec = changetype<DaeExprRec>(ep);
+  let e: DaeExprRec = ep as DaeExprRec;
   if (e.kind == DB_EXPR_REAL) return daeExprConst(mPtr, e.realVal);
   if (e.kind == DB_EXPR_INT || e.kind == DB_EXPR_BOOL) return daeExprConst(mPtr, e.data1 as f64);
   if (e.kind == DB_EXPR_VAR) return daeExprVar(mPtr, varMap[e.data1]);
   if (e.kind == DB_EXPR_DER) {
-    let inner: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, e.left));
+    let inner: DaeExprRec = dbExprPtr(bp, e.left) as DaeExprRec;
     if (inner.kind == DB_EXPR_VAR) return daeDer(mPtr, varMap[inner.data1]);
     return daeExprConst(mPtr, 0.0);
   }
@@ -964,17 +963,17 @@ function lowerExprToModel(bp: usize, exprId: i32, mPtr: usize, varMap: ptr<i32>)
     if (e.data1 == DB_FN_TIME) return daeExprTime(mPtr);
     if (e.data1 == DB_FN_INITIAL) return daeExprInitial(mPtr);
     if (e.data1 == DB_FN_TERMINAL) return daeExprTerminal(mPtr);
-    let a0: i32 = e.left >= 0 ? lowerExprToModel(bp, e.left, mPtr, varMap) : daeExprConst(mPtr, 0.0);
+    let a0: i32 = lowerExprToModel(bp, e.left, mPtr, varMap) if e.left >= 0 else daeExprConst(mPtr, 0.0);
     if (e.data1 == DB_FN_PRE || e.data1 == DB_FN_PREVIOUS) {
       if (e.left >= 0) {
-        let le: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, e.left));
+        let le: DaeExprRec = dbExprPtr(bp, e.left) as DaeExprRec;
         if (le.kind == DB_EXPR_VAR && varMap[le.data1] >= 0) return daeExprPre(mPtr, varMap[le.data1]);
       }
       return a0;
     }
     if (e.data1 == DB_FN_CHANGE) {
       if (e.left >= 0) {
-        let le: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, e.left));
+        let le: DaeExprRec = dbExprPtr(bp, e.left) as DaeExprRec;
         if (le.kind == DB_EXPR_VAR && varMap[le.data1] >= 0) return daeExprChange(mPtr, varMap[le.data1]);
       }
       return daeExprCmp(mPtr, DAE_CMP_NE, a0, a0);
@@ -987,7 +986,7 @@ function lowerExprToModel(bp: usize, exprId: i32, mPtr: usize, varMap: ptr<i32>)
         daeEq(mPtr, daeExprVar(mPtr, tmpV), daeExprIf(mPtr, clkTick, a0, daeExprPre(mPtr, tmpV)));
         return daeExprVar(mPtr, tmpV);
       }
-      let a1: i32 = e.right >= 0 ? lowerExprToModel(bp, e.right, mPtr, varMap) : daeExprConst(mPtr, 1.0);
+      let a1: i32 = lowerExprToModel(bp, e.right, mPtr, varMap) if e.right >= 0 else daeExprConst(mPtr, 1.0);
       return daeExprSample(mPtr, a0, a1);
     }
     if (e.data1 == DB_FN_CLOCK) {
@@ -995,40 +994,40 @@ function lowerExprToModel(bp: usize, exprId: i32, mPtr: usize, varMap: ptr<i32>)
         let resE: i32 = lowerExprToModel(bp, e.right, mPtr, varMap);
         return daeExprSample(mPtr, daeExprConst(mPtr, 0.0), daeExprDiv(mPtr, a0, resE));
       }
-      let periodE: i32 = e.left >= 0 ? a0 : daeExprConst(mPtr, 0.1);
+      let periodE: i32 = a0 if e.left >= 0 else daeExprConst(mPtr, 0.1);
       return daeExprSample(mPtr, daeExprConst(mPtr, 0.0), periodE);
     }
     if (e.data1 == DB_FN_SUBSAMPLE || e.data1 == DB_FN_SUPERSAMPLE) {
-      let facE: i32 = e.right >= 0 ? lowerExprToModel(bp, e.right, mPtr, varMap) : daeExprConst(mPtr, 2.0);
+      let facE: i32 = lowerExprToModel(bp, e.right, mPtr, varMap) if e.right >= 0 else daeExprConst(mPtr, 2.0);
       let startE: i32 = daeExprConst(mPtr, 0.0);
       let ivE: i32 = daeExprConst(mPtr, 0.1);
       if (e.left >= 0) {
-        let ce: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, e.left));
+        let ce: DaeExprRec = dbExprPtr(bp, e.left) as DaeExprRec;
         if (ce.kind == DB_EXPR_CALL && (ce.data1 == DB_FN_CLOCK || ce.data1 == DB_FN_SAMPLE)) {
           if (ce.right >= 0) {
-            startE = ce.left >= 0 ? lowerExprToModel(bp, ce.left, mPtr, varMap) : startE;
+            startE = lowerExprToModel(bp, ce.left, mPtr, varMap) if ce.left >= 0 else startE;
             ivE = lowerExprToModel(bp, ce.right, mPtr, varMap);
           } else if (ce.left >= 0) {
             ivE = lowerExprToModel(bp, ce.left, mPtr, varMap);
           }
         }
       }
-      let scaledIv: i32 = e.data1 == DB_FN_SUBSAMPLE ? daeExprMul(mPtr, ivE, facE) : daeExprDiv(mPtr, ivE, facE);
+      let scaledIv: i32 = daeExprMul(mPtr, ivE, facE) if e.data1 == DB_FN_SUBSAMPLE else daeExprDiv(mPtr, ivE, facE);
       return daeExprSample(mPtr, startE, scaledIv);
     }
     if (e.data1 == DB_FN_INTERVAL) {
       if (e.left >= 0) {
         let lp: usize = dbExprPtr(bp, e.left);
         if (lp != 0) {
-          let le: DaeExprRec = changetype<DaeExprRec>(lp);
+          let le: DaeExprRec = lp as DaeExprRec;
           if (le.kind == DB_EXPR_CALL && (le.data1 == DB_FN_CLOCK || le.data1 == DB_FN_SAMPLE)) {
             if (le.right >= 0) return lowerExprToModel(bp, le.right, mPtr, varMap);
             if (le.left >= 0) return lowerExprToModel(bp, le.left, mPtr, varMap);
           }
           if (le.kind == DB_EXPR_VAR) {
             let vp: usize = dbVarPtr(bp, le.data1);
-            if (vp != 0 && changetype<DaeVarRec>(vp).bindExpr >= 0) {
-              let be: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, changetype<DaeVarRec>(vp).bindExpr));
+            if (vp != 0 && (vp as DaeVarRec).bindExpr >= 0) {
+              let be: DaeExprRec = (dbExprPtr(bp, (vp as DaeVarRec).bindExpr)) as DaeExprRec;
               if (be.kind == DB_EXPR_CALL && (be.data1 == DB_FN_CLOCK || be.data1 == DB_FN_SAMPLE)) {
                 if (be.right >= 0) return lowerExprToModel(bp, be.right, mPtr, varMap);
                 if (be.left >= 0) return lowerExprToModel(bp, be.left, mPtr, varMap);
@@ -1051,25 +1050,25 @@ function lowerExprToModel(bp: usize, exprId: i32, mPtr: usize, varMap: ptr<i32>)
     if (e.data1 == DB_FN_ACOS) return builtinCustomOp1(mPtr, "acos" as usize, 4, CUSTOM_OP_ACOS, a0);
     if (e.data1 == DB_FN_ATAN) return builtinCustomOp1(mPtr, "atan" as usize, 4, CUSTOM_OP_ATAN, a0);
     if (e.data1 == DB_FN_ATAN2) {
-      let a1: i32 = e.right >= 0 ? lowerExprToModel(bp, e.right, mPtr, varMap) : daeExprConst(mPtr, 1.0);
+      let a1: i32 = lowerExprToModel(bp, e.right, mPtr, varMap) if e.right >= 0 else daeExprConst(mPtr, 1.0);
       return builtinCustomOp2(mPtr, "atan2" as usize, 5, CUSTOM_OP_ATAN2, a0, a1);
     }
     if (e.data1 == DB_FN_FLOOR) return builtinCustomOp1(mPtr, "floor" as usize, 5, CUSTOM_OP_FLOOR, a0);
     if (e.data1 == DB_FN_CEIL) return builtinCustomOp1(mPtr, "ceil" as usize, 4, CUSTOM_OP_CEIL, a0);
     if (e.data1 == DB_FN_MOD) {
-      let a1: i32 = e.right >= 0 ? lowerExprToModel(bp, e.right, mPtr, varMap) : daeExprConst(mPtr, 1.0);
+      let a1: i32 = lowerExprToModel(bp, e.right, mPtr, varMap) if e.right >= 0 else daeExprConst(mPtr, 1.0);
       return builtinCustomOp2(mPtr, "mod" as usize, 3, CUSTOM_OP_MOD, a0, a1);
     }
     if (e.data1 == DB_FN_REM) {
-      let a1: i32 = e.right >= 0 ? lowerExprToModel(bp, e.right, mPtr, varMap) : daeExprConst(mPtr, 1.0);
+      let a1: i32 = lowerExprToModel(bp, e.right, mPtr, varMap) if e.right >= 0 else daeExprConst(mPtr, 1.0);
       return builtinCustomOp2(mPtr, "rem" as usize, 3, CUSTOM_OP_REM, a0, a1);
     }
     if (e.data1 == DB_FN_MIN) {
-      let a1: i32 = e.right >= 0 ? lowerExprToModel(bp, e.right, mPtr, varMap) : a0;
+      let a1: i32 = lowerExprToModel(bp, e.right, mPtr, varMap) if e.right >= 0 else a0;
       return daeExprIf(mPtr, daeExprCmp(mPtr, DAE_CMP_LT, a0, a1), a0, a1);
     }
     if (e.data1 == DB_FN_MAX) {
-      let a1: i32 = e.right >= 0 ? lowerExprToModel(bp, e.right, mPtr, varMap) : a0;
+      let a1: i32 = lowerExprToModel(bp, e.right, mPtr, varMap) if e.right >= 0 else a0;
       return daeExprIf(mPtr, daeExprCmp(mPtr, DAE_CMP_GT, a0, a1), a0, a1);
     }
     if (e.data1 == DB_FN_TAN) {
@@ -1097,10 +1096,10 @@ function lowerExprToModel(bp: usize, exprId: i32, mPtr: usize, varMap: ptr<i32>)
 }
 
 // Bridges DaeBuilder into a DAE_KIND_DYNAMIC DAEModel for BLT/Pantelides/daeSolve.
-export fn daeBuilderToModel(bp: usize): usize {
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+export function daeBuilderToModel(bp: usize): usize {
+  let b: DaeBuilder = bp as DaeBuilder;
   let mPtr: usize = daeDynamicNew();
-  let nV: i32 = b.varCount > 0 ? b.varCount : 1;
+  let nV: i32 = b.varCount if b.varCount > 0 else 1;
   let varMap: ptr<i32> = stdAlloc(nV * 4) as ptr<i32>;
   let hasWhenAssign: ptr<i32> = stdAlloc(nV * 4) as ptr<i32>;
   let hasSimpleEq: ptr<i32> = stdAlloc(nV * 4) as ptr<i32>;
@@ -1108,16 +1107,16 @@ export fn daeBuilderToModel(bp: usize): usize {
   let evalOkBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
 
   for (let i: i32 = 0; i < b.eqCount; i += 1) {
-    let eq: DaeEqRec = changetype<DaeEqRec>(dbEqPtr(bp, i));
+    let eq: DaeEqRec = dbEqPtr(bp, i) as DaeEqRec;
     if (eq.kind == DB_EQ_REMOVED) continue;
     if (eq.lhs >= 0) markExprVarRefsDepth(bp, eq.lhs, hasEqRef, nV, 0);
     if (eq.rhs >= 0) markExprVarRefsDepth(bp, eq.rhs, hasEqRef, nV, 0);
     if (eq.kind == DB_EQ_WHEN) {
       let rp: usize = dbExprPtr(bp, eq.rhs);
       if (rp != 0) {
-        let re: DaeExprRec = changetype<DaeExprRec>(rp);
+        let re: DaeExprRec = rp as DaeExprRec;
         if (re.kind == DB_EXPR_BIN && re.op == DB_OP_EQ && re.left >= 0) {
-          let ve: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, re.left));
+          let ve: DaeExprRec = dbExprPtr(bp, re.left) as DaeExprRec;
           if (ve.kind == DB_EXPR_VAR && ve.data1 >= 0 && ve.data1 < nV) {
             hasWhenAssign[ve.data1] = 1;
           }
@@ -1126,7 +1125,7 @@ export fn daeBuilderToModel(bp: usize): usize {
     } else if (eq.kind == DB_EQ_SIMPLE && eq.isInitial == 0) {
       let lp: usize = dbExprPtr(bp, eq.lhs);
       if (lp != 0) {
-        let le: DaeExprRec = changetype<DaeExprRec>(lp);
+        let le: DaeExprRec = lp as DaeExprRec;
         if (le.kind == DB_EXPR_VAR && le.data1 >= 0 && le.data1 < nV) {
           hasSimpleEq[le.data1] = 1;
         }
@@ -1135,7 +1134,7 @@ export fn daeBuilderToModel(bp: usize): usize {
   }
 
   for (let i: i32 = 0; i < b.varCount; i += 1) {
-    let v: DaeVarRec = changetype<DaeVarRec>(dbVarPtr(bp, i));
+    let v: DaeVarRec = dbVarPtr(bp, i) as DaeVarRec;
     if (v.removed != 0) {
       varMap[i] = -1;
       continue;
@@ -1159,12 +1158,12 @@ export fn daeBuilderToModel(bp: usize): usize {
   }
 
   for (let i: i32 = 0; i < b.eqCount; i += 1) {
-    let eq: DaeEqRec = changetype<DaeEqRec>(dbEqPtr(bp, i));
+    let eq: DaeEqRec = dbEqPtr(bp, i) as DaeEqRec;
     if (eq.kind == DB_EQ_REMOVED) continue;
     if (eq.kind == DB_EQ_ASSERT) {
       let lp: usize = dbExprPtr(bp, eq.lhs);
       if (lp != 0) {
-        let le: DaeExprRec = changetype<DaeExprRec>(lp);
+        let le: DaeExprRec = lp as DaeExprRec;
         if (le.kind == DB_EXPR_CALL && le.data1 == DB_FN_TERMINATE) {
           daeTerminate(mPtr, -1, 0, 0);
           continue;
@@ -1185,9 +1184,9 @@ export fn daeBuilderToModel(bp: usize): usize {
       let cond: i32 = lowerExprToModel(bp, eq.lhs, mPtr, varMap);
       let rp: usize = dbExprPtr(bp, eq.rhs);
       if (rp != 0) {
-        let re: DaeExprRec = changetype<DaeExprRec>(rp);
+        let re: DaeExprRec = rp as DaeExprRec;
         if (re.kind == DB_EXPR_CALL && re.data1 == DB_FN_REINIT && re.left >= 0 && re.right >= 0) {
-          let ve: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, re.left));
+          let ve: DaeExprRec = dbExprPtr(bp, re.left) as DaeExprRec;
           if (ve.kind == DB_EXPR_VAR && varMap[ve.data1] >= 0) {
             daeWhenReinit(mPtr, cond, varMap[ve.data1], lowerExprToModel(bp, re.right, mPtr, varMap));
           }
@@ -1196,7 +1195,7 @@ export fn daeBuilderToModel(bp: usize): usize {
         } else if (re.kind == DB_EXPR_CALL && re.data1 == DB_FN_ASSERT && re.left >= 0) {
           daeWhenAssert(mPtr, cond, lowerExprToModel(bp, re.left, mPtr, varMap), 0, 0);
         } else if (re.kind == DB_EXPR_BIN && re.op == DB_OP_EQ && re.left >= 0 && re.right >= 0) {
-          let ve: DaeExprRec = changetype<DaeExprRec>(dbExprPtr(bp, re.left));
+          let ve: DaeExprRec = dbExprPtr(bp, re.left) as DaeExprRec;
           if (ve.kind == DB_EXPR_VAR && varMap[ve.data1] >= 0) {
             daeWhenAssign(mPtr, cond, varMap[ve.data1], lowerExprToModel(bp, re.right, mPtr, varMap));
           }
@@ -1208,11 +1207,11 @@ export fn daeBuilderToModel(bp: usize): usize {
       let lpC: usize = dbExprPtr(bp, eq.lhs);
       let rpC: usize = dbExprPtr(bp, eq.rhs);
       if (lpC != 0 && rpC != 0) {
-        let leC: DaeExprRec = changetype<DaeExprRec>(lpC);
-        let reC: DaeExprRec = changetype<DaeExprRec>(rpC);
+        let leC: DaeExprRec = lpC as DaeExprRec;
+        let reC: DaeExprRec = rpC as DaeExprRec;
         if (leC.kind == DB_EXPR_VAR && varMap[leC.data1] >= 0 && reC.kind == DB_EXPR_CALL && reC.data1 == DB_FN_SAMPLE && reC.right >= 0 && isClockExpr(bp, reC.right)) {
           let lVarM: i32 = varMap[leC.data1];
-          let uExprM: i32 = reC.left >= 0 ? lowerExprToModel(bp, reC.left, mPtr, varMap) : daeExprConst(mPtr, 0.0);
+          let uExprM: i32 = lowerExprToModel(bp, reC.left, mPtr, varMap) if reC.left >= 0 else daeExprConst(mPtr, 0.0);
           let clkM: i32 = lowerExprToModel(bp, reC.right, mPtr, varMap);
           daeEq(mPtr, daeExprVar(mPtr, lVarM), daeExprIf(mPtr, clkM, uExprM, daeExprPre(mPtr, lVarM)));
           continue;
@@ -1230,7 +1229,7 @@ export fn daeBuilderToModel(bp: usize): usize {
   return mPtr;
 }
 
-fn csvPushF64(buf: usize, val: f64): void {
+function csvPushF64(buf: usize, val: f64): void {
   if (val != val) {
     stdBufStr(buf, "NaN" as ptr<u8>);
     return;
@@ -1329,7 +1328,7 @@ fn csvPushF64(buf: usize, val: f64): void {
   }
 }
 
-export fn daeFormatCsv(bp: usize, mPtr: usize, outStates: ptr<f64>, steps: i32, dt: f64): usize {
+export function daeFormatCsv(bp: usize, mPtr: usize, outStates: ptr<f64>, steps: i32, dt: f64): usize {
   let buf: usize = stdBufNew(4096);
   if (mPtr == 0) return buf;
   if (daeActiveVarCount(mPtr) == 0 && bp != 0) {

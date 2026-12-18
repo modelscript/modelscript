@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Segmented/chunked u32 vector (1024 elements per 4KB chunk) that grows without realloc-copying elements.
 
-import { allocBytes } from "../alloc/allocator";
+import { Allocator, allocBytes } from "../alloc/allocator";
 import { stdAlloc } from "../alloc/arena";
 
 const CHUNK_SHIFT: i32 = 10;
 const CHUNK_SIZE: i32 = 1024;
 const CHUNK_MASK: i32 = 1023;
 
-function cvAlloc(allocPtr: usize, bytes: i32): usize {
-  if (allocPtr != 0) return allocBytes(allocPtr, bytes);
+function cvAlloc(a: Allocator, bytes: i32): usize {
+  if ((a as usize) != 0) return allocBytes(a, bytes);
   return stdAlloc(bytes);
 }
 
@@ -18,19 +18,18 @@ export struct ChunkedVecU32 {
   chunkCount: i32;
   chunkCap: i32;
   chunksPtr: ptr<usize>;
-  allocPtr: usize;
+  allocPtr: Allocator;
 }
 
-export fn chunkedVecU32New(allocPtr: usize, initChunks: i32): usize {
-  let cCap: i32 = initChunks > 8 ? initChunks : 8;
-  let vp: usize = cvAlloc(allocPtr, sizeof(ChunkedVecU32));
-  let v: ChunkedVecU32 = changetype<ChunkedVecU32>(vp);
+export function chunkedVecU32New(a: Allocator, initChunks: i32): ChunkedVecU32 {
+  let cCap: i32 = initChunks if initChunks > 8 else 8;
+  let v: ChunkedVecU32 = cvAlloc(a, sizeof(ChunkedVecU32)) as ChunkedVecU32;
   v.len = 0;
   v.chunkCount = 0;
   v.chunkCap = cCap;
-  v.allocPtr = allocPtr;
-  v.chunksPtr = cvAlloc(allocPtr, cCap * 8) as ptr<usize>;
-  return vp;
+  v.allocPtr = a;
+  v.chunksPtr = cvAlloc(a, cCap * 8) as ptr<usize>;
+  return v;
 }
 
 function chunkedVecU32EnsureChunk(v: ChunkedVecU32, cIdx: i32): void {
@@ -39,7 +38,7 @@ function chunkedVecU32EnsureChunk(v: ChunkedVecU32, cIdx: i32): void {
     let newCap: i32 = v.chunkCap * 2;
     while (newCap <= cIdx) newCap *= 2;
     let newDir: ptr<usize> = cvAlloc(v.allocPtr, newCap * 8) as ptr<usize>;
-    for (let i: i32 = 0; i < v.chunkCount; i += 1) {
+    for (i in 0..v.chunkCount) {
       newDir[i] = v.chunksPtr[i];
     }
     v.chunksPtr = newDir;
@@ -51,8 +50,7 @@ function chunkedVecU32EnsureChunk(v: ChunkedVecU32, cIdx: i32): void {
   }
 }
 
-export fn chunkedVecU32Push(vp: usize, val: u32): i32 {
-  let v: ChunkedVecU32 = changetype<ChunkedVecU32>(vp);
+export function chunkedVecU32Push(v: ChunkedVecU32, val: u32): i32 {
   let idx: i32 = v.len;
   let cIdx: i32 = idx >> CHUNK_SHIFT;
   let off: i32 = idx & CHUNK_MASK;
@@ -63,31 +61,27 @@ export fn chunkedVecU32Push(vp: usize, val: u32): i32 {
   return idx;
 }
 
-export fn chunkedVecU32Get(vp: usize, idx: i32): u32 {
-  if (vp == 0 || idx < 0) return 0 as u32;
-  let v: ChunkedVecU32 = changetype<ChunkedVecU32>(vp);
-  if (idx >= v.len) return 0 as u32;
+export function chunkedVecU32Get(v: ChunkedVecU32, idx: i32): u32 {
+  if ((v as usize) == 0 || idx < 0 || idx >= v.len) return 0u32;
   let cIdx: i32 = idx >> CHUNK_SHIFT;
   let off: i32 = idx & CHUNK_MASK;
   let chunk: ptr<u32> = v.chunksPtr[cIdx] as ptr<u32>;
   return chunk[off];
 }
 
-export fn chunkedVecU32Set(vp: usize, idx: i32, val: u32): void {
-  if (vp == 0 || idx < 0) return;
-  let v: ChunkedVecU32 = changetype<ChunkedVecU32>(vp);
-  if (idx >= v.len) return;
+export function chunkedVecU32Set(v: ChunkedVecU32, idx: i32, val: u32): void {
+  if ((v as usize) == 0 || idx < 0 || idx >= v.len) return;
   let cIdx: i32 = idx >> CHUNK_SHIFT;
   let off: i32 = idx & CHUNK_MASK;
   let chunk: ptr<u32> = v.chunksPtr[cIdx] as ptr<u32>;
   chunk[off] = val;
 }
 
-export fn chunkedVecU32Len(vp: usize): i32 {
-  return vp != 0 ? changetype<ChunkedVecU32>(vp).len : 0;
+export function chunkedVecU32Len(v: ChunkedVecU32): i32 {
+  return v.len if (v as usize) != 0 else 0;
 }
 
-export fn chunkedVecU32Clear(vp: usize): void {
-  if (vp == 0) return;
-  changetype<ChunkedVecU32>(vp).len = 0;
+export function chunkedVecU32Clear(v: ChunkedVecU32): void {
+  if ((v as usize) == 0) return;
+  v.len = 0;
 }

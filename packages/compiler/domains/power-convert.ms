@@ -13,8 +13,8 @@ function fmtF64_4(buf: usize, val: f64): void {
     v = -v;
   }
   let scaled: i64 = ((v * 10000.0) + 0.5) as i64;
-  let whole: i32 = (scaled / (10000 as i64)) as i32;
-  let frac: i32 = (scaled % (10000 as i64)) as i32;
+  let whole: i32 = (scaled / (10000i64)) as i32;
+  let frac: i32 = (scaled % (10000i64)) as i32;
   stdBufI32(buf, whole);
   stdBufByte(buf, 46);
   if (frac < 1000) stdBufByte(buf, 48);
@@ -27,7 +27,7 @@ function emitNl(buf: usize): void { stdBufByte(buf, 10); }
 function emitQt(buf: usize): void { stdBufByte(buf, 34); }
 
 // Lower PsseRawCase -> idiomatic ModelScript (.ms) with table Bus/Branch
-export fn psseRawToModelScript(buf: usize, raw: ptr<PsseRawCase>): void {
+export function psseRawToModelScript(buf: usize, raw: ptr<PsseRawCase>): void {
   stdBufStr(buf, "meta Case { base_mva: f64 = " as ptr<u8>);
   fmtF64_4(buf, raw.sbase);
   stdBufStr(buf, "; }" as ptr<u8>); emitNl(buf); emitNl(buf);
@@ -71,7 +71,7 @@ export fn psseRawToModelScript(buf: usize, raw: ptr<PsseRawCase>): void {
 }
 
 // Convert PsseRawCase -> PSCAD .pscx EMT XML (60 Hz base)
-export fn psseRawToPscadPscx(buf: usize, raw: ptr<PsseRawCase>): void {
+export function psseRawToPscadPscx(buf: usize, raw: ptr<PsseRawCase>): void {
   stdBufStr(buf, "<project name=" as ptr<u8>); emitQt(buf); stdBufStr(buf, "psse_to_pscad" as ptr<u8>); emitQt(buf); stdBufByte(buf, 62); emitNl(buf);
   stdBufStr(buf, "  <schematic>" as ptr<u8>); emitNl(buf);
   let zBase: f64 = 529.0; // 230^2 / 100 MVA
@@ -100,8 +100,8 @@ export fn psseRawToPscadPscx(buf: usize, raw: ptr<PsseRawCase>): void {
     stdBufStr(buf, "    <User name=" as ptr<u8>); emitQt(buf); stdBufStr(buf, "rl" as ptr<u8>); emitQt(buf);
     stdBufStr(buf, " from=" as ptr<u8>); emitQt(buf); stdBufI32(buf, raw.brFrom[k]); emitQt(buf);
     stdBufStr(buf, " to=" as ptr<u8>); emitQt(buf); stdBufI32(buf, raw.brTo[k]); emitQt(buf);
-    stdBufStr(buf, " R=" as ptr<u8>); emitQt(buf); fmtF64_4(buf, rOhm > 1.0e-4 ? rOhm : 0.01); emitQt(buf);
-    stdBufStr(buf, " L=" as ptr<u8>); emitQt(buf); fmtF64_4(buf, lHenry > 1.0e-6 ? lHenry : 0.001); emitQt(buf);
+    stdBufStr(buf, " R=" as ptr<u8>); emitQt(buf); fmtF64_4(buf, rOhm if rOhm > 1.0e-4 else 0.01); emitQt(buf);
+    stdBufStr(buf, " L=" as ptr<u8>); emitQt(buf); fmtF64_4(buf, lHenry if lHenry > 1.0e-6 else 0.001); emitQt(buf);
     stdBufStr(buf, "/>" as ptr<u8>); emitNl(buf);
   }
   stdBufStr(buf, "  </schematic>" as ptr<u8>); emitNl(buf);
@@ -109,7 +109,7 @@ export fn psseRawToPscadPscx(buf: usize, raw: ptr<PsseRawCase>): void {
 }
 
 // Convert PsseRawCase -> Modelica (.mo) equation model
-export fn psseRawToModelica(buf: usize, raw: ptr<PsseRawCase>): void {
+export function psseRawToModelica(buf: usize, raw: ptr<PsseRawCase>): void {
   stdBufStr(buf, "model ImportedPowerGrid" as ptr<u8>); emitNl(buf);
   stdBufStr(buf, "  parameter Real Sbase = " as ptr<u8>);
   fmtF64_4(buf, raw.sbase);

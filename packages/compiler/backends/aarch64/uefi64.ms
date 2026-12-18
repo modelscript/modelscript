@@ -27,7 +27,7 @@ import {
   prepareA64ProgramMode,
 } from "./codegen";
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) return 1;
@@ -85,7 +85,7 @@ export fn main(): i32 {
   aU32(textBuf, 0xD65F03C0); // ret
 
   let stPtr: usize = createAArch64State(progPtr, textBuf);
-  let st: AState = changetype<AState>(stPtr);
+  let st: AState = stPtr as AState;
   st.bumpFixups = addAFixup(st.bumpFixups, bumpAdrPatch, 0);
 
   let mainIdx: i32 = emitAArch64Functions(progPtr, st);
@@ -99,12 +99,12 @@ export fn main(): i32 {
   aPatchAdr21(textBuf, heapAdrPatch, heapOff);
   let bf: usize = st.bumpFixups;
   while (bf != 0) {
-    let fx: AFixup = changetype<AFixup>(bf);
+    let fx: AFixup = bf as AFixup;
     aPatchAdr21(textBuf, fx.patchOffset, bumpOff);
     bf = fx.next;
   }
 
   let pe: usize = emitUefiPe32Plus(textBuf, 0xAA64);
-  host_write_file(outPath, outLen, changetype<Buf>(pe).data as usize, aLen(pe));
+  host_write_file(outPath, outLen, (pe as Buf).data as usize, aLen(pe));
   return 0;
 }

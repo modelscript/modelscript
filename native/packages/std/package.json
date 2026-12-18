@@ -1,0 +1,28 @@
+{
+  "name": "@modelscript/std",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ModelScript native standard library: short C-style namespaces (core, mem, str, coll, io, fs, fmt, sys, sym, net, sync, test), full-word types and functions.",
+  "license": "AGPL-3.0-or-later",
+  "exports": {
+    "./core": "./src/core/index.ms",
+    "./mem": "./src/mem/index.ms",
+    "./text": "./src/text/index.ms",
+    "./coll": "./src/coll/index.ms",
+    "./io": "./src/io/index.ms",
+    "./fs": "./src/fs/index.ms",
+    "./fmt": "./src/fmt/index.ms",
+    "./net": "./src/net/index.ms",
+    "./sync": "./src/sync/index.ms",
+    "./sys": "./src/sys/index.ms",
+    "./sym": "./src/sym/index.ms",
+    "./sys/pal": {
+      "wasip2": "./src/sys/pal/wasip2/index.ms",
+      "posix": "./src/sys/pal/posix/index.ms",
+      "wasip1": "./src/sys/pal/wasi.ms",
+      "wasm": "./src/sys/pal/wasi.ms",
+      "default": "./src/sys/pal/wasi.ms"
+    },
+    "./*": "./src/*.ms"
+  }
+}

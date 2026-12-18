@@ -12,12 +12,12 @@ import {
   PAGE_SIZE,
   alignUpPage,
   memZero,
-} from "../std/sys/core/types";
+} from "../std/platform/sys/core/types";
 import {
   ArchHal,
   HalCallArgs,
   halConsoleWrite,
-} from "../std/sys/arch/hal";
+} from "../std/platform/sys/arch/hal";
 import {
   CAP_ALL,
   CAP_DERIVE,
@@ -25,27 +25,27 @@ import {
   CAP_RECV,
   CAP_REVOKE,
   CAP_SEND,
-} from "../std/sys/cap/rights";
+} from "../std/platform/sys/cap/rights";
 import {
   CAP_OBJ_ENDPOINT,
   capObjAlloc,
-} from "../std/sys/cap/objects";
+} from "../std/platform/sys/cap/objects";
 import {
   CapSlot,
   cspaceDerive,
   cspaceLookup,
   cspaceRevoke,
   cspaceMint,
-} from "../std/sys/cap/cspace";
+} from "../std/platform/sys/cap/cspace";
 import {
   Endpoint,
   ipcEndpointInit,
-} from "../std/sys/micro/ipc";
+} from "../std/platform/sys/micro/ipc";
 import {
   microSchedCurrentTid,
   microSchedTick,
   microThreadSpawn,
-} from "../std/sys/micro/sched";
+} from "../std/platform/sys/micro/sched";
 import {
   IORING_OP_NOP,
   IoCqe,
@@ -55,7 +55,7 @@ import {
   ioRingProcessBatch,
   ioRingPushSqe,
   ioRingRequiredBytes,
-} from "../std/sys/io/io_uring";
+} from "../std/platform/sys/io/io_uring";
 import {
   MEM_KIND_RAM,
   kernelConfigAddRegion,
@@ -63,33 +63,33 @@ import {
   kernelConfigDefaultBufferAt,
   kernelConfigRequiredBytes,
   validateKernelConfig,
-} from "../std/sys/config/config";
+} from "../std/platform/sys/config/config";
 import {
   MicroKernel,
   kernelBootFromConfig,
   kernelBootRequiredBytes,
   kernelGetLastBooted,
-} from "../std/sys/config/boot";
+} from "../std/platform/sys/config/boot";
 
 let gSmokeRootSeq: usize = 0x200000 as usize;
 let gSmokeIrqDepth: i32 = 0;
 
 function smokeNullCreateRoot(argsPtr: usize): i32 {
-  let pkt: HalCallArgs = changetype<HalCallArgs>(argsPtr);
+  let pkt: HalCallArgs = (argsPtr as HalCallArgs);
   gSmokeRootSeq = gSmokeRootSeq + PAGE_SIZE;
   pkt.ret = gSmokeRootSeq as i64;
   return KERR_OK;
 }
 
 function smokeNullOk(argsPtr: usize): i32 {
-  let pkt: HalCallArgs = changetype<HalCallArgs>(argsPtr);
-  pkt.ret = 0 as i64;
+  let pkt: HalCallArgs = (argsPtr as HalCallArgs);
+  pkt.ret = 0i64;
   return KERR_OK;
 }
 
 function smokeNullIrqSave(argsPtr: usize): i32 {
-  let pkt: HalCallArgs = changetype<HalCallArgs>(argsPtr);
-  let prev: i64 = gSmokeIrqDepth == 0 ? (1 as i64) : (0 as i64);
+  let pkt: HalCallArgs = (argsPtr as HalCallArgs);
+  let prev: i64 = (1i64) if gSmokeIrqDepth == 0 else (0i64);
   gSmokeIrqDepth = gSmokeIrqDepth + 1;
   pkt.ret = prev;
   return KERR_OK;
@@ -100,8 +100,8 @@ function smokeNullIrqRestore(argsPtr: usize): i32 {
   return KERR_OK;
 }
 
-export fn smokeMicrokernelWithHal(halPtr: usize, ramBase: usize, ramSize: usize): i32 {
-  if (halPtr == 0 || ramBase == 0 || ramSize < (65536 as usize)) return 10;
+export function smokeMicrokernelWithHal(halPtr: usize, ramBase: usize, ramSize: usize): i32 {
+  if (halPtr == 0 || ramBase == 0 || ramSize < (65536usize)) return 10;
 
   let cfgBytes: i32 = kernelConfigRequiredBytes(4, 2);
   let cfgMem: usize = stdAlloc(cfgBytes);
@@ -112,7 +112,7 @@ export fn smokeMicrokernelWithHal(halPtr: usize, ramBase: usize, ramSize: usize)
   if (kernelConfigAddRegion(cfgPtr, ramBase, ramSize, MEM_KIND_RAM, MM_READ | MM_WRITE) < 0) {
     return 13;
   }
-  if (kernelConfigAddService(cfgPtr, "smoke" as usize, 5, 16, 0, 0 as usize, 0 as usize) < 0) {
+  if (kernelConfigAddService(cfgPtr, "smoke" as usize, 5, 16, 0, 0usize, 0usize) < 0) {
     return 14;
   }
   if (validateKernelConfig(cfgPtr) != KERR_OK) return 15;
@@ -127,16 +127,16 @@ export fn smokeMicrokernelWithHal(halPtr: usize, ramBase: usize, ramSize: usize)
 
   let mkPtr: usize = kernelGetLastBooted();
   if (mkPtr == 0) return 19;
-  let mk: MicroKernel = changetype<MicroKernel>(mkPtr);
+  let mk: MicroKernel = (mkPtr as MicroKernel);
   if (mk.serviceCount != 1) return 20;
 
   // CSpace mint + derive + lookup + revoke smoke check
   let epPtr: usize = stdAlloc(sizeof(Endpoint));
   ipcEndpointInit(epPtr);
-  let epObjId: i32 = capObjAlloc(mk.objTablePtr, CAP_OBJ_ENDPOINT, epPtr, 0 as i64, 0 as i64);
+  let epObjId: i32 = capObjAlloc(mk.objTablePtr, CAP_OBJ_ENDPOINT, epPtr, 0i64, 0i64);
   if (epObjId < 0) return 21;
 
-  let rootCap: i32 = cspaceMint(mk.kernelCSpacePtr, CAP_OBJ_ENDPOINT, epObjId, CAP_ALL, 42 as i64);
+  let rootCap: i32 = cspaceMint(mk.kernelCSpacePtr, CAP_OBJ_ENDPOINT, epObjId, CAP_ALL, 42i64);
   if (rootCap < 0) return 22;
 
   let childCap: i32 = cspaceDerive(
@@ -144,7 +144,7 @@ export fn smokeMicrokernelWithHal(halPtr: usize, ramBase: usize, ramSize: usize)
     rootCap,
     mk.kernelCSpacePtr,
     CAP_SEND | CAP_READ,
-    0 as i64
+    0i64
   );
   if (childCap < 0) return 23;
 
@@ -157,7 +157,7 @@ export fn smokeMicrokernelWithHal(halPtr: usize, ramBase: usize, ramSize: usize)
   if (cspaceLookup(mk.kernelCSpacePtr, childCap, CAP_SEND, slotOut) != KERR_REVOKED) return 27;
 
   // MicroSched spawn + tick smoke check
-  let tid: i32 = microThreadSpawn(mk.schedPtr, 0, 20, 0 as usize, mk.kernelCSpacePtr);
+  let tid: i32 = microThreadSpawn(mk.schedPtr, 0, 20, 0usize, mk.kernelCSpacePtr);
   if (tid < 0) return 28;
   let picked: i32 = microSchedTick(mk.schedPtr, 0);
   if (picked != tid) return 29;
@@ -170,29 +170,29 @@ export fn smokeMicrokernelWithHal(halPtr: usize, ramBase: usize, ramSize: usize)
 
   let sqePtr: usize = stdAlloc(sizeof(IoSqe));
   memZero(sqePtr, sizeof(IoSqe));
-  let sqe: IoSqe = changetype<IoSqe>(sqePtr);
+  let sqe: IoSqe = (sqePtr as IoSqe);
   sqe.opcode = IORING_OP_NOP;
   sqe.userData = 0x1234 as i64;
   if (ioRingPushSqe(ringPtr, sqePtr) != KERR_OK) return 32;
 
-  let done: i32 = ioRingProcessBatch(ringPtr, 0 as usize, 0 as usize, 1000 as i64);
+  let done: i32 = ioRingProcessBatch(ringPtr, 0usize, 0usize, 1000i64);
   if (done != 1) return 33;
 
   let cqePtr: usize = stdAlloc(sizeof(IoCqe));
   if (!ioRingPopCqe(ringPtr, cqePtr)) return 34;
-  let cqe: IoCqe = changetype<IoCqe>(cqePtr);
+  let cqe: IoCqe = (cqePtr as IoCqe);
   if (cqe.userData != (0x1234 as i64) || cqe.res != (KERR_OK as i64)) return 35;
 
   halConsoleWrite(halPtr, "MICROKERNEL-ARCH-SMOKE OK\n" as usize, 26);
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(64);
 
   let halPtr: usize = stdAlloc(sizeof(ArchHal));
   memZero(halPtr, sizeof(ArchHal));
-  let hal: ArchHal = changetype<ArchHal>(halPtr);
+  let hal: ArchHal = (halPtr as ArchHal);
   hal.archId = 4;
   hal.pageSize = 4096;
   hal.addrBits = 32;
@@ -213,5 +213,5 @@ export fn main(): i32 {
 
   let rawRam: usize = stdAlloc(131072 + 4096);
   let ramBase: usize = alignUpPage(rawRam);
-  return smokeMicrokernelWithHal(halPtr, ramBase, 131072 as usize);
+  return smokeMicrokernelWithHal(halPtr, ramBase, 131072usize);
 }

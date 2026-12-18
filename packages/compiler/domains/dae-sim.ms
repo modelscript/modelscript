@@ -2,7 +2,7 @@
 // Standalone Pure-.ms DAE Simulator (RC & Coupled RC Ladder) built on domains/dae-sim-core.ms.
 import { alloc, arenaInit } from "../stage0/arena";
 import { topoAddEdge, topoNew, topoTarjanScc } from "../std/graph/topology";
-import { dualAdd, dualDiv, dualMul, dualNew, dualSub, dualVal, dualDer } from "../std/math/ad-jacobian";
+import { dualAdd, dualDiv, dualMul, dualNew, dualSub, dualVal, dualDer } from "../std/math/ad/jacobian";
 import { newtonStepDense } from "../std/math/newton";
 import {
   coreAlgEvalDual,
@@ -12,15 +12,15 @@ import {
   daeFabs,
 } from "./dae-sim-core";
 
-export fn daeAlloc(bytes: i32): usize {
+export function daeAlloc(bytes: i32): usize {
   return coreDaeAlloc(bytes);
 }
 
-export fn algEvalDual(aPtr: usize, exprId: i32, xDualPtr: ptr<i64>): usize {
+export function algEvalDual(aPtr: usize, exprId: i32, xDualPtr: ptr<i64>): usize {
   return coreAlgEvalDual(aPtr, exprId, xDualPtr);
 }
 
-export fn simulateSymbolicDae(
+export function simulateSymbolicDae(
   aPtr: usize,
   nVars: i32,
   resEqsPtr: ptr<i32>,
@@ -33,7 +33,7 @@ export fn simulateSymbolicDae(
   return coreSimulateSymbolicDae(aPtr, nVars, resEqsPtr, totalEnvVars, initEnvPtr, prevVarIds, steps, outStates);
 }
 
-export fn simulateCoupledRc2(
+export function simulateCoupledRc2(
   vs: f64,
   r1: f64,
   c1: f64,
@@ -48,7 +48,7 @@ export fn simulateCoupledRc2(
 
 // Simulate RC step response: C * dv/dt + (v - vs) / R = 0, v(0) = 0.
 // Uses Tarjan SCC BLT check + Backward Euler + Forward-Mode Dual Jacobian + Newton step.
-export fn simulateRcVoltage(vs: f64, r: f64, c: f64, tEnd: f64, steps: i32): f64 {
+export function simulateRcVoltage(vs: f64, r: f64, c: f64, tEnd: f64, steps: i32): f64 {
   arenaInit(32);
 
   // BLT structural ordering verification on 2-node incidence graph (i -> v, v causalized)
@@ -91,7 +91,7 @@ export fn simulateRcVoltage(vs: f64, r: f64, c: f64, tEnd: f64, steps: i32): f64
   return v;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let v: f64 = simulateRcVoltage(5.0, 1000.0, 0.001, 1.0, 200);
   let coupled: ptr<f64> = alloc(16) as ptr<f64>;
   let scc: i32 = simulateCoupledRc2(5.0, 1000.0, 0.001, 1000.0, 0.001, 1.0, 100, coupled);

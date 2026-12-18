@@ -10,7 +10,13 @@ const selfPath = fileURLToPath(import.meta.url);
 
 const EAGAIN_PAUSE = new Int32Array(new SharedArrayBuffer(4));
 
-function createEnvImports(getMem, cliArgs, getThreadId, onSpawnThread) {
+function createEnvImports(getMem, cliArgs, getThreadId, onSpawnThread, opts = {}) {
+  const baseDir = opts.baseDir || null;
+  const resolveHostPath = (p) => (baseDir ? path.resolve(baseDir, p) : p);
+  const onExit = opts.onExit || ((code) => process.exit(code | 0));
+  const onStdout = opts.onStdout || null;
+  const onStderr = opts.onStderr || null;
+
   function readUtf8(ptr, len) {
     const mem = getMem();
     const bytes = new Uint8Array(mem.buffer, ptr >>> 0, len >>> 0);
@@ -22,6 +28,14 @@ function createEnvImports(getMem, cliArgs, getThreadId, onSpawnThread) {
     if (total <= 0) return;
     const mem = getMem();
     const chunk = Buffer.from(new Uint8Array(mem.buffer, ptr >>> 0, total >>> 0));
+    if (fd === 1 && onStdout) {
+      onStdout(chunk);
+      return;
+    }
+    if (fd === 2 && onStderr) {
+      onStderr(chunk);
+      return;
+    }
     let written = 0;
     while (written < chunk.length) {
       try {
@@ -56,7 +70,7 @@ function createEnvImports(getMem, cliArgs, getThreadId, onSpawnThread) {
     },
     host_read_file(pathPtr, pathLen, outPtr, maxLen) {
       try {
-        const filePath = readUtf8(pathPtr, pathLen);
+        const filePath = resolveHostPath(readUtf8(pathPtr, pathLen));
         const data = fs.readFileSync(filePath);
         if (data.length > maxLen >>> 0) return -2;
         return writeBytes(outPtr, data, maxLen);
@@ -67,7 +81,7 @@ function createEnvImports(getMem, cliArgs, getThreadId, onSpawnThread) {
     host_write_file(pathPtr, pathLen, dataPtr, dataLen) {
       try {
         const mem = getMem();
-        const filePath = readUtf8(pathPtr, pathLen);
+        const filePath = resolveHostPath(readUtf8(pathPtr, pathLen));
         const bytes = new Uint8Array(mem.buffer, dataPtr >>> 0, dataLen >>> 0);
         fs.mkdirSync(path.dirname(filePath), { recursive: true });
         fs.writeFileSync(filePath, Buffer.from(bytes));
@@ -78,7 +92,7 @@ function createEnvImports(getMem, cliArgs, getThreadId, onSpawnThread) {
     },
     host_list_dir(pathPtr, pathLen, outPtr, maxLen) {
       try {
-        const dirPath = readUtf8(pathPtr, pathLen);
+        const dirPath = resolveHostPath(readUtf8(pathPtr, pathLen));
         const st = fs.statSync(dirPath);
         if (!st.isDirectory()) return -1;
         const entries = fs.readdirSync(dirPath, { withFileTypes: true });
@@ -110,7 +124,7 @@ function createEnvImports(getMem, cliArgs, getThreadId, onSpawnThread) {
       return writeBytes(outPtr, buf, maxLen);
     },
     host_exit(code) {
-      process.exit(code | 0);
+      onExit(code | 0);
     },
     host_thread_id() {
       return getThreadId() | 0;
@@ -140,8 +154,10 @@ function createEnvImports(getMem, cliArgs, getThreadId, onSpawnThread) {
     dom_on() {},
     // AssemblyScript --runtime stub abort handler (ignored in stage2+)
     abort(msgPtr, filePtr, line, col) {
-      console.error(`WASM abort at line ${line}:${col}`);
-      process.exit(1);
+      const msg = `WASM abort at line ${line}:${col}\n`;
+      if (onStderr) onStderr(Buffer.from(msg, "utf8"));
+      else process.stderr.write(msg);
+      onExit(1);
     },
   };
 }
@@ -159,7 +175,7 @@ function findExportedTable(exports) {
   return null;
 }
 
-function createThreadSpawner({ wasmBytesArr, getMem, getInstance, cliArgs, tidCounterSab }) {
+function createThreadSpawner({ getWasmBytesArr, getMem, getInstance, cliArgs, tidCounterSab }) {
   const tidView = new Int32Array(tidCounterSab);
   const workerPromises = [];
 
@@ -175,6 +191,7 @@ function createThreadSpawner({ wasmBytesArr, getMem, getInstance, cliArgs, tidCo
       return -1;
     }
     const tid = Atomics.add(tidView, 0, 1);
+    const wasmBytesArr = getWasmBytesArr();
     const p = new Promise((resolve, reject) => {
       const w = new Worker(selfPath, {
         argv: ["--worker-entry"],
@@ -210,7 +227,7 @@ async function runWorkerEntry() {
   let instance = null;
 
   const { spawnThread, workerPromises } = createThreadSpawner({
-    wasmBytesArr: wasmBytes,
+    getWasmBytesArr: () => wasmBytes,
     getMem: () => wasmMemory,
     getInstance: () => instance,
     cliArgs: cliArgs || [],
@@ -304,6 +321,110 @@ function parseEnvMemoryImportLimits(bytes) {
   return { initial: 32, maximum: 1024, hasMax: true, shared: true };
 }
 
+export class WasmExitError extends Error {
+  constructor(code) {
+    super(`WASM exited with code ${code}`);
+    this.code = code | 0;
+  }
+}
+
+export class NeedsSubprocessError extends Error {
+  constructor(reason) {
+    super(reason);
+  }
+}
+
+const moduleCache = new Map();
+
+function getCachedWasmModule(resolvedPath) {
+  const st = fs.statSync(resolvedPath);
+  const cached = moduleCache.get(resolvedPath);
+  if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+    return { ...cached, cacheHit: true };
+  }
+  const wasmBytes = fs.readFileSync(resolvedPath);
+  const mod = new WebAssembly.Module(wasmBytes);
+  const modImports = WebAssembly.Module.imports(mod);
+  const importsMemory = modImports.some((im) => im.module === "env" && im.name === "memory" && im.kind === "memory");
+  const memLimits = importsMemory ? parseEnvMemoryImportLimits(wasmBytes) : null;
+  const entry = {
+    mtimeMs: st.mtimeMs,
+    size: st.size,
+    mod,
+    importsMemory,
+    memLimits,
+  };
+  moduleCache.set(resolvedPath, entry);
+  return { ...entry, cacheHit: false };
+}
+
+export function runWasmSync(wasmPath, cliArgs = [], options = {}) {
+  const baseDir = options.cwd || process.cwd();
+  const resolvedPath = path.resolve(baseDir, wasmPath);
+  const { mod, importsMemory, memLimits } = getCachedWasmModule(resolvedPath);
+
+  let wasmMemory = null;
+  const stdoutChunks = options.captureStdout ? [] : null;
+  const stderrChunks = options.captureStderr ? [] : null;
+
+  const env = createEnvImports(
+    () => wasmMemory,
+    cliArgs,
+    () => 0,
+    () => {
+      throw new NeedsSubprocessError("host_thread_spawn");
+    },
+    {
+      baseDir,
+      onExit: (code) => {
+        throw new WasmExitError(code);
+      },
+      onStdout: stdoutChunks ? (chunk) => stdoutChunks.push(chunk) : null,
+      onStderr: stderrChunks ? (chunk) => stderrChunks.push(chunk) : null,
+    },
+  );
+
+  if (importsMemory) {
+    const lim = memLimits;
+    const memOpts = {
+      initial: lim.initial,
+      shared: lim.shared,
+    };
+    if (lim.hasMax) memOpts.maximum = lim.maximum;
+    else if (lim.shared) memOpts.maximum = Math.max(lim.initial, 1024);
+    wasmMemory = new WebAssembly.Memory(memOpts);
+    env.memory = wasmMemory;
+  }
+
+  const instance = new WebAssembly.Instance(mod, { env });
+  wasmMemory = instance.exports.memory || wasmMemory;
+  if (!wasmMemory) {
+    throw new Error(`WASM module '${resolvedPath}' must export 'memory'`);
+  }
+
+  const entry = instance.exports.main || instance.exports._start;
+  if (typeof entry !== "function") {
+    throw new Error(`WASM module '${resolvedPath}' must export 'main' or '_start'`);
+  }
+
+  let status = 0;
+  try {
+    status = entry() | 0;
+  } catch (err) {
+    if (err instanceof WasmExitError) {
+      status = err.code;
+    } else {
+      throw err;
+    }
+  }
+
+  return {
+    status,
+    stdout: stdoutChunks ? Buffer.concat(stdoutChunks).toString("utf8") : "",
+    stderr: stderrChunks ? Buffer.concat(stderrChunks).toString("utf8") : "",
+  };
+}
+
 async function runMain() {
   const args = process.argv.slice(2);
   if (args.length === 0) {
@@ -323,8 +444,12 @@ async function runMain() {
   const tidCounterSab = new SharedArrayBuffer(4);
   Atomics.store(new Int32Array(tidCounterSab), 0, 1);
 
+  let cachedWasmBytesArr = null;
   const { spawnThread, workerPromises } = createThreadSpawner({
-    wasmBytesArr: Array.from(wasmBytes),
+    getWasmBytesArr: () => {
+      if (!cachedWasmBytesArr) cachedWasmBytesArr = Array.from(wasmBytes);
+      return cachedWasmBytesArr;
+    },
     getMem: () => wasmMemory,
     getInstance: () => instance,
     cliArgs,
@@ -371,11 +496,13 @@ async function runMain() {
   process.exit(code);
 }
 
+const isMainScript = Boolean(process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(selfPath));
+
 if (!isMainThread && (workerData?.workerEntry || process.argv.includes("--worker-entry"))) {
   runWorkerEntry().catch((err) => {
     console.error(err?.stack || String(err));
     process.exit(1);
   });
-} else {
+} else if (isMainScript) {
   await runMain();
 }

@@ -8,7 +8,7 @@
 
 import { stdAlloc, stdSliceEq } from "../../std/alloc/arena";
 import { StdBuf as Buf, stdBufByte, stdBufI32 } from "../../std/text/buf";
-import { floorF64 } from "../../std/math/ad-dual-unboxed";
+import { floorF64 } from "../../std/math/ad/dual-unboxed";
 import { MATH_PI, MATH_TWO_PI, cosF64, fabs, fmax, fmin, sinF64, sqrtF64 } from "../../std/math/elementary";
 import { UnitSpec } from "../../std/units/units";
 import { SYM_DEF, SYM_USAGE, SysmlSymEntry, SysmlTable, sysmlStrLen, sysmlStrPtr, sysmlSymArena, sysmlSymPtr } from "./indexer";
@@ -123,16 +123,16 @@ function emitF64(out: ptr<Buf>, val: f64): void {
   let fScaled: i32 = floorF64((rounded - (intP as f64)) * 1000000.0) as i32;
   if (fScaled < 0) fScaled = 0;
   if (fScaled > 999999) fScaled = 999999;
-  if (intP == (0 as i64)) {
+  if (intP == (0i64)) {
     stdBufByte(out as usize, 48);
   } else {
     let tmp: ptr<u8> = stdAlloc(24) as ptr<u8>;
     let k: i32 = 0;
     let n: i64 = intP;
-    while (n > (0 as i64)) {
-      tmp[k] = (48 + ((n % (10 as i64)) as i32)) as u8;
+    while (n > (0i64)) {
+      tmp[k] = (48 + ((n % (10i64)) as i32)) as u8;
       k += 1;
-      n = n / (10 as i64);
+      n = n / (10i64);
     }
     while (k > 0) {
       k -= 1;
@@ -171,7 +171,7 @@ function kwIs(tp: usize, kwId: i32, lit: ptr<u8>, len: i32): bool {
 }
 
 function shapeKindName(k: ShapeKind): ptr<u8> {
-  match (k) {
+  switch (k) {
     Box => { return "Box" as ptr<u8>; },
     Cylinder => { return "Cylinder" as ptr<u8>; },
     Sphere => { return "Sphere" as ptr<u8>; },
@@ -228,7 +228,7 @@ function matchShapeTypeName(tp: usize, nameId: i32): i32 {
 @unsafe
 function inferShapeKindDepth(tp: usize, symId: i32, depth: i32): i32 {
   if (symId < 0 || depth > 6) return -1;
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, symId));
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp, symId)) as SysmlSymEntry);
   let k: i32 = matchShapeTypeName(tp, se.typeNameId);
   if (k >= 0) return k;
   k = matchShapeTypeName(tp, se.superNameId);
@@ -261,7 +261,7 @@ function readScalarAttr(tp: usize, ea: usize, ownerSymId: i32, attrNamePtr: usiz
   let okBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
   for (let i: i32 = 0; i < mCnt; i += 1) {
     let mSym: i32 = members[i];
-    let mse: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, mSym));
+    let mse: SysmlSymEntry = ((sysmlSymPtr(tp, mSym)) as SysmlSymEntry);
     if (mse.nameId < 0) continue;
     let np: usize = sysmlStrPtr(tp, mse.nameId);
     let nl: i32 = sysmlStrLen(tp, mse.nameId);
@@ -271,7 +271,7 @@ function readScalarAttr(tp: usize, ea: usize, ownerSymId: i32, attrNamePtr: usiz
       if (okBox[0] != 0) {
         let uSpec: usize = sysmlInferUnitSpec(tp, mSym);
         if (uSpec != 0) {
-          let u: UnitSpec = changetype<UnitSpec>(uSpec);
+          let u: UnitSpec = (uSpec as UnitSpec);
           v = v * u.scale;
         }
         outVal[0] = v;
@@ -354,7 +354,7 @@ function computeWorldAabb(sc: SpatialScene, idx: i32): void {
   let ey: f64 = 0.5;
   let ez: f64 = 0.5;
 
-  match (k) {
+  switch (k) {
     Box => {
       let hx: f64 = 0.5 * a;
       let hy: f64 = 0.5 * b;
@@ -369,9 +369,9 @@ function computeWorldAabb(sc: SpatialScene, idx: i32): void {
       let ax2: f64 = 1.0 - r02 * r02;
       let ay2: f64 = 1.0 - r12 * r12;
       let az2: f64 = 1.0 - r22 * r22;
-      ex = hh * fabs(r02) + r * (ax2 > 0.0 ? sqrtF64(ax2) : 0.0);
-      ey = hh * fabs(r12) + r * (ay2 > 0.0 ? sqrtF64(ay2) : 0.0);
-      ez = hh * fabs(r22) + r * (az2 > 0.0 ? sqrtF64(az2) : 0.0);
+      ex = hh * fabs(r02) + r * (sqrtF64(ax2) if ax2 > 0.0 else 0.0);
+      ey = hh * fabs(r12) + r * (sqrtF64(ay2) if ay2 > 0.0 else 0.0);
+      ez = hh * fabs(r22) + r * (sqrtF64(az2) if az2 > 0.0 else 0.0);
     },
     Sphere => {
       ex = a;
@@ -384,9 +384,9 @@ function computeWorldAabb(sc: SpatialScene, idx: i32): void {
       let ax2: f64 = 1.0 - r02 * r02;
       let ay2: f64 = 1.0 - r12 * r12;
       let az2: f64 = 1.0 - r22 * r22;
-      ex = hh * fabs(r02) + r * (ax2 > 0.0 ? sqrtF64(ax2) : 0.0);
-      ey = hh * fabs(r12) + r * (ay2 > 0.0 ? sqrtF64(ay2) : 0.0);
-      ez = hh * fabs(r22) + r * (az2 > 0.0 ? sqrtF64(az2) : 0.0);
+      ex = hh * fabs(r02) + r * (sqrtF64(ax2) if ax2 > 0.0 else 0.0);
+      ey = hh * fabs(r12) + r * (sqrtF64(ay2) if ay2 > 0.0 else 0.0);
+      ez = hh * fabs(r22) + r * (sqrtF64(az2) if az2 > 0.0 else 0.0);
     },
     _ => {}
   }
@@ -401,7 +401,7 @@ function computeWorldAabb(sc: SpatialScene, idx: i32): void {
 
 @unsafe
 function primitiveVolume(k: ShapeKind, a: f64, b: f64, c: f64): f64 {
-  match (k) {
+  switch (k) {
     Box => { return a * b * c; },
     Cylinder => { return MATH_PI * a * a * b; },
     Sphere => { return (4.0 / 3.0) * MATH_PI * a * b * c; },
@@ -414,7 +414,7 @@ function primitiveVolume(k: ShapeKind, a: f64, b: f64, c: f64): f64 {
 function extractSpatialScene(tp: usize): SpatialScene {
   let cap: i32 = 128;
   let sp: usize = stdAlloc(sizeof(SpatialScene));
-  let sc: SpatialScene = changetype<SpatialScene>(sp);
+  let sc: SpatialScene = (sp as SpatialScene);
   sc.tp = tp;
   sc.count = 0;
   sc.cap = cap;
@@ -442,14 +442,14 @@ function extractSpatialScene(tp: usize): SpatialScene {
   sc.maxZ = stdAlloc(cap * 8) as ptr<f64>;
 
   if (tp == 0) return sc;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let ea: usize = sysmlExprArenaNew(64);
   let foundFlag: ptr<u8> = stdAlloc(1) as ptr<u8>;
 
   // First pass: check whether any shape usages exist; if none, also consider shape defs
   let hasShapeUsages: bool = false;
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (se.kind == SYM_USAGE && inferShapeKindDepth(tp, i, 0) >= 0) {
       hasShapeUsages = true;
       break;
@@ -457,7 +457,7 @@ function extractSpatialScene(tp: usize): SpatialScene {
   }
 
   for (let i: i32 = 0; i < tbl.symCount && sc.count < cap; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (hasShapeUsages && se.kind != SYM_USAGE) continue;
     if (!hasShapeUsages && se.kind != SYM_DEF) continue;
 
@@ -467,15 +467,15 @@ function extractSpatialScene(tp: usize): SpatialScene {
     let idx: i32 = sc.count;
     sc.count += 1;
     sc.symIds[idx] = i;
-    sc.namePtrs[idx] = se.nameId >= 0 ? sysmlStrPtr(tp, se.nameId) : ("<shape>" as usize);
-    sc.nameLens[idx] = se.nameId >= 0 ? sysmlStrLen(tp, se.nameId) : 7;
+    sc.namePtrs[idx] = sysmlStrPtr(tp, se.nameId) if se.nameId >= 0 else ("<shape>" as usize);
+    sc.nameLens[idx] = sysmlStrLen(tp, se.nameId) if se.nameId >= 0 else 7;
     sc.kinds[idx] = sk;
 
     let k: ShapeKind = sk as ShapeKind;
     let da: f64 = 1.0;
     let db: f64 = 1.0;
     let dc: f64 = 1.0;
-    match (k) {
+    switch (k) {
       Box => {
         da = readFirstAttr(tp, ea, i, "length" as ptr<u8>, 6, "lx" as ptr<u8>, 2, "dx" as ptr<u8>, 2, 1.0, foundFlag);
         db = readFirstAttr(tp, ea, i, "width" as ptr<u8>, 5, "ly" as ptr<u8>, 2, "dy" as ptr<u8>, 2, 1.0, foundFlag);
@@ -509,7 +509,7 @@ function extractSpatialScene(tp: usize): SpatialScene {
 
     // Also inspect child placement/position/origin sub-item if present
     for (let ci: i32 = 0; ci < tbl.symCount; ci += 1) {
-      let cs: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, ci));
+      let cs: SysmlSymEntry = ((sysmlSymPtr(tp, ci)) as SysmlSymEntry);
       if (cs.parentId != i || cs.nameId < 0) continue;
       let cp: usize = sysmlStrPtr(tp, cs.nameId);
       let cl: i32 = sysmlStrLen(tp, cs.nameId);
@@ -527,7 +527,7 @@ function extractSpatialScene(tp: usize): SpatialScene {
 
     // Add enclosing part placement offset if parent is a `part` usage
     if (se.parentId >= 0) {
-      let pe: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, se.parentId));
+      let pe: SysmlSymEntry = ((sysmlSymPtr(tp, se.parentId)) as SysmlSymEntry);
       if (pe.kind == SYM_USAGE && kwIs(tp, pe.elemKwId, "part" as ptr<u8>, 4)) {
         ptx += readFirstAttr(tp, ea, se.parentId, "x" as ptr<u8>, 1, "tx" as ptr<u8>, 2, "posX" as ptr<u8>, 4, 0.0, foundFlag);
         pty += readFirstAttr(tp, ea, se.parentId, "y" as ptr<u8>, 1, "ty" as ptr<u8>, 2, "posY" as ptr<u8>, 4, 0.0, foundFlag);
@@ -577,7 +577,7 @@ function extractSpatialScene(tp: usize): SpatialScene {
 
 // 1. World-space AABBs and pairwise AABB interference / minimum clearance JSON report
 @unsafe
-export fn sysmlSpatialCheck(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
+export function sysmlSpatialCheck(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   if ((tp as usize) == 0 || (out as usize) == 0) return -1;
   let sc: SpatialScene = extractSpatialScene(tp as usize);
 
@@ -634,9 +634,9 @@ export fn sysmlSpatialCheck(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
         minClearance = 0.0;
         hasClearancePair = true;
       } else {
-        let cx: f64 = gx > 0.0 ? gx : 0.0;
-        let cy: f64 = gy > 0.0 ? gy : 0.0;
-        let cz: f64 = gz > 0.0 ? gz : 0.0;
+        let cx: f64 = gx if gx > 0.0 else 0.0;
+        let cy: f64 = gy if gy > 0.0 else 0.0;
+        let cz: f64 = gz if gz > 0.0 else 0.0;
         let dist: f64 = sqrtF64(cx * cx + cy * cy + cz * cz);
         if (!hasClearancePair || dist < minClearance) {
           minClearance = dist;
@@ -657,7 +657,7 @@ export fn sysmlSpatialCheck(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   stdBufI32(out as usize, interferenceCount);
   stdBufByte(out as usize, 44);
   emitJsonKey(out, "minClearance" as ptr<u8>);
-  emitF64(out, hasClearancePair ? minClearance : 0.0);
+  emitF64(out, minClearance if hasClearancePair else 0.0);
   stdBufByte(out as usize, 125);
 
   stdBufByte(out as usize, 125);
@@ -666,7 +666,7 @@ export fn sysmlSpatialCheck(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
 
 // 2. Aggregate mass, Center of Mass, and parallel-axis inertia tensor JSON report
 @unsafe
-export fn sysmlSpatialMassProps(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
+export function sysmlSpatialMassProps(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   if ((tp as usize) == 0 || (out as usize) == 0) return -1;
   let sc: SpatialScene = extractSpatialScene(tp as usize);
 
@@ -705,7 +705,7 @@ export fn sysmlSpatialMassProps(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
     let lx: f64 = 0.0;
     let ly: f64 = 0.0;
     let lz: f64 = 0.0;
-    match (k) {
+    switch (k) {
       Box => {
         lx = (m / 12.0) * (b * b + c * c);
         ly = (m / 12.0) * (a * a + c * c);
@@ -806,7 +806,7 @@ function emitObjFace3(out: ptr<Buf>, a: i32, b: i32, c: i32): void {
 
 // 3. Wavefront .obj mesh export
 @unsafe
-export fn sysmlSpatialExportObj(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
+export function sysmlSpatialExportObj(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   if ((tp as usize) == 0 || (out as usize) == 0) return -1;
   let sc: SpatialScene = extractSpatialScene(tp as usize);
 
@@ -826,7 +826,7 @@ export fn sysmlSpatialExportObj(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
     let b: f64 = sc.dimB[i];
     let c: f64 = sc.dimC[i];
 
-    match (k) {
+    switch (k) {
       Box => {
         let hx: f64 = 0.5 * a;
         let hy: f64 = 0.5 * b;
@@ -952,7 +952,7 @@ function eulerToQuat(rx: f64, ry: f64, rz: f64, outQ: ptr<f64>): void {
 
 // 4. Minimal glTF 2.0 JSON scene export
 @unsafe
-export fn sysmlSpatialExportGltf(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
+export function sysmlSpatialExportGltf(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   if ((tp as usize) == 0 || (out as usize) == 0) return -1;
   let sc: SpatialScene = extractSpatialScene(tp as usize);
   let qOut: ptr<f64> = stdAlloc(4 * 8) as ptr<f64>;

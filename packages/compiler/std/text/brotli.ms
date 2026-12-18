@@ -425,8 +425,8 @@ function brLiteralContext(p1: i32, p2: i32, mode: i32): i32 {
   if (mode == 2) {
     // UTF8
     let lut0: i32 = 0;
-    if (p1 >= 0xC0) lut0 = (p1 >= 0xE0) ? 2 : 1;
-    let lut1: i32 = (p2 >= 0x80) ? 1 : 0;
+    if (p1 >= 0xC0) lut0 = 2 if (p1 >= 0xE0) else 1;
+    let lut1: i32 = 1 if (p2 >= 0x80) else 0;
     return (lut0 << 4) | (lut1 << 3) | ((p1 >> 3) & 7);
   }
   // Signed (RFC 7932 Section 7.1 kSignedLookup)
@@ -642,7 +642,7 @@ export function decompressBrotliWithDict(
     while (outPos < metaEnd) {
       if (blenI == 0) {
         let btSym: i32 = brDecodeFast(src, st, btypeTblI);
-        let nb: i32 = (btSym == 0) ? prevBtypeI : ((btSym == 1) ? ((btypeI + 1) % nbltypesI) : (btSym - 2));
+        let nb: i32 = prevBtypeI if (btSym == 0) else (((btypeI + 1) % nbltypesI) if (btSym == 1) else (btSym - 2));
         prevBtypeI = btypeI;
         btypeI = nb;
         blenI = brReadBlockLen(src, st, blenTblI);
@@ -671,14 +671,14 @@ export function decompressBrotliWithDict(
       for (let k: i32 = 0; k < insLen && outPos < metaEnd; k++) {
         if (blenL == 0) {
           let btSym: i32 = brDecodeFast(src, st, btypeTblL);
-          let nb: i32 = (btSym == 0) ? prevBtypeL : ((btSym == 1) ? ((btypeL + 1) % nbltypesL) : (btSym - 2));
+          let nb: i32 = prevBtypeL if (btSym == 0) else (((btypeL + 1) % nbltypesL) if (btSym == 1) else (btSym - 2));
           prevBtypeL = btypeL;
           btypeL = nb;
           blenL = brReadBlockLen(src, st, blenTblL);
         }
         blenL = blenL - 1;
-        let p1: i32 = (outPos >= 1) ? (load<u8>(dst + ((outPos - 1) as usize)) as i32) : 0;
-        let p2: i32 = (outPos >= 2) ? (load<u8>(dst + ((outPos - 2) as usize)) as i32) : 0;
+        let p1: i32 = (load<u8>(dst + ((outPos - 1) as usize)) as i32) if (outPos >= 1) else 0;
+        let p2: i32 = (load<u8>(dst + ((outPos - 2) as usize)) as i32) if (outPos >= 2) else 0;
         let mode: i32 = load<u8>(ctxModes + (btypeL as usize)) as i32;
         let ctx: i32 = brLiteralContext(p1, p2, mode);
         let treeIdx: i32 = load<u8>(cmapL + ((btypeL * 64 + ctx) as usize)) as i32;
@@ -694,7 +694,7 @@ export function decompressBrotliWithDict(
       } else {
         if (blenD == 0) {
           let btSym: i32 = brDecodeFast(src, st, btypeTblD);
-          let nb: i32 = (btSym == 0) ? prevBtypeD : ((btSym == 1) ? ((btypeD + 1) % nbltypesD) : (btSym - 2));
+          let nb: i32 = prevBtypeD if (btSym == 0) else (((btypeD + 1) % nbltypesD) if (btSym == 1) else (btSym - 2));
           prevBtypeD = btypeD;
           btypeD = nb;
           blenD = brReadBlockLen(src, st, blenTblD);
@@ -710,8 +710,8 @@ export function decompressBrotliWithDict(
           else if (dCode == 1) dist = load<i32>(distRing + 4);
           else if (dCode == 2) dist = load<i32>(distRing + 8);
           else if (dCode == 3) dist = load<i32>(distRing + 12);
-          else if (dCode < 10) dist = load<i32>(distRing) + ((dCode == 4) ? -1 : ((dCode == 5) ? 1 : ((dCode == 6) ? -2 : ((dCode == 7) ? 2 : ((dCode == 8) ? -3 : 3)))));
-          else dist = load<i32>(distRing + 4) + ((dCode == 10) ? -1 : ((dCode == 11) ? 1 : ((dCode == 12) ? -2 : ((dCode == 13) ? 2 : ((dCode == 14) ? -3 : 3)))));
+          else if (dCode < 10) dist = load<i32>(distRing) + (-1 if (dCode == 4) else (1 if (dCode == 5) else (-2 if (dCode == 6) else (2 if (dCode == 7) else (-3 if (dCode == 8) else 3)))));
+          else dist = load<i32>(distRing + 4) + (-1 if (dCode == 10) else (1 if (dCode == 11) else (-2 if (dCode == 12) else (2 if (dCode == 13) else (-3 if (dCode == 14) else 3)))));
         } else if (dCode < 16 + ndirect) {
           dist = dCode - 15;
         } else {
@@ -723,7 +723,7 @@ export function decompressBrotliWithDict(
           let extra: i32 = brReadBits(src, st, nbits);
           dist = ((offset + extra) << npostfix) + lcode + ndirect + 1;
         }
-        let maxDistNow: i32 = outPos < maxBackwardDist ? outPos : maxBackwardDist;
+        let maxDistNow: i32 = outPos if outPos < maxBackwardDist else maxBackwardDist;
         if (dCode != 0 && dist > 0 && dist <= maxDistNow) {
           store<i32>(distRing + 12, load<i32>(distRing + 8));
           store<i32>(distRing + 8, load<i32>(distRing + 4));
@@ -732,7 +732,7 @@ export function decompressBrotliWithDict(
         }
       }
 
-      let maxDistNow: i32 = outPos < maxBackwardDist ? outPos : maxBackwardDist;
+      let maxDistNow: i32 = outPos if outPos < maxBackwardDist else maxBackwardDist;
       if (dist > maxDistNow) {
         if (dictPtr != 0) {
           let nextOut: i32 = brEmitDictWord(dictPtr, copyLen, dist - maxDistNow - 1, dst, outPos, metaEnd);

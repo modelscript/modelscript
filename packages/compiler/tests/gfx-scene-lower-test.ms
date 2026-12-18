@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Test driver for std/gfx/scene_lower.ms: SceneIr -> GfxEncoder -> GFX1+TEX1+SHD1.
+// Test driver for std/platform/gfx/scene_lower.ms: SceneIr -> GfxEncoder -> GFX1+TEX1+SHD1.
 
 import { stdAlloc, stdArenaInit } from "../std/alloc/arena";
 import { MATH_PI } from "../std/math/elementary";
-import { gfxVulkanSerializeCmdBuf, GFX1_MAGIC } from "../std/gfx/backend_vulkan";
-import { mat4LookAt, mat4Mul, mat4New, mat4Perspective, packRgba8Bytes } from "../std/gfx/math";
+import { gfxVulkanSerializeCmdBuf, GFX1_MAGIC } from "../std/platform/gfx/backend_vulkan";
+import { mat4LookAt, mat4Mul, mat4New, mat4Perspective, packRgba8Bytes } from "../std/platform/gfx/math";
 import {
   GFX_BACKEND_VULKAN,
   GFX_FMT_RGBA8,
@@ -12,7 +12,7 @@ import {
   gfxCreateEncoder,
   gfxCreateShader,
   gfxCreateTexture,
-} from "../std/gfx/rhi";
+} from "../std/platform/gfx/rhi";
 import {
   GeomKind,
   MAT_FLAG_WATER,
@@ -20,7 +20,7 @@ import {
   Crossing,
   Router,
   VrGrab,
-} from "../std/gfx/view";
+} from "../std/platform/gfx/view";
 import {
   SceneEntity,
   SceneMaterial,
@@ -31,26 +31,26 @@ import {
   sceneIrCreate,
   sceneIrGetEntity,
   sceneIrGetMaterial,
-} from "../std/gfx/scene_ir";
-import { sceneLowerFrame } from "../std/gfx/scene_lower";
+} from "../std/platform/gfx/scene_ir";
+import { sceneLowerFrame } from "../std/platform/gfx/scene_lower";
 
 let gCmdPtr: usize = 0;
 let gCmdLen: i32 = 0;
 let gDrawCount: i32 = 0;
 
-export fn getCmdBufPtr(): usize {
+export function getCmdBufPtr(): usize {
   return gCmdPtr;
 }
 
-export fn getCmdBufLen(): i32 {
+export function getCmdBufLen(): i32 {
   return gCmdLen;
 }
 
-export fn getDrawCount(): i32 {
+export function getDrawCount(): i32 {
   return gDrawCount;
 }
 
-export fn runSceneLowerTest(): i32 {
+export function runSceneLowerTest(): i32 {
   stdArenaInit(64);
 
   let scPtr: usize = sceneIrCreate();
@@ -70,58 +70,58 @@ export fn runSceneLowerTest(): i32 {
   let mat1Id: i32 = sceneIrAddMaterial(
     scPtr,
     0x16a34a,
-    0.7 as f32,
-    0.35 as f32,
+    0.7f32,
+    0.35f32,
     MAT_FLAG_WATER | MAT_FLAG_XRAY
   );
   if (mat1Id != 1) return 6;
-  let mat1: SceneMaterial = changetype<SceneMaterial>(sceneIrGetMaterial(scPtr, mat1Id));
+  let mat1: SceneMaterial = ((sceneIrGetMaterial(scPtr, mat1Id)) as SceneMaterial);
   mat1.albedoTexId = texAlb;
 
   let mat2Id: i32 = sceneIrAddMaterial(
     scPtr,
     packRgba8Bytes(200, 120, 40, 255),
-    0.2 as f32,
-    0.8 as f32,
+    0.2f32,
+    0.8f32,
     0
   );
   if (mat2Id != 2) return 7;
 
   let ent1Id: i32 = sceneIrAddEntity(scPtr, "VLV-160102" as usize, 10, 204, 0);
   if (ent1Id != 1) return 8;
-  let ent1: SceneEntity = changetype<SceneEntity>(sceneIrGetEntity(scPtr, ent1Id));
-  ent1.d3PosX = 2.0 as f32;
-  ent1.d3PosY = 1.0 as f32;
-  ent1.d3PosZ = 0.0 as f32;
-  ent1.d3RotY = 0.5 as f32;
-  ent1.d3ScaleX = 1.5 as f32;
-  ent1.d3ScaleY = 1.0 as f32;
-  ent1.d3ScaleZ = 1.0 as f32;
+  let ent1: SceneEntity = ((sceneIrGetEntity(scPtr, ent1Id)) as SceneEntity);
+  ent1.d3PosX = 2.0f32;
+  ent1.d3PosY = 1.0f32;
+  ent1.d3PosZ = 0.0f32;
+  ent1.d3RotY = 0.5f32;
+  ent1.d3ScaleX = 1.5f32;
+  ent1.d3ScaleY = 1.0f32;
+  ent1.d3ScaleZ = 1.0f32;
   ent1.geomKind = GeomKind.HandwheelValve as i32;
   ent1.matId = mat1Id;
   ent1.vrGrab = VrGrab.HingeY as i32;
 
   let ent2Id: i32 = sceneIrAddEntity(scPtr, "PMP-101" as usize, 7, 204, 0);
   if (ent2Id != 2) return 9;
-  let ent2: SceneEntity = changetype<SceneEntity>(sceneIrGetEntity(scPtr, ent2Id));
-  ent2.d3PosX = -2.0 as f32;
-  ent2.d3PosY = 0.0 as f32;
-  ent2.d3PosZ = 1.0 as f32;
-  ent2.d3ScaleX = 1.0 as f32;
-  ent2.d3ScaleY = 2.0 as f32;
-  ent2.d3ScaleZ = 1.0 as f32;
+  let ent2: SceneEntity = ((sceneIrGetEntity(scPtr, ent2Id)) as SceneEntity);
+  ent2.d3PosX = -2.0f32;
+  ent2.d3PosY = 0.0f32;
+  ent2.d3PosZ = 1.0f32;
+  ent2.d3ScaleX = 1.0f32;
+  ent2.d3ScaleY = 2.0f32;
+  ent2.d3ScaleZ = 1.0f32;
   ent2.geomKind = GeomKind.PumpFlanged as i32;
   ent2.matId = mat2Id;
 
   let camId: i32 = sceneIrAddCameraStop(
     scPtr,
-    6.0 as f32,
-    4.0 as f32,
-    8.0 as f32,
-    0.0 as f32,
-    0.5 as f32,
-    0.0 as f32,
-    60.0 as f32
+    6.0f32,
+    4.0f32,
+    8.0f32,
+    0.0f32,
+    0.5f32,
+    0.0f32,
+    60.0f32
   );
   if (camId != 1) return 10;
 
@@ -132,8 +132,8 @@ export fn runSceneLowerTest(): i32 {
     204,
     Router.Orthogonal as i32,
     Crossing.None as i32,
-    0.25 as f32,
-    1.8 as f32
+    0.25f32,
+    1.8f32
   );
   if (routeId != 1) return 11;
 
@@ -141,18 +141,18 @@ export fn runSceneLowerTest(): i32 {
   let viewMat: usize = mat4New();
   let viewProjMat: usize = mat4New();
   let fovRad: f32 = (60.0 * MATH_PI / 180.0) as f32;
-  mat4Perspective(projMat, fovRad, 1.0 as f32, 0.1 as f32, 100.0 as f32);
+  mat4Perspective(projMat, fovRad, 1.0f32, 0.1f32, 100.0f32);
   mat4LookAt(
     viewMat,
-    6.0 as f32,
-    4.0 as f32,
-    8.0 as f32,
-    0.0 as f32,
-    0.5 as f32,
-    0.0 as f32,
-    0.0 as f32,
-    1.0 as f32,
-    0.0 as f32
+    6.0f32,
+    4.0f32,
+    8.0f32,
+    0.0f32,
+    0.5f32,
+    0.0f32,
+    0.0f32,
+    1.0f32,
+    0.0f32
   );
   mat4Mul(viewProjMat, projMat, viewMat);
 
@@ -168,7 +168,7 @@ export fn runSceneLowerTest(): i32 {
     0,
     256,
     256,
-    1.25 as f32
+    1.25f32
   );
   gDrawCount = draws;
   if (draws != 3) return 12;

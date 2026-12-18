@@ -30,7 +30,7 @@ import {
   queryNew,
   querySaveSnapshot,
   querySetInput,
-} from "../std/incremental/query";
+} from "../std/query/query";
 import { AstNode, NK_FN, NK_PROGRAM } from "../stage0/ast";
 import { Buf, bufByte, bufBytes, bufI32, bufLen, bufNew, bufStr } from "./buf";
 import { loadEntryProgramGlr } from "./loader";
@@ -113,7 +113,7 @@ function resolveImportTarget(
     if (dirLen > 0) {
       let k: i32 = dirLen - 2;
       while (k >= 0 && (load<u8>(basePtr + (k as usize)) as i32) != 47) k -= 1;
-      dirLen = k >= 0 ? k + 1 : 0;
+      dirLen = k + 1 if k >= 0 else 0;
     }
     rStart += 3;
   }
@@ -123,7 +123,7 @@ function resolveImportTarget(
     (load<u8>(relPtr + ((relLen - 3) as usize)) as i32) == 46 &&
     (load<u8>(relPtr + ((relLen - 2) as usize)) as i32) == 109 &&
     (load<u8>(relPtr + ((relLen - 1) as usize)) as i32) == 115;
-  let total: i32 = dirLen + rem + (hasExt ? 0 : 3);
+  let total: i32 = dirLen + rem + (0 if hasExt else 3);
   let out: usize = alloc(total + 4);
   for (let i: i32 = 0; i < dirLen; i++) store<u8>(out + (i as usize), load<u8>(basePtr + (i as usize)));
   for (let i: i32 = 0; i < rem; i++) store<u8>(out + ((dirLen + i) as usize), load<u8>(relPtr + ((rStart + i) as usize)));
@@ -298,11 +298,11 @@ function emitCompileReports(
   passRc: i32
 ): void {
   if (sarifLen > 0) {
-    let sb: usize = bufNew(2048);
+    let sb: Buf = bufNew(2048);
     bufStr(sb, "{\"$schema\":\"https://json.schemastore.org/sarif-2.1.0.json\",\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"ModelScript Compiler (msx)\",\"version\":\"0.1.0\",\"informationUri\":\"https://modelscript.dev/docs/formal-verification\",\"rules\":[{\"id\":\"MSC-COMPILE\",\"name\":\"CompilationAndVerification\",\"shortDescription\":{\"text\":\"ModelScript frontend, type-checking, formal contract, and ownership verification.\"},\"defaultConfiguration\":{\"level\":\"error\"}}]}},\"results\":[");
     if (!compileOk) {
       bufStr(sb, "{\"ruleId\":\"MSC-COMPILE\",\"level\":\"error\",\"message\":{\"text\":\"Compilation failed with ");
-      bufI32(sb, errCnt > 0 ? errCnt : 1);
+      bufI32(sb, errCnt if errCnt > 0 else 1);
       bufStr(sb, " error(s) (passRc=");
       bufI32(sb, passRc);
       bufStr(sb, ").\"},\"locations\":[{\"physicalLocation\":{\"artifactLocation\":{\"uri\":");
@@ -310,59 +310,59 @@ function emitCompileReports(
       bufStr(sb, "},\"region\":{\"startLine\":1,\"startColumn\":1,\"endLine\":1,\"endColumn\":1}}}]}");
     }
     bufStr(sb, "]}]}\n");
-    host_write_file(sarifPath, sarifLen, changetype<Buf>(sb).data as usize, bufLen(sb));
+    host_write_file(sarifPath, sarifLen, sb.data as usize, bufLen(sb));
   }
 
   if (ctrfLen > 0) {
-    let cb: usize = bufNew(2048);
+    let cb: Buf = bufNew(2048);
     bufStr(cb, "{\"report\":{\"reportFormat\":\"CTRF\",\"specVersion\":\"0.0.1\",\"results\":{\"tool\":{\"name\":\"msx\",\"version\":\"0.1.0\"},\"summary\":{\"tests\":1,\"passed\":");
-    bufI32(cb, compileOk ? 1 : 0);
+    bufI32(cb, 1 if compileOk else 0);
     bufStr(cb, ",\"failed\":");
-    bufI32(cb, compileOk ? 0 : 1);
+    bufI32(cb, 0 if compileOk else 1);
     bufStr(cb, ",\"pending\":0,\"skipped\":0,\"other\":0,\"start\":0,\"stop\":0},\"tests\":[{\"name\":");
     bufPushJsonEscBytes(cb, inPath, inLen);
     bufStr(cb, ",\"status\":\"");
-    bufStr(cb, compileOk ? "passed" : "failed");
+    bufStr(cb, "passed" if compileOk else "failed");
     bufStr(cb, "\",\"duration\":0");
     if (!compileOk) {
       bufStr(cb, ",\"message\":\"Compilation failed with ");
-      bufI32(cb, errCnt > 0 ? errCnt : 1);
+      bufI32(cb, errCnt if errCnt > 0 else 1);
       bufStr(cb, " error(s) (passRc=");
       bufI32(cb, passRc);
       bufStr(cb, ").\"");
     }
     bufStr(cb, "}]}}}\n");
-    host_write_file(ctrfPath, ctrfLen, changetype<Buf>(cb).data as usize, bufLen(cb));
+    host_write_file(ctrfPath, ctrfLen, cb.data as usize, bufLen(cb));
   }
 
   if (htmlLen > 0) {
-    let hb: usize = bufNew(4096);
+    let hb: Buf = bufNew(4096);
     bufStr(hb, "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<title>ModelScript Compilation &amp; Verification Report</title>\n<style>:root{--bg:#0f141c;--card:#1a2230;--text:#e2e8f0;--pass:#10b981;--cert:#3b82f6;--fail:#ef4444}body{background:var(--bg);color:var(--text);font-family:sans-serif;padding:2rem}.kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;margin:1.5rem 0}.kpi-card,.stage-card{background:var(--card);border:1px solid #2a3649;border-radius:8px;padding:1rem}.badge{padding:.25rem .5rem;border-radius:4px;font-weight:700}.badge-pass{color:var(--pass)}.badge-cert{color:var(--cert)}.badge-fail{color:var(--fail)}</style>\n</head>\n<body>\n<div class=\"header\"><h1>ModelScript Compilation &amp; Verification Report</h1><div>Target: ");
     bufPushHtmlEscBytes(hb, inPath, inLen);
     bufStr(hb, "</div><div class=\"overall-badge\">");
-    bufStr(hb, compileOk ? "ALL CERTIFIED / PASSED" : "VIOLATIONS DETECTED");
+    bufStr(hb, "ALL CERTIFIED / PASSED" if compileOk else "VIOLATIONS DETECTED");
     bufStr(hb, "</div></div>\n<div class=\"kpi-grid\"><div class=\"kpi-card\"><div>Total Stages</div><div>1</div></div><div class=\"kpi-card\"><div>Passed</div><div>");
-    bufI32(hb, compileOk ? 1 : 0);
+    bufI32(hb, 1 if compileOk else 0);
     bufStr(hb, "</div></div><div class=\"kpi-card\"><div>Certified</div><div>");
-    bufI32(hb, compileOk ? 1 : 0);
+    bufI32(hb, 1 if compileOk else 0);
     bufStr(hb, "</div></div><div class=\"kpi-card\"><div>Violations</div><div>");
-    bufI32(hb, compileOk ? 0 : (errCnt > 0 ? errCnt : 1));
+    bufI32(hb, 0 if compileOk else (errCnt if errCnt > 0 else 1));
     bufStr(hb, "</div></div></div>\n<div class=\"stages-container\">\n<div class=\"stage-card\"><span class=\"badge ");
-    bufStr(hb, compileOk ? "badge-cert" : "badge-fail");
+    bufStr(hb, "badge-cert" if compileOk else "badge-fail");
     bufStr(hb, "\">");
-    bufStr(hb, compileOk ? "CERTIFIED" : "FAILED");
+    bufStr(hb, "CERTIFIED" if compileOk else "FAILED");
     bufStr(hb, "</span> <strong>compile</strong><div>");
     bufPushHtmlEscBytes(hb, inPath, inLen);
     bufStr(hb, "</div>");
     if (!compileOk) {
       bufStr(hb, "<div class=\"violation-item\">Compilation failed with ");
-      bufI32(hb, errCnt > 0 ? errCnt : 1);
+      bufI32(hb, errCnt if errCnt > 0 else 1);
       bufStr(hb, " error(s) (passRc=");
       bufI32(hb, passRc);
       bufStr(hb, ").</div>");
     }
     bufStr(hb, "</div>\n</div>\n</body>\n</html>\n");
-    host_write_file(htmlPath, htmlLen, changetype<Buf>(hb).data as usize, bufLen(hb));
+    host_write_file(htmlPath, htmlLen, hb.data as usize, bufLen(hb));
   }
 }
 
@@ -536,13 +536,13 @@ export function compileWasmCli(): i32 {
       );
       if (wrHit < 0) return 3;
       if (printStats) {
-        let sb: usize = bufNew(128);
+        let sb: Buf = bufNew(128);
         bufStr(sb, "cache_hit=1 files=");
         bufI32(sb, closureCount);
         bufStr(sb, " merkle=");
         bufI32(sb, merkleRoot);
         bufByte(sb, 10);
-        host_eprint(changetype<Buf>(sb).data as usize, bufLen(sb));
+        host_eprint(sb.data as usize, bufLen(sb));
       }
       if (traceLen > 0) {
         let dotBuf: usize = alloc(131072);
@@ -578,7 +578,7 @@ export function compileWasmCli(): i32 {
   let errCnt: i32 = checkErrorCount();
   if (passRc != 0 || errCnt > 0) {
     emitCompileReports(sarifPath, sarifLen, ctrfPath, ctrfLen, htmlPath, htmlLen, inPath, inLen, false, errCnt, passRc);
-    return passRc != 0 ? passRc : 1;
+    return passRc if passRc != 0 else 1;
   }
   lowerDeferProgram(mergedProg);
   dceProgram(mergedProg);
@@ -586,14 +586,8 @@ export function compileWasmCli(): i32 {
   let wasmLenPtr: usize = alloc(4);
   let hitsPtr: usize = alloc(4);
   let missesPtr: usize = alloc(4);
-  let memFlags: i32 = (sharedMem ? 1 : 0) | (importMem ? 2 : 0) | (libMode ? 4 : 0);
-  let wasmPtr: usize = (memFlags != 0 || customHeapBase != 0)
-    ? emitWasmTier1WithOptions(mergedProg, wasmLenPtr, db, hitsPtr, missesPtr, memFlags, wasmGc ? 1 : 0, customHeapBase)
-    : (wasmGc
-      ? emitWasmTier1Gc(mergedProg, wasmLenPtr)
-      : (db != 0
-        ? emitWasmTier1Cached(mergedProg, wasmLenPtr, db, hitsPtr, missesPtr)
-        : emitWasmTier1(mergedProg, wasmLenPtr)));
+  let memFlags: i32 = (1 if sharedMem else 0) | (2 if importMem else 0) | (4 if libMode else 0);
+  let wasmPtr: usize = emitWasmTier1WithOptions(mergedProg, wasmLenPtr, db, hitsPtr, missesPtr, memFlags, 1 if wasmGc else 0, customHeapBase) if (memFlags != 0 || customHeapBase != 0) else (emitWasmTier1Gc(mergedProg, wasmLenPtr) if wasmGc else (emitWasmTier1Cached(mergedProg, wasmLenPtr, db, hitsPtr, missesPtr) if db != 0 else emitWasmTier1(mergedProg, wasmLenPtr)));
   let wasmLen: i32 = load<i32>(wasmLenPtr);
 
   let wr: i32 = host_write_file(outPath, outLen, wasmPtr, wasmLen);
@@ -632,7 +626,7 @@ export function compileWasmCli(): i32 {
     let wasmBasePtr: usize = outPath + ((slashPos + 1) as usize);
     let wasmBaseLen: i32 = outLen - (slashPos + 1);
 
-    let jsb: usize = bufNew(2048);
+    let jsb: Buf = bufNew(2048);
     bufStr(jsb, "// Generated by ModelScript (--emit-js-glue)\n");
     bufStr(jsb, "let mem = null;\nconst dec = new TextDecoder();\n");
     bufStr(jsb, "const env = {\n  host_print: (p, l) => process.stdout.write(dec.decode(new Uint8Array(mem.buffer, p >>> 0, l >>> 0))),\n");
@@ -646,12 +640,12 @@ export function compileWasmCli(): i32 {
     bufStr(jsb, "const bytes = typeof process !== 'undefined' && process.versions?.node ? (await import('node:fs')).readFileSync(wasmUrl) : await (await fetch(wasmUrl)).arrayBuffer();\n");
     bufStr(jsb, "const { instance } = await WebAssembly.instantiate(bytes, { env });\nmem = instance.exports.memory;\n");
 
-    let dtsb: usize = bufNew(1024);
+    let dtsb: Buf = bufNew(1024);
     bufStr(dtsb, "// Generated by ModelScript (--emit-js-glue)\n");
 
-    let curDecl: usize = changetype<AstNode>(mergedProg).firstChild;
+    let curDecl: usize = (mergedProg as AstNode).firstChild;
     while (curDecl != 0) {
-      let dn: AstNode = changetype<AstNode>(curDecl);
+      let dn: AstNode = curDecl as AstNode;
       if (dn.kind == NK_FN && (dn.op & 1) != 0 && dn.nameLen > 0) {
         bufStr(jsb, "export const ");
         bufBytes(jsb, dn.namePtr as ptr<u8>, dn.nameLen);
@@ -666,8 +660,8 @@ export function compileWasmCli(): i32 {
       curDecl = dn.next;
     }
     bufStr(jsb, "export default instance.exports;\n");
-    host_write_file(mjsPath, baseLen + 4, changetype<Buf>(jsb).data as usize, bufLen(jsb));
-    host_write_file(dtsPath, baseLen + 5, changetype<Buf>(dtsb).data as usize, bufLen(dtsb));
+    host_write_file(mjsPath, baseLen + 4, jsb.data as usize, bufLen(jsb));
+    host_write_file(dtsPath, baseLen + 5, dtsb.data as usize, bufLen(dtsb));
   }
 
   if (db != 0 && wasmLen > 0) {
@@ -684,7 +678,7 @@ export function compileWasmCli(): i32 {
       host_write_file(cachePath, cacheLen, outSnap, sLen);
     }
     if (printStats) {
-      let sb: usize = bufNew(192);
+      let sb: Buf = bufNew(192);
       bufStr(sb, "cache_hit=0 files=");
       bufI32(sb, closureCount);
       bufStr(sb, " fn_hits=");
@@ -698,7 +692,7 @@ export function compileWasmCli(): i32 {
       bufStr(sb, " merkle=");
       bufI32(sb, merkleRoot);
       bufByte(sb, 10);
-      host_eprint(changetype<Buf>(sb).data as usize, bufLen(sb));
+      host_eprint(sb.data as usize, bufLen(sb));
     }
     if (traceLen > 0) {
       let dotBuf: usize = alloc(131072);

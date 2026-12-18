@@ -39,9 +39,9 @@ import {
   tgov1StepKernel,
   UlmPoleFilter,
   ulmPoleStepKernel,
-} from "../std/sci/power-systems";
+} from "../std/domain/power/power-systems";
 
-export fn main(): i32 {
+export function main(): i32 {
   let pool: ptr<ScratchPool> = scratchPoolNew(1024 * 1024);
 
   // 1. Test EmtSolver with Switch + BergeronLine

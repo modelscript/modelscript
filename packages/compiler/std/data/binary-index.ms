@@ -18,9 +18,9 @@ export struct BinIndex {
 }
 
 export function binIdxNew(cap: i32): usize {
-  let c: i32 = cap > 0 ? cap : 64;
+  let c: i32 = cap if cap > 0 else 64;
   let ip: usize = stdAlloc(sizeof(BinIndex));
-  let idx: BinIndex = changetype<BinIndex>(ip);
+  let idx: BinIndex = (ip as BinIndex);
   idx.cap = c;
   idx.count = 0;
   idx.entriesPtr = stdAlloc(c * sizeof(BinIndexEntry));
@@ -29,9 +29,9 @@ export function binIdxNew(cap: i32): usize {
 
 export function binIdxAdd(idxPtr: usize, tag: i32, offset: i32, length: i32): bool {
   if (idxPtr == 0) return false;
-  let idx: BinIndex = changetype<BinIndex>(idxPtr);
+  let idx: BinIndex = (idxPtr as BinIndex);
   if (idx.count >= idx.cap) return false;
-  let e: BinIndexEntry = changetype<BinIndexEntry>(idx.entriesPtr + ((idx.count * sizeof(BinIndexEntry)) as usize));
+  let e: BinIndexEntry = ((idx.entriesPtr + ((idx.count * sizeof(BinIndexEntry)) as usize)) as BinIndexEntry);
   e.tag = tag;
   e.offset = offset;
   e.length = length;
@@ -41,11 +41,11 @@ export function binIdxAdd(idxPtr: usize, tag: i32, offset: i32, length: i32): bo
 
 export function binIdxSerialize(idxPtr: usize, outBuf: usize): i32 {
   if (idxPtr == 0 || outBuf == 0) return 0;
-  let idx: BinIndex = changetype<BinIndex>(idxPtr);
+  let idx: BinIndex = (idxPtr as BinIndex);
   bufU32(outBuf, BIDX_MAGIC);
   bufU32(outBuf, idx.count);
   for (let i: i32 = 0; i < idx.count; i++) {
-    let e: BinIndexEntry = changetype<BinIndexEntry>(idx.entriesPtr + ((i * sizeof(BinIndexEntry)) as usize));
+    let e: BinIndexEntry = ((idx.entriesPtr + ((i * sizeof(BinIndexEntry)) as usize)) as BinIndexEntry);
     bufU32(outBuf, e.tag);
     bufU32(outBuf, e.offset);
     bufU32(outBuf, e.length);

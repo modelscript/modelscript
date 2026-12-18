@@ -17,13 +17,13 @@ import { daeEmitFmuXml } from "../std/dae/fmu";
 import { msArrayVar, msComposeModelica, msEq, msFinalize, msForEq, msModelDae, msModelNew, msParam, msVar } from "../std/dae/ms-model";
 import { testFinish, testNew, testRun } from "../std/test/assert";
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
-fn containsSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bool {
+function containsSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bool {
   if (needleLen <= 0 || hayLen < needleLen) return false;
   for (let i: i32 = 0; i <= hayLen - needleLen; i += 1) {
     let ok: bool = true;
@@ -39,7 +39,7 @@ fn containsSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bo
 }
 
 // Track B + C: ModelScript native MsModel composing a Modelica .mo Plant + array-preserving HIL
-export fn test_polyglot_composition(): i32 {
+export function test_polyglot_composition(): i32 {
   let moPlant: usize = "
     model Plant
       parameter Real gain = 3.0;
@@ -58,7 +58,7 @@ export fn test_polyglot_composition(): i32 {
   let bp: usize = msModelDae(msPtr);
   let uVid: i32 = daeFindVar(daeBuilderToModel(bp), "plant.u" as usize, 7);
   // Look up directly in DaeBuilder via dbFindVar helper (reuse msFindVar)
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+  let b: DaeBuilder = (bp as DaeBuilder);
   if (b.varCount < 4) return 2;
 
   // Bind plant.u = ref
@@ -74,10 +74,10 @@ export fn test_polyglot_composition(): i32 {
 
   let xmlBuf: usize = daeEmitFmuXml(bp, "{poly-guid}" as usize, 11);
   if (stdBufLen(xmlBuf) < 100) return 5;
-  return uVid >= -1 ? 0 : 6;
+  return 0 if uVid >= -1 else 6;
 }
 
-export fn test_array_preserving_hil(): i32 {
+export function test_array_preserving_hil(): i32 {
   let msPtr: usize = msModelNew("ArrayHil" as usize, 8);
   let arrVid: i32 = msArrayVar(msPtr, "vec" as usize, 3, 4, 2.0);
   let kVid: i32 = msVar(msPtr, "k" as usize, 1, 1.0);
@@ -96,7 +96,7 @@ export fn test_array_preserving_hil(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let t: usize = testNew("polyglot-model" as usize, 14);
   testRun(t, test_polyglot_composition(), "polyglot_composition" as usize, 20);
   testRun(t, test_array_preserving_hil(), "array_preserving_hil" as usize, 20);

@@ -63,7 +63,7 @@ export async function runCpuBackendsSuite({
         runExpectExit(`./${elfName}`, [], expExit);
       }
     }
-    const xorSrc = "export fn main(): i32 { let a: i32 = 10 ^ 3; let b: i32 = 2 + 3 * 4; return a + b; }";
+    const xorSrc = "export function main(): i32 { let a: i32 = 10 ^ 3; let b: i32 = 2 + 3 * 4; return a + b; }";
     fs.writeFileSync(path.join(pkgDir, "dist/xor_test.ms"), xorSrc);
     run("node", [runWasm, "dist/arch_wasm.wasm", "dist/xor_test.ms", "-o", "dist/xor_test.wasm"]);
     runExpectExit("node", [runWasm, "dist/xor_test.wasm"], 23);
@@ -74,9 +74,9 @@ export async function runCpuBackendsSuite({
 
     const arrSrc = `
 @external("env", "host_exit")
-declare fn host_exit(c: i32): void;
+declare function host_exit(c: i32): void;
 struct Pair { a: i32; b: i32; }
-export fn main(): i32 {
+export function main(): i32 {
   let buf: usize = Pair { a: 0, b: 0 } as usize;
   buf[0] = 15;
   buf[1] = 27;
@@ -153,22 +153,19 @@ export ir main(): i32 {
   if (shouldRun(18) || shouldRun(19)) {
     if (!fs.existsSync(path.join(pkgDir, "dist/switch_test.ms")) || shouldRun(18)) {
       const switchSrc = `
-fn evalSwitch(x: i32): i32 {
+function evalSwitch(x: i32): i32 {
   let out: i32 = 0;
   switch (x) {
     case 1:
       out = 10;
-      break;
     case 2:
       out = 20;
-      break;
     default:
       out = 5;
-      break;
   }
   return out;
 }
-export fn main(): i32 {
+export function main(): i32 {
   return evalSwitch(1) + evalSwitch(2) + evalSwitch(99);
 }`;
       fs.writeFileSync(path.join(pkgDir, "dist/switch_test.ms"), switchSrc);
@@ -228,7 +225,7 @@ export fn main(): i32 {
   if (shouldRun(21)) {
     console.log("21. Testing array literals (NK_ARRAY_LIT) across all 5 backends...");
     const arrLitSrc = `
-export fn main(): i32 {
+export function main(): i32 {
   let a: usize = [10, 20, 12];
   return a[0] + a[1] + a[2];
 }`;
@@ -250,10 +247,10 @@ export fn main(): i32 {
   if (shouldRun(22)) {
     console.log("22. Testing >6 function arguments (System V ABI stack args) on x86-64 ELF64...");
     const args8Src = `
-fn sum8(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32): i32 {
+function sum8(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32): i32 {
   return a + b + c + d + e + f + g + h;
 }
-export fn main(): i32 {
+export function main(): i32 {
   return sum8(1, 2, 3, 4, 5, 6, 7, 8);
 }`;
     fs.writeFileSync(path.join(pkgDir, "dist/args8.ms"), args8Src);
@@ -296,7 +293,7 @@ export fn main(): i32 {
   if (shouldRun(25)) {
     console.log("25. Testing ptr<T> and *ptr dereference/assignment across all 4 backends...");
     const ptrDerefSrc = `
-export fn main(): i32 {
+export function main(): i32 {
   let p: ptr<i32> = [10, 20];
   *p = 99;
   return *p + p[1];
@@ -317,12 +314,12 @@ export fn main(): i32 {
   if (shouldRun(26)) {
     console.log("26. Testing compile-time @ macro annotation (macro fn) across all 4 backends...");
     const macroSrc = `
-macro fn set_ret(f: usize, v: i32): void {
+macro function set_ret(f: usize, v: i32): void {
   ast_set_ret_int(f, v);
 }
 
 @set_ret(42)
-export fn main(): i32 {
+export function main(): i32 {
   return 0;
 }`;
     fs.writeFileSync(path.join(pkgDir, "dist/macro_test.ms"), macroSrc);
@@ -341,7 +338,7 @@ export fn main(): i32 {
   if (shouldRun(27)) {
     console.log("27. Testing typed ptr<f64> dereference & 8-byte indexing across all 4 backends...");
     const ptrF64Src = `
-export fn main(): i32 {
+export function main(): i32 {
   let fp: ptr<f64> = [1.5, 2.5];
   *fp = 10.5;
   return (*fp + fp[1]) as i32;
@@ -362,7 +359,7 @@ export fn main(): i32 {
   if (shouldRun(28)) {
     console.log("28. Testing i64 & f32 primitive types across all 5 backends...");
     const i64f32Src = `
-export fn main(): i32 {
+export function main(): i32 {
   let a: i64 = 100;
   let b: i64 = 23;
   let f: f32 = 2.5;
@@ -386,10 +383,10 @@ export fn main(): i32 {
   if (shouldRun(29)) {
     console.log("29. Testing leaf function inlining (inline.ms) & GVN/CSE (gvn.ms)...");
     const optSrc = `
-fn sq(x: i32): i32 {
+function sq(x: i32): i32 {
   return x * x;
 }
-export fn main(): i32 {
+export function main(): i32 {
   let x: i32 = 3;
   let y: i32 = 4;
   let a: i32 = x + y;
@@ -436,7 +433,7 @@ import { foo } from "./bar";
 meta Model { version: i32 = 1; }
 struct Vec2 { x: i32; y: i32; }
 @tag(42)
-macro fn m(p: usize, v: i32): void {
+macro function m(p: usize, v: i32): void {
   let z: i32 = v;
 }
 entity RC : Model {
@@ -453,8 +450,8 @@ export ir(ssa) calc(cond: bool, a: i32): i32 {
       a += 1;
     }
     switch (a) {
-      case 1: a = 10; break;
-      default: a = 20; break;
+      case 1: a = 10;
+      default: a = 20;
     }
     jump done(a) if cond else done(0);
   done(res: i32):
@@ -472,7 +469,7 @@ export ir(ssa) calc(cond: bool, a: i32): i32 {
     console.log("31. Testing typed ptr<Struct>, ptr<i64>, ptr<f32> across all 4 backends...");
     const typedPtrSrc = `
 struct Point { x: i32; y: i32; }
-export fn main(): i32 {
+export function main(): i32 {
   let p: ptr<Point> = Point { x: 10, y: 32 };
   let buf: ptr<i64> = [0, 0];
   *buf = 5;
@@ -495,17 +492,17 @@ export fn main(): i32 {
     console.log("32. Testing native Linux syscalls (argv + openat/read/write/close) in backends/x86_64/elf64.ms...");
     const elfIoSrc = `
 @external("env", "host_arg_count")
-declare fn host_arg_count(): i32;
+declare function host_arg_count(): i32;
 @external("env", "host_arg_get")
-declare fn host_arg_get(idx: i32, outPtr: usize, maxLen: i32): i32;
+declare function host_arg_get(idx: i32, outPtr: usize, maxLen: i32): i32;
 @external("env", "host_write_file")
-declare fn host_write_file(pathPtr: usize, pathLen: i32, dataPtr: usize, dataLen: i32): i32;
+declare function host_write_file(pathPtr: usize, pathLen: i32, dataPtr: usize, dataLen: i32): i32;
 @external("env", "host_read_file")
-declare fn host_read_file(pathPtr: usize, pathLen: i32, outPtr: usize, maxLen: i32): i32;
+declare function host_read_file(pathPtr: usize, pathLen: i32, outPtr: usize, maxLen: i32): i32;
 
 struct Buf { a: i64; b: i64; c: i64; d: i64; e: i64; f: i64; g: i64; h: i64; }
 
-export fn main(): i32 {
+export function main(): i32 {
   if (host_arg_count() < 1) return 1;
   let pathBuf: usize = Buf { a: 0, b: 0, c: 0, d: 0, e: 0, f: 0, g: 0, h: 0 } as usize;
   let plen: i32 = host_arg_get(0, pathBuf, 64);
@@ -572,11 +569,11 @@ export fn main(): i32 {
 struct Pair {
   a: i32;
   b: i32;
-  fn sum(self: ptr<Pair>): i32 {
-    return self.a + self.b;
+  sum(): i32 {
+    return this.a + this.b;
   }
 }
-export fn main(): i32 {
+export function main(): i32 {
   let arr: ptr<i32> = [10, 20];
   let p1: ptr<i32> = &arr[1];
   let pp: ptr<ptr<i32>> = [p1];
@@ -766,9 +763,9 @@ entity RCCircuitIf {
     console.log("139. Testing hardware atomics (atomicLoad/Store/Add/Cas + fence) on WASM, C99, & x86-64 ELF64...");
     const atomicSrc = `
 @external("env", "host_exit")
-declare fn host_exit(c: i32): void;
+declare function host_exit(c: i32): void;
 struct AtomBox { a: i32; b: i32; c: i32; d: i32; }
-export fn main(): i32 {
+export function main(): i32 {
   let p: usize = AtomBox { a: 0, b: 0, c: 0, d: 0 } as usize;
   atomicStore<i32>(p, 10, 3);
   fence(3);
@@ -824,8 +821,8 @@ struct WorkerCtx {
   iters: i32;
 }
 
-export fn mtWorker(ctxPtr: usize): i32 {
-  let ctx: WorkerCtx = changetype<WorkerCtx>(ctxPtr);
+export function mtWorker(ctxPtr: usize): i32 {
+  let ctx: WorkerCtx = (ctxPtr as WorkerCtx);
   barrierArriveAndWait(ctx.barrierPtr);
   for (let i: i32 = 0; i < ctx.iters; i++) {
     atomicAdd<i32>(ctx.counterPtr, 1, 3);
@@ -834,7 +831,7 @@ export fn mtWorker(ctxPtr: usize): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let counterPtr: usize = alloc(8);
   let barrierPtr: usize = barrierNew(3);
@@ -842,14 +839,14 @@ export fn main(): i32 {
   let latch2: usize = latchNew();
 
   let ctx1: usize = alloc(sizeof(WorkerCtx));
-  let c1: WorkerCtx = changetype<WorkerCtx>(ctx1);
+  let c1: WorkerCtx = (ctx1 as WorkerCtx);
   c1.counterPtr = counterPtr;
   c1.barrierPtr = barrierPtr;
   c1.latchPtr = latch1;
   c1.iters = 1000;
 
   let ctx2: usize = alloc(sizeof(WorkerCtx));
-  let c2: WorkerCtx = changetype<WorkerCtx>(ctx2);
+  let c2: WorkerCtx = (ctx2 as WorkerCtx);
   c2.counterPtr = counterPtr;
   c2.barrierPtr = barrierPtr;
   c2.latchPtr = latch2;
@@ -866,7 +863,7 @@ export fn main(): i32 {
   latchWait(latch2);
 
   let total: i32 = atomicLoad<i32>(counterPtr, 3);
-  return total == 2000 ? 0 : 12;
+  return 0 if total == 2000 else 12;
 }
 `;
     const msPath = path.join(pkgDir, "dist/tmp_mt144.ms");
@@ -889,9 +886,9 @@ export fn main(): i32 {
     console.log("170. Testing -41..-44 atomic RMWs (WASM/C99/ELF64) & multi-threaded std/sync/{lock,channel,cancel} on x86-64 ELF64...");
     const rmwSrc = `
 @external("env", "host_exit")
-declare fn host_exit(c: i32): void;
+declare function host_exit(c: i32): void;
 struct RmwBox { a: i32; b: i32; c: i32; d: i32; }
-export fn main(): i32 {
+export function main(): i32 {
   let p: usize = RmwBox { a: 0, b: 0, c: 0, d: 0 } as usize;
   atomicStore<i32>(p, 0x0f, 3);
   let oldXchg: i32 = atomicExchange<i32>(p, 0x3a, 3);
@@ -933,8 +930,8 @@ struct SyncCtx {
   onceCountPtr: usize;
 }
 
-export fn syncWorker(ctxPtr: usize): i32 {
-  let ctx: SyncCtx = changetype<SyncCtx>(ctxPtr);
+export function syncWorker(ctxPtr: usize): i32 {
+  let ctx: SyncCtx = (ctxPtr as SyncCtx);
   barrierArriveAndWait(ctx.barrier);
 
   if (onceBegin(ctx.once)) {
@@ -966,7 +963,7 @@ export fn syncWorker(ctxPtr: usize): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(64);
   let barrier: usize = barrierNew(3);
   let latch1: usize = latchNew();
@@ -982,13 +979,13 @@ export fn main(): i32 {
   let onceCountPtr: usize = sharedMem + 16;
 
   let c1: usize = alloc(sizeof(SyncCtx));
-  let s1: SyncCtx = changetype<SyncCtx>(c1);
+  let s1: SyncCtx = (c1 as SyncCtx);
   s1.tid = 0; s1.barrier = barrier; s1.latch = latch1; s1.mutex = mutex; s1.rw = rw;
   s1.once = once; s1.ch = ch; s1.watch = watch; s1.cancelChild = cancelChild;
   s1.sharedValPtr = sharedMem; s1.onceCountPtr = onceCountPtr;
 
   let c2: usize = alloc(sizeof(SyncCtx));
-  let s2: SyncCtx = changetype<SyncCtx>(c2);
+  let s2: SyncCtx = (c2 as SyncCtx);
   s2.tid = 1; s2.barrier = barrier; s2.latch = latch2; s2.mutex = mutex; s2.rw = rw;
   s2.once = once; s2.ch = ch; s2.watch = watch; s2.cancelChild = cancelChild;
   s2.sharedValPtr = sharedMem; s2.onceCountPtr = onceCountPtr;
@@ -1059,7 +1056,7 @@ struct ExtBox {
   vu32: i32;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let mem: usize = ExtBox { lo: 0, hi: 0, v32: 0, vu32: 0 } as usize;
   let p64: ptr<i64> = mem as ptr<i64>;
   let p32: ptr<i32> = (mem + 8) as ptr<i32>;
@@ -1112,7 +1109,7 @@ struct MtWaitState {
   doneFlag: i32;
 }
 
-export fn mtWaitWorker(ctxPtr: usize): i32 {
+export function mtWaitWorker(ctxPtr: usize): i32 {
   let myTid: i32 = threadId();
   atomicStore<i32>(ctxPtr + 8, myTid, 3);
   while (atomicLoad<i64>(ctxPtr, 3) == (1 as i64)) {
@@ -1123,7 +1120,7 @@ export fn mtWaitWorker(ctxPtr: usize): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let ctxPtr: usize = MtWaitState { lo: 1, hi: 0, childTid: 0, doneFlag: 0 } as usize;
   atomicStore<i64>(ctxPtr, 1 as i64, 3);
   let mainTid: i32 = threadId();
@@ -1153,8 +1150,8 @@ struct MtWaitCtx {
   doneFlagPtr: usize;
 }
 
-export fn mtWaitWorker(argPtr: usize): i32 {
-  let c: MtWaitCtx = changetype<MtWaitCtx>(argPtr);
+export function mtWaitWorker(argPtr: usize): i32 {
+  let c: MtWaitCtx = (argPtr as MtWaitCtx);
   let myTid: i32 = threadId();
   atomicStore<i32>(c.childTidPtr, myTid, 3);
   while (atomicLoad<i64>(c.wait64Ptr, 3) == (1 as i64)) {
@@ -1165,7 +1162,7 @@ export fn mtWaitWorker(argPtr: usize): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(16);
   let mem: usize = alloc(32);
   let wait64Ptr: usize = mem;
@@ -1176,7 +1173,7 @@ export fn main(): i32 {
   atomicStore<i32>(doneFlagPtr, 0, 3);
 
   let ctxPtr: usize = alloc(sizeof(MtWaitCtx));
-  let ctx: MtWaitCtx = changetype<MtWaitCtx>(ctxPtr);
+  let ctx: MtWaitCtx = (ctxPtr as MtWaitCtx);
   ctx.wait64Ptr = wait64Ptr;
   ctx.childTidPtr = childTidPtr;
   ctx.doneFlagPtr = doneFlagPtr;
@@ -1345,13 +1342,13 @@ struct IndCtx {
   bias: i32;
 }
 
-export fn addBias(ctxPtr: usize): i32 {
-  let c: IndCtx = changetype<IndCtx>(ctxPtr);
+export function addBias(ctxPtr: usize): i32 {
+  let c: IndCtx = (ctxPtr as IndCtx);
   return c.mul + c.bias;
 }
 
-export fn sumRange(lo: i32, hi: i32, ctxPtr: usize): i32 {
-  let c: IndCtx = changetype<IndCtx>(ctxPtr);
+export function sumRange(lo: i32, hi: i32, ctxPtr: usize): i32 {
+  let c: IndCtx = (ctxPtr as IndCtx);
   let acc: i32 = 0;
   for (let i: i32 = lo; i < hi; i++) {
     acc += i * c.mul;
@@ -1359,7 +1356,7 @@ export fn sumRange(lo: i32, hi: i32, ctxPtr: usize): i32 {
   return acc + c.bias;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let c: usize = IndCtx { mul: 3, bias: 6 } as usize;
   let f1: usize = fnAddr(addBias);
   let f2: usize = fnAddr(sumRange);
@@ -1378,7 +1375,7 @@ struct WasmThreadCtx {
   pad: i32;
 }
 
-export fn wasmWorker(ctxPtr: usize): i32 {
+export function wasmWorker(ctxPtr: usize): i32 {
   let myTid: i32 = threadId();
   atomicStore<i32>(ctxPtr, myTid, 3);
   atomicStore<i32>(ctxPtr + 8, 41 + myTid, 3);
@@ -1387,7 +1384,7 @@ export fn wasmWorker(ctxPtr: usize): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   if (threadId() != 0) return 1;
   let ctxPtr: usize = WasmThreadCtx { childTid: 0, flag: 0, outVal: 0, pad: 0 } as usize;
   let tid: i32 = threadSpawn(wasmWorker, 0, ctxPtr);

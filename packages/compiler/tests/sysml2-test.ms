@@ -4,7 +4,7 @@
 import { alloc, arenaInit, host_eprint, host_print } from "../stage0/arena";
 import { CST_ERROR, CstArena, CstNode, cstNodePtr } from "../dsl/linear-cst";
 import { StdBuf as Buf, stdBufDataPtr, stdBufLen, stdBufNew, diagBufCode, diagBufCount, diagBufNew } from "../std/text/buf";
-import { VerifyLevel } from "../std/formal/verify-pipeline";
+import { VerifyLevel } from "../std/verify/verify-pipeline";
 import { daeBuilderToModel, daeFormatCsv } from "../std/dae/dae-builder";
 import { daeActiveVarCount, daeSolve, daeStructuralSimplify } from "../std/dae/dae-model";
 import { daeEmitFmuXml } from "../std/dae/fmu";
@@ -78,18 +78,18 @@ import {
   sysmlLspWsSymbols,
 } from "../languages/sysml2/lsp-service";
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
-fn fail(msg: ptr<u8>): i32 {
+function fail(msg: ptr<u8>): i32 {
   host_eprint(msg as usize, cstrLen(msg as usize));
   return 1;
 }
 
-fn hasDiagCode(diagBufPtr: usize, targetCode: i32): bool {
+function hasDiagCode(diagBufPtr: usize, targetCode: i32): bool {
   let n: i32 = diagBufCount(diagBufPtr);
   for (let i: i32 = 0; i < n; i += 1) {
     if (diagBufCode(diagBufPtr, i) == targetCode) return true;
@@ -98,7 +98,7 @@ fn hasDiagCode(diagBufPtr: usize, targetCode: i32): bool {
 }
 
 @unsafe
-fn bufContainsLit(bufPtr: usize, lit: ptr<u8>): bool {
+function bufContainsLit(bufPtr: usize, lit: ptr<u8>): bool {
   let dp: usize = stdBufDataPtr(bufPtr);
   let dl: i32 = stdBufLen(bufPtr);
   let lp: usize = lit as usize;
@@ -118,7 +118,7 @@ fn bufContainsLit(bufPtr: usize, lit: ptr<u8>): bool {
 }
 
 @unsafe
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(64);
 
   // 1. Parse & Index Embedded KerML.sysml + SysML.sysml Stdlib
@@ -127,7 +127,7 @@ export fn main(): i32 {
   let stdArena: usize = sysmlGlrParseArena(stdBufDataPtr(stdBuf), stdBufLen(stdBuf));
   if (sysmlGlrCountCstErrors(stdArena) != 0) return fail("FAIL: parse errors in KerML/SysML stdlib\n" as ptr<u8>);
   let stdTblPtr: usize = sysmlIndexProgram(stdArena, 1);
-  let stdTbl: SysmlTable = changetype<SysmlTable>(stdTblPtr);
+  let stdTbl: SysmlTable = (stdTblPtr as SysmlTable);
   if (stdTbl.symCount < 100) return fail("FAIL: expected >=100 stdlib symbols\n" as ptr<u8>);
 
   // 2. Verify O(1) TaxonomyIndex subtyping on KerML ScalarValues + SysML Parts
@@ -165,9 +165,9 @@ package badPkg {
 " as ptr<u8>;
   let lintArena: usize = sysmlGlrParseArena(lintModel as usize, cstrLen(lintModel as usize));
   if (sysmlGlrCountCstErrors(lintArena) != 0) {
-    let ca: CstArena = changetype<CstArena>(lintArena);
+    let ca: CstArena = (lintArena as CstArena);
     for (let ei: i32 = 0; ei < ca.nodeCount; ei += 1) {
-      let en: CstNode = changetype<CstNode>(cstNodePtr(lintArena, ei));
+      let en: CstNode = ((cstNodePtr(lintArena, ei)) as CstNode);
       if (en.kind == CST_ERROR) {
         host_eprint(ca.srcPtr + (en.start as usize), en.end - en.start);
         host_eprint("\n" as usize, 1);
@@ -621,7 +621,7 @@ package EvalPkg {
   let forceSym: i32 = sysmlResolveName(evalTp, evalPkgSym, sysmlIntern(evalTp, "ForceCalc" as usize, 9));
 
   let evBox: usize = alloc(sizeof(SysmlEvalVal));
-  let ev: SysmlEvalVal = changetype<SysmlEvalVal>(evBox);
+  let ev: SysmlEvalVal = (evBox as SysmlEvalVal);
   if (sysmlEvalAttr(evalTp as ptr<SysmlTable>, distSym, evBox as ptr<SysmlEvalVal>) == 0) {
     return fail("FAIL: sysmlEvalAttr distM failed\n" as ptr<u8>);
   }

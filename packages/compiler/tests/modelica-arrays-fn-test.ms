@@ -8,13 +8,13 @@ import { moFlattenClass } from "../languages/modelica/flattener/flattener";
 import { MO_ARRAY_PRESERVE, MO_ARRAY_SCALARIZE } from "../languages/modelica/flattener/state";
 import { testFinish, testNew, testRun } from "../std/test/assert";
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
-export fn test_nested_inside_outside_connect(): i32 {
+export function test_nested_inside_outside_connect(): i32 {
   let moPtr: usize = "
     connector Pin
       Real v;
@@ -84,7 +84,7 @@ export fn test_nested_inside_outside_connect(): i32 {
   return 0;
 }
 
-export fn test_array_pins_for_connect(): i32 {
+export function test_array_pins_for_connect(): i32 {
   let moPtr: usize = "
     connector BusPin
       Real v[2];
@@ -119,7 +119,7 @@ export fn test_array_pins_for_connect(): i32 {
   return 0;
 }
 
-export fn test_user_fn_and_record(): i32 {
+export function test_user_fn_and_record(): i32 {
   let moPtr: usize = "
     record Point
       Real x;
@@ -173,7 +173,7 @@ export fn test_user_fn_and_record(): i32 {
   return 0;
 }
 
-export fn test_nd_arrays_slices_ctors(): i32 {
+export function test_nd_arrays_slices_ctors(): i32 {
   let moPtr: usize = "
     model NdTest
       Real A[2, 3] = {{1.0, 2.0, 3.0}, {4.0, 5.0, 6.0}};
@@ -196,7 +196,7 @@ export fn test_nd_arrays_slices_ctors(): i32 {
   " as usize;
   let bpPres: usize = moFlattenClass(moPtr, cstrLen(moPtr), "NdTest" as usize, 6, MO_ARRAY_PRESERVE);
   let vidA: i32 = dbFindVar(bpPres, "A" as usize, 1);
-  let shA: usize = vidA >= 0 ? dbVarShape(bpPres, vidA) : 0;
+  let shA: usize = dbVarShape(bpPres, vidA) if vidA >= 0 else 0;
   if (shA == 0 || shapeGetDim(shA, 0) != 2 || shapeGetDim(shA, 1) != 3 || shapeNumel(shA) != 6) return 1;
 
   let bp: usize = moFlattenClass(moPtr, cstrLen(moPtr), "NdTest" as usize, 6, MO_ARRAY_SCALARIZE);
@@ -220,7 +220,7 @@ export fn test_nd_arrays_slices_ctors(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let t: usize = testNew("modelica-arrays-fn" as usize, 18);
   testRun(t, test_nested_inside_outside_connect(), "nested_inside_outside_connect" as usize, 29);
   testRun(t, test_array_pins_for_connect(), "array_pins_for_connect" as usize, 22);

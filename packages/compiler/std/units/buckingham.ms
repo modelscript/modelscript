@@ -8,12 +8,12 @@ import { UnitSpec } from "./units";
 // Given k UnitSpec pointers, builds the 7 x k SI dimension matrix and computes
 // nullspace basis vectors (dimensionless Pi groups) via RREF.
 // outPiMat: (k * k) f64s, each row is one Pi group of k exponents. Returns number of Pi groups.
-export fn buckinghamPiGroups(unitPtrs: ptr<usize>, k: i32, outPiMat: ptr<f64>): i32 {
+export function buckinghamPiGroups(unitPtrs: ptr<usize>, k: i32, outPiMat: ptr<f64>): i32 {
   if (k <= 0) return 0;
   let rows: i32 = 7;
   let mat: ptr<f64> = stdAlloc(rows * k * 8) as ptr<f64>;
   for (let c: i32 = 0; c < k; c += 1) {
-    let u: UnitSpec = changetype<UnitSpec>(unitPtrs[c]);
+    let u: UnitSpec = (unitPtrs[c] as UnitSpec);
     mat[0 * k + c] = u.m as f64;
     mat[1 * k + c] = u.kg as f64;
     mat[2 * k + c] = u.s as f64;

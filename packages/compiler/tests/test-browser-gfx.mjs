@@ -211,7 +211,7 @@ async function runBrowserPass(label, launchOpts, modeExpectation) {
       `OK: gfx-demo.html rendered ${gfxStats.nonBg} non-bg pixels (${gfxStats.width}x${gfxStats.height}, badge="${backendBadge}", mode=${gfxStats.mode})`
     );
 
-    // 2. Test /gfx-msx-demo.html (<script type="text/modelscript"> + std/gfx/gfx2d + backend_webgpu)
+    // 2. Test /gfx-msx-demo.html (<script type="text/modelscript"> + std/platform/gfx/gfx2d + backend_webgpu)
     await page.goto(`http://127.0.0.1:${port}/gfx-msx-demo.html`, { waitUntil: "networkidle" });
     await page.waitForFunction(
       () => (document.getElementById("status")?.textContent || "").includes("GFX-MSX-OK"),

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Unified TensorGraph SoA Arena IR, Liveness-Based Static Scratch Planner, & Flat Tape/Dual VM.
 import { stdAlloc, stdArenaInit, stdArenaMark, stdArenaReset } from "../alloc/arena";
-import { cosApprox, expApprox, sinApprox } from "../math/ad-dual-unboxed";
+import { cosApprox, expApprox, sinApprox } from "../math/ad/dual-unboxed";
 import { erfF64, logF64, sigmoidF64, sqrtF64, tanhF64 } from "../math/elementary";
 import { CsrMatrix } from "../math/sparse-matrix";
 
@@ -62,10 +62,10 @@ export struct TensorGraph {
   csrCap: i32;
 }
 
-export fn tgNew(cap: i32): usize {
-  let c: i32 = cap > 0 ? cap : 128;
+export function tgNew(cap: i32): usize {
+  let c: i32 = cap if cap > 0 else 128;
   let gp: usize = stdAlloc(sizeof(TensorGraph));
-  let g: TensorGraph = changetype<TensorGraph>(gp);
+  let g: TensorGraph = (gp as TensorGraph);
   g.cap = c;
   g.nodeCount = 0;
   g.inputCount = 0;
@@ -132,7 +132,7 @@ function addTgNode(
   val: f64
 ): i32 {
   if (tgPtr == 0) return -1;
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
+  let g: TensorGraph = (tgPtr as TensorGraph);
   tgGrowIfNeeded(g);
   let id: i32 = g.nodeCount;
   g.opPtr[id] = op;
@@ -148,227 +148,227 @@ function addTgNode(
   return id;
 }
 
-export fn tgConst(tgPtr: usize, val: f64): i32 {
+export function tgConst(tgPtr: usize, val: f64): i32 {
   return addTgNode(tgPtr, OP_CONST, -1, -1, 0, 1, 1, val);
 }
 
-export fn tgInput(tgPtr: usize, idx: i32): i32 {
+export function tgInput(tgPtr: usize, idx: i32): i32 {
   if (tgPtr == 0) return -1;
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
+  let g: TensorGraph = (tgPtr as TensorGraph);
   if (idx + 1 > g.inputCount) g.inputCount = idx + 1;
   return addTgNode(tgPtr, OP_INPUT, idx, -1, 0, 1, 1, 0.0);
 }
 
-export fn tgInputShape(tgPtr: usize, idx: i32, s0: i32, s1: i32): i32 {
+export function tgInputShape(tgPtr: usize, idx: i32, s0: i32, s1: i32): i32 {
   if (tgPtr == 0) return -1;
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
-  let r0: i32 = s0 > 0 ? s0 : 1;
-  let r1: i32 = s1 > 0 ? s1 : 1;
+  let g: TensorGraph = (tgPtr as TensorGraph);
+  let r0: i32 = s0 if s0 > 0 else 1;
+  let r1: i32 = s1 if s1 > 0 else 1;
   let sz: i32 = r0 * r1;
   if (idx + sz > g.inputCount) g.inputCount = idx + sz;
   return addTgNode(tgPtr, OP_INPUT, idx, -1, 0, r0, r1, 0.0);
 }
 
-export fn tgVar(tgPtr: usize, idx: i32): i32 {
+export function tgVar(tgPtr: usize, idx: i32): i32 {
   if (tgPtr == 0) return -1;
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
+  let g: TensorGraph = (tgPtr as TensorGraph);
   if (idx + 1 > g.inputCount) g.inputCount = idx + 1;
   return addTgNode(tgPtr, OP_VAR, idx, -1, 0, 1, 1, 0.0);
 }
 
-export fn tgDer(tgPtr: usize, varNode: i32): i32 {
+export function tgDer(tgPtr: usize, varNode: i32): i32 {
   return addTgNode(tgPtr, OP_DER, varNode, -1, 0, 1, 1, 0.0);
 }
 
 function inferBinS0(g: TensorGraph, a: i32, b: i32): i32 {
-  let sa: i32 = (a >= 0 && a < g.nodeCount) ? g.s0Ptr[a] : 1;
-  let sb: i32 = (b >= 0 && b < g.nodeCount) ? g.s0Ptr[b] : 1;
-  return sa > sb ? sa : sb;
+  let sa: i32 = g.s0Ptr[a] if (a >= 0 && a < g.nodeCount) else 1;
+  let sb: i32 = g.s0Ptr[b] if (b >= 0 && b < g.nodeCount) else 1;
+  return sa if sa > sb else sb;
 }
 
 function inferBinS1(g: TensorGraph, a: i32, b: i32): i32 {
-  let sa: i32 = (a >= 0 && a < g.nodeCount) ? g.s1Ptr[a] : 1;
-  let sb: i32 = (b >= 0 && b < g.nodeCount) ? g.s1Ptr[b] : 1;
-  return sa > sb ? sa : sb;
+  let sa: i32 = g.s1Ptr[a] if (a >= 0 && a < g.nodeCount) else 1;
+  let sb: i32 = g.s1Ptr[b] if (b >= 0 && b < g.nodeCount) else 1;
+  return sa if sa > sb else sb;
 }
 
-export fn tgAdd(tgPtr: usize, a: i32, b: i32): i32 {
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
+export function tgAdd(tgPtr: usize, a: i32, b: i32): i32 {
+  let g: TensorGraph = (tgPtr as TensorGraph);
   return addTgNode(tgPtr, OP_ADD, a, b, 0, inferBinS0(g, a, b), inferBinS1(g, a, b), 0.0);
 }
 
-export fn tgSub(tgPtr: usize, a: i32, b: i32): i32 {
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
+export function tgSub(tgPtr: usize, a: i32, b: i32): i32 {
+  let g: TensorGraph = (tgPtr as TensorGraph);
   return addTgNode(tgPtr, OP_SUB, a, b, 0, inferBinS0(g, a, b), inferBinS1(g, a, b), 0.0);
 }
 
-export fn tgMul(tgPtr: usize, a: i32, b: i32): i32 {
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
+export function tgMul(tgPtr: usize, a: i32, b: i32): i32 {
+  let g: TensorGraph = (tgPtr as TensorGraph);
   return addTgNode(tgPtr, OP_MUL, a, b, 0, inferBinS0(g, a, b), inferBinS1(g, a, b), 0.0);
 }
 
-export fn tgDiv(tgPtr: usize, a: i32, b: i32): i32 {
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
+export function tgDiv(tgPtr: usize, a: i32, b: i32): i32 {
+  let g: TensorGraph = (tgPtr as TensorGraph);
   return addTgNode(tgPtr, OP_DIV, a, b, 0, inferBinS0(g, a, b), inferBinS1(g, a, b), 0.0);
 }
 
-export fn tgNeg(tgPtr: usize, a: i32): i32 {
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
-  let s0: i32 = (a >= 0 && a < g.nodeCount) ? g.s0Ptr[a] : 1;
-  let s1: i32 = (a >= 0 && a < g.nodeCount) ? g.s1Ptr[a] : 1;
+export function tgNeg(tgPtr: usize, a: i32): i32 {
+  let g: TensorGraph = (tgPtr as TensorGraph);
+  let s0: i32 = g.s0Ptr[a] if (a >= 0 && a < g.nodeCount) else 1;
+  let s1: i32 = g.s1Ptr[a] if (a >= 0 && a < g.nodeCount) else 1;
   return addTgNode(tgPtr, OP_NEG, a, -1, 0, s0, s1, 0.0);
 }
 
-export fn tgSin(tgPtr: usize, a: i32): i32 {
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
-  let s0: i32 = (a >= 0 && a < g.nodeCount) ? g.s0Ptr[a] : 1;
-  let s1: i32 = (a >= 0 && a < g.nodeCount) ? g.s1Ptr[a] : 1;
+export function tgSin(tgPtr: usize, a: i32): i32 {
+  let g: TensorGraph = (tgPtr as TensorGraph);
+  let s0: i32 = g.s0Ptr[a] if (a >= 0 && a < g.nodeCount) else 1;
+  let s1: i32 = g.s1Ptr[a] if (a >= 0 && a < g.nodeCount) else 1;
   return addTgNode(tgPtr, OP_SIN, a, -1, 0, s0, s1, 0.0);
 }
 
-export fn tgCos(tgPtr: usize, a: i32): i32 {
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
-  let s0: i32 = (a >= 0 && a < g.nodeCount) ? g.s0Ptr[a] : 1;
-  let s1: i32 = (a >= 0 && a < g.nodeCount) ? g.s1Ptr[a] : 1;
+export function tgCos(tgPtr: usize, a: i32): i32 {
+  let g: TensorGraph = (tgPtr as TensorGraph);
+  let s0: i32 = g.s0Ptr[a] if (a >= 0 && a < g.nodeCount) else 1;
+  let s1: i32 = g.s1Ptr[a] if (a >= 0 && a < g.nodeCount) else 1;
   return addTgNode(tgPtr, OP_COS, a, -1, 0, s0, s1, 0.0);
 }
 
-export fn tgExp(tgPtr: usize, a: i32): i32 {
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
-  let s0: i32 = (a >= 0 && a < g.nodeCount) ? g.s0Ptr[a] : 1;
-  let s1: i32 = (a >= 0 && a < g.nodeCount) ? g.s1Ptr[a] : 1;
+export function tgExp(tgPtr: usize, a: i32): i32 {
+  let g: TensorGraph = (tgPtr as TensorGraph);
+  let s0: i32 = g.s0Ptr[a] if (a >= 0 && a < g.nodeCount) else 1;
+  let s1: i32 = g.s1Ptr[a] if (a >= 0 && a < g.nodeCount) else 1;
   return addTgNode(tgPtr, OP_EXP, a, -1, 0, s0, s1, 0.0);
 }
 
-fn tgUnarySameShape(tgPtr: usize, op: i32, a: i32): i32 {
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
-  let s0: i32 = (a >= 0 && a < g.nodeCount) ? g.s0Ptr[a] : 1;
-  let s1: i32 = (a >= 0 && a < g.nodeCount) ? g.s1Ptr[a] : 1;
+function tgUnarySameShape(tgPtr: usize, op: i32, a: i32): i32 {
+  let g: TensorGraph = (tgPtr as TensorGraph);
+  let s0: i32 = g.s0Ptr[a] if (a >= 0 && a < g.nodeCount) else 1;
+  let s1: i32 = g.s1Ptr[a] if (a >= 0 && a < g.nodeCount) else 1;
   return addTgNode(tgPtr, op, a, -1, 0, s0, s1, 0.0);
 }
 
-export fn tgLog(tgPtr: usize, a: i32): i32 { return tgUnarySameShape(tgPtr, OP_LOG, a); }
-export fn tgSqrt(tgPtr: usize, a: i32): i32 { return tgUnarySameShape(tgPtr, OP_SQRT, a); }
-export fn tgTanh(tgPtr: usize, a: i32): i32 { return tgUnarySameShape(tgPtr, OP_TANH, a); }
-export fn tgSigmoid(tgPtr: usize, a: i32): i32 { return tgUnarySameShape(tgPtr, OP_SIGMOID, a); }
-export fn tgRelu(tgPtr: usize, a: i32): i32 { return tgUnarySameShape(tgPtr, OP_RELU, a); }
-export fn tgGelu(tgPtr: usize, a: i32): i32 { return tgUnarySameShape(tgPtr, OP_GELU, a); }
-export fn tgSoftmax(tgPtr: usize, a: i32): i32 { return tgUnarySameShape(tgPtr, OP_SOFTMAX, a); }
-export fn tgLayerNorm(tgPtr: usize, a: i32): i32 { return tgUnarySameShape(tgPtr, OP_LAYERNORM, a); }
-export fn tgReduceMax(tgPtr: usize, a: i32): i32 { return addTgNode(tgPtr, OP_REDUCE_MAX, a, -1, 0, 1, 1, 0.0); }
+export function tgLog(tgPtr: usize, a: i32): i32 { return tgUnarySameShape(tgPtr, OP_LOG, a); }
+export function tgSqrt(tgPtr: usize, a: i32): i32 { return tgUnarySameShape(tgPtr, OP_SQRT, a); }
+export function tgTanh(tgPtr: usize, a: i32): i32 { return tgUnarySameShape(tgPtr, OP_TANH, a); }
+export function tgSigmoid(tgPtr: usize, a: i32): i32 { return tgUnarySameShape(tgPtr, OP_SIGMOID, a); }
+export function tgRelu(tgPtr: usize, a: i32): i32 { return tgUnarySameShape(tgPtr, OP_RELU, a); }
+export function tgGelu(tgPtr: usize, a: i32): i32 { return tgUnarySameShape(tgPtr, OP_GELU, a); }
+export function tgSoftmax(tgPtr: usize, a: i32): i32 { return tgUnarySameShape(tgPtr, OP_SOFTMAX, a); }
+export function tgLayerNorm(tgPtr: usize, a: i32): i32 { return tgUnarySameShape(tgPtr, OP_LAYERNORM, a); }
+export function tgReduceMax(tgPtr: usize, a: i32): i32 { return addTgNode(tgPtr, OP_REDUCE_MAX, a, -1, 0, 1, 1, 0.0); }
 
-export fn tgWhere(tgPtr: usize, cond: i32, a: i32, b: i32): i32 {
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
-  let s0: i32 = (a >= 0 && a < g.nodeCount) ? g.s0Ptr[a] : 1;
-  let s1: i32 = (a >= 0 && a < g.nodeCount) ? g.s1Ptr[a] : 1;
+export function tgWhere(tgPtr: usize, cond: i32, a: i32, b: i32): i32 {
+  let g: TensorGraph = (tgPtr as TensorGraph);
+  let s0: i32 = g.s0Ptr[a] if (a >= 0 && a < g.nodeCount) else 1;
+  let s1: i32 = g.s1Ptr[a] if (a >= 0 && a < g.nodeCount) else 1;
   return addTgNode(tgPtr, OP_WHERE, a, b, cond, s0, s1, 0.0);
 }
 
 // 2D valid convolution: x (inH x inW) * w (kH x kW) -> (outH x outW)
-export fn tgConv2d(tgPtr: usize, x: i32, w: i32): i32 {
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
-  let inH: i32 = (x >= 0 && x < g.nodeCount) ? g.s0Ptr[x] : 1;
-  let inW: i32 = (x >= 0 && x < g.nodeCount) ? g.s1Ptr[x] : 1;
-  let kH: i32 = (w >= 0 && w < g.nodeCount) ? g.s0Ptr[w] : 1;
-  let kW: i32 = (w >= 0 && w < g.nodeCount) ? g.s1Ptr[w] : 1;
+export function tgConv2d(tgPtr: usize, x: i32, w: i32): i32 {
+  let g: TensorGraph = (tgPtr as TensorGraph);
+  let inH: i32 = g.s0Ptr[x] if (x >= 0 && x < g.nodeCount) else 1;
+  let inW: i32 = g.s1Ptr[x] if (x >= 0 && x < g.nodeCount) else 1;
+  let kH: i32 = g.s0Ptr[w] if (w >= 0 && w < g.nodeCount) else 1;
+  let kW: i32 = g.s1Ptr[w] if (w >= 0 && w < g.nodeCount) else 1;
   let outH: i32 = inH - kH + 1;
   let outW: i32 = inW - kW + 1;
-  return addTgNode(tgPtr, OP_CONV2D, x, w, 0, outH > 0 ? outH : 1, outW > 0 ? outW : 1, 0.0);
+  return addTgNode(tgPtr, OP_CONV2D, x, w, 0, outH if outH > 0 else 1, outW if outW > 0 else 1, 0.0);
 }
 
-export fn tgMatmul(tgPtr: usize, a: i32, b: i32): i32 {
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
-  let m: i32 = (a >= 0 && a < g.nodeCount) ? g.s0Ptr[a] : 1;
-  let n: i32 = (b >= 0 && b < g.nodeCount) ? g.s1Ptr[b] : 1;
+export function tgMatmul(tgPtr: usize, a: i32, b: i32): i32 {
+  let g: TensorGraph = (tgPtr as TensorGraph);
+  let m: i32 = g.s0Ptr[a] if (a >= 0 && a < g.nodeCount) else 1;
+  let n: i32 = g.s1Ptr[b] if (b >= 0 && b < g.nodeCount) else 1;
   return addTgNode(tgPtr, OP_MATMUL, a, b, 0, m, n, 0.0);
 }
 
-export fn tgSum(tgPtr: usize, a: i32): i32 {
+export function tgSum(tgPtr: usize, a: i32): i32 {
   return addTgNode(tgPtr, OP_SUM, a, -1, 0, 1, 1, 0.0);
 }
 
-export fn tgEq(tgPtr: usize, lhs: i32, rhs: i32): i32 {
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
+export function tgEq(tgPtr: usize, lhs: i32, rhs: i32): i32 {
+  let g: TensorGraph = (tgPtr as TensorGraph);
   return addTgNode(tgPtr, OP_EQ, lhs, rhs, 0, inferBinS0(g, lhs, rhs), inferBinS1(g, lhs, rhs), 0.0);
 }
 
-export fn tgSolve(tgPtr: usize, a: i32, b: i32): i32 {
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
+export function tgSolve(tgPtr: usize, a: i32, b: i32): i32 {
+  let g: TensorGraph = (tgPtr as TensorGraph);
   return addTgNode(tgPtr, OP_SOLVE, a, b, 0, inferBinS0(g, a, b), inferBinS1(g, a, b), 0.0);
 }
 
 function tgAddCsrRef(g: TensorGraph, csrPtr: usize): i32 {
   if (g.csrCount >= g.csrCap) {
-    let newCap: i32 = g.csrCap > 0 ? g.csrCap * 2 : 8;
+    let newCap: i32 = g.csrCap * 2 if g.csrCap > 0 else 8;
     let nArr: usize = stdAlloc(newCap * sizeof(TgCsrRef));
     for (let i: i32 = 0; i < g.csrCount; i += 1) {
-      let srcRef: TgCsrRef = changetype<TgCsrRef>(g.csrArrPtr + ((i * sizeof(TgCsrRef)) as usize));
-      let dstRef: TgCsrRef = changetype<TgCsrRef>(nArr + ((i * sizeof(TgCsrRef)) as usize));
+      let srcRef: TgCsrRef = ((g.csrArrPtr + ((i * sizeof(TgCsrRef)) as usize)) as TgCsrRef);
+      let dstRef: TgCsrRef = ((nArr + ((i * sizeof(TgCsrRef)) as usize)) as TgCsrRef);
       dstRef.csrPtr = srcRef.csrPtr;
     }
     g.csrArrPtr = nArr;
     g.csrCap = newCap;
   }
   let idx: i32 = g.csrCount;
-  let r: TgCsrRef = changetype<TgCsrRef>(g.csrArrPtr + ((idx * sizeof(TgCsrRef)) as usize));
+  let r: TgCsrRef = ((g.csrArrPtr + ((idx * sizeof(TgCsrRef)) as usize)) as TgCsrRef);
   r.csrPtr = csrPtr;
   g.csrCount = idx + 1;
   return idx;
 }
 
-export fn tgNodeCsrPtr(tgPtr: usize, nodeId: i32): usize {
+export function tgNodeCsrPtr(tgPtr: usize, nodeId: i32): usize {
   if (tgPtr == 0) return 0;
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
+  let g: TensorGraph = (tgPtr as TensorGraph);
   if (nodeId < 0 || nodeId >= g.nodeCount) return 0;
   if (g.opPtr[nodeId] != OP_CSR_MATVEC) return 0;
   let idx: i32 = g.auxPtr[nodeId];
   if (idx < 0 || idx >= g.csrCount || g.csrArrPtr == 0) return 0;
-  return changetype<TgCsrRef>(g.csrArrPtr + ((idx * sizeof(TgCsrRef)) as usize)).csrPtr;
+  return ((g.csrArrPtr + ((idx * sizeof(TgCsrRef)) as usize)) as TgCsrRef).csrPtr;
 }
 
-export fn tgCsrMatvec(tgPtr: usize, csrPtr: usize, xNode: i32): i32 {
+export function tgCsrMatvec(tgPtr: usize, csrPtr: usize, xNode: i32): i32 {
   if (tgPtr == 0 || csrPtr == 0) return -1;
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
-  let m: CsrMatrix = changetype<CsrMatrix>(csrPtr);
-  let rows: i32 = m.rows > 0 ? m.rows : 1;
+  let g: TensorGraph = (tgPtr as TensorGraph);
+  let m: CsrMatrix = (csrPtr as CsrMatrix);
+  let rows: i32 = m.rows if m.rows > 0 else 1;
   let csrIdx: i32 = tgAddCsrRef(g, csrPtr);
   return addTgNode(tgPtr, OP_CSR_MATVEC, xNode, -1, csrIdx, rows, 1, 0.0);
 }
 
-export fn tgSetNodeShape(tgPtr: usize, nodeId: i32, s0: i32, s1: i32): void {
+export function tgSetNodeShape(tgPtr: usize, nodeId: i32, s0: i32, s1: i32): void {
   if (tgPtr == 0) return;
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
+  let g: TensorGraph = (tgPtr as TensorGraph);
   if (nodeId >= 0 && nodeId < g.nodeCount) {
-    g.s0Ptr[nodeId] = s0 > 0 ? s0 : 1;
-    g.s1Ptr[nodeId] = s1 > 0 ? s1 : 1;
+    g.s0Ptr[nodeId] = s0 if s0 > 0 else 1;
+    g.s1Ptr[nodeId] = s1 if s1 > 0 else 1;
     g.scratchDirty = 1;
   }
 }
 
-export fn tgSetOutput(tgPtr: usize, nodeId: i32): void {
+export function tgSetOutput(tgPtr: usize, nodeId: i32): void {
   if (tgPtr == 0) return;
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
+  let g: TensorGraph = (tgPtr as TensorGraph);
   g.outputNode = nodeId;
   g.scratchDirty = 1;
 }
 
-export fn tgNodeCount(tgPtr: usize): i32 {
-  return tgPtr != 0 ? changetype<TensorGraph>(tgPtr).nodeCount : 0;
+export function tgNodeCount(tgPtr: usize): i32 {
+  return (tgPtr as TensorGraph).nodeCount if tgPtr != 0 else 0;
 }
 
-export fn tgInputCount(tgPtr: usize): i32 {
-  return tgPtr != 0 ? changetype<TensorGraph>(tgPtr).inputCount : 0;
+export function tgInputCount(tgPtr: usize): i32 {
+  return (tgPtr as TensorGraph).inputCount if tgPtr != 0 else 0;
 }
 
-export fn tgOutputNode(tgPtr: usize): i32 {
+export function tgOutputNode(tgPtr: usize): i32 {
   if (tgPtr == 0) return -1;
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
-  return g.outputNode >= 0 ? g.outputNode : (g.nodeCount - 1);
+  let g: TensorGraph = (tgPtr as TensorGraph);
+  return g.outputNode if g.outputNode >= 0 else (g.nodeCount - 1);
 }
 
-export fn tgOutputSize(tgPtr: usize): i32 {
+export function tgOutputSize(tgPtr: usize): i32 {
   if (tgPtr == 0) return 0;
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
+  let g: TensorGraph = (tgPtr as TensorGraph);
   let outId: i32 = tgOutputNode(tgPtr);
   if (outId < 0 || outId >= g.nodeCount) return 0;
   return g.s0Ptr[outId] * g.s1Ptr[outId];
@@ -377,9 +377,9 @@ export fn tgOutputSize(tgPtr: usize): i32 {
 // Liveness-based static scratch buffer planner.
 // Computes [def, lastUse] intervals and assigns reusable slot offsets so non-overlapping
 // intermediates share memory. Returns total scratch slot count.
-export fn tgPlanScratch(tgPtr: usize): i32 {
+export function tgPlanScratch(tgPtr: usize): i32 {
   if (tgPtr == 0) return 0;
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
+  let g: TensorGraph = (tgPtr as TensorGraph);
   let n: i32 = g.nodeCount;
   if (n <= 0) {
     g.scratchSlots = 0;
@@ -401,7 +401,7 @@ export fn tgPlanScratch(tgPtr: usize): i32 {
     if (op != OP_CONST && op != OP_INPUT && op != OP_VAR) {
       let l: i32 = g.lhsPtr[i];
       let r: i32 = g.rhsPtr[i];
-      let useEnd: i32 = (op == OP_MATMUL || op == OP_SUM || op == OP_CSR_MATVEC || op == OP_SOFTMAX || op == OP_LAYERNORM || op == OP_REDUCE_MAX || op == OP_CONV2D) ? (i + 1) : i;
+      let useEnd: i32 = (i + 1) if (op == OP_MATMUL || op == OP_SUM || op == OP_CSR_MATVEC || op == OP_SOFTMAX || op == OP_LAYERNORM || op == OP_REDUCE_MAX || op == OP_CONV2D) else i;
       if (l >= 0 && l < n && useEnd > lastUse[l]) lastUse[l] = useEnd;
       if (r >= 0 && r < n && useEnd > lastUse[r]) lastUse[r] = useEnd;
       if (op == OP_WHERE) {
@@ -416,7 +416,7 @@ export fn tgPlanScratch(tgPtr: usize): i32 {
     lastUse[outId] = n + 1;
   }
 
-  let slotFreeAt: ptr<i32> = stdAlloc((totalElems > 0 ? totalElems : 1) * 4) as ptr<i32>;
+  let slotFreeAt: ptr<i32> = stdAlloc((totalElems if totalElems > 0 else 1) * 4) as ptr<i32>;
   let totalSlots: i32 = 0;
 
   for (let i: i32 = 0; i < n; i += 1) {
@@ -460,9 +460,9 @@ export fn tgPlanScratch(tgPtr: usize): i32 {
   return totalSlots;
 }
 
-export fn tgEvalTape(tgPtr: usize, inputsPtr: ptr<f64>, outPtr: ptr<f64>): i32 {
+export function tgEvalTape(tgPtr: usize, inputsPtr: ptr<f64>, outPtr: ptr<f64>): i32 {
   if (tgPtr == 0) return -1;
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
+  let g: TensorGraph = (tgPtr as TensorGraph);
   let n: i32 = g.nodeCount;
   if (n <= 0) return -1;
   if (g.scratchDirty != 0 || g.scratchSlots <= 0 || (g.tapePtr as usize) == 0) {
@@ -482,7 +482,7 @@ export fn tgEvalTape(tgPtr: usize, inputsPtr: ptr<f64>, outPtr: ptr<f64>): i32 {
     } else if (op == OP_INPUT || op == OP_VAR) {
       let idx: i32 = g.lhsPtr[i];
       for (let e: i32 = 0; e < sz; e += 1) {
-        tape[dst + e] = hasInputs ? inputsPtr[idx + e] : 0.0;
+        tape[dst + e] = inputsPtr[idx + e] if hasInputs else 0.0;
       }
     } else if (op == OP_DER) {
       tape[dst] = 0.0;
@@ -494,8 +494,8 @@ export fn tgEvalTape(tgPtr: usize, inputsPtr: ptr<f64>, outPtr: ptr<f64>): i32 {
       let lsz: i32 = g.s0Ptr[l] * g.s1Ptr[l];
       let rsz: i32 = g.s0Ptr[r] * g.s1Ptr[r];
       for (let e: i32 = 0; e < sz; e += 1) {
-        let lv: f64 = tape[sl + (lsz > 1 ? e : 0)];
-        let rv: f64 = tape[sr + (rsz > 1 ? e : 0)];
+        let lv: f64 = tape[sl + (e if lsz > 1 else 0)];
+        let rv: f64 = tape[sr + (e if rsz > 1 else 0)];
         if (op == OP_ADD) tape[dst + e] = lv + rv;
         else if (op == OP_SUB || op == OP_EQ) tape[dst + e] = lv - rv;
         else if (op == OP_MUL) tape[dst + e] = lv * rv;
@@ -518,7 +518,7 @@ export fn tgEvalTape(tgPtr: usize, inputsPtr: ptr<f64>, outPtr: ptr<f64>): i32 {
         else if (op == OP_SQRT) tape[dst + e] = sqrtF64(lv);
         else if (op == OP_TANH) tape[dst + e] = tanhF64(lv);
         else if (op == OP_SIGMOID) tape[dst + e] = sigmoidF64(lv);
-        else if (op == OP_RELU) tape[dst + e] = lv > 0.0 ? lv : 0.0;
+        else if (op == OP_RELU) tape[dst + e] = lv if lv > 0.0 else 0.0;
         else tape[dst + e] = 0.5 * lv * (1.0 + erfF64(lv * 0.7071067811865475));
       }
     } else if (op == OP_SUM) {
@@ -534,7 +534,7 @@ export fn tgEvalTape(tgPtr: usize, inputsPtr: ptr<f64>, outPtr: ptr<f64>): i32 {
       let l: i32 = g.lhsPtr[i];
       let sl: i32 = g.slotPtr[l];
       let lsz: i32 = g.s0Ptr[l] * g.s1Ptr[l];
-      let mx: f64 = lsz > 0 ? tape[sl] : 0.0;
+      let mx: f64 = tape[sl] if lsz > 0 else 0.0;
       for (let e: i32 = 1; e < lsz; e += 1) {
         if (tape[sl + e] > mx) mx = tape[sl + e];
       }
@@ -587,7 +587,7 @@ export fn tgEvalTape(tgPtr: usize, inputsPtr: ptr<f64>, outPtr: ptr<f64>): i32 {
       let sr: i32 = g.slotPtr[r];
       let sc: i32 = g.slotPtr[cnd];
       for (let e: i32 = 0; e < sz; e += 1) {
-        tape[dst + e] = tape[sc + e] > 0.0 ? tape[sl + e] : tape[sr + e];
+        tape[dst + e] = tape[sl + e] if tape[sc + e] > 0.0 else tape[sr + e];
       }
     } else if (op == OP_CONV2D) {
       let l: i32 = g.lhsPtr[i];
@@ -633,7 +633,7 @@ export fn tgEvalTape(tgPtr: usize, inputsPtr: ptr<f64>, outPtr: ptr<f64>): i32 {
       let xSz: i32 = g.s0Ptr[l] * g.s1Ptr[l];
       let csrPtr: usize = tgNodeCsrPtr(tgPtr, i);
       if (csrPtr != 0) {
-        let m: CsrMatrix = changetype<CsrMatrix>(csrPtr);
+        let m: CsrMatrix = (csrPtr as CsrMatrix);
         let rp: ptr<i32> = m.rowPtr as ptr<i32>;
         let ci: ptr<i32> = m.colIdx as ptr<i32>;
         let vp: ptr<f64> = m.valsPtr as ptr<f64>;
@@ -664,7 +664,7 @@ export fn tgEvalTape(tgPtr: usize, inputsPtr: ptr<f64>, outPtr: ptr<f64>): i32 {
   return 0;
 }
 
-export fn tgEvalDual(
+export function tgEvalDual(
   tgPtr: usize,
   inputsPtr: ptr<f64>,
   tangentsPtr: ptr<f64>,
@@ -672,7 +672,7 @@ export fn tgEvalDual(
   outDerPtr: ptr<f64>
 ): i32 {
   if (tgPtr == 0) return -1;
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
+  let g: TensorGraph = (tgPtr as TensorGraph);
   let n: i32 = g.nodeCount;
   if (n <= 0) return -1;
   if (g.scratchDirty != 0 || g.scratchSlots <= 0 || (g.tapePtr as usize) == 0 || (g.tapeDerPtr as usize) == 0) {
@@ -695,12 +695,12 @@ export fn tgEvalDual(
     } else if (op == OP_INPUT || op == OP_VAR) {
       let idx: i32 = g.lhsPtr[i];
       for (let e: i32 = 0; e < sz; e += 1) {
-        tv[dst + e] = hasIn ? inputsPtr[idx + e] : 0.0;
-        td[dst + e] = hasTan ? tangentsPtr[idx + e] : 0.0;
+        tv[dst + e] = inputsPtr[idx + e] if hasIn else 0.0;
+        td[dst + e] = tangentsPtr[idx + e] if hasTan else 0.0;
       }
     } else if (op == OP_DER) {
       let varNode: i32 = g.lhsPtr[i];
-      let dVal: f64 = (varNode >= 0 && varNode < n) ? td[g.slotPtr[varNode]] : 0.0;
+      let dVal: f64 = td[g.slotPtr[varNode]] if (varNode >= 0 && varNode < n) else 0.0;
       tv[dst] = 0.0;
       td[dst] = dVal;
     } else if (op == OP_ADD || op == OP_SUB || op == OP_MUL || op == OP_DIV || op == OP_EQ || op == OP_SOLVE) {
@@ -711,8 +711,8 @@ export fn tgEvalDual(
       let lsz: i32 = g.s0Ptr[l] * g.s1Ptr[l];
       let rsz: i32 = g.s0Ptr[r] * g.s1Ptr[r];
       for (let e: i32 = 0; e < sz; e += 1) {
-        let li: i32 = sl + (lsz > 1 ? e : 0);
-        let ri: i32 = sr + (rsz > 1 ? e : 0);
+        let li: i32 = sl + (e if lsz > 1 else 0);
+        let ri: i32 = sr + (e if rsz > 1 else 0);
         let av: f64 = tv[li];
         let ad: f64 = td[li];
         let bv: f64 = tv[ri];
@@ -774,8 +774,8 @@ export fn tgEvalDual(
           tv[dst + e] = sg;
           td[dst + e] = sg * (1.0 - sg) * ad;
         } else if (op == OP_RELU) {
-          tv[dst + e] = av > 0.0 ? av : 0.0;
-          td[dst + e] = av > 0.0 ? ad : 0.0;
+          tv[dst + e] = av if av > 0.0 else 0.0;
+          td[dst + e] = ad if av > 0.0 else 0.0;
         } else {
           let cdf: f64 = 0.5 * (1.0 + erfF64(av * 0.7071067811865475));
           let pdf: f64 = 0.3989422804014327 * expApprox(-0.5 * av * av);
@@ -825,7 +825,7 @@ export fn tgEvalDual(
       let xSz: i32 = g.s0Ptr[l] * g.s1Ptr[l];
       let csrPtr: usize = tgNodeCsrPtr(tgPtr, i);
       if (csrPtr != 0) {
-        let m: CsrMatrix = changetype<CsrMatrix>(csrPtr);
+        let m: CsrMatrix = (csrPtr as CsrMatrix);
         let rp: ptr<i32> = m.rowPtr as ptr<i32>;
         let ci: ptr<i32> = m.colIdx as ptr<i32>;
         let vp: ptr<f64> = m.valsPtr as ptr<f64>;

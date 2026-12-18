@@ -69,53 +69,53 @@ export struct ConnectGraph {
   flowNextPtr: ptr<i32>;
   portFlowHeadPtr: ptr<i32>;
 
-  fn create(daePtr: usize): ptr<ConnectGraph> {
+  create(daePtr: usize): ptr<ConnectGraph> {
     return connectGraphNew(daePtr) as ptr<ConnectGraph>;
   }
 
-  fn newPort(self: ptr<ConnectGraph>): PortId {
-    return cgNewPort(self as usize) as PortId;
+  newPort(): PortId {
+    return cgNewPort(this as usize) as PortId;
   }
 
-  fn addPortVar(self: ptr<ConnectGraph>, portId: PortId, slotIdx: SlotIdx, varId: i32): void {
-    cgAddPortVar(self as usize, portId as i32, slotIdx as i32, varId);
+  addPortVar(portId: PortId, slotIdx: SlotIdx, varId: i32): void {
+    cgAddPortVar(this as usize, portId as i32, slotIdx as i32, varId);
   }
 
-  fn connectPorts(self: ptr<ConnectGraph>, portA: PortId, portB: PortId): void {
-    cgConnect(self as usize, portA as i32, portB as i32);
+  connectPorts(portA: PortId, portB: PortId): void {
+    cgConnect(this as usize, portA as i32, portB as i32);
   }
 
-  fn areConnected(self: ptr<ConnectGraph>, portA: PortId, portB: PortId): bool {
+  areConnected(portA: PortId, portB: PortId): bool {
     let a: i32 = portA as i32;
     let b: i32 = portB as i32;
-    if ((self as usize) == 0 || a < 0 || b < 0 || a >= self.portCount || b >= self.portCount) return false;
-    return ufFind(self.parentPtr, a) == ufFind(self.parentPtr, b);
+    if ((this as usize) == 0 || a < 0 || b < 0 || a >= this.portCount || b >= this.portCount) return false;
+    return ufFind(this.parentPtr, a) == ufFind(this.parentPtr, b);
   }
 
-  fn markRoot(self: ptr<ConnectGraph>, portId: PortId): void {
-    cgMarkRoot(self as usize, portId as i32);
+  markRoot(portId: PortId): void {
+    cgMarkRoot(this as usize, portId as i32);
   }
 
-  fn branch(self: ptr<ConnectGraph>, portA: PortId, portB: PortId): bool {
-    return cgBranch(self as usize, portA as i32, portB as i32);
+  branch(portA: PortId, portB: PortId): bool {
+    return cgBranch(this as usize, portA as i32, portB as i32);
   }
 
-  fn branchStatus(self: ptr<ConnectGraph>, portA: PortId, portB: PortId): BranchStatus {
+  branchStatus(portA: PortId, portB: PortId): BranchStatus {
     let a: i32 = portA as i32;
     let b: i32 = portB as i32;
-    if ((self as usize) == 0 || a < 0 || b < 0 || a >= self.portCount || b >= self.portCount) {
+    if ((this as usize) == 0 || a < 0 || b < 0 || a >= this.portCount || b >= this.portCount) {
       return BranchStatus.InvalidPort;
     }
-    return cgBranch(self as usize, a, b) ? BranchStatus.TreeEdge : BranchStatus.Cycle;
+    return BranchStatus.TreeEdge if cgBranch(this as usize, a, b) else BranchStatus.Cycle;
   }
 
-  fn emitEquations(self: ptr<ConnectGraph>): i32 {
-    return cgEmitEquations(self as usize);
+  emitEquations(): i32 {
+    return cgEmitEquations(this as usize);
   }
 
-  fn totalPorts(self: ptr<ConnectGraph>): i32 {
-    if ((self as usize) == 0) return 0;
-    return self.portCount;
+  totalPorts(): i32 {
+    if ((this as usize) == 0) return 0;
+    return this.portCount;
   }
 }
 
@@ -132,9 +132,9 @@ function growIntBuf(oldPtr: ptr<i32>, oldCap: i32, newCap: i32, fillMode: i32): 
   return np;
 }
 
-export fn connectGraphNew(daePtr: usize): usize {
+export function connectGraphNew(daePtr: usize): usize {
   let gp: usize = stdAlloc(sizeof(ConnectGraph));
-  let g: ConnectGraph = changetype<ConnectGraph>(gp);
+  let g: ConnectGraph = gp as ConnectGraph;
   g.daePtr = daePtr;
   g.portCount = 0;
   g.portCap = INIT_PORTS;
@@ -154,8 +154,8 @@ export fn connectGraphNew(daePtr: usize): usize {
   return gp;
 }
 
-export fn cgNewPort(gp: usize): i32 {
-  let g: ConnectGraph = changetype<ConnectGraph>(gp);
+export function cgNewPort(gp: usize): i32 {
+  let g: ConnectGraph = gp as ConnectGraph;
   if (g.portCount >= g.portCap) {
     let oc: i32 = g.portCap;
     let nc: i32 = oc * 2;
@@ -174,8 +174,8 @@ export fn cgNewPort(gp: usize): i32 {
   return id;
 }
 
-export fn cgAddPortVar(gp: usize, portId: i32, slotIdx: i32, varId: i32): void {
-  let g: ConnectGraph = changetype<ConnectGraph>(gp);
+export function cgAddPortVar(gp: usize, portId: i32, slotIdx: i32, varId: i32): void {
+  let g: ConnectGraph = gp as ConnectGraph;
   if (portId < 0 || portId >= g.portCount) return;
   if (g.portVarCount >= g.portVarCap) {
     let oc: i32 = g.portVarCap;
@@ -188,9 +188,9 @@ export fn cgAddPortVar(gp: usize, portId: i32, slotIdx: i32, varId: i32): void {
     g.portVarCap = nc;
   }
   let vp: usize = dbVarPtr(g.daePtr, varId);
-  let fl: i32 = vp != 0 ? changetype<DaeVarRec>(vp).flags : 0;
-  let isFlow: i32 = (fl & DAE_VFLAG_FLOW) != 0 ? 1 : 0;
-  let isStream: i32 = (fl & DAE_VFLAG_STREAM) != 0 ? 1 : 0;
+  let fl: i32 = (vp as DaeVarRec).flags if vp != 0 else 0;
+  let isFlow: i32 = 1 if (fl & DAE_VFLAG_FLOW) != 0 else 0;
+  let isStream: i32 = 1 if (fl & DAE_VFLAG_STREAM) != 0 else 0;
   let idx: i32 = g.portVarCount;
   g.pvVarIdPtr[idx] = varId;
   g.pvSlotPtr[idx] = slotIdx;
@@ -252,8 +252,8 @@ function findOrAddFlowNode(g: ConnectGraph, portId: i32, scopeId: i32, sign: i32
   return id;
 }
 
-export fn cgConnectScoped(gp: usize, scopeId: i32, portA: i32, signA: i32, portB: i32, signB: i32): void {
-  let g: ConnectGraph = changetype<ConnectGraph>(gp);
+export function cgConnectScoped(gp: usize, scopeId: i32, portA: i32, signA: i32, portB: i32, signB: i32): void {
+  let g: ConnectGraph = gp as ConnectGraph;
   if (portA < 0 || portB < 0 || portA >= g.portCount || portB >= g.portCount) return;
   g.portDegreePtr[portA] += 1;
   g.portDegreePtr[portB] += 1;
@@ -269,20 +269,20 @@ export fn cgConnectScoped(gp: usize, scopeId: i32, portA: i32, signA: i32, portB
   }
 }
 
-export fn cgConnect(gp: usize, portA: i32, portB: i32): void {
+export function cgConnect(gp: usize, portA: i32, portB: i32): void {
   cgConnectScoped(gp, 0, portA, 1, portB, 1);
 }
 
 // Overdetermined connector spanning-tree helpers (Connections.root / Connections.branch)
-export fn cgMarkRoot(gp: usize, portId: i32): void {
-  let g: ConnectGraph = changetype<ConnectGraph>(gp);
+export function cgMarkRoot(gp: usize, portId: i32): void {
+  let g: ConnectGraph = gp as ConnectGraph;
   if (portId < 0 || portId >= g.portCount || g.rootCount >= g.portCap) return;
   g.rootPortPtr[g.rootCount] = portId;
   g.rootCount += 1;
 }
 
-export fn cgIsRoot(gp: usize, portId: i32): bool {
-  let g: ConnectGraph = changetype<ConnectGraph>(gp);
+export function cgIsRoot(gp: usize, portId: i32): bool {
+  let g: ConnectGraph = gp as ConnectGraph;
   if (portId < 0 || portId >= g.portCount) return false;
   for (let i: i32 = 0; i < g.rootCount; i += 1) {
     if (g.rootPortPtr[i] == portId) return true;
@@ -290,8 +290,8 @@ export fn cgIsRoot(gp: usize, portId: i32): bool {
   return false;
 }
 
-export fn cgPortDegree(gp: usize, portId: i32): i32 {
-  let g: ConnectGraph = changetype<ConnectGraph>(gp);
+export function cgPortDegree(gp: usize, portId: i32): i32 {
+  let g: ConnectGraph = gp as ConnectGraph;
   if (portId < 0 || portId >= g.portCount) return 0;
   return g.portDegreePtr[portId];
 }
@@ -308,8 +308,8 @@ function findPortSlotVar(g: ConnectGraph, portId: i32, slotIdx: i32, wantStream:
   return -1;
 }
 
-export fn cgFindVarSlot(gp: usize, portId: i32, varId: i32): i32 {
-  let g: ConnectGraph = changetype<ConnectGraph>(gp);
+export function cgFindVarSlot(gp: usize, portId: i32, varId: i32): i32 {
+  let g: ConnectGraph = gp as ConnectGraph;
   if (portId < 0 || portId >= g.portCount || varId < 0) return -1;
   let cur: i32 = g.varListHeadPtr[portId];
   while (cur >= 0) {
@@ -319,8 +319,8 @@ export fn cgFindVarSlot(gp: usize, portId: i32, varId: i32): i32 {
   return -1;
 }
 
-export fn cgBuildInStreamExpr(gp: usize, portId: i32, slotIdx: i32): i32 {
-  let g: ConnectGraph = changetype<ConnectGraph>(gp);
+export function cgBuildInStreamExpr(gp: usize, portId: i32, slotIdx: i32): i32 {
+  let g: ConnectGraph = gp as ConnectGraph;
   if (portId < 0 || portId >= g.portCount) return -1;
   let root: i32 = ufFind(g.parentPtr, portId);
   let peerCount: i32 = 0;
@@ -338,8 +338,8 @@ export fn cgBuildInStreamExpr(gp: usize, portId: i32, slotIdx: i32): i32 {
     if (fVar >= 0) {
       let w: i32 = dbExprCall(g.daePtr, DB_FN_MAX, dbExprNeg(g.daePtr, dbExprVar(g.daePtr, fVar)), dbExprReal(g.daePtr, 0.0));
       let term: i32 = dbExprBin(g.daePtr, DB_OP_MUL, w, dbExprVar(g.daePtr, sVar));
-      numExpr = numExpr < 0 ? term : dbExprBin(g.daePtr, DB_OP_ADD, numExpr, term);
-      denExpr = denExpr < 0 ? w : dbExprBin(g.daePtr, DB_OP_ADD, denExpr, w);
+      numExpr = term if numExpr < 0 else dbExprBin(g.daePtr, DB_OP_ADD, numExpr, term);
+      denExpr = w if denExpr < 0 else dbExprBin(g.daePtr, DB_OP_ADD, denExpr, w);
     }
   }
   if (peerCount == 0) return -1;
@@ -351,8 +351,8 @@ export fn cgBuildInStreamExpr(gp: usize, portId: i32, slotIdx: i32): i32 {
   return dbExprVar(g.daePtr, singlePeerVar);
 }
 
-export fn cgBuildActualStreamExpr(gp: usize, portId: i32, slotIdx: i32): i32 {
-  let g: ConnectGraph = changetype<ConnectGraph>(gp);
+export function cgBuildActualStreamExpr(gp: usize, portId: i32, slotIdx: i32): i32 {
+  let g: ConnectGraph = gp as ConnectGraph;
   if (portId < 0 || portId >= g.portCount) return -1;
   let selfStream: i32 = findPortSlotVar(g, portId, slotIdx, 1, 0);
   if (selfStream < 0) selfStream = findPortSlotVar(g, portId, -1, 1, 0);
@@ -365,8 +365,8 @@ export fn cgBuildActualStreamExpr(gp: usize, portId: i32, slotIdx: i32): i32 {
 }
 
 // Returns true if adding (portA, portB) forms a spanning-tree edge (not a cycle).
-export fn cgBranch(gp: usize, portA: i32, portB: i32): bool {
-  let g: ConnectGraph = changetype<ConnectGraph>(gp);
+export function cgBranch(gp: usize, portA: i32, portB: i32): bool {
+  let g: ConnectGraph = gp as ConnectGraph;
   if (portA < 0 || portB < 0 || portA >= g.portCount || portB >= g.portCount) return false;
   let ra: i32 = ufFind(g.overdetParentPtr, portA);
   let rb: i32 = ufFind(g.overdetParentPtr, portB);
@@ -375,8 +375,8 @@ export fn cgBranch(gp: usize, portA: i32, portB: i32): bool {
   return true;
 }
 
-export fn cgEmitEquations(gp: usize): i32 {
-  let g: ConnectGraph = changetype<ConnectGraph>(gp);
+export function cgEmitEquations(gp: usize): i32 {
+  let g: ConnectGraph = gp as ConnectGraph;
   let emitted: i32 = 0;
 
   // Find max slot index across all port vars
@@ -386,7 +386,7 @@ export fn cgEmitEquations(gp: usize): i32 {
   }
   if (maxSlot < 0) return 0;
 
-  let cap: i32 = g.portCount > 0 ? g.portCount : 1;
+  let cap: i32 = g.portCount if g.portCount > 0 else 1;
   let groupVars: ptr<i32> = stdAlloc(cap * 4) as ptr<i32>;
   let groupSigns: ptr<i32> = stdAlloc(cap * 4) as ptr<i32>;
   // 1. Potential (across) variables: global equality chains per port equivalence class
@@ -443,10 +443,10 @@ export fn cgEmitEquations(gp: usize): i32 {
         }
         if (cnt > 0) {
           let v0: i32 = dbExprVar(g.daePtr, groupVars[0]);
-          let sumExpr: i32 = groupSigns[0] < 0 ? dbExprNeg(g.daePtr, v0) : v0;
+          let sumExpr: i32 = dbExprNeg(g.daePtr, v0) if groupSigns[0] < 0 else v0;
           for (let k: i32 = 1; k < cnt; k += 1) {
             let vk: i32 = dbExprVar(g.daePtr, groupVars[k]);
-            let term: i32 = groupSigns[k] < 0 ? dbExprNeg(g.daePtr, vk) : vk;
+            let term: i32 = dbExprNeg(g.daePtr, vk) if groupSigns[k] < 0 else vk;
             sumExpr = dbExprBin(g.daePtr, DB_OP_ADD, sumExpr, term);
           }
           let zeroExpr: i32 = dbExprReal(g.daePtr, 0.0);

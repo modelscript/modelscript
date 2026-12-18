@@ -52,7 +52,7 @@ import {
   TRBDF2_GAMMA,
   TrBdf2Workspace,
   Tsit5Workspace,
-} from "../std/sci/integrators";
+} from "../std/numeric/ode/integrators";
 
 export newtype SimVarId = i32;
 export newtype SimEqId = i32;
@@ -94,7 +94,7 @@ export struct AdvancedDaeConfig {
   sdeSteps: i32;
   jumpMaxEvents: i32;
 
-  export fn defaults(): AdvancedDaeConfig {
+  export defaults(): AdvancedDaeConfig {
     let cfg: AdvancedDaeConfig = stdAlloc(sizeof(AdvancedDaeConfig) as i32) as AdvancedDaeConfig;
     cfg.integrator = DaeIntegratorKind.DaeTsit5;
     cfg.t0 = 0.0;
@@ -106,7 +106,7 @@ export struct AdvancedDaeConfig {
     cfg.homotopyStrategy = HomotopyStrategy.Residual;
     cfg.qssOrder = 2;
     cfg.qssLiqss = false;
-    cfg.sdeSeed = 1337 as i64;
+    cfg.sdeSeed = 1337i64;
     cfg.sdeSteps = 100;
     cfg.jumpMaxEvents = 512;
     return cfg;
@@ -135,14 +135,14 @@ export struct AdvancedDaeResult {
 // ============================================================================
 
 @no_gc
-fn simCopyF64(dst: ptr<f64>, src: ptr<f64>, n: i32): void {
+function simCopyF64(dst: ptr<f64>, src: ptr<f64>, n: i32): void {
   for (let i: i32 = 0; i < n; i += 1) {
     dst[i] = src[i];
   }
 }
 
 @no_gc
-fn simScatterStateToEnv(stateVars: ptr<VarId>, yState: ptr<f64>, nStates: i32, envVals: ptr<f64>, envDim: i32): void {
+function simScatterStateToEnv(stateVars: ptr<VarId>, yState: ptr<f64>, nStates: i32, envVals: ptr<f64>, envDim: i32): void {
   for (let i: i32 = 0; i < nStates; i += 1) {
     let vid: i32 = stateVars[i] as i32;
     if (vid >= 0 && vid < envDim) {
@@ -152,7 +152,7 @@ fn simScatterStateToEnv(stateVars: ptr<VarId>, yState: ptr<f64>, nStates: i32, e
 }
 
 @no_gc
-fn simEvalRhsVec(
+function simEvalRhsVec(
   dae: ptr<DaeBuilder>,
   stateVars: ptr<VarId>,
   rhsExprs: ptr<ExprId>,
@@ -165,12 +165,12 @@ fn simEvalRhsVec(
   simScatterStateToEnv(stateVars, yState, nStates, envVals, envDim);
   for (let i: i32 = 0; i < nStates; i += 1) {
     let eid: ExprId = rhsExprs[i];
-    outF[i] = (eid as i32) >= 0 ? evalDaeExpr(dae, eid, envVals) : 0.0;
+    outF[i] = evalDaeExpr(dae, eid, envVals) if (eid as i32) >= 0 else 0.0;
   }
 }
 
 @no_gc
-fn simEvalRhsAndJacobian(
+function simEvalRhsAndJacobian(
   dae: ptr<DaeBuilder>,
   stateVars: ptr<VarId>,
   rhsExprs: ptr<ExprId>,
@@ -187,7 +187,7 @@ fn simEvalRhsAndJacobian(
   if (!needJac) {
     for (let row: i32 = 0; row < nStates; row += 1) {
       let eid: ExprId = rhsExprs[row];
-      outF[row] = (eid as i32) >= 0 ? evalDaeExpr(dae, eid, envVals) : 0.0;
+      outF[row] = evalDaeExpr(dae, eid, envVals) if (eid as i32) >= 0 else 0.0;
     }
     return;
   }
@@ -198,9 +198,7 @@ fn simEvalRhsAndJacobian(
     if (vid >= 0 && vid < envDim) envDots[vid] = 1.0;
     for (let row: i32 = 0; row < nStates; row += 1) {
       let eid: ExprId = rhsExprs[row];
-      let dv: DualVal = (eid as i32) >= 0
-        ? evalDaeExprDual(dae, eid, envVals, envDots)
-        : DualVal { val: 0.0, dot: 0.0 };
+      let dv: DualVal = evalDaeExprDual(dae, eid, envVals, envDots) if (eid as i32) >= 0 else DualVal { val: 0.0, dot: 0.0 };
       if (col == 0) outF[row] = dv.val;
       outJ[row * nStates + col] = dv.dot;
     }
@@ -209,7 +207,7 @@ fn simEvalRhsAndJacobian(
 }
 
 @no_gc
-fn simRecordPoint(
+function simRecordPoint(
   recIdx: i32,
   maxRec: i32,
   t: f64,
@@ -236,7 +234,7 @@ fn simRecordPoint(
 }
 
 @no_gc
-fn simMaxAbsVec(v: ptr<f64>, n: i32): f64 {
+function simMaxAbsVec(v: ptr<f64>, n: i32): f64 {
   let m: f64 = 0.0;
   for (let i: i32 = 0; i < n; i += 1) {
     let a: f64 = fabs(v[i]);
@@ -247,7 +245,7 @@ fn simMaxAbsVec(v: ptr<f64>, n: i32): f64 {
 }
 
 @no_gc
-fn simEvalTapeForwardSafe(tape: ptr<AdTape>, varVals: ptr<f64>, numVars: i32, tBuf: ptr<f64>): void {
+function simEvalTapeForwardSafe(tape: ptr<AdTape>, varVals: ptr<f64>, numVars: i32, tBuf: ptr<f64>): void {
   let len: i32 = tape.length;
   let kConst: i32 = TapeOp.Const as i32;
   let kVar: i32 = TapeOp.Var as i32;
@@ -271,7 +269,7 @@ fn simEvalTapeForwardSafe(tape: ptr<AdTape>, varVals: ptr<f64>, numVars: i32, tB
     if (op == kConst) {
       tBuf[i] = tape.vals[i];
     } else if (op == kVar) {
-      tBuf[i] = (a >= 0 && a < numVars) ? varVals[a] : 0.0;
+      tBuf[i] = varVals[a] if (a >= 0 && a < numVars) else 0.0;
     } else if (op == kAdd) {
       tBuf[i] = tBuf[a] + tBuf[b];
     } else if (op == kSub) {
@@ -301,7 +299,7 @@ fn simEvalTapeForwardSafe(tape: ptr<AdTape>, varVals: ptr<f64>, numVars: i32, tB
 }
 
 @no_gc
-fn simEvalTapeReverseSafe(
+function simEvalTapeReverseSafe(
   tape: ptr<AdTape>,
   tBuf: ptr<f64>,
   dtBuf: ptr<f64>,
@@ -378,7 +376,7 @@ fn simEvalTapeReverseSafe(
 }
 
 @no_gc
-fn simEvalTapesSystemSafe(
+function simEvalTapesSystemSafe(
   n: i32,
   tapes: ptr<usize>,
   outIndices: ptr<i32>,
@@ -395,7 +393,7 @@ fn simEvalTapesSystemSafe(
     let tape: ptr<AdTape> = tapes[row] as ptr<AdTape>;
     simEvalTapeForwardSafe(tape, zVals, totalVars, tBuf);
     let outIdx: i32 = outIndices[row];
-    outR[row] = (outIdx >= 0 && outIdx < tape.length) ? tBuf[outIdx] : 0.0;
+    outR[row] = tBuf[outIdx] if (outIdx >= 0 && outIdx < tape.length) else 0.0;
     if (needJac) {
       simEvalTapeReverseSafe(tape, tBuf, dtBuf, outIdx, gradsBuf, totalVars);
       let rOff: i32 = row * n;
@@ -446,7 +444,7 @@ export struct AdvancedDaeSimulator {
   lastHomotopyStatus: HomotopyStatus;
   lastResult: AdvancedDaeResult;
 
-  export fn create(
+  export create(
     dae: ptr<DaeBuilder>,
     config: AdvancedDaeConfig,
     pool: ptr<ScratchPool>
@@ -468,7 +466,7 @@ export struct AdvancedDaeSimulator {
     sim.rhsExprs = stdAlloc(sim.stateCap * 4) as ptr<ExprId>;
     sim.yInit = stdAlloc(sim.stateCap * 8) as ptr<f64>;
 
-    let envCap: i32 = (dae as usize) != 0 && dae.varCount > 16 ? dae.varCount : 64;
+    let envCap: i32 = dae.varCount if (dae as usize) != 0 && dae.varCount > 16 else 64;
     sim.yCur = stdAlloc(envCap * 8) as ptr<f64>;
     for (let i: i32 = 0; i < envCap; i += 1) sim.yCur[i] = 0.0;
     if ((dae as usize) != 0) {
@@ -515,52 +513,50 @@ export struct AdvancedDaeSimulator {
     return sim;
   }
 
-  export fn dispose(self: ptr<AdvancedDaeSimulator>): void {
-    if ((self.homotopy as usize) != 0) {
-      self.homotopy.dispose();
-      self.homotopy = 0 as ptr<HomotopySolver>;
+  export dispose(): void {
+    if ((this.homotopy as usize) != 0) {
+      this.homotopy.dispose();
+      this.homotopy = 0 as ptr<HomotopySolver>;
     }
-    if (self.ownsPool && (self.pool as usize) != 0) {
-      self.pool.dispose();
-      self.pool = 0 as ptr<ScratchPool>;
+    if (this.ownsPool && (this.pool as usize) != 0) {
+      this.pool.dispose();
+      this.pool = 0 as ptr<ScratchPool>;
     }
   }
 
-  export fn addStateEquation(
-    self: ptr<AdvancedDaeSimulator>,
+  export addStateEquation(
     varId: VarId,
     rhsExpr: ExprId,
     y0: f64
   ): SimEqId {
-    if (self.nStates >= self.stateCap) {
-      let nc: i32 = self.stateCap * 2;
+    if (this.nStates >= this.stateCap) {
+      let nc: i32 = this.stateCap * 2;
       let nv: ptr<VarId> = stdAlloc(nc * 4) as ptr<VarId>;
       let nr: ptr<ExprId> = stdAlloc(nc * 4) as ptr<ExprId>;
       let ny: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
-      for (let i: i32 = 0; i < self.nStates; i += 1) {
-        nv[i] = self.stateVars[i];
-        nr[i] = self.rhsExprs[i];
-        ny[i] = self.yInit[i];
+      for (let i: i32 = 0; i < this.nStates; i += 1) {
+        nv[i] = this.stateVars[i];
+        nr[i] = this.rhsExprs[i];
+        ny[i] = this.yInit[i];
       }
-      self.stateVars = nv;
-      self.rhsExprs = nr;
-      self.yInit = ny;
-      self.stateCap = nc;
+      this.stateVars = nv;
+      this.rhsExprs = nr;
+      this.yInit = ny;
+      this.stateCap = nc;
     }
-    let idx: i32 = self.nStates;
-    self.stateVars[idx] = varId;
-    self.rhsExprs[idx] = rhsExpr;
-    self.yInit[idx] = y0;
+    let idx: i32 = this.nStates;
+    this.stateVars[idx] = varId;
+    this.rhsExprs[idx] = rhsExpr;
+    this.yInit[idx] = y0;
     let vid: i32 = varId as i32;
-    if (vid >= 0 && vid < self.dae.varCount) {
-      self.yCur[vid] = y0;
+    if (vid >= 0 && vid < this.dae.varCount) {
+      this.yCur[vid] = y0;
     }
-    self.nStates = idx + 1;
+    this.nStates = idx + 1;
     return idx as SimEqId;
   }
 
-  export fn registerVectorAlias(
-    self: ptr<AdvancedDaeSimulator>,
+  export registerVectorAlias(
     elimVarId: i32,
     targetVarId: i32,
     lo: i32,
@@ -570,7 +566,7 @@ export struct AdvancedDaeSimulator {
     elimLen: i32,
     relSign: i32
   ): bool {
-    return self.aliasTable.tryAddVectorAlias(
+    return this.aliasTable.tryAddVectorAlias(
       elimVarId,
       targetVarId,
       SbgInterval.make(lo, 1, hi),
@@ -581,8 +577,7 @@ export struct AdvancedDaeSimulator {
     );
   }
 
-  export fn addVectorCoupling(
-    self: ptr<AdvancedDaeSimulator>,
+  export addVectorCoupling(
     dims: i32,
     eqDom: ptr<SbgSet>,
     unkDom: ptr<SbgSet>,
@@ -591,21 +586,21 @@ export struct AdvancedDaeSimulator {
     gainPtr: ptr<i32>,
     offPtr: ptr<i32>
   ): SbgEdgeId {
-    if (self.sbgGraph.dims != dims && dims > 0) {
-      self.sbgGraph = SbgGraph.create(dims, 0 as ptr<SbgSet>, 0 as ptr<SbgSet>, 0 as ptr<SbgPwlMap>, 0 as ptr<SbgPwlMap>);
+    if (this.sbgGraph.dims != dims && dims > 0) {
+      this.sbgGraph = SbgGraph.create(dims, 0 as ptr<SbgSet>, 0 as ptr<SbgSet>, 0 as ptr<SbgPwlMap>, 0 as ptr<SbgPwlMap>);
     }
-    let eqNode: SbgNodeId = self.sbgGraph.addNode(SbgNodeKind.Equation, eqArenaId, eqDom);
-    let unkNode: SbgNodeId = self.sbgGraph.addNode(SbgNodeKind.StateDer, unkArenaId, unkDom);
-    return self.sbgGraph.addEdge(eqNode, unkNode, eqDom, gainPtr, offPtr);
+    let eqNode: SbgNodeId = this.sbgGraph.addNode(SbgNodeKind.Equation, eqArenaId, eqDom);
+    let unkNode: SbgNodeId = this.sbgGraph.addNode(SbgNodeKind.StateDer, unkArenaId, unkDom);
+    return this.sbgGraph.addEdge(eqNode, unkNode, eqDom, gainPtr, offPtr);
   }
 
   // Runs SBG vector alias resolution, connected components, and bipartite matching.
-  export fn causalizeVectorSystem(self: ptr<AdvancedDaeSimulator>): SbgMatchResult {
-    sbgAliasResolveHot(self.aliasTable);
+  export causalizeVectorSystem(): SbgMatchResult {
+    sbgAliasResolveHot(this.aliasTable);
 
     // If caller did not populate custom array nodes, synthesize 1D SBG graph from registered states
-    if (self.sbgGraph.nodeCount == 0 && self.nStates > 0) {
-      let n: i32 = self.nStates;
+    if (this.sbgGraph.nodeCount == 0 && this.nStates > 0) {
+      let n: i32 = this.nStates;
       let domSet: ptr<SbgSet> = SbgSet.fromInterval(1, 1, n);
       let g: ptr<SbgGraph> = SbgGraph.create(
         1,
@@ -614,91 +609,90 @@ export struct AdvancedDaeSimulator {
         SbgPwlMap.identity(domSet),
         SbgPwlMap.identity(domSet)
       );
-      let gain: ptr<i32> = self.pool.allocI32(1);
-      let off: ptr<i32> = self.pool.allocI32(1);
+      let gain: ptr<i32> = this.pool.allocI32(1);
+      let off: ptr<i32> = this.pool.allocI32(1);
       gain[0] = 1;
       off[0] = 0;
       for (let i: i32 = 0; i < n; i += 1) {
         let ptSet: ptr<SbgSet> = SbgSet.fromInterval(i + 1, 1, i + 1);
         let eqN: SbgNodeId = g.addNode(SbgNodeKind.Equation, i, ptSet);
-        let unN: SbgNodeId = g.addNode(SbgNodeKind.StateDer, self.stateVars[i] as i32, ptSet);
+        let unN: SbgNodeId = g.addNode(SbgNodeKind.StateDer, this.stateVars[i] as i32, ptSet);
         g.addEdge(eqN, unN, ptSet, gain, off);
       }
-      self.sbgGraph = g;
+      this.sbgGraph = g;
     }
 
-    let _comps: ptr<SbgPwlMap> = self.sbgGraph.connectedComponents();
-    let mr: SbgMatchResult = self.sbgGraph.matchBipartite();
-    self.lastMatchStatus = mr.status;
-    self.lastResult.sbgMatchStatus = mr.status;
-    self.lastResult.aliasedVarCount = self.aliasTable.count;
-    if (mr.isFullEquationMatch && self.lastResult.status == DaeSimStatus.SimPending) {
-      self.lastResult.status = DaeSimStatus.SimCausalized;
+    let _comps: ptr<SbgPwlMap> = this.sbgGraph.connectedComponents();
+    let mr: SbgMatchResult = this.sbgGraph.matchBipartite();
+    this.lastMatchStatus = mr.status;
+    this.lastResult.sbgMatchStatus = mr.status;
+    this.lastResult.aliasedVarCount = this.aliasTable.count;
+    if (mr.isFullEquationMatch && this.lastResult.status == DaeSimStatus.SimPending) {
+      this.lastResult.status = DaeSimStatus.SimCausalized;
     }
     return mr;
   }
 
   // Solves initialization either via compiled AdTapes or via reverse-communication on registered DAE RHS.
-  export fn initializeHomotopy(
-    self: ptr<AdvancedDaeSimulator>,
+  export initializeHomotopy(
     tapes: ptr<usize>,
     outIndices: ptr<i32>,
     z0: ptr<f64>,
     totalVars: i32,
     outZ: ptr<f64>
   ): HomotopyStatus {
-    let n: i32 = self.nStates > 0 ? self.nStates : (totalVars > 0 ? totalVars : 1);
-    if ((self.homotopy as usize) == 0 || self.homotopy.n != n) {
-      if ((self.homotopy as usize) != 0) self.homotopy.dispose();
-      self.homotopy = HomotopySolver.create(n, self.config.homotopyStrategy, self.pool);
+    let n: i32 = this.nStates if this.nStates > 0 else (totalVars if totalVars > 0 else 1);
+    if ((this.homotopy as usize) == 0 || this.homotopy.n != n) {
+      if ((this.homotopy as usize) != 0) this.homotopy.dispose();
+      this.homotopy = HomotopySolver.create(n, this.config.homotopyStrategy, this.pool);
     }
 
-    let zStart: ptr<f64> = (z0 as usize) != 0 ? z0 : self.yInit;
+    let zStart: ptr<f64> = z0 if (z0 as usize) != 0 else this.yInit;
     let st: HomotopyStatus = HomotopyStatus.Pending;
 
     if ((tapes as usize) != 0) {
-      let tv: i32 = totalVars > n ? totalVars : n;
+      let tv: i32 = totalVars if totalVars > n else n;
       let maxTapeLen: i32 = 1;
       for (let r: i32 = 0; r < n; r += 1) {
         let tr: ptr<AdTape> = tapes[r] as ptr<AdTape>;
         if (tr.length > maxTapeLen) maxTapeLen = tr.length;
       }
-      with (scratchScope(self.pool)) {
-        let tBuf: ptr<f64> = self.pool.allocF64(maxTapeLen);
-        let dtBuf: ptr<f64> = self.pool.allocF64(maxTapeLen);
-        let gradsBuf: ptr<f64> = self.pool.allocF64(tv);
-        let rVec: ptr<f64> = self.pool.allocF64(n);
-        let jMat: ptr<f64> = self.pool.allocF64(n * n);
+      with (scratchScope(this.pool)) {
+        let tBuf: ptr<f64> = this.pool.allocF64(maxTapeLen);
+        let dtBuf: ptr<f64> = this.pool.allocF64(maxTapeLen);
+        let gradsBuf: ptr<f64> = this.pool.allocF64(tv);
+        let rVec: ptr<f64> = this.pool.allocF64(n);
+        let jMat: ptr<f64> = this.pool.allocF64(n * n);
 
-        self.homotopy.beginReverseComm(zStart);
-        while (self.homotopy.needsEval()) {
-          let zEval: ptr<f64> = self.homotopy.evalZ();
-          let needJ: bool = self.homotopy.evalNeedsJacobian();
+        this.homotopy.beginReverseComm(zStart);
+        while (this.homotopy.needsEval()) {
+          let zEval: ptr<f64> = this.homotopy.evalZ();
+          let needJ: bool = this.homotopy.evalNeedsJacobian();
           simEvalTapesSystemSafe(n, tapes, outIndices, zEval, tv, tBuf, dtBuf, gradsBuf, rVec, jMat, needJ);
-          self.homotopy.submitEval(rVec, jMat);
+          this.homotopy.submitEval(rVec, jMat);
         }
-        st = self.homotopy.status;
+        st = this.homotopy.status;
         if ((outZ as usize) != 0) {
-          simCopyF64(outZ, self.homotopy.z, n);
+          simCopyF64(outZ, this.homotopy.z, n);
         }
       }
-    } else if (self.nStates > 0) {
-      let envDim: i32 = self.dae.varCount > n ? self.dae.varCount : n;
-      with (scratchScope(self.pool)) {
-        let envVals: ptr<f64> = self.pool.allocF64(envDim);
-        let envDots: ptr<f64> = self.pool.allocF64(envDim);
-        let rVec: ptr<f64> = self.pool.allocF64(n);
-        let jMat: ptr<f64> = self.pool.allocF64(n * n);
-        simCopyF64(envVals, self.yCur, envDim);
+    } else if (this.nStates > 0) {
+      let envDim: i32 = this.dae.varCount if this.dae.varCount > n else n;
+      with (scratchScope(this.pool)) {
+        let envVals: ptr<f64> = this.pool.allocF64(envDim);
+        let envDots: ptr<f64> = this.pool.allocF64(envDim);
+        let rVec: ptr<f64> = this.pool.allocF64(n);
+        let jMat: ptr<f64> = this.pool.allocF64(n * n);
+        simCopyF64(envVals, this.yCur, envDim);
 
-        self.homotopy.beginReverseComm(zStart);
-        while (self.homotopy.needsEval()) {
-          let zEval: ptr<f64> = self.homotopy.evalZ();
-          let needJ: bool = self.homotopy.evalNeedsJacobian();
+        this.homotopy.beginReverseComm(zStart);
+        while (this.homotopy.needsEval()) {
+          let zEval: ptr<f64> = this.homotopy.evalZ();
+          let needJ: bool = this.homotopy.evalNeedsJacobian();
           simEvalRhsAndJacobian(
-            self.dae,
-            self.stateVars,
-            self.rhsExprs,
+            this.dae,
+            this.stateVars,
+            this.rhsExprs,
             n,
             zEval,
             envVals,
@@ -708,54 +702,54 @@ export struct AdvancedDaeSimulator {
             jMat,
             needJ
           );
-          self.homotopy.submitEval(rVec, jMat);
+          this.homotopy.submitEval(rVec, jMat);
         }
-        st = self.homotopy.status;
+        st = this.homotopy.status;
         if ((outZ as usize) != 0) {
-          simCopyF64(outZ, self.homotopy.z, n);
+          simCopyF64(outZ, this.homotopy.z, n);
         }
       }
     } else {
       st = HomotopyStatus.Diverged;
     }
 
-    self.lastHomotopyStatus = st;
-    self.lastResult.homotopyStatus = st;
+    this.lastHomotopyStatus = st;
+    this.lastResult.homotopyStatus = st;
     if (st == HomotopyStatus.Converged) {
-      if ((outZ as usize) != 0 && self.nStates > 0) {
-        simCopyF64(self.yInit, outZ, self.nStates);
-        simScatterStateToEnv(self.stateVars, outZ, self.nStates, self.yCur, self.dae.varCount);
+      if ((outZ as usize) != 0 && this.nStates > 0) {
+        simCopyF64(this.yInit, outZ, this.nStates);
+        simScatterStateToEnv(this.stateVars, outZ, this.nStates, this.yCur, this.dae.varCount);
       }
-      self.lastResult.status = DaeSimStatus.SimInitialized;
+      this.lastResult.status = DaeSimStatus.SimInitialized;
     }
     return st;
   }
 
-  fn ensureWorkspaces(self: ptr<AdvancedDaeSimulator>, n: i32): void {
-    if (self.wsDim == n && (self.tsit5 as usize) != 0) return;
-    let atol: f64 = self.config.atol;
-    let rtol: f64 = self.config.rtol;
-    self.tsit5 = Tsit5Workspace.create(self.pool, n, atol, rtol);
-    self.radau5 = Radau5Workspace.create(self.pool, n, atol, rtol);
-    self.rodas4p = Rodas4PWorkspace.create(self.pool, n, atol, rtol);
-    self.trbdf2 = TrBdf2Workspace.create(self.pool, n, atol, rtol);
-    self.qss = QssWorkspace.create(self.pool, n, self.config.qssOrder, self.config.qssLiqss, atol, rtol);
-    self.wsDim = n;
+  ensureWorkspaces(n: i32): void {
+    if (this.wsDim == n && (this.tsit5 as usize) != 0) return;
+    let atol: f64 = this.config.atol;
+    let rtol: f64 = this.config.rtol;
+    this.tsit5 = Tsit5Workspace.create(this.pool, n, atol, rtol);
+    this.radau5 = Radau5Workspace.create(this.pool, n, atol, rtol);
+    this.rodas4p = Rodas4PWorkspace.create(this.pool, n, atol, rtol);
+    this.trbdf2 = TrBdf2Workspace.create(this.pool, n, atol, rtol);
+    this.qss = QssWorkspace.create(this.pool, n, this.config.qssOrder, this.config.qssLiqss, atol, rtol);
+    this.wsDim = n;
   }
 
-  export fn integrate(self: ptr<AdvancedDaeSimulator>): AdvancedDaeResult {
-    let n: i32 = self.nStates;
-    let t0: f64 = self.config.t0;
-    let tEnd: f64 = self.config.tEnd;
-    if (n <= 0 || tEnd < t0 || self.config.maxSteps <= 0) {
-      self.lastResult.status = DaeSimStatus.SimInvalidConfig;
-      return self.lastResult;
+  export integrate(): AdvancedDaeResult {
+    let n: i32 = this.nStates;
+    let t0: f64 = this.config.t0;
+    let tEnd: f64 = this.config.tEnd;
+    if (n <= 0 || tEnd < t0 || this.config.maxSteps <= 0) {
+      this.lastResult.status = DaeSimStatus.SimInvalidConfig;
+      return this.lastResult;
     }
 
-    self.ensureWorkspaces(n);
+    this.ensureWorkspaces(n);
 
-    let envDim: i32 = self.dae.varCount > n ? self.dae.varCount : n;
-    let maxRec: i32 = self.config.maxSteps + 2;
+    let envDim: i32 = this.dae.varCount if this.dae.varCount > n else n;
+    let maxRec: i32 = this.config.maxSteps + 2;
     if (maxRec > 4096) maxRec = 4096;
     let timesPtr: ptr<f64> = stdAlloc(maxRec * 8) as ptr<f64>;
     let statesPtr: ptr<f64> = stdAlloc(maxRec * n * 8) as ptr<f64>;
@@ -768,20 +762,20 @@ export struct AdvancedDaeSimulator {
     let t: f64 = t0;
     let bvpResMax: f64 = 0.0;
 
-    with (scratchScope(self.pool)) {
-      let y: ptr<f64> = self.pool.allocF64(n);
-      let yNew: ptr<f64> = self.pool.allocF64(n);
-      let f0: ptr<f64> = self.pool.allocF64(n);
-      let fStage: ptr<f64> = self.pool.allocF64(n);
-      let dfdt: ptr<f64> = self.pool.allocF64(n);
-      let jMat: ptr<f64> = self.pool.allocF64(n * n);
-      let yStage: ptr<f64> = self.pool.allocF64(n);
-      let envVals: ptr<f64> = self.pool.allocF64(envDim);
-      let envDots: ptr<f64> = self.pool.allocF64(envDim);
+    with (scratchScope(this.pool)) {
+      let y: ptr<f64> = this.pool.allocF64(n);
+      let yNew: ptr<f64> = this.pool.allocF64(n);
+      let f0: ptr<f64> = this.pool.allocF64(n);
+      let fStage: ptr<f64> = this.pool.allocF64(n);
+      let dfdt: ptr<f64> = this.pool.allocF64(n);
+      let jMat: ptr<f64> = this.pool.allocF64(n * n);
+      let yStage: ptr<f64> = this.pool.allocF64(n);
+      let envVals: ptr<f64> = this.pool.allocF64(envDim);
+      let envDots: ptr<f64> = this.pool.allocF64(envDim);
 
-      simCopyF64(y, self.yInit, n);
-      simCopyF64(envVals, self.yCur, envDim);
-      simScatterStateToEnv(self.stateVars, y, n, envVals, envDim);
+      simCopyF64(y, this.yInit, n);
+      simCopyF64(envVals, this.yCur, envDim);
+      simScatterStateToEnv(this.stateVars, y, n, envVals, envDim);
       for (let i: i32 = 0; i < n; i += 1) dfdt[i] = 0.0;
 
       // Record initial point
@@ -790,28 +784,28 @@ export struct AdvancedDaeSimulator {
       for (let i: i32 = 0; i < envDim; i += 1) envTrajPtr[i] = envVals[i];
       recCount = 1;
 
-      if (self.delayFacet.channelCount() > 0) {
-        self.delayFacet.recordHistory(t0, envVals, envDim);
+      if (this.delayFacet.channelCount() > 0) {
+        this.delayFacet.recordHistory(t0, envVals, envDim);
       }
 
-      match (self.config.integrator) {
+      switch (this.config.integrator) {
         DaeTsit5 => {
-          let dt: f64 = self.config.dtInit > 0.0 ? self.config.dtInit : (tEnd - t0) * 0.05;
-          while (t < tEnd - 1.0e-13 && stepsTaken < self.config.maxSteps) {
+          let dt: f64 = this.config.dtInit if this.config.dtInit > 0.0 else (tEnd - t0) * 0.05;
+          while (t < tEnd - 1.0e-13 && stepsTaken < this.config.maxSteps) {
             if (t + dt > tEnd) dt = tEnd - t;
-            self.tsit5.beginStep(t, dt, y);
-            simEvalRhsVec(self.dae, self.stateVars, self.rhsExprs, n, self.tsit5.evalY, envVals, envDim, self.tsit5.evalK);
-            while (self.tsit5.nextEval()) {
-              simEvalRhsVec(self.dae, self.stateVars, self.rhsExprs, n, self.tsit5.evalY, envVals, envDim, self.tsit5.evalK);
+            this.tsit5.beginStep(t, dt, y);
+            simEvalRhsVec(this.dae, this.stateVars, this.rhsExprs, n, this.tsit5.evalY, envVals, envDim, this.tsit5.evalK);
+            while (this.tsit5.nextEval()) {
+              simEvalRhsVec(this.dae, this.stateVars, this.rhsExprs, n, this.tsit5.evalY, envVals, envDim, this.tsit5.evalK);
             }
-            let sr: StepResult = self.tsit5.stepResult();
+            let sr: StepResult = this.tsit5.stepResult();
             if (sr.status == StepStatus.Accepted) {
-              t = self.tsit5.t;
-              dt = self.tsit5.dt;
+              t = this.tsit5.t;
+              dt = this.tsit5.dt;
               stepsTaken += 1;
-              simScatterStateToEnv(self.stateVars, y, n, envVals, envDim);
-              if (self.delayFacet.channelCount() > 0) {
-                self.delayFacet.recordHistory(t, envVals, envDim);
+              simScatterStateToEnv(this.stateVars, y, n, envVals, envDim);
+              if (this.delayFacet.channelCount() > 0) {
+                this.delayFacet.recordHistory(t, envVals, envDim);
               }
               if (recCount < maxRec) {
                 timesPtr[recCount] = t;
@@ -820,7 +814,7 @@ export struct AdvancedDaeSimulator {
                 recCount += 1;
               }
             } else {
-              dt = self.tsit5.dt;
+              dt = this.tsit5.dt;
               rejectedSteps += 1;
               if (dt < 1.0e-15) {
                 status = DaeSimStatus.SimConvergenceFailed;
@@ -831,26 +825,26 @@ export struct AdvancedDaeSimulator {
         },
 
         DaeRadau5 => {
-          let dt: f64 = self.config.dtInit > 0.0 ? self.config.dtInit : (tEnd - t0) * 0.05;
-          while (t < tEnd - 1.0e-13 && stepsTaken < self.config.maxSteps) {
+          let dt: f64 = this.config.dtInit if this.config.dtInit > 0.0 else (tEnd - t0) * 0.05;
+          while (t < tEnd - 1.0e-13 && stepsTaken < this.config.maxSteps) {
             if (t + dt > tEnd) dt = tEnd - t;
-            simEvalRhsAndJacobian(self.dae, self.stateVars, self.rhsExprs, n, y, envVals, envDots, envDim, f0, jMat, true);
-            if (!self.radau5.factorDecoupled(dt, false, 0 as ptr<f64>, jMat)) {
+            simEvalRhsAndJacobian(this.dae, this.stateVars, this.rhsExprs, n, y, envVals, envDots, envDim, f0, jMat, true);
+            if (!this.radau5.factorDecoupled(dt, false, 0 as ptr<f64>, jMat)) {
               dt *= 0.5;
               rejectedSteps += 1;
               if (dt < 1.0e-14) { status = DaeSimStatus.SimSingularSystem; break; }
               continue;
             }
-            self.radau5.resetStages();
+            this.radau5.resetStages();
             let newtonOk: bool = false;
             for (let it: i32 = 0; it < 10; it += 1) {
               for (let stg: i32 = 0; stg < 3; stg += 1) {
-                self.radau5.evalStageY(stg, y, yStage);
-                let fDst: ptr<f64> = ((self.radau5.fAll as usize) + ((stg * n * 8) as usize)) as ptr<f64>;
-                simEvalRhsVec(self.dae, self.stateVars, self.rhsExprs, n, yStage, envVals, envDim, fDst);
+                this.radau5.evalStageY(stg, y, yStage);
+                let fDst: ptr<f64> = ((this.radau5.fAll as usize) + ((stg * n * 8) as usize)) as ptr<f64>;
+                simEvalRhsVec(this.dae, this.stateVars, this.rhsExprs, n, yStage, envVals, envDim, fDst);
               }
-              let _mr: f64 = self.radau5.stageResidual(dt, false, 0 as ptr<f64>);
-              let delta: f64 = self.radau5.newtonSolveAndUpdate(y);
+              let _mr: f64 = this.radau5.stageResidual(dt, false, 0 as ptr<f64>);
+              let delta: f64 = this.radau5.newtonSolveAndUpdate(y);
               if (delta < 1.0e-3) {
                 newtonOk = true;
                 break;
@@ -862,12 +856,12 @@ export struct AdvancedDaeSimulator {
               if (dt < 1.0e-14) { status = DaeSimStatus.SimConvergenceFailed; break; }
               continue;
             }
-            let err: f64 = self.radau5.errorEstimate(dt, false, 0 as ptr<f64>, f0, y);
+            let err: f64 = this.radau5.errorEstimate(dt, false, 0 as ptr<f64>, f0, y);
             if (err <= 1.0 || dt <= 1.0e-12) {
-              self.radau5.acceptStep(y);
+              this.radau5.acceptStep(y);
               t += dt;
               stepsTaken += 1;
-              simScatterStateToEnv(self.stateVars, y, n, envVals, envDim);
+              simScatterStateToEnv(this.stateVars, y, n, envVals, envDim);
               if (recCount < maxRec) {
                 timesPtr[recCount] = t;
                 for (let i: i32 = 0; i < n; i += 1) statesPtr[recCount * n + i] = y[i];
@@ -888,27 +882,27 @@ export struct AdvancedDaeSimulator {
         },
 
         DaeRodas4P => {
-          let dt: f64 = self.config.dtInit > 0.0 ? self.config.dtInit : (tEnd - t0) * 0.05;
-          while (t < tEnd - 1.0e-13 && stepsTaken < self.config.maxSteps) {
+          let dt: f64 = this.config.dtInit if this.config.dtInit > 0.0 else (tEnd - t0) * 0.05;
+          while (t < tEnd - 1.0e-13 && stepsTaken < this.config.maxSteps) {
             if (t + dt > tEnd) dt = tEnd - t;
-            simEvalRhsAndJacobian(self.dae, self.stateVars, self.rhsExprs, n, y, envVals, envDots, envDim, f0, jMat, true);
-            if (!self.rodas4p.assembleAndFactor(dt, false, 0 as ptr<f64>, jMat)) {
+            simEvalRhsAndJacobian(this.dae, this.stateVars, this.rhsExprs, n, y, envVals, envDots, envDim, f0, jMat, true);
+            if (!this.rodas4p.assembleAndFactor(dt, false, 0 as ptr<f64>, jMat)) {
               dt *= 0.5;
               rejectedSteps += 1;
               if (dt < 1.0e-14) { status = DaeSimStatus.SimSingularSystem; break; }
               continue;
             }
-            let stOk: bool = self.rodas4p.stageStep(1, dt, false, 0 as ptr<f64>, y, f0, dfdt);
+            let stOk: bool = this.rodas4p.stageStep(1, dt, false, 0 as ptr<f64>, y, f0, dfdt);
             for (let stg: i32 = 2; stg <= 6 && stOk; stg += 1) {
-              simEvalRhsVec(self.dae, self.stateVars, self.rhsExprs, n, self.rodas4p.yStage, envVals, envDim, fStage);
-              stOk = self.rodas4p.stageStep(stg, dt, false, 0 as ptr<f64>, y, fStage, dfdt);
+              simEvalRhsVec(this.dae, this.stateVars, this.rhsExprs, n, this.rodas4p.yStage, envVals, envDim, fStage);
+              stOk = this.rodas4p.stageStep(stg, dt, false, 0 as ptr<f64>, y, fStage, dfdt);
             }
-            let err: f64 = self.rodas4p.errorNormAndFinish(y, yNew);
+            let err: f64 = this.rodas4p.errorNormAndFinish(y, yNew);
             if (err <= 1.0 || dt <= 1.0e-12) {
               simCopyF64(y, yNew, n);
               t += dt;
               stepsTaken += 1;
-              simScatterStateToEnv(self.stateVars, y, n, envVals, envDim);
+              simScatterStateToEnv(this.stateVars, y, n, envVals, envDim);
               if (recCount < maxRec) {
                 timesPtr[recCount] = t;
                 for (let i: i32 = 0; i < n; i += 1) statesPtr[recCount * n + i] = y[i];
@@ -928,39 +922,39 @@ export struct AdvancedDaeSimulator {
         },
 
         DaeTrBdf2 => {
-          let dt: f64 = self.config.dtInit > 0.0 ? self.config.dtInit : (tEnd - t0) * 0.05;
-          while (t < tEnd - 1.0e-13 && stepsTaken < self.config.maxSteps) {
+          let dt: f64 = this.config.dtInit if this.config.dtInit > 0.0 else (tEnd - t0) * 0.05;
+          while (t < tEnd - 1.0e-13 && stepsTaken < this.config.maxSteps) {
             if (t + dt > tEnd) dt = tEnd - t;
-            simEvalRhsAndJacobian(self.dae, self.stateVars, self.rhsExprs, n, y, envVals, envDots, envDim, f0, jMat, true);
-            if (!self.trbdf2.assembleAndFactor(dt, false, 0 as ptr<f64>, jMat)) {
+            simEvalRhsAndJacobian(this.dae, this.stateVars, this.rhsExprs, n, y, envVals, envDots, envDim, f0, jMat, true);
+            if (!this.trbdf2.assembleAndFactor(dt, false, 0 as ptr<f64>, jMat)) {
               dt *= 0.5;
               rejectedSteps += 1;
               if (dt < 1.0e-14) { status = DaeSimStatus.SimSingularSystem; break; }
               continue;
             }
             for (let i: i32 = 0; i < n; i += 1) {
-              self.trbdf2.yGamma[i] = y[i] + 0.5 * TRBDF2_GAMMA * dt * f0[i];
+              this.trbdf2.yGamma[i] = y[i] + 0.5 * TRBDF2_GAMMA * dt * f0[i];
             }
             for (let it: i32 = 0; it < 8; it += 1) {
-              simEvalRhsVec(self.dae, self.stateVars, self.rhsExprs, n, self.trbdf2.yGamma, envVals, envDim, self.trbdf2.fGamma);
-              let d1: f64 = self.trbdf2.trStageNewtonStep(dt, false, 0 as ptr<f64>, y, f0);
+              simEvalRhsVec(this.dae, this.stateVars, this.rhsExprs, n, this.trbdf2.yGamma, envVals, envDim, this.trbdf2.fGamma);
+              let d1: f64 = this.trbdf2.trStageNewtonStep(dt, false, 0 as ptr<f64>, y, f0);
               if (d1 < 1.0e-4) break;
             }
             for (let i: i32 = 0; i < n; i += 1) {
-              self.trbdf2.yNew[i] = self.trbdf2.yGamma[i];
+              this.trbdf2.yNew[i] = this.trbdf2.yGamma[i];
             }
             for (let it: i32 = 0; it < 8; it += 1) {
-              simEvalRhsVec(self.dae, self.stateVars, self.rhsExprs, n, self.trbdf2.yNew, envVals, envDim, self.trbdf2.fNew);
-              let d2: f64 = self.trbdf2.bdf2StageNewtonStep(dt, false, 0 as ptr<f64>, y);
+              simEvalRhsVec(this.dae, this.stateVars, this.rhsExprs, n, this.trbdf2.yNew, envVals, envDim, this.trbdf2.fNew);
+              let d2: f64 = this.trbdf2.bdf2StageNewtonStep(dt, false, 0 as ptr<f64>, y);
               if (d2 < 1.0e-4) break;
             }
-            simEvalRhsVec(self.dae, self.stateVars, self.rhsExprs, n, self.trbdf2.yNew, envVals, envDim, self.trbdf2.fNew);
-            let err: f64 = self.trbdf2.errorEstimate(dt, y, f0);
+            simEvalRhsVec(this.dae, this.stateVars, this.rhsExprs, n, this.trbdf2.yNew, envVals, envDim, this.trbdf2.fNew);
+            let err: f64 = this.trbdf2.errorEstimate(dt, y, f0);
             if (err <= 1.0 || dt <= 1.0e-12) {
-              simCopyF64(y, self.trbdf2.yNew, n);
+              simCopyF64(y, this.trbdf2.yNew, n);
               t += dt;
               stepsTaken += 1;
-              simScatterStateToEnv(self.stateVars, y, n, envVals, envDim);
+              simScatterStateToEnv(this.stateVars, y, n, envVals, envDim);
               if (recCount < maxRec) {
                 timesPtr[recCount] = t;
                 for (let i: i32 = 0; i < n; i += 1) statesPtr[recCount * n + i] = y[i];
@@ -980,47 +974,47 @@ export struct AdvancedDaeSimulator {
         },
 
         DaeQss2 => {
-          let qBuf: ptr<f64> = self.pool.allocF64(n);
-          let xBuf: ptr<f64> = self.pool.allocF64(n);
-          self.qss.init(t0, y);
-          self.qss.evalQAll(t0, qBuf);
-          simEvalRhsAndJacobian(self.dae, self.stateVars, self.rhsExprs, n, qBuf, envVals, envDots, envDim, f0, jMat, true);
+          let qBuf: ptr<f64> = this.pool.allocF64(n);
+          let xBuf: ptr<f64> = this.pool.allocF64(n);
+          this.qss.init(t0, y);
+          this.qss.evalQAll(t0, qBuf);
+          simEvalRhsAndJacobian(this.dae, this.stateVars, this.rhsExprs, n, qBuf, envVals, envDots, envDim, f0, jMat, true);
           for (let i: i32 = 0; i < n; i += 1) {
-            self.qss.x1[i] = f0[i];
-            self.qss.diagJac[i] = jMat[i * n + i];
+            this.qss.x1[i] = f0[i];
+            this.qss.diagJac[i] = jMat[i * n + i];
           }
           for (let i: i32 = 0; i < n; i += 1) {
             let acc: f64 = 0.0;
             for (let j: i32 = 0; j < n; j += 1) acc += jMat[i * n + j] * f0[j];
-            self.qss.x2[i] = 0.5 * acc;
-            self.qss.scheduleNextCrossing(i, t0, true);
+            this.qss.x2[i] = 0.5 * acc;
+            this.qss.scheduleNextCrossing(i, t0, true);
           }
 
-          while (stepsTaken < self.config.maxSteps) {
-            let idx: i32 = self.qss.findMinEvent();
+          while (stepsTaken < this.config.maxSteps) {
+            let idx: i32 = this.qss.findMinEvent();
             if (idx < 0) break;
-            let tNext: f64 = self.qss.nextEventTime[idx];
+            let tNext: f64 = this.qss.nextEventTime[idx];
             if (tNext > tEnd) break;
             t = tNext;
-            self.qss.advanceQuantizedState(idx, t);
-            self.qss.evalXAll(t, xBuf);
-            self.qss.evalQAll(t, qBuf);
-            simEvalRhsAndJacobian(self.dae, self.stateVars, self.rhsExprs, n, qBuf, envVals, envDots, envDim, f0, jMat, true);
+            this.qss.advanceQuantizedState(idx, t);
+            this.qss.evalXAll(t, xBuf);
+            this.qss.evalQAll(t, qBuf);
+            simEvalRhsAndJacobian(this.dae, this.stateVars, this.rhsExprs, n, qBuf, envVals, envDots, envDim, f0, jMat, true);
             for (let i: i32 = 0; i < n; i += 1) {
-              self.qss.x0[i] = xBuf[i];
-              self.qss.tx[i] = t;
-              self.qss.x1[i] = f0[i];
-              self.qss.diagJac[i] = jMat[i * n + i];
+              this.qss.x0[i] = xBuf[i];
+              this.qss.tx[i] = t;
+              this.qss.x1[i] = f0[i];
+              this.qss.diagJac[i] = jMat[i * n + i];
             }
             for (let i: i32 = 0; i < n; i += 1) {
               let acc: f64 = 0.0;
               for (let j: i32 = 0; j < n; j += 1) acc += jMat[i * n + j] * f0[j];
-              self.qss.x2[i] = 0.5 * acc;
-              self.qss.scheduleNextCrossing(i, t, i == idx);
+              this.qss.x2[i] = 0.5 * acc;
+              this.qss.scheduleNextCrossing(i, t, i == idx);
             }
             stepsTaken += 1;
             simCopyF64(y, xBuf, n);
-            simScatterStateToEnv(self.stateVars, y, n, envVals, envDim);
+            simScatterStateToEnv(this.stateVars, y, n, envVals, envDim);
             if (recCount < maxRec) {
               timesPtr[recCount] = t;
               for (let i: i32 = 0; i < n; i += 1) statesPtr[recCount * n + i] = y[i];
@@ -1029,8 +1023,8 @@ export struct AdvancedDaeSimulator {
             }
           }
           t = tEnd;
-          self.qss.evalXAll(tEnd, y);
-          simScatterStateToEnv(self.stateVars, y, n, envVals, envDim);
+          this.qss.evalXAll(tEnd, y);
+          simScatterStateToEnv(this.stateVars, y, n, envVals, envDim);
           if (recCount < maxRec) {
             timesPtr[recCount] = t;
             for (let i: i32 = 0; i < n; i += 1) statesPtr[recCount * n + i] = y[i];
@@ -1040,78 +1034,78 @@ export struct AdvancedDaeSimulator {
         },
 
         DaeSdeEulerMaruyama => {
-          let steps: i32 = self.config.sdeSteps > 0 ? self.config.sdeSteps : 100;
+          let steps: i32 = this.config.sdeSteps if this.config.sdeSteps > 0 else 100;
           if (steps + 1 > maxRec) steps = maxRec - 1;
-          let pts: i32 = self.stochasticFacet.runEulerMaruyama(
-            self.stateVars,
-            self.rhsExprs,
+          let pts: i32 = this.stochasticFacet.runEulerMaruyama(
+            this.stateVars,
+            this.rhsExprs,
             n,
             t0,
             tEnd,
             steps,
-            self.config.sdeSeed,
+            this.config.sdeSeed,
             envVals,
             timesPtr,
             statesPtr
           );
           recCount = pts;
-          stepsTaken = pts > 0 ? pts - 1 : 0;
-          t = pts > 0 ? timesPtr[pts - 1] : t0;
+          stepsTaken = pts - 1 if pts > 0 else 0;
+          t = timesPtr[pts - 1] if pts > 0 else t0;
           for (let r: i32 = 0; r < pts; r += 1) {
             for (let i: i32 = 0; i < n; i += 1) {
-              let vid: i32 = self.stateVars[i] as i32;
+              let vid: i32 = this.stateVars[i] as i32;
               if (vid >= 0 && vid < envDim) envVals[vid] = statesPtr[r * n + i];
             }
             for (let i: i32 = 0; i < envDim; i += 1) envTrajPtr[r * envDim + i] = envVals[i];
           }
-          for (let i: i32 = 0; i < n; i += 1) y[i] = envVals[self.stateVars[i] as i32];
+          for (let i: i32 = 0; i < n; i += 1) y[i] = envVals[this.stateVars[i] as i32];
         },
 
         DaeJumpGillespie => {
-          let maxEv: i32 = self.config.jumpMaxEvents > 0 ? self.config.jumpMaxEvents : 512;
+          let maxEv: i32 = this.config.jumpMaxEvents if this.config.jumpMaxEvents > 0 else 512;
           if (maxEv > maxRec) maxEv = maxRec;
-          let jumpIds: ptr<i32> = self.pool.allocI32(maxEv);
-          let pts: i32 = self.jumpFacet.runGillespie(
-            self.stateVars,
+          let jumpIds: ptr<i32> = this.pool.allocI32(maxEv);
+          let pts: i32 = this.jumpFacet.runGillespie(
+            this.stateVars,
             n,
             t0,
             tEnd,
             maxEv,
-            self.config.sdeSeed,
+            this.config.sdeSeed,
             envVals,
             timesPtr,
             statesPtr,
             jumpIds
           );
           recCount = pts;
-          stepsTaken = pts > 0 ? pts - 1 : 0;
-          t = pts > 0 ? timesPtr[pts - 1] : t0;
+          stepsTaken = pts - 1 if pts > 0 else 0;
+          t = timesPtr[pts - 1] if pts > 0 else t0;
           for (let r: i32 = 0; r < pts; r += 1) {
             for (let i: i32 = 0; i < n; i += 1) {
-              let vid: i32 = self.stateVars[i] as i32;
+              let vid: i32 = this.stateVars[i] as i32;
               if (vid >= 0 && vid < envDim) envVals[vid] = statesPtr[r * n + i];
             }
             for (let i: i32 = 0; i < envDim; i += 1) envTrajPtr[r * envDim + i] = envVals[i];
           }
-          for (let i: i32 = 0; i < n; i += 1) y[i] = envVals[self.stateVars[i] as i32];
+          for (let i: i32 = 0; i < n; i += 1) y[i] = envVals[this.stateVars[i] as i32];
         },
 
         DaeBvpCollocation => {
           // Single-shooting integration followed by BVP boundary residual evaluation
-          let dt: f64 = self.config.dtInit > 0.0 ? self.config.dtInit : (tEnd - t0) * 0.05;
-          while (t < tEnd - 1.0e-13 && stepsTaken < self.config.maxSteps) {
+          let dt: f64 = this.config.dtInit if this.config.dtInit > 0.0 else (tEnd - t0) * 0.05;
+          while (t < tEnd - 1.0e-13 && stepsTaken < this.config.maxSteps) {
             if (t + dt > tEnd) dt = tEnd - t;
-            self.tsit5.beginStep(t, dt, y);
-            simEvalRhsVec(self.dae, self.stateVars, self.rhsExprs, n, self.tsit5.evalY, envVals, envDim, self.tsit5.evalK);
-            while (self.tsit5.nextEval()) {
-              simEvalRhsVec(self.dae, self.stateVars, self.rhsExprs, n, self.tsit5.evalY, envVals, envDim, self.tsit5.evalK);
+            this.tsit5.beginStep(t, dt, y);
+            simEvalRhsVec(this.dae, this.stateVars, this.rhsExprs, n, this.tsit5.evalY, envVals, envDim, this.tsit5.evalK);
+            while (this.tsit5.nextEval()) {
+              simEvalRhsVec(this.dae, this.stateVars, this.rhsExprs, n, this.tsit5.evalY, envVals, envDim, this.tsit5.evalK);
             }
-            let sr: StepResult = self.tsit5.stepResult();
+            let sr: StepResult = this.tsit5.stepResult();
             if (sr.status == StepStatus.Accepted) {
-              t = self.tsit5.t;
-              dt = self.tsit5.dt;
+              t = this.tsit5.t;
+              dt = this.tsit5.dt;
               stepsTaken += 1;
-              simScatterStateToEnv(self.stateVars, y, n, envVals, envDim);
+              simScatterStateToEnv(this.stateVars, y, n, envVals, envDim);
               if (recCount < maxRec) {
                 timesPtr[recCount] = t;
                 for (let i: i32 = 0; i < n; i += 1) statesPtr[recCount * n + i] = y[i];
@@ -1119,19 +1113,19 @@ export struct AdvancedDaeSimulator {
                 recCount += 1;
               }
             } else {
-              dt = self.tsit5.dt;
+              dt = this.tsit5.dt;
               rejectedSteps += 1;
               if (dt < 1.0e-15) { status = DaeSimStatus.SimConvergenceFailed; break; }
             }
           }
-          if (self.bvpFacet.bcCount > 0) {
-            let yaEnv: ptr<f64> = self.pool.allocF64(envDim);
-            let ybEnv: ptr<f64> = self.pool.allocF64(envDim);
-            let bcRes: ptr<f64> = self.pool.allocF64(self.bvpFacet.bcCount);
-            simCopyF64(yaEnv, self.yCur, envDim);
-            simScatterStateToEnv(self.stateVars, self.yInit, n, yaEnv, envDim);
+          if (this.bvpFacet.bcCount > 0) {
+            let yaEnv: ptr<f64> = this.pool.allocF64(envDim);
+            let ybEnv: ptr<f64> = this.pool.allocF64(envDim);
+            let bcRes: ptr<f64> = this.pool.allocF64(this.bvpFacet.bcCount);
+            simCopyF64(yaEnv, this.yCur, envDim);
+            simScatterStateToEnv(this.stateVars, this.yInit, n, yaEnv, envDim);
             simCopyF64(ybEnv, envVals, envDim);
-            let cnt: i32 = self.bvpFacet.evalBoundaryResiduals(yaEnv, ybEnv, envVals, bcRes);
+            let cnt: i32 = this.bvpFacet.evalBoundaryResiduals(yaEnv, ybEnv, envVals, bcRes);
             bvpResMax = simMaxAbsVec(bcRes, cnt);
           }
         },
@@ -1140,18 +1134,18 @@ export struct AdvancedDaeSimulator {
         }
       }
 
-      simCopyF64(self.yCur, envVals, envDim);
+      simCopyF64(this.yCur, envVals, envDim);
     }
 
-    self.lastResult = AdvancedDaeResult {
+    this.lastResult = AdvancedDaeResult {
       status: status,
       stepsTaken: stepsTaken,
       rejectedSteps: rejectedSteps,
       finalTime: t,
-      stlMargin: self.lastResult.stlMargin,
-      homotopyStatus: self.lastHomotopyStatus,
-      sbgMatchStatus: self.lastMatchStatus,
-      aliasedVarCount: self.aliasTable.count,
+      stlMargin: this.lastResult.stlMargin,
+      homotopyStatus: this.lastHomotopyStatus,
+      sbgMatchStatus: this.lastMatchStatus,
+      aliasedVarCount: this.aliasTable.count,
       recordedPoints: recCount,
       timesPtr: timesPtr,
       statesPtr: statesPtr,
@@ -1159,28 +1153,28 @@ export struct AdvancedDaeSimulator {
       envDim: envDim,
       bvpMaxResidual: bvpResMax,
     };
-    return self.lastResult;
+    return this.lastResult;
   }
 
-  export fn evaluateStlMargin(self: ptr<AdvancedDaeSimulator>, rootStl: StlNodeId): f64 {
-    if (self.lastResult.recordedPoints <= 0 || self.lastResult.envDim <= 0) {
+  export evaluateStlMargin(rootStl: StlNodeId): f64 {
+    if (this.lastResult.recordedPoints <= 0 || this.lastResult.envDim <= 0) {
       return 0.0;
     }
-    let margin: f64 = self.uncertaintyFacet.evalTrajectoryRobustness(
+    let margin: f64 = this.uncertaintyFacet.evalTrajectoryRobustness(
       rootStl,
-      self.lastResult.timesPtr,
-      self.lastResult.envTrajPtr,
-      self.lastResult.recordedPoints,
-      self.lastResult.envDim
+      this.lastResult.timesPtr,
+      this.lastResult.envTrajPtr,
+      this.lastResult.recordedPoints,
+      this.lastResult.envDim
     );
-    self.lastResult.stlMargin = margin;
+    this.lastResult.stlMargin = margin;
     return margin;
   }
 
-  export fn finalState(self: ptr<AdvancedDaeSimulator>, stateIdx: i32): f64 {
-    if (stateIdx < 0 || stateIdx >= self.nStates) return 0.0;
-    let vid: i32 = self.stateVars[stateIdx] as i32;
-    if (vid < 0 || vid >= self.dae.varCount) return 0.0;
-    return self.yCur[vid];
+  export finalState(stateIdx: i32): f64 {
+    if (stateIdx < 0 || stateIdx >= this.nStates) return 0.0;
+    let vid: i32 = this.stateVars[stateIdx] as i32;
+    if (vid < 0 || vid >= this.dae.varCount) return 0.0;
+    return this.yCur[vid];
   }
 }

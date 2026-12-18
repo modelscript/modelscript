@@ -76,57 +76,57 @@ export struct StmtEngine {
   hasRet: i32;
   retVal: f64;
 
-  fn create(daePtr: usize, maxVars: i32): ptr<StmtEngine> {
+  create(daePtr: usize, maxVars: i32): ptr<StmtEngine> {
     return stmtEngineNew(daePtr, maxVars) as ptr<StmtEngine>;
   }
 
-  fn block(self: ptr<StmtEngine>): StmtId {
-    return stmtBlock(self as usize) as StmtId;
+  block(): StmtId {
+    return stmtBlock(this as usize) as StmtId;
   }
 
-  fn assign(self: ptr<StmtEngine>, targetVar: VarId, exprId: ExprId): StmtId {
-    return stmtAssign(self as usize, targetVar as i32, exprId as i32) as StmtId;
+  assign(targetVar: VarId, exprId: ExprId): StmtId {
+    return stmtAssign(this as usize, targetVar as i32, exprId as i32) as StmtId;
   }
 
-  fn ifStmt(self: ptr<StmtEngine>, condExpr: ExprId, thenStmt: StmtId, elseStmt: StmtId): StmtId {
-    return stmtIf(self as usize, condExpr as i32, thenStmt as i32, elseStmt as i32) as StmtId;
+  ifStmt(condExpr: ExprId, thenStmt: StmtId, elseStmt: StmtId): StmtId {
+    return stmtIf(this as usize, condExpr as i32, thenStmt as i32, elseStmt as i32) as StmtId;
   }
 
-  fn forStmt(self: ptr<StmtEngine>, loopVar: VarId, start: i32, step: i32, stop: i32, bodyStmt: StmtId): StmtId {
-    return stmtFor(self as usize, loopVar as i32, start, step, stop, bodyStmt as i32) as StmtId;
+  forStmt(loopVar: VarId, start: i32, step: i32, stop: i32, bodyStmt: StmtId): StmtId {
+    return stmtFor(this as usize, loopVar as i32, start, step, stop, bodyStmt as i32) as StmtId;
   }
 
-  fn retStmt(self: ptr<StmtEngine>, exprId: ExprId): StmtId {
-    return stmtReturn(self as usize, exprId as i32) as StmtId;
+  retStmt(exprId: ExprId): StmtId {
+    return stmtReturn(this as usize, exprId as i32) as StmtId;
   }
 
-  fn appendStmt(self: ptr<StmtEngine>, blockId: StmtId, childId: StmtId): void {
-    stmtAppend(self as usize, blockId as i32, childId as i32);
+  appendStmt(blockId: StmtId, childId: StmtId): void {
+    stmtAppend(this as usize, blockId as i32, childId as i32);
   }
 
-  fn setVar(self: ptr<StmtEngine>, varId: VarId, val: f64): void {
-    stmtSetVar(self as usize, varId as i32, val);
+  setVar(varId: VarId, val: f64): void {
+    stmtSetVar(this as usize, varId as i32, val);
   }
 
-  fn getVar(self: ptr<StmtEngine>, varId: VarId): f64 {
-    return stmtGetVar(self as usize, varId as i32);
+  getVar(varId: VarId): f64 {
+    return stmtGetVar(this as usize, varId as i32);
   }
 
-  fn exec(self: ptr<StmtEngine>, stmtId: StmtId): f64 {
-    return stmtExec(self as usize, stmtId as i32);
+  exec(stmtId: StmtId): f64 {
+    return stmtExec(this as usize, stmtId as i32);
   }
 
-  fn reset(self: ptr<StmtEngine>): void {
-    if ((self as usize) == 0) return;
-    self.hasRet = 0;
-    self.retVal = 0.0;
+  reset(): void {
+    if ((this as usize) == 0) return;
+    this.hasRet = 0;
+    this.retVal = 0.0;
   }
 }
 
-export fn stmtEngineNew(daePtr: usize, maxVars: i32): usize {
-  let mv: i32 = maxVars > 16 ? maxVars : 16;
+export function stmtEngineNew(daePtr: usize, maxVars: i32): usize {
+  let mv: i32 = maxVars if maxVars > 16 else 16;
   let ep: usize = stdAlloc(sizeof(StmtEngine));
-  let eng: StmtEngine = changetype<StmtEngine>(ep);
+  let eng: StmtEngine = ep as StmtEngine;
   eng.daePtr = daePtr;
   eng.stmtCount = 0;
   eng.stmtCap = 128;
@@ -147,7 +147,7 @@ function allocStmt(eng: StmtEngine): i32 {
     eng.stmtCap = nc;
   }
   let id: i32 = eng.stmtCount;
-  let s: DaeStmt = changetype<DaeStmt>((eng.stmtsPtr as usize) + ((id * sizeof(DaeStmt)) as usize));
+  let s: DaeStmt = ((eng.stmtsPtr as usize) + ((id * sizeof(DaeStmt)) as usize)) as DaeStmt;
   s.firstChild = -1;
   s.elseChild = -1;
   s.next = -1;
@@ -156,18 +156,18 @@ function allocStmt(eng: StmtEngine): i32 {
 }
 
 function getStmt(eng: StmtEngine, id: i32): DaeStmt {
-  return changetype<DaeStmt>((eng.stmtsPtr as usize) + ((id * sizeof(DaeStmt)) as usize));
+  return ((eng.stmtsPtr as usize) + ((id * sizeof(DaeStmt)) as usize)) as DaeStmt;
 }
 
-export fn stmtBlock(ep: usize): i32 {
-  let eng: StmtEngine = changetype<StmtEngine>(ep);
+export function stmtBlock(ep: usize): i32 {
+  let eng: StmtEngine = ep as StmtEngine;
   let id: i32 = allocStmt(eng);
   getStmt(eng, id).kind = DB_STMT_BLOCK;
   return id;
 }
 
-export fn stmtAssign(ep: usize, targetVar: i32, exprId: i32): i32 {
-  let eng: StmtEngine = changetype<StmtEngine>(ep);
+export function stmtAssign(ep: usize, targetVar: i32, exprId: i32): i32 {
+  let eng: StmtEngine = ep as StmtEngine;
   let id: i32 = allocStmt(eng);
   let s: DaeStmt = getStmt(eng, id);
   s.kind = DB_STMT_ASSIGN;
@@ -176,8 +176,8 @@ export fn stmtAssign(ep: usize, targetVar: i32, exprId: i32): i32 {
   return id;
 }
 
-export fn stmtIf(ep: usize, condExpr: i32, thenStmt: i32, elseStmt: i32): i32 {
-  let eng: StmtEngine = changetype<StmtEngine>(ep);
+export function stmtIf(ep: usize, condExpr: i32, thenStmt: i32, elseStmt: i32): i32 {
+  let eng: StmtEngine = ep as StmtEngine;
   let id: i32 = allocStmt(eng);
   let s: DaeStmt = getStmt(eng, id);
   s.kind = DB_STMT_IF;
@@ -187,8 +187,8 @@ export fn stmtIf(ep: usize, condExpr: i32, thenStmt: i32, elseStmt: i32): i32 {
   return id;
 }
 
-export fn stmtFor(ep: usize, loopVar: i32, start: i32, step: i32, stop: i32, bodyStmt: i32): i32 {
-  let eng: StmtEngine = changetype<StmtEngine>(ep);
+export function stmtFor(ep: usize, loopVar: i32, start: i32, step: i32, stop: i32, bodyStmt: i32): i32 {
+  let eng: StmtEngine = ep as StmtEngine;
   let id: i32 = allocStmt(eng);
   let s: DaeStmt = getStmt(eng, id);
   s.kind = DB_STMT_FOR;
@@ -200,8 +200,8 @@ export fn stmtFor(ep: usize, loopVar: i32, start: i32, step: i32, stop: i32, bod
   return id;
 }
 
-export fn stmtReturn(ep: usize, exprId: i32): i32 {
-  let eng: StmtEngine = changetype<StmtEngine>(ep);
+export function stmtReturn(ep: usize, exprId: i32): i32 {
+  let eng: StmtEngine = ep as StmtEngine;
   let id: i32 = allocStmt(eng);
   let s: DaeStmt = getStmt(eng, id);
   s.kind = DB_STMT_RETURN;
@@ -209,8 +209,8 @@ export fn stmtReturn(ep: usize, exprId: i32): i32 {
   return id;
 }
 
-export fn stmtAppend(ep: usize, blockId: i32, childId: i32): void {
-  let eng: StmtEngine = changetype<StmtEngine>(ep);
+export function stmtAppend(ep: usize, blockId: i32, childId: i32): void {
+  let eng: StmtEngine = ep as StmtEngine;
   let blk: DaeStmt = getStmt(eng, blockId);
   if (blk.firstChild < 0) {
     blk.firstChild = childId;
@@ -221,25 +221,25 @@ export fn stmtAppend(ep: usize, blockId: i32, childId: i32): void {
   getStmt(eng, cur).next = childId;
 }
 
-export fn stmtSetVar(ep: usize, varId: i32, val: f64): void {
-  let eng: StmtEngine = changetype<StmtEngine>(ep);
+export function stmtSetVar(ep: usize, varId: i32, val: f64): void {
+  let eng: StmtEngine = ep as StmtEngine;
   if (varId >= 0 && varId < eng.maxVars) eng.valsPtr[varId] = val;
 }
 
-export fn stmtGetVar(ep: usize, varId: i32): f64 {
-  let eng: StmtEngine = changetype<StmtEngine>(ep);
-  return (varId >= 0 && varId < eng.maxVars) ? eng.valsPtr[varId] : 0.0;
+export function stmtGetVar(ep: usize, varId: i32): f64 {
+  let eng: StmtEngine = ep as StmtEngine;
+  return eng.valsPtr[varId] if (varId >= 0 && varId < eng.maxVars) else 0.0;
 }
 
 function evalStmtExpr(eng: StmtEngine, exprId: i32): f64 {
   let ePtr: usize = dbExprPtr(eng.daePtr, exprId);
   if (ePtr == 0) return 0.0;
-  let e: DaeExprRec = changetype<DaeExprRec>(ePtr);
+  let e: DaeExprRec = ePtr as DaeExprRec;
   if (e.kind == DB_EXPR_REAL || e.kind == DB_EXPR_INT || e.kind == DB_EXPR_BOOL) {
-    return e.kind == DB_EXPR_INT ? (e.data1 as f64) : e.realVal;
+    return (e.data1 as f64) if e.kind == DB_EXPR_INT else e.realVal;
   }
   if (e.kind == DB_EXPR_VAR) {
-    return (e.data1 >= 0 && e.data1 < eng.maxVars) ? eng.valsPtr[e.data1] : 0.0;
+    return eng.valsPtr[e.data1] if (e.data1 >= 0 && e.data1 < eng.maxVars) else 0.0;
   }
   if (e.kind == DB_EXPR_NEG) return -evalStmtExpr(eng, e.left);
   if (e.kind == DB_EXPR_BIN) {
@@ -248,20 +248,20 @@ function evalStmtExpr(eng: StmtEngine, exprId: i32): f64 {
     if (e.op == DB_OP_ADD) return l + r;
     if (e.op == DB_OP_SUB) return l - r;
     if (e.op == DB_OP_MUL) return l * r;
-    if (e.op == DB_OP_DIV) return r != 0.0 ? l / r : 0.0;
+    if (e.op == DB_OP_DIV) return l / r if r != 0.0 else 0.0;
     if (e.op == DB_OP_POW) return powF64(l, r);
-    if (e.op == DB_OP_EQ) return l == r ? 1.0 : 0.0;
-    if (e.op == DB_OP_NE) return l != r ? 1.0 : 0.0;
-    if (e.op == DB_OP_LT) return l < r ? 1.0 : 0.0;
-    if (e.op == DB_OP_LE) return l <= r ? 1.0 : 0.0;
-    if (e.op == DB_OP_GT) return l > r ? 1.0 : 0.0;
-    if (e.op == DB_OP_GE) return l >= r ? 1.0 : 0.0;
+    if (e.op == DB_OP_EQ) return 1.0 if l == r else 0.0;
+    if (e.op == DB_OP_NE) return 1.0 if l != r else 0.0;
+    if (e.op == DB_OP_LT) return 1.0 if l < r else 0.0;
+    if (e.op == DB_OP_LE) return 1.0 if l <= r else 0.0;
+    if (e.op == DB_OP_GT) return 1.0 if l > r else 0.0;
+    if (e.op == DB_OP_GE) return 1.0 if l >= r else 0.0;
   }
   return 0.0;
 }
 
-export fn stmtExec(ep: usize, stmtId: i32): f64 {
-  let eng: StmtEngine = changetype<StmtEngine>(ep);
+export function stmtExec(ep: usize, stmtId: i32): f64 {
+  let eng: StmtEngine = ep as StmtEngine;
   if (stmtId < 0 || stmtId >= eng.stmtCount || eng.hasRet != 0) return eng.retVal;
   let s: DaeStmt = getStmt(eng, stmtId);
   if (s.kind == DB_STMT_BLOCK) {
@@ -297,7 +297,7 @@ export struct FnEvaluator {
   engine: ptr<StmtEngine>;
   status: i32;
 
-  fn create(daePtr: usize, maxVars: i32): ptr<FnEvaluator> {
+  create(daePtr: usize, maxVars: i32): ptr<FnEvaluator> {
     let p: usize = stdAlloc(sizeof(FnEvaluator));
     let f: ptr<FnEvaluator> = p as ptr<FnEvaluator>;
     f.engine = StmtEngine.create(daePtr, maxVars);
@@ -305,59 +305,59 @@ export struct FnEvaluator {
     return f;
   }
 
-  fn fromBuilder(b: ptr<DaeBuilder>, maxVars: i32): ptr<FnEvaluator> {
+  fromBuilder(b: ptr<DaeBuilder>, maxVars: i32): ptr<FnEvaluator> {
     return FnEvaluator.create(b as usize, maxVars);
   }
 
-  fn newBlock(self: ptr<FnEvaluator>): StmtId {
-    return self.engine.block();
+  newBlock(): StmtId {
+    return this.engine.block();
   }
 
-  fn assign(self: ptr<FnEvaluator>, targetVar: VarId, exprId: ExprId): StmtId {
-    return self.engine.assign(targetVar, exprId);
+  assign(targetVar: VarId, exprId: ExprId): StmtId {
+    return this.engine.assign(targetVar, exprId);
   }
 
-  fn ifStmt(self: ptr<FnEvaluator>, condExpr: ExprId, thenStmt: StmtId, elseStmt: StmtId): StmtId {
-    return self.engine.ifStmt(condExpr, thenStmt, elseStmt);
+  ifStmt(condExpr: ExprId, thenStmt: StmtId, elseStmt: StmtId): StmtId {
+    return this.engine.ifStmt(condExpr, thenStmt, elseStmt);
   }
 
-  fn forStmt(self: ptr<FnEvaluator>, loopVar: VarId, start: i32, step: i32, stop: i32, bodyStmt: StmtId): StmtId {
-    return self.engine.forStmt(loopVar, start, step, stop, bodyStmt);
+  forStmt(loopVar: VarId, start: i32, step: i32, stop: i32, bodyStmt: StmtId): StmtId {
+    return this.engine.forStmt(loopVar, start, step, stop, bodyStmt);
   }
 
-  fn retStmt(self: ptr<FnEvaluator>, exprId: ExprId): StmtId {
-    return self.engine.retStmt(exprId);
+  retStmt(exprId: ExprId): StmtId {
+    return this.engine.retStmt(exprId);
   }
 
-  fn appendStmt(self: ptr<FnEvaluator>, blockId: StmtId, childId: StmtId): void {
-    self.engine.appendStmt(blockId, childId);
+  appendStmt(blockId: StmtId, childId: StmtId): void {
+    this.engine.appendStmt(blockId, childId);
   }
 
-  fn setArg(self: ptr<FnEvaluator>, varId: VarId, val: f64): void {
-    self.engine.setVar(varId, val);
+  setArg(varId: VarId, val: f64): void {
+    this.engine.setVar(varId, val);
   }
 
-  fn getVar(self: ptr<FnEvaluator>, varId: VarId): f64 {
-    return self.engine.getVar(varId);
+  getVar(varId: VarId): f64 {
+    return this.engine.getVar(varId);
   }
 
-  fn run(self: ptr<FnEvaluator>, stmtId: StmtId): f64 {
-    if ((self as usize) == 0) return 0.0;
-    let res: f64 = self.engine.exec(stmtId);
-    self.status = self.engine.hasRet != 0 ? (EvalStatus.Returned as i32) : (EvalStatus.Completed as i32);
+  run(stmtId: StmtId): f64 {
+    if ((this as usize) == 0) return 0.0;
+    let res: f64 = this.engine.exec(stmtId);
+    this.status = (EvalStatus.Returned as i32) if this.engine.hasRet != 0 else (EvalStatus.Completed as i32);
     return res;
   }
 
-  fn reset(self: ptr<FnEvaluator>): void {
-    if ((self as usize) == 0) return;
-    self.engine.reset();
-    self.status = EvalStatus.Idle as i32;
+  reset(): void {
+    if ((this as usize) == 0) return;
+    this.engine.reset();
+    this.status = EvalStatus.Idle as i32;
   }
 
-  fn evalStatus(self: ptr<FnEvaluator>): EvalStatus {
-    if ((self as usize) == 0) return EvalStatus.Idle;
-    if (self.status == (EvalStatus.Returned as i32)) return EvalStatus.Returned;
-    if (self.status == (EvalStatus.Completed as i32)) return EvalStatus.Completed;
+  evalStatus(): EvalStatus {
+    if ((this as usize) == 0) return EvalStatus.Idle;
+    if (this.status == (EvalStatus.Returned as i32)) return EvalStatus.Returned;
+    if (this.status == (EvalStatus.Completed as i32)) return EvalStatus.Completed;
     return EvalStatus.Idle;
   }
 }

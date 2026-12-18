@@ -292,15 +292,15 @@ struct ShortBuiltinCache {
   d3: CstId;
 }
 
-fn writeI32Mem(dst: usize, v: i32): i32 {
+function writeI32Mem(dst: usize, v: i32): i32 {
   if (v == 0) {
-    store<u8>(dst, 48 as u8);
+    store<u8>(dst, 48u8);
     return 1;
   }
   let n: i64 = v as i64;
   let pos: i32 = 0;
   if (n < 0) {
-    store<u8>(dst, 45 as u8);
+    store<u8>(dst, 45u8);
     pos = 1;
     n = -n;
   }
@@ -323,7 +323,7 @@ fn writeI32Mem(dst: usize, v: i32): i32 {
   return pos;
 }
 
-fn buildModEnv(
+function buildModEnv(
   st: MoFlattenerState,
   scopeClassId: ClassId,
   pathId: PathId,
@@ -337,7 +337,7 @@ fn buildModEnv(
   if (cmId < 0) return attachParentEnv;
   let argList: CstId = moFindChildRule(arena, cmId, CST_R_ARGUMENT_LIST);
   if (argList < 0) argList = moFindChildRule(arena, cmId, CST_R_ARG_OR_INH_LIST);
-  let ch: CstId = argList >= 0 ? cstFirstChild(arena, argList) : CST_NONE;
+  let ch: CstId = cstFirstChild(arena, argList) if argList >= 0 else CST_NONE;
   if (ch < 0) return attachParentEnv;
   let env: ModEnv = modEnvNew(attachParentEnv as usize) as ModEnv;
   let mark: usize = scratchMark();
@@ -433,7 +433,7 @@ fn buildModEnv(
   return env;
 }
 
-fn findModBindingExpr(st: MoFlattenerState, pathId: PathId, parentEnv: ModEnv, modCstId: CstId): ExprId {
+function findModBindingExpr(st: MoFlattenerState, pathId: PathId, parentEnv: ModEnv, modCstId: CstId): ExprId {
   if (modCstId < 0) return EXPR_NONE;
   let rhs: CstId = moModBindingExpr(st.arena, modCstId);
   if (rhs >= 0 && !moIsTok(st.arena, rhs, TOK_KW_BREAK)) {
@@ -442,14 +442,14 @@ fn findModBindingExpr(st: MoFlattenerState, pathId: PathId, parentEnv: ModEnv, m
   return EXPR_NONE;
 }
 
-fn compAnnotationHasEvaluate(st: MoFlattenerState, compCstId: CstId): bool {
+function compAnnotationHasEvaluate(st: MoFlattenerState, compCstId: CstId): bool {
   let annId: CstId = moDeclAnn(st.arena, compCstId);
   if (annId < 0) return false;
   let annPtr: usize = cstTextPtr(st.arena, annId);
   let annLen: i32 = cstTextLen(st.arena, annId);
   let maybeEval: bool = false;
   for (let i: i32 = 0; i <= annLen - 8; i += 1) {
-    if (load<u8>(annPtr + (i as usize)) == (69 as u8) && stdSliceEq(annPtr + (i as usize), 8, "Evaluate" as usize, 8)) {
+    if (load<u8>(annPtr + (i as usize)) == (69u8) && stdSliceEq(annPtr + (i as usize), 8, "Evaluate" as usize, 8)) {
       maybeEval = true;
       break;
     }
@@ -468,7 +468,7 @@ fn compAnnotationHasEvaluate(st: MoFlattenerState, compCstId: CstId): bool {
   return ok;
 }
 
-fn builtinTypeCode(p: usize, len: i32): i32 {
+function builtinTypeCode(p: usize, len: i32): i32 {
   if (stdSliceEq(p, len, "Real" as usize, 4)) return DAE_TYPE_REAL;
   if (stdSliceEq(p, len, "Integer" as usize, 7)) return DAE_TYPE_INT;
   if (stdSliceEq(p, len, "Boolean" as usize, 7)) return DAE_TYPE_BOOL;
@@ -477,7 +477,7 @@ fn builtinTypeCode(p: usize, len: i32): i32 {
   return -1;
 }
 
-fn prefixToVarFlags(pfx: CompFlags, hasEvalAnn: bool): i32 {
+function prefixToVarFlags(pfx: CompFlags, hasEvalAnn: bool): i32 {
   let vf: i32 = DAE_VFLAG_NONE;
   if ((pfx & MO_PFX_FLOW) != 0) vf |= DAE_VFLAG_FLOW;
   if ((pfx & MO_PFX_STREAM) != 0) vf |= DAE_VFLAG_STREAM;
@@ -489,14 +489,14 @@ fn prefixToVarFlags(pfx: CompFlags, hasEvalAnn: bool): i32 {
   return vf;
 }
 
-fn prefixToVariability(pfx: CompFlags): i32 {
+function prefixToVariability(pfx: CompFlags): i32 {
   if ((pfx & MO_PFX_CONST) != 0) return DAE_VAR_CONST;
   if ((pfx & MO_PFX_PARAM) != 0) return DAE_VAR_PARAM;
   if ((pfx & MO_PFX_DISCRETE) != 0) return DAE_VAR_DISCRETE;
   return DAE_VAR_CONTINUOUS;
 }
 
-fn prefixToCausality(pfx: CompFlags): i32 {
+function prefixToCausality(pfx: CompFlags): i32 {
   if ((pfx & MO_PFX_INPUT) != 0) return DAE_CAUS_INPUT;
   if ((pfx & MO_PFX_OUTPUT) != 0) return DAE_CAUS_OUTPUT;
   return DAE_CAUS_LOCAL;
@@ -507,25 +507,23 @@ function resolveOrSynthExpandable(st: MoFlattenerState, pathId: PathId, p: usize
   if (vid >= 0) return vid;
   let dot: i32 = -1;
   for (let i: i32 = 0; i < len; i += 1) {
-    if (load<u8>(p + (i as usize)) == (46 as u8)) { dot = i; break; }
+    if (load<u8>(p + (i as usize)) == (46u8)) { dot = i; break; }
   }
   if (dot <= 0 || dot + 1 >= len) return VAR_NONE;
   let busNameId: NameId = moIntern(st, p, dot);
   let busPathId: PathId = moFindPathChild(st, pathId, busNameId);
-  if (busPathId < 0 || hashMapU64Get(st.expandableMap, busPathId as u64, 0 as i64) == 0) return VAR_NONE;
+  if (busPathId < 0 || hashMapU64Get(st.expandableMap, busPathId as u64, 0i64) == 0) return VAR_NONE;
   let mark: usize = scratchMark();
   let lenBox: ptr<i32> = scratchAlloc(4) as ptr<i32>;
   let qbPtr: usize = moBuildQualifiedScratch(st, pathId, p, len, lenBox);
   let qbLen: i32 = lenBox[0];
   let existing: VarId = moFindVarFast(st, qbPtr, qbLen);
-  let res: VarId = existing >= 0
-    ? existing
-    : dbAddVar(st.dae as usize, qbPtr, qbLen, DAE_TYPE_REAL, DAE_VAR_CONTINUOUS, DAE_CAUS_LOCAL, DAE_VFLAG_NONE, 0.0);
+  let res: VarId = existing if existing >= 0 else dbAddVar(st.dae as usize, qbPtr, qbLen, DAE_TYPE_REAL, DAE_VAR_CONTINUOUS, DAE_CAUS_LOCAL, DAE_VFLAG_NONE, 0.0);
   scratchReset(mark);
   return res;
 }
 
-fn findRecordCallArgForField(
+function findRecordCallArgForField(
   arena: CstArena,
   callCstId: CstId,
   fp: usize,
@@ -564,7 +562,7 @@ fn findRecordCallArgForField(
   return res;
 }
 
-fn applyRecordCallToEnv(
+function applyRecordCallToEnv(
   st: MoFlattenerState,
   pathId: PathId,
   parentEnv: ModEnv,
@@ -585,7 +583,7 @@ fn applyRecordCallToEnv(
         let cc: CstId = moFindChildRule(arena, ch, CST_R_COMPONENT_CLAUSE);
         if (cc >= 0) {
           let cList: CstId = moFindChildRule(arena, cc, CST_R_COMPONENT_LIST);
-          let cd: CstId = cList >= 0 ? cstFirstChild(arena, cList) : CST_NONE;
+          let cd: CstId = cstFirstChild(arena, cList) if cList >= 0 else CST_NONE;
           while (cd >= 0) {
             if (moIsRule(arena, cd, CST_R_COMPONENT_DECLARATION)) {
               let fnN: CstId = moDeclNameNode(arena, cd);
@@ -611,7 +609,7 @@ fn applyRecordCallToEnv(
   scratchReset(mark);
 }
 
-fn emitRecordAssignEqs(
+function emitRecordAssignEqs(
   st: MoFlattenerState,
   pathId: PathId,
   env: ModEnv,
@@ -636,7 +634,7 @@ fn emitRecordAssignEqs(
         let cc: CstId = moFindChildRule(arena, ch, CST_R_COMPONENT_CLAUSE);
         if (cc >= 0) {
           let cList: CstId = moFindChildRule(arena, cc, CST_R_COMPONENT_LIST);
-          let cd: CstId = cList >= 0 ? cstFirstChild(arena, cList) : CST_NONE;
+          let cd: CstId = cstFirstChild(arena, cList) if cList >= 0 else CST_NONE;
           while (cd >= 0) {
             if (moIsRule(arena, cd, CST_R_COMPONENT_DECLARATION)) {
               let fnN: CstId = moDeclNameNode(arena, cd);
@@ -648,12 +646,12 @@ fn emitRecordAssignEqs(
                 if (argN >= 0) {
                   let fb: usize = scratchAlloc(lhsLen + 1 + fl);
                   memory.copy(fb, lhsPtr, lhsLen);
-                  store<u8>(fb + (lhsLen as usize), 46 as u8);
+                  store<u8>(fb + (lhsLen as usize), 46u8);
                   memory.copy(fb + ((lhsLen + 1) as usize), fp, fl);
                   let fvid: VarId = moResolveVarId(st, pathId, fb, lhsLen + 1 + fl);
                   if (fvid >= 0) {
                     let ve: ExprId = moLowerExpr(st, pathId, env, argN);
-                    dbAddEq(daePtr, isInitial != 0 ? DB_EQ_INITIAL : DB_EQ_SIMPLE, dbExprVar(daePtr, fvid), ve, isInitial);
+                    dbAddEq(daePtr, DB_EQ_INITIAL if isInitial != 0 else DB_EQ_SIMPLE, dbExprVar(daePtr, fvid), ve, isInitial);
                   }
                 }
               }
@@ -668,7 +666,7 @@ fn emitRecordAssignEqs(
   scratchReset(mark);
 }
 
-fn lowerWhenEqItem(st: MoFlattenerState, pathId: PathId, env: ModEnv, condExpr: ExprId, someEqId: CstId): void {
+function lowerWhenEqItem(st: MoFlattenerState, pathId: PathId, env: ModEnv, condExpr: ExprId, someEqId: CstId): void {
   let mark: usize = scratchMark();
   let arena: CstArena = st.arena;
   let daePtr: usize = st.dae as usize;
@@ -696,7 +694,7 @@ fn lowerWhenEqItem(st: MoFlattenerState, pathId: PathId, env: ModEnv, condExpr: 
       let cl: i32 = cstTextLen(arena, ci.callee);
       let aVals: ptr<CstId> = scratchAlloc(8 * 4) as ptr<CstId>;
       let aNames: ptr<CstId> = scratchAlloc(8 * 4) as ptr<CstId>;
-      let ac: i32 = ci.hasArgs() ? moCollectCallArgs(arena, ci.argCont, aVals, aNames, 8) : 0;
+      let ac: i32 = moCollectCallArgs(arena, ci.argCont, aVals, aNames, 8) if ci.hasArgs() else 0;
       if (stdSliceEq(cp, cl, "reinit" as usize, 6) && ac >= 2) {
         let actE: ExprId = dbExprCall(daePtr, DB_FN_REINIT, moLowerExpr(st, pathId, env, aVals[0]), moLowerExpr(st, pathId, env, aVals[1]));
         dbAddEq(daePtr, DB_EQ_WHEN, condExpr, actE, 0);
@@ -712,13 +710,13 @@ fn lowerWhenEqItem(st: MoFlattenerState, pathId: PathId, env: ModEnv, condExpr: 
   scratchReset(mark);
 }
 
-fn lowerSimpleExprPairEq(st: MoFlattenerState, pathId: PathId, env: ModEnv, e0: CstId, e1: CstId, isInitial: i32): void {
+function lowerSimpleExprPairEq(st: MoFlattenerState, pathId: PathId, env: ModEnv, e0: CstId, e1: CstId, isInitial: i32): void {
   let mark: usize = scratchMark();
   let arena: CstArena = st.arena;
   let daePtr: usize = st.dae as usize;
   let c0: CstId = moUnwrapExpr(arena, e0);
   let c1: CstId = moUnwrapExpr(arena, e1);
-  let eqK: i32 = isInitial != 0 ? DB_EQ_INITIAL : DB_EQ_SIMPLE;
+  let eqK: i32 = DB_EQ_INITIAL if isInitial != 0 else DB_EQ_SIMPLE;
 
   // Multi-output tuple equation: (a, b) = f(x)
   let ci: CallInfo = moCallExtract(arena, c1);
@@ -763,7 +761,7 @@ fn lowerSimpleExprPairEq(st: MoFlattenerState, pathId: PathId, env: ModEnv, e0: 
           let fnLen: i32 = dbStrLen(daePtr, fnId);
           let fb: usize = scratchAlloc(lhsLen + 1 + fnLen);
           memory.copy(fb, lhsPtr, lhsLen);
-          store<u8>(fb + (lhsLen as usize), 46 as u8);
+          store<u8>(fb + (lhsLen as usize), 46u8);
           memory.copy(fb + ((lhsLen + 1) as usize), dbStrPtr(daePtr, fnId), fnLen);
           let fvid: VarId = moResolveVarId(st, pathId, fb, lhsLen + 1 + fnLen);
           if (fvid >= 0) {
@@ -837,7 +835,7 @@ fn lowerSimpleExprPairEq(st: MoFlattenerState, pathId: PathId, env: ModEnv, e0: 
             }
           }
           if (rCnt > 0) {
-            let nPairs: i32 = lCnt < rCnt ? lCnt : rCnt;
+            let nPairs: i32 = lCnt if lCnt < rCnt else rCnt;
             for (let i: i32 = 0; i < nPairs; i += 1) {
               dbAddEq(daePtr, eqK, dbExprVar(daePtr, lhsVars[i]), rhsExprs[i], isInitial);
             }
@@ -855,7 +853,7 @@ fn lowerSimpleExprPairEq(st: MoFlattenerState, pathId: PathId, env: ModEnv, e0: 
   scratchReset(mark);
 }
 
-fn lowerForLoopAt(
+function lowerForLoopAt(
   st: MoFlattenerState,
   pathId: PathId,
   env: ModEnv,
@@ -960,7 +958,7 @@ fn lowerForLoopAt(
   scratchReset(mark);
 }
 
-fn lowerEquationNode(st: MoFlattenerState, pathId: PathId, env: ModEnv, eqCstId: CstId, isInitial: i32): void {
+function lowerEquationNode(st: MoFlattenerState, pathId: PathId, env: ModEnv, eqCstId: CstId, isInitial: i32): void {
   let arena: CstArena = st.arena;
   if (eqCstId < 0 || !moIsRule(arena, eqCstId, CST_R_SOME_EQUATION)) return;
   let mark: usize = scratchMark();
@@ -1027,7 +1025,7 @@ fn lowerEquationNode(st: MoFlattenerState, pathId: PathId, env: ModEnv, eqCstId:
           curA = g.pvNextPtr[curA];
         }
       }
-      cgConnectScoped(st.cgPtr, pathId, pA, inA[0] != 0 ? -1 : 1, pB, inB[0] != 0 ? -1 : 1);
+      cgConnectScoped(st.cgPtr, pathId, pA, -1 if inA[0] != 0 else 1, pB, -1 if inB[0] != 0 else 1);
     } else {
       let vA: VarId = resolveOrSynthExpandable(st, pathId, c0p, c0l);
       let vB: VarId = resolveOrSynthExpandable(st, pathId, c1p, c1l);
@@ -1168,7 +1166,7 @@ fn lowerEquationNode(st: MoFlattenerState, pathId: PathId, env: ModEnv, eqCstId:
             let tl: ExprId = moLowerExpr(st, pathId, env, tlN);
             let tr: ExprId = moLowerExpr(st, pathId, env, trN);
             let er: ExprId = moLowerExpr(st, pathId, env, erN);
-            dbAddEq(daePtr, isInitial != 0 ? DB_EQ_INITIAL : DB_EQ_SIMPLE, tl, dbExprIf(daePtr, condE, tr, er), isInitial);
+            dbAddEq(daePtr, DB_EQ_INITIAL if isInitial != 0 else DB_EQ_SIMPLE, tl, dbExprIf(daePtr, condE, tr, er), isInitial);
             scratchReset(mark);
             return;
           }
@@ -1238,7 +1236,7 @@ fn lowerEquationNode(st: MoFlattenerState, pathId: PathId, env: ModEnv, eqCstId:
       let cl: i32 = cstTextLen(arena, ci.callee);
       let aVals: ptr<CstId> = scratchAlloc(8 * 4) as ptr<CstId>;
       let aNames: ptr<CstId> = scratchAlloc(8 * 4) as ptr<CstId>;
-      let ac: i32 = ci.hasArgs() ? moCollectCallArgs(arena, ci.argCont, aVals, aNames, 8) : 0;
+      let ac: i32 = moCollectCallArgs(arena, ci.argCont, aVals, aNames, 8) if ci.hasArgs() else 0;
       if ((stdSliceEq(cp, cl, "Connections.root" as usize, 16) || stdSliceEq(cp, cl, "Connections.potentialRoot" as usize, 25)) && ac >= 1) {
         let rb: StdBuf = moScratchBufNew(128) as StdBuf;
         if (moBuildRefBuf(st, pathId, env, aVals[0], rb)) {
@@ -1274,7 +1272,7 @@ fn lowerEquationNode(st: MoFlattenerState, pathId: PathId, env: ModEnv, eqCstId:
   scratchReset(mark);
 }
 
-fn eqHasConnect(arena: CstArena, nodeId: CstId): bool {
+function eqHasConnect(arena: CstArena, nodeId: CstId): bool {
   if (nodeId < 0) return false;
   if (moIsRule(arena, nodeId, CST_R_CONNECT_EQUATION)) return true;
   let c: CstId = cstFirstChild(arena, nodeId);
@@ -1285,22 +1283,22 @@ fn eqHasConnect(arena: CstArena, nodeId: CstId): bool {
   return false;
 }
 
-fn classIsPureArchetype(st: MoFlattenerState, classId: ClassId, depth: i32): bool {
+function classIsPureArchetype(st: MoFlattenerState, classId: ClassId, depth: i32): bool {
   if (depth > 8 || classId < 0) return false;
-  let cached: i64 = hashMapU64Get(st.pureArchCache, classId as u64, 0 as i64);
+  let cached: i64 = hashMapU64Get(st.pureArchCache, classId as u64, 0i64);
   if (cached != 0) return cached == 2;
   let tbl: MoClassTable = st.tbl;
   let arena: CstArena = tbl.arena;
   let ce: MoClassEntry = moClassEntry(tbl, classId);
   if ((ce as usize) == 0) {
-    hashMapU64Set(st.pureArchCache, classId as u64, 1 as i64);
+    hashMapU64Set(st.pureArchCache, classId as u64, 1i64);
     return false;
   }
   let sec: ClassSections = moCollectClassSections(arena, ce.cstNodeId, 16);
 
   for (let ei: i32 = 0; ei < sec.eqCount; ei += 1) {
     if (eqHasConnect(arena, sec.eqSecs[ei])) {
-      hashMapU64Set(st.pureArchCache, classId as u64, 1 as i64);
+      hashMapU64Set(st.pureArchCache, classId as u64, 1i64);
       return false;
     }
   }
@@ -1309,14 +1307,14 @@ fn classIsPureArchetype(st: MoFlattenerState, classId: ClassId, depth: i32): boo
     while (ch >= 0) {
       if (moIsRule(arena, ch, CST_R_ELEMENT)) {
         if (moFindChildRule(arena, ch, CST_R_EXTENDS_CLAUSE) >= 0) {
-          hashMapU64Set(st.pureArchCache, classId as u64, 1 as i64);
+          hashMapU64Set(st.pureArchCache, classId as u64, 1i64);
           return false;
         }
         let cc: CstId = moFindChildRule(arena, ch, CST_R_COMPONENT_CLAUSE);
         if (cc >= 0) {
           let pfx: CompFlags = moCompClauseFlags(arena, cc, ch, sec.elProt[li]);
           if ((pfx & (MO_PFX_INNER | MO_PFX_OUTER)) != 0) {
-            hashMapU64Set(st.pureArchCache, classId as u64, 1 as i64);
+            hashMapU64Set(st.pureArchCache, classId as u64, 1i64);
             return false;
           }
           let typeN: CstId = moCompClauseType(arena, cc);
@@ -1325,7 +1323,7 @@ fn classIsPureArchetype(st: MoFlattenerState, classId: ClassId, depth: i32): boo
             if (bTy < 0) {
               let subClsId: ClassId = moLookupClass(tbl, classId, cstTextPtr(arena, typeN), cstTextLen(arena, typeN));
               if (subClsId < 0 || moIsConnectorClass(tbl, subClsId) || !classIsPureArchetype(st, subClsId, depth + 1)) {
-                hashMapU64Set(st.pureArchCache, classId as u64, 1 as i64);
+                hashMapU64Set(st.pureArchCache, classId as u64, 1i64);
                 return false;
               }
             }
@@ -1335,11 +1333,11 @@ fn classIsPureArchetype(st: MoFlattenerState, classId: ClassId, depth: i32): boo
       ch = cstNextSibling(arena, ch);
     }
   }
-  hashMapU64Set(st.pureArchCache, classId as u64, 2 as i64);
+  hashMapU64Set(st.pureArchCache, classId as u64, 2i64);
   return true;
 }
 
-fn resolveShortBuiltinClassUncached(
+function resolveShortBuiltinClassUncached(
   st: MoFlattenerState,
   classId: ClassId,
   modEnvOutBox: ptr<usize>,
@@ -1428,7 +1426,7 @@ fn resolveShortBuiltinClassUncached(
   return nestedBTy;
 }
 
-fn resolveShortBuiltinClass(
+function resolveShortBuiltinClass(
   st: MoFlattenerState,
   classId: ClassId,
   modEnvOutBox: ptr<usize>,
@@ -1440,7 +1438,7 @@ fn resolveShortBuiltinClass(
   if (depth != 0 || classId < 0 || (st.dae as usize) != st.mainDaePtr) {
     return resolveShortBuiltinClassUncached(st, classId, modEnvOutBox, pfxOutBox, aliasDimsOut, aliasDimCntBox, depth);
   }
-  let cPtr: usize = hashMapU64Get(st.shortBuiltinCache, classId as u64, 0 as i64) as usize;
+  let cPtr: usize = hashMapU64Get(st.shortBuiltinCache, classId as u64, 0i64) as usize;
   if (cPtr != 0) {
     let sc: ShortBuiltinCache = cPtr as ShortBuiltinCache;
     if ((modEnvOutBox as usize) != 0) modEnvOutBox[0] = sc.modEnvPtr;
@@ -1467,10 +1465,10 @@ fn resolveShortBuiltinClass(
   sc.modEnvPtr = cEnvBox[0];
   sc.pfx = cPfxBox[0];
   sc.aliasDimCnt = cDimCntBox[0];
-  sc.d0 = sc.aliasDimCnt > 0 ? cDims[0] : CST_NONE;
-  sc.d1 = sc.aliasDimCnt > 1 ? cDims[1] : CST_NONE;
-  sc.d2 = sc.aliasDimCnt > 2 ? cDims[2] : CST_NONE;
-  sc.d3 = sc.aliasDimCnt > 3 ? cDims[3] : CST_NONE;
+  sc.d0 = cDims[0] if sc.aliasDimCnt > 0 else CST_NONE;
+  sc.d1 = cDims[1] if sc.aliasDimCnt > 1 else CST_NONE;
+  sc.d2 = cDims[2] if sc.aliasDimCnt > 2 else CST_NONE;
+  sc.d3 = cDims[3] if sc.aliasDimCnt > 3 else CST_NONE;
   hashMapU64Set(st.shortBuiltinCache, classId as u64, (sc as usize) as i64);
   scratchReset(mark);
 
@@ -1486,10 +1484,10 @@ fn resolveShortBuiltinClass(
   return bTy;
 }
 
-fn findModBindingCstNode(arena: CstArena, modCstId: CstId): CstId {
+function findModBindingCstNode(arena: CstArena, modCstId: CstId): CstId {
   if (modCstId < 0) return CST_NONE;
   let rhs: CstId = moModBindingExpr(arena, modCstId);
-  return rhs >= 0 ? moUnwrapExpr(arena, rhs) : CST_NONE;
+  return moUnwrapExpr(arena, rhs) if rhs >= 0 else CST_NONE;
 }
 
 function exprUsesUnboundVar(dae: DaeBuilder, exprId: ExprId, depth: i32): bool {
@@ -1514,7 +1512,7 @@ function exprUsesUnboundVar(dae: DaeBuilder, exprId: ExprId, depth: i32): bool {
   return false;
 }
 
-fn appendDimsFromNode(
+function appendDimsFromNode(
   st: MoFlattenerState,
   pathId: PathId,
   env: ModEnv,
@@ -1537,7 +1535,7 @@ fn appendDimsFromNode(
           let tmpArr: ptr<ExprId> = scratchAlloc(1024 * 4) as ptr<ExprId>;
           let tmpR: ptr<i32> = scratchAlloc(4) as ptr<i32>;
           let cnt: i32 = moEvalArrayExpr(st, pathId, env, arrBindCst, tmpArr, 1024, tmpR, 0 as ptr<i32>);
-          if (cnt > 0) dv = ndimBox[0] == 0 && tmpR[0] > 0 ? tmpR[0] : cnt;
+          if (cnt > 0) dv = tmpR[0] if ndimBox[0] == 0 && tmpR[0] > 0 else cnt;
         } else if (emitUnknownErr) {
           diagBufEmit(st.dae.diagBufPtr, 4003, cstStart(arena, dCh), cstEnd(arena, dCh), "Array dimension must be known at compile time." as usize, 46);
         }
@@ -1562,7 +1560,7 @@ fn appendDimsFromNode(
   return true;
 }
 
-fn emitBuiltinComponent(
+function emitBuiltinComponent(
   st: MoFlattenerState,
   compCstId: CstId,
   pathId: PathId,
@@ -1601,7 +1599,7 @@ fn emitBuiltinComponent(
   if ((compModEntry as usize) != 0 && !(isFinalDecl && bindExpr >= 0)) {
     if (compModEntry.valExprId >= 0) bindExpr = compModEntry.valExprId;
     if (compModEntry.hasVal != 0) startVal = compModEntry.valF64;
-    let outerArrCst: CstId = hashMapU64Get(st.arrayModCstMap, (compModEntry as usize) as u64, -1 as i64) as CstId;
+    let outerArrCst: CstId = hashMapU64Get(st.arrayModCstMap, (compModEntry as usize) as u64, -1i64) as CstId;
     if (outerArrCst >= 0) arrBindCst = outerArrCst;
   }
   if (bindExpr >= 0) {
@@ -1646,14 +1644,14 @@ fn emitBuiltinComponent(
       } else if (ndim == 2) {
         let eb: usize = scratchAlloc(qbLen + 32);
         memory.copy(eb, qbPtr, qbLen);
-        store<u8>(eb + (qbLen as usize), 91 as u8);
+        store<u8>(eb + (qbLen as usize), 91u8);
         for (let r: i32 = 1; r <= dimsArr[0]; r += 1) {
           let p1: i32 = qbLen + 1 + writeI32Mem(eb + ((qbLen + 1) as usize), r);
-          store<u8>(eb + (p1 as usize), 44 as u8);
+          store<u8>(eb + (p1 as usize), 44u8);
           p1 += 1;
           for (let c: i32 = 1; c <= dimsArr[1]; c += 1) {
             let p2: i32 = p1 + writeI32Mem(eb + (p1 as usize), c);
-            store<u8>(eb + (p2 as usize), 93 as u8);
+            store<u8>(eb + (p2 as usize), 93u8);
             let v: VarId = dbAddVar(daePtr, eb, p2 + 1, bTy, variability, causality, vFlags, startVal);
             if (firstVid < 0) firstVid = v;
           }
@@ -1661,18 +1659,18 @@ fn emitBuiltinComponent(
       } else {
         let eb: usize = scratchAlloc(qbLen + 48);
         memory.copy(eb, qbPtr, qbLen);
-        store<u8>(eb + (qbLen as usize), 91 as u8);
+        store<u8>(eb + (qbLen as usize), 91u8);
         for (let i0: i32 = 1; i0 <= dimsArr[0]; i0 += 1) {
           let p1: i32 = qbLen + 1 + writeI32Mem(eb + ((qbLen + 1) as usize), i0);
-          store<u8>(eb + (p1 as usize), 44 as u8);
+          store<u8>(eb + (p1 as usize), 44u8);
           p1 += 1;
           for (let i1: i32 = 1; i1 <= dimsArr[1]; i1 += 1) {
             let p2: i32 = p1 + writeI32Mem(eb + (p1 as usize), i1);
-            store<u8>(eb + (p2 as usize), 44 as u8);
+            store<u8>(eb + (p2 as usize), 44u8);
             p2 += 1;
             for (let i2: i32 = 1; i2 <= dimsArr[2]; i2 += 1) {
               let p3: i32 = p2 + writeI32Mem(eb + (p2 as usize), i2);
-              store<u8>(eb + (p3 as usize), 93 as u8);
+              store<u8>(eb + (p3 as usize), 93u8);
               let v: VarId = dbAddVar(daePtr, eb, p3 + 1, bTy, variability, causality, vFlags, startVal);
               if (firstVid < 0) firstVid = v;
             }
@@ -1682,10 +1680,10 @@ fn emitBuiltinComponent(
       if (isSelfConn && connectorPortId < 0 && firstVid >= 0 && ndim == 1) {
         let eb: usize = scratchAlloc(compNameLen + 16);
         memory.copy(eb, compNamePtr, compNameLen);
-        store<u8>(eb + (compNameLen as usize), 91 as u8);
+        store<u8>(eb + (compNameLen as usize), 91u8);
         for (let idx: i32 = 1; idx <= totalLen; idx += 1) {
           let p1: i32 = compNameLen + 1 + writeI32Mem(eb + ((compNameLen + 1) as usize), idx);
-          store<u8>(eb + (p1 as usize), 93 as u8);
+          store<u8>(eb + (p1 as usize), 93u8);
           let elemId: NameId = moIntern(st, eb, p1 + 1);
           let ePath: PathId = moPathIntern(st, pathId, elemId);
           let ep: PortId = cgNewPort(st.cgPtr);
@@ -1703,7 +1701,7 @@ fn emitBuiltinComponent(
         hashMapU64Set(st.innerMap, compNameId as u64, firstVid as i64);
       }
       if ((pfx & MO_PFX_OUTER) != 0 && firstVid >= 0) {
-        let innerFirst: VarId = hashMapU64Get(st.innerArrayMap, compNameId as u64, -1 as i64) as VarId;
+        let innerFirst: VarId = hashMapU64Get(st.innerArrayMap, compNameId as u64, -1i64) as VarId;
         if (innerFirst >= 0) {
           for (let k: i32 = 0; k < totalLen; k += 1) {
             if (variability == DAE_VAR_PARAM || variability == DAE_VAR_CONST) {
@@ -1715,7 +1713,7 @@ fn emitBuiltinComponent(
         }
       }
       if (arrBindCst >= 0 && firstVid >= 0) {
-        let maxBind: i32 = totalLen < 4096 ? totalLen : 4096;
+        let maxBind: i32 = totalLen if totalLen < 4096 else 4096;
         let bExprs: ptr<ExprId> = scratchAlloc(maxBind * 4) as ptr<ExprId>;
         let bCnt: i32 = moEvalArrayExpr(st, pathId, env, arrBindCst, bExprs, maxBind, 0 as ptr<i32>, 0 as ptr<i32>);
         if (bCnt > 0) {
@@ -1730,9 +1728,7 @@ fn emitBuiltinComponent(
       }
     } else {
       let vid: VarId = dbAddVar(daePtr, qbPtr, qbLen, bTy, variability, causality, vFlags, startVal);
-      let sh: usize = ndim == 1
-        ? shapeNew1(dimsArr[0])
-        : (ndim == 2 ? shapeNew2(dimsArr[0], dimsArr[1]) : shapeNew3(dimsArr[0], dimsArr[1], dimsArr[2]));
+      let sh: usize = shapeNew1(dimsArr[0]) if ndim == 1 else (shapeNew2(dimsArr[0], dimsArr[1]) if ndim == 2 else shapeNew3(dimsArr[0], dimsArr[1], dimsArr[2]));
       dbSetVarShape(daePtr, vid, sh);
     }
   } else {
@@ -1745,7 +1741,7 @@ fn emitBuiltinComponent(
     }
     if ((pfx & MO_PFX_INNER) != 0) hashMapU64Set(st.innerMap, compNameId as u64, vid as i64);
     if ((pfx & MO_PFX_OUTER) != 0) {
-      let innerVid: VarId = hashMapU64Get(st.innerMap, compNameId as u64, -1 as i64) as VarId;
+      let innerVid: VarId = hashMapU64Get(st.innerMap, compNameId as u64, -1i64) as VarId;
       if (innerVid >= 0) {
         if (variability == DAE_VAR_PARAM || variability == DAE_VAR_CONST) {
           dbSetVarBind(daePtr, vid, dbExprVar(daePtr, innerVid));
@@ -1767,7 +1763,7 @@ fn emitBuiltinComponent(
   scratchReset(mark);
 }
 
-fn layerOuterEnvOnBase(st: MoFlattenerState, baseEnv: ModEnv, outerEnv: ModEnv): ModEnv {
+function layerOuterEnvOnBase(st: MoFlattenerState, baseEnv: ModEnv, outerEnv: ModEnv): ModEnv {
   if ((outerEnv as usize) == 0) return baseEnv;
   if ((baseEnv as usize) == 0) return outerEnv;
   let mark: usize = scratchMark();
@@ -1795,18 +1791,18 @@ fn layerOuterEnvOnBase(st: MoFlattenerState, baseEnv: ModEnv, outerEnv: ModEnv):
     while (ei >= 0) {
       let ent: ModEntry = entries[ei] as ModEntry;
       let baseEnt: ModEntry = modEnvLookup(res as usize, ent.nameId) as ModEntry;
-      let effRedecl: ClassId = ent.redeclareClassId >= 0 ? ent.redeclareClassId : ((baseEnt as usize) != 0 ? baseEnt.redeclareClassId : CLASS_NONE);
+      let effRedecl: ClassId = ent.redeclareClassId if ent.redeclareClassId >= 0 else (baseEnt.redeclareClassId if (baseEnt as usize) != 0 else CLASS_NONE);
       let effNested: usize = ent.nestedEnvPtr;
       if ((baseEnt as usize) != 0 && baseEnt.nestedEnvPtr != 0 && ent.nestedEnvPtr != 0) {
         effNested = layerOuterEnvOnBase(st, baseEnt.nestedEnvPtr as ModEnv, ent.nestedEnvPtr as ModEnv) as usize;
       } else if (effNested == 0 && (baseEnt as usize) != 0) {
         effNested = baseEnt.nestedEnvPtr;
       }
-      let effHasVal: i32 = ent.hasVal != 0 ? ent.hasVal : ((baseEnt as usize) != 0 ? baseEnt.hasVal : 0);
-      let effValF64: f64 = ent.hasVal != 0 ? ent.valF64 : ((baseEnt as usize) != 0 ? baseEnt.valF64 : 0.0);
-      let effValExpr: ExprId = ent.valExprId >= 0 ? ent.valExprId : ((baseEnt as usize) != 0 ? baseEnt.valExprId : EXPR_NONE);
+      let effHasVal: i32 = ent.hasVal if ent.hasVal != 0 else (baseEnt.hasVal if (baseEnt as usize) != 0 else 0);
+      let effValF64: f64 = ent.valF64 if ent.hasVal != 0 else (baseEnt.valF64 if (baseEnt as usize) != 0 else 0.0);
+      let effValExpr: ExprId = ent.valExprId if ent.valExprId >= 0 else (baseEnt.valExprId if (baseEnt as usize) != 0 else EXPR_NONE);
       modEnvSet(res as usize, ent.nameId, ent.flags, effHasVal, effValF64, effValExpr, effRedecl, effNested);
-      let arrCst: i64 = hashMapU64Get(st.arrayModCstMap, entries[ei] as u64, -1 as i64);
+      let arrCst: i64 = hashMapU64Get(st.arrayModCstMap, entries[ei] as u64, -1i64);
       if (arrCst >= 0) {
         let newMe: usize = res.headPtr;
         hashMapU64Set(st.arrayModCstMap, newMe as u64, arrCst);
@@ -1819,7 +1815,7 @@ fn layerOuterEnvOnBase(st: MoFlattenerState, baseEnv: ModEnv, outerEnv: ModEnv):
   return res;
 }
 
-fn buildArrayElemModEnv(
+function buildArrayElemModEnv(
   st: MoFlattenerState,
   pathId: PathId,
   parentModEnv: ModEnv,
@@ -1834,7 +1830,7 @@ fn buildArrayElemModEnv(
   let mark: usize = scratchMark();
   let customEnv: ModEnv = 0 as ModEnv;
   let argList: CstId = moFindChildRule(arena, cmId, CST_R_ARGUMENT_LIST);
-  let ch: CstId = argList >= 0 ? cstFirstChild(arena, argList) : CST_NONE;
+  let ch: CstId = cstFirstChild(arena, argList) if argList >= 0 else CST_NONE;
   let arr: ptr<ExprId> = scratchAlloc(256 * 4) as ptr<ExprId>;
   while (ch >= 0) {
     if (moIsRule(arena, ch, CST_R_ARGUMENT)) {
@@ -1853,10 +1849,10 @@ fn buildArrayElemModEnv(
     ch = cstNextSibling(arena, ch);
   }
   scratchReset(mark);
-  return (customEnv as usize) != 0 ? customEnv : baseChildEnv;
+  return customEnv if (customEnv as usize) != 0 else baseChildEnv;
 }
 
-fn flattenClassBody(
+function flattenClassBody(
   st: MoFlattenerState,
   classId: ClassId,
   pathId: PathId,
@@ -1887,10 +1883,10 @@ fn flattenClassBody(
         let baseClsId: ClassId = moLookupClassWithRedecl(st, classId, env, cstTextPtr(arena, ts), cstTextLen(arena, ts));
         if (baseClsId >= 0) {
           let modN: CstId = moFindChildRule(arena, shortSpec, CST_R_CLASS_MODIFICATION);
-          let ownEnv: ModEnv = modN >= 0 ? buildModEnv(st, classId, pathId, 0 as ModEnv, env, modN) : (0 as ModEnv);
+          let ownEnv: ModEnv = buildModEnv(st, classId, pathId, 0 as ModEnv, env, modN) if modN >= 0 else (0 as ModEnv);
           let baseEnv: ModEnv = layerOuterEnvOnBase(st, ownEnv, env);
           let shortPfxN: CstId = moFindChildRule(arena, shortSpec, CST_R_TYPE_PREFIX);
-          let shortPfx: CompFlags = shortPfxN >= 0 ? moTypePrefixFlags(arena, shortPfxN) : 0;
+          let shortPfx: CompFlags = moTypePrefixFlags(arena, shortPfxN) if shortPfxN >= 0 else 0;
           let savedInhPfx: i32 = st.inheritedPfx;
           st.inheritedPfx = (savedInhPfx | (shortPfx as i32)) & (MO_PFX_FLOW | MO_PFX_INPUT | MO_PFX_OUTPUT | MO_PFX_PARAM | MO_PFX_CONST | MO_PFX_DISCRETE);
           flattenClassBody(st, baseClsId, pathId, baseEnv, connectorPortId, slotCounterBox);
@@ -1921,15 +1917,13 @@ fn flattenClassBody(
         if (subCls >= 0 && (moClassKindFlags(arena, subCls, scanCh) & MO_CLS_REDECLARE_FLAG) != 0) {
           let cNameN: CstId = moClassNameNode(arena, subCls);
           let cSpec: CstId = moClassSpec(arena, subCls);
-          let tgtRef: CstId = (cSpec >= 0 && moIsRule(arena, cSpec, CST_R_SHORT_CLASS_SPECIFIER))
-            ? moFindChildRule(arena, cSpec, CST_R_TYPE_SPECIFIER)
-            : CST_NONE;
+          let tgtRef: CstId = moFindChildRule(arena, cSpec, CST_R_TYPE_SPECIFIER) if (cSpec >= 0 && moIsRule(arena, cSpec, CST_R_SHORT_CLASS_SPECIFIER)) else CST_NONE;
           if (cNameN >= 0 && tgtRef >= 0) {
             let tgtClsId: ClassId = moLookupClass(st.tbl, classId, cstTextPtr(arena, tgtRef), cstTextLen(arena, tgtRef));
             if (tgtClsId >= 0) {
               if ((effectiveModEnv as usize) == (env as usize)) effectiveModEnv = modEnvNew(env as usize) as ModEnv;
               let cModN: CstId = moFindChildRule(arena, cSpec, CST_R_CLASS_MODIFICATION);
-              let subEnv: ModEnv = cModN >= 0 ? buildModEnv(st, classId, pathId, 0 as ModEnv, effectiveModEnv, cModN) : (0 as ModEnv);
+              let subEnv: ModEnv = buildModEnv(st, classId, pathId, 0 as ModEnv, effectiveModEnv, cModN) if cModN >= 0 else (0 as ModEnv);
               let cnId: NameId = moIntern(st, cstTextPtr(arena, cNameN), cstTextLen(arena, cNameN));
               modEnvSet(effectiveModEnv as usize, cnId, MOD_FLAG_REDECLARE, 0, 0.0, EXPR_NONE, tgtClsId, subEnv as usize);
             }
@@ -1939,7 +1933,7 @@ fn flattenClassBody(
           if (cc >= 0 && (moElemPrefixFlags(arena, scanCh, sec.elProt[li]) & MO_PFX_REDECLARE) != 0) {
             let rTypeN: CstId = moCompClauseType(arena, cc);
             let cList: CstId = moFindChildRule(arena, cc, CST_R_COMPONENT_LIST);
-            let cd: CstId = cList >= 0 ? cstFirstChild(arena, cList) : CST_NONE;
+            let cd: CstId = cstFirstChild(arena, cList) if cList >= 0 else CST_NONE;
             while (cd >= 0) {
               if (moIsRule(arena, cd, CST_R_COMPONENT_DECLARATION)) {
                 let rNameN: CstId = moDeclNameNode(arena, cd);
@@ -1948,7 +1942,7 @@ fn flattenClassBody(
                   if (rClsId >= 0) {
                     if ((effectiveModEnv as usize) == (env as usize)) effectiveModEnv = modEnvNew(env as usize) as ModEnv;
                     let rModN: CstId = moDeclMod(arena, cd);
-                    let subEnv: ModEnv = rModN >= 0 ? buildModEnv(st, classId, pathId, 0 as ModEnv, effectiveModEnv, rModN) : (0 as ModEnv);
+                    let subEnv: ModEnv = buildModEnv(st, classId, pathId, 0 as ModEnv, effectiveModEnv, rModN) if rModN >= 0 else (0 as ModEnv);
                     let rnId: NameId = moIntern(st, cstTextPtr(arena, rNameN), cstTextLen(arena, rNameN));
                     modEnvSet(effectiveModEnv as usize, rnId, MOD_FLAG_REDECLARE, 0, 0.0, EXPR_NONE, rClsId, subEnv as usize);
                   }
@@ -1976,7 +1970,7 @@ fn flattenClassBody(
           if (baseRef >= 0) {
             let baseClsId: ClassId = moLookupClassWithRedecl(st, classId, effectiveModEnv, cstTextPtr(arena, baseRef), cstTextLen(arena, baseRef));
             if (baseClsId >= 0) {
-              let extOwnEnv: ModEnv = modN >= 0 ? buildModEnv(st, classId, pathId, 0 as ModEnv, effectiveModEnv, modN) : (0 as ModEnv);
+              let extOwnEnv: ModEnv = buildModEnv(st, classId, pathId, 0 as ModEnv, effectiveModEnv, modN) if modN >= 0 else (0 as ModEnv);
               let baseEnv: ModEnv = layerOuterEnvOnBase(st, extOwnEnv, effectiveModEnv);
               flattenClassBody(st, baseClsId, pathId, baseEnv, connectorPortId, slotCounterBox);
             }
@@ -2008,17 +2002,17 @@ fn flattenClassBody(
             let typeN: CstId = moCompClauseType(arena, cc);
             let clauseDimsN: CstId = moFindChildRule(arena, cc, CST_R_ARRAY_SUBSCRIPTS);
             let cList: CstId = moFindChildRule(arena, cc, CST_R_COMPONENT_LIST);
-            let ch: CstId = cList >= 0 ? cstFirstChild(arena, cList) : CST_NONE;
+            let ch: CstId = cstFirstChild(arena, cList) if cList >= 0 else CST_NONE;
             while (ch >= 0) {
               if (moIsRule(arena, ch, CST_R_COMPONENT_DECLARATION) && typeN >= 0) {
                 let isDone: bool = false;
                 if (compPass == 1) {
-                  let lim: i32 = doneCnt < 64 ? doneCnt : 64;
+                  let lim: i32 = doneCnt if doneCnt < 64 else 64;
                   for (let di: i32 = 0; di < lim; di += 1) {
                     if (doneArr[di] == ch) { isDone = true; break; }
                   }
                   if (!isDone && doneOverflowMap != 0) {
-                    isDone = hashMapU64Get(doneOverflowMap, ch as u64, 0 as i64) != 0;
+                    isDone = hashMapU64Get(doneOverflowMap, ch as u64, 0i64) != 0;
                   }
                 }
                 if (isDone) { ch = cstNextSibling(arena, ch); continue; }
@@ -2037,7 +2031,7 @@ fn flattenClassBody(
                     if (doneCnt < 64) { doneArr[doneCnt] = ch; doneCnt += 1; }
                     else {
                       if (doneOverflowMap == 0) doneOverflowMap = hashMapU64New(0, 64);
-                      hashMapU64Set(doneOverflowMap, ch as u64, 1 as i64);
+                      hashMapU64Set(doneOverflowMap, ch as u64, 1i64);
                     }
                     ch = cstNextSibling(arena, ch);
                     continue;
@@ -2045,15 +2039,13 @@ fn flattenClassBody(
                 }
 
                 let declDimsN: CstId = moDeclDims(arena, ch);
-                let dimsN: CstId = declDimsN >= 0 ? declDimsN : clauseDimsN;
+                let dimsN: CstId = declDimsN if declDimsN >= 0 else clauseDimsN;
                 let modN: CstId = moDeclMod(arena, ch);
                 let condExprN: CstId = moDeclCondExpr(arena, ch);
 
                 let typePtr: usize = cstTextPtr(arena, typeN);
                 let typeLen: i32 = cstTextLen(arena, typeN);
-                let compModEntry: ModEntry = (effectiveModEnv as usize) != 0
-                  ? (modEnvLookup(effectiveModEnv as usize, compNameId) as ModEntry)
-                  : (0 as ModEntry);
+                let compModEntry: ModEntry = (modEnvLookup(effectiveModEnv as usize, compNameId) as ModEntry) if (effectiveModEnv as usize) != 0 else (0 as ModEntry);
 
                 if (compPass == 0 && (pfx & (MO_PFX_PARAM | MO_PFX_CONST)) == 0 && findModBindingCstNode(arena, modN) >= 0 && ((compModEntry as usize) == 0 || (compModEntry.flags & MO_MOD_FLAG_BREAK) == 0)) {
                   ch = cstNextSibling(arena, ch);
@@ -2064,20 +2056,18 @@ fn flattenClassBody(
                 if ((compModEntry as usize) != 0 && compModEntry.redeclareClassId >= 0) {
                   redeclClsId = compModEntry.redeclareClassId;
                 }
-                let bTyPre: i32 = redeclClsId >= 0 ? -1 : builtinTypeCode(typePtr, typeLen);
-                let compClsIdPre: ClassId = bTyPre >= 0 ? CLASS_NONE : (redeclClsId >= 0 ? redeclClsId : moLookupClassWithRedecl(st, classId, effectiveModEnv, typePtr, typeLen));
+                let bTyPre: i32 = -1 if redeclClsId >= 0 else builtinTypeCode(typePtr, typeLen);
+                let compClsIdPre: ClassId = CLASS_NONE if bTyPre >= 0 else (redeclClsId if redeclClsId >= 0 else moLookupClassWithRedecl(st, classId, effectiveModEnv, typePtr, typeLen));
                 shortEnvBoxPre[0] = 0;
                 shortPfxBoxPre[0] = 0;
                 aliasDimCntBoxPre[0] = 0;
-                let shortBTyPre: i32 = (bTyPre < 0 && compClsIdPre >= 0)
-                  ? resolveShortBuiltinClass(st, compClsIdPre, shortEnvBoxPre, shortPfxBoxPre, aliasDimsPre, aliasDimCntBoxPre, 0)
-                  : -1;
+                let shortBTyPre: i32 = resolveShortBuiltinClass(st, compClsIdPre, shortEnvBoxPre, shortPfxBoxPre, aliasDimsPre, aliasDimCntBoxPre, 0) if (bTyPre < 0 && compClsIdPre >= 0) else -1;
 
                 if ((compModEntry as usize) != 0 && (compModEntry.flags & MO_MOD_FLAG_BREAK) != 0) {
                   if (doneCnt < 64) { doneArr[doneCnt] = ch; doneCnt += 1; }
                   else {
                     if (doneOverflowMap == 0) doneOverflowMap = hashMapU64New(0, 64);
-                    hashMapU64Set(doneOverflowMap, ch as u64, 1 as i64);
+                    hashMapU64Set(doneOverflowMap, ch as u64, 1i64);
                   }
                   let invalidBreak: bool = bTyPre >= 0 || shortBTyPre >= 0 || (compClsIdPre >= 0 && (moIsRecordClass(st.tbl, compClsIdPre) || moIsFunctionClass(st.tbl, compClsIdPre)));
                   if (invalidBreak) {
@@ -2101,7 +2091,7 @@ fn flattenClassBody(
                   if (doneCnt < 64) { doneArr[doneCnt] = ch; doneCnt += 1; }
                   else {
                     if (doneOverflowMap == 0) doneOverflowMap = hashMapU64New(0, 64);
-                    hashMapU64Set(doneOverflowMap, ch as u64, 1 as i64);
+                    hashMapU64Set(doneOverflowMap, ch as u64, 1i64);
                   }
                 }
 
@@ -2116,9 +2106,9 @@ fn flattenClassBody(
 
                 if ((pfx & MO_PFX_INNER) != 0 && savedInnerCnt < 32) {
                   savedInnerIds[savedInnerCnt] = compNameId;
-                  savedInnerPaths[savedInnerCnt] = hashMapU64Get(st.innerCompMap, compNameId as u64, -2 as i64);
-                  savedInnerVars[savedInnerCnt] = hashMapU64Get(st.innerMap, compNameId as u64, -1 as i64);
-                  savedInnerArrs[savedInnerCnt] = hashMapU64Get(st.innerArrayMap, compNameId as u64, -1 as i64);
+                  savedInnerPaths[savedInnerCnt] = hashMapU64Get(st.innerCompMap, compNameId as u64, -2i64);
+                  savedInnerVars[savedInnerCnt] = hashMapU64Get(st.innerMap, compNameId as u64, -1i64);
+                  savedInnerArrs[savedInnerCnt] = hashMapU64Get(st.innerArrayMap, compNameId as u64, -1i64);
                   savedInnerCnt += 1;
                 }
 
@@ -2166,8 +2156,8 @@ fn flattenClassBody(
                       compClsId = moResolveClassAlias(st.tbl, compClsId);
 
                       if ((pfx & MO_PFX_OUTER) != 0 && (pfx & MO_PFX_INNER) == 0) {
-                        let innerPath: i64 = hashMapU64Get(st.innerCompMap, compNameId as u64, -2 as i64);
-                        if (innerPath != (-2 as i64)) {
+                        let innerPath: i64 = hashMapU64Get(st.innerCompMap, compNameId as u64, -2i64);
+                        if (innerPath != (-2i64)) {
                           hashMapU64Set(st.outerAliasMap, moPairKey(pathId, compNameId), innerPath);
                           ch = cstNextSibling(arena, ch);
                           continue;
@@ -2213,15 +2203,15 @@ fn flattenClassBody(
                       if (compArrLen > 0) {
                         let eb: usize = scratchAlloc(compNameLen + 16);
                         memory.copy(eb, compNamePtr, compNameLen);
-                        store<u8>(eb + (compNameLen as usize), 91 as u8);
+                        store<u8>(eb + (compNameLen as usize), 91u8);
                         for (let idx: i32 = 1; idx <= compArrLen; idx += 1) {
                           let p1: i32 = compNameLen + 1 + writeI32Mem(eb + ((compNameLen + 1) as usize), idx);
-                          store<u8>(eb + (p1 as usize), 93 as u8);
+                          store<u8>(eb + (p1 as usize), 93u8);
                           let elemNameId: NameId = moIntern(st, eb, p1 + 1);
                           let childPathId: PathId = moPathIntern(st, pathId, elemNameId);
                           hashMapU64Set(st.pathClassMap, childPathId as u64, compClsId as i64);
-                          let subPortId: PortId = (isConn && !isExp) ? cgNewPort(st.cgPtr) : PORT_NONE;
-                          if (isExp) hashMapU64Set(st.expandableMap, childPathId as u64, 1 as i64);
+                          let subPortId: PortId = cgNewPort(st.cgPtr) if (isConn && !isExp) else PORT_NONE;
+                          if (isExp) hashMapU64Set(st.expandableMap, childPathId as u64, 1i64);
                           else if (isConn) hashMapU64Set(st.portMap, childPathId as u64, subPortId as i64);
                           let elemModEnv: ModEnv = buildArrayElemModEnv(st, pathId, effectiveModEnv, modN, childModEnv, idx);
                           subSlotBox[0] = 0;
@@ -2233,20 +2223,18 @@ fn flattenClassBody(
                         if ((pfx & MO_PFX_INNER) != 0) {
                           hashMapU64Set(st.innerCompMap, compNameId as u64, childPathId as i64);
                         }
-                        let subPortId: PortId = (isConn && !isExp) ? cgNewPort(st.cgPtr) : PORT_NONE;
-                        if (isExp) hashMapU64Set(st.expandableMap, childPathId as u64, 1 as i64);
+                        let subPortId: PortId = cgNewPort(st.cgPtr) if (isConn && !isExp) else PORT_NONE;
+                        if (isExp) hashMapU64Set(st.expandableMap, childPathId as u64, 1i64);
                         else if (isConn) hashMapU64Set(st.portMap, childPathId as u64, subPortId as i64);
 
                         let modH: i32 = modEnvHash(childModEnv as usize);
                         let pfxMask: i32 = MO_PFX_FLOW | MO_PFX_INPUT | MO_PFX_OUTPUT | MO_PFX_PARAM | MO_PFX_CONST | MO_PFX_DISCRETE;
-                        let childInhPfx: i32 = (!isConn ? (pfx & pfxMask) : (pfx & (MO_PFX_INPUT | MO_PFX_OUTPUT))) as i32;
-                        let passPortId: PortId = isConn ? subPortId : connectorPortId;
-                        let passSlotBox: ptr<i32> = isConn ? subSlotBox : slotCounterBox;
+                        let childInhPfx: i32 = ((pfx & pfxMask) if !isConn else (pfx & (MO_PFX_INPUT | MO_PFX_OUTPUT))) as i32;
+                        let passPortId: PortId = subPortId if isConn else connectorPortId;
+                        let passSlotBox: ptr<i32> = subSlotBox if isConn else slotCounterBox;
                         let isPureArch: bool = !isConn && (pfx & MO_PFX_INNER) == 0 && childInhPfx == 0 && connectorPortId < 0 && modH == 0 && classIsPureArchetype(st, compClsId, 0);
                         let cacheKey: u64 = moPairKey(compClsId, modH);
-                        let cachedSub: usize = isPureArch
-                          ? (hashMapU64Get(st.subDaeCache, cacheKey, 0 as i64) as usize)
-                          : 0;
+                        let cachedSub: usize = (hashMapU64Get(st.subDaeCache, cacheKey, 0i64) as usize) if isPureArch else 0;
                         if (cachedSub != 0) {
                           let qbPtr: usize = moBuildQualifiedScratch(st, pathId, compNamePtr, compNameLen, tmpLenBox);
                           dbComposeInto(daePtr, cachedSub, qbPtr, tmpLenBox[0]);
@@ -2318,7 +2306,7 @@ function resolvePostConnectExprs(st: MoFlattenerState): void {
     if (fk == DB_FN_DEF_CARD || fk == DB_FN_DEF_ISROOT) {
       let argL: DaeExprRec = dbExprPtr(daePtr, e.left) as DaeExprRec;
       let portId: PortId = argL.data1;
-      let val: i32 = fk == DB_FN_DEF_CARD ? cgPortDegree(st.cgPtr, portId) : (cgIsRoot(st.cgPtr, portId) ? 1 : 0);
+      let val: i32 = cgPortDegree(st.cgPtr, portId) if fk == DB_FN_DEF_CARD else (1 if cgIsRoot(st.cgPtr, portId) else 0);
       e.kind = DB_EXPR_INT;
       e.data1 = val;
       e.left = -1;
@@ -2329,9 +2317,7 @@ function resolvePostConnectExprs(st: MoFlattenerState): void {
       let portId: PortId = argL.data1;
       let selfVar: VarId = argR.data1;
       let slotIdx: i32 = cgFindVarSlot(st.cgPtr, portId, selfVar);
-      let repId: ExprId = fk == DB_FN_DEF_INSTREAM
-        ? cgBuildInStreamExpr(st.cgPtr, portId, slotIdx)
-        : cgBuildActualStreamExpr(st.cgPtr, portId, slotIdx);
+      let repId: ExprId = cgBuildInStreamExpr(st.cgPtr, portId, slotIdx) if fk == DB_FN_DEF_INSTREAM else cgBuildActualStreamExpr(st.cgPtr, portId, slotIdx);
       if (repId < 0) repId = dbExprVar(daePtr, selfVar);
       let r: DaeExprRec = dbExprPtr(daePtr, repId) as DaeExprRec;
       if ((r as usize) != 0) {
@@ -2364,7 +2350,7 @@ function emitUnconnectedFlowZeros(st: MoFlattenerState): void {
             let nl: i32 = dbStrLen(daePtr, v.nameId);
             let dots: i32 = 0;
             for (let k: i32 = 0; k < nl; k += 1) {
-              if (load<u8>(np + (k as usize)) == (46 as u8)) dots += 1;
+              if (load<u8>(np + (k as usize)) == (46u8)) dots += 1;
             }
             if (dots >= 2) {
               dbAddEq(daePtr, DB_EQ_SIMPLE, dbExprVar(daePtr, vid), dbExprReal(daePtr, 0.0), 0);
@@ -2377,7 +2363,7 @@ function emitUnconnectedFlowZeros(st: MoFlattenerState): void {
   }
 }
 
-export fn moFlattenClass(
+export function moFlattenClass(
   srcPtr: usize,
   srcLen: i32,
   classNamePtr: usize,
@@ -2389,7 +2375,7 @@ export fn moFlattenClass(
   if (rootClsId < 0) {
     let lastDot: i32 = -1;
     for (let i: i32 = 0; i < classNameLen; i += 1) {
-      if (load<u8>(classNamePtr + (i as usize)) == (46 as u8)) lastDot = i;
+      if (load<u8>(classNamePtr + (i as usize)) == (46u8)) lastDot = i;
     }
     if (lastDot >= 0 && lastDot + 1 < classNameLen) {
       rootClsId = moLookupClass(

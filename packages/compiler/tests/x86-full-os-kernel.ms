@@ -6,10 +6,10 @@
 //   4. Hardware LAPIC timer preemption (lapicEnable + lapicTimerInit + sti/cli)
 //   5. Live VirtIO-RNG PCI legacy DMA (pciConfigRead/Write + BAR0 + split virtqueue)
 import { alloc, arenaInit } from "../stage0/arena";
-import { serialInit, serialWrite } from "../std/sys/rtos/x86_mmio";
-import { idtLoad, idtSetGate } from "../std/sys/rtos/x86_idt";
-import { pmmAllocPage, pmmInit, vmmCloneKernelPml4, vmmMapPage4k, vmmUnmapPage4k } from "../std/sys/mp/vmm";
-import { buildInitialTrapFrame, elf64LoadSegments } from "../std/sys/mp/elf_loader";
+import { serialInit, serialWrite } from "../std/platform/sys/rtos/x86_mmio";
+import { idtLoad, idtSetGate } from "../std/platform/sys/rtos/x86_idt";
+import { pmmAllocPage, pmmInit, vmmCloneKernelPml4, vmmMapPage4k, vmmUnmapPage4k } from "../std/platform/sys/mp/vmm";
+import { buildInitialTrapFrame, elf64LoadSegments } from "../std/platform/sys/mp/elf_loader";
 import {
   gdtInstallFull64,
   IA32_KERNEL_GS_BASE,
@@ -23,8 +23,8 @@ import {
   perCpuInstallGs,
   smpBootAp,
   x86InitSyscallMsrs,
-} from "../std/sys/rtos/x86_smp";
-import { virtioLegacyRngRead, virtioPciFindSlot, virtioPciReadBar0, VirtqRing } from "../std/sys/drv/virtio";
+} from "../std/platform/sys/rtos/x86_smp";
+import { virtioLegacyRngRead, virtioPciFindSlot, virtioPciReadBar0, VirtqRing } from "../std/platform/sys/drv/virtio";
 
 let gKernelPml4: usize = 0;
 let gPfCount: i32 = 0;
@@ -41,18 +41,18 @@ let gApReadyPtr: usize = 0;
 let gTimerTicksPtr: usize = 0;
 
 @interrupt(14)
-fn pfHandler(errCode: i64): void {
+function pfHandler(errCode: i64): void {
   let faultAddr: usize = readCr2() as usize;
   gPfCount += 1;
   gPfFaultAddr = faultAddr;
   gPfErrCode = errCode;
-  let pageVa: usize = faultAddr & ~(4095 as usize);
+  let pageVa: usize = faultAddr & ~(4095usize);
   let phys: usize = pmmAllocPage();
   vmmMapPage4k(gKernelPml4, pageVa, phys, 0x03 as i64);
 }
 
 @interrupt(0x20)
-fn lapicTimerIsr(): void {
+function lapicTimerIsr(): void {
   let cur: i32 = volatileLoad<i32>(gTimerTicksPtr);
   volatileStore<i32>(gTimerTicksPtr, cur + 1);
   ioBarrier();
@@ -60,30 +60,30 @@ fn lapicTimerIsr(): void {
 }
 
 @interrupt
-fn dropToUserIsr(frame: usize): usize {
+function dropToUserIsr(frame: usize): usize {
   gKernelFrame = frame;
   return gUserFrame;
 }
 
 @interrupt
-fn exitUserIsr(frame: usize): usize {
+function exitUserIsr(frame: usize): usize {
   return gKernelFrame;
 }
 
 @syscall_entry
-fn syscallHandler(sysno: i64, arg1: i64, arg2: i64, arg3: i64): i64 {
-  if (sysno == (1 as i64)) {
+function syscallHandler(sysno: i64, arg1: i64, arg2: i64, arg3: i64): i64 {
+  if (sysno == (1i64)) {
     gUserSys1Called = 1;
-    return arg1 + (100 as i64);
+    return arg1 + (100i64);
   }
-  if (sysno == (60 as i64)) {
+  if (sysno == (60i64)) {
     gUserExitVal = arg1;
-    return 0 as i64;
+    return 0i64;
   }
-  return -1 as i64;
+  return -1i64;
 }
 
-fn apMain(): void {
+function apMain(): void {
   perCpuInstallGs(gApTls);
   if (perCpuGetGs() == gApTls && lapicId() == 1) {
     volatileStore<i32>(gApReadyPtr, 1);
@@ -91,37 +91,37 @@ fn apMain(): void {
   }
 }
 
-fn buildRing3Elf64(buf: usize): void {
+function buildRing3Elf64(buf: usize): void {
   for (let i: i32 = 0; i < 256; i++) {
-    store<u8>(buf + (i as usize), 0 as u8);
+    store<u8>(buf + (i as usize), 0u8);
   }
   // ELF64 header
   store<u8>(buf + 0, 0x7F as u8);
   store<u8>(buf + 1, 0x45 as u8); // 'E'
   store<u8>(buf + 2, 0x4C as u8); // 'L'
   store<u8>(buf + 3, 0x46 as u8); // 'F'
-  store<u8>(buf + 4, 2 as u8);    // ELFCLASS64
-  store<u8>(buf + 5, 1 as u8);    // ELFDATA2LSB
-  store<u8>(buf + 6, 1 as u8);    // EV_CURRENT
-  store<u8>(buf + 16, 2 as u8);   // ET_EXEC
-  store<u8>(buf + 18, 62 as u8);  // EM_X86_64
+  store<u8>(buf + 4, 2u8);    // ELFCLASS64
+  store<u8>(buf + 5, 1u8);    // ELFDATA2LSB
+  store<u8>(buf + 6, 1u8);    // EV_CURRENT
+  store<u8>(buf + 16, 2u8);   // ET_EXEC
+  store<u8>(buf + 18, 62u8);  // EM_X86_64
   store<i32>(buf + 20, 1);        // e_version = 1
   store<i64>(buf + 24, 0x00800000 as i64); // e_entry
-  store<i64>(buf + 32, 64 as i64);         // e_phoff
-  store<u8>(buf + 52, 64 as u8);           // e_ehsize
-  store<u8>(buf + 54, 56 as u8);           // e_phentsize
-  store<u8>(buf + 56, 1 as u8);            // e_phnum
+  store<i64>(buf + 32, 64i64);         // e_phoff
+  store<u8>(buf + 52, 64u8);           // e_ehsize
+  store<u8>(buf + 54, 56u8);           // e_phentsize
+  store<u8>(buf + 56, 1u8);            // e_phnum
 
   // PT_LOAD program header at offset 64
   let ph: usize = buf + 64;
   store<i32>(ph + 0, 1);                   // PT_LOAD
   store<i32>(ph + 4, 7);                   // PF_R | PF_W | PF_X
-  store<i64>(ph + 8, 128 as i64);          // p_offset
+  store<i64>(ph + 8, 128i64);          // p_offset
   store<i64>(ph + 16, 0x00800000 as i64);  // p_vaddr
   store<i64>(ph + 24, 0x00800000 as i64);  // p_paddr
-  store<i64>(ph + 32, 32 as i64);          // p_filesz
-  store<i64>(ph + 40, 32 as i64);          // p_memsz
-  store<i64>(ph + 48, 4096 as i64);        // p_align
+  store<i64>(ph + 32, 32i64);          // p_filesz
+  store<i64>(ph + 40, 32i64);          // p_memsz
+  store<i64>(ph + 48, 4096i64);        // p_align
 
   // Ring-3 payload at offset 128:
   //   mov eax, 1; mov edi, 42; syscall
@@ -147,7 +147,7 @@ fn buildRing3Elf64(buf: usize): void {
   store<u8>(c + o, 0x22 as u8); o += 1;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   serialInit();
 
@@ -182,7 +182,7 @@ export fn main(): i32 {
   let demandVa: usize = 0x00900000 as usize;
   vmmUnmapPage4k(gKernelPml4, demandVa);
   volatileStore<i64>(demandVa, 0x5A5A5A5A as i64);
-  if (gPfCount != 1 || gPfFaultAddr != demandVa || gPfErrCode != (2 as i64)) return 1;
+  if (gPfCount != 1 || gPfFaultAddr != demandVa || gPfErrCode != (2i64)) return 1;
   if (volatileLoad<i64>(demandVa) != (0x5A5A5A5A as i64)) return 2;
 
   // 2. Ring-3 ELF64 PT_LOAD + syscall/sysretq round-trip
@@ -198,7 +198,7 @@ export fn main(): i32 {
   let kSyscallStack: usize = pmmAllocPage();
   let cpu0PerCpu: usize = alloc(64);
   store<i64>(cpu0PerCpu + 0, (kSyscallStack + 4096) as i64);
-  store<i64>(cpu0PerCpu + 8, 0 as i64);
+  store<i64>(cpu0PerCpu + 8, 0i64);
   perCpuInstallGs(0);
   wrmsr(IA32_KERNEL_GS_BASE, cpu0PerCpu as i64);
   x86InitSyscallMsrs(fnAddr(syscallHandler));
@@ -210,7 +210,7 @@ export fn main(): i32 {
   intTrigger(0x21);
   writeCr3(gKernelPml4 as i64);
 
-  if (gUserSys1Called != 1 || gUserExitVal != (142 as i64)) return 4;
+  if (gUserSys1Called != 1 || gUserExitVal != (142i64)) return 4;
 
   // 3. -smp 2 AP Boot + per-CPU IA32_GS_BASE
   gApTls = alloc(64);
@@ -256,17 +256,17 @@ export fn main(): i32 {
   let ioBase: i32 = virtioPciReadBar0(vSlot);
   if (ioBase <= 0) return 8;
   let rawQ: usize = alloc(16384);
-  let queueMem4k: usize = (rawQ + (4095 as usize)) & ~(4095 as usize);
+  let queueMem4k: usize = (rawQ + (4095usize)) & ~(4095usize);
   let ringPtr: usize = alloc(sizeof(VirtqRing));
   let rngBuf: usize = alloc(64);
   for (let zi: i32 = 0; zi < 16; zi++) {
-    store<u8>(rngBuf + (zi as usize), 0 as u8);
+    store<u8>(rngBuf + (zi as usize), 0u8);
   }
   let rngLen: i32 = virtioLegacyRngRead(ioBase, ringPtr, queueMem4k, rngBuf, 16);
   if (rngLen != 16) return 9;
   let anyNonZero: i32 = 0;
   for (let ri: i32 = 0; ri < 16; ri++) {
-    if (load<u8>(rngBuf + (ri as usize)) != (0 as u8)) anyNonZero = 1;
+    if (load<u8>(rngBuf + (ri as usize)) != (0u8)) anyNonZero = 1;
   }
   if (anyNonZero == 0) return 10;
 

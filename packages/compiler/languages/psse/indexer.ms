@@ -11,7 +11,7 @@ export struct PsseIndex {
   busTypes: ptr<i32>;
 }
 
-export fn psseIndexRaw(pool: ptr<ScratchPool>, srcPtr: usize, srcLen: i32): ptr<PsseIndex> {
+export function psseIndexRaw(pool: ptr<ScratchPool>, srcPtr: usize, srcLen: i32): ptr<PsseIndex> {
   let raw: ptr<PsseRawCase> = psseParseRaw(pool, srcPtr, srcLen);
   let idx: ptr<PsseIndex> = pool.allocBytes(sizeof(PsseIndex) as i32) as ptr<PsseIndex>;
   idx.nBuses = raw.nBuses;
@@ -21,7 +21,7 @@ export fn psseIndexRaw(pool: ptr<ScratchPool>, srcPtr: usize, srcLen: i32): ptr<
   return idx;
 }
 
-export fn psseLookupBus(idx: ptr<PsseIndex>, busId: i32): i32 {
+export function psseLookupBus(idx: ptr<PsseIndex>, busId: i32): i32 {
   for (let i: i32 = 0; i < idx.nBuses; i += 1) {
     if (idx.busIds[i] == busId) return i;
   }

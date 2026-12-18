@@ -8,7 +8,7 @@ import { stdAlloc } from "../../std/alloc/arena";
 import { diagBufCount } from "../../std/text/buf";
 import { stringInternerLen, stringInternerPtr } from "../../std/text/interner";
 import { DaeBuilder } from "../../std/dae/dae-builder";
-import { ontoAddFact, ontoAddSubClass, ontoClassify, ontoDynamicNew, ontoFindSymbol, ontoIntern } from "../../std/formal/ontology";
+import { ontoAddFact, ontoAddSubClass, ontoClassify, ontoDynamicNew, ontoFindSymbol, ontoIntern } from "../../std/knowledge/ontology";
 import { LANG_MODELICA, PolyglotImportResult, polyglotResultNew } from "../../std/interop/polyglot-types";
 import { CstArena } from "../../dsl/linear-cst";
 import {
@@ -131,7 +131,7 @@ function linkSuperTypeRef(
   let arena: CstArena = tbl.arena;
   let bPtr: usize = cstTextPtr(arena, typeNodeId);
   let bLen: i32 = cstTextLen(arena, typeNodeId);
-  if (bLen > 1 && load<u8>(bPtr) == (46 as u8)) {
+  if (bLen > 1 && load<u8>(bPtr) == (46u8)) {
     bPtr += 1;
     bLen -= 1;
   }
@@ -156,7 +156,7 @@ function linkSuperTypeRef(
   return false;
 }
 
-export fn moExtractOntology(srcPtr: usize, srcLen: i32): usize {
+export function moExtractOntology(srcPtr: usize, srcLen: i32): usize {
   let ontoPtr: usize = ontoDynamicNew();
 
   // Base Modelica taxonomy classes
@@ -216,7 +216,7 @@ export fn moExtractOntology(srcPtr: usize, srcLen: i32): usize {
     }
     let qp: usize = stringInternerPtr(tbl.internerPtr, ce.qNameId);
     let ql: i32 = stringInternerLen(tbl.internerPtr, ce.qNameId);
-    clsSymIds[i] = ql > 0 ? ontoIntern(ontoPtr, qp, ql) : -1;
+    clsSymIds[i] = ontoIntern(ontoPtr, qp, ql) if ql > 0 else -1;
   }
 
   // Pass 2: Link extends / short-class inheritance and base Modelica kind taxonomy
@@ -286,7 +286,7 @@ export fn moExtractOntology(srcPtr: usize, srcLen: i32): usize {
             if (typeN >= 0) {
               let tPtr: usize = cstTextPtr(arena, typeN);
               let tLen: i32 = cstTextLen(arena, typeN);
-              if (tLen > 1 && load<u8>(tPtr) == (46 as u8)) {
+              if (tLen > 1 && load<u8>(tPtr) == (46u8)) {
                 tPtr += 1;
                 tLen -= 1;
               }
@@ -302,7 +302,7 @@ export fn moExtractOntology(srcPtr: usize, srcLen: i32): usize {
             }
 
             let cList: CstId = moFindChildRule(arena, cc, CST_R_COMPONENT_LIST);
-            let cd: CstId = cList >= 0 ? cstFirstChild(arena, cList) : CST_NONE;
+            let cd: CstId = cstFirstChild(arena, cList) if cList >= 0 else CST_NONE;
             while (cd >= 0) {
               if (moIsRule(arena, cd, CST_R_COMPONENT_DECLARATION)) {
                 let nameN: CstId = moDeclNameNode(arena, cd);
@@ -342,9 +342,9 @@ export fn moExtractOntology(srcPtr: usize, srcLen: i32): usize {
   return ontoPtr;
 }
 
-export fn modelicaImportSource(srcPtr: usize, srcLen: i32, targetPtr: usize, targetLen: i32): usize {
+export function modelicaImportSource(srcPtr: usize, srcLen: i32, targetPtr: usize, targetLen: i32): usize {
   let resPtr: usize = polyglotResultNew(LANG_MODELICA);
-  let r: PolyglotImportResult = changetype<PolyglotImportResult>(resPtr);
+  let r: PolyglotImportResult = (resPtr as PolyglotImportResult);
 
   let clsPtr: usize = targetPtr;
   let clsLen: i32 = targetLen;
@@ -365,7 +365,7 @@ export fn modelicaImportSource(srcPtr: usize, srcLen: i32, targetPtr: usize, tar
           if (nl > 0) {
             let copy: usize = stdAlloc(nl + 1);
             memory.copy(copy, np, nl);
-            store<u8>(copy + (nl as usize), 0 as u8);
+            store<u8>(copy + (nl as usize), 0u8);
             clsPtr = copy;
             clsLen = nl;
           }
@@ -378,7 +378,7 @@ export fn modelicaImportSource(srcPtr: usize, srcLen: i32, targetPtr: usize, tar
   if (srcPtr != 0 && srcLen > 0 && clsPtr != 0 && clsLen > 0) {
     r.daePtr = moFlattenClass(srcPtr, srcLen, clsPtr, clsLen, MO_ARRAY_SCALARIZE);
     if (r.daePtr != 0) {
-      let db: DaeBuilder = changetype<DaeBuilder>(r.daePtr);
+      let db: DaeBuilder = (r.daePtr as DaeBuilder);
       if (db.diagBufPtr != 0) {
         r.errCount = diagBufCount(db.diagBufPtr);
       }

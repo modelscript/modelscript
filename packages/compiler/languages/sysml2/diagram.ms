@@ -94,7 +94,7 @@ function isRelDiagramEdge(kind: i32): bool {
 @unsafe
 function buildDiagGraph(tp: usize): usize {
   let gp: usize = stdAlloc(sizeof(DiagGraph));
-  let g: DiagGraph = changetype<DiagGraph>(gp);
+  let g: DiagGraph = (gp as DiagGraph);
   g.tp = tp;
   if (tp == 0) {
     g.symCount = 0;
@@ -104,12 +104,12 @@ function buildDiagGraph(tp: usize): usize {
     return gp;
   }
 
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let n: i32 = tbl.symCount;
   let rCnt: i32 = tbl.relCount;
   g.symCount = n;
 
-  let nAlloc: i32 = n > 0 ? n : 1;
+  let nAlloc: i32 = n if n > 0 else 1;
   g.isNode = stdAlloc(nAlloc * 4) as ptr<i32>;
   g.firstChild = stdAlloc(nAlloc * 4) as ptr<i32>;
   g.lastChild = stdAlloc(nAlloc * 4) as ptr<i32>;
@@ -125,16 +125,16 @@ function buildDiagGraph(tp: usize): usize {
     g.nextSib[i] = -1;
     g.isContainer[i] = 0;
     g.edgeReferenced[i] = 0;
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
-    g.isNode[i] = (isDiagramSymKind(se.kind) && se.nameId >= 0) ? 1 : 0;
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
+    g.isNode[i] = 1 if (isDiagramSymKind(se.kind) && se.nameId >= 0) else 0;
   }
 
   for (let i: i32 = 0; i < n; i += 1) {
     if (g.isNode[i] == 0) continue;
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     let pid: i32 = se.parentId;
     while (pid >= 0 && pid < n && g.isNode[pid] == 0) {
-      pid = changetype<SysmlSymEntry>(sysmlSymPtr(tp, pid)).parentId;
+      pid = ((sysmlSymPtr(tp, pid)) as SysmlSymEntry).parentId;
     }
     if (pid >= 0 && pid < n && pid != i) {
       let prevLast: i32 = g.lastChild[pid];
@@ -153,11 +153,11 @@ function buildDiagGraph(tp: usize): usize {
   g.extCap = 64;
   g.extCount = 0;
   g.extNameIds = stdAlloc(g.extCap * 4) as ptr<i32>;
-  g.edges = stdAlloc((rCnt > 0 ? rCnt : 1) * sizeof(DiagEdge)) as ptr<DiagEdge>;
+  g.edges = stdAlloc((rCnt if rCnt > 0 else 1) * sizeof(DiagEdge)) as ptr<DiagEdge>;
   g.edgeCount = 0;
 
   for (let ri: i32 = 0; ri < rCnt; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
     if (!isRelDiagramEdge(r.kind)) continue;
 
     let srcNode: i32 = -1;
@@ -165,7 +165,7 @@ function buildDiagGraph(tp: usize): usize {
 
     if (r.kind == REL_SPECIALIZES || r.kind == REL_TYPED_BY) {
       if (r.ownerSymId < 0 || r.ownerSymId >= n || g.isNode[r.ownerSymId] == 0) continue;
-      let ownerSe: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, r.ownerSymId));
+      let ownerSe: SysmlSymEntry = ((sysmlSymPtr(tp, r.ownerSymId)) as SysmlSymEntry);
       srcNode = r.ownerSymId;
       tgtNode = resolveEndpoint(g, ownerSe.parentId, r.tgtNameId);
     } else if (r.kind == REL_SATISFIES || r.kind == REL_VERIFIES) {
@@ -183,7 +183,7 @@ function buildDiagGraph(tp: usize): usize {
 
     if (srcNode < 0 || tgtNode < 0) continue;
 
-    let de: DiagEdge = changetype<DiagEdge>((g.edges as usize) + ((g.edgeCount * sizeof(DiagEdge)) as usize));
+    let de: DiagEdge = (((g.edges as usize) + ((g.edgeCount * sizeof(DiagEdge)) as usize)) as DiagEdge);
     de.srcNode = srcNode;
     de.tgtNode = tgtNode;
     de.kind = r.kind;
@@ -267,7 +267,7 @@ function edgeStereotypeLabel(kind: i32): ptr<u8> {
 // ---------------------------------------------------------------------------
 
 function emitMermaidClassNode(b: usize, g: DiagGraph, symId: i32, indent: i32): void {
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(g.tp, symId));
+  let se: SysmlSymEntry = ((sysmlSymPtr(g.tp, symId)) as SysmlSymEntry);
   emitIndent(b, indent);
   stdBufStr(b, "class " as ptr<u8>);
   emitNodeId(b, g, symId);
@@ -292,7 +292,7 @@ function emitMermaidNsDescendants(b: usize, g: DiagGraph, pkgId: i32, emitted: p
   if (depth > 32) return;
   let ch: i32 = g.firstChild[pkgId];
   while (ch >= 0) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(g.tp, ch));
+    let se: SysmlSymEntry = ((sysmlSymPtr(g.tp, ch)) as SysmlSymEntry);
     if (se.kind == SYM_PACKAGE && g.firstChild[ch] >= 0 && g.edgeReferenced[ch] == 0) {
       emitMermaidNsDescendants(b, g, ch, emitted, depth + 1);
     } else {
@@ -311,7 +311,7 @@ function emitMermaidNsDescendants(b: usize, g: DiagGraph, pkgId: i32, emitted: p
 @unsafe
 function emitMermaidSubtree(b: usize, g: DiagGraph, symId: i32, emitted: ptr<i32>, depth: i32): void {
   if (depth > 32 || symId < 0 || emitted[symId] != 0) return;
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(g.tp, symId));
+  let se: SysmlSymEntry = ((sysmlSymPtr(g.tp, symId)) as SysmlSymEntry);
   if (se.kind == SYM_PACKAGE && g.firstChild[symId] >= 0 && g.edgeReferenced[symId] == 0) {
     emitted[symId] = 1;
     stdBufStr(b, "  namespace " as ptr<u8>);
@@ -333,10 +333,10 @@ function emitMermaidSubtree(b: usize, g: DiagGraph, symId: i32, emitted: ptr<i32
 }
 
 @unsafe
-export fn sysmlExportMermaid(tp: usize): usize {
+export function sysmlExportMermaid(tp: usize): usize {
   let b: usize = stdBufNew(2048);
   let gp: usize = buildDiagGraph(tp);
-  let g: DiagGraph = changetype<DiagGraph>(gp);
+  let g: DiagGraph = (gp as DiagGraph);
 
   stdBufStr(b, "classDiagram" as ptr<u8>);
   emitNl(b);
@@ -364,7 +364,7 @@ export fn sysmlExportMermaid(tp: usize): usize {
   }
 
   for (let i: i32 = 0; i < g.edgeCount; i += 1) {
-    let de: DiagEdge = changetype<DiagEdge>((g.edges as usize) + ((i * sizeof(DiagEdge)) as usize));
+    let de: DiagEdge = (((g.edges as usize) + ((i * sizeof(DiagEdge)) as usize)) as DiagEdge);
     stdBufStr(b, "  " as ptr<u8>);
     emitNodeId(b, g, de.srcNode);
     if (de.kind == REL_SPECIALIZES) {
@@ -391,7 +391,7 @@ export fn sysmlExportMermaid(tp: usize): usize {
 @unsafe
 function emitPlantUmlNode(b: usize, g: DiagGraph, symId: i32, indent: i32, depth: i32): void {
   if (depth > 32 || symId < 0) return;
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(g.tp, symId));
+  let se: SysmlSymEntry = ((sysmlSymPtr(g.tp, symId)) as SysmlSymEntry);
   let hasChildren: bool = g.firstChild[symId] >= 0;
   emitIndent(b, indent);
 
@@ -445,10 +445,10 @@ function emitPlantUmlNode(b: usize, g: DiagGraph, symId: i32, indent: i32, depth
 }
 
 @unsafe
-export fn sysmlExportPlantUml(tp: usize): usize {
+export function sysmlExportPlantUml(tp: usize): usize {
   let b: usize = stdBufNew(2048);
   let gp: usize = buildDiagGraph(tp);
-  let g: DiagGraph = changetype<DiagGraph>(gp);
+  let g: DiagGraph = (gp as DiagGraph);
 
   stdBufStr(b, "@startuml" as ptr<u8>);
   emitNl(b);
@@ -471,7 +471,7 @@ export fn sysmlExportPlantUml(tp: usize): usize {
   }
 
   for (let i: i32 = 0; i < g.edgeCount; i += 1) {
-    let de: DiagEdge = changetype<DiagEdge>((g.edges as usize) + ((i * sizeof(DiagEdge)) as usize));
+    let de: DiagEdge = (((g.edges as usize) + ((i * sizeof(DiagEdge)) as usize)) as DiagEdge);
     emitNodeId(b, g, de.srcNode);
     if (de.kind == REL_SPECIALIZES) {
       stdBufStr(b, " --|> " as ptr<u8>);
@@ -504,7 +504,7 @@ function emitDotBackslashN(b: usize): void {
 @unsafe
 function emitDotNode(b: usize, g: DiagGraph, symId: i32, indent: i32, depth: i32): void {
   if (depth > 32 || symId < 0) return;
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(g.tp, symId));
+  let se: SysmlSymEntry = ((sysmlSymPtr(g.tp, symId)) as SysmlSymEntry);
   emitIndent(b, indent);
 
   if (g.isContainer[symId] != 0) {
@@ -560,10 +560,10 @@ function emitDotNode(b: usize, g: DiagGraph, symId: i32, indent: i32, depth: i32
 }
 
 @unsafe
-export fn sysmlExportDot(tp: usize): usize {
+export function sysmlExportDot(tp: usize): usize {
   let b: usize = stdBufNew(2048);
   let gp: usize = buildDiagGraph(tp);
-  let g: DiagGraph = changetype<DiagGraph>(gp);
+  let g: DiagGraph = (gp as DiagGraph);
 
   stdBufStr(b, "digraph SysML2Diagram {" as ptr<u8>);
   emitNl(b);
@@ -607,7 +607,7 @@ export fn sysmlExportDot(tp: usize): usize {
   }
 
   for (let i: i32 = 0; i < g.edgeCount; i += 1) {
-    let de: DiagEdge = changetype<DiagEdge>((g.edges as usize) + ((i * sizeof(DiagEdge)) as usize));
+    let de: DiagEdge = (((g.edges as usize) + ((i * sizeof(DiagEdge)) as usize)) as DiagEdge);
     stdBufStr(b, "  " as ptr<u8>);
     emitNodeId(b, g, de.srcNode);
     stdBufStr(b, " -> " as ptr<u8>);

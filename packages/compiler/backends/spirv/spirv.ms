@@ -182,7 +182,7 @@ struct SpvState {
 
 function scanSpvUsesWorkgroup(nodePtr: usize): bool {
   if (nodePtr == 0) return false;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_CALL && (n.resolvedIdx == -39 || n.resolvedIdx == -40)) return true;
   if (scanSpvUsesWorkgroup(n.left)) return true;
   if (scanSpvUsesWorkgroup(n.right)) return true;
@@ -192,14 +192,14 @@ function scanSpvUsesWorkgroup(nodePtr: usize): bool {
   let c: usize = n.firstChild;
   while (c != 0) {
     if (scanSpvUsesWorkgroup(c)) return true;
-    c = changetype<AstNode>(c).next;
+    c = (c as AstNode).next;
   }
   return false;
 }
 
 function scanSpvSubgroupFlags(nodePtr: usize): i32 {
   if (nodePtr == 0) return 0;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   let flags: i32 = 0;
   if (n.kind == NK_CALL) {
     if (n.resolvedIdx == -37) flags = flags | 1;
@@ -214,15 +214,15 @@ function scanSpvSubgroupFlags(nodePtr: usize): i32 {
   let c: usize = n.firstChild;
   while (c != 0) {
     flags = flags | scanSpvSubgroupFlags(c);
-    c = changetype<AstNode>(c).next;
+    c = (c as AstNode).next;
   }
   return flags;
 }
 
 function spvGfxCallFlag(nodePtr: usize): i32 {
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind != NK_CALL || n.left == 0) return 0;
-  let cal: AstNode = changetype<AstNode>(n.left);
+  let cal: AstNode = n.left as AstNode;
   if (cal.kind != NK_IDENT || cal.namePtr == 0) return 0;
   let np: usize = cal.namePtr;
   let nl: i32 = cal.nameLen;
@@ -254,7 +254,7 @@ function spvGfxCallFlag(nodePtr: usize): i32 {
 
 function scanSpvGfxFlags(nodePtr: usize, vertexFn: usize, fragmentFn: usize, gfxMode: i32): i32 {
   if (nodePtr == 0) return 0;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_FN) {
     if ((n.op & 2) != 0) return 0;
     if ((gfxMode == 1 && nodePtr == fragmentFn) || (gfxMode == 2 && nodePtr == vertexFn)) return 0;
@@ -268,7 +268,7 @@ function scanSpvGfxFlags(nodePtr: usize, vertexFn: usize, fragmentFn: usize, gfx
   let c: usize = n.firstChild;
   while (c != 0) {
     flags = flags | scanSpvGfxFlags(c, vertexFn, fragmentFn, gfxMode);
-    c = changetype<AstNode>(c).next;
+    c = (c as AstNode).next;
   }
   return flags;
 }
@@ -320,7 +320,7 @@ function spvTypeFor(st: SpvState, ty: i32): i32 {
 function emitSpvAsF32(st: SpvState, exprPtr: usize): i32 {
   if (exprPtr == 0) return st.constZeroF32;
   let v: i32 = emitSpvExpr(st, exprPtr);
-  let ty: i32 = changetype<AstNode>(exprPtr).resolvedType;
+  let ty: i32 = (exprPtr as AstNode).resolvedType;
   if (ty != TY_F32 && ty != TY_F64) {
     let fv: i32 = spvId(st);
     spvOp3(st.fnBuf, 111, st.idF32, fv, v); // OpConvertSToF
@@ -343,7 +343,7 @@ function emitSpvStoreOutVec(st: SpvState, varId: i32, vecTyId: i32, count: i32, 
   let arg: usize = firstArg;
   for (let i: i32 = 0; i < count; i++) {
     vals[i] = emitSpvAsF32(st, arg);
-    if (arg != 0) arg = changetype<AstNode>(arg).next;
+    if (arg != 0) arg = (arg as AstNode).next;
   }
   if (varId == 0) return;
   let b: usize = st.fnBuf;
@@ -361,7 +361,7 @@ function emitSpvTexSample(st: SpvState, node: AstNode, compIdx: i32): i32 {
   if (st.idTexVar == 0 || st.idVec2F32 == 0) return st.constZeroF32;
   let b: usize = st.fnBuf;
   let a0: usize = node.firstChild;
-  let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
+  let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
   let uId: i32 = emitSpvAsF32(st, a0);
   let vId: i32 = emitSpvAsF32(st, a1);
   let imgVal: i32 = spvId(st);
@@ -377,7 +377,7 @@ function emitSpvTexSample(st: SpvState, node: AstNode, compIdx: i32): i32 {
 
 function emitSpvGfxCall(st: SpvState, node: AstNode): i32 {
   if (st.gfxMode == 0 || node.left == 0) return -1;
-  let cal: AstNode = changetype<AstNode>(node.left);
+  let cal: AstNode = node.left as AstNode;
   if (cal.kind != NK_IDENT || cal.namePtr == 0) return -1;
   let np: usize = cal.namePtr;
   let nl: i32 = cal.nameLen;
@@ -444,15 +444,15 @@ function emitSpvGfxCall(st: SpvState, node: AstNode): i32 {
 
 function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
   if (exprPtr == 0) return st.constZero;
-  let node: AstNode = changetype<AstNode>(exprPtr);
+  let node: AstNode = exprPtr as AstNode;
   let b: usize = st.fnBuf;
   let k: i32 = node.kind;
 
   if (k == NK_INT || k == NK_BOOL) {
     let cid: i32 = spvId(st);
-    let tyId: i32 = k == NK_BOOL ? st.idBool : st.idI32;
+    let tyId: i32 = st.idBool if k == NK_BOOL else st.idI32;
     if (k == NK_BOOL) {
-      spvOp2(st.typeBuf, node.intVal != 0 ? 41 : 42, tyId, cid); // OpConstantTrue/False
+      spvOp2(st.typeBuf, 41 if node.intVal != 0 else 42, tyId, cid); // OpConstantTrue/False
     } else {
       spvOp3(st.typeBuf, 43, tyId, cid, node.intVal); // OpConstant
     }
@@ -476,7 +476,7 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
   if (k == NK_CAST) {
     let v: i32 = emitSpvExpr(st, node.left);
     let dstTy: i32 = spvTypeFor(st, node.resolvedType);
-    let srcRaw: i32 = node.intVal != 0 ? node.intVal : (node.left != 0 ? changetype<AstNode>(node.left).resolvedType : TY_I32);
+    let srcRaw: i32 = node.intVal if node.intVal != 0 else ((node.left as AstNode).resolvedType if node.left != 0 else TY_I32);
     let srcTy: i32 = spvTypeFor(st, srcRaw);
     if (dstTy == st.idF32 && srcTy == st.idI32) {
       let res: i32 = spvId(st);
@@ -492,7 +492,7 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
   }
   if (k == NK_RECORD_LIT) {
     if (node.firstChild != 0) {
-      let p: AstNode = changetype<AstNode>(node.firstChild);
+      let p: AstNode = node.firstChild as AstNode;
       if (p.kind == NK_PROP && p.right != 0) return emitSpvExpr(st, p.right);
     }
     return st.constZero;
@@ -502,7 +502,7 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
   }
   if (k == NK_INDEX) {
     if (node.left != 0) {
-      let lNode: AstNode = changetype<AstNode>(node.left);
+      let lNode: AstNode = node.left as AstNode;
       if (
         lNode.kind == NK_IDENT &&
         st.curFnIsMain != 0 &&
@@ -512,7 +512,7 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
       ) {
         let idxId: i32 = emitSpvExpr(st, node.right);
         let elemTy: i32 = st.paramElemSpvTypes[lNode.resolvedIdx];
-        let ptrTy: i32 = elemTy == st.idF32 ? st.idPtrStorageF32 : st.idPtrStorageI32;
+        let ptrTy: i32 = st.idPtrStorageF32 if elemTy == st.idF32 else st.idPtrStorageI32;
         let ptrId: i32 = spvId(st);
         let resId: i32 = spvId(st);
         bufU32(b, (6 << 16) | 65); // OpAccessChain
@@ -539,7 +539,7 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
     }
     let tyId: i32 = spvTypeFor(st, node.resolvedType);
     let res: i32 = spvId(st);
-    if (node.op == TK_MINUS) spvOp3(b, tyId == st.idF32 ? 127 : 126, tyId, res, v); // OpFNegate / OpSNegate
+    if (node.op == TK_MINUS) spvOp3(b, 127 if tyId == st.idF32 else 126, tyId, res, v); // OpFNegate / OpSNegate
     else spvOp3(b, 200, tyId, res, v); // OpNot
     return res;
   }
@@ -547,38 +547,38 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
     let l: i32 = emitSpvExpr(st, node.left);
     let r: i32 = emitSpvExpr(st, node.right);
     let op: i32 = node.op;
-    let isF: i32 = (node.resolvedType == TY_F32 || node.resolvedType == TY_F64) ? 1 : 0;
-    let opIsF: i32 = (isF != 0 || node.intVal == TY_F32 || node.intVal == TY_F64) ? 1 : 0;
+    let isF: i32 = 1 if (node.resolvedType == TY_F32 || node.resolvedType == TY_F64) else 0;
+    let opIsF: i32 = 1 if (isF != 0 || node.intVal == TY_F32 || node.intVal == TY_F64) else 0;
     if (opIsF != 0) {
-      if (node.left != 0 && spvTypeFor(st, changetype<AstNode>(node.left).resolvedType) == st.idI32) {
+      if (node.left != 0 && spvTypeFor(st, (node.left as AstNode).resolvedType) == st.idI32) {
         let fl: i32 = spvId(st);
         spvOp3(b, 111, st.idF32, fl, l);
         l = fl;
       }
-      if (node.right != 0 && spvTypeFor(st, changetype<AstNode>(node.right).resolvedType) == st.idI32) {
+      if (node.right != 0 && spvTypeFor(st, (node.right as AstNode).resolvedType) == st.idI32) {
         let fr: i32 = spvId(st);
         spvOp3(b, 111, st.idF32, fr, r);
         r = fr;
       }
     }
-    let tyId: i32 = isF != 0 ? st.idF32 : st.idI32;
+    let tyId: i32 = st.idF32 if isF != 0 else st.idI32;
     let spvOp: i32 = 128; // OpIAdd
-    if (op == TK_PLUS) spvOp = isF != 0 ? 129 : 128;
-    else if (op == TK_MINUS) spvOp = isF != 0 ? 131 : 130;
-    else if (op == TK_STAR) spvOp = isF != 0 ? 133 : 132;
-    else if (op == TK_SLASH) spvOp = isF != 0 ? 136 : 135;
+    if (op == TK_PLUS) spvOp = 129 if isF != 0 else 128;
+    else if (op == TK_MINUS) spvOp = 131 if isF != 0 else 130;
+    else if (op == TK_STAR) spvOp = 133 if isF != 0 else 132;
+    else if (op == TK_SLASH) spvOp = 136 if isF != 0 else 135;
     else if (op == TK_PERCENT) spvOp = 138;
     else if (op == TK_AMP) spvOp = 199;
     else if (op == TK_PIPE) spvOp = 197;
     else if (op == TK_CARET) spvOp = 198;
     else if (op == TK_SHL) spvOp = 196;
     else if (op == TK_SHR) spvOp = 195;
-    else if (op == TK_EQEQ) { tyId = st.idBool; spvOp = opIsF != 0 ? 180 : 170; }
-    else if (op == TK_NEQ) { tyId = st.idBool; spvOp = opIsF != 0 ? 182 : 171; }
-    else if (op == TK_LT) { tyId = st.idBool; spvOp = opIsF != 0 ? 184 : 177; }
-    else if (op == TK_LTE) { tyId = st.idBool; spvOp = opIsF != 0 ? 188 : 179; }
-    else if (op == TK_GT) { tyId = st.idBool; spvOp = opIsF != 0 ? 186 : 173; }
-    else if (op == TK_GTE) { tyId = st.idBool; spvOp = opIsF != 0 ? 190 : 175; }
+    else if (op == TK_EQEQ) { tyId = st.idBool; spvOp = 180 if opIsF != 0 else 170; }
+    else if (op == TK_NEQ) { tyId = st.idBool; spvOp = 182 if opIsF != 0 else 171; }
+    else if (op == TK_LT) { tyId = st.idBool; spvOp = 184 if opIsF != 0 else 177; }
+    else if (op == TK_LTE) { tyId = st.idBool; spvOp = 188 if opIsF != 0 else 179; }
+    else if (op == TK_GT) { tyId = st.idBool; spvOp = 186 if opIsF != 0 else 173; }
+    else if (op == TK_GTE) { tyId = st.idBool; spvOp = 190 if opIsF != 0 else 175; }
     else if (op == TK_ANDAND) { tyId = st.idBool; spvOp = 167; } // OpLogicalAnd
     else if (op == TK_OROR) { tyId = st.idBool; spvOp = 166; } // OpLogicalOr
     let res: i32 = spvId(st);
@@ -586,7 +586,7 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
     return res;
   }
   if (k == NK_ASSIGN) {
-    let lhs: AstNode = changetype<AstNode>(node.left);
+    let lhs: AstNode = node.left as AstNode;
     let val: i32 = emitSpvExpr(st, node.right);
     if (lhs.kind == NK_IDENT) {
       let varId: i32 = st.localIds[lhs.resolvedIdx];
@@ -597,7 +597,7 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
         let curVal: i32 = spvId(st);
         let newVal: i32 = spvId(st);
         spvOp3(b, 61, locTy, curVal, varId); // OpLoad
-        let addOp: i32 = locTy == st.idF32 ? (node.op == TK_PLUSEQ ? 129 : 131) : (node.op == TK_PLUSEQ ? 128 : 130);
+        let addOp: i32 = (129 if node.op == TK_PLUSEQ else 131) if locTy == st.idF32 else (128 if node.op == TK_PLUSEQ else 130);
         spvOp4(b, addOp, locTy, newVal, curVal, val); // OpIAdd / OpISub / OpFAdd / OpFSub
         storeVal = newVal;
       }
@@ -605,7 +605,7 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
       return storeVal;
     }
     if (lhs.kind == NK_INDEX && lhs.left != 0) {
-      let arr: AstNode = changetype<AstNode>(lhs.left);
+      let arr: AstNode = lhs.left as AstNode;
       if (
         arr.kind == NK_IDENT &&
         st.curFnIsMain != 0 &&
@@ -615,10 +615,10 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
       ) {
         let idxId: i32 = emitSpvExpr(st, lhs.right);
         let elemTy: i32 = st.paramElemSpvTypes[arr.resolvedIdx];
-        let ptrTy: i32 = elemTy == st.idF32 ? st.idPtrStorageF32 : st.idPtrStorageI32;
+        let ptrTy: i32 = st.idPtrStorageF32 if elemTy == st.idF32 else st.idPtrStorageI32;
         let storeVal: i32 = val;
         if (node.right != 0) {
-          let rSpvTy: i32 = spvTypeFor(st, changetype<AstNode>(node.right).resolvedType);
+          let rSpvTy: i32 = spvTypeFor(st, (node.right as AstNode).resolvedType);
           if (elemTy == st.idF32 && rSpvTy == st.idI32) {
             let fv: i32 = spvId(st);
             spvOp3(b, 111, st.idF32, fv, storeVal); // OpConvertSToF
@@ -666,7 +666,7 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
     }
     if (ri == -21) {
       let a0: usize = node.firstChild;
-      let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
+      let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
       let idxId: i32 = emitSpvExpr(st, a0);
       let valId: i32 = emitSpvExpr(st, a1);
       let ptrId: i32 = spvId(st);
@@ -685,8 +685,8 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
     }
     if (ri == -22) {
       let a0: usize = node.firstChild;
-      let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
-      let a2: usize = a1 != 0 ? changetype<AstNode>(a1).next : 0;
+      let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
+      let a2: usize = (a1 as AstNode).next if a1 != 0 else 0;
       let idxId: i32 = emitSpvExpr(st, a0);
       let expId: i32 = emitSpvExpr(st, a1);
       let desId: i32 = emitSpvExpr(st, a2);
@@ -711,7 +711,7 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
     }
     if (ri == -23) {
       let a0: usize = node.firstChild;
-      let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
+      let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
       let idxId: i32 = emitSpvExpr(st, a0);
       let deltaId: i32 = emitSpvExpr(st, a1);
       let ptrId: i32 = spvId(st);
@@ -736,7 +736,7 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
       return st.constZero;
     }
     if (ri == -30 || ri == -31 || ri == -32) {
-      let compId: i32 = ri == -30 ? st.constZero : (ri == -31 ? st.constOne : st.constTwo);
+      let compId: i32 = st.constZero if ri == -30 else (st.constOne if ri == -31 else st.constTwo);
       let ptrId: i32 = spvId(st);
       let resId: i32 = spvId(st);
       spvOp4(b, 65, st.idPtrInputI32, ptrId, st.idGlobalInvId, compId); // OpAccessChain
@@ -767,7 +767,7 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
     if (ri == -37) {
       let valId: i32 = emitSpvExpr(st, node.firstChild);
       if (node.firstChild != 0) {
-        let a0Ty: i32 = changetype<AstNode>(node.firstChild).resolvedType;
+        let a0Ty: i32 = (node.firstChild as AstNode).resolvedType;
         if (a0Ty != TY_F32 && a0Ty != TY_F64) {
           let fv: i32 = spvId(st);
           spvOp3(b, 111, st.idF32, fv, valId); // OpConvertSToF
@@ -785,10 +785,10 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
     }
     if (ri == -38) {
       let a0: usize = node.firstChild;
-      let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
+      let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
       let valId: i32 = emitSpvExpr(st, a0);
       if (a0 != 0) {
-        let a0Ty: i32 = changetype<AstNode>(a0).resolvedType;
+        let a0Ty: i32 = (a0 as AstNode).resolvedType;
         if (a0Ty != TY_F32 && a0Ty != TY_F64) {
           let fv: i32 = spvId(st);
           spvOp3(b, 111, st.idF32, fv, valId); // OpConvertSToF
@@ -812,7 +812,7 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
       let predBoolId: i32 = st.constFalseBool;
       if (a0 != 0) {
         let rawPred: i32 = emitSpvExpr(st, a0);
-        let a0Ty: i32 = changetype<AstNode>(a0).resolvedType;
+        let a0Ty: i32 = (a0 as AstNode).resolvedType;
         if (a0Ty == TY_BOOL) {
           predBoolId = rawPred;
         } else {
@@ -850,11 +850,11 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
     }
     if (ri == -40) {
       let a0: usize = node.firstChild;
-      let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
+      let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
       let idxId: i32 = emitSpvExpr(st, a0);
       let valId: i32 = emitSpvExpr(st, a1);
       if (a1 != 0) {
-        let a1Ty: i32 = changetype<AstNode>(a1).resolvedType;
+        let a1Ty: i32 = (a1 as AstNode).resolvedType;
         if (a1Ty != TY_F32 && a1Ty != TY_F64) {
           let fv: i32 = spvId(st);
           spvOp3(b, 111, st.idF32, fv, valId); // OpConvertSToF
@@ -875,7 +875,7 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
     while (aCur != 0 && argCount < 16) {
       argIds[argCount] = emitSpvExpr(st, aCur);
       argCount += 1;
-      aCur = changetype<AstNode>(aCur).next;
+      aCur = (aCur as AstNode).next;
     }
     let res: i32 = spvId(st);
     let targetFnId: i32 = st.fnIds[node.resolvedIdx];
@@ -893,7 +893,7 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
 
 function emitSpvStmt(st: SpvState, stmtPtr: usize): i32 {
   if (stmtPtr == 0) return 0;
-  let node: AstNode = changetype<AstNode>(stmtPtr);
+  let node: AstNode = stmtPtr as AstNode;
   let b: usize = st.fnBuf;
   let k: i32 = node.kind;
 
@@ -902,7 +902,7 @@ function emitSpvStmt(st: SpvState, stmtPtr: usize): i32 {
       let val: i32 = emitSpvExpr(st, node.right);
       let locTy: i32 = st.localTypes[node.resolvedIdx];
       if (locTy == st.idF32) {
-        let rSpvTy: i32 = spvTypeFor(st, changetype<AstNode>(node.right).resolvedType);
+        let rSpvTy: i32 = spvTypeFor(st, (node.right as AstNode).resolvedType);
         if (rSpvTy == st.idI32) {
           let fv: i32 = spvId(st);
           spvOp3(b, 111, st.idF32, fv, val); // OpConvertSToF
@@ -936,7 +936,7 @@ function emitSpvStmt(st: SpvState, stmtPtr: usize): i32 {
   if (k == NK_BLOCK) {
     let s: usize = node.firstChild;
     while (s != 0) {
-      let sn: AstNode = changetype<AstNode>(s);
+      let sn: AstNode = s as AstNode;
       if (st.inTerminated == 0 || sn.kind == NK_LABEL) {
         emitSpvStmt(st, s);
       }
@@ -950,7 +950,7 @@ function emitSpvStmt(st: SpvState, stmtPtr: usize): i32 {
     let lElse: i32 = spvId(st);
     let lMerge: i32 = spvId(st);
     spvOp2(b, 247, lMerge, 0); // OpSelectionMerge
-    spvOp3(b, 250, cond, lThen, node.extra != 0 ? lElse : lMerge); // OpBranchConditional
+    spvOp3(b, 250, cond, lThen, lElse if node.extra != 0 else lMerge); // OpBranchConditional
     spvOp1(b, 248, lThen); // OpLabel
     st.inTerminated = 0;
     emitSpvStmt(st, node.right);
@@ -998,7 +998,7 @@ function emitSpvStmt(st: SpvState, stmtPtr: usize): i32 {
     }
     spvOp1(b, 248, lBody);
     st.inTerminated = 0;
-    let bodyPtr: usize = k == NK_FOR ? node.firstChild : node.right;
+    let bodyPtr: usize = node.firstChild if k == NK_FOR else node.right;
     emitSpvStmt(st, bodyPtr);
     if (st.inTerminated == 0) spvOp1(b, 249, lCont);
     spvOp1(b, 248, lCont);
@@ -1033,7 +1033,7 @@ function emitSpvStmt(st: SpvState, stmtPtr: usize): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) return 1;
@@ -1079,7 +1079,7 @@ export fn main(): i32 {
   let kernelFn: usize = findKernelFn(progPtr);
   let vertexFn: usize = findVertexFn(progPtr);
   let fragmentFn: usize = findFragmentFn(progPtr);
-  let wgSize: i32 = kernelFn != 0 ? getKernelWorkgroupSize(kernelFn) : 64;
+  let wgSize: i32 = getKernelWorkgroupSize(kernelFn) if kernelFn != 0 else 64;
   let gfxMode: i32 = 0;
   if (reqStage == 2 && fragmentFn != 0) gfxMode = 2;
   else if (reqStage == 1 && vertexFn != 0) gfxMode = 1;
@@ -1096,7 +1096,7 @@ export fn main(): i32 {
   constFoldProgram(progPtr);
   gvnProgram(progPtr);
   dceProgram(progPtr);
-  let st: SpvState = changetype<SpvState>(alloc(sizeof(SpvState)));
+  let st: SpvState = (alloc(sizeof(SpvState))) as SpvState;
   st.hdrBuf = bufNew(4096);
   st.typeBuf = bufNew(8192);
   st.fnBuf = bufNew(32768);
@@ -1112,8 +1112,8 @@ export fn main(): i32 {
   st.paramElemSpvTypes = alloc(64) as ptr<i32>;
   st.scratchF32 = alloc(8);
   st.gfxMode = gfxMode;
-  st.usesWorkgroup = gfxMode == 0 && scanSpvUsesWorkgroup(progPtr) ? 1 : 0;
-  st.usesSubgroups = gfxMode == 0 ? scanSpvSubgroupFlags(progPtr) : 0;
+  st.usesWorkgroup = 1 if gfxMode == 0 && scanSpvUsesWorkgroup(progPtr) else 0;
+  st.usesSubgroups = scanSpvSubgroupFlags(progPtr) if gfxMode == 0 else 0;
 
   if (gfxMode == 0) {
     st.idVoid = spvId(st);
@@ -1160,13 +1160,13 @@ export fn main(): i32 {
     }
 
     if (kernelFn != 0) {
-      let kp: usize = changetype<AstNode>(kernelFn).firstChild;
+      let kp: usize = (kernelFn as AstNode).firstChild;
       let pi: i32 = 0;
       while (kp != 0 && pi < 16) {
-        let kpn: AstNode = changetype<AstNode>(kp);
+        let kpn: AstNode = kp as AstNode;
         if (isPtrType(kpn.resolvedType)) {
           let elemTy: i32 = ptrElemType(kpn.resolvedType);
-          let elemSpvTy: i32 = (elemTy == TY_F32 || elemTy == TY_F64) ? st.idF32 : st.idI32;
+          let elemSpvTy: i32 = st.idF32 if (elemTy == TY_F32 || elemTy == TY_F64) else st.idI32;
           if (elemSpvTy == st.idF32) st.hasF32BufParam = 1;
           else st.hasI32BufParam = 1;
           st.paramElemSpvTypes[pi] = elemSpvTy;
@@ -1208,11 +1208,11 @@ export fn main(): i32 {
     st.idInCol = spvId(st);
     st.idOutCol = spvId(st);
     let gfxFlags: i32 = scanSpvGfxFlags(progPtr, vertexFn, fragmentFn, gfxMode);
-    st.usesInNormal = (gfxFlags & 1) != 0 ? 1 : 0;
-    st.usesOutNormal = (gfxMode == 1 && (gfxFlags & 2) != 0) ? 1 : 0;
-    st.usesInUv = (gfxFlags & 4) != 0 ? 1 : 0;
-    st.usesOutUv = (gfxMode == 1 && (gfxFlags & 8) != 0) ? 1 : 0;
-    st.usesTexSample = (gfxMode == 2 && (gfxFlags & 16) != 0) ? 1 : 0;
+    st.usesInNormal = 1 if (gfxFlags & 1) != 0 else 0;
+    st.usesOutNormal = 1 if (gfxMode == 1 && (gfxFlags & 2) != 0) else 0;
+    st.usesInUv = 1 if (gfxFlags & 4) != 0 else 0;
+    st.usesOutUv = 1 if (gfxMode == 1 && (gfxFlags & 8) != 0) else 0;
+    st.usesTexSample = 1 if (gfxMode == 2 && (gfxFlags & 16) != 0) else 0;
     st.idVec2F32 = 0;
     st.idPtrInputVec3F32 = 0;
     st.idPtrInputVec2F32 = 0;
@@ -1269,16 +1269,16 @@ export fn main(): i32 {
   let epNamePtr: ptr<u8> = "main" as ptr<u8>;
   let epNameLen: i32 = 4;
   if (gfxMode == 0 && kernelFn != 0) {
-    let kd: AstNode = changetype<AstNode>(kernelFn);
+    let kd: AstNode = kernelFn as AstNode;
     epNamePtr = kd.namePtr as ptr<u8>;
     epNameLen = kd.nameLen;
   }
 
   // Pre-assign function IDs
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   st.mainId = st.idFnVoid;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0) {
       if ((gfxMode == 1 && cur == fragmentFn) || (gfxMode == 2 && cur == vertexFn)) {
         cur = d.next;
@@ -1286,8 +1286,8 @@ export fn main(): i32 {
       }
       let fid: i32 = spvId(st);
       st.fnIds[d.resolvedIdx] = fid;
-      let isEntry: bool = gfxMode == 0 ? (cur == kernelFn) : ((gfxMode == 1 && cur == vertexFn) || (gfxMode == 2 && cur == fragmentFn));
-      st.fnRetSpvTypes[d.resolvedIdx] = (isEntry || d.resolvedType == TY_VOID) ? st.idVoid : spvTypeFor(st, d.resolvedType);
+      let isEntry: bool = (cur == kernelFn) if gfxMode == 0 else ((gfxMode == 1 && cur == vertexFn) || (gfxMode == 2 && cur == fragmentFn));
+      st.fnRetSpvTypes[d.resolvedIdx] = st.idVoid if (isEntry || d.resolvedType == TY_VOID) else spvTypeFor(st, d.resolvedType);
       if (isEntry) st.mainId = fid;
     }
     cur = d.next;
@@ -1420,7 +1420,7 @@ export fn main(): i32 {
     }
     for (let pi: i32 = 0; pi < 16; pi++) {
       if (st.paramBufVars[pi] != 0) {
-        let pPtrTy: i32 = st.paramElemSpvTypes[pi] == st.idF32 ? st.idPtrStorageStructF32 : st.idPtrStorageStructI32;
+        let pPtrTy: i32 = st.idPtrStorageStructF32 if st.paramElemSpvTypes[pi] == st.idF32 else st.idPtrStorageStructI32;
         spvOp3(st.typeBuf, 59, pPtrTy, st.paramBufVars[pi], 12); // OpVariable StorageBuffer
       }
     }
@@ -1428,7 +1428,7 @@ export fn main(): i32 {
     // OpEntryPoint Vertex/Fragment %main "main" ...
     let epStart: i32 = bufLen(st.hdrBuf);
     bufU32(st.hdrBuf, 0);
-    bufU32(st.hdrBuf, gfxMode == 1 ? 0 : 4); // 0 = Vertex, 4 = Fragment
+    bufU32(st.hdrBuf, 0 if gfxMode == 1 else 4); // 0 = Vertex, 4 = Fragment
     bufU32(st.hdrBuf, st.mainId);
     spvStrWords(st.hdrBuf, epNamePtr, epNameLen);
     if (gfxMode == 1) {
@@ -1552,23 +1552,23 @@ export fn main(): i32 {
   }
 
   // Functions
-  cur = changetype<AstNode>(progPtr).firstChild;
+  cur = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0) {
       if ((gfxMode == 1 && cur == fragmentFn) || (gfxMode == 2 && cur == vertexFn)) {
         cur = d.next;
         continue;
       }
       let fid: i32 = st.fnIds[d.resolvedIdx];
-      let isMain: i32 = fid == st.mainId ? 1 : 0;
-      let retTy: i32 = isMain != 0 ? st.idVoid : st.fnRetSpvTypes[d.resolvedIdx];
+      let isMain: i32 = 1 if fid == st.mainId else 0;
+      let retTy: i32 = st.idVoid if isMain != 0 else st.fnRetSpvTypes[d.resolvedIdx];
       if (retTy == 0) retTy = st.idI32;
       let paramCount: i32 = 0;
       let paramTypes: ptr<i32> = alloc(64) as ptr<i32>;
       let pCur: usize = d.firstChild;
       while (pCur != 0 && paramCount < 16) {
-        let pNode: AstNode = changetype<AstNode>(pCur);
+        let pNode: AstNode = pCur as AstNode;
         paramTypes[paramCount] = spvTypeFor(st, pNode.resolvedType);
         paramCount += 1;
         pCur = pNode.next;
@@ -1621,10 +1621,10 @@ export fn main(): i32 {
       st.inTerminated = 0;
       st.curFnIsMain = isMain;
 
-      let nLoc: i32 = d.intVal > 0 ? d.intVal : 1;
+      let nLoc: i32 = d.intVal if d.intVal > 0 else 1;
       if (paramCount > nLoc) nLoc = paramCount;
       for (let li: i32 = 0; li < nLoc; li++) {
-        let rawTy: i32 = d.extPtr != 0 ? load<i32>(d.extPtr + ((li * 4) as usize)) : 1;
+        let rawTy: i32 = load<i32>(d.extPtr + ((li * 4) as usize)) if d.extPtr != 0 else 1;
         let locSpvTy: i32 = spvTypeFor(st, rawTy);
         st.localTypes[li] = locSpvTy;
         let ptrTy: i32 = spvId(st);
@@ -1654,13 +1654,13 @@ export fn main(): i32 {
   bufPatch32(st.hdrBuf, boundPatchOff, st.nextId);
 
   let finalBuf: usize = bufNew(65536);
-  let hb: Buf = changetype<Buf>(st.hdrBuf);
-  let tb: Buf = changetype<Buf>(st.typeBuf);
-  let fb: Buf = changetype<Buf>(st.fnBuf);
+  let hb: Buf = st.hdrBuf as Buf;
+  let tb: Buf = st.typeBuf as Buf;
+  let fb: Buf = st.fnBuf as Buf;
   for (let i: i32 = 0; i < hb.len; i++) bufByte(finalBuf, hb.data[i] as i32);
   for (let i: i32 = 0; i < tb.len; i++) bufByte(finalBuf, tb.data[i] as i32);
   for (let i: i32 = 0; i < fb.len; i++) bufByte(finalBuf, fb.data[i] as i32);
 
-  host_write_file(outPath, outLen, changetype<Buf>(finalBuf).data as usize, bufLen(finalBuf));
+  host_write_file(outPath, outLen, (finalBuf as Buf).data as usize, bufLen(finalBuf));
   return 0;
 }

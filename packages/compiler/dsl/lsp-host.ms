@@ -16,7 +16,7 @@ import { cstIndexRootIntoWorkspace } from "./cst-indexer";
 import { glrParse } from "./glr-runtime";
 import { CST_ERROR, CstArena, CstNode, cstNewArena, cstNodePtr } from "./linear-cst";
 import { unparseCst } from "./unparser";
-import { queryDbStructureRevision, queryNew } from "../std/incremental/query";
+import { queryDbStructureRevision, queryNew } from "../std/query/query";
 import {
   wsBeginResourceUpdate,
   wsFinishResourceUpdate,
@@ -28,7 +28,7 @@ import {
   wsResolvePolyglotSymbol,
   wsSpecializeSymbol,
   wsSymbolCount,
-} from "../std/incremental/workspace-index";
+} from "../std/query/workspace-index";
 import {
   LINT_STEP_DONE,
   LINT_STEP_TASK,
@@ -43,7 +43,7 @@ import {
   lintRunnerNew,
   lintSetResourceFilter,
   lintStoreSymbolCache,
-} from "../std/incremental/lint-runner";
+} from "../std/query/lint-runner";
 
 const LSP_HOST_MAX_FILES: i32 = 64;
 
@@ -99,13 +99,13 @@ function lspFindOrAllocSlot(h: LspLangHost, fileId: i32, create: bool): usize {
   let freeIdx: i32 = -1;
   for (let i: i32 = 0; i < LSP_HOST_MAX_FILES; i++) {
     let sp: usize = lspSlotPtr(h, i);
-    let slot: LspFileSlot = changetype<LspFileSlot>(sp);
+    let slot: LspFileSlot = sp as LspFileSlot;
     if (slot.active != 0 && slot.fileId == fileId) return sp;
     if (slot.active == 0 && freeIdx < 0) freeIdx = i;
   }
   if (!create || freeIdx < 0) return 0;
   let spNew: usize = lspSlotPtr(h, freeIdx);
-  let slotNew: LspFileSlot = changetype<LspFileSlot>(spNew);
+  let slotNew: LspFileSlot = spNew as LspFileSlot;
   slotNew.fileId = fileId;
   slotNew.active = 1;
   return spNew;
@@ -119,7 +119,7 @@ export function lspHostNew(
   domainId: i32
 ): usize {
   let hp: usize = alloc(sizeof(LspLangHost));
-  let h: LspLangHost = changetype<LspLangHost>(hp);
+  let h: LspLangHost = hp as LspLangHost;
   h.tblPtr = tblPtr;
   h.termMapPtr = termMapPtr;
   h.termMapCount = termMapCount;
@@ -136,16 +136,16 @@ export function lspHostNew(
   h.indentEnabled = 0;
   h.filesPtr = alloc(LSP_HOST_MAX_FILES * sizeof(LspFileSlot));
   for (let i: i32 = 0; i < LSP_HOST_MAX_FILES; i++) {
-    changetype<LspFileSlot>(lspSlotPtr(h, i)).active = 0;
+    (lspSlotPtr(h, i) as LspFileSlot).active = 0;
   }
   return hp;
 }
 
 export function lspHostAddKeyword(hostPtr: usize, kwPtr: usize, kwLen: i32, kind: i32): void {
   if (hostPtr == 0 || kwPtr == 0 || kwLen <= 0) return;
-  let h: LspLangHost = changetype<LspLangHost>(hostPtr);
+  let h: LspLangHost = hostPtr as LspLangHost;
   let rPtr: usize = alloc(sizeof(LspStrRule));
-  let r: LspStrRule = changetype<LspStrRule>(rPtr);
+  let r: LspStrRule = rPtr as LspStrRule;
   r.ptr = internHostBytes(kwPtr, kwLen);
   r.len = kwLen;
   r.arg = kind;
@@ -155,9 +155,9 @@ export function lspHostAddKeyword(hostPtr: usize, kwPtr: usize, kwLen: i32, kind
 
 export function lspHostAddOp(hostPtr: usize, opPtr: usize, opLen: i32, kind: i32): void {
   if (hostPtr == 0 || opPtr == 0 || opLen <= 0) return;
-  let h: LspLangHost = changetype<LspLangHost>(hostPtr);
+  let h: LspLangHost = hostPtr as LspLangHost;
   let rPtr: usize = alloc(sizeof(LspStrRule));
-  let r: LspStrRule = changetype<LspStrRule>(rPtr);
+  let r: LspStrRule = rPtr as LspStrRule;
   r.ptr = internHostBytes(opPtr, opLen);
   r.len = opLen;
   r.arg = kind;
@@ -172,30 +172,30 @@ export function lspHostSetLexerOpts(
   indentEnabled: i32
 ): void {
   if (hostPtr == 0) return;
-  let h: LspLangHost = changetype<LspLangHost>(hostPtr);
-  h.caseInsensitive = caseInsensitive != 0 ? 1 : 0;
-  h.defaultComments = defaultComments != 0 ? 1 : 0;
-  h.indentEnabled = indentEnabled != 0 ? 1 : 0;
+  let h: LspLangHost = hostPtr as LspLangHost;
+  h.caseInsensitive = 1 if caseInsensitive != 0 else 0;
+  h.defaultComments = 1 if defaultComments != 0 else 0;
+  h.indentEnabled = 1 if indentEnabled != 0 else 0;
 }
 
 export function lspHostAddLineComment(hostPtr: usize, ptr: usize, len: i32, col0Only: i32): void {
   if (hostPtr == 0 || ptr == 0 || len <= 0) return;
-  let h: LspLangHost = changetype<LspLangHost>(hostPtr);
+  let h: LspLangHost = hostPtr as LspLangHost;
   let rPtr: usize = alloc(sizeof(LspStrRule));
-  let r: LspStrRule = changetype<LspStrRule>(rPtr);
+  let r: LspStrRule = rPtr as LspStrRule;
   r.ptr = internHostBytes(ptr, len);
   r.len = len;
-  r.arg = col0Only != 0 ? 1 : 0;
+  r.arg = 1 if col0Only != 0 else 0;
   r.next = h.commentHead;
   h.commentHead = rPtr;
 }
 
 export function lspHostOpenOrUpdateFile(hostPtr: usize, fileId: i32, srcPtr: usize, srcLen: i32): i32 {
   if (hostPtr == 0 || srcPtr == 0 || srcLen < 0) return -1;
-  let h: LspLangHost = changetype<LspLangHost>(hostPtr);
+  let h: LspLangHost = hostPtr as LspLangHost;
   let sp: usize = lspFindOrAllocSlot(h, fileId, true);
   if (sp == 0) return -1;
-  let slot: LspFileSlot = changetype<LspFileSlot>(sp);
+  let slot: LspFileSlot = sp as LspFileSlot;
 
   let copySrc: usize = internHostBytes(srcPtr, srcLen);
   let lexPtr: usize = dslNewLexer(copySrc, srcLen);
@@ -205,19 +205,19 @@ export function lspHostOpenOrUpdateFile(hostPtr: usize, fileId: i32, srcPtr: usi
 
   let kw: usize = h.kwHead;
   while (kw != 0) {
-    let kr: LspStrRule = changetype<LspStrRule>(kw);
+    let kr: LspStrRule = kw as LspStrRule;
     dslAddKeyword(lexPtr, kr.ptr, kr.len, kr.arg);
     kw = kr.next;
   }
   let op: usize = h.opHead;
   while (op != 0) {
-    let orr: LspStrRule = changetype<LspStrRule>(op);
+    let orr: LspStrRule = op as LspStrRule;
     dslAddOp(lexPtr, orr.ptr, orr.len, orr.arg);
     op = orr.next;
   }
   let lc: usize = h.commentHead;
   while (lc != 0) {
-    let lcr: LspStrRule = changetype<LspStrRule>(lc);
+    let lcr: LspStrRule = lc as LspStrRule;
     dslAddLineComment(lexPtr, lcr.ptr, lcr.len, lcr.arg);
     lc = lcr.next;
   }
@@ -228,9 +228,9 @@ export function lspHostOpenOrUpdateFile(hostPtr: usize, fileId: i32, srcPtr: usi
 
   lintClearDiags(h.lintPtr);
   let errCount: i32 = 0;
-  let arena: CstArena = changetype<CstArena>(arenaPtr);
+  let arena: CstArena = arenaPtr as CstArena;
   for (let i: i32 = 0; i < arena.nodeCount; i++) {
-    let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, i));
+    let n: CstNode = cstNodePtr(arenaPtr, i) as CstNode;
     if (n.kind == CST_ERROR) {
       errCount += 1;
       lintEmitDiag(
@@ -267,12 +267,12 @@ export function lspHostOpenOrUpdateFile(hostPtr: usize, fileId: i32, srcPtr: usi
 
 export function lspHostCloseFile(hostPtr: usize, fileId: i32): i32 {
   if (hostPtr == 0) return 0;
-  let h: LspLangHost = changetype<LspLangHost>(hostPtr);
+  let h: LspLangHost = hostPtr as LspLangHost;
   wsBeginResourceUpdate(h.wsPtr, fileId);
   let removed: i32 = wsFinishResourceUpdate(h.wsPtr, fileId);
   let sp: usize = lspFindOrAllocSlot(h, fileId, false);
   if (sp != 0) {
-    let slot: LspFileSlot = changetype<LspFileSlot>(sp);
+    let slot: LspFileSlot = sp as LspFileSlot;
     slot.active = 0;
     slot.arenaPtr = 0;
     slot.rootId = -1;
@@ -283,47 +283,47 @@ export function lspHostCloseFile(hostPtr: usize, fileId: i32): i32 {
 
 export function lspHostSyntaxErrorCount(hostPtr: usize, fileId: i32): i32 {
   if (hostPtr == 0) return 0;
-  let h: LspLangHost = changetype<LspLangHost>(hostPtr);
+  let h: LspLangHost = hostPtr as LspLangHost;
   let sp: usize = lspFindOrAllocSlot(h, fileId, false);
   if (sp == 0) return 0;
-  return changetype<LspFileSlot>(sp).errCount;
+  return (sp as LspFileSlot).errCount;
 }
 
 export function lspHostDiagCount(hostPtr: usize): i32 {
   if (hostPtr == 0) return 0;
-  return lintDiagCount(changetype<LspLangHost>(hostPtr).lintPtr);
+  return lintDiagCount((hostPtr as LspLangHost).lintPtr);
 }
 
 export function lspHostFindSymbol(hostPtr: usize, fqnPtr: usize, fqnLen: i32): i32 {
   if (hostPtr == 0 || fqnPtr == 0 || fqnLen <= 0) return -1;
-  let h: LspLangHost = changetype<LspLangHost>(hostPtr);
+  let h: LspLangHost = hostPtr as LspLangHost;
   return wsResolvePolyglotSymbol(h.wsPtr, fqnPtr, fqnLen, h.domainId);
 }
 
 export function lspHostFormatFile(hostPtr: usize, fileId: i32, outBufPtr: usize): i32 {
   if (hostPtr == 0 || outBufPtr == 0) return -1;
-  let h: LspLangHost = changetype<LspLangHost>(hostPtr);
+  let h: LspLangHost = hostPtr as LspLangHost;
   let sp: usize = lspFindOrAllocSlot(h, fileId, false);
   if (sp == 0) return -1;
-  let slot: LspFileSlot = changetype<LspFileSlot>(sp);
+  let slot: LspFileSlot = sp as LspFileSlot;
   if (slot.arenaPtr == 0 || slot.rootId < 0) return -1;
   return unparseCst(slot.arenaPtr, slot.rootId, outBufPtr);
 }
 
 export function lspHostRegisterLintRule(hostPtr: usize, ruleId: i32): i32 {
   if (hostPtr == 0) return -1;
-  let h: LspLangHost = changetype<LspLangHost>(hostPtr);
+  let h: LspLangHost = hostPtr as LspLangHost;
   return lintRegisterRule(h.lintPtr, -1, ruleId, 1, 1, "rule" as usize, 4);
 }
 
 export function lspHostStepLints(hostPtr: usize, budget: i32): i32 {
   if (hostPtr == 0) return 0;
-  let h: LspLangHost = changetype<LspLangHost>(hostPtr);
+  let h: LspLangHost = hostPtr as LspLangHost;
   let outSym: ptr<i32> = alloc(4) as ptr<i32>;
   let outLint: ptr<i32> = alloc(4) as ptr<i32>;
   lintResetCursor(h.lintPtr);
   let processed: i32 = 0;
-  let maxSteps: i32 = budget > 0 ? budget : 16;
+  let maxSteps: i32 = budget if budget > 0 else 16;
   for (let i: i32 = 0; i < maxSteps; i++) {
     let st: i32 = lintNextPendingTask(h.lintPtr, 1, maxSteps, outSym, outLint);
     if (st == LINT_STEP_DONE || st == LINT_STEP_YIELD) break;
@@ -337,37 +337,37 @@ export function lspHostStepLints(hostPtr: usize, budget: i32): i32 {
 
 export function lspHostSymbolCount(hostPtr: usize): i32 {
   if (hostPtr == 0) return 0;
-  return wsSymbolCount(changetype<LspLangHost>(hostPtr).wsPtr);
+  return wsSymbolCount((hostPtr as LspLangHost).wsPtr);
 }
 
 export function lspHostLastChangedCount(hostPtr: usize): i32 {
   if (hostPtr == 0) return 0;
-  return wsLastChangedCount(changetype<LspLangHost>(hostPtr).wsPtr);
+  return wsLastChangedCount((hostPtr as LspLangHost).wsPtr);
 }
 
 export function lspHostLastUnchangedCount(hostPtr: usize): i32 {
   if (hostPtr == 0) return 0;
-  return wsLastUnchangedCount(changetype<LspLangHost>(hostPtr).wsPtr);
+  return wsLastUnchangedCount((hostPtr as LspLangHost).wsPtr);
 }
 
 export function lspHostLastStructuralChanged(hostPtr: usize): i32 {
   if (hostPtr == 0) return 0;
-  return wsLastStructuralChangedCount(changetype<LspLangHost>(hostPtr).wsPtr);
+  return wsLastStructuralChangedCount((hostPtr as LspLangHost).wsPtr);
 }
 
 export function lspHostStructureRevision(hostPtr: usize): i32 {
   if (hostPtr == 0) return 0;
-  return queryDbStructureRevision(changetype<LspLangHost>(hostPtr).qdbPtr);
+  return queryDbStructureRevision((hostPtr as LspLangHost).qdbPtr);
 }
 
 export function lspHostSpecializeSymbol(hostPtr: usize, baseSymId: i32, argsHash: i32): i32 {
   if (hostPtr == 0) return 0;
-  return wsSpecializeSymbol(changetype<LspLangHost>(hostPtr).wsPtr, baseSymId, argsHash);
+  return wsSpecializeSymbol((hostPtr as LspLangHost).wsPtr, baseSymId, argsHash);
 }
 
 export function lspHostStepFileLints(hostPtr: usize, fileId: i32, budget: i32): i32 {
   if (hostPtr == 0) return 0;
-  let h: LspLangHost = changetype<LspLangHost>(hostPtr);
+  let h: LspLangHost = hostPtr as LspLangHost;
   lintSetResourceFilter(h.lintPtr, fileId);
   let n: i32 = lspHostStepLints(hostPtr, budget);
   lintSetResourceFilter(h.lintPtr, -1);

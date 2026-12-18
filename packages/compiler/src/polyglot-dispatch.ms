@@ -35,7 +35,7 @@ import { psseImportSource } from "../languages/psse/import-adapter";
 import { pscadImportSource } from "../languages/pscad/import-adapter";
 
 @unsafe
-fn readPolyglotFile(pathPtr: usize, pathLen: i32, outLenPtr: usize): usize {
+function readPolyglotFile(pathPtr: usize, pathLen: i32, outLenPtr: usize): usize {
   if (pathPtr == 0 || pathLen <= 0) {
     store<i32>(outLenPtr, -1);
     return 0;
@@ -71,7 +71,7 @@ fn readPolyglotFile(pathPtr: usize, pathLen: i32, outLenPtr: usize): usize {
 }
 
 @unsafe
-fn endsWithDyr(pathPtr: usize, pathLen: i32): bool {
+function endsWithDyr(pathPtr: usize, pathLen: i32): bool {
   if (pathPtr == 0 || pathLen < 4) return false;
   let off: i32 = pathLen - 4;
   let c0: i32 = load<u8>(pathPtr + (off as usize)) as i32;
@@ -85,7 +85,7 @@ fn endsWithDyr(pathPtr: usize, pathLen: i32): bool {
 }
 
 @unsafe
-fn reportPolyglotErr(pathPtr: usize, pathLen: i32, msg: ptr<u8>, code: i32): void {
+function reportPolyglotErr(pathPtr: usize, pathLen: i32, msg: ptr<u8>, code: i32): void {
   let b: usize = bufNew(256);
   bufStr(b, "polyglot import error (");
   if (pathPtr != 0 && pathLen > 0) {
@@ -99,7 +99,7 @@ fn reportPolyglotErr(pathPtr: usize, pathLen: i32, msg: ptr<u8>, code: i32): voi
     bufStr(b, ")");
   }
   bufStr(b, "\n");
-  let ob: Buf = changetype<Buf>(b);
+  let ob: Buf = b as Buf;
   host_eprint(ob.data as usize, ob.len);
 }
 
@@ -121,17 +121,17 @@ let gPolyCache: usize = 0;
 let gPolyCacheCount: i32 = 0;
 
 @unsafe
-fn polyFnvHash(ptr: usize, len: i32): i32 {
+function polyFnvHash(ptr: usize, len: i32): i32 {
   if (ptr == 0 || len <= 0) return 0;
-  let h: u32 = 2166136261 as u32;
+  let h: u32 = 2166136261u32;
   for (let i: i32 = 0; i < len; i += 1) {
-    h = (h ^ (load<u8>(ptr + (i as usize)) as u32)) * (16777619 as u32);
+    h = (h ^ (load<u8>(ptr + (i as usize)) as u32)) * (16777619u32);
   }
   return h as i32;
 }
 
 @unsafe
-fn copyPermStr(src: usize, len: i32): usize {
+function copyPermStr(src: usize, len: i32): usize {
   if (src == 0 || len <= 0) return 0;
   let out: usize = alloc(len + 1);
   for (let i: i32 = 0; i < len; i += 1) {
@@ -142,7 +142,7 @@ fn copyPermStr(src: usize, len: i32): usize {
 }
 
 @unsafe
-fn findCachedPolyglotResult(
+function findCachedPolyglotResult(
   langKind: i32,
   pathPtr: usize,
   pathLen: i32,
@@ -155,7 +155,7 @@ fn findCachedPolyglotResult(
 ): usize {
   if (gPolyCache == 0) return 0;
   for (let i: i32 = 0; i < gPolyCacheCount; i += 1) {
-    let e: PolyglotCacheEntry = changetype<PolyglotCacheEntry>(gPolyCache + ((i * sizeof(PolyglotCacheEntry)) as usize));
+    let e: PolyglotCacheEntry = (gPolyCache + ((i * sizeof(PolyglotCacheEntry)) as usize)) as PolyglotCacheEntry;
     if (
       e.langKind == langKind &&
       e.srcLen == srcLen &&
@@ -172,7 +172,7 @@ fn findCachedPolyglotResult(
 }
 
 @unsafe
-fn storeCachedPolyglotResult(
+function storeCachedPolyglotResult(
   langKind: i32,
   pathPtr: usize,
   pathLen: i32,
@@ -189,7 +189,7 @@ fn storeCachedPolyglotResult(
     gPolyCache = alloc(POLY_CACHE_CAP * sizeof(PolyglotCacheEntry));
   }
   if (gPolyCacheCount >= POLY_CACHE_CAP) return;
-  let e: PolyglotCacheEntry = changetype<PolyglotCacheEntry>(gPolyCache + ((gPolyCacheCount * sizeof(PolyglotCacheEntry)) as usize));
+  let e: PolyglotCacheEntry = (gPolyCache + ((gPolyCacheCount * sizeof(PolyglotCacheEntry)) as usize)) as PolyglotCacheEntry;
   e.langKind = langKind;
   e.pathPtr = copyPermStr(pathPtr, pathLen);
   e.pathLen = pathLen;
@@ -204,7 +204,7 @@ fn storeCachedPolyglotResult(
 }
 
 @unsafe
-fn synthesizePolyglotEntity(
+function synthesizePolyglotEntity(
   langKind: i32,
   pathPtr: usize,
   pathLen: i32,
@@ -254,7 +254,7 @@ fn synthesizePolyglotEntity(
       return 0;
     }
 
-    let resCheck: PolyglotImportResult = changetype<PolyglotImportResult>(resPtr);
+    let resCheck: PolyglotImportResult = resPtr as PolyglotImportResult;
     if (resCheck.errCount > 0) {
       reportPolyglotErr(pathPtr, pathLen, "adapter failed with errors" as ptr<u8>, resCheck.errCount);
       return 0;
@@ -273,7 +273,7 @@ fn synthesizePolyglotEntity(
     );
   }
 
-  let res: PolyglotImportResult = changetype<PolyglotImportResult>(resPtr);
+  let res: PolyglotImportResult = resPtr as PolyglotImportResult;
 
   let entPtr: usize = 0;
   if (res.daePtr != 0) {
@@ -297,19 +297,19 @@ fn synthesizePolyglotEntity(
 }
 
 @unsafe
-export fn expandPolyglotImports(progPtr: usize): i32 {
+export function expandPolyglotImports(progPtr: usize): i32 {
   if (progPtr == 0) return 0;
-  let prog: AstNode = changetype<AstNode>(progPtr);
+  let prog: AstNode = progPtr as AstNode;
   let lenOut: usize = alloc(4);
   let prev: usize = 0;
   let cur: usize = prog.firstChild;
 
   while (cur != 0) {
-    let decl: AstNode = changetype<AstNode>(cur);
+    let decl: AstNode = cur as AstNode;
     let nextDecl: usize = decl.next;
     if (decl.kind == NK_IMPORT && decl.resolvedIdx > 0) {
-      let pathPtr: usize = decl.extPtr != 0 && decl.extLen > 0 ? decl.extPtr : decl.namePtr;
-      let pathLen: i32 = decl.extPtr != 0 && decl.extLen > 0 ? decl.extLen : decl.nameLen;
+      let pathPtr: usize = decl.extPtr if decl.extPtr != 0 && decl.extLen > 0 else decl.namePtr;
+      let pathLen: i32 = decl.extLen if decl.extPtr != 0 && decl.extLen > 0 else decl.nameLen;
       let srcPtr: usize = readPolyglotFile(pathPtr, pathLen, lenOut);
       let srcLen: i32 = load<i32>(lenOut);
       if (srcLen < 0) {
@@ -344,13 +344,13 @@ export fn expandPolyglotImports(progPtr: usize): i32 {
       let hasProp: bool = false;
       let propCur: usize = decl.firstChild;
       while (propCur != 0) {
-        let prop: AstNode = changetype<AstNode>(propCur);
+        let prop: AstNode = propCur as AstNode;
         if (prop.kind == NK_PROP && prop.extLen > 0) {
           hasProp = true;
           let targetPtr: usize = prop.extPtr;
           let targetLen: i32 = prop.extLen;
-          let entNamePtr: usize = prop.nameLen > 0 ? prop.namePtr : prop.extPtr;
-          let entNameLen: i32 = prop.nameLen > 0 ? prop.nameLen : prop.extLen;
+          let entNamePtr: usize = prop.namePtr if prop.nameLen > 0 else prop.extPtr;
+          let entNameLen: i32 = prop.nameLen if prop.nameLen > 0 else prop.extLen;
           let entPtr: usize = synthesizePolyglotEntity(
             decl.resolvedIdx,
             pathPtr,
@@ -366,12 +366,12 @@ export fn expandPolyglotImports(progPtr: usize): i32 {
             entNameLen
           );
           if (entPtr == 0) return -1;
-          changetype<AstNode>(entPtr).next = 0;
+          (entPtr as AstNode).next = 0;
           if (synHead == 0) {
             synHead = entPtr;
             synTail = entPtr;
           } else {
-            changetype<AstNode>(synTail).next = entPtr;
+            (synTail as AstNode).next = entPtr;
             synTail = entPtr;
           }
         }
@@ -397,24 +397,24 @@ export fn expandPolyglotImports(progPtr: usize): i32 {
           stemLen
         );
         if (entPtr == 0) return -1;
-        changetype<AstNode>(entPtr).next = 0;
+        (entPtr as AstNode).next = 0;
         synHead = entPtr;
         synTail = entPtr;
       }
 
       if (synHead != 0) {
-        changetype<AstNode>(synTail).next = nextDecl;
+        (synTail as AstNode).next = nextDecl;
         if (prev == 0) {
           prog.firstChild = synHead;
         } else {
-          changetype<AstNode>(prev).next = synHead;
+          (prev as AstNode).next = synHead;
         }
         prev = synTail;
       } else {
         if (prev == 0) {
           prog.firstChild = nextDecl;
         } else {
-          changetype<AstNode>(prev).next = nextDecl;
+          (prev as AstNode).next = nextDecl;
         }
       }
       cur = nextDecl;

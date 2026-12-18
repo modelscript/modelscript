@@ -8,14 +8,14 @@ import { moFlattenClass } from "../languages/modelica/flattener/flattener";
 import { MO_ARRAY_SCALARIZE } from "../languages/modelica/flattener/state";
 import { testCheck, testFinish, testNew, testRun } from "../std/test/assert";
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
 // Track A.1: Extended Modelica features (import, short class type, inner/outer, stream/inStream, algorithm)
-export fn test_extended_modelica(): i32 {
+export function test_extended_modelica(): i32 {
   let moPtr: usize = "
     package TypesPkg
       type Voltage = Real(start = 5.0);
@@ -58,7 +58,7 @@ export fn test_extended_modelica(): i32 {
   " as usize;
 
   let bp: usize = moFlattenClass(moPtr, cstrLen(moPtr), "ExtendedSystem" as usize, 14, MO_ARRAY_SCALARIZE);
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+  let b: DaeBuilder = (bp as DaeBuilder);
   if (b.varCount < 8 || b.eqCount < 6) return 1;
 
   let mPtr: usize = daeBuilderToModel(bp);
@@ -77,7 +77,7 @@ export fn test_extended_modelica(): i32 {
 }
 
 // Track A.2: 64-instance pure archetype Cell ladder exercising subDaeCache + dbComposeInto
-export fn test_archetype_cache_ladder(): i32 {
+export function test_archetype_cache_ladder(): i32 {
   let moPtr: usize = "
     model Cell
       Real v;
@@ -101,12 +101,12 @@ export fn test_archetype_cache_ladder(): i32 {
   " as usize;
 
   let bp: usize = moFlattenClass(moPtr, cstrLen(moPtr), "Ladder64" as usize, 8, MO_ARRAY_SCALARIZE);
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+  let b: DaeBuilder = (bp as DaeBuilder);
   if (b.varCount < 192 || b.eqCount < 128) return 10000 + b.varCount;
   return b.varCount;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let t: usize = testNew("modelica-bench" as usize, 14);
   testRun(t, test_extended_modelica(), "extended_modelica" as usize, 17);
   let nVars: i32 = test_archetype_cache_ladder();

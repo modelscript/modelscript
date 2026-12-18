@@ -21,3 +21,4 @@ apps/ide/models/**
 packages/exchange/validation/fmi/exported_fmus/**
 packages/exchange/validation/fmi/reference_fmus/**
 packages/exchange/validation/fmi/reference_fmus_repo/**
+native/**

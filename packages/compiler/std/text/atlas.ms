@@ -31,7 +31,7 @@ export function glyphAtlasInit(
   scratch32k: usize
 ): void {
   if (atlasPtr == 0) return;
-  let a: GlyphAtlas = changetype<GlyphAtlas>(atlasPtr);
+  let a: GlyphAtlas = (atlasPtr as GlyphAtlas);
   a.fontPtr = fontPtr;
   a.pxSize = pxSize;
   a.cellW = cellW;
@@ -50,12 +50,12 @@ export function glyphAtlasInit(
 
 export function glyphAtlasSetPxSize(atlasPtr: usize, pxSize: i32): void {
   if (atlasPtr == 0 || pxSize <= 0) return;
-  changetype<GlyphAtlas>(atlasPtr).pxSize = pxSize;
+  (atlasPtr as GlyphAtlas).pxSize = pxSize;
 }
 
 export function glyphAtlasGetSub(atlasPtr: usize, glyphId: i32, subX: i32): usize {
   if (atlasPtr == 0 || glyphId < 0) return 0;
-  let a: GlyphAtlas = changetype<GlyphAtlas>(atlasPtr);
+  let a: GlyphAtlas = (atlasPtr as GlyphAtlas);
   if (a.capacity <= 0 || a.slotKeys == 0 || a.bitmapPool == 0) return 0;
 
   let key: i32 = (glyphId << 10) | ((a.pxSize & 0xFF) << 2) | (subX & 3);
@@ -97,9 +97,9 @@ export function ttfDrawText32(
   scratch8k: usize
 ): i32 {
   if (atlasPtr == 0 || fbBase == 0 || utf8Ptr == 0 || utf8Len <= 0 || scratch8k == 0) return startX;
-  let a: GlyphAtlas = changetype<GlyphAtlas>(atlasPtr);
-  let f: TtfFont = changetype<TtfFont>(a.fontPtr);
-  let upem: i32 = f.unitsPerEm > 0 ? f.unitsPerEm : 1000;
+  let a: GlyphAtlas = (atlasPtr as GlyphAtlas);
+  let f: TtfFont = (a.fontPtr as TtfFont);
+  let upem: i32 = f.unitsPerEm if f.unitsPerEm > 0 else 1000;
 
   let shapedOut: usize = scratch8k;         // up to 256 ShapedGlyph * 16 = 4096 bytes
   let shapeScratch: usize = scratch8k + 4096; // 4096 bytes
@@ -146,9 +146,9 @@ export function ttfDrawWrappedText32(
   scratch8k: usize
 ): i32 {
   if (atlasPtr == 0 || fbBase == 0 || utf8Ptr == 0 || utf8Len <= 0 || scratch8k == 0) return 0;
-  let a: GlyphAtlas = changetype<GlyphAtlas>(atlasPtr);
-  let f: TtfFont = changetype<TtfFont>(a.fontPtr);
-  let upem: i32 = f.unitsPerEm > 0 ? f.unitsPerEm : 1000;
+  let a: GlyphAtlas = (atlasPtr as GlyphAtlas);
+  let f: TtfFont = (a.fontPtr as TtfFont);
+  let upem: i32 = f.unitsPerEm if f.unitsPerEm > 0 else 1000;
   let approxAdvPx: i32 = (a.pxSize * 3) / 5;
   if (approxAdvPx <= 0) approxAdvPx = 1;
 
@@ -161,7 +161,7 @@ export function ttfDrawWrappedText32(
 
   while (i <= utf8Len) {
     let isEnd: bool = i == utf8Len;
-    let b: i32 = isEnd ? 10 : (load<u8>(utf8Ptr + (i as usize)) as i32);
+    let b: i32 = 10 if isEnd else (load<u8>(utf8Ptr + (i as usize)) as i32);
     if (!isEnd && (b == 32 || b == 45)) lastBreak = i + 1;
 
     if (!isEnd && b != 10 && b != 13) {
@@ -213,8 +213,8 @@ export function ttfHitTestText(
   scratch8k: usize
 ): i32 {
   if (fontPtr == 0 || utf8Ptr == 0 || utf8Len <= 0 || scratch8k == 0 || targetX <= 0) return 0;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
-  let upem: i32 = f.unitsPerEm > 0 ? f.unitsPerEm : 1000;
+  let f: TtfFont = (fontPtr as TtfFont);
+  let upem: i32 = f.unitsPerEm if f.unitsPerEm > 0 else 1000;
   let shapedOut: usize = scratch8k;
   let shapeScratch: usize = scratch8k + 4096;
   let nGlyphs: i32 = shapeTextRun(fontPtr, utf8Ptr, utf8Len, rtlBase, shapedOut, 256, shapeScratch);
@@ -232,7 +232,7 @@ export function ttfHitTestText(
     }
     penX += advPx;
   }
-  let targetG: i32 = rtlBase != 0 ? (nGlyphs - bestIdx) : bestIdx;
+  let targetG: i32 = (nGlyphs - bestIdx) if rtlBase != 0 else bestIdx;
   if (targetG < 0) targetG = 0;
   // Walk UTF-8 character boundaries up to targetG
   let bOff: i32 = 0;
@@ -260,15 +260,15 @@ export function ttfCaretX(
   scratch8k: usize
 ): i32 {
   if (fontPtr == 0 || utf8Ptr == 0 || utf8Len <= 0 || scratch8k == 0) return 0;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
-  let upem: i32 = f.unitsPerEm > 0 ? f.unitsPerEm : 1000;
+  let f: TtfFont = (fontPtr as TtfFont);
+  let upem: i32 = f.unitsPerEm if f.unitsPerEm > 0 else 1000;
   let shapedOut: usize = scratch8k;
   let shapeScratch: usize = scratch8k + 4096;
   let nGlyphs: i32 = shapeTextRun(fontPtr, utf8Ptr, utf8Len, rtlBase, shapedOut, 256, shapeScratch);
 
   let charIdx: i32 = 0;
   let off: i32 = 0;
-  let limit: i32 = byteOffset < utf8Len ? byteOffset : utf8Len;
+  let limit: i32 = byteOffset if byteOffset < utf8Len else utf8Len;
   while (off < limit) {
     let b: i32 = load<u8>(utf8Ptr + (off as usize)) as i32;
     let sl: i32 = 1;
@@ -278,7 +278,7 @@ export function ttfCaretX(
     off += sl;
     charIdx += 1;
   }
-  let visualIdx: i32 = rtlBase != 0 ? (nGlyphs - charIdx) : charIdx;
+  let visualIdx: i32 = (nGlyphs - charIdx) if rtlBase != 0 else charIdx;
   if (visualIdx < 0) visualIdx = 0;
   if (visualIdx > nGlyphs) visualIdx = nGlyphs;
   let penX: i32 = 0;

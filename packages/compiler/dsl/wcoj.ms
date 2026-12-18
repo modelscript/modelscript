@@ -14,10 +14,10 @@ export struct WcojRelation {
 export const WCOJ_TUPLE_STRIDE: i32 = 3;
 
 export function wcojRelNew(arity: i32, initCap: i32): usize {
-  let a: i32 = arity < 1 ? 1 : (arity > 3 ? 3 : arity);
-  let cap: i32 = initCap > 16 ? initCap : 64;
+  let a: i32 = 1 if arity < 1 else (3 if arity > 3 else arity);
+  let cap: i32 = initCap if initCap > 16 else 64;
   let ptr: usize = alloc(sizeof(WcojRelation));
-  let r: WcojRelation = changetype<WcojRelation>(ptr);
+  let r: WcojRelation = ptr as WcojRelation;
   r.arity = a;
   r.count = 0;
   r.cap = cap;
@@ -28,7 +28,7 @@ export function wcojRelNew(arity: i32, initCap: i32): usize {
 
 export function wcojRelAddTuple(relPtr: usize, k0: i32, k1: i32, k2: i32): i32 {
   if (relPtr == 0) return -1;
-  let r: WcojRelation = changetype<WcojRelation>(relPtr);
+  let r: WcojRelation = relPtr as WcojRelation;
   if (r.count >= r.cap) {
     let newCap: i32 = r.cap * 2;
     let newBuf: ptr<i32> = alloc(newCap * WCOJ_TUPLE_STRIDE * 4) as ptr<i32>;
@@ -52,9 +52,9 @@ export function wcojRelAddTuple(relPtr: usize, k0: i32, k1: i32, k2: i32): i32 {
 function wcojCmpTuple(data: ptr<i32>, i: i32, j: i32, arity: i32): i32 {
   let oi: i32 = i * WCOJ_TUPLE_STRIDE;
   let oj: i32 = j * WCOJ_TUPLE_STRIDE;
-  if (data[oi] != data[oj]) return data[oi] < data[oj] ? -1 : 1;
-  if (arity >= 2 && data[oi + 1] != data[oj + 1]) return data[oi + 1] < data[oj + 1] ? -1 : 1;
-  if (arity >= 3 && data[oi + 2] != data[oj + 2]) return data[oi + 2] < data[oj + 2] ? -1 : 1;
+  if (data[oi] != data[oj]) return -1 if data[oi] < data[oj] else 1;
+  if (arity >= 2 && data[oi + 1] != data[oj + 1]) return -1 if data[oi + 1] < data[oj + 1] else 1;
+  if (arity >= 3 && data[oi + 2] != data[oj + 2]) return -1 if data[oi + 2] < data[oj + 2] else 1;
   return 0;
 }
 
@@ -91,7 +91,7 @@ function wcojQuickSort(data: ptr<i32>, lo: i32, hi: i32, arity: i32): void {
 
 export function wcojRelSort(relPtr: usize): void {
   if (relPtr == 0) return;
-  let r: WcojRelation = changetype<WcojRelation>(relPtr);
+  let r: WcojRelation = relPtr as WcojRelation;
   if (r.sorted != 0 || r.count <= 1) {
     r.sorted = 1;
     return;
@@ -134,8 +134,8 @@ export function wcojJoin2(relAPtr: usize, relBPtr: usize, outPtr: ptr<i32>, maxO
   if (relAPtr == 0 || relBPtr == 0) return 0;
   wcojRelSort(relAPtr);
   wcojRelSort(relBPtr);
-  let ra: WcojRelation = changetype<WcojRelation>(relAPtr);
-  let rb: WcojRelation = changetype<WcojRelation>(relBPtr);
+  let ra: WcojRelation = relAPtr as WcojRelation;
+  let rb: WcojRelation = relBPtr as WcojRelation;
   if (ra.count == 0 || rb.count == 0) return 0;
 
   let ia: i32 = 0;
@@ -191,9 +191,9 @@ export function wcojJoin3(
   wcojRelSort(relBCPtr);
   wcojRelSort(relACPtr);
 
-  let rab: WcojRelation = changetype<WcojRelation>(relABPtr);
-  let rbc: WcojRelation = changetype<WcojRelation>(relBCPtr);
-  let rac: WcojRelation = changetype<WcojRelation>(relACPtr);
+  let rab: WcojRelation = relABPtr as WcojRelation;
+  let rbc: WcojRelation = relBCPtr as WcojRelation;
+  let rac: WcojRelation = relACPtr as WcojRelation;
   if (rab.count == 0 || rbc.count == 0 || rac.count == 0) return 0;
 
   let matches: i32 = 0;

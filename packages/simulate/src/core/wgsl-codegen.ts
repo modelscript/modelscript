@@ -1082,7 +1082,7 @@ export function generateWGSL(arena: DAEBuilder, gpuBuffers: GPUArenaBuffers, opt
   lines.push("    let b4 = ds_from_f32(-3.290069515436081);");
   lines.push("    let b5 = ds_from_f32(2.324710524100774);");
   lines.push(
-    "    let sum = ds_add(ds_add(ds_mul(b0, k0), ds_mul(b1, k1)), ds_add(ds_mul(b2, k2), ds_add(ds_mul(b3, k3)), ds_add(ds_mul(b4, k4), ds_mul(b5, k)))));",
+    "    let sum = ds_add(ds_add(ds_mul(b0, k0), ds_mul(b1, k1)), ds_add(ds_mul(b2, k2), ds_add(ds_mul(b3, k3), ds_add(ds_mul(b4, k4), ds_mul(b5, k)))));",
   );
   lines.push("    state[state_idx] = ds_add(y0[idx], ds_mul(dt, sum));");
   lines.push("  } else if (stage == 6u) {");
@@ -1100,7 +1100,7 @@ export function generateWGSL(arena: DAEBuilder, gpuBuffers: GPUArenaBuffers, opt
   lines.push("    let d5 = ds_from_f32(0.4580821059291869);");
   lines.push("    let d6 = ds_from_f32(-0.01515151515151515);");
   lines.push(
-    "    let err_sum = ds_add(ds_add(ds_mul(d0, k0), ds_mul(d1, k1)), ds_add(ds_mul(d2, k2), ds_add(ds_mul(d3, k3)), ds_add(ds_mul(d4, k4), ds_add(ds_mul(d5, k5), ds_mul(d6, k))))));",
+    "    let err_sum = ds_add(ds_add(ds_mul(d0, k0), ds_mul(d1, k1)), ds_add(ds_mul(d2, k2), ds_add(ds_mul(d3, k3), ds_add(ds_mul(d4, k4), ds_add(ds_mul(d5, k5), ds_mul(d6, k))))));",
   );
   lines.push("    stage_scratch[7u * N + idx] = ds_mul(dt, err_sum);");
   lines.push("  }");
@@ -1138,9 +1138,9 @@ export function generateWGSL(arena: DAEBuilder, gpuBuffers: GPUArenaBuffers, opt
   lines.push("    let y_curr = state[state_idx];");
   lines.push("    let w1 = y_acc[idx];");
   lines.push("    let half_gamma_dt = ds_mul(ds_from_f32(0.5), ds_mul(gamma, dt));");
-  lines.push("    let target = ds_add(w1, ds_mul(half_gamma_dt, k));");
-  lines.push("    let res = ds_sub(y_curr, target);");
-  lines.push("    var y_next = target;");
+  lines.push("    let tr_target = ds_add(w1, ds_mul(half_gamma_dt, k));");
+  lines.push("    let res = ds_sub(y_curr, tr_target);");
+  lines.push("    var y_next = tr_target;");
   lines.push("    if (corr_iter > 0u) {");
   lines.push("      let y_prev = stage_scratch[2u * N + idx];");
   lines.push("      let res_prev = stage_scratch[3u * N + idx];");
@@ -1171,9 +1171,9 @@ export function generateWGSL(arena: DAEBuilder, gpuBuffers: GPUArenaBuffers, opt
   lines.push("    let y_curr = state[state_idx];");
   lines.push("    let w2 = y_acc[idx];");
   lines.push("    let d_coeff = ds_from_f32(0.2928932188134524);");
-  lines.push("    let target = ds_add(w2, ds_mul(ds_mul(d_coeff, dt), k));");
-  lines.push("    let res = ds_sub(y_curr, target);");
-  lines.push("    var y_next = target;");
+  lines.push("    let tr_target = ds_add(w2, ds_mul(ds_mul(d_coeff, dt), k));");
+  lines.push("    let res = ds_sub(y_curr, tr_target);");
+  lines.push("    var y_next = tr_target;");
   lines.push("    if (corr_iter > 0u) {");
   lines.push("      let y_prev = stage_scratch[2u * N + idx];");
   lines.push("      let res_prev = stage_scratch[3u * N + idx];");

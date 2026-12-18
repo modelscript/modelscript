@@ -47,7 +47,7 @@ import {
   gfxCmdSetShader,
   gfxEncoderReset,
   gfxWriteVertex,
-} from "../../std/gfx/rhi";
+} from "../../std/platform/gfx/rhi";
 import {
   mat4Copy,
   mat4Identity,
@@ -61,9 +61,9 @@ import {
   mat4Scale,
   mat4Translate,
   packRgba8Bytes,
-} from "../../std/gfx/math";
-import { Gfx2d, gfx2dCreate, gfx2dDrawText, gfx2dFillRect } from "../../std/gfx/gfx2d";
-import { GfxMesh } from "../../std/gfx/gfx3d";
+} from "../../std/platform/gfx/math";
+import { Gfx2d, gfx2dCreate, gfx2dDrawText, gfx2dFillRect } from "../../std/platform/gfx/gfx2d";
+import { GfxMesh } from "../../std/platform/gfx/gfx3d";
 import {
   geomCreateCylinder,
   geomCreateFlangedPump,
@@ -72,9 +72,9 @@ import {
   geomCreatePipePolyline,
   geomCreateRibbedTank,
   geomCreateStairsAndHandrail,
-} from "../../std/gfx/geom3d";
-import { hdrGenerateSkyTexture } from "../../std/gfx/hdr";
-import { Crossing, D2_FLAG_JUMP_3D, GeomKind, IconKind, Router, VrGrab } from "../../std/gfx/view";
+} from "../../std/platform/gfx/geom3d";
+import { hdrGenerateSkyTexture } from "../../std/platform/gfx/hdr";
+import { Crossing, D2_FLAG_JUMP_3D, GeomKind, IconKind, Router, VrGrab } from "../../std/platform/gfx/view";
 import {
   SceneEntity,
   SceneIr,
@@ -88,14 +88,14 @@ import {
   sceneIrGetEntity,
   sceneIrGetMaterial,
   sceneIrGetRoute,
-} from "../../std/gfx/scene_ir";
-import { PidView2d, pid2dCreateView, pid2dHitTest, pid2dRenderSheet } from "../../std/gfx/pid2d";
+} from "../../std/platform/gfx/scene_ir";
+import { PidView2d, pid2dCreateView, pid2dHitTest, pid2dRenderSheet } from "../../std/platform/gfx/pid2d";
 import {
   PlantSyncState,
   syncCreate,
   syncOnClick2dEntity,
   syncStepCameraFlight,
-} from "../../std/gfx/sync";
+} from "../../std/platform/gfx/sync";
 import {
   WALK_MODE_FLY,
   WALK_MODE_WALK,
@@ -105,15 +105,15 @@ import {
   walkStartTour,
   walkStep,
   walkStepTour,
-} from "../../std/gfx/walkthrough";
+} from "../../std/platform/gfx/walkthrough";
 import {
   vrApplyViewportForEye,
   vrComputeEyeMatrices,
   vrCreateStereoRig,
   vrSolveGrabConstraint,
-} from "../../std/gfx/vr";
-import { animUpdateHydraulics } from "../../std/gfx/animate";
-import { gfxVulkanSerializeCmdBuf, gfxVulkanWriteCmdBuf } from "../../std/gfx/backend_vulkan";
+} from "../../std/platform/gfx/vr";
+import { animUpdateHydraulics } from "../../std/platform/gfx/animate";
+import { gfxVulkanSerializeCmdBuf, gfxVulkanWriteCmdBuf } from "../../std/platform/gfx/backend_vulkan";
 import {
   HeadLossFormula,
   PipeId,
@@ -121,7 +121,7 @@ import {
   PipeNodeKind,
   WaterNetworkSolver,
   waterNetworkSolverNew,
-} from "../../std/sci/fluids-biochem-em";
+} from "../../std/domain/fluids/fluids-biochem-em";
 
 const MAX_UBO_SLOTS: i32 = 128;
 const MAX_ENTITIES: i32 = 128;

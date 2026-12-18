@@ -10,7 +10,7 @@
 //   - PL011 UART (0x09000000) output ending with VIRTIO-DHCP-LEASE OK and VIRTIO-QEMU-OK
 
 import { stdAlloc, stdArenaInit } from "../std/alloc/arena";
-import { KERR_INVAL, KERR_OK, memZero } from "../std/sys/core/types";
+import { KERR_INVAL, KERR_OK, memZero } from "../std/platform/sys/core/types";
 import {
   IORING_OP_BLK_READ,
   IORING_OP_BLK_WRITE,
@@ -20,7 +20,7 @@ import {
   ioRingInitAt,
   ioRingPopCqe,
   ioRingRequiredBytes,
-} from "../std/sys/io/io_uring";
+} from "../std/platform/sys/io/io_uring";
 import {
   VIRTIO_DEV_BLK,
   VIRTIO_DEV_NET,
@@ -34,7 +34,7 @@ import {
   virtioMmioInit,
   virtioMmioRingBytes,
   virtioMmioSubmitBlk,
-} from "../std/sys/drv/virtio_mmio";
+} from "../std/platform/sys/drv/virtio_mmio";
 import {
   VirtioNetMmioDev,
   virtioNetMmioGetMac,
@@ -43,7 +43,7 @@ import {
   virtioNetMmioQueueBytes,
   virtioNetMmioSubmitRx,
   virtioNetMmioSubmitTx,
-} from "../std/sys/drv/virtio_net_mmio";
+} from "../std/platform/sys/drv/virtio_net_mmio";
 import {
   SFS_BLK_READ,
   SFS_BLK_SIZE,
@@ -59,8 +59,8 @@ import {
   sfsRequiredBytes,
   sfsSync,
   sfsWrite,
-} from "../std/fs/simplefs";
-import { netBuildUdpPacket, netParseUdpPayload, getBe16 } from "../std/net/netstack";
+} from "../std/platform/fs/simplefs";
+import { netBuildUdpPacket, netParseUdpPayload, getBe16 } from "../std/platform/net/netstack";
 import {
   DHCP_CLIENT_PORT,
   DHCP_SERVER_PORT,
@@ -69,7 +69,7 @@ import {
   dhcpBuildRequest,
   dhcpParseAck,
   dhcpParseOffer,
-} from "../std/net/dhcp_dns";
+} from "../std/platform/net/dhcp_dns";
 
 const PL011_UART_BASE: usize = 0x09000000 as usize;
 const VIRTIO_MMIO_BASE: usize = 0x0a000000 as usize;
@@ -79,7 +79,7 @@ const VIRTIO_MMIO_SLOTS: i32 = 32; // 0x0a000000 .. 0x0a003e00
 const VIRTIO_QSIZE: i32 = 16;
 const SECTOR_BYTES: i32 = 512;
 const SECTORS_PER_BLK: i32 = 8;
-const DISK_TOTAL_BLOCKS: u32 = 64 as u32; // 64 * 4KB = 256KB
+const DISK_TOTAL_BLOCKS: u32 = 64u32; // 64 * 4KB = 256KB
 
 struct VirtioBlkBridgeCtx {
   devPtr: usize;
@@ -102,49 +102,49 @@ function uartWriteLine(ptr: usize, len: i32): void {
   for (let i: i32 = 0; i < len; i++) {
     uartPutc(load<u8>(ptr + (i as usize)));
   }
-  uartPutc(13 as u8);
-  uartPutc(10 as u8);
+  uartPutc(13u8);
+  uartPutc(10u8);
 }
 
 function failCode(code: i32, detail: i32): i32 {
   let buf: usize = stdAlloc(32);
-  store<u8>(buf + 0, 86 as u8);  // 'V'
-  store<u8>(buf + 1, 73 as u8);  // 'I'
-  store<u8>(buf + 2, 82 as u8);  // 'R'
-  store<u8>(buf + 3, 84 as u8);  // 'T'
-  store<u8>(buf + 4, 45 as u8);  // '-'
-  store<u8>(buf + 5, 70 as u8);  // 'F'
-  store<u8>(buf + 6, 65 as u8);  // 'A'
-  store<u8>(buf + 7, 73 as u8);  // 'I'
-  store<u8>(buf + 8, 76 as u8);  // 'L'
-  store<u8>(buf + 9, 58 as u8);  // ':'
+  store<u8>(buf + 0, 86u8);  // 'V'
+  store<u8>(buf + 1, 73u8);  // 'I'
+  store<u8>(buf + 2, 82u8);  // 'R'
+  store<u8>(buf + 3, 84u8);  // 'T'
+  store<u8>(buf + 4, 45u8);  // '-'
+  store<u8>(buf + 5, 70u8);  // 'F'
+  store<u8>(buf + 6, 65u8);  // 'A'
+  store<u8>(buf + 7, 73u8);  // 'I'
+  store<u8>(buf + 8, 76u8);  // 'L'
+  store<u8>(buf + 9, 58u8);  // ':'
   store<u8>(buf + 10, (48 + ((code / 10) % 10)) as u8);
   store<u8>(buf + 11, (48 + (code % 10)) as u8);
-  store<u8>(buf + 12, 40 as u8); // '('
-  let d: i32 = detail < 0 ? -detail : detail;
-  store<u8>(buf + 13, (detail < 0 ? 45 : 43) as u8);
+  store<u8>(buf + 12, 40u8); // '('
+  let d: i32 = -detail if detail < 0 else detail;
+  store<u8>(buf + 13, (45 if detail < 0 else 43) as u8);
   store<u8>(buf + 14, (48 + ((d / 100) % 10)) as u8);
   store<u8>(buf + 15, (48 + ((d / 10) % 10)) as u8);
   store<u8>(buf + 16, (48 + (d % 10)) as u8);
-  store<u8>(buf + 17, 41 as u8); // ')'
+  store<u8>(buf + 17, 41u8); // ')'
   uartWriteLine(buf, 18);
   return code;
 }
 
 function allocAligned64(bytes: i32): usize {
   let raw: usize = stdAlloc(bytes + 64);
-  if (raw == 0) return 0 as usize;
-  return (((raw as i64) + (63 as i64)) & (-64 as i64)) as usize;
+  if (raw == 0) return 0usize;
+  return (((raw as i64) + (63i64)) & (-64i64)) as usize;
 }
 
 function virtioBlkDoSector(ctx: VirtioBlkBridgeCtx, isWrite: i32, sector: i64, bufPtr: usize): i32 {
-  ctx.nextTag = ctx.nextTag + (1 as i64);
+  ctx.nextTag = ctx.nextTag + (1i64);
   let tag: i64 = ctx.nextTag;
   let rc: i32 = virtioMmioSubmitBlk(ctx.devPtr, isWrite, sector, bufPtr, SECTOR_BYTES, tag);
   if (rc != KERR_OK) return rc;
 
-  let expectedOp: i32 = isWrite != 0 ? IORING_OP_BLK_WRITE : IORING_OP_BLK_READ;
-  let cqe: IoCqe = changetype<IoCqe>(ctx.cqePtr);
+  let expectedOp: i32 = IORING_OP_BLK_WRITE if isWrite != 0 else IORING_OP_BLK_READ;
+  let cqe: IoCqe = (ctx.cqePtr as IoCqe);
   let spin: i32 = 0;
   while (spin < 5000000) {
     ioBarrier();
@@ -164,10 +164,10 @@ function virtioBlkDoSector(ctx: VirtioBlkBridgeCtx, isWrite: i32, sector: i64, b
 // Executes 8 x 512-byte VirtIO-Blk sector I/O operations per 4KB SimpleFS block.
 function virtioSfsBlkOp(reqPtr: usize): i32 {
   if (reqPtr == 0) return KERR_INVAL;
-  let req: SfsBlkReq = changetype<SfsBlkReq>(reqPtr);
+  let req: SfsBlkReq = (reqPtr as SfsBlkReq);
   if (req.devCtx == 0 || req.bufPtr == 0 || req.count <= 0) return KERR_INVAL;
 
-  let ctx: VirtioBlkBridgeCtx = changetype<VirtioBlkBridgeCtx>(req.devCtx);
+  let ctx: VirtioBlkBridgeCtx = (req.devCtx as VirtioBlkBridgeCtx);
   if (req.lba + (req.count as u32) > ctx.totalBlocks) return KERR_INVAL;
 
   let isWrite: i32 = -1;
@@ -214,7 +214,7 @@ function submitAndPollDhcp(
   let rcTx: i32 = virtioNetMmioSubmitTx(ctx.netDevPtr, txFrame, txLen, txTag);
   if (rcTx != KERR_OK) return -1;
 
-  let netCqe: IoCqe = changetype<IoCqe>(ctx.cqePtr);
+  let netCqe: IoCqe = (ctx.cqePtr as IoCqe);
   let txDone: i32 = 0;
   let rxDone: i32 = 0;
   let spin: i32 = 0;
@@ -232,12 +232,10 @@ function submitAndPollDhcp(
           let rxLen: i32 = netCqe.res as i32;
           let uLen: i32 = netParseUdpPayload(rxFrame, rxLen, ctx.outPortPtr, ctx.udpPayload);
           if (uLen > 0 && load<i32>(ctx.outPortPtr) == DHCP_CLIENT_PORT) {
-            let ihlBytes: i32 = ((load<u8>(rxFrame + (14 as usize)) as i32) & 0x0F) * 4;
+            let ihlBytes: i32 = ((load<u8>(rxFrame + (14usize)) as i32) & 0x0F) * 4;
             let srcPort: i32 = getBe16(rxFrame, 14 + ihlBytes);
             if (srcPort == DHCP_SERVER_PORT) {
-              let rcParse: i32 = expectAck != 0
-                ? dhcpParseAck(ctx.udpPayload, uLen, ctx.xid, leaseOutPtr)
-                : dhcpParseOffer(ctx.udpPayload, uLen, ctx.xid, leaseOutPtr);
+              let rcParse: i32 = dhcpParseAck(ctx.udpPayload, uLen, ctx.xid, leaseOutPtr) if expectAck != 0 else dhcpParseOffer(ctx.udpPayload, uLen, ctx.xid, leaseOutPtr);
               if (rcParse == KERR_OK) {
                 rxDone = 1;
               }
@@ -254,12 +252,12 @@ function submitAndPollDhcp(
   return KERR_OK;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(16);
 
   // 1. Scan QEMU -M virt VirtIO-MMIO v2 bus (0x0a000000..0x0a003e00, stride 0x200)
-  let blkMmioBase: usize = 0 as usize;
-  let netMmioBase: usize = 0 as usize;
+  let blkMmioBase: usize = 0usize;
+  let netMmioBase: usize = 0usize;
 
   let slotIdx: i32 = 0;
   while (slotIdx < VIRTIO_MMIO_SLOTS) {
@@ -270,9 +268,9 @@ export fn main(): i32 {
       let ver: i32 = volatileLoad<i32>(base + VIRTIO_MMIO_VERSION);
       if (ver == VIRTIO_MMIO_VERSION_V2) {
         let devId: i32 = volatileLoad<i32>(base + VIRTIO_MMIO_DEVICE_ID);
-        if (devId == VIRTIO_DEV_BLK && blkMmioBase == (0 as usize)) {
+        if (devId == VIRTIO_DEV_BLK && blkMmioBase == (0usize)) {
           blkMmioBase = base;
-        } else if (devId == VIRTIO_DEV_NET && netMmioBase == (0 as usize)) {
+        } else if (devId == VIRTIO_DEV_NET && netMmioBase == (0usize)) {
           netMmioBase = base;
         }
       }
@@ -280,8 +278,8 @@ export fn main(): i32 {
     slotIdx += 1;
   }
 
-  if (blkMmioBase == (0 as usize)) return failCode(1, 0);
-  if (netMmioBase == (0 as usize)) return failCode(2, 0);
+  if (blkMmioBase == (0usize)) return failCode(1, 0);
+  if (netMmioBase == (0usize)) return failCode(2, 0);
   uartWriteLine("VIRTIO-PROBE OK" as usize, 15);
 
   // 2. Initialize VirtIO-Blk + IoRing + SimpleFS over live QEMU raw disk image
@@ -289,23 +287,23 @@ export fn main(): i32 {
   memZero(blkDevPtr, sizeof(VirtioMmioDev));
   let blkRingBytes: i32 = virtioMmioRingBytes(VIRTIO_QSIZE);
   let blkRingMem: usize = allocAligned64(blkRingBytes);
-  let rcBlkInit: i32 = virtioMmioInit(blkDevPtr, blkMmioBase, blkRingMem, VIRTIO_QSIZE, 0 as usize, 0);
+  let rcBlkInit: i32 = virtioMmioInit(blkDevPtr, blkMmioBase, blkRingMem, VIRTIO_QSIZE, 0usize, 0);
   if (rcBlkInit != KERR_OK) {
     return failCode(3, rcBlkInit);
   }
 
   let ioRingMem: usize = allocAligned64(ioRingRequiredBytes(8, 16, 2));
   let ioRingPtr: usize = ioRingInitAt(ioRingMem, 8, 16, 2);
-  if (ioRingPtr == (0 as usize)) return failCode(4, 0);
+  if (ioRingPtr == (0usize)) return failCode(4, 0);
   let cqePtr: usize = allocAligned64(sizeof(IoCqe));
 
   let blkCtxPtr: usize = allocAligned64(sizeof(VirtioBlkBridgeCtx));
-  let blkCtx: VirtioBlkBridgeCtx = changetype<VirtioBlkBridgeCtx>(blkCtxPtr);
+  let blkCtx: VirtioBlkBridgeCtx = (blkCtxPtr as VirtioBlkBridgeCtx);
   blkCtx.devPtr = blkDevPtr;
   blkCtx.ioRingPtr = ioRingPtr;
   blkCtx.cqePtr = cqePtr;
   blkCtx.totalBlocks = DISK_TOTAL_BLOCKS;
-  blkCtx.nextTag = 100 as i64;
+  blkCtx.nextTag = 100i64;
 
   let blkOpFn: usize = fnAddr(virtioSfsBlkOp);
   let fmtScratch: usize = allocAligned64(sfsFormatScratchBytes() as i32);
@@ -331,7 +329,7 @@ export fn main(): i32 {
   for (let i: i32 = 0; i < payloadLen; i++) {
     store<u8>(writeBuf + (i as usize), (((i * 29) + 0x5A) & 0xFF) as u8);
   }
-  let rcWr: i32 = sfsWrite(fsMem1, ino1, 0 as u32, writeBuf, payloadLen);
+  let rcWr: i32 = sfsWrite(fsMem1, ino1, 0u32, writeBuf, payloadLen);
   if (rcWr != payloadLen) {
     return failCode(8, rcWr);
   }
@@ -351,7 +349,7 @@ export fn main(): i32 {
 
   let readBuf: usize = allocAligned64(payloadLen);
   memZero(readBuf, payloadLen);
-  let rcRd: i32 = sfsRead(fsMem2, ino2, 0 as u32, readBuf, payloadLen);
+  let rcRd: i32 = sfsRead(fsMem2, ino2, 0u32, readBuf, payloadLen);
   if (rcRd != payloadLen) {
     return failCode(12, rcRd);
   }
@@ -368,7 +366,7 @@ export fn main(): i32 {
   let netQueueBytes: i32 = virtioNetMmioQueueBytes(VIRTIO_QSIZE);
   let rxRingMem: usize = allocAligned64(netQueueBytes);
   let txRingMem: usize = allocAligned64(netQueueBytes);
-  let rcNetInit: i32 = virtioNetMmioInit(netDevPtr, netMmioBase, rxRingMem, txRingMem, VIRTIO_QSIZE, 0 as usize, 0 as i64);
+  let rcNetInit: i32 = virtioNetMmioInit(netDevPtr, netMmioBase, rxRingMem, txRingMem, VIRTIO_QSIZE, 0usize, 0i64);
   if (rcNetInit != KERR_OK) {
     return failCode(14, rcNetInit);
   }
@@ -379,7 +377,7 @@ export fn main(): i32 {
   }
   let macNonZero: i32 = 0;
   for (let i: i32 = 0; i < 6; i++) {
-    if (load<u8>(macBuf + (i as usize)) != (0 as u8)) macNonZero = 1;
+    if (load<u8>(macBuf + (i as usize)) != (0u8)) macNonZero = 1;
   }
   if (macNonZero == 0) return failCode(16, 0);
 
@@ -419,7 +417,7 @@ export fn main(): i32 {
   if (txLen < 290) return failCode(19, txLen);
 
   let dhcpExPtr: usize = allocAligned64(sizeof(DhcpExchangeCtx));
-  let dhcpEx: DhcpExchangeCtx = changetype<DhcpExchangeCtx>(dhcpExPtr);
+  let dhcpEx: DhcpExchangeCtx = (dhcpExPtr as DhcpExchangeCtx);
   dhcpEx.netDevPtr = netDevPtr;
   dhcpEx.ioRingPtr = ioRingPtr;
   dhcpEx.cqePtr = cqePtr;
@@ -438,8 +436,8 @@ export fn main(): i32 {
   if (rcOffer == -2) return failCode(21, 0);
   if (rcOffer != KERR_OK) return failCode(22, dhcpEx.rxSeen);
 
-  let offerLease: DhcpLease = changetype<DhcpLease>(offerLeasePtr);
-  if (offerLease.offeredIp == (0 as u32) || offerLease.serverIp == (0 as u32)) {
+  let offerLease: DhcpLease = (offerLeasePtr as DhcpLease);
+  if (offerLease.offeredIp == (0u32) || offerLease.serverIp == (0u32)) {
     return failCode(23, offerLease.offeredIp as i32);
   }
 
@@ -467,7 +465,7 @@ export fn main(): i32 {
   if (rcAck == -2) return failCode(27, 0);
   if (rcAck != KERR_OK) return failCode(28, dhcpEx.rxSeen);
 
-  let ackLease: DhcpLease = changetype<DhcpLease>(ackLeasePtr);
+  let ackLease: DhcpLease = (ackLeasePtr as DhcpLease);
   if (ackLease.offeredIp != offerLease.offeredIp) {
     return failCode(29, ackLease.offeredIp as i32);
   }

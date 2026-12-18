@@ -25,9 +25,9 @@ export const CST_ERROR: i32 = -99;
 export const CST_ANON_LIST: i32 = -98;
 
 export function cstNewArena(srcPtr: usize, srcLen: i32, initCap: i32): usize {
-  let cap: i32 = initCap > 16 ? initCap : 64;
+  let cap: i32 = initCap if initCap > 16 else 64;
   let aPtr: usize = alloc(24);
-  let a: CstArena = changetype<CstArena>(aPtr);
+  let a: CstArena = aPtr as CstArena;
   a.nodesPtr = alloc(cap * CST_NODE_SIZE);
   a.nodeCount = 0;
   a.nodeCap = cap;
@@ -38,13 +38,13 @@ export function cstNewArena(srcPtr: usize, srcLen: i32, initCap: i32): usize {
 
 @unsafe
 export function cstNodePtr(arenaPtr: usize, id: i32): usize {
-  let a: CstArena = changetype<CstArena>(arenaPtr);
+  let a: CstArena = arenaPtr as CstArena;
   return a.nodesPtr + ((id * CST_NODE_SIZE) as usize);
 }
 
 @unsafe
 export function cstNewNode(arenaPtr: usize, kind: i32, start: i32, end: i32): i32 {
-  let a: CstArena = changetype<CstArena>(arenaPtr);
+  let a: CstArena = arenaPtr as CstArena;
   if (a.nodeCount >= a.nodeCap) {
     let newCap: i32 = a.nodeCap * 2;
     let newBuf: usize = alloc(newCap * CST_NODE_SIZE);
@@ -59,7 +59,7 @@ export function cstNewNode(arenaPtr: usize, kind: i32, start: i32, end: i32): i3
   }
   let id: i32 = a.nodeCount;
   a.nodeCount += 1;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, id));
+  let n: CstNode = cstNodePtr(arenaPtr, id) as CstNode;
   n.kind = kind;
   n.start = start;
   n.end = end;
@@ -73,15 +73,15 @@ export function cstNewNode(arenaPtr: usize, kind: i32, start: i32, end: i32): i3
 @unsafe
 export function cstSetField(arenaPtr: usize, id: i32, fieldId: i32): void {
   if (id < 0) return;
-  changetype<CstNode>(cstNodePtr(arenaPtr, id)).fieldId = fieldId;
+  (cstNodePtr(arenaPtr, id) as CstNode).fieldId = fieldId;
 }
 
 @unsafe
 export function cstChildByField(arenaPtr: usize, parentId: i32, fieldId: i32): i32 {
   if (parentId < 0) return -1;
-  let c: i32 = changetype<CstNode>(cstNodePtr(arenaPtr, parentId)).firstChild;
+  let c: i32 = (cstNodePtr(arenaPtr, parentId) as CstNode).firstChild;
   while (c >= 0) {
-    let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, c));
+    let cn: CstNode = cstNodePtr(arenaPtr, c) as CstNode;
     if (cn.fieldId == fieldId) return c;
     c = cn.nextSibling;
   }
@@ -91,10 +91,10 @@ export function cstChildByField(arenaPtr: usize, parentId: i32, fieldId: i32): i
 @unsafe
 export function cstDetachCopy(arenaPtr: usize, childId: i32): i32 {
   if (childId < 0) return -1;
-  let orig: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, childId));
+  let orig: CstNode = cstNodePtr(arenaPtr, childId) as CstNode;
   let copyId: i32 = cstNewNode(arenaPtr, orig.kind, orig.start, orig.end);
-  let origAgain: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, childId));
-  let c: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, copyId));
+  let origAgain: CstNode = cstNodePtr(arenaPtr, childId) as CstNode;
+  let c: CstNode = cstNodePtr(arenaPtr, copyId) as CstNode;
   c.firstChild = origAgain.firstChild;
   c.lastChild = origAgain.lastChild;
   c.fieldId = origAgain.fieldId;
@@ -105,13 +105,13 @@ export function cstDetachCopy(arenaPtr: usize, childId: i32): i32 {
 @unsafe
 export function cstAddChild(arenaPtr: usize, parentId: i32, childId: i32): void {
   if (parentId < 0 || childId < 0) return;
-  let p: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, parentId));
-  let c: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, childId));
+  let p: CstNode = cstNodePtr(arenaPtr, parentId) as CstNode;
+  let c: CstNode = cstNodePtr(arenaPtr, childId) as CstNode;
   if (p.firstChild < 0) {
     p.firstChild = childId;
     p.lastChild = childId;
   } else {
-    let last: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, p.lastChild));
+    let last: CstNode = cstNodePtr(arenaPtr, p.lastChild) as CstNode;
     last.nextSibling = childId;
     p.lastChild = childId;
   }
@@ -128,32 +128,32 @@ export function cstSpliceOrAdd(
   overrideFieldId: i32
 ): void {
   if (parentId < 0 || childId < 0) return;
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, childId));
+  let cn: CstNode = cstNodePtr(arenaPtr, childId) as CstNode;
   if (cn.kind == CST_ANON_LIST) {
-    let effField: i32 = overrideFieldId >= 0 ? overrideFieldId : cn.fieldId;
+    let effField: i32 = overrideFieldId if overrideFieldId >= 0 else cn.fieldId;
     let first: i32 = cn.firstChild;
     let last: i32 = cn.lastChild;
     if (first < 0) return;
     if (!copyChildren && effField < 0) {
-      let p: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, parentId));
+      let p: CstNode = cstNodePtr(arenaPtr, parentId) as CstNode;
       if (p.firstChild < 0) {
         p.firstChild = first;
         p.lastChild = last;
       } else {
-        changetype<CstNode>(cstNodePtr(arenaPtr, p.lastChild)).nextSibling = first;
+        (cstNodePtr(arenaPtr, p.lastChild) as CstNode).nextSibling = first;
         p.lastChild = last;
       }
-      changetype<CstNode>(cstNodePtr(arenaPtr, last)).nextSibling = -1;
+      (cstNodePtr(arenaPtr, last) as CstNode).nextSibling = -1;
       if (cn.start >= 0 && (p.start < 0 || cn.start < p.start)) p.start = cn.start;
       if (cn.end > p.end) p.end = cn.end;
       return;
     }
     let sub: i32 = first;
     while (sub >= 0) {
-      let nextSub: i32 = changetype<CstNode>(cstNodePtr(arenaPtr, sub)).nextSibling;
-      let ins: i32 = copyChildren ? cstDetachCopy(arenaPtr, sub) : sub;
-      if (!copyChildren) changetype<CstNode>(cstNodePtr(arenaPtr, ins)).nextSibling = -1;
-      if (effField >= 0 && changetype<CstNode>(cstNodePtr(arenaPtr, ins)).fieldId < 0) {
+      let nextSub: i32 = (cstNodePtr(arenaPtr, sub) as CstNode).nextSibling;
+      let ins: i32 = cstDetachCopy(arenaPtr, sub) if copyChildren else sub;
+      if (!copyChildren) (cstNodePtr(arenaPtr, ins) as CstNode).nextSibling = -1;
+      if (effField >= 0 && (cstNodePtr(arenaPtr, ins) as CstNode).fieldId < 0) {
         cstSetField(arenaPtr, ins, effField);
       }
       cstAddChild(arenaPtr, parentId, ins);
@@ -162,9 +162,9 @@ export function cstSpliceOrAdd(
     }
     return;
   }
-  let ins: i32 = copyChildren ? cstDetachCopy(arenaPtr, childId) : childId;
-  if (!copyChildren) changetype<CstNode>(cstNodePtr(arenaPtr, ins)).nextSibling = -1;
-  if (overrideFieldId >= 0 && changetype<CstNode>(cstNodePtr(arenaPtr, ins)).fieldId < 0) {
+  let ins: i32 = cstDetachCopy(arenaPtr, childId) if copyChildren else childId;
+  if (!copyChildren) (cstNodePtr(arenaPtr, ins) as CstNode).nextSibling = -1;
+  if (overrideFieldId >= 0 && (cstNodePtr(arenaPtr, ins) as CstNode).fieldId < 0) {
     cstSetField(arenaPtr, ins, overrideFieldId);
   }
   cstAddChild(arenaPtr, parentId, ins);
@@ -172,24 +172,24 @@ export function cstSpliceOrAdd(
 
 @unsafe
 export function cstKind(arenaPtr: usize, id: i32): i32 {
-  return changetype<CstNode>(cstNodePtr(arenaPtr, id)).kind;
+  return (cstNodePtr(arenaPtr, id) as CstNode).kind;
 }
 
 @unsafe
 export function cstChildCount(arenaPtr: usize, id: i32): i32 {
   let count: i32 = 0;
-  let c: i32 = changetype<CstNode>(cstNodePtr(arenaPtr, id)).firstChild;
+  let c: i32 = (cstNodePtr(arenaPtr, id) as CstNode).firstChild;
   while (c >= 0) {
     count += 1;
-    c = changetype<CstNode>(cstNodePtr(arenaPtr, c)).nextSibling;
+    c = (cstNodePtr(arenaPtr, c) as CstNode).nextSibling;
   }
   return count;
 }
 
 @unsafe
 export function cstTextEq(arenaPtr: usize, id: i32, litPtr: usize, litLen: i32): bool {
-  let a: CstArena = changetype<CstArena>(arenaPtr);
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, id));
+  let a: CstArena = arenaPtr as CstArena;
+  let n: CstNode = cstNodePtr(arenaPtr, id) as CstNode;
   let len: i32 = n.end - n.start;
   if (len != litLen) return false;
   let i: i32 = 0;

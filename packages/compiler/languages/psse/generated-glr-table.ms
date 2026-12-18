@@ -76,7 +76,7 @@ export const TOK_KW___FMT_DYR__: i32 = 139;
 export const TOK_KW___FMT_CON__: i32 = 140;
 export const TOK_KW___FMT_SEQ__: i32 = 141;
 
-export fn psseGlrIsNamedRule(kind: i32): bool {
+export function psseGlrIsNamedRule(kind: i32): bool {
   if (kind == 102) return true;
   if (kind == 104) return true;
   if (kind == 105) return true;
@@ -108,10 +108,10 @@ let lastArenaPtr: usize = 0;
 let cachedTblPtr: usize = 0;
 let cachedTermMapPtr: usize = 0;
 let cachedPrecTblPtr: usize = 0;
-export fn psseGlrAlloc(bytes: i32): usize { return alloc(bytes); }
-export fn psseGlrLastArena(): usize { return lastArenaPtr; }
-export fn psseGlrNumStates(): i32 { return 216; }
-export fn psseGlrNumProds(): i32 { return 176; }
+export function psseGlrAlloc(bytes: i32): usize { return alloc(bytes); }
+export function psseGlrLastArena(): usize { return lastArenaPtr; }
+export function psseGlrNumStates(): i32 { return 216; }
+export function psseGlrNumProds(): i32 { return 176; }
 
 function decodeHexNib(c: i32): i32 {
   if (c >= 48 && c <= 57) return c - 48;
@@ -137,19 +137,19 @@ function decodeSparseHex(hexPtr: usize, hexLen: i32, dstPtr: usize): void {
   }
 }
 
-export fn psseGlrCountErrors(nodeId: i32, depth: i32): i32 {
+export function psseGlrCountErrors(nodeId: i32, depth: i32): i32 {
   if (lastArenaPtr == 0 || depth > 1024 || nodeId < 0) return 0;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(lastArenaPtr, nodeId));
-  let cnt: i32 = n.kind == CST_ERROR ? 1 : 0;
+  let n: CstNode = ((cstNodePtr(lastArenaPtr, nodeId)) as CstNode);
+  let cnt: i32 = 1 if n.kind == CST_ERROR else 0;
   let ch: i32 = n.firstChild;
   while (ch >= 0) {
     cnt += psseGlrCountErrors(ch, depth + 1);
-    ch = changetype<CstNode>(cstNodePtr(lastArenaPtr, ch)).nextSibling;
+    ch = ((cstNodePtr(lastArenaPtr, ch)) as CstNode).nextSibling;
   }
   return cnt;
 }
 
-export fn psseParseWithAotGlr(srcPtr: usize, srcLen: i32): i32 {
+export function psseParseWithAotGlr(srcPtr: usize, srcLen: i32): i32 {
   arenaInit(32);
   let lexPtr: usize = dslNewLexer(srcPtr, srcLen);
   dslAddKeyword(lexPtr, "true" as usize, 4, 100);
@@ -198,7 +198,7 @@ export fn psseParseWithAotGlr(srcPtr: usize, srcLen: i32): i32 {
   dslSetDefaultComments(lexPtr, 1);
   if (cachedTblPtr == 0) {
     let tblPtr: usize = alloc(sizeof(GlrTable));
-    let tbl: GlrTable = changetype<GlrTable>(tblPtr);
+    let tbl: GlrTable = (tblPtr as GlrTable);
     tbl.numStates = 216;
     tbl.numTerms = 63;
     tbl.numNonTerms = 65;
@@ -260,7 +260,7 @@ export fn psseParseWithAotGlr(srcPtr: usize, srcLen: i32): i32 {
   return glrParse(cachedTblPtr, lexPtr, lastArenaPtr, cachedTermMapPtr, 63);
 }
 
-export fn psseParseWithAotGlrFormat(fmtPtr: usize, fmtLen: i32, srcPtr: usize, srcLen: i32): i32 {
+export function psseParseWithAotGlrFormat(fmtPtr: usize, fmtLen: i32, srcPtr: usize, srcLen: i32): i32 {
   arenaInit(32);
   if (fmtLen <= 0 || fmtLen > 64) return psseParseWithAotGlr(srcPtr, srcLen);
   let totalLen: i32 = 6 + fmtLen + 3 + srcLen;

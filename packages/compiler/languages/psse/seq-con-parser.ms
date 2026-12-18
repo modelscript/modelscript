@@ -17,7 +17,7 @@ export struct PsseContingencyCase {
   outToBus: ptr<i32>;
 }
 
-fn matchWord(src: usize, s: i32, e: i32, lit: ptr<u8>, litLen: i32): bool {
+function matchWord(src: usize, s: i32, e: i32, lit: ptr<u8>, litLen: i32): bool {
   if (e - s != litLen) return false;
   for (let i: i32 = 0; i < litLen; i += 1) {
     let a: u8 = load<u8>(src + ((s + i) as usize));
@@ -29,7 +29,7 @@ fn matchWord(src: usize, s: i32, e: i32, lit: ptr<u8>, litLen: i32): bool {
   return true;
 }
 
-fn parseIntSpan(src: usize, s: i32, e: i32): i32 {
+function parseIntSpan(src: usize, s: i32, e: i32): i32 {
   let v: i32 = 0;
   for (let i: i32 = s; i < e; i += 1) {
     let c: u8 = load<u8>(src + (i as usize));
@@ -38,7 +38,7 @@ fn parseIntSpan(src: usize, s: i32, e: i32): i32 {
   return v;
 }
 
-fn parseF64Span(src: usize, s: i32, e: i32): f64 {
+function parseF64Span(src: usize, s: i32, e: i32): f64 {
   let p: i32 = s;
   while (p < e && (load<u8>(src + (p as usize)) == 32 || load<u8>(src + (p as usize)) == 9)) p += 1;
   let neg: bool = false;
@@ -60,12 +60,12 @@ fn parseF64Span(src: usize, s: i32, e: i32): f64 {
       else break;
     }
   }
-  return neg ? -val : val;
+  return -val if neg else val;
 }
 
-fn collectLeafSpans(arenaPtr: usize, nid: i32, tokS: ptr<i32>, tokE: ptr<i32>, cntPtr: ptr<i32>, cap: i32): void {
+function collectLeafSpans(arenaPtr: usize, nid: i32, tokS: ptr<i32>, tokE: ptr<i32>, cntPtr: ptr<i32>, cap: i32): void {
   if (nid < 0 || cntPtr[0] >= cap) return;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nid));
+  let n: CstNode = ((cstNodePtr(arenaPtr, nid)) as CstNode);
   if (n.firstChild < 0) {
     let k: i32 = cntPtr[0];
     tokS[k] = n.start;
@@ -76,11 +76,11 @@ fn collectLeafSpans(arenaPtr: usize, nid: i32, tokS: ptr<i32>, tokE: ptr<i32>, c
   let ch: i32 = n.firstChild;
   while (ch >= 0 && cntPtr[0] < cap) {
     collectLeafSpans(arenaPtr, ch, tokS, tokE, cntPtr, cap);
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
   }
 }
 
-fn walkConCst(
+function walkConCst(
   arenaPtr: usize,
   cSrc: usize,
   nid: i32,
@@ -91,7 +91,7 @@ fn walkConCst(
   cntPtr: ptr<i32>
 ): void {
   if (nid < 0) return;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nid));
+  let n: CstNode = ((cstNodePtr(arenaPtr, nid)) as CstNode);
   if (n.kind == CST_R_CON_ACTION) {
     cntPtr[0] = 0;
     collectLeafSpans(arenaPtr, nid, tokS, tokE, cntPtr, 32);
@@ -118,11 +118,11 @@ fn walkConCst(
   let ch: i32 = n.firstChild;
   while (ch >= 0) {
     walkConCst(arenaPtr, cSrc, ch, res, maxOut, tokS, tokE, cntPtr);
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
   }
 }
 
-export fn psseParseCon(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<PsseContingencyCase> {
+export function psseParseCon(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<PsseContingencyCase> {
   let maxOut: i32 = 512;
   let res: ptr<PsseContingencyCase> = pool.allocBytes(sizeof(PsseContingencyCase) as i32) as ptr<PsseContingencyCase>;
   res.nOutages = 0;
@@ -132,7 +132,7 @@ export fn psseParseCon(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<PsseCo
   let rootId: i32 = psseParseWithAotGlrFormat("con" as ptr<u8> as usize, 3, src, len);
   let arenaPtr: usize = psseGlrLastArena();
   if (rootId < 0 || arenaPtr == 0) return res;
-  let arena: CstArena = changetype<CstArena>(arenaPtr);
+  let arena: CstArena = (arenaPtr as CstArena);
 
   let tokS: ptr<i32> = pool.allocI32(32);
   let tokE: ptr<i32> = pool.allocI32(32);
@@ -149,9 +149,9 @@ export struct PsseSeqCase {
   brX0: ptr<f64>;
 }
 
-fn collectDataVals(arenaPtr: usize, nid: i32, tokS: ptr<i32>, tokE: ptr<i32>, cntPtr: ptr<i32>, cap: i32): void {
+function collectDataVals(arenaPtr: usize, nid: i32, tokS: ptr<i32>, tokE: ptr<i32>, cntPtr: ptr<i32>, cap: i32): void {
   if (nid < 0 || cntPtr[0] >= cap) return;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nid));
+  let n: CstNode = ((cstNodePtr(arenaPtr, nid)) as CstNode);
   if (n.kind == CST_R_RECORD_VAL) {
     let k: i32 = cntPtr[0];
     tokS[k] = n.start;
@@ -162,11 +162,11 @@ fn collectDataVals(arenaPtr: usize, nid: i32, tokS: ptr<i32>, tokE: ptr<i32>, cn
   let ch: i32 = n.firstChild;
   while (ch >= 0 && cntPtr[0] < cap) {
     collectDataVals(arenaPtr, ch, tokS, tokE, cntPtr, cap);
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
   }
 }
 
-fn walkSeqCst(
+function walkSeqCst(
   arenaPtr: usize,
   cSrc: usize,
   nid: i32,
@@ -177,7 +177,7 @@ fn walkSeqCst(
   cntPtr: ptr<i32>
 ): void {
   if (nid < 0 || seq.nBranches >= maxBr) return;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nid));
+  let n: CstNode = ((cstNodePtr(arenaPtr, nid)) as CstNode);
   if (n.kind == CST_R_DATA_ROW) {
     cntPtr[0] = 0;
     collectDataVals(arenaPtr, nid, tokS, tokE, cntPtr, 32);
@@ -189,8 +189,8 @@ fn walkSeqCst(
         let idx: i32 = seq.nBranches;
         seq.brFrom[idx] = fBus;
         seq.brTo[idx] = tBus;
-        seq.brR0[idx] = nt >= 5 ? parseF64Span(cSrc, tokS[3], tokE[3]) : 0.03;
-        seq.brX0[idx] = nt >= 5 ? parseF64Span(cSrc, tokS[4], tokE[4]) : 0.30;
+        seq.brR0[idx] = parseF64Span(cSrc, tokS[3], tokE[3]) if nt >= 5 else 0.03;
+        seq.brX0[idx] = parseF64Span(cSrc, tokS[4], tokE[4]) if nt >= 5 else 0.30;
         seq.nBranches = idx + 1;
       }
     }
@@ -199,11 +199,11 @@ fn walkSeqCst(
   let ch: i32 = n.firstChild;
   while (ch >= 0 && seq.nBranches < maxBr) {
     walkSeqCst(arenaPtr, cSrc, ch, seq, maxBr, tokS, tokE, cntPtr);
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
   }
 }
 
-export fn psseParseSeq(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<PsseSeqCase> {
+export function psseParseSeq(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<PsseSeqCase> {
   let maxBr: i32 = 1024;
   let seq: ptr<PsseSeqCase> = pool.allocBytes(sizeof(PsseSeqCase) as i32) as ptr<PsseSeqCase>;
   seq.nBranches = 0;
@@ -219,7 +219,7 @@ export fn psseParseSeq(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<PsseSe
   let rootId: i32 = psseParseWithAotGlrFormat("seq" as ptr<u8> as usize, 3, src + (bodyOff as usize), len - bodyOff);
   let arenaPtr: usize = psseGlrLastArena();
   if (rootId < 0 || arenaPtr == 0) return seq;
-  let arena: CstArena = changetype<CstArena>(arenaPtr);
+  let arena: CstArena = (arenaPtr as CstArena);
 
   let tokS: ptr<i32> = pool.allocI32(32);
   let tokE: ptr<i32> = pool.allocI32(32);

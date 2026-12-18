@@ -267,7 +267,7 @@ function moEvalExprDepth(dae: DaeBuilder, exprId: ExprId, okOut: ptr<i32>, depth
 
   if (e.kind == DB_EXPR_REAL || e.kind == DB_EXPR_INT || e.kind == DB_EXPR_BOOL) {
     if ((okOut as usize) != 0) okOut[0] = 1;
-    return e.kind == DB_EXPR_INT ? (e.data1 as f64) : e.realVal;
+    return (e.data1 as f64) if e.kind == DB_EXPR_INT else e.realVal;
   }
   if (e.kind == DB_EXPR_VAR) {
     let v: DaeVarRec = dbVarPtr(dae as usize, e.data1) as DaeVarRec;
@@ -287,7 +287,7 @@ function moEvalExprDepth(dae: DaeBuilder, exprId: ExprId, okOut: ptr<i32>, depth
     // dbExprIf stores: data1 = condId, left = thenId, right = elseId
     let cond: f64 = moEvalExprDepth(dae, e.data1, okOut, depth + 1);
     if ((okOut as usize) != 0 && okOut[0] == 0) return 0.0;
-    return cond != 0.0 ? moEvalExprDepth(dae, e.left, okOut, depth + 1) : moEvalExprDepth(dae, e.right, okOut, depth + 1);
+    return moEvalExprDepth(dae, e.left, okOut, depth + 1) if cond != 0.0 else moEvalExprDepth(dae, e.right, okOut, depth + 1);
   }
   if (e.kind == DB_EXPR_BIN) {
     let lv: f64 = moEvalExprDepth(dae, e.left, okOut, depth + 1);
@@ -305,21 +305,21 @@ function moEvalExprDepth(dae: DaeBuilder, exprId: ExprId, okOut: ptr<i32>, depth
       return lv / rv;
     }
     if (e.op == DB_OP_POW) return powF64(lv, rv);
-    if (e.op == DB_OP_EQ) return lv == rv ? 1.0 : 0.0;
-    if (e.op == DB_OP_NE) return lv != rv ? 1.0 : 0.0;
-    if (e.op == DB_OP_LT) return lv < rv ? 1.0 : 0.0;
-    if (e.op == DB_OP_LE) return lv <= rv ? 1.0 : 0.0;
-    if (e.op == DB_OP_GT) return lv > rv ? 1.0 : 0.0;
-    if (e.op == DB_OP_GE) return lv >= rv ? 1.0 : 0.0;
+    if (e.op == DB_OP_EQ) return 1.0 if lv == rv else 0.0;
+    if (e.op == DB_OP_NE) return 1.0 if lv != rv else 0.0;
+    if (e.op == DB_OP_LT) return 1.0 if lv < rv else 0.0;
+    if (e.op == DB_OP_LE) return 1.0 if lv <= rv else 0.0;
+    if (e.op == DB_OP_GT) return 1.0 if lv > rv else 0.0;
+    if (e.op == DB_OP_GE) return 1.0 if lv >= rv else 0.0;
   }
   return dbEvalExpr(dae as usize, exprId, okOut);
 }
 
-export fn moEvalExpr(dae: DaeBuilder, exprId: ExprId, okOut: ptr<i32>): f64 {
+export function moEvalExpr(dae: DaeBuilder, exprId: ExprId, okOut: ptr<i32>): f64 {
   return moEvalExprDepth(dae, exprId, okOut, 0);
 }
 
-export fn moParseNumber(p: usize, len: i32, outIsFloat: ptr<i32>): f64 {
+export function moParseNumber(p: usize, len: i32, outIsFloat: ptr<i32>): f64 {
   let i: i32 = 0;
   let intPart: f64 = 0.0;
   let fracPart: f64 = 0.0;
@@ -379,7 +379,7 @@ function tokToDbOp(opK: TokKind): i32 {
   return DB_OP_ADD;
 }
 
-export fn moLookupClassWithRedecl(
+export function moLookupClassWithRedecl(
   st: MoFlattenerState,
   scopeClassId: ClassId,
   env: ModEnv,
@@ -394,7 +394,7 @@ export fn moLookupClassWithRedecl(
     }
     let dot: i32 = -1;
     for (let i: i32 = 0; i < typeLen; i += 1) {
-      if (load<u8>(typePtr + (i as usize)) == (46 as u8)) { dot = i; break; }
+      if (load<u8>(typePtr + (i as usize)) == (46u8)) { dot = i; break; }
     }
     if (dot > 0 && dot + 1 < typeLen) {
       let pfxId: NameId = moIntern(st, typePtr, dot);
@@ -409,7 +409,7 @@ export fn moLookupClassWithRedecl(
   return moLookupClass(st.tbl, scopeClassId, typePtr, typeLen);
 }
 
-fn collectBraceArray(
+function collectBraceArray(
   st: MoFlattenerState,
   pathId: PathId,
   env: ModEnv,
@@ -451,10 +451,10 @@ fn collectBraceArray(
     ch = cstNextSibling(arena, ch);
   }
   if ((outRowsBox as usize) != 0) outRowsBox[0] = rows;
-  if ((outColsBox as usize) != 0) outColsBox[0] = cols > 0 ? cols : 1;
+  if ((outColsBox as usize) != 0) outColsBox[0] = cols if cols > 0 else 1;
 }
 
-export fn moProbeScalarizedShapeVars(
+export function moProbeScalarizedShapeVars(
   st: MoFlattenerState,
   pathId: PathId,
   bp: usize,
@@ -506,7 +506,7 @@ export fn moProbeScalarizedShapeVars(
     r += 1;
   }
   if ((outRowsBox as usize) != 0) outRowsBox[0] = r - 1;
-  if ((outColsBox as usize) != 0) outColsBox[0] = cols > 0 ? cols : 1;
+  if ((outColsBox as usize) != 0) outColsBox[0] = cols if cols > 0 else 1;
   return cnt;
 }
 
@@ -535,10 +535,10 @@ function combineArrayBinOp(
   let daePtr: usize = st.dae as usize;
   let op: i32 = tokToDbOp(opK);
   if (op == DB_OP_MUL && lCnt > 0 && rCnt > 0 && opK != GLR_OP_DOT_STAR) {
-    let rowsA: i32 = lRows > 0 ? lRows : lCnt;
-    let colsA: i32 = lCols > 0 ? lCols : 1;
-    let rowsB: i32 = rRows > 0 ? rRows : rCnt;
-    let colsB: i32 = rCols > 0 ? rCols : 1;
+    let rowsA: i32 = lRows if lRows > 0 else lCnt;
+    let colsA: i32 = lCols if lCols > 0 else 1;
+    let rowsB: i32 = rRows if rRows > 0 else rCnt;
+    let colsB: i32 = rCols if rCols > 0 else 1;
     if (colsA == 1 && colsB == 1 && rowsA == rowsB) {
       let acc: ExprId = dbExprBin(daePtr, DB_OP_MUL, lArr[0], rArr[0]);
       for (let i: i32 = 1; i < rowsA; i += 1) {
@@ -567,7 +567,7 @@ function combineArrayBinOp(
     }
   }
   if (lCnt > 0 && rCnt > 0) {
-    let n: i32 = lCnt < rCnt ? lCnt : rCnt;
+    let n: i32 = lCnt if lCnt < rCnt else rCnt;
     for (let i: i32 = 0; i < n; i += 1) outExprs[i] = dbExprBin(daePtr, op, lArr[i], rArr[i]);
     if ((outRowsBox as usize) != 0) outRowsBox[0] = lRows;
     if ((outColsBox as usize) != 0) outColsBox[0] = lCols;
@@ -588,7 +588,7 @@ function combineArrayBinOp(
 }
 
 // Unified array & matrix expression evaluator (literals, comprehensions, slices, array ctors, algebra).
-export fn moEvalArrayExpr(
+export function moEvalArrayExpr(
   st: MoFlattenerState,
   pathId: PathId,
   env: ModEnv,
@@ -635,8 +635,8 @@ export fn moEvalArrayExpr(
         }
         rc = cstNextSibling(arena, rc);
       }
-      if ((outRowsBox as usize) != 0) outRowsBox[0] = rowCnt == 1 ? cnt : rowCnt;
-      if ((outColsBox as usize) != 0) outColsBox[0] = rowCnt == 1 ? 1 : (cols > 0 ? cols : 1);
+      if ((outRowsBox as usize) != 0) outRowsBox[0] = cnt if rowCnt == 1 else rowCnt;
+      if ((outColsBox as usize) != 0) outColsBox[0] = 1 if rowCnt == 1 else (cols if cols > 0 else 1);
       return cnt;
     }
 
@@ -651,7 +651,7 @@ export fn moEvalArrayExpr(
       if (moHasChildTok(arena, aa, TOK_KW_FOR)) {
         let bodyExprCst: CstId = moFindChildRule(arena, aa, CST_R_EXPRESSION);
         let fis: CstId = moFindChildRule(arena, aa, CST_R_FOR_INDICES);
-        let idxN: CstId = fis >= 0 ? moFindChildRule(arena, fis, CST_R_FOR_INDEX) : CST_NONE;
+        let idxN: CstId = moFindChildRule(arena, fis, CST_R_FOR_INDEX) if fis >= 0 else CST_NONE;
         if (bodyExprCst < 0 || idxN < 0) return -1;
         let loopIdentN: CstId = cstField_name(arena as usize, idxN);
         if (loopIdentN < 0) loopIdentN = moFindChildTok(arena, idxN, LEX_IDENT);
@@ -827,7 +827,7 @@ export fn moEvalArrayExpr(
     }
     let aVals: ptr<CstId> = scratchAlloc(16 * 4) as ptr<CstId>;
     let aNames: ptr<CstId> = scratchAlloc(16 * 4) as ptr<CstId>;
-    let ac: i32 = ci.hasArgs() ? moCollectCallArgs(arena, ci.argCont, aVals, aNames, 16) : 0;
+    let ac: i32 = moCollectCallArgs(arena, ci.argCont, aVals, aNames, 16) if ci.hasArgs() else 0;
     if (ac > 0) {
       let arg0: CstId = aVals[0];
       if (stdSliceEq(cp, cl, "identity" as usize, 8)) {
@@ -836,7 +836,7 @@ export fn moEvalArrayExpr(
           let zE: ExprId = dbExprReal(daePtr, 0.0);
           let oE: ExprId = dbExprReal(daePtr, 1.0);
           for (let r: i32 = 0; r < n; r += 1) {
-            for (let c: i32 = 0; c < n; c += 1) outExprs[r * n + c] = r == c ? oE : zE;
+            for (let c: i32 = 0; c < n; c += 1) outExprs[r * n + c] = oE if r == c else zE;
           }
           if ((outRowsBox as usize) != 0) outRowsBox[0] = n;
           if ((outColsBox as usize) != 0) outColsBox[0] = n;
@@ -849,7 +849,7 @@ export fn moEvalArrayExpr(
         if (n > 0 && n * n <= maxElems) {
           let zE: ExprId = dbExprReal(daePtr, 0.0);
           for (let r: i32 = 0; r < n; r += 1) {
-            for (let c: i32 = 0; c < n; c += 1) outExprs[r * n + c] = r == c ? vArr[r] : zE;
+            for (let c: i32 = 0; c < n; c += 1) outExprs[r * n + c] = vArr[r] if r == c else zE;
           }
           if ((outRowsBox as usize) != 0) outRowsBox[0] = n;
           if ((outColsBox as usize) != 0) outColsBox[0] = n;
@@ -862,8 +862,8 @@ export fn moEvalArrayExpr(
         let aC: ptr<i32> = scratchAlloc(4) as ptr<i32>;
         let cnt: i32 = moEvalArrayExpr(st, pathId, env, arg0, aArr, maxElems, aR, aC);
         if (cnt > 0) {
-          let rA: i32 = aR[0] > 0 ? aR[0] : cnt;
-          let cA: i32 = aC[0] > 0 ? aC[0] : 1;
+          let rA: i32 = aR[0] if aR[0] > 0 else cnt;
+          let cA: i32 = aC[0] if aC[0] > 0 else 1;
           for (let r: i32 = 0; r < rA; r += 1) {
             for (let c: i32 = 0; c < cA; c += 1) outExprs[c * rA + r] = aArr[r * cA + c];
           }
@@ -953,7 +953,7 @@ export fn moEvalArrayExpr(
       let cE: ExprId = moLowerExpr(st, pathId, env, condN);
       let cv: f64 = moEvalExpr(st.dae, cE, st.evalOkBox);
       if (st.evalOkBox[0] != 0) {
-        return moEvalArrayExpr(st, pathId, env, cv != 0.0 ? thenN : elseN, outExprs, maxElems, outRowsBox, outColsBox);
+        return moEvalArrayExpr(st, pathId, env, thenN if cv != 0.0 else elseN, outExprs, maxElems, outRowsBox, outColsBox);
       }
       let tArr: ptr<ExprId> = scratchAlloc(maxElems * 4) as ptr<ExprId>;
       let eArr: ptr<ExprId> = scratchAlloc(maxElems * 4) as ptr<ExprId>;
@@ -1028,7 +1028,7 @@ function inferArrayNdim(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNI
       if (moResolveVarId(st, pathId, stdBufDataPtr(sb2 as usize), stdBufLen(sb2 as usize)) >= 0) return 2;
     }
   }
-  return colsVal > 1 ? 2 : 1;
+  return 2 if colsVal > 1 else 1;
 }
 
 function appendSubscriptsToRefBuf(
@@ -1061,7 +1061,7 @@ function appendSubscriptsToRefBuf(
   return true;
 }
 
-export fn moBuildRefBuf(
+export function moBuildRefBuf(
   st: MoFlattenerState,
   pathId: PathId,
   env: ModEnv,
@@ -1103,7 +1103,7 @@ export fn moBuildRefBuf(
     let memTok: CstId = moFindChildTok(arena, nodeId, LEX_IDENT);
     if (oel >= 0 && (subs >= 0 || memTok >= 0)) {
       let optE: CstId = moFindChildRule(arena, oel, CST_R_OPT_EXPR);
-      let innerE: CstId = optE >= 0 ? moFindChildRule(arena, optE, CST_R_EXPRESSION) : CST_NONE;
+      let innerE: CstId = moFindChildRule(arena, optE, CST_R_EXPRESSION) if optE >= 0 else CST_NONE;
       if (innerE < 0 || !moBuildRefBuf(st, pathId, env, innerE, outBuf)) return false;
       if (subs >= 0) return appendSubscriptsToRefBuf(st, pathId, env, subs, outBuf);
       if (memTok >= 0) {
@@ -1116,7 +1116,7 @@ export fn moBuildRefBuf(
   return false;
 }
 
-fn enumSliceAxis(
+function enumSliceAxis(
   st: MoFlattenerState,
   pathId: PathId,
   bp: usize,
@@ -1166,7 +1166,7 @@ fn enumSliceAxis(
   }
 }
 
-export fn moExpandSliceVars(
+export function moExpandSliceVars(
   st: MoFlattenerState,
   pathId: PathId,
   env: ModEnv,
@@ -1214,8 +1214,8 @@ export fn moExpandSliceVars(
   } else if (moIsRule(arena, subNodeId, CST_R_PRIMARY) && moIsTok(arena, cstFirstChild(arena, subNodeId), TOK_LPAREN)) {
     dimsN = moFindChildRule(arena, subNodeId, CST_R_ARRAY_SUBSCRIPTS);
     let oel: CstId = moFindChildRule(arena, subNodeId, CST_R_OUTPUT_EXPRESSION_LIST);
-    let optE: CstId = oel >= 0 ? moFindChildRule(arena, oel, CST_R_OPT_EXPR) : CST_NONE;
-    let innerE: CstId = optE >= 0 ? moFindChildRule(arena, optE, CST_R_EXPRESSION) : CST_NONE;
+    let optE: CstId = moFindChildRule(arena, oel, CST_R_OPT_EXPR) if oel >= 0 else CST_NONE;
+    let innerE: CstId = moFindChildRule(arena, optE, CST_R_EXPRESSION) if optE >= 0 else CST_NONE;
     if (dimsN < 0 || innerE < 0 || !moBuildRefBuf(st, pathId, env, innerE, baseBuf)) return 0;
   } else {
     return 0;
@@ -1248,9 +1248,9 @@ export fn moExpandSliceVars(
             }
             rScan = cstNextSibling(arena, rScan);
           }
-          let stopNode: CstId = r2 >= 0 ? r2 : r1;
+          let stopNode: CstId = r2 if r2 >= 0 else r1;
           let v0: i32 = moEvalExpr(st.dae, moLowerExpr(st, pathId, env, r0), st.evalOkBox) as i32;
-          let v1: i32 = stopNode >= 0 ? (moEvalExpr(st.dae, moLowerExpr(st, pathId, env, stopNode), st.evalOkBox) as i32) : v0;
+          let v1: i32 = (moEvalExpr(st.dae, moLowerExpr(st, pathId, env, stopNode), st.evalOkBox) as i32) if stopNode >= 0 else v0;
           loArr[ndim] = v0;
           hiArr[ndim] = v1;
         } else {
@@ -1274,7 +1274,7 @@ export fn moExpandSliceVars(
   return cntBox[0];
 }
 
-export fn moEvalArrayCtorElems(
+export function moEvalArrayCtorElems(
   st: MoFlattenerState,
   pathId: PathId,
   env: ModEnv,
@@ -1297,14 +1297,14 @@ export fn moEvalArrayCtorElems(
   let cl: i32 = cstTextLen(arena, ci.callee);
 
   if (stdSliceEq(cp, cl, "zeros" as usize, 5) || stdSliceEq(cp, cl, "ones" as usize, 4)) {
-    let valE: ExprId = dbExprReal(daePtr, stdSliceEq(cp, cl, "ones" as usize, 4) ? 1.0 : 0.0);
+    let valE: ExprId = dbExprReal(daePtr, 1.0 if stdSliceEq(cp, cl, "ones" as usize, 4) else 0.0);
     let total: i32 = 1;
     for (let i: i32 = 0; i < ac; i += 1) {
       let d: i32 = moEvalExpr(st.dae, moLowerExpr(st, pathId, env, aVals[i]), st.evalOkBox) as i32;
       if (st.evalOkBox[0] == 0 || d <= 0) return -1;
       total *= d;
     }
-    let cnt: i32 = total < maxElems ? total : maxElems;
+    let cnt: i32 = total if total < maxElems else maxElems;
     for (let i: i32 = 0; i < cnt; i += 1) outExprs[i] = valE;
     return cnt;
   }
@@ -1317,7 +1317,7 @@ export fn moEvalArrayCtorElems(
       if (st.evalOkBox[0] == 0 || d <= 0) return -1;
       total *= d;
     }
-    let cnt: i32 = total < maxElems ? total : maxElems;
+    let cnt: i32 = total if total < maxElems else maxElems;
     for (let i: i32 = 0; i < cnt; i += 1) outExprs[i] = valE;
     return cnt;
   }
@@ -1331,9 +1331,9 @@ export fn moEvalArrayCtorElems(
     let aConst: bool = st.evalOkBox[0] != 0;
     let bVal: f64 = moEvalExpr(st.dae, bE, st.evalOkBox);
     let bConst: bool = st.evalOkBox[0] != 0;
-    let cnt: i32 = n < maxElems ? n : maxElems;
+    let cnt: i32 = n if n < maxElems else maxElems;
     for (let i: i32 = 0; i < cnt; i += 1) {
-      let frac: f64 = n == 1 ? 0.0 : (i as f64) / ((n - 1) as f64);
+      let frac: f64 = 0.0 if n == 1 else (i as f64) / ((n - 1) as f64);
       if (aConst && bConst) {
         outExprs[i] = dbExprReal(daePtr, aVal + (bVal - aVal) * frac);
       } else {
@@ -1346,7 +1346,7 @@ export fn moEvalArrayCtorElems(
   return -1;
 }
 
-export fn moEnumLiteralCount(st: MoFlattenerState, env: ModEnv, rawRangeCstId: CstId): i32 {
+export function moEnumLiteralCount(st: MoFlattenerState, env: ModEnv, rawRangeCstId: CstId): i32 {
   let arena: CstArena = st.arena;
   let rangeCstId: CstId = moUnwrapExpr(arena, rawRangeCstId);
   if (rangeCstId < 0) return -1;
@@ -1372,7 +1372,7 @@ export fn moEnumLiteralCount(st: MoFlattenerState, env: ModEnv, rawRangeCstId: C
   return -1;
 }
 
-fn collectRecordLeafFieldsRec(
+function collectRecordLeafFieldsRec(
   st: MoFlattenerState,
   recClsId: ClassId,
   prefixBuf: StdBuf,
@@ -1423,7 +1423,7 @@ fn collectRecordLeafFieldsRec(
         if (cc >= 0) {
           let ftN: CstId = moCompClauseType(arena, cc);
           let cList: CstId = moFindChildRule(arena, cc, CST_R_COMPONENT_LIST);
-          let cd: CstId = cList >= 0 ? cstFirstChild(arena, cList) : CST_NONE;
+          let cd: CstId = cstFirstChild(arena, cList) if cList >= 0 else CST_NONE;
           while (cd >= 0 && cntBox[0] < maxFields) {
             if (moIsRule(arena, cd, CST_R_COMPONENT_DECLARATION) && ftN >= 0) {
               let fnN: CstId = moDeclNameNode(arena, cd);
@@ -1458,7 +1458,7 @@ fn collectRecordLeafFieldsRec(
   }
 }
 
-export fn moCollectRecordFields(
+export function moCollectRecordFields(
   st: MoFlattenerState,
   recClsId: ClassId,
   outNameIds: ptr<NameId>,
@@ -1486,14 +1486,14 @@ function findCompClassInScope(st: MoFlattenerState, scopeClsId: ClassId, env: Mo
   // Split first segment before '.' and strip '[...]'
   let dotPos: i32 = -1;
   for (let i: i32 = 0; i < nameLen; i += 1) {
-    if (load<u8>(namePtr + (i as usize)) == (46 as u8)) { dotPos = i; break; }
+    if (load<u8>(namePtr + (i as usize)) == (46u8)) { dotPos = i; break; }
   }
-  let segLen: i32 = dotPos >= 0 ? dotPos : nameLen;
+  let segLen: i32 = dotPos if dotPos >= 0 else nameLen;
   let brPos: i32 = -1;
   for (let i: i32 = 0; i < segLen; i += 1) {
-    if (load<u8>(namePtr + (i as usize)) == (91 as u8)) { brPos = i; break; }
+    if (load<u8>(namePtr + (i as usize)) == (91u8)) { brPos = i; break; }
   }
-  let cleanLen: i32 = brPos >= 0 ? brPos : segLen;
+  let cleanLen: i32 = brPos if brPos >= 0 else segLen;
 
   let sec: ClassSections = moCollectClassSections(arena, ce.cstNodeId, 16);
 
@@ -1505,7 +1505,7 @@ function findCompClassInScope(st: MoFlattenerState, scopeClsId: ClassId, env: Mo
         if (cc >= 0) {
           let tN: CstId = moCompClauseType(arena, cc);
           let cList: CstId = moFindChildRule(arena, cc, CST_R_COMPONENT_LIST);
-          let cd: CstId = cList >= 0 ? cstFirstChild(arena, cList) : CST_NONE;
+          let cd: CstId = cstFirstChild(arena, cList) if cList >= 0 else CST_NONE;
           while (cd >= 0) {
             if (moIsRule(arena, cd, CST_R_COMPONENT_DECLARATION) && tN >= 0) {
               let nN: CstId = moDeclNameNode(arena, cd);
@@ -1557,7 +1557,7 @@ function findCompClassInScope(st: MoFlattenerState, scopeClsId: ClassId, env: Mo
   return CLASS_NONE;
 }
 
-export fn moInferExprRecordClass(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNodeId: CstId): ClassId {
+export function moInferExprRecordClass(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNodeId: CstId): ClassId {
   let mark: usize = scratchMark();
   defer scratchReset(mark);
   let arena: CstArena = st.arena;
@@ -1631,7 +1631,7 @@ export fn moInferExprRecordClass(st: MoFlattenerState, pathId: PathId, env: ModE
   return CLASS_NONE;
 }
 
-fn opTokToQuotedStr(opK: TokKind, outLenBox: ptr<i32>): usize {
+function opTokToQuotedStr(opK: TokKind, outLenBox: ptr<i32>): usize {
   if (opK == TOK_PLUS) { outLenBox[0] = 3; return "'+'"; }
   if (opK == TOK_MINUS) { outLenBox[0] = 3; return "'-'"; }
   if (opK == TOK_STAR) { outLenBox[0] = 3; return "'*'"; }
@@ -1643,7 +1643,7 @@ fn opTokToQuotedStr(opK: TokKind, outLenBox: ptr<i32>): usize {
   return 0;
 }
 
-fn lookupOperatorEnclosingRec(st: MoFlattenerState, fnClsId: ClassId, tp: usize, tl: i32): ClassId {
+function lookupOperatorEnclosingRec(st: MoFlattenerState, fnClsId: ClassId, tp: usize, tl: i32): ClassId {
   let fce: MoClassEntry = moClassEntry(st.tbl, fnClsId);
   if ((fce as usize) == 0 || (fce.kindFlags & MO_CLS_OPERATOR_FLAG) == 0) return CLASS_NONE;
   let cur: ClassId = fce.parentClassId;
@@ -1661,7 +1661,7 @@ fn lookupOperatorEnclosingRec(st: MoFlattenerState, fnClsId: ClassId, tp: usize,
   return CLASS_NONE;
 }
 
-fn matchOperatorFnCandidate(st: MoFlattenerState, fnClsId: ClassId, arity: i32, arg0Rec: ClassId, arg1Rec: ClassId): i32 {
+function matchOperatorFnCandidate(st: MoFlattenerState, fnClsId: ClassId, arity: i32, arg0Rec: ClassId, arg1Rec: ClassId): i32 {
   let mark: usize = scratchMark();
   defer scratchReset(mark);
   let arena: CstArena = st.arena;
@@ -1680,12 +1680,12 @@ fn matchOperatorFnCandidate(st: MoFlattenerState, fnClsId: ClassId, arity: i32, 
         let cc: CstId = moFindChildRule(arena, elem, CST_R_COMPONENT_CLAUSE);
         if (cc >= 0 && (moCompClauseFlags(arena, cc, elem, sec.elProt[li]) & MO_PFX_INPUT) != 0) {
           let tN: CstId = moCompClauseType(arena, cc);
-          let pCls: ClassId = tN >= 0 ? moLookupClass(st.tbl, fnClsId, cstTextPtr(arena, tN), cstTextLen(arena, tN)) : CLASS_NONE;
+          let pCls: ClassId = moLookupClass(st.tbl, fnClsId, cstTextPtr(arena, tN), cstTextLen(arena, tN)) if tN >= 0 else CLASS_NONE;
           if (pCls < 0 && tN >= 0) pCls = lookupOperatorEnclosingRec(st, fnClsId, cstTextPtr(arena, tN), cstTextLen(arena, tN));
           if (pCls >= 0) pCls = moResolveClassAlias(st.tbl, pCls);
           let pIsRec: bool = pCls >= 0 && moIsRecordClass(st.tbl, pCls);
           let cl: CstId = moFindChildRule(arena, cc, CST_R_COMPONENT_LIST);
-          let cd: CstId = cl >= 0 ? cstFirstChild(arena, cl) : CST_NONE;
+          let cd: CstId = cstFirstChild(arena, cl) if cl >= 0 else CST_NONE;
           while (cd >= 0) {
             if (moIsRule(arena, cd, CST_R_COMPONENT_DECLARATION)) {
               let hasDef: bool = moModBindingExpr(arena, moDeclMod(arena, cd)) >= 0;
@@ -1711,7 +1711,7 @@ fn matchOperatorFnCandidate(st: MoFlattenerState, fnClsId: ClassId, arity: i32, 
   return score;
 }
 
-fn findOperatorFunction(st: MoFlattenerState, recClsId: ClassId, opK: TokKind, arity: i32, arg0Rec: ClassId, arg1Rec: ClassId): ClassId {
+function findOperatorFunction(st: MoFlattenerState, recClsId: ClassId, opK: TokKind, arity: i32, arg0Rec: ClassId, arg1Rec: ClassId): ClassId {
   let mark: usize = scratchMark();
   defer scratchReset(mark);
   let lenBox: ptr<i32> = scratchAlloc(4) as ptr<i32>;
@@ -1763,14 +1763,14 @@ fn findOperatorFunction(st: MoFlattenerState, recClsId: ClassId, opK: TokKind, a
   return bestFn;
 }
 
-fn appendInternedFieldName(dae: DaeBuilder, fieldNameId: NameId, outBuf: StdBuf): void {
+function appendInternedFieldName(dae: DaeBuilder, fieldNameId: NameId, outBuf: StdBuf): void {
   let daePtr: usize = dae as usize;
   let fp: usize = dbStrPtr(daePtr, fieldNameId);
   let fl: i32 = dbStrLen(daePtr, fieldNameId);
   stdBufSlice(outBuf as usize, fp, fl);
 }
 
-fn evalRecordCtorFields(
+function evalRecordCtorFields(
   st: MoFlattenerState,
   pathId: PathId,
   env: ModEnv,
@@ -1789,7 +1789,7 @@ fn evalRecordCtorFields(
   let ci: CallInfo = moCallExtract(arena, callCstId);
   let aVals: ptr<CstId> = scratchAlloc(64 * 4) as ptr<CstId>;
   let aNames: ptr<CstId> = scratchAlloc(64 * 4) as ptr<CstId>;
-  let argCnt: i32 = ci.hasArgs() ? moCollectCallArgs(arena, ci.argCont, aVals, aNames, 64) : 0;
+  let argCnt: i32 = moCollectCallArgs(arena, ci.argCont, aVals, aNames, 64) if ci.hasArgs() else 0;
   let posIdx: i32 = 0;
   let outCnt: i32 = 0;
 
@@ -1803,7 +1803,7 @@ fn evalRecordCtorFields(
         if (cc >= 0) {
           let ftN: CstId = moCompClauseType(arena, cc);
           let cl: CstId = moFindChildRule(arena, cc, CST_R_COMPONENT_LIST);
-          let cd: CstId = cl >= 0 ? cstFirstChild(arena, cl) : CST_NONE;
+          let cd: CstId = cstFirstChild(arena, cl) if cl >= 0 else CST_NONE;
           while (cd >= 0 && outCnt < maxFields) {
             if (moIsRule(arena, cd, CST_R_COMPONENT_DECLARATION)) {
               let fnN: CstId = moDeclNameNode(arena, cd);
@@ -1824,20 +1824,18 @@ fn evalRecordCtorFields(
                     posIdx += 1;
                   }
                 }
-                let fCls: ClassId = ftN >= 0 ? moLookupClass(st.tbl, rc, cstTextPtr(arena, ftN), cstTextLen(arena, ftN)) : CLASS_NONE;
+                let fCls: ClassId = moLookupClass(st.tbl, rc, cstTextPtr(arena, ftN), cstTextLen(arena, ftN)) if ftN >= 0 else CLASS_NONE;
                 if (fCls >= 0 && moIsRecordClass(st.tbl, fCls)) {
                   let subNIds: ptr<NameId> = scratchAlloc(64 * 4) as ptr<NameId>;
                   let subExprs: ptr<ExprId> = scratchAlloc(64 * 4) as ptr<ExprId>;
-                  let subCnt: i32 = valCst >= 0
-                    ? moEvalRecordExpr(st, pathId, env, valCst, fCls, subNIds, subExprs, 64)
-                    : moCollectRecordFields(st, fCls, subNIds, 0 as ptr<CstId>, 0 as ptr<ClassId>, 64);
+                  let subCnt: i32 = moEvalRecordExpr(st, pathId, env, valCst, fCls, subNIds, subExprs, 64) if valCst >= 0 else moCollectRecordFields(st, fCls, subNIds, 0 as ptr<CstId>, 0 as ptr<ClassId>, 64);
                   for (let j: i32 = 0; j < subCnt && outCnt < maxFields; j += 1) {
                     let qb: StdBuf = stdBufNew(fl + 32) as StdBuf;
                     stdBufSlice(qb as usize, fp, fl);
                     stdBufByte(qb as usize, 46);
                     appendInternedFieldName(st.dae, subNIds[j], qb);
                     outFieldNameIds[outCnt] = moIntern(st, stdBufDataPtr(qb as usize), stdBufLen(qb as usize));
-                    outFieldExprs[outCnt] = valCst >= 0 ? subExprs[j] : dbExprReal(daePtr, 0.0);
+                    outFieldExprs[outCnt] = subExprs[j] if valCst >= 0 else dbExprReal(daePtr, 0.0);
                     outCnt += 1;
                   }
                 } else {
@@ -1846,7 +1844,7 @@ fn evalRecordCtorFields(
                     outFieldExprs[outCnt] = moLowerExpr(st, pathId, env, valCst);
                   } else {
                     let bCh: CstId = moModBindingExpr(arena, moDeclMod(arena, cd));
-                    outFieldExprs[outCnt] = bCh >= 0 ? moLowerExpr(st, PATH_NONE, 0 as ModEnv, bCh) : dbExprReal(daePtr, 0.0);
+                    outFieldExprs[outCnt] = moLowerExpr(st, PATH_NONE, 0 as ModEnv, bCh) if bCh >= 0 else dbExprReal(daePtr, 0.0);
                   }
                   outCnt += 1;
                 }
@@ -1862,7 +1860,7 @@ fn evalRecordCtorFields(
   return outCnt;
 }
 
-export fn moEvalRecordExpr(
+export function moEvalRecordExpr(
   st: MoFlattenerState,
   pathId: PathId,
   env: ModEnv,
@@ -1926,7 +1924,7 @@ export fn moEvalRecordExpr(
       }
       if (foundE < 0) {
         let vid: VarId = moResolveVarId(st, pathId, fqPtr, fqLen);
-        foundE = vid >= 0 ? dbExprVar(daePtr, vid) : dbExprReal(daePtr, 0.0);
+        foundE = dbExprVar(daePtr, vid) if vid >= 0 else dbExprReal(daePtr, 0.0);
       }
       outFieldExprs[i] = foundE;
     }
@@ -1984,21 +1982,21 @@ export fn moEvalRecordExpr(
       startIdx += 1;
     }
     if (startIdx == nB) {
-      return elseNode >= 0 ? moEvalRecordExpr(st, pathId, env, elseNode, rc, outFieldNameIds, outFieldExprs, maxFields) : 0;
+      return moEvalRecordExpr(st, pathId, env, elseNode, rc, outFieldNameIds, outFieldExprs, maxFields) if elseNode >= 0 else 0;
     }
     let accNames: ptr<NameId> = scratchAlloc(maxFields * 4) as ptr<NameId>;
     let accExprs: ptr<ExprId> = scratchAlloc(maxFields * 4) as ptr<ExprId>;
-    let accCnt: i32 = elseNode >= 0 ? moEvalRecordExpr(st, pathId, env, elseNode, rc, accNames, accExprs, maxFields) : 0;
+    let accCnt: i32 = moEvalRecordExpr(st, pathId, env, elseNode, rc, accNames, accExprs, maxFields) if elseNode >= 0 else 0;
     let tNames: ptr<NameId> = scratchAlloc(maxFields * 4) as ptr<NameId>;
     let tExprs: ptr<ExprId> = scratchAlloc(maxFields * 4) as ptr<ExprId>;
     let bi: i32 = nB - 1;
     while (bi >= startIdx) {
       let tc: i32 = moEvalRecordExpr(st, pathId, env, thens[bi], rc, tNames, tExprs, maxFields);
-      let cnt: i32 = accCnt > 0 ? (tc < accCnt ? tc : accCnt) : tc;
-      let ce: ExprId = bi == startIdx ? condExprs[bi] : moLowerExpr(st, pathId, env, conds[bi]);
+      let cnt: i32 = (tc if tc < accCnt else accCnt) if accCnt > 0 else tc;
+      let ce: ExprId = condExprs[bi] if bi == startIdx else moLowerExpr(st, pathId, env, conds[bi]);
       for (let i: i32 = 0; i < cnt; i += 1) {
         accNames[i] = tNames[i];
-        accExprs[i] = dbExprIf(daePtr, ce, tExprs[i], accCnt > i ? accExprs[i] : dbExprReal(daePtr, 0.0));
+        accExprs[i] = dbExprIf(daePtr, ce, tExprs[i], accExprs[i] if accCnt > i else dbExprReal(daePtr, 0.0));
       }
       accCnt = cnt;
       bi -= 1;
@@ -2034,8 +2032,8 @@ export fn moEvalRecordExpr(
       }
     }
     let c0: CstId = ch;
-    let opN: CstId = c0 >= 0 ? cstNextSibling(arena, c0) : CST_NONE;
-    let c1: CstId = opN >= 0 ? cstNextSibling(arena, opN) : CST_NONE;
+    let opN: CstId = cstNextSibling(arena, c0) if c0 >= 0 else CST_NONE;
+    let c1: CstId = cstNextSibling(arena, opN) if opN >= 0 else CST_NONE;
     if (c0 >= 0 && opN >= 0 && c1 >= 0) {
       let opK: TokKind = moFirstLeafKind(arena, opN);
       let r0: ClassId = moInferExprRecordClass(st, pathId, env, c0);
@@ -2056,7 +2054,7 @@ export fn moEvalRecordExpr(
   return 0;
 }
 
-fn evalUserFunctionRecordArgs(
+function evalUserFunctionRecordArgs(
   st: MoFlattenerState,
   callerPathId: PathId,
   callerEnv: ModEnv,
@@ -2074,14 +2072,14 @@ fn evalUserFunctionRecordArgs(
   let flatBox: ptr<ExprId> = scratchAlloc(maxFields * 4) as ptr<ExprId>;
   let n: i32 = evalUserFnArgsMulti(st, callerPathId, callerEnv, fnClsId, aVals, aNames, argCnt, flatBox, maxFields);
   let nFields: i32 = moCollectRecordFields(st, expectedRecClsId, outFieldNameIds, 0 as ptr<CstId>, 0 as ptr<ClassId>, maxFields);
-  let cnt: i32 = n < nFields ? n : nFields;
+  let cnt: i32 = n if n < nFields else nFields;
   for (let i: i32 = 0; i < cnt; i += 1) {
     outFieldExprs[i] = flatBox[i];
   }
   return cnt;
 }
 
-fn evalUserFunctionRecord(
+function evalUserFunctionRecord(
   st: MoFlattenerState,
   callerPathId: PathId,
   callerEnv: ModEnv,
@@ -2096,11 +2094,11 @@ fn evalUserFunctionRecord(
   defer scratchReset(mark);
   let aVals: ptr<CstId> = scratchAlloc(64 * 4) as ptr<CstId>;
   let aNames: ptr<CstId> = scratchAlloc(64 * 4) as ptr<CstId>;
-  let argCnt: i32 = argContCstId >= 0 ? moCollectCallArgs(st.arena, argContCstId, aVals, aNames, 64) : 0;
+  let argCnt: i32 = moCollectCallArgs(st.arena, argContCstId, aVals, aNames, 64) if argContCstId >= 0 else 0;
   return evalUserFunctionRecordArgs(st, callerPathId, callerEnv, fnClsId, aVals, aNames, argCnt, expectedRecClsId, outFieldNameIds, outFieldExprs, maxFields);
 }
 
-fn bindRecordFieldsToEnv(
+function bindRecordFieldsToEnv(
   st: MoFlattenerState,
   env: ModEnv,
   prefixPtr: usize,
@@ -2122,7 +2120,7 @@ fn bindRecordFieldsToEnv(
   }
 }
 
-fn recordAssignedVar(
+function recordAssignedVar(
   vid: VarId,
   nameId: NameId,
   assignedVids: ptr<VarId>,
@@ -2144,7 +2142,7 @@ fn recordAssignedVar(
   }
 }
 
-fn collectBranchModifiedNames(
+function collectBranchModifiedNames(
   branchEnv: ModEnv,
   seenMap: usize,
   outNames: ptr<NameId>,
@@ -2154,8 +2152,8 @@ fn collectBranchModifiedNames(
   if ((branchEnv as usize) == 0) return;
   let cur: ModEntry = branchEnv.headPtr as ModEntry;
   while ((cur as usize) != 0) {
-    if (hashMapU64Get(seenMap, cur.nameId as u64, 0 as i64) == 0) {
-      hashMapU64Set(seenMap, cur.nameId as u64, 1 as i64);
+    if (hashMapU64Get(seenMap, cur.nameId as u64, 0i64) == 0) {
+      hashMapU64Set(seenMap, cur.nameId as u64, 1i64);
       if (cntBox[0] < maxNames) {
         outNames[cntBox[0]] = cur.nameId;
         cntBox[0] += 1;
@@ -2165,7 +2163,7 @@ fn collectBranchModifiedNames(
   }
 }
 
-fn emitWhenStmtAction(st: MoFlattenerState, pathId: PathId, env: ModEnv, condExpr: ExprId, stmtId: CstId): void {
+function emitWhenStmtAction(st: MoFlattenerState, pathId: PathId, env: ModEnv, condExpr: ExprId, stmtId: CstId): void {
   let mark: usize = scratchMark();
   defer scratchReset(mark);
   let arena: CstArena = st.arena;
@@ -2249,7 +2247,7 @@ fn emitWhenStmtAction(st: MoFlattenerState, pathId: PathId, env: ModEnv, condExp
       let bEnv: ModEnv = modEnvNew(env as usize) as ModEnv;
       branchEnvs[bi] = bEnv as usize;
       dummyCtrl[0] = 0;
-      let bk: StmtBranchKind = brKinds[bi] == 0 ? StmtBranchKind.IfMain : StmtBranchKind.ElseIf;
+      let bk: StmtBranchKind = StmtBranchKind.IfMain if brKinds[bi] == 0 else StmtBranchKind.ElseIf;
       execIfStmtBranch(st, false, pathId, bEnv, ifS, brNodes[bi], bk, 0 as ptr<VarId>, 0 as ptr<NameId>, 0 as ptr<i32>, 0, dummyCtrl);
       collectBranchModifiedNames(bEnv, seenNames, modNames, modCntBox, 128);
     }
@@ -2268,7 +2266,7 @@ fn emitWhenStmtAction(st: MoFlattenerState, pathId: PathId, env: ModEnv, condExp
       let accExpr: ExprId = EXPR_NONE;
       let ee: ModEntry = modEnvLookup(elseEnv as usize, nid) as ModEntry;
       if ((ee as usize) != 0) {
-        accExpr = ee.valExprId >= 0 ? ee.valExprId : dbExprReal(daePtr, ee.hasVal != 0 ? ee.valF64 : 0.0);
+        accExpr = ee.valExprId if ee.valExprId >= 0 else dbExprReal(daePtr, ee.valF64 if ee.hasVal != 0 else 0.0);
       } else {
         accExpr = dbExprCall(daePtr, DB_FN_PRE, dbExprVar(daePtr, vid), -1);
       }
@@ -2277,7 +2275,7 @@ fn emitWhenStmtAction(st: MoFlattenerState, pathId: PathId, env: ModEnv, condExp
         let be: ModEntry = modEnvLookup(branchEnvs[bi], nid) as ModEntry;
         let bExpr: ExprId = accExpr;
         if ((be as usize) != 0) {
-          bExpr = be.valExprId >= 0 ? be.valExprId : dbExprReal(daePtr, be.hasVal != 0 ? be.valF64 : 0.0);
+          bExpr = be.valExprId if be.valExprId >= 0 else dbExprReal(daePtr, be.valF64 if be.hasVal != 0 else 0.0);
         }
         accExpr = dbExprIf(daePtr, condExprs[bi], bExpr, accExpr);
         bi -= 1;
@@ -2314,7 +2312,7 @@ fn emitWhenStmtAction(st: MoFlattenerState, pathId: PathId, env: ModEnv, condExp
   }
 }
 
-fn execAlgWhenNode(st: MoFlattenerState, pathId: PathId, env: ModEnv, whenCstId: CstId): void {
+function execAlgWhenNode(st: MoFlattenerState, pathId: PathId, env: ModEnv, whenCstId: CstId): void {
   let arena: CstArena = st.arena;
   let daePtr: usize = st.dae as usize;
   let cond0: CstId = moFindChildRule(arena, whenCstId, CST_R_EXPRESSION);
@@ -2345,7 +2343,7 @@ fn execAlgWhenNode(st: MoFlattenerState, pathId: PathId, env: ModEnv, whenCstId:
   }
 }
 
-fn execIfStmtBranch(
+function execIfStmtBranch(
   st: MoFlattenerState,
   isModel: bool,
   pathId: PathId,
@@ -2360,7 +2358,7 @@ fn execIfStmtBranch(
   ctrlBox: ptr<i32>
 ): void {
   let arena: CstArena = st.arena;
-  match (branchKind) {
+  switch (branchKind) {
     IfMain => {
       let s: CstId = cstFirstChild(arena, ifStmtId);
       while (s >= 0) {
@@ -2401,7 +2399,7 @@ fn execIfStmtBranch(
   }
 }
 
-fn execAlgStmtCore(
+function execAlgStmtCore(
   st: MoFlattenerState,
   isModel: bool,
   pathId: PathId,
@@ -2437,7 +2435,7 @@ fn execAlgStmtCore(
   let forS: CstId = moFindChildRule(arena, stmtCstId, CST_R_FOR_STATEMENT);
   if (forS >= 0) {
     let indicesN: CstId = moFindChildRule(arena, forS, CST_R_FOR_INDICES);
-    let idxN: CstId = indicesN >= 0 ? moFindChildRule(arena, indicesN, CST_R_FOR_INDEX) : CST_NONE;
+    let idxN: CstId = moFindChildRule(arena, indicesN, CST_R_FOR_INDEX) if indicesN >= 0 else CST_NONE;
     if (idxN < 0) return;
     let loopIdentN: CstId = cstField_name(arena as usize, idxN);
     if (loopIdentN < 0) loopIdentN = moFindChildTok(arena, idxN, LEX_IDENT);
@@ -2447,10 +2445,10 @@ fn execAlgStmtCore(
     let startV: i32 = 1;
     let stepV: i32 = 1;
     let stopV: i32 = 1;
-    let uRange: CstId = rangeN >= 0 ? moUnwrapExpr(arena, rangeN) : CST_NONE;
+    let uRange: CstId = moUnwrapExpr(arena, rangeN) if rangeN >= 0 else CST_NONE;
     if (uRange >= 0 && moIsRule(arena, uRange, CST_R_SIMPLE_EXPRESSION) && moHasChildTok(arena, uRange, TOK_COLON)) {
       let r0: CstId = moFindChildRule(arena, uRange, CST_R_LOGICAL_EXPR);
-      let ch: CstId = r0 >= 0 ? cstNextSibling(arena, r0) : CST_NONE;
+      let ch: CstId = cstNextSibling(arena, r0) if r0 >= 0 else CST_NONE;
       let r1: CstId = CST_NONE;
       let r2: CstId = CST_NONE;
       while (ch >= 0) {
@@ -2556,7 +2554,7 @@ fn execAlgStmtCore(
       let cv: f64 = moEvalExpr(st.dae, ce, st.evalOkBox);
       if (st.evalOkBox[0] == 0) break;
       if (cv != 0.0) {
-        let bk: StmtBranchKind = brKinds[startIdx] == 0 ? StmtBranchKind.IfMain : StmtBranchKind.ElseIf;
+        let bk: StmtBranchKind = StmtBranchKind.IfMain if brKinds[startIdx] == 0 else StmtBranchKind.ElseIf;
         execIfStmtBranch(st, isModel, pathId, env, ifS, brNodes[startIdx], bk, assignedVids, assignedNameIds, assignedCntBox, nameToVidMap, ctrlBox);
         return;
       }
@@ -2581,7 +2579,7 @@ fn execAlgStmtCore(
       let bEnv: ModEnv = modEnvNew(env as usize) as ModEnv;
       branchEnvs[bi] = bEnv as usize;
       dummyCtrl[0] = 0;
-      let bk: StmtBranchKind = brKinds[bi] == 0 ? StmtBranchKind.IfMain : StmtBranchKind.ElseIf;
+      let bk: StmtBranchKind = StmtBranchKind.IfMain if brKinds[bi] == 0 else StmtBranchKind.ElseIf;
       execIfStmtBranch(st, isModel, pathId, bEnv, ifS, brNodes[bi], bk, assignedVids, assignedNameIds, assignedCntBox, nameToVidMap, dummyCtrl);
       collectBranchModifiedNames(bEnv, seenNames, modNames, modCntBox, 128);
     }
@@ -2598,14 +2596,14 @@ fn execAlgStmtCore(
       let accExpr: ExprId = EXPR_NONE;
       let ee: ModEntry = modEnvLookup(elseEnv as usize, nid) as ModEntry;
       if ((ee as usize) != 0) {
-        accExpr = ee.valExprId >= 0 ? ee.valExprId : dbExprReal(daePtr, ee.hasVal != 0 ? ee.valF64 : 0.0);
+        accExpr = ee.valExprId if ee.valExprId >= 0 else dbExprReal(daePtr, ee.valF64 if ee.hasVal != 0 else 0.0);
       } else {
         let pe: ModEntry = modEnvLookup(env as usize, nid) as ModEntry;
         if ((pe as usize) != 0) {
-          accExpr = pe.valExprId >= 0 ? pe.valExprId : dbExprReal(daePtr, pe.hasVal != 0 ? pe.valF64 : 0.0);
+          accExpr = pe.valExprId if pe.valExprId >= 0 else dbExprReal(daePtr, pe.valF64 if pe.hasVal != 0 else 0.0);
         } else if (isModel) {
-          let mVid: VarId = hashMapU64Get(nameToVidMap, nid as u64, -1 as i64) as VarId;
-          accExpr = mVid >= 0 ? dbExprVar(daePtr, mVid) : dbExprReal(daePtr, 0.0);
+          let mVid: VarId = hashMapU64Get(nameToVidMap, nid as u64, -1i64) as VarId;
+          accExpr = dbExprVar(daePtr, mVid) if mVid >= 0 else dbExprReal(daePtr, 0.0);
         } else {
           accExpr = dbExprReal(daePtr, 0.0);
         }
@@ -2615,7 +2613,7 @@ fn execAlgStmtCore(
         let be: ModEntry = modEnvLookup(branchEnvs[bi], nid) as ModEntry;
         let bExpr: ExprId = accExpr;
         if ((be as usize) != 0) {
-          bExpr = be.valExprId >= 0 ? be.valExprId : dbExprReal(daePtr, be.hasVal != 0 ? be.valF64 : 0.0);
+          bExpr = be.valExprId if be.valExprId >= 0 else dbExprReal(daePtr, be.valF64 if be.hasVal != 0 else 0.0);
         }
         accExpr = dbExprIf(daePtr, condExprs[bi], bExpr, accExpr);
         bi -= 1;
@@ -2630,7 +2628,7 @@ fn execAlgStmtCore(
   let fnCallN: CstId = moFindChildRule(arena, stmtCstId, CST_R_FUNCTION_CALL);
   if (oelN >= 0 && fnCallN >= 0) {
     let ci: CallInfo = moCallExtract(arena, fnCallN);
-    let fnClsId: ClassId = ci.isCall ? moLookupClassWithRedecl(st, st.curScopeClassId, env, cstTextPtr(arena, ci.callee), cstTextLen(arena, ci.callee)) : CLASS_NONE;
+    let fnClsId: ClassId = moLookupClassWithRedecl(st, st.curScopeClassId, env, cstTextPtr(arena, ci.callee), cstTextLen(arena, ci.callee)) if ci.isCall else CLASS_NONE;
     if (fnClsId >= 0 && moIsFunctionClass(st.tbl, fnClsId)) {
       let outExprs: ptr<ExprId> = scratchAlloc(16 * 4) as ptr<ExprId>;
       let nOut: i32 = moEvalUserFunctionMulti(st, pathId, env, fnClsId, ci.argCont, outExprs, 16);
@@ -2746,7 +2744,7 @@ fn execAlgStmtCore(
   }
 }
 
-export fn moExecModelAlgSection(
+export function moExecModelAlgSection(
   st: MoFlattenerState,
   pathId: PathId,
   env: ModEnv,
@@ -2775,20 +2773,20 @@ export fn moExecModelAlgSection(
     stmt = cstNextSibling(arena, stmt);
   }
 
-  let eqK: i32 = isInitial != 0 ? DB_EQ_INITIAL : DB_EQ_SIMPLE;
+  let eqK: i32 = DB_EQ_INITIAL if isInitial != 0 else DB_EQ_SIMPLE;
   let nAssigned: i32 = assignedCntBox[0];
   for (let i: i32 = 0; i < nAssigned; i += 1) {
     let vid: VarId = assignedVids[i];
     let nid: NameId = assignedNameIds[i];
     let me: ModEntry = modEnvLookup(algEnv as usize, nid) as ModEntry;
     if ((me as usize) != 0) {
-      let rhsE: ExprId = me.valExprId >= 0 ? me.valExprId : dbExprReal(daePtr, me.hasVal != 0 ? me.valF64 : 0.0);
+      let rhsE: ExprId = me.valExprId if me.valExprId >= 0 else dbExprReal(daePtr, me.valF64 if me.hasVal != 0 else 0.0);
       dbAddEq(daePtr, eqK, dbExprVar(daePtr, vid), rhsE, isInitial);
     }
   }
 }
 
-fn evalUserFnArgsMulti(
+function evalUserFnArgsMulti(
   st: MoFlattenerState,
   callerPathId: PathId,
   callerEnv: ModEnv,
@@ -2831,7 +2829,7 @@ fn evalUserFnArgsMulti(
           let pfx: CompFlags = moCompClauseFlags(arena, cc, elem, sec.elProt[li]);
           let typeN: CstId = moCompClauseType(arena, cc);
           let cl: CstId = moFindChildRule(arena, cc, CST_R_COMPONENT_LIST);
-          let cd: CstId = cl >= 0 ? cstFirstChild(arena, cl) : CST_NONE;
+          let cd: CstId = cstFirstChild(arena, cl) if cl >= 0 else CST_NONE;
           while (cd >= 0) {
             if (moIsRule(arena, cd, CST_R_COMPONENT_DECLARATION)) {
               let nameN: CstId = moDeclNameNode(arena, cd);
@@ -2840,11 +2838,11 @@ fn evalUserFnArgsMulti(
                 let nl: i32 = cstTextLen(arena, nameN);
                 let nid: NameId = moIntern(st, np, nl);
                 if ((pfx & MO_PFX_OUTPUT) != 0 && outCnt < 16) {
-                  let oCls: ClassId = typeN >= 0 ? moLookupClassWithRedecl(st, resolvedFnClsId, callerEnv, cstTextPtr(arena, typeN), cstTextLen(arena, typeN)) : CLASS_NONE;
+                  let oCls: ClassId = moLookupClassWithRedecl(st, resolvedFnClsId, callerEnv, cstTextPtr(arena, typeN), cstTextLen(arena, typeN)) if typeN >= 0 else CLASS_NONE;
                   if (oCls < 0 && typeN >= 0) oCls = lookupOperatorEnclosingRec(st, resolvedFnClsId, cstTextPtr(arena, typeN), cstTextLen(arena, typeN));
                   if (oCls >= 0) oCls = moResolveClassAlias(st.tbl, oCls);
                   outNames[outCnt] = nid;
-                  outRecCls[outCnt] = (oCls >= 0 && moIsRecordClass(st.tbl, oCls)) ? oCls : CLASS_NONE;
+                  outRecCls[outCnt] = oCls if (oCls >= 0 && moIsRecordClass(st.tbl, oCls)) else CLASS_NONE;
                   outNamePtrs[outCnt] = np;
                   outNameLens[outCnt] = nl;
                   outCnt += 1;
@@ -2866,9 +2864,9 @@ fn evalUserFnArgsMulti(
                     }
                   }
                   if (argValN >= 0) {
-                    let tp: usize = typeN >= 0 ? cstTextPtr(arena, typeN) : 0;
-                    let tl: i32 = typeN >= 0 ? cstTextLen(arena, typeN) : 0;
-                    let recCls: ClassId = tl > 0 ? moLookupClassWithRedecl(st, resolvedFnClsId, callerEnv, tp, tl) : CLASS_NONE;
+                    let tp: usize = cstTextPtr(arena, typeN) if typeN >= 0 else 0;
+                    let tl: i32 = cstTextLen(arena, typeN) if typeN >= 0 else 0;
+                    let recCls: ClassId = moLookupClassWithRedecl(st, resolvedFnClsId, callerEnv, tp, tl) if tl > 0 else CLASS_NONE;
                     if (recCls < 0 && tl > 0) recCls = lookupOperatorEnclosingRec(st, resolvedFnClsId, tp, tl);
                     if (recCls >= 0 && moIsRecordClass(st.tbl, recCls)) {
                       st.curScopeClassId = prevScopeCls;
@@ -2920,7 +2918,7 @@ fn evalUserFnArgsMulti(
       let fnL: i32 = cstTextLen(arena, fnNameN);
       st.curScopeClassId = prevScopeCls;
       let a0E: ExprId = moLowerExpr(st, callerPathId, callerEnv, aVals[0]);
-      let a1E: ExprId = argCnt > 1 ? moLowerExpr(st, callerPathId, callerEnv, aVals[1]) : EXPR_NONE;
+      let a1E: ExprId = moLowerExpr(st, callerPathId, callerEnv, aVals[1]) if argCnt > 1 else EXPR_NONE;
       st.curScopeClassId = resolvedFnClsId;
       let bCall: ExprId = lowerBuiltinMathByName(st.dae, fnP, fnL, a0E, a1E);
       if (bCall >= 0) {
@@ -2932,7 +2930,7 @@ fn evalUserFnArgsMulti(
     }
     st.curScopeClassId = prevScopeCls;
     st.fnDepth -= 1;
-    let resCnt: i32 = outCnt > 0 ? (outCnt < maxOut ? outCnt : maxOut) : 1;
+    let resCnt: i32 = (outCnt if outCnt < maxOut else maxOut) if outCnt > 0 else 1;
     for (let i: i32 = 0; i < resCnt; i += 1) outExprs[i] = dbExprReal(daePtr, 0.0);
     return resCnt;
   }
@@ -2963,7 +2961,7 @@ fn evalUserFnArgsMulti(
         appendInternedFieldName(st.dae, fNames[j], qb);
         let oe: ModEntry = modEnvLookup(fnEnv as usize, moIntern(st, stdBufDataPtr(qb as usize), stdBufLen(qb as usize))) as ModEntry;
         if ((oe as usize) != 0) {
-          outExprs[resCnt] = oe.valExprId >= 0 ? oe.valExprId : dbExprReal(daePtr, oe.hasVal != 0 ? oe.valF64 : 0.0);
+          outExprs[resCnt] = oe.valExprId if oe.valExprId >= 0 else dbExprReal(daePtr, oe.valF64 if oe.hasVal != 0 else 0.0);
         } else {
           outExprs[resCnt] = dbExprReal(daePtr, 0.0);
         }
@@ -2972,7 +2970,7 @@ fn evalUserFnArgsMulti(
     } else {
       let oe: ModEntry = modEnvLookup(fnEnv as usize, outNames[i]) as ModEntry;
       if ((oe as usize) != 0) {
-        outExprs[resCnt] = oe.valExprId >= 0 ? oe.valExprId : dbExprReal(daePtr, oe.hasVal != 0 ? oe.valF64 : 0.0);
+        outExprs[resCnt] = oe.valExprId if oe.valExprId >= 0 else dbExprReal(daePtr, oe.valF64 if oe.hasVal != 0 else 0.0);
       } else {
         outExprs[resCnt] = dbExprReal(daePtr, 0.0);
       }
@@ -2984,7 +2982,7 @@ fn evalUserFnArgsMulti(
   return resCnt;
 }
 
-export fn moEvalUserFunctionMulti(
+export function moEvalUserFunctionMulti(
   st: MoFlattenerState,
   callerPathId: PathId,
   callerEnv: ModEnv,
@@ -2997,20 +2995,20 @@ export fn moEvalUserFunctionMulti(
   defer scratchReset(mark);
   let aVals: ptr<CstId> = scratchAlloc(64 * 4) as ptr<CstId>;
   let aNames: ptr<CstId> = scratchAlloc(64 * 4) as ptr<CstId>;
-  let argCnt: i32 = argContCstId >= 0 ? moCollectCallArgs(st.arena, argContCstId, aVals, aNames, 64) : 0;
+  let argCnt: i32 = moCollectCallArgs(st.arena, argContCstId, aVals, aNames, 64) if argContCstId >= 0 else 0;
   return evalUserFnArgsMulti(st, callerPathId, callerEnv, fnClsId, aVals, aNames, argCnt, outExprs, maxOut);
 }
 
-fn lowerBuiltinMathByName(dae: DaeBuilder, cp: usize, cl: i32, a0: ExprId, a1: ExprId): ExprId {
+function lowerBuiltinMathByName(dae: DaeBuilder, cp: usize, cl: i32, a0: ExprId, a1: ExprId): ExprId {
   let daePtr: usize = dae as usize;
-  if (cl > 1 && load<u8>(cp) == (46 as u8)) { cp += 1; cl -= 1; }
+  if (cl > 1 && load<u8>(cp) == (46u8)) { cp += 1; cl -= 1; }
   if (stdSliceEq(cp, cl, "sin" as usize, 3)) return dbExprCall(daePtr, DB_FN_SIN, a0, -1);
   if (stdSliceEq(cp, cl, "cos" as usize, 3)) return dbExprCall(daePtr, DB_FN_COS, a0, -1);
   if (stdSliceEq(cp, cl, "tan" as usize, 3)) return dbExprCall(daePtr, DB_FN_TAN, a0, -1);
   if (stdSliceEq(cp, cl, "asin" as usize, 4)) return dbExprCall(daePtr, DB_FN_ASIN, a0, -1);
   if (stdSliceEq(cp, cl, "acos" as usize, 4)) return dbExprCall(daePtr, DB_FN_ACOS, a0, -1);
   if (stdSliceEq(cp, cl, "atan" as usize, 4)) return dbExprCall(daePtr, DB_FN_ATAN, a0, -1);
-  if (stdSliceEq(cp, cl, "atan2" as usize, 5)) return dbExprCall(daePtr, DB_FN_ATAN2, a0, a1 >= 0 ? a1 : dbExprReal(daePtr, 1.0));
+  if (stdSliceEq(cp, cl, "atan2" as usize, 5)) return dbExprCall(daePtr, DB_FN_ATAN2, a0, a1 if a1 >= 0 else dbExprReal(daePtr, 1.0));
   if (stdSliceEq(cp, cl, "sinh" as usize, 4)) return dbExprCall(daePtr, DB_FN_SINH, a0, -1);
   if (stdSliceEq(cp, cl, "cosh" as usize, 4)) return dbExprCall(daePtr, DB_FN_COSH, a0, -1);
   if (stdSliceEq(cp, cl, "tanh" as usize, 4)) return dbExprCall(daePtr, DB_FN_TANH, a0, -1);
@@ -3021,14 +3019,14 @@ fn lowerBuiltinMathByName(dae: DaeBuilder, cp: usize, cl: i32, a0: ExprId, a1: E
   if (stdSliceEq(cp, cl, "floor" as usize, 5)) return dbExprCall(daePtr, DB_FN_FLOOR, a0, -1);
   if (stdSliceEq(cp, cl, "ceil" as usize, 4)) return dbExprCall(daePtr, DB_FN_CEIL, a0, -1);
   if (stdSliceEq(cp, cl, "sign" as usize, 4)) return dbExprCall(daePtr, DB_FN_SIGN, a0, -1);
-  if (stdSliceEq(cp, cl, "mod" as usize, 3)) return dbExprCall(daePtr, DB_FN_MOD, a0, a1 >= 0 ? a1 : dbExprReal(daePtr, 1.0));
-  if (stdSliceEq(cp, cl, "rem" as usize, 3)) return dbExprCall(daePtr, DB_FN_REM, a0, a1 >= 0 ? a1 : dbExprReal(daePtr, 1.0));
+  if (stdSliceEq(cp, cl, "mod" as usize, 3)) return dbExprCall(daePtr, DB_FN_MOD, a0, a1 if a1 >= 0 else dbExprReal(daePtr, 1.0));
+  if (stdSliceEq(cp, cl, "rem" as usize, 3)) return dbExprCall(daePtr, DB_FN_REM, a0, a1 if a1 >= 0 else dbExprReal(daePtr, 1.0));
   if (stdSliceEq(cp, cl, "min" as usize, 3) && a1 >= 0) return dbExprCall(daePtr, DB_FN_MIN, a0, a1);
   if (stdSliceEq(cp, cl, "max" as usize, 3) && a1 >= 0) return dbExprCall(daePtr, DB_FN_MAX, a0, a1);
   return EXPR_NONE;
 }
 
-fn evalUserFunctionCall(
+function evalUserFunctionCall(
   st: MoFlattenerState,
   callerPathId: PathId,
   callerEnv: ModEnv,
@@ -3039,14 +3037,14 @@ fn evalUserFunctionCall(
   defer scratchReset(mark);
   let outBox: ptr<ExprId> = scratchAlloc(16) as ptr<ExprId>;
   let n: i32 = moEvalUserFunctionMulti(st, callerPathId, callerEnv, fnClsId, argContCstId, outBox, 4);
-  return n > 0 ? outBox[0] : dbExprReal(st.dae as usize, 0.0);
+  return outBox[0] if n > 0 else dbExprReal(st.dae as usize, 0.0);
 }
 
 let gConstResolveDepth: i32 = 0;
 let gConstVisitCls: ptr<i32> = 0 as ptr<i32>;
 let gConstVisitName: ptr<i32> = 0 as ptr<i32>;
 
-fn constResolveEnter(st: MoFlattenerState, clsId: ClassId, nameId: NameId, nodeId: CstId): bool {
+function constResolveEnter(st: MoFlattenerState, clsId: ClassId, nameId: NameId, nodeId: CstId): bool {
   if (gConstResolveDepth >= 16) return false;
   if ((gConstVisitCls as usize) == 0) {
     gConstVisitCls = stdAlloc(16 * 4) as ptr<i32>;
@@ -3071,11 +3069,11 @@ fn constResolveEnter(st: MoFlattenerState, clsId: ClassId, nameId: NameId, nodeI
   return true;
 }
 
-fn constResolveLeave(): void {
+function constResolveLeave(): void {
   if (gConstResolveDepth > 0) gConstResolveDepth -= 1;
 }
 
-fn tryResolveCompConstInClass(
+function tryResolveCompConstInClass(
   st: MoFlattenerState,
   clsId: ClassId,
   pathId: PathId,
@@ -3100,7 +3098,7 @@ fn tryResolveCompConstInClass(
         let cc: CstId = moFindChildRule(arena, elem, CST_R_COMPONENT_CLAUSE);
         if (cc >= 0 && (moCompClauseFlags(arena, cc, elem, sec.elProt[li]) & (MO_PFX_PARAM | MO_PFX_CONST)) != 0) {
           let cl: CstId = moFindChildRule(arena, cc, CST_R_COMPONENT_LIST);
-          let cd: CstId = cl >= 0 ? cstFirstChild(arena, cl) : CST_NONE;
+          let cd: CstId = cstFirstChild(arena, cl) if cl >= 0 else CST_NONE;
           while (cd >= 0) {
             if (moIsRule(arena, cd, CST_R_COMPONENT_DECLARATION)) {
               let fnN: CstId = moDeclNameNode(arena, cd);
@@ -3149,7 +3147,7 @@ fn tryResolveCompConstInClass(
   return EXPR_NONE;
 }
 
-fn findCompDeclInClassRec(
+function findCompDeclInClassRec(
   st: MoFlattenerState,
   clsId: ClassId,
   namePtr: usize,
@@ -3170,7 +3168,7 @@ fn findCompDeclInClassRec(
         let cc: CstId = moFindChildRule(arena, elem, CST_R_COMPONENT_CLAUSE);
         if (cc >= 0) {
           let cl: CstId = moFindChildRule(arena, cc, CST_R_COMPONENT_LIST);
-          let cd: CstId = cl >= 0 ? cstFirstChild(arena, cl) : CST_NONE;
+          let cd: CstId = cstFirstChild(arena, cl) if cl >= 0 else CST_NONE;
           while (cd >= 0) {
             if (moIsRule(arena, cd, CST_R_COMPONENT_DECLARATION)) {
               let fnN: CstId = moDeclNameNode(arena, cd);
@@ -3179,7 +3177,7 @@ fn findCompDeclInClassRec(
                 let tId: CstId = moCompClauseType(arena, cc);
                 if (tId >= 0) {
                   let tc: ClassId = moLookupClass(st.tbl, clsId, cstTextPtr(arena, tId), cstTextLen(arena, tId));
-                  outTypeClsBox[0] = tc >= 0 ? moResolveClassAlias(st.tbl, tc) : CLASS_NONE;
+                  outTypeClsBox[0] = moResolveClassAlias(st.tbl, tc) if tc >= 0 else CLASS_NONE;
                 } else {
                   outTypeClsBox[0] = CLASS_NONE;
                 }
@@ -3214,7 +3212,7 @@ fn findCompDeclInClassRec(
   return false;
 }
 
-fn findArgInClassMod(
+function findArgInClassMod(
   arena: CstArena,
   cmodId: CstId,
   namePtr: usize,
@@ -3242,7 +3240,7 @@ fn findArgInClassMod(
   return false;
 }
 
-fn findArgInRecordCall(
+function findArgInRecordCall(
   st: MoFlattenerState,
   callExprId: CstId,
   namePtr: usize,
@@ -3269,7 +3267,7 @@ fn findArgInRecordCall(
   return res;
 }
 
-fn tryResolvePkgRecordField(
+function tryResolvePkgRecordField(
   st: MoFlattenerState,
   env: ModEnv,
   tp: usize,
@@ -3351,7 +3349,7 @@ fn tryResolvePkgRecordField(
     if (isLast) {
       if (nextBind >= 0) {
         let prevScope: ClassId = st.curScopeClassId;
-        st.curScopeClassId = curCls >= 0 ? curCls : pkgCls;
+        st.curScopeClassId = curCls if curCls >= 0 else pkgCls;
         foundExpr = moLowerExpr(st, PATH_NONE, 0 as ModEnv, nextBind);
         st.curScopeClassId = prevScope;
       }
@@ -3359,7 +3357,7 @@ fn tryResolvePkgRecordField(
     }
 
     if (nextCls < 0 && nextCmod < 0 && nextBind < 0) break;
-    curCls = nextCls >= 0 ? nextCls : curCls;
+    curCls = nextCls if nextCls >= 0 else curCls;
     curCmod = nextCmod;
     curBind = nextBind;
   }
@@ -3368,7 +3366,7 @@ fn tryResolvePkgRecordField(
   return foundExpr;
 }
 
-fn tryResolveEnumOrPkgConstDepth(
+function tryResolveEnumOrPkgConstDepth(
   st: MoFlattenerState,
   pathId: PathId,
   env: ModEnv,
@@ -3377,33 +3375,33 @@ fn tryResolveEnumOrPkgConstDepth(
   depth: i32
 ): ExprId {
   if (depth > 8 || gConstResolveDepth >= 16 || tl <= 0) return EXPR_NONE;
-  if (tl > 1 && load<u8>(tp) == (46 as u8)) { tp += 1; tl -= 1; }
+  if (tl > 1 && load<u8>(tp) == (46u8)) { tp += 1; tl -= 1; }
   let mark: usize = scratchMark();
   defer scratchReset(mark);
   let arena: CstArena = st.arena;
   let daePtr: usize = st.dae as usize;
   let lastDot: i32 = -1;
   for (let i: i32 = 0; i < tl; i += 1) {
-    if (load<u8>(tp + (i as usize)) == (46 as u8)) lastDot = i;
+    if (load<u8>(tp + (i as usize)) == (46u8)) lastDot = i;
   }
   if (lastDot < 0) {
     let tbl: MoClassTable = st.tbl;
     let qid: NameId = stringInternerIntern(tbl.internerPtr, tp, tl);
     let cur: ClassId = st.curScopeClassId;
     while (cur >= 0) {
-      let impQId: i64 = hashMapU64Get(tbl.importMap, moPairKey(cur, qid), -1 as i64);
+      let impQId: i64 = hashMapU64Get(tbl.importMap, moPairKey(cur, qid), -1i64);
       if (impQId >= 0) {
         let impP: usize = stringInternerPtr(tbl.internerPtr, impQId as i32);
         let impL: i32 = stringInternerLen(tbl.internerPtr, impQId as i32);
         let hit: ExprId = tryResolveEnumOrPkgConstDepth(st, PATH_NONE, 0 as ModEnv, impP, impL, depth + 1);
         if (hit >= 0) return hit;
       }
-      let cHit: ExprId = tryResolveCompConstInClass(st, cur, cur == st.curScopeClassId ? pathId : PATH_NONE, cur == st.curScopeClassId ? env : (0 as ModEnv), tp, tl, depth + 1);
+      let cHit: ExprId = tryResolveCompConstInClass(st, cur, pathId if cur == st.curScopeClassId else PATH_NONE, env if cur == st.curScopeClassId else (0 as ModEnv), tp, tl, depth + 1);
       if (cHit >= 0) return cHit;
-      let wi: i32 = (hashMapU64Get(tbl.wildHeadMap, cur as u64, 0 as i64) as i32) - 1;
+      let wi: i32 = (hashMapU64Get(tbl.wildHeadMap, cur as u64, 0i64) as i32) - 1;
       while (wi >= 0) {
         let pkgQId: NameId = tbl.wildPkgPtr[wi];
-        let pkgCls: i64 = hashMapU64Get(tbl.byQNameMap, pkgQId as u64, -1 as i64);
+        let pkgCls: i64 = hashMapU64Get(tbl.byQNameMap, pkgQId as u64, -1i64);
         if (pkgCls >= 0) {
           let wHit: ExprId = tryResolveCompConstInClass(st, pkgCls as ClassId, PATH_NONE, 0 as ModEnv, tp, tl, depth + 1);
           if (wHit >= 0) return wHit;
@@ -3463,7 +3461,7 @@ fn tryResolveEnumOrPkgConstDepth(
         let cc: CstId = moFindChildRule(arena, elem, CST_R_COMPONENT_CLAUSE);
         if (cc >= 0) {
           let cl: CstId = moFindChildRule(arena, cc, CST_R_COMPONENT_LIST);
-          let cd: CstId = cl >= 0 ? cstFirstChild(arena, cl) : CST_NONE;
+          let cd: CstId = cstFirstChild(arena, cl) if cl >= 0 else CST_NONE;
           while (cd >= 0) {
             if (moIsRule(arena, cd, CST_R_COMPONENT_DECLARATION)) {
               let fnN: CstId = moDeclNameNode(arena, cd);
@@ -3491,7 +3489,7 @@ fn tryResolveEnumOrPkgConstDepth(
   return EXPR_NONE;
 }
 
-fn tryResolveEnumOrPkgConst(st: MoFlattenerState, pathId: PathId, env: ModEnv, tp: usize, tl: i32): ExprId {
+function tryResolveEnumOrPkgConst(st: MoFlattenerState, pathId: PathId, env: ModEnv, tp: usize, tl: i32): ExprId {
   return tryResolveEnumOrPkgConstDepth(st, pathId, env, tp, tl, 0);
 }
 
@@ -3499,9 +3497,9 @@ function emitBrokenPrefixDiagIfBroken(st: MoFlattenerState, env: ModEnv, nodeId:
   if ((env as usize) == 0) return;
   let dotP: i32 = -1;
   for (let di: i32 = 0; di < rbl; di += 1) {
-    if (load<u8>(rbp + (di as usize)) == (46 as u8)) { dotP = di; break; }
+    if (load<u8>(rbp + (di as usize)) == (46u8)) { dotP = di; break; }
   }
-  let rootLen: i32 = dotP > 0 ? dotP : rbl;
+  let rootLen: i32 = dotP if dotP > 0 else rbl;
   let rMe: ModEntry = modEnvLookup(env as usize, moIntern(st, rbp, rootLen)) as ModEntry;
   if ((rMe as usize) != 0 && (rMe.flags & MO_MOD_FLAG_BREAK) != 0) {
     let msgB: StdBuf = stdBufNew(rbl + 40) as StdBuf;
@@ -3512,7 +3510,7 @@ function emitBrokenPrefixDiagIfBroken(st: MoFlattenerState, env: ModEnv, nodeId:
   }
 }
 
-export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNodeId: CstId): ExprId {
+export function moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNodeId: CstId): ExprId {
   let daePtr: usize = st.dae as usize;
   if (rawNodeId < 0) return dbExprReal(daePtr, 0.0);
   let arena: CstArena = st.arena;
@@ -3521,7 +3519,7 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
 
   if (moIsTok(arena, nodeId, LEX_INT) || moIsTok(arena, nodeId, LEX_FLOAT) || moIsRule(arena, nodeId, CST_R_TRAILING_DOT_FLOAT)) {
     let val: f64 = moParseNumber(cstTextPtr(arena, nodeId), cstTextLen(arena, nodeId), st.evalOkBox);
-    return st.evalOkBox[0] != 0 ? dbExprReal(daePtr, val) : dbExprInt(daePtr, val as i32);
+    return dbExprReal(daePtr, val) if st.evalOkBox[0] != 0 else dbExprInt(daePtr, val as i32);
   }
   if (moIsTok(arena, nodeId, TOK_KW_TRUE)) {
     return dbExprReal(daePtr, 1.0);
@@ -3540,10 +3538,10 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
   if (ci.isCall) {
     let aVals: ptr<CstId> = scratchAlloc(64 * 4) as ptr<CstId>;
     let aNames: ptr<CstId> = scratchAlloc(64 * 4) as ptr<CstId>;
-    let aCnt: i32 = ci.hasArgs() ? moCollectCallArgs(arena, ci.argCont, aVals, aNames, 64) : 0;
-    let argN: CstId = aCnt > 0 ? aVals[0] : CST_NONE;
-    let arg2: CstId = aCnt > 1 ? aVals[1] : CST_NONE;
-    let arg3: CstId = aCnt > 2 ? aVals[2] : CST_NONE;
+    let aCnt: i32 = moCollectCallArgs(arena, ci.argCont, aVals, aNames, 64) if ci.hasArgs() else 0;
+    let argN: CstId = aVals[0] if aCnt > 0 else CST_NONE;
+    let arg2: CstId = aVals[1] if aCnt > 1 else CST_NONE;
+    let arg3: CstId = aVals[2] if aCnt > 2 else CST_NONE;
     let cp: usize = cstTextPtr(arena, ci.callee);
     let cl: i32 = cstTextLen(arena, ci.callee);
 
@@ -3556,9 +3554,9 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
       }
     }
 
-    if (cl > 1 && load<u8>(cp) == (46 as u8) && argN >= 0) {
+    if (cl > 1 && load<u8>(cp) == (46u8) && argN >= 0) {
       let a0E: ExprId = moLowerExpr(st, pathId, env, argN);
-      let a1E: ExprId = arg2 >= 0 ? moLowerExpr(st, pathId, env, arg2) : EXPR_NONE;
+      let a1E: ExprId = moLowerExpr(st, pathId, env, arg2) if arg2 >= 0 else EXPR_NONE;
       let bmCall: ExprId = lowerBuiltinMathByName(st.dae, cp + 1, cl - 1, a0E, a1E);
       if (bmCall >= 0) return bmCall;
     }
@@ -3576,7 +3574,7 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
         daePtr,
         DB_FN_SAMPLE,
         moLowerExpr(st, pathId, env, argN),
-        arg2 >= 0 ? moLowerExpr(st, pathId, env, arg2) : dbExprReal(daePtr, 1.0)
+        moLowerExpr(st, pathId, env, arg2) if arg2 >= 0 else dbExprReal(daePtr, 1.0)
       );
     }
     if (stdSliceEq(cp, cl, "sin" as usize, 3) && argN >= 0) {
@@ -3610,7 +3608,7 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
       return dbExprCall(daePtr, DB_FN_ATAN, moLowerExpr(st, pathId, env, argN), -1);
     }
     if (stdSliceEq(cp, cl, "atan2" as usize, 5) && argN >= 0) {
-      return dbExprCall(daePtr, DB_FN_ATAN2, moLowerExpr(st, pathId, env, argN), arg2 >= 0 ? moLowerExpr(st, pathId, env, arg2) : dbExprReal(daePtr, 1.0));
+      return dbExprCall(daePtr, DB_FN_ATAN2, moLowerExpr(st, pathId, env, argN), moLowerExpr(st, pathId, env, arg2) if arg2 >= 0 else dbExprReal(daePtr, 1.0));
     }
     if (stdSliceEq(cp, cl, "sinh" as usize, 4) && argN >= 0) {
       return dbExprCall(daePtr, DB_FN_SINH, moLowerExpr(st, pathId, env, argN), -1);
@@ -3628,11 +3626,11 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
       return dbExprCall(daePtr, DB_FN_CEIL, moLowerExpr(st, pathId, env, argN), -1);
     }
     if (stdSliceEq(cp, cl, "mod" as usize, 3) && argN >= 0) {
-      return dbExprCall(daePtr, DB_FN_MOD, moLowerExpr(st, pathId, env, argN), arg2 >= 0 ? moLowerExpr(st, pathId, env, arg2) : dbExprReal(daePtr, 1.0));
+      return dbExprCall(daePtr, DB_FN_MOD, moLowerExpr(st, pathId, env, argN), moLowerExpr(st, pathId, env, arg2) if arg2 >= 0 else dbExprReal(daePtr, 1.0));
     }
     if ((stdSliceEq(cp, cl, "rem" as usize, 3) || stdSliceEq(cp, cl, "div" as usize, 3)) && argN >= 0) {
       let lE: ExprId = moLowerExpr(st, pathId, env, argN);
-      let rE: ExprId = arg2 >= 0 ? moLowerExpr(st, pathId, env, arg2) : dbExprReal(daePtr, 1.0);
+      let rE: ExprId = moLowerExpr(st, pathId, env, arg2) if arg2 >= 0 else dbExprReal(daePtr, 1.0);
       if (stdSliceEq(cp, cl, "rem" as usize, 3)) return dbExprCall(daePtr, DB_FN_REM, lE, rE);
       return dbExprCall(daePtr, DB_FN_FLOOR, dbExprBin(daePtr, DB_OP_DIV, lE, rE), -1);
     }
@@ -3653,7 +3651,7 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
         daePtr,
         DB_FN_MIN,
         moLowerExpr(st, pathId, env, argN),
-        arg2 >= 0 ? moLowerExpr(st, pathId, env, arg2) : dbExprReal(daePtr, 0.0)
+        moLowerExpr(st, pathId, env, arg2) if arg2 >= 0 else dbExprReal(daePtr, 0.0)
       );
     }
     if (stdSliceEq(cp, cl, "max" as usize, 3) && argN >= 0) {
@@ -3670,7 +3668,7 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
         daePtr,
         DB_FN_MAX,
         moLowerExpr(st, pathId, env, argN),
-        arg2 >= 0 ? moLowerExpr(st, pathId, env, arg2) : dbExprReal(daePtr, 0.0)
+        moLowerExpr(st, pathId, env, arg2) if arg2 >= 0 else dbExprReal(daePtr, 0.0)
       );
     }
     if (stdSliceEq(cp, cl, "sum" as usize, 3) && argN >= 0) {
@@ -3701,11 +3699,11 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
       let cB: ptr<i32> = scratchAlloc(4) as ptr<i32>;
       let arr: ptr<ExprId> = scratchAlloc(256 * 4) as ptr<ExprId>;
       let cnt: i32 = moEvalArrayExpr(st, pathId, env, argN, arr, 256, rB, cB);
-      if (cnt > 0) return dbExprInt(daePtr, cB[0] > 1 ? 2 : 1);
+      if (cnt > 0) return dbExprInt(daePtr, 2 if cB[0] > 1 else 1);
       let xUnw: CstId = moUnwrapExpr(arena, argN);
       let vid: VarId = moResolveVarId(st, pathId, cstTextPtr(arena, xUnw), cstTextLen(arena, xUnw));
-      let sh: usize = vid >= 0 ? dbVarShape(daePtr, vid) : 0;
-      return dbExprInt(daePtr, sh != 0 ? 1 : 0);
+      let sh: usize = dbVarShape(daePtr, vid) if vid >= 0 else 0;
+      return dbExprInt(daePtr, 1 if sh != 0 else 0);
     }
     if ((stdSliceEq(cp, cl, "inStream" as usize, 8) || stdSliceEq(cp, cl, "actualStream" as usize, 12)) && argN >= 0) {
       let rb: StdBuf = stdBufNew(64) as StdBuf;
@@ -3714,13 +3712,13 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
         let rl: i32 = stdBufLen(rb as usize);
         let lastDot: i32 = -1;
         for (let i: i32 = 0; i < rl; i += 1) {
-          if (load<u8>(rp + (i as usize)) == (46 as u8)) lastDot = i;
+          if (load<u8>(rp + (i as usize)) == (46u8)) lastDot = i;
         }
         if (lastDot > 0) {
           let portId: i32 = moResolvePortId(st, pathId, rp, lastDot);
           let selfVar: VarId = moResolveVarId(st, pathId, rp, rl);
           if (portId >= 0 && selfVar >= 0) {
-            let dk: i32 = stdSliceEq(cp, cl, "inStream" as usize, 8) ? DB_FN_DEF_INSTREAM : DB_FN_DEF_ACTSTREAM;
+            let dk: i32 = DB_FN_DEF_INSTREAM if stdSliceEq(cp, cl, "inStream" as usize, 8) else DB_FN_DEF_ACTSTREAM;
             return dbExprCall(daePtr, dk, dbExprInt(daePtr, portId), dbExprInt(daePtr, selfVar));
           }
         }
@@ -3729,17 +3727,13 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
     }
     if (stdSliceEq(cp, cl, "Connections.isRoot" as usize, 18) && argN >= 0) {
       let rb: StdBuf = stdBufNew(64) as StdBuf;
-      let pId: i32 = moBuildRefBuf(st, pathId, env, argN, rb)
-        ? moResolvePortId(st, pathId, stdBufDataPtr(rb as usize), stdBufLen(rb as usize))
-        : -1;
+      let pId: i32 = moResolvePortId(st, pathId, stdBufDataPtr(rb as usize), stdBufLen(rb as usize)) if moBuildRefBuf(st, pathId, env, argN, rb) else -1;
       if (pId >= 0) return dbExprCall(daePtr, DB_FN_DEF_ISROOT, dbExprInt(daePtr, pId), -1);
       return dbExprInt(daePtr, 0);
     }
     if (stdSliceEq(cp, cl, "cardinality" as usize, 11) && argN >= 0) {
       let rb: StdBuf = stdBufNew(64) as StdBuf;
-      let pId: i32 = moBuildRefBuf(st, pathId, env, argN, rb)
-        ? moResolvePortId(st, pathId, stdBufDataPtr(rb as usize), stdBufLen(rb as usize))
-        : -1;
+      let pId: i32 = moResolvePortId(st, pathId, stdBufDataPtr(rb as usize), stdBufLen(rb as usize)) if moBuildRefBuf(st, pathId, env, argN, rb) else -1;
       if (pId >= 0) return dbExprCall(daePtr, DB_FN_DEF_CARD, dbExprInt(daePtr, pId), -1);
       return dbExprInt(daePtr, 0);
     }
@@ -3755,32 +3749,32 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
     }
     if (stdSliceEq(cp, cl, "semiLinear" as usize, 10) && argN >= 0) {
       let xE: ExprId = moLowerExpr(st, pathId, env, argN);
-      let pE: ExprId = arg2 >= 0 ? moLowerExpr(st, pathId, env, arg2) : dbExprReal(daePtr, 1.0);
-      let nE: ExprId = arg3 >= 0 ? moLowerExpr(st, pathId, env, arg3) : dbExprReal(daePtr, 1.0);
+      let pE: ExprId = moLowerExpr(st, pathId, env, arg2) if arg2 >= 0 else dbExprReal(daePtr, 1.0);
+      let nE: ExprId = moLowerExpr(st, pathId, env, arg3) if arg3 >= 0 else dbExprReal(daePtr, 1.0);
       return dbExprIf(daePtr, dbExprBin(daePtr, DB_OP_GE, xE, dbExprReal(daePtr, 0.0)), dbExprBin(daePtr, DB_OP_MUL, pE, xE), dbExprBin(daePtr, DB_OP_MUL, nE, xE));
     }
     if (stdSliceEq(cp, cl, "delay" as usize, 5) && argN >= 0) {
-      return dbExprCall(daePtr, DB_FN_DELAY, moLowerExpr(st, pathId, env, argN), arg2 >= 0 ? moLowerExpr(st, pathId, env, arg2) : dbExprReal(daePtr, 0.0));
+      return dbExprCall(daePtr, DB_FN_DELAY, moLowerExpr(st, pathId, env, argN), moLowerExpr(st, pathId, env, arg2) if arg2 >= 0 else dbExprReal(daePtr, 0.0));
     }
     if (stdSliceEq(cp, cl, "initial" as usize, 7)) return dbExprCall(daePtr, DB_FN_INITIAL, -1, -1);
     if (stdSliceEq(cp, cl, "terminal" as usize, 8)) return dbExprCall(daePtr, DB_FN_TERMINAL, -1, -1);
     if (stdSliceEq(cp, cl, "Clock" as usize, 5)) {
-      return dbExprCall(daePtr, DB_FN_CLOCK, argN >= 0 ? moLowerExpr(st, pathId, env, argN) : dbExprReal(daePtr, 1.0), -1);
+      return dbExprCall(daePtr, DB_FN_CLOCK, moLowerExpr(st, pathId, env, argN) if argN >= 0 else dbExprReal(daePtr, 1.0), -1);
     }
     if (stdSliceEq(cp, cl, "previous" as usize, 8) && argN >= 0) {
       return dbExprCall(daePtr, DB_FN_PREVIOUS, moLowerExpr(st, pathId, env, argN), -1);
     }
     if (stdSliceEq(cp, cl, "interval" as usize, 8)) {
-      return dbExprCall(daePtr, DB_FN_INTERVAL, argN >= 0 ? moLowerExpr(st, pathId, env, argN) : dbExprReal(daePtr, 0.1), -1);
+      return dbExprCall(daePtr, DB_FN_INTERVAL, moLowerExpr(st, pathId, env, argN) if argN >= 0 else dbExprReal(daePtr, 0.1), -1);
     }
     if (stdSliceEq(cp, cl, "hold" as usize, 4) && argN >= 0) {
       return dbExprCall(daePtr, DB_FN_HOLD, moLowerExpr(st, pathId, env, argN), -1);
     }
     if (stdSliceEq(cp, cl, "subSample" as usize, 9) && argN >= 0) {
-      return dbExprCall(daePtr, DB_FN_SUBSAMPLE, moLowerExpr(st, pathId, env, argN), arg2 >= 0 ? moLowerExpr(st, pathId, env, arg2) : dbExprInt(daePtr, 2));
+      return dbExprCall(daePtr, DB_FN_SUBSAMPLE, moLowerExpr(st, pathId, env, argN), moLowerExpr(st, pathId, env, arg2) if arg2 >= 0 else dbExprInt(daePtr, 2));
     }
     if (stdSliceEq(cp, cl, "superSample" as usize, 11) && argN >= 0) {
-      return dbExprCall(daePtr, DB_FN_SUPERSAMPLE, moLowerExpr(st, pathId, env, argN), arg2 >= 0 ? moLowerExpr(st, pathId, env, arg2) : dbExprInt(daePtr, 2));
+      return dbExprCall(daePtr, DB_FN_SUPERSAMPLE, moLowerExpr(st, pathId, env, argN), moLowerExpr(st, pathId, env, arg2) if arg2 >= 0 else dbExprInt(daePtr, 2));
     }
     if (
       (stdSliceEq(cp, cl, "noEvent" as usize, 7) ||
@@ -3797,7 +3791,7 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
       let xp: usize = cstTextPtr(arena, xUnw);
       let xl: i32 = cstTextLen(arena, xUnw);
       let vid: VarId = moResolveVarId(st, pathId, xp, xl);
-      let shPtr: usize = vid >= 0 ? dbVarShape(daePtr, vid) : 0;
+      let shPtr: usize = dbVarShape(daePtr, vid) if vid >= 0 else 0;
       if (shPtr != 0) {
         let axis: i32 = 0;
         if (arg2 >= 0) {
@@ -3818,7 +3812,7 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
         count += 1;
         probeIdx += 1;
       }
-      return dbExprInt(daePtr, count > 0 ? count : 1);
+      return dbExprInt(daePtr, count if count > 0 else 1);
     }
     if (stdSliceEq(cp, cl, "smooth" as usize, 6) && argN >= 0) {
       if (arg2 >= 0) return moLowerExpr(st, pathId, env, arg2);
@@ -3827,7 +3821,7 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
       let innerE: ExprId = moLowerExpr(st, pathId, env, argN);
       let iv: f64 = moEvalExpr(st.dae, innerE, st.evalOkBox);
       if (st.evalOkBox[0] != 0) return dbExprInt(daePtr, iv as i32);
-      return stdSliceEq(cp, cl, "integer" as usize, 7) ? dbExprCall(daePtr, DB_FN_FLOOR, innerE, -1) : innerE;
+      return dbExprCall(daePtr, DB_FN_FLOOR, innerE, -1) if stdSliceEq(cp, cl, "integer" as usize, 7) else innerE;
     }
     if (stdSliceEq(cp, cl, "Real" as usize, 4) && argN >= 0) {
       return moLowerExpr(st, pathId, env, argN);
@@ -3839,7 +3833,7 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
     if (fnClsId >= 0 && moIsFunctionClass(st.tbl, fnClsId)) {
       let outBox: ptr<ExprId> = scratchAlloc(16) as ptr<ExprId>;
       let nOut: i32 = evalUserFnArgsMulti(st, pathId, env, fnClsId, aVals, aNames, aCnt, outBox, 4);
-      return nOut > 0 ? outBox[0] : dbExprReal(daePtr, 0.0);
+      return outBox[0] if nOut > 0 else dbExprReal(daePtr, 0.0);
     }
     if (argN >= 0) return moLowerExpr(st, pathId, env, argN);
     return dbExprReal(daePtr, 0.0);
@@ -3850,8 +3844,8 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
     let tl: i32 = cstTextLen(arena, nodeId);
     if (stdSliceEq(tp, tl, "time" as usize, 4)) return dbExprTime(daePtr);
     let nameId: NameId = moIntern(st, tp, tl);
-    if (hashMapU64Get(st.loopActiveMap, nameId as u64, 0 as i64) != 0) {
-      return dbExprInt(daePtr, hashMapU64Get(st.loopVarMap, nameId as u64, 0 as i64) as i32);
+    if (hashMapU64Get(st.loopActiveMap, nameId as u64, 0i64) != 0) {
+      return dbExprInt(daePtr, hashMapU64Get(st.loopVarMap, nameId as u64, 0i64) as i32);
     }
     if ((env as usize) != 0) {
       let me: ModEntry = modEnvLookup(env as usize, nameId) as ModEntry;
@@ -3877,8 +3871,8 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
       let rbPtr: usize = stdBufDataPtr(rb as usize);
       let rbLen: i32 = stdBufLen(rb as usize);
       let refNameId: NameId = moIntern(st, rbPtr, rbLen);
-      if (hashMapU64Get(st.loopActiveMap, refNameId as u64, 0 as i64) != 0) {
-        return dbExprInt(daePtr, hashMapU64Get(st.loopVarMap, refNameId as u64, 0 as i64) as i32);
+      if (hashMapU64Get(st.loopActiveMap, refNameId as u64, 0i64) != 0) {
+        return dbExprInt(daePtr, hashMapU64Get(st.loopVarMap, refNameId as u64, 0i64) as i32);
       }
       if ((env as usize) != 0) {
         let me: ModEntry = modEnvLookup(env as usize, refNameId) as ModEntry;
@@ -3943,8 +3937,8 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
 
   if (moIsRule(arena, nodeId, CST_R_TERM)) {
     let c0: CstId = cstFirstChild(arena, nodeId);
-    let opN: CstId = c0 >= 0 ? cstNextSibling(arena, c0) : CST_NONE;
-    let c1: CstId = opN >= 0 ? cstNextSibling(arena, opN) : CST_NONE;
+    let opN: CstId = cstNextSibling(arena, c0) if c0 >= 0 else CST_NONE;
+    let c1: CstId = cstNextSibling(arena, opN) if opN >= 0 else CST_NONE;
     if (c0 < 0) return dbExprReal(daePtr, 0.0);
     if (opN >= 0 && c1 >= 0 && cstNextSibling(arena, c1) < 0 && moFirstLeafKind(arena, opN) == TOK_STAR) {
       let dotArr: ptr<ExprId> = scratchAlloc(16) as ptr<ExprId>;
@@ -3969,8 +3963,8 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
 
   if (moIsRule(arena, nodeId, CST_R_FACTOR) || moIsRule(arena, nodeId, CST_R_RELATION)) {
     let c0: CstId = cstFirstChild(arena, nodeId);
-    let opN: CstId = c0 >= 0 ? cstNextSibling(arena, c0) : CST_NONE;
-    let c1: CstId = opN >= 0 ? cstNextSibling(arena, opN) : CST_NONE;
+    let opN: CstId = cstNextSibling(arena, c0) if c0 >= 0 else CST_NONE;
+    let c1: CstId = cstNextSibling(arena, opN) if opN >= 0 else CST_NONE;
     if (c0 < 0) return dbExprReal(daePtr, 0.0);
     let l: ExprId = moLowerExpr(st, pathId, env, c0);
     if (opN < 0 || c1 < 0) return l;
@@ -4059,9 +4053,9 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
       startIdx += 1;
     }
     if (startIdx == nB) {
-      return elseNode >= 0 ? moLowerExpr(st, pathId, env, elseNode) : dbExprReal(daePtr, 0.0);
+      return moLowerExpr(st, pathId, env, elseNode) if elseNode >= 0 else dbExprReal(daePtr, 0.0);
     }
-    let acc: ExprId = elseNode >= 0 ? moLowerExpr(st, pathId, env, elseNode) : dbExprReal(daePtr, 0.0);
+    let acc: ExprId = moLowerExpr(st, pathId, env, elseNode) if elseNode >= 0 else dbExprReal(daePtr, 0.0);
     let bi: i32 = nB - 1;
     while (bi >= startIdx) {
       if (elseNode >= 0) {
@@ -4085,7 +4079,7 @@ export fn moLowerExpr(st: MoFlattenerState, pathId: PathId, env: ModEnv, rawNode
           }
         }
       }
-      let ce: ExprId = bi == startIdx ? condExprs[bi] : moLowerExpr(st, pathId, env, conds[bi]);
+      let ce: ExprId = condExprs[bi] if bi == startIdx else moLowerExpr(st, pathId, env, conds[bi]);
       acc = dbExprIf(daePtr, ce, moLowerExpr(st, pathId, env, thens[bi]), acc);
       bi -= 1;
     }

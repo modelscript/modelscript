@@ -2,7 +2,7 @@
 // Flat SoA FMI 2.0 Co-Simulation Master Orchestrator (Jacobi / Gauss-Seidel + Zero-Crossing Rollback).
 
 import { stdAlloc } from "../alloc/arena";
-import { absF64, floorF64 } from "../math/ad-dual-unboxed";
+import { absF64, floorF64 } from "../math/ad/dual-unboxed";
 import {
   StdBuf as Buf,
   stdBufByte,
@@ -134,12 +134,12 @@ function emitF64Csv(buf: usize, val: f64): void {
   }
 }
 
-export fn fmiMasterNew(maxSlaves: i32): usize {
-  let cap: i32 = maxSlaves > 0 ? maxSlaves : 16;
+export function fmiMasterNew(maxSlaves: i32): usize {
+  let cap: i32 = maxSlaves if maxSlaves > 0 else 16;
   let cCap: i32 = cap * 4;
   let mp: usize = stdAlloc(sizeof(FmiMaster));
   if (mp == 0) return 0;
-  let m: FmiMaster = changetype<FmiMaster>(mp);
+  let m: FmiMaster = (mp as FmiMaster);
   m.maxSlaves = cap;
   m.slaveCount = 0;
   m.maxConns = cCap;
@@ -173,9 +173,9 @@ export fn fmiMasterNew(maxSlaves: i32): usize {
   return mp;
 }
 
-export fn fmiMasterAddSlave(mPtr: usize, x0: f64, a: f64, b: f64, c: f64, d: f64): i32 {
+export function fmiMasterAddSlave(mPtr: usize, x0: f64, a: f64, b: f64, c: f64, d: f64): i32 {
   if (mPtr == 0) return -1;
-  let m: FmiMaster = changetype<FmiMaster>(mPtr);
+  let m: FmiMaster = (mPtr as FmiMaster);
   if (m.slaveCount >= m.maxSlaves) return -1;
   let idx: i32 = m.slaveCount;
   m.x0[idx] = x0;
@@ -211,9 +211,9 @@ function growConns(m: FmiMaster): void {
   m.maxConns = nc;
 }
 
-export fn fmiMasterConnect(mPtr: usize, srcSlave: i32, dstSlave: i32, gain: f64): i32 {
+export function fmiMasterConnect(mPtr: usize, srcSlave: i32, dstSlave: i32, gain: f64): i32 {
   if (mPtr == 0) return -1;
-  let m: FmiMaster = changetype<FmiMaster>(mPtr);
+  let m: FmiMaster = (mPtr as FmiMaster);
   if (srcSlave < 0 || srcSlave >= m.slaveCount || dstSlave < 0 || dstSlave >= m.slaveCount) {
     return -1;
   }
@@ -226,21 +226,21 @@ export fn fmiMasterConnect(mPtr: usize, srcSlave: i32, dstSlave: i32, gain: f64)
   return idx;
 }
 
-export fn fmiMasterSetStepEvent(mPtr: usize, zeroCrossThresh: f64): void {
+export function fmiMasterSetStepEvent(mPtr: usize, zeroCrossThresh: f64): void {
   if (mPtr == 0) return;
-  let m: FmiMaster = changetype<FmiMaster>(mPtr);
+  let m: FmiMaster = (mPtr as FmiMaster);
   m.hasZeroCross = 1;
   m.zeroCrossThresh = zeroCrossThresh;
 }
 
-export fn fmiMasterSetMinStep(mPtr: usize, minStep: f64): void {
+export function fmiMasterSetMinStep(mPtr: usize, minStep: f64): void {
   if (mPtr == 0 || minStep <= 0.0) return;
-  changetype<FmiMaster>(mPtr).minStep = minStep;
+  (mPtr as FmiMaster).minStep = minStep;
 }
 
-export fn fmiMasterSetRelaxIters(mPtr: usize, iters: i32): void {
+export function fmiMasterSetRelaxIters(mPtr: usize, iters: i32): void {
   if (mPtr == 0 || iters <= 0) return;
-  changetype<FmiMaster>(mPtr).relaxIters = iters;
+  (mPtr as FmiMaster).relaxIters = iters;
 }
 
 function relaxAlgebraicJacobi(m: FmiMaster): i32 {
@@ -276,7 +276,7 @@ function stepJacobi(m: FmiMaster, h: f64): i32 {
     m.x[i] = m.xPrev[i] + h * (m.a[i] * m.xPrev[i] + m.b[i] * m.u[i]);
   }
   let iters2: i32 = relaxAlgebraicJacobi(m);
-  return iters > iters2 ? iters : iters2;
+  return iters if iters > iters2 else iters2;
 }
 
 function stepGaussSeidel(m: FmiMaster, h: f64): i32 {
@@ -329,7 +329,7 @@ function emitCsvRow(buf: usize, t: f64, m: FmiMaster): void {
   stdBufByte(buf, 10);
 }
 
-export fn fmiMasterRun(
+export function fmiMasterRun(
   mPtr: usize,
   mode: FmiStepMode,
   tEnd: f64,
@@ -337,7 +337,7 @@ export fn fmiMasterRun(
   csvOut: ptr<Buf>
 ): i32 {
   if (mPtr == 0 || dt <= 0.0 || tEnd < 0.0) return -1;
-  let m: FmiMaster = changetype<FmiMaster>(mPtr);
+  let m: FmiMaster = (mPtr as FmiMaster);
   let n: i32 = m.slaveCount;
   if (n <= 0) return -1;
 
@@ -374,7 +374,7 @@ export fn fmiMasterRun(
     }
 
     let stepRelax: i32 = 0;
-    match (mode) {
+    switch (mode) {
       Jacobi => {
         stepRelax = stepJacobi(m, h);
       },
@@ -429,28 +429,28 @@ export fn fmiMasterRun(
   return stepCount;
 }
 
-export fn fmiMasterStepCount(mPtr: usize): i32 {
-  return mPtr != 0 ? changetype<FmiMaster>(mPtr).lastStepCount : 0;
+export function fmiMasterStepCount(mPtr: usize): i32 {
+  return (mPtr as FmiMaster).lastStepCount if mPtr != 0 else 0;
 }
 
-export fn fmiMasterEventCount(mPtr: usize): i32 {
-  return mPtr != 0 ? changetype<FmiMaster>(mPtr).lastEventCount : 0;
+export function fmiMasterEventCount(mPtr: usize): i32 {
+  return (mPtr as FmiMaster).lastEventCount if mPtr != 0 else 0;
 }
 
-export fn fmiMasterLastRelaxIters(mPtr: usize): i32 {
-  return mPtr != 0 ? changetype<FmiMaster>(mPtr).lastRelaxIters : 0;
+export function fmiMasterLastRelaxIters(mPtr: usize): i32 {
+  return (mPtr as FmiMaster).lastRelaxIters if mPtr != 0 else 0;
 }
 
-export fn fmiMasterSlaveX(mPtr: usize, idx: i32): f64 {
+export function fmiMasterSlaveX(mPtr: usize, idx: i32): f64 {
   if (mPtr == 0 || idx < 0) return 0.0;
-  let m: FmiMaster = changetype<FmiMaster>(mPtr);
+  let m: FmiMaster = (mPtr as FmiMaster);
   if (idx >= m.slaveCount) return 0.0;
   return m.x[idx];
 }
 
-export fn fmiMasterSlaveY(mPtr: usize, idx: i32): f64 {
+export function fmiMasterSlaveY(mPtr: usize, idx: i32): f64 {
   if (mPtr == 0 || idx < 0) return 0.0;
-  let m: FmiMaster = changetype<FmiMaster>(mPtr);
+  let m: FmiMaster = (mPtr as FmiMaster);
   if (idx >= m.slaveCount) return 0.0;
   return m.y[idx];
 }

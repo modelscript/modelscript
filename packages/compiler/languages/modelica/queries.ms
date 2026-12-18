@@ -16,7 +16,7 @@ import {
   queryNew,
   querySaveSnapshot,
   querySetInput,
-} from "../../std/incremental/query";
+} from "../../std/query/query";
 import { stringInternerIntern, stringInternerLen, stringInternerPtr } from "../../std/text/interner";
 import { hashMapU64Get, hashMapU64New, hashMapU64Set } from "../../std/collections/hashmap-u64";
 import {
@@ -237,7 +237,7 @@ export struct MoQueryDb {
 let gLintVisited: usize = 0;
 let gLintDepth: i32 = 0;
 
-export fn moQueryDbNew(tbl: MoClassTable): MoQueryDb {
+export function moQueryDbNew(tbl: MoClassTable): MoQueryDb {
   let m: MoQueryDb = stdAlloc(sizeof(MoQueryDb)) as MoQueryDb;
   m.tbl = tbl;
   m.queryDbPtr = queryNew(65536);
@@ -245,19 +245,19 @@ export fn moQueryDbNew(tbl: MoClassTable): MoQueryDb {
 }
 
 @inline
-fn isOptExprNode(arena: CstArena, id: CstId): bool {
+function isOptExprNode(arena: CstArena, id: CstId): bool {
   if (id < 0) return false;
   let n: CstNode = cstNode(arena, id);
   return (n.firstChild >= 0 || n.end == n.start) && n.kind == CST_R_OPT_EXPR;
 }
 
-fn copySlice(dst: usize, src: usize, len: i32): void {
+function copySlice(dst: usize, src: usize, len: i32): void {
   for (let i: i32 = 0; i < len; i += 1) {
     store<u8>(dst + (i as usize), load<u8>(src + (i as usize)));
   }
 }
 
-fn hashElementListComponents(arena: CstArena, elListId: CstId, h: i32): i32 {
+function hashElementListComponents(arena: CstArena, elListId: CstId, h: i32): i32 {
   if (elListId < 0) return h;
   let ch: CstId = cstFirstChild(arena, elListId);
   while (ch >= 0) {
@@ -275,7 +275,7 @@ fn hashElementListComponents(arena: CstArena, elListId: CstId, h: i32): i32 {
 }
 
 // Computes & caches interface digest (public components & parameters) vs body digest (equations & protected).
-export fn moClassInterfaceHash(mq: MoQueryDb, classId: ClassId): i32 {
+export function moClassInterfaceHash(mq: MoQueryDb, classId: ClassId): i32 {
   let tbl: MoClassTable = mq.tbl;
   let arena: CstArena = tbl.arena;
   let ce: MoClassEntry = moClassEntry(tbl, classId);
@@ -316,7 +316,7 @@ export fn moClassInterfaceHash(mq: MoQueryDb, classId: ClassId): i32 {
   return h;
 }
 
-export fn moClassBodyHash(mq: MoQueryDb, classId: ClassId): i32 {
+export function moClassBodyHash(mq: MoQueryDb, classId: ClassId): i32 {
   let tbl: MoClassTable = mq.tbl;
   let arena: CstArena = tbl.arena;
   let ce: MoClassEntry = moClassEntry(tbl, classId);
@@ -356,15 +356,15 @@ export fn moClassBodyHash(mq: MoQueryDb, classId: ClassId): i32 {
   return h;
 }
 
-export fn moQuerySaveCache(mq: MoQueryDb, pathPtr: usize, pathLen: i32): i32 {
+export function moQuerySaveCache(mq: MoQueryDb, pathPtr: usize, pathLen: i32): i32 {
   return querySaveSnapshot(mq.queryDbPtr, pathPtr, pathLen);
 }
 
-export fn moQueryLoadCache(mq: MoQueryDb, pathPtr: usize, pathLen: i32): i32 {
+export function moQueryLoadCache(mq: MoQueryDb, pathPtr: usize, pathLen: i32): i32 {
   return queryLoadSnapshot(mq.queryDbPtr, pathPtr, pathLen);
 }
 
-fn checkExtendsInElList(tbl: MoClassTable, startClassId: ClassId, curClassId: ClassId, elListId: CstId, depth: i32): bool {
+function checkExtendsInElList(tbl: MoClassTable, startClassId: ClassId, curClassId: ClassId, elListId: CstId, depth: i32): bool {
   if (elListId < 0) return false;
   let arena: CstArena = tbl.arena;
   let ch: CstId = cstFirstChild(arena, elListId);
@@ -385,7 +385,7 @@ fn checkExtendsInElList(tbl: MoClassTable, startClassId: ClassId, curClassId: Cl
   return false;
 }
 
-fn checkExtendsCycle(tbl: MoClassTable, startClassId: ClassId, curClassId: ClassId, depth: i32): bool {
+function checkExtendsCycle(tbl: MoClassTable, startClassId: ClassId, curClassId: ClassId, depth: i32): bool {
   if (depth > 16) return true;
   if (depth > 0 && curClassId == startClassId) return true;
   let arena: CstArena = tbl.arena;
@@ -429,7 +429,7 @@ const TOK_LT: TokKind = 1060;
 const TOK_GT: TokKind = 1062;
 const TOK_CARET: TokKind = 1094;
 
-fn isBuiltinMoType(p: usize, len: i32): bool {
+function isBuiltinMoType(p: usize, len: i32): bool {
   return (
     stdSliceEq(p, len, "Real" as usize, 4) ||
     stdSliceEq(p, len, "Integer" as usize, 7) ||
@@ -441,7 +441,7 @@ fn isBuiltinMoType(p: usize, len: i32): bool {
   );
 }
 
-fn builtinNameToSemTy(p: usize, len: i32): i32 {
+function builtinNameToSemTy(p: usize, len: i32): i32 {
   if (stdSliceEq(p, len, "Real" as usize, 4)) return TY_REAL;
   if (stdSliceEq(p, len, "Integer" as usize, 7)) return TY_INT;
   if (stdSliceEq(p, len, "Boolean" as usize, 7)) return TY_BOOL;
@@ -451,7 +451,7 @@ fn builtinNameToSemTy(p: usize, len: i32): i32 {
   return TY_UNKNOWN;
 }
 
-fn isBuiltinAttrForType(semTy: i32, p: usize, len: i32): bool {
+function isBuiltinAttrForType(semTy: i32, p: usize, len: i32): bool {
   if (
     stdSliceEq(p, len, "start" as usize, 5) ||
     stdSliceEq(p, len, "quantity" as usize, 8)
@@ -473,7 +473,7 @@ fn isBuiltinAttrForType(semTy: i32, p: usize, len: i32): bool {
   );
 }
 
-fn builtinAttrSemTy(baseTy: i32, p: usize, len: i32): i32 {
+function builtinAttrSemTy(baseTy: i32, p: usize, len: i32): i32 {
   if (stdSliceEq(p, len, "start" as usize, 5) || stdSliceEq(p, len, "min" as usize, 3) ||
       stdSliceEq(p, len, "max" as usize, 3) || stdSliceEq(p, len, "nominal" as usize, 7)) {
     return baseTy;
@@ -488,13 +488,13 @@ fn builtinAttrSemTy(baseTy: i32, p: usize, len: i32): i32 {
   return TY_UNKNOWN;
 }
 
-fn msgStrLen(p: usize): i32 {
+function msgStrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
-fn emitDiagUnique(diagBufPtr: usize, code: i32, startByte: i32, endByte: i32, msgPtr: usize, msgLen: i32): i32 {
+function emitDiagUnique(diagBufPtr: usize, code: i32, startByte: i32, endByte: i32, msgPtr: usize, msgLen: i32): i32 {
   let cnt: i32 = diagBufCount(diagBufPtr);
   for (let i: i32 = 0; i < cnt; i += 1) {
     if (diagBufCode(diagBufPtr, i) == code && diagBufStart(diagBufPtr, i) == startByte && diagBufEnd(diagBufPtr, i) == endByte) {
@@ -505,11 +505,11 @@ fn emitDiagUnique(diagBufPtr: usize, code: i32, startByte: i32, endByte: i32, ms
   return 1;
 }
 
-fn emitDiagUniqueCstr(diagBufPtr: usize, code: i32, startByte: i32, endByte: i32, msgPtr: ptr<u8>): i32 {
+function emitDiagUniqueCstr(diagBufPtr: usize, code: i32, startByte: i32, endByte: i32, msgPtr: ptr<u8>): i32 {
   return emitDiagUnique(diagBufPtr, code, startByte, endByte, msgPtr as usize, msgStrLen(msgPtr as usize));
 }
 
-fn resolveShortBuiltinSemTy(tbl: MoClassTable, classId: ClassId, outClsBox: ptr<ClassId>, depth: i32): i32 {
+function resolveShortBuiltinSemTy(tbl: MoClassTable, classId: ClassId, outClsBox: ptr<ClassId>, depth: i32): i32 {
   if (depth > 8 || classId < 0) return TY_UNKNOWN;
   let arena: CstArena = tbl.arena;
   let ce: MoClassEntry = moClassEntry(tbl, classId);
@@ -563,7 +563,7 @@ fn resolveShortBuiltinSemTy(tbl: MoClassTable, classId: ClassId, outClsBox: ptr<
   return resolveShortBuiltinSemTy(tbl, bCls, outClsBox, depth + 1);
 }
 
-fn classToSemTy(tbl: MoClassTable, classId: ClassId, outClsBox: ptr<ClassId>): i32 {
+function classToSemTy(tbl: MoClassTable, classId: ClassId, outClsBox: ptr<ClassId>): i32 {
   if (classId < 0) return TY_UNKNOWN;
   let rc: ClassId = moResolveClassAlias(tbl, classId);
   let sb: i32 = resolveShortBuiltinSemTy(tbl, rc, outClsBox, 0);
@@ -573,7 +573,7 @@ fn classToSemTy(tbl: MoClassTable, classId: ClassId, outClsBox: ptr<ClassId>): i
   return TY_CLASS;
 }
 
-fn classIsSubtypeOf(tbl: MoClassTable, subCls: ClassId, baseCls: ClassId, depth: i32): bool {
+function classIsSubtypeOf(tbl: MoClassTable, subCls: ClassId, baseCls: ClassId, depth: i32): bool {
   if (subCls < 0 || baseCls < 0 || depth > 12) return false;
   let rSub: ClassId = moResolveClassAlias(tbl, subCls);
   let rBase: ClassId = moResolveClassAlias(tbl, baseCls);
@@ -616,7 +616,7 @@ fn classIsSubtypeOf(tbl: MoClassTable, subCls: ClassId, baseCls: ClassId, depth:
   return false;
 }
 
-fn typesAreCompatible(tbl: MoClassTable, expectedTy: i32, expectedCls: ClassId, actualTy: i32, actualCls: ClassId, symmetric: bool): bool {
+function typesAreCompatible(tbl: MoClassTable, expectedTy: i32, expectedCls: ClassId, actualTy: i32, actualCls: ClassId, symmetric: bool): bool {
   if (expectedTy == TY_UNKNOWN || actualTy == TY_UNKNOWN) return true;
   if (expectedTy == actualTy) {
     if (expectedTy == TY_ENUM && expectedCls >= 0 && actualCls >= 0) {
@@ -636,7 +636,7 @@ fn typesAreCompatible(tbl: MoClassTable, expectedTy: i32, expectedCls: ClassId, 
   return false;
 }
 
-fn modHasBreakForName(arena: CstArena, modNodeId: CstId, namePtr: usize, nameLen: i32): bool {
+function modHasBreakForName(arena: CstArena, modNodeId: CstId, namePtr: usize, nameLen: i32): bool {
   if (modNodeId < 0) return false;
   let argList: CstId = moFindChildRule(arena, modNodeId, CST_R_ARG_OR_INH_LIST);
   if (argList < 0) argList = moFindChildRule(arena, modNodeId, CST_R_ARGUMENT_LIST);
@@ -658,7 +658,7 @@ fn modHasBreakForName(arena: CstArena, modNodeId: CstId, namePtr: usize, nameLen
   return false;
 }
 
-fn findElementInElList(
+function findElementInElList(
   tbl: MoClassTable,
   classId: ClassId,
   elListId: CstId,
@@ -726,7 +726,7 @@ fn findElementInElList(
   return CLASS_NONE;
 }
 
-fn findElementInExtendsList(
+function findElementInExtendsList(
   tbl: MoClassTable,
   classId: ClassId,
   elListId: CstId,
@@ -759,13 +759,13 @@ fn findElementInExtendsList(
                 let ua: UnpackedArg = moUnpackArgument(arena, aId);
                 if (ua.valid && (ua.modFlags & MO_MOD_REDECLARE) != 0 && !ua.isBreak && ua.targetName >= 0 &&
                     stdSliceEq(cstTextPtr(arena, ua.targetName), cstTextLen(arena, ua.targetName), namePtr, nameLen)) {
-                  let rTyN: CstId = ua.redeclType >= 0 ? ua.redeclType : ua.valCst;
+                  let rTyN: CstId = ua.redeclType if ua.redeclType >= 0 else ua.valCst;
                   if (rTyN >= 0) {
                     let rp: usize = cstTextPtr(arena, rTyN);
                     let rl: i32 = cstTextLen(arena, rTyN);
                     if (isBuiltinMoType(rp, rl)) {
                       if ((outFlagsBox as usize) != 0) {
-                        outFlagsBox[0] = (ua.modFlags & MO_MOD_REPLACEABLE) != 0 ? MO_PFX_REPLACEABLE : 0;
+                        outFlagsBox[0] = MO_PFX_REPLACEABLE if (ua.modFlags & MO_MOD_REPLACEABLE) != 0 else 0;
                       }
                       if ((outSemTyBox as usize) != 0) outSemTyBox[0] = builtinNameToSemTy(rp, rl);
                       return CLS_BUILTIN;
@@ -773,7 +773,7 @@ fn findElementInExtendsList(
                     let rc: ClassId = moLookupClass(tbl, classId, rp, rl);
                     if (rc >= 0) {
                       if ((outFlagsBox as usize) != 0) {
-                        outFlagsBox[0] = (ua.modFlags & MO_MOD_REPLACEABLE) != 0 ? MO_PFX_REPLACEABLE : 0;
+                        outFlagsBox[0] = MO_PFX_REPLACEABLE if (ua.modFlags & MO_MOD_REPLACEABLE) != 0 else 0;
                       }
                       if ((outSemTyBox as usize) != 0) outSemTyBox[0] = classToSemTy(tbl, rc, 0 as ptr<ClassId>);
                       return rc;
@@ -808,7 +808,7 @@ fn findElementInExtendsList(
 
 // Resolves component or nested class in `classId` and its `extends` chain.
 // Returns: >=0 = classId, -3 (CLS_BUILTIN) = builtin type (semTy in outSemTyBox), -1 (CLASS_NONE) = not found.
-fn findElementInClassHierarchy(
+function findElementInClassHierarchy(
   tbl: MoClassTable,
   classId: ClassId,
   namePtr: usize,
@@ -853,11 +853,11 @@ fn findElementInClassHierarchy(
   return CLASS_NONE;
 }
 
-fn findCompTypeInClassHierarchy(tbl: MoClassTable, classId: ClassId, namePtr: usize, nameLen: i32, outFlagsBox: ptr<CompFlags>, depth: i32): ClassId {
+function findCompTypeInClassHierarchy(tbl: MoClassTable, classId: ClassId, namePtr: usize, nameLen: i32, outFlagsBox: ptr<CompFlags>, depth: i32): ClassId {
   return findElementInClassHierarchy(tbl, classId, namePtr, nameLen, outFlagsBox, 0 as ptr<i32>, depth);
 }
 
-fn enumSpecContainsLiteral(arena: CstArena, spec: CstId, litP: usize, litL: i32): bool {
+function enumSpecContainsLiteral(arena: CstArena, spec: CstId, litP: usize, litL: i32): bool {
   if (spec < 0 || !moIsRule(arena, spec, CST_R_SHORT_CLASS_SPECIFIER) || !moHasChildTok(arena, spec, TOK_KW_ENUMERATION)) {
     return false;
   }
@@ -877,7 +877,7 @@ fn enumSpecContainsLiteral(arena: CstArena, spec: CstId, litP: usize, litL: i32)
   return false;
 }
 
-fn findRedeclEnumSpecInMod(arena: CstArena, modId: CstId, typeNameP: usize, typeNameL: i32): CstId {
+function findRedeclEnumSpecInMod(arena: CstArena, modId: CstId, typeNameP: usize, typeNameL: i32): CstId {
   if (modId < 0) return CST_NONE;
   let argList: CstId = moFindChildRule(arena, modId, CST_R_ARGUMENT_LIST);
   if (argList < 0) argList = moFindChildRule(arena, modId, CST_R_ARG_OR_INH_LIST);
@@ -890,11 +890,11 @@ fn findRedeclEnumSpecInMod(arena: CstArena, modId: CstId, typeNameP: usize, type
       let erd: CstId = moFindChildRule(arena, cur, CST_R_ELEMENT_REDECLARATION);
       if (erd >= 0) {
         let erpl: CstId = moFindChildRule(arena, erd, CST_R_ELEMENT_REPLACEABLE);
-        let cont: CstId = erpl >= 0 ? erpl : erd;
+        let cont: CstId = erpl if erpl >= 0 else erd;
         let clsDef: CstId = moFindChildRule(arena, cont, CST_R_CLASS_DEFINITION);
         if (clsDef >= 0) {
           let spec: CstId = moClassSpec(arena, clsDef);
-          let nm: CstId = spec >= 0 ? moClassNameNode(arena, clsDef) : CST_NONE;
+          let nm: CstId = moClassNameNode(arena, clsDef) if spec >= 0 else CST_NONE;
           if (spec >= 0 && nm >= 0 && moIsRule(arena, spec, CST_R_SHORT_CLASS_SPECIFIER) && moHasChildTok(arena, spec, TOK_KW_ENUMERATION)) {
             if (stdSliceEq(cstTextPtr(arena, nm), cstTextLen(arena, nm), typeNameP, typeNameL)) return spec;
           }
@@ -906,7 +906,7 @@ fn findRedeclEnumSpecInMod(arena: CstArena, modId: CstId, typeNameP: usize, type
   return CST_NONE;
 }
 
-fn findRedeclEnumSpecInClass(tbl: MoClassTable, ownerClsId: ClassId, typeNameP: usize, typeNameL: i32): CstId {
+function findRedeclEnumSpecInClass(tbl: MoClassTable, ownerClsId: ClassId, typeNameP: usize, typeNameL: i32): CstId {
   if (ownerClsId < 0) return CST_NONE;
   let arena: CstArena = tbl.arena;
   let ce: MoClassEntry = moClassEntry(tbl, ownerClsId);
@@ -937,7 +937,7 @@ fn findRedeclEnumSpecInClass(tbl: MoClassTable, ownerClsId: ClassId, typeNameP: 
   return CST_NONE;
 }
 
-fn checkEnumLiteralDotted(tbl: MoClassTable, scopeClsId: ClassId, p: usize, len: i32, outClsBox: ptr<ClassId>): bool {
+function checkEnumLiteralDotted(tbl: MoClassTable, scopeClsId: ClassId, p: usize, len: i32, outClsBox: ptr<ClassId>): bool {
   let arena: CstArena = tbl.arena;
   let lastDot: i32 = -1;
   for (let i: i32 = 0; i < len; i += 1) {
@@ -971,7 +971,7 @@ fn checkEnumLiteralDotted(tbl: MoClassTable, scopeClsId: ClassId, p: usize, len:
       let rSpec: CstId = findRedeclEnumSpecInClass(tbl, ownerCls, p + ((prevDot + 1) as usize), lastDot - prevDot - 1);
       if (rSpec >= 0 && enumSpecContainsLiteral(arena, rSpec, litP, litL)) {
         let eCls0: ClassId = moLookupClass(tbl, scopeClsId, p, lastDot);
-        if ((outClsBox as usize) != 0) outClsBox[0] = eCls0 >= 0 ? moResolveClassAlias(tbl, eCls0) : ownerCls;
+        if ((outClsBox as usize) != 0) outClsBox[0] = moResolveClassAlias(tbl, eCls0) if eCls0 >= 0 else ownerCls;
         return true;
       }
     }
@@ -989,7 +989,7 @@ fn checkEnumLiteralDotted(tbl: MoClassTable, scopeClsId: ClassId, p: usize, len:
   return false;
 }
 
-fn findCompDeclInElList(
+function findCompDeclInElList(
   tbl: MoClassTable,
   elListId: CstId,
   namePtr: usize,
@@ -1026,7 +1026,7 @@ fn findCompDeclInElList(
   return CST_NONE;
 }
 
-fn findCompDeclNodeInClass(
+function findCompDeclNodeInClass(
   tbl: MoClassTable,
   classId: ClassId,
   namePtr: usize,
@@ -1077,7 +1077,7 @@ fn findCompDeclNodeInClass(
   return CST_NONE;
 }
 
-fn findCompRedeclInClass(tbl: MoClassTable, classId: ClassId, compNamePtr: usize, compNameLen: i32, subNamePtr: usize, subNameLen: i32): ClassId {
+function findCompRedeclInClass(tbl: MoClassTable, classId: ClassId, compNamePtr: usize, compNameLen: i32, subNamePtr: usize, subNameLen: i32): ClassId {
   let arena: CstArena = tbl.arena;
   let cdId: CstId = findCompDeclNodeInClass(tbl, classId, compNamePtr, compNameLen, 0 as ptr<CstId>, 0);
   if (cdId < 0) return CLASS_NONE;
@@ -1096,7 +1096,7 @@ fn findCompRedeclInClass(tbl: MoClassTable, classId: ClassId, compNamePtr: usize
       let ua: UnpackedArg = moUnpackArgument(arena, argId);
       if (ua.valid && (ua.modFlags & MO_MOD_REDECLARE) != 0 && ua.targetName >= 0) {
         if (stdSliceEq(cstTextPtr(arena, ua.targetName), cstTextLen(arena, ua.targetName), subNamePtr, subNameLen)) {
-          let tyNodeId: CstId = ua.redeclType >= 0 ? ua.redeclType : ua.valCst;
+          let tyNodeId: CstId = ua.redeclType if ua.redeclType >= 0 else ua.valCst;
           if (tyNodeId >= 0 && !moIsTok(arena, tyNodeId, TOK_KW_BREAK)) {
             return moLookupClass(tbl, classId, cstTextPtr(arena, tyNodeId), cstTextLen(arena, tyNodeId));
           }
@@ -1108,7 +1108,7 @@ fn findCompRedeclInClass(tbl: MoClassTable, classId: ClassId, compNamePtr: usize
   return CLASS_NONE;
 }
 
-fn findClassRedeclInExtendsList(
+function findClassRedeclInExtendsList(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   typeClsId: ClassId,
@@ -1161,7 +1161,7 @@ fn findClassRedeclInExtendsList(
   return typeClsId;
 }
 
-fn findClassRedeclInExtends(tbl: MoClassTable, scopeClsId: ClassId, typeClsId: ClassId, depth: i32): ClassId {
+function findClassRedeclInExtends(tbl: MoClassTable, scopeClsId: ClassId, typeClsId: ClassId, depth: i32): ClassId {
   if (depth > 6 || scopeClsId < 0 || typeClsId < 0) return typeClsId;
   let arena: CstArena = tbl.arena;
   let tce: MoClassEntry = moClassEntry(tbl, typeClsId);
@@ -1186,7 +1186,7 @@ fn findClassRedeclInExtends(tbl: MoClassTable, scopeClsId: ClassId, typeClsId: C
 
 // Resolves a dotted variable reference `p[0..len]` from `scopeClsId`.
 // Returns: >=0 = component's classId, -3 (CLS_BUILTIN) = builtin/resolved leaf, -2 (CLS_SKIP) = expandable/skip, -1 (CLASS_NONE) = not found.
-fn resolveDottedVarInScopeFull(
+function resolveDottedVarInScopeFull(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   p: usize,
@@ -1215,7 +1215,7 @@ fn resolveDottedVarInScopeFull(
   }
 
   let fullId: NameId = stringInternerIntern(tbl.internerPtr, p, len);
-  if (loopScope != 0 && hashMapU64Get(loopScope, fullId as u64, 0 as i64) > 0) {
+  if (loopScope != 0 && hashMapU64Get(loopScope, fullId as u64, 0i64) > 0) {
     if ((outSemTyBox as usize) != 0) outSemTyBox[0] = TY_INT;
     return CLS_BUILTIN;
   }
@@ -1319,7 +1319,7 @@ fn resolveDottedVarInScopeFull(
       let segQId: NameId = stringInternerIntern(tbl.internerPtr, p + (sStart as usize), sLen);
       let walkCls: ClassId = curCls;
       while (walkCls >= 0) {
-        let impQId: i64 = hashMapU64Get(tbl.importMap, ((walkCls as u64) << 32) | ((segQId as u64) & 0xffffffff as u64), -1 as i64);
+        let impQId: i64 = hashMapU64Get(tbl.importMap, ((walkCls as u64) << 32) | ((segQId as u64) & 0xffffffff as u64), -1i64);
         if (impQId >= 0) {
           let impP: usize = stringInternerPtr(tbl.internerPtr, impQId as NameId);
           let impL: i32 = stringInternerLen(tbl.internerPtr, impQId as NameId);
@@ -1331,10 +1331,10 @@ fn resolveDottedVarInScopeFull(
             break;
           }
         }
-        let wi: i32 = (hashMapU64Get(tbl.wildHeadMap, walkCls as u64, 0 as i64) as i32) - 1;
+        let wi: i32 = (hashMapU64Get(tbl.wildHeadMap, walkCls as u64, 0i64) as i32) - 1;
         while (wi >= 0) {
           let pkgQId: NameId = tbl.wildPkgPtr[wi];
-          let pkgCls: i64 = hashMapU64Get(tbl.byQNameMap, pkgQId as u64, -1 as i64);
+          let pkgCls: i64 = hashMapU64Get(tbl.byQNameMap, pkgQId as u64, -1i64);
           if (pkgCls >= 0) {
             let wHit: ClassId = findElementInClassHierarchy(tbl, pkgCls as ClassId, p + (sStart as usize), sLen, fBox, tBox, 0);
             if (wHit != CLASS_NONE) {
@@ -1376,11 +1376,11 @@ fn resolveDottedVarInScopeFull(
   }
   if ((outSemTyBox as usize) != 0) outSemTyBox[0] = tBox[0];
   if ((outClsBox as usize) != 0) outClsBox[0] = curCls;
-  if ((outFlagsBox as usize) != 0) outFlagsBox[0] = fBox[0] | (inheritedConst ? MO_PFX_CONST : 0);
+  if ((outFlagsBox as usize) != 0) outFlagsBox[0] = fBox[0] | (MO_PFX_CONST if inheritedConst else 0);
   return curCls;
 }
 
-fn resolveDottedVarInScopeEx(
+function resolveDottedVarInScopeEx(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   p: usize,
@@ -1396,7 +1396,7 @@ fn resolveDottedVarInScopeEx(
   );
 }
 
-fn resolveDottedVarInScope(
+function resolveDottedVarInScope(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   p: usize,
@@ -1408,7 +1408,7 @@ fn resolveDottedVarInScope(
   return resolveDottedVarInScopeEx(tbl, scopeClsId, p, len, loopScope, outSemTyBox, outClsBox, 0 as ptr<i32>, 0 as ptr<ClassId>);
 }
 
-fn compRefHasSubscripts(arena: CstArena, crefId: CstId): bool {
+function compRefHasSubscripts(arena: CstArena, crefId: CstId): bool {
   let ch: CstId = cstFirstChild(arena, crefId);
   while (ch >= 0) {
     if (moIsRule(arena, ch, CST_R_COMP_REF_SEG)) {
@@ -1421,7 +1421,7 @@ fn compRefHasSubscripts(arena: CstArena, crefId: CstId): bool {
 
 // Builds a dotted string from all CST_R_COMP_REF_SEG identifiers of a CST_R_COMPONENT_REFERENCE (ignoring subscripts).
 // Allocates result in scratch memory (caller owns scratchMark).
-fn buildCompRefDottedName(arena: CstArena, crefId: CstId): StrSlice {
+function buildCompRefDottedName(arena: CstArena, crefId: CstId): StrSlice {
   let totalLen: i32 = 0;
   let segCnt: i32 = 0;
   let ch: CstId = cstFirstChild(arena, crefId);
@@ -1446,7 +1446,7 @@ fn buildCompRefDottedName(arena: CstArena, crefId: CstId): StrSlice {
       let idNode: CstId = moFindChildRule(arena, ch, CST_R_CLASS_IDENT);
       if (idNode >= 0) {
         if (!first) {
-          store<u8>(buf + (off as usize), 46 as u8);
+          store<u8>(buf + (off as usize), 46u8);
           off += 1;
         }
         let sl: i32 = cstTextLen(arena, idNode);
@@ -1460,7 +1460,7 @@ fn buildCompRefDottedName(arena: CstArena, crefId: CstId): StrSlice {
   return strSlice(buf, off);
 }
 
-fn countSubscripts(arena: CstArena, subsId: CstId): i32 {
+function countSubscripts(arena: CstArena, subsId: CstId): i32 {
   if (subsId < 0) return 0;
   let cnt: i32 = 0;
   let ch: CstId = cstFirstChild(arena, subsId);
@@ -1471,7 +1471,7 @@ fn countSubscripts(arena: CstArena, subsId: CstId): i32 {
   return cnt;
 }
 
-fn findCompDimsNode(arena: CstArena, ccId: CstId, cdId: CstId): CstId {
+function findCompDimsNode(arena: CstArena, ccId: CstId, cdId: CstId): CstId {
   if (cdId >= 0) {
     let dd: CstId = moDeclDims(arena, cdId);
     if (dd >= 0) return dd;
@@ -1482,7 +1482,7 @@ fn findCompDimsNode(arena: CstArena, ccId: CstId, cdId: CstId): CstId {
   return CST_NONE;
 }
 
-fn countCompDimsTotal(arena: CstArena, ccId: CstId, cdId: CstId): i32 {
+function countCompDimsTotal(arena: CstArena, ccId: CstId, cdId: CstId): i32 {
   let total: i32 = 0;
   if (cdId >= 0) {
     let dd: CstId = moDeclDims(arena, cdId);
@@ -1495,7 +1495,7 @@ fn countCompDimsTotal(arena: CstArena, ccId: CstId, cdId: CstId): i32 {
   return total;
 }
 
-fn parseSimplePosInt(p: usize, len: i32): i32 {
+function parseSimplePosInt(p: usize, len: i32): i32 {
   if (len <= 0) return -1;
   let v: i32 = 0;
   for (let i: i32 = 0; i < len; i += 1) {
@@ -1503,10 +1503,10 @@ fn parseSimplePosInt(p: usize, len: i32): i32 {
     if (ch < 48 || ch > 57) return -1;
     v = v * 10 + (ch - 48);
   }
-  return v > 0 ? v : -1;
+  return v if v > 0 else -1;
 }
 
-fn appendStaticDimsFromNode(arena: CstArena, subsId: CstId, outDims: ptr<i32>, ndimBox: ptr<i32>, maxDims: i32): bool {
+function appendStaticDimsFromNode(arena: CstArena, subsId: CstId, outDims: ptr<i32>, ndimBox: ptr<i32>, maxDims: i32): bool {
   if (subsId < 0) return true;
   let ch: CstId = cstFirstChild(arena, subsId);
   while (ch >= 0) {
@@ -1524,7 +1524,7 @@ fn appendStaticDimsFromNode(arena: CstArena, subsId: CstId, outDims: ptr<i32>, n
   return true;
 }
 
-fn collectCompStaticDims(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId, outDims: ptr<i32>, maxDims: i32): i32 {
+function collectCompStaticDims(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId, outDims: ptr<i32>, maxDims: i32): i32 {
   let arena: CstArena = tbl.arena;
   let exprId: CstId = moUnwrapExpr(arena, rawExprId);
   if (exprId < 0 || !moIsRule(arena, exprId, CST_R_COMPONENT_REFERENCE)) return -1;
@@ -1559,7 +1559,7 @@ fn collectCompStaticDims(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstI
   return res;
 }
 
-fn combineBinSemTy(opK: TokKind, lTy: i32, lCls: ClassId, rTy: i32, rCls: ClassId, outClsBox: ptr<ClassId>): i32 {
+function combineBinSemTy(opK: TokKind, lTy: i32, lCls: ClassId, rTy: i32, rCls: ClassId, outClsBox: ptr<ClassId>): i32 {
   if (opK == TOK_LT || opK == TOK_GT || opK == GLR_OP_LE || opK == GLR_OP_GE || opK == GLR_OP_EQEQ || opK == GLR_OP_NEQ || opK == TOK_KW_AND || opK == TOK_KW_OR) {
     if ((outClsBox as usize) != 0) outClsBox[0] = CLASS_NONE;
     return TY_BOOL;
@@ -1583,7 +1583,7 @@ fn combineBinSemTy(opK: TokKind, lTy: i32, lCls: ClassId, rTy: i32, rCls: ClassI
   return TY_UNKNOWN;
 }
 
-fn inferBuiltinOrUserCallSemType(
+function inferBuiltinOrUserCallSemType(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   cp: usize,
@@ -1632,7 +1632,7 @@ fn inferBuiltinOrUserCallSemType(
     return inferExprSemType(tbl, scopeClsId, firstArgExprId, loopScope, outClsBox);
   }
   if (stdSliceEq(cp, cl, "smooth" as usize, 6) || stdSliceEq(cp, cl, "cat" as usize, 3)) {
-    return inferExprSemType(tbl, scopeClsId, secondArgExprId >= 0 ? secondArgExprId : firstArgExprId, loopScope, outClsBox);
+    return inferExprSemType(tbl, scopeClsId, secondArgExprId if secondArgExprId >= 0 else firstArgExprId, loopScope, outClsBox);
   }
   if (stdSliceEq(cp, cl, "min" as usize, 3) || stdSliceEq(cp, cl, "max" as usize, 3)) {
     let t0: i32 = inferExprSemType(tbl, scopeClsId, firstArgExprId, loopScope, outClsBox);
@@ -1648,8 +1648,8 @@ fn inferBuiltinOrUserCallSemType(
     let impPBox: ptr<usize> = scratchAlloc(8) as ptr<usize>;
     let impLBox: ptr<i32> = scratchAlloc(4) as ptr<i32>;
     let hasImp: bool = moResolveImportAliasSlice(tbl, scopeClsId, cp, cl, impPBox, impLBox) && isBuiltinFnName(impPBox[0], impLBox[0]);
-    let impP: usize = hasImp ? impPBox[0] : 0;
-    let impL: i32 = hasImp ? impLBox[0] : 0;
+    let impP: usize = impPBox[0] if hasImp else 0;
+    let impL: i32 = impLBox[0] if hasImp else 0;
     scratchReset(mImp);
     if (hasImp) {
       return inferBuiltinOrUserCallSemType(
@@ -1720,7 +1720,7 @@ fn inferBuiltinOrUserCallSemType(
   return TY_UNKNOWN;
 }
 
-fn inferExprSemType(
+function inferExprSemType(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   rawExprId: CstId,
@@ -1768,7 +1768,7 @@ fn inferExprSemType(
   if (k == CST_R_LOGICAL_FACTOR) {
     if (moHasChildTok(arena, exprId, TOK_KW_NOT)) {
       let relN: CstId = moFindChildRule(arena, exprId, CST_R_RELATION);
-      let innerTy: i32 = relN >= 0 ? inferExprSemType(tbl, scopeClsId, relN, loopScope, outClsBox) : TY_UNKNOWN;
+      let innerTy: i32 = inferExprSemType(tbl, scopeClsId, relN, loopScope, outClsBox) if relN >= 0 else TY_UNKNOWN;
       if (innerTy == TY_RECORD && (outClsBox as usize) != 0 && outClsBox[0] >= 0) {
         let notFn: ClassId = findClassMemberInHierarchy(tbl, outClsBox[0], "'not'" as usize, 5, 0);
         if (notFn >= 0) return TY_RECORD;
@@ -1849,7 +1849,7 @@ fn inferExprSemType(
     }
     let tClsBox: ptr<ClassId> = scratchAlloc(4) as ptr<ClassId>;
     let tTy: i32 = inferExprSemType(tbl, scopeClsId, thenId, loopScope, tClsBox);
-    let eTy: i32 = elseId >= 0 ? inferExprSemType(tbl, scopeClsId, elseId, loopScope, 0 as ptr<ClassId>) : TY_UNKNOWN;
+    let eTy: i32 = inferExprSemType(tbl, scopeClsId, elseId, loopScope, 0 as ptr<ClassId>) if elseId >= 0 else TY_UNKNOWN;
     if (tTy == eTy) {
       if ((outClsBox as usize) != 0) outClsBox[0] = tClsBox[0];
       return tTy;
@@ -1863,7 +1863,7 @@ fn inferExprSemType(
     if (ts >= 0) {
       let fCls: ClassId = moLookupClass(tbl, scopeClsId, cstTextPtr(arena, ts), cstTextLen(arena, ts));
       if ((outClsBox as usize) != 0) outClsBox[0] = fCls;
-      return fCls >= 0 ? TY_CLASS : TY_UNKNOWN;
+      return TY_CLASS if fCls >= 0 else TY_UNKNOWN;
     }
     return TY_UNKNOWN;
   }
@@ -1875,9 +1875,9 @@ fn inferExprSemType(
       if (moIsTok(arena, ci.callee, TOK_KW_INITIAL)) return TY_BOOL;
       let vals: ptr<CstId> = scratchAlloc(8) as ptr<CstId>;
       let names: ptr<CstId> = scratchAlloc(8) as ptr<CstId>;
-      let cnt: i32 = ci.argCont >= 0 ? moCollectCallArgs(arena, ci.argCont, vals, names, 2) : 0;
-      let a0: CstId = cnt > 0 ? vals[0] : CST_NONE;
-      let a1: CstId = cnt > 1 ? vals[1] : CST_NONE;
+      let cnt: i32 = moCollectCallArgs(arena, ci.argCont, vals, names, 2) if ci.argCont >= 0 else 0;
+      let a0: CstId = vals[0] if cnt > 0 else CST_NONE;
+      let a1: CstId = vals[1] if cnt > 1 else CST_NONE;
       if (moIsTok(arena, ci.callee, TOK_KW_PURE)) {
         return inferExprSemType(tbl, scopeClsId, a0, loopScope, outClsBox);
       }
@@ -1984,7 +1984,7 @@ fn inferExprSemType(
   return TY_UNKNOWN;
 }
 
-fn isBuiltinFnName(p: usize, len: i32): bool {
+function isBuiltinFnName(p: usize, len: i32): bool {
   return (
     stdSliceEq(p, len, "sin" as usize, 3) || stdSliceEq(p, len, "cos" as usize, 3) ||
     stdSliceEq(p, len, "tan" as usize, 3) || stdSliceEq(p, len, "asin" as usize, 4) ||
@@ -2031,7 +2031,7 @@ fn isBuiltinFnName(p: usize, len: i32): bool {
   );
 }
 
-fn collectCallArgsEx(
+function collectCallArgsEx(
   arena: CstArena,
   argContainerId: CstId,
   outVals: ptr<CstId>,
@@ -2079,25 +2079,25 @@ fn collectCallArgsEx(
   return cnt;
 }
 
-fn pushLoopScope(tbl: MoClassTable, loopScope: usize, idxNodeId: CstId): NameId {
+function pushLoopScope(tbl: MoClassTable, loopScope: usize, idxNodeId: CstId): NameId {
   let arena: CstArena = tbl.arena;
   if (!moIsRule(arena, idxNodeId, CST_R_FOR_INDEX)) return NAME_NONE;
   let idNode: CstId = cstField_name(arena as usize, idxNodeId);
   if (idNode < 0) idNode = moFindChildTok(arena, idxNodeId, LEX_IDENT);
   if (idNode < 0) return NAME_NONE;
   let id: NameId = stringInternerIntern(tbl.internerPtr, cstTextPtr(arena, idNode), cstTextLen(arena, idNode));
-  let prev: i64 = hashMapU64Get(loopScope, id as u64, 0 as i64);
+  let prev: i64 = hashMapU64Get(loopScope, id as u64, 0i64);
   hashMapU64Set(loopScope, id as u64, prev + 1);
   return id;
 }
 
-fn popLoopScope(loopScope: usize, id: NameId): void {
+function popLoopScope(loopScope: usize, id: NameId): void {
   if (id < 0) return;
-  let prev: i64 = hashMapU64Get(loopScope, id as u64, 0 as i64);
+  let prev: i64 = hashMapU64Get(loopScope, id as u64, 0i64);
   if (prev > 0) hashMapU64Set(loopScope, id as u64, prev - 1);
 }
 
-fn lintCallArgsM3006(
+function lintCallArgsM3006(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   cp: usize,
@@ -2117,7 +2117,7 @@ fn lintCallArgsM3006(
   let argCnt: i32 = collectCallArgsEx(arena, argCont, argVals, argNames, 64);
   if (argCnt <= 0) return 0;
   let a0Id: CstId = argVals[0];
-  let a1Id: CstId = argCnt > 1 ? argVals[1] : CST_NONE;
+  let a1Id: CstId = argVals[1] if argCnt > 1 else CST_NONE;
   if (a0Id < 0) return 0;
 
   // Builtin 1-arg / 2-arg numeric math functions
@@ -2167,7 +2167,7 @@ fn lintCallArgsM3006(
   if (stdSliceEq(cp, cl, "inStream" as usize, 8) || stdSliceEq(cp, cl, "actualStream" as usize, 12)) {
     let au: CstId = moUnwrapExpr(arena, a0Id);
     if (au >= 0 && (moIsRule(arena, au, CST_R_COMPONENT_REFERENCE) || moIsTok(arena, au, LEX_IDENT))) {
-      let dotted: StrSlice = compRefHasSubscripts(arena, au) ? buildCompRefDottedName(arena, au) : strSlice(cstTextPtr(arena, au), cstTextLen(arena, au));
+      let dotted: StrSlice = buildCompRefDottedName(arena, au) if compRefHasSubscripts(arena, au) else strSlice(cstTextPtr(arena, au), cstTextLen(arena, au));
       let flBox: ptr<CompFlags> = scratchAlloc(4) as ptr<CompFlags>;
       let resC: ClassId = resolveDottedVarInScopeFull(
         tbl, scopeClsId, dotted.ptr, dotted.len, loopScope,
@@ -2356,7 +2356,7 @@ fn lintCallArgsM3006(
     while (elemId >= 0 && inCnt < 16) {
       if (moIsRule(arena, elemId, CST_R_ELEMENT)) {
         let ccId: CstId = moFindChildRule(arena, elemId, CST_R_COMPONENT_CLAUSE);
-        let cFlags: CompFlags = ccId >= 0 ? moCompClauseFlags(arena, ccId, elemId, sec.elProt[si]) : 0;
+        let cFlags: CompFlags = moCompClauseFlags(arena, ccId, elemId, sec.elProt[si]) if ccId >= 0 else 0;
         if (ccId >= 0 && (cFlags & MO_PFX_INPUT) != 0) {
           let tId: CstId = moCompClauseType(arena, ccId);
           let cListId: CstId = moFindChildRule(arena, ccId, CST_R_COMPONENT_LIST);
@@ -2437,7 +2437,7 @@ fn lintCallArgsM3006(
   return errs;
 }
 
-fn parseIntLit(srcPtr: usize, start: i32, end: i32): i32 {
+function parseIntLit(srcPtr: usize, start: i32, end: i32): i32 {
   if (end <= start) return -1;
   let v: i32 = 0;
   for (let i: i32 = start; i < end; i += 1) {
@@ -2448,7 +2448,7 @@ fn parseIntLit(srcPtr: usize, start: i32, end: i32): i32 {
   return v;
 }
 
-fn countArrayArgExprs(arena: CstArena, aaId: CstId): i32 {
+function countArrayArgExprs(arena: CstArena, aaId: CstId): i32 {
   if (aaId < 0) return 0;
   let cnt: i32 = 0;
   let ch: CstId = cstFirstChild(arena, aaId);
@@ -2459,7 +2459,7 @@ fn countArrayArgExprs(arena: CstArena, aaId: CstId): i32 {
   return cnt;
 }
 
-fn checkArrayLiteralDims(arena: CstArena, ccId: CstId, cdId: CstId, rawExprId: CstId): bool {
+function checkArrayLiteralDims(arena: CstArena, ccId: CstId, cdId: CstId, rawExprId: CstId): bool {
   if (cdId < 0 || rawExprId < 0) return true;
   let exprId: CstId = moUnwrapExpr(arena, rawExprId);
   if (exprId < 0 || !moIsRule(arena, exprId, CST_R_PRIMARY)) return true;
@@ -2541,7 +2541,7 @@ fn checkArrayLiteralDims(arena: CstArena, ccId: CstId, cdId: CstId, rawExprId: C
   return true;
 }
 
-fn combineBinArrayRank(opK: TokKind, r0: i32, r1: i32): i32 {
+function combineBinArrayRank(opK: TokKind, r0: i32, r1: i32): i32 {
   if (opK == TOK_LT || opK == TOK_GT || opK == GLR_OP_LE || opK == GLR_OP_GE || opK == GLR_OP_EQEQ || opK == GLR_OP_NEQ || opK == TOK_KW_AND || opK == TOK_KW_OR) {
     return -1;
   }
@@ -2552,7 +2552,7 @@ fn combineBinArrayRank(opK: TokKind, r0: i32, r1: i32): i32 {
   return -1;
 }
 
-fn exprArrayRankHint(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId): i32 {
+function exprArrayRankHint(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId): i32 {
   if (rawExprId < 0) return -1;
   let arena: CstArena = tbl.arena;
   let exprId: CstId = moUnwrapExpr(arena, rawExprId);
@@ -2578,7 +2578,7 @@ fn exprArrayRankHint(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId): 
     if (stdSliceEq(p, len, "time" as usize, 4) || stdSliceEq(p, len, "end" as usize, 3)) return 0;
     let mark: usize = scratchMark();
     defer scratchReset(mark);
-    let dotted: StrSlice = compRefHasSubscripts(arena, exprId) ? buildCompRefDottedName(arena, exprId) : strSlice(p, len);
+    let dotted: StrSlice = buildCompRefDottedName(arena, exprId) if compRefHasSubscripts(arena, exprId) else strSlice(p, len);
     for (let i: i32 = 0; i < dotted.len; i += 1) {
       if ((load<u8>(dotted.ptr + (i as usize)) as i32) == 46) return -1;
     }
@@ -2613,7 +2613,7 @@ fn exprArrayRankHint(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId): 
       segCh = cstNextSibling(arena, segCh);
     }
     let rem: i32 = declRank - scalarSubs;
-    return rem >= 0 ? rem : 0;
+    return rem if rem >= 0 else 0;
   }
 
   if (k == CST_R_SIMPLE_EXPRESSION) return 1; // Range a:b or a:b:c
@@ -2668,7 +2668,7 @@ fn exprArrayRankHint(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId): 
       let cnt: i32 = collectCallArgsEx(arena, ci.argCont, vals, names, 16);
       if (stdSliceEq(cp, cl, "fill" as usize, 4) && cnt >= 2) {
         let baseR: i32 = exprArrayRankHint(tbl, scopeClsId, vals[0]);
-        return (baseR >= 0 ? baseR : 0) + (cnt - 1);
+        return (baseR if baseR >= 0 else 0) + (cnt - 1);
       }
       if ((stdSliceEq(cp, cl, "zeros" as usize, 5) || stdSliceEq(cp, cl, "ones" as usize, 4)) && cnt >= 1) {
         return cnt;
@@ -2686,7 +2686,7 @@ fn exprArrayRankHint(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId): 
       let firstElem: CstId = moFindChildRule(arena, aaId, CST_R_EXPRESSION);
       if (firstElem < 0) return 1;
       let subRank: i32 = exprArrayRankHint(tbl, scopeClsId, firstElem);
-      return subRank >= 0 ? (subRank + 1) : 1;
+      return (subRank + 1) if subRank >= 0 else 1;
     }
     if (moIsTok(arena, fc, TOK_LBRACK)) return 2;
     if (moIsTok(arena, fc, TOK_LPAREN)) {
@@ -2715,7 +2715,7 @@ fn exprArrayRankHint(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId): 
   return -1;
 }
 
-fn checkPkgMemberBinding(tbl: MoClassTable, pkgCls: ClassId, p: usize, len: i32, diagBufPtr: usize): i32 {
+function checkPkgMemberBinding(tbl: MoClassTable, pkgCls: ClassId, p: usize, len: i32, diagBufPtr: usize): i32 {
   if (pkgCls < 0) return 0;
   let lastDot: i32 = -1;
   for (let i: i32 = 0; i < len; i += 1) {
@@ -2769,7 +2769,7 @@ fn checkPkgMemberBinding(tbl: MoClassTable, pkgCls: ClassId, p: usize, len: i32,
   return 0;
 }
 
-fn lintCompRef(
+function lintCompRef(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   crefId: CstId,
@@ -2843,7 +2843,7 @@ fn lintCompRef(
   // Check subscript count on each subscripted segment
   let curCls: ClassId = scopeClsId;
   let prefixCap: i32 = (cn.end - cn.start) + 4;
-  let prefixBuf: usize = scratchAlloc(prefixCap > 16 ? prefixCap : 16);
+  let prefixBuf: usize = scratchAlloc(prefixCap if prefixCap > 16 else 16);
   let prefixLen: i32 = 0;
   let segIdx: i32 = 0;
   let ccBox: ptr<CstId> = scratchAlloc(4) as ptr<CstId>;
@@ -2857,7 +2857,7 @@ fn lintCompRef(
         let sp: usize = cstTextPtr(arena, idNode);
         let sl: i32 = cstTextLen(arena, idNode);
         if (segIdx > 0) {
-          store<u8>(prefixBuf + (prefixLen as usize), 46 as u8);
+          store<u8>(prefixBuf + (prefixLen as usize), 46u8);
           prefixLen += 1;
         }
         copySlice(prefixBuf + (prefixLen as usize), sp, sl);
@@ -2887,12 +2887,12 @@ fn lintCompRef(
             let dd: CstId = moDeclDims(arena, cdId);
             let okDims: bool = true;
             if (dd >= 0) {
-              okDims = (segIdx == 0) ? appendStaticDimsInScope(tbl, curCls, dd, declDims, ndimBox, 4) : appendStaticDimsFromNode(arena, dd, declDims, ndimBox, 4);
+              okDims = appendStaticDimsInScope(tbl, curCls, dd, declDims, ndimBox, 4) if (segIdx == 0) else appendStaticDimsFromNode(arena, dd, declDims, ndimBox, 4);
             }
             if (okDims) {
               let ccDims: CstId = moFindChildRule(arena, ccBox[0], CST_R_ARRAY_SUBSCRIPTS);
               if (ccDims >= 0) {
-                okDims = (segIdx == 0) ? appendStaticDimsInScope(tbl, curCls, ccDims, declDims, ndimBox, 4) : appendStaticDimsFromNode(arena, ccDims, declDims, ndimBox, 4);
+                okDims = appendStaticDimsInScope(tbl, curCls, ccDims, declDims, ndimBox, 4) if (segIdx == 0) else appendStaticDimsFromNode(arena, ccDims, declDims, ndimBox, 4);
               }
             }
             if (okDims && ndimBox[0] > 0) {
@@ -2931,7 +2931,7 @@ fn lintCompRef(
   return errs;
 }
 
-fn lintForIndicesAndPush(
+function lintForIndicesAndPush(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   forIndsId: CstId,
@@ -2974,7 +2974,7 @@ fn lintForIndicesAndPush(
   return (errs << 16) | (pushedCnt & 0xffff);
 }
 
-fn lintCallArgsWalk(
+function lintCallArgsWalk(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   callNodeId: CstId,
@@ -3008,21 +3008,19 @@ fn lintCallArgsWalk(
       if (!resolvedCompOrMember) {
         let lastDot: i32 = -1;
         for (let di: i32 = 0; di < cl; di += 1) {
-          if (load<u8>(cp + (di as usize)) == (46 as u8)) lastDot = di;
+          if (load<u8>(cp + (di as usize)) == (46u8)) lastDot = di;
         }
         if (lastDot > 0) {
           let curC: ClassId = scopeClsId;
-          let pos: i32 = (load<u8>(cp) == (46 as u8)) ? 1 : 0;
+          let pos: i32 = 1 if (load<u8>(cp) == (46u8)) else 0;
           while (pos < lastDot && curC >= 0) {
             let s0: i32 = pos;
-            while (pos < lastDot && load<u8>(cp + (pos as usize)) != (46 as u8)) pos += 1;
+            while (pos < lastDot && load<u8>(cp + (pos as usize)) != (46u8)) pos += 1;
             let sL: i32 = pos - s0;
             if (sL > 0) {
               let nxtC: ClassId = findCompTypeInClassHierarchy(tbl, curC, cp + (s0 as usize), sL, 0 as ptr<CompFlags>, 0);
               if (nxtC == CLASS_NONE) {
-                nxtC = curC == scopeClsId
-                  ? moLookupClass(tbl, scopeClsId, cp + (s0 as usize), sL)
-                  : findClassMemberInHierarchy(tbl, curC, cp + (s0 as usize), sL, 0);
+                nxtC = moLookupClass(tbl, scopeClsId, cp + (s0 as usize), sL) if curC == scopeClsId else findClassMemberInHierarchy(tbl, curC, cp + (s0 as usize), sL, 0);
               }
               if (nxtC >= 0) {
                 curC = moResolveClassAlias(tbl, findClassRedeclInExtends(tbl, scopeClsId, nxtC, 0));
@@ -3030,7 +3028,7 @@ fn lintCallArgsWalk(
                 curC = CLASS_NONE;
               }
             }
-            if (pos < lastDot && load<u8>(cp + (pos as usize)) == (46 as u8)) pos += 1;
+            if (pos < lastDot && load<u8>(cp + (pos as usize)) == (46u8)) pos += 1;
           }
           if (curC >= 0 && lastDot + 1 < cl) {
             let fp: usize = cp + ((lastDot + 1) as usize);
@@ -3102,7 +3100,7 @@ fn lintCallArgsWalk(
         if (au >= 0 && moIsRule(arena, au, CST_R_PRIMARY) &&
             moIsTok(arena, cstFirstChild(arena, au), TOK_LBRACE)) {
           let subAa: CstId = moFindChildRule(arena, au, CST_R_ARRAY_ARGUMENTS);
-          let ac: i32 = subAa >= 0 ? countArrayArgExprs(arena, subAa) : 0;
+          let ac: i32 = countArrayArgExprs(arena, subAa) if subAa >= 0 else 0;
           if (firstArrLen < 0) firstArrLen = ac;
           else if (ac != firstArrLen && allArrArgs) {
             errs += emitDiagUnique(diagBufPtr, 4003, callN.start, callN.end, "Different dimension sizes in arguments to array." as usize, 48);
@@ -3119,7 +3117,7 @@ fn lintCallArgsWalk(
   return errs;
 }
 
-fn staticSubscriptSize(arena: CstArena, subId: CstId, declaredDim: i32): i32 {
+function staticSubscriptSize(arena: CstArena, subId: CstId, declaredDim: i32): i32 {
   if (subId < 0) return -1;
   let u: CstId = moUnwrapExpr(arena, subId);
   if (u < 0) return -1;
@@ -3145,13 +3143,13 @@ fn staticSubscriptSize(arena: CstArena, subId: CstId, declaredDim: i32): i32 {
       if (okBox[0] == 0) return -1;
       let bV: i32 = parseStaticSignedIntExpr(arena, lastExp, okBox);
       if (okBox[0] == 0) return -1;
-      return bV >= aV ? (bV - aV + 1) : 0;
+      return (bV - aV + 1) if bV >= aV else 0;
     }
   }
   return -1;
 }
 
-fn staticFirstDimIfKnown(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId): i32 {
+function staticFirstDimIfKnown(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId): i32 {
   let arena: CstArena = tbl.arena;
   let u: CstId = moUnwrapExpr(arena, rawExprId);
   if (u < 0) return -1;
@@ -3169,7 +3167,7 @@ fn staticFirstDimIfKnown(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstI
   let dims: ptr<i32> = scratchAlloc(16) as ptr<i32>;
   if (!compRefHasSubscripts(arena, u)) {
     let nd: i32 = collectCompStaticDims(tbl, scopeClsId, u, dims, 4);
-    return nd > 0 ? dims[0] : -1;
+    return dims[0] if nd > 0 else -1;
   }
   let seg: CstId = cstFirstChild(arena, u);
   let subsId: CstId = CST_NONE;
@@ -3192,7 +3190,7 @@ fn staticFirstDimIfKnown(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstI
   return -1;
 }
 
-fn lintExprWalk(
+function lintExprWalk(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   rawNodeId: CstId,
@@ -3435,7 +3433,7 @@ fn lintExprWalk(
           if (cu >= 0 && moIsRule(arena, cu, CST_R_PRIMARY) &&
               moIsTok(arena, cstFirstChild(arena, cu), TOK_LBRACE)) {
             let subAa: CstId = moFindChildRule(arena, cu, CST_R_ARRAY_ARGUMENTS);
-            let rc: i32 = subAa >= 0 ? countArrayArgExprs(arena, subAa) : 0;
+            let rc: i32 = countArrayArgExprs(arena, subAa) if subAa >= 0 else 0;
             if (firstRowLen < 0) firstRowLen = rc;
             else if (rc != firstRowLen && allSubArrays) {
               errs += emitDiagUnique(diagBufPtr, 4003, n.start, n.end, "Array dimension mismatch." as usize, 25);
@@ -3503,7 +3501,7 @@ fn lintExprWalk(
   return errs;
 }
 
-fn eqTreeHasConnectPair(arena: CstArena, nodeId: CstId, aPtr: usize, aLen: i32, bPtr: usize, bLen: i32): bool {
+function eqTreeHasConnectPair(arena: CstArena, nodeId: CstId, aPtr: usize, aLen: i32, bPtr: usize, bLen: i32): bool {
   if (nodeId < 0) return false;
   let n: CstNode = cstNode(arena, nodeId);
   if (n.firstChild >= 0 && n.kind == CST_R_CONNECT_EQUATION) {
@@ -3536,7 +3534,7 @@ fn eqTreeHasConnectPair(arena: CstArena, nodeId: CstId, aPtr: usize, aLen: i32, 
   return false;
 }
 
-fn classHasConnectPair(tbl: MoClassTable, clsId: ClassId, aPtr: usize, aLen: i32, bPtr: usize, bLen: i32, depth: i32): bool {
+function classHasConnectPair(tbl: MoClassTable, clsId: ClassId, aPtr: usize, aLen: i32, bPtr: usize, bLen: i32, depth: i32): bool {
   if (depth > 8 || clsId < 0) return false;
   let arena: CstArena = tbl.arena;
   let ce: MoClassEntry = moClassEntry(tbl, clsId);
@@ -3567,7 +3565,7 @@ fn classHasConnectPair(tbl: MoClassTable, clsId: ClassId, aPtr: usize, aLen: i32
   return false;
 }
 
-fn countClassArrayDims(tbl: MoClassTable, classId: ClassId, depth: i32): i32 {
+function countClassArrayDims(tbl: MoClassTable, classId: ClassId, depth: i32): i32 {
   if (depth > 8 || classId < 0) return 0;
   let arena: CstArena = tbl.arena;
   let ce: MoClassEntry = moClassEntry(tbl, classId);
@@ -3576,7 +3574,7 @@ fn countClassArrayDims(tbl: MoClassTable, classId: ClassId, depth: i32): i32 {
   if (spec < 0 || !moIsRule(arena, spec, CST_R_SHORT_CLASS_SPECIFIER)) return 0;
   if (moHasChildTok(arena, spec, TOK_KW_ENUMERATION)) return 0;
   let dims: CstId = moFindChildRule(arena, spec, CST_R_ARRAY_SUBSCRIPTS);
-  let own: i32 = dims >= 0 ? countSubscripts(arena, dims) : 0;
+  let own: i32 = countSubscripts(arena, dims) if dims >= 0 else 0;
   let ts: CstId = moFindChildRule(arena, spec, CST_R_TYPE_SPECIFIER);
   if (ts >= 0 && !isBuiltinMoType(cstTextPtr(arena, ts), cstTextLen(arena, ts))) {
     let bCls: ClassId = moLookupClass(tbl, classId, cstTextPtr(arena, ts), cstTextLen(arena, ts));
@@ -3585,7 +3583,7 @@ fn countClassArrayDims(tbl: MoClassTable, classId: ClassId, depth: i32): i32 {
   return own;
 }
 
-fn checkRedeclEnumInNode(
+function checkRedeclEnumInNode(
   tbl: MoClassTable,
   nodeId: CstId,
   enumNameP: usize,
@@ -3598,14 +3596,14 @@ fn checkRedeclEnumInNode(
   let n: CstNode = cstNode(arena, nodeId);
   let errs: i32 = 0;
   if (n.firstChild >= 0 && n.kind == CST_R_COMPONENT_REFERENCE) {
-    let dotted: StrSlice = compRefHasSubscripts(arena, nodeId) ? buildCompRefDottedName(arena, nodeId) : strSlice(arena.srcPtr + (n.start as usize), n.end - n.start);
+    let dotted: StrSlice = buildCompRefDottedName(arena, nodeId) if compRefHasSubscripts(arena, nodeId) else strSlice(arena.srcPtr + (n.start as usize), n.end - n.start);
     if (dotted.len > enumNameL + 1 && stdSliceEq(dotted.ptr, enumNameL, enumNameP, enumNameL) &&
-        load<u8>(dotted.ptr + (enumNameL as usize)) == (46 as u8)) {
+        load<u8>(dotted.ptr + (enumNameL as usize)) == (46u8)) {
       let litP: usize = dotted.ptr + ((enumNameL + 1) as usize);
       let litL: i32 = dotted.len - enumNameL - 1;
       let hasDot: bool = false;
       for (let i: i32 = 0; i < litL; i += 1) {
-        if (load<u8>(litP + (i as usize)) == (46 as u8)) { hasDot = true; break; }
+        if (load<u8>(litP + (i as usize)) == (46u8)) { hasDot = true; break; }
       }
       if (!hasDot && !enumSpecContainsLiteral(arena, newEnumSpec, litP, litL)) {
         errs += emitDiagUnique(diagBufPtr, 2002, n.start, n.end, "Variable not found in scope." as usize, 28);
@@ -3620,7 +3618,7 @@ fn checkRedeclEnumInNode(
   return errs;
 }
 
-fn lintModificationNodeRec(
+function lintModificationNodeRec(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   targetClsId: ClassId,
@@ -3651,7 +3649,7 @@ fn lintModificationNodeRec(
   let ccBox: ptr<CstId> = scratchAlloc(4) as ptr<CstId>;
   let valClsBox: ptr<ClassId> = scratchAlloc(4) as ptr<ClassId>;
 
-  let effBuiltinTy: i32 = (targetBuiltinSemTy != TY_CLASS && targetBuiltinSemTy != TY_RECORD) ? targetBuiltinSemTy : TY_UNKNOWN;
+  let effBuiltinTy: i32 = targetBuiltinSemTy if (targetBuiltinSemTy != TY_CLASS && targetBuiltinSemTy != TY_RECORD) else TY_UNKNOWN;
   if (effBuiltinTy == TY_UNKNOWN && targetClsId >= 0) {
     effBuiltinTy = resolveShortBuiltinSemTy(tbl, targetClsId, 0 as ptr<ClassId>, 0);
   }
@@ -3666,9 +3664,9 @@ fn lintModificationNodeRec(
       if (sua.valid && sua.targetName >= 0) {
         if (sua.isBreak) {
           let bid: NameId = stringInternerIntern(tbl.internerPtr, cstTextPtr(arena, sua.targetName), cstTextLen(arena, sua.targetName));
-          hashMapU64Set(brokenSet, bid as u64, 1 as i64);
+          hashMapU64Set(brokenSet, bid as u64, 1i64);
         } else if ((sua.modFlags & MO_MOD_REDECLARE) != 0 && redeclMap != 0) {
-          let tyN: CstId = sua.redeclType >= 0 ? sua.redeclType : sua.valCst;
+          let tyN: CstId = sua.redeclType if sua.redeclType >= 0 else sua.valCst;
           if (tyN >= 0 && !moIsTok(arena, tyN, TOK_KW_BREAK)) {
             let rCls: ClassId = moLookupClass(tbl, scopeClsId, cstTextPtr(arena, tyN), cstTextLen(arena, tyN));
             if (rCls >= 0) {
@@ -3705,12 +3703,12 @@ fn lintModificationNodeRec(
               let p1: usize = cstTextPtr(arena, c1);
               let l1: i32 = cstTextLen(arena, c1);
               let d0: i32 = 0;
-              while (d0 < l0 && load<u8>(p0 + (d0 as usize)) != (46 as u8)) d0 += 1;
+              while (d0 < l0 && load<u8>(p0 + (d0 as usize)) != (46u8)) d0 += 1;
               let d1: i32 = 0;
-              while (d1 < l1 && load<u8>(p1 + (d1 as usize)) != (46 as u8)) d1 += 1;
+              while (d1 < l1 && load<u8>(p1 + (d1 as usize)) != (46u8)) d1 += 1;
               let id0: NameId = stringInternerIntern(tbl.internerPtr, p0, d0);
               let id1: NameId = stringInternerIntern(tbl.internerPtr, p1, d1);
-              let anyBroken: bool = hashMapU64Get(brokenSet, id0 as u64, 0 as i64) != 0 || hashMapU64Get(brokenSet, id1 as u64, 0 as i64) != 0;
+              let anyBroken: bool = hashMapU64Get(brokenSet, id0 as u64, 0i64) != 0 || hashMapU64Get(brokenSet, id1 as u64, 0i64) != 0;
               if (anyBroken || !classHasConnectPair(tbl, targetClsId, p0, l0, p1, l1, 0)) {
                 let inhn: CstNode = cstNode(arena, inh);
                 errs += emitDiagUnique(diagBufPtr, 2004, inhn.start, inhn.end, "No matching element found for break connect." as usize, 42);
@@ -3744,21 +3742,21 @@ fn lintModificationNodeRec(
 
         let valIsBreakTok: bool = valCstId >= 0 && moIsTok(arena, valCstId, TOK_KW_BREAK);
 
-        let pathLen: i32 = prefixLen > 0 ? (prefixLen + 1 + mNameLen) : mNameLen;
-        let pathPtr: usize = scratchAlloc(pathLen > 0 ? pathLen : 1);
+        let pathLen: i32 = (prefixLen + 1 + mNameLen) if prefixLen > 0 else mNameLen;
+        let pathPtr: usize = scratchAlloc(pathLen if pathLen > 0 else 1);
         let pOff: i32 = 0;
         if (prefixLen > 0) {
           copySlice(pathPtr, prefixPtr, prefixLen);
-          store<u8>(pathPtr + (prefixLen as usize), 46 as u8);
+          store<u8>(pathPtr + (prefixLen as usize), 46u8);
           pOff = prefixLen + 1;
         }
         copySlice(pathPtr + (pOff as usize), mNamePtr, mNameLen);
         let fullMid: NameId = stringInternerIntern(tbl.internerPtr, pathPtr, pathLen);
         if (valCstId >= 0 || subModId < 0) {
-          if (hashMapU64Get(seenLeafMods, fullMid as u64, 0 as i64) != 0) {
+          if (hashMapU64Get(seenLeafMods, fullMid as u64, 0i64) != 0) {
             errs += emitDiagUnique(diagBufPtr, 4002, tn.start, tn.end, "Duplicate modification of element." as usize, 34);
           } else {
-            hashMapU64Set(seenLeafMods, fullMid as u64, 1 as i64);
+            hashMapU64Set(seenLeafMods, fullMid as u64, 1i64);
           }
         }
 
@@ -3785,8 +3783,8 @@ fn lintModificationNodeRec(
                 errs += emitDiagUnique(diagBufPtr, 4003, vn.start, vn.end, "Array dimension mismatch." as usize, 25);
               }
             }
-            let arrDimCnt: i32 = (targetCompCdId >= 0 ? countCompDimsTotal(arena, targetCompCcId, targetCompCdId) : (targetCompCcId >= 0 ? countSubscripts(arena, moFindChildRule(arena, targetCompCcId, CST_R_ARRAY_SUBSCRIPTS)) : 0)) +
-              (targetClsId >= 0 ? countClassArrayDims(tbl, targetClsId, 0) : 0);
+            let arrDimCnt: i32 = (countCompDimsTotal(arena, targetCompCcId, targetCompCdId) if targetCompCdId >= 0 else (countSubscripts(arena, moFindChildRule(arena, targetCompCcId, CST_R_ARRAY_SUBSCRIPTS)) if targetCompCcId >= 0 else 0)) +
+              (countClassArrayDims(tbl, targetClsId, 0) if targetClsId >= 0 else 0);
             if (arrDimCnt > 0 && valCstId >= 0 && !valIsBreakTok && (modFlags & MO_MOD_EACH) == 0) {
               let vRank: i32 = exprArrayRankHint(tbl, scopeClsId, valCstId);
               if (vRank == 0 || (vRank > 0 && vRank != arrDimCnt)) {
@@ -3850,7 +3848,7 @@ fn lintModificationNodeRec(
                     let hcName: CstId = moClassNameNode(arena, hce.cstNodeId);
                     if (hcName >= 0) {
                       let hnid: NameId = stringInternerIntern(tbl.internerPtr, cstTextPtr(arena, hcName), cstTextLen(arena, hcName));
-                      let mappedCls: i64 = hashMapU64Get(redeclMap, hnid as u64, -1 as i64);
+                      let mappedCls: i64 = hashMapU64Get(redeclMap, hnid as u64, -1i64);
                       if (mappedCls >= 0) hit = mappedCls as ClassId;
                     }
                   }
@@ -3875,7 +3873,7 @@ fn lintModificationNodeRec(
 
         // If `redeclare NewType comp(...)` or `redeclare model Foo = myFoo(...)`, sub-modifications apply to `NewType`/`myFoo`
         if ((modFlags & (MO_MOD_REDECLARE | MO_MOD_REPLACEABLE)) != 0) {
-          let rNode: CstId = redeclTypeNode >= 0 ? redeclTypeNode : (!valIsBreakTok ? valCstId : CST_NONE);
+          let rNode: CstId = redeclTypeNode if redeclTypeNode >= 0 else (valCstId if !valIsBreakTok else CST_NONE);
           let rc: ClassId = CLASS_NONE;
           if (rNode >= 0) {
             rc = moLookupClass(tbl, scopeClsId, cstTextPtr(arena, rNode), cstTextLen(arena, rNode));
@@ -3898,11 +3896,11 @@ fn lintModificationNodeRec(
           // 2) `redeclare Real R = ...` removing `parameter` from non-replaceable component
           // 3) `redeclare function f = Cos` with mismatched input parameter names
           if (targetClsId >= 0) {
-            let erdArg: CstId = moIsRule(arena, mArgId, CST_R_ARG_OR_INH) ? moFindChildRule(arena, mArgId, CST_R_ARGUMENT) : mArgId;
-            let erd: CstId = erdArg >= 0 ? moFindChildRule(arena, erdArg, CST_R_ELEMENT_REDECLARATION) : CST_NONE;
+            let erdArg: CstId = moFindChildRule(arena, mArgId, CST_R_ARGUMENT) if moIsRule(arena, mArgId, CST_R_ARG_OR_INH) else mArgId;
+            let erd: CstId = moFindChildRule(arena, erdArg, CST_R_ELEMENT_REDECLARATION) if erdArg >= 0 else CST_NONE;
             if (erd >= 0) {
               let erpl: CstId = moFindChildRule(arena, erd, CST_R_ELEMENT_REPLACEABLE);
-              let cont: CstId = erpl >= 0 ? erpl : erd;
+              let cont: CstId = erpl if erpl >= 0 else erd;
               let cc1: CstId = moFindChildRule(arena, cont, CST_R_COMPONENT_CLAUSE1);
               if (cc1 >= 0 && (targetFlags & MO_PFX_PARAM) != 0 && (targetFlags & MO_PFX_REPLACEABLE) == 0) {
                 let newF: CompFlags = moCompClauseFlags(arena, cc1, erd, 0);
@@ -3911,7 +3909,7 @@ fn lintModificationNodeRec(
                 }
               }
               let cDef: CstId = moFindChildRule(arena, cont, CST_R_CLASS_DEFINITION);
-              let cSpec: CstId = cDef >= 0 ? moClassSpec(arena, cDef) : CST_NONE;
+              let cSpec: CstId = moClassSpec(arena, cDef) if cDef >= 0 else CST_NONE;
               if (cSpec >= 0 && moIsRule(arena, cSpec, CST_R_SHORT_CLASS_SPECIFIER)) {
                 if (moHasChildTok(arena, cSpec, TOK_KW_ENUMERATION)) {
                   let tce: MoClassEntry = moClassEntry(tbl, targetClsId);
@@ -3947,7 +3945,7 @@ fn lintModificationNodeRec(
             if (vu >= 0 && moIsRule(arena, vu, CST_R_COMPONENT_REFERENCE) && !compRefHasSubscripts(arena, vu)) {
               let rElemCls: ClassId = moResolveClassAlias(tbl, elemCls);
               let ece: MoClassEntry = moClassEntry(tbl, rElemCls);
-              let eSpec: CstId = (ece as usize) != 0 ? moClassSpec(arena, ece.cstNodeId) : CST_NONE;
+              let eSpec: CstId = moClassSpec(arena, ece.cstNodeId) if (ece as usize) != 0 else CST_NONE;
               if (eSpec >= 0 && enumSpecContainsLiteral(arena, eSpec, cstTextPtr(arena, vu), cstTextLen(arena, vu))) {
                 matchedEnumLit = true;
               }
@@ -3956,8 +3954,8 @@ fn lintModificationNodeRec(
           if (!matchedEnumLit) {
             errs += lintExprWalk(tbl, scopeClsId, valCstId, loopScope, diagBufPtr);
           }
-          let valTy: i32 = matchedEnumLit ? TY_ENUM : inferExprSemType(tbl, scopeClsId, valCstId, loopScope, valClsBox);
-          let valCls: ClassId = matchedEnumLit ? elemCls : valClsBox[0];
+          let valTy: i32 = TY_ENUM if matchedEnumLit else inferExprSemType(tbl, scopeClsId, valCstId, loopScope, valClsBox);
+          let valCls: ClassId = elemCls if matchedEnumLit else valClsBox[0];
           let valN: CstNode = cstNode(arena, valCstId);
           if (!isEmptyArrayCtor(arena, moUnwrapExpr(arena, valCstId)) &&
               !typesAreCompatible(tbl, elemSemTy, elemCls, valTy, valCls, false)) {
@@ -3979,7 +3977,7 @@ fn lintModificationNodeRec(
   return errs;
 }
 
-fn lintModificationNode(
+function lintModificationNode(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   targetClsId: ClassId,
@@ -3999,7 +3997,7 @@ fn lintModificationNode(
   );
 }
 
-fn collectConnectorLeafItemsFromElList(
+function collectConnectorLeafItemsFromElList(
   tbl: MoClassTable,
   clsId: ClassId,
   elListId: CstId,
@@ -4056,7 +4054,7 @@ fn collectConnectorLeafItemsFromElList(
   }
 }
 
-fn collectConnectorLeafItems(
+function collectConnectorLeafItems(
   tbl: MoClassTable,
   clsId: ClassId,
   outNameIds: ptr<NameId>,
@@ -4103,7 +4101,7 @@ fn collectConnectorLeafItems(
   }
 }
 
-fn connectorsArePlugCompatible(tbl: MoClassTable, clsA: ClassId, clsB: ClassId, depth: i32): bool {
+function connectorsArePlugCompatible(tbl: MoClassTable, clsA: ClassId, clsB: ClassId, depth: i32): bool {
   if (depth > 6) return true;
   let rA: ClassId = moResolveClassAlias(tbl, clsA);
   let rB: ClassId = moResolveClassAlias(tbl, clsB);
@@ -4145,7 +4143,7 @@ fn connectorsArePlugCompatible(tbl: MoClassTable, clsA: ClassId, clsB: ClassId, 
   return true;
 }
 
-fn resolveConnectOperandClass(tbl: MoClassTable, scopeClsId: ClassId, opCstId: CstId, outInsideConnectorBox: ptr<i32>): ClassId {
+function resolveConnectOperandClass(tbl: MoClassTable, scopeClsId: ClassId, opCstId: CstId, outInsideConnectorBox: ptr<i32>): ClassId {
   if ((outInsideConnectorBox as usize) != 0) outInsideConnectorBox[0] = 0;
   let arena: CstArena = tbl.arena;
   if (!moIsRule(arena, opCstId, CST_R_COMPONENT_REFERENCE)) return CLS_SKIP;
@@ -4179,7 +4177,7 @@ fn resolveConnectOperandClass(tbl: MoClassTable, scopeClsId: ClassId, opCstId: C
   return curCls;
 }
 
-fn isEmptyArrayCtor(arena: CstArena, id: CstId): bool {
+function isEmptyArrayCtor(arena: CstArena, id: CstId): bool {
   if (id < 0 || !moIsRule(arena, id, CST_R_PRIMARY)) return false;
   let fc: CstId = cstFirstChild(arena, id);
   if (moIsTok(arena, fc, TOK_LBRACE)) {
@@ -4191,7 +4189,7 @@ fn isEmptyArrayCtor(arena: CstArena, id: CstId): bool {
   return false;
 }
 
-fn lintEmptyArraysWalk(tbl: MoClassTable, nodeCstId: CstId, diagBufPtr: usize): i32 {
+function lintEmptyArraysWalk(tbl: MoClassTable, nodeCstId: CstId, diagBufPtr: usize): i32 {
   if (nodeCstId < 0) return 0;
   let arena: CstArena = tbl.arena;
   let n: CstNode = cstNode(arena, nodeCstId);
@@ -4209,7 +4207,7 @@ fn lintEmptyArraysWalk(tbl: MoClassTable, nodeCstId: CstId, diagBufPtr: usize): 
   return errs;
 }
 
-fn isValidLhsTarget(arena: CstArena, rawNodeId: CstId): bool {
+function isValidLhsTarget(arena: CstArena, rawNodeId: CstId): bool {
   if (rawNodeId < 0) return false;
   let nodeId: CstId = moUnwrapExpr(arena, rawNodeId);
   if (nodeId < 0) return false;
@@ -4232,7 +4230,7 @@ fn isValidLhsTarget(arena: CstArena, rawNodeId: CstId): bool {
   return false;
 }
 
-fn isTuplePrimary(arena: CstArena, id: CstId): bool {
+function isTuplePrimary(arena: CstArena, id: CstId): bool {
   if (id < 0 || !moIsRule(arena, id, CST_R_PRIMARY)) return false;
   if (!moIsTok(arena, cstFirstChild(arena, id), TOK_LPAREN)) return false;
   let oelId: CstId = moFindChildRule(arena, id, CST_R_OUTPUT_EXPRESSION_LIST);
@@ -4246,7 +4244,7 @@ fn isTuplePrimary(arena: CstArena, id: CstId): bool {
   return optCnt > 1;
 }
 
-fn exprIsConst(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId, loopScope: usize): bool {
+function exprIsConst(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId, loopScope: usize): bool {
   if (rawExprId < 0) return true;
   let arena: CstArena = tbl.arena;
   let exprId: CstId = moUnwrapExpr(arena, rawExprId);
@@ -4268,7 +4266,7 @@ fn exprIsConst(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId, loopSco
       let l: i32 = n.end - n.start;
       if (stdSliceEq(p, l, "time" as usize, 4)) return false;
       let fid: NameId = stringInternerIntern(tbl.internerPtr, p, l);
-      if (loopScope != 0 && hashMapU64Get(loopScope, fid as u64, 0 as i64) > 0) return true;
+      if (loopScope != 0 && hashMapU64Get(loopScope, fid as u64, 0i64) > 0) return true;
       let fBox: ptr<CompFlags> = scratchAlloc(4) as ptr<CompFlags>;
       fBox[0] = 0;
       let hit: ClassId = findElementInClassHierarchy(tbl, scopeClsId, p, l, fBox, 0 as ptr<i32>, 0);
@@ -4329,7 +4327,7 @@ fn exprIsConst(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId, loopSco
   return true;
 }
 
-fn exprIsParamOrConst(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId, loopScope: usize): bool {
+function exprIsParamOrConst(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId, loopScope: usize): bool {
   if (rawExprId < 0) return true;
   let arena: CstArena = tbl.arena;
   let exprId: CstId = moUnwrapExpr(arena, rawExprId);
@@ -4351,7 +4349,7 @@ fn exprIsParamOrConst(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId, 
       let l: i32 = n.end - n.start;
       if (stdSliceEq(p, l, "time" as usize, 4)) return false;
       let fid: NameId = stringInternerIntern(tbl.internerPtr, p, l);
-      if (loopScope != 0 && hashMapU64Get(loopScope, fid as u64, 0 as i64) > 0) return true;
+      if (loopScope != 0 && hashMapU64Get(loopScope, fid as u64, 0i64) > 0) return true;
       let fBox: ptr<CompFlags> = scratchAlloc(4) as ptr<CompFlags>;
       fBox[0] = 0;
       let hit: ClassId = findElementInClassHierarchy(tbl, scopeClsId, p, l, fBox, 0 as ptr<i32>, 0);
@@ -4403,7 +4401,7 @@ fn exprIsParamOrConst(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId, 
   return true;
 }
 
-fn lintIfBranchCond(
+function lintIfBranchCond(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   condId: CstId,
@@ -4415,11 +4413,11 @@ fn lintIfBranchCond(
 ): i32 {
   let errs: i32 = lintExprWalk(tbl, scopeClsId, condId, loopScope, diagBufPtr);
   let condNonParam: bool = !isWhenNode && !exprIsParamOrConst(tbl, scopeClsId, condId, loopScope);
-  if ((outNonParamBox as usize) != 0) outNonParamBox[0] = (inNonParamIf || condNonParam) ? 1 : 0;
+  if ((outNonParamBox as usize) != 0) outNonParamBox[0] = 1 if (inNonParamIf || condNonParam) else 0;
   return errs;
 }
 
-fn evalStaticIntExpr(tbl: MoClassTable, scopeClsId: ClassId, nodeId: CstId, okBox: ptr<i32>, depth: i32): i32 {
+function evalStaticIntExpr(tbl: MoClassTable, scopeClsId: ClassId, nodeId: CstId, okBox: ptr<i32>, depth: i32): i32 {
   okBox[0] = 0;
   if (nodeId < 0 || depth > 8) return 0;
   let arena: CstArena = tbl.arena;
@@ -4501,7 +4499,7 @@ fn evalStaticIntExpr(tbl: MoClassTable, scopeClsId: ClassId, nodeId: CstId, okBo
       let fl: CompFlags = moCompClauseFlags(arena, ccBox[0], CST_NONE, 0);
       if ((fl & (MO_PFX_PARAM | MO_PFX_CONST)) != 0) {
         let mId: CstId = moDeclMod(arena, cdId);
-        let bId: CstId = mId >= 0 ? moModBindingExpr(arena, mId) : CST_NONE;
+        let bId: CstId = moModBindingExpr(arena, mId) if mId >= 0 else CST_NONE;
         if (bId >= 0) return evalStaticIntExpr(tbl, scopeClsId, bId, okBox, depth + 1);
       }
     }
@@ -4510,7 +4508,7 @@ fn evalStaticIntExpr(tbl: MoClassTable, scopeClsId: ClassId, nodeId: CstId, okBo
   return 0;
 }
 
-fn appendStaticDimsInScope(
+function appendStaticDimsInScope(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   subsId: CstId,
@@ -4532,7 +4530,7 @@ fn appendStaticDimsInScope(
         ndimBox[0] += 1;
       } else {
         let iv: i32 = evalStaticIntExpr(tbl, scopeClsId, ch, okBox, 0);
-        outDims[ndimBox[0]] = (okBox[0] != 0 && iv >= 0) ? iv : -1;
+        outDims[ndimBox[0]] = iv if (okBox[0] != 0 && iv >= 0) else -1;
         ndimBox[0] += 1;
       }
     }
@@ -4541,7 +4539,7 @@ fn appendStaticDimsInScope(
   return true;
 }
 
-fn exprContainsTime(arena: CstArena, nodeId: CstId): bool {
+function exprContainsTime(arena: CstArena, nodeId: CstId): bool {
   if (nodeId < 0) return false;
   let n: CstNode = cstNode(arena, nodeId);
   if (n.kind == TOK_KW_TIME) return true;
@@ -4553,7 +4551,7 @@ fn exprContainsTime(arena: CstArena, nodeId: CstId): bool {
   return false;
 }
 
-fn parseStaticSignedIntExpr(arena: CstArena, nodeId: CstId, okBox: ptr<i32>): i32 {
+function parseStaticSignedIntExpr(arena: CstArena, nodeId: CstId, okBox: ptr<i32>): i32 {
   okBox[0] = 0;
   let u: CstId = moUnwrapExpr(arena, nodeId);
   if (u < 0) return 0;
@@ -4577,14 +4575,14 @@ fn parseStaticSignedIntExpr(arena: CstArena, nodeId: CstId, okBox: ptr<i32>): i3
       let ch1: CstId = cstNextSibling(arena, ch0);
       if (ch1 >= 0 && cstNextSibling(arena, ch1) < 0 && (opCh == 45 || opCh == 43)) {
         let subV: i32 = parseStaticSignedIntExpr(arena, ch1, okBox);
-        if (okBox[0] != 0) return opCh == 45 ? -subV : subV;
+        if (okBox[0] != 0) return -subV if opCh == 45 else subV;
       }
     }
   }
   return 0;
 }
 
-fn checkConnectSubscripts(
+function checkConnectSubscripts(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   opCstId: CstId,
@@ -4616,7 +4614,7 @@ fn checkConnectSubscripts(
           let totalDims: i32 = countCompDimsTotal(arena, ccBox[0], cdId);
           ndimBox[0] = 0;
           let dd: CstId = moDeclDims(arena, cdId);
-          let okDims: bool = dd >= 0 ? appendStaticDimsFromNode(arena, dd, dims, ndimBox, 4) : true;
+          let okDims: bool = appendStaticDimsFromNode(arena, dd, dims, ndimBox, 4) if dd >= 0 else true;
           if (okDims) {
             let ccDims: CstId = moFindChildRule(arena, ccBox[0], CST_R_ARRAY_SUBSCRIPTS);
             if (ccDims >= 0) okDims = appendStaticDimsFromNode(arena, ccDims, dims, ndimBox, 4);
@@ -4646,9 +4644,9 @@ fn checkConnectSubscripts(
                       }
                       rc = cstNextSibling(arena, rc);
                     }
-                    let aV: i32 = firstExp >= 0 ? parseStaticSignedIntExpr(arena, firstExp, okBox) : 0;
+                    let aV: i32 = parseStaticSignedIntExpr(arena, firstExp, okBox) if firstExp >= 0 else 0;
                     let aOk: bool = okBox[0] != 0;
-                    let bV: i32 = lastExp >= 0 ? parseStaticSignedIntExpr(arena, lastExp, okBox) : 0;
+                    let bV: i32 = parseStaticSignedIntExpr(arena, lastExp, okBox) if lastExp >= 0 else 0;
                     let bOk: bool = okBox[0] != 0;
                     if (aOk && bOk && aV <= bV && (aV < 1 || bV > dSz)) {
                       errs += emitDiagUniqueCstr(diagBufPtr, 4008, spanStart, spanEnd, "Subscript out of bounds in connect." as ptr<u8>);
@@ -4685,7 +4683,7 @@ fn checkConnectSubscripts(
   return errs;
 }
 
-fn countFunctionOutputs(tbl: MoClassTable, fnClsId: ClassId, depth: i32): i32 {
+function countFunctionOutputs(tbl: MoClassTable, fnClsId: ClassId, depth: i32): i32 {
   if (fnClsId < 0 || depth > 8) return 0;
   let resolved: ClassId = moResolveClassAlias(tbl, fnClsId);
   let ce: MoClassEntry = moClassEntry(tbl, resolved);
@@ -4706,7 +4704,7 @@ fn countFunctionOutputs(tbl: MoClassTable, fnClsId: ClassId, depth: i32): i32 {
           let fl: CompFlags = moCompClauseFlags(arena, ccId, elemId, sec.elProt[i]);
           if ((fl & MO_PFX_OUTPUT) != 0) {
             let cListId: CstId = moFindChildRule(arena, ccId, CST_R_COMPONENT_LIST);
-            let cdId: CstId = cListId >= 0 ? cstFirstChild(arena, cListId) : CST_NONE;
+            let cdId: CstId = cstFirstChild(arena, cListId) if cListId >= 0 else CST_NONE;
             while (cdId >= 0) {
               if (moIsRule(arena, cdId, CST_R_COMPONENT_DECLARATION)) cnt += 1;
               cdId = cstNextSibling(arena, cdId);
@@ -4730,7 +4728,7 @@ fn countFunctionOutputs(tbl: MoClassTable, fnClsId: ClassId, depth: i32): i32 {
   return cnt;
 }
 
-fn compRefFirstSegFlags(tbl: MoClassTable, scopeClsId: ClassId, crefId: CstId): CompFlags {
+function compRefFirstSegFlags(tbl: MoClassTable, scopeClsId: ClassId, crefId: CstId): CompFlags {
   let arena: CstArena = tbl.arena;
   let seg: CstId = moFindChildRule(arena, crefId, CST_R_COMP_REF_SEG);
   if (seg < 0) return 0;
@@ -4741,10 +4739,10 @@ fn compRefFirstSegFlags(tbl: MoClassTable, scopeClsId: ClassId, crefId: CstId): 
   let fBox: ptr<CompFlags> = scratchAlloc(4) as ptr<CompFlags>;
   fBox[0] = 0;
   let hit: ClassId = findElementInClassHierarchy(tbl, scopeClsId, cstTextPtr(arena, idNode), cstTextLen(arena, idNode), fBox, 0 as ptr<i32>, 0);
-  return hit != CLASS_NONE ? fBox[0] : 0;
+  return fBox[0] if hit != CLASS_NONE else 0;
 }
 
-fn applyConnRedeclOverrides(
+function applyConnRedeclOverrides(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   crefId: CstId,
@@ -4762,16 +4760,16 @@ fn applyConnRedeclOverrides(
   let cdId: CstId = findCompDeclNodeInClass(tbl, scopeClsId, cstTextPtr(arena, idNode), cstTextLen(arena, idNode), 0 as ptr<CstId>, 0);
   if (cdId >= 0) {
     let modId: CstId = moDeclMod(arena, cdId);
-    let cmod: CstId = modId >= 0 ? moModClassMod(arena, modId) : CST_NONE;
-    let argList: CstId = cmod >= 0 ? moFindChildRule(arena, cmod, CST_R_ARGUMENT_LIST) : CST_NONE;
-    let argId: CstId = argList >= 0 ? cstFirstChild(arena, argList) : CST_NONE;
+    let cmod: CstId = moModClassMod(arena, modId) if modId >= 0 else CST_NONE;
+    let argList: CstId = moFindChildRule(arena, cmod, CST_R_ARGUMENT_LIST) if cmod >= 0 else CST_NONE;
+    let argId: CstId = cstFirstChild(arena, argList) if argList >= 0 else CST_NONE;
     while (argId >= 0) {
       if (moIsRule(arena, argId, CST_R_ARGUMENT)) {
         let ua: UnpackedArg = moUnpackArgument(arena, argId);
         let erd: CstId = moFindChildRule(arena, argId, CST_R_ELEMENT_REDECLARATION);
         if (ua.valid && (ua.modFlags & MO_MOD_REDECLARE) != 0 && ua.targetName >= 0 && erd >= 0) {
           let erpl: CstId = moFindChildRule(arena, erd, CST_R_ELEMENT_REPLACEABLE);
-          let cont: CstId = erpl >= 0 ? erpl : erd;
+          let cont: CstId = erpl if erpl >= 0 else erd;
           let cc1: CstId = moFindChildRule(arena, cont, CST_R_COMPONENT_CLAUSE1);
           if (cc1 >= 0) {
             let nid: NameId = stringInternerIntern(tbl.internerPtr, cstTextPtr(arena, ua.targetName), cstTextLen(arena, ua.targetName));
@@ -4788,7 +4786,7 @@ fn applyConnRedeclOverrides(
   scratchReset(mark);
 }
 
-fn hasRedeclFlowMismatchOnConnect(
+function hasRedeclFlowMismatchOnConnect(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   c0: CstId,
@@ -4829,7 +4827,7 @@ fn hasRedeclFlowMismatchOnConnect(
   return mismatch;
 }
 
-fn lintEqOrAlgItem(
+function lintEqOrAlgItem(
   tbl: MoClassTable,
   scopeClsId: ClassId,
   itemId: CstId,
@@ -4873,7 +4871,7 @@ fn lintEqOrAlgItem(
         }
       }
       let inConnBox0: ptr<i32> = scratchAlloc(4) as ptr<i32>;
-      let cls0: ClassId = c0 >= 0 ? resolveConnectOperandClass(tbl, scopeClsId, c0, inConnBox0) : CLS_SKIP;
+      let cls0: ClassId = resolveConnectOperandClass(tbl, scopeClsId, c0, inConnBox0) if c0 >= 0 else CLS_SKIP;
       if (cls0 == CLASS_NONE) {
         let c0n: CstNode = cstNode(arena, c0);
         errs += emitDiagUnique(diagBufPtr, 2002, c0n.start, c0n.end, "Variable not found in scope." as usize, 28);
@@ -4981,7 +4979,7 @@ fn lintEqOrAlgItem(
 
     if (fcn.firstChild >= 0 && fcn.kind == CST_R_FOR_EQUATION) {
       let forIndsId: CstId = moFindChildRule(arena, fc, CST_R_FOR_INDICES);
-      let fiCh: CstId = forIndsId >= 0 ? cstFirstChild(arena, forIndsId) : CST_NONE;
+      let fiCh: CstId = cstFirstChild(arena, forIndsId) if forIndsId >= 0 else CST_NONE;
       while (fiCh >= 0) {
         if (moIsRule(arena, fiCh, CST_R_FOR_INDEX)) {
           let rngExpr: CstId = moFindChildRule(arena, fiCh, CST_R_EXPRESSION);
@@ -5026,7 +5024,7 @@ fn lintEqOrAlgItem(
       }
       let cond0: CstId = moFindChildRule(arena, fc, CST_R_EXPRESSION);
       let nonParamBox: ptr<i32> = scratchAlloc(4) as ptr<i32>;
-      nonParamBox[0] = inNonParamIf ? 1 : 0;
+      nonParamBox[0] = 1 if inNonParamIf else 0;
       let firstBranchNonParam: bool = false;
       if (cond0 >= 0) {
         errs += lintIfBranchCond(tbl, scopeClsId, cond0, isWhenNode, inNonParamIf, loopScope, diagBufPtr, nonParamBox);
@@ -5197,7 +5195,7 @@ fn lintEqOrAlgItem(
       }
       let cond0: CstId = moFindChildRule(arena, fc, CST_R_EXPRESSION);
       let nonParamBox: ptr<i32> = scratchAlloc(4) as ptr<i32>;
-      nonParamBox[0] = inNonParamIf ? 1 : 0;
+      nonParamBox[0] = 1 if inNonParamIf else 0;
       let firstBranchNonParam: bool = false;
       if (cond0 >= 0) {
         errs += lintIfBranchCond(tbl, scopeClsId, cond0, isWhenNode, inNonParamIf, loopScope, diagBufPtr, nonParamBox);
@@ -5235,7 +5233,7 @@ fn lintEqOrAlgItem(
   return lintExprWalk(tbl, scopeClsId, itemId, loopScope, diagBufPtr);
 }
 
-fn findRawClassByName(tbl: MoClassTable, parentClsId: ClassId, namePtr: usize, nameLen: i32): ClassId {
+function findRawClassByName(tbl: MoClassTable, parentClsId: ClassId, namePtr: usize, nameLen: i32): ClassId {
   let arena: CstArena = tbl.arena;
   let best: ClassId = CLASS_NONE;
   for (let i: ClassId = 0; i < tbl.classCount; i += 1) {
@@ -5252,7 +5250,7 @@ fn findRawClassByName(tbl: MoClassTable, parentClsId: ClassId, namePtr: usize, n
   return best;
 }
 
-fn findDirectChildClassByName(tbl: MoClassTable, parentClsId: ClassId, namePtr: usize, nameLen: i32): ClassId {
+function findDirectChildClassByName(tbl: MoClassTable, parentClsId: ClassId, namePtr: usize, nameLen: i32): ClassId {
   let arena: CstArena = tbl.arena;
   for (let i: ClassId = 0; i < tbl.classCount; i += 1) {
     let ce: MoClassEntry = moClassEntry(tbl, i);
@@ -5266,7 +5264,7 @@ fn findDirectChildClassByName(tbl: MoClassTable, parentClsId: ClassId, namePtr: 
   return CLASS_NONE;
 }
 
-fn findClassMemberInExtendsOnly(tbl: MoClassTable, clsId: ClassId, namePtr: usize, nameLen: i32, depth: i32): ClassId {
+function findClassMemberInExtendsOnly(tbl: MoClassTable, clsId: ClassId, namePtr: usize, nameLen: i32, depth: i32): ClassId {
   if (clsId < 0 || depth > 12) return CLASS_NONE;
   let ce: MoClassEntry = moClassEntry(tbl, clsId);
   if ((ce as usize) == 0) return CLASS_NONE;
@@ -5303,7 +5301,7 @@ fn findClassMemberInExtendsOnly(tbl: MoClassTable, clsId: ClassId, namePtr: usiz
   return res;
 }
 
-fn findClassMemberInHierarchy(tbl: MoClassTable, clsId: ClassId, namePtr: usize, nameLen: i32, depth: i32): ClassId {
+function findClassMemberInHierarchy(tbl: MoClassTable, clsId: ClassId, namePtr: usize, nameLen: i32, depth: i32): ClassId {
   if (clsId < 0 || depth > 12) return CLASS_NONE;
   let direct: ClassId = findDirectChildClassByName(tbl, clsId, namePtr, nameLen);
   if (direct >= 0) return direct;
@@ -5356,7 +5354,7 @@ fn findClassMemberInHierarchy(tbl: MoClassTable, clsId: ClassId, namePtr: usize,
   return CLASS_NONE;
 }
 
-fn collectFnParamNames(
+function collectFnParamNames(
   tbl: MoClassTable,
   fnClsId: ClassId,
   wantFlag: CompFlags,
@@ -5377,7 +5375,7 @@ fn collectFnParamNames(
         let ccId: CstId = moFindChildRule(arena, elemId, CST_R_COMPONENT_CLAUSE);
         if (ccId >= 0 && (moCompClauseFlags(arena, ccId, elemId, sec.elProt[si]) & wantFlag) != 0) {
           let cListId: CstId = moFindChildRule(arena, ccId, CST_R_COMPONENT_LIST);
-          let cdId: CstId = cListId >= 0 ? cstFirstChild(arena, cListId) : CST_NONE;
+          let cdId: CstId = cstFirstChild(arena, cListId) if cListId >= 0 else CST_NONE;
           while (cdId >= 0 && cnt < maxCnt) {
             if (moIsRule(arena, cdId, CST_R_COMPONENT_DECLARATION)) {
               let nid: CstId = moDeclNameNode(arena, cdId);
@@ -5396,14 +5394,14 @@ fn collectFnParamNames(
   return cnt;
 }
 
-fn functionParamNamesMatch(tbl: MoClassTable, origFn: ClassId, newFn: ClassId): bool {
+function functionParamNamesMatch(tbl: MoClassTable, origFn: ClassId, newFn: ClassId): bool {
   let mark: usize = scratchMark();
   defer scratchReset(mark);
   let oIn: ptr<NameId> = scratchAlloc(16 * 4) as ptr<NameId>;
   let nIn: ptr<NameId> = scratchAlloc(16 * 4) as ptr<NameId>;
   let oCnt: i32 = collectFnParamNames(tbl, origFn, MO_PFX_INPUT, oIn, 16);
   let nCnt: i32 = collectFnParamNames(tbl, newFn, MO_PFX_INPUT, nIn, 16);
-  let minIn: i32 = oCnt < nCnt ? oCnt : nCnt;
+  let minIn: i32 = oCnt if oCnt < nCnt else nCnt;
   for (let i: i32 = 0; i < minIn; i += 1) {
     if (oIn[i] != nIn[i]) return false;
   }
@@ -5411,14 +5409,14 @@ fn functionParamNamesMatch(tbl: MoClassTable, origFn: ClassId, newFn: ClassId): 
   let nOut: ptr<NameId> = scratchAlloc(16 * 4) as ptr<NameId>;
   let oOCnt: i32 = collectFnParamNames(tbl, origFn, MO_PFX_OUTPUT, oOut, 16);
   let nOCnt: i32 = collectFnParamNames(tbl, newFn, MO_PFX_OUTPUT, nOut, 16);
-  let minOut: i32 = oOCnt < nOCnt ? oOCnt : nOCnt;
+  let minOut: i32 = oOCnt if oOCnt < nOCnt else nOCnt;
   for (let i: i32 = 0; i < minOut; i += 1) {
     if (oOut[i] != nOut[i]) return false;
   }
   return true;
 }
 
-fn classHasComponentClause(tbl: MoClassTable, classId: ClassId): bool {
+function classHasComponentClause(tbl: MoClassTable, classId: ClassId): bool {
   let ce: MoClassEntry = moClassEntry(tbl, classId);
   if ((ce as usize) == 0) return false;
   let arena: CstArena = tbl.arena;
@@ -5437,7 +5435,7 @@ fn classHasComponentClause(tbl: MoClassTable, classId: ClassId): bool {
   return false;
 }
 
-fn checkExtendsReplaceableAndInherited(
+function checkExtendsReplaceableAndInherited(
   tbl: MoClassTable,
   classId: ClassId,
   baseTsId: CstId,
@@ -5453,7 +5451,7 @@ fn checkExtendsReplaceableAndInherited(
   let errs: i32 = 0;
 
   let startsWithDot: bool = bl > 0 && (load<u8>(bp) as i32) == 46;
-  let pos: i32 = startsWithDot ? 1 : 0;
+  let pos: i32 = 1 if startsWithDot else 0;
   let segIdx: i32 = 0;
   let curScope: ClassId = classId;
   let firstSegStart: i32 = -1;
@@ -5467,9 +5465,7 @@ fn checkExtendsReplaceableAndInherited(
         firstSegStart = sStart;
         firstSegLen = sLen;
       }
-      let segCls: ClassId = segIdx == 0
-        ? moLookupClass(tbl, classId, bp + (sStart as usize), sLen)
-        : findClassMemberInHierarchy(tbl, curScope, bp + (sStart as usize), sLen, 0);
+      let segCls: ClassId = moLookupClass(tbl, classId, bp + (sStart as usize), sLen) if segIdx == 0 else findClassMemberInHierarchy(tbl, curScope, bp + (sStart as usize), sLen, 0);
       if (segCls < 0) break;
       let sce: MoClassEntry = moClassEntry(tbl, segCls);
       if ((sce as usize) != 0 && (sce.kindFlags & MO_CLS_REPLACEABLE_FLAG) != 0 && (sce.kindFlags & 255) != MO_CLS_TYPE) {
@@ -5514,7 +5510,7 @@ fn checkExtendsReplaceableAndInherited(
   return errs;
 }
 
-fn lintBaseTypeAndMod(
+function lintBaseTypeAndMod(
   tbl: MoClassTable,
   classId: ClassId,
   clsSpec: ClassFlags,
@@ -5542,7 +5538,7 @@ fn lintBaseTypeAndMod(
       errs += emitDiagUniqueCstr(diagBufPtr, 4017, ownerN.start, ownerN.end, "Cannot extend predefined type and add components." as ptr<u8>);
     }
     if (modNodeId >= 0) {
-      let scSpec: CstId = isShortAlias ? moClassSpec(arena, ownerSpanId) : CST_NONE;
+      let scSpec: CstId = moClassSpec(arena, ownerSpanId) if isShortAlias else CST_NONE;
       errs += lintEmptyArraysWalk(tbl, modNodeId, diagBufPtr);
       errs += lintModificationNode(tbl, classId, CLASS_NONE, builtinNameToSemTy(bp, bl), scSpec, CST_NONE, modNodeId, loopScope, diagBufPtr, false);
     }
@@ -5576,7 +5572,7 @@ fn lintBaseTypeAndMod(
   return errs;
 }
 
-fn checkSubsNonNegative(arena: CstArena, subsId: CstId, diagBufPtr: usize): i32 {
+function checkSubsNonNegative(arena: CstArena, subsId: CstId, diagBufPtr: usize): i32 {
   if (subsId < 0) return 0;
   let errs: i32 = 0;
   let mark: usize = scratchMark();
@@ -5596,7 +5592,7 @@ fn checkSubsNonNegative(arena: CstArena, subsId: CstId, diagBufPtr: usize): i32 
   return errs;
 }
 
-fn evalStaticBoolCond(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId, depth: i32): i32 {
+function evalStaticBoolCond(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId, depth: i32): i32 {
   if (rawExprId < 0 || depth > 4) return -1;
   let arena: CstArena = tbl.arena;
   let u: CstId = moUnwrapExpr(arena, rawExprId);
@@ -5618,7 +5614,7 @@ fn evalStaticBoolCond(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId, 
       let fl: CompFlags = moCompClauseFlags(arena, ccBox[0], CST_NONE, 0);
       if ((fl & (MO_PFX_PARAM | MO_PFX_CONST)) != 0) {
         let mId: CstId = moDeclMod(arena, cdId);
-        let bId: CstId = mId >= 0 ? moModBindingExpr(arena, mId) : CST_NONE;
+        let bId: CstId = moModBindingExpr(arena, mId) if mId >= 0 else CST_NONE;
         if (bId >= 0) return evalStaticBoolCond(tbl, scopeClsId, bId, depth + 1);
       }
     }
@@ -5626,7 +5622,7 @@ fn evalStaticBoolCond(tbl: MoClassTable, scopeClsId: ClassId, rawExprId: CstId, 
   return -1;
 }
 
-fn checkInheritedDuplicateComp(
+function checkInheritedDuplicateComp(
   tbl: MoClassTable,
   classId: ClassId,
   namePtr: usize,
@@ -5644,8 +5640,8 @@ fn checkInheritedDuplicateComp(
   defer scratchReset(mark);
   let sec: ClassSections = moCollectClassSections(arena, ce.cstNodeId, 32);
   let ccBox: ptr<CstId> = scratchAlloc(4) as ptr<CstId>;
-  let tPtr: usize = typeId >= 0 ? cstTextPtr(arena, typeId) : 0;
-  let tLen: i32 = typeId >= 0 ? cstTextLen(arena, typeId) : 0;
+  let tPtr: usize = cstTextPtr(arena, typeId) if typeId >= 0 else 0;
+  let tLen: i32 = cstTextLen(arena, typeId) if typeId >= 0 else 0;
   let varMask: CompFlags = MO_PFX_PARAM | MO_PFX_CONST | MO_PFX_DISCRETE | MO_PFX_FLOW | MO_PFX_STREAM;
   for (let i: i32 = 0; i < sec.elCount; i += 1) {
     let elemId: CstId = cstFirstChild(arena, sec.elLists[i]);
@@ -5683,7 +5679,7 @@ fn checkInheritedDuplicateComp(
   return 0;
 }
 
-fn findInheritedElemInExtends(
+function findInheritedElemInExtends(
   tbl: MoClassTable,
   classId: ClassId,
   namePtr: usize,
@@ -5711,7 +5707,7 @@ fn findInheritedElemInExtends(
           if (extMod >= 0 && (outAlreadyRedeclBox as usize) != 0) {
             let argList: CstId = moFindChildRule(arena, extMod, CST_R_ARG_OR_INH_LIST);
             if (argList < 0) argList = moFindChildRule(arena, extMod, CST_R_ARGUMENT_LIST);
-            let aId: CstId = argList >= 0 ? cstFirstChild(arena, argList) : CST_NONE;
+            let aId: CstId = cstFirstChild(arena, argList) if argList >= 0 else CST_NONE;
             while (aId >= 0) {
               if (moIsRule(arena, aId, CST_R_ARG_OR_INH) || moIsRule(arena, aId, CST_R_ARGUMENT)) {
                 let ua: UnpackedArg = moUnpackArgument(arena, aId);
@@ -5745,7 +5741,7 @@ fn findInheritedElemInExtends(
   return res;
 }
 
-fn lintElementList(
+function lintElementList(
   tbl: MoClassTable,
   classId: ClassId,
   clsSpec: ClassFlags,
@@ -5858,10 +5854,10 @@ fn lintElementList(
                     errs += emitDiagUniqueCstr(diagBufPtr, 4017, cdN.start, cdN.end, "Identifier time is reserved for the built-in element with the same name." as ptr<u8>);
                   }
                   let cid: NameId = stringInternerIntern(tbl.internerPtr, arena.srcPtr + (compNameN.start as usize), compNameN.end - compNameN.start);
-                  if (hashMapU64Get(seenComps, cid as u64, 0 as i64) != 0) {
+                  if (hashMapU64Get(seenComps, cid as u64, 0i64) != 0) {
                     errs += emitDiagUnique(diagBufPtr, 2001, compNameN.start, compNameN.end, "Duplicate element in scope." as usize, 27);
                   } else {
-                    hashMapU64Set(seenComps, cid as u64, 1 as i64);
+                    hashMapU64Set(seenComps, cid as u64, 1i64);
                     if (clsSpec != MO_CLS_FUNCTION && (flags & MO_PFX_REDECLARE) == 0) {
                       errs += checkInheritedDuplicateComp(
                         tbl, classId, arena.srcPtr + (compNameN.start as usize), compNameN.end - compNameN.start,
@@ -5957,7 +5953,7 @@ fn lintElementList(
   return errs;
 }
 
-fn lintSyntaxErrorsWalk(arena: CstArena, nodeId: CstId, diagBufPtr: usize): i32 {
+function lintSyntaxErrorsWalk(arena: CstArena, nodeId: CstId, diagBufPtr: usize): i32 {
   if (nodeId < 0) return 0;
   let n: CstNode = cstNode(arena, nodeId);
   if (n.kind == CST_ERROR) {
@@ -5972,7 +5968,7 @@ fn lintSyntaxErrorsWalk(arena: CstArena, nodeId: CstId, diagBufPtr: usize): i32 
   return errs;
 }
 
-fn isReservedEnumAttrName(p: usize, len: i32): bool {
+function isReservedEnumAttrName(p: usize, len: i32): bool {
   return stdSliceEq(p, len, "start" as usize, 5) ||
     stdSliceEq(p, len, "quantity" as usize, 8) ||
     stdSliceEq(p, len, "unit" as usize, 4) ||
@@ -5984,12 +5980,12 @@ fn isReservedEnumAttrName(p: usize, len: i32): bool {
     stdSliceEq(p, len, "stateSelect" as usize, 11);
 }
 
-fn collectExprIdentsRec(arena: CstArena, internerPtr: usize, nodeId: CstId, outIds: ptr<NameId>, cntBox: ptr<i32>, maxCnt: i32): void {
+function collectExprIdentsRec(arena: CstArena, internerPtr: usize, nodeId: CstId, outIds: ptr<NameId>, cntBox: ptr<i32>, maxCnt: i32): void {
   if (nodeId < 0 || cntBox[0] >= maxCnt) return;
   let n: CstNode = cstNode(arena, nodeId);
   if (n.firstChild >= 0 && n.kind == CST_R_COMPONENT_REFERENCE) {
     let seg: CstId = moFindChildRule(arena, nodeId, CST_R_COMP_REF_SEG);
-    let idNode: CstId = seg >= 0 ? moFindChildRule(arena, seg, CST_R_CLASS_IDENT) : CST_NONE;
+    let idNode: CstId = moFindChildRule(arena, seg, CST_R_CLASS_IDENT) if seg >= 0 else CST_NONE;
     if (idNode >= 0) {
       let nid: NameId = stringInternerIntern(internerPtr, cstTextPtr(arena, idNode), cstTextLen(arena, idNode));
       outIds[cntBox[0]] = nid;
@@ -6004,7 +6000,7 @@ fn collectExprIdentsRec(arena: CstArena, internerPtr: usize, nodeId: CstId, outI
   }
 }
 
-fn checkFunctionDefaultArgsCycle(tbl: MoClassTable, clsNodeId: CstId, diagBufPtr: usize): i32 {
+function checkFunctionDefaultArgsCycle(tbl: MoClassTable, clsNodeId: CstId, diagBufPtr: usize): i32 {
   let arena: CstArena = tbl.arena;
   let mark: usize = scratchMark();
   defer scratchReset(mark);
@@ -6021,13 +6017,13 @@ fn checkFunctionDefaultArgsCycle(tbl: MoClassTable, clsNodeId: CstId, diagBufPtr
         let ccId: CstId = moFindChildRule(arena, elemId, CST_R_COMPONENT_CLAUSE);
         if (ccId >= 0 && (moCompClauseFlags(arena, ccId, elemId, sec.elProt[i]) & MO_PFX_INPUT) != 0) {
           let cListId: CstId = moFindChildRule(arena, ccId, CST_R_COMPONENT_LIST);
-          let cdId: CstId = cListId >= 0 ? cstFirstChild(arena, cListId) : CST_NONE;
+          let cdId: CstId = cstFirstChild(arena, cListId) if cListId >= 0 else CST_NONE;
           while (cdId >= 0 && pCnt < 32) {
             if (moIsRule(arena, cdId, CST_R_COMPONENT_DECLARATION)) {
               let nid: CstId = moDeclNameNode(arena, cdId);
               if (nid >= 0) {
                 let modId: CstId = moDeclMod(arena, cdId);
-                let bId: CstId = modId >= 0 ? moModBindingExpr(arena, modId) : CST_NONE;
+                let bId: CstId = moModBindingExpr(arena, modId) if modId >= 0 else CST_NONE;
                 pNames[pCnt] = stringInternerIntern(tbl.internerPtr, cstTextPtr(arena, nid), cstTextLen(arena, nid));
                 pBinds[pCnt] = bId;
                 pNodes[pCnt] = cdId;
@@ -6044,7 +6040,7 @@ fn checkFunctionDefaultArgsCycle(tbl: MoClassTable, clsNodeId: CstId, diagBufPtr
   if (pCnt <= 0) return 0;
 
   let adj: ptr<u8> = scratchAlloc(32 * 32) as ptr<u8>;
-  for (let k: i32 = 0; k < 32 * 32; k += 1) adj[k] = 0 as u8;
+  for (let k: i32 = 0; k < 32 * 32; k += 1) adj[k] = 0u8;
   let refIds: ptr<NameId> = scratchAlloc(64 * 4) as ptr<NameId>;
   let refCntBox: ptr<i32> = scratchAlloc(4) as ptr<i32>;
   for (let i: i32 = 0; i < pCnt; i += 1) {
@@ -6053,22 +6049,22 @@ fn checkFunctionDefaultArgsCycle(tbl: MoClassTable, clsNodeId: CstId, diagBufPtr
       collectExprIdentsRec(arena, tbl.internerPtr, pBinds[i], refIds, refCntBox, 64);
       for (let r: i32 = 0; r < refCntBox[0]; r += 1) {
         for (let j: i32 = 0; j < pCnt; j += 1) {
-          if (refIds[r] == pNames[j]) adj[i * 32 + j] = 1 as u8;
+          if (refIds[r] == pNames[j]) adj[i * 32 + j] = 1u8;
         }
       }
     }
   }
   for (let k: i32 = 0; k < pCnt; k += 1) {
     for (let i: i32 = 0; i < pCnt; i += 1) {
-      if (adj[i * 32 + k] != (0 as u8)) {
+      if (adj[i * 32 + k] != (0u8)) {
         for (let j: i32 = 0; j < pCnt; j += 1) {
-          if (adj[k * 32 + j] != (0 as u8)) adj[i * 32 + j] = 1 as u8;
+          if (adj[k * 32 + j] != (0u8)) adj[i * 32 + j] = 1u8;
         }
       }
     }
   }
   for (let i: i32 = 0; i < pCnt; i += 1) {
-    if (adj[i * 32 + i] != (0 as u8)) {
+    if (adj[i * 32 + i] != (0u8)) {
       let dn: CstNode = cstNode(arena, pNodes[i]);
       return emitDiagUniqueCstr(diagBufPtr, 4017, dn.start, dn.end, "Cyclic dependency in default function argument." as ptr<u8>);
     }
@@ -6076,7 +6072,7 @@ fn checkFunctionDefaultArgsCycle(tbl: MoClassTable, clsNodeId: CstId, diagBufPtr
   return 0;
 }
 
-fn countStreamFlowInConnector(
+function countStreamFlowInConnector(
   tbl: MoClassTable,
   clsId: ClassId,
   flowCntBox: ptr<i32>,
@@ -6099,7 +6095,7 @@ fn countStreamFlowInConnector(
           let isStream: bool = (fl & MO_PFX_STREAM) != 0;
           if (isFlow || isStream) {
             let cListId: CstId = moFindChildRule(arena, ccId, CST_R_COMPONENT_LIST);
-            let cdId: CstId = cListId >= 0 ? cstFirstChild(arena, cListId) : CST_NONE;
+            let cdId: CstId = cstFirstChild(arena, cListId) if cListId >= 0 else CST_NONE;
             while (cdId >= 0) {
               if (moIsRule(arena, cdId, CST_R_COMPONENT_DECLARATION)) {
                 if (isFlow) flowCntBox[0] += 1;
@@ -6125,7 +6121,7 @@ fn countStreamFlowInConnector(
   }
 }
 
-fn checkAlgAssignedConflictWalk(
+function checkAlgAssignedConflictWalk(
   tbl: MoClassTable,
   nodeId: CstId,
   secMap: usize,
@@ -6140,14 +6136,12 @@ fn checkAlgAssignedConflictWalk(
     let fc: CstId = n.firstChild;
     if (moIsRule(arena, fc, CST_R_COMPONENT_REFERENCE) && !moCallExtract(arena, nodeId).isCall) {
       let mark: usize = scratchMark();
-      let dotted: StrSlice = compRefHasSubscripts(arena, fc)
-        ? buildCompRefDottedName(arena, fc)
-        : strSlice(cstTextPtr(arena, fc), cstTextLen(arena, fc));
+      let dotted: StrSlice = buildCompRefDottedName(arena, fc) if compRefHasSubscripts(arena, fc) else strSlice(cstTextPtr(arena, fc), cstTextLen(arena, fc));
       let nid: NameId = stringInternerIntern(tbl.internerPtr, dotted.ptr, dotted.len);
       scratchReset(mark);
-      if (hashMapU64Get(secMap, nid as u64, 0 as i64) == 0) {
-        hashMapU64Set(secMap, nid as u64, 1 as i64);
-        if (hashMapU64Get(globalMap, nid as u64, 0 as i64) != 0) {
+      if (hashMapU64Get(secMap, nid as u64, 0i64) == 0) {
+        hashMapU64Set(secMap, nid as u64, 1i64);
+        if (hashMapU64Get(globalMap, nid as u64, 0i64) != 0) {
           let fcn: CstNode = cstNode(arena, fc);
           errs += emitDiagUniqueCstr(diagBufPtr, 4017, fcn.start, fcn.end, "Variable assigned in multiple algorithm sections." as ptr<u8>);
         }
@@ -6163,10 +6157,10 @@ fn checkAlgAssignedConflictWalk(
   return errs;
 }
 
-fn lintClassRec(tbl: MoClassTable, classId: ClassId, diagBufPtr: usize, visited: usize): i32 {
+function lintClassRec(tbl: MoClassTable, classId: ClassId, diagBufPtr: usize, visited: usize): i32 {
   if (classId < 0) return 0;
-  if (hashMapU64Get(visited, classId as u64, 0 as i64) != 0) return 0;
-  hashMapU64Set(visited, classId as u64, 1 as i64);
+  if (hashMapU64Get(visited, classId as u64, 0i64) != 0) return 0;
+  hashMapU64Set(visited, classId as u64, 1i64);
 
   let arena: CstArena = tbl.arena;
   let ce: MoClassEntry = moClassEntry(tbl, classId);
@@ -6197,7 +6191,7 @@ fn lintClassRec(tbl: MoClassTable, classId: ClassId, diagBufPtr: usize, visited:
         while (lId >= 0) {
           if (moIsRule(arena, lId, CST_R_ENUMERATION_LITERAL)) {
             let idNId: CstId = moFindChildRule(arena, lId, CST_R_CLASS_IDENT);
-            let targetLitNode: CstId = idNId >= 0 ? idNId : lId;
+            let targetLitNode: CstId = idNId if idNId >= 0 else lId;
             let ln: CstNode = cstNode(arena, targetLitNode);
             let lp: usize = arena.srcPtr + (ln.start as usize);
             let ll: i32 = ln.end - ln.start;
@@ -6205,10 +6199,10 @@ fn lintClassRec(tbl: MoClassTable, classId: ClassId, diagBufPtr: usize, visited:
               errs += emitDiagUniqueCstr(diagBufPtr, 4017, ln.start, ln.end, "Invalid use of reserved attribute name as enumeration literal." as ptr<u8>);
             }
             let lid: NameId = stringInternerIntern(tbl.internerPtr, lp, ll);
-            if (hashMapU64Get(seenLits, lid as u64, 0 as i64) != 0) {
+            if (hashMapU64Get(seenLits, lid as u64, 0i64) != 0) {
               errs += emitDiagUniqueCstr(diagBufPtr, 2001, ln.start, ln.end, "Enumeration has duplicate names." as ptr<u8>);
             } else {
-              hashMapU64Set(seenLits, lid as u64, 1 as i64);
+              hashMapU64Set(seenLits, lid as u64, 1i64);
             }
           }
           lId = cstNextSibling(arena, lId);
@@ -6296,7 +6290,7 @@ fn lintClassRec(tbl: MoClassTable, classId: ClassId, diagBufPtr: usize, visited:
         eqId = cstNextSibling(arena, eqId);
       }
     }
-    let globalAlgAssigns: usize = (sec.algCount >= 2 && clsSpec != MO_CLS_FUNCTION) ? hashMapU64New(0, 16) : 0;
+    let globalAlgAssigns: usize = hashMapU64New(0, 16) if (sec.algCount >= 2 && clsSpec != MO_CLS_FUNCTION) else 0;
     for (let i: i32 = 0; i < sec.algCount; i += 1) {
       let algSec: CstId = sec.algSecs[i];
       let algn: CstNode = cstNode(arena, algSec);
@@ -6334,7 +6328,7 @@ fn lintClassRec(tbl: MoClassTable, classId: ClassId, diagBufPtr: usize, visited:
 }
 
 // Lints a class for M1001, M1003, M2001-M2005, M3001-M3004, M3006, M3009, M4001-M4008, M4011, M4017, M4023-M4025, M5001, M5038-M5040.
-export fn moLintClass(tbl: MoClassTable, classId: ClassId, diagBufPtr: usize): i32 {
+export function moLintClass(tbl: MoClassTable, classId: ClassId, diagBufPtr: usize): i32 {
   let prevVisited: usize = gLintVisited;
   if (gLintDepth == 0) gLintVisited = hashMapU64New(0, 16);
   gLintDepth += 1;

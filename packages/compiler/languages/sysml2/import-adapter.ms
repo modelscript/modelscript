@@ -3,7 +3,7 @@
 
 import { stdAlloc, stdSliceEq } from "../../std/alloc/arena";
 import { tableNew, tablePushPtr } from "../../std/data/table";
-import { OntologyModel, ontoClassify, ontoDynamicNew } from "../../std/formal/ontology";
+import { OntologyModel, ontoClassify, ontoDynamicNew } from "../../std/knowledge/ontology";
 import { LANG_SYSML2, PolyglotImportResult, polyglotResultNew } from "../../std/interop/polyglot-types";
 import { sysmlGlrCountCstErrors, sysmlGlrParseArena } from "./glr-tables";
 import {
@@ -38,15 +38,15 @@ function kwIs(tp: usize, kwId: i32, lit: ptr<u8>, len: i32): bool {
 }
 
 @unsafe
-export fn sysmlExtractTable(tp: usize): usize {
+export function sysmlExtractTable(tp: usize): usize {
   if (tp == 0) return tableNew(0, 8);
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let count: i32 = tbl.symCount;
   let dt: usize = tableNew(count, 8);
   for (let i: i32 = 0; i < count; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     let rp: usize = stdAlloc(sizeof(SysmlSummaryRow));
-    let row: SysmlSummaryRow = changetype<SysmlSummaryRow>(rp);
+    let row: SysmlSummaryRow = (rp as SysmlSummaryRow);
     row.symId = se.symId;
     row.kind = se.kind;
     row.parentId = se.parentId;
@@ -65,9 +65,9 @@ export fn sysmlExtractTable(tp: usize): usize {
 }
 
 @unsafe
-export fn sysml2ImportSource(srcPtr: usize, srcLen: i32, targetPtr: usize, targetLen: i32): usize {
+export function sysml2ImportSource(srcPtr: usize, srcLen: i32, targetPtr: usize, targetLen: i32): usize {
   let resPtr: usize = polyglotResultNew(LANG_SYSML2);
-  let r: PolyglotImportResult = changetype<PolyglotImportResult>(resPtr);
+  let r: PolyglotImportResult = (resPtr as PolyglotImportResult);
 
   if (srcPtr == 0 || srcLen <= 0) {
     r.errCount = 1;
@@ -86,13 +86,13 @@ export fn sysml2ImportSource(srcPtr: usize, srcLen: i32, targetPtr: usize, targe
   let tp: usize = sysmlIndexProgram(arenaPtr, 0);
   r.auxPtr = tp;
 
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let ontoPtr: usize = tbl.ontoPtr;
   if (ontoPtr == 0) {
     ontoPtr = ontoDynamicNew();
     tbl.ontoPtr = ontoPtr;
   }
-  let o: OntologyModel = changetype<OntologyModel>(ontoPtr);
+  let o: OntologyModel = (ontoPtr as OntologyModel);
   if (o.symCount <= 1 || tbl.symCount > 4096) {
     ontoClassify(ontoPtr);
   }
@@ -107,7 +107,7 @@ export fn sysml2ImportSource(srcPtr: usize, srcLen: i32, targetPtr: usize, targe
     let hasPartDef: bool = false;
     let calcSym: i32 = -1;
     for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-      let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+      let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
       if (se.kind != SYM_DEF || se.nameId < 0) continue;
       if (kwIs(tp, se.elemKwId, "part" as ptr<u8>, 4)) {
         hasPartDef = true;
@@ -118,7 +118,7 @@ export fn sysml2ImportSource(srcPtr: usize, srcLen: i32, targetPtr: usize, targe
       }
     }
     if (!hasPartDef && calcSym >= 0) {
-      let cse: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, calcSym));
+      let cse: SysmlSymEntry = ((sysmlSymPtr(tp, calcSym)) as SysmlSymEntry);
       effTargetPtr = sysmlStrPtr(tp, cse.nameId);
       effTargetLen = sysmlStrLen(tp, cse.nameId);
     }

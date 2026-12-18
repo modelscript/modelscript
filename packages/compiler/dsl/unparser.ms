@@ -38,7 +38,7 @@ function isWordByte(c: i32): i32 {
 @unsafe
 function unparseWalk(st: FmtState, arenaPtr: usize, nodeId: i32, depth: i32): void {
   if (depth > 64 || nodeId < 0) return;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let n: CstNode = cstNodePtr(arenaPtr, nodeId) as CstNode;
   if (n.firstChild < 0 && n.end > n.start) {
     let tokLen: i32 = n.end - n.start;
     let firstCh: i32 = load<u8>(st.srcPtr + (n.start as usize)) as i32;
@@ -82,13 +82,13 @@ function unparseWalk(st: FmtState, arenaPtr: usize, nodeId: i32, depth: i32): vo
   let ch: i32 = n.firstChild;
   while (ch >= 0) {
     unparseWalk(st, arenaPtr, ch, depth + 1);
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = (cstNodePtr(arenaPtr, ch) as CstNode).nextSibling;
   }
 }
 
-export fn unparseCst(arenaPtr: usize, rootId: i32, outBuf: usize): i32 {
-  let a: CstArena = changetype<CstArena>(arenaPtr);
-  let st: FmtState = changetype<FmtState>(alloc(sizeof(FmtState)));
+export function unparseCst(arenaPtr: usize, rootId: i32, outBuf: usize): i32 {
+  let a: CstArena = arenaPtr as CstArena;
+  let st: FmtState = (alloc(sizeof(FmtState))) as FmtState;
   st.outBuf = outBuf;
   st.srcPtr = a.srcPtr;
   st.indent = 0;
@@ -100,14 +100,14 @@ export fn unparseCst(arenaPtr: usize, rootId: i32, outBuf: usize): i32 {
 }
 
 @unsafe
-export fn formatSource(srcPtr: usize, srcLen: i32, outBuf: usize): i32 {
+export function formatSource(srcPtr: usize, srcLen: i32, outBuf: usize): i32 {
   let lexPtr: usize = dslNewLexer(srcPtr, srcLen);
   dslTokenize(lexPtr);
   let arenaPtr: usize = cstNewArena(srcPtr, srcLen, 1024);
   let rootId: i32 = cstNewNode(arenaPtr, 1, 0, srcLen);
   let ti: i32 = 0;
   while (ti < 4096) {
-    let tok: DslTok = changetype<DslTok>(dslTokAt(lexPtr, ti));
+    let tok: DslTok = dslTokAt(lexPtr, ti) as DslTok;
     if (tok.kind == LEX_EOF) break;
     let leaf: i32 = cstNewNode(arenaPtr, tok.kind, tok.start, tok.end);
     cstAddChild(arenaPtr, rootId, leaf);
@@ -117,7 +117,7 @@ export fn formatSource(srcPtr: usize, srcLen: i32, outBuf: usize): i32 {
 }
 
 @unsafe
-export fn translateSourceWithLexer(
+export function translateSourceWithLexer(
   srcPtr: usize,
   srcLen: i32,
   lexPtr: usize,
@@ -129,7 +129,7 @@ export fn translateSourceWithLexer(
   let ti: i32 = 0;
   let prevEnd: i32 = 0;
   while (ti < 65536) {
-    let tok: DslTok = changetype<DslTok>(dslTokAt(lexPtr, ti));
+    let tok: DslTok = dslTokAt(lexPtr, ti) as DslTok;
     if (tok.kind == LEX_EOF) break;
     if (tok.start > prevEnd) {
       bufBytes(outBuf, (srcPtr + (prevEnd as usize)) as ptr<u8>, tok.start - prevEnd);
@@ -150,7 +150,7 @@ export fn translateSourceWithLexer(
 }
 
 @unsafe
-export fn unparseSplice(
+export function unparseSplice(
   srcPtr: usize,
   srcLen: i32,
   startOff: i32,
@@ -159,9 +159,9 @@ export fn unparseSplice(
   replLen: i32,
   outBuf: usize
 ): i32 {
-  let s: i32 = startOff > 0 ? startOff : 0;
+  let s: i32 = startOff if startOff > 0 else 0;
   if (s > srcLen) s = srcLen;
-  let e: i32 = endOff >= s ? endOff : s;
+  let e: i32 = endOff if endOff >= s else s;
   if (e > srcLen) e = srcLen;
   if (s > 0) bufBytes(outBuf, srcPtr as ptr<u8>, s);
   if (replLen > 0) bufBytes(outBuf, replPtr as ptr<u8>, replLen);
@@ -184,9 +184,9 @@ export struct EditSession {
   cap: i32;
 }
 
-export fn unparseSessionNew(srcPtr: usize, srcLen: i32): usize {
+export function unparseSessionNew(srcPtr: usize, srcLen: i32): usize {
   let sp: usize = alloc(sizeof(EditSession));
-  let s: EditSession = changetype<EditSession>(sp);
+  let s: EditSession = sp as EditSession;
   s.srcPtr = srcPtr;
   s.srcLen = srcLen;
   s.cap = 64;
@@ -195,7 +195,7 @@ export fn unparseSessionNew(srcPtr: usize, srcLen: i32): usize {
   return sp;
 }
 
-export fn unparseSessionAdd(
+export function unparseSessionAdd(
   sessPtr: usize,
   startOff: i32,
   endOff: i32,
@@ -203,7 +203,7 @@ export fn unparseSessionAdd(
   replLen: i32
 ): bool {
   if (sessPtr == 0) return false;
-  let s: EditSession = changetype<EditSession>(sessPtr);
+  let s: EditSession = sessPtr as EditSession;
   if (s.count >= s.cap) {
     let newCap: i32 = s.cap * 2;
     let newArr: usize = alloc(newCap * sizeof(EditOp));
@@ -214,33 +214,33 @@ export fn unparseSessionAdd(
     s.editsPtr = newArr;
     s.cap = newCap;
   }
-  let st: i32 = startOff > 0 ? startOff : 0;
+  let st: i32 = startOff if startOff > 0 else 0;
   if (st > s.srcLen) st = s.srcLen;
-  let en: i32 = endOff >= st ? endOff : st;
+  let en: i32 = endOff if endOff >= st else st;
   if (en > s.srcLen) en = s.srcLen;
-  let op: EditOp = changetype<EditOp>(s.editsPtr + ((s.count * sizeof(EditOp)) as usize));
+  let op: EditOp = (s.editsPtr + ((s.count * sizeof(EditOp)) as usize)) as EditOp;
   op.startOff = st;
   op.endOff = en;
   op.replPtr = replPtr;
-  op.replLen = replLen > 0 ? replLen : 0;
+  op.replLen = replLen if replLen > 0 else 0;
   s.count += 1;
   return true;
 }
 
 @unsafe
-export fn unparseSessionApply(sessPtr: usize, outBuf: usize): i32 {
+export function unparseSessionApply(sessPtr: usize, outBuf: usize): i32 {
   if (sessPtr == 0 || outBuf == 0) return 0;
-  let s: EditSession = changetype<EditSession>(sessPtr);
+  let s: EditSession = sessPtr as EditSession;
   let n: i32 = s.count;
-  let order: ptr<i32> = alloc((n > 0 ? n : 1) * 4) as ptr<i32>;
+  let order: ptr<i32> = alloc((n if n > 0 else 1) * 4) as ptr<i32>;
   for (let i: i32 = 0; i < n; i++) order[i] = i;
 
   for (let i: i32 = 1; i < n; i++) {
     let keyIdx: i32 = order[i];
-    let keyOp: EditOp = changetype<EditOp>(s.editsPtr + ((keyIdx * sizeof(EditOp)) as usize));
+    let keyOp: EditOp = (s.editsPtr + ((keyIdx * sizeof(EditOp)) as usize)) as EditOp;
     let j: i32 = i - 1;
     while (j >= 0) {
-      let curOp: EditOp = changetype<EditOp>(s.editsPtr + ((order[j] * sizeof(EditOp)) as usize));
+      let curOp: EditOp = (s.editsPtr + ((order[j] * sizeof(EditOp)) as usize)) as EditOp;
       if (curOp.startOff < keyOp.startOff || (curOp.startOff == keyOp.startOff && curOp.endOff <= keyOp.endOff)) break;
       order[j + 1] = order[j];
       j -= 1;
@@ -250,7 +250,7 @@ export fn unparseSessionApply(sessPtr: usize, outBuf: usize): i32 {
 
   let cursor: i32 = 0;
   for (let i: i32 = 0; i < n; i++) {
-    let op: EditOp = changetype<EditOp>(s.editsPtr + ((order[i] * sizeof(EditOp)) as usize));
+    let op: EditOp = (s.editsPtr + ((order[i] * sizeof(EditOp)) as usize)) as EditOp;
     if (op.startOff < cursor) continue;
     if (op.startOff > cursor) {
       bufBytes(outBuf, (s.srcPtr + (cursor as usize)) as ptr<u8>, op.startOff - cursor);
@@ -290,7 +290,7 @@ function registerTranslatorLexicon(lexPtr: usize): void {
   addBiKw(lexPtr, "from" as usize, 4, "من" as usize, 4, LANG_AR, 14);
   addBiKw(lexPtr, "export" as usize, 6, "صدر" as usize, 6, LANG_AR, 15);
   addBiKw(lexPtr, "type" as usize, 4, "نوع" as usize, 6, LANG_AR, 16);
-  addBiKw(lexPtr, "match" as usize, 5, "طابق" as usize, 8, LANG_AR, 17);
+  addBiKw(lexPtr, "switch" as usize, 6, "طابق" as usize, 8, LANG_AR, 17);
   addBiKw(lexPtr, "break" as usize, 5, "اكسر" as usize, 8, LANG_AR, 18);
   addBiKw(lexPtr, "continue" as usize, 8, "واصل" as usize, 8, LANG_AR, 19);
   dslAddKeywordLang(lexPtr, "funcion" as usize, 7, LEX_KW_BASE + 1, LANG_ES);
@@ -307,7 +307,7 @@ function registerTranslatorLexicon(lexPtr: usize): void {
 }
 
 @unsafe
-export fn unparserMain(): i32 {
+export function unparserMain(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) return 1;
@@ -356,10 +356,10 @@ export fn unparserMain(): i32 {
   }
 
   if (outLen > 0) {
-    host_write_file(outPath, outLen, changetype<Buf>(outBuf).data as usize, bufLen(outBuf));
+    host_write_file(outPath, outLen, (outBuf as Buf).data as usize, bufLen(outBuf));
     return 0;
   }
 
-  host_print(changetype<Buf>(outBuf).data as usize, bufLen(outBuf));
+  host_print((outBuf as Buf).data as usize, bufLen(outBuf));
   return 0;
 }

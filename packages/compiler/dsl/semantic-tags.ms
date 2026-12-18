@@ -47,9 +47,9 @@ export struct SemanticTagTable {
 }
 
 export function semTagTableNew(maxKindId: i32): usize {
-  let cap: i32 = maxKindId > 16 ? maxKindId : 256;
+  let cap: i32 = maxKindId if maxKindId > 16 else 256;
   let ptr: usize = alloc(sizeof(SemanticTagTable));
-  let t: SemanticTagTable = changetype<SemanticTagTable>(ptr);
+  let t: SemanticTagTable = ptr as SemanticTagTable;
   t.byKindIdPtr = alloc(cap * 4) as ptr<u32>;
   t.cap = cap;
   for (let i: i32 = 0; i < cap; i++) {
@@ -60,7 +60,7 @@ export function semTagTableNew(maxKindId: i32): usize {
 
 export function semTagSet(tablePtr: usize, kindId: i32, tags: u32): void {
   if (tablePtr == 0 || kindId < 0) return;
-  let t: SemanticTagTable = changetype<SemanticTagTable>(tablePtr);
+  let t: SemanticTagTable = tablePtr as SemanticTagTable;
   if (kindId >= t.cap) {
     let nc: i32 = t.cap * 2;
     while (nc <= kindId) nc *= 2;
@@ -75,15 +75,15 @@ export function semTagSet(tablePtr: usize, kindId: i32, tags: u32): void {
 
 export function semTagGet(tablePtr: usize, kindId: i32): u32 {
   if (tablePtr == 0 || kindId < 0) return 0;
-  let t: SemanticTagTable = changetype<SemanticTagTable>(tablePtr);
+  let t: SemanticTagTable = tablePtr as SemanticTagTable;
   if (kindId >= t.cap) return 0;
   return t.byKindIdPtr[kindId];
 }
 
 export function semTagHas(tablePtr: usize, kindId: i32, mask: u32): i32 {
-  return (semTagGet(tablePtr, kindId) & mask) != 0 ? 1 : 0;
+  return 1 if (semTagGet(tablePtr, kindId) & mask) != 0 else 0;
 }
 
 export function semTagMatchesAll(tablePtr: usize, kindId: i32, mask: u32): i32 {
-  return (semTagGet(tablePtr, kindId) & mask) == mask ? 1 : 0;
+  return 1 if (semTagGet(tablePtr, kindId) & mask) == mask else 0;
 }

@@ -34,10 +34,10 @@
     "imports": {
       "stage0/arena": "/pkg/stage0/arena.ms",
       "std/alloc/arena": "/pkg/std/alloc/arena.ms",
-      "std/gfx/math": "/pkg/std/gfx/math.ms",
-      "std/gfx/rhi": "/pkg/std/gfx/rhi.ms",
-      "std/gfx/gfx2d": "/pkg/std/gfx/gfx2d.ms",
-      "std/gfx/backend_webgpu": "/pkg/std/gfx/backend_webgpu.ms"
+      "std/platform/gfx/math": "/pkg/std/platform/gfx/math.ms",
+      "std/platform/gfx/rhi": "/pkg/std/platform/gfx/rhi.ms",
+      "std/platform/gfx/gfx2d": "/pkg/std/platform/gfx/gfx2d.ms",
+      "std/platform/gfx/backend_webgpu": "/pkg/std/platform/gfx/backend_webgpu.ms"
     }
   }
   </script>
@@ -50,8 +50,8 @@
   <script type="text/modelscript" data-canvas="#gfx-canvas" data-target="#status">
     import { host_print } from "stage0/arena";
     import { stdArenaInit } from "std/alloc/arena";
-    import { packRgba8Bytes } from "std/gfx/math";
-    import { GFX_BACKEND_WEBGPU, gfxCreateDevice } from "std/gfx/rhi";
+    import { packRgba8Bytes } from "std/platform/gfx/math";
+    import { GFX_BACKEND_WEBGPU, gfxCreateDevice } from "std/platform/gfx/rhi";
     import {
       gfx2dBegin,
       gfx2dCreate,
@@ -63,14 +63,14 @@
       gfx2dFillTriangle,
       gfx2dFlush,
       gfx2dStrokeRect,
-    } from "std/gfx/gfx2d";
+    } from "std/platform/gfx/gfx2d";
     import {
       gfxWebGpuInit,
       gfxWebGpuPresent,
       gfxWebGpuSubmit,
-    } from "std/gfx/backend_webgpu";
+    } from "std/platform/gfx/backend_webgpu";
 
-    export fn main(): i32 {
+    export function main(): i32 {
       stdArenaInit(64);
       let bg: i32 = packRgba8Bytes(15, 23, 42, 255);
       let dev: usize = gfxCreateDevice(GFX_BACKEND_WEBGPU, 128, 128);

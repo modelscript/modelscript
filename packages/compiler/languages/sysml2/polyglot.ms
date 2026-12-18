@@ -3,7 +3,7 @@
 
 import { stdSliceEq } from "../../std/alloc/arena";
 import { stdBufByte, stdBufNew, stdBufSlice, stdBufStr } from "../../std/text/buf";
-import { wsLinkCorrSlots } from "../../std/incremental/workspace-index";
+import { wsLinkCorrSlots } from "../../std/query/workspace-index";
 import { CstArena, CstNode, cstNodePtr } from "../../dsl/linear-cst";
 import {
   REL_CONNECTS,
@@ -49,16 +49,16 @@ function emitModelicaType(buf: usize, tp: usize, typeNameId: i32): void {
 }
 
 // Export SysML v2 definitions, parts, attributes, ports, & constraints into Modelica (.mo) source
-export fn sysmlToModelicaSource(tp: usize): usize {
+export function sysmlToModelicaSource(tp: usize): usize {
   let out: usize = stdBufNew(4096);
   stdBufStr(out, "// Auto-generated from SysML v2 via @modelscript/compiler polyglot TGG" as ptr<u8>);
   stdBufByte(out, 10);
   if (tp == 0) return out;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
-  let ca: CstArena = changetype<CstArena>(tbl.arenaPtr);
+  let tbl: SysmlTable = (tp as SysmlTable);
+  let ca: CstArena = (tbl.arenaPtr as CstArena);
 
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (se.kind != SYM_DEF || se.nameId < 0) continue;
 
     let isPort: bool = kwIs(tp, se.elemKwId, "port" as ptr<u8>, 4);
@@ -84,7 +84,7 @@ export fn sysmlToModelicaSource(tp: usize): usize {
 
     // Emit member attributes / sub-parts / ports
     for (let j: i32 = 0; j < tbl.symCount; j += 1) {
-      let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, j));
+      let ch: SysmlSymEntry = ((sysmlSymPtr(tp, j)) as SysmlSymEntry);
       if (ch.parentId != i || ch.nameId < 0) continue;
       if (ch.kind != SYM_USAGE) continue;
       if (
@@ -103,8 +103,8 @@ export fn sysmlToModelicaSource(tp: usize): usize {
       stdBufSlice(out, sysmlStrPtr(tp, ch.nameId), sysmlStrLen(tp, ch.nameId));
       if (ch.valCstId >= 0) {
         let chArena: usize = sysmlSymArena(tp, j);
-        let vn: CstNode = changetype<CstNode>(cstNodePtr(chArena, ch.valCstId));
-        let chSrc: usize = changetype<CstArena>(chArena).srcPtr;
+        let vn: CstNode = ((cstNodePtr(chArena, ch.valCstId)) as CstNode);
+        let chSrc: usize = (chArena as CstArena).srcPtr;
         if (vn.end > vn.start) {
           stdBufStr(out, " = " as ptr<u8>);
           stdBufSlice(out, chSrc + (vn.start as usize), vn.end - vn.start);
@@ -117,7 +117,7 @@ export fn sysmlToModelicaSource(tp: usize): usize {
     // Emit connect equations belonging to this part
     let hasConn: bool = false;
     for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-      let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+      let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
       if (r.ownerSymId == i && r.kind == REL_CONNECTS && r.srcNameId >= 0 && r.tgtNameId >= 0) {
         if (!hasConn) {
           stdBufStr(out, "equation" as ptr<u8>);
@@ -144,8 +144,8 @@ export fn sysmlToModelicaSource(tp: usize): usize {
 }
 
 // Register correspondence link in shared WorkspaceIndex between a SysML slot & target domain slot
-export fn sysmlRegisterCorrespondence(tp: usize, slotA: i32, slotB: i32, relKind: i32): i32 {
+export function sysmlRegisterCorrespondence(tp: usize, slotA: i32, slotB: i32, relKind: i32): i32 {
   if (tp == 0) return -1;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   return wsLinkCorrSlots(tbl.wsPtr, slotA, slotB, relKind);
 }

@@ -10,7 +10,7 @@ import {
   queryMemoValPtr,
   queryNew,
   querySetInput,
-} from "../std/incremental/query";
+} from "../std/query/query";
 import { checkProgram } from "../stage0/checker";
 import { elaborateProgram } from "../stage0/elaborate";
 import { loadEntryProgramGlr } from "./loader";
@@ -35,7 +35,7 @@ import { verifyOntologyProgram } from "./passes/verify-ontology";
 import { verifyParallelDisjointness, verifyRequiresProgram } from "./passes/verify-requires";
 import { verifyUnitsProgram } from "./passes/verify-units";
 
-export fn runFrontendAndOptPasses(progPtr: usize, strictMem: bool, safeMem: bool, db: usize): i32 {
+export function runFrontendAndOptPasses(progPtr: usize, strictMem: bool, safeMem: bool, db: usize): i32 {
   elaborateProgram(progPtr);
   if (verifyDiProgram(progPtr) > 0) return 1;
   monomorphProgram(progPtr);
@@ -67,7 +67,7 @@ export fn runFrontendAndOptPasses(progPtr: usize, strictMem: bool, safeMem: bool
   return 0;
 }
 
-export fn prepareProgramMode(inPath: usize, inLen: i32, strictMem: bool, safeMem: bool): usize {
+export function prepareProgramMode(inPath: usize, inLen: i32, strictMem: bool, safeMem: bool): usize {
   let progPtr: usize = loadEntryProgramGlr(inPath, inLen);
   if (runFrontendAndOptPasses(progPtr, strictMem, safeMem, 0) != 0) return 0;
   lowerProgramToIr(progPtr);
@@ -76,25 +76,25 @@ export fn prepareProgramMode(inPath: usize, inLen: i32, strictMem: bool, safeMem
   return progPtr;
 }
 
-export fn prepareProgramStrict(inPath: usize, inLen: i32, strictMem: bool): usize {
+export function prepareProgramStrict(inPath: usize, inLen: i32, strictMem: bool): usize {
   return prepareProgramMode(inPath, inLen, strictMem, false);
 }
 
-export fn prepareProgram(inPath: usize, inLen: i32): usize {
+export function prepareProgram(inPath: usize, inLen: i32): usize {
   return prepareProgramMode(inPath, inLen, false, false);
 }
 
 let gPipelineQueryDb: usize = 0;
 const PIPE_Q_COMPILE: i32 = 40001;
 
-export fn ensurePipelineQueryDb(): usize {
+export function ensurePipelineQueryDb(): usize {
   if (gPipelineQueryDb == 0) {
     gPipelineQueryDb = queryNew(65536);
   }
   return gPipelineQueryDb;
 }
 
-export fn prepareProgramIncremental(
+export function prepareProgramIncremental(
   inPath: usize,
   inLen: i32,
   srcPtr: usize,

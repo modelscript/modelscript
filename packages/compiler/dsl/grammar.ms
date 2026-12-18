@@ -36,9 +36,9 @@ export struct ParseState {
 }
 
 export function newGrammar(cap: i32): usize {
-  let c: i32 = cap > 16 ? cap : 64;
+  let c: i32 = cap if cap > 16 else 64;
   let gPtr: usize = alloc(16);
-  let g: Grammar = changetype<Grammar>(gPtr);
+  let g: Grammar = gPtr as Grammar;
   g.rulesPtr = alloc(c * 4);
   g.ruleCount = 0;
   g.ruleCap = c;
@@ -47,14 +47,14 @@ export function newGrammar(cap: i32): usize {
 
 @unsafe
 export function defRule(gramPtr: usize, id: i32, rulePtr: usize): void {
-  let g: Grammar = changetype<Grammar>(gramPtr);
+  let g: Grammar = gramPtr as Grammar;
   if (id >= g.ruleCount) g.ruleCount = id + 1;
   store<i32>(g.rulesPtr + ((id * 4) as usize), rulePtr as i32);
 }
 
 function mkRule(kind: i32, arg0: i32, left: usize, right: usize): usize {
   let p: usize = alloc(16);
-  let r: Rule = changetype<Rule>(p);
+  let r: Rule = p as Rule;
   r.kind = kind;
   r.arg0 = arg0;
   r.left = left;
@@ -76,12 +76,12 @@ export function rBlank(): usize { return mkRule(RK_BLANK, 0, 0, 0); }
 @unsafe
 function parseRuleInto(stPtr: usize, rulePtr: usize, parentId: i32): bool {
   if (rulePtr == 0) return true;
-  let st: ParseState = changetype<ParseState>(stPtr);
-  let r: Rule = changetype<Rule>(rulePtr);
+  let st: ParseState = stPtr as ParseState;
+  let r: Rule = rulePtr as Rule;
   let k: i32 = r.kind;
 
   if (k == RK_TOK) {
-    let t: DslTok = changetype<DslTok>(dslTokAt(st.lexPtr, st.pos));
+    let t: DslTok = dslTokAt(st.lexPtr, st.pos) as DslTok;
     if (t.kind != r.arg0) return false;
     let leafId: i32 = cstNewNode(st.arenaPtr, t.kind, t.start, t.end);
     if (parentId >= 0) cstAddChild(st.arenaPtr, parentId, leafId);
@@ -133,7 +133,7 @@ function parseRuleInto(stPtr: usize, rulePtr: usize, parentId: i32): bool {
     return true;
   }
   if (k == RK_NODE) {
-    let t0: DslTok = changetype<DslTok>(dslTokAt(st.lexPtr, st.pos));
+    let t0: DslTok = dslTokAt(st.lexPtr, st.pos) as DslTok;
     let nid: i32 = cstNewNode(st.arenaPtr, r.arg0, t0.start, t0.start);
     let saved: i32 = st.pos;
     if (!parseRuleInto(stPtr, r.left, nid)) {
@@ -144,7 +144,7 @@ function parseRuleInto(stPtr: usize, rulePtr: usize, parentId: i32): bool {
     return true;
   }
   if (k == RK_REF) {
-    let g: Grammar = changetype<Grammar>(st.gramPtr);
+    let g: Grammar = st.gramPtr as Grammar;
     let target: usize = load<i32>(g.rulesPtr + ((r.arg0 * 4) as usize)) as usize;
     return parseRuleInto(stPtr, target, parentId);
   }
@@ -154,14 +154,14 @@ function parseRuleInto(stPtr: usize, rulePtr: usize, parentId: i32): bool {
 @unsafe
 export function dslParse(gramPtr: usize, rootRuleId: i32, lexPtr: usize, arenaPtr: usize): i32 {
   let stPtr: usize = alloc(16);
-  let st: ParseState = changetype<ParseState>(stPtr);
+  let st: ParseState = stPtr as ParseState;
   st.gramPtr = gramPtr;
   st.lexPtr = lexPtr;
   st.arenaPtr = arenaPtr;
   st.pos = 0;
 
   let rootId: i32 = cstNewNode(arenaPtr, 1, 0, 0);
-  let g: Grammar = changetype<Grammar>(gramPtr);
+  let g: Grammar = gramPtr as Grammar;
   let rootRule: usize = load<i32>(g.rulesPtr + ((rootRuleId * 4) as usize)) as usize;
   if (!parseRuleInto(stPtr, rootRule, rootId)) return -1;
   return rootId;

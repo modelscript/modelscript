@@ -7,9 +7,9 @@
 
 import { stdAlloc, stdSliceEq } from "../../../std/alloc/arena";
 import { diagBufCount, diagBufEmit } from "../../../std/text/buf";
-import { BoundKind, LraLitId, LraSimplex, LraStatus, LraVarId } from "../../../std/formal/lra-simplex";
-import { RelOp } from "../../../std/formal/dpll-t";
-import { ChcSystem, ChcVerdict, LinearAtom, PredId, SpacerSolver } from "../../../std/formal/chc-spacer";
+import { BoundKind, LraLitId, LraSimplex, LraStatus, LraVarId } from "../../../std/verify/lra-simplex";
+import { RelOp } from "../../../std/verify/dpll-t";
+import { ChcSystem, ChcVerdict, LinearAtom, PredId, SpacerSolver } from "../../../std/verify/chc-spacer";
 import { CstArena, CstNode, cstNodePtr } from "../../../dsl/linear-cst";
 import { CST_R_CTRL_STMT, CST_R_EXPR, CST_R_NAMESPACE_MEMBER, cstField_body } from "../glr-tables";
 import {
@@ -35,9 +35,9 @@ function kwIs(tp: usize, kwId: i32, lit: ptr<u8>, len: i32): bool {
 }
 
 // Check state machine transitions (5007 nondeterminism, 5008 deadlock)
-export fn sysmlVerifyStateMachines(tp: usize, diagBufPtr: usize): i32 {
+export function sysmlVerifyStateMachines(tp: usize, diagBufPtr: usize): i32 {
   if (tp == 0 || diagBufPtr == 0) return 0;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let ea: usize = sysmlExprArenaNew(64);
   let outKind: ptr<i32> = stdAlloc(4) as ptr<i32>;
   let outVars: ptr<LraVarId> = stdAlloc(32 * 4) as ptr<LraVarId>;
@@ -47,13 +47,13 @@ export fn sysmlVerifyStateMachines(tp: usize, diagBufPtr: usize): i32 {
 
   // Group outgoing guarded transitions by source state nameId within the same owner state machine
   for (let i: i32 = 0; i < tbl.relCount; i += 1) {
-    let rA: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, i));
+    let rA: SysmlRelEdge = ((sysmlRelPtr(tp, i)) as SysmlRelEdge);
     if (rA.kind != REL_TRANSITIONS || rA.srcNameId < 0) continue;
 
     // Collect all outgoing transitions from (rA.ownerSymId, rA.srcNameId); check only on first occurrence
     let alreadyChecked: bool = false;
     for (let p: i32 = 0; p < i; p += 1) {
-      let rp: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, p));
+      let rp: SysmlRelEdge = ((sysmlRelPtr(tp, p)) as SysmlRelEdge);
       if (rp.kind == REL_TRANSITIONS && rp.ownerSymId == rA.ownerSymId && rp.srcNameId == rA.srcNameId) {
         alreadyChecked = true;
         break;
@@ -64,7 +64,7 @@ export fn sysmlVerifyStateMachines(tp: usize, diagBufPtr: usize): i32 {
     let transIdx: ptr<i32> = stdAlloc(32 * 4) as ptr<i32>;
     let tCount: i32 = 0;
     for (let j: i32 = i; j < tbl.relCount && tCount < 32; j += 1) {
-      let rj: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, j));
+      let rj: SysmlRelEdge = ((sysmlRelPtr(tp, j)) as SysmlRelEdge);
       if (rj.kind == REL_TRANSITIONS && rj.ownerSymId == rA.ownerSymId && rj.srcNameId == rA.srcNameId) {
         transIdx[tCount] = j;
         tCount += 1;
@@ -82,10 +82,10 @@ export fn sysmlVerifyStateMachines(tp: usize, diagBufPtr: usize): i32 {
     // 5007: Pairwise guard overlap check (g_a /\ g_b SAT => nondeterministic)
     let hasUnguarded: bool = false;
     for (let a: i32 = 0; a < tCount; a += 1) {
-      let ra: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, transIdx[a]));
+      let ra: SysmlRelEdge = ((sysmlRelPtr(tp, transIdx[a])) as SysmlRelEdge);
       if (ra.guardCstId < 0) hasUnguarded = true;
       for (let b: i32 = a + 1; b < tCount; b += 1) {
-        let rb: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, transIdx[b]));
+        let rb: SysmlRelEdge = ((sysmlRelPtr(tp, transIdx[b])) as SysmlRelEdge);
         if (ra.guardCstId < 0 || rb.guardCstId < 0) {
           let msg: ptr<u8> = "Nondeterministic state transitions share source state." as ptr<u8>;
           diagBufEmit(diagBufPtr, 5007, rb.startByte, rb.endByte, msg as usize, 54);
@@ -112,7 +112,7 @@ export fn sysmlVerifyStateMachines(tp: usize, diagBufPtr: usize): i32 {
       varCountPtr[0] = 0;
       let allLin: bool = true;
       for (let a: i32 = 0; a < tCount; a += 1) {
-        let ra: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, transIdx[a]));
+        let ra: SysmlRelEdge = ((sysmlRelPtr(tp, transIdx[a])) as SysmlRelEdge);
         let eaA: i32 = sysmlLowerCstExpr(ea, sysmlRelArena(tp, transIdx[a]), ra.guardCstId);
         if (sysmlLinearizeCmp(lra, ea, eaA, varNameIds, lraVars, varCountPtr, tp, outKind, outVars, outCoeffs, outLen, outRhs, true)) {
           lra.assertLinear(outVars, outCoeffs, outLen[0], outKind[0] as BoundKind, outRhs[0], (a + 1) as LraLitId);
@@ -131,19 +131,19 @@ export fn sysmlVerifyStateMachines(tp: usize, diagBufPtr: usize): i32 {
 }
 
 // Check activity reachability / soundness / definite assignment (5004, 5005, 5006, 5012, 5016)
-export fn sysmlVerifyActivities(tp: usize, diagBufPtr: usize): i32 {
+export function sysmlVerifyActivities(tp: usize, diagBufPtr: usize): i32 {
   if (tp == 0 || diagBufPtr == 0) return 0;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
 
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let act: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let act: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (!kwIs(tp, act.elemKwId, "action" as ptr<u8>, 6) || act.kind != SYM_DEF) continue;
 
     // Collect child steps/actions inside this action def
     let stepIds: ptr<i32> = stdAlloc(64 * 4) as ptr<i32>;
     let stepCount: i32 = 0;
     for (let j: i32 = 0; j < tbl.symCount && stepCount < 64; j += 1) {
-      let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, j));
+      let ch: SysmlSymEntry = ((sysmlSymPtr(tp, j)) as SysmlSymEntry);
       if (ch.parentId == i && (kwIs(tp, ch.elemKwId, "action" as ptr<u8>, 6) || kwIs(tp, ch.elemKwId, "step" as ptr<u8>, 4))) {
         stepIds[stepCount] = j;
         stepCount += 1;
@@ -160,12 +160,12 @@ export fn sysmlVerifyActivities(tp: usize, diagBufPtr: usize): i32 {
     while (changed) {
       changed = false;
       for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-        let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+        let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
         if (r.ownerSymId != i) continue;
         let sIdx: i32 = -1;
         let tIdx: i32 = -1;
-        let sSym: i32 = r.srcNameId >= 0 ? sysmlQueryResolve(tp, i, r.srcNameId) : -1;
-        let tSym: i32 = r.tgtNameId >= 0 ? sysmlQueryResolve(tp, i, r.tgtNameId) : -1;
+        let sSym: i32 = sysmlQueryResolve(tp, i, r.srcNameId) if r.srcNameId >= 0 else -1;
+        let tSym: i32 = sysmlQueryResolve(tp, i, r.tgtNameId) if r.tgtNameId >= 0 else -1;
         for (let k: i32 = 0; k < stepCount; k += 1) {
           if (stepIds[k] == sSym) sIdx = k;
           if (stepIds[k] == tSym) tIdx = k;
@@ -180,7 +180,7 @@ export fn sysmlVerifyActivities(tp: usize, diagBufPtr: usize): i32 {
     // Also count `first` / `then` usages inside action
     let hasSuccessions: bool = false;
     for (let j: i32 = 0; j < tbl.symCount; j += 1) {
-      let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, j));
+      let ch: SysmlSymEntry = ((sysmlSymPtr(tp, j)) as SysmlSymEntry);
       if (ch.parentId == i && (kwIs(tp, ch.elemKwId, "first" as ptr<u8>, 5) || kwIs(tp, ch.elemKwId, "succession" as ptr<u8>, 10))) {
         hasSuccessions = true;
       }
@@ -190,7 +190,7 @@ export fn sysmlVerifyActivities(tp: usize, diagBufPtr: usize): i32 {
       let sinkOk: bool = false;
       for (let k: i32 = 1; k < stepCount; k += 1) {
         if (reachable[k] == 0) {
-          let st: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, stepIds[k]));
+          let st: SysmlSymEntry = ((sysmlSymPtr(tp, stepIds[k])) as SysmlSymEntry);
           let msg: ptr<u8> = "Unreachable action node in activity control flow." as ptr<u8>;
           diagBufEmit(diagBufPtr, 5004, st.startByte, st.endByte, msg as usize, 49);
         }
@@ -205,7 +205,7 @@ export fn sysmlVerifyActivities(tp: usize, diagBufPtr: usize): i32 {
 
     // 5006: Check `out` parameters lacking any value binding or assignment
     for (let j: i32 = 0; j < tbl.symCount; j += 1) {
-      let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, j));
+      let ch: SysmlSymEntry = ((sysmlSymPtr(tp, j)) as SysmlSymEntry);
       if (ch.parentId == i && (ch.flags & 16) != 0 && ch.valCstId < 0) {
         let msg: ptr<u8> = "Output parameter may be unread/unassigned on path." as ptr<u8>;
         diagBufEmit(diagBufPtr, 5006, ch.startByte, ch.endByte, msg as usize, 50);
@@ -214,14 +214,14 @@ export fn sysmlVerifyActivities(tp: usize, diagBufPtr: usize): i32 {
   }
 
   // 5012: Loop termination check on `while` / `loop` CST nodes inside actions
-  let ca: CstArena = changetype<CstArena>(tbl.arenaPtr);
+  let ca: CstArena = (tbl.arenaPtr as CstArena);
   for (let ni: i32 = 0; ni < ca.nodeCount; ni += 1) {
-    let cn: CstNode = changetype<CstNode>(cstNodePtr(tbl.arenaPtr, ni));
+    let cn: CstNode = ((cstNodePtr(tbl.arenaPtr, ni)) as CstNode);
     if (cn.kind == CST_R_CTRL_STMT) {
       let fc: i32 = cn.firstChild;
       let isLoop: bool = false;
       if (fc >= 0) {
-        let fcn: CstNode = changetype<CstNode>(cstNodePtr(tbl.arenaPtr, fc));
+        let fcn: CstNode = ((cstNodePtr(tbl.arenaPtr, fc)) as CstNode);
         let flen: i32 = fcn.end - fcn.start;
         if (
           stdSliceEq(ca.srcPtr + (fcn.start as usize), flen, "loop" as usize, 4) ||
@@ -234,9 +234,9 @@ export fn sysmlVerifyActivities(tp: usize, diagBufPtr: usize): i32 {
       let bodyC: i32 = cstField_body(tbl.arenaPtr, ni);
       let hasBodyChild: bool = false;
       if (bodyC >= 0) {
-        let bch: i32 = changetype<CstNode>(cstNodePtr(tbl.arenaPtr, bodyC)).firstChild;
+        let bch: i32 = ((cstNodePtr(tbl.arenaPtr, bodyC)) as CstNode).firstChild;
         while (bch >= 0) {
-          let bn: CstNode = changetype<CstNode>(cstNodePtr(tbl.arenaPtr, bch));
+          let bn: CstNode = ((cstNodePtr(tbl.arenaPtr, bch)) as CstNode);
           if (bn.kind == CST_R_NAMESPACE_MEMBER || bn.kind == CST_R_EXPR) {
             hasBodyChild = true;
             break;
@@ -255,7 +255,7 @@ export fn sysmlVerifyActivities(tp: usize, diagBufPtr: usize): i32 {
 }
 
 // CHC / Spacer inductive safety check (5016) for bounded counter/step safety invariants
-export fn sysmlVerifySafetyChc(initVal: f64, stepDelta: f64, unsafeLimit: f64, diagBufPtr: usize): bool {
+export function sysmlVerifySafetyChc(initVal: f64, stepDelta: f64, unsafeLimit: f64, diagBufPtr: usize): bool {
   let chc: ptr<ChcSystem> = ChcSystem.create();
   let invP: PredId = chc.addPredicate(1);
   let headArgs0: ptr<i32> = stdAlloc(4) as ptr<i32>;
@@ -294,9 +294,9 @@ export fn sysmlVerifySafetyChc(initVal: f64, stepDelta: f64, unsafeLimit: f64, d
 }
 
 // Decision table exhaustiveness (5013), nondeterminism (5014), dead branch (5015)
-export fn sysmlVerifyDecisionTables(tp: usize, diagBufPtr: usize): i32 {
+export function sysmlVerifyDecisionTables(tp: usize, diagBufPtr: usize): i32 {
   if (tp == 0 || diagBufPtr == 0) return 0;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let ea: usize = sysmlExprArenaNew(64);
   let outKind: ptr<i32> = stdAlloc(4) as ptr<i32>;
   let outVars: ptr<LraVarId> = stdAlloc(32 * 4) as ptr<LraVarId>;
@@ -306,13 +306,13 @@ export fn sysmlVerifyDecisionTables(tp: usize, diagBufPtr: usize): i32 {
 
   // Group outgoing guards from any `decide` usage/node
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let dec: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let dec: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (!kwIs(tp, dec.elemKwId, "decide" as ptr<u8>, 6)) continue;
     let decGuards: ptr<i32> = stdAlloc(32 * 4) as ptr<i32>;
     let decRels: ptr<i32> = stdAlloc(32 * 4) as ptr<i32>;
     let gCount: i32 = 0;
     for (let ri: i32 = 0; ri < tbl.relCount && gCount < 32; ri += 1) {
-      let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+      let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
       if (r.srcNameId == dec.nameId && r.guardCstId >= 0) {
         decGuards[gCount] = r.guardCstId;
         decRels[gCount] = ri;

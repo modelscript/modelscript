@@ -1,0 +1,132 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "ModelScript",
+  "scopeName": "source.modelscript",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#annotations" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#constants" },
+    { "include": "#functions" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.modelscript",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.modelscript",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "annotations": {
+      "patterns": [
+        {
+          "name": "meta.annotation.modelscript",
+          "match": "@[A-Za-z_][A-Za-z0-9_]*",
+          "captures": {
+            "0": { "name": "storage.type.annotation.modelscript" }
+          }
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.modelscript",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [{ "name": "constant.character.escape.modelscript", "match": "\\\\." }]
+        },
+        {
+          "name": "string.quoted.single.modelscript",
+          "begin": "'",
+          "end": "'",
+          "patterns": [{ "name": "constant.character.escape.modelscript", "match": "\\\\." }]
+        },
+        {
+          "name": "string.template.modelscript",
+          "begin": "`",
+          "end": "`",
+          "patterns": [{ "name": "constant.character.escape.modelscript", "match": "\\\\." }]
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.modelscript",
+          "match": "\\b0[xX][0-9a-fA-F_]+\\b"
+        },
+        {
+          "name": "constant.numeric.binary.modelscript",
+          "match": "\\b0[bB][01_]+\\b"
+        },
+        {
+          "name": "constant.numeric.float.modelscript",
+          "match": "\\b[0-9][0-9_]*\\.[0-9_]+([eE][+-]?[0-9_]+)?\\b"
+        },
+        {
+          "name": "constant.numeric.integer.modelscript",
+          "match": "\\b[0-9][0-9_]*\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.modelscript",
+          "match": "\\b(if|else|while|for|in|switch|case|default|match|with|return|defer|break|continue|comptime)\\b"
+        },
+        {
+          "name": "keyword.other.modelscript",
+          "match": "\\b(import|export|from|as|declare|where|equation|connect|der|initial)\\b"
+        },
+        {
+          "name": "storage.type.modelscript",
+          "match": "\\b(fn|ir|macro|let|const|type|newtype|enum|struct|class|trait|impl|meta|entity|language|rules)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "support.type.primitive.modelscript",
+          "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|bool|usize|isize|void|string|Real|Integer|Boolean|String)\\b"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.modelscript",
+          "match": "\\b(true|false|null|this|self)\\b"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "name": "entity.name.function.modelscript",
+          "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.modelscript",
+          "match": "(==|!=|<=|>=|&&|\\|\\||<<|>>|->|=>|\\+=|-=|\\*=|/=|&=|\\|=|\\^=|\\.\\.|[+\\-*/%&|^~!<>?=:])"
+        }
+      ]
+    }
+  }
+}

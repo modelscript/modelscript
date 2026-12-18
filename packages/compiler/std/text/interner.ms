@@ -1,34 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Zero-copy UTF-8 StringInterner (slice (ptr, len) -> u32 ID) backed by linear memory.
 
-import { allocBytes } from "../alloc/allocator";
+import { bytesEq } from "../core/mem";
+import { Allocator, allocBytes } from "../alloc/allocator";
 import { stdAlloc } from "../alloc/arena";
 
-function siAlloc(allocPtr: usize, bytes: i32): usize {
-  if (allocPtr != 0) return allocBytes(allocPtr, bytes);
+function siAlloc(a: Allocator, bytes: i32): usize {
+  if ((a as usize) != 0) return allocBytes(a, bytes);
   return stdAlloc(bytes);
 }
 
 function fnv1aSlice(p: usize, len: i32): i32 {
-  let h: u32 = 2166136261 as u32;
-  for (let i: i32 = 0; i < len; i += 1) {
+  let h: u32 = 2166136261u32;
+  for (i in 0..len) {
     h = h ^ (load<u8>(p + (i as usize)) as u32);
-    h = h * (16777619 as u32);
+    h = h * (16777619u32);
   }
   return (h as i32) & 0x7FFFFFFF;
-}
-
-function bytesEq(a: usize, b: usize, len: i32): bool {
-  let i: i32 = 0;
-  while (i + 8 <= len) {
-    if (load<u64>(a + (i as usize)) != load<u64>(b + (i as usize))) return false;
-    i += 8;
-  }
-  while (i < len) {
-    if (load<u8>(a + (i as usize)) != load<u8>(b + (i as usize))) return false;
-    i += 1;
-  }
-  return true;
 }
 
 export struct StringInterner {
@@ -42,37 +30,36 @@ export struct StringInterner {
   dataCap: i32;
   bucketsPtr: ptr<i32>;
   bucketCap: i32;
-  allocPtr: usize;
+  allocPtr: Allocator;
 }
 
-export fn stringInternerNew(allocPtr: usize, initEntries: i32, initBytes: i32): usize {
-  let eCap: i32 = initEntries > 64 ? initEntries : 64;
-  let dCap: i32 = initBytes > 4096 ? initBytes : 4096;
+export function stringInternerNew(a: Allocator, initEntries: i32, initBytes: i32): StringInterner {
+  let eCap: i32 = initEntries if initEntries > 64 else 64;
+  let dCap: i32 = initBytes if initBytes > 4096 else 4096;
   let bCap: i32 = 128;
   while (bCap < eCap * 2) bCap = bCap << 1;
 
-  let ip: usize = siAlloc(allocPtr, sizeof(StringInterner));
-  let si: StringInterner = changetype<StringInterner>(ip);
+  let si: StringInterner = siAlloc(a, sizeof(StringInterner)) as StringInterner;
   si.count = 0;
   si.entryCap = eCap;
-  si.offsPtr = siAlloc(allocPtr, eCap * 4) as ptr<i32>;
-  si.lensPtr = siAlloc(allocPtr, eCap * 4) as ptr<i32>;
-  si.hashesPtr = siAlloc(allocPtr, eCap * 4) as ptr<i32>;
-  si.dataPtr = siAlloc(allocPtr, dCap) as ptr<u8>;
+  si.offsPtr = siAlloc(a, eCap * 4) as ptr<i32>;
+  si.lensPtr = siAlloc(a, eCap * 4) as ptr<i32>;
+  si.hashesPtr = siAlloc(a, eCap * 4) as ptr<i32>;
+  si.dataPtr = siAlloc(a, dCap) as ptr<u8>;
   si.dataLen = 0;
   si.dataCap = dCap;
-  si.bucketsPtr = siAlloc(allocPtr, bCap * 4) as ptr<i32>;
+  si.bucketsPtr = siAlloc(a, bCap * 4) as ptr<i32>;
   si.bucketCap = bCap;
-  si.allocPtr = allocPtr;
-  for (let i: i32 = 0; i < bCap; i += 1) si.bucketsPtr[i] = -1;
-  return ip;
+  si.allocPtr = a;
+  for (i in 0..bCap) si.bucketsPtr[i] = -1;
+  return si;
 }
 
 function stringInternerRehash(si: StringInterner, newBCap: i32): void {
   let nb: ptr<i32> = siAlloc(si.allocPtr, newBCap * 4) as ptr<i32>;
-  for (let i: i32 = 0; i < newBCap; i += 1) nb[i] = -1;
+  for (i in 0..newBCap) nb[i] = -1;
   let mask: i32 = newBCap - 1;
-  for (let id: i32 = 0; id < si.count; id += 1) {
+  for (id in 0..si.count) {
     let slot: i32 = si.hashesPtr[id] & mask;
     while (nb[slot] >= 0) slot = (slot + 1) & mask;
     nb[slot] = id;
@@ -81,9 +68,8 @@ function stringInternerRehash(si: StringInterner, newBCap: i32): void {
   si.bucketCap = newBCap;
 }
 
-export fn stringInternerLookup(ip: usize, p: usize, len: i32): i32 {
-  if (ip == 0 || len < 0) return -1;
-  let si: StringInterner = changetype<StringInterner>(ip);
+export function stringInternerLookup(si: StringInterner, p: usize, len: i32): i32 {
+  if ((si as usize) == 0 || len < 0) return -1;
   let h: i32 = fnv1aSlice(p, len);
   let mask: i32 = si.bucketCap - 1;
   let slot: i32 = h & mask;
@@ -98,9 +84,8 @@ export fn stringInternerLookup(ip: usize, p: usize, len: i32): i32 {
   }
 }
 
-export fn stringInternerIntern(ip: usize, p: usize, len: i32): i32 {
-  if (ip == 0 || len < 0) return -1;
-  let si: StringInterner = changetype<StringInterner>(ip);
+export function stringInternerIntern(si: StringInterner, p: usize, len: i32): i32 {
+  if ((si as usize) == 0 || len < 0) return -1;
   let h: i32 = fnv1aSlice(p, len);
   let mask: i32 = si.bucketCap - 1;
   let slot: i32 = h & mask;
@@ -119,7 +104,7 @@ export fn stringInternerIntern(ip: usize, p: usize, len: i32): i32 {
     let no: ptr<i32> = siAlloc(si.allocPtr, newECap * 4) as ptr<i32>;
     let nl: ptr<i32> = siAlloc(si.allocPtr, newECap * 4) as ptr<i32>;
     let nh: ptr<i32> = siAlloc(si.allocPtr, newECap * 4) as ptr<i32>;
-    for (let i: i32 = 0; i < si.count; i += 1) {
+    for (i in 0..si.count) {
       no[i] = si.offsPtr[i];
       nl[i] = si.lensPtr[i];
       nh[i] = si.hashesPtr[i];
@@ -142,17 +127,17 @@ export fn stringInternerIntern(ip: usize, p: usize, len: i32): i32 {
     let newDCap: i32 = si.dataCap * 2;
     while (newDCap < needed) newDCap *= 2;
     let nd: ptr<u8> = siAlloc(si.allocPtr, newDCap) as ptr<u8>;
-    for (let i: i32 = 0; i < si.dataLen; i += 1) nd[i] = si.dataPtr[i];
+    for (i in 0..si.dataLen) nd[i] = si.dataPtr[i];
     si.dataPtr = nd;
     si.dataCap = newDCap;
   }
 
   let off: i32 = si.dataLen;
   let dst: usize = (si.dataPtr as usize) + (off as usize);
-  for (let i: i32 = 0; i < len; i += 1) {
+  for (i in 0..len) {
     store<u8>(dst + (i as usize), load<u8>(p + (i as usize)));
   }
-  store<u8>(dst + (len as usize), 0 as u8);
+  store<u8>(dst + (len as usize), 0u8);
   si.dataLen = needed;
 
   let newId: i32 = si.count;
@@ -164,27 +149,22 @@ export fn stringInternerIntern(ip: usize, p: usize, len: i32): i32 {
   return newId;
 }
 
-export fn stringInternerPtr(ip: usize, id: i32): usize {
-  if (ip == 0 || id < 0) return 0;
-  let si: StringInterner = changetype<StringInterner>(ip);
-  if (id >= si.count) return 0;
+export function stringInternerPtr(si: StringInterner, id: i32): usize {
+  if ((si as usize) == 0 || id < 0 || id >= si.count) return 0;
   return (si.dataPtr as usize) + (si.offsPtr[id] as usize);
 }
 
-export fn stringInternerLen(ip: usize, id: i32): i32 {
-  if (ip == 0 || id < 0) return 0;
-  let si: StringInterner = changetype<StringInterner>(ip);
-  if (id >= si.count) return 0;
+export function stringInternerLen(si: StringInterner, id: i32): i32 {
+  if ((si as usize) == 0 || id < 0 || id >= si.count) return 0;
   return si.lensPtr[id];
 }
 
-export fn stringInternerEqSlice(ip: usize, id: i32, p: usize, len: i32): bool {
-  if (ip == 0 || id < 0 || len < 0) return false;
-  let si: StringInterner = changetype<StringInterner>(ip);
-  if (id >= si.count || si.lensPtr[id] != len) return false;
+export function stringInternerEqSlice(si: StringInterner, id: i32, p: usize, len: i32): bool {
+  if ((si as usize) == 0 || id < 0 || len < 0 || id >= si.count || si.lensPtr[id] != len) return false;
   return bytesEq((si.dataPtr as usize) + (si.offsPtr[id] as usize), p, len);
 }
 
-export fn stringInternerCount(ip: usize): i32 {
-  return ip != 0 ? changetype<StringInterner>(ip).count : 0;
+export function stringInternerCount(si: StringInterner): i32 {
+  if ((si as usize) == 0) return 0;
+  return si.count;
 }

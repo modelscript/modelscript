@@ -12,8 +12,8 @@ function emitF64_4(buf: usize, val: f64): void {
     v = -v;
   }
   let scaled: i64 = ((v * 10000.0) + 0.5) as i64;
-  let whole: i32 = (scaled / (10000 as i64)) as i32;
-  let frac: i32 = (scaled % (10000 as i64)) as i32;
+  let whole: i32 = (scaled / (10000i64)) as i32;
+  let frac: i32 = (scaled % (10000i64)) as i32;
   stdBufI32(buf, whole);
   stdBufByte(buf, 46); // '.'
   if (frac < 1000) stdBufByte(buf, 48);
@@ -22,7 +22,7 @@ function emitF64_4(buf: usize, val: f64): void {
   stdBufI32(buf, frac);
 }
 
-export fn psseSerializeRaw(buf: usize, raw: ptr<PsseRawCase>): void {
+export function psseSerializeRaw(buf: usize, raw: ptr<PsseRawCase>): void {
   stdBufStr(buf, "0, " as ptr<u8>);
   emitF64_4(buf, raw.sbase);
   stdBufStr(buf, ", 33, 0, 1, 60.0" as ptr<u8>); stdBufByte(buf, 10);
@@ -31,7 +31,7 @@ export fn psseSerializeRaw(buf: usize, raw: ptr<PsseRawCase>): void {
 
   // Bus section
   for (let i: i32 = 0; i < raw.nBuses; i += 1) {
-    let ide: i32 = raw.busTypes[i] == 0 ? 3 : (raw.busTypes[i] == 1 ? 2 : 1);
+    let ide: i32 = 3 if raw.busTypes[i] == 0 else (2 if raw.busTypes[i] == 1 else 1);
     stdBufI32(buf, raw.busIds[i]);
     stdBufStr(buf, ",'BUS" as ptr<u8>);
     stdBufI32(buf, raw.busIds[i]);
@@ -50,9 +50,9 @@ export fn psseSerializeRaw(buf: usize, raw: ptr<PsseRawCase>): void {
     if (raw.busPMw[i] < 0.0 || raw.busQMvar[i] < 0.0) {
       stdBufI32(buf, raw.busIds[i]);
       stdBufStr(buf, ",'1',1,1,1," as ptr<u8>);
-      emitF64_4(buf, raw.busPMw[i] < 0.0 ? -raw.busPMw[i] : 0.0);
+      emitF64_4(buf, -raw.busPMw[i] if raw.busPMw[i] < 0.0 else 0.0);
       stdBufByte(buf, 44);
-      emitF64_4(buf, raw.busQMvar[i] < 0.0 ? -raw.busQMvar[i] : 0.0);
+      emitF64_4(buf, -raw.busQMvar[i] if raw.busQMvar[i] < 0.0 else 0.0);
       stdBufStr(buf, ",0.0,0.0,0.0,0.0,1,1,1" as ptr<u8>); stdBufByte(buf, 10);
     }
   }
@@ -76,9 +76,9 @@ export fn psseSerializeRaw(buf: usize, raw: ptr<PsseRawCase>): void {
     if (raw.busPMw[i] > 0.0 || raw.busQMvar[i] > 0.0 || raw.busTypes[i] == 0) {
       stdBufI32(buf, raw.busIds[i]);
       stdBufStr(buf, ",'1'," as ptr<u8>);
-      emitF64_4(buf, raw.busPMw[i] > 0.0 ? raw.busPMw[i] : 0.0);
+      emitF64_4(buf, raw.busPMw[i] if raw.busPMw[i] > 0.0 else 0.0);
       stdBufByte(buf, 44);
-      emitF64_4(buf, raw.busQMvar[i] > 0.0 ? raw.busQMvar[i] : 0.0);
+      emitF64_4(buf, raw.busQMvar[i] if raw.busQMvar[i] > 0.0 else 0.0);
       stdBufStr(buf, ",9999.0,-9999.0," as ptr<u8>);
       emitF64_4(buf, raw.busVm[i]);
       stdBufStr(buf, ",0,100.0,0.0,1.0,0.0,0.0,1.0,1,100.0,9999.0,-9999.0,1,1.0" as ptr<u8>); stdBufByte(buf, 10);

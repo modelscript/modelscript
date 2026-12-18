@@ -126,25 +126,25 @@ function cLit(bPtr: usize, s: usize): void { bufStr(bPtr, s as ptr<u8>); }
 function cInt(bPtr: usize, val: i32): void { bufI32(bPtr, val); }
 
 function cI64(bPtr: usize, val: i64): void {
-  if (val == ((-9223372036854775807 as i64) - (1 as i64))) {
+  if (val == ((-9223372036854775807i64) - (1i64))) {
     cLit(bPtr, "(-9223372036854775807LL - 1LL)");
     return;
   }
   let n: i64 = val;
-  if (n < (0 as i64)) {
+  if (n < (0i64)) {
     cByte(bPtr, 45);
     n = -n;
   }
-  if (n == (0 as i64)) {
+  if (n == (0i64)) {
     cLit(bPtr, "0LL");
     return;
   }
   let tmp: ptr<u8> = alloc(24) as ptr<u8>;
   let k: i32 = 0;
-  while (n > (0 as i64)) {
-    tmp[k] = (48 + ((n % (10 as i64)) as i32)) as u8;
+  while (n > (0i64)) {
+    tmp[k] = (48 + ((n % (10i64)) as i32)) as u8;
     k += 1;
-    n = n / (10 as i64);
+    n = n / (10i64);
   }
   while (k > 0) {
     k -= 1;
@@ -209,7 +209,7 @@ function cHex32(bPtr: usize, val: u32): void {
   let shift: i32 = 28;
   while (shift >= 0) {
     let nib: i32 = ((val >> shift) & 15) as i32;
-    cByte(bPtr, nib < 10 ? (48 + nib) : (87 + nib));
+    cByte(bPtr, (48 + nib) if nib < 10 else (87 + nib));
     shift -= 4;
   }
   cByte(bPtr, 117); // 'u'
@@ -220,37 +220,37 @@ function cF64(bPtr: usize, val: f64): void {
   store<f64>(scratch, val);
   let lo: u32 = load<u32>(scratch);
   let hi: u32 = load<u32>(scratch + 4);
-  let sign: u32 = (hi >> (31 as u32)) & (1 as u32);
-  let expBits: i32 = ((hi >> (20 as u32)) & (0x7FF as u32)) as i32;
+  let sign: u32 = (hi >> (31u32)) & (1u32);
+  let expBits: i32 = ((hi >> (20u32)) & (0x7FF as u32)) as i32;
   let hiMant: u32 = hi & (0xFFFFF as u32);
   if (expBits == 0x7FF) {
     if (hiMant != 0 || lo != 0) {
       cLit(bPtr, "(0.0/0.0)");
       return;
     }
-    cLit(bPtr, sign != 0 ? "(-(__builtin_inf()))" : "(__builtin_inf())");
+    cLit(bPtr, "(-(__builtin_inf()))" if sign != 0 else "(__builtin_inf())");
     return;
   }
   if (expBits == 0 && hiMant == 0 && lo == 0) {
-    cLit(bPtr, sign != 0 ? "-0.0" : "0.0");
+    cLit(bPtr, "-0.0" if sign != 0 else "0.0");
     return;
   }
   if (sign != 0) cByte(bPtr, 45);
-  cLit(bPtr, expBits == 0 ? "0x0." : "0x1.");
+  cLit(bPtr, "0x0." if expBits == 0 else "0x1.");
   let sh: i32 = 16;
   while (sh >= 0) {
-    let nib: i32 = ((hiMant >> (sh as u32)) & (15 as u32)) as i32;
-    cByte(bPtr, nib < 10 ? (48 + nib) : (87 + nib));
+    let nib: i32 = ((hiMant >> (sh as u32)) & (15u32)) as i32;
+    cByte(bPtr, (48 + nib) if nib < 10 else (87 + nib));
     sh -= 4;
   }
   sh = 28;
   while (sh >= 0) {
-    let nib: i32 = ((lo >> (sh as u32)) & (15 as u32)) as i32;
-    cByte(bPtr, nib < 10 ? (48 + nib) : (87 + nib));
+    let nib: i32 = ((lo >> (sh as u32)) & (15u32)) as i32;
+    cByte(bPtr, (48 + nib) if nib < 10 else (87 + nib));
     sh -= 4;
   }
   cByte(bPtr, 112); // 'p'
-  cInt(bPtr, expBits == 0 ? -1022 : (expBits - 1023));
+  cInt(bPtr, -1022 if expBits == 0 else (expBits - 1023));
 }
 
 let gCtxPtr: usize = 0;
@@ -279,14 +279,14 @@ let gSavedSizeofHead: usize = 0;
 
 function collectSizeofInNode(ptr: usize, depth: i32): void {
   if (ptr == 0 || depth > 512) return;
-  let n: AstNode = changetype<AstNode>(ptr);
+  let n: AstNode = ptr as AstNode;
   let k: i32 = n.kind;
   if (k == NK_TYPE_NAMED || k == NK_LABEL || k == NK_NEWTYPE || k == NK_PARAM) return;
   if (k == NK_CALL && n.left != 0 && n.firstChild != 0) {
-    let cal: AstNode = changetype<AstNode>(n.left);
+    let cal: AstNode = n.left as AstNode;
     if (cal.kind == NK_IDENT && cal.nameLen == 6 && sliceEq(cal.namePtr, 6, "sizeof" as usize, 6)) {
       let sp: usize = alloc(sizeof(SavedSizeof));
-      let s: SavedSizeof = changetype<SavedSizeof>(sp);
+      let s: SavedSizeof = sp as SavedSizeof;
       s.callPtr = ptr;
       s.leftPtr = n.left;
       s.argPtr = n.firstChild;
@@ -300,16 +300,16 @@ function collectSizeofInNode(ptr: usize, depth: i32): void {
   let ch: usize = n.firstChild;
   while (ch != 0) {
     collectSizeofInNode(ch, depth + 1);
-    ch = changetype<AstNode>(ch).next;
+    ch = (ch as AstNode).next;
   }
 }
 
 function collectSizeofInProgram(progPtr: usize): void {
   gSavedSizeofHead = 0;
   if (progPtr == 0) return;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0) {
       collectSizeofInNode(d.right, 0);
     } else if (d.kind == NK_GLOBAL_LET) {
@@ -324,8 +324,8 @@ function collectSizeofInProgram(progPtr: usize): void {
 function restoreSizeofNodes(): void {
   let cur: usize = gSavedSizeofHead;
   while (cur != 0) {
-    let s: SavedSizeof = changetype<SavedSizeof>(cur);
-    let cNode: AstNode = changetype<AstNode>(s.callPtr);
+    let s: SavedSizeof = cur as SavedSizeof;
+    let cNode: AstNode = s.callPtr as AstNode;
     cNode.kind = NK_CALL;
     cNode.resolvedIdx = -99;
     cNode.left = s.leftPtr;
@@ -337,9 +337,9 @@ function restoreSizeofNodes(): void {
 
 function findStructByIdC(id: i32): usize {
   if (gCtxPtr == 0) return 0;
-  let cur: usize = changetype<CheckContext>(gCtxPtr).firstStruct;
+  let cur: usize = (gCtxPtr as CheckContext).firstStruct;
   while (cur != 0) {
-    let st: StructInfo = changetype<StructInfo>(cur);
+    let st: StructInfo = cur as StructInfo;
     if (st.id == id) return cur;
     cur = st.next;
   }
@@ -348,9 +348,9 @@ function findStructByIdC(id: i32): usize {
 
 function findStructByNameC(namePtr: usize, nameLen: i32): usize {
   if (gCtxPtr == 0 || namePtr == 0 || nameLen <= 0) return 0;
-  let cur: usize = changetype<CheckContext>(gCtxPtr).firstStruct;
+  let cur: usize = (gCtxPtr as CheckContext).firstStruct;
   while (cur != 0) {
-    let st: StructInfo = changetype<StructInfo>(cur);
+    let st: StructInfo = cur as StructInfo;
     if (st.nameLen == nameLen && sliceEq(st.namePtr, st.nameLen, namePtr, nameLen)) return cur;
     cur = st.next;
   }
@@ -359,9 +359,9 @@ function findStructByNameC(namePtr: usize, nameLen: i32): usize {
 
 function findNewtypeByNameC(namePtr: usize, nameLen: i32): usize {
   if (gCtxPtr == 0 || namePtr == 0 || nameLen <= 0) return 0;
-  let cur: usize = changetype<CheckContext>(gCtxPtr).firstNewtype;
+  let cur: usize = (gCtxPtr as CheckContext).firstNewtype;
   while (cur != 0) {
-    let nt: NewtypeInfo = changetype<NewtypeInfo>(cur);
+    let nt: NewtypeInfo = cur as NewtypeInfo;
     if (nt.nameLen == nameLen && sliceEq(nt.namePtr, nt.nameLen, namePtr, nameLen)) return cur;
     cur = nt.next;
   }
@@ -374,12 +374,12 @@ function unwrapNewtypeC(ty: i32): i32 {
   let depth: i32 = 0;
   while (curTy >= TY_NEWTYPE_BASE && curTy < TY_NEWTYPE_LIMIT && depth < 16) {
     let id: i32 = curTy - TY_NEWTYPE_BASE;
-    let cur: usize = changetype<CheckContext>(gCtxPtr).firstNewtype;
+    let cur: usize = (gCtxPtr as CheckContext).firstNewtype;
     let found: i32 = 0;
     while (cur != 0) {
-      let nt: NewtypeInfo = changetype<NewtypeInfo>(cur);
+      let nt: NewtypeInfo = cur as NewtypeInfo;
       if (nt.id == id) {
-        found = nt.baseType > 0 ? nt.baseType : TY_I32;
+        found = nt.baseType if nt.baseType > 0 else TY_I32;
         break;
       }
       cur = nt.next;
@@ -393,9 +393,9 @@ function unwrapNewtypeC(ty: i32): i32 {
 
 function findFnByNameC(namePtr: usize, nameLen: i32): usize {
   if (gCtxPtr == 0 || namePtr == 0 || nameLen <= 0) return 0;
-  let cur: usize = changetype<CheckContext>(gCtxPtr).firstFn;
+  let cur: usize = (gCtxPtr as CheckContext).firstFn;
   while (cur != 0) {
-    let fnInfo: FnInfo = changetype<FnInfo>(cur);
+    let fnInfo: FnInfo = cur as FnInfo;
     if (fnInfo.nameLen == nameLen && sliceEq(fnInfo.namePtr, fnInfo.nameLen, namePtr, nameLen)) return cur;
     cur = fnInfo.next;
   }
@@ -444,7 +444,7 @@ function cType(bPtr: usize, progPtr: usize, ty: i32): void {
   if (ty >= TY_STRUCT_BASE) {
     let stPtr: usize = findStructByIdC(ty - TY_STRUCT_BASE);
     if (stPtr != 0) {
-      cStructName(bPtr, changetype<StructInfo>(stPtr));
+      cStructName(bPtr, stPtr as StructInfo);
       cByte(bPtr, 42); // '*'
       return;
     }
@@ -466,7 +466,7 @@ function cSizeofType(bPtr: usize, progPtr: usize, ty: i32): void {
   let uTy: i32 = unwrapNewtypeC(ty);
   if (isCStructPtrType(uTy)) {
     let stPtr: usize = findStructByIdC(uTy - TY_STRUCT_BASE);
-    cStructName(bPtr, changetype<StructInfo>(stPtr));
+    cStructName(bPtr, stPtr as StructInfo);
     return;
   }
   if (isCFieldUintptrType(uTy)) {
@@ -481,18 +481,18 @@ function emitCSizeof(bPtr: usize, progPtr: usize, argPtr: usize): void {
     cLit(bPtr, "4");
     return;
   }
-  let arg: AstNode = changetype<AstNode>(argPtr);
+  let arg: AstNode = argPtr as AstNode;
   cLit(bPtr, "((int32_t)sizeof(");
   if (arg.kind == NK_IDENT) {
     let stPtr: usize = findStructByNameC(arg.namePtr, arg.nameLen);
     if (stPtr != 0) {
-      cStructName(bPtr, changetype<StructInfo>(stPtr));
+      cStructName(bPtr, stPtr as StructInfo);
       cLit(bPtr, "))");
       return;
     }
     let ntPtr: usize = findNewtypeByNameC(arg.namePtr, arg.nameLen);
     if (ntPtr != 0) {
-      cSizeofType(bPtr, progPtr, changetype<NewtypeInfo>(ntPtr).baseType);
+      cSizeofType(bPtr, progPtr, (ntPtr as NewtypeInfo).baseType);
       cLit(bPtr, "))");
       return;
     }
@@ -549,10 +549,10 @@ function emitCBlockArgs(bPtr: usize, progPtr: usize, argHead: usize, labelPtr: u
   if (argHead == 0 || labelPtr == 0) return;
   cLit(bPtr, "{ ");
   let argPtr: usize = argHead;
-  let pPtr: usize = changetype<AstNode>(labelPtr).firstChild;
+  let pPtr: usize = (labelPtr as AstNode).firstChild;
   let idx: i32 = 0;
   while (argPtr != 0 && pPtr != 0) {
-    let pTy: i32 = changetype<AstNode>(pPtr).resolvedType;
+    let pTy: i32 = (pPtr as AstNode).resolvedType;
     cType(bPtr, progPtr, pTy);
     cLit(bPtr, " _bp");
     cInt(bPtr, idx);
@@ -560,13 +560,13 @@ function emitCBlockArgs(bPtr: usize, progPtr: usize, argHead: usize, labelPtr: u
     emitCastForCType(bPtr, progPtr, pTy, argPtr);
     cLit(bPtr, "; ");
     idx += 1;
-    argPtr = changetype<AstNode>(argPtr).next;
-    pPtr = changetype<AstNode>(pPtr).next;
+    argPtr = (argPtr as AstNode).next;
+    pPtr = (pPtr as AstNode).next;
   }
-  pPtr = changetype<AstNode>(labelPtr).firstChild;
+  pPtr = (labelPtr as AstNode).firstChild;
   let k2: i32 = 0;
   while (k2 < idx && pPtr != 0) {
-    let pn: AstNode = changetype<AstNode>(pPtr);
+    let pn: AstNode = pPtr as AstNode;
     cBytes(bPtr, pn.namePtr, pn.nameLen);
     cLit(bPtr, " = _bp");
     cInt(bPtr, k2);
@@ -588,13 +588,13 @@ function isMainName(ptr: usize, len: i32): bool {
 }
 
 function atomicElemTypeC(node: AstNode, ptrArg: usize, valArg: usize): i32 {
-  if (node.extra != 0) return changetype<AstNode>(node.extra).resolvedType;
+  if (node.extra != 0) return (node.extra as AstNode).resolvedType;
   if (node.resolvedIdx != -21 && node.resolvedType != 0) return node.resolvedType;
   if (ptrArg != 0) {
-    let pTy: i32 = changetype<AstNode>(ptrArg).resolvedType;
+    let pTy: i32 = (ptrArg as AstNode).resolvedType;
     if (isPtrType(pTy)) return ptrElemType(pTy);
   }
-  if (valArg != 0) return changetype<AstNode>(valArg).resolvedType;
+  if (valArg != 0) return (valArg as AstNode).resolvedType;
   return TY_I32;
 }
 
@@ -657,12 +657,12 @@ function emitCAtomicMinMaxHelpers(bPtr: usize, fnName: usize, cmpOp: usize): voi
 
 function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
   if (exprPtr == 0) return;
-  let node: AstNode = changetype<AstNode>(exprPtr);
+  let node: AstNode = exprPtr as AstNode;
   let k: i32 = node.kind;
 
   if (k == NK_INT) {
-    let maxI32: i64 = ((1 as i64) << (31 as i64)) - (1 as i64);
-    let minI32: i64 = (0 as i64) - ((1 as i64) << (31 as i64));
+    let maxI32: i64 = ((1i64) << (31i64)) - (1i64);
+    let minI32: i64 = (0i64) - ((1i64) << (31i64));
     if ((node.resolvedType == TY_I64 || node.resolvedType == TY_U64) &&
         ((node.intVal64 as i32) == node.intVal) &&
         (node.intVal64 > maxI32 || node.intVal64 < minI32)) {
@@ -724,12 +724,12 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
     }
     let op: i32 = node.op;
     if (op == TK_EQEQ || op == TK_NEQ) {
-      let lt: i32 = changetype<AstNode>(node.left).resolvedType;
-      let rt: i32 = changetype<AstNode>(node.right).resolvedType;
+      let lt: i32 = (node.left as AstNode).resolvedType;
+      let rt: i32 = (node.right as AstNode).resolvedType;
       if (isCStructPtrType(lt) || isCUintptrType(lt) || isCStructPtrType(rt) || isCUintptrType(rt)) {
         cLit(bPtr, "((uintptr_t)(");
         emitCExpr(bPtr, progPtr, node.left);
-        cLit(bPtr, op == TK_EQEQ ? ") == (uintptr_t)(" : ") != (uintptr_t)(");
+        cLit(bPtr, ") == (uintptr_t)(" if op == TK_EQEQ else ") != (uintptr_t)(");
         emitCExpr(bPtr, progPtr, node.right);
         cLit(bPtr, "))");
         return;
@@ -770,7 +770,7 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
     return;
   }
   if (k == NK_MEMBER) {
-    let leftTy: i32 = changetype<AstNode>(node.left).resolvedType;
+    let leftTy: i32 = (node.left as AstNode).resolvedType;
     cLit(bPtr, "((");
     cType(bPtr, progPtr, leftTy);
     cLit(bPtr, ")(uintptr_t)(");
@@ -795,7 +795,7 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
     if (node.op == TK_PLUSEQ) cLit(bPtr, " += ");
     else if (node.op == TK_MINUSEQ) cLit(bPtr, " -= ");
     else cLit(bPtr, " = ");
-    let lhsN: AstNode = changetype<AstNode>(node.left);
+    let lhsN: AstNode = node.left as AstNode;
     if (lhsN.kind == NK_MEMBER || lhsN.kind == NK_INDEX) {
       emitCastForCFieldType(bPtr, progPtr, lhsN.resolvedType, node.right);
     } else {
@@ -808,7 +808,7 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
     if (node.resolvedType >= TY_STRUCT_BASE) {
       let stPtr: usize = findStructByIdC(node.resolvedType - TY_STRUCT_BASE);
       if (stPtr != 0) {
-        let st: StructInfo = changetype<StructInfo>(stPtr);
+        let st: StructInfo = stPtr as StructInfo;
         cLit(bPtr, "({ ");
         cStructName(bPtr, st);
         cLit(bPtr, "* _r = (");
@@ -818,7 +818,7 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
         cLit(bPtr, ")); ");
         let pPtr: usize = node.firstChild;
         while (pPtr != 0) {
-          let prop: AstNode = changetype<AstNode>(pPtr);
+          let prop: AstNode = pPtr as AstNode;
           if (prop.kind == NK_PROP && prop.right != 0) {
             cLit(bPtr, "_r->");
             cBytes(bPtr, prop.namePtr, prop.nameLen);
@@ -837,14 +837,14 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
   }
   if (k == NK_ARRAY_LIT) {
     let elemPtr: usize = node.firstChild;
-    let elemTy: i32 = elemPtr != 0 ? changetype<AstNode>(elemPtr).resolvedType : TY_I32;
+    let elemTy: i32 = (elemPtr as AstNode).resolvedType if elemPtr != 0 else TY_I32;
     let isF64: bool = elemTy == TY_F64;
     let isI64: bool = elemTy == TY_I64 || elemTy == TY_U64;
     let isPtr: bool = isPtrType(elemTy) || elemTy == TY_STR || elemTy >= TY_STRUCT_BASE;
-    let elemCount: i32 = node.intVal > 0 ? node.intVal : 1;
+    let elemCount: i32 = node.intVal if node.intVal > 0 else 1;
     if (isF64) {
       cLit(bPtr, "({ double* _a = (double*)ms_alloc(");
-      cInt(bPtr, node.resolvedIdx > 0 ? node.resolvedIdx : 8);
+      cInt(bPtr, node.resolvedIdx if node.resolvedIdx > 0 else 8);
     } else if (isI64) {
       cLit(bPtr, "({ int64_t* _a = (int64_t*)ms_alloc(");
       cInt(bPtr, elemCount * 8);
@@ -854,7 +854,7 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
       cByte(bPtr, 41);
     } else {
       cLit(bPtr, "({ int32_t* _a = (int32_t*)ms_alloc(");
-      cInt(bPtr, node.resolvedIdx > 0 ? node.resolvedIdx : 4);
+      cInt(bPtr, node.resolvedIdx if node.resolvedIdx > 0 else 4);
     }
     cLit(bPtr, "); ");
     let idx: i32 = 0;
@@ -871,7 +871,7 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
       }
       cLit(bPtr, "; ");
       idx += 1;
-      elemPtr = changetype<AstNode>(elemPtr).next;
+      elemPtr = (elemPtr as AstNode).next;
     }
     cLit(bPtr, "(uintptr_t)_a; })");
     return;
@@ -908,7 +908,7 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
       return;
     }
     if (node.resolvedIdx == -3 || node.resolvedIdx == -61) {
-      let storeTy: i32 = node.extra != 0 ? changetype<AstNode>(node.extra).resolvedType : 1;
+      let storeTy: i32 = (node.extra as AstNode).resolvedType if node.extra != 0 else 1;
       if (storeTy == TY_U8) cLit(bPtr, "ms_store_u8(");
       else if (storeTy == TY_I8) cLit(bPtr, "ms_store_i8(");
       else if (storeTy == TY_U16) cLit(bPtr, "ms_store_u16(");
@@ -925,10 +925,10 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
       cLit(bPtr, "), ");
       if (isCUintptrType(storeTy) || isCStructPtrType(storeTy)) {
         cLit(bPtr, "(uintptr_t)(");
-        emitCExpr(bPtr, progPtr, changetype<AstNode>(node.firstChild).next);
+        emitCExpr(bPtr, progPtr, (node.firstChild as AstNode).next);
         cByte(bPtr, 41);
       } else {
-        emitCExpr(bPtr, progPtr, changetype<AstNode>(node.firstChild).next);
+        emitCExpr(bPtr, progPtr, (node.firstChild as AstNode).next);
       }
       cByte(bPtr, 41);
       return;
@@ -958,7 +958,7 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
     }
     if (node.resolvedIdx == -20) {
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
       let elemTy: i32 = atomicElemTypeC(node, arg0, 0);
       cLit(bPtr, "_ms_atomic_load");
       cLit(bPtr, cAtomicSuffix(elemTy));
@@ -972,8 +972,8 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
     }
     if (node.resolvedIdx == -21) {
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
       let elemTy: i32 = atomicElemTypeC(node, arg0, arg1);
       cLit(bPtr, "_ms_atomic_store");
       cLit(bPtr, cAtomicSuffix(elemTy));
@@ -989,9 +989,9 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
     }
     if (node.resolvedIdx == -22) {
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
-      let arg3: usize = arg2 != 0 ? changetype<AstNode>(arg2).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
+      let arg3: usize = (arg2 as AstNode).next if arg2 != 0 else 0;
       let elemTy: i32 = atomicElemTypeC(node, arg0, arg1);
       cLit(bPtr, "_ms_cas");
       cLit(bPtr, cAtomicSuffix(elemTy));
@@ -1009,8 +1009,8 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
     }
     if (node.resolvedIdx == -23 || (node.resolvedIdx <= -45 && node.resolvedIdx >= -51 && node.firstChild != 0)) {
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
       let elemTy: i32 = atomicElemTypeC(node, arg0, arg1);
       if (node.resolvedIdx == -23) cLit(bPtr, "_ms_atomic_add");
       else if (node.resolvedIdx == -45) cLit(bPtr, "_ms_atomic_xchg");
@@ -1040,9 +1040,9 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
     }
     if (node.resolvedIdx == -25 || node.resolvedIdx == -52) {
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
-      cLit(bPtr, node.resolvedIdx == -52 ? "_ms_wait64(" : "_ms_wait32(");
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
+      cLit(bPtr, "_ms_wait64(" if node.resolvedIdx == -52 else "_ms_wait32(");
       emitCExpr(bPtr, progPtr, arg0);
       cLit(bPtr, ", ");
       if (arg1 != 0) emitCExpr(bPtr, progPtr, arg1);
@@ -1055,7 +1055,7 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
     }
     if (node.resolvedIdx == -26) {
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
       cLit(bPtr, "_ms_notify(");
       emitCExpr(bPtr, progPtr, arg0);
       cLit(bPtr, ", ");
@@ -1070,8 +1070,8 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
     }
     if (node.resolvedIdx == -28) {
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
       cLit(bPtr, "_ms_thread_spawn(");
       if (arg0 != 0) emitCExpr(bPtr, progPtr, arg0);
       else cLit(bPtr, "NULL");
@@ -1090,7 +1090,7 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
     }
     if (node.resolvedIdx == -55) {
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
       cLit(bPtr, "(((int32_t(*)(uintptr_t))(uintptr_t)(");
       if (arg0 != 0) emitCExpr(bPtr, progPtr, arg0);
       else cByte(bPtr, 48);
@@ -1102,9 +1102,9 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
     }
     if (node.resolvedIdx == -56) {
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
-      let arg3: usize = arg2 != 0 ? changetype<AstNode>(arg2).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
+      let arg3: usize = (arg2 as AstNode).next if arg2 != 0 else 0;
       cLit(bPtr, "(((int32_t(*)(int32_t, int32_t, uintptr_t))(uintptr_t)(");
       if (arg0 != 0) emitCExpr(bPtr, progPtr, arg0);
       else cByte(bPtr, 48);
@@ -1124,7 +1124,7 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
       let arg0: usize = node.firstChild;
       cLit(bPtr, "(uintptr_t)(");
       if (arg0 != 0) {
-        let a0: AstNode = changetype<AstNode>(arg0);
+        let a0: AstNode = arg0 as AstNode;
         if (a0.kind == NK_IDENT && isMainName(a0.namePtr, a0.nameLen)) cLit(bPtr, "ms_main");
         else emitCExpr(bPtr, progPtr, arg0);
       } else {
@@ -1135,8 +1135,8 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
     }
     if (node.resolvedIdx == -30) {
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
       cLit(bPtr, "memmove((void*)(uintptr_t)(");
       if (arg0 != 0) emitCExpr(bPtr, progPtr, arg0); else cByte(bPtr, 48);
       cLit(bPtr, "), (const void*)(uintptr_t)(");
@@ -1148,8 +1148,8 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
     }
     if (node.resolvedIdx == -31) {
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
       cLit(bPtr, "memset((void*)(uintptr_t)(");
       if (arg0 != 0) emitCExpr(bPtr, progPtr, arg0); else cByte(bPtr, 48);
       cLit(bPtr, "), (int)(");
@@ -1169,7 +1169,7 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
       }
       return;
     }
-    let callee: AstNode = changetype<AstNode>(node.left);
+    let callee: AstNode = node.left as AstNode;
     if (callee.kind == NK_IDENT) {
       let isAllocCall: bool = callee.nameLen == 5 && sliceEq(callee.namePtr, 5, "alloc" as usize, 5);
       if (!isAllocCall && callee.nameLen > 6 && sliceEq(callee.namePtr + ((callee.nameLen - 6) as usize), 6, "_alloc" as usize, 6)) {
@@ -1191,21 +1191,19 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
         return;
       }
     }
-    let fnPtr: usize = callee.kind == NK_IDENT ? findFnByNameC(callee.namePtr, callee.nameLen) : 0;
-    let pNodePtr: usize = fnPtr != 0 && changetype<FnInfo>(fnPtr).nodePtr != 0
-      ? changetype<AstNode>(changetype<FnInfo>(fnPtr).nodePtr).firstChild
-      : 0;
+    let fnPtr: usize = findFnByNameC(callee.namePtr, callee.nameLen) if callee.kind == NK_IDENT else 0;
+    let pNodePtr: usize = (((fnPtr as FnInfo).nodePtr) as AstNode).firstChild if fnPtr != 0 && (fnPtr as FnInfo).nodePtr != 0 else 0;
     cBytes(bPtr, callee.namePtr, callee.nameLen);
     cByte(bPtr, 40);
     let arg: usize = node.firstChild;
     while (arg != 0) {
       if (pNodePtr != 0) {
-        emitCastForCType(bPtr, progPtr, changetype<AstNode>(pNodePtr).resolvedType, arg);
-        pNodePtr = changetype<AstNode>(pNodePtr).next;
+        emitCastForCType(bPtr, progPtr, (pNodePtr as AstNode).resolvedType, arg);
+        pNodePtr = (pNodePtr as AstNode).next;
       } else {
         emitCExpr(bPtr, progPtr, arg);
       }
-      arg = changetype<AstNode>(arg).next;
+      arg = (arg as AstNode).next;
       if (arg != 0) cLit(bPtr, ", ");
     }
     cByte(bPtr, 41);
@@ -1215,24 +1213,24 @@ function emitCExpr(bPtr: usize, progPtr: usize, exprPtr: usize): void {
 
 function needsRetHoistC(exprPtr: usize): bool {
   if (exprPtr == 0) return false;
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   let k: i32 = n.kind;
   if (k == NK_INT || k == NK_FLOAT || k == NK_BOOL || k == NK_STR) return false;
-  if (k == NK_UNARY && n.op == TK_MINUS && n.left != 0 && changetype<AstNode>(n.left).kind == NK_INT) return false;
+  if (k == NK_UNARY && n.op == TK_MINUS && n.left != 0 && (n.left as AstNode).kind == NK_INT) return false;
   return true;
 }
 
 function classifyReturnExprC(retExprPtr: usize): i32 {
   if (retExprPtr == 0) return 1;
-  let n: AstNode = changetype<AstNode>(retExprPtr);
+  let n: AstNode = retExprPtr as AstNode;
   if (n.kind == NK_INT || n.kind == NK_BOOL) {
-    return (n.intVal == 0 && n.intVal64 == (0 as i64)) ? 1 : 2;
+    return 1 if (n.intVal == 0 && n.intVal64 == (0i64)) else 2;
   }
   if (n.kind == NK_STR) return 2;
   if (n.kind == NK_UNARY && n.op == TK_MINUS && n.left != 0) {
-    let inner: AstNode = changetype<AstNode>(n.left);
+    let inner: AstNode = n.left as AstNode;
     if (inner.kind == NK_INT) {
-      return (inner.intVal == 0 && inner.intVal64 == (0 as i64)) ? 1 : 2;
+      return 1 if (inner.intVal == 0 && inner.intVal64 == (0i64)) else 2;
     }
   }
   return 0;
@@ -1242,7 +1240,7 @@ function hasActiveReturnDeferC(retExprPtr: usize): bool {
   let cls: i32 = classifyReturnExprC(retExprPtr);
   let cur: usize = gDeferHead;
   while (cur != 0) {
-    let de: CDeferEntry = changetype<CDeferEntry>(cur);
+    let de: CDeferEntry = cur as CDeferEntry;
     if (de.isErrDefer == 0 || cls != 1) return true;
     cur = de.next;
   }
@@ -1252,7 +1250,7 @@ function hasActiveReturnDeferC(retExprPtr: usize): bool {
 function hasActiveLoopDeferC(): bool {
   let cur: usize = gDeferHead;
   while (cur != 0) {
-    let de: CDeferEntry = changetype<CDeferEntry>(cur);
+    let de: CDeferEntry = cur as CDeferEntry;
     if (de.blockDepth <= gLoopDepth) break;
     if (de.isErrDefer == 0) return true;
     cur = de.next;
@@ -1262,7 +1260,7 @@ function hasActiveLoopDeferC(): bool {
 
 function emitCScopedStmt(bPtr: usize, progPtr: usize, stmtPtr: usize): void {
   if (stmtPtr == 0) return;
-  let node: AstNode = changetype<AstNode>(stmtPtr);
+  let node: AstNode = stmtPtr as AstNode;
   if (node.kind == NK_DEFER) {
     if (node.op == 0 && node.left != 0) {
       cLit(bPtr, "{\n");
@@ -1276,7 +1274,7 @@ function emitCScopedStmt(bPtr: usize, progPtr: usize, stmtPtr: usize): void {
 
 function emitCStmt(bPtr: usize, progPtr: usize, stmtPtr: usize): void {
   if (stmtPtr == 0) return;
-  let node: AstNode = changetype<AstNode>(stmtPtr);
+  let node: AstNode = stmtPtr as AstNode;
   let k: i32 = node.kind;
 
   if (k == NK_BLOCK) {
@@ -1285,7 +1283,7 @@ function emitCStmt(bPtr: usize, progPtr: usize, stmtPtr: usize): void {
     let blockTerminated: bool = false;
     let cur: usize = node.firstChild;
     while (cur != 0) {
-      let cn: AstNode = changetype<AstNode>(cur);
+      let cn: AstNode = cur as AstNode;
       let ck: i32 = cn.kind;
       if (ck == NK_LABEL) blockTerminated = false;
       emitCStmt(bPtr, progPtr, cur);
@@ -1293,7 +1291,7 @@ function emitCStmt(bPtr: usize, progPtr: usize, stmtPtr: usize): void {
       cur = cn.next;
     }
     while (gDeferHead != 0) {
-      let de: CDeferEntry = changetype<CDeferEntry>(gDeferHead);
+      let de: CDeferEntry = gDeferHead as CDeferEntry;
       if (de.blockDepth != gBlockDepth) break;
       gDeferHead = de.next;
       if (de.isErrDefer == 0 && !blockTerminated) {
@@ -1307,7 +1305,7 @@ function emitCStmt(bPtr: usize, progPtr: usize, stmtPtr: usize): void {
   if (k == NK_DEFER) {
     if (node.left != 0) {
       let entPtr: usize = alloc(sizeof(CDeferEntry));
-      let ent: CDeferEntry = changetype<CDeferEntry>(entPtr);
+      let ent: CDeferEntry = entPtr as CDeferEntry;
       ent.stmtPtr = node.left;
       ent.blockDepth = gBlockDepth;
       ent.isErrDefer = node.op;
@@ -1345,7 +1343,7 @@ function emitCStmt(bPtr: usize, progPtr: usize, stmtPtr: usize): void {
       }
       let dc: usize = gDeferHead;
       while (dc != 0) {
-        let de: CDeferEntry = changetype<CDeferEntry>(dc);
+        let de: CDeferEntry = dc as CDeferEntry;
         if (de.isErrDefer == 0 || cls == 2) {
           emitCStmt(bPtr, progPtr, de.stmtPtr);
         } else if (cls == 0 && tmpId >= 0) {
@@ -1381,17 +1379,17 @@ function emitCStmt(bPtr: usize, progPtr: usize, stmtPtr: usize): void {
       cLit(bPtr, "{\n");
       let dc: usize = gDeferHead;
       while (dc != 0) {
-        let de: CDeferEntry = changetype<CDeferEntry>(dc);
+        let de: CDeferEntry = dc as CDeferEntry;
         if (de.blockDepth <= gLoopDepth) break;
         if (de.isErrDefer == 0) {
           emitCStmt(bPtr, progPtr, de.stmtPtr);
         }
         dc = de.next;
       }
-      cLit(bPtr, k == NK_BREAK ? "break;\n}\n" : "continue;\n}\n");
+      cLit(bPtr, "break;\n}\n" if k == NK_BREAK else "continue;\n}\n");
       return;
     }
-    cLit(bPtr, k == NK_BREAK ? "break;\n" : "continue;\n");
+    cLit(bPtr, "break;\n" if k == NK_BREAK else "continue;\n");
     return;
   }
   if (k == NK_LABEL) {
@@ -1409,7 +1407,7 @@ function emitCStmt(bPtr: usize, progPtr: usize, stmtPtr: usize): void {
       cBytes(bPtr, node.namePtr, node.nameLen);
       cLit(bPtr, "; } else { ");
       if (node.right != 0 && node.typeNode != 0) {
-        emitCBlockArgs(bPtr, progPtr, changetype<AstNode>(node.right).firstChild, node.typeNode);
+        emitCBlockArgs(bPtr, progPtr, (node.right as AstNode).firstChild, node.typeNode);
       }
       cLit(bPtr, "goto ");
       cBytes(bPtr, node.extPtr, node.extLen);
@@ -1455,7 +1453,7 @@ function emitCStmt(bPtr: usize, progPtr: usize, stmtPtr: usize): void {
     gLoopDepth = gBlockDepth;
     cLit(bPtr, "for (");
     if (node.extra != 0) {
-      let initN: AstNode = changetype<AstNode>(node.extra);
+      let initN: AstNode = node.extra as AstNode;
       if (initN.kind == NK_LET) {
         cType(bPtr, progPtr, initN.resolvedType);
         cByte(bPtr, 32);
@@ -1480,7 +1478,7 @@ function emitCStmt(bPtr: usize, progPtr: usize, stmtPtr: usize): void {
   }
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) return 1;
@@ -1533,7 +1531,7 @@ export fn main(): i32 {
   restoreSizeofNodes();
   constFoldProgram(progPtr);
   gCtxPtr = ctxPtr;
-  let ctx: CheckContext = changetype<CheckContext>(ctxPtr);
+  let ctx: CheckContext = ctxPtr as CheckContext;
 
   let bPtr: usize = newCBuf(65536);
   if (freestanding) {
@@ -1761,7 +1759,7 @@ export fn main(): i32 {
   // Emit structs/entities (named + anonymous JSONiq records)
   let stPtr: usize = ctx.firstStruct;
   while (stPtr != 0) {
-    let st: StructInfo = changetype<StructInfo>(stPtr);
+    let st: StructInfo = stPtr as StructInfo;
     cLit(bPtr, "struct ");
     if (st.nameLen > 0) {
       cBytes(bPtr, st.namePtr, st.nameLen);
@@ -1772,7 +1770,7 @@ export fn main(): i32 {
     cLit(bPtr, " {\n");
     let fPtr: usize = st.firstField;
     while (fPtr != 0) {
-      let fi: FieldInfo = changetype<FieldInfo>(fPtr);
+      let fi: FieldInfo = fPtr as FieldInfo;
       cLit(bPtr, "  ");
       cFieldType(bPtr, progPtr, fi.typeId);
       cByte(bPtr, 32);
@@ -1786,9 +1784,9 @@ export fn main(): i32 {
   let cur: usize = 0;
 
   // Emit forward declarations
-  cur = changetype<AstNode>(progPtr).firstChild;
+  cur = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0) {
       cType(bPtr, progPtr, d.resolvedType);
       cByte(bPtr, 32);
@@ -1798,7 +1796,7 @@ export fn main(): i32 {
       let p: usize = d.firstChild;
       if (p == 0) cLit(bPtr, "void");
       while (p != 0) {
-        let pn: AstNode = changetype<AstNode>(p);
+        let pn: AstNode = p as AstNode;
         cType(bPtr, progPtr, pn.resolvedType);
         if (pn.next != 0) cLit(bPtr, ", ");
         p = pn.next;
@@ -1809,9 +1807,9 @@ export fn main(): i32 {
   }
 
   // Emit globals
-  cur = changetype<AstNode>(progPtr).firstChild;
+  cur = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_GLOBAL_LET) {
       cLit(bPtr, "static ");
       cType(bPtr, progPtr, d.resolvedType);
@@ -1827,9 +1825,9 @@ export fn main(): i32 {
   }
 
   // Emit functions
-  cur = changetype<AstNode>(progPtr).firstChild;
+  cur = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0) {
       gCurFnRetType = d.resolvedType;
       gDeferHead = 0;
@@ -1844,7 +1842,7 @@ export fn main(): i32 {
       let p: usize = d.firstChild;
       if (p == 0) cLit(bPtr, "void");
       while (p != 0) {
-        let pn: AstNode = changetype<AstNode>(p);
+        let pn: AstNode = p as AstNode;
         cType(bPtr, progPtr, pn.resolvedType);
         cByte(bPtr, 32);
         cBytes(bPtr, pn.namePtr, pn.nameLen);
@@ -1854,21 +1852,21 @@ export fn main(): i32 {
       cLit(bPtr, ") ");
       // Pre-declare any block-parameter locals at top of function body
       let hasLblParams: bool = false;
-      let sc: usize = changetype<AstNode>(d.right).firstChild;
+      let sc: usize = (d.right as AstNode).firstChild;
       while (sc != 0) {
-        let sn: AstNode = changetype<AstNode>(sc);
+        let sn: AstNode = sc as AstNode;
         if (sn.kind == NK_LABEL && sn.firstChild != 0) { hasLblParams = true; break; }
         sc = sn.next;
       }
       if (hasLblParams) {
         cLit(bPtr, "{\n");
-        sc = changetype<AstNode>(d.right).firstChild;
+        sc = (d.right as AstNode).firstChild;
         while (sc != 0) {
-          let sn: AstNode = changetype<AstNode>(sc);
+          let sn: AstNode = sc as AstNode;
           if (sn.kind == NK_LABEL) {
             let lp: usize = sn.firstChild;
             while (lp != 0) {
-              let lpn: AstNode = changetype<AstNode>(lp);
+              let lpn: AstNode = lp as AstNode;
               cType(bPtr, progPtr, lpn.resolvedType);
               cByte(bPtr, 32);
               cBytes(bPtr, lpn.namePtr, lpn.nameLen);
@@ -1888,7 +1886,7 @@ export fn main(): i32 {
     cur = d.next;
   }
 
-  let out: Buf = changetype<Buf>(bPtr);
+  let out: Buf = bPtr as Buf;
   host_write_file(outPath, outLen, out.data, out.len);
   return 0;
 }

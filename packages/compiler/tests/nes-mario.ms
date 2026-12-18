@@ -18,7 +18,7 @@ import {
   ppuSetScrollFast,
   ppuWaitVblank,
   ppuWriteByte,
-} from "../std/sys/bsp/nes_ppu";
+} from "../std/platform/sys/bsp/nes_ppu";
 
 enum Tile {
   Sky = 0,
@@ -47,19 +47,19 @@ function levelTileAt(col: i32, row: i32): i32 {
   // Ground: 2 blocks tall (my >= 13 -> rows 26..29) with 1-block (16px) or 2-block pits
   if (my >= 13) {
     if (mx > 6 && mx15 == 9) return Tile.Sky;
-    return row == 26 ? Tile.GrassTop : Tile.Dirt;
+    return Tile.GrassTop if row == 26 else Tile.Dirt;
   }
   // Low 2x2 Cobble + GoldOre platform at my == 10 (rows 20..21)
   if (my == 10 && mx >= 3 && mx7 >= 2 && mx7 <= 4) {
-    return mx7 == 3 ? Tile.GoldOre : Tile.Cobble;
+    return Tile.GoldOre if mx7 == 3 else Tile.Cobble;
   }
   // High 2x2 Cobble + GoldOre platform at my == 8 (rows 16..17)
   if (my == 8 && mx >= 9 && mx15 >= 11 && mx15 <= 13) {
-    return mx15 == 12 ? Tile.GoldOre : Tile.Cobble;
+    return Tile.GoldOre if mx15 == 12 else Tile.Cobble;
   }
   // 2x1 Pixel clouds at row 6 (rows 6)
   if (row == 6 && mx7 == 2) {
-    return (col & 1) == 0 ? Tile.CloudL : Tile.CloudR;
+    return Tile.CloudL if (col & 1) == 0 else Tile.CloudR;
   }
   return Tile.Sky;
 }
@@ -87,7 +87,7 @@ function initGraphics(): void {
 
   // Fill both nametables ($2000 & $2400)
   for (let nt: i32 = 0; nt < 2; nt++) {
-    let baseAddr: i32 = nt == 0 ? 0x2000 : 0x2400;
+    let baseAddr: i32 = 0x2000 if nt == 0 else 0x2400;
     let colOff: i32 = nt << 5;
     ppuSetAddr(baseAddr);
     ppuFill(Tile.Sky, 192);
@@ -102,7 +102,7 @@ function initGraphics(): void {
   }
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   ppuBeginBlank();
   initGraphics();
   nesOamClear();
@@ -136,16 +136,16 @@ export fn main(): i32 {
 
     // 2. Controller input: natural Mario inertia, skid, sprint (B), coyote jump (A)
     let pad: i32 = nesReadPad1();
-    let maxSpeed: i32 = (pad & PadBtn.B) != 0 ? 40 : 24;
-    let accel: i32 = onGround ? 2 : 1;
+    let maxSpeed: i32 = 40 if (pad & PadBtn.B) != 0 else 24;
+    let accel: i32 = 2 if onGround else 1;
 
     if ((pad & PadBtn.Left) != 0) {
       facingLeft = true;
-      vx = vx > 0 ? vx - 5 : vx - accel;
+      vx = vx - 5 if vx > 0 else vx - accel;
       if (vx < -maxSpeed) vx = -maxSpeed;
     } else if ((pad & PadBtn.Right) != 0) {
       facingLeft = false;
-      vx = vx < 0 ? vx + 5 : vx + accel;
+      vx = vx + 5 if vx < 0 else vx + accel;
       if (vx > maxSpeed) vx = maxSpeed;
     } else {
       if (vx > 0) vx -= 1;
@@ -172,16 +172,16 @@ export fn main(): i32 {
     let px: i32 = worldX >> 4;
     let py: i32 = worldY >> 4;
     if (vx != 0) {
-      let wallTx: i32 = vx > 0 ? ((px + 14) >> 3) : ((px + 1) >> 3);
+      let wallTx: i32 = ((px + 14) >> 3) if vx > 0 else ((px + 1) >> 3);
       if (isSolidAt(wallTx, (py + 8) >> 3)) {
-        px = vx > 0 ? ((wallTx << 3) - 14) : (((wallTx + 1) << 3) - 1);
+        px = ((wallTx << 3) - 14) if vx > 0 else (((wallTx + 1) << 3) - 1);
         worldX = px << 4;
         vx = 0;
       }
     }
 
     // 4. Asymmetric Mario gravity, ceiling bonk & ground landing
-    vy += vy < 0 ? (aHeld ? 3 : 9) : 5;
+    vy += (3 if aHeld else 9) if vy < 0 else 5;
     if (vy > 72) vy = 72;
 
     worldY += vy;
@@ -221,7 +221,7 @@ export fn main(): i32 {
     if (camCol > lastCamCol) {
       lastCamCol = camCol;
       let nextCol: i32 = camCol + 32;
-      colNtHi = ((nextCol >> 5) & 1) == 0 ? 0x22 : 0x26;
+      colNtHi = 0x22 if ((nextCol >> 5) & 1) == 0 else 0x26;
       colNtLo = nextCol & 31;
       nesStageCol(
         levelTileAt(nextCol, 16),
@@ -234,7 +234,7 @@ export fn main(): i32 {
     scrollCtrl = 0x08 | ((scrollX >> 8) & 1);
 
     // 6. Animate 16x16 character (0=Idle, 4=Walk stride tied to distance, 8=Jump)
-    nesOamDrawPlayer(screenX, py, !onGround ? 8 : (vx != 0 && (px & 8) != 0 ? 4 : 0), facingLeft);
+    nesOamDrawPlayer(screenX, py, 8 if !onGround else (4 if vx != 0 && (px & 8) != 0 else 0), facingLeft);
   }
   return 0;
 }

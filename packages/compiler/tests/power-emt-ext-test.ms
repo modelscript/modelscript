@@ -20,7 +20,7 @@ import {
   emtFactorSystemKernel,
   emtSolverNew,
   emtStepKernel,
-} from "../std/sci/power-systems";
+} from "../std/domain/power/power-systems";
 import {
   CsmfBlockKind,
   CsmfGraph,
@@ -33,7 +33,7 @@ import {
   emtInitSteadyStateKernel,
   emtStampMovNewton,
   emtStampSatCore,
-} from "../std/sci/power-emt-ext";
+} from "../std/domain/power/power-emt-ext";
 import {
   PscadCircuit,
   pscadParsePscx,
@@ -41,16 +41,16 @@ import {
   pscadSimulatePscxEx,
 } from "../languages/pscad/pscx-parser";
 
-fn unescapeLit(pool: ptr<ScratchPool>, p: ptr<u8>, outLen: ptr<i32>): usize {
+function unescapeLit(pool: ptr<ScratchPool>, p: ptr<u8>, outLen: ptr<i32>): usize {
   let buf: usize = pool.allocBytes(2048);
   let i: i32 = 0;
   let o: i32 = 0;
-  while (load<u8>((p as usize) + (i as usize)) != (0 as u8) && o < 2040) {
+  while (load<u8>((p as usize) + (i as usize)) != (0u8) && o < 2040) {
     let c: u8 = load<u8>((p as usize) + (i as usize));
     if (c == 92) {
       let nxt: u8 = load<u8>((p as usize) + ((i + 1) as usize));
-      if (nxt == 110) { store<u8>(buf + (o as usize), 10 as u8); o += 1; i += 2; continue; }
-      if (nxt == 34) { store<u8>(buf + (o as usize), 34 as u8); o += 1; i += 2; continue; }
+      if (nxt == 110) { store<u8>(buf + (o as usize), 10u8); o += 1; i += 2; continue; }
+      if (nxt == 34) { store<u8>(buf + (o as usize), 34u8); o += 1; i += 2; continue; }
     }
     store<u8>(buf + (o as usize), c);
     o += 1;
@@ -60,19 +60,19 @@ fn unescapeLit(pool: ptr<ScratchPool>, p: ptr<u8>, outLen: ptr<i32>): usize {
   return buf;
 }
 
-fn cstrLen(p: ptr<u8>): i32 {
+function cstrLen(p: ptr<u8>): i32 {
   let n: i32 = 0;
-  while (load<u8>((p as usize) + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>((p as usize) + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
-fn readEitherPath(p1: ptr<u8>, p2: ptr<u8>, buf: usize, cap: i32): i32 {
+function readEitherPath(p1: ptr<u8>, p2: ptr<u8>, buf: usize, cap: i32): i32 {
   let n: i32 = host_read_file(p1 as usize, cstrLen(p1), buf, cap);
   if (n > 0) return n;
   return host_read_file(p2 as usize, cstrLen(p2), buf, cap);
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(32);
   let pool: ptr<ScratchPool> = scratchPoolNew(4 * 1024 * 1024);
 

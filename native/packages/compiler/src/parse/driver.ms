@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// AOT binary GLR parser driver: loads `packages/compiler/gen/modelscript.tblb` once and parses source.
+import { alloc } from "@modelscript/std/mem/arena";
+import { printError } from "@modelscript/std/io";
+import { readFile } from "@modelscript/std/fs";
+import { StringView } from "@modelscript/std/text/string-view";
+import { DslLexer } from "./lexer";
+import { CstArena } from "./cst";
+import { glrParse, GlrTable } from "./glr";
+import { glrLoadTablesBlob, glrLoadTablesBlobLexer } from "./table-codec";
+
+class ParserDriver {
+  lastArena: CstArena?;
+  cachedBlobPtr: usize;
+  cachedBlobLen: i32;
+  cachedTblPtr: usize;
+  cachedTermMapPtr: usize;
+
+  constructor() {
+    this.lastArena = null;
+    this.cachedBlobPtr = 0;
+    this.cachedBlobLen = 0;
+    this.cachedTblPtr = 0;
+    this.cachedTermMapPtr = 0;
+  }
+
+  ensureTblbLoaded(): bool {
+    if (this.cachedTblPtr != 0) return true;
+    let maxBlob = 1048576;
+    let blobBuf = alloc(maxBlob);
+    let pathPtr = "packages/compiler/gen/modelscript.tblb" as usize;
+    let pathLen = 38;
+    let n = readFile(pathPtr, pathLen, blobBuf, maxBlob);
+    if (n <= 0) {
+      printError("error: failed to read packages/compiler/gen/modelscript.tblb\n" as usize, 61);
+      return false;
+    }
+    let tmOut = alloc(8) as usize*;
+    let blob = StringView.new(blobBuf, n);
+    let tblPtr = glrLoadTablesBlob(blob, tmOut);
+    if (tblPtr == 0) {
+      printError("error: invalid TBLB binary in packages/compiler/gen/modelscript.tblb\n" as usize, 69);
+      return false;
+    }
+    this.cachedBlobPtr = blobBuf;
+    this.cachedBlobLen = n;
+    this.cachedTblPtr = tblPtr;
+    this.cachedTermMapPtr = tmOut[0];
+    return true;
+  }
+
+  parse(src: StringView): i32 {
+    if (!this.ensureTblbLoaded()) return -1;
+    let tbl = this.cachedTblPtr as GlrTable;
+    let lex = new DslLexer(src.data as usize, src.len);
+    glrLoadTablesBlobLexer(StringView.new(this.cachedBlobPtr, this.cachedBlobLen), lex);
+    lex.tokenize();
+    let arena = new CstArena(src.data as usize, src.len, 1024);
+    this.lastArena = arena;
+    return glrParse(this.cachedTblPtr, lex, arena, this.cachedTermMapPtr, tbl.numTerms);
+  }
+}
+
+let gParserDriver: ParserDriver? = null;
+
+function getParserDriver(): ParserDriver {
+  let d = gParserDriver;
+  if (d != null) return d;
+  let created = new ParserDriver();
+  gParserDriver = created;
+  return created;
+}
+
+export function aotGlrLastArena(): CstArena {
+  let a = getParserDriver().lastArena;
+  if (a != null) return a;
+  return 0 as CstArena;
+}
+
+export function parseWithAot(src: StringView): i32 {
+  return getParserDriver().parse(src);
+}

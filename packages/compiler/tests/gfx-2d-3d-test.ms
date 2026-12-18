@@ -9,7 +9,7 @@ import {
   mat4RotateY,
   mat4Translate,
   packRgba8Bytes,
-} from "../std/gfx/math";
+} from "../std/platform/gfx/math";
 import {
   GFX_BACKEND_SOFT,
   GFX_BACKEND_VULKAN,
@@ -48,14 +48,14 @@ import {
   gfxTextureDataPtr,
   gfxWriteTexture,
   gfxWriteVertex,
-} from "../std/gfx/rhi";
+} from "../std/platform/gfx/rhi";
 import {
   gfxSoftBlitToLfb,
   gfxSoftChecksum,
   gfxSoftCountNonBgPixels,
   gfxSoftGetPixel,
   gfxSoftSubmit,
-} from "../std/gfx/backend_soft";
+} from "../std/platform/gfx/backend_soft";
 import {
   gfx2dBegin,
   gfx2dCreate,
@@ -68,7 +68,7 @@ import {
   gfx2dFillTriangle,
   gfx2dFlush,
   gfx2dStrokeRect,
-} from "../std/gfx/gfx2d";
+} from "../std/platform/gfx/gfx2d";
 import {
   gfx3dBegin,
   gfx3dCreate,
@@ -80,15 +80,15 @@ import {
   gfx3dEnd,
   gfx3dSetCamera,
   gfx3dSetLightDir,
-} from "../std/gfx/gfx3d";
+} from "../std/platform/gfx/gfx3d";
 import {
   GFX1_MAGIC,
   TEX1_MAGIC,
   gfxVulkanSerializeCmdBuf,
   gfxVulkanWriteCmdBuf,
-} from "../std/gfx/backend_vulkan";
+} from "../std/platform/gfx/backend_vulkan";
 
-export fn runGfx2d3dTest(): i32 {
+export function runGfx2d3dTest(): i32 {
   stdArenaInit(128);
 
   let bg: i32 = packRgba8Bytes(15, 23, 42, 255); // #0f172a
@@ -116,24 +116,24 @@ export fn runGfx2d3dTest(): i32 {
   if (texRgba <= 0 || texExt <= 0) return 15;
 
   gfx2dBegin(g2d, bg);
-  gfx2dFillRect(g2d, 10.0 as f32, 10.0 as f32, 40.0 as f32, 30.0 as f32, 1.0 as f32, 0.2 as f32, 0.2 as f32, 1.0 as f32);
-  gfx2dStrokeRect(g2d, 8.0 as f32, 8.0 as f32, 44.0 as f32, 34.0 as f32, 1.0 as f32, 1.0 as f32, 1.0 as f32, 1.0 as f32);
-  gfx2dFillTriangle(g2d, 70.0 as f32, 20.0 as f32, 110.0 as f32, 20.0 as f32, 90.0 as f32, 60.0 as f32, 0.2 as f32, 0.9 as f32, 0.3 as f32, 1.0 as f32);
-  gfx2dFillCircle(g2d, 64.0 as f32, 92.0 as f32, 20.0 as f32, 24, 0.2 as f32, 0.6 as f32, 1.0 as f32, 1.0 as f32);
+  gfx2dFillRect(g2d, 10.0f32, 10.0f32, 40.0f32, 30.0f32, 1.0f32, 0.2f32, 0.2f32, 1.0f32);
+  gfx2dStrokeRect(g2d, 8.0f32, 8.0f32, 44.0f32, 34.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32);
+  gfx2dFillTriangle(g2d, 70.0f32, 20.0f32, 110.0f32, 20.0f32, 90.0f32, 60.0f32, 0.2f32, 0.9f32, 0.3f32, 1.0f32);
+  gfx2dFillCircle(g2d, 64.0f32, 92.0f32, 20.0f32, 24, 0.2f32, 0.6f32, 1.0f32, 1.0f32);
   gfx2dDrawTexturedRect(
     g2d, texRgba,
-    10.0 as f32, 52.0 as f32, 20.0 as f32, 20.0 as f32,
-    0.0 as f32, 0.0 as f32, 1.0 as f32, 1.0 as f32,
-    1.0 as f32, 1.0 as f32, 1.0 as f32, 1.0 as f32
+    10.0f32, 52.0f32, 20.0f32, 20.0f32,
+    0.0f32, 0.0f32, 1.0f32, 1.0f32,
+    1.0f32, 1.0f32, 1.0f32, 1.0f32
   );
   gfx2dDrawTexturedRect(
     g2d, texExt,
-    96.0 as f32, 76.0 as f32, 20.0 as f32, 20.0 as f32,
-    0.0 as f32, 0.0 as f32, 1.0 as f32, 1.0 as f32,
-    1.0 as f32, 1.0 as f32, 1.0 as f32, 1.0 as f32
+    96.0f32, 76.0f32, 20.0f32, 20.0f32,
+    0.0f32, 0.0f32, 1.0f32, 1.0f32,
+    1.0f32, 1.0f32, 1.0f32, 1.0f32
   );
-  gfx2dDrawText(g2d, "GFX OK" as usize, 6, 8.0 as f32, 114.0 as f32, 2.0 as f32, 1.0 as f32, 1.0 as f32, 1.0 as f32, 1.0 as f32);
-  gfx2dDrawLine(g2d, 0.0 as f32, 0.0 as f32, 127.0 as f32, 127.0 as f32, 1.0 as f32, 0.9 as f32, 0.1 as f32, 1.0 as f32);
+  gfx2dDrawText(g2d, "GFX OK" as usize, 6, 8.0f32, 114.0f32, 2.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32);
+  gfx2dDrawLine(g2d, 0.0f32, 0.0f32, 127.0f32, 127.0f32, 1.0f32, 0.9f32, 0.1f32, 1.0f32);
   gfx2dFlush(g2d);
   gfxSoftSubmit(dev2d, gfx2dEncoder(g2d));
 
@@ -155,31 +155,31 @@ export fn runGfx2d3dTest(): i32 {
 
   gfx3dSetCamera(
     g3d,
-    0.0 as f32, 1.6 as f32, 4.2 as f32,
-    0.0 as f32, 0.0 as f32, 0.0 as f32,
-    55.0 as f32,
-    0.1 as f32,
-    50.0 as f32
+    0.0f32, 1.6f32, 4.2f32,
+    0.0f32, 0.0f32, 0.0f32,
+    55.0f32,
+    0.1f32,
+    50.0f32
   );
-  gfx3dSetLightDir(g3d, 0.5 as f32, 0.8 as f32, 0.6 as f32, 0.25 as f32);
+  gfx3dSetLightDir(g3d, 0.5f32, 0.8f32, 0.6f32, 0.25f32);
 
-  let plane: usize = gfx3dCreatePlaneMesh(g3d, 4.0 as f32, 0.25 as f32, 0.35 as f32, 0.45 as f32);
-  let cube: usize = gfx3dCreateCubeMesh(g3d, 1.2 as f32, 0.95 as f32, 0.45 as f32, 0.2 as f32);
-  let pyr: usize = gfx3dCreatePyramidMesh(g3d, 1.1 as f32, 1.3 as f32, 0.2 as f32, 0.85 as f32, 0.55 as f32);
+  let plane: usize = gfx3dCreatePlaneMesh(g3d, 4.0f32, 0.25f32, 0.35f32, 0.45f32);
+  let cube: usize = gfx3dCreateCubeMesh(g3d, 1.2f32, 0.95f32, 0.45f32, 0.2f32);
+  let pyr: usize = gfx3dCreatePyramidMesh(g3d, 1.1f32, 1.3f32, 0.2f32, 0.85f32, 0.55f32);
 
   let mPlane: usize = mat4New();
-  mat4Translate(mPlane, 0.0 as f32, -0.8 as f32, 0.0 as f32);
+  mat4Translate(mPlane, 0.0f32, -0.8f32, 0.0f32);
 
   let mRot: usize = mat4New();
   let mTrans: usize = mat4New();
   let mCube: usize = mat4New();
-  mat4RotateY(mRot, 0.55 as f32);
-  mat4Translate(mTrans, -0.85 as f32, 0.0 as f32, 0.0 as f32);
+  mat4RotateY(mRot, 0.55f32);
+  mat4Translate(mTrans, -0.85f32, 0.0f32, 0.0f32);
   mat4Mul(mCube, mTrans, mRot);
 
   let mPyr: usize = mat4New();
-  mat4Translate(mTrans, 0.95 as f32, 0.05 as f32, 0.2 as f32);
-  mat4RotateY(mRot, -0.35 as f32);
+  mat4Translate(mTrans, 0.95f32, 0.05f32, 0.2f32);
+  mat4RotateY(mRot, -0.35f32);
   mat4Mul(mPyr, mTrans, mRot);
 
   gfx3dBegin(g3d, bg);
@@ -233,10 +233,10 @@ export fn runGfx2d3dTest(): i32 {
   let upInst: usize = gfxBufferDataPtr(devInst, ubufInst);
   mat4Identity(upInst);
 
-  let z0: f32 = 0.0 as f32;
-  let one: f32 = 1.0 as f32;
-  let halfNeg: f32 = -0.5 as f32;
-  let halfPos: f32 = 0.5 as f32;
+  let z0: f32 = 0.0f32;
+  let one: f32 = 1.0f32;
+  let halfNeg: f32 = -0.5f32;
+  let halfPos: f32 = 0.5f32;
   gfxWriteVertex(vpInst, 0, halfNeg, halfPos, z0, z0, z0, z0, one, one, one, one, z0, z0);
   gfxWriteVertex(vpInst, 1, halfPos, halfPos, z0, z0, z0, z0, one, one, one, one, one, z0);
   gfxWriteVertex(vpInst, 2, halfPos, halfNeg, z0, z0, z0, z0, one, one, one, one, one, one);
@@ -306,13 +306,13 @@ export fn runGfx2d3dTest(): i32 {
   let upRt: usize = gfxBufferDataPtr(devRt, ubufRt);
   mat4Identity(upRt);
 
-  let p08n: f32 = -0.8 as f32;
-  let p08p: f32 = 0.8 as f32;
-  let p075n: f32 = -0.75 as f32;
-  let p075p: f32 = 0.75 as f32;
-  let c01: f32 = 0.1 as f32;
-  let c02: f32 = 0.2 as f32;
-  let c04: f32 = 0.4 as f32;
+  let p08n: f32 = -0.8f32;
+  let p08p: f32 = 0.8f32;
+  let p075n: f32 = -0.75f32;
+  let p075p: f32 = 0.75f32;
+  let c01: f32 = 0.1f32;
+  let c02: f32 = 0.2f32;
+  let c04: f32 = 0.4f32;
   // Triangle rendered into 32x32 offscreen RT
   gfxWriteVertex(vpRt, 0, p08n, p08n, z0, z0, z0, z0, one, c02, c01, one, z0, z0);
   gfxWriteVertex(vpRt, 1, p08p, p08n, z0, z0, z0, z0, c01, one, c02, one, one, z0);
@@ -367,6 +367,6 @@ export fn runGfx2d3dTest(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   return runGfx2d3dTest();
 }

@@ -38,13 +38,13 @@ import { moFlattenClass } from "../languages/modelica/flattener/flattener";
 import { MO_ARRAY_SCALARIZE } from "../languages/modelica/flattener/state";
 import { testFinish, testNew, testRun } from "../std/test/assert";
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
-fn containsSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bool {
+function containsSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bool {
   if (needleLen <= 0 || hayLen < needleLen) return false;
   for (let i: i32 = 0; i <= hayLen - needleLen; i += 1) {
     let ok: bool = true;
@@ -59,7 +59,7 @@ fn containsSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bo
   return false;
 }
 
-export fn test_bouncing_ball_reinit_and_csv(): i32 {
+export function test_bouncing_ball_reinit_and_csv(): i32 {
   let moPtr: usize = "
     model BouncingBall
       parameter Real e = 0.7;
@@ -97,7 +97,7 @@ export fn test_bouncing_ball_reinit_and_csv(): i32 {
   return 0;
 }
 
-export fn test_index3_pendulum_pantelides(): i32 {
+export function test_index3_pendulum_pantelides(): i32 {
   let moPtr: usize = "
     model Pendulum
       parameter Real m = 1.0;
@@ -133,7 +133,7 @@ export fn test_index3_pendulum_pantelides(): i32 {
   return 0;
 }
 
-export fn test_hybrid_sample_clock_and_terminate(): i32 {
+export function test_hybrid_sample_clock_and_terminate(): i32 {
   let moBuf: usize = stdBufNew(512);
   stdBufStr(moBuf, "
     model HybridTerminate
@@ -166,7 +166,7 @@ export fn test_hybrid_sample_clock_and_terminate(): i32 {
   return 0;
 }
 
-export fn test_native_ms_model_and_ms_dsl_parity(): i32 {
+export function test_native_ms_model_and_ms_dsl_parity(): i32 {
   // 1. Native MsModel API (stream ports + when/reinit + CSV + FMU + HIL)
   let mm: usize = msModelNew("NativeHybrid" as usize, 12);
   let bp: usize = msModelDae(mm);
@@ -222,7 +222,7 @@ export fn test_native_ms_model_and_ms_dsl_parity(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let t: usize = testNew("modelica-hybrid-sim" as usize, 19);
   testRun(t, test_bouncing_ball_reinit_and_csv(), "bouncing_ball_reinit_csv" as usize, 24);
   testRun(t, test_index3_pendulum_pantelides(), "index3_pendulum_pantelides" as usize, 26);

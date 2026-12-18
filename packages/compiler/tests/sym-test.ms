@@ -25,6 +25,6 @@ Model Resistor : TwoPin {
   }
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   return 0;
 }

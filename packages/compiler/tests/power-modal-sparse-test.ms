@@ -12,19 +12,19 @@ import {
   ModalMode,
   modalAnalyzeMatrix,
   modalReduceStateMatrix,
-} from "../std/sci/power-modal";
+} from "../std/domain/power/power-modal";
 import {
   modalBuildSparseSchurMat,
   modalDenseToCsr,
   modalSparseShiftInvert,
   SparseModalResult,
-} from "../std/sci/power-modal-sparse";
+} from "../std/domain/power/power-modal-sparse";
 
-fn getDenseMode(res: ptr<ModalAnalysisResult>, idx: i32): ptr<ModalMode> {
+function getDenseMode(res: ptr<ModalAnalysisResult>, idx: i32): ptr<ModalMode> {
   return ((res.modes as usize) + ((idx as usize) * (sizeof(ModalMode) as usize))) as ptr<ModalMode>;
 }
 
-fn printMetric(label: ptr<u8>, val: i32): void {
+function printMetric(label: ptr<u8>, val: i32): void {
   let buf: usize = stdBufNew(128);
   stdBufStr(buf, label);
   stdBufI32(buf, val);
@@ -32,7 +32,7 @@ fn printMetric(label: ptr<u8>, val: i32): void {
   host_print(stdBufDataPtr(buf), stdBufLen(buf));
 }
 
-fn testSmallCoupledParity(pool: ptr<ScratchPool>): i32 {
+function testSmallCoupledParity(pool: ptr<ScratchPool>): i32 {
   let nX: i32 = 4;
   let nY: i32 = 4;
 
@@ -117,14 +117,14 @@ fn testSmallCoupledParity(pool: ptr<ScratchPool>): i32 {
   return 0;
 }
 
-fn makeCsr(
+function makeCsr(
   pool: ptr<ScratchPool>,
   rows: i32,
   cols: i32,
   maxNnz: i32
 ): ptr<CsrMatrix> {
   let mp: usize = pool.allocBytes(sizeof(CsrMatrix) as i32);
-  let m: CsrMatrix = changetype<CsrMatrix>(mp);
+  let m: CsrMatrix = (mp as CsrMatrix);
   m.rows = rows;
   m.cols = cols;
   m.nnz = 0;
@@ -134,7 +134,7 @@ fn makeCsr(
   return mp as ptr<CsrMatrix>;
 }
 
-fn testLargeScale2500Dof(pool: ptr<ScratchPool>): i32 {
+function testLargeScale2500Dof(pool: ptr<ScratchPool>): i32 {
   // 250 machines (nX = 500 states) + 1000 buses (nY = 2000 algebraic vars) => dim = 2500
   let nMach: i32 = 250;
   let nBus: i32 = 1000;
@@ -274,7 +274,7 @@ fn testLargeScale2500Dof(pool: ptr<ScratchPool>): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(64);
   let pool: ptr<ScratchPool> = scratchPoolNew(16 * 1024 * 1024);
 

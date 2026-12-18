@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 6502 SSA Backend Emitter (Eligibility Pre-Check, RPO Linear Scan, and 6502 Machine Code Emission).
 import { alloc } from "../../stage0/arena";
+import { Buf } from "../../src/buf";
 import {
   isPtrType,
   TY_BOOL,
@@ -138,7 +139,7 @@ const SCRATCH_ZP_SRC: i32 = -2;
 
 struct MosSsaCtx {
   st: MosState;
-  b: usize;
+  b: Buf;
   rt: MosRuntime;
   f: SsaFunc;
   valSlot: ptr<i32>;
@@ -216,7 +217,7 @@ function isEligibleSsa6502(f: SsaFunc): bool {
 
   for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
 
     if (
       blk.termOp != TERM_JMP &&
@@ -236,7 +237,7 @@ function isEligibleSsa6502(f: SsaFunc): bool {
 
     let iid: i32 = blk.firstInst;
     while (iid >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, iid));
+      let inst: SsaInst = ssaInstPtr(f, iid) as SsaInst;
       let nextIid: i32 = inst.nextInst;
       let op: i32 = inst.op;
 
@@ -254,7 +255,7 @@ function isEligibleSsa6502(f: SsaFunc): bool {
           return false;
         }
         if (op == OP_LOAD || op == OP_STORE) {
-          let memTy: i32 = (inst.aux & 65535) != 0 ? (inst.aux & 65535) : inst.ty;
+          let memTy: i32 = (inst.aux & 65535) if (inst.aux & 65535) != 0 else inst.ty;
           if (isDisallowed64OrFloatTy(memTy)) return false;
         }
         if (op == OP_SEXT) {
@@ -383,7 +384,7 @@ function allocateSsaSlots(f: SsaFunc, ssaFnPtr: usize, valSlot: ptr<i32>): i32 {
   let curPos: i32 = 0;
   for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     let bStart: i32 = curPos;
     blkStartPos[bId] = bStart;
 
@@ -397,7 +398,7 @@ function allocateSsaSlots(f: SsaFunc, ssaFnPtr: usize, valSlot: ptr<i32>): i32 {
 
     let iid: i32 = blk.firstInst;
     while (iid >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, iid));
+      let inst: SsaInst = ssaInstPtr(f, iid) as SsaInst;
       let nextIid: i32 = inst.nextInst;
       if (inst.op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
         let pos: i32 = curPos;
@@ -460,7 +461,7 @@ function allocateSsaSlots(f: SsaFunc, ssaFnPtr: usize, valSlot: ptr<i32>): i32 {
   let inLoop: ptr<i32> = alloc(nBlocks * 4) as ptr<i32>;
   for (let hi: i32 = 0; hi < f.rpoCount; hi++) {
     let h: i32 = f.rpoPtr[hi];
-    let hBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, h));
+    let hBlk: SsaBlock = ssaBlockPtr(f, h) as SsaBlock;
     let hasBackedge: bool = false;
     for (let i: i32 = 0; i < nBlocks; i++) inLoop[i] = 0;
     let wp: i32 = 0;
@@ -483,7 +484,7 @@ function allocateSsaSlots(f: SsaFunc, ssaFnPtr: usize, valSlot: ptr<i32>): i32 {
       wp -= 1;
       let cur: i32 = work[wp];
       if (cur == h) continue;
-      let cBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, cur));
+      let cBlk: SsaBlock = ssaBlockPtr(f, cur) as SsaBlock;
       for (let pi: i32 = 0; pi < cBlk.predCount; pi++) {
         let p: i32 = f.predsPtr[cBlk.predStart + pi];
         if (inLoop[p] == 0 && f.rpoPosPtr[p] >= 0) {
@@ -566,7 +567,7 @@ function allocateSsaSlots(f: SsaFunc, ssaFnPtr: usize, valSlot: ptr<i32>): i32 {
 
 @unsafe
 function emitLoadFrameOffToZp(st: MosState, off: i32, dstZp: i32): void {
-  let b: usize = st.buf;
+  let b: Buf = st.buf;
   let fp: i32 = zpFp(st);
   let ptr0: i32 = zpPtr0(st);
   if (off <= 252) {
@@ -590,7 +591,7 @@ function emitLoadFrameOffToZp(st: MosState, off: i32, dstZp: i32): void {
 
 @unsafe
 function emitStoreZpToFrameOff(st: MosState, off: i32, srcZp: i32): void {
-  let b: usize = st.buf;
+  let b: Buf = st.buf;
   let fp: i32 = zpFp(st);
   let ptr0: i32 = zpPtr0(st);
   if (off <= 252) {
@@ -639,7 +640,7 @@ function storeZpToVal(ctx: MosSsaCtx, v: i32, srcZp: i32): void {
 }
 
 @unsafe
-function emitSignExtByteToUpper3(b: usize, r0: i32, byteIdx: i32): void {
+function emitSignExtByteToUpper3(b: Buf, r0: i32, byteIdx: i32): void {
   mLdaZp(b, r0 + byteIdx);
   let pos: i32 = mBranch(b, BR_BPL, 0);
   mLdaImm(b, 0xFF);
@@ -654,7 +655,7 @@ function emitSignExtByteToUpper3(b: usize, r0: i32, byteIdx: i32): void {
 
 @unsafe
 function emitLoadFromPtr0(st: MosState, ty: i32): void {
-  let b: usize = st.buf;
+  let b: Buf = st.buf;
   let r0: i32 = zpR0(st);
   let ptr0: i32 = zpPtr0(st);
   mLdyImm(b, 0);
@@ -707,7 +708,7 @@ function emitLoadFromPtr0(st: MosState, ty: i32): void {
 
 @unsafe
 function emitStoreToPtr0(st: MosState, ty: i32): void {
-  let b: usize = st.buf;
+  let b: Buf = st.buf;
   let r0: i32 = zpR0(st);
   let ptr0: i32 = zpPtr0(st);
   mLdyImm(b, 0);
@@ -729,7 +730,7 @@ function emitStoreToPtr0(st: MosState, ty: i32): void {
 
 @unsafe
 function emitTestR0Zero(st: MosState): void {
-  let b: usize = st.buf;
+  let b: Buf = st.buf;
   let r0: i32 = zpR0(st);
   mLdaZp(b, r0 + 0);
   mOraZp(b, r0 + 1);
@@ -740,13 +741,13 @@ function emitTestR0Zero(st: MosState): void {
 // Compute effective 16-bit address [baseVal + idxVal * scale + disp] into PTR0.
 @unsafe
 function emitMemAddrToPtr0(ctx: MosSsaCtx, baseVal: i32, idxVal: i32, scale: i32, disp64: i64): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let st: MosState = ctx.st;
   let r0: i32 = zpR0(st);
   let r1: i32 = zpR1(st);
   let ptr0: i32 = zpPtr0(st);
   let disp: i32 = disp64 as i32;
-  let effScale: i32 = scale > 0 ? scale : 1;
+  let effScale: i32 = scale if scale > 0 else 1;
 
   if (idxVal < 0) {
     loadValToZp(ctx, baseVal, r0);
@@ -809,7 +810,7 @@ function emitCopySlot(ctx: MosSsaCtx, dstSlot: i32, srcSlot: i32): void {
 @unsafe
 function emitParallelCopies(ctx: MosSsaCtx, slotCopyCount: i32, constCount: i32): void {
   let st: MosState = ctx.st;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let r0: i32 = zpR0(st);
   let r3: i32 = zpR3(st);
   let rem: i32 = slotCopyCount;
@@ -860,8 +861,8 @@ function emitParallelCopies(ctx: MosSsaCtx, slotCopyCount: i32, constCount: i32)
 function edgeHasNonTrivialCopy(ctx: MosSsaCtx, targetBlkId: i32, argStart: i32, argCount: i32): bool {
   if (argCount <= 0 || targetBlkId < 0) return false;
   let f: SsaFunc = ctx.f;
-  let tblk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, targetBlkId));
-  let n: i32 = argCount < tblk.paramCount ? argCount : tblk.paramCount;
+  let tblk: SsaBlock = ssaBlockPtr(f, targetBlkId) as SsaBlock;
+  let n: i32 = argCount if argCount < tblk.paramCount else tblk.paramCount;
   for (let i: i32 = 0; i < n; i++) {
     let dstVal: i32 = f.blockParamsPtr[tblk.paramStart + i];
     let srcVal: i32 = f.jmpArgsPtr[argStart + i];
@@ -881,8 +882,8 @@ function edgeHasNonTrivialCopy(ctx: MosSsaCtx, targetBlkId: i32, argStart: i32, 
 function emitEdgeCopies(ctx: MosSsaCtx, targetBlkId: i32, argStart: i32, argCount: i32): void {
   if (argCount <= 0 || targetBlkId < 0) return;
   let f: SsaFunc = ctx.f;
-  let tblk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, targetBlkId));
-  let n: i32 = argCount < tblk.paramCount ? argCount : tblk.paramCount;
+  let tblk: SsaBlock = ssaBlockPtr(f, targetBlkId) as SsaBlock;
+  let n: i32 = argCount if argCount < tblk.paramCount else tblk.paramCount;
   if (n <= 0) return;
   ensurePcCap(ctx, n);
 
@@ -966,7 +967,7 @@ function emitSsaInst6502(ctx: MosSsaCtx, inst: SsaInst): void {
   if (op == OP_NOP || op == OP_BLK_PARAM) return;
 
   let st: MosState = ctx.st;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let rt: MosRuntime = ctx.rt;
   let f: SsaFunc = ctx.f;
   let sp: i32 = zpSp(st);
@@ -1040,10 +1041,10 @@ function emitSsaInst6502(ctx: MosSsaCtx, inst: SsaInst): void {
     if (op == OP_ADD) mJsrAbs(b, st.org + rt.offAdd32);
     else if (op == OP_SUB) mJsrAbs(b, st.org + rt.offSub32);
     else if (op == OP_MUL) mJsrAbs(b, st.org + rt.offMul32);
-    else if (op == OP_SDIV) mJsrAbs(b, st.org + (isUns ? rt.offUdiv32 : rt.offSdiv32));
-    else if (op == OP_SREM) mJsrAbs(b, st.org + (isUns ? rt.offUmod32 : rt.offSmod32));
+    else if (op == OP_SDIV) mJsrAbs(b, st.org + (rt.offUdiv32 if isUns else rt.offSdiv32));
+    else if (op == OP_SREM) mJsrAbs(b, st.org + (rt.offUmod32 if isUns else rt.offSmod32));
     else if (op == OP_SHL) mJsrAbs(b, st.org + rt.offShl32);
-    else mJsrAbs(b, st.org + (isUns ? rt.offShr32U : rt.offShr32S));
+    else mJsrAbs(b, st.org + (rt.offShr32U if isUns else rt.offShr32S));
     storeZpToVal(ctx, inst.dstVal, r0);
     return;
   }
@@ -1112,21 +1113,21 @@ function emitSsaInst6502(ctx: MosSsaCtx, inst: SsaInst): void {
     } else if (cc == CC_LT) {
       loadValToZp(ctx, inst.arg0, r1);
       loadValToZp(ctx, inst.arg1, r0);
-      mJsrAbs(b, st.org + (isUns ? rt.offLt32U : rt.offLt32S));
+      mJsrAbs(b, st.org + (rt.offLt32U if isUns else rt.offLt32S));
     } else if (cc == CC_GE) {
       loadValToZp(ctx, inst.arg0, r1);
       loadValToZp(ctx, inst.arg1, r0);
-      mJsrAbs(b, st.org + (isUns ? rt.offLt32U : rt.offLt32S));
+      mJsrAbs(b, st.org + (rt.offLt32U if isUns else rt.offLt32S));
       mLdaZp(b, r0); mEorImm(b, 1); mStaZp(b, r0);
     } else if (cc == CC_GT) {
       loadValToZp(ctx, inst.arg1, r1);
       loadValToZp(ctx, inst.arg0, r0);
-      mJsrAbs(b, st.org + (isUns ? rt.offLt32U : rt.offLt32S));
+      mJsrAbs(b, st.org + (rt.offLt32U if isUns else rt.offLt32S));
     } else {
       // CC_LE: !(arg1 < arg0)
       loadValToZp(ctx, inst.arg1, r1);
       loadValToZp(ctx, inst.arg0, r0);
-      mJsrAbs(b, st.org + (isUns ? rt.offLt32U : rt.offLt32S));
+      mJsrAbs(b, st.org + (rt.offLt32U if isUns else rt.offLt32S));
       mLdaZp(b, r0); mEorImm(b, 1); mStaZp(b, r0);
     }
     storeZpToVal(ctx, inst.dstVal, r0);
@@ -1161,7 +1162,7 @@ function emitSsaInst6502(ctx: MosSsaCtx, inst: SsaInst): void {
 
   if (op == OP_LOAD) {
     if (inst.dstVal < 0 || ctx.valSlot[inst.dstVal] < 0) return;
-    let memTy: i32 = (inst.aux & 65535) != 0 ? (inst.aux & 65535) : inst.ty;
+    let memTy: i32 = (inst.aux & 65535) if (inst.aux & 65535) != 0 else inst.ty;
     let scale: i32 = (inst.aux >> 16) & 65535;
     if (inst.arg1 < 0 && isConstI64Val(f, inst.arg0) && (memTy == TY_U8 || memTy == TY_BOOL)) {
       let absAddr: i32 = ((f.valConstPtr[inst.arg0] as i32) + (inst.imm64 as i32)) & 0xFFFF;
@@ -1181,7 +1182,7 @@ function emitSsaInst6502(ctx: MosSsaCtx, inst: SsaInst): void {
   }
 
   if (op == OP_STORE) {
-    let memTy: i32 = (inst.aux & 65535) != 0 ? (inst.aux & 65535) : inst.ty;
+    let memTy: i32 = (inst.aux & 65535) if (inst.aux & 65535) != 0 else inst.ty;
     let scale: i32 = (inst.aux >> 16) & 65535;
     if (inst.arg1 < 0 && isConstI64Val(f, inst.arg0) && (memTy == TY_U8 || memTy == TY_I8 || memTy == TY_BOOL)) {
       let absAddr: i32 = ((f.valConstPtr[inst.arg0] as i32) + (inst.imm64 as i32)) & 0xFFFF;
@@ -1269,7 +1270,7 @@ function emitSsaInst6502(ctx: MosSsaCtx, inst: SsaInst): void {
 @unsafe
 function emitTerminator6502(ctx: MosSsaCtx, blk: SsaBlock, nextBlkId: i32): void {
   let term: i32 = blk.termOp;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let st: MosState = ctx.st;
   let r0: i32 = zpR0(st);
 
@@ -1346,7 +1347,7 @@ function emitTerminator6502(ctx: MosSsaCtx, blk: SsaBlock, nextBlkId: i32): void
 @unsafe
 export function emitSsaFn6502(st: MosState, ssaFnPtr: usize): bool {
   if (ssaFnPtr == 0) return false;
-  let f: SsaFunc = changetype<SsaFunc>(ssaFnPtr);
+  let f: SsaFunc = ssaFnPtr as SsaFunc;
   if (f.blockCount <= 0) return false;
 
   if (f.rpoCount <= 0) {
@@ -1358,13 +1359,13 @@ export function emitSsaFn6502(st: MosState, ssaFnPtr: usize): bool {
 
   if (!isEligibleSsa6502(f)) return false;
 
-  let valAllocCount: i32 = f.valCount > 0 ? f.valCount : 1;
+  let valAllocCount: i32 = f.valCount if f.valCount > 0 else 1;
   let valSlot: ptr<i32> = alloc(valAllocCount * 4) as ptr<i32>;
   let numSlots: i32 = allocateSsaSlots(f, ssaFnPtr, valSlot);
   if (numSlots < 0 || numSlots > MAX_SSA_SLOTS) return false;
 
-  let b: usize = st.buf;
-  let rt: MosRuntime = changetype<MosRuntime>(st.rt);
+  let b: Buf = st.buf;
+  let rt: MosRuntime = st.rt as MosRuntime;
   let sp: i32 = zpSp(st);
   let fp: i32 = zpFp(st);
   let localBytes: i32 = numSlots * 4;
@@ -1375,7 +1376,7 @@ export function emitSsaFn6502(st: MosState, ssaFnPtr: usize): bool {
   st.labelFixups = 0;
 
   let ctxPtr: usize = alloc(sizeof(MosSsaCtx));
-  let ctx: MosSsaCtx = changetype<MosSsaCtx>(ctxPtr);
+  let ctx: MosSsaCtx = ctxPtr as MosSsaCtx;
   ctx.st = st;
   ctx.b = b;
   ctx.rt = rt;
@@ -1405,13 +1406,13 @@ export function emitSsaFn6502(st: MosState, ssaFnPtr: usize): bool {
 
   for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
-    let nextBlkId: i32 = ri + 1 < f.rpoCount ? f.rpoPtr[ri + 1] : -1;
+    let nextBlkId: i32 = f.rpoPtr[ri + 1] if ri + 1 < f.rpoCount else -1;
     ctx.blkOffsets[bId] = mLen(b);
 
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     let curInst: i32 = blk.firstInst;
     while (curInst >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, curInst));
+      let inst: SsaInst = ssaInstPtr(f, curInst) as SsaInst;
       emitSsaInst6502(ctx, inst);
       curInst = inst.nextInst;
     }
@@ -1431,7 +1432,7 @@ export function emitSsaFn6502(st: MosState, ssaFnPtr: usize): bool {
   }
   for (let pi: i32 = 0; pi < ctx.jmpPatchCount; pi++) {
     let targetBlk: i32 = ctx.jmpTargets[pi];
-    let targetOff: i32 = (targetBlk >= 0 && targetBlk < f.blockCount) ? ctx.blkOffsets[targetBlk] : 0;
+    let targetOff: i32 = ctx.blkOffsets[targetBlk] if (targetBlk >= 0 && targetBlk < f.blockCount) else 0;
     mPatchU16(b, ctx.jmpPatches[pi], st.org + targetOff);
   }
 

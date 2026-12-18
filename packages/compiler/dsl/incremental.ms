@@ -17,14 +17,14 @@ export struct IncrStats {
 
 export function cstShiftOffsets(arenaPtr: usize, nodeId: i32, delta: i32, depth: i32): i32 {
   if (arenaPtr == 0 || nodeId < 0 || depth > 1024) return 0;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let n: CstNode = cstNodePtr(arenaPtr, nodeId) as CstNode;
   if (n.start >= 0) n.start += delta;
   if (n.end >= 0) n.end += delta;
   let count: i32 = 1;
   let ch: i32 = n.firstChild;
   while (ch >= 0) {
     count += cstShiftOffsets(arenaPtr, ch, delta, depth + 1);
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = (cstNodePtr(arenaPtr, ch) as CstNode).nextSibling;
   }
   return count;
 }
@@ -39,13 +39,13 @@ function classifyTopSubtree(
   depth: i32
 ): void {
   if (nodeId < 0 || depth > 1024) return;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let n: CstNode = cstNodePtr(arenaPtr, nodeId) as CstNode;
   // Unwrap top-level container/repeat wrappers (`program`, `repeat(top_decl)`)
-  if (n.kind == 100 || (n.firstChild >= 0 && changetype<CstNode>(cstNodePtr(arenaPtr, n.firstChild)).kind == n.kind)) {
+  if (n.kind == 100 || (n.firstChild >= 0 && (cstNodePtr(arenaPtr, n.firstChild) as CstNode).kind == n.kind)) {
     let ch: i32 = n.firstChild;
     while (ch >= 0) {
       classifyTopSubtree(arenaPtr, ch, editStart, oldEnd, delta, stats, depth + 1);
-      ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+      ch = (cstNodePtr(arenaPtr, ch) as CstNode).nextSibling;
     }
     return;
   }
@@ -72,7 +72,7 @@ export function cstIncrementalReuse(
   newEnd: i32,
   statsPtr: usize
 ): i32 {
-  let stats: IncrStats = changetype<IncrStats>(statsPtr);
+  let stats: IncrStats = statsPtr as IncrStats;
   stats.totalTop = 0;
   stats.reusedTop = 0;
   stats.reparsedTop = 0;
@@ -80,13 +80,13 @@ export function cstIncrementalReuse(
   if (arenaPtr == 0 || rootId < 0) return 0;
 
   let delta: i32 = newEnd - oldEnd;
-  let root: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, rootId));
+  let root: CstNode = cstNodePtr(arenaPtr, rootId) as CstNode;
   let ch: i32 = root.firstChild;
   if (ch < 0) return 0;
 
   while (ch >= 0) {
     classifyTopSubtree(arenaPtr, ch, editStart, oldEnd, delta, stats, 0);
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = (cstNodePtr(arenaPtr, ch) as CstNode).nextSibling;
   }
   return stats.reusedTop;
 }

@@ -31,7 +31,7 @@ import { TK_AMP, TK_EQ, TK_PIPE, TK_SHL } from "../../stage0/lexer";
 function hasBlkAnn(annList: usize, namePtr: usize, nameLen: i32): bool {
   let cur: usize = annList;
   while (cur != 0) {
-    let an: AstNode = changetype<AstNode>(cur);
+    let an: AstNode = cur as AstNode;
     if (an.kind == NK_ANNOTATION && sliceEq(an.namePtr, an.nameLen, namePtr, nameLen)) return true;
     cur = an.next;
   }
@@ -42,7 +42,7 @@ function hasBlkAnn(annList: usize, namePtr: usize, nameLen: i32): bool {
 function checkBitsAnnotation(annList: usize): i32 {
   let cur: usize = annList;
   while (cur != 0) {
-    let an: AstNode = changetype<AstNode>(cur);
+    let an: AstNode = cur as AstNode;
     if (an.kind == NK_ANNOTATION && sliceEq(an.namePtr, an.nameLen, "bits" as usize, 4)) {
       if (an.intVal <= 0 || an.intVal > 65536) {
         host_eprint("HDL error: @bits(N) width must be in 1..65536\n" as usize, 48);
@@ -70,10 +70,10 @@ function collectIdentsInExpr(
   maxSigs: i32
 ): void {
   if (nodePtr == 0) return;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_IDENT) {
     for (let j: i32 = 0; j < edgeCount; j++) {
-      let ej: CombEdge = changetype<CombEdge>(edgesPtr + ((j * (sizeof(CombEdge) as i32)) as usize));
+      let ej: CombEdge = (edgesPtr + ((j * (sizeof(CombEdge) as i32)) as usize)) as CombEdge;
       if (sliceEq(n.namePtr, n.nameLen, ej.lhsPtr, ej.lhsLen)) {
         adj[lhsIdx * maxSigs + j] = 1;
       }
@@ -82,13 +82,13 @@ function collectIdentsInExpr(
   }
   if (n.kind == NK_CALL) {
     if (n.left != 0) {
-      let callee: AstNode = changetype<AstNode>(n.left);
+      let callee: AstNode = n.left as AstNode;
       if (sliceEq(callee.namePtr, callee.nameLen, "pre" as usize, 3)) return;
     }
     let arg: usize = n.firstChild;
     while (arg != 0) {
       collectIdentsInExpr(arg, edgesPtr, edgeCount, lhsIdx, adj, maxSigs);
-      arg = changetype<AstNode>(arg).next;
+      arg = (arg as AstNode).next;
     }
     return;
   }
@@ -119,14 +119,14 @@ function hasCycleDfs(u: i32, n: i32, adj: ptr<u8>, state: ptr<u8>, maxSigs: i32)
 export function verifyHdlProgram(progPtr: usize): i32 {
   if (progPtr == 0) return 0;
   let errs: i32 = 0;
-  let prog: AstNode = changetype<AstNode>(progPtr);
+  let prog: AstNode = progPtr as AstNode;
   let cur: usize = prog.firstChild;
   while (cur != 0) {
-    let decl: AstNode = changetype<AstNode>(cur);
+    let decl: AstNode = cur as AstNode;
     if (decl.kind == NK_ENTITY || decl.kind == NK_METACLASS) {
       let ch: usize = decl.firstChild;
       while (ch != 0) {
-        let mem: AstNode = changetype<AstNode>(ch);
+        let mem: AstNode = ch as AstNode;
         if ((mem.kind == NK_PROP || mem.kind == NK_FIELD) && mem.extra != 0) {
           errs += checkBitsAnnotation(mem.extra);
         } else if (mem.kind == NK_SYM_BLOCK && hasBlkAnn(mem.extra, "comb" as usize, 4)) {
@@ -135,13 +135,13 @@ export function verifyHdlProgram(progPtr: usize): i32 {
           let edgeCount: i32 = 0;
           let ex: usize = mem.firstChild;
           while (ex != 0 && edgeCount < maxSigs) {
-            let en: AstNode = changetype<AstNode>(ex);
-            let exprPtr: usize = (en.kind == NK_EXPR_STMT && en.left != 0) ? en.left : ex;
-            let asn: AstNode = changetype<AstNode>(exprPtr);
+            let en: AstNode = ex as AstNode;
+            let exprPtr: usize = en.left if (en.kind == NK_EXPR_STMT && en.left != 0) else ex;
+            let asn: AstNode = exprPtr as AstNode;
             if (asn.kind == NK_ASSIGN && asn.op == TK_EQ && asn.left != 0) {
-              let lhs: AstNode = changetype<AstNode>(asn.left);
+              let lhs: AstNode = asn.left as AstNode;
               if (lhs.kind == NK_IDENT) {
-                let slot: CombEdge = changetype<CombEdge>(edgesPtr + ((edgeCount * (sizeof(CombEdge) as i32)) as usize));
+                let slot: CombEdge = (edgesPtr + ((edgeCount * (sizeof(CombEdge) as i32)) as usize)) as CombEdge;
                 slot.lhsPtr = lhs.namePtr;
                 slot.lhsLen = lhs.nameLen;
                 slot.rhsExpr = asn.right;
@@ -156,7 +156,7 @@ export function verifyHdlProgram(progPtr: usize): i32 {
             for (let i: i32 = 0; i < maxSigs * maxSigs; i++) adj[i] = 0;
             for (let i: i32 = 0; i < maxSigs; i++) state[i] = 0;
             for (let i: i32 = 0; i < edgeCount; i++) {
-              let ei: CombEdge = changetype<CombEdge>(edgesPtr + ((i * (sizeof(CombEdge) as i32)) as usize));
+              let ei: CombEdge = (edgesPtr + ((i * (sizeof(CombEdge) as i32)) as usize)) as CombEdge;
               collectIdentsInExpr(ei.rhsExpr, edgesPtr, edgeCount, i, adj, maxSigs);
             }
             for (let i: i32 = 0; i < edgeCount; i++) {
@@ -180,7 +180,7 @@ export function verifyHdlProgram(progPtr: usize): i32 {
 function hasPackAnn(annList: usize): bool {
   let c: usize = annList;
   while (c != 0) {
-    let a: AstNode = changetype<AstNode>(c);
+    let a: AstNode = c as AstNode;
     if (a.kind == NK_ANNOTATION && sliceEq(a.namePtr, a.nameLen, "pack" as usize, 4)) return true;
     c = a.next;
   }
@@ -191,7 +191,7 @@ function hasPackAnn(annList: usize): bool {
 function getBitsWidth(annList: usize): i32 {
   let c: usize = annList;
   while (c != 0) {
-    let a: AstNode = changetype<AstNode>(c);
+    let a: AstNode = c as AstNode;
     if (a.kind == NK_ANNOTATION && sliceEq(a.namePtr, a.nameLen, "bits" as usize, 4) && a.intVal > 0) {
       return a.intVal;
     }
@@ -214,15 +214,15 @@ function makeSuffixName(basePtr: usize, baseLen: i32, sufPtr: usize, sufLen: i32
 @unsafe
 function makeTy(namePtr: usize, nameLen: i32): usize {
   let t: usize = newNode(NK_TYPE_NAMED, 1, 1);
-  changetype<AstNode>(t).namePtr = namePtr;
-  changetype<AstNode>(t).nameLen = nameLen;
+  (t as AstNode).namePtr = namePtr;
+  (t as AstNode).nameLen = nameLen;
   return t;
 }
 
 @unsafe
 function makeBin(op: i32, l: usize, r: usize): usize {
   let b: usize = newNode(NK_BINARY, 1, 1);
-  let bn: AstNode = changetype<AstNode>(b);
+  let bn: AstNode = b as AstNode;
   bn.op = op; bn.left = l; bn.right = r;
   return b;
 }
@@ -230,19 +230,19 @@ function makeBin(op: i32, l: usize, r: usize): usize {
 @unsafe
 function makeIntNode(v: i32): usize {
   let n: usize = newNode(NK_INT, 1, 1);
-  changetype<AstNode>(n).intVal = v;
+  (n as AstNode).intVal = v;
   return n;
 }
 
 @unsafe
 function makeRetFn(namePtr: usize, nameLen: i32, tyPtr: usize, exprPtr: usize): usize {
   let fnPtr: usize = newNode(NK_FN, 1, 1);
-  let fnN: AstNode = changetype<AstNode>(fnPtr);
+  let fnN: AstNode = fnPtr as AstNode;
   fnN.namePtr = namePtr; fnN.nameLen = nameLen; fnN.typeNode = tyPtr;
   let blkPtr: usize = newNode(NK_BLOCK, 1, 1);
   let retPtr: usize = newNode(NK_RETURN, 1, 1);
-  changetype<AstNode>(retPtr).left = exprPtr;
-  changetype<AstNode>(blkPtr).firstChild = retPtr;
+  (retPtr as AstNode).left = exprPtr;
+  (blkPtr as AstNode).firstChild = retPtr;
   fnN.right = blkPtr;
   return fnPtr;
 }
@@ -250,35 +250,35 @@ function makeRetFn(namePtr: usize, nameLen: i32, tyPtr: usize, exprPtr: usize): 
 @unsafe
 export function genBitcodecProgram(progPtr: usize): void {
   if (progPtr == 0) return;
-  let prog: AstNode = changetype<AstNode>(progPtr);
+  let prog: AstNode = progPtr as AstNode;
   let tail: usize = prog.firstChild;
   if (tail == 0) return;
-  while (changetype<AstNode>(tail).next != 0) tail = changetype<AstNode>(tail).next;
+  while ((tail as AstNode).next != 0) tail = (tail as AstNode).next;
 
   let lenBox: ptr<i32> = alloc(4) as ptr<i32>;
   let cur: usize = prog.firstChild;
   while (cur != 0) {
-    let decl: AstNode = changetype<AstNode>(cur);
+    let decl: AstNode = cur as AstNode;
     let nextDecl: usize = decl.next;
     if ((decl.kind == NK_STRUCT || decl.kind == NK_ENTITY) && hasPackAnn(decl.extra)) {
       let totalBits: i32 = 0;
       let ch: usize = decl.firstChild;
       while (ch != 0) {
-        let mem: AstNode = changetype<AstNode>(ch);
+        let mem: AstNode = ch as AstNode;
         if (mem.kind == NK_FIELD || mem.kind == NK_PROP) {
           let bw: i32 = getBitsWidth(mem.extra);
-          totalBits += bw > 0 ? bw : 32;
+          totalBits += bw if bw > 0 else 32;
         }
         ch = mem.next;
       }
       if (totalBits > 0) {
         let bName: usize = makeSuffixName(decl.namePtr, decl.nameLen, "_bitSize" as usize, 8, lenBox);
         let bFn: usize = makeRetFn(bName, lenBox[0], makeTy("i32" as usize, 3), makeIntNode(totalBits));
-        changetype<AstNode>(tail).next = bFn; tail = bFn;
+        (tail as AstNode).next = bFn; tail = bFn;
 
         let byName: usize = makeSuffixName(decl.namePtr, decl.nameLen, "_byteSize" as usize, 9, lenBox);
         let byFn: usize = makeRetFn(byName, lenBox[0], makeTy("i32" as usize, 3), makeIntNode((totalBits + 7) >> 3));
-        changetype<AstNode>(tail).next = byFn; tail = byFn;
+        (tail as AstNode).next = byFn; tail = byFn;
 
         if (totalBits <= 32) {
           let pName: usize = makeSuffixName(decl.namePtr, decl.nameLen, "_packU32" as usize, 8, lenBox);
@@ -286,28 +286,28 @@ export function genBitcodecProgram(progPtr: usize): void {
           let accExpr: usize = 0;
           ch = decl.firstChild;
           while (ch != 0) {
-            let mem: AstNode = changetype<AstNode>(ch);
+            let mem: AstNode = ch as AstNode;
             if (mem.kind == NK_FIELD || mem.kind == NK_PROP) {
               let bw: i32 = getBitsWidth(mem.extra);
               if (bw <= 0) bw = 32;
               shift -= bw;
               let selfId: usize = newNode(NK_IDENT, 1, 1);
-              changetype<AstNode>(selfId).namePtr = "self" as usize; changetype<AstNode>(selfId).nameLen = 4;
+              (selfId as AstNode).namePtr = "self" as usize; (selfId as AstNode).nameLen = 4;
               let memExpr: usize = newNode(NK_MEMBER, 1, 1);
-              changetype<AstNode>(memExpr).left = selfId;
-              changetype<AstNode>(memExpr).namePtr = mem.namePtr; changetype<AstNode>(memExpr).nameLen = mem.nameLen;
-              let masked: usize = makeBin(TK_AMP, memExpr, makeIntNode(bw == 32 ? -1 : ((1 << bw) - 1)));
-              let term: usize = shift > 0 ? makeBin(TK_SHL, masked, makeIntNode(shift)) : masked;
-              accExpr = accExpr == 0 ? term : makeBin(TK_PIPE, accExpr, term);
+              (memExpr as AstNode).left = selfId;
+              (memExpr as AstNode).namePtr = mem.namePtr; (memExpr as AstNode).nameLen = mem.nameLen;
+              let masked: usize = makeBin(TK_AMP, memExpr, makeIntNode(-1 if bw == 32 else ((1 << bw) - 1)));
+              let term: usize = makeBin(TK_SHL, masked, makeIntNode(shift)) if shift > 0 else masked;
+              accExpr = term if accExpr == 0 else makeBin(TK_PIPE, accExpr, term);
             }
             ch = mem.next;
           }
           let packFn: usize = makeRetFn(pName, lenBox[0], makeTy("u32" as usize, 3), accExpr);
           let pm: usize = newNode(NK_PARAM, 1, 1);
-          changetype<AstNode>(pm).namePtr = "self" as usize; changetype<AstNode>(pm).nameLen = 4;
-          changetype<AstNode>(pm).typeNode = makeTy(decl.namePtr, decl.nameLen);
-          changetype<AstNode>(packFn).firstChild = pm;
-          changetype<AstNode>(tail).next = packFn; tail = packFn;
+          (pm as AstNode).namePtr = "self" as usize; (pm as AstNode).nameLen = 4;
+          (pm as AstNode).typeNode = makeTy(decl.namePtr, decl.nameLen);
+          (packFn as AstNode).firstChild = pm;
+          (tail as AstNode).next = packFn; tail = packFn;
         }
       }
     }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // End-to-End Pure-.ms Stochastic SSA CLI (`ms ssa <file.ms> [EntityName]`).
-// Parses via loadEntryProgramGlr, extracts rule/rules + @rate(N), and runs std/sci/ssa.ms.
+// Parses via loadEntryProgramGlr, extracts rule/rules + @rate(N), and runs std/numeric/ode/ssa.ms.
 import {
   alloc,
   arenaInit,
@@ -27,7 +27,7 @@ import { elaborateProgram } from "../stage0/elaborate";
 import { TK_EQ, TK_PLUS } from "../stage0/lexer";
 import { Buf, bufByte, bufBytes, bufNew, bufStr } from "../src/buf";
 import { loadEntryProgramGlr } from "../src/loader";
-import { ssaAddReaction, ssaAddSpecies, ssaGetPop, ssaNew, ssaRun } from "../std/sci/ssa";
+import { ssaAddReaction, ssaAddSpecies, ssaGetPop, ssaNew, ssaRun } from "../std/numeric/ode/ssa";
 
 @unsafe
 function findSpeciesIdx(names: ptr<usize>, lens: ptr<i32>, count: i32, p: usize, l: i32): i32 {
@@ -47,7 +47,7 @@ function collectTermIds(
   outCnt: ptr<i32>
 ): void {
   if (nodePtr == 0) return;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_BINARY && n.op == TK_PLUS) {
     collectTermIds(n.left, names, lens, count, outIds, outCnt);
     collectTermIds(n.right, names, lens, count, outIds, outCnt);
@@ -66,7 +66,7 @@ function collectTermIds(
 function getRateAnn(annList: usize): f64 {
   let c: usize = annList;
   while (c != 0) {
-    let a: AstNode = changetype<AstNode>(c);
+    let a: AstNode = c as AstNode;
     if (a.kind == NK_ANNOTATION && (sliceEq(a.namePtr, a.nameLen, "rate" as usize, 4) || sliceEq(a.namePtr, a.nameLen, "reaction" as usize, 8))) {
       if (a.intVal > 0) return a.intVal as f64;
     }
@@ -79,7 +79,7 @@ function getRateAnn(annList: usize): f64 {
 function bufInt(b: usize, v: i32): void {
   let tmp: ptr<u8> = alloc(16) as ptr<u8>;
   let len: i32 = 0;
-  let x: i32 = v < 0 ? -v : v;
+  let x: i32 = -v if v < 0 else v;
   if (v < 0) bufByte(b, 45);
   if (x == 0) { tmp[0] = 48; len = 1; }
   else {
@@ -92,7 +92,7 @@ function bufInt(b: usize, v: i32): void {
 }
 
 @unsafe
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) {
@@ -102,16 +102,16 @@ export fn main(): i32 {
   let inBuf: usize = alloc(512);
   let inLen: i32 = host_arg_get(0, inBuf, 512);
   let entBuf: usize = alloc(128);
-  let entLen: i32 = argc >= 2 ? host_arg_get(1, entBuf, 128) : 0;
+  let entLen: i32 = host_arg_get(1, entBuf, 128) if argc >= 2 else 0;
 
   let progPtr: usize = loadEntryProgramGlr(inBuf, inLen);
   if (progPtr == 0) return 1;
   elaborateProgram(progPtr);
 
   let targetEnt: usize = 0;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_ENTITY && (entLen == 0 || sliceEq(d.namePtr, d.nameLen, entBuf, entLen))) {
       targetEnt = cur;
       if (entLen > 0) break;
@@ -128,13 +128,13 @@ export fn main(): i32 {
   let lens: ptr<i32> = alloc(64 * 4) as ptr<i32>;
   let spCount: i32 = 0;
 
-  let ch: usize = changetype<AstNode>(targetEnt).firstChild;
+  let ch: usize = (targetEnt as AstNode).firstChild;
   while (ch != 0) {
-    let mem: AstNode = changetype<AstNode>(ch);
+    let mem: AstNode = ch as AstNode;
     if (mem.kind == NK_PROP && spCount < 64) {
       let pop: i32 = 0;
       if (mem.right != 0) {
-        let rv: AstNode = changetype<AstNode>(mem.right);
+        let rv: AstNode = mem.right as AstNode;
         if (rv.kind == NK_INT) pop = rv.intVal;
         else if (rv.kind == NK_FLOAT) pop = rv.floatVal as i32;
       }
@@ -150,16 +150,16 @@ export fn main(): i32 {
   let pIds: ptr<i32> = alloc(8) as ptr<i32>;
   let cntBox: ptr<i32> = alloc(4) as ptr<i32>;
 
-  ch = changetype<AstNode>(targetEnt).firstChild;
+  ch = (targetEnt as AstNode).firstChild;
   while (ch != 0) {
-    let mem: AstNode = changetype<AstNode>(ch);
+    let mem: AstNode = ch as AstNode;
     if (mem.kind == NK_SYM_BLOCK && (sliceEq(mem.namePtr, mem.nameLen, "rule" as usize, 4) || sliceEq(mem.namePtr, mem.nameLen, "rules" as usize, 5))) {
       let rate: f64 = getRateAnn(mem.extra);
       let ex: usize = mem.firstChild;
       while (ex != 0) {
-        let en: AstNode = changetype<AstNode>(ex);
-        let exprPtr: usize = (en.kind == NK_EXPR_STMT && en.left != 0) ? en.left : ex;
-        let asn: AstNode = changetype<AstNode>(exprPtr);
+        let en: AstNode = ex as AstNode;
+        let exprPtr: usize = en.left if (en.kind == NK_EXPR_STMT && en.left != 0) else ex;
+        let asn: AstNode = exprPtr as AstNode;
         if (asn.kind == NK_ASSIGN && asn.op == TK_EQ) {
           rIds[0] = -1; rIds[1] = -1; cntBox[0] = 0;
           collectTermIds(asn.left, names, lens, spCount, rIds, cntBox);
@@ -184,7 +184,7 @@ export fn main(): i32 {
     bufInt(out, ssaGetPop(ssa, k));
   }
   bufStr(out, "}\n");
-  let ob: Buf = changetype<Buf>(out);
+  let ob: Buf = out as Buf;
   host_print(ob.data, ob.len);
   return 0;
 }

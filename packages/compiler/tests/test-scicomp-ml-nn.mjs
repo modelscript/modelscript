@@ -7,7 +7,7 @@ import path from "node:path";
 const pkgDir = path.resolve(import.meta.dirname, "..");
 const outWasm = path.join(pkgDir, "dist/tmp_scicomp_ml_nn.wasm");
 
-execFileSync("./dist/ms", ["tests/scicomp-ml-nn.ms", "-o", outWasm], {
+execFileSync("node", ["host/run-wasm.mjs", "dist/msx.wasm", "tests/scicomp-ml-nn.ms", "-o", outWasm], {
   cwd: pkgDir,
   stdio: "inherit",
 });
@@ -19,6 +19,8 @@ const inst = await WebAssembly.instantiate(mod, {
     host_eprint() {},
     host_read_file() { return -1; },
     host_write_file() { return 0; },
+    host_list_dir() { return -1; },
+    host_exec() { return -1; },
     host_arg_count() { return 0; },
     host_arg_get() { return 0; },
     host_exit() {},

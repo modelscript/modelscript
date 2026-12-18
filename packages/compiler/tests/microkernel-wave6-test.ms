@@ -14,13 +14,13 @@ import {
   KERR_PERM,
   memCopy,
   memZero,
-} from "../std/sys/core/types";
+} from "../std/platform/sys/core/types";
 import {
   SFS_BLK_READ,
   SFS_BLK_SIZE,
   SFS_BLK_WRITE,
   SfsBlkReq,
-} from "../std/fs/simplefs";
+} from "../std/platform/fs/simplefs";
 import {
   WAL_MAGIC,
   WAL_STATE_ACTIVE,
@@ -36,8 +36,8 @@ import {
   walLogBlock,
   walRecover,
   walRequiredBytes,
-} from "../std/fs/simplefs_wal";
-import { getBe16 } from "../std/net/netstack";
+} from "../std/platform/fs/simplefs_wal";
+import { getBe16 } from "../std/platform/net/netstack";
 import {
   ICMP_ECHO_REPLY,
   ICMP_ECHO_REQUEST,
@@ -59,7 +59,7 @@ import {
   ipv6PseudoChecksum,
   udp6BuildPacket,
   udp6ParsePacket,
-} from "../std/net/icmp_ipv6";
+} from "../std/platform/net/icmp_ipv6";
 import {
   TLS_STATE_ESTABLISHED,
   Tls13Session,
@@ -78,26 +78,26 @@ import {
   tls13ProcessClientHello,
   tls13ProcessServerHello,
   tls13RequiredBytes,
-} from "../std/net/tls13";
+} from "../std/platform/net/tls13";
 
 function w6Log(msg: ptr<u8>, len: i32): void {
   host_print(msg as usize, len);
   let nl: usize = stdAlloc(4);
-  store<u8>(nl, 10 as u8);
+  store<u8>(nl, 10u8);
   host_print(nl, 1);
 }
 
 function failStep(code: i32): i32 {
   let buf: usize = stdAlloc(16);
-  store<u8>(buf + 0, 70 as u8);
-  store<u8>(buf + 1, 65 as u8);
-  store<u8>(buf + 2, 73 as u8);
-  store<u8>(buf + 3, 76 as u8);
-  store<u8>(buf + 4, 32 as u8);
+  store<u8>(buf + 0, 70u8);
+  store<u8>(buf + 1, 65u8);
+  store<u8>(buf + 2, 73u8);
+  store<u8>(buf + 3, 76u8);
+  store<u8>(buf + 4, 32u8);
   store<u8>(buf + 5, (48 + ((code / 100) % 10)) as u8);
   store<u8>(buf + 6, (48 + ((code / 10) % 10)) as u8);
   store<u8>(buf + 7, (48 + (code % 10)) as u8);
-  store<u8>(buf + 8, 10 as u8);
+  store<u8>(buf + 8, 10u8);
   host_print(buf, 9);
   return code;
 }
@@ -116,18 +116,18 @@ function setHexByte(buf: usize, idx: i32, val: i32): void {
 // --- 1) 64-bit Integer Literals (intVal64) ---
 function testIntVal64(): i32 {
   let mask32: i64 = 0xFFFFFFFF as i64;
-  let shiftedMask: i64 = ((1 as i64) << (32 as i64)) - (1 as i64);
+  let shiftedMask: i64 = ((1i64) << (32i64)) - (1i64);
   if (mask32 != shiftedMask) return failStep(101);
-  if ((0xFFFFFFFF as i64) != (((1 as i64) << (32 as i64)) - (1 as i64))) return failStep(102);
+  if ((0xFFFFFFFF as i64) != (((1i64) << (32i64)) - (1i64))) return failStep(102);
 
   let bigHex: i64 = 0x123456789ABCDEF as i64;
-  if ((bigHex >> (32 as i64)) != (0x1234567 as i64)) return failStep(103);
-  if (((0x123456789ABCDEF as i64) >> (32 as i64)) != (0x1234567 as i64)) return failStep(104);
+  if ((bigHex >> (32i64)) != (0x1234567 as i64)) return failStep(103);
+  if (((0x123456789ABCDEF as i64) >> (32i64)) != (0x1234567 as i64)) return failStep(104);
   if ((bigHex & mask32) != (0x89ABCDEF as i64)) return failStep(105);
 
-  if ((-1 as i64) == (0xFFFFFFFF as i64)) return failStep(106);
-  if (!((-1 as i64) != (0xFFFFFFFF as i64))) return failStep(107);
-  if ((-1 as i64) >= (0 as i64) || (0xFFFFFFFF as i64) <= (0 as i64)) return failStep(108);
+  if ((-1i64) == (0xFFFFFFFF as i64)) return failStep(106);
+  if (!((-1i64) != (0xFFFFFFFF as i64))) return failStep(107);
+  if ((-1i64) >= (0i64) || (0xFFFFFFFF as i64) <= (0i64)) return failStep(108);
 
   w6Log("WAVE6-INT64 OK" as ptr<u8>, 14);
   return 0;
@@ -141,9 +141,9 @@ struct W6RamDisk {
 
 function w6RamBlkOp(reqPtr: usize): i32 {
   if (reqPtr == 0) return KERR_INVAL;
-  let req: SfsBlkReq = changetype<SfsBlkReq>(reqPtr);
+  let req: SfsBlkReq = (reqPtr as SfsBlkReq);
   if (req.devCtx == 0 || req.bufPtr == 0 || req.count <= 0) return KERR_INVAL;
-  let disk: W6RamDisk = changetype<W6RamDisk>(req.devCtx);
+  let disk: W6RamDisk = (req.devCtx as W6RamDisk);
   if (req.lba + (req.count as u32) > disk.totalBlocks) return KERR_INVAL;
   let diskOff: usize = disk.basePtr + ((req.lba as usize) * (SFS_BLK_SIZE as usize));
   let bytes: i32 = req.count * SFS_BLK_SIZE;
@@ -163,26 +163,26 @@ function diskLbaPtr(diskMem: usize, lba: u32): usize {
 }
 
 function testSimpleFsWal(): i32 {
-  let totalBlocks: u32 = 48 as u32;
+  let totalBlocks: u32 = 48u32;
   let diskPtr: usize = stdAlloc(sizeof(W6RamDisk));
   let diskMem: usize = stdAlloc((totalBlocks as i32) * SFS_BLK_SIZE);
   memZero(diskMem, (totalBlocks as i32) * SFS_BLK_SIZE);
-  let disk: W6RamDisk = changetype<W6RamDisk>(diskPtr);
+  let disk: W6RamDisk = (diskPtr as W6RamDisk);
   disk.basePtr = diskMem;
   disk.totalBlocks = totalBlocks;
 
   let blkFn: usize = fnAddr(w6RamBlkOp);
-  let journalLba: u32 = 4 as u32;
-  let targetLba1: u32 = 30 as u32;
-  let targetLba2: u32 = 31 as u32;
-  let targetLba3: u32 = 32 as u32;
+  let journalLba: u32 = 4u32;
+  let targetLba1: u32 = 30u32;
+  let targetLba2: u32 = 31u32;
+  let targetLba3: u32 = 32u32;
 
   let walBytes: i32 = walRequiredBytes() as i32;
   let walMem1: usize = stdAlloc(walBytes);
   if (walInitAt(walMem1, blkFn, diskPtr, journalLba) != KERR_OK) return failStep(201);
   if (walFormat(walMem1) != KERR_OK) return failStep(202);
 
-  let hdrOnDisk: WalHeader = changetype<WalHeader>(diskLbaPtr(diskMem, journalLba));
+  let hdrOnDisk: WalHeader = ((diskLbaPtr(diskMem, journalLba)) as WalHeader);
   if (hdrOnDisk.magic != WAL_MAGIC || hdrOnDisk.version != WAL_VERSION || hdrOnDisk.state != WAL_STATE_EMPTY) {
     return failStep(203);
   }
@@ -203,7 +203,7 @@ function testSimpleFsWal(): i32 {
   if (hdrOnDisk.state != WAL_STATE_COMMITTED) return failStep(209);
 
   // Target LBAs must still be zero before checkpoint
-  if (load<u8>(diskLbaPtr(diskMem, targetLba1)) != (0 as u8)) return failStep(210);
+  if (load<u8>(diskLbaPtr(diskMem, targetLba1)) != (0u8)) return failStep(210);
   if (walCheckpoint(walMem1) != KERR_OK) return failStep(211);
   if (hdrOnDisk.state != WAL_STATE_EMPTY) return failStep(212);
   if (!bytesEq(diskLbaPtr(diskMem, targetLba1), blk1, SFS_BLK_SIZE)) return failStep(213);
@@ -262,7 +262,7 @@ function testSimpleFsWal(): i32 {
   if (walCommitTx(walMem3) != KERR_OK) return failStep(234);
 
   let hdrDiskPtr: usize = diskLbaPtr(diskMem, journalLba);
-  store<u8>(hdrDiskPtr + (20 as usize), (load<u8>(hdrDiskPtr + (20 as usize)) ^ (0xFF as u8)) as u8);
+  store<u8>(hdrDiskPtr + (20usize), (load<u8>(hdrDiskPtr + (20usize)) ^ (0xFF as u8)) as u8);
 
   let walMem4: usize = stdAlloc(walBytes);
   if (walInitAt(walMem4, blkFn, diskPtr, journalLba) != KERR_OK) return failStep(235);
@@ -283,7 +283,7 @@ function testIcmpIpv6(): i32 {
   let pingPay: ptr<u8> = "PING-V4-OK" as ptr<u8>;
   let pingLen: i32 = 10;
 
-  let reqLen: i32 = icmpBuildEchoRequest(icmpReq, 128, 0x1234 as u16, 7 as u16, pingPay as usize, pingLen);
+  let reqLen: i32 = icmpBuildEchoRequest(icmpReq, 128, 0x1234 as u16, 7u16, pingPay as usize, pingLen);
   if (reqLen != ICMP_HDR_LEN + pingLen) return failStep(301);
 
   let outTypePtr: usize = stdAlloc(4);
@@ -321,8 +321,8 @@ function testIcmpIpv6(): i32 {
   let dstIp6: usize = stdAlloc(16);
   let outSrcIp6: usize = stdAlloc(16);
   let outDstIp6: usize = stdAlloc(16);
-  ipv6AddrSetBe32(srcIp6, 0xFE800000 as u32, 0 as u32, 0 as u32, 1 as u32);
-  ipv6AddrSetBe32(dstIp6, 0xFE800000 as u32, 0 as u32, 0 as u32, 2 as u32);
+  ipv6AddrSetBe32(srcIp6, 0xFE800000 as u32, 0u32, 0u32, 1u32);
+  ipv6AddrSetBe32(dstIp6, 0xFE800000 as u32, 0u32, 0u32, 2u32);
   if (!ipv6AddrEq(srcIp6, srcIp6) || ipv6AddrEq(srcIp6, dstIp6)) return failStep(308);
 
   let ip6Pkt: usize = stdAlloc(128);
@@ -357,13 +357,13 @@ function testIcmpIpv6(): i32 {
     srcIp6,
     dstIp6,
     0xABCD as u16,
-    42 as u16,
+    42u16,
     pingPay as usize,
     pingLen
   );
   if (echo6Len != ICMP_HDR_LEN + pingLen) return failStep(313);
   if ((load<u8>(icmp6Buf) as i32) != ICMPV6_ECHO_REQUEST) return failStep(314);
-  if (ipv6PseudoChecksum(srcIp6, dstIp6, IPV6_NEXT_ICMPV6, icmp6Buf, echo6Len) != (0 as u16)) {
+  if (ipv6PseudoChecksum(srcIp6, dstIp6, IPV6_NEXT_ICMPV6, icmp6Buf, echo6Len) != (0u16)) {
     return failStep(315);
   }
 
@@ -383,13 +383,13 @@ function testIcmpIpv6(): i32 {
   if ((load<u8>(nsBuf + 24) as i32) != 1 || (load<u8>(nsBuf + 25) as i32) != 1 || !bytesEq(nsBuf + 26, macBuf, 6)) {
     return failStep(319);
   }
-  if (ipv6PseudoChecksum(srcIp6, dstIp6, IPV6_NEXT_ICMPV6, nsBuf, nsLen) != (0 as u16)) {
+  if (ipv6PseudoChecksum(srcIp6, dstIp6, IPV6_NEXT_ICMPV6, nsBuf, nsLen) != (0u16)) {
     return failStep(320);
   }
 
-  let nsNoMacLen: i32 = icmpv6BuildNeighborSol(nsBuf, 64, srcIp6, dstIp6, dstIp6, 0 as usize);
+  let nsNoMacLen: i32 = icmpv6BuildNeighborSol(nsBuf, 64, srcIp6, dstIp6, dstIp6, 0usize);
   if (nsNoMacLen != 24) return failStep(321);
-  if (ipv6PseudoChecksum(srcIp6, dstIp6, IPV6_NEXT_ICMPV6, nsBuf, nsNoMacLen) != (0 as u16)) {
+  if (ipv6PseudoChecksum(srcIp6, dstIp6, IPV6_NEXT_ICMPV6, nsBuf, nsNoMacLen) != (0u16)) {
     return failStep(322);
   }
 
@@ -402,8 +402,8 @@ function testIcmpIpv6(): i32 {
     256,
     srcIp6,
     dstIp6,
-    5353 as u16,
-    8443 as u16,
+    5353u16,
+    8443u16,
     udpMsg as usize,
     udpMsgLen
   );
@@ -458,8 +458,8 @@ function testIcmpIpv6(): i32 {
   // Zero checksum (illegal in UDPv6 per RFC 8200) -> KERR_INVAL
   let savedC0: u8 = load<u8>(udp6Buf + 6);
   let savedC1: u8 = load<u8>(udp6Buf + 7);
-  store<u8>(udp6Buf + 6, 0 as u8);
-  store<u8>(udp6Buf + 7, 0 as u8);
+  store<u8>(udp6Buf + 6, 0u8);
+  store<u8>(udp6Buf + 7, 0u8);
   if (
     udp6ParsePacket(
       udp6Buf,
@@ -553,8 +553,8 @@ function testTls13(): i32 {
   let expOut1: usize = stdAlloc(48);
   let expOut2: usize = stdAlloc(48);
   let expOutIv: usize = stdAlloc(16);
-  if (hkdfExpandLabel(hkdfPrk, "key" as usize, 3, 0 as usize, 0, expOut1, 42) != KERR_OK) return failStep(404);
-  if (hkdfExpandLabel(hkdfPrk, "key" as usize, 3, 0 as usize, 0, expOut2, 42) != KERR_OK) return failStep(405);
+  if (hkdfExpandLabel(hkdfPrk, "key" as usize, 3, 0usize, 0, expOut1, 42) != KERR_OK) return failStep(404);
+  if (hkdfExpandLabel(hkdfPrk, "key" as usize, 3, 0usize, 0, expOut2, 42) != KERR_OK) return failStep(405);
   if (!bytesEq(expOut1, expOut2, 42)) return failStep(406);
   if (hkdfExpandLabel(hkdfPrk, "iv" as usize, 2, abcDigest, 32, expOutIv, 12) != KERR_OK) return failStep(407);
   if (bytesEq(expOut1, expOutIv, 12)) return failStep(408);
@@ -586,19 +586,19 @@ function testTls13(): i32 {
   if (!bytesEq(ptOut, ptMsg as usize, ptLen)) return failStep(412);
 
   // Tamper ciphertext, tag, and AAD -> all must return KERR_PERM
-  store<u8>(ctBuf + 3, (load<u8>(ctBuf + 3) ^ (1 as u8)) as u8);
+  store<u8>(ctBuf + 3, (load<u8>(ctBuf + 3) ^ (1u8)) as u8);
   if (chacha20Poly1305Open(aeadKey, aeadNonce, aadBuf, 5, ctBuf, ptLen, tagBuf, ptOut) != KERR_PERM) {
     return failStep(413);
   }
-  store<u8>(ctBuf + 3, (load<u8>(ctBuf + 3) ^ (1 as u8)) as u8);
+  store<u8>(ctBuf + 3, (load<u8>(ctBuf + 3) ^ (1u8)) as u8);
 
-  store<u8>(tagBuf + 15, (load<u8>(tagBuf + 15) ^ (1 as u8)) as u8);
+  store<u8>(tagBuf + 15, (load<u8>(tagBuf + 15) ^ (1u8)) as u8);
   if (chacha20Poly1305Open(aeadKey, aeadNonce, aadBuf, 5, ctBuf, ptLen, tagBuf, ptOut) != KERR_PERM) {
     return failStep(414);
   }
-  store<u8>(tagBuf + 15, (load<u8>(tagBuf + 15) ^ (1 as u8)) as u8);
+  store<u8>(tagBuf + 15, (load<u8>(tagBuf + 15) ^ (1u8)) as u8);
 
-  store<u8>(aadBuf + 0, (load<u8>(aadBuf + 0) ^ (1 as u8)) as u8);
+  store<u8>(aadBuf + 0, (load<u8>(aadBuf + 0) ^ (1u8)) as u8);
   if (chacha20Poly1305Open(aeadKey, aeadNonce, aadBuf, 5, ctBuf, ptLen, tagBuf, ptOut) != KERR_PERM) {
     return failStep(415);
   }
@@ -642,8 +642,8 @@ function testTls13(): i32 {
   if (tls13DeriveTrafficKeys(cliPtr, sharedSec) != KERR_OK) return failStep(424);
   if (tls13DeriveTrafficKeys(srvPtr, sharedSec) != KERR_OK) return failStep(425);
 
-  let cliSess: Tls13Session = changetype<Tls13Session>(cliPtr);
-  let srvSess: Tls13Session = changetype<Tls13Session>(srvPtr);
+  let cliSess: Tls13Session = (cliPtr as Tls13Session);
+  let srvSess: Tls13Session = (srvPtr as Tls13Session);
   if (cliSess.state != TLS_STATE_ESTABLISHED || srvSess.state != TLS_STATE_ESTABLISHED) return failStep(426);
   if (!bytesEq(cliSess.writeKeyPtr, srvSess.readKeyPtr, 32)) return failStep(427);
   if (!bytesEq(srvSess.writeKeyPtr, cliSess.readKeyPtr, 32)) return failStep(428);
@@ -687,7 +687,7 @@ function testTls13(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(128);
 
   let rc: i32 = testIntVal64();

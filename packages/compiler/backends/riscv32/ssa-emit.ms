@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Target-aware RISC-V 32-bit (RV32IM) SSA Register Allocator, Instruction Selection, and Emitter.
 import { alloc } from "../../stage0/arena";
+import { Buf } from "../../src/buf";
 import {
   TY_BOOL,
   TY_F32,
@@ -126,7 +127,7 @@ struct Rv32RegAlloc {
 
 struct RvEmitCtx {
   st: RState;
-  b: usize;
+  b: Buf;
   f: SsaFunc;
   ra: Rv32RegAlloc;
   hasFrame: i32;
@@ -195,7 +196,7 @@ function rvBWord(funct3: i32, rs1: i32, rs2: i32, delta: i32): i32 {
 
 @unsafe
 function addRStrFixupLocal(head: usize, patchOffset: i32, strPtr: usize, strLen: i32): usize {
-  let f: RFixup = changetype<RFixup>(alloc(sizeof(RFixup)));
+  let f: RFixup = (alloc(sizeof(RFixup))) as RFixup;
   f.patchOffset = patchOffset;
   f.targetIdx = 0;
   f.ptr = strPtr;
@@ -211,7 +212,7 @@ function fitsImm12(v: i32): bool {
 }
 
 @unsafe
-function emitMovImm32(b: usize, rd: i32, val: i32): void {
+function emitMovImm32(b: Buf, rd: i32, val: i32): void {
   if (rd == RV_ZERO) return;
   if (fitsImm12(val)) {
     rU32(b, rvI(val, RV_ZERO, 0, rd, 0x13)); // addi rd, zero, val
@@ -224,13 +225,13 @@ function emitMovImm32(b: usize, rd: i32, val: i32): void {
 }
 
 @unsafe
-function emitMovRR(b: usize, dst: i32, src: i32): void {
+function emitMovRR(b: Buf, dst: i32, src: i32): void {
   if (dst == src || dst == RV_ZERO) return;
   rU32(b, rvI(0, src, 0, dst, 0x13)); // addi dst, src, 0
 }
 
 @unsafe
-function emitLoadSpOff(b: usize, rd: i32, spOff: i32): void {
+function emitLoadSpOff(b: Buf, rd: i32, spOff: i32): void {
   if (fitsImm12(spOff)) {
     rU32(b, rvI(spOff, RV_SP, 2, rd, 0x03)); // lw rd, spOff(sp)
     return;
@@ -241,12 +242,12 @@ function emitLoadSpOff(b: usize, rd: i32, spOff: i32): void {
 }
 
 @unsafe
-function emitStoreSpOff(b: usize, spOff: i32, rs: i32): void {
+function emitStoreSpOff(b: Buf, spOff: i32, rs: i32): void {
   if (fitsImm12(spOff)) {
     rU32(b, rvS(spOff, rs, RV_SP, 2)); // sw rs, spOff(sp)
     return;
   }
-  let tmp: i32 = rs == RV_T6 ? RV_T5 : RV_T6;
+  let tmp: i32 = RV_T5 if rs == RV_T6 else RV_T6;
   emitMovImm32(b, tmp, spOff);
   rU32(b, rvR(0, tmp, RV_SP, 0, tmp)); // add tmp, sp, tmp
   rU32(b, rvS(0, rs, tmp, 2)); // sw rs, 0(tmp)
@@ -265,7 +266,7 @@ function isSsaEligibleRv32(f: SsaFunc): bool {
   if (isUnsupportedRv32Type(f.retType)) return false;
 
   for (let bi: i32 = 0; bi < f.blockCount; bi++) {
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bi));
+    let blk: SsaBlock = ssaBlockPtr(f, bi) as SsaBlock;
     for (let pi: i32 = 0; pi < blk.paramCount; pi++) {
       let pv: i32 = f.blockParamsPtr[blk.paramStart + pi];
       if (pv >= 0 && pv < f.valCount) {
@@ -276,7 +277,7 @@ function isSsaEligibleRv32(f: SsaFunc): bool {
 
     let iid: i32 = blk.firstInst;
     while (iid >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, iid));
+      let inst: SsaInst = ssaInstPtr(f, iid) as SsaInst;
       let nextIid: i32 = inst.nextInst;
       let op: i32 = inst.op;
       if (op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
@@ -323,7 +324,7 @@ function isSsaEligibleRv32(f: SsaFunc): bool {
 
         if (op == OP_LOAD || op == OP_STORE) {
           let auxTy: i32 = inst.aux & 65535;
-          let memTy: i32 = auxTy != 0 ? auxTy : inst.ty;
+          let memTy: i32 = auxTy if auxTy != 0 else inst.ty;
           if (isUnsupportedRv32Type(memTy)) return false;
         }
         if (op == OP_SEXT) {
@@ -569,16 +570,16 @@ function allocGprRv32(
 
 @unsafe
 function rv32RegAlloc(fnPtr: usize): usize {
-  let f: SsaFunc = changetype<SsaFunc>(fnPtr);
+  let f: SsaFunc = fnPtr as SsaFunc;
   let raPtr: usize = alloc(sizeof(Rv32RegAlloc));
-  let ra: Rv32RegAlloc = changetype<Rv32RegAlloc>(raPtr);
+  let ra: Rv32RegAlloc = raPtr as Rv32RegAlloc;
   ra.usedCalleeSavedMask = 0;
   ra.spillSlotCount = 0;
   ra.hasCalls = 0;
   ra.maxOutStackArgs = 0;
 
   let valCount: i32 = f.valCount;
-  let valAllocCount: i32 = valCount > 0 ? valCount : 1;
+  let valAllocCount: i32 = valCount if valCount > 0 else 1;
   ra.valLocPtr = alloc(valAllocCount * 4) as ptr<i32>;
   ra.valUseCountPtr = alloc(valAllocCount * 4) as ptr<i32>;
   for (let v: i32 = 0; v < valAllocCount; v++) {
@@ -615,7 +616,7 @@ function rv32RegAlloc(fnPtr: usize): usize {
     crossesCall[v] = 0;
   }
 
-  let callCap: i32 = f.instCount > 0 ? f.instCount : 1;
+  let callCap: i32 = f.instCount if f.instCount > 0 else 1;
   let callPos: ptr<i32> = alloc(callCap * 4) as ptr<i32>;
   let callCount: i32 = 0;
   let curPos: i32 = 0;
@@ -623,7 +624,7 @@ function rv32RegAlloc(fnPtr: usize): usize {
   // Step 1: Linearize RPO blocks and collect live intervals + hints + use counts
   for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     let bStart: i32 = curPos;
     blkStartPos[bId] = bStart;
 
@@ -637,7 +638,7 @@ function rv32RegAlloc(fnPtr: usize): usize {
 
     let iid: i32 = blk.firstInst;
     while (iid >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, iid));
+      let inst: SsaInst = ssaInstPtr(f, iid) as SsaInst;
       let nextIid: i32 = inst.nextInst;
       if (inst.op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
         let pos: i32 = curPos;
@@ -705,14 +706,14 @@ function rv32RegAlloc(fnPtr: usize): usize {
     curPos += 2;
   }
 
-  ra.hasCalls = callCount > 0 ? 1 : 0;
+  ra.hasCalls = 1 if callCount > 0 else 0;
 
   // Step 2: Extend live intervals across loop bodies for backedges u -> h
   let work: ptr<i32> = alloc(nBlocks * 4) as ptr<i32>;
   let inLoop: ptr<i32> = alloc(nBlocks * 4) as ptr<i32>;
   for (let hi: i32 = 0; hi < f.rpoCount; hi++) {
     let h: i32 = f.rpoPtr[hi];
-    let hBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, h));
+    let hBlk: SsaBlock = ssaBlockPtr(f, h) as SsaBlock;
     let hasBackedge: bool = false;
     for (let i: i32 = 0; i < nBlocks; i++) inLoop[i] = 0;
     let wp: i32 = 0;
@@ -735,7 +736,7 @@ function rv32RegAlloc(fnPtr: usize): usize {
       wp -= 1;
       let cur: i32 = work[wp];
       if (cur == h) continue;
-      let cBlk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, cur));
+      let cBlk: SsaBlock = ssaBlockPtr(f, cur) as SsaBlock;
       for (let pi: i32 = 0; pi < cBlk.predCount; pi++) {
         let p: i32 = f.predsPtr[cBlk.predStart + pi];
         if (inLoop[p] == 0 && f.rpoPosPtr[p] >= 0) {
@@ -849,7 +850,7 @@ function spillOff(ctx: RvEmitCtx, loc: i32): i32 {
 @unsafe
 function emitLocMove(ctx: RvEmitCtx, dstLoc: i32, srcLoc: i32): void {
   if (dstLoc < 0 || srcLoc < 0 || dstLoc == srcLoc) return;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   if (isGprLoc(dstLoc) && isGprLoc(srcLoc)) {
     emitMovRR(b, dstLoc, srcLoc);
   } else if (isGprLoc(dstLoc) && isSpillLoc(srcLoc)) {
@@ -958,8 +959,8 @@ function emitParallelCopies(ctx: RvEmitCtx, count: i32): void {
 function edgeHasNonTrivialCopy(ctx: RvEmitCtx, targetBlkId: i32, argStart: i32, argCount: i32): bool {
   if (argCount <= 0 || targetBlkId < 0) return false;
   let f: SsaFunc = ctx.f;
-  let tblk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, targetBlkId));
-  let n: i32 = argCount < tblk.paramCount ? argCount : tblk.paramCount;
+  let tblk: SsaBlock = ssaBlockPtr(f, targetBlkId) as SsaBlock;
+  let n: i32 = argCount if argCount < tblk.paramCount else tblk.paramCount;
   for (let i: i32 = 0; i < n; i++) {
     let dstVal: i32 = f.blockParamsPtr[tblk.paramStart + i];
     let srcVal: i32 = f.jmpArgsPtr[argStart + i];
@@ -974,8 +975,8 @@ function edgeHasNonTrivialCopy(ctx: RvEmitCtx, targetBlkId: i32, argStart: i32, 
 function emitEdgeCopies(ctx: RvEmitCtx, targetBlkId: i32, argStart: i32, argCount: i32): void {
   if (argCount <= 0 || targetBlkId < 0) return;
   let f: SsaFunc = ctx.f;
-  let tblk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, targetBlkId));
-  let n: i32 = argCount < tblk.paramCount ? argCount : tblk.paramCount;
+  let tblk: SsaBlock = ssaBlockPtr(f, targetBlkId) as SsaBlock;
+  let n: i32 = argCount if argCount < tblk.paramCount else tblk.paramCount;
   if (n <= 0) return;
   ensurePcCap(ctx, n);
   for (let i: i32 = 0; i < n; i++) {
@@ -1025,7 +1026,7 @@ function emitJmpBlk(ctx: RvEmitCtx, targetBlk: i32): void {
 @unsafe
 function emitPrologue(ctx: RvEmitCtx): void {
   if (ctx.hasFrame == 0) return;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   if (fitsImm12(-ctx.frameSize)) {
     rU32(b, rvI(-ctx.frameSize, RV_SP, 0, RV_SP, 0x13)); // addi sp, sp, -frameSize
   } else {
@@ -1042,7 +1043,7 @@ function emitPrologue(ctx: RvEmitCtx): void {
 
 @unsafe
 function emitEpilogue(ctx: RvEmitCtx): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   if (ctx.hasFrame == 0) {
     rU32(b, rvI(0, RV_RA, 0, RV_ZERO, 0x67)); // jalr zero, ra, 0
     return;
@@ -1066,9 +1067,9 @@ function emitEpilogue(ctx: RvEmitCtx): void {
 
 @unsafe
 function resolveMemAddr(ctx: RvEmitCtx, baseVal: i32, idxVal: i32, scale: i32, disp64: i64, out: RvMemAddr): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let disp: i32 = disp64 as i32;
-  let effScale: i32 = scale > 0 ? scale : 1;
+  let effScale: i32 = scale if scale > 0 else 1;
 
   if (idxVal < 0) {
     let baseReg: i32 = loadValToGpr(ctx, baseVal, RV_T5);
@@ -1131,8 +1132,8 @@ function isNonNegConst(f: SsaFunc, v: i32): bool {
 
 @unsafe
 function isCmpUnsigned(f: SsaFunc, inst: SsaInst): bool {
-  let t0: i32 = (inst.arg0 >= 0 && inst.arg0 < f.valCount) ? f.valTypePtr[inst.arg0] : TY_I32;
-  let t1: i32 = (inst.arg1 >= 0 && inst.arg1 < f.valCount) ? f.valTypePtr[inst.arg1] : TY_I32;
+  let t0: i32 = f.valTypePtr[inst.arg0] if (inst.arg0 >= 0 && inst.arg0 < f.valCount) else TY_I32;
+  let t1: i32 = f.valTypePtr[inst.arg1] if (inst.arg1 >= 0 && inst.arg1 < f.valCount) else TY_I32;
   if (isUnsignedValueTy(t0) && (isUnsignedValueTy(t1) || isNonNegConst(f, inst.arg1))) return true;
   if (isUnsignedValueTy(t1) && (isUnsignedValueTy(t0) || isNonNegConst(f, inst.arg0))) return true;
   return false;
@@ -1143,12 +1144,12 @@ function isCmpUnsigned(f: SsaFunc, inst: SsaInst): bool {
 @unsafe
 function emitBinaryAlu(ctx: RvEmitCtx, inst: SsaInst): void {
   let f: SsaFunc = ctx.f;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let op: i32 = inst.op;
   let dstLoc: i32 = valLoc(ctx, inst.dstVal);
   if (dstLoc < 0) return;
 
-  let rd: i32 = isGprLoc(dstLoc) ? dstLoc : RV_T5;
+  let rd: i32 = dstLoc if isGprLoc(dstLoc) else RV_T5;
   let isComm: bool = op == OP_ADD || op == OP_AND || op == OP_OR || op == OP_XOR;
   let funct3: i32 = 0;
   if (op == OP_AND) funct3 = 7;
@@ -1158,7 +1159,7 @@ function emitBinaryAlu(ctx: RvEmitCtx, inst: SsaInst): void {
   // Immediate folding (imm12)
   if (isConstI32Val(f, inst.arg1)) {
     let imm: i32 = f.valConstPtr[inst.arg1] as i32;
-    let effImm: i32 = op == OP_SUB ? -imm : imm;
+    let effImm: i32 = -imm if op == OP_SUB else imm;
     if ((op != OP_SUB || imm != -2147483648) && fitsImm12(effImm)) {
       let rs1: i32 = loadValToGpr(ctx, inst.arg0, RV_T5);
       if ((op == OP_ADD || op == OP_SUB) && effImm == 0) {
@@ -1186,18 +1187,18 @@ function emitBinaryAlu(ctx: RvEmitCtx, inst: SsaInst): void {
 
   let rs1: i32 = loadValToGpr(ctx, inst.arg0, RV_T5);
   let rs2: i32 = loadValToGpr(ctx, inst.arg1, RV_T6);
-  let funct7: i32 = op == OP_SUB ? 0x20 : 0x00;
+  let funct7: i32 = 0x20 if op == OP_SUB else 0x00;
   rU32(b, rvR(funct7, rs2, rs1, funct3, rd));
   if (isSpillLoc(dstLoc)) emitStoreSpOff(b, spillOff(ctx, dstLoc), RV_T5);
 }
 
 @unsafe
 function emitMulDivRemInst(ctx: RvEmitCtx, inst: SsaInst): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let dstLoc: i32 = valLoc(ctx, inst.dstVal);
   if (dstLoc < 0) return;
 
-  let rd: i32 = isGprLoc(dstLoc) ? dstLoc : RV_T5;
+  let rd: i32 = dstLoc if isGprLoc(dstLoc) else RV_T5;
   let rs1: i32 = loadValToGpr(ctx, inst.arg0, RV_T5);
   let rs2: i32 = loadValToGpr(ctx, inst.arg1, RV_T6);
   let funct3: i32 = 0; // OP_MUL
@@ -1210,11 +1211,11 @@ function emitMulDivRemInst(ctx: RvEmitCtx, inst: SsaInst): void {
 @unsafe
 function emitShiftInst(ctx: RvEmitCtx, inst: SsaInst): void {
   let f: SsaFunc = ctx.f;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let dstLoc: i32 = valLoc(ctx, inst.dstVal);
   if (dstLoc < 0) return;
 
-  let rd: i32 = isGprLoc(dstLoc) ? dstLoc : RV_T5;
+  let rd: i32 = dstLoc if isGprLoc(dstLoc) else RV_T5;
   let isAshr: bool = inst.op == OP_ASHR;
   let rs1: i32 = loadValToGpr(ctx, inst.arg0, RV_T5);
 
@@ -1232,21 +1233,21 @@ function emitShiftInst(ctx: RvEmitCtx, inst: SsaInst): void {
   }
 
   let rs2: i32 = loadValToGpr(ctx, inst.arg1, RV_T6);
-  rU32(b, rvR(isAshr ? 0x20 : 0x00, rs2, rs1, isAshr ? 5 : 1, rd)); // sra / sll
+  rU32(b, rvR(0x20 if isAshr else 0x00, rs2, rs1, 5 if isAshr else 1, rd)); // sra / sll
   if (isSpillLoc(dstLoc)) emitStoreSpOff(b, spillOff(ctx, dstLoc), RV_T5);
 }
 
 @unsafe
 function emitCmpMaterialize(ctx: RvEmitCtx, inst: SsaInst): void {
   let f: SsaFunc = ctx.f;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let dstLoc: i32 = valLoc(ctx, inst.dstVal);
   if (dstLoc < 0) return;
 
-  let rd: i32 = isGprLoc(dstLoc) ? dstLoc : RV_T5;
+  let rd: i32 = dstLoc if isGprLoc(dstLoc) else RV_T5;
   let cc: i32 = inst.aux;
   let uns: bool = isCmpUnsigned(f, inst);
-  let sltF3: i32 = uns ? 3 : 2; // sltu/sltiu vs slt/slti
+  let sltF3: i32 = 3 if uns else 2; // sltu/sltiu vs slt/slti
 
   if (cc == CC_EQ || cc == CC_NE) {
     let rs1: i32 = loadValToGpr(ctx, inst.arg0, RV_T5);
@@ -1274,8 +1275,8 @@ function emitCmpMaterialize(ctx: RvEmitCtx, inst: SsaInst): void {
   // CC_LT, CC_GE, CC_GT, CC_LE
   let swap: bool = cc == CC_GT || cc == CC_LE;
   let invert: bool = cc == CC_GE || cc == CC_LE;
-  let lhsVal: i32 = swap ? inst.arg1 : inst.arg0;
-  let rhsVal: i32 = swap ? inst.arg0 : inst.arg1;
+  let lhsVal: i32 = inst.arg1 if swap else inst.arg0;
+  let rhsVal: i32 = inst.arg0 if swap else inst.arg1;
 
   let rs1: i32 = loadValToGpr(ctx, lhsVal, RV_T5);
   if (isConstI32Val(f, rhsVal)) {
@@ -1296,7 +1297,7 @@ function emitCmpMaterialize(ctx: RvEmitCtx, inst: SsaInst): void {
 
 @unsafe
 function emitSelectInst(ctx: RvEmitCtx, inst: SsaInst): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let dstLoc: i32 = valLoc(ctx, inst.dstVal);
   if (dstLoc < 0) return;
 
@@ -1308,7 +1309,7 @@ function emitSelectInst(ctx: RvEmitCtx, inst: SsaInst): void {
   }
 
   let condReg: i32 = loadValToGpr(ctx, inst.arg0, RV_T5);
-  let regDst: i32 = isGprLoc(dstLoc) ? dstLoc : RV_T5;
+  let regDst: i32 = dstLoc if isGprLoc(dstLoc) else RV_T5;
 
   let jElse: i32 = rLen(b);
   rU32(b, rvBWord(0, condReg, RV_ZERO, 0)); // beq condReg, zero, else
@@ -1323,15 +1324,15 @@ function emitSelectInst(ctx: RvEmitCtx, inst: SsaInst): void {
 
 @unsafe
 function emitLoadInst(ctx: RvEmitCtx, inst: SsaInst, addr: RvMemAddr): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let dstLoc: i32 = valLoc(ctx, inst.dstVal);
   if (dstLoc < 0) return;
 
   let auxTy: i32 = inst.aux & 65535;
-  let memTy: i32 = auxTy != 0 ? auxTy : inst.ty;
+  let memTy: i32 = auxTy if auxTy != 0 else inst.ty;
   resolveMemAddr(ctx, inst.arg0, inst.arg1, (inst.aux >> 16) & 65535, inst.imm64, addr);
 
-  let rd: i32 = isGprLoc(dstLoc) ? dstLoc : RV_T5;
+  let rd: i32 = dstLoc if isGprLoc(dstLoc) else RV_T5;
   let funct3: i32 = 2; // lw
   if (memTy == TY_U8) funct3 = 4; // lbu
   else if (memTy == TY_I8) funct3 = 0; // lb
@@ -1344,9 +1345,9 @@ function emitLoadInst(ctx: RvEmitCtx, inst: SsaInst, addr: RvMemAddr): void {
 
 @unsafe
 function emitStoreInst(ctx: RvEmitCtx, inst: SsaInst, addr: RvMemAddr): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let auxTy: i32 = inst.aux & 65535;
-  let memTy: i32 = auxTy != 0 ? auxTy : inst.ty;
+  let memTy: i32 = auxTy if auxTy != 0 else inst.ty;
   let valL: i32 = valLoc(ctx, inst.arg2);
   if (valL < 0) return;
 
@@ -1369,7 +1370,7 @@ function emitStoreInst(ctx: RvEmitCtx, inst: SsaInst, addr: RvMemAddr): void {
 @unsafe
 function emitCallInst(ctx: RvEmitCtx, inst: SsaInst): void {
   let f: SsaFunc = ctx.f;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let st: RState = ctx.st;
   let argStart: i32 = inst.arg0;
   let argc: i32 = inst.arg1;
@@ -1385,7 +1386,7 @@ function emitCallInst(ctx: RvEmitCtx, inst: SsaInst): void {
   }
 
   // 2. Move register args (0..7) into a0..a7 via parallel-copy resolver
-  let regArgs: i32 = argc < 8 ? argc : 8;
+  let regArgs: i32 = argc if argc < 8 else 8;
   if (regArgs > 0) {
     ensurePcCap(ctx, regArgs);
     let pcN: i32 = 0;
@@ -1447,7 +1448,7 @@ function emitEntryParams(ctx: RvEmitCtx, firstInstId: i32): i32 {
   let paramCount: i32 = 0;
 
   while (cur >= 0) {
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, cur));
+    let inst: SsaInst = ssaInstPtr(f, cur) as SsaInst;
     if (inst.op != OP_PARAM) break;
     paramCount += 1;
     cur = inst.nextInst;
@@ -1460,7 +1461,7 @@ function emitEntryParams(ctx: RvEmitCtx, firstInstId: i32): i32 {
   // Step 1: Store spilled params from a0..a7 before parallel copies clobber a0..a7
   let pCur: i32 = firstInstId;
   while (pCur != cur) {
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, pCur));
+    let inst: SsaInst = ssaInstPtr(f, pCur) as SsaInst;
     if ((inst.flags & IF_DEAD) == 0) {
       let pi: i32 = inst.aux;
       let dLoc: i32 = valLoc(ctx, inst.dstVal);
@@ -1484,7 +1485,7 @@ function emitEntryParams(ctx: RvEmitCtx, firstInstId: i32): i32 {
   // Step 3: Load stack params (pi >= 8) from caller frame [sp + frameSize + (pi - 8) * 4]
   pCur = firstInstId;
   while (pCur != cur) {
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, pCur));
+    let inst: SsaInst = ssaInstPtr(f, pCur) as SsaInst;
     if ((inst.flags & IF_DEAD) == 0) {
       let pi: i32 = inst.aux;
       let dLoc: i32 = valLoc(ctx, inst.dstVal);
@@ -1508,7 +1509,7 @@ function emitEntryParams(ctx: RvEmitCtx, firstInstId: i32): i32 {
 function emitSsaInst(ctx: RvEmitCtx, inst: SsaInst, addr: RvMemAddr): void {
   if ((inst.flags & IF_DEAD) != 0) return;
   let op: i32 = inst.op;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
 
   if (op == OP_NOP || op == OP_BLK_PARAM || op == OP_PARAM) return;
 
@@ -1528,7 +1529,7 @@ function emitSsaInst(ctx: RvEmitCtx, inst: SsaInst, addr: RvMemAddr): void {
   if (op == OP_STR_ADDR) {
     let dstLoc: i32 = valLoc(ctx, inst.dstVal);
     if (dstLoc < 0) return;
-    let regDst: i32 = isGprLoc(dstLoc) ? dstLoc : RV_T5;
+    let regDst: i32 = dstLoc if isGprLoc(dstLoc) else RV_T5;
     let fixOff: i32 = rLen(b);
     rU32(b, rvU(0, regDst, 0x17)); // auipc regDst, 0
     rU32(b, rvI(0, regDst, 0, regDst, 0x13)); // addi regDst, regDst, 0
@@ -1560,7 +1561,7 @@ function emitSsaInst(ctx: RvEmitCtx, inst: SsaInst, addr: RvMemAddr): void {
   if (op == OP_NEG || op == OP_NOT || op == OP_LNOT) {
     let dstLoc: i32 = valLoc(ctx, inst.dstVal);
     if (dstLoc < 0) return;
-    let rd: i32 = isGprLoc(dstLoc) ? dstLoc : RV_T5;
+    let rd: i32 = dstLoc if isGprLoc(dstLoc) else RV_T5;
     let rs1: i32 = loadValToGpr(ctx, inst.arg0, RV_T5);
     if (op == OP_NEG) rU32(b, rvR(0x20, rs1, RV_ZERO, 0, rd)); // sub rd, zero, rs1
     else if (op == OP_NOT) rU32(b, rvI(-1, rs1, 4, rd, 0x13)); // xori rd, rs1, -1
@@ -1572,7 +1573,7 @@ function emitSsaInst(ctx: RvEmitCtx, inst: SsaInst, addr: RvMemAddr): void {
   if (op == OP_SEXT) {
     let dstLoc: i32 = valLoc(ctx, inst.dstVal);
     if (dstLoc < 0) return;
-    let rd: i32 = isGprLoc(dstLoc) ? dstLoc : RV_T5;
+    let rd: i32 = dstLoc if isGprLoc(dstLoc) else RV_T5;
     let rs1: i32 = loadValToGpr(ctx, inst.arg0, RV_T5);
     let srcTy: i32 = inst.aux;
     if (srcTy == TY_I8) {
@@ -1611,7 +1612,7 @@ function emitSsaInst(ctx: RvEmitCtx, inst: SsaInst, addr: RvMemAddr): void {
   if (op == OP_LOAD_GLOBAL) {
     let dstLoc: i32 = valLoc(ctx, inst.dstVal);
     if (dstLoc < 0) return;
-    let rd: i32 = isGprLoc(dstLoc) ? dstLoc : RV_T5;
+    let rd: i32 = dstLoc if isGprLoc(dstLoc) else RV_T5;
     let pOff: i32 = rLen(b);
     rU32(b, rvU(0, RV_T6, 0x17)); // auipc t6, 0
     rU32(b, rvI(0, RV_T6, 0, RV_T6, 0x13)); // addi t6, t6, 0
@@ -1647,7 +1648,7 @@ function findFusedCmpInstId(ctx: RvEmitCtx, blk: SsaBlock): i32 {
   // Only fuse if the defining OP_CMP is the last non-dead instruction in this block
   let iid: i32 = blk.lastInst;
   while (iid >= 0) {
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(ctx.f, iid));
+    let inst: SsaInst = ssaInstPtr(ctx.f, iid) as SsaInst;
     if (inst.op != OP_NOP && (inst.flags & IF_DEAD) == 0) {
       if (inst.op == OP_CMP && inst.dstVal == blk.condVal) return iid;
       return -1;
@@ -1666,20 +1667,20 @@ function resolveCondBranchPair(
   outRegs: ptr<i32>
 ): i32 {
   let f: SsaFunc = ctx.f;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
 
   if (fusedCmpInstId < 0) {
     outRegs[0] = loadValToGpr(ctx, blk.condVal, RV_T5);
     outRegs[1] = RV_ZERO;
-    return branchOnTrue ? 1 : 0; // bne / beq
+    return 1 if branchOnTrue else 0; // bne / beq
   }
 
-  let cmp: SsaInst = changetype<SsaInst>(ssaInstPtr(f, fusedCmpInstId));
+  let cmp: SsaInst = ssaInstPtr(f, fusedCmpInstId) as SsaInst;
   let cc: i32 = cmp.aux;
   let uns: bool = isCmpUnsigned(f, cmp);
   let swap: bool = cc == CC_GT || cc == CC_LE;
-  let lhsVal: i32 = swap ? cmp.arg1 : cmp.arg0;
-  let rhsVal: i32 = swap ? cmp.arg0 : cmp.arg1;
+  let lhsVal: i32 = cmp.arg1 if swap else cmp.arg0;
+  let rhsVal: i32 = cmp.arg0 if swap else cmp.arg1;
 
   let rs1: i32 = RV_ZERO;
   if (isConstI32Val(f, lhsVal)) {
@@ -1706,15 +1707,15 @@ function resolveCondBranchPair(
   outRegs[0] = rs1;
   outRegs[1] = rs2;
 
-  if (cc == CC_EQ) return branchOnTrue ? 0 : 1; // beq / bne
-  if (cc == CC_NE) return branchOnTrue ? 1 : 0; // bne / beq
+  if (cc == CC_EQ) return 0 if branchOnTrue else 1; // beq / bne
+  if (cc == CC_NE) return 1 if branchOnTrue else 0; // bne / beq
   if (cc == CC_LT || cc == CC_GT) {
-    if (branchOnTrue) return uns ? 6 : 4; // bltu / blt
-    return uns ? 7 : 5; // bgeu / bge
+    if (branchOnTrue) return 6 if uns else 4; // bltu / blt
+    return 7 if uns else 5; // bgeu / bge
   }
   // CC_GE or CC_LE (after swap for CC_LE)
-  if (branchOnTrue) return uns ? 7 : 5; // bgeu / bge
-  return uns ? 6 : 4; // bltu / blt
+  if (branchOnTrue) return 7 if uns else 5; // bgeu / bge
+  return 6 if uns else 4; // bltu / blt
 }
 
 @unsafe
@@ -1726,7 +1727,7 @@ function emitBrToBlock(
   targetBlk: i32,
   regsScratch: ptr<i32>
 ): void {
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
   let f3: i32 = resolveCondBranchPair(ctx, blk, fusedCmpInstId, branchOnTrue, regsScratch);
   let rs1: i32 = regsScratch[0];
   let rs2: i32 = regsScratch[1];
@@ -1753,7 +1754,7 @@ function emitTerminator(
   regsScratch: ptr<i32>
 ): void {
   let term: i32 = blk.termOp;
-  let b: usize = ctx.b;
+  let b: Buf = ctx.b;
 
   if (term == TERM_JMP) {
     emitEdgeCopies(ctx, blk.succ0, blk.jmpArg0Start, blk.jmpArg0Count);
@@ -1838,12 +1839,12 @@ function emitTerminator(
 @unsafe
 export function emitSsaFnRiscv32(st: RState, ssaFnPtr: usize): bool {
   if (ssaFnPtr == 0) return false;
-  let f: SsaFunc = changetype<SsaFunc>(ssaFnPtr);
+  let f: SsaFunc = ssaFnPtr as SsaFunc;
   if (!isSsaEligibleRv32(f)) return false;
 
   let raPtr: usize = rv32RegAlloc(ssaFnPtr);
-  let ra: Rv32RegAlloc = changetype<Rv32RegAlloc>(raPtr);
-  let b: usize = st.buf;
+  let ra: Rv32RegAlloc = raPtr as Rv32RegAlloc;
+  let b: Buf = st.buf;
 
   let calleeMask: i32 = ra.usedCalleeSavedMask;
   let isMinimalLeaf: bool =
@@ -1862,30 +1863,30 @@ export function emitSsaFnRiscv32(st: RState, ssaFnPtr: usize): bool {
     }
   }
 
-  let saveRa: i32 = ra.hasCalls != 0 ? 1 : 0;
+  let saveRa: i32 = 1 if ra.hasCalls != 0 else 0;
   let outArgBytes: i32 = ra.maxOutStackArgs * 4;
   let spillBytes: i32 = ra.spillSlotCount * 4;
   let saveBytes: i32 = (savedCount + saveRa) * 4;
   let rawFrame: i32 = outArgBytes + spillBytes + saveBytes;
-  let frameSize: i32 = isMinimalLeaf ? 0 : ((rawFrame + 15) & ~15);
+  let frameSize: i32 = 0 if isMinimalLeaf else ((rawFrame + 15) & ~15);
   if (!isMinimalLeaf && frameSize < 16) frameSize = 16;
 
   let ctxPtr: usize = alloc(sizeof(RvEmitCtx));
-  let ctx: RvEmitCtx = changetype<RvEmitCtx>(ctxPtr);
+  let ctx: RvEmitCtx = ctxPtr as RvEmitCtx;
   ctx.st = st;
   ctx.b = b;
   ctx.f = f;
   ctx.ra = ra;
-  ctx.hasFrame = isMinimalLeaf ? 0 : 1;
+  ctx.hasFrame = 0 if isMinimalLeaf else 1;
   ctx.saveRa = saveRa;
   ctx.savedCount = savedCount;
   ctx.savedRegs = savedRegs;
   ctx.frameSize = frameSize;
   ctx.spillBase = outArgBytes;
   ctx.saveBase = outArgBytes + spillBytes;
-  ctx.isShortBranchFn = (f.instCount <= 128 && f.jmpArgCount <= 64) ? 1 : 0;
+  ctx.isShortBranchFn = 1 if (f.instCount <= 128 && f.jmpArgCount <= 64) else 0;
 
-  let nBlks: i32 = f.blockCount > 0 ? f.blockCount : 1;
+  let nBlks: i32 = f.blockCount if f.blockCount > 0 else 1;
   ctx.blkOffsets = alloc(nBlks * 4) as ptr<i32>;
   for (let i: i32 = 0; i < nBlks; i++) ctx.blkOffsets[i] = 0;
   ctx.jmpPatchCap = 128;
@@ -1898,35 +1899,35 @@ export function emitSsaFnRiscv32(st: RState, ssaFnPtr: usize): bool {
   ctx.pcSrc = alloc(ctx.pcCap * 4) as ptr<i32>;
 
   let addrScratch: usize = alloc(sizeof(RvMemAddr));
-  let addr: RvMemAddr = changetype<RvMemAddr>(addrScratch);
+  let addr: RvMemAddr = addrScratch as RvMemAddr;
   let regsScratch: ptr<i32> = alloc(2 * 4) as ptr<i32>;
 
   emitPrologue(ctx);
 
-  let orderCount: i32 = f.rpoCount > 0 ? f.rpoCount : f.blockCount;
+  let orderCount: i32 = f.rpoCount if f.rpoCount > 0 else f.blockCount;
   if (orderCount <= 0) {
     emitEpilogue(ctx);
     return true;
   }
 
   for (let ri: i32 = 0; ri < orderCount; ri++) {
-    let bId: i32 = f.rpoCount > 0 ? f.rpoPtr[ri] : ri;
-    let nextBlkId: i32 = (ri + 1 < orderCount) ? (f.rpoCount > 0 ? f.rpoPtr[ri + 1] : (ri + 1)) : -1;
+    let bId: i32 = f.rpoPtr[ri] if f.rpoCount > 0 else ri;
+    let nextBlkId: i32 = (f.rpoPtr[ri + 1] if f.rpoCount > 0 else (ri + 1)) if (ri + 1 < orderCount) else -1;
     ctx.blkOffsets[bId] = rLen(b);
 
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     let fusedCmpInstId: i32 = findFusedCmpInstId(ctx, blk);
 
     let curInst: i32 = blk.firstInst;
     if (ri == 0 && curInst >= 0) {
-      let first: SsaInst = changetype<SsaInst>(ssaInstPtr(f, curInst));
+      let first: SsaInst = ssaInstPtr(f, curInst) as SsaInst;
       if (first.op == OP_PARAM) {
         curInst = emitEntryParams(ctx, curInst);
       }
     }
 
     while (curInst >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, curInst));
+      let inst: SsaInst = ssaInstPtr(f, curInst) as SsaInst;
       if (curInst != fusedCmpInstId) {
         emitSsaInst(ctx, inst, addr);
       }
@@ -1940,7 +1941,7 @@ export function emitSsaFnRiscv32(st: RState, ssaFnPtr: usize): bool {
   for (let pi: i32 = 0; pi < ctx.jmpPatchCount; pi++) {
     let pOff: i32 = ctx.jmpPatches[pi];
     let targetBlk: i32 = ctx.jmpTargets[pi];
-    let targetOff: i32 = (targetBlk >= 0 && targetBlk < f.blockCount) ? ctx.blkOffsets[targetBlk] : 0;
+    let targetOff: i32 = ctx.blkOffsets[targetBlk] if (targetBlk >= 0 && targetBlk < f.blockCount) else 0;
     if (ctx.jmpKinds[pi] == PATCH_B) rPatchB(b, pOff, targetOff);
     else rPatchJ(b, pOff, targetOff);
   }

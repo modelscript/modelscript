@@ -5,7 +5,7 @@
 import { stdAlloc } from "../alloc/arena";
 import { fabs, sqrtF64 } from "../math/elementary";
 
-fn csrMatVec(n: i32, rowPtr: ptr<i32>, colIdx: ptr<i32>, vals: ptr<f64>, x: ptr<f64>, y: ptr<f64>): void {
+function csrMatVec(n: i32, rowPtr: ptr<i32>, colIdx: ptr<i32>, vals: ptr<f64>, x: ptr<f64>, y: ptr<f64>): void {
   for (let r: i32 = 0; r < n; r += 1) {
     let sum: f64 = 0.0;
     let start: i32 = rowPtr[r];
@@ -18,7 +18,7 @@ fn csrMatVec(n: i32, rowPtr: ptr<i32>, colIdx: ptr<i32>, vals: ptr<f64>, x: ptr<
 }
 
 // Solves A * x = b for CSR matrix A using GMRES(restart). Returns iteration count (>=0) or -1 on failure.
-export fn gmresSolveCsr(
+export function gmresSolveCsr(
   n: i32,
   rowPtr: ptr<i32>,
   colIdx: ptr<i32>,
@@ -30,7 +30,7 @@ export fn gmresSolveCsr(
   tol: f64
 ): i32 {
   if (n <= 0) return 0;
-  let m: i32 = restart > 0 ? restart : 20;
+  let m: i32 = restart if restart > 0 else 20;
   if (m > n) m = n;
 
   let vMat: ptr<f64> = stdAlloc((m + 1) * n * 8) as ptr<f64>;
@@ -123,7 +123,7 @@ export fn gmresSolveCsr(
       for (let j: i32 = i + 1; j < kFinal; j += 1) {
         sum -= hMat[i * m + j] * y[j];
       }
-      y[i] = hMat[i * m + i] != 0.0 ? (sum / hMat[i * m + i]) : 0.0;
+      y[i] = (sum / hMat[i * m + i]) if hMat[i * m + i] != 0.0 else 0.0;
     }
 
     for (let j: i32 = 0; j < kFinal; j += 1) {

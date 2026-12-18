@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SysML v2 Activity Control-Flow Graph (SoA) & Dataflow Analyzer:
 //   - Flat SoA ActivityCfg (action, decide, merge, fork, join, accept, send, assign, done)
-//   - Composes std/formal/dataflow.ms (dfNewCfg, dfComputeRpo, dfSolve DF_MEET_INTERSECT)
+//   - Composes std/verify/dataflow.ms (dfNewCfg, dfComputeRpo, dfSolve DF_MEET_INTERSECT)
 //   - Detects: unreachable nodes, unmatched fork / deadlock cycles, uninitialized out params,
 //     and concurrent write-write races across parallel fork branches.
 
@@ -20,7 +20,7 @@ import {
   dfSetBoundary,
   dfSetGenKill,
   dfSolve,
-} from "../../../std/formal/dataflow";
+} from "../../../std/verify/dataflow";
 import { CST_ANON_LIST, CstArena, CstNode, cstChildByField, cstNodePtr } from "../../../dsl/linear-cst";
 import {
   CST_R_ACCEPT_STMT,
@@ -194,7 +194,7 @@ function trimEnd(srcPtr: usize, s: i32, e: i32): i32 {
 
 @unsafe
 function internSpan(tp: usize, arenaPtr: usize, start: i32, end: i32): i32 {
-  let a: CstArena = changetype<CstArena>(arenaPtr);
+  let a: CstArena = (arenaPtr as CstArena);
   let s: i32 = trimStart(a.srcPtr, start, end);
   let e: i32 = trimEnd(a.srcPtr, s, end);
   if (e <= s) return -1;
@@ -214,13 +214,13 @@ function spanStartsWithWord(srcPtr: usize, start: i32, end: i32, lit: ptr<u8>, l
 @unsafe
 function findCstKindRec(arenaPtr: usize, nodeId: i32, targetKind: i32, depth: i32): i32 {
   if (nodeId < 0 || depth > 12) return -1;
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let cn: CstNode = ((cstNodePtr(arenaPtr, nodeId)) as CstNode);
   if (cn.kind == targetKind) return nodeId;
   let ch: i32 = cn.firstChild;
   while (ch >= 0) {
     let sub: i32 = findCstKindRec(arenaPtr, ch, targetKind, depth + 1);
     if (sub >= 0) return sub;
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
   }
   return -1;
 }
@@ -230,9 +230,9 @@ function findFieldRec(arenaPtr: usize, nodeId: i32, fieldId: i32, depth: i32): i
   if (nodeId < 0 || depth > 10) return -1;
   let d: i32 = cstChildByField(arenaPtr, nodeId, fieldId);
   if (d >= 0) return d;
-  let ch: i32 = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId)).firstChild;
+  let ch: i32 = ((cstNodePtr(arenaPtr, nodeId)) as CstNode).firstChild;
   while (ch >= 0) {
-    let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, ch));
+    let cn: CstNode = ((cstNodePtr(arenaPtr, ch)) as CstNode);
     if (cn.kind != CST_R_BLOCK_BODY) {
       let sub: i32 = findFieldRec(arenaPtr, ch, fieldId, depth + 1);
       if (sub >= 0) return sub;
@@ -248,7 +248,7 @@ function cfgNew(tp: usize, actSymId: i32): ActivityCfg {
   let eCap: i32 = 256;
   let vCap: i32 = 64;
   let p: usize = stdAlloc(sizeof(ActivityCfg));
-  let cfg: ActivityCfg = changetype<ActivityCfg>(p);
+  let cfg: ActivityCfg = (p as ActivityCfg);
   cfg.tp = tp;
   cfg.actSymId = actSymId;
   cfg.nodeCount = 0;
@@ -324,8 +324,8 @@ function cfgGetOrAddVar(cfg: ActivityCfg, nameId: i32, isOut: bool, hasInit: boo
   let vi: i32 = cfg.varCount;
   cfg.varCount += 1;
   cfg.varNameIds[vi] = nameId;
-  cfg.varIsOut[vi] = isOut ? 1 : 0;
-  cfg.varHasInit[vi] = hasInit ? 1 : 0;
+  cfg.varIsOut[vi] = 1 if isOut else 0;
+  cfg.varHasInit[vi] = 1 if hasInit else 0;
   return vi;
 }
 
@@ -372,7 +372,7 @@ function cfgEmitNodeName(out: ptr<Buf>, cfg: ActivityCfg, nodeId: i32): void {
   }
   emitQuote(out);
   let k: CfgNodeKind = cfg.nodeKind[nodeId] as CfgNodeKind;
-  match (k) {
+  switch (k) {
     Entry => { emitStrLit(out, "entry" as ptr<u8>); },
     Decide => { emitStrLit(out, "decide#" as ptr<u8>); stdBufI32(out as usize, nodeId); },
     Merge => { emitStrLit(out, "merge#" as ptr<u8>); stdBufI32(out as usize, nodeId); },
@@ -392,7 +392,7 @@ function extractAssignWrites(cfg: ActivityCfg, arenaPtr: usize, nodeId: i32, cfg
   if (nodeId < 0) return;
   let lhsNode: i32 = findFieldRec(arenaPtr, nodeId, 11, 0); // CST_F_LHS
   if (lhsNode >= 0) {
-    let ln: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, lhsNode));
+    let ln: CstNode = ((cstNodePtr(arenaPtr, lhsNode)) as CstNode);
     let vNameId: i32 = internSpan(cfg.tp, arenaPtr, ln.start, ln.end);
     cfgMarkWrite(cfg, cfgNodeId, vNameId);
   }
@@ -400,8 +400,8 @@ function extractAssignWrites(cfg: ActivityCfg, arenaPtr: usize, nodeId: i32, cfg
 
 @unsafe
 function isOutUsageFlags(arenaPtr: usize, nodeId: i32): bool {
-  let a: CstArena = changetype<CstArena>(arenaPtr);
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let a: CstArena = (arenaPtr as CstArena);
+  let n: CstNode = ((cstNodePtr(arenaPtr, nodeId)) as CstNode);
   return spanStartsWithWord(a.srcPtr, n.start, n.end, "out" as ptr<u8>, 3) ||
     spanStartsWithWord(a.srcPtr, n.start, n.end, "inout" as ptr<u8>, 5);
 }
@@ -409,17 +409,17 @@ function isOutUsageFlags(arenaPtr: usize, nodeId: i32): bool {
 @unsafe
 function buildActivityCfg(tp: usize, actSymId: i32): ActivityCfg {
   let cfg: ActivityCfg = cfgNew(tp, actSymId);
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
-  let actSym: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, actSymId));
+  let tbl: SysmlTable = (tp as SysmlTable);
+  let actSym: SysmlSymEntry = ((sysmlSymPtr(tp, actSymId)) as SysmlSymEntry);
   let arenaPtr: usize = sysmlSymArena(tp, actSymId);
-  let a: CstArena = changetype<CstArena>(arenaPtr);
+  let a: CstArena = (arenaPtr as CstArena);
 
   // Node 0 is always synthetic Entry
   cfgAddNode(cfg, CfgNodeKind.Entry, actSymId, sysmlIntern(tp, "entry" as usize, 5), actSym.startByte, actSym.startByte);
 
   // Register declared child variables / `out` parameters from symbol table
   for (let j: i32 = 0; j < tbl.symCount; j += 1) {
-    let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, j));
+    let ch: SysmlSymEntry = ((sysmlSymPtr(tp, j)) as SysmlSymEntry);
     if (ch.parentId != actSymId || ch.nameId < 0) continue;
     let isActionCtrl: bool = (
       kwIs(tp, ch.elemKwId, "action" as ptr<u8>, 6) ||
@@ -453,10 +453,10 @@ function buildActivityCfg(tp: usize, actSymId: i32): ActivityCfg {
   let branchHubNode: i32 = -1; // tracks Fork or Decide for consecutive `then <target>`
 
   // Pass 1: Walk CST statements inside bodyCst
-  let bNode: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, bodyCst));
+  let bNode: CstNode = ((cstNodePtr(arenaPtr, bodyCst)) as CstNode);
   let memId: i32 = bNode.firstChild;
   while (memId >= 0) {
-    let mn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, memId));
+    let mn: CstNode = ((cstNodePtr(arenaPtr, memId)) as CstNode);
     if (mn.kind != CST_R_NAMESPACE_MEMBER && mn.kind != CST_ANON_LIST) {
       memId = mn.nextSibling;
       continue;
@@ -471,7 +471,7 @@ function buildActivityCfg(tp: usize, actSymId: i32): ActivityCfg {
         let s1: i32 = trimStart(a.srcPtr, s0 + 4, mn.end);
         if (spanStartsWithWord(a.srcPtr, s1, mn.end, "done" as ptr<u8>, 4)) {
           let dnId: i32 = cfgAddNode(cfg, CfgNodeKind.Done, -1, sysmlIntern(tp, "done" as usize, 4), mn.start, mn.end);
-          let srcN: i32 = branchHubNode >= 0 ? branchHubNode : prevSeqNode;
+          let srcN: i32 = branchHubNode if branchHubNode >= 0 else prevSeqNode;
           if (srcN >= 0) cfgAddEdge(cfg, srcN, dnId);
           prevSeqNode = dnId;
           memId = mn.nextSibling;
@@ -484,7 +484,7 @@ function buildActivityCfg(tp: usize, actSymId: i32): ActivityCfg {
     let stmtId: i32 = -1;
     let visId: i32 = findCstKindRec(arenaPtr, memId, CST_R_VIS_DECL, 2);
     if (visId >= 0) {
-      stmtId = changetype<CstNode>(cstNodePtr(arenaPtr, visId)).firstChild;
+      stmtId = ((cstNodePtr(arenaPtr, visId)) as CstNode).firstChild;
     } else {
       let ctrlId: i32 = findCstKindRec(arenaPtr, memId, CST_R_CTRL_STMT, 2);
       if (ctrlId >= 0) stmtId = ctrlId;
@@ -492,14 +492,14 @@ function buildActivityCfg(tp: usize, actSymId: i32): ActivityCfg {
     }
 
     if (stmtId >= 0) {
-      let sn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, stmtId));
+      let sn: CstNode = ((cstNodePtr(arenaPtr, stmtId)) as CstNode);
       let sk: i32 = sn.kind;
 
       if (sk == CST_R_USAGE_DECL) {
         let kwC: i32 = findFieldRec(arenaPtr, stmtId, cstField_kind_kwId(), 0);
         let nameC: i32 = findFieldRec(arenaPtr, stmtId, cstField_nameId(), 0);
-        let kwNameId: i32 = kwC >= 0 ? internSpan(tp, arenaPtr, changetype<CstNode>(cstNodePtr(arenaPtr, kwC)).start, changetype<CstNode>(cstNodePtr(arenaPtr, kwC)).end) : -1;
-        let nameId: i32 = nameC >= 0 ? internSpan(tp, arenaPtr, changetype<CstNode>(cstNodePtr(arenaPtr, nameC)).start, changetype<CstNode>(cstNodePtr(arenaPtr, nameC)).end) : -1;
+        let kwNameId: i32 = internSpan(tp, arenaPtr, ((cstNodePtr(arenaPtr, kwC)) as CstNode).start, ((cstNodePtr(arenaPtr, kwC)) as CstNode).end) if kwC >= 0 else -1;
+        let nameId: i32 = internSpan(tp, arenaPtr, ((cstNodePtr(arenaPtr, nameC)) as CstNode).start, ((cstNodePtr(arenaPtr, nameC)) as CstNode).end) if nameC >= 0 else -1;
 
         let nodeKind: i32 = -1;
         if (kwIs(tp, kwNameId, "action" as ptr<u8>, 6) || kwIs(tp, kwNameId, "step" as ptr<u8>, 4)) nodeKind = CfgNodeKind.Action as i32;
@@ -512,7 +512,7 @@ function buildActivityCfg(tp: usize, actSymId: i32): ActivityCfg {
         if (nodeKind >= 0) {
           let symId: i32 = -1;
           for (let j: i32 = 0; j < tbl.symCount; j += 1) {
-            let cs: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, j));
+            let cs: SysmlSymEntry = ((sysmlSymPtr(tp, j)) as SysmlSymEntry);
             if (cs.parentId == actSymId && cs.cstNodeId == stmtId) {
               symId = j;
               break;
@@ -527,7 +527,7 @@ function buildActivityCfg(tp: usize, actSymId: i32): ActivityCfg {
           // Also check if action usage has `out x := ...` inside its nested body
           if (symId >= 0) {
             for (let j: i32 = 0; j < tbl.symCount; j += 1) {
-              let gch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, j));
+              let gch: SysmlSymEntry = ((sysmlSymPtr(tp, j)) as SysmlSymEntry);
               if (gch.parentId == symId && gch.valCstId >= 0 && gch.nameId >= 0) {
                 cfgMarkWrite(cfg, nid, gch.nameId);
               }
@@ -535,7 +535,7 @@ function buildActivityCfg(tp: usize, actSymId: i32): ActivityCfg {
           }
 
           if (startsWithThen) {
-            let fromN: i32 = branchHubNode >= 0 ? branchHubNode : prevSeqNode;
+            let fromN: i32 = branchHubNode if branchHubNode >= 0 else prevSeqNode;
             if (fromN >= 0) cfgAddEdge(cfg, fromN, nid);
           } else if (prevSeqNode == 0 && cfg.edgeCount == 0 && nodeKind != (CfgNodeKind.Merge as i32) && nodeKind != (CfgNodeKind.Join as i32)) {
             // Connect Entry to first non-merge/join node if no explicit `first` yet
@@ -565,11 +565,11 @@ function buildActivityCfg(tp: usize, actSymId: i32): ActivityCfg {
         }
       } else if (sk == CST_R_BARE_FEATURE) {
         let nameC: i32 = findFieldRec(arenaPtr, stmtId, cstField_nameId(), 0);
-        let refNameId: i32 = nameC >= 0 ? internSpan(tp, arenaPtr, changetype<CstNode>(cstNodePtr(arenaPtr, nameC)).start, changetype<CstNode>(cstNodePtr(arenaPtr, nameC)).end) : -1;
+        let refNameId: i32 = internSpan(tp, arenaPtr, ((cstNodePtr(arenaPtr, nameC)) as CstNode).start, ((cstNodePtr(arenaPtr, nameC)) as CstNode).end) if nameC >= 0 else -1;
         let valC: i32 = findFieldRec(arenaPtr, stmtId, cstField_valueId(), 0);
         if (startsWithThen && refNameId >= 0 && valC < 0) {
           // `then existingNode;`
-          let srcN: i32 = branchHubNode >= 0 ? branchHubNode : prevSeqNode;
+          let srcN: i32 = branchHubNode if branchHubNode >= 0 else prevSeqNode;
           if (srcN >= 0 && pendCount < 256) {
             pendFromNode[pendCount] = srcN;
             pendFromNameId[pendCount] = -1;
@@ -582,7 +582,7 @@ function buildActivityCfg(tp: usize, actSymId: i32): ActivityCfg {
         }
       } else if (sk == CST_R_ACTION_NODE_STMT || sk == CST_R_ACCEPT_STMT || sk == CST_R_SEND_STMT || sk == CST_R_TERMINATE_STMT) {
         let nameC: i32 = findFieldRec(arenaPtr, stmtId, cstField_nameId(), 0);
-        let nameId: i32 = nameC >= 0 ? internSpan(tp, arenaPtr, changetype<CstNode>(cstNodePtr(arenaPtr, nameC)).start, changetype<CstNode>(cstNodePtr(arenaPtr, nameC)).end) : -1;
+        let nameId: i32 = internSpan(tp, arenaPtr, ((cstNodePtr(arenaPtr, nameC)) as CstNode).start, ((cstNodePtr(arenaPtr, nameC)) as CstNode).end) if nameC >= 0 else -1;
         let nk: CfgNodeKind = CfgNodeKind.Accept;
         if (sk == CST_R_SEND_STMT) nk = CfgNodeKind.Send;
         else if (sk == CST_R_TERMINATE_STMT) nk = CfgNodeKind.Done;
@@ -595,12 +595,12 @@ function buildActivityCfg(tp: usize, actSymId: i32): ActivityCfg {
         let assignSub: i32 = findCstKindRec(arenaPtr, stmtId, CST_R_ASSIGN_PART, 4);
         if (assignSub >= 0) extractAssignWrites(cfg, arenaPtr, assignSub, nid);
         if (startsWithThen) {
-          let srcN: i32 = branchHubNode >= 0 ? branchHubNode : prevSeqNode;
+          let srcN: i32 = branchHubNode if branchHubNode >= 0 else prevSeqNode;
           if (srcN >= 0) cfgAddEdge(cfg, srcN, nid);
         }
         let tgtC: i32 = findFieldRec(arenaPtr, stmtId, cstField_targetId(), 0);
         if (tgtC >= 0 && pendCount < 256) {
-          let tn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, tgtC));
+          let tn: CstNode = ((cstNodePtr(arenaPtr, tgtC)) as CstNode);
           pendFromNode[pendCount] = nid;
           pendFromNameId[pendCount] = -1;
           pendToNode[pendCount] = -1;
@@ -612,7 +612,7 @@ function buildActivityCfg(tp: usize, actSymId: i32): ActivityCfg {
         let nid: i32 = cfgAddNode(cfg, CfgNodeKind.Assign, -1, -1, sn.start, sn.end);
         extractAssignWrites(cfg, arenaPtr, stmtId, nid);
         if (startsWithThen) {
-          let srcN: i32 = branchHubNode >= 0 ? branchHubNode : prevSeqNode;
+          let srcN: i32 = branchHubNode if branchHubNode >= 0 else prevSeqNode;
           if (srcN >= 0) cfgAddEdge(cfg, srcN, nid);
         }
         prevSeqNode = nid;
@@ -621,8 +621,8 @@ function buildActivityCfg(tp: usize, actSymId: i32): ActivityCfg {
         if (srcC < 0) srcC = findFieldRec(arenaPtr, stmtId, cstField_sourceId(), 0);
         let tgtC: i32 = findFieldRec(arenaPtr, stmtId, cstField_targetId(), 0);
         if (srcC >= 0 && tgtC >= 0 && pendCount < 256) {
-          let sNode: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, srcC));
-          let tNode: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, tgtC));
+          let sNode: CstNode = ((cstNodePtr(arenaPtr, srcC)) as CstNode);
+          let tNode: CstNode = ((cstNodePtr(arenaPtr, tgtC)) as CstNode);
           pendFromNode[pendCount] = -1;
           pendFromNameId[pendCount] = internSpan(tp, arenaPtr, sNode.start, sNode.end);
           pendToNode[pendCount] = -1;
@@ -630,7 +630,7 @@ function buildActivityCfg(tp: usize, actSymId: i32): ActivityCfg {
           pendCount += 1;
         } else if (srcC >= 0 && tgtC < 0) {
           // `first start;` sets sequential origin to `start`
-          let sNode: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, srcC));
+          let sNode: CstNode = ((cstNodePtr(arenaPtr, srcC)) as CstNode);
           let sId: i32 = internSpan(tp, arenaPtr, sNode.start, sNode.end);
           if (pendCount < 256) {
             pendFromNode[pendCount] = 0;
@@ -650,8 +650,8 @@ function buildActivityCfg(tp: usize, actSymId: i32): ActivityCfg {
           if (startsWithThen && prevSeqNode >= 0) cfgAddEdge(cfg, prevSeqNode, nid);
           prevSeqNode = nid;
         } else if (tgtC >= 0 && pendCount < 256) {
-          let tn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, tgtC));
-          let srcN: i32 = branchHubNode >= 0 ? branchHubNode : prevSeqNode;
+          let tn: CstNode = ((cstNodePtr(arenaPtr, tgtC)) as CstNode);
+          let srcN: i32 = branchHubNode if branchHubNode >= 0 else prevSeqNode;
           if (srcN >= 0) {
             pendFromNode[pendCount] = srcN;
             pendFromNameId[pendCount] = -1;
@@ -691,9 +691,9 @@ function buildActivityCfg(tp: usize, actSymId: i32): ActivityCfg {
 
   // Also connect any SysmlRelEdge transitions owned by this action
   for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
     if (r.ownerSymId != actSymId || r.kind != REL_TRANSITIONS) continue;
-    let fId: i32 = r.srcNameId == startNameId ? 0 : cfgFindNodeByName(cfg, r.srcNameId);
+    let fId: i32 = 0 if r.srcNameId == startNameId else cfgFindNodeByName(cfg, r.srcNameId);
     let tId: i32 = cfgFindNodeByName(cfg, r.tgtNameId);
     if (fId >= 0 && tId >= 0) cfgAddEdge(cfg, fId, tId);
   }
@@ -799,15 +799,15 @@ function countDeadlockCycles(cfg: ActivityCfg, rpoVis: ptr<u8>): i32 {
       trapped += 1;
     }
   }
-  return trapped > 0 ? 1 : 0;
+  return 1 if trapped > 0 else 0;
 }
 
 // Run Activity CFA over all action definitions/usages with bodies and emit JSON diagnostics + CFG summary.
 @unsafe
-export fn sysmlActivityCfa(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
+export function sysmlActivityCfa(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   if ((tp as usize) == 0 || (out as usize) == 0) return -1;
   let tpAddr: usize = tp as usize;
-  let tbl: SysmlTable = changetype<SysmlTable>(tpAddr);
+  let tbl: SysmlTable = (tpAddr as SysmlTable);
 
   let diagActSym: ptr<i32> = stdAlloc(256 * 4) as ptr<i32>;
   let diagKind: ptr<i32> = stdAlloc(256 * 4) as ptr<i32>;
@@ -829,7 +829,7 @@ export fn sysmlActivityCfa(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   stdBufByte(out as usize, 91);
 
   for (let si: i32 = 0; si < tbl.symCount; si += 1) {
-    let act: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, si));
+    let act: SysmlSymEntry = ((sysmlSymPtr(tpAddr, si)) as SysmlSymEntry);
     if (!kwIs(tpAddr, act.elemKwId, "action" as ptr<u8>, 6)) continue;
     // Skip leaf steps that have no block body
     let arenaPtr: usize = sysmlSymArena(tpAddr, si);
@@ -853,7 +853,7 @@ export fn sysmlActivityCfa(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
       dfSetGenKill(cfg.dfCfg, ni, cfg.nodeWriteLo[ni], cfg.nodeWriteHi[ni], 0, 0);
     }
 
-    // Run RPO + forward must-init dataflow using std/formal/dataflow.ms
+    // Run RPO + forward must-init dataflow using std/verify/dataflow.ms
     let rpoCount: i32 = dfComputeRpo(cfg.dfCfg, 0);
     dfSolve(cfg.dfCfg, 0, DF_DIR_FWD, DF_MEET_INTERSECT);
 
@@ -975,7 +975,7 @@ export fn sysmlActivityCfa(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
           let rLo: i32 = brWriteLo[b0] & brWriteLo[b1];
           let rHi: i32 = brWriteHi[b0] & brWriteHi[b1];
           for (let vi: i32 = 0; vi < cfg.varCount && vi < 64; vi += 1) {
-            let hit: bool = vi < 32 ? ((rLo & (1 << vi)) != 0) : ((rHi & (1 << (vi - 32))) != 0);
+            let hit: bool = ((rLo & (1 << vi)) != 0) if vi < 32 else ((rHi & (1 << (vi - 32))) != 0);
             if (hit && raceCnt < 64) {
               raceVarIds[raceCnt] = cfg.varNameIds[vi];
               raceForkNodes[raceCnt] = fi;
@@ -1022,17 +1022,17 @@ export fn sysmlActivityCfa(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
     // 5. Check uninitialized `out` parameters at reachable exit/sink nodes using DfCfg outLo/outHi
     let uninitOutList: ptr<i32> = stdAlloc(64 * 4) as ptr<i32>;
     let uninitOutCnt: i32 = 0;
-    let df: DfCfg = changetype<DfCfg>(cfg.dfCfg);
+    let df: DfCfg = (cfg.dfCfg as DfCfg);
     for (let vi: i32 = 0; vi < cfg.varCount && vi < 64; vi += 1) {
       if (cfg.varIsOut[vi] == 0) continue;
       let missingOnPath: bool = false;
       let checkedExit: bool = false;
       for (let ni: i32 = 1; ni < cfg.nodeCount; ni += 1) {
         if (rpoVis[ni] == 0) continue;
-        let blk: DfBlock = changetype<DfBlock>(df.blocksPtr + ((ni * 48) as usize));
+        let blk: DfBlock = ((df.blocksPtr + ((ni * 48) as usize)) as DfBlock);
         if (cfg.nodeKind[ni] == (CfgNodeKind.Done as i32) || blk.succHead == 0) {
           checkedExit = true;
-          let isSet: bool = vi < 32 ? ((blk.outLo & (1 << vi)) != 0) : ((blk.outHi & (1 << (vi - 32))) != 0);
+          let isSet: bool = ((blk.outLo & (1 << vi)) != 0) if vi < 32 else ((blk.outHi & (1 << (vi - 32))) != 0);
           if (!isSet) {
             missingOnPath = true;
             break;
@@ -1135,11 +1135,11 @@ export fn sysmlActivityCfa(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   stdBufByte(out as usize, 91);
   for (let di: i32 = 0; di < diagCount; di += 1) {
     if (di > 0) stdBufByte(out as usize, 44);
-    let actE: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, diagActSym[di]));
+    let actE: SysmlSymEntry = ((sysmlSymPtr(tpAddr, diagActSym[di])) as SysmlSymEntry);
     let dk: CfaDiagKind = diagKind[di] as CfaDiagKind;
     stdBufByte(out as usize, 123);
     emitJsonKey(out, "code" as ptr<u8>);
-    match (dk) {
+    switch (dk) {
       Unreachable => { emitJsonStrLit(out, "CFA_UNREACHABLE" as ptr<u8>); },
       UnmatchedFork => { emitJsonStrLit(out, "CFA_UNMATCHED_FORK" as ptr<u8>); },
       DeadlockCycle => { emitJsonStrLit(out, "CFA_DEADLOCK_CYCLE" as ptr<u8>); },
@@ -1152,7 +1152,7 @@ export fn sysmlActivityCfa(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
     else emitJsonStrLit(out, "<anonymous>" as ptr<u8>);
     stdBufByte(out as usize, 44);
     emitJsonKey(out, "message" as ptr<u8>);
-    match (dk) {
+    switch (dk) {
       Unreachable => { emitJsonStrLit(out, "Unreachable action node in activity control flow." as ptr<u8>); },
       UnmatchedFork => { emitJsonStrLit(out, "Unmatched fork without converging join." as ptr<u8>); },
       DeadlockCycle => { emitJsonStrLit(out, "Potential deadlock cycle or unreachable join in activity." as ptr<u8>); },

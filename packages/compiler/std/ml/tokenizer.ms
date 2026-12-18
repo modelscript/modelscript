@@ -13,11 +13,11 @@ export struct VocabTable {
   strCap: i32;
 }
 
-export fn vocabNew(maxTokens: i32, arenaBytes: i32): usize {
-  let c: i32 = maxTokens > 0 ? maxTokens : 256;
-  let sc: i32 = arenaBytes > 0 ? arenaBytes : 4096;
+export function vocabNew(maxTokens: i32, arenaBytes: i32): usize {
+  let c: i32 = maxTokens if maxTokens > 0 else 256;
+  let sc: i32 = arenaBytes if arenaBytes > 0 else 4096;
   let vp: usize = stdAlloc(sizeof(VocabTable));
-  let v: VocabTable = changetype<VocabTable>(vp);
+  let v: VocabTable = (vp as VocabTable);
   v.cap = c;
   v.count = 0;
   v.offsets = stdAlloc(c * 4) as ptr<i32>;
@@ -28,9 +28,9 @@ export fn vocabNew(maxTokens: i32, arenaBytes: i32): usize {
   return vp;
 }
 
-export fn vocabAddPiece(vp: usize, piece: ptr<u8>, len: i32): i32 {
+export function vocabAddPiece(vp: usize, piece: ptr<u8>, len: i32): i32 {
   if (vp == 0) return -1;
-  let v: VocabTable = changetype<VocabTable>(vp);
+  let v: VocabTable = (vp as VocabTable);
   if (v.count >= v.cap || v.strLen + len > v.strCap) return -1;
   let id: i32 = v.count;
   v.offsets[id] = v.strLen;
@@ -44,7 +44,7 @@ export fn vocabAddPiece(vp: usize, piece: ptr<u8>, len: i32): i32 {
 }
 
 // Greedy longest-match encoding into `outIds[0..maxOut-1]`; falls back to byte value if unmatched.
-export fn vocabEncodeGreedy(
+export function vocabEncodeGreedy(
   vp: usize,
   text: ptr<u8>,
   textLen: i32,
@@ -52,7 +52,7 @@ export fn vocabEncodeGreedy(
   maxOut: i32
 ): i32 {
   if (vp == 0) return 0;
-  let v: VocabTable = changetype<VocabTable>(vp);
+  let v: VocabTable = (vp as VocabTable);
   let pos: i32 = 0;
   let outCount: i32 = 0;
   while (pos < textLen && outCount < maxOut) {
@@ -86,7 +86,7 @@ export fn vocabEncodeGreedy(
   return outCount;
 }
 
-export fn vocabDecode(
+export function vocabDecode(
   vp: usize,
   ids: ptr<i32>,
   numIds: i32,
@@ -94,7 +94,7 @@ export fn vocabDecode(
   maxBytes: i32
 ): i32 {
   if (vp == 0) return 0;
-  let v: VocabTable = changetype<VocabTable>(vp);
+  let v: VocabTable = (vp as VocabTable);
   let written: i32 = 0;
   for (let i: i32 = 0; i < numIds; i += 1) {
     let id: i32 = ids[i];

@@ -6,7 +6,7 @@
 import { stdAlloc } from "../../std/alloc/arena";
 import { ScratchPool, scratchPoolNew } from "../../std/alloc/scratch-pool";
 import { MATH_TWO_PI } from "../../std/math/elementary";
-import { stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufReset, stdBufStr } from "../../std/text/buf";
+import { StdBuf, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufReset, stdBufStr } from "../../std/text/buf";
 import { DataTable, tableNew } from "../../std/data/table";
 import { DAE_TYPE_REAL, DAE_VAR_CONTINUOUS } from "../../std/dae/dae-model";
 import {
@@ -44,7 +44,7 @@ import {
   ontoDynamicNew,
   ontoFindSymbol,
   ontoIntern,
-} from "../../std/formal/ontology";
+} from "../../std/knowledge/ontology";
 import { LANG_PSCAD, PolyglotImportResult, langStemName, polyglotResultNew } from "../../std/interop/polyglot-types";
 import { PscadCircuit, pscadParsePscx } from "./pscx-parser";
 
@@ -108,15 +108,15 @@ function branchVoltageDiffExpr(bp: usize, vVars: ptr<i32>, nNodes: i32, fromN: i
 function accumKclTerm(bp: usize, nodeKcl: ptr<i32>, nNodes: i32, nodeIdx: i32, termExpr: i32, sign: i32): void {
   if (nodeIdx < 0 || nodeIdx >= nNodes) return;
   if (nodeKcl[nodeIdx] < 0) {
-    nodeKcl[nodeIdx] = sign > 0 ? termExpr : dbExprNeg(bp, termExpr);
+    nodeKcl[nodeIdx] = termExpr if sign > 0 else dbExprNeg(bp, termExpr);
   } else {
-    nodeKcl[nodeIdx] = dbExprBin(bp, sign > 0 ? DB_OP_ADD : DB_OP_SUB, nodeKcl[nodeIdx], termExpr);
+    nodeKcl[nodeIdx] = dbExprBin(bp, DB_OP_ADD if sign > 0 else DB_OP_SUB, nodeKcl[nodeIdx], termExpr);
   }
 }
 
-export fn pscadToDae(circPtr: usize, namePtr: usize, nameLen: i32): usize {
-  let effNamePtr: usize = (namePtr != 0 && nameLen > 0) ? namePtr : ("PscadCircuit" as usize);
-  let effNameLen: i32 = (namePtr != 0 && nameLen > 0) ? nameLen : 12;
+export function pscadToDae(circPtr: usize, namePtr: usize, nameLen: i32): usize {
+  let effNamePtr: usize = namePtr if (namePtr != 0 && nameLen > 0) else ("PscadCircuit" as usize);
+  let effNameLen: i32 = nameLen if (namePtr != 0 && nameLen > 0) else 12;
   let bp: usize = daeBuilderNew(effNamePtr, effNameLen);
   if (circPtr == 0) return bp;
 
@@ -124,7 +124,7 @@ export fn pscadToDae(circPtr: usize, namePtr: usize, nameLen: i32): usize {
   let nNodes: i32 = c.nNodes;
   if (nNodes <= 0) return bp;
 
-  let nameBuf: usize = stdBufNew(64);
+  let nameBuf: StdBuf = stdBufNew(64);
   let vVars: ptr<i32> = stdAlloc(nNodes * 4) as ptr<i32>;
   let nodeKcl: ptr<i32> = stdAlloc(nNodes * 4) as ptr<i32>;
   for (let n: i32 = 0; n < nNodes; n += 1) {
@@ -152,12 +152,12 @@ export fn pscadToDae(circPtr: usize, namePtr: usize, nameLen: i32): usize {
 
     if (kind == 1) {
       // Inductor: L * der(i_b) = v_a - v_b
-      let lVal: f64 = c.brL[b] > 1.0e-15 ? c.brL[b] : 1.0e-6;
+      let lVal: f64 = c.brL[b] if c.brL[b] > 1.0e-15 else 1.0e-6;
       let lhs: i32 = dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, lVal), dbExprDer(bp, iExpr));
       dbAddEq(bp, DB_EQ_SIMPLE, lhs, vDiff, 0);
     } else if (kind == 2) {
       // Capacitor: C * der(vc_b) = i_b, vc_b = v_a - v_b
-      let capVal: f64 = c.brC[b] > 1.0e-15 ? c.brC[b] : 1.0e-9;
+      let capVal: f64 = c.brC[b] if c.brC[b] > 1.0e-15 else 1.0e-9;
       let vcVar: i32 = addVoltageVar(bp, nameBuf, "vc_" as ptr<u8>, b);
       let vcExpr: i32 = dbExprVar(bp, vcVar);
       let lhsCap: i32 = dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, capVal), dbExprDer(bp, vcExpr));
@@ -165,24 +165,20 @@ export fn pscadToDae(circPtr: usize, namePtr: usize, nameLen: i32): usize {
       dbAddEq(bp, DB_EQ_SIMPLE, vcExpr, vDiff, 0);
     } else if (kind == 3) {
       // Series RL: L * der(i_b) + R * i_b = v_a - v_b
-      let rVal: f64 = c.brR[b] >= 0.0 ? c.brR[b] : 0.0;
-      let lVal: f64 = c.brL[b] > 1.0e-15 ? c.brL[b] : 1.0e-6;
+      let rVal: f64 = c.brR[b] if c.brR[b] >= 0.0 else 0.0;
+      let lVal: f64 = c.brL[b] if c.brL[b] > 1.0e-15 else 1.0e-6;
       let lTerm: i32 = dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, lVal), dbExprDer(bp, iExpr));
-      let lhs: i32 = rVal > 0.0
-        ? dbExprBin(bp, DB_OP_ADD, lTerm, dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, rVal), iExpr))
-        : lTerm;
+      let lhs: i32 = dbExprBin(bp, DB_OP_ADD, lTerm, dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, rVal), iExpr)) if rVal > 0.0 else lTerm;
       dbAddEq(bp, DB_EQ_SIMPLE, lhs, vDiff, 0);
     } else if (kind == 4) {
       // Series RLC: L * der(i_b) + R * i_b + vc_b = v_a - v_b, C * der(vc_b) = i_b
-      let rVal: f64 = c.brR[b] >= 0.0 ? c.brR[b] : 0.0;
-      let lVal: f64 = c.brL[b] > 1.0e-15 ? c.brL[b] : 1.0e-6;
-      let capVal: f64 = c.brC[b] > 1.0e-15 ? c.brC[b] : 1.0e-9;
+      let rVal: f64 = c.brR[b] if c.brR[b] >= 0.0 else 0.0;
+      let lVal: f64 = c.brL[b] if c.brL[b] > 1.0e-15 else 1.0e-6;
+      let capVal: f64 = c.brC[b] if c.brC[b] > 1.0e-15 else 1.0e-9;
       let vcVar: i32 = addVoltageVar(bp, nameBuf, "vc_" as ptr<u8>, b);
       let vcExpr: i32 = dbExprVar(bp, vcVar);
       let lTerm: i32 = dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, lVal), dbExprDer(bp, iExpr));
-      let lhsBase: i32 = rVal > 0.0
-        ? dbExprBin(bp, DB_OP_ADD, lTerm, dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, rVal), iExpr))
-        : lTerm;
+      let lhsBase: i32 = dbExprBin(bp, DB_OP_ADD, lTerm, dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, rVal), iExpr)) if rVal > 0.0 else lTerm;
       let lhs: i32 = dbExprBin(bp, DB_OP_ADD, lhsBase, vcExpr);
       dbAddEq(bp, DB_EQ_SIMPLE, lhs, vDiff, 0);
       dbAddEq(bp, DB_EQ_SIMPLE, dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, capVal), dbExprDer(bp, vcExpr)), iExpr, 0);
@@ -191,14 +187,12 @@ export fn pscadToDae(circPtr: usize, namePtr: usize, nameLen: i32): usize {
       let rVal: f64 = c.brR[b];
       let lVal: f64 = c.brL[b];
       let capVal: f64 = c.brC[b];
-      let sumI: i32 = rVal > 1.0e-12
-        ? dbExprBin(bp, DB_OP_DIV, vDiff, dbExprReal(bp, rVal))
-        : dbExprReal(bp, 0.0);
+      let sumI: i32 = dbExprBin(bp, DB_OP_DIV, vDiff, dbExprReal(bp, rVal)) if rVal > 1.0e-12 else dbExprReal(bp, 0.0);
       if (lVal > 1.0e-15) {
         let ilVar: i32 = addCurrentVar(bp, nameBuf, "il_" as ptr<u8>, b);
         let ilExpr: i32 = dbExprVar(bp, ilVar);
         dbAddEq(bp, DB_EQ_SIMPLE, dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, lVal), dbExprDer(bp, ilExpr)), vDiff, 0);
-        sumI = rVal > 1.0e-12 ? dbExprBin(bp, DB_OP_ADD, sumI, ilExpr) : ilExpr;
+        sumI = dbExprBin(bp, DB_OP_ADD, sumI, ilExpr) if rVal > 1.0e-12 else ilExpr;
       }
       if (capVal > 1.0e-15) {
         let vcVar: i32 = addVoltageVar(bp, nameBuf, "vc_" as ptr<u8>, b);
@@ -207,13 +201,13 @@ export fn pscadToDae(circPtr: usize, namePtr: usize, nameLen: i32): usize {
         let icExpr: i32 = dbExprVar(bp, icVar);
         dbAddEq(bp, DB_EQ_SIMPLE, vcExpr, vDiff, 0);
         dbAddEq(bp, DB_EQ_SIMPLE, dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, capVal), dbExprDer(bp, vcExpr)), icExpr, 0);
-        sumI = (rVal > 1.0e-12 || lVal > 1.0e-15) ? dbExprBin(bp, DB_OP_ADD, sumI, icExpr) : icExpr;
+        sumI = dbExprBin(bp, DB_OP_ADD, sumI, icExpr) if (rVal > 1.0e-12 || lVal > 1.0e-15) else icExpr;
       }
       dbAddEq(bp, DB_EQ_SIMPLE, iExpr, sumI, 0);
     } else if (kind == 6) {
       // Switch / breaker / timed fault: i_b * R_eff = v_a - v_b
-      let rOn: f64 = c.brR[b] > 1.0e-9 ? c.brR[b] : 1.0e-4;
-      let rOff: f64 = c.brROff[b] > 1.0 ? c.brROff[b] : 1.0e8;
+      let rOn: f64 = c.brR[b] if c.brR[b] > 1.0e-9 else 1.0e-4;
+      let rOff: f64 = c.brROff[b] if c.brROff[b] > 1.0 else 1.0e8;
       let tOn: f64 = c.brTOn[b];
       let tDur: f64 = c.brTDur[b];
       let rEffExpr: i32 = -1;
@@ -228,24 +222,22 @@ export fn pscadToDae(circPtr: usize, namePtr: usize, nameLen: i32): usize {
           rEffExpr = dbExprIf(bp, condOn, dbExprReal(bp, rOn), dbExprReal(bp, rOff));
         }
       } else {
-        let rEff: f64 = c.brL[b] > 0.5 ? rOn : rOff;
+        let rEff: f64 = rOn if c.brL[b] > 0.5 else rOff;
         rEffExpr = dbExprReal(bp, rEff);
       }
       dbAddEq(bp, DB_EQ_SIMPLE, dbExprBin(bp, DB_OP_MUL, iExpr, rEffExpr), vDiff, 0);
     } else if (kind == 7) {
       // Bergeron transmission line lumped RL approximation: (Zc * tau) * der(i_b) + R * i_b = v_a - v_b
-      let rLine: f64 = c.brR[b] >= 0.0 ? c.brR[b] : 0.0;
-      let zc: f64 = c.brL[b] > 1.0e-3 ? c.brL[b] : 400.0;
-      let tau: f64 = c.brC[b] > 1.0e-9 ? c.brC[b] : 2.0e-4;
+      let rLine: f64 = c.brR[b] if c.brR[b] >= 0.0 else 0.0;
+      let zc: f64 = c.brL[b] if c.brL[b] > 1.0e-3 else 400.0;
+      let tau: f64 = c.brC[b] if c.brC[b] > 1.0e-9 else 2.0e-4;
       let lLine: f64 = zc * tau;
       let lTerm: i32 = dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, lLine), dbExprDer(bp, iExpr));
-      let lhs: i32 = rLine > 0.0
-        ? dbExprBin(bp, DB_OP_ADD, lTerm, dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, rLine), iExpr))
-        : lTerm;
+      let lhs: i32 = dbExprBin(bp, DB_OP_ADD, lTerm, dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, rLine), iExpr)) if rLine > 0.0 else lTerm;
       dbAddEq(bp, DB_EQ_SIMPLE, lhs, vDiff, 0);
     } else {
       // Resistor (kind == 0): i_b = (v_a - v_b) / R
-      let rVal: f64 = c.brR[b] > 1.0e-12 ? c.brR[b] : 1.0e-6;
+      let rVal: f64 = c.brR[b] if c.brR[b] > 1.0e-12 else 1.0e-6;
       let rhs: i32 = dbExprBin(bp, DB_OP_DIV, vDiff, dbExprReal(bp, rVal));
       dbAddEq(bp, DB_EQ_SIMPLE, iExpr, rhs, 0);
     }
@@ -269,9 +261,7 @@ export fn pscadToDae(circPtr: usize, namePtr: usize, nameLen: i32): usize {
     let vSrcExpr: i32 = -1;
     if (freqHz > 0.0) {
       let omegaT: i32 = dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, MATH_TWO_PI * freqHz), dbExprTime(bp));
-      let arg: i32 = phaseRad != 0.0
-        ? dbExprBin(bp, DB_OP_ADD, omegaT, dbExprReal(bp, phaseRad))
-        : omegaT;
+      let arg: i32 = dbExprBin(bp, DB_OP_ADD, omegaT, dbExprReal(bp, phaseRad)) if phaseRad != 0.0 else omegaT;
       let cosExpr: i32 = dbExprCall(bp, DB_FN_COS, arg, -1);
       vSrcExpr = dbExprBin(bp, DB_OP_MUL, dbExprReal(bp, amp), cosExpr);
     } else {
@@ -301,7 +291,7 @@ export fn pscadToDae(circPtr: usize, namePtr: usize, nameLen: i32): usize {
   return bp;
 }
 
-fn ontoAddTypedEntity(
+function ontoAddTypedEntity(
   op: usize,
   pTypeOf: i32,
   pIsA: i32,
@@ -319,7 +309,7 @@ fn ontoAddTypedEntity(
   return sym;
 }
 
-export fn pscadToOntology(circPtr: usize): usize {
+export function pscadToOntology(circPtr: usize): usize {
   let op: usize = ontoDynamicNew();
 
   let cComp: i32 = ontoAddClass(op, "ElectricalComponent" as usize, 19);
@@ -354,9 +344,9 @@ export fn pscadToOntology(circPtr: usize): usize {
   }
 
   let c: ptr<PscadCircuit> = circPtr as ptr<PscadCircuit>;
-  let nameBuf: usize = stdBufNew(64);
-  let nNodes: i32 = c.nNodes > 0 ? c.nNodes : 0;
-  let nodeSyms: ptr<i32> = stdAlloc((nNodes > 0 ? nNodes : 1) * 4) as ptr<i32>;
+  let nameBuf: StdBuf = stdBufNew(64);
+  let nNodes: i32 = c.nNodes if c.nNodes > 0 else 0;
+  let nodeSyms: ptr<i32> = stdAlloc((nNodes if nNodes > 0 else 1) * 4) as ptr<i32>;
   for (let n: i32 = 0; n < nNodes; n += 1) {
     nodeSyms[n] = ontoAddTypedEntity(op, pTypeOf, pIsA, nameBuf, "node_" as ptr<u8>, n, cNode);
   }
@@ -379,8 +369,8 @@ export fn pscadToOntology(circPtr: usize): usize {
     if (brSym > 0 && pConnectedTo > 0) {
       let fN: i32 = c.brFrom[b];
       let tN: i32 = c.brTo[b];
-      let fSym: i32 = (fN >= 0 && fN < nNodes) ? nodeSyms[fN] : gndSym;
-      let tSym: i32 = (tN >= 0 && tN < nNodes) ? nodeSyms[tN] : gndSym;
+      let fSym: i32 = nodeSyms[fN] if (fN >= 0 && fN < nNodes) else gndSym;
+      let tSym: i32 = nodeSyms[tN] if (tN >= 0 && tN < nNodes) else gndSym;
       if (fSym > 0) ontoAddFact(op, pConnectedTo, brSym, fSym, 0, 1);
       if (tSym > 0) ontoAddFact(op, pConnectedTo, brSym, tSym, 0, 1);
     }
@@ -390,7 +380,7 @@ export fn pscadToOntology(circPtr: usize): usize {
     let srcSym: i32 = ontoAddTypedEntity(op, pTypeOf, pIsA, nameBuf, "src_" as ptr<u8>, s, cVSrc);
     if (srcSym > 0 && pConnectedTo > 0) {
       let sN: i32 = c.srcNode[s];
-      let nSym: i32 = (sN >= 0 && sN < nNodes) ? nodeSyms[sN] : gndSym;
+      let nSym: i32 = nodeSyms[sN] if (sN >= 0 && sN < nNodes) else gndSym;
       if (nSym > 0) ontoAddFact(op, pConnectedTo, srcSym, nSym, 0, 1);
       if (gndSym > 0) ontoAddFact(op, pConnectedTo, srcSym, gndSym, 0, 1);
     }
@@ -402,12 +392,12 @@ export fn pscadToOntology(circPtr: usize): usize {
 
 // Populates a DataTable with 6 f64 columns per branch: [R, L, C, kind, fromNode, toNode] (rowSize = 48 bytes).
 // When nBranches == 0 and nSources > 0, populates [R_int, V_amp, freqHz, -1, srcNode, -1] per source.
-export fn pscadToTable(circPtr: usize): usize {
+export function pscadToTable(circPtr: usize): usize {
   if (circPtr == 0) return tableNew(16, 48);
   let c: ptr<PscadCircuit> = circPtr as ptr<PscadCircuit>;
-  let nRows: i32 = c.nBranches > 0 ? c.nBranches : c.nSources;
-  let tp: usize = tableNew(nRows > 4 ? nRows : 16, 48);
-  let rowsPtr: ptr<f64> = changetype<DataTable>(tp).dataPtr as ptr<f64>;
+  let nRows: i32 = c.nBranches if c.nBranches > 0 else c.nSources;
+  let tp: usize = tableNew(nRows if nRows > 4 else 16, 48);
+  let rowsPtr: ptr<f64> = (tp as DataTable).dataPtr as ptr<f64>;
 
   if (c.nBranches > 0) {
     for (let b: i32 = 0; b < c.nBranches; b += 1) {
@@ -419,7 +409,7 @@ export fn pscadToTable(circPtr: usize): usize {
       rowsPtr[base + 4] = c.brFrom[b] as f64;
       rowsPtr[base + 5] = c.brTo[b] as f64;
     }
-    changetype<DataTable>(tp).len = c.nBranches;
+    (tp as DataTable).len = c.nBranches;
   } else if (c.nSources > 0) {
     for (let s: i32 = 0; s < c.nSources; s += 1) {
       let base: i32 = s * 6;
@@ -430,14 +420,14 @@ export fn pscadToTable(circPtr: usize): usize {
       rowsPtr[base + 4] = c.srcNode[s] as f64;
       rowsPtr[base + 5] = -1.0;
     }
-    changetype<DataTable>(tp).len = c.nSources;
+    (tp as DataTable).len = c.nSources;
   }
   return tp;
 }
 
-export fn pscadImportSource(srcPtr: usize, srcLen: i32, targetPtr: usize, targetLen: i32): usize {
+export function pscadImportSource(srcPtr: usize, srcLen: i32, targetPtr: usize, targetLen: i32): usize {
   let resPtr: usize = polyglotResultNew(LANG_PSCAD);
-  let r: PolyglotImportResult = changetype<PolyglotImportResult>(resPtr);
+  let r: PolyglotImportResult = (resPtr as PolyglotImportResult);
   if (srcPtr == 0 || srcLen <= 0) {
     r.errCount = 1;
     return resPtr;

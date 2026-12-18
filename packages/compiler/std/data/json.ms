@@ -34,9 +34,9 @@ struct JsonBuf {
 }
 
 function bufNew(cap: i32): JsonBuf {
-  let c: i32 = cap > 16 ? cap : 64;
+  let c: i32 = cap if cap > 16 else 64;
   let bp: usize = stdAlloc(sizeof(JsonBuf));
-  let b: JsonBuf = changetype<JsonBuf>(bp);
+  let b: JsonBuf = (bp as JsonBuf);
   b.data = stdAlloc(c);
   b.len = 0;
   b.cap = c;
@@ -210,7 +210,7 @@ function jpParseString(p: JsonParser): MsValue {
 function pow10F64(exp: i32): f64 {
   let res: f64 = 1.0;
   let base: f64 = 10.0;
-  let e: i32 = exp < 0 ? -exp : exp;
+  let e: i32 = -exp if exp < 0 else exp;
   while (e > 0) {
     if ((e & 1) != 0) res = res * base;
     base = base * base;
@@ -234,7 +234,7 @@ function jpParseNumber(p: JsonParser): MsValue {
   let intNeg: i64 = 0;
   let fVal: f64 = 0.0;
   let intOverflow: bool = false;
-  let minDiv10: i64 = ((0 as i64) - (922337203 as i64)) * (1000000000 as i64) - (685477580 as i64);
+  let minDiv10: i64 = ((0i64) - (922337203i64)) * (1000000000i64) - (685477580i64);
 
   while (p.pos < p.len) {
     let c: i32 = load<u8>(p.src + (p.pos as usize)) as i32;
@@ -242,7 +242,7 @@ function jpParseNumber(p: JsonParser): MsValue {
     let d: i32 = c - 48;
     fVal = fVal * 10.0 + (d as f64);
     if (!intOverflow) {
-      if (intNeg < minDiv10 || (intNeg == minDiv10 && d > (neg ? 8 : 7))) {
+      if (intNeg < minDiv10 || (intNeg == minDiv10 && d > (8 if neg else 7))) {
         intOverflow = true;
       } else {
         intNeg = intNeg * 10 - (d as i64);
@@ -300,9 +300,9 @@ function jpParseNumber(p: JsonParser): MsValue {
   }
 
   if (isFloat || intOverflow) {
-    return valFloat(neg ? -fVal : fVal);
+    return valFloat(-fVal if neg else fVal);
   }
-  return valInt(neg ? intNeg : -intNeg);
+  return valInt(intNeg if neg else -intNeg);
 }
 
 function jpMatchLiteral(p: JsonParser, b0: i32, b1: i32, b2: i32, b3: i32): bool {
@@ -429,7 +429,7 @@ function jpParseValue(p: JsonParser): MsValue {
 export function parseJson(srcPtr: usize, srcLen: i32): MsValue {
   if (srcPtr == 0 || srcLen <= 0) return valNull();
   let pp: usize = stdAlloc(sizeof(JsonParser));
-  let p: JsonParser = changetype<JsonParser>(pp);
+  let p: JsonParser = (pp as JsonParser);
   p.src = srcPtr;
   p.len = srcLen;
   p.pos = 0;
@@ -471,7 +471,7 @@ function bufPushI64(b: JsonBuf, val: i64): void {
   let tmp: usize = stdAlloc(24);
   let n: i32 = 0;
   let neg: bool = val < 0;
-  let v: i64 = neg ? val : -val; // accumulate as negative to handle i64.MIN safely
+  let v: i64 = val if neg else -val; // accumulate as negative to handle i64.MIN safely
   while (v < 0) {
     let q: i64 = v / 10;
     let rem: i32 = (q * 10 - v) as i32;
@@ -547,7 +547,7 @@ function bufPushF64(b: JsonBuf, val: f64): void {
 
 function hexDigit(n: i32): i32 {
   let d: i32 = n & 15;
-  return d < 10 ? 48 + d : 87 + d;
+  return 48 + d if d < 10 else 87 + d;
 }
 
 function bufPushJsonString(b: JsonBuf, ptr: usize, len: i32): void {

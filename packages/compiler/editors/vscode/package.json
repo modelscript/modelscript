@@ -1,0 +1,98 @@
+{
+  "name": "modelscript-compiler-vscode",
+  "displayName": "ModelScript",
+  "version": "0.1.0",
+  "description": "Fast self-hosted WASM Language Server for ModelScript (.ms) and polyglot targets",
+  "categories": [
+    "Programming Languages"
+  ],
+  "license": "AGPL-3.0-or-later",
+  "publisher": "modelscript",
+  "main": "./dist/extension.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "package": "node scripts/build.mjs --bundle-server",
+    "test": "node tests/smoke-lsp.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "modelscript.restartServer",
+        "title": "ModelScript: Restart Language Server"
+      },
+      {
+        "command": "modelscript.showServerOutput",
+        "title": "ModelScript: Show Language Server Output"
+      }
+    ],
+    "configuration": {
+      "title": "ModelScript",
+      "properties": {
+        "modelscript.lsp.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable the ModelScript self-hosted WASM Language Server."
+        },
+        "modelscript.lsp.serverPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional path to lsp-stdio.mjs. Leave empty to use the bundled or workspace compiler server."
+        },
+        "modelscript.lsp.nodePath": {
+          "type": "string",
+          "default": "node",
+          "description": "Path to the Node.js executable used to launch the ModelScript Language Server."
+        },
+        "modelscript.lsp.cacheFile": {
+          "type": "string",
+          "default": "",
+          "description": "Optional QDB1 snapshot cache file path (passed as MSX_LSP_CACHE) for warm LSP startup."
+        },
+        "modelscript.lsp.polyglot": {
+          "type": "boolean",
+          "default": true,
+          "description": "Also attach the compiler LSP to polyglot files (.mo, .sysml, .kerml, .raw, .dyr, .pscx) when opened."
+        },
+        "modelscript.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Traces the communication between VS Code and the ModelScript Language Server."
+        }
+      }
+    },
+    "grammars": [
+      {
+        "language": "modelscript",
+        "scopeName": "source.modelscript",
+        "path": "./syntaxes/modelscript.tmLanguage.json"
+      }
+    ],
+    "languages": [
+      {
+        "id": "modelscript",
+        "aliases": [
+          "ModelScript",
+          "modelscript"
+        ],
+        "extensions": [
+          ".ms"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ]
+  },
+  "activationEvents": [
+    "onLanguage:modelscript",
+    "onCommand:modelscript.restartServer",
+    "onCommand:modelscript.showServerOutput"
+  ],
+  "engines": {
+    "vscode": "^1.90.0"
+  }
+}

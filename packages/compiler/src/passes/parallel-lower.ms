@@ -93,7 +93,7 @@ export function parallelOutlinedFn(loopPtr: usize): usize {
   if (loopPtr == 0) return 0;
   let cur: usize = gOutlinedHead;
   while (cur != 0) {
-    let e: OutlinedLoopEntry = changetype<OutlinedLoopEntry>(cur);
+    let e: OutlinedLoopEntry = cur as OutlinedLoopEntry;
     if (e.loopPtr == loopPtr) return e.workerFnPtr;
     cur = e.next;
   }
@@ -103,7 +103,7 @@ export function parallelOutlinedFn(loopPtr: usize): usize {
 @unsafe
 function recordOutlinedLoop(loopPtr: usize, workerFnPtr: usize): void {
   let ep: usize = alloc(sizeof(OutlinedLoopEntry));
-  let e: OutlinedLoopEntry = changetype<OutlinedLoopEntry>(ep);
+  let e: OutlinedLoopEntry = ep as OutlinedLoopEntry;
   e.loopPtr = loopPtr;
   e.workerFnPtr = workerFnPtr;
   e.next = gOutlinedHead;
@@ -113,12 +113,12 @@ function recordOutlinedLoop(loopPtr: usize, workerFnPtr: usize): void {
 
 export function isParallelFn(fnPtr: usize): bool {
   if (fnPtr == 0) return false;
-  let decl: AstNode = changetype<AstNode>(fnPtr);
+  let decl: AstNode = fnPtr as AstNode;
   if (decl.kind != NK_FN) return false;
   if ((decl.op & PARALLEL_FN_FLAG) != 0) return true;
   let annPtr: usize = decl.typeNode;
   while (annPtr != 0) {
-    let ann: AstNode = changetype<AstNode>(annPtr);
+    let ann: AstNode = annPtr as AstNode;
     if (
       ann.kind == NK_ANNOTATION &&
       ann.namePtr != 0 &&
@@ -134,7 +134,7 @@ export function isParallelFn(fnPtr: usize): bool {
 function isLoopParallelAnnotated(n: AstNode): bool {
   let annPtr: usize = n.typeNode;
   while (annPtr != 0) {
-    let ann: AstNode = changetype<AstNode>(annPtr);
+    let ann: AstNode = annPtr as AstNode;
     if (
       ann.kind == NK_ANNOTATION &&
       ann.namePtr != 0 &&
@@ -149,23 +149,23 @@ function isLoopParallelAnnotated(n: AstNode): bool {
 
 export function isParallelLoop(loopPtr: usize): bool {
   if (loopPtr == 0) return false;
-  let n: AstNode = changetype<AstNode>(loopPtr);
+  let n: AstNode = loopPtr as AstNode;
   return n.kind == NK_FOR && (n.resolvedIdx & PARALLEL_LOOP_FLAG) != 0;
 }
 
 export function parallelFnChunkHint(fnPtr: usize): i32 {
   if (fnPtr == 0) return 0;
-  let decl: AstNode = changetype<AstNode>(fnPtr);
+  let decl: AstNode = fnPtr as AstNode;
   if (decl.kind != NK_FN) return 0;
   let annPtr: usize = decl.typeNode;
   while (annPtr != 0) {
-    let ann: AstNode = changetype<AstNode>(annPtr);
+    let ann: AstNode = annPtr as AstNode;
     if (
       ann.kind == NK_ANNOTATION &&
       ann.namePtr != 0 &&
       sliceEq(ann.namePtr, ann.nameLen, "parallel" as usize, 8)
     ) {
-      return ann.intVal > 0 ? ann.intVal : 0;
+      return ann.intVal if ann.intVal > 0 else 0;
     }
     annPtr = ann.next;
   }
@@ -174,7 +174,7 @@ export function parallelFnChunkHint(fnPtr: usize): i32 {
 
 function hasDisqualifyingExit(stmtPtr: usize, loopNestDepth: i32): bool {
   if (stmtPtr == 0) return false;
-  let n: AstNode = changetype<AstNode>(stmtPtr);
+  let n: AstNode = stmtPtr as AstNode;
   let k: i32 = n.kind;
   if (k == NK_RETURN) return true;
   if (k == NK_BREAK && loopNestDepth == 0) return true;
@@ -182,7 +182,7 @@ function hasDisqualifyingExit(stmtPtr: usize, loopNestDepth: i32): bool {
     let cur: usize = n.firstChild;
     while (cur != 0) {
       if (hasDisqualifyingExit(cur, loopNestDepth)) return true;
-      cur = changetype<AstNode>(cur).next;
+      cur = (cur as AstNode).next;
     }
     return false;
   }
@@ -204,7 +204,7 @@ function hasDisqualifyingExit(stmtPtr: usize, loopNestDepth: i32): bool {
 
 function annotateParallelLoopsInStmt(stmtPtr: usize, inParallelFn: bool): i32 {
   if (stmtPtr == 0) return 0;
-  let n: AstNode = changetype<AstNode>(stmtPtr);
+  let n: AstNode = stmtPtr as AstNode;
   let k: i32 = n.kind;
   let count: i32 = 0;
 
@@ -212,7 +212,7 @@ function annotateParallelLoopsInStmt(stmtPtr: usize, inParallelFn: bool): i32 {
     let cur: usize = n.firstChild;
     while (cur != 0) {
       count += annotateParallelLoopsInStmt(cur, inParallelFn);
-      cur = changetype<AstNode>(cur).next;
+      cur = (cur as AstNode).next;
     }
     return count;
   }
@@ -245,7 +245,7 @@ function annotateParallelLoopsInStmt(stmtPtr: usize, inParallelFn: bool): i32 {
 
 function makeNamedTypeNode(ty: i32, origTypeNode: usize, line: i32, col: i32): usize {
   let tnPtr: usize = newNode(NK_TYPE_NAMED, line, col);
-  let tn: AstNode = changetype<AstNode>(tnPtr);
+  let tn: AstNode = tnPtr as AstNode;
   tn.resolvedType = ty;
   if (ty == TY_I32) {
     tn.namePtr = "i32" as usize;
@@ -272,11 +272,11 @@ function makeNamedTypeNode(ty: i32, origTypeNode: usize, line: i32, col: i32): u
     tn.namePtr = "usize" as usize;
     tn.nameLen = 5;
   } else if (origTypeNode != 0) {
-    let orig: AstNode = changetype<AstNode>(origTypeNode);
+    let orig: AstNode = origTypeNode as AstNode;
     tn.namePtr = orig.namePtr;
     tn.nameLen = orig.nameLen;
     if (orig.firstChild != 0) {
-      let oc: AstNode = changetype<AstNode>(orig.firstChild);
+      let oc: AstNode = orig.firstChild as AstNode;
       tn.firstChild = makeNamedTypeNode(oc.resolvedType, orig.firstChild, line, col);
     }
   } else {
@@ -288,7 +288,7 @@ function makeNamedTypeNode(ty: i32, origTypeNode: usize, line: i32, col: i32): u
 
 function inferTypeFromTypeNode(tnPtr: usize): i32 {
   if (tnPtr == 0) return TY_I32;
-  let tn: AstNode = changetype<AstNode>(tnPtr);
+  let tn: AstNode = tnPtr as AstNode;
   if (tn.resolvedType != 0) return tn.resolvedType;
   if (tn.namePtr == 0 || tn.nameLen <= 0) return TY_I32;
   if (sliceEq(tn.namePtr, tn.nameLen, "i32" as usize, 3)) return TY_I32;
@@ -336,9 +336,9 @@ function makeWorkerFnName(idx: i32, outLenPtr: usize): usize {
 
 function isProgramGlobalOrFn(progPtr: usize, namePtr: usize, nameLen: i32): bool {
   if (progPtr == 0 || namePtr == 0 || nameLen <= 0) return false;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if ((d.kind == NK_GLOBAL_LET || d.kind == NK_FN) && d.namePtr != 0 && sliceEq(d.namePtr, d.nameLen, namePtr, nameLen)) {
       return true;
     }
@@ -351,7 +351,7 @@ function findParVar(ctx: ParOutlineCtx, origIdx: i32, namePtr: usize, nameLen: i
   let cur: usize = ctx.varHead;
   if (origIdx > 0) {
     while (cur != 0) {
-      let v: ParVarEntry = changetype<ParVarEntry>(cur);
+      let v: ParVarEntry = cur as ParVarEntry;
       if (v.origIdx == origIdx && namePtr != 0 && v.namePtr != 0 && sliceEq(v.namePtr, v.nameLen, namePtr, nameLen)) {
         return cur;
       }
@@ -361,7 +361,7 @@ function findParVar(ctx: ParOutlineCtx, origIdx: i32, namePtr: usize, nameLen: i
   if (namePtr != 0 && nameLen > 0) {
     cur = ctx.varHead;
     while (cur != 0) {
-      let v: ParVarEntry = changetype<ParVarEntry>(cur);
+      let v: ParVarEntry = cur as ParVarEntry;
       if (v.namePtr != 0 && sliceEq(v.namePtr, v.nameLen, namePtr, nameLen)) {
         return cur;
       }
@@ -386,7 +386,7 @@ function addParVar(
   ctx.nextLocal += 1;
   store<i32>(ctx.localTypesPtr + ((newIdx * 4) as usize), typeId);
   let vp: usize = alloc(sizeof(ParVarEntry));
-  let v: ParVarEntry = changetype<ParVarEntry>(vp);
+  let v: ParVarEntry = vp as ParVarEntry;
   v.origIdx = origIdx;
   v.namePtr = namePtr;
   v.nameLen = nameLen;
@@ -394,14 +394,14 @@ function addParVar(
   v.typeId = typeId;
   v.typeNode = typeNode;
   v.isCaptured = isCaptured;
-  v.capSlot = isCaptured != 0 ? ctx.capCount : -1;
+  v.capSlot = ctx.capCount if isCaptured != 0 else -1;
   if (isCaptured != 0) ctx.capCount += 1;
   v.next = 0;
   if (ctx.varHead == 0) {
     ctx.varHead = vp;
     ctx.varTail = vp;
   } else {
-    changetype<ParVarEntry>(ctx.varTail).next = vp;
+    (ctx.varTail as ParVarEntry).next = vp;
     ctx.varTail = vp;
   }
   return vp;
@@ -409,10 +409,10 @@ function addParVar(
 
 function preRegisterBodyLets(ctx: ParOutlineCtx, nodePtr: usize): void {
   if (nodePtr == 0) return;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   let k: i32 = n.kind;
   if (k == NK_LET) {
-    let ty: i32 = n.resolvedType != 0 ? n.resolvedType : inferTypeFromTypeNode(n.typeNode);
+    let ty: i32 = n.resolvedType if n.resolvedType != 0 else inferTypeFromTypeNode(n.typeNode);
     if (findParVar(ctx, n.resolvedIdx, n.namePtr, n.nameLen) == 0) {
       addParVar(ctx, n.resolvedIdx, n.namePtr, n.nameLen, ty, n.typeNode, 0);
     }
@@ -422,7 +422,7 @@ function preRegisterBodyLets(ctx: ParOutlineCtx, nodePtr: usize): void {
     let c: usize = n.firstChild;
     while (c != 0) {
       preRegisterBodyLets(ctx, c);
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return;
   }
@@ -454,7 +454,7 @@ function cloneAstNodeBase(srcPtr: usize): usize {
     store<u8>(dstPtr + (i as usize), load<u8>(srcPtr + (i as usize)));
     i += 1;
   }
-  let dst: AstNode = changetype<AstNode>(dstPtr);
+  let dst: AstNode = dstPtr as AstNode;
   dst.left = 0;
   dst.right = 0;
   dst.extra = 0;
@@ -465,10 +465,10 @@ function cloneAstNodeBase(srcPtr: usize): usize {
 
 function cloneAndRemapExpr(ctx: ParOutlineCtx, exprPtr: usize): usize {
   if (exprPtr == 0) return 0;
-  let src: AstNode = changetype<AstNode>(exprPtr);
+  let src: AstNode = exprPtr as AstNode;
   let k: i32 = src.kind;
   let dstPtr: usize = cloneAstNodeBase(exprPtr);
-  let dst: AstNode = changetype<AstNode>(dstPtr);
+  let dst: AstNode = dstPtr as AstNode;
 
   if (k == NK_INT || k == NK_FLOAT || k == NK_BOOL || k == NK_STR) {
     return dstPtr;
@@ -478,11 +478,11 @@ function cloneAndRemapExpr(ctx: ParOutlineCtx, exprPtr: usize): usize {
     if (src.resolvedIdx >= 0 && src.intVal == 0 && !isProgramGlobalOrFn(ctx.progPtr, src.namePtr, src.nameLen)) {
       let vp: usize = findParVar(ctx, src.resolvedIdx, src.namePtr, src.nameLen);
       if (vp == 0) {
-        let ty: i32 = src.resolvedType != 0 ? src.resolvedType : TY_I32;
+        let ty: i32 = src.resolvedType if src.resolvedType != 0 else TY_I32;
         vp = addParVar(ctx, src.resolvedIdx, src.namePtr, src.nameLen, ty, 0, 1);
       }
       if (vp != 0) {
-        let v: ParVarEntry = changetype<ParVarEntry>(vp);
+        let v: ParVarEntry = vp as ParVarEntry;
         dst.resolvedIdx = v.newIdx;
         dst.resolvedType = v.typeId;
       }
@@ -492,7 +492,7 @@ function cloneAndRemapExpr(ctx: ParOutlineCtx, exprPtr: usize): usize {
 
   if (k == NK_CALL) {
     if (src.left != 0) {
-      let cal: AstNode = changetype<AstNode>(src.left);
+      let cal: AstNode = src.left as AstNode;
       if (cal.kind == NK_IDENT) {
         dst.left = cloneAstNodeBase(src.left);
       } else {
@@ -503,12 +503,10 @@ function cloneAndRemapExpr(ctx: ParOutlineCtx, exprPtr: usize): usize {
     let a: usize = src.firstChild;
     let ai: i32 = 0;
     while (a != 0) {
-      let ca: usize = (isFnRefCall && ai == 0 && changetype<AstNode>(a).kind == NK_IDENT)
-        ? cloneAstNodeBase(a)
-        : cloneAndRemapExpr(ctx, a);
+      let ca: usize = cloneAstNodeBase(a) if (isFnRefCall && ai == 0 && (a as AstNode).kind == NK_IDENT) else cloneAndRemapExpr(ctx, a);
       appendChild(dstPtr, ca);
       ai += 1;
-      a = changetype<AstNode>(a).next;
+      a = (a as AstNode).next;
     }
     return dstPtr;
   }
@@ -517,10 +515,10 @@ function cloneAndRemapExpr(ctx: ParOutlineCtx, exprPtr: usize): usize {
     if (src.left != 0) dst.left = cloneAstNodeBase(src.left);
     let ch: usize = src.firstChild;
     while (ch != 0) {
-      let cn: AstNode = changetype<AstNode>(ch);
+      let cn: AstNode = ch as AstNode;
       let cch: usize = cloneAstNodeBase(ch);
       if (cn.kind == NK_PROP && cn.right != 0) {
-        changetype<AstNode>(cch).right = cloneAndRemapExpr(ctx, cn.right);
+        (cch as AstNode).right = cloneAndRemapExpr(ctx, cn.right);
       } else {
         cch = cloneAndRemapExpr(ctx, ch);
       }
@@ -534,7 +532,7 @@ function cloneAndRemapExpr(ctx: ParOutlineCtx, exprPtr: usize): usize {
     let ch: usize = src.firstChild;
     while (ch != 0) {
       appendChild(dstPtr, cloneAndRemapExpr(ctx, ch));
-      ch = changetype<AstNode>(ch).next;
+      ch = (ch as AstNode).next;
     }
     return dstPtr;
   }
@@ -547,23 +545,23 @@ function cloneAndRemapExpr(ctx: ParOutlineCtx, exprPtr: usize): usize {
 
 function cloneAndRemapStmt(ctx: ParOutlineCtx, stmtPtr: usize): usize {
   if (stmtPtr == 0) return 0;
-  let src: AstNode = changetype<AstNode>(stmtPtr);
+  let src: AstNode = stmtPtr as AstNode;
   let k: i32 = src.kind;
   let dstPtr: usize = cloneAstNodeBase(stmtPtr);
-  let dst: AstNode = changetype<AstNode>(dstPtr);
+  let dst: AstNode = dstPtr as AstNode;
 
   if (k == NK_BLOCK) {
     let c: usize = src.firstChild;
     while (c != 0) {
       appendChild(dstPtr, cloneAndRemapStmt(ctx, c));
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return dstPtr;
   }
   if (k == NK_LET) {
     let vp: usize = findParVar(ctx, src.resolvedIdx, src.namePtr, src.nameLen);
     if (vp != 0) {
-      let v: ParVarEntry = changetype<ParVarEntry>(vp);
+      let v: ParVarEntry = vp as ParVarEntry;
       dst.resolvedIdx = v.newIdx;
       dst.resolvedType = v.typeId;
     }
@@ -602,7 +600,7 @@ function cloneAndRemapStmt(ctx: ParOutlineCtx, stmtPtr: usize): usize {
 
 function makeParamNode(namePtr: usize, nameLen: i32, ty: i32, idx: i32, line: i32, col: i32): usize {
   let pPtr: usize = newNode(NK_PARAM, line, col);
-  let p: AstNode = changetype<AstNode>(pPtr);
+  let p: AstNode = pPtr as AstNode;
   p.namePtr = namePtr;
   p.nameLen = nameLen;
   p.typeNode = makeNamedTypeNode(ty, 0, line, col);
@@ -613,7 +611,7 @@ function makeParamNode(namePtr: usize, nameLen: i32, ty: i32, idx: i32, line: i3
 
 function makeLocalIdent(namePtr: usize, nameLen: i32, idx: i32, ty: i32, line: i32, col: i32): usize {
   let idPtr: usize = newNode(NK_IDENT, line, col);
-  let id: AstNode = changetype<AstNode>(idPtr);
+  let id: AstNode = idPtr as AstNode;
   id.namePtr = namePtr;
   id.nameLen = nameLen;
   id.resolvedIdx = idx;
@@ -623,7 +621,7 @@ function makeLocalIdent(namePtr: usize, nameLen: i32, idx: i32, ty: i32, line: i
 
 function makeIntLit(val: i32, ty: i32, line: i32, col: i32): usize {
   let nPtr: usize = newNode(NK_INT, line, col);
-  let n: AstNode = changetype<AstNode>(nPtr);
+  let n: AstNode = nPtr as AstNode;
   n.intVal = val;
   n.resolvedType = ty;
   return nPtr;
@@ -632,7 +630,7 @@ function makeIntLit(val: i32, ty: i32, line: i32, col: i32): usize {
 function makeZeroLit(ty: i32, line: i32, col: i32): usize {
   if (ty == TY_F64 || ty == TY_F32) {
     let fPtr: usize = newNode(NK_FLOAT, line, col);
-    let f: AstNode = changetype<AstNode>(fPtr);
+    let f: AstNode = fPtr as AstNode;
     f.floatVal = 0.0;
     f.resolvedType = ty;
     return fPtr;
@@ -642,7 +640,7 @@ function makeZeroLit(ty: i32, line: i32, col: i32): usize {
 
 function makeBinExpr(op: i32, leftPtr: usize, rightPtr: usize, opTy: i32, resTy: i32, line: i32, col: i32): usize {
   let bPtr: usize = newNode(NK_BINARY, line, col);
-  let b: AstNode = changetype<AstNode>(bPtr);
+  let b: AstNode = bPtr as AstNode;
   b.op = op;
   b.left = leftPtr;
   b.right = rightPtr;
@@ -654,26 +652,26 @@ function makeBinExpr(op: i32, leftPtr: usize, rightPtr: usize, opTy: i32, resTy:
 function nextProgramWasmIdx(progPtr: usize): i32 {
   let cnt: i32 = 0;
   let maxIdx: i32 = -1;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN) {
       cnt += 1;
       if (d.resolvedIdx > maxIdx) maxIdx = d.resolvedIdx;
     }
     cur = d.next;
   }
-  return maxIdx >= cnt ? maxIdx + 1 : cnt;
+  return maxIdx + 1 if maxIdx >= cnt else cnt;
 }
 
 @unsafe
 function outlineParallelLoop(progPtr: usize, loopPtr: usize): usize {
   if (progPtr == 0 || loopPtr == 0) return 0;
-  let loopNode: AstNode = changetype<AstNode>(loopPtr);
+  let loopNode: AstNode = loopPtr as AstNode;
   if (loopNode.kind != NK_FOR) return 0;
 
-  let line: i32 = loopNode.line > 0 ? loopNode.line : 1;
-  let col: i32 = loopNode.col > 0 ? loopNode.col : 1;
+  let line: i32 = loopNode.line if loopNode.line > 0 else 1;
+  let col: i32 = loopNode.col if loopNode.col > 0 else 1;
 
   let nameLenPtr: usize = alloc(4);
   let fnNamePtr: usize = makeWorkerFnName(gOutlinedCount, nameLenPtr);
@@ -681,7 +679,7 @@ function outlineParallelLoop(progPtr: usize, loopPtr: usize): usize {
   let wasmIdx: i32 = nextProgramWasmIdx(progPtr);
 
   let fnPtr: usize = newNode(NK_FN, line, col);
-  let fnNode: AstNode = changetype<AstNode>(fnPtr);
+  let fnNode: AstNode = fnPtr as AstNode;
   fnNode.namePtr = fnNamePtr;
   fnNode.nameLen = fnNameLen;
   fnNode.op = 0;
@@ -700,7 +698,7 @@ function outlineParallelLoop(progPtr: usize, loopPtr: usize): usize {
   store<i32>(localTypesPtr + 8, TY_USIZE);
 
   let ctxPtr: usize = alloc(sizeof(ParOutlineCtx));
-  let ctx: ParOutlineCtx = changetype<ParOutlineCtx>(ctxPtr);
+  let ctx: ParOutlineCtx = ctxPtr as ParOutlineCtx;
   ctx.progPtr = progPtr;
   ctx.varHead = 0;
   ctx.varTail = 0;
@@ -716,30 +714,30 @@ function outlineParallelLoop(progPtr: usize, loopPtr: usize): usize {
   let ivTypeNode: usize = 0;
   if (loopNode.extra != 0) {
     let initPtr: usize = loopNode.extra;
-    if (changetype<AstNode>(initPtr).kind == NK_BLOCK && changetype<AstNode>(initPtr).firstChild != 0) {
-      initPtr = changetype<AstNode>(initPtr).firstChild;
+    if ((initPtr as AstNode).kind == NK_BLOCK && (initPtr as AstNode).firstChild != 0) {
+      initPtr = (initPtr as AstNode).firstChild;
     }
-    let initNode: AstNode = changetype<AstNode>(initPtr);
+    let initNode: AstNode = initPtr as AstNode;
     if (initNode.kind == NK_LET && initNode.namePtr != 0 && initNode.nameLen > 0) {
       ivPtr = initNode.namePtr;
       ivLen = initNode.nameLen;
       ivOldIdx = initNode.resolvedIdx;
-      ivType = initNode.resolvedType != 0 ? initNode.resolvedType : inferTypeFromTypeNode(initNode.typeNode);
+      ivType = initNode.resolvedType if initNode.resolvedType != 0 else inferTypeFromTypeNode(initNode.typeNode);
       ivTypeNode = initNode.typeNode;
     } else if (initNode.kind == NK_EXPR_STMT && initNode.left != 0) {
-      let asgn: AstNode = changetype<AstNode>(initNode.left);
-      if (asgn.kind == NK_ASSIGN && asgn.left != 0 && changetype<AstNode>(asgn.left).kind == NK_IDENT) {
-        let lhs: AstNode = changetype<AstNode>(asgn.left);
+      let asgn: AstNode = initNode.left as AstNode;
+      if (asgn.kind == NK_ASSIGN && asgn.left != 0 && (asgn.left as AstNode).kind == NK_IDENT) {
+        let lhs: AstNode = asgn.left as AstNode;
         ivPtr = lhs.namePtr;
         ivLen = lhs.nameLen;
         ivOldIdx = lhs.resolvedIdx;
-        ivType = lhs.resolvedType != 0 ? lhs.resolvedType : TY_I32;
+        ivType = lhs.resolvedType if lhs.resolvedType != 0 else TY_I32;
       }
     }
   }
 
   let ivVarPtr: usize = addParVar(ctx, ivOldIdx, ivPtr, ivLen, ivType, ivTypeNode, 0);
-  let ivNewIdx: i32 = ivVarPtr != 0 ? changetype<ParVarEntry>(ivVarPtr).newIdx : 3;
+  let ivNewIdx: i32 = (ivVarPtr as ParVarEntry).newIdx if ivVarPtr != 0 else 3;
 
   // Pre-register any local `let` declarations inside the loop body before cloning
   preRegisterBodyLets(ctx, loopNode.firstChild);
@@ -748,7 +746,7 @@ function outlineParallelLoop(progPtr: usize, loopPtr: usize): usize {
   let clonedBody: usize = cloneAndRemapStmt(ctx, loopNode.firstChild);
   if (clonedBody == 0) {
     clonedBody = newNode(NK_BLOCK, line, col);
-  } else if (changetype<AstNode>(clonedBody).kind != NK_BLOCK) {
+  } else if ((clonedBody as AstNode).kind != NK_BLOCK) {
     let wrap: usize = newNode(NK_BLOCK, line, col);
     appendChild(wrap, clonedBody);
     clonedBody = wrap;
@@ -759,7 +757,7 @@ function outlineParallelLoop(progPtr: usize, loopPtr: usize): usize {
     clonedStep = cloneAndRemapExpr(ctx, loopNode.right);
   } else {
     let stepAsgn: usize = newNode(NK_ASSIGN, line, col);
-    let sa: AstNode = changetype<AstNode>(stepAsgn);
+    let sa: AstNode = stepAsgn as AstNode;
     sa.op = TK_EQ;
     sa.left = makeLocalIdent(ivPtr, ivLen, ivNewIdx, ivType, line, col);
     sa.right = makeBinExpr(
@@ -778,13 +776,13 @@ function outlineParallelLoop(progPtr: usize, loopPtr: usize): usize {
   // Assemble worker function body:
   // 1. Captured variable initializations + conditional loads from `ctx`
   let bodyBlk: usize = newNode(NK_BLOCK, line, col);
-  let loadBlk: usize = ctx.capCount > 0 ? newNode(NK_BLOCK, line, col) : 0;
+  let loadBlk: usize = newNode(NK_BLOCK, line, col) if ctx.capCount > 0 else 0;
   let vCur: usize = ctx.varHead;
   while (vCur != 0) {
-    let ve: ParVarEntry = changetype<ParVarEntry>(vCur);
+    let ve: ParVarEntry = vCur as ParVarEntry;
     if (ve.isCaptured != 0) {
       let letCapPtr: usize = newNode(NK_LET, line, col);
-      let lc: AstNode = changetype<AstNode>(letCapPtr);
+      let lc: AstNode = letCapPtr as AstNode;
       lc.namePtr = ve.namePtr;
       lc.nameLen = ve.nameLen;
       lc.typeNode = makeNamedTypeNode(ve.typeId, ve.typeNode, line, col);
@@ -795,9 +793,7 @@ function outlineParallelLoop(progPtr: usize, loopPtr: usize): usize {
 
       // `cap = load<T>(ctx + slot * 8);`
       let offBytes: i32 = ve.capSlot * 8;
-      let ptrExpr: usize = offBytes == 0
-        ? makeLocalIdent("ctx" as usize, 3, 2, TY_USIZE, line, col)
-        : makeBinExpr(
+      let ptrExpr: usize = makeLocalIdent("ctx" as usize, 3, 2, TY_USIZE, line, col) if offBytes == 0 else makeBinExpr(
             TK_PLUS,
             makeLocalIdent("ctx" as usize, 3, 2, TY_USIZE, line, col),
             makeIntLit(offBytes, TY_I32, line, col),
@@ -807,10 +803,10 @@ function outlineParallelLoop(progPtr: usize, loopPtr: usize): usize {
             col
           );
       let callPtr: usize = newNode(NK_CALL, line, col);
-      let cn: AstNode = changetype<AstNode>(callPtr);
+      let cn: AstNode = callPtr as AstNode;
       let loadId: usize = newNode(NK_IDENT, line, col);
-      changetype<AstNode>(loadId).namePtr = "load" as usize;
-      changetype<AstNode>(loadId).nameLen = 4;
+      (loadId as AstNode).namePtr = "load" as usize;
+      (loadId as AstNode).nameLen = 4;
       cn.left = loadId;
       cn.firstChild = ptrExpr;
       cn.extra = makeNamedTypeNode(ve.typeId, ve.typeNode, line, col);
@@ -818,14 +814,14 @@ function outlineParallelLoop(progPtr: usize, loopPtr: usize): usize {
       cn.resolvedType = ve.typeId;
 
       let asgnPtr: usize = newNode(NK_ASSIGN, line, col);
-      let an: AstNode = changetype<AstNode>(asgnPtr);
+      let an: AstNode = asgnPtr as AstNode;
       an.op = TK_EQ;
       an.left = makeLocalIdent(ve.namePtr, ve.nameLen, ve.newIdx, ve.typeId, line, col);
       an.right = callPtr;
       an.resolvedType = ve.typeId;
 
       let esPtr: usize = newNode(NK_EXPR_STMT, line, col);
-      changetype<AstNode>(esPtr).left = asgnPtr;
+      (esPtr as AstNode).left = asgnPtr;
       appendChild(loadBlk, esPtr);
     }
     vCur = ve.next;
@@ -833,7 +829,7 @@ function outlineParallelLoop(progPtr: usize, loopPtr: usize): usize {
 
   if (loadBlk != 0) {
     let guardPtr: usize = newNode(NK_IF, line, col);
-    let gn: AstNode = changetype<AstNode>(guardPtr);
+    let gn: AstNode = guardPtr as AstNode;
     gn.left = makeBinExpr(
       TK_NEQ,
       makeLocalIdent("ctx" as usize, 3, 2, TY_USIZE, line, col),
@@ -849,7 +845,7 @@ function outlineParallelLoop(progPtr: usize, loopPtr: usize): usize {
 
   // 2. Range loop `for (let <iv>: i32 = lo; <iv> < hi; <step>) { <clonedBody> }`
   let initLetPtr: usize = newNode(NK_LET, line, col);
-  let il: AstNode = changetype<AstNode>(initLetPtr);
+  let il: AstNode = initLetPtr as AstNode;
   il.namePtr = ivPtr;
   il.nameLen = ivLen;
   il.typeNode = makeNamedTypeNode(ivType, ivTypeNode, line, col);
@@ -868,7 +864,7 @@ function outlineParallelLoop(progPtr: usize, loopPtr: usize): usize {
   );
 
   let rangeForPtr: usize = newNode(NK_FOR, line, col);
-  let rf: AstNode = changetype<AstNode>(rangeForPtr);
+  let rf: AstNode = rangeForPtr as AstNode;
   rf.extra = initLetPtr;
   rf.left = condExpr;
   rf.right = clonedStep;
@@ -877,7 +873,7 @@ function outlineParallelLoop(progPtr: usize, loopPtr: usize): usize {
 
   // 3. `return 0;`
   let retPtr: usize = newNode(NK_RETURN, line, col);
-  let rn: AstNode = changetype<AstNode>(retPtr);
+  let rn: AstNode = retPtr as AstNode;
   rn.left = makeIntLit(0, TY_I32, line, col);
   rn.resolvedType = TY_I32;
   appendChild(bodyBlk, retPtr);
@@ -887,9 +883,9 @@ function outlineParallelLoop(progPtr: usize, loopPtr: usize): usize {
   fnNode.extPtr = localTypesPtr;
 
   appendChild(progPtr, fnPtr);
-  let prog: AstNode = changetype<AstNode>(progPtr);
+  let prog: AstNode = progPtr as AstNode;
   if (prog.extra != 0) {
-    let chkCtx: CheckContext = changetype<CheckContext>(prog.extra);
+    let chkCtx: CheckContext = prog.extra as CheckContext;
     chkCtx.defFnCount += 1;
   }
 
@@ -899,13 +895,13 @@ function outlineParallelLoop(progPtr: usize, loopPtr: usize): usize {
 
 function outlineMarkedLoopsInStmt(progPtr: usize, stmtPtr: usize): void {
   if (stmtPtr == 0) return;
-  let n: AstNode = changetype<AstNode>(stmtPtr);
+  let n: AstNode = stmtPtr as AstNode;
   let k: i32 = n.kind;
   if (k == NK_BLOCK) {
     let cur: usize = n.firstChild;
     while (cur != 0) {
       outlineMarkedLoopsInStmt(progPtr, cur);
-      cur = changetype<AstNode>(cur).next;
+      cur = (cur as AstNode).next;
     }
     return;
   }
@@ -932,7 +928,7 @@ function outlineMarkedLoopsInStmt(progPtr: usize, stmtPtr: usize): void {
 
 export function parallelLowerFn(fnPtr: usize): i32 {
   if (!isParallelFn(fnPtr)) return 0;
-  let decl: AstNode = changetype<AstNode>(fnPtr);
+  let decl: AstNode = fnPtr as AstNode;
   decl.op = decl.op | PARALLEL_FN_FLAG;
   if ((decl.op & 2) != 0 || decl.right == 0) return 0;
   return annotateParallelLoopsInStmt(decl.right, true);
@@ -946,16 +942,16 @@ export function parallelLowerProgram(progPtr: usize): i32 {
   let parallelFns: i32 = 0;
 
   let lastOrig: usize = 0;
-  let scan: usize = changetype<AstNode>(progPtr).firstChild;
+  let scan: usize = (progPtr as AstNode).firstChild;
   while (scan != 0) {
     lastOrig = scan;
-    scan = changetype<AstNode>(scan).next;
+    scan = (scan as AstNode).next;
   }
   if (lastOrig == 0) return 0;
 
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let decl: AstNode = changetype<AstNode>(cur);
+    let decl: AstNode = cur as AstNode;
     let nxt: usize = decl.next;
     if (isParallelFn(cur)) {
       parallelFns += 1;
@@ -989,7 +985,7 @@ let collectTail: usize = 0;
 @unsafe
 function appendParallelLoopInfo(fnPtr: usize, loopPtr: usize, chunkHint: i32): void {
   let infoPtr: usize = alloc(sizeof(ParallelLoopInfo));
-  let info: ParallelLoopInfo = changetype<ParallelLoopInfo>(infoPtr);
+  let info: ParallelLoopInfo = infoPtr as ParallelLoopInfo;
   info.fnPtr = fnPtr;
   info.loopPtr = loopPtr;
   info.chunkHint = chunkHint;
@@ -998,20 +994,20 @@ function appendParallelLoopInfo(fnPtr: usize, loopPtr: usize, chunkHint: i32): v
     collectHead = infoPtr;
     collectTail = infoPtr;
   } else {
-    changetype<ParallelLoopInfo>(collectTail).next = infoPtr;
+    (collectTail as ParallelLoopInfo).next = infoPtr;
     collectTail = infoPtr;
   }
 }
 
 function collectParallelLoopsInStmt(stmtPtr: usize, fnPtr: usize, chunkHint: i32): void {
   if (stmtPtr == 0) return;
-  let n: AstNode = changetype<AstNode>(stmtPtr);
+  let n: AstNode = stmtPtr as AstNode;
   let k: i32 = n.kind;
   if (k == NK_BLOCK) {
     let cur: usize = n.firstChild;
     while (cur != 0) {
       collectParallelLoopsInStmt(cur, fnPtr, chunkHint);
-      cur = changetype<AstNode>(cur).next;
+      cur = (cur as AstNode).next;
     }
     return;
   }
@@ -1037,13 +1033,13 @@ function collectParallelLoopsInStmt(stmtPtr: usize, fnPtr: usize, chunkHint: i32
 }
 
 @unsafe
-export fn collectParallelLoops(progPtr: usize): usize {
+export function collectParallelLoops(progPtr: usize): usize {
   if (progPtr == 0) return 0;
   collectHead = 0;
   collectTail = 0;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let decl: AstNode = changetype<AstNode>(cur);
+    let decl: AstNode = cur as AstNode;
     if (decl.kind == NK_FN && (decl.op & 2) == 0 && decl.right != 0) {
       let hint: i32 = parallelFnChunkHint(cur);
       collectParallelLoopsInStmt(decl.right, cur, hint);
@@ -1058,14 +1054,14 @@ export fn collectParallelLoops(progPtr: usize): usize {
 
 function countParallelLoopsInStmt(stmtPtr: usize): i32 {
   if (stmtPtr == 0) return 0;
-  let n: AstNode = changetype<AstNode>(stmtPtr);
+  let n: AstNode = stmtPtr as AstNode;
   let k: i32 = n.kind;
   let count: i32 = 0;
   if (k == NK_BLOCK) {
     let cur: usize = n.firstChild;
     while (cur != 0) {
       count += countParallelLoopsInStmt(cur);
-      cur = changetype<AstNode>(cur).next;
+      cur = (cur as AstNode).next;
     }
     return count;
   }
@@ -1088,12 +1084,12 @@ function countParallelLoopsInStmt(stmtPtr: usize): i32 {
   return 0;
 }
 
-export fn countParallelLoops(progPtr: usize): i32 {
+export function countParallelLoops(progPtr: usize): i32 {
   if (progPtr == 0) return 0;
   let total: i32 = 0;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let decl: AstNode = changetype<AstNode>(cur);
+    let decl: AstNode = cur as AstNode;
     if (decl.kind == NK_FN && (decl.op & 2) == 0 && decl.right != 0) {
       total += countParallelLoopsInStmt(decl.right);
     }

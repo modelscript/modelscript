@@ -122,15 +122,15 @@ function allocEdgeArrays(sc: DiagramScene, cap: i32): void {
   sc.routeLen = stdAlloc(cap * i32Stride) as ptr<i32>;
 }
 
-export fn diagNew(nodeCap: i32, edgeCap: i32, darkTheme: i32): usize {
-  let nc: i32 = nodeCap > 8 ? nodeCap : 16;
-  let ec: i32 = edgeCap > 8 ? edgeCap : 16;
+export function diagNew(nodeCap: i32, edgeCap: i32, darkTheme: i32): usize {
+  let nc: i32 = nodeCap if nodeCap > 8 else 16;
+  let ec: i32 = edgeCap if edgeCap > 8 else 16;
   let pc: i32 = ec * 8;
   if (pc < 64) pc = 64;
 
   let scPtr: usize = stdAlloc(sizeof(DiagramScene) as i32);
   if (scPtr == 0) return 0;
-  let sc: DiagramScene = changetype<DiagramScene>(scPtr);
+  let sc: DiagramScene = (scPtr as DiagramScene);
 
   sc.nodeCount = 0;
   sc.nodeCap = nc;
@@ -145,14 +145,14 @@ export fn diagNew(nodeCap: i32, edgeCap: i32, darkTheme: i32): usize {
   sc.ptsY = stdAlloc(pc * f64Stride) as ptr<f64>;
   sc.ptsCount = 0;
   sc.ptsCap = pc;
-  sc.darkTheme = darkTheme != 0 ? 1 : 0;
+  sc.darkTheme = 1 if darkTheme != 0 else 0;
 
   return scPtr;
 }
 
 function growNodes(sc: DiagramScene): void {
   let n: i32 = sc.nodeCount;
-  let newCap: i32 = sc.nodeCap > 0 ? sc.nodeCap * 2 : 16;
+  let newCap: i32 = sc.nodeCap * 2 if sc.nodeCap > 0 else 16;
   sc.parentIdx = growI32(sc.parentIdx, n, newCap);
   sc.kind = growI32(sc.kind, n, newCap);
   sc.x = growF64(sc.x, n, newCap);
@@ -172,7 +172,7 @@ function growNodes(sc: DiagramScene): void {
 
 function growEdges(sc: DiagramScene): void {
   let m: i32 = sc.edgeCount;
-  let newCap: i32 = sc.edgeCap > 0 ? sc.edgeCap * 2 : 16;
+  let newCap: i32 = sc.edgeCap * 2 if sc.edgeCap > 0 else 16;
   sc.edgeSrc = growI32(sc.edgeSrc, m, newCap);
   sc.edgeDst = growI32(sc.edgeDst, m, newCap);
   sc.edgeKind = growI32(sc.edgeKind, m, newCap);
@@ -183,7 +183,7 @@ function growEdges(sc: DiagramScene): void {
   sc.edgeCap = newCap;
 }
 
-export fn diagAddNode(
+export function diagAddNode(
   scPtr: usize,
   parentIdx: i32,
   kind: i32,
@@ -197,20 +197,20 @@ export fn diagAddNode(
   colorHexLen: i32
 ): i32 {
   if (scPtr == 0) return -1;
-  let sc: DiagramScene = changetype<DiagramScene>(scPtr);
+  let sc: DiagramScene = (scPtr as DiagramScene);
   if (sc.nodeCount >= sc.nodeCap) {
     growNodes(sc);
   }
   let idx: i32 = sc.nodeCount;
 
-  let lLen: i32 = labelPtr != 0 && labelLen > 0 ? labelLen : 0;
-  let sLen: i32 = subLabelPtr != 0 && subLabelLen > 0 ? subLabelLen : 0;
-  let cLen: i32 = colorHexPtr != 0 && colorHexLen > 0 ? colorHexLen : 0;
+  let lLen: i32 = labelLen if labelPtr != 0 && labelLen > 0 else 0;
+  let sLen: i32 = subLabelLen if subLabelPtr != 0 && subLabelLen > 0 else 0;
+  let cLen: i32 = colorHexLen if colorHexPtr != 0 && colorHexLen > 0 else 0;
 
   let nw: f64 = w;
   let nh: f64 = h;
   if (nw <= 0.0) {
-    let maxCh: i32 = lLen > sLen ? lLen : sLen;
+    let maxCh: i32 = lLen if lLen > sLen else sLen;
     if (maxCh < 8) maxCh = 8;
     if (kind == (DiagNodeKind.Port as i32)) {
       nw = (maxCh * 7 + 20) as f64;
@@ -223,9 +223,9 @@ export fn diagAddNode(
   }
   if (nh <= 0.0) {
     if (kind == (DiagNodeKind.Port as i32)) {
-      nh = sLen > 0 ? 40.0 : 30.0;
+      nh = 40.0 if sLen > 0 else 30.0;
     } else {
-      nh = sLen > 0 ? 68.0 : 48.0;
+      nh = 68.0 if sLen > 0 else 48.0;
     }
   }
 
@@ -237,17 +237,17 @@ export fn diagAddNode(
   sc.h[idx] = nh;
   sc.layer[idx] = 0;
   sc.order[idx] = idx;
-  sc.labelPtr[idx] = lLen > 0 ? labelPtr : 0;
+  sc.labelPtr[idx] = labelPtr if lLen > 0 else 0;
   sc.labelLen[idx] = lLen;
-  sc.subLabelPtr[idx] = sLen > 0 ? subLabelPtr : 0;
+  sc.subLabelPtr[idx] = subLabelPtr if sLen > 0 else 0;
   sc.subLabelLen[idx] = sLen;
-  sc.colorHexPtr[idx] = cLen > 0 ? colorHexPtr : 0;
+  sc.colorHexPtr[idx] = colorHexPtr if cLen > 0 else 0;
   sc.colorHexLen[idx] = cLen;
   sc.nodeCount = idx + 1;
   return idx;
 }
 
-export fn diagAddEdge(
+export function diagAddEdge(
   scPtr: usize,
   srcIdx: i32,
   dstIdx: i32,
@@ -256,7 +256,7 @@ export fn diagAddEdge(
   labelLen: i32
 ): i32 {
   if (scPtr == 0) return -1;
-  let sc: DiagramScene = changetype<DiagramScene>(scPtr);
+  let sc: DiagramScene = (scPtr as DiagramScene);
   if (srcIdx < 0 || srcIdx >= sc.nodeCount || dstIdx < 0 || dstIdx >= sc.nodeCount) {
     return -1;
   }
@@ -264,11 +264,11 @@ export fn diagAddEdge(
     growEdges(sc);
   }
   let idx: i32 = sc.edgeCount;
-  let lLen: i32 = labelPtr != 0 && labelLen > 0 ? labelLen : 0;
+  let lLen: i32 = labelLen if labelPtr != 0 && labelLen > 0 else 0;
   sc.edgeSrc[idx] = srcIdx;
   sc.edgeDst[idx] = dstIdx;
   sc.edgeKind[idx] = kind;
-  sc.edgeLabelPtr[idx] = lLen > 0 ? labelPtr : 0;
+  sc.edgeLabelPtr[idx] = labelPtr if lLen > 0 else 0;
   sc.edgeLabelLen[idx] = lLen;
   sc.routeOff[idx] = 0;
   sc.routeLen[idx] = 0;
@@ -276,11 +276,11 @@ export fn diagAddEdge(
   return idx;
 }
 
-export fn diagPushWaypoint(scPtr: usize, px: f64, py: f64): i32 {
+export function diagPushWaypoint(scPtr: usize, px: f64, py: f64): i32 {
   if (scPtr == 0) return -1;
-  let sc: DiagramScene = changetype<DiagramScene>(scPtr);
+  let sc: DiagramScene = (scPtr as DiagramScene);
   if (sc.ptsCount >= sc.ptsCap) {
-    let newCap: i32 = sc.ptsCap > 0 ? sc.ptsCap * 2 : 64;
+    let newCap: i32 = sc.ptsCap * 2 if sc.ptsCap > 0 else 64;
     sc.ptsX = growF64(sc.ptsX, sc.ptsCount, newCap);
     sc.ptsY = growF64(sc.ptsY, sc.ptsCount, newCap);
     sc.ptsCap = newCap;
@@ -303,7 +303,7 @@ function hexDigitVal(c: i32): i32 {
 @inline
 function hexLowerChar(n: i32): i32 {
   let d: i32 = n & 15;
-  return d < 10 ? 48 + d : 87 + d;
+  return 48 + d if d < 10 else 87 + d;
 }
 
 function hueToRgb(p: f64, q: f64, tIn: f64): f64 {
@@ -317,7 +317,7 @@ function hueToRgb(p: f64, q: f64, tIn: f64): f64 {
 }
 
 // Invert #RRGGBB (or RRGGBB / #RGB) HSL lightness (L' = 1 - L) for dark/light theme adaptation.
-export fn diagInvertHexColor(hexPtr: usize, hexLen: i32, outBuf: ptr<Buf>): i32 {
+export function diagInvertHexColor(hexPtr: usize, hexLen: i32, outBuf: ptr<Buf>): i32 {
   let outAddr: usize = outBuf as usize;
   if (hexPtr == 0 || outAddr == 0 || hexLen <= 0) return -1;
 
@@ -365,9 +365,9 @@ export fn diagInvertHexColor(hexPtr: usize, hexLen: i32, outBuf: ptr<Buf>): i32 
   let s: f64 = 0.0;
 
   if (d > 1.0e-9) {
-    s = l > 0.5 ? d / (2.0 - cMax - cMin) : d / (cMax + cMin);
+    s = d / (2.0 - cMax - cMin) if l > 0.5 else d / (cMax + cMin);
     if (cMax == r) {
-      h = (g - b) / d + (g < b ? 6.0 : 0.0);
+      h = (g - b) / d + (6.0 if g < b else 0.0);
     } else if (cMax == g) {
       h = (b - r) / d + 2.0;
     } else {
@@ -383,7 +383,7 @@ export fn diagInvertHexColor(hexPtr: usize, hexLen: i32, outBuf: ptr<Buf>): i32 
   let nb: f64 = lInv;
 
   if (s > 1.0e-9) {
-    let q: f64 = lInv < 0.5 ? lInv * (1.0 + s) : lInv + s - lInv * s;
+    let q: f64 = lInv * (1.0 + s) if lInv < 0.5 else lInv + s - lInv * s;
     let p: f64 = 2.0 * lInv - q;
     nr = hueToRgb(p, q, h + (1.0 / 3.0));
     ng = hueToRgb(p, q, h);

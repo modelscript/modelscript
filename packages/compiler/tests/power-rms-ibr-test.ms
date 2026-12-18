@@ -7,8 +7,8 @@ import { stdArenaInit } from "../std/alloc/arena";
 import { ScratchPool, scratchPoolNew } from "../std/alloc/scratch-pool";
 import { fabs, isFiniteF64 } from "../std/math/elementary";
 import { stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufStr } from "../std/text/buf";
-import { DyrModelKind } from "../std/sci/power-models/registry";
-import { ModalAnalysisResult } from "../std/sci/power-modal";
+import { DyrModelKind } from "../std/domain/power/models/registry";
+import { ModalAnalysisResult } from "../std/domain/power/power-modal";
 import {
   RmsDaeSystem,
   rmsDaeAddDynLoad,
@@ -21,7 +21,7 @@ import {
   rmsDaeInitFromPowerFlow,
   rmsDaeNew,
   rmsDaeRun,
-} from "../std/sci/power-rms-dae";
+} from "../std/domain/power/power-rms-dae";
 import {
   BranchId,
   BusId,
@@ -30,12 +30,12 @@ import {
   PowerFlowResult,
   PowerFlowSolver,
   powerFlowSolverNew,
-} from "../std/sci/power-systems";
+} from "../std/domain/power/power-systems";
 import { PsseRawCase } from "../languages/psse/raw-parser";
 import { PsseDyrCase, psseParseDyr } from "../languages/psse/dyr-parser";
 import { psseBuildRmsDae, psseComputeModalAnalysis } from "../languages/psse/rms-modal-bridge";
 
-fn printScaled(label: ptr<u8>, val: f64, scale: f64): void {
+function printScaled(label: ptr<u8>, val: f64, scale: f64): void {
   let buf: usize = stdBufNew(128);
   stdBufStr(buf, label);
   stdBufI32(buf, (val * scale) as i32);
@@ -43,15 +43,15 @@ fn printScaled(label: ptr<u8>, val: f64, scale: f64): void {
   host_print(stdBufDataPtr(buf), stdBufLen(buf));
 }
 
-fn unescapeLit(pool: ptr<ScratchPool>, p: ptr<u8>, outLen: ptr<i32>): usize {
+function unescapeLit(pool: ptr<ScratchPool>, p: ptr<u8>, outLen: ptr<i32>): usize {
   let buf: usize = pool.allocBytes(4096);
   let i: i32 = 0;
   let o: i32 = 0;
-  while (load<u8>((p as usize) + (i as usize)) != (0 as u8) && o < 4080) {
+  while (load<u8>((p as usize) + (i as usize)) != (0u8) && o < 4080) {
     let c: u8 = load<u8>((p as usize) + (i as usize));
     if (c == 92) {
       let nxt: u8 = load<u8>((p as usize) + ((i + 1) as usize));
-      if (nxt == 110) { store<u8>(buf + (o as usize), 10 as u8); o += 1; i += 2; continue; }
+      if (nxt == 110) { store<u8>(buf + (o as usize), 10u8); o += 1; i += 2; continue; }
     }
     store<u8>(buf + (o as usize), c);
     o += 1;
@@ -61,7 +61,7 @@ fn unescapeLit(pool: ptr<ScratchPool>, p: ptr<u8>, outLen: ptr<i32>): usize {
   return buf;
 }
 
-fn buildFiveBusPf(pool: ptr<ScratchPool>): ptr<PowerFlowSolver> {
+function buildFiveBusPf(pool: ptr<ScratchPool>): ptr<PowerFlowSolver> {
   let pf: ptr<PowerFlowSolver> = powerFlowSolverNew(pool, 5, 6, 100.0);
   pf.setBus(0 as BusId, BusType.Slack, 1.04, 0.0, 0.0, 0.0);
   pf.setBus(1 as BusId, BusType.Pv, 1.02, 0.0, 50.0, 0.0);
@@ -79,7 +79,7 @@ fn buildFiveBusPf(pool: ptr<ScratchPool>): ptr<PowerFlowSolver> {
   return pf;
 }
 
-fn buildFiveBusMixedSystem(pool: ptr<ScratchPool>, pf: ptr<PowerFlowSolver>): ptr<RmsDaeSystem> {
+function buildFiveBusMixedSystem(pool: ptr<ScratchPool>, pf: ptr<PowerFlowSolver>): ptr<RmsDaeSystem> {
   let sys: ptr<RmsDaeSystem> = rmsDaeNew(pool, pf, 4, 16);
   // Bus 0: GENROU synchronous generator with AVR + GOV
   rmsDaeAddMachine(
@@ -115,7 +115,7 @@ fn buildFiveBusMixedSystem(pool: ptr<ScratchPool>, pf: ptr<PowerFlowSolver>): pt
   return sys;
 }
 
-fn testPsseBridgeMixed(pool: ptr<ScratchPool>): i32 {
+function testPsseBridgeMixed(pool: ptr<ScratchPool>): i32 {
   let raw: ptr<PsseRawCase> = pool.allocBytes(sizeof(PsseRawCase) as i32) as ptr<PsseRawCase>;
   raw.sbase = 100.0;
   raw.nBuses = 5;
@@ -171,7 +171,7 @@ fn testPsseBridgeMixed(pool: ptr<ScratchPool>): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(32);
   let pool: ptr<ScratchPool> = scratchPoolNew(8 * 1024 * 1024);
 

@@ -10,7 +10,7 @@ export struct PscadIndex {
   nSources: i32;
 }
 
-export fn pscadIndexPscx(pool: ptr<ScratchPool>, srcPtr: usize, srcLen: i32): ptr<PscadIndex> {
+export function pscadIndexPscx(pool: ptr<ScratchPool>, srcPtr: usize, srcLen: i32): ptr<PscadIndex> {
   let circ: ptr<PscadCircuit> = pscadParsePscx(pool, srcPtr, srcLen);
   let idx: ptr<PscadIndex> = pool.allocBytes(sizeof(PscadIndex) as i32) as ptr<PscadIndex>;
   idx.nNodes = circ.nNodes;

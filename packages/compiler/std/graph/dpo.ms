@@ -31,12 +31,12 @@ export struct DpoEdge {
 }
 
 export struct DpoGraph {
-  nodesPtr: usize;
+  nodesPtr: ptr<DpoNode>;
   nodeCap: i32;
   nodeCount: i32;
   liveNodes: i32;
   freeNodeHead: i32;
-  edgesPtr: usize;
+  edgesPtr: ptr<DpoEdge>;
   edgeCap: i32;
   edgeCount: i32;
   liveEdges: i32;
@@ -44,81 +44,74 @@ export struct DpoGraph {
   topologyVersion: i32;
 }
 
-function dpoNodePtr(gPtr: usize, nodeId: i32): usize {
-  let g: DpoGraph = changetype<DpoGraph>(gPtr);
-  return g.nodesPtr + (((nodeId - 1) * 16) as usize);
+function dpoNodeAt(g: DpoGraph, nodeId: i32): DpoNode {
+  return ((g.nodesPtr as usize) + (((nodeId - 1) * 16) as usize)) as DpoNode;
 }
 
-function dpoEdgePtr(gPtr: usize, edgeId: i32): usize {
-  let g: DpoGraph = changetype<DpoGraph>(gPtr);
-  return g.edgesPtr + (((edgeId - 1) * 16) as usize);
+function dpoEdgeAt(g: DpoGraph, edgeId: i32): DpoEdge {
+  return ((g.edgesPtr as usize) + (((edgeId - 1) * 16) as usize)) as DpoEdge;
 }
 
-export function dpoNewGraph(nodeCap: i32, edgeCap: i32): usize {
-  let nc: i32 = nodeCap > 8 ? nodeCap : 64;
-  let ec: i32 = edgeCap > 8 ? edgeCap : 128;
-  let gp: usize = stdAlloc(sizeof(DpoGraph));
-  let g: DpoGraph = changetype<DpoGraph>(gp);
+export function dpoNewGraph(nodeCap: i32, edgeCap: i32): DpoGraph {
+  let nc: i32 = nodeCap if nodeCap > 8 else 64;
+  let ec: i32 = edgeCap if edgeCap > 8 else 128;
+  let g: DpoGraph = stdAlloc(sizeof(DpoGraph)) as DpoGraph;
   g.nodeCap = nc;
   g.nodeCount = 0;
   g.liveNodes = 0;
   g.freeNodeHead = 0;
-  g.nodesPtr = stdAlloc(nc * 16);
+  g.nodesPtr = stdAlloc(nc * 16) as ptr<DpoNode>;
 
   g.edgeCap = ec;
   g.edgeCount = 0;
   g.liveEdges = 0;
   g.freeEdgeHead = 0;
-  g.edgesPtr = stdAlloc(ec * 16);
+  g.edgesPtr = stdAlloc(ec * 16) as ptr<DpoEdge>;
   g.topologyVersion = 0;
-  return gp;
+  return g;
 }
 
-export function dpoIsNodeActive(gPtr: usize, nodeId: i32): bool {
-  if (gPtr == 0 || nodeId <= 0) return false;
-  let g: DpoGraph = changetype<DpoGraph>(gPtr);
-  if (nodeId > g.nodeCount) return false;
-  let n: DpoNode = changetype<DpoNode>(dpoNodePtr(gPtr, nodeId));
+export function dpoIsNodeActive(g: DpoGraph, nodeId: i32): bool {
+  if ((g as usize) == 0 || nodeId <= 0 || nodeId > g.nodeCount) return false;
+  let n: DpoNode = dpoNodeAt(g, nodeId);
   let flags: i32 = n.flagsMeta & 0xff;
   return (flags & DPO_FLAG_ACTIVE) != 0 && (flags & DPO_FLAG_TOMBSTONE) == 0;
 }
 
-export function dpoNodeType(gPtr: usize, nodeId: i32): i32 {
-  if (!dpoIsNodeActive(gPtr, nodeId)) return -1;
-  let n: DpoNode = changetype<DpoNode>(dpoNodePtr(gPtr, nodeId));
+export function dpoNodeType(g: DpoGraph, nodeId: i32): i32 {
+  if (!dpoIsNodeActive(g, nodeId)) return -1;
+  let n: DpoNode = dpoNodeAt(g, nodeId);
   return (n.flagsMeta >> 8) & 0xffffff;
 }
 
-export function dpoNodeDegree(gPtr: usize, nodeId: i32): i32 {
-  if (!dpoIsNodeActive(gPtr, nodeId)) return -1;
-  let n: DpoNode = changetype<DpoNode>(dpoNodePtr(gPtr, nodeId));
-  return n.degree;
+export function dpoNodeDegree(g: DpoGraph, nodeId: i32): i32 {
+  if (!dpoIsNodeActive(g, nodeId)) return -1;
+  return dpoNodeAt(g, nodeId).degree;
 }
 
-export function dpoLiveNodeCount(gPtr: usize): i32 {
-  if (gPtr == 0) return 0;
-  return changetype<DpoGraph>(gPtr).liveNodes;
+export function dpoLiveNodeCount(g: DpoGraph): i32 {
+  if ((g as usize) == 0) return 0;
+  return g.liveNodes;
 }
 
-export function dpoLiveEdgeCount(gPtr: usize): i32 {
-  if (gPtr == 0) return 0;
-  return changetype<DpoGraph>(gPtr).liveEdges;
+export function dpoLiveEdgeCount(g: DpoGraph): i32 {
+  if ((g as usize) == 0) return 0;
+  return g.liveEdges;
 }
 
-export function dpoCreateNode(gPtr: usize, nodeType: i32): i32 {
-  if (gPtr == 0) return 0;
-  let g: DpoGraph = changetype<DpoGraph>(gPtr);
+export function dpoCreateNode(g: DpoGraph, nodeType: i32): i32 {
+  if ((g as usize) == 0) return 0;
   let id: i32 = 0;
   if (g.freeNodeHead > 0) {
     id = g.freeNodeHead;
-    let recycled: DpoNode = changetype<DpoNode>(dpoNodePtr(gPtr, id));
+    let recycled: DpoNode = dpoNodeAt(g, id);
     g.freeNodeHead = recycled.nextFree;
   } else {
     if (g.nodeCount >= g.nodeCap) return 0;
     g.nodeCount += 1;
     id = g.nodeCount;
   }
-  let n: DpoNode = changetype<DpoNode>(dpoNodePtr(gPtr, id));
+  let n: DpoNode = dpoNodeAt(g, id);
   n.flagsMeta = ((nodeType & 0xffffff) << 8) | DPO_FLAG_ACTIVE;
   n.degree = 0;
   n.firstEdge = 0;
@@ -128,13 +121,12 @@ export function dpoCreateNode(gPtr: usize, nodeType: i32): i32 {
   return id;
 }
 
-export function dpoAddEdge(gPtr: usize, srcId: i32, dstId: i32, edgeType: i32): i32 {
-  if (!dpoIsNodeActive(gPtr, srcId) || !dpoIsNodeActive(gPtr, dstId)) return 0;
-  let g: DpoGraph = changetype<DpoGraph>(gPtr);
+export function dpoAddEdge(g: DpoGraph, srcId: i32, dstId: i32, edgeType: i32): i32 {
+  if (!dpoIsNodeActive(g, srcId) || !dpoIsNodeActive(g, dstId)) return 0;
   let eId: i32 = 0;
   if (g.freeEdgeHead > 0) {
     eId = g.freeEdgeHead;
-    let recycled: DpoEdge = changetype<DpoEdge>(dpoEdgePtr(gPtr, eId));
+    let recycled: DpoEdge = dpoEdgeAt(g, eId);
     g.freeEdgeHead = recycled.nextOut;
   } else {
     if (g.edgeCount >= g.edgeCap) return 0;
@@ -142,9 +134,9 @@ export function dpoAddEdge(gPtr: usize, srcId: i32, dstId: i32, edgeType: i32): 
     eId = g.edgeCount;
   }
 
-  let srcNode: DpoNode = changetype<DpoNode>(dpoNodePtr(gPtr, srcId));
-  let dstNode: DpoNode = changetype<DpoNode>(dpoNodePtr(gPtr, dstId));
-  let e: DpoEdge = changetype<DpoEdge>(dpoEdgePtr(gPtr, eId));
+  let srcNode: DpoNode = dpoNodeAt(g, srcId);
+  let dstNode: DpoNode = dpoNodeAt(g, dstId);
+  let e: DpoEdge = dpoEdgeAt(g, eId);
   e.src = srcId;
   e.dst = dstId;
   e.flagsMeta = ((edgeType & 0xffffff) << 8) | DPO_FLAG_ACTIVE;
@@ -158,11 +150,9 @@ export function dpoAddEdge(gPtr: usize, srcId: i32, dstId: i32, edgeType: i32): 
   return eId;
 }
 
-export function dpoDeleteEdge(gPtr: usize, edgeId: i32): bool {
-  if (gPtr == 0 || edgeId <= 0) return false;
-  let g: DpoGraph = changetype<DpoGraph>(gPtr);
-  if (edgeId > g.edgeCount) return false;
-  let e: DpoEdge = changetype<DpoEdge>(dpoEdgePtr(gPtr, edgeId));
+export function dpoDeleteEdge(g: DpoGraph, edgeId: i32): bool {
+  if ((g as usize) == 0 || edgeId <= 0 || edgeId > g.edgeCount) return false;
+  let e: DpoEdge = dpoEdgeAt(g, edgeId);
   let flags: i32 = e.flagsMeta & 0xff;
   if ((flags & DPO_FLAG_ACTIVE) == 0 || (flags & DPO_FLAG_TOMBSTONE) != 0) return false;
 
@@ -173,13 +163,13 @@ export function dpoDeleteEdge(gPtr: usize, edgeId: i32): bool {
   e.flagsMeta = (e.flagsMeta & (~0xff)) | DPO_FLAG_TOMBSTONE;
 
   if (srcId > 0 && srcId <= g.nodeCount) {
-    let sn: DpoNode = changetype<DpoNode>(dpoNodePtr(gPtr, srcId));
+    let sn: DpoNode = dpoNodeAt(g, srcId);
     if (sn.firstEdge == edgeId) {
       sn.firstEdge = nextOut;
     } else {
       let prevId: i32 = sn.firstEdge;
       while (prevId > 0) {
-        let pe: DpoEdge = changetype<DpoEdge>(dpoEdgePtr(gPtr, prevId));
+        let pe: DpoEdge = dpoEdgeAt(g, prevId);
         if (pe.nextOut == edgeId) {
           pe.nextOut = nextOut;
           break;
@@ -191,7 +181,7 @@ export function dpoDeleteEdge(gPtr: usize, edgeId: i32): bool {
   }
 
   if (dstId > 0 && dstId <= g.nodeCount) {
-    let dn: DpoNode = changetype<DpoNode>(dpoNodePtr(gPtr, dstId));
+    let dn: DpoNode = dpoNodeAt(g, dstId);
     if (dn.degree > 0) dn.degree -= 1;
   }
 
@@ -202,21 +192,20 @@ export function dpoDeleteEdge(gPtr: usize, edgeId: i32): bool {
   return true;
 }
 
-export function dpoDeleteNode(gPtr: usize, nodeId: i32): bool {
-  if (!dpoIsNodeActive(gPtr, nodeId)) return false;
-  let g: DpoGraph = changetype<DpoGraph>(gPtr);
+export function dpoDeleteNode(g: DpoGraph, nodeId: i32): bool {
+  if (!dpoIsNodeActive(g, nodeId)) return false;
 
   for (let eId: i32 = 1; eId <= g.edgeCount; eId++) {
-    let e: DpoEdge = changetype<DpoEdge>(dpoEdgePtr(gPtr, eId));
+    let e: DpoEdge = dpoEdgeAt(g, eId);
     let eFlags: i32 = e.flagsMeta & 0xff;
     if ((eFlags & DPO_FLAG_ACTIVE) != 0 && (eFlags & DPO_FLAG_TOMBSTONE) == 0) {
       if (e.src == nodeId || e.dst == nodeId) {
-        dpoDeleteEdge(gPtr, eId);
+        dpoDeleteEdge(g, eId);
       }
     }
   }
 
-  let n: DpoNode = changetype<DpoNode>(dpoNodePtr(gPtr, nodeId));
+  let n: DpoNode = dpoNodeAt(g, nodeId);
   n.flagsMeta = (n.flagsMeta & (~0xff)) | DPO_FLAG_TOMBSTONE;
   n.degree = 0;
   n.firstEdge = 0;
@@ -231,7 +220,7 @@ export function dpoDeleteNode(gPtr: usize, nodeId: i32): bool {
 // 1. Identification: no duplicate deleted nodes, and no node both deleted (L\K) and preserved (K).
 // 2. Dangling Edge: every node in delNodes has hostDegree == delMatchedDeg[i].
 export function dpoCheckGluingCondition(
-  gPtr: usize,
+  g: DpoGraph,
   delNodesPtr: usize,
   delMatchedDegPtr: usize,
   delCount: i32,
@@ -252,9 +241,9 @@ export function dpoCheckGluingCondition(
 
   for (let i: i32 = 0; i < delCount; i++) {
     let nodeId: i32 = load<i32>(delNodesPtr + ((i * 4) as usize));
-    if (!dpoIsNodeActive(gPtr, nodeId)) return DPO_STATUS_DANGLING_EDGE;
+    if (!dpoIsNodeActive(g, nodeId)) return DPO_STATUS_DANGLING_EDGE;
     let expectedDeg: i32 = load<i32>(delMatchedDegPtr + ((i * 4) as usize));
-    if (dpoNodeDegree(gPtr, nodeId) != expectedDeg) {
+    if (dpoNodeDegree(g, nodeId) != expectedDeg) {
       return DPO_STATUS_DANGLING_EDGE;
     }
   }
@@ -263,7 +252,7 @@ export function dpoCheckGluingCondition(
 }
 
 export function dpoApplyRule(
-  gPtr: usize,
+  g: DpoGraph,
   delNodesPtr: usize,
   delMatchedDegPtr: usize,
   delCount: i32,
@@ -274,18 +263,18 @@ export function dpoApplyRule(
   outNewNodesPtr: usize
 ): i32 {
   let status: i32 = dpoCheckGluingCondition(
-    gPtr, delNodesPtr, delMatchedDegPtr, delCount, presNodesPtr, presCount
+    g, delNodesPtr, delMatchedDegPtr, delCount, presNodesPtr, presCount
   );
   if (status != DPO_STATUS_OK) return status;
 
   for (let i: i32 = 0; i < delCount; i++) {
     let nodeId: i32 = load<i32>(delNodesPtr + ((i * 4) as usize));
-    dpoDeleteNode(gPtr, nodeId);
+    dpoDeleteNode(g, nodeId);
   }
 
   for (let i: i32 = 0; i < addCount; i++) {
     let nt: i32 = load<i32>(addNodeTypesPtr + ((i * 4) as usize));
-    let created: i32 = dpoCreateNode(gPtr, nt);
+    let created: i32 = dpoCreateNode(g, nt);
     if (outNewNodesPtr != 0) {
       store<i32>(outNewNodesPtr + ((i * 4) as usize), created);
     }
@@ -325,5 +314,5 @@ export function dpoCheckTggLossless(
     if (!inComp) return TGG_INFORMATION_LOSS;
     hasComplementUse = true;
   }
-  return hasComplementUse ? TGG_LOSSLESS_WITH_COMPLEMENT : TGG_PROVEN_LOSSLESS;
+  return TGG_LOSSLESS_WITH_COMPLEMENT if hasComplementUse else TGG_PROVEN_LOSSLESS;
 }

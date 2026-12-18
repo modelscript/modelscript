@@ -15,23 +15,23 @@ import {
   dyrBankStepAll,
   dyrModelBankNew,
   dyrResolveModelKind,
-} from "../std/sci/power-models/registry";
+} from "../std/domain/power/models/registry";
 import { PsseDyrCase, psseParseDyr } from "../languages/psse/dyr-parser";
 
-fn checkName(lit: ptr<u8>, len: i32, expectedKind: DyrModelKind): bool {
+function checkName(lit: ptr<u8>, len: i32, expectedKind: DyrModelKind): bool {
   return dyrResolveModelKind(lit as usize, len) == (expectedKind as i32);
 }
 
-fn unescapeLit(pool: ptr<ScratchPool>, p: ptr<u8>, outLen: ptr<i32>): usize {
+function unescapeLit(pool: ptr<ScratchPool>, p: ptr<u8>, outLen: ptr<i32>): usize {
   let buf: usize = pool.allocBytes(8192);
   let i: i32 = 0;
   let o: i32 = 0;
-  while (load<u8>((p as usize) + (i as usize)) != (0 as u8) && o < 8180) {
+  while (load<u8>((p as usize) + (i as usize)) != (0u8) && o < 8180) {
     let c: u8 = load<u8>((p as usize) + (i as usize));
     if (c == 92) {
       let nxt: u8 = load<u8>((p as usize) + ((i + 1) as usize));
-      if (nxt == 110) { store<u8>(buf + (o as usize), 10 as u8); o += 1; i += 2; continue; }
-      if (nxt == 34) { store<u8>(buf + (o as usize), 34 as u8); o += 1; i += 2; continue; }
+      if (nxt == 110) { store<u8>(buf + (o as usize), 10u8); o += 1; i += 2; continue; }
+      if (nxt == 34) { store<u8>(buf + (o as usize), 34u8); o += 1; i += 2; continue; }
     }
     store<u8>(buf + (o as usize), c);
     o += 1;
@@ -41,7 +41,7 @@ fn unescapeLit(pool: ptr<ScratchPool>, p: ptr<u8>, outLen: ptr<i32>): usize {
   return buf;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(32);
   let pool: ptr<ScratchPool> = scratchPoolNew(4 * 1024 * 1024);
 
@@ -142,8 +142,8 @@ export fn main(): i32 {
   // Initialize and step the parsed bank for 50 steps
   dyrBankInitAll(dyr.bank);
   for (let s: i32 = 0; s < 50; s += 1) {
-    let vm: f64 = s < 25 ? 0.94 : 1.0;
-    let wm: f64 = s < 25 ? 1.004 : 1.0;
+    let vm: f64 = 0.94 if s < 25 else 1.0;
+    let wm: f64 = 1.004 if s < 25 else 1.0;
     dyrBankStepAll(dyr.bank, 0.01, vm, wm);
   }
   for (let i: i32 = 0; i < dyr.bank.count; i += 1) {
@@ -162,8 +162,8 @@ export fn main(): i32 {
   if (fullBank.count != 62) return 80;
   dyrBankInitAll(fullBank);
   for (let step: i32 = 0; step < 50; step += 1) {
-    let v: f64 = step < 20 ? 0.92 : 1.0;
-    let w: f64 = step < 20 ? 0.996 : 1.0;
+    let v: f64 = 0.92 if step < 20 else 1.0;
+    let w: f64 = 0.996 if step < 20 else 1.0;
     dyrBankStepAll(fullBank, 0.01, v, w);
   }
   for (let i: i32 = 0; i < fullBank.count; i += 1) {

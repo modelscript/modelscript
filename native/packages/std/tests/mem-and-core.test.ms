@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { alloc, allocAligned, arenaInit, arenaMark, arenaReset, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { Allocator, ArenaAllocator } from "@modelscript/std/mem/allocator";
+import { HeapAllocator } from "@modelscript/std/mem/heap";
+import { Box, Rc } from "@modelscript/std/mem/box";
+import { compareBytes, fillBytes, findByte, swapBytes, zeroBytes } from "@modelscript/std/mem/bytes";
+import { abs, growCapacity, isPowerOfTwo, nextPowerOfTwo } from "@modelscript/std/core/num";
+import { E, LN2, PI, ceil, cos, exp, floor, log, powInteger, round, sin, sqrt, tan } from "@modelscript/std/core/math";
+import { Error, ERROR_KIND_NOT_FOUND, ERROR_KIND_OTHER, ERROR_KIND_PERMISSION_DENIED } from "@modelscript/std/core/error";
+import { Option, none, some } from "@modelscript/std/core/option";
+import { FnvHasher, hashBytes, hashInteger } from "@modelscript/std/core/hash";
+import { assertEqual, assertFalse, assertNearF64, assertNotEqual, assertTrue } from "@modelscript/std/test/assert";
+
+export function test_bytes_extended(): i32 {
+  arenaInit(16);
+  let a: u8* = alloc(16) as u8*;
+  let b: u8* = alloc(16) as u8*;
+  fillBytes(a as usize, 7u8, 16);
+  if (assertEqual(a[15], 7u8) != 0) return 1;
+  zeroBytes(a as usize, 16);
+  if (assertEqual(a[3], 0u8) != 0) return 2;
+  a[0] = 1u8;
+  b[0] = 2u8;
+  if (assertTrue(compareBytes(a as usize, 1, b as usize, 1) < 0) != 0) return 3;
+  if (assertEqual(compareBytes(a as usize, 1, a as usize, 1), 0) != 0) return 4;
+  if (assertTrue(compareBytes(a as usize, 1, a as usize, 2) < 0) != 0) return 5;
+  a[5] = 9u8;
+  if (assertEqual(findByte(a as usize, 16, 9u8), 5 as isize) != 0) return 6;
+  if (assertEqual(findByte(a as usize, 16, 200u8), -1 as isize) != 0) return 7;
+  swapBytes(a as usize, b as usize, 1);
+  if (assertEqual(a[0], 2u8) != 0) return 8;
+  if (assertEqual(b[0], 1u8) != 0) return 9;
+  return 0;
+}
+
+export function test_arena_growth_and_reset(): i32 {
+  arenaInit(1);
+  let mark = arenaMark();
+  let first: u8* = alloc(1000) as u8*;
+  first[999] = 5u8;
+  for (let i = 0; i < 12; i += 1) {
+    let big: u8* = alloc(300000) as u8*;
+    big[299999] = 1u8;
+    if (assertEqual(big[0], 0u8) != 0) return 1;
+  }
+  if (assertEqual(first[999], 5u8) != 0) return 2;
+  arenaReset(mark);
+  if (assertTrue(arenaMark() == mark) != 0) return 3;
+  let again: u8* = alloc(1000) as u8*;
+  if (assertEqual(again[999], 0u8) != 0) return 4;
+
+  let smark = scratchMark();
+  let s = scratchAlloc(5000) as u8*;
+  s[4999] = 3u8;
+  scratchReset(smark);
+  if (assertTrue(scratchMark() == smark) != 0) return 5;
+
+  let allocator = new ArenaAllocator();
+  if (assertTrue(allocator.allocate(64) != 0) != 0) return 6;
+  return 0;
+}
+
+export function test_num_and_math(): i32 {
+  arenaInit(16);
+  if (assertEqual(nextPowerOfTwo(1), 1) != 0) return 1;
+  if (assertEqual(nextPowerOfTwo(3), 4) != 0) return 2;
+  if (assertEqual(nextPowerOfTwo(64), 64) != 0) return 3;
+  if (assertTrue(isPowerOfTwo(64)) != 0) return 4;
+  if (assertFalse(isPowerOfTwo(65)) != 0) return 5;
+  if (assertEqual(growCapacity(16, 17, 8), 32) != 0) return 6;
+  if (assertEqual(growCapacity(0, 1, 8), 8) != 0) return 7;
+  if (assertEqual(abs<i32>(-5), 5) != 0) return 8;
+  if (assertNearF64(abs<f64>(-2.5), 2.5, 0.0) != 0) return 9;
+  if (assertNearF64(floor(2.7), 2.0, 0.0) != 0) return 10;
+  if (assertNearF64(ceil(2.1), 3.0, 0.0) != 0) return 11;
+  if (assertNearF64(ceil(-2.1), -2.0, 0.0) != 0) return 12;
+  if (assertNearF64(round(2.5), 3.0, 0.0) != 0) return 13;
+  if (assertNearF64(sqrt(2.0), 1.4142135623730951, 0.000000001) != 0) return 14;
+  if (assertNearF64(powInteger(2.0, -2), 0.25, 0.0) != 0) return 15;
+  return 0;
+}
+
+export function test_error_result_option_hash(): i32 {
+  arenaInit(16);
+  if (assertEqual(Error.fromErrno(44).kind, ERROR_KIND_NOT_FOUND) != 0) return 1;
+  if (assertEqual(Error.fromErrno(2).kind, ERROR_KIND_PERMISSION_DENIED) != 0) return 2;
+  if (assertEqual(Error.fromErrno(9999).kind, ERROR_KIND_OTHER) != 0) return 3;
+  if (assertEqual(Error.fromNegativeErrno(-44).code, 44) != 0) return 4;
+
+
+  let s: Option<i32> = some(1);
+  let n: Option<i32> = none();
+  if (assertTrue(n.isNone()) != 0) return 8;
+  if (assertEqual(s.unwrap(), 1) != 0) return 9;
+
+  let h: FnvHasher = FnvHasher.new();
+  h.write("abc" as u8*, 3);
+  if (assertTrue(h.finish() == hashBytes("abc" as u8*, 3)) != 0) return 10;
+  h.reset();
+  if (assertTrue(h.finish() == hashBytes("" as u8*, 0)) != 0) return 11;
+  if (assertTrue(hashInteger(1 as i64) != hashInteger(2 as i64)) != 0) return 12;
+  return 0;
+}
+
+export function test_small_types_are_value_types(): i32 {
+  arenaInit(16);
+  let a: Option<i32> = some(1);
+  let b = a;
+  b.val = 2;
+  if (assertEqual(a.val, 1) != 0) return 1;
+  let e1 = Error.new(ERROR_KIND_NOT_FOUND, 44);
+  let e2 = e1;
+  e2.code = 7;
+  if (assertEqual(e1.code, 44) != 0) return 2;
+
+  return 0;
+}
+
+export function test_transcendental_math(): i32 {
+  if (assertNearF64(sin(0.0), 0.0, 0.0000000001) != 0) return 1;
+  if (assertNearF64(sin(PI * 0.5), 1.0, 0.0000000001) != 0) return 2;
+  if (assertNearF64(sin(PI), 0.0, 0.0000000001) != 0) return 3;
+  if (assertNearF64(cos(0.0), 1.0, 0.0000000001) != 0) return 4;
+  if (assertNearF64(cos(PI), -1.0, 0.0000000001) != 0) return 5;
+  if (assertNearF64(tan(PI * 0.25), 1.0, 0.0000000001) != 0) return 6;
+  if (assertNearF64(exp(0.0), 1.0, 0.0000000001) != 0) return 7;
+  if (assertNearF64(exp(1.0), E, 0.0000000001) != 0) return 8;
+  if (assertNearF64(exp(-2.0), 0.1353352832366127, 0.0000000001) != 0) return 9;
+  if (assertNearF64(log(1.0), 0.0, 0.0000000001) != 0) return 10;
+  if (assertNearF64(log(E), 1.0, 0.0000000001) != 0) return 11;
+  if (assertNearF64(log(2.0), LN2, 0.0000000001) != 0) return 12;
+  if (assertNearF64(log(exp(5.5)), 5.5, 0.0000000001) != 0) return 13;
+  return 0;
+}
+
+export function test_heap_allocator_and_aligned(): i32 {
+  arenaInit(16);
+  let aligned = allocAligned(24, 64);
+  if (assertEqual(aligned & 63usize, 0usize) != 0) return 1;
+
+  let heap = new HeapAllocator();
+  let a = heap.allocate(32);
+  let b = heap.allocate(32);
+  if (assertTrue(a != 0 && b != 0 && a != b) != 0) return 2;
+  (a as i32*)[0] = 12345;
+  heap.free(a);
+  // Freed block should be reused on next 32-byte allocation.
+  let c = heap.allocate(32);
+  if (assertTrue(c == a) != 0) return 3;
+  // Zeroed on re-allocation.
+  if (assertEqual((c as i32*)[0], 0) != 0) return 4;
+  (c as i32*)[0] = 77;
+  let grown = heap.reallocate(c, 128);
+  if (assertEqual((grown as i32*)[0], 77) != 0) return 5;
+  heap.free(b);
+  heap.free(grown);
+  return 0;
+}
+
+export function test_box_and_rc(): i32 {
+  arenaInit(16);
+  let heap = new HeapAllocator();
+  let b: Box<i32> = new Box<i32>(heap, 42);
+  if (assertEqual(b.get(), 42) != 0) return 1;
+  b.set(99);
+  if (assertEqual(b.get(), 99) != 0) return 2;
+  b.drop();
+
+  let r1: Rc<i32> = new Rc<i32>(heap, 7);
+  if (assertEqual(r1.strongCount(), 1) != 0) return 3;
+  let r2 = r1.clone();
+  if (assertEqual(r1.strongCount(), 2) != 0) return 4;
+  r2.set(15);
+  if (assertEqual(r1.get(), 15) != 0) return 5;
+  r2.release();
+  if (assertEqual(r1.strongCount(), 1) != 0) return 6;
+  r1.release();
+  if (assertEqual(r1.strongCount(), 0) != 0) return 7;
+  return 0;
+}

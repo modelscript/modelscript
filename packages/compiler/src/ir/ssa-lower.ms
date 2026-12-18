@@ -68,7 +68,7 @@ import {
   TK_STAR,
   TK_TILDE,
 } from "../../stage0/lexer";
-import { MEM_TIER_STACK, MEM_TIER_UNIQUE } from "../../std/formal/memory-safety";
+import { MEM_TIER_STACK, MEM_TIER_UNIQUE } from "../../std/verify/memory-safety";
 import { ownershipGetLocalTier } from "../passes/ownership";
 import {
   BUILTIN_HOST_EPRINT,
@@ -187,7 +187,7 @@ function classifyBuiltinCall(node: AstNode, declFlags: ptr<u8>, maxDeclIdx: i32)
     return node.resolvedIdx;
   }
   if (node.left != 0) {
-    let cal: AstNode = changetype<AstNode>(node.left);
+    let cal: AstNode = node.left as AstNode;
     if (cal.kind == NK_IDENT) {
       if (sliceEq(cal.namePtr, cal.nameLen, "host_print" as usize, 10)) return BUILTIN_HOST_PRINT;
       if (sliceEq(cal.namePtr, cal.nameLen, "host_eprint" as usize, 11)) return BUILTIN_HOST_EPRINT;
@@ -216,12 +216,12 @@ function checkAstSupported(
   maxDeclIdx: i32
 ): bool {
   if (nodePtr == 0) return true;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   let k: i32 = n.kind;
   if (k == NK_INT || k == NK_BOOL || k == NK_FLOAT || k == NK_STR || k == NK_IDENT) return true;
   if (k == NK_BREAK || k == NK_CONTINUE) return loopDepth > 0;
   if (k == NK_UNARY) {
-    if (n.op == TK_AMP) return false;
+    if (n.op == TK_AMP || n.op == 999) return false;
     return checkAstSupported(n.left, maxLblOut, hasLblOut, loopDepth, declFlags, maxDeclIdx);
   }
   if (k == NK_CAST) {
@@ -245,12 +245,12 @@ function checkAstSupported(
     return checkAstSupported(n.right, maxLblOut, hasLblOut, loopDepth, declFlags, maxDeclIdx);
   }
   if (k == NK_CALL) {
-    if (n.left == 0 || changetype<AstNode>(n.left).kind != NK_IDENT) return false;
+    if (n.left == 0 || (n.left as AstNode).kind != NK_IDENT) return false;
     if (classifyBuiltinCall(n, declFlags, maxDeclIdx) == -9999) return false;
     let a: usize = n.firstChild;
     while (a != 0) {
       if (!checkAstSupported(a, maxLblOut, hasLblOut, loopDepth, declFlags, maxDeclIdx)) return false;
-      a = changetype<AstNode>(a).next;
+      a = (a as AstNode).next;
     }
     return true;
   }
@@ -264,7 +264,7 @@ function checkAstSupported(
     let c: usize = n.firstChild;
     while (c != 0) {
       if (!checkAstSupported(c, maxLblOut, hasLblOut, loopDepth, declFlags, maxDeclIdx)) return false;
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return true;
   }
@@ -296,13 +296,13 @@ function checkAstSupported(
     let a: usize = n.firstChild;
     while (a != 0) {
       if (!checkAstSupported(a, maxLblOut, hasLblOut, loopDepth, declFlags, maxDeclIdx)) return false;
-      a = changetype<AstNode>(a).next;
+      a = (a as AstNode).next;
     }
     if (n.right != 0) {
-      let ea: usize = changetype<AstNode>(n.right).firstChild;
+      let ea: usize = (n.right as AstNode).firstChild;
       while (ea != 0) {
         if (!checkAstSupported(ea, maxLblOut, hasLblOut, loopDepth, declFlags, maxDeclIdx)) return false;
-        ea = changetype<AstNode>(ea).next;
+        ea = (ea as AstNode).next;
       }
     }
     return true;
@@ -326,20 +326,16 @@ function resolveRep(repPtr: ptr<i32>, repCap: i32, v: i32): i32 {
 
 @unsafe
 function insertZeroConst(f: SsaFunc, bId: i32, beforeInstId: i32, ty: i32, scratch8: usize): i32 {
-  let effTy: i32 = ty != 0 ? ty : TY_I64;
+  let effTy: i32 = ty if ty != 0 else TY_I64;
   let id: i32 = -1;
   if (isFloatTy(effTy)) {
     store<f64>(scratch8, 0.0);
     let bits: i64 = load<i64>(scratch8);
-    id = beforeInstId >= 0
-      ? ssaInsertBefore(f, bId, beforeInstId, OP_CONST_F64, effTy, -1, -1, -1, bits, 0, true)
-      : ssaAddInst(f, bId, OP_CONST_F64, effTy, -1, -1, -1, bits, 0, true);
+    id = ssaInsertBefore(f, bId, beforeInstId, OP_CONST_F64, effTy, -1, -1, -1, bits, 0, true) if beforeInstId >= 0 else ssaAddInst(f, bId, OP_CONST_F64, effTy, -1, -1, -1, bits, 0, true);
   } else {
-    id = beforeInstId >= 0
-      ? ssaInsertBefore(f, bId, beforeInstId, OP_CONST_I64, effTy, -1, -1, -1, 0 as i64, 0, true)
-      : ssaAddInst(f, bId, OP_CONST_I64, effTy, -1, -1, -1, 0 as i64, 0, true);
+    id = ssaInsertBefore(f, bId, beforeInstId, OP_CONST_I64, effTy, -1, -1, -1, 0i64, 0, true) if beforeInstId >= 0 else ssaAddInst(f, bId, OP_CONST_I64, effTy, -1, -1, -1, 0i64, 0, true);
   }
-  return changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+  return (ssaInstPtr(f, id) as SsaInst).dstVal;
 }
 
 @unsafe
@@ -366,10 +362,10 @@ function renameDomTree(
     curDef[s] = phiParamVal[baseOff + s];
   }
 
-  let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+  let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
   let instId: i32 = blk.firstInst;
   while (instId >= 0) {
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, instId));
+    let inst: SsaInst = ssaInstPtr(f, instId) as SsaInst;
     let nxt: i32 = inst.nextInst;
     if (inst.op == OP_LOCAL_SET) {
       let s: i32 = inst.aux;
@@ -379,9 +375,9 @@ function renameDomTree(
       ssaRemoveInst(f, instId);
     } else if (inst.op == OP_LOCAL_GET) {
       let s: i32 = inst.aux;
-      let v: i32 = (s >= 0 && s < maxSlot) ? curDef[s] : -1;
+      let v: i32 = curDef[s] if (s >= 0 && s < maxSlot) else -1;
       if (v < 0) {
-        let ty: i32 = (s >= 0 && s < maxSlot) ? slotTypesPtr[s] : inst.ty;
+        let ty: i32 = slotTypesPtr[s] if (s >= 0 && s < maxSlot) else inst.ty;
         v = insertZeroConst(f, bId, instId, ty, scratch8);
         if (s >= 0 && s < maxSlot) curDef[s] = v;
       }
@@ -460,7 +456,7 @@ function ssaPromoteLocals(
   slotAliasPtr: ptr<i32>,
   scratch8: usize
 ): void {
-  let f: SsaFunc = changetype<SsaFunc>(ssaPtr);
+  let f: SsaFunc = ssaPtr as SsaFunc;
   if (f.blockCount <= 0) return;
 
   ssaComputeRpoAndPreds(ssaPtr);
@@ -478,7 +474,7 @@ function ssaPromoteLocals(
 
   for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
     let b: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, b));
+    let blk: SsaBlock = ssaBlockPtr(f, b) as SsaBlock;
     if (blk.predCount >= 2) {
       let idomB: i32 = f.idomPtr[b];
       for (let pi: i32 = 0; pi < blk.predCount; pi++) {
@@ -523,10 +519,10 @@ function ssaPromoteLocals(
 
   for (let ri: i32 = 0; ri < f.rpoCount; ri++) {
     let bId: i32 = f.rpoPtr[ri];
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     let iid: i32 = blk.firstInst;
     while (iid >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, iid));
+      let inst: SsaInst = ssaInstPtr(f, iid) as SsaInst;
       if (inst.op == OP_LOCAL_SET && inst.aux >= 0 && inst.aux < maxSlot) {
         defBlkMask[inst.aux * nBlk + bId] = 1;
       } else if (inst.op == OP_LOCAL_GET && inst.aux >= 0 && inst.aux < maxSlot) {
@@ -567,7 +563,7 @@ function ssaPromoteLocals(
         let y: i32 = dfTgt[e];
         if (hasPhi[y] == 0) {
           hasPhi[y] = 1;
-          let ty: i32 = slotTypesPtr[s] != 0 ? slotTypesPtr[s] : TY_I64;
+          let ty: i32 = slotTypesPtr[s] if slotTypesPtr[s] != 0 else TY_I64;
           let pv: i32 = ssaAddBlockParam(f, y, ty);
           if (slotAliasPtr[s] > 0) {
             f.valAliasRegionPtr[pv] = slotAliasPtr[s];
@@ -599,10 +595,10 @@ function ssaPromoteLocals(
 
   // Strip any OP_LOCAL_GET/OP_LOCAL_SET in unreachable blocks and rewrite all uses
   for (let bi: i32 = 0; bi < f.blockCount; bi++) {
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bi));
+    let blk: SsaBlock = ssaBlockPtr(f, bi) as SsaBlock;
     let iid: i32 = blk.firstInst;
     while (iid >= 0) {
-      let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, iid));
+      let inst: SsaInst = ssaInstPtr(f, iid) as SsaInst;
       let nxt: i32 = inst.nextInst;
       if (inst.op == OP_LOCAL_GET || inst.op == OP_LOCAL_SET) {
         ssaRemoveInst(f, iid);
@@ -637,7 +633,7 @@ function ssaPromoteLocals(
 @unsafe
 function scanModifiedLocals(nodePtr: usize, modFlags: ptr<i32>, maxSlot: i32): void {
   if (nodePtr == 0) return;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   let k: i32 = n.kind;
   if (k == NK_LET) {
     if (n.resolvedIdx >= 0 && n.resolvedIdx < maxSlot) modFlags[n.resolvedIdx] = 1;
@@ -645,8 +641,8 @@ function scanModifiedLocals(nodePtr: usize, modFlags: ptr<i32>, maxSlot: i32): v
     return;
   }
   if (k == NK_ASSIGN) {
-    if (n.left != 0 && changetype<AstNode>(n.left).kind == NK_IDENT) {
-      let s: i32 = changetype<AstNode>(n.left).resolvedIdx;
+    if (n.left != 0 && (n.left as AstNode).kind == NK_IDENT) {
+      let s: i32 = (n.left as AstNode).resolvedIdx;
       if (s >= 0 && s < maxSlot) modFlags[s] = 1;
     } else {
       scanModifiedLocals(n.left, modFlags, maxSlot);
@@ -673,7 +669,7 @@ function scanModifiedLocals(nodePtr: usize, modFlags: ptr<i32>, maxSlot: i32): v
     let a: usize = n.firstChild;
     while (a != 0) {
       scanModifiedLocals(a, modFlags, maxSlot);
-      a = changetype<AstNode>(a).next;
+      a = (a as AstNode).next;
     }
     return;
   }
@@ -681,7 +677,7 @@ function scanModifiedLocals(nodePtr: usize, modFlags: ptr<i32>, maxSlot: i32): v
     let c: usize = n.firstChild;
     while (c != 0) {
       scanModifiedLocals(c, modFlags, maxSlot);
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return;
   }
@@ -706,34 +702,34 @@ function scanModifiedLocals(nodePtr: usize, modFlags: ptr<i32>, maxSlot: i32): v
 
 @unsafe
 function emitConstI64(st: LowerState, val: i64, ty: i32): i32 {
-  let f: SsaFunc = changetype<SsaFunc>(st.ssaPtr);
+  let f: SsaFunc = st.ssaPtr as SsaFunc;
   let id: i32 = ssaAddInst(f, st.curBlock, OP_CONST_I64, ty, -1, -1, -1, val, 0, true);
-  return changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+  return (ssaInstPtr(f, id) as SsaInst).dstVal;
 }
 
 @unsafe
 function emitConstF64(st: LowerState, fv: f64, ty: i32): i32 {
-  let f: SsaFunc = changetype<SsaFunc>(st.ssaPtr);
+  let f: SsaFunc = st.ssaPtr as SsaFunc;
   store<f64>(st.scratch8, fv);
   let bits: i64 = load<i64>(st.scratch8);
   let id: i32 = ssaAddInst(f, st.curBlock, OP_CONST_F64, ty, -1, -1, -1, bits, 0, true);
-  return changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+  return (ssaInstPtr(f, id) as SsaInst).dstVal;
 }
 
 @unsafe
 function ensureFloatVal(st: LowerState, valId: i32, srcTy: i32, dstTy: i32): i32 {
   if (isFloatTy(srcTy)) return valId;
-  let f: SsaFunc = changetype<SsaFunc>(st.ssaPtr);
-  let id: i32 = ssaAddInst(f, st.curBlock, OP_ITOF, dstTy, valId, -1, -1, 0 as i64, srcTy, true);
-  return changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+  let f: SsaFunc = st.ssaPtr as SsaFunc;
+  let id: i32 = ssaAddInst(f, st.curBlock, OP_ITOF, dstTy, valId, -1, -1, 0i64, srcTy, true);
+  return (ssaInstPtr(f, id) as SsaInst).dstVal;
 }
 
 @unsafe
 function emitTypedLoad(st: LowerState, baseVal: i32, idxVal: i32, disp: i64, scale: i32, memTy: i32): i32 {
-  let f: SsaFunc = changetype<SsaFunc>(st.ssaPtr);
+  let f: SsaFunc = st.ssaPtr as SsaFunc;
   let aux: i32 = (scale << 16) | (memTy & 65535);
   let id: i32 = ssaAddInst(f, st.curBlock, OP_LOAD, memTy, baseVal, idxVal, -1, disp, aux, true);
-  let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, id));
+  let inst: SsaInst = ssaInstPtr(f, id) as SsaInst;
   let reg: i32 = f.valAliasRegionPtr[baseVal];
   if (reg > 0) {
     inst.aliasRegion = reg;
@@ -744,10 +740,10 @@ function emitTypedLoad(st: LowerState, baseVal: i32, idxVal: i32, disp: i64, sca
 
 @unsafe
 function emitTypedStore(st: LowerState, baseVal: i32, idxVal: i32, valId: i32, disp: i64, scale: i32, memTy: i32): void {
-  let f: SsaFunc = changetype<SsaFunc>(st.ssaPtr);
+  let f: SsaFunc = st.ssaPtr as SsaFunc;
   let aux: i32 = (scale << 16) | (memTy & 65535);
   let id: i32 = ssaAddInst(f, st.curBlock, OP_STORE, memTy, baseVal, idxVal, valId, disp, aux, false);
-  let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, id));
+  let inst: SsaInst = ssaInstPtr(f, id) as SsaInst;
   let reg: i32 = f.valAliasRegionPtr[baseVal];
   if (reg > 0) {
     inst.aliasRegion = reg;
@@ -767,17 +763,17 @@ function mapCmpCc(op: i32): i32 {
 
 @unsafe
 function lowerExpr(st: LowerState, exprPtr: usize): i32 {
-  if (exprPtr == 0) return emitConstI64(st, 0 as i64, TY_I32);
-  let f: SsaFunc = changetype<SsaFunc>(st.ssaPtr);
-  let node: AstNode = changetype<AstNode>(exprPtr);
+  if (exprPtr == 0) return emitConstI64(st, 0i64, TY_I32);
+  let f: SsaFunc = st.ssaPtr as SsaFunc;
+  let node: AstNode = exprPtr as AstNode;
   let k: i32 = node.kind;
 
   if (k == NK_BOOL) {
-    return emitConstI64(st, (node.intVal != 0 ? 1 : 0) as i64, TY_BOOL);
+    return emitConstI64(st, (1 if node.intVal != 0 else 0) as i64, TY_BOOL);
   }
   if (k == NK_INT) {
-    let maxU32: i64 = ((1 as i64) << (32 as i64)) - (1 as i64);
-    let minI32: i64 = (0 as i64) - ((1 as i64) << (31 as i64));
+    let maxU32: i64 = ((1i64) << (32i64)) - (1i64);
+    let minI32: i64 = (0i64) - ((1i64) << (31i64));
     let v64: i64 = node.intVal as i64;
     if ((node.intVal64 as i32) == node.intVal) {
       if (
@@ -792,30 +788,30 @@ function lowerExpr(st: LowerState, exprPtr: usize): i32 {
         v64 = node.intVal64;
       }
     }
-    let ty: i32 = node.resolvedType != 0 ? node.resolvedType : TY_I32;
+    let ty: i32 = node.resolvedType if node.resolvedType != 0 else TY_I32;
     return emitConstI64(st, v64, ty);
   }
   if (k == NK_FLOAT) {
-    let ty: i32 = node.resolvedType == TY_F32 ? TY_F32 : TY_F64;
+    let ty: i32 = TY_F32 if node.resolvedType == TY_F32 else TY_F64;
     return emitConstF64(st, node.floatVal, ty);
   }
   if (k == NK_STR) {
     let id: i32 = ssaAddInst(f, st.curBlock, OP_STR_ADDR, TY_USIZE, -1, -1, -1, node.namePtr as i64, node.nameLen, true);
-    return changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+    return (ssaInstPtr(f, id) as SsaInst).dstVal;
   }
   if (k == NK_IDENT) {
     let idx: i32 = node.resolvedIdx;
     if (idx < 0) {
       let gIdx: i32 = -(idx + 1);
-      let ty: i32 = node.resolvedType != 0 ? node.resolvedType : TY_I64;
-      let id: i32 = ssaAddInst(f, st.curBlock, OP_LOAD_GLOBAL, ty, -1, -1, -1, 0 as i64, gIdx, true);
-      return changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+      let ty: i32 = node.resolvedType if node.resolvedType != 0 else TY_I64;
+      let id: i32 = ssaAddInst(f, st.curBlock, OP_LOAD_GLOBAL, ty, -1, -1, -1, 0i64, gIdx, true);
+      return (ssaInstPtr(f, id) as SsaInst).dstVal;
     }
     if (st.hasLabels != 0 && idx < st.maxSlot) {
-      let ty: i32 = node.resolvedType != 0 ? node.resolvedType : st.slotTypesPtr[idx];
+      let ty: i32 = node.resolvedType if node.resolvedType != 0 else st.slotTypesPtr[idx];
       if (ty == 0) ty = TY_I64;
-      let id: i32 = ssaAddInst(f, st.curBlock, OP_LOCAL_GET, ty, -1, -1, -1, 0 as i64, idx, true);
-      let dst: i32 = changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+      let id: i32 = ssaAddInst(f, st.curBlock, OP_LOCAL_GET, ty, -1, -1, -1, 0i64, idx, true);
+      let dst: i32 = (ssaInstPtr(f, id) as SsaInst).dstVal;
       if (st.slotAliasPtr[idx] > 0) {
         f.valAliasRegionPtr[dst] = st.slotAliasPtr[idx];
         f.valFlagsPtr[dst] = f.valFlagsPtr[dst] | VF_NOALIAS;
@@ -825,8 +821,8 @@ function lowerExpr(st: LowerState, exprPtr: usize): i32 {
     if (idx < st.maxSlot && st.envPtr[idx] >= 0) {
       return st.envPtr[idx];
     }
-    let ty: i32 = node.resolvedType != 0 ? node.resolvedType : TY_I64;
-    return emitConstI64(st, 0 as i64, ty);
+    let ty: i32 = node.resolvedType if node.resolvedType != 0 else TY_I64;
+    return emitConstI64(st, 0i64, ty);
   }
   if (k == NK_CAST) {
     let inner: i32 = lowerExpr(st, node.left);
@@ -835,55 +831,55 @@ function lowerExpr(st: LowerState, exprPtr: usize): i32 {
     let srcIsF: bool = isFloatTy(srcTy);
     let dstIsF: bool = isFloatTy(dstTy);
     if (!srcIsF && dstIsF) {
-      let id: i32 = ssaAddInst(f, st.curBlock, OP_ITOF, dstTy, inner, -1, -1, 0 as i64, srcTy, true);
-      return changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+      let id: i32 = ssaAddInst(f, st.curBlock, OP_ITOF, dstTy, inner, -1, -1, 0i64, srcTy, true);
+      return (ssaInstPtr(f, id) as SsaInst).dstVal;
     }
     if (srcIsF && !dstIsF) {
-      let id: i32 = ssaAddInst(f, st.curBlock, OP_FTOI, dstTy, inner, -1, -1, 0 as i64, dstTy, true);
-      return changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+      let id: i32 = ssaAddInst(f, st.curBlock, OP_FTOI, dstTy, inner, -1, -1, 0i64, dstTy, true);
+      return (ssaInstPtr(f, id) as SsaInst).dstVal;
     }
     if (!srcIsF && !dstIsF && dstTy == TY_I64 && srcTy != TY_I64 && srcTy != TY_U64 && srcTy != TY_U32 && srcTy != TY_USIZE) {
-      let id: i32 = ssaAddInst(f, st.curBlock, OP_SEXT, dstTy, inner, -1, -1, 0 as i64, srcTy, true);
-      return changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+      let id: i32 = ssaAddInst(f, st.curBlock, OP_SEXT, dstTy, inner, -1, -1, 0i64, srcTy, true);
+      return (ssaInstPtr(f, id) as SsaInst).dstVal;
     }
-    let id: i32 = ssaAddInst(f, st.curBlock, OP_COPY, dstTy, inner, -1, -1, 0 as i64, 0, true);
-    let dst: i32 = changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+    let id: i32 = ssaAddInst(f, st.curBlock, OP_COPY, dstTy, inner, -1, -1, 0i64, 0, true);
+    let dst: i32 = (ssaInstPtr(f, id) as SsaInst).dstVal;
     f.valAliasRegionPtr[dst] = f.valAliasRegionPtr[inner];
     f.valFlagsPtr[dst] = f.valFlagsPtr[inner] & (VF_NOALIAS | VF_NOTRAP);
     return dst;
   }
   if (k == NK_UNARY) {
     let inner: i32 = lowerExpr(st, node.left);
-    let ty: i32 = node.resolvedType != 0 ? node.resolvedType : TY_I64;
+    let ty: i32 = node.resolvedType if node.resolvedType != 0 else TY_I64;
     if (node.op == TK_MINUS) {
-      let op: i32 = isFloatTy(ty) ? OP_FNEG : OP_NEG;
-      let id: i32 = ssaAddInst(f, st.curBlock, op, ty, inner, -1, -1, 0 as i64, 0, true);
-      return changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+      let op: i32 = OP_FNEG if isFloatTy(ty) else OP_NEG;
+      let id: i32 = ssaAddInst(f, st.curBlock, op, ty, inner, -1, -1, 0i64, 0, true);
+      return (ssaInstPtr(f, id) as SsaInst).dstVal;
     }
     if (node.op == TK_BANG) {
-      let id: i32 = ssaAddInst(f, st.curBlock, OP_LNOT, TY_BOOL, inner, -1, -1, 0 as i64, 0, true);
-      return changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+      let id: i32 = ssaAddInst(f, st.curBlock, OP_LNOT, TY_BOOL, inner, -1, -1, 0i64, 0, true);
+      return (ssaInstPtr(f, id) as SsaInst).dstVal;
     }
     if (node.op == TK_TILDE) {
-      let id: i32 = ssaAddInst(f, st.curBlock, OP_NOT, ty, inner, -1, -1, 0 as i64, 0, true);
-      return changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+      let id: i32 = ssaAddInst(f, st.curBlock, OP_NOT, ty, inner, -1, -1, 0i64, 0, true);
+      return (ssaInstPtr(f, id) as SsaInst).dstVal;
     }
     if (node.op == TK_STAR) {
-      return emitTypedLoad(st, inner, -1, 0 as i64, 1, ty);
+      return emitTypedLoad(st, inner, -1, 0i64, 1, ty);
     }
     return inner;
   }
   if (k == NK_MEMBER) {
     let base: i32 = lowerExpr(st, node.left);
-    let ty: i32 = node.resolvedType != 0 ? node.resolvedType : TY_I32;
+    let ty: i32 = node.resolvedType if node.resolvedType != 0 else TY_I32;
     return emitTypedLoad(st, base, -1, node.resolvedIdx as i64, 1, ty);
   }
   if (k == NK_INDEX) {
     let base: i32 = lowerExpr(st, node.left);
     let idx: i32 = lowerExpr(st, node.right);
-    let elemSize: i32 = node.resolvedIdx > 0 ? node.resolvedIdx : 4;
-    let ty: i32 = node.resolvedType != 0 ? node.resolvedType : TY_I32;
-    return emitTypedLoad(st, base, idx, 0 as i64, elemSize, ty);
+    let elemSize: i32 = node.resolvedIdx if node.resolvedIdx > 0 else 4;
+    let ty: i32 = node.resolvedType if node.resolvedType != 0 else TY_I32;
+    return emitTypedLoad(st, base, idx, 0i64, elemSize, ty);
   }
   if (k == NK_BINARY) {
     let op: i32 = node.op;
@@ -897,15 +893,15 @@ function lowerExpr(st: LowerState, exprPtr: usize): i32 {
 
       st.curBlock = rhsBlk;
       let rhs: i32 = lowerExpr(st, node.right);
-      let zero: i32 = emitConstI64(st, 0 as i64, TY_I32);
-      let neqInst: i32 = ssaAddInst(f, st.curBlock, OP_CMP, TY_BOOL, rhs, zero, -1, 0 as i64, CC_NE, true);
-      let rhsBool: i32 = changetype<SsaInst>(ssaInstPtr(f, neqInst)).dstVal;
+      let zero: i32 = emitConstI64(st, 0i64, TY_I32);
+      let neqInst: i32 = ssaAddInst(f, st.curBlock, OP_CMP, TY_BOOL, rhs, zero, -1, 0i64, CC_NE, true);
+      let rhsBool: i32 = (ssaInstPtr(f, neqInst) as SsaInst).dstVal;
       let ja0: i32 = ssaAllocJmpArgs(f, 1);
       f.jmpArgsPtr[ja0] = rhsBool;
       ssaSetTermJmp(f, st.curBlock, mergeBlk, ja0, 1);
 
       st.curBlock = falseBlk;
-      let fVal: i32 = emitConstI64(st, 0 as i64, TY_BOOL);
+      let fVal: i32 = emitConstI64(st, 0i64, TY_BOOL);
       let ja1: i32 = ssaAllocJmpArgs(f, 1);
       f.jmpArgsPtr[ja1] = fVal;
       ssaSetTermJmp(f, st.curBlock, mergeBlk, ja1, 1);
@@ -922,16 +918,16 @@ function lowerExpr(st: LowerState, exprPtr: usize): i32 {
       ssaSetTermBr(f, st.curBlock, lhs, trueBlk, 0, 0, rhsBlk, 0, 0);
 
       st.curBlock = trueBlk;
-      let tVal: i32 = emitConstI64(st, 1 as i64, TY_BOOL);
+      let tVal: i32 = emitConstI64(st, 1i64, TY_BOOL);
       let ja0: i32 = ssaAllocJmpArgs(f, 1);
       f.jmpArgsPtr[ja0] = tVal;
       ssaSetTermJmp(f, st.curBlock, mergeBlk, ja0, 1);
 
       st.curBlock = rhsBlk;
       let rhs: i32 = lowerExpr(st, node.right);
-      let zero: i32 = emitConstI64(st, 0 as i64, TY_I32);
-      let neqInst: i32 = ssaAddInst(f, st.curBlock, OP_CMP, TY_BOOL, rhs, zero, -1, 0 as i64, CC_NE, true);
-      let rhsBool: i32 = changetype<SsaInst>(ssaInstPtr(f, neqInst)).dstVal;
+      let zero: i32 = emitConstI64(st, 0i64, TY_I32);
+      let neqInst: i32 = ssaAddInst(f, st.curBlock, OP_CMP, TY_BOOL, rhs, zero, -1, 0i64, CC_NE, true);
+      let rhsBool: i32 = (ssaInstPtr(f, neqInst) as SsaInst).dstVal;
       let ja1: i32 = ssaAllocJmpArgs(f, 1);
       f.jmpArgsPtr[ja1] = rhsBool;
       ssaSetTermJmp(f, st.curBlock, mergeBlk, ja1, 1);
@@ -942,10 +938,10 @@ function lowerExpr(st: LowerState, exprPtr: usize): i32 {
 
     let lhs: i32 = lowerExpr(st, node.left);
     let rhs: i32 = lowerExpr(st, node.right);
-    let lt: i32 = changetype<AstNode>(node.left).resolvedType;
-    let rt: i32 = changetype<AstNode>(node.right).resolvedType;
+    let lt: i32 = (node.left as AstNode).resolvedType;
+    let rt: i32 = (node.right as AstNode).resolvedType;
     let isF: bool = isFloatTy(node.intVal);
-    let resTy: i32 = node.resolvedType != 0 ? node.resolvedType : (isF ? TY_F64 : TY_I64);
+    let resTy: i32 = node.resolvedType if node.resolvedType != 0 else (TY_F64 if isF else TY_I64);
     if (isF) {
       lhs = ensureFloatVal(st, lhs, lt, TY_F64);
       rhs = ensureFloatVal(st, rhs, rt, TY_F64);
@@ -955,11 +951,11 @@ function lowerExpr(st: LowerState, exprPtr: usize): i32 {
       else if (op == TK_STAR) fop = OP_FMUL;
       else if (op == TK_SLASH) fop = OP_FDIV;
       if (fop >= 0) {
-        let id: i32 = ssaAddInst(f, st.curBlock, fop, resTy, lhs, rhs, -1, 0 as i64, 0, true);
-        return changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+        let id: i32 = ssaAddInst(f, st.curBlock, fop, resTy, lhs, rhs, -1, 0i64, 0, true);
+        return (ssaInstPtr(f, id) as SsaInst).dstVal;
       }
-      let id: i32 = ssaAddInst(f, st.curBlock, OP_FCMP, TY_BOOL, lhs, rhs, -1, 0 as i64, mapCmpCc(op), true);
-      return changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+      let id: i32 = ssaAddInst(f, st.curBlock, OP_FCMP, TY_BOOL, lhs, rhs, -1, 0i64, mapCmpCc(op), true);
+      return (ssaInstPtr(f, id) as SsaInst).dstVal;
     }
 
     let iop: i32 = -1;
@@ -974,8 +970,8 @@ function lowerExpr(st: LowerState, exprPtr: usize): i32 {
     else if (op == TK_SHL) iop = OP_SHL;
     else if (op == TK_SHR) iop = OP_ASHR;
     if (iop >= 0) {
-      let id: i32 = ssaAddInst(f, st.curBlock, iop, resTy, lhs, rhs, -1, 0 as i64, 0, true);
-      let dst: i32 = changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+      let id: i32 = ssaAddInst(f, st.curBlock, iop, resTy, lhs, rhs, -1, 0i64, 0, true);
+      let dst: i32 = (ssaInstPtr(f, id) as SsaInst).dstVal;
       // Preserve pointer alias region on ptr + offset
       if (iop == OP_ADD || iop == OP_SUB) {
         if ((isPtrType(lt) || lt == TY_USIZE || isPtrType(f.valTypePtr[lhs])) && f.valAliasRegionPtr[lhs] > 0) {
@@ -989,16 +985,30 @@ function lowerExpr(st: LowerState, exprPtr: usize): i32 {
       return dst;
     }
 
-    let is64Cmp: i32 = (lt == TY_I64 || rt == TY_I64 || lt == TY_U64 || rt == TY_U64 || lt == TY_USIZE || rt == TY_USIZE || isPtrType(lt) || isPtrType(rt)) ? 1 : 0;
+    let is64Cmp: i32 = 1 if (lt == TY_I64 || rt == TY_I64 || lt == TY_U64 || rt == TY_U64 || lt == TY_USIZE || rt == TY_USIZE || isPtrType(lt) || isPtrType(rt)) else 0;
     let id: i32 = ssaAddInst(f, st.curBlock, OP_CMP, TY_BOOL, lhs, rhs, -1, is64Cmp as i64, mapCmpCc(op), true);
-    return changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+    return (ssaInstPtr(f, id) as SsaInst).dstVal;
+  }
+  if (k == NK_BLOCK) {
+    let c: usize = node.firstChild;
+    let res: i32 = -1;
+    while (c != 0) {
+      let nxt: usize = (c as AstNode).next;
+      if (nxt == 0) {
+        res = lowerExpr(st, c);
+      } else {
+        lowerStmt(st, c);
+      }
+      c = nxt;
+    }
+    return res;
   }
   if (k == NK_TERNARY) {
     let cond: i32 = lowerExpr(st, node.left);
     let tBlk: i32 = ssaAddBlock(f);
     let eBlk: i32 = ssaAddBlock(f);
     let mBlk: i32 = ssaAddBlock(f);
-    let resTy: i32 = node.resolvedType != 0 ? node.resolvedType : TY_I64;
+    let resTy: i32 = node.resolvedType if node.resolvedType != 0 else TY_I64;
     let resParam: i32 = ssaAddBlockParam(f, mBlk, resTy);
     ssaSetTermBr(f, st.curBlock, cond, tBlk, 0, 0, eBlk, 0, 0);
 
@@ -1018,23 +1028,23 @@ function lowerExpr(st: LowerState, exprPtr: usize): i32 {
     return resParam;
   }
   if (k == NK_ASSIGN) {
-    let lhs: AstNode = changetype<AstNode>(node.left);
+    let lhs: AstNode = node.left as AstNode;
     if (lhs.kind == NK_IDENT) {
       let val: i32 = 0;
       if (node.op == TK_PLUSEQ || node.op == TK_MINUSEQ) {
         let curV: i32 = lowerExpr(st, node.left);
         let rhsV: i32 = lowerExpr(st, node.right);
-        let lty: i32 = lhs.resolvedType != 0 ? lhs.resolvedType : TY_I64;
+        let lty: i32 = lhs.resolvedType if lhs.resolvedType != 0 else TY_I64;
         if (isFloatTy(lty)) {
-          let rty: i32 = changetype<AstNode>(node.right).resolvedType;
+          let rty: i32 = (node.right as AstNode).resolvedType;
           rhsV = ensureFloatVal(st, rhsV, rty, TY_F64);
-          let fop: i32 = node.op == TK_PLUSEQ ? OP_FADD : OP_FSUB;
-          let id: i32 = ssaAddInst(f, st.curBlock, fop, lty, curV, rhsV, -1, 0 as i64, 0, true);
-          val = changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+          let fop: i32 = OP_FADD if node.op == TK_PLUSEQ else OP_FSUB;
+          let id: i32 = ssaAddInst(f, st.curBlock, fop, lty, curV, rhsV, -1, 0i64, 0, true);
+          val = (ssaInstPtr(f, id) as SsaInst).dstVal;
         } else {
-          let iop: i32 = node.op == TK_PLUSEQ ? OP_ADD : OP_SUB;
-          let id: i32 = ssaAddInst(f, st.curBlock, iop, lty, curV, rhsV, -1, 0 as i64, 0, true);
-          val = changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+          let iop: i32 = OP_ADD if node.op == TK_PLUSEQ else OP_SUB;
+          let id: i32 = ssaAddInst(f, st.curBlock, iop, lty, curV, rhsV, -1, 0i64, 0, true);
+          val = (ssaInstPtr(f, id) as SsaInst).dstVal;
           if ((isPtrType(lty) || lty == TY_USIZE || isPtrType(f.valTypePtr[curV])) && f.valAliasRegionPtr[curV] > 0) {
             f.valAliasRegionPtr[val] = f.valAliasRegionPtr[curV];
             f.valFlagsPtr[val] = f.valFlagsPtr[curV] & VF_NOALIAS;
@@ -1046,16 +1056,16 @@ function lowerExpr(st: LowerState, exprPtr: usize): i32 {
       let idx: i32 = lhs.resolvedIdx;
       if (idx < 0) {
         let gIdx: i32 = -(idx + 1);
-        ssaAddInst(f, st.curBlock, OP_STORE_GLOBAL, lhs.resolvedType, val, -1, -1, 0 as i64, gIdx, false);
+        ssaAddInst(f, st.curBlock, OP_STORE_GLOBAL, lhs.resolvedType, val, -1, -1, 0i64, gIdx, false);
       } else if (idx < st.maxSlot) {
         if (st.slotAliasPtr[idx] > 0 && f.valAliasRegionPtr[val] == 0) {
           f.valAliasRegionPtr[val] = st.slotAliasPtr[idx];
           f.valFlagsPtr[val] = f.valFlagsPtr[val] | VF_NOALIAS;
         }
         if (st.hasLabels != 0) {
-          let lty: i32 = lhs.resolvedType != 0 ? lhs.resolvedType : st.slotTypesPtr[idx];
+          let lty: i32 = lhs.resolvedType if lhs.resolvedType != 0 else st.slotTypesPtr[idx];
           if (lty == 0) lty = TY_I64;
-          ssaAddInst(f, st.curBlock, OP_LOCAL_SET, lty, val, -1, -1, 0 as i64, idx, false);
+          ssaAddInst(f, st.curBlock, OP_LOCAL_SET, lty, val, -1, -1, 0i64, idx, false);
         } else {
           st.envPtr[idx] = val;
         }
@@ -1065,78 +1075,78 @@ function lowerExpr(st: LowerState, exprPtr: usize): i32 {
     if (lhs.kind == NK_MEMBER) {
       let base: i32 = lowerExpr(st, lhs.left);
       let val: i32 = lowerExpr(st, node.right);
-      let mty: i32 = lhs.resolvedType != 0 ? lhs.resolvedType : TY_I32;
+      let mty: i32 = lhs.resolvedType if lhs.resolvedType != 0 else TY_I32;
       if (node.op == TK_PLUSEQ || node.op == TK_MINUSEQ) {
         let curV: i32 = emitTypedLoad(st, base, -1, lhs.resolvedIdx as i64, 1, mty);
         if (isFloatTy(mty)) {
-          val = ensureFloatVal(st, val, changetype<AstNode>(node.right).resolvedType, TY_F64);
-          let fop: i32 = node.op == TK_PLUSEQ ? OP_FADD : OP_FSUB;
-          let id: i32 = ssaAddInst(f, st.curBlock, fop, mty, curV, val, -1, 0 as i64, 0, true);
-          val = changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+          val = ensureFloatVal(st, val, (node.right as AstNode).resolvedType, TY_F64);
+          let fop: i32 = OP_FADD if node.op == TK_PLUSEQ else OP_FSUB;
+          let id: i32 = ssaAddInst(f, st.curBlock, fop, mty, curV, val, -1, 0i64, 0, true);
+          val = (ssaInstPtr(f, id) as SsaInst).dstVal;
         } else {
-          let iop: i32 = node.op == TK_PLUSEQ ? OP_ADD : OP_SUB;
-          let id: i32 = ssaAddInst(f, st.curBlock, iop, mty, curV, val, -1, 0 as i64, 0, true);
-          val = changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+          let iop: i32 = OP_ADD if node.op == TK_PLUSEQ else OP_SUB;
+          let id: i32 = ssaAddInst(f, st.curBlock, iop, mty, curV, val, -1, 0i64, 0, true);
+          val = (ssaInstPtr(f, id) as SsaInst).dstVal;
         }
       }
       emitTypedStore(st, base, -1, val, lhs.resolvedIdx as i64, 1, mty);
       return val;
     }
     if (lhs.kind == NK_INDEX) {
-      let elemSize: i32 = lhs.resolvedIdx > 0 ? lhs.resolvedIdx : 4;
+      let elemSize: i32 = lhs.resolvedIdx if lhs.resolvedIdx > 0 else 4;
       let base: i32 = lowerExpr(st, lhs.left);
       let idx: i32 = lowerExpr(st, lhs.right);
       let val: i32 = lowerExpr(st, node.right);
-      let mty: i32 = lhs.resolvedType != 0 ? lhs.resolvedType : TY_I32;
+      let mty: i32 = lhs.resolvedType if lhs.resolvedType != 0 else TY_I32;
       if (node.op == TK_PLUSEQ || node.op == TK_MINUSEQ) {
-        let curV: i32 = emitTypedLoad(st, base, idx, 0 as i64, elemSize, mty);
+        let curV: i32 = emitTypedLoad(st, base, idx, 0i64, elemSize, mty);
         if (isFloatTy(mty)) {
-          val = ensureFloatVal(st, val, changetype<AstNode>(node.right).resolvedType, TY_F64);
-          let fop: i32 = node.op == TK_PLUSEQ ? OP_FADD : OP_FSUB;
-          let id: i32 = ssaAddInst(f, st.curBlock, fop, mty, curV, val, -1, 0 as i64, 0, true);
-          val = changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+          val = ensureFloatVal(st, val, (node.right as AstNode).resolvedType, TY_F64);
+          let fop: i32 = OP_FADD if node.op == TK_PLUSEQ else OP_FSUB;
+          let id: i32 = ssaAddInst(f, st.curBlock, fop, mty, curV, val, -1, 0i64, 0, true);
+          val = (ssaInstPtr(f, id) as SsaInst).dstVal;
         } else {
-          let iop: i32 = node.op == TK_PLUSEQ ? OP_ADD : OP_SUB;
-          let id: i32 = ssaAddInst(f, st.curBlock, iop, mty, curV, val, -1, 0 as i64, 0, true);
-          val = changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+          let iop: i32 = OP_ADD if node.op == TK_PLUSEQ else OP_SUB;
+          let id: i32 = ssaAddInst(f, st.curBlock, iop, mty, curV, val, -1, 0i64, 0, true);
+          val = (ssaInstPtr(f, id) as SsaInst).dstVal;
         }
       }
-      emitTypedStore(st, base, idx, val, 0 as i64, elemSize, mty);
+      emitTypedStore(st, base, idx, val, 0i64, elemSize, mty);
       return val;
     }
     if (lhs.kind == NK_UNARY && lhs.op == TK_STAR) {
       let ptrV: i32 = lowerExpr(st, lhs.left);
       let val: i32 = lowerExpr(st, node.right);
-      let mty: i32 = lhs.resolvedType != 0 ? lhs.resolvedType : TY_I32;
-      emitTypedStore(st, ptrV, -1, val, 0 as i64, 1, mty);
+      let mty: i32 = lhs.resolvedType if lhs.resolvedType != 0 else TY_I32;
+      emitTypedStore(st, ptrV, -1, val, 0i64, 1, mty);
       return val;
     }
-    return emitConstI64(st, 0 as i64, TY_I32);
+    return emitConstI64(st, 0i64, TY_I32);
   }
   if (k == NK_CALL) {
     let cid: i32 = classifyBuiltinCall(node, 0 as ptr<u8>, -1);
     if (cid == -2) {
       // load<T>(ptr)
       let ptrV: i32 = lowerExpr(st, node.firstChild);
-      let ty: i32 = node.resolvedType != 0 ? node.resolvedType : TY_I32;
-      return emitTypedLoad(st, ptrV, -1, 0 as i64, 1, ty);
+      let ty: i32 = node.resolvedType if node.resolvedType != 0 else TY_I32;
+      return emitTypedLoad(st, ptrV, -1, 0i64, 1, ty);
     }
     if (cid == -3) {
       // store<T>(ptr, val)
       let a0: usize = node.firstChild;
-      let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
+      let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
       let ptrV: i32 = lowerExpr(st, a0);
       let valV: i32 = lowerExpr(st, a1);
-      let storeTy: i32 = node.extra != 0 ? changetype<AstNode>(node.extra).resolvedType : TY_I32;
-      emitTypedStore(st, ptrV, -1, valV, 0 as i64, 1, storeTy);
+      let storeTy: i32 = (node.extra as AstNode).resolvedType if node.extra != 0 else TY_I32;
+      emitTypedStore(st, ptrV, -1, valV, 0i64, 1, storeTy);
       return valV;
     }
     if (cid == -4) {
-      // changetype<T>(x)
+      // x as T
       let inner: i32 = lowerExpr(st, node.firstChild);
-      let dstTy: i32 = node.resolvedType != 0 ? node.resolvedType : TY_USIZE;
-      let id: i32 = ssaAddInst(f, st.curBlock, OP_COPY, dstTy, inner, -1, -1, 0 as i64, 0, true);
-      let dst: i32 = changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
+      let dstTy: i32 = node.resolvedType if node.resolvedType != 0 else TY_USIZE;
+      let id: i32 = ssaAddInst(f, st.curBlock, OP_COPY, dstTy, inner, -1, -1, 0i64, 0, true);
+      let dst: i32 = (ssaInstPtr(f, id) as SsaInst).dstVal;
       f.valAliasRegionPtr[dst] = f.valAliasRegionPtr[inner];
       f.valFlagsPtr[dst] = f.valFlagsPtr[inner] & (VF_NOALIAS | VF_NOTRAP);
       return dst;
@@ -1146,15 +1156,15 @@ function lowerExpr(st: LowerState, exprPtr: usize): i32 {
     let ap: usize = node.firstChild;
     while (ap != 0) {
       argc += 1;
-      ap = changetype<AstNode>(ap).next;
+      ap = (ap as AstNode).next;
     }
-    let tmpArgs: ptr<i32> = argc > 0 ? (alloc(argc * 4) as ptr<i32>) : (0 as ptr<i32>);
+    let tmpArgs: ptr<i32> = (alloc(argc * 4) as ptr<i32>) if argc > 0 else (0 as ptr<i32>);
     let ai: i32 = 0;
     ap = node.firstChild;
     while (ap != 0) {
       tmpArgs[ai] = lowerExpr(st, ap);
       ai += 1;
-      ap = changetype<AstNode>(ap).next;
+      ap = (ap as AstNode).next;
     }
     let callArgStart: i32 = ssaAllocCallArgs(f, argc);
     for (let i: i32 = 0; i < argc; i++) {
@@ -1162,11 +1172,11 @@ function lowerExpr(st: LowerState, exprPtr: usize): i32 {
     }
     let retTy: i32 = node.resolvedType;
     let hasDst: bool = retTy != TY_VOID;
-    let id: i32 = ssaAddInst(f, st.curBlock, OP_CALL, retTy, callArgStart, argc, -1, 0 as i64, cid, true);
-    let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(f, id));
+    let id: i32 = ssaAddInst(f, st.curBlock, OP_CALL, retTy, callArgStart, argc, -1, 0i64, cid, true);
+    let inst: SsaInst = ssaInstPtr(f, id) as SsaInst;
     if (!hasDst) f.valTypePtr[inst.dstVal] = TY_I64;
     if (hasDst && node.left != 0) {
-      let cal: AstNode = changetype<AstNode>(node.left);
+      let cal: AstNode = node.left as AstNode;
       if (cal.kind == NK_IDENT && sliceEq(cal.namePtr, cal.nameLen, "alloc" as usize, 5)) {
         let dst: i32 = inst.dstVal;
         let reg: i32 = st.nextAllocRegion;
@@ -1178,7 +1188,7 @@ function lowerExpr(st: LowerState, exprPtr: usize): i32 {
     return inst.dstVal;
   }
 
-  return emitConstI64(st, 0 as i64, TY_I32);
+  return emitConstI64(st, 0i64, TY_I32);
 }
 
 @unsafe
@@ -1195,12 +1205,12 @@ function restoreEnv(st: LowerState, saved: ptr<i32>): void {
 
 @unsafe
 function emitJumpWithEnv(st: LowerState, targetBlock: i32, slotsPtr: ptr<i32>, slotCount: i32): void {
-  let f: SsaFunc = changetype<SsaFunc>(st.ssaPtr);
+  let f: SsaFunc = st.ssaPtr as SsaFunc;
   let ja: i32 = ssaAllocJmpArgs(f, slotCount);
   for (let i: i32 = 0; i < slotCount; i++) {
     let s: i32 = slotsPtr[i];
     let v: i32 = st.envPtr[s];
-    if (v < 0) v = emitConstI64(st, 0 as i64, st.slotTypesPtr[s]);
+    if (v < 0) v = emitConstI64(st, 0i64, st.slotTypesPtr[s]);
     f.jmpArgsPtr[ja + i] = v;
   }
   ssaSetTermJmp(f, st.curBlock, targetBlock, ja, slotCount);
@@ -1209,17 +1219,17 @@ function emitJumpWithEnv(st: LowerState, targetBlock: i32, slotsPtr: ptr<i32>, s
 @unsafe
 function precreateLabels(st: LowerState, nodePtr: usize): void {
   if (nodePtr == 0) return;
-  let f: SsaFunc = changetype<SsaFunc>(st.ssaPtr);
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let f: SsaFunc = st.ssaPtr as SsaFunc;
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_LABEL) {
     let lid: i32 = n.resolvedIdx;
     if (lid >= 0 && lid <= st.maxLabelId && st.labelToBlockPtr[lid] < 0) {
-      let bId: i32 = lid == 0 ? 0 : ssaAddBlock(f);
+      let bId: i32 = 0 if lid == 0 else ssaAddBlock(f);
       st.labelToBlockPtr[lid] = bId;
       let p: usize = n.firstChild;
       while (p != 0) {
-        let pn: AstNode = changetype<AstNode>(p);
-        let pTy: i32 = pn.resolvedType != 0 ? pn.resolvedType : TY_I64;
+        let pn: AstNode = p as AstNode;
+        let pTy: i32 = pn.resolvedType if pn.resolvedType != 0 else TY_I64;
         ssaAddBlockParam(f, bId, pTy);
         p = pn.next;
       }
@@ -1230,7 +1240,7 @@ function precreateLabels(st: LowerState, nodePtr: usize): void {
     let c: usize = n.firstChild;
     while (c != 0) {
       precreateLabels(st, c);
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
   }
 }
@@ -1238,22 +1248,22 @@ function precreateLabels(st: LowerState, nodePtr: usize): void {
 @unsafe
 function lowerStmt(st: LowerState, stmtPtr: usize): void {
   if (stmtPtr == 0) return;
-  let f: SsaFunc = changetype<SsaFunc>(st.ssaPtr);
-  let node: AstNode = changetype<AstNode>(stmtPtr);
+  let f: SsaFunc = st.ssaPtr as SsaFunc;
+  let node: AstNode = stmtPtr as AstNode;
   let k: i32 = node.kind;
   if (st.terminated != 0 && k != NK_LABEL && k != NK_BLOCK) return;
 
   if (k == NK_BLOCK) {
     let cur: usize = node.firstChild;
     while (cur != 0) {
-      let ck: i32 = changetype<AstNode>(cur).kind;
+      let ck: i32 = (cur as AstNode).kind;
       // In label-based IR, NK_LABEL starts a new reachable block even after terminator
       if (st.terminated != 0 && ck != NK_LABEL) {
-        cur = changetype<AstNode>(cur).next;
+        cur = (cur as AstNode).next;
         continue;
       }
       lowerStmt(st, cur);
-      cur = changetype<AstNode>(cur).next;
+      cur = (cur as AstNode).next;
     }
     return;
   }
@@ -1262,15 +1272,15 @@ function lowerStmt(st: LowerState, stmtPtr: usize): void {
     let s: i32 = node.resolvedIdx;
     if (st.hasLabels != 0) {
       if (s >= 0 && s < st.maxSlot) {
-        let ty: i32 = node.resolvedType != 0 ? node.resolvedType : st.slotTypesPtr[s];
+        let ty: i32 = node.resolvedType if node.resolvedType != 0 else st.slotTypesPtr[s];
         if (ty == 0) ty = TY_I64;
         st.slotTypesPtr[s] = ty;
-        let v: i32 = node.right != 0 ? lowerExpr(st, node.right) : emitConstI64(st, 0 as i64, ty);
+        let v: i32 = lowerExpr(st, node.right) if node.right != 0 else emitConstI64(st, 0i64, ty);
         if (st.slotAliasPtr[s] > 0 && f.valAliasRegionPtr[v] == 0) {
           f.valAliasRegionPtr[v] = st.slotAliasPtr[s];
           f.valFlagsPtr[v] = f.valFlagsPtr[v] | VF_NOALIAS;
         }
-        ssaAddInst(f, st.curBlock, OP_LOCAL_SET, ty, v, -1, -1, 0 as i64, s, false);
+        ssaAddInst(f, st.curBlock, OP_LOCAL_SET, ty, v, -1, -1, 0i64, s, false);
       } else if (node.right != 0) {
         lowerExpr(st, node.right);
       }
@@ -1287,9 +1297,9 @@ function lowerStmt(st: LowerState, stmtPtr: usize): void {
         st.envPtr[s] = v;
       }
     } else if (s >= 0 && s < st.maxSlot && st.envPtr[s] < 0) {
-      let ty: i32 = node.resolvedType != 0 ? node.resolvedType : TY_I64;
+      let ty: i32 = node.resolvedType if node.resolvedType != 0 else TY_I64;
       st.slotTypesPtr[s] = ty;
-      st.envPtr[s] = emitConstI64(st, 0 as i64, ty);
+      st.envPtr[s] = emitConstI64(st, 0i64, ty);
     }
     return;
   }
@@ -1302,7 +1312,7 @@ function lowerStmt(st: LowerState, stmtPtr: usize): void {
   if (k == NK_RETURN) {
     let rv: i32 = -1;
     if (node.left != 0) rv = lowerExpr(st, node.left);
-    else if (f.retType != TY_VOID) rv = emitConstI64(st, 0 as i64, f.retType);
+    else if (f.retType != TY_VOID) rv = emitConstI64(st, 0i64, f.retType);
     ssaSetTermRet(f, st.curBlock, rv);
     st.terminated = 1;
     return;
@@ -1315,18 +1325,18 @@ function lowerStmt(st: LowerState, stmtPtr: usize): void {
     }
     st.curBlock = bId;
     st.terminated = 0;
-    let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bId));
+    let blk: SsaBlock = ssaBlockPtr(f, bId) as SsaBlock;
     let pi: i32 = 0;
     let p: usize = node.firstChild;
     while (p != 0) {
-      let pn: AstNode = changetype<AstNode>(p);
+      let pn: AstNode = p as AstNode;
       if (pn.resolvedIdx >= 0 && pn.resolvedIdx < st.maxSlot && pi < blk.paramCount) {
         let pVal: i32 = f.blockParamsPtr[blk.paramStart + pi];
-        let pTy: i32 = pn.resolvedType != 0 ? pn.resolvedType : st.slotTypesPtr[pn.resolvedIdx];
+        let pTy: i32 = pn.resolvedType if pn.resolvedType != 0 else st.slotTypesPtr[pn.resolvedIdx];
         if (pTy == 0) pTy = TY_I64;
         st.slotTypesPtr[pn.resolvedIdx] = pTy;
         if (st.hasLabels != 0) {
-          ssaAddInst(f, bId, OP_LOCAL_SET, pTy, pVal, -1, -1, 0 as i64, pn.resolvedIdx, false);
+          ssaAddInst(f, bId, OP_LOCAL_SET, pTy, pVal, -1, -1, 0i64, pn.resolvedIdx, false);
         } else {
           st.envPtr[pn.resolvedIdx] = pVal;
         }
@@ -1345,26 +1355,26 @@ function lowerStmt(st: LowerState, stmtPtr: usize): void {
 
       let tCnt: i32 = 0;
       let ta: usize = node.firstChild;
-      while (ta != 0) { tCnt += 1; ta = changetype<AstNode>(ta).next; }
+      while (ta != 0) { tCnt += 1; ta = (ta as AstNode).next; }
       let tStart: i32 = ssaAllocJmpArgs(f, tCnt);
       ta = node.firstChild;
       let ti: i32 = 0;
       while (ta != 0) {
         f.jmpArgsPtr[tStart + ti] = lowerExpr(st, ta);
         ti += 1;
-        ta = changetype<AstNode>(ta).next;
+        ta = (ta as AstNode).next;
       }
 
       let eCnt: i32 = 0;
-      let ea: usize = node.right != 0 ? changetype<AstNode>(node.right).firstChild : 0;
-      while (ea != 0) { eCnt += 1; ea = changetype<AstNode>(ea).next; }
+      let ea: usize = (node.right as AstNode).firstChild if node.right != 0 else 0;
+      while (ea != 0) { eCnt += 1; ea = (ea as AstNode).next; }
       let eStart: i32 = ssaAllocJmpArgs(f, eCnt);
-      ea = node.right != 0 ? changetype<AstNode>(node.right).firstChild : 0;
+      ea = (node.right as AstNode).firstChild if node.right != 0 else 0;
       let ei: i32 = 0;
       while (ea != 0) {
         f.jmpArgsPtr[eStart + ei] = lowerExpr(st, ea);
         ei += 1;
-        ea = changetype<AstNode>(ea).next;
+        ea = (ea as AstNode).next;
       }
 
       ssaSetTermBr(f, st.curBlock, cond, tBlk, tStart, tCnt, eBlk, eStart, eCnt);
@@ -1372,14 +1382,14 @@ function lowerStmt(st: LowerState, stmtPtr: usize): void {
       let tBlk: i32 = st.labelToBlockPtr[node.resolvedIdx];
       let tCnt: i32 = 0;
       let ta: usize = node.firstChild;
-      while (ta != 0) { tCnt += 1; ta = changetype<AstNode>(ta).next; }
+      while (ta != 0) { tCnt += 1; ta = (ta as AstNode).next; }
       let tStart: i32 = ssaAllocJmpArgs(f, tCnt);
       ta = node.firstChild;
       let ti: i32 = 0;
       while (ta != 0) {
         f.jmpArgsPtr[tStart + ti] = lowerExpr(st, ta);
         ti += 1;
-        ta = changetype<AstNode>(ta).next;
+        ta = (ta as AstNode).next;
       }
       ssaSetTermJmp(f, st.curBlock, tBlk, tStart, tCnt);
     }
@@ -1403,7 +1413,7 @@ function lowerStmt(st: LowerState, stmtPtr: usize): void {
     let cond: i32 = lowerExpr(st, node.left);
     let savedEnv: ptr<i32> = saveEnv(st);
     let tBlk: i32 = ssaAddBlock(f);
-    let eBlk: i32 = node.extra != 0 ? ssaAddBlock(f) : -1;
+    let eBlk: i32 = ssaAddBlock(f) if node.extra != 0 else -1;
     let mBlk: i32 = ssaAddBlock(f);
 
     if (eBlk >= 0) {
@@ -1454,10 +1464,10 @@ function lowerStmt(st: LowerState, stmtPtr: usize): void {
     }
 
     // If else was absent, pre-branch block jumped directly to mBlk; populate its jmpArg1
-    let mergeParams: ptr<i32> = alloc((modCnt > 0 ? modCnt : 1) * 4) as ptr<i32>;
+    let mergeParams: ptr<i32> = alloc((modCnt if modCnt > 0 else 1) * 4) as ptr<i32>;
     for (let i: i32 = 0; i < modCnt; i++) {
       let s: i32 = modSlots[i];
-      let ty: i32 = st.slotTypesPtr[s] != 0 ? st.slotTypesPtr[s] : TY_I64;
+      let ty: i32 = st.slotTypesPtr[s] if st.slotTypesPtr[s] != 0 else TY_I64;
       mergeParams[i] = ssaAddBlockParam(f, mBlk, ty);
     }
 
@@ -1468,7 +1478,7 @@ function lowerStmt(st: LowerState, stmtPtr: usize): void {
         let v: i32 = tEnv[s];
         if (v < 0) {
           st.curBlock = tFallBlock;
-          v = emitConstI64(st, 0 as i64, st.slotTypesPtr[s]);
+          v = emitConstI64(st, 0i64, st.slotTypesPtr[s]);
         }
         f.jmpArgsPtr[ja + i] = v;
       }
@@ -1483,7 +1493,7 @@ function lowerStmt(st: LowerState, stmtPtr: usize): void {
           let v: i32 = eEnv[s];
           if (v < 0) {
             st.curBlock = eFallBlock;
-            v = emitConstI64(st, 0 as i64, st.slotTypesPtr[s]);
+            v = emitConstI64(st, 0i64, st.slotTypesPtr[s]);
           }
           f.jmpArgsPtr[ja + i] = v;
         }
@@ -1493,7 +1503,7 @@ function lowerStmt(st: LowerState, stmtPtr: usize): void {
       // Find the branch block that jumped to mBlk (search pre-if block — Wait: we can patch its jmpArg1 directly!)
       // Find block whose succ1 == mBlk and termOp == TERM_BR
       for (let bi: i32 = 0; bi < f.blockCount; bi++) {
-        let b: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bi));
+        let b: SsaBlock = ssaBlockPtr(f, bi) as SsaBlock;
         if (b.termOp == TERM_BR && b.succ1 == mBlk) {
           let ja: i32 = ssaAllocJmpArgs(f, modCnt);
           for (let i: i32 = 0; i < modCnt; i++) {
@@ -1501,7 +1511,7 @@ function lowerStmt(st: LowerState, stmtPtr: usize): void {
             let v: i32 = savedEnv[s];
             if (v < 0) {
               st.curBlock = bi;
-              v = emitConstI64(st, 0 as i64, st.slotTypesPtr[s]);
+              v = emitConstI64(st, 0i64, st.slotTypesPtr[s]);
             }
             f.jmpArgsPtr[ja + i] = v;
           }
@@ -1556,15 +1566,15 @@ function lowerStmt(st: LowerState, stmtPtr: usize): void {
 
     let headerBlk: i32 = ssaAddBlock(f);
     let bodyBlk: i32 = ssaAddBlock(f);
-    let stepBlk: i32 = isFor ? ssaAddBlock(f) : headerBlk;
+    let stepBlk: i32 = ssaAddBlock(f) if isFor else headerBlk;
     let exitBlk: i32 = ssaAddBlock(f);
 
-    let headerParams: ptr<i32> = alloc((modCnt > 0 ? modCnt : 1) * 4) as ptr<i32>;
-    let stepParams: ptr<i32> = isFor ? (alloc((modCnt > 0 ? modCnt : 1) * 4) as ptr<i32>) : headerParams;
-    let exitParams: ptr<i32> = alloc((modCnt > 0 ? modCnt : 1) * 4) as ptr<i32>;
+    let headerParams: ptr<i32> = alloc((modCnt if modCnt > 0 else 1) * 4) as ptr<i32>;
+    let stepParams: ptr<i32> = (alloc((modCnt if modCnt > 0 else 1) * 4) as ptr<i32>) if isFor else headerParams;
+    let exitParams: ptr<i32> = alloc((modCnt if modCnt > 0 else 1) * 4) as ptr<i32>;
     for (let i: i32 = 0; i < modCnt; i++) {
       let s: i32 = modSlots[i];
-      let ty: i32 = st.slotTypesPtr[s] != 0 ? st.slotTypesPtr[s] : TY_I64;
+      let ty: i32 = st.slotTypesPtr[s] if st.slotTypesPtr[s] != 0 else TY_I64;
       headerParams[i] = ssaAddBlockParam(f, headerBlk, ty);
       if (isFor) stepParams[i] = ssaAddBlockParam(f, stepBlk, ty);
       exitParams[i] = ssaAddBlockParam(f, exitBlk, ty);
@@ -1601,7 +1611,7 @@ function lowerStmt(st: LowerState, stmtPtr: usize): void {
     // Body block
     st.curBlock = bodyBlk;
     st.terminated = 0;
-    lowerStmt(st, isFor ? node.firstChild : node.right);
+    lowerStmt(st, node.firstChild if isFor else node.right);
     if (st.terminated == 0) {
       emitJumpWithEnv(st, stepBlk, modSlots, modCnt);
     }
@@ -1634,24 +1644,24 @@ function lowerStmt(st: LowerState, stmtPtr: usize): void {
 
 @unsafe
 export function ssaLowerAstFn(progPtr: usize, fnPtr: usize, fnIdx: i32): usize {
-  let d: AstNode = changetype<AstNode>(fnPtr);
+  let d: AstNode = fnPtr as AstNode;
   if (d.kind != NK_FN || d.right == 0) return 0;
 
   let paramCount: i32 = 0;
   let p: usize = d.firstChild;
   while (p != 0) {
     paramCount += 1;
-    p = changetype<AstNode>(p).next;
+    p = (p as AstNode).next;
   }
-  let maxSlot: i32 = d.intVal > paramCount ? d.intVal : paramCount;
+  let maxSlot: i32 = d.intVal if d.intVal > paramCount else paramCount;
   if (maxSlot < 16) maxSlot = 16;
   if (maxSlot > 512) return 0;
 
   let maxDeclIdx: i32 = -1;
   if (progPtr != 0) {
-    let cur: usize = changetype<AstNode>(progPtr).firstChild;
+    let cur: usize = (progPtr as AstNode).firstChild;
     while (cur != 0) {
-      let fd: AstNode = changetype<AstNode>(cur);
+      let fd: AstNode = cur as AstNode;
       if (fd.kind == NK_FN && (fd.op & 2) != 0 && fd.resolvedIdx > maxDeclIdx) {
         maxDeclIdx = fd.resolvedIdx;
       }
@@ -1661,12 +1671,12 @@ export function ssaLowerAstFn(progPtr: usize, fnPtr: usize, fnIdx: i32): usize {
   let declFlags: ptr<u8> = 0 as ptr<u8>;
   if (maxDeclIdx >= 0) {
     declFlags = alloc(maxDeclIdx + 1) as ptr<u8>;
-    for (let i: i32 = 0; i <= maxDeclIdx; i++) declFlags[i] = 0 as u8;
-    let cur: usize = changetype<AstNode>(progPtr).firstChild;
+    for (let i: i32 = 0; i <= maxDeclIdx; i++) declFlags[i] = 0u8;
+    let cur: usize = (progPtr as AstNode).firstChild;
     while (cur != 0) {
-      let fd: AstNode = changetype<AstNode>(cur);
+      let fd: AstNode = cur as AstNode;
       if (fd.kind == NK_FN && (fd.op & 2) != 0 && fd.resolvedIdx >= 0 && fd.resolvedIdx <= maxDeclIdx) {
-        declFlags[fd.resolvedIdx] = 1 as u8;
+        declFlags[fd.resolvedIdx] = 1u8;
       }
       cur = fd.next;
     }
@@ -1679,11 +1689,11 @@ export function ssaLowerAstFn(progPtr: usize, fnPtr: usize, fnIdx: i32): usize {
   if (!checkAstSupported(d.right, maxLblBuf, hasLblBuf, 0, declFlags, maxDeclIdx)) return 0;
 
   let ssaPtr: usize = ssaFuncNew(fnIdx, paramCount, d.resolvedType);
-  let f: SsaFunc = changetype<SsaFunc>(ssaPtr);
+  let f: SsaFunc = ssaPtr as SsaFunc;
   let entryBlk: i32 = ssaAddBlock(f);
 
   let stPtr: usize = alloc(sizeof(LowerState));
-  let st: LowerState = changetype<LowerState>(stPtr);
+  let st: LowerState = stPtr as LowerState;
   st.progPtr = progPtr;
   st.ssaPtr = ssaPtr;
   st.fnIdx = fnIdx;
@@ -1704,10 +1714,10 @@ export function ssaLowerAstFn(progPtr: usize, fnPtr: usize, fnIdx: i32): usize {
 
   for (let i: i32 = 0; i < maxSlot; i++) {
     st.envPtr[i] = -1;
-    let ty: i32 = (d.extPtr != 0 && i < d.intVal) ? load<i32>(d.extPtr + ((i * 4) as usize)) : TY_I64;
-    st.slotTypesPtr[i] = ty != 0 ? ty : TY_I64;
+    let ty: i32 = load<i32>(d.extPtr + ((i * 4) as usize)) if (d.extPtr != 0 && i < d.intVal) else TY_I64;
+    st.slotTypesPtr[i] = ty if ty != 0 else TY_I64;
     let tier: i32 = ownershipGetLocalTier(fnIdx, i);
-    st.slotAliasPtr[i] = (tier == MEM_TIER_STACK || tier == MEM_TIER_UNIQUE) ? (i + 1) : 0;
+    st.slotAliasPtr[i] = (i + 1) if (tier == MEM_TIER_STACK || tier == MEM_TIER_UNIQUE) else 0;
   }
 
   if (st.hasLabels != 0) {
@@ -1721,11 +1731,11 @@ export function ssaLowerAstFn(progPtr: usize, fnPtr: usize, fnIdx: i32): usize {
   let pi: i32 = 0;
   p = d.firstChild;
   while (p != 0) {
-    let pn: AstNode = changetype<AstNode>(p);
-    let pTy: i32 = pn.resolvedType != 0 ? pn.resolvedType : TY_I64;
-    let id: i32 = ssaAddInst(f, entryBlk, OP_PARAM, pTy, -1, -1, -1, 0 as i64, pi, true);
-    let dstVal: i32 = changetype<SsaInst>(ssaInstPtr(f, id)).dstVal;
-    let slot: i32 = pn.resolvedIdx >= 0 ? pn.resolvedIdx : pi;
+    let pn: AstNode = p as AstNode;
+    let pTy: i32 = pn.resolvedType if pn.resolvedType != 0 else TY_I64;
+    let id: i32 = ssaAddInst(f, entryBlk, OP_PARAM, pTy, -1, -1, -1, 0i64, pi, true);
+    let dstVal: i32 = (ssaInstPtr(f, id) as SsaInst).dstVal;
+    let slot: i32 = pn.resolvedIdx if pn.resolvedIdx >= 0 else pi;
     if (slot < maxSlot) {
       st.slotTypesPtr[slot] = pTy;
       if (st.slotAliasPtr[slot] > 0) {
@@ -1733,7 +1743,7 @@ export function ssaLowerAstFn(progPtr: usize, fnPtr: usize, fnIdx: i32): usize {
         f.valFlagsPtr[dstVal] = f.valFlagsPtr[dstVal] | VF_NOALIAS;
       }
       if (st.hasLabels != 0) {
-        ssaAddInst(f, entryBlk, OP_LOCAL_SET, pTy, dstVal, -1, -1, 0 as i64, slot, false);
+        ssaAddInst(f, entryBlk, OP_LOCAL_SET, pTy, dstVal, -1, -1, 0i64, slot, false);
       } else {
         st.envPtr[slot] = dstVal;
       }
@@ -1746,10 +1756,10 @@ export function ssaLowerAstFn(progPtr: usize, fnPtr: usize, fnIdx: i32): usize {
 
   // Ensure every open block has a terminator
   for (let bi: i32 = 0; bi < f.blockCount; bi++) {
-    let b: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(f, bi));
+    let b: SsaBlock = ssaBlockPtr(f, bi) as SsaBlock;
     if (b.termOp == TERM_NONE) {
       st.curBlock = bi;
-      let rv: i32 = d.resolvedType != TY_VOID ? emitConstI64(st, 0 as i64, d.resolvedType) : -1;
+      let rv: i32 = emitConstI64(st, 0i64, d.resolvedType) if d.resolvedType != TY_VOID else -1;
       ssaSetTermRet(f, bi, rv);
     }
   }

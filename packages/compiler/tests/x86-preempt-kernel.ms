@@ -1,25 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Bare-metal x86-64 preemptive iretq context switch, IA32_GS_BASE TLS, ELF64 validation, and live QEMU PCI/VirtIO probing.
 import { alloc, arenaInit } from "../stage0/arena";
-import { serialInit, serialWrite } from "../std/sys/rtos/x86_mmio";
-import { idtLoad, idtSetGate } from "../std/sys/rtos/x86_idt";
-import { buildInitialTrapFrame, elf64EntryPoint, elf64Validate } from "../std/sys/mp/elf_loader";
-import { perCpuGetGs, perCpuInstallGs } from "../std/sys/rtos/x86_smp";
-import { pciConfigRead32, virtioPciFindSlot } from "../std/sys/drv/virtio";
+import { serialInit, serialWrite } from "../std/platform/sys/rtos/x86_mmio";
+import { idtLoad, idtSetGate } from "../std/platform/sys/rtos/x86_idt";
+import { buildInitialTrapFrame, elf64EntryPoint, elf64Validate } from "../std/platform/sys/mp/elf_loader";
+import { perCpuGetGs, perCpuInstallGs } from "../std/platform/sys/rtos/x86_smp";
+import { pciConfigRead32, virtioPciFindSlot } from "../std/platform/sys/drv/virtio";
 
 let gCurTask: i32 = 0;
 let gFramesPtr: usize = 0;
 let gTaskAHits: i32 = 0;
 let gTaskBHits: i32 = 0;
 
-fn taskA(): void {
+function taskA(): void {
   while (true) {
     gTaskAHits += 1;
     intTrigger(0x20);
   }
 }
 
-fn taskB(): void {
+function taskB(): void {
   while (true) {
     gTaskBHits += 1;
     intTrigger(0x20);
@@ -27,7 +27,7 @@ fn taskB(): void {
 }
 
 @interrupt
-fn preemptIsr(frame: usize): usize {
+function preemptIsr(frame: usize): usize {
   store<i64>(gFramesPtr + ((gCurTask * 8) as usize), frame as i64);
   if (gCurTask == 0) {
     gCurTask = 1;
@@ -43,7 +43,7 @@ fn preemptIsr(frame: usize): usize {
   return load<i64>(gFramesPtr + ((gCurTask * 8) as usize)) as usize;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
 
   // 1. Set up 3-context TrapFrame slots (0=main, 1=taskA, 2=taskB)
@@ -53,7 +53,7 @@ export fn main(): i32 {
   let stackB: usize = alloc(4096);
   let tfA: usize = buildInitialTrapFrame(stackA + 4096, fnAddr(taskA), stackA + 4096, 0);
   let tfB: usize = buildInitialTrapFrame(stackB + 4096, fnAddr(taskB), stackB + 4096, 0);
-  store<i64>(gFramesPtr + 0, 0 as i64);
+  store<i64>(gFramesPtr + 0, 0i64);
   store<i64>(gFramesPtr + 8, tfA as i64);
   store<i64>(gFramesPtr + 16, tfB as i64);
 
@@ -75,14 +75,14 @@ export fn main(): i32 {
   // 4. Verify ELF64 header validation & entry point decoding
   let elfHdr: usize = alloc(64);
   for (let i: i32 = 0; i < 64; i++) {
-    store<u8>(elfHdr + (i as usize), 0 as u8);
+    store<u8>(elfHdr + (i as usize), 0u8);
   }
   store<u8>(elfHdr + 0, 0x7F as u8);
   store<u8>(elfHdr + 1, 0x45 as u8); // 'E'
   store<u8>(elfHdr + 2, 0x4C as u8); // 'L'
   store<u8>(elfHdr + 3, 0x46 as u8); // 'F'
-  store<u8>(elfHdr + 4, 2 as u8);    // EI_CLASS = ELFCLASS64
-  store<u8>(elfHdr + 18, 62 as u8);  // e_machine = EM_X86_64
+  store<u8>(elfHdr + 4, 2u8);    // EI_CLASS = ELFCLASS64
+  store<u8>(elfHdr + 18, 62u8);  // e_machine = EM_X86_64
   store<i64>(elfHdr + 24, 0x400000 as i64);
   if (elf64Validate(elfHdr, 64) != 1) return 3;
   if (elf64EntryPoint(elfHdr) != (0x400000 as i64)) return 4;

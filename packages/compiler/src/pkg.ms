@@ -46,7 +46,7 @@ function joinPaths(dirPtr: usize, dirLen: i32, relPtr: usize, relLen: i32, outLe
     rStart = 2;
   }
   let rLen: i32 = relLen - rStart;
-  let needSlash: i32 = (dirLen > 0 && load<u8>(dirPtr + ((dirLen - 1) as usize)) != 47) ? 1 : 0;
+  let needSlash: i32 = 1 if (dirLen > 0 && load<u8>(dirPtr + ((dirLen - 1) as usize)) != 47) else 0;
   let total: i32 = dirLen + needSlash + rLen;
   let out: usize = alloc(total + 1);
   for (let i: i32 = 0; i < dirLen; i++) {
@@ -101,7 +101,7 @@ function skipJsonValue(buf: usize, len: i32, pos: i32): i32 {
   if (ch == 34) return skipJsonString(buf, len, pos);
   if (ch == 123 || ch == 91) {
     let openCh: i32 = ch;
-    let closeCh: i32 = ch == 123 ? 125 : 93;
+    let closeCh: i32 = 125 if ch == 123 else 93;
     let depth: i32 = 1;
     pos += 1;
     while (pos < len && depth > 0) {
@@ -169,7 +169,7 @@ let pkgTargetPtr: usize = 0;
 let pkgTargetLen: i32 = 0;
 
 @unsafe
-export fn setPkgTarget(targetPtr: usize, targetLen: i32): void {
+export function setPkgTarget(targetPtr: usize, targetLen: i32): void {
   if (targetPtr != 0 && targetLen > 0) {
     pkgTargetPtr = targetPtr;
     pkgTargetLen = targetLen;
@@ -360,7 +360,7 @@ function splitBareSpecifier(
   let slashCount: i32 = 0;
   let splitIdx: i32 = -1;
   let isScoped: bool = specLen > 0 && load<u8>(specPtr) == 64; // '@'
-  let targetSlashes: i32 = isScoped ? 2 : 1;
+  let targetSlashes: i32 = 2 if isScoped else 1;
   for (let i: i32 = 0; i < specLen; i++) {
     if (load<u8>(specPtr + (i as usize)) == 47) {
       slashCount += 1;
@@ -393,7 +393,7 @@ function splitBareSpecifier(
 }
 
 @unsafe
-export fn resolvePackageImportGlr(
+export function resolvePackageImportGlr(
   fromFilePtr: usize,
   fromFileLen: i32,
   specPtr: usize,

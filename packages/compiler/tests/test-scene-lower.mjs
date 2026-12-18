@@ -18,12 +18,12 @@ function approxEqual(a, b, eps = 1e-4) {
 }
 
 async function main() {
-  // 1. Compile std/gfx/scene_lower.ms directly to WASM and verify export
-  run("node", [runWasm, "dist/msx.wasm", "std/gfx/scene_lower.ms", "-o", "dist/tmp_scene_lower.wasm"]);
+  // 1. Compile std/platform/gfx/scene_lower.ms directly to WASM and verify export
+  run("node", [runWasm, "dist/msx.wasm", "std/platform/gfx/scene_lower.ms", "-o", "dist/tmp_scene_lower.wasm"]);
   const lowerWasm = fs.readFileSync(path.join(pkgDir, "dist/tmp_scene_lower.wasm"));
   const lowerMod = await WebAssembly.compile(lowerWasm);
   const lowerExports = WebAssembly.Module.exports(lowerMod).map((e) => e.name);
-  assert.ok(lowerExports.includes("sceneLowerFrame"), "expected sceneLowerFrame export in std/gfx/scene_lower.ms");
+  assert.ok(lowerExports.includes("sceneLowerFrame"), "expected sceneLowerFrame export in std/platform/gfx/scene_lower.ms");
 
   // 2. Compile & execute tests/gfx-scene-lower-test.ms
   run("node", [runWasm, "dist/msx.wasm", "tests/gfx-scene-lower-test.ms", "-o", "dist/tmp_scene_lower_test.wasm"]);
@@ -131,7 +131,7 @@ async function main() {
   approxEqual(u2[30], 0.5);
   approxEqual(u2[60], 0.0);
 
-  console.log("OK: std/gfx/scene_lower.ms compiled, lowered 2 entities + 1 route, verified GFX1/TEX1/SHD1, opcodes 13/14/15, & PBR UBO entityId");
+  console.log("OK: std/platform/gfx/scene_lower.ms compiled, lowered 2 entities + 1 route, verified GFX1/TEX1/SHD1, opcodes 13/14/15, & PBR UBO entityId");
 }
 
 main().catch((err) => {

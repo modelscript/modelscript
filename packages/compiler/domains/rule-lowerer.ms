@@ -29,9 +29,9 @@ struct RulePropEntry {
   defaultVal: f64;
 }
 
-fn emitSpeciesTerm(nodePtr: usize, isProduct: i32): void {
+function emitSpeciesTerm(nodePtr: usize, isProduct: i32): void {
   if (nodePtr == 0) return;
-  let n: SymNode = changetype<SymNode>(nodePtr);
+  let n: SymNode = nodePtr as SymNode;
   if (n.kind == NK_BINARY && n.op == TK_PLUS) {
     emitSpeciesTerm(n.leftPtr, isProduct);
     emitSpeciesTerm(n.rightPtr, isProduct);
@@ -43,13 +43,13 @@ fn emitSpeciesTerm(nodePtr: usize, isProduct: i32): void {
   }
 }
 
-fn isRuleBlk(p: usize, l: i32): bool {
+function isRuleBlk(p: usize, l: i32): bool {
   if (l == 4) return load<u8>(p) == 114 && load<u8>(p + 1) == 117 && load<u8>(p + 2) == 108 && load<u8>(p + 3) == 101;
   if (l == 5) return load<u8>(p) == 114 && load<u8>(p + 1) == 117 && load<u8>(p + 2) == 108 && load<u8>(p + 3) == 101 && load<u8>(p + 4) == 115;
   return false;
 }
 
-fn isRateAnn(p: usize, l: i32): bool {
+function isRateAnn(p: usize, l: i32): bool {
   if (l == 4) return load<u8>(p) == 114 && load<u8>(p + 1) == 97 && load<u8>(p + 2) == 116 && load<u8>(p + 3) == 101;
   if (l == 8) {
     return load<u8>(p) == 114 && load<u8>(p + 1) == 101 && load<u8>(p + 2) == 97 && load<u8>(p + 3) == 99 &&
@@ -58,10 +58,10 @@ fn isRateAnn(p: usize, l: i32): bool {
   return false;
 }
 
-fn getBlkRate(annPtr: usize, annCount: i32, symIdx: i32): f64 {
+function getBlkRate(annPtr: usize, annCount: i32, symIdx: i32): f64 {
   let k: i32 = 0;
   while (k < annCount) {
-    let ae: SymAnnEntry = changetype<SymAnnEntry>(annPtr + ((k * 48) as usize));
+    let ae: SymAnnEntry = (annPtr + ((k * 48) as usize)) as SymAnnEntry;
     if (ae.targetKind == 3 && ae.targetIdx == symIdx && isRateAnn(ae.annPtr, ae.annLen)) {
       if (ae.hasInt != 0) return ae.intVal as f64;
     }
@@ -70,7 +70,7 @@ fn getBlkRate(annPtr: usize, annCount: i32, symIdx: i32): f64 {
   return 1.0;
 }
 
-export fn lowerToRules(
+export function lowerToRules(
   propPtr: usize,
   propCount: i32,
   symPtr: usize,
@@ -84,7 +84,7 @@ export fn lowerToRules(
 
   let j: i32 = 0;
   while (j < propCount) {
-    let pr: RulePropEntry = changetype<RulePropEntry>(propPtr + ((j * 32) as usize));
+    let pr: RulePropEntry = (propPtr + ((j * 32) as usize)) as RulePropEntry;
     if (symStrEq(pr.entPtr, pr.entLen, targetPtr, targetLen)) {
       rule_add_species(pr.propPtr, pr.propLen, pr.defaultVal);
     }
@@ -93,14 +93,14 @@ export fn lowerToRules(
 
   let i: i32 = 0;
   while (i < symCount) {
-    let hdr: SymBlockHeader = changetype<SymBlockHeader>(symPtr + ((i * 24) as usize));
+    let hdr: SymBlockHeader = (symPtr + ((i * 24) as usize)) as SymBlockHeader;
     if (symStrEq(hdr.entPtr, hdr.entLen, targetPtr, targetLen) && isRuleBlk(hdr.blkPtr, hdr.blkLen)) {
       let rate: f64 = getBlkRate(annPtr, annCount, i);
       let cur: usize = hdr.firstExpr;
       while (cur != 0) {
-        let node: SymNode = changetype<SymNode>(cur);
-        let exprPtr: usize = (node.kind == NK_EXPR_STMT && node.leftPtr != 0) ? node.leftPtr : cur;
-        let en: SymNode = changetype<SymNode>(exprPtr);
+        let node: SymNode = cur as SymNode;
+        let exprPtr: usize = node.leftPtr if (node.kind == NK_EXPR_STMT && node.leftPtr != 0) else cur;
+        let en: SymNode = exprPtr as SymNode;
         if (en.kind == NK_ASSIGN && en.op == TK_EQ) {
           rule_begin(hdr.blkPtr, hdr.blkLen, rate);
           emitSpeciesTerm(en.leftPtr, 0);

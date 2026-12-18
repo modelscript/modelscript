@@ -3,7 +3,7 @@
 
 import { ScratchPool } from "../../std/alloc/scratch-pool";
 import { MATH_PI } from "../../std/math/elementary";
-import { PowerFlowResult, PowerFlowSolver } from "../../std/sci/power-systems";
+import { PowerFlowResult, PowerFlowSolver } from "../../std/domain/power/power-systems";
 import { powerLowerTablesToPowerFlow, powerSolveAcCase } from "../../domains/power-lowerer";
 import { CstArena, CstNode, cstNodePtr } from "../../dsl/linear-cst";
 import {
@@ -67,7 +67,7 @@ struct RawWalkState {
   busBaseKv: ptr<f64>;
 }
 
-fn parseF64Token(src: usize, start: i32, end: i32): f64 {
+function parseF64Token(src: usize, start: i32, end: i32): f64 {
   let p: i32 = start;
   while (p < end && (load<u8>(src + (p as usize)) == 32 || load<u8>(src + (p as usize)) == 9)) p += 1;
   if (p >= end) return 0.0;
@@ -91,14 +91,14 @@ fn parseF64Token(src: usize, start: i32, end: i32): f64 {
       else break;
     }
   }
-  return neg ? -val : val;
+  return -val if neg else val;
 }
 
-fn parseI32Token(src: usize, start: i32, end: i32): i32 {
+function parseI32Token(src: usize, start: i32, end: i32): i32 {
   return parseF64Token(src, start, end) as i32;
 }
 
-fn isZeroOnlyRow(src: usize, s: i32, e: i32): bool {
+function isZeroOnlyRow(src: usize, s: i32, e: i32): bool {
   let p: i32 = s;
   while (p < e && (load<u8>(src + (p as usize)) as i32) <= 32) p += 1;
   let q: i32 = e;
@@ -106,12 +106,12 @@ fn isZeroOnlyRow(src: usize, s: i32, e: i32): bool {
   return q - p == 1 && load<u8>(src + (p as usize)) == 48;
 }
 
-fn hashBusId(id: i32, mask: i32): i32 {
-  let h: u32 = (id as u32) * (2654435761 as u32);
+function hashBusId(id: i32, mask: i32): i32 {
+  let h: u32 = (id as u32) * (2654435761u32);
   return ((h ^ (h >> 16)) as i32) & mask;
 }
 
-fn busMapInsert(keys: ptr<i32>, vals: ptr<i32>, mask: i32, id: i32, idx: i32): void {
+function busMapInsert(keys: ptr<i32>, vals: ptr<i32>, mask: i32, id: i32, idx: i32): void {
   let slot: i32 = hashBusId(id, mask);
   while (vals[slot] >= 0) {
     if (keys[slot] == id) { vals[slot] = idx; return; }
@@ -121,7 +121,7 @@ fn busMapInsert(keys: ptr<i32>, vals: ptr<i32>, mask: i32, id: i32, idx: i32): v
   vals[slot] = idx;
 }
 
-fn busMapFind(keys: ptr<i32>, vals: ptr<i32>, mask: i32, id: i32): i32 {
+function busMapFind(keys: ptr<i32>, vals: ptr<i32>, mask: i32, id: i32): i32 {
   let slot: i32 = hashBusId(id, mask);
   while (vals[slot] >= 0) {
     if (keys[slot] == id) return vals[slot];
@@ -130,18 +130,18 @@ fn busMapFind(keys: ptr<i32>, vals: ptr<i32>, mask: i32, id: i32): i32 {
   return -1;
 }
 
-fn normalizeXfmrTapRaw(windv: f64, cw: i32, busBaseKv: f64, nomv: f64): f64 {
+function normalizeXfmrTapRaw(windv: f64, cw: i32, busBaseKv: f64, nomv: f64): f64 {
   if (cw == 2 && windv > 0.0 && busBaseKv > 0.0) {
     return windv / busBaseKv;
   }
   if (cw == 3 && windv > 0.0 && busBaseKv > 0.0) {
-    let nom: f64 = nomv > 0.0 ? nomv : busBaseKv;
+    let nom: f64 = nomv if nomv > 0.0 else busBaseKv;
     return (windv * nom) / busBaseKv;
   }
-  return windv > 0.0 ? windv : 1.0;
+  return windv if windv > 0.0 else 1.0;
 }
 
-fn collectRowFields(arenaPtr: usize, rootId: i32, tokS: ptr<i32>, tokE: ptr<i32>, cntPtr: ptr<i32>, rowStk: ptr<i32>): void {
+function collectRowFields(arenaPtr: usize, rootId: i32, tokS: ptr<i32>, tokE: ptr<i32>, cntPtr: ptr<i32>, rowStk: ptr<i32>): void {
   if (rootId < 0 || cntPtr[0] >= 32) return;
   let sp: i32 = 1;
   rowStk[0] = rootId;
@@ -149,7 +149,7 @@ fn collectRowFields(arenaPtr: usize, rootId: i32, tokS: ptr<i32>, tokE: ptr<i32>
     sp -= 1;
     let nid: i32 = rowStk[sp];
     if (nid < 0) continue;
-    let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nid));
+    let n: CstNode = ((cstNodePtr(arenaPtr, nid)) as CstNode);
     if (n.kind == CST_R_RECORD_VAL) {
       let k: i32 = cntPtr[0];
       tokS[k] = n.start;
@@ -161,18 +161,18 @@ fn collectRowFields(arenaPtr: usize, rootId: i32, tokS: ptr<i32>, tokE: ptr<i32>
     let ch: i32 = n.firstChild;
     while (ch >= 0) {
       chCnt += 1;
-      ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+      ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
     }
     if (chCnt > 0) {
       let avail: i32 = 256 - sp;
-      let pushCnt: i32 = chCnt < avail ? chCnt : avail;
+      let pushCnt: i32 = chCnt if chCnt < avail else avail;
       if (pushCnt > 0) {
         ch = n.firstChild;
         let idx: i32 = sp + pushCnt - 1;
         for (let m: i32 = 0; m < pushCnt; m += 1) {
           rowStk[idx] = ch;
           idx -= 1;
-          ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+          ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
         }
         sp += pushCnt;
       }
@@ -180,7 +180,7 @@ fn collectRowFields(arenaPtr: usize, rootId: i32, tokS: ptr<i32>, tokE: ptr<i32>
   }
 }
 
-fn handleRawRow(st: ptr<RawWalkState>, cSrc: usize, nt: i32): void {
+function handleRawRow(st: ptr<RawWalkState>, cSrc: usize, nt: i32): void {
   let c: ptr<PsseRawCase> = st.c;
   let tokS: ptr<i32> = st.tokS;
   let tokE: ptr<i32> = st.tokE;
@@ -197,14 +197,14 @@ fn handleRawRow(st: ptr<RawWalkState>, cSrc: usize, nt: i32): void {
     let vm: f64 = parseF64Token(cSrc, tokS[7], tokE[7]);
     let vaDeg: f64 = parseF64Token(cSrc, tokS[8], tokE[8]);
     c.busIds[bi] = id;
-    c.busTypes[bi] = ide == 3 ? 0 : (ide == 2 ? 1 : 2);
-    c.busVm[bi] = vm > 0.0 ? vm : 1.0;
+    c.busTypes[bi] = 0 if ide == 3 else (1 if ide == 2 else 2);
+    c.busVm[bi] = vm if vm > 0.0 else 1.0;
     c.busVaRad[bi] = vaDeg * (MATH_PI / 180.0);
     c.busPMw[bi] = 0.0;
     c.busQMvar[bi] = 0.0;
     c.busGShuntPu[bi] = 0.0;
     c.busBShuntPu[bi] = 0.0;
-    st.busBaseKv[bi] = baseKv > 0.0 ? baseKv : 0.0;
+    st.busBaseKv[bi] = baseKv if baseKv > 0.0 else 0.0;
     busMapInsert(st.busHashKeys, st.busHashVals, st.busHashMask, id, bi);
     c.nBuses = bi + 1;
   } else if (st.section == 1 && nt >= 7) {
@@ -223,7 +223,7 @@ fn handleRawRow(st: ptr<RawWalkState>, cSrc: usize, nt: i32): void {
     }
   } else if (st.section == 3 && nt >= 4) {
     let idx: i32 = busMapFind(st.busHashKeys, st.busHashVals, st.busHashMask, parseI32Token(cSrc, tokS[0], tokE[0]));
-    let stat: i32 = nt >= 15 ? parseI32Token(cSrc, tokS[14], tokE[14]) : 1;
+    let stat: i32 = parseI32Token(cSrc, tokS[14], tokE[14]) if nt >= 15 else 1;
     if (idx >= 0 && stat != 0) {
       c.busPMw[idx] += parseF64Token(cSrc, tokS[2], tokE[2]);
       c.busQMvar[idx] += parseF64Token(cSrc, tokS[3], tokE[3]);
@@ -231,7 +231,7 @@ fn handleRawRow(st: ptr<RawWalkState>, cSrc: usize, nt: i32): void {
   } else if (st.section == 4 && nt >= 6 && c.nBranches < st.maxBranches) {
     let fIdx: i32 = busMapFind(st.busHashKeys, st.busHashVals, st.busHashMask, parseI32Token(cSrc, tokS[0], tokE[0]));
     let tIdx: i32 = busMapFind(st.busHashKeys, st.busHashVals, st.busHashMask, parseI32Token(cSrc, tokS[1], tokE[1]));
-    let stat: i32 = nt >= 14 ? parseI32Token(cSrc, tokS[13], tokE[13]) : 1;
+    let stat: i32 = parseI32Token(cSrc, tokS[13], tokE[13]) if nt >= 14 else 1;
     if (fIdx >= 0 && tIdx >= 0 && stat != 0) {
       let ki: i32 = c.nBranches;
       c.brFrom[ki] = fIdx;
@@ -248,10 +248,10 @@ fn handleRawRow(st: ptr<RawWalkState>, cSrc: usize, nt: i32): void {
       st.xfmrTo = busMapFind(st.busHashKeys, st.busHashVals, st.busHashMask, parseI32Token(cSrc, tokS[1], tokE[1]));
       let kBusRaw: i32 = parseI32Token(cSrc, tokS[2], tokE[2]);
       st.xfmrIs3W = kBusRaw != 0;
-      st.xfmrK = st.xfmrIs3W ? busMapFind(st.busHashKeys, st.busHashVals, st.busHashMask, kBusRaw) : -1;
-      st.xfmrCw = nt >= 5 ? parseI32Token(cSrc, tokS[4], tokE[4]) : 1;
-      st.xfmrCz = nt >= 6 ? parseI32Token(cSrc, tokS[5], tokE[5]) : 1;
-      st.xfmrStat = nt >= 12 ? parseI32Token(cSrc, tokS[11], tokE[11]) : 1;
+      st.xfmrK = busMapFind(st.busHashKeys, st.busHashVals, st.busHashMask, kBusRaw) if st.xfmrIs3W else -1;
+      st.xfmrCw = parseI32Token(cSrc, tokS[4], tokE[4]) if nt >= 5 else 1;
+      st.xfmrCz = parseI32Token(cSrc, tokS[5], tokE[5]) if nt >= 6 else 1;
+      st.xfmrStat = parseI32Token(cSrc, tokS[11], tokE[11]) if nt >= 12 else 1;
       st.xfmrSubLine = 1;
     } else if (st.xfmrSubLine == 1 && nt >= 2) {
       st.xfmrR = parseF64Token(cSrc, tokS[0], tokE[0]);
@@ -268,19 +268,19 @@ fn handleRawRow(st: ptr<RawWalkState>, cSrc: usize, nt: i32): void {
         st.xfmrR23 = parseF64Token(cSrc, tokS[3], tokE[3]);
         st.xfmrX23 = parseF64Token(cSrc, tokS[4], tokE[4]);
         st.xfmrR31 = parseF64Token(cSrc, tokS[6], tokE[6]);
-        st.xfmrX31 = nt >= 8 ? parseF64Token(cSrc, tokS[7], tokE[7]) : 0.1;
+        st.xfmrX31 = parseF64Token(cSrc, tokS[7], tokE[7]) if nt >= 8 else 0.1;
       }
       st.xfmrSubLine = 2;
     } else if (st.xfmrSubLine == 2 && nt >= 1) {
       let w1: f64 = parseF64Token(cSrc, tokS[0], tokE[0]);
-      let nom1: f64 = nt >= 2 ? parseF64Token(cSrc, tokS[1], tokE[1]) : 0.0;
-      let kv1: f64 = st.xfmrFrom >= 0 ? st.busBaseKv[st.xfmrFrom] : 0.0;
+      let nom1: f64 = parseF64Token(cSrc, tokS[1], tokE[1]) if nt >= 2 else 0.0;
+      let kv1: f64 = st.busBaseKv[st.xfmrFrom] if st.xfmrFrom >= 0 else 0.0;
       st.xfmrTap1 = normalizeXfmrTapRaw(w1, st.xfmrCw, kv1, nom1);
       st.xfmrSubLine = 3;
     } else if (st.xfmrSubLine == 3) {
-      let w2: f64 = nt >= 1 ? parseF64Token(cSrc, tokS[0], tokE[0]) : 1.0;
-      let nom2: f64 = nt >= 2 ? parseF64Token(cSrc, tokS[1], tokE[1]) : 0.0;
-      let kv2: f64 = st.xfmrTo >= 0 ? st.busBaseKv[st.xfmrTo] : 0.0;
+      let w2: f64 = parseF64Token(cSrc, tokS[0], tokE[0]) if nt >= 1 else 1.0;
+      let nom2: f64 = parseF64Token(cSrc, tokS[1], tokE[1]) if nt >= 2 else 0.0;
+      let kv2: f64 = st.busBaseKv[st.xfmrTo] if st.xfmrTo >= 0 else 0.0;
       st.xfmrTap2 = normalizeXfmrTapRaw(w2, st.xfmrCw, kv2, nom2);
       if (st.xfmrIs3W) {
         st.xfmrSubLine = 4;
@@ -298,9 +298,9 @@ fn handleRawRow(st: ptr<RawWalkState>, cSrc: usize, nt: i32): void {
         st.xfmrSubLine = 0;
       }
     } else if (st.xfmrSubLine == 4) {
-      let w3: f64 = nt >= 1 ? parseF64Token(cSrc, tokS[0], tokE[0]) : 1.0;
-      let nom3: f64 = nt >= 2 ? parseF64Token(cSrc, tokS[1], tokE[1]) : 0.0;
-      let kv3: f64 = st.xfmrK >= 0 ? st.busBaseKv[st.xfmrK] : 0.0;
+      let w3: f64 = parseF64Token(cSrc, tokS[0], tokE[0]) if nt >= 1 else 1.0;
+      let nom3: f64 = parseF64Token(cSrc, tokS[1], tokE[1]) if nt >= 2 else 0.0;
+      let kv3: f64 = st.busBaseKv[st.xfmrK] if st.xfmrK >= 0 else 0.0;
       st.xfmrTap3 = normalizeXfmrTapRaw(w3, st.xfmrCw, kv3, nom3);
       if (st.xfmrStat != 0 && st.xfmrFrom >= 0 && st.xfmrTo >= 0 && st.xfmrK >= 0 && c.nBuses < st.maxBuses && c.nBranches + 3 <= st.maxBranches) {
         let starIdx: i32 = c.nBuses;
@@ -340,7 +340,7 @@ fn handleRawRow(st: ptr<RawWalkState>, cSrc: usize, nt: i32): void {
   }
 }
 
-fn walkRawCst(pool: ptr<ScratchPool>, arenaPtr: usize, cSrc: usize, rootId: i32, st: ptr<RawWalkState>): void {
+function walkRawCst(pool: ptr<ScratchPool>, arenaPtr: usize, cSrc: usize, rootId: i32, st: ptr<RawWalkState>): void {
   if (rootId < 0 || st.section > 6) return;
   let stkCap: i32 = 16384;
   let stk: ptr<i32> = pool.allocI32(stkCap);
@@ -351,7 +351,7 @@ fn walkRawCst(pool: ptr<ScratchPool>, arenaPtr: usize, cSrc: usize, rootId: i32,
     sp -= 1;
     let nid: i32 = stk[sp];
     if (nid < 0) continue;
-    let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nid));
+    let n: CstNode = ((cstNodePtr(arenaPtr, nid)) as CstNode);
     if (n.kind == CST_R_SECTION_SENTINEL) {
       if (st.xfmrSubLine == 0) st.section += 1;
       continue;
@@ -370,7 +370,7 @@ fn walkRawCst(pool: ptr<ScratchPool>, arenaPtr: usize, cSrc: usize, rootId: i32,
     let ch: i32 = n.firstChild;
     while (ch >= 0) {
       chCnt += 1;
-      ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+      ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
     }
     if (chCnt > 0) {
       while (sp + chCnt > stkCap) {
@@ -385,14 +385,14 @@ fn walkRawCst(pool: ptr<ScratchPool>, arenaPtr: usize, cSrc: usize, rootId: i32,
       while (ch >= 0) {
         stk[idx] = ch;
         idx -= 1;
-        ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+        ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
       }
       sp += chCnt;
     }
   }
 }
 
-export fn psseParseRaw(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<PsseRawCase> {
+export function psseParseRaw(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<PsseRawCase> {
   let maxBuses: i32 = 16384;
   let maxBranches: i32 = 32768;
   let hashCap: i32 = 65536;
@@ -431,7 +431,7 @@ export fn psseParseRaw(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<PsseRa
     if (l1Slash < 0 && load<u8>(src + (l1End as usize)) == 47) l1Slash = l1End;
     l1End += 1;
   }
-  let hdrLen: i32 = l1Slash >= 0 ? l1Slash : l1End;
+  let hdrLen: i32 = l1Slash if l1Slash >= 0 else l1End;
   if (hdrLen > 0) {
     let hdrRoot: i32 = psseParseWithAotGlrFormat("raw" as ptr<u8> as usize, 3, src, hdrLen);
     let hArena: usize = psseGlrLastArena();
@@ -444,19 +444,19 @@ export fn psseParseRaw(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<PsseRa
       while (sp > 0) {
         sp -= 1;
         let curId: i32 = stack[sp];
-        let cn: CstNode = changetype<CstNode>(cstNodePtr(hArena, curId));
+        let cn: CstNode = ((cstNodePtr(hArena, curId)) as CstNode);
         if (cn.kind == CST_R_DATA_ROW) { rowNode = curId; break; }
         let ch: i32 = cn.firstChild;
         while (ch >= 0 && sp < 64) {
           stack[sp] = ch; sp += 1;
-          ch = changetype<CstNode>(cstNodePtr(hArena, ch)).nextSibling;
+          ch = ((cstNodePtr(hArena, ch)) as CstNode).nextSibling;
         }
       }
       if (rowNode >= 0) {
         cntPtr[0] = 0;
         collectRowFields(hArena, rowNode, tokS, tokE, cntPtr, rowStk);
         if (cntPtr[0] >= 2) {
-          let sb: f64 = parseF64Token(changetype<CstArena>(hArena).srcPtr, tokS[1], tokE[1]);
+          let sb: f64 = parseF64Token((hArena as CstArena).srcPtr, tokS[1], tokE[1]);
           if (sb > 0.0) c.sbase = sb;
         }
       }
@@ -474,7 +474,7 @@ export fn psseParseRaw(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<PsseRa
   let bodyRoot: i32 = psseParseWithAotGlrFormat("raw" as ptr<u8> as usize, 3, src + (pos as usize), len - pos);
   let arenaPtr: usize = psseGlrLastArena();
   if (bodyRoot < 0 || arenaPtr == 0) return c;
-  let arena: CstArena = changetype<CstArena>(arenaPtr);
+  let arena: CstArena = (arenaPtr as CstArena);
 
   let st: ptr<RawWalkState> = pool.allocBytes(sizeof(RawWalkState) as i32) as ptr<RawWalkState>;
   st.c = c;
@@ -499,7 +499,7 @@ export fn psseParseRaw(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<PsseRa
   return c;
 }
 
-export fn psseSolveRawCase(pool: ptr<ScratchPool>, raw: ptr<PsseRawCase>): PowerFlowResult {
+export function psseSolveRawCase(pool: ptr<ScratchPool>, raw: ptr<PsseRawCase>): PowerFlowResult {
   let pf: ptr<PowerFlowSolver> = powerLowerTablesToPowerFlow(
     pool,
     raw.nBuses,

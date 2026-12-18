@@ -81,9 +81,9 @@ function copyI32s(dst: usize, src: usize, count: i32): void {
 }
 
 export function newStack(cap: i32): usize {
-  let c: i32 = cap > 16 ? cap : 64;
+  let c: i32 = cap if cap > 16 else 64;
   let p: usize = scratchAlloc(sizeof(GlrStack));
-  let s: GlrStack = changetype<GlrStack>(p);
+  let s: GlrStack = p as GlrStack;
   s.statesPtr = scratchAlloc(c * 4);
   s.nodesPtr = scratchAlloc(c * 4);
   s.depth = 0;
@@ -95,9 +95,9 @@ export function newStack(cap: i32): usize {
 
 @unsafe
 export function cloneStack(srcPtr: usize): usize {
-  let src: GlrStack = changetype<GlrStack>(srcPtr);
+  let src: GlrStack = srcPtr as GlrStack;
   let dstPtr: usize = newStack(src.cap);
-  let dst: GlrStack = changetype<GlrStack>(dstPtr);
+  let dst: GlrStack = dstPtr as GlrStack;
   dst.depth = src.depth;
   dst.reduceCount = src.reduceCount;
   if (src.depth > 0) {
@@ -113,9 +113,9 @@ export function cloneStackList(head: usize, limit: i32): usize {
   let cnt: i32 = 0;
   while (cur != 0 && cnt < limit) {
     let cl: usize = cloneStack(cur);
-    changetype<GlrStack>(cl).next = out;
+    (cl as GlrStack).next = out;
     out = cl;
-    cur = changetype<GlrStack>(cur).next;
+    cur = (cur as GlrStack).next;
     cnt += 1;
   }
   return out;
@@ -123,10 +123,10 @@ export function cloneStackList(head: usize, limit: i32): usize {
 
 @unsafe
 export function copyStackInto(srcPtr: usize, dstPtr: usize): void {
-  let src: GlrStack = changetype<GlrStack>(srcPtr);
-  let dst: GlrStack = changetype<GlrStack>(dstPtr);
+  let src: GlrStack = srcPtr as GlrStack;
+  let dst: GlrStack = dstPtr as GlrStack;
   if (src.depth > dst.cap) {
-    let nc: i32 = src.cap > src.depth ? src.cap : src.depth * 2;
+    let nc: i32 = src.cap if src.cap > src.depth else src.depth * 2;
     dst.statesPtr = scratchAlloc(nc * 4);
     dst.nodesPtr = scratchAlloc(nc * 4);
     dst.cap = nc;
@@ -142,7 +142,7 @@ export function copyStackInto(srcPtr: usize, dstPtr: usize): void {
 
 @unsafe
 export function pushFrame(sPtr: usize, state: i32, nodeId: i32): void {
-  let s: GlrStack = changetype<GlrStack>(sPtr);
+  let s: GlrStack = sPtr as GlrStack;
   let idx: i32 = s.depth;
   if (idx >= s.cap) {
     let newCap: i32 = s.cap * 2;
@@ -163,7 +163,7 @@ export function pushFrame(sPtr: usize, state: i32, nodeId: i32): void {
 
 @unsafe
 export function topState(sPtr: usize): i32 {
-  let s: GlrStack = changetype<GlrStack>(sPtr);
+  let s: GlrStack = sPtr as GlrStack;
   return load<i32>(s.statesPtr + (((s.depth - 1) * 4) as usize));
 }
 
@@ -193,7 +193,7 @@ export function glrReduceOne(
   let fieldId: i32 = (rawKind >> 16) & 0x3fff;
   let rkind: i32 = rawKind & 0xffff;
 
-  let s: GlrStack = changetype<GlrStack>(sPtr);
+  let s: GlrStack = sPtr as GlrStack;
   let base: i32 = s.depth - rlen;
   let copyChildren: bool = !singleStack;
   let outNode: i32 = -1;
@@ -205,8 +205,8 @@ export function glrReduceOne(
       let cid: i32 = load<i32>(s.nodesPtr + ((base * 4) as usize));
       if (cid >= 0) {
         if (fieldId > 0) {
-          outNode = copyChildren ? cstDetachCopy(arenaPtr, cid) : cid;
-          if (changetype<CstNode>(cstNodePtr(arenaPtr, outNode)).fieldId < 0) {
+          outNode = cstDetachCopy(arenaPtr, cid) if copyChildren else cid;
+          if ((cstNodePtr(arenaPtr, outNode) as CstNode).fieldId < 0) {
             cstSetField(arenaPtr, outNode, fieldId);
           }
         } else {
@@ -227,8 +227,8 @@ export function glrReduceOne(
       }
       if (nonEmpty == 1) {
         if (fieldId > 0) {
-          outNode = copyChildren ? cstDetachCopy(arenaPtr, onlyId) : onlyId;
-          if (changetype<CstNode>(cstNodePtr(arenaPtr, outNode)).fieldId < 0) {
+          outNode = cstDetachCopy(arenaPtr, onlyId) if copyChildren else onlyId;
+          if ((cstNodePtr(arenaPtr, outNode) as CstNode).fieldId < 0) {
             cstSetField(arenaPtr, outNode, fieldId);
           }
         } else {
@@ -254,7 +254,7 @@ export function glrReduceOne(
       if (cid >= 0) cstSpliceOrAdd(arenaPtr, outNode, cid, copyChildren, -1);
       i += 1;
     }
-    let pn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, outNode));
+    let pn: CstNode = cstNodePtr(arenaPtr, outNode) as CstNode;
     if (pn.start < 0) {
       pn.start = tokStart;
       pn.end = tokStart;
@@ -282,17 +282,17 @@ function stepAction(
   let arg: i32 = action & 0xffffff;
 
   if (op == ACT_ACCEPT) {
-    let s: GlrStack = changetype<GlrStack>(sPtr);
+    let s: GlrStack = sPtr as GlrStack;
     return load<i32>(s.nodesPtr + (((s.depth - 1) * 4) as usize));
   }
   if (op == ACT_SHIFT) {
     let cur: usize = load<usize>(nextHeadPtr);
     let cnt: i32 = 0;
-    let sNew: GlrStack = changetype<GlrStack>(sPtr);
+    let sNew: GlrStack = sPtr as GlrStack;
     let newDepth: i32 = sNew.depth + 1;
-    let prevSt: i32 = sNew.depth > 0 ? load<i32>(sNew.statesPtr + (((sNew.depth - 1) * 4) as usize)) : -1;
+    let prevSt: i32 = load<i32>(sNew.statesPtr + (((sNew.depth - 1) * 4) as usize)) if sNew.depth > 0 else -1;
     while (cur != 0) {
-      let cSt: GlrStack = changetype<GlrStack>(cur);
+      let cSt: GlrStack = cur as GlrStack;
       if (cSt.depth == newDepth && topState(cur) == arg) {
         let sameStack: bool = true;
         let si: i32 = 0;
@@ -304,8 +304,8 @@ function stepAction(
           si += 1;
         }
         if (sameStack) {
-          let topNodeNew: i32 = sNew.depth > 0 ? load<i32>(sNew.nodesPtr + (((sNew.depth - 1) * 4) as usize)) : -1;
-          let topNodeCur: i32 = cSt.depth > 1 ? load<i32>(cSt.nodesPtr + (((cSt.depth - 2) * 4) as usize)) : -1;
+          let topNodeNew: i32 = load<i32>(sNew.nodesPtr + (((sNew.depth - 1) * 4) as usize)) if sNew.depth > 0 else -1;
+          let topNodeCur: i32 = load<i32>(cSt.nodesPtr + (((cSt.depth - 2) * 4) as usize)) if cSt.depth > 1 else -1;
           if (glrIsPreferredSubtree(arenaPtr, topNodeNew, topNodeCur, sNew.reduceCount, cSt.reduceCount, glrActivePrecTable())) {
             let leafWin: i32 = cstNewNode(arenaPtr, tok.kind, tok.start, tok.end);
             pushFrame(sPtr, arg, leafWin);
@@ -322,14 +322,14 @@ function stepAction(
     }
     let leaf: i32 = cstNewNode(arenaPtr, tok.kind, tok.start, tok.end);
     pushFrame(sPtr, arg, leaf);
-    let s: GlrStack = changetype<GlrStack>(sPtr);
+    let s: GlrStack = sPtr as GlrStack;
     s.next = load<usize>(nextHeadPtr);
     store<usize>(nextHeadPtr, sPtr);
     return -2;
   }
   if (op == ACT_REDUCE) {
     glrReduceOne(tbl, arenaPtr, sPtr, arg, tok.start, false);
-    let s: GlrStack = changetype<GlrStack>(sPtr);
+    let s: GlrStack = sPtr as GlrStack;
     s.next = load<usize>(reduceQueuePtr);
     store<usize>(reduceQueuePtr, sPtr);
     return -2;
@@ -346,13 +346,13 @@ export function glrStepToken(
   tok: DslTok,
   acceptedOut: ptr<i32>
 ): usize {
-  let tbl: GlrTableView = changetype<GlrTableView>(tblPtr);
+  let tbl: GlrTableView = tblPtr as GlrTableView;
   acceptedOut[0] = -1;
   let reduceSteps: i32 = 0;
 
   // Pure-LR deterministic fast path: avoid stack cloning, queue allocs, and prec pruning
-  if (startHead != 0 && changetype<GlrStack>(startHead).next == 0 && termIdx >= 0) {
-    let sFast: GlrStack = changetype<GlrStack>(startHead);
+  if (startHead != 0 && (startHead as GlrStack).next == 0 && termIdx >= 0) {
+    let sFast: GlrStack = startHead as GlrStack;
     while (reduceSteps < 4096) {
       let st: i32 = load<i32>(sFast.statesPtr + (((sFast.depth - 1) * 4) as usize));
       let act: i32 = load<i32>(tbl.actionPtr + (((st * tbl.numTerms + termIdx) * 4) as usize));
@@ -387,7 +387,7 @@ export function glrStepToken(
   while (load<usize>(reduceHeadPtr) != 0 && reduceSteps < 4096) {
     reduceSteps += 1;
     let sPtr: usize = load<usize>(reduceHeadPtr);
-    let s: GlrStack = changetype<GlrStack>(sPtr);
+    let s: GlrStack = sPtr as GlrStack;
     store<usize>(reduceHeadPtr, s.next);
     s.next = 0;
 
@@ -417,7 +417,7 @@ export function glrStepToken(
     }
   }
   let nh: usize = load<usize>(nextHeadPtr);
-  if (nh == 0 || changetype<GlrStack>(nh).next == 0) return nh;
+  if (nh == 0 || (nh as GlrStack).next == 0) return nh;
   return glrPruneStacksByPrec(arenaPtr, nh, 64, 0);
 }
 
@@ -445,9 +445,9 @@ function recInsertCost(kind: i32): i32 {
 
 @unsafe
 function recHasNewlineBetween(arenaPtr: usize, startPos: i32, endPos: i32): bool {
-  let a: CstArena = changetype<CstArena>(arenaPtr);
-  let s: i32 = startPos > 0 ? startPos : 0;
-  let e: i32 = endPos < a.srcLen ? endPos : a.srcLen;
+  let a: CstArena = arenaPtr as CstArena;
+  let s: i32 = startPos if startPos > 0 else 0;
+  let e: i32 = endPos if endPos < a.srcLen else a.srcLen;
   for (let i: i32 = s; i < e; i++) {
     if ((load<u8>(a.srcPtr + (i as usize)) as i32) == 10) return true;
   }
@@ -493,10 +493,10 @@ function recIsDamerauDist1(aPtr: usize, aLen: i32, bPtr: usize, bLen: i32): bool
       load<u8>(aPtr + (firstDiff as usize)) == load<u8>(bPtr + (secondDiff as usize)) &&
       load<u8>(aPtr + (secondDiff as usize)) == load<u8>(bPtr + (firstDiff as usize));
   }
-  let sPtr: usize = aLen < bLen ? aPtr : bPtr;
-  let sLen: i32 = aLen < bLen ? aLen : bLen;
-  let lPtr: usize = aLen < bLen ? bPtr : aPtr;
-  let lLen: i32 = aLen < bLen ? bLen : aLen;
+  let sPtr: usize = aPtr if aLen < bLen else bPtr;
+  let sLen: i32 = aLen if aLen < bLen else bLen;
+  let lPtr: usize = bPtr if aLen < bLen else aPtr;
+  let lLen: i32 = bLen if aLen < bLen else aLen;
   let si: i32 = 0;
   let li: i32 = 0;
   let skipped: bool = false;
@@ -518,11 +518,11 @@ function recIsDamerauDist1(aPtr: usize, aLen: i32, bPtr: usize, bLen: i32): bool
 function recKeywordTypoBonus(lexPtr: usize, tok: DslTok, candKind: i32): i32 {
   if (candKind < LEX_KW_BASE || candKind >= LEX_OP_BASE) return 0;
   if (tok.kind != LEX_IDENT) return 0;
-  let lex: DslLexer = changetype<DslLexer>(lexPtr);
+  let lex: DslLexer = lexPtr as DslLexer;
   let tokLen: i32 = tok.end - tok.start;
   let kwPtr: usize = lex.firstKw;
   while (kwPtr != 0) {
-    let kw: KwEntry = changetype<KwEntry>(kwPtr);
+    let kw: KwEntry = kwPtr as KwEntry;
     if (kw.kind == candKind) {
       if (recIsDamerauDist1(lex.srcPtr + (tok.start as usize), tokLen, kw.ptr, kw.len)) {
         return 120;
@@ -536,7 +536,7 @@ function recKeywordTypoBonus(lexPtr: usize, tok: DslTok, candKind: i32): i32 {
 
 @unsafe
 function recDeleteCost(arenaPtr: usize, lexPtr: usize, tok: DslTok, nextTok: DslTok): i32 {
-  let a: CstArena = changetype<CstArena>(arenaPtr);
+  let a: CstArena = arenaPtr as CstArena;
   let cost: i32 = COST_DELETE_BASE;
   if (recIsBracketKind(tok.kind)) cost += COST_DELETE_BRACKET_PENALTY;
   if (recHasNewlineBetween(arenaPtr, tok.end, nextTok.start)) {
@@ -556,7 +556,7 @@ function recHeadAllowsTerm(tbl: GlrTableView, head: usize, termIdx: i32): bool {
     let st: i32 = topState(sc);
     let act: i32 = load<i32>(tbl.actionPtr + (((st * tbl.numTerms + termIdx) * 4) as usize));
     if (((act >> 24) & 0xff) != ACT_ERR) return true;
-    sc = changetype<GlrStack>(sc).next;
+    sc = (sc as GlrStack).next;
   }
   return false;
 }
@@ -573,15 +573,15 @@ export function glrConfirmLookahead(
   termMapCount: i32,
   maxShifts: i32
 ): i32 {
-  let tbl: GlrTableView = changetype<GlrTableView>(tblPtr);
-  let a: CstArena = changetype<CstArena>(arenaPtr);
+  let tbl: GlrTableView = tblPtr as GlrTableView;
+  let a: CstArena = arenaPtr as CstArena;
   let savedNodes: i32 = a.nodeCount;
   let acc: ptr<i32> = scratchAlloc(4) as ptr<i32>;
   let curHead: usize = cloneStackList(head, 4);
   let shifts: i32 = 0;
 
   while (shifts < maxShifts && curHead != 0) {
-    let t: DslTok = changetype<DslTok>(dslTokAt(lexPtr, startTokIdx + shifts));
+    let t: DslTok = dslTokAt(lexPtr, startTokIdx + shifts) as DslTok;
     let tIdx: i32 = mapTokToTerm(t.kind, termMapPtr, termMapCount);
     if (tIdx < 0) break;
     let nextH: usize = glrStepToken(tblPtr, arenaPtr, curHead, tIdx, t, acc);
@@ -610,7 +610,7 @@ export function glrRecoverLocal(
   termMapCount: i32,
   outPtr: usize
 ): void {
-  let out: GlrRecoveryResult = changetype<GlrRecoveryResult>(outPtr);
+  let out: GlrRecoveryResult = outPtr as GlrRecoveryResult;
   out.nextHead = 0;
   out.nextTokIdx = tokIdx;
   out.errStart = 0;
@@ -618,13 +618,13 @@ export function glrRecoverLocal(
   out.cost = 0x3fffffff;
   out.kind = 0;
 
-  let tbl: GlrTableView = changetype<GlrTableView>(tblPtr);
-  let a: CstArena = changetype<CstArena>(arenaPtr);
+  let tbl: GlrTableView = tblPtr as GlrTableView;
+  let a: CstArena = arenaPtr as CstArena;
   let savedNodeCount: i32 = a.nodeCount;
 
-  let tok: DslTok = changetype<DslTok>(dslTokAt(lexPtr, tokIdx));
+  let tok: DslTok = dslTokAt(lexPtr, tokIdx) as DslTok;
   let curTermIdx: i32 = mapTokToTerm(tok.kind, termMapPtr, termMapCount);
-  let nextTok: DslTok = changetype<DslTok>(dslTokAt(lexPtr, tokIdx + 1));
+  let nextTok: DslTok = dslTokAt(lexPtr, tokIdx + 1) as DslTok;
 
   let bestScore: i32 = 0x3fffffff;
   let bestKind: i32 = 0;
@@ -646,9 +646,9 @@ export function glrRecoverLocal(
   // 2. Candidate: single-token insertion (insert legal term, confirm tokens[tokIdx ..])
   // 3. Candidate: single-token substitution (replace tok with legal term, confirm tokens[tokIdx + 1 ..])
   let synTokPtr: usize = scratchAlloc(sizeof(DslTok));
-  let synTok: DslTok = changetype<DslTok>(synTokPtr);
+  let synTok: DslTok = synTokPtr as DslTok;
   let insAcc: ptr<i32> = scratchAlloc(4) as ptr<i32>;
-  let limit: i32 = tbl.numTerms < termMapCount ? tbl.numTerms : termMapCount;
+  let limit: i32 = tbl.numTerms if tbl.numTerms < termMapCount else termMapCount;
 
   for (let candTerm: i32 = 0; candTerm < limit; candTerm++) {
     let candKind: i32 = load<i32>(termMapPtr + ((candTerm * 4) as usize));
@@ -738,7 +738,7 @@ export function glrRecoverLocal(
         break;
       }
 
-      let curT: DslTok = changetype<DslTok>(dslTokAt(lexPtr, nTokIdx));
+      let curT: DslTok = dslTokAt(lexPtr, nTokIdx) as DslTok;
       let curTIdx: i32 = mapTokToTerm(curT.kind, termMapPtr, termMapCount);
 
       // 4a. Clean shift on curT
@@ -751,13 +751,13 @@ export function glrRecoverLocal(
         if (shH != 0) {
           if (nEdits > 0 && (nShifts + 1 >= 2 || curT.kind == LEX_EOF)) {
             qHeads[bestN] = shH;
-            qTokIdx[bestN] = curT.kind == LEX_EOF ? nTokIdx : (nTokIdx + 1);
+            qTokIdx[bestN] = nTokIdx if curT.kind == LEX_EOF else (nTokIdx + 1);
             winNode = bestN;
             break;
           }
           if (qCnt < maxNodes) {
             qHeads[qCnt] = shH;
-            qTokIdx[qCnt] = curT.kind == LEX_EOF ? nTokIdx : (nTokIdx + 1);
+            qTokIdx[qCnt] = nTokIdx if curT.kind == LEX_EOF else (nTokIdx + 1);
             qEdits[qCnt] = nEdits;
             qShifts[qCnt] = nShifts + 1;
             qCost[qCnt] = nCost;
@@ -771,7 +771,7 @@ export function glrRecoverLocal(
 
       // 4b. Delete curT
       if (qCnt < maxNodes) {
-        let nxtT: DslTok = changetype<DslTok>(dslTokAt(lexPtr, nTokIdx + 1));
+        let nxtT: DslTok = dslTokAt(lexPtr, nTokIdx + 1) as DslTok;
         let dC: i32 = recDeleteCost(arenaPtr, lexPtr, curT, nxtT);
         qHeads[qCnt] = cloneStackList(nHead, 2);
         qTokIdx[qCnt] = nTokIdx + 1;
@@ -829,11 +829,11 @@ export function glrRecoverLocal(
 
   let winKind: i32 = load<i32>(termMapPtr + ((bestTerm * 4) as usize));
   synTok.kind = winKind;
-  synTok.start = bestKind == 3 ? tok.start : tok.start;
-  synTok.end = bestKind == 3 ? tok.end : tok.start;
+  synTok.start = tok.start if bestKind == 3 else tok.start;
+  synTok.end = tok.end if bestKind == 3 else tok.start;
   let winHead: usize = glrStepToken(tblPtr, arenaPtr, cloneStackList(savedHead, 4), bestTerm, synTok, insAcc);
   out.nextHead = winHead;
-  out.nextTokIdx = bestKind == 3 ? tokIdx + 1 : tokIdx;
+  out.nextTokIdx = tokIdx + 1 if bestKind == 3 else tokIdx;
 }
 
 // EOF completion: close unclosed delimiters/blocks at LEX_EOF (ported from recovery-repair.ts)
@@ -846,18 +846,18 @@ export function glrCompleteAtEof(
   termMapCount: i32,
   eofTok: DslTok
 ): i32 {
-  let tbl: GlrTableView = changetype<GlrTableView>(tblPtr);
+  let tbl: GlrTableView = tblPtr as GlrTableView;
   let eofTermIdx: i32 = mapTokToTerm(LEX_EOF, termMapPtr, termMapCount);
   if (savedHead == 0 || eofTermIdx < 0) return -1;
 
   let curHead: usize = cloneStackList(savedHead, 4);
   let accOut: ptr<i32> = scratchAlloc(4) as ptr<i32>;
   let synTokPtr: usize = scratchAlloc(sizeof(DslTok));
-  let synTok: DslTok = changetype<DslTok>(synTokPtr);
+  let synTok: DslTok = synTokPtr as DslTok;
   synTok.start = eofTok.start;
   synTok.end = eofTok.start;
 
-  let limit: i32 = tbl.numTerms < termMapCount ? tbl.numTerms : termMapCount;
+  let limit: i32 = tbl.numTerms if tbl.numTerms < termMapCount else termMapCount;
   let step: i32 = 0;
   while (step < MAX_EOF_COMPLETIONS && curHead != 0) {
     step += 1;
@@ -868,7 +868,7 @@ export function glrCompleteAtEof(
       let candKind: i32 = load<i32>(termMapPtr + ((candTerm * 4) as usize));
       if (candKind == LEX_EOF) continue;
       if (!recHeadAllowsTerm(tbl, curHead, candTerm)) continue;
-      let c: i32 = candKind == 1125 ? 10 : (candKind == 1041 ? 20 : (candKind == 1059 ? 30 : (candKind == 1093 ? 40 : 100)));
+      let c: i32 = 10 if candKind == 1125 else (20 if candKind == 1041 else (30 if candKind == 1059 else (40 if candKind == 1093 else 100)));
       if (c < bestCost) {
         bestCost = c;
         chosenTerm = candTerm;
@@ -904,21 +904,21 @@ export function glrRecoverUnwind(
   termMapCount: i32,
   outPtr: usize
 ): bool {
-  let out: GlrRecoveryResult = changetype<GlrRecoveryResult>(outPtr);
+  let out: GlrRecoveryResult = outPtr as GlrRecoveryResult;
   if (savedHead == 0) return false;
-  let tbl: GlrTableView = changetype<GlrTableView>(tblPtr);
-  let st: GlrStack = changetype<GlrStack>(savedHead);
+  let tbl: GlrTableView = tblPtr as GlrTableView;
+  let st: GlrStack = savedHead as GlrStack;
 
   for (let skip: i32 = 0; skip <= 2; skip++) {
-    let t: DslTok = changetype<DslTok>(dslTokAt(lexPtr, tokIdx + skip));
+    let t: DslTok = dslTokAt(lexPtr, tokIdx + skip) as DslTok;
     let tIdx: i32 = mapTokToTerm(t.kind, termMapPtr, termMapCount);
     if (tIdx < 0) continue;
     for (let d: i32 = st.depth - 1; d >= 1; d--) {
       let fState: i32 = load<i32>(st.statesPtr + ((d * 4) as usize));
       let act: i32 = load<i32>(tbl.actionPtr + (((fState * tbl.numTerms + tIdx) * 4) as usize));
       if (((act >> 24) & 0xff) != ACT_ERR) {
-        let firstTok: DslTok = changetype<DslTok>(dslTokAt(lexPtr, tokIdx));
-        let errNode: i32 = cstNewNode(arenaPtr, CST_ERROR, firstTok.start, t.start > firstTok.start ? t.start : firstTok.end);
+        let firstTok: DslTok = dslTokAt(lexPtr, tokIdx) as DslTok;
+        let errNode: i32 = cstNewNode(arenaPtr, CST_ERROR, firstTok.start, t.start if t.start > firstTok.start else firstTok.end);
         for (let pi: i32 = d + 1; pi < st.depth; pi++) {
           let popNid: i32 = load<i32>(st.nodesPtr + ((pi * 4) as usize));
           if (popNid >= 0) cstAddChild(arenaPtr, errNode, cstDetachCopy(arenaPtr, popNid));

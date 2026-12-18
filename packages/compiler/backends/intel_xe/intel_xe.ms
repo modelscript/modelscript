@@ -130,7 +130,7 @@ function xeMovFlagToGrf(b: usize, dstReg: i32): void {
 
 function emitXeExpr(b: usize, exprPtr: usize, dstReg: i32): void {
   if (exprPtr == 0) { xeMovImm(b, dstReg, 0); return; }
-  let node: AstNode = changetype<AstNode>(exprPtr);
+  let node: AstNode = exprPtr as AstNode;
   let k: i32 = node.kind;
 
   if (k == NK_INT || k == NK_BOOL) {
@@ -171,7 +171,7 @@ function emitXeExpr(b: usize, exprPtr: usize, dstReg: i32): void {
     return;
   }
   if (k == NK_ASSIGN) {
-    let lhs: AstNode = changetype<AstNode>(node.left);
+    let lhs: AstNode = node.left as AstNode;
     emitXeExpr(b, node.right, dstReg);
     if (lhs.kind == NK_IDENT) {
       let r: i32 = 16 + (lhs.resolvedIdx & 31);
@@ -224,7 +224,7 @@ function emitXeExpr(b: usize, exprPtr: usize, dstReg: i32): void {
     }
     if (ri == -40) {
       let a0: usize = node.firstChild;
-      let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
+      let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
       emitXeExpr(b, a0, dstReg);
       xeMovImm(b, dstReg + 1, 4);
       xeAlu2(b, 0x41, dstReg, dstReg, dstReg + 1); // byte offset = idx * 4
@@ -242,7 +242,7 @@ function emitXeExpr(b: usize, exprPtr: usize, dstReg: i32): void {
     if (ri == -38) {
       // subgroup_shuffle_f32(val, lane): SIMD indirect/broadcast lane read
       let a0: usize = node.firstChild;
-      let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
+      let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
       emitXeExpr(b, a0, dstReg);
       emitXeExpr(b, a1, dstReg + 1);
       xeSimdShuffleF32(b, dstReg, dstReg, dstReg + 1);
@@ -263,7 +263,7 @@ function emitXeExpr(b: usize, exprPtr: usize, dstReg: i32): void {
 
 function emitXeStmt(b: usize, stmtPtr: usize): void {
   if (stmtPtr == 0) return;
-  let node: AstNode = changetype<AstNode>(stmtPtr);
+  let node: AstNode = stmtPtr as AstNode;
   let k: i32 = node.kind;
 
   if (k == NK_LET) {
@@ -280,7 +280,7 @@ function emitXeStmt(b: usize, stmtPtr: usize): void {
   }
   if (k == NK_BLOCK) {
     let s: usize = node.firstChild;
-    while (s != 0) { emitXeStmt(b, s); s = changetype<AstNode>(s).next; }
+    while (s != 0) { emitXeStmt(b, s); s = (s as AstNode).next; }
     return;
   }
   if (k == NK_IF) {
@@ -295,7 +295,7 @@ function emitXeStmt(b: usize, stmtPtr: usize): void {
     if (node.left != 0) emitXeExpr(b, node.left, 8);
     let jmpExit: i32 = bufLen(b);
     xeEu4(b, 0x00600020, 0, 0, 0); // jmpi exit placeholder
-    emitXeStmt(b, k == NK_FOR ? node.firstChild : node.right);
+    emitXeStmt(b, node.firstChild if k == NK_FOR else node.right);
     if (k == NK_FOR && node.right != 0) emitXeExpr(b, node.right, 8);
     xeEu4(b, 0x00600020, 0, loopTop - (bufLen(b) + 16), 0); // jmpi loopTop
     bufPatch32(b, jmpExit + 8, bufLen(b) - (jmpExit + 16));
@@ -303,7 +303,7 @@ function emitXeStmt(b: usize, stmtPtr: usize): void {
   }
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) return 1;
@@ -343,7 +343,7 @@ export fn main(): i32 {
   elaborateProgram(progPtr);
   let kernelFn: usize = findKernelFn(progPtr);
   let hasKernelAnnot: bool = kernelFn != 0 && isKernelFn(kernelFn);
-  let _wgSize: i32 = kernelFn != 0 ? getKernelWorkgroupSize(kernelFn) : 64;
+  let _wgSize: i32 = getKernelWorkgroupSize(kernelFn) if kernelFn != 0 else 64;
   macroExpandProgram(progPtr);
   inlineProgram(progPtr);
   checkProgram(progPtr);
@@ -376,12 +376,12 @@ export fn main(): i32 {
 
   let kernStart: i32 = bufLen(out);
   if (hasKernelAnnot) {
-    let kd: AstNode = changetype<AstNode>(kernelFn);
+    let kd: AstNode = kernelFn as AstNode;
     emitXeStmt(out, kd.right);
     xeSendEot(out);
-    let cur: usize = changetype<AstNode>(progPtr).firstChild;
+    let cur: usize = (progPtr as AstNode).firstChild;
     while (cur != 0) {
-      let d: AstNode = changetype<AstNode>(cur);
+      let d: AstNode = cur as AstNode;
       if (d.kind == NK_FN && (d.op & 2) == 0 && cur != kernelFn) {
         emitXeStmt(out, d.right);
         xeSendEot(out);
@@ -389,9 +389,9 @@ export fn main(): i32 {
       cur = d.next;
     }
   } else {
-    let cur: usize = changetype<AstNode>(progPtr).firstChild;
+    let cur: usize = (progPtr as AstNode).firstChild;
     while (cur != 0) {
-      let d: AstNode = changetype<AstNode>(cur);
+      let d: AstNode = cur as AstNode;
       if (d.kind == NK_FN && (d.op & 2) == 0) {
         emitXeStmt(out, d.right);
         xeSendEot(out);
@@ -401,12 +401,12 @@ export fn main(): i32 {
   }
   let kernLen: i32 = bufLen(out) - kernStart;
   // Patch kernel byte length at offset 12
-  let dPtr: ptr<u8> = changetype<Buf>(out).data;
+  let dPtr: ptr<u8> = (out as Buf).data;
   dPtr[lenPatchOff] = (kernLen & 255) as u8;
   dPtr[lenPatchOff + 1] = ((kernLen >> 8) & 255) as u8;
   dPtr[lenPatchOff + 2] = ((kernLen >> 16) & 255) as u8;
   dPtr[lenPatchOff + 3] = ((kernLen >> 24) & 255) as u8;
 
-  host_write_file(outPath, outLen, changetype<Buf>(out).data as usize, bufLen(out));
+  host_write_file(outPath, outLen, (out as Buf).data as usize, bufLen(out));
   return 0;
 }

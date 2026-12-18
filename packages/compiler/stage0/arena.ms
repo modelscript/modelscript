@@ -128,7 +128,8 @@ export function scratchAlloc(bytes: i32): usize {
       scratchLimit = fcLimit;
     } else {
       let neededBytes = next - scratchLimit;
-      let extraPages = ((neededBytes >> 16) + (((neededBytes & 65535) != 0) ? 1 : 0)) as i32;
+      let extraPages = (neededBytes >> 16) as i32;
+      if ((neededBytes & 65535) != 0) extraPages += 1;
       let minPages = ((bytes + 24) >> 16) + 1;
       if (extraPages < minPages) extraPages = minPages;
       if (extraPages < 4) extraPages = 4;
@@ -306,7 +307,8 @@ function allocSlow(bytes: i32): usize {
       arenaLimit = fcLimit;
     } else {
       let neededBytes = next - arenaLimit;
-      let extraPages = ((neededBytes >> 16) + (((neededBytes & 65535) != 0) ? 1 : 0)) as i32;
+      let extraPages = (neededBytes >> 16) as i32;
+      if ((neededBytes & 65535) != 0) extraPages += 1;
       let minPages = ((bytes + 24) >> 16) + 1;
       if (extraPages < minPages) extraPages = minPages;
       if (extraPages < 16) extraPages = 16;

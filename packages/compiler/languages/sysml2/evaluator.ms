@@ -18,14 +18,14 @@ import {
   tanF64,
   truncF64,
 } from "../../std/math/elementary";
-import { floorF64 } from "../../std/math/ad-dual-unboxed";
+import { floorF64 } from "../../std/math/ad/dual-unboxed";
 import { stdBufByte, stdBufI32, stdBufStr } from "../../std/text/buf";
 import {
   queryBeginCompute,
   queryCheckMemo,
   queryEndCompute,
   queryMemoValPtr,
-} from "../../std/incremental/query";
+} from "../../std/query/query";
 import {
   UnitSpec,
   unitCompatible,
@@ -138,7 +138,7 @@ export struct SysmlEvalVal {
 @inline
 function clearEvalVal(out: ptr<SysmlEvalVal>, err: i32): void {
   if ((out as usize) == 0) return;
-  let v: SysmlEvalVal = changetype<SysmlEvalVal>(out as usize);
+  let v: SysmlEvalVal = ((out as usize) as SysmlEvalVal);
   v.ok = 0;
   v.val = 0.0;
   v.dispVal = 0.0;
@@ -158,8 +158,8 @@ function clearEvalVal(out: ptr<SysmlEvalVal>, err: i32): void {
 @inline
 function copyEvalVal(dst: ptr<SysmlEvalVal>, src: ptr<SysmlEvalVal>): void {
   if ((dst as usize) == 0 || (src as usize) == 0 || (dst as usize) == (src as usize)) return;
-  let d: SysmlEvalVal = changetype<SysmlEvalVal>(dst as usize);
-  let s: SysmlEvalVal = changetype<SysmlEvalVal>(src as usize);
+  let d: SysmlEvalVal = ((dst as usize) as SysmlEvalVal);
+  let s: SysmlEvalVal = ((src as usize) as SysmlEvalVal);
   d.ok = s.ok;
   d.val = s.val;
   d.dispVal = s.dispVal;
@@ -190,7 +190,7 @@ function setDimsFromUnit(v: SysmlEvalVal, uPtr: usize): void {
     v.dimCd = 0;
     return;
   }
-  let u: UnitSpec = changetype<UnitSpec>(uPtr);
+  let u: UnitSpec = (uPtr as UnitSpec);
   v.hasUnit = 1;
   v.dimM = u.m;
   v.dimKg = u.kg;
@@ -218,7 +218,7 @@ function isCalcReturnSym(tp: usize, symIdx: i32, ch: SysmlSymEntry): bool {
   if (kwIs(tp, ch.elemKwId, "return" as ptr<u8>, 6)) return true;
   let aPtr: usize = sysmlSymArena(tp, symIdx);
   if (aPtr == 0) return false;
-  let srcPtr: usize = changetype<CstArena>(aPtr).srcPtr;
+  let srcPtr: usize = (aPtr as CstArena).srcPtr;
   if (srcPtr == 0) return false;
   let s: i32 = ch.startByte;
   let e: i32 = ch.endByte;
@@ -232,7 +232,7 @@ function isCalcReturnSym(tp: usize, symIdx: i32, ch: SysmlSymEntry): bool {
 }
 
 // Extended SI / SysML unit lookup covering unitLookup plus extra common prefixes/notations
-export fn sysmlEvalLookupUnit(p: usize, len: i32): usize {
+export function sysmlEvalLookupUnit(p: usize, len: i32): usize {
   if (p == 0 || len <= 0) return 0;
   let direct: usize = unitLookup(p, len);
   if (direct != 0) return direct;
@@ -269,9 +269,9 @@ export fn sysmlEvalLookupUnit(p: usize, len: i32): usize {
 }
 
 // Convert evaluated value into a target UnitSpec using unitConvert / unitFromSI
-export fn sysmlEvalConvertUnit(vPtr: ptr<SysmlEvalVal>, targetUnitPtr: usize): f64 {
+export function sysmlEvalConvertUnit(vPtr: ptr<SysmlEvalVal>, targetUnitPtr: usize): f64 {
   if ((vPtr as usize) == 0) return 0.0;
-  let v: SysmlEvalVal = changetype<SysmlEvalVal>(vPtr as usize);
+  let v: SysmlEvalVal = ((vPtr as usize) as SysmlEvalVal);
   if (targetUnitPtr == 0) return v.val;
   if (v.unitPtr != 0 && unitCompatible(v.unitPtr, targetUnitPtr)) {
     return unitConvert(v.unitPtr, targetUnitPtr, v.dispVal);
@@ -280,9 +280,9 @@ export fn sysmlEvalConvertUnit(vPtr: ptr<SysmlEvalVal>, targetUnitPtr: usize): f
 }
 
 // Format canonical SI unit name/exponents for a UnitSpec into a StdBuf
-export fn sysmlEvalFormatUnit(uPtr: usize, outBuf: usize): void {
+export function sysmlEvalFormatUnit(uPtr: usize, outBuf: usize): void {
   if (uPtr == 0 || outBuf == 0) return;
-  let u: UnitSpec = changetype<UnitSpec>(uPtr);
+  let u: UnitSpec = (uPtr as UnitSpec);
   if (u.namePtr != 0 && u.nameLen > 0) {
     for (let i: i32 = 0; i < u.nameLen; i += 1) {
       stdBufByte(outBuf, load<u8>(u.namePtr + (i as usize)) as i32);
@@ -376,7 +376,7 @@ function findCallArgListInSpan(
   depth: i32
 ): i32 {
   if (arenaPtr == 0 || nodeId < 0 || depth > 32) return -1;
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let cn: CstNode = ((cstNodePtr(arenaPtr, nodeId)) as CstNode);
   if (cn.end < callStart || cn.start > callEnd) return -1;
   if (cn.kind == CST_R_ARG_LIST && cn.start >= callStart && cn.end <= callEnd) {
     return nodeId;
@@ -385,7 +385,7 @@ function findCallArgListInSpan(
   while (ch >= 0) {
     let hit: i32 = findCallArgListInSpan(arenaPtr, ch, callStart, callEnd, depth + 1);
     if (hit >= 0) return hit;
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
   }
   return -1;
 }
@@ -402,14 +402,14 @@ function collectCallArgCsts(
   depth: i32
 ): void {
   if (arenaPtr == 0 || nodeId < 0 || depth > 16 || cntPtr[0] >= cap) return;
-  let ca: CstArena = changetype<CstArena>(arenaPtr);
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let ca: CstArena = (arenaPtr as CstArena);
+  let cn: CstNode = ((cstNodePtr(arenaPtr, nodeId)) as CstNode);
   if (cn.kind == CST_R_CALL_ARG) {
     let e0: i32 = -1;
     let e1: i32 = -1;
     let ch: i32 = cn.firstChild;
     while (ch >= 0) {
-      let chn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, ch));
+      let chn: CstNode = ((cstNodePtr(arenaPtr, ch)) as CstNode);
       if (chn.kind == CST_R_EXPR) {
         if (e0 < 0) e0 = ch;
         else e1 = ch;
@@ -418,7 +418,7 @@ function collectCallArgCsts(
     }
     let idx: i32 = cntPtr[0];
     if (e1 >= 0 && e0 >= 0) {
-      let en0: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, e0));
+      let en0: CstNode = ((cstNodePtr(arenaPtr, e0)) as CstNode);
       let s: i32 = en0.start;
       let e: i32 = en0.end;
       while (s < e && (load<u8>(ca.srcPtr + (s as usize)) as i32) <= 32) s += 1;
@@ -438,18 +438,18 @@ function collectCallArgCsts(
   let ch: i32 = cn.firstChild;
   while (ch >= 0) {
     collectCallArgCsts(arenaPtr, ch, outExprs, outNamePtrs, outNameLens, cntPtr, cap, depth + 1);
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
   }
 }
 
 @unsafe
 function findCalcBlockBody(arenaPtr: usize, nodeId: i32, depth: i32): i32 {
   if (arenaPtr == 0 || nodeId < 0 || depth > 8) return -1;
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let cn: CstNode = ((cstNodePtr(arenaPtr, nodeId)) as CstNode);
   if (cn.kind == CST_R_BLOCK_BODY) return nodeId;
   let ch: i32 = cn.firstChild;
   while (ch >= 0) {
-    let chn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, ch));
+    let chn: CstNode = ((cstNodePtr(arenaPtr, ch)) as CstNode);
     if (chn.kind == CST_R_BLOCK_BODY) return ch;
     if (chn.kind == CST_R_STMT_END || chn.kind == CST_ANON_LIST || (chn.firstChild >= 0 && !sysmlGlrIsNamedRule(chn.kind))) {
       let hit: i32 = findCalcBlockBody(arenaPtr, ch, depth + 1);
@@ -463,17 +463,17 @@ function findCalcBlockBody(arenaPtr: usize, nodeId: i32, depth: i32): i32 {
 @unsafe
 function findTrailingCalcExprCst(arenaPtr: usize, bodyCstId: i32): i32 {
   if (arenaPtr == 0 || bodyCstId < 0) return -1;
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, bodyCstId));
+  let cn: CstNode = ((cstNodePtr(arenaPtr, bodyCstId)) as CstNode);
   let lastExpr: i32 = -1;
   let ch: i32 = cn.firstChild;
   while (ch >= 0) {
-    let chn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, ch));
+    let chn: CstNode = ((cstNodePtr(arenaPtr, ch)) as CstNode);
     if (chn.kind == CST_R_EXPR) {
       lastExpr = ch;
     } else if (chn.kind == CST_R_NAMESPACE_MEMBER || chn.kind == CST_ANON_LIST) {
       let sub: i32 = chn.firstChild;
       while (sub >= 0) {
-        let sn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, sub));
+        let sn: CstNode = ((cstNodePtr(arenaPtr, sub)) as CstNode);
         if (sn.kind == CST_R_EXPR) lastExpr = sub;
         else if (sn.kind == CST_R_VIS_DECL || sn.kind == CST_R_BARE_FEATURE) {
           // Check if bare feature is actually an expression statement with no rel/mult
@@ -495,18 +495,18 @@ function evalBuiltinMathCall(
   outVal: ptr<SysmlEvalVal>
 ): bool {
   if (namePtr == 0 || nameLen <= 0 || argCnt <= 0) return false;
-  let a0: SysmlEvalVal = changetype<SysmlEvalVal>((args as usize));
+  let a0: SysmlEvalVal = (((args as usize)) as SysmlEvalVal);
   let x: f64 = a0.val;
 
   if (stdSliceEq(namePtr, nameLen, "abs" as usize, 3)) {
     copyEvalVal(outVal, args);
-    changetype<SysmlEvalVal>(outVal as usize).val = absF64(x);
-    changetype<SysmlEvalVal>(outVal as usize).dispVal = absF64(a0.dispVal);
+    ((outVal as usize) as SysmlEvalVal).val = absF64(x);
+    ((outVal as usize) as SysmlEvalVal).dispVal = absF64(a0.dispVal);
     return true;
   }
   if (stdSliceEq(namePtr, nameLen, "sqrt" as usize, 4)) {
     clearEvalVal(outVal, SysmlEvalErr.Ok as i32);
-    let r: SysmlEvalVal = changetype<SysmlEvalVal>(outVal as usize);
+    let r: SysmlEvalVal = ((outVal as usize) as SysmlEvalVal);
     if (x < 0.0) { r.errCode = SysmlEvalErr.InvalidExpr as i32; return true; }
     r.ok = 1;
     r.val = sqrtF64(x);
@@ -527,67 +527,67 @@ function evalBuiltinMathCall(
   }
   if (stdSliceEq(namePtr, nameLen, "sin" as usize, 3)) {
     clearEvalVal(outVal, SysmlEvalErr.Ok as i32);
-    let r: SysmlEvalVal = changetype<SysmlEvalVal>(outVal as usize);
+    let r: SysmlEvalVal = ((outVal as usize) as SysmlEvalVal);
     r.ok = 1; r.val = sinF64(x); r.dispVal = r.val;
     return true;
   }
   if (stdSliceEq(namePtr, nameLen, "cos" as usize, 3)) {
     clearEvalVal(outVal, SysmlEvalErr.Ok as i32);
-    let r: SysmlEvalVal = changetype<SysmlEvalVal>(outVal as usize);
+    let r: SysmlEvalVal = ((outVal as usize) as SysmlEvalVal);
     r.ok = 1; r.val = cosF64(x); r.dispVal = r.val;
     return true;
   }
   if (stdSliceEq(namePtr, nameLen, "tan" as usize, 3)) {
     clearEvalVal(outVal, SysmlEvalErr.Ok as i32);
-    let r: SysmlEvalVal = changetype<SysmlEvalVal>(outVal as usize);
+    let r: SysmlEvalVal = ((outVal as usize) as SysmlEvalVal);
     r.ok = 1; r.val = tanF64(x); r.dispVal = r.val;
     return true;
   }
   if (stdSliceEq(namePtr, nameLen, "exp" as usize, 3)) {
     clearEvalVal(outVal, SysmlEvalErr.Ok as i32);
-    let r: SysmlEvalVal = changetype<SysmlEvalVal>(outVal as usize);
+    let r: SysmlEvalVal = ((outVal as usize) as SysmlEvalVal);
     r.ok = 1; r.val = expF64(x); r.dispVal = r.val;
     return true;
   }
   if (stdSliceEq(namePtr, nameLen, "log" as usize, 3) || stdSliceEq(namePtr, nameLen, "ln" as usize, 2)) {
     clearEvalVal(outVal, SysmlEvalErr.Ok as i32);
-    let r: SysmlEvalVal = changetype<SysmlEvalVal>(outVal as usize);
+    let r: SysmlEvalVal = ((outVal as usize) as SysmlEvalVal);
     if (x <= 0.0) { r.errCode = SysmlEvalErr.InvalidExpr as i32; return true; }
     r.ok = 1; r.val = logF64(x); r.dispVal = r.val;
     return true;
   }
   if (stdSliceEq(namePtr, nameLen, "log10" as usize, 5)) {
     clearEvalVal(outVal, SysmlEvalErr.Ok as i32);
-    let r: SysmlEvalVal = changetype<SysmlEvalVal>(outVal as usize);
+    let r: SysmlEvalVal = ((outVal as usize) as SysmlEvalVal);
     if (x <= 0.0) { r.errCode = SysmlEvalErr.InvalidExpr as i32; return true; }
     r.ok = 1; r.val = log10F64(x); r.dispVal = r.val;
     return true;
   }
   if (stdSliceEq(namePtr, nameLen, "floor" as usize, 5)) {
     copyEvalVal(outVal, args);
-    let r: SysmlEvalVal = changetype<SysmlEvalVal>(outVal as usize);
+    let r: SysmlEvalVal = ((outVal as usize) as SysmlEvalVal);
     r.val = floorF64(x); r.dispVal = r.val;
     return true;
   }
   if (stdSliceEq(namePtr, nameLen, "round" as usize, 5)) {
     copyEvalVal(outVal, args);
-    let r: SysmlEvalVal = changetype<SysmlEvalVal>(outVal as usize);
+    let r: SysmlEvalVal = ((outVal as usize) as SysmlEvalVal);
     r.val = roundF64(x); r.dispVal = r.val;
     return true;
   }
   if (argCnt >= 2) {
-    let a1: SysmlEvalVal = changetype<SysmlEvalVal>((args as usize) + (sizeof(SysmlEvalVal) as usize));
+    let a1: SysmlEvalVal = (((args as usize) + (sizeof(SysmlEvalVal) as usize)) as SysmlEvalVal);
     if (stdSliceEq(namePtr, nameLen, "min" as usize, 3)) {
-      copyEvalVal(outVal, x <= a1.val ? args : ((args as usize) + (sizeof(SysmlEvalVal) as usize)) as ptr<SysmlEvalVal>);
+      copyEvalVal(outVal, args if x <= a1.val else ((args as usize) + (sizeof(SysmlEvalVal) as usize)) as ptr<SysmlEvalVal>);
       return true;
     }
     if (stdSliceEq(namePtr, nameLen, "max" as usize, 3)) {
-      copyEvalVal(outVal, x >= a1.val ? args : ((args as usize) + (sizeof(SysmlEvalVal) as usize)) as ptr<SysmlEvalVal>);
+      copyEvalVal(outVal, args if x >= a1.val else ((args as usize) + (sizeof(SysmlEvalVal) as usize)) as ptr<SysmlEvalVal>);
       return true;
     }
     if (stdSliceEq(namePtr, nameLen, "pow" as usize, 3)) {
       clearEvalVal(outVal, SysmlEvalErr.Ok as i32);
-      let r: SysmlEvalVal = changetype<SysmlEvalVal>(outVal as usize);
+      let r: SysmlEvalVal = ((outVal as usize) as SysmlEvalVal);
       r.ok = 1; r.val = powF64(x, a1.val); r.dispVal = r.val;
       return true;
     }
@@ -604,7 +604,7 @@ function resolveMemberSymRec(
   depth: i32
 ): i32 {
   if (tp == 0 || ea == 0 || eid < 0 || depth > 16) return -1;
-  let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
+  let en: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
   if (en.kind == SE_IDENT) {
     if (en.textPtr == 0 || en.textLen <= 0) return -1;
     let id: i32 = sysmlIntern(tp, en.textPtr, en.textLen);
@@ -639,10 +639,10 @@ function evalLoweredExprRec(
     clearEvalVal(outVal, SysmlEvalErr.InvalidExpr as i32);
     return 0;
   }
-  let n: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
-  let ov: SysmlEvalVal = changetype<SysmlEvalVal>(outVal as usize);
+  let n: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
+  let ov: SysmlEvalVal = ((outVal as usize) as SysmlEvalVal);
 
-  match (n.kind) {
+  switch (n.kind) {
     SE_NUM => {
       clearEvalVal(outVal, SysmlEvalErr.Ok as i32);
       ov.ok = 1;
@@ -653,7 +653,7 @@ function evalLoweredExprRec(
     SE_BOOL => {
       clearEvalVal(outVal, SysmlEvalErr.Ok as i32);
       ov.ok = 1;
-      ov.val = n.boolVal != 0 ? 1.0 : 0.0;
+      ov.val = 1.0 if n.boolVal != 0 else 0.0;
       ov.dispVal = ov.val;
       ov.isBool = 1;
       return 1;
@@ -710,7 +710,7 @@ function evalLoweredExprRec(
         let targetSym: i32 = sysmlQueryResolve(tp, scopeSym, identId);
         if (targetSym >= 0) {
           if (envCount > 0) {
-            let te: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, targetSym));
+            let te: SysmlSymEntry = ((sysmlSymPtr(tp, targetSym)) as SysmlSymEntry);
             if (te.parentId == scopeSym && te.valCstId >= 0 && !isInCycleStack(cycStk, cycDepth, targetSym) && cycDepth < MAX_CYCLE_DEPTH) {
               let nextStk: ptr<i32> = stdAlloc(MAX_CYCLE_DEPTH * 4) as ptr<i32>;
               for (let k: i32 = 0; k < cycDepth; k += 1) nextStk[k] = cycStk[k];
@@ -750,7 +750,7 @@ function evalLoweredExprRec(
         return 1;
       }
       if (n.op == SOP_NOT) {
-        ov.val = ov.val == 0.0 ? 1.0 : 0.0;
+        ov.val = 1.0 if ov.val == 0.0 else 0.0;
         ov.dispVal = ov.val;
         ov.isBool = 1;
         setDimsFromUnit(ov, 0);
@@ -768,8 +768,8 @@ function evalLoweredExprRec(
         copyEvalVal(outVal, condPtr as ptr<SysmlEvalVal>);
         return 0;
       }
-      let cv: SysmlEvalVal = changetype<SysmlEvalVal>(condPtr);
-      let branchId: i32 = cv.val != 0.0 ? n.right : n.extra;
+      let cv: SysmlEvalVal = (condPtr as SysmlEvalVal);
+      let branchId: i32 = n.right if cv.val != 0.0 else n.extra;
       return evalLoweredExprRec(
         tp, scopeSym, cstArenaPtr, rootCstId, ea, branchId,
         envNames, envVals, envCount, cycStk, cycDepth, exprDepth + 1, outVal
@@ -794,8 +794,8 @@ function evalLoweredExprRec(
         copyEvalVal(outVal, rvPtr as ptr<SysmlEvalVal>);
         return 0;
       }
-      let lv: SysmlEvalVal = changetype<SysmlEvalVal>(lvPtr);
-      let rv: SysmlEvalVal = changetype<SysmlEvalVal>(rvPtr);
+      let lv: SysmlEvalVal = (lvPtr as SysmlEvalVal);
+      let rv: SysmlEvalVal = (rvPtr as SysmlEvalVal);
       clearEvalVal(outVal, SysmlEvalErr.Ok as i32);
 
       if (n.op == SOP_ADD || n.op == SOP_SUB) {
@@ -804,12 +804,12 @@ function evalLoweredExprRec(
           return 0;
         }
         ov.ok = 1;
-        ov.val = n.op == SOP_ADD ? (lv.val + rv.val) : (lv.val - rv.val);
-        let chosenU: usize = lv.unitPtr != 0 ? lv.unitPtr : rv.unitPtr;
+        ov.val = (lv.val + rv.val) if n.op == SOP_ADD else (lv.val - rv.val);
+        let chosenU: usize = lv.unitPtr if lv.unitPtr != 0 else rv.unitPtr;
         if (chosenU != 0) {
           let resU: usize = chosenU;
           if (lv.hasUnit != 0 && rv.hasUnit != 0 && lv.unitPtr != rv.unitPtr) {
-            let cu: UnitSpec = changetype<UnitSpec>(chosenU);
+            let cu: UnitSpec = (chosenU as UnitSpec);
             resU = canonicalSIUnit(cu.m, cu.kg, cu.s, cu.a, cu.k, cu.mol, cu.cd);
           }
           setDimsFromUnit(ov, resU);
@@ -907,7 +907,7 @@ function evalLoweredExprRec(
           return 0;
         }
         let res: bool = false;
-        match (n.op) {
+        switch (n.op) {
           SOP_EQ => { res = lv.val == rv.val; }
           SOP_NEQ => { res = lv.val != rv.val; }
           SOP_LT => { res = lv.val < rv.val; }
@@ -918,7 +918,7 @@ function evalLoweredExprRec(
         }
         ov.ok = 1;
         ov.isBool = 1;
-        ov.val = res ? 1.0 : 0.0;
+        ov.val = 1.0 if res else 0.0;
         ov.dispVal = ov.val;
         return 1;
       }
@@ -927,7 +927,7 @@ function evalLoweredExprRec(
         let lb: bool = lv.val != 0.0;
         let rb: bool = rv.val != 0.0;
         let res: bool = false;
-        match (n.op) {
+        switch (n.op) {
           SOP_AND => { res = lb && rb; }
           SOP_OR => { res = lb || rb; }
           SOP_XOR => { res = lb != rb; }
@@ -936,7 +936,7 @@ function evalLoweredExprRec(
         }
         ov.ok = 1;
         ov.isBool = 1;
-        ov.val = res ? 1.0 : 0.0;
+        ov.val = 1.0 if res else 0.0;
         ov.dispVal = ov.val;
         return 1;
       }
@@ -957,7 +957,7 @@ function evalLoweredExprRec(
       let argCnt: i32 = 0;
 
       // Prefer CST arg_list extraction so >2 arguments and named args `p = expr` work seamlessly
-      let alCst: i32 = cstArenaPtr != 0 ? findCallArgListInSpan(cstArenaPtr, rootCstId, n.start, n.end, 0) : -1;
+      let alCst: i32 = findCallArgListInSpan(cstArenaPtr, rootCstId, n.start, n.end, 0) if cstArenaPtr != 0 else -1;
       if (alCst >= 0) {
         let argCsts: ptr<i32> = stdAlloc(argCap * 4) as ptr<i32>;
         let cntBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
@@ -975,7 +975,7 @@ function evalLoweredExprRec(
             copyEvalVal(outVal, dstV);
             return 0;
           }
-          argFloats[i] = changetype<SysmlEvalVal>(dstV as usize).val;
+          argFloats[i] = ((dstV as usize) as SysmlEvalVal).val;
           argCnt += 1;
         }
       } else {
@@ -986,7 +986,7 @@ function evalLoweredExprRec(
             envNames, envVals, envCount, cycStk, cycDepth, exprDepth + 1, dst0
           );
           if (ok0 == 0) { copyEvalVal(outVal, dst0); return 0; }
-          argFloats[0] = changetype<SysmlEvalVal>(dst0 as usize).val;
+          argFloats[0] = ((dst0 as usize) as SysmlEvalVal).val;
           argNamePtrs[0] = 0;
           argNameLens[0] = 0;
           argCnt = 1;
@@ -998,7 +998,7 @@ function evalLoweredExprRec(
             envNames, envVals, envCount, cycStk, cycDepth, exprDepth + 1, dst1
           );
           if (ok1 == 0) { copyEvalVal(outVal, dst1); return 0; }
-          argFloats[1] = changetype<SysmlEvalVal>(dst1 as usize).val;
+          argFloats[1] = ((dst1 as usize) as SysmlEvalVal).val;
           argNamePtrs[1] = 0;
           argNameLens[1] = 0;
           argCnt = 2;
@@ -1006,7 +1006,7 @@ function evalLoweredExprRec(
       }
 
       if (evalBuiltinMathCall(n.textPtr, n.textLen, argValsBuf, argCnt, outVal)) {
-        return changetype<SysmlEvalVal>(outVal as usize).ok;
+        return ((outVal as usize) as SysmlEvalVal).ok;
       }
 
       if (tp != 0) {
@@ -1042,7 +1042,7 @@ function evalCalcNamedRec(
     clearEvalVal(outVal, SysmlEvalErr.CallError as i32);
     return 0;
   }
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   if (calcSym >= tbl.symCount) {
     clearEvalVal(outVal, SysmlEvalErr.CallError as i32);
     return 0;
@@ -1067,7 +1067,7 @@ function evalCalcNamedRec(
   let hasExplicitIn: bool = false;
 
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let ch: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (ch.parentId != calcSym || ch.nameId < 0) continue;
     if ((ch.flags & SYF_IN) != 0) {
       hasExplicitIn = true;
@@ -1080,7 +1080,7 @@ function evalCalcNamedRec(
   // Fallback if calc parameters didn't specify `in` keyword explicitly
   if (!hasExplicitIn) {
     for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-      let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+      let ch: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
       if (ch.parentId != calcSym || ch.nameId < 0) continue;
       if (isCalcReturnSym(tp, i, ch)) continue;
       if (ch.valCstId < 0 && inParamCnt < MAX_CALC_ENV) {
@@ -1096,12 +1096,12 @@ function evalCalcNamedRec(
 
   let posCursor: i32 = 0;
   for (let a: i32 = 0; a < argCount; a += 1) {
-    let np: usize = (argNamePtrs as usize) != 0 ? argNamePtrs[a] : 0;
-    let nl: i32 = (argNameLens as usize) != 0 ? argNameLens[a] : 0;
+    let np: usize = argNamePtrs[a] if (argNamePtrs as usize) != 0 else 0;
+    let nl: i32 = argNameLens[a] if (argNameLens as usize) != 0 else 0;
     if (np != 0 && nl > 0) {
       let argId: i32 = sysmlIntern(tp, np, nl);
       for (let p: i32 = 0; p < inParamCnt; p += 1) {
-        let pe: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, inParamSyms[p]));
+        let pe: SysmlSymEntry = ((sysmlSymPtr(tp, inParamSyms[p])) as SysmlSymEntry);
         if (pe.nameId == argId && envCnt < MAX_CALC_ENV) {
           envNames[envCnt] = pe.nameId;
           envVals[envCnt] = argVals[a];
@@ -1113,7 +1113,7 @@ function evalCalcNamedRec(
     } else {
       while (posCursor < inParamCnt && boundMask[posCursor] != 0) posCursor += 1;
       if (posCursor < inParamCnt && envCnt < MAX_CALC_ENV) {
-        let pe: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, inParamSyms[posCursor]));
+        let pe: SysmlSymEntry = ((sysmlSymPtr(tp, inParamSyms[posCursor])) as SysmlSymEntry);
         envNames[envCnt] = pe.nameId;
         envVals[envCnt] = argVals[a];
         envCnt += 1;
@@ -1127,7 +1127,7 @@ function evalCalcNamedRec(
   // Seed unbound parameter defaults and intermediate local bindings inside calc body
   let tmpValPtr: usize = stdAlloc(sizeof(SysmlEvalVal));
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let ch: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (ch.parentId != calcSym || ch.nameId < 0 || ch.valCstId < 0) continue;
     if (isCalcReturnSym(tp, i, ch)) continue;
 
@@ -1140,14 +1140,14 @@ function evalCalcNamedRec(
     let okLoc: i32 = evalExprRec(tp, calcSym, ch.valCstId, envNames, envVals, envCnt, nextStk, nextDepth, tmpValPtr as ptr<SysmlEvalVal>);
     if (okLoc != 0 && envCnt < MAX_CALC_ENV) {
       envNames[envCnt] = ch.nameId;
-      envVals[envCnt] = changetype<SysmlEvalVal>(tmpValPtr).val;
+      envVals[envCnt] = (tmpValPtr as SysmlEvalVal).val;
       envCnt += 1;
     }
   }
 
   // 1. Prefer explicit `return` or `out` parameter
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let ch: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (ch.parentId != calcSym) continue;
     if (!isCalcReturnSym(tp, i, ch)) continue;
     if (ch.valCstId >= 0) {
@@ -1159,7 +1159,7 @@ function evalCalcNamedRec(
       for (let k: i32 = 0; k < envCnt; k += 1) {
         if (envNames[k] == ch.nameId) {
           clearEvalVal(outVal, SysmlEvalErr.Ok as i32);
-          let ov: SysmlEvalVal = changetype<SysmlEvalVal>(outVal as usize);
+          let ov: SysmlEvalVal = ((outVal as usize) as SysmlEvalVal);
           ov.ok = 1;
           ov.val = envVals[k];
           ov.dispVal = envVals[k];
@@ -1171,7 +1171,7 @@ function evalCalcNamedRec(
   }
 
   // 2. Fallback to calc symbol's own value expression (if any)
-  let calcEntry: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, calcSym));
+  let calcEntry: SysmlSymEntry = ((sysmlSymPtr(tp, calcSym)) as SysmlSymEntry);
   if (calcEntry.valCstId >= 0) {
     let okSelf: i32 = evalExprRec(tp, calcSym, calcEntry.valCstId, envNames, envVals, envCnt, nextStk, nextDepth, outVal);
     if (okSelf != 0) applyDeclaredUnit(tp, calcSym, outVal);
@@ -1199,7 +1199,7 @@ function evalCalcNamedRec(
 @unsafe
 function applyDeclaredUnit(tp: usize, symIdx: i32, outVal: ptr<SysmlEvalVal>): void {
   if (tp == 0 || symIdx < 0 || (outVal as usize) == 0) return;
-  let ov: SysmlEvalVal = changetype<SysmlEvalVal>(outVal as usize);
+  let ov: SysmlEvalVal = ((outVal as usize) as SysmlEvalVal);
   if (ov.ok == 0) return;
   let declU: usize = sysmlDeclaredUnitSpec(tp, symIdx);
   if (declU == 0) return;
@@ -1234,8 +1234,8 @@ function evalExprRec(
     clearEvalVal(outVal, SysmlEvalErr.InvalidExpr as i32);
     return 0;
   }
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
-  let arenaPtr: usize = scopeSym >= 0 ? sysmlSymArena(tp, scopeSym) : tbl.arenaPtr;
+  let tbl: SysmlTable = (tp as SysmlTable);
+  let arenaPtr: usize = sysmlSymArena(tp, scopeSym) if scopeSym >= 0 else tbl.arenaPtr;
   if (arenaPtr == 0) arenaPtr = tbl.arenaPtr;
   if (arenaPtr == 0) {
     clearEvalVal(outVal, SysmlEvalErr.InvalidExpr as i32);
@@ -1266,7 +1266,7 @@ function evalAttrRec(
     clearEvalVal(outVal, SysmlEvalErr.Unresolved as i32);
     return 0;
   }
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   if (symIdx >= tbl.symCount) {
     clearEvalVal(outVal, SysmlEvalErr.Unresolved as i32);
     return 0;
@@ -1284,7 +1284,7 @@ function evalAttrRec(
       let mPtr: usize = queryMemoValPtr(qdb, hit);
       if (mPtr != 0) {
         copyEvalVal(outVal, mPtr as ptr<SysmlEvalVal>);
-        return changetype<SysmlEvalVal>(outVal as usize).ok;
+        return ((outVal as usize) as SysmlEvalVal).ok;
       }
     }
     if (hit == -2) {
@@ -1293,7 +1293,7 @@ function evalAttrRec(
     }
   }
 
-  let memoIdx: i32 = qdb != 0 ? queryBeginCompute(qdb, Q_SYSML_EVAL_ATTR, symIdx) : -1;
+  let memoIdx: i32 = queryBeginCompute(qdb, Q_SYSML_EVAL_ATTR, symIdx) if qdb != 0 else -1;
   if (memoIdx == -2) {
     clearEvalVal(outVal, SysmlEvalErr.Cycle as i32);
     return 0;
@@ -1304,7 +1304,7 @@ function evalAttrRec(
   nextStk[cycDepth] = symIdx;
   let nextDepth: i32 = cycDepth + 1;
 
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, symIdx));
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp, symIdx)) as SysmlSymEntry);
   let resOk: i32 = 0;
   if (se.valCstId >= 0) {
     let symArena: usize = sysmlSymArena(tp, symIdx);
@@ -1312,7 +1312,7 @@ function evalAttrRec(
       let ea: usize = sysmlExprArenaNew(32);
       let eid: i32 = sysmlLowerCstExpr(ea, symArena, se.valCstId);
       if (eid >= 0) {
-        let scopeId: i32 = se.parentId >= 0 ? se.parentId : symIdx;
+        let scopeId: i32 = se.parentId if se.parentId >= 0 else symIdx;
         resOk = evalLoweredExprRec(
           tp, scopeId, symArena, se.valCstId, ea, eid,
           0 as ptr<i32>, 0 as ptr<f64>, 0, nextStk, nextDepth, 0, outVal
@@ -1338,7 +1338,7 @@ function evalAttrRec(
 
 // Evaluate a CST expression node inside `scopeSym` with optional interned-name env bindings
 @unsafe
-export fn sysmlEvalExprSi(
+export function sysmlEvalExprSi(
   tp: ptr<SysmlTable>,
   scopeSym: i32,
   exprId: i32,
@@ -1358,7 +1358,7 @@ export fn sysmlEvalExprSi(
 
 // Evaluate an attribute/usage symbol's constant value (Salsa-memoized via tbl.qdbPtr)
 @unsafe
-export fn sysmlEvalAttr(tp: ptr<SysmlTable>, symIdx: i32, outVal: ptr<SysmlEvalVal>): i32 {
+export function sysmlEvalAttr(tp: ptr<SysmlTable>, symIdx: i32, outVal: ptr<SysmlEvalVal>): i32 {
   if ((outVal as usize) == 0) return 0;
   if ((tp as usize) == 0 || symIdx < 0) {
     clearEvalVal(outVal, SysmlEvalErr.Unresolved as i32);
@@ -1370,7 +1370,7 @@ export fn sysmlEvalAttr(tp: ptr<SysmlTable>, symIdx: i32, outVal: ptr<SysmlEvalV
 
 // Evaluate a `calc` / `calc def` symbol with positional `argVals`
 @unsafe
-export fn sysmlEvalCalc(
+export function sysmlEvalCalc(
   tp: ptr<SysmlTable>,
   calcSym: i32,
   argVals: ptr<f64>,
@@ -1391,11 +1391,11 @@ export fn sysmlEvalCalc(
 @unsafe
 function findMultiplicityCst(arenaPtr: usize, nodeId: i32, depth: i32): i32 {
   if (arenaPtr == 0 || nodeId < 0 || depth > 8) return -1;
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let cn: CstNode = ((cstNodePtr(arenaPtr, nodeId)) as CstNode);
   if (cn.kind == CST_R_MULTIPLICITY) return nodeId;
   let ch: i32 = cn.firstChild;
   while (ch >= 0) {
-    let chn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, ch));
+    let chn: CstNode = ((cstNodePtr(arenaPtr, ch)) as CstNode);
     if (chn.kind == CST_R_MULTIPLICITY) return ch;
     if (chn.kind != CST_R_BLOCK_BODY && chn.firstChild >= 0) {
       let hit: i32 = findMultiplicityCst(arenaPtr, ch, depth + 1);
@@ -1409,8 +1409,8 @@ function findMultiplicityCst(arenaPtr: usize, nodeId: i32, depth: i32): i32 {
 @unsafe
 function evalMultBoundCst(tp: usize, scopeSym: i32, arenaPtr: usize, boundCstId: i32, outBound: ptr<i32>): i32 {
   if (boundCstId < 0) return 0;
-  let ca: CstArena = changetype<CstArena>(arenaPtr);
-  let bn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, boundCstId));
+  let ca: CstArena = (arenaPtr as CstArena);
+  let bn: CstNode = ((cstNodePtr(arenaPtr, boundCstId)) as CstNode);
   let s: i32 = bn.start;
   let e: i32 = bn.end;
   while (s < e && (load<u8>(ca.srcPtr + (s as usize)) as i32) <= 32) s += 1;
@@ -1444,7 +1444,7 @@ function evalMultBoundCst(tp: usize, scopeSym: i32, arenaPtr: usize, boundCstId:
   if (symId >= 0) {
     let vPtr: usize = stdAlloc(sizeof(SysmlEvalVal));
     if (sysmlEvalAttr(tp as ptr<SysmlTable>, symId, vPtr as ptr<SysmlEvalVal>) != 0) {
-      let ev: SysmlEvalVal = changetype<SysmlEvalVal>(vPtr);
+      let ev: SysmlEvalVal = (vPtr as SysmlEvalVal);
       outBound[0] = floorF64(ev.val) as i32;
       return 1;
     }
@@ -1454,16 +1454,16 @@ function evalMultBoundCst(tp: usize, scopeSym: i32, arenaPtr: usize, boundCstId:
 
 // Evaluate multiplicity bounds `[lo..hi]` (supporting constant attribute references like `[0..MAX_WHEELS]`)
 @unsafe
-export fn sysmlEvalMultiplicity(
+export function sysmlEvalMultiplicity(
   tp: ptr<SysmlTable>,
   symIdx: i32,
   outLo: ptr<i32>,
   outHi: ptr<i32>
 ): i32 {
   if ((tp as usize) == 0 || symIdx < 0 || (outLo as usize) == 0 || (outHi as usize) == 0) return 0;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp as usize);
+  let tbl: SysmlTable = ((tp as usize) as SysmlTable);
   if (symIdx >= tbl.symCount) return 0;
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp as usize, symIdx));
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp as usize, symIdx)) as SysmlSymEntry);
   if (se.hasMult == 0) {
     outLo[0] = se.multLow;
     outHi[0] = se.multHigh;
@@ -1482,7 +1482,7 @@ export fn sysmlEvalMultiplicity(
 
   let loC: i32 = cstField_lo(arenaPtr, multCst);
   let hiC: i32 = cstField_hi(arenaPtr, multCst);
-  let scopeSym: i32 = se.parentId >= 0 ? se.parentId : symIdx;
+  let scopeSym: i32 = se.parentId if se.parentId >= 0 else symIdx;
 
   let loBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
   if (loC >= 0) {

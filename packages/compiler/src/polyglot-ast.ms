@@ -107,10 +107,10 @@ import {
   dbVarPtr,
 } from "../std/dae/dae-builder";
 import { dbEvalExpr } from "../std/dae/const-eval";
-import { DatalogEngine, DlFact } from "../std/formal/datalog";
-import { OntologyModel } from "../std/formal/ontology";
-import { reasonerCheckSubtype, TypeReasoner } from "../std/formal/reasoner";
-import { taxComputeIntervals } from "../std/formal/taxonomy";
+import { DatalogEngine, DlFact } from "../std/verify/datalog";
+import { OntologyModel } from "../std/knowledge/ontology";
+import { reasonerCheckSubtype, TypeReasoner } from "../std/knowledge/reasoner";
+import { taxComputeIntervals } from "../std/knowledge/taxonomy";
 import { DataTable, tableGetPtr, tableLen, tableRowsPtr } from "../std/data/table";
 import { PsseRawCase } from "../languages/psse/raw-parser";
 import { SysmlSummaryRow } from "../languages/sysml2/import-adapter";
@@ -128,7 +128,7 @@ function copyStrBuf(src: usize, len: i32): usize {
 @unsafe
 function makeIdentNode(namePtr: usize, nameLen: i32): usize {
   let nPtr: usize = newNode(NK_IDENT, 1, 1);
-  let n: AstNode = changetype<AstNode>(nPtr);
+  let n: AstNode = nPtr as AstNode;
   n.namePtr = namePtr;
   n.nameLen = nameLen;
   return nPtr;
@@ -137,7 +137,7 @@ function makeIdentNode(namePtr: usize, nameLen: i32): usize {
 @unsafe
 function makeCallNode(fnPtr: usize, fnLen: i32, a1: usize, a2: usize, a3: usize): usize {
   let cPtr: usize = newNode(NK_CALL, 1, 1);
-  let c: AstNode = changetype<AstNode>(cPtr);
+  let c: AstNode = cPtr as AstNode;
   c.left = makeIdentNode(fnPtr, fnLen);
   c.namePtr = fnPtr;
   c.nameLen = fnLen;
@@ -198,24 +198,24 @@ function mapFnIdName(fnId: i32, lenOut: ptr<i32>): usize {
 function dbExprToAst(bp: usize, exprId: i32, depth: i32): usize {
   if (exprId < 0 || depth > 96) {
     let fPtr: usize = newNode(NK_FLOAT, 1, 1);
-    changetype<AstNode>(fPtr).floatVal = 0.0;
+    (fPtr as AstNode).floatVal = 0.0;
     return fPtr;
   }
   let ep: usize = dbExprPtr(bp, exprId);
   if (ep == 0) {
     let fPtr: usize = newNode(NK_FLOAT, 1, 1);
-    changetype<AstNode>(fPtr).floatVal = 0.0;
+    (fPtr as AstNode).floatVal = 0.0;
     return fPtr;
   }
-  let e: DaeExprRec = changetype<DaeExprRec>(ep);
+  let e: DaeExprRec = ep as DaeExprRec;
   if (e.kind == DB_EXPR_REAL) {
     let nPtr: usize = newNode(NK_FLOAT, 1, 1);
-    changetype<AstNode>(nPtr).floatVal = e.realVal;
+    (nPtr as AstNode).floatVal = e.realVal;
     return nPtr;
   }
   if (e.kind == DB_EXPR_INT || e.kind == DB_EXPR_BOOL) {
     let nPtr: usize = newNode(NK_INT, 1, 1);
-    let n: AstNode = changetype<AstNode>(nPtr);
+    let n: AstNode = nPtr as AstNode;
     n.intVal = e.data1;
     n.floatVal = e.data1 as f64;
     return nPtr;
@@ -223,7 +223,7 @@ function dbExprToAst(bp: usize, exprId: i32, depth: i32): usize {
   if (e.kind == DB_EXPR_VAR) {
     let vp: usize = dbVarPtr(bp, e.data1);
     if (vp == 0) return makeIdentNode("x" as usize, 1);
-    let v: DaeVarRec = changetype<DaeVarRec>(vp);
+    let v: DaeVarRec = vp as DaeVarRec;
     let np: usize = copyStrBuf(dbStrPtr(bp, v.nameId), dbStrLen(bp, v.nameId));
     return makeIdentNode(np, dbStrLen(bp, v.nameId));
   }
@@ -233,14 +233,14 @@ function dbExprToAst(bp: usize, exprId: i32, depth: i32): usize {
   }
   if (e.kind == DB_EXPR_NEG) {
     let uPtr: usize = newNode(NK_UNARY, 1, 1);
-    let u: AstNode = changetype<AstNode>(uPtr);
+    let u: AstNode = uPtr as AstNode;
     u.op = TK_MINUS;
     u.left = dbExprToAst(bp, e.left, depth + 1);
     return uPtr;
   }
   if (e.kind == DB_EXPR_BIN) {
     let bPtr: usize = newNode(NK_BINARY, 1, 1);
-    let b: AstNode = changetype<AstNode>(bPtr);
+    let b: AstNode = bPtr as AstNode;
     b.op = mapDbOpToToken(e.op);
     b.left = dbExprToAst(bp, e.left, depth + 1);
     b.right = dbExprToAst(bp, e.right, depth + 1);
@@ -253,8 +253,8 @@ function dbExprToAst(bp: usize, exprId: i32, depth: i32): usize {
     let fnLenBox: ptr<i32> = alloc(4) as ptr<i32>;
     let fnName: usize = mapFnIdName(e.data1, fnLenBox);
     if (fnName != 0) {
-      let a1: usize = e.left >= 0 ? dbExprToAst(bp, e.left, depth + 1) : 0;
-      let a2: usize = e.right >= 0 ? dbExprToAst(bp, e.right, depth + 1) : 0;
+      let a1: usize = dbExprToAst(bp, e.left, depth + 1) if e.left >= 0 else 0;
+      let a2: usize = dbExprToAst(bp, e.right, depth + 1) if e.right >= 0 else 0;
       return makeCallNode(fnName, fnLenBox[0], a1, a2, 0);
     }
     if (e.left >= 0) return dbExprToAst(bp, e.left, depth + 1);
@@ -266,7 +266,7 @@ function dbExprToAst(bp: usize, exprId: i32, depth: i32): usize {
     return makeCallNode("if_else" as usize, 7, cAst, tAst, eAst);
   }
   let zPtr: usize = newNode(NK_FLOAT, 1, 1);
-  changetype<AstNode>(zPtr).floatVal = 0.0;
+  (zPtr as AstNode).floatVal = 0.0;
   return zPtr;
 }
 
@@ -274,15 +274,15 @@ function dbExprToAst(bp: usize, exprId: i32, depth: i32): usize {
 function appendVarPropNode(entPtr: usize, bp: usize, varIdx: i32, okBox: ptr<i32>): void {
   let vp: usize = dbVarPtr(bp, varIdx);
   if (vp == 0) return;
-  let v: DaeVarRec = changetype<DaeVarRec>(vp);
+  let v: DaeVarRec = vp as DaeVarRec;
   let pPtr: usize = newNode(NK_PROP, 1, 1);
-  let p: AstNode = changetype<AstNode>(pPtr);
+  let p: AstNode = pPtr as AstNode;
   let vLen: i32 = dbStrLen(bp, v.nameId);
   p.namePtr = copyStrBuf(dbStrPtr(bp, v.nameId), vLen);
   p.nameLen = vLen;
 
   let tyPtr: usize = newNode(NK_TYPE_NAMED, 1, 1);
-  let ty: AstNode = changetype<AstNode>(tyPtr);
+  let ty: AstNode = tyPtr as AstNode;
   if (v.varType == DAE_TYPE_INT) {
     ty.namePtr = "i32" as usize;
     ty.nameLen = 3;
@@ -301,20 +301,20 @@ function appendVarPropNode(entPtr: usize, bp: usize, varIdx: i32, okBox: ptr<i32
     if (okBox[0] != 0) val = ev;
   }
   let valNode: usize = newNode(NK_FLOAT, 1, 1);
-  changetype<AstNode>(valNode).floatVal = val;
+  (valNode as AstNode).floatVal = val;
   p.right = valNode;
   appendChild(entPtr, pPtr);
 }
 
 @unsafe
-export fn daeBuilderToAstEntity(bp: usize, entNamePtr: usize, entNameLen: i32): usize {
+export function daeBuilderToAstEntity(bp: usize, entNamePtr: usize, entNameLen: i32): usize {
   let entPtr: usize = newNode(NK_ENTITY, 1, 1);
-  let ent: AstNode = changetype<AstNode>(entPtr);
+  let ent: AstNode = entPtr as AstNode;
   ent.namePtr = copyStrBuf(entNamePtr, entNameLen);
   ent.nameLen = entNameLen;
   if (bp == 0) return entPtr;
 
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+  let b: DaeBuilder = bp as DaeBuilder;
   let okBox: ptr<i32> = alloc(4) as ptr<i32>;
 
   // Two-pass NK_PROP emission: parameters/constants first so daeBindStaticProps binds them before algebraic unknowns
@@ -322,7 +322,7 @@ export fn daeBuilderToAstEntity(bp: usize, entNamePtr: usize, entNameLen: i32): 
     for (let i: i32 = 0; i < b.varCount; i += 1) {
       let vp: usize = dbVarPtr(bp, i);
       if (vp == 0) continue;
-      let v: DaeVarRec = changetype<DaeVarRec>(vp);
+      let v: DaeVarRec = vp as DaeVarRec;
       if (v.removed != 0) continue;
       let isParamOrConst: bool = v.variability == DAE_VAR_PARAM || v.variability == DAE_VAR_CONST;
       if ((pass == 0 && isParamOrConst) || (pass == 1 && !isParamOrConst)) {
@@ -332,7 +332,7 @@ export fn daeBuilderToAstEntity(bp: usize, entNamePtr: usize, entNameLen: i32): 
   }
 
   let eqBlkPtr: usize = newNode(NK_SYM_BLOCK, 1, 1);
-  let eqBlk: AstNode = changetype<AstNode>(eqBlkPtr);
+  let eqBlk: AstNode = eqBlkPtr as AstNode;
   eqBlk.namePtr = "equation" as usize;
   eqBlk.nameLen = 8;
   let hasEqs: bool = false;
@@ -341,26 +341,26 @@ export fn daeBuilderToAstEntity(bp: usize, entNamePtr: usize, entNameLen: i32): 
   for (let i: i32 = 0; i < b.varCount; i += 1) {
     let vp: usize = dbVarPtr(bp, i);
     if (vp == 0) continue;
-    let v: DaeVarRec = changetype<DaeVarRec>(vp);
+    let v: DaeVarRec = vp as DaeVarRec;
     if (v.removed != 0) continue;
     if (v.variability != DAE_VAR_PARAM && v.variability != DAE_VAR_CONST && v.bindExpr >= 0) {
       let vLen: i32 = dbStrLen(bp, v.nameId);
       let lhs: usize = makeIdentNode(copyStrBuf(dbStrPtr(bp, v.nameId), vLen), vLen);
       let rhs: usize = dbExprToAst(bp, v.bindExpr, 0);
       let binPtr: usize = newNode(NK_ASSIGN, 1, 1);
-      let bin: AstNode = changetype<AstNode>(binPtr);
+      let bin: AstNode = binPtr as AstNode;
       bin.op = TK_EQ;
       bin.left = lhs;
       bin.right = rhs;
       let stPtr: usize = newNode(NK_EXPR_STMT, 1, 1);
-      changetype<AstNode>(stPtr).left = binPtr;
+      (stPtr as AstNode).left = binPtr;
       appendChild(eqBlkPtr, stPtr);
       hasEqs = true;
     }
   }
 
   let initBlkPtr: usize = newNode(NK_SYM_BLOCK, 1, 1);
-  let initBlk: AstNode = changetype<AstNode>(initBlkPtr);
+  let initBlk: AstNode = initBlkPtr as AstNode;
   initBlk.namePtr = "initial_equation" as usize;
   initBlk.nameLen = 16;
   let hasInitEqs: bool = false;
@@ -368,27 +368,27 @@ export fn daeBuilderToAstEntity(bp: usize, entNamePtr: usize, entNameLen: i32): 
   for (let i: i32 = 0; i < b.eqCount; i += 1) {
     let ep: usize = dbEqPtr(bp, i);
     if (ep == 0) continue;
-    let eq: DaeEqRec = changetype<DaeEqRec>(ep);
+    let eq: DaeEqRec = ep as DaeEqRec;
     if (eq.kind == DB_EQ_REMOVED) continue;
 
-    let targetBlk: usize = eq.isInitial != 0 ? initBlkPtr : eqBlkPtr;
+    let targetBlk: usize = initBlkPtr if eq.isInitial != 0 else eqBlkPtr;
     let added: bool = false;
 
     if (eq.kind == DB_EQ_SIMPLE || eq.kind == DB_EQ_INITIAL) {
       let binPtr: usize = newNode(NK_ASSIGN, 1, 1);
-      let bin: AstNode = changetype<AstNode>(binPtr);
+      let bin: AstNode = binPtr as AstNode;
       bin.op = TK_EQ;
       bin.left = dbExprToAst(bp, eq.lhs, 0);
       bin.right = dbExprToAst(bp, eq.rhs, 0);
       let stPtr: usize = newNode(NK_EXPR_STMT, 1, 1);
-      changetype<AstNode>(stPtr).left = binPtr;
+      (stPtr as AstNode).left = binPtr;
       appendChild(targetBlk, stPtr);
       added = true;
     } else if (eq.kind == DB_EQ_ASSERT) {
       let condAst: usize = dbExprToAst(bp, eq.lhs, 0);
       let callPtr: usize = makeCallNode("assert" as usize, 6, condAst, 0, 0);
       let stPtr: usize = newNode(NK_EXPR_STMT, 1, 1);
-      changetype<AstNode>(stPtr).left = callPtr;
+      (stPtr as AstNode).left = callPtr;
       appendChild(targetBlk, stPtr);
       added = true;
     } else if (eq.kind == DB_EQ_WHEN) {
@@ -396,14 +396,14 @@ export fn daeBuilderToAstEntity(bp: usize, entNamePtr: usize, entNameLen: i32): 
       let actAst: usize = 0;
       let rp: usize = dbExprPtr(bp, eq.rhs);
       if (rp != 0) {
-        let re: DaeExprRec = changetype<DaeExprRec>(rp);
+        let re: DaeExprRec = rp as DaeExprRec;
         if (re.kind == DB_EXPR_CALL && re.data1 == DB_FN_REINIT) {
           actAst = makeCallNode("reinit" as usize, 6, dbExprToAst(bp, re.left, 0), dbExprToAst(bp, re.right, 0), 0);
         } else if (re.kind == DB_EXPR_CALL && re.data1 == DB_FN_TERMINATE) {
           actAst = makeCallNode("terminate" as usize, 9, 0, 0, 0);
         } else if (re.kind == DB_EXPR_BIN && re.op == DB_OP_EQ) {
           let assignPtr: usize = newNode(NK_ASSIGN, 1, 1);
-          let an: AstNode = changetype<AstNode>(assignPtr);
+          let an: AstNode = assignPtr as AstNode;
           an.op = TK_EQ;
           an.left = dbExprToAst(bp, re.left, 0);
           an.right = dbExprToAst(bp, re.right, 0);
@@ -415,7 +415,7 @@ export fn daeBuilderToAstEntity(bp: usize, entNamePtr: usize, entNameLen: i32): 
       if (actAst != 0) {
         let wPtr: usize = makeCallNode("when" as usize, 4, condAst, actAst, 0);
         let stPtr: usize = newNode(NK_EXPR_STMT, 1, 1);
-        changetype<AstNode>(stPtr).left = wPtr;
+        (stPtr as AstNode).left = wPtr;
         appendChild(targetBlk, stPtr);
         added = true;
       }
@@ -446,19 +446,19 @@ function ontoSymIdent(o: OntologyModel, symId: i32): usize {
 }
 
 @unsafe
-export fn appendOntoBlocksToEntity(entPtr: usize, ontoPtr: usize): void {
+export function appendOntoBlocksToEntity(entPtr: usize, ontoPtr: usize): void {
   if (entPtr == 0 || ontoPtr == 0) return;
-  let o: OntologyModel = changetype<OntologyModel>(ontoPtr);
+  let o: OntologyModel = ontoPtr as OntologyModel;
   if (o.symCount <= 0) return;
 
   let axBlkPtr: usize = newNode(NK_SYM_BLOCK, 1, 1);
-  let axBlk: AstNode = changetype<AstNode>(axBlkPtr);
+  let axBlk: AstNode = axBlkPtr as AstNode;
   axBlk.namePtr = "axiom" as usize;
   axBlk.nameLen = 5;
   let hasAxioms: bool = false;
 
   if (o.reasonerPtr != 0) {
-    let tr: TypeReasoner = changetype<TypeReasoner>(o.reasonerPtr);
+    let tr: TypeReasoner = o.reasonerPtr as TypeReasoner;
     if (tr.taxPtr != 0) {
       taxComputeIntervals(tr.taxPtr);
       for (let c: i32 = 1; c <= o.symCount; c += 1) {
@@ -503,16 +503,16 @@ export fn appendOntoBlocksToEntity(entPtr: usize, ontoPtr: usize): void {
   }
 
   if (o.dlPtr != 0) {
-    let dl: DatalogEngine = changetype<DatalogEngine>(o.dlPtr);
+    let dl: DatalogEngine = o.dlPtr as DatalogEngine;
     if (dl.factCount > 0) {
       let fBlkPtr: usize = newNode(NK_SYM_BLOCK, 1, 1);
-      let fBlk: AstNode = changetype<AstNode>(fBlkPtr);
+      let fBlk: AstNode = fBlkPtr as AstNode;
       fBlk.namePtr = "facts" as usize;
       fBlk.nameLen = 5;
       let hasFacts: bool = false;
 
       for (let i: i32 = 0; i < dl.factCount; i += 1) {
-        let f: DlFact = changetype<DlFact>(dl.factsPtr + ((i * 32) as usize));
+        let f: DlFact = (dl.factsPtr + ((i * 32) as usize)) as DlFact;
         if (f.pred <= 0 || f.pred > o.symCount) continue;
         let predPtr: usize = load<usize>(o.symPtrs + ((f.pred * 8) as usize));
         let predLen: i32 = load<i32>(o.symLens + ((f.pred * 4) as usize));
@@ -532,9 +532,9 @@ export fn appendOntoBlocksToEntity(entPtr: usize, ontoPtr: usize): void {
 }
 
 @unsafe
-export fn ontoModelToAstEntity(ontoPtr: usize, entNamePtr: usize, entNameLen: i32): usize {
+export function ontoModelToAstEntity(ontoPtr: usize, entNamePtr: usize, entNameLen: i32): usize {
   let entPtr: usize = newNode(NK_ENTITY, 1, 1);
-  let ent: AstNode = changetype<AstNode>(entPtr);
+  let ent: AstNode = entPtr as AstNode;
   ent.namePtr = copyStrBuf(entNamePtr, entNameLen);
   ent.nameLen = entNameLen;
   appendOntoBlocksToEntity(entPtr, ontoPtr);
@@ -544,7 +544,7 @@ export fn ontoModelToAstEntity(ontoPtr: usize, entNamePtr: usize, entNameLen: i3
 @unsafe
 function makeIntNode(v: i32): usize {
   let nPtr: usize = newNode(NK_INT, 1, 1);
-  let n: AstNode = changetype<AstNode>(nPtr);
+  let n: AstNode = nPtr as AstNode;
   n.intVal = v;
   n.floatVal = v as f64;
   return nPtr;
@@ -553,14 +553,14 @@ function makeIntNode(v: i32): usize {
 @unsafe
 function makeFloatNode(v: f64): usize {
   let nPtr: usize = newNode(NK_FLOAT, 1, 1);
-  changetype<AstNode>(nPtr).floatVal = v;
+  (nPtr as AstNode).floatVal = v;
   return nPtr;
 }
 
 @unsafe
 function startTableBlock(typeNamePtr: usize, typeNameLen: i32): usize {
   let blkPtr: usize = newNode(NK_SYM_BLOCK, 1, 1);
-  let blk: AstNode = changetype<AstNode>(blkPtr);
+  let blk: AstNode = blkPtr as AstNode;
   blk.namePtr = "table" as usize;
   blk.nameLen = 5;
   appendChild(blkPtr, makeIdentNode(typeNamePtr, typeNameLen));
@@ -573,9 +573,9 @@ function addTableCol(colsPtr: usize, colNamePtr: usize, colNameLen: i32): void {
 }
 
 @unsafe
-export fn appendPsseTableBlocksToEntity(entPtr: usize, rawPtr: usize): void {
+export function appendPsseTableBlocksToEntity(entPtr: usize, rawPtr: usize): void {
   if (entPtr == 0 || rawPtr == 0) return;
-  let raw: PsseRawCase = changetype<PsseRawCase>(rawPtr);
+  let raw: PsseRawCase = rawPtr as PsseRawCase;
   if (raw.nBuses > 0) {
     let busBlk: usize = startTableBlock("Bus" as usize, 3);
     let cols: usize = newNode(NK_ARRAY_LIT, 1, 1);
@@ -591,7 +591,7 @@ export fn appendPsseTableBlocksToEntity(entPtr: usize, rawPtr: usize): void {
     for (let i: i32 = 0; i < raw.nBuses; i += 1) {
       let row: usize = newNode(NK_ARRAY_LIT, 1, 1);
       appendChild(row, makeIntNode(raw.busIds[i]));
-      appendChild(row, makeFloatNode(raw.sbase > 0.0 ? raw.sbase : 100.0));
+      appendChild(row, makeFloatNode(raw.sbase if raw.sbase > 0.0 else 100.0));
       appendChild(row, makeIntNode(raw.busTypes[i]));
       appendChild(row, makeFloatNode(raw.busVm[i]));
       appendChild(row, makeFloatNode(raw.busVaRad[i]));
@@ -631,11 +631,11 @@ export fn appendPsseTableBlocksToEntity(entPtr: usize, rawPtr: usize): void {
 }
 
 @unsafe
-export fn appendPscadTableBlockToEntity(entPtr: usize, tablePtr: usize): void {
+export function appendPscadTableBlockToEntity(entPtr: usize, tablePtr: usize): void {
   if (entPtr == 0 || tablePtr == 0) return;
   let nRows: i32 = tableLen(tablePtr);
   if (nRows <= 0) return;
-  let t: DataTable = changetype<DataTable>(tablePtr);
+  let t: DataTable = tablePtr as DataTable;
   if (t.rowSize < 48 || t.dataPtr == 0) return;
 
   let blk: usize = startTableBlock("EmtBranch" as usize, 9);
@@ -661,7 +661,7 @@ export fn appendPscadTableBlockToEntity(entPtr: usize, tablePtr: usize): void {
 }
 
 @unsafe
-export fn appendSysmlTableBlockToEntity(entPtr: usize, tablePtr: usize): void {
+export function appendSysmlTableBlockToEntity(entPtr: usize, tablePtr: usize): void {
   if (entPtr == 0 || tablePtr == 0) return;
   let nRows: i32 = tableLen(tablePtr);
   if (nRows <= 0) return;
@@ -677,7 +677,7 @@ export fn appendSysmlTableBlockToEntity(entPtr: usize, tablePtr: usize): void {
   for (let i: i32 = 0; i < nRows; i += 1) {
     let rp: usize = tableGetPtr(tablePtr, i);
     if (rp == 0) continue;
-    let sr: SysmlSummaryRow = changetype<SysmlSummaryRow>(rp);
+    let sr: SysmlSummaryRow = rp as SysmlSummaryRow;
     let row: usize = newNode(NK_ARRAY_LIT, 1, 1);
     appendChild(row, makeIntNode(sr.symId));
     appendChild(row, makeIntNode(sr.kind));

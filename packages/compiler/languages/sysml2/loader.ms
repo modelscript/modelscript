@@ -2,8 +2,8 @@
 // SysML v2 / KerML Multi-File Workspace, Embedded Stdlib Loader, & QDB1 Snapshot Cache.
 
 import { alloc, host_list_dir, host_read_file, host_write_file, scratchAlloc, scratchMark, scratchReset } from "../../stage0/arena";
-import { stdBufByte, stdBufDataPtr, stdBufLen, stdBufNew, stdBufSlice, stdBufStr } from "../../std/text/buf";
-import { queryLoadSnapshot, querySaveSnapshot } from "../../std/incremental/query";
+import { StdBuf, stdBufByte, stdBufDataPtr, stdBufLen, stdBufNew, stdBufSlice, stdBufStr } from "../../std/text/buf";
+import { queryLoadSnapshot, querySaveSnapshot } from "../../std/query/query";
 
 let gSysmlReadBuf: usize = 0;
 let gSysmlReadCap: i32 = 0;
@@ -30,7 +30,7 @@ export function sysmlReadFileAlloc(pathPtr: usize, pathLen: i32, outLenBox: ptr<
   }
   let dst: usize = alloc(n + 1);
   memory.copy(dst, gSysmlReadBuf, n);
-  store<u8>(dst + (n as usize), 0 as u8);
+  store<u8>(dst + (n as usize), 0u8);
   outLenBox[0] = n;
   return dst;
 }
@@ -87,7 +87,7 @@ export function sysmlAppendDirRecursive(dstBuf: usize, dirPtr: usize, dirLen: i3
     let eLen: i32 = eEnd - i;
     if (eLen > 1) {
       let lastCh: i32 = load<u8>(listBuf + ((eEnd - 1) as usize)) as i32;
-      let fpB: usize = stdBufNew(dirLen + eLen + 4);
+      let fpB: StdBuf = stdBufNew(dirLen + eLen + 4);
       stdBufSlice(fpB, dirPtr, dirLen);
       stdBufByte(fpB, 47);
       if (lastCh == 47) {
@@ -117,12 +117,12 @@ export function sysmlLoadStdlibSource(stdlibDirPtr: usize, stdlibDirLen: i32): u
 
   let out: usize = stdBufNew(65536);
   if (stdlibDirPtr != 0 && stdlibDirLen > 0) {
-    let kPath: usize = stdBufNew(stdlibDirLen + 16);
+    let kPath: StdBuf = stdBufNew(stdlibDirLen + 16);
     stdBufSlice(kPath, stdlibDirPtr, stdlibDirLen);
     stdBufStr(kPath, "/KerML.sysml" as ptr<u8>);
     sysmlAppendFile(out, stdBufDataPtr(kPath), stdBufLen(kPath));
 
-    let sPath: usize = stdBufNew(stdlibDirLen + 16);
+    let sPath: StdBuf = stdBufNew(stdlibDirLen + 16);
     stdBufSlice(sPath, stdlibDirPtr, stdlibDirLen);
     stdBufStr(sPath, "/SysML.sysml" as ptr<u8>);
     sysmlAppendFile(out, stdBufDataPtr(sPath), stdBufLen(sPath));

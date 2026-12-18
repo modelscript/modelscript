@@ -35,7 +35,7 @@ export struct RemoteStore {
 
 export function sparqlStore(urlPtr: usize, urlLen: i32): usize {
   let sp: usize = stdAlloc(sizeof(RemoteStore));
-  let s: RemoteStore = changetype<RemoteStore>(sp);
+  let s: RemoteStore = (sp as RemoteStore);
   s.kind = STORE_SPARQL;
   s.endpointPtr = urlPtr;
   s.endpointLen = urlLen;
@@ -44,7 +44,7 @@ export function sparqlStore(urlPtr: usize, urlLen: i32): usize {
 
 export function sqlStore(dsnPtr: usize, dsnLen: i32): usize {
   let sp: usize = stdAlloc(sizeof(RemoteStore));
-  let s: RemoteStore = changetype<RemoteStore>(sp);
+  let s: RemoteStore = (sp as RemoteStore);
   s.kind = STORE_SQL;
   s.endpointPtr = dsnPtr;
   s.endpointLen = dsnLen;
@@ -53,22 +53,22 @@ export function sqlStore(dsnPtr: usize, dsnLen: i32): usize {
 
 export function localGraphStore(): usize {
   let sp: usize = stdAlloc(sizeof(RemoteStore));
-  changetype<RemoteStore>(sp).kind = STORE_LOCAL;
+  (sp as RemoteStore).kind = STORE_LOCAL;
   return sp;
 }
 
 export function storeGraph(sp: usize, namePtr: usize, nameLen: i32): usize {
   if (sp == 0) return 0;
-  let s: RemoteStore = changetype<RemoteStore>(sp);
+  let s: RemoteStore = (sp as RemoteStore);
   let cur: usize = s.graphsHead;
   while (cur != 0) {
-    let slot: NamedGraphSlot = changetype<NamedGraphSlot>(cur);
+    let slot: NamedGraphSlot = (cur as NamedGraphSlot);
     if (sliceEq(slot.namePtr, slot.nameLen, namePtr, nameLen)) return slot.graphPtr;
     cur = slot.next;
   }
   let gp: usize = qgraphNew(64, 128);
   let np: usize = stdAlloc(sizeof(NamedGraphSlot));
-  let ns: NamedGraphSlot = changetype<NamedGraphSlot>(np);
+  let ns: NamedGraphSlot = (np as NamedGraphSlot);
   ns.namePtr = namePtr;
   ns.nameLen = nameLen;
   ns.graphPtr = gp;
@@ -120,7 +120,7 @@ export function storePushdownSelect(
   limitVal: i32,
   outBuf: ptr<u8>
 ): i32 {
-  let s: RemoteStore = changetype<RemoteStore>(sp);
+  let s: RemoteStore = (sp as RemoteStore);
   let pos: i32 = 0;
   pos = appendBufStr(outBuf, pos, "SELECT " as usize, 7);
   pos = appendBufStr(outBuf, pos, projPtr, projLen);
@@ -166,7 +166,7 @@ export function storePushdownValues(
 
 export function storeExecHttp(sp: usize, outBuf: ptr<u8>, maxLen: i32): i32 {
   if (sp == 0) return -1;
-  let s: RemoteStore = changetype<RemoteStore>(sp);
+  let s: RemoteStore = (sp as RemoteStore);
   if (s.endpointLen <= 0 || s.lastQueryLen <= 0) return -1;
   return host_http_post(s.endpointPtr, s.endpointLen, s.lastQueryPtr, s.lastQueryLen, outBuf as usize, maxLen);
 }

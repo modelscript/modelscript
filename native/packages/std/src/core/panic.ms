@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Unrecoverable failure: prints `panic: <message>` to stderr and exits with status 101.
+import { exitProcess, writeStderr } from "@modelscript/std/sys/pal";
+import { cStringLength } from "@modelscript/std/mem/bytes";
+
+export function panic(message: u8*): void {
+  writeStderr("panic: " as usize, 7);
+  writeStderr(message as usize, cStringLength(message as usize));
+  writeStderr("\n" as usize, 1);
+  exitProcess(101);
+}
+
+export function panicIf(condition: bool, message: u8*): void {
+  if (condition) panic(message);
+}

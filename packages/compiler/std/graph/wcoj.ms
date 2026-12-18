@@ -3,58 +3,49 @@
 import { stdAlloc } from "../alloc/arena";
 
 export struct WcojRel {
-  aPtr: usize;
-  bPtr: usize;
+  aPtr: ptr<i32>;
+  bPtr: ptr<i32>;
   count: i32;
   cap: i32;
 }
 
-export function wcojNewRel(cap: i32): usize {
-  let c: i32 = cap > 0 ? cap : 128;
-  let rp: usize = stdAlloc(sizeof(WcojRel));
-  let r: WcojRel = changetype<WcojRel>(rp);
+export function wcojNewRel(cap: i32): WcojRel {
+  let c: i32 = cap if cap > 0 else 128;
+  let r: WcojRel = stdAlloc(sizeof(WcojRel)) as WcojRel;
   r.cap = c;
   r.count = 0;
-  r.aPtr = stdAlloc(c * 4);
-  r.bPtr = stdAlloc(c * 4);
-  return rp;
+  r.aPtr = stdAlloc(c * 4) as ptr<i32>;
+  r.bPtr = stdAlloc(c * 4) as ptr<i32>;
+  return r;
 }
 
-export function wcojAddTuple(relPtr: usize, a: i32, b: i32): bool {
-  if (relPtr == 0) return false;
-  let r: WcojRel = changetype<WcojRel>(relPtr);
+export function wcojAddTuple(r: WcojRel, a: i32, b: i32): bool {
+  if ((r as usize) == 0) return false;
   if (r.count >= r.cap) {
     let newCap: i32 = r.cap * 2;
-    let na: usize = stdAlloc(newCap * 4);
-    let nb: usize = stdAlloc(newCap * 4);
-    let oa: ptr<i32> = r.aPtr as ptr<i32>;
-    let ob: ptr<i32> = r.bPtr as ptr<i32>;
-    let pa: ptr<i32> = na as ptr<i32>;
-    let pb: ptr<i32> = nb as ptr<i32>;
-    for (let i: i32 = 0; i < r.count; i++) {
-      pa[i] = oa[i];
-      pb[i] = ob[i];
+    let pa: ptr<i32> = stdAlloc(newCap * 4) as ptr<i32>;
+    let pb: ptr<i32> = stdAlloc(newCap * 4) as ptr<i32>;
+    for (i in 0..r.count) {
+      pa[i] = r.aPtr[i];
+      pb[i] = r.bPtr[i];
     }
-    r.aPtr = na;
-    r.bPtr = nb;
+    r.aPtr = pa;
+    r.bPtr = pb;
     r.cap = newCap;
   }
-  let pa: ptr<i32> = r.aPtr as ptr<i32>;
-  let pb: ptr<i32> = r.bPtr as ptr<i32>;
-  pa[r.count] = a;
-  pb[r.count] = b;
+  r.aPtr[r.count] = a;
+  r.bPtr[r.count] = b;
   r.count += 1;
   return true;
 }
 
 // Sort tuples lexicographically by (a, b) and deduplicate identical pairs.
-export function wcojSort(relPtr: usize): void {
-  if (relPtr == 0) return;
-  let r: WcojRel = changetype<WcojRel>(relPtr);
+export function wcojSort(r: WcojRel): void {
+  if ((r as usize) == 0) return;
   let n: i32 = r.count;
   if (n <= 1) return;
-  let pa: ptr<i32> = r.aPtr as ptr<i32>;
-  let pb: ptr<i32> = r.bPtr as ptr<i32>;
+  let pa: ptr<i32> = r.aPtr;
+  let pb: ptr<i32> = r.bPtr;
 
   for (let i: i32 = 1; i < n; i++) {
     let ka: i32 = pa[i];
@@ -94,28 +85,25 @@ function lbIdx(arr: ptr<i32>, lo: i32, hi: i32, target: i32): i32 {
 // Leapfrog Triejoin over triangle query R1(a, b) /\ R2(b, c) /\ R3(a, c).
 // Writes matching (a, b, c) triples into outA/outB/outC and returns match count.
 export function wcojJoinTriangles(
-  r1Ptr: usize,
-  r2Ptr: usize,
-  r3Ptr: usize,
+  r1: WcojRel,
+  r2: WcojRel,
+  r3: WcojRel,
   outA: ptr<i32>,
   outB: ptr<i32>,
   outC: ptr<i32>,
   maxOut: i32
 ): i32 {
-  if (r1Ptr == 0 || r2Ptr == 0 || r3Ptr == 0 || maxOut <= 0) return 0;
-  wcojSort(r1Ptr);
-  wcojSort(r2Ptr);
-  wcojSort(r3Ptr);
+  if ((r1 as usize) == 0 || (r2 as usize) == 0 || (r3 as usize) == 0 || maxOut <= 0) return 0;
+  wcojSort(r1);
+  wcojSort(r2);
+  wcojSort(r3);
 
-  let r1: WcojRel = changetype<WcojRel>(r1Ptr);
-  let r2: WcojRel = changetype<WcojRel>(r2Ptr);
-  let r3: WcojRel = changetype<WcojRel>(r3Ptr);
-  let a1p: ptr<i32> = r1.aPtr as ptr<i32>;
-  let b1p: ptr<i32> = r1.bPtr as ptr<i32>;
-  let a2p: ptr<i32> = r2.aPtr as ptr<i32>;
-  let b2p: ptr<i32> = r2.bPtr as ptr<i32>;
-  let a3p: ptr<i32> = r3.aPtr as ptr<i32>;
-  let b3p: ptr<i32> = r3.bPtr as ptr<i32>;
+  let a1p: ptr<i32> = r1.aPtr;
+  let b1p: ptr<i32> = r1.bPtr;
+  let a2p: ptr<i32> = r2.aPtr;
+  let b2p: ptr<i32> = r2.bPtr;
+  let a3p: ptr<i32> = r3.aPtr;
+  let b3p: ptr<i32> = r3.bPtr;
 
   let matches: i32 = 0;
   let i1: i32 = 0;

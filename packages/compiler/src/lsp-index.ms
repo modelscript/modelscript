@@ -82,22 +82,22 @@ export function lspPersistBytes(srcPtr: usize, len: i32): usize {
 
 export function lspIndexNew(symCap: i32, localCap: i32): usize {
   let idxPtr: usize = alloc(sizeof(LspFileIndex));
-  let idx: LspFileIndex = changetype<LspFileIndex>(idxPtr);
-  idx.symCap = symCap > 0 ? symCap : 32;
+  let idx: LspFileIndex = idxPtr as LspFileIndex;
+  idx.symCap = symCap if symCap > 0 else 32;
   idx.symCount = 0;
   idx.symsPtr = alloc(idx.symCap * sizeof(LspSym));
-  idx.localCap = localCap > 0 ? localCap : 64;
+  idx.localCap = localCap if localCap > 0 else 64;
   idx.localCount = 0;
   idx.localsPtr = alloc(idx.localCap * sizeof(LspLocal));
   return idxPtr;
 }
 
 export function lspIndexSymAt(idxPtr: usize, i: i32): LspSym {
-  let idx: LspFileIndex = changetype<LspFileIndex>(idxPtr);
-  return changetype<LspSym>(idx.symsPtr + ((i * sizeof(LspSym)) as usize));
+  let idx: LspFileIndex = idxPtr as LspFileIndex;
+  return (idx.symsPtr + ((i * sizeof(LspSym)) as usize)) as LspSym;
 }
 
 export function lspIndexLocalAt(idxPtr: usize, i: i32): LspLocal {
-  let idx: LspFileIndex = changetype<LspFileIndex>(idxPtr);
-  return changetype<LspLocal>(idx.localsPtr + ((i * sizeof(LspLocal)) as usize));
+  let idx: LspFileIndex = idxPtr as LspFileIndex;
+  return (idx.localsPtr + ((i * sizeof(LspLocal)) as usize)) as LspLocal;
 }

@@ -25,8 +25,8 @@ function ensureGrammarCap(g: Grammar, needed: i32): void {
 // Returns count of rules composed.
 export function grammarCompose(baseGramPtr: usize, extGramPtr: usize, mode: i32): i32 {
   if (baseGramPtr == 0 || extGramPtr == 0) return 0;
-  let baseG: Grammar = changetype<Grammar>(baseGramPtr);
-  let extG: Grammar = changetype<Grammar>(extGramPtr);
+  let baseG: Grammar = baseGramPtr as Grammar;
+  let extG: Grammar = extGramPtr as Grammar;
   ensureGrammarCap(baseG, extG.ruleCap);
 
   let baseRules: ptr<usize> = baseG.rulesPtr as ptr<usize>;
@@ -54,7 +54,7 @@ export function grammarCompose(baseGramPtr: usize, extGramPtr: usize, mode: i32)
 // Extend a single rule ID in `gramPtr` with an alternative branch using rAlt.
 export function grammarExtendAlt(gramPtr: usize, ruleId: i32, altRulePtr: usize): bool {
   if (gramPtr == 0 || ruleId < 0 || altRulePtr == 0) return false;
-  let g: Grammar = changetype<Grammar>(gramPtr);
+  let g: Grammar = gramPtr as Grammar;
   ensureGrammarCap(g, ruleId + 1);
   let rPtr: ptr<usize> = g.rulesPtr as ptr<usize>;
   let cur: usize = rPtr[ruleId];

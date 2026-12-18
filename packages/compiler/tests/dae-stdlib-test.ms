@@ -34,7 +34,7 @@ import { daePrintFlatMo } from "../std/dae/dae-printer";
 import { daeEmitFmuXml } from "../std/dae/fmu";
 import { testFinish, testNew, testRun } from "../std/test/assert";
 
-export fn test_units(): i32 {
+export function test_units(): i32 {
   let uDegC: usize = unitLookup("degC" as usize, 4);
   let uK: usize = unitLookup("K" as usize, 1);
   let uBar: usize = unitLookup("bar" as usize, 3);
@@ -49,7 +49,7 @@ export fn test_units(): i32 {
   return 0;
 }
 
-export fn test_shape(): i32 {
+export function test_shape(): i32 {
   let s: usize = shapeNew2(3, 4);
   if (shapeNumel(s) != 12) return 1;
   if (shapeFlatIndex(s, 1, 2, 0) != 6) return 2;
@@ -58,7 +58,7 @@ export fn test_shape(): i32 {
   return 0;
 }
 
-export fn test_dae_pipeline(): i32 {
+export function test_dae_pipeline(): i32 {
   let bp: usize = daeBuilderNew("RCCircuit" as usize, 9);
   let vSrc: i32 = dbAddVar(bp, "V_s" as usize, 3, DAE_TYPE_REAL, DAE_VAR_PARAM, DAE_CAUS_LOCAL, DAE_VFLAG_NONE, 5.0);
   let rVal: i32 = dbAddVar(bp, "R" as usize, 1, DAE_TYPE_REAL, DAE_VAR_PARAM, DAE_CAUS_LOCAL, DAE_VFLAG_NONE, 1000.0);
@@ -120,7 +120,7 @@ export fn test_dae_pipeline(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let t: usize = testNew("dae-stdlib" as usize, 10);
   testRun(t, test_units(), "units" as usize, 5);
   testRun(t, test_shape(), "shape" as usize, 5);

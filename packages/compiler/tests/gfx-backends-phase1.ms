@@ -2,7 +2,7 @@
 // Track D Phase 1 test: software backend viewport + pick ID + GFX1+TEX1+SHD1 export.
 
 import { stdArenaInit } from "../std/alloc/arena";
-import { mat4Identity, packRgba8Bytes } from "../std/gfx/math";
+import { mat4Identity, packRgba8Bytes } from "../std/platform/gfx/math";
 import {
   GFX_BACKEND_SOFT,
   GFX_BLEND_NONE,
@@ -31,14 +31,14 @@ import {
   gfxCreateTexture,
   gfxTextureDataPtr,
   gfxWriteVertex,
-} from "../std/gfx/rhi";
-import { gfxSoftReadPickId, gfxSoftSubmit } from "../std/gfx/backend_soft";
-import { gfxVulkanWriteCmdBuf } from "../std/gfx/backend_vulkan";
+} from "../std/platform/gfx/rhi";
+import { gfxSoftReadPickId, gfxSoftSubmit } from "../std/platform/gfx/backend_soft";
+import { gfxVulkanWriteCmdBuf } from "../std/platform/gfx/backend_vulkan";
 
-fn writeFullscreenQuad(vPtr: usize, r: f32, g: f32, b: f32): void {
-  let z: f32 = 0.0 as f32;
-  let o: f32 = 1.0 as f32;
-  let n: f32 = -1.0 as f32;
+function writeFullscreenQuad(vPtr: usize, r: f32, g: f32, b: f32): void {
+  let z: f32 = 0.0f32;
+  let o: f32 = 1.0f32;
+  let n: f32 = -1.0f32;
   // Triangle 1
   gfxWriteVertex(vPtr, 0, n, n, z, z, z, z, r, g, b, o, z, o);
   gfxWriteVertex(vPtr, 1, o, n, z, z, z, z, r, g, b, o, o, o);
@@ -49,7 +49,7 @@ fn writeFullscreenQuad(vPtr: usize, r: f32, g: f32, b: f32): void {
   gfxWriteVertex(vPtr, 5, n, o, z, z, z, z, r, g, b, o, z, z);
 }
 
-export fn runBackendsPhase1Test(): i32 {
+export function runBackendsPhase1Test(): i32 {
   stdArenaInit(128);
 
   let dev: usize = gfxCreateDevice(GFX_BACKEND_SOFT, 128, 128);
@@ -64,10 +64,10 @@ export fn runBackendsPhase1Test(): i32 {
   let vPtr: usize = gfxBufferDataPtr(dev, vbuf);
 
   // Pick ID = 0x123456 -> R=0x56 (86), G=0x34 (52), B=0x12 (18)
-  let inv255: f32 = (1.0 as f32) / (255.0 as f32);
-  let pr: f32 = (86.0 as f32) * inv255;
-  let pg: f32 = (52.0 as f32) * inv255;
-  let pb: f32 = (18.0 as f32) * inv255;
+  let inv255: f32 = (1.0f32) / (255.0f32);
+  let pr: f32 = (86.0f32) * inv255;
+  let pg: f32 = (52.0f32) * inv255;
+  let pb: f32 = (18.0f32) * inv255;
   writeFullscreenQuad(vPtr, pr, pg, pb);
 
   let tex: i32 = gfxCreateTexture(dev, 2, 2, GFX_FMT_RGBA8);
@@ -87,7 +87,7 @@ export fn runBackendsPhase1Test(): i32 {
 
   // Pass 1: viewport sub-rect [64, 32, 48, 48]
   let enc: usize = gfxCreateEncoder(32);
-  gfxCmdBeginPass(enc, 0, 1.0 as f32, 0);
+  gfxCmdBeginPass(enc, 0, 1.0f32, 0);
   gfxCmdSetPipeline(enc, pipe);
   gfxCmdSetShader(enc, shId);
   gfxCmdSetTextureSlot(enc, GFX_TEX_SLOT_ALBEDO, tex);
@@ -124,7 +124,7 @@ export fn runBackendsPhase1Test(): i32 {
 
   // Pass 2: GFX_CMD_BEGIN_PASS must reset viewport to [0, 0, 128, 128]
   let enc2: usize = gfxCreateEncoder(32);
-  gfxCmdBeginPass(enc2, 0, 1.0 as f32, 0);
+  gfxCmdBeginPass(enc2, 0, 1.0f32, 0);
   gfxCmdSetPipeline(enc2, pipe);
   gfxCmdSetTextureSlot(enc2, GFX_TEX_SLOT_ALBEDO, 0);
   gfxCmdSetVertexBuffer(enc2, vbuf, 0);

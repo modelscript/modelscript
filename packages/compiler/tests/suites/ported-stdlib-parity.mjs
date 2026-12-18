@@ -27,13 +27,13 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
       'import { ScratchPool, scratchPoolNew, scratchScope } from "../std/alloc/scratch-pool";',
       'import { Double64, ddAdd, ddMul, ddSqrt } from "../std/math/double64";',
       'import { Option, Result, optSome, optNone, resOk, resErr } from "../std/core/result";',
-      'import { SatSolver, SatResult, TriState } from "../std/formal/sat";',
-      'import { Octagon } from "../std/formal/octagon";',
+      'import { SatSolver, SatResult, TriState } from "../std/verify/sat";',
+      'import { Octagon } from "../std/verify/octagon";',
       'import { DaeBuilder, DaeCausality, DaeBinOp, DaeEqKind, VarId, ExprId, EqId } from "../std/dae/dae-builder";',
       'import { DAE_TYPE_REAL, DAE_VAR_CONTINUOUS, daeSolve } from "../std/dae/dae-model";',
       "",
       "@no_gc",
-      "fn scratchHotCheck(pool: ptr<ScratchPool>): bool {",
+      "function scratchHotCheck(pool: ptr<ScratchPool>): bool {",
       "  let m0: usize = stdArenaMark();",
       "  for (let i: i32 = 0; i < 16; i += 1) {",
       "    with (scratchScope(pool)) {",
@@ -44,7 +44,7 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
       "  return stdArenaMark() == m0 && pool.used() == 0;",
       "}",
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(64);",
       "  let pool: ptr<ScratchPool> = scratchPoolNew(4096);",
       "  if (!scratchHotCheck(pool)) return 1;",
@@ -69,14 +69,14 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
       "  sat.addClause(c2, 2);",
       "  let sr: SatResult = sat.solve();",
       "  let okSat: bool = false;",
-      "  match (sr) {",
+      "  switch (sr) {",
       "    Sat => { okSat = true; },",
       "    _ => { okSat = false; }",
       "  }",
       "  if (!okSat) return 4;",
       "  let tv: TriState = sat.value(2);",
       "  let tvOk: bool = false;",
-      "  match (tv) {",
+      "  switch (tv) {",
       "    True => { tvOk = true; },",
       "    _ => { tvOk = false; }",
       "  }",
@@ -108,12 +108,12 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
     console.log("241. Testing std/solve/ (outward Interval, ProofCertificate, & unified solveDispatch)...");
     compileAndRun("s241", [
       'import { stdArenaInit, stdArenaMark } from "../std/alloc/arena";',
-      'import { Interval } from "../std/solve/interval";',
+      'import { Interval } from "../std/math/interval";',
       'import { ProofCertificate, RigorLevel, CertStatus } from "../std/solve/cert";',
       'import { SolveRequest, SolveOutcome, SolveReturnCode, solveDispatch } from "../std/solve/dispatch";',
       "",
       "@no_gc",
-      "fn ivCheckZeroAlloc(): bool {",
+      "function ivCheckZeroAlloc(): bool {",
       "  let m0: usize = stdArenaMark();",
       "  let acc: Interval = Interval.fromPoint(1.0);",
       "  for (let i: i32 = 0; i < 16; i += 1) {",
@@ -123,7 +123,7 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
       "  return stdArenaMark() == m0 && acc.isFinite() && acc.lo > 1.0 && acc.hi > acc.lo;",
       "}",
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(64);",
       "  if (!ivCheckZeroAlloc()) return 1;",
       "  let iv: Interval = Interval.fromBounds(-1.0, 2.0).sqr();",
@@ -154,7 +154,7 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
       'import { AdTape, HessianColoring } from "../std/math/sparse-hessian";',
       'import { SarifReporter, CtrfReporter, DiagSeverity, TestOutcome } from "../std/data/reporters";',
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(128);",
       "  let mA: ptr<SbgMdi> = SbgMdi.from1D(1, 1, 10);",
       "  let sA: ptr<SbgSet> = SbgSet.fromMdi(mA);",
@@ -213,14 +213,14 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
     console.log("243. Testing formal-ai-chc (LraSimplex, Rational, DPLL(T), AI domains, CHC/Spacer/PDR, & Reachability)...");
     compileAndRun("s243", [
       'import { stdArenaInit } from "../std/alloc/arena";',
-      'import { Interval } from "../std/solve/interval";',
-      'import { Rational, LraSimplex, LraStatus, BoundKind, LraVarId, LraLitId } from "../std/formal/lra-simplex";',
-      'import { DpllTSolver, DpllTStatus, RelOp, TheoryVarId, SmtLitId } from "../std/formal/dpll-t";',
-      'import { AiVarId, CongruenceVal, KnownBitsVal, ReducedProductState } from "../std/formal/ai-domains";',
-      'import { ChcSystem, SpacerSolver, ChcVerdict, PdrEngine, PredId, StateId, LinearAtom } from "../std/formal/chc-spacer";',
-      'import { StarSet, StlMonitor, StlCmp, StlResult, CegisLoop, CegisStatus, ScmGraph, ScmEqKind } from "../std/formal/reach-advanced";',
+      'import { Interval } from "../std/math/interval";',
+      'import { Rational, LraSimplex, LraStatus, BoundKind, LraVarId, LraLitId } from "../std/verify/lra-simplex";',
+      'import { DpllTSolver, DpllTStatus, RelOp, TheoryVarId, SmtLitId } from "../std/verify/dpll-t";',
+      'import { AiVarId, CongruenceVal, KnownBitsVal, ReducedProductState } from "../std/verify/ai-domains";',
+      'import { ChcSystem, SpacerSolver, ChcVerdict, PdrEngine, PredId, StateId, LinearAtom } from "../std/verify/chc-spacer";',
+      'import { StarSet, StlMonitor, StlCmp, StlResult, CegisLoop, CegisStatus, ScmGraph, ScmEqKind } from "../std/verify/reach-advanced";',
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(128);",
       "  let rHalf: Rational = Rational.makeI32(1, 2);",
       "  let rThird: Rational = Rational.makeI32(1, 3);",
@@ -299,13 +299,13 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
     compileAndRun("s244", [
       'import { stdArenaInit } from "../std/alloc/arena";',
       'import { stdBufNew, stdBufLen, StdBuf } from "../std/text/buf";',
-      'import { OntologyModel } from "../std/formal/ontology";',
-      'import { ShaclValidator, ShaclSeverity, ValidationReport, TermId } from "../std/formal/shacl";',
-      'import { DredEngine } from "../std/formal/dred";',
-      'import { BgpIndex, TriplePattern, BgpResult, bgpVar } from "../std/formal/sparql-bgp";',
-      'import { BisimulationChecker, BisimulationReport, PhysicalDomain, TradeStudy, ObjectiveSense, TradeStudyResult } from "../std/formal/semantic-audit";',
+      'import { OntologyModel } from "../std/knowledge/ontology";',
+      'import { ShaclValidator, ShaclSeverity, ValidationReport, TermId } from "../std/knowledge/shacl";',
+      'import { DredEngine } from "../std/verify/dred";',
+      'import { BgpIndex, TriplePattern, BgpResult, bgpVar } from "../std/knowledge/sparql-bgp";',
+      'import { BisimulationChecker, BisimulationReport, PhysicalDomain, TradeStudy, ObjectiveSense, TradeStudyResult } from "../std/verify/audit/semantic-audit";',
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(128);",
       "  let sv: ptr<ShaclValidator> = ShaclValidator.create(0 as ptr<OntologyModel>);",
       '  let cMotor: TermId = sv.intern("Motor" as usize, 5);',
@@ -364,13 +364,13 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
     compileAndRun("s245", [
       'import { stdArenaInit } from "../std/alloc/arena";',
       'import { ScratchPool, scratchPoolNew } from "../std/alloc/scratch-pool";',
-      'import { Tsit5Workspace, StepStatus } from "../std/sci/integrators";',
+      'import { Tsit5Workspace, StepStatus } from "../std/numeric/ode/integrators";',
       'import { BoxQpSolver } from "../std/control/advanced";',
-      'import { OptimRng } from "../std/sci/global-optim";',
-      'import { PceModel, PceBasis, normalCdfF64 } from "../std/sci/uq-twin";',
-      'import { tet4ConstitutiveMatrix, CsrMat } from "../std/sci/fem-cfd";',
+      'import { OptimRng } from "../std/numeric/global-optim";',
+      'import { PceModel, PceBasis, normalCdfF64 } from "../std/domain/twin/uq-twin";',
+      'import { tet4ConstitutiveMatrix, CsrMat } from "../std/numeric/fem-cfd";',
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(128);",
       "  let pool: ptr<ScratchPool> = scratchPoolNew(65536);",
       "",
@@ -436,7 +436,7 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
       'import { UnparserSession, DocSessionId, SessionState, UnparsePosition } from "../dsl/unparser-session";',
       'import { TypeSysSchema, TypeId, TypeKind, TypeCtorTag, TransformMixin, TransformMixinKind, TransformOpKind, IntervalPair } from "../dsl/typesys-mixins";',
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(128);",
       "  let i18n: ptr<I18nExtractor> = I18nExtractor.create(8);",
       '  let eid: I18nEntryId = i18n.addEntry("hello" as usize, 5, "ui" as usize, 2, "a.ms" as usize, 4, 10, false);',
@@ -476,13 +476,13 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
     console.log("247. Testing formal-provers-synth (NLSAT/Craig, GR(1)/fUML/RTC, Barriers/Flowpipe, & AI Heap/Interproc)...");
     compileAndRun("s247", [
       'import { stdArenaInit } from "../std/alloc/arena";',
-      'import { RelOp } from "../std/formal/dpll-t";',
-      'import { UnivariatePoly, isolateRealRoots, MultiPoly, NlsatSolver, NlsatStatus, NlsatVarId, NlsatConstraintId } from "../std/formal/nlsat-provers";',
-      'import { Gr1GameSpec, Gr1Synthesizer, Gr1SynthesisResult, Gr1StateId, Gr1GoalId } from "../std/formal/gr1-synth";',
-      'import { certifyPsdInterval, FactorGraph, FactorVarId } from "../std/formal/barriers-flowpipe";',
-      'import { SymbolicHeap, ShapeVarId, FieldId, checkDerefSafety, DerefSafetyResult, FIELD_NEXT } from "../std/formal/ai-heap-interproc";',
+      'import { RelOp } from "../std/verify/dpll-t";',
+      'import { UnivariatePoly, isolateRealRoots, MultiPoly, NlsatSolver, NlsatStatus, NlsatVarId, NlsatConstraintId } from "../std/verify/nlsat-provers";',
+      'import { Gr1GameSpec, Gr1Synthesizer, Gr1SynthesisResult, Gr1StateId, Gr1GoalId } from "../std/verify/gr1-synth";',
+      'import { certifyPsdInterval, FactorGraph, FactorVarId } from "../std/verify/barriers-flowpipe";',
+      'import { SymbolicHeap, ShapeVarId, FieldId, checkDerefSafety, DerefSafetyResult, FIELD_NEXT } from "../std/verify/ai-heap-interproc";',
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(128);",
       "  // x^2 - 4 = 0 => roots -2, +2",
       "  let coeffs: ptr<f64> = [-4.0, 0.0, 1.0] as ptr<f64>;",
@@ -533,10 +533,10 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
       'import { DaeBuilder, DaeCausality, VarId, ExprId } from "../std/dae/dae-builder";',
       'import { DAE_TYPE_REAL, DAE_VAR_CONTINUOUS } from "../std/dae/dae-model";',
       'import { BvpFacet, BvpMethod, evalDaeExpr } from "../std/dae/facets";',
-      'import { relaxSigmoid, EventRelaxer, FusedAdKernel } from "../std/math/ad-advanced";',
+      'import { relaxSigmoid, EventRelaxer, FusedAdKernel } from "../std/math/ad/advanced";',
       'import { PolyglotGraph, TggPatternEngine, HtmlReporter } from "../std/interop/digital-thread";',
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(128);",
       "  let pool: ptr<ScratchPool> = scratchPoolNew(16384);",
       '  let db: ptr<DaeBuilder> = DaeBuilder.create("Bvp" as usize, 3);',
@@ -566,7 +566,7 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
       "  return 0;",
       "}",
     ]);
-    console.log("   OK: std/dae/facets, std/math/ad-advanced, & std/interop/digital-thread verified");
+    console.log("   OK: std/dae/facets, std/math/ad/advanced, & std/interop/digital-thread verified");
   }
 
   if (shouldRun(249)) {
@@ -575,10 +575,10 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
       'import { stdArenaInit, stdAlloc } from "../std/alloc/arena";',
       'import { ScratchPool, scratchPoolNew } from "../std/alloc/scratch-pool";',
       'import { stdBufNew, stdBufDataPtr, stdBufLen, StdBuf } from "../std/text/buf";',
-      'import { OntologyModel } from "../std/formal/ontology";',
-      'import { BfoCategory, bfoIsSubCategory, bfoAreDisjointCategories, BfoVocabulary, SwrlIntEngine, SwrlIntBuiltIn, swrlIntEvalBuiltInOp, PolicyStore, PolicyRole, PolicyEffect, sha256Compute, WarmStartSnapshot } from "../std/formal/ontology-ext";',
+      'import { OntologyModel } from "../std/knowledge/ontology";',
+      'import { BfoCategory, bfoIsSubCategory, bfoAreDisjointCategories, BfoVocabulary, SwrlIntEngine, SwrlIntBuiltIn, swrlIntEvalBuiltInOp, PolicyStore, PolicyRole, PolicyEffect, sha256Compute, WarmStartSnapshot } from "../std/knowledge/ontology-ext";',
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(128);",
       "  let pool: ptr<ScratchPool> = scratchPoolNew(4096);",
       "  if (!bfoIsSubCategory(BfoCategory.MaterialEntity, BfoCategory.IndependentContinuant)) return 1;",
@@ -608,7 +608,7 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
       "  return 0;",
       "}",
     ]);
-    console.log("   OK: std/formal/ontology-ext verified");
+    console.log("   OK: std/knowledge/ontology-ext verified");
   }
 
   if (shouldRun(250)) {
@@ -616,11 +616,11 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
     compileAndRun("s250", [
       'import { stdArenaInit } from "../std/alloc/arena";',
       'import { ScratchPool, scratchPoolNew } from "../std/alloc/scratch-pool";',
-      'import { CpSatSolver, CpStatus, VarId, StnSolver } from "../std/sci/discrete-solvers";',
-      'import { OnnxGraph, OnnxOpKind, ExplicitMpcTable } from "../std/sci/surrogates-cal";',
-      'import { Tet4Mesher, TetMeshSoA, MeshQualityAnalyzer, MeshQualityMetrics } from "../std/sci/meshing-fea-cfd";',
+      'import { CpSatSolver, CpStatus, VarId, StnSolver } from "../std/numeric/ode/discrete-solvers";',
+      'import { OnnxGraph, OnnxOpKind, ExplicitMpcTable } from "../std/numeric/surrogates-cal";',
+      'import { Tet4Mesher, TetMeshSoA, MeshQualityAnalyzer, MeshQualityMetrics } from "../std/numeric/meshing-fea-cfd";',
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(128);",
       "  let pool: ptr<ScratchPool> = scratchPoolNew(65536);",
       "",
@@ -673,10 +673,10 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
     compileAndRun("s251", [
       'import { stdArenaInit } from "../std/alloc/arena";',
       'import { ScratchPool, scratchPoolNew } from "../std/alloc/scratch-pool";',
-      'import { PowerFlowSolver, PowerFlowResult, BusId, BranchId, BusType, ieee1584ArcFlash, ArcFlashResult, ElectrodeConfig } from "../std/sci/power-systems";',
-      'import { EmFdTdSolver, CableAmpacitySolver, CableAmpacityResult, ConductorMaterial, InsulationMaterial } from "../std/sci/fluids-biochem-em";',
+      'import { PowerFlowSolver, PowerFlowResult, BusId, BranchId, BusType, ieee1584ArcFlash, ArcFlashResult, ElectrodeConfig } from "../std/domain/power/power-systems";',
+      'import { EmFdTdSolver, CableAmpacitySolver, CableAmpacityResult, ConductorMaterial, InsulationMaterial } from "../std/domain/fluids/fluids-biochem-em";',
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(128);",
       "  let pool: ptr<ScratchPool> = scratchPoolNew(65536);",
       "",
@@ -709,13 +709,13 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
     compileAndRun("s252", [
       'import { stdArenaInit } from "../std/alloc/arena";',
       'import { Vec, Span, vecCreate } from "../std/collections/containers";',
-      'import { TypeReasoner } from "../std/formal/reasoner";',
-      'import { Zonotope } from "../std/formal/zonotope";',
-      'import { Interval as Hc4Interval, Hc4Status } from "../std/formal/hc4";',
-      'import { StlSignal, StlSign } from "../std/formal/stl";',
-      'import { DatalogEngine, DatalogStatus } from "../std/formal/datalog";',
+      'import { TypeReasoner } from "../std/knowledge/reasoner";',
+      'import { Zonotope } from "../std/verify/zonotope";',
+      'import { Interval as Hc4Interval, Hc4Status } from "../std/verify/hc4";',
+      'import { StlSignal, StlSign } from "../std/verify/stl";',
+      'import { DatalogEngine, DatalogStatus } from "../std/verify/datalog";',
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(128);",
       "  let v: ptr<Vec<i32>> = vecCreate<i32>(4);",
       "  v.push(10);",
@@ -768,7 +768,7 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
     const ctrfPath = path.join(pkgDir, "dist", "tmp_parity_s253.ctrf");
     const htmlPath = path.join(pkgDir, "dist", "tmp_parity_s253.html");
     try {
-      fs.writeFileSync(srcPath, "export fn main(): i32 { return 0; }\n");
+      fs.writeFileSync(srcPath, "export function main(): i32 { return 0; }\n");
       run("node", [
         runWasm,
         "dist/msx.wasm",
@@ -794,7 +794,7 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
   }
 
   if (shouldRun(254)) {
-    console.log("254. Testing domains/dae-sim-advanced.ms & std/formal/verify-pipeline.ms...");
+    console.log("254. Testing domains/dae-sim-advanced.ms & std/verify/verify-pipeline.ms...");
     compileAndRun("s254", [
       'import { stdArenaInit } from "../std/alloc/arena";',
       'import { ScratchPool, scratchPoolNew } from "../std/alloc/scratch-pool";',
@@ -802,10 +802,10 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
       'import { DaeBuilder, DaeCausality, VarId, ExprId } from "../std/dae/dae-builder";',
       'import { DAE_TYPE_REAL, DAE_VAR_CONTINUOUS } from "../std/dae/dae-model";',
       'import { AdvancedDaeConfig, AdvancedDaeResult, AdvancedDaeSimulator, DaeIntegratorKind, DaeSimStatus } from "../domains/dae-sim-advanced";',
-      'import { LraSimplex, BoundKind, LraVarId, LraLitId } from "../std/formal/lra-simplex";',
-      'import { FormalVerifyPipeline, VerifyLevel, VerifyReport } from "../std/formal/verify-pipeline";',
+      'import { LraSimplex, BoundKind, LraVarId, LraLitId } from "../std/verify/lra-simplex";',
+      'import { FormalVerifyPipeline, VerifyLevel, VerifyReport } from "../std/verify/verify-pipeline";',
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(128);",
       "  let pool: ptr<ScratchPool> = scratchPoolNew(65536);",
       '  let db: ptr<DaeBuilder> = DaeBuilder.create("Decay" as usize, 5);',
@@ -836,7 +836,7 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
       "  return 0;",
       "}",
     ]);
-    console.log("   OK: domains/dae-sim-advanced.ms & std/formal/verify-pipeline.ms verified");
+    console.log("   OK: domains/dae-sim-advanced.ms & std/verify/verify-pipeline.ms verified");
   }
 
   if (shouldRun(255)) {
@@ -844,10 +844,10 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
     compileAndRun("s255", [
       'import { stdArenaInit } from "../std/alloc/arena";',
       'import { stdBufLen } from "../std/text/buf";',
-      'import { OntologyModel } from "../std/formal/ontology";',
-      'import { TaxonomyIndex } from "../std/formal/taxonomy";',
-      'import { Interval as LegacyIv } from "../std/formal/interval";',
-      'import { ProofCert, CertStatus as LegacyCertStatus } from "../std/formal/cert";',
+      'import { OntologyModel } from "../std/knowledge/ontology";',
+      'import { TaxonomyIndex } from "../std/knowledge/taxonomy";',
+      'import { Interval as LegacyIv } from "../std/verify/interval";',
+      'import { ProofCert, CertStatus as LegacyCertStatus } from "../std/verify/cert";',
       'import { DaeBuilder, DaeCausality, DaeEqKind, VarId, ExprId } from "../std/dae/dae-builder";',
       'import { DAE_TYPE_REAL, DAE_VAR_CONTINUOUS } from "../std/dae/dae-model";',
       'import { ConnectGraph, PortId, SlotIdx } from "../std/dae/connect";',
@@ -857,7 +857,7 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
       'import { FmuEmitter, FmiKind } from "../std/dae/fmu";',
       'import { DaePrinter } from "../std/dae/dae-printer";',
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(128);",
       "  let onto: ptr<OntologyModel> = OntologyModel.create();",
       '  let cA: i32 = onto.intern("A" as usize, 1);',
@@ -912,16 +912,16 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
     console.log("256. Testing modernized std/sci/{ode,bdf,radau,optim,nlp,ocp,uq,sysid}...");
     compileAndRun("s256", [
       'import { stdArenaInit } from "../std/alloc/arena";',
-      'import { Rk4Stepper, OdeStatus } from "../std/sci/ode";',
-      'import { BdfStepper, BdfStatus } from "../std/sci/bdf";',
-      'import { Rodas4PSolver, RadauStatus } from "../std/sci/radau";',
-      'import { BfgsState, OptimStatus } from "../std/sci/optim";',
-      'import { BoxQpSolver as LegacyBoxQp, NlpStatus } from "../std/sci/nlp";',
-      'import { OptiProblem, OcpStatus } from "../std/sci/ocp";',
-      'import { UqAnalyzer, UqMethod } from "../std/sci/uq";',
-      'import { ArxEstimator, SysIdStatus } from "../std/sci/sysid";',
+      'import { Rk4Stepper, OdeStatus } from "../std/numeric/ode/ode";',
+      'import { BdfStepper, BdfStatus } from "../std/numeric/ode/bdf";',
+      'import { Rodas4PSolver, RadauStatus } from "../std/numeric/ode/radau";',
+      'import { BfgsState, OptimStatus } from "../std/numeric/optim";',
+      'import { BoxQpSolver as LegacyBoxQp, NlpStatus } from "../std/numeric/nlp";',
+      'import { OptiProblem, OcpStatus } from "../std/numeric/ocp";',
+      'import { UqAnalyzer, UqMethod } from "../std/domain/uq/uq";',
+      'import { ArxEstimator, SysIdStatus } from "../std/numeric/sysid";',
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(128);",
       "  let rk: ptr<Rk4Stepper> = Rk4Stepper.create(1);",
       "  let y: ptr<f64> = [1.0] as ptr<f64>;",
@@ -945,14 +945,14 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
   }
 
   if (shouldRun(257)) {
-    console.log("257. Testing std/sci/frac-ran-loaders.ms (Frac hydraulics, RAN coverage, Abaqus INP, & STEP tessellator)...");
+    console.log("257. Testing std/domain/fluids/frac-ran-loaders.ms (Frac hydraulics, RAN coverage, Abaqus INP, & STEP tessellator)...");
     compileAndRun("s257", [
       'import { stdArenaInit } from "../std/alloc/arena";',
       'import { ScratchPool, scratchPoolNew } from "../std/alloc/scratch-pool";',
       'import { stdBufNew, stdBufStr, stdBufByte, stdBufDataPtr, stdBufLen } from "../std/text/buf";',
-      'import { SlurryHydraulics, calculateSlurryDensity, AbaqusInpParser, InpParsedMesh, StepFaceTessellator } from "../std/sci/frac-ran-loaders";',
+      'import { SlurryHydraulics, calculateSlurryDensity, AbaqusInpParser, InpParsedMesh, StepFaceTessellator } from "../std/domain/fluids/frac-ran-loaders";',
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(128);",
       "  let pool: ptr<ScratchPool> = scratchPoolNew(65536);",
       "  let rho: f64 = calculateSlurryDensity(1000.0, 4.0, 2650.0);",
@@ -978,21 +978,21 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
       "  return 0;",
       "}",
     ]);
-    console.log("   OK: std/sci/frac-ran-loaders.ms verified");
+    console.log("   OK: std/domain/fluids/frac-ran-loaders.ms verified");
   }
 
   if (shouldRun(258)) {
-    console.log("258. Testing std/formal/polyglot-contracts.ms & std/data/humanities-cosim.ms...");
+    console.log("258. Testing std/verify/audit/polyglot-contracts.ms & std/domain/humanities/humanities-cosim.ms...");
     compileAndRun("s258", [
       'import { stdArenaInit } from "../std/alloc/arena";',
-      'import { ProofCache, ProofStatus, ProofRigor, ProofKeyId, BindCAbiVerifier } from "../std/formal/polyglot-contracts";',
-      'import { StandoffGraphArena, LayerId, KindId, SpanId, WasmCosimMaster, CosimMethod, LiveCosimOrchestrator } from "../std/data/humanities-cosim";',
+      'import { ProofCache, ProofStatus, ProofRigor, ProofKeyId, BindCAbiVerifier } from "../std/verify/audit/polyglot-contracts";',
+      'import { StandoffGraphArena, LayerId, KindId, SpanId, WasmCosimMaster, CosimMethod, LiveCosimOrchestrator } from "../std/domain/humanities/humanities-cosim";',
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(128);",
       "  let cache: ptr<ProofCache> = ProofCache.create(16);",
-      '  let pk: ProofKeyId = cache.put("fn f()=1" as usize, 8, "z3" as usize, 2, ProofStatus.CertifiedSafe, ProofRigor.Rigorous, 0 as usize, 0, 1.0, 2.0);',
-      '  if ((pk as i32) < 0 || cache.lookup("fn f()=1" as usize, 8, "z3" as usize, 2) as i32 != pk as i32) return 1;',
+      '  let pk: ProofKeyId = cache.put("function f()=1" as usize, 8, "z3" as usize, 2, ProofStatus.CertifiedSafe, ProofRigor.Rigorous, 0 as usize, 0, 1.0, 2.0);',
+      '  if ((pk as i32) < 0 || cache.lookup("function f()=1" as usize, 8, "z3" as usize, 2) as i32 != pk as i32) return 1;',
       "  let abi: ptr<BindCAbiVerifier> = BindCAbiVerifier.create();",
       "  if ((abi as usize) == 0) return 2;",
       "",
@@ -1008,7 +1008,7 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
       "  return 0;",
       "}",
     ]);
-    console.log("   OK: std/formal/polyglot-contracts.ms & std/data/humanities-cosim.ms verified");
+    console.log("   OK: std/verify/audit/polyglot-contracts.ms & std/domain/humanities/humanities-cosim.ms verified");
   }
 
   if (shouldRun(259)) {
@@ -1021,7 +1021,7 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
     const bridgeSrcPath = path.join(pkgDir, "dist", "tmp_parity_s259_bridge.ms");
     const bridgeWasmPath = path.join(pkgDir, "dist", "tmp_parity_s259_bridge.wasm");
     try {
-      fs.writeFileSync(samplePath, "export fn main(): i32 { return 0; }\n");
+      fs.writeFileSync(samplePath, "export function main(): i32 { return 0; }\n");
       run("node", [
         "host/ms.mjs",
         "verify",
@@ -1044,7 +1044,7 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
       fs.writeFileSync(
         bridgeSrcPath,
         [
-          "export fn vecDot(a: ptr<f64>, b: ptr<f64>, n: i32): f64 {",
+          "export function vecDot(a: ptr<f64>, b: ptr<f64>, n: i32): f64 {",
           "  let s: f64 = 0.0;",
           "  for (let i: i32 = 0; i < n; i += 1) s += a[i] * b[i];",
           "  return s;",
@@ -1077,7 +1077,7 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
       'import { StmtEngine, StmtId } from "../std/dae/eval-fn";',
       'import { StateMachine, SmStateId, SmResetKind, SmTimingKind } from "../std/dae/state-machine";',
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(128);",
       "  let m: ptr<DaeModel> = DaeModel.createDynamic();",
       '  let mv: ModelVarId = m.addVar("x" as usize, 1, 1.0);',
@@ -1128,14 +1128,14 @@ export async function runPortedStdlibParitySuite({ pkgDir, run, runExpectExit, s
     console.log("261. Testing modernized remaining std/sci/* (DesEngine, DspFilter, Interpolator, SsaEngine, StatsAccumulator, DigitalTwin)...");
     compileAndRun("s261", [
       'import { stdArenaInit } from "../std/alloc/arena";',
-      'import { DesEngine, DesEvent, DesEventKind, DesEntityId, DesStatus } from "../std/sci/des";',
-      'import { DspFilter, DspFilterKind } from "../std/sci/dsp";',
-      'import { Interpolator, InterpMethod, InterpStatus } from "../std/sci/interp";',
-      'import { SsaEngine, SpeciesId, SsaStatus } from "../std/sci/ssa";',
-      'import { StatsAccumulator, StatsVarianceMode } from "../std/sci/stats";',
-      'import { DigitalTwin, TwinFilterMode, TwinStatus } from "../std/sci/twin";',
+      'import { DesEngine, DesEvent, DesEventKind, DesEntityId, DesStatus } from "../std/numeric/ode/des";',
+      'import { DspFilter, DspFilterKind } from "../std/numeric/dsp";',
+      'import { Interpolator, InterpMethod, InterpStatus } from "../std/numeric/interp";',
+      'import { SsaEngine, SpeciesId, SsaStatus } from "../std/numeric/ode/ssa";',
+      'import { StatsAccumulator, StatsVarianceMode } from "../std/numeric/stats";',
+      'import { DigitalTwin, TwinFilterMode, TwinStatus } from "../std/domain/twin/twin";',
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  stdArenaInit(128);",
       "  let des: ptr<DesEngine> = DesEngine.create(16);",
       "  if (des.schedule(2.5, DesEventKind.Arrival, 1 as DesEntityId, 9) != DesStatus.Ok) return 1;",

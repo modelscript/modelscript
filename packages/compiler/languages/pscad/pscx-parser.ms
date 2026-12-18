@@ -9,8 +9,8 @@ import {
   emtFactorSystemKernel,
   emtSetSwitchStateKernel,
   emtStepKernel,
-} from "../../std/sci/power-systems";
-import { emtInitSteadyStateKernel } from "../../std/sci/power-emt-ext";
+} from "../../std/domain/power/power-systems";
+import { emtInitSteadyStateKernel } from "../../std/domain/power/power-emt-ext";
 import { powerLowerTablesToEmt } from "../../domains/power-lowerer";
 import { CstArena, CstNode, cstNodePtr } from "../../dsl/linear-cst";
 import {
@@ -58,7 +58,7 @@ struct XmlCstTree {
   nextSibling: ptr<i32>;
 }
 
-fn sliceLitEq(p: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
+function sliceLitEq(p: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
   if (len != litLen) return false;
   for (let i: i32 = 0; i < len; i += 1) {
     if (load<u8>(p + (i as usize)) != load<u8>((lit as usize) + (i as usize))) return false;
@@ -66,7 +66,7 @@ fn sliceLitEq(p: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
   return true;
 }
 
-fn sliceEndsWithLit(p: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
+function sliceEndsWithLit(p: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
   if (len < litLen) return false;
   let off: i32 = len - litLen;
   for (let i: i32 = 0; i < litLen; i += 1) {
@@ -75,7 +75,7 @@ fn sliceEndsWithLit(p: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
   return true;
 }
 
-fn parseF64Slice(p: usize, len: i32): f64 {
+function parseF64Slice(p: usize, len: i32): f64 {
   let i: i32 = 0;
   while (i < len && (load<u8>(p + (i as usize)) == 32 || load<u8>(p + (i as usize)) == 9)) i += 1;
   let neg: bool = false;
@@ -116,14 +116,14 @@ fn parseF64Slice(p: usize, len: i32): f64 {
     if (expNeg) val /= scale;
     else val *= scale;
   }
-  return neg ? -val : val;
+  return -val if neg else val;
 }
 
-fn parseI32Slice(p: usize, len: i32): i32 {
+function parseI32Slice(p: usize, len: i32): i32 {
   return parseF64Slice(p, len) as i32;
 }
 
-fn parsePortPos(p: usize, len: i32, outDx: ptr<i32>, outDy: ptr<i32>): bool {
+function parsePortPos(p: usize, len: i32, outDx: ptr<i32>, outDy: ptr<i32>): bool {
   let i: i32 = 0;
   while (i < len) {
     let c: u8 = load<u8>(p + (i as usize));
@@ -172,11 +172,11 @@ fn parsePortPos(p: usize, len: i32, outDx: ptr<i32>, outDy: ptr<i32>): bool {
   return true;
 }
 
-fn leftmostLeafId(arenaPtr: usize, nid: i32): i32 {
+function leftmostLeafId(arenaPtr: usize, nid: i32): i32 {
   let cur: i32 = nid;
   let guard: i32 = 0;
   while (cur >= 0 && guard < 64) {
-    let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, cur));
+    let n: CstNode = ((cstNodePtr(arenaPtr, cur)) as CstNode);
     if (n.firstChild < 0) return cur;
     cur = n.firstChild;
     guard += 1;
@@ -184,9 +184,9 @@ fn leftmostLeafId(arenaPtr: usize, nid: i32): i32 {
   return cur;
 }
 
-fn collectXmlElems(tree: ptr<XmlCstTree>, cstNodeId: i32, parentElem: i32, maxElems: i32): void {
+function collectXmlElems(tree: ptr<XmlCstTree>, cstNodeId: i32, parentElem: i32, maxElems: i32): void {
   if (cstNodeId < 0) return;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(tree.arenaPtr, cstNodeId));
+  let n: CstNode = ((cstNodePtr(tree.arenaPtr, cstNodeId)) as CstNode);
   let curParent: i32 = parentElem;
   if (n.kind == CST_R_XML_ELEM && tree.elemCount < maxElems) {
     let eid: i32 = tree.elemCount;
@@ -197,10 +197,10 @@ fn collectXmlElems(tree: ptr<XmlCstTree>, cstNodeId: i32, parentElem: i32, maxEl
     tree.nextSibling[eid] = -1;
     // Direct child 0 is '<', child 1 is xml_name
     let c0: i32 = n.firstChild;
-    let c1: i32 = c0 >= 0 ? changetype<CstNode>(cstNodePtr(tree.arenaPtr, c0)).nextSibling : -1;
+    let c1: i32 = ((cstNodePtr(tree.arenaPtr, c0)) as CstNode).nextSibling if c0 >= 0 else -1;
     let nameLeaf: i32 = leftmostLeafId(tree.arenaPtr, c1);
     if (nameLeaf >= 0) {
-      let ln: CstNode = changetype<CstNode>(cstNodePtr(tree.arenaPtr, nameLeaf));
+      let ln: CstNode = ((cstNodePtr(tree.arenaPtr, nameLeaf)) as CstNode);
       tree.nameStart[eid] = ln.start;
       tree.nameEnd[eid] = ln.end;
     } else {
@@ -218,19 +218,19 @@ fn collectXmlElems(tree: ptr<XmlCstTree>, cstNodeId: i32, parentElem: i32, maxEl
   let ch: i32 = n.firstChild;
   while (ch >= 0) {
     collectXmlElems(tree, ch, curParent, maxElems);
-    ch = changetype<CstNode>(cstNodePtr(tree.arenaPtr, ch)).nextSibling;
+    ch = ((cstNodePtr(tree.arenaPtr, ch)) as CstNode).nextSibling;
   }
 }
 
-fn findAttrInSubtree(tree: ptr<XmlCstTree>, subId: i32, name: ptr<u8>, nameLen: i32, spanBuf: ptr<i32>): i32 {
+function findAttrInSubtree(tree: ptr<XmlCstTree>, subId: i32, name: ptr<u8>, nameLen: i32, spanBuf: ptr<i32>): i32 {
   if (subId < 0) return 0;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(tree.arenaPtr, subId));
+  let n: CstNode = ((cstNodePtr(tree.arenaPtr, subId)) as CstNode);
   if (n.kind == CST_R_XML_ATTR) {
     let keyNode: i32 = leftmostLeafId(tree.arenaPtr, n.firstChild);
     let valNode: i32 = n.lastChild;
     if (keyNode >= 0 && valNode >= 0) {
-      let kn: CstNode = changetype<CstNode>(cstNodePtr(tree.arenaPtr, keyNode));
-      let vn: CstNode = changetype<CstNode>(cstNodePtr(tree.arenaPtr, valNode));
+      let kn: CstNode = ((cstNodePtr(tree.arenaPtr, keyNode)) as CstNode);
+      let vn: CstNode = ((cstNodePtr(tree.arenaPtr, valNode)) as CstNode);
       if (sliceLitEq(tree.srcPtr + (kn.start as usize), kn.end - kn.start, name, nameLen)) {
         let vs: i32 = vn.start;
         let ve: i32 = vn.end;
@@ -248,16 +248,16 @@ fn findAttrInSubtree(tree: ptr<XmlCstTree>, subId: i32, name: ptr<u8>, nameLen: 
   let ch: i32 = n.firstChild;
   while (ch >= 0) {
     if (findAttrInSubtree(tree, ch, name, nameLen, spanBuf) != 0) return 1;
-    ch = changetype<CstNode>(cstNodePtr(tree.arenaPtr, ch)).nextSibling;
+    ch = ((cstNodePtr(tree.arenaPtr, ch)) as CstNode).nextSibling;
   }
   return 0;
 }
 
 function getElemAttrSpan(tree: ptr<XmlCstTree>, eid: i32, name: ptr<u8>, nameLen: i32, spanBuf: ptr<i32>): i32 {
-  let en: CstNode = changetype<CstNode>(cstNodePtr(tree.arenaPtr, tree.cstId[eid]));
+  let en: CstNode = ((cstNodePtr(tree.arenaPtr, tree.cstId[eid])) as CstNode);
   let c0: i32 = en.firstChild;
-  let c1: i32 = c0 >= 0 ? changetype<CstNode>(cstNodePtr(tree.arenaPtr, c0)).nextSibling : -1;
-  let attrsNode: i32 = c1 >= 0 ? changetype<CstNode>(cstNodePtr(tree.arenaPtr, c1)).nextSibling : -1;
+  let c1: i32 = ((cstNodePtr(tree.arenaPtr, c0)) as CstNode).nextSibling if c0 >= 0 else -1;
+  let attrsNode: i32 = ((cstNodePtr(tree.arenaPtr, c1)) as CstNode).nextSibling if c1 >= 0 else -1;
   if (attrsNode < 0) return 0;
   return findAttrInSubtree(tree, attrsNode, name, nameLen, spanBuf);
 }
@@ -335,7 +335,7 @@ function wfInternPt(ptsX: ptr<i32>, ptsY: ptr<i32>, parent: ptr<i32>, countPtr: 
   return n;
 }
 
-export fn pscadParsePscx(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<PscadCircuit> {
+export function pscadParsePscx(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<PscadCircuit> {
   let maxBr: i32 = 1024;
   let maxSrc: i32 = 128;
   let c: ptr<PscadCircuit> = pool.allocBytes(sizeof(PscadCircuit) as i32) as ptr<PscadCircuit>;
@@ -371,7 +371,7 @@ export fn pscadParsePscx(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<Psca
   let rootId: i32 = pscadParseWithAotGlrFormat("pscx" as ptr<u8> as usize, 4, src, len);
   let arenaPtr: usize = pscadGlrLastArena();
   if (rootId < 0 || arenaPtr == 0) return c;
-  let arena: CstArena = changetype<CstArena>(arenaPtr);
+  let arena: CstArena = (arenaPtr as CstArena);
 
   let maxElems: i32 = 4096;
   let tree: ptr<XmlCstTree> = pool.allocBytes(sizeof(XmlCstTree) as i32) as ptr<XmlCstTree>;
@@ -513,14 +513,14 @@ export fn pscadParsePscx(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<Psca
     let blen: i32 = busLen[b]; let borient: i32 = busOrient[b];
     let bpt: i32 = busPt[b];
     if (borient == 1 || borient == 3 || borient == 90 || borient == 270) {
-      let minY: i32 = blen >= 0 ? by : by + blen;
-      let maxY: i32 = blen >= 0 ? by + blen : by;
+      let minY: i32 = by if blen >= 0 else by + blen;
+      let maxY: i32 = by + blen if blen >= 0 else by;
       for (let i: i32 = 0; i < ptCount; i += 1) {
         if (ptsX[i] == bx && ptsY[i] >= minY && ptsY[i] <= maxY) wfUnion(wfParent, bpt, i);
       }
     } else {
-      let minX: i32 = blen >= 0 ? bx : bx + blen;
-      let maxX: i32 = blen >= 0 ? bx + blen : bx;
+      let minX: i32 = bx if blen >= 0 else bx + blen;
+      let maxX: i32 = bx + blen if blen >= 0 else bx;
       for (let i: i32 = 0; i < ptCount; i += 1) {
         if (ptsY[i] == by && ptsX[i] >= minX && ptsX[i] <= maxX) wfUnion(wfParent, bpt, i);
       }
@@ -532,12 +532,12 @@ export fn pscadParsePscx(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<Psca
     let x2: i32 = segX2[s]; let y2: i32 = segY2[s];
     let anchor: i32 = wfInternPt(ptsX, ptsY, wfParent, ptCountPtr, maxPts, x1, y1);
     if (y1 == y2) {
-      let minX: i32 = x1 < x2 ? x1 : x2; let maxX: i32 = x1 > x2 ? x1 : x2;
+      let minX: i32 = x1 if x1 < x2 else x2; let maxX: i32 = x1 if x1 > x2 else x2;
       for (let i: i32 = 0; i < ptCount; i += 1) {
         if (ptsY[i] == y1 && ptsX[i] >= minX && ptsX[i] <= maxX) wfUnion(wfParent, anchor, i);
       }
     } else if (x1 == x2) {
-      let minY: i32 = y1 < y2 ? y1 : y2; let maxY: i32 = y1 > y2 ? y1 : y2;
+      let minY: i32 = y1 if y1 < y2 else y2; let maxY: i32 = y1 if y1 > y2 else y2;
       for (let i: i32 = 0; i < ptCount; i += 1) {
         if (ptsX[i] == x1 && ptsY[i] >= minY && ptsY[i] <= maxY) wfUnion(wfParent, anchor, i);
       }
@@ -620,7 +620,7 @@ export fn pscadParsePscx(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<Psca
             if (getElemAttrSpan(tree, ch, "pos" as ptr<u8>, 3, spanBuf) != 0 &&
                 parsePortPos(tree.srcPtr + (spanBuf[0] as usize), spanBuf[1] - spanBuf[0], dxBuf, dyBuf)) {
               let pt: i32 = wfInternPt(ptsX, ptsY, wfParent, ptCountPtr, maxPts, cx + dxBuf[0], cy + dyBuf[0]);
-              let node: i32 = pt < ptCount ? rootToNode[wfFind(wfParent, pt)] : -1;
+              let node: i32 = rootToNode[wfFind(wfParent, pt)] if pt < ptCount else -1;
               if (portCount == 0) port0Node = node;
               else if (portCount == 1) port1Node = node;
               portCount += 1;
@@ -634,17 +634,17 @@ export fn pscadParsePscx(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<Psca
             let px1: i32 = getAttrI32(tree, eid, "x1" as ptr<u8>, 2, cx, spanBuf);
             let py1: i32 = getAttrI32(tree, eid, "y1" as ptr<u8>, 2, cy, spanBuf);
             let p1: i32 = wfInternPt(ptsX, ptsY, wfParent, ptCountPtr, maxPts, px1, py1);
-            fromN = p1 < ptCount ? rootToNode[wfFind(wfParent, p1)] : 0;
+            fromN = rootToNode[wfFind(wfParent, p1)] if p1 < ptCount else 0;
           } else fromN = 0;
         }
         if (toN == -99) {
-          if (portCount > 0) toN = portCount >= 2 ? port1Node : -1;
+          if (portCount > 0) toN = port1Node if portCount >= 2 else -1;
           else if (ptCount > 0) {
             let px2: i32 = getAttrI32(tree, eid, "x2" as ptr<u8>, 2, -1, spanBuf);
             let py2: i32 = getAttrI32(tree, eid, "y2" as ptr<u8>, 2, -1, spanBuf);
             if (px2 >= 0 && py2 >= 0) {
               let p2: i32 = wfInternPt(ptsX, ptsY, wfParent, ptCountPtr, maxPts, px2, py2);
-              toN = p2 < ptCount ? rootToNode[wfFind(wfParent, p2)] : -1;
+              toN = rootToNode[wfFind(wfParent, p2)] if p2 < ptCount else -1;
             } else toN = -1;
           } else toN = -1;
         }
@@ -682,9 +682,9 @@ export fn pscadParsePscx(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<Psca
         } else if (sliceLitEq(nPtr, nLen, "tpflt" as ptr<u8>, 5) || sliceLitEq(nPtr, nLen, "tfaultn" as ptr<u8>, 7)) {
           let rOn: f64 = getAttrF64(tree, eid, "RON" as ptr<u8>, 3, -1.0, spanBuf);
           if (rOn <= 0.0) rOn = getAttrF64(tree, eid, "Rf" as ptr<u8>, 2, -1.0, spanBuf);
-          if (rOn <= 0.0) rOn = getAttrF64(tree, eid, "R" as ptr<u8>, 1, c.faultROn > 0.0 ? c.faultROn : 1.0, spanBuf);
+          if (rOn <= 0.0) rOn = getAttrF64(tree, eid, "R" as ptr<u8>, 1, c.faultROn if c.faultROn > 0.0 else 1.0, spanBuf);
           let rOff: f64 = getAttrF64(tree, eid, "ROFF" as ptr<u8>, 4, -1.0, spanBuf);
-          if (rOff <= 0.0) rOff = getAttrF64(tree, eid, "Ropen" as ptr<u8>, 5, c.faultROff > 0.0 ? c.faultROff : 1.0e8, spanBuf);
+          if (rOff <= 0.0) rOff = getAttrF64(tree, eid, "Ropen" as ptr<u8>, 5, c.faultROff if c.faultROff > 0.0 else 1.0e8, spanBuf);
           let tOn: f64 = getAttrF64(tree, eid, "TF" as ptr<u8>, 2, -1.0, spanBuf);
           if (tOn <= 0.0) tOn = getAttrF64(tree, eid, "Ton" as ptr<u8>, 3, -1.0, spanBuf);
           if (tOn <= 0.0) tOn = getAttrF64(tree, eid, "tOn" as ptr<u8>, 3, -1.0, spanBuf);
@@ -748,10 +748,10 @@ export fn pscadParsePscx(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<Psca
           let tauVal: f64 = getAttrF64(tree, eid, "tau" as ptr<u8>, 3, -1.0, spanBuf);
           let lLine: f64 = getAttrF64(tree, eid, "L" as ptr<u8>, 1, -1.0, spanBuf);
           let cLine: f64 = getAttrF64(tree, eid, "C" as ptr<u8>, 1, -1.0, spanBuf);
-          if (zcVal <= 0.0) zcVal = (lLine > 0.0 && cLine > 0.0) ? sqrtF64(lLine / cLine) : 400.0;
+          if (zcVal <= 0.0) zcVal = sqrtF64(lLine / cLine) if (lLine > 0.0 && cLine > 0.0) else 400.0;
           if (tauVal <= 0.0) {
             let lenKm: f64 = getAttrF64(tree, eid, "Length" as ptr<u8>, 6, 1.0, spanBuf);
-            tauVal = (lLine > 0.0 && cLine > 0.0 && lenKm > 0.0) ? (lenKm * sqrtF64(lLine * cLine)) : 2.0e-4;
+            tauVal = (lenKm * sqrtF64(lLine * cLine)) if (lLine > 0.0 && cLine > 0.0 && lenKm > 0.0) else 2.0e-4;
           }
           lVal = zcVal;
           cVal = tauVal;
@@ -775,7 +775,7 @@ export fn pscadParsePscx(pool: ptr<ScratchPool>, src: usize, len: i32): ptr<Psca
   return c;
 }
 
-export fn pscadSimulatePscxEx(
+export function pscadSimulatePscxEx(
   pool: ptr<ScratchPool>,
   c: ptr<PscadCircuit>,
   dt: f64,
@@ -785,7 +785,7 @@ export fn pscadSimulatePscxEx(
   return pscadSimulatePscxTrace(pool, c, dt, steps, steadyInit, 0 as ptr<f64>, 0 as ptr<f64>, 0);
 }
 
-export fn pscadSimulatePscxTraceNode(
+export function pscadSimulatePscxTraceNode(
   pool: ptr<ScratchPool>,
   c: ptr<PscadCircuit>,
   dt: f64,
@@ -840,7 +840,7 @@ export fn pscadSimulatePscxTraceNode(
     emtInitSteadyStateKernel(emt, pool, fHz);
   }
 
-  let targetNode: i32 = (nodeIdx >= 0 && nodeIdx < emt.nNodes) ? nodeIdx : 0;
+  let targetNode: i32 = nodeIdx if (nodeIdx >= 0 && nodeIdx < emt.nNodes) else 0;
 
   for (let i: i32 = 0; i < steps; i += 1) {
     if (hasTimedFault) {
@@ -860,13 +860,13 @@ export fn pscadSimulatePscxTraceNode(
     if (!emtStepKernel(emt)) break;
     if (i < maxPts && (outT as usize) != 0 && (outV as usize) != 0) {
       outT[i] = emt.time;
-      outV[i] = emt.nNodes > 0 ? emt.vNode[targetNode] : 0.0;
+      outV[i] = emt.vNode[targetNode] if emt.nNodes > 0 else 0.0;
     }
   }
   return emt;
 }
 
-export fn pscadSimulatePscxTrace(
+export function pscadSimulatePscxTrace(
   pool: ptr<ScratchPool>,
   c: ptr<PscadCircuit>,
   dt: f64,
@@ -879,6 +879,6 @@ export fn pscadSimulatePscxTrace(
   return pscadSimulatePscxTraceNode(pool, c, dt, steps, steadyInit, 0, outT, outV0, maxPts);
 }
 
-export fn pscadSimulatePscx(pool: ptr<ScratchPool>, c: ptr<PscadCircuit>, dt: f64, steps: i32): ptr<EmtSolver> {
+export function pscadSimulatePscx(pool: ptr<ScratchPool>, c: ptr<PscadCircuit>, dt: f64, steps: i32): ptr<EmtSolver> {
   return pscadSimulatePscxEx(pool, c, dt, steps, false);
 }

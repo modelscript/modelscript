@@ -54,16 +54,16 @@ import {
   stdBufSlice,
 } from "../std/text/buf";
 
-export fn test_hashmap_u64(): i32 {
+export function test_hashmap_u64(): i32 {
   let hm: usize = hashMapU64New(0, 16);
   for (let i: i32 = 0; i < 64; i += 1) {
-    let k: u64 = ((i as u64) << (32 as u64)) | ((i * 7 + 3) as u64);
+    let k: u64 = ((i as u64) << (32u64)) | ((i * 7 + 3) as u64);
     hashMapU64Set(hm, k, (i * 100) as i64);
   }
   if (hashMapU64Len(hm) != 64) return 1;
-  let k10: u64 = ((10 as u64) << (32 as u64)) | (73 as u64);
+  let k10: u64 = ((10u64) << (32u64)) | (73u64);
   if (!hashMapU64Has(hm, k10)) return 2;
-  if (hashMapU64Get(hm, k10, -1 as i64) != (1000 as i64)) return 3;
+  if (hashMapU64Get(hm, k10, -1i64) != (1000i64)) return 3;
   if (!hashMapU64Delete(hm, k10)) return 4;
   if (hashMapU64Has(hm, k10)) return 5;
   if (hashMapU64Len(hm) != 63) return 6;
@@ -78,29 +78,29 @@ export fn test_hashmap_u64(): i32 {
   return 0;
 }
 
-export fn test_chunked_vec(): i32 {
+export function test_chunked_vec(): i32 {
   let v: usize = chunkedVecU32New(0, 2);
   for (let i: i32 = 0; i < 2500; i += 1) {
     chunkedVecU32Push(v, (i * 3 + 1) as u32);
   }
   if (chunkedVecU32Len(v) != 2500) return 1;
-  if (chunkedVecU32Get(v, 0) != (1 as u32)) return 2;
-  if (chunkedVecU32Get(v, 1024) != (3073 as u32)) return 3;
-  if (chunkedVecU32Get(v, 2499) != (7498 as u32)) return 4;
-  chunkedVecU32Set(v, 1500, 99999 as u32);
-  if (chunkedVecU32Get(v, 1500) != (99999 as u32)) return 5;
+  if (chunkedVecU32Get(v, 0) != (1u32)) return 2;
+  if (chunkedVecU32Get(v, 1024) != (3073u32)) return 3;
+  if (chunkedVecU32Get(v, 2499) != (7498u32)) return 4;
+  chunkedVecU32Set(v, 1500, 99999u32);
+  if (chunkedVecU32Get(v, 1500) != (99999u32)) return 5;
   chunkedVecU32Clear(v);
   if (chunkedVecU32Len(v) != 0) return 6;
   return 0;
 }
 
-export fn test_interner_and_bulk_mem(): i32 {
+export function test_interner_and_bulk_mem(): i32 {
   let buf: usize = stdAlloc(64);
   memory.fill(buf, 65, 5); // "AAAAA"
   let dst: usize = stdAlloc(64);
   memory.copy(dst, buf, 5);
   for (let i: i32 = 0; i < 5; i += 1) {
-    if (load<u8>(dst + (i as usize)) != (65 as u8)) return 1;
+    if (load<u8>(dst + (i as usize)) != (65u8)) return 1;
   }
 
   let si: usize = stringInternerNew(0, 4, 32);
@@ -121,7 +121,7 @@ export fn test_interner_and_bulk_mem(): i32 {
   return 0;
 }
 
-export fn test_diag_and_arena(): i32 {
+export function test_diag_and_arena(): i32 {
   let m: usize = stdArenaMark();
   let c0: i32 = stdArenaAllocCount();
   let p0: usize = stdAlloc(128);
@@ -140,7 +140,7 @@ export fn test_diag_and_arena(): i32 {
   if (diagBufCode(db, 0) != 3001) return 4;
   if (diagBufStart(db, 0) != 10 || diagBufEnd(db, 0) != 20) return 5;
   if (diagBufMsgLen(db, 0) != 4) return 6;
-  if (load<u8>(diagBufMsgPtr(db, 0)) != (88 as u8)) return 7;
+  if (load<u8>(diagBufMsgPtr(db, 0)) != (88u8)) return 7;
   diagBufReset(db);
   if (diagBufCount(db) != 0) return 8;
 
@@ -150,11 +150,11 @@ export fn test_diag_and_arena(): i32 {
 }
 
 @inline
-fn readU32Inline(p: usize): u32 {
+function readU32Inline(p: usize): u32 {
   return load<u32>(p);
 }
 
-export fn test_shared_host_mem(hostAddr: i32): i32 {
+export function test_shared_host_mem(hostAddr: i32): i32 {
   let v: i32 = readU32Inline(hostAddr as usize) as i32;
   store<i32>((hostAddr + 4) as usize, v + 42);
   let a: usize = stdAlloc(16);

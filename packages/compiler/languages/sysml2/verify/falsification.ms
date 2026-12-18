@@ -3,11 +3,11 @@
 // Pure GC-free linear-memory ModelScript.
 
 import { stdAlloc, stdSliceEq } from "../../../std/alloc/arena";
-import { diagBufEmit, stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufSlice, stdBufStr } from "../../../std/text/buf";
+import { StdBuf, diagBufEmit, stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufSlice, stdBufStr } from "../../../std/text/buf";
 import { fabs } from "../../../std/math/elementary";
-import { floorF64 } from "../../../std/math/ad-dual-unboxed";
-import { f64NegInf, f64PosInf, Interval } from "../../../std/solve/interval";
-import { BoundKind, LraLitId, LraSimplex, LraStatus, LraVarId } from "../../../std/formal/lra-simplex";
+import { floorF64 } from "../../../std/math/ad/dual-unboxed";
+import { f64NegInf, f64PosInf, Interval } from "../../../std/math/interval";
+import { BoundKind, LraLitId, LraSimplex, LraStatus, LraVarId } from "../../../std/verify/lra-simplex";
 import { CST_ANON_LIST, CstNode, cstNodePtr } from "../../../dsl/linear-cst";
 import {
   CST_R_BLOCK_BODY,
@@ -62,8 +62,8 @@ function kwIs(tp: usize, kwId: i32, lit: ptr<u8>, len: i32): bool {
 }
 
 function symArena(tp: usize, symId: i32): usize {
-  let a: usize = symId >= 0 ? sysmlSymArena(tp, symId) : 0;
-  return a != 0 ? a : changetype<SysmlTable>(tp).arenaPtr;
+  let a: usize = sysmlSymArena(tp, symId) if symId >= 0 else 0;
+  return a if a != 0 else (tp as SysmlTable).arenaPtr;
 }
 
 struct VarDomain {
@@ -107,7 +107,7 @@ function collectExprNodes(
   depth: i32
 ): void {
   if (cstArenaPtr == 0 || nodeId < 0 || depth > 24 || cntPtr[0] >= maxOut) return;
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, nodeId));
+  let cn: CstNode = ((cstNodePtr(cstArenaPtr, nodeId)) as CstNode);
   let k: i32 = cn.kind;
   if (k == CST_R_EXPR) {
     outIds[cntPtr[0]] = nodeId;
@@ -117,7 +117,7 @@ function collectExprNodes(
   if (k == CST_R_NAMESPACE_MEMBER) {
     let ch: i32 = cn.firstChild;
     while (ch >= 0) {
-      let chn: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, ch));
+      let chn: CstNode = ((cstNodePtr(cstArenaPtr, ch)) as CstNode);
       if (chn.kind == CST_R_EXPR) {
         outIds[cntPtr[0]] = ch;
         cntPtr[0] = cntPtr[0] + 1;
@@ -138,7 +138,7 @@ function collectExprNodes(
     let ch: i32 = cn.firstChild;
     while (ch >= 0) {
       collectExprNodes(cstArenaPtr, ch, outIds, cntPtr, maxOut, depth + 1);
-      ch = changetype<CstNode>(cstNodePtr(cstArenaPtr, ch)).nextSibling;
+      ch = ((cstNodePtr(cstArenaPtr, ch)) as CstNode).nextSibling;
     }
   }
 }
@@ -147,11 +147,11 @@ function getOrAddDomain(tp: usize, domsPtr: ptr<VarDomain>, domCntPtr: ptr<i32>,
   if (nameId < 0) return -1;
   let n: i32 = domCntPtr[0];
   for (let i: i32 = 0; i < n; i += 1) {
-    let d: VarDomain = changetype<VarDomain>((domsPtr as usize) + ((i * sizeof(VarDomain)) as usize));
+    let d: VarDomain = (((domsPtr as usize) + ((i * sizeof(VarDomain)) as usize)) as VarDomain);
     if (d.nameId == nameId) return i;
   }
   if (n >= maxDoms) return -1;
-  let d: VarDomain = changetype<VarDomain>((domsPtr as usize) + ((n * sizeof(VarDomain)) as usize));
+  let d: VarDomain = (((domsPtr as usize) + ((n * sizeof(VarDomain)) as usize)) as VarDomain);
   d.nameId = nameId;
   d.hasInit = 0;
   d.initVal = 0.0;
@@ -196,7 +196,7 @@ function recordCmpBound(
 ): void {
   let idx: i32 = getOrAddDomain(tp, domsPtr, domCntPtr, maxDoms, nameId);
   if (idx < 0) return;
-  let d: VarDomain = changetype<VarDomain>((domsPtr as usize) + ((idx * sizeof(VarDomain)) as usize));
+  let d: VarDomain = (((domsPtr as usize) + ((idx * sizeof(VarDomain)) as usize)) as VarDomain);
   if (d.hasCmp == 0) {
     d.hasCmp = 1;
     d.minCmp = c;
@@ -211,7 +211,7 @@ function recordCmpBound(
     if (d.hasHi == 0 || c < d.hiBound) {
       d.hasHi = 1;
       d.hiBound = c;
-      d.hiStrict = op == SOP_LT ? 1 : 0;
+      d.hiStrict = 1 if op == SOP_LT else 0;
     }
     if (isAssume && (d.hasAssumeHi == 0 || c < d.assumeHi)) {
       d.hasAssumeHi = 1;
@@ -221,7 +221,7 @@ function recordCmpBound(
     if (d.hasLo == 0 || c > d.loBound) {
       d.hasLo = 1;
       d.loBound = c;
-      d.loStrict = op == SOP_GT ? 1 : 0;
+      d.loStrict = 1 if op == SOP_GT else 0;
     }
     if (isAssume && (d.hasAssumeLo == 0 || c > d.assumeLo)) {
       d.hasAssumeLo = 1;
@@ -249,7 +249,7 @@ function scanExprForBounds(
   depth: i32
 ): void {
   if (ea == 0 || exprId < 0 || depth > 32) return;
-  let n: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, exprId));
+  let n: SysmlExprNode = ((sysmlExprPtr(ea, exprId)) as SysmlExprNode);
   if (n.kind == SE_UNIT || n.kind == SE_UNARY) {
     scanExprForBounds(tp, ea, n.left, domsPtr, domCntPtr, maxDoms, isAssume, depth + 1);
     return;
@@ -262,8 +262,8 @@ function scanExprForBounds(
   }
   if (n.op == SOP_LT || n.op == SOP_LE || n.op == SOP_GT || n.op == SOP_GE || n.op == SOP_EQ || n.op == SOP_NEQ) {
     let okBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
-    let ln: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, n.left));
-    let rn: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, n.right));
+    let ln: SysmlExprNode = ((sysmlExprPtr(ea, n.left)) as SysmlExprNode);
+    let rn: SysmlExprNode = ((sysmlExprPtr(ea, n.right)) as SysmlExprNode);
     if (ln.kind == SE_IDENT) {
       let rc: f64 = sysmlEvalExpr(ea, n.right, 0, 0 as ptr<i32>, 0 as ptr<f64>, 0, okBox);
       if (okBox[0] != 0) {
@@ -284,8 +284,8 @@ function finalizeDomainBounds(d: VarDomain): void {
   let iv: Interval = Interval.entire();
   let atB: f64 = 0.0;
   if (d.hasRange != 0) {
-    let lo: f64 = d.rangeLo <= d.rangeHi ? d.rangeLo : d.rangeHi;
-    let hi: f64 = d.rangeLo <= d.rangeHi ? d.rangeHi : d.rangeLo;
+    let lo: f64 = d.rangeLo if d.rangeLo <= d.rangeHi else d.rangeHi;
+    let hi: f64 = d.rangeHi if d.rangeLo <= d.rangeHi else d.rangeLo;
     iv = Interval.fromBounds(lo, hi);
     atB = lo;
   } else if (d.hasLo != 0 && d.hasHi != 0 && d.loBound <= d.hiBound) {
@@ -293,12 +293,12 @@ function finalizeDomainBounds(d: VarDomain): void {
     atB = d.hiBound;
   } else if (d.hasHi != 0) {
     let hi: f64 = d.hiBound;
-    let lo: f64 = d.hasInit != 0 && d.initVal < hi ? d.initVal : (hi > 0.0 ? 0.0 : hi - 10.0);
+    let lo: f64 = d.initVal if d.hasInit != 0 && d.initVal < hi else (0.0 if hi > 0.0 else hi - 10.0);
     iv = Interval.fromBounds(lo, hi);
     atB = hi;
   } else if (d.hasLo != 0) {
     let lo: f64 = d.loBound;
-    let hi: f64 = d.hasInit != 0 && d.initVal > lo ? d.initVal : (lo >= 0.0 ? lo + 10.0 : 0.0);
+    let hi: f64 = d.initVal if d.hasInit != 0 && d.initVal > lo else (lo + 10.0 if lo >= 0.0 else 0.0);
     iv = Interval.fromBounds(lo, hi);
     atB = lo;
   } else if (d.hasCmp != 0) {
@@ -306,12 +306,12 @@ function finalizeDomainBounds(d: VarDomain): void {
     atB = d.lastCmp;
   } else if (d.hasMult != 0) {
     let ml: f64 = d.multLow as f64;
-    let mh: f64 = d.multHigh >= 0 ? (d.multHigh as f64) : (ml + 10.0);
-    iv = ml <= mh ? Interval.fromBounds(ml, mh) : Interval.fromBounds(mh, ml);
+    let mh: f64 = (d.multHigh as f64) if d.multHigh >= 0 else (ml + 10.0);
+    iv = Interval.fromBounds(ml, mh) if ml <= mh else Interval.fromBounds(mh, ml);
     atB = ml;
   } else {
-    let v0: f64 = d.hasInit != 0 ? d.initVal : 0.0;
-    let delta: f64 = fabs(v0) > 1.0 ? fabs(v0) * 0.5 : 1.0;
+    let v0: f64 = d.initVal if d.hasInit != 0 else 0.0;
+    let delta: f64 = fabs(v0) * 0.5 if fabs(v0) > 1.0 else 1.0;
     iv = Interval.fromBounds(v0 - delta, v0 + delta);
     atB = v0 + delta;
   }
@@ -322,13 +322,13 @@ function finalizeDomainBounds(d: VarDomain): void {
 }
 
 function collectModelDomains(tp: usize, ea: usize, domsPtr: ptr<VarDomain>, maxDoms: i32): i32 {
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let domCntPtr: ptr<i32> = stdAlloc(4) as ptr<i32>;
   domCntPtr[0] = 0;
   let okBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
 
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (se.nameId < 0) continue;
     let isAttr: bool = kwIs(tp, se.elemKwId, "attribute" as ptr<u8>, 9) || kwIs(tp, se.elemKwId, "feature" as ptr<u8>, 7);
     if (!isAttr && se.hasMult == 0) continue;
@@ -336,7 +336,7 @@ function collectModelDomains(tp: usize, ea: usize, domsPtr: ptr<VarDomain>, maxD
       // Only include non-attribute symbols if they explicitly carry multiplicity bounds
       let idxM: i32 = getOrAddDomain(tp, domsPtr, domCntPtr, maxDoms, se.nameId);
       if (idxM >= 0) {
-        let dm: VarDomain = changetype<VarDomain>((domsPtr as usize) + ((idxM * sizeof(VarDomain)) as usize));
+        let dm: VarDomain = (((domsPtr as usize) + ((idxM * sizeof(VarDomain)) as usize)) as VarDomain);
         dm.hasMult = 1;
         dm.multLow = se.multLow;
         dm.multHigh = se.multHigh;
@@ -345,7 +345,7 @@ function collectModelDomains(tp: usize, ea: usize, domsPtr: ptr<VarDomain>, maxD
     }
     let idx: i32 = getOrAddDomain(tp, domsPtr, domCntPtr, maxDoms, se.nameId);
     if (idx < 0) continue;
-    let d: VarDomain = changetype<VarDomain>((domsPtr as usize) + ((idx * sizeof(VarDomain)) as usize));
+    let d: VarDomain = (((domsPtr as usize) + ((idx * sizeof(VarDomain)) as usize)) as VarDomain);
     if ((se.flags & SYF_READONLY) != 0) d.isReadonly = 1;
     if (se.hasMult != 0) {
       d.hasMult = 1;
@@ -355,7 +355,7 @@ function collectModelDomains(tp: usize, ea: usize, domsPtr: ptr<VarDomain>, maxD
     if (se.valCstId >= 0) {
       let veid: i32 = sysmlLowerCstExpr(ea, symArena(tp, i), se.valCstId);
       if (veid >= 0) {
-        let vn: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, veid));
+        let vn: SysmlExprNode = ((sysmlExprPtr(ea, veid)) as SysmlExprNode);
         if (vn.kind == SE_BIN && vn.op == SOP_RANGE) {
           let loV: f64 = sysmlEvalExpr(ea, vn.left, 0, 0 as ptr<i32>, 0 as ptr<f64>, 0, okBox);
           let okL: i32 = okBox[0];
@@ -381,7 +381,7 @@ function collectModelDomains(tp: usize, ea: usize, domsPtr: ptr<VarDomain>, maxD
   let exprBuf: ptr<i32> = stdAlloc(64 * 4) as ptr<i32>;
   let exprCntBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     let isAssume: bool = kwIs(tp, se.elemKwId, "assume" as ptr<u8>, 6);
     let isCst: bool =
       isAssume ||
@@ -405,7 +405,7 @@ function collectModelDomains(tp: usize, ea: usize, domsPtr: ptr<VarDomain>, maxD
   }
 
   for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
     if (r.kind != REL_TRANSITIONS || r.guardCstId < 0) continue;
     let geid: i32 = sysmlLowerCstExpr(ea, symArena(tp, r.ownerSymId), r.guardCstId);
     if (geid >= 0) {
@@ -415,7 +415,7 @@ function collectModelDomains(tp: usize, ea: usize, domsPtr: ptr<VarDomain>, maxD
 
   let cnt: i32 = domCntPtr[0];
   for (let i: i32 = 0; i < cnt; i += 1) {
-    let d: VarDomain = changetype<VarDomain>((domsPtr as usize) + ((i * sizeof(VarDomain)) as usize));
+    let d: VarDomain = (((domsPtr as usize) + ((i * sizeof(VarDomain)) as usize)) as VarDomain);
     finalizeDomainBounds(d);
   }
   return cnt;
@@ -541,7 +541,7 @@ function emitUnsatEmpty(buf: usize): void {
 }
 
 // Synthesize JSON boundary test vectors {var, low, mid, high, atBound}
-export fn sysmlSynthesizeBoundaryTests(tp: usize): usize {
+export function sysmlSynthesizeBoundaryTests(tp: usize): usize {
   let out: usize = stdBufNew(1024);
   stdBufByte(out, 91); // '['
   if (tp == 0) {
@@ -555,7 +555,7 @@ export fn sysmlSynthesizeBoundaryTests(tp: usize): usize {
   let cnt: i32 = collectModelDomains(tp, ea, domsPtr, maxDoms);
 
   for (let i: i32 = 0; i < cnt; i += 1) {
-    let d: VarDomain = changetype<VarDomain>((domsPtr as usize) + ((i * sizeof(VarDomain)) as usize));
+    let d: VarDomain = (((domsPtr as usize) + ((i * sizeof(VarDomain)) as usize)) as VarDomain);
     if (i > 0) stdBufByte(out, 44);
     stdBufByte(out, 123);
     emitJsonKey(out, "var" as ptr<u8>);
@@ -588,7 +588,7 @@ function collectExprVarRefs(
   depth: i32
 ): void {
   if (ea == 0 || exprId < 0 || depth > 32 || cntPtr[0] >= maxVars) return;
-  let n: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, exprId));
+  let n: SysmlExprNode = ((sysmlExprPtr(ea, exprId)) as SysmlExprNode);
   if (n.kind == SE_IDENT) {
     let nid: i32 = sysmlIntern(tp, n.textPtr, n.textLen);
     if (nid >= 0) {
@@ -606,9 +606,9 @@ function collectExprVarRefs(
 }
 
 // Falsify requirement/constraint expressions across boundary + sampled parameter points (diag 5020)
-export fn sysmlFalsifyRequirements(tp: usize, diagBufPtr: usize): i32 {
+export function sysmlFalsifyRequirements(tp: usize, diagBufPtr: usize): i32 {
   if (tp == 0) return 0;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let ea: usize = sysmlExprArenaNew(128);
   let maxDoms: i32 = 128;
   let domsPtr: ptr<VarDomain> = stdAlloc(maxDoms * sizeof(VarDomain)) as ptr<VarDomain>;
@@ -624,7 +624,7 @@ export fn sysmlFalsifyRequirements(tp: usize, diagBufPtr: usize): i32 {
   let exprBuf: ptr<i32> = stdAlloc(64 * 4) as ptr<i32>;
   let exprCntBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (!kwIs(tp, se.elemKwId, "assume" as ptr<u8>, 6)) continue;
     let aPtr: usize = symArena(tp, i);
     exprCntBox[0] = 0;
@@ -652,7 +652,7 @@ export fn sysmlFalsifyRequirements(tp: usize, diagBufPtr: usize): i32 {
   let varAtB: ptr<f64> = stdAlloc(maxDoms * 8) as ptr<f64>;
 
   for (let i: i32 = 0; i < domCount; i += 1) {
-    let d: VarDomain = changetype<VarDomain>((domsPtr as usize) + ((i * sizeof(VarDomain)) as usize));
+    let d: VarDomain = (((domsPtr as usize) + ((i * sizeof(VarDomain)) as usize)) as VarDomain);
     store<usize>((bindNames as usize) + ((i * sizeof(usize)) as usize), sysmlStrPtr(tp, d.nameId));
     bindLens[i] = sysmlStrLen(tp, d.nameId);
     let lo: f64 = d.outLow;
@@ -662,8 +662,8 @@ export fn sysmlFalsifyRequirements(tp: usize, diagBufPtr: usize): i32 {
       hi = d.initVal;
     } else if (d.hasInit == 0 && d.hasRange == 0 && d.hasMult == 0) {
       // Uninitialized free variable: allow probing slightly beyond comparison boundary when unconstrained by assume
-      if (d.hasAssumeLo == 0) lo = lo - (fabs(lo) > 1.0 ? fabs(lo) * 0.25 : 1.0);
-      if (d.hasAssumeHi == 0) hi = hi + (fabs(hi) > 1.0 ? fabs(hi) * 0.25 : 1.0);
+      if (d.hasAssumeLo == 0) lo = lo - (fabs(lo) * 0.25 if fabs(lo) > 1.0 else 1.0);
+      if (d.hasAssumeHi == 0) hi = hi + (fabs(hi) * 0.25 if fabs(hi) > 1.0 else 1.0);
     }
     if (d.hasAssumeLo != 0 && lo < d.assumeLo) lo = d.assumeLo;
     if (d.hasAssumeHi != 0 && hi > d.assumeHi) hi = d.assumeHi;
@@ -674,7 +674,7 @@ export fn sysmlFalsifyRequirements(tp: usize, diagBufPtr: usize): i32 {
     }
     varLo[i] = lo;
     varHi[i] = hi;
-    varInit[i] = d.hasInit != 0 ? d.initVal : 0.5 * (lo + hi);
+    varInit[i] = d.initVal if d.hasInit != 0 else 0.5 * (lo + hi);
     varAtB[i] = d.outAtBound;
   }
 
@@ -687,7 +687,7 @@ export fn sysmlFalsifyRequirements(tp: usize, diagBufPtr: usize): i32 {
   let rngState: i32 = 135792468;
 
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     let isReqOrCst: bool =
       kwIs(tp, se.elemKwId, "require" as ptr<u8>, 7) ||
       kwIs(tp, se.elemKwId, "constraint" as ptr<u8>, 10) ||
@@ -704,7 +704,7 @@ export fn sysmlFalsifyRequirements(tp: usize, diagBufPtr: usize): i32 {
 
     for (let j: i32 = 0; j < exprCntBox[0]; j += 1) {
       let cNodeId: i32 = exprBuf[j];
-      let cn: CstNode = changetype<CstNode>(cstNodePtr(aPtr, cNodeId));
+      let cn: CstNode = ((cstNodePtr(aPtr, cNodeId)) as CstNode);
       let eid: i32 = sysmlLowerCstExpr(ea, aPtr, cNodeId);
       if (eid < 0) continue;
 
@@ -715,7 +715,7 @@ export fn sysmlFalsifyRequirements(tp: usize, diagBufPtr: usize): i32 {
       for (let r: i32 = 0; r < refCnt; r += 1) {
         let di: i32 = -1;
         for (let k: i32 = 0; k < domCount; k += 1) {
-          let dk: VarDomain = changetype<VarDomain>((domsPtr as usize) + ((k * sizeof(VarDomain)) as usize));
+          let dk: VarDomain = (((domsPtr as usize) + ((k * sizeof(VarDomain)) as usize)) as VarDomain);
           if (dk.nameId == refIds[r]) {
             di = k;
             break;
@@ -775,7 +775,7 @@ export fn sysmlFalsifyRequirements(tp: usize, diagBufPtr: usize): i32 {
           foundCex = true;
           falsifiedCount += 1;
           if (diagBufPtr != 0) {
-            let mb: usize = stdBufNew(192);
+            let mb: StdBuf = stdBufNew(192);
             stdBufStr(mb, "Requirement falsified: counterexample (" as ptr<u8>);
             if (matchedRefs > 0) {
               for (let r: i32 = 0; r < matchedRefs; r += 1) {
@@ -873,7 +873,7 @@ function checkCoreSubsetUnsat(
   let added: i32 = 0;
   for (let i: i32 = 0; i < count; i += 1) {
     if (active[i] == 0) continue;
-    let it: CoreConstraintItem = changetype<CoreConstraintItem>((itemsPtr as usize) + ((i * sizeof(CoreConstraintItem)) as usize));
+    let it: CoreConstraintItem = (((itemsPtr as usize) + ((i * sizeof(CoreConstraintItem)) as usize)) as CoreConstraintItem);
     if (it.kind == 2) {
       // Invalid multiplicity low > high is immediately empty interval (UNSAT)
       return true;
@@ -951,7 +951,7 @@ function checkCoreSubsetUnsat(
       for (let t: i32 = 0; t < len; t += 1) {
         let vi: i32 = mVars[base + t];
         let c: f64 = mCoeffs[base + t];
-        let xIv: Interval = (vi >= 0 && vi < maxV) ? Interval.fromBounds(ivLo[vi], ivHi[vi]) : Interval.entire();
+        let xIv: Interval = Interval.fromBounds(ivLo[vi], ivHi[vi]) if (vi >= 0 && vi < maxV) else Interval.entire();
         sumIv = sumIv.add(Interval.fromPoint(c).mul(xIv));
       }
       let k: i32 = mKind[mi];
@@ -972,14 +972,14 @@ function checkCoreSubsetUnsat(
 }
 
 // Fast deletion-based MUS extraction over conflicting linear/interval bounds -> JSON {"unsat":bool,"core":[...]}
-export fn sysmlExtractUnsatCore(tp: usize): usize {
+export function sysmlExtractUnsatCore(tp: usize): usize {
   let out: usize = stdBufNew(1024);
   if (tp == 0) {
     emitUnsatEmpty(out);
     return out;
   }
 
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let ea: usize = sysmlExprArenaNew(128);
   let maxItems: i32 = 128;
   let itemsPtr: ptr<CoreConstraintItem> = stdAlloc(maxItems * sizeof(CoreConstraintItem)) as ptr<CoreConstraintItem>;
@@ -1001,11 +1001,11 @@ export fn sysmlExtractUnsatCore(tp: usize): usize {
 
   // 1. Collect invalid multiplicity bounds, attribute equality bindings, and linearizable constraints
   for (let i: i32 = 0; i < tbl.symCount && itemCount < maxItems; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     let aPtr: usize = symArena(tp, i);
 
     if (se.hasMult != 0 && se.multLow >= 0 && se.multHigh >= 0 && Interval.fromBounds(se.multLow as f64, se.multHigh as f64).isEmpty()) {
-      let lb: usize = stdBufNew(64);
+      let lb: StdBuf = stdBufNew(64);
       if (se.nameId >= 0) {
         stdBufSlice(lb, sysmlStrPtr(tp, se.nameId), sysmlStrLen(tp, se.nameId));
         stdBufByte(lb, 32);
@@ -1015,7 +1015,7 @@ export fn sysmlExtractUnsatCore(tp: usize): usize {
       stdBufStr(lb, ".." as ptr<u8>);
       stdBufI32(lb, se.multHigh);
       stdBufByte(lb, 93); // ']'
-      let it: CoreConstraintItem = changetype<CoreConstraintItem>((itemsPtr as usize) + ((itemCount * sizeof(CoreConstraintItem)) as usize));
+      let it: CoreConstraintItem = (((itemsPtr as usize) + ((itemCount * sizeof(CoreConstraintItem)) as usize)) as CoreConstraintItem);
       it.labelPtr = stdBufDataPtr(lb);
       it.labelLen = stdBufLen(lb);
       it.kind = 2;
@@ -1030,11 +1030,11 @@ export fn sysmlExtractUnsatCore(tp: usize): usize {
       let veid: i32 = sysmlLowerCstExpr(ea, aPtr, se.valCstId);
       let v: f64 = sysmlEvalExpr(ea, veid, 0, 0 as ptr<i32>, 0 as ptr<f64>, 0, okBox);
       if (okBox[0] != 0) {
-        let lb: usize = stdBufNew(64);
+        let lb: StdBuf = stdBufNew(64);
         stdBufSlice(lb, sysmlStrPtr(tp, se.nameId), sysmlStrLen(tp, se.nameId));
         stdBufStr(lb, " == " as ptr<u8>);
         pushJsonF64(lb, v);
-        let it: CoreConstraintItem = changetype<CoreConstraintItem>((itemsPtr as usize) + ((itemCount * sizeof(CoreConstraintItem)) as usize));
+        let it: CoreConstraintItem = (((itemsPtr as usize) + ((itemCount * sizeof(CoreConstraintItem)) as usize)) as CoreConstraintItem);
         it.labelPtr = stdBufDataPtr(lb);
         it.labelLen = stdBufLen(lb);
         it.kind = 1;
@@ -1066,17 +1066,17 @@ export fn sysmlExtractUnsatCore(tp: usize): usize {
       if (!sysmlLinearizeCmp(lra, ea, eid, varNameIds, lraVars, varCountPtr, tp, outKind, outVars, outCoeffs, outLen, outRhs, false)) {
         continue;
       }
-      let cn: CstNode = changetype<CstNode>(cstNodePtr(aPtr, cNid));
-      let lb: usize = stdBufNew(96);
+      let cn: CstNode = ((cstNodePtr(aPtr, cNid)) as CstNode);
+      let lb: StdBuf = stdBufNew(96);
       if (se.parentId >= 0) {
-        let pe: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, se.parentId));
+        let pe: SysmlSymEntry = ((sysmlSymPtr(tp, se.parentId)) as SysmlSymEntry);
         if (pe.nameId >= 0) {
           stdBufSlice(lb, sysmlStrPtr(tp, pe.nameId), sysmlStrLen(tp, pe.nameId));
           stdBufStr(lb, ": " as ptr<u8>);
         }
       }
       emitCstExprSlice(lb, aPtr, cn.start, cn.end);
-      let it: CoreConstraintItem = changetype<CoreConstraintItem>((itemsPtr as usize) + ((itemCount * sizeof(CoreConstraintItem)) as usize));
+      let it: CoreConstraintItem = (((itemsPtr as usize) + ((itemCount * sizeof(CoreConstraintItem)) as usize)) as CoreConstraintItem);
       it.labelPtr = stdBufDataPtr(lb);
       it.labelLen = stdBufLen(lb);
       it.kind = 0;
@@ -1123,7 +1123,7 @@ export fn sysmlExtractUnsatCore(tp: usize): usize {
   let emitted: i32 = 0;
   for (let i: i32 = 0; i < itemCount; i += 1) {
     if (active[i] == 0) continue;
-    let it: CoreConstraintItem = changetype<CoreConstraintItem>((itemsPtr as usize) + ((i * sizeof(CoreConstraintItem)) as usize));
+    let it: CoreConstraintItem = (((itemsPtr as usize) + ((i * sizeof(CoreConstraintItem)) as usize)) as CoreConstraintItem);
     if (emitted > 0) stdBufByte(out, 44);
     pushJsonStr(out, it.labelPtr, it.labelLen);
     emitted += 1;
@@ -1137,7 +1137,7 @@ import { CstArena } from "../../../dsl/linear-cst";
 @unsafe
 function emitCstExprSlice(buf: usize, aPtr: usize, start: i32, end: i32): void {
   if (aPtr == 0 || end <= start) return;
-  let ca: CstArena = changetype<CstArena>(aPtr);
+  let ca: CstArena = (aPtr as CstArena);
   let s: i32 = start;
   let e: i32 = end;
   while (s < e) {

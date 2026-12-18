@@ -2,6 +2,7 @@
 // Table-Driven GLR Parser Runtime with Stack Splitting & Cost-Ranked Recovery in ModelScript
 import { alloc, scratchAlloc, scratchMark, scratchReset } from "../stage0/arena";
 import { DslLexer, dslTokAt, DslTok, LEX_EOF, LEX_IDENT } from "./automata";
+import { glrIsPassThroughPrecRule } from "./glr-disambig";
 import { CST_ANON_LIST, CST_ERROR, CST_NODE_SIZE, CstArena, CstNode, cstAddChild, cstNewNode, cstNodePtr, cstSetField, cstSpliceOrAdd } from "./linear-cst";
 import {
   cloneStack,
@@ -65,7 +66,7 @@ function copyI32s(dst: usize, src: usize, count: i32): void {
 @unsafe
 function initUndoBuf(cap: i32): GlrUndoBuf {
   let uPtr: usize = scratchAlloc(sizeof(GlrUndoBuf));
-  let u: GlrUndoBuf = changetype<GlrUndoBuf>(uPtr);
+  let u: GlrUndoBuf = uPtr as GlrUndoBuf;
   u.idxPtr = scratchAlloc(cap * 4);
   u.stPtr = scratchAlloc(cap * 4);
   u.ndPtr = scratchAlloc(cap * 4);
@@ -96,7 +97,7 @@ function growUndoBuf(u: GlrUndoBuf, newCap: i32): void {
 
 @unsafe
 function applyUndoToStack(u: GlrUndoBuf, stackPtr: usize): void {
-  let s: GlrStack = changetype<GlrStack>(stackPtr);
+  let s: GlrStack = stackPtr as GlrStack;
   if (u.savedDepth > s.cap) {
     let nc: i32 = u.savedDepth * 2;
     let ns: usize = scratchAlloc(nc * 4);
@@ -127,7 +128,7 @@ function applyUndoToStack(u: GlrUndoBuf, stackPtr: usize): void {
 
 @unsafe
 function ensureBackupCap(stackPtr: usize, minCap: i32): void {
-  let s: GlrStack = changetype<GlrStack>(stackPtr);
+  let s: GlrStack = stackPtr as GlrStack;
   if (minCap <= s.cap) return;
   let nc: i32 = minCap * 2;
   let ns: usize = scratchAlloc(nc * 4);
@@ -155,7 +156,7 @@ function fastNewNode(a: CstArena, kind: i32, start: i32, end: i32): i32 {
     a.nodeCap = newCap;
   }
   a.nodeCount = id + 1;
-  let n: CstNode = changetype<CstNode>(a.nodesPtr + ((id * CST_NODE_SIZE) as usize));
+  let n: CstNode = (a.nodesPtr + ((id * CST_NODE_SIZE) as usize)) as CstNode;
   n.kind = kind;
   n.start = start;
   n.end = end;
@@ -179,7 +180,7 @@ function attachChildrenFast(
   setEmptySpan: bool
 ): void {
   let aNodes: usize = a.nodesPtr;
-  let pn: CstNode = changetype<CstNode>(aNodes + ((outNode * CST_NODE_SIZE) as usize));
+  let pn: CstNode = (aNodes + ((outNode * CST_NODE_SIZE) as usize)) as CstNode;
   let pFirst: i32 = -1;
   let pLast: i32 = -1;
   let pStart: i32 = -1;
@@ -187,16 +188,16 @@ function attachChildrenFast(
   for (let i: i32 = 0; i < rlen; i++) {
     let cid: i32 = load<i32>(sNodes + (((base + i) * 4) as usize));
     if (cid < 0) continue;
-    let cn: CstNode = changetype<CstNode>(aNodes + ((cid * CST_NODE_SIZE) as usize));
+    let cn: CstNode = (aNodes + ((cid * CST_NODE_SIZE) as usize)) as CstNode;
     if (cn.kind == CST_ANON_LIST) {
       if (cn.fieldId < 0) {
         let f: i32 = cn.firstChild;
         let l: i32 = cn.lastChild;
         if (f >= 0) {
           if (pFirst < 0) pFirst = f;
-          else changetype<CstNode>(aNodes + ((pLast * CST_NODE_SIZE) as usize)).nextSibling = f;
+          else ((aNodes + ((pLast * CST_NODE_SIZE) as usize)) as CstNode).nextSibling = f;
           pLast = l;
-          changetype<CstNode>(aNodes + ((l * CST_NODE_SIZE) as usize)).nextSibling = -1;
+          ((aNodes + ((l * CST_NODE_SIZE) as usize)) as CstNode).nextSibling = -1;
           if (cn.start >= 0 && (pStart < 0 || cn.start < pStart)) pStart = cn.start;
           if (cn.end > pEnd) pEnd = cn.end;
         }
@@ -206,7 +207,7 @@ function attachChildrenFast(
         pn.start = pStart;
         pn.end = pEnd;
         cstSpliceOrAdd(arenaPtr, outNode, cid, false, -1);
-        pn = changetype<CstNode>(a.nodesPtr + ((outNode * CST_NODE_SIZE) as usize));
+        pn = (a.nodesPtr + ((outNode * CST_NODE_SIZE) as usize)) as CstNode;
         pFirst = pn.firstChild;
         pLast = pn.lastChild;
         pStart = pn.start;
@@ -215,7 +216,7 @@ function attachChildrenFast(
     } else {
       cn.nextSibling = -1;
       if (pFirst < 0) pFirst = cid;
-      else changetype<CstNode>(aNodes + ((pLast * CST_NODE_SIZE) as usize)).nextSibling = cid;
+      else ((aNodes + ((pLast * CST_NODE_SIZE) as usize)) as CstNode).nextSibling = cid;
       pLast = cid;
       if (cn.start >= 0 && (pStart < 0 || cn.start < pStart)) pStart = cn.start;
       if (cn.end > pEnd) pEnd = cn.end;
@@ -254,7 +255,7 @@ export function glrParse(
 
   let lutSize: i32 = 1280;
   let useByteLut: bool = termMapCount < 255;
-  let tokLutPtr: usize = scratchAlloc(useByteLut ? lutSize : lutSize * 4);
+  let tokLutPtr: usize = scratchAlloc(lutSize if useByteLut else lutSize * 4);
   let hasHighTok: bool = false;
   for (let ti: i32 = 0; ti < termMapCount; ti++) {
     let mtk: i32 = load<i32>(termMapPtr + ((ti * 4) as usize));
@@ -266,8 +267,8 @@ export function glrParse(
     }
   }
 
-  let tokCount: i32 = lexPtr != 0 ? changetype<DslLexer>(lexPtr).tokCount : 0;
-  let toksPtr: usize = lexPtr != 0 ? changetype<DslLexer>(lexPtr).toksPtr : 0;
+  let tokCount: i32 = (lexPtr as DslLexer).tokCount if lexPtr != 0 else 0;
+  let toksPtr: usize = (lexPtr as DslLexer).toksPtr if lexPtr != 0 else 0;
   let maxSteps: i32 = 262144;
   if (tokCount > 33554431) {
     maxSteps = 2147483647;
@@ -280,7 +281,7 @@ export function glrParse(
   let steps: i32 = 0;
   let prevSavedHead: usize = 0;
   let prevTokIdx: i32 = -1;
-  let tbl: GlrTableView = changetype<GlrTableView>(tblPtr);
+  let tbl: GlrTableView = tblPtr as GlrTableView;
   let actionPtr: usize = tbl.actionPtr;
   let gotoPtr: usize = tbl.gotoPtr;
   let ruleLhsPtr: usize = tbl.ruleLhsPtr;
@@ -300,12 +301,12 @@ export function glrParse(
 
   while (steps < maxSteps) {
     steps += 1;
-    let clampedIdx: i32 = tokIdx < tokCount ? tokIdx : tokCount - 1;
-    let tok: DslTok = changetype<DslTok>(toksPtr + ((clampedIdx * 12) as usize));
+    let clampedIdx: i32 = tokIdx if tokIdx < tokCount else tokCount - 1;
+    let tok: DslTok = (toksPtr + ((clampedIdx * 12) as usize)) as DslTok;
     let tk: i32 = tok.kind;
     let termIdx: i32 = -1;
     if (tk >= 0 && tk < lutSize) {
-      termIdx = (useByteLut ? (load<u8>(tokLutPtr + (tk as usize)) as i32) : load<i32>(tokLutPtr + ((tk * 4) as usize))) - 1;
+      termIdx = ((load<u8>(tokLutPtr + (tk as usize)) as i32) if useByteLut else load<i32>(tokLutPtr + ((tk * 4) as usize))) - 1;
     } else if (hasHighTok) {
       termIdx = mapTokToTerm(tk, termMapPtr, termMapCount);
     }
@@ -314,11 +315,11 @@ export function glrParse(
     let nextHead: usize = 0;
     let acceptedNode: i32 = -1;
 
-    if (activeHead != 0 && changetype<GlrStack>(activeHead).next == 0 && termIdx >= 0) {
+    if (activeHead != 0 && (activeHead as GlrStack).next == 0 && termIdx >= 0) {
       if (activeHead != singleStack) {
-        let prevCap: i32 = changetype<GlrStack>(singleStack).cap;
+        let prevCap: i32 = (singleStack as GlrStack).cap;
         copyStackInto(activeHead, singleStack);
-        let newSCap: i32 = changetype<GlrStack>(singleStack).cap;
+        let newSCap: i32 = (singleStack as GlrStack).cap;
         if (newSCap > uCur.cap) {
           growUndoBuf(uCur, newSCap);
           growUndoBuf(uPrev, newSCap);
@@ -331,8 +332,8 @@ export function glrParse(
         activeHead = singleStack;
       }
 
-      let a: CstArena = changetype<CstArena>(arenaPtr);
-      let s: GlrStack = changetype<GlrStack>(singleStack);
+      let a: CstArena = arenaPtr as CstArena;
+      let s: GlrStack = singleStack as GlrStack;
       let sStates: usize = s.statesPtr;
       let sNodes: usize = s.nodesPtr;
       let sDepth: i32 = s.depth;
@@ -371,7 +372,7 @@ export function glrParse(
             if (rlen == 1) {
               let cid: i32 = load<i32>(sNodes + ((base * 4) as usize));
               if (cid >= 0 && fieldId > 0) {
-                let cn: CstNode = changetype<CstNode>(a.nodesPtr + ((cid * CST_NODE_SIZE) as usize));
+                let cn: CstNode = (a.nodesPtr + ((cid * CST_NODE_SIZE) as usize)) as CstNode;
                 if (cn.fieldId < 0) cn.fieldId = fieldId;
               }
               outNode = cid;
@@ -387,26 +388,40 @@ export function glrParse(
               }
               if (nonEmpty == 1) {
                 if (fieldId > 0) {
-                  let cn: CstNode = changetype<CstNode>(a.nodesPtr + ((onlyId * CST_NODE_SIZE) as usize));
+                  let cn: CstNode = (a.nodesPtr + ((onlyId * CST_NODE_SIZE) as usize)) as CstNode;
                   if (cn.fieldId < 0) cn.fieldId = fieldId;
                 }
                 outNode = onlyId;
               } else if (nonEmpty > 1) {
                 outNode = fastNewNode(a, CST_ANON_LIST, -1, -1);
-                if (fieldId > 0) changetype<CstNode>(a.nodesPtr + ((outNode * CST_NODE_SIZE) as usize)).fieldId = fieldId;
+                if (fieldId > 0) ((a.nodesPtr + ((outNode * CST_NODE_SIZE) as usize)) as CstNode).fieldId = fieldId;
                 attachChildrenFast(arenaPtr, a, outNode, sNodes, base, rlen, tokStart, false);
               }
             }
           } else {
             let rkind: i32 = rawKind & 0xffff;
+            let collapsed: i32 = -1;
+            if (fieldId == 0 && rlen >= 1 && rlen <= 2 && glrIsPassThroughPrecRule(rkind)) {
+              if (rlen == 1) {
+                let cid: i32 = load<i32>(sNodes + ((base * 4) as usize));
+                if (cid >= 0 && ((a.nodesPtr + ((cid * CST_NODE_SIZE) as usize)) as CstNode).kind != CST_ANON_LIST) collapsed = cid;
+              } else {
+                let c0: i32 = load<i32>(sNodes + ((base * 4) as usize));
+                let c1: i32 = load<i32>(sNodes + (((base + 1) * 4) as usize));
+                if (c0 >= 0 && c1 < 0 && ((a.nodesPtr + ((c0 * CST_NODE_SIZE) as usize)) as CstNode).kind != CST_ANON_LIST) collapsed = c0;
+              }
+            }
+            if (collapsed >= 0) {
+              outNode = collapsed;
+            } else {
             outNode = fastNewNode(a, rkind, -1, -1);
             let aNodes: usize = a.nodesPtr;
-            let pn: CstNode = changetype<CstNode>(aNodes + ((outNode * CST_NODE_SIZE) as usize));
+            let pn: CstNode = (aNodes + ((outNode * CST_NODE_SIZE) as usize)) as CstNode;
             if (fieldId > 0) pn.fieldId = fieldId;
             if (rlen == 1) {
               let cid: i32 = load<i32>(sNodes + ((base * 4) as usize));
               if (cid >= 0) {
-                let cn: CstNode = changetype<CstNode>(aNodes + ((cid * CST_NODE_SIZE) as usize));
+                let cn: CstNode = (aNodes + ((cid * CST_NODE_SIZE) as usize)) as CstNode;
                 if (cn.kind != CST_ANON_LIST) {
                   cn.nextSibling = -1;
                   pn.firstChild = cid;
@@ -420,7 +435,7 @@ export function glrParse(
                   }
                 } else {
                   cstSpliceOrAdd(arenaPtr, outNode, cid, false, -1);
-                  pn = changetype<CstNode>(a.nodesPtr + ((outNode * CST_NODE_SIZE) as usize));
+                  pn = (a.nodesPtr + ((outNode * CST_NODE_SIZE) as usize)) as CstNode;
                   if (pn.start < 0) {
                     pn.start = tokStart;
                     pn.end = tokStart;
@@ -432,6 +447,7 @@ export function glrParse(
               }
             } else {
               attachChildrenFast(arenaPtr, a, outNode, sNodes, base, rlen, tokStart, true);
+            }
             }
           }
 
@@ -536,13 +552,13 @@ export function glrParse(
             break;
           }
           steps += 1;
-          let nextClamped: i32 = tokIdx < tokCount ? tokIdx : tokCount - 1;
-          tok = changetype<DslTok>(toksPtr + ((nextClamped * 12) as usize));
+          let nextClamped: i32 = tokIdx if tokIdx < tokCount else tokCount - 1;
+          tok = (toksPtr + ((nextClamped * 12) as usize)) as DslTok;
           tk = tok.kind;
           tokStart = tok.start;
           tokEnd = tok.end;
           if (tk >= 0 && tk < lutSize) {
-            termIdx = (useByteLut ? (load<u8>(tokLutPtr + (tk as usize)) as i32) : load<i32>(tokLutPtr + ((tk * 4) as usize))) - 1;
+            termIdx = ((load<u8>(tokLutPtr + (tk as usize)) as i32) if useByteLut else load<i32>(tokLutPtr + ((tk * 4) as usize))) - 1;
           } else if (hasHighTok) {
             termIdx = mapTokToTerm(tk, termMapPtr, termMapCount);
           } else {
@@ -587,8 +603,8 @@ export function glrParse(
       s.reduceCount = sReduceCount;
 
       if (curBackup == 0) {
-        curBackup = newStack(uCur.savedDepth > s.cap ? uCur.savedDepth : s.cap);
-      } else if (uCur.savedDepth > changetype<GlrStack>(curBackup).cap) {
+        curBackup = newStack(uCur.savedDepth if uCur.savedDepth > s.cap else s.cap);
+      } else if (uCur.savedDepth > (curBackup as GlrStack).cap) {
         ensureBackupCap(curBackup, uCur.savedDepth);
       }
       copyStackInto(singleStack, curBackup);
@@ -596,10 +612,10 @@ export function glrParse(
       savedHead = cloneStack(curBackup);
 
       if (hasPrevBackup && prevTokIdx == tokIdx - 1) {
-        let needPrevCap: i32 = uPrev.savedDepth > uCur.savedDepth ? uPrev.savedDepth : uCur.savedDepth;
+        let needPrevCap: i32 = uPrev.savedDepth if uPrev.savedDepth > uCur.savedDepth else uCur.savedDepth;
         if (prevBackup == 0) {
-          prevBackup = newStack(needPrevCap > 64 ? needPrevCap : 64);
-        } else if (needPrevCap > changetype<GlrStack>(prevBackup).cap) {
+          prevBackup = newStack(needPrevCap if needPrevCap > 64 else 64);
+        } else if (needPrevCap > (prevBackup as GlrStack).cap) {
           ensureBackupCap(prevBackup, needPrevCap);
         }
         copyStackInto(curBackup, prevBackup);
@@ -631,7 +647,7 @@ export function glrParse(
       if ((errNodes as usize) == 0) errNodes = scratchAlloc(256 * 4) as ptr<i32>;
       if (recPtr == 0) {
         recPtr = scratchAlloc(sizeof(GlrRecoveryResult));
-        rec = changetype<GlrRecoveryResult>(recPtr);
+        rec = recPtr as GlrRecoveryResult;
       }
       if (tok.kind == LEX_EOF) {
         if (savedHead != 0) {
@@ -640,7 +656,7 @@ export function glrParse(
             let eSpanStart: i32 = tok.start;
             let eSpanEnd: i32 = tok.end;
             if (tokIdx > 0) {
-              let prevTok: DslTok = changetype<DslTok>(dslTokAt(lexPtr, tokIdx - 1));
+              let prevTok: DslTok = dslTokAt(lexPtr, tokIdx - 1) as DslTok;
               eSpanStart = prevTok.start;
               eSpanEnd = prevTok.end;
             }
@@ -654,7 +670,7 @@ export function glrParse(
         if (errCount > 0) {
           let eRoot: i32 = cstNewNode(arenaPtr, CST_ANON_LIST, 0, 0);
           if (savedHead != 0) {
-            let st: GlrStack = changetype<GlrStack>(savedHead);
+            let st: GlrStack = savedHead as GlrStack;
             for (let si: i32 = 1; si < st.depth; si++) {
               let nid: i32 = load<i32>(st.nodesPtr + ((si * 4) as usize));
               if (nid >= 0) cstAddChild(arenaPtr, eRoot, nid);
@@ -669,10 +685,10 @@ export function glrParse(
       }
 
       if (consecErrs == 0 && prevSavedHead != 0 && prevTokIdx == tokIdx - 1 && prevTokIdx >= 0) {
-        let pTok: DslTok = changetype<DslTok>(dslTokAt(lexPtr, prevTokIdx));
+        let pTok: DslTok = dslTokAt(lexPtr, prevTokIdx) as DslTok;
         let isPrevDot: bool =
           pTok.end == pTok.start + 1 &&
-          (load<u8>(changetype<DslLexer>(lexPtr).srcPtr + (pTok.start as usize)) as i32) == 46;
+          (load<u8>((lexPtr as DslLexer).srcPtr + (pTok.start as usize)) as i32) == 46;
         if (pTok.kind == LEX_IDENT || isPrevDot) {
           glrRecoverLocal(tblPtr, arenaPtr, prevSavedHead, lexPtr, prevTokIdx, termMapPtr, termMapCount, recPtr);
           if (rec.nextHead != 0 && ((pTok.kind == LEX_IDENT && rec.kind == 3 && rec.cost <= 80) || (isPrevDot && (rec.kind == 1 || rec.kind == 3)))) {
@@ -725,17 +741,17 @@ export function glrParse(
 
     consecErrs = 0;
     prevTokIdx = tokIdx;
-    if (changetype<GlrStack>(nextHead).next == 0) {
+    if ((nextHead as GlrStack).next == 0) {
       if (nextHead != singleStack) copyStackInto(nextHead, singleStack);
-      let newSCap: i32 = changetype<GlrStack>(singleStack).cap;
+      let newSCap: i32 = (singleStack as GlrStack).cap;
       if (newSCap > uCur.cap) {
         growUndoBuf(uCur, newSCap);
         growUndoBuf(uPrev, newSCap);
       }
       activeHead = singleStack;
       let canReset: bool = errCount == 0 && newSCap == markCap && uCur.cap == markCap && uPrev.cap == markCap;
-      if (savedHead != 0 && changetype<GlrStack>(savedHead).next == 0) {
-        if (prevBackup == 0) prevBackup = newStack(changetype<GlrStack>(savedHead).cap);
+      if (savedHead != 0 && (savedHead as GlrStack).next == 0) {
+        if (prevBackup == 0) prevBackup = newStack((savedHead as GlrStack).cap);
         copyStackInto(savedHead, prevBackup);
         prevSavedHead = prevBackup;
         if (canReset) {

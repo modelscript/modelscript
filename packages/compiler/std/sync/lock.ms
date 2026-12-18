@@ -28,7 +28,7 @@ export function mutexLock(mPtr: usize): void {
     return;
   }
   while (atomicExchange<i32>(mPtr, 2, ORDER_ACQUIRE) != 0) {
-    atomicWait32(mPtr, 2, -1 as i64);
+    atomicWait32(mPtr, 2, -1i64);
   }
 }
 
@@ -59,12 +59,12 @@ export function rwReadLock(rwPtr: usize): void {
   while (true) {
     let ww: i32 = atomicLoad<i32>(wwPtr, ORDER_ACQUIRE);
     if (ww > 0) {
-      atomicWait32(wwPtr, ww, -1 as i64);
+      atomicWait32(wwPtr, ww, -1i64);
       continue;
     }
     let st: i32 = atomicLoad<i32>(rwPtr, ORDER_ACQUIRE);
     if (st < 0) {
-      atomicWait32(rwPtr, st, -1 as i64);
+      atomicWait32(rwPtr, st, -1i64);
       continue;
     }
     if (atomicCas<i32>(rwPtr, st, st + 1, ORDER_ACQUIRE) == st) {
@@ -92,7 +92,7 @@ export function rwWriteLock(rwPtr: usize): void {
     }
     let st: i32 = atomicLoad<i32>(rwPtr, ORDER_ACQUIRE);
     if (st != 0) {
-      atomicWait32(rwPtr, st, -1 as i64);
+      atomicWait32(rwPtr, st, -1i64);
     }
   }
 }
@@ -122,7 +122,7 @@ export function condvarWait(cvPtr: usize, mPtr: usize): void {
   if (mPtr != 0) {
     mutexUnlock(mPtr);
   }
-  atomicWait32(cvPtr, seq, -1 as i64);
+  atomicWait32(cvPtr, seq, -1i64);
   if (mPtr != 0) {
     mutexLock(mPtr);
   }
@@ -164,7 +164,7 @@ export struct Semaphore {
 
 export function semNew(initial: i32): usize {
   let sPtr: usize = stdAlloc(sizeof(Semaphore));
-  let initVal: i32 = initial > 0 ? initial : 0;
+  let initVal: i32 = initial if initial > 0 else 0;
   atomicStore<i32>(sPtr, initVal, ORDER_RELAXED);
   return sPtr;
 }
@@ -190,7 +190,7 @@ export function semAcquire(sPtr: usize): void {
         return;
       }
     } else {
-      atomicWait32(sPtr, 0, -1 as i64);
+      atomicWait32(sPtr, 0, -1i64);
     }
   }
 }
@@ -221,7 +221,7 @@ export function onceBegin(oPtr: usize): bool {
     return true;
   }
   while (atomicLoad<i32>(oPtr, ORDER_ACQUIRE) != 2) {
-    atomicWait32(oPtr, 1, -1 as i64);
+    atomicWait32(oPtr, 1, -1i64);
   }
   return false;
 }

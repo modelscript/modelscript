@@ -57,11 +57,11 @@ struct PropEntry {
   defaultVal: f64;
 }
 
-fn strEq(aPtr: usize, aLen: i32, bPtr: usize, bLen: i32): bool {
+function strEq(aPtr: usize, aLen: i32, bPtr: usize, bLen: i32): bool {
   return symStrEq(aPtr, aLen, bPtr, bLen);
 }
 
-fn isEquationBlk(ptr: usize, len: i32): bool {
+function isEquationBlk(ptr: usize, len: i32): bool {
   if (len != 8) return false;
   return (
     load<u8>(ptr) == 101 &&
@@ -75,12 +75,12 @@ fn isEquationBlk(ptr: usize, len: i32): bool {
   );
 }
 
-fn isDerName(ptr: usize, len: i32): bool {
+function isDerName(ptr: usize, len: i32): bool {
   if (len != 3) return false;
   return load<u8>(ptr) == 100 && load<u8>(ptr + 1) == 101 && load<u8>(ptr + 2) == 114;
 }
 
-fn isConnectName(ptr: usize, len: i32): bool {
+function isConnectName(ptr: usize, len: i32): bool {
   if (len != 7) return false;
   return (
     load<u8>(ptr) == 99 && load<u8>(ptr + 1) == 111 && load<u8>(ptr + 2) == 110 &&
@@ -91,7 +91,7 @@ fn isConnectName(ptr: usize, len: i32): bool {
 
 let tmpNamePtr: usize = 0;
 
-fn makePinVarExpr(pinPtr: usize, pinLen: i32, suffixChar: i32): i32 {
+function makePinVarExpr(pinPtr: usize, pinLen: i32, suffixChar: i32): i32 {
   if (tmpNamePtr == 0) {
     tmpNamePtr = (memory.grow(1) as usize) << 16;
   }
@@ -128,18 +128,18 @@ function qtyUnitScale(uPtr: usize, uLen: i32): f64 {
 
 function evalQtyCall(callNode: SymNode): f64 {
   if (callNode.leftPtr == 0) return 0.0;
-  let numN: SymNode = changetype<SymNode>(callNode.leftPtr);
-  let v: f64 = numN.kind == 42 ? numN.floatVal : (numN.kind == 30 ? (numN.intVal as f64) : 0.0);
+  let numN: SymNode = callNode.leftPtr as SymNode;
+  let v: f64 = numN.floatVal if numN.kind == 42 else ((numN.intVal as f64) if numN.kind == 30 else 0.0);
   if (numN.nextPtr != 0) {
-    let unitN: SymNode = changetype<SymNode>(numN.nextPtr);
+    let unitN: SymNode = numN.nextPtr as SymNode;
     v *= qtyUnitScale(unitN.namePtr, unitN.nameLen);
   }
   return v;
 }
 
-fn lowerSymExpr(nodePtr: usize): i32 {
+function lowerSymExpr(nodePtr: usize): i32 {
   if (nodePtr == 0) return -1;
-  let n: SymNode = changetype<SymNode>(nodePtr);
+  let n: SymNode = nodePtr as SymNode;
   let k: i32 = n.kind;
 
   // NK_FLOAT (42)
@@ -179,15 +179,15 @@ fn lowerSymExpr(nodePtr: usize): i32 {
   return -1;
 }
 
-export fn lowerToDae(symPtr: usize, symCount: i32, targetPtr: usize, targetLen: i32): i32 {
+export function lowerToDae(symPtr: usize, symCount: i32, targetPtr: usize, targetLen: i32): i32 {
   let eqCount: i32 = 0;
   let i: i32 = 0;
   while (i < symCount) {
-    let hdr: SymBlockHeader = changetype<SymBlockHeader>(symPtr + ((i * 24) as usize));
+    let hdr: SymBlockHeader = (symPtr + ((i * 24) as usize)) as SymBlockHeader;
     if (strEq(hdr.entPtr, hdr.entLen, targetPtr, targetLen) && isEquationBlk(hdr.blkPtr, hdr.blkLen)) {
       let cur: usize = hdr.firstExpr;
       while (cur != 0) {
-        let eqNode: SymNode = changetype<SymNode>(cur);
+        let eqNode: SymNode = cur as SymNode;
         // NK_ASSIGN (36) with TK_EQ (55)
         if (eqNode.kind == 36 && eqNode.op == 55) {
           let lhs: i32 = lowerSymExpr(eqNode.leftPtr);
@@ -196,12 +196,12 @@ export fn lowerToDae(symPtr: usize, symCount: i32, targetPtr: usize, targetLen: 
           eqCount += 1;
         } else if (eqNode.kind == 37 && isConnectName(eqNode.namePtr, eqNode.nameLen)) {
           // N-ary connect(p1, p2, ...): emit p1.v = pk.v and sum(pk.i) = 0.0
-          let argA: SymNode = changetype<SymNode>(eqNode.leftPtr);
+          let argA: SymNode = eqNode.leftPtr as SymNode;
           let curPtr: usize = argA.nextPtr;
           let av: i32 = makePinVarExpr(argA.namePtr, argA.nameLen, 118); // 'v'
           let sumI: i32 = makePinVarExpr(argA.namePtr, argA.nameLen, 105); // 'i'
           while (curPtr != 0) {
-            let argB: SymNode = changetype<SymNode>(curPtr);
+            let argB: SymNode = curPtr as SymNode;
             let bv: i32 = makePinVarExpr(argB.namePtr, argB.nameLen, 118);
             dae_eq(av, bv);
             eqCount += 1;
@@ -215,7 +215,7 @@ export fn lowerToDae(symPtr: usize, symCount: i32, targetPtr: usize, targetLen: 
         } else if (eqNode.kind == NK_IF && eqNode.rightPtr != 0) {
           let wCur: usize = eqNode.rightPtr;
           while (wCur != 0) {
-            let wn: SymNode = changetype<SymNode>(wCur);
+            let wn: SymNode = wCur as SymNode;
             if (wn.kind == 36 && wn.op == 55) {
               dae_eq(lowerSymExpr(wn.leftPtr), lowerSymExpr(wn.rightPtr));
               eqCount += 1;
@@ -234,14 +234,14 @@ export fn lowerToDae(symPtr: usize, symCount: i32, targetPtr: usize, targetLen: 
 let scratchPtr: usize = 0;
 let scratchOffset: i32 = 0;
 
-fn ensureScratch(): void {
+function ensureScratch(): void {
   if (scratchPtr == 0) {
     scratchPtr = (memory.grow(1) as usize) << 16;
     scratchOffset = 0;
   }
 }
 
-fn allocScratch(bytes: i32): usize {
+function allocScratch(bytes: i32): usize {
   ensureScratch();
   if (scratchOffset + bytes > 65536) scratchOffset = 0;
   let p: usize = scratchPtr + (scratchOffset as usize);
@@ -249,7 +249,7 @@ fn allocScratch(bytes: i32): usize {
   return p;
 }
 
-fn hasModelDef(
+function hasModelDef(
   propPtr: usize,
   propCount: i32,
   symPtr: usize,
@@ -262,29 +262,29 @@ fn hasModelDef(
   if (nameLen <= 0) return false;
   let i: i32 = 0;
   while (i < symCount) {
-    let hdr: SymBlockHeader = changetype<SymBlockHeader>(symPtr + ((i * 24) as usize));
+    let hdr: SymBlockHeader = (symPtr + ((i * 24) as usize)) as SymBlockHeader;
     if (strEq(hdr.entPtr, hdr.entLen, namePtr, nameLen)) return true;
     i += 1;
   }
   let j: i32 = 0;
   while (j < propCount) {
-    let pr: PropEntry = changetype<PropEntry>(propPtr + ((j * 32) as usize));
+    let pr: PropEntry = (propPtr + ((j * 32) as usize)) as PropEntry;
     if (strEq(pr.entPtr, pr.entLen, namePtr, nameLen)) return true;
     j += 1;
   }
   let k: i32 = 0;
   while (k < annCount) {
-    let ae: SymAnnEntry = changetype<SymAnnEntry>(annPtr + ((k * 48) as usize));
+    let ae: SymAnnEntry = (annPtr + ((k * 48) as usize)) as SymAnnEntry;
     if (ae.targetKind == 4 && strEq(ae.entPtr, ae.entLen, namePtr, nameLen)) return true;
     k += 1;
   }
   return false;
 }
 
-fn findExtendsBase(annPtr: usize, annCount: i32, entPtr: usize, entLen: i32): usize {
+function findExtendsBase(annPtr: usize, annCount: i32, entPtr: usize, entLen: i32): usize {
   let k: i32 = 0;
   while (k < annCount) {
-    let ae: SymAnnEntry = changetype<SymAnnEntry>(annPtr + ((k * 48) as usize));
+    let ae: SymAnnEntry = (annPtr + ((k * 48) as usize)) as SymAnnEntry;
     if (ae.targetKind == 4 && strEq(ae.entPtr, ae.entLen, entPtr, entLen)) {
       return annPtr + ((k * 48) as usize);
     }
@@ -293,7 +293,7 @@ fn findExtendsBase(annPtr: usize, annCount: i32, entPtr: usize, entLen: i32): us
   return 0;
 }
 
-fn isParamAnn(ptr: usize, len: i32): bool {
+function isParamAnn(ptr: usize, len: i32): bool {
   // "parameter" (9) or "constant" (8)
   if (len == 9) {
     return load<u8>(ptr) == 112 && load<u8>(ptr + 1) == 97 && load<u8>(ptr + 2) == 114 &&
@@ -308,7 +308,7 @@ fn isParamAnn(ptr: usize, len: i32): bool {
   return false;
 }
 
-fn isContAnn(ptr: usize, len: i32): bool {
+function isContAnn(ptr: usize, len: i32): bool {
   // "flow" (4), "across" (6), "stream" (6), "discrete" (8)
   if (len == 4) {
     return load<u8>(ptr) == 102 && load<u8>(ptr + 1) == 108 && load<u8>(ptr + 2) == 111 && load<u8>(ptr + 3) == 119;
@@ -327,7 +327,7 @@ fn isContAnn(ptr: usize, len: i32): bool {
   return false;
 }
 
-fn hasPropAnnKind(
+function hasPropAnnKind(
   annPtr: usize,
   annCount: i32,
   entPtr: usize,
@@ -338,12 +338,12 @@ fn hasPropAnnKind(
 ): bool {
   let k: i32 = 0;
   while (k < annCount) {
-    let ae: SymAnnEntry = changetype<SymAnnEntry>(annPtr + ((k * 48) as usize));
+    let ae: SymAnnEntry = (annPtr + ((k * 48) as usize)) as SymAnnEntry;
     if (
       ae.targetKind == 2 &&
       strEq(ae.entPtr, ae.entLen, entPtr, entLen) &&
       strEq(ae.targetPtr, ae.targetLen, propPtr, propLen) &&
-      (wantParam ? isParamAnn(ae.annPtr, ae.annLen) : isContAnn(ae.annPtr, ae.annLen))
+      (isParamAnn(ae.annPtr, ae.annLen) if wantParam else isContAnn(ae.annPtr, ae.annLen))
     ) {
       return true;
     }
@@ -351,13 +351,13 @@ fn hasPropAnnKind(
   }
   let baseAnnPtr: usize = findExtendsBase(annPtr, annCount, entPtr, entLen);
   if (baseAnnPtr != 0) {
-    let baseAe: SymAnnEntry = changetype<SymAnnEntry>(baseAnnPtr);
+    let baseAe: SymAnnEntry = baseAnnPtr as SymAnnEntry;
     return hasPropAnnKind(annPtr, annCount, baseAe.targetPtr, baseAe.targetLen, propPtr, propLen, wantParam);
   }
   return false;
 }
 
-fn writePrefixed(dst: usize, prefixPtr: usize, prefixLen: i32, namePtr: usize, nameLen: i32): i32 {
+function writePrefixed(dst: usize, prefixPtr: usize, prefixLen: i32, namePtr: usize, nameLen: i32): i32 {
   let pos: i32 = 0;
   let i: i32 = 0;
   while (i < prefixLen) {
@@ -374,8 +374,8 @@ fn writePrefixed(dst: usize, prefixPtr: usize, prefixLen: i32, namePtr: usize, n
   return pos;
 }
 
-fn flattenNodeName(nodePtr: usize, dst: usize, pos: i32): i32 {
-  let n: SymNode = changetype<SymNode>(nodePtr);
+function flattenNodeName(nodePtr: usize, dst: usize, pos: i32): i32 {
+  let n: SymNode = nodePtr as SymNode;
   if (n.kind == 33) {
     // NK_IDENT
     let i: i32 = 0;
@@ -402,7 +402,7 @@ fn flattenNodeName(nodePtr: usize, dst: usize, pos: i32): i32 {
   return pos;
 }
 
-fn makePrefixedPinVarExpr(nodePtr: usize, prefixPtr: usize, prefixLen: i32, suffixChar: i32): i32 {
+function makePrefixedPinVarExpr(nodePtr: usize, prefixPtr: usize, prefixLen: i32, suffixChar: i32): i32 {
   let buf: usize = allocScratch(256);
   let pos: i32 = 0;
   let i: i32 = 0;
@@ -424,16 +424,16 @@ let loopVarLen: i32 = 0;
 let loopVarVal: i32 = 0;
 let loopVarActive: i32 = 0;
 
-fn isDaeSumCall(p: usize, l: i32): bool {
+function isDaeSumCall(p: usize, l: i32): bool {
   return l == 3 && load<u8>(p) == 115 && load<u8>(p + 1) == 117 && load<u8>(p + 2) == 109;
 }
-fn isDaeProdCall(p: usize, l: i32): bool {
+function isDaeProdCall(p: usize, l: i32): bool {
   return l == 4 && load<u8>(p) == 112 && load<u8>(p + 1) == 114 && load<u8>(p + 2) == 111 && load<u8>(p + 3) == 100;
 }
 
-fn lowerSymExprPrefixed(nodePtr: usize, prefixPtr: usize, prefixLen: i32): i32 {
+function lowerSymExprPrefixed(nodePtr: usize, prefixPtr: usize, prefixLen: i32): i32 {
   if (nodePtr == 0) return -1;
-  let n: SymNode = changetype<SymNode>(nodePtr);
+  let n: SymNode = nodePtr as SymNode;
   let k: i32 = n.kind;
   if (k == 42) return dae_real(n.floatVal);
   if (k == 30) return dae_real(n.intVal as f64);
@@ -469,15 +469,15 @@ fn lowerSymExprPrefixed(nodePtr: usize, prefixPtr: usize, prefixLen: i32): i32 {
   }
   if (k == 37 && (isDaeSumCall(n.namePtr, n.nameLen) || isDaeProdCall(n.namePtr, n.nameLen)) && n.leftPtr != 0) {
     let isProd: bool = isDaeProdCall(n.namePtr, n.nameLen);
-    let a0: SymNode = changetype<SymNode>(n.leftPtr);
+    let a0: SymNode = n.leftPtr as SymNode;
     let a1Ptr: usize = a0.nextPtr;
-    let a2Ptr: usize = a1Ptr != 0 ? changetype<SymNode>(a1Ptr).nextPtr : 0;
-    let a3Ptr: usize = a2Ptr != 0 ? changetype<SymNode>(a2Ptr).nextPtr : 0;
+    let a2Ptr: usize = (a1Ptr as SymNode).nextPtr if a1Ptr != 0 else 0;
+    let a3Ptr: usize = (a2Ptr as SymNode).nextPtr if a2Ptr != 0 else 0;
     if (a3Ptr != 0) {
-      let loN: SymNode = changetype<SymNode>(a1Ptr);
-      let hiN: SymNode = changetype<SymNode>(a2Ptr);
-      let loV: i32 = loN.kind == NK_INT ? loN.intVal : 0;
-      let hiV: i32 = hiN.kind == NK_INT ? hiN.intVal : 0;
+      let loN: SymNode = a1Ptr as SymNode;
+      let hiN: SymNode = a2Ptr as SymNode;
+      let loV: i32 = loN.intVal if loN.kind == NK_INT else 0;
+      let hiV: i32 = hiN.intVal if hiN.kind == NK_INT else 0;
       let prevPtr: usize = loopVarPtr;
       let prevLen: i32 = loopVarLen;
       let prevVal: i32 = loopVarVal;
@@ -485,12 +485,12 @@ fn lowerSymExprPrefixed(nodePtr: usize, prefixPtr: usize, prefixLen: i32): i32 {
       loopVarPtr = a0.namePtr;
       loopVarLen = a0.nameLen;
       loopVarActive = 1;
-      let acc: i32 = dae_real(isProd ? 1.0 : 0.0);
+      let acc: i32 = dae_real(1.0 if isProd else 0.0);
       let idx: i32 = loV;
       while (idx < hiV) {
         loopVarVal = idx;
         let term: i32 = lowerSymExprPrefixed(a3Ptr, prefixPtr, prefixLen);
-        acc = dae_bin(isProd ? 52 : 50, acc, term);
+        acc = dae_bin(52 if isProd else 50, acc, term);
         idx += 1;
       }
       loopVarPtr = prevPtr;
@@ -503,7 +503,7 @@ fn lowerSymExprPrefixed(nodePtr: usize, prefixPtr: usize, prefixLen: i32): i32 {
   return -1;
 }
 
-fn findOverrideVal(
+function findOverrideVal(
   propPtr: usize,
   propCount: i32,
   ovEntPtr: usize,
@@ -515,7 +515,7 @@ fn findOverrideVal(
   if (ovEntLen <= 0) return fallback;
   let j: i32 = 0;
   while (j < propCount) {
-    let pr: PropEntry = changetype<PropEntry>(propPtr + ((j * 32) as usize));
+    let pr: PropEntry = (propPtr + ((j * 32) as usize)) as PropEntry;
     if (strEq(pr.entPtr, pr.entLen, ovEntPtr, ovEntLen) && strEq(pr.propPtr, pr.propLen, namePtr, nameLen)) {
       return pr.defaultVal;
     }
@@ -524,11 +524,11 @@ fn findOverrideVal(
   return fallback;
 }
 
-fn exprContainsDerOf(nodePtr: usize, namePtr: usize, nameLen: i32): bool {
+function exprContainsDerOf(nodePtr: usize, namePtr: usize, nameLen: i32): bool {
   if (nodePtr == 0) return false;
-  let n: SymNode = changetype<SymNode>(nodePtr);
+  let n: SymNode = nodePtr as SymNode;
   if (n.kind == 37 && isDerName(n.namePtr, n.nameLen)) {
-    let arg: SymNode = changetype<SymNode>(n.leftPtr);
+    let arg: SymNode = n.leftPtr as SymNode;
     if (arg.kind == 33 && strEq(arg.namePtr, arg.nameLen, namePtr, nameLen)) return true;
   }
   if (exprContainsDerOf(n.leftPtr, namePtr, nameLen)) return true;
@@ -536,7 +536,7 @@ fn exprContainsDerOf(nodePtr: usize, namePtr: usize, nameLen: i32): bool {
   return false;
 }
 
-fn isContinuousVarInEntity(
+function isContinuousVarInEntity(
   symPtr: usize,
   symCount: i32,
   entPtr: usize,
@@ -551,13 +551,13 @@ fn isContinuousVarInEntity(
   }
   let i: i32 = 0;
   while (i < symCount) {
-    let hdr: SymBlockHeader = changetype<SymBlockHeader>(symPtr + ((i * 24) as usize));
+    let hdr: SymBlockHeader = (symPtr + ((i * 24) as usize)) as SymBlockHeader;
     if (strEq(hdr.entPtr, hdr.entLen, entPtr, entLen) && isEquationBlk(hdr.blkPtr, hdr.blkLen)) {
       let cur: usize = hdr.firstExpr;
       while (cur != 0) {
-        let eqNode: SymNode = changetype<SymNode>(cur);
+        let eqNode: SymNode = cur as SymNode;
         if (eqNode.kind == 36 && eqNode.op == 55) {
-          let lhs: SymNode = changetype<SymNode>(eqNode.leftPtr);
+          let lhs: SymNode = eqNode.leftPtr as SymNode;
           if (lhs.kind == 33 && strEq(lhs.namePtr, lhs.nameLen, namePtr, nameLen)) return true;
           if (exprContainsDerOf(eqNode.leftPtr, namePtr, nameLen)) return true;
           if (exprContainsDerOf(eqNode.rightPtr, namePtr, nameLen)) return true;
@@ -570,7 +570,7 @@ fn isContinuousVarInEntity(
   return false;
 }
 
-fn evalSymCond(
+function evalSymCond(
   nodePtr: usize,
   propPtr: usize,
   propCount: i32,
@@ -580,12 +580,12 @@ fn evalSymCond(
   ovEntLen: i32
 ): bool {
   if (nodePtr == 0) return false;
-  let n: SymNode = changetype<SymNode>(nodePtr);
+  let n: SymNode = nodePtr as SymNode;
   if (n.kind == 31) return n.intVal != 0; // NK_BOOL
   if (n.kind == 30) return n.intVal != 0; // NK_INT
   if (n.kind == 35) {
-    let lNode: SymNode = changetype<SymNode>(n.leftPtr);
-    let rNode: SymNode = changetype<SymNode>(n.rightPtr);
+    let lNode: SymNode = n.leftPtr as SymNode;
+    let rNode: SymNode = n.rightPtr as SymNode;
     let lv: f64 = 0.0;
     let rv: f64 = 0.0;
     if (lNode.kind == 42) lv = lNode.floatVal;
@@ -610,7 +610,7 @@ fn evalSymCond(
   return false;
 }
 
-fn evalStaticCond(
+function evalStaticCond(
   nodePtr: usize,
   propPtr: usize,
   propCount: i32,
@@ -620,13 +620,13 @@ fn evalStaticCond(
   ovEntLen: i32
 ): f64 {
   if (nodePtr == 0) return 0.0;
-  let n: SymNode = changetype<SymNode>(nodePtr);
+  let n: SymNode = nodePtr as SymNode;
   if (n.kind == NK_INT) return n.intVal as f64;
   if (n.kind == NK_FLOAT) return n.floatVal;
   if (n.kind == NK_IDENT) {
     let j: i32 = 0;
     while (j < propCount) {
-      let pr: PropEntry = changetype<PropEntry>(propPtr + ((j * 32) as usize));
+      let pr: PropEntry = (propPtr + ((j * 32) as usize)) as PropEntry;
       if (strEq(pr.entPtr, pr.entLen, entPtr, entLen) && strEq(pr.propPtr, pr.propLen, n.namePtr, n.nameLen)) {
         return findOverrideVal(propPtr, propCount, ovEntPtr, ovEntLen, pr.propPtr, pr.propLen, pr.defaultVal);
       }
@@ -637,12 +637,12 @@ fn evalStaticCond(
   if (n.kind == NK_BINARY) {
     let lv: f64 = evalStaticCond(n.leftPtr, propPtr, propCount, entPtr, entLen, ovEntPtr, ovEntLen);
     let rv: f64 = evalStaticCond(n.rightPtr, propPtr, propCount, entPtr, entLen, ovEntPtr, ovEntLen);
-    if (n.op == TK_EQEQ) return lv == rv ? 1.0 : 0.0;
-    if (n.op == TK_NEQ) return lv != rv ? 1.0 : 0.0;
-    if (n.op == TK_LT) return lv < rv ? 1.0 : 0.0;
-    if (n.op == TK_LTE) return lv <= rv ? 1.0 : 0.0;
-    if (n.op == TK_GT) return lv > rv ? 1.0 : 0.0;
-    if (n.op == TK_GTE) return lv >= rv ? 1.0 : 0.0;
+    if (n.op == TK_EQEQ) return 1.0 if lv == rv else 0.0;
+    if (n.op == TK_NEQ) return 1.0 if lv != rv else 0.0;
+    if (n.op == TK_LT) return 1.0 if lv < rv else 0.0;
+    if (n.op == TK_LTE) return 1.0 if lv <= rv else 0.0;
+    if (n.op == TK_GT) return 1.0 if lv > rv else 0.0;
+    if (n.op == TK_GTE) return 1.0 if lv >= rv else 0.0;
     if (n.op == TK_PLUS) return lv + rv;
     if (n.op == TK_MINUS) return lv - rv;
     if (n.op == TK_STAR) return lv * rv;
@@ -651,11 +651,11 @@ fn evalStaticCond(
   return 0.0;
 }
 
-fn isFlowAnnName(p: usize, l: i32): bool {
+function isFlowAnnName(p: usize, l: i32): bool {
   return l == 4 && load<u8>(p) == 102 && load<u8>(p + 1) == 108 && load<u8>(p + 2) == 111 && load<u8>(p + 3) == 119;
 }
 
-fn isAcrossAnnName(p: usize, l: i32): bool {
+function isAcrossAnnName(p: usize, l: i32): bool {
   if (l == 6) {
     return load<u8>(p) == 97 && load<u8>(p + 1) == 99 && load<u8>(p + 2) == 114 &&
       load<u8>(p + 3) == 111 && load<u8>(p + 4) == 115 && load<u8>(p + 5) == 115;
@@ -668,7 +668,7 @@ fn isAcrossAnnName(p: usize, l: i32): bool {
   return false;
 }
 
-fn makePrefixedPinFieldExpr(
+function makePrefixedPinFieldExpr(
   nodePtr: usize,
   prefixPtr: usize,
   prefixLen: i32,
@@ -696,7 +696,7 @@ fn makePrefixedPinFieldExpr(
   return dae_var_expr(buf, pos);
 }
 
-fn emitConnectEqs(
+function emitConnectEqs(
   argAPtr: usize,
   argBPtr: usize,
   propPtr: usize,
@@ -709,16 +709,16 @@ fn emitConnectEqs(
   prefixLen: i32
 ): i32 {
   // Check if pinA's connector type has @flow / @across annotations
-  let aNode: SymNode = changetype<SymNode>(argAPtr);
+  let aNode: SymNode = argAPtr as SymNode;
   if (annCount > 0 && aNode.kind == NK_IDENT) {
     let j: i32 = 0;
     while (j < propCount) {
-      let pr: PropEntry = changetype<PropEntry>(propPtr + ((j * 32) as usize));
+      let pr: PropEntry = (propPtr + ((j * 32) as usize)) as PropEntry;
       if (strEq(pr.entPtr, pr.entLen, entPtr, entLen) && strEq(pr.propPtr, pr.propLen, aNode.namePtr, aNode.nameLen) && pr.typeLen > 0) {
         let emitted: i32 = 0;
         let k: i32 = 0;
         while (k < annCount) {
-          let ae: SymAnnEntry = changetype<SymAnnEntry>(annPtr + ((k * 48) as usize));
+          let ae: SymAnnEntry = (annPtr + ((k * 48) as usize)) as SymAnnEntry;
           if (ae.targetKind == 2 && strEq(ae.entPtr, ae.entLen, pr.typePtr, pr.typeLen)) {
             if (isAcrossAnnName(ae.annPtr, ae.annLen)) {
               let av: i32 = makePrefixedPinFieldExpr(argAPtr, prefixPtr, prefixLen, ae.targetPtr, ae.targetLen);
@@ -748,7 +748,7 @@ fn emitConnectEqs(
   return 2;
 }
 
-fn lowerEqStmtList(
+function lowerEqStmtList(
   firstStmt: usize,
   propPtr: usize,
   propCount: i32,
@@ -764,7 +764,7 @@ fn lowerEqStmtList(
   let eqCount: i32 = 0;
   let cur: usize = firstStmt;
   while (cur != 0) {
-    let eqNode: SymNode = changetype<SymNode>(cur);
+    let eqNode: SymNode = cur as SymNode;
     if (eqNode.kind == 20) {
       // NK_BLOCK
       eqCount += lowerEqStmtList(eqNode.leftPtr, propPtr, propCount, annPtr, annCount, entPtr, entLen, prefixPtr, prefixLen, ovEntPtr, ovEntLen);
@@ -777,17 +777,17 @@ fn lowerEqStmtList(
       // Static parameter conditional equation
       let condVal: f64 = evalStaticCond(eqNode.leftPtr, propPtr, propCount, entPtr, entLen, ovEntPtr, ovEntLen);
       if (condVal != 0.0 && eqNode.rightPtr != 0) {
-        let th: SymNode = changetype<SymNode>(eqNode.rightPtr);
-        let bodyPtr: usize = th.kind == NK_BLOCK ? th.leftPtr : eqNode.rightPtr;
+        let th: SymNode = eqNode.rightPtr as SymNode;
+        let bodyPtr: usize = th.leftPtr if th.kind == NK_BLOCK else eqNode.rightPtr;
         eqCount += lowerEqStmtList(bodyPtr, propPtr, propCount, annPtr, annCount, entPtr, entLen, prefixPtr, prefixLen, ovEntPtr, ovEntLen);
       }
     } else if (eqNode.kind == NK_FOR_IN && eqNode.leftPtr != 0 && eqNode.rightPtr != 0) {
-      let rng: SymNode = changetype<SymNode>(eqNode.leftPtr);
+      let rng: SymNode = eqNode.leftPtr as SymNode;
       if ((rng.kind == NK_RANGE || rng.kind == NK_BINARY) && rng.leftPtr != 0 && rng.rightPtr != 0) {
-        let loN: SymNode = changetype<SymNode>(rng.leftPtr);
-        let hiN: SymNode = changetype<SymNode>(rng.rightPtr);
-        let loV: i32 = loN.kind == NK_INT ? loN.intVal : 0;
-        let hiV: i32 = hiN.kind == NK_INT ? hiN.intVal : 0;
+        let loN: SymNode = rng.leftPtr as SymNode;
+        let hiN: SymNode = rng.rightPtr as SymNode;
+        let loV: i32 = loN.intVal if loN.kind == NK_INT else 0;
+        let hiV: i32 = hiN.intVal if hiN.kind == NK_INT else 0;
         let prevPtr: usize = loopVarPtr;
         let prevLen: i32 = loopVarLen;
         let prevVal: i32 = loopVarVal;
@@ -798,8 +798,8 @@ fn lowerEqStmtList(
         let idx: i32 = loV;
         while (idx < hiV) {
           loopVarVal = idx;
-          let bodyNode: SymNode = changetype<SymNode>(eqNode.rightPtr);
-          let bodyPtr: usize = bodyNode.kind == NK_BLOCK ? bodyNode.leftPtr : eqNode.rightPtr;
+          let bodyNode: SymNode = eqNode.rightPtr as SymNode;
+          let bodyPtr: usize = bodyNode.leftPtr if bodyNode.kind == NK_BLOCK else eqNode.rightPtr;
           eqCount += lowerEqStmtList(bodyPtr, propPtr, propCount, annPtr, annCount, entPtr, entLen, prefixPtr, prefixLen, ovEntPtr, ovEntLen);
           idx += 1;
         }
@@ -817,7 +817,7 @@ fn lowerEqStmtList(
       eqCount += 1;
     } else if (eqNode.kind == NK_CALL && isConnectName(eqNode.namePtr, eqNode.nameLen)) {
       let argAPtr: usize = eqNode.leftPtr;
-      let argBPtr: usize = changetype<SymNode>(argAPtr).nextPtr;
+      let argBPtr: usize = (argAPtr as SymNode).nextPtr;
       eqCount += emitConnectEqs(argAPtr, argBPtr, propPtr, propCount, annPtr, annCount, entPtr, entLen, prefixPtr, prefixLen);
     }
     cur = eqNode.nextPtr;
@@ -825,7 +825,7 @@ fn lowerEqStmtList(
   return eqCount;
 }
 
-fn lowerEntityRecursive(
+function lowerEntityRecursive(
   propPtr: usize,
   propCount: i32,
   symPtr: usize,
@@ -844,7 +844,7 @@ fn lowerEntityRecursive(
   // 1. Register scalar properties and recursively flatten sub-component properties
   let j: i32 = 0;
   while (j < propCount) {
-    let pr: PropEntry = changetype<PropEntry>(propPtr + ((j * 32) as usize));
+    let pr: PropEntry = (propPtr + ((j * 32) as usize)) as PropEntry;
     if (strEq(pr.entPtr, pr.entLen, entPtr, entLen)) {
       if (hasModelDef(propPtr, propCount, symPtr, symCount, annPtr, annCount, pr.typePtr, pr.typeLen)) {
         let subPrefix: usize = allocScratch(256);
@@ -852,8 +852,8 @@ fn lowerEntityRecursive(
         store<u8>(subPrefix + (subLen as usize), 95); // '_'
         subLen += 1;
 
-        let baseOvPtr: usize = ovEntLen > 0 ? ovEntPtr : entPtr;
-        let baseOvLen: i32 = ovEntLen > 0 ? ovEntLen : entLen;
+        let baseOvPtr: usize = ovEntPtr if ovEntLen > 0 else entPtr;
+        let baseOvLen: i32 = ovEntLen if ovEntLen > 0 else entLen;
         let childOvLen: i32 = baseOvLen + 1 + pr.propLen;
         let childOvPtr: usize = allocScratch(childOvLen);
         writePrefixed(childOvPtr, baseOvPtr, baseOvLen, pr.propPtr, pr.propLen);
@@ -878,7 +878,7 @@ fn lowerEntityRecursive(
           isParam = 0;
         } else {
           let isCont: bool = isContinuousVarInEntity(symPtr, symCount, entPtr, entLen, pr.propPtr, pr.propLen);
-          isParam = isCont ? 0 : 1;
+          isParam = 0 if isCont else 1;
         }
         dae_add_var(varBuf, varLen, val, isParam);
       }
@@ -889,7 +889,7 @@ fn lowerEntityRecursive(
   // 2. Lower all equation blocks belonging to this entity with prefix
   let i: i32 = 0;
   while (i < symCount) {
-    let hdr: SymBlockHeader = changetype<SymBlockHeader>(symPtr + ((i * 24) as usize));
+    let hdr: SymBlockHeader = (symPtr + ((i * 24) as usize)) as SymBlockHeader;
     if (strEq(hdr.entPtr, hdr.entLen, entPtr, entLen) && isEquationBlk(hdr.blkPtr, hdr.blkLen)) {
       eqCount += lowerEqStmtList(hdr.firstExpr, propPtr, propCount, annPtr, annCount, entPtr, entLen, prefixPtr, prefixLen, ovEntPtr, ovEntLen);
     }
@@ -898,7 +898,7 @@ fn lowerEntityRecursive(
   return eqCount;
 }
 
-export fn lowerHierarchicalToDaeEx(
+export function lowerHierarchicalToDaeEx(
   propPtr: usize,
   propCount: i32,
   symPtr: usize,
@@ -911,7 +911,7 @@ export fn lowerHierarchicalToDaeEx(
   return lowerEntityRecursive(propPtr, propCount, symPtr, symCount, annPtr, annCount, targetPtr, targetLen, 0, 0, 0, 0);
 }
 
-export fn lowerHierarchicalToDae(
+export function lowerHierarchicalToDae(
   propPtr: usize,
   propCount: i32,
   symPtr: usize,
@@ -922,14 +922,14 @@ export fn lowerHierarchicalToDae(
   return lowerEntityRecursive(propPtr, propCount, symPtr, symCount, 0, 0, targetPtr, targetLen, 0, 0, 0, 0);
 }
 
-fn kEmitByte(outBufPtr: usize, maxCap: i32, pos: i32, b: i32): i32 {
+function kEmitByte(outBufPtr: usize, maxCap: i32, pos: i32, b: i32): i32 {
   if (pos < maxCap) {
     store<u8>(outBufPtr + (pos as usize), b as u8);
   }
   return pos + 1;
 }
 
-fn kEmitStr(outBufPtr: usize, maxCap: i32, pos: i32, s: ptr<u8>): i32 {
+function kEmitStr(outBufPtr: usize, maxCap: i32, pos: i32, s: ptr<u8>): i32 {
   let i: i32 = 0;
   while (s[i] != 0) {
     pos = kEmitByte(outBufPtr, maxCap, pos, s[i] as i32);
@@ -938,12 +938,12 @@ fn kEmitStr(outBufPtr: usize, maxCap: i32, pos: i32, s: ptr<u8>): i32 {
   return pos;
 }
 
-fn kEmitLine(outBufPtr: usize, maxCap: i32, pos: i32, s: ptr<u8>): i32 {
+function kEmitLine(outBufPtr: usize, maxCap: i32, pos: i32, s: ptr<u8>): i32 {
   pos = kEmitStr(outBufPtr, maxCap, pos, s);
   return kEmitByte(outBufPtr, maxCap, pos, 10);
 }
 
-fn kEmitI32(outBufPtr: usize, maxCap: i32, pos: i32, val: i32): i32 {
+function kEmitI32(outBufPtr: usize, maxCap: i32, pos: i32, val: i32): i32 {
   if (val == 0) {
     return kEmitByte(outBufPtr, maxCap, pos, 48);
   }
@@ -966,7 +966,7 @@ fn kEmitI32(outBufPtr: usize, maxCap: i32, pos: i32, val: i32): i32 {
   return pos;
 }
 
-export fn emitBatchedDaeGpuKernel(nVars: i32, dt: f64, steps: i32, outBufPtr: usize, maxCap: i32): i32 {
+export function emitBatchedDaeGpuKernel(nVars: i32, dt: f64, steps: i32, outBufPtr: usize, maxCap: i32): i32 {
   if (nVars <= 0 || steps <= 0 || !(dt > 0.0) || outBufPtr == 0 || maxCap <= 0) {
     return -1;
   }
@@ -976,7 +976,7 @@ export fn emitBatchedDaeGpuKernel(nVars: i32, dt: f64, steps: i32, outBufPtr: us
 
   let pos: i32 = 0;
   pos = kEmitLine(outBufPtr, maxCap, pos, "@kernel(64)");
-  pos = kEmitLine(outBufPtr, maxCap, pos, "export fn batched_dae_kernel(): void {");
+  pos = kEmitLine(outBufPtr, maxCap, pos, "export function batched_dae_kernel(): void {");
   pos = kEmitLine(outBufPtr, maxCap, pos, "  let tid: i32 = thread_id_x();");
   pos = kEmitLine(outBufPtr, maxCap, pos, "  let localIdx: i32 = local_id_x();");
   pos = kEmitStr(outBufPtr, maxCap, pos, "  let dtQ14: i32 = ");
@@ -1010,6 +1010,6 @@ export fn emitBatchedDaeGpuKernel(nVars: i32, dt: f64, steps: i32, outBufPtr: us
   return pos;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   return 0;
 }

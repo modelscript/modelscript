@@ -66,12 +66,12 @@ function isKwChar(c: i32): bool {
 function addSemEntry(headPtr: usize, ptr: usize, len: i32, kindPtr: usize, kindLen: i32, tokKind: i32): i32 {
   let cur: usize = load<usize>(headPtr);
   while (cur != 0) {
-    let e: SemEntry = changetype<SemEntry>(cur);
+    let e: SemEntry = cur as SemEntry;
     if (symStrEq(e.ptr, e.len, ptr, len)) return e.tokKind;
     cur = e.next;
   }
   let p: usize = alloc(sizeof(SemEntry));
-  let e: SemEntry = changetype<SemEntry>(p);
+  let e: SemEntry = p as SemEntry;
   e.ptr = ptr;
   e.len = len;
   e.kindPtr = kindPtr;
@@ -85,15 +85,15 @@ function addSemEntry(headPtr: usize, ptr: usize, len: i32, kindPtr: usize, kindL
 @unsafe
 function collectSemTokens(ctx: SemCtx, rawNodePtr: usize): void {
   if (rawNodePtr == 0) return;
-  let n: SymNode = changetype<SymNode>(reloc(rawNodePtr, ctx.delta));
+  let n: SymNode = reloc(rawNodePtr, ctx.delta) as SymNode;
   let namePtr: usize = reloc(n.namePtr, ctx.delta);
 
   if (n.kind == NK_CALL && symLitEq(namePtr, n.nameLen, "semanticToken")) {
     let a1Ptr: usize = n.leftPtr;
-    let a2Ptr: usize = a1Ptr != 0 ? changetype<SymNode>(reloc(a1Ptr, ctx.delta)).nextPtr : 0;
+    let a2Ptr: usize = (reloc(a1Ptr, ctx.delta) as SymNode).nextPtr if a1Ptr != 0 else 0;
     if (a1Ptr != 0 && a2Ptr != 0) {
-      let a1: SymNode = changetype<SymNode>(reloc(a1Ptr, ctx.delta));
-      let a2: SymNode = changetype<SymNode>(reloc(a2Ptr, ctx.delta));
+      let a1: SymNode = reloc(a1Ptr, ctx.delta) as SymNode;
+      let a2: SymNode = reloc(a2Ptr, ctx.delta) as SymNode;
       if (a1.kind == NK_STR && a2.kind == NK_STR && a2.nameLen > 0) {
         let kPtr: usize = reloc(a1.namePtr, ctx.delta);
         let lPtr: usize = reloc(a2.namePtr, ctx.delta);
@@ -134,7 +134,7 @@ function emitEntryListJson(out: usize, head: usize): void {
   let cur: usize = head;
   let first: i32 = 1;
   while (cur != 0) {
-    let e: SemEntry = changetype<SemEntry>(cur);
+    let e: SemEntry = cur as SemEntry;
     if (first == 0) bufByte(out, 44);
     first = 0;
     bufJsonStr(out, e.ptr as ptr<u8>, e.len);
@@ -146,7 +146,7 @@ function emitEntryListJson(out: usize, head: usize): void {
 function findEntryByKind(head: usize, tokKind: i32): usize {
   let cur: usize = head;
   while (cur != 0) {
-    let e: SemEntry = changetype<SemEntry>(cur);
+    let e: SemEntry = cur as SemEntry;
     if (e.tokKind == tokKind) return cur;
     cur = e.next;
   }
@@ -166,7 +166,7 @@ function lineColAt(srcPtr: usize, offset: i32, outLine: ptr<i32>, outCol: ptr<i3
 }
 
 @unsafe
-export fn emitSemanticLspJson(
+export function emitSemanticLspJson(
   symPtr: usize,
   symCount: i32,
   srcPtr: usize,
@@ -179,13 +179,13 @@ export fn emitSemanticLspJson(
   let typesFirstExpr: usize = 0;
   let relSymPtr: usize = symPtr + baseDelta;
   for (let i: i32 = 0; i < symCount; i++) {
-    let hdr: SymBlockHeader = changetype<SymBlockHeader>(relSymPtr + ((i * 24) as usize));
+    let hdr: SymBlockHeader = (relSymPtr + ((i * 24) as usize)) as SymBlockHeader;
     let bPtr: usize = reloc(hdr.blkPtr, baseDelta);
     if (symLitEq(bPtr, hdr.blkLen, "rules")) rulesFirstExpr = hdr.firstExpr;
     if (symLitEq(bPtr, hdr.blkLen, "types")) typesFirstExpr = hdr.firstExpr;
   }
 
-  let ctx: SemCtx = changetype<SemCtx>(alloc(sizeof(SemCtx)));
+  let ctx: SemCtx = (alloc(sizeof(SemCtx))) as SemCtx;
   ctx.kwHead = 0;
   ctx.typeHead = 0;
   ctx.opHead = 0;
@@ -198,9 +198,9 @@ export fn emitSemanticLspJson(
   if (typesFirstExpr != 0) {
     let cur: usize = typesFirstExpr;
     while (cur != 0) {
-      let st: SymNode = changetype<SymNode>(reloc(cur, baseDelta));
+      let st: SymNode = reloc(cur, baseDelta) as SymNode;
       if (st.kind == NK_ASSIGN && st.leftPtr != 0) {
-        let lhs: SymNode = changetype<SymNode>(reloc(st.leftPtr, baseDelta));
+        let lhs: SymNode = reloc(st.leftPtr, baseDelta) as SymNode;
         let tk: i32 = ctx.nextKwKind;
         let added: i32 = addSemEntry(ctx as usize + 4, reloc(lhs.namePtr, baseDelta), lhs.nameLen, "type" as usize, 4, tk);
         if (added == tk) { ctx.nextKwKind += 1; dslAddKeyword(ctx.lexPtr, reloc(lhs.namePtr, baseDelta), lhs.nameLen, tk); }
@@ -236,7 +236,7 @@ export fn emitSemanticLspJson(
   let prevWasDeclKw: i32 = 0;
 
   while (ti < 512) {
-    let tok: DslTok = changetype<DslTok>(dslTokAt(ctx.lexPtr, ti));
+    let tok: DslTok = dslTokAt(ctx.lexPtr, ti) as DslTok;
     if (tok.kind == LEX_EOF) break;
     if (firstTok == 0) bufByte(out, 44);
     firstTok = 0;
@@ -293,7 +293,7 @@ export fn emitSemanticLspJson(
   // Append keywords & types to completions
   let kwCur: usize = ctx.kwHead;
   while (kwCur != 0) {
-    let e: SemEntry = changetype<SemEntry>(kwCur);
+    let e: SemEntry = kwCur as SemEntry;
     if (firstComp == 0) bufByte(compBuf, 44);
     firstComp = 0;
     bufStr(compBuf, "{\"label\":"); bufJsonStr(compBuf, e.ptr as ptr<u8>, e.len);
@@ -305,11 +305,11 @@ export fn emitSemanticLspJson(
   bufByte(compBuf, 93);
 
   bufStr(out, "],\"definitions\":");
-  bufBytes(out, changetype<Buf>(defBuf).data, bufLen(defBuf));
+  bufBytes(out, (defBuf as Buf).data, bufLen(defBuf));
   bufStr(out, ",\"hover\":");
-  bufBytes(out, changetype<Buf>(hoverBuf).data, bufLen(hoverBuf));
+  bufBytes(out, (hoverBuf as Buf).data, bufLen(hoverBuf));
   bufStr(out, ",\"completions\":");
-  bufBytes(out, changetype<Buf>(compBuf).data, bufLen(compBuf));
+  bufBytes(out, (compBuf as Buf).data, bufLen(compBuf));
 
   let diagBuf: usize = bufNew(2048);
   bufByte(diagBuf, 91);
@@ -321,24 +321,24 @@ export fn emitSemanticLspJson(
     let varHead: usize = 0;
     let j: i32 = 0;
     while (j + 5 < tokTotal) {
-      let t0: DslTok = changetype<DslTok>(dslTokAt(ctx.lexPtr, j));
+      let t0: DslTok = dslTokAt(ctx.lexPtr, j) as DslTok;
       let t0Ptr: usize = srcPtr + (t0.start as usize);
       let t0Len: i32 = t0.end - t0.start;
       if (symLitEq(t0Ptr, t0Len, "let")) {
-        let t1: DslTok = changetype<DslTok>(dslTokAt(ctx.lexPtr, j + 1));
-        let t2: DslTok = changetype<DslTok>(dslTokAt(ctx.lexPtr, j + 2));
-        let t3: DslTok = changetype<DslTok>(dslTokAt(ctx.lexPtr, j + 3));
-        let t4: DslTok = changetype<DslTok>(dslTokAt(ctx.lexPtr, j + 4));
-        let t5: DslTok = changetype<DslTok>(dslTokAt(ctx.lexPtr, j + 5));
-        let isColon: i32 = (t2.end - t2.start == 1 && load<u8>(srcPtr + (t2.start as usize)) == 58) ? 1 : 0;
-        let isEq: i32 = (t4.end - t4.start == 1 && load<u8>(srcPtr + (t4.start as usize)) == 61) ? 1 : 0;
+        let t1: DslTok = dslTokAt(ctx.lexPtr, j + 1) as DslTok;
+        let t2: DslTok = dslTokAt(ctx.lexPtr, j + 2) as DslTok;
+        let t3: DslTok = dslTokAt(ctx.lexPtr, j + 3) as DslTok;
+        let t4: DslTok = dslTokAt(ctx.lexPtr, j + 4) as DslTok;
+        let t5: DslTok = dslTokAt(ctx.lexPtr, j + 5) as DslTok;
+        let isColon: i32 = 1 if (t2.end - t2.start == 1 && load<u8>(srcPtr + (t2.start as usize)) == 58) else 0;
+        let isEq: i32 = 1 if (t4.end - t4.start == 1 && load<u8>(srcPtr + (t4.start as usize)) == 61) else 0;
         if (t1.kind == LEX_IDENT && isColon != 0 && isEq != 0) {
           let varPtr: usize = srcPtr + (t1.start as usize);
           let varLen: i32 = t1.end - t1.start;
           let tyPtr: usize = srcPtr + (t3.start as usize);
           let tyLen: i32 = t3.end - t3.start;
-          let isNumTy: i32 = (symLitEq(tyPtr, tyLen, "i32") || symLitEq(tyPtr, tyLen, "i64") || symLitEq(tyPtr, tyLen, "f32") || symLitEq(tyPtr, tyLen, "f64") || symLitEq(tyPtr, tyLen, "bool")) ? 1 : 0;
-          let isStrTy: i32 = (symLitEq(tyPtr, tyLen, "str") || symLitEq(tyPtr, tyLen, "string")) ? 1 : 0;
+          let isNumTy: i32 = 1 if (symLitEq(tyPtr, tyLen, "i32") || symLitEq(tyPtr, tyLen, "i64") || symLitEq(tyPtr, tyLen, "f32") || symLitEq(tyPtr, tyLen, "f64") || symLitEq(tyPtr, tyLen, "bool")) else 0;
+          let isStrTy: i32 = 1 if (symLitEq(tyPtr, tyLen, "str") || symLitEq(tyPtr, tyLen, "string")) else 0;
           let mismatch: i32 = 0;
           if (isNumTy != 0 && t5.kind == LEX_STR) mismatch = 1;
           else if (isStrTy != 0 && (t5.kind == LEX_INT || t5.kind == LEX_FLOAT)) mismatch = 1;
@@ -347,7 +347,7 @@ export fn emitSemanticLspJson(
             let rhsLen: i32 = t5.end - t5.start;
             let vc: usize = varHead;
             while (vc != 0) {
-              let ve: VarTypeEntry = changetype<VarTypeEntry>(vc);
+              let ve: VarTypeEntry = vc as VarTypeEntry;
               if (symStrEq(ve.namePtr, ve.nameLen, rhsPtr, rhsLen)) {
                 if (!symStrEq(ve.tyPtr, ve.tyLen, tyPtr, tyLen)) mismatch = 1;
                 break;
@@ -355,7 +355,7 @@ export fn emitSemanticLspJson(
               vc = ve.next;
             }
           }
-          let nVar: VarTypeEntry = changetype<VarTypeEntry>(alloc(sizeof(VarTypeEntry)));
+          let nVar: VarTypeEntry = (alloc(sizeof(VarTypeEntry))) as VarTypeEntry;
           nVar.namePtr = varPtr;
           nVar.nameLen = varLen;
           nVar.tyPtr = tyPtr;
@@ -378,7 +378,7 @@ export fn emitSemanticLspJson(
             bufByte(eb, 45);
             bufI32(eb, dLc[2]); bufByte(eb, 58); bufI32(eb, dLc[3]);
             bufStr(eb, ": error: Type mismatch\n");
-            host_eprint(changetype<Buf>(eb).data as usize, bufLen(eb));
+            host_eprint((eb as Buf).data as usize, bufLen(eb));
           }
         }
       }
@@ -387,10 +387,10 @@ export fn emitSemanticLspJson(
   }
   bufByte(diagBuf, 93);
   bufStr(out, ",\"diagnostics\":");
-  bufBytes(out, changetype<Buf>(diagBuf).data, bufLen(diagBuf));
+  bufBytes(out, (diagBuf as Buf).data, bufLen(diagBuf));
   bufStr(out, "}\n");
 
-  host_print(changetype<Buf>(out).data as usize, bufLen(out));
+  host_print((out as Buf).data as usize, bufLen(out));
   return ti;
 }
 
@@ -404,7 +404,7 @@ function emitTmWordRegex(out: usize, head: usize, fallback: ptr<u8>): void {
     let cur: usize = head;
     let first: i32 = 1;
     while (cur != 0) {
-      let e: SemEntry = changetype<SemEntry>(cur);
+      let e: SemEntry = cur as SemEntry;
       if (first == 0) bufByte(out, 124); // '|'
       first = 0;
       bufBytes(out, e.ptr as ptr<u8>, e.len);
@@ -438,7 +438,7 @@ function emitTmOpRegex(out: usize, head: usize): void {
     let cur: usize = head;
     let first: i32 = 1;
     while (cur != 0) {
-      let e: SemEntry = changetype<SemEntry>(cur);
+      let e: SemEntry = cur as SemEntry;
       if (first == 0) bufByte(out, 124); // '|'
       first = 0;
       emitTmRegexEscaped(out, e.ptr as ptr<u8>, e.len);
@@ -450,7 +450,7 @@ function emitTmOpRegex(out: usize, head: usize): void {
 }
 
 @unsafe
-export fn emitTextMateJson(
+export function emitTextMateJson(
   symPtr: usize,
   symCount: i32,
   outBufPtr: usize,
@@ -465,13 +465,13 @@ export fn emitTextMateJson(
   let typesFirstExpr: usize = 0;
   let relSymPtr: usize = symPtr + baseDelta;
   for (let i: i32 = 0; i < symCount; i++) {
-    let hdr: SymBlockHeader = changetype<SymBlockHeader>(relSymPtr + ((i * 24) as usize));
+    let hdr: SymBlockHeader = (relSymPtr + ((i * 24) as usize)) as SymBlockHeader;
     let bPtr: usize = reloc(hdr.blkPtr, baseDelta);
     if (symLitEq(bPtr, hdr.blkLen, "rules")) rulesFirstExpr = hdr.firstExpr;
     if (symLitEq(bPtr, hdr.blkLen, "types")) typesFirstExpr = hdr.firstExpr;
   }
 
-  let ctx: SemCtx = changetype<SemCtx>(alloc(sizeof(SemCtx)));
+  let ctx: SemCtx = (alloc(sizeof(SemCtx))) as SemCtx;
   ctx.kwHead = 0;
   ctx.typeHead = 0;
   ctx.opHead = 0;
@@ -484,9 +484,9 @@ export fn emitTextMateJson(
   if (typesFirstExpr != 0) {
     let cur: usize = typesFirstExpr;
     while (cur != 0) {
-      let st: SymNode = changetype<SymNode>(reloc(cur, baseDelta));
+      let st: SymNode = reloc(cur, baseDelta) as SymNode;
       if (st.kind == NK_ASSIGN && st.leftPtr != 0) {
-        let lhs: SymNode = changetype<SymNode>(reloc(st.leftPtr, baseDelta));
+        let lhs: SymNode = reloc(st.leftPtr, baseDelta) as SymNode;
         let tk: i32 = ctx.nextKwKind;
         let added: i32 = addSemEntry(ctx as usize + 4, reloc(lhs.namePtr, baseDelta), lhs.nameLen, "type" as usize, 4, tk);
         if (added == tk) ctx.nextKwKind += 1;
@@ -508,7 +508,7 @@ export fn emitTextMateJson(
   emitTmOpRegex(out, ctx.opHead);
   bufStr(out, "}]}}}\n");
 
-  let ob: Buf = changetype<Buf>(out);
+  let ob: Buf = out as Buf;
   if (outBufPtr != 0) {
     if (ob.len > outCap) return -2;
     let outP: ptr<u8> = outBufPtr as ptr<u8>;

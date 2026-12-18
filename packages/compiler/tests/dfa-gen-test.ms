@@ -2,7 +2,7 @@
 import { arenaInit } from "../stage0/arena";
 import { compileRegexToDfa, dfaMatch } from "../dsl/dfa-gen";
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let idDfa: usize = compileRegexToDfa("[a-z]+", 6, 1);
   let intDfa: usize = compileRegexToDfa("[0-9]+", 6, 2);

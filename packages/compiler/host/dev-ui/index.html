@@ -169,12 +169,12 @@
   <script src="/monaco/loader.js"></script>
   <script>
     const INITIAL_MS = `// ModelScript Browser IDE (WASM LSP + In-Browser Execution)
-fn fib(n: i32): i32 {
+function fib(n: i32): i32 {
   if (n <= 1) return n;
   return fib(n - 1) + fib(n - 2);
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let ans: i32 = fib(10);
   return ans;
 }
@@ -200,7 +200,7 @@ language calc {
   }
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   return 0;
 }
 `;

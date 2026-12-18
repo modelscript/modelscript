@@ -11,13 +11,13 @@ import { MO_ARRAY_SCALARIZE } from "../languages/modelica/flattener/state";
 import { moLspDiagnostics, moLspExtractIconJson } from "../languages/modelica/lsp-service";
 import { testFinish, testNew, testRun } from "../std/test/assert";
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
-fn containsLit(bufPtr: usize, bufLen: i32, subPtr: usize, subLen: i32): bool {
+function containsLit(bufPtr: usize, bufLen: i32, subPtr: usize, subLen: i32): bool {
   if (subLen <= 0 || subLen > bufLen) return false;
   for (let i: i32 = 0; i <= bufLen - subLen; i += 1) {
     let ok: bool = true;
@@ -32,7 +32,7 @@ fn containsLit(bufPtr: usize, bufLen: i32, subPtr: usize, subLen: i32): bool {
   return false;
 }
 
-export fn test_dynamic_connect_graph_and_stream(): i32 {
+export function test_dynamic_connect_graph_and_stream(): i32 {
   // 1. Dynamic growth > 1024 ports in ConnectGraph
   let dummyDb: usize = daeBuilderNew("Dyn" as usize, 3);
   let cg: usize = connectGraphNew(dummyDb);
@@ -102,7 +102,7 @@ export fn test_dynamic_connect_graph_and_stream(): i32 {
   return 0;
 }
 
-export fn test_array_comp_and_matrix_algebra(): i32 {
+export function test_array_comp_and_matrix_algebra(): i32 {
   let moPtr: usize = "
     model MatTest
       Real cvec[4] = {i * 2.0 for i in 1:4};
@@ -167,7 +167,7 @@ export fn test_array_comp_and_matrix_algebra(): i32 {
   return 0;
 }
 
-export fn test_multi_output_and_redeclare_pkg(): i32 {
+export function test_multi_output_and_redeclare_pkg(): i32 {
   let moPtr: usize = "
     function sumProd
       input Real a;
@@ -232,7 +232,7 @@ export fn test_multi_output_and_redeclare_pkg(): i32 {
   return 0;
 }
 
-export fn test_builtins_clocks_lints_lsp(): i32 {
+export function test_builtins_clocks_lints_lsp(): i32 {
   let moBuf: usize = stdBufNew(1024);
   stdBufStr(moBuf, "
     model BuiltinClk
@@ -324,7 +324,7 @@ export fn test_builtins_clocks_lints_lsp(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let t: usize = testNew("modelica-full-parity" as usize, 20);
   testRun(t, test_dynamic_connect_graph_and_stream(), "dynamic_connect_stream" as usize, 22);
   testRun(t, test_array_comp_and_matrix_algebra(), "array_comp_matrix" as usize, 17);

@@ -3,12 +3,12 @@
 
 import { alloc, arenaInit, host_arg_count, host_arg_get, host_eprint, host_print, host_read_file } from "../../stage0/arena";
 import { ScratchPool, scratchPoolNew } from "../../std/alloc/scratch-pool";
-import { stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufReset, stdBufStr } from "../../std/text/buf";
-import { EmtSolver } from "../../std/sci/power-systems";
+import { StdBuf, stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufReset, stdBufStr } from "../../std/text/buf";
+import { EmtSolver } from "../../std/domain/power/power-systems";
 import { PscadCircuit, pscadParsePscx, pscadSimulatePscxEx, pscadSimulatePscxTraceNode } from "./pscx-parser";
 
 @unsafe
-fn strEqLit(ptr: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
+function strEqLit(ptr: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
   if (len != litLen) return false;
   for (let i: i32 = 0; i < litLen; i += 1) {
     if (load<u8>(ptr + (i as usize)) != load<u8>((lit as usize) + (i as usize))) return false;
@@ -17,7 +17,7 @@ fn strEqLit(ptr: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
 }
 
 @unsafe
-fn startsWithLit(ptr: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
+function startsWithLit(ptr: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
   if (len < litLen) return false;
   for (let i: i32 = 0; i < litLen; i += 1) {
     if (load<u8>(ptr + (i as usize)) != load<u8>((lit as usize) + (i as usize))) return false;
@@ -26,7 +26,7 @@ fn startsWithLit(ptr: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
 }
 
 @unsafe
-fn parseArgF64(ptr: usize, start: i32, len: i32): f64 {
+function parseArgF64(ptr: usize, start: i32, len: i32): f64 {
   let p: i32 = start;
   let neg: bool = false;
   if (p < len && load<u8>(ptr + (p as usize)) == 45) { neg = true; p += 1; }
@@ -46,11 +46,11 @@ fn parseArgF64(ptr: usize, start: i32, len: i32): f64 {
       else break;
     }
   }
-  return neg ? -val : val;
+  return -val if neg else val;
 }
 
 @unsafe
-fn appendFixed6(out: usize, v: f64): void {
+function appendFixed6(out: usize, v: f64): void {
   if (v < 0.0) {
     stdBufByte(out, 45);
     v = -v;
@@ -71,7 +71,7 @@ fn appendFixed6(out: usize, v: f64): void {
 }
 
 @unsafe
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) {
@@ -132,7 +132,7 @@ export fn main(): i32 {
     if (circ.faultBranchIdx >= 0) {
       let fFrom: i32 = circ.brFrom[circ.faultBranchIdx];
       let fTo: i32 = circ.brTo[circ.faultBranchIdx];
-      nodeIdx = fFrom >= 0 ? fFrom : (fTo >= 0 ? fTo : 0);
+      nodeIdx = fFrom if fFrom >= 0 else (fTo if fTo >= 0 else 0);
     } else {
       nodeIdx = 0;
     }
@@ -143,8 +143,8 @@ export fn main(): i32 {
     let outT: ptr<f64> = pool.allocF64(steps);
     let outV: ptr<f64> = pool.allocF64(steps);
     let emt: ptr<EmtSolver> = pscadSimulatePscxTraceNode(pool, circ, dt, steps, steadyInit, nodeIdx, outT, outV, steps);
-    let nPts: i32 = emt.stepCount < steps ? emt.stepCount : steps;
-    let csvOut: usize = stdBufNew(32768);
+    let nPts: i32 = emt.stepCount if emt.stepCount < steps else steps;
+    let csvOut: StdBuf = stdBufNew(32768);
     if (nodeIdx == 0) {
       stdBufStr(csvOut, "t,v0_kV" as ptr<u8>);
     } else {
@@ -168,7 +168,7 @@ export fn main(): i32 {
   }
 
   let emt: ptr<EmtSolver> = pscadSimulatePscxEx(pool, circ, dt, steps, steadyInit);
-  let out: usize = stdBufNew(256);
+  let out: StdBuf = stdBufNew(256);
   stdBufStr(out, "nodes=" as ptr<u8>);
   stdBufI32(out, circ.nNodes);
   stdBufStr(out, " branches=" as ptr<u8>);

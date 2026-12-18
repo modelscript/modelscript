@@ -12,7 +12,7 @@ import {
 } from "../stage0/arena";
 import {
   QUERY_CANCELLED,
-} from "../std/incremental/query";
+} from "../std/query/query";
 import {
   lspCoreAnalyze,
   lspCoreAnalyzeToBuf,
@@ -47,7 +47,7 @@ import { parseWithTblbGlr, tblbGlrLastArena } from "./tblb-glr-table";
 let gInputBuf: usize = 0;
 let gWarmedUp: i32 = 0;
 
-export fn lspAlloc(bytes: i32): usize {
+export function lspAlloc(bytes: i32): usize {
   arenaInit(32);
   if (bytes <= 262144) {
     if (gInputBuf == 0) gInputBuf = alloc(262144);
@@ -56,41 +56,41 @@ export fn lspAlloc(bytes: i32): usize {
   return alloc(bytes);
 }
 
-export fn lspDisposeFile(fileId: i32): i32 {
+export function lspDisposeFile(fileId: i32): i32 {
   return lspCoreDisposeFile(fileId);
 }
 
-export fn lspCancel(flag: i32): void {
+export function lspCancel(flag: i32): void {
   lspCoreCancel(flag);
 }
 
-export fn lspSaveSnapshot(outPtr: usize, maxCap: i32): i32 {
+export function lspSaveSnapshot(outPtr: usize, maxCap: i32): i32 {
   return lspCoreSaveSnapshot(outPtr, maxCap);
 }
 
-export fn lspLoadSnapshot(inPtr: usize, inLen: i32): i32 {
+export function lspLoadSnapshot(inPtr: usize, inLen: i32): i32 {
   arenaInit(32);
   return lspCoreLoadSnapshot(inPtr, inLen);
 }
 
-export fn lspMergeSnapshot(inPtr: usize, inLen: i32): i32 {
+export function lspMergeSnapshot(inPtr: usize, inLen: i32): i32 {
   arenaInit(32);
   return lspCoreMergeSnapshot(inPtr, inLen);
 }
 
-export fn lspAnalyzeBuf(srcPtr: usize, srcLen: i32): i32 {
+export function lspAnalyzeBuf(srcPtr: usize, srcLen: i32): i32 {
   let root: i32 = parseWithTblbGlr(srcPtr, srcLen);
   let arena: usize = tblbGlrLastArena();
   return lspCoreAnalyze(arena, root, srcPtr, srcLen);
 }
 
-export fn lspAnalyzeFile(fileId: i32, srcPtr: usize, srcLen: i32, durability: i32): i32 {
+export function lspAnalyzeFile(fileId: i32, srcPtr: usize, srcLen: i32, durability: i32): i32 {
   arenaInit(32);
   let prep: i32 = lspCorePrepareInput(fileId, srcPtr, srcLen, durability);
   if (prep == QUERY_CANCELLED) return QUERY_CANCELLED;
   if (prep != 0) return 0;
   let storedPtr: usize = lspCoreInputPtr(fileId);
-  let mark: usize = gWarmedUp != 0 ? arenaMark() : 0;
+  let mark: usize = arenaMark() if gWarmedUp != 0 else 0;
   let parsePtr: usize = lspCoreBuildReparseBuf(fileId, storedPtr, srcLen);
   let root: i32 = parseWithTblbGlr(parsePtr, srcLen);
   let arena: usize = tblbGlrLastArena();
@@ -100,7 +100,7 @@ export fn lspAnalyzeFile(fileId: i32, srcPtr: usize, srcLen: i32, durability: i3
   return rc;
 }
 
-export fn lspComplete(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0: i32): i32 {
+export function lspComplete(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0: i32): i32 {
   arenaInit(32);
   let mark: usize = arenaMark();
   let probePtr: usize = 0;
@@ -119,47 +119,47 @@ export fn lspComplete(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0:
   return rc;
 }
 
-export fn lspHover(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0: i32): i32 {
+export function lspHover(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0: i32): i32 {
   arenaInit(32);
   return lspCoreHover(fileId, srcPtr, srcLen, line1, col0);
 }
 
-export fn lspDefinition(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0: i32): i32 {
+export function lspDefinition(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0: i32): i32 {
   arenaInit(32);
   return lspCoreDefinition(fileId, srcPtr, srcLen, line1, col0);
 }
 
-export fn lspDocumentSymbols(fileId: i32): i32 {
+export function lspDocumentSymbols(fileId: i32): i32 {
   arenaInit(32);
   return lspCoreDocumentSymbols(fileId);
 }
 
-export fn lspFoldingRanges(fileId: i32): i32 {
+export function lspFoldingRanges(fileId: i32): i32 {
   arenaInit(32);
   return lspCoreFoldingRanges(fileId);
 }
 
-export fn lspInlayHints(fileId: i32, startLine0: i32, endLine0: i32): i32 {
+export function lspInlayHints(fileId: i32, startLine0: i32, endLine0: i32): i32 {
   arenaInit(32);
   return lspCoreInlayHints(fileId, startLine0, endLine0);
 }
 
-export fn lspSignatureHelp(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0: i32): i32 {
+export function lspSignatureHelp(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0: i32): i32 {
   arenaInit(32);
   return lspCoreSignatureHelp(fileId, srcPtr, srcLen, line1, col0);
 }
 
-export fn lspReferences(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0: i32): i32 {
+export function lspReferences(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0: i32): i32 {
   arenaInit(32);
   return lspCoreReferences(fileId, srcPtr, srcLen, line1, col0);
 }
 
-export fn lspSemanticTokens(fileId: i32): i32 {
+export function lspSemanticTokens(fileId: i32): i32 {
   arenaInit(32);
   return lspCoreSemanticTokens(fileId);
 }
 
-export fn lspFindIdentRefs(srcPtr: usize, srcLen: i32, wordPtr: usize, wordLen: i32): i32 {
+export function lspFindIdentRefs(srcPtr: usize, srcLen: i32, wordPtr: usize, wordLen: i32): i32 {
   arenaInit(32);
   let mark: usize = arenaMark();
   let root: i32 = parseWithTblbGlr(srcPtr, srcLen);
@@ -169,17 +169,17 @@ export fn lspFindIdentRefs(srcPtr: usize, srcLen: i32, wordPtr: usize, wordLen: 
   return rc;
 }
 
-export fn lspDocumentHighlight(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0: i32): i32 {
+export function lspDocumentHighlight(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0: i32): i32 {
   arenaInit(32);
   return lspCoreDocumentHighlight(fileId, srcPtr, srcLen, line1, col0);
 }
 
-export fn lspCodeAction(fileId: i32, startLine1: i32, endLine1: i32): i32 {
+export function lspCodeAction(fileId: i32, startLine1: i32, endLine1: i32): i32 {
   arenaInit(32);
   return lspCoreCodeAction(fileId, startLine1, endLine1);
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let inPath: usize = alloc(512);
   let inLen: i32 = 0;

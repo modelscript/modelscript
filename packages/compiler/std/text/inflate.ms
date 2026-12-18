@@ -185,7 +185,7 @@ export function inflateDeflate(src: usize, srcLen: i32, outBuf: usize, maxOut: i
         } else {
           let rep: i32 = 0;
           let val: i32 = 0;
-          if (sym == 16) { val = ci > 0 ? load<i32>(lens + (((ci - 1) * 4) as usize)) : 0; rep = 3 + bsRead(st, 2); }
+          if (sym == 16) { val = load<i32>(lens + (((ci - 1) * 4) as usize)) if ci > 0 else 0; rep = 3 + bsRead(st, 2); }
           else if (sym == 17) { val = 0; rep = 3 + bsRead(st, 3); }
           else { val = 0; rep = 11 + bsRead(st, 7); }
           for (let r: i32 = 0; r < rep && ci < totalCodes; r++) {

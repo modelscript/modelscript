@@ -7,18 +7,18 @@ import { stdArenaInit } from "../std/alloc/arena";
 import { ScratchPool, scratchPoolNew } from "../std/alloc/scratch-pool";
 import { fabs, isFiniteF64 } from "../std/math/elementary";
 import { stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufStr } from "../std/text/buf";
-import { DyrModelBank, DyrModelKind, dyrBankAddRecord, dyrModelBankNew } from "../std/sci/power-models/registry";
-import { ModalAnalysisResult, ModalMode } from "../std/sci/power-modal";
-import { RmsDaeSystem, rmsDaeInitFromPowerFlow } from "../std/sci/power-rms-dae";
+import { DyrModelBank, DyrModelKind, dyrBankAddRecord, dyrModelBankNew } from "../std/domain/power/models/registry";
+import { ModalAnalysisResult, ModalMode } from "../std/domain/power/power-modal";
+import { RmsDaeSystem, rmsDaeInitFromPowerFlow } from "../std/domain/power/power-rms-dae";
 import { PsseRawCase } from "../languages/psse/raw-parser";
 import { PsseDyrCase } from "../languages/psse/dyr-parser";
 import { psseBuildRmsDae, psseComputeModalAnalysis } from "../languages/psse/rms-modal-bridge";
 
-fn getMode(res: ptr<ModalAnalysisResult>, idx: i32): ptr<ModalMode> {
+function getMode(res: ptr<ModalAnalysisResult>, idx: i32): ptr<ModalMode> {
   return ((res.modes as usize) + ((idx as usize) * (sizeof(ModalMode) as usize))) as ptr<ModalMode>;
 }
 
-fn printMetric(label: ptr<u8>, val: i32): void {
+function printMetric(label: ptr<u8>, val: i32): void {
   let buf: usize = stdBufNew(128);
   stdBufStr(buf, label);
   stdBufI32(buf, val);
@@ -26,7 +26,7 @@ fn printMetric(label: ptr<u8>, val: i32): void {
   host_print(stdBufDataPtr(buf), stdBufLen(buf));
 }
 
-fn buildSyntheticGrid(
+function buildSyntheticGrid(
   pool: ptr<ScratchPool>,
   nBuses: i32,
   genStride: i32,
@@ -143,7 +143,7 @@ fn buildSyntheticGrid(
   return raw;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(64);
   let pool: ptr<ScratchPool> = scratchPoolNew(16 * 1024 * 1024);
 

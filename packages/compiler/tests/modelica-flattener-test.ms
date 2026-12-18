@@ -24,14 +24,14 @@ import { moParseProgram } from "../languages/modelica/cst-helpers";
 import { moClassBodyHash, moClassInterfaceHash, moQueryDbNew, MoQueryDb } from "../languages/modelica/queries";
 import { testFinish, testNew, testRun } from "../std/test/assert";
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
 // Test 1: Hierarchical Modelica RC Circuit (connector Pin, partial OnePort, extends, connect, simulate)
-export fn test_modelica_rc_circuit(): i32 {
+export function test_modelica_rc_circuit(): i32 {
   let moPtr: usize = "
     connector Pin
       Real v;
@@ -90,7 +90,7 @@ export fn test_modelica_rc_circuit(): i32 {
   " as usize;
 
   let bp: usize = moFlattenClass(moPtr, cstrLen(moPtr), "RCCircuit" as usize, 9, MO_ARRAY_SCALARIZE);
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+  let b: DaeBuilder = (bp as DaeBuilder);
   if (b.varCount < 10 || b.eqCount < 8) return 1;
 
   dbSimplify(bp);
@@ -112,7 +112,7 @@ export fn test_modelica_rc_circuit(): i32 {
 }
 
 // Test 2: redeclare / replaceable + annotation(Evaluate=true) via generic KvMap
-export fn test_redeclare_and_evaluate(): i32 {
+export function test_redeclare_and_evaluate(): i32 {
   let moPtr: usize = "
     model LawA
       Real y;
@@ -150,7 +150,7 @@ export fn test_redeclare_and_evaluate(): i32 {
 }
 
 // Test 3: Array-Preserving vs Scalarizing Modes + for-equation
-export fn test_array_modes(): i32 {
+export function test_array_modes(): i32 {
   let moPtr: usize = "
     model ArrayTest
       Real x[4];
@@ -178,7 +178,7 @@ export fn test_array_modes(): i32 {
 }
 
 // Test 4: Incremental Salsa Interface/Body hashes, dbComposeInto, FMI 2.0 XML, C99 HIL
-export fn test_incremental_fmu_hil(): i32 {
+export function test_incremental_fmu_hil(): i32 {
   let moPtr: usize = "model Sub input Real u; output Real y; equation y = 2.0 * u; end Sub;" as usize;
 
   let len: i32 = cstrLen(moPtr);
@@ -201,7 +201,7 @@ export fn test_incremental_fmu_hil(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let t: usize = testNew("modelica-flattener" as usize, 18);
   testRun(t, test_modelica_rc_circuit(), "rc_circuit" as usize, 10);
   testRun(t, test_redeclare_and_evaluate(), "redeclare_and_evaluate" as usize, 22);

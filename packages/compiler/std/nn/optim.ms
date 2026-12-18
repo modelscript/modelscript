@@ -9,7 +9,7 @@ export struct SgdConfig {
   weightDecay: f32;
 }
 
-export fn sgdStepF32(
+export function sgdStepF32(
   params: ptr<f32>,
   grads: ptr<f32>,
   velocity: ptr<f32>,
@@ -18,7 +18,7 @@ export fn sgdStepF32(
   momentum: f32,
   weightDecay: f32
 ): void {
-  let hasVel: bool = (velocity as usize) != 0 && momentum != (0.0 as f32);
+  let hasVel: bool = (velocity as usize) != 0 && momentum != (0.0f32);
   for (let i: i32 = 0; i < len; i += 1) {
     let g: f32 = grads[i] + weightDecay * params[i];
     if (hasVel) {
@@ -31,7 +31,7 @@ export fn sgdStepF32(
   }
 }
 
-export fn adamWStepF32(
+export function adamWStepF32(
   params: ptr<f32>,
   grads: ptr<f32>,
   mBuf: ptr<f32>,
@@ -44,16 +44,16 @@ export fn adamWStepF32(
   eps: f32,
   weightDecay: f32
 ): void {
-  let t: f64 = (stepNum > 0 ? stepNum : 1) as f64;
+  let t: f64 = (stepNum if stepNum > 0 else 1) as f64;
   let bc1: f32 = (1.0 - powF64(beta1 as f64, t)) as f32;
   let bc2: f32 = (1.0 - powF64(beta2 as f64, t)) as f32;
-  let oneMinusB1: f32 = (1.0 as f32) - beta1;
-  let oneMinusB2: f32 = (1.0 as f32) - beta2;
+  let oneMinusB1: f32 = (1.0f32) - beta1;
+  let oneMinusB2: f32 = (1.0f32) - beta2;
 
   for (let i: i32 = 0; i < len; i += 1) {
     let p: f32 = params[i];
     let g: f32 = grads[i];
-    if (weightDecay != (0.0 as f32)) {
+    if (weightDecay != (0.0f32)) {
       p = p - lr * weightDecay * p;
     }
     let m: f32 = beta1 * mBuf[i] + oneMinusB1 * g;
@@ -66,14 +66,14 @@ export fn adamWStepF32(
   }
 }
 
-export fn clipGradNormF32(grads: ptr<f32>, len: i32, maxNorm: f32): f32 {
-  let normSq: f32 = 0.0 as f32;
+export function clipGradNormF32(grads: ptr<f32>, len: i32, maxNorm: f32): f32 {
+  let normSq: f32 = 0.0f32;
   for (let i: i32 = 0; i < len; i += 1) {
     let g: f32 = grads[i];
     normSq = normSq + g * g;
   }
   let norm: f32 = sqrtF32(normSq);
-  if (norm > maxNorm && norm > (0.0 as f32)) {
+  if (norm > maxNorm && norm > (0.0f32)) {
     let scale: f32 = maxNorm / norm;
     for (let i: i32 = 0; i < len; i += 1) {
       grads[i] = grads[i] * scale;
@@ -82,15 +82,15 @@ export fn clipGradNormF32(grads: ptr<f32>, len: i32, maxNorm: f32): f32 {
   return norm;
 }
 
-export fn zeroGradF32(grads: ptr<f32>, len: i32): void {
+export function zeroGradF32(grads: ptr<f32>, len: i32): void {
   for (let i: i32 = 0; i < len; i += 1) {
-    grads[i] = 0.0 as f32;
+    grads[i] = 0.0f32;
   }
 }
 
-export fn cosineAnnealingLr(step: i32, totalSteps: i32, lrMax: f32, lrMin: f32): f32 {
+export function cosineAnnealingLr(step: i32, totalSteps: i32, lrMax: f32, lrMin: f32): f32 {
   if (totalSteps <= 0) return lrMax;
-  let s: i32 = step < 0 ? 0 : (step > totalSteps ? totalSteps : step);
+  let s: i32 = 0 if step < 0 else (totalSteps if step > totalSteps else step);
   let ratio: f64 = (s as f64) / (totalSteps as f64);
   return lrMin + ((0.5 * (1.0 + cosF64(MATH_PI * ratio))) as f32) * (lrMax - lrMin);
 }

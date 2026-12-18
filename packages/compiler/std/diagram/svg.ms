@@ -2,7 +2,8 @@
 // Self-Contained Dark/Light Theme SVG Diagram Renderer.
 // Pure GC-free ModelScript composing std/text/buf; zero \" escapes; WASM32 & x86-64 ELF64 safe.
 
-import { scratchAlloc, scratchMark, scratchReset } from "../../stage0/arena";
+import { cstrLen } from "../core/mem";
+import { stdScratchAlloc as scratchAlloc, stdScratchMark as scratchMark, stdScratchReset as scratchReset } from "../alloc/arena";
 import { fabs, roundF64 } from "../math/elementary";
 import { StdBuf as Buf, stdBufByte, stdBufI32, stdBufSlice, stdBufStr } from "../text/buf";
 import { DiagEdgeKind, DiagNodeKind, DiagramScene, diagInvertHexColor } from "./ir";
@@ -37,13 +38,6 @@ function emitAttrI32(out: usize, name: ptr<u8>, val: i32): void {
   emitQuote(out);
 }
 
-function cstrLen(p: usize): i32 {
-  if (p == 0) return 0;
-  let n: i32 = 0;
-  while ((load<u8>(p + (n as usize)) as i32) != 0) n += 1;
-  return n;
-}
-
 function hexVal(c: i32): i32 {
   if (c >= 48 && c <= 57) return c - 48;
   if (c >= 65 && c <= 70) return c - 55;
@@ -53,7 +47,7 @@ function hexVal(c: i32): i32 {
 
 function hexBrightness(hexPtr: usize, hexLen: i32): i32 {
   if (hexPtr == 0 || hexLen < 7) return 128;
-  let off: i32 = (load<u8>(hexPtr) as i32) == 35 ? 1 : 0;
+  let off: i32 = 1 if (load<u8>(hexPtr) as i32) == 35 else 0;
   if (hexLen - off < 6) return 128;
   let r: i32 = (hexVal(load<u8>(hexPtr + (off as usize)) as i32) << 4) | hexVal(load<u8>(hexPtr + ((off + 1) as usize)) as i32);
   let g: i32 = (hexVal(load<u8>(hexPtr + ((off + 2) as usize)) as i32) << 4) | hexVal(load<u8>(hexPtr + ((off + 3) as usize)) as i32);
@@ -113,7 +107,7 @@ function emitXmlEscaped(out: usize, p: usize, len: i32): void {
 }
 
 function nodeStrokeHex(kind: i32): ptr<u8> {
-  match (kind as DiagNodeKind) {
+  switch (kind as DiagNodeKind) {
     Container => { return "#475569" as ptr<u8>; },
     Block => { return "#38bdf8" as ptr<u8>; },
     Port => { return "#60a5fa" as ptr<u8>; },
@@ -125,7 +119,7 @@ function nodeStrokeHex(kind: i32): ptr<u8> {
 }
 
 function nodeFillHex(kind: i32): ptr<u8> {
-  match (kind as DiagNodeKind) {
+  switch (kind as DiagNodeKind) {
     Container => { return "#0f172a" as ptr<u8>; },
     Block => { return "#162235" as ptr<u8>; },
     Port => { return "#172554" as ptr<u8>; },
@@ -137,7 +131,7 @@ function nodeFillHex(kind: i32): ptr<u8> {
 }
 
 function nodeStereotypeLit(kind: i32): ptr<u8> {
-  match (kind as DiagNodeKind) {
+  switch (kind as DiagNodeKind) {
     Container => { return "package" as ptr<u8>; },
     Block => { return "block" as ptr<u8>; },
     Port => { return "port" as ptr<u8>; },
@@ -149,7 +143,7 @@ function nodeStereotypeLit(kind: i32): ptr<u8> {
 }
 
 function edgeHex(kind: i32): ptr<u8> {
-  match (kind as DiagEdgeKind) {
+  switch (kind as DiagEdgeKind) {
     Assoc => { return "#94a3b8" as ptr<u8>; },
     Specializes => { return "#38bdf8" as ptr<u8>; },
     TypedBy => { return "#a78bfa" as ptr<u8>; },
@@ -160,7 +154,7 @@ function edgeHex(kind: i32): ptr<u8> {
 }
 
 function edgeMarkerUrl(kind: i32): ptr<u8> {
-  match (kind as DiagEdgeKind) {
+  switch (kind as DiagEdgeKind) {
     Assoc => { return "url(#diag-arrow-assoc)" as ptr<u8>; },
     Specializes => { return "url(#diag-arrow-spec)" as ptr<u8>; },
     TypedBy => { return "url(#diag-arrow-typed)" as ptr<u8>; },
@@ -171,7 +165,7 @@ function edgeMarkerUrl(kind: i32): ptr<u8> {
 }
 
 function edgeStereotypeLit(kind: i32): ptr<u8> {
-  match (kind as DiagEdgeKind) {
+  switch (kind as DiagEdgeKind) {
     Assoc => { return "assoc" as ptr<u8>; },
     Specializes => { return "specializes" as ptr<u8>; },
     TypedBy => { return "typed by" as ptr<u8>; },
@@ -199,7 +193,7 @@ function emitMarker(
   emitAttrLit(out, "orient" as ptr<u8>, "auto-start-reverse" as ptr<u8>);
   stdBufStr(out, "><path" as ptr<u8>);
   emitAttrLit(out, "d" as ptr<u8>, "M 0 1 L 10 5 L 0 9 z" as ptr<u8>);
-  emitAttrThemeHex(out, "fill" as ptr<u8>, isHollow ? bgHex : colorHex, isDark);
+  emitAttrThemeHex(out, "fill" as ptr<u8>, bgHex if isHollow else colorHex, isDark);
   emitAttrThemeHex(out, "stroke" as ptr<u8>, colorHex, isDark);
   emitAttrLit(out, "stroke-width" as ptr<u8>, "1.5" as ptr<u8>);
   stdBufStr(out, "/></marker>" as ptr<u8>);
@@ -218,11 +212,11 @@ function computeDepth(sc: DiagramScene, n: i32, idx: i32): i32 {
   return d;
 }
 
-export fn diagRenderSvg(scPtr: usize, out: ptr<Buf>): i32 {
+export function diagRenderSvg(scPtr: usize, out: ptr<Buf>): i32 {
   let outAddr: usize = out as usize;
   if (scPtr == 0 || outAddr == 0) return -1;
 
-  let sc: DiagramScene = changetype<DiagramScene>(scPtr);
+  let sc: DiagramScene = (scPtr as DiagramScene);
   let n: i32 = sc.nodeCount;
   let m: i32 = sc.edgeCount;
   let isDark: bool = sc.darkTheme != 0;
@@ -303,7 +297,7 @@ export fn diagRenderSvg(scPtr: usize, out: ptr<Buf>): i32 {
 
   // 1. Render Container frames back-to-front by nesting depth
   let mark: usize = scratchMark();
-  let nAlloc: i32 = n > 0 ? n : 1;
+  let nAlloc: i32 = n if n > 0 else 1;
   let nodeDepth: ptr<i32> = scratchAlloc(nAlloc * 4) as ptr<i32>;
   let maxDepth: i32 = 0;
   for (let i: i32 = 0; i < n; i += 1) {
@@ -381,7 +375,7 @@ export fn diagRenderSvg(scPtr: usize, out: ptr<Buf>): i32 {
         stdBufI32(outAddr, roundF64(sc.ptsY[off + k]) as i32);
       }
       let midIdx: i32 = len / 2;
-      let prevIdx: i32 = midIdx > 0 ? midIdx - 1 : 0;
+      let prevIdx: i32 = midIdx - 1 if midIdx > 0 else 0;
       lx = roundF64((sc.ptsX[off + prevIdx] + sc.ptsX[off + midIdx]) * 0.5) as i32;
       ly = (roundF64((sc.ptsY[off + prevIdx] + sc.ptsY[off + midIdx]) * 0.5) as i32) - 6;
     } else {
@@ -491,7 +485,7 @@ export fn diagRenderSvg(scPtr: usize, out: ptr<Buf>): i32 {
     }
 
     // Primary label
-    let labelY: i32 = nh >= 44 ? (ny + 35) : (ny + nh / 2 + 4);
+    let labelY: i32 = (ny + 35) if nh >= 44 else (ny + nh / 2 + 4);
     stdBufStr(outAddr, "    <text" as ptr<u8>);
     emitAttrI32(outAddr, "x" as ptr<u8>, nx + nw / 2);
     emitAttrI32(outAddr, "y" as ptr<u8>, labelY);

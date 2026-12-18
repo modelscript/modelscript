@@ -3,7 +3,7 @@
 
 import { stdAlloc, stdArenaInit } from "../std/alloc/arena";
 import { absF32, sqrtF32 } from "../std/math/elementary";
-import { mat4Identity, mat4New, mat4Translate, packRgba8Bytes } from "../std/gfx/math";
+import { mat4Identity, mat4New, mat4Translate, packRgba8Bytes } from "../std/platform/gfx/math";
 import {
   GFX_BACKEND_SOFT,
   GFX_BUF_INDEX,
@@ -15,8 +15,8 @@ import {
   gfxCreateDevice,
   gfxDeviceGetBuffer,
   gfxDeviceGetTexture,
-} from "../std/gfx/rhi";
-import { gfxSoftCountNonBgPixels, gfxSoftSubmit } from "../std/gfx/backend_soft";
+} from "../std/platform/gfx/rhi";
+import { gfxSoftCountNonBgPixels, gfxSoftSubmit } from "../std/platform/gfx/backend_soft";
 import {
   GfxMesh,
   gfx3dBegin,
@@ -25,7 +25,7 @@ import {
   gfx3dEncoder,
   gfx3dEnd,
   gfx3dSetCamera,
-} from "../std/gfx/gfx3d";
+} from "../std/platform/gfx/gfx3d";
 import {
   geomCreateCylinder,
   geomCreateFlangedPump,
@@ -34,7 +34,7 @@ import {
   geomCreatePipePolyline,
   geomCreateRibbedTank,
   geomCreateStairsAndHandrail,
-} from "../std/gfx/geom3d";
+} from "../std/platform/gfx/geom3d";
 import {
   GLB_CHUNK_BIN,
   GLB_CHUNK_JSON,
@@ -42,12 +42,12 @@ import {
   GLB_VERSION,
   glbParseFirstMesh,
   glbValidateHeader,
-} from "../std/gfx/gltf";
-import { hdrDecodeRgbeToRgba8, hdrGenerateSkyTexture } from "../std/gfx/hdr";
+} from "../std/platform/gfx/gltf";
+import { hdrDecodeRgbeToRgba8, hdrGenerateSkyTexture } from "../std/platform/gfx/hdr";
 
 function validateMesh(devPtr: usize, meshPtr: usize): i32 {
   if (meshPtr == 0) return 1;
-  let mesh: GfxMesh = changetype<GfxMesh>(meshPtr);
+  let mesh: GfxMesh = (meshPtr as GfxMesh);
   if (mesh.vertexCount <= 0 || mesh.indexCount <= 0) return 2;
   if ((mesh.indexCount % 3) != 0) return 3;
   if (mesh.vbufId <= 0 || mesh.ibufId <= 0) return 4;
@@ -55,8 +55,8 @@ function validateMesh(devPtr: usize, meshPtr: usize): i32 {
   let vbPtr: usize = gfxDeviceGetBuffer(devPtr, mesh.vbufId);
   let ibPtr: usize = gfxDeviceGetBuffer(devPtr, mesh.ibufId);
   if (vbPtr == 0 || ibPtr == 0) return 5;
-  let vb: GfxBuffer = changetype<GfxBuffer>(vbPtr);
-  let ib: GfxBuffer = changetype<GfxBuffer>(ibPtr);
+  let vb: GfxBuffer = (vbPtr as GfxBuffer);
+  let ib: GfxBuffer = (ibPtr as GfxBuffer);
   if ((vb.usage & GFX_BUF_VERTEX) == 0 || (ib.usage & GFX_BUF_INDEX) == 0) return 6;
 
   let vData: usize = gfxBufferDataPtr(devPtr, mesh.vbufId);
@@ -76,8 +76,8 @@ function validateMesh(devPtr: usize, meshPtr: usize): i32 {
     let v: f32 = load<f32>(vp + 44);
     if (px != px || py != py || pz != pz) return 8;
     let nLen: f32 = sqrtF32(nx * nx + ny * ny + nz * nz);
-    if (nLen < (0.95 as f32) || nLen > (1.05 as f32)) return 9;
-    if (ca < (0.99 as f32) || u != u || v != v) return 10;
+    if (nLen < (0.95f32) || nLen > (1.05f32)) return 9;
+    if (ca < (0.99f32) || u != u || v != v) return 10;
   }
 
   for (let i: i32 = 0; i < mesh.indexCount; i += 1) {
@@ -88,18 +88,18 @@ function validateMesh(devPtr: usize, meshPtr: usize): i32 {
   return 0;
 }
 
-export fn allocTestBuf(bytes: i32): usize {
+export function allocTestBuf(bytes: i32): usize {
   return stdAlloc(bytes);
 }
 
-export fn testExternalGlb(bufPtr: usize, byteLen: i32): i32 {
+export function testExternalGlb(bufPtr: usize, byteLen: i32): i32 {
   let devPtr: usize = gfxCreateDevice(GFX_BACKEND_SOFT, 64, 64);
   if (devPtr == 0) return 100;
   if (glbValidateHeader(bufPtr, byteLen) != 1) return 101;
-  let meshPtr: usize = glbParseFirstMesh(devPtr, bufPtr, byteLen, 0.4 as f32, 0.7 as f32, 0.9 as f32);
+  let meshPtr: usize = glbParseFirstMesh(devPtr, bufPtr, byteLen, 0.4f32, 0.7f32, 0.9f32);
   let rc: i32 = validateMesh(devPtr, meshPtr);
   if (rc != 0) return 110 + rc;
-  let mesh: GfxMesh = changetype<GfxMesh>(meshPtr);
+  let mesh: GfxMesh = (meshPtr as GfxMesh);
   if (mesh.vertexCount < 3 || mesh.indexCount < 3) return 130;
   return 0;
 }
@@ -107,7 +107,7 @@ export fn testExternalGlb(bufPtr: usize, byteLen: i32): i32 {
 function buildSyntheticGlb(outLenPtr: usize): usize {
   let jsonPtr: usize = "{'asset':{'version':'2.0'},'meshes':[{'primitives':[{'attributes':{'POSITION':0,'NORMAL':1,'TEXCOORD_0':2},'indices':3}]}],'buffers':[{'byteLength':104}],'bufferViews':[{'buffer':0,'byteOffset':0,'byteLength':36},{'buffer':0,'byteOffset':36,'byteLength':36},{'buffer':0,'byteOffset':72,'byteLength':24},{'buffer':0,'byteOffset':96,'byteLength':8}],'accessors':[{'bufferView':0,'componentType':5126,'count':3,'type':'VEC3'},{'bufferView':1,'componentType':5126,'count':3,'type':'VEC3'},{'bufferView':2,'componentType':5126,'count':3,'type':'VEC2'},{'bufferView':3,'componentType':5123,'count':3,'type':'SCALAR'}]}" as usize;
   let rawJsonLen: i32 = 0;
-  while (load<u8>(jsonPtr + (rawJsonLen as usize)) != (0 as u8)) {
+  while (load<u8>(jsonPtr + (rawJsonLen as usize)) != (0u8)) {
     rawJsonLen += 1;
   }
   let jsonPadLen: i32 = (rawJsonLen + 3) & -4;
@@ -125,11 +125,11 @@ function buildSyntheticGlb(outLenPtr: usize): usize {
   let jDst: usize = buf + 20;
   for (let i: i32 = 0; i < rawJsonLen; i += 1) {
     let ch: u8 = load<u8>(jsonPtr + (i as usize));
-    if (ch == (39 as u8)) ch = 34 as u8;
+    if (ch == (39u8)) ch = 34u8;
     store<u8>(jDst + (i as usize), ch);
   }
   for (let i: i32 = rawJsonLen; i < jsonPadLen; i += 1) {
-    store<u8>(jDst + (i as usize), 32 as u8);
+    store<u8>(jDst + (i as usize), 32u8);
   }
 
   // BIN chunk
@@ -139,104 +139,104 @@ function buildSyntheticGlb(outLenPtr: usize): usize {
   let bDst: usize = buf + binHdrOff + 8;
 
   // POSITION (3 x vec3 f32 = 36 bytes)
-  store<f32>(bDst + 0, -0.5 as f32);
-  store<f32>(bDst + 4, 0.0 as f32);
-  store<f32>(bDst + 8, 0.0 as f32);
-  store<f32>(bDst + 12, 0.5 as f32);
-  store<f32>(bDst + 16, 0.0 as f32);
-  store<f32>(bDst + 20, 0.0 as f32);
-  store<f32>(bDst + 24, 0.0 as f32);
-  store<f32>(bDst + 28, 1.0 as f32);
-  store<f32>(bDst + 32, 0.0 as f32);
+  store<f32>(bDst + 0, -0.5f32);
+  store<f32>(bDst + 4, 0.0f32);
+  store<f32>(bDst + 8, 0.0f32);
+  store<f32>(bDst + 12, 0.5f32);
+  store<f32>(bDst + 16, 0.0f32);
+  store<f32>(bDst + 20, 0.0f32);
+  store<f32>(bDst + 24, 0.0f32);
+  store<f32>(bDst + 28, 1.0f32);
+  store<f32>(bDst + 32, 0.0f32);
 
   // NORMAL (3 x vec3 f32 = 36 bytes)
   for (let k: i32 = 0; k < 3; k += 1) {
     let nOff: usize = (36 + k * 12) as usize;
-    store<f32>(bDst + nOff, 0.0 as f32);
-    store<f32>(bDst + nOff + 4, 0.0 as f32);
-    store<f32>(bDst + nOff + 8, 1.0 as f32);
+    store<f32>(bDst + nOff, 0.0f32);
+    store<f32>(bDst + nOff + 4, 0.0f32);
+    store<f32>(bDst + nOff + 8, 1.0f32);
   }
 
   // TEXCOORD_0 (3 x vec2 f32 = 24 bytes)
-  store<f32>(bDst + 72, 0.0 as f32);
-  store<f32>(bDst + 76, 0.0 as f32);
-  store<f32>(bDst + 80, 1.0 as f32);
-  store<f32>(bDst + 84, 0.0 as f32);
-  store<f32>(bDst + 88, 0.5 as f32);
-  store<f32>(bDst + 92, 1.0 as f32);
+  store<f32>(bDst + 72, 0.0f32);
+  store<f32>(bDst + 76, 0.0f32);
+  store<f32>(bDst + 80, 1.0f32);
+  store<f32>(bDst + 84, 0.0f32);
+  store<f32>(bDst + 88, 0.5f32);
+  store<f32>(bDst + 92, 1.0f32);
 
   // INDICES (3 x u16 = 6 bytes + 2 pad)
-  store<u16>(bDst + 96, 0 as u16);
-  store<u16>(bDst + 98, 1 as u16);
-  store<u16>(bDst + 100, 2 as u16);
-  store<u16>(bDst + 102, 0 as u16);
+  store<u16>(bDst + 96, 0u16);
+  store<u16>(bDst + 98, 1u16);
+  store<u16>(bDst + 100, 2u16);
+  store<u16>(bDst + 102, 0u16);
 
   store<i32>(outLenPtr, totalLen);
   return buf;
 }
 
-export fn runGeom3dTest(): i32 {
+export function runGeom3dTest(): i32 {
   stdArenaInit(128);
 
   let devPtr: usize = gfxCreateDevice(GFX_BACKEND_SOFT, 128, 128);
   if (devPtr == 0) return 1;
 
   // 1. Cylinder
-  let mCyl: usize = geomCreateCylinder(devPtr, 0.5 as f32, 1.8 as f32, 16, 0.8 as f32, 0.3 as f32, 0.2 as f32);
+  let mCyl: usize = geomCreateCylinder(devPtr, 0.5f32, 1.8f32, 16, 0.8f32, 0.3f32, 0.2f32);
   if (validateMesh(devPtr, mCyl) != 0) return 10 + validateMesh(devPtr, mCyl);
 
   // 2. Pipe polyline with 4 points
   let pts: usize = stdAlloc(48);
-  store<f32>(pts + 0, 0.0 as f32); store<f32>(pts + 4, 0.0 as f32); store<f32>(pts + 8, 0.0 as f32);
-  store<f32>(pts + 12, 1.2 as f32); store<f32>(pts + 16, 0.0 as f32); store<f32>(pts + 20, 0.0 as f32);
-  store<f32>(pts + 24, 1.2 as f32); store<f32>(pts + 28, 1.0 as f32); store<f32>(pts + 32, 0.0 as f32);
-  store<f32>(pts + 36, 1.2 as f32); store<f32>(pts + 40, 1.0 as f32); store<f32>(pts + 44, 1.2 as f32);
-  let mPipe: usize = geomCreatePipePolyline(devPtr, pts, 4, 0.12 as f32, 10, 0.2 as f32, 0.6 as f32, 0.9 as f32);
+  store<f32>(pts + 0, 0.0f32); store<f32>(pts + 4, 0.0f32); store<f32>(pts + 8, 0.0f32);
+  store<f32>(pts + 12, 1.2f32); store<f32>(pts + 16, 0.0f32); store<f32>(pts + 20, 0.0f32);
+  store<f32>(pts + 24, 1.2f32); store<f32>(pts + 28, 1.0f32); store<f32>(pts + 32, 0.0f32);
+  store<f32>(pts + 36, 1.2f32); store<f32>(pts + 40, 1.0f32); store<f32>(pts + 44, 1.2f32);
+  let mPipe: usize = geomCreatePipePolyline(devPtr, pts, 4, 0.12f32, 10, 0.2f32, 0.6f32, 0.9f32);
   if (validateMesh(devPtr, mPipe) != 0) return 20 + validateMesh(devPtr, mPipe);
 
   // 3. Ribbed tank
-  let mTank: usize = geomCreateRibbedTank(devPtr, 1.0 as f32, 2.5 as f32, 16, 0.6 as f32, 0.65 as f32, 0.7 as f32);
+  let mTank: usize = geomCreateRibbedTank(devPtr, 1.0f32, 2.5f32, 16, 0.6f32, 0.65f32, 0.7f32);
   if (validateMesh(devPtr, mTank) != 0) return 30 + validateMesh(devPtr, mTank);
 
   // 4. Open basin
-  let mBasin: usize = geomCreateOpenBasin(devPtr, 3.0 as f32, 2.0 as f32, 1.2 as f32, 0.15 as f32, 0.5 as f32, 0.55 as f32, 0.6 as f32);
+  let mBasin: usize = geomCreateOpenBasin(devPtr, 3.0f32, 2.0f32, 1.2f32, 0.15f32, 0.5f32, 0.55f32, 0.6f32);
   if (validateMesh(devPtr, mBasin) != 0) return 40 + validateMesh(devPtr, mBasin);
 
   // 5. Flanged pump
-  let mPump: usize = geomCreateFlangedPump(devPtr, 1.0 as f32, 0.15 as f32, 0.45 as f32, 0.8 as f32);
+  let mPump: usize = geomCreateFlangedPump(devPtr, 1.0f32, 0.15f32, 0.45f32, 0.8f32);
   if (validateMesh(devPtr, mPump) != 0) return 50 + validateMesh(devPtr, mPump);
 
   // 6. Handwheel valve (check two wheel angles differ)
-  let mValve0: usize = geomCreateHandwheelValve(devPtr, 1.0 as f32, 0.0 as f32, 0.3 as f32, 0.7 as f32, 0.4 as f32);
-  let mValve45: usize = geomCreateHandwheelValve(devPtr, 1.0 as f32, 45.0 as f32, 0.3 as f32, 0.7 as f32, 0.4 as f32);
+  let mValve0: usize = geomCreateHandwheelValve(devPtr, 1.0f32, 0.0f32, 0.3f32, 0.7f32, 0.4f32);
+  let mValve45: usize = geomCreateHandwheelValve(devPtr, 1.0f32, 45.0f32, 0.3f32, 0.7f32, 0.4f32);
   if (validateMesh(devPtr, mValve0) != 0) return 60 + validateMesh(devPtr, mValve0);
   if (validateMesh(devPtr, mValve45) != 0) return 60 + validateMesh(devPtr, mValve45);
-  let vMesh0: GfxMesh = changetype<GfxMesh>(mValve0);
-  let vMesh45: GfxMesh = changetype<GfxMesh>(mValve45);
+  let vMesh0: GfxMesh = (mValve0 as GfxMesh);
+  let vMesh45: GfxMesh = (mValve45 as GfxMesh);
   let vPtr0: usize = gfxBufferDataPtr(devPtr, vMesh0.vbufId);
   let vPtr45: usize = gfxBufferDataPtr(devPtr, vMesh45.vbufId);
-  let diffSum: f32 = 0.0 as f32;
+  let diffSum: f32 = 0.0f32;
   for (let i: i32 = 0; i < vMesh0.vertexCount; i += 1) {
     let off: usize = (i * GFX_VERTEX_STRIDE) as usize;
     diffSum = diffSum + absF32(load<f32>(vPtr0 + off) - load<f32>(vPtr45 + off));
     diffSum = diffSum + absF32(load<f32>(vPtr0 + off + 8) - load<f32>(vPtr45 + off + 8));
   }
-  if (diffSum < (0.01 as f32)) return 69;
+  if (diffSum < (0.01f32)) return 69;
 
   // 7. Stairs & handrail
-  let mStairs: usize = geomCreateStairsAndHandrail(devPtr, 1.2 as f32, 2.4 as f32, 8, 0.75 as f32, 0.75 as f32, 0.78 as f32);
+  let mStairs: usize = geomCreateStairsAndHandrail(devPtr, 1.2f32, 2.4f32, 8, 0.75f32, 0.75f32, 0.78f32);
   if (validateMesh(devPtr, mStairs) != 0) return 70 + validateMesh(devPtr, mStairs);
 
   // Render a frame with software 3D pipeline to confirm rasterization works
   let g3d: usize = gfx3dCreate(devPtr);
   if (g3d == 0) return 78;
-  gfx3dSetCamera(g3d, 3.0 as f32, 2.5 as f32, 4.0 as f32, 0.0 as f32, 0.6 as f32, 0.0 as f32, 50.0 as f32, 0.1 as f32, 50.0 as f32);
+  gfx3dSetCamera(g3d, 3.0f32, 2.5f32, 4.0f32, 0.0f32, 0.6f32, 0.0f32, 50.0f32, 0.1f32, 50.0f32);
   let bg: i32 = packRgba8Bytes(10, 15, 25, 255);
   let modelMat: usize = mat4New();
   mat4Identity(modelMat);
   gfx3dBegin(g3d, bg);
   gfx3dDrawMesh(g3d, mPump, modelMat);
-  mat4Translate(modelMat, -1.6 as f32, 0.0 as f32, 0.0 as f32);
+  mat4Translate(modelMat, -1.6f32, 0.0f32, 0.0f32);
   gfx3dDrawMesh(g3d, mValve45, modelMat);
   gfx3dEnd(g3d);
   gfxSoftSubmit(devPtr, gfx3dEncoder(g3d));
@@ -247,7 +247,7 @@ export fn runGeom3dTest(): i32 {
   if (skyTexId <= 0) return 80;
   let skyTexPtr: usize = gfxDeviceGetTexture(devPtr, skyTexId);
   if (skyTexPtr == 0) return 81;
-  let skyTex: GfxTexture = changetype<GfxTexture>(skyTexPtr);
+  let skyTex: GfxTexture = (skyTexPtr as GfxTexture);
   if (skyTex.width != 64 || skyTex.height != 32 || skyTex.dataPtr == 0) return 82;
 
   let zenithPx: i32 = load<i32>(skyTex.dataPtr);
@@ -259,11 +259,11 @@ export fn runGeom3dTest(): i32 {
   let rgbeIn: usize = stdAlloc(12);
   let rgbaOut: usize = stdAlloc(12);
   // Pixel 0: zero
-  store<u8>(rgbeIn + 0, 0 as u8); store<u8>(rgbeIn + 1, 0 as u8); store<u8>(rgbeIn + 2, 0 as u8); store<u8>(rgbeIn + 3, 0 as u8);
+  store<u8>(rgbeIn + 0, 0u8); store<u8>(rgbeIn + 1, 0u8); store<u8>(rgbeIn + 2, 0u8); store<u8>(rgbeIn + 3, 0u8);
   // Pixel 1: 128,128,128,129 -> linear (1.0, 1.0, 1.0)
-  store<u8>(rgbeIn + 4, 128 as u8); store<u8>(rgbeIn + 5, 128 as u8); store<u8>(rgbeIn + 6, 128 as u8); store<u8>(rgbeIn + 7, 129 as u8);
+  store<u8>(rgbeIn + 4, 128u8); store<u8>(rgbeIn + 5, 128u8); store<u8>(rgbeIn + 6, 128u8); store<u8>(rgbeIn + 7, 129u8);
   // Pixel 2: 255,64,0,134 -> bright orange-red
-  store<u8>(rgbeIn + 8, 255 as u8); store<u8>(rgbeIn + 9, 64 as u8); store<u8>(rgbeIn + 10, 0 as u8); store<u8>(rgbeIn + 11, 134 as u8);
+  store<u8>(rgbeIn + 8, 255u8); store<u8>(rgbeIn + 9, 64u8); store<u8>(rgbeIn + 10, 0u8); store<u8>(rgbeIn + 11, 134u8);
 
   if (hdrDecodeRgbeToRgba8(rgbeIn, 3, rgbaOut) != 0) return 85;
   let p0: i32 = load<i32>(rgbaOut + 0);
@@ -291,16 +291,16 @@ export fn runGeom3dTest(): i32 {
   let glbLen: i32 = load<i32>(lenPtr);
   if (glbValidateHeader(glbPtr, glbLen) != 1) return 91;
 
-  let mGlb: usize = glbParseFirstMesh(devPtr, glbPtr, glbLen, 0.9 as f32, 0.4 as f32, 0.2 as f32);
+  let mGlb: usize = glbParseFirstMesh(devPtr, glbPtr, glbLen, 0.9f32, 0.4f32, 0.2f32);
   if (mGlb == 0) return 9200;
   let glbVrc: i32 = validateMesh(devPtr, mGlb);
   if (glbVrc != 0) return 9200 + glbVrc;
-  let glbMesh: GfxMesh = changetype<GfxMesh>(mGlb);
+  let glbMesh: GfxMesh = (mGlb as GfxMesh);
   if (glbMesh.vertexCount != 3 || glbMesh.indexCount != 3) return 93;
 
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   return runGeom3dTest();
 }

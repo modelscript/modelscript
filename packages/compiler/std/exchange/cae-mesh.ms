@@ -2,7 +2,7 @@
 // CAE Mesh (Gmsh .msh v2.2 ASCII) & OPC/AASX Digital Twin Package Exchange.
 
 import { stdSliceEq } from "../alloc/arena";
-import { floorF64 } from "../math/ad-dual-unboxed";
+import { floorF64 } from "../math/ad/dual-unboxed";
 import {
   StdBuf as Buf,
   stdBufByte,
@@ -121,7 +121,7 @@ function emitF64(buf: usize, val: f64): void {
   }
 }
 
-export fn gmshExportTetMesh(
+export function gmshExportTetMesh(
   vertCount: i32,
   vx: ptr<f64>,
   vy: ptr<f64>,
@@ -210,7 +210,7 @@ function parseIntStrict(p: usize, len: i32): i32 {
   return acc;
 }
 
-export fn gmshParseSummary(
+export function gmshParseSummary(
   mshPtr: usize,
   mshLen: i32,
   outNodes: ptr<i32>,
@@ -305,7 +305,7 @@ function emitJsonEscapedText(b: usize, ptr: usize, len: i32): void {
   }
 }
 
-export fn aasxBuildPackage(
+export function aasxBuildPackage(
   assetIdPtr: usize,
   assetIdLen: i32,
   aasJsonPtr: usize,
@@ -314,11 +314,11 @@ export fn aasxBuildPackage(
 ): i32 {
   if ((outZip as usize) == 0) return -1;
 
-  let aidPtr: usize = assetIdPtr != 0 && assetIdLen > 0 ? assetIdPtr : ("urn:aas:default" as usize);
-  let aidLen: i32 = assetIdPtr != 0 && assetIdLen > 0 ? assetIdLen : 15;
+  let aidPtr: usize = assetIdPtr if assetIdPtr != 0 && assetIdLen > 0 else ("urn:aas:default" as usize);
+  let aidLen: i32 = assetIdLen if assetIdPtr != 0 && assetIdLen > 0 else 15;
 
   // 1. [Content_Types].xml
-  let ct: usize = stdBufNew(512);
+  let ct: StdBuf = stdBufNew(512);
   stdBufStr(ct, "<?xml version=" as ptr<u8>);
   emitQuote(ct);
   stdBufStr(ct, "1.0" as ptr<u8>);
@@ -349,7 +349,7 @@ export fn aasxBuildPackage(
   emitNl(ct);
 
   // 2. _rels/.rels
-  let rels: usize = stdBufNew(512);
+  let rels: StdBuf = stdBufNew(512);
   stdBufStr(rels, "<?xml version=" as ptr<u8>);
   emitQuote(rels);
   stdBufStr(rels, "1.0" as ptr<u8>);
@@ -382,7 +382,7 @@ export fn aasxBuildPackage(
   let specPtr: usize = aasJsonPtr;
   let specLen: i32 = aasJsonLen;
   if (specPtr == 0 || specLen <= 0) {
-    let jb: usize = stdBufNew(256);
+    let jb: StdBuf = stdBufNew(256);
     stdBufByte(jb, 123);
     emitQuote(jb);
     stdBufStr(jb, "assetAdministrationShells" as ptr<u8>);

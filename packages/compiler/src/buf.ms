@@ -1,47 +1,44 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Shared growable byte/text buffer for Tier-1 backends and DSL emitters.
 import { alloc } from "../stage0/arena";
-import { allocBytes } from "../std/alloc/allocator";
+import { Allocator, allocBytes } from "../std/alloc/allocator";
 
 export struct Buf {
   data: ptr<u8>;
   len: i32;
   cap: i32;
-  allocPtr: usize;
+  allocPtr: Allocator;
 }
 
-function bufAllocBytes(allocPtr: usize, bytes: i32): usize {
-  if (allocPtr != 0) return allocBytes(allocPtr, bytes);
-  return alloc(bytes);
+function bufAllocBytes(a: Allocator, bytes: i32): ptr<u8> {
+  if ((a as usize) != 0) return allocBytes(a, bytes) as ptr<u8>;
+  return alloc(bytes) as ptr<u8>;
 }
 
-export fn bufNewWithAlloc(allocPtr: usize, cap: i32): usize {
-  let c: i32 = cap > 0 ? cap : 16;
-  let bPtr: usize = bufAllocBytes(allocPtr, sizeof(Buf));
-  if (bPtr == 0) return 0;
-  let dPtr: usize = bufAllocBytes(allocPtr, c);
-  if (dPtr == 0) return 0;
-  let b: Buf = changetype<Buf>(bPtr);
-  b.data = dPtr as ptr<u8>;
+export function bufNewWithAlloc(a: Allocator, cap: i32): Buf {
+  let c: i32 = cap if cap > 0 else 16;
+  let b: Buf = bufAllocBytes(a, sizeof(Buf)) as Buf;
+  if ((b as usize) == 0) return 0 as Buf;
+  let d: ptr<u8> = bufAllocBytes(a, c);
+  if ((d as usize) == 0) return 0 as Buf;
+  b.data = d;
   b.len = 0;
   b.cap = c;
-  b.allocPtr = allocPtr;
-  return bPtr;
+  b.allocPtr = a;
+  return b;
 }
 
-export fn bufNew(cap: i32): usize {
-  return bufNewWithAlloc(0, cap);
+export function bufNew(cap: i32): Buf {
+  return bufNewWithAlloc(0 as Allocator, cap);
 }
 
-export fn bufByte(bPtr: usize, v: i32): void {
-  if (bPtr == 0) return;
-  let b: Buf = changetype<Buf>(bPtr);
+export function bufByte(b: Buf, v: i32): void {
+  if ((b as usize) == 0) return;
   if (b.len + 1 > b.cap) {
-    let nc: i32 = b.cap > 0 ? b.cap * 2 : 16;
-    let ndPtr: usize = bufAllocBytes(b.allocPtr, nc);
-    if (ndPtr == 0) return;
-    let nd: ptr<u8> = ndPtr as ptr<u8>;
-    for (let i: i32 = 0; i < b.len; i++) {
+    let nc: i32 = b.cap * 2 if b.cap > 0 else 16;
+    let nd: ptr<u8> = bufAllocBytes(b.allocPtr, nc);
+    if ((nd as usize) == 0) return;
+    for (i in 0..b.len) {
       nd[i] = b.data[i];
     }
     b.data = nd;
@@ -51,42 +48,41 @@ export fn bufByte(bPtr: usize, v: i32): void {
   b.len += 1;
 }
 
-export fn bufBytes(bPtr: usize, ptr: ptr<u8>, len: i32): void {
-  for (let i: i32 = 0; i < len; i++) {
-    bufByte(bPtr, ptr[i] as i32);
+export function bufBytes(b: Buf, p: ptr<u8>, len: i32): void {
+  for (i in 0..len) {
+    bufByte(b, p[i] as i32);
   }
 }
 
-export fn bufStr(bPtr: usize, s: ptr<u8>): void {
+export function bufStr(b: Buf, s: ptr<u8>): void {
   let i: i32 = 0;
   while (s[i] != 0) {
     let ch: i32 = s[i] as i32;
     if (ch == 92 && s[i + 1] != 0) {
       let nxt: i32 = s[i + 1] as i32;
-      if (nxt == 110) { bufByte(bPtr, 10); i += 2; continue; }
-      if (nxt == 34) { bufByte(bPtr, 34); i += 2; continue; }
+      if (nxt == 110) { bufByte(b, 10); i += 2; continue; }
+      if (nxt == 34) { bufByte(b, 34); i += 2; continue; }
     }
-    bufByte(bPtr, ch);
+    bufByte(b, ch);
     i += 1;
   }
 }
 
-export fn bufI32(bPtr: usize, v: i32): void {
+export function bufI32(b: Buf, v: i32): void {
   if (v == 0) {
-    bufByte(bPtr, 48);
+    bufByte(b, 48);
     return;
   }
   if (v < 0) {
-    bufByte(bPtr, 45);
+    bufByte(b, 45);
     if (v == -2147483648) {
-      bufStr(bPtr, "2147483648");
+      bufStr(b, "2147483648");
       return;
     }
     v = -v;
   }
-  let tmpPtr: usize = bufAllocBytes(changetype<Buf>(bPtr).allocPtr, 16);
-  if (tmpPtr == 0) return;
-  let tmp: ptr<u8> = tmpPtr as ptr<u8>;
+  let tmp: ptr<u8> = bufAllocBytes(b.allocPtr, 16);
+  if ((tmp as usize) == 0) return;
   let n: i32 = 0;
   while (v > 0) {
     tmp[n] = (48 + (v % 10)) as u8;
@@ -95,41 +91,41 @@ export fn bufI32(bPtr: usize, v: i32): void {
   }
   while (n > 0) {
     n -= 1;
-    bufByte(bPtr, tmp[n] as i32);
+    bufByte(b, tmp[n] as i32);
   }
 }
 
-export fn bufLen(bPtr: usize): i32 {
-  return changetype<Buf>(bPtr).len;
+export function bufLen(b: Buf): i32 {
+  return changetype<Buf>(b).len;
 }
 
-export fn bufU16(bPtr: usize, v: i32): void {
-  bufByte(bPtr, v & 255);
-  bufByte(bPtr, (v >> 8) & 255);
+export function bufU16(b: Buf, v: i32): void {
+  bufByte(b, v & 255);
+  bufByte(b, (v >> 8) & 255);
 }
 
-export fn bufU32(bPtr: usize, v: i32): void {
-  bufByte(bPtr, v & 255);
-  bufByte(bPtr, (v >> 8) & 255);
-  bufByte(bPtr, (v >> 16) & 255);
-  bufByte(bPtr, (v >> 24) & 255);
+export function bufU32(b: Buf, v: i32): void {
+  bufByte(b, v & 255);
+  bufByte(b, (v >> 8) & 255);
+  bufByte(b, (v >> 16) & 255);
+  bufByte(b, (v >> 24) & 255);
 }
 
-export fn bufU64(bPtr: usize, lo: i32, hi: i32): void {
-  bufU32(bPtr, lo);
-  bufU32(bPtr, hi);
+export function bufU64(b: Buf, lo: i32, hi: i32): void {
+  bufU32(b, lo);
+  bufU32(b, hi);
 }
 
-export fn bufPatch32(bPtr: usize, off: i32, val: i32): void {
-  let d: ptr<u8> = changetype<Buf>(bPtr).data;
+export function bufPatch32(b: Buf, off: i32, val: i32): void {
+  let d: ptr<u8> = b.data;
   d[off] = (val & 255) as u8;
   d[off + 1] = ((val >> 8) & 255) as u8;
   d[off + 2] = ((val >> 16) & 255) as u8;
   d[off + 3] = ((val >> 24) & 255) as u8;
 }
 
-export fn bufRead32(bPtr: usize, off: i32): i32 {
-  let d: ptr<u8> = changetype<Buf>(bPtr).data;
+export function bufRead32(b: Buf, off: i32): i32 {
+  let d: ptr<u8> = b.data;
   return (
     (d[off] as i32) |
     ((d[off + 1] as i32) << 8) |

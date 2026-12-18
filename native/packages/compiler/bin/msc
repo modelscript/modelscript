@@ -1,0 +1,6 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// `msc` launcher: runs the self-hosted compiler (dist/msc.wasm) via the native host ABI.
+import { runWasmFile } from "../../../tools/host/run-wasm.mjs";
+
+process.exit(await runWasmFile(new URL("../../../dist/msc.wasm", import.meta.url), process.argv.slice(2)));

@@ -135,7 +135,7 @@ function tryLigatureSub(
 
 export function gsubLookupSingle(fontPtr: usize, featTag: i32, gid: i32): i32 {
   if (fontPtr == 0 || gid <= 0) return gid;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.gsubOff < 0 || f.gsubOff + 10 > f.len) return gid;
   let gsub: usize = f.data + (f.gsubOff as usize);
   let featList: usize = gsub + (beU16(gsub + 6) as usize);
@@ -206,7 +206,7 @@ export function otScriptHasFeatureIdx(otTable: usize, scriptTag: i32, langTag: i
 
 export function gsubLookupSingleForScript(fontPtr: usize, scriptTag: i32, featTag: i32, gid: i32): i32 {
   if (fontPtr == 0 || gid <= 0) return gid;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.gsubOff < 0 || f.gsubOff + 10 > f.len) return gid;
   let gsub: usize = f.data + (f.gsubOff as usize);
   let featList: usize = gsub + (beU16(gsub + 6) as usize);
@@ -269,7 +269,7 @@ export function aatMorxApply(fontPtr: usize, gids: usize, count: i32): i32 {
   if (fontPtr == 0 || gids == 0 || count <= 0) return 0;
   let morxOff: i32 = ttfFindTable(fontPtr, TTF_TAG_MORX);
   if (morxOff < 0) return 0;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   let morx: usize = f.data + (morxOff as usize);
   let nChains: i32 = beU32(morx + 4);
   let applied: i32 = 0;
@@ -307,7 +307,7 @@ export function aatMorxApply(fontPtr: usize, gids: usize, count: i32): i32 {
 // GSUB LookupType 3 (Alternate Substitution): pick `altIdx` (0-based) for `gid`.
 export function gsubLookupAlternate(fontPtr: usize, featTag: i32, gid: i32, altIdx: i32): i32 {
   if (fontPtr == 0 || gid <= 0 || altIdx < 0) return gid;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.gsubOff < 0 || f.gsubOff + 10 > f.len) return gid;
   let gsub: usize = f.data + (f.gsubOff as usize);
   let featList: usize = gsub + (beU16(gsub + 6) as usize);
@@ -345,7 +345,7 @@ export function gsubLookupAlternate(fontPtr: usize, featTag: i32, gid: i32, altI
 // GSUB LookupType 8 (Reverse Chaining Contextual Single Substitution Format 1)
 export function gsubApplyReverseChainingCtx(fontPtr: usize, gids: usize, count: i32): void {
   if (fontPtr == 0 || count <= 0) return;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.gsubOff < 0 || f.gsubOff + 10 > f.len) return;
   let gsub: usize = f.data + (f.gsubOff as usize);
   let lookupList: usize = gsub + (beU16(gsub + 8) as usize);
@@ -391,7 +391,7 @@ export function gsubApplyReverseChainingCtx(fontPtr: usize, gids: usize, count: 
 // GPOS LookupType 1 (Single Adjustment Format 1 & Format 2)
 export function gposApplySinglePos(fontPtr: usize, gid: i32, outDx: usize, outDy: usize, outDAdv: usize): void {
   if (fontPtr == 0 || gid <= 0) return;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.gposOff < 0 || f.gposOff + 10 > f.len) return;
   let gpos: usize = f.data + (f.gposOff as usize);
   let lookupList: usize = gpos + (beU16(gpos + 8) as usize);
@@ -409,7 +409,7 @@ export function gposApplySinglePos(fontPtr: usize, gid: i32, outDx: usize, outDy
       let cIdx: i32 = coverageIndex(sub + (beU16(sub + 2) as usize), gid);
       if (cIdx < 0) continue;
       let vf: i32 = beU16(sub + 4);
-      let vrSize: i32 = ((vf & 1) != 0 ? 2 : 0) + ((vf & 2) != 0 ? 2 : 0) + ((vf & 4) != 0 ? 2 : 0) + ((vf & 8) != 0 ? 2 : 0) + ((vf & 16) != 0 ? 2 : 0) + ((vf & 32) != 0 ? 2 : 0) + ((vf & 64) != 0 ? 2 : 0) + ((vf & 128) != 0 ? 2 : 0);
+      let vrSize: i32 = (2 if (vf & 1) != 0 else 0) + (2 if (vf & 2) != 0 else 0) + (2 if (vf & 4) != 0 else 0) + (2 if (vf & 8) != 0 else 0) + (2 if (vf & 16) != 0 else 0) + (2 if (vf & 32) != 0 else 0) + (2 if (vf & 64) != 0 else 0) + (2 if (vf & 128) != 0 else 0);
       let vr: usize = 0;
       if (fmt == 1) vr = sub + 6;
       else if (fmt == 2 && cIdx < beU16(sub + 6)) vr = sub + ((8 + cIdx * vrSize) as usize);
@@ -426,7 +426,7 @@ export function gposApplySinglePos(fontPtr: usize, gid: i32, outDx: usize, outDy
 // GPOS LookupType 8 Format 3 (Chaining Contextual Positioning) -> applies SinglePos targets
 export function gposApplyChainingCtx(fontPtr: usize, gids: usize, xOffs: usize, yOffs: usize, count: i32): void {
   if (fontPtr == 0 || count <= 0) return;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.gposOff < 0 || f.gposOff + 10 > f.len) return;
   let gpos: usize = f.data + (f.gposOff as usize);
   let lookupList: usize = gpos + (beU16(gpos + 8) as usize);
@@ -497,7 +497,7 @@ export function gsubApplyLigatures(
   scratch4: usize
 ): i32 {
   if (fontPtr == 0 || count < 2) return count;
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.gsubOff < 0 || f.gsubOff + 10 > f.len) return count;
   let gsub: usize = f.data + (f.gsubOff as usize);
   let featList: usize = gsub + (beU16(gsub + 6) as usize);
@@ -605,7 +605,7 @@ function scriptAllowsFeature(tableBase: usize, featIdx: i32): bool {
 
 // GPOS PairPos (LookupType 2, Format 1 & Format 2) kerning adjustment
 function gposGetPairKern(fontPtr: usize, g1: i32, g2: i32): i32 {
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.gposOff < 0 || f.gposOff + 10 > f.len) return 0;
   let gpos: usize = f.data + (f.gposOff as usize);
   let featList: usize = gpos + (beU16(gpos + 6) as usize);
@@ -646,7 +646,7 @@ function gposGetPairKern(fontPtr: usize, g1: i32, g2: i32): i32 {
             let pRec: usize = pairSet + ((2 + pi * recSize) as usize);
             if (beU16(pRec) == g2) {
               if ((vf1 & 0x0004) != 0) {
-                let off: i32 = ((vf1 & 1) != 0 ? 2 : 0) + ((vf1 & 2) != 0 ? 2 : 0);
+                let off: i32 = (2 if (vf1 & 1) != 0 else 0) + (2 if (vf1 & 2) != 0 else 0);
                 return beI16(pRec + ((2 + off) as usize));
               }
               return 0;
@@ -663,7 +663,7 @@ function gposGetPairKern(fontPtr: usize, g1: i32, g2: i32): i32 {
             let vrSize: i32 = vr1Bytes + vr2Bytes;
             let vrPtr: usize = sub + ((16 + (c1 * c2Cnt + c2) * vrSize) as usize);
             if ((vf1 & 0x0004) != 0) {
-              let off: i32 = ((vf1 & 1) != 0 ? 2 : 0) + ((vf1 & 2) != 0 ? 2 : 0);
+              let off: i32 = (2 if (vf1 & 1) != 0 else 0) + (2 if (vf1 & 2) != 0 else 0);
               return beI16(vrPtr + (off as usize));
             }
           }
@@ -676,7 +676,7 @@ function gposGetPairKern(fontPtr: usize, g1: i32, g2: i32): i32 {
 
 // GPOS MarkToBase (Type 4) & MarkToMark (Type 6) anchor offset for mark `markGid` over `baseGid`.
 function gposGetMarkAttach(fontPtr: usize, featTag: i32, lTypeWant: i32, baseGid: i32, markGid: i32, outXOff: usize, outYOff: usize): bool {
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.gposOff < 0 || f.gposOff + 10 > f.len) return false;
   let gpos: usize = f.data + (f.gposOff as usize);
   let featList: usize = gpos + (beU16(gpos + 6) as usize);
@@ -728,7 +728,7 @@ function gposGetMarkAttach(fontPtr: usize, featTag: i32, lTypeWant: i32, baseGid
 
 // GPOS MarkToLigature (LookupType 5, Format 1) anchor for `markGid` on component `compIdx` of `ligGid`.
 function gposGetMarkToLigature(fontPtr: usize, ligGid: i32, compIdx: i32, markGid: i32, outXOff: usize, outYOff: usize): bool {
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.gposOff < 0 || f.gposOff + 10 > f.len) return false;
   let gpos: usize = f.data + (f.gposOff as usize);
   let featList: usize = gpos + (beU16(gpos + 6) as usize);
@@ -764,7 +764,7 @@ function gposGetMarkToLigature(fontPtr: usize, ligGid: i32, compIdx: i32, markGi
 
         let ligAtt: usize = ligArr + (beU16(ligArr + ((2 + ligIdx * 2) as usize)) as usize);
         let compCnt: i32 = beU16(ligAtt);
-        let cIdx: i32 = compIdx < compCnt ? compIdx : (compCnt - 1);
+        let cIdx: i32 = compIdx if compIdx < compCnt else (compCnt - 1);
         if (cIdx < 0) continue;
         let lAncOff: i32 = beU16(ligAtt + ((2 + (cIdx * markClassCnt + mClass) * 2) as usize));
         if (lAncOff == 0) continue;
@@ -794,7 +794,7 @@ export function nfcComposePair(base: i32, mark: i32): i32 {
 
 // GSUB LookupType 2 (Multiple Substitution: 1 glyph -> N glyphs)
 function gsubApplyMultiple(fontPtr: usize, featTag: i32, gids: usize, cps: usize, lvl: usize, count: i32, maxCap: i32): i32 {
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.gsubOff < 0 || f.gsubOff + 10 > f.len) return count;
   let gsub: usize = f.data + (f.gsubOff as usize);
   let featList: usize = gsub + (beU16(gsub + 6) as usize);
@@ -855,7 +855,7 @@ function gsubApplyMultiple(fontPtr: usize, featTag: i32, gids: usize, cps: usize
 
 // GPOS LookupType 3 ('curs' Cursive Attachment Format 1) Y-offset chaining
 function gposApplyCursive(fontPtr: usize, gids: usize, yOffs: usize, count: i32): void {
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.gposOff < 0 || f.gposOff + 10 > f.len || count < 2) return;
   let gpos: usize = f.data + (f.gposOff as usize);
   let featList: usize = gpos + (beU16(gpos + 6) as usize);
@@ -897,7 +897,7 @@ function gposApplyCursive(fontPtr: usize, gids: usize, yOffs: usize, count: i32)
 
 // GSUB LookupType 6 Format 2 (Class-based) & Format 3 (Coverage-based Chaining Contextual Substitution)
 function gsubApplyChainingCtx(fontPtr: usize, gids: usize, count: i32): void {
-  let f: TtfFont = changetype<TtfFont>(fontPtr);
+  let f: TtfFont = (fontPtr as TtfFont);
   if (f.gsubOff < 0 || f.gsubOff + 10 > f.len) return;
   let gsub: usize = f.data + (f.gsubOff as usize);
   let featList: usize = gsub + (beU16(gsub + 6) as usize);
@@ -938,7 +938,7 @@ function gsubApplyChainingCtx(fontPtr: usize, gids: usize, count: i32): void {
               let bCnt: i32 = beU16(cRule);
               let pIn: usize = cRule + 2 + ((bCnt * 2) as usize);
               let iCnt: i32 = beU16(pIn);
-              let pLk: usize = pIn + 2 + (((iCnt > 1 ? iCnt - 1 : 0) * 2) as usize);
+              let pLk: usize = pIn + 2 + (((iCnt - 1 if iCnt > 1 else 0) * 2) as usize);
               let lCnt2: i32 = beU16(pLk);
               let pSub: usize = pLk + 2 + ((lCnt2 * 2) as usize);
               let sCnt2: i32 = beU16(pSub);
@@ -1183,7 +1183,7 @@ export function shapeTextRun(
 ): i32 {
   if (fontPtr == 0 || utf8Ptr == 0 || utf8Len <= 0 || outShaped == 0 || maxGlyphs <= 0 || scratchBuf == 0) return 0;
 
-  let cap: i32 = maxGlyphs < 200 ? maxGlyphs : 200;
+  let cap: i32 = maxGlyphs if maxGlyphs < 200 else 200;
   let cps: usize = scratchBuf;              // 800
   let cls: usize = scratchBuf + 800;        // 800
   let lvl: usize = scratchBuf + 1600;       // 800
@@ -1195,7 +1195,7 @@ export function shapeTextRun(
 
   // 1. Decode UTF-8 & handle UAX #9 explicit directional controls/isolates
   let n: i32 = 0;
-  let baseLvl: i32 = rtlBase != 0 ? 1 : 0;
+  let baseLvl: i32 = 1 if rtlBase != 0 else 0;
   let curEmbedLvl: i32 = baseLvl;
   let overDir: i32 = -1; // -1=neutral, 0=L, 1=R
   store<i32>(scratch4, 0);
@@ -1207,7 +1207,7 @@ export function shapeTextRun(
     if (cp == 0x2066 || cp == 0x202A) { curEmbedLvl = (curEmbedLvl + 2) & (~1); overDir = -1; continue; } // LRI / LRE
     if (cp == 0x2068) { // FSI auto-direction
       let fsiRtl: bool = detectFsiRtl(utf8Ptr, utf8Len, load<i32>(scratch4), scratch4);
-      curEmbedLvl = fsiRtl ? ((curEmbedLvl + 1) | 1) : ((curEmbedLvl + 2) & (~1));
+      curEmbedLvl = ((curEmbedLvl + 1) | 1) if fsiRtl else ((curEmbedLvl + 2) & (~1));
       overDir = -1;
       continue;
     }
@@ -1257,11 +1257,11 @@ export function shapeTextRun(
   indicAndSeaReorder(cps, cls, lvl, n);
 
   // 2. UAX #9 Weak Rules W1..W7
-  let lastStrong: i32 = rtlBase != 0 ? BIDI_AL : BIDI_L;
+  let lastStrong: i32 = BIDI_AL if rtlBase != 0 else BIDI_L;
   for (let i: i32 = 0; i < n; i++) {
     let c: i32 = load<i32>(cls + ((i * 4) as usize));
     if (c == BIDI_NSM) { // W1
-      store<i32>(cls + ((i * 4) as usize), i > 0 ? load<i32>(cls + (((i - 1) * 4) as usize)) : BIDI_ON);
+      store<i32>(cls + ((i * 4) as usize), load<i32>(cls + (((i - 1) * 4) as usize)) if i > 0 else BIDI_ON);
     }
   }
   for (let i: i32 = 0; i < n; i++) {
@@ -1284,12 +1284,12 @@ export function shapeTextRun(
     if (c == BIDI_ET) { // W5
       let adjEn: bool = (i > 0 && load<i32>(cls + (((i - 1) * 4) as usize)) == BIDI_EN)
         || (i + 1 < n && load<i32>(cls + (((i + 1) * 4) as usize)) == BIDI_EN);
-      store<i32>(cls + ((i * 4) as usize), adjEn ? BIDI_EN : BIDI_ON);
+      store<i32>(cls + ((i * 4) as usize), BIDI_EN if adjEn else BIDI_ON);
     } else if (c == BIDI_ES || c == BIDI_CS) {
       store<i32>(cls + ((i * 4) as usize), BIDI_ON); // W6
     }
   }
-  lastStrong = rtlBase != 0 ? BIDI_R : BIDI_L;
+  lastStrong = BIDI_R if rtlBase != 0 else BIDI_L;
   for (let i: i32 = 0; i < n; i++) {
     let c: i32 = load<i32>(cls + ((i * 4) as usize));
     if (c == BIDI_L || c == BIDI_R) lastStrong = c;
@@ -1310,7 +1310,7 @@ export function shapeTextRun(
     }
     if (closeIdx > i) {
       let encDir: i32 = -1;
-      let embedDir: i32 = (load<i32>(lvl + ((i * 4) as usize)) & 1) != 0 ? BIDI_R : BIDI_L;
+      let embedDir: i32 = BIDI_R if (load<i32>(lvl + ((i * 4) as usize)) & 1) != 0 else BIDI_L;
       for (let j: i32 = i + 1; j < closeIdx; j++) {
         let jc: i32 = load<i32>(cls + ((j * 4) as usize));
         if (jc == BIDI_L || jc == BIDI_R) {
@@ -1326,28 +1326,28 @@ export function shapeTextRun(
   }
 
   // N1/N2 + I1/I2: Neutrals & Embedding Levels
-  lastStrong = rtlBase != 0 ? BIDI_R : BIDI_L;
+  lastStrong = BIDI_R if rtlBase != 0 else BIDI_L;
   for (let i: i32 = 0; i < n; i++) {
     let c: i32 = load<i32>(cls + ((i * 4) as usize));
     let curLvl: i32 = load<i32>(lvl + ((i * 4) as usize));
     if (c == BIDI_L) {
       lastStrong = BIDI_L;
-      store<i32>(lvl + ((i * 4) as usize), (curLvl & 1) != 0 ? curLvl + 1 : curLvl);
+      store<i32>(lvl + ((i * 4) as usize), curLvl + 1 if (curLvl & 1) != 0 else curLvl);
     } else if (c == BIDI_R) {
       lastStrong = BIDI_R;
-      store<i32>(lvl + ((i * 4) as usize), (curLvl & 1) != 0 ? curLvl : curLvl + 1);
+      store<i32>(lvl + ((i * 4) as usize), curLvl if (curLvl & 1) != 0 else curLvl + 1);
     } else if (c == BIDI_EN || c == BIDI_AN) {
-      store<i32>(lvl + ((i * 4) as usize), (curLvl & 1) != 0 ? curLvl + 1 : curLvl + 2);
+      store<i32>(lvl + ((i * 4) as usize), curLvl + 1 if (curLvl & 1) != 0 else curLvl + 2);
     } else {
-      let nextStrong: i32 = (curLvl & 1) != 0 ? BIDI_R : BIDI_L;
+      let nextStrong: i32 = BIDI_R if (curLvl & 1) != 0 else BIDI_L;
       for (let j: i32 = i + 1; j < n; j++) {
         let nc: i32 = load<i32>(cls + ((j * 4) as usize));
         if (nc == BIDI_L || nc == BIDI_R) { nextStrong = nc; break; }
         if (nc == BIDI_EN || nc == BIDI_AN) { nextStrong = BIDI_R; break; }
       }
       let useLvl: i32 = curLvl;
-      if (lastStrong == BIDI_L && nextStrong == BIDI_L) useLvl = (curLvl & 1) != 0 ? curLvl + 1 : curLvl;
-      else if (lastStrong == BIDI_R && nextStrong == BIDI_R) useLvl = (curLvl & 1) != 0 ? curLvl : curLvl + 1;
+      if (lastStrong == BIDI_L && nextStrong == BIDI_L) useLvl = curLvl + 1 if (curLvl & 1) != 0 else curLvl;
+      else if (lastStrong == BIDI_R && nextStrong == BIDI_R) useLvl = curLvl if (curLvl & 1) != 0 else curLvl + 1;
       store<i32>(lvl + ((i * 4) as usize), useLvl);
     }
   }
@@ -1390,7 +1390,7 @@ export function shapeTextRun(
   }
 
   // 4. Apply OpenType GSUB ('ccmp' Multiple + Indic conjuncts + 'rlig'/'liga' + Chaining + Reverse Chaining)
-  let fSh: TtfFont = changetype<TtfFont>(fontPtr);
+  let fSh: TtfFont = (fontPtr as TtfFont);
   if (fSh.gsubOff < 0) aatMorxApply(fontPtr, gids, n);
   n = gsubApplyMultiple(fontPtr, OTF_TAG_CCMP, gids, cps, lvl, n, cap);
   n = gsubApplyLigatures(fontPtr, OTF_TAG_AKHN, gids, cps, n, scratch4);
@@ -1406,7 +1406,7 @@ export function shapeTextRun(
   // 4b. GPOS Cursive ('curs'), SinglePos (Type 1), Chaining Ctx (Type 8), MarkToBase (Type 4) & MarkToMark (Type 6)
   gposApplyCursive(fontPtr, gids, yOffs, n);
   gposApplyChainingCtx(fontPtr, gids, xOffs, yOffs, n);
-  let upem: i32 = fSh.unitsPerEm > 0 ? fSh.unitsPerEm : 1000;
+  let upem: i32 = fSh.unitsPerEm if fSh.unitsPerEm > 0 else 1000;
   let lastBaseGid: i32 = -1;
   let lastBaseAdv: i32 = 0;
   let lastMarkGid: i32 = -1;
@@ -1455,7 +1455,7 @@ export function shapeTextRun(
       }
     } else {
       lastBaseGid = gid;
-      ttfGetHMetrics(fontPtr, gid, scratch4, 0 as usize);
+      ttfGetHMetrics(fontPtr, gid, scratch4, 0usize);
       lastBaseAdv = load<i32>(scratch4);
       lastMarkGid = -1;
     }
@@ -1500,7 +1500,7 @@ export function shapeTextRun(
   // 6. Emit ShapedGlyph records with hmtx + GPOS SinglePos / PairPos / kern
   for (let i: i32 = 0; i < n; i++) {
     let gid: i32 = load<i32>(gids + ((i * 4) as usize));
-    ttfGetHMetrics(fontPtr, gid, scratch4, 0 as usize);
+    ttfGetHMetrics(fontPtr, gid, scratch4, 0usize);
     let adv: i32 = load<i32>(scratch4);
     let cpCur: i32 = load<i32>(cps + ((i * 4) as usize));
     if (seaTibetanMarkKind(cpCur) > 0) {
@@ -1509,8 +1509,8 @@ export function shapeTextRun(
       let nextGid: i32 = load<i32>(gids + (((i + 1) * 4) as usize));
       adv += ttfGetKerning(fontPtr, gid, nextGid) + gposGetPairKern(fontPtr, gid, nextGid);
     }
-    let dx: i32 = i < 100 ? load<i32>(xOffs + ((i * 4) as usize)) : 0;
-    let dy: i32 = i < 100 ? load<i32>(yOffs + ((i * 4) as usize)) : 0;
+    let dx: i32 = load<i32>(xOffs + ((i * 4) as usize)) if i < 100 else 0;
+    let dy: i32 = load<i32>(yOffs + ((i * 4) as usize)) if i < 100 else 0;
     let advTmp: usize = scratchBuf + 4084;
     store<i32>(scratch4, dx);
     store<i32>(scratch4b, dy);
@@ -1542,7 +1542,7 @@ export function shapeTextJustified(
   if (n <= 0 || targetWidthUnits <= 0) return n;
   let tatGid: i32 = ttfGetGlyphIndex(fontPtr, 0x0640);
   if (tatGid <= 0) return n;
-  ttfGetHMetrics(fontPtr, tatGid, scratch, 0 as usize);
+  ttfGetHMetrics(fontPtr, tatGid, scratch, 0usize);
   let tatAdv: i32 = load<i32>(scratch);
   if (tatAdv <= 0) return n;
 
@@ -1617,7 +1617,7 @@ export function shapeTextWithFallback(
       let fbGid: i32 = ttfGetGlyphIndex(fallbackFontPtr, load<i32>(cpsBuf + ((i * 4) as usize)));
       if (fbGid > 0) {
         gid = fbGid;
-        ttfGetHMetrics(fallbackFontPtr, fbGid, posPtr, 0 as usize);
+        ttfGetHMetrics(fallbackFontPtr, fbGid, posPtr, 0usize);
         adv = load<i32>(posPtr);
         fIdx = 1;
       }
@@ -1746,7 +1746,7 @@ export function uax14CanBreak(prevClass: i32, curClass: i32): i32 {
     // ID ÷ ID, AL, NU, OP, BA, HY
     mask = (1 << LB_ID) | (1 << LB_AL) | (1 << LB_NU) | (1 << LB_OP) | (1 << LB_BA) | (1 << LB_HY);
   }
-  return ((mask >> curClass) & 1) != 0 ? 1 : 0;
+  return 1 if ((mask >> curClass) & 1) != 0 else 0;
 }
 
 function isTrailingOpticalPunct(cp: i32): bool {
@@ -1780,7 +1780,7 @@ export function unicodeFindLineBreaks(
       let brk: i32 = uax14CanBreak(prevClass, curClass);
       if (brk == 1) {
         store<i32>(outBreakOffsets + ((cnt * 4) as usize), pos);
-        if (outBreakKinds != 0) store<u8>(outBreakKinds + (cnt as usize), 1 as u8);
+        if (outBreakKinds != 0) store<u8>(outBreakKinds + (cnt as usize), 1u8);
         cnt += 1;
         if (cnt >= maxBreaks) break;
       }
@@ -1792,7 +1792,7 @@ export function unicodeFindLineBreaks(
         nextPos += 1;
       }
       store<i32>(outBreakOffsets + ((cnt * 4) as usize), nextPos);
-      if (outBreakKinds != 0) store<u8>(outBreakKinds + (cnt as usize), 2 as u8);
+      if (outBreakKinds != 0) store<u8>(outBreakKinds + (cnt as usize), 2u8);
       cnt += 1;
       pos = nextPos;
       prevClass = -1;
@@ -1831,7 +1831,7 @@ export function layoutParagraphLines(
   let hyphGid: i32 = ttfGetGlyphIndex(fontPtr, 0x2D);
   let hyphAdv: i32 = 0;
   if (hyphGid > 0) {
-    ttfGetHMetrics(fontPtr, hyphGid, scratch, 0 as usize);
+    ttfGetHMetrics(fontPtr, hyphGid, scratch, 0usize);
     hyphAdv = load<i32>(scratch);
   }
 
@@ -1884,7 +1884,7 @@ export function layoutParagraphLines(
     let gid: i32 = 0;
     if (cp != 0xAD) {
       gid = ttfGetGlyphIndex(fontPtr, cp);
-      ttfGetHMetrics(fontPtr, gid, scratch, 0 as usize);
+      ttfGetHMetrics(fontPtr, gid, scratch, 0usize);
       adv = load<i32>(scratch);
       if (prevGid > 0 && gid > 0) {
         adv += ttfGetKerning(fontPtr, prevGid, gid) + gposGetPairKern(fontPtr, prevGid, gid);
@@ -1893,7 +1893,7 @@ export function layoutParagraphLines(
 
     let isSpace: bool = (curClass == LB_SP || curClass == LB_ZW);
     // Optical margin adjustment: trailing punctuation may overhang by up to half its advance
-    let optAllow: i32 = isTrailingOpticalPunct(cp) ? (adv >> 1) : 0;
+    let optAllow: i32 = (adv >> 1) if isTrailingOpticalPunct(cp) else 0;
 
     if (maxWidthUnits > 0 && curW + adv - optAllow > maxWidthUnits && pos > lineStart && !isSpace && cp != 0xAD) {
       let rec: usize = outLines + ((lineCount * 16) as usize);
@@ -1969,7 +1969,7 @@ export function justifyShapedLine(
   if (useKashida != 0) {
     let tatGid: i32 = ttfGetGlyphIndex(fontPtr, 0x0640);
     if (tatGid > 0) {
-      ttfGetHMetrics(fontPtr, tatGid, scratch, 0 as usize);
+      ttfGetHMetrics(fontPtr, tatGid, scratch, 0usize);
       let tatAdv: i32 = load<i32>(scratch);
       if (tatAdv > 0) {
         let needed: i32 = (targetWidthUnits - curW) / tatAdv;
@@ -2008,7 +2008,7 @@ export function justifyShapedLine(
       for (let i: i32 = 0; i < n; i++) {
         let rec: usize = outShaped + ((i * 16) as usize);
         if (load<i32>(rec) == spaceGid) {
-          let add: i32 = extraPer + (extraRem > 0 ? 1 : 0);
+          let add: i32 = extraPer + (1 if extraRem > 0 else 0);
           if (extraRem > 0) extraRem -= 1;
           store<i32>(rec + 4, load<i32>(rec + 4) + add);
         }

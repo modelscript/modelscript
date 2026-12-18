@@ -73,7 +73,7 @@ function bufJsonStr(b: usize, p: ptr<u8>, len: i32): void {
 }
 
 function isWs(c: i32): i32 {
-  return (c == 32 || c == 9 || c == 10 || c == 13) ? 1 : 0;
+  return 1 if (c == 32 || c == 9 || c == 10 || c == 13) else 0;
 }
 
 function isIdentChar(c: i32): i32 {
@@ -90,14 +90,14 @@ function findOrAddSym(
 ): i32 {
   let cnt: i32 = load<i32>(symCountPtr);
   for (let i: i32 = 0; i < cnt; i++) {
-    let s: Sym = changetype<Sym>(symsPtr + i * sizeof(Sym));
+    let s: Sym = (symsPtr + i * sizeof(Sym)) as Sym;
     if (sliceEq(s.namePtr, s.nameLen, namePtr, nameLen)) {
       if (isTerm != 0) s.isTerm = 1;
       return i;
     }
   }
   if (cnt >= MAX_SYMS) return 0;
-  let s: Sym = changetype<Sym>(symsPtr + cnt * sizeof(Sym));
+  let s: Sym = (symsPtr + cnt * sizeof(Sym)) as Sym;
   s.namePtr = copySlice(namePtr, nameLen);
   s.nameLen = nameLen;
   s.isTerm = isTerm;
@@ -125,7 +125,7 @@ function itemSetAdd(set: ItemSet, prod: i32, dot: i32): void {
 
 function newItemSet(): ItemSet {
   let p: usize = alloc(sizeof(ItemSet));
-  let s: ItemSet = changetype<ItemSet>(p);
+  let s: ItemSet = p as ItemSet;
   s.count = 0;
   s.prods = alloc(MAX_ITEMS * 4) as ptr<i32>;
   s.dots = alloc(MAX_ITEMS * 4) as ptr<i32>;
@@ -140,13 +140,13 @@ function closeItemSet(set: ItemSet, prodsPtr: usize, prodCount: i32, symsPtr: us
     for (let i: i32 = 0; i < curCount; i++) {
       let pId: i32 = set.prods[i];
       let dot: i32 = set.dots[i];
-      let pr: Prod = changetype<Prod>(prodsPtr + pId * sizeof(Prod));
+      let pr: Prod = (prodsPtr + pId * sizeof(Prod)) as Prod;
       if (dot < pr.rhsLen) {
         let symId: i32 = pr.rhs[dot];
-        let sym: Sym = changetype<Sym>(symsPtr + symId * sizeof(Sym));
+        let sym: Sym = (symsPtr + symId * sizeof(Sym)) as Sym;
         if (sym.isTerm == 0) {
           for (let j: i32 = 0; j < prodCount; j++) {
-            let pr2: Prod = changetype<Prod>(prodsPtr + j * sizeof(Prod));
+            let pr2: Prod = (prodsPtr + j * sizeof(Prod)) as Prod;
             if (pr2.lhs == symId && itemSetHas(set, j, 0) == 0) {
               itemSetAdd(set, j, 0);
               changed = 1;
@@ -189,13 +189,13 @@ function emitCstJson(
   depth: i32
 ): void {
   if (depth > 48 || nodeIdx < 0) { bufStr(out, "null"); return; }
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeIdx));
+  let n: CstNode = cstNodePtr(arenaPtr, nodeIdx) as CstNode;
   let kind: i32 = n.kind;
 
   bufStr(out, "{\"kind\":");
   bufI32(out, kind);
   bufStr(out, ",\"isError\":");
-  bufStr(out, kind == CST_ERROR ? "true" : "false");
+  bufStr(out, "true" if kind == CST_ERROR else "false");
 
   if (n.firstChild < 0 && n.end >= n.start) {
     let lcAddr: usize = alloc(8);
@@ -209,8 +209,8 @@ function emitCstJson(
     bufI32(out, lc[1]);
   } else if (kind >= 100) {
     let pId: i32 = kind - 100;
-    let pr: Prod = changetype<Prod>(prodsPtr + pId * sizeof(Prod));
-    let lhsSym: Sym = changetype<Sym>(symsPtr + pr.lhs * sizeof(Sym));
+    let pr: Prod = (prodsPtr + pId * sizeof(Prod)) as Prod;
+    let lhsSym: Sym = (symsPtr + pr.lhs * sizeof(Sym)) as Sym;
     bufStr(out, ",\"rule\":");
     bufJsonStr(out, lhsSym.namePtr as ptr<u8>, lhsSym.nameLen);
   }
@@ -222,7 +222,7 @@ function emitCstJson(
     if (firstCh == 0) bufByte(out, 44);
     firstCh = 0;
     emitCstJson(out, arenaPtr, ch, instSrc, symsPtr, prodsPtr, depth + 1);
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = (cstNodePtr(arenaPtr, ch) as CstNode).nextSibling;
   }
   bufStr(out, "]}");
 }
@@ -236,12 +236,12 @@ function collectParseErrors(
   depth: i32
 ): void {
   if (depth > 48 || nodeIdx < 0) return;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeIdx));
+  let n: CstNode = cstNodePtr(arenaPtr, nodeIdx) as CstNode;
   if (n.kind == CST_ERROR) {
     let lcAddr: usize = alloc(16);
     let lc: ptr<i32> = lcAddr as ptr<i32>;
-    let sOff: i32 = n.start >= 0 ? n.start : 0;
-    let eOff: i32 = n.end > sOff ? n.end : sOff + 1;
+    let sOff: i32 = n.start if n.start >= 0 else 0;
+    let eOff: i32 = n.end if n.end > sOff else sOff + 1;
     lineColAt(instSrc, sOff, lc, (lcAddr + 4) as ptr<i32>);
     lineColAt(instSrc, eOff, (lcAddr + 8) as ptr<i32>, (lcAddr + 12) as ptr<i32>);
     if (firstPtr[0] == 0) bufByte(out, 44);
@@ -265,16 +265,16 @@ function collectParseErrors(
     bufByte(eb, 58);
     bufI32(eb, lc[3]);
     bufStr(eb, ": error: Syntax error near token\n");
-    host_eprint(changetype<Buf>(eb).data as usize, bufLen(eb));
+    host_eprint((eb as Buf).data as usize, bufLen(eb));
   }
   let ch: i32 = n.firstChild;
   while (ch >= 0) {
     collectParseErrors(out, arenaPtr, ch, instSrc, firstPtr, depth + 1);
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = (cstNodePtr(arenaPtr, ch) as CstNode).nextSibling;
   }
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
 
   let gramPath: usize = alloc(256);
@@ -307,7 +307,7 @@ export fn main(): i32 {
   return compileAndRunDslLsp(gramSrc, gramLen, instSrc, instLen);
 }
 
-export fn compileAndRunDslLsp(gramSrc: usize, gramLen: i32, instSrc: usize, instLen: i32): i32 {
+export function compileAndRunDslLsp(gramSrc: usize, gramLen: i32, instSrc: usize, instLen: i32): i32 {
   arenaInit(32);
 
   let symsPtr: usize = alloc(MAX_SYMS * sizeof(Sym));
@@ -317,7 +317,7 @@ export fn compileAndRunDslLsp(gramSrc: usize, gramLen: i32, instSrc: usize, inst
   // Symbol 0: $accept (augmented start), Symbol 1: $eof (terminal)
   findOrAddSym(symsPtr, symCountPtr, "$accept" as usize, 7, 0);
   let eofSym: i32 = findOrAddSym(symsPtr, symCountPtr, "$eof" as usize, 4, 1);
-  changetype<Sym>(symsPtr + eofSym * sizeof(Sym)).tokKind = LEX_EOF;
+  ((symsPtr + eofSym * sizeof(Sym)) as Sym).tokKind = LEX_EOF;
 
   let prodsPtr: usize = alloc(MAX_PRODS * sizeof(Prod));
   let prodCount: i32 = 1; // prod 0 reserved for $accept -> start
@@ -360,7 +360,7 @@ export fn compileAndRunDslLsp(gramSrc: usize, gramLen: i32, instSrc: usize, inst
         while (pos < gramLen && (load<u8>(gramSrc + pos) as i32) != 47) pos++;
         let pLen: i32 = pos - pStart;
         if (pos < gramLen) pos++;
-        let ts: Sym = changetype<Sym>(symsPtr + tSymId * sizeof(Sym));
+        let ts: Sym = (symsPtr + tSymId * sizeof(Sym)) as Sym;
         ts.patPtr = copySlice(gramSrc + pStart, pLen);
         ts.patLen = pLen;
       }
@@ -398,7 +398,7 @@ export fn compileAndRunDslLsp(gramSrc: usize, gramLen: i32, instSrc: usize, inst
       let c: i32 = load<u8>(gramSrc + pos) as i32;
       if (c == 59 || c == 124) { // ';' or '|'
         if (prodCount < MAX_PRODS) {
-          let pr: Prod = changetype<Prod>(prodsPtr + prodCount * sizeof(Prod));
+          let pr: Prod = (prodsPtr + prodCount * sizeof(Prod)) as Prod;
           pr.lhs = lhsId;
           pr.rhsLen = curLen;
           pr.rhs = alloc(MAX_RHS * 4) as ptr<i32>;
@@ -436,7 +436,7 @@ export fn compileAndRunDslLsp(gramSrc: usize, gramLen: i32, instSrc: usize, inst
 
   // Augmented start production: prod 0: $accept -> startSym
   if (startSym < 0) startSym = 0;
-  let p0: Prod = changetype<Prod>(prodsPtr);
+  let p0: Prod = prodsPtr as Prod;
   p0.lhs = 0;
   p0.rhsLen = 1;
   p0.rhs = alloc(4) as ptr<i32>;
@@ -456,7 +456,7 @@ export fn compileAndRunDslLsp(gramSrc: usize, gramLen: i32, instSrc: usize, inst
   let dfaCount: i32 = 0;
 
   for (let i: i32 = 0; i < symCount; i++) {
-    let s: Sym = changetype<Sym>(symsPtr + i * sizeof(Sym));
+    let s: Sym = (symsPtr + i * sizeof(Sym)) as Sym;
     if (s.isTerm != 0) {
       if (i == eofSym) {
         s.tokKind = LEX_EOF;
@@ -498,13 +498,13 @@ export fn compileAndRunDslLsp(gramSrc: usize, gramLen: i32, instSrc: usize, inst
 
   let stIdx: i32 = 0;
   while (stIdx < stateCount) {
-    let curSet: ItemSet = changetype<ItemSet>(load<usize>(statesPtr + stIdx * 8));
+    let curSet: ItemSet = (load<usize>(statesPtr + stIdx * 8)) as ItemSet;
     for (let symId: i32 = 1; symId < symCount; symId++) {
       let nextSet: ItemSet = newItemSet();
       for (let it: i32 = 0; it < curSet.count; it++) {
         let pId: i32 = load<i32>((curSet.prods as usize) + ((it * 4) as usize));
         let dot: i32 = load<i32>((curSet.dots as usize) + ((it * 4) as usize));
-        let pr: Prod = changetype<Prod>(prodsPtr + ((pId * sizeof(Prod)) as usize));
+        let pr: Prod = (prodsPtr + ((pId * sizeof(Prod)) as usize)) as Prod;
         if (dot < pr.rhsLen && load<i32>((pr.rhs as usize) + ((dot * 4) as usize)) == symId) {
           itemSetAdd(nextSet, pId, dot + 1);
         }
@@ -513,7 +513,7 @@ export fn compileAndRunDslLsp(gramSrc: usize, gramLen: i32, instSrc: usize, inst
         closeItemSet(nextSet, prodsPtr, prodCount, symsPtr);
         let found: i32 = -1;
         for (let k: i32 = 0; k < stateCount; k++) {
-          let existing: ItemSet = changetype<ItemSet>(load<usize>(statesPtr + k * 8));
+          let existing: ItemSet = (load<usize>(statesPtr + k * 8)) as ItemSet;
           if (itemSetsEqual(existing, nextSet) != 0) { found = k; break; }
         }
         if (found < 0 && stateCount < MAX_STATES) {
@@ -529,7 +529,7 @@ export fn compileAndRunDslLsp(gramSrc: usize, gramLen: i32, instSrc: usize, inst
 
   // Build GlrTable + detect & record shift/reduce and reduce/reduce conflicts
   let tblPtr: usize = alloc(sizeof(GlrTable));
-  let tbl: GlrTable = changetype<GlrTable>(tblPtr);
+  let tbl: GlrTable = tblPtr as GlrTable;
   tbl.numStates = stateCount;
   tbl.numTerms = numTerms;
   tbl.numNonTerms = numNonTerms;
@@ -542,7 +542,7 @@ export fn compileAndRunDslLsp(gramSrc: usize, gramLen: i32, instSrc: usize, inst
   let conflictTop: i32 = 1;
 
   for (let p: i32 = 0; p < prodCount; p++) {
-    let pr: Prod = changetype<Prod>(prodsPtr + p * sizeof(Prod));
+    let pr: Prod = (prodsPtr + p * sizeof(Prod)) as Prod;
     store<i32>(tbl.ruleLhsPtr + p * 4, symToLocal[pr.lhs]);
     store<i32>(tbl.ruleLenPtr + p * 4, pr.rhsLen);
     store<i32>(tbl.ruleKindPtr + p * 4, 100 + p);
@@ -553,7 +553,7 @@ export fn compileAndRunDslLsp(gramSrc: usize, gramLen: i32, instSrc: usize, inst
   let firstConf: i32 = 1;
 
   for (let s: i32 = 0; s < stateCount; s++) {
-    let curSet: ItemSet = changetype<ItemSet>(load<usize>(statesPtr + s * 8));
+    let curSet: ItemSet = (load<usize>(statesPtr + s * 8)) as ItemSet;
     // Fill goto table
     for (let nt: i32 = 0; nt < numNonTerms; nt++) {
       let symId: i32 = nonTermSyms[nt];
@@ -575,7 +575,7 @@ export fn compileAndRunDslLsp(gramSrc: usize, gramLen: i32, instSrc: usize, inst
       for (let it: i32 = 0; it < curSet.count; it++) {
         let pId: i32 = load<i32>((curSet.prods as usize) + ((it * 4) as usize));
         let dot: i32 = load<i32>((curSet.dots as usize) + ((it * 4) as usize));
-        let pr: Prod = changetype<Prod>(prodsPtr + ((pId * sizeof(Prod)) as usize));
+        let pr: Prod = (prodsPtr + ((pId * sizeof(Prod)) as usize)) as Prod;
         if (dot == pr.rhsLen) {
           if (pId == 0 && symId == eofSym) {
             acts[actCnt] = glrAct(ACT_ACCEPT, 0);
@@ -601,13 +601,13 @@ export fn compileAndRunDslLsp(gramSrc: usize, gramLen: i32, instSrc: usize, inst
 
         if (firstConf == 0) bufByte(confJson, 44);
         firstConf = 0;
-        let tSym: Sym = changetype<Sym>(symsPtr + symId * sizeof(Sym));
+        let tSym: Sym = (symsPtr + symId * sizeof(Sym)) as Sym;
         bufStr(confJson, "{\"state\":");
         bufI32(confJson, s);
         bufStr(confJson, ",\"term\":");
         bufJsonStr(confJson, tSym.namePtr as ptr<u8>, tSym.nameLen);
         bufStr(confJson, ",\"kind\":");
-        bufStr(confJson, shiftTarget >= 0 ? "\"shift/reduce\"" : "\"reduce/reduce\"");
+        bufStr(confJson, "\"shift/reduce\"" if shiftTarget >= 0 else "\"reduce/reduce\"");
         bufByte(confJson, 125);
       }
     }
@@ -617,7 +617,7 @@ export fn compileAndRunDslLsp(gramSrc: usize, gramLen: i32, instSrc: usize, inst
   // Build termMap for glrParse
   let termMapPtr: usize = alloc(numTerms * 4 + 8);
   for (let t: i32 = 0; t < numTerms; t++) {
-    let s: Sym = changetype<Sym>(symsPtr + termSyms[t] * sizeof(Sym));
+    let s: Sym = (symsPtr + termSyms[t] * sizeof(Sym)) as Sym;
     store<i32>(termMapPtr + t * 4, s.tokKind);
   }
 
@@ -629,13 +629,13 @@ export fn compileAndRunDslLsp(gramSrc: usize, gramLen: i32, instSrc: usize, inst
   // Emit JSON result
   let out: usize = bufNew(32768);
   bufStr(out, "{\"grammarErrors\":");
-  bufBytes(out, changetype<Buf>(errOut).data, bufLen(errOut));
+  bufBytes(out, (errOut as Buf).data, bufLen(errOut));
   bufStr(out, ",\"states\":");
   bufI32(out, stateCount);
   bufStr(out, ",\"dfaCount\":");
   bufI32(out, dfaCount);
   bufStr(out, ",\"conflicts\":");
-  bufBytes(out, changetype<Buf>(confJson).data, bufLen(confJson));
+  bufBytes(out, (confJson as Buf).data, bufLen(confJson));
 
   bufStr(out, ",\"tokens\":[");
   let ti: i32 = 0;
@@ -643,7 +643,7 @@ export fn compileAndRunDslLsp(gramSrc: usize, gramLen: i32, instSrc: usize, inst
   let lcAddr: usize = alloc(8);
   let lc: ptr<i32> = lcAddr as ptr<i32>;
   while (ti < 256) {
-    let tok: DslTok = changetype<DslTok>(dslTokAt(lexPtr, ti));
+    let tok: DslTok = dslTokAt(lexPtr, ti) as DslTok;
     if (tok.kind == LEX_EOF) break;
     if (firstTok == 0) bufByte(out, 44);
     firstTok = 0;
@@ -671,6 +671,6 @@ export fn compileAndRunDslLsp(gramSrc: usize, gramLen: i32, instSrc: usize, inst
   emitCstJson(out, arenaPtr, rootNode, instSrc, symsPtr, prodsPtr, 0);
   bufStr(out, "}\n");
 
-  host_print(changetype<Buf>(out).data as usize, bufLen(out));
+  host_print((out as Buf).data as usize, bufLen(out));
   return 0;
 }

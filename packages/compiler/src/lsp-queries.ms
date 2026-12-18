@@ -14,6 +14,7 @@ import {
   lspCoreGetFileJson,
   lspCoreGetLastGoodJson,
   lspCoreHasSyntaxErr,
+  lspCoreInputPtr,
   lspCoreLineCol,
   lspCoreLineStartOffset,
 } from "./lsp-core";
@@ -45,7 +46,7 @@ function isLspIdentStartByte(c: i32): bool {
 }
 
 function extractWordInfoAt(srcPtr: usize, srcLen: i32, line1: i32, col0: i32): WordInfo {
-  let wi: WordInfo = changetype<WordInfo>(alloc(sizeof(WordInfo)));
+  let wi: WordInfo = (alloc(sizeof(WordInfo))) as WordInfo;
   wi.wordPtr = 0;
   wi.wordLen = 0;
   wi.dotRecvPtr = 0;
@@ -66,7 +67,7 @@ function extractWordInfoAt(srcPtr: usize, srcLen: i32, line1: i32, col0: i32): W
     if (ch == 10 || ch == 13) break;
     lEnd += 1;
   }
-  let cursor: i32 = lStart + (col0 > 0 ? col0 : 0);
+  let cursor: i32 = lStart + (col0 if col0 > 0 else 0);
   if (cursor > lEnd) cursor = lEnd;
   wi.cursorOff = cursor;
 
@@ -84,7 +85,7 @@ function extractWordInfoAt(srcPtr: usize, srcLen: i32, line1: i32, col0: i32): W
       let prevC: i32 = load<u8>(srcPtr + ((rs - 1) as usize)) as i32;
       if (prevC == 41 || prevC == 93) {
         let closeC: i32 = prevC;
-        let openC: i32 = prevC == 41 ? 40 : 91;
+        let openC: i32 = 40 if prevC == 41 else 91;
         let depth: i32 = 1;
         rs -= 1;
         while (rs > lStart && depth > 0) {
@@ -116,7 +117,7 @@ function extractWordInfoAt(srcPtr: usize, srcLen: i32, line1: i32, col0: i32): W
       let prevC2: i32 = load<u8>(srcPtr + ((rs2 - 1) as usize)) as i32;
       if (prevC2 == 41 || prevC2 == 93) {
         let closeC2: i32 = prevC2;
-        let openC2: i32 = prevC2 == 41 ? 40 : 91;
+        let openC2: i32 = 40 if prevC2 == 41 else 91;
         let depth2: i32 = 1;
         rs2 -= 1;
         while (rs2 > lStart && depth2 > 0) {
@@ -171,7 +172,7 @@ export function lspCoreBuildDotProbeBuf(srcPtr: usize, srcLen: i32, line1: i32, 
     let nk: i32 = load<u8>(srcPtr + (k as usize)) as i32;
     if (nk == 10 || nk == 13 || nk == 125) useSemi = true;
   }
-  store<u8>(gProbeBuf + (wi.dotOff as usize), useSemi ? 59 : 32);
+  store<u8>(gProbeBuf + (wi.dotOff as usize), 59 if useSemi else 32);
   for (let p: i32 = wi.dotOff + 1; p < wi.cursorOff; p++) {
     store<u8>(gProbeBuf + (p as usize), 32);
   }
@@ -206,7 +207,7 @@ function jsonSkipValue(p: usize, len: i32, i: i32): i32 {
   let c: i32 = load<u8>(p + (i as usize)) as i32;
   if (c == 34) {
     let e: i32 = jsonScanStringEnd(p, len, i);
-    return e < len ? e + 1 : len;
+    return e + 1 if e < len else len;
   }
   if (c == 123 || c == 91) {
     let depth: i32 = 1;
@@ -215,7 +216,7 @@ function jsonSkipValue(p: usize, len: i32, i: i32): i32 {
       let ch: i32 = load<u8>(p + (i as usize)) as i32;
       if (ch == 34) {
         let e: i32 = jsonScanStringEnd(p, len, i);
-        i = e < len ? e + 1 : len;
+        i = e + 1 if e < len else len;
         continue;
       }
       if (ch == 123 || ch == 91) depth += 1;
@@ -246,7 +247,7 @@ function jsonParseInt(p: usize, len: i32, i: i32): i32 {
     v = v * 10 + (ch - 48);
     i += 1;
   }
-  return neg ? -v : v;
+  return -v if neg else v;
 }
 
 function jsonFindTopArray(p: usize, len: i32, keyPtr: ptr<u8>, keyLen: i32, outStart: ptr<i32>, outEnd: ptr<i32>): bool {
@@ -416,7 +417,7 @@ function splitGenericArgs(ty: JsonSpan, baseOut: JsonSpan, argPtrs: ptr<usize>, 
   let end: i32 = ty.len - 1;
   let depth: i32 = 0;
   for (let i: i32 = start; i <= end; i++) {
-    let ch: i32 = i < end ? (load<u8>(ty.ptr + (i as usize)) as i32) : 44;
+    let ch: i32 = (load<u8>(ty.ptr + (i as usize)) as i32) if i < end else 44;
     if (ch == 60) depth += 1;
     else if (ch == 62 && depth > 0) depth -= 1;
     else if (ch == 44 && depth == 0 && cnt < maxArgs) {
@@ -465,9 +466,9 @@ function findLocalInJson(p: usize, len: i32, namePtr: usize, nameLen: i32, line1
   let i: i32 = jsonSkipWs(p, arrE, bounds[0] + 1);
   let bestSpan: i32 = 0x3fffffff;
   let found: bool = false;
-  let nm: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
-  let ty: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
-  let kd: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+  let nm: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
+  let ty: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
+  let kd: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
   while (i < arrE) {
     i = jsonSkipWs(p, arrE, i);
     if (i >= arrE || (load<u8>(p + (i as usize)) as i32) == 93) break;
@@ -500,8 +501,8 @@ function findSymObjInJson(p: usize, len: i32, namePtr: usize, nameLen: i32, stru
   if (!jsonFindTopArray(p, len, "symbols" as ptr<u8>, 7, bounds, (bounds as usize + 4) as ptr<i32>)) return false;
   let arrE: i32 = bounds[1];
   let i: i32 = jsonSkipWs(p, arrE, bounds[0] + 1);
-  let nm: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
-  let kd: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+  let nm: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
+  let kd: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
   while (i < arrE) {
     i = jsonSkipWs(p, arrE, i);
     if (i >= arrE || (load<u8>(p + (i as usize)) as i32) == 93) break;
@@ -530,7 +531,7 @@ function findSymObjInJson(p: usize, len: i32, namePtr: usize, nameLen: i32, stru
 }
 
 function resolveTypeInJson(p: usize, len: i32, namePtr: usize, nameLen: i32, line1: i32, outType: JsonSpan): bool {
-  let kd: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+  let kd: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
   if (findLocalInJson(p, len, namePtr, nameLen, line1, outType, kd, 0 as ptr<i32>)) {
     return outType.len > 0;
   }
@@ -557,7 +558,7 @@ function findMemberTypeInStructJson(
   let se: ptr<i32> = alloc(8) as ptr<i32>;
   if (!findSymObjInJson(p, len, structNamePtr, structNameLen, true, se, (se as usize + 4) as ptr<i32>)) return false;
   let fb: ptr<i32> = alloc(8) as ptr<i32>;
-  let fnm: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+  let fnm: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
   if (jsonObjGetArr(p, se[1], se[0], "fields" as ptr<u8>, 6, fb, (fb as usize + 4) as ptr<i32>)) {
     let arrE: i32 = fb[1];
     let fi: i32 = jsonSkipWs(p, arrE, fb[0] + 1);
@@ -616,7 +617,7 @@ function collectChainSegments(
       if (pc == 41 || pc == 93) {
         if (pc == 93) hadIdx = 1;
         let closeC: i32 = pc;
-        let openC: i32 = pc == 41 ? 40 : 91;
+        let openC: i32 = 40 if pc == 41 else 91;
         let depth: i32 = 1;
         cur -= 1;
         while (cur > lStart && depth > 0) {
@@ -668,7 +669,7 @@ function resolveChainTypeInJson(
   if (!resolveTypeInJson(p, len, segPtrs[segCnt - 1], segLens[segCnt - 1], line1, outType)) return false;
   if (segIdxFlags[segCnt - 1] != 0) unwrapIndexSpan(outType);
 
-  let baseTy: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+  let baseTy: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
   let argPtrs: ptr<usize> = alloc(8 * 8) as ptr<usize>;
   let argLens: ptr<i32> = alloc(8 * 4) as ptr<i32>;
   for (let i: i32 = segCnt - 2; i >= 0; i--) {
@@ -726,7 +727,7 @@ function emitMissingStructJson(
     bufByte(out, 93);
   }
   bufStr(out, "}\n");
-  host_print(changetype<Buf>(out).data as usize, bufLen(out));
+  host_print((out as Buf).data as usize, bufLen(out));
 }
 
 export function lspCoreComplete(
@@ -750,11 +751,11 @@ export function lspCoreComplete(
   let out: usize = bufNew(4096);
 
   if (wi.dotRecvLen > 0) {
-    let recvTy: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+    let recvTy: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
     recvTy.ptr = 0;
     recvTy.len = 0;
 
-    let tmpTy: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+    let tmpTy: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
     let missIdxSlot: ptr<i32> = alloc(4) as ptr<i32>;
     let bestMissIdx: i32 = -1;
     missIdxSlot[0] = -1;
@@ -785,11 +786,11 @@ export function lspCoreComplete(
     unwrapPtrSpan(recvTy);
     if (recvTy.len == 0 || sliceEq(recvTy.ptr, recvTy.len, ("any" as ptr<u8>) as usize, 3)) {
       bufStr(out, "[]\n");
-      host_print(changetype<Buf>(out).data as usize, bufLen(out));
+      host_print((out as Buf).data as usize, bufLen(out));
       return 0;
     }
 
-    let baseTy: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+    let baseTy: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
     let argPtrs: ptr<usize> = alloc(8 * 8) as ptr<usize>;
     let argLens: ptr<i32> = alloc(8 * 4) as ptr<i32>;
     let argCnt: i32 = splitGenericArgs(recvTy, baseTy, argPtrs, argLens, 8);
@@ -817,8 +818,8 @@ export function lspCoreComplete(
     let fb: ptr<i32> = alloc(8) as ptr<i32>;
     bufByte(out, 91); // '['
     let firstItem: i32 = 1;
-    let fnm: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
-    let fty: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+    let fnm: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
+    let fty: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
     if (jsonObjGetArr(stJsonPtr, se[1], se[0], "fields" as ptr<u8>, 6, fb, (fb as usize + 4) as ptr<i32>)) {
       let arrE: i32 = fb[1];
       let fi: i32 = jsonSkipWs(stJsonPtr, arrE, fb[0] + 1);
@@ -872,7 +873,7 @@ export function lspCoreComplete(
       }
     }
     bufStr(out, "]\n");
-    host_print(changetype<Buf>(out).data as usize, bufLen(out));
+    host_print((out as Buf).data as usize, bufLen(out));
     return 0;
   }
 
@@ -887,9 +888,9 @@ export function lspCoreComplete(
   let firstC: i32 = 1;
   if (srcJsonPtr != 0) {
     let bnd: ptr<i32> = alloc(8) as ptr<i32>;
-    let nm: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
-    let ty: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
-    let kd: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+    let nm: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
+    let ty: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
+    let kd: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
 
     if (jsonFindTopArray(srcJsonPtr, srcJsonLen, "locals" as ptr<u8>, 6, bnd, (bnd as usize + 4) as ptr<i32>)) {
       let arrE: i32 = bnd[1];
@@ -970,7 +971,7 @@ export function lspCoreComplete(
     }
   }
   bufStr(out, "]\n");
-  host_print(changetype<Buf>(out).data as usize, bufLen(out));
+  host_print((out as Buf).data as usize, bufLen(out));
   return 0;
 }
 
@@ -984,19 +985,19 @@ export function lspCoreHover(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32
   let jpSlot: ptr<usize> = alloc(8) as ptr<usize>;
   let jlSlot: ptr<i32> = alloc(4) as ptr<i32>;
   let hasJ: bool = getBestJsonForFile(fileId, jpSlot, jlSlot);
-  let jp: usize = hasJ ? jpSlot[0] : 0;
-  let jl: i32 = hasJ ? jlSlot[0] : 0;
+  let jp: usize = jpSlot[0] if hasJ else 0;
+  let jl: i32 = jlSlot[0] if hasJ else 0;
 
   let out: usize = bufNew(1024);
   if (jp != 0 && wi.wordLen > 0) {
     if (wi.hoverRecvLen > 0) {
-      let recvTy: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+      let recvTy: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
       let missIdxSlot: ptr<i32> = alloc(4) as ptr<i32>;
       missIdxSlot[0] = -1;
       let okChain: bool = resolveChainTypeInJson(jp, jl, srcPtr, wi.lineStartOff, wi.hoverDotOff, line1, recvTy, missIdxSlot);
       if (okChain || (missIdxSlot[0] >= 0 && recvTy.len > 0)) {
         unwrapPtrSpan(recvTy);
-        let baseTy: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+        let baseTy: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
         let argPtrs: ptr<usize> = alloc(8 * 8) as ptr<usize>;
         let argLens: ptr<i32> = alloc(8 * 4) as ptr<i32>;
         let argCnt: i32 = splitGenericArgs(recvTy, baseTy, argPtrs, argLens, 8);
@@ -1006,8 +1007,8 @@ export function lspCoreHover(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32
           if (jsonObjGetArr(jp, se[1], se[0], "fields" as ptr<u8>, 6, fb, (fb as usize + 4) as ptr<i32>)) {
             let arrE: i32 = fb[1];
             let fi: i32 = jsonSkipWs(jp, arrE, fb[0] + 1);
-            let fnm: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
-            let fty: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+            let fnm: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
+            let fty: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
             while (fi < arrE) {
               fi = jsonSkipWs(jp, arrE, fi);
               if (fi >= arrE || (load<u8>(jp + (fi as usize)) as i32) == 93) break;
@@ -1026,9 +1027,9 @@ export function lspCoreHover(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32
                 if (fty.len > 0) bufBytes(val, fty.ptr as ptr<u8>, fty.len);
                 bufStr(val, "\n```");
                 bufStr(out, "{\"contents\":{\"kind\":\"markdown\",\"value\":");
-                lspCoreBufJsonBytes(out, changetype<Buf>(val).data as usize, bufLen(val));
+                lspCoreBufJsonBytes(out, (val as Buf).data as usize, bufLen(val));
                 bufStr(out, "}}\n");
-                host_print(changetype<Buf>(out).data as usize, bufLen(out));
+                host_print((out as Buf).data as usize, bufLen(out));
                 return 0;
               }
               fi = foe;
@@ -1041,8 +1042,8 @@ export function lspCoreHover(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32
       }
     }
 
-    let lty: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
-    let lkd: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+    let lty: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
+    let lkd: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
     if (findLocalInJson(jp, jl, wi.wordPtr, wi.wordLen, line1, lty, lkd, 0 as ptr<i32>)) {
       let val: usize = bufNew(256);
       bufStr(val, "```modelscript\n(");
@@ -1053,22 +1054,22 @@ export function lspCoreHover(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32
       if (lty.len > 0) bufBytes(val, lty.ptr as ptr<u8>, lty.len);
       bufStr(val, "\n```");
       bufStr(out, "{\"contents\":{\"kind\":\"markdown\",\"value\":");
-      lspCoreBufJsonBytes(out, changetype<Buf>(val).data as usize, bufLen(val));
+      lspCoreBufJsonBytes(out, (val as Buf).data as usize, bufLen(val));
       bufStr(out, "}}\n");
-      host_print(changetype<Buf>(out).data as usize, bufLen(out));
+      host_print((out as Buf).data as usize, bufLen(out));
       return 0;
     }
 
     let se2: ptr<i32> = alloc(8) as ptr<i32>;
     if (findSymObjInJson(jp, jl, wi.wordPtr, wi.wordLen, false, se2, (se2 as usize + 4) as ptr<i32>)) {
-      let sig: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+      let sig: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
       let val: usize = bufNew(256);
       bufStr(val, "```modelscript\n");
       if (jsonObjGetStr(jp, se2[1], se2[0], "signature" as ptr<u8>, 9, sig) && sig.len > 0) {
         bufBytes(val, sig.ptr as ptr<u8>, sig.len);
       } else {
-        let skd: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
-        let sdet: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+        let skd: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
+        let sdet: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
         if (jsonObjGetStr(jp, se2[1], se2[0], "kind" as ptr<u8>, 4, skd)) bufBytes(val, skd.ptr as ptr<u8>, skd.len);
         bufByte(val, 32);
         bufBytes(val, wi.wordPtr as ptr<u8>, wi.wordLen);
@@ -1077,21 +1078,21 @@ export function lspCoreHover(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32
       }
       bufStr(val, "\n```");
       bufStr(out, "{\"contents\":{\"kind\":\"markdown\",\"value\":");
-      lspCoreBufJsonBytes(out, changetype<Buf>(val).data as usize, bufLen(val));
+      lspCoreBufJsonBytes(out, (val as Buf).data as usize, bufLen(val));
       bufStr(out, "}}\n");
-      host_print(changetype<Buf>(out).data as usize, bufLen(out));
+      host_print((out as Buf).data as usize, bufLen(out));
       return 0;
     }
     if (wi.hoverRecvLen <= 0) {
       bufStr(out, "{\"missingSymbol\":");
       lspCoreBufJsonBytes(out, wi.wordPtr, wi.wordLen);
       bufStr(out, "}\n");
-      host_print(changetype<Buf>(out).data as usize, bufLen(out));
+      host_print((out as Buf).data as usize, bufLen(out));
       return 1;
     }
   }
   bufStr(out, "null\n");
-  host_print(changetype<Buf>(out).data as usize, bufLen(out));
+  host_print((out as Buf).data as usize, bufLen(out));
   return 0;
 }
 
@@ -1100,19 +1101,19 @@ export function lspCoreDefinition(fileId: i32, srcPtr: usize, srcLen: i32, line1
   let jpSlot: ptr<usize> = alloc(8) as ptr<usize>;
   let jlSlot: ptr<i32> = alloc(4) as ptr<i32>;
   let hasJ: bool = getBestJsonForFile(fileId, jpSlot, jlSlot);
-  let jp: usize = hasJ ? jpSlot[0] : 0;
-  let jl: i32 = hasJ ? jlSlot[0] : 0;
+  let jp: usize = jpSlot[0] if hasJ else 0;
+  let jl: i32 = jlSlot[0] if hasJ else 0;
 
   let out: usize = bufNew(256);
   if (jp != 0 && wi.wordLen > 0) {
     if (wi.hoverRecvLen > 0) {
-      let recvTy: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+      let recvTy: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
       let missIdxSlot: ptr<i32> = alloc(4) as ptr<i32>;
       missIdxSlot[0] = -1;
       let okChain: bool = resolveChainTypeInJson(jp, jl, srcPtr, wi.lineStartOff, wi.hoverDotOff, line1, recvTy, missIdxSlot);
       if (okChain || (missIdxSlot[0] >= 0 && recvTy.len > 0)) {
         unwrapPtrSpan(recvTy);
-        let baseTy: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+        let baseTy: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
         let argPtrs: ptr<usize> = alloc(8 * 8) as ptr<usize>;
         let argLens: ptr<i32> = alloc(8 * 4) as ptr<i32>;
         splitGenericArgs(recvTy, baseTy, argPtrs, argLens, 8);
@@ -1122,7 +1123,7 @@ export function lspCoreDefinition(fileId: i32, srcPtr: usize, srcLen: i32, line1
           if (jsonObjGetArr(jp, se[1], se[0], "fields" as ptr<u8>, 6, fb, (fb as usize + 4) as ptr<i32>)) {
             let arrE: i32 = fb[1];
             let fi: i32 = jsonSkipWs(jp, arrE, fb[0] + 1);
-            let fnm: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+            let fnm: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
             while (fi < arrE) {
               fi = jsonSkipWs(jp, arrE, fi);
               if (fi >= arrE || (load<u8>(jp + (fi as usize)) as i32) == 93) break;
@@ -1136,7 +1137,7 @@ export function lspCoreDefinition(fileId: i32, srcPtr: usize, srcLen: i32, line1
                 bufStr(out, ",\"col\":"); bufI32(out, fc);
                 bufStr(out, ",\"len\":"); bufI32(out, fnm.len);
                 bufStr(out, "}\n");
-                host_print(changetype<Buf>(out).data as usize, bufLen(out));
+                host_print((out as Buf).data as usize, bufLen(out));
                 return 0;
               }
               fi = foe;
@@ -1149,15 +1150,15 @@ export function lspCoreDefinition(fileId: i32, srcPtr: usize, srcLen: i32, line1
       }
     }
 
-    let lty: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
-    let lkd: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+    let lty: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
+    let lkd: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
     let lpos: ptr<i32> = alloc(8) as ptr<i32>;
     if (findLocalInJson(jp, jl, wi.wordPtr, wi.wordLen, line1, lty, lkd, lpos)) {
       bufStr(out, "{\"line\":"); bufI32(out, lpos[0]);
       bufStr(out, ",\"col\":"); bufI32(out, lpos[1]);
       bufStr(out, ",\"len\":"); bufI32(out, wi.wordLen);
       bufStr(out, "}\n");
-      host_print(changetype<Buf>(out).data as usize, bufLen(out));
+      host_print((out as Buf).data as usize, bufLen(out));
       return 0;
     }
 
@@ -1169,19 +1170,19 @@ export function lspCoreDefinition(fileId: i32, srcPtr: usize, srcLen: i32, line1
       bufStr(out, ",\"col\":"); bufI32(out, sc);
       bufStr(out, ",\"len\":"); bufI32(out, wi.wordLen);
       bufStr(out, "}\n");
-      host_print(changetype<Buf>(out).data as usize, bufLen(out));
+      host_print((out as Buf).data as usize, bufLen(out));
       return 0;
     }
     if (wi.hoverRecvLen <= 0) {
       bufStr(out, "{\"missingSymbol\":");
       lspCoreBufJsonBytes(out, wi.wordPtr, wi.wordLen);
       bufStr(out, "}\n");
-      host_print(changetype<Buf>(out).data as usize, bufLen(out));
+      host_print((out as Buf).data as usize, bufLen(out));
       return 1;
     }
   }
   bufStr(out, "null\n");
-  host_print(changetype<Buf>(out).data as usize, bufLen(out));
+  host_print((out as Buf).data as usize, bufLen(out));
   return 0;
 }
 
@@ -1216,7 +1217,7 @@ export function lspCoreDocumentSymbols(fileId: i32): i32 {
         bufByte(out, 125);
       }
       bufStr(out, "]\n");
-      host_print(changetype<Buf>(out).data as usize, bufLen(out));
+      host_print((out as Buf).data as usize, bufLen(out));
       return 0;
     }
   }
@@ -1229,9 +1230,9 @@ export function lspCoreDocumentSymbols(fileId: i32): i32 {
     if (jsonFindTopArray(jp, jl, "symbols" as ptr<u8>, 7, bnd, (bnd as usize + 4) as ptr<i32>)) {
       let arrE: i32 = bnd[1];
       let i: i32 = jsonSkipWs(jp, arrE, bnd[0] + 1);
-      let nm: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
-      let kd: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
-      let det: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+      let nm: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
+      let kd: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
+      let det: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
       let first: i32 = 1;
       while (i < arrE) {
         i = jsonSkipWs(jp, arrE, i);
@@ -1268,7 +1269,7 @@ export function lspCoreDocumentSymbols(fileId: i32): i32 {
     }
   }
   bufStr(out, "]\n");
-  host_print(changetype<Buf>(out).data as usize, bufLen(out));
+  host_print((out as Buf).data as usize, bufLen(out));
   return 0;
 }
 
@@ -1293,8 +1294,8 @@ export function lspCoreFoldingRanges(fileId: i32): i32 {
         let oe: i32 = jsonSkipValue(jp, arrE, i);
         let sl: i32 = jsonObjGetInt(jp, oe, i, "startLine" as ptr<u8>, 9, 1);
         let el: i32 = jsonObjGetInt(jp, oe, i, "endLine" as ptr<u8>, 7, 1);
-        let s0: i32 = sl > 1 ? sl - 1 : 0;
-        let e0: i32 = el > 1 ? el - 1 : 0;
+        let s0: i32 = sl - 1 if sl > 1 else 0;
+        let e0: i32 = el - 1 if el > 1 else 0;
         if (first == 0) bufByte(out, 44);
         first = 0;
         bufStr(out, "{\"startLine\":"); bufI32(out, s0);
@@ -1305,7 +1306,7 @@ export function lspCoreFoldingRanges(fileId: i32): i32 {
     }
   }
   bufStr(out, "]\n");
-  host_print(changetype<Buf>(out).data as usize, bufLen(out));
+  host_print((out as Buf).data as usize, bufLen(out));
   return 0;
 }
 
@@ -1321,7 +1322,7 @@ export function lspCoreInlayHints(fileId: i32, startLine0: i32, endLine0: i32): 
     if (jsonFindTopArray(jp, jl, "inlayHints" as ptr<u8>, 10, bnd, (bnd as usize + 4) as ptr<i32>)) {
       let arrE: i32 = bnd[1];
       let i: i32 = jsonSkipWs(jp, arrE, bnd[0] + 1);
-      let lbl: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+      let lbl: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
       let first: i32 = 1;
       while (i < arrE) {
         i = jsonSkipWs(jp, arrE, i);
@@ -1331,8 +1332,8 @@ export function lspCoreInlayHints(fileId: i32, startLine0: i32, endLine0: i32): 
         let oe: i32 = jsonSkipValue(jp, arrE, i);
         let hl: i32 = jsonObjGetInt(jp, oe, i, "line" as ptr<u8>, 4, 1);
         let hc: i32 = jsonObjGetInt(jp, oe, i, "col" as ptr<u8>, 3, 1);
-        let l0: i32 = hl > 1 ? hl - 1 : 0;
-        let c0: i32 = hc > 1 ? hc - 1 : 0;
+        let l0: i32 = hl - 1 if hl > 1 else 0;
+        let c0: i32 = hc - 1 if hc > 1 else 0;
         if ((endLine0 < 0 || (l0 >= startLine0 && l0 <= endLine0)) &&
             jsonObjGetStr(jp, oe, i, "label" as ptr<u8>, 5, lbl)) {
           if (first == 0) bufByte(out, 44);
@@ -1347,7 +1348,7 @@ export function lspCoreInlayHints(fileId: i32, startLine0: i32, endLine0: i32): 
     }
   }
   bufStr(out, "]\n");
-  host_print(changetype<Buf>(out).data as usize, bufLen(out));
+  host_print((out as Buf).data as usize, bufLen(out));
   return 0;
 }
 
@@ -1359,7 +1360,7 @@ export function lspCoreSignatureHelp(fileId: i32, srcPtr: usize, srcLen: i32, li
     if (ch == 10 || ch == 13) break;
     lEnd += 1;
   }
-  let cursor: i32 = lStart + (col0 > 0 ? col0 : 0);
+  let cursor: i32 = lStart + (col0 if col0 > 0 else 0);
   if (cursor > lEnd) cursor = lEnd;
 
   let depth: i32 = 0;
@@ -1393,9 +1394,9 @@ export function lspCoreSignatureHelp(fileId: i32, srcPtr: usize, srcLen: i32, li
         let jl: i32 = jlSlot[0];
         let se: ptr<i32> = alloc(8) as ptr<i32>;
         if (findSymObjInJson(jp, jl, srcPtr + (cs as usize), cLen, false, se, (se as usize + 4) as ptr<i32>)) {
-          let kd: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+          let kd: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
           if (jsonObjGetStr(jp, se[1], se[0], "kind" as ptr<u8>, 4, kd) && sliceEq(kd.ptr, kd.len, ("fn" as ptr<u8>) as usize, 2)) {
-            let sig: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+            let sig: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
             bufStr(out, "{\"signatures\":[{\"label\":");
             if (jsonObjGetStr(jp, se[1], se[0], "signature" as ptr<u8>, 9, sig) && sig.len > 0) {
               lspCoreBufJsonBytes(out, sig.ptr, sig.len);
@@ -1403,7 +1404,7 @@ export function lspCoreSignatureHelp(fileId: i32, srcPtr: usize, srcLen: i32, li
               let fb: usize = bufNew(64);
               bufBytes(fb, (srcPtr + (cs as usize)) as ptr<u8>, cLen);
               bufStr(fb, "(...)");
-              lspCoreBufJsonBytes(out, changetype<Buf>(fb).data as usize, bufLen(fb));
+              lspCoreBufJsonBytes(out, (fb as Buf).data as usize, bufLen(fb));
             }
             bufStr(out, ",\"parameters\":[");
             let pb: ptr<i32> = alloc(8) as ptr<i32>;
@@ -1411,8 +1412,8 @@ export function lspCoreSignatureHelp(fileId: i32, srcPtr: usize, srcLen: i32, li
             if (jsonObjGetArr(jp, se[1], se[0], "paramDetails" as ptr<u8>, 12, pb, (pb as usize + 4) as ptr<i32>)) {
               let arrE: i32 = pb[1];
               let pi: i32 = jsonSkipWs(jp, arrE, pb[0] + 1);
-              let pnm: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
-              let pty: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+              let pnm: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
+              let pty: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
               while (pi < arrE) {
                 pi = jsonSkipWs(jp, arrE, pi);
                 if (pi >= arrE || (load<u8>(jp + (pi as usize)) as i32) == 93) break;
@@ -1427,17 +1428,17 @@ export function lspCoreSignatureHelp(fileId: i32, srcPtr: usize, srcLen: i32, li
                   bufStr(pl, ": ");
                   if (jsonObjGetStr(jp, poe, pi, "type" as ptr<u8>, 4, pty)) bufBytes(pl, pty.ptr as ptr<u8>, pty.len);
                   bufStr(out, "{\"label\":");
-                  lspCoreBufJsonBytes(out, changetype<Buf>(pl).data as usize, bufLen(pl));
+                  lspCoreBufJsonBytes(out, (pl as Buf).data as usize, bufLen(pl));
                   bufByte(out, 125);
                 }
                 pi = poe;
               }
             }
-            let activeParam: i32 = paramCount > 0 && commas >= paramCount ? paramCount - 1 : commas;
+            let activeParam: i32 = paramCount - 1 if paramCount > 0 && commas >= paramCount else commas;
             bufStr(out, "]}],\"activeSignature\":0,\"activeParameter\":");
             bufI32(out, activeParam);
             bufStr(out, "}\n");
-            host_print(changetype<Buf>(out).data as usize, bufLen(out));
+            host_print((out as Buf).data as usize, bufLen(out));
             return 0;
           }
         }
@@ -1445,7 +1446,7 @@ export function lspCoreSignatureHelp(fileId: i32, srcPtr: usize, srcLen: i32, li
     }
   }
   bufStr(out, "null\n");
-  host_print(changetype<Buf>(out).data as usize, bufLen(out));
+  host_print((out as Buf).data as usize, bufLen(out));
   return 0;
 }
 
@@ -1471,7 +1472,7 @@ function collectScopedRefs(
       let arrE: i32 = bnd[1];
       let i: i32 = jsonSkipWs(jp, arrE, bnd[0] + 1);
       let bestSpan: i32 = 0x3fffffff;
-      let nm: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+      let nm: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
       while (i < arrE) {
         i = jsonSkipWs(jp, arrE, i);
         if (i >= arrE || (load<u8>(jp + (i as usize)) as i32) == 93) break;
@@ -1491,7 +1492,7 @@ function collectScopedRefs(
         i = oe;
       }
     }
-    if ((outIsLocal as usize) != 0) outIsLocal[0] = isLocal ? 1 : 0;
+    if ((outIsLocal as usize) != 0) outIsLocal[0] = 1 if isLocal else 0;
 
     let rob: ptr<i32> = alloc(8) as ptr<i32>;
     if (jsonFindTopObject(jp, jl, "references" as ptr<u8>, 10, rob, (rob as usize + 4) as ptr<i32>)) {
@@ -1530,7 +1531,7 @@ export function lspCoreReferences(fileId: i32, srcPtr: usize, srcLen: i32, line1
   let out: usize = bufNew(1024);
   if (wi.wordLen <= 0) {
     bufStr(out, "{\"scope\":\"none\",\"ranges\":[]}\n");
-    host_print(changetype<Buf>(out).data as usize, bufLen(out));
+    host_print((out as Buf).data as usize, bufLen(out));
     return 0;
   }
   let arrBuf: usize = bufNew(512);
@@ -1539,13 +1540,13 @@ export function lspCoreReferences(fileId: i32, srcPtr: usize, srcLen: i32, line1
   collectScopedRefs(fileId, wi, line1, arrBuf, false, isLocSlot);
 
   bufStr(out, "{\"scope\":\"");
-  bufStr(out, isLocSlot[0] != 0 ? "local" : "global");
+  bufStr(out, "local" if isLocSlot[0] != 0 else "global");
   bufStr(out, "\",\"word\":");
   lspCoreBufJsonBytes(out, wi.wordPtr, wi.wordLen);
   bufStr(out, ",\"ranges\":[");
-  if (bufLen(arrBuf) > 0) bufBytes(out, changetype<Buf>(arrBuf).data as ptr<u8>, bufLen(arrBuf));
+  if (bufLen(arrBuf) > 0) bufBytes(out, (arrBuf as Buf).data as ptr<u8>, bufLen(arrBuf));
   bufStr(out, "]}\n");
-  host_print(changetype<Buf>(out).data as usize, bufLen(out));
+  host_print((out as Buf).data as usize, bufLen(out));
   return 0;
 }
 
@@ -1557,7 +1558,7 @@ export function lspCoreDocumentHighlight(fileId: i32, srcPtr: usize, srcLen: i32
     collectScopedRefs(fileId, wi, line1, out, true, 0 as ptr<i32>);
   }
   bufStr(out, "]\n");
-  host_print(changetype<Buf>(out).data as usize, bufLen(out));
+  host_print((out as Buf).data as usize, bufLen(out));
   return 0;
 }
 
@@ -1613,12 +1614,39 @@ export function lspCoreCodeAction(fileId: i32, startLine1: i32, endLine1: i32): 
           first = 0;
           bufStr(out, "{\"title\":\"Remove unexpected '.'\",\"kind\":\"quickfix\",\"line\":"); bufI32(out, sl);
           bufStr(out, ",\"col\":"); bufI32(out, sc);
-          bufStr(out, ",\"endLine\":"); bufI32(out, el > 0 ? el : sl);
+          bufStr(out, ",\"endLine\":"); bufI32(out, el if el > 0 else sl);
           bufStr(out, ",\"endCol\":"); bufI32(out, ec);
           bufStr(out, ",\"newText\":\"\"}");
         }
       }
       pos = lineEnd + 1;
+    }
+    if (first == 1 && dl > 0) {
+      let sp: usize = lspCoreInputPtr(fileId);
+      if (sp != 0) {
+        let slen: i32 = 0;
+        while ((load<u8>(sp + (slen as usize)) as i32) != 0) slen += 1;
+        for (let ln: i32 = startLine1; ln <= endLine1; ln++) {
+          let ls: i32 = lspCoreLineStartOffset(sp, slen, ln);
+          if (ls >= 0 && ls < slen) {
+            let le: i32 = ls;
+            while (le < slen && (load<u8>(sp + (le as usize)) as i32) != 10 && (load<u8>(sp + (le as usize)) as i32) != 13) le += 1;
+            let k: i32 = le - 1;
+            while (k >= ls && ((load<u8>(sp + (k as usize)) as i32) == 32 || (load<u8>(sp + (k as usize)) as i32) == 9)) k -= 1;
+            if (k >= ls && (load<u8>(sp + (k as usize)) as i32) == 46 && (k == ls || (load<u8>(sp + ((k - 1) as usize)) as i32) != 46)) {
+              let dc: i32 = (k - ls) + 1;
+              if (first == 0) bufByte(out, 44);
+              first = 0;
+              bufStr(out, "{\"title\":\"Remove unexpected '.'\",\"kind\":\"quickfix\",\"line\":"); bufI32(out, ln);
+              bufStr(out, ",\"col\":"); bufI32(out, dc);
+              bufStr(out, ",\"endLine\":"); bufI32(out, ln);
+              bufStr(out, ",\"endCol\":"); bufI32(out, dc + 1);
+              bufStr(out, ",\"newText\":\"\"}");
+              break;
+            }
+          }
+        }
+      }
     }
   }
 
@@ -1632,7 +1660,7 @@ export function lspCoreCodeAction(fileId: i32, startLine1: i32, endLine1: i32): 
     if (jsonFindTopArray(jp, jl, "inlayHints" as ptr<u8>, 10, bnd, (bnd as usize + 4) as ptr<i32>)) {
       let arrE: i32 = bnd[1];
       let i: i32 = jsonSkipWs(jp, arrE, bnd[0] + 1);
-      let lbl: JsonSpan = changetype<JsonSpan>(alloc(sizeof(JsonSpan)));
+      let lbl: JsonSpan = (alloc(sizeof(JsonSpan))) as JsonSpan;
       while (i < arrE) {
         i = jsonSkipWs(jp, arrE, i);
         if (i >= arrE || (load<u8>(jp + (i as usize)) as i32) == 93) break;
@@ -1648,7 +1676,7 @@ export function lspCoreCodeAction(fileId: i32, startLine1: i32, endLine1: i32): 
           bufStr(title, "Add explicit type ");
           bufBytes(title, lbl.ptr as ptr<u8>, lbl.len);
           bufStr(out, "{\"title\":");
-          lspCoreBufJsonBytes(out, changetype<Buf>(title).data as usize, bufLen(title));
+          lspCoreBufJsonBytes(out, (title as Buf).data as usize, bufLen(title));
           bufStr(out, ",\"kind\":\"quickfix\",\"line\":"); bufI32(out, hl);
           bufStr(out, ",\"col\":"); bufI32(out, hc);
           bufStr(out, ",\"newText\":"); lspCoreBufJsonBytes(out, lbl.ptr, lbl.len);
@@ -1659,7 +1687,7 @@ export function lspCoreCodeAction(fileId: i32, startLine1: i32, endLine1: i32): 
     }
   }
   bufStr(out, "]\n");
-  host_print(changetype<Buf>(out).data as usize, bufLen(out));
+  host_print((out as Buf).data as usize, bufLen(out));
   return 0;
 }
 
@@ -1680,7 +1708,7 @@ export function lspCoreSemanticTokens(fileId: i32): i32 {
   }
   if (!wrote) bufStr(out, "[]");
   bufStr(out, "}\n");
-  host_print(changetype<Buf>(out).data as usize, bufLen(out));
+  host_print((out as Buf).data as usize, bufLen(out));
   return 0;
 }
 
@@ -1708,6 +1736,6 @@ export function lspCoreFindIdentRefs(arena: usize, root: i32, srcBuf: usize, wor
     }
   }
   bufStr(out, "]\n");
-  host_print(changetype<Buf>(out).data as usize, bufLen(out));
+  host_print((out as Buf).data as usize, bufLen(out));
   return 0;
 }

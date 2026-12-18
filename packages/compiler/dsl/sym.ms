@@ -38,12 +38,12 @@ export struct SymNode {
   nextPtr: usize;
 }
 
-export fn reloc(ptr: usize, delta: usize): usize {
-  return ptr != 0 ? ptr + delta : 0;
+export function reloc(ptr: usize, delta: usize): usize {
+  return ptr + delta if ptr != 0 else 0;
 }
 
 @unsafe
-export fn symStrEq(p1: usize, l1: i32, p2: usize, l2: i32): bool {
+export function symStrEq(p1: usize, l1: i32, p2: usize, l2: i32): bool {
   if (l1 != l2) return false;
   let i: i32 = 0;
   while (i < l1) {
@@ -54,7 +54,7 @@ export fn symStrEq(p1: usize, l1: i32, p2: usize, l2: i32): bool {
 }
 
 @unsafe
-export fn symLitEq(ptr: usize, len: i32, s: usize): bool {
+export function symLitEq(ptr: usize, len: i32, s: usize): bool {
   let sl: i32 = 0;
   while (load<u8>(s + (sl as usize)) != 0) sl += 1;
   return symStrEq(ptr, len, s, sl);

@@ -40,7 +40,7 @@ export function glrSerializeTablesBlob(
   termMapPtr: usize,
   outBuf: usize
 ): i32 {
-  let tbl: GlrTableView = changetype<GlrTableView>(tblPtr);
+  let tbl: GlrTableView = tblPtr as GlrTableView;
   let nAct: i32 = tbl.numStates * tbl.numTerms;
   let nGoto: i32 = tbl.numStates * tbl.numNonTerms;
 
@@ -126,7 +126,7 @@ export function glrLoadTablesBlob(blobPtr: usize, blobLen: i32, outTermMapPtr: u
   let gotoNz: i32 = readU32(blobPtr, 8);
 
   let tblPtr: usize = alloc(sizeof(GlrTableView));
-  let tbl: GlrTableView = changetype<GlrTableView>(tblPtr);
+  let tbl: GlrTableView = tblPtr as GlrTableView;
   tbl.numStates = numStates;
   tbl.numTerms = numTerms;
   tbl.numNonTerms = numNonTerms;

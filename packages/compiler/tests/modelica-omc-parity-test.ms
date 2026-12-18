@@ -10,13 +10,13 @@ import { MO_ARRAY_SCALARIZE } from "../languages/modelica/flattener/state";
 import { moLspDiagnostics } from "../languages/modelica/lsp-service";
 import { testFinish, testNew, testRun } from "../std/test/assert";
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
-fn hasDiagCode(diagPtr: usize, code: i32): bool {
+function hasDiagCode(diagPtr: usize, code: i32): bool {
   let cnt: i32 = diagBufCount(diagPtr);
   for (let i: i32 = 0; i < cnt; i += 1) {
     if (diagBufCode(diagPtr, i) == code) return true;
@@ -24,7 +24,7 @@ fn hasDiagCode(diagPtr: usize, code: i32): bool {
   return false;
 }
 
-export fn test_imports_and_encapsulated(): i32 {
+export function test_imports_and_encapsulated(): i32 {
   let moPtr: usize = "
     package ConstantsPkg
       constant Real k = 3.0;
@@ -77,7 +77,7 @@ export fn test_imports_and_encapsulated(): i32 {
   return 0;
 }
 
-export fn test_enum_record_and_operator_record(): i32 {
+export function test_enum_record_and_operator_record(): i32 {
   let moPtr: usize = "
     type Mode = enumeration(Off, Low, High);
 
@@ -118,7 +118,7 @@ export fn test_enum_record_and_operator_record(): i32 {
   return 0;
 }
 
-export fn test_redeclare_final_each_inner_outer(): i32 {
+export function test_redeclare_final_each_inner_outer(): i32 {
   let moPtr: usize = "
     partial model BaseLaw
       Real u;
@@ -171,7 +171,7 @@ export fn test_redeclare_final_each_inner_outer(): i32 {
   return 0;
 }
 
-export fn test_algorithms_and_external(): i32 {
+export function test_algorithms_and_external(): i32 {
   let moPtr: usize = "
     function cAdd
       input Real a;
@@ -228,7 +228,7 @@ export fn test_algorithms_and_external(): i32 {
   return 0;
 }
 
-export fn test_semantic_lints_m2002_to_m5001(): i32 {
+export function test_semantic_lints_m2002_to_m5001(): i32 {
   // M2002: variable not found
   let m2002Mo: usize = "model E1 Real x; equation x = unknownVar; end E1;" as usize;
   if (!hasDiagCode(moLspDiagnostics(m2002Mo, cstrLen(m2002Mo)), 2002)) return 1;
@@ -265,7 +265,7 @@ export fn test_semantic_lints_m2002_to_m5001(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let t: usize = testNew("modelica-omc-parity" as usize, 19);
   testRun(t, test_imports_and_encapsulated(), "imports_encapsulated" as usize, 20);
   testRun(t, test_enum_record_and_operator_record(), "enum_record_op" as usize, 14);

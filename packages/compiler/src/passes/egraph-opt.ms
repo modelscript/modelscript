@@ -94,7 +94,7 @@ function hashIdentImm(ptr: usize, len: i32): i32 {
 
 function internAstEgraph(eg: usize, exprPtr: usize): i32 {
   if (exprPtr == 0) return -1;
-  let n = changetype<AstNode>(exprPtr);
+  let n = exprPtr as AstNode;
   if (n.kind == NK_INT) return egraphAdd(eg, EG_CONST, -1, -1, n.intVal);
   if (n.kind == NK_IDENT && n.nameLen > 0) {
     return egraphAdd(eg, EG_VAR, -1, -1, hashIdentImm(n.namePtr, n.nameLen));
@@ -111,7 +111,7 @@ function internAstEgraph(eg: usize, exprPtr: usize): i32 {
 
 function isPureExpr(exprPtr: usize): bool {
   if (exprPtr == 0) return false;
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   let k: i32 = n.kind;
   if (k == NK_INT || k == NK_FLOAT || k == NK_BOOL || k == NK_IDENT) return true;
   if (k == NK_UNARY) {
@@ -128,8 +128,8 @@ function isPureExpr(exprPtr: usize): bool {
 function exprEqual(aPtr: usize, bPtr: usize): bool {
   if (aPtr == bPtr) return true;
   if (aPtr == 0 || bPtr == 0) return false;
-  let a: AstNode = changetype<AstNode>(aPtr);
-  let b: AstNode = changetype<AstNode>(bPtr);
+  let a: AstNode = aPtr as AstNode;
+  let b: AstNode = bPtr as AstNode;
   if (a.kind != b.kind) return false;
   let k: i32 = a.kind;
   if (k == NK_INT || k == NK_BOOL) return a.intVal == b.intVal;
@@ -170,18 +170,18 @@ function isOneValNode(n: AstNode, isFloat: bool): bool {
 @unsafe
 export function egraphCanonicalizeFma(eg: usize, exprPtr: usize): bool {
   if (exprPtr == 0) return false;
-  let node: AstNode = changetype<AstNode>(exprPtr);
+  let node: AstNode = exprPtr as AstNode;
 
   if (node.kind == NK_CALL && node.left != 0 && node.firstChild != 0) {
-    let callee: AstNode = changetype<AstNode>(node.left);
+    let callee: AstNode = node.left as AstNode;
     if (callee.kind == NK_IDENT && sliceEq(callee.namePtr, callee.nameLen, "fma" as usize, 3)) {
       let aPtr: usize = node.firstChild;
-      let bPtr: usize = changetype<AstNode>(aPtr).next;
-      let cPtr: usize = bPtr != 0 ? changetype<AstNode>(bPtr).next : 0;
-      if (bPtr != 0 && cPtr != 0 && changetype<AstNode>(cPtr).next == 0) {
-        let a: AstNode = changetype<AstNode>(aPtr);
-        let b: AstNode = changetype<AstNode>(bPtr);
-        let c: AstNode = changetype<AstNode>(cPtr);
+      let bPtr: usize = (aPtr as AstNode).next;
+      let cPtr: usize = (bPtr as AstNode).next if bPtr != 0 else 0;
+      if (bPtr != 0 && cPtr != 0 && (cPtr as AstNode).next == 0) {
+        let a: AstNode = aPtr as AstNode;
+        let b: AstNode = bPtr as AstNode;
+        let c: AstNode = cPtr as AstNode;
         let ty: i32 = node.resolvedType;
         let isFl: bool = isFloatOptType(ty);
         if ((isIntOptType(ty) || isFl) && (isZeroValNode(a, isFl) || isZeroValNode(b, isFl)) && isPureExpr(aPtr) && isPureExpr(bPtr)) {
@@ -236,8 +236,8 @@ export function egraphCanonicalizeFma(eg: usize, exprPtr: usize): bool {
   let op: i32 = node.op;
   if (op != TK_PLUS && op != TK_MINUS) return false;
 
-  let l: AstNode = changetype<AstNode>(node.left);
-  let r: AstNode = changetype<AstNode>(node.right);
+  let l: AstNode = node.left as AstNode;
+  let r: AstNode = node.right as AstNode;
   let ty: i32 = node.resolvedType;
 
   // Distributive factoring: (a * c) +/- (b * c) -> (a +/- b) * c (pure integer ops)
@@ -311,15 +311,15 @@ export function egraphCanonicalizeFma(eg: usize, exprPtr: usize): bool {
 @unsafe
 function optExpr(eg: usize, exprPtr: usize): void {
   if (exprPtr == 0) return;
-  let node = changetype<AstNode>(exprPtr);
+  let node = exprPtr as AstNode;
   let k = node.kind;
 
   if (k == NK_UNARY) {
     optExpr(eg, node.left);
     if (node.op == TK_MINUS && node.left != 0) {
-      let inner = changetype<AstNode>(node.left);
+      let inner = node.left as AstNode;
       if (inner.kind == NK_UNARY && inner.op == TK_MINUS && inner.left != 0) {
-        let xNode = changetype<AstNode>(inner.left);
+        let xNode = inner.left as AstNode;
         if (xNode.resolvedType == node.resolvedType || node.resolvedType == 0) {
           let origEc: i32 = internAstEgraph(eg, exprPtr);
           let simEc: i32 = internAstEgraph(eg, inner.left);
@@ -337,8 +337,8 @@ function optExpr(eg: usize, exprPtr: usize): void {
     optExpr(eg, node.left);
     optExpr(eg, node.right);
     if (node.left == 0 || node.right == 0) return;
-    let l = changetype<AstNode>(node.left);
-    let r = changetype<AstNode>(node.right);
+    let l = node.left as AstNode;
+    let r = node.right as AstNode;
     let ty: i32 = node.resolvedType;
     let isInt: bool = isIntOptType(ty);
     let isFl: bool = isFloatOptType(ty);
@@ -363,7 +363,7 @@ function optExpr(eg: usize, exprPtr: usize): void {
         return;
       }
       if (egraphCanonicalizeFma(eg, exprPtr)) {
-        if (changetype<AstNode>(exprPtr).kind == NK_BINARY && changetype<AstNode>(exprPtr).op == TK_STAR) {
+        if ((exprPtr as AstNode).kind == NK_BINARY && (exprPtr as AstNode).op == TK_STAR) {
           optExpr(eg, exprPtr);
         }
         return;
@@ -386,7 +386,7 @@ function optExpr(eg: usize, exprPtr: usize): void {
         return;
       }
       if (egraphCanonicalizeFma(eg, exprPtr)) {
-        if (changetype<AstNode>(exprPtr).kind == NK_BINARY && changetype<AstNode>(exprPtr).op == TK_STAR) {
+        if ((exprPtr as AstNode).kind == NK_BINARY && (exprPtr as AstNode).op == TK_STAR) {
           optExpr(eg, exprPtr);
         }
         return;
@@ -426,7 +426,7 @@ function optExpr(eg: usize, exprPtr: usize): void {
       }
       if (isInt && l.resolvedType == ty && r.resolvedType == ty && r.kind == NK_INT && (r.intVal == 2 || r.intVal == 4 || r.intVal == 8)) {
         node.op = TK_SHL;
-        r.intVal = r.intVal == 2 ? 1 : (r.intVal == 4 ? 2 : 3);
+        r.intVal = 1 if r.intVal == 2 else (2 if r.intVal == 4 else 3);
         rewriteCount += 1;
         return;
       }
@@ -448,7 +448,7 @@ function optExpr(eg: usize, exprPtr: usize): void {
     let arg: usize = node.firstChild;
     while (arg != 0) {
       optExpr(eg, arg);
-      arg = changetype<AstNode>(arg).next;
+      arg = (arg as AstNode).next;
     }
     if (k == NK_CALL) {
       egraphCanonicalizeFma(eg, exprPtr);
@@ -468,11 +468,11 @@ function optExpr(eg: usize, exprPtr: usize): void {
 
 function optStmt(eg: usize, stmtPtr: usize): void {
   if (stmtPtr == 0) return;
-  let node = changetype<AstNode>(stmtPtr);
+  let node = stmtPtr as AstNode;
   let k = node.kind;
   if (k == NK_BLOCK) {
     let cur = node.firstChild;
-    while (cur != 0) { optStmt(eg, cur); cur = changetype<AstNode>(cur).next; }
+    while (cur != 0) { optStmt(eg, cur); cur = (cur as AstNode).next; }
   } else if (k == NK_LET || k == NK_EXPR_STMT || k == NK_RETURN) {
     if (node.left != 0) optExpr(eg, node.left);
     if (node.right != 0) optExpr(eg, node.right);
@@ -493,7 +493,7 @@ function optStmt(eg: usize, stmtPtr: usize): void {
   } else if (k == NK_JUMP) {
     if (node.left != 0) optExpr(eg, node.left);
     let arg: usize = node.firstChild;
-    while (arg != 0) { optExpr(eg, arg); arg = changetype<AstNode>(arg).next; }
+    while (arg != 0) { optExpr(eg, arg); arg = (arg as AstNode).next; }
   }
 }
 
@@ -501,9 +501,9 @@ function optStmt(eg: usize, stmtPtr: usize): void {
 export function egraphOptProgram(progPtr: usize): void {
   rewriteCount = 0;
   if (progPtr == 0) return;
-  let cur = changetype<AstNode>(progPtr).firstChild;
+  let cur = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d = changetype<AstNode>(cur);
+    let d = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0) {
       let eg: usize = egraphNew();
       optStmt(eg, d.right);

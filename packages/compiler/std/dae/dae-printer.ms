@@ -2,7 +2,7 @@
 // Deterministic Flat Modelica (.mo) Printer from DaeBuilder.
 
 import { stdAlloc } from "../alloc/arena";
-import { floorF64 } from "../math/ad-dual-unboxed";
+import { floorF64 } from "../math/ad/dual-unboxed";
 import { stdBufByte, stdBufI32, stdBufNew, stdBufSlice, stdBufStr } from "../text/buf";
 import {
   DAE_TYPE_BOOL,
@@ -99,7 +99,7 @@ import {
   DaeVarRec,
 } from "./dae-builder";
 
-fn bufF64Simple(buf: usize, val: f64): void {
+function bufF64Simple(buf: usize, val: f64): void {
   if (val != val) {
     stdBufStr(buf, "NaN" as ptr<u8>);
     return;
@@ -186,20 +186,20 @@ fn bufF64Simple(buf: usize, val: f64): void {
   }
 }
 
-fn binOpPrec(op: i32): i32 {
+function binOpPrec(op: i32): i32 {
   if (op == DB_OP_POW) return 6;
   if (op == DB_OP_MUL || op == DB_OP_DIV) return 4;
   if (op == DB_OP_ADD || op == DB_OP_SUB) return 3;
   return 2;
 }
 
-fn printExprPrec(bp: usize, exprId: i32, buf: usize, parentPrec: i32): void {
+function printExprPrec(bp: usize, exprId: i32, buf: usize, parentPrec: i32): void {
   let ep: usize = dbExprPtr(bp, exprId);
   if (ep == 0) {
     stdBufStr(buf, "0.0" as ptr<u8>);
     return;
   }
-  let e: DaeExprRec = changetype<DaeExprRec>(ep);
+  let e: DaeExprRec = ep as DaeExprRec;
   if (e.kind == DB_EXPR_INT) {
     stdBufI32(buf, e.data1);
     return;
@@ -209,7 +209,7 @@ fn printExprPrec(bp: usize, exprId: i32, buf: usize, parentPrec: i32): void {
     return;
   }
   if (e.kind == DB_EXPR_BOOL) {
-    stdBufStr(buf, (e.data1 != 0 ? "true" : "false") as ptr<u8>);
+    stdBufStr(buf, ("true" if e.data1 != 0 else "false") as ptr<u8>);
     return;
   }
   if (e.kind == DB_EXPR_STR) {
@@ -221,7 +221,7 @@ fn printExprPrec(bp: usize, exprId: i32, buf: usize, parentPrec: i32): void {
     return;
   }
   if (e.kind == DB_EXPR_VAR) {
-    let v: DaeVarRec = changetype<DaeVarRec>(dbVarPtr(bp, e.data1));
+    let v: DaeVarRec = dbVarPtr(bp, e.data1) as DaeVarRec;
     stdBufSlice(buf, dbStrPtr(bp, v.nameId), dbStrLen(bp, v.nameId));
     return;
   }
@@ -243,8 +243,8 @@ fn printExprPrec(bp: usize, exprId: i32, buf: usize, parentPrec: i32): void {
     let prec: i32 = binOpPrec(e.op);
     let needParens: bool = prec < parentPrec;
     if (needParens) stdBufByte(buf, 40);
-    let lPrec: i32 = e.op == DB_OP_POW ? 7 : prec;
-    let rPrec: i32 = (e.op == DB_OP_SUB || e.op == DB_OP_DIV) ? (prec + 1) : (e.op == DB_OP_POW ? prec : (prec + (prec == 2 ? 1 : 0)));
+    let lPrec: i32 = 7 if e.op == DB_OP_POW else prec;
+    let rPrec: i32 = (prec + 1) if (e.op == DB_OP_SUB || e.op == DB_OP_DIV) else (prec if e.op == DB_OP_POW else (prec + (1 if prec == 2 else 0)));
     printExprPrec(bp, e.left, buf, lPrec);
     if (e.op == DB_OP_ADD) stdBufStr(buf, " + " as ptr<u8>);
     else if (e.op == DB_OP_SUB) stdBufStr(buf, " - " as ptr<u8>);
@@ -336,31 +336,31 @@ fn printExprPrec(bp: usize, exprId: i32, buf: usize, parentPrec: i32): void {
   }
 }
 
-fn printExpr(bp: usize, exprId: i32, buf: usize): void {
+function printExpr(bp: usize, exprId: i32, buf: usize): void {
   printExprPrec(bp, exprId, buf, 0);
 }
 
-fn printTypedScalar(buf: usize, varType: i32, val: f64): void {
+function printTypedScalar(buf: usize, varType: i32, val: f64): void {
   if (varType == DAE_TYPE_INT) {
     stdBufI32(buf, val as i32);
   } else if (varType == DAE_TYPE_BOOL) {
-    stdBufStr(buf, (val != 0.0 ? "true" : "false") as ptr<u8>);
+    stdBufStr(buf, ("true" if val != 0.0 else "false") as ptr<u8>);
   } else {
     bufF64Simple(buf, val);
   }
 }
 
-fn printQuotedLit(buf: usize, sPtr: usize, sLen: i32): void {
+function printQuotedLit(buf: usize, sPtr: usize, sLen: i32): void {
   stdBufByte(buf, 34);
   stdBufSlice(buf, sPtr, sLen);
   stdBufByte(buf, 34);
 }
 
-fn printEqItem(bp: usize, eq: DaeEqRec, buf: usize): void {
+function printEqItem(bp: usize, eq: DaeEqRec, buf: usize): void {
   if (eq.kind == DB_EQ_ASSERT) {
     let lp: usize = dbExprPtr(bp, eq.lhs);
     if (lp != 0) {
-      let le: DaeExprRec = changetype<DaeExprRec>(lp);
+      let le: DaeExprRec = lp as DaeExprRec;
       if (le.kind == DB_EXPR_CALL && le.data1 == DB_FN_TERMINATE) {
         stdBufStr(buf, "  terminate(" as ptr<u8>);
         if (le.left >= 0) printExpr(bp, le.left, buf);
@@ -396,7 +396,7 @@ fn printEqItem(bp: usize, eq: DaeEqRec, buf: usize): void {
     stdBufStr(buf, "    " as ptr<u8>);
     let rp: usize = dbExprPtr(bp, eq.rhs);
     if (rp != 0) {
-      let re: DaeExprRec = changetype<DaeExprRec>(rp);
+      let re: DaeExprRec = rp as DaeExprRec;
       if (re.kind == DB_EXPR_CALL && re.data1 == DB_FN_REINIT && re.left >= 0 && re.right >= 0) {
         stdBufStr(buf, "reinit(" as ptr<u8>);
         printExpr(bp, re.left, buf);
@@ -439,15 +439,15 @@ fn printEqItem(bp: usize, eq: DaeEqRec, buf: usize): void {
   stdBufByte(buf, 10);
 }
 
-export fn daePrintFlatMo(bp: usize): usize {
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+export function daePrintFlatMo(bp: usize): usize {
+  let b: DaeBuilder = bp as DaeBuilder;
   let buf: usize = stdBufNew(4096);
   stdBufStr(buf, "class " as ptr<u8>);
   stdBufSlice(buf, dbStrPtr(bp, b.nameId), dbStrLen(bp, b.nameId));
   stdBufByte(buf, 10);
 
   for (let i: i32 = 0; i < b.varCount; i += 1) {
-    let v: DaeVarRec = changetype<DaeVarRec>(dbVarPtr(bp, i));
+    let v: DaeVarRec = dbVarPtr(bp, i) as DaeVarRec;
     if (v.removed != 0) continue;
     stdBufStr(buf, "  " as ptr<u8>);
     if ((v.flags & DAE_VFLAG_PROTECTED) != 0) stdBufStr(buf, "protected " as ptr<u8>);
@@ -484,7 +484,7 @@ export fn daePrintFlatMo(bp: usize): usize {
   let hasInit: bool = false;
   let hasEq: bool = false;
   for (let i: i32 = 0; i < b.eqCount; i += 1) {
-    let eq: DaeEqRec = changetype<DaeEqRec>(dbEqPtr(bp, i));
+    let eq: DaeEqRec = dbEqPtr(bp, i) as DaeEqRec;
     if (eq.kind == DB_EQ_REMOVED) continue;
     if (eq.kind == DB_EQ_INITIAL || eq.isInitial != 0) hasInit = true;
     else hasEq = true;
@@ -494,7 +494,7 @@ export fn daePrintFlatMo(bp: usize): usize {
     stdBufStr(buf, "initial equation" as ptr<u8>);
     stdBufByte(buf, 10);
     for (let i: i32 = 0; i < b.eqCount; i += 1) {
-      let eq: DaeEqRec = changetype<DaeEqRec>(dbEqPtr(bp, i));
+      let eq: DaeEqRec = dbEqPtr(bp, i) as DaeEqRec;
       if (eq.kind == DB_EQ_REMOVED || (eq.kind != DB_EQ_INITIAL && eq.isInitial == 0)) continue;
       printEqItem(bp, eq, buf);
     }
@@ -504,7 +504,7 @@ export fn daePrintFlatMo(bp: usize): usize {
     stdBufStr(buf, "equation" as ptr<u8>);
     stdBufByte(buf, 10);
     for (let i: i32 = 0; i < b.eqCount; i += 1) {
-      let eq: DaeEqRec = changetype<DaeEqRec>(dbEqPtr(bp, i));
+      let eq: DaeEqRec = dbEqPtr(bp, i) as DaeEqRec;
       if (eq.kind == DB_EQ_REMOVED || eq.kind == DB_EQ_INITIAL || eq.isInitial != 0) continue;
       printEqItem(bp, eq, buf);
     }
@@ -525,7 +525,7 @@ export struct DaePrinter {
   daePtr: usize;
   format: i32;
 
-  fn create(daePtr: usize): ptr<DaePrinter> {
+  create(daePtr: usize): ptr<DaePrinter> {
     let p: usize = stdAlloc(sizeof(DaePrinter));
     let pr: ptr<DaePrinter> = p as ptr<DaePrinter>;
     pr.daePtr = daePtr;
@@ -533,23 +533,23 @@ export struct DaePrinter {
     return pr;
   }
 
-  fn fromBuilder(b: ptr<DaeBuilder>): ptr<DaePrinter> {
+  fromBuilder(b: ptr<DaeBuilder>): ptr<DaePrinter> {
     return DaePrinter.create(b as usize);
   }
 
-  fn printFlatMo(self: ptr<DaePrinter>): usize {
-    return daePrintFlatMo(self.daePtr);
+  printFlatMo(): usize {
+    return daePrintFlatMo(this.daePtr);
   }
 
-  fn print(self: ptr<DaePrinter>, fmt: DaePrintFormat): usize {
-    self.format = fmt as i32;
+  print(fmt: DaePrintFormat): usize {
+    this.format = fmt as i32;
     let res: usize = 0;
-    match (fmt) {
+    switch (fmt) {
       FlatModelica => {
-        res = daePrintFlatMo(self.daePtr);
+        res = daePrintFlatMo(this.daePtr);
       },
       _ => {
-        res = daePrintFlatMo(self.daePtr);
+        res = daePrintFlatMo(this.daePtr);
       },
     }
     return res;

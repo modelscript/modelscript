@@ -31,7 +31,7 @@ import {
 } from "../../stage0/ast";
 import { CheckContext, FieldInfo, StructInfo, TY_F32, TY_F64, TY_I32, TY_I64, TY_PTR_TAG, TY_STRUCT_BASE, TY_USIZE } from "../../stage0/checker";
 import { TK_EQ, TK_STAR } from "../../stage0/lexer";
-import { MEM_TIER_STACK, MEM_TIER_UNIQUE } from "../../std/formal/memory-safety";
+import { MEM_TIER_STACK, MEM_TIER_UNIQUE } from "../../std/verify/memory-safety";
 import { ownershipGetLocalTier } from "./ownership";
 
 let gSroaPromoted: i32 = 0;
@@ -89,9 +89,9 @@ struct SroaCand {
 
 function isAllocCall(exprPtr: usize): bool {
   if (exprPtr == 0) return false;
-  let n = changetype<AstNode>(exprPtr);
+  let n = exprPtr as AstNode;
   if (n.kind == NK_CALL && n.left != 0) {
-    let cal = changetype<AstNode>(n.left);
+    let cal = n.left as AstNode;
     if (cal.kind == NK_IDENT && sliceEq(cal.namePtr, cal.nameLen, "alloc" as usize, 5)) {
       return true;
     }
@@ -101,10 +101,10 @@ function isAllocCall(exprPtr: usize): bool {
 
 function isStructAllocInit(exprPtr: usize): i32 {
   if (exprPtr == 0) return 0;
-  let n = changetype<AstNode>(exprPtr);
+  let n = exprPtr as AstNode;
   // 1: Record literal `StructName { ... }`
   if (n.kind == NK_RECORD_LIT && n.left != 0) return 1;
-  // 2: `changetype<StructName>(alloc(...))`
+  // 2: `alloc(...) as StructName`
   if (n.kind == NK_CALL && n.resolvedIdx == -4 && n.firstChild != 0) {
     if (isAllocCall(n.firstChild)) return 2;
   }
@@ -115,7 +115,7 @@ function isStructAllocInit(exprPtr: usize): i32 {
 function findCand(head: usize, localIdx: i32): usize {
   let cur = head;
   while (cur != 0) {
-    let c = changetype<SroaCand>(cur);
+    let c = cur as SroaCand;
     if (c.localIdx == localIdx) return cur;
     cur = c.next;
   }
@@ -123,15 +123,15 @@ function findCand(head: usize, localIdx: i32): usize {
 }
 
 function getOrAddSlot(candPtr: usize, offset: i32, typeId: i32): usize {
-  let cand = changetype<SroaCand>(candPtr);
+  let cand = candPtr as SroaCand;
   let cur = cand.firstSlot;
   while (cur != 0) {
-    let s = changetype<SroaSlot>(cur);
+    let s = cur as SroaSlot;
     if (s.offset == offset) return cur;
     cur = s.next;
   }
   let np = alloc(sizeof(SroaSlot));
-  let s = changetype<SroaSlot>(np);
+  let s = np as SroaSlot;
   s.offset = offset;
   s.typeId = typeId;
   s.localIdx = -1;
@@ -151,13 +151,13 @@ struct SroaSlot {
 @unsafe
 function collectCandsInStmt(stmtPtr: usize, headPtr: usize): void {
   if (stmtPtr == 0) return;
-  let n = changetype<AstNode>(stmtPtr);
+  let n = stmtPtr as AstNode;
   let k = n.kind;
   if (k == NK_BLOCK) {
     let c = n.firstChild;
     while (c != 0) {
       collectCandsInStmt(c, headPtr);
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return;
   }
@@ -165,11 +165,11 @@ function collectCandsInStmt(stmtPtr: usize, headPtr: usize): void {
     let kindInit = isStructAllocInit(n.right);
     if (kindInit != 0) {
       let cp = alloc(sizeof(SroaCand));
-      let cand = changetype<SroaCand>(cp);
+      let cand = cp as SroaCand;
       cand.letNodePtr = stmtPtr;
       cand.localIdx = n.resolvedIdx;
       cand.escaped = 0;
-      cand.isRecordLit = kindInit == 1 ? 1 : 0;
+      cand.isRecordLit = 1 if kindInit == 1 else 0;
       cand.firstSlot = 0;
       cand.next = load<usize>(headPtr);
       store<usize>(headPtr, cp);
@@ -197,18 +197,18 @@ function collectCandsInStmt(stmtPtr: usize, headPtr: usize): void {
 
 function analyzeExprEscapes(exprPtr: usize, candHead: usize, allowMemberBase: bool): void {
   if (exprPtr == 0) return;
-  let n = changetype<AstNode>(exprPtr);
+  let n = exprPtr as AstNode;
   let k = n.kind;
   if (k == NK_IDENT) {
     if (!allowMemberBase && n.resolvedIdx >= 0) {
       let cp = findCand(candHead, n.resolvedIdx);
-      if (cp != 0) changetype<SroaCand>(cp).escaped = 1;
+      if (cp != 0) (cp as SroaCand).escaped = 1;
     }
     return;
   }
   if (k == NK_MEMBER) {
-    if (n.left != 0 && changetype<AstNode>(n.left).kind == NK_IDENT) {
-      let base = changetype<AstNode>(n.left);
+    if (n.left != 0 && (n.left as AstNode).kind == NK_IDENT) {
+      let base = n.left as AstNode;
       let cp = findCand(candHead, base.resolvedIdx);
       if (cp != 0) {
         getOrAddSlot(cp, n.resolvedIdx, n.resolvedType);
@@ -229,7 +229,7 @@ function analyzeExprEscapes(exprPtr: usize, candHead: usize, allowMemberBase: bo
     let a = n.firstChild;
     while (a != 0) {
       analyzeExprEscapes(a, candHead, false);
-      a = changetype<AstNode>(a).next;
+      a = (a as AstNode).next;
     }
     return;
   }
@@ -251,7 +251,7 @@ function analyzeExprEscapes(exprPtr: usize, candHead: usize, allowMemberBase: bo
   if (k == NK_RECORD_LIT || k == NK_ARRAY_LIT) {
     let c = n.firstChild;
     while (c != 0) {
-      let ch = changetype<AstNode>(c);
+      let ch = c as AstNode;
       if (ch.kind == NK_PROP) analyzeExprEscapes(ch.right, candHead, false);
       else analyzeExprEscapes(c, candHead, false);
       c = ch.next;
@@ -261,24 +261,24 @@ function analyzeExprEscapes(exprPtr: usize, candHead: usize, allowMemberBase: bo
 
 function analyzeStmtEscapes(stmtPtr: usize, candHead: usize): void {
   if (stmtPtr == 0) return;
-  let n = changetype<AstNode>(stmtPtr);
+  let n = stmtPtr as AstNode;
   let k = n.kind;
   if (k == NK_BLOCK) {
     let c = n.firstChild;
     while (c != 0) {
       analyzeStmtEscapes(c, candHead);
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return;
   }
   if (k == NK_LET) {
     let cp = findCand(candHead, n.resolvedIdx);
-    if (cp != 0 && changetype<SroaCand>(cp).letNodePtr == stmtPtr) {
+    if (cp != 0 && (cp as SroaCand).letNodePtr == stmtPtr) {
       // Inspect record literal field initializer values for escapes of OTHER candidates
-      if (n.right != 0 && changetype<AstNode>(n.right).kind == NK_RECORD_LIT) {
-        let p = changetype<AstNode>(n.right).firstChild;
+      if (n.right != 0 && (n.right as AstNode).kind == NK_RECORD_LIT) {
+        let p = (n.right as AstNode).firstChild;
         while (p != 0) {
-          let pn = changetype<AstNode>(p);
+          let pn = p as AstNode;
           if (pn.kind == NK_PROP) {
             getOrAddSlot(cp, pn.resolvedIdx, pn.resolvedType);
             analyzeExprEscapes(pn.right, candHead, false);
@@ -321,22 +321,22 @@ function analyzeStmtEscapes(stmtPtr: usize, candHead: usize): void {
 function makeZeroExpr(typeId: i32, line: i32, col: i32): usize {
   if (typeId == TY_F64 || typeId == TY_F32) {
     let z = newNode(NK_FLOAT, line, col);
-    let zn = changetype<AstNode>(z);
+    let zn = z as AstNode;
     zn.floatVal = 0.0;
     zn.resolvedType = typeId;
     return z;
   }
   let zi = newNode(NK_INT, line, col);
-  let zin = changetype<AstNode>(zi);
+  let zin = zi as AstNode;
   zin.intVal = 0;
-  zin.resolvedType = typeId == TY_I64 ? TY_I64 : TY_I32;
+  zin.resolvedType = TY_I64 if typeId == TY_I64 else TY_I32;
   return zi;
 }
 
 function findSlot(candPtr: usize, offset: i32): usize {
-  let cur = changetype<SroaCand>(candPtr).firstSlot;
+  let cur = (candPtr as SroaCand).firstSlot;
   while (cur != 0) {
-    let s = changetype<SroaSlot>(cur);
+    let s = cur as SroaSlot;
     if (s.offset == offset) return cur;
     cur = s.next;
   }
@@ -345,16 +345,16 @@ function findSlot(candPtr: usize, offset: i32): usize {
 
 function rewriteExprSroa(exprPtr: usize, candHead: usize): void {
   if (exprPtr == 0) return;
-  let n = changetype<AstNode>(exprPtr);
+  let n = exprPtr as AstNode;
   let k = n.kind;
   if (k == NK_MEMBER) {
-    if (n.left != 0 && changetype<AstNode>(n.left).kind == NK_IDENT) {
-      let base = changetype<AstNode>(n.left);
+    if (n.left != 0 && (n.left as AstNode).kind == NK_IDENT) {
+      let base = n.left as AstNode;
       let cp = findCand(candHead, base.resolvedIdx);
-      if (cp != 0 && changetype<SroaCand>(cp).escaped == 0) {
+      if (cp != 0 && (cp as SroaCand).escaped == 0) {
         let sp = findSlot(cp, n.resolvedIdx);
         if (sp != 0) {
-          let sl = changetype<SroaSlot>(sp);
+          let sl = sp as SroaSlot;
           n.kind = NK_IDENT;
           n.resolvedIdx = sl.localIdx;
           n.resolvedType = sl.typeId;
@@ -386,14 +386,14 @@ function rewriteExprSroa(exprPtr: usize, candHead: usize): void {
     let a = n.firstChild;
     while (a != 0) {
       rewriteExprSroa(a, candHead);
-      a = changetype<AstNode>(a).next;
+      a = (a as AstNode).next;
     }
     return;
   }
   if (k == NK_RECORD_LIT || k == NK_ARRAY_LIT) {
     let c = n.firstChild;
     while (c != 0) {
-      let ch = changetype<AstNode>(c);
+      let ch = c as AstNode;
       if (ch.kind == NK_PROP) rewriteExprSroa(ch.right, candHead);
       else rewriteExprSroa(c, candHead);
       c = ch.next;
@@ -403,20 +403,20 @@ function rewriteExprSroa(exprPtr: usize, candHead: usize): void {
 
 function rewriteStmtSroa(stmtPtr: usize, candHead: usize): void {
   if (stmtPtr == 0) return;
-  let n = changetype<AstNode>(stmtPtr);
+  let n = stmtPtr as AstNode;
   let k = n.kind;
   if (k == NK_BLOCK) {
     let c = n.firstChild;
     while (c != 0) {
       rewriteStmtSroa(c, candHead);
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return;
   }
   if (k == NK_LET) {
     let cp = findCand(candHead, n.resolvedIdx);
-    if (cp != 0 && changetype<SroaCand>(cp).letNodePtr == stmtPtr && changetype<SroaCand>(cp).escaped == 0) {
-      let cand = changetype<SroaCand>(cp);
+    if (cp != 0 && (cp as SroaCand).letNodePtr == stmtPtr && (cp as SroaCand).escaped == 0) {
+      let cand = cp as SroaCand;
       let line = n.line;
       let col = n.col;
       let recPtr = n.right;
@@ -429,12 +429,12 @@ function rewriteStmtSroa(stmtPtr: usize, candHead: usize): void {
       // Initialize scalar locals from record literal props (or zero)
       let slPtr = cand.firstSlot;
       while (slPtr != 0) {
-        let sl = changetype<SroaSlot>(slPtr);
+        let sl = slPtr as SroaSlot;
         let initValPtr: usize = 0;
         if (cand.isRecordLit != 0 && recPtr != 0) {
-          let p = changetype<AstNode>(recPtr).firstChild;
+          let p = (recPtr as AstNode).firstChild;
           while (p != 0) {
-            let pn = changetype<AstNode>(p);
+            let pn = p as AstNode;
             if (pn.kind == NK_PROP && pn.resolvedIdx == sl.offset && pn.right != 0) {
               initValPtr = pn.right;
               rewriteExprSroa(initValPtr, candHead);
@@ -446,19 +446,19 @@ function rewriteStmtSroa(stmtPtr: usize, candHead: usize): void {
         if (initValPtr == 0) initValPtr = makeZeroExpr(sl.typeId, line, col);
 
         let lhsPtr = newNode(NK_IDENT, line, col);
-        let lhs = changetype<AstNode>(lhsPtr);
+        let lhs = lhsPtr as AstNode;
         lhs.resolvedIdx = sl.localIdx;
         lhs.resolvedType = sl.typeId;
 
         let asgnPtr = newNode(NK_ASSIGN, line, col);
-        let asgn = changetype<AstNode>(asgnPtr);
+        let asgn = asgnPtr as AstNode;
         asgn.op = TK_EQ;
         asgn.left = lhsPtr;
         asgn.right = initValPtr;
         asgn.resolvedType = sl.typeId;
 
         let esPtr = newNode(NK_EXPR_STMT, line, col);
-        changetype<AstNode>(esPtr).left = asgnPtr;
+        (esPtr as AstNode).left = asgnPtr;
         appendChild(stmtPtr, esPtr);
         slPtr = sl.next;
       }
@@ -496,7 +496,7 @@ function rewriteStmtSroa(stmtPtr: usize, candHead: usize): void {
 
 function isFreeCallSroa(callNode: AstNode): bool {
   if (callNode.left == 0) return false;
-  let cal = changetype<AstNode>(callNode.left);
+  let cal = callNode.left as AstNode;
   if (cal.kind != NK_IDENT) return false;
   return (
     sliceEq(cal.namePtr, cal.nameLen, "free" as usize, 4) ||
@@ -506,7 +506,7 @@ function isFreeCallSroa(callNode: AstNode): bool {
 
 function getConstAllocSize(exprPtr: usize): i32 {
   if (exprPtr == 0) return 0;
-  let n = changetype<AstNode>(exprPtr);
+  let n = exprPtr as AstNode;
   let callPtr: usize = 0;
   if (isAllocCall(exprPtr)) {
     callPtr = exprPtr;
@@ -516,9 +516,9 @@ function getConstAllocSize(exprPtr: usize): i32 {
     callPtr = n.left;
   }
   if (callPtr == 0) return 0;
-  let callNode = changetype<AstNode>(callPtr);
-  if (callNode.firstChild == 0 || changetype<AstNode>(callNode.firstChild).next != 0) return 0;
-  let arg = changetype<AstNode>(callNode.firstChild);
+  let callNode = callPtr as AstNode;
+  if (callNode.firstChild == 0 || (callNode.firstChild as AstNode).next != 0) return 0;
+  let arg = callNode.firstChild as AstNode;
   if (arg.kind == NK_INT && arg.intVal > 0 && arg.intVal <= 4096) {
     return arg.intVal;
   }
@@ -527,7 +527,7 @@ function getConstAllocSize(exprPtr: usize): i32 {
 
 function doesBufferEscapeExpr(exprPtr: usize, localIdx: i32, inEscapePos: bool): bool {
   if (exprPtr == 0) return false;
-  let n = changetype<AstNode>(exprPtr);
+  let n = exprPtr as AstNode;
   let k = n.kind;
   if (k == NK_IDENT) {
     return inEscapePos && n.resolvedIdx == localIdx;
@@ -536,7 +536,7 @@ function doesBufferEscapeExpr(exprPtr: usize, localIdx: i32, inEscapePos: bool):
     return doesBufferEscapeExpr(n.left, localIdx, inEscapePos);
   }
   if (k == NK_UNARY) {
-    return doesBufferEscapeExpr(n.left, localIdx, n.op == TK_STAR ? false : inEscapePos);
+    return doesBufferEscapeExpr(n.left, localIdx, false if n.op == TK_STAR else inEscapePos);
   }
   if (k == NK_INDEX) {
     if (doesBufferEscapeExpr(n.left, localIdx, false)) return true;
@@ -566,7 +566,7 @@ function doesBufferEscapeExpr(exprPtr: usize, localIdx: i32, inEscapePos: bool):
       let a = n.firstChild;
       while (a != 0) {
         if (doesBufferEscapeExpr(a, localIdx, false)) return true;
-        a = changetype<AstNode>(a).next;
+        a = (a as AstNode).next;
       }
       return false;
     }
@@ -574,10 +574,10 @@ function doesBufferEscapeExpr(exprPtr: usize, localIdx: i32, inEscapePos: bool):
       let a = n.firstChild;
       if (a != 0) {
         if (doesBufferEscapeExpr(a, localIdx, false)) return true;
-        let v = changetype<AstNode>(a).next;
+        let v = (a as AstNode).next;
         while (v != 0) {
           if (doesBufferEscapeExpr(v, localIdx, true)) return true;
-          v = changetype<AstNode>(v).next;
+          v = (v as AstNode).next;
         }
       }
       return false;
@@ -586,7 +586,7 @@ function doesBufferEscapeExpr(exprPtr: usize, localIdx: i32, inEscapePos: bool):
       let a = n.firstChild;
       while (a != 0) {
         if (doesBufferEscapeExpr(a, localIdx, false)) return true;
-        a = changetype<AstNode>(a).next;
+        a = (a as AstNode).next;
       }
       return false;
     }
@@ -594,14 +594,14 @@ function doesBufferEscapeExpr(exprPtr: usize, localIdx: i32, inEscapePos: bool):
     let a = n.firstChild;
     while (a != 0) {
       if (doesBufferEscapeExpr(a, localIdx, true)) return true;
-      a = changetype<AstNode>(a).next;
+      a = (a as AstNode).next;
     }
     return false;
   }
   if (k == NK_RECORD_LIT || k == NK_ARRAY_LIT) {
     let c = n.firstChild;
     while (c != 0) {
-      let ch = changetype<AstNode>(c);
+      let ch = c as AstNode;
       if (ch.kind == NK_PROP) {
         if (doesBufferEscapeExpr(ch.right, localIdx, true)) return true;
       } else {
@@ -615,13 +615,13 @@ function doesBufferEscapeExpr(exprPtr: usize, localIdx: i32, inEscapePos: bool):
 
 function doesBufferEscapeStmt(stmtPtr: usize, localIdx: i32): bool {
   if (stmtPtr == 0) return false;
-  let n = changetype<AstNode>(stmtPtr);
+  let n = stmtPtr as AstNode;
   let k = n.kind;
   if (k == NK_BLOCK) {
     let c = n.firstChild;
     while (c != 0) {
       if (doesBufferEscapeStmt(c, localIdx)) return true;
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return false;
   }
@@ -661,7 +661,7 @@ function isAllocOrLitExpr(exprPtr: usize): bool {
   if (getConstAllocSize(exprPtr) > 0 || isAllocCall(exprPtr) || isStructAllocInit(exprPtr) != 0) {
     return true;
   }
-  let n = changetype<AstNode>(exprPtr);
+  let n = exprPtr as AstNode;
   if (n.kind == NK_RECORD_LIT || n.kind == NK_ARRAY_LIT) return true;
   if (n.kind == NK_CAST) return isAllocOrLitExpr(n.left);
   if (n.kind == NK_CALL && n.resolvedIdx == -4 && n.firstChild != 0) {
@@ -675,7 +675,7 @@ function isAllocOrLitExpr(exprPtr: usize): bool {
 
 function doesExprHaveEscapingAllocOrCall(exprPtr: usize, targetLocalIdx: i32, fnBodyPtr: usize): bool {
   if (exprPtr == 0) return false;
-  let n = changetype<AstNode>(exprPtr);
+  let n = exprPtr as AstNode;
   let k = n.kind;
   if (k == NK_CAST || k == NK_UNARY || k == NK_MEMBER) {
     return doesExprHaveEscapingAllocOrCall(n.left, targetLocalIdx, fnBodyPtr);
@@ -688,8 +688,8 @@ function doesExprHaveEscapingAllocOrCall(exprPtr: usize, targetLocalIdx: i32, fn
     if (n.right != 0 && isAllocOrLitExpr(n.right)) {
       if (
         n.left == 0 ||
-        changetype<AstNode>(n.left).kind != NK_IDENT ||
-        changetype<AstNode>(n.left).resolvedIdx != targetLocalIdx
+        (n.left as AstNode).kind != NK_IDENT ||
+        (n.left as AstNode).resolvedIdx != targetLocalIdx
       ) {
         return true;
       }
@@ -707,8 +707,8 @@ function doesExprHaveEscapingAllocOrCall(exprPtr: usize, targetLocalIdx: i32, fn
       let allowedCall: bool = false;
       if (isAllocCall(exprPtr) || isFreeCallSroa(n)) {
         allowedCall = true;
-      } else if (n.left != 0 && changetype<AstNode>(n.left).kind == NK_IDENT) {
-        let cal = changetype<AstNode>(n.left);
+      } else if (n.left != 0 && (n.left as AstNode).kind == NK_IDENT) {
+        let cal = n.left as AstNode;
         if (
           sroaMatchesFnName(cal.namePtr, cal.nameLen, "alloc" as usize, 5) ||
           sroaMatchesFnName(cal.namePtr, cal.nameLen, "free" as usize, 4) ||
@@ -727,24 +727,24 @@ function doesExprHaveEscapingAllocOrCall(exprPtr: usize, targetLocalIdx: i32, fn
       }
       if (!allowedCall) return true;
     } else if (n.resolvedIdx == -3 && n.firstChild != 0) {
-      let v = changetype<AstNode>(n.firstChild).next;
+      let v = (n.firstChild as AstNode).next;
       while (v != 0) {
         if (isAllocOrLitExpr(v)) return true;
-        v = changetype<AstNode>(v).next;
+        v = (v as AstNode).next;
       }
     }
     if (doesExprHaveEscapingAllocOrCall(n.left, targetLocalIdx, fnBodyPtr)) return true;
     let a = n.firstChild;
     while (a != 0) {
       if (doesExprHaveEscapingAllocOrCall(a, targetLocalIdx, fnBodyPtr)) return true;
-      a = changetype<AstNode>(a).next;
+      a = (a as AstNode).next;
     }
     return false;
   }
   if (k == NK_RECORD_LIT || k == NK_ARRAY_LIT) {
     let c = n.firstChild;
     while (c != 0) {
-      let ch = changetype<AstNode>(c);
+      let ch = c as AstNode;
       if (ch.kind == NK_PROP) {
         if (doesExprHaveEscapingAllocOrCall(ch.right, targetLocalIdx, fnBodyPtr)) return true;
       } else {
@@ -759,13 +759,13 @@ function doesExprHaveEscapingAllocOrCall(exprPtr: usize, targetLocalIdx: i32, fn
 
 function doesStmtHaveOtherEscapingAllocOrCall(stmtPtr: usize, targetLocalIdx: i32, fnBodyPtr: usize): bool {
   if (stmtPtr == 0) return false;
-  let n = changetype<AstNode>(stmtPtr);
+  let n = stmtPtr as AstNode;
   let k = n.kind;
   if (k == NK_BLOCK) {
     let c = n.firstChild;
     while (c != 0) {
       if (doesStmtHaveOtherEscapingAllocOrCall(c, targetLocalIdx, fnBodyPtr)) return true;
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return false;
   }
@@ -808,16 +808,16 @@ function doesStmtHaveOtherEscapingAllocOrCall(stmtPtr: usize, targetLocalIdx: i3
 @unsafe
 function lowerStackBufShadowMark(letStmtPtr: usize, parentBlockPtr: usize, fnNodePtr: usize): bool {
   if (parentBlockPtr == 0 || gArenaMarkFnPtr == 0 || gArenaResetFnPtr == 0) return false;
-  let fnNode = changetype<AstNode>(fnNodePtr);
+  let fnNode = fnNodePtr as AstNode;
   if (fnNode.extPtr == 0 || fnNode.intVal >= 250) return false;
   if (fnNodePtr == gArenaMarkFnPtr || fnNodePtr == gArenaResetFnPtr) return false;
 
-  let letNode = changetype<AstNode>(letStmtPtr);
+  let letNode = letStmtPtr as AstNode;
   let line: i32 = letNode.line;
   let col: i32 = letNode.col;
 
-  let markFn = changetype<AstNode>(gArenaMarkFnPtr);
-  let resetFn = changetype<AstNode>(gArenaResetFnPtr);
+  let markFn = gArenaMarkFnPtr as AstNode;
+  let resetFn = gArenaResetFnPtr as AstNode;
   if ((markFn.op & 2) != 0 || (resetFn.op & 2) != 0) return false;
 
   let markIdx: i32 = fnNode.intVal;
@@ -826,20 +826,20 @@ function lowerStackBufShadowMark(letStmtPtr: usize, parentBlockPtr: usize, fnNod
 
   // Build `let __ms_mark = arenaMark();`
   let markCalleePtr: usize = newNode(NK_IDENT, line, col);
-  let markCallee = changetype<AstNode>(markCalleePtr);
+  let markCallee = markCalleePtr as AstNode;
   markCallee.namePtr = markFn.namePtr;
   markCallee.nameLen = markFn.nameLen;
   markCallee.resolvedIdx = markFn.resolvedIdx;
   markCallee.resolvedType = markFn.resolvedType;
 
   let markCallPtr: usize = newNode(NK_CALL, line, col);
-  let markCall = changetype<AstNode>(markCallPtr);
+  let markCall = markCallPtr as AstNode;
   markCall.left = markCalleePtr;
   markCall.resolvedIdx = markFn.resolvedIdx;
   markCall.resolvedType = TY_USIZE;
 
   let markLetPtr: usize = newNode(NK_LET, line, col);
-  let markLet = changetype<AstNode>(markLetPtr);
+  let markLet = markLetPtr as AstNode;
   markLet.namePtr = "__ms_mark" as usize;
   markLet.nameLen = 9;
   markLet.right = markCallPtr;
@@ -847,7 +847,7 @@ function lowerStackBufShadowMark(letStmtPtr: usize, parentBlockPtr: usize, fnNod
   markLet.resolvedType = TY_USIZE;
 
   // Splice `markLetPtr` immediately before `letStmtPtr` in `parentBlockPtr`
-  let pBlk = changetype<AstNode>(parentBlockPtr);
+  let pBlk = parentBlockPtr as AstNode;
   let prev: usize = 0;
   let cur: usize = pBlk.firstChild;
   let splicedBefore: bool = false;
@@ -855,42 +855,42 @@ function lowerStackBufShadowMark(letStmtPtr: usize, parentBlockPtr: usize, fnNod
     if (cur == letStmtPtr) {
       markLet.next = letStmtPtr;
       if (prev == 0) pBlk.firstChild = markLetPtr;
-      else changetype<AstNode>(prev).next = markLetPtr;
+      else (prev as AstNode).next = markLetPtr;
       splicedBefore = true;
       break;
     }
     prev = cur;
-    cur = changetype<AstNode>(cur).next;
+    cur = (cur as AstNode).next;
   }
   if (!splicedBefore) return false;
 
   // Build `defer { arenaReset(__ms_mark); }`
   let resetCalleePtr: usize = newNode(NK_IDENT, line, col);
-  let resetCallee = changetype<AstNode>(resetCalleePtr);
+  let resetCallee = resetCalleePtr as AstNode;
   resetCallee.namePtr = resetFn.namePtr;
   resetCallee.nameLen = resetFn.nameLen;
   resetCallee.resolvedIdx = resetFn.resolvedIdx;
   resetCallee.resolvedType = resetFn.resolvedType;
 
   let resetArgPtr: usize = newNode(NK_IDENT, line, col);
-  let resetArg = changetype<AstNode>(resetArgPtr);
+  let resetArg = resetArgPtr as AstNode;
   resetArg.namePtr = "__ms_mark" as usize;
   resetArg.nameLen = 9;
   resetArg.resolvedIdx = markIdx;
   resetArg.resolvedType = TY_USIZE;
 
   let resetCallPtr: usize = newNode(NK_CALL, line, col);
-  let resetCall = changetype<AstNode>(resetCallPtr);
+  let resetCall = resetCallPtr as AstNode;
   resetCall.left = resetCalleePtr;
   resetCall.firstChild = resetArgPtr;
   resetCall.resolvedIdx = resetFn.resolvedIdx;
   resetCall.resolvedType = resetFn.resolvedType;
 
   let resetEsPtr: usize = newNode(NK_EXPR_STMT, line, col);
-  changetype<AstNode>(resetEsPtr).left = resetCallPtr;
+  (resetEsPtr as AstNode).left = resetCallPtr;
 
   let deferPtr: usize = newNode(NK_DEFER, line, col);
-  let deferNode = changetype<AstNode>(deferPtr);
+  let deferNode = deferPtr as AstNode;
   deferNode.left = resetEsPtr;
 
   // Splice `deferPtr` immediately after `letStmtPtr`
@@ -903,7 +903,7 @@ function findInnerAllocCallPtr(exprPtr: usize): usize {
   let cur: usize = exprPtr;
   while (cur != 0) {
     if (isAllocCall(cur)) return cur;
-    let n = changetype<AstNode>(cur);
+    let n = cur as AstNode;
     if (n.kind == NK_CAST) {
       cur = n.left;
     } else if (n.kind == NK_CALL && n.resolvedIdx == -4 && n.firstChild != 0) {
@@ -920,7 +920,7 @@ function lowerStackBufDedicatedScratch(letStmtPtr: usize, parentBlockPtr: usize,
   if (parentBlockPtr == 0 || gScratchMarkFnPtr == 0 || gScratchAllocFnPtr == 0 || gScratchResetFnPtr == 0) {
     return false;
   }
-  let fnNode = changetype<AstNode>(fnNodePtr);
+  let fnNode = fnNodePtr as AstNode;
   if (fnNode.extPtr == 0 || fnNode.intVal >= 250) return false;
   if (
     fnNodePtr == gScratchMarkFnPtr ||
@@ -932,17 +932,17 @@ function lowerStackBufDedicatedScratch(letStmtPtr: usize, parentBlockPtr: usize,
     return false;
   }
 
-  let letNode = changetype<AstNode>(letStmtPtr);
+  let letNode = letStmtPtr as AstNode;
   let allocCallPtr: usize = findInnerAllocCallPtr(letNode.right);
   if (allocCallPtr == 0) return false;
-  let allocCall = changetype<AstNode>(allocCallPtr);
+  let allocCall = allocCallPtr as AstNode;
   if (allocCall.left == 0) return false;
-  let allocCallee = changetype<AstNode>(allocCall.left);
+  let allocCallee = allocCall.left as AstNode;
   if (allocCallee.kind != NK_IDENT) return false;
 
-  let markFn = changetype<AstNode>(gScratchMarkFnPtr);
-  let allocFn = changetype<AstNode>(gScratchAllocFnPtr);
-  let resetFn = changetype<AstNode>(gScratchResetFnPtr);
+  let markFn = gScratchMarkFnPtr as AstNode;
+  let allocFn = gScratchAllocFnPtr as AstNode;
+  let resetFn = gScratchResetFnPtr as AstNode;
   if ((markFn.op & 2) != 0 || (allocFn.op & 2) != 0 || (resetFn.op & 2) != 0) return false;
 
   let line: i32 = letNode.line;
@@ -954,20 +954,20 @@ function lowerStackBufDedicatedScratch(letStmtPtr: usize, parentBlockPtr: usize,
 
   // Build `let __ms_smark = scratchMark();`
   let markCalleePtr: usize = newNode(NK_IDENT, line, col);
-  let markCallee = changetype<AstNode>(markCalleePtr);
+  let markCallee = markCalleePtr as AstNode;
   markCallee.namePtr = markFn.namePtr;
   markCallee.nameLen = markFn.nameLen;
   markCallee.resolvedIdx = markFn.resolvedIdx;
   markCallee.resolvedType = markFn.resolvedType;
 
   let markCallPtr: usize = newNode(NK_CALL, line, col);
-  let markCall = changetype<AstNode>(markCallPtr);
+  let markCall = markCallPtr as AstNode;
   markCall.left = markCalleePtr;
   markCall.resolvedIdx = markFn.resolvedIdx;
   markCall.resolvedType = TY_USIZE;
 
   let markLetPtr: usize = newNode(NK_LET, line, col);
-  let markLet = changetype<AstNode>(markLetPtr);
+  let markLet = markLetPtr as AstNode;
   markLet.namePtr = "__ms_smark" as usize;
   markLet.nameLen = 10;
   markLet.right = markCallPtr;
@@ -975,7 +975,7 @@ function lowerStackBufDedicatedScratch(letStmtPtr: usize, parentBlockPtr: usize,
   markLet.resolvedType = TY_USIZE;
 
   // Splice `markLetPtr` immediately before `letStmtPtr` in `parentBlockPtr`
-  let pBlk = changetype<AstNode>(parentBlockPtr);
+  let pBlk = parentBlockPtr as AstNode;
   let prev: usize = 0;
   let cur: usize = pBlk.firstChild;
   let splicedBefore: bool = false;
@@ -983,12 +983,12 @@ function lowerStackBufDedicatedScratch(letStmtPtr: usize, parentBlockPtr: usize,
     if (cur == letStmtPtr) {
       markLet.next = letStmtPtr;
       if (prev == 0) pBlk.firstChild = markLetPtr;
-      else changetype<AstNode>(prev).next = markLetPtr;
+      else (prev as AstNode).next = markLetPtr;
       splicedBefore = true;
       break;
     }
     prev = cur;
-    cur = changetype<AstNode>(cur).next;
+    cur = (cur as AstNode).next;
   }
   if (!splicedBefore) return false;
 
@@ -1001,31 +1001,31 @@ function lowerStackBufDedicatedScratch(letStmtPtr: usize, parentBlockPtr: usize,
 
   // Build `defer { scratchReset(__ms_smark); }`
   let resetCalleePtr: usize = newNode(NK_IDENT, line, col);
-  let resetCallee = changetype<AstNode>(resetCalleePtr);
+  let resetCallee = resetCalleePtr as AstNode;
   resetCallee.namePtr = resetFn.namePtr;
   resetCallee.nameLen = resetFn.nameLen;
   resetCallee.resolvedIdx = resetFn.resolvedIdx;
   resetCallee.resolvedType = resetFn.resolvedType;
 
   let resetArgPtr: usize = newNode(NK_IDENT, line, col);
-  let resetArg = changetype<AstNode>(resetArgPtr);
+  let resetArg = resetArgPtr as AstNode;
   resetArg.namePtr = "__ms_smark" as usize;
   resetArg.nameLen = 10;
   resetArg.resolvedIdx = markIdx;
   resetArg.resolvedType = TY_USIZE;
 
   let resetCallPtr: usize = newNode(NK_CALL, line, col);
-  let resetCall = changetype<AstNode>(resetCallPtr);
+  let resetCall = resetCallPtr as AstNode;
   resetCall.left = resetCalleePtr;
   resetCall.firstChild = resetArgPtr;
   resetCall.resolvedIdx = resetFn.resolvedIdx;
   resetCall.resolvedType = resetFn.resolvedType;
 
   let resetEsPtr: usize = newNode(NK_EXPR_STMT, line, col);
-  changetype<AstNode>(resetEsPtr).left = resetCallPtr;
+  (resetEsPtr as AstNode).left = resetCallPtr;
 
   let deferPtr: usize = newNode(NK_DEFER, line, col);
-  let deferNode = changetype<AstNode>(deferPtr);
+  let deferNode = deferPtr as AstNode;
   deferNode.left = resetEsPtr;
 
   // Splice `deferPtr` immediately after `letStmtPtr`
@@ -1043,14 +1043,14 @@ function scanStackBufsInStmt(
   fnBodyPtr: usize
 ): void {
   if (stmtPtr == 0) return;
-  let n = changetype<AstNode>(stmtPtr);
+  let n = stmtPtr as AstNode;
   let k = n.kind;
-  let fnNode = changetype<AstNode>(fnNodePtr);
+  let fnNode = fnNodePtr as AstNode;
   let fnIdx: i32 = fnNode.resolvedIdx;
   if (k == NK_BLOCK) {
     let c = n.firstChild;
     while (c != 0) {
-      let nextC: usize = changetype<AstNode>(c).next;
+      let nextC: usize = (c as AstNode).next;
       scanStackBufsInStmt(c, stmtPtr, fnNodePtr, candHead, fnBodyPtr);
       c = nextC;
     }
@@ -1060,7 +1060,7 @@ function scanStackBufsInStmt(
     let allocSz: i32 = getConstAllocSize(n.right);
     if (allocSz > 0) {
       let cp = findCand(candHead, n.resolvedIdx);
-      if (cp == 0 || (changetype<SroaCand>(cp).escaped != 0 && changetype<SroaCand>(cp).firstSlot == 0)) {
+      if (cp == 0 || ((cp as SroaCand).escaped != 0 && (cp as SroaCand).firstSlot == 0)) {
         let tier: i32 = ownershipGetLocalTier(fnIdx, n.resolvedIdx);
         if (tier == MEM_TIER_STACK || tier == MEM_TIER_UNIQUE) {
           if (!doesBufferEscapeStmt(fnBodyPtr, n.resolvedIdx)) {
@@ -1105,7 +1105,7 @@ function scanStackBufsInStmt(
 
 @unsafe
 export function sroaFn(fnNodePtr: usize): i32 {
-  let fnNode = changetype<AstNode>(fnNodePtr);
+  let fnNode = fnNodePtr as AstNode;
   if (fnNode.kind != NK_FN || (fnNode.op & 2) != 0 || fnNode.right == 0 || fnNode.extPtr == 0) return 0;
 
   let headPtr = alloc(8);
@@ -1120,15 +1120,15 @@ export function sroaFn(fnNodePtr: usize): i32 {
     // Allocate scalar locals for non-escaping candidates
     let cp = candHead;
     while (cp != 0) {
-      let cand = changetype<SroaCand>(cp);
+      let cand = cp as SroaCand;
       if (cand.escaped == 0) {
         let slotCount: i32 = 0;
         let sp = cand.firstSlot;
-        while (sp != 0) { slotCount += 1; sp = changetype<SroaSlot>(sp).next; }
+        while (sp != 0) { slotCount += 1; sp = (sp as SroaSlot).next; }
         if (slotCount > 0 && fnNode.intVal + slotCount < 250) {
           sp = cand.firstSlot;
           while (sp != 0) {
-            let sl = changetype<SroaSlot>(sp);
+            let sl = sp as SroaSlot;
             let newIdx = fnNode.intVal;
             fnNode.intVal += 1;
             store<i32>(fnNode.extPtr + ((newIdx * 4) as usize), sl.typeId);
@@ -1162,10 +1162,10 @@ function vsPureStruct(ctxPtr: usize, ty: i32, flags: usize): usize {
   if (ctxPtr == 0 || ty < TY_STRUCT_BASE || ty >= TY_PTR_TAG) return 0;
   let sid = ty - TY_STRUCT_BASE;
   if (sid < 0 || sid >= MAX_VALUE_STRUCTS || load<u8>(flags + (sid as usize)) != 0) return 0;
-  let cur: usize = changetype<CheckContext>(ctxPtr).firstStruct;
+  let cur: usize = (ctxPtr as CheckContext).firstStruct;
   while (cur != 0) {
-    let st = changetype<StructInfo>(cur);
-    if (st.id == sid) return (st.isManaged == 0 && st.firstField != 0) ? cur : 0;
+    let st = cur as StructInfo;
+    if (st.id == sid) return cur if (st.isManaged == 0 && st.firstField != 0) else 0;
     cur = st.next;
   }
   return 0;
@@ -1174,7 +1174,7 @@ function vsPureStruct(ctxPtr: usize, ty: i32, flags: usize): usize {
 @unsafe
 function vsMarkOverlay(nodePtr: usize, flags: usize): void {
   if (nodePtr == 0) return;
-  let n = changetype<AstNode>(nodePtr);
+  let n = nodePtr as AstNode;
   let k = n.kind;
   let ty = n.resolvedType;
   if (((k == NK_CALL && n.resolvedIdx == -4) || k == NK_CAST) && ty >= TY_STRUCT_BASE && ty < TY_PTR_TAG) {
@@ -1182,15 +1182,15 @@ function vsMarkOverlay(nodePtr: usize, flags: usize): void {
     if (sid >= 0 && sid < MAX_VALUE_STRUCTS) store<u8>(flags + (sid as usize), 1);
   }
   if (k == NK_CAST && ty == TY_USIZE && n.left != 0) {
-    let lty = changetype<AstNode>(n.left).resolvedType;
+    let lty = (n.left as AstNode).resolvedType;
     if (lty >= TY_STRUCT_BASE && lty < TY_PTR_TAG) {
       let sid = lty - TY_STRUCT_BASE;
       if (sid >= 0 && sid < MAX_VALUE_STRUCTS) store<u8>(flags + (sid as usize), 1);
     }
   }
   if ((k == NK_LET || k == NK_ASSIGN) && n.right != 0) {
-    let lty = k == NK_LET ? ty : (n.left != 0 ? changetype<AstNode>(n.left).resolvedType : 0);
-    let rn = changetype<AstNode>(n.right);
+    let lty = ty if k == NK_LET else ((n.left as AstNode).resolvedType if n.left != 0 else 0);
+    let rn = n.right as AstNode;
     if (lty >= TY_STRUCT_BASE && lty < TY_PTR_TAG && rn.kind == NK_INT && rn.intVal == 0) {
       let sid = lty - TY_STRUCT_BASE;
       if (sid >= 0 && sid < MAX_VALUE_STRUCTS) store<u8>(flags + (sid as usize), 1);
@@ -1200,34 +1200,34 @@ function vsMarkOverlay(nodePtr: usize, flags: usize): void {
   vsMarkOverlay(n.right, flags);
   if (k == NK_IF || k == NK_WHILE || k == NK_FOR) vsMarkOverlay(n.extra, flags);
   let ch = n.firstChild;
-  while (ch != 0) { vsMarkOverlay(ch, flags); ch = changetype<AstNode>(ch).next; }
+  while (ch != 0) { vsMarkOverlay(ch, flags); ch = (ch as AstNode).next; }
 }
 
 @unsafe
 function vsBuildCopyLit(stPtr: usize, srcIdentPtr: usize, line: i32, col: i32): usize {
-  let st = changetype<StructInfo>(stPtr);
-  let src = changetype<AstNode>(srcIdentPtr);
+  let st = stPtr as StructInfo;
+  let src = srcIdentPtr as AstNode;
   let recPtr = newNode(NK_RECORD_LIT, line, col);
-  let rec = changetype<AstNode>(recPtr);
+  let rec = recPtr as AstNode;
   let typeIdPtr = newNode(NK_IDENT, line, col);
-  changetype<AstNode>(typeIdPtr).namePtr = st.namePtr;
-  changetype<AstNode>(typeIdPtr).nameLen = st.nameLen;
+  (typeIdPtr as AstNode).namePtr = st.namePtr;
+  (typeIdPtr as AstNode).nameLen = st.nameLen;
   rec.left = typeIdPtr;
   rec.resolvedIdx = (st.size + 7) & ~7;
   rec.resolvedType = TY_STRUCT_BASE + st.id;
   let fPtr = st.firstField;
   while (fPtr != 0) {
-    let f = changetype<FieldInfo>(fPtr);
+    let f = fPtr as FieldInfo;
     let propPtr = newNode(NK_PROP, line, col);
-    let prop = changetype<AstNode>(propPtr);
+    let prop = propPtr as AstNode;
     prop.namePtr = f.namePtr; prop.nameLen = f.nameLen;
     prop.resolvedIdx = f.offset; prop.resolvedType = f.typeId;
     let idPtr = newNode(NK_IDENT, src.line, src.col);
-    let idN = changetype<AstNode>(idPtr);
+    let idN = idPtr as AstNode;
     idN.namePtr = src.namePtr; idN.nameLen = src.nameLen;
     idN.resolvedIdx = src.resolvedIdx; idN.resolvedType = src.resolvedType; idN.intVal = src.intVal;
     let memPtr = newNode(NK_MEMBER, line, col);
-    let mem = changetype<AstNode>(memPtr);
+    let mem = memPtr as AstNode;
     mem.left = idPtr; mem.namePtr = f.namePtr; mem.nameLen = f.nameLen;
     mem.resolvedIdx = f.offset; mem.resolvedType = f.typeId;
     prop.right = memPtr;
@@ -1240,12 +1240,12 @@ function vsBuildCopyLit(stPtr: usize, srcIdentPtr: usize, line: i32, col: i32): 
 @unsafe
 function vsMutateOrRewrite(nodePtr: usize, oldIdx: i32, newIdx: i32): bool {
   if (nodePtr == 0) return false;
-  let n = changetype<AstNode>(nodePtr);
+  let n = nodePtr as AstNode;
   if (newIdx < 0) {
     if (n.kind == NK_ASSIGN && n.left != 0) {
-      let lhs = changetype<AstNode>(n.left);
+      let lhs = n.left as AstNode;
       if (lhs.kind == NK_IDENT && lhs.resolvedIdx == oldIdx) return true;
-      if (lhs.kind == NK_MEMBER && lhs.left != 0 && changetype<AstNode>(lhs.left).kind == NK_IDENT && changetype<AstNode>(lhs.left).resolvedIdx == oldIdx) return true;
+      if (lhs.kind == NK_MEMBER && lhs.left != 0 && (lhs.left as AstNode).kind == NK_IDENT && (lhs.left as AstNode).resolvedIdx == oldIdx) return true;
     }
   } else {
     if (n.kind == NK_LET && n.resolvedIdx == oldIdx) return false;
@@ -1257,7 +1257,7 @@ function vsMutateOrRewrite(nodePtr: usize, oldIdx: i32, newIdx: i32): bool {
   let ch = n.firstChild;
   while (ch != 0) {
     if (vsMutateOrRewrite(ch, oldIdx, newIdx) && newIdx < 0) return true;
-    ch = changetype<AstNode>(ch).next;
+    ch = (ch as AstNode).next;
   }
   return false;
 }
@@ -1265,11 +1265,11 @@ function vsMutateOrRewrite(nodePtr: usize, oldIdx: i32, newIdx: i32): bool {
 @unsafe
 function vsLowerCopies(ctxPtr: usize, nodePtr: usize, flags: usize): void {
   if (nodePtr == 0) return;
-  let n = changetype<AstNode>(nodePtr);
+  let n = nodePtr as AstNode;
   let k = n.kind;
   if ((k == NK_LET || (k == NK_ASSIGN && n.op == TK_EQ)) && n.right != 0) {
-    let lty = k == NK_LET ? n.resolvedType : (n.left != 0 ? changetype<AstNode>(n.left).resolvedType : 0);
-    let rn = changetype<AstNode>(n.right);
+    let lty = n.resolvedType if k == NK_LET else ((n.left as AstNode).resolvedType if n.left != 0 else 0);
+    let rn = n.right as AstNode;
     if (rn.kind == NK_IDENT && rn.resolvedIdx >= 0) {
       let stPtr = vsPureStruct(ctxPtr, lty, flags);
       if (stPtr != 0) { n.right = vsBuildCopyLit(stPtr, n.right, rn.line, rn.col); return; }
@@ -1279,26 +1279,26 @@ function vsLowerCopies(ctxPtr: usize, nodePtr: usize, flags: usize): void {
   vsLowerCopies(ctxPtr, n.right, flags);
   if (k == NK_IF || k == NK_WHILE || k == NK_FOR) vsLowerCopies(ctxPtr, n.extra, flags);
   let ch = n.firstChild;
-  while (ch != 0) { vsLowerCopies(ctxPtr, ch, flags); ch = changetype<AstNode>(ch).next; }
+  while (ch != 0) { vsLowerCopies(ctxPtr, ch, flags); ch = (ch as AstNode).next; }
 }
 
 @unsafe
 function vsProcessProgram(progPtr: usize): void {
-  let prog = changetype<AstNode>(progPtr);
+  let prog = progPtr as AstNode;
   let ctxPtr = prog.extra;
   if (ctxPtr == 0) return;
   let flags = alloc(MAX_VALUE_STRUCTS);
   let cur = prog.firstChild;
-  while (cur != 0) { vsMarkOverlay(cur, flags); cur = changetype<AstNode>(cur).next; }
+  while (cur != 0) { vsMarkOverlay(cur, flags); cur = (cur as AstNode).next; }
   cur = prog.firstChild;
   while (cur != 0) {
-    let fnNode = changetype<AstNode>(cur);
+    let fnNode = cur as AstNode;
     if (fnNode.kind == NK_FN && (fnNode.op & 2) == 0 && fnNode.right != 0 && fnNode.extPtr != 0) {
-      let body = changetype<AstNode>(fnNode.right);
+      let body = fnNode.right as AstNode;
       if (body.kind == NK_BLOCK) {
         let pch = fnNode.firstChild;
         while (pch != 0) {
-          let param = changetype<AstNode>(pch);
+          let param = pch as AstNode;
           if (param.kind == NK_PARAM && param.resolvedIdx >= 0 && fnNode.intVal < 250) {
             let stPtr = vsPureStruct(ctxPtr, param.resolvedType, flags);
             if (stPtr != 0 && vsMutateOrRewrite(fnNode.right, param.resolvedIdx, -1)) {
@@ -1308,11 +1308,11 @@ function vsProcessProgram(progPtr: usize): void {
               store<i32>(fnNode.extPtr + ((newIdx * 4) as usize), param.resolvedType);
               vsMutateOrRewrite(fnNode.right, oldIdx, newIdx);
               let srcIdPtr = newNode(NK_IDENT, param.line, param.col);
-              let srcId = changetype<AstNode>(srcIdPtr);
+              let srcId = srcIdPtr as AstNode;
               srcId.namePtr = param.namePtr; srcId.nameLen = param.nameLen;
               srcId.resolvedIdx = oldIdx; srcId.resolvedType = param.resolvedType;
               let copyLetPtr = newNode(NK_LET, param.line, param.col);
-              let copyLet = changetype<AstNode>(copyLetPtr);
+              let copyLet = copyLetPtr as AstNode;
               copyLet.namePtr = param.namePtr; copyLet.nameLen = param.nameLen;
               copyLet.resolvedIdx = newIdx; copyLet.resolvedType = param.resolvedType;
               copyLet.right = vsBuildCopyLit(stPtr, srcIdPtr, param.line, param.col);
@@ -1341,9 +1341,9 @@ export function sroaProgram(progPtr: usize): i32 {
   gScratchMarkFnPtr = 0;
   gScratchAllocFnPtr = 0;
   gScratchResetFnPtr = 0;
-  let scanCur = changetype<AstNode>(progPtr).firstChild;
+  let scanCur = (progPtr as AstNode).firstChild;
   while (scanCur != 0) {
-    let sd = changetype<AstNode>(scanCur);
+    let sd = scanCur as AstNode;
     if (sd.kind == NK_FN && (sd.op & 2) == 0) {
       if (gArenaMarkFnPtr == 0 && sroaMatchesFnName(sd.namePtr, sd.nameLen, "arenaMark" as usize, 9)) {
         gArenaMarkFnPtr = scanCur;
@@ -1360,9 +1360,9 @@ export function sroaProgram(progPtr: usize): i32 {
     scanCur = sd.next;
   }
   let total: i32 = 0;
-  let cur = changetype<AstNode>(progPtr).firstChild;
+  let cur = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d = changetype<AstNode>(cur);
+    let d = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0) {
       total += sroaFn(cur);
     }

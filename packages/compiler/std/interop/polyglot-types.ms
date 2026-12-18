@@ -18,9 +18,9 @@ export struct PolyglotImportResult {
   errCount: i32;
 }
 
-export fn polyglotResultNew(lang: i32): usize {
+export function polyglotResultNew(lang: i32): usize {
   let rp: usize = stdAlloc(sizeof(PolyglotImportResult));
-  let r: PolyglotImportResult = changetype<PolyglotImportResult>(rp);
+  let r: PolyglotImportResult = (rp as PolyglotImportResult);
   r.lang = lang;
   r.daePtr = 0;
   r.ontoPtr = 0;
@@ -49,7 +49,7 @@ function endsWithExt(pathPtr: usize, pathLen: i32, extPtr: ptr<u8>, extLen: i32)
 }
 
 @unsafe
-export fn langDetectExt(pathPtr: usize, pathLen: i32): i32 {
+export function langDetectExt(pathPtr: usize, pathLen: i32): i32 {
   if (endsWithExt(pathPtr, pathLen, ".mo" as ptr<u8>, 3)) return LANG_MODELICA;
   if (endsWithExt(pathPtr, pathLen, ".sysml" as ptr<u8>, 6)) return LANG_SYSML2;
   if (endsWithExt(pathPtr, pathLen, ".kerml" as ptr<u8>, 6)) return LANG_SYSML2;
@@ -60,7 +60,7 @@ export fn langDetectExt(pathPtr: usize, pathLen: i32): i32 {
 }
 
 @unsafe
-export fn langHasSiblingDyrPath(rawPathPtr: usize, rawPathLen: i32, outLenPtr: usize): usize {
+export function langHasSiblingDyrPath(rawPathPtr: usize, rawPathLen: i32, outLenPtr: usize): usize {
   if (!endsWithExt(rawPathPtr, rawPathLen, ".raw" as ptr<u8>, 4)) {
     if (outLenPtr != 0) store<i32>(outLenPtr, 0);
     return 0;
@@ -79,7 +79,7 @@ export fn langHasSiblingDyrPath(rawPathPtr: usize, rawPathLen: i32, outLenPtr: u
 }
 
 @unsafe
-export fn langStemName(pathPtr: usize, pathLen: i32, outLenPtr: usize): usize {
+export function langStemName(pathPtr: usize, pathLen: i32, outLenPtr: usize): usize {
   if (pathPtr == 0 || pathLen <= 0) {
     if (outLenPtr != 0) store<i32>(outLenPtr, 0);
     return 0;
@@ -115,7 +115,7 @@ export fn langStemName(pathPtr: usize, pathLen: i32, outLenPtr: usize): usize {
   for (let i: i32 = start; i < end; i += 1) {
     let ch: i32 = load<u8>(pathPtr + (i as usize)) as i32;
     let isAlnum: bool = (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || (ch >= 48 && ch <= 57) || ch == 95;
-    store<u8>(out + (k as usize), isAlnum ? (ch as u8) : (95 as u8));
+    store<u8>(out + (k as usize), (ch as u8) if isAlnum else (95u8));
     k += 1;
   }
   store<u8>(out + (k as usize), 0);

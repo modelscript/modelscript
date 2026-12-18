@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Ranked Tensor Descriptor (rank 0..4), Strided/Sparse/Diag/Broadcast Layouts, & Broadcast Ops.
 import { stdAlloc } from "../alloc/arena";
-import { absF64, cosApprox, expApprox, sinApprox } from "../math/ad-dual-unboxed";
+import { absF64, cosApprox, expApprox, sinApprox } from "../math/ad/dual-unboxed";
 
 export const LAYOUT_DENSE: i32 = 0;
 export const LAYOUT_CSR: i32 = 1;
@@ -34,10 +34,10 @@ const OP_UN_EXP: i32 = 2;
 
 function computeDenseNumel(rank: i32, s0: i32, s1: i32, s2: i32, s3: i32): i32 {
   if (rank <= 0) return 1;
-  if (rank == 1) return s0 > 0 ? s0 : 0;
-  if (rank == 2) return (s0 > 0 && s1 > 0) ? s0 * s1 : 0;
-  if (rank == 3) return (s0 > 0 && s1 > 0 && s2 > 0) ? s0 * s1 * s2 : 0;
-  return (s0 > 0 && s1 > 0 && s2 > 0 && s3 > 0) ? s0 * s1 * s2 * s3 : 0;
+  if (rank == 1) return s0 if s0 > 0 else 0;
+  if (rank == 2) return s0 * s1 if (s0 > 0 && s1 > 0) else 0;
+  if (rank == 3) return s0 * s1 * s2 if (s0 > 0 && s1 > 0 && s2 > 0) else 0;
+  return s0 * s1 * s2 * s3 if (s0 > 0 && s1 > 0 && s2 > 0 && s3 > 0) else 0;
 }
 
 function initDenseStrides(t: Tensor): void {
@@ -69,9 +69,9 @@ function initDenseStrides(t: Tensor): void {
   }
 }
 
-export fn tensorScalar(v: f64): usize {
+export function tensorScalar(v: f64): usize {
   let tp: usize = stdAlloc(sizeof(Tensor));
-  let t: Tensor = changetype<Tensor>(tp);
+  let t: Tensor = (tp as Tensor);
   t.rank = 0;
   t.s0 = 1;
   t.s1 = 1;
@@ -87,35 +87,35 @@ export fn tensorScalar(v: f64): usize {
   return tp;
 }
 
-export fn tensorIsScalar(tPtr: usize): bool {
+export function tensorIsScalar(tPtr: usize): bool {
   if (tPtr == 0) return false;
-  return changetype<Tensor>(tPtr).rank == 0;
+  return (tPtr as Tensor).rank == 0;
 }
 
-export fn tensorScalarVal(tPtr: usize): f64 {
+export function tensorScalarVal(tPtr: usize): f64 {
   if (tPtr == 0) return 0.0;
-  let t: Tensor = changetype<Tensor>(tPtr);
+  let t: Tensor = (tPtr as Tensor);
   if (t.rank == 0 || t.layout == LAYOUT_BROADCAST) return t.scalarVal;
   if (t.dataPtr == 0) return 0.0;
   return (t.dataPtr as ptr<f64>)[0];
 }
 
-export fn tensorSetScalar(tPtr: usize, v: f64): void {
+export function tensorSetScalar(tPtr: usize, v: f64): void {
   if (tPtr == 0) return;
-  let t: Tensor = changetype<Tensor>(tPtr);
+  let t: Tensor = (tPtr as Tensor);
   t.scalarVal = v;
   if (t.rank > 0 && t.dataPtr != 0 && t.layout == LAYOUT_DENSE) {
     (t.dataPtr as ptr<f64>)[0] = v;
   }
 }
 
-export fn tensorRank(tPtr: usize): i32 {
-  return tPtr != 0 ? changetype<Tensor>(tPtr).rank : 0;
+export function tensorRank(tPtr: usize): i32 {
+  return (tPtr as Tensor).rank if tPtr != 0 else 0;
 }
 
-export fn tensorShape(tPtr: usize, dim: i32): i32 {
+export function tensorShape(tPtr: usize, dim: i32): i32 {
   if (tPtr == 0) return 0;
-  let t: Tensor = changetype<Tensor>(tPtr);
+  let t: Tensor = (tPtr as Tensor);
   if (dim == 0) return t.s0;
   if (dim == 1) return t.s1;
   if (dim == 2) return t.s2;
@@ -123,9 +123,9 @@ export fn tensorShape(tPtr: usize, dim: i32): i32 {
   return 0;
 }
 
-export fn tensorStride(tPtr: usize, dim: i32): i32 {
+export function tensorStride(tPtr: usize, dim: i32): i32 {
   if (tPtr == 0) return 0;
-  let t: Tensor = changetype<Tensor>(tPtr);
+  let t: Tensor = (tPtr as Tensor);
   if (dim == 0) return t.st0;
   if (dim == 1) return t.st1;
   if (dim == 2) return t.st2;
@@ -133,48 +133,48 @@ export fn tensorStride(tPtr: usize, dim: i32): i32 {
   return 0;
 }
 
-export fn tensorDataPtr(tPtr: usize): ptr<f64> {
+export function tensorDataPtr(tPtr: usize): ptr<f64> {
   if (tPtr == 0) return 0 as ptr<f64>;
-  return changetype<Tensor>(tPtr).dataPtr as ptr<f64>;
+  return (tPtr as Tensor).dataPtr as ptr<f64>;
 }
 
-export fn tensorZeros(rank: i32, s0: i32, s1: i32, s2: i32, s3: i32): usize {
+export function tensorZeros(rank: i32, s0: i32, s1: i32, s2: i32, s3: i32): usize {
   if (rank <= 0) return tensorScalar(0.0);
   let tp: usize = stdAlloc(sizeof(Tensor));
-  let t: Tensor = changetype<Tensor>(tp);
+  let t: Tensor = (tp as Tensor);
   t.rank = rank;
-  t.s0 = s0 > 0 ? s0 : 1;
-  t.s1 = rank >= 2 ? (s1 > 0 ? s1 : 1) : 1;
-  t.s2 = rank >= 3 ? (s2 > 0 ? s2 : 1) : 1;
-  t.s3 = rank >= 4 ? (s3 > 0 ? s3 : 1) : 1;
+  t.s0 = s0 if s0 > 0 else 1;
+  t.s1 = (s1 if s1 > 0 else 1) if rank >= 2 else 1;
+  t.s2 = (s2 if s2 > 0 else 1) if rank >= 3 else 1;
+  t.s3 = (s3 if s3 > 0 else 1) if rank >= 4 else 1;
   initDenseStrides(t);
   t.layout = LAYOUT_DENSE;
   let n: i32 = computeDenseNumel(rank, t.s0, t.s1, t.s2, t.s3);
-  t.dataPtr = stdAlloc((n > 0 ? n : 1) * 8);
+  t.dataPtr = stdAlloc((n if n > 0 else 1) * 8);
   t.scalarVal = 0.0;
   return tp;
 }
 
-export fn tensor1D(len: i32): usize {
+export function tensor1D(len: i32): usize {
   return tensorZeros(1, len, 1, 1, 1);
 }
 
-export fn tensor2D(rows: i32, cols: i32): usize {
+export function tensor2D(rows: i32, cols: i32): usize {
   return tensorZeros(2, rows, cols, 1, 1);
 }
 
-export fn tensorFromPtr(rank: i32, s0: i32, s1: i32, s2: i32, s3: i32, data: ptr<f64>): usize {
+export function tensorFromPtr(rank: i32, s0: i32, s1: i32, s2: i32, s3: i32, data: ptr<f64>): usize {
   if (rank <= 0) {
-    let v: f64 = (data as usize) != 0 ? data[0] : 0.0;
+    let v: f64 = data[0] if (data as usize) != 0 else 0.0;
     return tensorScalar(v);
   }
   let tp: usize = stdAlloc(sizeof(Tensor));
-  let t: Tensor = changetype<Tensor>(tp);
+  let t: Tensor = (tp as Tensor);
   t.rank = rank;
-  t.s0 = s0 > 0 ? s0 : 1;
-  t.s1 = rank >= 2 ? (s1 > 0 ? s1 : 1) : 1;
-  t.s2 = rank >= 3 ? (s2 > 0 ? s2 : 1) : 1;
-  t.s3 = rank >= 4 ? (s3 > 0 ? s3 : 1) : 1;
+  t.s0 = s0 if s0 > 0 else 1;
+  t.s1 = (s1 if s1 > 0 else 1) if rank >= 2 else 1;
+  t.s2 = (s2 if s2 > 0 else 1) if rank >= 3 else 1;
+  t.s3 = (s3 if s3 > 0 else 1) if rank >= 4 else 1;
   initDenseStrides(t);
   t.layout = LAYOUT_DENSE;
   t.dataPtr = data as usize;
@@ -182,9 +182,9 @@ export fn tensorFromPtr(rank: i32, s0: i32, s1: i32, s2: i32, s3: i32, data: ptr
   return tp;
 }
 
-export fn tensorDiag(n: i32, diagData: ptr<f64>): usize {
+export function tensorDiag(n: i32, diagData: ptr<f64>): usize {
   let tp: usize = stdAlloc(sizeof(Tensor));
-  let t: Tensor = changetype<Tensor>(tp);
+  let t: Tensor = (tp as Tensor);
   t.rank = 2;
   t.s0 = n;
   t.s1 = n;
@@ -195,20 +195,20 @@ export fn tensorDiag(n: i32, diagData: ptr<f64>): usize {
   t.st2 = 0;
   t.st3 = 0;
   t.layout = LAYOUT_DIAG;
-  t.dataPtr = (diagData as usize) != 0 ? (diagData as usize) : stdAlloc((n > 0 ? n : 1) * 8);
+  t.dataPtr = (diagData as usize) if (diagData as usize) != 0 else stdAlloc((n if n > 0 else 1) * 8);
   t.scalarVal = 0.0;
   return tp;
 }
 
-export fn tensorBroadcast(rank: i32, s0: i32, s1: i32, s2: i32, s3: i32, v: f64): usize {
+export function tensorBroadcast(rank: i32, s0: i32, s1: i32, s2: i32, s3: i32, v: f64): usize {
   if (rank <= 0) return tensorScalar(v);
   let tp: usize = stdAlloc(sizeof(Tensor));
-  let t: Tensor = changetype<Tensor>(tp);
+  let t: Tensor = (tp as Tensor);
   t.rank = rank;
-  t.s0 = s0 > 0 ? s0 : 1;
-  t.s1 = rank >= 2 ? (s1 > 0 ? s1 : 1) : 1;
-  t.s2 = rank >= 3 ? (s2 > 0 ? s2 : 1) : 1;
-  t.s3 = rank >= 4 ? (s3 > 0 ? s3 : 1) : 1;
+  t.s0 = s0 if s0 > 0 else 1;
+  t.s1 = (s1 if s1 > 0 else 1) if rank >= 2 else 1;
+  t.s2 = (s2 if s2 > 0 else 1) if rank >= 3 else 1;
+  t.s3 = (s3 if s3 > 0 else 1) if rank >= 4 else 1;
   t.st0 = 0;
   t.st1 = 0;
   t.st2 = 0;
@@ -219,12 +219,12 @@ export fn tensorBroadcast(rank: i32, s0: i32, s1: i32, s2: i32, s3: i32, v: f64)
   return tp;
 }
 
-export fn tensorTranspose2D(tPtr: usize): usize {
+export function tensorTranspose2D(tPtr: usize): usize {
   if (tPtr == 0) return 0;
-  let src: Tensor = changetype<Tensor>(tPtr);
+  let src: Tensor = (tPtr as Tensor);
   if (src.rank != 2) return tPtr;
   let tp: usize = stdAlloc(sizeof(Tensor));
-  let t: Tensor = changetype<Tensor>(tp);
+  let t: Tensor = (tp as Tensor);
   t.rank = 2;
   t.s0 = src.s1;
   t.s1 = src.s0;
@@ -240,25 +240,25 @@ export fn tensorTranspose2D(tPtr: usize): usize {
   return tp;
 }
 
-export fn tensorNumel(tPtr: usize): i32 {
+export function tensorNumel(tPtr: usize): i32 {
   if (tPtr == 0) return 0;
-  let t: Tensor = changetype<Tensor>(tPtr);
+  let t: Tensor = (tPtr as Tensor);
   return computeDenseNumel(t.rank, t.s0, t.s1, t.s2, t.s3);
 }
 
-export fn tensorGet1(tPtr: usize, idx: i32): f64 {
+export function tensorGet1(tPtr: usize, idx: i32): f64 {
   if (tPtr == 0) return 0.0;
-  let t: Tensor = changetype<Tensor>(tPtr);
+  let t: Tensor = (tPtr as Tensor);
   if (t.rank == 0 || t.layout == LAYOUT_BROADCAST) return t.scalarVal;
   if (t.dataPtr == 0) return 0.0;
   let d: ptr<f64> = t.dataPtr as ptr<f64>;
-  if (t.layout == LAYOUT_DIAG) return idx == 0 ? d[0] : 0.0;
+  if (t.layout == LAYOUT_DIAG) return d[0] if idx == 0 else 0.0;
   return d[idx * t.st0];
 }
 
-export fn tensorSet1(tPtr: usize, idx: i32, v: f64): void {
+export function tensorSet1(tPtr: usize, idx: i32, v: f64): void {
   if (tPtr == 0) return;
-  let t: Tensor = changetype<Tensor>(tPtr);
+  let t: Tensor = (tPtr as Tensor);
   if (t.rank == 0) {
     t.scalarVal = v;
     return;
@@ -268,20 +268,20 @@ export fn tensorSet1(tPtr: usize, idx: i32, v: f64): void {
   d[idx * t.st0] = v;
 }
 
-export fn tensorGet2(tPtr: usize, r: i32, c: i32): f64 {
+export function tensorGet2(tPtr: usize, r: i32, c: i32): f64 {
   if (tPtr == 0) return 0.0;
-  let t: Tensor = changetype<Tensor>(tPtr);
+  let t: Tensor = (tPtr as Tensor);
   if (t.rank == 0 || t.layout == LAYOUT_BROADCAST) return t.scalarVal;
   if (t.dataPtr == 0) return 0.0;
   let d: ptr<f64> = t.dataPtr as ptr<f64>;
   if (t.rank == 1) return d[r * t.st0];
-  if (t.layout == LAYOUT_DIAG) return r == c ? d[r] : 0.0;
+  if (t.layout == LAYOUT_DIAG) return d[r] if r == c else 0.0;
   return d[r * t.st0 + c * t.st1];
 }
 
-export fn tensorSet2(tPtr: usize, r: i32, c: i32, v: f64): void {
+export function tensorSet2(tPtr: usize, r: i32, c: i32, v: f64): void {
   if (tPtr == 0) return;
-  let t: Tensor = changetype<Tensor>(tPtr);
+  let t: Tensor = (tPtr as Tensor);
   if (t.rank == 0) {
     t.scalarVal = v;
     return;
@@ -334,9 +334,9 @@ function readBroadcastElem(
   if (t.rank == 0 || t.layout == LAYOUT_BROADCAST) return t.scalarVal;
   let ptrF: ptr<f64> = t.dataPtr as ptr<f64>;
   if (t.layout == LAYOUT_DIAG) {
-    let r: i32 = t.s0 > 1 ? d2 : 0;
-    let c: i32 = t.s1 > 1 ? d3 : 0;
-    return r == c ? ptrF[r] : 0.0;
+    let r: i32 = d2 if t.s0 > 1 else 0;
+    let c: i32 = d3 if t.s1 > 1 else 0;
+    return ptrF[r] if r == c else 0.0;
   }
   return ptrF[d0 * e0 + d1 * e1 + d2 * e2 + d3 * e3];
 }
@@ -356,12 +356,12 @@ function applyUnaryOp(op: i32, a: f64): f64 {
 
 function tensorBinaryBroadcast(aPtr: usize, bPtr: usize, op: i32): usize {
   if (aPtr == 0 || bPtr == 0) return 0;
-  let a: Tensor = changetype<Tensor>(aPtr);
-  let b: Tensor = changetype<Tensor>(bPtr);
+  let a: Tensor = (aPtr as Tensor);
+  let b: Tensor = (bPtr as Tensor);
   if (a.rank == 0 && b.rank == 0) {
     return tensorScalar(applyBinaryOp(op, a.scalarVal, b.scalarVal));
   }
-  let outRank: i32 = a.rank > b.rank ? a.rank : b.rank;
+  let outRank: i32 = a.rank if a.rank > b.rank else b.rank;
 
   let os0: i32 = 1;
   let os1: i32 = 1;
@@ -402,13 +402,13 @@ function tensorBinaryBroadcast(aPtr: usize, bPtr: usize, op: i32): usize {
   }
 
   let off: i32 = 4 - outRank;
-  let r0: i32 = off <= 0 ? os0 : (off == 1 ? os1 : (off == 2 ? os2 : os3));
-  let r1: i32 = outRank >= 2 ? (off == 0 ? os1 : (off == 1 ? os2 : os3)) : 1;
-  let r2: i32 = outRank >= 3 ? (off == 0 ? os2 : os3) : 1;
-  let r3: i32 = outRank >= 4 ? os3 : 1;
+  let r0: i32 = os0 if off <= 0 else (os1 if off == 1 else (os2 if off == 2 else os3));
+  let r1: i32 = (os1 if off == 0 else (os2 if off == 1 else os3)) if outRank >= 2 else 1;
+  let r2: i32 = (os2 if off == 0 else os3) if outRank >= 3 else 1;
+  let r3: i32 = os3 if outRank >= 4 else 1;
 
   let outPtr: usize = tensorZeros(outRank, r0, r1, r2, r3);
-  let outT: Tensor = changetype<Tensor>(outPtr);
+  let outT: Tensor = (outPtr as Tensor);
   let dst: ptr<f64> = outT.dataPtr as ptr<f64>;
   let k: i32 = 0;
 
@@ -429,7 +429,7 @@ function tensorBinaryBroadcast(aPtr: usize, bPtr: usize, op: i32): usize {
 
 function tensorUnaryMap(aPtr: usize, op: i32): usize {
   if (aPtr == 0) return 0;
-  let a: Tensor = changetype<Tensor>(aPtr);
+  let a: Tensor = (aPtr as Tensor);
   if (a.rank == 0) {
     return tensorScalar(applyUnaryOp(op, a.scalarVal));
   }
@@ -437,7 +437,7 @@ function tensorUnaryMap(aPtr: usize, op: i32): usize {
     return tensorBroadcast(a.rank, a.s0, a.s1, a.s2, a.s3, applyUnaryOp(op, a.scalarVal));
   }
   let outPtr: usize = tensorZeros(a.rank, a.s0, a.s1, a.s2, a.s3);
-  let outT: Tensor = changetype<Tensor>(outPtr);
+  let outT: Tensor = (outPtr as Tensor);
   let dst: ptr<f64> = outT.dataPtr as ptr<f64>;
   let os0: i32 = getLeftPaddedShape(a, 0);
   let os1: i32 = getLeftPaddedShape(a, 1);
@@ -463,44 +463,44 @@ function tensorUnaryMap(aPtr: usize, op: i32): usize {
   return outPtr;
 }
 
-export fn tensorAdd(aPtr: usize, bPtr: usize): usize {
+export function tensorAdd(aPtr: usize, bPtr: usize): usize {
   return tensorBinaryBroadcast(aPtr, bPtr, OP_BIN_ADD);
 }
 
-export fn tensorSub(aPtr: usize, bPtr: usize): usize {
+export function tensorSub(aPtr: usize, bPtr: usize): usize {
   return tensorBinaryBroadcast(aPtr, bPtr, OP_BIN_SUB);
 }
 
-export fn tensorMul(aPtr: usize, bPtr: usize): usize {
+export function tensorMul(aPtr: usize, bPtr: usize): usize {
   return tensorBinaryBroadcast(aPtr, bPtr, OP_BIN_MUL);
 }
 
-export fn tensorDiv(aPtr: usize, bPtr: usize): usize {
+export function tensorDiv(aPtr: usize, bPtr: usize): usize {
   return tensorBinaryBroadcast(aPtr, bPtr, OP_BIN_DIV);
 }
 
-export fn tensorSin(aPtr: usize): usize {
+export function tensorSin(aPtr: usize): usize {
   return tensorUnaryMap(aPtr, OP_UN_SIN);
 }
 
-export fn tensorCos(aPtr: usize): usize {
+export function tensorCos(aPtr: usize): usize {
   return tensorUnaryMap(aPtr, OP_UN_COS);
 }
 
-export fn tensorExp(aPtr: usize): usize {
+export function tensorExp(aPtr: usize): usize {
   return tensorUnaryMap(aPtr, OP_UN_EXP);
 }
 
-export fn tensorSum(aPtr: usize): f64 {
+export function tensorSum(aPtr: usize): f64 {
   if (aPtr == 0) return 0.0;
-  let a: Tensor = changetype<Tensor>(aPtr);
+  let a: Tensor = (aPtr as Tensor);
   if (a.rank == 0) return a.scalarVal;
   let n: i32 = tensorNumel(aPtr);
   if (a.layout == LAYOUT_BROADCAST) return a.scalarVal * (n as f64);
   if (a.dataPtr == 0) return 0.0;
   let src: ptr<f64> = a.dataPtr as ptr<f64>;
   if (a.layout == LAYOUT_DIAG) {
-    let diagLen: i32 = a.s0 < a.s1 ? a.s0 : a.s1;
+    let diagLen: i32 = a.s0 if a.s0 < a.s1 else a.s1;
     let s: f64 = 0.0;
     for (let i: i32 = 0; i < diagLen; i += 1) s += src[i];
     return s;
@@ -526,10 +526,10 @@ export fn tensorSum(aPtr: usize): f64 {
   return total;
 }
 
-export fn tensorDot(aPtr: usize, bPtr: usize): f64 {
+export function tensorDot(aPtr: usize, bPtr: usize): f64 {
   if (aPtr == 0 || bPtr == 0) return 0.0;
-  let a: Tensor = changetype<Tensor>(aPtr);
-  let b: Tensor = changetype<Tensor>(bPtr);
+  let a: Tensor = (aPtr as Tensor);
+  let b: Tensor = (bPtr as Tensor);
   if (a.rank == 0 && b.rank == 0) return a.scalarVal * b.scalarVal;
   let n: i32 = tensorNumel(aPtr);
   if (n != tensorNumel(bPtr)) return 0.0;
@@ -546,10 +546,10 @@ export fn tensorDot(aPtr: usize, bPtr: usize): f64 {
   return tensorSum(prodPtr);
 }
 
-export fn tensorMatmul(aPtr: usize, bPtr: usize): usize {
+export function tensorMatmul(aPtr: usize, bPtr: usize): usize {
   if (aPtr == 0 || bPtr == 0) return 0;
-  let a: Tensor = changetype<Tensor>(aPtr);
-  let b: Tensor = changetype<Tensor>(bPtr);
+  let a: Tensor = (aPtr as Tensor);
+  let b: Tensor = (bPtr as Tensor);
   if (a.rank == 1 && b.rank == 1) {
     return tensorScalar(tensorDot(aPtr, bPtr));
   }
@@ -558,7 +558,7 @@ export fn tensorMatmul(aPtr: usize, bPtr: usize): usize {
     let k: i32 = a.s1;
     if (b.s0 != k) return 0;
     let outPtr: usize = tensor1D(m);
-    let outD: ptr<f64> = changetype<Tensor>(outPtr).dataPtr as ptr<f64>;
+    let outD: ptr<f64> = (outPtr as Tensor).dataPtr as ptr<f64>;
     for (let r: i32 = 0; r < m; r += 1) {
       let acc: f64 = 0.0;
       for (let c: i32 = 0; c < k; c += 1) {
@@ -573,7 +573,7 @@ export fn tensorMatmul(aPtr: usize, bPtr: usize): usize {
     let n: i32 = b.s1;
     if (b.s0 != k) return 0;
     let outPtr: usize = tensor1D(n);
-    let outD: ptr<f64> = changetype<Tensor>(outPtr).dataPtr as ptr<f64>;
+    let outD: ptr<f64> = (outPtr as Tensor).dataPtr as ptr<f64>;
     for (let c: i32 = 0; c < n; c += 1) {
       let acc: f64 = 0.0;
       for (let r: i32 = 0; r < k; r += 1) {
@@ -589,7 +589,7 @@ export fn tensorMatmul(aPtr: usize, bPtr: usize): usize {
     let n: i32 = b.s1;
     if (b.s0 != k) return 0;
     let outPtr: usize = tensor2D(m, n);
-    let outD: ptr<f64> = changetype<Tensor>(outPtr).dataPtr as ptr<f64>;
+    let outD: ptr<f64> = (outPtr as Tensor).dataPtr as ptr<f64>;
     if (a.layout == LAYOUT_DENSE && b.layout == LAYOUT_DENSE) {
       let ap: ptr<f64> = a.dataPtr as ptr<f64>;
       let bp: ptr<f64> = b.dataPtr as ptr<f64>;
@@ -622,13 +622,13 @@ export fn tensorMatmul(aPtr: usize, bPtr: usize): usize {
 }
 
 // Zero-copy strided 2D slice view: A[r0:r1, c0:c1] (MATLAB / Fortran slicing)
-export fn tensorSlice2D(tPtr: usize, r0: i32, r1: i32, c0: i32, c1: i32): usize {
+export function tensorSlice2D(tPtr: usize, r0: i32, r1: i32, c0: i32, c1: i32): usize {
   if (tPtr == 0 || r1 <= r0 || c1 <= c0) return 0;
-  let t: Tensor = changetype<Tensor>(tPtr);
+  let t: Tensor = (tPtr as Tensor);
   if (t.rank != 2 || t.layout != LAYOUT_DENSE) return 0;
   if (r0 < 0 || r1 > t.s0 || c0 < 0 || c1 > t.s1) return 0;
   let vp: usize = stdAlloc(sizeof(Tensor));
-  let v: Tensor = changetype<Tensor>(vp);
+  let v: Tensor = (vp as Tensor);
   v.rank = 2;
   v.s0 = r1 - r0;
   v.s1 = c1 - c0;
@@ -645,10 +645,10 @@ export fn tensorSlice2D(tPtr: usize, r0: i32, r1: i32, c0: i32, c1: i32): usize 
 }
 
 // MATLAB A \ b dense linear solve via partial-pivoted Gaussian elimination
-export fn tensorBackslash(aPtr: usize, bPtr: usize): usize {
+export function tensorBackslash(aPtr: usize, bPtr: usize): usize {
   if (aPtr == 0 || bPtr == 0) return 0;
-  let a: Tensor = changetype<Tensor>(aPtr);
-  let b: Tensor = changetype<Tensor>(bPtr);
+  let a: Tensor = (aPtr as Tensor);
+  let b: Tensor = (bPtr as Tensor);
   if (a.rank != 2 || b.rank != 1 || a.s0 != a.s1 || a.s0 != b.s0) return 0;
   let n: i32 = a.s0;
   if (n <= 0) return 0;
@@ -694,7 +694,7 @@ export fn tensorBackslash(aPtr: usize, bPtr: usize): usize {
   }
 
   let outPtr: usize = tensor1D(n);
-  let outD: ptr<f64> = changetype<Tensor>(outPtr).dataPtr as ptr<f64>;
+  let outD: ptr<f64> = (outPtr as Tensor).dataPtr as ptr<f64>;
   let i: i32 = n - 1;
   while (i >= 0) {
     let sum: f64 = rhs[i];

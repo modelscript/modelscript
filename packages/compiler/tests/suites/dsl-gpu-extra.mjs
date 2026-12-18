@@ -11,7 +11,7 @@ export async function runExtraSuites({ pkgDir, run, runWasm, lowerWasmToDae, sho
     const foldSrc = path.join(pkgDir, "dist", "tmp_alg_fold.ms");
     fs.writeFileSync(
       foldSrc,
-      "export fn alg(x: i32): i32 {\n  let a: i32 = (x + 0) + (0 + x) + (x - 0) + (x * 1) + (1 * x) + (x * 0) + (0 * x);\n  return a;\n}\nexport fn main(): i32 { return alg(7); }\n"
+      "export function alg(x: i32): i32 {\n  let a: i32 = (x + 0) + (0 + x) + (x - 0) + (x * 1) + (1 * x) + (x * 0) + (0 * x);\n  return a;\n}\nexport function main(): i32 { return alg(7); }\n"
     );
     run("node", [runWasm, "dist/c_emitter.wasm", "dist/tmp_alg_fold.ms", "-o", "dist/tmp_alg_fold.c"]);
     const cOut = fs.readFileSync(path.join(pkgDir, "dist/tmp_alg_fold.c"), "utf8");
@@ -48,7 +48,7 @@ language typedCalc {
     );
   }
 }
-export fn main(): i32 { return 0; }
+export function main(): i32 { return 0; }
 `;
     const tmpPrec = path.join(pkgDir, "dist", "tmp_prec_dsl.ms");
     fs.writeFileSync(tmpPrec, precDsl);
@@ -152,12 +152,12 @@ export fn main(): i32 { return 0; }
     run("node", [runWasm, "dist/msx.wasm", "dsl/semantic-diff.ms", "-o", "dist/dsl_diff.wasm"]);
     const pA = path.join(pkgDir, "dist", "tmp_diff_a.ms");
     const pB = path.join(pkgDir, "dist", "tmp_diff_b.ms");
-    fs.writeFileSync(pA, "fn f(): i32 { let x: i32 = 1; return x; }\n");
-    fs.writeFileSync(pB, "fn f(): i32 { let x: i32 = 1; return x; }\n");
+    fs.writeFileSync(pA, "function f(): i32 { let x: i32 = 1; return x; }\n");
+    fs.writeFileSync(pB, "function f(): i32 { let x: i32 = 1; return x; }\n");
     const sameRes = JSON.parse(run("node", [runWasm, "dist/dsl_diff.wasm", "dist/tmp_diff_a.ms", "dist/tmp_diff_b.ms"]));
     assert.deepEqual(sameRes, { equal: true, added: 0, removed: 0, modified: 0 });
 
-    fs.writeFileSync(pB, "fn f(): i32 { let x: i32 = 42; let y: i32 = 2; return x; }\n");
+    fs.writeFileSync(pB, "function f(): i32 { let x: i32 = 42; let y: i32 = 2; return x; }\n");
     const diffRes = JSON.parse(run("node", [runWasm, "dist/dsl_diff.wasm", "dist/tmp_diff_a.ms", "dist/tmp_diff_b.ms"]));
     assert.equal(diffRes.equal, false);
     assert.ok(diffRes.added >= 1 && diffRes.modified >= 1, `expected added & modified diffs, got ${JSON.stringify(diffRes)}`);
@@ -190,7 +190,7 @@ language assocCalc {
     );
   }
 }
-export fn main(): i32 { return 0; }
+export function main(): i32 { return 0; }
 `;
     const tmpAssoc = path.join(pkgDir, "dist", "tmp_assoc_dsl.ms");
     fs.writeFileSync(tmpAssoc, assocDsl);
@@ -242,8 +242,8 @@ export fn main(): i32 { return 0; }
 
     const cliA = path.join(pkgDir, "dist", "tmp_cli_diff_a.ms");
     const cliB = path.join(pkgDir, "dist", "tmp_cli_diff_b.ms");
-    fs.writeFileSync(cliA, "fn f(): i32 { return 1; }\n");
-    fs.writeFileSync(cliB, "fn f(): i32 { return 2; }\n");
+    fs.writeFileSync(cliA, "function f(): i32 { return 1; }\n");
+    fs.writeFileSync(cliB, "function f(): i32 { return 2; }\n");
     const cliDiff = JSON.parse(run("node", ["host/ms.mjs", "diff", "dist/tmp_cli_diff_a.ms", "dist/tmp_cli_diff_b.ms"]));
     assert.equal(cliDiff.equal, false);
     assert.ok(cliDiff.modified >= 1);
@@ -281,12 +281,12 @@ export fn main(): i32 { return 0; }
     const errFile = path.join(pkgDir, "dist", "tmp_fib_err.ms");
     const errSrc = [
       "// ModelScript Browser IDE",
-      "fn fib(n: i32): i32 error {",
+      "function fib(n: i32): i32 error {",
       "  if (n <= 1) return n;",
       "  return fib(n - 1) + fib(n - 2);",
       "}",
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  let ans: i32 = fib(10);",
       "  return ans;",
       "}",
@@ -299,19 +299,19 @@ export fn main(): i32 { return 0; }
     });
     const errLines = lspRes.stderr.split("\n").filter((l) => l.includes("error:"));
     assert.equal(errLines.length, 1, `expected exactly 1 non-cascading error, got:\n${lspRes.stderr}`);
-    assert.ok(errLines[0].includes("2:21-2:26: error: Unexpected 'error'"), `unexpected diagnostic: ${errLines[0]}`);
+    assert.ok(errLines[0].includes("2:27-2:32: error: Unexpected 'error'"), `unexpected diagnostic: ${errLines[0]}`);
     const parsed = JSON.parse(lspRes.stdout);
     const symNames = (parsed.symbols || []).map((s) => s.name);
     assert.ok(symNames.includes("fib") && symNames.includes("main"), `expected fib & main symbols, got ${JSON.stringify(symNames)}`);
 
     const missingRetSrc = [
       "// ModelScript Browser IDE",
-      "fn fib(n: i32): {",
+      "function fib(n: i32): {",
       "  if (n <= 1) return n;",
       "  return fib(n - 1) + fib(n - 2);",
       "}",
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  let ans: i32 = fib(10);",
       "  return ans;",
       "}",
@@ -324,19 +324,19 @@ export fn main(): i32 { return 0; }
     });
     const mErrs = lspMissing.stderr.split("\n").filter((l) => l.includes("error:"));
     assert.equal(mErrs.length, 1, `expected 1 non-cascading error on missing return type, got:\n${lspMissing.stderr}`);
-    assert.ok(mErrs[0].includes("2:17-2:18: error: Unexpected '{'"), `unexpected diagnostic: ${mErrs[0]}`);
+    assert.ok(mErrs[0].includes("2:23-2:24: error: Unexpected '{'"), `unexpected diagnostic: ${mErrs[0]}`);
     const mParsed = JSON.parse(lspMissing.stdout);
     const mSyms = (mParsed.symbols || []).map((s) => s.name);
     assert.ok(mSyms.includes("fib") && mSyms.includes("main"), `expected fib & main symbols on missing return type, got ${JSON.stringify(mSyms)}`);
 
     const missingParenSrc = [
       "// ModelScript Browser IDE",
-      "fn fib(n: i32): i32 {",
+      "function fib(n: i32): i32 {",
       "  if (n <= 1 return n;",
       "  return fib(n - 1) + fib(n - 2);",
       "}",
       "",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  let ans: i32 = fib(10);",
       "  return ans;",
       "}",
@@ -354,11 +354,11 @@ export fn main(): i32 { return 0; }
     assert.ok(pSyms.includes("fib") && pSyms.includes("main"), `expected fib & main symbols on missing ')', got ${JSON.stringify(pSyms)}`);
 
     const unclosedEofSrc = [
-      "fn fib(n: i32): i32 {",
+      "function fib(n: i32): i32 {",
       "  if (n <= 1) return n;",
       "  return fib(n - 1);",
       "}",
-      "export fn main(): i32 {",
+      "export function main(): i32 {",
       "  let ans: i32 = fib(10);",
       "  return ans;",
       "",
@@ -405,7 +405,7 @@ language miniMs {
     );
   }
 }
-export fn main(): i32 { return 0; }
+export function main(): i32 { return 0; }
 `;
     const tmpMini = path.join(pkgDir, "dist", "tmp_mini_ms.ms");
     const tmpAotMs = path.join(pkgDir, "dist", "tmp_aot_glr.ms");
@@ -490,7 +490,7 @@ export fn main(): i32 { return 0; }
         'import { lowerGlrCstToAst } from "../src/cst-to-ast";',
         'import { aotGlrLastArena, parseWithAotGlr } from "../src/generated-glr-table";',
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(32);",
         "  if (host_arg_count() < 2) return 1;",
         "  let inP: usize = alloc(256);",
@@ -515,7 +515,7 @@ export fn main(): i32 { return 0; }
     );
     fs.writeFileSync(
       fibPath,
-      "fn fib(n: i32): i32 {\n  if (n <= 1) return n;\n  return fib(n - 1) + fib(n - 2);\n}\nexport fn main(): i32 {\n  let ans: i32 = fib(10);\n  return ans;\n}\n"
+      "function fib(n: i32): i32 {\n  if (n <= 1) return n;\n  return fib(n - 1) + fib(n - 2);\n}\nexport function main(): i32 {\n  let ans: i32 = fib(10);\n  return ans;\n}\n"
     );
     run("node", [runWasm, "dist/msx.wasm", "dist/tmp_glr_compile.ms", "-o", "dist/tmp_glr_compile.wasm"]);
     run("node", [runWasm, "dist/tmp_glr_compile.wasm", "dist/tmp_glr_fib_src.ms", "dist/tmp_glr_fib_out.wasm"]);
@@ -587,9 +587,9 @@ export fn main(): i32 { return 0; }
         'import { lowerGlrCstToAst } from "../src/cst-to-ast";',
         'import { aotGlrLastArena, aotGlrNumProds, aotGlrNumStates, parseWithAotGlr } from "./tmp_full_ms_glr";',
         "",
-        "export fn drvNumStates(): i32 { return aotGlrNumStates(); }",
-        "export fn drvNumProds(): i32 { return aotGlrNumProds(); }",
-        "export fn main(): i32 {",
+        "export function drvNumStates(): i32 { return aotGlrNumStates(); }",
+        "export function drvNumProds(): i32 { return aotGlrNumProds(); }",
+        "export function main(): i32 {",
         "  arenaInit(32);",
         "  if (host_arg_count() < 2) return 1;",
         "  let inP: usize = alloc(256);",
@@ -727,7 +727,7 @@ export fn main(): i32 { return 0; }
         'import { emitWasmTier1 } from "../src/wasm-emitter";',
         'import { loadEntryProgramGlr } from "../src/loader";',
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(32);",
         "  if (host_arg_count() < 2) return 1;",
         "  let inP: usize = alloc(256);",
@@ -750,16 +750,16 @@ export fn main(): i32 { return 0; }
     fs.writeFileSync(
       swTmp,
       [
-        "fn evalSwitch(x: i32): i32 {",
+        "function evalSwitch(x: i32): i32 {",
         "  let out: i32 = 0;",
         "  switch (x) {",
-        "    case 1: out = 10; break;",
-        "    case 2: out = 20; break;",
-        "    default: out = 5; break;",
+        "    case 1: out = 10;",
+        "    case 2: out = 20;",
+        "    default: out = 5;",
         "  }",
         "  return out;",
         "}",
-        "export fn main(): i32 { return evalSwitch(1) + evalSwitch(2) + evalSwitch(99); }",
+        "export function main(): i32 { return evalSwitch(1) + evalSwitch(2) + evalSwitch(99); }",
         "",
       ].join("\n")
     );
@@ -816,7 +816,7 @@ export fn main(): i32 { return 0; }
         'import { emitWasmTier1 } from "../src/wasm-emitter";',
         'import { loadEntryProgramGlr } from "../src/loader";',
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(32);",
         "  if (host_arg_count() < 2) return 1;",
         "  let inP: usize = alloc(256);",
@@ -924,7 +924,7 @@ export fn main(): i32 { return 0; }
   console.log("78. Testing GLR CLI syntax diagnostics, Xe --eu-exec batch packet, & msx dev server E2E...");
   {
     const badCliSrc = path.join(pkgDir, "dist", "tmp_cli_syntax_err.ms");
-    fs.writeFileSync(badCliSrc, "fn broken(a: i32): i32 error {\n  return a;\n}\n");
+    fs.writeFileSync(badCliSrc, "function broken(a: i32): i32 error {\n  return a;\n}\n");
     const badRes = spawnSync("node", [runWasm, "dist/msx.wasm", "dist/tmp_cli_syntax_err.ms", "-o", "dist/tmp_cli_syntax_err.wasm"], {
       cwd: pkgDir,
       encoding: "utf8",
@@ -1061,7 +1061,7 @@ export fn main(): i32 { return 0; }
   {
     const kernSrc = `
 @kernel(32)
-export fn vec_kernel(): void {
+export function vec_kernel(): void {
   let tid: i32 = thread_id_x();
   let p: usize = 0 as usize;
   atomicAdd<i32>(p, tid, 3);
@@ -1119,7 +1119,7 @@ export fn vec_kernel(): void {
   {
     const wgSrc = `
 @kernel(32)
-export fn wg_tile(out: ptr<f32>, inp: ptr<f32>, idxBuf: ptr<i32>): void {
+export function wg_tile(out: ptr<f32>, inp: ptr<f32>, idxBuf: ptr<i32>): void {
   let lid: i32 = local_id_x();
   let gid: i32 = thread_id_x();
   let v: f32 = inp[gid];
@@ -1179,7 +1179,7 @@ export fn wg_tile(out: ptr<f32>, inp: ptr<f32>, idxBuf: ptr<i32>): void {
         [
           'import { alloc, arenaInit, host_print } from "../stage0/arena";',
           'import { emitBatchedDaeGpuKernel } from "../domains/dae-lowerer";',
-          "export fn genDaeKernel(): i32 {",
+          "export function genDaeKernel(): i32 {",
           "  arenaInit(32);",
           "  let buf: usize = alloc(4096);",
           "  let n: i32 = emitBatchedDaeGpuKernel(4, 0.01, 10, buf, 4096);",
@@ -1242,7 +1242,7 @@ export fn wg_tile(out: ptr<f32>, inp: ptr<f32>, idxBuf: ptr<i32>): void {
 import { wgReduceAddF32, wgScanExclusiveF32, wgScanInclusiveF32 } from "../std/gpu/collective";
 
 @kernel(32)
-export fn collective_kern(out: ptr<f32>, inp: ptr<f32>): void {
+export function collective_kern(out: ptr<f32>, inp: ptr<f32>): void {
   let lid: i32 = local_id_x();
   let gid: i32 = thread_id_x();
   let x: f32 = inp[gid];
@@ -1292,7 +1292,7 @@ export fn collective_kern(out: ptr<f32>, inp: ptr<f32>): void {
 import { wgSubgroupReduceAddF32, subgroupReduceAddF32, subgroupShuffleF32, subgroupBallotMask } from "../std/gpu/collective";
 
 @kernel(16)
-export fn sgKernel(
+export function sgKernel(
   inp: ptr<f32>,
   outRed: ptr<f32>,
   outShuf: ptr<f32>,
@@ -1305,7 +1305,7 @@ export fn sgKernel(
   let x: f32 = inp[gid];
   outRed[gid] = subgroupReduceAddF32(x);
   outShuf[gid] = subgroupShuffleF32(x, 0);
-  outBallot[gid] = subgroupBallotMask(lid < 8 ? 1 : 0);
+  outBallot[gid] = subgroupBallotMask(1 if lid < 8 else 0);
   outWg[gid] = wgSubgroupReduceAddF32(x, lid, sgId, 8, 16);
 }
 `;
@@ -1377,7 +1377,7 @@ export fn sgKernel(
   {
     const kernSrc = `
 @kernel(32)
-export fn gpuSubgroupKern(inp: ptr<f32>, out: ptr<f32>): void {
+export function gpuSubgroupKern(inp: ptr<f32>, out: ptr<f32>): void {
   let gid: i32 = thread_id_x();
   let x: f32 = inp[gid];
   let red: f32 = subgroup_reduce_add_f32(x);
@@ -1424,31 +1424,33 @@ import { arenaInit } from "../stage0/arena";
 type Num = i32;
 
 struct Box200 { v: i32; }
-trait Val200 { fn get(self: Box200): i32; }
-impl Val200 for Box200 { fn get(self: Box200): i32 { return self.v; } }
+interface Val200 { get(): i32; }
+extend Box200 implements Val200 { get(): i32 { return this.v; } }
+struct InlineBox200 implements Val200 { v: i32; get(): i32 { return this.v; } }
+extend i32 { isPos200(): i32 { return 1 if this > 0 else 0; } }
 
-fn readVal<T>(x: i32): i32 where T: Val200 {
+function readVal<T>(x: i32): i32 where T: Val200 {
   return x + 5;
 }
 
-macro fn dblMac(q: i32): i32 {
+macro function dblMac(q: i32): i32 {
   return quote { q + q; };
 }
 
-fn calc200(a: Num, b: Num = 10, c: Num = 5): Num {
+function calc200(a: Num, b: Num = 10, c: Num = 5): Num {
   return a * 100 + b * 10 + c;
 }
 
-fn dbl200(x: i32): i32 {
+function dbl200(x: i32): i32 {
   return x * 2;
 }
 
-fn checkQ200(v: i32): i32 {
+function checkQ200(v: i32): i32 {
   let x = v.?;
   return x + 1;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let r1 = calc200(c = 2, a = 3);
   let r2 = calc200(4);
@@ -1459,8 +1461,8 @@ export fn main(): i32 {
   let p2 = n ** 4;
   let br = (10 .+ 20) .* 2;
   let ba = dbl200.([1, 2, 3]);
-  let iv = if (x > 0) then 10 else 20;
-  let mv = match (x) {
+  let iv = 10 if x > 0 else 20;
+  let mv = switch (x) {
     7 => 11;
     _ => 0;
   };
@@ -1475,6 +1477,8 @@ export fn main(): i32 {
   let (ta, tb) = tup;
   let fnVal: (i32) => i32 = z => z + 3;
   let tbRes = readVal<Box200>(10);
+  if (readVal<InlineBox200>(0) != 5) return -1;
+  if (i32.isPos200(7) != 1) return -2;
   let bsum = ([1, 2, 3] .+ [10, 20, 30]) .* 2;
   let sl = [10, 20, 30, 40, 50, 60][0:6:2];
   let mat = [[1, 2], [3, 4]];

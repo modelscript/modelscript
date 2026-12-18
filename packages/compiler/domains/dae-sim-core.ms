@@ -11,7 +11,7 @@ import {
 } from "../stage0/arena";
 import { colorGraphAddEdge, colorGraphNew, colorGraphSolve } from "../std/graph/coloring";
 import { TopoGraph, topoAddEdge, topoNew, topoTarjanScc } from "../std/graph/topology";
-import { Dual, dualAdd, dualDiv, dualMul, dualNew, dualSub, dualVal, dualDer } from "../std/math/ad-jacobian";
+import { Dual, dualAdd, dualDiv, dualMul, dualNew, dualSub, dualVal, dualDer } from "../std/math/ad/jacobian";
 import {
   ALG_ADD,
   ALG_CONST,
@@ -39,19 +39,19 @@ import {
 } from "../std/sync/pool";
 
 export function daeFabs(x: f64): f64 {
-  return x < 0.0 ? -x : x;
+  return -x if x < 0.0 else x;
 }
 
-export fn coreDaeAlloc(bytes: i32): usize {
+export function coreDaeAlloc(bytes: i32): usize {
   return alloc(bytes);
 }
 
 // Forward-mode Automatic Differentiation evaluation of a symbolic AlgArena AST.
 // `xDualPtr` points to `Dual` handles encoded as i64 per varId.
-export fn coreAlgEvalDual(aPtr: usize, exprId: i32, xDualPtr: ptr<i64>): usize {
+export function coreAlgEvalDual(aPtr: usize, exprId: i32, xDualPtr: ptr<i64>): usize {
   if (exprId < 0) return dualNew(0.0, 0.0);
-  let a: AlgArena = changetype<AlgArena>(aPtr);
-  let n: AlgNode = changetype<AlgNode>(a.nodesPtr + ((exprId * sizeof(AlgNode)) as usize));
+  let a: AlgArena = aPtr as AlgArena;
+  let n: AlgNode = (a.nodesPtr + ((exprId * sizeof(AlgNode)) as usize)) as AlgNode;
   if (n.kind == ALG_CONST) return dualNew(n.val, 0.0);
   if (n.kind == ALG_VAR) return xDualPtr[n.varId] as usize;
   if (n.kind == ALG_NEG) {
@@ -69,8 +69,8 @@ export fn coreAlgEvalDual(aPtr: usize, exprId: i32, xDualPtr: ptr<i64>): usize {
 
 // General Pure-.ms Symbolic Multi-State DAE Simulator:
 // Uses std/graph/topology (Tarjan BLT SCCs), std/math/algebra (symbolic ASTs),
-// std/math/ad-jacobian (exact forward-mode AD Jacobian), & std/math/newton (dense Backward Euler).
-export fn coreSimulateSymbolicDae(
+// std/math/ad/jacobian (exact forward-mode AD Jacobian), & std/math/newton (dense Backward Euler).
+export function coreSimulateSymbolicDae(
   aPtr: usize,
   nVars: i32,
   resEqsPtr: ptr<i32>,
@@ -113,7 +113,7 @@ export fn coreSimulateSymbolicDae(
       let maxRes: f64 = 0.0;
       for (let col: i32 = 0; col < nVars; col++) {
         for (let k: i32 = 0; k < totalEnvVars; k++) {
-          xDuals[k] = dualNew(envVals[k], k == col ? 1.0 : 0.0) as i64;
+          xDuals[k] = dualNew(envVals[k], 1.0 if k == col else 0.0) as i64;
         }
         for (let row: i32 = 0; row < nVars; row++) {
           let rd: usize = coreAlgEvalDual(aPtr, resEqsPtr[row], xDuals);
@@ -138,7 +138,7 @@ export fn coreSimulateSymbolicDae(
 // Two-stage coupled RC ladder DAE built symbolically via std/math/algebra:
 //   F0 = c1 * (v1 - v1Prev) / dt + (v1 - vs) / r1 + (v1 - v2) / r2 = 0
 //   F1 = c2 * (v2 - v2Prev) / dt + (v2 - v1) / r2 = 0
-export fn coreSimulateCoupledRc2(
+export function coreSimulateCoupledRc2(
   vs: f64,
   r1: f64,
   c1: f64,
@@ -201,7 +201,7 @@ export fn coreSimulateCoupledRc2(
 // Compute longest dependency depth (wavefront level 0, 1, ...) for each SCC in a BLT TopoGraph.
 // Independent SCCs share the same wavefront level. Writes level[v] into outLevel[v] for v in 0..nVars-1.
 // Returns total number of wavefronts (maxLevel + 1).
-export fn computeBltWavefronts(
+export function computeBltWavefronts(
   bltPtr: usize,
   nVars: i32,
   sccOut: ptr<i32>,
@@ -218,7 +218,7 @@ export fn computeBltWavefronts(
   let numSccs: i32 = maxScc + 1;
 
   let sccLevel: ptr<i32> = alloc(numSccs * 4) as ptr<i32>;
-  let g: TopoGraph = changetype<TopoGraph>(bltPtr);
+  let g: TopoGraph = bltPtr as TopoGraph;
   let sp: ptr<i32> = g.srcPtr as ptr<i32>;
   let dp: ptr<i32> = g.dstPtr as ptr<i32>;
   let ec: i32 = g.edgeCount;
@@ -246,7 +246,7 @@ export fn computeBltWavefronts(
   let maxLevel: i32 = 0;
   for (let i: i32 = 0; i < nVars; i++) {
     let s: i32 = sccOut[i];
-    let lvl: i32 = s >= 0 ? sccLevel[s] : 0;
+    let lvl: i32 = sccLevel[s] if s >= 0 else 0;
     outLevel[i] = lvl;
     if (lvl > maxLevel) maxLevel = lvl;
   }
@@ -255,41 +255,41 @@ export fn computeBltWavefronts(
 
 function threadDualNew(taPtr: usize, v: f64, d: f64): usize {
   let p: usize = arenaAllocThread(taPtr, sizeof(Dual));
-  let x: Dual = changetype<Dual>(p);
+  let x: Dual = p as Dual;
   x.val = v;
   x.der = d;
   return p;
 }
 
 function threadDualAdd(taPtr: usize, aPtr: usize, bPtr: usize): usize {
-  let a: Dual = changetype<Dual>(aPtr);
-  let b: Dual = changetype<Dual>(bPtr);
+  let a: Dual = aPtr as Dual;
+  let b: Dual = bPtr as Dual;
   return threadDualNew(taPtr, a.val + b.val, a.der + b.der);
 }
 
 function threadDualSub(taPtr: usize, aPtr: usize, bPtr: usize): usize {
-  let a: Dual = changetype<Dual>(aPtr);
-  let b: Dual = changetype<Dual>(bPtr);
+  let a: Dual = aPtr as Dual;
+  let b: Dual = bPtr as Dual;
   return threadDualNew(taPtr, a.val - b.val, a.der - b.der);
 }
 
 function threadDualMul(taPtr: usize, aPtr: usize, bPtr: usize): usize {
-  let a: Dual = changetype<Dual>(aPtr);
-  let b: Dual = changetype<Dual>(bPtr);
+  let a: Dual = aPtr as Dual;
+  let b: Dual = bPtr as Dual;
   return threadDualNew(taPtr, a.val * b.val, a.der * b.val + a.val * b.der);
 }
 
 function threadDualDiv(taPtr: usize, aPtr: usize, bPtr: usize): usize {
-  let a: Dual = changetype<Dual>(aPtr);
-  let b: Dual = changetype<Dual>(bPtr);
+  let a: Dual = aPtr as Dual;
+  let b: Dual = bPtr as Dual;
   let denom: f64 = b.val * b.val;
   return threadDualNew(taPtr, a.val / b.val, (a.der * b.val - a.val * b.der) / denom);
 }
 
 function coreAlgEvalDualThread(taPtr: usize, aPtr: usize, exprId: i32, xDualPtr: ptr<i64>): usize {
   if (exprId < 0) return threadDualNew(taPtr, 0.0, 0.0);
-  let a: AlgArena = changetype<AlgArena>(aPtr);
-  let n: AlgNode = changetype<AlgNode>(a.nodesPtr + ((exprId * sizeof(AlgNode)) as usize));
+  let a: AlgArena = aPtr as AlgArena;
+  let n: AlgNode = (a.nodesPtr + ((exprId * sizeof(AlgNode)) as usize)) as AlgNode;
   if (n.kind == ALG_CONST) return threadDualNew(taPtr, n.val, 0.0);
   if (n.kind == ALG_VAR) return xDualPtr[n.varId] as usize;
   if (n.kind == ALG_NEG) {
@@ -306,7 +306,7 @@ function coreAlgEvalDualThread(taPtr: usize, aPtr: usize, exprId: i32, xDualPtr:
 }
 
 // Graph-Colored Compressed Forward-Mode AD DAE Simulator with ThreadArena Scratchpad.
-export fn coreSimulateSymbolicDaeColored(
+export function coreSimulateSymbolicDaeColored(
   aPtr: usize,
   nVars: i32,
   resEqsPtr: ptr<i32>,
@@ -368,7 +368,7 @@ export fn coreSimulateSymbolicDaeColored(
   for (let j: i32 = 0; j < nVars; j++) {
     if (colors[j] > maxCol) maxCol = colors[j];
   }
-  let numColors: i32 = maxCol >= 0 ? (maxCol + 1) : 1;
+  let numColors: i32 = (maxCol + 1) if maxCol >= 0 else 1;
   if (outColorsUsed != (0 as ptr<i32>)) {
     outColorsUsed[0] = numColors;
   }
@@ -396,7 +396,7 @@ export fn coreSimulateSymbolicDaeColored(
 
   // Allocate ThreadArena scratchpad so forward-mode duals do not leak into the global bump heap
   let taSlot: usize = alloc(sizeof(ThreadArena));
-  let aNodesCount: i32 = changetype<AlgArena>(aPtr).count;
+  let aNodesCount: i32 = (aPtr as AlgArena).count;
   let perColorBytes: i32 = (totalEnvVars + nVars * (aNodesCount + 4) + 16) * 32;
   let scratchCap: i32 = numColors * perColorBytes;
   if (scratchCap < 65536) scratchCap = 65536;
@@ -415,7 +415,7 @@ export fn coreSimulateSymbolicDaeColored(
       let mark: usize = arenaMarkThread(taSlot);
       for (let c: i32 = 0; c < numColors; c++) {
         for (let k: i32 = 0; k < totalEnvVars; k++) {
-          let seed: f64 = (k < nVars && colors[k] == c) ? 1.0 : 0.0;
+          let seed: f64 = 1.0 if (k < nVars && colors[k] == c) else 0.0;
           xDuals[k] = threadDualNew(taSlot, envVals[k], seed) as i64;
         }
         for (let row: i32 = 0; row < nVars; row++) {
@@ -447,7 +447,7 @@ export fn coreSimulateSymbolicDaeColored(
 // Solves `batchSize` trajectories in parallelizable chunks using WorkPool + per-worker ThreadArenas,
 // reusing one structural BLT/Chaitin-Briggs coloring across the entire batch and writing `steps * nVars`
 // states per trajectory into `outBatchStates`. Returns `batchSize` on success or `-1` on invalid args.
-export fn coreSimulateSymbolicDaeBatched(
+export function coreSimulateSymbolicDaeBatched(
   aPtr: usize,
   nVars: i32,
   resEqsPtr: ptr<i32>,
@@ -522,7 +522,7 @@ export fn coreSimulateSymbolicDaeBatched(
   for (let j: i32 = 0; j < nVars; j++) {
     if (colors[j] > maxCol) maxCol = colors[j];
   }
-  let numColors: i32 = maxCol >= 0 ? (maxCol + 1) : 1;
+  let numColors: i32 = (maxCol + 1) if maxCol >= 0 else 1;
   if (outColorsUsed != (0 as ptr<i32>)) {
     outColorsUsed[0] = numColors;
   }
@@ -547,7 +547,7 @@ export fn coreSimulateSymbolicDaeBatched(
     chunkSize = (batchSize + numWorkers * 1024 - 1) / (numWorkers * 1024);
   }
 
-  let aNodesCount: i32 = changetype<AlgArena>(aPtr).count;
+  let aNodesCount: i32 = (aPtr as AlgArena).count;
   let perColorBytes: i32 = (totalEnvVars + nVars * (aNodesCount + 4) + 16) * 32;
   let workerArenaBytes: i32 =
     numColors * perColorBytes + totalEnvVars * 16 + nVars * nVars * 8 + nVars * 8 + 256;
@@ -594,7 +594,7 @@ export fn coreSimulateSymbolicDaeBatched(
               let mark: usize = arenaMarkThread(taSlot);
               for (let c: i32 = 0; c < numColors; c++) {
                 for (let k: i32 = 0; k < totalEnvVars; k++) {
-                  let seed: f64 = (k < nVars && colors[k] == c) ? 1.0 : 0.0;
+                  let seed: f64 = 1.0 if (k < nVars && colors[k] == c) else 0.0;
                   xDuals[k] = threadDualNew(taSlot, envVals[k], seed) as i64;
                 }
                 for (let row: i32 = 0; row < nVars; row++) {

@@ -41,7 +41,7 @@ struct HdlPropEntry {
   defaultVal: f64;
 }
 
-fn isProcessBlk(p: usize, l: i32): bool {
+function isProcessBlk(p: usize, l: i32): bool {
   if (l == 7) {
     return load<u8>(p) == 112 && load<u8>(p + 1) == 114 && load<u8>(p + 2) == 111 &&
       load<u8>(p + 3) == 99 && load<u8>(p + 4) == 101 && load<u8>(p + 5) == 115 && load<u8>(p + 6) == 115;
@@ -53,15 +53,15 @@ fn isProcessBlk(p: usize, l: i32): bool {
   return false;
 }
 
-fn isPreCall(p: usize, l: i32): bool {
+function isPreCall(p: usize, l: i32): bool {
   return l == 3 && load<u8>(p) == 112 && load<u8>(p + 1) == 114 && load<u8>(p + 2) == 101;
 }
 
-fn isCombAnn(p: usize, l: i32): bool {
+function isCombAnn(p: usize, l: i32): bool {
   return l == 4 && load<u8>(p) == 99 && load<u8>(p + 1) == 111 && load<u8>(p + 2) == 109 && load<u8>(p + 3) == 98;
 }
 
-fn isRegAnn(p: usize, l: i32): bool {
+function isRegAnn(p: usize, l: i32): bool {
   if (l == 3) return load<u8>(p) == 114 && load<u8>(p + 1) == 101 && load<u8>(p + 2) == 103;
   if (l == 5) {
     return load<u8>(p) == 99 && load<u8>(p + 1) == 108 && load<u8>(p + 2) == 111 &&
@@ -70,10 +70,10 @@ fn isRegAnn(p: usize, l: i32): bool {
   return false;
 }
 
-fn hasPropRegAnn(annPtr: usize, annCount: i32, entPtr: usize, entLen: i32, propPtr: usize, propLen: i32): bool {
+function hasPropRegAnn(annPtr: usize, annCount: i32, entPtr: usize, entLen: i32, propPtr: usize, propLen: i32): bool {
   let k: i32 = 0;
   while (k < annCount) {
-    let ae: SymAnnEntry = changetype<SymAnnEntry>(annPtr + ((k * 48) as usize));
+    let ae: SymAnnEntry = (annPtr + ((k * 48) as usize)) as SymAnnEntry;
     if (
       ae.targetKind == 2 &&
       symStrEq(ae.entPtr, ae.entLen, entPtr, entLen) &&
@@ -87,19 +87,19 @@ fn hasPropRegAnn(annPtr: usize, annCount: i32, entPtr: usize, entLen: i32, propP
   return false;
 }
 
-fn isBlkComb(annPtr: usize, annCount: i32, symIdx: i32): bool {
+function isBlkComb(annPtr: usize, annCount: i32, symIdx: i32): bool {
   let k: i32 = 0;
   while (k < annCount) {
-    let ae: SymAnnEntry = changetype<SymAnnEntry>(annPtr + ((k * 48) as usize));
+    let ae: SymAnnEntry = (annPtr + ((k * 48) as usize)) as SymAnnEntry;
     if (ae.targetKind == 3 && ae.targetIdx == symIdx && isCombAnn(ae.annPtr, ae.annLen)) return true;
     k += 1;
   }
   return false;
 }
 
-fn lowerHdlExpr(nodePtr: usize): i32 {
+function lowerHdlExpr(nodePtr: usize): i32 {
   if (nodePtr == 0) return -1;
-  let n: SymNode = changetype<SymNode>(nodePtr);
+  let n: SymNode = nodePtr as SymNode;
   if (n.kind == NK_INT) return hdl_const(n.intVal as f64);
   if (n.kind == NK_FLOAT) return hdl_const(n.floatVal);
   if (n.kind == NK_IDENT) return hdl_var(n.namePtr, n.nameLen);
@@ -111,7 +111,7 @@ fn lowerHdlExpr(nodePtr: usize): i32 {
   return -1;
 }
 
-export fn lowerToHdl(
+export function lowerToHdl(
   propPtr: usize,
   propCount: i32,
   symPtr: usize,
@@ -124,9 +124,9 @@ export fn lowerToHdl(
   let assignCount: i32 = 0;
   let j: i32 = 0;
   while (j < propCount) {
-    let pr: HdlPropEntry = changetype<HdlPropEntry>(propPtr + ((j * 32) as usize));
+    let pr: HdlPropEntry = (propPtr + ((j * 32) as usize)) as HdlPropEntry;
     if (symStrEq(pr.entPtr, pr.entLen, targetPtr, targetLen)) {
-      let isReg: i32 = hasPropRegAnn(annPtr, annCount, targetPtr, targetLen, pr.propPtr, pr.propLen) ? 1 : 0;
+      let isReg: i32 = 1 if hasPropRegAnn(annPtr, annCount, targetPtr, targetLen, pr.propPtr, pr.propLen) else 0;
       hdl_add_signal(pr.propPtr, pr.propLen, pr.defaultVal, isReg);
     }
     j += 1;
@@ -134,17 +134,17 @@ export fn lowerToHdl(
 
   let i: i32 = 0;
   while (i < symCount) {
-    let hdr: SymBlockHeader = changetype<SymBlockHeader>(symPtr + ((i * 24) as usize));
+    let hdr: SymBlockHeader = (symPtr + ((i * 24) as usize)) as SymBlockHeader;
     if (symStrEq(hdr.entPtr, hdr.entLen, targetPtr, targetLen) && isProcessBlk(hdr.blkPtr, hdr.blkLen)) {
-      let isComb: i32 = isBlkComb(annPtr, annCount, i) ? 1 : 0;
+      let isComb: i32 = 1 if isBlkComb(annPtr, annCount, i) else 0;
       hdl_begin_block(isComb);
       let cur: usize = hdr.firstExpr;
       while (cur != 0) {
-        let node: SymNode = changetype<SymNode>(cur);
-        let exprPtr: usize = (node.kind == NK_EXPR_STMT && node.leftPtr != 0) ? node.leftPtr : cur;
-        let en: SymNode = changetype<SymNode>(exprPtr);
+        let node: SymNode = cur as SymNode;
+        let exprPtr: usize = node.leftPtr if (node.kind == NK_EXPR_STMT && node.leftPtr != 0) else cur;
+        let en: SymNode = exprPtr as SymNode;
         if (en.kind == NK_ASSIGN && en.op == TK_EQ && en.leftPtr != 0) {
-          let lhs: SymNode = changetype<SymNode>(en.leftPtr);
+          let lhs: SymNode = en.leftPtr as SymNode;
           if (lhs.kind == NK_IDENT) {
             let rhsId: i32 = lowerHdlExpr(en.rightPtr);
             hdl_emit_assign(lhs.namePtr, lhs.nameLen, rhsId);

@@ -48,13 +48,13 @@ function mpmcSignalEnqueueWaiters(cPtr: usize): void {
 }
 
 export function mpmcNew(capPow2: i32): usize {
-  let req: i32 = capPow2 > 2 ? capPow2 : 2;
+  let req: i32 = capPow2 if capPow2 > 2 else 2;
   let cap: i32 = 2;
   while (cap < req) {
     cap = cap << 1;
   }
   let cPtr: usize = stdAlloc(sizeof(MpmcChannel));
-  let c: MpmcChannel = changetype<MpmcChannel>(cPtr);
+  let c: MpmcChannel = (cPtr as MpmcChannel);
   c.enqueuePos = 0;
   c.enqueueSeq = 0;
   c.mask = cap - 1;
@@ -69,7 +69,7 @@ export function mpmcNew(capPow2: i32): usize {
   while (i < cap) {
     let cellPtr: usize = cells + ((i * MPMC_CELL_BYTES) as usize);
     atomicStore<i32>(cellPtr, i, ORDER_RELAXED);
-    store<i64>(cellPtr + 8, 0 as i64);
+    store<i64>(cellPtr + 8, 0i64);
     i += 1;
   }
   fence(ORDER_RELEASE);
@@ -82,14 +82,14 @@ export function mpmcLen(cPtr: usize): i32 {
   let deq: i32 = atomicLoad<i32>(cPtr + 64, ORDER_ACQUIRE);
   let diff: i32 = enq - deq;
   if (diff < 0) return 0;
-  let cap: i32 = changetype<MpmcChannel>(cPtr).cap;
+  let cap: i32 = (cPtr as MpmcChannel).cap;
   if (diff > cap) return cap;
   return diff;
 }
 
 export function mpmcTrySend(cPtr: usize, val: i64): bool {
   if (cPtr == 0) return false;
-  let c: MpmcChannel = changetype<MpmcChannel>(cPtr);
+  let c: MpmcChannel = (cPtr as MpmcChannel);
   let mask: i32 = c.mask;
   let cells: usize = load<i64>(cPtr + 128) as usize;
   let pos: i32 = atomicLoad<i32>(cPtr, ORDER_RELAXED);
@@ -123,13 +123,13 @@ export function mpmcSend(cPtr: usize, val: i64): void {
     if (mpmcTrySend(cPtr, val)) {
       return;
     }
-    atomicWait32(cPtr + 4, enqSeq, -1 as i64);
+    atomicWait32(cPtr + 4, enqSeq, -1i64);
   }
 }
 
 export function mpmcTryRecv(cPtr: usize, outValPtr: ptr<i64>): bool {
   if (cPtr == 0) return false;
-  let c: MpmcChannel = changetype<MpmcChannel>(cPtr);
+  let c: MpmcChannel = (cPtr as MpmcChannel);
   let mask: i32 = c.mask;
   let cells: usize = load<i64>(cPtr + 128) as usize;
   let pos: i32 = atomicLoad<i32>(cPtr + 64, ORDER_RELAXED);
@@ -160,8 +160,8 @@ export function mpmcTryRecv(cPtr: usize, outValPtr: ptr<i64>): bool {
 }
 
 export function mpmcRecv(cPtr: usize): i64 {
-  if (cPtr == 0) return 0 as i64;
-  let c: MpmcChannel = changetype<MpmcChannel>(cPtr);
+  if (cPtr == 0) return 0i64;
+  let c: MpmcChannel = (cPtr as MpmcChannel);
   let mask: i32 = c.mask;
   let cells: usize = load<i64>(cPtr + 128) as usize;
 
@@ -188,9 +188,9 @@ export function mpmcRecv(cPtr: usize): i64 {
         pos = atomicLoad<i32>(cPtr + 64, ORDER_RELAXED);
       }
     }
-    atomicWait32(cPtr + 68, deqSeq, -1 as i64);
+    atomicWait32(cPtr + 68, deqSeq, -1i64);
   }
-  return 0 as i64;
+  return 0i64;
 }
 
 // --- Single-use Oneshot Channel (0 = empty, 1 = writing, 2 = ready, 3 = consumed) ---
@@ -204,7 +204,7 @@ export struct Oneshot {
 export function oneshotNew(): usize {
   let oPtr: usize = stdAlloc(sizeof(Oneshot));
   atomicStore<i32>(oPtr, 0, ORDER_RELAXED);
-  store<i64>(oPtr + 8, 0 as i64);
+  store<i64>(oPtr + 8, 0i64);
   return oPtr;
 }
 
@@ -231,7 +231,7 @@ export function oneshotTryRecv(oPtr: usize, outValPtr: ptr<i64>): bool {
 }
 
 export function oneshotRecv(oPtr: usize): i64 {
-  if (oPtr == 0) return 0 as i64;
+  if (oPtr == 0) return 0i64;
   while (true) {
     let st: i32 = atomicLoad<i32>(oPtr, ORDER_ACQUIRE);
     if (st == 2) {
@@ -241,10 +241,10 @@ export function oneshotRecv(oPtr: usize): i64 {
     } else if (st == 3) {
       return load<i64>(oPtr + 8);
     } else {
-      atomicWait32(oPtr, st, -1 as i64);
+      atomicWait32(oPtr, st, -1i64);
     }
   }
-  return 0 as i64;
+  return 0i64;
 }
 
 // --- Seqlock Watch Snapshot ---
@@ -283,7 +283,7 @@ export function watchPublish(wPtr: usize, val: i64): void {
 }
 
 export function watchRead(wPtr: usize): i64 {
-  if (wPtr == 0) return 0 as i64;
+  if (wPtr == 0) return 0i64;
   while (true) {
     let s1: i32 = atomicLoad<i32>(wPtr, ORDER_ACQUIRE);
     if ((s1 & 1) != 0) {
@@ -297,7 +297,7 @@ export function watchRead(wPtr: usize): i64 {
       return v;
     }
   }
-  return 0 as i64;
+  return 0i64;
 }
 
 // --- Wait-Free Cache-Line-Padded SPSC Ring Channel (tail @ 0, head @ 64) ---
@@ -334,7 +334,7 @@ export struct SpscChannel {
 }
 
 export function spscNew(capPow2: i32): usize {
-  let req: i32 = capPow2 > 2 ? capPow2 : 2;
+  let req: i32 = capPow2 if capPow2 > 2 else 2;
   let cap: i32 = 2;
   while (cap < req) {
     cap = cap << 1;
@@ -350,7 +350,7 @@ export function spscNew(capPow2: i32): usize {
   atomicStore<i32>(chPtr + OFF_SPSC_RECV_WAITERS, 0, ORDER_RELAXED);
   let i: i32 = 0;
   while (i < cap) {
-    store<i64>(buf + ((i * 8) as usize), 0 as i64);
+    store<i64>(buf + ((i * 8) as usize), 0i64);
     i += 1;
   }
   fence(ORDER_RELEASE);
@@ -431,14 +431,14 @@ export function spscSend(chPtr: usize, val: i64): void {
     atomicAdd<i32>(chPtr + OFF_SPSC_SEND_WAITERS, 1, ORDER_SEQCST);
     let head2: i32 = atomicLoad<i32>(chPtr + OFF_SPSC_HEAD, ORDER_SEQCST);
     if (tail - head2 >= cap) {
-      atomicWait32(chPtr + OFF_SPSC_HEAD, head2, -1 as i64);
+      atomicWait32(chPtr + OFF_SPSC_HEAD, head2, -1i64);
     }
     atomicAdd<i32>(chPtr + OFF_SPSC_SEND_WAITERS, -1, ORDER_RELAXED);
   }
 }
 
 export function spscRecv(chPtr: usize): i64 {
-  if (chPtr == 0) return 0 as i64;
+  if (chPtr == 0) return 0i64;
   let mask: i32 = load<i32>(chPtr + OFF_SPSC_MASK);
   let buf: usize = load<i64>(chPtr + OFF_SPSC_BUF_PTR) as usize;
   while (true) {
@@ -463,9 +463,9 @@ export function spscRecv(chPtr: usize): i64 {
     atomicAdd<i32>(chPtr + OFF_SPSC_RECV_WAITERS, 1, ORDER_SEQCST);
     let tail2: i32 = atomicLoad<i32>(chPtr + OFF_SPSC_TAIL, ORDER_SEQCST);
     if (tail2 == head2) {
-      atomicWait32(chPtr + OFF_SPSC_TAIL, tail2, -1 as i64);
+      atomicWait32(chPtr + OFF_SPSC_TAIL, tail2, -1i64);
     }
     atomicAdd<i32>(chPtr + OFF_SPSC_RECV_WAITERS, -1, ORDER_RELAXED);
   }
-  return 0 as i64;
+  return 0i64;
 }

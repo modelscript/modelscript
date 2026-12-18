@@ -16,7 +16,7 @@ export struct GssNode {
 
 export function gssNewNode(state: i32): usize {
   let p: usize = alloc(sizeof(GssNode));
-  let n: GssNode = changetype<GssNode>(p);
+  let n: GssNode = p as GssNode;
   n.state = state;
   n.firstEdge = 0;
   n.nextFrontier = 0;
@@ -26,15 +26,15 @@ export function gssNewNode(state: i32): usize {
 // Add directed edge node -> parent carrying cstNodeId, deduplicating identical (parent, cstNodeId).
 export function gssAddEdge(nodePtr: usize, parentPtr: usize, cstNodeId: i32): bool {
   if (nodePtr == 0) return false;
-  let n: GssNode = changetype<GssNode>(nodePtr);
+  let n: GssNode = nodePtr as GssNode;
   let cur: usize = n.firstEdge;
   while (cur != 0) {
-    let e: GssEdge = changetype<GssEdge>(cur);
+    let e: GssEdge = cur as GssEdge;
     if (e.parent == parentPtr && e.cstNodeId == cstNodeId) return false;
     cur = e.next;
   }
   let ep: usize = alloc(sizeof(GssEdge));
-  let ne: GssEdge = changetype<GssEdge>(ep);
+  let ne: GssEdge = ep as GssEdge;
   ne.parent = parentPtr;
   ne.cstNodeId = cstNodeId;
   ne.next = n.firstEdge;
@@ -47,12 +47,12 @@ export function gssFindOrCreate(frontierHeadSlot: usize, state: i32): usize {
   let slot: ptr<usize> = frontierHeadSlot as ptr<usize>;
   let cur: usize = slot[0];
   while (cur != 0) {
-    let n: GssNode = changetype<GssNode>(cur);
+    let n: GssNode = cur as GssNode;
     if (n.state == state) return cur;
     cur = n.nextFrontier;
   }
   let nn: usize = gssNewNode(state);
-  changetype<GssNode>(nn).nextFrontier = slot[0];
+  (nn as GssNode).nextFrontier = slot[0];
   slot[0] = nn;
   return nn;
 }
@@ -81,10 +81,10 @@ function walkPathsRec(
     return;
   }
   if (curPtr == 0) return;
-  let n: GssNode = changetype<GssNode>(curPtr);
+  let n: GssNode = curPtr as GssNode;
   let ep: usize = n.firstEdge;
   while (ep != 0) {
-    let e: GssEdge = changetype<GssEdge>(ep);
+    let e: GssEdge = ep as GssEdge;
     tmpIds[depth] = e.cstNodeId;
     walkPathsRec(e.parent, rem - 1, depth + 1, steps, tmpIds, outParents, outNodes, maxPaths, countPtr);
     if (countPtr[0] >= maxPaths) return;

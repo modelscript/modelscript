@@ -81,7 +81,7 @@ export function strHash(p: usize, len: i32): i32 {
 }
 
 export function strCopy(p: usize, len: i32): usize {
-  let n: i32 = len > 0 ? len : 0;
+  let n: i32 = len if len > 0 else 0;
   let dst: usize = stdAlloc(n + 1);
   if (p != 0 && n > 0) {
     for (let i: i32 = 0; i < n; i++) {
@@ -93,8 +93,8 @@ export function strCopy(p: usize, len: i32): usize {
 }
 
 export function strConcat(a: usize, aLen: i32, b: usize, bLen: i32): usize {
-  let la: i32 = aLen > 0 ? aLen : 0;
-  let lb: i32 = bLen > 0 ? bLen : 0;
+  let la: i32 = aLen if aLen > 0 else 0;
+  let lb: i32 = bLen if bLen > 0 else 0;
   let dst: usize = stdAlloc(la + lb + 1);
   if (a != 0) {
     for (let i: i32 = 0; i < la; i++) {
@@ -147,7 +147,7 @@ export function strParseI32(p: usize, len: i32): i32 {
     acc = acc * 10 + (ch - 48);
     i += 1;
   }
-  return neg ? -acc : acc;
+  return -acc if neg else acc;
 }
 
 export function strFmtI32(val: i32, outPtr: usize): i32 {
@@ -186,9 +186,9 @@ export struct StrBuf {
 }
 
 export function strBufNew(cap: i32): usize {
-  let c: i32 = cap > 16 ? cap : 64;
+  let c: i32 = cap if cap > 16 else 64;
   let bp: usize = stdAlloc(sizeof(StrBuf));
-  let b: StrBuf = changetype<StrBuf>(bp);
+  let b: StrBuf = (bp as StrBuf);
   b.data = stdAlloc(c);
   b.len = 0;
   b.cap = c;
@@ -210,7 +210,7 @@ function strBufEnsure(b: StrBuf, extra: i32): void {
 
 export function strBufPushByte(bp: usize, byteVal: i32): void {
   if (bp == 0) return;
-  let b: StrBuf = changetype<StrBuf>(bp);
+  let b: StrBuf = (bp as StrBuf);
   strBufEnsure(b, 1);
   store<u8>(b.data + (b.len as usize), (byteVal & 255) as u8);
   b.len += 1;
@@ -218,7 +218,7 @@ export function strBufPushByte(bp: usize, byteVal: i32): void {
 
 export function strBufPushBytes(bp: usize, src: usize, len: i32): void {
   if (bp == 0 || src == 0 || len <= 0) return;
-  let b: StrBuf = changetype<StrBuf>(bp);
+  let b: StrBuf = (bp as StrBuf);
   strBufEnsure(b, len);
   for (let i: i32 = 0; i < len; i++) {
     store<u8>(b.data + ((b.len + i) as usize), load<u8>(src + (i as usize)));
@@ -233,21 +233,21 @@ export function strBufPushCstr(bp: usize, cstr: usize): void {
 
 export function strBufPushI32(bp: usize, v: i32): void {
   if (bp == 0) return;
-  let b: StrBuf = changetype<StrBuf>(bp);
+  let b: StrBuf = (bp as StrBuf);
   strBufEnsure(b, 16);
   let written: i32 = strFmtI32(v, b.data + (b.len as usize));
   b.len += written;
 }
 
 export function strBufPtr(bp: usize): usize {
-  return bp == 0 ? 0 : changetype<StrBuf>(bp).data;
+  return 0 if bp == 0 else (bp as StrBuf).data;
 }
 
 export function strBufLen(bp: usize): i32 {
-  return bp == 0 ? 0 : changetype<StrBuf>(bp).len;
+  return 0 if bp == 0 else (bp as StrBuf).len;
 }
 
 export function strBufReset(bp: usize): void {
   if (bp == 0) return;
-  changetype<StrBuf>(bp).len = 0;
+  (bp as StrBuf).len = 0;
 }

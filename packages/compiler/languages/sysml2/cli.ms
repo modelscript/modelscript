@@ -34,7 +34,7 @@ import {
   stdBufStr,
 } from "../../std/text/buf";
 import { truncF64 } from "../../std/math/elementary";
-import { VerifyLevel } from "../../std/formal/verify-pipeline";
+import { VerifyLevel } from "../../std/verify/verify-pipeline";
 import { daeBuilderToModel, daeFormatCsv } from "../../std/dae/dae-builder";
 import { daeActiveVarCount, daeSolve, daeStructuralSimplify } from "../../std/dae/dae-model";
 import { daePrintFlatMo } from "../../std/dae/dae-printer";
@@ -99,7 +99,7 @@ function startsWith(p: usize, len: i32, pfx: ptr<u8>, pfxLen: i32): bool {
 
 function emitOut(outPath: usize, outLen: i32, dataPtr: usize, dataLen: i32): i32 {
   if (outLen > 0) {
-    return host_write_file(outPath, outLen, dataPtr, dataLen) < 0 ? 1 : 0;
+    return 1 if host_write_file(outPath, outLen, dataPtr, dataLen) < 0 else 0;
   }
   host_print(dataPtr, dataLen);
   return 0;
@@ -194,12 +194,12 @@ function addModelFile(fl: CliFileList, pathPtr: usize, pathLen: i32): void {
   if (pathPtr == 0 || pathLen <= 0) return;
   if (fl.fileLen == 0 && pathLen < 512) {
     copyBytes(fl.fileBuf, pathPtr, pathLen);
-    store<u8>(fl.fileBuf + (pathLen as usize), 0 as u8);
+    store<u8>(fl.fileBuf + (pathLen as usize), 0u8);
     fl.fileLen = pathLen;
     return;
   }
   if (fl.extraCount >= fl.extraCap) {
-    let newCap: i32 = fl.extraCap > 0 ? fl.extraCap * 2 : 64;
+    let newCap: i32 = fl.extraCap * 2 if fl.extraCap > 0 else 64;
     let newPtrs: ptr<usize> = stdAlloc(newCap * 8) as ptr<usize>;
     let newLens: ptr<i32> = stdAlloc(newCap * 4) as ptr<i32>;
     for (let k: i32 = 0; k < fl.extraCount; k += 1) {
@@ -212,7 +212,7 @@ function addModelFile(fl: CliFileList, pathPtr: usize, pathLen: i32): void {
   }
   let ep: usize = stdAlloc(pathLen + 1);
   copyBytes(ep, pathPtr, pathLen);
-  store<u8>(ep + (pathLen as usize), 0 as u8);
+  store<u8>(ep + (pathLen as usize), 0u8);
   fl.extraPtrs[fl.extraCount] = ep;
   fl.extraLens[fl.extraCount] = pathLen;
   fl.extraCount += 1;
@@ -238,7 +238,7 @@ function collectDirFiles(fl: CliFileList, dirPtr: usize, dirLen: i32): i32 {
     let eLen: i32 = eEnd - idx;
     if (eLen > 1) {
       let lastCh: i32 = load<u8>(listBuf + ((eEnd - 1) as usize)) as i32;
-      let fpB: usize = stdBufNew(dirLen + eLen + 4);
+      let fpB: StdBuf = stdBufNew(dirLen + eLen + 4);
       stdBufSlice(fpB, dirPtr, dirLen);
       if (!hasTrailSlash) stdBufByte(fpB, 47);
       if (lastCh == 47) {
@@ -257,7 +257,7 @@ function collectDirFiles(fl: CliFileList, dirPtr: usize, dirLen: i32): i32 {
 }
 
 @unsafe
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(64);
   let argc: i32 = host_arg_count();
   if (argc < 2) {
@@ -270,7 +270,7 @@ export fn main(): i32 {
   let cmdLen: i32 = host_arg_get(0, cmdBuf, 64);
 
   let flPtr: usize = stdAlloc(sizeof(CliFileList));
-  let fl: CliFileList = changetype<CliFileList>(flPtr);
+  let fl: CliFileList = (flPtr as CliFileList);
   fl.fileBuf = alloc(512);
   fl.fileLen = 0;
   fl.extraCap = 64;
@@ -345,7 +345,7 @@ export fn main(): i32 {
       let dirLen: i32 = al - 6;
       let dp: usize = stdAlloc(dirLen + 1);
       copyBytes(dp, argBuf + 6, dirLen);
-      store<u8>(dp + (dirLen as usize), 0 as u8);
+      store<u8>(dp + (dirLen as usize), 0u8);
       collectDirFiles(fl, dp, dirLen);
     } else if (startsWith(argBuf, al, "--stdlib=" as ptr<u8>, 9)) {
       withStdlib = true;
@@ -370,7 +370,7 @@ export fn main(): i32 {
     } else if (!startsWith(argBuf, al, "-" as ptr<u8>, 1)) {
       if (fl.fileLen == 0) {
         copyBytes(fl.fileBuf, argBuf, al);
-        store<u8>(fl.fileBuf + (al as usize), 0 as u8);
+        store<u8>(fl.fileBuf + (al as usize), 0u8);
         fl.fileLen = al;
       } else if (endsWithModelExt(argBuf, al)) {
         addModelFile(fl, argBuf, al);
@@ -385,8 +385,8 @@ export fn main(): i32 {
   let fileBuf: usize = fl.fileBuf;
   let fileLen: i32 = fl.fileLen;
   let lenBox: ptr<i32> = alloc(4) as ptr<i32>;
-  let fileSrc: usize = fileLen > 0 ? sysmlReadFileAlloc(fileBuf, fileLen, lenBox) : 0;
-  let fileSrcLen: i32 = fileLen > 0 ? lenBox[0] : 0;
+  let fileSrc: usize = sysmlReadFileAlloc(fileBuf, fileLen, lenBox) if fileLen > 0 else 0;
+  let fileSrcLen: i32 = lenBox[0] if fileLen > 0 else 0;
   if (fileSrcLen <= 0 || fileSrc == 0) {
     let errM: ptr<u8> = "Error: failed to read SysML/KerML input file\n" as ptr<u8>;
     host_eprint(errM as usize, 45);
@@ -399,16 +399,16 @@ export fn main(): i32 {
     return emitOut(outBuf, outLen, stdBufDataPtr(impB), stdBufLen(impB));
   }
   if (strEqLit(cmdBuf, cmdLen, "kpar" as ptr<u8>, 4) && kparMode == 1) {
-    let kSrcB: usize = stdBufNew(1024);
-    let kMetaB: usize = stdBufNew(512);
+    let kSrcB: StdBuf = stdBufNew(1024);
+    let kMetaB: StdBuf = stdBufNew(512);
     let rc: i32 = sysmlImportKparZip(fileSrc as ptr<u8>, fileSrcLen, kSrcB as ptr<Buf>, kMetaB as ptr<Buf>);
     if (rc < 0) return 1;
     return emitOut(outBuf, outLen, stdBufDataPtr(kSrcB), stdBufLen(kSrcB));
   }
   if (strEqLit(cmdBuf, cmdLen, "kpar" as ptr<u8>, 4) && kparMode == 0) {
-    let kzB: usize = stdBufNew(fileSrcLen + 1024);
-    let mnPtr: ptr<u8> = (targetLen > 0 ? targetBuf : ("SysMLModel" as usize)) as ptr<u8>;
-    let mnLen: i32 = targetLen > 0 ? targetLen : 10;
+    let kzB: StdBuf = stdBufNew(fileSrcLen + 1024);
+    let mnPtr: ptr<u8> = (targetBuf if targetLen > 0 else ("SysMLModel" as usize)) as ptr<u8>;
+    let mnLen: i32 = targetLen if targetLen > 0 else 10;
     let rc: i32 = sysmlExportKparZip(fileSrc as ptr<u8>, fileSrcLen, mnPtr, mnLen, kzB as ptr<Buf>);
     if (rc < 0) return 1;
     return emitOut(outBuf, outLen, stdBufDataPtr(kzB), stdBufLen(kzB));
@@ -432,7 +432,7 @@ export fn main(): i32 {
     let bArena: usize = sysmlGlrParseArena(bSrc, lenBox[0]);
     let tpA: usize = sysmlIndexProgram(arenaPtr, 1);
     let tpB: usize = sysmlIndexProgram(bArena, 2);
-    let dbuf: usize = stdBufNew(1024);
+    let dbuf: StdBuf = stdBufNew(1024);
     let rc: i32 = 0;
     if (tggMode || strEqLit(cmdBuf, cmdLen, "tgg" as ptr<u8>, 3) || strEqLit(fmtBuf, fmtLen, "tgg" as ptr<u8>, 3)) {
       rc = sysmlTggSync(tpA as ptr<SysmlTable>, tpB as ptr<SysmlTable>, dbuf as ptr<Buf>);
@@ -441,21 +441,21 @@ export fn main(): i32 {
     }
     stdBufByte(dbuf, 10);
     emitOut(outBuf, outLen, stdBufDataPtr(dbuf), stdBufLen(dbuf));
-    return rc < 0 ? 1 : 0;
+    return 1 if rc < 0 else 0;
   }
   let parseErrs: i32 = sysmlGlrCountCstErrors(arenaPtr);
   let tp: usize = 0;
   if (withStdlib || fl.extraCount > 0) {
     let stdArena: usize = 0;
-    let nodeHint: i32 = arenaPtr != 0 ? changetype<CstArena>(arenaPtr).nodeCount : 0;
+    let nodeHint: i32 = (arenaPtr as CstArena).nodeCount if arenaPtr != 0 else 0;
     if (withStdlib) {
       let stdBuf: usize = sysmlLoadOrBuildStdlib(stdlibBuf, stdlibLen);
       if (stdBufLen(stdBuf) > 0) {
         stdArena = sysmlGlrParseArena(stdBufDataPtr(stdBuf), stdBufLen(stdBuf));
-        if (stdArena != 0) nodeHint += changetype<CstArena>(stdArena).nodeCount;
+        if (stdArena != 0) nodeHint += (stdArena as CstArena).nodeCount;
       }
     }
-    let extraArenas: ptr<usize> = fl.extraCount > 0 ? (stdAlloc(fl.extraCount * 8) as ptr<usize>) : (0 as ptr<usize>);
+    let extraArenas: ptr<usize> = (stdAlloc(fl.extraCount * 8) as ptr<usize>) if fl.extraCount > 0 else (0 as ptr<usize>);
     for (let k: i32 = 0; k < fl.extraCount; k += 1) {
       extraArenas[k] = 0;
       let exSrc: usize = sysmlReadFileAlloc(fl.extraPtrs[k], fl.extraLens[k], lenBox);
@@ -463,10 +463,10 @@ export fn main(): i32 {
         let exArena: usize = sysmlGlrParseArena(exSrc, lenBox[0]);
         extraArenas[k] = exArena;
         parseErrs += sysmlGlrCountCstErrors(exArena);
-        if (exArena != 0) nodeHint += changetype<CstArena>(exArena).nodeCount;
+        if (exArena != 0) nodeHint += (exArena as CstArena).nodeCount;
       }
     }
-    tp = sysmlTableNewSized(arenaPtr, nodeHint > 4096 ? nodeHint : 16000);
+    tp = sysmlTableNewSized(arenaPtr, nodeHint if nodeHint > 4096 else 16000);
     if (stdArena != 0) sysmlIndexArenaInto(tp, stdArena, 0);
     sysmlIndexArenaInto(tp, arenaPtr, 1);
     for (let k: i32 = 0; k < fl.extraCount; k += 1) {
@@ -478,12 +478,12 @@ export fn main(): i32 {
   } else {
     tp = sysmlIndexProgram(arenaPtr, 1);
   }
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
 
   if (strEqLit(cmdBuf, cmdLen, "info" as ptr<u8>, 4)) {
     let sp: usize = sysmlComputeSummary(tp);
-    let sm: SysmlPkgSummary = changetype<SysmlPkgSummary>(sp);
-    let b: usize = stdBufNew(256);
+    let sm: SysmlPkgSummary = (sp as SysmlPkgSummary);
+    let b: StdBuf = stdBufNew(256);
     stdBufStr(b, "packages=" as ptr<u8>);
     stdBufI32(b, sm.pkgCount);
     stdBufStr(b, " defs=" as ptr<u8>);
@@ -539,7 +539,7 @@ export fn main(): i32 {
     }
 
     let dc: i32 = diagBufCount(diagBufPtr);
-    let out: usize = stdBufNew(512);
+    let out: StdBuf = stdBufNew(512);
     let hasErr: bool = false;
     for (let di: i32 = 0; di < dc; di += 1) {
       let code: i32 = diagBufCode(diagBufPtr, di);
@@ -557,16 +557,16 @@ export fn main(): i32 {
       stdBufByte(out, 10);
     }
     emitOut(outBuf, outLen, stdBufDataPtr(out), stdBufLen(out));
-    return hasErr ? 1 : 0;
+    return 1 if hasErr else 0;
   }
 
   if (strEqLit(cmdBuf, cmdLen, "dse" as ptr<u8>, 3)) {
-    let pName: usize = targetLen > 0 ? targetBuf : ("mass" as usize);
-    let pLen: i32 = targetLen > 0 ? targetLen : 4;
+    let pName: usize = targetBuf if targetLen > 0 else ("mass" as usize);
+    let pLen: i32 = targetLen if targetLen > 0 else 4;
     let bestBox: ptr<f64> = alloc(8) as ptr<f64>;
     let feas: i32 = sysmlRunDseSweep(tp, pName, pLen, 0.0, 100.0, 20, bestBox);
     let faults: i32 = sysmlAnalyzeFaultTree(tp);
-    let db: usize = stdBufNew(128);
+    let db: StdBuf = stdBufNew(128);
     stdBufStr(db, "feasible=" as ptr<u8>);
     stdBufI32(db, feas);
     stdBufStr(db, " faults=" as ptr<u8>);
@@ -603,7 +603,7 @@ export fn main(): i32 {
     let mPtr: usize = daeBuilderToModel(bp);
     daeStructuralSimplify(mPtr);
     let nVars: i32 = daeActiveVarCount(mPtr);
-    let allocVars: i32 = nVars > 64 ? nVars : 64;
+    let allocVars: i32 = nVars if nVars > 64 else 64;
     let steps: i32 = 100;
     let stopT: f64 = 1.0;
     let outStates: ptr<f64> = stdAlloc((steps + 1) * allocVars * 8) as ptr<f64>;
@@ -613,7 +613,7 @@ export fn main(): i32 {
       let cb: usize = daeFormatCsv(bp, mPtr, outStates, steps, stopT / (steps as f64));
       return emitOut(outBuf, outLen, stdBufDataPtr(cb), stdBufLen(cb));
     }
-    let sb: usize = stdBufNew(64);
+    let sb: StdBuf = stdBufNew(64);
     stdBufStr(sb, "OK solved=" as ptr<u8>);
     stdBufI32(sb, rc);
     stdBufStr(sb, " vars=" as ptr<u8>);
@@ -623,11 +623,11 @@ export fn main(): i32 {
   }
 
   if (strEqLit(cmdBuf, cmdLen, "eval" as ptr<u8>, 4)) {
-    let eb: usize = stdBufNew(512);
+    let eb: StdBuf = stdBufNew(512);
     let evBox: usize = stdAlloc(sizeof(SysmlEvalVal));
-    let ev: SysmlEvalVal = changetype<SysmlEvalVal>(evBox);
+    let ev: SysmlEvalVal = (evBox as SysmlEvalVal);
     for (let si: i32 = 0; si < tbl.symCount; si += 1) {
-      let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, si));
+      let se: SysmlSymEntry = ((sysmlSymPtr(tp, si)) as SysmlSymEntry);
       if (se.kind != SYM_USAGE || se.valCstId < 0 || se.nameId < 0) continue;
       let np: usize = sysmlStrPtr(tp, se.nameId);
       let nl: i32 = sysmlStrLen(tp, se.nameId);
@@ -636,7 +636,7 @@ export fn main(): i32 {
         stdBufSlice(eb, np, nl);
         stdBufStr(eb, " = " as ptr<u8>);
         if (ev.isBool != 0) {
-          stdBufStr(eb, (ev.val != 0.0 ? "true" : "false") as ptr<u8>);
+          stdBufStr(eb, ("true" if ev.val != 0.0 else "false") as ptr<u8>);
         } else {
           emitCliF64(eb, ev.val);
           if (ev.hasUnit != 0 && ev.unitPtr != 0) {
@@ -652,8 +652,8 @@ export fn main(): i32 {
   }
 
   if (strEqLit(cmdBuf, cmdLen, "table" as ptr<u8>, 5)) {
-    let tb: usize = stdBufNew(1024);
-    let csvFlag: i32 = csvMode || strEqLit(fmtBuf, fmtLen, "csv" as ptr<u8>, 3) ? 1 : 0;
+    let tb: StdBuf = stdBufNew(1024);
+    let csvFlag: i32 = 1 if csvMode || strEqLit(fmtBuf, fmtLen, "csv" as ptr<u8>, 3) else 0;
     if (tableKind == 1) sysmlViewRtm(tp as ptr<SysmlTable>, csvFlag, tb as ptr<Buf>);
     else if (tableKind == 2) sysmlViewIcd(tp as ptr<SysmlTable>, csvFlag, tb as ptr<Buf>);
     else sysmlViewBom(tp as ptr<SysmlTable>, csvFlag, tb as ptr<Buf>);
@@ -662,23 +662,23 @@ export fn main(): i32 {
   }
 
   if (strEqLit(cmdBuf, cmdLen, "prove" as ptr<u8>, 5)) {
-    let pb: usize = stdBufNew(1024);
+    let pb: StdBuf = stdBufNew(1024);
     let rc: i32 = sysmlFormalVerify(tp as ptr<SysmlTable>, pb as ptr<Buf>);
     stdBufByte(pb, 10);
     emitOut(outBuf, outLen, stdBufDataPtr(pb), stdBufLen(pb));
-    return rc < 0 ? 1 : 0;
+    return 1 if rc < 0 else 0;
   }
 
   if (strEqLit(cmdBuf, cmdLen, "cfa" as ptr<u8>, 3)) {
-    let cb: usize = stdBufNew(1024);
+    let cb: StdBuf = stdBufNew(1024);
     let rc: i32 = sysmlActivityCfa(tp as ptr<SysmlTable>, cb as ptr<Buf>);
     stdBufByte(cb, 10);
     emitOut(outBuf, outLen, stdBufDataPtr(cb), stdBufLen(cb));
-    return rc < 0 ? 1 : 0;
+    return 1 if rc < 0 else 0;
   }
 
   if (strEqLit(cmdBuf, cmdLen, "spatial" as ptr<u8>, 7)) {
-    let sbPtr: usize = stdBufNew(2048);
+    let sbPtr: StdBuf = stdBufNew(2048);
     if (spatialMode == 1) sysmlSpatialExportObj(tp as ptr<SysmlTable>, sbPtr as ptr<Buf>);
     else if (spatialMode == 2) sysmlSpatialExportGltf(tp as ptr<SysmlTable>, sbPtr as ptr<Buf>);
     else if (spatialMode == 3) sysmlSpatialMassProps(tp as ptr<SysmlTable>, sbPtr as ptr<Buf>);
@@ -688,12 +688,12 @@ export fn main(): i32 {
   }
 
   if (strEqLit(cmdBuf, cmdLen, "kpar" as ptr<u8>, 4)) {
-    let kb: usize = stdBufNew(2048);
+    let kb: StdBuf = stdBufNew(2048);
     if (kparMode == 3) {
       sysmlExportApiV2Elements(tp as ptr<SysmlTable>, kb as ptr<Buf>);
     } else {
-      let pidPtr: ptr<u8> = (targetLen > 0 ? targetBuf : ("sysml2-project" as usize)) as ptr<u8>;
-      let pidLen: i32 = targetLen > 0 ? targetLen : 14;
+      let pidPtr: ptr<u8> = (targetBuf if targetLen > 0 else ("sysml2-project" as usize)) as ptr<u8>;
+      let pidLen: i32 = targetLen if targetLen > 0 else 14;
       sysmlExportApiV2Commit(tp as ptr<SysmlTable>, pidPtr, pidLen, kb as ptr<Buf>);
     }
     stdBufByte(kb, 10);
@@ -701,37 +701,35 @@ export fn main(): i32 {
   }
 
   if (strEqLit(cmdBuf, cmdLen, "variations" as ptr<u8>, 10)) {
-    let vb: usize = stdBufNew(1024);
-    let rc: i32 = traceMode
-      ? sysmlExploreEventTrace(tp as ptr<SysmlTable>, 16, vb as ptr<Buf>)
-      : sysmlResolveVariations(tp as ptr<SysmlTable>, vb as ptr<Buf>);
+    let vb: StdBuf = stdBufNew(1024);
+    let rc: i32 = sysmlExploreEventTrace(tp as ptr<SysmlTable>, 16, vb as ptr<Buf>) if traceMode else sysmlResolveVariations(tp as ptr<SysmlTable>, vb as ptr<Buf>);
     stdBufByte(vb, 10);
     emitOut(outBuf, outLen, stdBufDataPtr(vb), stdBufLen(vb));
-    return rc < 0 ? 1 : 0;
+    return 1 if rc < 0 else 0;
   }
 
   if (strEqLit(cmdBuf, cmdLen, "stl" as ptr<u8>, 3)) {
-    let sb: usize = stdBufNew(1024);
+    let sb: StdBuf = stdBufNew(1024);
     let rc: i32 = sysmlVerifyStl(tp as ptr<SysmlTable>, 2.0, 0.1, sb as ptr<Buf>);
     stdBufByte(sb, 10);
     emitOut(outBuf, outLen, stdBufDataPtr(sb), stdBufLen(sb));
-    return rc < 0 ? 1 : 0;
+    return 1 if rc < 0 else 0;
   }
 
   if (strEqLit(cmdBuf, cmdLen, "refine" as ptr<u8>, 6)) {
-    let rb: usize = stdBufNew(1024);
+    let rb: StdBuf = stdBufNew(1024);
     let rc: i32 = sysmlProveRefinement(tp as ptr<SysmlTable>, rb as ptr<Buf>);
     stdBufByte(rb, 10);
     emitOut(outBuf, outLen, stdBufDataPtr(rb), stdBufLen(rb));
-    return rc < 0 ? 1 : 0;
+    return 1 if rc < 0 else 0;
   }
 
   if (strEqLit(cmdBuf, cmdLen, "svg" as ptr<u8>, 3)) {
-    let gb: usize = stdBufNew(4096);
+    let gb: StdBuf = stdBufNew(4096);
     let rc: i32 = sysmlExportSvg(tp as ptr<SysmlTable>, gb as ptr<Buf>);
     stdBufByte(gb, 10);
     emitOut(outBuf, outLen, stdBufDataPtr(gb), stdBufLen(gb));
-    return rc < 0 ? 1 : 0;
+    return 1 if rc < 0 else 0;
   }
 
   let unk: ptr<u8> = "Error: unknown command (expected check|verify|falsify|prove|cfa|eval|table|spatial|kpar|variations|diff|stl|refine|svg|fmt|info|flatten|sim|fmu|export|import)\n" as ptr<u8>;

@@ -17,8 +17,7 @@ import {
   sliceEq,
 } from "../../stage0/arena";
 import { stdAlloc } from "../../std/alloc/arena";
-import {
-  diagBufCode,
+import { StdBuf, diagBufCode,
   diagBufCount,
   diagBufMsgLen,
   diagBufMsgPtr,
@@ -28,8 +27,7 @@ import {
   stdBufLen,
   stdBufNew,
   stdBufSlice,
-  stdBufStr,
-} from "../../std/text/buf";
+  stdBufStr, } from "../../std/text/buf";
 import { daeBuilderToModel, daeFormatCsv, DaeBuilder } from "../../std/dae/dae-builder";
 import { daeActiveVarCount, daeSolve, daeStructuralSimplify } from "../../std/dae/dae-model";
 import { daePrintFlatMo } from "../../std/dae/dae-printer";
@@ -41,11 +39,11 @@ import { moFlattenClass } from "./flattener/flattener";
 import { MO_ARRAY_PRESERVE, MO_ARRAY_SCALARIZE } from "./flattener/state";
 
 @inline
-fn strEqLit(p: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
+function strEqLit(p: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
   return sliceEq(p, len, lit as usize, litLen);
 }
 
-fn readFileDynamic(pathPtr: usize, pathLen: i32, outLenBox: ptr<i32>): usize {
+function readFileDynamic(pathPtr: usize, pathLen: i32, outLenBox: ptr<i32>): usize {
   let cap: i32 = 1048576;
   let buf: usize = alloc(cap);
   while (true) {
@@ -63,7 +61,7 @@ fn readFileDynamic(pathPtr: usize, pathLen: i32, outLenBox: ptr<i32>): usize {
   }
 }
 
-fn parseIntOpt(p: usize, start: i32, len: i32, fallback: i32): i32 {
+function parseIntOpt(p: usize, start: i32, len: i32, fallback: i32): i32 {
   let v: i32 = 0;
   let any: bool = false;
   for (let i: i32 = start; i < len; i += 1) {
@@ -73,10 +71,10 @@ fn parseIntOpt(p: usize, start: i32, len: i32, fallback: i32): i32 {
       any = true;
     }
   }
-  return any ? v : fallback;
+  return v if any else fallback;
 }
 
-fn parseF64Opt(p: usize, start: i32, len: i32, fallback: f64): f64 {
+function parseF64Opt(p: usize, start: i32, len: i32, fallback: f64): f64 {
   let intPart: f64 = 0.0;
   let fracPart: f64 = 0.0;
   let fracDiv: f64 = 1.0;
@@ -96,19 +94,19 @@ fn parseF64Opt(p: usize, start: i32, len: i32, fallback: f64): f64 {
       }
     }
   }
-  return any ? intPart + fracPart : fallback;
+  return intPart + fracPart if any else fallback;
 }
 
-fn emitOutput(outPath: usize, outLen: i32, dataPtr: usize, dataLen: i32): i32 {
+function emitOutput(outPath: usize, outLen: i32, dataPtr: usize, dataLen: i32): i32 {
   if (outLen > 0) {
-    return host_write_file(outPath, outLen, dataPtr, dataLen) < 0 ? 1 : 0;
+    return 1 if host_write_file(outPath, outLen, dataPtr, dataLen) < 0 else 0;
   }
   host_print(dataPtr, dataLen);
   return 0;
 }
 
 @unsafe
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(64);
   let argc: i32 = host_arg_count();
   if (argc < 3) {
@@ -174,8 +172,8 @@ export fn main(): i32 {
     let probeDir: usize = scratchAlloc(256);
     let isDirArg: bool = libLen <= 0 && host_list_dir(fileBuf, fileLen, probeDir, 256) > 0;
     if (libLen > 0 || isDirArg) {
-      let dirP: usize = libLen > 0 ? libBuf : fileBuf;
-      let dirL: i32 = libLen > 0 ? libLen : fileLen;
+      let dirP: usize = libBuf if libLen > 0 else fileBuf;
+      let dirL: i32 = libLen if libLen > 0 else fileLen;
       let leafStartBox: ptr<i32> = scratchAlloc(4) as ptr<i32>;
       let leafLenBox: ptr<i32> = scratchAlloc(4) as ptr<i32>;
       let comb: usize = moLoadMslPackageSource(dirP, dirL, clsBuf, clsLen, leafStartBox, leafLenBox);
@@ -211,7 +209,7 @@ export fn main(): i32 {
   if (strEqLit(cmdBuf, cmdLen, "lint" as ptr<u8>, 4)) {
     let dc: i32 = diagBufCount(b.diagBufPtr);
     if (dc > 0) {
-      let dbuf: usize = stdBufNew(256);
+      let dbuf: StdBuf = stdBufNew(256);
       for (let di: i32 = 0; di < dc; di += 1) {
         stdBufStr(dbuf, "M" as ptr<u8>);
         stdBufI32(dbuf, diagBufCode(b.diagBufPtr, di));
@@ -222,7 +220,7 @@ export fn main(): i32 {
       emitOutput(outBuf, outLen, stdBufDataPtr(dbuf), stdBufLen(dbuf));
       return 1;
     }
-    let okB: usize = stdBufNew(16);
+    let okB: StdBuf = stdBufNew(16);
     stdBufStr(okB, "OK 0 diags\n" as ptr<u8>);
     return emitOutput(outBuf, outLen, stdBufDataPtr(okB), stdBufLen(okB));
   }
@@ -248,7 +246,7 @@ export fn main(): i32 {
     let mPtr: usize = daeBuilderToModel(bp);
     daeStructuralSimplify(mPtr);
     let nVars: i32 = daeActiveVarCount(mPtr);
-    let allocVars: i32 = nVars > 64 ? nVars : 64;
+    let allocVars: i32 = nVars if nVars > 64 else 64;
     let outStates: ptr<f64> = stdAlloc((simSteps + 1) * allocVars * 8) as ptr<f64>;
     let rc: i32 = daeSolve(mPtr, simStop, simSteps, outStates);
     if (rc < 0) return 1;
@@ -257,7 +255,7 @@ export fn main(): i32 {
       let csvB: usize = daeFormatCsv(bp, mPtr, outStates, simSteps, dt);
       return emitOutput(outBuf, outLen, stdBufDataPtr(csvB), stdBufLen(csvB));
     }
-    let simB: usize = stdBufNew(32);
+    let simB: StdBuf = stdBufNew(32);
     stdBufStr(simB, "OK solved=" as ptr<u8>);
     stdBufI32(simB, rc);
     stdBufStr(simB, "\n" as ptr<u8>);

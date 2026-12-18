@@ -93,7 +93,7 @@ export struct AFixup {
 }
 
 export struct AState {
-  buf: usize;
+  buf: Buf;
   progPtr: usize;
   fnOffsets: usize;
   labelOffsets: usize;
@@ -109,37 +109,37 @@ export struct AState {
   frameSize: i32;
 }
 
-export function newABuf(cap: i32): usize { return bufNew(cap); }
-export function aLen(b: usize): i32 { return changetype<Buf>(b).len; }
-export function aByte(b: usize, v: i32): void { bufByte(b, v); }
+export function newABuf(cap: i32): Buf { return bufNew(cap); }
+export function aLen(b: Buf): i32 { return changetype<Buf>(b).len; }
+export function aByte(b: Buf, v: i32): void { bufByte(b, v); }
 
-export function aU16(b: usize, v: i32): void {
+export function aU16(b: Buf, v: i32): void {
   aByte(b, v & 255);
   aByte(b, (v >> 8) & 255);
 }
 
-export function aU32(b: usize, v: i32): void {
+export function aU32(b: Buf, v: i32): void {
   aByte(b, v & 255);
   aByte(b, (v >> 8) & 255);
   aByte(b, (v >> 16) & 255);
   aByte(b, (v >> 24) & 255);
 }
 
-export function aU64(b: usize, lo: i32, hi: i32): void {
+export function aU64(b: Buf, lo: i32, hi: i32): void {
   aU32(b, lo);
   aU32(b, hi);
 }
 
-export function aPatch32(b: usize, off: i32, val: i32): void {
-  let d: usize = changetype<Buf>(b).data as usize;
+export function aPatch32(b: Buf, off: i32, val: i32): void {
+  let d: usize = b.data as usize;
   store<u8>(d + off, val & 255);
   store<u8>(d + off + 1, (val >> 8) & 255);
   store<u8>(d + off + 2, (val >> 16) & 255);
   store<u8>(d + off + 3, (val >> 24) & 255);
 }
 
-function aRead32(b: usize, off: i32): i32 {
-  let d: usize = changetype<Buf>(b).data as usize;
+function aRead32(b: Buf, off: i32): i32 {
+  let d: usize = b.data as usize;
   return (
     (load<u8>(d + off) as i32) |
     ((load<u8>(d + off + 1) as i32) << 8) |
@@ -148,19 +148,19 @@ function aRead32(b: usize, off: i32): i32 {
   );
 }
 
-export function aPatchB26(b: usize, off: i32, targetOff: i32): void {
+export function aPatchB26(b: Buf, off: i32, targetOff: i32): void {
   let word: i32 = aRead32(b, off);
   let imm26: i32 = ((targetOff - off) >> 2) & 0x03FFFFFF;
   aPatch32(b, off, (word & 0xFC000000) | imm26);
 }
 
-export function aPatchCond19(b: usize, off: i32, targetOff: i32): void {
+export function aPatchCond19(b: Buf, off: i32, targetOff: i32): void {
   let word: i32 = aRead32(b, off);
   let imm19: i32 = ((targetOff - off) >> 2) & 0x0007FFFF;
   aPatch32(b, off, (word & 0xFF00001F) | (imm19 << 5));
 }
 
-export function aPatchAdr21(b: usize, off: i32, targetOff: i32): void {
+export function aPatchAdr21(b: Buf, off: i32, targetOff: i32): void {
   let word: i32 = aRead32(b, off);
   let delta: i32 = targetOff - off;
   let immlo: i32 = delta & 3;
@@ -169,7 +169,7 @@ export function aPatchAdr21(b: usize, off: i32, targetOff: i32): void {
 }
 
 export function addAFixup(head: usize, patchOffset: i32, targetIdx: i32): usize {
-  let f: AFixup = changetype<AFixup>(alloc(sizeof(AFixup)));
+  let f: AFixup = (alloc(sizeof(AFixup))) as AFixup;
   f.patchOffset = patchOffset;
   f.targetIdx = targetIdx;
   f.ptr = 0;
@@ -180,7 +180,7 @@ export function addAFixup(head: usize, patchOffset: i32, targetIdx: i32): usize 
 }
 
 export function addAStrFixup(head: usize, patchOffset: i32, strPtr: usize, strLen: i32): usize {
-  let f: AFixup = changetype<AFixup>(alloc(sizeof(AFixup)));
+  let f: AFixup = (alloc(sizeof(AFixup))) as AFixup;
   f.patchOffset = patchOffset;
   f.targetIdx = 0;
   f.ptr = strPtr;
@@ -191,7 +191,7 @@ export function addAStrFixup(head: usize, patchOffset: i32, strPtr: usize, strLe
 }
 
 function addALabelFixup(head: usize, patchOffset: i32, labelId: i32, isBranch: i32): usize {
-  let f: AFixup = changetype<AFixup>(alloc(sizeof(AFixup)));
+  let f: AFixup = (alloc(sizeof(AFixup))) as AFixup;
   f.patchOffset = patchOffset;
   f.targetIdx = labelId;
   f.ptr = 0;
@@ -201,7 +201,7 @@ function addALabelFixup(head: usize, patchOffset: i32, labelId: i32, isBranch: i
   return f as usize;
 }
 
-function emitMovImm64(b: usize, rd: i32, val: i64): void {
+function emitMovImm64(b: Buf, rd: i32, val: i64): void {
   if (val >= 0 && val <= 65535) {
     aU32(b, 0xD2800000 | (((val as i32) & 0xFFFF) << 5) | rd);
     return;
@@ -221,7 +221,7 @@ function emitMovImm64(b: usize, rd: i32, val: i64): void {
   if (h3 != 0) aU32(b, 0xF2E00000 | (h3 << 5) | rd);
 }
 
-function emitLoadLocal(b: usize, rd: i32, off: i32): void {
+function emitLoadLocal(b: Buf, rd: i32, off: i32): void {
   if (off >= -256 && off <= 255) {
     aU32(b, 0xF84003A0 | ((off & 0x1FF) << 12) | rd);
   } else {
@@ -231,7 +231,7 @@ function emitLoadLocal(b: usize, rd: i32, off: i32): void {
   }
 }
 
-function emitStoreLocal(b: usize, rs: i32, off: i32): void {
+function emitStoreLocal(b: Buf, rs: i32, off: i32): void {
   if (off >= -256 && off <= 255) {
     aU32(b, 0xF80003A0 | ((off & 0x1FF) << 12) | rs);
   } else {
@@ -244,7 +244,7 @@ function emitStoreLocal(b: usize, rs: i32, off: i32): void {
 function emitALoadSlot(st: AState, rd: i32, idx: i32): void {
   if (idx < 0) {
     let gIdx: i32 = -(idx + 1);
-    let b: usize = st.buf;
+    let b: Buf = st.buf;
     let pOff: i32 = aLen(b);
     aU32(b, 0x10000010); // adr x16, rel
     st.globalFixups = addAFixup(st.globalFixups, pOff, gIdx);
@@ -257,7 +257,7 @@ function emitALoadSlot(st: AState, rd: i32, idx: i32): void {
 function emitAStoreSlot(st: AState, rs: i32, idx: i32): void {
   if (idx < 0) {
     let gIdx: i32 = -(idx + 1);
-    let b: usize = st.buf;
+    let b: Buf = st.buf;
     let pOff: i32 = aLen(b);
     aU32(b, 0x10000010); // adr x16, rel
     st.globalFixups = addAFixup(st.globalFixups, pOff, gIdx);
@@ -267,11 +267,11 @@ function emitAStoreSlot(st: AState, rs: i32, idx: i32): void {
   emitStoreLocal(st.buf, rs, -(idx + 1) * 8);
 }
 
-function emitPushX0(b: usize): void { aU32(b, 0xF81F0FE0); }
-function emitPop(b: usize, rd: i32): void { aU32(b, 0xF84107E0 | rd); }
+function emitPushX0(b: Buf): void { aU32(b, 0xF81F0FE0); }
+function emitPop(b: Buf, rd: i32): void { aU32(b, 0xF84107E0 | rd); }
 
 function emitABumpAlloc(st: AState, sizeBytes: i32): void {
-  let b: usize = st.buf;
+  let b: Buf = st.buf;
   let aligned: i32 = (sizeBytes + 7) & ~7;
   if (aligned < 8) aligned = 8;
   let bumpPatch: i32 = aLen(b);
@@ -284,13 +284,13 @@ function emitABumpAlloc(st: AState, sizeBytes: i32): void {
 }
 
 function atomicElemTypeA(node: AstNode, ptrArg: usize, valArg: usize): i32 {
-  if (node.extra != 0) return changetype<AstNode>(node.extra).resolvedType;
+  if (node.extra != 0) return (node.extra as AstNode).resolvedType;
   if (node.resolvedIdx != -21 && node.resolvedType != 0) return node.resolvedType;
   if (ptrArg != 0) {
-    let pTy: i32 = changetype<AstNode>(ptrArg).resolvedType;
+    let pTy: i32 = (ptrArg as AstNode).resolvedType;
     if (isPtrType(pTy)) return ptrElemType(pTy);
   }
-  if (valArg != 0) return changetype<AstNode>(valArg).resolvedType;
+  if (valArg != 0) return (valArg as AstNode).resolvedType;
   return TY_I32;
 }
 
@@ -298,13 +298,13 @@ function isAtomic64A(ty: i32): bool {
   return ty == TY_I64 || ty == TY_F64 || isPtrType(ty);
 }
 
-function emitAFutexWaitBody(b: usize): void {
+function emitAFutexWaitBody(b: Buf): void {
   // Expects [sp, #0] = expected, [sp, #16] = ptr, x0 = timeoutNs (i64)
   aU32(b, 0xD10043FF); // sub sp, sp, #16 (timespec)
   aU32(b, 0xF100001F); // cmp x0, #0
   let jInf: i32 = aLen(b);
   aU32(b, 0x5400000B); // b.lt inf
-  emitMovImm64(b, 9, 1000000000 as i64); // x9 = 1e9
+  emitMovImm64(b, 9, 1000000000i64); // x9 = 1e9
   aU32(b, 0x9AC9080A); // udiv x10, x0, x9
   aU32(b, 0x9B09814B); // msub x11, x10, x9, x0
   aU32(b, 0xA9002FEA); // stp x10, x11, [sp]
@@ -334,17 +334,17 @@ function emitAFutexWaitBody(b: usize): void {
 
 function emitAExpr(st: AState, exprPtr: usize): void {
   if (exprPtr == 0) return;
-  let node: AstNode = changetype<AstNode>(exprPtr);
-  let b: usize = st.buf;
+  let node: AstNode = exprPtr as AstNode;
+  let b: Buf = st.buf;
   let k: i32 = node.kind;
 
   if (k == NK_INT || k == NK_BOOL) {
     if (k == NK_BOOL) {
-      emitMovImm64(b, 0, (node.intVal != 0 ? 1 : 0) as i64);
+      emitMovImm64(b, 0, (1 if node.intVal != 0 else 0) as i64);
       return;
     }
-    let maxU32: i64 = ((1 as i64) << (32 as i64)) - (1 as i64);
-    let minI32: i64 = (0 as i64) - ((1 as i64) << (31 as i64));
+    let maxU32: i64 = ((1i64) << (32i64)) - (1i64);
+    let minI32: i64 = (0i64) - ((1i64) << (31i64));
     let v64: i64 = node.intVal as i64;
     if ((node.intVal64 as i32) == node.intVal) {
       if (
@@ -393,7 +393,7 @@ function emitAExpr(st: AState, exprPtr: usize): void {
   }
   if (k == NK_UNARY) {
     if (node.op == TK_AMP) {
-      let inner: AstNode = changetype<AstNode>(node.left);
+      let inner: AstNode = node.left as AstNode;
       if (inner.kind == NK_IDENT) {
         if (inner.resolvedIdx < 0) {
           let pOff: i32 = aLen(b);
@@ -406,7 +406,7 @@ function emitAExpr(st: AState, exprPtr: usize): void {
         return;
       }
       if (inner.kind == NK_INDEX) {
-        let elemSize: i32 = inner.resolvedIdx > 0 ? inner.resolvedIdx : 4;
+        let elemSize: i32 = inner.resolvedIdx if inner.resolvedIdx > 0 else 4;
         emitAExpr(st, inner.left);
         emitPushX0(b);
         emitAExpr(st, inner.right);
@@ -440,7 +440,7 @@ function emitAExpr(st: AState, exprPtr: usize): void {
       aU32(b, 0xEB1F001F); aU32(b, 0x9A9F07E0);
       let jEnd: i32 = aLen(b); aU32(b, 0x14000000);
       aPatchCond19(b, jFalse, aLen(b));
-      emitMovImm64(b, 0, 0 as i64);
+      emitMovImm64(b, 0, 0i64);
       aPatchB26(b, jEnd, aLen(b));
       return;
     }
@@ -451,7 +451,7 @@ function emitAExpr(st: AState, exprPtr: usize): void {
       aU32(b, 0xEB1F001F); aU32(b, 0x9A9F07E0);
       let jEnd: i32 = aLen(b); aU32(b, 0x14000000);
       aPatchCond19(b, jTrue, aLen(b));
-      emitMovImm64(b, 0, 1 as i64);
+      emitMovImm64(b, 0, 1i64);
       aPatchB26(b, jEnd, aLen(b));
       return;
     }
@@ -501,12 +501,12 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     return;
   }
   if (k == NK_RECORD_LIT) {
-    let sz: i32 = node.resolvedIdx > 0 ? node.resolvedIdx : 16;
+    let sz: i32 = node.resolvedIdx if node.resolvedIdx > 0 else 16;
     emitABumpAlloc(st, sz);
     emitPushX0(b);
     let propPtr: usize = node.firstChild;
     while (propPtr != 0) {
-      let prop: AstNode = changetype<AstNode>(propPtr);
+      let prop: AstNode = propPtr as AstNode;
       if (prop.kind == NK_PROP) {
         emitAExpr(st, prop.left);
         emitPop(b, 1);
@@ -524,10 +524,10 @@ function emitAExpr(st: AState, exprPtr: usize): void {
   if (k == NK_ARRAY_LIT) {
     let count: i32 = 0;
     let cur: usize = node.firstChild;
-    while (cur != 0) { count++; cur = changetype<AstNode>(cur).next; }
+    while (cur != 0) { count++; cur = (cur as AstNode).next; }
     let elemSize: i32 = 4;
     if (node.firstChild != 0) {
-      let firstElem: AstNode = changetype<AstNode>(node.firstChild);
+      let firstElem: AstNode = node.firstChild as AstNode;
       if (firstElem.resolvedType == TY_F64 || firstElem.resolvedType == TY_I64 || firstElem.resolvedType == TY_U64) elemSize = 8;
     }
     let totalBytes: i32 = count * elemSize;
@@ -537,7 +537,7 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     let idx: i32 = 0;
     cur = node.firstChild;
     while (cur != 0) {
-      let elem: AstNode = changetype<AstNode>(cur);
+      let elem: AstNode = cur as AstNode;
       emitAExpr(st, cur);
       emitPop(b, 1);
       aU32(b, 0xF81F0FE1);
@@ -561,7 +561,7 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     return;
   }
   if (k == NK_INDEX) {
-    let elemSize: i32 = node.resolvedIdx > 0 ? node.resolvedIdx : 4;
+    let elemSize: i32 = node.resolvedIdx if node.resolvedIdx > 0 else 4;
     emitAExpr(st, node.left);
     emitPushX0(b);
     emitAExpr(st, node.right);
@@ -576,7 +576,7 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     return;
   }
   if (k == NK_ASSIGN) {
-    let lhs: AstNode = changetype<AstNode>(node.left);
+    let lhs: AstNode = node.left as AstNode;
     if (lhs.kind == NK_IDENT) {
       if (node.op == TK_PLUSEQ || node.op == TK_MINUSEQ) {
         emitAExpr(st, node.right);
@@ -600,17 +600,17 @@ function emitAExpr(st: AState, exprPtr: usize): void {
         if (lhs.resolvedType == TY_F64) {
           aU32(b, 0x9E670000);
           aU32(b, 0x9E670041);
-          aU32(b, node.op == TK_PLUSEQ ? 0x1E602820 : 0x1E603820);
+          aU32(b, 0x1E602820 if node.op == TK_PLUSEQ else 0x1E603820);
           aU32(b, 0x9E660000);
         } else {
-          aU32(b, node.op == TK_PLUSEQ ? 0x8B000040 : 0xCB000040);
+          aU32(b, 0x8B000040 if node.op == TK_PLUSEQ else 0xCB000040);
         }
       }
       if (lhs.resolvedType == TY_U8 || lhs.resolvedType == TY_I8) aU32(b, 0x39000020);
       else if (lhs.resolvedType == TY_F64 || lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) aU32(b, 0xF9000020);
       else aU32(b, 0xB9000020);
     } else if (lhs.kind == NK_INDEX) {
-      let elemSize: i32 = lhs.resolvedIdx > 0 ? lhs.resolvedIdx : 4;
+      let elemSize: i32 = lhs.resolvedIdx if lhs.resolvedIdx > 0 else 4;
       emitAExpr(st, lhs.left);
       emitPushX0(b);
       emitAExpr(st, lhs.right);
@@ -627,10 +627,10 @@ function emitAExpr(st: AState, exprPtr: usize): void {
         if (lhs.resolvedType == TY_F64) {
           aU32(b, 0x9E670000);
           aU32(b, 0x9E670041);
-          aU32(b, node.op == TK_PLUSEQ ? 0x1E602820 : 0x1E603820);
+          aU32(b, 0x1E602820 if node.op == TK_PLUSEQ else 0x1E603820);
           aU32(b, 0x9E660000);
         } else {
-          aU32(b, node.op == TK_PLUSEQ ? 0x8B000040 : 0xCB000040);
+          aU32(b, 0x8B000040 if node.op == TK_PLUSEQ else 0xCB000040);
         }
       }
       if (lhs.resolvedType == TY_U8 || lhs.resolvedType == TY_I8) aU32(b, 0x39000020);
@@ -667,15 +667,15 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     if (node.resolvedIdx == -3) {
       // store<T>(ptr, val)
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
       emitAExpr(st, arg0);
       emitPushX0(b);
       emitAExpr(st, arg1);
       emitPop(b, 1); // x1 = ptr
       let storeTy: i32 = TY_I32;
-      if (node.extra != 0) storeTy = changetype<AstNode>(node.extra).resolvedType;
-      else if (arg0 != 0 && isPtrType(changetype<AstNode>(arg0).resolvedType)) storeTy = ptrElemType(changetype<AstNode>(arg0).resolvedType);
-      else if (arg1 != 0) storeTy = changetype<AstNode>(arg1).resolvedType;
+      if (node.extra != 0) storeTy = (node.extra as AstNode).resolvedType;
+      else if (arg0 != 0 && isPtrType((arg0 as AstNode).resolvedType)) storeTy = ptrElemType((arg0 as AstNode).resolvedType);
+      else if (arg1 != 0) storeTy = (arg1 as AstNode).resolvedType;
       if (storeTy == TY_U8 || storeTy == TY_I8) aU32(b, 0x39000020); // strb w0, [x1]
       else if (storeTy == TY_U16 || storeTy == TY_I16) aU32(b, 0x79000020); // strh w0, [x1]
       else if (storeTy == TY_F64 || storeTy == TY_I64 || storeTy == TY_U64) aU32(b, 0xF9000020); // str x0, [x1]
@@ -683,7 +683,7 @@ function emitAExpr(st: AState, exprPtr: usize): void {
       return;
     }
     if (node.resolvedIdx == -4) {
-      // changetype<T>(x)
+      // x as T
       emitAExpr(st, node.firstChild);
       return;
     }
@@ -707,10 +707,10 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     if (node.resolvedIdx == -20) {
       // atomicLoad<T>(ptr, order)
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
       let elemTy: i32 = atomicElemTypeA(node, arg0, 0);
       emitAExpr(st, arg0);
-      if (arg1 != 0 && changetype<AstNode>(arg1).kind != NK_INT) {
+      if (arg1 != 0 && (arg1 as AstNode).kind != NK_INT) {
         emitPushX0(b);
         emitAExpr(st, arg1);
         emitPop(b, 0);
@@ -726,13 +726,13 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     if (node.resolvedIdx == -21) {
       // atomicStore<T>(ptr, val, order)
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
       let elemTy: i32 = atomicElemTypeA(node, arg0, arg1);
       emitAExpr(st, arg0);
       emitPushX0(b);
       emitAExpr(st, arg1);
-      if (arg2 != 0 && changetype<AstNode>(arg2).kind != NK_INT) {
+      if (arg2 != 0 && (arg2 as AstNode).kind != NK_INT) {
         emitPushX0(b);
         emitAExpr(st, arg2);
         emitPop(b, 0);
@@ -748,9 +748,9 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     if (node.resolvedIdx == -22) {
       // atomicCas<T>(ptr, expected, desired, order)
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
-      let arg3: usize = arg2 != 0 ? changetype<AstNode>(arg2).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
+      let arg3: usize = (arg2 as AstNode).next if arg2 != 0 else 0;
       let elemTy: i32 = atomicElemTypeA(node, arg0, arg1);
       let is64: bool = isAtomic64A(elemTy);
       emitAExpr(st, arg0);
@@ -758,7 +758,7 @@ function emitAExpr(st: AState, exprPtr: usize): void {
       emitAExpr(st, arg1);
       emitPushX0(b); // expected
       emitAExpr(st, arg2);
-      if (arg3 != 0 && changetype<AstNode>(arg3).kind != NK_INT) {
+      if (arg3 != 0 && (arg3 as AstNode).kind != NK_INT) {
         emitPushX0(b);
         emitAExpr(st, arg3);
         emitPop(b, 0);
@@ -792,14 +792,14 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     if (node.resolvedIdx == -23) {
       // atomicAdd<T>(ptr, delta, order)
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
       let elemTy: i32 = atomicElemTypeA(node, arg0, arg1);
       let is64: bool = isAtomic64A(elemTy);
       emitAExpr(st, arg0);
       emitPushX0(b); // ptr
       emitAExpr(st, arg1);
-      if (arg2 != 0 && changetype<AstNode>(arg2).kind != NK_INT) {
+      if (arg2 != 0 && (arg2 as AstNode).kind != NK_INT) {
         emitPushX0(b);
         emitAExpr(st, arg2);
         emitPop(b, 0);
@@ -824,7 +824,7 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     }
     if (node.resolvedIdx == -24) {
       // fence(order)
-      if (node.firstChild != 0 && changetype<AstNode>(node.firstChild).kind != NK_INT) {
+      if (node.firstChild != 0 && (node.firstChild as AstNode).kind != NK_INT) {
         emitAExpr(st, node.firstChild);
       }
       aU32(b, 0xD5033BBF); // dmb ish
@@ -833,14 +833,14 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     if (node.resolvedIdx <= -45 && node.resolvedIdx >= -51 && node.firstChild != 0) {
       // atomicExchange (-45), And (-46), Or (-47), Xor (-48), Sub (-49), Min (-50), Max (-51)
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
       let elemTy: i32 = atomicElemTypeA(node, arg0, arg1);
       let is64: bool = isAtomic64A(elemTy);
       emitAExpr(st, arg0);
       emitPushX0(b); // ptr
       emitAExpr(st, arg1);
-      if (arg2 != 0 && changetype<AstNode>(arg2).kind != NK_INT) {
+      if (arg2 != 0 && (arg2 as AstNode).kind != NK_INT) {
         emitPushX0(b);
         emitAExpr(st, arg2);
         emitPop(b, 0);
@@ -857,7 +857,7 @@ function emitAExpr(st: AState, exprPtr: usize): void {
         else if (node.resolvedIdx == -49) aU32(b, 0xCB010002); // sub x2, x0, x1
         else {
           aU32(b, 0xEB00003F); // cmp x1, x0
-          aU32(b, node.resolvedIdx == -51 ? 0x9A80C022 : 0x9A80B022); // csel x2, x1, x0, gt / lt
+          aU32(b, 0x9A80C022 if node.resolvedIdx == -51 else 0x9A80B022); // csel x2, x1, x0, gt / lt
         }
         aU32(b, 0xC804FC62); // stlxr w4, x2, [x3]
       } else {
@@ -871,9 +871,9 @@ function emitAExpr(st: AState, exprPtr: usize): void {
           let isMax: bool = node.resolvedIdx == -51;
           aU32(b, 0x6B00003F); // cmp w1, w0
           if (elemTy == TY_U32) {
-            aU32(b, isMax ? 0x1A808022 : 0x1A803022); // csel w2, w1, w0, hi / lo
+            aU32(b, 0x1A808022 if isMax else 0x1A803022); // csel w2, w1, w0, hi / lo
           } else {
-            aU32(b, isMax ? 0x1A80C022 : 0x1A80B022); // csel w2, w1, w0, gt / lt
+            aU32(b, 0x1A80C022 if isMax else 0x1A80B022); // csel w2, w1, w0, gt / lt
           }
         }
         aU32(b, 0x8804FC62); // stlxr w4, w2, [x3]
@@ -887,18 +887,18 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     if (node.resolvedIdx == -25 || node.resolvedIdx == -52) {
       // atomicWait32 (-25) / atomicWait64 (-52)(ptr, expected, timeoutNs) -> Linux AArch64 SYS_futex(98)
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
       emitAExpr(st, arg0);
       emitPushX0(b); // ptr
       if (arg1 != 0) emitAExpr(st, arg1);
-      else emitMovImm64(b, 0, 0 as i64);
+      else emitMovImm64(b, 0, 0i64);
       emitPushX0(b); // expected
       if (arg2 != 0) {
         emitAExpr(st, arg2);
-        if (changetype<AstNode>(arg2).resolvedType != TY_I64) aU32(b, 0x93407C00); // sxtw x0, w0
+        if ((arg2 as AstNode).resolvedType != TY_I64) aU32(b, 0x93407C00); // sxtw x0, w0
       } else {
-        emitMovImm64(b, 0, -1 as i64);
+        emitMovImm64(b, 0, -1i64);
       }
       if (node.resolvedIdx == -52) {
         aU32(b, 0xF9400BE9); // ldr x9, [sp, #16] (ptr)
@@ -922,11 +922,11 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     if (node.resolvedIdx == -26) {
       // atomicNotify(ptr, count) -> Linux AArch64 SYS_futex(98, FUTEX_WAKE_PRIVATE=129)
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
       emitAExpr(st, arg0);
       emitPushX0(b); // ptr
       if (arg1 != 0) emitAExpr(st, arg1);
-      else emitMovImm64(b, 0, 1 as i64);
+      else emitMovImm64(b, 0, 1i64);
       aU32(b, 0x2A0003E2); // mov w2, w0 (count)
       aU32(b, 0x7100005F); // cmp w2, #0
       aU32(b, 0x5400004A); // b.ge +8
@@ -948,15 +948,15 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     if (node.resolvedIdx == -28) {
       // threadSpawn(workerFn, stackTop, argPtr) -> Linux AArch64 SYS_clone (220)
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
-      let fnWasmIdx: i32 = arg0 != 0 ? changetype<AstNode>(arg0).resolvedIdx : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
+      let fnWasmIdx: i32 = (arg0 as AstNode).resolvedIdx if arg0 != 0 else 0;
       if (arg1 != 0) emitAExpr(st, arg1);
-      else emitMovImm64(b, 0, 0 as i64);
+      else emitMovImm64(b, 0, 0i64);
       aU32(b, 0x927CEC00); // and x0, x0, #-16
       emitPushX0(b); // stackTop
       if (arg2 != 0) emitAExpr(st, arg2);
-      else emitMovImm64(b, 0, 0 as i64);
+      else emitMovImm64(b, 0, 0i64);
       aU32(b, 0xAA0003E9); // mov x9, x0 (argPtr)
       emitPop(b, 1); // x1 = stackTop
       let fnPatchOff: i32 = aLen(b);
@@ -989,12 +989,12 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     if (node.resolvedIdx == -55) {
       // callIndirect1(fnPtr, arg0) -> x9 = fnPtr, x0 = arg0, blr x9
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
       if (arg0 != 0) emitAExpr(st, arg0);
-      else emitMovImm64(b, 0, 0 as i64);
+      else emitMovImm64(b, 0, 0i64);
       emitPushX0(b); // fnPtr
       if (arg1 != 0) emitAExpr(st, arg1);
-      else emitMovImm64(b, 0, 0 as i64);
+      else emitMovImm64(b, 0, 0i64);
       emitPop(b, 9); // x9 = fnPtr
       aU32(b, 0xD63F0120); // blr x9
       return;
@@ -1002,20 +1002,20 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     if (node.resolvedIdx == -56) {
       // callIndirectRange(fnPtr, lo, hi, ctx) -> x9 = fnPtr, x0 = lo, x1 = hi, x2 = ctx, blr x9
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
-      let arg3: usize = arg2 != 0 ? changetype<AstNode>(arg2).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
+      let arg2: usize = (arg1 as AstNode).next if arg1 != 0 else 0;
+      let arg3: usize = (arg2 as AstNode).next if arg2 != 0 else 0;
       if (arg0 != 0) emitAExpr(st, arg0);
-      else emitMovImm64(b, 0, 0 as i64);
+      else emitMovImm64(b, 0, 0i64);
       emitPushX0(b); // fnPtr
       if (arg1 != 0) emitAExpr(st, arg1);
-      else emitMovImm64(b, 0, 0 as i64);
+      else emitMovImm64(b, 0, 0i64);
       emitPushX0(b); // lo
       if (arg2 != 0) emitAExpr(st, arg2);
-      else emitMovImm64(b, 0, 0 as i64);
+      else emitMovImm64(b, 0, 0i64);
       emitPushX0(b); // hi
       if (arg3 != 0) emitAExpr(st, arg3);
-      else emitMovImm64(b, 0, 0 as i64);
+      else emitMovImm64(b, 0, 0i64);
       aU32(b, 0xAA0003E2); // mov x2, x0 (ctx)
       emitPop(b, 1); // x1 = hi
       emitPop(b, 0); // x0 = lo
@@ -1033,7 +1033,7 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     if (node.resolvedIdx == -39) {
       // workgroupLoadF32(idx) -> 0.0 fallback on CPU
       if (node.firstChild != 0) emitAExpr(st, node.firstChild);
-      emitMovImm64(b, 0, 0 as i64);
+      emitMovImm64(b, 0, 0i64);
       return;
     }
     if (node.resolvedIdx == -40) {
@@ -1041,7 +1041,7 @@ function emitAExpr(st: AState, exprPtr: usize): void {
       let a: usize = node.firstChild;
       while (a != 0) {
         emitAExpr(st, a);
-        a = changetype<AstNode>(a).next;
+        a = (a as AstNode).next;
       }
       return;
     }
@@ -1060,15 +1060,15 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     if (node.resolvedIdx == -61) {
       // volatileStore<T>(ptr, val)
       let arg0: usize = node.firstChild;
-      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
+      let arg1: usize = (arg0 as AstNode).next if arg0 != 0 else 0;
       emitAExpr(st, arg0);
       emitPushX0(b);
       emitAExpr(st, arg1);
       emitPop(b, 1); // x1 = ptr
       let storeTy: i32 = TY_I32;
-      if (node.extra != 0) storeTy = changetype<AstNode>(node.extra).resolvedType;
-      else if (arg0 != 0 && isPtrType(changetype<AstNode>(arg0).resolvedType)) storeTy = ptrElemType(changetype<AstNode>(arg0).resolvedType);
-      else if (arg1 != 0) storeTy = changetype<AstNode>(arg1).resolvedType;
+      if (node.extra != 0) storeTy = (node.extra as AstNode).resolvedType;
+      else if (arg0 != 0 && isPtrType((arg0 as AstNode).resolvedType)) storeTy = ptrElemType((arg0 as AstNode).resolvedType);
+      else if (arg1 != 0) storeTy = (arg1 as AstNode).resolvedType;
       if (storeTy == TY_U8) aU32(b, 0x39000020); // strb w0, [x1]
       else if (storeTy == TY_F64 || storeTy == TY_I64 || storeTy == TY_USIZE || isPtrType(storeTy)) aU32(b, 0xF9000020); // str x0, [x1]
       else aU32(b, 0xB9000020); // str w0, [x1]
@@ -1090,13 +1090,31 @@ function emitAExpr(st: AState, exprPtr: usize): void {
       emitAExpr(st, a);
       emitPushX0(b);
       nArgs++;
-      a = changetype<AstNode>(a).next;
+      a = (a as AstNode).next;
     }
-    let idx: i32 = nArgs - 1;
-    while (idx >= 0) {
-      if (idx < 8) emitPop(b, idx);
-      else emitPop(b, 9);
-      idx--;
+    let stackPopBytes: i32 = 0;
+    if (nArgs <= 8) {
+      let idx: i32 = nArgs - 1;
+      while (idx >= 0) {
+        emitPop(b, idx);
+        idx--;
+      }
+    } else {
+      let stackArgs: i32 = nArgs - 8;
+      let stackBytes: i32 = (stackArgs * 8 + 15) & ~15;
+      stackPopBytes = stackBytes + nArgs * 16;
+      if (stackBytes <= 4095) aU32(b, 0xD10003FF | (stackBytes << 10));
+      else { emitMovImm64(b, 9, stackBytes as i64); aU32(b, 0xCB2963FF); }
+      for (let si: i32 = 8; si < nArgs; si++) {
+        let srcOff: i32 = stackBytes + (nArgs - 1 - si) * 16;
+        let dstOff: i32 = (si - 8) * 8;
+        aU32(b, 0xF94003E9 | ((srcOff >> 3) << 10)); // ldr x9, [sp, #srcOff]
+        aU32(b, 0xF90003E9 | ((dstOff >> 3) << 10)); // str x9, [sp, #dstOff]
+      }
+      for (let ri: i32 = 0; ri < 8; ri++) {
+        let srcOff: i32 = stackBytes + (nArgs - 1 - ri) * 16;
+        aU32(b, 0xF94003E0 | ((srcOff >> 3) << 10) | ri); // ldr x_ri, [sp, #srcOff]
+      }
     }
 
     if (sliceEq(node.namePtr, node.nameLen, "uefi_print", 10)) {
@@ -1104,7 +1122,7 @@ function emitAExpr(st: AState, exprPtr: usize): void {
       aU32(b, 0xF940052A); // ldr x10, [x9, #0x08]
       aU32(b, 0xD10243FF); // sub sp, sp, #144
       aU32(b, 0x910003EB); // mov x11, sp
-      emitMovImm64(b, 12, 0 as i64);
+      emitMovImm64(b, 12, 0i64);
       let loopOff: i32 = aLen(b);
       aU32(b, 0xEB02019F); // cmp x12, x2
       let jDone: i32 = aLen(b);
@@ -1127,14 +1145,18 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     let callPatch: i32 = aLen(b);
     aU32(b, 0x94000000); // bl 0
     st.callFixups = addAFixup(st.callFixups, callPatch, node.resolvedIdx);
+    if (stackPopBytes > 0) {
+      if (stackPopBytes <= 4095) aU32(b, 0x910003FF | (stackPopBytes << 10));
+      else { emitMovImm64(b, 9, stackPopBytes as i64); aU32(b, 0x8B2963FF); }
+    }
     return;
   }
 }
 
 function emitAStmt(st: AState, stmtPtr: usize): void {
   if (stmtPtr == 0) return;
-  let node: AstNode = changetype<AstNode>(stmtPtr);
-  let b: usize = st.buf;
+  let node: AstNode = stmtPtr as AstNode;
+  let b: Buf = st.buf;
   let k: i32 = node.kind;
 
   if (k == NK_LET) {
@@ -1153,7 +1175,7 @@ function emitAStmt(st: AState, stmtPtr: usize): void {
   }
   if (k == NK_BLOCK) {
     let s: usize = node.firstChild;
-    while (s != 0) { emitAStmt(st, s); s = changetype<AstNode>(s).next; }
+    while (s != 0) { emitAStmt(st, s); s = (s as AstNode).next; }
     return;
   }
   if (k == NK_IF) {
@@ -1183,9 +1205,9 @@ function emitAStmt(st: AState, stmtPtr: usize): void {
     let loopEnd: i32 = aLen(b);
     aPatchCond19(b, jExit, loopEnd);
     let bf: usize = st.breakFixups;
-    while (bf != 0) { let fx: AFixup = changetype<AFixup>(bf); aPatchB26(b, fx.patchOffset, loopEnd); bf = fx.next; }
+    while (bf != 0) { let fx: AFixup = bf as AFixup; aPatchB26(b, fx.patchOffset, loopEnd); bf = fx.next; }
     let cf: usize = st.continueFixups;
-    while (cf != 0) { let fx: AFixup = changetype<AFixup>(cf); aPatchB26(b, fx.patchOffset, loopStart); cf = fx.next; }
+    while (cf != 0) { let fx: AFixup = cf as AFixup; aPatchB26(b, fx.patchOffset, loopStart); cf = fx.next; }
     st.breakFixups = oldBrk; st.continueFixups = oldCont;
     return;
   }
@@ -1205,9 +1227,9 @@ function emitAStmt(st: AState, stmtPtr: usize): void {
     let loopEnd: i32 = aLen(b);
     if (jExit >= 0) aPatchCond19(b, jExit, loopEnd);
     let bf: usize = st.breakFixups;
-    while (bf != 0) { let fx: AFixup = changetype<AFixup>(bf); aPatchB26(b, fx.patchOffset, loopEnd); bf = fx.next; }
+    while (bf != 0) { let fx: AFixup = bf as AFixup; aPatchB26(b, fx.patchOffset, loopEnd); bf = fx.next; }
     let cf: usize = st.continueFixups;
-    while (cf != 0) { let fx: AFixup = changetype<AFixup>(cf); aPatchB26(b, fx.patchOffset, contTarget); cf = fx.next; }
+    while (cf != 0) { let fx: AFixup = cf as AFixup; aPatchB26(b, fx.patchOffset, contTarget); cf = fx.next; }
     st.breakFixups = oldBrk; st.continueFixups = oldCont;
     return;
   }
@@ -1254,25 +1276,25 @@ export function prepareA64ProgramMode(inPath: usize, inLen: i32, strictMem: bool
 
 function countMaxLabelIdA(nodePtr: usize): i32 {
   if (nodePtr == 0) return 0;
-  let n: AstNode = changetype<AstNode>(nodePtr);
-  let mx: i32 = n.kind == NK_LABEL ? n.resolvedIdx : 0;
+  let n: AstNode = nodePtr as AstNode;
+  let mx: i32 = n.resolvedIdx if n.kind == NK_LABEL else 0;
   let a: i32 = countMaxLabelIdA(n.left); if (a > mx) mx = a;
   let b: i32 = countMaxLabelIdA(n.right); if (b > mx) mx = b;
   let c: i32 = countMaxLabelIdA(n.extra); if (c > mx) mx = c;
   let ch: usize = n.firstChild;
   while (ch != 0) {
     let cm: i32 = countMaxLabelIdA(ch); if (cm > mx) mx = cm;
-    ch = changetype<AstNode>(ch).next;
+    ch = (ch as AstNode).next;
   }
   return mx;
 }
 
-export function createAArch64State(progPtr: usize, b: usize): usize {
+export function createAArch64State(progPtr: usize, b: Buf): AState {
   let maxFnIdx: i32 = 0;
   let maxLabelIdx: i32 = 0;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let sd: AstNode = changetype<AstNode>(cur);
+    let sd: AstNode = cur as AstNode;
     if (sd.kind == NK_FN && (sd.op & 2) == 0) {
       if (sd.resolvedIdx > maxFnIdx) maxFnIdx = sd.resolvedIdx;
       let ml: i32 = countMaxLabelIdA(sd.right);
@@ -1281,7 +1303,7 @@ export function createAArch64State(progPtr: usize, b: usize): usize {
     cur = sd.next;
   }
   let stPtr: usize = alloc(sizeof(AState));
-  let st: AState = changetype<AState>(stPtr);
+  let st: AState = stPtr as AState;
   st.buf = b;
   st.progPtr = progPtr;
   st.fnAddrFixups = 0;
@@ -1292,11 +1314,11 @@ export function createAArch64State(progPtr: usize, b: usize): usize {
 }
 
 export function emitAArch64Functions(progPtr: usize, st: AState): i32 {
-  let b: usize = st.buf;
+  let b: Buf = st.buf;
   let mainIdx: i32 = -1;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0) {
       store<i32>(st.fnOffsets + ((d.resolvedIdx * 4) as usize), aLen(b));
       if (sliceEq(d.namePtr, d.nameLen, "main", 4)) mainIdx = d.resolvedIdx;
@@ -1320,9 +1342,14 @@ export function emitAArch64Functions(progPtr: usize, st: AState): i32 {
 
       let p: usize = d.firstChild;
       let pIdx: i32 = 0;
-      while (p != 0 && pIdx < 8) {
-        let pn: AstNode = changetype<AstNode>(p);
-        emitStoreLocal(b, pIdx, -(pn.resolvedIdx + 1) * 8);
+      while (p != 0) {
+        let pn: AstNode = p as AstNode;
+        if (pIdx < 8) {
+          emitStoreLocal(b, pIdx, -(pn.resolvedIdx + 1) * 8);
+        } else {
+          emitLoadLocal(b, 9, 16 + (pIdx - 8) * 8);
+          emitStoreLocal(b, 9, -(pn.resolvedIdx + 1) * 8);
+        }
         pIdx++;
         p = pn.next;
       }
@@ -1332,14 +1359,14 @@ export function emitAArch64Functions(progPtr: usize, st: AState): i32 {
       let epiOff: i32 = aLen(b);
       let ef: usize = st.epilogueFixups;
       while (ef != 0) {
-        let fx: AFixup = changetype<AFixup>(ef);
+        let fx: AFixup = ef as AFixup;
         aPatchB26(b, fx.patchOffset, epiOff);
         ef = fx.next;
       }
 
       let lf: usize = st.labelFixups;
       while (lf != 0) {
-        let lfx: AFixup = changetype<AFixup>(lf);
+        let lfx: AFixup = lf as AFixup;
         let tOff: i32 = load<i32>(st.labelOffsets + ((lfx.targetIdx * 4) as usize));
         if (lfx.isBranch != 0) aPatchCond19(b, lfx.patchOffset, tOff);
         else aPatchB26(b, lfx.patchOffset, tOff);
@@ -1356,21 +1383,21 @@ export function emitAArch64Functions(progPtr: usize, st: AState): i32 {
   return mainIdx;
 }
 
-export function patchAArch64CallsAndStrings(b: usize, st: AState, startCallPatch: i32, mainIdx: i32): void {
+export function patchAArch64CallsAndStrings(b: Buf, st: AState, startCallPatch: i32, mainIdx: i32): void {
   if (mainIdx >= 0) {
     let mainOff: i32 = load<i32>(st.fnOffsets + ((mainIdx * 4) as usize));
     aPatchB26(b, startCallPatch, mainOff);
   }
   let cf: usize = st.callFixups;
   while (cf != 0) {
-    let fx: AFixup = changetype<AFixup>(cf);
+    let fx: AFixup = cf as AFixup;
     let targetOff: i32 = load<i32>(st.fnOffsets + ((fx.targetIdx * 4) as usize));
     aPatchB26(b, fx.patchOffset, targetOff);
     cf = fx.next;
   }
   let faf: usize = st.fnAddrFixups;
   while (faf != 0) {
-    let fx: AFixup = changetype<AFixup>(faf);
+    let fx: AFixup = faf as AFixup;
     let targetOff: i32 = load<i32>(st.fnOffsets + ((fx.targetIdx * 4) as usize));
     aPatchAdr21(b, fx.patchOffset, targetOff);
     faf = fx.next;
@@ -1378,7 +1405,7 @@ export function patchAArch64CallsAndStrings(b: usize, st: AState, startCallPatch
   let sf: usize = st.strFixups;
   while (sf != 0) {
     while ((aLen(b) & 7) != 0) aByte(b, 0);
-    let sfx: AFixup = changetype<AFixup>(sf);
+    let sfx: AFixup = sf as AFixup;
     let strOff: i32 = aLen(b);
     for (let i: i32 = 0; i < sfx.len; i++) aByte(b, load<u8>(sfx.ptr + i) as i32);
     aByte(b, 0);
@@ -1389,7 +1416,7 @@ export function patchAArch64CallsAndStrings(b: usize, st: AState, startCallPatch
     let maxG: i32 = 0;
     let gfScan: usize = st.globalFixups;
     while (gfScan != 0) {
-      let fx: AFixup = changetype<AFixup>(gfScan);
+      let fx: AFixup = gfScan as AFixup;
       if (fx.targetIdx > maxG) maxG = fx.targetIdx;
       gfScan = fx.next;
     }
@@ -1397,18 +1424,18 @@ export function patchAArch64CallsAndStrings(b: usize, st: AState, startCallPatch
     let globalsBase: i32 = aLen(b);
     for (let gi: i32 = 0; gi <= maxG; gi++) aU64(b, 0, 0);
     if (st.progPtr != 0) {
-      let gCur: usize = changetype<AstNode>(st.progPtr).firstChild;
+      let gCur: usize = (st.progPtr as AstNode).firstChild;
       let fScratch: usize = alloc(8);
       while (gCur != 0) {
-        let gd: AstNode = changetype<AstNode>(gCur);
+        let gd: AstNode = gCur as AstNode;
         if (gd.kind == NK_GLOBAL_LET && gd.resolvedIdx >= 0 && gd.resolvedIdx <= maxG && gd.right != 0) {
           let slotOff: i32 = globalsBase + gd.resolvedIdx * 8;
-          let rNode: AstNode = changetype<AstNode>(gd.right);
+          let rNode: AstNode = gd.right as AstNode;
           if (gd.resolvedType == TY_F64 || gd.resolvedType == TY_F32) {
             let fVal: f64 = 0.0;
             if (rNode.kind == NK_FLOAT) fVal = rNode.floatVal;
-            else if (rNode.kind == NK_UNARY && rNode.op == TK_MINUS && rNode.left != 0 && changetype<AstNode>(rNode.left).kind == NK_FLOAT) {
-              fVal = 0.0 - changetype<AstNode>(rNode.left).floatVal;
+            else if (rNode.kind == NK_UNARY && rNode.op == TK_MINUS && rNode.left != 0 && (rNode.left as AstNode).kind == NK_FLOAT) {
+              fVal = 0.0 - (rNode.left as AstNode).floatVal;
             } else if (rNode.kind == NK_INT) fVal = rNode.intVal as f64;
             store<f64>(fScratch, fVal);
             aPatch32(b, slotOff, load<i32>(fScratch));
@@ -1416,13 +1443,13 @@ export function patchAArch64CallsAndStrings(b: usize, st: AState, startCallPatch
           } else {
             let initNode: AstNode = rNode;
             while (initNode.kind == NK_CAST && initNode.left != 0) {
-              initNode = changetype<AstNode>(initNode.left);
+              initNode = initNode.left as AstNode;
             }
-            let maxU32G: i64 = ((1 as i64) << (32 as i64)) - (1 as i64);
-            let minI32G: i64 = (0 as i64) - ((1 as i64) << (31 as i64));
-            let initVal64: i64 = 0 as i64;
+            let maxU32G: i64 = ((1i64) << (32i64)) - (1i64);
+            let minI32G: i64 = (0i64) - ((1i64) << (31i64));
+            let initVal64: i64 = 0i64;
             if (initNode.kind == NK_BOOL) {
-              initVal64 = (initNode.intVal != 0 ? 1 : 0) as i64;
+              initVal64 = (1 if initNode.intVal != 0 else 0) as i64;
             } else if (initNode.kind == NK_INT) {
               if (
                 (initNode.intVal64 as i32) == initNode.intVal &&
@@ -1438,13 +1465,13 @@ export function patchAArch64CallsAndStrings(b: usize, st: AState, startCallPatch
               } else {
                 initVal64 = initNode.intVal as i64;
               }
-            } else if (initNode.kind == NK_UNARY && initNode.op == TK_MINUS && initNode.left != 0 && changetype<AstNode>(initNode.left).kind == NK_INT) {
-              let inner: AstNode = changetype<AstNode>(initNode.left);
-              let inner64: i64 = (inner.intVal64 as i32) == inner.intVal ? inner.intVal64 : (inner.intVal as i64);
-              initVal64 = (0 as i64) - inner64;
+            } else if (initNode.kind == NK_UNARY && initNode.op == TK_MINUS && initNode.left != 0 && (initNode.left as AstNode).kind == NK_INT) {
+              let inner: AstNode = initNode.left as AstNode;
+              let inner64: i64 = inner.intVal64 if (inner.intVal64 as i32) == inner.intVal else (inner.intVal as i64);
+              initVal64 = (0i64) - inner64;
             }
             aPatch32(b, slotOff, initVal64 as i32);
-            aPatch32(b, slotOff + 4, (initVal64 >> (32 as i64)) as i32);
+            aPatch32(b, slotOff + 4, (initVal64 >> (32i64)) as i32);
           }
         }
         gCur = gd.next;
@@ -1452,7 +1479,7 @@ export function patchAArch64CallsAndStrings(b: usize, st: AState, startCallPatch
     }
     let gf: usize = st.globalFixups;
     while (gf != 0) {
-      let fx: AFixup = changetype<AFixup>(gf);
+      let fx: AFixup = gf as AFixup;
       aPatchAdr21(b, fx.patchOffset, globalsBase + fx.targetIdx * 8);
       gf = fx.next;
     }

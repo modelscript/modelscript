@@ -3,7 +3,7 @@
 
 import { sqrtF32 } from "../math/elementary";
 
-export fn standardScalerFitF32(
+export function standardScalerFitF32(
   x: ptr<f32>,
   rows: i32,
   cols: i32,
@@ -11,24 +11,24 @@ export fn standardScalerFitF32(
   outInvStd: ptr<f32>
 ): void {
   if (rows <= 0 || cols <= 0) return;
-  let invR: f32 = (1.0 as f32) / (rows as f32);
+  let invR: f32 = (1.0f32) / (rows as f32);
   for (let c: i32 = 0; c < cols; c += 1) {
-    let sum: f32 = 0.0 as f32;
+    let sum: f32 = 0.0f32;
     for (let r: i32 = 0; r < rows; r += 1) sum = sum + x[r * cols + c];
     let mean: f32 = sum * invR;
     outMean[c] = mean;
 
-    let varSum: f32 = 0.0 as f32;
+    let varSum: f32 = 0.0f32;
     for (let r: i32 = 0; r < rows; r += 1) {
       let d: f32 = x[r * cols + c] - mean;
       varSum = varSum + d * d;
     }
     let std: f32 = sqrtF32(varSum * invR);
-    outInvStd[c] = std > (1.0e-6 as f32) ? ((1.0 as f32) / std) : (1.0 as f32);
+    outInvStd[c] = ((1.0f32) / std) if std > (1.0e-6 as f32) else (1.0f32);
   }
 }
 
-export fn standardScalerTransformF32(
+export function standardScalerTransformF32(
   x: ptr<f32>,
   out: ptr<f32>,
   rows: i32,
@@ -44,7 +44,7 @@ export fn standardScalerTransformF32(
   }
 }
 
-export fn minMaxScalerFitF32(
+export function minMaxScalerFitF32(
   x: ptr<f32>,
   rows: i32,
   cols: i32,
@@ -62,11 +62,11 @@ export fn minMaxScalerFitF32(
     }
     outMin[c] = lo;
     let rng: f32 = hi - lo;
-    outInvRange[c] = rng > (1.0e-6 as f32) ? ((1.0 as f32) / rng) : (1.0 as f32);
+    outInvRange[c] = ((1.0f32) / rng) if rng > (1.0e-6 as f32) else (1.0f32);
   }
 }
 
-export fn minMaxScalerTransformF32(
+export function minMaxScalerTransformF32(
   x: ptr<f32>,
   out: ptr<f32>,
   rows: i32,
@@ -82,12 +82,12 @@ export fn minMaxScalerTransformF32(
   }
 }
 
-export fn oneHotEncodeF32(labels: ptr<i32>, out: ptr<f32>, len: i32, numClasses: i32): void {
-  for (let i: i32 = 0; i < len * numClasses; i += 1) out[i] = 0.0 as f32;
+export function oneHotEncodeF32(labels: ptr<i32>, out: ptr<f32>, len: i32, numClasses: i32): void {
+  for (let i: i32 = 0; i < len * numClasses; i += 1) out[i] = 0.0f32;
   for (let i: i32 = 0; i < len; i += 1) {
     let c: i32 = labels[i];
     if (c >= 0 && c < numClasses) {
-      out[i * numClasses + c] = 1.0 as f32;
+      out[i * numClasses + c] = 1.0f32;
     }
   }
 }

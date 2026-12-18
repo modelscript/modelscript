@@ -1,6 +1,6 @@
 import { mul2 } from "./math-lib";
 
-fn helper(): i32 {
+function helper(): i32 {
   return 22;
 }
 

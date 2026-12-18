@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Unified Runtime Dynamic Polyglot Importer for ModelScript (`msImportFile`, `msImportSource`).
 
-import { host_read_file } from "../../stage0/arena";
-import { stdAlloc } from "../alloc/arena";
+import { stdAlloc, stdHostReadFile as host_read_file } from "../alloc/arena";
 import { modelicaImportSource } from "../../languages/modelica/import-adapter";
 import { sysml2ImportSource } from "../../languages/sysml2/import-adapter";
 import { psseImportSource } from "../../languages/psse/import-adapter";
@@ -59,7 +58,7 @@ function endsWithDyr(pathPtr: usize, pathLen: i32): bool {
   return c0 == 46 && c1 == 100 && c2 == 121 && c3 == 114;
 }
 
-export fn msImportSource(
+export function msImportSource(
   langKind: i32,
   srcPtr: usize,
   srcLen: i32,
@@ -79,11 +78,11 @@ export fn msImportSource(
     return pscadImportSource(srcPtr, srcLen, targetPtr, targetLen);
   }
   let errRes: usize = polyglotResultNew(LANG_UNKNOWN);
-  changetype<PolyglotImportResult>(errRes).errCount = 1;
+  (errRes as PolyglotImportResult).errCount = 1;
   return errRes;
 }
 
-export fn msImportPsseSources(
+export function msImportPsseSources(
   rawSrcPtr: usize,
   rawSrcLen: i32,
   dyrSrcPtr: usize,
@@ -95,7 +94,7 @@ export fn msImportPsseSources(
 }
 
 @unsafe
-export fn msImportFile(
+export function msImportFile(
   pathPtr: usize,
   pathLen: i32,
   targetPtr: usize,
@@ -104,7 +103,7 @@ export fn msImportFile(
   let lang: i32 = langDetectExt(pathPtr, pathLen);
   if (lang == LANG_UNKNOWN) {
     let errRes: usize = polyglotResultNew(LANG_UNKNOWN);
-    changetype<PolyglotImportResult>(errRes).errCount = 1;
+    (errRes as PolyglotImportResult).errCount = 1;
     return errRes;
   }
 
@@ -113,7 +112,7 @@ export fn msImportFile(
   let srcLen: i32 = load<i32>(lenOut);
   if (srcPtr == 0 || srcLen <= 0) {
     let errRes: usize = polyglotResultNew(lang);
-    changetype<PolyglotImportResult>(errRes).errCount = 1;
+    (errRes as PolyglotImportResult).errCount = 1;
     return errRes;
   }
 

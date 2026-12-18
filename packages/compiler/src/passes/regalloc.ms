@@ -28,7 +28,7 @@ import {
 
 function recordUse(nodePtr: usize, pos: i32, firstUse: usize, lastUse: usize, maxSlot: i32): void {
   if (nodePtr == 0) return;
-  let n = changetype<AstNode>(nodePtr);
+  let n = nodePtr as AstNode;
   let k = n.kind;
   if (k == NK_IDENT) {
     // Local variable reference (resolvedIdx >= 0, not global/fn)
@@ -56,12 +56,12 @@ function recordUse(nodePtr: usize, pos: i32, firstUse: usize, lastUse: usize, ma
     return;
   }
   if (k == NK_CALL || k == NK_ARRAY_LIT || k == NK_RECORD_LIT) {
-    if (k == NK_CALL && n.left != 0 && changetype<AstNode>(n.left).kind != NK_IDENT) {
+    if (k == NK_CALL && n.left != 0 && (n.left as AstNode).kind != NK_IDENT) {
       recordUse(n.left, pos, firstUse, lastUse, maxSlot);
     }
     let c = n.firstChild;
     while (c != 0) {
-      let cn = changetype<AstNode>(c);
+      let cn = c as AstNode;
       if (cn.kind == NK_PROP) recordUse(cn.right, pos, firstUse, lastUse, maxSlot);
       else recordUse(c, pos, firstUse, lastUse, maxSlot);
       c = cn.next;
@@ -86,7 +86,7 @@ function extendLoopIntervals(loopStart: i32, loopEnd: i32, firstUse: usize, last
 
 function scanIntervals(stmtPtr: usize, posPtr: usize, firstUse: usize, lastUse: usize, maxSlot: i32): void {
   if (stmtPtr == 0) return;
-  let n = changetype<AstNode>(stmtPtr);
+  let n = stmtPtr as AstNode;
   let k = n.kind;
   let pos = load<i32>(posPtr);
   store<i32>(posPtr, pos + 1);
@@ -109,7 +109,7 @@ function scanIntervals(stmtPtr: usize, posPtr: usize, firstUse: usize, lastUse: 
     let c = n.firstChild;
     while (c != 0) {
       scanIntervals(c, posPtr, firstUse, lastUse, maxSlot);
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return;
   }
@@ -144,13 +144,13 @@ function scanIntervals(stmtPtr: usize, posPtr: usize, firstUse: usize, lastUse: 
     let a = n.firstChild;
     while (a != 0) {
       recordUse(a, pos, firstUse, lastUse, maxSlot);
-      a = changetype<AstNode>(a).next;
+      a = (a as AstNode).next;
     }
     if (n.right != 0) {
-      let b = changetype<AstNode>(n.right).firstChild;
+      let b = (n.right as AstNode).firstChild;
       while (b != 0) {
         recordUse(b, pos, firstUse, lastUse, maxSlot);
-        b = changetype<AstNode>(b).next;
+        b = (b as AstNode).next;
       }
     }
   }
@@ -158,7 +158,7 @@ function scanIntervals(stmtPtr: usize, posPtr: usize, firstUse: usize, lastUse: 
 
 function rewriteExprSlots(nodePtr: usize, slotMap: usize, maxSlot: i32): void {
   if (nodePtr == 0) return;
-  let n = changetype<AstNode>(nodePtr);
+  let n = nodePtr as AstNode;
   let k = n.kind;
   if (k == NK_IDENT) {
     if (n.resolvedIdx >= 0 && n.resolvedIdx < maxSlot && n.intVal == 0) {
@@ -182,12 +182,12 @@ function rewriteExprSlots(nodePtr: usize, slotMap: usize, maxSlot: i32): void {
     return;
   }
   if (k == NK_CALL || k == NK_ARRAY_LIT || k == NK_RECORD_LIT) {
-    if (k == NK_CALL && n.left != 0 && changetype<AstNode>(n.left).kind != NK_IDENT) {
+    if (k == NK_CALL && n.left != 0 && (n.left as AstNode).kind != NK_IDENT) {
       rewriteExprSlots(n.left, slotMap, maxSlot);
     }
     let c = n.firstChild;
     while (c != 0) {
-      let cn = changetype<AstNode>(c);
+      let cn = c as AstNode;
       if (cn.kind == NK_PROP) rewriteExprSlots(cn.right, slotMap, maxSlot);
       else rewriteExprSlots(c, slotMap, maxSlot);
       c = cn.next;
@@ -197,7 +197,7 @@ function rewriteExprSlots(nodePtr: usize, slotMap: usize, maxSlot: i32): void {
 
 function rewriteStmtSlots(stmtPtr: usize, slotMap: usize, maxSlot: i32): void {
   if (stmtPtr == 0) return;
-  let n = changetype<AstNode>(stmtPtr);
+  let n = stmtPtr as AstNode;
   let k = n.kind;
   if (k == NK_LET) {
     if (n.resolvedIdx >= 0 && n.resolvedIdx < maxSlot) {
@@ -214,7 +214,7 @@ function rewriteStmtSlots(stmtPtr: usize, slotMap: usize, maxSlot: i32): void {
     let c = n.firstChild;
     while (c != 0) {
       rewriteStmtSlots(c, slotMap, maxSlot);
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return;
   }
@@ -241,13 +241,13 @@ function rewriteStmtSlots(stmtPtr: usize, slotMap: usize, maxSlot: i32): void {
     let a = n.firstChild;
     while (a != 0) {
       rewriteExprSlots(a, slotMap, maxSlot);
-      a = changetype<AstNode>(a).next;
+      a = (a as AstNode).next;
     }
     if (n.right != 0) {
-      let b = changetype<AstNode>(n.right).firstChild;
+      let b = (n.right as AstNode).firstChild;
       while (b != 0) {
         rewriteExprSlots(b, slotMap, maxSlot);
-        b = changetype<AstNode>(b).next;
+        b = (b as AstNode).next;
       }
     }
   }
@@ -255,14 +255,14 @@ function rewriteStmtSlots(stmtPtr: usize, slotMap: usize, maxSlot: i32): void {
 
 function hasCfgJump(stmtPtr: usize): bool {
   if (stmtPtr == 0) return false;
-  let n = changetype<AstNode>(stmtPtr);
+  let n = stmtPtr as AstNode;
   let k = n.kind;
   if (k == NK_JUMP || k == NK_LABEL) return true;
   if (k == NK_BLOCK) {
     let c = n.firstChild;
     while (c != 0) {
       if (hasCfgJump(c)) return true;
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return false;
   }
@@ -281,15 +281,15 @@ function hasCfgJump(stmtPtr: usize): bool {
 }
 
 export function regallocProgram(progPtr: usize): void {
-  let prog = changetype<AstNode>(progPtr);
+  let prog = progPtr as AstNode;
   let cur = prog.firstChild;
   while (cur != 0) {
-    let d = changetype<AstNode>(cur);
+    let d = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0 && d.intVal > 0 && d.extLen == 0 && !hasCfgJump(d.right)) {
       let maxSlot = d.intVal;
       let paramCount = 0;
       let p = d.firstChild;
-      while (p != 0) { paramCount += 1; p = changetype<AstNode>(p).next; }
+      while (p != 0) { paramCount += 1; p = (p as AstNode).next; }
 
       let firstUse = alloc(maxSlot * 4);
       let lastUse = alloc(maxSlot * 4);
@@ -302,7 +302,7 @@ export function regallocProgram(progPtr: usize): void {
         store<i32>(lastUse + ((i * 4) as usize), -1);
         store<i32>(slotMap + ((i * 4) as usize), i);
         store<i32>(slotEnd + ((i * 4) as usize), 2147483647);
-        let ty = d.extPtr != 0 ? load<i32>(d.extPtr + ((i * 4) as usize)) : 1;
+        let ty = load<i32>(d.extPtr + ((i * 4) as usize)) if d.extPtr != 0 else 1;
         store<i32>(slotTy + ((i * 4) as usize), ty);
         i += 1;
       }

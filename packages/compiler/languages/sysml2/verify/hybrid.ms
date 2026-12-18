@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SysML v2 Hybrid / Temporal STL & Polyglot Contract Verification Bridge.
-// Wired directly into std/formal/stl.ms, std/formal/barriers-flowpipe.ms, & std/formal/polyglot-contracts.ms.
+// Wired directly into std/verify/stl.ms, std/verify/barriers-flowpipe.ms, & std/verify/audit/polyglot-contracts.ms.
 
 import { stdAlloc, stdSliceEq } from "../../../std/alloc/arena";
-import { StlSignal, StlSign, stlAlways, stlClassify, stlEventually, stlGt, stlLt } from "../../../std/formal/stl";
-import { Interval } from "../../../std/solve/interval";
-import { certifyPsdInterval } from "../../../std/formal/barriers-flowpipe";
+import { StlSignal, StlSign, stlAlways, stlClassify, stlEventually, stlGt, stlLt } from "../../../std/verify/stl";
+import { Interval } from "../../../std/math/interval";
+import { certifyPsdInterval } from "../../../std/verify/barriers-flowpipe";
 import { CstNode, cstNodePtr } from "../../../dsl/linear-cst";
 import { SysmlSymEntry, SysmlTable, sysmlStrLen, sysmlStrPtr, sysmlSymPtr } from "../indexer";
 import { sysmlEvalExpr, sysmlExprArenaNew, sysmlLowerCstExpr } from "../expr-ir";
 
 // Check a simulated trajectory buffer against an upper/lower safety bound using STL Always
-export fn sysmlCheckTrajectoryBounds(
+export function sysmlCheckTrajectoryBounds(
   timesPtr: ptr<f64>,
   valsPtr: ptr<f64>,
   count: i32,
@@ -27,7 +27,7 @@ export fn sysmlCheckTrajectoryBounds(
     let v: f64 = valsPtr[i];
     let rLo: f64 = stlGt(v, minBound);
     let rHi: f64 = stlLt(v, maxBound);
-    rob[i] = rLo < rHi ? rLo : rHi;
+    rob[i] = rLo if rLo < rHi else rHi;
   }
   let sig: ptr<StlSignal> = StlSignal.fromBuffers(timesPtr, rob, count);
   let margin: f64 = sig.always(tStart, tEnd);
@@ -36,23 +36,23 @@ export fn sysmlCheckTrajectoryBounds(
 }
 
 // Check parametric interval safety margin `[lo, hi] subset [reqLo, reqHi]`
-export fn sysmlCheckIntervalMargin(valLo: f64, valHi: f64, reqLo: f64, reqHi: f64, outMarginPtr: ptr<f64>): bool {
+export function sysmlCheckIntervalMargin(valLo: f64, valHi: f64, reqLo: f64, reqHi: f64, outMarginPtr: ptr<f64>): bool {
   let mLo: f64 = valLo - reqLo;
   let mHi: f64 = reqHi - valHi;
-  let m: f64 = mLo < mHi ? mLo : mHi;
+  let m: f64 = mLo if mLo < mHi else mHi;
   if ((outMarginPtr as usize) != 0) outMarginPtr[0] = m;
   return m >= 0.0;
 }
 
 // Certify quadratic Lyapunov / barrier matrix PSD margin via outward-rounded interval Cholesky
-export fn sysmlCertifyBarrierMargin(matPtr: ptr<f64>, dim: i32, margin: f64): bool {
+export function sysmlCertifyBarrierMargin(matPtr: ptr<f64>, dim: i32, margin: f64): bool {
   let outMin: ptr<f64> = stdAlloc(8) as ptr<f64>;
   return certifyPsdInterval(matPtr, dim, margin, outMin);
 }
 
 // Design Space Exploration (DSE): sweep parameter `paramName` over [lo, hi] in `steps` increments
 // Returns number of feasible design points where all `assert`/`require` constraints pass; writes best margin
-export fn sysmlRunDseSweep(
+export function sysmlRunDseSweep(
   tp: usize,
   paramNamePtr: usize,
   paramNameLen: i32,
@@ -62,7 +62,7 @@ export fn sysmlRunDseSweep(
   outBestValPtr: ptr<f64>
 ): i32 {
   if (tp == 0 || steps <= 0) return 0;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let ea: usize = sysmlExprArenaNew(64);
   let bindNames: ptr<usize> = stdAlloc(64 * sizeof(usize)) as ptr<usize>;
   let bindLens: ptr<i32> = stdAlloc(64 * 4) as ptr<i32>;
@@ -75,7 +75,7 @@ export fn sysmlRunDseSweep(
   bindVals[0] = lo;
 
   for (let i: i32 = 0; i < tbl.symCount && nBinds < 64; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (se.valCstId >= 0 && se.nameId >= 0) {
       let np: usize = sysmlStrPtr(tp, se.nameId);
       let nl: i32 = sysmlStrLen(tp, se.nameId);
@@ -98,17 +98,17 @@ export fn sysmlRunDseSweep(
     bindVals[0] = pVal;
     let allOk: bool = true;
     for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-      let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+      let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
       if (se.elemKwId >= 0) {
         let kp: usize = sysmlStrPtr(tp, se.elemKwId);
         let kl: i32 = sysmlStrLen(tp, se.elemKwId);
         if (stdSliceEq(kp, kl, "assert" as usize, 6) || stdSliceEq(kp, kl, "require" as usize, 7)) {
           let caNode: i32 = se.cstNodeId;
           if (caNode >= 0) {
-            let cn: CstNode = changetype<CstNode>(cstNodePtr(tbl.arenaPtr, caNode));
+            let cn: CstNode = ((cstNodePtr(tbl.arenaPtr, caNode)) as CstNode);
             let c0: i32 = cn.firstChild;
             while (c0 >= 0) {
-              let chN: CstNode = changetype<CstNode>(cstNodePtr(tbl.arenaPtr, c0));
+              let chN: CstNode = ((cstNodePtr(tbl.arenaPtr, c0)) as CstNode);
               if (chN.kind == 33) {
                 let sub: i32 = chN.firstChild;
                 while (sub >= 0) {
@@ -117,7 +117,7 @@ export fn sysmlRunDseSweep(
                     let res: f64 = sysmlEvalExpr(ea, eid, bindNames as usize, bindLens, bindVals, nBinds, okBox);
                     if (okBox[0] != 0 && res == 0.0) allOk = false;
                   }
-                  sub = changetype<CstNode>(cstNodePtr(tbl.arenaPtr, sub)).nextSibling;
+                  sub = ((cstNodePtr(tbl.arenaPtr, sub)) as CstNode).nextSibling;
                 }
               }
               c0 = chN.nextSibling;
@@ -136,12 +136,12 @@ export fn sysmlRunDseSweep(
 }
 
 // Count hazard / fault-tree nodes in CauseAndEffect / safety SysML models
-export fn sysmlAnalyzeFaultTree(tp: usize): i32 {
+export function sysmlAnalyzeFaultTree(tp: usize): i32 {
   if (tp == 0) return 0;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let hazards: i32 = 0;
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (se.typeNameId >= 0) {
       let tp2: usize = sysmlStrPtr(tp, se.typeNameId);
       let tl2: i32 = sysmlStrLen(tp, se.typeNameId);

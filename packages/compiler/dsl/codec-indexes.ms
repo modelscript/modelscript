@@ -15,9 +15,9 @@ export struct BinIndex {
 
 @unsafe
 export function binIdxNew(initCap: i32): usize {
-  let c: i32 = initCap > 16 ? initCap : 32;
+  let c: i32 = initCap if initCap > 16 else 32;
   let p: usize = alloc(sizeof(BinIndex));
-  let idx: BinIndex = changetype<BinIndex>(p);
+  let idx: BinIndex = p as BinIndex;
   idx.keysPtr = alloc(c * 4);
   idx.offsetsPtr = alloc(c * 4);
   idx.lensPtr = alloc(c * 4);
@@ -30,7 +30,7 @@ export function binIdxNew(initCap: i32): usize {
 @unsafe
 export function binIdxAddEntry(idxPtr: usize, key: i32, offset: i32, len: i32): void {
   if (idxPtr == 0) return;
-  let idx: BinIndex = changetype<BinIndex>(idxPtr);
+  let idx: BinIndex = idxPtr as BinIndex;
   if (idx.count >= idx.cap) {
     let nc: i32 = idx.cap * 2;
     let nk: usize = alloc(nc * 4);
@@ -58,7 +58,7 @@ export function binIdxAddEntry(idxPtr: usize, key: i32, offset: i32, len: i32): 
 @unsafe
 export function binIdxFinalize(idxPtr: usize): void {
   if (idxPtr == 0) return;
-  let idx: BinIndex = changetype<BinIndex>(idxPtr);
+  let idx: BinIndex = idxPtr as BinIndex;
   if (idx.finalized != 0 || idx.count <= 1) {
     idx.finalized = 1;
     return;
@@ -98,7 +98,7 @@ export function binIdxLookup(idxPtr: usize, key: i32, outLenPtr: usize): i32 {
     if (outLenPtr != 0) store<i32>(outLenPtr, 0);
     return -1;
   }
-  let idx: BinIndex = changetype<BinIndex>(idxPtr);
+  let idx: BinIndex = idxPtr as BinIndex;
   if (idx.finalized == 0) binIdxFinalize(idxPtr);
 
   let keys: ptr<i32> = idx.keysPtr as ptr<i32>;
@@ -176,7 +176,7 @@ export function codecEmitSection(
   codecEncodeUleb128(outBufPtr, sectionId);
 
   if (idxPtr != 0) {
-    let idx: BinIndex = changetype<BinIndex>(idxPtr);
+    let idx: BinIndex = idxPtr as BinIndex;
     if (idx.finalized == 0) binIdxFinalize(idxPtr);
     codecEncodeUleb128(outBufPtr, idx.count);
     let keys: ptr<i32> = idx.keysPtr as ptr<i32>;
@@ -192,7 +192,7 @@ export function codecEmitSection(
   }
 
   if (payloadBufPtr != 0) {
-    let p: Buf = changetype<Buf>(payloadBufPtr);
+    let p: Buf = payloadBufPtr as Buf;
     codecEncodeUleb128(outBufPtr, p.len);
     bufBytes(outBufPtr, p.data, p.len);
     bufU32(outBufPtr, codecComputeSum32(p.data as usize, p.len));

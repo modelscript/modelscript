@@ -14,6 +14,7 @@ language modelscript {
       repeat(annotation),
       choice(
         import_decl,
+        reexport_decl,
         meta_decl,
         newtype_decl,
         type_alias_decl,
@@ -21,24 +22,24 @@ language modelscript {
         comptime_if_stmt,
         struct_decl,
         class_decl,
-        trait_decl,
-        impl_decl,
+        interface_decl,
+        extend_decl,
         macro_fn_decl,
         fn_decl,
         ir_fn_decl,
         global_let,
         prefix_decl,
         entity_decl,
-        expr,
+        connect_stmt,
         if_stmt,
         while_stmt,
         for_stmt,
         switch_stmt,
-        match_stmt,
         with_stmt,
         return_stmt,
         defer_stmt,
-        seq(expr, ";")
+        record_lit,
+        seq(stmt_expr, ";")
       )
     );
 
@@ -48,8 +49,20 @@ language modelscript {
     where_pred = seq(ident, ":", type_bound);
     where_clause = seq(semanticToken("keyword", "where"), where_pred, repeat(seq(",", where_pred)), optional(","));
 
+    modifiers = repeat1(choice(semanticToken("keyword", "export"), semanticToken("keyword", "declare")));
+
+    reexport_spec = seq(ident, optional(seq(semanticToken("keyword", "as"), ident)));
+    reexport_list = seq(reexport_spec, repeat(seq(",", reexport_spec)), optional(","));
+    reexport_decl = seq(
+      semanticToken("keyword", "export"),
+      choice("*", seq("{", optional(reexport_list), "}")),
+      semanticToken("keyword", "from"),
+      field("path", str_lit),
+      ";"
+    );
+
     type_alias_decl = seq(
-      optional(semanticToken("keyword", "export")),
+      optional(modifiers),
       semanticToken("keyword", "type"),
       field("name", ident),
       optional(field("type_params", type_params)),
@@ -59,7 +72,7 @@ language modelscript {
     );
 
     newtype_decl = seq(
-      optional(semanticToken("keyword", "export")),
+      optional(modifiers),
       "newtype",
       field("name", ident),
       "=",
@@ -73,7 +86,7 @@ language modelscript {
     );
 
     enum_decl = seq(
-      optional(semanticToken("keyword", "export")),
+      optional(modifiers),
       "enum",
       field("name", ident),
       "{",
@@ -102,11 +115,11 @@ language modelscript {
       semanticToken("keyword", "import"),
       optional(seq("{", optional(import_list), "}", semanticToken("keyword", "from"))),
       field("path", str_lit),
-      optional(";")
+      ";"
     );
 
     meta_decl = seq(
-      optional(semanticToken("keyword", "export")),
+      optional(modifiers),
       semanticToken("keyword", "meta"),
       field("name", ident),
       optional(seq(":", type_ref)),
@@ -114,7 +127,7 @@ language modelscript {
     );
 
     entity_decl = seq(
-      optional(semanticToken("keyword", "export")),
+      optional(modifiers),
       choice(semanticToken("keyword", "entity"), field("metaclass", ident)),
       field("name", ident),
       optional(seq(":", type_ref)),
@@ -122,52 +135,55 @@ language modelscript {
     );
 
     struct_decl = seq(
-      optional(semanticToken("keyword", "export")),
+      optional(modifiers),
       semanticToken("keyword", "struct"),
       field("name", ident),
       optional(field("type_params", type_params)),
+      optional(seq(semanticToken("keyword", "implements"), type_list)),
       optional(where_clause),
       "{",
-      repeat(choice(fn_decl, field_decl)),
+      repeat(choice(method_decl, field_decl)),
       "}"
     );
 
     class_decl = seq(
-      optional(semanticToken("keyword", "export")),
+      optional(modifiers),
       semanticToken("keyword", "class"),
       field("name", ident),
       optional(field("type_params", type_params)),
+      optional(seq(semanticToken("keyword", "implements"), type_list)),
       optional(where_clause),
       "{",
-      repeat(choice(fn_decl, field_decl)),
+      repeat(choice(method_decl, field_decl)),
       "}"
     );
 
-    trait_decl = seq(
-      optional(semanticToken("keyword", "export")),
-      "trait",
+    interface_decl = seq(
+      optional(modifiers),
+      semanticToken("keyword", "interface"),
       field("name", ident),
       optional(field("type_params", type_params)),
+      optional(seq(semanticToken("keyword", "extends"), type_list)),
       "{",
-      repeat(fn_decl),
+      repeat(method_decl),
       "}"
     );
 
-    impl_decl = seq(
-      "impl",
+    extend_decl = seq(
+      optional(modifiers),
+      semanticToken("keyword", "extend"),
       optional(field("type_params", type_params)),
-      field("trait", ident),
-      semanticToken("keyword", "for"),
       field("target", type_ref),
+      optional(seq(semanticToken("keyword", "implements"), type_list)),
       optional(where_clause),
       "{",
-      repeat(fn_decl),
+      repeat(method_decl),
       "}"
     );
 
     macro_fn_decl = seq(
       semanticToken("keyword", "macro"),
-      choice(semanticToken("keyword", "fn"), semanticToken("keyword", "function")),
+      semanticToken("keyword", "function"),
       field("name", ident),
       "(",
       optional(param_list),
@@ -177,9 +193,20 @@ language modelscript {
     );
 
     fn_decl = seq(
-      optional(semanticToken("keyword", "export")),
-      optional(semanticToken("keyword", "declare")),
-      choice(semanticToken("keyword", "fn"), semanticToken("keyword", "function")),
+      optional(modifiers),
+      semanticToken("keyword", "function"),
+      field("name", ident),
+      optional(field("type_params", type_params)),
+      "(",
+      optional(param_list),
+      ")",
+      optional(seq(":", field("return_type", type_ref))),
+      optional(where_clause),
+      choice(block, ";")
+    );
+
+    method_decl = seq(
+      optional(modifiers),
       field("name", ident),
       optional(field("type_params", type_params)),
       "(",
@@ -191,7 +218,7 @@ language modelscript {
     );
 
     ir_fn_decl = seq(
-      optional(semanticToken("keyword", "export")),
+      optional(modifiers),
       semanticToken("keyword", "ir"),
       optional(seq("(", ident, ")")),
       field("name", ident),
@@ -203,20 +230,23 @@ language modelscript {
     );
 
     global_let = seq(
-      optional(semanticToken("keyword", "export")),
+      optional(modifiers),
       choice(semanticToken("keyword", "let"), semanticToken("keyword", "const")),
       field("name", ident),
       optional(seq(":", type_ref)),
       optional(seq("=", expr)),
-      optional(";")
+      ";"
     );
 
     // Members & Types
     record_body = seq("{", repeat(record_member), "}");
 
+    block_decl = seq(field("kw", ident), ident_list, ";");
+
     record_member = choice(
+      block_decl,
       symbolic_block,
-      fn_decl,
+      method_decl,
       table_decl,
       prop_decl,
       annotated_prop_decl
@@ -231,13 +261,16 @@ language modelscript {
       ident_list,
       ")",
       "{",
-      repeat(seq(table_row, optional(";"))),
+      repeat(seq(table_row, ";")),
       "}"
     );
 
     annotated_prop_decl = seq(
       repeat1(annotation),
-      field("name", ident),
+      choice(
+        seq(field("kind", ident), field("name", ident)),
+        field("name", ident)
+      ),
       ":",
       type_ref,
       optional(seq("=", expr)),
@@ -263,19 +296,22 @@ language modelscript {
       repeat(seq(",", expr)),
       optional(","),
       ")",
-      optional(";")
+      ";"
     );
 
     symbolic_block = seq(
       repeat(annotation),
       choice("equation", "require", "process", "rule", "rules", ident),
       "{",
-      repeat(choice(if_stmt, for_stmt, when_stmt, connect_stmt, let_stmt, seq(expr, optional(";")))),
+      repeat(choice(if_stmt, for_stmt, when_stmt, connect_stmt, let_stmt, seq(expr, ";"))),
       "}"
     );
 
     prop_decl = seq(
-      field("name", choice(ident, str_lit)),
+      choice(
+        seq(field("kind", ident), field("name", choice(ident, str_lit))),
+        field("name", choice(ident, str_lit))
+      ),
       choice(
         record_lit,
         seq(":", type_ref, optional(choice(seq("=", expr), record_lit))),
@@ -292,21 +328,21 @@ language modelscript {
         seq(":", field("type", type_ref), optional(seq("=", expr))),
         seq("=", expr)
       ),
-      optional(";")
+      ";"
     );
 
     param_list = seq(param, repeat(seq(",", param)), optional(","));
     param = seq(field("name", ident), ":", field("type", type_ref), optional(seq("=", expr)));
     ident_list = seq(ident, repeat(seq(",", ident)), optional(","));
 
-    qname = seq(field("prefix", ident), ":", field("local", ident));
+    qname = seq(field("prefix", ident), "::", field("local", ident));
 
     prefix_decl = seq(
       ident,
       ident,
       "=",
       str_lit,
-      optional(";")
+      ";"
     );
 
     type_list = seq(type_ref, repeat(seq(",", type_ref)), optional(","));
@@ -314,29 +350,28 @@ language modelscript {
     tuple_type = seq("(", type_ref, ",", optional(type_list), ")");
     array_type = seq("[", type_ref, optional(seq(";", expr)), "]");
     type_base = choice(fn_type, tuple_type, array_type, qname, ident);
-    type_arg_prefix = repeat(seq(type_ref, ","));
-    type_ref_gt1 = seq(
-      field("name", choice(qname, ident)),
-      "<",
-      choice(
-        seq(type_ref, repeat(seq(",", type_ref)), ">>"),
-        seq(type_arg_prefix, type_ref_gt1, ">")
-      )
-    );
     type_ref = choice(
       seq(
         field("name", choice(qname, ident)),
         "<",
-        choice(
-          seq(type_arg_prefix, type_ref_gt1),
-          seq(type_ref, repeat(seq(",", type_ref)), ">")
-        )
+        type_ref,
+        repeat(seq(",", type_ref)),
+        ">"
       ),
       type_base
     );
 
     // Statements & IR CFG
     block = seq("{", repeat(stmt), "}");
+
+    stmt_expr = prec(1, choice(
+      lambda_expr,
+      from_query_expr,
+      seq(
+        cond_expr,
+        optional(seq(choice("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^="), assign_expr))
+      )
+    ));
 
     stmt = choice(
       block,
@@ -348,7 +383,6 @@ language modelscript {
       while_stmt,
       for_stmt,
       switch_stmt,
-      match_stmt,
       with_stmt,
       break_stmt,
       continue_stmt,
@@ -356,7 +390,7 @@ language modelscript {
       jump_stmt,
       label_stmt,
       ";",
-      seq(expr, ";")
+      seq(stmt_expr, ";")
     );
 
     defer_stmt = seq(choice("defer", "errdefer"), stmt);
@@ -373,8 +407,8 @@ language modelscript {
 
     pattern_field = seq(ident, optional(seq(":", pattern)));
     pattern_atom = choice(
-      float_lit,
-      int_lit,
+      seq(optional("-"), float_lit),
+      seq(optional("-"), int_lit),
       str_lit,
       "true",
       "false",
@@ -392,20 +426,10 @@ language modelscript {
 
     match_arm = seq(
       pattern,
-      optional(seq(semanticToken("keyword", "if"), expr)),
+      optional(seq(semanticToken("keyword", "if"), coalesce_expr)),
       "=>",
-      choice(block, return_stmt, seq(expr, ";")),
+      choice(block, return_stmt, seq(expr, optional(";"))),
       optional(",")
-    );
-
-    match_stmt = seq(
-      "match",
-      "(",
-      field("scrutinee", expr),
-      ")",
-      "{",
-      repeat(match_arm),
-      "}"
     );
 
     with_stmt = seq(
@@ -423,7 +447,7 @@ language modelscript {
     );
 
     let_stmt = seq(
-      semanticToken("keyword", "let"),
+      choice(semanticToken("keyword", "let"), semanticToken("keyword", "const")),
       field("name", choice(ident, pattern_destructure)),
       optional(seq(":", type_ref)),
       optional(seq("=", expr)),
@@ -457,7 +481,7 @@ language modelscript {
       semanticToken("keyword", "for"),
       "(",
       choice(
-        seq(choice(ident, pattern_destructure), semanticToken("keyword", "in"), expr),
+        seq(optional(semanticToken("keyword", "let")), choice(ident, pattern_destructure), semanticToken("keyword", "in"), expr),
         seq(
           optional(choice(let_stmt, seq(expr, ";"), ";")),
           optional(expr),
@@ -472,14 +496,30 @@ language modelscript {
     switch_stmt = seq(
       semanticToken("keyword", "switch"),
       "(",
-      expr,
+      field("scrutinee", expr),
       ")",
       "{",
-      repeat(choice(case_arm, default_arm)),
+      choice(repeat(choice(case_arm, default_arm)), repeat1(match_arm)),
       "}"
     );
 
-    case_arm = seq(semanticToken("keyword", "case"), expr, ":", repeat(stmt));
+    switch_expr = seq(
+      semanticToken("keyword", "switch"),
+      "(",
+      field("scrutinee", expr),
+      ")",
+      "{",
+      repeat(match_arm),
+      "}"
+    );
+
+    case_arm = seq(
+      semanticToken("keyword", "case"),
+      pattern,
+      optional(seq(semanticToken("keyword", "if"), coalesce_expr)),
+      ":",
+      repeat(stmt)
+    );
     default_arm = seq(semanticToken("keyword", "default"), ":", repeat(stmt));
     break_stmt = seq(semanticToken("keyword", "break"), ";");
     continue_stmt = seq(semanticToken("keyword", "continue"), ";");
@@ -494,7 +534,7 @@ language modelscript {
       semanticToken("keyword", "jump"),
       ident,
       optional(seq("(", optional(arg_list), ")")),
-      optional(seq(semanticToken("keyword", "if"), expr, semanticToken("keyword", "else"), ident, optional(seq("(", optional(arg_list), ")")))),
+      optional(seq(semanticToken("keyword", "if"), coalesce_expr, semanticToken("keyword", "else"), ident, optional(seq("(", optional(arg_list), ")")))),
       ";"
     );
 
@@ -505,9 +545,14 @@ language modelscript {
       lambda_expr,
       from_query_expr,
       seq(
-        ternary_expr,
+        cond_expr,
         optional(seq(choice("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^="), assign_expr))
       )
+    ));
+
+    cond_expr = prec(2, seq(
+      coalesce_expr,
+      optional(seq(semanticToken("keyword", "if"), coalesce_expr, semanticToken("keyword", "else"), cond_expr))
     ));
 
     lambda_param = seq(ident, optional(seq(":", type_ref)));
@@ -516,11 +561,6 @@ language modelscript {
       seq(ident, "=>", choice(block, expr)),
       seq("(", optional(lambda_param_list), ")", "=>", choice(block, expr))
     );
-
-    ternary_expr = prec(2, seq(
-      coalesce_expr,
-      optional(seq("?", expr, ":", ternary_expr))
-    ));
 
     coalesce_expr = prec(3, seq(or_expr, repeat(seq("??", or_expr))));
     or_expr = prec(4, seq(and_expr, repeat(seq("||", and_expr))));
@@ -531,7 +571,7 @@ language modelscript {
     eq_expr = prec(9, seq(rel_expr, repeat(seq(choice("==", "!="), rel_expr))));
     rel_expr = prec(10, seq(range_expr, repeat(seq(choice("<=", ">=", "<", ">", semanticToken("keyword", "in"), "is"), range_expr))));
     range_expr = prec(11, seq(shift_expr, optional(seq("..", shift_expr))));
-    shift_expr = prec(12, seq(add_expr, repeat(seq(choice("<<", ">>"), add_expr))));
+    shift_expr = prec(12, seq(add_expr, repeat(seq(choice("<<", seq(">", ">")), add_expr))));
     add_expr = prec(13, seq(mul_expr, repeat(seq(choice("+", "-", ".+", ".-"), mul_expr))));
     mul_expr = prec(14, seq(unary_expr, repeat(seq(choice("*", "/", "%", ".*", "./"), unary_expr))));
 
@@ -550,8 +590,8 @@ language modelscript {
       semanticToken("keyword", "for"),
       ident,
       semanticToken("keyword", "in"),
-      expr,
-      optional(seq(semanticToken("keyword", "if"), expr))
+      coalesce_expr,
+      optional(seq(semanticToken("keyword", "if"), coalesce_expr))
     );
 
     slice_item = choice(
@@ -566,7 +606,7 @@ language modelscript {
         seq("<", type_ref, ">", "(", optional(arg_list), ")"),
         seq(".(", optional(arg_list), ")"),
         seq("(", optional(choice(comp_clause, arg_list)), ")"),
-        seq(".", choice(qname, ident, "*", "meta", "type")),
+        seq(".", choice(qname, ident, "*", "meta", "type", "in", "is", "from", "as", "default", "for")),
         seq(".", "^", choice(qname, ident)),
         seq("?.", choice(qname, ident)),
         seq("..", choice(qname, "*")),
@@ -574,17 +614,18 @@ language modelscript {
         seq(semanticToken("keyword", "as"), type_ref),
         "++",
         "--",
-        ".?"
+        ".?",
+        "?"
       ))
     ));
 
     from_clause = choice(
       seq(semanticToken("keyword", "from"), ident, semanticToken("keyword", "in"), expr),
       seq(semanticToken("keyword", "let"), ident, "=", expr),
-      seq(ident, "join", ident, semanticToken("keyword", "in"), expr, ident, expr),
-      seq("join", ident, semanticToken("keyword", "in"), expr, ident, expr),
+      seq(optional(ident), "join", ident, semanticToken("keyword", "in"), expr, ident, expr),
       seq(ident, ident, ident, semanticToken("keyword", "in"), expr, ident, expr),
       seq(ident, ident, semanticToken("keyword", "in"), expr, ident, expr),
+      seq(ident, ident, expr, "into", ident),
       seq(semanticToken("keyword", "select"), optional("distinct"), expr),
       seq(ident, ident, expr, "into", ident),
       seq(ident, ident, expr, optional(ident)),
@@ -630,26 +671,8 @@ language modelscript {
       seq("<>", repeat(msx_child), "</>")
     );
 
-    if_expr = seq(
-      semanticToken("keyword", "if"),
-      "(",
-      field("condition", expr),
-      ")",
-      semanticToken("keyword", "then"),
-      expr,
-      semanticToken("keyword", "else"),
-      expr
-    );
-
-    match_expr = seq(
-      "match",
-      "(",
-      field("scrutinee", expr),
-      ")",
-      "{",
-      repeat(match_arm),
-      "}"
-    );
+    expr_block = seq("{", repeat(stmt), expr, "}");
+    do_expr = seq(semanticToken("keyword", "do"), expr_block);
 
     macro_call_expr = seq(
       "@",
@@ -671,8 +694,8 @@ language modelscript {
       "false",
       graph_query_expr,
       msx_elem,
-      if_expr,
-      match_expr,
+      switch_expr,
+      do_expr,
       macro_call_expr,
       quote_expr,
       seq("(", expr, optional(seq(",", optional(seq(expr, repeat(seq(",", expr)), optional(","))))), ")"),
@@ -682,14 +705,15 @@ language modelscript {
       ident
     );
 
-    arg_list = seq(expr, repeat(seq(",", expr)), optional(","));
+    arg = choice(seq(field("name", ident), ":", expr), expr);
+    arg_list = seq(arg, repeat(seq(",", arg)), optional(","));
     array_elem = choice(seq("...", expr), expr);
     array_lit = seq("[", optional(choice(comp_clause, seq(array_elem, repeat(seq(",", array_elem)), optional(",")))), "]");
     record_item = choice(
       seq("...", expr),
-      seq(field("name", choice(ident, str_lit)), choice(":", "="), expr)
+      seq(field("name", choice(ident, str_lit)), ":", expr)
     );
-    record_lit = seq(optional(seq(ident, optional(seq("<", type_ref, ">")))), "{", repeat(seq(record_item, optional(choice(",", ";")))), "}");
+    record_lit = seq(optional(type_ref), "{", repeat(seq(record_item, optional(choice(",", ";")))), "}");
   }
 
   lexicon {
@@ -707,12 +731,12 @@ language modelscript {
     alias("entity", "ar", "كيان");
     alias("struct", "ar", "هيكل");
     alias("class", "ar", "صنف");
-    alias("trait", "ar", "سمة");
-    alias("impl", "ar", "تنفيذ");
+    alias("interface", "ar", "سمة");
+    alias("implements", "ar", "تنفيذ");
     alias("for", "ar", "لكل");
     alias("macro", "ar", "ماكرو");
-    alias("fn", "ar", "دالة");
-    alias("function", "ar", "وظيفة");
+    alias("function", "ar", "دالة");
+    alias("function", "ar", "دالة");
     alias("declare", "ar", "أعلن");
     alias("declare", "ar", "اعلن");
     alias("let", "ar", "متغير");
@@ -731,12 +755,10 @@ language modelscript {
     alias("defer", "ar", "اجل");
     alias("if", "ar", "اذا");
     alias("if", "ar", "إذا");
-    alias("then", "ar", "اذن");
-    alias("then", "ar", "إذن");
     alias("comptime", "ar", "وقت_الترجمة");
     alias("true", "ar", "صحيح");
     alias("false", "ar", "خطأ");
-    alias("match", "ar", "طابق");
+    alias("switch", "ar", "طابق");
     alias("with", "ar", "مع");
     alias("return", "ar", "ارجع");
     alias("while", "ar", "طالما");
@@ -756,11 +778,12 @@ language modelscript {
     alias("quote", "ar", "اقتبس");
     alias(",", "ar", "،");
     alias(";", "ar", "؛");
-    alias("?", "ar", "؟");
 
     // Spanish (es) scoped lexicon (activated via @lang("es"))
-    alias("fn", "es", "funcion");
-    alias("fn", "es", "función");
+    alias("function", "es", "funcion");
+    alias("function", "es", "función");
+    alias("function", "es", "funcion");
+    alias("function", "es", "función");
     alias("let", "es", "sea");
     alias("const", "es", "constante");
     alias("struct", "es", "estructura");
@@ -777,7 +800,7 @@ language modelscript {
     alias("export", "es", "exportar");
 
     // French (fr) scoped lexicon (activated via @lang("fr"))
-    alias("fn", "fr", "fonction");
+    alias("function", "fr", "fonction");
     alias("let", "fr", "soit");
     alias("struct", "fr", "structure");
     alias("if", "fr", "si");
@@ -792,7 +815,7 @@ language modelscript {
     alias("export", "fr", "exporter");
 
     // Japanese (ja) scoped lexicon (activated via @lang("ja"))
-    alias("fn", "ja", "関数");
+    alias("function", "ja", "関数");
     alias("let", "ja", "変数");
     alias("const", "ja", "定数");
     alias("struct", "ja", "構造体");
@@ -808,6 +831,6 @@ language modelscript {
   }
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   return 0;
 }

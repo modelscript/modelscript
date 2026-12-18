@@ -25,11 +25,11 @@ export struct TopoGraph {
 
 @unsafe
 export function topoNew(nodeCount: i32, edgeCap: i32): usize {
-  let nc: i32 = nodeCount > 0 ? nodeCount : 0;
-  let nCap: i32 = nc > 16 ? nc : 16;
-  let eCap: i32 = edgeCap > 16 ? edgeCap : 32;
+  let nc: i32 = nodeCount if nodeCount > 0 else 0;
+  let nCap: i32 = nc if nc > 16 else 16;
+  let eCap: i32 = edgeCap if edgeCap > 16 else 32;
   let gPtr: usize = alloc(sizeof(TopoGraph));
-  let g: TopoGraph = changetype<TopoGraph>(gPtr);
+  let g: TopoGraph = gPtr as TopoGraph;
   g.nodeCount = nc;
   g.nodeCap = nCap;
   g.edgeCount = 0;
@@ -70,8 +70,8 @@ function topoEnsureNodes(g: TopoGraph, needed: i32): void {
 @unsafe
 export function topoAddEdge(graphPtr: usize, src: i32, dst: i32, kind: i32): void {
   if (graphPtr == 0 || src < 0 || dst < 0) return;
-  let g: TopoGraph = changetype<TopoGraph>(graphPtr);
-  let maxNode: i32 = (src > dst ? src : dst) + 1;
+  let g: TopoGraph = graphPtr as TopoGraph;
+  let maxNode: i32 = (src if src > dst else dst) + 1;
   topoEnsureNodes(g, maxNode);
 
   if (g.edgeCount >= g.edgeCap) {
@@ -103,7 +103,7 @@ export function topoAddEdge(graphPtr: usize, src: i32, dst: i32, kind: i32): voi
 @unsafe
 export function topoComputeSccs(graphPtr: usize): i32 {
   if (graphPtr == 0) return 0;
-  let g: TopoGraph = changetype<TopoGraph>(graphPtr);
+  let g: TopoGraph = graphPtr as TopoGraph;
   let n: i32 = g.nodeCount;
   let m: i32 = g.edgeCount;
   if (n <= 0) {
@@ -118,7 +118,7 @@ export function topoComputeSccs(graphPtr: usize): i32 {
 
   // Build adjacency list using head[n] and nextEdge[m].
   let headPtr: ptr<i32> = scratchAlloc(n * 4) as ptr<i32>;
-  let nextEdgePtr: ptr<i32> = scratchAlloc((m > 0 ? m : 1) * 4) as ptr<i32>;
+  let nextEdgePtr: ptr<i32> = scratchAlloc((m if m > 0 else 1) * 4) as ptr<i32>;
   let selfLoopPtr: ptr<i32> = scratchAlloc(n * 4) as ptr<i32>;
   for (let i: i32 = 0; i < n; i++) {
     headPtr[i] = -1;
@@ -213,7 +213,7 @@ export function topoComputeSccs(graphPtr: usize): i32 {
 
   g.sccCount = sccCount;
   g.cycleCount = cycleCount;
-  g.hasCycle = cycleCount > 0 ? 1 : 0;
+  g.hasCycle = 1 if cycleCount > 0 else 0;
   g.sccComputed = 1;
   scratchReset(mark);
   return sccCount;
@@ -222,7 +222,7 @@ export function topoComputeSccs(graphPtr: usize): i32 {
 @unsafe
 export function topoDetectCycles(graphPtr: usize): i32 {
   if (graphPtr == 0) return 0;
-  let g: TopoGraph = changetype<TopoGraph>(graphPtr);
+  let g: TopoGraph = graphPtr as TopoGraph;
   if (g.sccComputed == 0) topoComputeSccs(graphPtr);
   return g.cycleCount;
 }
@@ -230,7 +230,7 @@ export function topoDetectCycles(graphPtr: usize): i32 {
 @unsafe
 export function topoEmitJson(graphPtr: usize, bufPtr: usize): void {
   if (graphPtr == 0 || bufPtr == 0) return;
-  let g: TopoGraph = changetype<TopoGraph>(graphPtr);
+  let g: TopoGraph = graphPtr as TopoGraph;
   if (g.sccComputed == 0) topoComputeSccs(graphPtr);
 
   bufStr(bufPtr, "{\"nodeCount\":");
@@ -242,7 +242,7 @@ export function topoEmitJson(graphPtr: usize, bufPtr: usize): void {
   bufStr(bufPtr, ",\"cycleCount\":");
   bufI32(bufPtr, g.cycleCount);
   bufStr(bufPtr, ",\"hasCycle\":");
-  bufStr(bufPtr, g.hasCycle != 0 ? "true" : "false");
+  bufStr(bufPtr, "true" if g.hasCycle != 0 else "false");
 
   bufStr(bufPtr, ",\"sccs\":[");
   for (let i: i32 = 0; i < g.nodeCount; i++) {

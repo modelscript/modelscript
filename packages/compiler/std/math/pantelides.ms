@@ -11,10 +11,10 @@ export struct PantelidesGraph {
 }
 
 export function pantelidesNew(numEqs: i32, numVars: i32): usize {
-  let ne: i32 = numEqs > 0 ? numEqs : 1;
-  let nv: i32 = numVars > 0 ? numVars : 1;
+  let ne: i32 = numEqs if numEqs > 0 else 1;
+  let nv: i32 = numVars if numVars > 0 else 1;
   let gp: usize = stdAlloc(sizeof(PantelidesGraph));
-  let g: PantelidesGraph = changetype<PantelidesGraph>(gp);
+  let g: PantelidesGraph = (gp as PantelidesGraph);
   g.numEqs = ne;
   g.numVars = nv;
   g.adjPtr = stdAlloc(ne * nv * 4);
@@ -31,7 +31,7 @@ export function pantelidesNew(numEqs: i32, numVars: i32): usize {
 
 export function pantelidesAddIncidence(gPtr: usize, eqId: i32, varId: i32): void {
   if (gPtr == 0) return;
-  let g: PantelidesGraph = changetype<PantelidesGraph>(gPtr);
+  let g: PantelidesGraph = (gPtr as PantelidesGraph);
   if (eqId < 0 || varId < 0 || eqId >= g.numEqs || varId >= g.numVars) return;
   let adj: ptr<i32> = g.adjPtr as ptr<i32>;
   adj[eqId * g.numVars + varId] = 1;
@@ -39,7 +39,7 @@ export function pantelidesAddIncidence(gPtr: usize, eqId: i32, varId: i32): void
 
 export function pantelidesSetDer(gPtr: usize, varId: i32, derVarId: i32): void {
   if (gPtr == 0) return;
-  let g: PantelidesGraph = changetype<PantelidesGraph>(gPtr);
+  let g: PantelidesGraph = (gPtr as PantelidesGraph);
   if (varId < 0 || varId >= g.numVars) return;
   let vd: ptr<i32> = g.varDerPtr as ptr<i32>;
   vd[varId] = derVarId;
@@ -52,7 +52,7 @@ export function pantelidesAugment(
   visitedVar: ptr<i32>
 ): bool {
   if (gPtr == 0) return false;
-  let g: PantelidesGraph = changetype<PantelidesGraph>(gPtr);
+  let g: PantelidesGraph = (gPtr as PantelidesGraph);
   if (visitedEq[eqId] != 0) return false;
   visitedEq[eqId] = 1;
 
@@ -87,7 +87,7 @@ export function pantelidesAugment(
 // Returns 0 if every equation matches cleanly; otherwise returns count of structurally singular equations.
 export function pantelidesStructuralIndex(gPtr: usize): i32 {
   if (gPtr == 0) return -1;
-  let g: PantelidesGraph = changetype<PantelidesGraph>(gPtr);
+  let g: PantelidesGraph = (gPtr as PantelidesGraph);
   let asg: ptr<i32> = g.assignPtr as ptr<i32>;
   for (let v: i32 = 0; v < g.numVars; v++) asg[v] = -1;
 

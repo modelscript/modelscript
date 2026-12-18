@@ -41,14 +41,14 @@ import {
   diNew,
   diRegister,
   diVerifyGraph,
-} from "../../std/runtime/di";
+} from "../../std/platform/runtime/di";
 
 let diCounter: i32 = 0;
 
 function hasAnn(annChain: usize, namePtr: usize, nameLen: i32): usize {
   let cur: usize = annChain;
   while (cur != 0) {
-    let a: AstNode = changetype<AstNode>(cur);
+    let a: AstNode = cur as AstNode;
     if (a.kind == NK_ANNOTATION && sliceEq(a.namePtr, a.nameLen, namePtr, nameLen)) {
       return cur;
     }
@@ -59,9 +59,9 @@ function hasAnn(annChain: usize, namePtr: usize, nameLen: i32): usize {
 
 function getAnnAttr(annPtr: usize, keyPtr: usize, keyLen: i32): usize {
   if (annPtr == 0) return 0;
-  let cur: usize = changetype<AstNode>(annPtr).firstChild;
+  let cur: usize = (annPtr as AstNode).firstChild;
   while (cur != 0) {
-    let p: AstNode = changetype<AstNode>(cur);
+    let p: AstNode = cur as AstNode;
     if (p.kind == NK_PROP && sliceEq(p.namePtr, p.nameLen, keyPtr, keyLen)) {
       return cur;
     }
@@ -117,9 +117,9 @@ function makeDiIdentName(prefix: usize, pLen: i32, idx: i32, outLenPtr: ptr<i32>
 
 function cloneTypeRef(tyPtr: usize): usize {
   if (tyPtr == 0) return 0;
-  let src: AstNode = changetype<AstNode>(tyPtr);
+  let src: AstNode = tyPtr as AstNode;
   let dstPtr: usize = newNode(src.kind, src.line, src.col);
-  let dst: AstNode = changetype<AstNode>(dstPtr);
+  let dst: AstNode = dstPtr as AstNode;
   dst.namePtr = src.namePtr;
   dst.nameLen = src.nameLen;
   if (src.firstChild != 0) {
@@ -132,10 +132,10 @@ function cloneTypeRef(tyPtr: usize): usize {
 @unsafe
 function findTargetFnNode(progPtr: usize, namePtr: usize, nameLen: i32): usize {
   if (namePtr == 0 || nameLen <= 0) return 0;
-  let prog: AstNode = changetype<AstNode>(progPtr);
+  let prog: AstNode = progPtr as AstNode;
   let child: usize = prog.firstChild;
   while (child != 0) {
-    let ch: AstNode = changetype<AstNode>(child);
+    let ch: AstNode = child as AstNode;
     if (ch.kind == NK_FN) {
       if (ch.nameLen == nameLen && sliceEq(ch.namePtr, ch.nameLen, namePtr, nameLen)) {
         return child;
@@ -157,7 +157,7 @@ function findTargetFnNode(progPtr: usize, namePtr: usize, nameLen: i32): usize {
 // Wrap `@Singleton @Provide` fn inside `@Module` with lazy singleton cache (`proxyBeanMethods = true`).
 @unsafe
 function wrapProvideSingleton(progPtr: usize, fnPtr: usize, initAttrPtr: usize, destroyAttrPtr: usize): void {
-  let fnNode: AstNode = changetype<AstNode>(fnPtr);
+  let fnNode: AstNode = fnPtr as AstNode;
   if (fnNode.right == 0 || fnNode.extra == 0) return;
 
   let idx: i32 = diCounter;
@@ -173,32 +173,32 @@ function wrapProvideSingleton(progPtr: usize, fnPtr: usize, initAttrPtr: usize, 
 
   // 1. global let __di_h_N: i32 = 0;
   let gHasPtr: usize = newNode(NK_GLOBAL_LET, fnNode.line, fnNode.col);
-  let gHas: AstNode = changetype<AstNode>(gHasPtr);
+  let gHas: AstNode = gHasPtr as AstNode;
   gHas.namePtr = hasNamePtr;
   gHas.nameLen = hasNameLen;
   let i32Ty: usize = newNode(NK_IDENT, fnNode.line, fnNode.col);
-  changetype<AstNode>(i32Ty).namePtr = "i32" as usize;
-  changetype<AstNode>(i32Ty).nameLen = 3;
+  (i32Ty as AstNode).namePtr = "i32" as usize;
+  (i32Ty as AstNode).nameLen = 3;
   gHas.typeNode = i32Ty;
   let zeroLit: usize = newNode(NK_INT, fnNode.line, fnNode.col);
-  changetype<AstNode>(zeroLit).intVal = 0;
+  (zeroLit as AstNode).intVal = 0;
   gHas.right = zeroLit;
   appendChild(progPtr, gHasPtr);
 
   // 2. global let __di_v_N: <retType> = 0; (for scalar/ptr/usize return)
   let gValPtr: usize = newNode(NK_GLOBAL_LET, fnNode.line, fnNode.col);
-  let gVal: AstNode = changetype<AstNode>(gValPtr);
+  let gVal: AstNode = gValPtr as AstNode;
   gVal.namePtr = valNamePtr;
   gVal.nameLen = valNameLen;
   gVal.typeNode = cloneTypeRef(fnNode.extra);
   let zeroVal: usize = newNode(NK_INT, fnNode.line, fnNode.col);
-  changetype<AstNode>(zeroVal).intVal = 0;
+  (zeroVal as AstNode).intVal = 0;
   gVal.right = zeroVal;
   appendChild(progPtr, gValPtr);
 
   // 3. fn __di_f_N(...) -> original body
   let facFnPtr: usize = newNode(NK_FN, fnNode.line, fnNode.col);
-  let facFn: AstNode = changetype<AstNode>(facFnPtr);
+  let facFn: AstNode = facFnPtr as AstNode;
   facFn.namePtr = facNamePtr;
   facFn.nameLen = facNameLen;
   facFn.firstChild = fnNode.firstChild;
@@ -212,12 +212,12 @@ function wrapProvideSingleton(progPtr: usize, fnPtr: usize, initAttrPtr: usize, 
   let newBody: usize = newNode(NK_BLOCK, fnNode.line, fnNode.col);
 
   let idHasCmp: usize = newNode(NK_IDENT, fnNode.line, fnNode.col);
-  changetype<AstNode>(idHasCmp).namePtr = hasNamePtr;
-  changetype<AstNode>(idHasCmp).nameLen = hasNameLen;
+  (idHasCmp as AstNode).namePtr = hasNamePtr;
+  (idHasCmp as AstNode).nameLen = hasNameLen;
   let zeroCmp: usize = newNode(NK_INT, fnNode.line, fnNode.col);
-  changetype<AstNode>(zeroCmp).intVal = 0;
+  (zeroCmp as AstNode).intVal = 0;
   let condPtr: usize = newNode(NK_BINARY, fnNode.line, fnNode.col);
-  let cond: AstNode = changetype<AstNode>(condPtr);
+  let cond: AstNode = condPtr as AstNode;
   cond.op = TK_EQEQ;
   cond.left = idHasCmp;
   cond.right = zeroCmp;
@@ -226,91 +226,91 @@ function wrapProvideSingleton(progPtr: usize, fnPtr: usize, initAttrPtr: usize, 
 
   // __di_v_N = __di_f_N(args...)
   let callCallee: usize = newNode(NK_IDENT, fnNode.line, fnNode.col);
-  changetype<AstNode>(callCallee).namePtr = facNamePtr;
-  changetype<AstNode>(callCallee).nameLen = facNameLen;
+  (callCallee as AstNode).namePtr = facNamePtr;
+  (callCallee as AstNode).nameLen = facNameLen;
   let callFac: usize = newNode(NK_CALL, fnNode.line, fnNode.col);
-  changetype<AstNode>(callFac).left = callCallee;
+  (callFac as AstNode).left = callCallee;
   let pCur: usize = fnNode.firstChild;
   while (pCur != 0) {
-    let pn: AstNode = changetype<AstNode>(pCur);
+    let pn: AstNode = pCur as AstNode;
     let argId: usize = newNode(NK_IDENT, pn.line, pn.col);
-    changetype<AstNode>(argId).namePtr = pn.namePtr;
-    changetype<AstNode>(argId).nameLen = pn.nameLen;
+    (argId as AstNode).namePtr = pn.namePtr;
+    (argId as AstNode).nameLen = pn.nameLen;
     appendChild(callFac, argId);
     pCur = pn.next;
   }
   let lhsVal: usize = newNode(NK_IDENT, fnNode.line, fnNode.col);
-  changetype<AstNode>(lhsVal).namePtr = valNamePtr;
-  changetype<AstNode>(lhsVal).nameLen = valNameLen;
+  (lhsVal as AstNode).namePtr = valNamePtr;
+  (lhsVal as AstNode).nameLen = valNameLen;
   let assignVal: usize = newNode(NK_ASSIGN, fnNode.line, fnNode.col);
-  changetype<AstNode>(assignVal).op = TK_EQ;
-  changetype<AstNode>(assignVal).left = lhsVal;
-  changetype<AstNode>(assignVal).right = callFac;
+  (assignVal as AstNode).op = TK_EQ;
+  (assignVal as AstNode).left = lhsVal;
+  (assignVal as AstNode).right = callFac;
   let stmtVal: usize = newNode(NK_EXPR_STMT, fnNode.line, fnNode.col);
-  changetype<AstNode>(stmtVal).left = assignVal;
+  (stmtVal as AstNode).left = assignVal;
   appendChild(thenBlk, stmtVal);
 
   // Optional initMethod(__di_v_N)
   if (initAttrPtr != 0) {
-    let ia: AstNode = changetype<AstNode>(initAttrPtr);
+    let ia: AstNode = initAttrPtr as AstNode;
     if (ia.extPtr != 0 && ia.extLen > 0) {
       let targetFn: usize = findTargetFnNode(progPtr, ia.extPtr, ia.extLen);
       if (targetFn == 0) checkErrorCode(fnNode, CERR_DI_ERROR, 0, 0);
-      let tf: AstNode = changetype<AstNode>(targetFn);
+      let tf: AstNode = targetFn as AstNode;
       let initCallee: usize = newNode(NK_IDENT, fnNode.line, fnNode.col);
-      changetype<AstNode>(initCallee).namePtr = targetFn != 0 ? tf.namePtr : ia.extPtr;
-      changetype<AstNode>(initCallee).nameLen = targetFn != 0 ? tf.nameLen : ia.extLen;
+      (initCallee as AstNode).namePtr = tf.namePtr if targetFn != 0 else ia.extPtr;
+      (initCallee as AstNode).nameLen = tf.nameLen if targetFn != 0 else ia.extLen;
       let initCall: usize = newNode(NK_CALL, fnNode.line, fnNode.col);
-      changetype<AstNode>(initCall).left = initCallee;
+      (initCall as AstNode).left = initCallee;
       let initArg: usize = newNode(NK_IDENT, fnNode.line, fnNode.col);
-      changetype<AstNode>(initArg).namePtr = valNamePtr;
-      changetype<AstNode>(initArg).nameLen = valNameLen;
+      (initArg as AstNode).namePtr = valNamePtr;
+      (initArg as AstNode).nameLen = valNameLen;
       appendChild(initCall, initArg);
       let initStmt: usize = newNode(NK_EXPR_STMT, fnNode.line, fnNode.col);
-      changetype<AstNode>(initStmt).left = initCall;
+      (initStmt as AstNode).left = initCall;
       appendChild(thenBlk, initStmt);
     }
   }
 
   // Optional destroyMethod(__di_v_N) -> `defer { if (__di_h_N != 0) destroyMethod(__di_v_N); }` in `main`
   if (destroyAttrPtr != 0) {
-    let da: AstNode = changetype<AstNode>(destroyAttrPtr);
+    let da: AstNode = destroyAttrPtr as AstNode;
     if (da.extPtr != 0 && da.extLen > 0) {
       let dFn: usize = findTargetFnNode(progPtr, da.extPtr, da.extLen);
       let mainFn: usize = findTargetFnNode(progPtr, "main" as usize, 4);
-      if (dFn != 0 && mainFn != 0 && changetype<AstNode>(mainFn).right != 0) {
-        let df: AstNode = changetype<AstNode>(dFn);
+      if (dFn != 0 && mainFn != 0 && (mainFn as AstNode).right != 0) {
+        let df: AstNode = dFn as AstNode;
         let dCallee: usize = newNode(NK_IDENT, fnNode.line, fnNode.col);
-        changetype<AstNode>(dCallee).namePtr = df.namePtr;
-        changetype<AstNode>(dCallee).nameLen = df.nameLen;
+        (dCallee as AstNode).namePtr = df.namePtr;
+        (dCallee as AstNode).nameLen = df.nameLen;
         let dCall: usize = newNode(NK_CALL, fnNode.line, fnNode.col);
-        changetype<AstNode>(dCall).left = dCallee;
+        (dCall as AstNode).left = dCallee;
         let dArg: usize = newNode(NK_IDENT, fnNode.line, fnNode.col);
-        changetype<AstNode>(dArg).namePtr = valNamePtr;
-        changetype<AstNode>(dArg).nameLen = valNameLen;
+        (dArg as AstNode).namePtr = valNamePtr;
+        (dArg as AstNode).nameLen = valNameLen;
         appendChild(dCall, dArg);
         let dStmt: usize = newNode(NK_EXPR_STMT, fnNode.line, fnNode.col);
-        changetype<AstNode>(dStmt).left = dCall;
+        (dStmt as AstNode).left = dCall;
         let dThen: usize = newNode(NK_BLOCK, fnNode.line, fnNode.col);
         appendChild(dThen, dStmt);
 
         let dHasId: usize = newNode(NK_IDENT, fnNode.line, fnNode.col);
-        changetype<AstNode>(dHasId).namePtr = hasNamePtr;
-        changetype<AstNode>(dHasId).nameLen = hasNameLen;
+        (dHasId as AstNode).namePtr = hasNamePtr;
+        (dHasId as AstNode).nameLen = hasNameLen;
         let dZero: usize = newNode(NK_INT, fnNode.line, fnNode.col);
-        changetype<AstNode>(dZero).intVal = 0;
+        (dZero as AstNode).intVal = 0;
         let dCond: usize = newNode(NK_BINARY, fnNode.line, fnNode.col);
-        changetype<AstNode>(dCond).op = TK_NEQ;
-        changetype<AstNode>(dCond).left = dHasId;
-        changetype<AstNode>(dCond).right = dZero;
+        (dCond as AstNode).op = TK_NEQ;
+        (dCond as AstNode).left = dHasId;
+        (dCond as AstNode).right = dZero;
         let dIf: usize = newNode(NK_IF, fnNode.line, fnNode.col);
-        changetype<AstNode>(dIf).left = dCond;
-        changetype<AstNode>(dIf).right = dThen;
+        (dIf as AstNode).left = dCond;
+        (dIf as AstNode).right = dThen;
 
         let deferNode: usize = newNode(NK_DEFER, fnNode.line, fnNode.col);
-        changetype<AstNode>(deferNode).left = dIf;
-        let mainBody: AstNode = changetype<AstNode>(changetype<AstNode>(mainFn).right);
-        changetype<AstNode>(deferNode).next = mainBody.firstChild;
+        (deferNode as AstNode).left = dIf;
+        let mainBody: AstNode = ((mainFn as AstNode).right) as AstNode;
+        (deferNode as AstNode).next = mainBody.firstChild;
         mainBody.firstChild = deferNode;
       }
     }
@@ -318,28 +318,28 @@ function wrapProvideSingleton(progPtr: usize, fnPtr: usize, initAttrPtr: usize, 
 
   // __di_h_N = 1
   let lhsHas: usize = newNode(NK_IDENT, fnNode.line, fnNode.col);
-  changetype<AstNode>(lhsHas).namePtr = hasNamePtr;
-  changetype<AstNode>(lhsHas).nameLen = hasNameLen;
+  (lhsHas as AstNode).namePtr = hasNamePtr;
+  (lhsHas as AstNode).nameLen = hasNameLen;
   let oneLit: usize = newNode(NK_INT, fnNode.line, fnNode.col);
-  changetype<AstNode>(oneLit).intVal = 1;
+  (oneLit as AstNode).intVal = 1;
   let assignHas: usize = newNode(NK_ASSIGN, fnNode.line, fnNode.col);
-  changetype<AstNode>(assignHas).op = TK_EQ;
-  changetype<AstNode>(assignHas).left = lhsHas;
-  changetype<AstNode>(assignHas).right = oneLit;
+  (assignHas as AstNode).op = TK_EQ;
+  (assignHas as AstNode).left = lhsHas;
+  (assignHas as AstNode).right = oneLit;
   let stmtHas: usize = newNode(NK_EXPR_STMT, fnNode.line, fnNode.col);
-  changetype<AstNode>(stmtHas).left = assignHas;
+  (stmtHas as AstNode).left = assignHas;
   appendChild(thenBlk, stmtHas);
 
   let ifPtr: usize = newNode(NK_IF, fnNode.line, fnNode.col);
-  changetype<AstNode>(ifPtr).left = condPtr;
-  changetype<AstNode>(ifPtr).right = thenBlk;
+  (ifPtr as AstNode).left = condPtr;
+  (ifPtr as AstNode).right = thenBlk;
   appendChild(newBody, ifPtr);
 
   let retId: usize = newNode(NK_IDENT, fnNode.line, fnNode.col);
-  changetype<AstNode>(retId).namePtr = valNamePtr;
-  changetype<AstNode>(retId).nameLen = valNameLen;
+  (retId as AstNode).namePtr = valNamePtr;
+  (retId as AstNode).nameLen = valNameLen;
   let retStmt: usize = newNode(NK_RETURN, fnNode.line, fnNode.col);
-  changetype<AstNode>(retStmt).left = retId;
+  (retStmt as AstNode).left = retId;
   appendChild(newBody, retStmt);
 
   fnNode.right = newBody;
@@ -353,40 +353,40 @@ function emitSyscallLeaf(
   pNames: ptr<usize>,
   pLens: ptr<i32>
 ): void {
-  let hNode: AstNode = changetype<AstNode>(fnPtr);
+  let hNode: AstNode = fnPtr as AstNode;
   let lhsId: usize = newNode(NK_IDENT, 1, 1);
-  changetype<AstNode>(lhsId).namePtr = "sysno" as usize;
-  changetype<AstNode>(lhsId).nameLen = 5;
+  (lhsId as AstNode).namePtr = "sysno" as usize;
+  (lhsId as AstNode).nameLen = 5;
   let rhsInt: usize = newNode(NK_INT, 1, 1);
-  changetype<AstNode>(rhsInt).intVal = nr;
+  (rhsInt as AstNode).intVal = nr;
   let cmpN: usize = newNode(NK_BINARY, 1, 1);
-  changetype<AstNode>(cmpN).op = TK_EQEQ;
-  changetype<AstNode>(cmpN).left = lhsId;
-  changetype<AstNode>(cmpN).right = rhsInt;
+  (cmpN as AstNode).op = TK_EQEQ;
+  (cmpN as AstNode).left = lhsId;
+  (cmpN as AstNode).right = rhsInt;
 
   let calId: usize = newNode(NK_IDENT, 1, 1);
-  changetype<AstNode>(calId).namePtr = hNode.namePtr;
-  changetype<AstNode>(calId).nameLen = hNode.nameLen;
+  (calId as AstNode).namePtr = hNode.namePtr;
+  (calId as AstNode).nameLen = hNode.nameLen;
   let callN: usize = newNode(NK_CALL, 1, 1);
-  changetype<AstNode>(callN).left = calId;
+  (callN as AstNode).left = calId;
   // Pass only as many args as handler expects
   let hp: usize = hNode.firstChild;
   let ai: i32 = 1;
   while (hp != 0 && ai <= 4) {
     let aId: usize = newNode(NK_IDENT, 1, 1);
-    changetype<AstNode>(aId).namePtr = pNames[ai];
-    changetype<AstNode>(aId).nameLen = pLens[ai];
+    (aId as AstNode).namePtr = pNames[ai];
+    (aId as AstNode).nameLen = pLens[ai];
     appendChild(callN, aId);
     ai += 1;
-    hp = changetype<AstNode>(hp).next;
+    hp = (hp as AstNode).next;
   }
   let retN: usize = newNode(NK_RETURN, 1, 1);
-  changetype<AstNode>(retN).left = callN;
+  (retN as AstNode).left = callN;
   let ifBlk: usize = newNode(NK_BLOCK, 1, 1);
   appendChild(ifBlk, retN);
   let ifN: usize = newNode(NK_IF, 1, 1);
-  changetype<AstNode>(ifN).left = cmpN;
-  changetype<AstNode>(ifN).right = ifBlk;
+  (ifN as AstNode).left = cmpN;
+  (ifN as AstNode).right = ifBlk;
   appendChild(blkPtr, ifN);
 }
 
@@ -412,14 +412,14 @@ function emitSyscallDispatchRange(
   let midNr: i32 = load<i32>(scNums + ((mid * 4) as usize));
 
   let lhsId: usize = newNode(NK_IDENT, 1, 1);
-  changetype<AstNode>(lhsId).namePtr = "sysno" as usize;
-  changetype<AstNode>(lhsId).nameLen = 5;
+  (lhsId as AstNode).namePtr = "sysno" as usize;
+  (lhsId as AstNode).nameLen = 5;
   let rhsInt: usize = newNode(NK_INT, 1, 1);
-  changetype<AstNode>(rhsInt).intVal = midNr;
+  (rhsInt as AstNode).intVal = midNr;
   let cmpLt: usize = newNode(NK_BINARY, 1, 1);
-  changetype<AstNode>(cmpLt).op = TK_LT;
-  changetype<AstNode>(cmpLt).left = lhsId;
-  changetype<AstNode>(cmpLt).right = rhsInt;
+  (cmpLt as AstNode).op = TK_LT;
+  (cmpLt as AstNode).left = lhsId;
+  (cmpLt as AstNode).right = rhsInt;
 
   let thenBlk: usize = newNode(NK_BLOCK, 1, 1);
   emitSyscallDispatchRange(thenBlk, scNums, scFns, pNames, pLens, lo, mid);
@@ -428,9 +428,9 @@ function emitSyscallDispatchRange(
   emitSyscallDispatchRange(elseBlk, scNums, scFns, pNames, pLens, mid, hi);
 
   let ifN: usize = newNode(NK_IF, 1, 1);
-  changetype<AstNode>(ifN).left = cmpLt;
-  changetype<AstNode>(ifN).right = thenBlk;
-  changetype<AstNode>(ifN).extra = elseBlk;
+  (ifN as AstNode).left = cmpLt;
+  (ifN as AstNode).right = thenBlk;
+  (ifN as AstNode).extra = elseBlk;
   appendChild(blkPtr, ifN);
 }
 
@@ -444,13 +444,13 @@ function scanDiRefsInAst(
   outFlagsPtr: ptr<i32>
 ): void {
   if (nodePtr == 0 || depth > 96) return;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_IDENT && n.namePtr != 0 && n.nameLen > 0) {
     if (sliceEq(n.namePtr, n.nameLen, "diBootAll" as usize, 9)) {
       outFlagsPtr[0] = outFlagsPtr[0] | 1;
     }
     for (let i: i32 = 0; i < provCount; i++) {
-      let pn: AstNode = changetype<AstNode>(load<i64>(provNodes + ((i * 8) as usize)) as usize);
+      let pn: AstNode = (load<i64>(provNodes + ((i * 8) as usize)) as usize) as AstNode;
       if (pn.nameLen > 0 && sliceEq(n.namePtr, n.nameLen, pn.namePtr, pn.nameLen)) {
         store<i32>(provDirectRef + ((i * 4) as usize), 1);
         outFlagsPtr[0] = outFlagsPtr[0] | 2;
@@ -464,13 +464,13 @@ function scanDiRefsInAst(
   let ch: usize = n.firstChild;
   while (ch != 0) {
     scanDiRefsInAst(ch, depth + 1, provNodes, provCount, provDirectRef, outFlagsPtr);
-    ch = changetype<AstNode>(ch).next;
+    ch = (ch as AstNode).next;
   }
 }
 
 function diTypeIsVoid(typePtr: usize): bool {
   if (typePtr == 0) return true;
-  let tn: AstNode = changetype<AstNode>(typePtr);
+  let tn: AstNode = typePtr as AstNode;
   return tn.nameLen == 4 && sliceEq(tn.namePtr, tn.nameLen, "void" as usize, 4);
 }
 
@@ -531,13 +531,13 @@ export function verifyDiProgram(progPtr: usize): i32 {
   let irqVecs: usize = alloc(64 * 4);
   let irqFns: usize = alloc(64 * 8);
 
-  let sCur: usize = changetype<AstNode>(progPtr).firstChild;
+  let sCur: usize = (progPtr as AstNode).firstChild;
   while (sCur != 0) {
-    let sd: AstNode = changetype<AstNode>(sCur);
+    let sd: AstNode = sCur as AstNode;
     if (sd.kind == NK_FN) {
       let scAnn: usize = hasAnn(sd.typeNode, "Syscall" as usize, 7);
       if (scAnn != 0 && scCount < 256) {
-        let nr: i32 = changetype<AstNode>(scAnn).intVal;
+        let nr: i32 = (scAnn as AstNode).intVal;
         for (let k: i32 = 0; k < scCount; k++) {
           if (load<i32>(scNums + ((k * 4) as usize)) == nr) {
             checkErrorCode(sd, CERR_DI_ERROR, 0, 0);
@@ -550,7 +550,7 @@ export function verifyDiProgram(progPtr: usize): i32 {
       }
       let iqAnn: usize = hasAnn(sd.typeNode, "Irq" as usize, 3);
       if (iqAnn != 0 && irqCount < 64) {
-        let vec: i32 = changetype<AstNode>(iqAnn).intVal;
+        let vec: i32 = (iqAnn as AstNode).intVal;
         for (let k: i32 = 0; k < irqCount; k++) {
           if (load<i32>(irqVecs + ((k * 4) as usize)) == vec) {
             checkErrorCode(sd, CERR_DI_ERROR, 0, 0);
@@ -567,17 +567,17 @@ export function verifyDiProgram(progPtr: usize): i32 {
 
   if (scCount > 0 && findTargetFnNode(progPtr, "diSyscallDispatch" as usize, 17) == 0) {
     let dFnPtr: usize = newNode(NK_FN, 1, 1);
-    let dFn: AstNode = changetype<AstNode>(dFnPtr);
+    let dFn: AstNode = dFnPtr as AstNode;
     dFn.namePtr = "diSyscallDispatch" as usize;
     dFn.nameLen = 17;
     let scEntryAnn: usize = newNode(NK_ANNOTATION, 1, 1);
-    changetype<AstNode>(scEntryAnn).namePtr = "syscall_entry" as usize;
-    changetype<AstNode>(scEntryAnn).nameLen = 13;
+    (scEntryAnn as AstNode).namePtr = "syscall_entry" as usize;
+    (scEntryAnn as AstNode).nameLen = 13;
     dFn.typeNode = scEntryAnn;
 
     let i64Ty: usize = newNode(NK_IDENT, 1, 1);
-    changetype<AstNode>(i64Ty).namePtr = "i64" as usize;
-    changetype<AstNode>(i64Ty).nameLen = 3;
+    (i64Ty as AstNode).namePtr = "i64" as usize;
+    (i64Ty as AstNode).nameLen = 3;
     dFn.extra = i64Ty;
 
     let pNames: ptr<usize> = alloc(5 * 8) as ptr<usize>;
@@ -589,9 +589,9 @@ export function verifyDiProgram(progPtr: usize): i32 {
     pNames[4] = "arg4" as usize;  pLens[4] = 4;
     for (let pi: i32 = 0; pi < 5; pi++) {
       let pn: usize = newNode(NK_PARAM, 1, 1);
-      changetype<AstNode>(pn).namePtr = pNames[pi];
-      changetype<AstNode>(pn).nameLen = pLens[pi];
-      changetype<AstNode>(pn).typeNode = cloneTypeRef(i64Ty);
+      (pn as AstNode).namePtr = pNames[pi];
+      (pn as AstNode).nameLen = pLens[pi];
+      (pn as AstNode).typeNode = cloneTypeRef(i64Ty);
       appendChild(dFnPtr, pn);
     }
 
@@ -620,12 +620,12 @@ export function verifyDiProgram(progPtr: usize): i32 {
     }
 
     let negInt: usize = newNode(NK_INT, 1, 1);
-    changetype<AstNode>(negInt).intVal = -38; // -ENOSYS
+    (negInt as AstNode).intVal = -38; // -ENOSYS
     let negCast: usize = newNode(NK_CAST, 1, 1);
-    changetype<AstNode>(negCast).left = negInt;
-    changetype<AstNode>(negCast).typeNode = cloneTypeRef(i64Ty);
+    (negCast as AstNode).left = negInt;
+    (negCast as AstNode).typeNode = cloneTypeRef(i64Ty);
     let defRet: usize = newNode(NK_RETURN, 1, 1);
-    changetype<AstNode>(defRet).left = negCast;
+    (defRet as AstNode).left = negCast;
     appendChild(dBlk, defRet);
     dFn.right = dBlk;
     appendChild(progPtr, dFnPtr);
@@ -633,60 +633,60 @@ export function verifyDiProgram(progPtr: usize): i32 {
 
   if (irqCount > 0 && findTargetFnNode(progPtr, "diInstallIrqs" as usize, 13) == 0) {
     let iFnPtr: usize = newNode(NK_FN, 1, 1);
-    let iFn: AstNode = changetype<AstNode>(iFnPtr);
+    let iFn: AstNode = iFnPtr as AstNode;
     iFn.namePtr = "diInstallIrqs" as usize;
     iFn.nameLen = 13;
     let voidTy2: usize = newNode(NK_IDENT, 1, 1);
-    changetype<AstNode>(voidTy2).namePtr = "void" as usize;
-    changetype<AstNode>(voidTy2).nameLen = 4;
+    (voidTy2 as AstNode).namePtr = "void" as usize;
+    (voidTy2 as AstNode).nameLen = 4;
     iFn.extra = voidTy2;
 
     let usizeTy: usize = newNode(NK_IDENT, 1, 1);
-    changetype<AstNode>(usizeTy).namePtr = "usize" as usize;
-    changetype<AstNode>(usizeTy).nameLen = 5;
+    (usizeTy as AstNode).namePtr = "usize" as usize;
+    (usizeTy as AstNode).nameLen = 5;
     let idtParam: usize = newNode(NK_PARAM, 1, 1);
-    changetype<AstNode>(idtParam).namePtr = "idt" as usize;
-    changetype<AstNode>(idtParam).nameLen = 3;
-    changetype<AstNode>(idtParam).typeNode = usizeTy;
+    (idtParam as AstNode).namePtr = "idt" as usize;
+    (idtParam as AstNode).nameLen = 3;
+    (idtParam as AstNode).typeNode = usizeTy;
     appendChild(iFnPtr, idtParam);
 
     let iBlk: usize = newNode(NK_BLOCK, 1, 1);
     for (let k: i32 = 0; k < irqCount; k++) {
       let vec: i32 = load<i32>(irqVecs + ((k * 4) as usize));
-      let hNode: AstNode = changetype<AstNode>(load<i64>(irqFns + ((k * 8) as usize)) as usize);
+      let hNode: AstNode = (load<i64>(irqFns + ((k * 8) as usize)) as usize) as AstNode;
       // idtSetGate(idt, vec, fnAddr(handler), 0x8E as u8)
       let setCal: usize = newNode(NK_IDENT, 1, 1);
-      changetype<AstNode>(setCal).namePtr = "idtSetGate" as usize;
-      changetype<AstNode>(setCal).nameLen = 10;
+      (setCal as AstNode).namePtr = "idtSetGate" as usize;
+      (setCal as AstNode).nameLen = 10;
       let setCall: usize = newNode(NK_CALL, 1, 1);
-      changetype<AstNode>(setCall).left = setCal;
+      (setCall as AstNode).left = setCal;
 
       let aIdt: usize = newNode(NK_IDENT, 1, 1);
-      changetype<AstNode>(aIdt).namePtr = "idt" as usize;
-      changetype<AstNode>(aIdt).nameLen = 3;
+      (aIdt as AstNode).namePtr = "idt" as usize;
+      (aIdt as AstNode).nameLen = 3;
       appendChild(setCall, aIdt);
 
       let aVec: usize = newNode(NK_INT, 1, 1);
-      changetype<AstNode>(aVec).intVal = vec;
+      (aVec as AstNode).intVal = vec;
       appendChild(setCall, aVec);
 
       let fnAddrCal: usize = newNode(NK_IDENT, 1, 1);
-      changetype<AstNode>(fnAddrCal).namePtr = "fnAddr" as usize;
-      changetype<AstNode>(fnAddrCal).nameLen = 6;
+      (fnAddrCal as AstNode).namePtr = "fnAddr" as usize;
+      (fnAddrCal as AstNode).nameLen = 6;
       let fnAddrCall: usize = newNode(NK_CALL, 1, 1);
-      changetype<AstNode>(fnAddrCall).left = fnAddrCal;
+      (fnAddrCall as AstNode).left = fnAddrCal;
       let hIdent: usize = newNode(NK_IDENT, 1, 1);
-      changetype<AstNode>(hIdent).namePtr = hNode.namePtr;
-      changetype<AstNode>(hIdent).nameLen = hNode.nameLen;
+      (hIdent as AstNode).namePtr = hNode.namePtr;
+      (hIdent as AstNode).nameLen = hNode.nameLen;
       appendChild(fnAddrCall, hIdent);
       appendChild(setCall, fnAddrCall);
 
       let aFlags: usize = newNode(NK_INT, 1, 1);
-      changetype<AstNode>(aFlags).intVal = 0x8E;
+      (aFlags as AstNode).intVal = 0x8E;
       appendChild(setCall, aFlags);
 
       let stN: usize = newNode(NK_EXPR_STMT, 1, 1);
-      changetype<AstNode>(stN).left = setCall;
+      (stN as AstNode).left = setCall;
       appendChild(iBlk, stN);
     }
     iFn.right = iBlk;
@@ -731,13 +731,13 @@ export function verifyDiProgram(progPtr: usize): i32 {
   let provDestAttr: usize = alloc(128 * 8);
   let provCount: i32 = 0;
 
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if ((d.kind == NK_ENTITY || d.kind == NK_METACLASS || d.kind == NK_CLASS || d.kind == NK_STRUCT) && d.nameLen > 0) {
       let tid: i32 = internDiType(typeNames, typeLens, typeCntPtr, d.namePtr, d.nameLen);
       if (d.left != 0 && tid > 0) {
-        let baseRef: AstNode = changetype<AstNode>(d.left);
+        let baseRef: AstNode = d.left as AstNode;
         if (baseRef.nameLen > 0) {
           let pid: i32 = internDiType(typeNames, typeLens, typeCntPtr, baseRef.namePtr, baseRef.nameLen);
           if (pid > 0) {
@@ -747,7 +747,7 @@ export function verifyDiProgram(progPtr: usize): i32 {
         }
       }
       if (d.typeNode != 0 && tid > 0) {
-        let metaRef: AstNode = changetype<AstNode>(d.typeNode);
+        let metaRef: AstNode = d.typeNode as AstNode;
         if (metaRef.nameLen > 0) {
           let pid: i32 = internDiType(typeNames, typeLens, typeCntPtr, metaRef.namePtr, metaRef.nameLen);
           if (pid > 0) {
@@ -776,22 +776,22 @@ export function verifyDiProgram(progPtr: usize): i32 {
         lastDiNode = cur;
         let ch: usize = d.firstChild;
         while (ch != 0) {
-          let m: AstNode = changetype<AstNode>(ch);
+          let m: AstNode = ch as AstNode;
           if (m.kind == NK_FN && provCount < 128) {
             let fnAnn: usize = m.typeNode;
             let provAnn: usize = hasAnn(fnAnn, "Provide" as usize, 7);
             if (provAnn != 0 && m.extra != 0) {
-              let retTy: AstNode = changetype<AstNode>(m.extra);
+              let retTy: AstNode = m.extra as AstNode;
               let retTid: i32 = internDiType(typeNames, typeLens, typeCntPtr, retTy.namePtr, retTy.nameLen);
               let fNamed: usize = hasAnn(fnAnn, "Named" as usize, 5);
-              let qPtr: usize = fNamed != 0 ? changetype<AstNode>(fNamed).extPtr : 0;
-              let qLen: i32 = fNamed != 0 ? changetype<AstNode>(fNamed).extLen : 0;
+              let qPtr: usize = (fNamed as AstNode).extPtr if fNamed != 0 else 0;
+              let qLen: i32 = (fNamed as AstNode).extLen if fNamed != 0 else 0;
               let pCnt: i32 = 0;
               let p: usize = m.firstChild;
               while (p != 0) {
-                let pn: AstNode = changetype<AstNode>(p);
+                let pn: AstNode = p as AstNode;
                 if (pn.kind == NK_PARAM && pn.typeNode != 0) {
-                  let pTy: AstNode = changetype<AstNode>(pn.typeNode);
+                  let pTy: AstNode = pn.typeNode as AstNode;
                   internDiType(typeNames, typeLens, typeCntPtr, pTy.namePtr, pTy.nameLen);
                   pCnt += 1;
                 }
@@ -802,8 +802,8 @@ export function verifyDiProgram(progPtr: usize): i32 {
               store<i32>(provRetTid + ((provCount * 4) as usize), retTid);
               store<i64>(provQualPtr + ((provCount * 8) as usize), qPtr as i64);
               store<i32>(provQualLen + ((provCount * 4) as usize), qLen);
-              store<i32>(provIsTrans + ((provCount * 4) as usize), hasAnn(fnAnn, "Transient" as usize, 9) != 0 ? 1 : 0);
-              store<i32>(provIsDef + ((provCount * 4) as usize), hasAnn(fnAnn, "Default" as usize, 7) != 0 ? 1 : 0);
+              store<i32>(provIsTrans + ((provCount * 4) as usize), 1 if hasAnn(fnAnn, "Transient" as usize, 9) != 0 else 0);
+              store<i32>(provIsDef + ((provCount * 4) as usize), 1 if hasAnn(fnAnn, "Default" as usize, 7) != 0 else 0);
               provParamCnt[provCount] = pCnt;
               store<i32>(provDirectRef + ((provCount * 4) as usize), 0);
               provActive[provCount] = 1;
@@ -820,17 +820,17 @@ export function verifyDiProgram(progPtr: usize): i32 {
       let fnAnn: usize = d.typeNode;
       let provAnn: usize = hasAnn(fnAnn, "Provide" as usize, 7);
       if (provAnn != 0 && d.extra != 0 && provCount < 128) {
-        let retTy: AstNode = changetype<AstNode>(d.extra);
+        let retTy: AstNode = d.extra as AstNode;
         let retTid: i32 = internDiType(typeNames, typeLens, typeCntPtr, retTy.namePtr, retTy.nameLen);
         let fNamed: usize = hasAnn(fnAnn, "Named" as usize, 5);
-        let qPtr: usize = fNamed != 0 ? changetype<AstNode>(fNamed).extPtr : 0;
-        let qLen: i32 = fNamed != 0 ? changetype<AstNode>(fNamed).extLen : 0;
+        let qPtr: usize = (fNamed as AstNode).extPtr if fNamed != 0 else 0;
+        let qLen: i32 = (fNamed as AstNode).extLen if fNamed != 0 else 0;
         let pCnt: i32 = 0;
         let p: usize = d.firstChild;
         while (p != 0) {
-          let pn: AstNode = changetype<AstNode>(p);
+          let pn: AstNode = p as AstNode;
           if (pn.kind == NK_PARAM && pn.typeNode != 0) {
-            let pTy: AstNode = changetype<AstNode>(pn.typeNode);
+            let pTy: AstNode = pn.typeNode as AstNode;
             internDiType(typeNames, typeLens, typeCntPtr, pTy.namePtr, pTy.nameLen);
             pCnt += 1;
           }
@@ -841,8 +841,8 @@ export function verifyDiProgram(progPtr: usize): i32 {
         store<i32>(provRetTid + ((provCount * 4) as usize), retTid);
         store<i64>(provQualPtr + ((provCount * 8) as usize), qPtr as i64);
         store<i32>(provQualLen + ((provCount * 4) as usize), qLen);
-        store<i32>(provIsTrans + ((provCount * 4) as usize), hasAnn(fnAnn, "Transient" as usize, 9) != 0 ? 1 : 0);
-        store<i32>(provIsDef + ((provCount * 4) as usize), hasAnn(fnAnn, "Default" as usize, 7) != 0 ? 1 : 0);
+        store<i32>(provIsTrans + ((provCount * 4) as usize), 1 if hasAnn(fnAnn, "Transient" as usize, 9) != 0 else 0);
+        store<i32>(provIsDef + ((provCount * 4) as usize), 1 if hasAnn(fnAnn, "Default" as usize, 7) != 0 else 0);
         provParamCnt[provCount] = pCnt;
         store<i32>(provDirectRef + ((provCount * 4) as usize), 0);
         provActive[provCount] = 0;
@@ -859,9 +859,9 @@ export function verifyDiProgram(progPtr: usize): i32 {
   let scanFlagsPtr: ptr<i32> = alloc(4) as ptr<i32>;
   scanFlagsPtr[0] = 0;
   if (provCount > 0 || hasManagedOrModule) {
-    let rc: usize = changetype<AstNode>(progPtr).firstChild;
+    let rc: usize = (progPtr as AstNode).firstChild;
     while (rc != 0) {
-      let rd: AstNode = changetype<AstNode>(rc);
+      let rd: AstNode = rc as AstNode;
       if (rd.kind == NK_FN && (rd.op & 2) == 0 && rd.right != 0 && hasAnn(rd.typeNode, "Provide" as usize, 7) == 0) {
         scanDiRefsInAst(rd.right, 0, provNodes, provCount, provDirectRef, scanFlagsPtr);
       } else if (rd.kind == NK_GLOBAL_LET && rd.right != 0) {
@@ -869,7 +869,7 @@ export function verifyDiProgram(progPtr: usize): i32 {
       } else if (rd.kind == NK_CLASS || rd.kind == NK_ENTITY || rd.kind == NK_STRUCT) {
         let mc: usize = rd.firstChild;
         while (mc != 0) {
-          let mn: AstNode = changetype<AstNode>(mc);
+          let mn: AstNode = mc as AstNode;
           if (mn.kind == NK_FN && mn.right != 0 && hasAnn(mn.typeNode, "Provide" as usize, 7) == 0) {
             scanDiRefsInAst(mn.right, 0, provNodes, provCount, provDirectRef, scanFlagsPtr);
           }
@@ -894,7 +894,7 @@ export function verifyDiProgram(progPtr: usize): i32 {
       if (provScanned[i] == 0 && (load<i32>(provDirectRef + ((i * 4) as usize)) != 0 || provActive[i] != 0)) {
         provScanned[i] = 1;
         refProp = true;
-        let pn: AstNode = changetype<AstNode>(load<i64>(provNodes + ((i * 8) as usize)) as usize);
+        let pn: AstNode = (load<i64>(provNodes + ((i * 8) as usize)) as usize) as AstNode;
         if (pn.right != 0) {
           let subFlagsPtr: ptr<i32> = alloc(4) as ptr<i32>;
           subFlagsPtr[0] = 0;
@@ -912,45 +912,45 @@ export function verifyDiProgram(progPtr: usize): i32 {
   // Register @Managed providers and collect their requested dependency types
   for (let mi: i32 = 0; mi < managedCount; mi++) {
     let mPtr: usize = load<i64>(managedNodes + ((mi * 8) as usize)) as usize;
-    let d: AstNode = changetype<AstNode>(mPtr);
+    let d: AstNode = mPtr as AstNode;
     let tid: i32 = load<i32>(managedTids + ((mi * 4) as usize));
     let annChain: usize = d.extra;
     let managedAnn: usize = hasAnn(annChain, "Managed" as usize, 7);
     let namedAnn: usize = hasAnn(annChain, "Named" as usize, 5);
-    let qPtr: usize = namedAnn != 0 ? changetype<AstNode>(namedAnn).extPtr : changetype<AstNode>(managedAnn).extPtr;
-    let qLen: i32 = namedAnn != 0 ? changetype<AstNode>(namedAnn).extLen : changetype<AstNode>(managedAnn).extLen;
+    let qPtr: usize = (namedAnn as AstNode).extPtr if namedAnn != 0 else (managedAnn as AstNode).extPtr;
+    let qLen: i32 = (namedAnn as AstNode).extLen if namedAnn != 0 else (managedAnn as AstNode).extLen;
     let isTrans: bool = hasAnn(annChain, "Transient" as usize, 9) != 0;
-    let isDef: i32 = hasAnn(annChain, "Default" as usize, 7) != 0 ? 1 : 0;
+    let isDef: i32 = 1 if hasAnn(annChain, "Default" as usize, 7) != 0 else 0;
     let provId: i32 = diRegister(
-      diPtr, tid, qPtr, qLen, isTrans ? DI_SCOPE_TRANSIENT : DI_SCOPE_SINGLETON, isDef, 1, 0, 0
+      diPtr, tid, qPtr, qLen, DI_SCOPE_TRANSIENT if isTrans else DI_SCOPE_SINGLETON, isDef, 1, 0, 0
     );
 
     let ch: usize = d.firstChild;
     while (ch != 0) {
-      let m: AstNode = changetype<AstNode>(ch);
+      let m: AstNode = ch as AstNode;
       if ((m.kind == NK_PROP || m.kind == NK_FIELD) && m.typeNode != 0) {
         let fAnn: usize = m.extra;
         if (hasAnn(fAnn, "Inject" as usize, 6) != 0) {
-          let reqTy: AstNode = changetype<AstNode>(m.typeNode);
+          let reqTy: AstNode = m.typeNode as AstNode;
           let reqTid: i32 = internDiType(typeNames, typeLens, typeCntPtr, reqTy.namePtr, reqTy.nameLen);
           let fNamed: usize = hasAnn(fAnn, "Named" as usize, 5);
-          let fnPtr: usize = fNamed != 0 ? changetype<AstNode>(fNamed).extPtr : 0;
-          let fnLen: i32 = fNamed != 0 ? changetype<AstNode>(fNamed).extLen : 0;
+          let fnPtr: usize = (fNamed as AstNode).extPtr if fNamed != 0 else 0;
+          let fnLen: i32 = (fNamed as AstNode).extLen if fNamed != 0 else 0;
           diAddDependency(diPtr, provId, reqTid, fnPtr, fnLen);
           if (reqTid > 0 && reqTid < 512) requestedType[reqTid] = 1;
         }
       } else if (m.kind == 12 && sliceEq(m.namePtr, m.nameLen, "inject" as usize, 6)) {
         let ex: usize = m.firstChild;
         while (ex != 0) {
-          let exn: AstNode = changetype<AstNode>(ex);
+          let exn: AstNode = ex as AstNode;
           if (exn.kind == NK_CALL && exn.firstChild != 0) {
-            let reqTy: AstNode = changetype<AstNode>(exn.firstChild);
+            let reqTy: AstNode = exn.firstChild as AstNode;
             let reqTid: i32 = internDiType(typeNames, typeLens, typeCntPtr, reqTy.namePtr, reqTy.nameLen);
             let qArg: usize = reqTy.next;
             let fnPtr: usize = 0;
             let fnLen: i32 = 0;
             if (qArg != 0) {
-              let qn: AstNode = changetype<AstNode>(qArg);
+              let qn: AstNode = qArg as AstNode;
               fnPtr = qn.namePtr;
               fnLen = qn.nameLen;
             }
@@ -966,13 +966,13 @@ export function verifyDiProgram(progPtr: usize): i32 {
 
   // Activate directly-called @Provide functions and diBootAll-eligible @Provide functions
   for (let i: i32 = 0; i < provCount; i++) {
-    let pn: AstNode = changetype<AstNode>(load<i64>(provNodes + ((i * 8) as usize)) as usize);
+    let pn: AstNode = (load<i64>(provNodes + ((i * 8) as usize)) as usize) as AstNode;
     let allParamsHaveProviders: bool = true;
     let p: usize = pn.firstChild;
     while (p != 0) {
-      let par: AstNode = changetype<AstNode>(p);
+      let par: AstNode = p as AstNode;
       if (par.kind == NK_PARAM && par.typeNode != 0) {
-        let pTy: AstNode = changetype<AstNode>(par.typeNode);
+        let pTy: AstNode = par.typeNode as AstNode;
         let pTid: i32 = internDiType(typeNames, typeLens, typeCntPtr, pTy.namePtr, pTy.nameLen);
         if (!diHasProviderForType(pTid, managedTids, managedCount, provRetTid, provCount, parentOfTid)) {
           allParamsHaveProviders = false;
@@ -999,12 +999,12 @@ export function verifyDiProgram(progPtr: usize): i32 {
     changedReq = false;
     for (let i: i32 = 0; i < provCount; i++) {
       if (provCheckDeps[i] != 0) {
-        let pn: AstNode = changetype<AstNode>(load<i64>(provNodes + ((i * 8) as usize)) as usize);
+        let pn: AstNode = (load<i64>(provNodes + ((i * 8) as usize)) as usize) as AstNode;
         let p: usize = pn.firstChild;
         while (p != 0) {
-          let par: AstNode = changetype<AstNode>(p);
+          let par: AstNode = p as AstNode;
           if (par.kind == NK_PARAM && par.typeNode != 0) {
-            let pTy: AstNode = changetype<AstNode>(par.typeNode);
+            let pTy: AstNode = par.typeNode as AstNode;
             let pTid: i32 = internDiType(typeNames, typeLens, typeCntPtr, pTy.namePtr, pTy.nameLen);
             if (pTid > 0 && pTid < 512 && requestedType[pTid] == 0) {
               requestedType[pTid] = 1;
@@ -1041,14 +1041,14 @@ export function verifyDiProgram(progPtr: usize): i32 {
     activeCount += 1;
     let pNodePtr: usize = load<i64>(provNodes + ((i * 8) as usize)) as usize;
     lastDiNode = pNodePtr;
-    let pn: AstNode = changetype<AstNode>(pNodePtr);
+    let pn: AstNode = pNodePtr as AstNode;
     let rTid: i32 = load<i32>(provRetTid + ((i * 4) as usize));
     let qPtr: usize = load<i64>(provQualPtr + ((i * 8) as usize)) as usize;
     let qLen: i32 = load<i32>(provQualLen + ((i * 4) as usize));
     let isTrans: bool = load<i32>(provIsTrans + ((i * 4) as usize)) != 0;
     let isDef: i32 = load<i32>(provIsDef + ((i * 4) as usize));
     let provId: i32 = diRegister(
-      diPtr, rTid, qPtr, qLen, isTrans ? DI_SCOPE_TRANSIENT : DI_SCOPE_SINGLETON, isDef, 1, 0, 0
+      diPtr, rTid, qPtr, qLen, DI_SCOPE_TRANSIENT if isTrans else DI_SCOPE_SINGLETON, isDef, 1, 0, 0
     );
     if (!isTrans && !diTypeIsVoid(pn.extra)) {
       let initAttr: usize = load<i64>(provInitAttr + ((i * 8) as usize)) as usize;
@@ -1058,9 +1058,9 @@ export function verifyDiProgram(progPtr: usize): i32 {
     if (provCheckDeps[i] != 0) {
       let p: usize = pn.firstChild;
       while (p != 0) {
-        let par: AstNode = changetype<AstNode>(p);
+        let par: AstNode = p as AstNode;
         if (par.kind == NK_PARAM && par.typeNode != 0) {
-          let pTy: AstNode = changetype<AstNode>(par.typeNode);
+          let pTy: AstNode = par.typeNode as AstNode;
           let pTid: i32 = internDiType(typeNames, typeLens, typeCntPtr, pTy.namePtr, pTy.nameLen);
           diAddDependency(diPtr, provId, pTid, 0, 0);
         }
@@ -1072,7 +1072,7 @@ export function verifyDiProgram(progPtr: usize): i32 {
   if (managedCount == 0 && activeCount == 0) return 0;
 
   if (!diVerifyGraph(diPtr)) {
-    if (lastDiNode != 0) checkErrorCode(changetype<AstNode>(lastDiNode), CERR_DI_ERROR, 0, 0);
+    if (lastDiNode != 0) checkErrorCode(lastDiNode as AstNode, CERR_DI_ERROR, 0, 0);
     return 1;
   }
 
@@ -1080,20 +1080,20 @@ export function verifyDiProgram(progPtr: usize): i32 {
   for (let i: i32 = 0; i < provCount; i++) {
     if (provActive[i] == 0) continue;
     let pNodePtr: usize = load<i64>(provNodes + ((i * 8) as usize)) as usize;
-    let dn: AstNode = changetype<AstNode>(pNodePtr);
+    let dn: AstNode = pNodePtr as AstNode;
     if (hasAnn(dn.typeNode, "isr_safe" as usize, 8) != 0) {
       let pnPtr: usize = dn.firstChild;
       while (pnPtr != 0) {
-        let pn: AstNode = changetype<AstNode>(pnPtr);
+        let pn: AstNode = pnPtr as AstNode;
         if (pn.kind == NK_PARAM && pn.typeNode != 0) {
-          let pTy: AstNode = changetype<AstNode>(pn.typeNode);
+          let pTy: AstNode = pn.typeNode as AstNode;
           for (let j: i32 = 0; j < provCount; j++) {
             if (provActive[j] == 0) continue;
             let depNodePtr: usize = load<i64>(provNodes + ((j * 8) as usize)) as usize;
-            let depFn: AstNode = changetype<AstNode>(depNodePtr);
+            let depFn: AstNode = depNodePtr as AstNode;
             if (
               depFn.extra != 0 &&
-              sliceEq(changetype<AstNode>(depFn.extra).namePtr, changetype<AstNode>(depFn.extra).nameLen, pTy.namePtr, pTy.nameLen)
+              sliceEq((depFn.extra as AstNode).namePtr, (depFn.extra as AstNode).nameLen, pTy.namePtr, pTy.nameLen)
             ) {
               if (hasAnn(depFn.typeNode, "isr_safe" as usize, 8) == 0) {
                 checkErrorCode(dn, CERR_DI_ERROR, 0, 0);
@@ -1110,12 +1110,12 @@ export function verifyDiProgram(progPtr: usize): i32 {
   // Synthesize diBootAll() calling active top-level @Provide functions in topological dependency order
   if (referencesDiBootAll && findTargetFnNode(progPtr, "diBootAll" as usize, 9) == 0) {
     let bootFnPtr: usize = newNode(NK_FN, 1, 1);
-    let bootFn: AstNode = changetype<AstNode>(bootFnPtr);
+    let bootFn: AstNode = bootFnPtr as AstNode;
     bootFn.namePtr = "diBootAll" as usize;
     bootFn.nameLen = 9;
     let voidTy: usize = newNode(NK_IDENT, 1, 1);
-    changetype<AstNode>(voidTy).namePtr = "void" as usize;
-    changetype<AstNode>(voidTy).nameLen = 4;
+    (voidTy as AstNode).namePtr = "void" as usize;
+    (voidTy as AstNode).nameLen = 4;
     bootFn.extra = voidTy;
     let bootBlk: usize = newNode(NK_BLOCK, 1, 1);
     let bootCalls: i32 = 0;
@@ -1131,10 +1131,10 @@ export function verifyDiProgram(progPtr: usize): i32 {
     for (let i: i32 = 0; i < provCount && pCount < 64; i++) {
       if (provActive[i] == 0 || load<i32>(provInModule + ((i * 4) as usize)) != 0) continue;
       let bc: usize = load<i64>(provNodes + ((i * 8) as usize)) as usize;
-      let bn: AstNode = changetype<AstNode>(bc);
+      let bn: AstNode = bc as AstNode;
       store<i64>(pNodes + ((pCount * 8) as usize), bc as i64);
       store<i32>(pDone + ((pCount * 4) as usize), 0);
-      store<i32>(pIsDef + ((pCount * 4) as usize), hasAnn(bn.typeNode, "Default" as usize, 7) != 0 ? 1 : 0);
+      store<i32>(pIsDef + ((pCount * 4) as usize), 1 if hasAnn(bn.typeNode, "Default" as usize, 7) != 0 else 0);
       let vnLenPtr: ptr<i32> = alloc(4) as ptr<i32>;
       let vnPtr: usize = makeDiIdentName("__di_b_" as usize, 7, pCount, vnLenPtr);
       store<i64>(pVarNames + ((pCount * 8) as usize), vnPtr as i64);
@@ -1149,22 +1149,22 @@ export function verifyDiProgram(progPtr: usize): i32 {
       for (let pi: i32 = 0; pi < pCount; pi++) {
         if (load<i32>(pDone + ((pi * 4) as usize)) != 0) continue;
         let pNodePtr: usize = load<i64>(pNodes + ((pi * 8) as usize)) as usize;
-        let bn: AstNode = changetype<AstNode>(pNodePtr);
+        let bn: AstNode = pNodePtr as AstNode;
 
         // Check if every NK_PARAM has a resolved provider earlier in bootBlk
         let allDepsReady: bool = true;
         let par: usize = bn.firstChild;
         while (par != 0) {
-          let pn: AstNode = changetype<AstNode>(par);
+          let pn: AstNode = par as AstNode;
           if (pn.kind == NK_PARAM && pn.typeNode != 0) {
-            let pTy: AstNode = changetype<AstNode>(pn.typeNode);
+            let pTy: AstNode = pn.typeNode as AstNode;
             let matchedIdx: i32 = -1;
             let matchedDef: i32 = 0;
             for (let di: i32 = 0; di < pCount; di++) {
               if (load<i32>(pDone + ((di * 4) as usize)) == 0) continue;
-              let dn: AstNode = changetype<AstNode>(load<i64>(pNodes + ((di * 8) as usize)) as usize);
+              let dn: AstNode = (load<i64>(pNodes + ((di * 8) as usize)) as usize) as AstNode;
               if (dn.extra != 0) {
-                let dRet: AstNode = changetype<AstNode>(dn.extra);
+                let dRet: AstNode = dn.extra as AstNode;
                 if (sliceEq(dRet.namePtr, dRet.nameLen, pTy.namePtr, pTy.nameLen)) {
                   let dDef: i32 = load<i32>(pIsDef + ((di * 4) as usize));
                   if (matchedIdx < 0 || (dDef != 0 && matchedDef == 0)) {
@@ -1185,23 +1185,23 @@ export function verifyDiProgram(progPtr: usize): i32 {
 
         // Build call bn.name(depArg0, depArg1, ...)
         let cal: usize = newNode(NK_IDENT, bn.line, bn.col);
-        changetype<AstNode>(cal).namePtr = bn.namePtr;
-        changetype<AstNode>(cal).nameLen = bn.nameLen;
+        (cal as AstNode).namePtr = bn.namePtr;
+        (cal as AstNode).nameLen = bn.nameLen;
         let callN: usize = newNode(NK_CALL, bn.line, bn.col);
-        changetype<AstNode>(callN).left = cal;
+        (callN as AstNode).left = cal;
 
         let par2: usize = bn.firstChild;
         while (par2 != 0) {
-          let pn2: AstNode = changetype<AstNode>(par2);
+          let pn2: AstNode = par2 as AstNode;
           if (pn2.kind == NK_PARAM && pn2.typeNode != 0) {
-            let pTy2: AstNode = changetype<AstNode>(pn2.typeNode);
+            let pTy2: AstNode = pn2.typeNode as AstNode;
             let matchedIdx2: i32 = -1;
             let matchedDef2: i32 = 0;
             for (let di2: i32 = 0; di2 < pCount; di2++) {
               if (load<i32>(pDone + ((di2 * 4) as usize)) == 0) continue;
-              let dn2: AstNode = changetype<AstNode>(load<i64>(pNodes + ((di2 * 8) as usize)) as usize);
+              let dn2: AstNode = (load<i64>(pNodes + ((di2 * 8) as usize)) as usize) as AstNode;
               if (dn2.extra != 0) {
-                let dRet2: AstNode = changetype<AstNode>(dn2.extra);
+                let dRet2: AstNode = dn2.extra as AstNode;
                 if (sliceEq(dRet2.namePtr, dRet2.nameLen, pTy2.namePtr, pTy2.nameLen)) {
                   let dDef2: i32 = load<i32>(pIsDef + ((di2 * 4) as usize));
                   if (matchedIdx2 < 0 || (dDef2 != 0 && matchedDef2 == 0)) {
@@ -1213,8 +1213,8 @@ export function verifyDiProgram(progPtr: usize): i32 {
             }
             if (matchedIdx2 >= 0) {
               let argId: usize = newNode(NK_IDENT, bn.line, bn.col);
-              changetype<AstNode>(argId).namePtr = load<i64>(pVarNames + ((matchedIdx2 * 8) as usize)) as usize;
-              changetype<AstNode>(argId).nameLen = load<i32>(pVarLens + ((matchedIdx2 * 4) as usize));
+              (argId as AstNode).namePtr = load<i64>(pVarNames + ((matchedIdx2 * 8) as usize)) as usize;
+              (argId as AstNode).nameLen = load<i32>(pVarLens + ((matchedIdx2 * 4) as usize));
               appendChild(callN, argId);
             }
           }
@@ -1222,17 +1222,17 @@ export function verifyDiProgram(progPtr: usize): i32 {
         }
 
         // Bind to `let __di_b_i: <RetType> = callN;` unless return type is void
-        let isVoid: bool = bn.extra == 0 || sliceEq(changetype<AstNode>(bn.extra).namePtr, changetype<AstNode>(bn.extra).nameLen, "void" as usize, 4);
+        let isVoid: bool = bn.extra == 0 || sliceEq((bn.extra as AstNode).namePtr, (bn.extra as AstNode).nameLen, "void" as usize, 4);
         if (!isVoid) {
           let letN: usize = newNode(NK_LET, bn.line, bn.col);
-          changetype<AstNode>(letN).namePtr = load<i64>(pVarNames + ((pi * 8) as usize)) as usize;
-          changetype<AstNode>(letN).nameLen = load<i32>(pVarLens + ((pi * 4) as usize));
-          changetype<AstNode>(letN).typeNode = cloneTypeRef(bn.extra);
-          changetype<AstNode>(letN).right = callN;
+          (letN as AstNode).namePtr = load<i64>(pVarNames + ((pi * 8) as usize)) as usize;
+          (letN as AstNode).nameLen = load<i32>(pVarLens + ((pi * 4) as usize));
+          (letN as AstNode).typeNode = cloneTypeRef(bn.extra);
+          (letN as AstNode).right = callN;
           appendChild(bootBlk, letN);
         } else {
           let stN: usize = newNode(NK_EXPR_STMT, bn.line, bn.col);
-          changetype<AstNode>(stN).left = callN;
+          (stN as AstNode).left = callN;
           appendChild(bootBlk, stN);
         }
 

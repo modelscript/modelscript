@@ -11,13 +11,13 @@ import {
 } from "../languages/modelica/lsp-service";
 import { testFinish, testNew, testRun } from "../std/test/assert";
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
-fn findOffset(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): i32 {
+function findOffset(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): i32 {
   if (needleLen <= 0 || hayLen < needleLen) return -1;
   for (let i: i32 = 0; i <= hayLen - needleLen; i += 1) {
     let ok: bool = true;
@@ -32,11 +32,11 @@ fn findOffset(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): i32
   return -1;
 }
 
-fn containsSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bool {
+function containsSub(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bool {
   return findOffset(hayPtr, hayLen, needlePtr, needleLen) >= 0;
 }
 
-export fn test_lsp_component_hover_def_completions_tokens(): i32 {
+export function test_lsp_component_hover_def_completions_tokens(): i32 {
   let moPtr: usize = "
     connector Pin
       Real v;
@@ -89,7 +89,7 @@ export fn test_lsp_component_hover_def_completions_tokens(): i32 {
   return 0;
 }
 
-export fn test_lsp_structured_icon_diagram_graphics(): i32 {
+export function test_lsp_structured_icon_diagram_graphics(): i32 {
   let moPtr: usize = "
     model Resistor
       annotation(
@@ -138,7 +138,7 @@ export fn test_lsp_structured_icon_diagram_graphics(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let t: usize = testNew("modelica-lsp-graphics" as usize, 21);
   testRun(t, test_lsp_component_hover_def_completions_tokens(), "lsp_hover_def_comp_tokens" as usize, 25);
   testRun(t, test_lsp_structured_icon_diagram_graphics(), "lsp_structured_graphics" as usize, 23);

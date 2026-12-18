@@ -5,7 +5,7 @@ import { scratchAlloc, scratchMark, scratchReset } from "../../stage0/arena";
 import { stdAlloc, stdSliceEq } from "../../std/alloc/arena";
 import { hashMapU64Get, hashMapU64New, hashMapU64Set } from "../../std/collections/hashmap-u64";
 import { stringInternerIntern, stringInternerLen, stringInternerNew, stringInternerPtr } from "../../std/text/interner";
-import { QUERY_DUR_LOW, queryNew } from "../../std/incremental/query";
+import { QUERY_DUR_LOW, queryNew } from "../../std/query/query";
 import {
   WS_DOMAIN_MODELICA,
   wsBeginResourceUpdate,
@@ -13,7 +13,7 @@ import {
   wsNew,
   wsRegisterDocument,
   wsUpsertSymbol,
-} from "../../std/incremental/workspace-index";
+} from "../../std/query/workspace-index";
 import { LEX_IDENT } from "../../dsl/automata";
 import { cstAddChild, CstArena, cstNewNode, CstNode, cstSetField } from "../../dsl/linear-cst";
 import {
@@ -115,22 +115,22 @@ export struct MoClassTable {
 }
 
 @inline
-fn pairKey(a: i32, b: i32): u64 {
-  return (((a as u64) & (0xFFFFFFFF as u64)) << (32 as u64)) | ((b as u64) & (0xFFFFFFFF as u64));
+function pairKey(a: i32, b: i32): u64 {
+  return (((a as u64) & (0xFFFFFFFF as u64)) << (32u64)) | ((b as u64) & (0xFFFFFFFF as u64));
 }
 
-fn internJoinDot(internerPtr: usize, aPtr: usize, aLen: i32, bPtr: usize, bLen: i32): NameId {
+function internJoinDot(internerPtr: usize, aPtr: usize, aLen: i32, bPtr: usize, bLen: i32): NameId {
   let mark: usize = scratchMark();
   let buf: usize = scratchAlloc(aLen + 1 + bLen);
   if (aLen > 0) memory.copy(buf, aPtr, aLen);
-  store<u8>(buf + (aLen as usize), 46 as u8);
+  store<u8>(buf + (aLen as usize), 46u8);
   if (bLen > 0) memory.copy(buf + ((aLen + 1) as usize), bPtr, bLen);
   let id: NameId = stringInternerIntern(internerPtr, buf, aLen + 1 + bLen);
   scratchReset(mark);
   return id;
 }
 
-export fn moClassTableNew(arena: CstArena): MoClassTable {
+export function moClassTableNew(arena: CstArena): MoClassTable {
   let tbl: MoClassTable = stdAlloc(sizeof(MoClassTable)) as MoClassTable;
   tbl.arena = arena;
   tbl.qdbPtr = queryNew(65536);
@@ -158,7 +158,7 @@ export fn moClassTableNew(arena: CstArena): MoClassTable {
   return tbl;
 }
 
-fn addWildImport(tbl: MoClassTable, scopeClsId: ClassId, pkgQId: NameId): void {
+function addWildImport(tbl: MoClassTable, scopeClsId: ClassId, pkgQId: NameId): void {
   if (tbl.wildCount >= tbl.wildCap) {
     let nc: i32 = tbl.wildCap * 2;
     let ns: ptr<ClassId> = stdAlloc(nc * 4) as ptr<ClassId>;
@@ -173,7 +173,7 @@ fn addWildImport(tbl: MoClassTable, scopeClsId: ClassId, pkgQId: NameId): void {
     tbl.wildCap = nc;
   }
   let wi: i32 = tbl.wildCount;
-  let prevHead: i32 = hashMapU64Get(tbl.wildHeadMap, scopeClsId as u64, 0 as i64) as i32;
+  let prevHead: i32 = hashMapU64Get(tbl.wildHeadMap, scopeClsId as u64, 0i64) as i32;
   tbl.wildScopePtr[wi] = scopeClsId;
   tbl.wildPkgPtr[wi] = pkgQId;
   tbl.wildNextPtr[wi] = prevHead - 1;
@@ -181,12 +181,12 @@ fn addWildImport(tbl: MoClassTable, scopeClsId: ClassId, pkgQId: NameId): void {
   tbl.wildCount = wi + 1;
 }
 
-export fn moClassEntry(tbl: MoClassTable, classId: ClassId): MoClassEntry {
+export function moClassEntry(tbl: MoClassTable, classId: ClassId): MoClassEntry {
   if ((tbl as usize) == 0 || classId < 0 || classId >= tbl.classCount) return 0 as MoClassEntry;
   return ((tbl.classesPtr as usize) + ((classId * sizeof(MoClassEntry)) as usize)) as MoClassEntry;
 }
 
-fn addClassEntry(
+function addClassEntry(
   tbl: MoClassTable,
   cstNodeId: CstId,
   nameId: NameId,
@@ -211,7 +211,7 @@ fn addClassEntry(
   e.kindFlags = kindFlags;
   tbl.classCount = id + 1;
 
-  if (hashMapU64Get(tbl.byNameMap, nameId as u64, -1 as i64) < 0) {
+  if (hashMapU64Get(tbl.byNameMap, nameId as u64, -1i64) < 0) {
     hashMapU64Set(tbl.byNameMap, nameId as u64, id as i64);
   }
   hashMapU64Set(tbl.byParentNameMap, pairKey(parentClassId, nameId), id as i64);
@@ -219,7 +219,7 @@ fn addClassEntry(
   return id;
 }
 
-fn ensureWithinPackageChain(
+function ensureWithinPackageChain(
   tbl: MoClassTable,
   wp: usize,
   wl: i32,
@@ -232,7 +232,7 @@ fn ensureWithinPackageChain(
   let pos: i32 = 0;
   while (pos < wl) {
     let segStart: i32 = pos;
-    while (pos < wl && load<u8>(wp + (pos as usize)) != (46 as u8)) pos += 1;
+    while (pos < wl && load<u8>(wp + (pos as usize)) != (46u8)) pos += 1;
     let segLen: i32 = pos - segStart;
     if (segLen > 0) {
       let segPtr: usize = wp + (segStart as usize);
@@ -247,11 +247,11 @@ fn ensureWithinPackageChain(
           segLen
         );
       }
-      let existing: ClassId = hashMapU64Get(tbl.byParentNameMap, pairKey(curClsId, nameId), -1 as i64) as ClassId;
+      let existing: ClassId = hashMapU64Get(tbl.byParentNameMap, pairKey(curClsId, nameId), -1i64) as ClassId;
       if (existing >= 0) {
         curClsId = existing;
         let exCe: MoClassEntry = moClassEntry(tbl, existing);
-        curQId = (exCe as usize) != 0 ? exCe.qNameId : NAME_NONE;
+        curQId = exCe.qNameId if (exCe as usize) != 0 else NAME_NONE;
       } else {
         let sStart: i32 = baseSrcOff + segStart;
         let sEnd: i32 = baseSrcOff + pos;
@@ -261,7 +261,7 @@ fn ensureWithinPackageChain(
         cstSetField(arenaPtr, synthIdN, CST_F_NAME);
         cstAddChild(arenaPtr, synthClsN, synthIdN);
         let newClsId: ClassId = addClassEntry(tbl, synthClsN, nameId, qNameId, curClsId, MO_CLS_PACKAGE);
-        hashMapU64Set(tbl.synthMap, newClsId as u64, 1 as i64);
+        hashMapU64Set(tbl.synthMap, newClsId as u64, 1i64);
         let wsSymId: i32 = tbl.nextWsSymId;
         tbl.nextWsSymId += 1;
         wsUpsertSymbol(
@@ -284,12 +284,12 @@ fn ensureWithinPackageChain(
         curQId = qNameId;
       }
     }
-    if (pos < wl && load<u8>(wp + (pos as usize)) == (46 as u8)) pos += 1;
+    if (pos < wl && load<u8>(wp + (pos as usize)) == (46u8)) pos += 1;
   }
   return curClsId;
 }
 
-fn indexElementList(
+function indexElementList(
   tbl: MoClassTable,
   elListId: CstId,
   clsId: ClassId,
@@ -354,7 +354,7 @@ fn indexElementList(
   }
 }
 
-fn indexWalk(
+function indexWalk(
   tbl: MoClassTable,
   nodeId: CstId,
   parentClassId: ClassId,
@@ -381,14 +381,14 @@ fn indexWalk(
         } else {
           let wp: usize = cstTextPtr(arena, wNameId);
           let wl: i32 = cstTextLen(arena, wNameId);
-          if (wl > 1 && load<u8>(wp) == (46 as u8)) { wp += 1; wl -= 1; }
+          if (wl > 1 && load<u8>(wp) == (46u8)) { wp += 1; wl -= 1; }
           if (wl <= 0) {
             curWithinClsId = CLASS_NONE;
             curWithinQNameId = NAME_NONE;
           } else {
             curWithinClsId = ensureWithinPackageChain(tbl, wp, wl, cstStart(arena, wNameId), resourceId);
             let wce: MoClassEntry = moClassEntry(tbl, curWithinClsId);
-            curWithinQNameId = (wce as usize) != 0 ? wce.qNameId : NAME_NONE;
+            curWithinQNameId = wce.qNameId if (wce as usize) != 0 else NAME_NONE;
           }
         }
       } else if (cn.firstChild >= 0 && cn.kind == CST_R_TOP_CLASS) {
@@ -417,11 +417,11 @@ fn indexWalk(
           nameLen
         );
       }
-      let existingCls: ClassId = hashMapU64Get(tbl.byParentNameMap, pairKey(parentClassId, nameId), -1 as i64) as ClassId;
+      let existingCls: ClassId = hashMapU64Get(tbl.byParentNameMap, pairKey(parentClassId, nameId), -1i64) as ClassId;
       let clsId: ClassId = CLASS_NONE;
       let shouldUpsertSym: bool = true;
       if (existingCls >= 0) {
-        let isSynth: bool = hashMapU64Get(tbl.synthMap, existingCls as u64, 0 as i64) != 0;
+        let isSynth: bool = hashMapU64Get(tbl.synthMap, existingCls as u64, 0i64) != 0;
         let exCe: MoClassEntry = moClassEntry(tbl, existingCls);
         if ((exCe as usize) != 0) {
           let isPkgMerge: bool = (kindFlags & 255) == MO_CLS_PACKAGE || (exCe.kindFlags & 255) == MO_CLS_PACKAGE;
@@ -430,7 +430,7 @@ fn indexWalk(
             if (isSynth || (!moClassHasBody(arena, exCe.cstNodeId) && moClassHasBody(arena, nodeId))) {
               exCe.cstNodeId = nodeId;
               exCe.kindFlags = kindFlags;
-              hashMapU64Set(tbl.synthMap, existingCls as u64, 0 as i64);
+              hashMapU64Set(tbl.synthMap, existingCls as u64, 0i64);
             } else {
               shouldUpsertSym = false;
             }
@@ -468,7 +468,7 @@ fn indexWalk(
           if (tgtId >= 0) {
             let tPtr: usize = cstTextPtr(arena, tgtId);
             let tLen: i32 = cstTextLen(arena, tgtId);
-            if (tLen > 1 && load<u8>(tPtr) == (46 as u8)) { tPtr += 1; tLen -= 1; }
+            if (tLen > 1 && load<u8>(tPtr) == (46u8)) { tPtr += 1; tLen -= 1; }
             if (tLen > 0) {
               let tgtSymId: NameId = stringInternerIntern(tbl.internerPtr, tPtr, tLen);
               hashMapU64Set(tbl.importMap, pairKey(parentClassId, nameId), tgtSymId as i64);
@@ -486,7 +486,7 @@ fn indexWalk(
               } else if (cn.kind == CST_R_COMP_SECTION) {
                 let subEl: CstId = moFindChildRule(arena, cCh, CST_R_ELEMENT_LIST);
                 if (subEl >= 0) {
-                  let protFlag: i32 = moHasChildTok(arena, cCh, TOK_KW_PROTECTED) ? MO_PFX_PROTECTED : 0;
+                  let protFlag: i32 = MO_PFX_PROTECTED if moHasChildTok(arena, cCh, TOK_KW_PROTECTED) else 0;
                   indexElementList(tbl, subEl, clsId, qNameId, protFlag, resourceId);
                 }
               }
@@ -507,7 +507,7 @@ fn indexWalk(
     if (tgtNameId >= 0) {
       let tPtr: usize = cstTextPtr(arena, tgtNameId);
       let tLen: i32 = cstTextLen(arena, tgtNameId);
-      if (tLen > 1 && load<u8>(tPtr) == (46 as u8)) { tPtr += 1; tLen -= 1; }
+      if (tLen > 1 && load<u8>(tPtr) == (46u8)) { tPtr += 1; tLen -= 1; }
 
       if (sufId >= 0) {
         let ilId: CstId = moFindChildRule(arena, sufId, CST_R_IMPORT_LIST);
@@ -541,10 +541,10 @@ fn indexWalk(
       } else if (tLen > 0) {
         let lastDot: i32 = -1;
         for (let k: i32 = 0; k < tLen; k += 1) {
-          if (load<u8>(tPtr + (k as usize)) == (46 as u8)) lastDot = k;
+          if (load<u8>(tPtr + (k as usize)) == (46u8)) lastDot = k;
         }
-        let aliasPtr: usize = lastDot >= 0 ? tPtr + ((lastDot + 1) as usize) : tPtr;
-        let aliasLen: i32 = lastDot >= 0 ? tLen - (lastDot + 1) : tLen;
+        let aliasPtr: usize = tPtr + ((lastDot + 1) as usize) if lastDot >= 0 else tPtr;
+        let aliasLen: i32 = tLen - (lastDot + 1) if lastDot >= 0 else tLen;
         if (aliasLen > 0) {
           let aId: NameId = stringInternerIntern(tbl.internerPtr, aliasPtr, aliasLen);
           let fullId: NameId = stringInternerIntern(tbl.internerPtr, tPtr, tLen);
@@ -556,7 +556,7 @@ fn indexWalk(
   }
 }
 
-export fn moIndexProgram(arena: CstArena, rootId: CstId): MoClassTable {
+export function moIndexProgram(arena: CstArena, rootId: CstId): MoClassTable {
   let tbl: MoClassTable = moClassTableNew(arena);
   let resId: i32 = 1;
   wsRegisterDocument(tbl.wsPtr, resId, arena.srcPtr, arena.srcLen, arena as usize, rootId);
@@ -566,11 +566,11 @@ export fn moIndexProgram(arena: CstArena, rootId: CstId): MoClassTable {
   return tbl;
 }
 
-export fn moLookupClass(tbl: MoClassTable, scopeClassId: ClassId, namePtr: usize, nameLen: i32): ClassId {
+export function moLookupClass(tbl: MoClassTable, scopeClassId: ClassId, namePtr: usize, nameLen: i32): ClassId {
   return moLookupClassDepth(tbl, scopeClassId, namePtr, nameLen, 0);
 }
 
-fn lookupExtendsInElList(tbl: MoClassTable, curClsId: ClassId, elListId: CstId, qid: NameId, depth: i32, hasExtOut: ptr<i32>): ClassId {
+function lookupExtendsInElList(tbl: MoClassTable, curClsId: ClassId, elListId: CstId, qid: NameId, depth: i32, hasExtOut: ptr<i32>): ClassId {
   if (elListId < 0) return CLASS_NONE;
   let arena: CstArena = tbl.arena;
   let ch: CstId = cstFirstChild(arena, elListId);
@@ -584,7 +584,7 @@ fn lookupExtendsInElList(tbl: MoClassTable, curClsId: ClassId, elListId: CstId, 
         if (ts >= 0) {
           let bCls: ClassId = moLookupClassDepth(tbl, curClsId, cstTextPtr(arena, ts), cstTextLen(arena, ts), depth + 1);
           if (bCls >= 0) {
-            let hit: i64 = hashMapU64Get(tbl.byParentNameMap, pairKey(bCls, qid), -1 as i64);
+            let hit: i64 = hashMapU64Get(tbl.byParentNameMap, pairKey(bCls, qid), -1i64);
             if (hit >= 0) return hit as ClassId;
             let recHit: ClassId = lookupInBaseExtends(tbl, bCls, qid, depth + 1);
             if (recHit >= 0) return recHit;
@@ -597,27 +597,27 @@ fn lookupExtendsInElList(tbl: MoClassTable, curClsId: ClassId, elListId: CstId, 
   return CLASS_NONE;
 }
 
-fn lookupInBaseExtends(tbl: MoClassTable, curClsId: ClassId, qid: NameId, depth: i32): ClassId {
+function lookupInBaseExtends(tbl: MoClassTable, curClsId: ClassId, qid: NameId, depth: i32): ClassId {
   if (depth > 8 || curClsId < 0) return CLASS_NONE;
-  let hasExtFlag: i64 = hashMapU64Get(tbl.hasExtendsMap, curClsId as u64, 0 as i64);
+  let hasExtFlag: i64 = hashMapU64Get(tbl.hasExtendsMap, curClsId as u64, 0i64);
   if (hasExtFlag == 1) return CLASS_NONE;
   let extKey: u64 = pairKey(curClsId, qid);
-  let cached: i64 = hashMapU64Get(tbl.extLookupCache, extKey, 0 as i64);
+  let cached: i64 = hashMapU64Get(tbl.extLookupCache, extKey, 0i64);
   if (cached == -2) return CLASS_NONE;
   if (cached > 0) return (cached - 2) as ClassId;
 
   let ce: MoClassEntry = moClassEntry(tbl, curClsId);
   if ((ce as usize) == 0 || ce.cstNodeId < 0) {
-    hashMapU64Set(tbl.hasExtendsMap, curClsId as u64, 1 as i64);
+    hashMapU64Set(tbl.hasExtendsMap, curClsId as u64, 1i64);
     return CLASS_NONE;
   }
   let arena: CstArena = tbl.arena;
   let comp: CstId = moClassComposition(arena, ce.cstNodeId);
   if (comp < 0) {
-    hashMapU64Set(tbl.hasExtendsMap, curClsId as u64, 1 as i64);
+    hashMapU64Set(tbl.hasExtendsMap, curClsId as u64, 1i64);
     return CLASS_NONE;
   }
-  hashMapU64Set(tbl.extLookupCache, extKey, -2 as i64);
+  hashMapU64Set(tbl.extLookupCache, extKey, -2i64);
   let mark: usize = scratchMark();
   let hasExtBox: ptr<i32> = scratchAlloc(4) as ptr<i32>;
   hasExtBox[0] = 0;
@@ -640,18 +640,18 @@ fn lookupInBaseExtends(tbl: MoClassTable, curClsId: ClassId, qid: NameId, depth:
   let foundExt: i32 = hasExtBox[0];
   scratchReset(mark);
   if (hasExtFlag == 0) {
-    hashMapU64Set(tbl.hasExtendsMap, curClsId as u64, (foundExt != 0 ? 2 : 1) as i64);
+    hashMapU64Set(tbl.hasExtendsMap, curClsId as u64, (2 if foundExt != 0 else 1) as i64);
   }
   if (foundExt != 0 && (res >= 0 || depth <= 1)) {
     hashMapU64Set(tbl.extLookupCache, extKey, (res + 2) as i64);
   } else {
-    hashMapU64Set(tbl.extLookupCache, extKey, 0 as i64);
+    hashMapU64Set(tbl.extLookupCache, extKey, 0i64);
   }
   return res;
 }
 
-fn matchWildImportInScope(tbl: MoClassTable, scopeId: ClassId, np: usize, nl: i32, qid: NameId): ClassId {
-  let wi: i32 = (hashMapU64Get(tbl.wildHeadMap, scopeId as u64, 0 as i64) as i32) - 1;
+function matchWildImportInScope(tbl: MoClassTable, scopeId: ClassId, np: usize, nl: i32, qid: NameId): ClassId {
+  let wi: i32 = (hashMapU64Get(tbl.wildHeadMap, scopeId as u64, 0i64) as i32) - 1;
   while (wi >= 0) {
     let pkgQId: NameId = tbl.wildPkgPtr[wi];
     let fullId: NameId = internJoinDot(
@@ -661,11 +661,11 @@ fn matchWildImportInScope(tbl: MoClassTable, scopeId: ClassId, np: usize, nl: i3
       np,
       nl
     );
-    let wCls: i64 = hashMapU64Get(tbl.byQNameMap, fullId as u64, -1 as i64);
+    let wCls: i64 = hashMapU64Get(tbl.byQNameMap, fullId as u64, -1i64);
     if (wCls >= 0) return wCls as ClassId;
-    let pkgCls: i64 = hashMapU64Get(tbl.byQNameMap, pkgQId as u64, -1 as i64);
+    let pkgCls: i64 = hashMapU64Get(tbl.byQNameMap, pkgQId as u64, -1i64);
     if (pkgCls >= 0) {
-      let pkgMbr: i64 = hashMapU64Get(tbl.byParentNameMap, pairKey(pkgCls as i32, qid), -1 as i64);
+      let pkgMbr: i64 = hashMapU64Get(tbl.byParentNameMap, pairKey(pkgCls as i32, qid), -1i64);
       if (pkgMbr >= 0) return pkgMbr as ClassId;
     }
     wi = tbl.wildNextPtr[wi];
@@ -673,8 +673,8 @@ fn matchWildImportInScope(tbl: MoClassTable, scopeId: ClassId, np: usize, nl: i3
   return CLASS_NONE;
 }
 
-fn matchWildPrefixInScope(tbl: MoClassTable, scopeId: ClassId, np: usize, dotIdx: i32): i64 {
-  let wi: i32 = (hashMapU64Get(tbl.wildHeadMap, scopeId as u64, 0 as i64) as i32) - 1;
+function matchWildPrefixInScope(tbl: MoClassTable, scopeId: ClassId, np: usize, dotIdx: i32): i64 {
+  let wi: i32 = (hashMapU64Get(tbl.wildHeadMap, scopeId as u64, 0i64) as i32) - 1;
   while (wi >= 0) {
     let pkgQId: NameId = tbl.wildPkgPtr[wi];
     let fullPfxId: NameId = internJoinDot(
@@ -684,26 +684,26 @@ fn matchWildPrefixInScope(tbl: MoClassTable, scopeId: ClassId, np: usize, dotIdx
       np,
       dotIdx
     );
-    if (hashMapU64Get(tbl.byQNameMap, fullPfxId as u64, -1 as i64) >= 0) {
+    if (hashMapU64Get(tbl.byQNameMap, fullPfxId as u64, -1i64) >= 0) {
       return fullPfxId as i64;
     }
     wi = tbl.wildNextPtr[wi];
   }
-  return -1 as i64;
+  return -1i64;
 }
 
-fn lookupMemberInClassPath(tbl: MoClassTable, clsId: ClassId, restPtr: usize, restLen: i32, depth: i32): ClassId {
+function lookupMemberInClassPath(tbl: MoClassTable, clsId: ClassId, restPtr: usize, restLen: i32, depth: i32): ClassId {
   if (depth > 8 || clsId < 0 || restLen <= 0) return CLASS_NONE;
   let rCls: ClassId = moResolveClassAliasDepth(tbl, clsId, depth + 1);
   let dotPos: i32 = -1;
   for (let i: i32 = 0; i < restLen; i += 1) {
-    if (load<u8>(restPtr + (i as usize)) == (46 as u8)) { dotPos = i; break; }
+    if (load<u8>(restPtr + (i as usize)) == (46u8)) { dotPos = i; break; }
   }
-  let segLen: i32 = dotPos >= 0 ? dotPos : restLen;
+  let segLen: i32 = dotPos if dotPos >= 0 else restLen;
   if (segLen <= 0) return CLASS_NONE;
   let segId: NameId = stringInternerIntern(tbl.internerPtr, restPtr, segLen);
   let nextCls: ClassId = CLASS_NONE;
-  let hit: i64 = hashMapU64Get(tbl.byParentNameMap, pairKey(rCls, segId), -1 as i64);
+  let hit: i64 = hashMapU64Get(tbl.byParentNameMap, pairKey(rCls, segId), -1i64);
   if (hit >= 0) {
     nextCls = hit as ClassId;
   } else {
@@ -711,9 +711,9 @@ fn lookupMemberInClassPath(tbl: MoClassTable, clsId: ClassId, restPtr: usize, re
     if (extHit >= 0) {
       nextCls = extHit;
     } else {
-      let impQId: i64 = hashMapU64Get(tbl.importMap, pairKey(rCls, segId), -1 as i64);
+      let impQId: i64 = hashMapU64Get(tbl.importMap, pairKey(rCls, segId), -1i64);
       if (impQId >= 0) {
-        let impCls: i64 = hashMapU64Get(tbl.byQNameMap, impQId as u64, -1 as i64);
+        let impCls: i64 = hashMapU64Get(tbl.byQNameMap, impQId as u64, -1i64);
         if (impCls >= 0) nextCls = impCls as ClassId;
         else nextCls = moLookupClassDepth(tbl, CLASS_NONE, stringInternerPtr(tbl.internerPtr, impQId as NameId), stringInternerLen(tbl.internerPtr, impQId as NameId), depth + 1);
       }
@@ -724,37 +724,37 @@ fn lookupMemberInClassPath(tbl: MoClassTable, clsId: ClassId, restPtr: usize, re
   return lookupMemberInClassPath(tbl, nextCls, restPtr + ((dotPos + 1) as usize), restLen - dotPos - 1, depth + 1);
 }
 
-fn moLookupClassDepth(tbl: MoClassTable, scopeClassId: ClassId, namePtr: usize, nameLen: i32, depth: i32): ClassId {
+function moLookupClassDepth(tbl: MoClassTable, scopeClassId: ClassId, namePtr: usize, nameLen: i32, depth: i32): ClassId {
   if ((tbl as usize) == 0 || depth > 8 || nameLen <= 0) return CLASS_NONE;
   let np: usize = namePtr;
   let nl: i32 = nameLen;
   let hadLeadingDot: bool = false;
-  if (nl > 1 && load<u8>(np) == (46 as u8)) {
+  if (nl > 1 && load<u8>(np) == (46u8)) {
     hadLeadingDot = true;
     np += 1;
     nl -= 1;
   }
   let qid: NameId = stringInternerIntern(tbl.internerPtr, np, nl);
   if (hadLeadingDot) {
-    let qHit: i64 = hashMapU64Get(tbl.byQNameMap, qid as u64, -1 as i64);
-    return qHit >= 0 ? (qHit as ClassId) : CLASS_NONE;
+    let qHit: i64 = hashMapU64Get(tbl.byQNameMap, qid as u64, -1i64);
+    return (qHit as ClassId) if qHit >= 0 else CLASS_NONE;
   }
 
   let cacheKey: u64 = pairKey(scopeClassId, qid);
-  let cached: i64 = hashMapU64Get(tbl.lookupCache, cacheKey, 0 as i64);
+  let cached: i64 = hashMapU64Get(tbl.lookupCache, cacheKey, 0i64);
   if (cached == -2) return CLASS_NONE;
   if (cached > 0) return (cached - 2) as ClassId;
-  hashMapU64Set(tbl.lookupCache, cacheKey, -2 as i64);
+  hashMapU64Set(tbl.lookupCache, cacheKey, -2i64);
 
   let res: ClassId = CLASS_NONE;
   let cur: ClassId = scopeClassId;
   let hitEncapsulated: bool = false;
   while (cur >= 0) {
-    let hit: i64 = hashMapU64Get(tbl.byParentNameMap, pairKey(cur, qid), -1 as i64);
+    let hit: i64 = hashMapU64Get(tbl.byParentNameMap, pairKey(cur, qid), -1i64);
     if (hit >= 0) { res = hit as ClassId; break; }
-    let impQId: i64 = hashMapU64Get(tbl.importMap, pairKey(cur, qid), -1 as i64);
+    let impQId: i64 = hashMapU64Get(tbl.importMap, pairKey(cur, qid), -1i64);
     if (impQId >= 0) {
-      let impCls: i64 = hashMapU64Get(tbl.byQNameMap, impQId as u64, -1 as i64);
+      let impCls: i64 = hashMapU64Get(tbl.byQNameMap, impQId as u64, -1i64);
       if (impCls >= 0) { res = impCls as ClassId; break; }
       let recImp: ClassId = moLookupClassDepth(
         tbl,
@@ -779,14 +779,14 @@ fn moLookupClassDepth(tbl: MoClassTable, scopeClassId: ClassId, namePtr: usize, 
   }
 
   if (res < 0 && !hitEncapsulated) {
-    let topDirectHit: i64 = hashMapU64Get(tbl.byParentNameMap, pairKey(-1, qid), -1 as i64);
+    let topDirectHit: i64 = hashMapU64Get(tbl.byParentNameMap, pairKey(-1, qid), -1i64);
     if (topDirectHit >= 0) res = topDirectHit as ClassId;
   }
 
   if (res < 0 && !hitEncapsulated) {
-    let topImpQId: i64 = hashMapU64Get(tbl.importMap, pairKey(-1, qid), -1 as i64);
+    let topImpQId: i64 = hashMapU64Get(tbl.importMap, pairKey(-1, qid), -1i64);
     if (topImpQId >= 0) {
-      let topImpCls: i64 = hashMapU64Get(tbl.byQNameMap, topImpQId as u64, -1 as i64);
+      let topImpCls: i64 = hashMapU64Get(tbl.byQNameMap, topImpQId as u64, -1i64);
       if (topImpCls >= 0) res = topImpCls as ClassId;
     }
   }
@@ -795,17 +795,17 @@ fn moLookupClassDepth(tbl: MoClassTable, scopeClassId: ClassId, namePtr: usize, 
   if (res < 0) {
     let dotIdx: i32 = -1;
     for (let i: i32 = 0; i < nl; i += 1) {
-      if (load<u8>(np + (i as usize)) == (46 as u8)) { dotIdx = i; break; }
+      if (load<u8>(np + (i as usize)) == (46u8)) { dotIdx = i; break; }
     }
     if (dotIdx > 0 && dotIdx + 1 < nl) {
       let pfxId: NameId = stringInternerIntern(tbl.internerPtr, np, dotIdx);
-      let mappedQId: i64 = -1 as i64;
+      let mappedQId: i64 = -1i64;
       let mappedCls: ClassId = CLASS_NONE;
       let sc: ClassId = scopeClassId;
       while (sc >= 0 && mappedQId < 0) {
-        mappedQId = hashMapU64Get(tbl.importMap, pairKey(sc, pfxId), -1 as i64);
+        mappedQId = hashMapU64Get(tbl.importMap, pairKey(sc, pfxId), -1i64);
         if (mappedQId < 0) {
-          let pCls: i64 = hashMapU64Get(tbl.byParentNameMap, pairKey(sc, pfxId), -1 as i64);
+          let pCls: i64 = hashMapU64Get(tbl.byParentNameMap, pairKey(sc, pfxId), -1i64);
           if (pCls >= 0) {
             let rPCls: ClassId = moResolveClassAliasDepth(tbl, pCls as ClassId, depth + 1);
             mappedCls = rPCls;
@@ -830,9 +830,9 @@ fn moLookupClassDepth(tbl: MoClassTable, scopeClassId: ClassId, namePtr: usize, 
         if ((sce as usize) == 0 || (sce.kindFlags & MO_CLS_ENCAPSULATED_FLAG) != 0) break;
         sc = sce.parentClassId;
       }
-      if (mappedQId < 0 && !hitEncapsulated) mappedQId = hashMapU64Get(tbl.importMap, pairKey(-1, pfxId), -1 as i64);
+      if (mappedQId < 0 && !hitEncapsulated) mappedQId = hashMapU64Get(tbl.importMap, pairKey(-1, pfxId), -1i64);
       if (mappedQId < 0 && !hitEncapsulated) {
-        let topPfxCls: i64 = hashMapU64Get(tbl.byParentNameMap, pairKey(-1, pfxId), -1 as i64);
+        let topPfxCls: i64 = hashMapU64Get(tbl.byParentNameMap, pairKey(-1, pfxId), -1i64);
         if (topPfxCls >= 0) {
           let rTop: ClassId = moResolveClassAliasDepth(tbl, topPfxCls as ClassId, depth + 1);
           mappedCls = rTop;
@@ -841,7 +841,7 @@ fn moLookupClassDepth(tbl: MoClassTable, scopeClassId: ClassId, namePtr: usize, 
         }
       }
       if (mappedCls < 0 && mappedQId >= 0) {
-        let qCls: i64 = hashMapU64Get(tbl.byQNameMap, mappedQId as u64, -1 as i64);
+        let qCls: i64 = hashMapU64Get(tbl.byQNameMap, mappedQId as u64, -1i64);
         if (qCls >= 0) mappedCls = qCls as ClassId;
         else mappedCls = moLookupClassDepth(tbl, scopeClassId, stringInternerPtr(tbl.internerPtr, mappedQId as NameId), stringInternerLen(tbl.internerPtr, mappedQId as NameId), depth + 1);
       }
@@ -864,36 +864,36 @@ fn moLookupClassDepth(tbl: MoClassTable, scopeClassId: ClassId, namePtr: usize, 
         scratchReset(mark);
       }
       if (res < 0 && !hitEncapsulated) {
-        let qHit: i64 = hashMapU64Get(tbl.byQNameMap, qid as u64, -1 as i64);
+        let qHit: i64 = hashMapU64Get(tbl.byQNameMap, qid as u64, -1i64);
         if (qHit >= 0) res = qHit as ClassId;
       }
     }
   }
 
   if (res < 0 && !hitEncapsulated) {
-    let topHit: i64 = hashMapU64Get(tbl.byParentNameMap, pairKey(-1, qid), -1 as i64);
+    let topHit: i64 = hashMapU64Get(tbl.byParentNameMap, pairKey(-1, qid), -1i64);
     if (topHit >= 0) {
       res = topHit as ClassId;
     } else {
-      res = hashMapU64Get(tbl.byNameMap, qid as u64, -1 as i64) as ClassId;
+      res = hashMapU64Get(tbl.byNameMap, qid as u64, -1i64) as ClassId;
     }
   }
 
   if (res >= 0 || depth == 0) {
     hashMapU64Set(tbl.lookupCache, cacheKey, (res + 2) as i64);
   } else {
-    hashMapU64Set(tbl.lookupCache, cacheKey, 0 as i64);
+    hashMapU64Set(tbl.lookupCache, cacheKey, 0i64);
   }
   return res;
 }
 
-fn moResolveClassAliasDepth(tbl: MoClassTable, classId: ClassId, depth: i32): ClassId {
+function moResolveClassAliasDepth(tbl: MoClassTable, classId: ClassId, depth: i32): ClassId {
   if ((tbl as usize) == 0 || classId < 0 || depth > 8) return classId;
-  let cached: i64 = hashMapU64Get(tbl.aliasCache, classId as u64, 0 as i64);
+  let cached: i64 = hashMapU64Get(tbl.aliasCache, classId as u64, 0i64);
   if (cached == -2) return classId;
   if (cached > 0) return (cached - 1) as ClassId;
 
-  hashMapU64Set(tbl.aliasCache, classId as u64, -2 as i64);
+  hashMapU64Set(tbl.aliasCache, classId as u64, -2i64);
   let cur: ClassId = classId;
   let arena: CstArena = tbl.arena;
   for (let d: i32 = 0; d < 8 && cur >= 0; d += 1) {
@@ -906,28 +906,28 @@ fn moResolveClassAliasDepth(tbl: MoClassTable, classId: ClassId, depth: i32): Cl
     if (extTarget < 0) break;
     let nextCls: ClassId = moLookupClassDepth(tbl, cur, cstTextPtr(arena, extTarget), cstTextLen(arena, extTarget), depth + 1);
     if (nextCls < 0 || nextCls == cur) break;
-    if (hashMapU64Get(tbl.aliasCache, nextCls as u64, 0 as i64) == -2) break;
+    if (hashMapU64Get(tbl.aliasCache, nextCls as u64, 0i64) == -2) break;
     cur = nextCls;
   }
   hashMapU64Set(tbl.aliasCache, classId as u64, (cur + 1) as i64);
   return cur;
 }
 
-export fn moResolveClassAlias(tbl: MoClassTable, classId: ClassId): ClassId {
+export function moResolveClassAlias(tbl: MoClassTable, classId: ClassId): ClassId {
   return moResolveClassAliasDepth(tbl, classId, 0);
 }
 
-export fn moClassIsEncapsulated(tbl: MoClassTable, classId: ClassId): bool {
+export function moClassIsEncapsulated(tbl: MoClassTable, classId: ClassId): bool {
   let ce: MoClassEntry = moClassEntry(tbl, classId);
   return (ce as usize) != 0 && (ce.kindFlags & MO_CLS_ENCAPSULATED_FLAG) != 0;
 }
 
-export fn moClassIsOperator(tbl: MoClassTable, classId: ClassId): bool {
+export function moClassIsOperator(tbl: MoClassTable, classId: ClassId): bool {
   let ce: MoClassEntry = moClassEntry(tbl, classId);
   return (ce as usize) != 0 && (ce.kindFlags & MO_CLS_OPERATOR_FLAG) != 0;
 }
 
-export fn moIsEnumClass(tbl: MoClassTable, classId: ClassId): bool {
+export function moIsEnumClass(tbl: MoClassTable, classId: ClassId): bool {
   let rc: ClassId = moResolveClassAlias(tbl, classId);
   let ce: MoClassEntry = moClassEntry(tbl, rc);
   if ((ce as usize) == 0) return false;
@@ -936,25 +936,25 @@ export fn moIsEnumClass(tbl: MoClassTable, classId: ClassId): bool {
   return spec >= 0 && moIsRule(arena, spec, CST_R_SHORT_CLASS_SPECIFIER) && moHasChildTok(arena, spec, TOK_KW_ENUMERATION);
 }
 
-export fn moIsExpandableConnector(tbl: MoClassTable, classId: ClassId): bool {
+export function moIsExpandableConnector(tbl: MoClassTable, classId: ClassId): bool {
   let rc: ClassId = moResolveClassAlias(tbl, classId);
   let ce: MoClassEntry = moClassEntry(tbl, rc);
   return (ce as usize) != 0 && (ce.kindFlags & MO_CLS_EXPANDABLE_FLAG) != 0;
 }
 
-export fn moIsConnectorClass(tbl: MoClassTable, classId: ClassId): bool {
+export function moIsConnectorClass(tbl: MoClassTable, classId: ClassId): bool {
   let rc: ClassId = moResolveClassAlias(tbl, classId);
   let ce: MoClassEntry = moClassEntry(tbl, rc);
   return (ce as usize) != 0 && (ce.kindFlags & 255) == MO_CLS_CONNECTOR;
 }
 
-export fn moIsRecordClass(tbl: MoClassTable, classId: ClassId): bool {
+export function moIsRecordClass(tbl: MoClassTable, classId: ClassId): bool {
   let rc: ClassId = moResolveClassAlias(tbl, classId);
   let ce: MoClassEntry = moClassEntry(tbl, rc);
   return (ce as usize) != 0 && (ce.kindFlags & 255) == MO_CLS_RECORD;
 }
 
-export fn moResolveImportAliasSlice(
+export function moResolveImportAliasSlice(
   tbl: MoClassTable,
   scopeClassId: ClassId,
   np: usize,
@@ -967,7 +967,7 @@ export fn moResolveImportAliasSlice(
   let cur: ClassId = scopeClassId;
   let hitEnc: bool = false;
   while (cur >= 0) {
-    let impQId: i64 = hashMapU64Get(tbl.importMap, pairKey(cur, qid), -1 as i64);
+    let impQId: i64 = hashMapU64Get(tbl.importMap, pairKey(cur, qid), -1i64);
     if (impQId >= 0) {
       outPtrBox[0] = stringInternerPtr(tbl.internerPtr, impQId as NameId);
       outLenBox[0] = stringInternerLen(tbl.internerPtr, impQId as NameId);
@@ -981,7 +981,7 @@ export fn moResolveImportAliasSlice(
     cur = ce.parentClassId;
   }
   if (!hitEnc) {
-    let topImp: i64 = hashMapU64Get(tbl.importMap, pairKey(-1, qid), -1 as i64);
+    let topImp: i64 = hashMapU64Get(tbl.importMap, pairKey(-1, qid), -1i64);
     if (topImp >= 0) {
       outPtrBox[0] = stringInternerPtr(tbl.internerPtr, topImp as NameId);
       outLenBox[0] = stringInternerLen(tbl.internerPtr, topImp as NameId);
@@ -991,7 +991,7 @@ export fn moResolveImportAliasSlice(
   return false;
 }
 
-export fn moIsFunctionClass(tbl: MoClassTable, classId: ClassId): bool {
+export function moIsFunctionClass(tbl: MoClassTable, classId: ClassId): bool {
   let rc: ClassId = moResolveClassAlias(tbl, classId);
   let ce: MoClassEntry = moClassEntry(tbl, rc);
   return (ce as usize) != 0 && (ce.kindFlags & 255) == MO_CLS_FUNCTION;

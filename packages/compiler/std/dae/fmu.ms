@@ -14,8 +14,8 @@ import {
   DaeVarRec,
 } from "./dae-builder";
 
-export fn daeEmitFmuXml(bp: usize, guidPtr: usize, guidLen: i32): usize {
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+export function daeEmitFmuXml(bp: usize, guidPtr: usize, guidLen: i32): usize {
+  let b: DaeBuilder = bp as DaeBuilder;
   let buf: usize = stdBufNew(4096);
   stdBufStr(buf, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" as ptr<u8>);
   stdBufStr(buf, "<fmiModelDescription fmiVersion=\"2.0\" modelName=\"" as ptr<u8>);
@@ -33,7 +33,7 @@ export fn daeEmitFmuXml(bp: usize, guidPtr: usize, guidLen: i32): usize {
 
   let vr: i32 = 0;
   for (let i: i32 = 0; i < b.varCount; i += 1) {
-    let v: DaeVarRec = changetype<DaeVarRec>(dbVarPtr(bp, i));
+    let v: DaeVarRec = dbVarPtr(bp, i) as DaeVarRec;
     if (v.removed != 0) continue;
     stdBufStr(buf, "    <ScalarVariable name=\"" as ptr<u8>);
     stdBufSlice(buf, dbStrPtr(bp, v.nameId), dbStrLen(bp, v.nameId));
@@ -78,7 +78,7 @@ export struct FmuEmitter {
   version: i32;
   kind: i32;
 
-  fn create(daePtr: usize): ptr<FmuEmitter> {
+  create(daePtr: usize): ptr<FmuEmitter> {
     let p: usize = stdAlloc(sizeof(FmuEmitter));
     let e: ptr<FmuEmitter> = p as ptr<FmuEmitter>;
     e.daePtr = daePtr;
@@ -87,11 +87,11 @@ export struct FmuEmitter {
     return e;
   }
 
-  fn fromBuilder(b: ptr<DaeBuilder>): ptr<FmuEmitter> {
+  fromBuilder(b: ptr<DaeBuilder>): ptr<FmuEmitter> {
     return FmuEmitter.create(b as usize);
   }
 
-  fn emitXml(self: ptr<FmuEmitter>, guidPtr: usize, guidLen: i32): usize {
-    return daeEmitFmuXml(self.daePtr, guidPtr, guidLen);
+  emitXml(guidPtr: usize, guidLen: i32): usize {
+    return daeEmitFmuXml(this.daePtr, guidPtr, guidLen);
   }
 }

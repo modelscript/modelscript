@@ -61,13 +61,13 @@ function copyAstNode(dst: AstNode, src: AstNode): void {
 
 function foldExpr(exprPtr: usize): void {
   if (exprPtr == 0) return;
-  let node = changetype<AstNode>(exprPtr);
+  let node = exprPtr as AstNode;
   let k = node.kind;
 
   if (k == NK_UNARY) {
     foldExpr(node.left);
     if (node.left != 0) {
-      let inner = changetype<AstNode>(node.left);
+      let inner = node.left as AstNode;
       if (inner.kind == NK_INT) {
         if (node.op == TK_MINUS) {
           node.kind = NK_INT;
@@ -79,12 +79,12 @@ function foldExpr(exprPtr: usize): void {
           node.left = 0;
         } else if (node.op == TK_BANG) {
           node.kind = NK_BOOL;
-          node.intVal = inner.intVal == 0 ? 1 : 0;
+          node.intVal = 1 if inner.intVal == 0 else 0;
           node.left = 0;
         }
       } else if (inner.kind == NK_BOOL && node.op == TK_BANG) {
         node.kind = NK_BOOL;
-        node.intVal = inner.intVal == 0 ? 1 : 0;
+        node.intVal = 1 if inner.intVal == 0 else 0;
         node.left = 0;
       } else if (inner.kind == NK_FLOAT && node.op == TK_MINUS) {
         node.kind = NK_FLOAT;
@@ -99,8 +99,8 @@ function foldExpr(exprPtr: usize): void {
     foldExpr(node.left);
     foldExpr(node.right);
     if (node.left == 0 || node.right == 0) return;
-    let l = changetype<AstNode>(node.left);
-    let r = changetype<AstNode>(node.right);
+    let l = node.left as AstNode;
+    let r = node.right as AstNode;
     let op = node.op;
 
     if (l.kind == NK_INT && r.kind == NK_INT && node.intVal != TY_F64) {
@@ -120,16 +120,16 @@ function foldExpr(exprPtr: usize): void {
       else if (op == TK_CARET) foldedInt = a ^ b;
       else if (op == TK_SHL) foldedInt = a << b;
       else if (op == TK_SHR) foldedInt = a >> b;
-      else if (op == TK_EQEQ) { foldedInt = a == b ? 1 : 0; isBool = true; }
-      else if (op == TK_NEQ) { foldedInt = a != b ? 1 : 0; isBool = true; }
-      else if (op == TK_LT) { foldedInt = a < b ? 1 : 0; isBool = true; }
-      else if (op == TK_GT) { foldedInt = a > b ? 1 : 0; isBool = true; }
-      else if (op == TK_LTE) { foldedInt = a <= b ? 1 : 0; isBool = true; }
-      else if (op == TK_GTE) { foldedInt = a >= b ? 1 : 0; isBool = true; }
+      else if (op == TK_EQEQ) { foldedInt = 1 if a == b else 0; isBool = true; }
+      else if (op == TK_NEQ) { foldedInt = 1 if a != b else 0; isBool = true; }
+      else if (op == TK_LT) { foldedInt = 1 if a < b else 0; isBool = true; }
+      else if (op == TK_GT) { foldedInt = 1 if a > b else 0; isBool = true; }
+      else if (op == TK_LTE) { foldedInt = 1 if a <= b else 0; isBool = true; }
+      else if (op == TK_GTE) { foldedInt = 1 if a >= b else 0; isBool = true; }
       else ok = false;
 
       if (ok) {
-        node.kind = isBool ? NK_BOOL : NK_INT;
+        node.kind = NK_BOOL if isBool else NK_INT;
         node.intVal = foldedInt;
         node.left = 0;
         node.right = 0;
@@ -160,12 +160,12 @@ function foldExpr(exprPtr: usize): void {
       else if (op == TK_MINUS) { node.kind = NK_FLOAT; node.floatVal = af - bf; node.left = 0; node.right = 0; }
       else if (op == TK_STAR) { node.kind = NK_FLOAT; node.floatVal = af * bf; node.left = 0; node.right = 0; }
       else if (op == TK_SLASH) { node.kind = NK_FLOAT; node.floatVal = af / bf; node.left = 0; node.right = 0; }
-      else if (op == TK_EQEQ) { node.kind = NK_BOOL; node.intVal = af == bf ? 1 : 0; node.left = 0; node.right = 0; }
-      else if (op == TK_NEQ) { node.kind = NK_BOOL; node.intVal = af != bf ? 1 : 0; node.left = 0; node.right = 0; }
-      else if (op == TK_LT) { node.kind = NK_BOOL; node.intVal = af < bf ? 1 : 0; node.left = 0; node.right = 0; }
-      else if (op == TK_GT) { node.kind = NK_BOOL; node.intVal = af > bf ? 1 : 0; node.left = 0; node.right = 0; }
-      else if (op == TK_LTE) { node.kind = NK_BOOL; node.intVal = af <= bf ? 1 : 0; node.left = 0; node.right = 0; }
-      else if (op == TK_GTE) { node.kind = NK_BOOL; node.intVal = af >= bf ? 1 : 0; node.left = 0; node.right = 0; }
+      else if (op == TK_EQEQ) { node.kind = NK_BOOL; node.intVal = 1 if af == bf else 0; node.left = 0; node.right = 0; }
+      else if (op == TK_NEQ) { node.kind = NK_BOOL; node.intVal = 1 if af != bf else 0; node.left = 0; node.right = 0; }
+      else if (op == TK_LT) { node.kind = NK_BOOL; node.intVal = 1 if af < bf else 0; node.left = 0; node.right = 0; }
+      else if (op == TK_GT) { node.kind = NK_BOOL; node.intVal = 1 if af > bf else 0; node.left = 0; node.right = 0; }
+      else if (op == TK_LTE) { node.kind = NK_BOOL; node.intVal = 1 if af <= bf else 0; node.left = 0; node.right = 0; }
+      else if (op == TK_GTE) { node.kind = NK_BOOL; node.intVal = 1 if af >= bf else 0; node.left = 0; node.right = 0; }
     }
     return;
   }
@@ -182,11 +182,11 @@ function foldExpr(exprPtr: usize): void {
 
 function foldStmt(stmtPtr: usize): void {
   if (stmtPtr == 0) return;
-  let node = changetype<AstNode>(stmtPtr);
+  let node = stmtPtr as AstNode;
   let k = node.kind;
   if (k == NK_BLOCK) {
     let cur = node.firstChild;
-    while (cur != 0) { foldStmt(cur); cur = changetype<AstNode>(cur).next; }
+    while (cur != 0) { foldStmt(cur); cur = (cur as AstNode).next; }
   } else if (k == NK_LET || k == NK_EXPR_STMT || k == NK_RETURN) {
     if (node.left != 0) foldExpr(node.left);
     if (node.right != 0) foldExpr(node.right);
@@ -206,9 +206,9 @@ function foldStmt(stmtPtr: usize): void {
 }
 
 export function constFoldProgram(progPtr: usize): void {
-  let cur = changetype<AstNode>(progPtr).firstChild;
+  let cur = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d = changetype<AstNode>(cur);
+    let d = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0) {
       foldStmt(d.right);
     } else if (d.kind == NK_GLOBAL_LET && d.right != 0) {

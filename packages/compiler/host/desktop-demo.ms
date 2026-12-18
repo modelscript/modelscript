@@ -3,7 +3,7 @@
 // Drives DesktopShell + DesktopSession + KeymapState over `media` host imports (createMediaHostImports).
 
 import { stdAlloc, stdArenaInit } from "../std/alloc/arena";
-import { KERR_INVAL, KERR_OK } from "../std/sys/core/types";
+import { KERR_INVAL, KERR_OK } from "../std/platform/sys/core/types";
 import {
   INPUT_EV_KEY_DOWN,
   INPUT_EV_KEY_UP,
@@ -11,21 +11,21 @@ import {
   INPUT_EV_POINTER_MOVE,
   INPUT_EV_POINTER_UP,
   PresentInputEvent,
-} from "../std/present/input";
-import { KeymapState, keymapInit } from "../std/present/keymap";
+} from "../std/platform/present/input";
+import { KeymapState, keymapInit } from "../std/platform/present/keymap";
 import {
   DesktopShell,
   DesktopWindow,
   desktopAddWindow,
   desktopInit,
   desktopWindowsRequiredBytes,
-} from "../std/present/desktop_shell";
+} from "../std/platform/present/desktop_shell";
 import {
   DesktopSession,
   desktopSessionHandleEvent,
   desktopSessionInit,
   desktopSessionStepFrame,
-} from "../std/present/desktop_session";
+} from "../std/platform/present/desktop_session";
 
 @external("media", "media_present_rgba8")
 export declare function media_present_rgba8(
@@ -56,7 +56,7 @@ let gAudioPtr: usize = 0;
 let gWidth: i32 = 0;
 let gHeight: i32 = 0;
 
-export fn demoInit(width: i32, height: i32): i32 {
+export function demoInit(width: i32, height: i32): i32 {
   if (width <= 0 || height <= 0) return KERR_INVAL;
   stdArenaInit(128);
   gWidth = width;
@@ -77,46 +77,46 @@ export fn demoInit(width: i32, height: i32): i32 {
   desktopAddWindow(gDsPtr, 4, 4, width / 2, height / 2, "EDIT" as usize, 4, 0xFF202028 as i32, 0, 0);
   desktopAddWindow(gDsPtr, 16, 8, (width * 3) / 5, (height * 3) / 5, "VIDEO" as usize, 5, 0xFF101820 as i32, 1, 1);
 
-  keymapInit(gKsPtr, 400000000 as i64, 40000000 as i64);
+  keymapInit(gKsPtr, 400000000i64, 40000000i64);
   desktopSessionInit(gSessPtr, gDsPtr, gKsPtr);
   media_audio_init(48000, 2);
   return KERR_OK;
 }
 
-export fn demoPointerMove(x: i32, y: i32): i32 {
+export function demoPointerMove(x: i32, y: i32): i32 {
   if (gSessPtr == 0 || gEvPtr == 0) return KERR_INVAL;
   let ev: PresentInputEvent = changetype<PresentInputEvent>(gEvPtr);
   ev.kind = INPUT_EV_POINTER_MOVE;
   ev.x = x;
   ev.y = y;
   ev.keyOrBtn = 0;
-  ev.timestampNs = 0 as i64;
+  ev.timestampNs = 0i64;
   return desktopSessionHandleEvent(gSessPtr, gEvPtr);
 }
 
-export fn demoPointerButton(x: i32, y: i32, down: i32): i32 {
+export function demoPointerButton(x: i32, y: i32, down: i32): i32 {
   if (gSessPtr == 0 || gEvPtr == 0) return KERR_INVAL;
   let ev: PresentInputEvent = changetype<PresentInputEvent>(gEvPtr);
-  ev.kind = down != 0 ? INPUT_EV_POINTER_DOWN : INPUT_EV_POINTER_UP;
+  ev.kind = INPUT_EV_POINTER_DOWN if down != 0 else INPUT_EV_POINTER_UP;
   ev.x = x;
   ev.y = y;
   ev.keyOrBtn = 272;
-  ev.timestampNs = 0 as i64;
+  ev.timestampNs = 0i64;
   return desktopSessionHandleEvent(gSessPtr, gEvPtr);
 }
 
-export fn demoKey(keyCode: i32, down: i32): i32 {
+export function demoKey(keyCode: i32, down: i32): i32 {
   if (gSessPtr == 0 || gEvPtr == 0) return KERR_INVAL;
   let ev: PresentInputEvent = changetype<PresentInputEvent>(gEvPtr);
-  ev.kind = down != 0 ? INPUT_EV_KEY_DOWN : INPUT_EV_KEY_UP;
+  ev.kind = INPUT_EV_KEY_DOWN if down != 0 else INPUT_EV_KEY_UP;
   ev.x = 0;
   ev.y = 0;
   ev.keyOrBtn = keyCode;
-  ev.timestampNs = 0 as i64;
+  ev.timestampNs = 0i64;
   return desktopSessionHandleEvent(gSessPtr, gEvPtr);
 }
 
-export fn demoTick(frameNum: i32): i32 {
+export function demoTick(frameNum: i32): i32 {
   if (gSessPtr == 0 || gMediaPxPtr == 0 || gAudioPtr == 0) return KERR_INVAL;
 
   // Generate animated 16x12 video frame for active "VIDEO" window
@@ -137,7 +137,7 @@ export fn demoTick(frameNum: i32): i32 {
 
   // Fill 64-frame stereo F32 tone buffer
   for (let i: i32 = 0; i < 64; i++) {
-    let v: f32 = (((i + frameNum) & 15) as f32) * (0.01 as f32);
+    let v: f32 = (((i + frameNum) & 15) as f32) * (0.01f32);
     store<f32>(gAudioPtr + ((i * 8) as usize), v);
     store<f32>(gAudioPtr + ((i * 8 + 4) as usize), v);
   }
@@ -145,18 +145,18 @@ export fn demoTick(frameNum: i32): i32 {
   return KERR_OK;
 }
 
-export fn demoGetTypedLen(): i32 {
+export function demoGetTypedLen(): i32 {
   if (gSessPtr == 0) return -1;
   return changetype<DesktopSession>(gSessPtr).typedLen;
 }
 
-export fn demoGetActiveWinX(): i32 {
+export function demoGetActiveWinX(): i32 {
   if (gSessPtr == 0 || gWinMemPtr == 0) return -1;
   let idx: i32 = changetype<DesktopSession>(gSessPtr).activeWinIdx;
   if (idx < 0) return -1;
   return changetype<DesktopWindow>(gWinMemPtr + ((idx * (sizeof(DesktopWindow) as i32)) as usize)).x;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   return demoInit(160, 120);
 }

@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SysML v2 Formal Solver Bridge:
-//   - Linear inequalities & entailment -> std/formal/lra-simplex.ms
-//   - Boolean combinations & mixed linear/NRA -> std/formal/dpll-t.ms
-//   - Nonlinear interval / HC4 contraction -> std/solve/interval.ms (outward-rounded Interval + HC4 contractors)
+//   - Linear inequalities & entailment -> std/verify/lra-simplex.ms
+//   - Boolean combinations & mixed linear/NRA -> std/verify/dpll-t.ms
+//   - Nonlinear interval / HC4 contraction -> std/math/interval.ms (outward-rounded Interval + HC4 contractors)
 //   - Dimensional consistency & Buckingham Pi groups -> std/units/buckingham.ms
 
 import { stdAlloc, stdSliceEq } from "../../../std/alloc/arena";
 import { StdBuf as Buf, stdBufByte, stdBufI32, stdBufSlice } from "../../../std/text/buf";
-import { floorF64 } from "../../../std/math/ad-dual-unboxed";
+import { floorF64 } from "../../../std/math/ad/dual-unboxed";
 import { fabs, fmax, fmin, sqrtF64 } from "../../../std/math/elementary";
-import { BoundKind, LraLitId, LraSimplex, LraStatus, LraVarId } from "../../../std/formal/lra-simplex";
-import { DpllTSolver, DpllTStatus, NraOpKind, RelOp, SmtLitId, TheoryVarId } from "../../../std/formal/dpll-t";
-import { Interval } from "../../../std/solve/interval";
+import { BoundKind, LraLitId, LraSimplex, LraStatus, LraVarId } from "../../../std/verify/lra-simplex";
+import { DpllTSolver, DpllTStatus, NraOpKind, RelOp, SmtLitId, TheoryVarId } from "../../../std/verify/dpll-t";
+import { Interval } from "../../../std/math/interval";
 import { buckinghamPiGroups } from "../../../std/units/buckingham";
 import { UnitSpec, unitCompatible } from "../../../std/units/units";
 import { CST_ANON_LIST, CstNode, cstNodePtr } from "../../../dsl/linear-cst";
@@ -192,16 +192,16 @@ function emitF64(out: ptr<Buf>, val: f64): void {
   if (fScaled < 0) fScaled = 0;
   if (fScaled > 999999) fScaled = 999999;
   // Emit intP
-  if (intP == (0 as i64)) {
+  if (intP == (0i64)) {
     stdBufByte(out as usize, 48);
   } else {
     let tmp: ptr<u8> = stdAlloc(24) as ptr<u8>;
     let k: i32 = 0;
     let n: i64 = intP;
-    while (n > (0 as i64)) {
-      tmp[k] = (48 + ((n % (10 as i64)) as i32)) as u8;
+    while (n > (0i64)) {
+      tmp[k] = (48 + ((n % (10i64)) as i32)) as u8;
       k += 1;
-      n = n / (10 as i64);
+      n = n / (10i64);
     }
     while (k > 0) {
       k -= 1;
@@ -230,7 +230,7 @@ function kwIs(tp: usize, kwId: i32, lit: ptr<u8>, len: i32): bool {
 }
 
 function verdictName(v: FormalVerdict): ptr<u8> {
-  match (v) {
+  switch (v) {
     Sat => { return "SAT" as ptr<u8>; },
     Unsat => { return "UNSAT" as ptr<u8>; },
     Proved => { return "PROVED" as ptr<u8>; },
@@ -240,7 +240,7 @@ function verdictName(v: FormalVerdict): ptr<u8> {
 }
 
 function backendName(b: SolverBackend): ptr<u8> {
-  match (b) {
+  switch (b) {
     LraSimplex => { return "lra-simplex" as ptr<u8>; },
     DpllT => { return "dpll-t" as ptr<u8>; },
     Hc4Interval => { return "hc4-interval" as ptr<u8>; },
@@ -260,7 +260,7 @@ function collectBodyExprNodes(
   depth: i32
 ): void {
   if (cstArenaPtr == 0 || nodeId < 0 || depth > 24 || cntPtr[0] >= maxOut) return;
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, nodeId));
+  let cn: CstNode = ((cstNodePtr(cstArenaPtr, nodeId)) as CstNode);
   let k: i32 = cn.kind;
   if (k == CST_R_EXPR) {
     outIds[cntPtr[0]] = nodeId;
@@ -278,7 +278,7 @@ function collectBodyExprNodes(
     let ch: i32 = cn.firstChild;
     while (ch >= 0) {
       collectBodyExprNodes(cstArenaPtr, ch, outIds, cntPtr, maxOut, depth + 1);
-      ch = changetype<CstNode>(cstNodePtr(cstArenaPtr, ch)).nextSibling;
+      ch = ((cstNodePtr(cstArenaPtr, ch)) as CstNode).nextSibling;
     }
   }
 }
@@ -300,7 +300,7 @@ function isLinearConj(
   tmpRhs: ptr<f64>
 ): bool {
   if (eid < 0) return false;
-  let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
+  let en: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
   if (en.kind == SE_BIN && en.op == SOP_AND) {
     return (
       isLinearConj(lra, ea, en.left, varNameIds, lraVars, varCountPtr, tp, tmpKind, tmpVars, tmpCoeffs, tmpLen, tmpRhs) &&
@@ -330,7 +330,7 @@ function assertLinearConj(
   litCounter: ptr<i32>
 ): void {
   if (eid < 0) return;
-  let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
+  let en: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
   if (en.kind == SE_BIN && en.op == SOP_AND) {
     assertLinearConj(lra, ea, en.left, varNameIds, lraVars, varCountPtr, tp, tmpKind, tmpVars, tmpCoeffs, tmpLen, tmpRhs, litCounter);
     assertLinearConj(lra, ea, en.right, varNameIds, lraVars, varCountPtr, tp, tmpKind, tmpVars, tmpCoeffs, tmpLen, tmpRhs, litCounter);
@@ -351,7 +351,7 @@ function collectLinearAtoms(
   maxOut: i32
 ): void {
   if (eid < 0 || cntPtr[0] >= maxOut) return;
-  let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
+  let en: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
   if (en.kind == SE_BIN && en.op == SOP_AND) {
     collectLinearAtoms(ea, en.left, outAtoms, cntPtr, maxOut);
     collectLinearAtoms(ea, en.right, outAtoms, cntPtr, maxOut);
@@ -364,7 +364,7 @@ function collectLinearAtoms(
 @unsafe
 function exprUsesBooleanConnectives(ea: usize, eid: i32): bool {
   if (eid < 0) return false;
-  let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
+  let en: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
   if (en.kind == SE_UNARY && en.op == SOP_NOT) return true;
   if (en.kind == SE_BIN) {
     if (en.op == SOP_OR || en.op == SOP_XOR || en.op == SOP_IMPLIES || en.op == SOP_NEQ) return true;
@@ -387,9 +387,9 @@ struct VarTable {
 }
 
 function varTableNew(tp: usize, cap: i32): VarTable {
-  let c: i32 = cap > 16 ? cap : 64;
+  let c: i32 = cap if cap > 16 else 64;
   let p: usize = stdAlloc(sizeof(VarTable));
-  let vt: VarTable = changetype<VarTable>(p);
+  let vt: VarTable = (p as VarTable);
   vt.tp = tp;
   vt.cap = c;
   vt.count = 0;
@@ -456,7 +456,7 @@ function dpllLowerTerm(
   usedNraBox: ptr<i32>
 ): bool {
   if (eid < 0) return false;
-  let n: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
+  let n: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
   if (n.kind == SE_NUM) {
     constBox[0] = constBox[0] + sign * n.numVal;
     return true;
@@ -499,8 +499,8 @@ function dpllLowerTerm(
       );
     }
     if (n.op == SOP_MUL) {
-      let ln: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, n.left));
-      let rn: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, n.right));
+      let ln: SysmlExprNode = ((sysmlExprPtr(ea, n.left)) as SysmlExprNode);
+      let rn: SysmlExprNode = ((sysmlExprPtr(ea, n.right)) as SysmlExprNode);
       if (ln.kind == SE_NUM) {
         return dpllLowerTerm(dpll, vt, ea, n.right, sign * ln.numVal, outVars, outCoeffs, lenBox, constBox, usedNraBox);
       }
@@ -513,7 +513,7 @@ function dpllLowerTerm(
         let vy: i32 = vtGetOrAdd(vt, sysmlIntern(vt.tp, rn.textPtr, rn.textLen));
         let vz: i32 = vtAllocAux(vt, -1.0e6, 1.0e6);
         if (vx >= 0 && vy >= 0 && vz >= 0) {
-          dpll.addNraConstraint(vx == vy ? NraOpKind.Sqr : NraOpKind.Mul, vz as TheoryVarId, vx as TheoryVarId, vy as TheoryVarId);
+          dpll.addNraConstraint(NraOpKind.Sqr if vx == vy else NraOpKind.Mul, vz as TheoryVarId, vx as TheoryVarId, vy as TheoryVarId);
           usedNraBox[0] = 1;
           let k: i32 = lenBox[0];
           if (k < 32) {
@@ -527,8 +527,8 @@ function dpllLowerTerm(
       return false;
     }
     if (n.op == SOP_POW) {
-      let ln: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, n.left));
-      let rn: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, n.right));
+      let ln: SysmlExprNode = ((sysmlExprPtr(ea, n.left)) as SysmlExprNode);
+      let rn: SysmlExprNode = ((sysmlExprPtr(ea, n.right)) as SysmlExprNode);
       if (ln.kind == SE_IDENT && rn.kind == SE_NUM && rn.numVal == 2.0) {
         let vx: i32 = vtGetOrAdd(vt, sysmlIntern(vt.tp, ln.textPtr, ln.textLen));
         let vz: i32 = vtAllocAux(vt, 0.0, 1.0e6);
@@ -560,12 +560,12 @@ function dpllEncodeExpr(
   usedNraBox: ptr<i32>
 ): i32 {
   if (eid < 0) return 0;
-  let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
+  let en: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
   if (en.kind == SE_BOOL) {
     let sv: i32 = nextSatVarPtr[0];
     nextSatVarPtr[0] = sv + 1;
     let cl: ptr<i32> = stdAlloc(4) as ptr<i32>;
-    cl[0] = en.boolVal != 0 ? sv : -sv;
+    cl[0] = sv if en.boolVal != 0 else -sv;
     dpll.addClause(cl, 1);
     return sv;
   }
@@ -636,17 +636,17 @@ function dpllEncodeExpr(
       let sv: i32 = nextSatVarPtr[0];
       nextSatVarPtr[0] = sv + 1;
       dpll.addLinearLit(sv as SmtLitId, vars, coeffs, lenBox[0], rop, -constBox[0]);
-      return flip ? -sv : sv;
+      return -sv if flip else sv;
     }
   }
   return 0;
 }
 
-// Forward interval evaluation + outward-rounded HC4 contraction using std/solve/interval.ms
+// Forward interval evaluation + outward-rounded HC4 contraction using std/math/interval.ms
 @unsafe
 function evalHc4Expr(vt: VarTable, ea: usize, eid: i32, boxLo: ptr<f64>, boxHi: ptr<f64>): Interval {
   if (eid < 0) return Interval.fromBounds(-1.0e12, 1.0e12);
-  let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
+  let en: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
   if (en.kind == SE_NUM) {
     return Interval.fromPoint(en.numVal);
   }
@@ -674,7 +674,7 @@ function evalHc4Expr(vt: VarTable, ea: usize, eid: i32, boxLo: ptr<f64>, boxHi: 
     if (en.op == SOP_MUL) return a.mul(b);
     if (en.op == SOP_DIV) return a.div(b);
     if (en.op == SOP_POW) {
-      let rn: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, en.right));
+      let rn: SysmlExprNode = ((sysmlExprPtr(ea, en.right)) as SysmlExprNode);
       if (rn.kind == SE_NUM && rn.numVal == 2.0) {
         return a.sqr();
       }
@@ -685,7 +685,7 @@ function evalHc4Expr(vt: VarTable, ea: usize, eid: i32, boxLo: ptr<f64>, boxHi: 
 
 @inline
 function nLeft(ea: usize, eid: i32): i32 {
-  return changetype<SysmlExprNode>(sysmlExprPtr(ea, eid)).left;
+  return ((sysmlExprPtr(ea, eid)) as SysmlExprNode).left;
 }
 
 @unsafe
@@ -715,13 +715,13 @@ function contractHc4Cmp(
   negate: bool
 ): i32 {
   if (eid < 0) return 2;
-  let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
+  let en: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
   if (en.kind == SE_BIN && en.op == SOP_AND && !negate) {
     let r1: i32 = contractHc4Cmp(vt, ea, en.left, boxLo, boxHi, false);
     if (r1 == 0) return 0;
     let r2: i32 = contractHc4Cmp(vt, ea, en.right, boxLo, boxHi, false);
     if (r2 == 0) return 0;
-    return (r1 == 1 && r2 == 1) ? 1 : 2;
+    return 1 if (r1 == 1 && r2 == 1) else 2;
   }
   if (en.kind != SE_BIN) return 2;
   let op: i32 = en.op;
@@ -758,10 +758,10 @@ function contractHc4Cmp(
   }
 
   // Backward HC4 contractor for algebraic nodes
-  let ln: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, en.left));
+  let ln: SysmlExprNode = ((sysmlExprPtr(ea, en.left)) as SysmlExprNode);
   if (ln.kind == SE_BIN && ln.op == SOP_ADD) {
-    let ll: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, ln.left));
-    let lr: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, ln.right));
+    let ll: SysmlExprNode = ((sysmlExprPtr(ea, ln.left)) as SysmlExprNode);
+    let lr: SysmlExprNode = ((sysmlExprPtr(ea, ln.right)) as SysmlExprNode);
     let zIv: Interval = Interval.fromBounds(-1.0e12, 1.0e12);
     if (effOp == SOP_LE || effOp == SOP_LT) zIv = Interval.fromBounds(-1.0e12, rIv.hi);
     else if (effOp == SOP_GE || effOp == SOP_GT) zIv = Interval.fromBounds(rIv.lo, 1.0e12);
@@ -777,7 +777,7 @@ function contractHc4Cmp(
     if (fy.isEmpty()) return 0;
 
     if (ll.kind == SE_BIN && ll.op == SOP_POW) {
-      let baseL: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, ll.left));
+      let baseL: SysmlExprNode = ((sysmlExprPtr(ea, ll.left)) as SysmlExprNode);
       if (baseL.kind == SE_IDENT) {
         let vx: i32 = vtGetOrAdd(vt, sysmlIntern(vt.tp, baseL.textPtr, baseL.textLen));
         if (!hc4RevSqrVar(boxLo, boxHi, vx, fx)) return 0;
@@ -791,7 +791,7 @@ function contractHc4Cmp(
     }
 
     if (lr.kind == SE_BIN && lr.op == SOP_POW) {
-      let baseR: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, lr.left));
+      let baseR: SysmlExprNode = ((sysmlExprPtr(ea, lr.left)) as SysmlExprNode);
       if (baseR.kind == SE_IDENT) {
         let vy: i32 = vtGetOrAdd(vt, sysmlIntern(vt.tp, baseR.textPtr, baseR.textLen));
         if (!hc4RevSqrVar(boxLo, boxHi, vy, fy)) return 0;
@@ -804,7 +804,7 @@ function contractHc4Cmp(
       boxHi[vy] = ny.hi;
     }
   } else if (ln.kind == SE_BIN && ln.op == SOP_POW) {
-    let baseL: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, ln.left));
+    let baseL: SysmlExprNode = ((sysmlExprPtr(ea, ln.left)) as SysmlExprNode);
     if (baseL.kind == SE_IDENT) {
       let vx: i32 = vtGetOrAdd(vt, sysmlIntern(vt.tp, baseL.textPtr, baseL.textLen));
       let zIv: Interval = Interval.fromBounds(0.0, 1.0e12);
@@ -833,7 +833,7 @@ function contractHc4Cmp(
 @unsafe
 function inferExprUnit(tp: usize, scopeId: i32, ea: usize, eid: i32): usize {
   if (ea == 0 || eid < 0) return 0;
-  let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
+  let en: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
   if (en.kind == SE_UNIT) return sysmlExprUnitSpec(ea, eid);
   if (en.kind == SE_IDENT) {
     let nid: i32 = sysmlIntern(tp, en.textPtr, en.textLen);
@@ -853,7 +853,7 @@ function inferExprUnit(tp: usize, scopeId: i32, ea: usize, eid: i32): usize {
 @unsafe
 function checkExprDimConsistent(tp: usize, scopeId: i32, ea: usize, eid: i32): bool {
   if (ea == 0 || eid < 0) return true;
-  let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
+  let en: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
   if (en.kind == SE_UNARY) return checkExprDimConsistent(tp, scopeId, ea, en.left);
   if (en.kind == SE_BIN) {
     if (!checkExprDimConsistent(tp, scopeId, ea, en.left)) return false;
@@ -878,11 +878,11 @@ function checkExprDimConsistent(tp: usize, scopeId: i32, ea: usize, eid: i32): b
 
 @unsafe
 function collectScopeBindings(tp: usize, scopeSymId: i32, ea: usize, vt: VarTable): void {
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let okBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
   for (let j: i32 = 0; j < tbl.symCount; j += 1) {
-    let sib: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, j));
-    if (sib.parentId != scopeSymId && sib.parentId != changetype<SysmlSymEntry>(sysmlSymPtr(tp, scopeSymId)).parentId) {
+    let sib: SysmlSymEntry = ((sysmlSymPtr(tp, j)) as SysmlSymEntry);
+    if (sib.parentId != scopeSymId && sib.parentId != ((sysmlSymPtr(tp, scopeSymId)) as SysmlSymEntry).parentId) {
       continue;
     }
     if (!kwIs(tp, sib.elemKwId, "attribute" as ptr<u8>, 9) || sib.nameId < 0) continue;
@@ -893,7 +893,7 @@ function collectScopeBindings(tp: usize, scopeSymId: i32, ea: usize, vt: VarTabl
     if (sib.valCstId >= 0) {
       let ve: i32 = sysmlLowerCstExpr(ea, sysmlSymArena(tp, j), sib.valCstId);
       if (ve >= 0) {
-        let vn: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, ve));
+        let vn: SysmlExprNode = ((sysmlExprPtr(ea, ve)) as SysmlExprNode);
         if (vn.kind == SE_BIN && vn.op == SOP_RANGE) {
           let loV: f64 = sysmlEvalExpr(ea, vn.left, 0, 0 as ptr<i32>, 0 as ptr<f64>, 0, okBox);
           let loOk: i32 = okBox[0];
@@ -943,10 +943,10 @@ function emitWitnessObj(
 
 // Lower requirement assume/require constraints & constraint bodies into formal solvers and emit JSON report.
 @unsafe
-export fn sysmlFormalVerify(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
+export function sysmlFormalVerify(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   if ((tp as usize) == 0 || (out as usize) == 0) return -1;
   let tpAddr: usize = tp as usize;
-  let tbl: SysmlTable = changetype<SysmlTable>(tpAddr);
+  let tbl: SysmlTable = (tpAddr as SysmlTable);
   let ea: usize = sysmlExprArenaNew(128);
 
   // 1. Collect all dimensioned units across model for Buckingham Pi analysis
@@ -970,8 +970,8 @@ export fn sysmlFormalVerify(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
       }
     }
   }
-  let piMat: ptr<f64> = stdAlloc((modelUnitCount > 0 ? modelUnitCount * modelUnitCount : 1) * 8) as ptr<f64>;
-  let piCount: i32 = modelUnitCount > 0 ? buckinghamPiGroups(modelUnits, modelUnitCount, piMat) : 0;
+  let piMat: ptr<f64> = stdAlloc((modelUnitCount * modelUnitCount if modelUnitCount > 0 else 1) * 8) as ptr<f64>;
+  let piCount: i32 = buckinghamPiGroups(modelUnits, modelUnitCount, piMat) if modelUnitCount > 0 else 0;
 
   let dimConsistent: bool = true;
 
@@ -995,7 +995,7 @@ export fn sysmlFormalVerify(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
 
   // 2. Iterate all requirement & constraint definitions/usages (and standalone assume/require/assert)
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tpAddr, i)) as SysmlSymEntry);
     let isReq: bool = kwIs(tpAddr, se.elemKwId, "requirement" as ptr<u8>, 11);
     let isConstr: bool = kwIs(tpAddr, se.elemKwId, "constraint" as ptr<u8>, 10);
     let isStandaloneAssert: bool = false;
@@ -1007,7 +1007,7 @@ export fn sysmlFormalVerify(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
       if (se.parentId < 0) {
         isStandaloneAssert = true;
       } else {
-        let pe: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, se.parentId));
+        let pe: SysmlSymEntry = ((sysmlSymPtr(tpAddr, se.parentId)) as SysmlSymEntry);
         if (!kwIs(tpAddr, pe.elemKwId, "requirement" as ptr<u8>, 11) && !kwIs(tpAddr, pe.elemKwId, "constraint" as ptr<u8>, 10)) {
           isStandaloneAssert = true;
         }
@@ -1017,7 +1017,7 @@ export fn sysmlFormalVerify(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
     if (!isReq && !isConstr && !isStandaloneAssert) continue;
     // Skip `require constraint { ... }` wrapper already owned by a requirement
     if (isConstr && se.parentId >= 0) {
-      let pe: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, se.parentId));
+      let pe: SysmlSymEntry = ((sysmlSymPtr(tpAddr, se.parentId)) as SysmlSymEntry);
       if (
         kwIs(tpAddr, pe.elemKwId, "require" as ptr<u8>, 7) ||
         kwIs(tpAddr, pe.elemKwId, "assume" as ptr<u8>, 6) ||
@@ -1063,7 +1063,7 @@ export fn sysmlFormalVerify(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
       }
       // Gather child assume / require / assert / constraint clauses inside `se`
       for (let j: i32 = 0; j < tbl.symCount; j += 1) {
-        let ch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, j));
+        let ch: SysmlSymEntry = ((sysmlSymPtr(tpAddr, j)) as SysmlSymEntry);
         if (ch.parentId != i) continue;
         let isAssumeChild: bool = kwIs(tpAddr, ch.elemKwId, "assume" as ptr<u8>, 6);
         let isReqChild: bool = (
@@ -1077,7 +1077,7 @@ export fn sysmlFormalVerify(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
         collectBodyExprNodes(chArena, ch.cstNodeId, cstBuf, cstCntBox, 64, 0);
         // Also inspect grandchildren `constraint` inside `require`/`assume`
         for (let k: i32 = 0; k < tbl.symCount; k += 1) {
-          let gch: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, k));
+          let gch: SysmlSymEntry = ((sysmlSymPtr(tpAddr, k)) as SysmlSymEntry);
           if (gch.parentId == j && kwIs(tpAddr, gch.elemKwId, "constraint" as ptr<u8>, 10)) {
             collectBodyExprNodes(sysmlSymArena(tpAddr, k), gch.cstNodeId, cstBuf, cstCntBox, 64, 0);
           }
@@ -1186,10 +1186,8 @@ export fn sysmlFormalVerify(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
 
         let jointRes: LraStatus = lra.checkSat(256);
         if (jointRes == LraStatus.Unsat) {
-          verdict = hasAnyFixed ? FormalVerdict.Violated : FormalVerdict.Unsat;
-          detailMsg = hasAnyFixed
-            ? ("Fixed attribute bindings violate linear constraint." as ptr<u8>)
-            : ("Linear constraints are mutually unsatisfiable." as ptr<u8>);
+          verdict = FormalVerdict.Violated if hasAnyFixed else FormalVerdict.Unsat;
+          detailMsg = ("Fixed attribute bindings violate linear constraint." as ptr<u8>) if hasAnyFixed else ("Linear constraints are mutually unsatisfiable." as ptr<u8>);
           for (let vi: i32 = 0; vi < vt.count && witCount < 64; vi += 1) {
             if (vt.hasFixed[vi] != 0 && vt.nameIds[vi] >= 0) {
               witNames[witCount] = vt.nameIds[vi];
@@ -1203,7 +1201,7 @@ export fn sysmlFormalVerify(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
             witNames[k] = varIds[k];
             witVals[k] = lra.getValue(lraVars[k]);
           }
-          witCount = varCnt[0] < 64 ? varCnt[0] : 64;
+          witCount = varCnt[0] if varCnt[0] < 64 else 64;
 
           if (assumeCount > 0 && reqCount > 0) {
             // Check entailment: assume /\ !require_atom
@@ -1241,7 +1239,7 @@ export fn sysmlFormalVerify(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
                 }
                 if (entLra.checkSat(256) == LraStatus.Sat) {
                   allEntailed = false;
-                  witCount = eVarCnt[0] < 64 ? eVarCnt[0] : 64;
+                  witCount = eVarCnt[0] if eVarCnt[0] < 64 else 64;
                   for (let wk: i32 = 0; wk < witCount; wk += 1) {
                     witNames[wk] = eVarIds[wk];
                     witVals[wk] = entLra.getValue(eLraVars[wk]);
@@ -1345,9 +1343,7 @@ export fn sysmlFormalVerify(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
             let res: DpllTStatus = dpll.solve(128);
             if (res == DpllTStatus.Sat || res == DpllTStatus.DeltaSat) {
               verdict = FormalVerdict.Sat;
-              detailMsg = usedNra[0] != 0
-                ? ("Nonlinear formula is delta-satisfiable (DPLL(T)+NRA)." as ptr<u8>)
-                : ("Boolean+linear formula is satisfiable (DPLL(T))." as ptr<u8>);
+              detailMsg = ("Nonlinear formula is delta-satisfiable (DPLL(T)+NRA)." as ptr<u8>) if usedNra[0] != 0 else ("Boolean+linear formula is satisfiable (DPLL(T))." as ptr<u8>);
               for (let vi: i32 = 0; vi < dVt.count && witCount < 64; vi += 1) {
                 if (dVt.nameIds[vi] >= 0) {
                   witNames[witCount] = dVt.nameIds[vi];
@@ -1401,7 +1397,7 @@ export fn sysmlFormalVerify(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
           }
 
           if (emptyFound) {
-            verdict = hasFixedAny ? FormalVerdict.Violated : FormalVerdict.Unsat;
+            verdict = FormalVerdict.Violated if hasFixedAny else FormalVerdict.Unsat;
             detailMsg = "HC4 interval contractor reduced constraint box to empty." as ptr<u8>;
           } else if (allProved && reqCount > 0) {
             verdict = FormalVerdict.Proved;
@@ -1423,7 +1419,7 @@ export fn sysmlFormalVerify(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
 
     if (totalCount > 0) stdBufByte(out as usize, 44);
     totalCount += 1;
-    match (verdict) {
+    switch (verdict) {
       Sat => { satCount += 1; },
       Unsat => { unsatCount += 1; },
       Proved => { provedCount += 1; },
@@ -1442,7 +1438,7 @@ export fn sysmlFormalVerify(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
     }
     stdBufByte(out as usize, 44);
     emitJsonKey(out, "kind" as ptr<u8>);
-    emitJsonStrLit(out, isReq ? ("requirement" as ptr<u8>) : (isConstr ? ("constraint" as ptr<u8>) : ("assert" as ptr<u8>)));
+    emitJsonStrLit(out, ("requirement" as ptr<u8>) if isReq else (("constraint" as ptr<u8>) if isConstr else ("assert" as ptr<u8>)));
     stdBufByte(out as usize, 44);
     emitJsonKey(out, "verdict" as ptr<u8>);
     emitJsonStrLit(out, verdictName(verdict));
@@ -1484,7 +1480,7 @@ export fn sysmlFormalVerify(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   stdBufByte(out as usize, 93);
   stdBufByte(out as usize, 44);
   emitJsonKey(out, "consistent" as ptr<u8>);
-  emitStrLit(out, dimConsistent ? ("true" as ptr<u8>) : ("false" as ptr<u8>));
+  emitStrLit(out, ("true" as ptr<u8>) if dimConsistent else ("false" as ptr<u8>));
   stdBufByte(out as usize, 125);
   stdBufByte(out as usize, 44);
 
@@ -1510,7 +1506,7 @@ export fn sysmlFormalVerify(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   stdBufI32(out as usize, unknownCount);
   stdBufByte(out as usize, 44);
   emitJsonKey(out, "dimConsistent" as ptr<u8>);
-  emitStrLit(out, dimConsistent ? ("true" as ptr<u8>) : ("false" as ptr<u8>));
+  emitStrLit(out, ("true" as ptr<u8>) if dimConsistent else ("false" as ptr<u8>));
   stdBufByte(out as usize, 125);
 
   stdBufByte(out as usize, 125); // }

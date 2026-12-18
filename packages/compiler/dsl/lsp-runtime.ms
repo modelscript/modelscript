@@ -53,9 +53,9 @@ export struct LspFeatureBuf {
 
 @unsafe
 export function lspBufNew(initCap: i32): usize {
-  let cap: i32 = initCap > 16 ? initCap : 64;
+  let cap: i32 = initCap if initCap > 16 else 64;
   let bPtr: usize = alloc(sizeof(LspFeatureBuf));
-  let b: LspFeatureBuf = changetype<LspFeatureBuf>(bPtr);
+  let b: LspFeatureBuf = bPtr as LspFeatureBuf;
   b.toksPtr = alloc(cap * sizeof(LspSemToken));
   b.tokCount = 0;
   b.tokCap = cap;
@@ -71,7 +71,7 @@ export function lspBufNew(initCap: i32): usize {
 @unsafe
 export function lspBufReset(bufPtr: usize): void {
   if (bufPtr == 0) return;
-  let b: LspFeatureBuf = changetype<LspFeatureBuf>(bufPtr);
+  let b: LspFeatureBuf = bufPtr as LspFeatureBuf;
   b.tokCount = 0;
   b.diagCount = 0;
   b.symCount = 0;
@@ -94,7 +94,7 @@ export function lspPushSemToken(
   modifiers: i32
 ): void {
   if (bufPtr == 0 || len <= 0) return;
-  let b: LspFeatureBuf = changetype<LspFeatureBuf>(bufPtr);
+  let b: LspFeatureBuf = bufPtr as LspFeatureBuf;
   if (b.tokCount >= b.tokCap) {
     let nc: i32 = b.tokCap * 2;
     let np: usize = alloc(nc * sizeof(LspSemToken));
@@ -102,9 +102,7 @@ export function lspPushSemToken(
     b.toksPtr = np;
     b.tokCap = nc;
   }
-  let t: LspSemToken = changetype<LspSemToken>(
-    b.toksPtr + ((b.tokCount * sizeof(LspSemToken)) as usize)
-  );
+  let t: LspSemToken = (b.toksPtr + ((b.tokCount * sizeof(LspSemToken)) as usize)) as LspSemToken;
   t.line = line;
   t.col = col;
   t.len = len;
@@ -126,7 +124,7 @@ export function lspPushDiag(
   msgLen: i32
 ): void {
   if (bufPtr == 0) return;
-  let b: LspFeatureBuf = changetype<LspFeatureBuf>(bufPtr);
+  let b: LspFeatureBuf = bufPtr as LspFeatureBuf;
   if (b.diagCount >= b.diagCap) {
     let nc: i32 = b.diagCap * 2;
     let np: usize = alloc(nc * sizeof(LspDiag));
@@ -134,9 +132,7 @@ export function lspPushDiag(
     b.diagsPtr = np;
     b.diagCap = nc;
   }
-  let d: LspDiag = changetype<LspDiag>(
-    b.diagsPtr + ((b.diagCount * sizeof(LspDiag)) as usize)
-  );
+  let d: LspDiag = (b.diagsPtr + ((b.diagCount * sizeof(LspDiag)) as usize)) as LspDiag;
   d.startLine = startLine;
   d.startCol = startCol;
   d.endLine = endLine;
@@ -160,7 +156,7 @@ export function lspPushSymbol(
   endCol: i32
 ): void {
   if (bufPtr == 0) return;
-  let b: LspFeatureBuf = changetype<LspFeatureBuf>(bufPtr);
+  let b: LspFeatureBuf = bufPtr as LspFeatureBuf;
   if (b.symCount >= b.symCap) {
     let nc: i32 = b.symCap * 2;
     let np: usize = alloc(nc * sizeof(LspSymbol));
@@ -168,9 +164,7 @@ export function lspPushSymbol(
     b.symsPtr = np;
     b.symCap = nc;
   }
-  let s: LspSymbol = changetype<LspSymbol>(
-    b.symsPtr + ((b.symCount * sizeof(LspSymbol)) as usize)
-  );
+  let s: LspSymbol = (b.symsPtr + ((b.symCount * sizeof(LspSymbol)) as usize)) as LspSymbol;
   s.namePtr = namePtr;
   s.nameLen = nameLen;
   s.kind = kind;
@@ -209,17 +203,15 @@ export function lspEmitSemTokensDelta(bufPtr: usize, outBufPtr: usize): void {
   if (outBufPtr == 0) return;
   bufByte(outBufPtr, 91); // '['
   if (bufPtr != 0) {
-    let b: LspFeatureBuf = changetype<LspFeatureBuf>(bufPtr);
+    let b: LspFeatureBuf = bufPtr as LspFeatureBuf;
     let prevLine: i32 = 0;
     let prevCol: i32 = 0;
     let first: bool = true;
     for (let i: i32 = 0; i < b.tokCount; i++) {
-      let t: LspSemToken = changetype<LspSemToken>(
-        b.toksPtr + ((i * sizeof(LspSemToken)) as usize)
-      );
+      let t: LspSemToken = (b.toksPtr + ((i * sizeof(LspSemToken)) as usize)) as LspSemToken;
       if (t.line < prevLine) continue;
       let dLine: i32 = t.line - prevLine;
-      let dCol: i32 = dLine == 0 ? t.col - prevCol : t.col;
+      let dCol: i32 = t.col - prevCol if dLine == 0 else t.col;
       if (dCol < 0) continue;
 
       if (!first) bufByte(outBufPtr, 44);
@@ -262,12 +254,10 @@ export function lspEmitResponseJson(bufPtr: usize, outBufPtr: usize): void {
   bufStr(outBufPtr, "},\"diagnostics\":[");
 
   if (bufPtr != 0) {
-    let b: LspFeatureBuf = changetype<LspFeatureBuf>(bufPtr);
+    let b: LspFeatureBuf = bufPtr as LspFeatureBuf;
     for (let i: i32 = 0; i < b.diagCount; i++) {
       if (i > 0) bufByte(outBufPtr, 44);
-      let d: LspDiag = changetype<LspDiag>(
-        b.diagsPtr + ((i * sizeof(LspDiag)) as usize)
-      );
+      let d: LspDiag = (b.diagsPtr + ((i * sizeof(LspDiag)) as usize)) as LspDiag;
       bufStr(outBufPtr, "{\"range\":");
       emitJsonRange(outBufPtr, d.startLine, d.startCol, d.endLine, d.endCol);
       bufStr(outBufPtr, ",\"severity\":");
@@ -282,12 +272,10 @@ export function lspEmitResponseJson(bufPtr: usize, outBufPtr: usize): void {
 
   bufStr(outBufPtr, "],\"symbols\":[");
   if (bufPtr != 0) {
-    let b: LspFeatureBuf = changetype<LspFeatureBuf>(bufPtr);
+    let b: LspFeatureBuf = bufPtr as LspFeatureBuf;
     for (let i: i32 = 0; i < b.symCount; i++) {
       if (i > 0) bufByte(outBufPtr, 44);
-      let s: LspSymbol = changetype<LspSymbol>(
-        b.symsPtr + ((i * sizeof(LspSymbol)) as usize)
-      );
+      let s: LspSymbol = (b.symsPtr + ((i * sizeof(LspSymbol)) as usize)) as LspSymbol;
       bufStr(outBufPtr, "{\"name\":");
       emitJsonEscapedStr(outBufPtr, s.namePtr, s.nameLen);
       bufStr(outBufPtr, ",\"kind\":");
@@ -303,7 +291,7 @@ export function lspEmitResponseJson(bufPtr: usize, outBufPtr: usize): void {
 @unsafe
 export function lspCollectCstErrors(bufPtr: usize, arenaPtr: usize, rootId: i32): i32 {
   if (bufPtr == 0 || arenaPtr == 0 || rootId < 0) return 0;
-  let a: CstArena = changetype<CstArena>(arenaPtr);
+  let a: CstArena = arenaPtr as CstArena;
   let mark: usize = scratchMark();
   let cap: i32 = 1024;
   let stack: ptr<i32> = scratchAlloc(cap * 4) as ptr<i32>;
@@ -315,13 +303,13 @@ export function lspCollectCstErrors(bufPtr: usize, arenaPtr: usize, rootId: i32)
   while (sp > 0) {
     sp -= 1;
     let nid: i32 = stack[sp];
-    let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nid));
+    let n: CstNode = cstNodePtr(arenaPtr, nid) as CstNode;
     if (n.kind == CST_ERROR) {
-      let sPos: i32 = n.start >= 0 ? n.start : 0;
-      let ePos: i32 = n.end >= sPos ? n.end : sPos;
+      let sPos: i32 = n.start if n.start >= 0 else 0;
+      let ePos: i32 = n.end if n.end >= sPos else sPos;
       let line: i32 = 0;
       let lineStart: i32 = 0;
-      let limit: i32 = sPos < a.srcLen ? sPos : a.srcLen;
+      let limit: i32 = sPos if sPos < a.srcLen else a.srcLen;
       for (let i: i32 = 0; i < limit; i++) {
         if ((load<u8>(a.srcPtr + (i as usize)) as i32) == 10) {
           line += 1;
@@ -337,7 +325,7 @@ export function lspCollectCstErrors(bufPtr: usize, arenaPtr: usize, rootId: i32)
     while (c >= 0 && sp < cap) {
       stack[sp] = c;
       sp += 1;
-      c = changetype<CstNode>(cstNodePtr(arenaPtr, c)).nextSibling;
+      c = (cstNodePtr(arenaPtr, c) as CstNode).nextSibling;
     }
   }
   scratchReset(mark);

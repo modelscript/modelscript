@@ -4,15 +4,15 @@
 // + RHI Textured Composition + LFB Scanout + VirtIO-Input + PresentInputRouter in live QEMU.
 
 import { stdAlloc, stdArenaInit } from "../std/alloc/arena";
-import { KERR_OK, memZero } from "../std/sys/core/types";
-import { serialInit, serialWrite } from "../std/sys/rtos/x86_mmio";
-import { CAP_READ, CAP_WRITE } from "../std/sys/cap/rights";
-import { Notification, notifInit, notifTryPoll } from "../std/sys/micro/ipc";
+import { KERR_OK, memZero } from "../std/platform/sys/core/types";
+import { serialInit, serialWrite } from "../std/platform/sys/rtos/x86_mmio";
+import { CAP_READ, CAP_WRITE } from "../std/platform/sys/cap/rights";
+import { Notification, notifInit, notifTryPoll } from "../std/platform/sys/micro/ipc";
 import {
   MEDIA_KIND_AUDIO,
   MEDIA_KIND_VIDEO,
   PIX_FMT_RGBA8,
-} from "../std/media/format";
+} from "../std/platform/media/format";
 import {
   MediaBufferPool,
   mediaPoolAcquireProduce,
@@ -20,7 +20,7 @@ import {
   mediaPoolCommitProduce,
   mediaPoolInitAt,
   mediaPoolRequiredBytes,
-} from "../std/media/pool";
+} from "../std/platform/media/pool";
 import {
   MEDIA_NODE_PRODUCER,
   MEDIA_NODE_SINK,
@@ -33,13 +33,13 @@ import {
   mediaGraphInitAt,
   mediaGraphRequiredBytes,
   mediaGraphTick,
-} from "../std/media/graph";
+} from "../std/platform/media/graph";
 import {
   mediaNodeResampleCallback,
   mediaNodeVirtioSndSinkCallback,
   mediaQoiDecode,
   mediaQoiEncode,
-} from "../std/media/codecs";
+} from "../std/platform/media/codecs";
 import {
   MediaTimelineFence,
   mediaTimelineArmWait,
@@ -47,7 +47,7 @@ import {
   mediaTimelineInit,
   mediaTimelineIsReached,
   mediaTimelineSignal,
-} from "../std/media/sync";
+} from "../std/platform/media/sync";
 import {
   VIRTIO_SND_PCM_FMT_FLOAT,
   VirtioSndDev,
@@ -57,7 +57,7 @@ import {
   virtioSndRingBytes,
   virtioSndSimProcess,
   virtioSndSimSetup,
-} from "../std/sys/drv/virtio_snd";
+} from "../std/platform/sys/drv/virtio_snd";
 import {
   PresentScene,
   SCENE_NODE_OPAQUE,
@@ -69,19 +69,19 @@ import {
   presentSceneRequiredBytes,
   presentSceneSetFlags,
   presentSceneSetLayout,
-} from "../std/present/scene";
+} from "../std/platform/present/scene";
 import {
   PresentCompositor,
   presentCompositorCommitSurface,
   presentCompositorComposeGfx,
   presentCompositorInit,
-} from "../std/present/compositor";
+} from "../std/platform/present/compositor";
 import {
   ScanoutLfbTarget,
   presentScanoutLfbCallback,
   presentScanoutLfbInit,
-} from "../std/present/scanout";
-import { CompositorScanoutArgs } from "../std/sys/servers/compositor_server";
+} from "../std/platform/present/scanout";
+import { CompositorScanoutArgs } from "../std/platform/sys/servers/compositor_server";
 import {
   INPUT_EV_KEY_DOWN,
   INPUT_EV_POINTER_DOWN,
@@ -91,7 +91,7 @@ import {
   presentInputRouteEvent,
   presentInputRouterInitAt,
   presentInputRouterRequiredBytes,
-} from "../std/present/input";
+} from "../std/platform/present/input";
 import {
   VIRTIO_ABS_X,
   VIRTIO_ABS_Y,
@@ -104,12 +104,12 @@ import {
   virtioInputRingBytes,
   virtioInputSimPushRaw,
   virtioInputSimSetup,
-} from "../std/sys/drv/virtio_input";
-import { GFX_BACKEND_SOFT, gfxBindColorTarget, gfxCreateDevice } from "../std/gfx/rhi";
-import { gfx2dCreate, gfx2dEncoder } from "../std/gfx/gfx2d";
-import { gfxSoftSubmit } from "../std/gfx/backend_soft";
+} from "../std/platform/sys/drv/virtio_input";
+import { GFX_BACKEND_SOFT, gfxBindColorTarget, gfxCreateDevice } from "../std/platform/gfx/rhi";
+import { gfx2dCreate, gfx2dEncoder } from "../std/platform/gfx/gfx2d";
+import { gfxSoftSubmit } from "../std/platform/gfx/backend_soft";
 
-export fn kernelMain(): i32 {
+export function kernelMain(): i32 {
   serialInit();
   stdArenaInit(128);
 
@@ -133,29 +133,29 @@ export fn kernelMain(): i32 {
   mediaPoolAttachSlot(p0, 0, stdAlloc(16), 16, 0);
   mediaPoolAttachSlot(p1, 0, stdAlloc(32), 32, 1);
 
-  let nSrc: i32 = mediaGraphAddNode(gPtr, MEDIA_NODE_PRODUCER, MEDIA_OP_AUDIO_CONST, 0, 2.0, 0 as usize);
-  let nRes: i32 = mediaGraphAddCallbackNode(gPtr, MEDIA_NODE_TRANSFORM, fnAddr(mediaNodeResampleCallback), 0, 0.0, 0 as usize);
+  let nSrc: i32 = mediaGraphAddNode(gPtr, MEDIA_NODE_PRODUCER, MEDIA_OP_AUDIO_CONST, 0, 2.0, 0usize);
+  let nRes: i32 = mediaGraphAddCallbackNode(gPtr, MEDIA_NODE_TRANSFORM, fnAddr(mediaNodeResampleCallback), 0, 0.0, 0usize);
   let nSnd: i32 = mediaGraphAddCallbackNode(gPtr, MEDIA_NODE_SINK, fnAddr(mediaNodeVirtioSndSinkCallback), 0, 0.0, sndDevPtr);
   mediaGraphConnect(gPtr, nSrc, nRes, p0, CAP_READ | CAP_WRITE, CAP_READ);
   mediaGraphConnect(gPtr, nRes, nSnd, p1, CAP_READ | CAP_WRITE, CAP_READ);
 
-  if (mediaGraphTick(gPtr, 1000 as i64) != KERR_OK) return 2;
+  if (mediaGraphTick(gPtr, 1000i64) != KERR_OK) return 2;
   if (virtioSndSimProcess(sndDevPtr) != 1) return 3;
-  if (virtioSndHandleIrq(sndDevPtr, 0 as usize) != 1) return 4;
+  if (virtioSndHandleIrq(sndDevPtr, 0usize) != 1) return 4;
   for (let i: i32 = 0; i < 8; i++) {
     let s: f32 = load<f32>(sndSink + ((i * 4) as usize));
-    if (s < (1.99 as f32) || s > (2.01 as f32)) return 5;
+    if (s < (1.99f32) || s > (2.01f32)) return 5;
   }
 
   let fencePtr: usize = stdAlloc(sizeof(MediaTimelineFence));
   let fenceNotif: usize = stdAlloc(sizeof(Notification));
   notifInit(fenceNotif);
-  mediaTimelineInit(fencePtr, 0 as i64);
-  mediaTimelineBindNotif(fencePtr, fenceNotif, 1 as i64);
-  mediaTimelineArmWait(fencePtr, 0 as usize, 5 as i64);
-  if (mediaTimelineSignal(fencePtr, 0 as usize, 5 as i64) != KERR_OK) return 6;
-  if (mediaTimelineIsReached(fencePtr, 5 as i64) != 1) return 7;
-  if (notifTryPoll(fenceNotif, 1 as i64) != (1 as i64)) return 8;
+  mediaTimelineInit(fencePtr, 0i64);
+  mediaTimelineBindNotif(fencePtr, fenceNotif, 1i64);
+  mediaTimelineArmWait(fencePtr, 0usize, 5i64);
+  if (mediaTimelineSignal(fencePtr, 0usize, 5i64) != KERR_OK) return 6;
+  if (mediaTimelineIsReached(fencePtr, 5i64) != 1) return 7;
+  if (notifTryPoll(fenceNotif, 1i64) != (1i64)) return 8;
 
   // QOI 4x4 round-trip
   let qSrc: usize = stdAlloc(64);
@@ -173,8 +173,8 @@ export fn kernelMain(): i32 {
   // 2. Retained Scene + RHI Zero-Copy Textured Composition + LFB BGRA Scanout
   let scPtr: usize = stdAlloc(sizeof(PresentScene));
   presentSceneInitAt(scPtr, stdAlloc(presentSceneRequiredBytes(8, 4)), 8, 4);
-  let tokA: i64 = 101 as i64;
-  let tokB: i64 = 202 as i64;
+  let tokA: i64 = 101i64;
+  let tokB: i64 = 202i64;
   let sidA: i32 = presentSceneCreateSurface(scPtr, 8, 8, 32, PIX_FMT_RGBA8, tokA);
   let sidB: i32 = presentSceneCreateSurface(scPtr, 4, 4, 16, PIX_FMT_RGBA8, tokB);
   let nidA: i32 = presentSceneCreateNode(scPtr, 0, tokA);
@@ -192,7 +192,7 @@ export fn kernelMain(): i32 {
   mediaPoolAttachSlot(poolA, 0, bufA, 256, 1);
   let sA: i32 = mediaPoolAcquireProduce(poolA);
   for (let i: i32 = 0; i < 64; i++) store<i32>(bufA + ((i * 4) as usize), 0xFF0000FF as i32); // RGBA Red
-  mediaPoolCommitProduce(poolA, sA, 100 as i64, 1, 1);
+  mediaPoolCommitProduce(poolA, sA, 100i64, 1, 1);
 
   let poolB: usize = stdAlloc(sizeof(MediaBufferPool));
   let bufB: usize = stdAlloc(4 * 4 * 4);
@@ -200,18 +200,18 @@ export fn kernelMain(): i32 {
   mediaPoolAttachSlot(poolB, 0, bufB, 64, 2);
   let sB: i32 = mediaPoolAcquireProduce(poolB);
   for (let i: i32 = 0; i < 16; i++) store<i32>(bufB + ((i * 4) as usize), 0xFF00FF00 as i32); // RGBA Green
-  mediaPoolCommitProduce(poolB, sB, 100 as i64, 1, 1);
+  mediaPoolCommitProduce(poolB, sB, 100i64, 1, 1);
 
   let dstFb: usize = stdAlloc(8 * 8 * 4);
   let compPtr: usize = stdAlloc(sizeof(PresentCompositor));
-  presentCompositorInit(compPtr, scPtr, 0 as usize, dstFb, 8, 8, 32, 0xFF000000 as i32, 0 as usize);
-  presentCompositorCommitSurface(compPtr, sidA, tokA, poolA, sA, 0 as usize);
-  presentCompositorCommitSurface(compPtr, sidB, tokB, poolB, sB, 0 as usize);
+  presentCompositorInit(compPtr, scPtr, 0usize, dstFb, 8, 8, 32, 0xFF000000 as i32, 0usize);
+  presentCompositorCommitSurface(compPtr, sidA, tokA, poolA, sA, 0usize);
+  presentCompositorCommitSurface(compPtr, sidB, tokB, poolB, sB, 0usize);
 
   let devPtr: usize = gfxCreateDevice(GFX_BACKEND_SOFT, 8, 8);
   gfxBindColorTarget(devPtr, dstFb, 8, 8);
   let g2d: usize = gfx2dCreate(devPtr, 16);
-  if (presentCompositorComposeGfx(compPtr, devPtr, g2d, 16666667 as i64) != 1) return 12;
+  if (presentCompositorComposeGfx(compPtr, devPtr, g2d, 16666667i64) != 1) return 12;
   gfxSoftSubmit(devPtr, gfx2dEncoder(g2d));
   if (load<i32>(dstFb) != (0xFF0000FF as i32)) return 13;
   if (load<i32>(dstFb + (((3 * 8 + 3) * 4) as usize)) != (0xFF00FF00 as i32)) return 14;
@@ -221,7 +221,7 @@ export fn kernelMain(): i32 {
   let lfbTgt: usize = stdAlloc(sizeof(ScanoutLfbTarget));
   presentScanoutLfbInit(lfbTgt, lfbMem, 32, 1);
   let saPtr: usize = stdAlloc(sizeof(CompositorScanoutArgs));
-  let sa: CompositorScanoutArgs = changetype<CompositorScanoutArgs>(saPtr);
+  let sa: CompositorScanoutArgs = (saPtr as CompositorScanoutArgs);
   sa.ctxPtr = lfbTgt;
   sa.dstPtr = dstFb;
   sa.width = 8;
@@ -250,8 +250,8 @@ export fn kernelMain(): i32 {
   virtioInputSimPushRaw(inDev, VIRTIO_EV_KEY, VIRTIO_BTN_LEFT, 1);
 
   let evPtr: usize = stdAlloc(sizeof(PresentInputEvent));
-  let ev: PresentInputEvent = changetype<PresentInputEvent>(evPtr);
-  if (virtioInputPollPresentEvent(inDev, evPtr, 5000 as i64) != 1) return 18;
+  let ev: PresentInputEvent = (evPtr as PresentInputEvent);
+  if (virtioInputPollPresentEvent(inDev, evPtr, 5000i64) != 1) return 18;
   if (ev.kind != INPUT_EV_POINTER_DOWN) return 19;
 
   let outNid: ptr<i32> = stdAlloc(4) as ptr<i32>;
@@ -262,7 +262,7 @@ export fn kernelMain(): i32 {
   if (outLx[0] != 1 || outLy[0] != 1) return 21;
 
   virtioInputSimPushRaw(inDev, VIRTIO_EV_KEY, 65, 1);
-  if (virtioInputPollPresentEvent(inDev, evPtr, 6000 as i64) != 1) return 22;
+  if (virtioInputPollPresentEvent(inDev, evPtr, 6000i64) != 1) return 22;
   if (ev.kind != INPUT_EV_KEY_DOWN) return 23;
   if (presentInputRouteEvent(rtrPtr, scPtr, evPtr, outNid, outTok, outLx, outLy) != epB) return 24;
   serialWrite("MEDIA-QEMU-INPUT OK\n" as usize, 20);
@@ -271,6 +271,6 @@ export fn kernelMain(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   return kernelMain();
 }

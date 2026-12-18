@@ -4,11 +4,11 @@ import { AstNode, NK_ANNOTATION, NK_FN } from "../../stage0/ast";
 
 export function isKernelFn(fnPtr: usize): bool {
   if (fnPtr == 0) return false;
-  let d: AstNode = changetype<AstNode>(fnPtr);
+  let d: AstNode = fnPtr as AstNode;
   if (d.kind != NK_FN) return false;
   let annPtr: usize = d.typeNode;
   while (annPtr != 0) {
-    let ann: AstNode = changetype<AstNode>(annPtr);
+    let ann: AstNode = annPtr as AstNode;
     if (ann.kind == NK_ANNOTATION && sliceEq(ann.namePtr, ann.nameLen, "kernel" as usize, 6)) {
       return true;
     }
@@ -19,17 +19,17 @@ export function isKernelFn(fnPtr: usize): bool {
 
 export function findKernelFn(progPtr: usize): usize {
   if (progPtr == 0) return 0;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0 && isKernelFn(cur)) {
       return cur;
     }
     cur = d.next;
   }
-  cur = changetype<AstNode>(progPtr).firstChild;
+  cur = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0 && sliceEq(d.namePtr, d.nameLen, "main" as usize, 4)) {
       return cur;
     }
@@ -40,13 +40,13 @@ export function findKernelFn(progPtr: usize): usize {
 
 export function getKernelWorkgroupSize(fnPtr: usize): i32 {
   if (fnPtr == 0) return 64;
-  let d: AstNode = changetype<AstNode>(fnPtr);
+  let d: AstNode = fnPtr as AstNode;
   if (d.kind != NK_FN) return 64;
   let annPtr: usize = d.typeNode;
   while (annPtr != 0) {
-    let ann: AstNode = changetype<AstNode>(annPtr);
+    let ann: AstNode = annPtr as AstNode;
     if (ann.kind == NK_ANNOTATION && sliceEq(ann.namePtr, ann.nameLen, "kernel" as usize, 6)) {
-      return ann.intVal > 0 ? ann.intVal : 64;
+      return ann.intVal if ann.intVal > 0 else 64;
     }
     annPtr = ann.next;
   }
@@ -55,11 +55,11 @@ export function getKernelWorkgroupSize(fnPtr: usize): i32 {
 
 function hasFnAnnotation(fnPtr: usize, namePtr: usize, nameLen: i32): bool {
   if (fnPtr == 0) return false;
-  let d: AstNode = changetype<AstNode>(fnPtr);
+  let d: AstNode = fnPtr as AstNode;
   if (d.kind != NK_FN) return false;
   let annPtr: usize = d.typeNode;
   while (annPtr != 0) {
-    let ann: AstNode = changetype<AstNode>(annPtr);
+    let ann: AstNode = annPtr as AstNode;
     if (ann.kind == NK_ANNOTATION && sliceEq(ann.namePtr, ann.nameLen, namePtr, nameLen)) {
       return true;
     }
@@ -78,9 +78,9 @@ export function isFragmentFn(fnPtr: usize): bool {
 
 export function findVertexFn(progPtr: usize): usize {
   if (progPtr == 0) return 0;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0 && isVertexFn(cur)) {
       return cur;
     }
@@ -91,9 +91,9 @@ export function findVertexFn(progPtr: usize): usize {
 
 export function findFragmentFn(progPtr: usize): usize {
   if (progPtr == 0) return 0;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0 && isFragmentFn(cur)) {
       return cur;
     }

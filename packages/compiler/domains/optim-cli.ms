@@ -49,7 +49,7 @@ function extractLinear(
   scale: f64
 ): void {
   if (nodePtr == 0) return;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_INT) { rhsPtr[0] = rhsPtr[0] - scale * (n.intVal as f64); return; }
   if (n.kind == NK_FLOAT) { rhsPtr[0] = rhsPtr[0] - scale * n.floatVal; return; }
   if (n.kind == NK_IDENT) {
@@ -73,8 +73,8 @@ function extractLinear(
       return;
     }
     if (n.op == TK_STAR && n.left != 0 && n.right != 0) {
-      let ln: AstNode = changetype<AstNode>(n.left);
-      let rn: AstNode = changetype<AstNode>(n.right);
+      let ln: AstNode = n.left as AstNode;
+      let rn: AstNode = n.right as AstNode;
       if (ln.kind == NK_INT) { extractLinear(n.right, names, lens, varCount, coeffs, rhsPtr, scale * (ln.intVal as f64)); return; }
       if (ln.kind == NK_FLOAT) { extractLinear(n.right, names, lens, varCount, coeffs, rhsPtr, scale * ln.floatVal); return; }
       if (rn.kind == NK_INT) { extractLinear(n.left, names, lens, varCount, coeffs, rhsPtr, scale * (rn.intVal as f64)); return; }
@@ -87,7 +87,7 @@ function extractLinear(
 function hasSymAnn(annList: usize, litPtr: usize, litLen: i32): bool {
   let c: usize = annList;
   while (c != 0) {
-    let a: AstNode = changetype<AstNode>(c);
+    let a: AstNode = c as AstNode;
     if (a.kind == NK_ANNOTATION && sliceEq(a.namePtr, a.nameLen, litPtr, litLen)) return true;
     c = a.next;
   }
@@ -97,7 +97,7 @@ function hasSymAnn(annList: usize, litPtr: usize, litLen: i32): bool {
 @unsafe
 function bufF64(b: usize, v: f64): void {
   let neg: bool = v < 0.0;
-  let av: f64 = neg ? -v : v;
+  let av: f64 = -v if neg else v;
   if (neg) bufByte(b, 45);
   let iv: i32 = av as i32;
   let frac: i32 = ((av - (iv as f64)) * 10000.0 + 0.5) as i32;
@@ -122,7 +122,7 @@ function bufF64(b: usize, v: f64): void {
 }
 
 @unsafe
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) {
@@ -132,16 +132,16 @@ export fn main(): i32 {
   let inBuf: usize = alloc(512);
   let inLen: i32 = host_arg_get(0, inBuf, 512);
   let entBuf: usize = alloc(128);
-  let entLen: i32 = argc >= 2 ? host_arg_get(1, entBuf, 128) : 0;
+  let entLen: i32 = host_arg_get(1, entBuf, 128) if argc >= 2 else 0;
 
   let progPtr: usize = loadEntryProgramGlr(inBuf, inLen);
   if (progPtr == 0) return 1;
   elaborateProgram(progPtr);
 
   let targetEnt: usize = 0;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_ENTITY) {
       if (entLen == 0 || sliceEq(d.namePtr, d.nameLen, entBuf, entLen)) {
         targetEnt = cur;
@@ -159,9 +159,9 @@ export fn main(): i32 {
   let lens: ptr<i32> = alloc(64 * 4) as ptr<i32>;
   let varCount: i32 = 0;
   let conCount: i32 = 0;
-  let ch: usize = changetype<AstNode>(targetEnt).firstChild;
+  let ch: usize = (targetEnt as AstNode).firstChild;
   while (ch != 0) {
-    let mem: AstNode = changetype<AstNode>(ch);
+    let mem: AstNode = ch as AstNode;
     if (mem.kind == NK_PROP && varCount < 64) {
       names[varCount] = mem.namePtr;
       lens[varCount] = mem.nameLen;
@@ -170,7 +170,7 @@ export fn main(): i32 {
       let isCon: bool = hasSymAnn(mem.extra, "subject_to" as usize, 10) || sliceEq(mem.namePtr, mem.nameLen, "constraint" as usize, 10);
       if (isCon) {
         let ex: usize = mem.firstChild;
-        while (ex != 0) { conCount += 1; ex = changetype<AstNode>(ex).next; }
+        while (ex != 0) { conCount += 1; ex = (ex as AstNode).next; }
       }
     }
     ch = mem.next;
@@ -185,28 +185,28 @@ export fn main(): i32 {
   let aRow: ptr<f64> = alloc(varCount * 8) as ptr<f64>;
   let rhsBox: ptr<f64> = alloc(8) as ptr<f64>;
   let rowIdx: i32 = 0;
-  ch = changetype<AstNode>(targetEnt).firstChild;
+  ch = (targetEnt as AstNode).firstChild;
   while (ch != 0) {
-    let mem: AstNode = changetype<AstNode>(ch);
+    let mem: AstNode = ch as AstNode;
     if (mem.kind == NK_SYM_BLOCK) {
       let isMin: bool = hasSymAnn(mem.extra, "minimize" as usize, 8) || sliceEq(mem.namePtr, mem.nameLen, "minimize" as usize, 8);
       let isMax: bool = hasSymAnn(mem.extra, "maximize" as usize, 8) || sliceEq(mem.namePtr, mem.nameLen, "maximize" as usize, 8);
       let isCon: bool = hasSymAnn(mem.extra, "subject_to" as usize, 10) || sliceEq(mem.namePtr, mem.nameLen, "constraint" as usize, 10);
       let ex: usize = mem.firstChild;
       while (ex != 0) {
-        let en: AstNode = changetype<AstNode>(ex);
-        let exprPtr: usize = (en.kind == NK_EXPR_STMT && en.left != 0) ? en.left : ex;
+        let en: AstNode = ex as AstNode;
+        let exprPtr: usize = en.left if (en.kind == NK_EXPR_STMT && en.left != 0) else ex;
         if (isMin || isMax) {
           for (let k: i32 = 0; k < varCount; k++) cVec[k] = 0.0;
           rhsBox[0] = 0.0;
-          extractLinear(exprPtr, names, lens, varCount, cVec, rhsBox, isMax ? 1.0 : -1.0);
+          extractLinear(exprPtr, names, lens, varCount, cVec, rhsBox, 1.0 if isMax else -1.0);
           simplexSetObjective(lp, cVec);
         } else if (isCon) {
-          let bn: AstNode = changetype<AstNode>(exprPtr);
+          let bn: AstNode = exprPtr as AstNode;
           if (bn.kind == NK_BINARY && (bn.op == TK_LTE || bn.op == TK_GTE || bn.op == TK_EQEQ)) {
             for (let k: i32 = 0; k < varCount; k++) aRow[k] = 0.0;
             rhsBox[0] = 0.0;
-            let sgn: f64 = bn.op == TK_GTE ? -1.0 : 1.0;
+            let sgn: f64 = -1.0 if bn.op == TK_GTE else 1.0;
             extractLinear(bn.left, names, lens, varCount, aRow, rhsBox, sgn);
             extractLinear(bn.right, names, lens, varCount, aRow, rhsBox, -sgn);
             simplexSetConstraint(lp, rowIdx, aRow, rhsBox[0]);
@@ -234,7 +234,7 @@ export fn main(): i32 {
     bufF64(out, outX[k]);
   }
   bufStr(out, "}\n");
-  let ob: Buf = changetype<Buf>(out);
+  let ob: Buf = out as Buf;
   host_print(ob.data, ob.len);
   return 0;
 }

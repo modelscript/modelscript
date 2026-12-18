@@ -62,9 +62,9 @@ export struct CoroFrame {
   wakerTag: i32;
 }
 
-export fn coroInit(framePtr: usize, envPtr: usize): void {
+export function coroInit(framePtr: usize, envPtr: usize): void {
   if (framePtr == 0) return;
-  let f: CoroFrame = changetype<CoroFrame>(framePtr);
+  let f: CoroFrame = framePtr as CoroFrame;
   f.state = 0;
   f.result = 0;
   f.envPtr = envPtr;
@@ -73,63 +73,63 @@ export fn coroInit(framePtr: usize, envPtr: usize): void {
   f.wakerTag = 0;
 }
 
-export fn coroSetWaker(framePtr: usize, wakerCtx: usize, wakerTag: i32): void {
+export function coroSetWaker(framePtr: usize, wakerCtx: usize, wakerTag: i32): void {
   if (framePtr == 0) return;
-  let f: CoroFrame = changetype<CoroFrame>(framePtr);
+  let f: CoroFrame = framePtr as CoroFrame;
   f.wakerCtx = wakerCtx;
   f.wakerTag = wakerTag;
 }
 
-export fn coroWakerCtx(framePtr: usize): usize {
+export function coroWakerCtx(framePtr: usize): usize {
   if (framePtr == 0) return 0;
-  return changetype<CoroFrame>(framePtr).wakerCtx;
+  return (framePtr as CoroFrame).wakerCtx;
 }
 
-export fn coroWakerTag(framePtr: usize): i32 {
+export function coroWakerTag(framePtr: usize): i32 {
   if (framePtr == 0) return 0;
-  return changetype<CoroFrame>(framePtr).wakerTag;
+  return (framePtr as CoroFrame).wakerTag;
 }
 
-export fn coroIsReady(framePtr: usize): bool {
+export function coroIsReady(framePtr: usize): bool {
   if (framePtr == 0) return false;
-  let f: CoroFrame = changetype<CoroFrame>(framePtr);
+  let f: CoroFrame = framePtr as CoroFrame;
   return f.state < 0;
 }
 
-export fn coroSetState(framePtr: usize, nextState: i32): void {
+export function coroSetState(framePtr: usize, nextState: i32): void {
   if (framePtr == 0) return;
-  let f: CoroFrame = changetype<CoroFrame>(framePtr);
+  let f: CoroFrame = framePtr as CoroFrame;
   f.state = nextState;
   f.nextState = nextState;
 }
 
-export fn coroComplete(framePtr: usize, result: i32): i32 {
+export function coroComplete(framePtr: usize, result: i32): i32 {
   if (framePtr == 0) return CORO_READY;
-  let f: CoroFrame = changetype<CoroFrame>(framePtr);
+  let f: CoroFrame = framePtr as CoroFrame;
   f.result = result;
   f.state = -1;
   f.nextState = -1;
   return CORO_READY;
 }
 
-export fn coroState(framePtr: usize): i32 {
+export function coroState(framePtr: usize): i32 {
   if (framePtr == 0) return -1;
-  return changetype<CoroFrame>(framePtr).state;
+  return (framePtr as CoroFrame).state;
 }
 
-export fn coroResult(framePtr: usize): i32 {
+export function coroResult(framePtr: usize): i32 {
   if (framePtr == 0) return 0;
-  return changetype<CoroFrame>(framePtr).result;
+  return (framePtr as CoroFrame).result;
 }
 
-export fn coroSelect2(f1Ptr: usize, f2Ptr: usize): i32 {
+export function coroSelect2(f1Ptr: usize, f2Ptr: usize): i32 {
   if (coroIsReady(f1Ptr)) return 0;
   if (coroIsReady(f2Ptr)) return 1;
   return -1;
 }
 
 @unsafe
-export fn coroSelectN(framesPtr: usize, count: i32): i32 {
+export function coroSelectN(framesPtr: usize, count: i32): i32 {
   if (framesPtr == 0 || count <= 0) return -1;
   let stride: usize = sizeof(usize) as usize;
   let i: i32 = 0;
@@ -142,7 +142,7 @@ export fn coroSelectN(framesPtr: usize, count: i32): i32 {
 }
 
 @unsafe
-export fn coroJoinAll(framesPtr: usize, count: i32): bool {
+export function coroJoinAll(framesPtr: usize, count: i32): bool {
   if (count <= 0) return true;
   if (framesPtr == 0) return false;
   let stride: usize = sizeof(usize) as usize;
@@ -156,7 +156,7 @@ export fn coroJoinAll(framesPtr: usize, count: i32): bool {
 }
 
 @unsafe
-export fn coroPollAll(framesPtr: usize, count: i32): i32 {
+export function coroPollAll(framesPtr: usize, count: i32): i32 {
   if (framesPtr == 0 || count <= 0) return 0;
   let stride: usize = sizeof(usize) as usize;
   let ready: i32 = 0;
@@ -169,7 +169,7 @@ export fn coroPollAll(framesPtr: usize, count: i32): i32 {
   return ready;
 }
 
-export fn coroSelectTimeout(
+export function coroSelectTimeout(
   framesPtr: usize,
   count: i32,
   nowTicks: i64,
@@ -243,14 +243,14 @@ function isSuspendCallName(p: usize, len: i32): bool {
 
 function countSuspendInNode(nodePtr: usize, depth: i32): i32 {
   if (nodePtr == 0 || depth > 256) return 0;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   let k: i32 = n.kind;
   let total: i32 = 0;
 
   if (k == NK_CALL) {
     let countedSelf: bool = false;
     if (n.left != 0) {
-      let cal: AstNode = changetype<AstNode>(n.left);
+      let cal: AstNode = n.left as AstNode;
       if (cal.kind == NK_IDENT && isSuspendCallName(cal.namePtr, cal.nameLen)) {
         total += 1;
         countedSelf = true;
@@ -268,7 +268,7 @@ function countSuspendInNode(nodePtr: usize, depth: i32): i32 {
     let arg: usize = n.firstChild;
     while (arg != 0) {
       total += countSuspendInNode(arg, depth + 1);
-      arg = changetype<AstNode>(arg).next;
+      arg = (arg as AstNode).next;
     }
     return total;
   }
@@ -290,10 +290,10 @@ function countSuspendInNode(nodePtr: usize, depth: i32): i32 {
     return total;
   }
 
-  if (n.typeNode != 0 && changetype<AstNode>(n.typeNode).kind == NK_ANNOTATION) {
+  if (n.typeNode != 0 && (n.typeNode as AstNode).kind == NK_ANNOTATION) {
     let ann: usize = n.typeNode;
     while (ann != 0) {
-      let an: AstNode = changetype<AstNode>(ann);
+      let an: AstNode = ann as AstNode;
       if (an.kind == NK_ANNOTATION) {
         total += countSuspendInNode(ann, depth + 1);
       }
@@ -308,7 +308,7 @@ function countSuspendInNode(nodePtr: usize, depth: i32): i32 {
   let child: usize = n.firstChild;
   while (child != 0) {
     total += countSuspendInNode(child, depth + 1);
-    child = changetype<AstNode>(child).next;
+    child = (child as AstNode).next;
   }
   return total;
 }
@@ -316,7 +316,7 @@ function countSuspendInNode(nodePtr: usize, depth: i32): i32 {
 @unsafe
 function recordAsyncFnStat(fnPtr: usize, suspends: i32, pollFnPtr: usize): void {
   let sp: usize = alloc(sizeof(AsyncFnStat));
-  let st: AsyncFnStat = changetype<AsyncFnStat>(sp);
+  let st: AsyncFnStat = sp as AsyncFnStat;
   st.fnPtr = fnPtr;
   st.suspendCount = suspends;
   st.pollFnPtr = pollFnPtr;
@@ -324,14 +324,14 @@ function recordAsyncFnStat(fnPtr: usize, suspends: i32, pollFnPtr: usize): void 
   gAsyncStatsHead = sp;
 }
 
-export fn isAsyncFn(fnPtr: usize): bool {
+export function isAsyncFn(fnPtr: usize): bool {
   if (fnPtr == 0) return false;
-  let decl: AstNode = changetype<AstNode>(fnPtr);
+  let decl: AstNode = fnPtr as AstNode;
   if (decl.kind != NK_FN) return false;
   if ((decl.op & ASYNC_FN_FLAG) != 0) return true;
   let annPtr: usize = decl.typeNode;
   while (annPtr != 0) {
-    let ann: AstNode = changetype<AstNode>(annPtr);
+    let ann: AstNode = annPtr as AstNode;
     if (
       ann.kind == NK_ANNOTATION &&
       ann.namePtr != 0 &&
@@ -344,16 +344,16 @@ export fn isAsyncFn(fnPtr: usize): bool {
   return false;
 }
 
-export fn asyncSuspendCount(fnPtr: usize): i32 {
+export function asyncSuspendCount(fnPtr: usize): i32 {
   if (fnPtr == 0) return 0;
   let cur: usize = gAsyncStatsHead;
   while (cur != 0) {
-    let st: AsyncFnStat = changetype<AsyncFnStat>(cur);
+    let st: AsyncFnStat = cur as AsyncFnStat;
     if (st.fnPtr == fnPtr) return st.suspendCount;
     cur = st.next;
   }
   if (isAsyncFn(fnPtr)) {
-    let decl: AstNode = changetype<AstNode>(fnPtr);
+    let decl: AstNode = fnPtr as AstNode;
     if ((decl.op & 2) == 0 && decl.right != 0) {
       return countSuspendInNode(decl.right, 0);
     }
@@ -361,23 +361,23 @@ export fn asyncSuspendCount(fnPtr: usize): i32 {
   return 0;
 }
 
-export fn asyncLoweredCount(): i32 {
+export function asyncLoweredCount(): i32 {
   return gAsyncLoweredCount;
 }
 
-export fn asyncTotalSuspendPoints(): i32 {
+export function asyncTotalSuspendPoints(): i32 {
   return gAsyncTotalSuspends;
 }
 
-export fn asyncStateMachinesGenerated(): i32 {
+export function asyncStateMachinesGenerated(): i32 {
   return gAsyncStateMachinesGenerated;
 }
 
-export fn asyncGeneratedPollFn(fnPtr: usize): usize {
+export function asyncGeneratedPollFn(fnPtr: usize): usize {
   if (fnPtr == 0) return 0;
   let cur: usize = gAsyncStatsHead;
   while (cur != 0) {
-    let st: AsyncFnStat = changetype<AsyncFnStat>(cur);
+    let st: AsyncFnStat = cur as AsyncFnStat;
     if (st.fnPtr == fnPtr) return st.pollFnPtr;
     cur = st.next;
   }
@@ -386,7 +386,7 @@ export fn asyncGeneratedPollFn(fnPtr: usize): usize {
 
 function makeAsyncTypeNode(ty: i32, origTypeNode: usize, line: i32, col: i32): usize {
   let tnPtr: usize = newNode(NK_TYPE_NAMED, line, col);
-  let tn: AstNode = changetype<AstNode>(tnPtr);
+  let tn: AstNode = tnPtr as AstNode;
   tn.resolvedType = ty;
   if (ty == TY_I32) {
     tn.namePtr = "i32" as usize;
@@ -413,11 +413,11 @@ function makeAsyncTypeNode(ty: i32, origTypeNode: usize, line: i32, col: i32): u
     tn.namePtr = "usize" as usize;
     tn.nameLen = 5;
   } else if (origTypeNode != 0) {
-    let orig: AstNode = changetype<AstNode>(origTypeNode);
+    let orig: AstNode = origTypeNode as AstNode;
     tn.namePtr = orig.namePtr;
     tn.nameLen = orig.nameLen;
     if (orig.firstChild != 0) {
-      let oc: AstNode = changetype<AstNode>(orig.firstChild);
+      let oc: AstNode = orig.firstChild as AstNode;
       tn.firstChild = makeAsyncTypeNode(oc.resolvedType, orig.firstChild, line, col);
     }
   } else {
@@ -429,7 +429,7 @@ function makeAsyncTypeNode(ty: i32, origTypeNode: usize, line: i32, col: i32): u
 
 function inferAsyncTypeFromNode(tnPtr: usize): i32 {
   if (tnPtr == 0) return TY_I32;
-  let tn: AstNode = changetype<AstNode>(tnPtr);
+  let tn: AstNode = tnPtr as AstNode;
   if (tn.resolvedType != 0) return tn.resolvedType;
   if (tn.namePtr == 0 || tn.nameLen <= 0) return TY_I32;
   if (sliceEq(tn.namePtr, tn.nameLen, "i32" as usize, 3)) return TY_I32;
@@ -450,7 +450,7 @@ function makeAsyncPollFnName(origNamePtr: usize, origNameLen: i32, outLenPtr: us
   // _ _ m s _ a s y n c _ p o l l _ => 16 chars!
   let pfx: usize = "__ms_async_poll_" as usize;
   pfxLen = 16;
-  let nLen: i32 = origNamePtr != 0 && origNameLen > 0 ? origNameLen : 4;
+  let nLen: i32 = origNameLen if origNamePtr != 0 && origNameLen > 0 else 4;
   let total: i32 = pfxLen + nLen;
   let buf: usize = alloc(total + 2);
   for (let i: i32 = 0; i < pfxLen; i++) {
@@ -473,16 +473,16 @@ function makeAsyncPollFnName(origNamePtr: usize, origNameLen: i32, outLenPtr: us
 
 function findAsyncProgFn(progPtr: usize, namePtr: usize, nameLen: i32, expectedParams: i32): usize {
   if (progPtr == 0 || namePtr == 0 || nameLen <= 0) return 0;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && d.namePtr != 0 && sliceEq(d.namePtr, d.nameLen, namePtr, nameLen)) {
       if (expectedParams < 0) return cur;
       let pc: i32 = 0;
       let p: usize = d.firstChild;
       while (p != 0) {
         pc += 1;
-        p = changetype<AstNode>(p).next;
+        p = (p as AstNode).next;
       }
       if (pc == expectedParams) return cur;
     }
@@ -493,9 +493,9 @@ function findAsyncProgFn(progPtr: usize, namePtr: usize, nameLen: i32, expectedP
 
 function isAsyncGlobalOrFn(progPtr: usize, namePtr: usize, nameLen: i32): bool {
   if (progPtr == 0 || namePtr == 0 || nameLen <= 0) return false;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if ((d.kind == NK_GLOBAL_LET || d.kind == NK_FN) && d.namePtr != 0 && sliceEq(d.namePtr, d.nameLen, namePtr, nameLen)) {
       return true;
     }
@@ -507,21 +507,21 @@ function isAsyncGlobalOrFn(progPtr: usize, namePtr: usize, nameLen: i32): bool {
 function nextAsyncWasmIdx(progPtr: usize): i32 {
   let cnt: i32 = 0;
   let maxIdx: i32 = -1;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN) {
       cnt += 1;
       if (d.resolvedIdx > maxIdx) maxIdx = d.resolvedIdx;
     }
     cur = d.next;
   }
-  return maxIdx >= cnt ? maxIdx + 1 : cnt;
+  return maxIdx + 1 if maxIdx >= cnt else cnt;
 }
 
 function makeAsyncIdent(namePtr: usize, nameLen: i32, idx: i32, ty: i32, line: i32, col: i32): usize {
   let idPtr: usize = newNode(NK_IDENT, line, col);
-  let id: AstNode = changetype<AstNode>(idPtr);
+  let id: AstNode = idPtr as AstNode;
   id.namePtr = namePtr;
   id.nameLen = nameLen;
   id.resolvedIdx = idx;
@@ -531,7 +531,7 @@ function makeAsyncIdent(namePtr: usize, nameLen: i32, idx: i32, ty: i32, line: i
 
 function makeAsyncInt(val: i32, ty: i32, line: i32, col: i32): usize {
   let nPtr: usize = newNode(NK_INT, line, col);
-  let n: AstNode = changetype<AstNode>(nPtr);
+  let n: AstNode = nPtr as AstNode;
   n.intVal = val;
   n.resolvedType = ty;
   return nPtr;
@@ -540,7 +540,7 @@ function makeAsyncInt(val: i32, ty: i32, line: i32, col: i32): usize {
 function makeAsyncZero(ty: i32, line: i32, col: i32): usize {
   if (ty == TY_F64 || ty == TY_F32) {
     let fPtr: usize = newNode(NK_FLOAT, line, col);
-    let f: AstNode = changetype<AstNode>(fPtr);
+    let f: AstNode = fPtr as AstNode;
     f.floatVal = 0.0;
     f.resolvedType = ty;
     return fPtr;
@@ -550,7 +550,7 @@ function makeAsyncZero(ty: i32, line: i32, col: i32): usize {
 
 function makeAsyncBin(op: i32, leftPtr: usize, rightPtr: usize, opTy: i32, resTy: i32, line: i32, col: i32): usize {
   let bPtr: usize = newNode(NK_BINARY, line, col);
-  let b: AstNode = changetype<AstNode>(bPtr);
+  let b: AstNode = bPtr as AstNode;
   b.op = op;
   b.left = leftPtr;
   b.right = rightPtr;
@@ -561,10 +561,10 @@ function makeAsyncBin(op: i32, leftPtr: usize, rightPtr: usize, opTy: i32, resTy
 
 function makeAsyncLoad(ty: i32, typeNode: usize, ptrExpr: usize, line: i32, col: i32): usize {
   let cPtr: usize = newNode(NK_CALL, line, col);
-  let c: AstNode = changetype<AstNode>(cPtr);
+  let c: AstNode = cPtr as AstNode;
   let idPtr: usize = newNode(NK_IDENT, line, col);
-  changetype<AstNode>(idPtr).namePtr = "load" as usize;
-  changetype<AstNode>(idPtr).nameLen = 4;
+  (idPtr as AstNode).namePtr = "load" as usize;
+  (idPtr as AstNode).nameLen = 4;
   c.left = idPtr;
   c.firstChild = ptrExpr;
   c.extra = makeAsyncTypeNode(ty, typeNode, line, col);
@@ -575,36 +575,36 @@ function makeAsyncLoad(ty: i32, typeNode: usize, ptrExpr: usize, line: i32, col:
 
 function makeAsyncStoreStmt(ty: i32, typeNode: usize, ptrExpr: usize, valExpr: usize, line: i32, col: i32): usize {
   let cPtr: usize = newNode(NK_CALL, line, col);
-  let c: AstNode = changetype<AstNode>(cPtr);
+  let c: AstNode = cPtr as AstNode;
   let idPtr: usize = newNode(NK_IDENT, line, col);
-  changetype<AstNode>(idPtr).namePtr = "store" as usize;
-  changetype<AstNode>(idPtr).nameLen = 5;
+  (idPtr as AstNode).namePtr = "store" as usize;
+  (idPtr as AstNode).nameLen = 5;
   c.left = idPtr;
   c.firstChild = ptrExpr;
-  changetype<AstNode>(ptrExpr).next = valExpr;
+  (ptrExpr as AstNode).next = valExpr;
   c.extra = makeAsyncTypeNode(ty, typeNode, line, col);
   c.resolvedIdx = -3;
   c.resolvedType = TY_VOID;
   let esPtr: usize = newNode(NK_EXPR_STMT, line, col);
-  changetype<AstNode>(esPtr).left = cPtr;
+  (esPtr as AstNode).left = cPtr;
   return esPtr;
 }
 
 function makeAsyncAssignStmt(lhsPtr: usize, rhsPtr: usize, ty: i32, line: i32, col: i32): usize {
   let aPtr: usize = newNode(NK_ASSIGN, line, col);
-  let a: AstNode = changetype<AstNode>(aPtr);
+  let a: AstNode = aPtr as AstNode;
   a.op = TK_EQ;
   a.left = lhsPtr;
   a.right = rhsPtr;
   a.resolvedType = ty;
   let esPtr: usize = newNode(NK_EXPR_STMT, line, col);
-  changetype<AstNode>(esPtr).left = aPtr;
+  (esPtr as AstNode).left = aPtr;
   return esPtr;
 }
 
 function makeAsyncReturn(exprPtr: usize, ty: i32, line: i32, col: i32): usize {
   let rPtr: usize = newNode(NK_RETURN, line, col);
-  let r: AstNode = changetype<AstNode>(rPtr);
+  let r: AstNode = rPtr as AstNode;
   r.left = exprPtr;
   r.resolvedType = ty;
   return rPtr;
@@ -614,7 +614,7 @@ function findAsyncVar(ctx: AsyncLowerCtx, origIdx: i32, namePtr: usize, nameLen:
   let cur: usize = ctx.varHead;
   if (origIdx > 0) {
     while (cur != 0) {
-      let v: AsyncVarEntry = changetype<AsyncVarEntry>(cur);
+      let v: AsyncVarEntry = cur as AsyncVarEntry;
       if (v.origIdx == origIdx && namePtr != 0 && v.namePtr != 0 && sliceEq(v.namePtr, v.nameLen, namePtr, nameLen)) {
         return cur;
       }
@@ -624,7 +624,7 @@ function findAsyncVar(ctx: AsyncLowerCtx, origIdx: i32, namePtr: usize, nameLen:
   if (namePtr != 0 && nameLen > 0) {
     cur = ctx.varHead;
     while (cur != 0) {
-      let v: AsyncVarEntry = changetype<AsyncVarEntry>(cur);
+      let v: AsyncVarEntry = cur as AsyncVarEntry;
       if (v.namePtr != 0 && sliceEq(v.namePtr, v.nameLen, namePtr, nameLen)) {
         return cur;
       }
@@ -651,7 +651,7 @@ function addAsyncVar(
   ctx.nextLocal += 1;
   store<i32>(ctx.localTypesPtr + ((newIdx * 4) as usize), typeId);
   let vp: usize = alloc(sizeof(AsyncVarEntry));
-  let v: AsyncVarEntry = changetype<AsyncVarEntry>(vp);
+  let v: AsyncVarEntry = vp as AsyncVarEntry;
   v.origIdx = origIdx;
   v.namePtr = namePtr;
   v.nameLen = nameLen;
@@ -666,7 +666,7 @@ function addAsyncVar(
     ctx.varHead = vp;
     ctx.varTail = vp;
   } else {
-    changetype<AsyncVarEntry>(ctx.varTail).next = vp;
+    (ctx.varTail as AsyncVarEntry).next = vp;
     ctx.varTail = vp;
   }
   return vp;
@@ -674,10 +674,10 @@ function addAsyncVar(
 
 function collectAsyncBodyVars(ctx: AsyncLowerCtx, nodePtr: usize): void {
   if (nodePtr == 0) return;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   let k: i32 = n.kind;
   if (k == NK_LET) {
-    let ty: i32 = n.resolvedType != 0 ? n.resolvedType : inferAsyncTypeFromNode(n.typeNode);
+    let ty: i32 = n.resolvedType if n.resolvedType != 0 else inferAsyncTypeFromNode(n.typeNode);
     addAsyncVar(ctx, n.resolvedIdx, n.namePtr, n.nameLen, ty, n.typeNode, 0);
     return;
   }
@@ -685,7 +685,7 @@ function collectAsyncBodyVars(ctx: AsyncLowerCtx, nodePtr: usize): void {
     let c: usize = n.firstChild;
     while (c != 0) {
       collectAsyncBodyVars(ctx, c);
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return;
   }
@@ -717,7 +717,7 @@ function cloneAsyncNodeBase(srcPtr: usize): usize {
     store<u8>(dstPtr + (i as usize), load<u8>(srcPtr + (i as usize)));
     i += 1;
   }
-  let dst: AstNode = changetype<AstNode>(dstPtr);
+  let dst: AstNode = dstPtr as AstNode;
   dst.left = 0;
   dst.right = 0;
   dst.extra = 0;
@@ -731,17 +731,17 @@ function isI32CompatType(ty: i32): bool {
 }
 
 function emitCompletionIntoBlock(ctx: AsyncLowerCtx, blkPtr: usize, retValExpr: usize, line: i32, col: i32): void {
-  let valExpr: usize = retValExpr != 0 ? retValExpr : makeAsyncInt(0, TY_I32, line, col);
+  let valExpr: usize = retValExpr if retValExpr != 0 else makeAsyncInt(0, TY_I32, line, col);
   if (ctx.coroCompleteFnPtr != 0) {
-    let compFn: AstNode = changetype<AstNode>(ctx.coroCompleteFnPtr);
+    let compFn: AstNode = ctx.coroCompleteFnPtr as AstNode;
     let callPtr: usize = newNode(NK_CALL, line, col);
-    let c: AstNode = changetype<AstNode>(callPtr);
+    let c: AstNode = callPtr as AstNode;
     let idPtr: usize = newNode(NK_IDENT, line, col);
-    changetype<AstNode>(idPtr).namePtr = compFn.namePtr;
-    changetype<AstNode>(idPtr).nameLen = compFn.nameLen;
+    (idPtr as AstNode).namePtr = compFn.namePtr;
+    (idPtr as AstNode).nameLen = compFn.nameLen;
     c.left = idPtr;
     let a0: usize = makeAsyncIdent("framePtr" as usize, 8, 0, TY_USIZE, line, col);
-    changetype<AstNode>(a0).next = valExpr;
+    (a0 as AstNode).next = valExpr;
     c.firstChild = a0;
     c.resolvedIdx = compFn.resolvedIdx;
     c.resolvedType = TY_I32;
@@ -772,7 +772,7 @@ function emitCompletionIntoBlock(ctx: AsyncLowerCtx, blkPtr: usize, retValExpr: 
     )
   );
   let ifPtr: usize = newNode(NK_IF, line, col);
-  let gn: AstNode = changetype<AstNode>(ifPtr);
+  let gn: AstNode = ifPtr as AstNode;
   gn.left = makeAsyncBin(
     TK_NEQ,
     makeAsyncIdent("framePtr" as usize, 8, 0, TY_USIZE, line, col),
@@ -789,11 +789,11 @@ function emitCompletionIntoBlock(ctx: AsyncLowerCtx, blkPtr: usize, retValExpr: 
 
 function cloneAndRemapAsyncExpr(ctx: AsyncLowerCtx, exprPtr: usize): usize {
   if (exprPtr == 0) return 0;
-  let src: AstNode = changetype<AstNode>(exprPtr);
+  let src: AstNode = exprPtr as AstNode;
   let k: i32 = src.kind;
 
   if (k == NK_CALL && src.left != 0) {
-    let cal: AstNode = changetype<AstNode>(src.left);
+    let cal: AstNode = src.left as AstNode;
     if (cal.kind == NK_IDENT && cal.namePtr != 0 && sliceEq(cal.namePtr, cal.nameLen, "await" as usize, 5)) {
       if (findAsyncProgFn(ctx.progPtr, cal.namePtr, cal.nameLen, -1) == 0) {
         return makeAsyncInt(0, TY_I32, src.line, src.col);
@@ -802,7 +802,7 @@ function cloneAndRemapAsyncExpr(ctx: AsyncLowerCtx, exprPtr: usize): usize {
   }
 
   let dstPtr: usize = cloneAsyncNodeBase(exprPtr);
-  let dst: AstNode = changetype<AstNode>(dstPtr);
+  let dst: AstNode = dstPtr as AstNode;
 
   if (k == NK_INT || k == NK_FLOAT || k == NK_BOOL || k == NK_STR) {
     return dstPtr;
@@ -812,7 +812,7 @@ function cloneAndRemapAsyncExpr(ctx: AsyncLowerCtx, exprPtr: usize): usize {
     if (src.resolvedIdx >= 0 && src.intVal == 0 && !isAsyncGlobalOrFn(ctx.progPtr, src.namePtr, src.nameLen)) {
       let vp: usize = findAsyncVar(ctx, src.resolvedIdx, src.namePtr, src.nameLen);
       if (vp != 0) {
-        let v: AsyncVarEntry = changetype<AsyncVarEntry>(vp);
+        let v: AsyncVarEntry = vp as AsyncVarEntry;
         dst.resolvedIdx = v.newIdx;
         dst.resolvedType = v.typeId;
       }
@@ -822,7 +822,7 @@ function cloneAndRemapAsyncExpr(ctx: AsyncLowerCtx, exprPtr: usize): usize {
 
   if (k == NK_CALL) {
     if (src.left != 0) {
-      let cal: AstNode = changetype<AstNode>(src.left);
+      let cal: AstNode = src.left as AstNode;
       if (cal.kind == NK_IDENT) dst.left = cloneAsyncNodeBase(src.left);
       else dst.left = cloneAndRemapAsyncExpr(ctx, src.left);
     }
@@ -830,12 +830,10 @@ function cloneAndRemapAsyncExpr(ctx: AsyncLowerCtx, exprPtr: usize): usize {
     let a: usize = src.firstChild;
     let ai: i32 = 0;
     while (a != 0) {
-      let ca: usize = (isFnRefCall && ai == 0 && changetype<AstNode>(a).kind == NK_IDENT)
-        ? cloneAsyncNodeBase(a)
-        : cloneAndRemapAsyncExpr(ctx, a);
+      let ca: usize = cloneAsyncNodeBase(a) if (isFnRefCall && ai == 0 && (a as AstNode).kind == NK_IDENT) else cloneAndRemapAsyncExpr(ctx, a);
       appendChild(dstPtr, ca);
       ai += 1;
-      a = changetype<AstNode>(a).next;
+      a = (a as AstNode).next;
     }
     return dstPtr;
   }
@@ -844,10 +842,10 @@ function cloneAndRemapAsyncExpr(ctx: AsyncLowerCtx, exprPtr: usize): usize {
     if (src.left != 0) dst.left = cloneAsyncNodeBase(src.left);
     let ch: usize = src.firstChild;
     while (ch != 0) {
-      let cn: AstNode = changetype<AstNode>(ch);
+      let cn: AstNode = ch as AstNode;
       let cch: usize = cloneAsyncNodeBase(ch);
       if (cn.kind == NK_PROP && cn.right != 0) {
-        changetype<AstNode>(cch).right = cloneAndRemapAsyncExpr(ctx, cn.right);
+        (cch as AstNode).right = cloneAndRemapAsyncExpr(ctx, cn.right);
       } else {
         cch = cloneAndRemapAsyncExpr(ctx, ch);
       }
@@ -861,7 +859,7 @@ function cloneAndRemapAsyncExpr(ctx: AsyncLowerCtx, exprPtr: usize): usize {
     let ch: usize = src.firstChild;
     while (ch != 0) {
       appendChild(dstPtr, cloneAndRemapAsyncExpr(ctx, ch));
-      ch = changetype<AstNode>(ch).next;
+      ch = (ch as AstNode).next;
     }
     return dstPtr;
   }
@@ -874,15 +872,15 @@ function cloneAndRemapAsyncExpr(ctx: AsyncLowerCtx, exprPtr: usize): usize {
 
 function cloneAndRemapAsyncStmt(ctx: AsyncLowerCtx, stmtPtr: usize): usize {
   if (stmtPtr == 0) return 0;
-  let src: AstNode = changetype<AstNode>(stmtPtr);
+  let src: AstNode = stmtPtr as AstNode;
   let k: i32 = src.kind;
-  let line: i32 = src.line > 0 ? src.line : ctx.line;
-  let col: i32 = src.col > 0 ? src.col : ctx.col;
+  let line: i32 = src.line if src.line > 0 else ctx.line;
+  let col: i32 = src.col if src.col > 0 else ctx.col;
 
   if (k == NK_LET) {
     let vp: usize = findAsyncVar(ctx, src.resolvedIdx, src.namePtr, src.nameLen);
     if (vp != 0 && src.right != 0) {
-      let v: AsyncVarEntry = changetype<AsyncVarEntry>(vp);
+      let v: AsyncVarEntry = vp as AsyncVarEntry;
       return makeAsyncAssignStmt(
         makeAsyncIdent(v.namePtr, v.nameLen, v.newIdx, v.typeId, line, col),
         cloneAndRemapAsyncExpr(ctx, src.right),
@@ -899,12 +897,12 @@ function cloneAndRemapAsyncStmt(ctx: AsyncLowerCtx, stmtPtr: usize): usize {
     let retExpr: usize = 0;
     if (src.left != 0) {
       let clonedRet: usize = cloneAndRemapAsyncExpr(ctx, src.left);
-      let origRetTy: i32 = changetype<AstNode>(ctx.origFnPtr).resolvedType;
+      let origRetTy: i32 = (ctx.origFnPtr as AstNode).resolvedType;
       if (isI32CompatType(origRetTy)) {
         retExpr = clonedRet;
       } else {
         let es: usize = newNode(NK_EXPR_STMT, line, col);
-        changetype<AstNode>(es).left = clonedRet;
+        (es as AstNode).left = clonedRet;
         appendChild(wrap, es);
       }
     }
@@ -913,13 +911,13 @@ function cloneAndRemapAsyncStmt(ctx: AsyncLowerCtx, stmtPtr: usize): usize {
   }
 
   let dstPtr: usize = cloneAsyncNodeBase(stmtPtr);
-  let dst: AstNode = changetype<AstNode>(dstPtr);
+  let dst: AstNode = dstPtr as AstNode;
 
   if (k == NK_BLOCK) {
     let c: usize = src.firstChild;
     while (c != 0) {
       appendChild(dstPtr, cloneAndRemapAsyncStmt(ctx, c));
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return dstPtr;
   }
@@ -958,11 +956,9 @@ function emitEnvReloads(ctx: AsyncLowerCtx, blkPtr: usize, paramsOnly: bool): vo
   let any: bool = false;
   let cur: usize = ctx.varHead;
   while (cur != 0) {
-    let v: AsyncVarEntry = changetype<AsyncVarEntry>(cur);
+    let v: AsyncVarEntry = cur as AsyncVarEntry;
     if (!paramsOnly || v.isParam != 0) {
-      let ptrExpr: usize = v.envOffset == 0
-        ? makeAsyncIdent("_env" as usize, 4, 2, TY_USIZE, ctx.line, ctx.col)
-        : makeAsyncBin(
+      let ptrExpr: usize = makeAsyncIdent("_env" as usize, 4, 2, TY_USIZE, ctx.line, ctx.col) if v.envOffset == 0 else makeAsyncBin(
             TK_PLUS,
             makeAsyncIdent("_env" as usize, 4, 2, TY_USIZE, ctx.line, ctx.col),
             makeAsyncInt(v.envOffset, TY_I32, ctx.line, ctx.col),
@@ -988,7 +984,7 @@ function emitEnvReloads(ctx: AsyncLowerCtx, blkPtr: usize, paramsOnly: bool): vo
   }
   if (!any) return;
   let guardIf: usize = newNode(NK_IF, ctx.line, ctx.col);
-  let gn: AstNode = changetype<AstNode>(guardIf);
+  let gn: AstNode = guardIf as AstNode;
   gn.left = makeAsyncBin(
     TK_NEQ,
     makeAsyncIdent("_env" as usize, 4, 2, TY_USIZE, ctx.line, ctx.col),
@@ -1007,10 +1003,8 @@ function emitEnvSpillsAndSuspend(ctx: AsyncLowerCtx, blkPtr: usize, nextState: i
     let spillBlk: usize = newNode(NK_BLOCK, ctx.line, ctx.col);
     let cur: usize = ctx.varHead;
     while (cur != 0) {
-      let v: AsyncVarEntry = changetype<AsyncVarEntry>(cur);
-      let ptrExpr: usize = v.envOffset == 0
-        ? makeAsyncIdent("_env" as usize, 4, 2, TY_USIZE, ctx.line, ctx.col)
-        : makeAsyncBin(
+      let v: AsyncVarEntry = cur as AsyncVarEntry;
+      let ptrExpr: usize = makeAsyncIdent("_env" as usize, 4, 2, TY_USIZE, ctx.line, ctx.col) if v.envOffset == 0 else makeAsyncBin(
             TK_PLUS,
             makeAsyncIdent("_env" as usize, 4, 2, TY_USIZE, ctx.line, ctx.col),
             makeAsyncInt(v.envOffset, TY_I32, ctx.line, ctx.col),
@@ -1033,7 +1027,7 @@ function emitEnvSpillsAndSuspend(ctx: AsyncLowerCtx, blkPtr: usize, nextState: i
       cur = v.next;
     }
     let guardIf: usize = newNode(NK_IF, ctx.line, ctx.col);
-    let gn: AstNode = changetype<AstNode>(guardIf);
+    let gn: AstNode = guardIf as AstNode;
     gn.left = makeAsyncBin(
       TK_NEQ,
       makeAsyncIdent("_env" as usize, 4, 2, TY_USIZE, ctx.line, ctx.col),
@@ -1049,7 +1043,7 @@ function emitEnvSpillsAndSuspend(ctx: AsyncLowerCtx, blkPtr: usize, nextState: i
 
   // `store<i32>(framePtr, nextState);`
   let setStateIf: usize = newNode(NK_IF, ctx.line, ctx.col);
-  let sn: AstNode = changetype<AstNode>(setStateIf);
+  let sn: AstNode = setStateIf as AstNode;
   sn.left = makeAsyncBin(
     TK_NEQ,
     makeAsyncIdent("framePtr" as usize, 8, 0, TY_USIZE, ctx.line, ctx.col),
@@ -1079,11 +1073,11 @@ function emitEnvSpillsAndSuspend(ctx: AsyncLowerCtx, blkPtr: usize, nextState: i
 @unsafe
 function synthesizeAsyncPollFn(progPtr: usize, fnPtr: usize, suspends: i32): usize {
   if (progPtr == 0 || fnPtr == 0 || suspends < 1) return 0;
-  let decl: AstNode = changetype<AstNode>(fnPtr);
+  let decl: AstNode = fnPtr as AstNode;
   if (decl.kind != NK_FN || (decl.op & 2) != 0 || decl.right == 0) return 0;
 
-  let line: i32 = decl.line > 0 ? decl.line : 1;
-  let col: i32 = decl.col > 0 ? decl.col : 1;
+  let line: i32 = decl.line if decl.line > 0 else 1;
+  let col: i32 = decl.col if decl.col > 0 else 1;
 
   let nameLenPtr: usize = alloc(4);
   let pollNamePtr: usize = makeAsyncPollFnName(decl.namePtr, decl.nameLen, nameLenPtr);
@@ -1091,7 +1085,7 @@ function synthesizeAsyncPollFn(progPtr: usize, fnPtr: usize, suspends: i32): usi
   let wasmIdx: i32 = nextAsyncWasmIdx(progPtr);
 
   let pollPtr: usize = newNode(NK_FN, line, col);
-  let pollNode: AstNode = changetype<AstNode>(pollPtr);
+  let pollNode: AstNode = pollPtr as AstNode;
   pollNode.namePtr = pollNamePtr;
   pollNode.nameLen = pollNameLen;
   pollNode.op = 0;
@@ -1101,7 +1095,7 @@ function synthesizeAsyncPollFn(progPtr: usize, fnPtr: usize, suspends: i32): usi
   pollNode.extLen = 0;
 
   let pPtr: usize = newNode(NK_PARAM, line, col);
-  let pn: AstNode = changetype<AstNode>(pPtr);
+  let pn: AstNode = pPtr as AstNode;
   pn.namePtr = "framePtr" as usize;
   pn.nameLen = 8;
   pn.typeNode = makeAsyncTypeNode(TY_USIZE, 0, line, col);
@@ -1119,7 +1113,7 @@ function synthesizeAsyncPollFn(progPtr: usize, fnPtr: usize, suspends: i32): usi
   let useCoroHelpers: bool = coroStateFnPtr != 0 && coroCompleteFnPtr != 0;
 
   let ctxPtr: usize = alloc(sizeof(AsyncLowerCtx));
-  let ctx: AsyncLowerCtx = changetype<AsyncLowerCtx>(ctxPtr);
+  let ctx: AsyncLowerCtx = ctxPtr as AsyncLowerCtx;
   ctx.progPtr = progPtr;
   ctx.origFnPtr = fnPtr;
   ctx.varHead = 0;
@@ -1127,16 +1121,16 @@ function synthesizeAsyncPollFn(progPtr: usize, fnPtr: usize, suspends: i32): usi
   ctx.localTypesPtr = localTypesPtr;
   ctx.nextLocal = 3;
   ctx.envSlotCount = 0;
-  ctx.coroStateFnPtr = useCoroHelpers ? coroStateFnPtr : 0;
-  ctx.coroCompleteFnPtr = useCoroHelpers ? coroCompleteFnPtr : 0;
+  ctx.coroStateFnPtr = coroStateFnPtr if useCoroHelpers else 0;
+  ctx.coroCompleteFnPtr = coroCompleteFnPtr if useCoroHelpers else 0;
   ctx.line = line;
   ctx.col = col;
 
   // Register original parameters and body locals
   let opCur: usize = decl.firstChild;
   while (opCur != 0) {
-    let opN: AstNode = changetype<AstNode>(opCur);
-    let pTy: i32 = opN.resolvedType != 0 ? opN.resolvedType : inferAsyncTypeFromNode(opN.typeNode);
+    let opN: AstNode = opCur as AstNode;
+    let pTy: i32 = opN.resolvedType if opN.resolvedType != 0 else inferAsyncTypeFromNode(opN.typeNode);
     addAsyncVar(ctx, opN.resolvedIdx, opN.namePtr, opN.nameLen, pTy, opN.typeNode, 1);
     opCur = opN.next;
   }
@@ -1148,7 +1142,7 @@ function synthesizeAsyncPollFn(progPtr: usize, fnPtr: usize, suspends: i32): usi
   let nullRetBlk: usize = newNode(NK_BLOCK, line, col);
   appendChild(nullRetBlk, makeAsyncReturn(makeAsyncInt(CORO_READY, TY_I32, line, col), TY_I32, line, col));
   let nullIf: usize = newNode(NK_IF, line, col);
-  changetype<AstNode>(nullIf).left = makeAsyncBin(
+  (nullIf as AstNode).left = makeAsyncBin(
     TK_EQEQ,
     makeAsyncIdent("framePtr" as usize, 8, 0, TY_USIZE, line, col),
     makeAsyncInt(0, TY_USIZE, line, col),
@@ -1157,18 +1151,18 @@ function synthesizeAsyncPollFn(progPtr: usize, fnPtr: usize, suspends: i32): usi
     line,
     col
   );
-  changetype<AstNode>(nullIf).right = nullRetBlk;
+  (nullIf as AstNode).right = nullRetBlk;
   appendChild(bodyBlk, nullIf);
 
   // `let _state: i32 = coroState(framePtr);` (or `load<i32>(framePtr)`)
   let stateInitExpr: usize = 0;
   if (useCoroHelpers) {
-    let csFn: AstNode = changetype<AstNode>(coroStateFnPtr);
+    let csFn: AstNode = coroStateFnPtr as AstNode;
     let callPtr: usize = newNode(NK_CALL, line, col);
-    let c: AstNode = changetype<AstNode>(callPtr);
+    let c: AstNode = callPtr as AstNode;
     let idPtr: usize = newNode(NK_IDENT, line, col);
-    changetype<AstNode>(idPtr).namePtr = csFn.namePtr;
-    changetype<AstNode>(idPtr).nameLen = csFn.nameLen;
+    (idPtr as AstNode).namePtr = csFn.namePtr;
+    (idPtr as AstNode).nameLen = csFn.nameLen;
     c.left = idPtr;
     c.firstChild = makeAsyncIdent("framePtr" as usize, 8, 0, TY_USIZE, line, col);
     c.resolvedIdx = csFn.resolvedIdx;
@@ -1184,7 +1178,7 @@ function synthesizeAsyncPollFn(progPtr: usize, fnPtr: usize, suspends: i32): usi
     );
   }
   let letStatePtr: usize = newNode(NK_LET, line, col);
-  let ls: AstNode = changetype<AstNode>(letStatePtr);
+  let ls: AstNode = letStatePtr as AstNode;
   ls.namePtr = "_state" as usize;
   ls.nameLen = 6;
   ls.typeNode = makeAsyncTypeNode(TY_I32, 0, line, col);
@@ -1197,7 +1191,7 @@ function synthesizeAsyncPollFn(progPtr: usize, fnPtr: usize, suspends: i32): usi
   let doneRetBlk: usize = newNode(NK_BLOCK, line, col);
   appendChild(doneRetBlk, makeAsyncReturn(makeAsyncInt(CORO_READY, TY_I32, line, col), TY_I32, line, col));
   let doneIf: usize = newNode(NK_IF, line, col);
-  changetype<AstNode>(doneIf).left = makeAsyncBin(
+  (doneIf as AstNode).left = makeAsyncBin(
     TK_LT,
     makeAsyncIdent("_state" as usize, 6, 1, TY_I32, line, col),
     makeAsyncInt(0, TY_I32, line, col),
@@ -1206,7 +1200,7 @@ function synthesizeAsyncPollFn(progPtr: usize, fnPtr: usize, suspends: i32): usi
     line,
     col
   );
-  changetype<AstNode>(doneIf).right = doneRetBlk;
+  (doneIf as AstNode).right = doneRetBlk;
   appendChild(bodyBlk, doneIf);
 
   // `let _env: usize = load<usize>(framePtr + 8);`
@@ -1226,7 +1220,7 @@ function synthesizeAsyncPollFn(progPtr: usize, fnPtr: usize, suspends: i32): usi
     col
   );
   let letEnvPtr: usize = newNode(NK_LET, line, col);
-  let le: AstNode = changetype<AstNode>(letEnvPtr);
+  let le: AstNode = letEnvPtr as AstNode;
   le.namePtr = "_env" as usize;
   le.nameLen = 4;
   le.typeNode = makeAsyncTypeNode(TY_USIZE, 0, line, col);
@@ -1238,9 +1232,9 @@ function synthesizeAsyncPollFn(progPtr: usize, fnPtr: usize, suspends: i32): usi
   // Hoist all captured/local variables to the top of the poll function
   let vCur: usize = ctx.varHead;
   while (vCur != 0) {
-    let v: AsyncVarEntry = changetype<AsyncVarEntry>(vCur);
+    let v: AsyncVarEntry = vCur as AsyncVarEntry;
     let lvPtr: usize = newNode(NK_LET, line, col);
-    let lv: AstNode = changetype<AstNode>(lvPtr);
+    let lv: AstNode = lvPtr as AstNode;
     lv.namePtr = v.namePtr;
     lv.nameLen = v.nameLen;
     lv.typeNode = makeAsyncTypeNode(v.typeId, v.typeNode, line, col);
@@ -1267,10 +1261,10 @@ function synthesizeAsyncPollFn(progPtr: usize, fnPtr: usize, suspends: i32): usi
 
   // Split top-level statements of origFn body into state blocks
   let curState: i32 = 0;
-  let origBody: AstNode = changetype<AstNode>(decl.right);
-  let stmtPtr: usize = origBody.kind == NK_BLOCK ? origBody.firstChild : decl.right;
+  let origBody: AstNode = decl.right as AstNode;
+  let stmtPtr: usize = origBody.firstChild if origBody.kind == NK_BLOCK else decl.right;
   while (stmtPtr != 0) {
-    let st: AstNode = changetype<AstNode>(stmtPtr);
+    let st: AstNode = stmtPtr as AstNode;
     let sc: i32 = countSuspendInNode(stmtPtr, 0);
     if (sc == 0) {
       if (stateEnded[curState] == 0) {
@@ -1285,7 +1279,7 @@ function synthesizeAsyncPollFn(progPtr: usize, fnPtr: usize, suspends: i32): usi
         if (st.kind == NK_RETURN) {
           if (st.left != 0) {
             let es: usize = newNode(NK_EXPR_STMT, line, col);
-            changetype<AstNode>(es).left = cloneAndRemapAsyncExpr(ctx, st.left);
+            (es as AstNode).left = cloneAndRemapAsyncExpr(ctx, st.left);
             appendChild(stateBlocks[curState], es);
           }
         } else {
@@ -1322,7 +1316,7 @@ function synthesizeAsyncPollFn(progPtr: usize, fnPtr: usize, suspends: i32): usi
   let si: i32 = numStates - 1;
   while (si >= 0) {
     let branchIf: usize = newNode(NK_IF, line, col);
-    let bn: AstNode = changetype<AstNode>(branchIf);
+    let bn: AstNode = branchIf as AstNode;
     bn.left = makeAsyncBin(
       TK_EQEQ,
       makeAsyncIdent("_state" as usize, 6, 1, TY_I32, line, col),
@@ -1345,9 +1339,9 @@ function synthesizeAsyncPollFn(progPtr: usize, fnPtr: usize, suspends: i32): usi
   pollNode.extPtr = localTypesPtr;
 
   appendChild(progPtr, pollPtr);
-  let prog: AstNode = changetype<AstNode>(progPtr);
+  let prog: AstNode = progPtr as AstNode;
   if (prog.extra != 0) {
-    let chkCtx: CheckContext = changetype<CheckContext>(prog.extra);
+    let chkCtx: CheckContext = prog.extra as CheckContext;
     chkCtx.defFnCount += 1;
   }
 
@@ -1355,7 +1349,7 @@ function synthesizeAsyncPollFn(progPtr: usize, fnPtr: usize, suspends: i32): usi
 }
 
 @unsafe
-export fn asyncLowerProgram(progPtr: usize): i32 {
+export function asyncLowerProgram(progPtr: usize): i32 {
   gAsyncStatsHead = 0;
   gAsyncLoweredCount = 0;
   gAsyncTotalSuspends = 0;
@@ -1363,17 +1357,17 @@ export fn asyncLowerProgram(progPtr: usize): i32 {
   if (progPtr == 0) return 0;
 
   let lastOrig: usize = 0;
-  let scan: usize = changetype<AstNode>(progPtr).firstChild;
+  let scan: usize = (progPtr as AstNode).firstChild;
   while (scan != 0) {
     lastOrig = scan;
-    scan = changetype<AstNode>(scan).next;
+    scan = (scan as AstNode).next;
   }
   if (lastOrig == 0) return 0;
 
   let asyncFns: i32 = 0;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let decl: AstNode = changetype<AstNode>(cur);
+    let decl: AstNode = cur as AstNode;
     let nxt: usize = decl.next;
     if (isAsyncFn(cur)) {
       decl.op = decl.op | ASYNC_FN_FLAG;
@@ -1381,7 +1375,7 @@ export fn asyncLowerProgram(progPtr: usize): i32 {
       if ((decl.op & 2) == 0 && decl.right != 0) {
         suspends = countSuspendInNode(decl.right, 0);
       }
-      let pollFnPtr: usize = suspends >= 1 ? synthesizeAsyncPollFn(progPtr, cur, suspends) : 0;
+      let pollFnPtr: usize = synthesizeAsyncPollFn(progPtr, cur, suspends) if suspends >= 1 else 0;
       if (pollFnPtr != 0) gAsyncStateMachinesGenerated += 1;
       recordAsyncFnStat(cur, suspends, pollFnPtr);
       gAsyncTotalSuspends += suspends;

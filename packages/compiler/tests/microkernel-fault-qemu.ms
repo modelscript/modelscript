@@ -19,25 +19,25 @@ import {
   alignDownPage,
   alignUpPage,
   memZero,
-} from "../std/sys/core/types";
+} from "../std/platform/sys/core/types";
 import {
   ArchHal,
   halConsoleWrite,
   halMmMapPage,
   halMmSwitchRoot,
   halMmTranslate,
-} from "../std/sys/arch/hal";
+} from "../std/platform/sys/arch/hal";
 import {
   X86HalState,
   x86HalFaultFixup,
   x86HalInitAt,
   x86HalSetExTable,
-} from "../std/sys/arch/x86_64";
+} from "../std/platform/sys/arch/x86_64";
 import {
   pmmFrameAllocZeroed,
   pmmStateInitAt,
   pmmStateRequiredBytes,
-} from "../std/sys/mm/pmm";
+} from "../std/platform/sys/mm/pmm";
 import {
   AddressSpace,
   aspaceCreate,
@@ -45,16 +45,16 @@ import {
   vmoCreate,
   vmoHandleCowFault,
   vmoPhysAt,
-} from "../std/sys/mm/vmo";
+} from "../std/platform/sys/mm/vmo";
 import {
   ExTable,
   exTableAdd,
   exTableInitAt,
   exTableRequiredBytes,
-} from "../std/sys/mm/ex_table";
-import { idtLoad, idtSetGate } from "../std/sys/rtos/x86_idt";
-import { serialInit, serialWrite } from "../std/sys/rtos/x86_mmio";
-import { gdtInstallFull64 } from "../std/sys/rtos/x86_smp";
+} from "../std/platform/sys/mm/ex_table";
+import { idtLoad, idtSetGate } from "../std/platform/sys/rtos/x86_idt";
+import { serialInit, serialWrite } from "../std/platform/sys/rtos/x86_mmio";
+import { gdtInstallFull64 } from "../std/platform/sys/rtos/x86_smp";
 
 const IA32_EFER_MSR: i32 = 0xC0000080 as i32;
 const COW_VA: usize = 0x40000000 as usize;
@@ -68,7 +68,7 @@ let gUserPml4: usize = 0;
 let gOutFixupIpPtr: usize = 0;
 
 let gCowFaultHandled: i32 = 0;
-let gCowFaultErrCode: i64 = 0 as i64;
+let gCowFaultErrCode: i64 = 0i64;
 let gCowFaultCr2: usize = 0;
 
 let gExFixupCount: i32 = 0;
@@ -78,23 +78,23 @@ let gUnexpectedPfCount: i32 = 0;
 
 function failCode(code: i32): i32 {
   let buf: usize = stdAlloc(16);
-  store<u8>(buf + 0, 70 as u8);  // 'F'
-  store<u8>(buf + 1, 67 as u8);  // 'C'
-  store<u8>(buf + 2, 45 as u8);  // '-'
-  store<u8>(buf + 3, 70 as u8);  // 'F'
-  store<u8>(buf + 4, 65 as u8);  // 'A'
-  store<u8>(buf + 5, 73 as u8);  // 'I'
-  store<u8>(buf + 6, 76 as u8);  // 'L'
-  store<u8>(buf + 7, 58 as u8);  // ':'
+  store<u8>(buf + 0, 70u8);  // 'F'
+  store<u8>(buf + 1, 67u8);  // 'C'
+  store<u8>(buf + 2, 45u8);  // '-'
+  store<u8>(buf + 3, 70u8);  // 'F'
+  store<u8>(buf + 4, 65u8);  // 'A'
+  store<u8>(buf + 5, 73u8);  // 'I'
+  store<u8>(buf + 6, 76u8);  // 'L'
+  store<u8>(buf + 7, 58u8);  // ':'
   store<u8>(buf + 8, (48 + ((code / 10) % 10)) as u8);
   store<u8>(buf + 9, (48 + (code % 10)) as u8);
-  store<u8>(buf + 10, 10 as u8);
+  store<u8>(buf + 10, 10u8);
   serialWrite(buf, 11);
   return code;
 }
 
 @interrupt(13)
-fn gpFaultIsr(errCode: i64): void {
+function gpFaultIsr(errCode: i64): void {
   let _e: i64 = errCode;
   serialWrite("FAULT-GP\n" as usize, 9);
   cli();
@@ -102,12 +102,12 @@ fn gpFaultIsr(errCode: i64): void {
 }
 
 @interrupt(14)
-fn pfFaultIsr(errCode: i64, frame: usize): void {
+function pfFaultIsr(errCode: i64, frame: usize): void {
   let cr2: usize = readCr2() as usize;
   // x86_64 @interrupt(14) stack frame: [rbp+120] = errCode, [rbp+128] = saved RIP
   let savedRip: usize = load<usize>(frame + 128);
 
-  if (alignDownPage(cr2) == COW_VA && ((errCode & (2 as i64)) != (0 as i64))) {
+  if (alignDownPage(cr2) == COW_VA && ((errCode & (2i64)) != (0i64))) {
     let rc: i32 = vmoHandleCowFault(
       gVmoPtr,
       gPmmPtr,
@@ -127,7 +127,7 @@ fn pfFaultIsr(errCode: i64, frame: usize): void {
   let fxRc: i32 = x86HalFaultFixup(gHalPtr, savedRip, cr2, gOutFixupIpPtr);
   if (fxRc == KERR_OK) {
     let fixupIp: usize = load<usize>(gOutFixupIpPtr);
-    if (fixupIp != (0 as usize)) {
+    if (fixupIp != (0usize)) {
       store<usize>(frame + 128, fixupIp);
       gExFixupCount += 1;
       gLastExFaultIp = savedRip;
@@ -175,7 +175,7 @@ function writeProbeAndWpStubs(physPage: usize): void {
   ioBarrier();
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   serialInit();
 
   // Keep legacy 8259 PIC masked
@@ -212,7 +212,7 @@ export fn main(): i32 {
   memZero(halPtr, sizeof(ArchHal));
   memZero(stateBuf, sizeof(X86HalState));
   if (x86HalInitAt(halPtr, stateBuf, ptPool, 64, kPml4) == 0) return failCode(2);
-  changetype<X86HalState>(stateBuf).irqEnabled = 0;
+  (stateBuf as X86HalState).irqEnabled = 0;
   gHalPtr = halPtr;
 
   let pmmPages: i32 = 64;
@@ -239,7 +239,7 @@ export fn main(): i32 {
 
   let asPtr: usize = aspaceCreate(slabPtr, pmmPtr, halPtr);
   if (asPtr == 0) return failCode(7);
-  let userPml4: usize = changetype<AddressSpace>(asPtr).rootPhys;
+  let userPml4: usize = (asPtr as AddressSpace).rootPhys;
   if (userPml4 == 0) return failCode(8);
   gUserPml4 = userPml4;
 
@@ -257,26 +257,26 @@ export fn main(): i32 {
   }
 
   gOutFixupIpPtr = stdAlloc(8);
-  store<usize>(gOutFixupIpPtr, 0 as usize);
+  store<usize>(gOutFixupIpPtr, 0usize);
   let exTblPtr: usize = stdAlloc(exTableRequiredBytes(8) as i32);
   if (exTableInitAt(exTblPtr, 8) != KERR_OK) return failCode(13);
   let faultIp: usize = PROBE_VA;
-  let fixupIp: usize = PROBE_VA + (5 as usize);
+  let fixupIp: usize = PROBE_VA + (5usize);
   if (exTableAdd(exTblPtr, faultIp, fixupIp, KERR_FAULT) != KERR_OK) return failCode(14);
   x86HalSetExTable(halPtr, exTblPtr);
 
   // Share kernel's 0..1GB (PDPT[0]) and 3..4GB (PDPT[3]) maps into userPml4 so kernel code,
   // stack, heap, GDT, IDT, and COM1 remain mapped while PDPT[1] stays isolated (0x50000000 unmapped).
-  let pdptK: usize = (volatileLoad<i64>(kPml4) & ~(4095 as i64)) as usize;
-  let pdptU: usize = (volatileLoad<i64>(userPml4) & ~(4095 as i64)) as usize;
-  volatileStore<i64>(pdptU + (0 as usize), volatileLoad<i64>(pdptK + (0 as usize)));
-  volatileStore<i64>(pdptU + (24 as usize), volatileLoad<i64>(pdptK + (24 as usize)));
+  let pdptK: usize = (volatileLoad<i64>(kPml4) & ~(4095i64)) as usize;
+  let pdptU: usize = (volatileLoad<i64>(userPml4) & ~(4095i64)) as usize;
+  volatileStore<i64>(pdptU + (0usize), volatileLoad<i64>(pdptK + (0usize)));
+  volatileStore<i64>(pdptU + (24usize), volatileLoad<i64>(pdptK + (24usize)));
   ioBarrier();
 
   if (halMmSwitchRoot(halPtr, userPml4) != KERR_OK) return failCode(15);
 
   // Enable CR0.WP (bit 16) so Ring-0 writes to RO CoW pages trigger real hardware #PF
-  let cr0Low: i32 = callIndirect1(PROBE_VA + (32 as usize), 0);
+  let cr0Low: i32 = callIndirect1(PROBE_VA + (32usize), 0);
   if ((cr0Low & 0x10000) == 0) return failCode(16);
 
   // Test 1: Read RO CoW page (0x41), then write 0x5A -> real hardware #PF -> vmoHandleCowFault -> retry
@@ -287,10 +287,10 @@ export fn main(): i32 {
   ioBarrier();
 
   if (gCowFaultHandled != 1) return failCode(19);
-  if ((gCowFaultErrCode & (3 as i64)) != (3 as i64)) return failCode(20);
+  if ((gCowFaultErrCode & (3i64)) != (3i64)) return failCode(20);
   if (gCowFaultCr2 != COW_VA) return failCode(21);
   if (volatileLoad<u8>(COW_VA) != (0x5A as u8)) return failCode(22);
-  if (volatileLoad<u8>(COW_VA + (1 as usize)) != (0x41 as u8)) return failCode(23);
+  if (volatileLoad<u8>(COW_VA + (1usize)) != (0x41 as u8)) return failCode(23);
   if (volatileLoad<u8>(origPhys) != (0x41 as u8)) return failCode(24);
 
   let newPhys: usize = halMmTranslate(halPtr, userPml4, COW_VA);
@@ -302,7 +302,7 @@ export fn main(): i32 {
   if (gExFixupCount != 1) return failCode(27);
   if (gLastExCr2 != UNMAPPED_VA) return failCode(28);
   if (gLastExFaultIp != faultIp) return failCode(29);
-  if (changetype<ExTable>(exTblPtr).fixupHits != (1 as i64)) return failCode(30);
+  if ((exTblPtr as ExTable).fixupHits != (1i64)) return failCode(30);
 
   // Sanity check: probe stub on valid mapped COW_VA succeeds without faulting
   let probeOkRc: i32 = callIndirect1(PROBE_VA, COW_VA);

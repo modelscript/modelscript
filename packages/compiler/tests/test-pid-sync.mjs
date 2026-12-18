@@ -19,8 +19,8 @@ const tmpFiles = [
 ];
 
 try {
-  console.log("1. Compiling std/gfx/pid2d.ms and verifying exports...");
-  run("node", [runWasm, "dist/msx.wasm", "std/gfx/pid2d.ms", "-o", "dist/tmp_pid2d.wasm"]);
+  console.log("1. Compiling std/platform/gfx/pid2d.ms and verifying exports...");
+  run("node", [runWasm, "dist/msx.wasm", "std/platform/gfx/pid2d.ms", "-o", "dist/tmp_pid2d.wasm"]);
   const pidMod = await WebAssembly.compile(fs.readFileSync(path.join(pkgDir, "dist/tmp_pid2d.wasm")));
   const pidExports = WebAssembly.Module.exports(pidMod).map((e) => e.name);
   assert.ok(pidExports.includes("pid2dCreateView"), "expected pid2dCreateView export");
@@ -28,8 +28,8 @@ try {
   assert.ok(pidExports.includes("pid2dHitTest"), "expected pid2dHitTest export");
   console.log("   OK: pid2d.ms exports verified");
 
-  console.log("2. Compiling std/gfx/sync.ms and verifying exports...");
-  run("node", [runWasm, "dist/msx.wasm", "std/gfx/sync.ms", "-o", "dist/tmp_sync.wasm"]);
+  console.log("2. Compiling std/platform/gfx/sync.ms and verifying exports...");
+  run("node", [runWasm, "dist/msx.wasm", "std/platform/gfx/sync.ms", "-o", "dist/tmp_sync.wasm"]);
   const syncMod = await WebAssembly.compile(fs.readFileSync(path.join(pkgDir, "dist/tmp_sync.wasm")));
   const syncExports = WebAssembly.Module.exports(syncMod).map((e) => e.name);
   assert.ok(syncExports.includes("syncCreate"), "expected syncCreate export");

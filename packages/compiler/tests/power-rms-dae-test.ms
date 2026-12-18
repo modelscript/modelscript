@@ -19,7 +19,7 @@ import {
   pbRateLimitedLag,
   pbWashout,
   pbWindupLag,
-} from "../std/sci/power-blocks";
+} from "../std/domain/power/power-blocks";
 import {
   RmsDaeSystem,
   rmsDaeAddEvent,
@@ -32,7 +32,7 @@ import {
   rmsDaeSetMachineAvr,
   rmsDaeSetMachinePss,
   rmsDaeSetMachineSat,
-} from "../std/sci/power-rms-dae";
+} from "../std/domain/power/power-rms-dae";
 import {
   BranchId,
   BusId,
@@ -41,9 +41,9 @@ import {
   PowerFlowResult,
   PowerFlowSolver,
   powerFlowSolverNew,
-} from "../std/sci/power-systems";
+} from "../std/domain/power/power-systems";
 
-fn printScaled(label: ptr<u8>, val: f64, scale: f64): void {
+function printScaled(label: ptr<u8>, val: f64, scale: f64): void {
   let buf: usize = stdBufNew(128);
   stdBufStr(buf, label);
   stdBufI32(buf, (val * scale) as i32);
@@ -51,7 +51,7 @@ fn printScaled(label: ptr<u8>, val: f64, scale: f64): void {
   host_print(stdBufDataPtr(buf), stdBufLen(buf));
 }
 
-fn testControlBlocks(): i32 {
+function testControlBlocks(): i32 {
   // pbClamp
   if (fabs(pbClamp(1.5, -1.0, 1.0) - 1.0) > 1.0e-12) return 10;
   if (fabs(pbClamp(-2.0, -1.0, 1.0) - (-1.0)) > 1.0e-12) return 11;
@@ -111,7 +111,7 @@ fn testControlBlocks(): i32 {
   return 0;
 }
 
-fn buildThreeBusSystem(pool: ptr<ScratchPool>): ptr<PowerFlowSolver> {
+function buildThreeBusSystem(pool: ptr<ScratchPool>): ptr<PowerFlowSolver> {
   let pf: ptr<PowerFlowSolver> = powerFlowSolverNew(pool, 3, 3, 100.0);
   pf.setBus(0 as BusId, BusType.Slack, 1.04, 0.0, 0.0, 0.0);
   pf.setBus(1 as BusId, BusType.Pv, 1.02, 0.0, 60.0, 0.0);
@@ -124,7 +124,7 @@ fn buildThreeBusSystem(pool: ptr<ScratchPool>): ptr<PowerFlowSolver> {
   return pf;
 }
 
-fn testSparse35BusSystem(pool: ptr<ScratchPool>): i32 {
+function testSparse35BusSystem(pool: ptr<ScratchPool>): i32 {
   // 35 buses, 35 ring+chord branches, 10 generators => dim = 10*7 + 2*35 = 140 > 64 (exercises csrSolveLuSparseF64)
   let nb: i32 = 35;
   let nbr: i32 = 38;
@@ -171,7 +171,7 @@ fn testSparse35BusSystem(pool: ptr<ScratchPool>): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(32);
   let pool: ptr<ScratchPool> = scratchPoolNew(4 * 1024 * 1024);
 

@@ -10,7 +10,7 @@ import { CsrMatrix, csrMatVec } from "../math/sparse-matrix";
 // BLAS Level 1 & 2 & 3 (f64 & f32)
 // ============================================================================
 
-export fn dotF64(n: i32, x: ptr<f64>, y: ptr<f64>): f64 {
+export function dotF64(n: i32, x: ptr<f64>, y: ptr<f64>): f64 {
   let acc: f64 = 0.0;
   for (let i: i32 = 0; i < n; i += 1) {
     acc += x[i] * y[i];
@@ -18,72 +18,72 @@ export fn dotF64(n: i32, x: ptr<f64>, y: ptr<f64>): f64 {
   return acc;
 }
 
-export fn dotF32(n: i32, x: ptr<f32>, y: ptr<f32>): f32 {
-  let acc: f32 = 0.0 as f32;
+export function dotF32(n: i32, x: ptr<f32>, y: ptr<f32>): f32 {
+  let acc: f32 = 0.0f32;
   for (let i: i32 = 0; i < n; i += 1) {
     acc = acc + x[i] * y[i];
   }
   return acc;
 }
 
-export fn norm2F64(n: i32, x: ptr<f64>): f64 {
+export function norm2F64(n: i32, x: ptr<f64>): f64 {
   return sqrtF64(dotF64(n, x, x));
 }
 
-export fn norm2F32(n: i32, x: ptr<f32>): f32 {
+export function norm2F32(n: i32, x: ptr<f32>): f32 {
   return sqrtF32(dotF32(n, x, x));
 }
 
 // y = alpha * x + y
-export fn axpyF64(n: i32, alpha: f64, x: ptr<f64>, y: ptr<f64>): void {
+export function axpyF64(n: i32, alpha: f64, x: ptr<f64>, y: ptr<f64>): void {
   for (let i: i32 = 0; i < n; i += 1) {
     y[i] += alpha * x[i];
   }
 }
 
-export fn axpyF32(n: i32, alpha: f32, x: ptr<f32>, y: ptr<f32>): void {
+export function axpyF32(n: i32, alpha: f32, x: ptr<f32>, y: ptr<f32>): void {
   for (let i: i32 = 0; i < n; i += 1) {
     y[i] = y[i] + alpha * x[i];
   }
 }
 
-export fn scalF64(n: i32, alpha: f64, x: ptr<f64>): void {
+export function scalF64(n: i32, alpha: f64, x: ptr<f64>): void {
   for (let i: i32 = 0; i < n; i += 1) {
     x[i] *= alpha;
   }
 }
 
-export fn scalF32(n: i32, alpha: f32, x: ptr<f32>): void {
+export function scalF32(n: i32, alpha: f32, x: ptr<f32>): void {
   for (let i: i32 = 0; i < n; i += 1) {
     x[i] = x[i] * alpha;
   }
 }
 
 // y = alpha * A * x + beta * y (A is m x n row-major)
-export fn gemvF64(m: i32, n: i32, alpha: f64, a: ptr<f64>, x: ptr<f64>, beta: f64, y: ptr<f64>): void {
+export function gemvF64(m: i32, n: i32, alpha: f64, a: ptr<f64>, x: ptr<f64>, beta: f64, y: ptr<f64>): void {
   for (let r: i32 = 0; r < m; r += 1) {
     let rowOff: i32 = r * n;
     let acc: f64 = 0.0;
     for (let c: i32 = 0; c < n; c += 1) {
       acc += a[rowOff + c] * x[c];
     }
-    y[r] = alpha * acc + (beta == 0.0 ? 0.0 : beta * y[r]);
+    y[r] = alpha * acc + (0.0 if beta == 0.0 else beta * y[r]);
   }
 }
 
-export fn gemvF32(m: i32, n: i32, alpha: f32, a: ptr<f32>, x: ptr<f32>, beta: f32, y: ptr<f32>): void {
+export function gemvF32(m: i32, n: i32, alpha: f32, a: ptr<f32>, x: ptr<f32>, beta: f32, y: ptr<f32>): void {
   for (let r: i32 = 0; r < m; r += 1) {
     let rowOff: i32 = r * n;
-    let acc: f32 = 0.0 as f32;
+    let acc: f32 = 0.0f32;
     for (let c: i32 = 0; c < n; c += 1) {
       acc = acc + a[rowOff + c] * x[c];
     }
-    y[r] = alpha * acc + (beta == (0.0 as f32) ? (0.0 as f32) : beta * y[r]);
+    y[r] = alpha * acc + ((0.0f32) if beta == (0.0f32) else beta * y[r]);
   }
 }
 
 // C = alpha * A * B + beta * C (A: m x k, B: k x n, C: m x n row-major)
-export fn gemmF64(
+export function gemmF64(
   m: i32,
   n: i32,
   k: i32,
@@ -97,7 +97,7 @@ export fn gemmF64(
     let cOff: i32 = i * n;
     let aOff: i32 = i * k;
     for (let j: i32 = 0; j < n; j += 1) {
-      c[cOff + j] = beta == 0.0 ? 0.0 : beta * c[cOff + j];
+      c[cOff + j] = 0.0 if beta == 0.0 else beta * c[cOff + j];
     }
     for (let p: i32 = 0; p < k; p += 1) {
       let aik: f64 = alpha * a[aOff + p];
@@ -118,7 +118,7 @@ export fn gemmF64(
   }
 }
 
-export fn gemmF32(
+export function gemmF32(
   m: i32,
   n: i32,
   k: i32,
@@ -132,7 +132,7 @@ export fn gemmF32(
     let cOff: i32 = i * n;
     let aOff: i32 = i * k;
     for (let j: i32 = 0; j < n; j += 1) {
-      c[cOff + j] = beta == (0.0 as f32) ? (0.0 as f32) : beta * c[cOff + j];
+      c[cOff + j] = (0.0f32) if beta == (0.0f32) else beta * c[cOff + j];
     }
     for (let p: i32 = 0; p < k; p += 1) {
       let aik: f32 = alpha * a[aOff + p];
@@ -160,7 +160,7 @@ export fn gemmF32(
 // In-place Cholesky factorization A = L * L^T for symmetric positive-definite n x n matrix.
 // Lower triangle of `a` is overwritten with L; upper triangle untouched.
 // Returns true on success, false if not positive-definite.
-export fn choleskyFactorF64(n: i32, a: ptr<f64>): bool {
+export function choleskyFactorF64(n: i32, a: ptr<f64>): bool {
   if (n <= 0) return false;
   for (let i: i32 = 0; i < n; i += 1) {
     for (let j: i32 = 0; j <= i; j += 1) {
@@ -180,7 +180,7 @@ export fn choleskyFactorF64(n: i32, a: ptr<f64>): bool {
 }
 
 // Solve (L * L^T) * x = b given lower-triangular Cholesky factor L in `l`.
-export fn choleskySolveF64(n: i32, l: ptr<f64>, b: ptr<f64>, outX: ptr<f64>): void {
+export function choleskySolveF64(n: i32, l: ptr<f64>, b: ptr<f64>, outX: ptr<f64>): void {
   // Forward substitution: L * y = b
   for (let i: i32 = 0; i < n; i += 1) {
     let sum: f64 = b[i];
@@ -203,7 +203,7 @@ export fn choleskySolveF64(n: i32, l: ptr<f64>, b: ptr<f64>, outX: ptr<f64>): vo
 
 // In-place LU factorization with partial pivoting: P * A = L * U.
 // `piv` must have length >= n. Returns true if nonsingular.
-export fn luFactorF64(n: i32, a: ptr<f64>, piv: ptr<i32>): bool {
+export function luFactorF64(n: i32, a: ptr<f64>, piv: ptr<i32>): bool {
   if (n <= 0) return false;
   for (let i: i32 = 0; i < n; i += 1) piv[i] = i;
 
@@ -243,7 +243,7 @@ export fn luFactorF64(n: i32, a: ptr<f64>, piv: ptr<i32>): bool {
 }
 
 // Solve A * x = b using precomputed LU factor (`lu`, `piv`).
-export fn luSolveF64(n: i32, lu: ptr<f64>, piv: ptr<i32>, b: ptr<f64>, outX: ptr<f64>): void {
+export function luSolveF64(n: i32, lu: ptr<f64>, piv: ptr<i32>, b: ptr<f64>, outX: ptr<f64>): void {
   for (let i: i32 = 0; i < n; i += 1) {
     outX[i] = b[piv[i]];
   }
@@ -270,7 +270,7 @@ export fn luSolveF64(n: i32, lu: ptr<f64>, piv: ptr<i32>, b: ptr<f64>, outX: ptr
 // Modified Gram-Schmidt QR factorization of m x n matrix A (m >= n): A = Q * R.
 // `q` (m x n) is initialized to a copy of A and overwritten with Q.
 // `r` (n x n) is overwritten with upper-triangular R.
-export fn qrFactorF64(m: i32, n: i32, a: ptr<f64>, q: ptr<f64>, r: ptr<f64>): bool {
+export function qrFactorF64(m: i32, n: i32, a: ptr<f64>, q: ptr<f64>, r: ptr<f64>): bool {
   if (m < n || n <= 0) return false;
   for (let i: i32 = 0; i < m * n; i += 1) q[i] = a[i];
   for (let i: i32 = 0; i < n * n; i += 1) r[i] = 0.0;
@@ -303,7 +303,7 @@ export fn qrFactorF64(m: i32, n: i32, a: ptr<f64>, q: ptr<f64>, r: ptr<f64>): bo
 }
 
 // Solve least-squares min ||A x - b||_2 using QR factors Q (m x n), R (n x n).
-export fn qrSolveF64(m: i32, n: i32, q: ptr<f64>, r: ptr<f64>, b: ptr<f64>, outX: ptr<f64>): void {
+export function qrSolveF64(m: i32, n: i32, q: ptr<f64>, r: ptr<f64>, b: ptr<f64>, outX: ptr<f64>): void {
   // Compute y = Q^T * b into outX[0..n-1]
   for (let j: i32 = 0; j < n; j += 1) {
     let acc: f64 = 0.0;
@@ -331,7 +331,7 @@ export fn qrSolveF64(m: i32, n: i32, q: ptr<f64>, r: ptr<f64>, b: ptr<f64>, outX
 // Conjugate Gradient for SPD dense system A * x = b.
 // `work` must have length >= 3 * n (stores r, p, Ap).
 // Returns iteration count (> 0) if converged, or -1 if maxIter reached.
-export fn cgSolveDenseF64(
+export function cgSolveDenseF64(
   n: i32,
   a: ptr<f64>,
   b: ptr<f64>,
@@ -374,7 +374,7 @@ export fn cgSolveDenseF64(
 
 // Conjugate Gradient for SPD CSR sparse system A * x = b.
 // `work` must have length >= 3 * n.
-export fn cgSolveCsrF64(
+export function cgSolveCsrF64(
   csrPtr: usize,
   b: ptr<f64>,
   x: ptr<f64>,
@@ -383,7 +383,7 @@ export fn cgSolveCsrF64(
   tol: f64
 ): i32 {
   if (csrPtr == 0) return -1;
-  let n: i32 = changetype<CsrMatrix>(csrPtr).rows;
+  let n: i32 = (csrPtr as CsrMatrix).rows;
   let r: ptr<f64> = work;
   let p: ptr<f64> = ((work as usize) + ((n * 8) as usize)) as ptr<f64>;
   let ap: ptr<f64> = ((work as usize) + ((2 * n * 8) as usize)) as ptr<f64>;
@@ -417,7 +417,7 @@ export fn cgSolveCsrF64(
 
 // BiCGSTAB for general nonsymmetric CSR sparse system A * x = b.
 // `work` must have length >= 6 * n (r, rHat, p, v, s, t).
-export fn bicgstabSolveCsrF64(
+export function bicgstabSolveCsrF64(
   csrPtr: usize,
   b: ptr<f64>,
   x: ptr<f64>,
@@ -426,7 +426,7 @@ export fn bicgstabSolveCsrF64(
   tol: f64
 ): i32 {
   if (csrPtr == 0) return -1;
-  let n: i32 = changetype<CsrMatrix>(csrPtr).rows;
+  let n: i32 = (csrPtr as CsrMatrix).rows;
   let r: ptr<f64> = work;
   let rHat: ptr<f64> = ((work as usize) + ((n * 8) as usize)) as ptr<f64>;
   let p: ptr<f64> = ((work as usize) + ((2 * n * 8) as usize)) as ptr<f64>;
@@ -489,7 +489,7 @@ export fn bicgstabSolveCsrF64(
 // f32 Cholesky & LU Factorizations
 // ============================================================================
 
-export fn choleskyFactorF32(n: i32, a: ptr<f32>): bool {
+export function choleskyFactorF32(n: i32, a: ptr<f32>): bool {
   if (n <= 0) return false;
   for (let i: i32 = 0; i < n; i += 1) {
     for (let j: i32 = 0; j <= i; j += 1) {
@@ -498,7 +498,7 @@ export fn choleskyFactorF32(n: i32, a: ptr<f32>): bool {
         sum = sum - a[i * n + k] * a[j * n + k];
       }
       if (i == j) {
-        if (sum <= (0.0 as f32)) return false;
+        if (sum <= (0.0f32)) return false;
         a[i * n + i] = sqrtF32(sum);
       } else {
         a[i * n + j] = sum / a[j * n + j];
@@ -508,7 +508,7 @@ export fn choleskyFactorF32(n: i32, a: ptr<f32>): bool {
   return true;
 }
 
-export fn choleskySolveF32(n: i32, l: ptr<f32>, b: ptr<f32>, outX: ptr<f32>): void {
+export function choleskySolveF32(n: i32, l: ptr<f32>, b: ptr<f32>, outX: ptr<f32>): void {
   for (let i: i32 = 0; i < n; i += 1) {
     let sum: f32 = b[i];
     for (let k: i32 = 0; k < i; k += 1) {
@@ -527,7 +527,7 @@ export fn choleskySolveF32(n: i32, l: ptr<f32>, b: ptr<f32>, outX: ptr<f32>): vo
   }
 }
 
-export fn luFactorF32(n: i32, a: ptr<f32>, piv: ptr<i32>): bool {
+export function luFactorF32(n: i32, a: ptr<f32>, piv: ptr<i32>): bool {
   if (n <= 0) return false;
   for (let i: i32 = 0; i < n; i += 1) piv[i] = i;
   for (let k: i32 = 0; k < n; k += 1) {
@@ -563,7 +563,7 @@ export fn luFactorF32(n: i32, a: ptr<f32>, piv: ptr<i32>): bool {
   return true;
 }
 
-export fn luSolveF32(n: i32, lu: ptr<f32>, piv: ptr<i32>, b: ptr<f32>, outX: ptr<f32>): void {
+export function luSolveF32(n: i32, lu: ptr<f32>, piv: ptr<i32>, b: ptr<f32>, outX: ptr<f32>): void {
   for (let i: i32 = 0; i < n; i += 1) outX[i] = b[piv[i]];
   for (let i: i32 = 0; i < n; i += 1) {
     let sum: f32 = outX[i];
@@ -585,7 +585,7 @@ export fn luSolveF32(n: i32, lu: ptr<f32>, piv: ptr<i32>, b: ptr<f32>, outX: ptr
 
 // Computes all eigenvalues `evals[0..n-1]` (sorted descending) and eigenvectors
 // (columns of `evecs`, n x n) of symmetric n x n matrix `a` (overwritten in-place).
-export fn jacobiEigenSymF64(
+export function jacobiEigenSymF64(
   n: i32,
   a: ptr<f64>,
   evals: ptr<f64>,
@@ -610,9 +610,7 @@ export fn jacobiEigenSymF64(
         let app: f64 = a[p * n + p];
         let aqq: f64 = a[q * n + q];
         let tau: f64 = (aqq - app) / (2.0 * apq);
-        let t: f64 = tau >= 0.0
-          ? (1.0 / (tau + sqrtF64(1.0 + tau * tau)))
-          : (-1.0 / (-tau + sqrtF64(1.0 + tau * tau)));
+        let t: f64 = (1.0 / (tau + sqrtF64(1.0 + tau * tau))) if tau >= 0.0 else (-1.0 / (-tau + sqrtF64(1.0 + tau * tau)));
         let c: f64 = 1.0 / sqrtF64(1.0 + t * t);
         let s: f64 = t * c;
 
@@ -666,7 +664,7 @@ export fn jacobiEigenSymF64(
 
 // Thin SVD of m x n matrix A (m >= n): A = U * diag(sigma) * V^T
 // `u` (m x n) starts as a copy of A and becomes U; `sigma` (n); `v` (n x n) becomes V.
-export fn svdF64(
+export function svdF64(
   m: i32,
   n: i32,
   a: ptr<f64>,
@@ -699,9 +697,7 @@ export fn svdF64(
         if (fabs(apq) <= 1.0e-14 * sqrtF64(app * aqq)) continue;
         converged = false;
         let tau: f64 = (aqq - app) / (2.0 * apq);
-        let t: f64 = tau >= 0.0
-          ? (1.0 / (tau + sqrtF64(1.0 + tau * tau)))
-          : (-1.0 / (-tau + sqrtF64(1.0 + tau * tau)));
+        let t: f64 = (1.0 / (tau + sqrtF64(1.0 + tau * tau))) if tau >= 0.0 else (-1.0 / (-tau + sqrtF64(1.0 + tau * tau)));
         let c: f64 = 1.0 / sqrtF64(1.0 + t * t);
         let s: f64 = t * c;
 
@@ -740,7 +736,7 @@ export fn svdF64(
 
 // Moore-Penrose pseudoinverse A^+ (n x m) of m x n matrix A (m >= n) via SVD.
 // `work` must have size >= (m*n + n + n*n) f64s.
-export fn pinvF64(m: i32, n: i32, a: ptr<f64>, outPinv: ptr<f64>, work: ptr<f64>, rcond: f64): bool {
+export function pinvF64(m: i32, n: i32, a: ptr<f64>, outPinv: ptr<f64>, work: ptr<f64>, rcond: f64): bool {
   if (m < n || n <= 0) return false;
   let u: ptr<f64> = work;
   let sigma: ptr<f64> = ((work as usize) + ((m * n * 8) as usize)) as ptr<f64>;

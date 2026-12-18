@@ -6,9 +6,9 @@
 // Workgroup tree sum reduction across `blockSize` lanes (`blockSize <= 256`).
 // Stores each lane's `val` into `_ms_wg[0..blockSize-1]`, reduces in log2(blockSize)
 // steps with uniform `workgroup_barrier()`, and broadcasts `_ms_wg[0]` to all lanes.
-export fn wgReduceAddF32(lid: i32, val: f32, blockSize: i32): f32 {
+export function wgReduceAddF32(lid: i32, val: f32, blockSize: i32): f32 {
   if (blockSize <= 0) {
-    return 0.0 as f32;
+    return 0.0f32;
   }
   if (lid >= 0) {
     if (lid < blockSize) {
@@ -35,9 +35,9 @@ export fn wgReduceAddF32(lid: i32, val: f32, blockSize: i32): f32 {
 // Hillis-Steele workgroup inclusive prefix sum for `blockSize <= 128`.
 // Ping-pongs between `_ms_wg[0..127]` and `_ms_wg[128..255]` so there are zero
 // read-after-write hazards across `workgroup_barrier()`.
-export fn wgScanInclusiveF32(lid: i32, val: f32, blockSize: i32): f32 {
+export function wgScanInclusiveF32(lid: i32, val: f32, blockSize: i32): f32 {
   if (blockSize <= 0) {
-    return 0.0 as f32;
+    return 0.0f32;
   }
   let srcOff: i32 = 0;
   let dstOff: i32 = 128;
@@ -64,7 +64,7 @@ export fn wgScanInclusiveF32(lid: i32, val: f32, blockSize: i32): f32 {
     dstOff = tmp;
   }
 
-  let res: f32 = 0.0 as f32;
+  let res: f32 = 0.0f32;
   if (lid >= 0) {
     if (lid < blockSize) {
       res = workgroupLoadF32(srcOff + lid);
@@ -75,29 +75,29 @@ export fn wgScanInclusiveF32(lid: i32, val: f32, blockSize: i32): f32 {
 
 // Workgroup exclusive prefix sum for `blockSize <= 128`:
 // inclusive scan minus `val`, returning `0.0` at `lid == 0`.
-export fn wgScanExclusiveF32(lid: i32, val: f32, blockSize: i32): f32 {
+export function wgScanExclusiveF32(lid: i32, val: f32, blockSize: i32): f32 {
   let inc: f32 = wgScanInclusiveF32(lid, val, blockSize);
   if (lid <= 0) {
-    return 0.0 as f32;
+    return 0.0f32;
   }
   if (lid >= blockSize) {
-    return 0.0 as f32;
+    return 0.0f32;
   }
   return inc - val;
 }
 
 // Subgroup arithmetic reduction: sum `val` across all active lanes in the subgroup.
-export fn subgroupReduceAddF32(val: f32): f32 {
+export function subgroupReduceAddF32(val: f32): f32 {
   return subgroup_reduce_add_f32(val);
 }
 
 // Subgroup shuffle: read `val` from `lane` within the current subgroup.
-export fn subgroupShuffleF32(val: f32, lane: i32): f32 {
+export function subgroupShuffleF32(val: f32, lane: i32): f32 {
   return subgroup_shuffle_f32(val, lane);
 }
 
 // Subgroup ballot: 32-bit lane bitmask of lanes where `pred != 0`.
-export fn subgroupBallotMask(pred: i32): i32 {
+export function subgroupBallotMask(pred: i32): i32 {
   return subgroup_ballot(pred);
 }
 
@@ -106,12 +106,12 @@ export fn subgroupBallotMask(pred: i32): i32 {
 // 2. Lane 0 of each subgroup stores its partial sum to `_ms_wg[sgId]`.
 // 3. `workgroup_barrier()` -> leader (`lid == 0`) sums across subgroups -> `workgroup_barrier()`.
 // 4. Broadcast `_ms_wg[0]` to all lanes.
-export fn wgSubgroupReduceAddF32(val: f32, lid: i32, sgId: i32, sgSize: i32, wgSize: i32): f32 {
+export function wgSubgroupReduceAddF32(val: f32, lid: i32, sgId: i32, sgSize: i32, wgSize: i32): f32 {
   if (wgSize <= 0) {
-    return 0.0 as f32;
+    return 0.0f32;
   }
   if (sgSize <= 0) {
-    return 0.0 as f32;
+    return 0.0f32;
   }
   let sgSum: f32 = subgroupReduceAddF32(val);
   let numSg: i32 = (wgSize + sgSize - 1) / sgSize;
@@ -129,7 +129,7 @@ export fn wgSubgroupReduceAddF32(val: f32, lid: i32, sgId: i32, sgSize: i32, wgS
   workgroup_barrier();
 
   if (lid == 0) {
-    let total: f32 = 0.0 as f32;
+    let total: f32 = 0.0f32;
     for (let i: i32 = 0; i < numSg; i = i + 1) {
       total = total + workgroupLoadF32(i);
     }

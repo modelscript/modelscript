@@ -21,11 +21,11 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { glrLoadTablesBlob, glrSerializeTablesBlob, TBLB_MAGIC } from "../dsl/tables-blob";',
         'import { Buf, bufLen, bufNew } from "../src/buf";',
         "",
-        "export fn runTblbTest(): i32 {",
+        "export function runTblbTest(): i32 {",
         "  arenaInit(32);",
         "  // Minimal grammar: E -> INT | E '+' E; 4 states, 3 terms (INT, '+', EOF), 1 nonTerm (E=0)",
         "  let tblPtr: usize = alloc(sizeof(GlrTable));",
-        "  let t: GlrTable = changetype<GlrTable>(tblPtr);",
+        "  let t: GlrTable = (tblPtr as GlrTable);",
         "  t.numStates = 4; t.numTerms = 3; t.numNonTerms = 1;",
         "  t.actionPtr = alloc(4 * 3 * 4);",
         "  t.gotoPtr = alloc(4 * 1 * 4);",
@@ -50,7 +50,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  // state 3: shift INT->1; goto(3,E)=2? Wait: direct 3-sym reduce E->INT '+' INT after shift(1)->state 4? Wait reduce 1 on EOF at state 1 if len=3 requires state 3 shift INT->4!",
         "  let buf: usize = bufNew(4096);",
         "  let sz: i32 = glrSerializeTablesBlob(tblPtr, 2, 0, tm, buf);",
-        "  let bp: usize = changetype<Buf>(buf).data as usize;",
+        "  let bp: usize = (buf as Buf).data as usize;",
         "  if (load<i32>(bp) != TBLB_MAGIC) return -10;",
         "  let outTmPtr: usize = alloc(8);",
         "  let loaded: usize = glrLoadTablesBlob(bp, sz, outTmPtr);",
@@ -62,7 +62,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  dslTokenize(lex);",
         "  let arena: usize = cstNewArena(src as usize, 2, 64);",
         "  let root: i32 = glrParse(loaded, lex, arena, outTm, 3);",
-        "  return root >= 0 ? sz : -12;",
+        "  return sz if root >= 0 else -12;",
         "}",
         "",
       ].join("\n")
@@ -92,8 +92,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { cstIncrementalReuse, IncrStats } from "../dsl/incremental";',
         'import { aotGlrAlloc, aotGlrLastArena, parseWithAotGlr } from "../src/generated-glr-table";',
         "",
-        "export fn allocBuf(n: i32): usize { arenaInit(32); return aotGlrAlloc(n); }",
-        "export fn testIncr(src: usize, len: i32, eStart: i32, oEnd: i32, nEnd: i32, outStats: usize): i32 {",
+        "export function allocBuf(n: i32): usize { arenaInit(32); return aotGlrAlloc(n); }",
+        "export function testIncr(src: usize, len: i32, eStart: i32, oEnd: i32, nEnd: i32, outStats: usize): i32 {",
         "  let root: i32 = parseWithAotGlr(src, len);",
         "  if (root < 0) return -1;",
         "  let arena: usize = aotGlrLastArena();",
@@ -113,7 +113,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     const inst = await WebAssembly.instantiate(mod, {
       env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
-    const code = Buffer.from("fn a(): i32 { return 1; }\nfn b(): i32 { return 2; }\nfn c(): i32 { return 3; }\n", "utf8");
+    const code = Buffer.from("function a(): i32 { return 1; }\nfunction b(): i32 { return 2; }\nfunction c(): i32 { return 3; }\n", "utf8");
     const editAt = code.indexOf("return 2;") + 7; // offset of '2'
     const p = inst.exports.allocBuf(code.length + 1);
     const outStats = inst.exports.allocBuf(16);
@@ -148,8 +148,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { unparseSplice } from "../dsl/unparser";',
         'import { aotGlrAlloc, aotGlrLastArena, parseWithAotGlr } from "../src/generated-glr-table";',
         "",
-        "export fn allocMem(n: i32): usize { arenaInit(32); return aotGlrAlloc(n); }",
-        "export fn runMerge(",
+        "export function allocMem(n: i32): usize { arenaInit(32); return aotGlrAlloc(n); }",
+        "export function runMerge(",
         "  bPtr: usize, bLen: i32,",
         "  oPtr: usize, oLen: i32,",
         "  tPtr: usize, tLen: i32,",
@@ -163,13 +163,13 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  let tArena: usize = aotGlrLastArena();",
         "  let outBuf: usize = bufNew(8192);",
         "  let outLen: i32 = cstMerge3Way(bArena, bRoot, oArena, oRoot, tArena, tRoot, outBuf, statsOut);",
-        "  host_print(changetype<Buf>(outBuf).data as usize, outLen);",
+        "  host_print((outBuf as Buf).data as usize, outLen);",
         "  return outLen;",
         "}",
-        "export fn runSplice(sPtr: usize, sLen: i32, st: i32, en: i32, rPtr: usize, rLen: i32): i32 {",
+        "export function runSplice(sPtr: usize, sLen: i32, st: i32, en: i32, rPtr: usize, rLen: i32): i32 {",
         "  let outBuf: usize = bufNew(4096);",
         "  let n: i32 = unparseSplice(sPtr, sLen, st, en, rPtr, rLen, outBuf);",
-        "  host_print(changetype<Buf>(outBuf).data as usize, n);",
+        "  host_print((outBuf as Buf).data as usize, n);",
         "  return n;",
         "}",
         "",
@@ -204,16 +204,16 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       };
     };
 
-    const base = "fn a(): i32 { return 1; }\nfn b(): i32 { return 2; }\n";
-    const ours = "fn a(): i32 { return 10; }\nfn b(): i32 { return 2; }\n";
-    const theirs = "fn a(): i32 { return 1; }\nfn b(): i32 { return 20; }\n";
+    const base = "function a(): i32 { return 1; }\nfn b(): i32 { return 2; }\n";
+    const ours = "function a(): i32 { return 10; }\nfn b(): i32 { return 2; }\n";
+    const theirs = "function a(): i32 { return 1; }\nfn b(): i32 { return 20; }\n";
     const clean = await execMerge(base, ours, theirs);
     assert.equal(clean.conflicts, 0);
     assert.equal(clean.tookOurs, 1);
     assert.equal(clean.tookTheirs, 1);
     assert.ok(clean.text.includes("return 10;") && clean.text.includes("return 20;"));
 
-    const conflict = await execMerge(base, ours, "fn a(): i32 { return 99; }\nfn b(): i32 { return 2; }\n");
+    const conflict = await execMerge(base, ours, "function a(): i32 { return 99; }\nfn b(): i32 { return 2; }\n");
     assert.equal(conflict.conflicts, 1);
     assert.ok(conflict.text.includes("<<<<<<< ours") && conflict.text.includes("return 10;") && conflict.text.includes("return 99;"));
 
@@ -223,13 +223,13 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       env: { host_print(p, l) { splOut += Buffer.from(new Uint8Array(sMem.buffer, p, l)).toString("utf8"); }, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     sMem = si.exports.memory;
-    const origB = Buffer.from("fn f(): i32 { /* keep */ return 1; }", "utf8");
+    const origB = Buffer.from("function f(): i32 { /* keep */ return 1; }", "utf8");
     const replB = Buffer.from("42", "utf8");
     const sp = si.exports.allocMem(origB.length + 1); new Uint8Array(sMem.buffer).set(origB, sp);
     const rp = si.exports.allocMem(replB.length + 1); new Uint8Array(sMem.buffer).set(replB, rp);
     const idx1 = origB.indexOf("1");
     si.exports.runSplice(sp, origB.length, idx1, idx1 + 1, rp, replB.length);
-    assert.equal(splOut, "fn f(): i32 { /* keep */ return 42; }");
+    assert.equal(splOut, "function f(): i32 { /* keep */ return 42; }");
 
     fs.unlinkSync(modPath);
     fs.unlinkSync(path.join(pkgDir, "dist", "tmp_merge_test.wasm"));
@@ -240,6 +240,9 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
   if (shouldRun(84)) {
   console.log("84. Testing TextMate grammar emitter, CodeGraph lints, & LSP foldingRanges/references...");
   {
+    if (!fs.existsSync(path.join(pkgDir, "dist/ms_grammar.wasm"))) {
+      run("node", [runWasm, "dist/msx.wasm", "dsl/modelscript.grammar.ms", "-o", "dist/ms_grammar.wasm"]);
+    }
     const gramBytes = fs.readFileSync(path.join(pkgDir, "dist/ms_grammar.wasm"));
     const { instance: gi } = await WebAssembly.instantiate(gramBytes, {
       env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
@@ -260,8 +263,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { alloc, arenaInit } from "../stage0/arena";',
         'import { cgLintEmptyBlocks, cgNew } from "../dsl/codegraph";',
         'import { aotGlrAlloc, aotGlrLastArena, parseWithAotGlr } from "../src/generated-glr-table";',
-        "export fn allocCg(n: i32): usize { arenaInit(32); return aotGlrAlloc(n); }",
-        "export fn countEmpty(src: usize, len: i32): i32 {",
+        "export function allocCg(n: i32): usize { arenaInit(32); return aotGlrAlloc(n); }",
+        "export function countEmpty(src: usize, len: i32): i32 {",
         "  let r: i32 = parseWithAotGlr(src, len);",
         "  let cg: usize = cgNew(aotGlrLastArena(), r);",
         "  let out: ptr<i32> = alloc(64) as ptr<i32>;",
@@ -275,7 +278,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     const cgInst = await WebAssembly.instantiate(cgMod, {
       env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
-    const emptySrc = Buffer.from("fn emptyFn(): void {}\nfn nonEmpty(): i32 { return 1; }\n", "utf8");
+    const emptySrc = Buffer.from("function emptyFn(): void {}\nfn nonEmpty(): i32 { return 1; }\n", "utf8");
     const ep = cgInst.exports.allocCg(emptySrc.length + 1);
     new Uint8Array(cgInst.exports.memory.buffer).set(emptySrc, ep);
     assert.equal(cgInst.exports.countEmpty(ep, emptySrc.length), 1);
@@ -283,7 +286,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     fs.unlinkSync(path.join(pkgDir, "dist", "tmp_cg_lint.wasm"));
 
     const lspFile = path.join(pkgDir, "dist", "tmp_rich_lsp.ms");
-    fs.writeFileSync(lspFile, "fn fib(n: i32): i32 {\n  if (n <= 1) return n;\n  return fib(n - 1);\n}\nexport fn main(): i32 {\n  return fib(5);\n}\n");
+    fs.writeFileSync(lspFile, "function fib(n: i32): i32 {\n  if (n <= 1) return n;\n  return fib(n - 1);\n}\nexport function main(): i32 {\n  return fib(5);\n}\n");
     const lspOut = execFileSync("node", [runWasm, "dist/msx-lsp.wasm", "dist/tmp_rich_lsp.ms"], { cwd: pkgDir, encoding: "utf8" });
     fs.unlinkSync(lspFile);
     const lspJson = JSON.parse(lspOut);
@@ -304,7 +307,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       [
         'import { alloc, arenaInit } from "../stage0/arena";',
         'import { gssAddEdge, gssFindOrCreate, gssNewNode, gssWalkPaths } from "../dsl/gss";',
-        "export fn runGssTest(): i32 {",
+        "export function runGssTest(): i32 {",
         "  arenaInit(32);",
         "  let frontier: ptr<usize> = alloc(8) as ptr<usize>;",
         "  frontier[0] = 0;",
@@ -355,8 +358,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { defRule, Grammar, newGrammar, RK_ALT, rTok, Rule } from "../dsl/grammar";',
         'import { COMPOSE_EXTEND_ALT, grammarCompose, grammarExtendAlt } from "../dsl/compose";',
         'import { indentScanSource, SCAN_DEDENT, SCAN_INDENT, SCAN_NEWLINE } from "../dsl/scanner";',
-        "export fn allocMem(n: i32): usize { arenaInit(32); return alloc(n); }",
-        "export fn testCompose(): i32 {",
+        "export function allocMem(n: i32): usize { arenaInit(32); return alloc(n); }",
+        "export function testCompose(): i32 {",
         "  let bg: usize = newGrammar(16);",
         "  defRule(bg, 0, rTok(1));",
         "  defRule(bg, 1, rTok(2));",
@@ -365,15 +368,15 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  defRule(eg, 2, rTok(4));",
         "  let applied: i32 = grammarCompose(bg, eg, COMPOSE_EXTEND_ALT);",
         "  if (applied != 2) return -1;",
-        "  let g: Grammar = changetype<Grammar>(bg);",
+        "  let g: Grammar = (bg as Grammar);",
         "  if (g.ruleCount != 3) return -2;",
         "  let rPtr: ptr<usize> = g.rulesPtr as ptr<usize>;",
-        "  if (changetype<Rule>(rPtr[1]).kind != RK_ALT) return -3;",
+        "  if ((rPtr[1] as Rule).kind != RK_ALT) return -3;",
         "  if (!grammarExtendAlt(bg, 0, rTok(9))) return -4;",
-        "  if (changetype<Rule>(rPtr[0]).kind != RK_ALT) return -5;",
+        "  if ((rPtr[0] as Rule).kind != RK_ALT) return -5;",
         "  return g.ruleCount;",
         "}",
-        "export fn testScanner(srcPtr: usize, srcLen: i32): i32 {",
+        "export function testScanner(srcPtr: usize, srcLen: i32): i32 {",
         "  let kinds: ptr<i32> = alloc(256 * 4) as ptr<i32>;",
         "  let starts: ptr<i32> = alloc(256 * 4) as ptr<i32>;",
         "  let ends: ptr<i32> = alloc(256 * 4) as ptr<i32>;",
@@ -425,22 +428,22 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { cgNew, cgRenameSymbol } from "../dsl/codegraph";',
         'import { unparseSessionAdd, unparseSessionApply, unparseSessionNew } from "../dsl/unparser";',
         'import { aotGlrAlloc, aotGlrLastArena, parseWithAotGlr } from "../src/generated-glr-table";',
-        "export fn allocMem(n: i32): usize { arenaInit(32); return aotGlrAlloc(n); }",
-        "export fn testSession(src: usize, len: i32, r1: usize, r1Len: i32, r2: usize, r2Len: i32): i32 {",
+        "export function allocMem(n: i32): usize { arenaInit(32); return aotGlrAlloc(n); }",
+        "export function testSession(src: usize, len: i32, r1: usize, r1Len: i32, r2: usize, r2Len: i32): i32 {",
         "  let sess: usize = unparseSessionNew(src, len);",
         "  unparseSessionAdd(sess, 9, 10, r2, r2Len);", // intentionally out of order
         "  unparseSessionAdd(sess, 2, 3, r1, r1Len);",
         "  let out: usize = bufNew(1024);",
         "  let n: i32 = unparseSessionApply(sess, out);",
-        "  host_print(changetype<Buf>(out).data as usize, n);",
+        "  host_print((out as Buf).data as usize, n);",
         "  return n;",
         "}",
-        "export fn testRename(src: usize, len: i32, oldP: usize, oldLen: i32, newP: usize, newLen: i32): i32 {",
+        "export function testRename(src: usize, len: i32, oldP: usize, oldLen: i32, newP: usize, newLen: i32): i32 {",
         "  let r: i32 = parseWithAotGlr(src, len);",
         "  let cg: usize = cgNew(aotGlrLastArena(), r);",
         "  let out: usize = bufNew(4096);",
         "  let n: i32 = cgRenameSymbol(cg, oldP, oldLen, newP, newLen, out);",
-        "  host_print(changetype<Buf>(out).data as usize, n);",
+        "  host_print((out as Buf).data as usize, n);",
         "  return n;",
         "}",
         "",
@@ -475,20 +478,20 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     assert.equal(printed, "a+XX+c+d+eYYf");
 
     printed = "";
-    const renSrc = Buffer.from("fn fib(n: i32): i32 { /* fib comment */ return fib(n); }", "utf8");
+    const renSrc = Buffer.from("function fib(n: i32): i32 { /* fib comment */ return fib(n); }", "utf8");
     const rp = inst.exports.allocMem(renSrc.length + 1); new Uint8Array(mem.buffer).set(renSrc, rp);
     const oldB = Buffer.from("fib", "utf8");
     const op = inst.exports.allocMem(oldB.length + 1); new Uint8Array(mem.buffer).set(oldB, op);
     const newB = Buffer.from("fibonacci", "utf8");
     const np = inst.exports.allocMem(newB.length + 1); new Uint8Array(mem.buffer).set(newB, np);
     inst.exports.testRename(rp, renSrc.length, op, oldB.length, np, newB.length);
-    assert.equal(printed, "fn fibonacci(n: i32): i32 { /* fib comment */ return fibonacci(n); }");
+    assert.equal(printed, "function fibonacci(n: i32): i32 { /* fib comment */ return fibonacci(n); }");
 
     fs.unlinkSync(renPath);
     fs.unlinkSync(renWasm);
 
     const hintFile = path.join(pkgDir, "dist", "tmp_inlay_lsp.ms");
-    fs.writeFileSync(hintFile, "fn fib(n: i32): i32 {\n  if (n <= 1) return n;\n  return fib(n - 1);\n}\nexport fn main(): i32 {\n  return fib(5);\n}\n");
+    fs.writeFileSync(hintFile, "function fib(n: i32): i32 {\n  if (n <= 1) return n;\n  return fib(n - 1);\n}\nexport function main(): i32 {\n  return fib(5);\n}\n");
     const lspOut = execFileSync("node", [runWasm, "dist/msx-lsp.wasm", "dist/tmp_inlay_lsp.ms"], { cwd: pkgDir, encoding: "utf8" });
     fs.unlinkSync(hintFile);
     const lspJson = JSON.parse(lspOut);
@@ -501,6 +504,9 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
   if (shouldRun(88)) {
   console.log("88. Testing full-grammar TBLB binary table emission & glrLoadTablesBlob round-trip...");
   {
+    if (!fs.existsSync(path.join(pkgDir, "dist/ms_grammar.wasm"))) {
+      run("node", [runWasm, "dist/msx.wasm", "dsl/modelscript.grammar.ms", "-o", "dist/ms_grammar.wasm"]);
+    }
     const gramBytes = fs.readFileSync(path.join(pkgDir, "dist/ms_grammar.wasm"));
     const { instance: gi } = await WebAssembly.instantiate(gramBytes, {
       env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
@@ -530,24 +536,24 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { glrParse, GlrTable } from "../dsl/glr-runtime";',
         'import { CST_ERROR, CstNode, cstNewArena, cstNodePtr } from "../dsl/linear-cst";',
         'import { glrLoadTablesBlob } from "../dsl/tables-blob";',
-        "export fn allocMem(n: i32): usize { arenaInit(32); return alloc(n); }",
+        "export function allocMem(n: i32): usize { arenaInit(32); return alloc(n); }",
         "function countErrs(arenaPtr: usize, nid: i32, depth: i32): i32 {",
         "  if (nid < 0 || depth > 512) return 0;",
-        "  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nid));",
-        "  let c: i32 = n.kind == CST_ERROR ? 1 : 0;",
+        "  let n: CstNode = ((cstNodePtr(arenaPtr, nid)) as CstNode);",
+        "  let c: i32 = 1 if n.kind == CST_ERROR else 0;",
         "  let ch: i32 = n.firstChild;",
         "  while (ch >= 0) {",
         "    c += countErrs(arenaPtr, ch, depth + 1);",
-        "    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;",
+        "    ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;",
         "  }",
         "  return c;",
         "}",
-        "export fn parseWithBlob(blobPtr: usize, blobLen: i32, srcPtr: usize, srcLen: i32): i32 {",
+        "export function parseWithBlob(blobPtr: usize, blobLen: i32, srcPtr: usize, srcLen: i32): i32 {",
         "  let tmOut: usize = alloc(8);",
         "  let tblPtr: usize = glrLoadTablesBlob(blobPtr, blobLen, tmOut);",
         "  if (tblPtr == 0) return -1;",
         "  let termMapPtr: usize = load<usize>(tmOut);",
-        "  let tbl: GlrTable = changetype<GlrTable>(tblPtr);",
+        "  let tbl: GlrTable = (tblPtr as GlrTable);",
         "  let lexPtr: usize = dslNewLexer(srcPtr, srcLen);",
         ...lexSetupLines,
         "  dslTokenize(lexPtr);",
@@ -588,12 +594,12 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { arenaInit } from "../stage0/arena";',
         'import { glrLoadTablesBlob } from "../dsl/tables-blob";',
         'import { GlrTable } from "../dsl/glr-runtime";',
-        "export fn readMagic(off: i32): i32 { return load<i32>(off as usize); }",
-        "export fn loadPatchedStates(off: i32, len: i32): i32 {",
+        "export function readMagic(off: i32): i32 { return load<i32>(off as usize); }",
+        "export function loadPatchedStates(off: i32, len: i32): i32 {",
         "  arenaInit(32);",
         "  let tblPtr: usize = glrLoadTablesBlob(off as usize, len, 0);",
         "  if (tblPtr == 0) return -1;",
-        "  return changetype<GlrTable>(tblPtr).numStates;",
+        "  return (tblPtr as GlrTable).numStates;",
         "}",
         "",
       ].join("\n")
@@ -609,28 +615,31 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { Buf, bufLen, bufNew } from "../src/buf";',
         'import { wasmAppendCustomSection, wasmFindCustomSection, wasmPatchDataSection } from "../dsl/wasm-table-patcher";',
         "let outPtrGlobal: usize = 0;",
-        "export fn allocMem(n: i32): usize { arenaInit(32); return alloc(n); }",
-        "export fn runPatch(wasmPtr: usize, wasmLen: i32, baseOff: i32, blobPtr: usize, blobLen: i32, namePtr: usize, nameLen: i32): i32 {",
+        "export function allocMem(n: i32): usize { arenaInit(32); return alloc(n); }",
+        "export function runPatch(wasmPtr: usize, wasmLen: i32, baseOff: i32, blobPtr: usize, blobLen: i32, namePtr: usize, nameLen: i32): i32 {",
         "  let b1: usize = bufNew(wasmLen + blobLen + 256);",
         "  let l1: i32 = wasmPatchDataSection(wasmPtr, wasmLen, baseOff, blobPtr, blobLen, b1);",
         "  if (l1 <= 0) return -1;",
         "  let b2: usize = bufNew(l1 + blobLen + 128);",
-        "  let l2: i32 = wasmAppendCustomSection(changetype<Buf>(b1).data as usize, l1, namePtr, nameLen, blobPtr, 16, b2);",
+        "  let l2: i32 = wasmAppendCustomSection((b1 as Buf).data as usize, l1, namePtr, nameLen, blobPtr, 16, b2);",
         "  if (l2 <= 0) return -2;",
         "  let offP: ptr<i32> = alloc(8) as ptr<i32>;",
         "  let lenP: ptr<i32> = alloc(8) as ptr<i32>;",
-        "  if (!wasmFindCustomSection(changetype<Buf>(b2).data as usize, l2, namePtr, nameLen, offP, lenP)) return -3;",
+        "  if (!wasmFindCustomSection((b2 as Buf).data as usize, l2, namePtr, nameLen, offP, lenP)) return -3;",
         "  if (lenP[0] != 16) return -4;",
-        "  outPtrGlobal = changetype<Buf>(b2).data as usize;",
+        "  outPtrGlobal = (b2 as Buf).data as usize;",
         "  return l2;",
         "}",
-        "export fn getOutPtr(): usize { return outPtrGlobal; }",
+        "export function getOutPtr(): usize { return outPtrGlobal; }",
         "",
       ].join("\n")
     );
     run("node", [runWasm, "dist/msx.wasm", "dist/tmp_patch_driver.ms", "-o", "dist/tmp_patch_driver.wasm"]);
 
     // Get real full-grammar TBLB blob from ms_grammar.wasm
+    if (!fs.existsSync(path.join(pkgDir, "dist/ms_grammar.wasm"))) {
+      run("node", [runWasm, "dist/msx.wasm", "dsl/modelscript.grammar.ms", "-o", "dist/ms_grammar.wasm"]);
+    }
     const gramBytes = fs.readFileSync(path.join(pkgDir, "dist/ms_grammar.wasm"));
     const { instance: gi } = await WebAssembly.instantiate(gramBytes, {
       env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
@@ -678,6 +687,9 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
   if (shouldRun(90)) {
   console.log("90. Testing WIT IDL & MCP tool schema emitters (dsl/emit-wit-mcp.ms via ms_grammar.wasm)...");
   {
+    if (!fs.existsSync(path.join(pkgDir, "dist/ms_grammar.wasm"))) {
+      run("node", [runWasm, "dist/msx.wasm", "dsl/modelscript.grammar.ms", "-o", "dist/ms_grammar.wasm"]);
+    }
     const gramBytes = fs.readFileSync(path.join(pkgDir, "dist/ms_grammar.wasm"));
     const { instance: gi } = await WebAssembly.instantiate(gramBytes, {
       env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
@@ -713,10 +725,10 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       fvPath,
       [
         'import { alloc, arenaInit } from "../stage0/arena";',
-        'import { satAddClause, satModelVal, satNew, satSolve } from "../std/formal/sat";',
-        'import { octAddDiff, octAddLower, octAddUpper, octClose, octNew, octUpperBound } from "../std/formal/octagon";',
-        'import { taxAddSubtype, taxComputeIntervals, taxIsSubtype, taxNew } from "../std/formal/taxonomy";',
-        "export fn testSat(): i32 {",
+        'import { satAddClause, satModelVal, satNew, satSolve } from "../std/verify/sat";',
+        'import { octAddDiff, octAddLower, octAddUpper, octClose, octNew, octUpperBound } from "../std/verify/octagon";',
+        'import { taxAddSubtype, taxComputeIntervals, taxIsSubtype, taxNew } from "../std/knowledge/taxonomy";',
+        "export function testSat(): i32 {",
         "  arenaInit(32);",
         "  let s1: usize = satNew(3);",
         "  let c: ptr<i32> = alloc(16) as ptr<i32>;",
@@ -735,7 +747,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (satSolve(s2) != 0) return -3;",
         "  return 1;",
         "}",
-        "export fn testOct(): i32 {",
+        "export function testOct(): i32 {",
         "  arenaInit(32);",
         "  let o1: usize = octNew(2);", // x=0, y=1
         "  octAddUpper(o1, 0, 5);",     // x <= 5
@@ -748,7 +760,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (octClose(o2)) return -3;",
         "  return 8;",
         "}",
-        "export fn testTax(): i32 {",
+        "export function testTax(): i32 {",
         "  arenaInit(32);",
         "  let t: usize = taxNew(16);",
         // Animal(1) -> Mammal(2) -> Dog(3), Cat(4); Plant(5)
@@ -791,7 +803,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { CPA_CYCLE, CPA_OVERLAP, CPA_TARGET_COLLISION, cpaAddRule, cpaAnalyze, cpaNew } from "../std/graph/cpa";',
         'import { wcojAddTuple, wcojJoinTriangles, wcojNewRel } from "../std/graph/wcoj";',
         'import { tggAddRule, tggCheckLossless, tggForward, tggNew } from "../std/graph/tgg";',
-        "export fn testCpa(): i32 {",
+        "export function testCpa(): i32 {",
         "  arenaInit(32);",
         "  let c: usize = cpaNew(16);",
         "  cpaAddRule(c, 1, 10, 20, 1);", // src=10, tgt=20
@@ -811,7 +823,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (!hasOv || !hasCol || !hasCyc) return -1;",
         "  return n;",
         "}",
-        "export fn testWcoj(): i32 {",
+        "export function testWcoj(): i32 {",
         "  arenaInit(32);",
         "  let r1: usize = wcojNewRel(16);",
         "  let r2: usize = wcojNewRel(16);",
@@ -831,7 +843,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (sumC != 8) return -2;", // 3 + 5 = 8
         "  return cnt;",
         "}",
-        "export fn testTgg(): i32 {",
+        "export function testTgg(): i32 {",
         "  arenaInit(32);",
         "  let t: usize = tggNew(16);",
         "  tggAddRule(t, 10, 100, 20);",
@@ -876,9 +888,9 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       rtPath,
       [
         'import { alloc, arenaInit } from "../stage0/arena";',
-        'import { reasonerAddBoolClause, reasonerAddDiff, reasonerAddLower, reasonerAddSubtype, reasonerAddUpper, reasonerCheckConsistent, reasonerCheckSubtype, reasonerNew, reasonerUpperBound } from "../std/formal/reasoner";',
+        'import { reasonerAddBoolClause, reasonerAddDiff, reasonerAddLower, reasonerAddSubtype, reasonerAddUpper, reasonerCheckConsistent, reasonerCheckSubtype, reasonerNew, reasonerUpperBound } from "../std/knowledge/reasoner";',
         'import { topoAddEdge, topoHasCycle, topoNew, topoTarjanScc } from "../std/graph/topology";',
-        "export fn testReasoner(): i32 {",
+        "export function testReasoner(): i32 {",
         "  arenaInit(32);",
         "  let r: usize = reasonerNew(3, 2, 16);",
         "  let c: ptr<i32> = alloc(16) as ptr<i32>;",
@@ -898,7 +910,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (reasonerCheckConsistent(bad)) return -5;",
         "  return 1;",
         "}",
-        "export fn testTopo(): i32 {",
+        "export function testTopo(): i32 {",
         "  arenaInit(32);",
         "  let g: usize = topoNew(4, 16);",
         "  topoAddEdge(g, 0, 1); topoAddEdge(g, 1, 0);", // 2-node SCC {0,1}
@@ -937,13 +949,13 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       anPath,
       [
         'import { alloc, arenaInit } from "../stage0/arena";',
-        'import { adEvalPolyDer, adEvalPolyVal } from "../std/math/ad-jacobian";',
+        'import { adEvalPolyDer, adEvalPolyVal } from "../std/math/ad/jacobian";',
         'import { newtonSolve2x2 } from "../std/math/newton";',
         'import { pantelidesAddIncidence, pantelidesNew, pantelidesStructuralIndex } from "../std/math/pantelides";',
         'import { simplexNew, simplexSetConstraint, simplexSetObjective, simplexSolve } from "../std/math/simplex";',
         'import { csrFromDense, csrMatVec } from "../std/math/sparse-matrix";',
-        "function fabs(x: f64): f64 { return x < 0.0 ? -x : x; }",
-        "export fn testCsrAndAd(): i32 {",
+        "function fabs(x: f64): f64 { return -x if x < 0.0 else x; }",
+        "export function testCsrAndAd(): i32 {",
         "  arenaInit(32);",
         "  let d: ptr<f64> = alloc(9 * 8) as ptr<f64>;",
         "  d[0] = 2.0; d[2] = 3.0; d[4] = 4.0; d[8] = 5.0;", // [[2,0,3],[0,4,0],[0,0,5]]
@@ -958,7 +970,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (fabs(pv - 91.0) > 1.0e-9 || fabs(pd - 42.0) > 1.0e-9) return -2;",
         "  return 1;",
         "}",
-        "export fn testPantelides(): i32 {",
+        "export function testPantelides(): i32 {",
         "  arenaInit(32);",
         "  let okG: usize = pantelidesNew(2, 2);",
         "  pantelidesAddIncidence(okG, 0, 0);",
@@ -970,7 +982,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (pantelidesStructuralIndex(badG) <= 0) return -2;",
         "  return 1;",
         "}",
-        "export fn testNewtonAndSimplex(): i32 {",
+        "export function testNewtonAndSimplex(): i32 {",
         "  arenaInit(32);",
         "  let xy: ptr<f64> = alloc(16) as ptr<f64>;",
         // x + y = 7, x^2 + y^2 = 25 => (3, 4) from initial guess (2.0, 5.5)
@@ -1019,8 +1031,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { CODEC_F64_LE, CODEC_I32_LE, CODEC_U8, codecAddField, codecNewSchema, codecReadF64, codecReadI32, codecReadU8, codecTotalBytes, codecWriteF64, codecWriteI32, codecWriteU8 } from "../std/data/codec";',
         'import { CstNode, cstNodePtr } from "../dsl/linear-cst";',
         'import { XML_ATTR, XML_COMMENT, XML_ELEM, XML_TEXT, xmlCountByKind, xmlParse, xmlSpliceElement } from "../std/data/xml";',
-        "export fn allocMem(n: i32): usize { arenaInit(32); return alloc(n); }",
-        "export fn testXml(src: usize, len: i32, bad: usize, badLen: i32, repl: usize, replLen: i32): i32 {",
+        "export function allocMem(n: i32): usize { arenaInit(32); return alloc(n); }",
+        "export function testXml(src: usize, len: i32, bad: usize, badLen: i32, repl: usize, replLen: i32): i32 {",
         "  let arenaOut: usize = alloc(8);",
         "  let root: i32 = xmlParse(src, len, arenaOut);",
         "  if (root < 0) return -1;",
@@ -1031,15 +1043,15 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (xmlCountByKind(ap, root, XML_COMMENT) != 1) return -5;",
         "  if (xmlParse(bad, badLen, 0) != -1) return -6;",
         // root(XML_DOC) -> <root> -> <item> -> <empty/>
-        "  let topElem: i32 = changetype<CstNode>(cstNodePtr(ap, root)).firstChild;",
-        "  let firstItem: i32 = changetype<CstNode>(cstNodePtr(ap, topElem)).firstChild;",
-        "  let emptyElem: i32 = changetype<CstNode>(cstNodePtr(ap, firstItem)).nextSibling;",
+        "  let topElem: i32 = ((cstNodePtr(ap, root)) as CstNode).firstChild;",
+        "  let firstItem: i32 = ((cstNodePtr(ap, topElem)) as CstNode).firstChild;",
+        "  let emptyElem: i32 = ((cstNodePtr(ap, firstItem)) as CstNode).nextSibling;",
         "  let outBuf: usize = bufNew(1024);",
         "  let slen: i32 = xmlSpliceElement(src, len, ap, emptyElem, repl, replLen, outBuf);",
-        "  host_print(changetype<Buf>(outBuf).data as usize, slen);",
+        "  host_print((outBuf as Buf).data as usize, slen);",
         "  return 1;",
         "}",
-        "export fn testCodec(): i32 {",
+        "export function testCodec(): i32 {",
         "  let s: usize = codecNewSchema(8);",
         "  let f0: i32 = codecAddField(s, CODEC_U8);",
         "  let f1: i32 = codecAddField(s, CODEC_I32_LE);",
@@ -1104,8 +1116,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { alloc, arenaInit } from "../stage0/arena";',
         'import { ALG_ADD, ALG_DIV, ALG_MUL, algBin, algConst, algEval, algIsolateVar, algNewArena, algVar } from "../std/math/algebra";',
         'import { colorGraphAddEdge, colorGraphNew, colorGraphSolve } from "../std/graph/coloring";',
-        "function fabs(x: f64): f64 { return x < 0.0 ? -x : x; }",
-        "export fn testAlgebra(): i32 {",
+        "function fabs(x: f64): f64 { return -x if x < 0.0 else x; }",
+        "export function testAlgebra(): i32 {",
         "  arenaInit(32);",
         "  let a: usize = algNewArena(64);",
         // Eq1: 2.0 * x + 3.0 = y  (x=var 0, y=var 1) => x = (y - 3) / 2
@@ -1125,7 +1137,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (fabs(algEval(a, isoV, env) - 4.0) > 1.0e-9) return -4;",
         "  return 1;",
         "}",
-        "export fn testColoring(): i32 {",
+        "export function testColoring(): i32 {",
         "  arenaInit(32);",
         // C4 cycle (0-1-2-3-0) is 2- or 3-colorable with 0 spills
         "  let c4: usize = colorGraphNew(4);",
@@ -1170,21 +1182,21 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { binIdxAdd, binIdxFind, binIdxNew, binIdxSerialize } from "../std/data/binary-index";',
         'import { extractI18nJson } from "../dsl/extractors";',
         'import { unparseBlock, unparseRecord } from "../dsl/unparser-adapters";',
-        "export fn allocMem(n: i32): usize { arenaInit(32); return alloc(n); }",
-        "export fn testExtractI18n(src: usize, len: i32): i32 {",
+        "export function allocMem(n: i32): usize { arenaInit(32); return alloc(n); }",
+        "export function testExtractI18n(src: usize, len: i32): i32 {",
         "  let out: usize = bufNew(1024);",
         "  let n: i32 = extractI18nJson(src, len, out);",
-        "  host_print(changetype<Buf>(out).data as usize, n);",
+        "  host_print((out as Buf).data as usize, n);",
         "  return n;",
         "}",
-        "export fn testBinIndex(): i32 {",
+        "export function testBinIndex(): i32 {",
         "  let idx: usize = binIdxNew(8);",
         "  binIdxAdd(idx, 10, 100, 64);",
         "  binIdxAdd(idx, 20, 200, 128);",
         "  binIdxAdd(idx, 30, 400, 256);",
         "  let out: usize = bufNew(256);",
         "  let blen: i32 = binIdxSerialize(idx, out);",
-        "  let bp: usize = changetype<Buf>(out).data as usize;",
+        "  let bp: usize = (out as Buf).data as usize;",
         "  let o: ptr<i32> = alloc(8) as ptr<i32>;",
         "  let l: ptr<i32> = alloc(8) as ptr<i32>;",
         "  if (!binIdxFind(bp, blen, 20, o, l)) return -1;",
@@ -1192,10 +1204,10 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (binIdxFind(bp, blen, 99, o, l)) return -3;",
         "  return blen;",
         "}",
-        "export fn testAdapters(h: usize, hl: i32, b: usize, bl: i32, rn: usize, rnl: i32, k0: usize, k0l: i32, v0: usize, v0l: i32, k1: usize, k1l: i32, v1: usize, v1l: i32): i32 {",
+        "export function testAdapters(h: usize, hl: i32, b: usize, bl: i32, rn: usize, rnl: i32, k0: usize, k0l: i32, v0: usize, v0l: i32, k1: usize, k1l: i32, v1: usize, v1l: i32): i32 {",
         "  let out1: usize = bufNew(512);",
         "  let n1: i32 = unparseBlock(h, hl, b, bl, 2, out1);",
-        "  host_print(changetype<Buf>(out1).data as usize, n1);",
+        "  host_print((out1 as Buf).data as usize, n1);",
         "  let ks: ptr<usize> = alloc(16) as ptr<usize>;",
         "  let kls: ptr<i32> = alloc(16) as ptr<i32>;",
         "  let vs: ptr<usize> = alloc(16) as ptr<usize>;",
@@ -1204,7 +1216,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  ks[1] = k1; kls[1] = k1l; vs[1] = v1; vls[1] = v1l;",
         "  let out2: usize = bufNew(512);",
         "  let n2: i32 = unparseRecord(rn, rnl, ks, kls, vs, vls, 2, out2);",
-        "  host_print(changetype<Buf>(out2).data as usize, n2);",
+        "  host_print((out2 as Buf).data as usize, n2);",
         "  return 1;",
         "}",
         "",
@@ -1246,7 +1258,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       new Uint8Array(mem.buffer).set(b, p);
       return [p, b.length];
     };
-    const [hp, hl] = mkBuf("fn f()");
+    const [hp, hl] = mkBuf("function f()");
     const [bp, bl] = mkBuf("let x = 1;\nreturn x;");
     const [rn, rnl] = mkBuf("Point");
     const [k0, k0l] = mkBuf("x");
@@ -1254,7 +1266,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     const [k1, k1l] = mkBuf("y");
     const [v1, v1l] = mkBuf("20");
     assert.equal(inst.exports.testAdapters(hp, hl, bp, bl, rn, rnl, k0, k0l, v0, v0l, k1, k1l, v1, v1l), 1);
-    assert.equal(printed, "fn f() {\n  let x = 1;\n  return x;\n}\nPoint { x: 10, y: 20 }");
+    assert.equal(printed, "function f() {\n  let x = 1;\n  return x;\n}\nPoint { x: 10, y: 20 }");
 
     fs.unlinkSync(exPath);
     fs.unlinkSync(exWasm);
@@ -1277,7 +1289,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "    y >= 10;",
         "  }",
         "}",
-        "export fn main(): i32 { return 0; }",
+        "export function main(): i32 { return 0; }",
         "",
       ].join("\n")
     );
@@ -1302,14 +1314,14 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "    y <= 8;",
         "  }",
         "}",
-        "fn computeSeq(n: i32): i32 {",
+        "function computeSeq(n: i32): i32 {",
         "  let a: i32 = n + 1;",
         "  let b: i32 = a + 2;",
         "  let c: i32 = b + 3;",
         "  let d: i32 = c + 4;",
         "  return d;",
         "}",
-        "export fn main(): i32 { return computeSeq(0); }",
+        "export function main(): i32 { return computeSeq(0); }",
         "",
       ].join("\n")
     );
@@ -1339,7 +1351,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     fs.writeFileSync(
       egMs,
       [
-        "fn calc(x: i32): i32 {",
+        "function calc(x: i32): i32 {",
         "  let p: ptr<i32> = [10, 20];",
         "  p[0] += 5;", // 15
         "  p[1] -= 3;", // 17
@@ -1348,7 +1360,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  let s: i32 = (x * 4) + 0;", // strength reduced to x << 2
         "  return p[0] + p[1] + (fp[0] as i32) + (s / 1);",
         "}",
-        "export fn main(): i32 { return calc(3); }", // 15 + 17 + 4 + 12 = 48
+        "export function main(): i32 { return calc(3); }", // 15 + 17 + 4 + 12 = 48
         "",
       ].join("\n")
     );
@@ -1404,13 +1416,13 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     fs.writeFileSync(
       natMs,
       [
-        "fn sum6(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32): i32 {",
+        "function sum6(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32): i32 {",
         "  let p: ptr<i32> = [a, b];",
         "  p[0] += c;",
         "  p[1] -= d;",
         "  return p[0] + p[1] + e + f;",
         "}",
-        "export fn main(): i32 { return sum6(10, 20, 5, 3, 7, 6); }", // 15 + 17 + 7 + 6 = 45
+        "export function main(): i32 { return sum6(10, 20, 5, 3, 7, 6); }", // 15 + 17 + 7 + 6 = 45
         "",
       ].join("\n")
     );
@@ -1466,13 +1478,13 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     fs.writeFileSync(
       octMs,
       [
-        "fn checkBranch(): i32 {",
+        "function checkBranch(): i32 {",
         "  let x: i32 = 5;",
         "  if (x > 10) { return 99; }",
         "  if (x <= 5) { return 42; }",
         "  return 0;",
         "}",
-        "export fn main(): i32 { return checkBranch(); }",
+        "export function main(): i32 { return checkBranch(); }",
         "",
       ].join("\n")
     );
@@ -1501,7 +1513,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "entity Mammal : Animal { warm: 1; }",
         "entity Dog : Mammal { bark: 1; }",
         "entity Cat : Mammal { meow: 1; }",
-        "export fn main(): i32 { return 0; }",
+        "export function main(): i32 { return 0; }",
         "",
       ].join("\n")
     );
@@ -1511,7 +1523,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { arenaInit } from "../stage0/arena";',
         'import { loadEntryProgramGlr } from "../src/loader";',
         'import { checkEntitySubtype } from "../src/passes/verify-requires";',
-        "export fn checkHier(): i32 {",
+        "export function checkHier(): i32 {",
         "  arenaInit(32);",
         '  let p: usize = loadEntryProgramGlr("dist/tmp_ent_sub.ms" as usize, 19);',
         '  if (!checkEntitySubtype(p, "Dog" as usize, 3, "Animal" as usize, 6)) return -1;',
@@ -1598,11 +1610,11 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       gMs,
       [
         "let counter: i32 = 10;",
-        "fn bump(delta: i32): i32 {",
+        "function bump(delta: i32): i32 {",
         "  counter += delta;",
         "  return counter;",
         "}",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  let r: i32 = bump(32);",
         "  return r + (counter - 42);",
         "}",
@@ -1716,11 +1728,11 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       rvMs,
       [
         "let counter: i32 = 10;",
-        "fn bump(delta: i32): i32 {",
+        "function bump(delta: i32): i32 {",
         "  counter += delta;",
         "  return counter;",
         "}",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  let uart: ptr<u8> = 0x10000000 as ptr<u8>;",
         "  let v: i32 = bump(32);",
         "  *uart = 71 as u8;",
@@ -1738,11 +1750,11 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       a64Ms,
       [
         "let counter: i32 = 10;",
-        "fn bump(delta: i32): i32 {",
+        "function bump(delta: i32): i32 {",
         "  counter += delta;",
         "  return counter;",
         "}",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  let dr: ptr<i32> = 0x3F201000 as ptr<i32>;",
         "  let v: i32 = bump(32);",
         "  *dr = 71;",
@@ -1859,7 +1871,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       [
         'import { coreDaeAlloc as myAlloc, daeFabs as myAbs } from "../domains/dae-sim-core";',
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  let p: ptr<f64> = myAlloc(8) as ptr<f64>;",
         "  p[0] = -42.0;",
         "  let v: f64 = myAbs(p[0]);",
@@ -2005,18 +2017,18 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
   {
     const helperPath = path.join(pkgDir, "dist", "tmp_lsp_helper.ms");
     const mainPath = path.join(pkgDir, "dist", "tmp_lsp_main.ms");
-    fs.writeFileSync(helperPath, "export fn helper(n: i32): i32 {\n  return n * 2;\n}\n");
+    fs.writeFileSync(helperPath, "export function helper(n: i32): i32 {\n  return n * 2;\n}\n");
     const initText = [
       'import { helper } from "./tmp_lsp_helper";',
       "struct Point {",
       "  x: i32;",
       "  y: i32;",
       "}",
-      "fn add(a: i32, b: i32): i32 {",
+      "function add(a: i32, b: i32): i32 {",
       "  let s: i32 = a + b;",
       "  return s;",
       "}",
-      "fn usePoint(p: Point): i32 {",
+      "function usePoint(p: Point): i32 {",
       "  let k = add(1, 2);",
       "  return p.x + k + helper(1);",
       "}",
@@ -2106,7 +2118,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       assert.equal(byId(10)?.activeParameter, 1, `sigHelp activeParam got ${JSON.stringify(byId(10))}`);
       assert.ok(byId(10)?.signatures?.[0]?.label?.includes("function add(a: i32, b: i32): i32"));
       assert.ok((byId(11)?.changes?.[mainUri] || []).length >= 2, `rename got ${JSON.stringify(byId(11))}`);
-      assert.ok((byId(12) || [])[0]?.newText?.includes("fn add"), `formatting got ${JSON.stringify(byId(12))}`);
+      assert.ok((byId(12) || [])[0]?.newText?.includes("function add"), `formatting got ${JSON.stringify(byId(12))}`);
       const semData = byId(13)?.data || [];
       assert.ok(semData.length >= 20 && semData.length % 5 === 0, `semanticTokens length=${semData.length}`);
       const dotLabels = (byId(14) || []).map((c) => c.label);
@@ -2163,33 +2175,33 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     }
 
     try {
-      const c1 = runDotCase("struct Point { x: i32; y: i32; }\nfn f(p: Point): void {\n  p.\n}\n", 2, 4);
+      const c1 = runDotCase("struct Point { x: i32; y: i32; }\nfunction f(p: Point): void {\n  p.\n}\n", 2, 4);
       assert.deepEqual(c1.labels, ["x", "y"], `param dot before }: ${JSON.stringify(c1.labels)}`);
       assert.ok(c1.diags.every((d) => !d.message.includes("struct Point")), `expected localized dot error, got ${JSON.stringify(c1.diags)}`);
 
-      const c2 = runDotCase("struct Point { x: i32; y: i32; }\nfn f(): void {\n  let p = Point { x: 1, y: 2 };\n  p.\n}\n", 3, 4);
+      const c2 = runDotCase("struct Point { x: i32; y: i32; }\nfunction f(): void {\n  let p = Point { x: 1, y: 2 };\n  p.\n}\n", 3, 4);
       assert.deepEqual(c2.labels, ["x", "y"], `untyped record lit let: ${JSON.stringify(c2.labels)}`);
 
-      const c3 = runDotCase("struct Point { x: i32; y: i32; }\nfn make(): Point { return Point { x: 1, y: 2 }; }\nfn f(): void {\n  let p = make();\n  p.\n}\n", 4, 4);
+      const c3 = runDotCase("struct Point { x: i32; y: i32; }\nfunction make(): Point { return Point { x: 1, y: 2 }; }\nfunction f(): void {\n  let p = make();\n  p.\n}\n", 4, 4);
       assert.deepEqual(c3.labels, ["x", "y"], `untyped fn call let: ${JSON.stringify(c3.labels)}`);
 
-      const c4 = runDotCase("struct Point { x: i32; y: i32; }\nfn f(q: Point): void {\n  let p = q;\n  p.\n}\n", 3, 4);
+      const c4 = runDotCase("struct Point { x: i32; y: i32; }\nfunction f(q: Point): void {\n  let p = q;\n  p.\n}\n", 3, 4);
       assert.deepEqual(c4.labels, ["x", "y"], `untyped alias let: ${JSON.stringify(c4.labels)}`);
 
-      const c5 = runDotCase("struct Point { x: i32; y: i32; }\nstruct Box { pt: Point; }\nfn f(b: Box): void {\n  b.pt.\n}\n", 3, 7);
+      const c5 = runDotCase("struct Point { x: i32; y: i32; }\nstruct Box { pt: Point; }\nfunction f(b: Box): void {\n  b.pt.\n}\n", 3, 7);
       assert.deepEqual(c5.labels, ["x", "y"], `chained dot b.pt.: ${JSON.stringify(c5.labels)}`);
 
-      const c6 = runDotCase("struct Point { x: i32; y: i32; }\nfn make(): Point { return Point { x: 1, y: 2 }; }\nfn f(): void {\n  make().\n}\n", 3, 9);
+      const c6 = runDotCase("struct Point { x: i32; y: i32; }\nfunction make(): Point { return Point { x: 1, y: 2 }; }\nfunction f(): void {\n  make().\n}\n", 3, 9);
       assert.deepEqual(c6.labels, ["x", "y"], `call receiver make().: ${JSON.stringify(c6.labels)}`);
 
-      const c7 = runDotCase("struct Point { x: i32; y: i32; }\nfn f(p: ptr<Point>): void {\n  p.x\n}\n", 2, 5);
+      const c7 = runDotCase("struct Point { x: i32; y: i32; }\nfunction f(p: ptr<Point>): void {\n  p.x\n}\n", 2, 5);
       assert.deepEqual(c7.labels, ["x"], `ptr<Point> prefix p.x: ${JSON.stringify(c7.labels)}`);
 
-      const c7b = runDotCase("struct Point { x: i32; y: i32; }\nfn take(v: i32): void {}\nfn f(p: Point): void {\n  take(p.)\n}\n", 3, 9);
+      const c7b = runDotCase("struct Point { x: i32; y: i32; }\nfunction take(v: i32): void {}\nfunction f(p: Point): void {\n  take(p.)\n}\n", 3, 9);
       assert.deepEqual(c7b.labels, ["x", "y"], `nested call arg take(p.): ${JSON.stringify(c7b.labels)}`);
 
       // Imported struct completion + field hover + field definition
-      const impSrc = 'import { Vec2 } from "./tmp_lsp_vec_helper";\nfn f(p: Vec2): f64 {\n  return p.u;\n}\n';
+      const impSrc = 'import { Vec2 } from "./tmp_lsp_vec_helper";\nfunction f(p: Vec2): f64 {\n  return p.u;\n}\n';
       const impInput =
         rpcFrame2({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) +
         rpcFrame2({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: dotMainUri, version: 1, text: impSrc } } }) +
@@ -2203,29 +2215,29 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       assert.ok(impMsgs.find((m) => m.id === 2)?.result?.contents?.value?.includes("Vec2.u: f64"), `imported field hover got ${JSON.stringify(impMsgs.find((m) => m.id === 2))}`);
       assert.equal(impMsgs.find((m) => m.id === 3)?.result?.uri, vecHelperUri, `imported field def got ${JSON.stringify(impMsgs.find((m) => m.id === 3))}`);
 
-      const c8 = runDotCase('import { Vec2 } from "./tmp_lsp_vec_helper";\nfn f(p: Vec2): void {\n  p.\n}\n', 2, 4);
+      const c8 = runDotCase('import { Vec2 } from "./tmp_lsp_vec_helper";\nfunction f(p: Vec2): void {\n  p.\n}\n', 2, 4);
       assert.deepEqual(c8.labels, ["u", "v"], `imported struct dot: ${JSON.stringify(c8.labels)}`);
 
-      const c9 = runDotCase("struct Point { x: i32; y: i32; }\nfn f(arr: ptr<Point>): void {\n  arr[0].\n}\n", 2, 9);
+      const c9 = runDotCase("struct Point { x: i32; y: i32; }\nfunction f(arr: ptr<Point>): void {\n  arr[0].\n}\n", 2, 9);
       assert.deepEqual(c9.labels, ["x", "y"], `index receiver arr[0].: ${JSON.stringify(c9.labels)}`);
 
-      const c10 = runDotCase("struct Point { x: i32; y: i32; }\nstruct Box<T> { val: T; }\nfn f(b: Box<Point>): void {\n  b.val.\n}\n", 3, 8);
+      const c10 = runDotCase("struct Point { x: i32; y: i32; }\nstruct Box<T> { val: T; }\nfunction f(b: Box<Point>): void {\n  b.val.\n}\n", 3, 8);
       assert.deepEqual(c10.labels, ["x", "y"], `generic Box<Point> b.val.: ${JSON.stringify(c10.labels)}`);
 
-      const c10b = runDotCase("struct Point { x: i32; y: i32; }\nstruct Box<T> { val: T; }\nstruct Pair<K, V> { first: K; second: V; }\nfn f(p: Pair<i32, Box<Point>>): void {\n  p.second.val.\n}\n", 4, 15);
+      const c10b = runDotCase("struct Point { x: i32; y: i32; }\nstruct Box<T> { val: T; }\nstruct Pair<K, V> { first: K; second: V; }\nfunction f(p: Pair<i32, Box<Point>>): void {\n  p.second.val.\n}\n", 4, 15);
       assert.deepEqual(c10b.labels, ["x", "y"], `nested multi-param generic p.second.val.: ${JSON.stringify(c10b.labels)}`);
 
-      const c10c = runDotCase("struct Point { x: i32; y: i32; fn sum(): i32 { return 0; } }\nfn f(p: Point): void {\n  p.\n}\n", 2, 4);
+      const c10c = runDotCase("struct Point { x: i32; y: i32; sum(): i32 { return 0; } }\nfunction f(p: Point): void {\n  p.\n}\n", 2, 4);
       assert.deepEqual(c10c.labels, ["x", "y", "sum"], `struct methods p.: ${JSON.stringify(c10c.labels)}`);
 
       // Multi-hop cross-file chain (completion + hover + def) + documentHighlight + codeAction + completionItem/resolve
       const boxHelperPath = path.join(pkgDir, "dist", "tmp_lsp_box_helper.ms");
       fs.writeFileSync(boxHelperPath, 'import { Vec2 } from "./tmp_lsp_vec_helper";\nexport struct VecBox {\n  v: Vec2;\n}\n');
       try {
-        const c11 = runDotCase('import { VecBox } from "./tmp_lsp_box_helper";\nfn f(b: VecBox): void {\n  b.v.\n}\n', 2, 6);
+        const c11 = runDotCase('import { VecBox } from "./tmp_lsp_box_helper";\nfunction f(b: VecBox): void {\n  b.v.\n}\n', 2, 6);
         assert.deepEqual(c11.labels, ["u", "v"], `multi-hop imported b.v.: ${JSON.stringify(c11.labels)}`);
 
-        const mhSrc = 'import { VecBox } from "./tmp_lsp_box_helper";\nfn f(b: VecBox): f64 {\n  return b.v.u;\n}\n';
+        const mhSrc = 'import { VecBox } from "./tmp_lsp_box_helper";\nfunction f(b: VecBox): f64 {\n  return b.v.u;\n}\n';
         const mhInput =
           rpcFrame2({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) +
           rpcFrame2({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: dotMainUri, version: 1, text: mhSrc } } }) +
@@ -2245,7 +2257,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       // Diagnostic-driven codeAction for stray '.'
       const caDotInput =
         rpcFrame2({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) +
-        rpcFrame2({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: dotMainUri, version: 1, text: "struct Point { x: i32; y: i32; }\nfn f(p: Point): void {\n  p.\n}\n" } } }) +
+        rpcFrame2({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: dotMainUri, version: 1, text: "struct Point { x: i32; y: i32; }\nfunction f(p: Point): void {\n  p.\n}\n" } } }) +
         rpcFrame2({ jsonrpc: "2.0", id: 2, method: "textDocument/codeAction", params: { textDocument: { uri: dotMainUri }, range: { start: { line: 2, character: 0 }, end: { line: 2, character: 5 } } } }) +
         rpcFrame2({ jsonrpc: "2.0", id: 3, method: "shutdown" }) +
         rpcFrame2({ jsonrpc: "2.0", method: "exit" });
@@ -2254,7 +2266,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       const caDotMsgs = parseRpcStream2(caDotRes.stdout);
       assert.ok((caDotMsgs.find((m) => m.id === 2)?.result || []).some((a) => a.title === "Remove unexpected '.'"), `diag codeAction got ${JSON.stringify(caDotMsgs.find((m) => m.id === 2))}`);
 
-      const extraSrc = "fn f(a: i32): i32 {\n  let k = a + 1;\n  return k;\n}\n";
+      const extraSrc = "function f(a: i32): i32 {\n  let k = a + 1;\n  return k;\n}\n";
       const extraInput =
         rpcFrame2({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) +
         rpcFrame2({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: dotMainUri, version: 1, text: extraSrc } } }) +
@@ -2288,10 +2300,10 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  x: f64;",
         "  y: f64;",
         "}",
-        "fn ok(v: Vec2): f64 {",
+        "function ok(v: Vec2): f64 {",
         "  return v.x;",
         "}",
-        "fn broken(a: i32): {",
+        "function broken(a: i32): {",
         "  return a;",
         "}",
         "",
@@ -2320,7 +2332,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
   }
 
   if (shouldRun(117)) {
-  console.log("117. Testing GC-free linear-memory Query engine (std/incremental/query.ms on WASM + x86-64 ELF64)...");
+  console.log("117. Testing GC-free linear-memory Query engine (std/query/query.ms on WASM + x86-64 ELF64)...");
   {
     const modPath = path.join(pkgDir, "dist", "tmp_query_test.ms");
     const wasmPath = path.join(pkgDir, "dist", "tmp_query_test.wasm");
@@ -2329,12 +2341,12 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       modPath,
       [
         'import { alloc, arenaInit } from "../stage0/arena";',
-        'import { QUERY_DUR_HIGH, QUERY_DUR_LOW, queryBeginCompute, queryCheckMemo, queryCompact, queryDbCompactions, queryDbCycles, queryDbRevision, queryEndCompute, queryGetInputLen, queryGetInputPtr, queryMemoBackdates, queryMemoChangedAt, queryMemoRecomputes, queryMemoValLen, queryMemoValPtr, queryNew, querySetInput } from "../std/incremental/query";',
+        'import { QUERY_DUR_HIGH, QUERY_DUR_LOW, queryBeginCompute, queryCheckMemo, queryCompact, queryDbCompactions, queryDbCycles, queryDbRevision, queryEndCompute, queryGetInputLen, queryGetInputPtr, queryMemoBackdates, queryMemoChangedAt, queryMemoRecomputes, queryMemoValLen, queryMemoValPtr, queryNew, querySetInput } from "../std/query/query";',
         "",
         "const Q_SIGS: i32 = 1;",
         "const Q_DERIVED: i32 = 2;",
         "",
-        "fn evalSigs(db: usize, key: i32): i32 {",
+        "function evalSigs(db: usize, key: i32): i32 {",
         "  let hit: i32 = queryCheckMemo(db, Q_SIGS, key);",
         "  if (hit >= 0) return hit;",
         "  let m: i32 = queryBeginCompute(db, Q_SIGS, key);",
@@ -2348,7 +2360,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  return queryEndCompute(db, m, p, sigLen);",
         "}",
         "",
-        "fn evalDerived(db: usize, key: i32): i32 {",
+        "function evalDerived(db: usize, key: i32): i32 {",
         "  let sigM: i32 = evalSigs(db, key);",
         "  let hit: i32 = queryCheckMemo(db, Q_DERIVED, key);",
         "  if (hit >= 0) return hit;",
@@ -2362,20 +2374,20 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  return queryEndCompute(db, m, out, 4);",
         "}",
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(32);",
         "  let db: usize = queryNew(8192);",
-        "  let s1: ptr<u8> = \"fn f():i32{1}\" as ptr<u8>;",
-        "  querySetInput(db, 1, s1 as usize, 13, QUERY_DUR_LOW);",
-        "  let stdSrc: ptr<u8> = \"fn std():i32{0}\" as ptr<u8>;",
-        "  querySetInput(db, 2, stdSrc as usize, 15, QUERY_DUR_HIGH);",
+        "  let s1: ptr<u8> = \"function f():i32{1}\" as ptr<u8>;",
+        "  querySetInput(db, 1, s1 as usize, 19, QUERY_DUR_LOW);",
+        "  let stdSrc: ptr<u8> = \"function std():i32{0}\" as ptr<u8>;",
+        "  querySetInput(db, 2, stdSrc as usize, 21, QUERY_DUR_HIGH);",
         "  // High durability query on key 2",
         "  evalSigs(db, 2);",
         "  let stdM: i32 = evalDerived(db, 2);",
         "",
         "  // Identical re-set of key 1 must not bump revision",
         "  let revBeforeNoop: i32 = queryDbRevision(db);",
-        "  querySetInput(db, 1, s1 as usize, 13, QUERY_DUR_LOW);",
+        "  querySetInput(db, 1, s1 as usize, 19, QUERY_DUR_LOW);",
         "  if (queryDbRevision(db) != revBeforeNoop) return 10;",
         "",
         "  let sig1: i32 = evalSigs(db, 1);",
@@ -2384,8 +2396,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (queryMemoRecomputes(db, der1) != 1) return 11;",
         "",
         "  // Body-only edit: signature backdates & Q_DERIVED skips recomputation + HIGH query skips deep verify",
-        "  let s2: ptr<u8> = \"fn f():i32{99}\" as ptr<u8>;",
-        "  querySetInput(db, 1, s2 as usize, 14, QUERY_DUR_LOW);",
+        "  let s2: ptr<u8> = \"function f():i32{99}\" as ptr<u8>;",
+        "  querySetInput(db, 1, s2 as usize, 20, QUERY_DUR_LOW);",
         "  evalDerived(db, 1);",
         "  if (queryMemoBackdates(db, sig1) != 1) return 12;",
         "  if (queryMemoChangedAt(db, sig1) != initChg) return 13;",
@@ -2394,8 +2406,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (queryMemoRecomputes(db, stdM) != 1) return 15;",
         "",
         "  // Signature edit invalidates both Q_SIGS and Q_DERIVED",
-        "  let s3: ptr<u8> = \"fn g():i32{99}\" as ptr<u8>;",
-        "  querySetInput(db, 1, s3 as usize, 14, QUERY_DUR_LOW);",
+        "  let s3: ptr<u8> = \"function g():i32{99}\" as ptr<u8>;",
+        "  querySetInput(db, 1, s3 as usize, 20, QUERY_DUR_LOW);",
         "  evalDerived(db, 1);",
         "  if (queryMemoRecomputes(db, sig1) != 3) return 16;",
         "  if (queryMemoRecomputes(db, der1) != 2) return 17;",
@@ -2474,22 +2486,22 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       return JSON.parse(stdout);
     };
 
-    const r1 = runFile(1, "fn calc(a: i32): i32 {\n  return a + 1;\n}\n");
+    const r1 = runFile(1, "function calc(a: i32): i32 {\n  return a + 1;\n}\n");
     const sigChg1 = r1.query.sigChangedAt;
     assert.equal(r1.query.recomputes, 1);
 
     // Identical input hits Q_FILE_JSON cache (still 1 recompute)
-    const rHit = runFile(1, "fn calc(a: i32): i32 {\n  return a + 1;\n}\n");
+    const rHit = runFile(1, "function calc(a: i32): i32 {\n  return a + 1;\n}\n");
     assert.equal(rHit.query.recomputes, 1);
 
     // Body-only edit backdates Q_ITEM_SIGS (`sigBackdates === 1`, `sigChangedAt` unchanged)
-    const rBody = runFile(1, "fn calc(a: i32): i32 {\n  return a + 99;\n}\n");
+    const rBody = runFile(1, "function calc(a: i32): i32 {\n  return a + 99;\n}\n");
     assert.equal(rBody.query.sigBackdates, 1);
     assert.equal(rBody.query.sigChangedAt, sigChg1);
 
     // 25 repeated edits keep linear memory bounded via O(1) arenaMark/arenaReset
     for (let i = 0; i < 25; i++) {
-      runFile(1, `fn calc(a: i32): i32 {\n  return a + ${i + 200};\n}\n`);
+      runFile(1, `function calc(a: i32): i32 {\n  return a + ${i + 200};\n}\n`);
     }
     const mb = mem.buffer.byteLength / (1024 * 1024);
     assert.ok(mb < 12, `expected bounded WASM memory < 12MB after 28 edits, got ${mb.toFixed(2)}MB`);
@@ -2497,8 +2509,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     // Multi-file Workspace LSP (`workspace/symbol`, cross-file `references` & `rename`)
     const libPath = path.join(pkgDir, "dist", "tmp_ws_lib.ms");
     const appPath = path.join(pkgDir, "dist", "tmp_ws_app.ms");
-    const libSrc = "export fn compute(x: i32): i32 {\n  return x + 1;\n}\n";
-    const appSrc = 'import { compute } from "./tmp_ws_lib";\nfn main(): i32 {\n  return compute(41);\n}\n';
+    const libSrc = "export function compute(x: i32): i32 {\n  return x + 1;\n}\n";
+    const appSrc = 'import { compute } from "./tmp_ws_lib";\nfunction main(): i32 {\n  return compute(41);\n}\n';
     fs.writeFileSync(libPath, libSrc);
     fs.writeFileSync(appPath, appSrc);
     const libUri = pathToFileURL(libPath).href;
@@ -2530,7 +2542,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       rpcFrame({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: libUri, version: 1, text: libSrc } } }) +
       rpcFrame({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: appUri, version: 1, text: appSrc } } }) +
       rpcFrame({ jsonrpc: "2.0", id: 2, method: "workspace/symbol", params: { query: "comp" } }) +
-      rpcFrame({ jsonrpc: "2.0", id: 3, method: "textDocument/references", params: { textDocument: { uri: libUri }, position: { line: 0, character: 12 } } }) +
+      rpcFrame({ jsonrpc: "2.0", id: 3, method: "textDocument/references", params: { textDocument: { uri: libUri }, position: { line: 0, character: 18 } } }) +
       rpcFrame({ jsonrpc: "2.0", id: 4, method: "textDocument/rename", params: { textDocument: { uri: appUri }, position: { line: 2, character: 12 }, newName: "calcVal" } }) +
       rpcFrame({ jsonrpc: "2.0", id: 5, method: "shutdown" }) +
       rpcFrame({ jsonrpc: "2.0", method: "exit" });
@@ -2590,21 +2602,21 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         '  queryResetCancel,',
         '  querySaveSnapshot,',
         '  querySetInput,',
-        '} from "../std/incremental/query";',
+        '} from "../std/query/query";',
         "",
         "const Q_SIGS: i32 = 1;",
         "const Q_DERIVED: i32 = 2;",
         "",
-        "fn evalSigs(db: usize, key: i32): i32 {",
+        "function evalSigs(db: usize, key: i32): i32 {",
         "  let hit: i32 = queryCheckMemo(db, Q_SIGS, key);",
         "  if (hit >= 0 || hit == QUERY_CANCELLED) return hit;",
         "  let m: i32 = queryBeginCompute(db, Q_SIGS, key);",
         "  let p: usize = queryGetInputPtr(db, key);",
         "  let n: i32 = queryGetInputLen(db, key);",
-        "  return queryEndCompute(db, m, p, n > 4 ? 4 : n);",
+        "  return queryEndCompute(db, m, p, 4 if n > 4 else n);",
         "}",
         "",
-        "fn evalDerived(db: usize, key: i32): i32 {",
+        "function evalDerived(db: usize, key: i32): i32 {",
         "  let sigM: i32 = evalSigs(db, key);",
         "  if (sigM == QUERY_CANCELLED) return QUERY_CANCELLED;",
         "  let hit: i32 = queryCheckMemo(db, Q_DERIVED, key);",
@@ -2616,10 +2628,10 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  return queryEndCompute(db, m, buf, 4);",
         "}",
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(32);",
         "  let db: usize = queryNew(32768);",
-        "  let src: ptr<u8> = \"fn a(){1}\" as ptr<u8>;",
+        "  let src: ptr<u8> = \"function a(){1}\" as ptr<u8>;",
         "",
         "  // 1. Populate 40 inputs & derived memos cleanly via O(1) hash + dense revision",
         "  for (let k: i32 = 10; k < 50; k++) {",
@@ -2729,7 +2741,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       };
     };
 
-    const brokenSrc = "fn ok(): i32 { return 1; }\nfn bad(x: i32): { return x; }\n";
+    const brokenSrc = "function ok(): i32 { return 1; }\nfunction bad(x: i32): { return x; }\n";
     const h1 = await mkInst();
     const res1 = h1.analyze(1, brokenSrc);
     assert.ok(res1.stderr.includes("Unexpected '{'"), `expected syntax diag on initial parse, got: ${res1.stderr}`);
@@ -2742,7 +2754,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
 
     // Cooperative cancel bails before parsing
     h1.inst.exports.lspCancel(1);
-    const resCan = h1.analyze(1, "fn ok(): i32 { return 2; }\n");
+    const resCan = h1.analyze(1, "function ok(): i32 { return 2; }\n");
     assert.equal(resCan.rc, -3, "expected QUERY_CANCELLED (-3)");
     h1.inst.exports.lspCancel(0);
 
@@ -2773,7 +2785,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     }
     const rpcIn =
       rpcFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) +
-      rpcFrame({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: "file:///dispose_test.ms", version: 1, text: "fn z(): i32 { return 7; }\n" } } }) +
+      rpcFrame({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: "file:///dispose_test.ms", version: 1, text: "function z(): i32 { return 7; }\n" } } }) +
       rpcFrame({ jsonrpc: "2.0", method: "textDocument/didClose", params: { textDocument: { uri: "file:///dispose_test.ms" } } }) +
       rpcFrame({ jsonrpc: "2.0", id: 2, method: "workspace/symbol", params: { query: "z" } }) +
       rpcFrame({ jsonrpc: "2.0", id: 3, method: "shutdown" }) +
@@ -2820,9 +2832,9 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         '  queryResetStats,',
         '  querySetInput,',
         '  querySetMemoLimit,',
-        '} from "../std/incremental/query";',
+        '} from "../std/query/query";',
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(32);",
         "  let valBuf: usize = alloc(16);",
         "  store<i32>(valBuf, 7);",
@@ -2924,7 +2936,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
   {
     const cacheFile = path.join(pkgDir, "dist", "tmp_lsp_cache.qcache");
     const docUri = "file:///disk_cache_demo.ms";
-    const docSrc = "fn diskFn(n: i32): i32 {\n  return n + 5;\n}\n";
+    const docSrc = "function diskFn(n: i32): i32 {\n  return n + 5;\n}\n";
     function rpcFrame(obj) {
       const body = JSON.stringify(obj);
       return `Content-Length: ${Buffer.byteLength(body, "utf8")}\r\n\r\n${body}`;
@@ -2946,7 +2958,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       const s2In =
         rpcFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) +
         rpcFrame({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: docUri, version: 1, text: docSrc } } }) +
-        rpcFrame({ jsonrpc: "2.0", id: 2, method: "textDocument/hover", params: { textDocument: { uri: docUri }, position: { line: 0, character: 4 } } }) +
+        rpcFrame({ jsonrpc: "2.0", id: 2, method: "textDocument/hover", params: { textDocument: { uri: docUri }, position: { line: 0, character: 10 } } }) +
         rpcFrame({ jsonrpc: "2.0", id: 3, method: "shutdown" }) +
         rpcFrame({ jsonrpc: "2.0", method: "exit" });
       const r2 = spawnSync("node", ["host/lsp-stdio.mjs"], { cwd: pkgDir, env, input: s2In, encoding: "utf8" });
@@ -2990,9 +3002,9 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         '  querySaveSnapshot,',
         '  querySetInput,',
         '  queryStepCycle,',
-        '} from "../std/incremental/query";',
+        '} from "../std/query/query";',
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(32);",
         "  let db: usize = queryNew(65536);",
         "  let buf: usize = alloc(16);",
@@ -3035,7 +3047,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  while (true) {",
         "    iters += 1;",
         "    let cur: i32 = load<i32>(queryCycleProvisionalPtr(db, cycIdx));",
-        "    let nxt: i32 = cur < 3 ? cur + 1 : 3;",
+        "    let nxt: i32 = cur + 1 if cur < 3 else 3;",
         "    store<i32>(nextVal, nxt);",
         "    let step: i32 = queryStepCycle(db, cycIdx, nextVal, 4, 16);",
         "    if (step == QUERY_CYCLE_CONVERGED) break;",
@@ -3101,11 +3113,11 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       li.exports.lspAnalyzeFile(1, p, b.length, 0);
       return JSON.parse(stdout);
     };
-    const rA = analyzeFn("fn f1(): i32 {\n  return 1;\n}\nfn f2(): i32 {\n  return 2;\n}\nfn f3(): i32 {\n  return 3;\n}\n");
+    const rA = analyzeFn("function f1(): i32 {\n  return 1;\n}\nfunction f2(): i32 {\n  return 2;\n}\nfunction f3(): i32 {\n  return 3;\n}\n");
     assert.equal(rA.query.fnCount, 3);
     assert.equal(rA.query.fnChanged, 3);
 
-    const rB = analyzeFn("fn f1(): i32 {\n  return 1;\n}\nfn f2(): i32 {\n  return 222;\n}\nfn f3(): i32 {\n  return 3;\n}\n");
+    const rB = analyzeFn("function f1(): i32 {\n  return 1;\n}\nfunction f2(): i32 {\n  return 222;\n}\nfunction f3(): i32 {\n  return 3;\n}\n");
     assert.equal(rB.query.fnCount, 3);
     assert.equal(rB.query.fnBackdates, 2, `expected f1 & f3 to backdate, got ${JSON.stringify(rB.query)}`);
     assert.equal(rB.query.fnChanged, 1, `expected only f2 changed, got ${JSON.stringify(rB.query)}`);
@@ -3116,7 +3128,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     const outWasm = path.join(pkgDir, "dist", "tmp_cache_prog.wasm");
     const qcacheFile = path.join(pkgDir, "dist", "tmp_build_cache.qcache");
     try {
-      fs.writeFileSync(srcFile, "export fn main(): i32 {\n  return 55;\n}\n");
+      fs.writeFileSync(srcFile, "export function main(): i32 {\n  return 55;\n}\n");
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_cache_prog.ms", "-o", "dist/tmp_cache_prog.wasm", "--cache=dist/tmp_build_cache.qcache"]);
       assert.ok(fs.existsSync(qcacheFile), "expected msx --cache to emit QDB1 snapshot");
       assert.equal(fs.readFileSync(qcacheFile).readUInt32LE(0), 0x31424451);
@@ -3131,7 +3143,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       assert.equal(Buffer.compare(coldBytes, warmBytes), 0, "warm msx --cache hit must reproduce exact WASM bytes");
 
       // Source edit invalidates cache and emits updated WASM returning 99
-      fs.writeFileSync(srcFile, "export fn main(): i32 {\n  return 99;\n}\n");
+      fs.writeFileSync(srcFile, "export function main(): i32 {\n  return 99;\n}\n");
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_cache_prog.ms", "-o", "dist/tmp_cache_prog.wasm", "--cache=dist/tmp_build_cache.qcache"]);
       const { instance: ci2 } = await WebAssembly.instantiate(fs.readFileSync(outWasm), {});
       assert.equal(ci2.exports.main(), 99);
@@ -3169,7 +3181,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         '  queryNew,',
         '  querySaveSnapshot,',
         '  querySetInput,',
-        '} from "../std/incremental/query";',
+        '} from "../std/query/query";',
         "",
         "const Q_LEAF: i32 = 1;",
         "const Q_MID: i32 = 2;",
@@ -3212,7 +3224,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  return m;",
         "}",
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(32);",
         "  let db: usize = queryNew(65536);",
         "  let inp: usize = alloc(8);",
@@ -3279,10 +3291,10 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     const { analyzeFilesParallel } = await import("../../host/query-pool.mjs");
     const tblbPath = path.join(pkgDir, "dist", "msx-lsp-tblb.wasm");
     const files = [
-      { fileId: 1, text: "fn w1(a: i32): i32 { let x: i32 = a + 1; return x; }\n", durability: 0 },
-      { fileId: 2, text: "fn w2(a: i32): i32 { let x: i32 = a + 2; return x; }\n", durability: 0 },
-      { fileId: 3, text: "fn w3(a: i32): i32 { let x: i32 = a + 3; return x; }\n", durability: 0 },
-      { fileId: 4, text: "fn w4(a: i32): i32 { let x: i32 = a + 4; return x; }\n", durability: 0 },
+      { fileId: 1, text: "function w1(a: i32): i32 { let x: i32 = a + 1; return x; }\n", durability: 0 },
+      { fileId: 2, text: "function w2(a: i32): i32 { let x: i32 = a + 2; return x; }\n", durability: 0 },
+      { fileId: 3, text: "function w3(a: i32): i32 { let x: i32 = a + 3; return x; }\n", durability: 0 },
+      { fileId: 4, text: "function w4(a: i32): i32 { let x: i32 = a + 4; return x; }\n", durability: 0 },
     ];
     const poolRes = await analyzeFilesParallel(tblbPath, null, files, 2);
     assert.equal(poolRes.length, 2);
@@ -3356,17 +3368,17 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       return JSON.parse(stdout);
     };
     const l1 = analyzeLoc(
-      "fn f1(a: i32): i32 {\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
-      "fn f2(b: i32): i32 {\n  let y1: i32 = b + 2;\n  return y1;\n}\n" +
-      "fn f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
+      "function f1(a: i32): i32 {\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
+      "function f2(b: i32): i32 {\n  let y1: i32 = b + 2;\n  return y1;\n}\n" +
+      "function f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
     );
     assert.equal(l1.query.fnLocalHits, 0);
     assert.equal(l1.query.fnLocalMisses, 3);
 
     const l2 = analyzeLoc(
-      "fn f1(a: i32): i32 {\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
-      "fn f2(b: i32): i32 {\n  let y2: i32 = b + 99;\n  return y2;\n}\n" +
-      "fn f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
+      "function f1(a: i32): i32 {\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
+      "function f2(b: i32): i32 {\n  let y2: i32 = b + 99;\n  return y2;\n}\n" +
+      "function f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
     );
     assert.equal(l2.query.fnLocalHits, 2, `expected 2 Q_FN_LOCALS hits, got ${JSON.stringify(l2.query)}`);
     assert.equal(l2.query.fnLocalMisses, 1, `expected 1 Q_FN_LOCALS miss, got ${JSON.stringify(l2.query)}`);
@@ -3380,8 +3392,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     const outWasm = path.join(pkgDir, "dist", "tmp_mf.wasm");
     const cachePath = path.join(pkgDir, "dist", "tmp_mf.qcache");
     try {
-      fs.writeFileSync(libPath, "export fn keep(): i32 {\n  return 10;\n}\nexport fn target(): i32 {\n  let v: i32 = 32;\n  return v;\n}\n");
-      fs.writeFileSync(mainPath, "import { keep, target } from \"./tmp_mf_lib\";\nexport fn main(): i32 {\n  return keep() + target();\n}\n");
+      fs.writeFileSync(libPath, "export function keep(): i32 {\n  return 10;\n}\nexport function target(): i32 {\n  let v: i32 = 32;\n  return v;\n}\n");
+      fs.writeFileSync(mainPath, "import { keep, target } from \"./tmp_mf_lib\";\nexport function main(): i32 {\n  return keep() + target();\n}\n");
 
       const c1 = spawnSync("node", [runWasm, "dist/msx.wasm", "dist/tmp_mf_main.ms", "-o", "dist/tmp_mf.wasm", "--cache=dist/tmp_mf.qcache", "--cache-stats"], { cwd: pkgDir, encoding: "utf8" });
       assert.equal(c1.status, 0, `cold multi-file build failed: ${c1.stderr}`);
@@ -3395,7 +3407,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       assert.match(c2.stderr, /cache_hit=1 files=2/);
 
       // Edit ONLY target() in tmp_mf_lib.ms -> keep() & main() reused via Q_EMIT_FN (fn_hits=2, fn_misses=1)
-      fs.writeFileSync(libPath, "export fn keep(): i32 {\n  return 10;\n}\nexport fn target(): i32 {\n  let v: i32 = 90;\n  return v;\n}\n");
+      fs.writeFileSync(libPath, "export function keep(): i32 {\n  return 10;\n}\nexport function target(): i32 {\n  let v: i32 = 90;\n  return v;\n}\n");
       const c3 = spawnSync("node", [runWasm, "dist/msx.wasm", "dist/tmp_mf_main.ms", "-o", "dist/tmp_mf.wasm", "--cache=dist/tmp_mf.qcache", "--cache-stats"], { cwd: pkgDir, encoding: "utf8" });
       assert.equal(c3.status, 0, `partial incremental rebuild failed: ${c3.stderr}`);
       assert.match(c3.stderr, /cache_hit=0 files=2 fn_hits=2 fn_misses=1/, `expected fn_hits=2 fn_misses=1, got: ${c3.stderr}`);
@@ -3443,7 +3455,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         '  querySaveSnapshot,',
         '  querySetField,',
         '  querySweepStale,',
-        '} from "../std/incremental/query";',
+        '} from "../std/query/query";',
         "",
         "function readSigField(db: usize, entityId: i32): i32 {",
         "  let h: i32 = queryCheckMemo(db, 1, entityId);",
@@ -3456,7 +3468,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  return queryEndCompute(db, m, out, 4);",
         "}",
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(32);",
         "  let db: usize = queryNew(32768);",
         "",
@@ -3543,8 +3555,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     tok.cancel();
     assert.equal(tok.isCancelled(), true);
     const canRes = await analyzeFilesParallel(tblbPath, null, [
-      { fileId: 1, text: "fn c1(): i32 { return 1; }\n" },
-      { fileId: 2, text: "fn c2(): i32 { return 2; }\n" },
+      { fileId: 1, text: "function c1(): i32 { return 1; }\n" },
+      { fileId: 2, text: "function c2(): i32 { return 2; }\n" },
     ], 2, tok.sab);
     assert.ok(canRes.every((w) => w.cancelled === true && w.snapshotBytes === null), "cancelled workers must abort immediately");
 
@@ -3571,8 +3583,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       return msgs;
     }
     try {
-      fs.writeFileSync(pwA, "export fn prewarmAlpha(): i32 {\n  return 11;\n}\n");
-      fs.writeFileSync(pwB, "export fn prewarmBeta(): i32 {\n  return 22;\n}\n");
+      fs.writeFileSync(pwA, "export function prewarmAlpha(): i32 {\n  return 11;\n}\n");
+      fs.writeFileSync(pwB, "export function prewarmBeta(): i32 {\n  return 22;\n}\n");
       const rpcIn =
         rpcFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) +
         rpcFrame({ jsonrpc: "2.0", id: 2, method: "workspace/prewarm", params: { files: ["dist/tmp_pw_a.ms", "dist/tmp_pw_b.ms"], maxWorkers: 2 } }) +
@@ -3625,17 +3637,17 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       return JSON.parse(stdout);
     };
     const r1 = analyzeChk(
-      "fn f1(a: i32): i32 {\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
-      "fn f2(b: i32): i32 {\n  let y1: i32 = b + 2;\n  return y1;\n}\n" +
-      "fn f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
+      "function f1(a: i32): i32 {\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
+      "function f2(b: i32): i32 {\n  let y1: i32 = b + 2;\n  return y1;\n}\n" +
+      "function f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
     );
     assert.equal(r1.query.fnCheckHits, 0);
     assert.equal(r1.query.fnCheckMisses, 3);
 
     const r2 = analyzeChk(
-      "fn f1(a: i32): i32 {\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
-      "fn f2(b: i32): i32 {\n  let y2: i32 = b + 77;\n  return y2;\n}\n" +
-      "fn f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
+      "function f1(a: i32): i32 {\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
+      "function f2(b: i32): i32 {\n  let y2: i32 = b + 77;\n  return y2;\n}\n" +
+      "function f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
     );
     assert.equal(r2.query.fnCheckHits, 2, `expected 2 Q_FN_CHECK hits, got ${JSON.stringify(r2.query)}`);
     assert.equal(r2.query.fnCheckMisses, 1, `expected 1 Q_FN_CHECK miss, got ${JSON.stringify(r2.query)}`);
@@ -3651,11 +3663,11 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       fs.writeFileSync(
         libPath,
         [
-          'export fn target(): i32 {',
+          'export function target(): i32 {',
           '  let s: usize = "v1" as usize;',
           '  return load<u8>(s) as i32;',
           '}',
-          'export fn keep(): i32 {',
+          'export function keep(): i32 {',
           '  let msg: usize = "KEEP_OK" as usize;',
           '  return (load<u8>(msg) as i32) * 100 + (load<u8>(msg + 4) as i32) * 10 + (load<u8>(msg + 6) as i32);',
           '}',
@@ -3663,7 +3675,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       );
       fs.writeFileSync(
         mainPath,
-        'import { target, keep } from "./tmp_str_lib";\nexport fn main(): i32 {\n  return keep() + target();\n}\n'
+        'import { target, keep } from "./tmp_str_lib";\nexport function main(): i32 {\n  return keep() + target();\n}\n'
       );
 
       const expectedKeep = "K".charCodeAt(0) * 100 + "_".charCodeAt(0) * 10 + "K".charCodeAt(0); // 8525
@@ -3677,11 +3689,11 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       fs.writeFileSync(
         libPath,
         [
-          'export fn target(): i32 {',
+          'export function target(): i32 {',
           '  let s: usize = "w2_longer_prefix" as usize;',
           '  return load<u8>(s) as i32;',
           '}',
-          'export fn keep(): i32 {',
+          'export function keep(): i32 {',
           '  let msg: usize = "KEEP_OK" as usize;',
           '  return (load<u8>(msg) as i32) * 100 + (load<u8>(msg + 4) as i32) * 10 + (load<u8>(msg + 6) as i32);',
           '}',
@@ -3733,7 +3745,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         '  queryResolveMutualCycle,',
         '  querySetField,',
         '  queryTrackEntity,',
-        '} from "../std/incremental/query";',
+        '} from "../std/query/query";',
         "",
         "const Q_PARENT: i32 = 1;",
         "const Q_A: i32 = 2;",
@@ -3745,13 +3757,13 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (stPtr[0] == QUERY_STATUS_HIT) return hit;",
         "  let m: i32 = queryBeginCompute(db, Q_B, key);",
         "  let aMemo: i32 = queryCheckMemoOrProvisional(db, Q_A, key, stPtr);",
-        "  let aVal: i32 = (aMemo >= 0 && stPtr[0] == QUERY_STATUS_PROVISIONAL) ? load<i32>(queryMemoValPtr(db, aMemo)) : 0;",
-        "  let nextB: i32 = aVal < 3 ? aVal + 1 : 3;",
+        "  let aVal: i32 = load<i32>(queryMemoValPtr(db, aMemo)) if (aMemo >= 0 && stPtr[0] == QUERY_STATUS_PROVISIONAL) else 0;",
+        "  let nextB: i32 = aVal + 1 if aVal < 3 else 3;",
         "  let out: usize = alloc(4); store<i32>(out, nextB);",
         "  return queryEndCompute(db, m, out, 4);",
         "}",
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(32);",
         "  let db: usize = queryNew(65536);",
         "",
@@ -3859,17 +3871,17 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       return JSON.parse(stdout);
     };
     const r1 = analyzeReparse(
-      "fn f1(a: i32): i32 {\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
-      "fn f2(b: i32): i32 {\n  let y1: i32 = b + 2;\n  return y1;\n}\n" +
-      "fn f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
+      "function f1(a: i32): i32 {\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
+      "function f2(b: i32): i32 {\n  let y1: i32 = b + 2;\n  return y1;\n}\n" +
+      "function f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
     );
     assert.equal(r1.query.parseItemHits, 0);
     assert.equal(r1.query.parseItemMisses, 3);
 
     const r2 = analyzeReparse(
-      "fn f1(a: i32): i32 {\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
-      "fn f2(b: i32): i32 {\n  let y2: i32 = b + 88;\n  return y2;\n}\n" +
-      "fn f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
+      "function f1(a: i32): i32 {\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
+      "function f2(b: i32): i32 {\n  let y2: i32 = b + 88;\n  return y2;\n}\n" +
+      "function f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
     );
     assert.equal(r2.query.parseItemHits, 2, `expected 2 elided unchanged fn bodies, got ${JSON.stringify(r2.query)}`);
     assert.equal(r2.query.parseItemMisses, 1, `expected 1 reparsed fn body, got ${JSON.stringify(r2.query)}`);
@@ -3895,11 +3907,11 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       fs.writeFileSync(
         libPath,
         [
-          'export fn target(): i32 {',
+          'export function target(): i32 {',
           '  let s: usize = "v1" as usize;',
           '  return load<u8>(s) as i32;',
           '}',
-          'export fn keep(): i32 {',
+          'export function keep(): i32 {',
           '  let msg: usize = "KEEP_OK" as usize;',
           '  return (load<u8>(msg) as i32) + (load<u8>(msg + 4) as i32) - 100;',
           '}',
@@ -3907,7 +3919,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       );
       fs.writeFileSync(
         mainPath,
-        'import { target, keep } from "./tmp_x64_lib";\nexport fn main(): i32 {\n  return keep() + target();\n}\n'
+        'import { target, keep } from "./tmp_x64_lib";\nexport function main(): i32 {\n  return keep() + target();\n}\n'
       );
 
       // Cold x86-64 ELF64 build with --cache
@@ -3938,11 +3950,11 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       fs.writeFileSync(
         libPath,
         [
-          'export fn target(): i32 {',
+          'export function target(): i32 {',
           '  let s: usize = "w2_longer_prefix" as usize;',
           '  return load<u8>(s) as i32;',
           '}',
-          'export fn keep(): i32 {',
+          'export function keep(): i32 {',
           '  let msg: usize = "KEEP_OK" as usize;',
           '  return (load<u8>(msg) as i32) + (load<u8>(msg + 4) as i32) - 100;',
           '}',
@@ -4001,9 +4013,9 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         '  queryTouchIntern,',
         '  queryTrackEntity,',
         '  queryTryClaim,',
-        '} from "../std/incremental/query";',
+        '} from "../std/query/query";',
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(32);",
         "  let db: usize = queryNew(65536);",
         "  let s1: ptr<u8> = \"keep_sym\" as ptr<u8>;",
@@ -4084,10 +4096,10 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     const tblbPath = path.join(pkgDir, "dist", "msx-lsp-tblb.wasm");
     const sharedTbl = createSharedQueryTable();
     const overlapping = [
-      { fileId: 10, text: "fn sharedA(x: i32): i32 { return x + 1; }\n", durability: 2 },
-      { fileId: 11, text: "fn sharedB(y: i32): i32 { return y * 2; }\n", durability: 2 },
-      { fileId: 10, text: "fn sharedA(x: i32): i32 { return x + 1; }\n", durability: 2 },
-      { fileId: 11, text: "fn sharedB(y: i32): i32 { return y * 2; }\n", durability: 2 },
+      { fileId: 10, text: "function sharedA(x: i32): i32 { return x + 1; }\n", durability: 2 },
+      { fileId: 11, text: "function sharedB(y: i32): i32 { return y * 2; }\n", durability: 2 },
+      { fileId: 10, text: "function sharedA(x: i32): i32 { return x + 1; }\n", durability: 2 },
+      { fileId: 11, text: "function sharedB(y: i32): i32 { return y * 2; }\n", durability: 2 },
     ];
     const sharedRes = await analyzeFilesParallel(tblbPath, null, overlapping, 2, null, sharedTbl.sab);
     const stats = sharedTbl.getStats();
@@ -4131,14 +4143,14 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       return JSON.parse(stdout);
     };
     const r1 = runSem(
-      "fn f1(a: i32): i32 {\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
-      "fn f2(b: i32): i32 {\n  let y1: i32 = b + 2;\n  return y1;\n}\n" +
-      "fn f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
+      "function f1(a: i32): i32 {\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
+      "function f2(b: i32): i32 {\n  let y1: i32 = b + 2;\n  return y1;\n}\n" +
+      "function f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
     );
     const r2 = runSem(
-      "fn f1(a: i32): i32 {\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
-      "fn f2(b: i32): i32 {\n  let y2: i32 = b + 99;\n  return y2;\n}\n" +
-      "fn f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
+      "function f1(a: i32): i32 {\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
+      "function f2(b: i32): i32 {\n  let y2: i32 = b + 99;\n  return y2;\n}\n" +
+      "function f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
     );
     assert.equal(r2.query.parseItemHits, 2);
     assert.equal(r2.semanticTokens.length, r1.semanticTokens.length, `expected identical semanticTokens len (${r1.semanticTokens.length}) on elided reparse, got ${r2.semanticTokens.length}`);
@@ -4154,7 +4166,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     const wasmDot = path.join(pkgDir, "dist", "tmp_trace_w.dot");
     const x64Dot = path.join(pkgDir, "dist", "tmp_trace_x.dot");
     try {
-      fs.writeFileSync(srcFile, "export fn helper(n: i32): i32 {\n  return n + 1;\n}\nexport fn main(): i32 {\n  return helper(41);\n}\n");
+      fs.writeFileSync(srcFile, "export function helper(n: i32): i32 {\n  return n + 1;\n}\nexport function main(): i32 {\n  return helper(41);\n}\n");
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_trace_prog.ms", "-o", "dist/tmp_trace_prog.wasm", "--cache=dist/tmp_trace_w.qcache", "--trace-queries=dist/tmp_trace_w.dot"]);
       assert.ok(fs.existsSync(wasmDot), "expected WASM --trace-queries DOT file");
       const wDotText = fs.readFileSync(wasmDot, "utf8");
@@ -4195,7 +4207,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { AstNode, NK_FN } from "../stage0/ast";',
         "",
         "function strLen(p: ptr<u8>): i32 { let n: i32 = 0; while (load<u8>((p as usize) + (n as usize)) != 0) n += 1; return n; }",
-        "export fn runSyncTest(): i32 {",
+        "export function runSyncTest(): i32 {",
         "  arenaInit(64);",
         "  // 1. ThreadArena mark/alloc/reset",
         "  let slot: usize = alloc(64);",
@@ -4203,7 +4215,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  arenaInitThread(slot, backing, 256, 3);",
         "  let m: usize = arenaMarkThread(slot);",
         "  let p1: usize = arenaAllocThread(slot, 24);",
-        "  if (p1 == 0 || changetype<ThreadArena>(slot).coreId != 3) return -1;",
+        "  if (p1 == 0 || (slot as ThreadArena).coreId != 3) return -1;",
         "  arenaResetThread(slot, m);",
         "  if (arenaMarkThread(slot) != m) return -2;",
         "",
@@ -4236,14 +4248,14 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  poolResetWorkerArenas(pool);",
         "",
         "  // 4. parallelLowerProgram AST annotation tagging",
-        '  let src: ptr<u8> = "@parallel fn work(a: ptr<i32>): void { for (let i: i32 = 0; i < 8; i++) { a[i] = i; } } fn seq(): void {}" as ptr<u8>;',
+        '  let src: ptr<u8> = "@parallel function work(a: ptr<i32>): void { for (let i: i32 = 0; i < 8; i++) { a[i] = i; } } function seq(): void {}" as ptr<u8>;',
         "  let lex: usize = tokenize(src as usize, strLen(src));",
         "  let prog: usize = parseProgram(lex);",
         "  if (parallelLowerProgram(prog) != 1) return -12;",
-        "  let fn1: usize = changetype<AstNode>(prog).firstChild;",
+        "  let fn1: usize = (prog as AstNode).firstChild;",
         "  if (!isParallelFn(fn1)) return -13;",
-        "  let blk: usize = changetype<AstNode>(fn1).right;",
-        "  let lp: usize = changetype<AstNode>(blk).firstChild;",
+        "  let blk: usize = (fn1 as AstNode).right;",
+        "  let lp: usize = (blk as AstNode).firstChild;",
         "  if (!isParallelLoop(lp)) return -14;",
         "  return 0;",
         "}",
@@ -4278,7 +4290,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { topoAddEdge, topoNew, topoTarjanScc } from "../std/graph/topology";',
         'import { computeBltWavefronts, coreSimulateSymbolicDae, coreSimulateSymbolicDaeColored } from "../domains/dae-sim-core";',
         "",
-        "export fn testColoredDae(): i32 {",
+        "export function testColoredDae(): i32 {",
         "  arenaInit(64);",
         "  // 4x4 decoupled 2x2-block DAE -> 2 colors instead of 4",
         "  let a: usize = algNewArena(64);",
@@ -4335,16 +4347,16 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
           'import { verifyParallelDisjointness } from "../src/passes/verify-requires";',
           "",
           "function strLen(p: ptr<u8>): i32 { let n: i32 = 0; while (load<u8>((p as usize) + (n as usize)) != 0) n += 1; return n; }",
-          "export fn testClean(): i32 {",
+          "export function testClean(): i32 {",
           "  arenaInit(64);",
-          '  let s: ptr<u8> = "@parallel fn ok(out: ptr<i32>, n: i32): void { for (let i: i32 = 0; i < n; i++) { out[i] = i * 2; } }" as ptr<u8>;',
+          '  let s: ptr<u8> = "@parallel function ok(out: ptr<i32>, n: i32): void { for (let i: i32 = 0; i < n; i++) { out[i] = i * 2; } }" as ptr<u8>;',
           "  let prog: usize = parseProgram(tokenize(s as usize, strLen(s)));",
           "  checkProgram(prog);",
           "  return verifyParallelDisjointness(prog);",
           "}",
-          "export fn testRace(): i32 {",
+          "export function testRace(): i32 {",
           "  arenaInit(64);",
-          '  let s: ptr<u8> = "@parallel fn bad(out: ptr<i32>, n: i32): void { for (let i: i32 = 1; i < n; i++) { out[i] = out[i - 1]; } }" as ptr<u8>;',
+          '  let s: ptr<u8> = "@parallel function bad(out: ptr<i32>, n: i32): void { for (let i: i32 = 1; i < n; i++) { out[i] = out[i - 1]; } }" as ptr<u8>;',
           "  let prog: usize = parseProgram(tokenize(s as usize, strLen(s)));",
           "  checkProgram(prog);",
           "  return verifyParallelDisjointness(prog);",
@@ -4378,25 +4390,25 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       qmPath,
       [
         'import { alloc, arenaInit } from "../stage0/arena";',
-        'import { QUERY_DUR_LOW, queryBeginCompute, queryCheckMemo, queryEndCompute, queryFindStaleDep, queryGetInputPtr, queryMemoValPtr, queryNew, querySetInput } from "../std/incremental/query";',
+        'import { QUERY_DUR_LOW, queryBeginCompute, queryCheckMemo, queryEndCompute, queryFindStaleDep, queryGetInputPtr, queryMemoValPtr, queryNew, querySetInput } from "../std/query/query";',
         "",
         "let gLeafRuns: i32 = 0;",
         "let gTopRuns: i32 = 0;",
         "",
         "@query",
-        "fn qLeaf(db: usize, key: i32): i32 {",
+        "function qLeaf(db: usize, key: i32): i32 {",
         "  gLeafRuns += 1;",
         "  let inp: usize = queryGetInputPtr(db, key);",
         "  return load<i32>(inp) & 1;",
         "}",
         "",
         "@tracked(77)",
-        "fn qTop(db: usize, key: i32): i32 {",
+        "function qTop(db: usize, key: i32): i32 {",
         "  gTopRuns += 1;",
         "  return qLeaf(db, key) * 10 + 5;",
         "}",
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(32);",
         "  let db: usize = queryNew(65536);",
         "  let buf: usize = alloc(4);",
@@ -4445,9 +4457,9 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     const xQcache = path.join(pkgDir, "dist", "tmp_merkle_x.qcache");
     fs.mkdirSync(dir1, { recursive: true });
     fs.mkdirSync(dir2, { recursive: true });
-    const libV1 = "export fn addOne(x: i32): i32 {\n  return x + 1;\n}\n";
-    const libV2 = "export fn addOne(x: i32): i32 {\n  return x + 2;\n}\n";
-    const mainSrc = 'import { addOne } from "./lib";\nexport fn main(): i32 {\n  return addOne(41);\n}\n';
+    const libV1 = "export function addOne(x: i32): i32 {\n  return x + 1;\n}\n";
+    const libV2 = "export function addOne(x: i32): i32 {\n  return x + 2;\n}\n";
+    const mainSrc = 'import { addOne } from "./lib";\nexport function main(): i32 {\n  return addOne(41);\n}\n';
     try {
       fs.writeFileSync(path.join(dir1, "lib.ms"), libV1);
       fs.writeFileSync(path.join(dir1, "main.ms"), mainSrc);
@@ -4499,17 +4511,17 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     fs.writeFileSync(
       shmMs,
       [
-        'import { QUERY_CLAIM_CLAIMED } from "../std/incremental/query";',
-        'import { querySharedComputedCount, querySharedDedupHits, querySharedInit, querySharedPublish, querySharedTryClaim, querySharedValPtr } from "../std/incremental/shared-query";',
+        'import { QUERY_CLAIM_CLAIMED } from "../std/query/query";',
+        'import { querySharedComputedCount, querySharedDedupHits, querySharedInit, querySharedPublish, querySharedTryClaim, querySharedValPtr } from "../std/query/shared-query";',
         "",
         "const SHM_BASE: usize = 131072;",
         "",
-        "export fn initShared(): i32 {",
+        "export function initShared(): i32 {",
         "  return querySharedInit(SHM_BASE, 65536);",
         "}",
         "",
-        "export fn runWorker(workerId: i32, keyHash: i32, inputVal: i32): i32 {",
-        "  let localScratch: usize = 262144 + ((workerId * 64) as usize);",
+        "export function runWorker(workerId: i32, keyHash: i32, inputVal: i32): i32 {",
+        "  let localScratch: usize = 262144usize + ((workerId * 64) as usize);",
         "  let outSlotPtr: usize = localScratch;",
         "  let valBuf: usize = localScratch + 8;",
         "  let st: i32 = querySharedTryClaim(SHM_BASE, keyHash, workerId, outSlotPtr);",
@@ -4522,11 +4534,11 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  return load<i32>(querySharedValPtr(SHM_BASE, slot));",
         "}",
         "",
-        "export fn getComputed(): i32 {",
+        "export function getComputed(): i32 {",
         "  return querySharedComputedCount(SHM_BASE);",
         "}",
         "",
-        "export fn getDedupHits(): i32 {",
+        "export function getDedupHits(): i32 {",
         "  return querySharedDedupHits(SHM_BASE);",
         "}",
         "",
@@ -4574,7 +4586,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       s144Ms,
       [
         'import { alloc, arenaInit } from "../stage0/arena";',
-        'import { QUERY_DUR_LOW, queryBeginCompute, queryCheckMemo, queryEndCompute, queryFindStaleDep, queryGetInputPtr, queryMemoChangedAt, queryMemoValPtr, queryNew, querySetInput, querySpecify, queryTrackEntityByHash } from "../std/incremental/query";',
+        'import { QUERY_DUR_LOW, queryBeginCompute, queryCheckMemo, queryEndCompute, queryFindStaleDep, queryGetInputPtr, queryMemoChangedAt, queryMemoValPtr, queryNew, querySetInput, querySpecify, queryTrackEntityByHash } from "../std/query/query";',
         "",
         "let gLeafRuns: i32 = 0;",
         "let gTopRuns: i32 = 0;",
@@ -4582,30 +4594,30 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "let gLongRuns: i32 = 0;",
         "",
         "@query",
-        "fn qLeaf(db: usize, key: i32): i32 {",
+        "function qLeaf(db: usize, key: i32): i32 {",
         "  gLeafRuns += 1;",
         "  return load<i32>(queryGetInputPtr(db, key)) & 1;",
         "}",
         "",
         "@tracked(77)",
-        "fn qTop(db: usize, key: i32): i32 {",
+        "function qTop(db: usize, key: i32): i32 {",
         "  gTopRuns += 1;",
         "  return qLeaf(db, key) * 10 + 5;",
         "}",
         "",
         "@query",
-        "fn qScaleF64(db: usize, key: i32): f64 {",
+        "function qScaleF64(db: usize, key: i32): f64 {",
         "  gFloatRuns += 1;",
         "  return (load<i32>(queryGetInputPtr(db, key)) as f64) * 1.5;",
         "}",
         "",
         "@tracked(88)",
-        "fn qBigI64(db: usize, key: i32): i64 {",
+        "function qBigI64(db: usize, key: i32): i64 {",
         "  gLongRuns += 1;",
         "  return (load<i32>(queryGetInputPtr(db, key)) as i64) * (1000000000 as i64);",
         "}",
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(32);",
         "  let db: usize = queryNew(65536);",
         "  let buf: usize = alloc(8);",
@@ -4685,19 +4697,19 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     fs.writeFileSync(
       wcMs,
       [
-        'import { QUERY_CLAIM_CLAIMED, QUERY_CLAIM_CYCLE } from "../std/incremental/query";',
-        'import { querySharedComputedCount, querySharedInit, querySharedPublish, querySharedTryClaim } from "../std/incremental/shared-query";',
+        'import { QUERY_CLAIM_CLAIMED, QUERY_CLAIM_CYCLE } from "../std/query/query";',
+        'import { querySharedComputedCount, querySharedInit, querySharedPublish, querySharedTryClaim } from "../std/query/shared-query";',
         "",
         "const SHM_BASE: usize = 131072;",
         "const BARRIER_PTR: usize = 262144;",
         "",
-        "export fn initCycleTest(): i32 {",
+        "export function initCycleTest(): i32 {",
         "  atomicStore<i32>(BARRIER_PTR as ptr<i32>, 0, 5);",
         "  return querySharedInit(SHM_BASE, 65536);",
         "}",
         "",
-        "export fn runCycleWorker(workerId: i32, myKey: i32, otherKey: i32): i32 {",
-        "  let scratch: usize = 270336 + ((workerId * 64) as usize);",
+        "export function runCycleWorker(workerId: i32, myKey: i32, otherKey: i32): i32 {",
+        "  let scratch: usize = 270336usize + ((workerId * 64) as usize);",
         "  let ownSlotPtr: usize = scratch;",
         "  let otherSlotPtr: usize = scratch + 4;",
         "  let valBuf: usize = scratch + 8;",
@@ -4715,7 +4727,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  return st2;",
         "}",
         "",
-        "export fn getComputed(): i32 {",
+        "export function getComputed(): i32 {",
         "  return querySharedComputedCount(SHM_BASE);",
         "}",
         "",
@@ -4758,13 +4770,13 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       s145Ms,
       [
         'import { alloc, arenaInit } from "../stage0/arena";',
-        'import { QUERY_DUR_LOW, queryBeginCompute, queryCheckMemo, queryEndCompute, queryFindStaleDep, queryLiveMemoBytes, queryNew, queryPinMemo, querySetInput, querySetSlabBudget } from "../std/incremental/query";',
+        'import { QUERY_DUR_LOW, queryBeginCompute, queryCheckMemo, queryEndCompute, queryFindStaleDep, queryLiveMemoBytes, queryNew, queryPinMemo, querySetInput, querySetSlabBudget } from "../std/query/query";',
         "",
         "let gPtrRuns: i32 = 0;",
         "let gAddrRuns: i32 = 0;",
         "",
         "@query",
-        "fn qPtr(db: usize, key: i32): ptr<i32> {",
+        "function qPtr(db: usize, key: i32): ptr<i32> {",
         "  gPtrRuns += 1;",
         "  let p: ptr<i32> = alloc(4) as ptr<i32>;",
         "  p[0] = 777 + key;",
@@ -4772,12 +4784,12 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "}",
         "",
         "@tracked(89)",
-        "fn qAddr(db: usize, key: i32): usize {",
+        "function qAddr(db: usize, key: i32): usize {",
         "  gAddrRuns += 1;",
         "  return (42000 + key) as usize;",
         "}",
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(32);",
         "  let db: usize = queryNew(65536);",
         "  let b: usize = alloc(64);",
@@ -4816,7 +4828,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       [
         'import { alloc, arenaInit } from "../stage0/arena";',
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(32);",
         "  let fp: ptr<i32> = alloc(4) as ptr<i32>;",
         "  atomicStore<i32>(fp, 10, 5);",
@@ -4881,14 +4893,14 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       return JSON.parse(stdout);
     };
     const r1 = runLsp(
-      "fn f1(a: i32): i32 {\n  // x1 in comment\n  let s: ptr<u8> = \"x1\" as ptr<u8>;\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
-      "fn f2(b: i32): i32 {\n  let y1: i32 = b + 2;\n  return y1;\n}\n" +
-      "fn f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
+      "function f1(a: i32): i32 {\n  // x1 in comment\n  let s: ptr<u8> = \"x1\" as ptr<u8>;\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
+      "function f2(b: i32): i32 {\n  let y1: i32 = b + 2;\n  return y1;\n}\n" +
+      "function f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
     );
     const r2 = runLsp(
-      "fn f1(a: i32): i32 {\n  // x1 in comment\n  let s: ptr<u8> = \"x1\" as ptr<u8>;\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
-      "fn f2(b: i32): i32 {\n  let y2: i32 = b + 99;\n  return y2;\n}\n" +
-      "fn f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
+      "function f1(a: i32): i32 {\n  // x1 in comment\n  let s: ptr<u8> = \"x1\" as ptr<u8>;\n  let x1: i32 = a + 1;\n  return x1;\n}\n" +
+      "function f2(b: i32): i32 {\n  let y2: i32 = b + 99;\n  return y2;\n}\n" +
+      "function f3(c: i32): i32 {\n  let z1: i32 = c + 3;\n  return z1;\n}\n"
     );
     assert.equal(r2.query.parseItemHits, 2);
     assert.equal(r1.references.x1.length, 2, `expected exact 2 AST/CST refs for x1, got ${JSON.stringify(r1.references.x1)}`);
@@ -4919,7 +4931,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { coreSimulateSymbolicDae, coreSimulateSymbolicDaeBatched } from "../domains/dae-sim-core";',
         "",
         "function strLen(p: ptr<u8>): i32 { let n: i32 = 0; while (load<u8>((p as usize) + (n as usize)) != 0) n += 1; return n; }",
-        "export fn runStage146(): i32 {",
+        "export function runStage146(): i32 {",
         "  arenaInit(64);",
         "  // 1. async-lower.ms zero-heap stackless coroutine state machine & AST pass",
         "  let fPtr: usize = alloc(sizeof(CoroFrame));",
@@ -4928,10 +4940,10 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  coroSetState(fPtr, 2);",
         "  if (coroState(fPtr) != 2 || coroIsReady(fPtr)) return -2;",
         "  if (coroComplete(fPtr, 77) != CORO_READY || !coroIsReady(fPtr) || coroResult(fPtr) != 77) return -3;",
-        '  let aSrc: ptr<u8> = "@async fn step(x: i32): i32 { return x + 1; } @parallel fn par(a: ptr<i32>): void { for (let i: i32 = 0; i < 4; i++) { a[i] = i; } }" as ptr<u8>;',
+        '  let aSrc: ptr<u8> = "@async function step(x: i32): i32 { return x + 1; } @parallel function par(a: ptr<i32>): void { for (let i: i32 = 0; i < 4; i++) { a[i] = i; } }" as ptr<u8>;',
         "  let prog: usize = parseProgram(tokenize(aSrc as usize, strLen(aSrc)));",
         "  if (asyncLowerProgram(prog) != 1) return -4;",
-        "  let fn1: usize = changetype<AstNode>(prog).firstChild;",
+        "  let fn1: usize = (prog as AstNode).firstChild;",
         "  if (!isAsyncFn(fn1)) return -5;",
         "  if (parallelLowerProgram(prog) != 1 || countParallelLoops(prog) != 1) return -6;",
         "  if (collectParallelLoops(prog) == 0) return -7;",
@@ -4984,7 +4996,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       // Part B: Wired CLI @parallel race gate (racy rejected, disjoint compiled)
       fs.writeFileSync(
         raceMs,
-        "@parallel fn bad(out: ptr<i32>, n: i32): void {\n  for (let i: i32 = 1; i < n; i++) { out[i] = out[i - 1]; }\n}\nexport fn main(): i32 { return 0; }\n"
+        "@parallel function bad(out: ptr<i32>, n: i32): void {\n  for (let i: i32 = 1; i < n; i++) { out[i] = out[i - 1]; }\n}\nexport function main(): i32 { return 0; }\n"
       );
       const raceRes = spawnSync("node", [runWasm, "dist/msx.wasm", "dist/tmp_race146.ms", "-o", "dist/tmp_race146.wasm"], {
         cwd: pkgDir,
@@ -4994,7 +5006,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
 
       fs.writeFileSync(
         cleanMs,
-        "@parallel fn ok(out: ptr<i32>, n: i32): void {\n  for (let i: i32 = 0; i < n; i++) { out[i] = i * 2; }\n}\nexport fn main(): i32 { return 0; }\n"
+        "@parallel function ok(out: ptr<i32>, n: i32): void {\n  for (let i: i32 = 0; i < n; i++) { out[i] = i * 2; }\n}\nexport function main(): i32 { return 0; }\n"
       );
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_clean146.ms", "-o", "dist/tmp_clean146.wasm"]);
       console.log("   OK: async-lower.ms coroutines, WorkPool batched DAE (4 trajectories, 1e-12 parity), & wired CLI @parallel race gate verified");
@@ -5016,11 +5028,11 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       s149Ms,
       [
         'import { alloc, arenaInit } from "../stage0/arena";',
-        'import { QUERY_DUR_LOW, queryBeginCompute, queryCheckMemo, queryEndCompute, queryGetInputPtr, queryInputRevision, queryNew } from "../std/incremental/query";',
-        'import { WS_DOMAIN_MODELICA, WS_DOMAIN_SYSML, wsBeginResourceUpdate, wsCrossDomainBinding, wsEnsureFqnIndexed, wsFinishResourceUpdate, wsGetSymbolTraits, wsLinkCorrSlots, wsMapSymbolToCorrSlot, wsNew, wsRegisterLazyFqn, wsResolvePolyglotSymbol, wsSetSymbolTraits, wsSymbolCount, wsUpsertSymbol, wsLastChangedCount, wsLastUnchangedCount, wsLastRemovedCount } from "../std/incremental/workspace-index";',
-        'import { LINT_STEP_DONE, LINT_STEP_TASK, LINT_STEP_YIELD, lintCacheHits, lintClearDiags, lintDiagCode, lintDiagCount, lintDiagRelSymbol, lintEmitDiag, lintFailureCount, lintMarkDirtyTransitive, lintNextPendingTask, lintRecomputes, lintRecordFailure, lintRegisterRule, lintResetCursor, lintRunnerNew, lintStoreSymbolCache } from "../std/incremental/lint-runner";',
+        'import { QUERY_DUR_LOW, queryBeginCompute, queryCheckMemo, queryEndCompute, queryGetInputPtr, queryInputRevision, queryNew } from "../std/query/query";',
+        'import { WS_DOMAIN_MODELICA, WS_DOMAIN_SYSML, wsBeginResourceUpdate, wsCrossDomainBinding, wsEnsureFqnIndexed, wsFinishResourceUpdate, wsGetSymbolTraits, wsLinkCorrSlots, wsMapSymbolToCorrSlot, wsNew, wsRegisterLazyFqn, wsResolvePolyglotSymbol, wsSetSymbolTraits, wsSymbolCount, wsUpsertSymbol, wsLastChangedCount, wsLastUnchangedCount, wsLastRemovedCount } from "../std/query/workspace-index";',
+        'import { LINT_STEP_DONE, LINT_STEP_TASK, LINT_STEP_YIELD, lintCacheHits, lintClearDiags, lintDiagCode, lintDiagCount, lintDiagRelSymbol, lintEmitDiag, lintFailureCount, lintMarkDirtyTransitive, lintNextPendingTask, lintRecomputes, lintRecordFailure, lintRegisterRule, lintResetCursor, lintRunnerNew, lintStoreSymbolCache } from "../std/query/lint-runner";',
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(64);",
         "  let db: usize = queryNew(131072);",
         "  let ws: usize = wsNew(db, 16384);",
@@ -5154,16 +5166,16 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       s159Ms,
       [
         'import { alloc, arenaInit } from "../stage0/arena";',
-        'import { dlNew, dlAddFact, dlFindFact, dlFactProv, dlFactCount, dlRetractToken, dlAddJoinRule, dlAddNegRule, dlEvalFixedPoint } from "../std/formal/datalog";',
+        'import { dlNew, dlAddFact, dlFindFact, dlFactProv, dlFactCount, dlRetractToken, dlAddJoinRule, dlAddNegRule, dlEvalFixedPoint } from "../std/verify/datalog";',
         'import { DPO_STATUS_OK, DPO_STATUS_DANGLING_EDGE, DPO_STATUS_IDENTIFICATION, TGG_PROVEN_LOSSLESS, TGG_LOSSLESS_WITH_COMPLEMENT, TGG_INFORMATION_LOSS, dpoNewGraph, dpoCreateNode, dpoAddEdge, dpoNodeDegree, dpoIsNodeActive, dpoLiveNodeCount, dpoLiveEdgeCount, dpoCheckGluingCondition, dpoApplyRule, dpoCheckTggLossless } from "../std/graph/dpo";',
-        'import { DF_DIR_FWD, DF_DIR_BWD, DF_MEET_UNION, DF_MEET_INTERSECT, dfNewCfg, dfAddBlock, dfAddEdge, dfSetGenKill, dfComputeRpo, dfRpoAt, dfSolve, dfBlockInLo, dfBlockOutLo, aliasNew, aliasAddAlloc, aliasAddCopy, aliasSolve, aliasMayAlias, aliasUnify, aliasAreUnified } from "../std/formal/dataflow";',
+        'import { DF_DIR_FWD, DF_DIR_BWD, DF_MEET_UNION, DF_MEET_INTERSECT, dfNewCfg, dfAddBlock, dfAddEdge, dfSetGenKill, dfComputeRpo, dfRpoAt, dfSolve, dfBlockInLo, dfBlockOutLo, aliasNew, aliasAddAlloc, aliasAddCopy, aliasSolve, aliasMayAlias, aliasUnify, aliasAreUnified } from "../std/verify/dataflow";',
         'import { LEX_IDENT, dslNewLexer, dslTokenize } from "../dsl/automata";',
         'import { CST_ERROR, cstNewArena, cstNewNode, cstAddChild, cstSetField } from "../dsl/linear-cst";',
         'import { dslAddSharedCLikeTokens, dslAddSharedJsonKeywords, cstSchemaNew, cstSchemaAddDecl, cstIndexIntoWorkspace } from "../dsl/cst-indexer";',
-        'import { queryNew } from "../std/incremental/query";',
-        'import { WS_DOMAIN_DEFAULT, wsNew, wsSymbolCount, wsLastChangedCount, wsLastUnchangedCount, wsResolvePolyglotSymbol } from "../std/incremental/workspace-index";',
+        'import { queryNew } from "../std/query/query";',
+        'import { WS_DOMAIN_DEFAULT, wsNew, wsSymbolCount, wsLastChangedCount, wsLastUnchangedCount, wsResolvePolyglotSymbol } from "../std/query/workspace-index";',
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(64);",
         "",
         "  // Part A: Stratified Semi-Naive Datalog with PosBool Provenance",
@@ -5363,7 +5375,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { cstNewArena } from "../dsl/linear-cst";',
         'import { SG_CARD_DOC, SG_INI_DOC, SG_JSON_DOC, SG_XML_DOC, buildCardDeckGrammar, buildIniGrammar, buildJsonGrammar, buildXmlGrammar } from "../dsl/shared-grammars";',
         'import { cstSchemaAddDecl, cstSchemaNew } from "../dsl/cst-indexer";',
-        'import { WS_DOMAIN_DEFAULT } from "../std/incremental/workspace-index";',
+        'import { WS_DOMAIN_DEFAULT } from "../std/query/workspace-index";',
         'import { lspHostAddKeyword, lspHostCloseFile, lspHostDiagCount, lspHostFindSymbol, lspHostFormatFile, lspHostLastChangedCount, lspHostLastUnchangedCount, lspHostNew, lspHostOpenOrUpdateFile, lspHostRegisterLintRule, lspHostStepLints, lspHostSymbolCount, lspHostSyntaxErrorCount } from "../dsl/lsp-host";',
         'import { DAE_CMP_GT, DAE_CMP_LT, DAE_TYPE_BOOL, DAE_TYPE_INT, DAE_TYPE_REAL, DAE_TYPE_STRING, DAE_VAR_CONTINUOUS, DAE_VAR_DISCRETE, daeAlgorithmAssign, daeArrayElem, daeArrayVar, daeDer, daeEq, daeExprAdd, daeExprCmp, daeExprConst, daeExprEdge, daeExprIf, daeExprMul, daeExprNeg, daeExprPre, daeExprSample, daeExprTime, daeExprVar, daeForEq, daeGetPreVal, daeGetState, daeGetStringLen, daeGetTime, daeGetVarType, daeNew, daeParam, daeSolve, daeStringVar, daeStructuralSimplify, daeTypedVar, daeVar, daeWhenAssign, daeWhenReinit } from "../std/dae/dae-model";',
         "",
@@ -5379,7 +5391,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  return dst;",
         "}",
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(128);",
         "  if (compileLanguageToGlr(0, 0, 0, 0, 0) < 0 && false) return 99;",
         "",
@@ -5393,9 +5405,9 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (!dslAddRegexToken(lex, \"@[a-z]+\" as usize, 7, 600)) return 1;",
         "  let tCnt: i32 = dslTokenize(lex);",
         "  if (tCnt != 4) return 2; // entity, Foo, @attr, EOF",
-        "  if (changetype<DslTok>(dslTokAt(lex, 0)).kind != 150) return 3;",
-        "  if (changetype<DslTok>(dslTokAt(lex, 1)).kind != LEX_IDENT) return 4;",
-        "  if (changetype<DslTok>(dslTokAt(lex, 2)).kind != 600) return 5;",
+        "  if (((dslTokAt(lex, 0)) as DslTok).kind != 150) return 3;",
+        "  if (((dslTokAt(lex, 1)) as DslTok).kind != LEX_IDENT) return 4;",
+        "  if (((dslTokAt(lex, 2)) as DslTok).kind != 600) return 5;",
         "",
         "  let indSrc: usize = mkDblQuotes(\"a:~  b~    c~d\" as usize, 14);",
         "  let indLex: usize = dslNewLexer(indSrc, 14);",
@@ -5404,7 +5416,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  let nIndent: i32 = 0;",
         "  let nDedent: i32 = 0;",
         "  for (let ti: i32 = 0; ti < indCnt; ti++) {",
-        "    let tk: i32 = changetype<DslTok>(dslTokAt(indLex, ti)).kind;",
+        "    let tk: i32 = ((dslTokAt(indLex, ti)) as DslTok).kind;",
         "    if (tk == SCAN_INDENT) nIndent += 1;",
         "    if (tk == SCAN_DEDENT) nDedent += 1;",
         "  }",
@@ -5441,7 +5453,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  termMap[0] = LEX_EOF; termMap[1] = K_FN; termMap[2] = LEX_IDENT; termMap[3] = 1059;",
         "  let numStates: i32 = 7; let numTerms: i32 = 4; let numNonTerms: i32 = 2;",
         "  let tblPtr: usize = alloc(sizeof(GlrTable));",
-        "  let tbl: GlrTable = changetype<GlrTable>(tblPtr);",
+        "  let tbl: GlrTable = (tblPtr as GlrTable);",
         "  tbl.numStates = numStates; tbl.numTerms = numTerms; tbl.numNonTerms = numNonTerms;",
         "  tbl.actionPtr = alloc(numStates * numTerms * 4);",
         "  tbl.gotoPtr = alloc(numStates * numNonTerms * 4);",
@@ -5609,9 +5621,9 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         '  shapeCheckDisjoint,',
         '  shapeCheckDlSymmetry,',
         '  shapeNew,',
-        '} from "../std/formal/memory-safety";',
+        '} from "../std/verify/memory-safety";',
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(128);",
         "",
         "  // Part A1: Use-after-free with PosBool provenance",
@@ -5747,7 +5759,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       [
         "declare function free(p: usize): void;",
         "declare function alloc(n: i32): usize;",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  let p: usize = alloc(16);",
         "  free(p);",
         "  return load<i32>(p);",
@@ -5760,7 +5772,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       [
         "declare function free(p: usize): void;",
         "declare function alloc(n: i32): usize;",
-        "export fn safeWork(flag: i32, i: i32, j: i32): i32 {",
+        "export function safeWork(flag: i32, i: i32, j: i32): i32 {",
         "  let p: usize = alloc(16);",
         "  store<i32>(p, 42);",
         "  if (flag) {",
@@ -5778,7 +5790,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  }",
         "  return out;",
         "}",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  return 0;",
         "}",
         "",
@@ -5838,7 +5850,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { poolDrainCount, poolNew, poolSubmitRange, poolTotalSubmitted } from "../std/sync/pool";',
         'import { CoroFrame, coroComplete, coroInit, coroJoinAll, coroSelect2, coroSelectN } from "../src/passes/async-lower";',
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(64);",
         "  // 1. Atomic bump + lock-free Treiber pool",
         "  let bBuf: usize = alloc(256);",
@@ -5892,7 +5904,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  let f3: usize = alloc(sizeof(CoroFrame));",
         "  coroInit(f1, 0); coroInit(f2, 0); coroInit(f3, 0);",
         "  let arr: usize = alloc(24);",
-        "  store<usize>(arr, f1); store<usize>(arr + 4, f2); store<usize>(arr + 8, f3);",
+        "  store<usize>(arr, f1); store<usize>(arr + sizeof(usize), f2); store<usize>(arr + (sizeof(usize) * 2), f3);",
         "  if (coroSelect2(f1, f2) != -1 || coroSelectN(arr, 3) != -1 || coroJoinAll(arr, 3)) return 13;",
         "  coroComplete(f2, 11);",
         "  if (coroSelect2(f1, f2) != 1 || coroSelectN(arr, 3) != 1 || coroJoinAll(arr, 3)) return 14;",
@@ -5939,9 +5951,9 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { strBufLen, strBufNew, strBufPtr, strBufPushByte, strBufPushBytes, strBufPushCstr, strBufPushI32, strBufReset, strConcat, strCopy, strEndsWith, strEq, strEqIgnoreCase, strFmtI32, strHash, strIndexOf, strLen, strParseI32, strStartsWith, strTrimEnd, strTrimStart } from "../std/text/str";',
         'import { DAE_CMP_LT, DAE_SOLVER_BDF2, DAE_SOLVER_BEULER, daeCallFn, daeDefineFn, daeDefineRecord, daeDer, daeEq, daeExprAdd, daeExprCmp, daeExprConst, daeExprMul, daeExprNeg, daeExprPre, daeExprVar, daeGetState, daeInitialEq, daeLastEventTime, daeNew, daeParam, daeRecordAddField, daeRecordGetField, daeSetSolverMethod, daeSolve, daeStructuralSimplify, daeVar, daeWhenReinit } from "../std/dae/dae-model";',
         "",
-        "function absF64Local(x: f64): f64 { return x < 0.0 ? -x : x; }",
+        "function absF64Local(x: f64): f64 { return -x if x < 0.0 else x; }",
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(128);",
         "",
         "  // Part A: std/text/str.ms",
@@ -6051,7 +6063,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  }",
         "}",
         "",
-        "export fn main(): i32 { return 0; }",
+        "export function main(): i32 { return 0; }",
         "",
       ].join("\n")
     );
@@ -6173,7 +6185,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         '  memNew,',
         '  memSetCapacityVar,',
         '  memSolve,',
-        '} from "../std/formal/memory-safety";',
+        '} from "../std/verify/memory-safety";',
         'import {',
         '  ownershipShapeBiAbducedCount,',
         '  ownershipShapeVerifiedCount,',
@@ -6189,7 +6201,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  return n;",
         "}",
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(256);",
         "",
         "  // Item 3a: Field-sensitive split struct borrows & simultaneous distinct field writes",
@@ -6225,14 +6237,14 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  // Item 1 + Item 2b: AST -> Shape (PTS + bi-abduction), Perceus AST rewrite (arcReusedCount), & Stack SROA promotion",
         "  let src: ptr<u8> = " +
           JSON.stringify(
-            "declare fn alloc(n: i32): usize; declare fn free(p: usize): void; " +
+            "declare function alloc(n: i32): usize; declare function free(p: usize): void; " +
               "struct Node { next: usize; prev: usize; val: i32; } " +
               "class Box { x: i32; } " +
               "struct Pair { a: i32; b: i32; } " +
-              "fn shapeWork(p: ptr<Node>): i32 { let a: ptr<Node> = alloc(24) as ptr<Node>; let b: ptr<Node> = alloc(24) as ptr<Node>; a.next = b as usize; b.prev = a as usize; return a.val + p.val; } " +
-              "fn reuseWork(): Box { let x: Box = changetype<Box>(alloc(16)); x.x = 11; free(x as usize); let y: Box = changetype<Box>(alloc(16)); y.x = 22; return y; } " +
-              "fn sroaWork(): i32 { let q: Pair = Pair { a: 3, b: 4 }; return q.a + q.b; } " +
-              "fn loopBounds(n: i32): i32 { let buf: ptr<i32> = alloc(n) as ptr<i32>; let sum: i32 = 0; for (let i: i32 = 0; i < n; i += 1) { sum += buf[i]; } return sum; } "
+              "function shapeWork(p: ptr<Node>): i32 { let a: ptr<Node> = alloc(24) as ptr<Node>; let b: ptr<Node> = alloc(24) as ptr<Node>; a.next = b as usize; b.prev = a as usize; return a.val + p.val; } " +
+              "function reuseWork(): Box { let x: Box = ((alloc(16)) as Box); x.x = 11; free(x as usize); let y: Box = ((alloc(16)) as Box); y.x = 22; return y; } " +
+              "function sroaWork(): i32 { let q: Pair = Pair { a: 3, b: 4 }; return q.a + q.b; } " +
+              "function loopBounds(n: i32): i32 { let buf: ptr<i32> = alloc(n) as ptr<i32>; let sum: i32 = 0; for (let i: i32 = 0; i < n; i += 1) { sum += buf[i]; } return sum; } "
           ) +
           " as ptr<u8>;",
         "  let prog: usize = parseProgram(tokenize(src as usize, strLen(src)));",
@@ -6256,7 +6268,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       [
         "declare function free(p: usize): void;",
         "declare function alloc(n: i32): usize;",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  let p: usize = alloc(16);",
         "  free(p);",
         "  return load<i32>(p);",
@@ -6269,9 +6281,9 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       [
         "declare function free(p: usize): void;",
         "declare function alloc(n: i32): usize;",
-        "fn leaf(p: usize): void { free(p); }",
-        "fn mid(p: usize): void { leaf(p); }",
-        "export fn main(): i32 {",
+        "function leaf(p: usize): void { free(p); }",
+        "function mid(p: usize): void { leaf(p); }",
+        "export function main(): i32 {",
         "  let p: usize = alloc(16);",
         "  mid(p);",
         "  return load<i32>(p);",
@@ -6282,7 +6294,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     fs.writeFileSync(
       s162GoodMs,
       [
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  let x: i32 = 10;",
         "  let y: i32 = 20;",
         "  if (x < y) {",
@@ -6298,10 +6310,10 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       [
         "declare function free(p: usize): void;",
         "struct Box { val: i32; }",
-        "export fn consume(p: ptr<Box>): void {",
+        "export function consume(p: ptr<Box>): void {",
         "  free(p as usize);",
         "}",
-        "export fn addNums(a: i32, b: i32): i32 {",
+        "export function addNums(a: i32, b: i32): i32 {",
         "  return a + b;",
         "}",
         "",
@@ -6414,7 +6426,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { timerWheelNew, timerSchedule, timerCancel, timerAdvance, timerNextDeadline, timerExpiredCount } from "../std/sync/timer";',
         'import { CoroFrame, coroInit, coroIsReady, coroPollAll, coroSelectTimeout, coroResult } from "../src/passes/async-lower";',
         "",
-        "export fn poolWorker(ctxPtr: usize): i32 {",
+        "export function poolWorker(ctxPtr: usize): i32 {",
         "  let sumPtr: usize = poolWorkerCtxUserArg(ctxPtr);",
         "  let loBox: usize = alloc(8);",
         "  let hiBox: usize = loBox + 4;",
@@ -6432,8 +6444,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "}",
         "",
         "struct ScopeTlsArg { tlsPtr: usize; tidPtr: usize; outSumPtr: usize; mul: i32; }",
-        "export fn scopeWorker(taskPtr: usize): i32 {",
-        "  let arg: ScopeTlsArg = changetype<ScopeTlsArg>(scopeTaskArg(taskPtr));",
+        "export function scopeWorker(taskPtr: usize): i32 {",
+        "  let arg: ScopeTlsArg = ((scopeTaskArg(taskPtr)) as ScopeTlsArg);",
         "  let tid: i32 = threadId();",
         "  atomicStore<i32>(arg.tidPtr, tid, 3);",
         "  if (!tlsSet(arg.tlsPtr, (arg.mul * 100) as i64)) {",
@@ -6447,7 +6459,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  return 0;",
         "}",
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(64);",
         "  let ep: usize = epochNew(4);",
         "  let epSlot: i32 = epochPin(ep, 0);",
@@ -6502,10 +6514,10 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "    let scSum: usize = tidBox + 8;",
         "    atomicStore<i32>(scSum, 0, 3);",
         "    let a1: usize = alloc(sizeof(ScopeTlsArg));",
-        "    let s1: ScopeTlsArg = changetype<ScopeTlsArg>(a1);",
+        "    let s1: ScopeTlsArg = (a1 as ScopeTlsArg);",
         "    s1.tlsPtr = tls; s1.tidPtr = tidBox; s1.outSumPtr = scSum; s1.mul = 3;",
         "    let a2: usize = alloc(sizeof(ScopeTlsArg));",
-        "    let s2: ScopeTlsArg = changetype<ScopeTlsArg>(a2);",
+        "    let s2: ScopeTlsArg = (a2 as ScopeTlsArg);",
         "    s2.tlsPtr = tls; s2.tidPtr = tidBox + 4; s2.outSumPtr = scSum; s2.mul = 4;",
         "    let tk1: usize = scopePrepareTask(sc, a1);",
         "    let tk2: usize = scopePrepareTask(sc, a2);",
@@ -6528,10 +6540,10 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       cliAsyncPath,
       [
         "@async",
-        "export fn tickAsync(x: i32): i32 {",
+        "export function tickAsync(x: i32): i32 {",
         "  return x + 1;",
         "}",
-        "export fn main(): i32 { return tickAsync(41); }",
+        "export function main(): i32 { return tickAsync(41); }",
         "",
       ].join("\n")
     );
@@ -6544,19 +6556,19 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "@shared",
         "class SharedBox { v: i32; }",
         "class Boxed { v: i32; }",
-        "fn coroSetState(f: usize, s: i32): void { let x: i32 = s; while (x < 0) { x += 1; } }",
-        "fn coroSelect2(a: usize, b: usize): i32 { let r: i32 = 0; while (a > b && r < 0) { r += 1; } return r; }",
-        "fn spawnW(arg: usize): i32 { return 0; }",
-        "fn mpmcSend(ch: usize, v: usize): bool { let k: usize = ch + v; while (k < 0) { k += 1; } return true; }",
-        "fn escapeUse(p: Boxed): void {}",
-        "fn escapeShared(p: SharedBox): void {}",
+        "function coroSetState(f: usize, s: i32): void { let x: i32 = s; while (x < 0) { x += 1; } }",
+        "function coroSelect2(a: usize, b: usize): i32 { let r: i32 = 0; while (a > b && r < 0) { r += 1; } return r; }",
+        "function spawnW(arg: usize): i32 { return 0; }",
+        "function mpmcSend(ch: usize, v: usize): bool { let k: usize = ch + v; while (k < 0) { k += 1; } return true; }",
+        "function escapeUse(p: Boxed): void {}",
+        "function escapeShared(p: SharedBox): void {}",
         "@async",
-        "fn co(a: i32): i32 {",
+        "function co(a: i32): i32 {",
         "  coroSetState(0, 1);",
         "  let s: i32 = coroSelect2(0, 0);",
         "  return a + s;",
         "}",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  let h: Handle = Handle { id: 1 };",
         "  threadSpawn(spawnW, 0, h as usize);",
         "  mpmcSend(0, h as usize);",
@@ -6580,7 +6592,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { verifyConcurrencySendSync, ownershipSendSyncViolationCount } from "../src/passes/ownership";',
         'import { arcProgram, arcAtomicInsertedCount, arcInsertedCount } from "../src/passes/arc";',
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(64);",
         "  if (host_arg_count() < 1) return 1;",
         "  let pathBuf: usize = alloc(256);",
@@ -6646,7 +6658,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { tokenize } from "../stage0/lexer";',
         'import { parseProgram } from "../stage0/parser";',
         'import { checkProgram } from "../stage0/checker";',
-        'import { OCT_INF, octAddLower, octAddUpper, octJoin, octNew, octUpperBound, octWiden } from "../std/formal/octagon";',
+        'import { OCT_INF, octAddLower, octAddUpper, octJoin, octNew, octUpperBound, octWiden } from "../std/verify/octagon";',
         'import {',
         '  MEM_ERR_DATA_RACE,',
         '  MEM_ERR_USE_AFTER_FREE,',
@@ -6666,7 +6678,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         '  shapeCheckDeref,',
         '  shapeFoldLseg,',
         '  shapeNew,',
-        '} from "../std/formal/memory-safety";',
+        '} from "../std/verify/memory-safety";',
         'import { ownershipBoundsProvedCount, verifyOwnershipProgram } from "../src/passes/ownership";',
         'import { arcEarlyDroppedCount, arcProgram } from "../src/passes/arc";',
         'import { sroaProgram, sroaStackBufPromotedCount } from "../src/passes/sroa";',
@@ -6677,7 +6689,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  return n;",
         "}",
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(256);",
         "",
         "  // 1. Heap-cell points-to aliasing (store p into c, load q from c, free p, read q)",
@@ -6727,12 +6739,12 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  // 4. AST-level non-lexical early drop, stack-buffer promotion, & bounds-check elision",
         "  let src: ptr<u8> = " +
           JSON.stringify(
-            "declare fn alloc(n: i32): usize; declare fn free(p: usize): void; declare fn sink(x: Item): i32; " +
+            "declare function alloc(n: i32): usize; declare function free(p: usize): void; declare function sink(x: Item): i32; " +
               "class Item { v: i32; } " +
-              "fn Item_drop(x: Item): void { free(x as usize); } " +
-              "fn earlyWork(): i32 { let it: Item = changetype<Item>(alloc(16)); let r: i32 = sink(it); let a: i32 = r + 1; return a; } " +
-              "fn bufWork(): i32 { let buf: ptr<i32> = alloc(64) as ptr<i32>; buf[0] = 7; return buf[0]; } " +
-              "fn loopWork(n: i32): i32 { let buf: ptr<i32> = alloc(n) as ptr<i32>; let s: i32 = 0; for (let i: i32 = 0; i < n; i += 1) { s += buf[i]; } return s; } "
+              "function Item_drop(x: Item): void { free(x as usize); } " +
+              "function earlyWork(): i32 { let it: Item = ((alloc(16)) as Item); let r: i32 = sink(it); let a: i32 = r + 1; return a; } " +
+              "function bufWork(): i32 { let buf: ptr<i32> = alloc(64) as ptr<i32>; buf[0] = 7; return buf[0]; } " +
+              "function loopWork(n: i32): i32 { let buf: ptr<i32> = alloc(n) as ptr<i32>; let s: i32 = 0; for (let i: i32 = 0; i < n; i += 1) { s += buf[i]; } return s; } "
           ) +
           " as ptr<u8>;",
         "  let prog: usize = parseProgram(tokenize(src as usize, strLen(src)));",
@@ -6754,7 +6766,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       [
         "declare function free(p: usize): void;",
         "declare function alloc(n: i32): usize;",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  let p: usize = alloc(16);",
         "  free(p);",
         "  return load<i32>(p);",
@@ -6765,7 +6777,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     fs.writeFileSync(
       s163CleanMs,
       [
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  return 0;",
         "}",
         "",
@@ -6866,7 +6878,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         '  memNew,',
         '  memSolve,',
         '  memViolationCode,',
-        '} from "../std/formal/memory-safety";',
+        '} from "../std/verify/memory-safety";',
         'import {',
         '  insertSafeBoundsChecksProgram,',
         '  ownershipBoundsChecksElidedCount,',
@@ -6884,7 +6896,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  return n;",
         "}",
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(256);",
         "",
         "  // 1. Conservative capacity overflow clamping at objId=63",
@@ -6897,7 +6909,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "",
         "  let ovSrc: ptr<u8> = " + JSON.stringify([
           "declare function alloc(n: i32): usize;",
-          "export fn manyAllocs(): i32 {",
+          "export function manyAllocs(): i32 {",
           ...Array.from({ length: 65 }, (_, k) => `  let v${k}: usize = alloc(8);`),
           "  return 0;",
           "}",
@@ -6914,7 +6926,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  let safeListSrc: ptr<u8> = " + JSON.stringify([
           "declare function free(p: usize): void;",
           "struct Node { val: i32; next: Node; }",
-          "export fn freeListSafe(head: Node): i32 {",
+          "export function freeListSafe(head: Node): i32 {",
           "  let cur: Node = head;",
           "  while (cur != 0) {",
           "    let nxt: Node = cur.next;",
@@ -6933,7 +6945,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  let unsafeListSrc: ptr<u8> = " + JSON.stringify([
           "declare function free(p: usize): void;",
           "struct Node { val: i32; next: Node; }",
-          "export fn freeListUnsafe(head: Node): i32 {",
+          "export function freeListUnsafe(head: Node): i32 {",
           "  let cur: Node = head;",
           "  while (cur != 0) {",
           "    free(cur as usize);",
@@ -6951,7 +6963,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  // 3. Static bounds elision vs dynamic bounds insertion",
         "  let elideSrc: ptr<u8> = " + JSON.stringify([
           "declare function alloc(n: i32): usize;",
-          "export fn sumLoop(n: i32): i32 {",
+          "export function sumLoop(n: i32): i32 {",
           "  let buf: ptr<i32> = alloc(n * 4) as ptr<i32>;",
           "  let acc: i32 = 0;",
           "  for (let i: i32 = 0; i < n; i += 1) {",
@@ -6970,7 +6982,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "",
         "  let insSrc: ptr<u8> = " + JSON.stringify([
           "declare function alloc(n: i32): usize;",
-          "export fn oobAt(idx: i32): i32 {",
+          "export function oobAt(idx: i32): i32 {",
           "  let buf: ptr<i32> = alloc(16) as ptr<i32>;",
           "  return buf[idx];",
           "}",
@@ -6984,10 +6996,10 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "",
         "  // 4. SROA LIFO shadow-stack lowering",
         "  let ssSrc: ptr<u8> = " + JSON.stringify([
-          "fn arenaMark(): usize { return 64; }",
-          "fn arenaReset(m: usize): void {}",
-          "declare fn alloc(n: i32): usize;",
-          "export fn scratchUse(): i32 {",
+          "function arenaMark(): usize { return 64; }",
+          "function arenaReset(m: usize): void {}",
+          "declare function alloc(n: i32): usize;",
+          "export function scratchUse(): i32 {",
           "  let buf: ptr<i32> = alloc(32) as ptr<i32>;",
           "  buf[0] = 7;",
           "  return buf[0];",
@@ -7002,15 +7014,15 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "",
         "  // 5. Indirect call rejection under --safe-memory",
         "  let indSrc: ptr<u8> = " + JSON.stringify(
-          "fn callee(): i32 { return 1; } export fn caller(): i32 { return callee(); }"
+          "function callee(): i32 { return 1; } export function caller(): i32 { return callee(); }"
         ) + " as ptr<u8>;",
         "  let indProg: usize = parseProgram(tokenize(indSrc as usize, strLen(indSrc)));",
         "  checkProgram(indProg);",
-        "  let f1: AstNode = changetype<AstNode>(changetype<AstNode>(indProg).firstChild);",
-        "  let callerNode: AstNode = changetype<AstNode>(f1.next);",
-        "  let blkNode: AstNode = changetype<AstNode>(callerNode.right);",
-        "  let retNode: AstNode = changetype<AstNode>(blkNode.firstChild);",
-        "  let callNode: AstNode = changetype<AstNode>(retNode.left);",
+        "  let f1: AstNode = (((indProg as AstNode).firstChild) as AstNode);",
+        "  let callerNode: AstNode = (f1.next as AstNode);",
+        "  let blkNode: AstNode = (callerNode.right as AstNode);",
+        "  let retNode: AstNode = (blkNode.firstChild as AstNode);",
+        "  let callNode: AstNode = (retNode.left as AstNode);",
         "  callNode.left = newNode(NK_BINARY, 1, 1);",
         "  callNode.resolvedIdx = -1;",
         "  if (verifyOwnershipProgramMode(indProg, false, true, 0) < 1) return 17;",
@@ -7025,7 +7037,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     fs.writeFileSync(
       s164RawPtrBadMs,
       [
-        "export fn badRaw(x: i32): i32 {",
+        "export function badRaw(x: i32): i32 {",
         "  let p: ptr<i32> = x as ptr<i32>;",
         "  return load<i32>(p as usize);",
         "}",
@@ -7037,7 +7049,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       s164FfiBadMs,
       [
         "declare function ext_unannotated(x: i32): i32;",
-        "export fn badFfi(): i32 {",
+        "export function badFfi(): i32 {",
         "  return ext_unannotated(1);",
         "}",
         "",
@@ -7048,10 +7060,10 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       s164IndBadMs,
       [
         "declare function alloc(n: i32): usize;",
-        "export fn badPtrArith(): i32 {",
+        "export function badPtrArith(): i32 {",
         "  let p: ptr<i32> = alloc(16) as ptr<i32>;",
         "  let q: ptr<i32> = p + 1;",
-        "  return q == p ? 1 : 0;",
+        "  return 1 if q == p else 0;",
         "}",
         "",
       ].join("\n")
@@ -7065,11 +7077,11 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "declare function ext_safe(x: i32): i32;",
         "function helper(x: i32): i32 { return x + 1; }",
         "@unsafe",
-        "export fn rawOk(x: i32): i32 {",
+        "export function rawOk(x: i32): i32 {",
         "  let p: ptr<i32> = x as ptr<i32>;",
         "  return ext_unannotated(load<i32>(p as usize));",
         "}",
-        "export fn safeOk(): i32 {",
+        "export function safeOk(): i32 {",
         "  return ext_safe(1) + helper(2);",
         "}",
         "",
@@ -7080,7 +7092,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       s164BoundsMs,
       [
         'import { alloc, arenaInit } from "../stage0/arena";',
-        "export fn sumElided(n: i32): i32 {",
+        "export function sumElided(n: i32): i32 {",
         "  arenaInit(32);",
         "  let buf: ptr<i32> = alloc(n * 4) as ptr<i32>;",
         "  let acc: i32 = 0;",
@@ -7090,13 +7102,13 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  }",
         "  return acc;",
         "}",
-        "export fn checkedRead(idx: i32): i32 {",
+        "export function checkedRead(idx: i32): i32 {",
         "  arenaInit(32);",
         "  let buf: ptr<i32> = alloc(16) as ptr<i32>;",
         "  buf[0] = 42;",
         "  return buf[idx];",
         "}",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  if (sumElided(5) != 10) return 1;",
         "  if (checkedRead(0) != 42) return 2;",
         "  return checkedRead(10);",
@@ -7114,7 +7126,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  tmp[0] = 9;",
         "  return tmp[0];",
         "}",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(32);",
         "  let m0: usize = arenaMark();",
         "  let s: i32 = 0;",
@@ -7248,7 +7260,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { tokenize } from "../stage0/lexer";',
         'import { parseProgram } from "../stage0/parser";',
         'import { checkProgram } from "../stage0/checker";',
-        'import { MEM_ERR_UNSAFE_GLOBAL_MUT } from "../std/formal/memory-safety";',
+        'import { MEM_ERR_UNSAFE_GLOBAL_MUT } from "../std/verify/memory-safety";',
         'import {',
         '  insertSafeBoundsChecksProgram,',
         '  ownershipBoundsChecksElidedCount,',
@@ -7265,15 +7277,15 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  return n;",
         "}",
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(256);",
         "",
         "  // 1. Shadow-stack interleaving safety: skip arenaReset when another alloc escapes",
         "  let ilvSrc: ptr<u8> = " + JSON.stringify([
-          "fn arenaMark(): usize { return 64; }",
-          "fn arenaReset(m: usize): void {}",
-          "declare fn alloc(n: i32): usize;",
-          "export fn interleave(): usize {",
+          "function arenaMark(): usize { return 64; }",
+          "function arenaReset(m: usize): void {}",
+          "declare function alloc(n: i32): usize;",
+          "export function interleave(): usize {",
           "  let scratch: ptr<i32> = alloc(32) as ptr<i32>;",
           "  scratch[0] = 5;",
           "  let ret: ptr<i32> = alloc(16) as ptr<i32>;",
@@ -7290,7 +7302,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  // 2. Extended .prev / .left / .right while-loop folding",
         "  let extLoopSrc: ptr<u8> = " + JSON.stringify([
           "struct TreeNode { val: i32; left: TreeNode; right: TreeNode; prev: TreeNode; }",
-          "export fn walkBoth(head: TreeNode, root: TreeNode): i32 {",
+          "export function walkBoth(head: TreeNode, root: TreeNode): i32 {",
           "  let c: TreeNode = head;",
           "  let acc: i32 = 0;",
           "  while (c != 0) { acc += c.val; c = c.prev; }",
@@ -7307,7 +7319,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  // 3. Mutable global gating in --safe-memory vs @unsafe",
         "  let gBadSrc: ptr<u8> = " + JSON.stringify([
           "let gCounter: i32 = 0;",
-          "export fn incBad(): i32 { gCounter = gCounter + 1; return gCounter; }",
+          "export function incBad(): i32 { gCounter = gCounter + 1; return gCounter; }",
         ].join(" ")) + " as ptr<u8>;",
         "  let gbProg: usize = parseProgram(tokenize(gBadSrc as usize, strLen(gBadSrc)));",
         "  checkProgram(gbProg);",
@@ -7316,7 +7328,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "",
         "  let gOkSrc: ptr<u8> = " + JSON.stringify([
           "let gCounter: i32 = 0;",
-          "@unsafe export fn incOk(): i32 { gCounter = gCounter + 1; return gCounter; }",
+          "@unsafe export function incOk(): i32 { gCounter = gCounter + 1; return gCounter; }",
         ].join(" ")) + " as ptr<u8>;",
         "  let goProg: usize = parseProgram(tokenize(gOkSrc as usize, strLen(gOkSrc)));",
         "  checkProgram(goProg);",
@@ -7324,7 +7336,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "",
         "  // 4. Inter-procedural (ptr, len) slice parameter pairing",
         "  let slElideSrc: ptr<u8> = " + JSON.stringify([
-          "export fn sumSlice(buf: ptr<i32>, len: i32): i32 {",
+          "export function sumSlice(buf: ptr<i32>, len: i32): i32 {",
           "  let acc: i32 = 0;",
           "  for (let i: i32 = 0; i < len; i += 1) { acc += buf[i]; }",
           "  return acc;",
@@ -7337,7 +7349,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (ownershipBoundsChecksElidedCount() < 1) return 9;",
         "",
         "  let slCheckSrc: ptr<u8> = " + JSON.stringify([
-          "export fn sliceGet(buf: ptr<i32>, len: i32, idx: i32): i32 {",
+          "export function sliceGet(buf: ptr<i32>, len: i32, idx: i32): i32 {",
           "  return buf[idx];",
           "}",
         ].join(" ")) + " as ptr<u8>;",
@@ -7358,40 +7370,40 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { alloc, arenaInit } from "../stage0/arena";',
         "let gEvalCount: i32 = 0;",
         "@unsafe",
-        "export fn resetEval(): void { gEvalCount = 0; }",
+        "export function resetEval(): void { gEvalCount = 0; }",
         "@unsafe",
-        "export fn bumpEval(x: i32): i32 { gEvalCount = gEvalCount + 1; return x; }",
+        "export function bumpEval(x: i32): i32 { gEvalCount = gEvalCount + 1; return x; }",
         "@unsafe",
-        "export fn getEvalCount(): i32 { return gEvalCount; }",
-        "export fn mkEscapingPair(): ptr<i32> {",
+        "export function getEvalCount(): i32 { return gEvalCount; }",
+        "export function mkEscapingPair(): ptr<i32> {",
         "  let scratch: ptr<i32> = alloc(32) as ptr<i32>;",
         "  scratch[0] = 100;",
         "  let ret: ptr<i32> = alloc(16) as ptr<i32>;",
         "  ret[0] = scratch[0] + 23;",
         "  return ret;",
         "}",
-        "export fn compRead(i: i32): i32 {",
+        "export function compRead(i: i32): i32 {",
         "  let buf: ptr<i32> = alloc(16) as ptr<i32>;",
         "  buf[2] = 77;",
         "  return buf[i + bumpEval(1)];",
         "}",
-        "export fn unbracedSet(flag: i32, idx: i32): i32 {",
+        "export function unbracedSet(flag: i32, idx: i32): i32 {",
         "  let buf: ptr<i32> = alloc(16) as ptr<i32>;",
         "  buf[1] = 10;",
         "  if (flag != 0) buf[idx] = 99;",
         "  return buf[1];",
         "}",
-        "export fn sumSlice(buf: ptr<i32>, len: i32): i32 {",
+        "export function sumSlice(buf: ptr<i32>, len: i32): i32 {",
         "  let acc: i32 = 0;",
         "  for (let i: i32 = 0; i < len; i += 1) {",
         "    acc += buf[i];",
         "  }",
         "  return acc;",
         "}",
-        "export fn sliceGet(buf: ptr<i32>, len: i32, idx: i32): i32 {",
+        "export function sliceGet(buf: ptr<i32>, len: i32, idx: i32): i32 {",
         "  return buf[idx];",
         "}",
-        "export fn testSafe(): i32 {",
+        "export function testSafe(): i32 {",
         "  arenaInit(32);",
         "  let p: ptr<i32> = mkEscapingPair();",
         "  let junk: ptr<i32> = alloc(64) as ptr<i32>;",
@@ -7407,16 +7419,16 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (sliceGet(sl, 4, 2) != 30) return 6;",
         "  return 0;",
         "}",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  if (testSafe() != 0) return 1;",
         "  let sl: ptr<i32> = alloc(16) as ptr<i32>;",
         "  return sliceGet(sl, 4, 9);",
         "}",
-        "export fn trapCompound(): i32 {",
+        "export function trapCompound(): i32 {",
         "  arenaInit(32);",
         "  return compRead(4);",
         "}",
-        "export fn trapUnbraced(): i32 {",
+        "export function trapUnbraced(): i32 {",
         "  arenaInit(32);",
         "  return unbracedSet(1, 10);",
         "}",
@@ -7428,7 +7440,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       s165GlobBadMs,
       [
         "let gCounter: i32 = 0;",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  gCounter = gCounter + 1;",
         "  return gCounter;",
         "}",
@@ -7441,7 +7453,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       [
         "let gCounter: i32 = 0;",
         "@unsafe",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  gCounter = gCounter + 1;",
         "  return gCounter;",
         "}",
@@ -7452,8 +7464,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     fs.writeFileSync(
       s165FfiBadMs,
       [
-        "declare fn rawExt(x: i32): i32;",
-        "export fn main(): i32 {",
+        "declare function rawExt(x: i32): i32;",
+        "export function main(): i32 {",
         "  return rawExt(1);",
         "}",
         "",
@@ -7589,16 +7601,16 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  return n;",
         "}",
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(256);",
         "",
         "  // 1. Dedicated scratch shadow-stack lowering even when escaping alloc exists",
         "  let scSrc: ptr<u8> = " + JSON.stringify([
-          "declare fn alloc(n: i32): usize;",
-          "fn scratchMark(): usize { return 64; }",
-          "fn scratchAlloc(n: i32): usize { return 64; }",
-          "fn scratchReset(m: usize): void {}",
-          "export fn mkEscapingPair(): usize {",
+          "declare function alloc(n: i32): usize;",
+          "function scratchMark(): usize { return 64; }",
+          "function scratchAlloc(n: i32): usize { return 64; }",
+          "function scratchReset(m: usize): void {}",
+          "export function mkEscapingPair(): usize {",
           "  let scratch: ptr<i32> = alloc(32) as ptr<i32>;",
           "  scratch[0] = 21;",
           "  let ret: ptr<i32> = alloc(16) as ptr<i32>;",
@@ -7615,10 +7627,10 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  // 2. Struct-field { data, len } and non-adjacent (buf, tag, bufLen) slice bounds checks",
         "  let slSrc: ptr<u8> = " + JSON.stringify([
           "struct IntSlice { data: ptr<i32>; len: i32; }",
-          "export fn getStructSlice(s: IntSlice, idx: i32): i32 {",
+          "export function getStructSlice(s: IntSlice, idx: i32): i32 {",
           "  return s.data[idx];",
           "}",
-          "export fn getNonAdj(buf: ptr<i32>, tag: i32, bufLen: i32, idx: i32): i32 {",
+          "export function getNonAdj(buf: ptr<i32>, tag: i32, bufLen: i32, idx: i32): i32 {",
           "  return buf[idx] + tag;",
           "}",
         ].join(" ")) + " as ptr<u8>;",
@@ -7629,7 +7641,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (ownershipBoundsChecksInsertedCount() < 2) return 4;",
         "",
         "  let naElideSrc: ptr<u8> = " + JSON.stringify([
-          "export fn sumNonAdj(buf: ptr<i32>, tag: i32, bufLen: i32): i32 {",
+          "export function sumNonAdj(buf: ptr<i32>, tag: i32, bufLen: i32): i32 {",
           "  let acc: i32 = tag;",
           "  for (let i: i32 = 0; i < bufLen; i += 1) { acc += buf[i]; }",
           "  return acc;",
@@ -7644,7 +7656,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  // 3. Conditional BST / parent graph while-loop folding",
         "  let bstSrc: ptr<u8> = " + JSON.stringify([
           "struct GraphNode { val: i32; left: GraphNode; right: GraphNode; parent: GraphNode; }",
-          "export fn walkBstAndParent(root: GraphNode, leaf: GraphNode, key: i32): i32 {",
+          "export function walkBstAndParent(root: GraphNode, leaf: GraphNode, key: i32): i32 {",
           "  let cur: GraphNode = root;",
           "  let acc: i32 = 0;",
           "  while (cur != 0) {",
@@ -7664,15 +7676,15 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "",
         "  // 4. @safe_indirect exempts validated indirect calls under --safe-memory",
         "  let indOkSrc: ptr<u8> = " + JSON.stringify(
-          "fn callee(): i32 { return 1; } @safe_indirect export fn caller(): i32 { return callee(); }"
+          "function callee(): i32 { return 1; } @safe_indirect export function caller(): i32 { return callee(); }"
         ) + " as ptr<u8>;",
         "  let indOkProg: usize = parseProgram(tokenize(indOkSrc as usize, strLen(indOkSrc)));",
         "  checkProgram(indOkProg);",
-        "  let f1: AstNode = changetype<AstNode>(changetype<AstNode>(indOkProg).firstChild);",
-        "  let callerNode: AstNode = changetype<AstNode>(f1.next);",
-        "  let blkNode: AstNode = changetype<AstNode>(callerNode.right);",
-        "  let retNode: AstNode = changetype<AstNode>(blkNode.firstChild);",
-        "  let callNode: AstNode = changetype<AstNode>(retNode.left);",
+        "  let f1: AstNode = (((indOkProg as AstNode).firstChild) as AstNode);",
+        "  let callerNode: AstNode = (f1.next as AstNode);",
+        "  let blkNode: AstNode = (callerNode.right as AstNode);",
+        "  let retNode: AstNode = (blkNode.firstChild as AstNode);",
+        "  let callNode: AstNode = (retNode.left as AstNode);",
         "  callNode.left = newNode(NK_BINARY, 1, 1);",
         "  callNode.resolvedIdx = -1;",
         "  if (verifyOwnershipProgramMode(indOkProg, false, true, 0) != 0) return 10;",
@@ -7688,7 +7700,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       [
         'import { alloc, arenaInit, scratchAlloc, scratchMark, scratchReset } from "../stage0/arena";',
         "struct IntSlice { data: ptr<i32>; len: i32; }",
-        "export fn mkEscapingPair(): ptr<i32> {",
+        "export function mkEscapingPair(): ptr<i32> {",
         "  let scratch: ptr<i32> = alloc(32) as ptr<i32>;",
         "  scratch[0] = 19;",
         "  scratch[1] = 23;",
@@ -7696,13 +7708,13 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  ret[0] = scratch[0] + scratch[1];",
         "  return ret;",
         "}",
-        "export fn getSliceItem(s: IntSlice, idx: i32): i32 {",
+        "export function getSliceItem(s: IntSlice, idx: i32): i32 {",
         "  return s.data[idx];",
         "}",
-        "export fn getNonAdj(buf: ptr<i32>, tag: i32, bufLen: i32, idx: i32): i32 {",
+        "export function getNonAdj(buf: ptr<i32>, tag: i32, bufLen: i32, idx: i32): i32 {",
         "  return buf[idx] + tag;",
         "}",
-        "export fn testSafe(): i32 {",
+        "export function testSafe(): i32 {",
         "  arenaInit(32);",
         "  let m0: usize = scratchMark();",
         "  let p: ptr<i32> = mkEscapingPair();",
@@ -7720,7 +7732,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (getNonAdj(arr, 7, 3, 2) != 37) return 4;",
         "  return 0;",
         "}",
-        "export fn trapStructOob(): i32 {",
+        "export function trapStructOob(): i32 {",
         "  arenaInit(32);",
         "  let arr: ptr<i32> = alloc(12) as ptr<i32>;",
         "  let s: IntSlice = alloc(16) as IntSlice;",
@@ -7728,7 +7740,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  s.len = 3;",
         "  return getSliceItem(s, 3);",
         "}",
-        "export fn trapStructNeg(): i32 {",
+        "export function trapStructNeg(): i32 {",
         "  arenaInit(32);",
         "  let arr: ptr<i32> = alloc(12) as ptr<i32>;",
         "  let s: IntSlice = alloc(16) as IntSlice;",
@@ -7736,7 +7748,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  s.len = 3;",
         "  return getSliceItem(s, -1);",
         "}",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  if (testSafe() != 0) return 1;",
         "  let arr: ptr<i32> = alloc(12) as ptr<i32>;",
         "  return getNonAdj(arr, 7, 3, 4);",
@@ -7820,20 +7832,20 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { spscNew, spscTrySend, spscTryRecv, spscSend, spscRecv, spscLen, spscCap } from "../std/sync/channel";',
         'import { arcAllocAtomic, arcStrongCount, arcWeakRetain, arcWeakUpgrade, arcWeakRelease, __ms_arc_atomic_retain, __ms_arc_atomic_release } from "../std/alloc/arc-rt";',
         "",
-        "export fn rangeSumWorker(lo: i32, hi: i32, ctxPtr: usize): i32 {",
+        "export function rangeSumWorker(lo: i32, hi: i32, ctxPtr: usize): i32 {",
         "  let acc: i32 = 0;",
         "  for (let i: i32 = lo; i < hi; i++) acc += i;",
         "  atomicAdd<i32>(ctxPtr, acc, 3);",
         "  return 0;",
         "}",
         "",
-        "export fn scopeMulFn(arg: usize): i32 {",
+        "export function scopeMulFn(arg: usize): i32 {",
         "  return (arg as i32) * 10;",
         "}",
         "",
         "struct MtRtCtx { spsc: usize; cv: usize; mtx: usize; flagPtr: usize; donePtr: usize; }",
-        "export fn mtProducerWorker(p: usize): i32 {",
-        "  let c: MtRtCtx = changetype<MtRtCtx>(p);",
+        "export function mtProducerWorker(p: usize): i32 {",
+        "  let c: MtRtCtx = (p as MtRtCtx);",
         "  for (let i: i32 = 1; i <= 10; i++) {",
         "    spscSend(c.spsc, i as i64);",
         "  }",
@@ -7844,12 +7856,12 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  return 0;",
         "}",
         "",
-        "export fn dropArcHook(objPtr: usize): i32 {",
+        "export function dropArcHook(objPtr: usize): i32 {",
         "  atomicAdd<i32>(objPtr, 100, 3);",
         "  return 0;",
         "}",
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(64);",
         "  // 1. poolParallelFor (works both MT and single-thread fallback)",
         "  let sumBox: usize = alloc(16);",
@@ -7900,7 +7912,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "    if (tmo != 2) return 15;",
         "",
         "    let mtCtxPtr: usize = alloc(sizeof(MtRtCtx));",
-        "    let mc: MtRtCtx = changetype<MtRtCtx>(mtCtxPtr);",
+        "    let mc: MtRtCtx = (mtCtxPtr as MtRtCtx);",
         "    let flgBox: usize = alloc(16);",
         "    atomicStore<i32>(flgBox, 0, 3);",
         "    mc.spsc = spsc; mc.cv = cv; mc.mtx = mtx; mc.flagPtr = flgBox; mc.donePtr = flgBox + 4;",
@@ -7927,23 +7939,23 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "@shared",
         "class SharedBox { v: i32; }",
         "class Boxed { v: i32; }",
-        "fn useShared(b: SharedBox): void {}",
-        "fn useBox(b: Boxed): void {}",
-        "fn coroSetState(f: usize, s: i32): void { let x: i32 = s; while (x < 0) { x += 1; } }",
-        "fn parWorker(): i32 { return 0; }",
+        "function useShared(b: SharedBox): void {}",
+        "function useBox(b: Boxed): void {}",
+        "function coroSetState(f: usize, s: i32): void { let x: i32 = s; while (x < 0) { x += 1; } }",
+        "function parWorker(): i32 { return 0; }",
         "@parallel",
-        "export fn parKernelWork(out: ptr<i32>): i32 {",
+        "export function parKernelWork(out: ptr<i32>): i32 {",
         "  for (let i: i32 = 0; i < 4; i++) {",
         "    out[i] = i * 2;",
         "  }",
         "  return 0;",
         "}",
         "@async",
-        "export fn coAsyncWork(x: i32): i32 {",
+        "export function coAsyncWork(x: i32): i32 {",
         "  coroSetState(0, 1);",
         "  return x + 1;",
         "}",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(16);",
         "  let sb: SharedBox = SharedBox { v: 7 };",
         "  useShared(sb);",
@@ -7968,7 +7980,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         'import { asyncStateMachinesGenerated, asyncGeneratedPollFn } from "../src/passes/async-lower";',
         'import { arcProgram, arcAtomicInsertedCount, arcAtomicRetainInsertedCount } from "../src/passes/arc";',
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(64);",
         "  if (host_arg_count() < 1) return 1;",
         "  let pBuf: usize = alloc(256);",
@@ -7978,11 +7990,11 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  if (prog == 0) return 2;",
         "  if (parallelOutlinedCount() < 1) return 3;",
         "  if (asyncStateMachinesGenerated() < 1) return 4;",
-        "  let cur: usize = changetype<AstNode>(prog).firstChild;",
+        "  let cur: usize = (prog as AstNode).firstChild;",
         "  let foundParFn: usize = 0;",
         "  let foundAsyncPoll: usize = 0;",
         "  while (cur != 0) {",
-        "    let dn: AstNode = changetype<AstNode>(cur);",
+        "    let dn: AstNode = (cur as AstNode);",
         "    if (dn.kind == NK_FN) {",
         "      let poll: usize = asyncGeneratedPollFn(cur);",
         "      if (poll != 0) foundAsyncPoll = poll;",
@@ -8058,7 +8070,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         '  INV_AFFINE, INV_NONLINEAR, INV_UNIT, PEEL_EXP,',
         '  isolateLinear, isolateQuadraticBranch, isolateHarmonic, isolateLambertW, isolateTreePeelTrig',
         '} from "../dsl/inversion";',
-        'import { aliasEnvNew, aliasUnify, aliasAreAliased } from "../std/formal/alias-domain";',
+        'import { aliasEnvNew, aliasUnify, aliasAreAliased } from "../std/verify/alias-domain";',
         'import { semTagTableNew, semTagSet, semTagHas, SEM_TAG_EQUATION, SEM_TAG_PORT } from "../dsl/semantic-tags";',
         'import {',
         '  writebackBatchNew, writebackAddEdit, writebackApplyEdits,',
@@ -8080,7 +8092,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  return 1;",
         "}",
         "",
-        "export fn main(): i32 {",
+        "export function main(): i32 {",
         "  arenaInit(32);",
         "  // 1. ThreadHypergraph + PolyglotArena",
         "  let hg: usize = threadHypergraphNew(32);",
@@ -8113,14 +8125,14 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  let srcOut: usize = bufNew(32);",
         "  let tgtOut: usize = bufNew(32);",
         '  let k1: i32 = invertExpression("x * 2 + 5" as usize, 9, "y" as usize, 1, 0, 0, invOut, srcOut, tgtOut);',
-        "  let invB: Buf = changetype<Buf>(invOut);",
+        "  let invB: Buf = (invOut as Buf);",
         '  if (k1 != INV_AFFINE || strEq(invB.data as usize, invB.len, "(y - 5) / 2" as ptr<u8>, 11) == 0) return 21;',
         "  let inv2: usize = bufNew(128);",
         '  let k2: i32 = invertExpression("(T - 273.15) * 1.8" as usize, 18, "F" as usize, 1, 0, 0, inv2, bufNew(16), bufNew(16));',
         "  if (k2 != INV_UNIT) return 22;",
         "  let trOut: usize = bufNew(128);",
         '  translateExpression("der(x) <> y ^ 2" as usize, 15, DIALECT_MODELICA_TO_SYSML2, trOut);',
-        "  let trB: Buf = changetype<Buf>(trOut);",
+        "  let trB: Buf = (trOut as Buf);",
         '  if (strEq(trB.data as usize, trB.len, "rate(x) != y ** 2" as ptr<u8>, 17) == 0) return 23;',
         "  let rQuad: f64 = isolateQuadraticBranch(1.0, -5.0, 6.0, 1.0);",
         "  if (rQuad < 1.999 || rQuad > 3.001) return 24;",
@@ -8147,7 +8159,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         '  writebackAddEdit(wb, 0, 1, "X" as usize, 1);',
         "  let wbOut: usize = bufNew(64);",
         '  writebackApplyEdits("a = 10;" as usize, 7, wb, wbOut);',
-        "  let wbB: Buf = changetype<Buf>(wbOut);",
+        "  let wbB: Buf = (wbOut as Buf);",
         '  if (strEq(wbB.data as usize, wbB.len, "X = 99;" as ptr<u8>, 7) == 0) return 31;',
         "  let ss: usize = sectionSchemaNew(\"JUNCTIONS\" as usize, 9, SEC_KIND_POSITIONAL, 1);",
         "  sectionSchemaAddField(ss, \"Elev\" as usize, 4, SEC_FIELD_F64, 0, 0);",
@@ -8163,7 +8175,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         "  let xmlLen: i32 = 55;",
         "  let docPtr: usize = xmlNewDoc(xmlSrc as usize, xmlLen);",
         "  xmlParse(docPtr);",
-        "  let d: XmlDoc = changetype<XmlDoc>(docPtr);",
+        "  let d: XmlDoc = (docPtr as XmlDoc);",
         "  if (d.rootId < 0) return 40;",
         "  let spBase: usize = alloc(16);",
         "  let sp0: ptr<i32> = spBase as ptr<i32>;",
@@ -8192,7 +8204,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         '  ak[0] = "v" as usize; akl[0] = 1;',
         '  av[0] = "a&b" as usize; avl[0] = 3;',
         '  unparseXmlElement("tag" as usize, 3, ak, akl, av, avl, 1, 0, 0, 39, xuOut);',
-        "  let xuB: Buf = changetype<Buf>(xuOut);",
+        "  let xuB: Buf = (xuOut as Buf);",
         '  if (strEq(xuB.data as usize, xuB.len, "<tag v=\'a&amp;b\' />" as ptr<u8>, 19) == 0) return 48;',
         "",
         "  // 5. TextMate .tmLanguage.json emitter",
@@ -8207,7 +8219,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_s210_dsl_ports.ms", "-o", "dist/tmp_s210_dsl_ports.wasm"]);
       const res = spawnSync("node", [runWasm, "dist/tmp_s210_dsl_ports.wasm"], { cwd: pkgDir, encoding: "utf8" });
       assert.equal(res.status, 0, `expected Stage 210 exit 0, got ${res.status}: ${res.stderr}`);
-      console.log("   OK: Stage 210 dsl/{polyglot,inversion,semantic-tags,projection,xml,unparser-adapters} & std/formal/alias-domain verified");
+      console.log("   OK: Stage 210 dsl/{polyglot,inversion,semantic-tags,projection,xml,unparser-adapters} & std/verify/alias-domain verified");
     } finally {
       for (const f of [testPath, testWasm]) {
         if (fs.existsSync(f)) fs.unlinkSync(f);
@@ -8225,9 +8237,9 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       s211Path,
       [
         'import { alloc } from "../stage0/arena";',
-        'import { QUERY_DUR_LOW, queryBeginCompute, queryBeginComputeWith, queryCheckMemo, queryCheckMemoWith, queryCollectDirty, queryDbStructureRevision, queryEndCompute, queryGetInputPtr, queryMemoArgsHash, queryMemoBackdates, queryMemoRecomputes, queryMemoValPtr, queryNew, querySetInput, querySpecifyWith } from "../std/incremental/query";',
-        'import { WS_DOMAIN_MODELICA, wsBeginResourceUpdate, wsFinishResourceUpdate, wsGetSymbolById, wsLastChangedCount, wsLastStructuralChangedCount, wsNew, wsResolvePolyglotSymbol, wsSpecializeSymbol, wsSymbolCount, wsUpsertSymbol, wsVirtualArgsHash, wsVirtualBase } from "../std/incremental/workspace-index";',
-        'import { LINT_STEP_DONE, LINT_STEP_TASK, lintCacheHits, lintDiagCount, lintDiagSymbol, lintEmitDiag, lintEvictSymbolDiags, lintMarkSymbolDirty, lintNextPendingTask, lintRegisterRule, lintResetCursor, lintRunnerNew, lintSetResourceFilter, lintStoreSymbolCache } from "../std/incremental/lint-runner";',
+        'import { QUERY_DUR_LOW, queryBeginCompute, queryBeginComputeWith, queryCheckMemo, queryCheckMemoWith, queryCollectDirty, queryDbStructureRevision, queryEndCompute, queryGetInputPtr, queryMemoArgsHash, queryMemoBackdates, queryMemoRecomputes, queryMemoValPtr, queryNew, querySetInput, querySpecifyWith } from "../std/query/query";',
+        'import { WS_DOMAIN_MODELICA, wsBeginResourceUpdate, wsFinishResourceUpdate, wsGetSymbolById, wsLastChangedCount, wsLastStructuralChangedCount, wsNew, wsResolvePolyglotSymbol, wsSpecializeSymbol, wsSymbolCount, wsUpsertSymbol, wsVirtualArgsHash, wsVirtualBase } from "../std/query/workspace-index";',
+        'import { LINT_STEP_DONE, LINT_STEP_TASK, lintCacheHits, lintDiagCount, lintDiagSymbol, lintEmitDiag, lintEvictSymbolDiags, lintMarkSymbolDirty, lintNextPendingTask, lintRegisterRule, lintResetCursor, lintRunnerNew, lintSetResourceFilter, lintStoreSymbolCache } from "../std/query/lint-runner";',
         "",
         "function evalA(db: usize, key: i32): i32 {",
         "  let h: i32 = queryCheckMemo(db, 1, key);",
@@ -8370,10 +8382,10 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       [
         'import { alloc } from "../stage0/arena";',
         'import { cstAddChild, cstNewArena, cstNewNode } from "../dsl/linear-cst";',
-        'import { QUERY_CYCLE_CONVERGED, QUERY_DUR_HIGH, QUERY_DUR_LOW, QUERY_STATUS_PROVISIONAL, queryBeginCompute, queryBeginCycleWith, queryCheckMemoOrProvisionalWith, queryCollectDirtyByName, queryCollectDirtyDomain, queryDependOnName, queryEndCompute, queryGetDomainDurability, queryGetDomainRevision, queryInvalidateByName, queryInvalidateDomain, queryMemoValPtr, queryNew, querySetDomainDurability, queryStepCycle } from "../std/incremental/query";',
-        'import { WS_DOMAIN_MODELICA, WS_DOMAIN_SYSML, wsBeginResourceUpdate, wsFinishResourceUpdate, wsGetCstNodeRange, wsGetCstText, wsGetResourceDurability, wsIsSubtypeOf, wsNew, wsRegisterDocument, wsRegisterTaxonomy, wsSetResourceDurability, wsUpsertSymbol } from "../std/incremental/workspace-index";',
-        'import { checkAlgebraicLoops, checkEquationBalance, computeGeometricShapeBinding, computePhysicalQuantityParity } from "../std/incremental/domain-helpers";',
-        'import { LINT_Q_BASE, lintEmitDiag, lintMarkDomainDirtyTransitive, lintMarkNameDirtyTransitive, lintPreflight, lintRegisterRule, lintResolveDiagRange, lintRunnerNew, lintStoreSymbolCache } from "../std/incremental/lint-runner";',
+        'import { QUERY_CYCLE_CONVERGED, QUERY_DUR_HIGH, QUERY_DUR_LOW, QUERY_STATUS_PROVISIONAL, queryBeginCompute, queryBeginCycleWith, queryCheckMemoOrProvisionalWith, queryCollectDirtyByName, queryCollectDirtyDomain, queryDependOnName, queryEndCompute, queryGetDomainDurability, queryGetDomainRevision, queryInvalidateByName, queryInvalidateDomain, queryMemoValPtr, queryNew, querySetDomainDurability, queryStepCycle } from "../std/query/query";',
+        'import { WS_DOMAIN_MODELICA, WS_DOMAIN_SYSML, wsBeginResourceUpdate, wsFinishResourceUpdate, wsGetCstNodeRange, wsGetCstText, wsGetResourceDurability, wsIsSubtypeOf, wsNew, wsRegisterDocument, wsRegisterTaxonomy, wsSetResourceDurability, wsUpsertSymbol } from "../std/query/workspace-index";',
+        'import { checkAlgebraicLoops, checkEquationBalance, computeGeometricShapeBinding, computePhysicalQuantityParity } from "../std/query/domain-helpers";',
+        'import { LINT_Q_BASE, lintEmitDiag, lintMarkDomainDirtyTransitive, lintMarkNameDirtyTransitive, lintPreflight, lintRegisterRule, lintResolveDiagRange, lintRunnerNew, lintStoreSymbolCache } from "../std/query/lint-runner";',
         "",
         "export function main(): i32 {",
         "  let db: usize = queryNew(16384);",
@@ -8483,7 +8495,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       s222Path,
       [
         'import { alloc } from "../stage0/arena";',
-        'import { QUERY_DUR_LOW, queryAbortCompute, queryBeginBatch, queryBeginCompute, queryCheckMemo, queryDbLiveMemos, queryDbRevision, queryEndBatch, queryEndCompute, queryEvictMemo, queryGetInputPtr, queryLiveMemoBytes, queryMemoRecomputes, queryNew, querySetInput } from "../std/incremental/query";',
+        'import { QUERY_DUR_LOW, queryAbortCompute, queryBeginBatch, queryBeginCompute, queryCheckMemo, queryDbLiveMemos, queryDbRevision, queryEndBatch, queryEndCompute, queryEvictMemo, queryGetInputPtr, queryLiveMemoBytes, queryMemoRecomputes, queryNew, querySetInput } from "../std/query/query";',
         "",
         "function evalManyDeps(db: usize): i32 {",
         "  let h: i32 = queryCheckMemo(db, 1, 1);",
@@ -8558,8 +8570,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       s223Path,
       [
         'import { alloc } from "../stage0/arena";',
-        'import { QUERY_CLAIM_CLAIMED, QUERY_CLAIM_HIT, QUERY_DUR_HIGH, QUERY_DUR_LOW, queryBeginComputeWith, queryBumpStructureRevision, queryCheckMemoWith, queryDbStructureRevision, queryDependOnName, queryEndCompute, queryFindStaleDepWith, queryGetDomainDurability, queryGetDomainRevision, queryGetInputPtr, queryInvalidateByName, queryInvalidateDomain, queryLoadSnapshot, queryMemoValPtr, queryNew, querySaveSnapshot, querySetDomainDurability, querySetInput } from "../std/incremental/query";',
-        'import { querySharedClaimForMemo, querySharedInit, querySharedPublishForMemo } from "../std/incremental/shared-query";',
+        'import { QUERY_CLAIM_CLAIMED, QUERY_CLAIM_HIT, QUERY_DUR_HIGH, QUERY_DUR_LOW, queryBeginComputeWith, queryBumpStructureRevision, queryCheckMemoWith, queryDbStructureRevision, queryDependOnName, queryEndCompute, queryFindStaleDepWith, queryGetDomainDurability, queryGetDomainRevision, queryGetInputPtr, queryInvalidateByName, queryInvalidateDomain, queryLoadSnapshot, queryMemoValPtr, queryNew, querySaveSnapshot, querySetDomainDurability, querySetInput } from "../std/query/query";',
+        'import { querySharedClaimForMemo, querySharedInit, querySharedPublishForMemo } from "../std/query/shared-query";',
         "",
         "export function main(): i32 {",
         "  let db: usize = queryNew(65536);",
@@ -8650,8 +8662,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       s224Path,
       [
         'import { alloc } from "../stage0/arena";',
-        'import { QUERY_DUR_HIGH, QUERY_DUR_LOW, queryBeginCompute, queryBumpStructureRevision, queryCheckMemo, queryCompact, queryDbStructureRevision, queryEndCompute, queryGetDomainRevision, queryGetInputPtr, queryInvalidateDomain, queryIsMemoDirty, queryMemoRecomputes, queryMemoValPtr, queryMergeSnapshot, queryNew, querySaveSnapshot, querySetDomainDurability, querySetInput } from "../std/incremental/query";',
-        'import { WS_DOMAIN_MODELICA, wsBeginResourceUpdate, wsCompactStrings, wsFinishResourceUpdate, wsGetCstText, wsIsSubtypeOf, wsNew, wsRegisterDocument, wsRegisterTaxonomy, wsUpsertSymbol } from "../std/incremental/workspace-index";',
+        'import { QUERY_DUR_HIGH, QUERY_DUR_LOW, queryBeginCompute, queryBumpStructureRevision, queryCheckMemo, queryCompact, queryDbStructureRevision, queryEndCompute, queryGetDomainRevision, queryGetInputPtr, queryInvalidateDomain, queryIsMemoDirty, queryMemoRecomputes, queryMemoValPtr, queryMergeSnapshot, queryNew, querySaveSnapshot, querySetDomainDurability, querySetInput } from "../std/query/query";',
+        'import { WS_DOMAIN_MODELICA, wsBeginResourceUpdate, wsCompactStrings, wsFinishResourceUpdate, wsGetCstText, wsIsSubtypeOf, wsNew, wsRegisterDocument, wsRegisterTaxonomy, wsUpsertSymbol } from "../std/query/workspace-index";',
         "",
         "function evalChain(db: usize, lvl: i32): i32 {",
         "  let h: i32 = queryCheckMemo(db, 1, lvl);",

@@ -104,6 +104,7 @@
     "lint:manifests": "npx tsx scripts/lint/lint-package-manifests.ts",
     "lint:repo": "npx tsx scripts/lint/repo-doctor.ts",
     "lint:scripts": "eslint scripts eslint.config.ts --no-warn-ignored",
+    "lint:std-layers": "node scripts/lint/std-layers.mjs --strict",
     "lint:types-ratchet": "npx tsx scripts/lint/lint-type-safety-ratchet.ts",
     "lint:versions": "npx tsx scripts/release/sync-versions.ts --check",
     "package:ide:extension": "pnpm --filter @modelscript/ide run build-extension && (cd apps/ide/dist/extension && npx --yes @vscode/vsce@3.3.2 package --no-dependencies --out ../)",

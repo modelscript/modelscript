@@ -64,7 +64,7 @@ function waitTableSwap(mPtr: usize, oldTbl: usize): usize {
 }
 
 export function cmapNew(capPow2: i32): usize {
-  let req: i32 = capPow2 > 0 ? capPow2 : 16;
+  let req: i32 = capPow2 if capPow2 > 0 else 16;
   let cap: i32 = 2;
   while (cap < req) {
     cap = cap << 1;
@@ -309,7 +309,7 @@ export function cmapDelete(mPtr: usize, key: i32): bool {
       if (st == SLOT_READY && atomicLoad<i32>(slot + 4, ORDER_RELAXED) == key) {
         let prevR: i32 = atomicCas<i32>(slot, SLOT_READY, SLOT_WRITING, ORDER_SEQCST);
         if (prevR == SLOT_READY) {
-          atomicStore<i64>(slot + 8, 0 as i64, ORDER_RELAXED);
+          atomicStore<i64>(slot + 8, 0i64, ORDER_RELAXED);
           atomicAdd<i32>(mPtr + OFF_LEN, -1, ORDER_RELAXED);
           atomicAdd<i32>(mPtr + OFF_TOMBSTONES, 1, ORDER_RELAXED);
           atomicStore<i32>(slot, SLOT_TOMBSTONE, ORDER_RELEASE);

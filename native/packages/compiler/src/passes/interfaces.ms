@@ -1,0 +1,681 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Interface-typed values (dynamic dispatch) by whole-program lowering.
+//
+// An `interface Sink { put(v: i32): i32; }` used as a *type* (parameter, field, local, return type) becomes a
+// generated class `Sink__dyn { tag: i32; data: usize }`:
+//   * converting a value of an implementing type `X` (`struct X implements Sink` or `extend X implements Sink`)
+//     to `Sink` calls the generated `Sink__dyn_from_X(v)` (boxing: the data word is the object pointer; a value
+//     struct is copied into the box),
+//   * a method call on a `Sink` calls the generated dispatcher `Sink__dyn_put(self, v)`, which switches on `tag`
+//     and calls the implementing type's method.
+// Dispatch is therefore a closed-world tag switch (no vtables or indirect calls), which is exact because the
+// whole program is compiled at once. Generic bounds (`<T: Sink>`) keep using the trait directly.
+// Runs after monomorphization and before value-struct lowering; type information comes from monomorph.ms.
+import { alloc } from "@modelscript/std/mem/arena";
+import { StringView } from "@modelscript/std/text/string-view";
+import { TK_EQ, TK_EQEQ } from "../parse/tokens";
+import {
+  AstNode,
+  NodeKind,
+  appendChild,
+  makeBlock,
+  makeCall,
+  makeIdent,
+  makeIdentView,
+  makeInt,
+  makeMember,
+  makeParam,
+  makeType,
+  makeTypeView,
+  newNode,
+} from "../ir/ast";
+import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
+
+function concat3(a: StringView, mid: StringView, b: StringView): StringView {
+  let alen = a.len as i32;
+  let mlen = mid.len as i32;
+  let blen = b.len as i32;
+  let total = alen + mlen + blen;
+  let buf = alloc((total + 1) as usize) as u8*;
+  for (let i = 0; i < alen; i += 1) buf[i] = a.data[i];
+  for (let j = 0; j < mlen; j += 1) buf[alen + j] = mid.data[j];
+  for (let k = 0; k < blen; k += 1) buf[alen + mlen + k] = b.data[k];
+  buf[total] = 0 as u8;
+  return StringView.fromBytes(buf, total as isize);
+}
+
+function dynName(t: AstNode): StringView {
+  return concat3(t.nameView(), StringView.fromCString("__dyn" as usize), StringView.new(0, 0));
+}
+
+function fromName(t: AstNode, implName: StringView): StringView {
+  return concat3(t.nameView(), StringView.fromCString("__dyn_from_" as usize), implName);
+}
+
+function dispatchName(t: AstNode, methodName: StringView): StringView {
+  return concat3(t.nameView(), StringView.fromCString("__dyn_" as usize), methodName);
+}
+
+function boxName(t: AstNode, implName: StringView): StringView {
+  return concat3(t.nameView(), StringView.fromCString("__box_" as usize), implName);
+}
+
+function cloneType(ty: AstNode?): AstNode? {
+  if (ty == null) return null;
+  let c = makeTypeView(ty.nameView(), ty.line, ty.col);
+  let ch = ty.firstChild;
+  while (ch != null) {
+    appendChild(c, cloneType(ch));
+    ch = ch.next;
+  }
+  return c;
+}
+
+function isReceiverParam(p: AstNode): bool {
+  return p.hasName(StringView.fromCString("this" as usize)) || p.hasName(StringView.fromCString("self" as usize));
+}
+
+function isValueStructDecl(decl: AstNode): bool {
+  if (decl.kind != NodeKind.Struct) return false;
+  let refName = StringView.fromCString("reference" as usize);
+  let a = decl.extra;
+  while (a != null) {
+    if (a.hasName(refName)) return false;
+    a = a.next;
+  }
+  return true;
+}
+
+// `X1_m((self.data as X1), args...)`, omitting the receiver when the implementation does not take `this`.
+function makeImplCall(fnNode: AstNode, implDecl: AstNode, sigFn: AstNode, line: i32, col: i32): AstNode {
+  let call = makeCall(makeIdentView(fnNode.nameView(), line, col), line, col);
+  let first = fnNode.firstChild;
+  if (first != null && isReceiverParam(first)) {
+    let cast = newNode(NodeKind.Cast, line, col);
+    cast.left = makeMember(makeIdent("self" as usize, 4, line, col), "data" as usize, 4, line, col);
+    cast.typeNode = makeTypeView(implDecl.nameView(), line, col);
+    appendChild(call, cast);
+  }
+  let p = sigFn.firstChild;
+  while (p != null) {
+    appendChild(call, makeIdentView(p.nameView(), line, col));
+    p = p.next;
+  }
+  return call;
+}
+
+class TraitImpl {
+  decl: AstNode;
+  tag: i32;
+  next: TraitImpl?;
+}
+
+class TraitEntry {
+  decl: AstNode;
+  used: bool;
+  implsHead: TraitImpl?;
+  implsTail: TraitImpl?;
+  implCount: i32;
+  next: TraitEntry?;
+}
+
+class InterfaceFnSnap {
+  node: AstNode;
+  next: InterfaceFnSnap?;
+}
+
+class InterfacePass {
+  private prog: AstNode;
+  private traitsHead: TraitEntry?;
+  private traitsTail: TraitEntry?;
+  private hasImpls: bool;
+
+  constructor(prog: AstNode) {
+    this.prog = prog;
+    this.traitsHead = null;
+    this.traitsTail = null;
+    this.hasImpls = false;
+  }
+
+  private findTrait(name: StringView): TraitEntry? {
+    let tr = this.traitsHead;
+    while (tr != null) {
+      if (tr.decl.hasName(name)) return tr;
+      tr = tr.next;
+    }
+    return null;
+  }
+
+  private addImpl(tr: TraitEntry, decl: AstNode): void {
+    let im = tr.implsHead;
+    while (im != null) {
+      if (im.decl == decl) return;
+      im = im.next;
+    }
+    let tag = tr.implCount + 1;
+    let entry = TraitImpl { decl: decl, tag: tag, next: null };
+    let it = tr.implsTail;
+    if (it == null) {
+      tr.implsHead = entry;
+      tr.implsTail = entry;
+    } else {
+      it.next = entry;
+      tr.implsTail = entry;
+    }
+    tr.implCount = tag;
+    this.hasImpls = true;
+  }
+
+  private implTagOf(tr: TraitEntry, name: StringView): i32 {
+    let im = tr.implsHead;
+    while (im != null) {
+      if (im.decl.hasName(name)) return im.tag;
+      im = im.next;
+    }
+    return 0;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Collection
+  // ---------------------------------------------------------------------------------------------
+
+  private collectTraitsAndImpls(): void {
+    this.traitsHead = null;
+    this.traitsTail = null;
+    this.hasImpls = false;
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      let d = cur;
+      if (d.kind == NodeKind.Trait && d.left == null) {
+        let entry = TraitEntry {
+          decl: d,
+          used: false,
+          implsHead: null,
+          implsTail: null,
+          implCount: 0,
+          next: null,
+        };
+        let tt = this.traitsTail;
+        if (tt == null) {
+          this.traitsHead = entry;
+          this.traitsTail = entry;
+        } else {
+          tt.next = entry;
+          this.traitsTail = entry;
+        }
+      }
+      cur = d.next;
+    }
+    if (this.traitsHead == null) return;
+    cur = this.prog.firstChild;
+    while (cur != null) {
+      let d = cur;
+      if ((d.kind == NodeKind.Struct || d.kind == NodeKind.Class) && d.left == null) {
+        let t = d.typeNode;
+        while (t != null) {
+          if (t.kind == NodeKind.TypeNamed) {
+            let tr = this.findTrait(t.nameView());
+            if (tr != null) this.addImpl(tr, d);
+          }
+          t = t.next;
+        }
+      } else if (d.kind == NodeKind.Impl && d.nameLen > 0) {
+        let tyNode = d.typeNode;
+        if (tyNode != null) {
+          let tr = this.findTrait(d.nameView());
+          if (tr != null && tyNode.kind == NodeKind.TypeNamed) {
+            let target = findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Class, tyNode.namePtr, tyNode.nameLen);
+            if (target != null) this.addImpl(tr, target);
+          }
+        }
+      }
+      cur = d.next;
+    }
+  }
+
+  // Trait entry a plain type node names (only traits that are used as types and have implementors).
+  private activeTraitOfType(ty: AstNode?): TraitEntry? {
+    if (ty == null) return null;
+    if (ty.kind != NodeKind.TypeNamed || ty.firstChild != null) return null;
+    let tr = this.findTrait(ty.nameView());
+    if (tr == null || !tr.used) return null;
+    return tr;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Type positions: usage scan and renaming
+  // ---------------------------------------------------------------------------------------------
+
+  private visitTypeTree(ty: AstNode?, rename: bool): void {
+    let t = ty;
+    while (t != null) {
+      let tn = t;
+      if (tn.kind == NodeKind.TypeNamed) {
+        let fc = tn.firstChild;
+        if (fc == null) {
+          let tr = this.findTrait(tn.nameView());
+          if (tr != null) {
+            if (!rename) {
+              tr.used = true;
+            } else if (tr.used && tr.implCount > 0) {
+              let dn = dynName(tr.decl);
+              tn.namePtr = dn.data as usize;
+              tn.nameLen = dn.len as i32;
+            }
+          }
+        } else {
+          this.visitTypeTree(fc, rename);
+        }
+        let r = tn.right;
+        if (r != null) this.visitTypeTree(r, rename);
+      }
+      // Only the node itself, not its `next` siblings in a statement list: type chains are walked by callers.
+      t = null;
+    }
+  }
+
+  private walkTypePositions(node: AstNode?, rename: bool, depth: i32): void {
+    let p = node;
+    while (p != null && depth < 200) {
+      let n = p;
+      if (n.kind == NodeKind.Param || n.kind == NodeKind.Let || n.kind == NodeKind.Field || n.kind == NodeKind.GlobalLet || n.kind == NodeKind.Cast) {
+        let tn = n.typeNode;
+        if (tn != null) this.visitTypeTree(tn, rename);
+      }
+      if (n.kind == NodeKind.Fn) {
+        let ex = n.extra;
+        if (ex != null) this.visitTypeTree(ex, rename);
+      }
+      if (n.kind != NodeKind.Trait) {
+        let l = n.left;
+        if (l != null) this.walkTypePositions(l, rename, depth + 1);
+        let r = n.right;
+        if (r != null) this.walkTypePositions(r, rename, depth + 1);
+        let fc = n.firstChild;
+        if (fc != null) this.walkTypePositions(fc, rename, depth + 1);
+      }
+      p = n.next;
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Generation of `T__dyn`, `T__dyn_from_X` and `T__dyn_<method>`
+  // ---------------------------------------------------------------------------------------------
+
+  // Hoisted function implementing `method` for implementor `impl` (struct method or `extend` method), or null.
+  private findImplMethod(traitDecl: AstNode, implDecl: AstNode, methodName: StringView): AstNode? {
+    let sep1 = StringView.fromCString("_" as usize);
+    let sep2 = StringView.fromCString("__" as usize);
+    let structFn = concat3(implDecl.nameView(), sep1, methodName);
+    let f = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, structFn.data as usize, structFn.len as i32);
+    if (f != null) return f;
+    let prefix = concat3(traitDecl.nameView(), sep2, implDecl.nameView());
+    let full = concat3(prefix, sep2, methodName);
+    return findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, full.data as usize, full.len as i32);
+  }
+
+  private emitDynClass(t: AstNode): void {
+    let line = t.line;
+    let col = t.col;
+    let dn = dynName(t);
+    let cls = newNode(NodeKind.Class, line, col);
+    cls.namePtr = dn.data as usize;
+    cls.nameLen = dn.len as i32;
+    let tagField = newNode(NodeKind.Field, line, col);
+    tagField.namePtr = "tag" as usize;
+    tagField.nameLen = 3;
+    tagField.typeNode = makeType("i32" as usize, 3, line, col);
+    appendChild(cls, tagField);
+    let dataField = newNode(NodeKind.Field, line, col);
+    dataField.namePtr = "data" as usize;
+    dataField.nameLen = 4;
+    dataField.typeNode = makeType("usize" as usize, 5, line, col);
+    appendChild(cls, dataField);
+    appendChild(this.prog, cls);
+  }
+
+  private emitBoxClass(t: AstNode, implDecl: AstNode): StringView {
+    let line = t.line;
+    let col = t.col;
+    let bn = boxName(t, implDecl.nameView());
+    let cls = newNode(NodeKind.Class, line, col);
+    cls.namePtr = bn.data as usize;
+    cls.nameLen = bn.len as i32;
+    let valField = newNode(NodeKind.Field, line, col);
+    valField.namePtr = "v" as usize;
+    valField.nameLen = 1;
+    valField.typeNode = makeTypeView(implDecl.nameView(), line, col);
+    appendChild(cls, valField);
+    appendChild(this.prog, cls);
+    return bn;
+  }
+
+  private emitFromFn(t: AstNode, implDecl: AstNode, tag: i32): void {
+    let line = t.line;
+    let col = t.col;
+    let dn = dynName(t);
+    let fnName = fromName(t, implDecl.nameView());
+    let fn = newNode(NodeKind.Fn, line, col);
+    fn.namePtr = fnName.data as usize;
+    fn.nameLen = fnName.len as i32;
+    appendChild(fn, makeParam("v" as usize, 1, makeTypeView(implDecl.nameView(), line, col), line, col));
+    fn.extra = makeTypeView(dn, line, col);
+    let rec = newNode(NodeKind.RecordLit, line, col);
+    rec.left = makeIdentView(dn, line, col);
+    let tagProp = newNode(NodeKind.Prop, line, col);
+    tagProp.namePtr = "tag" as usize;
+    tagProp.nameLen = 3;
+    tagProp.right = makeInt(tag, line, col);
+    appendChild(rec, tagProp);
+    let dataProp = newNode(NodeKind.Prop, line, col);
+    dataProp.namePtr = "data" as usize;
+    dataProp.nameLen = 4;
+    let cast = newNode(NodeKind.Cast, line, col);
+    if (isValueStructDecl(implDecl)) {
+      // Heap-box value structs so the interface value never holds a dangling shadow-stack pointer.
+      let bn = this.emitBoxClass(t, implDecl);
+      let boxLit = newNode(NodeKind.RecordLit, line, col);
+      boxLit.left = makeIdentView(bn, line, col);
+      let vProp = newNode(NodeKind.Prop, line, col);
+      vProp.namePtr = "v" as usize;
+      vProp.nameLen = 1;
+      vProp.right = makeIdent("v" as usize, 1, line, col);
+      appendChild(boxLit, vProp);
+      cast.left = boxLit;
+    } else {
+      cast.left = makeIdent("v" as usize, 1, line, col);
+    }
+    cast.typeNode = makeType("usize" as usize, 5, line, col);
+    dataProp.right = cast;
+    appendChild(rec, dataProp);
+    let ret = newNode(NodeKind.Return, line, col);
+    ret.left = rec;
+    let blk = makeBlock(line, col);
+    appendChild(blk, ret);
+    fn.right = blk;
+    appendChild(this.prog, fn);
+  }
+
+  private emitDispatcher(tr: TraitEntry, sig: AstNode): void {
+    let t = tr.decl;
+    let line = sig.line;
+    let col = sig.col;
+    let dn = dynName(t);
+    let name = dispatchName(t, sig.nameView());
+    let fn = newNode(NodeKind.Fn, line, col);
+    fn.namePtr = name.data as usize;
+    fn.nameLen = name.len as i32;
+    appendChild(fn, makeParam("self" as usize, 4, makeTypeView(dn, line, col), line, col));
+    let p = sig.firstChild;
+    while (p != null) {
+      appendChild(fn, makeParam(p.namePtr, p.nameLen, cloneType(p.typeNode), line, col));
+      p = p.next;
+    }
+    let sigExtra = sig.extra;
+    fn.extra = cloneType(sigExtra);
+    let isVoid = sigExtra == null || sigExtra.hasName(StringView.fromCString("void" as usize));
+    if (isVoid) fn.extra = null;
+    let blk = makeBlock(line, col);
+    let remaining = tr.implCount;
+    let im = tr.implsHead;
+    while (im != null) {
+      let implDecl = im.decl;
+      let implFn = this.findImplMethod(t, implDecl, sig.nameView());
+      if (implFn != null) {
+        let call = makeImplCall(implFn, implDecl, sig, line, col);
+        remaining -= 1;
+        let tag = im.tag;
+        if (remaining == 0) {
+          // Last implementation: unconditional (also the fall-through for unknown tags).
+          if (isVoid) {
+            let es = newNode(NodeKind.ExprStmt, line, col);
+            es.left = call;
+            appendChild(blk, es);
+          } else {
+            let ret = newNode(NodeKind.Return, line, col);
+            ret.left = call;
+            appendChild(blk, ret);
+          }
+        } else {
+          let cond = newNode(NodeKind.Binary, line, col);
+          cond.op = TK_EQEQ;
+          cond.left = makeMember(makeIdent("self" as usize, 4, line, col), "tag" as usize, 3, line, col);
+          cond.right = makeInt(tag, line, col);
+          let thenBlk = makeBlock(line, col);
+          if (isVoid) {
+            let es = newNode(NodeKind.ExprStmt, line, col);
+            es.left = call;
+            appendChild(thenBlk, es);
+            appendChild(thenBlk, newNode(NodeKind.Return, line, col));
+          } else {
+            let ret = newNode(NodeKind.Return, line, col);
+            ret.left = call;
+            appendChild(thenBlk, ret);
+          }
+          let ifn = newNode(NodeKind.If, line, col);
+          ifn.left = cond;
+          ifn.right = thenBlk;
+          appendChild(blk, ifn);
+        }
+      }
+      im = im.next;
+    }
+    fn.right = blk;
+    appendChild(this.prog, fn);
+  }
+
+  private generate(): void {
+    let tr = this.traitsHead;
+    while (tr != null) {
+      if (tr.used && tr.implCount > 0) {
+        let t = tr.decl;
+        this.emitDynClass(t);
+        let im = tr.implsHead;
+        while (im != null) {
+          this.emitFromFn(t, im.decl, im.tag);
+          im = im.next;
+        }
+        let m = t.firstChild;
+        while (m != null) {
+          if (m.kind == NodeKind.Fn) this.emitDispatcher(tr, m);
+          m = m.next;
+        }
+      }
+      tr = tr.next;
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Rewriting of conversions and method calls
+  // ---------------------------------------------------------------------------------------------
+
+  // Wraps `expr` in `T__dyn_from_X(...)` when `expectedTy` names an active trait and the expression has an
+  // implementing type `X`. Returns the (possibly new) expression; `next` is preserved.
+  private convertTo(curFn: AstNode, expr: AstNode, expectedTy: AstNode?): AstNode {
+    let tr = this.activeTraitOfType(expectedTy);
+    if (tr == null) return expr;
+    let actual = inferExprTypeNode(this.prog, curFn, expr, 0);
+    if (actual == null) return expr;
+    if (actual.kind != NodeKind.TypeNamed || actual.firstChild != null) return expr;
+    let atName = actual.nameView();
+    if (this.implTagOf(tr, atName) == 0) return expr;
+    let next = expr.next;
+    expr.next = null;
+    let fname = fromName(tr.decl, atName);
+    let call = makeCall(makeIdentView(fname, expr.line, expr.col), expr.line, expr.col);
+    appendChild(call, expr);
+    call.next = next;
+    return call;
+  }
+
+  // Converts each argument of `call` to the matching parameter type (skipping a leading receiver parameter).
+  private convertArgs(curFn: AstNode, call: AstNode, paramHead: AstNode?, skipReceiver: bool): void {
+    let p = paramHead;
+    if (skipReceiver && p != null && isReceiverParam(p)) p = p.next;
+    let prev: AstNode? = null;
+    let cur = call.firstChild;
+    while (cur != null && p != null) {
+      let next = cur.next;
+      let repl = this.convertTo(curFn, cur, p.typeNode);
+      if (repl != cur) {
+        if (prev == null) call.firstChild = repl;
+        else prev.next = repl;
+      }
+      prev = repl;
+      cur = next;
+      p = p.next;
+    }
+  }
+
+  private findSignature(tr: TraitEntry, methodName: StringView): AstNode? {
+    let m = tr.decl.firstChild;
+    while (m != null) {
+      if (m.kind == NodeKind.Fn && m.hasName(methodName)) return m;
+      m = m.next;
+    }
+    return null;
+  }
+
+  private rewriteCall(curFn: AstNode, n: AstNode): void {
+    let callee = n.left;
+    if (callee == null) return;
+    if (callee.kind == NodeKind.Ident) {
+      let f = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, callee.namePtr, callee.nameLen);
+      if (f != null) this.convertArgs(curFn, n, f.firstChild, false);
+      return;
+    }
+    let calleeLeft = callee.left;
+    if (callee.kind != NodeKind.Member || calleeLeft == null) return;
+    let baseTy = inferExprTypeNode(this.prog, curFn, calleeLeft, 0);
+    let sep1 = StringView.fromCString("_" as usize);
+    if (baseTy == null && calleeLeft.kind == NodeKind.Ident) {
+      // `Type.method(...)`: the base names a type, not a value.
+      if (findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Class, calleeLeft.namePtr, calleeLeft.nameLen) != null) {
+        let sfull = concat3(calleeLeft.nameView(), sep1, callee.nameView());
+        let sf = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, sfull.data as usize, sfull.len as i32);
+        if (sf != null) this.convertArgs(curFn, n, sf.firstChild, false);
+      }
+      return;
+    }
+    if (baseTy == null) return;
+    let bt = baseTy;
+    if (bt.kind != NodeKind.TypeNamed || bt.firstChild != null) return;
+    let tr = this.findTrait(bt.nameView());
+    if (tr != null && tr.used && tr.implCount > 0) {
+      let sig = this.findSignature(tr, callee.nameView());
+      if (sig == null) return;
+      this.convertArgs(curFn, n, sig.firstChild, false);
+      let dname = dispatchName(tr.decl, callee.nameView());
+      calleeLeft.next = n.firstChild;
+      n.firstChild = calleeLeft;
+      n.left = makeIdentView(dname, callee.line, callee.col);
+      return;
+    }
+    // Method of a concrete type: convert arguments to the declared parameter types.
+    let full = concat3(bt.nameView(), sep1, callee.nameView());
+    let mf = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, full.data as usize, full.len as i32);
+    if (mf != null) this.convertArgs(curFn, n, mf.firstChild, true);
+  }
+
+  private walkExprs(curFn: AstNode, node: AstNode?, depth: i32): void {
+    let p = node;
+    while (p != null && depth < 200) {
+      let n = p;
+      let l = n.left;
+      if (l != null) this.walkExprs(curFn, l, depth + 1);
+      let r = n.right;
+      if (r != null) this.walkExprs(curFn, r, depth + 1);
+      let fc = n.firstChild;
+      if (fc != null) this.walkExprs(curFn, fc, depth + 1);
+      if (n.kind == NodeKind.Let) {
+        let nt = n.typeNode;
+        let nr = n.right;
+        if (nt != null && nr != null) n.right = this.convertTo(curFn, nr, nt);
+      } else if (n.kind == NodeKind.Return) {
+        let nl = n.left;
+        if (nl != null) n.left = this.convertTo(curFn, nl, curFn.extra);
+      } else if (n.kind == NodeKind.Assign && n.op == TK_EQ) {
+        let nl = n.left;
+        let nr = n.right;
+        if (nl != null && nr != null) {
+          let lhsTy = inferExprTypeNode(this.prog, curFn, nl, 0);
+          n.right = this.convertTo(curFn, nr, lhsTy);
+        }
+      } else if (n.kind == NodeKind.RecordLit) {
+        let rid = n.left;
+        if (rid != null && rid.kind == NodeKind.Ident) {
+          let sd = findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Class, rid.namePtr, rid.nameLen);
+          if (sd != null) {
+            let prop = n.firstChild;
+            while (prop != null) {
+              let pn = prop;
+              let pr = pn.right;
+              if (pn.kind == NodeKind.Prop && pr != null) {
+                let pnName = pn.nameView();
+                let f = sd.firstChild;
+                while (f != null) {
+                  let fnode = f;
+                  if (fnode.kind == NodeKind.Field && fnode.hasName(pnName)) {
+                    pn.right = this.convertTo(curFn, pr, fnode.typeNode);
+                  }
+                  f = fnode.next;
+                }
+              }
+              prop = pn.next;
+            }
+          }
+        }
+      } else if (n.kind == NodeKind.Call) {
+        this.rewriteCall(curFn, n);
+      }
+      p = n.next;
+    }
+  }
+
+  public run(): void {
+    this.collectTraitsAndImpls();
+    if (this.traitsHead == null || !this.hasImpls) return;
+    this.walkTypePositions(this.prog.firstChild, false, 0);
+    let anyUsed = false;
+    let tr: TraitEntry? = this.traitsHead;
+    while (tr != null) {
+      if (tr.used && tr.implCount > 0) {
+        anyUsed = true;
+        break;
+      }
+      tr = tr.next;
+    }
+    if (!anyUsed) return;
+    // Rewrite bodies first (types are still the original names), using a snapshot of the existing functions.
+    let fnsHead: InterfaceFnSnap? = null;
+    let fnsTail: InterfaceFnSnap? = null;
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      let d = cur;
+      if (d.kind == NodeKind.Fn && d.right != null) {
+        let entry = InterfaceFnSnap { node: d, next: null };
+        if (fnsTail == null) {
+          fnsHead = entry;
+          fnsTail = entry;
+        } else {
+          fnsTail.next = entry;
+          fnsTail = entry;
+        }
+      }
+      cur = d.next;
+    }
+    let fnItem = fnsHead;
+    while (fnItem != null) {
+      let fnNode = fnItem.node;
+      this.walkExprs(fnNode, fnNode.right, 0);
+      fnItem = fnItem.next;
+    }
+    this.generate();
+    this.walkTypePositions(this.prog.firstChild, true, 0);
+  }
+}
+
+export function lowerInterfaceValues(prog: AstNode): void {
+  let pass = new InterfacePass(prog);
+  pass.run();
+}

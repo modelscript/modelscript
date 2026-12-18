@@ -23,21 +23,21 @@ import {
   emtSolverNew,
   pfSolveAcNrKernel,
   powerFlowSolverNew,
-} from "../std/sci/power-systems";
+} from "../std/domain/power/power-systems";
 import {
   RmsDaeSystem,
   rmsDaeAddEvent,
   rmsDaeAddMachine,
   rmsDaeNew,
-} from "../std/sci/power-rms-dae";
+} from "../std/domain/power/power-rms-dae";
 import {
   HybridRmsEmtSystem,
   hybridRmsEmtInit,
   hybridRmsEmtNew,
   hybridRmsEmtRun,
-} from "../std/sci/power-hybrid-cosim";
+} from "../std/domain/power/power-hybrid-cosim";
 
-fn printScaled(label: ptr<u8>, val: f64, scale: f64): void {
+function printScaled(label: ptr<u8>, val: f64, scale: f64): void {
   let buf: usize = stdBufNew(128);
   stdBufStr(buf, label);
   stdBufI32(buf, (val * scale) as i32);
@@ -45,7 +45,7 @@ fn printScaled(label: ptr<u8>, val: f64, scale: f64): void {
   host_print(stdBufDataPtr(buf), stdBufLen(buf));
 }
 
-fn buildThreeBusGrid(pool: ptr<ScratchPool>): ptr<PowerFlowSolver> {
+function buildThreeBusGrid(pool: ptr<ScratchPool>): ptr<PowerFlowSolver> {
   let pf: ptr<PowerFlowSolver> = powerFlowSolverNew(pool, 3, 3, 100.0);
   pf.setBus(0 as BusId, BusType.Slack, 1.04, 0.0, 0.0, 0.0);
   pf.setBus(1 as BusId, BusType.Pv, 1.02, 0.0, 60.0, 0.0);
@@ -58,7 +58,7 @@ fn buildThreeBusGrid(pool: ptr<ScratchPool>): ptr<PowerFlowSolver> {
   return pf;
 }
 
-fn buildTwoGenRms(pool: ptr<ScratchPool>, pf: ptr<PowerFlowSolver>): ptr<RmsDaeSystem> {
+function buildTwoGenRms(pool: ptr<ScratchPool>, pf: ptr<PowerFlowSolver>): ptr<RmsDaeSystem> {
   let rms: ptr<RmsDaeSystem> = rmsDaeNew(pool, pf, 4, 8);
   rmsDaeAddMachine(
     rms, 0, 100.0, 4.0, 1.5,
@@ -73,7 +73,7 @@ fn buildTwoGenRms(pool: ptr<ScratchPool>, pf: ptr<PowerFlowSolver>): ptr<RmsDaeS
   return rms;
 }
 
-fn buildRlcEmtPocket(pool: ptr<ScratchPool>, dtEmt: f64, outSrcIdx: ptr<i32>): ptr<EmtSolver> {
+function buildRlcEmtPocket(pool: ptr<ScratchPool>, dtEmt: f64, outSrcIdx: ptr<i32>): ptr<EmtSolver> {
   // 2-node RLC + Norton boundary source pocket (230 kV nominal LL -> ~187 kV LN peak)
   let emt: ptr<EmtSolver> = emtSolverNew(pool, 2, 4, 1, dtEmt);
   outSrcIdx[0] = emtAddSourceKernel(emt, EmtSourceKind.Cosine, 0 as EmtNodeId, 187.0, 60.0, 0.0, 0.25);
@@ -83,7 +83,7 @@ fn buildRlcEmtPocket(pool: ptr<ScratchPool>, dtEmt: f64, outSrcIdx: ptr<i32>): p
   return emt;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(32);
   let pool: ptr<ScratchPool> = scratchPoolNew(8 * 1024 * 1024);
 

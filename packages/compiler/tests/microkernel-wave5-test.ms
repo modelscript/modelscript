@@ -24,7 +24,7 @@ import {
   VirtAddr,
   alignUpPage,
   memZero,
-} from "../std/sys/core/types";
+} from "../std/platform/sys/core/types";
 import {
   ArchHal,
   halMmCreateRootVal,
@@ -32,8 +32,8 @@ import {
   halMmSwitchRoot,
   halMmTranslate,
   halUserValidate,
-} from "../std/sys/arch/hal";
-import { WasmSimHalState, WasmSimMapEntry, provideWasmSimHal } from "../std/sys/arch/wasm_sim";
+} from "../std/platform/sys/arch/hal";
+import { WasmSimHalState, WasmSimMapEntry, provideWasmSimHal } from "../std/platform/sys/arch/wasm_sim";
 import {
   ARM64_PSCI_CPU_ON_FID,
   Arm64HalState,
@@ -43,7 +43,7 @@ import {
   arm64HalSetExTable,
   arm64PsciCpuOnFid,
   arm64PsciFormatCpuOn,
-} from "../std/sys/arch/aarch64";
+} from "../std/platform/sys/arch/aarch64";
 import {
   RV32_SBI_EXT_HSM,
   RV32_SBI_HSM_HART_START_FID,
@@ -54,7 +54,7 @@ import {
   rv32HalSetExTable,
   rv32SbiFormatHartStart,
   rv32SbiHsmStartEid,
-} from "../std/sys/arch/riscv32";
+} from "../std/platform/sys/arch/riscv32";
 import {
   pmmFrameFree,
   pmmFrameIncRef,
@@ -62,7 +62,7 @@ import {
   pmmFreePageCount,
   pmmStateInitAt,
   pmmStateRequiredBytes,
-} from "../std/sys/mm/pmm";
+} from "../std/platform/sys/mm/pmm";
 import {
   vmoCreate,
   vmoDestroy,
@@ -70,8 +70,8 @@ import {
   vmoPhysAt,
   vmoRead,
   vmoWrite,
-} from "../std/sys/mm/vmo";
-import { exTableAdd, exTableInitAt, exTableRequiredBytes } from "../std/sys/mm/ex_table";
+} from "../std/platform/sys/mm/vmo";
+import { exTableAdd, exTableInitAt, exTableRequiredBytes } from "../std/platform/sys/mm/ex_table";
 import {
   ELF_CLASS_32,
   ELF_CLASS_64,
@@ -86,8 +86,8 @@ import {
   elfBuildMinimalElf64,
   elfLoadIntoAddressSpace,
   elfValidate,
-} from "../std/sys/micro/elf";
-import { IOMMU_READ, IOMMU_WRITE } from "../std/sys/drv/iommu";
+} from "../std/platform/sys/micro/elf";
+import { IOMMU_READ, IOMMU_WRITE } from "../std/platform/sys/drv/iommu";
 import {
   SMMU_REG_CR0,
   SMMU_REG_CR0ACK,
@@ -111,40 +111,40 @@ import {
   vtdMapSlpt4k,
   vtdRequiredBytes,
   vtdTranslateSlpt,
-} from "../std/sys/drv/iommu_hw";
+} from "../std/platform/sys/drv/iommu_hw";
 
 function w5Log(msg: ptr<u8>, len: i32): void {
   host_print(msg as usize, len);
   let nl: usize = stdAlloc(4);
-  store<u8>(nl, 10 as u8);
+  store<u8>(nl, 10u8);
   host_print(nl, 1);
 }
 
 function failStep(code: i32): i32 {
   let buf: usize = stdAlloc(16);
-  store<u8>(buf + 0, 70 as u8);
-  store<u8>(buf + 1, 65 as u8);
-  store<u8>(buf + 2, 73 as u8);
-  store<u8>(buf + 3, 76 as u8);
-  store<u8>(buf + 4, 32 as u8);
+  store<u8>(buf + 0, 70u8);
+  store<u8>(buf + 1, 65u8);
+  store<u8>(buf + 2, 73u8);
+  store<u8>(buf + 3, 76u8);
+  store<u8>(buf + 4, 32u8);
   store<u8>(buf + 5, (48 + ((code / 100) % 10)) as u8);
   store<u8>(buf + 6, (48 + ((code / 10) % 10)) as u8);
   store<u8>(buf + 7, (48 + (code % 10)) as u8);
-  store<u8>(buf + 8, 10 as u8);
+  store<u8>(buf + 8, 10u8);
   host_print(buf, 9);
   return code;
 }
 
 function writeU16LeLocal(ptr: usize, val: i32): void {
-  store<u8>(ptr + (0 as usize), (val & 0xFF) as u8);
-  store<u8>(ptr + (1 as usize), ((val >> 8) & 0xFF) as u8);
+  store<u8>(ptr + (0usize), (val & 0xFF) as u8);
+  store<u8>(ptr + (1usize), ((val >> 8) & 0xFF) as u8);
 }
 
 function writeU32LeLocal(ptr: usize, val: i32): void {
-  store<u8>(ptr + (0 as usize), (val & 0xFF) as u8);
-  store<u8>(ptr + (1 as usize), ((val >> 8) & 0xFF) as u8);
-  store<u8>(ptr + (2 as usize), ((val >> 16) & 0xFF) as u8);
-  store<u8>(ptr + (3 as usize), ((val >> 24) & 0xFF) as u8);
+  store<u8>(ptr + (0usize), (val & 0xFF) as u8);
+  store<u8>(ptr + (1usize), ((val >> 8) & 0xFF) as u8);
+  store<u8>(ptr + (2usize), ((val >> 16) & 0xFF) as u8);
+  store<u8>(ptr + (3usize), ((val >> 24) & 0xFF) as u8);
 }
 
 function writeU64LeLocal(ptr: usize, val: i64): void {
@@ -194,7 +194,7 @@ function testElfLoader(pmmPtr: usize, halPtr: usize): i32 {
   );
   if (rc64 != KERR_OK) return failStep(106);
 
-  let info: ElfLoadInfo = changetype<ElfLoadInfo>(infoPtr);
+  let info: ElfLoadInfo = (infoPtr as ElfLoadInfo);
   if (info.entryIp != (0x00400080 as usize) || info.elfClass != ELF_CLASS_64 || info.machine != EM_X86_64) {
     return failStep(107);
   }
@@ -203,7 +203,7 @@ function testElfLoader(pmmPtr: usize, halPtr: usize): i32 {
   let paCode: usize = halMmTranslate(halPtr, root64, 0x00400000 as usize);
   if (paCode == 0) return failStep(109);
   for (let i: i32 = 0; i < 6; i++) {
-    if (load<u8>(paCode + (128 as usize) + (i as usize)) != load<u8>(stub + (i as usize))) {
+    if (load<u8>(paCode + (128usize) + (i as usize)) != load<u8>(stub + (i as usize))) {
       return failStep(110);
     }
   }
@@ -216,13 +216,13 @@ function testElfLoader(pmmPtr: usize, halPtr: usize): i32 {
   store<u8>(bssElf + 2, 0x4C as u8);
   store<u8>(bssElf + 3, 0x46 as u8);
   store<u8>(bssElf + 4, ELF_CLASS_64 as u8);
-  store<u8>(bssElf + 5, 1 as u8);
-  store<u8>(bssElf + 6, 1 as u8);
+  store<u8>(bssElf + 5, 1u8);
+  store<u8>(bssElf + 6, 1u8);
   writeU16LeLocal(bssElf + 16, 2);
   writeU16LeLocal(bssElf + 18, EM_AARCH64);
   writeU32LeLocal(bssElf + 20, 1);
   writeU64LeLocal(bssElf + 24, 0x00500000 as i64);
-  writeU64LeLocal(bssElf + 32, 64 as i64);
+  writeU64LeLocal(bssElf + 32, 64i64);
   writeU16LeLocal(bssElf + 52, 64);
   writeU16LeLocal(bssElf + 54, 56);
   writeU16LeLocal(bssElf + 56, 2);
@@ -231,23 +231,23 @@ function testElfLoader(pmmPtr: usize, halPtr: usize): i32 {
   let ph0: usize = bssElf + 64;
   writeU32LeLocal(ph0 + 0, PT_LOAD);
   writeU32LeLocal(ph0 + 4, PF_R | PF_X);
-  writeU64LeLocal(ph0 + 8, 256 as i64);
+  writeU64LeLocal(ph0 + 8, 256i64);
   writeU64LeLocal(ph0 + 16, 0x00500000 as i64);
   writeU64LeLocal(ph0 + 24, 0x00500000 as i64);
-  writeU64LeLocal(ph0 + 32, 4 as i64);
-  writeU64LeLocal(ph0 + 40, 4 as i64);
-  writeU64LeLocal(ph0 + 48, 4096 as i64);
+  writeU64LeLocal(ph0 + 32, 4i64);
+  writeU64LeLocal(ph0 + 40, 4i64);
+  writeU64LeLocal(ph0 + 48, 4096i64);
 
   // Phdr 1: .data + .bss (PF_R | PF_W, filesz=4, memsz=5000)
   let ph1: usize = bssElf + 120;
   writeU32LeLocal(ph1 + 0, PT_LOAD);
   writeU32LeLocal(ph1 + 4, PF_R | PF_W);
-  writeU64LeLocal(ph1 + 8, 260 as i64);
+  writeU64LeLocal(ph1 + 8, 260i64);
   writeU64LeLocal(ph1 + 16, 0x00600000 as i64);
   writeU64LeLocal(ph1 + 24, 0x00600000 as i64);
-  writeU64LeLocal(ph1 + 32, 4 as i64);
-  writeU64LeLocal(ph1 + 40, 5000 as i64);
-  writeU64LeLocal(ph1 + 48, 4096 as i64);
+  writeU64LeLocal(ph1 + 32, 4i64);
+  writeU64LeLocal(ph1 + 40, 5000i64);
+  writeU64LeLocal(ph1 + 48, 4096i64);
 
   // Payload bytes
   store<u8>(bssElf + 256, 0x1F as u8);
@@ -279,10 +279,10 @@ function testElfLoader(pmmPtr: usize, halPtr: usize): i32 {
   }
   // Remainder of page 0 and all of page 1 must be zero-filled (.bss)
   for (let zi: i32 = 4; zi < 4096; zi++) {
-    if (load<u8>(paBss0 + (zi as usize)) != (0 as u8)) return failStep(116);
+    if (load<u8>(paBss0 + (zi as usize)) != (0u8)) return failStep(116);
   }
   for (let zi: i32 = 0; zi < 4096; zi++) {
-    if (load<u8>(paBss1 + (zi as usize)) != (0 as u8)) return failStep(117);
+    if (load<u8>(paBss1 + (zi as usize)) != (0u8)) return failStep(117);
   }
 
   // 1c) ELF32 load (EM_RISCV)
@@ -293,8 +293,8 @@ function testElfLoader(pmmPtr: usize, halPtr: usize): i32 {
   store<u8>(elf32 + 2, 0x4C as u8);
   store<u8>(elf32 + 3, 0x46 as u8);
   store<u8>(elf32 + 4, ELF_CLASS_32 as u8);
-  store<u8>(elf32 + 5, 1 as u8);
-  store<u8>(elf32 + 6, 1 as u8);
+  store<u8>(elf32 + 5, 1u8);
+  store<u8>(elf32 + 6, 1u8);
   writeU16LeLocal(elf32 + 16, 2);
   writeU16LeLocal(elf32 + 18, EM_RISCV);
   writeU32LeLocal(elf32 + 20, 1);
@@ -363,14 +363,14 @@ function testElfLoader(pmmPtr: usize, halPtr: usize): i32 {
 function findSimMapEntry(st: WasmSimHalState, rootPhys: usize, vaPage: usize): usize {
   for (let i: i32 = 0; i < st.maxMaps; i++) {
     let mp: usize = st.mapsPtr + ((i * sizeof(WasmSimMapEntry)) as usize);
-    let m: WasmSimMapEntry = changetype<WasmSimMapEntry>(mp);
+    let m: WasmSimMapEntry = (mp as WasmSimMapEntry);
     if (m.valid != 0 && m.rootPhys == rootPhys && m.vaPage == vaPage) return mp;
   }
   return 0;
 }
 
 function testVmoCowFault(slabPtr: usize, pmmPtr: usize, halPtr: usize): i32 {
-  let sim: WasmSimHalState = changetype<WasmSimHalState>(changetype<ArchHal>(halPtr).statePtr);
+  let sim: WasmSimHalState = ((halPtr as ArchHal).statePtr) as WasmSimHalState;
   let vmoPtr: usize = vmoCreate(slabPtr, pmmPtr, PAGE_SIZE, false, false);
   if (vmoPtr == 0) return failStep(201);
 
@@ -378,7 +378,7 @@ function testVmoCowFault(slabPtr: usize, pmmPtr: usize, halPtr: usize): i32 {
   for (let i: i32 = 0; i < (PAGE_SIZE as i32); i++) {
     store<u8>(patBuf + (i as usize), ((i * 7 + 19) & 0xFF) as u8);
   }
-  if (vmoWrite(vmoPtr, 0 as usize, patBuf, PAGE_SIZE as i32) != (PAGE_SIZE as i32)) return failStep(202);
+  if (vmoWrite(vmoPtr, 0usize, patBuf, PAGE_SIZE as i32) != (PAGE_SIZE as i32)) return failStep(202);
 
   let origPa: usize = vmoPhysAt(vmoPtr, 0);
   if (origPa == 0) return failStep(203);
@@ -400,7 +400,7 @@ function testVmoCowFault(slabPtr: usize, pmmPtr: usize, halPtr: usize): i32 {
 
   let mapBeforePtr: usize = findSimMapEntry(sim, rootPhys, va);
   if (mapBeforePtr == 0) return failStep(210);
-  if ((changetype<WasmSimMapEntry>(mapBeforePtr).mmFlags & MM_COW) == 0) return failStep(211);
+  if (((mapBeforePtr as WasmSimMapEntry).mmFlags & MM_COW) == 0) return failStep(211);
 
   let tlbBefore: i64 = sim.tlbFlushCount;
   if (vmoHandleCowFault(vmoPtr, pmmPtr, halPtr, rootPhys as PhysAddr, (va + 37) as VirtAddr, 0) != KERR_OK) {
@@ -421,17 +421,17 @@ function testVmoCowFault(slabPtr: usize, pmmPtr: usize, halPtr: usize): i32 {
   if (!halUserValidate(halPtr, va, PAGE_SIZE as i32, true)) return failStep(217);
   let mapAfterPtr: usize = findSimMapEntry(sim, rootPhys, va);
   if (mapAfterPtr == 0) return failStep(218);
-  let afterFlags: i32 = changetype<WasmSimMapEntry>(mapAfterPtr).mmFlags;
+  let afterFlags: i32 = (mapAfterPtr as WasmSimMapEntry).mmFlags;
   if ((afterFlags & MM_WRITE) == 0 || (afterFlags & MM_COW) != 0) return failStep(219);
 
   // Verify TLB flush count incremented for va
-  if (sim.tlbFlushCount != tlbBefore + (1 as i64) || sim.lastFlushVa != va) return failStep(220);
+  if (sim.tlbFlushCount != tlbBefore + (1i64) || sim.lastFlushVa != va) return failStep(220);
 
   // Mutate newPa and verify origPa remains untouched
-  store<u8>(newPa + (0 as usize), 0xFE as u8);
-  store<u8>(newPa + (4095 as usize), 0xEF as u8);
-  if (load<u8>(origPa + (0 as usize)) != load<u8>(patBuf + (0 as usize))) return failStep(221);
-  if (load<u8>(origPa + (4095 as usize)) != load<u8>(patBuf + (4095 as usize))) return failStep(222);
+  store<u8>(newPa + (0usize), 0xFE as u8);
+  store<u8>(newPa + (4095usize), 0xEF as u8);
+  if (load<u8>(origPa + (0usize)) != load<u8>(patBuf + (0usize))) return failStep(221);
+  if (load<u8>(origPa + (4095usize)) != load<u8>(patBuf + (4095usize))) return failStep(222);
 
   // Negative CoW cases
   if (vmoHandleCowFault(vmoPtr, pmmPtr, halPtr, rootPhys as PhysAddr, va as VirtAddr, 1) != KERR_INVAL) {
@@ -461,11 +461,11 @@ function testHardwareIommu(): i32 {
   if (slptRoot == 0) return failStep(302);
 
   if (vtdMapDeviceContext(vtdMem, 0, 0x18, 7, slptRoot as u64) != KERR_OK) return failStep(303);
-  let vtd: VtdUnit = changetype<VtdUnit>(vtdMem);
+  let vtd: VtdUnit = (vtdMem as VtdUnit);
   if (volatileLoad<i64>(vtdMmio + VTD_REG_RTADDR) != (vtd.rootTablePtr as i64)) return failStep(304);
 
   let dmaPa: u64 = 0x12345000 as u64;
-  let upperBase: i64 = (0x1000 as i64) << (32 as i64);
+  let upperBase: i64 = (0x1000 as i64) << (32i64);
   let iovaRw: u64 = (upperBase | (0x40002000 as i64)) as u64;
   let iovaRo: u64 = (upperBase | (0x40005000 as i64)) as u64;
   if (vtdMapSlpt4k(vtdMem, slptRoot, iovaRw, dmaPa, IOMMU_READ | IOMMU_WRITE) != KERR_OK) {
@@ -476,7 +476,7 @@ function testHardwareIommu(): i32 {
   }
 
   let outPhys: usize = stdAlloc(8);
-  store<u64>(outPhys, 0 as u64);
+  store<u64>(outPhys, 0u64);
   if (vtdTranslateSlpt(slptRoot, iovaRw + (0x234 as u64), IOMMU_READ | IOMMU_WRITE, outPhys) != KERR_OK) {
     return failStep(307);
   }
@@ -492,7 +492,7 @@ function testHardwareIommu(): i32 {
 
   if (vtdEnableTranslation(vtdMem) != KERR_OK) return failStep(311);
   if (vtd.enabled != 1) return failStep(312);
-  if (((volatileLoad<u32>(vtdMmio + VTD_REG_GCMD) as i64) & (VTD_GCMD_TE as i64)) == (0 as i64)) {
+  if (((volatileLoad<u32>(vtdMmio + VTD_REG_GCMD) as i64) & (VTD_GCMD_TE as i64)) == (0i64)) {
     return failStep(313);
   }
 
@@ -500,10 +500,10 @@ function testHardwareIommu(): i32 {
   let smmuMem: usize = stdAlloc(smmuRequiredBytes(16) as i32);
   let smmuMmio: usize = stdAlloc(4096);
   memZero(smmuMmio, 4096);
-  volatileStore<u32>(smmuMmio + SMMU_REG_CR0ACK, 1 as u32);
+  volatileStore<u32>(smmuMmio + SMMU_REG_CR0ACK, 1u32);
 
   if (smmuInitAt(smmuMem, smmuMmio, 16) != KERR_OK) return failStep(314);
-  let smmu: SmmuV3Unit = changetype<SmmuV3Unit>(smmuMem);
+  let smmu: SmmuV3Unit = (smmuMem as SmmuV3Unit);
   if (volatileLoad<i64>(smmuMmio + SMMU_REG_STRTAB_BASE) != (smmu.strtabPtr as i64)) return failStep(315);
   if ((volatileLoad<u32>(smmuMmio + SMMU_REG_STRTAB_BASE_CFG) as i32) != smmu.log2Size) return failStep(316);
 
@@ -511,7 +511,7 @@ function testHardwareIommu(): i32 {
   if (smmuProgramSte(smmuMem, 3, s2Ttbr, 42) != KERR_OK) return failStep(317);
   let ste3: usize = smmu.strtabPtr + ((3 * 64) as usize);
   if (load<i64>(ste3 + 0) != (0xD as i64)) return failStep(318);
-  if ((load<i64>(ste3 + 16) & (0xFFFF as i64)) != (42 as i64)) return failStep(319);
+  if ((load<i64>(ste3 + 16) & (0xFFFF as i64)) != (42i64)) return failStep(319);
   if (load<i64>(ste3 + 24) != (s2Ttbr as i64)) return failStep(320);
 
   if (smmuEnable(smmuMem) != KERR_OK) return failStep(321);
@@ -535,13 +535,13 @@ function testMultiArchExTablePsciSbi(): i32 {
   memZero(a64Hal, sizeof(ArchHal));
   memZero(a64St, sizeof(Arm64HalState));
   memZero(a64Root, 4096);
-  if (arm64HalInitAt(a64Hal, a64St, a64Pool, 7, a64Root, 0 as usize, 0 as usize, 0 as usize) == 0) {
+  if (arm64HalInitAt(a64Hal, a64St, a64Pool, 7, a64Root, 0usize, 0usize, 0usize) == 0) {
     return failStep(403);
   }
   arm64HalSetExTable(a64Hal, exTbl);
 
   let fixOut: usize = stdAlloc(8);
-  store<usize>(fixOut, 0 as usize);
+  store<usize>(fixOut, 0usize);
   if (arm64HalFaultFixup(a64Hal, 0x00401000 as usize, 0x00010000 as usize, fixOut) != KERR_OK) {
     return failStep(404);
   }
@@ -549,15 +549,15 @@ function testMultiArchExTablePsciSbi(): i32 {
   if (arm64HalFaultFixup(a64Hal, 0x00409999 as usize, 0x00010000 as usize, fixOut) != KERR_FAULT) {
     return failStep(406);
   }
-  if (load<usize>(fixOut) != (0 as usize)) return failStep(407);
+  if (load<usize>(fixOut) != (0usize)) return failStep(407);
 
   if (arm64PsciCpuOnFid() != ARM64_PSCI_CPU_ON_FID) return failStep(408);
   let psciBuf: usize = stdAlloc(sizeof(Arm64PsciArgs));
-  if (arm64PsciFormatCpuOn(psciBuf, 1 as i64, 0x40200000 as usize, 0xCAFE as usize) != KERR_OK) {
+  if (arm64PsciFormatCpuOn(psciBuf, 1i64, 0x40200000 as usize, 0xCAFE as usize) != KERR_OK) {
     return failStep(409);
   }
-  let psci: Arm64PsciArgs = changetype<Arm64PsciArgs>(psciBuf);
-  if (psci.fid != ARM64_PSCI_CPU_ON_FID || psci.arg0 != (1 as i64) || psci.arg1 != (0x40200000 as i64) || psci.arg2 != (0xCAFE as i64)) {
+  let psci: Arm64PsciArgs = (psciBuf as Arm64PsciArgs);
+  if (psci.fid != ARM64_PSCI_CPU_ON_FID || psci.arg0 != (1i64) || psci.arg1 != (0x40200000 as i64) || psci.arg2 != (0xCAFE as i64)) {
     return failStep(410);
   }
 
@@ -569,12 +569,12 @@ function testMultiArchExTablePsciSbi(): i32 {
   memZero(rvHal, sizeof(ArchHal));
   memZero(rvSt, sizeof(Rv32HalState));
   memZero(rvRoot, 4096);
-  if (rv32HalInitAt(rvHal, rvSt, rvPool, 7, rvRoot, 0 as usize, 0 as usize) == 0) {
+  if (rv32HalInitAt(rvHal, rvSt, rvPool, 7, rvRoot, 0usize, 0usize) == 0) {
     return failStep(411);
   }
   rv32HalSetExTable(rvHal, exTbl);
 
-  store<usize>(fixOut, 0 as usize);
+  store<usize>(fixOut, 0usize);
   if (rv32HalFaultFixup(rvHal, 0x00401000 as usize, 0x00020000 as usize, fixOut) != KERR_OK) {
     return failStep(412);
   }
@@ -582,14 +582,14 @@ function testMultiArchExTablePsciSbi(): i32 {
   if (rv32HalFaultFixup(rvHal, 0x00409999 as usize, 0x00020000 as usize, fixOut) != KERR_FAULT) {
     return failStep(414);
   }
-  if (load<usize>(fixOut) != (0 as usize)) return failStep(415);
+  if (load<usize>(fixOut) != (0usize)) return failStep(415);
 
   if (rv32SbiHsmStartEid() != RV32_SBI_EXT_HSM) return failStep(416);
   let sbiBuf: usize = stdAlloc(sizeof(Rv32SbiArgs));
   if (rv32SbiFormatHartStart(sbiBuf, 1, 0x80200000 as usize, 0xBEEF as usize) != KERR_OK) {
     return failStep(417);
   }
-  let sbi: Rv32SbiArgs = changetype<Rv32SbiArgs>(sbiBuf);
+  let sbi: Rv32SbiArgs = (sbiBuf as Rv32SbiArgs);
   if (
     sbi.eid != RV32_SBI_EXT_HSM ||
     sbi.fid != RV32_SBI_HSM_HART_START_FID ||
@@ -604,7 +604,7 @@ function testMultiArchExTablePsciSbi(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   stdArenaInit(128);
 
   let hal: ArchHal = provideWasmSimHal();
@@ -612,7 +612,7 @@ export fn main(): i32 {
 
   let slabPtr: usize = stdAlloc(slabRequiredBytes());
   let rawSlabBacking: usize = stdAlloc(128 * 1024 + 16);
-  let slabBacking: usize = (((rawSlabBacking as i64) + (15 as i64)) & (-16 as i64)) as usize;
+  let slabBacking: usize = (((rawSlabBacking as i64) + (15i64)) & (-16i64)) as usize;
   slabInitAt(slabPtr, slabBacking, 128 * 1024);
 
   let pmmPages: i32 = 64;

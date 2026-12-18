@@ -126,9 +126,9 @@ function isHostPrint(ptr: usize, len: i32): bool {
 }
 
 function findFnByWasmIdx(progPtr: usize, wasmIdx: i32): usize {
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && d.resolvedIdx == wasmIdx) return cur;
     cur = d.next;
   }
@@ -136,9 +136,9 @@ function findFnByWasmIdx(progPtr: usize, wasmIdx: i32): usize {
 }
 
 function findMainFn(progPtr: usize): usize {
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0 && isMainFn(d.namePtr, d.nameLen)) {
       return cur;
     }
@@ -152,14 +152,14 @@ function slotPtr(base: usize, idx: i32): usize {
 }
 
 function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usize): void {
-  let out: Val = changetype<Val>(outPtr);
+  let out: Val = outPtr as Val;
   if (exprPtr == 0) {
     out.i = 0;
     out.f = 0.0;
     out.isF64 = 0;
     return;
   }
-  let node: AstNode = changetype<AstNode>(exprPtr);
+  let node: AstNode = exprPtr as AstNode;
   let k: i32 = node.kind;
 
   if (k == NK_INT || k == NK_BOOL || k == NK_IS) {
@@ -182,10 +182,8 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
     return;
   }
   if (k == NK_IDENT) {
-    let sp: usize = node.resolvedIdx >= 0
-      ? slotPtr(localsPtr, node.resolvedIdx)
-      : slotPtr(ctx.globalsPtr, -(node.resolvedIdx + 1));
-    let v: Val = changetype<Val>(sp);
+    let sp: usize = slotPtr(localsPtr, node.resolvedIdx) if node.resolvedIdx >= 0 else slotPtr(ctx.globalsPtr, -(node.resolvedIdx + 1));
+    let v: Val = sp as Val;
     out.i = v.i;
     out.f = v.f;
     out.isF64 = v.isF64;
@@ -213,7 +211,7 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
         out.i = -out.i;
       }
     } else if (node.op == TK_BANG) {
-      out.i = out.i == 0 ? 1 : 0;
+      out.i = 1 if out.i == 0 else 0;
     } else if (node.op == TK_TILDE) {
       out.i = ~out.i;
     } else if (node.op == TK_STAR) {
@@ -229,8 +227,8 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
     let op: i32 = node.op;
     let lvPtr: usize = alloc(24);
     let rvPtr: usize = alloc(24);
-    let lv: Val = changetype<Val>(lvPtr);
-    let rv: Val = changetype<Val>(rvPtr);
+    let lv: Val = lvPtr as Val;
+    let rv: Val = rvPtr as Val;
 
     if (op == TK_ANDAND) {
       evalExpr(ctx, localsPtr, node.left, lvPtr);
@@ -239,7 +237,7 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
         return;
       }
       evalExpr(ctx, localsPtr, node.right, rvPtr);
-      out.i = rv.i != 0 ? 1 : 0; out.isF64 = 0;
+      out.i = 1 if rv.i != 0 else 0; out.isF64 = 0;
       return;
     }
     if (op == TK_OROR) {
@@ -249,7 +247,7 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
         return;
       }
       evalExpr(ctx, localsPtr, node.right, rvPtr);
-      out.i = rv.i != 0 ? 1 : 0; out.isF64 = 0;
+      out.i = 1 if rv.i != 0 else 0; out.isF64 = 0;
       return;
     }
 
@@ -257,18 +255,18 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
     evalExpr(ctx, localsPtr, node.right, rvPtr);
 
     if (node.intVal == TY_F64 || node.intVal == TY_F32) {
-      let lf: f64 = lv.isF64 != 0 ? lv.f : (lv.i as f64);
-      let rf: f64 = rv.isF64 != 0 ? rv.f : (rv.i as f64);
+      let lf: f64 = lv.f if lv.isF64 != 0 else (lv.i as f64);
+      let rf: f64 = rv.f if rv.isF64 != 0 else (rv.i as f64);
       if (op == TK_PLUS) { out.f = lf + rf; out.isF64 = 1; }
       else if (op == TK_MINUS) { out.f = lf - rf; out.isF64 = 1; }
       else if (op == TK_STAR) { out.f = lf * rf; out.isF64 = 1; }
       else if (op == TK_SLASH) { out.f = lf / rf; out.isF64 = 1; }
-      else if (op == TK_EQEQ) { out.i = lf == rf ? 1 : 0; out.isF64 = 0; }
-      else if (op == TK_NEQ) { out.i = lf != rf ? 1 : 0; out.isF64 = 0; }
-      else if (op == TK_LT) { out.i = lf < rf ? 1 : 0; out.isF64 = 0; }
-      else if (op == TK_GT) { out.i = lf > rf ? 1 : 0; out.isF64 = 0; }
-      else if (op == TK_LTE) { out.i = lf <= rf ? 1 : 0; out.isF64 = 0; }
-      else if (op == TK_GTE) { out.i = lf >= rf ? 1 : 0; out.isF64 = 0; }
+      else if (op == TK_EQEQ) { out.i = 1 if lf == rf else 0; out.isF64 = 0; }
+      else if (op == TK_NEQ) { out.i = 1 if lf != rf else 0; out.isF64 = 0; }
+      else if (op == TK_LT) { out.i = 1 if lf < rf else 0; out.isF64 = 0; }
+      else if (op == TK_GT) { out.i = 1 if lf > rf else 0; out.isF64 = 0; }
+      else if (op == TK_LTE) { out.i = 1 if lf <= rf else 0; out.isF64 = 0; }
+      else if (op == TK_GTE) { out.i = 1 if lf >= rf else 0; out.isF64 = 0; }
       return;
     }
 
@@ -285,18 +283,18 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
     else if (op == TK_CARET) out.i = li ^ ri;
     else if (op == TK_SHL) out.i = li << ri;
     else if (op == TK_SHR) out.i = li >> ri;
-    else if (op == TK_EQEQ) out.i = li == ri ? 1 : 0;
-    else if (op == TK_NEQ) out.i = li != ri ? 1 : 0;
-    else if (op == TK_LT) out.i = li < ri ? 1 : 0;
-    else if (op == TK_GT) out.i = li > ri ? 1 : 0;
-    else if (op == TK_LTE) out.i = li <= ri ? 1 : 0;
-    else if (op == TK_GTE) out.i = li >= ri ? 1 : 0;
+    else if (op == TK_EQEQ) out.i = 1 if li == ri else 0;
+    else if (op == TK_NEQ) out.i = 1 if li != ri else 0;
+    else if (op == TK_LT) out.i = 1 if li < ri else 0;
+    else if (op == TK_GT) out.i = 1 if li > ri else 0;
+    else if (op == TK_LTE) out.i = 1 if li <= ri else 0;
+    else if (op == TK_GTE) out.i = 1 if li >= ri else 0;
     return;
   }
   if (k == NK_TERNARY) {
     let cvPtr: usize = alloc(24);
     evalExpr(ctx, localsPtr, node.left, cvPtr);
-    if (changetype<Val>(cvPtr).i != 0) {
+    if ((cvPtr as Val).i != 0) {
       evalExpr(ctx, localsPtr, node.right, outPtr);
     } else {
       evalExpr(ctx, localsPtr, node.extra, outPtr);
@@ -304,13 +302,13 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
     return;
   }
   if (k == NK_RECORD_LIT) {
-    let size: i32 = node.resolvedIdx > 0 ? node.resolvedIdx : 8;
+    let size: i32 = node.resolvedIdx if node.resolvedIdx > 0 else 8;
     let memPtr: usize = alloc(size);
     let tmpPtr: usize = alloc(24);
-    let tmp: Val = changetype<Val>(tmpPtr);
+    let tmp: Val = tmpPtr as Val;
     let pPtr: usize = node.firstChild;
     while (pPtr != 0) {
-      let prop: AstNode = changetype<AstNode>(pPtr);
+      let prop: AstNode = pPtr as AstNode;
       if (prop.kind == NK_PROP && prop.right != 0) {
         evalExpr(ctx, localsPtr, prop.right, tmpPtr);
         let addr: usize = memPtr + (prop.resolvedIdx as usize);
@@ -325,14 +323,14 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
     return;
   }
   if (k == NK_ARRAY_LIT) {
-    let size: i32 = node.resolvedIdx > 0 ? node.resolvedIdx : 4;
+    let size: i32 = node.resolvedIdx if node.resolvedIdx > 0 else 4;
     let memPtr: usize = alloc(size);
     let tmpPtr: usize = alloc(24);
-    let tmp: Val = changetype<Val>(tmpPtr);
+    let tmp: Val = tmpPtr as Val;
     let elemPtr: usize = node.firstChild;
     let off: i32 = 0;
     while (elemPtr != 0) {
-      let elem: AstNode = changetype<AstNode>(elemPtr);
+      let elem: AstNode = elemPtr as AstNode;
       evalExpr(ctx, localsPtr, elemPtr, tmpPtr);
       let addr: usize = memPtr + (off as usize);
       if (elem.resolvedType == TY_F64) {
@@ -351,7 +349,7 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
   if (k == NK_MEMBER) {
     let objPtr: usize = alloc(24);
     evalExpr(ctx, localsPtr, node.left, objPtr);
-    let addr: usize = (changetype<Val>(objPtr).i as usize) + (node.resolvedIdx as usize);
+    let addr: usize = ((objPtr as Val).i as usize) + (node.resolvedIdx as usize);
     if (node.resolvedType == TY_U8) {
       out.i = load<u8>(addr) as i32;
       out.isF64 = 0;
@@ -369,24 +367,22 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
     let ip: usize = alloc(24);
     evalExpr(ctx, localsPtr, node.left, ap);
     evalExpr(ctx, localsPtr, node.right, ip);
-    let elemSize: i32 = node.resolvedIdx > 0 ? node.resolvedIdx : 4;
-    let addr: usize = (changetype<Val>(ap).i as usize) + ((changetype<Val>(ip).i * elemSize) as usize);
+    let elemSize: i32 = node.resolvedIdx if node.resolvedIdx > 0 else 4;
+    let addr: usize = ((ap as Val).i as usize) + (((ip as Val).i * elemSize) as usize);
     if (node.resolvedType == TY_U8) { out.i = load<u8>(addr) as i32; out.isF64 = 0; }
     else if (node.resolvedType == TY_F64) { out.f = load<f64>(addr); out.isF64 = 1; }
     else { out.i = load<i32>(addr); out.isF64 = 0; }
     return;
   }
   if (k == NK_ASSIGN) {
-    let lhs: AstNode = changetype<AstNode>(node.left);
+    let lhs: AstNode = node.left as AstNode;
     let rvPtr: usize = alloc(24);
-    let rv: Val = changetype<Val>(rvPtr);
+    let rv: Val = rvPtr as Val;
     evalExpr(ctx, localsPtr, node.right, rvPtr);
 
     if (lhs.kind == NK_IDENT) {
-      let sp: usize = lhs.resolvedIdx >= 0
-        ? slotPtr(localsPtr, lhs.resolvedIdx)
-        : slotPtr(ctx.globalsPtr, -(lhs.resolvedIdx + 1));
-      let sv: Val = changetype<Val>(sp);
+      let sp: usize = slotPtr(localsPtr, lhs.resolvedIdx) if lhs.resolvedIdx >= 0 else slotPtr(ctx.globalsPtr, -(lhs.resolvedIdx + 1));
+      let sv: Val = sp as Val;
       if (node.op == TK_PLUSEQ) {
         if (lhs.resolvedType == TY_F64) sv.f = sv.f + rv.f;
         else sv.i = sv.i + rv.i;
@@ -404,7 +400,7 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
     } else if (lhs.kind == NK_MEMBER) {
       let objPtr: usize = alloc(24);
       evalExpr(ctx, localsPtr, lhs.left, objPtr);
-      let addr: usize = (changetype<Val>(objPtr).i as usize) + (lhs.resolvedIdx as usize);
+      let addr: usize = ((objPtr as Val).i as usize) + (lhs.resolvedIdx as usize);
       if (lhs.resolvedType == TY_U8) store<u8>(addr, rv.i as u8);
       else if (lhs.resolvedType == TY_F64) store<f64>(addr, rv.f);
       else if (lhs.resolvedType == TY_F32) store<f32>(addr, rv.f as f32);
@@ -417,8 +413,8 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
       let ip: usize = alloc(24);
       evalExpr(ctx, localsPtr, lhs.left, ap);
       evalExpr(ctx, localsPtr, lhs.right, ip);
-      let elemSize: i32 = lhs.resolvedIdx > 0 ? lhs.resolvedIdx : 4;
-      let addr: usize = (changetype<Val>(ap).i as usize) + ((changetype<Val>(ip).i * elemSize) as usize);
+      let elemSize: i32 = lhs.resolvedIdx if lhs.resolvedIdx > 0 else 4;
+      let addr: usize = ((ap as Val).i as usize) + (((ip as Val).i * elemSize) as usize);
       if (lhs.resolvedType == TY_U8) store<u8>(addr, rv.i as u8);
       else if (lhs.resolvedType == TY_F64) store<f64>(addr, rv.f);
       else if (lhs.resolvedType == TY_F32) store<f32>(addr, rv.f as f32);
@@ -429,7 +425,7 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
     } else if (lhs.kind == NK_UNARY && lhs.op == TK_STAR) {
       let ap: usize = alloc(24);
       evalExpr(ctx, localsPtr, lhs.left, ap);
-      let addr: usize = changetype<Val>(ap).i as usize;
+      let addr: usize = (ap as Val).i as usize;
       if (lhs.resolvedType == TY_U8) store<u8>(addr, rv.i as u8);
       else if (lhs.resolvedType == TY_F64) store<f64>(addr, rv.f);
       else if (lhs.resolvedType == TY_F32) store<f32>(addr, rv.f as f32);
@@ -445,7 +441,7 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
     if (node.resolvedIdx == -2) {
       let ap: usize = alloc(24);
       evalExpr(ctx, localsPtr, node.firstChild, ap);
-      let addr: usize = changetype<Val>(ap).i as usize;
+      let addr: usize = (ap as Val).i as usize;
       if (node.resolvedType == TY_U8) { out.i = load<u8>(addr) as i32; out.isF64 = 0; }
       else if (node.resolvedType == TY_F64) { out.f = load<f64>(addr); out.isF64 = 1; }
       else { out.i = load<i32>(addr); out.isF64 = 0; }
@@ -455,12 +451,12 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
       let ap0: usize = alloc(24);
       let ap1: usize = alloc(24);
       evalExpr(ctx, localsPtr, node.firstChild, ap0);
-      evalExpr(ctx, localsPtr, changetype<AstNode>(node.firstChild).next, ap1);
-      let addr: usize = changetype<Val>(ap0).i as usize;
-      let storeTy: i32 = node.extra != 0 ? changetype<AstNode>(node.extra).resolvedType : 1;
-      if (storeTy == TY_U8) store<u8>(addr, changetype<Val>(ap1).i as u8);
-      else if (storeTy == TY_F64) store<f64>(addr, changetype<Val>(ap1).f);
-      else store<i32>(addr, changetype<Val>(ap1).i);
+      evalExpr(ctx, localsPtr, (node.firstChild as AstNode).next, ap1);
+      let addr: usize = (ap0 as Val).i as usize;
+      let storeTy: i32 = (node.extra as AstNode).resolvedType if node.extra != 0 else 1;
+      if (storeTy == TY_U8) store<u8>(addr, (ap1 as Val).i as u8);
+      else if (storeTy == TY_F64) store<f64>(addr, (ap1 as Val).f);
+      else store<i32>(addr, (ap1 as Val).i);
       return;
     }
     if (node.resolvedIdx == -4) {
@@ -475,14 +471,14 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
     if (node.resolvedIdx == -55) {
       let ap0: usize = alloc(24);
       evalExpr(ctx, localsPtr, node.firstChild, ap0);
-      let fnIdx: i32 = changetype<Val>(ap0).i;
+      let fnIdx: i32 = (ap0 as Val).i;
       let fnPtrI: usize = findFnByWasmIdx(ctx.progPtr, fnIdx);
       if (fnPtrI == 0) return;
-      let fnNodeI: AstNode = changetype<AstNode>(fnPtrI);
-      let frameSizeI: i32 = fnNodeI.intVal > 0 ? fnNodeI.intVal * 24 : 24;
+      let fnNodeI: AstNode = fnPtrI as AstNode;
+      let frameSizeI: i32 = fnNodeI.intVal * 24 if fnNodeI.intVal > 0 else 24;
       let calleeLocalsI: usize = alloc(frameSizeI);
-      if (changetype<AstNode>(node.firstChild).next != 0) {
-        evalExpr(ctx, localsPtr, changetype<AstNode>(node.firstChild).next, slotPtr(calleeLocalsI, 0));
+      if ((node.firstChild as AstNode).next != 0) {
+        evalExpr(ctx, localsPtr, (node.firstChild as AstNode).next, slotPtr(calleeLocalsI, 0));
       }
       let savedCfI: i32 = ctx.cf;
       ctx.cf = CF_NONE;
@@ -490,7 +486,7 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
       if (ctx.cf == CF_RETURN) {
         out.i = ctx.retI;
         out.f = ctx.retF;
-        out.isF64 = fnNodeI.resolvedType == TY_F64 ? 1 : 0;
+        out.isF64 = 1 if fnNodeI.resolvedType == TY_F64 else 0;
       } else {
         out.i = 0; out.f = 0.0; out.isF64 = 0;
       }
@@ -500,7 +496,7 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
 
     let fnPtr: usize = findFnByWasmIdx(ctx.progPtr, node.resolvedIdx);
     if (fnPtr == 0) return;
-    let fnNode: AstNode = changetype<AstNode>(fnPtr);
+    let fnNode: AstNode = fnPtr as AstNode;
 
     // Host import dispatch
     if ((fnNode.op & 2) != 0) {
@@ -508,21 +504,21 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
         let a0: usize = alloc(24);
         let a1: usize = alloc(24);
         evalExpr(ctx, localsPtr, node.firstChild, a0);
-        evalExpr(ctx, localsPtr, changetype<AstNode>(node.firstChild).next, a1);
-        host_print(changetype<Val>(a0).i as usize, changetype<Val>(a1).i);
+        evalExpr(ctx, localsPtr, (node.firstChild as AstNode).next, a1);
+        host_print((a0 as Val).i as usize, (a1 as Val).i);
       }
       return;
     }
 
     // Allocate callee frame
-    let frameSize: i32 = fnNode.intVal > 0 ? fnNode.intVal * 24 : 24;
+    let frameSize: i32 = fnNode.intVal * 24 if fnNode.intVal > 0 else 24;
     let calleeLocals: usize = alloc(frameSize);
     let arg: usize = node.firstChild;
     let idx: i32 = 0;
     while (arg != 0) {
       evalExpr(ctx, localsPtr, arg, slotPtr(calleeLocals, idx));
       idx += 1;
-      arg = changetype<AstNode>(arg).next;
+      arg = (arg as AstNode).next;
     }
 
     let savedCf: i32 = ctx.cf;
@@ -531,7 +527,7 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
     if (ctx.cf == CF_RETURN) {
       out.i = ctx.retI;
       out.f = ctx.retF;
-      out.isF64 = fnNode.resolvedType == TY_F64 ? 1 : 0;
+      out.isF64 = 1 if fnNode.resolvedType == TY_F64 else 0;
     } else {
       out.i = 0; out.f = 0.0; out.isF64 = 0;
     }
@@ -542,7 +538,7 @@ function evalExpr(ctx: InterpCtx, localsPtr: usize, exprPtr: usize, outPtr: usiz
 
 function evalStmt(ctx: InterpCtx, localsPtr: usize, stmtPtr: usize): void {
   if (stmtPtr == 0 || ctx.cf != CF_NONE) return;
-  let node: AstNode = changetype<AstNode>(stmtPtr);
+  let node: AstNode = stmtPtr as AstNode;
   let k: i32 = node.kind;
 
   if (k == NK_BLOCK) {
@@ -550,14 +546,14 @@ function evalStmt(ctx: InterpCtx, localsPtr: usize, stmtPtr: usize): void {
     while (true) {
       while (cur != 0 && ctx.cf == CF_NONE) {
         evalStmt(ctx, localsPtr, cur);
-        cur = changetype<AstNode>(cur).next;
+        cur = (cur as AstNode).next;
       }
       if (ctx.cf == CF_JUMP) {
         ctx.cf = CF_NONE;
         let seek: usize = node.firstChild;
         let found: usize = 0;
         while (seek != 0) {
-          let sn: AstNode = changetype<AstNode>(seek);
+          let sn: AstNode = seek as AstNode;
           if (sn.kind == NK_LABEL && sn.resolvedIdx == ctx.jumpTarget) {
             found = sn.next;
             break;
@@ -588,8 +584,8 @@ function evalStmt(ctx: InterpCtx, localsPtr: usize, stmtPtr: usize): void {
     if (node.left != 0) {
       let rv: usize = alloc(24);
       evalExpr(ctx, localsPtr, node.left, rv);
-      ctx.retI = changetype<Val>(rv).i;
-      ctx.retF = changetype<Val>(rv).f;
+      ctx.retI = (rv as Val).i;
+      ctx.retF = (rv as Val).f;
     } else {
       ctx.retI = 0;
       ctx.retF = 0.0;
@@ -613,10 +609,10 @@ function evalStmt(ctx: InterpCtx, localsPtr: usize, stmtPtr: usize): void {
     if (node.left != 0) {
       let cv: usize = alloc(24);
       evalExpr(ctx, localsPtr, node.left, cv);
-      takeThen = changetype<Val>(cv).i != 0;
+      takeThen = (cv as Val).i != 0;
     }
-    let argHead: usize = takeThen ? node.firstChild : (node.right != 0 ? changetype<AstNode>(node.right).firstChild : 0);
-    let tgtLabel: usize = takeThen ? node.extra : node.typeNode;
+    let argHead: usize = node.firstChild if takeThen else ((node.right as AstNode).firstChild if node.right != 0 else 0);
+    let tgtLabel: usize = node.extra if takeThen else node.typeNode;
     if (argHead != 0 && tgtLabel != 0) {
       let tmpBuf: usize = alloc(384);
       let argPtr: usize = argHead;
@@ -624,28 +620,28 @@ function evalStmt(ctx: InterpCtx, localsPtr: usize, stmtPtr: usize): void {
       while (argPtr != 0) {
         evalExpr(ctx, localsPtr, argPtr, slotPtr(tmpBuf, cnt));
         cnt += 1;
-        argPtr = changetype<AstNode>(argPtr).next;
+        argPtr = (argPtr as AstNode).next;
       }
-      let pPtr: usize = changetype<AstNode>(tgtLabel).firstChild;
+      let pPtr: usize = (tgtLabel as AstNode).firstChild;
       let idx: i32 = 0;
       while (idx < cnt && pPtr != 0) {
-        let dst: Val = changetype<Val>(slotPtr(localsPtr, changetype<AstNode>(pPtr).resolvedIdx));
-        let src: Val = changetype<Val>(slotPtr(tmpBuf, idx));
+        let dst: Val = (slotPtr(localsPtr, (pPtr as AstNode).resolvedIdx)) as Val;
+        let src: Val = slotPtr(tmpBuf, idx) as Val;
         dst.i = src.i;
         dst.f = src.f;
         dst.isF64 = src.isF64;
         idx += 1;
-        pPtr = changetype<AstNode>(pPtr).next;
+        pPtr = (pPtr as AstNode).next;
       }
     }
-    ctx.jumpTarget = takeThen ? node.resolvedIdx : node.intVal;
+    ctx.jumpTarget = node.resolvedIdx if takeThen else node.intVal;
     ctx.cf = CF_JUMP;
     return;
   }
   if (k == NK_IF) {
     let cv: usize = alloc(24);
     evalExpr(ctx, localsPtr, node.left, cv);
-    if (changetype<Val>(cv).i != 0) {
+    if ((cv as Val).i != 0) {
       evalStmt(ctx, localsPtr, node.right);
     } else if (node.extra != 0) {
       evalStmt(ctx, localsPtr, node.extra);
@@ -656,7 +652,7 @@ function evalStmt(ctx: InterpCtx, localsPtr: usize, stmtPtr: usize): void {
     let cv: usize = alloc(24);
     while (true) {
       evalExpr(ctx, localsPtr, node.left, cv);
-      if (changetype<Val>(cv).i == 0) break;
+      if ((cv as Val).i == 0) break;
       evalStmt(ctx, localsPtr, node.right);
       if (ctx.cf == CF_BREAK) {
         ctx.cf = CF_NONE;
@@ -679,7 +675,7 @@ function evalStmt(ctx: InterpCtx, localsPtr: usize, stmtPtr: usize): void {
     while (true) {
       if (node.left != 0) {
         evalExpr(ctx, localsPtr, node.left, cv);
-        if (changetype<Val>(cv).i == 0) break;
+        if ((cv as Val).i == 0) break;
       }
       if (node.firstChild != 0) evalStmt(ctx, localsPtr, node.firstChild);
       if (ctx.cf == CF_BREAK) {
@@ -700,7 +696,7 @@ function evalStmt(ctx: InterpCtx, localsPtr: usize, stmtPtr: usize): void {
   }
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   if (host_arg_count() < 1) return 1;
 
@@ -718,22 +714,22 @@ export fn main(): i32 {
   if (mainPtr == 0) return 0;
 
   let ctxPtr: usize = alloc(32);
-  let ctx: InterpCtx = changetype<InterpCtx>(ctxPtr);
+  let ctx: InterpCtx = ctxPtr as InterpCtx;
   ctx.progPtr = progPtr;
   ctx.globalsPtr = alloc(1024);
 
   // Initialize globals
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_GLOBAL_LET && d.right != 0) {
       evalExpr(ctx, ctx.globalsPtr, d.right, slotPtr(ctx.globalsPtr, d.resolvedIdx));
     }
     cur = d.next;
   }
 
-  let mainNode: AstNode = changetype<AstNode>(mainPtr);
-  let locals: usize = alloc(mainNode.intVal > 0 ? mainNode.intVal * 24 : 24);
+  let mainNode: AstNode = mainPtr as AstNode;
+  let locals: usize = alloc(mainNode.intVal * 24 if mainNode.intVal > 0 else 24);
   evalStmt(ctx, locals, mainNode.right);
   return ctx.retI;
 }

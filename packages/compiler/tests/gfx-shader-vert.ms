@@ -26,7 +26,7 @@ declare function gfx_out_pos(x: f32, y: f32, z: f32, w: f32): void;
 declare function gfx_out_color(r: f32, g: f32, b: f32, a: f32): void;
 
 @vertex
-export fn main(): void {
+export function main(): void {
   let x: f32 = gfx_in_pos_x();
   let y: f32 = gfx_in_pos_y();
   let z: f32 = gfx_in_pos_z();

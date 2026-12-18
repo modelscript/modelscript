@@ -157,7 +157,7 @@ function amdVMovVccLo(b: usize, vdst: i32): void {
 
 function emitAmdExpr(st: AmdState, exprPtr: usize, dstReg: i32): void {
   if (exprPtr == 0) { amdVMovImm(st.code, dstReg, 0); return; }
-  let node: AstNode = changetype<AstNode>(exprPtr);
+  let node: AstNode = exprPtr as AstNode;
   let b: usize = st.code;
   let k: i32 = node.kind;
 
@@ -204,7 +204,7 @@ function emitAmdExpr(st: AmdState, exprPtr: usize, dstReg: i32): void {
     return;
   }
   if (k == NK_ASSIGN) {
-    let lhs: AstNode = changetype<AstNode>(node.left);
+    let lhs: AstNode = node.left as AstNode;
     emitAmdExpr(st, node.right, dstReg);
     if (lhs.kind == NK_IDENT) {
       let vreg: i32 = 4 + (lhs.resolvedIdx & 31);
@@ -253,7 +253,7 @@ function emitAmdExpr(st: AmdState, exprPtr: usize, dstReg: i32): void {
     }
     if (ri == -40) {
       let a0: usize = node.firstChild;
-      let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
+      let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
       emitAmdExpr(st, a0, dstReg);
       amdVMovImm(b, dstReg + 1, 4);
       amdVMulLoU32(b, dstReg, dstReg, dstReg + 1);
@@ -277,7 +277,7 @@ function emitAmdExpr(st: AmdState, exprPtr: usize, dstReg: i32): void {
     if (ri == -38) {
       // subgroup_shuffle_f32(val, lane): v_lshlrev_b32 lane*4 + ds_bpermute_b32 + s_waitcnt lgkmcnt(0)
       let a0: usize = node.firstChild;
-      let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
+      let a1: usize = (a0 as AstNode).next if a0 != 0 else 0;
       let vTmp: i32 = dstReg + 1;
       emitAmdExpr(st, a0, dstReg);
       emitAmdExpr(st, a1, vTmp);
@@ -300,7 +300,7 @@ function emitAmdExpr(st: AmdState, exprPtr: usize, dstReg: i32): void {
 
 function emitAmdStmt(st: AmdState, stmtPtr: usize): void {
   if (stmtPtr == 0) return;
-  let node: AstNode = changetype<AstNode>(stmtPtr);
+  let node: AstNode = stmtPtr as AstNode;
   let b: usize = st.code;
   let k: i32 = node.kind;
 
@@ -316,7 +316,7 @@ function emitAmdStmt(st: AmdState, stmtPtr: usize): void {
   }
   if (k == NK_BLOCK) {
     let s: usize = node.firstChild;
-    while (s != 0) { emitAmdStmt(st, s); s = changetype<AstNode>(s).next; }
+    while (s != 0) { emitAmdStmt(st, s); s = (s as AstNode).next; }
     return;
   }
   if (k == NK_IF) {
@@ -331,7 +331,7 @@ function emitAmdStmt(st: AmdState, stmtPtr: usize): void {
     if (node.left != 0) emitAmdExpr(st, node.left, 0);
     let jExit: i32 = bufLen(b);
     bufU32(b, 0xBF840000); // s_cbranch_scc0 exit
-    emitAmdStmt(st, k == NK_FOR ? node.firstChild : node.right);
+    emitAmdStmt(st, node.firstChild if k == NK_FOR else node.right);
     if (k == NK_FOR && node.right != 0) emitAmdExpr(st, node.right, 0);
     let backSimm16: i32 = ((loopTop - (bufLen(b) + 4)) >> 2) & 0xFFFF;
     bufU32(b, 0xBF820000 | backSimm16);
@@ -349,14 +349,14 @@ function emitAmdStmt(st: AmdState, stmtPtr: usize): void {
     bufU32(b, 0xBF820000); // s_branch 0
     if (node.firstChild != 0 && st.fixupCount < 256) {
       st.branchFixups[st.fixupCount * 2] = patchOff;
-      st.branchFixups[st.fixupCount * 2 + 1] = changetype<AstNode>(node.firstChild).resolvedIdx;
+      st.branchFixups[st.fixupCount * 2 + 1] = (node.firstChild as AstNode).resolvedIdx;
       st.fixupCount += 1;
     }
     return;
   }
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) return 1;
@@ -396,7 +396,7 @@ export fn main(): i32 {
   elaborateProgram(progPtr);
   let kernelFn: usize = findKernelFn(progPtr);
   let hasKernelAnnot: bool = kernelFn != 0 && isKernelFn(kernelFn);
-  let _wgSize: i32 = kernelFn != 0 ? getKernelWorkgroupSize(kernelFn) : 64;
+  let _wgSize: i32 = getKernelWorkgroupSize(kernelFn) if kernelFn != 0 else 64;
   macroExpandProgram(progPtr);
   inlineProgram(progPtr);
   checkProgram(progPtr);
@@ -413,19 +413,19 @@ export fn main(): i32 {
   dceProgram(progPtr);
   regallocProgram(progPtr);
 
-  let st: AmdState = changetype<AmdState>(alloc(sizeof(AmdState)));
+  let st: AmdState = (alloc(sizeof(AmdState))) as AmdState;
   st.code = bufNew(32768);
   st.labelOffsets = alloc(1024) as ptr<i32>;
   st.branchFixups = alloc(2048) as ptr<i32>;
   st.fixupCount = 0;
 
   if (hasKernelAnnot) {
-    let kd: AstNode = changetype<AstNode>(kernelFn);
+    let kd: AstNode = kernelFn as AstNode;
     emitAmdStmt(st, kd.right);
     bufU32(st.code, 0xBF810000); // s_endpgm
-    let cur: usize = changetype<AstNode>(progPtr).firstChild;
+    let cur: usize = (progPtr as AstNode).firstChild;
     while (cur != 0) {
-      let d: AstNode = changetype<AstNode>(cur);
+      let d: AstNode = cur as AstNode;
       if (d.kind == NK_FN && (d.op & 2) == 0 && cur != kernelFn) {
         emitAmdStmt(st, d.right);
         bufU32(st.code, 0xBF810000); // s_endpgm
@@ -433,9 +433,9 @@ export fn main(): i32 {
       cur = d.next;
     }
   } else {
-    let cur: usize = changetype<AstNode>(progPtr).firstChild;
+    let cur: usize = (progPtr as AstNode).firstChild;
     while (cur != 0) {
-      let d: AstNode = changetype<AstNode>(cur);
+      let d: AstNode = cur as AstNode;
       if (d.kind == NK_FN && (d.op & 2) == 0) {
         emitAmdStmt(st, d.right);
         bufU32(st.code, 0xBF810000); // s_endpgm
@@ -470,6 +470,6 @@ export fn main(): i32 {
     5
   );
 
-  host_write_file(outPath, outLen, changetype<Buf>(elf).data as usize, bufLen(elf));
+  host_write_file(outPath, outLen, (elf as Buf).data as usize, bufLen(elf));
   return 0;
 }

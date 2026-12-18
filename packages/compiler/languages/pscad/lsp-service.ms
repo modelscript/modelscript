@@ -5,7 +5,7 @@ import { ScratchPool, scratchPoolNew } from "../../std/alloc/scratch-pool";
 import { diagBufEmit, diagBufNew, stdBufI32, stdBufNew, stdBufStr } from "../../std/text/buf";
 import { PscadCircuit, pscadParsePscx } from "./pscx-parser";
 
-export fn pscadLspDiagnostics(srcPtr: usize, srcLen: i32): usize {
+export function pscadLspDiagnostics(srcPtr: usize, srcLen: i32): usize {
   let pool: ptr<ScratchPool> = scratchPoolNew(1024 * 1024);
   let circ: ptr<PscadCircuit> = pscadParsePscx(pool, srcPtr, srcLen);
   let dbuf: usize = diagBufNew(0, 16);
@@ -15,7 +15,7 @@ export fn pscadLspDiagnostics(srcPtr: usize, srcLen: i32): usize {
   return dbuf;
 }
 
-export fn pscadLspHover(srcPtr: usize, srcLen: i32): usize {
+export function pscadLspHover(srcPtr: usize, srcLen: i32): usize {
   let pool: ptr<ScratchPool> = scratchPoolNew(1024 * 1024);
   let circ: ptr<PscadCircuit> = pscadParsePscx(pool, srcPtr, srcLen);
   let buf: usize = stdBufNew(64);

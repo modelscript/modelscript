@@ -10,24 +10,24 @@ import {
 } from "../languages/modelica/glr-tables";
 import { testFinish, testNew, testRun } from "../std/test/assert";
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
-fn checkGlrParse(srcPtr: usize, srcLen: i32): i32 {
+function checkGlrParse(srcPtr: usize, srcLen: i32): i32 {
   let root: i32 = parseWithAotGlr(srcPtr, srcLen);
   if (root < 0) return 1;
   let arena: usize = aotGlrLastArena();
   if (arena == 0) return 2;
-  let ca: CstArena = changetype<CstArena>(arena);
+  let ca: CstArena = (arena as CstArena);
   if (ca.nodeCount <= 0) return 3;
   if (aotGlrCountErrors(root, 0) != 0) return 4;
   return 0;
 }
 
-fn checkGlrFile(pathPtr: usize, pathLen: i32): i32 {
+function checkGlrFile(pathPtr: usize, pathLen: i32): i32 {
   let cap: i32 = 131072;
   let buf: usize = alloc(cap);
   let n: i32 = host_read_file(pathPtr, pathLen, buf, cap);
@@ -35,12 +35,12 @@ fn checkGlrFile(pathPtr: usize, pathLen: i32): i32 {
   return checkGlrParse(buf, n);
 }
 
-export fn test_glr_table_stats(): i32 {
+export function test_glr_table_stats(): i32 {
   if (aotGlrNumStates() <= 100 || aotGlrNumProds() <= 100) return 1;
   return 0;
 }
 
-export fn test_glr_omc_files(): i32 {
+export function test_glr_omc_files(): i32 {
   let p1: usize = "languages/modelica/testsuite/OpenModelica/flattening/modelica/equations/BouncingBall.mo" as usize;
   if (checkGlrFile(p1, cstrLen(p1)) != 0) return 1;
   let p2: usize = "languages/modelica/testsuite/OpenModelica/flattening/modelica/equations/Circle.mo" as usize;
@@ -48,7 +48,7 @@ export fn test_glr_omc_files(): i32 {
   return 0;
 }
 
-export fn test_glr_rc_and_enum_record(): i32 {
+export function test_glr_rc_and_enum_record(): i32 {
   let rcMo: usize = "
     within ;
     package Elec
@@ -97,7 +97,7 @@ export fn test_glr_rc_and_enum_record(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let t: usize = testNew("modelica-glr" as usize, 12);
   testRun(t, test_glr_table_stats(), "glr_table_stats" as usize, 15);
   testRun(t, test_glr_omc_files(), "glr_omc_files" as usize, 13);

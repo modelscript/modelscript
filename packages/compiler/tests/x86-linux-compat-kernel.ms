@@ -6,11 +6,11 @@
 //   - Linux syscalls: `mmap` (incl. 8GB `MAP_NORESERVE`), `brk`, `arch_prctl(ARCH_SET_FS)`,
 //     `set_tid_address`, `uname`, `pipe`, `fork` (`vmmCloneUserSpace`), `wait4`, `exit_group`.
 import { alloc, arenaInit } from "../stage0/arena";
-import { OS_TARGET_KERNEL64, osWriteConsole } from "../std/os/os";
-import { serialInit } from "../std/sys/rtos/x86_mmio";
-import { idtLoad, idtSetGate } from "../std/sys/rtos/x86_idt";
-import { pmmAllocPage, pmmInit, vmmCloneUserSpace, vmmCloneKernelPml4, vmmFreeUserSpace, vmmMapPage4k } from "../std/sys/mp/vmm";
-import { buildInitialTrapFrame, elf64BuildLinuxStack, elf64LoadSegments } from "../std/sys/mp/elf_loader";
+import { OS_TARGET_KERNEL64, osWriteConsole } from "../std/platform/os/os";
+import { serialInit } from "../std/platform/sys/rtos/x86_mmio";
+import { idtLoad, idtSetGate } from "../std/platform/sys/rtos/x86_idt";
+import { pmmAllocPage, pmmInit, vmmCloneUserSpace, vmmCloneKernelPml4, vmmFreeUserSpace, vmmMapPage4k } from "../std/platform/sys/mp/vmm";
+import { buildInitialTrapFrame, elf64BuildLinuxStack, elf64LoadSegments } from "../std/platform/sys/mp/elf_loader";
 import {
   gdtInstallFull64,
   IA32_KERNEL_GS_BASE,
@@ -18,12 +18,12 @@ import {
   lapicEnable,
   perCpuInstallGs,
   x86InitSyscallMsrs,
-} from "../std/sys/rtos/x86_smp";
-import { AcpiInfo, acpiParseMadt, picMaskAll } from "../std/sys/rtos/acpi_ioapic";
-import { virtioPciFindDevice, VirtqRing } from "../std/sys/drv/virtio";
-import { VirtioBlkDev, virtioBlkInit } from "../std/sys/drv/virtio_blk";
-import { Fat32Fs, fat32Mount, fat32ReadFile } from "../std/fs/fat32";
-import { vfsClose, vfsInit, vfsPipe, vfsRead, vfsWrite, VfsState } from "../std/fs/vfs";
+} from "../std/platform/sys/rtos/x86_smp";
+import { AcpiInfo, acpiParseMadt, picMaskAll } from "../std/platform/sys/rtos/acpi_ioapic";
+import { virtioPciFindDevice, VirtqRing } from "../std/platform/sys/drv/virtio";
+import { VirtioBlkDev, virtioBlkInit } from "../std/platform/sys/drv/virtio_blk";
+import { Fat32Fs, fat32Mount, fat32ReadFile } from "../std/platform/fs/fat32";
+import { vfsClose, vfsInit, vfsPipe, vfsRead, vfsWrite, VfsState } from "../std/platform/fs/vfs";
 import {
   DI_SCOPE_SINGLETON,
   diAddDependency,
@@ -31,7 +31,7 @@ import {
   diNew,
   diRegister,
   diVerifyGraph,
-} from "../std/runtime/di";
+} from "../std/platform/runtime/di";
 import {
   ARCH_SET_FS,
   LINUX_SYS_ARCH_PRCTL,
@@ -51,7 +51,7 @@ import {
   LINUX_SYS_WAIT4,
   LINUX_SYS_WRITE,
   linuxWriteUtsname,
-} from "../std/sys/posix/linux_abi";
+} from "../std/platform/sys/posix/linux_abi";
 import {
   MAX_PROCS,
   PROC_READY,
@@ -62,7 +62,7 @@ import {
   schedInit,
   schedReapChild,
   schedSpawn,
-} from "../std/sys/rtos/sched";
+} from "../std/platform/sys/rtos/sched";
 
 @mmio
 struct LapicMmio {
@@ -114,26 +114,26 @@ function verifyKernelDiGraph(): bool {
 }
 
 function getProc(pid: i32): Process {
-  let st: SchedState = changetype<SchedState>(gSchedPtr);
-  return changetype<Process>(st.procsPtr + ((pid * sizeof(Process)) as usize));
+  let st: SchedState = (gSchedPtr as SchedState);
+  return ((st.procsPtr + ((pid * sizeof(Process)) as usize)) as Process);
 }
 
 @interrupt(13)
-fn gpIsr(): void {
+function gpIsr(): void {
   kprint("#GP\n" as ptr<u8>, 4);
   cli();
   hlt();
 }
 
 @interrupt(14)
-fn pfIsr(): void {
+function pfIsr(): void {
   kprint("#PF\n" as ptr<u8>, 4);
   cli();
   hlt();
 }
 
 @interrupt
-fn dropToUserIsr(frame: usize): usize {
+function dropToUserIsr(frame: usize): usize {
   if (gInForkChild != 0) {
     gParentFrame = frame;
     return gChildFrame;
@@ -143,14 +143,14 @@ fn dropToUserIsr(frame: usize): usize {
 }
 
 @interrupt
-fn exitUserIsr(frame: usize): usize {
+function exitUserIsr(frame: usize): usize {
   return gParentFrame;
 }
 
 function sysMmapImpl(addr: usize, len: i64, prot: i32, flags: i32): i64 {
   let p: Process = getProc(gActivePid);
   // Support Linux 8GB MAP_NORESERVE bump reservation from elf64.ms _start
-  let baseVa: usize = addr != 0 ? (addr & ~(4095 as usize)) : (0x02000000 as usize);
+  let baseVa: usize = (addr & ~(4095usize)) if addr != 0 else (0x02000000 as usize);
   let mapBytes: i64 = len;
   if ((flags & 0x4000) != 0 || mapBytes > (0x100000 as i64)) {
     // Map initial 1MB backing for MAP_NORESERVE / large anon regions
@@ -160,9 +160,9 @@ function sysMmapImpl(addr: usize, len: i64, prot: i32, flags: i32): i64 {
   let endVa: usize = baseVa + (mapBytes as usize);
   while (cur < endVa) {
     let phys: usize = pmmAllocPage();
-    if (phys == 0) return -12 as i64; // -ENOMEM
+    if (phys == 0) return -12i64; // -ENOMEM
     vmmMapPage4k(p.pml4Phys, cur, phys, 0x07 as i64);
-    cur += 4096 as usize;
+    cur += 4096usize;
   }
   return baseVa as i64;
 }
@@ -172,14 +172,14 @@ function sysBrkImpl(newBrk: usize): i64 {
   if (newBrk == 0 || newBrk <= p.brkEnd) {
     return p.brkEnd as i64;
   }
-  let oldPage: usize = (p.brkEnd + (4095 as usize)) & ~(4095 as usize);
-  let newPage: usize = (newBrk + (4095 as usize)) & ~(4095 as usize);
+  let oldPage: usize = (p.brkEnd + (4095usize)) & ~(4095usize);
+  let newPage: usize = (newBrk + (4095usize)) & ~(4095usize);
   let cur: usize = oldPage;
   while (cur < newPage) {
     let phys: usize = pmmAllocPage();
     if (phys == 0) return p.brkEnd as i64;
     vmmMapPage4k(p.pml4Phys, cur, phys, 0x07 as i64);
-    cur += 4096 as usize;
+    cur += 4096usize;
   }
   p.brkEnd = newBrk;
   return p.brkEnd as i64;
@@ -189,10 +189,10 @@ function sysForkImpl(): i64 {
   let parentPid: i32 = gActivePid;
   let parent: Process = getProc(parentPid);
   let childPml4: usize = vmmCloneUserSpace(parent.pml4Phys, gKernelPml4);
-  if (childPml4 == 0) return -12 as i64;
+  if (childPml4 == 0) return -12i64;
 
   let childPid: i32 = schedSpawn(gSchedPtr, 1, childPml4, 0);
-  if (childPid < 0) return -11 as i64;
+  if (childPid < 0) return -11i64;
 
   let child: Process = getProc(childPid);
   child.parentPid = parentPid;
@@ -200,14 +200,14 @@ function sysForkImpl(): i64 {
   child.fsBase = parent.fsBase;
 
   // Read saved user registers from kernel syscall stack top
-  let uRip: i64 = load<i64>(gSyscallStackTop - (8 as usize));
-  let uRflags: i64 = load<i64>(gSyscallStackTop - (16 as usize));
-  let uRbx: i64 = load<i64>(gSyscallStackTop - (24 as usize));
-  let uRbp: i64 = load<i64>(gSyscallStackTop - (32 as usize));
-  let uR12: i64 = load<i64>(gSyscallStackTop - (40 as usize));
-  let uR13: i64 = load<i64>(gSyscallStackTop - (48 as usize));
-  let uR14: i64 = load<i64>(gSyscallStackTop - (56 as usize));
-  let uR15: i64 = load<i64>(gSyscallStackTop - (64 as usize));
+  let uRip: i64 = load<i64>(gSyscallStackTop - (8usize));
+  let uRflags: i64 = load<i64>(gSyscallStackTop - (16usize));
+  let uRbx: i64 = load<i64>(gSyscallStackTop - (24usize));
+  let uRbp: i64 = load<i64>(gSyscallStackTop - (32usize));
+  let uR12: i64 = load<i64>(gSyscallStackTop - (40usize));
+  let uR13: i64 = load<i64>(gSyscallStackTop - (48usize));
+  let uR14: i64 = load<i64>(gSyscallStackTop - (56usize));
+  let uR15: i64 = load<i64>(gSyscallStackTop - (64usize));
   let uRsp: i64 = load<i64>(gCpu0PerCpu + 8);
 
   let childDropStack: usize = pmmAllocPage();
@@ -218,11 +218,11 @@ function sysForkImpl(): i64 {
   store<i64>(tf + 24, uR13);
   store<i64>(tf + 32, uR12);
   store<i64>(tf + 40, uRbp);
-  store<i64>(tf + 112, 0 as i64); // rax = 0 in child
+  store<i64>(tf + 112, 0i64); // rax = 0 in child
   store<i64>(tf + 136, uRflags);
 
   // Run child synchronously with its own kernel syscall stack until exit_group, then resume parent
-  let childSyscallStack: usize = pmmAllocPage() + (4096 as usize);
+  let childSyscallStack: usize = pmmAllocPage() + (4096usize);
   let savedParentFrame: usize = gParentFrame;
   gChildFrame = tf;
   gInForkChild = 1;
@@ -244,7 +244,7 @@ function sysForkImpl(): i64 {
 }
 
 @syscall_entry
-fn linuxSyscall(sysno: i64, arg1: i64, arg2: i64, arg3: i64, arg4: i64): i64 {
+function linuxSyscall(sysno: i64, arg1: i64, arg2: i64, arg3: i64, arg4: i64): i64 {
   if (sysno == LINUX_SYS_READ) {
     return vfsRead(gVfsPtr, arg1 as i32, arg2 as usize, arg3 as i32) as i64;
   }
@@ -262,7 +262,7 @@ fn linuxSyscall(sysno: i64, arg1: i64, arg2: i64, arg3: i64, arg4: i64): i64 {
     return sysMmapImpl(arg1 as usize, arg2, arg3 as i32, arg4 as i32);
   }
   if (sysno == LINUX_SYS_MUNMAP) {
-    return 0 as i64;
+    return 0i64;
   }
   if (sysno == LINUX_SYS_BRK) {
     return sysBrkImpl(arg1 as usize);
@@ -286,9 +286,9 @@ fn linuxSyscall(sysno: i64, arg1: i64, arg2: i64, arg3: i64, arg4: i64): i64 {
     if (arg1 == ARCH_SET_FS) {
       getProc(gActivePid).fsBase = arg2 as usize;
       wrmsr(IA32_FS_BASE, arg2);
-      return 0 as i64;
+      return 0i64;
     }
-    return -22 as i64;
+    return -22i64;
   }
   if (sysno == LINUX_SYS_SET_TID_ADDRESS) {
     return gActivePid as i64;
@@ -303,13 +303,13 @@ fn linuxSyscall(sysno: i64, arg1: i64, arg2: i64, arg3: i64, arg4: i64): i64 {
       schedExitProc(gSchedPtr, gActivePid, arg1 as i32);
       vmmFreeUserSpace(cPml4);
       intTrigger(0x22);
-      return 0 as i64;
+      return 0i64;
     }
     gMainExitVal = arg1;
     intTrigger(0x22);
-    return 0 as i64;
+    return 0i64;
   }
-  return -38 as i64; // -ENOSYS
+  return -38i64; // -ENOSYS
 }
 
 function storeStr(dst: usize, s: ptr<u8>, len: i32): void {
@@ -318,7 +318,7 @@ function storeStr(dst: usize, s: ptr<u8>, len: i32): void {
   }
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   serialInit();
   picMaskAll();
@@ -347,12 +347,12 @@ export fn main(): i32 {
 
   lapicEnable();
   // Verify @mmio struct lowering on LAPIC version register
-  let lapic: LapicMmio = changetype<LapicMmio>(LAPIC_BASE);
+  let lapic: LapicMmio = (LAPIC_BASE as LapicMmio);
   if ((lapic.version & 0xFF) == 0) return 2;
 
   let acpiBuf: usize = alloc(sizeof(AcpiInfo));
   if (acpiParseMadt(acpiBuf) != 1) return 3;
-  let acpi: AcpiInfo = changetype<AcpiInfo>(acpiBuf);
+  let acpi: AcpiInfo = (acpiBuf as AcpiInfo);
   vmmMapPage4k(kPml4, acpi.ioapicBase, acpi.ioapicBase, 0x13 as i64);
 
   let blkSlot: i32 = virtioPciFindDevice(0x1001);
@@ -360,7 +360,7 @@ export fn main(): i32 {
   let blkDev: usize = alloc(sizeof(VirtioBlkDev));
   let blkRing: usize = alloc(sizeof(VirtqRing));
   let rawBlkQ: usize = alloc(24576);
-  let blkQMem: usize = (rawBlkQ + (4095 as usize)) & ~(4095 as usize);
+  let blkQMem: usize = (rawBlkQ + (4095usize)) & ~(4095usize);
   let blkScratch: usize = alloc(64);
   if (virtioBlkInit(blkDev, blkSlot, blkRing, blkQMem, blkScratch) != 0) return 5;
 
@@ -387,10 +387,10 @@ export fn main(): i32 {
 
   // Map 16KB Linux user stack at 0x00700000..0x00704000 & build auxv stack
   let topStackPhys: usize = 0;
-  for (let sp: usize = 0; sp < (16384 as usize); sp += (4096 as usize)) {
+  for (let sp: usize = 0; sp < (16384usize); sp += (4096usize)) {
     let stackPhys: usize = pmmAllocPage();
     vmmMapPage4k(userPml4, (0x00700000 as usize) + sp, stackPhys, 0x07 as i64);
-    if (sp == (12288 as usize)) topStackPhys = stackPhys + 4096;
+    if (sp == (12288usize)) topStackPhys = stackPhys + 4096;
   }
   let userRsp: usize = elf64BuildLinuxStack(topStackPhys, 0x00704000 as usize, 0, 0, userEntry, 0x00401040 as usize, 56, 1);
 
@@ -404,7 +404,7 @@ export fn main(): i32 {
   gSyscallStackTop = kSyscallStack + 4096;
   gCpu0PerCpu = alloc(64);
   store<i64>(gCpu0PerCpu + 0, gSyscallStackTop as i64);
-  store<i64>(gCpu0PerCpu + 8, 0 as i64);
+  store<i64>(gCpu0PerCpu + 8, 0i64);
   perCpuInstallGs(0);
   wrmsr(IA32_KERNEL_GS_BASE, gCpu0PerCpu as i64);
   x86InitSyscallMsrs(fnAddr(linuxSyscall));
@@ -417,11 +417,11 @@ export fn main(): i32 {
   intTrigger(0x21);
   writeCr3(kPml4 as i64);
 
-  if (gMainExitVal != (0 as i64)) {
+  if (gMainExitVal != (0i64)) {
     let eb: usize = alloc(4);
     store<u8>(eb + 0, (48 + ((gMainExitVal as i32) / 10)) as u8);
     store<u8>(eb + 1, (48 + ((gMainExitVal as i32) % 10)) as u8);
-    store<u8>(eb + 2, 10 as u8);
+    store<u8>(eb + 2, 10u8);
     osWriteConsole(OS_TARGET_KERNEL64, eb, 3);
     return 10;
   }

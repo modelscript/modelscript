@@ -22,16 +22,16 @@ import {
   stmtReturn,
   stmtSetVar,
 } from "../std/dae/eval-fn";
-import { hc4RevAdd, hc4RevSqr, Interval, ivSet } from "../std/formal/hc4";
-import { stlAlways, stlEventually, stlLt } from "../std/formal/stl";
-import { rodas4pLinearStep } from "../std/sci/radau";
+import { hc4RevAdd, hc4RevSqr, Interval, ivSet } from "../std/verify/hc4";
+import { stlAlways, stlEventually, stlLt } from "../std/verify/stl";
+import { rodas4pLinearStep } from "../std/numeric/ode/radau";
 import { galerkinReduceDense, podComputeBasis, podProject, podReconstruct } from "../std/dae/mor";
-import { ukfGenerateSigmas, ukfMeasurementUpdate, ukfNew, UkfState } from "../std/sci/twin";
-import { uqMeanVar, uqSobolFirstOrder } from "../std/sci/uq";
+import { ukfGenerateSigmas, ukfMeasurementUpdate, ukfNew, UkfState } from "../std/domain/twin/twin";
+import { uqMeanVar, uqSobolFirstOrder } from "../std/domain/uq/uq";
 import { unitLookup } from "../std/units/units";
 import { buckinghamPiGroups } from "../std/units/buckingham";
 
-export fn test_eval_hc4_stl(): i32 {
+export function test_eval_hc4_stl(): i32 {
   // 1. StmtEngine: sum = 0; for i in 1:1:5 { sum = sum + i; } return sum; -> 15.0
   let bp: usize = daeBuilderNew("AlgTest" as usize, 7);
   let vSum: i32 = dbAddVar(bp, "s" as usize, 1, DAE_TYPE_REAL, DAE_VAR_CONTINUOUS, DAE_CAUS_LOCAL, DAE_VFLAG_NONE, 0.0);
@@ -48,9 +48,9 @@ export fn test_eval_hc4_stl(): i32 {
   if (fabs(res - 15.0) > 1e-9 || fabs(stmtGetVar(eng, vSum) - 15.0) > 1e-9) return 1;
 
   // 2. HC4 contractor: x in [0, 10], x^2 in [4, 9] -> x in [2, 3]
-  let ix: Interval = changetype<Interval>(stdAlloc(sizeof(Interval)));
-  let iy: Interval = changetype<Interval>(stdAlloc(sizeof(Interval)));
-  let iz: Interval = changetype<Interval>(stdAlloc(sizeof(Interval)));
+  let ix: Interval = ((stdAlloc(sizeof(Interval))) as Interval);
+  let iy: Interval = ((stdAlloc(sizeof(Interval))) as Interval);
+  let iz: Interval = ((stdAlloc(sizeof(Interval))) as Interval);
   ivSet(ix, 0.0, 10.0);
   ivSet(iz, 4.0, 9.0);
   if (!hc4RevSqr(ix, iz)) return 2;
@@ -69,7 +69,7 @@ export fn test_eval_hc4_stl(): i32 {
   return 0;
 }
 
-export fn test_radau_mor_twin_uq_pi(): i32 {
+export function test_radau_mor_twin_uq_pi(): i32 {
   // 4. Rodas4P stiff step on y' = -1000*y, y(0) = 1.0, dt = 0.1
   let y: ptr<f64> = stdAlloc(8) as ptr<f64>;
   let yOut: ptr<f64> = stdAlloc(8) as ptr<f64>;
@@ -102,7 +102,7 @@ export fn test_radau_mor_twin_uq_pi(): i32 {
 
   // 6. UKF Digital Twin (1D identity observation)
   let up: usize = ukfNew(1, 1, 0.5, 2.0, 0.0);
-  let u: UkfState = changetype<UkfState>(up);
+  let u: UkfState = (up as UkfState);
   u.xPtr[0] = 0.0;
   if (!ukfGenerateSigmas(up)) return 6;
   let ySig: ptr<f64> = stdAlloc(3 * 8) as ptr<f64>;

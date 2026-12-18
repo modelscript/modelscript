@@ -28,10 +28,10 @@ import {
   emtStepKernel,
   pfSolveAcNrKernel,
   powerFlowSolverNew,
-} from "../std/sci/power-systems";
+} from "../std/domain/power/power-systems";
 import { tableGetF64, tableGetI32, tableLen } from "../std/data/table";
 
-fn cstrEq(p: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
+function cstrEq(p: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
   if (len != litLen) return false;
   for (let i: i32 = 0; i < len; i += 1) {
     if (load<u8>(p + (i as usize)) != load<u8>((lit as usize) + (i as usize))) return false;
@@ -39,7 +39,7 @@ fn cstrEq(p: usize, len: i32, lit: ptr<u8>, litLen: i32): bool {
   return true;
 }
 
-export fn qtyScaleFactor(unitPtr: usize, unitLen: i32): f64 {
+export function qtyScaleFactor(unitPtr: usize, unitLen: i32): f64 {
   if (cstrEq(unitPtr, unitLen, "kV" as ptr<u8>, 2)) return 1.0e3;
   if (cstrEq(unitPtr, unitLen, "MV" as ptr<u8>, 2)) return 1.0e6;
   if (cstrEq(unitPtr, unitLen, "mV" as ptr<u8>, 2)) return 1.0e-3;
@@ -62,7 +62,7 @@ export fn qtyScaleFactor(unitPtr: usize, unitLen: i32): f64 {
 
 // Lower SoA Bus & Branch tables (5 f64 cols per bus: [type, vm, vaRad, pMw, qMvar];
 // 6 f64 cols per branch: [fromIdx, toIdx, rPu, xPu, bChgPu, tap]) into PowerFlowSolver.
-export fn powerLowerTablesToPowerFlow(
+export function powerLowerTablesToPowerFlow(
   pool: ptr<ScratchPool>,
   nBuses: i32,
   busTypes: ptr<i32>,
@@ -82,7 +82,7 @@ export fn powerLowerTablesToPowerFlow(
   let pf: ptr<PowerFlowSolver> = powerFlowSolverNew(pool, nBuses, nBranches, sbase);
   for (let i: i32 = 0; i < nBuses; i += 1) {
     let btRaw: i32 = busTypes[i];
-    let bt: BusType = btRaw == 0 ? BusType.Slack : (btRaw == 1 ? BusType.Pv : BusType.Pq);
+    let bt: BusType = BusType.Slack if btRaw == 0 else (BusType.Pv if btRaw == 1 else BusType.Pq);
     pf.setBus(i as BusId, bt, busVm[i], busVaRad[i], busPMw[i], busQMvar[i]);
   }
   for (let k: i32 = 0; k < nBranches; k += 1) {
@@ -95,13 +95,13 @@ export fn powerLowerTablesToPowerFlow(
       brB[k],
       9999.0
     );
-    pf.setBranchTap(k as BranchId, brTap[k] > 0.0 ? brTap[k] : 1.0, 0.0);
+    pf.setBranchTap(k as BranchId, brTap[k] if brTap[k] > 0.0 else 1.0, 0.0);
   }
   pf.buildYbus(pool);
   return pf;
 }
 
-export fn powerSolveAcCase(
+export function powerSolveAcCase(
   pool: ptr<ScratchPool>,
   pf: ptr<PowerFlowSolver>,
   tol: f64,
@@ -111,7 +111,7 @@ export fn powerSolveAcCase(
 }
 
 // Lower SoA branch/source tables into EmtSolver
-export fn powerLowerTablesToEmt(
+export function powerLowerTablesToEmt(
   pool: ptr<ScratchPool>,
   nNodes: i32,
   nBranches: i32,
@@ -129,7 +129,7 @@ export fn powerLowerTablesToEmt(
   srcRInt: ptr<f64>,
   dt: f64
 ): ptr<EmtSolver> {
-  let emt: ptr<EmtSolver> = emtSolverNew(pool, nNodes, nBranches > 0 ? nBranches : 1, nSources > 0 ? nSources : 1, dt);
+  let emt: ptr<EmtSolver> = emtSolverNew(pool, nNodes, nBranches if nBranches > 0 else 1, nSources if nSources > 0 else 1, dt);
   for (let b: i32 = 0; b < nBranches; b += 1) {
     let k: i32 = brKind[b];
     if (k == 6) {
@@ -137,32 +137,28 @@ export fn powerLowerTablesToEmt(
     } else if (k == 7) {
       emtAddBergeronLineKernel(emt, pool, brFrom[b] as EmtNodeId, brTo[b] as EmtNodeId, brL[b], brC[b], brR[b]);
     } else {
-      let bk: EmtBranchKind = k == 0 ? EmtBranchKind.Resistor :
-        (k == 1 ? EmtBranchKind.Inductor :
-        (k == 2 ? EmtBranchKind.Capacitor :
-        (k == 3 ? EmtBranchKind.SeriesRl :
-        (k == 4 ? EmtBranchKind.SeriesRlc : EmtBranchKind.ParallelRlc))));
+      let bk: EmtBranchKind = EmtBranchKind.Resistor if k == 0 else (EmtBranchKind.Inductor if k == 1 else (EmtBranchKind.Capacitor if k == 2 else (EmtBranchKind.SeriesRl if k == 3 else (EmtBranchKind.SeriesRlc if k == 4 else EmtBranchKind.ParallelRlc))));
       emtAddBranchKernel(emt, bk, brFrom[b] as EmtNodeId, brTo[b] as EmtNodeId, brR[b], brL[b], brC[b]);
     }
   }
   for (let s: i32 = 0; s < nSources; s += 1) {
-    let sk: EmtSourceKind = srcFreqHz[s] > 0.0 ? EmtSourceKind.Cosine : EmtSourceKind.Dc;
+    let sk: EmtSourceKind = EmtSourceKind.Cosine if srcFreqHz[s] > 0.0 else EmtSourceKind.Dc;
     emtAddSourceKernel(emt, sk, srcNode[s] as EmtNodeId, srcAmp[s], srcFreqHz[s], srcPhaseRad[s], srcRInt[s]);
   }
   return emt;
 }
 
-fn evalSymScalar(nodePtr: usize): f64 {
+function evalSymScalar(nodePtr: usize): f64 {
   if (nodePtr == 0) return 0.0;
-  let n: SymNode = changetype<SymNode>(nodePtr);
+  let n: SymNode = nodePtr as SymNode;
   if (n.kind == 42) return n.floatVal;
   if (n.kind == 30) return n.intVal as f64;
   if (n.kind == 34 && n.op == 51) return -evalSymScalar(n.leftPtr);
   if (n.kind == 37 && symLitEq(n.namePtr, n.nameLen, "__qty" as usize) && n.leftPtr != 0) {
-    let a0: SymNode = changetype<SymNode>(n.leftPtr);
+    let a0: SymNode = n.leftPtr as SymNode;
     let v: f64 = evalSymScalar(n.leftPtr);
     if (a0.nextPtr != 0) {
-      let u: SymNode = changetype<SymNode>(a0.nextPtr);
+      let u: SymNode = a0.nextPtr as SymNode;
       if (symLitEq(u.namePtr, u.nameLen, "j" as usize)) return 0.0;
       v *= qtyScaleFactor(u.namePtr, u.nameLen);
     }
@@ -185,9 +181,9 @@ fn evalSymScalar(nodePtr: usize): f64 {
 }
 
 // Extract imaginary (j) part of complex impedance expressions like `0.01 + 0.1j`.
-export fn evalSymImag(nodePtr: usize): f64 {
+export function evalSymImag(nodePtr: usize): f64 {
   if (nodePtr == 0) return 0.0;
-  let n: SymNode = changetype<SymNode>(nodePtr);
+  let n: SymNode = nodePtr as SymNode;
   if (n.kind == 34 && n.op == 51) return -evalSymImag(n.leftPtr);
   if (n.kind == 35) {
     let l: f64 = evalSymImag(n.leftPtr);
@@ -196,9 +192,9 @@ export fn evalSymImag(nodePtr: usize): f64 {
     if (n.op == 51) return l - r;
   }
   if (n.kind == 37 && symLitEq(n.namePtr, n.nameLen, "__qty" as usize) && n.leftPtr != 0) {
-    let a0: SymNode = changetype<SymNode>(n.leftPtr);
+    let a0: SymNode = n.leftPtr as SymNode;
     if (a0.nextPtr != 0) {
-      let u: SymNode = changetype<SymNode>(a0.nextPtr);
+      let u: SymNode = a0.nextPtr as SymNode;
       if (symLitEq(u.namePtr, u.nameLen, "j" as usize)) {
         return evalSymScalar(n.leftPtr);
       }
@@ -208,7 +204,7 @@ export fn evalSymImag(nodePtr: usize): f64 {
 }
 
 // Extract scheduled `when (t >= tSwitch) { ... }` event times from __ms_sym_ptr.
-export fn powerExtractWhenSwitchTimes(
+export function powerExtractWhenSwitchTimes(
   symPtr: usize,
   symCount: i32,
   entNamePtr: usize,
@@ -218,14 +214,14 @@ export fn powerExtractWhenSwitchTimes(
 ): i32 {
   let cnt: i32 = 0;
   for (let i: i32 = 0; i < symCount && cnt < maxEvents; i += 1) {
-    let hdr: SymBlockHeader = changetype<SymBlockHeader>(symPtr + ((i * 24) as usize));
+    let hdr: SymBlockHeader = (symPtr + ((i * 24) as usize)) as SymBlockHeader;
     if (!symStrEq(hdr.entPtr, hdr.entLen, entNamePtr, entNameLen)) continue;
     let cur: usize = hdr.firstExpr;
     while (cur != 0 && cnt < maxEvents) {
-      let sn: SymNode = changetype<SymNode>(cur);
+      let sn: SymNode = cur as SymNode;
       // NK_IF (when lowered to conditional) with binary comparison `t >= tSwitch`
       if (sn.kind == 36 && sn.leftPtr != 0) {
-        let cond: SymNode = changetype<SymNode>(sn.leftPtr);
+        let cond: SymNode = sn.leftPtr as SymNode;
         if (cond.kind == 35 && cond.rightPtr != 0) {
           outTimesSec[cnt] = evalSymScalar(cond.rightPtr);
           cnt += 1;
@@ -238,7 +234,7 @@ export fn powerExtractWhenSwitchTimes(
 }
 
 // Run EmtSolver for `nSteps` while automatically triggering `when (t >= tSwitch)` breaker opens.
-export fn powerSimulateSymEmtCase(
+export function powerSimulateSymEmtCase(
   pool: ptr<ScratchPool>,
   symPtr: usize,
   symCount: i32,
@@ -262,7 +258,7 @@ export fn powerSimulateSymEmtCase(
   return nSteps;
 }
 
-fn findSymBusIdx(busIds: ptr<i32>, nBuses: i32, id: i32): i32 {
+function findSymBusIdx(busIds: ptr<i32>, nBuses: i32, id: i32): i32 {
   for (let b: i32 = 0; b < nBuses; b += 1) {
     if (busIds[b] == id) return b;
   }
@@ -271,7 +267,7 @@ fn findSymBusIdx(busIds: ptr<i32>, nBuses: i32, id: i32): i32 {
 
 // Lower AST `table Bus(...)` and `table Branch(...)` from __ms_sym_ptr directly into PowerFlowSolver.
 @unsafe
-export fn powerLowerSymTablesToPowerFlow(
+export function powerLowerSymTablesToPowerFlow(
   pool: ptr<ScratchPool>,
   symPtr: usize,
   symCount: i32,
@@ -298,45 +294,45 @@ export fn powerLowerSymTablesToPowerFlow(
   let nBranches: i32 = 0;
 
   for (let i: i32 = 0; i < symCount; i += 1) {
-    let hdr: SymBlockHeader = changetype<SymBlockHeader>(symPtr + ((i * 24) as usize));
+    let hdr: SymBlockHeader = (symPtr + ((i * 24) as usize)) as SymBlockHeader;
     if (!symStrEq(hdr.entPtr, hdr.entLen, entNamePtr, entNameLen)) continue;
     if (!symLitEq(hdr.blkPtr, hdr.blkLen, "table" as usize)) continue;
     let typePtr: usize = hdr.firstExpr;
     if (typePtr == 0) continue;
-    let typeN: SymNode = changetype<SymNode>(typePtr);
+    let typeN: SymNode = typePtr as SymNode;
     let colsPtr: usize = typeN.nextPtr;
     if (colsPtr == 0) continue;
-    let rowPtr: usize = changetype<SymNode>(colsPtr).nextPtr;
+    let rowPtr: usize = (colsPtr as SymNode).nextPtr;
 
     if (symLitEq(typeN.namePtr, typeN.nameLen, "Bus" as usize)) {
       while (rowPtr != 0 && nBuses < maxB) {
-        let rn: SymNode = changetype<SymNode>(rowPtr);
+        let rn: SymNode = rowPtr as SymNode;
         let c0: usize = rn.leftPtr;
-        let c1: usize = c0 != 0 ? changetype<SymNode>(c0).nextPtr : 0;
-        let c2: usize = c1 != 0 ? changetype<SymNode>(c1).nextPtr : 0;
-        let c3: usize = c2 != 0 ? changetype<SymNode>(c2).nextPtr : 0;
-        let c4: usize = c3 != 0 ? changetype<SymNode>(c3).nextPtr : 0;
-        let c5: usize = c4 != 0 ? changetype<SymNode>(c4).nextPtr : 0;
-        let c6: usize = c5 != 0 ? changetype<SymNode>(c5).nextPtr : 0;
+        let c1: usize = (c0 as SymNode).nextPtr if c0 != 0 else 0;
+        let c2: usize = (c1 as SymNode).nextPtr if c1 != 0 else 0;
+        let c3: usize = (c2 as SymNode).nextPtr if c2 != 0 else 0;
+        let c4: usize = (c3 as SymNode).nextPtr if c3 != 0 else 0;
+        let c5: usize = (c4 as SymNode).nextPtr if c4 != 0 else 0;
+        let c6: usize = (c5 as SymNode).nextPtr if c5 != 0 else 0;
         busIds[nBuses] = evalSymScalar(c0) as i32;
         // Columns: (id, kv, kind, vm, va[, p_mw, q_mvar])
         busTypes[nBuses] = evalSymScalar(c2) as i32;
-        busVm[nBuses] = c3 != 0 ? evalSymScalar(c3) : 1.0;
-        busVa[nBuses] = c4 != 0 ? evalSymScalar(c4) : 0.0;
-        busP[nBuses] = c5 != 0 ? evalSymScalar(c5) : 0.0;
-        busQ[nBuses] = c6 != 0 ? evalSymScalar(c6) : 0.0;
+        busVm[nBuses] = evalSymScalar(c3) if c3 != 0 else 1.0;
+        busVa[nBuses] = evalSymScalar(c4) if c4 != 0 else 0.0;
+        busP[nBuses] = evalSymScalar(c5) if c5 != 0 else 0.0;
+        busQ[nBuses] = evalSymScalar(c6) if c6 != 0 else 0.0;
         nBuses += 1;
         rowPtr = rn.nextPtr;
       }
     } else if (symLitEq(typeN.namePtr, typeN.nameLen, "Branch" as usize)) {
       while (rowPtr != 0 && nBranches < maxBr) {
-        let rn: SymNode = changetype<SymNode>(rowPtr);
+        let rn: SymNode = rowPtr as SymNode;
         let c0: usize = rn.leftPtr;
-        let c1: usize = c0 != 0 ? changetype<SymNode>(c0).nextPtr : 0;
-        let c2: usize = c1 != 0 ? changetype<SymNode>(c1).nextPtr : 0;
-        let c3: usize = c2 != 0 ? changetype<SymNode>(c2).nextPtr : 0;
-        let c4: usize = c3 != 0 ? changetype<SymNode>(c3).nextPtr : 0;
-        let c5: usize = c4 != 0 ? changetype<SymNode>(c4).nextPtr : 0;
+        let c1: usize = (c0 as SymNode).nextPtr if c0 != 0 else 0;
+        let c2: usize = (c1 as SymNode).nextPtr if c1 != 0 else 0;
+        let c3: usize = (c2 as SymNode).nextPtr if c2 != 0 else 0;
+        let c4: usize = (c3 as SymNode).nextPtr if c3 != 0 else 0;
+        let c5: usize = (c4 as SymNode).nextPtr if c4 != 0 else 0;
         let fid: i32 = evalSymScalar(c0) as i32;
         let tid: i32 = evalSymScalar(c1) as i32;
         let fIdx: i32 = findSymBusIdx(busIds, nBuses, fid);
@@ -346,8 +342,8 @@ export fn powerLowerSymTablesToPowerFlow(
           brTo[nBranches] = tIdx;
           brR[nBranches] = evalSymScalar(c2);
           brX[nBranches] = evalSymScalar(c3);
-          brB[nBranches] = c4 != 0 ? evalSymScalar(c4) : 0.0;
-          brTap[nBranches] = c5 != 0 ? evalSymScalar(c5) : 1.0;
+          brB[nBranches] = evalSymScalar(c4) if c4 != 0 else 0.0;
+          brTap[nBranches] = evalSymScalar(c5) if c5 != 0 else 1.0;
           nBranches += 1;
         }
         rowPtr = rn.nextPtr;

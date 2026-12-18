@@ -78,22 +78,22 @@ import {
   VarId,
 } from "./dae-builder";
 
-fn dbEvalExprDepth(bp: usize, exprId: i32, okOut: ptr<i32>, depth: i32): f64 {
+function dbEvalExprDepth(bp: usize, exprId: i32, okOut: ptr<i32>, depth: i32): f64 {
   if (okOut != (0 as ptr<i32>)) okOut[0] = 0;
   if (depth > 64) return 0.0;
   let ep: usize = dbExprPtr(bp, exprId);
   if (ep == 0) return 0.0;
-  let e: DaeExprRec = changetype<DaeExprRec>(ep);
+  let e: DaeExprRec = ep as DaeExprRec;
 
   if (e.kind == DB_EXPR_REAL || e.kind == DB_EXPR_INT || e.kind == DB_EXPR_BOOL) {
     if (okOut != (0 as ptr<i32>)) okOut[0] = 1;
-    return e.kind == DB_EXPR_INT ? (e.data1 as f64) : e.realVal;
+    return (e.data1 as f64) if e.kind == DB_EXPR_INT else e.realVal;
   }
 
   if (e.kind == DB_EXPR_VAR) {
     let vp: usize = dbVarPtr(bp, e.data1);
     if (vp == 0) return 0.0;
-    let v: DaeVarRec = changetype<DaeVarRec>(vp);
+    let v: DaeVarRec = vp as DaeVarRec;
     if (v.variability != DAE_VAR_CONST && v.variability != DAE_VAR_PARAM) return 0.0;
     if (v.bindExpr >= 0) {
       return dbEvalExprDepth(bp, v.bindExpr, okOut, depth + 1);
@@ -113,9 +113,7 @@ fn dbEvalExprDepth(bp: usize, exprId: i32, okOut: ptr<i32>, depth: i32): f64 {
   if (e.kind == DB_EXPR_IF) {
     let cond: f64 = dbEvalExprDepth(bp, e.data1, okOut, depth + 1);
     if (okOut != (0 as ptr<i32>) && okOut[0] == 0) return 0.0;
-    return cond != 0.0
-      ? dbEvalExprDepth(bp, e.left, okOut, depth + 1)
-      : dbEvalExprDepth(bp, e.right, okOut, depth + 1);
+    return dbEvalExprDepth(bp, e.left, okOut, depth + 1) if cond != 0.0 else dbEvalExprDepth(bp, e.right, okOut, depth + 1);
   }
 
   if (e.kind == DB_EXPR_BIN) {
@@ -134,12 +132,12 @@ fn dbEvalExprDepth(bp: usize, exprId: i32, okOut: ptr<i32>, depth: i32): f64 {
       return lv / rv;
     }
     if (e.op == DB_OP_POW) return powF64(lv, rv);
-    if (e.op == DB_OP_EQ) return lv == rv ? 1.0 : 0.0;
-    if (e.op == DB_OP_NE) return lv != rv ? 1.0 : 0.0;
-    if (e.op == DB_OP_LT) return lv < rv ? 1.0 : 0.0;
-    if (e.op == DB_OP_LE) return lv <= rv ? 1.0 : 0.0;
-    if (e.op == DB_OP_GT) return lv > rv ? 1.0 : 0.0;
-    if (e.op == DB_OP_GE) return lv >= rv ? 1.0 : 0.0;
+    if (e.op == DB_OP_EQ) return 1.0 if lv == rv else 0.0;
+    if (e.op == DB_OP_NE) return 1.0 if lv != rv else 0.0;
+    if (e.op == DB_OP_LT) return 1.0 if lv < rv else 0.0;
+    if (e.op == DB_OP_LE) return 1.0 if lv <= rv else 0.0;
+    if (e.op == DB_OP_GT) return 1.0 if lv > rv else 0.0;
+    if (e.op == DB_OP_GE) return 1.0 if lv >= rv else 0.0;
   }
 
   if (e.kind == DB_EXPR_CALL) {
@@ -157,12 +155,12 @@ fn dbEvalExprDepth(bp: usize, exprId: i32, okOut: ptr<i32>, depth: i32): f64 {
     if (fnId == DB_FN_COSH) return coshF64(av);
     if (fnId == DB_FN_TANH) return tanhF64(av);
     if (fnId == DB_FN_EXP) return expF64(av);
-    if (fnId == DB_FN_LOG) return av > 0.0 ? logF64(av) : 0.0;
-    if (fnId == DB_FN_SQRT) return av >= 0.0 ? sqrtF64(av) : 0.0;
+    if (fnId == DB_FN_LOG) return logF64(av) if av > 0.0 else 0.0;
+    if (fnId == DB_FN_SQRT) return sqrtF64(av) if av >= 0.0 else 0.0;
     if (fnId == DB_FN_ABS) return fabs(av);
     if (fnId == DB_FN_FLOOR) return -ceilF64(-av);
     if (fnId == DB_FN_CEIL) return ceilF64(av);
-    if (fnId == DB_FN_SIGN) return av > 0.0 ? 1.0 : (av < 0.0 ? -1.0 : 0.0);
+    if (fnId == DB_FN_SIGN) return 1.0 if av > 0.0 else (-1.0 if av < 0.0 else 0.0);
     if (e.right >= 0) {
       let bv: f64 = dbEvalExprDepth(bp, e.right, okOut, depth + 1);
       if (okOut != (0 as ptr<i32>) && okOut[0] == 0) return 0.0;
@@ -185,15 +183,15 @@ fn dbEvalExprDepth(bp: usize, exprId: i32, okOut: ptr<i32>, depth: i32): f64 {
   return 0.0;
 }
 
-export fn dbEvalExpr(bp: usize, exprId: i32, okOut: ptr<i32>): f64 {
+export function dbEvalExpr(bp: usize, exprId: i32, okOut: ptr<i32>): f64 {
   return dbEvalExprDepth(bp, exprId, okOut, 0);
 }
 
-fn dbSubstituteVarDepth(bp: usize, exprId: i32, targetVarId: i32, replExprId: i32, depth: i32): i32 {
+function dbSubstituteVarDepth(bp: usize, exprId: i32, targetVarId: i32, replExprId: i32, depth: i32): i32 {
   if (depth > 64) return exprId;
   let ep: usize = dbExprPtr(bp, exprId);
   if (ep == 0) return exprId;
-  let e: DaeExprRec = changetype<DaeExprRec>(ep);
+  let e: DaeExprRec = ep as DaeExprRec;
   if (e.kind == DB_EXPR_VAR && e.data1 == targetVarId) {
     return replExprId;
   }
@@ -210,17 +208,17 @@ fn dbSubstituteVarDepth(bp: usize, exprId: i32, targetVarId: i32, replExprId: i3
   return exprId;
 }
 
-export fn dbSubstituteVar(bp: usize, exprId: i32, targetVarId: i32, replExprId: i32): i32 {
+export function dbSubstituteVar(bp: usize, exprId: i32, targetVarId: i32, replExprId: i32): i32 {
   return dbSubstituteVarDepth(bp, exprId, targetVarId, replExprId, 0);
 }
 
 // Evaluates constant/evaluate=true parameter bindings and propagates them into equations.
-export fn dbEvalAndPropagateParams(bp: usize): i32 {
-  let b: DaeBuilder = changetype<DaeBuilder>(bp);
+export function dbEvalAndPropagateParams(bp: usize): i32 {
+  let b: DaeBuilder = bp as DaeBuilder;
   let okBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
   let propagated: i32 = 0;
   for (let i: i32 = 0; i < b.varCount; i += 1) {
-    let v: DaeVarRec = changetype<DaeVarRec>(dbVarPtr(bp, i));
+    let v: DaeVarRec = dbVarPtr(bp, i) as DaeVarRec;
     if (v.removed != 0) continue;
     if (v.variability == DAE_VAR_CONST || ((v.flags & DAE_VFLAG_EVALUATE) != 0 && v.variability == DAE_VAR_PARAM)) {
       let val: f64 = 0.0;
@@ -236,7 +234,7 @@ export fn dbEvalAndPropagateParams(bp: usize): i32 {
         v.hasStart = 1;
         let litId: i32 = dbExprReal(bp, val);
         for (let eqi: i32 = 0; eqi < b.eqCount; eqi += 1) {
-          let eq: DaeEqRec = changetype<DaeEqRec>(dbEqPtr(bp, eqi));
+          let eq: DaeEqRec = dbEqPtr(bp, eqi) as DaeEqRec;
           if (eq.kind == DB_EQ_REMOVED) continue;
           eq.lhs = dbSubstituteVar(bp, eq.lhs, i, litId);
           eq.rhs = dbSubstituteVar(bp, eq.rhs, i, litId);
@@ -260,7 +258,7 @@ export struct ConstEvaluator {
   lastValue: f64;
   lastPropagated: i32;
 
-  fn create(daePtr: usize): ptr<ConstEvaluator> {
+  create(daePtr: usize): ptr<ConstEvaluator> {
     let p: usize = stdAlloc(sizeof(ConstEvaluator));
     let ce: ptr<ConstEvaluator> = p as ptr<ConstEvaluator>;
     ce.daePtr = daePtr;
@@ -270,53 +268,53 @@ export struct ConstEvaluator {
     return ce;
   }
 
-  fn fromBuilder(b: ptr<DaeBuilder>): ptr<ConstEvaluator> {
+  fromBuilder(b: ptr<DaeBuilder>): ptr<ConstEvaluator> {
     return ConstEvaluator.create(b as usize);
   }
 
-  fn evalExpr(self: ptr<ConstEvaluator>, exprId: ExprId): f64 {
-    if ((self as usize) == 0) return 0.0;
+  evalExpr(exprId: ExprId): f64 {
+    if ((this as usize) == 0) return 0.0;
     let okBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
     okBox[0] = 0;
-    let val: f64 = dbEvalExpr(self.daePtr, exprId as i32, okBox);
-    self.lastValue = val;
+    let val: f64 = dbEvalExpr(this.daePtr, exprId as i32, okBox);
+    this.lastValue = val;
     if (okBox[0] != 0) {
-      self.lastStatus = ConstEvalStatus.Ok as i32;
-    } else if (dbExprPtr(self.daePtr, exprId as i32) == 0) {
-      self.lastStatus = ConstEvalStatus.InvalidExpr as i32;
+      this.lastStatus = ConstEvalStatus.Ok as i32;
+    } else if (dbExprPtr(this.daePtr, exprId as i32) == 0) {
+      this.lastStatus = ConstEvalStatus.InvalidExpr as i32;
     } else {
-      self.lastStatus = ConstEvalStatus.NonConstant as i32;
+      this.lastStatus = ConstEvalStatus.NonConstant as i32;
     }
     return val;
   }
 
-  fn tryEval(self: ptr<ConstEvaluator>, exprId: ExprId, outVal: ptr<f64>): ConstEvalStatus {
-    let v: f64 = self.evalExpr(exprId);
+  tryEval(exprId: ExprId, outVal: ptr<f64>): ConstEvalStatus {
+    let v: f64 = this.evalExpr(exprId);
     if (outVal != (0 as ptr<f64>)) outVal[0] = v;
-    return self.status();
+    return this.status();
   }
 
-  fn status(self: ptr<ConstEvaluator>): ConstEvalStatus {
-    if ((self as usize) == 0) return ConstEvalStatus.InvalidExpr;
-    if (self.lastStatus == (ConstEvalStatus.Ok as i32)) return ConstEvalStatus.Ok;
-    if (self.lastStatus == (ConstEvalStatus.InvalidExpr as i32)) return ConstEvalStatus.InvalidExpr;
+  status(): ConstEvalStatus {
+    if ((this as usize) == 0) return ConstEvalStatus.InvalidExpr;
+    if (this.lastStatus == (ConstEvalStatus.Ok as i32)) return ConstEvalStatus.Ok;
+    if (this.lastStatus == (ConstEvalStatus.InvalidExpr as i32)) return ConstEvalStatus.InvalidExpr;
     return ConstEvalStatus.NonConstant;
   }
 
-  fn substituteVar(self: ptr<ConstEvaluator>, exprId: ExprId, targetVar: VarId, replExpr: ExprId): ExprId {
-    if ((self as usize) == 0) return exprId;
-    return dbSubstituteVar(self.daePtr, exprId as i32, targetVar as i32, replExpr as i32) as ExprId;
+  substituteVar(exprId: ExprId, targetVar: VarId, replExpr: ExprId): ExprId {
+    if ((this as usize) == 0) return exprId;
+    return dbSubstituteVar(this.daePtr, exprId as i32, targetVar as i32, replExpr as i32) as ExprId;
   }
 
-  fn propagateParams(self: ptr<ConstEvaluator>): i32 {
-    if ((self as usize) == 0) return 0;
-    let n: i32 = dbEvalAndPropagateParams(self.daePtr);
-    self.lastPropagated = n;
+  propagateParams(): i32 {
+    if ((this as usize) == 0) return 0;
+    let n: i32 = dbEvalAndPropagateParams(this.daePtr);
+    this.lastPropagated = n;
     return n;
   }
 
-  fn propagatedCount(self: ptr<ConstEvaluator>): i32 {
-    if ((self as usize) == 0) return 0;
-    return self.lastPropagated;
+  propagatedCount(): i32 {
+    if ((this as usize) == 0) return 0;
+    return this.lastPropagated;
   }
 }

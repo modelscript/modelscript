@@ -16,13 +16,13 @@ import {
   MM_WRITE,
   alignUpPage,
   memZero,
-} from "../std/sys/core/types";
+} from "../std/platform/sys/core/types";
 import {
   ArchHal,
   halConsoleWrite,
   halCpuId,
   halMmMapPage,
-} from "../std/sys/arch/hal";
+} from "../std/platform/sys/arch/hal";
 import {
   X86HalState,
   x86HalFaultFixup,
@@ -31,27 +31,27 @@ import {
   x86HalSetSmap,
   x86SmapBegin,
   x86SmapEnd,
-} from "../std/sys/arch/x86_64";
+} from "../std/platform/sys/arch/x86_64";
 import {
   exTableAdd,
   exTableInitAt,
   exTableRequiredBytes,
-} from "../std/sys/mm/ex_table";
+} from "../std/platform/sys/mm/ex_table";
 import {
   microSchedCurrentTid,
   microSchedInitAt,
   microSchedRequiredBytes,
   microSchedTick,
   microThreadSpawn,
-} from "../std/sys/micro/sched";
-import { serialInit, serialWrite } from "../std/sys/rtos/x86_mmio";
+} from "../std/platform/sys/micro/sched";
+import { serialInit, serialWrite } from "../std/platform/sys/rtos/x86_mmio";
 import {
   LAPIC_BASE,
   gdtInstallFull64,
   lapicEnable,
   lapicId,
   smpBootAp,
-} from "../std/sys/rtos/x86_smp";
+} from "../std/platform/sys/rtos/x86_smp";
 
 const ORD_ACQ: i32 = 1;
 const ORD_REL: i32 = 2;
@@ -70,18 +70,18 @@ let gAp1Rsp0: usize = 0;
 
 function failCode(code: i32): i32 {
   let buf: usize = stdAlloc(16);
-  store<u8>(buf + 0, 83 as u8);  // 'S'
-  store<u8>(buf + 1, 77 as u8);  // 'M'
-  store<u8>(buf + 2, 80 as u8);  // 'P'
-  store<u8>(buf + 3, 45 as u8);  // '-'
-  store<u8>(buf + 4, 70 as u8);  // 'F'
-  store<u8>(buf + 5, 65 as u8);  // 'A'
-  store<u8>(buf + 6, 73 as u8);  // 'I'
-  store<u8>(buf + 7, 76 as u8);  // 'L'
-  store<u8>(buf + 8, 58 as u8);  // ':'
+  store<u8>(buf + 0, 83u8);  // 'S'
+  store<u8>(buf + 1, 77u8);  // 'M'
+  store<u8>(buf + 2, 80u8);  // 'P'
+  store<u8>(buf + 3, 45u8);  // '-'
+  store<u8>(buf + 4, 70u8);  // 'F'
+  store<u8>(buf + 5, 65u8);  // 'A'
+  store<u8>(buf + 6, 73u8);  // 'I'
+  store<u8>(buf + 7, 76u8);  // 'L'
+  store<u8>(buf + 8, 58u8);  // ':'
   store<u8>(buf + 9, (48 + ((code / 10) % 10)) as u8);
   store<u8>(buf + 10, (48 + (code % 10)) as u8);
-  store<u8>(buf + 11, 10 as u8);
+  store<u8>(buf + 11, 10u8);
   serialWrite(buf, 12);
   return code;
 }
@@ -105,7 +105,7 @@ function ap1Entry(): void {
   ioBarrier();
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   serialInit();
 
   // Keep legacy 8259 PIC masked since kernel64 runs without an IDT loaded
@@ -136,9 +136,9 @@ export fn main(): i32 {
   memZero(stateBuf, sizeof(X86HalState));
   if (x86HalInitAt(halPtr, stateBuf, ptPool, 64, kPml4) == 0) return failCode(2);
 
-  let x64St: X86HalState = changetype<X86HalState>(stateBuf);
+  let x64St: X86HalState = (stateBuf as X86HalState);
   x64St.irqEnabled = 0; // kernel64 boots with cli and no 64-bit IDT loaded
-  changetype<ArchHal>(halPtr).cpuCount = 2;
+  (halPtr as ArchHal).cpuCount = 2;
 
   if (halMmMapPage(halPtr, kPml4, LAPIC_BASE, LAPIC_BASE, MM_READ | MM_WRITE | MM_MMIO) != KERR_OK) {
     return failCode(3);
@@ -161,7 +161,7 @@ export fn main(): i32 {
   if (x64St.smapWindowDepth != 1) return failCode(12);
 
   let fixupOut: usize = stdAlloc(8);
-  store<usize>(fixupOut, 0 as usize);
+  store<usize>(fixupOut, 0usize);
   if (x86HalFaultFixup(halPtr, 0x401000 as usize, 0x7FFF0000 as usize, fixupOut) != KERR_OK) {
     return failCode(13);
   }
@@ -169,7 +169,7 @@ export fn main(): i32 {
   if (x86HalFaultFixup(halPtr, 0x999999 as usize, 0x7FFF0000 as usize, fixupOut) != KERR_FAULT) {
     return failCode(15);
   }
-  if (load<usize>(fixupOut) != (0 as usize)) return failCode(16);
+  if (load<usize>(fixupOut) != (0usize)) return failCode(16);
 
   if (x86SmapBegin(halPtr) != KERR_OK || x86SmapEnd(halPtr) != KERR_OK) return failCode(17);
   if (x64St.smapWindowDepth != 0) return failCode(18);
@@ -179,10 +179,10 @@ export fn main(): i32 {
   if (microSchedInitAt(schedPtr, halPtr, 16, 2) == 0) return failCode(19);
   gSchedPtr = schedPtr;
 
-  let t0Lo: i32 = microThreadSpawn(schedPtr, 0, 5, kPml4, 0 as usize);
-  let t0Hi: i32 = microThreadSpawn(schedPtr, 0, 12, kPml4, 0 as usize);
-  let t1Lo: i32 = microThreadSpawn(schedPtr, 1, 4, kPml4, 0 as usize);
-  let t1Hi: i32 = microThreadSpawn(schedPtr, 1, 15, kPml4, 0 as usize);
+  let t0Lo: i32 = microThreadSpawn(schedPtr, 0, 5, kPml4, 0usize);
+  let t0Hi: i32 = microThreadSpawn(schedPtr, 0, 12, kPml4, 0usize);
+  let t1Lo: i32 = microThreadSpawn(schedPtr, 1, 4, kPml4, 0usize);
+  let t1Hi: i32 = microThreadSpawn(schedPtr, 1, 15, kPml4, 0usize);
   if (t0Lo < 0 || t0Hi < 0 || t1Lo < 0 || t1Hi < 0) return failCode(20);
 
   // Shared atomic synchronization state & AP 1 per-CPU descriptors/stack

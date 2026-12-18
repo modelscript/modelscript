@@ -46,7 +46,7 @@ import {
   mos6502TargetParseFlag,
 } from "./target";
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) return 1;
@@ -87,11 +87,11 @@ export fn main(): i32 {
     ai += 1;
   }
 
-  let tgt: Mos6502Target = changetype<Mos6502Target>(tPtr);
+  let tgt: Mos6502Target = tPtr as Mos6502Target;
   let progPtr: usize = prepare6502ProgramMode(inPath, inLen, strictMem, safeMem);
   if (progPtr == 0) return 2;
 
-  let b: usize = newMBuf(65536);
+  let b: Buf = newMBuf(65536);
 
   // For C64 .prg: emit 12-byte BASIC stub `10 SYS 2061` at $0801..$080C so _start is at $080D (2061)
   if (tgt.preset == MOS_PRESET_C64) {
@@ -121,11 +121,11 @@ export fn main(): i32 {
   mMovImm16(b, tgt.zpBase + ZP_OFF_SP, tgt.stackTop);
   mMovImm16(b, tgt.zpBase + ZP_OFF_FP, tgt.stackTop);
   let hpImmOff: i32 = mLen(b);
-  mMovImm16(b, tgt.zpBase + ZP_OFF_HP, tgt.heapBase != 0 ? tgt.heapBase : 0);
+  mMovImm16(b, tgt.zpBase + ZP_OFF_HP, tgt.heapBase if tgt.heapBase != 0 else 0);
 
   let startMainPatch: i32 = mJsrAbs(b, 0);
   let rtPtr: usize = alloc(sizeof(MosRuntime));
-  let rt: MosRuntime = changetype<MosRuntime>(rtPtr);
+  let rt: MosRuntime = rtPtr as MosRuntime;
   if (tgt.preset == MOS_PRESET_C64) {
     mRts(b);
   } else {
@@ -140,7 +140,7 @@ export fn main(): i32 {
   }
 
   let stPtr: usize = create6502State(progPtr, b, tPtr, rtPtr);
-  let st: MosState = changetype<MosState>(stPtr);
+  let st: MosState = stPtr as MosState;
   let mainIdx: i32 = emit6502Functions(progPtr, st);
   patch6502Image(b, st, startMainPatch, mainIdx);
 
@@ -156,14 +156,14 @@ export fn main(): i32 {
   let outBuf: usize = b;
   if (tgt.preset == MOS_PRESET_C64) {
     // Prepend 2-byte PRG load address ($0801)
-    let raw: Buf = changetype<Buf>(b);
+    let raw: Buf = b as Buf;
     let c64Buf: usize = newMBuf(raw.len + 2);
     mU16(c64Buf, tgt.org);
     for (let i: i32 = 0; i < raw.len; i++) mByte(c64Buf, load<u8>(raw.data + (i as usize)) as i32);
     outBuf = c64Buf;
   } else if (tgt.preset == MOS_PRESET_NES || tgt.preset == MOS_PRESET_ROM) {
-    let raw: Buf = changetype<Buf>(b);
-    let romSize: i32 = tgt.romSize > 0 ? tgt.romSize : 32768;
+    let raw: Buf = b as Buf;
+    let romSize: i32 = tgt.romSize if tgt.romSize > 0 else 32768;
     let romBuf: usize = newMBuf(romSize + 16);
     if (tgt.preset == MOS_PRESET_NES) {
       // 16-byte iNES header: "NES\x1A", 2x16KB PRG, 0 CHR, mapper 0, mirroring
@@ -171,19 +171,19 @@ export fn main(): i32 {
       mByte(romBuf, 2); mByte(romBuf, 0); mByte(romBuf, tgt.mirrorV & 1); mByte(romBuf, 0);
       for (let zi: i32 = 0; zi < 8; zi++) mByte(romBuf, 0);
     }
-    let copyLen: i32 = raw.len < (romSize - 6) ? raw.len : (romSize - 6);
+    let copyLen: i32 = raw.len if raw.len < (romSize - 6) else (romSize - 6);
     for (let i: i32 = 0; i < copyLen; i++) mByte(romBuf, load<u8>(raw.data + (i as usize)) as i32);
     for (let p: i32 = copyLen; p < romSize - 6; p++) mByte(romBuf, 0xFF);
-    let nmiAddr: i32 = st.nmiFnIdx >= 0 ? (tgt.org + load<i32>(st.fnOffsets + ((st.nmiFnIdx * 4) as usize))) : (tgt.org + startOff);
+    let nmiAddr: i32 = (tgt.org + load<i32>(st.fnOffsets + ((st.nmiFnIdx * 4) as usize))) if st.nmiFnIdx >= 0 else (tgt.org + startOff);
     let rstAddr: i32 = tgt.org + startOff;
-    let irqAddr: i32 = st.irqFnIdx >= 0 ? (tgt.org + load<i32>(st.fnOffsets + ((st.irqFnIdx * 4) as usize))) : (tgt.org + startOff);
+    let irqAddr: i32 = (tgt.org + load<i32>(st.fnOffsets + ((st.irqFnIdx * 4) as usize))) if st.irqFnIdx >= 0 else (tgt.org + startOff);
     mU16(romBuf, nmiAddr);
     mU16(romBuf, rstAddr);
     mU16(romBuf, irqAddr);
     outBuf = romBuf;
   }
 
-  let out: Buf = changetype<Buf>(outBuf);
+  let out: Buf = outBuf as Buf;
   host_write_file(outPath, outLen, out.data, out.len);
   return 0;
 }

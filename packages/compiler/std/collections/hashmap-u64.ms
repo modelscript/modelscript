@@ -2,23 +2,23 @@
 // Open-addressing HashMap (u64 -> i64) and Set (u64) for packed locators and composite keys.
 // Allocates via std/alloc/allocator (or stdAlloc when allocPtr == 0).
 
-import { allocBytes } from "../alloc/allocator";
+import { Allocator, allocBytes } from "../alloc/allocator";
 import { stdAlloc } from "../alloc/arena";
 
 const HM64_EMPTY: i32 = 0;
 const HM64_FULL: i32 = 1;
 const HM64_TOMB: i32 = 2;
 
-function hm64Alloc(allocPtr: usize, bytes: i32): usize {
-  if (allocPtr != 0) return allocBytes(allocPtr, bytes);
+function hm64Alloc(a: Allocator, bytes: i32): usize {
+  if ((a as usize) != 0) return allocBytes(a, bytes);
   return stdAlloc(bytes);
 }
 
 function hashU64(k: u64): i32 {
   let x: u64 = k;
-  x = (x ^ (x >> (30 as u64))) * (0xbf58476d1ce4e5b9 as u64);
-  x = (x ^ (x >> (27 as u64))) * (0x94d049bb133111eb as u64);
-  x = x ^ (x >> (31 as u64));
+  x = (x ^ (x >> (30u64))) * (0xbf58476d1ce4e5b9 as u64);
+  x = (x ^ (x >> (27u64))) * (0x94d049bb133111eb as u64);
+  x = x ^ (x >> (31u64));
   return ((x as i64) & 0x7FFFFFFF) as i32;
 }
 
@@ -29,23 +29,22 @@ export struct HashMapU64 {
   statesPtr: ptr<i32>;
   keysPtr: ptr<u64>;
   valsPtr: ptr<i64>;
-  allocPtr: usize;
+  allocPtr: Allocator;
 }
 
-export fn hashMapU64New(allocPtr: usize, initCapPow2: i32): usize {
+export function hashMapU64New(a: Allocator, initCapPow2: i32): HashMapU64 {
   let cap: i32 = 16;
   while (cap < initCapPow2) cap = cap << 1;
-  let mp: usize = hm64Alloc(allocPtr, sizeof(HashMapU64));
-  let m: HashMapU64 = changetype<HashMapU64>(mp);
+  let m: HashMapU64 = hm64Alloc(a, sizeof(HashMapU64)) as HashMapU64;
   m.cap = cap;
   m.len = 0;
   m.tombstones = 0;
-  m.allocPtr = allocPtr;
-  m.statesPtr = hm64Alloc(allocPtr, cap * 4) as ptr<i32>;
-  m.keysPtr = hm64Alloc(allocPtr, cap * 8) as ptr<u64>;
-  m.valsPtr = hm64Alloc(allocPtr, cap * 8) as ptr<i64>;
-  for (let i: i32 = 0; i < cap; i += 1) m.statesPtr[i] = HM64_EMPTY;
-  return mp;
+  m.allocPtr = a;
+  m.statesPtr = hm64Alloc(a, cap * 4) as ptr<i32>;
+  m.keysPtr = hm64Alloc(a, cap * 8) as ptr<u64>;
+  m.valsPtr = hm64Alloc(a, cap * 8) as ptr<i64>;
+  for (i in 0..cap) m.statesPtr[i] = HM64_EMPTY;
+  return m;
 }
 
 function hashMapU64Rehash(m: HashMapU64, newCap: i32): void {
@@ -60,10 +59,10 @@ function hashMapU64Rehash(m: HashMapU64, newCap: i32): void {
   m.statesPtr = hm64Alloc(m.allocPtr, newCap * 4) as ptr<i32>;
   m.keysPtr = hm64Alloc(m.allocPtr, newCap * 8) as ptr<u64>;
   m.valsPtr = hm64Alloc(m.allocPtr, newCap * 8) as ptr<i64>;
-  for (let i: i32 = 0; i < newCap; i += 1) m.statesPtr[i] = HM64_EMPTY;
+  for (i in 0..newCap) m.statesPtr[i] = HM64_EMPTY;
 
   let mask: i32 = newCap - 1;
-  for (let i: i32 = 0; i < oldCap; i += 1) {
+  for (i in 0..oldCap) {
     if (oldStates[i] == HM64_FULL) {
       let key: u64 = oldKeys[i];
       let val: i64 = oldVals[i];
@@ -77,10 +76,9 @@ function hashMapU64Rehash(m: HashMapU64, newCap: i32): void {
   }
 }
 
-export fn hashMapU64Set(mp: usize, key: u64, val: i64): void {
-  let m: HashMapU64 = changetype<HashMapU64>(mp);
+export function hashMapU64Set(m: HashMapU64, key: u64, val: i64): void {
   if ((m.len + m.tombstones + 1) * 10 >= m.cap * 7) {
-    let nextCap: i32 = (m.len * 2 > m.cap) ? (m.cap * 2) : (m.cap < 64 ? 64 : m.cap * 2);
+    let nextCap: i32 = (m.cap * 2) if (m.len * 2 > m.cap) else (64 if m.cap < 64 else m.cap * 2);
     hashMapU64Rehash(m, nextCap);
   }
   let mask: i32 = m.cap - 1;
@@ -89,7 +87,7 @@ export fn hashMapU64Set(mp: usize, key: u64, val: i64): void {
   while (true) {
     let st: i32 = m.statesPtr[idx];
     if (st == HM64_EMPTY) {
-      let target: i32 = firstTomb >= 0 ? firstTomb : idx;
+      let target: i32 = firstTomb if firstTomb >= 0 else idx;
       if (m.statesPtr[target] == HM64_TOMB) m.tombstones -= 1;
       m.statesPtr[target] = HM64_FULL;
       m.keysPtr[target] = key;
@@ -106,9 +104,8 @@ export fn hashMapU64Set(mp: usize, key: u64, val: i64): void {
   }
 }
 
-export fn hashMapU64Get(mp: usize, key: u64, defaultVal: i64): i64 {
-  if (mp == 0) return defaultVal;
-  let m: HashMapU64 = changetype<HashMapU64>(mp);
+export function hashMapU64Get(m: HashMapU64, key: u64, defaultVal: i64): i64 {
+  if ((m as usize) == 0) return defaultVal;
   let mask: i32 = m.cap - 1;
   let idx: i32 = hashU64(key) & mask;
   while (true) {
@@ -119,9 +116,8 @@ export fn hashMapU64Get(mp: usize, key: u64, defaultVal: i64): i64 {
   }
 }
 
-export fn hashMapU64Has(mp: usize, key: u64): bool {
-  if (mp == 0) return false;
-  let m: HashMapU64 = changetype<HashMapU64>(mp);
+export function hashMapU64Has(m: HashMapU64, key: u64): bool {
+  if ((m as usize) == 0) return false;
   let mask: i32 = m.cap - 1;
   let idx: i32 = hashU64(key) & mask;
   while (true) {
@@ -132,9 +128,8 @@ export fn hashMapU64Has(mp: usize, key: u64): bool {
   }
 }
 
-export fn hashMapU64Delete(mp: usize, key: u64): bool {
-  if (mp == 0) return false;
-  let m: HashMapU64 = changetype<HashMapU64>(mp);
+export function hashMapU64Delete(m: HashMapU64, key: u64): bool {
+  if ((m as usize) == 0) return false;
   let mask: i32 = m.cap - 1;
   let idx: i32 = hashU64(key) & mask;
   while (true) {
@@ -150,16 +145,15 @@ export fn hashMapU64Delete(mp: usize, key: u64): bool {
   }
 }
 
-export fn hashMapU64Clear(mp: usize): void {
-  if (mp == 0) return;
-  let m: HashMapU64 = changetype<HashMapU64>(mp);
-  for (let i: i32 = 0; i < m.cap; i += 1) m.statesPtr[i] = HM64_EMPTY;
+export function hashMapU64Clear(m: HashMapU64): void {
+  if ((m as usize) == 0) return;
+  for (i in 0..m.cap) m.statesPtr[i] = HM64_EMPTY;
   m.len = 0;
   m.tombstones = 0;
 }
 
-export fn hashMapU64Len(mp: usize): i32 {
-  return mp != 0 ? changetype<HashMapU64>(mp).len : 0;
+export function hashMapU64Len(m: HashMapU64): i32 {
+  return m.len if (m as usize) != 0 else 0;
 }
 
 export struct SetU64 {
@@ -168,22 +162,21 @@ export struct SetU64 {
   tombstones: i32;
   statesPtr: ptr<i32>;
   keysPtr: ptr<u64>;
-  allocPtr: usize;
+  allocPtr: Allocator;
 }
 
-export fn setU64New(allocPtr: usize, initCapPow2: i32): usize {
+export function setU64New(a: Allocator, initCapPow2: i32): SetU64 {
   let cap: i32 = 16;
   while (cap < initCapPow2) cap = cap << 1;
-  let sp: usize = hm64Alloc(allocPtr, sizeof(SetU64));
-  let s: SetU64 = changetype<SetU64>(sp);
+  let s: SetU64 = hm64Alloc(a, sizeof(SetU64)) as SetU64;
   s.cap = cap;
   s.len = 0;
   s.tombstones = 0;
-  s.allocPtr = allocPtr;
-  s.statesPtr = hm64Alloc(allocPtr, cap * 4) as ptr<i32>;
-  s.keysPtr = hm64Alloc(allocPtr, cap * 8) as ptr<u64>;
-  for (let i: i32 = 0; i < cap; i += 1) s.statesPtr[i] = HM64_EMPTY;
-  return sp;
+  s.allocPtr = a;
+  s.statesPtr = hm64Alloc(a, cap * 4) as ptr<i32>;
+  s.keysPtr = hm64Alloc(a, cap * 8) as ptr<u64>;
+  for (i in 0..cap) s.statesPtr[i] = HM64_EMPTY;
+  return s;
 }
 
 function setU64Rehash(s: SetU64, newCap: i32): void {
@@ -196,10 +189,10 @@ function setU64Rehash(s: SetU64, newCap: i32): void {
   s.tombstones = 0;
   s.statesPtr = hm64Alloc(s.allocPtr, newCap * 4) as ptr<i32>;
   s.keysPtr = hm64Alloc(s.allocPtr, newCap * 8) as ptr<u64>;
-  for (let i: i32 = 0; i < newCap; i += 1) s.statesPtr[i] = HM64_EMPTY;
+  for (i in 0..newCap) s.statesPtr[i] = HM64_EMPTY;
 
   let mask: i32 = newCap - 1;
-  for (let i: i32 = 0; i < oldCap; i += 1) {
+  for (i in 0..oldCap) {
     if (oldStates[i] == HM64_FULL) {
       let key: u64 = oldKeys[i];
       let idx: i32 = hashU64(key) & mask;
@@ -211,8 +204,7 @@ function setU64Rehash(s: SetU64, newCap: i32): void {
   }
 }
 
-export fn setU64Add(sp: usize, key: u64): bool {
-  let s: SetU64 = changetype<SetU64>(sp);
+export function setU64Add(s: SetU64, key: u64): bool {
   if ((s.len + s.tombstones + 1) * 10 >= s.cap * 7) {
     setU64Rehash(s, s.cap * 2);
   }
@@ -222,7 +214,7 @@ export fn setU64Add(sp: usize, key: u64): bool {
   while (true) {
     let st: i32 = s.statesPtr[idx];
     if (st == HM64_EMPTY) {
-      let target: i32 = firstTomb >= 0 ? firstTomb : idx;
+      let target: i32 = firstTomb if firstTomb >= 0 else idx;
       if (s.statesPtr[target] == HM64_TOMB) s.tombstones -= 1;
       s.statesPtr[target] = HM64_FULL;
       s.keysPtr[target] = key;
@@ -235,9 +227,8 @@ export fn setU64Add(sp: usize, key: u64): bool {
   }
 }
 
-export fn setU64Has(sp: usize, key: u64): bool {
-  if (sp == 0) return false;
-  let s: SetU64 = changetype<SetU64>(sp);
+export function setU64Has(s: SetU64, key: u64): bool {
+  if ((s as usize) == 0) return false;
   let mask: i32 = s.cap - 1;
   let idx: i32 = hashU64(key) & mask;
   while (true) {
@@ -248,9 +239,8 @@ export fn setU64Has(sp: usize, key: u64): bool {
   }
 }
 
-export fn setU64Delete(sp: usize, key: u64): bool {
-  if (sp == 0) return false;
-  let s: SetU64 = changetype<SetU64>(sp);
+export function setU64Delete(s: SetU64, key: u64): bool {
+  if ((s as usize) == 0) return false;
   let mask: i32 = s.cap - 1;
   let idx: i32 = hashU64(key) & mask;
   while (true) {
@@ -266,14 +256,13 @@ export fn setU64Delete(sp: usize, key: u64): bool {
   }
 }
 
-export fn setU64Clear(sp: usize): void {
-  if (sp == 0) return;
-  let s: SetU64 = changetype<SetU64>(sp);
-  for (let i: i32 = 0; i < s.cap; i += 1) s.statesPtr[i] = HM64_EMPTY;
+export function setU64Clear(s: SetU64): void {
+  if ((s as usize) == 0) return;
+  for (i in 0..s.cap) s.statesPtr[i] = HM64_EMPTY;
   s.len = 0;
   s.tombstones = 0;
 }
 
-export fn setU64Len(sp: usize): i32 {
-  return sp != 0 ? changetype<SetU64>(sp).len : 0;
+export function setU64Len(s: SetU64): i32 {
+  return s.len if (s as usize) != 0 else 0;
 }

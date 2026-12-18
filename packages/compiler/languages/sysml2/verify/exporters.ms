@@ -3,9 +3,9 @@
 // Pure GC-free linear-memory ModelScript operating directly on SysmlTable & expr-ir AST.
 
 import { stdAlloc, stdSliceEq } from "../../../std/alloc/arena";
-import { stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufSlice, stdBufStr } from "../../../std/text/buf";
+import { StdBuf, stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufSlice, stdBufStr } from "../../../std/text/buf";
 import { fabs } from "../../../std/math/elementary";
-import { floorF64 } from "../../../std/math/ad-dual-unboxed";
+import { floorF64 } from "../../../std/math/ad/dual-unboxed";
 import { CST_ANON_LIST, CstNode, cstNodePtr } from "../../../dsl/linear-cst";
 import {
   CST_R_BLOCK_BODY,
@@ -71,8 +71,8 @@ function kwIs(tp: usize, kwId: i32, lit: ptr<u8>, len: i32): bool {
 }
 
 function symArena(tp: usize, symId: i32): usize {
-  let a: usize = symId >= 0 ? sysmlSymArena(tp, symId) : 0;
-  return a != 0 ? a : changetype<SysmlTable>(tp).arenaPtr;
+  let a: usize = sysmlSymArena(tp, symId) if symId >= 0 else 0;
+  return a if a != 0 else (tp as SysmlTable).arenaPtr;
 }
 
 @unsafe
@@ -85,7 +85,7 @@ function collectConstraintExprs(
   depth: i32
 ): void {
   if (cstArenaPtr == 0 || nodeId < 0 || depth > 24 || cntPtr[0] >= maxOut) return;
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, nodeId));
+  let cn: CstNode = ((cstNodePtr(cstArenaPtr, nodeId)) as CstNode);
   let k: i32 = cn.kind;
   if (k == CST_R_EXPR) {
     outIds[cntPtr[0]] = nodeId;
@@ -95,7 +95,7 @@ function collectConstraintExprs(
   if (k == CST_R_NAMESPACE_MEMBER) {
     let ch: i32 = cn.firstChild;
     while (ch >= 0) {
-      let chn: CstNode = changetype<CstNode>(cstNodePtr(cstArenaPtr, ch));
+      let chn: CstNode = ((cstNodePtr(cstArenaPtr, ch)) as CstNode);
       if (chn.kind == CST_R_EXPR) {
         outIds[cntPtr[0]] = ch;
         cntPtr[0] = cntPtr[0] + 1;
@@ -116,7 +116,7 @@ function collectConstraintExprs(
     let ch: i32 = cn.firstChild;
     while (ch >= 0) {
       collectConstraintExprs(cstArenaPtr, ch, outIds, cntPtr, maxOut, depth + 1);
-      ch = changetype<CstNode>(cstNodePtr(cstArenaPtr, ch)).nextSibling;
+      ch = ((cstNodePtr(cstArenaPtr, ch)) as CstNode).nextSibling;
     }
   }
 }
@@ -148,18 +148,18 @@ function pushSanitizedIdent(buf: usize, p: usize, len: i32): void {
 }
 
 function internSanitizedIdent(tp: usize, p: usize, len: i32): i32 {
-  let tmp: usize = stdBufNew(64);
+  let tmp: StdBuf = stdBufNew(64);
   pushSanitizedIdent(tmp, p, len);
   return sysmlIntern(tp, stdBufDataPtr(tmp), stdBufLen(tmp));
 }
 
 function pushF64Decimal(buf: usize, val: f64, forceDot: bool): void {
   if (val != val || val > 1.0e308 || val < -1.0e308) {
-    stdBufStr(buf, forceDot ? ("0.0" as ptr<u8>) : ("0" as ptr<u8>));
+    stdBufStr(buf, ("0.0" as ptr<u8>) if forceDot else ("0" as ptr<u8>));
     return;
   }
   if (val == 0.0) {
-    stdBufStr(buf, forceDot ? ("0.0" as ptr<u8>) : ("0" as ptr<u8>));
+    stdBufStr(buf, ("0.0" as ptr<u8>) if forceDot else ("0" as ptr<u8>));
     return;
   }
   let v: f64 = val;
@@ -250,7 +250,7 @@ function pushSmtNum(buf: usize, val: f64, isInt: bool): void {
 }
 
 function pushSmtMember(buf: usize, ea: usize, exprId: i32): void {
-  let n: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, exprId));
+  let n: SysmlExprNode = ((sysmlExprPtr(ea, exprId)) as SysmlExprNode);
   if (n.kind == SE_IDENT) {
     pushSanitizedIdent(buf, n.textPtr, n.textLen);
     return;
@@ -278,7 +278,7 @@ function collectExprIdents(
   depth: i32
 ): void {
   if (ea == 0 || exprId < 0 || depth > 32) return;
-  let n: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, exprId));
+  let n: SysmlExprNode = ((sysmlExprPtr(ea, exprId)) as SysmlExprNode);
   if (n.kind == SE_IDENT) {
     let iid: i32 = internSanitizedIdent(tp, n.textPtr, n.textLen);
     if (iid >= 0) {
@@ -299,7 +299,7 @@ function collectExprIdents(
     return;
   }
   if (n.kind == SE_MEMBER) {
-    let tmp: usize = stdBufNew(64);
+    let tmp: StdBuf = stdBufNew(64);
     pushSmtMember(tmp, ea, exprId);
     let iid: i32 = sysmlIntern(tp, stdBufDataPtr(tmp), stdBufLen(tmp));
     if (iid >= 0) {
@@ -326,16 +326,16 @@ function collectExprIdents(
 
 function emitSmtExpr(buf: usize, ea: usize, exprId: i32, isIntCtx: bool, depth: i32): void {
   if (ea == 0 || exprId < 0 || depth > 48) {
-    stdBufStr(buf, isIntCtx ? ("0" as ptr<u8>) : ("0.0" as ptr<u8>));
+    stdBufStr(buf, ("0" as ptr<u8>) if isIntCtx else ("0.0" as ptr<u8>));
     return;
   }
-  let n: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, exprId));
+  let n: SysmlExprNode = ((sysmlExprPtr(ea, exprId)) as SysmlExprNode);
   if (n.kind == SE_NUM) {
     pushSmtNum(buf, n.numVal, isIntCtx);
     return;
   }
   if (n.kind == SE_BOOL) {
-    stdBufStr(buf, n.boolVal != 0 ? ("true" as ptr<u8>) : ("false" as ptr<u8>));
+    stdBufStr(buf, ("true" as ptr<u8>) if n.boolVal != 0 else ("false" as ptr<u8>));
     return;
   }
   if (n.kind == SE_STR) {
@@ -399,7 +399,7 @@ function emitSmtExpr(buf: usize, ea: usize, exprId: i32, isIntCtx: bool, depth: 
   }
   if (n.kind == SE_BIN) {
     if (n.op == SOP_POW && n.right >= 0) {
-      let rn: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, n.right));
+      let rn: SysmlExprNode = ((sysmlExprPtr(ea, n.right)) as SysmlExprNode);
       if (rn.kind == SE_NUM && rn.numVal == 2.0) {
         stdBufStr(buf, "(* " as ptr<u8>);
         emitSmtExpr(buf, ea, n.left, isIntCtx, depth + 1);
@@ -413,7 +413,7 @@ function emitSmtExpr(buf: usize, ea: usize, exprId: i32, isIntCtx: bool, depth: 
     if (n.op == SOP_ADD) stdBufStr(buf, "+ " as ptr<u8>);
     else if (n.op == SOP_SUB) stdBufStr(buf, "- " as ptr<u8>);
     else if (n.op == SOP_MUL) stdBufStr(buf, "* " as ptr<u8>);
-    else if (n.op == SOP_DIV) stdBufStr(buf, isIntCtx ? ("div " as ptr<u8>) : ("/ " as ptr<u8>));
+    else if (n.op == SOP_DIV) stdBufStr(buf, ("div " as ptr<u8>) if isIntCtx else ("/ " as ptr<u8>));
     else if (n.op == SOP_MOD) stdBufStr(buf, "mod " as ptr<u8>);
     else if (n.op == SOP_POW) stdBufStr(buf, "^ " as ptr<u8>);
     else if (n.op == SOP_EQ) stdBufStr(buf, "= " as ptr<u8>);
@@ -460,7 +460,7 @@ function emitLine(buf: usize, s: ptr<u8>): void {
 }
 
 // Export SysML v2 attributes & lowered constraints to SMT-LIB2 (QF_NRA)
-export fn sysmlExportSmtLib(tp: usize): usize {
+export function sysmlExportSmtLib(tp: usize): usize {
   let out: usize = stdBufNew(4096);
   emitLine(out, "; SMT-LIB v2 generated by ModelScript SysML2 Formal Exporter" as ptr<u8>);
   emitLine(out, "(set-logic QF_NRA)" as ptr<u8>);
@@ -473,7 +473,7 @@ export fn sysmlExportSmtLib(tp: usize): usize {
     return out;
   }
 
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let ea: usize = sysmlExprArenaNew(128);
   let maxDecl: i32 = 512;
   let declIds: ptr<i32> = stdAlloc(maxDecl * 4) as ptr<i32>;
@@ -483,7 +483,7 @@ export fn sysmlExportSmtLib(tp: usize): usize {
 
   // 1. Declare all SysML attributes/features
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (se.nameId < 0) continue;
     let isAttr: bool = kwIs(tp, se.elemKwId, "attribute" as ptr<u8>, 9) || kwIs(tp, se.elemKwId, "feature" as ptr<u8>, 7);
     if (!isAttr) continue;
@@ -520,7 +520,7 @@ export fn sysmlExportSmtLib(tp: usize): usize {
   newCountPtr[0] = 0;
 
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     let isCstSym: bool =
       kwIs(tp, se.elemKwId, "assert" as ptr<u8>, 6) ||
       kwIs(tp, se.elemKwId, "require" as ptr<u8>, 7) ||
@@ -556,14 +556,14 @@ export fn sysmlExportSmtLib(tp: usize): usize {
 
   // 3. Emit attribute value bindings as assertions
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (se.nameId < 0 || se.valCstId < 0) continue;
     let isAttr: bool = kwIs(tp, se.elemKwId, "attribute" as ptr<u8>, 9) || kwIs(tp, se.elemKwId, "feature" as ptr<u8>, 7);
     if (!isAttr) continue;
     let aPtr: usize = symArena(tp, i);
     let veid: i32 = sysmlLowerCstExpr(ea, aPtr, se.valCstId);
     if (veid < 0) continue;
-    let ven: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, veid));
+    let ven: SysmlExprNode = ((sysmlExprPtr(ea, veid)) as SysmlExprNode);
     let sTag: i32 = smtSortTag(tp, se.typeNameId);
     let isInt: bool = sTag == 1;
     if (ven.kind == SE_BIN && ven.op == SOP_RANGE) {
@@ -588,7 +588,7 @@ export fn sysmlExportSmtLib(tp: usize): usize {
   // 4. Emit lowered constraint assertions
   for (let i: i32 = 0; i < cCount; i += 1) {
     let eid: i32 = cExprIds[i];
-    let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
+    let en: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
     if (en.kind == SE_BIN && en.op == SOP_RANGE) continue;
     stdBufStr(out, "(assert " as ptr<u8>);
     emitSmtExpr(out, ea, eid, false, 0);
@@ -602,7 +602,7 @@ export fn sysmlExportSmtLib(tp: usize): usize {
 }
 
 function emitNuXmvMember(buf: usize, ea: usize, exprId: i32): void {
-  let n: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, exprId));
+  let n: SysmlExprNode = ((sysmlExprPtr(ea, exprId)) as SysmlExprNode);
   if (n.kind == SE_IDENT) {
     pushSanitizedIdent(buf, n.textPtr, n.textLen);
     return;
@@ -623,13 +623,13 @@ function emitNuXmvExpr(buf: usize, ea: usize, exprId: i32, depth: i32): void {
     stdBufStr(buf, "TRUE" as ptr<u8>);
     return;
   }
-  let n: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, exprId));
+  let n: SysmlExprNode = ((sysmlExprPtr(ea, exprId)) as SysmlExprNode);
   if (n.kind == SE_NUM) {
     pushF64Decimal(buf, n.numVal, false);
     return;
   }
   if (n.kind == SE_BOOL) {
-    stdBufStr(buf, n.boolVal != 0 ? ("TRUE" as ptr<u8>) : ("FALSE" as ptr<u8>));
+    stdBufStr(buf, ("TRUE" as ptr<u8>) if n.boolVal != 0 else ("FALSE" as ptr<u8>));
     return;
   }
   if (n.kind == SE_IDENT) {
@@ -719,7 +719,7 @@ function addUniqueIntId(arr: ptr<i32>, cntPtr: ptr<i32>, maxCap: i32, id: i32): 
 }
 
 // Export SysML v2 state machines, variables, transitions, & safety specs to nuXmv (.smv)
-export fn sysmlExportNuXmv(tp: usize): usize {
+export function sysmlExportNuXmv(tp: usize): usize {
   let out: usize = stdBufNew(4096);
   emitLine(out, "-- nuXmv (.smv) model generated by ModelScript SysML2 Formal Exporter" as ptr<u8>);
   emitLine(out, "MODULE main" as ptr<u8>);
@@ -735,7 +735,7 @@ export fn sysmlExportNuXmv(tp: usize): usize {
     return out;
   }
 
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let ea: usize = sysmlExprArenaNew(128);
 
   // 1. Collect state enum values
@@ -745,14 +745,14 @@ export fn sysmlExportNuXmv(tp: usize): usize {
   stateCountPtr[0] = 0;
 
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (se.kind == SYM_USAGE && se.nameId >= 0 && kwIs(tp, se.elemKwId, "state" as ptr<u8>, 5)) {
       let sid: i32 = internSanitizedIdent(tp, sysmlStrPtr(tp, se.nameId), sysmlStrLen(tp, se.nameId));
       addUniqueIntId(stateIds, stateCountPtr, maxStates, sid);
     }
   }
   for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
     if (r.kind != REL_TRANSITIONS) continue;
     if (r.srcNameId >= 0) {
       let sid: i32 = internSanitizedIdent(tp, sysmlStrPtr(tp, r.srcNameId), sysmlStrLen(tp, r.srcNameId));
@@ -781,7 +781,7 @@ export fn sysmlExportNuXmv(tp: usize): usize {
 
   let stateVarId: i32 = sysmlIntern(tp, "state" as usize, 5);
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (se.nameId < 0) continue;
     let isAttr: bool = kwIs(tp, se.elemKwId, "attribute" as ptr<u8>, 9) || kwIs(tp, se.elemKwId, "feature" as ptr<u8>, 7);
     if (!isAttr) continue;
@@ -824,7 +824,7 @@ export fn sysmlExportNuXmv(tp: usize): usize {
   }
 
   for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
     if (r.kind != REL_TRANSITIONS || r.guardCstId < 0) continue;
     let geid: i32 = sysmlLowerCstExpr(ea, symArena(tp, r.ownerSymId), r.guardCstId);
     if (geid >= 0) {
@@ -833,7 +833,7 @@ export fn sysmlExportNuXmv(tp: usize): usize {
   }
 
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     let isReq: bool = kwIs(tp, se.elemKwId, "require" as ptr<u8>, 7);
     let isInv: bool =
       kwIs(tp, se.elemKwId, "assert" as ptr<u8>, 6) ||
@@ -852,7 +852,7 @@ export fn sysmlExportNuXmv(tp: usize): usize {
       let eid: i32 = sysmlLowerCstExpr(ea, aPtr, exprBuf[j]);
       if (eid >= 0) {
         specExprs[specCount] = eid;
-        specIsLtl[specCount] = isReq ? 1 : 0;
+        specIsLtl[specCount] = 1 if isReq else 0;
         specCount += 1;
         collectExprIdents(tp, ea, eid, tmpDummy, tmpDummyCnt, 256, guardVars, guardVarCnt, 0);
       }
@@ -894,7 +894,7 @@ export fn sysmlExportNuXmv(tp: usize): usize {
   emitLine(out, "  next(state) := case" as ptr<u8>);
 
   for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
     if (r.kind != REL_TRANSITIONS || r.srcNameId < 0 || r.tgtNameId < 0) continue;
     let sid: i32 = internSanitizedIdent(tp, sysmlStrPtr(tp, r.srcNameId), sysmlStrLen(tp, r.srcNameId));
     let tid: i32 = internSanitizedIdent(tp, sysmlStrPtr(tp, r.tgtNameId), sysmlStrLen(tp, r.tgtNameId));
@@ -921,7 +921,7 @@ export fn sysmlExportNuXmv(tp: usize): usize {
       stdBufSlice(out, sysmlStrPtr(tp, varIds[i]), sysmlStrLen(tp, varIds[i]));
       stdBufStr(out, ") := " as ptr<u8>);
       if (varSorts[i] == 2) {
-        stdBufStr(out, varInitVal[i] != 0.0 ? ("TRUE" as ptr<u8>) : ("FALSE" as ptr<u8>));
+        stdBufStr(out, ("TRUE" as ptr<u8>) if varInitVal[i] != 0.0 else ("FALSE" as ptr<u8>));
       } else {
         pushF64Decimal(out, varInitVal[i], false);
       }
@@ -932,7 +932,7 @@ export fn sysmlExportNuXmv(tp: usize): usize {
   // 5. Emit INVARSPEC / LTLSPEC
   if (specCount > 0) emitNl(out);
   for (let i: i32 = 0; i < specCount; i += 1) {
-    let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, specExprs[i]));
+    let en: SysmlExprNode = ((sysmlExprPtr(ea, specExprs[i])) as SysmlExprNode);
     if (en.kind == SE_BIN && en.op == SOP_RANGE) continue;
     if (specIsLtl[i] != 0) {
       stdBufStr(out, "LTLSPEC G (" as ptr<u8>);

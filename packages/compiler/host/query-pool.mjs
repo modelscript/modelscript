@@ -148,6 +148,12 @@ async function runWorkerBatch(wasmPath, snapBytes, tasks, cancelSab, sharedSab, 
       host_write_file() {
         return 0;
       },
+      host_list_dir() {
+        return -1;
+      },
+      host_exec() {
+        return -1;
+      },
       host_arg_count() {
         return 0;
       },
@@ -226,6 +232,12 @@ if (!isMainThread) {
         host_write_file() {
           return 0;
         },
+        host_list_dir() {
+          return -1;
+        },
+        host_exec() {
+          return -1;
+        },
         host_arg_count() {
           return 0;
         },
@@ -261,6 +273,12 @@ export async function runSharedWasmWorkers(wasmBytes, workerTasks, opts = {}) {
       },
       host_write_file() {
         return 0;
+      },
+      host_list_dir() {
+        return -1;
+      },
+      host_exec() {
+        return -1;
       },
       host_arg_count() {
         return 0;

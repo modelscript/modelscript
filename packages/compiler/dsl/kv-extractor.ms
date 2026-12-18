@@ -21,10 +21,10 @@ export struct KvMap {
   entriesPtr: ptr<KvEntry>;
 }
 
-export fn kvMapNew(cstArenaPtr: usize, initCap: i32): usize {
-  let c: i32 = initCap > 8 ? initCap : 16;
+export function kvMapNew(cstArenaPtr: usize, initCap: i32): usize {
+  let c: i32 = initCap if initCap > 8 else 16;
   let mp: usize = stdAlloc(sizeof(KvMap));
-  let m: KvMap = changetype<KvMap>(mp);
+  let m: KvMap = mp as KvMap;
   m.arenaPtr = cstArenaPtr;
   m.count = 0;
   m.cap = c;
@@ -48,7 +48,7 @@ export function kvAdd(
     m.entriesPtr = ne;
     m.cap = nc;
   }
-  let e: KvEntry = changetype<KvEntry>((m.entriesPtr as usize) + ((m.count * sizeof(KvEntry)) as usize));
+  let e: KvEntry = ((m.entriesPtr as usize) + ((m.count * sizeof(KvEntry)) as usize)) as KvEntry;
   e.keyStart = keyStart;
   e.keyLen = keyLen;
   e.valStart = valStart;
@@ -79,20 +79,20 @@ function trimSpan(srcPtr: usize, start: i32, end: i32, outStart: ptr<i32>, outLe
 // - If `assignKind >= 0` and node.kind == assignKind (or if `assignKind < 0` and node has '=' between children),
 //   extracts `key = value` from its first and last meaningful children.
 // - Otherwise recurses into children, and if `callKind >= 0` & node.kind == callKind, also records `Callee(...)`.
-export fn kvExtractFromCst(mp: usize, nodeId: i32, assignKind: i32, callKind: i32): i32 {
+export function kvExtractFromCst(mp: usize, nodeId: i32, assignKind: i32, callKind: i32): i32 {
   if (mp == 0 || nodeId < 0) return 0;
-  let m: KvMap = changetype<KvMap>(mp);
-  let arena: CstArena = changetype<CstArena>(m.arenaPtr);
-  let n: CstNode = changetype<CstNode>(cstNodePtr(m.arenaPtr, nodeId));
+  let m: KvMap = mp as KvMap;
+  let arena: CstArena = m.arenaPtr as CstArena;
+  let n: CstNode = cstNodePtr(m.arenaPtr, nodeId) as CstNode;
   let added: i32 = 0;
 
   let isAssign: bool = assignKind >= 0 && n.kind == assignKind;
   if (!isAssign && assignKind < 0 && n.firstChild >= 0 && n.lastChild >= 0 && n.firstChild != n.lastChild) {
     // Structural fallback: check if '=' (61) appears between firstChild.end and lastChild.start
-    let fc: CstNode = changetype<CstNode>(cstNodePtr(m.arenaPtr, n.firstChild));
-    let lc: CstNode = changetype<CstNode>(cstNodePtr(m.arenaPtr, n.lastChild));
+    let fc: CstNode = cstNodePtr(m.arenaPtr, n.firstChild) as CstNode;
+    let lc: CstNode = cstNodePtr(m.arenaPtr, n.lastChild) as CstNode;
     for (let pos: i32 = fc.end; pos < lc.start; pos += 1) {
-      if (load<u8>(arena.srcPtr + (pos as usize)) == (61 as u8)) {
+      if (load<u8>(arena.srcPtr + (pos as usize)) == (61u8)) {
         isAssign = true;
         break;
       }
@@ -100,8 +100,8 @@ export fn kvExtractFromCst(mp: usize, nodeId: i32, assignKind: i32, callKind: i3
   }
 
   if (isAssign && n.firstChild >= 0 && n.lastChild >= 0) {
-    let fc: CstNode = changetype<CstNode>(cstNodePtr(m.arenaPtr, n.firstChild));
-    let lc: CstNode = changetype<CstNode>(cstNodePtr(m.arenaPtr, n.lastChild));
+    let fc: CstNode = cstNodePtr(m.arenaPtr, n.firstChild) as CstNode;
+    let lc: CstNode = cstNodePtr(m.arenaPtr, n.lastChild) as CstNode;
     let ks: ptr<i32> = stdAlloc(8) as ptr<i32>;
     let kl: ptr<i32> = ((ks as usize) + 4) as ptr<i32>;
     let vs: ptr<i32> = stdAlloc(8) as ptr<i32>;
@@ -116,7 +116,7 @@ export fn kvExtractFromCst(mp: usize, nodeId: i32, assignKind: i32, callKind: i3
   }
 
   if (callKind >= 0 && n.kind == callKind && n.firstChild >= 0) {
-    let fc: CstNode = changetype<CstNode>(cstNodePtr(m.arenaPtr, n.firstChild));
+    let fc: CstNode = cstNodePtr(m.arenaPtr, n.firstChild) as CstNode;
     let ks: ptr<i32> = stdAlloc(8) as ptr<i32>;
     let kl: ptr<i32> = ((ks as usize) + 4) as ptr<i32>;
     trimSpan(arena.srcPtr, fc.start, fc.end, ks, kl);
@@ -129,45 +129,45 @@ export fn kvExtractFromCst(mp: usize, nodeId: i32, assignKind: i32, callKind: i3
   let ch: i32 = n.firstChild;
   while (ch >= 0) {
     added += kvExtractFromCst(mp, ch, assignKind, callKind);
-    ch = changetype<CstNode>(cstNodePtr(m.arenaPtr, ch)).nextSibling;
+    ch = (cstNodePtr(m.arenaPtr, ch) as CstNode).nextSibling;
   }
   return added;
 }
 
-export fn kvCount(mp: usize): i32 {
-  return mp != 0 ? changetype<KvMap>(mp).count : 0;
+export function kvCount(mp: usize): i32 {
+  return (mp as KvMap).count if mp != 0 else 0;
 }
 
-export fn kvLookup(mp: usize, keyPtr: usize, keyLen: i32): i32 {
+export function kvLookup(mp: usize, keyPtr: usize, keyLen: i32): i32 {
   if (mp == 0 || keyPtr == 0 || keyLen <= 0) return -1;
-  let m: KvMap = changetype<KvMap>(mp);
-  let arena: CstArena = changetype<CstArena>(m.arenaPtr);
+  let m: KvMap = mp as KvMap;
+  let arena: CstArena = m.arenaPtr as CstArena;
   for (let i: i32 = 0; i < m.count; i += 1) {
-    let e: KvEntry = changetype<KvEntry>((m.entriesPtr as usize) + ((i * sizeof(KvEntry)) as usize));
+    let e: KvEntry = ((m.entriesPtr as usize) + ((i * sizeof(KvEntry)) as usize)) as KvEntry;
     if (stdSliceEq(arena.srcPtr + (e.keyStart as usize), e.keyLen, keyPtr, keyLen)) return i;
   }
   return -1;
 }
 
-export fn kvValPtr(mp: usize, idx: i32): usize {
+export function kvValPtr(mp: usize, idx: i32): usize {
   if (mp == 0 || idx < 0) return 0;
-  let m: KvMap = changetype<KvMap>(mp);
+  let m: KvMap = mp as KvMap;
   if (idx >= m.count) return 0;
-  let arena: CstArena = changetype<CstArena>(m.arenaPtr);
-  let e: KvEntry = changetype<KvEntry>((m.entriesPtr as usize) + ((idx * sizeof(KvEntry)) as usize));
+  let arena: CstArena = m.arenaPtr as CstArena;
+  let e: KvEntry = ((m.entriesPtr as usize) + ((idx * sizeof(KvEntry)) as usize)) as KvEntry;
   return arena.srcPtr + (e.valStart as usize);
 }
 
-export fn kvValLen(mp: usize, idx: i32): i32 {
+export function kvValLen(mp: usize, idx: i32): i32 {
   if (mp == 0 || idx < 0) return 0;
-  let m: KvMap = changetype<KvMap>(mp);
+  let m: KvMap = mp as KvMap;
   if (idx >= m.count) return 0;
-  return changetype<KvEntry>((m.entriesPtr as usize) + ((idx * sizeof(KvEntry)) as usize)).valLen;
+  return (((m.entriesPtr as usize) + ((idx * sizeof(KvEntry)) as usize)) as KvEntry).valLen;
 }
 
-export fn kvValNodeId(mp: usize, idx: i32): i32 {
+export function kvValNodeId(mp: usize, idx: i32): i32 {
   if (mp == 0 || idx < 0) return -1;
-  let m: KvMap = changetype<KvMap>(mp);
+  let m: KvMap = mp as KvMap;
   if (idx >= m.count) return -1;
-  return changetype<KvEntry>((m.entriesPtr as usize) + ((idx * sizeof(KvEntry)) as usize)).valNodeId;
+  return (((m.entriesPtr as usize) + ((idx * sizeof(KvEntry)) as usize)) as KvEntry).valNodeId;
 }

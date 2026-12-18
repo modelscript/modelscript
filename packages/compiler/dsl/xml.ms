@@ -131,7 +131,7 @@ function emitUtf8Codepoint(outBuf: usize, cp: i32): void {
 }
 
 @unsafe
-export fn xmlDecodeEntities(srcPtr: usize, srcLen: i32, outBuf: usize): i32 {
+export function xmlDecodeEntities(srcPtr: usize, srcLen: i32, outBuf: usize): i32 {
   if (srcPtr == 0 || outBuf == 0) return 0;
   let startLen: i32 = bufLen(outBuf);
   let i: i32 = 0;
@@ -199,7 +199,7 @@ export fn xmlDecodeEntities(srcPtr: usize, srcLen: i32, outBuf: usize): i32 {
 }
 
 @unsafe
-export fn xmlEncodeAttr(srcPtr: usize, srcLen: i32, quoteCh: i32, outBuf: usize): i32 {
+export function xmlEncodeAttr(srcPtr: usize, srcLen: i32, quoteCh: i32, outBuf: usize): i32 {
   if (srcPtr == 0 || outBuf == 0) return 0;
   let startLen: i32 = bufLen(outBuf);
   for (let i: i32 = 0; i < srcLen; i++) {
@@ -215,11 +215,11 @@ export fn xmlEncodeAttr(srcPtr: usize, srcLen: i32, quoteCh: i32, outBuf: usize)
 }
 
 @unsafe
-export fn xmlNewDoc(srcPtr: usize, srcLen: i32): usize {
+export function xmlNewDoc(srcPtr: usize, srcLen: i32): usize {
   let dp: usize = alloc(sizeof(XmlDoc));
-  let d: XmlDoc = changetype<XmlDoc>(dp);
+  let d: XmlDoc = dp as XmlDoc;
   d.srcPtr = srcPtr;
-  d.srcLen = srcLen > 0 ? srcLen : 0;
+  d.srcLen = srcLen if srcLen > 0 else 0;
   d.elemCap = 64;
   d.elemsPtr = alloc(d.elemCap * sizeof(XmlElem));
   d.elemCount = 0;
@@ -232,20 +232,20 @@ export fn xmlNewDoc(srcPtr: usize, srcLen: i32): usize {
 }
 
 @unsafe
-export fn xmlElemPtr(docPtr: usize, elemId: i32): usize {
-  let d: XmlDoc = changetype<XmlDoc>(docPtr);
+export function xmlElemPtr(docPtr: usize, elemId: i32): usize {
+  let d: XmlDoc = docPtr as XmlDoc;
   return d.elemsPtr + ((elemId * sizeof(XmlElem)) as usize);
 }
 
 @unsafe
-export fn xmlAttrPtr(docPtr: usize, attrId: i32): usize {
-  let d: XmlDoc = changetype<XmlDoc>(docPtr);
+export function xmlAttrPtr(docPtr: usize, attrId: i32): usize {
+  let d: XmlDoc = docPtr as XmlDoc;
   return d.attrsPtr + ((attrId * sizeof(XmlAttr)) as usize);
 }
 
 @unsafe
 function allocElem(docPtr: usize): i32 {
-  let d: XmlDoc = changetype<XmlDoc>(docPtr);
+  let d: XmlDoc = docPtr as XmlDoc;
   if (d.elemCount >= d.elemCap) {
     let newCap: i32 = d.elemCap * 2;
     let newBuf: usize = alloc(newCap * sizeof(XmlElem));
@@ -258,7 +258,7 @@ function allocElem(docPtr: usize): i32 {
   }
   let id: i32 = d.elemCount;
   d.elemCount += 1;
-  let e: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, id));
+  let e: XmlElem = xmlElemPtr(docPtr, id) as XmlElem;
   e.nameOff = 0;
   e.nameLen = 0;
   e.start = 0;
@@ -279,7 +279,7 @@ function allocElem(docPtr: usize): i32 {
 
 @unsafe
 function allocAttr(docPtr: usize): i32 {
-  let d: XmlDoc = changetype<XmlDoc>(docPtr);
+  let d: XmlDoc = docPtr as XmlDoc;
   if (d.attrCount >= d.attrCap) {
     let newCap: i32 = d.attrCap * 2;
     let newBuf: usize = alloc(newCap * sizeof(XmlAttr));
@@ -292,7 +292,7 @@ function allocAttr(docPtr: usize): i32 {
   }
   let id: i32 = d.attrCount;
   d.attrCount += 1;
-  let a: XmlAttr = changetype<XmlAttr>(xmlAttrPtr(docPtr, id));
+  let a: XmlAttr = xmlAttrPtr(docPtr, id) as XmlAttr;
   a.nameOff = 0;
   a.nameLen = 0;
   a.valOff = 0;
@@ -307,21 +307,21 @@ function allocAttr(docPtr: usize): i32 {
 @unsafe
 function linkChildElem(docPtr: usize, parentId: i32, childId: i32): void {
   if (parentId < 0 || childId < 0) return;
-  let p: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, parentId));
-  let c: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, childId));
+  let p: XmlElem = xmlElemPtr(docPtr, parentId) as XmlElem;
+  let c: XmlElem = xmlElemPtr(docPtr, childId) as XmlElem;
   c.parent = parentId;
   if (p.firstChild < 0) {
     p.firstChild = childId;
     p.lastChild = childId;
   } else {
-    changetype<XmlElem>(xmlElemPtr(docPtr, p.lastChild)).nextSibling = childId;
+    (xmlElemPtr(docPtr, p.lastChild) as XmlElem).nextSibling = childId;
     p.lastChild = childId;
   }
 }
 
 @unsafe
 function parseAttributesIntoElem(docPtr: usize, elemId: i32, startPos: i32, tagEnd: i32): void {
-  let d: XmlDoc = changetype<XmlDoc>(docPtr);
+  let d: XmlDoc = docPtr as XmlDoc;
   let src: usize = d.srcPtr;
   let pos: i32 = startPos;
   while (pos < tagEnd) {
@@ -351,7 +351,7 @@ function parseAttributesIntoElem(docPtr: usize, elemId: i32, startPos: i32, tagE
     if (pos < tagEnd) pos += 1;
 
     let attrId: i32 = allocAttr(docPtr);
-    let a: XmlAttr = changetype<XmlAttr>(xmlAttrPtr(docPtr, attrId));
+    let a: XmlAttr = xmlAttrPtr(docPtr, attrId) as XmlAttr;
     a.nameOff = nStart;
     a.nameLen = nEnd - nStart;
     a.valOff = vStart;
@@ -361,21 +361,21 @@ function parseAttributesIntoElem(docPtr: usize, elemId: i32, startPos: i32, tagE
     a.quoteCh = q;
     a.nextAttr = -1;
 
-    let el: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, elemId));
+    let el: XmlElem = xmlElemPtr(docPtr, elemId) as XmlElem;
     if (el.firstAttr < 0) {
       el.firstAttr = attrId;
       el.lastAttr = attrId;
     } else {
-      changetype<XmlAttr>(xmlAttrPtr(docPtr, el.lastAttr)).nextAttr = attrId;
+      (xmlAttrPtr(docPtr, el.lastAttr) as XmlAttr).nextAttr = attrId;
       el.lastAttr = attrId;
     }
   }
 }
 
 @unsafe
-export fn xmlParse(docPtr: usize): i32 {
+export function xmlParse(docPtr: usize): i32 {
   if (docPtr == 0) return -1;
-  let d: XmlDoc = changetype<XmlDoc>(docPtr);
+  let d: XmlDoc = docPtr as XmlDoc;
   let src: usize = d.srcPtr;
   let len: i32 = d.srcLen;
   let stackCap: i32 = 128;
@@ -390,7 +390,7 @@ export fn xmlParse(docPtr: usize): i32 {
       while (pos < len && (load<u8>(src + (pos as usize)) as i32) != 60) pos += 1;
       if (sp > 0) {
         let curId: i32 = stack[sp - 1];
-        let curEl: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, curId));
+        let curEl: XmlElem = xmlElemPtr(docPtr, curId) as XmlElem;
         let sTrim: i32 = tStart;
         let eTrim: i32 = pos;
         while (sTrim < eTrim && isWs(load<u8>(src + (sTrim as usize)) as i32) != 0) sTrim += 1;
@@ -427,7 +427,7 @@ export fn xmlParse(docPtr: usize): i32 {
     if (matchLitAt(src, len, pos, "<!" as ptr<u8>, 2) != 0) {
       let endIdx: i32 = pos + 2;
       while (endIdx < len && (load<u8>(src + (endIdx as usize)) as i32) != 62) endIdx += 1;
-      pos = endIdx < len ? endIdx + 1 : len;
+      pos = endIdx + 1 if endIdx < len else len;
       continue;
     }
 
@@ -445,7 +445,7 @@ export fn xmlParse(docPtr: usize): i32 {
       let cEnd: i32 = p + 1;
       if (sp > 0) {
         let topId: i32 = stack[sp - 1];
-        let topEl: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, topId));
+        let topEl: XmlElem = xmlElemPtr(docPtr, topId) as XmlElem;
         if (symStrEq(src + (topEl.nameOff as usize), topEl.nameLen, src + (nStart as usize), nEnd - nStart)) {
           topEl.closeStart = cStart;
           topEl.end = cEnd;
@@ -495,7 +495,7 @@ export fn xmlParse(docPtr: usize): i32 {
     }
 
     let elemId: i32 = allocElem(docPtr);
-    let el: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, elemId));
+    let el: XmlElem = xmlElemPtr(docPtr, elemId) as XmlElem;
     el.nameOff = nStart;
     el.nameLen = nEnd - nStart;
     el.start = tagStart;
@@ -526,7 +526,7 @@ export fn xmlParse(docPtr: usize): i32 {
 }
 
 @unsafe
-export fn xmlStreamScan(srcPtr: usize, srcLen: i32, eventsPtr: usize, maxEvents: i32): i32 {
+export function xmlStreamScan(srcPtr: usize, srcLen: i32, eventsPtr: usize, maxEvents: i32): i32 {
   if (srcPtr == 0 || srcLen <= 0) return 0;
   let count: i32 = 0;
   let pos: i32 = 0;
@@ -541,7 +541,7 @@ export fn xmlStreamScan(srcPtr: usize, srcLen: i32, eventsPtr: usize, maxEvents:
       while (eTrim > sTrim && isWs(load<u8>(srcPtr + ((eTrim - 1) as usize)) as i32) != 0) eTrim -= 1;
       if (eTrim > sTrim) {
         if (eventsPtr != 0 && count < maxEvents) {
-          let ev: XmlStreamEvent = changetype<XmlStreamEvent>(eventsPtr + ((count * sizeof(XmlStreamEvent)) as usize));
+          let ev: XmlStreamEvent = (eventsPtr + ((count * sizeof(XmlStreamEvent)) as usize)) as XmlStreamEvent;
           ev.kind = XML_EV_TEXT;
           ev.nameOff = 0;
           ev.nameLen = 0;
@@ -558,14 +558,14 @@ export fn xmlStreamScan(srcPtr: usize, srcLen: i32, eventsPtr: usize, maxEvents:
 
     if (matchLitAt(srcPtr, srcLen, pos, "<!--" as ptr<u8>, 4) != 0) {
       let endIdx: i32 = findSubstr(srcPtr, srcLen, pos + 4, "-->" as ptr<u8>, 3);
-      let nextPos: i32 = endIdx >= 0 ? endIdx + 3 : srcLen;
+      let nextPos: i32 = endIdx + 3 if endIdx >= 0 else srcLen;
       if (eventsPtr != 0 && count < maxEvents) {
-        let ev: XmlStreamEvent = changetype<XmlStreamEvent>(eventsPtr + ((count * sizeof(XmlStreamEvent)) as usize));
+        let ev: XmlStreamEvent = (eventsPtr + ((count * sizeof(XmlStreamEvent)) as usize)) as XmlStreamEvent;
         ev.kind = XML_EV_COMMENT;
         ev.nameOff = 0;
         ev.nameLen = 0;
         ev.textOff = pos + 4;
-        ev.textLen = (endIdx >= 0 ? endIdx : srcLen) - (pos + 4);
+        ev.textLen = (endIdx if endIdx >= 0 else srcLen) - (pos + 4);
         ev.start = pos;
         ev.end = nextPos;
         ev.selfClosing = 0;
@@ -577,14 +577,14 @@ export fn xmlStreamScan(srcPtr: usize, srcLen: i32, eventsPtr: usize, maxEvents:
 
     if (matchLitAt(srcPtr, srcLen, pos, "<![CDATA[" as ptr<u8>, 9) != 0) {
       let endIdx: i32 = findSubstr(srcPtr, srcLen, pos + 9, "]]>" as ptr<u8>, 3);
-      let nextPos: i32 = endIdx >= 0 ? endIdx + 3 : srcLen;
+      let nextPos: i32 = endIdx + 3 if endIdx >= 0 else srcLen;
       if (eventsPtr != 0 && count < maxEvents) {
-        let ev: XmlStreamEvent = changetype<XmlStreamEvent>(eventsPtr + ((count * sizeof(XmlStreamEvent)) as usize));
+        let ev: XmlStreamEvent = (eventsPtr + ((count * sizeof(XmlStreamEvent)) as usize)) as XmlStreamEvent;
         ev.kind = XML_EV_CDATA;
         ev.nameOff = 0;
         ev.nameLen = 0;
         ev.textOff = pos + 9;
-        ev.textLen = (endIdx >= 0 ? endIdx : srcLen) - (pos + 9);
+        ev.textLen = (endIdx if endIdx >= 0 else srcLen) - (pos + 9);
         ev.start = pos;
         ev.end = nextPos;
         ev.selfClosing = 0;
@@ -596,14 +596,14 @@ export fn xmlStreamScan(srcPtr: usize, srcLen: i32, eventsPtr: usize, maxEvents:
 
     if (matchLitAt(srcPtr, srcLen, pos, "<?" as ptr<u8>, 2) != 0) {
       let endIdx: i32 = findSubstr(srcPtr, srcLen, pos + 2, "?>" as ptr<u8>, 2);
-      let nextPos: i32 = endIdx >= 0 ? endIdx + 2 : srcLen;
+      let nextPos: i32 = endIdx + 2 if endIdx >= 0 else srcLen;
       if (eventsPtr != 0 && count < maxEvents) {
-        let ev: XmlStreamEvent = changetype<XmlStreamEvent>(eventsPtr + ((count * sizeof(XmlStreamEvent)) as usize));
+        let ev: XmlStreamEvent = (eventsPtr + ((count * sizeof(XmlStreamEvent)) as usize)) as XmlStreamEvent;
         ev.kind = XML_EV_PI;
         ev.nameOff = 0;
         ev.nameLen = 0;
         ev.textOff = pos + 2;
-        ev.textLen = (endIdx >= 0 ? endIdx : srcLen) - (pos + 2);
+        ev.textLen = (endIdx if endIdx >= 0 else srcLen) - (pos + 2);
         ev.start = pos;
         ev.end = nextPos;
         ev.selfClosing = 0;
@@ -619,9 +619,9 @@ export fn xmlStreamScan(srcPtr: usize, srcLen: i32, eventsPtr: usize, maxEvents:
       while (p < srcLen && isNameChar(load<u8>(srcPtr + (p as usize)) as i32) != 0) p += 1;
       let nEnd: i32 = p;
       while (p < srcLen && (load<u8>(srcPtr + (p as usize)) as i32) != 62) p += 1;
-      let nextPos: i32 = p < srcLen ? p + 1 : srcLen;
+      let nextPos: i32 = p + 1 if p < srcLen else srcLen;
       if (eventsPtr != 0 && count < maxEvents) {
-        let ev: XmlStreamEvent = changetype<XmlStreamEvent>(eventsPtr + ((count * sizeof(XmlStreamEvent)) as usize));
+        let ev: XmlStreamEvent = (eventsPtr + ((count * sizeof(XmlStreamEvent)) as usize)) as XmlStreamEvent;
         ev.kind = XML_EV_END_ELEMENT;
         ev.nameOff = nStart;
         ev.nameLen = nEnd - nStart;
@@ -652,11 +652,11 @@ export fn xmlStreamScan(srcPtr: usize, srcLen: i32, eventsPtr: usize, maxEvents:
       }
       p += 1;
     }
-    let nextPos: i32 = p < srcLen ? p + 1 : srcLen;
-    let selfClose: i32 = (p > pos + 1 && p < srcLen && (load<u8>(srcPtr + ((p - 1) as usize)) as i32) == 47) ? 1 : 0;
+    let nextPos: i32 = p + 1 if p < srcLen else srcLen;
+    let selfClose: i32 = 1 if (p > pos + 1 && p < srcLen && (load<u8>(srcPtr + ((p - 1) as usize)) as i32) == 47) else 0;
     if (nEnd > nStart) {
       if (eventsPtr != 0 && count < maxEvents) {
-        let ev: XmlStreamEvent = changetype<XmlStreamEvent>(eventsPtr + ((count * sizeof(XmlStreamEvent)) as usize));
+        let ev: XmlStreamEvent = (eventsPtr + ((count * sizeof(XmlStreamEvent)) as usize)) as XmlStreamEvent;
         ev.kind = XML_EV_START_ELEMENT;
         ev.nameOff = nStart;
         ev.nameLen = nEnd - nStart;
@@ -674,14 +674,14 @@ export fn xmlStreamScan(srcPtr: usize, srcLen: i32, eventsPtr: usize, maxEvents:
 }
 
 @unsafe
-export fn xmlFindChild(docPtr: usize, parentId: i32, namePtr: usize, nameLen: i32): i32 {
+export function xmlFindChild(docPtr: usize, parentId: i32, namePtr: usize, nameLen: i32): i32 {
   if (docPtr == 0 || parentId < 0) return -1;
-  let d: XmlDoc = changetype<XmlDoc>(docPtr);
+  let d: XmlDoc = docPtr as XmlDoc;
   if (parentId >= d.elemCount) return -1;
-  let p: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, parentId));
+  let p: XmlElem = xmlElemPtr(docPtr, parentId) as XmlElem;
   let cur: i32 = p.firstChild;
   while (cur >= 0) {
-    let c: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, cur));
+    let c: XmlElem = xmlElemPtr(docPtr, cur) as XmlElem;
     if (symStrEq(d.srcPtr + (c.nameOff as usize), c.nameLen, namePtr, nameLen)) {
       return cur;
     }
@@ -691,14 +691,14 @@ export fn xmlFindChild(docPtr: usize, parentId: i32, namePtr: usize, nameLen: i3
 }
 
 @unsafe
-export fn xmlAttrGet(docPtr: usize, elemId: i32, namePtr: usize, nameLen: i32): i32 {
+export function xmlAttrGet(docPtr: usize, elemId: i32, namePtr: usize, nameLen: i32): i32 {
   if (docPtr == 0 || elemId < 0) return -1;
-  let d: XmlDoc = changetype<XmlDoc>(docPtr);
+  let d: XmlDoc = docPtr as XmlDoc;
   if (elemId >= d.elemCount) return -1;
-  let el: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, elemId));
+  let el: XmlElem = xmlElemPtr(docPtr, elemId) as XmlElem;
   let cur: i32 = el.firstAttr;
   while (cur >= 0) {
-    let a: XmlAttr = changetype<XmlAttr>(xmlAttrPtr(docPtr, cur));
+    let a: XmlAttr = xmlAttrPtr(docPtr, cur) as XmlAttr;
     if (symStrEq(d.srcPtr + (a.nameOff as usize), a.nameLen, namePtr, nameLen)) {
       return cur;
     }
@@ -707,11 +707,11 @@ export fn xmlAttrGet(docPtr: usize, elemId: i32, namePtr: usize, nameLen: i32): 
   return -1;
 }
 
-export fn xmlSpliceNew(srcPtr: usize, srcLen: i32): usize {
+export function xmlSpliceNew(srcPtr: usize, srcLen: i32): usize {
   return unparseSessionNew(srcPtr, srcLen);
 }
 
-export fn xmlSpliceAdd(
+export function xmlSpliceAdd(
   splicePtr: usize,
   startOff: i32,
   endOff: i32,
@@ -721,7 +721,7 @@ export fn xmlSpliceAdd(
   return unparseSessionAdd(splicePtr, startOff, endOff, replPtr, replLen);
 }
 
-export fn xmlSpliceApply(splicePtr: usize, outBuf: usize): i32 {
+export function xmlSpliceApply(splicePtr: usize, outBuf: usize): i32 {
   return unparseSessionApply(splicePtr, outBuf);
 }
 
@@ -745,14 +745,14 @@ function eqIgnoreCase(p1: usize, l1: i32, p2: usize, l2: i32): i32 {
 }
 
 @unsafe
-export fn xmlAttrGetLocal(docPtr: usize, elemId: i32, namePtr: usize, nameLen: i32): i32 {
+export function xmlAttrGetLocal(docPtr: usize, elemId: i32, namePtr: usize, nameLen: i32): i32 {
   if (docPtr == 0 || elemId < 0) return -1;
-  let d: XmlDoc = changetype<XmlDoc>(docPtr);
+  let d: XmlDoc = docPtr as XmlDoc;
   if (elemId >= d.elemCount) return -1;
-  let el: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, elemId));
+  let el: XmlElem = xmlElemPtr(docPtr, elemId) as XmlElem;
   let cur: i32 = el.firstAttr;
   while (cur >= 0) {
-    let a: XmlAttr = changetype<XmlAttr>(xmlAttrPtr(docPtr, cur));
+    let a: XmlAttr = xmlAttrPtr(docPtr, cur) as XmlAttr;
     let fullPtr: usize = d.srcPtr + (a.nameOff as usize);
     if (eqIgnoreCase(fullPtr, a.nameLen, namePtr, nameLen) != 0) return cur;
     let fp: ptr<u8> = fullPtr as ptr<u8>;
@@ -771,7 +771,7 @@ export fn xmlAttrGetLocal(docPtr: usize, elemId: i32, namePtr: usize, nameLen: i
 }
 
 @unsafe
-export fn xmlGetAttrValueSpan(
+export function xmlGetAttrValueSpan(
   docPtr: usize,
   elemId: i32,
   namePtr: usize,
@@ -781,26 +781,26 @@ export fn xmlGetAttrValueSpan(
 ): i32 {
   let attrId: i32 = xmlAttrGetLocal(docPtr, elemId, namePtr, nameLen);
   if (attrId < 0) return 0;
-  let a: XmlAttr = changetype<XmlAttr>(xmlAttrPtr(docPtr, attrId));
+  let a: XmlAttr = xmlAttrPtr(docPtr, attrId) as XmlAttr;
   outStart[0] = a.valOff;
   outEnd[0] = a.valOff + a.valLen;
   return 1;
 }
 
 @unsafe
-export fn xmlGetTextContentSpan(
+export function xmlGetTextContentSpan(
   docPtr: usize,
   elemId: i32,
   outStart: ptr<i32>,
   outEnd: ptr<i32>
 ): i32 {
   if (docPtr == 0 || elemId < 0) return 0;
-  let d: XmlDoc = changetype<XmlDoc>(docPtr);
+  let d: XmlDoc = docPtr as XmlDoc;
   if (elemId >= d.elemCount) return 0;
-  let el: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, elemId));
+  let el: XmlElem = xmlElemPtr(docPtr, elemId) as XmlElem;
   if (el.selfClosing != 0 || el.closeStart <= el.openEnd) {
     outStart[0] = el.start;
-    outEnd[0] = el.openEnd > el.start ? el.openEnd : el.end;
+    outEnd[0] = el.openEnd if el.openEnd > el.start else el.end;
     return 1;
   }
   let s: i32 = el.openEnd;
@@ -819,18 +819,18 @@ export fn xmlGetTextContentSpan(
 }
 
 @unsafe
-export fn xmlGetOpenTagSpan(
+export function xmlGetOpenTagSpan(
   docPtr: usize,
   elemId: i32,
   outStart: ptr<i32>,
   outEnd: ptr<i32>
 ): i32 {
   if (docPtr == 0 || elemId < 0) return 0;
-  let d: XmlDoc = changetype<XmlDoc>(docPtr);
+  let d: XmlDoc = docPtr as XmlDoc;
   if (elemId >= d.elemCount) return 0;
-  let el: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, elemId));
+  let el: XmlElem = xmlElemPtr(docPtr, elemId) as XmlElem;
   outStart[0] = el.start;
-  outEnd[0] = el.openEnd > el.start ? el.openEnd : el.end;
+  outEnd[0] = el.openEnd if el.openEnd > el.start else el.end;
   return 1;
 }
 
@@ -843,13 +843,13 @@ export const XML_CST_ELEMENT: i32 = 2;
 export const XML_CST_ATTRIBUTE: i32 = 3;
 
 @unsafe
-fn xmlLowerElemToCst(docPtr: usize, elemId: i32, arenaPtr: usize): i32 {
+function xmlLowerElemToCst(docPtr: usize, elemId: i32, arenaPtr: usize): i32 {
   if (elemId < 0) return -1;
-  let el: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, elemId));
+  let el: XmlElem = xmlElemPtr(docPtr, elemId) as XmlElem;
   let nodeId: i32 = cstNewNode(arenaPtr, XML_CST_ELEMENT, el.start, el.end);
   let attrId: i32 = el.firstAttr;
   while (attrId >= 0) {
-    let a: XmlAttr = changetype<XmlAttr>(xmlAttrPtr(docPtr, attrId));
+    let a: XmlAttr = xmlAttrPtr(docPtr, attrId) as XmlAttr;
     let aNode: i32 = cstNewNode(arenaPtr, XML_CST_ATTRIBUTE, a.start, a.end);
     cstAddChild(arenaPtr, nodeId, aNode);
     attrId = a.nextAttr;
@@ -858,16 +858,16 @@ fn xmlLowerElemToCst(docPtr: usize, elemId: i32, arenaPtr: usize): i32 {
   while (childId >= 0) {
     let cNode: i32 = xmlLowerElemToCst(docPtr, childId, arenaPtr);
     if (cNode >= 0) cstAddChild(arenaPtr, nodeId, cNode);
-    let cEl: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, childId));
+    let cEl: XmlElem = xmlElemPtr(docPtr, childId) as XmlElem;
     childId = cEl.nextSibling;
   }
   return nodeId;
 }
 
 @unsafe
-export fn xmlDocToCstArena(docPtr: usize, outRootId: ptr<i32>): usize {
+export function xmlDocToCstArena(docPtr: usize, outRootId: ptr<i32>): usize {
   if (docPtr == 0) return 0;
-  let d: XmlDoc = changetype<XmlDoc>(docPtr);
+  let d: XmlDoc = docPtr as XmlDoc;
   let initCap: i32 = d.elemCount + d.attrCount + 8;
   let arenaPtr: usize = cstNewArena(d.srcPtr, d.srcLen, initCap);
   let docNode: i32 = cstNewNode(arenaPtr, XML_CST_DOCUMENT, 0, d.srcLen);
@@ -923,9 +923,9 @@ export struct XmlLangSchema {
   elemCap: i32;
 }
 
-export fn xmlLangSchemaNew(rootTagPtr: usize, rootTagLen: i32): usize {
+export function xmlLangSchemaNew(rootTagPtr: usize, rootTagLen: i32): usize {
   let p: usize = alloc(sizeof(XmlLangSchema));
-  let s: XmlLangSchema = changetype<XmlLangSchema>(p);
+  let s: XmlLangSchema = p as XmlLangSchema;
   s.rootTagPtr = rootTagPtr;
   s.rootTagLen = rootTagLen;
   s.elemCap = 16;
@@ -934,9 +934,9 @@ export fn xmlLangSchemaNew(rootTagPtr: usize, rootTagLen: i32): usize {
   return p;
 }
 
-export fn xmlElemSchemaAdd(schemaPtr: usize, tagPtr: usize, tagLen: i32): i32 {
+export function xmlElemSchemaAdd(schemaPtr: usize, tagPtr: usize, tagLen: i32): i32 {
   if (schemaPtr == 0) return -1;
-  let s: XmlLangSchema = changetype<XmlLangSchema>(schemaPtr);
+  let s: XmlLangSchema = schemaPtr as XmlLangSchema;
   if (s.elemCount >= s.elemCap) {
     let nc: i32 = s.elemCap * 2;
     let np: usize = alloc(nc * sizeof(XmlElemSchema));
@@ -946,7 +946,7 @@ export fn xmlElemSchemaAdd(schemaPtr: usize, tagPtr: usize, tagLen: i32): i32 {
     s.elemCap = nc;
   }
   let idx: i32 = s.elemCount;
-  let es: XmlElemSchema = changetype<XmlElemSchema>(s.elemsPtr + ((idx * sizeof(XmlElemSchema)) as usize));
+  let es: XmlElemSchema = (s.elemsPtr + ((idx * sizeof(XmlElemSchema)) as usize)) as XmlElemSchema;
   es.tagPtr = tagPtr;
   es.tagLen = tagLen;
   es.attrCap = 8;
@@ -959,7 +959,7 @@ export fn xmlElemSchemaAdd(schemaPtr: usize, tagPtr: usize, tagLen: i32): i32 {
   return idx;
 }
 
-export fn xmlElemSchemaAddAttr(
+export function xmlElemSchemaAddAttr(
   schemaPtr: usize,
   elemSchemaIdx: i32,
   namePtr: usize,
@@ -968,9 +968,9 @@ export fn xmlElemSchemaAddAttr(
   required: i32
 ): void {
   if (schemaPtr == 0 || elemSchemaIdx < 0) return;
-  let s: XmlLangSchema = changetype<XmlLangSchema>(schemaPtr);
+  let s: XmlLangSchema = schemaPtr as XmlLangSchema;
   if (elemSchemaIdx >= s.elemCount) return;
-  let es: XmlElemSchema = changetype<XmlElemSchema>(s.elemsPtr + ((elemSchemaIdx * sizeof(XmlElemSchema)) as usize));
+  let es: XmlElemSchema = (s.elemsPtr + ((elemSchemaIdx * sizeof(XmlElemSchema)) as usize)) as XmlElemSchema;
   if (es.attrCount >= es.attrCap) {
     let nc: i32 = es.attrCap * 2;
     let np: usize = alloc(nc * sizeof(XmlAttrRule));
@@ -979,7 +979,7 @@ export fn xmlElemSchemaAddAttr(
     es.attrsPtr = np;
     es.attrCap = nc;
   }
-  let r: XmlAttrRule = changetype<XmlAttrRule>(es.attrsPtr + ((es.attrCount * sizeof(XmlAttrRule)) as usize));
+  let r: XmlAttrRule = (es.attrsPtr + ((es.attrCount * sizeof(XmlAttrRule)) as usize)) as XmlAttrRule;
   r.namePtr = namePtr;
   r.nameLen = nameLen;
   r.attrType = attrType;
@@ -987,7 +987,7 @@ export fn xmlElemSchemaAddAttr(
   es.attrCount += 1;
 }
 
-export fn xmlElemSchemaAddChild(
+export function xmlElemSchemaAddChild(
   schemaPtr: usize,
   elemSchemaIdx: i32,
   tagPtr: usize,
@@ -995,9 +995,9 @@ export fn xmlElemSchemaAddChild(
   cardinality: i32
 ): void {
   if (schemaPtr == 0 || elemSchemaIdx < 0) return;
-  let s: XmlLangSchema = changetype<XmlLangSchema>(schemaPtr);
+  let s: XmlLangSchema = schemaPtr as XmlLangSchema;
   if (elemSchemaIdx >= s.elemCount) return;
-  let es: XmlElemSchema = changetype<XmlElemSchema>(s.elemsPtr + ((elemSchemaIdx * sizeof(XmlElemSchema)) as usize));
+  let es: XmlElemSchema = (s.elemsPtr + ((elemSchemaIdx * sizeof(XmlElemSchema)) as usize)) as XmlElemSchema;
   if (es.childCount >= es.childCap) {
     let nc: i32 = es.childCap * 2;
     let np: usize = alloc(nc * sizeof(XmlChildRule));
@@ -1006,14 +1006,14 @@ export fn xmlElemSchemaAddChild(
     es.childrenPtr = np;
     es.childCap = nc;
   }
-  let r: XmlChildRule = changetype<XmlChildRule>(es.childrenPtr + ((es.childCount * sizeof(XmlChildRule)) as usize));
+  let r: XmlChildRule = (es.childrenPtr + ((es.childCount * sizeof(XmlChildRule)) as usize)) as XmlChildRule;
   r.tagPtr = tagPtr;
   r.tagLen = tagLen;
   r.cardinality = cardinality;
   es.childCount += 1;
 }
 
-fn isValidNumBytes(p: ptr<u8>, len: i32): i32 {
+function isValidNumBytes(p: ptr<u8>, len: i32): i32 {
   if (len <= 0) return 0;
   let i: i32 = 0;
   if ((p[0] as i32) == 45 || (p[0] as i32) == 43) i = 1;
@@ -1027,10 +1027,10 @@ fn isValidNumBytes(p: ptr<u8>, len: i32): i32 {
     else return 0;
     i += 1;
   }
-  return digits > 0 ? 1 : 0;
+  return 1 if digits > 0 else 0;
 }
 
-fn isValidBoolBytes(ptr: usize, len: i32): i32 {
+function isValidBoolBytes(ptr: usize, len: i32): i32 {
   if (symStrEq(ptr, len, "true" as usize, 4)) return 1;
   if (symStrEq(ptr, len, "false" as usize, 5)) return 1;
   if (symStrEq(ptr, len, "1" as usize, 1)) return 1;
@@ -1039,35 +1039,35 @@ fn isValidBoolBytes(ptr: usize, len: i32): i32 {
 }
 
 @unsafe
-fn validateElemRec(docPtr: usize, elemId: i32, schemaPtr: usize): i32 {
+function validateElemRec(docPtr: usize, elemId: i32, schemaPtr: usize): i32 {
   if (elemId < 0) return 0;
-  let d: XmlDoc = changetype<XmlDoc>(docPtr);
-  let el: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, elemId));
-  let s: XmlLangSchema = changetype<XmlLangSchema>(schemaPtr);
+  let d: XmlDoc = docPtr as XmlDoc;
+  let el: XmlElem = xmlElemPtr(docPtr, elemId) as XmlElem;
+  let s: XmlLangSchema = schemaPtr as XmlLangSchema;
   let errs: i32 = 0;
 
   let elemNamePtr: usize = d.srcPtr + (el.nameOff as usize);
   for (let i: i32 = 0; i < s.elemCount; i++) {
-    let es: XmlElemSchema = changetype<XmlElemSchema>(s.elemsPtr + ((i * sizeof(XmlElemSchema)) as usize));
+    let es: XmlElemSchema = (s.elemsPtr + ((i * sizeof(XmlElemSchema)) as usize)) as XmlElemSchema;
     if (symStrEq(elemNamePtr, el.nameLen, es.tagPtr, es.tagLen)) {
       for (let ai: i32 = 0; ai < es.attrCount; ai++) {
-        let ar: XmlAttrRule = changetype<XmlAttrRule>(es.attrsPtr + ((ai * sizeof(XmlAttrRule)) as usize));
+        let ar: XmlAttrRule = (es.attrsPtr + ((ai * sizeof(XmlAttrRule)) as usize)) as XmlAttrRule;
         let attrId: i32 = xmlAttrGet(docPtr, elemId, ar.namePtr, ar.nameLen);
         if (attrId < 0) {
           if (ar.required != 0) errs += 1;
         } else {
-          let a: XmlAttr = changetype<XmlAttr>(xmlAttrPtr(docPtr, attrId));
+          let a: XmlAttr = xmlAttrPtr(docPtr, attrId) as XmlAttr;
           let vp: usize = d.srcPtr + (a.valOff as usize);
           if (ar.attrType == XML_ATTR_NUMBER && isValidNumBytes(vp as ptr<u8>, a.valLen) == 0) errs += 1;
           else if (ar.attrType == XML_ATTR_BOOLEAN && isValidBoolBytes(vp, a.valLen) == 0) errs += 1;
         }
       }
       for (let ci: i32 = 0; ci < es.childCount; ci++) {
-        let cr: XmlChildRule = changetype<XmlChildRule>(es.childrenPtr + ((ci * sizeof(XmlChildRule)) as usize));
+        let cr: XmlChildRule = (es.childrenPtr + ((ci * sizeof(XmlChildRule)) as usize)) as XmlChildRule;
         let cnt: i32 = 0;
         let ch: i32 = el.firstChild;
         while (ch >= 0) {
-          let cel: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, ch));
+          let cel: XmlElem = xmlElemPtr(docPtr, ch) as XmlElem;
           if (symStrEq(d.srcPtr + (cel.nameOff as usize), cel.nameLen, cr.tagPtr, cr.tagLen)) cnt += 1;
           ch = cel.nextSibling;
         }
@@ -1081,20 +1081,20 @@ fn validateElemRec(docPtr: usize, elemId: i32, schemaPtr: usize): i32 {
   let ch: i32 = el.firstChild;
   while (ch >= 0) {
     errs += validateElemRec(docPtr, ch, schemaPtr);
-    let cel: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, ch));
+    let cel: XmlElem = xmlElemPtr(docPtr, ch) as XmlElem;
     ch = cel.nextSibling;
   }
   return errs;
 }
 
 @unsafe
-export fn xmlValidateDocAgainstSchema(docPtr: usize, schemaPtr: usize): i32 {
+export function xmlValidateDocAgainstSchema(docPtr: usize, schemaPtr: usize): i32 {
   if (docPtr == 0 || schemaPtr == 0) return 1;
-  let d: XmlDoc = changetype<XmlDoc>(docPtr);
-  let s: XmlLangSchema = changetype<XmlLangSchema>(schemaPtr);
+  let d: XmlDoc = docPtr as XmlDoc;
+  let s: XmlLangSchema = schemaPtr as XmlLangSchema;
   let errs: i32 = d.errorCount;
   if (d.rootId < 0) return errs + 1;
-  let rootEl: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, d.rootId));
+  let rootEl: XmlElem = xmlElemPtr(docPtr, d.rootId) as XmlElem;
   if (s.rootTagLen > 0) {
     if (!symStrEq(d.srcPtr + (rootEl.nameOff as usize), rootEl.nameLen, s.rootTagPtr, s.rootTagLen)) {
       errs += 1;

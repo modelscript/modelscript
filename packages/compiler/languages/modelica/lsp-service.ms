@@ -400,7 +400,7 @@ function extractIdentSpanAt(srcPtr: usize, srcLen: i32, offset: i32, outStart: p
 function extractDottedChainStart(srcPtr: usize, identStart: i32): i32 {
   let s: i32 = identStart;
   while (s >= 2) {
-    if (load<u8>(srcPtr + ((s - 1) as usize)) != (46 as u8)) break;
+    if (load<u8>(srcPtr + ((s - 1) as usize)) != (46u8)) break;
     let prev: i32 = s - 2;
     if (!isIdentContByte(load<u8>(srcPtr + (prev as usize)) as i32)) break;
     while (prev > 0 && isIdentContByte(load<u8>(srcPtr + ((prev - 1) as usize)) as i32)) prev -= 1;
@@ -547,12 +547,12 @@ function resolveDottedTarget(
   // Find first '.'
   let firstDot: i32 = -1;
   for (let i: i32 = 0; i < chainLen; i += 1) {
-    if (load<u8>(chainPtr + (i as usize)) == (46 as u8)) {
+    if (load<u8>(chainPtr + (i as usize)) == (46u8)) {
       firstDot = i;
       break;
     }
   }
-  let seg0Len: i32 = firstDot >= 0 ? firstDot : chainLen;
+  let seg0Len: i32 = firstDot if firstDot >= 0 else chainLen;
 
   let mark: usize = scratchMark();
   defer scratchReset(mark);
@@ -579,7 +579,7 @@ function resolveDottedTarget(
       let curTypeCls: ClassId = resolveCompTypeClass(tbl, ownerCls, clauseBox[0]);
       while (pos < chainLen && curTypeCls >= 0) {
         let sStart: i32 = pos;
-        while (pos < chainLen && load<u8>(chainPtr + (pos as usize)) != (46 as u8)) pos += 1;
+        while (pos < chainLen && load<u8>(chainPtr + (pos as usize)) != (46u8)) pos += 1;
         let sLen: i32 = pos - sStart;
         if (sLen <= 0) break;
         let subComp: CstId = findCompDeclInClassHierarchy(tbl, curTypeCls, chainPtr + (sStart as usize), sLen, ownerBox, clauseBox, flagsBox, 0);
@@ -610,7 +610,7 @@ function resolveDottedTarget(
       }
     }
     let ce: MoClassEntry = moClassEntry(tbl, curScope);
-    curScope = (ce as usize) != 0 ? ce.parentClassId : CLASS_NONE;
+    curScope = ce.parentClassId if (ce as usize) != 0 else CLASS_NONE;
   }
 
   // Fallback: resolve full chain as a class name (top-level or qualified)
@@ -626,7 +626,7 @@ function resolveDottedTarget(
   return false;
 }
 
-export fn moLspDiagnostics(srcPtr: usize, srcLen: i32): usize {
+export function moLspDiagnostics(srcPtr: usize, srcLen: i32): usize {
   let mark: usize = scratchMark();
   defer scratchReset(mark);
   let rootBox: ptr<CstId> = scratchAlloc(4) as ptr<CstId>;
@@ -639,7 +639,7 @@ export fn moLspDiagnostics(srcPtr: usize, srcLen: i32): usize {
   return dbuf;
 }
 
-export fn moLspDefinitionOffset(srcPtr: usize, srcLen: i32, identPtr: usize, identLen: i32): i32 {
+export function moLspDefinitionOffset(srcPtr: usize, srcLen: i32, identPtr: usize, identLen: i32): i32 {
   let mark: usize = scratchMark();
   defer scratchReset(mark);
   let rootBox: ptr<CstId> = scratchAlloc(4) as ptr<CstId>;
@@ -652,7 +652,7 @@ export fn moLspDefinitionOffset(srcPtr: usize, srcLen: i32, identPtr: usize, ide
   return cstNode(arena, ce.cstNodeId).start;
 }
 
-export fn moLspDefinitionAt(srcPtr: usize, srcLen: i32, offset: i32): i32 {
+export function moLspDefinitionAt(srcPtr: usize, srcLen: i32, offset: i32): i32 {
   let mark: usize = scratchMark();
   defer scratchReset(mark);
   let idStartBox: ptr<i32> = scratchAlloc(4) as ptr<i32>;
@@ -689,7 +689,7 @@ export fn moLspDefinitionAt(srcPtr: usize, srcLen: i32, offset: i32): i32 {
   return -1;
 }
 
-export fn moLspHover(srcPtr: usize, srcLen: i32, identPtr: usize, identLen: i32): usize {
+export function moLspHover(srcPtr: usize, srcLen: i32, identPtr: usize, identLen: i32): usize {
   let mark: usize = scratchMark();
   defer scratchReset(mark);
   let rootBox: ptr<CstId> = scratchAlloc(4) as ptr<CstId>;
@@ -737,7 +737,7 @@ function emitCompHoverSignature(
   bufSlice(buf, cstTextPtr(arena, nameNId), cstTextLen(arena, nameNId));
 }
 
-export fn moLspHoverAt(srcPtr: usize, srcLen: i32, offset: i32): usize {
+export function moLspHoverAt(srcPtr: usize, srcLen: i32, offset: i32): usize {
   let buf: StdBuf = stdBufNew(96) as StdBuf;
   let mark: usize = scratchMark();
   defer scratchReset(mark);
@@ -800,8 +800,8 @@ function appendCompletionItem(
 ): void {
   if (labelLen <= 0) return;
   let lid: NameId = stringInternerIntern(internerPtr, labelPtr, labelLen);
-  if (hashMapU64Get(seenMap, lid as u64, 0 as i64) != 0) return;
-  hashMapU64Set(seenMap, lid as u64, 1 as i64);
+  if (hashMapU64Get(seenMap, lid as u64, 0i64) != 0) return;
+  hashMapU64Set(seenMap, lid as u64, 1i64);
 
   if (countBox[0] > 0) bufByte(buf, 44);
   countBox[0] = countBox[0] + 1;
@@ -851,7 +851,7 @@ function collectElListMembersForCompletion(
               if (moIsRule(arena, cd, CST_R_COMPONENT_DECLARATION)) {
                 let nameNId: CstId = moDeclNameNode(arena, cd);
                 if (nameNId >= 0) {
-                  let cKind: i32 = (flags & (MO_PFX_PARAM | MO_PFX_CONST)) != 0 ? LSP_COMP_CONSTANT : LSP_COMP_FIELD;
+                  let cKind: i32 = LSP_COMP_CONSTANT if (flags & (MO_PFX_PARAM | MO_PFX_CONST)) != 0 else LSP_COMP_FIELD;
                   appendCompletionItem(
                     buf,
                     seenMap,
@@ -997,7 +997,7 @@ function addBuiltinKeywordCompletion(buf: StdBuf, seenMap: usize, internerPtr: u
   appendCompletionItem(buf, seenMap, internerPtr, countBox, s as usize, len, kind, 0, 0);
 }
 
-export fn moLspCompletions(srcPtr: usize, srcLen: i32, offset: i32): usize {
+export function moLspCompletions(srcPtr: usize, srcLen: i32, offset: i32): usize {
   let buf: StdBuf = stdBufNew(256) as StdBuf;
   bufByte(buf, 91); // '['
 
@@ -1022,7 +1022,7 @@ export fn moLspCompletions(srcPtr: usize, srcLen: i32, offset: i32): usize {
   while (cur > 0 && isIdentContByte(load<u8>(srcPtr + ((cur - 1) as usize)) as i32)) {
     cur -= 1;
   }
-  if (cur > 0 && load<u8>(srcPtr + ((cur - 1) as usize)) == (46 as u8)) {
+  if (cur > 0 && load<u8>(srcPtr + ((cur - 1) as usize)) == (46u8)) {
     let dotPos: i32 = cur - 1;
     let lhsEnd: i32 = dotPos;
     let lhsStart: i32 = lhsEnd;
@@ -1127,13 +1127,13 @@ function tagCallLeafFunc(arena: CstArena, compRefId: CstId, tagByStart: usize): 
     let fnN: CstNode = cstNode(arena, compRefId);
     lastIdentStart = fnN.start;
     for (let p: i32 = fnN.end - 1; p >= fnN.start; p -= 1) {
-      if (load<u8>(arena.srcPtr + (p as usize)) == (46 as u8)) {
+      if (load<u8>(arena.srcPtr + (p as usize)) == (46u8)) {
         lastIdentStart = p + 1;
         break;
       }
     }
   }
-  if (lastIdentStart >= 0 && hashMapU64Get(tagByStart, lastIdentStart as u64, 0 as i64) == 0) {
+  if (lastIdentStart >= 0 && hashMapU64Get(tagByStart, lastIdentStart as u64, 0i64) == 0) {
     hashMapU64Set(tagByStart, lastIdentStart as u64, SEM_TOK_FUNC as i64);
   }
 }
@@ -1155,12 +1155,12 @@ function collectSemTagsFromCst(
   if (k == CST_R_CLASS_DEFINITION) {
     let kFlags: ClassFlags = moClassKindFlags(arena, nodeId, CST_NONE);
     let ck: ClassFlags = kFlags & 255;
-    let tag: i32 = ck == MO_CLS_FUNCTION ? SEM_TOK_FUNC : ck == MO_CLS_PACKAGE ? SEM_TOK_PKG : SEM_TOK_CLASS;
+    let tag: i32 = SEM_TOK_FUNC if ck == MO_CLS_FUNCTION else SEM_TOK_PKG if ck == MO_CLS_PACKAGE else SEM_TOK_CLASS;
     let idNId: CstId = moClassNameNode(arena, nodeId);
     if (idNId >= 0) {
       let idN: CstNode = cstNode(arena, idNId);
       hashMapU64Set(tagByStart, idN.start as u64, tag as i64);
-      hashMapU64Set(declStartSet, idN.start as u64, 1 as i64);
+      hashMapU64Set(declStartSet, idN.start as u64, 1i64);
       let cid: NameId = stringInternerIntern(internerPtr, arena.srcPtr + (idN.start as usize), idN.end - idN.start);
       hashMapU64Set(classNames, cid as u64, tag as i64);
     }
@@ -1173,7 +1173,7 @@ function collectSemTagsFromCst(
     tagTypeSpecifierIdents(arena, tsId, tagByStart);
     let tpId: CstId = moFindChildRule(arena, nodeId, CST_R_TYPE_PREFIX);
     let isParam: bool = tpId >= 0 && (moHasTokRec(arena, tpId, TOK_KW_PARAMETER) || moHasTokRec(arena, tpId, TOK_KW_CONSTANT));
-    let tag: i32 = isParam ? SEM_TOK_PARAM : SEM_TOK_VAR;
+    let tag: i32 = SEM_TOK_PARAM if isParam else SEM_TOK_VAR;
     let cList: CstId = moFindChildRule(arena, nodeId, CST_R_COMPONENT_LIST);
     if (cList >= 0) {
       let cd: CstId = cstFirstChild(arena, cList);
@@ -1183,10 +1183,10 @@ function collectSemTagsFromCst(
           if (nameNId >= 0) {
             let nameN: CstNode = cstNode(arena, nameNId);
             hashMapU64Set(tagByStart, nameN.start as u64, tag as i64);
-            hashMapU64Set(declStartSet, nameN.start as u64, 1 as i64);
+            hashMapU64Set(declStartSet, nameN.start as u64, 1i64);
             if (isParam) {
               let pid: NameId = stringInternerIntern(internerPtr, arena.srcPtr + (nameN.start as usize), nameN.end - nameN.start);
-              hashMapU64Set(paramNames, pid as u64, 1 as i64);
+              hashMapU64Set(paramNames, pid as u64, 1i64);
             }
           }
         }
@@ -1199,7 +1199,7 @@ function collectSemTagsFromCst(
     tagTypeSpecifierIdents(arena, tsId, tagByStart);
     let tpId: CstId = moFindChildRule(arena, nodeId, CST_R_TYPE_PREFIX);
     let isParam: bool = tpId >= 0 && (moHasTokRec(arena, tpId, TOK_KW_PARAMETER) || moHasTokRec(arena, tpId, TOK_KW_CONSTANT));
-    let tag: i32 = isParam ? SEM_TOK_PARAM : SEM_TOK_VAR;
+    let tag: i32 = SEM_TOK_PARAM if isParam else SEM_TOK_VAR;
     let declId: CstId = moFindChildRule(arena, nodeId, CST_R_DECLARATION);
     if (declId >= 0) {
       let nameNId: CstId = cstField_name(arena as usize, declId);
@@ -1207,10 +1207,10 @@ function collectSemTagsFromCst(
       if (nameNId >= 0) {
         let nameN: CstNode = cstNode(arena, nameNId);
         hashMapU64Set(tagByStart, nameN.start as u64, tag as i64);
-        hashMapU64Set(declStartSet, nameN.start as u64, 1 as i64);
+        hashMapU64Set(declStartSet, nameN.start as u64, 1i64);
         if (isParam) {
           let pid: NameId = stringInternerIntern(internerPtr, arena.srcPtr + (nameN.start as usize), nameN.end - nameN.start);
-          hashMapU64Set(paramNames, pid as u64, 1 as i64);
+          hashMapU64Set(paramNames, pid as u64, 1i64);
         }
       }
     }
@@ -1306,7 +1306,7 @@ function moGlrTokenize(srcPtr: usize, srcLen: i32): DslLexer {
   return lexPtr as DslLexer;
 }
 
-export fn moLspSemanticTokens(srcPtr: usize, srcLen: i32): usize {
+export function moLspSemanticTokens(srcPtr: usize, srcLen: i32): usize {
   let mark: usize = scratchMark();
   defer scratchReset(mark);
   let rootBox: ptr<CstId> = scratchAlloc(4) as ptr<CstId>;
@@ -1341,17 +1341,17 @@ export fn moLspSemanticTokens(srcPtr: usize, srcLen: i32): usize {
     } else if (tok.kind == LEX_STR) {
       typeStr = "string" as ptr<u8>;
     } else if (tok.kind == LEX_IDENT) {
-      let tag: i32 = hashMapU64Get(tagByStart, tok.start as u64, 0 as i64) as i32;
-      if (hashMapU64Get(declStartSet, tok.start as u64, 0 as i64) != 0) modMask = 1;
+      let tag: i32 = hashMapU64Get(tagByStart, tok.start as u64, 0i64) as i32;
+      if (hashMapU64Get(declStartSet, tok.start as u64, 0i64) != 0) modMask = 1;
       if (tag == 0) {
         let idPtr: usize = srcPtr + (tok.start as usize);
         if (isBuiltinTypeSlice(idPtr, tokLen)) {
           tag = SEM_TOK_TYPE;
         } else {
           let tid: NameId = stringInternerIntern(tbl.internerPtr, idPtr, tokLen);
-          let cTag: i32 = hashMapU64Get(classNames, tid as u64, 0 as i64) as i32;
+          let cTag: i32 = hashMapU64Get(classNames, tid as u64, 0i64) as i32;
           if (cTag != 0) tag = cTag;
-          else if (hashMapU64Get(paramNames, tid as u64, 0 as i64) != 0) tag = SEM_TOK_PARAM;
+          else if (hashMapU64Get(paramNames, tid as u64, 0i64) != 0) tag = SEM_TOK_PARAM;
           else tag = SEM_TOK_VAR;
         }
       }
@@ -1524,7 +1524,7 @@ function emitCstExprAsJson(buf: StdBuf, arena: CstArena, nodeId: CstId): void {
       if (tk == LEX_STR) {
         let s: i32 = n.start;
         let e: i32 = n.end;
-        if (e - s >= 2 && load<u8>(srcBase + (s as usize)) == (34 as u8) && load<u8>(srcBase + ((e - 1) as usize)) == (34 as u8)) {
+        if (e - s >= 2 && load<u8>(srcBase + (s as usize)) == (34u8) && load<u8>(srcBase + ((e - 1) as usize)) == (34u8)) {
           s += 1;
           e -= 1;
         }
@@ -1722,7 +1722,7 @@ function findAnnotationModArg(arena: CstArena, parentCstId: CstId, keyPtr: usize
   if (spec < 0) return CST_NONE;
   if (moIsRule(arena, spec, CST_R_SHORT_CLASS_SPECIFIER) || moIsRule(arena, spec, CST_R_DER_CLASS_SPECIFIER)) {
     let descId: CstId = moFindChildRule(arena, spec, CST_R_DESCRIPTION);
-    let annId: CstId = descId >= 0 ? moFindChildRule(arena, descId, CST_R_ANNOTATION_CLAUSE) : CST_NONE;
+    let annId: CstId = moFindChildRule(arena, descId, CST_R_ANNOTATION_CLAUSE) if descId >= 0 else CST_NONE;
     return findAnnotationModArgInAnn(arena, annId, keyPtr, keyLen);
   }
   let comp: CstId = moFindChildRule(arena, spec, CST_R_COMPOSITION);
@@ -1772,7 +1772,7 @@ function collectClassAnnotationKvs(kv: KvMap, arena: CstArena, clsDefId: CstId):
   if (spec < 0) return;
   if (moIsRule(arena, spec, CST_R_SHORT_CLASS_SPECIFIER) || moIsRule(arena, spec, CST_R_DER_CLASS_SPECIFIER)) {
     let descId: CstId = moFindChildRule(arena, spec, CST_R_DESCRIPTION);
-    let annId: CstId = descId >= 0 ? moFindChildRule(arena, descId, CST_R_ANNOTATION_CLAUSE) : CST_NONE;
+    let annId: CstId = moFindChildRule(arena, descId, CST_R_ANNOTATION_CLAUSE) if descId >= 0 else CST_NONE;
     if (annId >= 0) moExtractAnnotationKv(kv, annId);
     return;
   }
@@ -1825,7 +1825,7 @@ function emitIconOrDiagramStruct(buf: StdBuf, arena: CstArena, modCstId: CstId):
             (ua.modFlags & (MO_MOD_REDECLARE | MO_MOD_REPLACEABLE)) == 0 && ua.targetName >= 0) {
           let kp: usize = cstTextPtr(arena, ua.targetName);
           let kl: i32 = cstTextLen(arena, ua.targetName);
-          let valId: CstId = ua.valCst >= 0 ? ua.valCst : ua.subMod;
+          let valId: CstId = ua.valCst if ua.valCst >= 0 else ua.subMod;
           if (valId >= 0) {
             if (stdSliceEq(kp, kl, "coordinateSystem" as usize, 16)) {
               coordModId = valId;
@@ -1925,7 +1925,7 @@ function emitComponentsGraphicsJson(buf: StdBuf, arena: CstArena, clsCstId: CstI
   bufByte(buf, 93); // ']'
 }
 
-export fn moLspExtractGraphicsJson(srcPtr: usize, srcLen: i32, clsNamePtr: usize, clsNameLen: i32): usize {
+export function moLspExtractGraphicsJson(srcPtr: usize, srcLen: i32, clsNamePtr: usize, clsNameLen: i32): usize {
   let mark: usize = scratchMark();
   defer scratchReset(mark);
   let rootBox: ptr<CstId> = scratchAlloc(4) as ptr<CstId>;
@@ -1937,7 +1937,7 @@ export fn moLspExtractGraphicsJson(srcPtr: usize, srcLen: i32, clsNamePtr: usize
   emitJsonKey(buf, "class" as ptr<u8>);
   emitJsonStr(buf, clsNamePtr, clsNameLen);
 
-  let ce: MoClassEntry = clsId >= 0 ? moClassEntry(tbl, clsId) : (0 as MoClassEntry);
+  let ce: MoClassEntry = moClassEntry(tbl, clsId) if clsId >= 0 else (0 as MoClassEntry);
   if ((ce as usize) != 0) {
     let iconModId: CstId = findAnnotationModArg(arena, ce.cstNodeId, "Icon" as usize, 4);
     let diagModId: CstId = findAnnotationModArg(arena, ce.cstNodeId, "Diagram" as usize, 7);
@@ -1963,7 +1963,7 @@ export fn moLspExtractGraphicsJson(srcPtr: usize, srcLen: i32, clsNamePtr: usize
   return buf as usize;
 }
 
-export fn moLspExtractIconJson(srcPtr: usize, srcLen: i32, clsNamePtr: usize, clsNameLen: i32): usize {
+export function moLspExtractIconJson(srcPtr: usize, srcLen: i32, clsNamePtr: usize, clsNameLen: i32): usize {
   let mark: usize = scratchMark();
   defer scratchReset(mark);
   let rootBox: ptr<CstId> = scratchAlloc(4) as ptr<CstId>;
@@ -1977,7 +1977,7 @@ export fn moLspExtractIconJson(srcPtr: usize, srcLen: i32, clsNamePtr: usize, cl
   bufByte(buf, 44);
   emitJsonKey(buf, "annotations" as ptr<u8>);
   bufByte(buf, 123);
-  let ce: MoClassEntry = clsId >= 0 ? moClassEntry(tbl, clsId) : (0 as MoClassEntry);
+  let ce: MoClassEntry = moClassEntry(tbl, clsId) if clsId >= 0 else (0 as MoClassEntry);
   if ((ce as usize) != 0) {
     let km: KvMap = kvMapNew(arena as usize, 32) as KvMap;
     let srcBase: usize = arena.srcPtr;

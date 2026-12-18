@@ -94,9 +94,9 @@ function aabbSignedDistance(
   if (gx <= 0.0 && gy <= 0.0 && gz <= 0.0) {
     return fmax(gx, fmax(gy, gz));
   }
-  let dx: f64 = gx > 0.0 ? gx : 0.0;
-  let dy: f64 = gy > 0.0 ? gy : 0.0;
-  let dz: f64 = gz > 0.0 ? gz : 0.0;
+  let dx: f64 = gx if gx > 0.0 else 0.0;
+  let dy: f64 = gy if gy > 0.0 else 0.0;
+  let dz: f64 = gz if gz > 0.0 else 0.0;
   return sqrtF64(dx * dx + dy * dy + dz * dz);
 }
 
@@ -176,11 +176,11 @@ function allocNodeArrays(b: BvhTree, nodeCap: i32): void {
   b.nodeCap = nodeCap;
 }
 
-export fn bvhNew(maxPrims: i32): usize {
-  let c: i32 = maxPrims > 0 ? maxPrims : 16;
+export function bvhNew(maxPrims: i32): usize {
+  let c: i32 = maxPrims if maxPrims > 0 else 16;
   let bp: usize = stdAlloc(sizeof(BvhTree));
   if (bp == 0) return 0;
-  let b: BvhTree = changetype<BvhTree>(bp);
+  let b: BvhTree = (bp as BvhTree);
   b.cap = c;
   b.primCount = 0;
   b.nodeCount = 0;
@@ -231,7 +231,7 @@ function bvhGrowPrims(b: BvhTree): void {
   }
 }
 
-export fn bvhAddBox(
+export function bvhAddBox(
   bvhPtr: usize,
   id: i32,
   minX: f64,
@@ -242,7 +242,7 @@ export fn bvhAddBox(
   maxZ: f64
 ): i32 {
   if (bvhPtr == 0) return -1;
-  let b: BvhTree = changetype<BvhTree>(bvhPtr);
+  let b: BvhTree = (bvhPtr as BvhTree);
   if (b.primCount >= b.cap) {
     bvhGrowPrims(b);
   }
@@ -325,8 +325,8 @@ function bvhBuildRange(b: BvhTree, sw: BvhSahWork, start: i32, end: i32): i32 {
 
   if (count > 2) {
     for (let axis: i32 = 0; axis < 3; axis += 1) {
-      let cLo: f64 = axis == 0 ? cMinX : (axis == 1 ? cMinY : cMinZ);
-      let cHi: f64 = axis == 0 ? cMaxX : (axis == 1 ? cMaxY : cMaxZ);
+      let cLo: f64 = cMinX if axis == 0 else (cMinY if axis == 1 else cMinZ);
+      let cHi: f64 = cMaxX if axis == 0 else (cMaxY if axis == 1 else cMaxZ);
       let span: f64 = cHi - cLo;
       if (span <= 1.0e-12) continue;
 
@@ -374,7 +374,7 @@ function bvhBuildRange(b: BvhTree, sw: BvhSahWork, start: i32, end: i32): i32 {
           if (sw.bMaxZ[k] > rMaxZ) rMaxZ = sw.bMaxZ[k];
         }
         sw.prefCnt[k] = runCnt;
-        sw.prefSa[k] = runCnt > 0 ? aabbSurfaceArea(rMinX, rMinY, rMinZ, rMaxX, rMaxY, rMaxZ) : 0.0;
+        sw.prefSa[k] = aabbSurfaceArea(rMinX, rMinY, rMinZ, rMaxX, rMaxY, rMaxZ) if runCnt > 0 else 0.0;
       }
 
       runCnt = 0;
@@ -396,7 +396,7 @@ function bvhBuildRange(b: BvhTree, sw: BvhSahWork, start: i32, end: i32): i32 {
         }
         let idx: i32 = k - 1;
         sw.sufCnt[idx] = runCnt;
-        sw.sufSa[idx] = runCnt > 0 ? aabbSurfaceArea(rMinX, rMinY, rMinZ, rMaxX, rMaxY, rMaxZ) : 0.0;
+        sw.sufSa[idx] = aabbSurfaceArea(rMinX, rMinY, rMinZ, rMaxX, rMaxY, rMaxZ) if runCnt > 0 else 0.0;
       }
 
       for (let k: i32 = 0; k < BVH_SAH_BINS - 1; k += 1) {
@@ -439,8 +439,8 @@ function bvhBuildRange(b: BvhTree, sw: BvhSahWork, start: i32, end: i32): i32 {
     let axis: i32 = 0;
     if (ey > ex && ey >= ez) axis = 1;
     else if (ez > ex && ez > ey) axis = 2;
-    let cLo: f64 = axis == 0 ? cMinX : (axis == 1 ? cMinY : cMinZ);
-    let cHi: f64 = axis == 0 ? cMaxX : (axis == 1 ? cMaxY : cMaxZ);
+    let cLo: f64 = cMinX if axis == 0 else (cMinY if axis == 1 else cMinZ);
+    let cHi: f64 = cMaxX if axis == 0 else (cMaxY if axis == 1 else cMaxZ);
     if (cHi - cLo > 1.0e-12) {
       let splitVal: f64 = 0.5 * (cLo + cHi);
       let l: i32 = start;
@@ -467,9 +467,9 @@ function bvhBuildRange(b: BvhTree, sw: BvhSahWork, start: i32, end: i32): i32 {
   return node;
 }
 
-export fn bvhBuild(bvhPtr: usize): i32 {
+export function bvhBuild(bvhPtr: usize): i32 {
   if (bvhPtr == 0) return -1;
-  let b: BvhTree = changetype<BvhTree>(bvhPtr);
+  let b: BvhTree = (bvhPtr as BvhTree);
   if (b.primCount <= 0) {
     b.nodeCount = 0;
     b.root = -1;
@@ -486,7 +486,7 @@ export fn bvhBuild(bvhPtr: usize): i32 {
 
   let mark: usize = scratchMark();
   let swPtr: usize = stdScratchAlloc(sizeof(BvhSahWork));
-  let sw: BvhSahWork = changetype<BvhSahWork>(swPtr);
+  let sw: BvhSahWork = (swPtr as BvhSahWork);
   sw.cnt = stdScratchAlloc(BVH_SAH_BINS * 4) as ptr<i32>;
   sw.bMinX = stdScratchAlloc(BVH_SAH_BINS * 8) as ptr<f64>;
   sw.bMinY = stdScratchAlloc(BVH_SAH_BINS * 8) as ptr<f64>;
@@ -505,7 +505,7 @@ export fn bvhBuild(bvhPtr: usize): i32 {
   return root;
 }
 
-export fn bvhQueryAabb(
+export function bvhQueryAabb(
   bvhPtr: usize,
   qMinX: f64,
   qMinY: f64,
@@ -517,7 +517,7 @@ export fn bvhQueryAabb(
   maxOut: i32
 ): i32 {
   if (bvhPtr == 0) return 0;
-  let b: BvhTree = changetype<BvhTree>(bvhPtr);
+  let b: BvhTree = (bvhPtr as BvhTree);
   if (b.root < 0 || b.nodeCount <= 0) return 0;
 
   let qx0: f64 = fmin(qMinX, qMaxX);
@@ -566,7 +566,7 @@ export fn bvhQueryAabb(
   return hits;
 }
 
-export fn bvhRayHit(
+export function bvhRayHit(
   bvhPtr: usize,
   ox: f64,
   oy: f64,
@@ -577,7 +577,7 @@ export fn bvhRayHit(
   outT: ptr<f64>
 ): i32 {
   if (bvhPtr == 0) return -1;
-  let b: BvhTree = changetype<BvhTree>(bvhPtr);
+  let b: BvhTree = (bvhPtr as BvhTree);
   if (b.root < 0 || b.nodeCount <= 0) return -1;
 
   let mark: usize = scratchMark();
@@ -622,22 +622,18 @@ export fn bvhRayHit(
 
     let lc: i32 = b.left[node];
     let rc: i32 = b.right[node];
-    let tl: f64 = lc >= 0
-      ? rayAabbDist(
+    let tl: f64 = rayAabbDist(
           ox, oy, oz, dx, dy, dz,
           b.minX[lc], b.minY[lc], b.minZ[lc],
           b.maxX[lc], b.maxY[lc], b.maxZ[lc],
           bestT
-        )
-      : BVH_INF;
-    let tr: f64 = rc >= 0
-      ? rayAabbDist(
+        ) if lc >= 0 else BVH_INF;
+    let tr: f64 = rayAabbDist(
           ox, oy, oz, dx, dy, dz,
           b.minX[rc], b.minY[rc], b.minZ[rc],
           b.maxX[rc], b.maxY[rc], b.maxZ[rc],
           bestT
-        )
-      : BVH_INF;
+        ) if rc >= 0 else BVH_INF;
 
     if (tl < bestT && tr < bestT) {
       if (tl < tr) {
@@ -661,7 +657,7 @@ export fn bvhRayHit(
   return bestId;
 }
 
-export fn bvhMinClearance(
+export function bvhMinClearance(
   bvhPtr: usize,
   outPairA: ptr<i32>,
   outPairB: ptr<i32>,
@@ -671,7 +667,7 @@ export fn bvhMinClearance(
   if ((outPairB as usize) != 0) outPairB[0] = -1;
   if ((outInterferenceCount as usize) != 0) outInterferenceCount[0] = 0;
   if (bvhPtr == 0) return 0.0;
-  let b: BvhTree = changetype<BvhTree>(bvhPtr);
+  let b: BvhTree = (bvhPtr as BvhTree);
   if (b.primCount < 2) return 0.0;
   if (b.root < 0 || b.nodeCount <= 0) {
     bvhBuild(bvhPtr);
@@ -743,5 +739,5 @@ export fn bvhMinClearance(
   if ((outPairA as usize) != 0) outPairA[0] = bestA;
   if ((outPairB as usize) != 0) outPairB[0] = bestB;
   if ((outInterferenceCount as usize) != 0) outInterferenceCount[0] = interferences;
-  return hasBest ? bestClearance : 0.0;
+  return bestClearance if hasBest else 0.0;
 }

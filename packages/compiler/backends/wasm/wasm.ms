@@ -2,6 +2,6 @@
 // WebAssembly target entrypoint — delegates to the canonical Tier-1 compiler driver.
 import { compileWasmCli } from "../../src/cli";
 
-export fn main(): i32 {
+export function main(): i32 {
   return compileWasmCli();
 }

@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// String namespace barrel (`@modelscript/std/text`).
+export { StringView } from "./string-view";
+export { ByteBuffer } from "./byte-buffer";
+export { String } from "./string";
+export {
+  ASCII_APOS,
+  ASCII_BACKSLASH,
+  ASCII_COLON,
+  ASCII_CR,
+  ASCII_DOT,
+  ASCII_LF,
+  ASCII_MINUS,
+  ASCII_NINE,
+  ASCII_NUL,
+  ASCII_QUOTE,
+  ASCII_SLASH,
+  ASCII_SPACE,
+  ASCII_TAB,
+  ASCII_UNDERSCORE,
+  ASCII_ZERO,
+  isAsciiAlpha,
+  isAsciiAlphaNum,
+  isAsciiDigit,
+  isAsciiHexDigit,
+  isAsciiLower,
+  isAsciiSpace,
+  isAsciiUpper,
+} from "./ascii";

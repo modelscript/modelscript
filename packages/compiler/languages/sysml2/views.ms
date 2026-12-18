@@ -8,7 +8,7 @@
 
 import { stdAlloc, stdSliceEq } from "../../std/alloc/arena";
 import { StdBuf as Buf, stdBufByte, stdBufDataPtr, stdBufI32, stdBufLen, stdBufNew, stdBufSlice, stdBufStr } from "../../std/text/buf";
-import { floorF64 } from "../../std/math/ad-dual-unboxed";
+import { floorF64 } from "../../std/math/ad/dual-unboxed";
 import { tableGetPtr, tableLen, tableNew, tablePushPtr } from "../../std/data/table";
 import { parseF64Slice } from "../../std/data/csv";
 import {
@@ -149,7 +149,7 @@ function kwIs(tp: usize, kwId: i32, lit: ptr<u8>, len: i32): bool {
 @unsafe
 function cstrLen(s: ptr<u8>): i32 {
   let n: i32 = 0;
-  while (load<u8>((s as usize) + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>((s as usize) + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
@@ -234,16 +234,16 @@ function emitF64Csv(out: ptr<Buf>, val: f64): void {
   let fScaled: i32 = floorF64((rounded - (intP as f64)) * 1000000.0) as i32;
   if (fScaled < 0) fScaled = 0;
   if (fScaled > 999999) fScaled = 999999;
-  if (intP == (0 as i64)) {
+  if (intP == (0i64)) {
     stdBufByte(out as usize, 48);
   } else {
     let tmp: ptr<u8> = stdAlloc(24) as ptr<u8>;
     let k: i32 = 0;
     let n: i64 = intP;
-    while (n > (0 as i64)) {
-      tmp[k] = (48 + ((n % (10 as i64)) as i32)) as u8;
+    while (n > (0i64)) {
+      tmp[k] = (48 + ((n % (10i64)) as i32)) as u8;
       k += 1;
-      n = n / (10 as i64);
+      n = n / (10i64);
     }
     while (k > 0) {
       k -= 1;
@@ -267,7 +267,7 @@ function emitF64Csv(out: ptr<Buf>, val: f64): void {
 
 function allocJoinBytes(aPtr: usize, aLen: i32, sepPtr: usize, sepLen: i32, bPtr: usize, bLen: i32, outLen: ptr<i32>): usize {
   let tot: i32 = aLen + sepLen + bLen;
-  let dst: usize = stdAlloc(tot > 0 ? tot + 1 : 1);
+  let dst: usize = stdAlloc(tot + 1 if tot > 0 else 1);
   let pos: i32 = 0;
   for (let i: i32 = 0; i < aLen; i += 1) {
     store<u8>(dst + (pos as usize), load<u8>(aPtr + (i as usize)));
@@ -281,7 +281,7 @@ function allocJoinBytes(aPtr: usize, aLen: i32, sepPtr: usize, sepLen: i32, bPtr
     store<u8>(dst + (pos as usize), load<u8>(bPtr + (i as usize)));
     pos += 1;
   }
-  store<u8>(dst + (pos as usize), 0 as u8);
+  store<u8>(dst + (pos as usize), 0u8);
   outLen[0] = pos;
   return dst;
 }
@@ -308,13 +308,13 @@ function getDirectPartMassKg(tp: usize, ea: usize, symId: i32): f64 {
   let okBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
   for (let mi: i32 = 0; mi < mCnt; mi += 1) {
     let mSymId: i32 = members[mi];
-    let mSe: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, mSymId));
+    let mSe: SysmlSymEntry = ((sysmlSymPtr(tp, mSymId)) as SysmlSymEntry);
     if (!kwIs(tp, mSe.elemKwId, "attribute" as ptr<u8>, 9)) continue;
     let uSpec: usize = sysmlInferUnitSpec(tp, mSymId);
     let isMassUnit: bool = false;
     let scale: f64 = 1.0;
     if (uSpec != 0) {
-      let u: UnitSpec = changetype<UnitSpec>(uSpec);
+      let u: UnitSpec = (uSpec as UnitSpec);
       if (u.kg == 1 && u.m == 0 && u.s == 0 && u.a == 0 && u.k == 0) {
         isMassUnit = true;
         scale = u.scale;
@@ -326,8 +326,8 @@ function getDirectPartMassKg(tp: usize, ea: usize, symId: i32): f64 {
       let v: f64 = sysmlEvalExpr(ea, eid, 0, 0 as ptr<i32>, 0 as ptr<f64>, 0, okBox);
       if (okBox[0] != 0) return v * scale;
       // Fallback: parse numeric literal directly with csv.parseF64Slice
-      let a: CstArena = changetype<CstArena>(sysmlSymArena(tp, mSymId));
-      let vn: CstNode = changetype<CstNode>(cstNodePtr(sysmlSymArena(tp, mSymId), mSe.valCstId));
+      let a: CstArena = ((sysmlSymArena(tp, mSymId)) as CstArena);
+      let vn: CstNode = ((cstNodePtr(sysmlSymArena(tp, mSymId), mSe.valCstId)) as CstNode);
       let parsed: f64 = parseF64Slice(a.srcPtr as ptr<u8>, vn.start, vn.end);
       if (parsed != 0.0) return parsed * scale;
     }
@@ -343,27 +343,27 @@ function collectBomChildren(
   outChildSyms: ptr<i32>,
   maxOut: i32
 ): i32 {
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   let cnt: i32 = 0;
   // Direct child `part` usages
   for (let i: i32 = 0; i < tbl.symCount && cnt < maxOut; i += 1) {
-    let e: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+    let e: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
     if (e.parentId == ownerSymId && e.kind == SYM_USAGE && kwIs(tp, e.elemKwId, "part" as ptr<u8>, 4)) {
       outChildSyms[cnt] = i;
       cnt += 1;
     }
   }
   // If ownerSymId is a typed usage, also inspect its `typeNameId` definition's child parts
-  let owner: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, ownerSymId));
+  let owner: SysmlSymEntry = ((sysmlSymPtr(tp, ownerSymId)) as SysmlSymEntry);
   if (owner.typeNameId >= 0) {
     let tSym: i32 = sysmlQueryResolve(tp, owner.parentId, owner.typeNameId);
     if (tSym >= 0 && tSym != ownerSymId) {
       for (let i: i32 = 0; i < tbl.symCount && cnt < maxOut; i += 1) {
-        let e: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+        let e: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
         if (e.parentId == tSym && e.kind == SYM_USAGE && kwIs(tp, e.elemKwId, "part" as ptr<u8>, 4)) {
           let dup: bool = false;
           for (let k: i32 = 0; k < cnt; k += 1) {
-            if (changetype<SysmlSymEntry>(sysmlSymPtr(tp, outChildSyms[k])).nameId == e.nameId) {
+            if (((sysmlSymPtr(tp, outChildSyms[k])) as SysmlSymEntry).nameId == e.nameId) {
               dup = true;
               break;
             }
@@ -391,16 +391,14 @@ function expandBomNode(
   depth: i32
 ): f64 {
   if (symId < 0 || depth > 12) return 0.0;
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, symId));
-  let nPtr: usize = se.nameId >= 0 ? sysmlStrPtr(tp, se.nameId) : ("<part>" as usize);
-  let nLen: i32 = se.nameId >= 0 ? sysmlStrLen(tp, se.nameId) : 6;
-  let tPtr: usize = se.typeNameId >= 0 ? sysmlStrPtr(tp, se.typeNameId) : ("" as usize);
-  let tLen: i32 = se.typeNameId >= 0 ? sysmlStrLen(tp, se.typeNameId) : 0;
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp, symId)) as SysmlSymEntry);
+  let nPtr: usize = sysmlStrPtr(tp, se.nameId) if se.nameId >= 0 else ("<part>" as usize);
+  let nLen: i32 = sysmlStrLen(tp, se.nameId) if se.nameId >= 0 else 6;
+  let tPtr: usize = sysmlStrPtr(tp, se.typeNameId) if se.typeNameId >= 0 else ("" as usize);
+  let tLen: i32 = sysmlStrLen(tp, se.typeNameId) if se.typeNameId >= 0 else 0;
 
   let pathLenBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
-  let pathPtr: usize = parentPathLen > 0
-    ? allocJoinBytes(parentPathPtr, parentPathLen, "." as usize, 1, nPtr, nLen, pathLenBox)
-    : allocJoinBytes(nPtr, nLen, "" as usize, 0, "" as usize, 0, pathLenBox);
+  let pathPtr: usize = allocJoinBytes(parentPathPtr, parentPathLen, "." as usize, 1, nPtr, nLen, pathLenBox) if parentPathLen > 0 else allocJoinBytes(nPtr, nLen, "" as usize, 0, "" as usize, 0, pathLenBox);
   let pathLen: i32 = pathLenBox[0];
 
   let mult: i32 = 1;
@@ -412,7 +410,7 @@ function expandBomNode(
 
   // Pre-allocate row so parent appears before children in BOM
   let rp: usize = stdAlloc(sizeof(BomRow));
-  let row: BomRow = changetype<BomRow>(rp);
+  let row: BomRow = (rp as BomRow);
   row.pathPtr = pathPtr;
   row.pathLen = pathLen;
   row.namePtr = nPtr;
@@ -432,7 +430,7 @@ function expandBomNode(
     subMassSum += expandBomNode(tp, ea, dt, childSyms[ci], pathPtr, pathLen, totalQty, depth + 1);
   }
 
-  let unitMass: f64 = ownMass + (totalQty > 0 ? subMassSum / (totalQty as f64) : 0.0);
+  let unitMass: f64 = ownMass + (subMassSum / (totalQty as f64) if totalQty > 0 else 0.0);
   let totalMass: f64 = ownMass * (totalQty as f64) + subMassSum;
   row.unitMassKg = unitMass;
   row.totalMassKg = totalMass;
@@ -441,18 +439,18 @@ function expandBomNode(
 
 // 1. Bill of Materials (BOM) with recursive multiplicity & mass rollup
 @unsafe
-export fn sysmlViewBom(tp: ptr<SysmlTable>, formatCsv: i32, out: ptr<Buf>): i32 {
+export function sysmlViewBom(tp: ptr<SysmlTable>, formatCsv: i32, out: ptr<Buf>): i32 {
   if ((tp as usize) == 0 || (out as usize) == 0) return -1;
   let tpAddr: usize = tp as usize;
-  let tbl: SysmlTable = changetype<SysmlTable>(tpAddr);
+  let tbl: SysmlTable = (tpAddr as SysmlTable);
   let ea: usize = sysmlExprArenaNew(64);
-  let dt: usize = tableNew(tbl.symCount > 16 ? tbl.symCount * 2 : 32, 8);
+  let dt: usize = tableNew(tbl.symCount * 2 if tbl.symCount > 16 else 32, 8);
 
   // Determine root part definitions / top-level part usages (not referenced as child part types)
-  let isReferencedType: ptr<u8> = stdAlloc(tbl.symCount > 0 ? tbl.symCount : 1) as ptr<u8>;
+  let isReferencedType: ptr<u8> = stdAlloc(tbl.symCount if tbl.symCount > 0 else 1) as ptr<u8>;
   for (let i: i32 = 0; i < tbl.symCount; i += 1) isReferencedType[i] = 0;
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let e: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, i));
+    let e: SysmlSymEntry = ((sysmlSymPtr(tpAddr, i)) as SysmlSymEntry);
     if (e.kind == SYM_USAGE && kwIs(tpAddr, e.elemKwId, "part" as ptr<u8>, 4) && e.typeNameId >= 0) {
       let tSym: i32 = sysmlQueryResolve(tpAddr, e.parentId, e.typeNameId);
       if (tSym >= 0 && tSym < tbl.symCount) isReferencedType[tSym] = 1;
@@ -462,9 +460,9 @@ export fn sysmlViewBom(tp: ptr<SysmlTable>, formatCsv: i32, out: ptr<Buf>): i32 
   let totalSystemMass: f64 = 0.0;
   let rootCount: i32 = 0;
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let e: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, i));
+    let e: SysmlSymEntry = ((sysmlSymPtr(tpAddr, i)) as SysmlSymEntry);
     if (!kwIs(tpAddr, e.elemKwId, "part" as ptr<u8>, 4)) continue;
-    let isTopPartUsage: bool = e.kind == SYM_USAGE && (e.parentId < 0 || changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, e.parentId)).kind == SYM_PACKAGE);
+    let isTopPartUsage: bool = e.kind == SYM_USAGE && (e.parentId < 0 || ((sysmlSymPtr(tpAddr, e.parentId)) as SysmlSymEntry).kind == SYM_PACKAGE);
     let isRootPartDef: bool = e.kind == SYM_DEF && isReferencedType[i] == 0;
     if (isTopPartUsage || isRootPartDef) {
       totalSystemMass += expandBomNode(tpAddr, ea, dt, i, 0, 0, 1, 0);
@@ -477,7 +475,7 @@ export fn sysmlViewBom(tp: ptr<SysmlTable>, formatCsv: i32, out: ptr<Buf>): i32 
     emitCsvLit(out, "path,name,type,depth,multiplicity,total_qty,unit_mass_kg,total_mass_kg" as ptr<u8>);
     stdBufByte(out as usize, 10);
     for (let i: i32 = 0; i < nRows; i += 1) {
-      let r: BomRow = changetype<BomRow>(tableGetPtr(dt, i));
+      let r: BomRow = ((tableGetPtr(dt, i)) as BomRow);
       emitCsvField(out, r.pathPtr, r.pathLen);
       stdBufByte(out as usize, 44);
       emitCsvField(out, r.namePtr, r.nameLen);
@@ -504,7 +502,7 @@ export fn sysmlViewBom(tp: ptr<SysmlTable>, formatCsv: i32, out: ptr<Buf>): i32 
   setKeyStr(rootObj, "totalMassKg" as ptr<u8>, valFloat(totalSystemMass));
   let rowsArr: MsValue = valArray();
   for (let i: i32 = 0; i < nRows; i += 1) {
-    let r: BomRow = changetype<BomRow>(tableGetPtr(dt, i));
+    let r: BomRow = ((tableGetPtr(dt, i)) as BomRow);
     let ro: MsValue = valObject();
     setKeyStr(ro, "path" as ptr<u8>, valStr(r.pathPtr, r.pathLen));
     setKeyStr(ro, "name" as ptr<u8>, valStr(r.namePtr, r.nameLen));
@@ -530,24 +528,24 @@ function appendCommaList(prevPtr: usize, prevLen: i32, addPtr: usize, addLen: i3
 
 // 2. Requirements Traceability Matrix (RTM)
 @unsafe
-export fn sysmlViewRtm(tp: ptr<SysmlTable>, formatCsv: i32, out: ptr<Buf>): i32 {
+export function sysmlViewRtm(tp: ptr<SysmlTable>, formatCsv: i32, out: ptr<Buf>): i32 {
   if ((tp as usize) == 0 || (out as usize) == 0) return -1;
   let tpAddr: usize = tp as usize;
-  let tbl: SysmlTable = changetype<SysmlTable>(tpAddr);
+  let tbl: SysmlTable = (tpAddr as SysmlTable);
   let dt: usize = tableNew(64, 8);
   let coveredCount: i32 = 0;
 
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let req: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, i));
+    let req: SysmlSymEntry = ((sysmlSymPtr(tpAddr, i)) as SysmlSymEntry);
     if (!kwIs(tpAddr, req.elemKwId, "requirement" as ptr<u8>, 11)) continue;
 
     let rp: usize = stdAlloc(sizeof(RtmRow));
-    let row: RtmRow = changetype<RtmRow>(rp);
+    let row: RtmRow = (rp as RtmRow);
     row.reqSymId = i;
-    row.namePtr = req.nameId >= 0 ? sysmlStrPtr(tpAddr, req.nameId) : ("<req>" as usize);
-    row.nameLen = req.nameId >= 0 ? sysmlStrLen(tpAddr, req.nameId) : 5;
-    row.qNamePtr = req.qNameId >= 0 ? sysmlStrPtr(tpAddr, req.qNameId) : row.namePtr;
-    row.qNameLen = req.qNameId >= 0 ? sysmlStrLen(tpAddr, req.qNameId) : row.nameLen;
+    row.namePtr = sysmlStrPtr(tpAddr, req.nameId) if req.nameId >= 0 else ("<req>" as usize);
+    row.nameLen = sysmlStrLen(tpAddr, req.nameId) if req.nameId >= 0 else 5;
+    row.qNamePtr = sysmlStrPtr(tpAddr, req.qNameId) if req.qNameId >= 0 else row.namePtr;
+    row.qNameLen = sysmlStrLen(tpAddr, req.qNameId) if req.qNameId >= 0 else row.nameLen;
     row.satCount = 0;
     row.satListPtr = 0;
     row.satListLen = 0;
@@ -561,11 +559,11 @@ export fn sysmlViewRtm(tp: ptr<SysmlTable>, formatCsv: i32, out: ptr<Buf>): i32 
     let tmpLenBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
 
     for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-      let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tpAddr, ri));
+      let r: SysmlRelEdge = ((sysmlRelPtr(tpAddr, ri)) as SysmlRelEdge);
       if (r.kind != REL_SATISFIES && r.kind != REL_VERIFIES && r.kind != REL_ALLOCATES) continue;
 
-      let sSym: i32 = r.srcNameId >= 0 ? sysmlQueryResolve(tpAddr, r.ownerSymId, r.srcNameId) : -1;
-      let tSym: i32 = r.tgtNameId >= 0 ? sysmlQueryResolve(tpAddr, r.ownerSymId, r.tgtNameId) : -1;
+      let sSym: i32 = sysmlQueryResolve(tpAddr, r.ownerSymId, r.srcNameId) if r.srcNameId >= 0 else -1;
+      let tSym: i32 = sysmlQueryResolve(tpAddr, r.ownerSymId, r.tgtNameId) if r.tgtNameId >= 0 else -1;
       let matchesReq: bool = sSym == i || tSym == i;
       if (!matchesReq && req.nameId >= 0) {
         if (r.srcNameId == req.nameId || r.tgtNameId == req.nameId) matchesReq = true;
@@ -579,7 +577,7 @@ export fn sysmlViewRtm(tp: ptr<SysmlTable>, formatCsv: i32, out: ptr<Buf>): i32 
           otherPtr = sysmlStrPtr(tpAddr, r.tgtNameId);
           otherLen = sysmlStrLen(tpAddr, r.tgtNameId);
         } else if (r.ownerSymId >= 0) {
-          let oe: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, r.ownerSymId));
+          let oe: SysmlSymEntry = ((sysmlSymPtr(tpAddr, r.ownerSymId)) as SysmlSymEntry);
           if (oe.nameId >= 0) {
             otherPtr = sysmlStrPtr(tpAddr, oe.nameId);
             otherLen = sysmlStrLen(tpAddr, oe.nameId);
@@ -590,7 +588,7 @@ export fn sysmlViewRtm(tp: ptr<SysmlTable>, formatCsv: i32, out: ptr<Buf>): i32 
           otherPtr = sysmlStrPtr(tpAddr, r.srcNameId);
           otherLen = sysmlStrLen(tpAddr, r.srcNameId);
         } else if (r.ownerSymId >= 0) {
-          let oe: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, r.ownerSymId));
+          let oe: SysmlSymEntry = ((sysmlSymPtr(tpAddr, r.ownerSymId)) as SysmlSymEntry);
           if (oe.nameId >= 0) {
             otherPtr = sysmlStrPtr(tpAddr, oe.nameId);
             otherLen = sysmlStrLen(tpAddr, oe.nameId);
@@ -641,7 +639,7 @@ export fn sysmlViewRtm(tp: ptr<SysmlTable>, formatCsv: i32, out: ptr<Buf>): i32 
     emitCsvLit(out, "requirement,qname,satisfied_by,verified_by,allocated_to,status" as ptr<u8>);
     stdBufByte(out as usize, 10);
     for (let i: i32 = 0; i < nRows; i += 1) {
-      let r: RtmRow = changetype<RtmRow>(tableGetPtr(dt, i));
+      let r: RtmRow = ((tableGetPtr(dt, i)) as RtmRow);
       emitCsvField(out, r.namePtr, r.nameLen);
       stdBufByte(out as usize, 44);
       emitCsvField(out, r.qNamePtr, r.qNameLen);
@@ -664,7 +662,7 @@ export fn sysmlViewRtm(tp: ptr<SysmlTable>, formatCsv: i32, out: ptr<Buf>): i32 
   setKeyStr(rootObj, "covered" as ptr<u8>, valInt(coveredCount as i64));
   let rowsArr: MsValue = valArray();
   for (let i: i32 = 0; i < nRows; i += 1) {
-    let r: RtmRow = changetype<RtmRow>(tableGetPtr(dt, i));
+    let r: RtmRow = ((tableGetPtr(dt, i)) as RtmRow);
     let ro: MsValue = valObject();
     setKeyStr(ro, "requirement" as ptr<u8>, valStr(r.namePtr, r.nameLen));
     setKeyStr(ro, "qname" as ptr<u8>, valStr(r.qNamePtr, r.qNameLen));
@@ -683,8 +681,8 @@ function findPayloadTypeSpan(arenaPtr: usize, nodeId: i32, outPtr: ptr<usize>, o
   outPtr[0] = 0;
   outLen[0] = 0;
   if (arenaPtr == 0 || nodeId < 0) return;
-  let a: CstArena = changetype<CstArena>(arenaPtr);
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let a: CstArena = (arenaPtr as CstArena);
+  let cn: CstNode = ((cstNodePtr(arenaPtr, nodeId)) as CstNode);
   if (cn.kind == CST_R_PAYLOAD_SPEC) {
     let s: i32 = cn.start;
     while (s < cn.end && (load<u8>(a.srcPtr + (s as usize)) as i32) <= 32) s += 1;
@@ -700,42 +698,42 @@ function findPayloadTypeSpan(arenaPtr: usize, nodeId: i32, outPtr: ptr<usize>, o
   while (ch >= 0) {
     findPayloadTypeSpan(arenaPtr, ch, outPtr, outLen);
     if (outLen[0] > 0) return;
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
   }
 }
 
 // 3. Interface Control Document (ICD: ports, connections, interfaces, flows)
 @unsafe
-export fn sysmlViewIcd(tp: ptr<SysmlTable>, formatCsv: i32, out: ptr<Buf>): i32 {
+export function sysmlViewIcd(tp: ptr<SysmlTable>, formatCsv: i32, out: ptr<Buf>): i32 {
   if ((tp as usize) == 0 || (out as usize) == 0) return -1;
   let tpAddr: usize = tp as usize;
-  let tbl: SysmlTable = changetype<SysmlTable>(tpAddr);
+  let tbl: SysmlTable = (tpAddr as SysmlTable);
   let dt: usize = tableNew(64, 8);
   let plPtrBox: ptr<usize> = stdAlloc(sizeof(usize)) as ptr<usize>;
   let plLenBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
 
   for (let ri: i32 = 0; ri < tbl.relCount; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tpAddr, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tpAddr, ri)) as SysmlRelEdge);
     if (r.kind != REL_CONNECTS) continue;
 
     let rp: usize = stdAlloc(sizeof(IcdRow));
-    let row: IcdRow = changetype<IcdRow>(rp);
+    let row: IcdRow = (rp as IcdRow);
 
     if (r.ownerSymId >= 0) {
-      let oe: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, r.ownerSymId));
-      row.ownerPtr = oe.nameId >= 0 ? sysmlStrPtr(tpAddr, oe.nameId) : ("" as usize);
-      row.ownerLen = oe.nameId >= 0 ? sysmlStrLen(tpAddr, oe.nameId) : 0;
+      let oe: SysmlSymEntry = ((sysmlSymPtr(tpAddr, r.ownerSymId)) as SysmlSymEntry);
+      row.ownerPtr = sysmlStrPtr(tpAddr, oe.nameId) if oe.nameId >= 0 else ("" as usize);
+      row.ownerLen = sysmlStrLen(tpAddr, oe.nameId) if oe.nameId >= 0 else 0;
     } else {
       row.ownerPtr = "" as usize;
       row.ownerLen = 0;
     }
 
-    let rArena: usize = r.arenaPtr != 0 ? r.arenaPtr : tbl.arenaPtr;
-    let a: CstArena = changetype<CstArena>(rArena);
+    let rArena: usize = r.arenaPtr if r.arenaPtr != 0 else tbl.arenaPtr;
+    let a: CstArena = (rArena as CstArena);
     let kindPtr: usize = "connect" as usize;
     let kindLen: i32 = 7;
     if (r.cstNodeId >= 0 && rArena != 0) {
-      let cn: CstNode = changetype<CstNode>(cstNodePtr(rArena, r.cstNodeId));
+      let cn: CstNode = ((cstNodePtr(rArena, r.cstNodeId)) as CstNode);
       let s: i32 = cn.start;
       while (s < cn.end && (load<u8>(a.srcPtr + (s as usize)) as i32) <= 32) s += 1;
       if (s + 9 <= cn.end && stdSliceEq(a.srcPtr + (s as usize), 9, "interface" as usize, 9)) {
@@ -756,23 +754,23 @@ export fn sysmlViewIcd(tp: ptr<SysmlTable>, formatCsv: i32, out: ptr<Buf>): i32 
     row.kindLen = kindLen;
     row.namePtr = "" as usize;
     row.nameLen = 0;
-    row.srcPtr = r.srcNameId >= 0 ? sysmlStrPtr(tpAddr, r.srcNameId) : ("" as usize);
-    row.srcLen = r.srcNameId >= 0 ? sysmlStrLen(tpAddr, r.srcNameId) : 0;
-    row.tgtPtr = r.tgtNameId >= 0 ? sysmlStrPtr(tpAddr, r.tgtNameId) : ("" as usize);
-    row.tgtLen = r.tgtNameId >= 0 ? sysmlStrLen(tpAddr, r.tgtNameId) : 0;
+    row.srcPtr = sysmlStrPtr(tpAddr, r.srcNameId) if r.srcNameId >= 0 else ("" as usize);
+    row.srcLen = sysmlStrLen(tpAddr, r.srcNameId) if r.srcNameId >= 0 else 0;
+    row.tgtPtr = sysmlStrPtr(tpAddr, r.tgtNameId) if r.tgtNameId >= 0 else ("" as usize);
+    row.tgtLen = sysmlStrLen(tpAddr, r.tgtNameId) if r.tgtNameId >= 0 else 0;
 
     findPayloadTypeSpan(rArena, r.cstNodeId, plPtrBox, plLenBox);
     if (plLenBox[0] > 0) {
       row.itemTypePtr = plPtrBox[0];
       row.itemTypeLen = plLenBox[0];
     } else {
-      let sSym: i32 = r.srcNameId >= 0 ? sysmlQueryResolve(tpAddr, r.ownerSymId, r.srcNameId) : -1;
-      let tSym: i32 = r.tgtNameId >= 0 ? sysmlQueryResolve(tpAddr, r.ownerSymId, r.tgtNameId) : -1;
-      let itSym: i32 = sSym >= 0 ? sSym : tSym;
+      let sSym: i32 = sysmlQueryResolve(tpAddr, r.ownerSymId, r.srcNameId) if r.srcNameId >= 0 else -1;
+      let tSym: i32 = sysmlQueryResolve(tpAddr, r.ownerSymId, r.tgtNameId) if r.tgtNameId >= 0 else -1;
+      let itSym: i32 = sSym if sSym >= 0 else tSym;
       if (itSym >= 0) {
-        let ise: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, itSym));
-        row.itemTypePtr = ise.typeNameId >= 0 ? sysmlStrPtr(tpAddr, ise.typeNameId) : ("" as usize);
-        row.itemTypeLen = ise.typeNameId >= 0 ? sysmlStrLen(tpAddr, ise.typeNameId) : 0;
+        let ise: SysmlSymEntry = ((sysmlSymPtr(tpAddr, itSym)) as SysmlSymEntry);
+        row.itemTypePtr = sysmlStrPtr(tpAddr, ise.typeNameId) if ise.typeNameId >= 0 else ("" as usize);
+        row.itemTypeLen = sysmlStrLen(tpAddr, ise.typeNameId) if ise.typeNameId >= 0 else 0;
       } else {
         row.itemTypePtr = "" as usize;
         row.itemTypeLen = 0;
@@ -786,7 +784,7 @@ export fn sysmlViewIcd(tp: ptr<SysmlTable>, formatCsv: i32, out: ptr<Buf>): i32 
     emitCsvLit(out, "owner,kind,source,target,item_type" as ptr<u8>);
     stdBufByte(out as usize, 10);
     for (let i: i32 = 0; i < nRows; i += 1) {
-      let r: IcdRow = changetype<IcdRow>(tableGetPtr(dt, i));
+      let r: IcdRow = ((tableGetPtr(dt, i)) as IcdRow);
       emitCsvField(out, r.ownerPtr, r.ownerLen);
       stdBufByte(out as usize, 44);
       emitCsvField(out, r.kindPtr, r.kindLen);
@@ -807,29 +805,27 @@ export fn sysmlViewIcd(tp: ptr<SysmlTable>, formatCsv: i32, out: ptr<Buf>): i32 
   // Ports summary array
   let portsArr: MsValue = valArray();
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tpAddr, i)) as SysmlSymEntry);
     if (se.kind != SYM_USAGE || !kwIs(tpAddr, se.elemKwId, "port" as ptr<u8>, 4)) continue;
     let po: MsValue = valObject();
     if (se.parentId >= 0) {
-      let pe: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, se.parentId));
-      setKeyStr(po, "owner" as ptr<u8>, pe.nameId >= 0 ? valStr(sysmlStrPtr(tpAddr, pe.nameId), sysmlStrLen(tpAddr, pe.nameId)) : valStrLit("" as ptr<u8>));
+      let pe: SysmlSymEntry = ((sysmlSymPtr(tpAddr, se.parentId)) as SysmlSymEntry);
+      setKeyStr(po, "owner" as ptr<u8>, valStr(sysmlStrPtr(tpAddr, pe.nameId), sysmlStrLen(tpAddr, pe.nameId)) if pe.nameId >= 0 else valStrLit("" as ptr<u8>));
     } else {
       setKeyStr(po, "owner" as ptr<u8>, valStrLit("" as ptr<u8>));
     }
-    setKeyStr(po, "port" as ptr<u8>, se.nameId >= 0 ? valStr(sysmlStrPtr(tpAddr, se.nameId), sysmlStrLen(tpAddr, se.nameId)) : valStrLit("" as ptr<u8>));
-    setKeyStr(po, "type" as ptr<u8>, se.typeNameId >= 0 ? valStr(sysmlStrPtr(tpAddr, se.typeNameId), sysmlStrLen(tpAddr, se.typeNameId)) : valStrLit("" as ptr<u8>));
-    let dirLit: ptr<u8> = ((se.flags & SYF_IN) != 0 && (se.flags & SYF_OUT) != 0)
-      ? ("inout" as ptr<u8>)
-      : ((se.flags & SYF_IN) != 0 ? ("in" as ptr<u8>) : ((se.flags & SYF_OUT) != 0 ? ("out" as ptr<u8>) : ("none" as ptr<u8>)));
+    setKeyStr(po, "port" as ptr<u8>, valStr(sysmlStrPtr(tpAddr, se.nameId), sysmlStrLen(tpAddr, se.nameId)) if se.nameId >= 0 else valStrLit("" as ptr<u8>));
+    setKeyStr(po, "type" as ptr<u8>, valStr(sysmlStrPtr(tpAddr, se.typeNameId), sysmlStrLen(tpAddr, se.typeNameId)) if se.typeNameId >= 0 else valStrLit("" as ptr<u8>));
+    let dirLit: ptr<u8> = ("inout" as ptr<u8>) if ((se.flags & SYF_IN) != 0 && (se.flags & SYF_OUT) != 0) else (("in" as ptr<u8>) if (se.flags & SYF_IN) != 0 else (("out" as ptr<u8>) if (se.flags & SYF_OUT) != 0 else ("none" as ptr<u8>)));
     setKeyStr(po, "direction" as ptr<u8>, valStrLit(dirLit));
-    setKeyStr(po, "conjugated" as ptr<u8>, valInt(((se.flags & SYF_CONJUGATED) != 0 ? 1 : 0) as i64));
+    setKeyStr(po, "conjugated" as ptr<u8>, valInt((1 if (se.flags & SYF_CONJUGATED) != 0 else 0) as i64));
     valArrPush(portsArr, po);
   }
   setKeyStr(rootObj, "ports" as ptr<u8>, portsArr);
 
   let linksArr: MsValue = valArray();
   for (let i: i32 = 0; i < nRows; i += 1) {
-    let r: IcdRow = changetype<IcdRow>(tableGetPtr(dt, i));
+    let r: IcdRow = ((tableGetPtr(dt, i)) as IcdRow);
     let lo: MsValue = valObject();
     setKeyStr(lo, "owner" as ptr<u8>, valStr(r.ownerPtr, r.ownerLen));
     setKeyStr(lo, "kind" as ptr<u8>, valStr(r.kindPtr, r.kindLen));
@@ -855,12 +851,12 @@ function collectViewDirectives(
   depth: i32
 ): void {
   if (arenaPtr == 0 || nodeId < 0 || depth > 16) return;
-  let a: CstArena = changetype<CstArena>(arenaPtr);
-  let cn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let a: CstArena = (arenaPtr as CstArena);
+  let cn: CstNode = ((cstNodePtr(arenaPtr, nodeId)) as CstNode);
   if (cn.kind == CST_R_EXPOSE_STMT) {
     let tgtC: i32 = cstChildByField(arenaPtr, nodeId, CST_F_TARGET);
     if (tgtC >= 0 && expCnt[0] < 32) {
-      let tn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, tgtC));
+      let tn: CstNode = ((cstNodePtr(arenaPtr, tgtC)) as CstNode);
       let s: i32 = tn.start;
       while (s < tn.end && (load<u8>(a.srcPtr + (s as usize)) as i32) <= 32) s += 1;
       let e: i32 = tn.end;
@@ -883,7 +879,7 @@ function collectViewDirectives(
   if (cn.kind == CST_R_FILTER_STMT) {
     let ch: i32 = cn.firstChild;
     while (ch >= 0) {
-      let chn: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, ch));
+      let chn: CstNode = ((cstNodePtr(arenaPtr, ch)) as CstNode);
       if (chn.kind == CST_R_EXPR && fltCnt[0] < 16) {
         filterExprNodes[fltCnt[0]] = ch;
         fltCnt[0] = fltCnt[0] + 1;
@@ -895,16 +891,16 @@ function collectViewDirectives(
   let ch: i32 = cn.firstChild;
   while (ch >= 0) {
     collectViewDirectives(arenaPtr, ch, exposeTargets, exposeRec, expCnt, filterExprNodes, fltCnt, tp, depth + 1);
-    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+    ch = ((cstNodePtr(arenaPtr, ch)) as CstNode).nextSibling;
   }
 }
 
 @unsafe
 function symHasMetaTag(tp: usize, symId: i32, tagPtr: usize, tagLen: i32): bool {
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, symId));
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp, symId)) as SysmlSymEntry);
   let arenaPtr: usize = sysmlSymArena(tp, symId);
   if (arenaPtr == 0) return false;
-  let a: CstArena = changetype<CstArena>(arenaPtr);
+  let a: CstArena = (arenaPtr as CstArena);
   let s: i32 = se.startByte;
   let e: i32 = se.endByte;
   if (s < 0 || e > a.srcLen || e <= s) return false;
@@ -928,7 +924,7 @@ function isDescendantOf(tp: usize, symId: i32, ancSymId: i32): bool {
   let hops: i32 = 0;
   while (cur >= 0 && hops < 32) {
     if (cur == ancSymId) return true;
-    cur = changetype<SysmlSymEntry>(sysmlSymPtr(tp, cur)).parentId;
+    cur = ((sysmlSymPtr(tp, cur)) as SysmlSymEntry).parentId;
     hops += 1;
   }
   return false;
@@ -937,17 +933,17 @@ function isDescendantOf(tp: usize, symId: i32, ancSymId: i32): bool {
 @unsafe
 function symMatchesFilterExpr(tp: usize, ea: usize, symId: i32, eid: i32): bool {
   if (eid < 0) return true;
-  let en: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, eid));
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, symId));
+  let en: SysmlExprNode = ((sysmlExprPtr(ea, eid)) as SysmlExprNode);
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp, symId)) as SysmlSymEntry);
   if (en.kind == SE_IDENT) {
     // Metadata annotation check `@Tag` (stripped of `@`)
     let tp0: usize = en.textPtr;
     let tl0: i32 = en.textLen;
     if (tl0 > 1 && (load<u8>(tp0) as i32) == 64) {
-      tp0 = tp0 + (1 as usize);
+      tp0 = tp0 + (1usize);
       tl0 -= 1;
       if (tl0 > 1 && (load<u8>(tp0) as i32) == 64) {
-        tp0 = tp0 + (1 as usize);
+        tp0 = tp0 + (1usize);
         tl0 -= 1;
       }
     }
@@ -959,10 +955,10 @@ function symMatchesFilterExpr(tp: usize, ea: usize, symId: i32, eid: i32): bool 
     if (en.op == SOP_AND) return symMatchesFilterExpr(tp, ea, symId, en.left) && symMatchesFilterExpr(tp, ea, symId, en.right);
     if (en.op == SOP_OR) return symMatchesFilterExpr(tp, ea, symId, en.left) || symMatchesFilterExpr(tp, ea, symId, en.right);
     if (en.op == SOP_EQ) {
-      let ln: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, en.left));
-      let rn: SysmlExprNode = changetype<SysmlExprNode>(sysmlExprPtr(ea, en.right));
+      let ln: SysmlExprNode = ((sysmlExprPtr(ea, en.left)) as SysmlExprNode);
+      let rn: SysmlExprNode = ((sysmlExprPtr(ea, en.right)) as SysmlExprNode);
       if (ln.kind == SE_IDENT && rn.kind == SE_STR && rn.textLen >= 2) {
-        let sPtr: usize = rn.textPtr + (1 as usize);
+        let sPtr: usize = rn.textPtr + (1usize);
         let sLen: i32 = rn.textLen - 2;
         if (stdSliceEq(ln.textPtr, ln.textLen, "kind" as usize, 4) || stdSliceEq(ln.textPtr, ln.textLen, "elemKind" as usize, 8)) {
           return se.elemKwId >= 0 && stdSliceEq(sysmlStrPtr(tp, se.elemKwId), sysmlStrLen(tp, se.elemKwId), sPtr, sLen);
@@ -975,16 +971,16 @@ function symMatchesFilterExpr(tp: usize, ea: usize, symId: i32, eid: i32): bool 
 
 // 4. SysML v2 `view` / `expose` / `filter` projection
 @unsafe
-export fn sysmlViewExpose(tp: ptr<SysmlTable>, viewSym: i32, formatCsv: i32, out: ptr<Buf>): i32 {
+export function sysmlViewExpose(tp: ptr<SysmlTable>, viewSym: i32, formatCsv: i32, out: ptr<Buf>): i32 {
   if ((tp as usize) == 0 || (out as usize) == 0) return -1;
   let tpAddr: usize = tp as usize;
-  let tbl: SysmlTable = changetype<SysmlTable>(tpAddr);
+  let tbl: SysmlTable = (tpAddr as SysmlTable);
 
   let vId: i32 = viewSym;
   if (vId < 0 || vId >= tbl.symCount) {
     vId = -1;
     for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-      let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, i));
+      let se: SysmlSymEntry = ((sysmlSymPtr(tpAddr, i)) as SysmlSymEntry);
       if (kwIs(tpAddr, se.elemKwId, "view" as ptr<u8>, 4)) {
         vId = i;
         break;
@@ -1004,7 +1000,7 @@ export fn sysmlViewExpose(tp: ptr<SysmlTable>, viewSym: i32, formatCsv: i32, out
   let viewNamePtr: usize = "<default>" as usize;
   let viewNameLen: i32 = 9;
   if (vId >= 0) {
-    let ve: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, vId));
+    let ve: SysmlSymEntry = ((sysmlSymPtr(tpAddr, vId)) as SysmlSymEntry);
     viewArena = sysmlSymArena(tpAddr, vId);
     if (ve.nameId >= 0) {
       viewNamePtr = sysmlStrPtr(tpAddr, ve.nameId);
@@ -1019,16 +1015,16 @@ export fn sysmlViewExpose(tp: ptr<SysmlTable>, viewSym: i32, formatCsv: i32, out
     filterEids[fi] = sysmlLowerCstExpr(ea, viewArena, filterNodes[fi]);
   }
 
-  let dt: usize = tableNew(tbl.symCount > 16 ? tbl.symCount : 32, 8);
+  let dt: usize = tableNew(tbl.symCount if tbl.symCount > 16 else 32, 8);
   for (let i: i32 = 0; i < tbl.symCount; i += 1) {
     if (i == vId) continue;
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(tpAddr, i)) as SysmlSymEntry);
     if (se.nameId < 0) continue;
 
     // Match against expose targets (if any exist; otherwise expose all non-view symbols)
     let exposed: bool = expCnt[0] == 0;
     for (let ei: i32 = 0; ei < expCnt[0]; ei += 1) {
-      let tgtSym: i32 = sysmlQueryResolve(tpAddr, vId >= 0 ? changetype<SysmlSymEntry>(sysmlSymPtr(tpAddr, vId)).parentId : -1, exposeTargets[ei]);
+      let tgtSym: i32 = sysmlQueryResolve(tpAddr, ((sysmlSymPtr(tpAddr, vId)) as SysmlSymEntry).parentId if vId >= 0 else -1, exposeTargets[ei]);
       if (tgtSym < 0) continue;
       let mode: i32 = exposeModes[ei];
       if (mode == 0 && i == tgtSym) { exposed = true; break; }
@@ -1048,16 +1044,16 @@ export fn sysmlViewExpose(tp: ptr<SysmlTable>, viewSym: i32, formatCsv: i32, out
     if (!passFilters) continue;
 
     let rp: usize = stdAlloc(sizeof(ExposeRow));
-    let row: ExposeRow = changetype<ExposeRow>(rp);
+    let row: ExposeRow = (rp as ExposeRow);
     row.symId = i;
     row.namePtr = sysmlStrPtr(tpAddr, se.nameId);
     row.nameLen = sysmlStrLen(tpAddr, se.nameId);
-    row.qNamePtr = se.qNameId >= 0 ? sysmlStrPtr(tpAddr, se.qNameId) : row.namePtr;
-    row.qNameLen = se.qNameId >= 0 ? sysmlStrLen(tpAddr, se.qNameId) : row.nameLen;
-    row.kindPtr = se.elemKwId >= 0 ? sysmlStrPtr(tpAddr, se.elemKwId) : ("element" as usize);
-    row.kindLen = se.elemKwId >= 0 ? sysmlStrLen(tpAddr, se.elemKwId) : 7;
-    row.typePtr = se.typeNameId >= 0 ? sysmlStrPtr(tpAddr, se.typeNameId) : ("" as usize);
-    row.typeLen = se.typeNameId >= 0 ? sysmlStrLen(tpAddr, se.typeNameId) : 0;
+    row.qNamePtr = sysmlStrPtr(tpAddr, se.qNameId) if se.qNameId >= 0 else row.namePtr;
+    row.qNameLen = sysmlStrLen(tpAddr, se.qNameId) if se.qNameId >= 0 else row.nameLen;
+    row.kindPtr = sysmlStrPtr(tpAddr, se.elemKwId) if se.elemKwId >= 0 else ("element" as usize);
+    row.kindLen = sysmlStrLen(tpAddr, se.elemKwId) if se.elemKwId >= 0 else 7;
+    row.typePtr = sysmlStrPtr(tpAddr, se.typeNameId) if se.typeNameId >= 0 else ("" as usize);
+    row.typeLen = sysmlStrLen(tpAddr, se.typeNameId) if se.typeNameId >= 0 else 0;
     tablePushPtr(dt, rp);
   }
 
@@ -1066,7 +1062,7 @@ export fn sysmlViewExpose(tp: ptr<SysmlTable>, viewSym: i32, formatCsv: i32, out
     emitCsvLit(out, "name,qname,kind,type" as ptr<u8>);
     stdBufByte(out as usize, 10);
     for (let i: i32 = 0; i < nRows; i += 1) {
-      let r: ExposeRow = changetype<ExposeRow>(tableGetPtr(dt, i));
+      let r: ExposeRow = ((tableGetPtr(dt, i)) as ExposeRow);
       emitCsvField(out, r.namePtr, r.nameLen);
       stdBufByte(out as usize, 44);
       emitCsvField(out, r.qNamePtr, r.qNameLen);
@@ -1085,7 +1081,7 @@ export fn sysmlViewExpose(tp: ptr<SysmlTable>, viewSym: i32, formatCsv: i32, out
   setKeyStr(rootObj, "exposedCount" as ptr<u8>, valInt(nRows as i64));
   let elsArr: MsValue = valArray();
   for (let i: i32 = 0; i < nRows; i += 1) {
-    let r: ExposeRow = changetype<ExposeRow>(tableGetPtr(dt, i));
+    let r: ExposeRow = ((tableGetPtr(dt, i)) as ExposeRow);
     let eo: MsValue = valObject();
     setKeyStr(eo, "name" as ptr<u8>, valStr(r.namePtr, r.nameLen));
     setKeyStr(eo, "qname" as ptr<u8>, valStr(r.qNamePtr, r.qNameLen));

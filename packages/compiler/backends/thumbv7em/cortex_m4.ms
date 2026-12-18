@@ -29,7 +29,7 @@ import {
   tU32Word,
 } from "./codegen";
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) return 1;
@@ -73,7 +73,7 @@ export fn main(): i32 {
     ai += 1;
   }
 
-  let tgt: McuTarget = changetype<McuTarget>(tPtr);
+  let tgt: McuTarget = tPtr as McuTarget;
   let flashBase: i32 = tgt.flashBase;
   let progPtr: usize = prepareThumbProgram(inPath, inLen);
   if (progPtr == 0) return 1;
@@ -82,7 +82,7 @@ export fn main(): i32 {
       return 1;
     }
   }
-  let code: usize = newTBuf(65536);
+  let code: Buf = newTBuf(65536);
 
   // Cortex-M4 Vector Table (16 core + external NVIC IRQs = tgt.irqCount vectors)
   // [0]: Initial MSP = tgt.stackTop
@@ -132,8 +132,7 @@ export fn main(): i32 {
   emitTMovImm32(code, 1, tgt.heapBase);
   tU16(code, 0x6001); // [tgt.ramBase] = tgt.heapBase
 
-  let stPtr: usize = createThumbState(progPtr, code);
-  let st: TState = changetype<TState>(stPtr);
+  let st: TState = createThumbState(progPtr, code);
   emitThumbGlobalInits(st);
 
   // Call main()
@@ -168,10 +167,10 @@ export fn main(): i32 {
 
   let codeLen: i32 = tLen(code);
   if (emitBin != 0) {
-    host_write_file(outPath, outLen, changetype<Buf>(code).data as usize, codeLen);
+    host_write_file(outPath, outLen, code.data as usize, codeLen);
     return 0;
   }
-  let elf: usize = emitElf32WithDebug(
+  let elf: Buf = emitElf32WithDebug(
     code,
     2,              // ET_EXEC
     40,             // EM_ARM
@@ -186,6 +185,6 @@ export fn main(): i32 {
     inPath,
     inLen
   );
-  host_write_file(outPath, outLen, changetype<Buf>(elf).data as usize, bufLen(elf));
+  host_write_file(outPath, outLen, elf.data as usize, bufLen(elf));
   return 0;
 }

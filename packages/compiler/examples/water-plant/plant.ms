@@ -20,9 +20,9 @@
   anim: [{ var: "flowLps", target: "d3.rot[2]", gain: 0.5 }],
 })
 entity IntakePump {
-  @ui(widget="slider", min=0.0, max=80.0, unit="L/s")
+  @ui(widget: "slider", min: 0.0, max: 80.0, unit: "L/s")
   param ratedFlowLps: f64 = 45.0;
-  @ui(widget="slider", min=5.0, max=60.0, unit="m")
+  @ui(widget: "slider", min: 5.0, max: 60.0, unit: "m")
   param headM: f64 = 28.0;
 }
 
@@ -41,9 +41,9 @@ entity IntakePump {
   anim: [{ var: "levelM", target: "d3.scale[1]", gain: 0.25 }],
 })
 entity AerationBasin {
-  @ui(widget="slider", min=0.2, max=4.0, unit="m")
+  @ui(widget: "slider", min: 0.2, max: 4.0, unit: "m")
   param levelM: f64 = 2.4;
-  @ui(widget="slider", min=0.0, max=12.0, unit="mg/L")
+  @ui(widget: "slider", min: 0.0, max: 12.0, unit: "mg/L")
   param dissolvedO2MgL: f64 = 6.8;
 }
 
@@ -62,9 +62,9 @@ entity AerationBasin {
   anim: [{ var: "flowLps", target: "d3.rot[2]", gain: 0.6 }],
 })
 entity PermeatePump {
-  @ui(widget="slider", min=0.0, max=70.0, unit="L/s")
+  @ui(widget: "slider", min: 0.0, max: 70.0, unit: "L/s")
   param ratedFlowLps: f64 = 38.0;
-  @ui(widget="slider", min=1.0, max=25.0, unit="bar")
+  @ui(widget: "slider", min: 1.0, max: 25.0, unit: "bar")
   param dischargeBar: f64 = 12.5;
 }
 
@@ -83,9 +83,9 @@ entity PermeatePump {
   anim: [{ var: "opening", target: "d3.rot[1]", gain: 3.14159 }],
 })
 entity ControlValve {
-  @ui(widget="slider", min=0.0, max=1.0, unit="pu")
+  @ui(widget: "slider", min: 0.0, max: 1.0, unit: "pu")
   param opening: f64 = 0.85;
-  @ui(widget="slider", min=10.0, max=200.0, unit="Cv")
+  @ui(widget: "slider", min: 10.0, max: 200.0, unit: "Cv")
   param cvMax: f64 = 120.0;
 }
 
@@ -104,9 +104,9 @@ entity ControlValve {
   anim: [{ var: "levelM", target: "d3.scale[1]", gain: 0.2 }],
 })
 entity PermeateTank {
-  @ui(widget="slider", min=0.0, max=5.0, unit="m")
+  @ui(widget: "slider", min: 0.0, max: 5.0, unit: "m")
   param levelM: f64 = 3.2;
-  @ui(widget="slider", min=10.0, max=500.0, unit="m3")
+  @ui(widget: "slider", min: 10.0, max: 500.0, unit: "m3")
   param capacityM3: f64 = 150.0;
 }
 

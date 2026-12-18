@@ -78,13 +78,13 @@ function cloneSubtree(srcPtr: usize, cloneNext: bool): usize {
     store<u8>(dstPtr + i, load<u8>(srcPtr + i));
     i += 1;
   }
-  let src: AstNode = changetype<AstNode>(srcPtr);
-  let dst: AstNode = changetype<AstNode>(dstPtr);
+  let src: AstNode = srcPtr as AstNode;
+  let dst: AstNode = dstPtr as AstNode;
   dst.left = cloneSubtree(src.left, false);
   dst.right = cloneSubtree(src.right, false);
   dst.extra = cloneSubtree(src.extra, false);
   dst.firstChild = cloneSubtree(src.firstChild, true);
-  dst.next = cloneNext ? cloneSubtree(src.next, true) : 0;
+  dst.next = cloneSubtree(src.next, true) if cloneNext else 0;
   return dstPtr;
 }
 
@@ -116,7 +116,7 @@ function addAdVar(ctx: AdCtx, namePtr: usize, nameLen: i32, isPtr: i32): AdVar {
   let dLenBuf: ptr<i32> = alloc(4) as ptr<i32>;
   let dPtr: usize = makePrefixedName("__d_" as usize, 3, namePtr, nameLen, dLenBuf);
   let vp: usize = alloc(sizeof(AdVar));
-  let v: AdVar = changetype<AdVar>(vp);
+  let v: AdVar = vp as AdVar;
   v.namePtr = namePtr;
   v.nameLen = nameLen;
   v.dNamePtr = dPtr;
@@ -130,7 +130,7 @@ function addAdVar(ctx: AdCtx, namePtr: usize, nameLen: i32, isPtr: i32): AdVar {
 function findAdVar(ctx: AdCtx, namePtr: usize, nameLen: i32): usize {
   let cur: usize = ctx.vars;
   while (cur != 0) {
-    let v: AdVar = changetype<AdVar>(cur);
+    let v: AdVar = cur as AdVar;
     if (sliceEq(v.namePtr, v.nameLen, namePtr, nameLen)) return cur;
     cur = v.next;
   }
@@ -139,13 +139,13 @@ function findAdVar(ctx: AdCtx, namePtr: usize, nameLen: i32): usize {
 
 function makeFloatLit(val: f64, line: i32, col: i32): usize {
   let n: usize = newNode(NK_FLOAT, line, col);
-  changetype<AstNode>(n).floatVal = val;
+  (n as AstNode).floatVal = val;
   return n;
 }
 
 function makeIdent(namePtr: usize, nameLen: i32, line: i32, col: i32): usize {
   let n: usize = newNode(NK_IDENT, line, col);
-  let nd: AstNode = changetype<AstNode>(n);
+  let nd: AstNode = n as AstNode;
   nd.namePtr = namePtr;
   nd.nameLen = nameLen;
   return n;
@@ -153,7 +153,7 @@ function makeIdent(namePtr: usize, nameLen: i32, line: i32, col: i32): usize {
 
 function makeBinary(op: i32, l: usize, r: usize, line: i32, col: i32): usize {
   let n: usize = newNode(NK_BINARY, line, col);
-  let nd: AstNode = changetype<AstNode>(n);
+  let nd: AstNode = n as AstNode;
   nd.op = op;
   nd.left = l;
   nd.right = r;
@@ -162,7 +162,7 @@ function makeBinary(op: i32, l: usize, r: usize, line: i32, col: i32): usize {
 
 function makeF64Type(line: i32, col: i32): usize {
   let t: usize = newNode(NK_TYPE_NAMED, line, col);
-  let td: AstNode = changetype<AstNode>(t);
+  let td: AstNode = t as AstNode;
   td.namePtr = "f64" as usize;
   td.nameLen = 3;
   return t;
@@ -170,13 +170,13 @@ function makeF64Type(line: i32, col: i32): usize {
 
 function makeIntLit(val: i32, line: i32, col: i32): usize {
   let n: usize = newNode(NK_INT, line, col);
-  changetype<AstNode>(n).intVal = val;
+  (n as AstNode).intVal = val;
   return n;
 }
 
 function makePtrF64Type(line: i32, col: i32): usize {
   let t: usize = newNode(NK_TYPE_NAMED, line, col);
-  let td: AstNode = changetype<AstNode>(t);
+  let td: AstNode = t as AstNode;
   td.namePtr = "ptr" as usize;
   td.nameLen = 3;
   td.firstChild = makeF64Type(line, col);
@@ -185,7 +185,7 @@ function makePtrF64Type(line: i32, col: i32): usize {
 
 function makeIndexExpr(arrExpr: usize, idxExpr: usize, line: i32, col: i32): usize {
   let n: usize = newNode(NK_INDEX, line, col);
-  let nd: AstNode = changetype<AstNode>(n);
+  let nd: AstNode = n as AstNode;
   nd.left = arrExpr;
   nd.right = idxExpr;
   return n;
@@ -197,21 +197,21 @@ function makeIndex(arrExpr: usize, idxVal: i32, line: i32, col: i32): usize {
 
 function makeCall(fnPtr: usize, fnLen: i32, argsHead: usize, line: i32, col: i32): usize {
   let n: usize = newNode(NK_CALL, line, col);
-  let nd: AstNode = changetype<AstNode>(n);
+  let nd: AstNode = n as AstNode;
   nd.left = makeIdent(fnPtr, fnLen, line, col);
   nd.firstChild = argsHead;
   return n;
 }
 
 function makeCall1(fnPtr: usize, fnLen: i32, arg0: usize, line: i32, col: i32): usize {
-  changetype<AstNode>(arg0).next = 0;
+  (arg0 as AstNode).next = 0;
   return makeCall(fnPtr, fnLen, arg0, line, col);
 }
 
 function makeUnaryNeg(expr: usize, line: i32, col: i32): usize {
   let u: usize = newNode(NK_UNARY, line, col);
-  changetype<AstNode>(u).op = TK_MINUS;
-  changetype<AstNode>(u).left = expr;
+  (u as AstNode).op = TK_MINUS;
+  (u as AstNode).left = expr;
   return u;
 }
 
@@ -232,7 +232,7 @@ function modPrefixLen(namePtr: usize, nameLen: i32): i32 {
 function findAdFn(fnsHead: usize, basePtr: usize, baseLen: i32): usize {
   let cur: usize = fnsHead;
   while (cur != 0) {
-    let f: AdFnInfo = changetype<AdFnInfo>(cur);
+    let f: AdFnInfo = cur as AdFnInfo;
     if (sliceEq(f.baseNamePtr, f.baseNameLen, basePtr, baseLen)) return cur;
     cur = f.next;
   }
@@ -273,20 +273,20 @@ function makeMathCallee(origPtr: usize, pfxLen: i32, sfxPtr: usize, sfxLen: i32,
 
 function isF64TypeNode(typePtr: usize): bool {
   if (typePtr == 0) return false;
-  let t: AstNode = changetype<AstNode>(typePtr);
+  let t: AstNode = typePtr as AstNode;
   return t.kind == NK_TYPE_NAMED && sliceEq(t.namePtr, t.nameLen, "f64" as usize, 3);
 }
 
 function isPtrF64TypeNode(typePtr: usize): bool {
   if (typePtr == 0) return false;
-  let t: AstNode = changetype<AstNode>(typePtr);
+  let t: AstNode = typePtr as AstNode;
   return t.kind == NK_TYPE_NAMED && sliceEq(t.namePtr, t.nameLen, "ptr" as usize, 3) && isF64TypeNode(t.firstChild);
 }
 
 // Differentiate an expression AST node into a tangent expression AST node.
 function diffExpr(ctx: AdCtx, exprPtr: usize): usize {
   if (exprPtr == 0) return makeFloatLit(0.0, 0, 0);
-  let e: AstNode = changetype<AstNode>(exprPtr);
+  let e: AstNode = exprPtr as AstNode;
   let k: i32 = e.kind;
   let ln: i32 = e.line;
   let cl: i32 = e.col;
@@ -297,20 +297,20 @@ function diffExpr(ctx: AdCtx, exprPtr: usize): usize {
   if (k == NK_IDENT) {
     let vp: usize = findAdVar(ctx, e.namePtr, e.nameLen);
     if (vp == 0) return makeFloatLit(0.0, ln, cl);
-    let v: AdVar = changetype<AdVar>(vp);
+    let v: AdVar = vp as AdVar;
     return makeIdent(v.dNamePtr, v.dNameLen, ln, cl);
   }
-  if (k == NK_INDEX && e.left != 0 && changetype<AstNode>(e.left).kind == NK_IDENT) {
-    let arr: AstNode = changetype<AstNode>(e.left);
+  if (k == NK_INDEX && e.left != 0 && (e.left as AstNode).kind == NK_IDENT) {
+    let arr: AstNode = e.left as AstNode;
     let vp: usize = findAdVar(ctx, arr.namePtr, arr.nameLen);
     if (vp == 0) return makeFloatLit(0.0, ln, cl);
-    let v: AdVar = changetype<AdVar>(vp);
+    let v: AdVar = vp as AdVar;
     return makeIndexExpr(makeIdent(v.dNamePtr, v.dNameLen, ln, cl), cloneSubtree(e.right, false), ln, cl);
   }
   if (k == NK_UNARY && e.op == TK_MINUS) {
     let u: usize = newNode(NK_UNARY, ln, cl);
-    changetype<AstNode>(u).op = TK_MINUS;
-    changetype<AstNode>(u).left = diffExpr(ctx, e.left);
+    (u as AstNode).op = TK_MINUS;
+    (u as AstNode).left = diffExpr(ctx, e.left);
     return u;
   }
   if (k == NK_BINARY) {
@@ -338,7 +338,7 @@ function diffExpr(ctx: AdCtx, exprPtr: usize): usize {
     }
   }
   if (k == NK_CALL && e.left != 0) {
-    let cal: AstNode = changetype<AstNode>(e.left);
+    let cal: AstNode = e.left as AstNode;
     if (cal.kind == NK_IDENT) {
       let pfxLen: i32 = modPrefixLen(cal.namePtr, cal.nameLen);
       let basePtr: usize = cal.namePtr + (pfxLen as usize);
@@ -347,31 +347,31 @@ function diffExpr(ctx: AdCtx, exprPtr: usize): usize {
       // 1. Nested @autodiff function call -> foo__jvp(args..., d_f64_args...)
       let fnInfoPtr: usize = findAdFn(ctx.fns, basePtr, baseLen);
       if (fnInfoPtr != 0) {
-        let fnInfo: AdFnInfo = changetype<AdFnInfo>(fnInfoPtr);
-        let origFn: AstNode = changetype<AstNode>(fnInfo.origFnPtr);
+        let fnInfo: AdFnInfo = fnInfoPtr as AdFnInfo;
+        let origFn: AstNode = fnInfo.origFnPtr as AstNode;
         let argsHead: usize = 0;
         let argsTail: usize = 0;
         let aCur: usize = e.firstChild;
         while (aCur != 0) {
           let ca: usize = cloneSubtree(aCur, false);
           if (argsHead == 0) argsHead = ca;
-          else changetype<AstNode>(argsTail).next = ca;
+          else (argsTail as AstNode).next = ca;
           argsTail = ca;
-          aCur = changetype<AstNode>(aCur).next;
+          aCur = (aCur as AstNode).next;
         }
         // Append tangent args matching f64 parameters
         let pCur: usize = origFn.firstChild;
         aCur = e.firstChild;
         while (pCur != 0 && aCur != 0) {
-          let p: AstNode = changetype<AstNode>(pCur);
+          let p: AstNode = pCur as AstNode;
           if (p.kind == NK_PARAM && isF64TypeNode(p.typeNode)) {
             let da: usize = diffExpr(ctx, aCur);
             if (argsHead == 0) argsHead = da;
-            else changetype<AstNode>(argsTail).next = da;
+            else (argsTail as AstNode).next = da;
             argsTail = da;
           }
           pCur = p.next;
-          aCur = changetype<AstNode>(aCur).next;
+          aCur = (aCur as AstNode).next;
         }
         return makeCall(fnInfo.jvpNamePtr, fnInfo.jvpNameLen, argsHead, ln, cl);
       }
@@ -435,32 +435,32 @@ function diffExpr(ctx: AdCtx, exprPtr: usize): usize {
 }
 
 function insertShadowStmtBefore(parentBlk: usize, targetStmt: usize, newStmt: usize): void {
-  let pb: AstNode = changetype<AstNode>(parentBlk);
+  let pb: AstNode = parentBlk as AstNode;
   let cur: usize = pb.firstChild;
   let prev: usize = 0;
   while (cur != 0) {
     if (cur == targetStmt) {
-      changetype<AstNode>(newStmt).next = cur;
+      (newStmt as AstNode).next = cur;
       if (prev == 0) pb.firstChild = newStmt;
-      else changetype<AstNode>(prev).next = newStmt;
+      else (prev as AstNode).next = newStmt;
       return;
     }
     prev = cur;
-    cur = changetype<AstNode>(cur).next;
+    cur = (cur as AstNode).next;
   }
 }
 
 function insertShadowStmtAfter(targetStmt: usize, newStmt: usize): void {
-  let ts: AstNode = changetype<AstNode>(targetStmt);
-  changetype<AstNode>(newStmt).next = ts.next;
+  let ts: AstNode = targetStmt as AstNode;
+  (newStmt as AstNode).next = ts.next;
   ts.next = newStmt;
 }
 
 function transformStmtList(ctx: AdCtx, blkPtr: usize): void {
   if (blkPtr == 0) return;
-  let cur: usize = changetype<AstNode>(blkPtr).firstChild;
+  let cur: usize = (blkPtr as AstNode).firstChild;
   while (cur != 0) {
-    let st: AstNode = changetype<AstNode>(cur);
+    let st: AstNode = cur as AstNode;
     let nxt: usize = st.next;
     let k: i32 = st.kind;
 
@@ -468,7 +468,7 @@ function transformStmtList(ctx: AdCtx, blkPtr: usize): void {
       if (isF64TypeNode(st.typeNode)) {
         let v: AdVar = addAdVar(ctx, st.namePtr, st.nameLen, 0);
         let dLet: usize = newNode(NK_LET, st.line, st.col);
-        let dl: AstNode = changetype<AstNode>(dLet);
+        let dl: AstNode = dLet as AstNode;
         dl.namePtr = v.dNamePtr;
         dl.nameLen = v.dNameLen;
         dl.typeNode = makeF64Type(st.line, st.col);
@@ -476,28 +476,26 @@ function transformStmtList(ctx: AdCtx, blkPtr: usize): void {
         insertShadowStmtAfter(cur, dLet);
       }
     } else if (k == NK_EXPR_STMT && st.left != 0) {
-      let inner: AstNode = changetype<AstNode>(st.left);
+      let inner: AstNode = st.left as AstNode;
       let cBinOp: i32 = compoundBinOp(inner.op);
       if (inner.kind == NK_ASSIGN && (inner.op == TK_EQ || cBinOp != 0) && inner.left != 0) {
-        let lhs: AstNode = changetype<AstNode>(inner.left);
-        let effRhs: usize = cBinOp != 0
-          ? makeBinary(cBinOp, cloneSubtree(inner.left, false), cloneSubtree(inner.right, false), inner.line, inner.col)
-          : inner.right;
+        let lhs: AstNode = inner.left as AstNode;
+        let effRhs: usize = makeBinary(cBinOp, cloneSubtree(inner.left, false), cloneSubtree(inner.right, false), inner.line, inner.col) if cBinOp != 0 else inner.right;
         if (lhs.kind == NK_IDENT) {
           let vp: usize = findAdVar(ctx, lhs.namePtr, lhs.nameLen);
           if (vp != 0) {
-            let v: AdVar = changetype<AdVar>(vp);
+            let v: AdVar = vp as AdVar;
             let dAssign: usize = newNode(NK_ASSIGN, inner.line, inner.col);
-            let da: AstNode = changetype<AstNode>(dAssign);
+            let da: AstNode = dAssign as AstNode;
             da.op = TK_EQ;
             da.left = makeIdent(v.dNamePtr, v.dNameLen, inner.line, inner.col);
             da.right = diffExpr(ctx, effRhs);
             let dExprStmt: usize = newNode(NK_EXPR_STMT, inner.line, inner.col);
-            changetype<AstNode>(dExprStmt).left = dAssign;
+            (dExprStmt as AstNode).left = dAssign;
             insertShadowStmtBefore(blkPtr, cur, dExprStmt);
           }
-        } else if (lhs.kind == NK_INDEX && lhs.left != 0 && changetype<AstNode>(lhs.left).kind == NK_IDENT) {
-          let arr: AstNode = changetype<AstNode>(lhs.left);
+        } else if (lhs.kind == NK_INDEX && lhs.left != 0 && (lhs.left as AstNode).kind == NK_IDENT) {
+          let arr: AstNode = lhs.left as AstNode;
           if (ctx.hvpMode != 0 && sliceEq(arr.namePtr, arr.nameLen, "__ad_out_grad" as usize, 13)) {
             arr.namePtr = "__ad_out_hvp" as usize;
             arr.nameLen = 12;
@@ -505,15 +503,15 @@ function transformStmtList(ctx: AdCtx, blkPtr: usize): void {
           } else {
             let vp: usize = findAdVar(ctx, arr.namePtr, arr.nameLen);
             if (vp != 0) {
-              let v: AdVar = changetype<AdVar>(vp);
+              let v: AdVar = vp as AdVar;
               if (v.isPtr != 0) {
                 let dAssign: usize = newNode(NK_ASSIGN, inner.line, inner.col);
-                let da: AstNode = changetype<AstNode>(dAssign);
+                let da: AstNode = dAssign as AstNode;
                 da.op = TK_EQ;
                 da.left = makeIndexExpr(makeIdent(v.dNamePtr, v.dNameLen, inner.line, inner.col), cloneSubtree(lhs.right, false), inner.line, inner.col);
                 da.right = diffExpr(ctx, effRhs);
                 let dExprStmt: usize = newNode(NK_EXPR_STMT, inner.line, inner.col);
-                changetype<AstNode>(dExprStmt).left = dAssign;
+                (dExprStmt as AstNode).left = dAssign;
                 insertShadowStmtBefore(blkPtr, cur, dExprStmt);
               }
             }
@@ -527,8 +525,8 @@ function transformStmtList(ctx: AdCtx, blkPtr: usize): void {
     } else if (k == NK_IF) {
       if (st.right != 0) transformStmtList(ctx, st.right);
       if (st.extra != 0) {
-        if (changetype<AstNode>(st.extra).kind == NK_IF) {
-          let eIf: AstNode = changetype<AstNode>(st.extra);
+        if ((st.extra as AstNode).kind == NK_IF) {
+          let eIf: AstNode = st.extra as AstNode;
           if (eIf.right != 0) transformStmtList(ctx, eIf.right);
           if (eIf.extra != 0) transformStmtList(ctx, eIf.extra);
         } else {
@@ -548,7 +546,7 @@ function transformStmtList(ctx: AdCtx, blkPtr: usize): void {
 function hasAutodiffAnnotation(annChain: usize): bool {
   let cur: usize = annChain;
   while (cur != 0) {
-    let a: AstNode = changetype<AstNode>(cur);
+    let a: AstNode = cur as AstNode;
     if (a.kind == NK_ANNOTATION && sliceEq(a.namePtr, a.nameLen, "autodiff" as usize, 8)) {
       return true;
     }
@@ -558,9 +556,9 @@ function hasAutodiffAnnotation(annChain: usize): bool {
 }
 
 function buildJvpFn(origFnPtr: usize, fnsHead: usize): usize {
-  let orig: AstNode = changetype<AstNode>(origFnPtr);
+  let orig: AstNode = origFnPtr as AstNode;
   let jvpPtr: usize = cloneSubtree(origFnPtr, false);
-  let jvp: AstNode = changetype<AstNode>(jvpPtr);
+  let jvp: AstNode = jvpPtr as AstNode;
 
   let pfxLen: i32 = modPrefixLen(orig.namePtr, orig.nameLen);
   let baseNamePtr: usize = orig.namePtr + (pfxLen as usize);
@@ -573,7 +571,7 @@ function buildJvpFn(origFnPtr: usize, fnsHead: usize): usize {
   jvp.typeNode = 0;    // clear @autodiff annotation on generated fn
 
   let ctxPtr: usize = alloc(sizeof(AdCtx));
-  let ctx: AdCtx = changetype<AdCtx>(ctxPtr);
+  let ctx: AdCtx = ctxPtr as AdCtx;
   ctx.vars = 0;
   ctx.fns = fnsHead;
   ctx.hvpMode = 0;
@@ -584,26 +582,26 @@ function buildJvpFn(origFnPtr: usize, fnsHead: usize): usize {
   let pCur: usize = jvp.firstChild;
   let lastParam: usize = 0;
   while (pCur != 0) {
-    let p: AstNode = changetype<AstNode>(pCur);
+    let p: AstNode = pCur as AstNode;
     if (p.kind == NK_PARAM && isF64TypeNode(p.typeNode)) {
       let v: AdVar = addAdVar(ctx, p.namePtr, p.nameLen, 0);
       let tp: usize = newNode(NK_PARAM, p.line, p.col);
-      let tpd: AstNode = changetype<AstNode>(tp);
+      let tpd: AstNode = tp as AstNode;
       tpd.namePtr = v.dNamePtr;
       tpd.nameLen = v.dNameLen;
       tpd.typeNode = makeF64Type(p.line, p.col);
       if (tangentParams == 0) tangentParams = tp;
-      else changetype<AstNode>(tangentTail).next = tp;
+      else (tangentTail as AstNode).next = tp;
       tangentTail = tp;
     } else if (p.kind == NK_PARAM && isPtrF64TypeNode(p.typeNode)) {
       let v: AdVar = addAdVar(ctx, p.namePtr, p.nameLen, 1);
       let tp: usize = newNode(NK_PARAM, p.line, p.col);
-      let tpd: AstNode = changetype<AstNode>(tp);
+      let tpd: AstNode = tp as AstNode;
       tpd.namePtr = v.dNamePtr;
       tpd.nameLen = v.dNameLen;
       tpd.typeNode = makePtrF64Type(p.line, p.col);
       if (tangentParams == 0) tangentParams = tp;
-      else changetype<AstNode>(tangentTail).next = tp;
+      else (tangentTail as AstNode).next = tp;
       tangentTail = tp;
     }
     lastParam = pCur;
@@ -612,7 +610,7 @@ function buildJvpFn(origFnPtr: usize, fnsHead: usize): usize {
 
   if (tangentParams != 0) {
     if (lastParam == 0) jvp.firstChild = tangentParams;
-    else changetype<AstNode>(lastParam).next = tangentParams;
+    else (lastParam as AstNode).next = tangentParams;
   }
 
   if (jvp.right != 0) {
@@ -676,7 +674,7 @@ function addVjpVar(ctx: VjpCtx, namePtr: usize, nameLen: i32, paramIdx: i32): Vj
   let bLenBuf: ptr<i32> = alloc(4) as ptr<i32>;
   let bPtr: usize = makePrefixedName("__b_" as usize, 4, namePtr, nameLen, bLenBuf);
   let vp: usize = alloc(sizeof(VjpVar));
-  let v: VjpVar = changetype<VjpVar>(vp);
+  let v: VjpVar = vp as VjpVar;
   v.namePtr = namePtr;
   v.nameLen = nameLen;
   v.bNamePtr = bPtr;
@@ -690,7 +688,7 @@ function addVjpVar(ctx: VjpCtx, namePtr: usize, nameLen: i32, paramIdx: i32): Vj
 function findVjpVar(ctx: VjpCtx, namePtr: usize, nameLen: i32): usize {
   let cur: usize = ctx.vars;
   while (cur != 0) {
-    let v: VjpVar = changetype<VjpVar>(cur);
+    let v: VjpVar = cur as VjpVar;
     if (sliceEq(v.namePtr, v.nameLen, namePtr, nameLen)) return cur;
     cur = v.next;
   }
@@ -699,7 +697,7 @@ function findVjpVar(ctx: VjpCtx, namePtr: usize, nameLen: i32): usize {
 
 function makeLetF64Stmt(namePtr: usize, nameLen: i32, initExpr: usize, line: i32, col: i32): usize {
   let s: usize = newNode(NK_LET, line, col);
-  let nd: AstNode = changetype<AstNode>(s);
+  let nd: AstNode = s as AstNode;
   nd.namePtr = namePtr;
   nd.nameLen = nameLen;
   nd.typeNode = makeF64Type(line, col);
@@ -709,12 +707,12 @@ function makeLetF64Stmt(namePtr: usize, nameLen: i32, initExpr: usize, line: i32
 
 function makeLetBoolStmt(namePtr: usize, nameLen: i32, initExpr: usize, line: i32, col: i32): usize {
   let s: usize = newNode(NK_LET, line, col);
-  let nd: AstNode = changetype<AstNode>(s);
+  let nd: AstNode = s as AstNode;
   nd.namePtr = namePtr;
   nd.nameLen = nameLen;
   let bt: usize = newNode(NK_TYPE_NAMED, line, col);
-  changetype<AstNode>(bt).namePtr = "bool" as usize;
-  changetype<AstNode>(bt).nameLen = 4;
+  (bt as AstNode).namePtr = "bool" as usize;
+  (bt as AstNode).nameLen = 4;
   nd.typeNode = bt;
   nd.right = initExpr;
   return s;
@@ -722,18 +720,18 @@ function makeLetBoolStmt(namePtr: usize, nameLen: i32, initExpr: usize, line: i3
 
 function makeAssignStmt(lhsExpr: usize, rhsExpr: usize, line: i32, col: i32): usize {
   let a: usize = newNode(NK_ASSIGN, line, col);
-  let ad: AstNode = changetype<AstNode>(a);
+  let ad: AstNode = a as AstNode;
   ad.op = TK_EQ;
   ad.left = lhsExpr;
   ad.right = rhsExpr;
   let es: usize = newNode(NK_EXPR_STMT, line, col);
-  changetype<AstNode>(es).left = a;
+  (es as AstNode).left = a;
   return es;
 }
 
 function substIdentInExpr(exprPtr: usize, oldPtr: usize, oldLen: i32, newPtr: usize, newLen: i32): void {
   if (exprPtr == 0) return;
-  let e: AstNode = changetype<AstNode>(exprPtr);
+  let e: AstNode = exprPtr as AstNode;
   if (e.kind == NK_IDENT && sliceEq(e.namePtr, e.nameLen, oldPtr, oldLen)) {
     e.namePtr = newPtr;
     e.nameLen = newLen;
@@ -744,19 +742,19 @@ function substIdentInExpr(exprPtr: usize, oldPtr: usize, oldLen: i32, newPtr: us
   let ch: usize = e.firstChild;
   while (ch != 0) {
     substIdentInExpr(ch, oldPtr, oldLen, newPtr, newLen);
-    ch = changetype<AstNode>(ch).next;
+    ch = (ch as AstNode).next;
   }
 }
 
 function hasLoopStmt(stmtPtr: usize): bool {
   if (stmtPtr == 0) return false;
-  let s: AstNode = changetype<AstNode>(stmtPtr);
+  let s: AstNode = stmtPtr as AstNode;
   if (s.kind == NK_WHILE || s.kind == NK_FOR) return true;
   if (s.kind == NK_BLOCK) {
     let c: usize = s.firstChild;
     while (c != 0) {
       if (hasLoopStmt(c)) return true;
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
   } else if (s.kind == NK_IF) {
     if (hasLoopStmt(s.right)) return true;
@@ -767,7 +765,7 @@ function hasLoopStmt(stmtPtr: usize): bool {
 
 function prependNodeToList(headPtr: ptr<usize>, nodePtr: usize): void {
   if (nodePtr == 0) return;
-  changetype<AstNode>(nodePtr).next = headPtr[0];
+  (nodePtr as AstNode).next = headPtr[0];
   headPtr[0] = nodePtr;
 }
 
@@ -775,13 +773,13 @@ function appendClonedListToBlock(blkPtr: usize, listHead: usize): void {
   let cur: usize = listHead;
   while (cur != 0) {
     appendChild(blkPtr, cloneSubtree(cur, false));
-    cur = changetype<AstNode>(cur).next;
+    cur = (cur as AstNode).next;
   }
 }
 
 function emitBackprop(ctx: VjpCtx, exprPtr: usize, adjExpr: usize, outBlk: usize): void {
   if (exprPtr == 0) return;
-  let e: AstNode = changetype<AstNode>(exprPtr);
+  let e: AstNode = exprPtr as AstNode;
   let k: i32 = e.kind;
   let ln: i32 = e.line;
   let cl: i32 = e.col;
@@ -791,18 +789,18 @@ function emitBackprop(ctx: VjpCtx, exprPtr: usize, adjExpr: usize, outBlk: usize
   if (k == NK_IDENT) {
     let vp: usize = findVjpVar(ctx, e.namePtr, e.nameLen);
     if (vp == 0) return;
-    let v: VjpVar = changetype<VjpVar>(vp);
+    let v: VjpVar = vp as VjpVar;
     let lhs: usize = makeIdent(v.bNamePtr, v.bNameLen, ln, cl);
     let rhs: usize = makeBinary(TK_PLUS, makeIdent(v.bNamePtr, v.bNameLen, ln, cl), adjExpr, ln, cl);
     appendChild(outBlk, makeAssignStmt(lhs, rhs, ln, cl));
     return;
   }
 
-  if (k == NK_INDEX && e.left != 0 && changetype<AstNode>(e.left).kind == NK_IDENT) {
-    let arr: AstNode = changetype<AstNode>(e.left);
+  if (k == NK_INDEX && e.left != 0 && (e.left as AstNode).kind == NK_IDENT) {
+    let arr: AstNode = e.left as AstNode;
     let vp: usize = findVjpVar(ctx, arr.namePtr, arr.nameLen);
     if (vp == 0) return;
-    let v: VjpVar = changetype<VjpVar>(vp);
+    let v: VjpVar = vp as VjpVar;
     let lhsIdx: usize = makeIndexExpr(makeIdent(v.bNamePtr, v.bNameLen, ln, cl), cloneSubtree(e.right, false), ln, cl);
     let rhsIdx: usize = makeIndexExpr(makeIdent(v.bNamePtr, v.bNameLen, ln, cl), cloneSubtree(e.right, false), ln, cl);
     let rhs: usize = makeBinary(TK_PLUS, rhsIdx, adjExpr, ln, cl);
@@ -862,7 +860,7 @@ function emitBackprop(ctx: VjpCtx, exprPtr: usize, adjExpr: usize, outBlk: usize
   }
 
   if (k == NK_CALL && e.left != 0) {
-    let cal: AstNode = changetype<AstNode>(e.left);
+    let cal: AstNode = e.left as AstNode;
     if (cal.kind == NK_IDENT) {
       let pfxLen: i32 = modPrefixLen(cal.namePtr, cal.nameLen);
       let basePtr: usize = cal.namePtr + (pfxLen as usize);
@@ -871,8 +869,8 @@ function emitBackprop(ctx: VjpCtx, exprPtr: usize, adjExpr: usize, outBlk: usize
       // Nested @autodiff function call -> backprop through bar__jvp unit tangents
       let fnInfoPtr: usize = findAdFn(ctx.fns, basePtr, baseLen);
       if (fnInfoPtr != 0) {
-        let fnInfo: AdFnInfo = changetype<AdFnInfo>(fnInfoPtr);
-        let origFn: AstNode = changetype<AstNode>(fnInfo.origFnPtr);
+        let fnInfo: AdFnInfo = fnInfoPtr as AdFnInfo;
+        let origFn: AstNode = fnInfo.origFnPtr as AstNode;
         let aLenBuf: ptr<i32> = alloc(4) as ptr<i32>;
         let aName: usize = nextVjpName(ctx, "__adj_" as usize, 6, aLenBuf);
         appendChild(outBlk, makeLetF64Stmt(aName, aLenBuf[0], adjExpr, ln, cl));
@@ -881,7 +879,7 @@ function emitBackprop(ctx: VjpCtx, exprPtr: usize, adjExpr: usize, outBlk: usize
         let aCur: usize = e.firstChild;
         let fIdx: i32 = 0;
         while (pCur != 0 && aCur != 0) {
-          let p: AstNode = changetype<AstNode>(pCur);
+          let p: AstNode = pCur as AstNode;
           if (p.kind == NK_PARAM && isF64TypeNode(p.typeNode)) {
             let argsHead: usize = 0;
             let argsTail: usize = 0;
@@ -889,18 +887,18 @@ function emitBackprop(ctx: VjpCtx, exprPtr: usize, adjExpr: usize, outBlk: usize
             while (caCur != 0) {
               let cArg: usize = cloneSubtree(caCur, false);
               if (argsHead == 0) argsHead = cArg;
-              else changetype<AstNode>(argsTail).next = cArg;
+              else (argsTail as AstNode).next = cArg;
               argsTail = cArg;
-              caCur = changetype<AstNode>(caCur).next;
+              caCur = (caCur as AstNode).next;
             }
             let p2Cur: usize = origFn.firstChild;
             let jIdx: i32 = 0;
             while (p2Cur != 0) {
-              let p2: AstNode = changetype<AstNode>(p2Cur);
+              let p2: AstNode = p2Cur as AstNode;
               if (p2.kind == NK_PARAM && isF64TypeNode(p2.typeNode)) {
-                let tLit: usize = makeFloatLit(jIdx == fIdx ? 1.0 : 0.0, ln, cl);
+                let tLit: usize = makeFloatLit(1.0 if jIdx == fIdx else 0.0, ln, cl);
                 if (argsHead == 0) argsHead = tLit;
-                else changetype<AstNode>(argsTail).next = tLit;
+                else (argsTail as AstNode).next = tLit;
                 argsTail = tLit;
                 jIdx += 1;
               }
@@ -912,7 +910,7 @@ function emitBackprop(ctx: VjpCtx, exprPtr: usize, adjExpr: usize, outBlk: usize
             fIdx += 1;
           }
           pCur = p.next;
-          aCur = changetype<AstNode>(aCur).next;
+          aCur = (aCur as AstNode).next;
         }
         return;
       }
@@ -968,14 +966,14 @@ function emitBackprop(ctx: VjpCtx, exprPtr: usize, adjExpr: usize, outBlk: usize
 }
 
 function transformVjpBlock(ctx: VjpCtx, srcBlkPtr: usize, enclosingRevHead: usize, outRevHeadPtr: ptr<usize>): usize {
-  let srcBlk: AstNode = changetype<AstNode>(srcBlkPtr);
+  let srcBlk: AstNode = srcBlkPtr as AstNode;
   let fwdBlk: usize = newNode(NK_BLOCK, srcBlk.line, srcBlk.col);
   let revHeadPtr: ptr<usize> = alloc(sizeof(usize)) as ptr<usize>;
   revHeadPtr[0] = 0;
 
   let cur: usize = srcBlk.firstChild;
   while (cur != 0) {
-    let st: AstNode = changetype<AstNode>(cur);
+    let st: AstNode = cur as AstNode;
     let k: i32 = st.kind;
     let ln: i32 = st.line;
     let cl: i32 = st.col;
@@ -991,14 +989,14 @@ function transformVjpBlock(ctx: VjpCtx, srcBlkPtr: usize, enclosingRevHead: usiz
           prependNodeToList(revHeadPtr, rBlk);
         }
       }
-    } else if (k == NK_EXPR_STMT && st.left != 0 && changetype<AstNode>(st.left).kind == NK_ASSIGN) {
-      let inner: AstNode = changetype<AstNode>(st.left);
+    } else if (k == NK_EXPR_STMT && st.left != 0 && (st.left as AstNode).kind == NK_ASSIGN) {
+      let inner: AstNode = st.left as AstNode;
       let cBinOp: i32 = compoundBinOp(inner.op);
-      if ((inner.op == TK_EQ || cBinOp != 0) && inner.left != 0 && changetype<AstNode>(inner.left).kind == NK_IDENT) {
-        let lhs: AstNode = changetype<AstNode>(inner.left);
+      if ((inner.op == TK_EQ || cBinOp != 0) && inner.left != 0 && (inner.left as AstNode).kind == NK_IDENT) {
+        let lhs: AstNode = inner.left as AstNode;
         let vp: usize = findVjpVar(ctx, lhs.namePtr, lhs.nameLen);
         if (vp != 0) {
-          let v: VjpVar = changetype<VjpVar>(vp);
+          let v: VjpVar = vp as VjpVar;
           let sLenBuf: ptr<i32> = alloc(4) as ptr<i32>;
           let sName: usize = nextVjpName(ctx, "__ad_s_" as usize, 7, sLenBuf);
           appendChild(fwdBlk, makeLetF64Stmt(sName, sLenBuf[0], makeIdent(v.namePtr, v.nameLen, ln, cl), ln, cl));
@@ -1009,12 +1007,10 @@ function transformVjpBlock(ctx: VjpCtx, srcBlkPtr: usize, enclosingRevHead: usiz
           let btName: usize = nextVjpName(ctx, "__b_t_" as usize, 6, btLenBuf);
           appendChild(rBlk, makeLetF64Stmt(btName, btLenBuf[0], makeIdent(v.bNamePtr, v.bNameLen, ln, cl), ln, cl));
           appendChild(rBlk, makeAssignStmt(makeIdent(v.bNamePtr, v.bNameLen, ln, cl), makeFloatLit(0.0, ln, cl), ln, cl));
-          let rhsClone: usize = cBinOp != 0
-            ? makeBinary(cBinOp, cloneSubtree(inner.left, false), cloneSubtree(inner.right, false), ln, cl)
-            : cloneSubtree(inner.right, false);
+          let rhsClone: usize = makeBinary(cBinOp, cloneSubtree(inner.left, false), cloneSubtree(inner.right, false), ln, cl) if cBinOp != 0 else cloneSubtree(inner.right, false);
           substIdentInExpr(rhsClone, v.namePtr, v.nameLen, sName, sLenBuf[0]);
           let aliasPtr: usize = alloc(sizeof(VjpVar));
-          let al: VjpVar = changetype<VjpVar>(aliasPtr);
+          let al: VjpVar = aliasPtr as VjpVar;
           al.namePtr = sName;
           al.nameLen = sLenBuf[0];
           al.bNamePtr = v.bNamePtr;
@@ -1039,17 +1035,17 @@ function transformVjpBlock(ctx: VjpCtx, srcBlkPtr: usize, enclosingRevHead: usiz
       let combBlk: usize = newNode(NK_BLOCK, ln, cl);
       appendClonedListToBlock(combBlk, revHeadPtr[0]);
       appendClonedListToBlock(combBlk, enclosingRevHead);
-      let combHead: usize = changetype<AstNode>(combBlk).firstChild;
+      let combHead: usize = (combBlk as AstNode).firstChild;
 
       let thenRevPtr: ptr<usize> = alloc(sizeof(usize)) as ptr<usize>;
       thenRevPtr[0] = 0;
-      let fwdThen: usize = st.right != 0 ? transformVjpBlock(ctx, st.right, combHead, thenRevPtr) : newNode(NK_BLOCK, ln, cl);
+      let fwdThen: usize = transformVjpBlock(ctx, st.right, combHead, thenRevPtr) if st.right != 0 else newNode(NK_BLOCK, ln, cl);
 
       let elseRevPtr: ptr<usize> = alloc(sizeof(usize)) as ptr<usize>;
       elseRevPtr[0] = 0;
       let fwdElse: usize = 0;
       if (st.extra != 0) {
-        let exNode: AstNode = changetype<AstNode>(st.extra);
+        let exNode: AstNode = st.extra as AstNode;
         let srcElseBlk: usize = st.extra;
         if (exNode.kind != NK_BLOCK) {
           srcElseBlk = newNode(NK_BLOCK, exNode.line, exNode.col);
@@ -1059,7 +1055,7 @@ function transformVjpBlock(ctx: VjpCtx, srcBlkPtr: usize, enclosingRevHead: usiz
       }
 
       let fwdIf: usize = newNode(NK_IF, ln, cl);
-      let fi: AstNode = changetype<AstNode>(fwdIf);
+      let fi: AstNode = fwdIf as AstNode;
       fi.left = makeIdent(cName, cLenBuf[0], ln, cl);
       fi.right = fwdThen;
       fi.extra = fwdElse;
@@ -1073,7 +1069,7 @@ function transformVjpBlock(ctx: VjpCtx, srcBlkPtr: usize, enclosingRevHead: usiz
         appendClonedListToBlock(revElseBlk, elseRevPtr[0]);
       }
       let revIf: usize = newNode(NK_IF, ln, cl);
-      let ri: AstNode = changetype<AstNode>(revIf);
+      let ri: AstNode = revIf as AstNode;
       ri.left = makeIdent(cName, cLenBuf[0], ln, cl);
       ri.right = revThenBlk;
       ri.extra = revElseBlk;
@@ -1089,7 +1085,7 @@ function transformVjpBlock(ctx: VjpCtx, srcBlkPtr: usize, enclosingRevHead: usiz
 
       let pv: usize = ctx.vars;
       while (pv != 0) {
-        let v: VjpVar = changetype<VjpVar>(pv);
+        let v: VjpVar = pv as VjpVar;
         if (v.paramIdx >= 0) {
           let dst: usize = makeIndex(makeIdent(ctx.outGradPtr, ctx.outGradLen, ln, cl), v.paramIdx, ln, cl);
           appendChild(fwdBlk, makeAssignStmt(dst, makeIdent(v.bNamePtr, v.bNameLen, ln, cl), ln, cl));
@@ -1098,7 +1094,7 @@ function transformVjpBlock(ctx: VjpCtx, srcBlkPtr: usize, enclosingRevHead: usiz
       }
 
       let retNode: usize = newNode(NK_RETURN, ln, cl);
-      changetype<AstNode>(retNode).left = makeIdent(rName, rLenBuf[0], ln, cl);
+      (retNode as AstNode).left = makeIdent(rName, rLenBuf[0], ln, cl);
       appendChild(fwdBlk, retNode);
     } else {
       appendChild(fwdBlk, cloneSubtree(cur, false));
@@ -1112,9 +1108,9 @@ function transformVjpBlock(ctx: VjpCtx, srcBlkPtr: usize, enclosingRevHead: usiz
 }
 
 function buildVjpFn(origFnPtr: usize, fnsHead: usize, jvpNamePtr: usize, jvpNameLen: i32): usize {
-  let orig: AstNode = changetype<AstNode>(origFnPtr);
+  let orig: AstNode = origFnPtr as AstNode;
   let vjpPtr: usize = cloneSubtree(origFnPtr, false);
-  let vjp: AstNode = changetype<AstNode>(vjpPtr);
+  let vjp: AstNode = vjpPtr as AstNode;
 
   let pfxLen: i32 = modPrefixLen(orig.namePtr, orig.nameLen);
   let baseNamePtr: usize = orig.namePtr + (pfxLen as usize);
@@ -1127,7 +1123,7 @@ function buildVjpFn(origFnPtr: usize, fnsHead: usize, jvpNamePtr: usize, jvpName
   vjp.typeNode = 0;
 
   let ctxPtr: usize = alloc(sizeof(VjpCtx));
-  let ctx: VjpCtx = changetype<VjpCtx>(ctxPtr);
+  let ctx: VjpCtx = ctxPtr as VjpCtx;
   ctx.vars = 0;
   ctx.fns = fnsHead;
   ctx.nextId = 0;
@@ -1140,19 +1136,19 @@ function buildVjpFn(origFnPtr: usize, fnsHead: usize, jvpNamePtr: usize, jvpName
   let ptrParamsHead: usize = 0;
   let ptrParamsTail: usize = 0;
   while (pCur != 0) {
-    let p: AstNode = changetype<AstNode>(pCur);
+    let p: AstNode = pCur as AstNode;
     if (p.kind == NK_PARAM && isF64TypeNode(p.typeNode)) {
       addVjpVar(ctx, p.namePtr, p.nameLen, numF64Params);
       numF64Params += 1;
     } else if (p.kind == NK_PARAM && isPtrF64TypeNode(p.typeNode)) {
       let bv: VjpVar = addVjpVar(ctx, p.namePtr, p.nameLen, -2);
       let bp: usize = newNode(NK_PARAM, p.line, p.col);
-      let bpd: AstNode = changetype<AstNode>(bp);
+      let bpd: AstNode = bp as AstNode;
       bpd.namePtr = bv.bNamePtr;
       bpd.nameLen = bv.bNameLen;
       bpd.typeNode = makePtrF64Type(p.line, p.col);
       if (ptrParamsHead == 0) ptrParamsHead = bp;
-      else changetype<AstNode>(ptrParamsTail).next = bp;
+      else (ptrParamsTail as AstNode).next = bp;
       ptrParamsTail = bp;
     }
     lastParam = pCur;
@@ -1161,24 +1157,24 @@ function buildVjpFn(origFnPtr: usize, fnsHead: usize, jvpNamePtr: usize, jvpName
 
   if (ptrParamsHead != 0) {
     if (lastParam == 0) vjp.firstChild = ptrParamsHead;
-    else changetype<AstNode>(lastParam).next = ptrParamsHead;
+    else (lastParam as AstNode).next = ptrParamsHead;
     lastParam = ptrParamsTail;
   }
 
   if (numF64Params > 0 || ptrParamsHead == 0) {
     let outParam: usize = newNode(NK_PARAM, orig.line, orig.col);
-    let opd: AstNode = changetype<AstNode>(outParam);
+    let opd: AstNode = outParam as AstNode;
     opd.namePtr = ctx.outGradPtr;
     opd.nameLen = ctx.outGradLen;
     opd.typeNode = makePtrF64Type(orig.line, orig.col);
     if (lastParam == 0) vjp.firstChild = outParam;
-    else changetype<AstNode>(lastParam).next = outParam;
+    else (lastParam as AstNode).next = outParam;
   }
 
   if (vjp.right != 0) {
     if (hasLoopStmt(vjp.right)) {
       // Loop fallback: populate outGrad[k] via unit-seed JVP calls, then run primal body.
-      let origBlk: AstNode = changetype<AstNode>(vjp.right);
+      let origBlk: AstNode = vjp.right as AstNode;
       let newBlk: usize = newNode(NK_BLOCK, origBlk.line, origBlk.col);
       let k: i32 = 0;
       while (k < numF64Params) {
@@ -1186,20 +1182,20 @@ function buildVjpFn(origFnPtr: usize, fnsHead: usize, jvpNamePtr: usize, jvpName
         let argsTail: usize = 0;
         let pc: usize = orig.firstChild;
         while (pc != 0) {
-          let pn: AstNode = changetype<AstNode>(pc);
+          let pn: AstNode = pc as AstNode;
           if (pn.kind == NK_PARAM) {
             let argId: usize = makeIdent(pn.namePtr, pn.nameLen, orig.line, orig.col);
             if (argsHead == 0) argsHead = argId;
-            else changetype<AstNode>(argsTail).next = argId;
+            else (argsTail as AstNode).next = argId;
             argsTail = argId;
           }
           pc = pn.next;
         }
         let j: i32 = 0;
         while (j < numF64Params) {
-          let tLit: usize = makeFloatLit(j == k ? 1.0 : 0.0, orig.line, orig.col);
+          let tLit: usize = makeFloatLit(1.0 if j == k else 0.0, orig.line, orig.col);
           if (argsHead == 0) argsHead = tLit;
-          else changetype<AstNode>(argsTail).next = tLit;
+          else (argsTail as AstNode).next = tLit;
           argsTail = tLit;
           j += 1;
         }
@@ -1210,8 +1206,8 @@ function buildVjpFn(origFnPtr: usize, fnsHead: usize, jvpNamePtr: usize, jvpName
       }
       let oc: usize = origBlk.firstChild;
       while (oc != 0) {
-        let nextOc: usize = changetype<AstNode>(oc).next;
-        changetype<AstNode>(oc).next = 0;
+        let nextOc: usize = (oc as AstNode).next;
+        (oc as AstNode).next = 0;
         appendChild(newBlk, oc);
         oc = nextOc;
       }
@@ -1223,11 +1219,11 @@ function buildVjpFn(origFnPtr: usize, fnsHead: usize, jvpNamePtr: usize, jvpName
       // Prepend zero-initialized parameter adjoints `__b_<param>: f64 = 0.0` at top of vjpBlk
       let pv: usize = ctx.vars;
       while (pv != 0) {
-        let v: VjpVar = changetype<VjpVar>(pv);
+        let v: VjpVar = pv as VjpVar;
         if (v.paramIdx >= 0) {
           let initB: usize = makeLetF64Stmt(v.bNamePtr, v.bNameLen, makeFloatLit(0.0, orig.line, orig.col), orig.line, orig.col);
-          let vb: AstNode = changetype<AstNode>(vjpBlk);
-          changetype<AstNode>(initB).next = vb.firstChild;
+          let vb: AstNode = vjpBlk as AstNode;
+          (initB as AstNode).next = vb.firstChild;
           vb.firstChild = initB;
         }
         pv = v.next;
@@ -1240,9 +1236,9 @@ function buildVjpFn(origFnPtr: usize, fnsHead: usize, jvpNamePtr: usize, jvpName
 }
 
 function buildHvpFn(origFnPtr: usize, fnsHead: usize, vjpFnPtr: usize): usize {
-  let orig: AstNode = changetype<AstNode>(origFnPtr);
+  let orig: AstNode = origFnPtr as AstNode;
   let hvpPtr: usize = cloneSubtree(vjpFnPtr, false);
-  let hvp: AstNode = changetype<AstNode>(hvpPtr);
+  let hvp: AstNode = hvpPtr as AstNode;
 
   let pfxLen: i32 = modPrefixLen(orig.namePtr, orig.nameLen);
   let baseNamePtr: usize = orig.namePtr + (pfxLen as usize);
@@ -1255,7 +1251,7 @@ function buildHvpFn(origFnPtr: usize, fnsHead: usize, vjpFnPtr: usize): usize {
   hvp.typeNode = 0;
 
   let ctxPtr: usize = alloc(sizeof(AdCtx));
-  let ctx: AdCtx = changetype<AdCtx>(ctxPtr);
+  let ctx: AdCtx = ctxPtr as AdCtx;
   ctx.vars = 0;
   ctx.fns = fnsHead;
   ctx.hvpMode = 1;
@@ -1269,7 +1265,7 @@ function buildHvpFn(origFnPtr: usize, fnsHead: usize, vjpFnPtr: usize): usize {
 
   let pCur: usize = hvp.firstChild;
   while (pCur != 0) {
-    let p: AstNode = changetype<AstNode>(pCur);
+    let p: AstNode = pCur as AstNode;
     let nxtP: usize = p.next;
     p.next = 0;
     if (p.kind == NK_PARAM && sliceEq(p.namePtr, p.nameLen, "__ad_out_grad" as usize, 13)) {
@@ -1278,28 +1274,28 @@ function buildHvpFn(origFnPtr: usize, fnsHead: usize, vjpFnPtr: usize): usize {
       outHvpParam = pCur;
     } else {
       if (newParamsHead == 0) newParamsHead = pCur;
-      else changetype<AstNode>(newParamsTail).next = pCur;
+      else (newParamsTail as AstNode).next = pCur;
       newParamsTail = pCur;
 
       if (p.kind == NK_PARAM && isF64TypeNode(p.typeNode)) {
         let v: AdVar = addAdVar(ctx, p.namePtr, p.nameLen, 0);
         let tp: usize = newNode(NK_PARAM, p.line, p.col);
-        let tpd: AstNode = changetype<AstNode>(tp);
+        let tpd: AstNode = tp as AstNode;
         tpd.namePtr = v.dNamePtr;
         tpd.nameLen = v.dNameLen;
         tpd.typeNode = makeF64Type(p.line, p.col);
         if (tangentParams == 0) tangentParams = tp;
-        else changetype<AstNode>(tangentTail).next = tp;
+        else (tangentTail as AstNode).next = tp;
         tangentTail = tp;
       } else if (p.kind == NK_PARAM && isPtrF64TypeNode(p.typeNode)) {
         let v: AdVar = addAdVar(ctx, p.namePtr, p.nameLen, 1);
         let tp: usize = newNode(NK_PARAM, p.line, p.col);
-        let tpd: AstNode = changetype<AstNode>(tp);
+        let tpd: AstNode = tp as AstNode;
         tpd.namePtr = v.dNamePtr;
         tpd.nameLen = v.dNameLen;
         tpd.typeNode = makePtrF64Type(p.line, p.col);
         if (tangentParams == 0) tangentParams = tp;
-        else changetype<AstNode>(tangentTail).next = tp;
+        else (tangentTail as AstNode).next = tp;
         tangentTail = tp;
       }
     }
@@ -1308,12 +1304,12 @@ function buildHvpFn(origFnPtr: usize, fnsHead: usize, vjpFnPtr: usize): usize {
 
   if (tangentParams != 0) {
     if (newParamsHead == 0) newParamsHead = tangentParams;
-    else changetype<AstNode>(newParamsTail).next = tangentParams;
+    else (newParamsTail as AstNode).next = tangentParams;
     newParamsTail = tangentTail;
   }
   if (outHvpParam != 0) {
     if (newParamsHead == 0) newParamsHead = outHvpParam;
-    else changetype<AstNode>(newParamsTail).next = outHvpParam;
+    else (newParamsTail as AstNode).next = outHvpParam;
   }
   hvp.firstChild = newParamsHead;
 
@@ -1324,12 +1320,12 @@ function buildHvpFn(origFnPtr: usize, fnsHead: usize, vjpFnPtr: usize): usize {
 }
 
 function buildLoopHvpFn(origFnPtr: usize, jvpFnPtr: usize, jvpNamePtr: usize, jvpNameLen: i32): usize {
-  let orig: AstNode = changetype<AstNode>(origFnPtr);
+  let orig: AstNode = origFnPtr as AstNode;
   let numF64: i32 = 0;
   let hasPtr: bool = false;
   let pc0: usize = orig.firstChild;
   while (pc0 != 0) {
-    let pn0: AstNode = changetype<AstNode>(pc0);
+    let pn0: AstNode = pc0 as AstNode;
     if (pn0.kind == NK_PARAM) {
       if (isF64TypeNode(pn0.typeNode)) numF64 += 1;
       else if (isPtrF64TypeNode(pn0.typeNode)) hasPtr = true;
@@ -1339,7 +1335,7 @@ function buildLoopHvpFn(origFnPtr: usize, jvpFnPtr: usize, jvpNamePtr: usize, jv
   if (numF64 == 0 || hasPtr) return 0;
 
   let hvpPtr: usize = cloneSubtree(jvpFnPtr, false);
-  let hvp: AstNode = changetype<AstNode>(hvpPtr);
+  let hvp: AstNode = hvpPtr as AstNode;
   let pfxLen: i32 = modPrefixLen(orig.namePtr, orig.nameLen);
   let baseNamePtr: usize = orig.namePtr + (pfxLen as usize);
   let baseNameLen: i32 = orig.nameLen - pfxLen;
@@ -1351,7 +1347,7 @@ function buildLoopHvpFn(origFnPtr: usize, jvpFnPtr: usize, jvpNamePtr: usize, jv
   hvp.typeNode = 0;
 
   let outParam: usize = newNode(NK_PARAM, orig.line, orig.col);
-  let opd: AstNode = changetype<AstNode>(outParam);
+  let opd: AstNode = outParam as AstNode;
   opd.namePtr = "__ad_out_hvp" as usize;
   opd.nameLen = 12;
   opd.typeNode = makePtrF64Type(orig.line, orig.col);
@@ -1370,10 +1366,10 @@ function buildLoopHvpFn(origFnPtr: usize, jvpFnPtr: usize, jvpNamePtr: usize, jv
     let argsPTail: usize = 0;
     let argsMHead: usize = 0;
     let argsMTail: usize = 0;
-    let jCur: usize = jvpFnPtr != 0 ? changetype<AstNode>(jvpFnPtr).firstChild : 0;
+    let jCur: usize = (jvpFnPtr as AstNode).firstChild if jvpFnPtr != 0 else 0;
     let fIdx: i32 = 0;
     while (jCur != 0) {
-      let jp: AstNode = changetype<AstNode>(jCur);
+      let jp: AstNode = jCur as AstNode;
       if (jp.kind == NK_PARAM) {
         let argP: usize = makeIdent(jp.namePtr, jp.nameLen, ln, cl);
         let argM: usize = makeIdent(jp.namePtr, jp.nameLen, ln, cl);
@@ -1385,10 +1381,10 @@ function buildLoopHvpFn(origFnPtr: usize, jvpFnPtr: usize, jvpNamePtr: usize, jv
           fIdx += 1;
         }
         if (argsPHead == 0) argsPHead = argP;
-        else changetype<AstNode>(argsPTail).next = argP;
+        else (argsPTail as AstNode).next = argP;
         argsPTail = argP;
         if (argsMHead == 0) argsMHead = argM;
-        else changetype<AstNode>(argsMTail).next = argM;
+        else (argsMTail as AstNode).next = argM;
         argsMTail = argM;
       }
       jCur = jp.next;
@@ -1404,19 +1400,19 @@ function buildLoopHvpFn(origFnPtr: usize, jvpFnPtr: usize, jvpNamePtr: usize, jv
   // Return directional derivative foo__jvp(x..., v...)
   let retArgsHead: usize = 0;
   let retArgsTail: usize = 0;
-  let jCur2: usize = jvpFnPtr != 0 ? changetype<AstNode>(jvpFnPtr).firstChild : 0;
+  let jCur2: usize = (jvpFnPtr as AstNode).firstChild if jvpFnPtr != 0 else 0;
   while (jCur2 != 0) {
-    let jp2: AstNode = changetype<AstNode>(jCur2);
+    let jp2: AstNode = jCur2 as AstNode;
     if (jp2.kind == NK_PARAM) {
       let a2: usize = makeIdent(jp2.namePtr, jp2.nameLen, ln, cl);
       if (retArgsHead == 0) retArgsHead = a2;
-      else changetype<AstNode>(retArgsTail).next = a2;
+      else (retArgsTail as AstNode).next = a2;
       retArgsTail = a2;
     }
     jCur2 = jp2.next;
   }
   let retNode: usize = newNode(NK_RETURN, ln, cl);
-  changetype<AstNode>(retNode).left = makeCall(jvpNamePtr, jvpNameLen, retArgsHead, ln, cl);
+  (retNode as AstNode).left = makeCall(jvpNamePtr, jvpNameLen, retArgsHead, ln, cl);
   appendChild(blk, retNode);
   hvp.right = blk;
   return hvpPtr;
@@ -1424,14 +1420,14 @@ function buildLoopHvpFn(origFnPtr: usize, jvpFnPtr: usize, jvpNamePtr: usize, jv
 
 export function autodiffProgram(progPtr: usize): void {
   if (progPtr == 0) return;
-  let prog: AstNode = changetype<AstNode>(progPtr);
+  let prog: AstNode = progPtr as AstNode;
 
   // Pass 1: collect all @autodiff functions so nested calls resolve regardless of declaration order
   let fnsHead: usize = 0;
   let fnsTail: usize = 0;
   let cur: usize = prog.firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0 && hasAutodiffAnnotation(d.typeNode)) {
       let pfxLen: i32 = modPrefixLen(d.namePtr, d.nameLen);
       let basePtr: usize = d.namePtr + (pfxLen as usize);
@@ -1440,7 +1436,7 @@ export function autodiffProgram(progPtr: usize): void {
       let jvpNamePtr: usize = makeSuffixedName(basePtr, baseLen, "__jvp" as usize, 5, jvpLenBuf);
 
       let infoPtr: usize = alloc(sizeof(AdFnInfo));
-      let info: AdFnInfo = changetype<AdFnInfo>(infoPtr);
+      let info: AdFnInfo = infoPtr as AdFnInfo;
       info.baseNamePtr = basePtr;
       info.baseNameLen = baseLen;
       info.origFnPtr = cur;
@@ -1448,7 +1444,7 @@ export function autodiffProgram(progPtr: usize): void {
       info.jvpNameLen = jvpLenBuf[0];
       info.next = 0;
       if (fnsHead == 0) fnsHead = infoPtr;
-      else changetype<AdFnInfo>(fnsTail).next = infoPtr;
+      else (fnsTail as AdFnInfo).next = infoPtr;
       fnsTail = infoPtr;
     }
     cur = d.next;
@@ -1461,25 +1457,25 @@ export function autodiffProgram(progPtr: usize): void {
   let generatedTail: usize = 0;
   let fCur: usize = fnsHead;
   while (fCur != 0) {
-    let info: AdFnInfo = changetype<AdFnInfo>(fCur);
+    let info: AdFnInfo = fCur as AdFnInfo;
     let jvpFn: usize = buildJvpFn(info.origFnPtr, fnsHead);
     if (generatedHead == 0) generatedHead = jvpFn;
-    else changetype<AstNode>(generatedTail).next = jvpFn;
+    else (generatedTail as AstNode).next = jvpFn;
     generatedTail = jvpFn;
 
     let vjpFn: usize = buildVjpFn(info.origFnPtr, fnsHead, info.jvpNamePtr, info.jvpNameLen);
-    changetype<AstNode>(generatedTail).next = vjpFn;
+    (generatedTail as AstNode).next = vjpFn;
     generatedTail = vjpFn;
 
-    let origNode: AstNode = changetype<AstNode>(info.origFnPtr);
+    let origNode: AstNode = info.origFnPtr as AstNode;
     if (origNode.right != 0 && !hasLoopStmt(origNode.right)) {
       let hvpFn: usize = buildHvpFn(info.origFnPtr, fnsHead, vjpFn);
-      changetype<AstNode>(generatedTail).next = hvpFn;
+      (generatedTail as AstNode).next = hvpFn;
       generatedTail = hvpFn;
     } else if (origNode.right != 0 && hasLoopStmt(origNode.right)) {
       let loopHvp: usize = buildLoopHvpFn(info.origFnPtr, jvpFn, info.jvpNamePtr, info.jvpNameLen);
       if (loopHvp != 0) {
-        changetype<AstNode>(generatedTail).next = loopHvp;
+        (generatedTail as AstNode).next = loopHvp;
         generatedTail = loopHvp;
       }
     }
@@ -1489,8 +1485,8 @@ export function autodiffProgram(progPtr: usize): void {
 
   let gCur: usize = generatedHead;
   while (gCur != 0) {
-    let gNext: usize = changetype<AstNode>(gCur).next;
-    changetype<AstNode>(gCur).next = 0;
+    let gNext: usize = (gCur as AstNode).next;
+    (gCur as AstNode).next = 0;
     appendChild(progPtr, gCur);
     gCur = gNext;
   }

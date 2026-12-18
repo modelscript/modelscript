@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Bare-metal ARM Cortex-M4F (VFPv4-SP f32 + SysTick @interrupt(15) + MotorShieldRev3 + PID) test.
-import { BoardPinGuard, PIN_D3, pinClaim, pinGuardInit } from "../std/sys/bsp/uno_r4";
+import { BoardPinGuard, PIN_D3, pinClaim, pinGuardInit } from "../std/platform/sys/bsp/uno_r4";
 import { DiffDriveCmd, diffDriveKinematics, PidF32, pidInit, pidStep } from "../std/control/pid";
-import { motorShieldInit, motorShieldSetEffort, MotorShieldState } from "../std/sys/drv/motor_shield_rev3";
-import { cortexSysTickInit } from "../std/sys/hal/ra4m1";
+import { motorShieldInit, motorShieldSetEffort, MotorShieldState } from "../std/platform/sys/drv/motor_shield_rev3";
+import { cortexSysTickInit } from "../std/platform/sys/hal/ra4m1";
 
 let gTicks: i32 = 0;
 
 @interrupt(15)
-fn sysTickIsr(): void {
+function sysTickIsr(): void {
   gTicks = gTicks + 1;
 }
 
-fn uartPutc(ch: i32): void {
+function uartPutc(ch: i32): void {
   let dataReg: usize = 0x40004000 as usize;
   let stateReg: usize = 0x40004004 as usize;
   let spin: i32 = 0;
@@ -23,13 +23,13 @@ fn uartPutc(ch: i32): void {
   ioBarrier();
 }
 
-fn uartWrite(s: ptr<u8>, len: i32): void {
+function uartWrite(s: ptr<u8>, len: i32): void {
   for (let i: i32 = 0; i < len; i++) {
     uartPutc(s[i] as i32);
   }
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   // Enable CMSDK APB UART0 TX on MPS2-AN386
   volatileStore<i32>(0x40004010 as usize, 16);
   volatileStore<i32>(0x40004008 as usize, 1);
@@ -46,7 +46,7 @@ export fn main(): i32 {
   let guardPtr: usize = 0x20001000 as usize;
   pinGuardInit(guardPtr);
   let shieldPtr: usize = 0x20001020 as usize;
-  if (motorShieldInit(shieldPtr, guardPtr, 2.2 as f32, 4.0 as f32, 0) != 0) {
+  if (motorShieldInit(shieldPtr, guardPtr, 2.2f32, 4.0f32, 0) != 0) {
     uartWrite("ERR-SHIELD\n" as ptr<u8>, 11);
     return 2;
   }
@@ -57,21 +57,21 @@ export fn main(): i32 {
 
   // Exercise VFPv4-SP f32 DiffDrive kinematics & PID controller
   let cmdPtr: usize = 0x20001080 as usize;
-  diffDriveKinematics(0.5 as f32, 0.4 as f32, 0.05 as f32, 0.20 as f32, 20.0 as f32, cmdPtr);
-  let cmd: DiffDriveCmd = changetype<DiffDriveCmd>(cmdPtr);
-  if (cmd.leftRadPerSec <= (0.0 as f32) || cmd.rightRadPerSec <= cmd.leftRadPerSec) {
+  diffDriveKinematics(0.5f32, 0.4f32, 0.05f32, 0.20f32, 20.0f32, cmdPtr);
+  let cmd: DiffDriveCmd = (cmdPtr as DiffDriveCmd);
+  if (cmd.leftRadPerSec <= (0.0f32) || cmd.rightRadPerSec <= cmd.leftRadPerSec) {
     uartWrite("ERR-KIN\n" as ptr<u8>, 8);
     return 4;
   }
 
   let pidPtr: usize = 0x200010A0 as usize;
-  pidInit(pidPtr, 0.12 as f32, 0.8 as f32, 0.001 as f32, -1.0 as f32, 1.0 as f32);
-  let pidOut: f32 = pidStep(pidPtr, cmd.leftRadPerSec, 0.0 as f32, 0.001 as f32);
-  if (pidOut <= (0.0 as f32)) {
+  pidInit(pidPtr, 0.12f32, 0.8f32, 0.001f32, -1.0f32, 1.0f32);
+  let pidOut: f32 = pidStep(pidPtr, cmd.leftRadPerSec, 0.0f32, 0.001f32);
+  if (pidOut <= (0.0f32)) {
     uartWrite("ERR-PID\n" as ptr<u8>, 8);
     return 5;
   }
-  if (motorShieldSetEffort(shieldPtr, 0, pidOut, 0.001 as f32) != 0) {
+  if (motorShieldSetEffort(shieldPtr, 0, pidOut, 0.001f32) != 0) {
     uartWrite("ERR-EFF\n" as ptr<u8>, 8);
     return 6;
   }

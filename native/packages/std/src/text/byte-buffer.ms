@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Arena-backed growable byte/text buffer (`ByteBuffer`).
+//
+// Naming: `writeDecimal*` / `writeHex*` append ASCII text; `writeU32` / `writeF32` / `writeF64` append the
+// little-endian binary encoding. Lengths and capacities are `isize` (signed) like every container in `coll`/`str`.
+import { alloc, scratchAlloc, scratchAllocPool, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { copyBytes } from "@modelscript/std/mem/bytes";
+import { growCapacity } from "@modelscript/std/core/num";
+import { StringView } from "@modelscript/std/text/string-view";
+
+export class ByteBuffer {
+  data: u8*;
+  len: isize;
+  cap: isize;
+  pool: i32; // 0 = arena (default), 1 = scratch pool 0, 2 = scratch pool 1
+
+  constructor(cap: isize) {
+    let c: isize = cap if cap > 0 else 16;
+    this.pool = 0;
+    this.data = alloc(c) as u8*;
+    this.len = 0;
+    this.cap = c;
+  }
+
+  static allocBuf(pool: i32, bytes: isize): u8* {
+    if (pool == 1) return scratchAllocPool(0, bytes as usize) as u8*;
+    if (pool == 2) return scratchAllocPool(1, bytes as usize) as u8*;
+    return alloc(bytes as usize) as u8*;
+  }
+
+  initWithPool(cap: isize, pool: i32): void {
+    let c: isize = cap if cap > 0 else 16;
+    this.pool = pool;
+    this.data = ByteBuffer.allocBuf(pool, c);
+    this.len = 0;
+    this.cap = c;
+  }
+
+  ensure(need: isize): void {
+    if (this.len + need <= this.cap) return;
+    let nc = growCapacity(this.cap as usize, (this.len + need) as usize, 16) as isize;
+    let nd = ByteBuffer.allocBuf(this.pool, nc);
+    copyBytes(nd as usize, this.data as usize, this.len);
+    this.data = nd;
+    this.cap = nc;
+  }
+
+  clear(): void {
+    this.len = 0;
+  }
+
+  // Borrowed view of the written bytes (invalidated by later writes that grow the buffer).
+  toView(): StringView {
+    return StringView.new(this.data as usize, this.len);
+  }
+
+  writeByte(v: i32): void {
+    this.ensure(1);
+    this.data[this.len] = v as u8;
+    this.len += 1;
+  }
+
+  writeBytes(src: u8*, n: isize): void {
+    if (n <= 0) return;
+    this.ensure(n);
+    copyBytes((this.data as usize) + (this.len as usize), src as usize, n);
+    this.len += n;
+  }
+
+  // Appends a NUL-terminated C string.
+  writeString(s: u8*): void {
+    if ((s as usize) == 0) return;
+    let i = 0;
+    while (s[i] != 0u8) {
+      this.writeByte(s[i] as i32);
+      i += 1;
+    }
+  }
+
+  writeView(view: StringView): void {
+    this.writeBytes(view.data, view.len);
+  }
+
+  writeDecimalU64(v: u64): void {
+    let ten = 10 as u64;
+    let divisor = 1 as u64;
+    while (v / divisor >= ten) divisor = divisor * ten;
+    while (divisor > (0 as u64)) {
+      this.writeByte(48 + ((v / divisor) % ten) as i32);
+      divisor = divisor / ten;
+    }
+  }
+
+  writeDecimalI64(v: i64): void {
+    if (v < (0 as i64)) {
+      this.writeByte(45);
+      this.writeDecimalU64((0 as u64) - (v as u64));
+      return;
+    }
+    this.writeDecimalU64(v as u64);
+  }
+
+  // Decimal text for a signed 32-bit integer (e.g. `-42`).
+  writeDecimalI32(v: i32): void {
+    this.writeDecimalI64(v as i64);
+  }
+
+  // Fixed-point decimal text with `digits` fractional digits; NaN / infinities are spelled out.
+  writeDecimalF64(v: f64, digits: i32): void {
+    if (v != v) {
+      this.writeString("nan" as u8*);
+      return;
+    }
+    let x = v;
+    if (x < 0.0) {
+      this.writeByte(45);
+      x = -x;
+    }
+    if (x > 9007199254740992.0) {
+      this.writeString("inf" as u8*);
+      return;
+    }
+    let scale = 1.0;
+    for (let i = 0; i < digits; i += 1) scale = scale * 10.0;
+    let scaled = ((x * scale) + 0.5) as i64;
+    let whole = scaled / (scale as i64);
+    let fraction = scaled % (scale as i64);
+    this.writeDecimalU64(whole as u64);
+    if (digits <= 0) return;
+    this.writeByte(46);
+    let place = (scale as i64) / (10 as i64);
+    while (place > (0 as i64)) {
+      this.writeByte(48 + ((fraction / place) % (10 as i64)) as i32);
+      place = place / (10 as i64);
+    }
+  }
+
+  // Lowercase hexadecimal without prefix, padded with zeros to at least `minDigits` digits.
+  writeHexU32(v: i32, minDigits: i32): void {
+    let started = false;
+    for (let shift = 28; shift >= 0; shift -= 4) {
+      let nibble = (v >> shift) & 15;
+      if (nibble != 0 || started || shift < minDigits * 4) {
+        started = true;
+        this.writeByte((48 + nibble) if nibble < 10 else (87 + nibble));
+      }
+    }
+  }
+
+  writeU32(v: i32): void {
+    this.writeByte(v & 255);
+    this.writeByte((v >> 8) & 255);
+    this.writeByte((v >> 16) & 255);
+    this.writeByte((v >> 24) & 255);
+  }
+
+  // Appends `v` narrowed to a little-endian binary32.
+  writeF32(v: f64): void {
+    let mark = scratchMark();
+    let p = scratchAlloc(4) as f32*;
+    p[0] = v as f32;
+    this.writeBytes(p as u8*, 4);
+    scratchReset(mark);
+  }
+
+  writeF64(v: f64): void {
+    let mark = scratchMark();
+    let p = scratchAlloc(8) as f64*;
+    p[0] = v;
+    this.writeBytes(p as u8*, 8);
+    scratchReset(mark);
+  }
+}
+
+// Appends the raw in-memory bytes of `value`.
+export function writeToBuffer<T>(buffer: ByteBuffer, value: T): void {
+  let size = sizeof(T);
+  let mark = scratchMark();
+  let p = scratchAlloc(size) as T*;
+  p[0] = value;
+  buffer.writeBytes(p as u8*, size);
+  scratchReset(mark);
+}

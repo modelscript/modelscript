@@ -68,11 +68,11 @@ struct ModelEq {
 }
 
 function getProp(propsPtr: usize, idx: i32): ModelProp {
-  return changetype<ModelProp>(propsPtr + ((idx * sizeof(ModelProp)) as usize));
+  return (propsPtr + ((idx * sizeof(ModelProp)) as usize)) as ModelProp;
 }
 
 function getEq(eqsPtr: usize, idx: i32): ModelEq {
-  return changetype<ModelEq>(eqsPtr + ((idx * sizeof(ModelEq)) as usize));
+  return (eqsPtr + ((idx * sizeof(ModelEq)) as usize)) as ModelEq;
 }
 
 function findPropIdx(propsPtr: usize, propCount: i32, namePtr: usize, nameLen: i32): i32 {
@@ -128,7 +128,7 @@ function resolvePropScoped(
 
 function evalLiteralF64(exprPtr: usize): f64 {
   if (exprPtr == 0) return 0.0;
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   if (n.kind == NK_FLOAT) return n.floatVal;
   if (n.kind == NK_INT) return n.intVal as f64;
   if (n.kind == NK_UNARY && n.op == TK_MINUS && n.left != 0) {
@@ -171,7 +171,7 @@ function parseF64Slice(ptr: usize, start: i32, len: i32): f64 {
     }
     i += 1;
   }
-  return neg ? -res : res;
+  return -res if neg else res;
 }
 
 function startsWith(ptr: usize, len: i32, pfx: ptr<u8>, pfxLen: i32): bool {
@@ -180,9 +180,9 @@ function startsWith(ptr: usize, len: i32, pfx: ptr<u8>, pfxLen: i32): bool {
 }
 
 function hasEquationBlock(entPtr: usize): bool {
-  let c: usize = changetype<AstNode>(entPtr).firstChild;
+  let c: usize = (entPtr as AstNode).firstChild;
   while (c != 0) {
-    let cn: AstNode = changetype<AstNode>(c);
+    let cn: AstNode = c as AstNode;
     if (cn.kind == NK_SYM_BLOCK && sliceEq(cn.namePtr, cn.nameLen, "equation" as usize, 8)) {
       return true;
     }
@@ -192,9 +192,9 @@ function hasEquationBlock(entPtr: usize): bool {
 }
 
 function findEntityByName(progPtr: usize, namePtr: usize, nameLen: i32): usize {
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_ENTITY && sliceEq(d.namePtr, d.nameLen, namePtr, nameLen)) {
       return cur;
     }
@@ -205,9 +205,9 @@ function findEntityByName(progPtr: usize, namePtr: usize, nameLen: i32): usize {
 
 function lookupOverrideVal(overrideRecPtr: usize, namePtr: usize, nameLen: i32, foundOut: ptr<i32>): f64 {
   if (overrideRecPtr != 0) {
-    let c: usize = changetype<AstNode>(overrideRecPtr).firstChild;
+    let c: usize = (overrideRecPtr as AstNode).firstChild;
     while (c != 0) {
-      let cn: AstNode = changetype<AstNode>(c);
+      let cn: AstNode = c as AstNode;
       if (cn.kind == NK_PROP && sliceEq(cn.namePtr, cn.nameLen, namePtr, nameLen)) {
         foundOut[0] = 1;
         return evalLiteralF64(cn.right);
@@ -227,7 +227,7 @@ function evalStaticExprF64(
   pfxLen: i32
 ): f64 {
   if (exprPtr == 0) return 0.0;
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   if (n.kind == NK_FLOAT) return n.floatVal;
   if (n.kind == NK_INT) return n.intVal as f64;
   if (n.kind == NK_IDENT) {
@@ -245,12 +245,12 @@ function evalStaticExprF64(
     if (n.op == TK_MINUS) return lv - rv;
     if (n.op == TK_STAR) return lv * rv;
     if (n.op == TK_SLASH) return lv / rv;
-    if (n.op == TK_EQEQ) return lv == rv ? 1.0 : 0.0;
-    if (n.op == TK_NEQ) return lv != rv ? 1.0 : 0.0;
-    if (n.op == TK_LT) return lv < rv ? 1.0 : 0.0;
-    if (n.op == TK_LTE) return lv <= rv ? 1.0 : 0.0;
-    if (n.op == TK_GT) return lv > rv ? 1.0 : 0.0;
-    if (n.op == TK_GTE) return lv >= rv ? 1.0 : 0.0;
+    if (n.op == TK_EQEQ) return 1.0 if lv == rv else 0.0;
+    if (n.op == TK_NEQ) return 1.0 if lv != rv else 0.0;
+    if (n.op == TK_LT) return 1.0 if lv < rv else 0.0;
+    if (n.op == TK_LTE) return 1.0 if lv <= rv else 0.0;
+    if (n.op == TK_GT) return 1.0 if lv > rv else 0.0;
+    if (n.op == TK_GTE) return 1.0 if lv >= rv else 0.0;
   }
   return 0.0;
 }
@@ -258,7 +258,7 @@ function evalStaticExprF64(
 function appendRawEqNodes(stmtPtr: usize, pfxPtr: usize, pfxLen: i32, rawEqsPtr: usize, rawCnt: ptr<i32>): void {
   let cur: usize = stmtPtr;
   while (cur != 0) {
-    let n: AstNode = changetype<AstNode>(cur);
+    let n: AstNode = cur as AstNode;
     if (n.kind == NK_BLOCK) {
       appendRawEqNodes(n.firstChild, pfxPtr, pfxLen, rawEqsPtr, rawCnt);
     } else if (n.kind == NK_EXPR_STMT && n.left != 0) {
@@ -293,13 +293,13 @@ function flattenEntity(
 ): void {
   let lb: ptr<i32> = alloc(4) as ptr<i32>;
   let foundOv: ptr<i32> = alloc(4) as ptr<i32>;
-  let child: usize = changetype<AstNode>(entPtr).firstChild;
+  let child: usize = (entPtr as AstNode).firstChild;
   while (child != 0) {
-    let ch: AstNode = changetype<AstNode>(child);
+    let ch: AstNode = child as AstNode;
     if (ch.kind == NK_PROP) {
       let subEnt: usize = 0;
       if (ch.typeNode != 0) {
-        let tn: AstNode = changetype<AstNode>(ch.typeNode);
+        let tn: AstNode = ch.typeNode as AstNode;
         subEnt = findEntityByName(progPtr, tn.namePtr, tn.nameLen);
       }
       if (subEnt != 0) {
@@ -311,7 +311,7 @@ function flattenEntity(
         p.namePtr = flatName;
         p.nameLen = lb[0];
         let ov: f64 = lookupOverrideVal(overrideRecPtr, ch.namePtr, ch.nameLen, foundOv);
-        p.initVal = foundOv[0] != 0 ? ov : evalLiteralF64(ch.right);
+        p.initVal = ov if foundOv[0] != 0 else evalLiteralF64(ch.right);
         p.isUnknown = 0;
         p.isState = 0;
         p.envId = -1;
@@ -327,16 +327,16 @@ function flattenEntity(
 
 function collectLhsIdents(exprPtr: usize, propsPtr: usize, propCount: i32, pfxPtr: usize, pfxLen: i32): void {
   if (exprPtr == 0) return;
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   if (n.kind == NK_IDENT) {
     let pi: i32 = resolvePropScoped(propsPtr, propCount, pfxPtr, pfxLen, n.namePtr, n.nameLen);
     if (pi >= 0) getProp(propsPtr, pi).isUnknown = 1;
     return;
   }
   if (n.kind == NK_CALL) {
-    let callee: AstNode = changetype<AstNode>(n.left);
+    let callee: AstNode = n.left as AstNode;
     if (callee != 0 && sliceEq(callee.namePtr, callee.nameLen, "der" as usize, 3) && n.firstChild != 0) {
-      let arg0: AstNode = changetype<AstNode>(n.firstChild);
+      let arg0: AstNode = n.firstChild as AstNode;
       if (arg0.kind == NK_IDENT) {
         let pi: i32 = resolvePropScoped(propsPtr, propCount, pfxPtr, pfxLen, arg0.namePtr, arg0.nameLen);
         if (pi >= 0) {
@@ -360,11 +360,11 @@ function collectLhsIdents(exprPtr: usize, propsPtr: usize, propCount: i32, pfxPt
 
 function collectDerIdents(exprPtr: usize, propsPtr: usize, propCount: i32, pfxPtr: usize, pfxLen: i32): void {
   if (exprPtr == 0) return;
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   if (n.kind == NK_CALL) {
-    let callee: AstNode = changetype<AstNode>(n.left);
+    let callee: AstNode = n.left as AstNode;
     if (callee != 0 && sliceEq(callee.namePtr, callee.nameLen, "der" as usize, 3) && n.firstChild != 0) {
-      let arg0: AstNode = changetype<AstNode>(n.firstChild);
+      let arg0: AstNode = n.firstChild as AstNode;
       if (arg0.kind == NK_IDENT) {
         let pi: i32 = resolvePropScoped(propsPtr, propCount, pfxPtr, pfxLen, arg0.namePtr, arg0.nameLen);
         if (pi >= 0) {
@@ -378,7 +378,7 @@ function collectDerIdents(exprPtr: usize, propsPtr: usize, propCount: i32, pfxPt
     let a: usize = n.firstChild;
     while (a != 0) {
       collectDerIdents(a, propsPtr, propCount, pfxPtr, pfxLen);
-      a = changetype<AstNode>(a).next;
+      a = (a as AstNode).next;
     }
     return;
   }
@@ -393,7 +393,7 @@ function collectDerIdents(exprPtr: usize, propsPtr: usize, propCount: i32, pfxPt
 }
 
 function resolvePinBaseName(argPtr: usize, pfxPtr: usize, pfxLen: i32, outLen: ptr<i32>): usize {
-  let n: AstNode = changetype<AstNode>(argPtr);
+  let n: AstNode = argPtr as AstNode;
   let lb: ptr<i32> = alloc(4) as ptr<i32>;
   if (n.kind == NK_MEMBER && n.left != 0) {
     let base: usize = resolvePinBaseName(n.left, pfxPtr, pfxLen, lb);
@@ -416,7 +416,7 @@ function lowerAstExprToAlg(
   dtEnvId: i32
 ): i32 {
   if (exprPtr == 0) return algConst(algPtr, 0.0);
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   if (n.kind == NK_FLOAT) return algConst(algPtr, n.floatVal);
   if (n.kind == NK_INT) return algConst(algPtr, n.intVal as f64);
   if (n.kind == NK_IDENT) {
@@ -425,9 +425,9 @@ function lowerAstExprToAlg(
     return algConst(algPtr, 0.0);
   }
   if (n.kind == NK_CALL) {
-    let callee: AstNode = changetype<AstNode>(n.left);
+    let callee: AstNode = n.left as AstNode;
     if (callee != 0 && sliceEq(callee.namePtr, callee.nameLen, "der" as usize, 3) && n.firstChild != 0) {
-      let arg0: AstNode = changetype<AstNode>(n.firstChild);
+      let arg0: AstNode = n.firstChild as AstNode;
       if (arg0.kind == NK_IDENT) {
         let pi: i32 = resolvePropScoped(propsPtr, propCount, pfxPtr, pfxLen, arg0.namePtr, arg0.nameLen);
         if (pi >= 0) {
@@ -469,12 +469,12 @@ function expandOneRawEq(
   lb: ptr<i32>
 ): void {
   if (astPtr == 0) return;
-  let ast: AstNode = changetype<AstNode>(astPtr);
+  let ast: AstNode = astPtr as AstNode;
   if (ast.kind == NK_BLOCK) {
     let ch: usize = ast.firstChild;
     while (ch != 0) {
       expandOneRawEq(ch, pfxPtr, pfxLen, propsPtr, propCount, finalEqsPtr, eqCntBox, lb);
-      ch = changetype<AstNode>(ch).next;
+      ch = (ch as AstNode).next;
     }
     return;
   }
@@ -492,10 +492,10 @@ function expandOneRawEq(
     return;
   }
   if (ast.kind == NK_CALL) {
-    let callee: AstNode = changetype<AstNode>(ast.left);
+    let callee: AstNode = ast.left as AstNode;
     if (callee != 0 && sliceEq(callee.namePtr, callee.nameLen, "connect" as usize, 7) && ast.firstChild != 0) {
       let argA: usize = ast.firstChild;
-      let argB: usize = changetype<AstNode>(argA).next;
+      let argB: usize = (argA as AstNode).next;
       if (argB != 0 && eqCntBox[0] + 1 < MAX_MODEL_EQS) {
         let pinAPtr: usize = resolvePinBaseName(argA, pfxPtr, pfxLen, lb);
         let pinALen: i32 = lb[0];
@@ -568,7 +568,7 @@ function bufF64(bPtr: usize, val: f64): void {
   }
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) {
@@ -614,9 +614,9 @@ export fn main(): i32 {
   elaborateProgram(progPtr);
 
   let entPtr: usize = 0;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_ENTITY) {
       if (targetLen > 0) {
         if (sliceEq(d.namePtr, d.nameLen, targetName, targetLen)) {
@@ -637,7 +637,7 @@ export fn main(): i32 {
     return 1;
   }
 
-  let ent: AstNode = changetype<AstNode>(entPtr);
+  let ent: AstNode = entPtr as AstNode;
   let propsPtr: usize = alloc(MAX_MODEL_PROPS * sizeof(ModelProp));
   let propCntBox: ptr<i32> = alloc(4) as ptr<i32>;
   propCntBox[0] = 0;
@@ -720,7 +720,7 @@ export fn main(): i32 {
       let vb: i32 = algVar(algPtr, getProp(propsPtr, feq.bIdx).envId);
       resEqs[i] = algBin(algPtr, ALG_ADD, va, vb);
     } else {
-      let eqn: AstNode = changetype<AstNode>(feq.astPtr);
+      let eqn: AstNode = feq.astPtr as AstNode;
       let lhsId: i32 = lowerAstExprToAlg(eqn.left, algPtr, propsPtr, propCount, feq.pfxPtr, feq.pfxLen, dtEnvId);
       let rhsId: i32 = lowerAstExprToAlg(eqn.right, algPtr, propsPtr, propCount, feq.pfxPtr, feq.pfxLen, dtEnvId);
       resEqs[i] = algBin(algPtr, ALG_SUB, lhsId, rhsId);
@@ -758,7 +758,7 @@ export fn main(): i32 {
       }
       bufByte(csvBuf, 10);
     }
-    let cObj: Buf = changetype<Buf>(csvBuf);
+    let cObj: Buf = csvBuf as Buf;
     host_print(cObj.data as usize, cObj.len);
     return 0;
   }
@@ -779,7 +779,7 @@ export fn main(): i32 {
     bufF64(outBuf, outStates[i]);
   }
   bufStr(outBuf, "}\n" as ptr<u8>);
-  let bObj: Buf = changetype<Buf>(outBuf);
+  let bObj: Buf = outBuf as Buf;
   host_print(bObj.data as usize, bObj.len);
   return 0;
 }

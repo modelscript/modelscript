@@ -25,9 +25,9 @@ export struct AlgArena {
 }
 
 export function algNewArena(cap: i32): usize {
-  let c: i32 = cap > 0 ? cap : 128;
+  let c: i32 = cap if cap > 0 else 128;
   let ap: usize = stdAlloc(sizeof(AlgArena));
-  let a: AlgArena = changetype<AlgArena>(ap);
+  let a: AlgArena = (ap as AlgArena);
   a.cap = c;
   a.count = 0;
   a.nodesPtr = stdAlloc(c * sizeof(AlgNode));
@@ -35,10 +35,10 @@ export function algNewArena(cap: i32): usize {
 }
 
 function addAlgNode(aPtr: usize, kind: i32, varId: i32, left: i32, right: i32, val: f64): i32 {
-  let a: AlgArena = changetype<AlgArena>(aPtr);
+  let a: AlgArena = (aPtr as AlgArena);
   if (a.count >= a.cap) return -1;
   let id: i32 = a.count;
-  let n: AlgNode = changetype<AlgNode>(a.nodesPtr + ((id * sizeof(AlgNode)) as usize));
+  let n: AlgNode = ((a.nodesPtr + ((id * sizeof(AlgNode)) as usize)) as AlgNode);
   n.kind = kind;
   n.varId = varId;
   n.left = left;
@@ -49,8 +49,8 @@ function addAlgNode(aPtr: usize, kind: i32, varId: i32, left: i32, right: i32, v
 }
 
 function getAlgNode(aPtr: usize, id: i32): AlgNode {
-  let a: AlgArena = changetype<AlgArena>(aPtr);
-  return changetype<AlgNode>(a.nodesPtr + ((id * sizeof(AlgNode)) as usize));
+  let a: AlgArena = (aPtr as AlgArena);
+  return ((a.nodesPtr + ((id * sizeof(AlgNode)) as usize)) as AlgNode);
 }
 
 export function algConst(aPtr: usize, val: f64): i32 {
@@ -82,7 +82,7 @@ function isolateLeft(aPtr: usize, lhsId: i32, rhsId: i32, targetVar: i32): i32 {
   if (lhsId < 0 || rhsId < 0) return -1;
   let n: AlgNode = getAlgNode(aPtr, lhsId);
   if (n.kind == ALG_VAR) {
-    return n.varId == targetVar ? rhsId : -1;
+    return rhsId if n.varId == targetVar else -1;
   }
   if (n.kind == ALG_NEG) {
     return isolateLeft(aPtr, n.left, algNeg(aPtr, rhsId), targetVar);

@@ -33,7 +33,7 @@ try {
     `export fn badgeLabel(): usize {\n  return "[ModelScript]" as usize;\n}\n`,
   );
 
-  // Copy std/sys/web/msx.ms into a local store package @modelscript/web to test bare package import
+  // Copy std/platform/sys/web/msx.ms into a local store package @modelscript/web to test bare package import
   const webDepDir = path.join(tmpDir, ".modelscript", "store", "web456");
   fs.mkdirSync(webDepDir, { recursive: true });
   fs.writeFileSync(

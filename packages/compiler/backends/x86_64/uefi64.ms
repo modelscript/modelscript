@@ -27,7 +27,7 @@ import {
   xU64,
 } from "./codegen";
 
-export fn main(): i32 {
+export function main(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
   if (argc < 1) return 1;
@@ -84,7 +84,7 @@ export fn main(): i32 {
   xByte(textBuf, 0xc3); // ret (returns EFI_STATUS in rax)
 
   let stPtr: usize = createX64State(progPtr, textBuf);
-  let st: XState = changetype<XState>(stPtr);
+  let st: XState = stPtr as XState;
   st.abi = ABI_WIN64;
   st.bumpFixups = addFixup(st.bumpFixups, startBumpPatch, 0);
 
@@ -98,12 +98,12 @@ export fn main(): i32 {
   xPatch32(textBuf, heapLeaPatch, heapOff - (heapLeaPatch + 4));
   let bf: usize = st.bumpFixups;
   while (bf != 0) {
-    let fx: Fixup = changetype<Fixup>(bf);
+    let fx: Fixup = bf as Fixup;
     xPatch32(textBuf, fx.patchOffset, bumpOff - (fx.patchOffset + 4));
     bf = fx.next;
   }
 
   let pe: usize = emitUefiPe32Plus(textBuf, 0x8664);
-  host_write_file(outPath, outLen, changetype<Buf>(pe).data as usize, bufLen(pe));
+  host_write_file(outPath, outLen, (pe as Buf).data as usize, bufLen(pe));
   return 0;
 }

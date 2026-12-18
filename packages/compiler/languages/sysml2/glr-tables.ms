@@ -1,9 +1,9 @@
 // Auto-generated idiomatic ModelScript AOT GLR parser (delta-VLQ64 tables)
-import { alloc, arenaInit } from "../../stage0/arena";
-import { dslAddBlockComment, dslAddKeyword, dslAddKeywordLang, dslAddLineComment, dslAddOp, dslNewLexer, dslSetCaseInsensitive, dslSetDefaultComments, dslSetSingleQuoteIdent, dslTokenize } from "../../dsl/automata";
-import { CST_ERROR, CstArena, CstNode, cstChildByField, cstNewArena, cstNewNode, cstNodePtr } from "../../dsl/linear-cst";
-import { glrPrecSet, glrPrecTableNew, glrSetActivePrecTable } from "../../dsl/glr-disambig";
-import { glrParse, GlrTable } from "../../dsl/glr-runtime";
+import { alloc, arenaInit } from "../../../../../../../home/omar/git3/modelscript/packages/compiler/stage0/arena";
+import { dslAddBlockComment, dslAddKeyword, dslAddKeywordLang, dslAddLineComment, dslAddOp, dslNewLexer, dslSetCaseInsensitive, dslSetDefaultComments, dslSetSingleQuoteIdent, dslTokenize } from "../../../../../../../home/omar/git3/modelscript/packages/compiler/dsl/automata";
+import { CST_ERROR, CstArena, CstNode, cstChildByField, cstNewArena, cstNewNode, cstNodePtr } from "../../../../../../../home/omar/git3/modelscript/packages/compiler/dsl/linear-cst";
+import { glrPrecSet, glrPrecTableNew, glrSetActivePrecTable } from "../../../../../../../home/omar/git3/modelscript/packages/compiler/dsl/glr-disambig";
+import { glrParse, GlrTable } from "../../../../../../../home/omar/git3/modelscript/packages/compiler/dsl/glr-runtime";
 
 export const GLR_NUM_STATES: i32 = 1549;
 export const GLR_NUM_TERMS: i32 = 234;
@@ -399,7 +399,7 @@ export const TOK_KW_IMPLIES: i32 = 282;
 export const CST_R_COALESCE_EXPR: i32 = 919;
 export const CST_R_COND_EXPR: i32 = 923;
 
-export fn sysmlGlrIsNamedRule(kind: i32): bool {
+export function sysmlGlrIsNamedRule(kind: i32): bool {
   if (kind == 102) return true;
   if (kind == 104) return true;
   if (kind == 106) return true;
@@ -498,72 +498,72 @@ export fn sysmlGlrIsNamedRule(kind: i32): bool {
 
 export const CST_F_SHORT_NAME: i32 = 1;
 @inline
-export fn cstField_short_name(arenaPtr: usize, nodeId: i32): i32 {
+export function cstField_short_name(arenaPtr: usize, nodeId: i32): i32 {
   return cstChildByField(arenaPtr, nodeId, 1);
 }
 export const CST_F_NAME: i32 = 2;
 @inline
-export fn cstField_name(arenaPtr: usize, nodeId: i32): i32 {
+export function cstField_name(arenaPtr: usize, nodeId: i32): i32 {
   return cstChildByField(arenaPtr, nodeId, 2);
 }
 export const CST_F_VALUE: i32 = 3;
 @inline
-export fn cstField_value(arenaPtr: usize, nodeId: i32): i32 {
+export function cstField_value(arenaPtr: usize, nodeId: i32): i32 {
   return cstChildByField(arenaPtr, nodeId, 3);
 }
 export const CST_F_BODY: i32 = 4;
 @inline
-export fn cstField_body(arenaPtr: usize, nodeId: i32): i32 {
+export function cstField_body(arenaPtr: usize, nodeId: i32): i32 {
   return cstChildByField(arenaPtr, nodeId, 4);
 }
 export const CST_F_TARGET: i32 = 5;
 @inline
-export fn cstField_target(arenaPtr: usize, nodeId: i32): i32 {
+export function cstField_target(arenaPtr: usize, nodeId: i32): i32 {
   return cstChildByField(arenaPtr, nodeId, 5);
 }
 export const CST_F_LO: i32 = 6;
 @inline
-export fn cstField_lo(arenaPtr: usize, nodeId: i32): i32 {
+export function cstField_lo(arenaPtr: usize, nodeId: i32): i32 {
   return cstChildByField(arenaPtr, nodeId, 6);
 }
 export const CST_F_HI: i32 = 7;
 @inline
-export fn cstField_hi(arenaPtr: usize, nodeId: i32): i32 {
+export function cstField_hi(arenaPtr: usize, nodeId: i32): i32 {
   return cstChildByField(arenaPtr, nodeId, 7);
 }
 export const CST_F_OP: i32 = 8;
 @inline
-export fn cstField_op(arenaPtr: usize, nodeId: i32): i32 {
+export function cstField_op(arenaPtr: usize, nodeId: i32): i32 {
   return cstChildByField(arenaPtr, nodeId, 8);
 }
 export const CST_F_KIND_KW: i32 = 9;
 @inline
-export fn cstField_kind_kw(arenaPtr: usize, nodeId: i32): i32 {
+export function cstField_kind_kw(arenaPtr: usize, nodeId: i32): i32 {
   return cstChildByField(arenaPtr, nodeId, 9);
 }
 export const CST_F_SOURCE: i32 = 10;
 @inline
-export fn cstField_source(arenaPtr: usize, nodeId: i32): i32 {
+export function cstField_source(arenaPtr: usize, nodeId: i32): i32 {
   return cstChildByField(arenaPtr, nodeId, 10);
 }
 export const CST_F_LHS: i32 = 11;
 @inline
-export fn cstField_lhs(arenaPtr: usize, nodeId: i32): i32 {
+export function cstField_lhs(arenaPtr: usize, nodeId: i32): i32 {
   return cstChildByField(arenaPtr, nodeId, 11);
 }
 export const CST_F_RHS: i32 = 12;
 @inline
-export fn cstField_rhs(arenaPtr: usize, nodeId: i32): i32 {
+export function cstField_rhs(arenaPtr: usize, nodeId: i32): i32 {
   return cstChildByField(arenaPtr, nodeId, 12);
 }
 export const CST_F_GUARD: i32 = 13;
 @inline
-export fn cstField_guard(arenaPtr: usize, nodeId: i32): i32 {
+export function cstField_guard(arenaPtr: usize, nodeId: i32): i32 {
   return cstChildByField(arenaPtr, nodeId, 13);
 }
 export const CST_F_UNIT: i32 = 14;
 @inline
-export fn cstField_unit(arenaPtr: usize, nodeId: i32): i32 {
+export function cstField_unit(arenaPtr: usize, nodeId: i32): i32 {
   return cstChildByField(arenaPtr, nodeId, 14);
 }
 
@@ -578,22 +578,22 @@ let lastRootId: i32 = -1;
 let cachedTblPtr: usize = 0;
 let cachedTermMapPtr: usize = 0;
 let cachedPrecTblPtr: usize = 0;
-export fn sysmlGlrAlloc(bytes: i32): usize { return alloc(bytes); }
-export fn sysmlGlrLastArena(): usize { return lastArenaPtr; }
-export fn sysmlGlrLastRoot(): i32 { return lastRootId; }
-export fn sysmlGlrNumStates(): i32 { return 1549; }
-export fn sysmlGlrNumProds(): i32 { return 1254; }
+export function sysmlGlrAlloc(bytes: i32): usize { return alloc(bytes); }
+export function sysmlGlrLastArena(): usize { return lastArenaPtr; }
+export function sysmlGlrLastRoot(): i32 { return lastRootId; }
+export function sysmlGlrNumStates(): i32 { return 1549; }
+export function sysmlGlrNumProds(): i32 { return 1254; }
 
 @inline
-fn decodeB64(c: i32): i32 {
+function decodeB64(c: i32): i32 {
   if (c >= 65 && c <= 90) return c - 65;
   if (c >= 97 && c <= 122) return c - 71;
   if (c >= 48 && c <= 57) return c + 4;
-  return c == 43 ? 62 : 63;
+  return 62 if c == 43 else 63;
 }
 
 @unsafe
-fn decodeSparseVlq(strPtr: usize, strLen: i32, dstPtr: usize, initIdx: i32): void {
+function decodeSparseVlq(strPtr: usize, strLen: i32, dstPtr: usize, initIdx: i32): void {
   let curIdx: i32 = initIdx;
   let p: i32 = 0;
   while (p < strLen) {
@@ -633,19 +633,19 @@ fn decodeSparseVlq(strPtr: usize, strLen: i32, dstPtr: usize, initIdx: i32): voi
   }
 }
 
-export fn sysmlGlrCountErrors(nodeId: i32, depth: i32): i32 {
+export function sysmlGlrCountErrors(nodeId: i32, depth: i32): i32 {
   if (lastArenaPtr == 0 || depth > 1024 || nodeId < 0) return 0;
-  let n: CstNode = changetype<CstNode>(cstNodePtr(lastArenaPtr, nodeId));
-  let cnt: i32 = n.kind == CST_ERROR ? 1 : 0;
+  let n: CstNode = cstNodePtr(lastArenaPtr, nodeId) as CstNode;
+  let cnt: i32 = 1 if n.kind == CST_ERROR else 0;
   let ch: i32 = n.firstChild;
   while (ch >= 0) {
     cnt += sysmlGlrCountErrors(ch, depth + 1);
-    ch = changetype<CstNode>(cstNodePtr(lastArenaPtr, ch)).nextSibling;
+    ch = (cstNodePtr(lastArenaPtr, ch) as CstNode).nextSibling;
   }
   return cnt;
 }
 
-export fn sysmlParseWithAotGlr(srcPtr: usize, srcLen: i32): i32 {
+export function sysmlParseWithAotGlr(srcPtr: usize, srcLen: i32): i32 {
   arenaInit(32);
   let lexPtr: usize = dslNewLexer(srcPtr, srcLen);
   dslAddKeyword(lexPtr, "value" as usize, 5, 100);
@@ -855,7 +855,7 @@ export fn sysmlParseWithAotGlr(srcPtr: usize, srcLen: i32): i32 {
   dslAddBlockComment(lexPtr, "//*" as usize, 3, "*/" as usize, 2);
   if (cachedTblPtr == 0) {
     let tblPtr: usize = alloc(sizeof(GlrTable));
-    let tbl: GlrTable = changetype<GlrTable>(tblPtr);
+    let tbl: GlrTable = tblPtr as GlrTable;
     tbl.numStates = 1549;
     tbl.numTerms = 234;
     tbl.numNonTerms = 590;
@@ -1122,28 +1122,28 @@ export fn sysmlParseWithAotGlr(srcPtr: usize, srcLen: i32): i32 {
   }
   glrSetActivePrecTable(cachedPrecTblPtr);
   dslTokenize(lexPtr);
-  let initCap: i32 = srcLen > 4096 ? (srcLen >> 2) : 1024;
+  let initCap: i32 = (srcLen >> 2) if srcLen > 4096 else 1024;
   lastArenaPtr = cstNewArena(srcPtr, srcLen, initCap);
   lastRootId = glrParse(cachedTblPtr, lexPtr, lastArenaPtr, cachedTermMapPtr, 234);
   return lastRootId;
 }
 
 @unsafe
-export fn sysmlGlrCountCstErrors(arenaPtr: usize): i32 {
+export function sysmlGlrCountCstErrors(arenaPtr: usize): i32 {
   if (arenaPtr == 0) return 0;
-  let a: CstArena = changetype<CstArena>(arenaPtr);
+  let a: CstArena = arenaPtr as CstArena;
   let cnt: i32 = 0;
   for (let i: i32 = 0; i < a.nodeCount; i += 1) {
-    if (changetype<CstNode>(cstNodePtr(arenaPtr, i)).kind == CST_ERROR) cnt += 1;
+    if ((cstNodePtr(arenaPtr, i) as CstNode).kind == CST_ERROR) cnt += 1;
   }
   return cnt;
 }
 
 @unsafe
-export fn sysmlGlrNodeTextEq(arenaPtr: usize, nodeId: i32, litPtr: usize, litLen: i32): bool {
+export function sysmlGlrNodeTextEq(arenaPtr: usize, nodeId: i32, litPtr: usize, litLen: i32): bool {
   if (arenaPtr == 0 || nodeId < 0) return false;
-  let a: CstArena = changetype<CstArena>(arenaPtr);
-  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  let a: CstArena = arenaPtr as CstArena;
+  let n: CstNode = cstNodePtr(arenaPtr, nodeId) as CstNode;
   if (n.end - n.start != litLen) return false;
   for (let i: i32 = 0; i < litLen; i += 1) {
     if (load<u8>(a.srcPtr + ((n.start + i) as usize)) != load<u8>(litPtr + (i as usize))) return false;
@@ -1152,7 +1152,7 @@ export fn sysmlGlrNodeTextEq(arenaPtr: usize, nodeId: i32, litPtr: usize, litLen
 }
 
 @unsafe
-export fn sysmlGlrParseArena(srcPtr: usize, srcLen: i32): usize {
+export function sysmlGlrParseArena(srcPtr: usize, srcLen: i32): usize {
   let root: i32 = sysmlParseWithAotGlr(srcPtr, srcLen);
   if (root < 0 && lastArenaPtr != 0) {
     lastRootId = cstNewNode(lastArenaPtr, CST_ERROR, 0, srcLen);
@@ -1161,7 +1161,7 @@ export fn sysmlGlrParseArena(srcPtr: usize, srcLen: i32): usize {
 }
 
 @unsafe
-export fn sysmlGlrParse(srcPtr: usize, srcLen: i32): ptr<SysmlParseResult> {
+export function sysmlGlrParse(srcPtr: usize, srcLen: i32): ptr<SysmlParseResult> {
   let arena: usize = sysmlGlrParseArena(srcPtr, srcLen);
   let rp: ptr<SysmlParseResult> = alloc(sizeof(SysmlParseResult)) as ptr<SysmlParseResult>;
   rp.arena = arena;
@@ -1170,7 +1170,7 @@ export fn sysmlGlrParse(srcPtr: usize, srcLen: i32): ptr<SysmlParseResult> {
   return rp;
 }
 
-export fn sysmlParseWithAotGlrFormat(fmtPtr: usize, fmtLen: i32, srcPtr: usize, srcLen: i32): i32 {
+export function sysmlParseWithAotGlrFormat(fmtPtr: usize, fmtLen: i32, srcPtr: usize, srcLen: i32): i32 {
   arenaInit(32);
   if (fmtLen <= 0 || fmtLen > 64) return sysmlParseWithAotGlr(srcPtr, srcLen);
   let totalLen: i32 = 6 + fmtLen + 3 + srcLen;

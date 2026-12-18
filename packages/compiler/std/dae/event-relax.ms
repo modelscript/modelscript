@@ -3,7 +3,7 @@
 // - C^\infty smooth approximations: smoothStep, smoothAbs, smoothMin, smoothMax, relaxSwitch
 // - Damped Newton Homotopy Continuation Solver (daeHomotopySolve)
 
-import { scratchAlloc, scratchMark, scratchReset } from "../../stage0/arena";
+import { stdScratchAlloc as scratchAlloc, stdScratchMark as scratchMark, stdScratchReset as scratchReset } from "../alloc/arena";
 import { luFactorF64, luSolveF64 } from "../linalg/linalg";
 import { fabs, isFiniteF64, sinF64, sqrtF64, tanhF64 } from "../math/elementary";
 
@@ -13,33 +13,33 @@ import { fabs, isFiniteF64, sinF64, sqrtF64, tanhF64 } from "../math/elementary"
 
 @no_gc
 @inline
-export fn smoothStep(x: f64, eps: f64): f64 {
-  let e: f64 = eps > 1.0e-15 ? eps : 1.0e-15;
+export function smoothStep(x: f64, eps: f64): f64 {
+  let e: f64 = eps if eps > 1.0e-15 else 1.0e-15;
   return 0.5 * (1.0 + tanhF64(x / e));
 }
 
 @no_gc
 @inline
-export fn smoothAbs(x: f64, eps: f64): f64 {
-  let e: f64 = eps > 0.0 ? eps : 0.0;
+export function smoothAbs(x: f64, eps: f64): f64 {
+  let e: f64 = eps if eps > 0.0 else 0.0;
   return sqrtF64(x * x + e * e);
 }
 
 @no_gc
 @inline
-export fn smoothMin(a: f64, b: f64, eps: f64): f64 {
+export function smoothMin(a: f64, b: f64, eps: f64): f64 {
   return 0.5 * (a + b - smoothAbs(a - b, eps));
 }
 
 @no_gc
 @inline
-export fn smoothMax(a: f64, b: f64, eps: f64): f64 {
+export function smoothMax(a: f64, b: f64, eps: f64): f64 {
   return 0.5 * (a + b + smoothAbs(a - b, eps));
 }
 
 @no_gc
 @inline
-export fn relaxSwitch(cond: f64, valTrue: f64, valFalse: f64, eps: f64): f64 {
+export function relaxSwitch(cond: f64, valTrue: f64, valFalse: f64, eps: f64): f64 {
   let w: f64 = smoothStep(cond, eps);
   return w * valTrue + (1.0 - w) * valFalse;
 }
@@ -54,22 +54,20 @@ export enum DaeHomotopyKind {
   TrigSaturate = 2
 }
 
-fn evalTargetSystem(
+function evalTargetSystem(
   n: i32,
   fKind: i32,
   targetParam: f64,
   x: ptr<f64>,
   outF: ptr<f64>
 ): void {
-  let kind: DaeHomotopyKind = (fKind == 1)
-    ? DaeHomotopyKind.SmoothDiode
-    : (fKind == 2 ? DaeHomotopyKind.TrigSaturate : DaeHomotopyKind.CoupledCubic);
+  let kind: DaeHomotopyKind = DaeHomotopyKind.SmoothDiode if (fKind == 1) else (DaeHomotopyKind.TrigSaturate if fKind == 2 else DaeHomotopyKind.CoupledCubic);
 
-  match (kind) {
+  switch (kind) {
     CoupledCubic => {
       for (let i: i32 = 0; i < n; i += 1) {
         let xi: f64 = x[i];
-        let coupling: f64 = i > 0 ? 0.5 * x[i - 1] : 0.0;
+        let coupling: f64 = 0.5 * x[i - 1] if i > 0 else 0.0;
         outF[i] = xi * xi * xi + xi - coupling - targetParam;
       }
     },
@@ -77,14 +75,14 @@ fn evalTargetSystem(
       for (let i: i32 = 0; i < n; i += 1) {
         let xi: f64 = x[i];
         let diode: f64 = relaxSwitch(xi - 0.7, 10.0 * (xi - 0.7), 0.0, 0.05);
-        let coupling: f64 = i > 0 ? 0.2 * x[i - 1] : 0.0;
+        let coupling: f64 = 0.2 * x[i - 1] if i > 0 else 0.0;
         outF[i] = xi + diode - coupling - targetParam;
       }
     },
     TrigSaturate => {
       for (let i: i32 = 0; i < n; i += 1) {
         let xi: f64 = x[i];
-        let coupling: f64 = i > 0 ? 0.25 * smoothAbs(x[i - 1], 0.05) : 0.0;
+        let coupling: f64 = 0.25 * smoothAbs(x[i - 1], 0.05) if i > 0 else 0.0;
         outF[i] = xi + 0.5 * sinF64(xi) + 0.1 * xi * xi * xi - coupling - targetParam;
       }
     },
@@ -96,7 +94,7 @@ fn evalTargetSystem(
   }
 }
 
-fn evalHomotopyResidual(
+function evalHomotopyResidual(
   n: i32,
   fKind: i32,
   targetParam: f64,
@@ -118,7 +116,7 @@ fn evalHomotopyResidual(
   return sqrtF64(normSq);
 }
 
-fn dampedNewtonAtLambda(
+function dampedNewtonAtLambda(
   n: i32,
   fKind: i32,
   targetParam: f64,
@@ -195,14 +193,14 @@ fn dampedNewtonAtLambda(
 // Solves nonlinear DAE algebraic equilibrium F(x) = 0 via damped-Newton homotopy
 // continuation from lambda = 0 to lambda = 1 with adaptive step halving.
 // Returns total Newton iterations (>= 0) on success, or -1 on failure.
-export fn daeHomotopySolve(
+export function daeHomotopySolve(
   n: i32,
   fKind: i32,
   targetParam: f64,
   xInOut: ptr<f64>,
   lambdaSteps: i32
 ): i32 {
-  if (n <= 0 || lambdaSteps <= 0 || (xInOut as usize) == (0 as usize)) return -1;
+  if (n <= 0 || lambdaSteps <= 0 || (xInOut as usize) == (0usize)) return -1;
 
   let mark: usize = scratchMark();
   let xWork: ptr<f64> = scratchAlloc(n * 8) as ptr<f64>;
@@ -233,7 +231,7 @@ export fn daeHomotopySolve(
     guard += 1;
     let nextLam: f64 = lam + dLam;
     if (nextLam > 1.0) nextLam = 1.0;
-    let tol: f64 = nextLam >= 1.0 - 1.0e-12 ? 1.0e-10 : 1.0e-6;
+    let tol: f64 = 1.0e-10 if nextLam >= 1.0 - 1.0e-12 else 1.0e-6;
 
     if (dampedNewtonAtLambda(n, fKind, targetParam, nextLam, xWork, xAnchor, hVec, hTmp, fBuf, jMat, dx, xTrial, piv, tol, 25, iterCount)) {
       lam = nextLam;

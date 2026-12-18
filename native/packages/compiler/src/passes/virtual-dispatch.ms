@@ -1,0 +1,1372 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Closed-world virtual method dispatch for single-inheritance class hierarchies.
+//
+// Runs after `lowerNewExprs` and before `lowerThrows` / `lowerInterfaceValues`:
+//   * Prepends a hidden `__vtag: i32` field (at offset 0) to every polymorphic root class.
+//   * Assigns a unique positive integer tag to each class in each polymorphic hierarchy.
+//   * Stamps `obj.__vtag = tag(C)` right after allocation for every `new C(...)` and `C { ... }`.
+//   * Emits closed-world dispatcher functions `B__vdispatch_m(this: B, ...)` for every class `B`
+//     and method `m` overridden in at least one proper descendant of `B`.
+//   * Rewrites virtual method calls `recv.m(args...)` (and `Owner_m(recv, args...)`) outside
+//     `*__vdispatch_*` functions to `B__vdispatch_m(recv, args...)` based on `recv`'s static type.
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { StringView } from "@modelscript/std/text/string-view";
+import { diagErrorAtFileId } from "../diag";
+import { TK_ANDAND, TK_EQ, TK_EQEQ, TK_NEQ, TK_OROR } from "../parse/tokens";
+import {
+  AstNode,
+  DECL_FLAG_PRIVATE,
+  DECL_FLAG_PROTECTED,
+  DECL_FLAG_STATIC,
+  NodeKind,
+  appendChild,
+  makeBlock,
+  makeCall,
+  makeField,
+  makeIdent,
+  makeIdentView,
+  makeInt,
+  makeLetView,
+  makeMember,
+  makeParam,
+  makeProp,
+  makeType,
+  makeTypeView,
+  newNode,
+} from "../ir/ast";
+import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
+
+class MethodEntry {
+  mName: StringView;
+  fn: AstNode;
+  owner: ClassInfo;
+  next: MethodEntry?;
+}
+
+class ClassInfo {
+  decl: AstNode;
+  name: StringView;
+  parent: ClassInfo?;
+  root: ClassInfo?;
+  tag: i32;
+  isPoly: i32;
+  methods: MethodEntry?;
+  next: ClassInfo?;
+}
+
+class DispatchEntry {
+  cls: ClassInfo;
+  mName: StringView;
+  baseFn: AstNode;
+  dispatchName: StringView;
+  dispatchFn: AstNode;
+  next: DispatchEntry?;
+}
+
+class LocalTypeEntry {
+  name: StringView;
+  ty: AstNode?;
+  depth: i32;
+  next: LocalTypeEntry?;
+}
+
+class SuperCallEntry {
+  call: AstNode;
+  next: SuperCallEntry?;
+}
+
+function join2(a: StringView, b: StringView): StringView {
+  let buf = new ByteBuffer(a.len + b.len + 1);
+  buf.writeView(a);
+  buf.writeView(b);
+  return buf.toView();
+}
+
+function join3(a: StringView, mid: StringView, b: StringView): StringView {
+  let buf = new ByteBuffer(a.len + mid.len + b.len + 1);
+  buf.writeView(a);
+  buf.writeView(mid);
+  buf.writeView(b);
+  return buf.toView();
+}
+
+function cloneTypeNode(ty: AstNode?): AstNode? {
+  if (ty == null) return null;
+  let c = makeTypeView(ty.nameView(), ty.line, ty.col);
+  c.op = ty.op;
+  c.extPtr = ty.extPtr;
+  c.extLen = ty.extLen;
+  let ch = ty.firstChild;
+  while (ch != null) {
+    appendChild(c, cloneTypeNode(ch));
+    ch = ch.next;
+  }
+  let r = ty.right;
+  if (r != null) c.right = cloneTypeNode(r);
+  return c;
+}
+
+function isReceiverParam(p: AstNode): bool {
+  return p.hasName(StringView.fromCString("this" as usize)) || p.hasName(StringView.fromCString("self" as usize));
+}
+
+function isExcludedMethodName(mName: StringView): bool {
+  if (mName.len <= 0) return true;
+  if (mName.equals(StringView.fromCString("constructor" as usize))) return true;
+  if (mName.equals(StringView.fromCString("destructor" as usize))) return true;
+  if (mName.equals(StringView.fromCString("new" as usize))) return true;
+  if (mName.startsWith(StringView.fromCString("__" as usize))) return true;
+  return false;
+}
+
+function hasFieldOrProp(decl: AstNode, name: StringView): bool {
+  let ch = decl.firstChild;
+  while (ch != null) {
+    if ((ch.kind == NodeKind.Field || ch.kind == NodeKind.Prop) && ch.hasName(name)) return true;
+    ch = ch.next;
+  }
+  return false;
+}
+
+function isAllocCallNode(n: AstNode?): bool {
+  if (n == null || n.kind != NodeKind.Call) return false;
+  let callee = n.left;
+  if (callee == null || callee.kind != NodeKind.Ident) return false;
+  let cname = callee.nameView();
+  let isAllocName =
+    cname.equals(StringView.fromCString("alloc" as usize)) ||
+    cname.equals(StringView.fromCString("allocUninit" as usize)) ||
+    cname.equals(StringView.fromCString("__stackAlloc" as usize)) ||
+    cname.equals(StringView.fromCString("scratchAlloc" as usize)) ||
+    cname.equals(StringView.fromCString("scratchAllocPool" as usize)) ||
+    cname.equals(StringView.fromCString("scratchAllocPoolUninit" as usize)) ||
+    cname.equals(StringView.fromCString("Heap_allocate" as usize)) ||
+    cname.equals(StringView.fromCString("DefaultAllocator_allocate" as usize)) ||
+    cname.endsWith(StringView.fromCString("_allocate" as usize));
+  if (!isAllocName) return false;
+  let arg: AstNode? = n.firstChild;
+  while (arg != null) {
+    let ac = arg.left;
+    if (arg.kind == NodeKind.Call && ac != null && ac.kind == NodeKind.Ident && ac.hasName(StringView.fromCString("sizeof" as usize))) {
+      return true;
+    }
+    arg = arg.next;
+  }
+  return false;
+}
+
+class VirtualDispatchPass {
+  private prog: AstNode;
+  private classes: ClassInfo?;
+  private dispatchers: DispatchEntry?;
+  private locals: LocalTypeEntry?;
+  private scopeDepth: i32;
+  private vtCounter: i32;
+  private isCounter: i32;
+  private dcCounter: i32;
+  private superCalls: SuperCallEntry?;
+  private anyPoly: i32;
+  private hasSuperCalls: i32;
+  private hasSafeCasts: i32;
+
+  constructor(prog: AstNode) {
+    this.prog = prog;
+    this.classes = null;
+    this.dispatchers = null;
+    this.locals = null;
+    this.scopeDepth = 0;
+    this.vtCounter = 0;
+    this.isCounter = 0;
+    this.dcCounter = 0;
+    this.superCalls = null;
+    this.anyPoly = 0;
+    this.hasSuperCalls = 0;
+    this.hasSafeCasts = 0;
+  }
+
+  private freshPrefixedName(prefix: u8*, idx: i32): StringView {
+    let b = new ByteBuffer(20);
+    b.writeString(prefix);
+    b.writeDecimalI32(idx);
+    return b.toView();
+  }
+
+  private freshVtName(): StringView {
+    let name = this.freshPrefixedName("__vt" as u8*, this.vtCounter);
+    this.vtCounter += 1;
+    return name;
+  }
+
+  private freshIsName(): StringView {
+    let name = this.freshPrefixedName("__is" as u8*, this.isCounter);
+    this.isCounter += 1;
+    return name;
+  }
+
+  private freshDcName(): StringView {
+    let name = this.freshPrefixedName("__dc" as u8*, this.dcCounter);
+    this.dcCounter += 1;
+    return name;
+  }
+
+  private recordSuperCall(call: AstNode): void {
+    this.superCalls = SuperCallEntry { call: call, next: this.superCalls };
+  }
+
+  private isRewrittenSuperCall(call: AstNode): bool {
+    let cur = this.superCalls;
+    while (cur != null) {
+      if (cur.call == call) return true;
+      cur = cur.next;
+    }
+    return false;
+  }
+
+  private findClass(name: StringView): ClassInfo? {
+    let cur = this.classes;
+    while (cur != null) {
+      if (cur.name.equals(name)) return cur;
+      cur = cur.next;
+    }
+    return null;
+  }
+
+  private isSubclassOf(sub: ClassInfo, anc: ClassInfo): bool {
+    let cur: ClassInfo? = sub;
+    let steps = 0;
+    while (cur != null && steps < 32) {
+      if (cur == anc) return true;
+      cur = cur.parent;
+      steps += 1;
+    }
+    return false;
+  }
+
+  private findClassMethod(c: ClassInfo, mName: StringView): MethodEntry? {
+    let cur = c.methods;
+    while (cur != null) {
+      if (cur.mName.equals(mName)) return cur;
+      cur = cur.next;
+    }
+    return null;
+  }
+
+  private effectiveMethod(c: ClassInfo, mName: StringView): MethodEntry? {
+    let cur: ClassInfo? = c;
+    let steps = 0;
+    while (cur != null && steps < 32) {
+      let me = this.findClassMethod(cur, mName);
+      if (me != null) return me;
+      cur = cur.parent;
+      steps += 1;
+    }
+    return null;
+  }
+
+  private findMethodByFn(fn: AstNode): MethodEntry? {
+    let c = this.classes;
+    while (c != null) {
+      let m = c.methods;
+      while (m != null) {
+        if (m.fn == fn) return m;
+        m = m.next;
+      }
+      c = c.next;
+    }
+    return null;
+  }
+
+  private findDispatcher(cls: ClassInfo, mName: StringView): DispatchEntry? {
+    let cur = this.dispatchers;
+    while (cur != null) {
+      if (cur.cls == cls && cur.mName.equals(mName)) return cur;
+      cur = cur.next;
+    }
+    return null;
+  }
+
+  private isDispatcherFn(fn: AstNode): bool {
+    let cur = this.dispatchers;
+    while (cur != null) {
+      if (cur.dispatchFn == fn) return true;
+      cur = cur.next;
+    }
+    return false;
+  }
+
+  private collectClasses(): i32 {
+    let count = 0;
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      let d = cur;
+      if (d.kind == NodeKind.Class && d.left == null && d.nameLen > 0) {
+        let info = ClassInfo {
+          decl: d,
+          name: d.nameView(),
+          parent: null,
+          root: null,
+          tag: 0,
+          isPoly: 0,
+          methods: null,
+          next: this.classes,
+        };
+        this.classes = info;
+        count += 1;
+      }
+      cur = d.next;
+    }
+    if (count == 0) return 0;
+
+    let c = this.classes;
+    while (c != null) {
+      let baseTy = c.decl.right;
+      if (baseTy != null && baseTy.kind == NodeKind.TypeNamed && baseTy.nameLen > 0) {
+        let p = this.findClass(baseTy.nameView());
+        if (p != null && p != c) {
+          c.parent = p;
+        }
+      }
+      c = c.next;
+    }
+
+    c = this.classes;
+    while (c != null) {
+      let walk: ClassInfo = c;
+      let steps = 0;
+      while (steps < 32) {
+        let p = walk.parent;
+        if (p == null) break;
+        walk = p;
+        steps += 1;
+      }
+      c.root = walk;
+      c = c.next;
+    }
+    return count;
+  }
+
+  private matchMethodOwner(fn: AstNode): ClassInfo? {
+    let fnName = fn.nameView();
+    if (fn.extLen > 0) {
+      let extName = fn.extView();
+      let exact = this.findClass(extName);
+      if (exact != null) {
+        let prefix = join2(exact.name, StringView.fromCString("_" as usize));
+        if (fnName.len > prefix.len && fnName.startsWith(prefix)) return exact;
+        return null;
+      }
+    }
+    let best: ClassInfo? = null;
+    let bestLen = -1;
+    let c = this.classes;
+    while (c != null) {
+      let prefixLen = (c.name.len as i32) + 1;
+      if ((fnName.len as i32) > prefixLen && prefixLen > bestLen) {
+        let prefix = join2(c.name, StringView.fromCString("_" as usize));
+        if (fnName.startsWith(prefix)) {
+          let extOk = true;
+          if (fn.extLen > 0) {
+            let genPrefix = join2(fn.extView(), StringView.fromCString("__" as usize));
+            if (!c.name.equals(fn.extView()) && !c.name.startsWith(genPrefix)) {
+              extOk = false;
+            }
+          }
+          if (extOk) {
+            best = c;
+            bestLen = prefixLen;
+          }
+        }
+      }
+      c = c.next;
+    }
+    return best;
+  }
+
+  private collectMethods(): void {
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      let fn = cur;
+      if (fn.kind == NodeKind.Fn && fn.left == null && (fn.op & (DECL_FLAG_STATIC | DECL_FLAG_PRIVATE)) == 0) {
+        let owner = this.matchMethodOwner(fn);
+        if (owner != null) {
+          let fnName = fn.nameView();
+          let mName = fnName.slice(owner.name.len + 1, fnName.len);
+          if (!isExcludedMethodName(mName)) {
+            owner.methods = MethodEntry {
+              mName: mName,
+              fn: fn,
+              owner: owner,
+              next: owner.methods,
+            };
+          }
+        }
+      }
+      cur = fn.next;
+    }
+  }
+
+  private targetClassFromTypeNode(ty: AstNode?): ClassInfo? {
+    if (ty == null || ty.kind != NodeKind.TypeNamed || ty.firstChild != null) return null;
+    return this.findClass(ty.nameView());
+  }
+
+  private hierarchyHasSubclass(r: ClassInfo): bool {
+    let c = this.classes;
+    while (c != null) {
+      if (c != r && c.root == r) return true;
+      c = c.next;
+    }
+    return false;
+  }
+
+  private isSuperMemberCall(n: AstNode): bool {
+    if (n.kind != NodeKind.Call) return false;
+    let callee = n.left;
+    if (callee == null || callee.kind != NodeKind.Member) return false;
+    let recv = callee.left;
+    if (recv == null || recv.kind != NodeKind.Ident) return false;
+    return recv.hasName(StringView.fromCString("super" as usize));
+  }
+
+  private scanPolyCandidatesInNode(n: AstNode?, depth: i32): void {
+    if (n == null || depth > 200) return;
+    let k = n.kind;
+    if (k == NodeKind.Is) {
+      let cls = this.targetClassFromTypeNode(n.typeNode);
+      if (cls != null) {
+        let r = cls.root;
+        if (r != null && this.hierarchyHasSubclass(r)) {
+          r.isPoly = 1;
+          this.anyPoly = 1;
+        }
+      }
+    } else if (k == NodeKind.Cast && n.op == 1) {
+      this.hasSafeCasts = 1;
+      let cls = this.targetClassFromTypeNode(n.typeNode);
+      if (cls != null) {
+        let r = cls.root;
+        if (r != null && this.hierarchyHasSubclass(r)) {
+          r.isPoly = 1;
+          this.anyPoly = 1;
+        }
+      }
+    } else if (this.isSuperMemberCall(n)) {
+      this.hasSuperCalls = 1;
+    }
+    if (n.left != null) this.scanPolyCandidatesInNode(n.left, depth + 1);
+    if (n.right != null) this.scanPolyCandidatesInNode(n.right, depth + 1);
+    if ((k == NodeKind.If || k == NodeKind.For || k == NodeKind.Ternary) && n.extra != null) {
+      this.scanPolyCandidatesInNode(n.extra, depth + 1);
+    }
+    let ch = n.firstChild;
+    while (ch != null) {
+      this.scanPolyCandidatesInNode(ch, depth + 1);
+      ch = ch.next;
+    }
+  }
+
+  private markPolymorphicHierarchies(): void {
+    let c = this.classes;
+    while (c != null) {
+      if (c.parent != null) {
+        let me = c.methods;
+        while (me != null) {
+          let anc: ClassInfo? = c.parent;
+          let steps = 0;
+          while (anc != null && steps < 32) {
+            if (this.findClassMethod(anc, me.mName) != null) {
+              let r = c.root;
+              if (r != null) {
+                r.isPoly = 1;
+                this.anyPoly = 1;
+              }
+              break;
+            }
+            anc = anc.parent;
+            steps += 1;
+          }
+          me = me.next;
+        }
+      }
+      c = c.next;
+    }
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      let body = cur.right;
+      if ((cur.kind == NodeKind.Fn || cur.kind == NodeKind.GlobalLet) && body != null) {
+        this.scanPolyCandidatesInNode(body, 0);
+      }
+      cur = cur.next;
+    }
+  }
+
+  private ensureThisParam(fn: AstNode, owner: ClassInfo): bool {
+    let p0 = fn.firstChild;
+    if (p0 != null && isReceiverParam(p0)) return false;
+    let tp = makeParam("this" as usize, 4, makeTypeView(owner.name, fn.line, fn.col), fn.line, fn.col);
+    tp.next = fn.firstChild;
+    fn.firstChild = tp;
+    return true;
+  }
+
+  private scanSuperNeedsThis(owner: ClassInfo, n: AstNode?, depth: i32): bool {
+    if (n == null || depth > 200) return false;
+    if (this.isSuperMemberCall(n)) {
+      let callee = n.left;
+      let parent = owner.parent;
+      if (callee != null && parent != null) {
+        let ancMe = this.effectiveMethod(parent, callee.nameView());
+        if (ancMe != null) {
+          let tFirst = ancMe.fn.firstChild;
+          if (tFirst != null && isReceiverParam(tFirst)) return true;
+        }
+      }
+    }
+    if (this.scanSuperNeedsThis(owner, n.left, depth + 1)) return true;
+    if (this.scanSuperNeedsThis(owner, n.right, depth + 1)) return true;
+    if ((n.kind == NodeKind.If || n.kind == NodeKind.For || n.kind == NodeKind.Ternary) && n.extra != null) {
+      if (this.scanSuperNeedsThis(owner, n.extra, depth + 1)) return true;
+    }
+    let ch = n.firstChild;
+    while (ch != null) {
+      if (this.scanSuperNeedsThis(owner, ch, depth + 1)) return true;
+      ch = ch.next;
+    }
+    return false;
+  }
+
+  private ensureSuperReceivers(): void {
+    let changed = true;
+    let guard = 0;
+    while (changed && guard < 32) {
+      changed = false;
+      guard += 1;
+      let cur = this.prog.firstChild;
+      while (cur != null) {
+        let d = cur;
+        let body = d.right;
+        if (d.kind == NodeKind.Fn && d.left == null && body != null && (d.op & DECL_FLAG_STATIC) == 0) {
+          let owner = this.matchMethodOwner(d);
+          if (owner != null && owner.parent != null) {
+            let p0 = d.firstChild;
+            if ((p0 == null || !isReceiverParam(p0)) && this.scanSuperNeedsThis(owner, body, 0)) {
+              if (this.ensureThisParam(d, owner)) changed = true;
+            }
+          }
+        }
+        cur = d.next;
+      }
+    }
+  }
+
+  private validateSuperCallsInvalid(n: AstNode?, depth: i32): void {
+    if (n == null || depth > 200) return;
+    if (this.isSuperMemberCall(n)) {
+      diagErrorAtFileId(
+        n.fileId,
+        n.line,
+        n.col,
+        StringView.fromCString("'super' can only be used inside a subclass method" as usize)
+      );
+      return;
+    }
+    if (n.left != null) this.validateSuperCallsInvalid(n.left, depth + 1);
+    if (n.right != null) this.validateSuperCallsInvalid(n.right, depth + 1);
+    if ((n.kind == NodeKind.If || n.kind == NodeKind.For || n.kind == NodeKind.Ternary) && n.extra != null) {
+      this.validateSuperCallsInvalid(n.extra, depth + 1);
+    }
+    let ch = n.firstChild;
+    while (ch != null) {
+      this.validateSuperCallsInvalid(ch, depth + 1);
+      ch = ch.next;
+    }
+  }
+
+  private rewriteSuperCallsInNode(owner: ClassInfo, selfName: StringView, n: AstNode?, depth: i32): void {
+    if (n == null || depth > 200) return;
+    if (n.left != null) this.rewriteSuperCallsInNode(owner, selfName, n.left, depth + 1);
+    if (n.right != null) this.rewriteSuperCallsInNode(owner, selfName, n.right, depth + 1);
+    if ((n.kind == NodeKind.If || n.kind == NodeKind.For || n.kind == NodeKind.Ternary) && n.extra != null) {
+      this.rewriteSuperCallsInNode(owner, selfName, n.extra, depth + 1);
+    }
+    let ch = n.firstChild;
+    while (ch != null) {
+      let nxt = ch.next;
+      this.rewriteSuperCallsInNode(owner, selfName, ch, depth + 1);
+      ch = nxt;
+    }
+    if (this.isSuperMemberCall(n)) {
+      let callee = n.left;
+      let parent = owner.parent;
+      if (callee != null && parent != null) {
+        let ancMe = this.effectiveMethod(parent, callee.nameView());
+        if (ancMe != null) {
+          let recv = callee.left;
+          let rLine = recv.line if recv != null else callee.line;
+          let rCol = recv.col if recv != null else callee.col;
+          let tFirst = ancMe.fn.firstChild;
+          if (tFirst != null && isReceiverParam(tFirst)) {
+            let selfIdent = makeIdentView(selfName, rLine, rCol);
+            let castNode = newNode(NodeKind.Cast, rLine, rCol);
+            castNode.left = selfIdent;
+            castNode.typeNode = makeTypeView(ancMe.owner.name, rLine, rCol);
+            castNode.next = n.firstChild;
+            n.firstChild = castNode;
+          }
+          n.left = makeIdentView(ancMe.fn.nameView(), callee.line, callee.col);
+          this.recordSuperCall(n);
+        } else {
+          diagErrorAtFileId(
+            n.fileId,
+            n.line,
+            n.col,
+            StringView.fromCString("method not found in base class for 'super' call" as usize)
+          );
+        }
+      }
+    }
+  }
+
+  private rewriteSuperCallsInProgram(): void {
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      let d = cur;
+      let body = d.right;
+      if (d.kind == NodeKind.Fn && d.left == null && body != null) {
+        let owner = this.matchMethodOwner(d) if (d.op & DECL_FLAG_STATIC) == 0 else null;
+        if (owner != null && owner.parent != null) {
+          let p0 = d.firstChild;
+          let selfName = p0.nameView() if (p0 != null && isReceiverParam(p0)) else StringView.fromCString("this" as usize);
+          this.rewriteSuperCallsInNode(owner, selfName, body, 0);
+        } else {
+          this.validateSuperCallsInvalid(body, 0);
+        }
+      } else if (d.kind == NodeKind.GlobalLet && body != null) {
+        this.validateSuperCallsInvalid(body, 0);
+      }
+      cur = d.next;
+    }
+  }
+
+  private prepareHierarchies(): void {
+    let r = this.classes;
+    while (r != null) {
+      if (r.parent == null && r.isPoly != 0) {
+        let vtagName = StringView.fromCString("__vtag" as usize);
+        if (!hasFieldOrProp(r.decl, vtagName)) {
+          let vtag = makeField(
+            vtagName.data as usize,
+            vtagName.len as i32,
+            makeType("i32" as usize, 3, r.decl.line, r.decl.col),
+            r.decl.line,
+            r.decl.col
+          );
+          vtag.next = r.decl.firstChild;
+          r.decl.firstChild = vtag;
+        }
+        r.tag = 1;
+        let nextTag = 2;
+        let c = this.classes;
+        while (c != null) {
+          if (c != r && c.root == r) {
+            c.tag = nextTag;
+            c.isPoly = 1;
+            nextTag += 1;
+          }
+          c = c.next;
+        }
+      }
+      r = r.next;
+    }
+  }
+
+  private makeDispatchCall(
+    targetFn: AstNode,
+    targetOwner: ClassInfo,
+    dispatchOwner: ClassInfo,
+    dispFn: AstNode,
+    line: i32,
+    col: i32
+  ): AstNode {
+    let call = makeCall(makeIdentView(targetFn.nameView(), line, col), line, col);
+    let tFirst = targetFn.firstChild;
+    if (tFirst != null && isReceiverParam(tFirst)) {
+      let thisIdent = makeIdent("this" as usize, 4, line, col);
+      if (targetOwner == dispatchOwner) {
+        appendChild(call, thisIdent);
+      } else {
+        let castNode = newNode(NodeKind.Cast, line, col);
+        castNode.left = thisIdent;
+        castNode.typeNode = makeTypeView(targetOwner.name, line, col);
+        appendChild(call, castNode);
+      }
+    }
+    let dp = dispFn.firstChild;
+    if (dp != null) dp = dp.next; // skip `this: B`
+    while (dp != null) {
+      appendChild(call, makeIdentView(dp.nameView(), line, col));
+      dp = dp.next;
+    }
+    if (targetFn.throwsType != null && dispFn.throwsType != null) {
+      let tryNode = newNode(NodeKind.Try, line, col);
+      tryNode.op = 0;
+      tryNode.left = call;
+      return tryNode;
+    }
+    return call;
+  }
+
+  private emitDispatcher(b: ClassInfo, mName: StringView, baseMe: MethodEntry): void {
+    let baseFn = baseMe.fn;
+    let line = baseFn.line;
+    let col = baseFn.col;
+    let dispName = join3(b.name, StringView.fromCString("__vdispatch_" as usize), mName);
+    let dispFn = newNode(NodeKind.Fn, line, col);
+    dispFn.setNameView(dispName);
+    dispFn.extPtr = b.name.data as usize;
+    dispFn.extLen = b.name.len as i32;
+    dispFn.op = baseFn.op & DECL_FLAG_PROTECTED;
+
+    let retTy = baseFn.extra;
+    let isVoid = retTy == null || retTy.hasName(StringView.fromCString("void" as usize));
+    dispFn.extra = null if isVoid else cloneTypeNode(retTy);
+    dispFn.throwsType = cloneTypeNode(baseFn.throwsType);
+
+    appendChild(dispFn, makeParam("this" as usize, 4, makeTypeView(b.name, line, col), line, col));
+    let p = baseFn.firstChild;
+    if (p != null && isReceiverParam(p)) p = p.next;
+    while (p != null) {
+      appendChild(dispFn, makeParam(p.namePtr, p.nameLen, cloneTypeNode(p.typeNode), p.line, p.col));
+      p = p.next;
+    }
+
+    let blk = makeBlock(line, col);
+    let s = this.classes;
+    while (s != null) {
+      if (s != b && this.isSubclassOf(s, b)) {
+        let eff = this.effectiveMethod(s, mName);
+        if (eff != null && eff.fn != baseFn) {
+          let cond = newNode(NodeKind.Binary, line, col);
+          cond.op = TK_EQEQ;
+          cond.left = makeMember(makeIdent("this" as usize, 4, line, col), "__vtag" as usize, 6, line, col);
+          cond.right = makeInt(s.tag, line, col);
+
+          let callExpr = this.makeDispatchCall(eff.fn, eff.owner, b, dispFn, line, col);
+          let thenBlk = makeBlock(line, col);
+          if (isVoid) {
+            let es = newNode(NodeKind.ExprStmt, line, col);
+            es.left = callExpr;
+            appendChild(thenBlk, es);
+            appendChild(thenBlk, newNode(NodeKind.Return, line, col));
+          } else {
+            let ret = newNode(NodeKind.Return, line, col);
+            ret.left = callExpr;
+            appendChild(thenBlk, ret);
+          }
+
+          let ifNode = newNode(NodeKind.If, line, col);
+          ifNode.left = cond;
+          ifNode.right = thenBlk;
+          appendChild(blk, ifNode);
+        }
+      }
+      s = s.next;
+    }
+
+    let fbCall = this.makeDispatchCall(baseFn, baseMe.owner, b, dispFn, line, col);
+    if (isVoid) {
+      let es = newNode(NodeKind.ExprStmt, line, col);
+      es.left = fbCall;
+      appendChild(blk, es);
+    } else {
+      let ret = newNode(NodeKind.Return, line, col);
+      ret.left = fbCall;
+      appendChild(blk, ret);
+    }
+
+    dispFn.right = blk;
+    appendChild(this.prog, dispFn);
+
+    this.dispatchers = DispatchEntry {
+      cls: b,
+      mName: mName,
+      baseFn: baseFn,
+      dispatchName: dispName,
+      dispatchFn: dispFn,
+      next: this.dispatchers,
+    };
+  }
+
+  private generateDispatchers(): void {
+    let b = this.classes;
+    while (b != null) {
+      if (b.isPoly != 0) {
+        let d = this.classes;
+        while (d != null) {
+          if (d != b && this.isSubclassOf(d, b)) {
+            let me = d.methods;
+            while (me != null) {
+              if (this.findDispatcher(b, me.mName) == null) {
+                let baseMe = this.effectiveMethod(b, me.mName);
+                if (baseMe != null) {
+                  this.emitDispatcher(b, me.mName, baseMe);
+                }
+              }
+              me = me.next;
+            }
+          }
+          d = d.next;
+        }
+      }
+      b = b.next;
+    }
+  }
+
+  private pushLocal(name: StringView, ty: AstNode?, depth: i32): void {
+    if (name.len <= 0) return;
+    this.locals = LocalTypeEntry {
+      name: name,
+      ty: ty,
+      depth: depth,
+      next: this.locals,
+    };
+  }
+
+  private popLocalsAt(depth: i32): void {
+    while (this.locals != null) {
+      let top = this.locals;
+      if (top == null || top.depth < depth) break;
+      this.locals = top.next;
+    }
+  }
+
+  private findLocalType(name: StringView): AstNode? {
+    let cur = this.locals;
+    while (cur != null) {
+      if (cur.name.equals(name)) return cur.ty;
+      cur = cur.next;
+    }
+    return null;
+  }
+
+  private findFieldTypeInHierarchy(cls: ClassInfo, fName: StringView): AstNode? {
+    let cur: ClassInfo? = cls;
+    let steps = 0;
+    while (cur != null && steps < 32) {
+      let ch = cur.decl.firstChild;
+      while (ch != null) {
+        if ((ch.kind == NodeKind.Field || ch.kind == NodeKind.Prop) && ch.hasName(fName)) {
+          return ch.typeNode;
+        }
+        ch = ch.next;
+      }
+      cur = cur.parent;
+      steps += 1;
+    }
+    return null;
+  }
+
+  private unwrapWrapperType(ty: AstNode?): AstNode? {
+    let cur = ty;
+    let steps = 0;
+    while (cur != null && steps < 8) {
+      if (cur.kind == NodeKind.TypeNamed && cur.firstChild != null) {
+        if (cur.hasName(StringView.fromCString("ptr" as usize)) || cur.hasName(StringView.fromCString("opt" as usize))) {
+          cur = cur.firstChild;
+          steps += 1;
+          continue;
+        }
+      }
+      break;
+    }
+    return cur;
+  }
+
+  private resolveExprType(curFn: AstNode?, expr: AstNode?, depth: i32): AstNode? {
+    if (expr == null || depth > 48) return null;
+    let k = expr.kind;
+    if (k == NodeKind.Cast) {
+      if (expr.typeNode != null) return expr.typeNode;
+    }
+    if (k == NodeKind.RecordLit) {
+      let rid = expr.left;
+      if (rid != null && rid.kind == NodeKind.Ident) {
+        return makeTypeView(rid.nameView(), expr.line, expr.col);
+      }
+    }
+    if (k == NodeKind.Ident) {
+      let lTy = this.findLocalType(expr.nameView());
+      if (lTy != null) return lTy;
+      let gc = this.prog.firstChild;
+      while (gc != null) {
+        if (gc.kind == NodeKind.GlobalLet && gc.hasName(expr.nameView())) {
+          if (gc.typeNode != null) return gc.typeNode;
+          if (gc.right != null) return this.resolveExprType(null, gc.right, depth + 1);
+        }
+        gc = gc.next;
+      }
+      return inferExprTypeNode(this.prog, curFn, expr, 0);
+    }
+    if (k == NodeKind.Block) {
+      let fc = expr.firstChild;
+      if (fc != null) {
+        let last: AstNode = fc;
+        while (true) {
+          let nxt = last.next;
+          if (nxt == null) break;
+          last = nxt;
+        }
+        let resNode: AstNode = last;
+        let ll = last.left;
+        if (last.kind == NodeKind.ExprStmt && ll != null) resNode = ll;
+        if (resNode.kind == NodeKind.Ident) {
+          let st: AstNode? = fc;
+          let foundLet: AstNode? = null;
+          while (st != null) {
+            if (st.kind == NodeKind.Let && st.hasName(resNode.nameView())) foundLet = st;
+            st = st.next;
+          }
+          if (foundLet != null) {
+            if (foundLet.typeNode != null) return foundLet.typeNode;
+            if (foundLet.right != null) return this.resolveExprType(curFn, foundLet.right, depth + 1);
+          }
+        }
+        return this.resolveExprType(curFn, resNode, depth + 1);
+      }
+    }
+    if (k == NodeKind.Member) {
+      let baseTy = this.unwrapWrapperType(this.resolveExprType(curFn, expr.left, depth + 1));
+      if (baseTy != null && baseTy.kind == NodeKind.TypeNamed && baseTy.firstChild == null) {
+        let cls = this.findClass(baseTy.nameView());
+        if (cls != null) {
+          let fTy = this.findFieldTypeInHierarchy(cls, expr.nameView());
+          if (fTy != null) return fTy;
+        }
+      }
+      return inferExprTypeNode(this.prog, curFn, expr, 0);
+    }
+    if (k == NodeKind.Call) {
+      let callee = expr.left;
+      if (callee != null) {
+        if (callee.kind == NodeKind.Ident) {
+          let fn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, callee.namePtr, callee.nameLen);
+          if (fn != null) return fn.extra;
+        } else if (callee.kind == NodeKind.Member && callee.left != null) {
+          let baseTy = this.unwrapWrapperType(this.resolveExprType(curFn, callee.left, depth + 1));
+          if (baseTy != null && baseTy.kind == NodeKind.TypeNamed && baseTy.firstChild == null) {
+            let cls = this.findClass(baseTy.nameView());
+            if (cls != null) {
+              let me = this.effectiveMethod(cls, callee.nameView());
+              if (me != null) return me.fn.extra;
+            }
+          }
+        }
+      }
+      return inferExprTypeNode(this.prog, curFn, expr, 0);
+    }
+    return inferExprTypeNode(this.prog, curFn, expr, 0);
+  }
+
+  private allocCastClass(node: AstNode?): ClassInfo? {
+    if (node == null || node.kind != NodeKind.Cast) return null;
+    let ty = node.typeNode;
+    if (ty == null || ty.kind != NodeKind.TypeNamed || ty.firstChild != null) return null;
+    if (!isAllocCallNode(node.left)) return null;
+    let c = this.findClass(ty.nameView());
+    if (c == null || c.tag <= 0) return null;
+    return c;
+  }
+
+  private wrapAllocCast(castNode: AstNode, cls: ClassInfo): void {
+    let line = castNode.line;
+    let col = castNode.col;
+    let copyCast = newNode(NodeKind.Cast, line, col);
+    copyCast.left = castNode.left;
+    copyCast.typeNode = makeTypeView(cls.name, line, col);
+
+    let tmp = this.freshVtName();
+    let letNode = makeLetView(tmp, copyCast, line, col);
+    letNode.typeNode = makeTypeView(cls.name, line, col);
+
+    let assign = newNode(NodeKind.Assign, line, col);
+    assign.op = TK_EQ;
+    assign.left = makeMember(makeIdentView(tmp, line, col), "__vtag" as usize, 6, line, col);
+    assign.right = makeInt(cls.tag, line, col);
+    let tagStmt = newNode(NodeKind.ExprStmt, line, col);
+    tagStmt.left = assign;
+
+    let resExpr = makeIdentView(tmp, line, col);
+
+    castNode.kind = NodeKind.Block;
+    castNode.op = 0;
+    castNode.intVal = 0;
+    castNode.namePtr = 0;
+    castNode.nameLen = 0;
+    castNode.left = null;
+    castNode.right = null;
+    castNode.extra = null;
+    castNode.typeNode = null;
+    castNode.firstChild = null;
+    appendChild(castNode, letNode);
+    appendChild(castNode, tagStmt);
+    appendChild(castNode, resExpr);
+  }
+
+  private rewriteCallNode(curFn: AstNode?, call: AstNode): void {
+    let callee = call.left;
+    if (callee == null) return;
+    if (callee.kind == NodeKind.Member) {
+      let recv = callee.left;
+      if (recv == null) return;
+      let baseTy = this.unwrapWrapperType(this.resolveExprType(curFn, recv, 0));
+      if (baseTy == null || baseTy.kind != NodeKind.TypeNamed || baseTy.firstChild != null) return;
+      let cls = this.findClass(baseTy.nameView());
+      if (cls == null || cls.isPoly == 0) return;
+      let disp = this.findDispatcher(cls, callee.nameView());
+      if (disp == null) return;
+      recv.next = call.firstChild;
+      call.firstChild = recv;
+      call.left = makeIdentView(disp.dispatchName, callee.line, callee.col);
+      return;
+    }
+    if (callee.kind == NodeKind.Ident) {
+      let fn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, callee.namePtr, callee.nameLen);
+      if (fn == null) return;
+      let me = this.findMethodByFn(fn);
+      if (me == null) return;
+      let fFirst = fn.firstChild;
+      if (fFirst == null || !isReceiverParam(fFirst)) return;
+      let recv = call.firstChild;
+      if (recv == null) return;
+      let baseTy = this.unwrapWrapperType(this.resolveExprType(curFn, recv, 0));
+      if (baseTy == null || baseTy.kind != NodeKind.TypeNamed || baseTy.firstChild != null) return;
+      let cls = this.findClass(baseTy.nameView());
+      if (cls == null || cls.isPoly == 0) return;
+      let disp = this.findDispatcher(cls, me.mName);
+      if (disp == null) return;
+      call.left = makeIdentView(disp.dispatchName, callee.line, callee.col);
+    }
+  }
+
+  private walkBlock(curFn: AstNode?, blk: AstNode, depth: i32): void {
+    if (depth > 200) return;
+    this.scopeDepth += 1;
+    let cur = blk.firstChild;
+    while (cur != null) {
+      let nxt = cur.next;
+      if (cur.kind == NodeKind.Let && cur.nameView().startsWith(StringView.fromCString("__new" as usize))) {
+        let castCls = this.allocCastClass(cur.right);
+        if (castCls != null) {
+          let line = cur.line;
+          let col = cur.col;
+          let assign = newNode(NodeKind.Assign, line, col);
+          assign.op = TK_EQ;
+          assign.left = makeMember(makeIdentView(cur.nameView(), line, col), "__vtag" as usize, 6, line, col);
+          assign.right = makeInt(castCls.tag, line, col);
+          let tagStmt = newNode(NodeKind.ExprStmt, line, col);
+          tagStmt.left = assign;
+          tagStmt.next = nxt;
+          cur.next = tagStmt;
+          let lTy = cur.typeNode;
+          if (lTy == null) lTy = makeTypeView(castCls.name, line, col);
+          this.pushLocal(cur.nameView(), lTy, this.scopeDepth);
+          cur = nxt;
+          continue;
+        }
+      }
+      this.walkNode(curFn, cur, depth + 1);
+      if (cur.kind == NodeKind.Let) {
+        let lTy = cur.typeNode;
+        if (lTy == null && cur.right != null) {
+          lTy = this.resolveExprType(curFn, cur.right, 0);
+        }
+        this.pushLocal(cur.nameView(), lTy, this.scopeDepth);
+      }
+      cur = nxt;
+    }
+    this.popLocalsAt(this.scopeDepth);
+    this.scopeDepth -= 1;
+  }
+
+  private walkNodeList(curFn: AstNode?, first: AstNode?, depth: i32): void {
+    let cur = first;
+    while (cur != null) {
+      let nxt = cur.next;
+      this.walkNode(curFn, cur, depth);
+      cur = nxt;
+    }
+  }
+
+  private walkNode(curFn: AstNode?, n: AstNode?, depth: i32): void {
+    if (n == null || depth > 200) return;
+    let k = n.kind;
+    if (k == NodeKind.Block) {
+      this.walkBlock(curFn, n, depth);
+      return;
+    }
+    if (k == NodeKind.Lambda) {
+      this.scopeDepth += 1;
+      let p = n.firstChild;
+      while (p != null) {
+        if (p.kind == NodeKind.Param) this.pushLocal(p.nameView(), p.typeNode, this.scopeDepth);
+        p = p.next;
+      }
+      this.walkNode(curFn, n.right, depth + 1);
+      this.popLocalsAt(this.scopeDepth);
+      this.scopeDepth -= 1;
+      return;
+    }
+    if (k == NodeKind.For) {
+      this.scopeDepth += 1;
+      let ex = n.extra;
+      if (ex != null) {
+        this.walkNode(curFn, ex, depth + 1);
+        if (ex.kind == NodeKind.Let) {
+          let lTy = ex.typeNode;
+          if (lTy == null && ex.right != null) lTy = this.resolveExprType(curFn, ex.right, 0);
+          this.pushLocal(ex.nameView(), lTy, this.scopeDepth);
+        }
+      }
+      if (n.left != null) this.walkNode(curFn, n.left, depth + 1);
+      if (n.right != null) this.walkNode(curFn, n.right, depth + 1);
+      if (n.firstChild != null) this.walkNode(curFn, n.firstChild, depth + 1);
+      this.popLocalsAt(this.scopeDepth);
+      this.scopeDepth -= 1;
+      return;
+    }
+
+    if (n.left != null) this.walkNode(curFn, n.left, depth + 1);
+    if (n.right != null) this.walkNode(curFn, n.right, depth + 1);
+    if (n.firstChild != null) this.walkNodeList(curFn, n.firstChild, depth + 1);
+    if (n.extra != null && (k == NodeKind.If || k == NodeKind.Ternary)) {
+      this.walkNode(curFn, n.extra, depth + 1);
+    }
+
+    if (k == NodeKind.Cast) {
+      if (n.op == 1) {
+        this.rewriteSafeCastNode(curFn, n);
+        return;
+      }
+      let castCls = this.allocCastClass(n);
+      if (castCls != null) {
+        this.wrapAllocCast(n, castCls);
+      }
+      return;
+    }
+
+    if (k == NodeKind.Is) {
+      this.rewriteIsNode(n);
+      return;
+    }
+
+    if (k == NodeKind.RecordLit) {
+      let rid = n.left;
+      if (rid != null && rid.kind == NodeKind.Ident) {
+        let cls = this.findClass(rid.nameView());
+        if (cls != null && cls.tag > 0) {
+          let vtagName = StringView.fromCString("__vtag" as usize);
+          if (!hasFieldOrProp(n, vtagName)) {
+            let prop = makeProp(vtagName.data as usize, vtagName.len as i32, makeInt(cls.tag, n.line, n.col), n.line, n.col);
+            prop.next = n.firstChild;
+            n.firstChild = prop;
+          }
+        }
+      }
+      return;
+    }
+
+    if (k == NodeKind.Call) {
+      if (!this.isRewrittenSuperCall(n)) {
+        this.rewriteCallNode(curFn, n);
+      }
+    }
+  }
+
+  private buildTagCheckCond(
+    tmpName: StringView,
+    rootCls: ClassInfo,
+    targetCls: ClassInfo,
+    line: i32,
+    col: i32
+  ): AstNode? {
+    let tagCond: AstNode? = null;
+    let c = this.classes;
+    while (c != null) {
+      if (c.tag > 0 && this.isSubclassOf(c, targetCls)) {
+        let castRoot = newNode(NodeKind.Cast, line, col);
+        castRoot.left = makeIdentView(tmpName, line, col);
+        castRoot.typeNode = makeTypeView(rootCls.name, line, col);
+        let tagMem = makeMember(castRoot, "__vtag" as usize, 6, line, col);
+        let cmp = newNode(NodeKind.Binary, line, col);
+        cmp.op = TK_EQEQ;
+        cmp.left = tagMem;
+        cmp.right = makeInt(c.tag, line, col);
+        if (tagCond == null) {
+          tagCond = cmp;
+        } else {
+          let orNode = newNode(NodeKind.Binary, line, col);
+          orNode.op = TK_OROR;
+          orNode.left = tagCond;
+          orNode.right = cmp;
+          tagCond = orNode;
+        }
+      }
+      c = c.next;
+    }
+    return tagCond;
+  }
+
+  private rewriteIsNode(n: AstNode): void {
+    let targetCls = this.targetClassFromTypeNode(n.typeNode);
+    if (targetCls == null) return;
+    let r = targetCls.root;
+    if (r == null || r.isPoly == 0) return;
+    let expr = n.left;
+    if (expr == null) return;
+    let line = n.line;
+    let col = n.col;
+    let tmp = this.freshIsName();
+
+    let tagCond = this.buildTagCheckCond(tmp, r, targetCls, line, col);
+    if (tagCond == null) return;
+
+    let letNode = makeLetView(tmp, expr, line, col);
+    let nonNull = newNode(NodeKind.Binary, line, col);
+    nonNull.op = TK_NEQ;
+    nonNull.left = makeIdentView(tmp, line, col);
+    nonNull.right = newNode(NodeKind.Null, line, col);
+
+    let fullCond = newNode(NodeKind.Binary, line, col);
+    fullCond.op = TK_ANDAND;
+    fullCond.left = nonNull;
+    fullCond.right = tagCond;
+
+    let ty = n.typeNode;
+    n.kind = NodeKind.Block;
+    n.op = 0;
+    n.intVal = 0;
+    n.namePtr = 0;
+    n.nameLen = 0;
+    n.left = null;
+    n.right = null;
+    n.extra = null;
+    n.typeNode = null;
+    n.firstChild = null;
+    if (expr.kind == NodeKind.Ident && ty != null) {
+      n.op = 2;
+      n.namePtr = expr.namePtr;
+      n.nameLen = expr.nameLen;
+      n.typeNode = cloneTypeNode(ty);
+    }
+    appendChild(n, letNode);
+    appendChild(n, fullCond);
+  }
+
+  private rewriteSafeCastNode(curFn: AstNode?, n: AstNode): void {
+    let expr = n.left;
+    let ty = n.typeNode;
+    if (expr == null || ty == null) return;
+    let targetCls = this.targetClassFromTypeNode(ty);
+    if (targetCls == null) return;
+    let srcTyNode = this.unwrapWrapperType(this.resolveExprType(curFn, expr, 0));
+    if (srcTyNode != null && srcTyNode.kind == NodeKind.TypeNamed && srcTyNode.firstChild == null) {
+      let srcCls = this.findClass(srcTyNode.nameView());
+      if (srcCls != null && !this.isSubclassOf(srcCls, targetCls) && !this.isSubclassOf(targetCls, srcCls)) {
+        return;
+      }
+    }
+    let r = targetCls.root;
+    let line = n.line;
+    let col = n.col;
+    let tmp = this.freshDcName();
+
+    let letNode = makeLetView(tmp, expr, line, col);
+    let nonNull = newNode(NodeKind.Binary, line, col);
+    nonNull.op = TK_NEQ;
+    nonNull.left = makeIdentView(tmp, line, col);
+    nonNull.right = newNode(NodeKind.Null, line, col);
+
+    let cond: AstNode = nonNull;
+    if (r != null && r.isPoly != 0) {
+      let tagCond = this.buildTagCheckCond(tmp, r, targetCls, line, col);
+      if (tagCond != null) {
+        let andNode = newNode(NodeKind.Binary, line, col);
+        andNode.op = TK_ANDAND;
+        andNode.left = nonNull;
+        andNode.right = tagCond;
+        cond = andNode;
+      }
+    }
+
+    let okCast = newNode(NodeKind.Cast, line, col);
+    okCast.op = 0;
+    okCast.left = makeIdentView(tmp, line, col);
+    okCast.typeNode = makeTypeView(targetCls.name, line, col);
+
+    let tern = newNode(NodeKind.Ternary, line, col);
+    tern.left = cond;
+    tern.right = okCast;
+    tern.extra = newNode(NodeKind.Null, line, col);
+
+    n.kind = NodeKind.Block;
+    n.op = 0;
+    n.intVal = 0;
+    n.namePtr = 0;
+    n.nameLen = 0;
+    n.left = null;
+    n.right = null;
+    n.extra = null;
+    n.typeNode = null;
+    n.firstChild = null;
+    appendChild(n, letNode);
+    appendChild(n, tern);
+  }
+
+  private rewriteProgram(): void {
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      let d = cur;
+      let body = d.right;
+      if (d.kind == NodeKind.Fn && body != null && !this.isDispatcherFn(d)) {
+        this.scopeDepth += 1;
+        let p = d.firstChild;
+        while (p != null) {
+          if (p.kind == NodeKind.Param) this.pushLocal(p.nameView(), p.typeNode, this.scopeDepth);
+          p = p.next;
+        }
+        this.walkNode(d, body, 0);
+        this.popLocalsAt(this.scopeDepth);
+        this.scopeDepth -= 1;
+      } else if (d.kind == NodeKind.GlobalLet && body != null) {
+        this.walkNode(null, body, 0);
+      }
+      cur = d.next;
+    }
+  }
+
+  public run(): void {
+    let clsCount = this.collectClasses();
+    if (clsCount > 0) {
+      this.collectMethods();
+    }
+    this.markPolymorphicHierarchies();
+    if (this.hasSuperCalls != 0) {
+      if (clsCount > 0) {
+        this.ensureSuperReceivers();
+      }
+      this.rewriteSuperCallsInProgram();
+    }
+    if (clsCount <= 0) return;
+    if (this.anyPoly == 0 && this.hasSuperCalls == 0 && this.hasSafeCasts == 0) return;
+    if (this.anyPoly != 0) {
+      this.prepareHierarchies();
+      this.generateDispatchers();
+    }
+    this.rewriteProgram();
+  }
+}
+
+export function lowerVirtualDispatch(prog: AstNode): void {
+  let pass = new VirtualDispatchPass(prog);
+  pass.run();
+}

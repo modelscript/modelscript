@@ -10,15 +10,15 @@ import {
   octNew,
   octUpperBound,
   octWiden,
-} from "../../std/formal/octagon";
+} from "../../std/verify/octagon";
 import {
   reasonerAddDiff,
   reasonerAddLower,
   reasonerAddUpper,
   reasonerCheckConsistent,
   reasonerNew,
-} from "../../std/formal/reasoner";
-import { taxAddSubtype, taxComputeIntervals, taxIsSubtype, taxNew } from "../../std/formal/taxonomy";
+} from "../../std/knowledge/reasoner";
+import { taxAddSubtype, taxComputeIntervals, taxIsSubtype, taxNew } from "../../std/knowledge/taxonomy";
 import {
   ivAdd,
   ivConst,
@@ -28,7 +28,7 @@ import {
   ivMul,
   ivNew,
   ivSub,
-} from "../../std/formal/interval";
+} from "../../std/verify/interval";
 import {
   verifyOntologySharedCount,
   verifyOntologySharedLens,
@@ -106,9 +106,9 @@ function isRequireBlk(ptr: usize, len: i32): bool {
 
 function lookupEntityPropVal(entPtr: usize, namePtr: usize, nameLen: i32): usize {
   if (entPtr == 0) return 0;
-  let cur = changetype<AstNode>(entPtr).firstChild;
+  let cur = (entPtr as AstNode).firstChild;
   while (cur != 0) {
-    let p = changetype<AstNode>(cur);
+    let p = cur as AstNode;
     if (p.kind == NK_PROP && sliceEq(p.namePtr, p.nameLen, namePtr, nameLen)) {
       return p.right;
     }
@@ -119,9 +119,9 @@ function lookupEntityPropVal(entPtr: usize, namePtr: usize, nameLen: i32): usize
 
 function lookupEntityPropTypeNode(entPtr: usize, namePtr: usize, nameLen: i32): usize {
   if (entPtr == 0) return 0;
-  let cur = changetype<AstNode>(entPtr).firstChild;
+  let cur = (entPtr as AstNode).firstChild;
   while (cur != 0) {
-    let p = changetype<AstNode>(cur);
+    let p = cur as AstNode;
     if (p.kind == NK_PROP && sliceEq(p.namePtr, p.nameLen, namePtr, nameLen)) {
       return p.typeNode;
     }
@@ -133,7 +133,7 @@ function lookupEntityPropTypeNode(entPtr: usize, namePtr: usize, nameLen: i32): 
 @unsafe
 function evalConstF64(entPtr: usize, exprPtr: usize, okPtr: usize): f64 {
   if (exprPtr == 0) { store<i32>(okPtr, 0); return 0.0; }
-  let n = changetype<AstNode>(exprPtr);
+  let n = exprPtr as AstNode;
   let k = n.kind;
   if (k == NK_INT || k == NK_BOOL) return n.intVal as f64;
   if (k == NK_FLOAT) return n.floatVal;
@@ -146,7 +146,7 @@ function evalConstF64(entPtr: usize, exprPtr: usize, okPtr: usize): f64 {
     let v = evalConstF64(entPtr, n.left, okPtr);
     if (load<i32>(okPtr) == 0) return 0.0;
     if (n.op == TK_MINUS) return -v;
-    if (n.op == TK_BANG) return v == 0.0 ? 1.0 : 0.0;
+    if (n.op == TK_BANG) return 1.0 if v == 0.0 else 0.0;
     return v;
   }
   if (k == NK_BINARY) {
@@ -158,15 +158,15 @@ function evalConstF64(entPtr: usize, exprPtr: usize, okPtr: usize): f64 {
     if (op == TK_PLUS) return l + r;
     if (op == TK_MINUS) return l - r;
     if (op == TK_STAR) return l * r;
-    if (op == TK_SLASH) return r != 0.0 ? (l / r) : 0.0;
-    if (op == TK_EQEQ) return l == r ? 1.0 : 0.0;
-    if (op == TK_NEQ) return l != r ? 1.0 : 0.0;
-    if (op == TK_LT) return l < r ? 1.0 : 0.0;
-    if (op == TK_LTE) return l <= r ? 1.0 : 0.0;
-    if (op == TK_GT) return l > r ? 1.0 : 0.0;
-    if (op == TK_GTE) return l >= r ? 1.0 : 0.0;
-    if (op == TK_ANDAND) return (l != 0.0 && r != 0.0) ? 1.0 : 0.0;
-    if (op == TK_OROR) return (l != 0.0 || r != 0.0) ? 1.0 : 0.0;
+    if (op == TK_SLASH) return (l / r) if r != 0.0 else 0.0;
+    if (op == TK_EQEQ) return 1.0 if l == r else 0.0;
+    if (op == TK_NEQ) return 1.0 if l != r else 0.0;
+    if (op == TK_LT) return 1.0 if l < r else 0.0;
+    if (op == TK_LTE) return 1.0 if l <= r else 0.0;
+    if (op == TK_GT) return 1.0 if l > r else 0.0;
+    if (op == TK_GTE) return 1.0 if l >= r else 0.0;
+    if (op == TK_ANDAND) return 1.0 if (l != 0.0 && r != 0.0) else 0.0;
+    if (op == TK_OROR) return 1.0 if (l != 0.0 || r != 0.0) else 0.0;
   }
   store<i32>(okPtr, 0);
   return 0.0;
@@ -175,11 +175,11 @@ function evalConstF64(entPtr: usize, exprPtr: usize, okPtr: usize): f64 {
 @unsafe
 function evalIntLit(exprPtr: usize, okPtr: usize): i32 {
   if (exprPtr == 0) { store<i32>(okPtr, 0); return 0; }
-  let n = changetype<AstNode>(exprPtr);
+  let n = exprPtr as AstNode;
   if (n.kind == NK_INT) { store<i32>(okPtr, 1); return n.intVal; }
   if (n.kind == NK_BOOL) { store<i32>(okPtr, 1); return n.intVal; }
   if (n.kind == NK_UNARY && n.op == TK_MINUS && n.left != 0) {
-    let inner = changetype<AstNode>(n.left);
+    let inner = n.left as AstNode;
     if (inner.kind == NK_INT) { store<i32>(okPtr, 1); return -inner.intVal; }
   }
   store<i32>(okPtr, 0);
@@ -246,9 +246,9 @@ function internReqVarWithProp(
 }
 
 function cloneOctagon(srcPtr: usize): usize {
-  let src: Octagon = changetype<Octagon>(srcPtr);
+  let src: Octagon = srcPtr as Octagon;
   let dstPtr: usize = octNew(src.numVars);
-  let dst: Octagon = changetype<Octagon>(dstPtr);
+  let dst: Octagon = dstPtr as Octagon;
   let total: i32 = src.dim * src.dim;
   let sm: ptr<i32> = src.matPtr as ptr<i32>;
   let dm: ptr<i32> = dst.matPtr as ptr<i32>;
@@ -260,7 +260,7 @@ function cloneOctagon(srcPtr: usize): usize {
 
 function octForgetVar(octPtr: usize, v: i32): void {
   if (octPtr == 0 || v < 0) return;
-  let o: Octagon = changetype<Octagon>(octPtr);
+  let o: Octagon = octPtr as Octagon;
   let dim: i32 = o.dim;
   let i0: i32 = v * 2;
   let i1: i32 = v * 2 + 1;
@@ -268,10 +268,10 @@ function octForgetVar(octPtr: usize, v: i32): void {
   octClose(octPtr);
   let m: ptr<i32> = o.matPtr as ptr<i32>;
   for (let k: i32 = 0; k < dim; k++) {
-    m[i0 * dim + k] = k == i0 ? 0 : OCT_INF;
-    m[i1 * dim + k] = k == i1 ? 0 : OCT_INF;
-    m[k * dim + i0] = k == i0 ? 0 : OCT_INF;
-    m[k * dim + i1] = k == i1 ? 0 : OCT_INF;
+    m[i0 * dim + k] = 0 if k == i0 else OCT_INF;
+    m[i1 * dim + k] = 0 if k == i1 else OCT_INF;
+    m[k * dim + i0] = 0 if k == i0 else OCT_INF;
+    m[k * dim + i1] = 0 if k == i1 else OCT_INF;
   }
 }
 
@@ -325,7 +325,7 @@ function addRelExprToOct(
   negate: bool
 ): bool {
   if (exprPtr == 0) return false;
-  let en: AstNode = changetype<AstNode>(exprPtr);
+  let en: AstNode = exprPtr as AstNode;
   if (en.kind == NK_UNARY && en.op == TK_BANG && en.left != 0) {
     return addRelExprToOct(octPtr, namesPtr, lensPtr, cntPtr, entPtr, en.left, okPtr, !negate);
   }
@@ -341,11 +341,11 @@ function addRelExprToOct(
   }
   if (en.kind != NK_BINARY || en.left == 0 || en.right == 0) return false;
 
-  let op: i32 = negate ? negateRelOp(en.op) : en.op;
+  let op: i32 = negateRelOp(en.op) if negate else en.op;
   if (op != TK_LTE && op != TK_LT && op != TK_GTE && op != TK_GT && op != TK_EQEQ) return false;
 
-  let lhs: AstNode = changetype<AstNode>(en.left);
-  let rhs: AstNode = changetype<AstNode>(en.right);
+  let lhs: AstNode = en.left as AstNode;
+  let rhs: AstNode = en.right as AstNode;
   let cR: i32 = evalIntLit(en.right, okPtr);
   let hasIntR: bool = load<i32>(okPtr) != 0;
   let cL: i32 = evalIntLit(en.left, okPtr);
@@ -358,8 +358,8 @@ function addRelExprToOct(
     let vx: i32 = internReqVarWithProp(octPtr, namesPtr, lensPtr, cntPtr, entPtr, rhs.namePtr, rhs.nameLen, okPtr);
     if (vx >= 0) return addOctBound(octPtr, vx, flipRelOp(op), cL);
   } else if (lhs.kind == NK_BINARY && lhs.op == TK_MINUS && lhs.left != 0 && lhs.right != 0 && hasIntR) {
-    let la: AstNode = changetype<AstNode>(lhs.left);
-    let lb: AstNode = changetype<AstNode>(lhs.right);
+    let la: AstNode = lhs.left as AstNode;
+    let lb: AstNode = lhs.right as AstNode;
     if (la.kind == NK_IDENT && lb.kind == NK_IDENT) {
       let va: i32 = internReqVarWithProp(octPtr, namesPtr, lensPtr, cntPtr, entPtr, la.namePtr, la.nameLen, okPtr);
       let vb: i32 = internReqVarWithProp(octPtr, namesPtr, lensPtr, cntPtr, entPtr, lb.namePtr, lb.nameLen, okPtr);
@@ -395,14 +395,14 @@ function resolveTaxArgClass(
   taxCnt: i32
 ): i32 {
   if (argPtr == 0) return -1;
-  let a: AstNode = changetype<AstNode>(argPtr);
+  let a: AstNode = argPtr as AstNode;
   if (a.kind == NK_IDENT || a.kind == NK_STR || a.kind == NK_TYPE_NAMED) {
     let cid: i32 = findTaxClassId(taxNames, taxLens, taxCnt, a.namePtr, a.nameLen);
     if (cid >= 0) return cid;
     if (a.kind == NK_IDENT && entPtr != 0) {
       let tnPtr: usize = lookupEntityPropTypeNode(entPtr, a.namePtr, a.nameLen);
       if (tnPtr != 0) {
-        let tn: AstNode = changetype<AstNode>(tnPtr);
+        let tn: AstNode = tnPtr as AstNode;
         if (tn.nameLen > 0) {
           return findTaxClassId(taxNames, taxLens, taxCnt, tn.namePtr, tn.nameLen);
         }
@@ -431,17 +431,17 @@ function evalTaxonomyExpr(
   taxCnt: i32
 ): i32 {
   if (exprPtr == 0 || taxPtr == 0) return 0;
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   if (n.kind == NK_CALL && n.left != 0 && n.firstChild != 0) {
-    let callee: AstNode = changetype<AstNode>(n.left);
+    let callee: AstNode = n.left as AstNode;
     if (callee.kind == NK_IDENT && isSubtypeCalleeName(callee.namePtr, callee.nameLen)) {
       let arg0: usize = n.firstChild;
-      let arg1: usize = changetype<AstNode>(arg0).next;
-      if (arg1 != 0 && changetype<AstNode>(arg1).next == 0) {
+      let arg1: usize = (arg0 as AstNode).next;
+      if (arg1 != 0 && (arg1 as AstNode).next == 0) {
         let cid: i32 = resolveTaxArgClass(entPtr, arg0, taxNames, taxLens, taxCnt);
         let pid: i32 = resolveTaxArgClass(entPtr, arg1, taxNames, taxLens, taxCnt);
         if (cid >= 0 && pid >= 0) {
-          return taxIsSubtype(taxPtr, cid, pid) ? 1 : -1;
+          return 1 if taxIsSubtype(taxPtr, cid, pid) else -1;
         }
       }
     }
@@ -488,9 +488,9 @@ function checkOctEqTruth(
   okPtr: usize,
   isNeq: bool
 ): i32 {
-  let en: AstNode = changetype<AstNode>(exprPtr);
-  let lhs: AstNode = changetype<AstNode>(en.left);
-  let rhs: AstNode = changetype<AstNode>(en.right);
+  let en: AstNode = exprPtr as AstNode;
+  let lhs: AstNode = en.left as AstNode;
+  let rhs: AstNode = en.right as AstNode;
   let cR: i32 = evalIntLit(en.right, okPtr);
   let hasIntR: bool = load<i32>(okPtr) != 0;
   let cL: i32 = evalIntLit(en.left, okPtr);
@@ -513,8 +513,8 @@ function checkOctEqTruth(
     cv = cL;
     isSingleVar = vx >= 0;
   } else if (lhs.kind == NK_BINARY && lhs.op == TK_MINUS && lhs.left != 0 && lhs.right != 0 && hasIntR) {
-    let la: AstNode = changetype<AstNode>(lhs.left);
-    let lb: AstNode = changetype<AstNode>(lhs.right);
+    let la: AstNode = lhs.left as AstNode;
+    let lb: AstNode = lhs.right as AstNode;
     if (la.kind == NK_IDENT && lb.kind == NK_IDENT) {
       va = internReqVarWithProp(octPtr, namesPtr, lensPtr, cntPtr, entPtr, la.namePtr, la.nameLen, okPtr);
       vb = internReqVarWithProp(octPtr, namesPtr, lensPtr, cntPtr, entPtr, lb.namePtr, lb.nameLen, okPtr);
@@ -541,7 +541,7 @@ function checkOctEqTruth(
   }
   let eqUnsat: bool = !octClose(eqOct);
   if (eqUnsat) {
-    return isNeq ? 1 : -1;
+    return 1 if isNeq else -1;
   }
 
   // Test if (lhs < rhs) is inconsistent AND (lhs > rhs) is inconsistent => (lhs == rhs) holds
@@ -555,7 +555,7 @@ function checkOctEqTruth(
     octAddDiff(gtOct, vb, va, -(cd + 1));
   }
   if (!octClose(ltOct) && !octClose(gtOct)) {
-    return isNeq ? -1 : 1;
+    return -1 if isNeq else 1;
   }
   return 0;
 }
@@ -581,13 +581,13 @@ function checkStaticTruth(
   store<i32>(okPtr, 1);
   let cVal: f64 = evalConstF64(entPtr, exprPtr, okPtr);
   if (load<i32>(okPtr) != 0) {
-    return cVal != 0.0 ? 1 : -1;
+    return 1 if cVal != 0.0 else -1;
   }
 
   let taxRes: i32 = evalTaxonomyExpr(entPtr, exprPtr, taxPtr, taxNames, taxLens, taxCnt);
   if (taxRes != 0) return taxRes;
 
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   if (n.kind == NK_UNARY && n.op == TK_BANG && n.left != 0) {
     let inner: i32 = checkStaticTruth(
       octPtr, namesPtr, lensPtr, cntPtr, entPtr, n.left, okPtr, taxPtr, taxNames, taxLens, taxCnt
@@ -651,7 +651,7 @@ function checkStaticTruth(
 @unsafe
 function eraseProvenNode(nodePtr: usize): void {
   if (nodePtr == 0) return;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   n.kind = NK_EXPR_STMT;
   n.op = 0;
   n.intVal = 0;
@@ -692,21 +692,21 @@ function isTerminatingCallName(ptr: usize, len: i32): bool {
 
 function isTrapStmt(stmtPtr: usize): bool {
   if (stmtPtr == 0) return false;
-  let s: AstNode = changetype<AstNode>(stmtPtr);
+  let s: AstNode = stmtPtr as AstNode;
   if (s.kind == NK_BLOCK) {
     let ch: usize = s.firstChild;
     if (ch == 0) return false;
     while (ch != 0) {
-      let nxt: usize = changetype<AstNode>(ch).next;
+      let nxt: usize = (ch as AstNode).next;
       if (nxt == 0) return isTrapStmt(ch);
       ch = nxt;
     }
     return false;
   }
   if (s.kind == NK_EXPR_STMT && s.left != 0) {
-    let e: AstNode = changetype<AstNode>(s.left);
+    let e: AstNode = s.left as AstNode;
     if (e.kind == NK_CALL && e.left != 0) {
-      let callee: AstNode = changetype<AstNode>(e.left);
+      let callee: AstNode = e.left as AstNode;
       if (callee.kind == NK_IDENT && isTrapCallName(callee.namePtr, callee.nameLen)) {
         return true;
       }
@@ -717,11 +717,11 @@ function isTrapStmt(stmtPtr: usize): bool {
 
 function isTerminatingTrapStmt(stmtPtr: usize): bool {
   if (stmtPtr == 0) return false;
-  let s: AstNode = changetype<AstNode>(stmtPtr);
+  let s: AstNode = stmtPtr as AstNode;
   if (s.kind == NK_BLOCK) {
     let ch: usize = s.firstChild;
     while (ch != 0) {
-      let nxt: usize = changetype<AstNode>(ch).next;
+      let nxt: usize = (ch as AstNode).next;
       if (nxt == 0) return isTerminatingTrapStmt(ch);
       ch = nxt;
     }
@@ -729,9 +729,9 @@ function isTerminatingTrapStmt(stmtPtr: usize): bool {
   }
   if (s.kind == NK_RETURN) return true;
   if (s.kind == NK_EXPR_STMT && s.left != 0) {
-    let e: AstNode = changetype<AstNode>(s.left);
+    let e: AstNode = s.left as AstNode;
     if (e.kind == NK_CALL && e.left != 0) {
-      let callee: AstNode = changetype<AstNode>(e.left);
+      let callee: AstNode = e.left as AstNode;
       if (callee.kind == NK_IDENT && isTerminatingCallName(callee.namePtr, callee.nameLen)) {
         return true;
       }
@@ -742,13 +742,13 @@ function isTerminatingTrapStmt(stmtPtr: usize): bool {
 
 function isEmptyOrNoopStmt(stmtPtr: usize): bool {
   if (stmtPtr == 0) return true;
-  let s: AstNode = changetype<AstNode>(stmtPtr);
+  let s: AstNode = stmtPtr as AstNode;
   if (s.kind == NK_EXPR_STMT && s.left == 0) return true;
   if (s.kind == NK_BLOCK) {
     let ch: usize = s.firstChild;
     while (ch != 0) {
       if (!isEmptyOrNoopStmt(ch)) return false;
-      ch = changetype<AstNode>(ch).next;
+      ch = (ch as AstNode).next;
     }
     return true;
   }
@@ -768,14 +768,14 @@ function verifyBlockRelational(entPtr: usize, blkPtr: usize, okPtr: usize): void
   let neqExprs: ptr<usize> = alloc(32 * 8) as ptr<usize>;
   let neqCnt: i32 = 0;
 
-  let ex = changetype<AstNode>(blkPtr).firstChild;
+  let ex = (blkPtr as AstNode).firstChild;
   while (ex != 0) {
-    let en = changetype<AstNode>(ex);
+    let en = ex as AstNode;
     if (en.kind == NK_BINARY && en.left != 0 && en.right != 0) {
       let op = en.op;
       if (op == TK_LTE || op == TK_LT || op == TK_GTE || op == TK_GT || op == TK_EQEQ) {
-        let lhs = changetype<AstNode>(en.left);
-        let rhs = changetype<AstNode>(en.right);
+        let lhs = en.left as AstNode;
+        let rhs = en.right as AstNode;
         let c: i32 = evalIntLit(en.right, okPtr);
         let hasIntRhs: bool = load<i32>(okPtr) != 0;
 
@@ -791,8 +791,8 @@ function verifyBlockRelational(entPtr: usize, blkPtr: usize, okPtr: usize): void
             lastRelExpr = ex;
           }
         } else if (lhs.kind == NK_BINARY && lhs.op == TK_MINUS && lhs.left != 0 && lhs.right != 0 && hasIntRhs) {
-          let la = changetype<AstNode>(lhs.left);
-          let lb = changetype<AstNode>(lhs.right);
+          let la = lhs.left as AstNode;
+          let lb = lhs.right as AstNode;
           if (la.kind == NK_IDENT && lb.kind == NK_IDENT) {
             let va: i32 = internReqVar(namesPtr, lensPtr, cntPtr, la.namePtr, la.nameLen);
             let vb: i32 = internReqVar(namesPtr, lensPtr, cntPtr, lb.namePtr, lb.nameLen);
@@ -840,7 +840,7 @@ function verifyBlockRelational(entPtr: usize, blkPtr: usize, okPtr: usize): void
   }
 
   if (relCnt > 0 && !reasonerCheckConsistent(rPtr) && lastRelExpr != 0) {
-    checkErrorCode(changetype<AstNode>(lastRelExpr), CERR_REQUIRES_FAILED, 0, 0);
+    checkErrorCode(lastRelExpr as AstNode, CERR_REQUIRES_FAILED, 0, 0);
     return;
   }
 
@@ -850,17 +850,17 @@ function verifyBlockRelational(entPtr: usize, blkPtr: usize, okPtr: usize): void
     let chkLens: ptr<i32> = alloc(32 * 4) as ptr<i32>;
     let chkCnt: ptr<i32> = alloc(8) as ptr<i32>;
     chkCnt[0] = 0;
-    let ex2: usize = changetype<AstNode>(blkPtr).firstChild;
+    let ex2: usize = (blkPtr as AstNode).firstChild;
     while (ex2 != 0) {
       addRelExprToOct(octCheck, chkNames, chkLens, chkCnt, entPtr, ex2, okPtr, false);
-      ex2 = changetype<AstNode>(ex2).next;
+      ex2 = (ex2 as AstNode).next;
     }
     if (octClose(octCheck)) {
       for (let ni: i32 = 0; ni < neqCnt; ni++) {
         let neqEx: usize = getPtrSlot(neqExprs, ni);
         let truth: i32 = checkOctEqTruth(octCheck, chkNames, chkLens, chkCnt, entPtr, neqEx, okPtr, true);
         if (truth == -1) {
-          checkError(changetype<AstNode>(neqEx));
+          checkError(neqEx as AstNode);
         }
       }
     }
@@ -882,9 +882,9 @@ function stripProvenRequireBlock(
   let cntPtr: ptr<i32> = alloc(8) as ptr<i32>;
   cntPtr[0] = 0;
 
-  let ex: usize = changetype<AstNode>(blkPtr).firstChild;
+  let ex: usize = (blkPtr as AstNode).firstChild;
   while (ex != 0) {
-    let en: AstNode = changetype<AstNode>(ex);
+    let en: AstNode = ex as AstNode;
     let nxt: usize = en.next;
     if (en.kind == NK_EXPR_STMT && en.left == 0) {
       ex = nxt;
@@ -925,10 +925,10 @@ function invalidateAssignedInOct(
   nodePtr: usize
 ): void {
   if (nodePtr == 0) return;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   let k: i32 = n.kind;
   if (k == NK_ASSIGN && n.left != 0) {
-    let lhs: AstNode = changetype<AstNode>(n.left);
+    let lhs: AstNode = n.left as AstNode;
     if (lhs.kind == NK_IDENT) {
       let vi: i32 = findReqVar(namesPtr, lensPtr, cntPtr, lhs.namePtr, lhs.nameLen);
       if (vi >= 0) octForgetVar(octPtr, vi);
@@ -938,7 +938,7 @@ function invalidateAssignedInOct(
     let c: usize = n.firstChild;
     while (c != 0) {
       invalidateAssignedInOct(octPtr, namesPtr, lensPtr, cntPtr, c);
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return;
   }
@@ -953,7 +953,7 @@ function invalidateAssignedInOct(
 @unsafe
 function evalF64Interval(exprPtr: usize): usize {
   if (exprPtr == 0) return 0;
-  let e: AstNode = changetype<AstNode>(exprPtr);
+  let e: AstNode = exprPtr as AstNode;
   if (e.kind == NK_FLOAT) return ivConst(e.floatVal);
   if (e.kind == NK_INT) return ivConst(e.intVal as f64);
   if (e.kind == NK_UNARY && e.op == TK_MINUS && e.left != 0) {
@@ -975,8 +975,8 @@ function evalF64Interval(exprPtr: usize): usize {
 
 function unwrapCastIdent(exprPtr: usize): usize {
   let cur: usize = exprPtr;
-  while (cur != 0 && changetype<AstNode>(cur).kind == NK_CAST) {
-    cur = changetype<AstNode>(cur).left;
+  while (cur != 0 && (cur as AstNode).kind == NK_CAST) {
+    cur = (cur as AstNode).left;
   }
   return cur;
 }
@@ -990,7 +990,7 @@ function checkOctExprSafety(
   okPtr: usize
 ): void {
   if (exprPtr == 0 || octPtr == 0) return;
-  let e: AstNode = changetype<AstNode>(exprPtr);
+  let e: AstNode = exprPtr as AstNode;
   if (e.kind == NK_TERNARY && e.left != 0) {
     checkOctExprSafety(octPtr, namesPtr, lensPtr, cntPtr, e.left, okPtr);
     let truth: i32 = checkStaticTruth(
@@ -1038,8 +1038,8 @@ function checkOctExprSafety(
       checkErrorCode(e, CERR_REQUIRES_FAILED, 0, 0);
     }
     let rhsPtr: usize = unwrapCastIdent(e.right);
-    if (rhsPtr != 0 && changetype<AstNode>(rhsPtr).kind == NK_IDENT) {
-      let rhs: AstNode = changetype<AstNode>(rhsPtr);
+    if (rhsPtr != 0 && (rhsPtr as AstNode).kind == NK_IDENT) {
+      let rhs: AstNode = rhsPtr as AstNode;
       let vx: i32 = findReqVar(namesPtr, lensPtr, cntPtr, rhs.namePtr, rhs.nameLen);
       if (vx >= 0 && octClose(octPtr)) {
         if (octUpperBound(octPtr, vx) == 0 && octGet(octPtr, vx * 2, vx * 2 + 1) == 0) {
@@ -1049,8 +1049,8 @@ function checkOctExprSafety(
     }
   } else if (e.kind == NK_BINARY && (e.op == TK_SHL || e.op == TK_SHR) && e.right != 0) {
     let rhsPtr: usize = unwrapCastIdent(e.right);
-    if (rhsPtr != 0 && changetype<AstNode>(rhsPtr).kind == NK_IDENT) {
-      let rhs: AstNode = changetype<AstNode>(rhsPtr);
+    if (rhsPtr != 0 && (rhsPtr as AstNode).kind == NK_IDENT) {
+      let rhs: AstNode = rhsPtr as AstNode;
       let vx: i32 = findReqVar(namesPtr, lensPtr, cntPtr, rhs.namePtr, rhs.nameLen);
       if (vx >= 0 && octClose(octPtr)) {
         let ub: i32 = octUpperBound(octPtr, vx);
@@ -1061,15 +1061,15 @@ function checkOctExprSafety(
       }
     }
   } else if (e.kind == NK_CALL && e.left != 0 && e.firstChild != 0) {
-    let callee: AstNode = changetype<AstNode>(e.left);
+    let callee: AstNode = e.left as AstNode;
     if (callee.kind == NK_IDENT && sliceEq(callee.namePtr, callee.nameLen, "sqrt" as usize, 4)) {
       let argIv: usize = evalF64Interval(e.firstChild);
       if (argIv != 0 && ivIsStrictlyNeg(argIv)) {
         checkErrorCode(e, CERR_REQUIRES_FAILED, 0, 0);
       } else {
         let argPtr: usize = unwrapCastIdent(e.firstChild);
-        if (argPtr != 0 && changetype<AstNode>(argPtr).kind == NK_IDENT) {
-          let argN: AstNode = changetype<AstNode>(argPtr);
+        if (argPtr != 0 && (argPtr as AstNode).kind == NK_IDENT) {
+          let argN: AstNode = argPtr as AstNode;
           let vx: i32 = findReqVar(namesPtr, lensPtr, cntPtr, argN.namePtr, argN.nameLen);
           if (vx >= 0 && octClose(octPtr) && octUpperBound(octPtr, vx) < 0) {
             checkErrorCode(e, CERR_REQUIRES_FAILED, 0, 0);
@@ -1080,8 +1080,8 @@ function checkOctExprSafety(
   } else if (e.kind == NK_INDEX && e.right != 0) {
     if (e.left != 0) {
       let basePtr: usize = unwrapCastIdent(e.left);
-      if (basePtr != 0 && changetype<AstNode>(basePtr).kind == NK_IDENT) {
-        let base: AstNode = changetype<AstNode>(basePtr);
+      if (basePtr != 0 && (basePtr as AstNode).kind == NK_IDENT) {
+        let base: AstNode = basePtr as AstNode;
         let vb: i32 = findReqVar(namesPtr, lensPtr, cntPtr, base.namePtr, base.nameLen);
         if (vb >= 0 && octClose(octPtr)) {
           if (octUpperBound(octPtr, vb) == 0 && octGet(octPtr, vb * 2, vb * 2 + 1) == 0) {
@@ -1091,8 +1091,8 @@ function checkOctExprSafety(
       }
     }
     let idxPtr: usize = unwrapCastIdent(e.right);
-    if (idxPtr != 0 && changetype<AstNode>(idxPtr).kind == NK_IDENT) {
-      let idx: AstNode = changetype<AstNode>(idxPtr);
+    if (idxPtr != 0 && (idxPtr as AstNode).kind == NK_IDENT) {
+      let idx: AstNode = idxPtr as AstNode;
       let vx: i32 = findReqVar(namesPtr, lensPtr, cntPtr, idx.namePtr, idx.nameLen);
       if (vx >= 0 && octClose(octPtr)) {
         if (octUpperBound(octPtr, vx) < 0) {
@@ -1102,8 +1102,8 @@ function checkOctExprSafety(
     }
   } else if (((e.kind == NK_UNARY && e.op == TK_STAR) || e.kind == NK_MEMBER) && e.left != 0) {
     let tgtPtr: usize = unwrapCastIdent(e.left);
-    if (tgtPtr != 0 && changetype<AstNode>(tgtPtr).kind == NK_IDENT) {
-      let tgt: AstNode = changetype<AstNode>(tgtPtr);
+    if (tgtPtr != 0 && (tgtPtr as AstNode).kind == NK_IDENT) {
+      let tgt: AstNode = tgtPtr as AstNode;
       let vx: i32 = findReqVar(namesPtr, lensPtr, cntPtr, tgt.namePtr, tgt.nameLen);
       if (vx >= 0 && octClose(octPtr)) {
         if (octUpperBound(octPtr, vx) == 0 && octGet(octPtr, vx * 2, vx * 2 + 1) == 0) {
@@ -1118,7 +1118,7 @@ function checkOctExprSafety(
   let ch: usize = e.firstChild;
   while (ch != 0) {
     checkOctExprSafety(octPtr, namesPtr, lensPtr, cntPtr, ch, okPtr);
-    ch = changetype<AstNode>(ch).next;
+    ch = (ch as AstNode).next;
   }
 }
 
@@ -1136,13 +1136,13 @@ function verifyAndStripStmt(
   hasRequireAnn: bool
 ): void {
   if (stmtPtr == 0) return;
-  let s: AstNode = changetype<AstNode>(stmtPtr);
+  let s: AstNode = stmtPtr as AstNode;
   let k: i32 = s.kind;
 
   if (k == NK_BLOCK) {
     let c: usize = s.firstChild;
     while (c != 0) {
-      let nxt: usize = changetype<AstNode>(c).next;
+      let nxt: usize = (c as AstNode).next;
       verifyAndStripStmt(
         octPtr, namesPtr, lensPtr, cntPtr, c, okPtr, taxPtr, taxNames, taxLens, taxCnt, hasRequireAnn
       );
@@ -1164,7 +1164,7 @@ function verifyAndStripStmt(
           octAddLower(octPtr, vx, cVal);
         }
       } else {
-        let rhs: AstNode = changetype<AstNode>(s.right);
+        let rhs: AstNode = s.right as AstNode;
         if (rhs.kind == NK_IDENT) {
           let vx: i32 = internReqVar(namesPtr, lensPtr, cntPtr, s.namePtr, s.nameLen);
           let vy: i32 = internReqVar(namesPtr, lensPtr, cntPtr, rhs.namePtr, rhs.nameLen);
@@ -1173,10 +1173,10 @@ function verifyAndStripStmt(
             octAddDiff(octPtr, vy, vx, 0);
           }
         } else if (rhs.kind == NK_BINARY && (rhs.op == TK_PLUS || rhs.op == TK_MINUS) && rhs.left != 0 && rhs.right != 0) {
-          let rl: AstNode = changetype<AstNode>(rhs.left);
+          let rl: AstNode = rhs.left as AstNode;
           let delta: i32 = evalIntLit(rhs.right, okPtr);
           if (rl.kind == NK_IDENT && load<i32>(okPtr) != 0) {
-            let d: i32 = rhs.op == TK_PLUS ? delta : -delta;
+            let d: i32 = delta if rhs.op == TK_PLUS else -delta;
             let vx: i32 = internReqVar(namesPtr, lensPtr, cntPtr, s.namePtr, s.nameLen);
             let vy: i32 = internReqVar(namesPtr, lensPtr, cntPtr, rl.namePtr, rl.nameLen);
             if (vx >= 0 && vy >= 0) {
@@ -1193,9 +1193,9 @@ function verifyAndStripStmt(
 
   if (k == NK_EXPR_STMT) {
     if (s.left != 0) {
-      let e: AstNode = changetype<AstNode>(s.left);
+      let e: AstNode = s.left as AstNode;
       if (e.kind == NK_CALL && e.left != 0 && e.firstChild != 0) {
-        let callee: AstNode = changetype<AstNode>(e.left);
+        let callee: AstNode = e.left as AstNode;
         if (
           callee.kind == NK_IDENT &&
           (sliceEq(callee.namePtr, callee.nameLen, "require" as usize, 7) ||
@@ -1310,7 +1310,7 @@ function verifyAndStripStmt(
     let preOct: usize = cloneOctagon(octPtr);
     invalidateAssignedInOct(octPtr, namesPtr, lensPtr, cntPtr, s.extra);
     invalidateAssignedInOct(octPtr, namesPtr, lensPtr, cntPtr, s.firstChild);
-    let loopOct: usize = cloneOctagon(preOct);
+    let loopOct: usize = cloneOctagon(octPtr);
     if (s.left != 0) addRelExprToOct(loopOct, namesPtr, lensPtr, cntPtr, 0, s.left, okPtr, false);
     if (octClose(loopOct)) {
       verifyAndStripStmt(
@@ -1319,8 +1319,8 @@ function verifyAndStripStmt(
       // Preserve invariants that hold in both pre-loop and loop-body states via Octagon widening
       let widened: usize = octWiden(preOct, loopOct);
       if (widened != 0 && octClose(widened)) {
-        let w: Octagon = changetype<Octagon>(widened);
-        let dst: Octagon = changetype<Octagon>(octPtr);
+        let w: Octagon = widened as Octagon;
+        let dst: Octagon = octPtr as Octagon;
         if (w.dim == dst.dim) {
           let nCells: i32 = w.dim * w.dim;
           for (let ci: i32 = 0; ci < nCells; ci++) {
@@ -1343,7 +1343,7 @@ function verifyAndStripFnRequires(
   taxCnt: i32
 ): void {
   let reqMark: usize = arenaMark();
-  let fnNode: AstNode = changetype<AstNode>(fnPtr);
+  let fnNode: AstNode = fnPtr as AstNode;
   let fnOct: usize = octNew(32);
   let namesPtr: ptr<usize> = alloc(32 * 8) as ptr<usize>;
   let lensPtr: ptr<i32> = alloc(32 * 4) as ptr<i32>;
@@ -1353,7 +1353,7 @@ function verifyAndStripFnRequires(
   let hasRequireAnn: bool = false;
   let annPtr: usize = fnNode.typeNode;
   while (annPtr != 0) {
-    let ann: AstNode = changetype<AstNode>(annPtr);
+    let ann: AstNode = annPtr as AstNode;
     if (ann.kind == NK_ANNOTATION && sliceEq(ann.namePtr, ann.nameLen, "require" as usize, 7)) {
       hasRequireAnn = true;
       if (ann.left != 0) {
@@ -1410,7 +1410,7 @@ function daeScanEqVars(
   adjRow: ptr<i32>
 ): void {
   if (exprPtr == 0) return;
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   if (n.kind == NK_IDENT && n.nameLen > 0) {
     for (let j: i32 = 0; j < varCnt; j++) {
       if (sliceEq(getPtrSlot(varNames, j), varLens[j], n.namePtr, n.nameLen)) {
@@ -1424,7 +1424,7 @@ function daeScanEqVars(
   let ch: usize = n.firstChild;
   while (ch != 0) {
     daeScanEqVars(ch, varNames, varLens, varCnt, adjRow);
-    ch = changetype<AstNode>(ch).next;
+    ch = (ch as AstNode).next;
   }
 }
 
@@ -1458,20 +1458,20 @@ export function buildEntityTaxonomy(
   countOut[0] = 0;
   if (progPtr == 0) return taxPtr;
 
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if ((d.kind == NK_ENTITY || d.kind == NK_METACLASS) && d.nameLen > 0) {
       let cid: i32 = internTaxClass(namesOut, lensOut, countOut, d.namePtr, d.nameLen, maxClasses);
       if (cid >= 0 && d.left != 0) {
-        let baseRef: AstNode = changetype<AstNode>(d.left);
+        let baseRef: AstNode = d.left as AstNode;
         if (baseRef.nameLen > 0) {
           let pid: i32 = internTaxClass(namesOut, lensOut, countOut, baseRef.namePtr, baseRef.nameLen, maxClasses);
           if (pid >= 0) taxAddSubtype(taxPtr, pid, cid);
         }
       }
       if (cid >= 0 && d.typeNode != 0) {
-        let metaRef: AstNode = changetype<AstNode>(d.typeNode);
+        let metaRef: AstNode = d.typeNode as AstNode;
         if (metaRef.nameLen > 0) {
           let pid: i32 = internTaxClass(namesOut, lensOut, countOut, metaRef.namePtr, metaRef.nameLen, maxClasses);
           if (pid >= 0) taxAddSubtype(taxPtr, pid, cid);
@@ -1514,23 +1514,23 @@ export function verifyRequiresProgram(progPtr: usize): void {
   let okPtr = alloc(4);
 
   let sharedTax: usize = verifyOntologySharedTaxPtr();
-  let taxNames: ptr<usize> = sharedTax != 0 ? verifyOntologySharedNames() : (alloc(128 * 8) as ptr<usize>);
-  let taxLens: ptr<i32> = sharedTax != 0 ? verifyOntologySharedLens() : (alloc(128 * 4) as ptr<i32>);
+  let taxNames: ptr<usize> = verifyOntologySharedNames() if sharedTax != 0 else (alloc(128 * 8) as ptr<usize>);
+  let taxLens: ptr<i32> = verifyOntologySharedLens() if sharedTax != 0 else (alloc(128 * 4) as ptr<i32>);
   let taxCntOut: ptr<i32> = alloc(8) as ptr<i32>;
-  let taxPtr: usize = sharedTax != 0 ? sharedTax : buildEntityTaxonomy(progPtr, taxNames, taxLens, taxCntOut);
-  let taxCnt: i32 = sharedTax != 0 ? verifyOntologySharedCount() : taxCntOut[0];
+  let taxPtr: usize = sharedTax if sharedTax != 0 else buildEntityTaxonomy(progPtr, taxNames, taxLens, taxCntOut);
+  let taxCnt: i32 = verifyOntologySharedCount() if sharedTax != 0 else taxCntOut[0];
 
-  let cur = changetype<AstNode>(progPtr).firstChild;
+  let cur = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d = changetype<AstNode>(cur);
+    let d = cur as AstNode;
     if (d.kind == NK_ENTITY || d.kind == NK_METACLASS) {
       let ch = d.firstChild;
       while (ch != 0) {
-        let blk = changetype<AstNode>(ch);
+        let blk = ch as AstNode;
         if (blk.kind == NK_SYM_BLOCK && isRequireBlk(blk.namePtr, blk.nameLen)) {
           let ex = blk.firstChild;
           while (ex != 0) {
-            let exNode = changetype<AstNode>(ex);
+            let exNode = ex as AstNode;
             if (exNode.kind != NK_IF && exNode.kind != NK_BLOCK && exNode.kind != NK_EXPR_STMT) {
               store<i32>(okPtr, 1);
               let res = evalConstF64(cur, ex, okPtr);
@@ -1551,7 +1551,7 @@ export function verifyRequiresProgram(progPtr: usize): void {
           let fieldCnt: i32 = 0;
           let fc: usize = d.firstChild;
           while (fc != 0) {
-            let fnN: AstNode = changetype<AstNode>(fc);
+            let fnN: AstNode = fc as AstNode;
             if (fnN.kind == NK_FIELD || fnN.kind == NK_PROP) fieldCnt += 1;
             fc = fnN.next;
           }
@@ -1559,11 +1559,11 @@ export function verifyRequiresProgram(progPtr: usize): void {
           let hasComplex: bool = false;
           let eqPtr: usize = blk.firstChild;
           while (eqPtr != 0) {
-            let eqN: AstNode = changetype<AstNode>(eqPtr);
+            let eqN: AstNode = eqPtr as AstNode;
             if (eqN.kind == NK_IF || eqN.kind == NK_FOR || eqN.kind == NK_WHILE || eqN.kind == NK_LET) {
               hasComplex = true;
             } else if (eqN.kind == NK_CALL && eqN.left != 0) {
-              let cal: AstNode = changetype<AstNode>(eqN.left);
+              let cal: AstNode = eqN.left as AstNode;
               if (
                 cal.kind == NK_IDENT &&
                 (sliceEq(cal.namePtr, cal.nameLen, "connect" as usize, 7) ||
@@ -1575,9 +1575,9 @@ export function verifyRequiresProgram(progPtr: usize): void {
               }
               eqCnt += 1;
             } else if (eqN.kind == NK_EXPR_STMT && eqN.left != 0) {
-              let inner: AstNode = changetype<AstNode>(eqN.left);
+              let inner: AstNode = eqN.left as AstNode;
               if (inner.kind == NK_CALL && inner.left != 0) {
-                let cal: AstNode = changetype<AstNode>(inner.left);
+                let cal: AstNode = inner.left as AstNode;
                 if (
                   cal.kind == NK_IDENT &&
                   (sliceEq(cal.namePtr, cal.nameLen, "connect" as usize, 7) ||
@@ -1604,7 +1604,7 @@ export function verifyRequiresProgram(progPtr: usize): void {
               let vIdx: i32 = 0;
               let fc2: usize = d.firstChild;
               while (fc2 != 0 && vIdx < 64) {
-                let fn2: AstNode = changetype<AstNode>(fc2);
+                let fn2: AstNode = fc2 as AstNode;
                 if (fn2.kind == NK_FIELD || fn2.kind == NK_PROP) {
                   setPtrSlot(vNames, vIdx, fn2.namePtr);
                   vLens[vIdx] = fn2.nameLen;
@@ -1619,7 +1619,7 @@ export function verifyRequiresProgram(progPtr: usize): void {
               let eqPtr2: usize = blk.firstChild;
               let ei: i32 = 0;
               while (eqPtr2 != 0 && ei < eqCnt) {
-                let eqN2: AstNode = changetype<AstNode>(eqPtr2);
+                let eqN2: AstNode = eqPtr2 as AstNode;
                 let rowPtr: ptr<i32> = (adjMat as usize + ((ei * vIdx * 4) as usize)) as ptr<i32>;
                 daeScanEqVars(eqPtr2, vNames, vLens, vIdx, rowPtr);
                 for (let vi: i32 = 0; vi < vIdx; vi++) visited[vi] = 0;
@@ -1675,13 +1675,13 @@ struct ParLocalEnv {
 }
 
 function parFloorDiv2(val: i32): i32 {
-  return val >= 0 ? (val / 2) : ((val - 1) / 2);
+  return (val / 2) if val >= 0 else ((val - 1) / 2);
 }
 
 function hasParallelAnnotation(fnNode: AstNode): bool {
   let annPtr: usize = fnNode.typeNode;
   while (annPtr != 0) {
-    let ann: AstNode = changetype<AstNode>(annPtr);
+    let ann: AstNode = annPtr as AstNode;
     if (ann.kind == NK_ANNOTATION && sliceEq(ann.namePtr, ann.nameLen, "parallel" as usize, 8)) {
       return true;
     }
@@ -1692,8 +1692,8 @@ function hasParallelAnnotation(fnNode: AstNode): bool {
 
 function sameArrayBase(aPtr: usize, bPtr: usize): bool {
   if (aPtr == 0 || bPtr == 0) return false;
-  let a: AstNode = changetype<AstNode>(aPtr);
-  let b: AstNode = changetype<AstNode>(bPtr);
+  let a: AstNode = aPtr as AstNode;
+  let b: AstNode = bPtr as AstNode;
   if (a.kind == NK_CAST) return sameArrayBase(a.left, bPtr);
   if (b.kind == NK_CAST) return sameArrayBase(aPtr, b.left);
   if (a.kind != b.kind) return false;
@@ -1711,7 +1711,7 @@ function sameArrayBase(aPtr: usize, bPtr: usize): bool {
 
 function unwrapInitAssign(initPtr: usize): usize {
   if (initPtr == 0) return 0;
-  let n: AstNode = changetype<AstNode>(initPtr);
+  let n: AstNode = initPtr as AstNode;
   if (n.kind == NK_EXPR_STMT && n.left != 0) return n.left;
   return initPtr;
 }
@@ -1724,9 +1724,9 @@ function extractForInductionVar(
   ivLenOut: ptr<i32>
 ): bool {
   if (forNode.right == 0) return false;
-  let step: AstNode = changetype<AstNode>(forNode.right);
+  let step: AstNode = forNode.right as AstNode;
   if (step.kind != NK_ASSIGN || step.left == 0 || step.right == 0) return false;
-  let lhs: AstNode = changetype<AstNode>(step.left);
+  let lhs: AstNode = step.left as AstNode;
   if (lhs.kind != NK_IDENT || lhs.nameLen <= 0) return false;
 
   let incOk: bool = false;
@@ -1734,10 +1734,10 @@ function extractForInductionVar(
     let sv: i32 = evalIntLit(step.right, okPtr);
     if (load<i32>(okPtr) != 0 && sv > 0) incOk = true;
   } else if (step.op == TK_EQ) {
-    let rhs: AstNode = changetype<AstNode>(step.right);
+    let rhs: AstNode = step.right as AstNode;
     if (rhs.kind == NK_BINARY && rhs.op == TK_PLUS && rhs.left != 0 && rhs.right != 0) {
-      let rl: AstNode = changetype<AstNode>(rhs.left);
-      let rr: AstNode = changetype<AstNode>(rhs.right);
+      let rl: AstNode = rhs.left as AstNode;
+      let rr: AstNode = rhs.right as AstNode;
       let cR: i32 = evalIntLit(rhs.right, okPtr);
       let hasR: bool = load<i32>(okPtr) != 0;
       let cL: i32 = evalIntLit(rhs.left, okPtr);
@@ -1753,11 +1753,11 @@ function extractForInductionVar(
 
   if (forNode.extra != 0) {
     let initPtr: usize = unwrapInitAssign(forNode.extra);
-    let initNode: AstNode = changetype<AstNode>(initPtr);
+    let initNode: AstNode = initPtr as AstNode;
     if (initNode.kind == NK_LET) {
       if (!sliceEq(initNode.namePtr, initNode.nameLen, lhs.namePtr, lhs.nameLen)) return false;
     } else if (initNode.kind == NK_ASSIGN && initNode.left != 0) {
-      let il: AstNode = changetype<AstNode>(initNode.left);
+      let il: AstNode = initNode.left as AstNode;
       if (il.kind != NK_IDENT || !sliceEq(il.namePtr, il.nameLen, lhs.namePtr, lhs.nameLen)) return false;
     }
   }
@@ -1795,7 +1795,7 @@ function parEnvFindLet(env: ParLocalEnv, ptr: usize, len: i32): usize {
 
 function collectLoopEnv(nodePtr: usize, env: ParLocalEnv): void {
   if (nodePtr == 0) return;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   let k: i32 = n.kind;
   if (k == NK_LET) {
     if (n.nameLen > 0 && n.right != 0 && env.letCnt < 32) {
@@ -1808,7 +1808,7 @@ function collectLoopEnv(nodePtr: usize, env: ParLocalEnv): void {
     return;
   }
   if (k == NK_ASSIGN && n.left != 0) {
-    let lhs: AstNode = changetype<AstNode>(n.left);
+    let lhs: AstNode = n.left as AstNode;
     if (lhs.kind == NK_IDENT) {
       parEnvAddMod(env, lhs.namePtr, lhs.nameLen);
     }
@@ -1817,7 +1817,7 @@ function collectLoopEnv(nodePtr: usize, env: ParLocalEnv): void {
     let c: usize = n.firstChild;
     while (c != 0) {
       collectLoopEnv(c, env);
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return;
   }
@@ -1829,7 +1829,7 @@ function collectLoopEnv(nodePtr: usize, env: ParLocalEnv): void {
 
 function exprMentionsLoopVar(exprPtr: usize, ivPtr: usize, ivLen: i32, env: ParLocalEnv, depth: i32): bool {
   if (exprPtr == 0 || depth > 8) return false;
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   if (n.kind == NK_IDENT) {
     if (sliceEq(n.namePtr, n.nameLen, ivPtr, ivLen)) return true;
     if (parEnvIsMod(env, n.namePtr, n.nameLen)) return true;
@@ -1841,7 +1841,7 @@ function exprMentionsLoopVar(exprPtr: usize, ivPtr: usize, ivLen: i32, env: ParL
     let c: usize = n.firstChild;
     while (c != 0) {
       if (exprMentionsLoopVar(c, ivPtr, ivLen, env, depth + 1)) return true;
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
   }
   if (n.left != 0 && exprMentionsLoopVar(n.left, ivPtr, ivLen, env, depth + 1)) return true;
@@ -1859,7 +1859,7 @@ function evalLinearIndex(
   depth: i32,
   outPtr: usize
 ): void {
-  let res: ParLinearRes = changetype<ParLinearRes>(outPtr);
+  let res: ParLinearRes = outPtr as ParLinearRes;
   res.valid = 0;
   res.hasIndVar = 0;
   res.stride = 0;
@@ -1868,7 +1868,7 @@ function evalLinearIndex(
   res.symLen = 0;
   if (exprPtr == 0 || depth > 8) return;
 
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   if (n.kind == NK_INT || n.kind == NK_BOOL) {
     res.valid = 1;
     res.offset = n.intVal;
@@ -1916,13 +1916,13 @@ function evalLinearIndex(
     let rp: usize = alloc(sizeof(ParLinearRes));
     evalLinearIndex(n.left, ivPtr, ivLen, env, okPtr, depth + 1, lp);
     evalLinearIndex(n.right, ivPtr, ivLen, env, okPtr, depth + 1, rp);
-    let l: ParLinearRes = changetype<ParLinearRes>(lp);
-    let r: ParLinearRes = changetype<ParLinearRes>(rp);
+    let l: ParLinearRes = lp as ParLinearRes;
+    let r: ParLinearRes = rp as ParLinearRes;
 
     if (n.op == TK_PLUS && l.valid != 0 && r.valid != 0) {
       if (l.symPtr == 0 || r.symPtr == 0) {
         res.valid = 1;
-        res.hasIndVar = (l.hasIndVar != 0 || r.hasIndVar != 0) ? 1 : 0;
+        res.hasIndVar = 1 if (l.hasIndVar != 0 || r.hasIndVar != 0) else 0;
         res.stride = l.stride + r.stride;
         res.offset = l.offset + r.offset;
         if (l.symPtr != 0) { res.symPtr = l.symPtr; res.symLen = l.symLen; }
@@ -1931,7 +1931,7 @@ function evalLinearIndex(
       }
     } else if (n.op == TK_MINUS && l.valid != 0 && r.valid != 0 && r.symPtr == 0) {
       res.valid = 1;
-      res.hasIndVar = (l.hasIndVar != 0 || r.hasIndVar != 0) ? 1 : 0;
+      res.hasIndVar = 1 if (l.hasIndVar != 0 || r.hasIndVar != 0) else 0;
       res.stride = l.stride - r.stride;
       res.offset = l.offset - r.offset;
       res.symPtr = l.symPtr;
@@ -2048,12 +2048,12 @@ function recordLoopAccess(
 ): void {
   let cnt: i32 = accCntPtr[0];
   if (cnt >= 64) return;
-  let idxNode: AstNode = changetype<AstNode>(nodePtr);
+  let idxNode: AstNode = nodePtr as AstNode;
   let lrPtr: usize = alloc(sizeof(ParLinearRes));
   evalLinearIndex(idxNode.right, ivPtr, ivLen, env, okPtr, 0, lrPtr);
-  let lr: ParLinearRes = changetype<ParLinearRes>(lrPtr);
+  let lr: ParLinearRes = lrPtr as ParLinearRes;
 
-  let a: ParIdxAccess = changetype<ParIdxAccess>(accBuf + ((cnt * sizeof(ParIdxAccess)) as usize));
+  let a: ParIdxAccess = (accBuf + ((cnt * sizeof(ParIdxAccess)) as usize)) as ParIdxAccess;
   a.nodePtr = nodePtr;
   a.stmtPtr = stmtPtr;
   a.basePtr = idxNode.left;
@@ -2079,12 +2079,12 @@ function collectLoopExprAccesses(
   okPtr: usize
 ): void {
   if (exprPtr == 0) return;
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   let k: i32 = n.kind;
   if (k == NK_ASSIGN && n.left != 0) {
-    let lhs: AstNode = changetype<AstNode>(n.left);
+    let lhs: AstNode = n.left as AstNode;
     if (lhs.kind == NK_INDEX) {
-      recordLoopAccess(accBuf, accCntPtr, n.left, stmtPtr != 0 ? stmtPtr : exprPtr, 1, ivPtr, ivLen, env, okPtr);
+      recordLoopAccess(accBuf, accCntPtr, n.left, stmtPtr if stmtPtr != 0 else exprPtr, 1, ivPtr, ivLen, env, okPtr);
       collectLoopExprAccesses(lhs.left, stmtPtr, accBuf, accCntPtr, ivPtr, ivLen, env, okPtr);
       collectLoopExprAccesses(lhs.right, stmtPtr, accBuf, accCntPtr, ivPtr, ivLen, env, okPtr);
     } else {
@@ -2094,7 +2094,7 @@ function collectLoopExprAccesses(
     return;
   }
   if (k == NK_INDEX) {
-    recordLoopAccess(accBuf, accCntPtr, exprPtr, stmtPtr != 0 ? stmtPtr : exprPtr, 0, ivPtr, ivLen, env, okPtr);
+    recordLoopAccess(accBuf, accCntPtr, exprPtr, stmtPtr if stmtPtr != 0 else exprPtr, 0, ivPtr, ivLen, env, okPtr);
     collectLoopExprAccesses(n.left, stmtPtr, accBuf, accCntPtr, ivPtr, ivLen, env, okPtr);
     collectLoopExprAccesses(n.right, stmtPtr, accBuf, accCntPtr, ivPtr, ivLen, env, okPtr);
     return;
@@ -2103,7 +2103,7 @@ function collectLoopExprAccesses(
     let c: usize = n.firstChild;
     while (c != 0) {
       collectLoopExprAccesses(c, stmtPtr, accBuf, accCntPtr, ivPtr, ivLen, env, okPtr);
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
   }
   if (n.left != 0) collectLoopExprAccesses(n.left, stmtPtr, accBuf, accCntPtr, ivPtr, ivLen, env, okPtr);
@@ -2121,13 +2121,13 @@ function collectLoopStmtAccesses(
   okPtr: usize
 ): void {
   if (stmtPtr == 0) return;
-  let s: AstNode = changetype<AstNode>(stmtPtr);
+  let s: AstNode = stmtPtr as AstNode;
   let k: i32 = s.kind;
   if (k == NK_BLOCK) {
     let c: usize = s.firstChild;
     while (c != 0) {
       collectLoopStmtAccesses(c, accBuf, accCntPtr, ivPtr, ivLen, env, okPtr);
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return;
   }
@@ -2193,7 +2193,7 @@ function accessesCanOverlap(
   if (s1 == 0 || s2 == 0) return true;
   if (s1 != s2) return true;
 
-  let strideAbs: i32 = s1 >= 0 ? s1 : -s1;
+  let strideAbs: i32 = s1 if s1 >= 0 else -s1;
   if (strideAbs == 1) {
     if (w.symPtr != 0 || o.symPtr != 0) {
       if (w.symPtr != 0 && o.symPtr != 0 && sliceEq(w.symPtr, w.symLen, o.symPtr, o.symLen)) {
@@ -2232,7 +2232,7 @@ function verifyParallelForLoop(
   forPtr: usize,
   okPtr: usize
 ): i32 {
-  let forNode: AstNode = changetype<AstNode>(forPtr);
+  let forNode: AstNode = forPtr as AstNode;
   let ivPtrOut: ptr<usize> = alloc(8) as ptr<usize>;
   let ivLenOut: ptr<i32> = alloc(8) as ptr<i32>;
   if (!extractForInductionVar(forNode, okPtr, ivPtrOut, ivLenOut)) return 0;
@@ -2243,7 +2243,7 @@ function verifyParallelForLoop(
   let loopLo: i32 = 0;
   if (forNode.extra != 0) {
     let initPtr: usize = unwrapInitAssign(forNode.extra);
-    let initNode: AstNode = changetype<AstNode>(initPtr);
+    let initNode: AstNode = initPtr as AstNode;
     if ((initNode.kind == NK_LET || initNode.kind == NK_ASSIGN) && initNode.right != 0) {
       let lv: i32 = evalIntLit(initNode.right, okPtr);
       if (load<i32>(okPtr) != 0) {
@@ -2254,7 +2254,7 @@ function verifyParallelForLoop(
   }
 
   let envPtr: usize = alloc(sizeof(ParLocalEnv));
-  let env: ParLocalEnv = changetype<ParLocalEnv>(envPtr);
+  let env: ParLocalEnv = envPtr as ParLocalEnv;
   env.letNames = alloc(32 * 8) as ptr<usize>;
   env.letLens = alloc(32 * 4) as ptr<i32>;
   env.letExprs = alloc(32 * 8) as ptr<usize>;
@@ -2272,12 +2272,12 @@ function verifyParallelForLoop(
   let cnt: i32 = accCntPtr[0];
   let races: i32 = 0;
   for (let i: i32 = 0; i < cnt; i++) {
-    let w: ParIdxAccess = changetype<ParIdxAccess>(accBuf + ((i * sizeof(ParIdxAccess)) as usize));
+    let w: ParIdxAccess = (accBuf + ((i * sizeof(ParIdxAccess)) as usize)) as ParIdxAccess;
     if (w.isWrite == 0) continue;
 
     // Reject writes to an invariant index inside a @parallel loop
     if (w.isLinear != 0 && w.hasIndVar == 0) {
-      checkError(changetype<AstNode>(w.stmtPtr));
+      checkError(w.stmtPtr as AstNode);
       races += 1;
       continue;
     }
@@ -2285,11 +2285,11 @@ function verifyParallelForLoop(
     if (w.isLinear != 0 && w.hasIndVar != 0) {
       let flagged: bool = false;
       for (let j: i32 = 0; j < cnt; j++) {
-        let o: ParIdxAccess = changetype<ParIdxAccess>(accBuf + ((j * sizeof(ParIdxAccess)) as usize));
+        let o: ParIdxAccess = (accBuf + ((j * sizeof(ParIdxAccess)) as usize)) as ParIdxAccess;
         if (o.nodePtr == w.nodePtr) continue;
         if (!sameArrayBase(w.basePtr, o.basePtr)) continue;
         if (accessesCanOverlap(octPtr, namesPtr, lensPtr, cntPtr, w, o, hasLoopLo, loopLo)) {
-          checkError(changetype<AstNode>(w.stmtPtr));
+          checkError(w.stmtPtr as AstNode);
           races += 1;
           flagged = true;
           break;
@@ -2311,7 +2311,7 @@ function verifyParallelStmt(
   okPtr: usize
 ): i32 {
   if (stmtPtr == 0) return 0;
-  let s: AstNode = changetype<AstNode>(stmtPtr);
+  let s: AstNode = stmtPtr as AstNode;
   let k: i32 = s.kind;
   let races: i32 = 0;
 
@@ -2319,7 +2319,7 @@ function verifyParallelStmt(
     let c: usize = s.firstChild;
     while (c != 0) {
       races += verifyParallelStmt(octPtr, namesPtr, lensPtr, cntPtr, c, okPtr);
-      c = changetype<AstNode>(c).next;
+      c = (c as AstNode).next;
     }
     return races;
   }
@@ -2342,9 +2342,9 @@ function verifyParallelStmt(
   }
 
   if (k == NK_EXPR_STMT && s.left != 0) {
-    let e: AstNode = changetype<AstNode>(s.left);
+    let e: AstNode = s.left as AstNode;
     if (e.kind == NK_CALL && e.left != 0 && e.firstChild != 0) {
-      let callee: AstNode = changetype<AstNode>(e.left);
+      let callee: AstNode = e.left as AstNode;
       if (
         callee.kind == NK_IDENT &&
         (sliceEq(callee.namePtr, callee.nameLen, "require" as usize, 7) ||
@@ -2405,9 +2405,9 @@ export function verifyParallelDisjointness(progPtr: usize): i32 {
   let okPtr: usize = alloc(8);
   let totalRaces: i32 = 0;
 
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0 && d.right != 0 && hasParallelAnnotation(d)) {
       let fnOct: usize = octNew(32);
       let namesPtr: ptr<usize> = alloc(32 * 8) as ptr<usize>;
@@ -2417,7 +2417,7 @@ export function verifyParallelDisjointness(progPtr: usize): i32 {
 
       let annPtr: usize = d.typeNode;
       while (annPtr != 0) {
-        let ann: AstNode = changetype<AstNode>(annPtr);
+        let ann: AstNode = annPtr as AstNode;
         if (ann.kind == NK_ANNOTATION && sliceEq(ann.namePtr, ann.nameLen, "require" as usize, 7) && ann.left != 0) {
           addRelExprToOct(fnOct, namesPtr, lensPtr, cntPtr, 0, ann.left, okPtr, false);
         }
@@ -2434,7 +2434,7 @@ export function verifyParallelDisjointness(progPtr: usize): i32 {
 function hasRtosNoAllocAnnotation(fnNode: AstNode): bool {
   let annPtr: usize = fnNode.typeNode;
   while (annPtr != 0) {
-    let ann: AstNode = changetype<AstNode>(annPtr);
+    let ann: AstNode = annPtr as AstNode;
     if (
       ann.kind == NK_ANNOTATION &&
       (sliceEq(ann.namePtr, ann.nameLen, "isr_safe" as usize, 8) ||
@@ -2448,9 +2448,9 @@ function hasRtosNoAllocAnnotation(fnNode: AstNode): bool {
 }
 
 function findProgramFnByName(progPtr: usize, namePtr: usize, nameLen: i32): usize {
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && sliceEq(d.namePtr, d.nameLen, namePtr, nameLen)) return cur;
     cur = d.next;
   }
@@ -2459,11 +2459,11 @@ function findProgramFnByName(progPtr: usize, namePtr: usize, nameLen: i32): usiz
 
 function scanRtosNodeForAlloc(progPtr: usize, nodePtr: usize, depth: i32): i32 {
   if (nodePtr == 0 || depth > 16) return 0;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   let violations: i32 = 0;
 
   if (n.kind == NK_CALL && n.left != 0) {
-    let callee: AstNode = changetype<AstNode>(n.left);
+    let callee: AstNode = n.left as AstNode;
     if (callee.kind == NK_IDENT) {
       if (sliceEq(callee.namePtr, callee.nameLen, "alloc" as usize, 5)) {
         checkError(n);
@@ -2474,14 +2474,14 @@ function scanRtosNodeForAlloc(progPtr: usize, nodePtr: usize, depth: i32): i32 {
       } else if (callee.nameLen > 0) {
         let tgtFn: usize = findProgramFnByName(progPtr, callee.namePtr, callee.nameLen);
         if (tgtFn != 0) {
-          let tf: AstNode = changetype<AstNode>(tgtFn);
+          let tf: AstNode = tgtFn as AstNode;
           if ((tf.op & 2) == 0 && tf.right != 0) {
             violations += scanRtosNodeForAlloc(progPtr, tf.right, depth + 1);
           }
         }
       }
     } else if (callee.kind == NK_MEMBER && callee.left != 0) {
-      let lhs: AstNode = changetype<AstNode>(callee.left);
+      let lhs: AstNode = callee.left as AstNode;
       if (
         lhs.kind == NK_IDENT &&
         sliceEq(lhs.namePtr, lhs.nameLen, "memory" as usize, 6) &&
@@ -2499,7 +2499,7 @@ function scanRtosNodeForAlloc(progPtr: usize, nodePtr: usize, depth: i32): i32 {
   let ch: usize = n.firstChild;
   while (ch != 0) {
     violations += scanRtosNodeForAlloc(progPtr, ch, depth);
-    ch = changetype<AstNode>(ch).next;
+    ch = (ch as AstNode).next;
   }
   return violations;
 }
@@ -2507,9 +2507,9 @@ function scanRtosNodeForAlloc(progPtr: usize, nodePtr: usize, depth: i32): i32 {
 export function verifyRtosConstraints(progPtr: usize): i32 {
   if (progPtr == 0) return 0;
   let totalViolations: i32 = 0;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0 && d.right != 0 && hasRtosNoAllocAnnotation(d)) {
       totalViolations += scanRtosNodeForAlloc(progPtr, d.right, 0);
     }
@@ -2521,7 +2521,7 @@ export function verifyRtosConstraints(progPtr: usize): i32 {
 function hasUserPtrAnnotation(d: AstNode): bool {
   let annPtr: usize = d.typeNode;
   while (annPtr != 0) {
-    let ann: AstNode = changetype<AstNode>(annPtr);
+    let ann: AstNode = annPtr as AstNode;
     if (ann.kind == NK_ANNOTATION && ann.nameLen == 8 && sliceEq(ann.namePtr, ann.nameLen, "user_ptr" as ptr<u8> as usize, 8)) {
       return true;
     }
@@ -2532,10 +2532,10 @@ function hasUserPtrAnnotation(d: AstNode): bool {
 
 function scanUserPtrViolations(nodePtr: usize): i32 {
   if (nodePtr == 0) return 0;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   let v: i32 = 0;
   if (n.kind == NK_CALL && n.left != 0) {
-    let callee: AstNode = changetype<AstNode>(n.left);
+    let callee: AstNode = n.left as AstNode;
     if (callee.kind == NK_IDENT) {
       if (
         (callee.nameLen == 4 && sliceEq(callee.namePtr, callee.nameLen, "load" as ptr<u8> as usize, 4)) ||
@@ -2551,7 +2551,7 @@ function scanUserPtrViolations(nodePtr: usize): i32 {
   let ch: usize = n.firstChild;
   while (ch != 0) {
     v += scanUserPtrViolations(ch);
-    ch = changetype<AstNode>(ch).next;
+    ch = (ch as AstNode).next;
   }
   return v;
 }
@@ -2559,9 +2559,9 @@ function scanUserPtrViolations(nodePtr: usize): i32 {
 export function verifyUserPtrSafety(progPtr: usize): i32 {
   if (progPtr == 0) return 0;
   let totalViolations: i32 = 0;
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0 && d.right != 0 && hasUserPtrAnnotation(d)) {
       totalViolations += scanUserPtrViolations(d.right);
     }
@@ -2577,11 +2577,11 @@ function scanNodeMaxCalleeStack(
   visitedBuf: usize
 ): i32 {
   if (nodePtr == 0 || depth > 16) return 0;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   let mx: i32 = 0;
 
   if (n.kind == NK_CALL && n.left != 0) {
-    let callee: AstNode = changetype<AstNode>(n.left);
+    let callee: AstNode = n.left as AstNode;
     if (callee.kind == NK_IDENT && callee.nameLen > 0) {
       let tgtFn: usize = findProgramFnByName(progPtr, callee.namePtr, callee.nameLen);
       if (tgtFn != 0) {
@@ -2607,7 +2607,7 @@ function scanNodeMaxCalleeStack(
   while (ch != 0) {
     let cm: i32 = scanNodeMaxCalleeStack(progPtr, ch, depth, visitedBuf);
     if (cm > mx) mx = cm;
-    ch = changetype<AstNode>(ch).next;
+    ch = (ch as AstNode).next;
   }
   return mx;
 }
@@ -2623,7 +2623,7 @@ function computeFnMaxStack(
   for (let i: i32 = 0; i < depth; i++) {
     if ((load<i64>(visitedBuf + ((i * 8) as usize)) as usize) == fnPtr) return 0;
   }
-  let fnNode: AstNode = changetype<AstNode>(fnPtr);
+  let fnNode: AstNode = fnPtr as AstNode;
   if (fnNode.kind != NK_FN || (fnNode.op & 2) != 0) return 0;
   store<i64>(visitedBuf + ((depth * 8) as usize), fnPtr as i64);
 
@@ -2637,15 +2637,15 @@ function computeFnMaxStack(
 
 function scanNodeForPinConflicts(nodePtr: usize, maskPtr: ptr<i32>): i32 {
   if (nodePtr == 0) return 0;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   let violations: i32 = 0;
 
   if (n.kind == NK_CALL && n.left != 0 && n.firstChild != 0) {
-    let callee: AstNode = changetype<AstNode>(n.left);
+    let callee: AstNode = n.left as AstNode;
     if (callee.kind == NK_IDENT && sliceEq(callee.namePtr, callee.nameLen, "pinClaim" as usize, 8)) {
-      let arg0: AstNode = changetype<AstNode>(n.firstChild);
+      let arg0: AstNode = n.firstChild as AstNode;
       if (arg0.next != 0) {
-        let arg1: AstNode = changetype<AstNode>(arg0.next);
+        let arg1: AstNode = arg0.next as AstNode;
         if (arg1.kind == NK_INT) {
           let pin: i32 = arg1.intVal;
           if (pin >= 0 && pin < 32) {
@@ -2669,7 +2669,7 @@ function scanNodeForPinConflicts(nodePtr: usize, maskPtr: ptr<i32>): i32 {
   let ch: usize = n.firstChild;
   while (ch != 0) {
     violations += scanNodeForPinConflicts(ch, maskPtr);
-    ch = changetype<AstNode>(ch).next;
+    ch = (ch as AstNode).next;
   }
   return violations;
 }
@@ -2680,9 +2680,9 @@ export function verifyStaticStackAndPins(progPtr: usize, maxStackBytes: i32): i3
   let visitedBuf: usize = alloc(20 * 8);
   let maskPtr: ptr<i32> = alloc(8) as ptr<i32>;
 
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_FN && (d.op & 2) == 0) {
       let stackBytes: i32 = computeFnMaxStack(progPtr, cur, 0, visitedBuf);
       if (stackBytes > maxStackBytes) {

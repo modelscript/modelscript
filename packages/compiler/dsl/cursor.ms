@@ -13,7 +13,7 @@ export struct CstCursor {
 export function cursorNew(arenaPtr: usize, rootId: i32): usize {
   let cap: i32 = 1024;
   let cPtr: usize = alloc(sizeof(CstCursor));
-  let c: CstCursor = changetype<CstCursor>(cPtr);
+  let c: CstCursor = cPtr as CstCursor;
   c.arenaPtr = arenaPtr;
   c.stackPtr = alloc(cap * 4);
   c.cap = cap;
@@ -26,7 +26,7 @@ export function cursorNew(arenaPtr: usize, rootId: i32): usize {
 }
 
 export function cursorReset(cPtr: usize, rootId: i32): void {
-  let c: CstCursor = changetype<CstCursor>(cPtr);
+  let c: CstCursor = cPtr as CstCursor;
   c.depth = 0;
   if (rootId >= 0) {
     store<i32>(c.stackPtr, rootId);
@@ -35,7 +35,7 @@ export function cursorReset(cPtr: usize, rootId: i32): void {
 }
 
 export function cursorNodeId(cPtr: usize): i32 {
-  let c: CstCursor = changetype<CstCursor>(cPtr);
+  let c: CstCursor = cPtr as CstCursor;
   if (c.depth <= 0) return -1;
   return load<i32>(c.stackPtr + (((c.depth - 1) * 4) as usize));
 }
@@ -43,26 +43,26 @@ export function cursorNodeId(cPtr: usize): i32 {
 export function cursorKind(cPtr: usize): i32 {
   let id: i32 = cursorNodeId(cPtr);
   if (id < 0) return -1;
-  return changetype<CstNode>(cstNodePtr(changetype<CstCursor>(cPtr).arenaPtr, id)).kind;
+  return ((cstNodePtr((cPtr as CstCursor).arenaPtr, id)) as CstNode).kind;
 }
 
 export function cursorStart(cPtr: usize): i32 {
   let id: i32 = cursorNodeId(cPtr);
   if (id < 0) return -1;
-  return changetype<CstNode>(cstNodePtr(changetype<CstCursor>(cPtr).arenaPtr, id)).start;
+  return ((cstNodePtr((cPtr as CstCursor).arenaPtr, id)) as CstNode).start;
 }
 
 export function cursorEnd(cPtr: usize): i32 {
   let id: i32 = cursorNodeId(cPtr);
   if (id < 0) return -1;
-  return changetype<CstNode>(cstNodePtr(changetype<CstCursor>(cPtr).arenaPtr, id)).end;
+  return ((cstNodePtr((cPtr as CstCursor).arenaPtr, id)) as CstNode).end;
 }
 
 export function cursorGotoFirstChild(cPtr: usize): bool {
-  let c: CstCursor = changetype<CstCursor>(cPtr);
+  let c: CstCursor = cPtr as CstCursor;
   let id: i32 = cursorNodeId(cPtr);
   if (id < 0) return false;
-  let fc: i32 = changetype<CstNode>(cstNodePtr(c.arenaPtr, id)).firstChild;
+  let fc: i32 = (cstNodePtr(c.arenaPtr, id) as CstNode).firstChild;
   if (fc < 0) return false;
   if (c.depth >= c.cap) {
     let nc: i32 = c.cap * 2;
@@ -79,17 +79,17 @@ export function cursorGotoFirstChild(cPtr: usize): bool {
 }
 
 export function cursorGotoNextSibling(cPtr: usize): bool {
-  let c: CstCursor = changetype<CstCursor>(cPtr);
+  let c: CstCursor = cPtr as CstCursor;
   if (c.depth <= 1) return false;
   let id: i32 = load<i32>(c.stackPtr + (((c.depth - 1) * 4) as usize));
-  let ns: i32 = changetype<CstNode>(cstNodePtr(c.arenaPtr, id)).nextSibling;
+  let ns: i32 = (cstNodePtr(c.arenaPtr, id) as CstNode).nextSibling;
   if (ns < 0) return false;
   store<i32>(c.stackPtr + (((c.depth - 1) * 4) as usize), ns);
   return true;
 }
 
 export function cursorGotoParent(cPtr: usize): bool {
-  let c: CstCursor = changetype<CstCursor>(cPtr);
+  let c: CstCursor = cPtr as CstCursor;
   if (c.depth <= 1) return false;
   c.depth -= 1;
   return true;

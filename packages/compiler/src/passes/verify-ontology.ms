@@ -34,8 +34,8 @@ import {
   ontoHasFact,
   ontoIntern,
   ontoIsSubtype,
-} from "../../std/formal/ontology";
-import { TypeReasoner } from "../../std/formal/reasoner";
+} from "../../std/knowledge/ontology";
+import { TypeReasoner } from "../../std/knowledge/reasoner";
 
 let gSharedTaxPtr: usize = 0;
 let gSharedNames: ptr<usize> = 0 as ptr<usize>;
@@ -73,7 +73,7 @@ function isBlkName(ptr: usize, len: i32, lit: usize, litLen: i32): bool {
 
 function internAstArg(oPtr: usize, argPtr: usize): i32 {
   if (argPtr == 0) return 0;
-  let n: AstNode = changetype<AstNode>(argPtr);
+  let n: AstNode = argPtr as AstNode;
   if (n.kind == NK_INT) return n.intVal;
   if ((n.kind == NK_IDENT || n.kind == NK_STR) && n.nameLen > 0) {
     return ontoIntern(oPtr, n.namePtr, n.nameLen);
@@ -89,31 +89,31 @@ function findAstVar(varsPtr: usize, varLens: usize, varCount: i32, namePtr: usiz
 }
 
 function lowerAstRuleCall(oPtr: usize, callPtr: usize): void {
-  let c: AstNode = changetype<AstNode>(callPtr);
+  let c: AstNode = callPtr as AstNode;
   if (c.kind != NK_CALL || c.left == 0) return;
-  let callee: AstNode = changetype<AstNode>(c.left);
+  let callee: AstNode = c.left as AstNode;
   if (!sliceEq(callee.namePtr, callee.nameLen, "rule" as usize, 4) &&
       !sliceEq(callee.namePtr, callee.nameLen, "infer" as usize, 5)) return;
 
   let headPtr: usize = c.firstChild;
   if (headPtr == 0) return;
-  let head: AstNode = changetype<AstNode>(headPtr);
+  let head: AstNode = headPtr as AstNode;
   if (head.kind != NK_CALL || head.left == 0) return;
-  let headCallee: AstNode = changetype<AstNode>(head.left);
+  let headCallee: AstNode = head.left as AstNode;
 
   let b1Ptr: usize = head.next;
   if (b1Ptr == 0) return;
-  let b1: AstNode = changetype<AstNode>(b1Ptr);
+  let b1: AstNode = b1Ptr as AstNode;
   if (b1.kind != NK_CALL || b1.left == 0) return;
-  let b1Callee: AstNode = changetype<AstNode>(b1.left);
+  let b1Callee: AstNode = b1.left as AstNode;
 
   let b2Ptr: usize = b1.next;
   let isNeg: bool = false;
   let b2NodePtr: usize = b2Ptr;
   if (b2Ptr != 0) {
-    let b2Check: AstNode = changetype<AstNode>(b2Ptr);
+    let b2Check: AstNode = b2Ptr as AstNode;
     if (b2Check.kind == NK_CALL && b2Check.left != 0) {
-      let nc: AstNode = changetype<AstNode>(b2Check.left);
+      let nc: AstNode = b2Check.left as AstNode;
       if (sliceEq(nc.namePtr, nc.nameLen, "not" as usize, 3)) {
         isNeg = true;
         b2NodePtr = b2Check.firstChild;
@@ -125,9 +125,9 @@ function lowerAstRuleCall(oPtr: usize, callPtr: usize): void {
   let b1Pred: i32 = ontoIntern(oPtr, b1Callee.namePtr, b1Callee.nameLen);
   let b2Pred: i32 = -1;
   if (b2NodePtr != 0) {
-    let b2: AstNode = changetype<AstNode>(b2NodePtr);
+    let b2: AstNode = b2NodePtr as AstNode;
     if (b2.kind == NK_CALL && b2.left != 0) {
-      let b2Callee: AstNode = changetype<AstNode>(b2.left);
+      let b2Callee: AstNode = b2.left as AstNode;
       b2Pred = ontoIntern(oPtr, b2Callee.namePtr, b2Callee.nameLen);
     }
   }
@@ -137,7 +137,7 @@ function lowerAstRuleCall(oPtr: usize, callPtr: usize): void {
   let b1Cnt: i32 = 0;
   let a: usize = b1.firstChild;
   while (a != 0 && b1Cnt < 3) {
-    let an: AstNode = changetype<AstNode>(a);
+    let an: AstNode = a as AstNode;
     setAstSlot(b1Vars, b1Cnt, an.namePtr);
     setAstI32(b1Lens, b1Cnt, an.nameLen);
     b1Cnt += 1;
@@ -148,10 +148,10 @@ function lowerAstRuleCall(oPtr: usize, callPtr: usize): void {
   let b2Lens: usize = alloc(12);
   let b2Cnt: i32 = 0;
   if (b2Pred > 0 && b2NodePtr != 0) {
-    let b2: AstNode = changetype<AstNode>(b2NodePtr);
+    let b2: AstNode = b2NodePtr as AstNode;
     a = b2.firstChild;
     while (a != 0 && b2Cnt < 3) {
-      let an: AstNode = changetype<AstNode>(a);
+      let an: AstNode = a as AstNode;
       setAstSlot(b2Vars, b2Cnt, an.namePtr);
       setAstI32(b2Lens, b2Cnt, an.nameLen);
       b2Cnt += 1;
@@ -178,7 +178,7 @@ function lowerAstRuleCall(oPtr: usize, callPtr: usize): void {
   let ha: usize = head.firstChild;
   let hi: i32 = 0;
   while (ha != 0 && hi < 3) {
-    let han: AstNode = changetype<AstNode>(ha);
+    let han: AstNode = ha as AstNode;
     let idx1: i32 = findAstVar(b1Vars, b1Lens, b1Cnt, han.namePtr, han.nameLen);
     if (idx1 >= 0) {
       hSrc[hi] = idx1 + 1;
@@ -198,29 +198,29 @@ function lowerAstRuleCall(oPtr: usize, callPtr: usize): void {
 }
 
 function lowerAstAxiomCall(oPtr: usize, callPtr: usize): bool {
-  let n: AstNode = changetype<AstNode>(callPtr);
+  let n: AstNode = callPtr as AstNode;
   if (n.kind != NK_CALL || n.left == 0) return false;
-  let callee: AstNode = changetype<AstNode>(n.left);
+  let callee: AstNode = n.left as AstNode;
   let arg1Ptr: usize = n.firstChild;
   if (arg1Ptr == 0) return false;
-  let arg2Ptr: usize = changetype<AstNode>(arg1Ptr).next;
-  let arg3Ptr: usize = arg2Ptr != 0 ? changetype<AstNode>(arg2Ptr).next : 0;
+  let arg2Ptr: usize = (arg1Ptr as AstNode).next;
+  let arg3Ptr: usize = (arg2Ptr as AstNode).next if arg2Ptr != 0 else 0;
   return ontoDispatchAxiom(
     oPtr,
     callee.namePtr,
     callee.nameLen,
     internAstArg(oPtr, arg1Ptr),
-    arg2Ptr != 0 ? internAstArg(oPtr, arg2Ptr) : 0,
-    arg3Ptr != 0 ? internAstArg(oPtr, arg3Ptr) : 0,
+    internAstArg(oPtr, arg2Ptr) if arg2Ptr != 0 else 0,
+    internAstArg(oPtr, arg3Ptr) if arg3Ptr != 0 else 0,
     arg2Ptr != 0,
     arg3Ptr != 0
   );
 }
 
 function lowerAstFactCall(oPtr: usize, callPtr: usize): void {
-  let n: AstNode = changetype<AstNode>(callPtr);
+  let n: AstNode = callPtr as AstNode;
   if (n.kind != NK_CALL || n.left == 0) return;
-  let callee: AstNode = changetype<AstNode>(n.left);
+  let callee: AstNode = n.left as AstNode;
   let predId: i32 = ontoIntern(oPtr, callee.namePtr, callee.nameLen);
   let a1: i32 = 0;
   let a2: i32 = 0;
@@ -228,10 +228,10 @@ function lowerAstFactCall(oPtr: usize, callPtr: usize): void {
   let cur: usize = n.firstChild;
   if (cur != 0) {
     a1 = internAstArg(oPtr, cur);
-    cur = changetype<AstNode>(cur).next;
+    cur = (cur as AstNode).next;
     if (cur != 0) {
       a2 = internAstArg(oPtr, cur);
-      cur = changetype<AstNode>(cur).next;
+      cur = (cur as AstNode).next;
       if (cur != 0) {
         a3 = internAstArg(oPtr, cur);
       }
@@ -241,9 +241,9 @@ function lowerAstFactCall(oPtr: usize, callPtr: usize): void {
 }
 
 function checkFactCallMatches(oPtr: usize, callPtr: usize): bool {
-  let n: AstNode = changetype<AstNode>(callPtr);
+  let n: AstNode = callPtr as AstNode;
   if (n.kind != NK_CALL || n.left == 0) return false;
-  let callee: AstNode = changetype<AstNode>(n.left);
+  let callee: AstNode = n.left as AstNode;
   let predId: i32 = ontoFindSymbol(oPtr, callee.namePtr, callee.nameLen);
   if (predId <= 0) return false;
   let a1: i32 = 0;
@@ -252,10 +252,10 @@ function checkFactCallMatches(oPtr: usize, callPtr: usize): bool {
   let cur: usize = n.firstChild;
   if (cur != 0) {
     a1 = internAstArg(oPtr, cur);
-    cur = changetype<AstNode>(cur).next;
+    cur = (cur as AstNode).next;
     if (cur != 0) {
       a2 = internAstArg(oPtr, cur);
-      cur = changetype<AstNode>(cur).next;
+      cur = (cur as AstNode).next;
       if (cur != 0) {
         a3 = internAstArg(oPtr, cur);
       }
@@ -273,24 +273,24 @@ export function verifyOntologyProgram(progPtr: usize): i32 {
   let hasOntologyContent: bool = false;
   let lastAxiomNode: usize = 0;
 
-  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cur: usize = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_ENTITY && d.typeNode != 0) {
-      let metaRef: AstNode = changetype<AstNode>(d.typeNode);
+      let metaRef: AstNode = d.typeNode as AstNode;
       if (metaRef.nameLen > 0) {
-        let mCur: usize = changetype<AstNode>(progPtr).firstChild;
+        let mCur: usize = (progPtr as AstNode).firstChild;
         while (mCur != 0) {
-          let md: AstNode = changetype<AstNode>(mCur);
+          let md: AstNode = mCur as AstNode;
           if (md.kind == NK_METACLASS && sliceEq(md.namePtr, md.nameLen, metaRef.namePtr, metaRef.nameLen)) {
             let mf: usize = md.firstChild;
             while (mf != 0) {
-              let mfN: AstNode = changetype<AstNode>(mf);
+              let mfN: AstNode = mf as AstNode;
               if ((mfN.kind == NK_FIELD || mfN.kind == NK_PROP) && mfN.right == 0 && mfN.nameLen > 0) {
                 let foundField: bool = false;
                 let ef: usize = d.firstChild;
                 while (ef != 0) {
-                  let efN: AstNode = changetype<AstNode>(ef);
+                  let efN: AstNode = ef as AstNode;
                   if ((efN.kind == NK_FIELD || efN.kind == NK_PROP) && efN.right != 0 && sliceEq(efN.namePtr, efN.nameLen, mfN.namePtr, mfN.nameLen)) {
                     foundField = true;
                     break;
@@ -312,14 +312,14 @@ export function verifyOntologyProgram(progPtr: usize): i32 {
     if ((d.kind == NK_ENTITY || d.kind == NK_METACLASS) && d.nameLen > 0) {
       let cid: i32 = ontoIntern(oPtr, d.namePtr, d.nameLen);
       if (d.left != 0) {
-        let baseRef: AstNode = changetype<AstNode>(d.left);
+        let baseRef: AstNode = d.left as AstNode;
         if (baseRef.nameLen > 0) {
           let pid: i32 = ontoIntern(oPtr, baseRef.namePtr, baseRef.nameLen);
           ontoAddSubClass(oPtr, cid, pid);
         }
       }
       if (d.typeNode != 0) {
-        let metaRef: AstNode = changetype<AstNode>(d.typeNode);
+        let metaRef: AstNode = d.typeNode as AstNode;
         if (metaRef.nameLen > 0) {
           let pid: i32 = ontoIntern(oPtr, metaRef.namePtr, metaRef.nameLen);
           ontoAddSubClass(oPtr, cid, pid);
@@ -328,7 +328,7 @@ export function verifyOntologyProgram(progPtr: usize): i32 {
 
       let ch: usize = d.firstChild;
       while (ch != 0) {
-        let blk: AstNode = changetype<AstNode>(ch);
+        let blk: AstNode = ch as AstNode;
         if (blk.kind == NK_SYM_BLOCK) {
           let isAxiom: bool =
             isBlkName(blk.namePtr, blk.nameLen, "axiom" as usize, 5) ||
@@ -348,7 +348,7 @@ export function verifyOntologyProgram(progPtr: usize): i32 {
               } else if (isFacts) {
                 lowerAstFactCall(oPtr, ex);
               }
-              ex = changetype<AstNode>(ex).next;
+              ex = (ex as AstNode).next;
             }
           }
         }
@@ -363,13 +363,13 @@ export function verifyOntologyProgram(progPtr: usize): i32 {
   let errs: i32 = 0;
   let consistent: bool = ontoClassify(oPtr);
   if (!consistent) {
-    if (lastAxiomNode != 0) checkErrorCode(changetype<AstNode>(lastAxiomNode), CERR_ONTOLOGY_ERROR, 0, 0);
+    if (lastAxiomNode != 0) checkErrorCode(lastAxiomNode as AstNode, CERR_ONTOLOGY_ERROR, 0, 0);
     errs += 1;
   }
 
   // Expose classified TaxonomyIndex to verify-requires.ms so entity/axiom subtypes are shared
-  let om: OntologyModel = changetype<OntologyModel>(oPtr);
-  gSharedTaxPtr = changetype<TypeReasoner>(om.reasonerPtr).taxPtr;
+  let om: OntologyModel = oPtr as OntologyModel;
+  gSharedTaxPtr = (om.reasonerPtr as TypeReasoner).taxPtr;
   gSharedNames = om.symPtrs as ptr<usize>;
   gSharedLens = om.symLens as ptr<i32>;
   gSharedCnt = om.symCount + 1;
@@ -377,19 +377,19 @@ export function verifyOntologyProgram(progPtr: usize): i32 {
   ontoEvalRules(oPtr);
 
   // Evaluate ontology assertions in `require { ... }` blocks
-  cur = changetype<AstNode>(progPtr).firstChild;
+  cur = (progPtr as AstNode).firstChild;
   while (cur != 0) {
-    let d: AstNode = changetype<AstNode>(cur);
+    let d: AstNode = cur as AstNode;
     if (d.kind == NK_ENTITY || d.kind == NK_METACLASS) {
       let ch: usize = d.firstChild;
       while (ch != 0) {
-        let blk: AstNode = changetype<AstNode>(ch);
+        let blk: AstNode = ch as AstNode;
         if (blk.kind == NK_SYM_BLOCK && isBlkName(blk.namePtr, blk.nameLen, "require" as usize, 7)) {
           let ex: usize = blk.firstChild;
           while (ex != 0) {
-            let exNode: AstNode = changetype<AstNode>(ex);
+            let exNode: AstNode = ex as AstNode;
             if (exNode.kind == NK_CALL && exNode.left != 0) {
-              let callee: AstNode = changetype<AstNode>(exNode.left);
+              let callee: AstNode = exNode.left as AstNode;
               if (sliceEq(callee.namePtr, callee.nameLen, "consistent" as usize, 10)) {
                 if (!consistent) {
                   checkError(exNode);
@@ -403,7 +403,7 @@ export function verifyOntologyProgram(progPtr: usize): i32 {
               } else if (sliceEq(callee.namePtr, callee.nameLen, "subClass" as usize, 8) ||
                          sliceEq(callee.namePtr, callee.nameLen, "subClassOf" as usize, 10)) {
                 let a1: usize = exNode.firstChild;
-                let a2: usize = a1 != 0 ? changetype<AstNode>(a1).next : 0;
+                let a2: usize = (a1 as AstNode).next if a1 != 0 else 0;
                 if (!ontoIsSubtype(oPtr, internAstArg(oPtr, a1), internAstArg(oPtr, a2))) {
                   checkError(exNode);
                   errs += 1;
@@ -416,9 +416,9 @@ export function verifyOntologyProgram(progPtr: usize): i32 {
               } else if (sliceEq(callee.namePtr, callee.nameLen, "not" as usize, 3)) {
                 let inner: usize = exNode.firstChild;
                 if (inner != 0) {
-                  let inNode: AstNode = changetype<AstNode>(inner);
+                  let inNode: AstNode = inner as AstNode;
                   if (inNode.kind == NK_CALL && inNode.left != 0) {
-                    let inc: AstNode = changetype<AstNode>(inNode.left);
+                    let inc: AstNode = inNode.left as AstNode;
                     if (sliceEq(inc.namePtr, inc.nameLen, "hasFact" as usize, 7)) {
                       if (inNode.firstChild != 0 && checkFactCallMatches(oPtr, inNode.firstChild)) {
                         checkError(exNode);
@@ -442,10 +442,10 @@ export function verifyOntologyProgram(progPtr: usize): i32 {
   }
 
   // Warn on unsatisfiable FLWOR `where` predicates (e.g. `x is A && x is B` for disjoint A, B)
-  if (oPtr != 0 && changetype<OntologyModel>(oPtr).disjointCount > 0) {
-    let fcur: usize = changetype<AstNode>(progPtr).firstChild;
+  if (oPtr != 0 && (oPtr as OntologyModel).disjointCount > 0) {
+    let fcur: usize = (progPtr as AstNode).firstChild;
     while (fcur != 0) {
-      let fd: AstNode = changetype<AstNode>(fcur);
+      let fd: AstNode = fcur as AstNode;
       if (fd.kind == NK_FN) {
         scanAstForQueryWarnings(oPtr, fcur);
       }
@@ -456,7 +456,7 @@ export function verifyOntologyProgram(progPtr: usize): i32 {
   return errs;
 }
 
-fn collectAndIsTerms(
+function collectAndIsTerms(
   exprPtr: usize,
   varPtrs: usize,
   varLens: usize,
@@ -465,15 +465,15 @@ fn collectAndIsTerms(
   oPtr: usize
 ): i32 {
   if (exprPtr == 0 || cnt >= 16) return cnt;
-  let n: AstNode = changetype<AstNode>(exprPtr);
+  let n: AstNode = exprPtr as AstNode;
   if (n.kind == NK_BINARY && n.op == TK_ANDAND) {
     cnt = collectAndIsTerms(n.left, varPtrs, varLens, symIds, cnt, oPtr);
     cnt = collectAndIsTerms(n.right, varPtrs, varLens, symIds, cnt, oPtr);
     return cnt;
   }
   if (n.kind == NK_IS && n.left != 0 && n.typeNode != 0) {
-    let lhs: AstNode = changetype<AstNode>(n.left);
-    let ty: AstNode = changetype<AstNode>(n.typeNode);
+    let lhs: AstNode = n.left as AstNode;
+    let ty: AstNode = n.typeNode as AstNode;
     if (lhs.kind == NK_IDENT && ty.nameLen > 0) {
       let tid: i32 = ontoFindSymbol(oPtr, ty.namePtr, ty.nameLen);
       if (tid > 0 && cnt < 16) {
@@ -487,7 +487,7 @@ fn collectAndIsTerms(
   return cnt;
 }
 
-fn checkWherePredicateDisjoint(oPtr: usize, exprPtr: usize): void {
+function checkWherePredicateDisjoint(oPtr: usize, exprPtr: usize): void {
   if (exprPtr == 0) return;
   let varPtrs: usize = alloc(16 * 8);
   let varLens: usize = alloc(16 * 4);
@@ -509,16 +509,16 @@ fn checkWherePredicateDisjoint(oPtr: usize, exprPtr: usize): void {
   }
 }
 
-fn scanAstForQueryWarnings(oPtr: usize, nodePtr: usize): void {
+function scanAstForQueryWarnings(oPtr: usize, nodePtr: usize): void {
   if (nodePtr == 0) return;
-  let n: AstNode = changetype<AstNode>(nodePtr);
+  let n: AstNode = nodePtr as AstNode;
   if (n.kind == NK_IF) {
     checkWherePredicateDisjoint(oPtr, n.left);
   }
   if (n.kind == NK_QUERY) {
     let cl: usize = n.firstChild;
     while (cl != 0) {
-      let c: AstNode = changetype<AstNode>(cl);
+      let c: AstNode = cl as AstNode;
       if (c.op == 1) {
         checkWherePredicateDisjoint(oPtr, c.left);
       }
@@ -531,6 +531,6 @@ fn scanAstForQueryWarnings(oPtr: usize, nodePtr: usize): void {
   let ch: usize = n.firstChild;
   while (ch != 0) {
     scanAstForQueryWarnings(oPtr, ch);
-    ch = changetype<AstNode>(ch).next;
+    ch = (ch as AstNode).next;
   }
 }

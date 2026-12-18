@@ -62,7 +62,7 @@ function ensureLspInit(): void {
 function prepareSessionAndMark(srcPtr: usize, srcLen: i32): usize {
   if (srcPtr != 0 && srcLen > 0 && sysmlLspSessionMatches(srcPtr, srcLen) == 0) {
     sysmlLspResetCache();
-    let resetMark: usize = gWsEndMark != 0 ? gWsEndMark : gSessionBaseMark;
+    let resetMark: usize = gWsEndMark if gWsEndMark != 0 else gSessionBaseMark;
     stdArenaReset(resetMark);
     sysmlLspWarmSession(srcPtr, srcLen);
   }
@@ -93,7 +93,7 @@ function commitBuf(b: usize, mark: usize): i32 {
   return len;
 }
 
-export fn lsp_alloc(size: i32): i32 {
+export function lsp_alloc(size: i32): i32 {
   ensureLspInit();
   let sz: i32 = (size + 7) & ~7;
   if (sz < 8) sz = 8;
@@ -108,29 +108,29 @@ export fn lsp_alloc(size: i32): i32 {
   return p as i32;
 }
 
-export fn lsp_res_ptr(): i32 {
+export function lsp_res_ptr(): i32 {
   return gResPtr as i32;
 }
 
-export fn lsp_res_len(): i32 {
+export function lsp_res_len(): i32 {
   return gResLen;
 }
 
-export fn lsp_diagnostics(srcPtr: i32, srcLen: i32): i32 {
+export function lsp_diagnostics(srcPtr: i32, srcLen: i32): i32 {
   ensureLspInit();
   let mark: usize = prepareSessionAndMark(srcPtr as usize, srcLen);
   let b: usize = sysmlLspDiagnostics(srcPtr as usize, srcLen);
   return commitBuf(b, mark);
 }
 
-export fn lsp_hover(srcPtr: i32, srcLen: i32, offset: i32): i32 {
+export function lsp_hover(srcPtr: i32, srcLen: i32, offset: i32): i32 {
   ensureLspInit();
   let mark: usize = prepareSessionAndMark(srcPtr as usize, srcLen);
   let b: usize = sysmlLspHover(srcPtr as usize, srcLen, offset);
   return commitBuf(b, mark);
 }
 
-export fn lsp_definition(srcPtr: i32, srcLen: i32, offset: i32): i32 {
+export function lsp_definition(srcPtr: i32, srcLen: i32, offset: i32): i32 {
   ensureLspInit();
   let mark: usize = prepareSessionAndMark(srcPtr as usize, srcLen);
   let off: i32 = sysmlLspDefinitionOffset(srcPtr as usize, srcLen, offset);
@@ -138,7 +138,7 @@ export fn lsp_definition(srcPtr: i32, srcLen: i32, offset: i32): i32 {
   return off;
 }
 
-export fn lsp_completions(srcPtr: i32, srcLen: i32, offset: i32): i32 {
+export function lsp_completions(srcPtr: i32, srcLen: i32, offset: i32): i32 {
   ensureLspInit();
   let mark: usize = prepareSessionAndMark(srcPtr as usize, srcLen);
   let b: usize = sysmlLspCompletions(srcPtr as usize, srcLen, offset);
@@ -148,28 +148,28 @@ export fn lsp_completions(srcPtr: i32, srcLen: i32, offset: i32): i32 {
   return commitBuf(b, mark);
 }
 
-export fn lsp_references(srcPtr: i32, srcLen: i32, offset: i32): i32 {
+export function lsp_references(srcPtr: i32, srcLen: i32, offset: i32): i32 {
   ensureLspInit();
   let mark: usize = prepareSessionAndMark(srcPtr as usize, srcLen);
   let b: usize = sysmlLspReferences(srcPtr as usize, srcLen, offset);
   return commitBuf(b, mark);
 }
 
-export fn lsp_rename(srcPtr: i32, srcLen: i32, offset: i32, newNamePtr: i32, newNameLen: i32): i32 {
+export function lsp_rename(srcPtr: i32, srcLen: i32, offset: i32, newNamePtr: i32, newNameLen: i32): i32 {
   ensureLspInit();
   let mark: usize = prepareSessionAndMark(srcPtr as usize, srcLen);
   let b: usize = sysmlLspRename(srcPtr as usize, srcLen, offset, newNamePtr as usize, newNameLen);
   return commitBuf(b, mark);
 }
 
-export fn lsp_code_lenses(srcPtr: i32, srcLen: i32): i32 {
+export function lsp_code_lenses(srcPtr: i32, srcLen: i32): i32 {
   ensureLspInit();
   let mark: usize = prepareSessionAndMark(srcPtr as usize, srcLen);
   let b: usize = sysmlLspCodeLenses(srcPtr as usize, srcLen);
   return commitBuf(b, mark);
 }
 
-export fn lsp_inlay_hints(srcPtr: i32, srcLen: i32): i32 {
+export function lsp_inlay_hints(srcPtr: i32, srcLen: i32): i32 {
   ensureLspInit();
   if (srcPtr == 0 || srcLen <= 0) {
     gResPtr = gResBuf;
@@ -177,12 +177,12 @@ export fn lsp_inlay_hints(srcPtr: i32, srcLen: i32): i32 {
     return 0;
   }
   let mark: usize = prepareSessionAndMark(srcPtr as usize, srcLen);
-  let b: usize = stdBufNew(512);
+  let b: StdBuf = stdBufNew(512);
   sysmlLspInlayHints(srcPtr as ptr<u8>, srcLen, b as ptr<Buf>);
   return commitBuf(b, mark);
 }
 
-export fn lsp_format(srcPtr: i32, srcLen: i32): i32 {
+export function lsp_format(srcPtr: i32, srcLen: i32): i32 {
   ensureLspInit();
   if (srcPtr == 0 || srcLen <= 0) {
     gResPtr = gResBuf;
@@ -194,7 +194,7 @@ export fn lsp_format(srcPtr: i32, srcLen: i32): i32 {
   return commitBuf(b, mark);
 }
 
-export fn lsp_ws_reset(): void {
+export function lsp_ws_reset(): void {
   ensureLspInit();
   sysmlLspResetCache();
   stdArenaReset(gSessionBaseMark);
@@ -202,7 +202,7 @@ export fn lsp_ws_reset(): void {
   gWsEndMark = stdArenaMark();
 }
 
-export fn lsp_ws_add_doc(uriPtr: i32, uriLen: i32, srcPtr: i32, srcLen: i32): i32 {
+export function lsp_ws_add_doc(uriPtr: i32, uriLen: i32, srcPtr: i32, srcLen: i32): i32 {
   ensureLspInit();
   sysmlLspResetCache();
   let idx: i32 = sysmlLspWsAddDoc(uriPtr as usize, uriLen, srcPtr as usize, srcLen);
@@ -210,7 +210,7 @@ export fn lsp_ws_add_doc(uriPtr: i32, uriLen: i32, srcPtr: i32, srcLen: i32): i3
   return idx;
 }
 
-export fn lsp_ws_finalize(): i32 {
+export function lsp_ws_finalize(): i32 {
   ensureLspInit();
   sysmlLspResetCache();
   let cnt: i32 = sysmlLspWsFinalize();
@@ -218,18 +218,18 @@ export fn lsp_ws_finalize(): i32 {
   return cnt;
 }
 
-export fn lsp_ws_symbols(queryPtr: i32, queryLen: i32): i32 {
+export function lsp_ws_symbols(queryPtr: i32, queryLen: i32): i32 {
   ensureLspInit();
   let mark: usize = stdArenaMark();
-  let b: usize = stdBufNew(1024);
+  let b: StdBuf = stdBufNew(1024);
   sysmlLspWsSymbols(queryPtr as usize, queryLen, b as ptr<Buf>);
   return commitBuf(b, mark);
 }
 
-export fn lsp_ws_definition(docIdx: i32, offset: i32): i32 {
+export function lsp_ws_definition(docIdx: i32, offset: i32): i32 {
   ensureLspInit();
   let mark: usize = stdArenaMark();
-  let b: usize = stdBufNew(128);
+  let b: StdBuf = stdBufNew(128);
   let ok: i32 = sysmlLspWsDefinition(docIdx, offset, b as ptr<Buf>);
   if (ok <= 0) {
     gResPtr = gResBuf;
@@ -240,23 +240,23 @@ export fn lsp_ws_definition(docIdx: i32, offset: i32): i32 {
   return commitBuf(b, mark);
 }
 
-export fn lsp_ws_references(docIdx: i32, offset: i32): i32 {
+export function lsp_ws_references(docIdx: i32, offset: i32): i32 {
   ensureLspInit();
   let mark: usize = stdArenaMark();
-  let b: usize = stdBufNew(1024);
+  let b: StdBuf = stdBufNew(1024);
   sysmlLspWsReferences(docIdx, offset, b as ptr<Buf>);
   return commitBuf(b, mark);
 }
 
-export fn lsp_ws_rename(docIdx: i32, offset: i32, newNamePtr: i32, newNameLen: i32): i32 {
+export function lsp_ws_rename(docIdx: i32, offset: i32, newNamePtr: i32, newNameLen: i32): i32 {
   ensureLspInit();
   let mark: usize = stdArenaMark();
-  let b: usize = stdBufNew(1024);
+  let b: StdBuf = stdBufNew(1024);
   sysmlLspWsRename(docIdx, offset, newNamePtr as usize, newNameLen, b as ptr<Buf>);
   return commitBuf(b, mark);
 }
 
-export fn lsp_semantic_tokens(srcPtr: i32, srcLen: i32): i32 {
+export function lsp_semantic_tokens(srcPtr: i32, srcLen: i32): i32 {
   ensureLspInit();
   if (srcPtr == 0 || srcLen <= 0) {
     gResPtr = gResBuf;
@@ -264,12 +264,12 @@ export fn lsp_semantic_tokens(srcPtr: i32, srcLen: i32): i32 {
     return 0;
   }
   let mark: usize = prepareSessionAndMark(srcPtr as usize, srcLen);
-  let b: usize = stdBufNew(1024);
+  let b: StdBuf = stdBufNew(1024);
   sysmlLspSemanticTokens(srcPtr as usize, srcLen, b as ptr<Buf>);
   return commitBuf(b, mark);
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   ensureLspInit();
   return 0;
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Unified Tagged-Union Dynamic Value for ModelScript & JSONiq.
+import { bytesSliceEq as bytesEq, copyBytes } from "../core/mem";
 import { stdAlloc } from "../alloc/arena";
 
 export const VAL_NULL: i32 = 0;
@@ -28,30 +29,9 @@ struct MsObjEntry {
   val: usize;
 }
 
-function bytesEq(aPtr: usize, aLen: i32, bPtr: usize, bLen: i32): bool {
-  if (aLen != bLen) return false;
-  if (aLen <= 0) return true;
-  if (aPtr == 0 || bPtr == 0) return false;
-  let ap: ptr<u8> = aPtr as ptr<u8>;
-  let bp: ptr<u8> = bPtr as ptr<u8>;
-  for (let i: i32 = 0; i < aLen; i++) {
-    if (ap[i] != bp[i]) return false;
-  }
-  return true;
-}
-
-function copyBytes(dst: usize, src: usize, len: i32): void {
-  if (dst == 0 || src == 0 || len <= 0) return;
-  let dp: ptr<u8> = dst as ptr<u8>;
-  let sp: ptr<u8> = src as ptr<u8>;
-  for (let i: i32 = 0; i < len; i++) {
-    dp[i] = sp[i];
-  }
-}
-
 function allocVal(tag: i32): MsValue {
   let p: usize = stdAlloc(sizeof(MsValue));
-  let v: MsValue = changetype<MsValue>(p);
+  let v: MsValue = (p as MsValue);
   v.tag = tag;
   v.iVal = 0;
   v.fVal = 0.0;
@@ -67,7 +47,7 @@ export function valNull(): MsValue {
 
 export function valBool(b: bool): MsValue {
   let v: MsValue = allocVal(VAL_BOOL);
-  v.iVal = b ? 1 : 0;
+  v.iVal = 1 if b else 0;
   return v;
 }
 
@@ -85,7 +65,7 @@ export function valFloat(v: f64): MsValue {
 
 export function valStr(ptr: usize, len: i32): MsValue {
   let out: MsValue = allocVal(VAL_STR);
-  let n: i32 = len > 0 && ptr != 0 ? len : 0;
+  let n: i32 = len if len > 0 && ptr != 0 else 0;
   out.ptrVal = ptr;
   out.len = n;
   return out;
@@ -145,14 +125,14 @@ export function valArrGet(v: MsValue, idx: i32): MsValue {
   let arr: ptr<usize> = v.ptrVal as ptr<usize>;
   let ep: usize = arr[idx];
   if (ep == 0) return valNull();
-  return changetype<MsValue>(ep);
+  return (ep as MsValue);
 }
 
 export function valArrPush(v: MsValue, elem: MsValue): void {
   if ((v as usize) == 0 || v.tag != VAL_ARRAY) return;
   let cap: i32 = v.iVal as i32;
   if (v.len >= cap) {
-    let newCap: i32 = cap > 0 ? cap * 2 : 8;
+    let newCap: i32 = cap * 2 if cap > 0 else 8;
     let newBuf: usize = stdAlloc(newCap * 8);
     let oldArr: ptr<usize> = v.ptrVal as ptr<usize>;
     let newArr: ptr<usize> = newBuf as ptr<usize>;
@@ -170,12 +150,12 @@ export function valArrPush(v: MsValue, elem: MsValue): void {
 // --- Object Operations ---
 
 function objEntryAt(v: MsValue, idx: i32): MsObjEntry {
-  return changetype<MsObjEntry>(v.ptrVal + ((idx * sizeof(MsObjEntry)) as usize));
+  return ((v.ptrVal + ((idx * sizeof(MsObjEntry)) as usize)) as MsObjEntry);
 }
 
 function objFindIdx(v: MsValue, keyPtr: usize, keyLen: i32): i32 {
   if ((v as usize) == 0 || v.tag != VAL_OBJECT) return -1;
-  let kl: i32 = keyLen > 0 ? keyLen : 0;
+  let kl: i32 = keyLen if keyLen > 0 else 0;
   for (let i: i32 = 0; i < v.len; i++) {
     let e: MsObjEntry = objEntryAt(v, i);
     if (bytesEq(e.keyPtr, e.keyLen, keyPtr, kl)) return i;
@@ -190,7 +170,7 @@ export function valObjLen(v: MsValue): i32 {
 
 export function valObjSet(v: MsValue, keyPtr: usize, keyLen: i32, elem: MsValue): void {
   if ((v as usize) == 0 || v.tag != VAL_OBJECT) return;
-  let kl: i32 = keyLen > 0 && keyPtr != 0 ? keyLen : 0;
+  let kl: i32 = keyLen if keyLen > 0 && keyPtr != 0 else 0;
   let idx: i32 = objFindIdx(v, keyPtr, kl);
   if (idx >= 0) {
     let e: MsObjEntry = objEntryAt(v, idx);
@@ -199,7 +179,7 @@ export function valObjSet(v: MsValue, keyPtr: usize, keyLen: i32, elem: MsValue)
   }
   let cap: i32 = v.iVal as i32;
   if (v.len >= cap) {
-    let newCap: i32 = cap > 0 ? cap * 2 : 8;
+    let newCap: i32 = cap * 2 if cap > 0 else 8;
     let newBuf: usize = stdAlloc(newCap * sizeof(MsObjEntry));
     copyBytes(newBuf, v.ptrVal, v.len * sizeof(MsObjEntry));
     v.ptrVal = newBuf;
@@ -220,7 +200,7 @@ export function valObjGet(v: MsValue, keyPtr: usize, keyLen: i32): MsValue {
   if (idx < 0) return valNull();
   let e: MsObjEntry = objEntryAt(v, idx);
   if (e.val == 0) return valNull();
-  return changetype<MsValue>(e.val);
+  return (e.val as MsValue);
 }
 
 export function valObjHas(v: MsValue, keyPtr: usize, keyLen: i32): bool {
@@ -242,7 +222,7 @@ export function valObjValues(v: MsValue): MsValue {
   if ((v as usize) == 0 || v.tag != VAL_OBJECT) return out;
   for (let i: i32 = 0; i < v.len; i++) {
     let e: MsObjEntry = objEntryAt(v, i);
-    let ev: MsValue = e.val != 0 ? changetype<MsValue>(e.val) : valNull();
+    let ev: MsValue = (e.val as MsValue) if e.val != 0 else valNull();
     valArrPush(out, ev);
   }
   return out;
@@ -253,7 +233,7 @@ export function valObjClone(v: MsValue): MsValue {
   if ((v as usize) == 0 || v.tag != VAL_OBJECT) return out;
   for (let i: i32 = 0; i < v.len; i++) {
     let e: MsObjEntry = objEntryAt(v, i);
-    let ev: MsValue = e.val != 0 ? changetype<MsValue>(e.val) : valNull();
+    let ev: MsValue = (e.val as MsValue) if e.val != 0 else valNull();
     valObjSet(out, e.keyPtr, e.keyLen, ev);
   }
   return out;
@@ -311,7 +291,7 @@ export function valEq(a: MsValue, b: MsValue): bool {
     for (let i: i32 = 0; i < a.len; i++) {
       let e: MsObjEntry = objEntryAt(a, i);
       if (!valObjHas(b, e.keyPtr, e.keyLen)) return false;
-      let av: MsValue = e.val != 0 ? changetype<MsValue>(e.val) : valNull();
+      let av: MsValue = (e.val as MsValue) if e.val != 0 else valNull();
       let bv: MsValue = valObjGet(b, e.keyPtr, e.keyLen);
       if (!valEq(av, bv)) return false;
     }

@@ -5,7 +5,7 @@
 import { stdAlloc, stdSliceEq } from "../../std/alloc/arena";
 import { StdBuf as Buf, stdBufByte, stdBufI32, stdBufSlice, stdBufStr } from "../../std/text/buf";
 import { tggAddRule, tggBackward, tggCheckLossless, tggForward, tggNew } from "../../std/graph/tgg";
-import { floorF64 } from "../../std/math/ad-dual-unboxed";
+import { floorF64 } from "../../std/math/ad/dual-unboxed";
 import {
   REL_ALLOCATES,
   REL_CONNECTS,
@@ -96,16 +96,16 @@ function emitF64(out: usize, val: f64): void {
   let fScaled: i32 = floorF64(fracVal * 1000000.0) as i32;
   if (fScaled < 0) fScaled = 0;
   if (fScaled > 999999) fScaled = 999999;
-  if (intP == (0 as i64)) {
+  if (intP == (0i64)) {
     stdBufByte(out, 48);
   } else {
     let tmp: ptr<u8> = stdAlloc(24) as ptr<u8>;
     let k: i32 = 0;
     let n: i64 = intPartI64(intP);
-    while (n > (0 as i64)) {
-      tmp[k] = (48 + ((n % (10 as i64)) as i32)) as u8;
+    while (n > (0i64)) {
+      tmp[k] = (48 + ((n % (10i64)) as i32)) as u8;
       k += 1;
-      n = n / (10 as i64);
+      n = n / (10i64);
     }
     while (k > 0) {
       k -= 1;
@@ -147,11 +147,11 @@ function strIdsEq(tpA: usize, idA: i32, tpB: usize, idB: i32): bool {
 
 @unsafe
 function fnv1aSlice(p: usize, len: i32): u32 {
-  let h: u32 = 2166136261 as u32;
+  let h: u32 = 2166136261u32;
   if (p == 0 || len <= 0) return h;
   for (let i: i32 = 0; i < len; i += 1) {
     h = h ^ (load<u8>(p + (i as usize)) as u32);
-    h = h * (16777619 as u32);
+    h = h * (16777619u32);
   }
   return h;
 }
@@ -184,7 +184,7 @@ function isMultNarrowed(loA: i32, hiA: i32, loB: i32, hiB: i32): bool {
 }
 
 function relKindLabel(kind: i32): ptr<u8> {
-  match (kind) {
+  switch (kind) {
     1 => { return "specializes" as ptr<u8>; },
     2 => { return "typedBy" as ptr<u8>; },
     3 => { return "redefines" as ptr<u8>; },
@@ -202,9 +202,9 @@ function relKindLabel(kind: i32): ptr<u8> {
 @unsafe
 function symOwnerQNameId(tp: usize, ownerSymId: i32): i32 {
   if (ownerSymId < 0) return -1;
-  let tbl: SysmlTable = changetype<SysmlTable>(tp);
+  let tbl: SysmlTable = (tp as SysmlTable);
   if (ownerSymId >= tbl.symCount) return -1;
-  return changetype<SysmlSymEntry>(sysmlSymPtr(tp, ownerSymId)).qNameId;
+  return ((sysmlSymPtr(tp, ownerSymId)) as SysmlSymEntry).qNameId;
 }
 
 @unsafe
@@ -239,40 +239,40 @@ function relMatches(tpA: usize, rA: SysmlRelEdge, tpB: usize, rB: SysmlRelEdge):
 
 // Compute semantic diff between two SysML v2 models by qualified name, type, multiplicity, & relationships.
 @unsafe
-export fn sysmlSemanticDiff(tpA: ptr<SysmlTable>, tpB: ptr<SysmlTable>, out: ptr<Buf>): i32 {
+export function sysmlSemanticDiff(tpA: ptr<SysmlTable>, tpB: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   let aAddr: usize = tpA as usize;
   let bAddr: usize = tpB as usize;
   let outAddr: usize = out as usize;
   if (aAddr == 0 || bAddr == 0 || outAddr == 0) return -1;
 
-  let tblA: SysmlTable = changetype<SysmlTable>(aAddr);
-  let tblB: SysmlTable = changetype<SysmlTable>(bAddr);
+  let tblA: SysmlTable = (aAddr as SysmlTable);
+  let tblB: SysmlTable = (bAddr as SysmlTable);
   let nA: i32 = tblA.symCount;
   let nB: i32 = tblB.symCount;
 
-  let qHashA: ptr<u32> = stdAlloc((nA > 0 ? nA : 1) * 4) as ptr<u32>;
-  let qHashB: ptr<u32> = stdAlloc((nB > 0 ? nB : 1) * 4) as ptr<u32>;
-  let matchBForA: ptr<i32> = stdAlloc((nA > 0 ? nA : 1) * 4) as ptr<i32>;
-  let matchedB: ptr<u8> = stdAlloc(nB > 0 ? nB : 1) as ptr<u8>;
+  let qHashA: ptr<u32> = stdAlloc((nA if nA > 0 else 1) * 4) as ptr<u32>;
+  let qHashB: ptr<u32> = stdAlloc((nB if nB > 0 else 1) * 4) as ptr<u32>;
+  let matchBForA: ptr<i32> = stdAlloc((nA if nA > 0 else 1) * 4) as ptr<i32>;
+  let matchedB: ptr<u8> = stdAlloc(nB if nB > 0 else 1) as ptr<u8>;
 
   for (let i: i32 = 0; i < nA; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(aAddr, i));
-    qHashA[i] = se.qNameId >= 0 ? fnv1aSlice(sysmlStrPtr(aAddr, se.qNameId), sysmlStrLen(aAddr, se.qNameId)) : 0;
+    let se: SysmlSymEntry = ((sysmlSymPtr(aAddr, i)) as SysmlSymEntry);
+    qHashA[i] = fnv1aSlice(sysmlStrPtr(aAddr, se.qNameId), sysmlStrLen(aAddr, se.qNameId)) if se.qNameId >= 0 else 0;
     matchBForA[i] = -1;
   }
   for (let j: i32 = 0; j < nB; j += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(bAddr, j));
-    qHashB[j] = se.qNameId >= 0 ? fnv1aSlice(sysmlStrPtr(bAddr, se.qNameId), sysmlStrLen(bAddr, se.qNameId)) : 0;
+    let se: SysmlSymEntry = ((sysmlSymPtr(bAddr, j)) as SysmlSymEntry);
+    qHashB[j] = fnv1aSlice(sysmlStrPtr(bAddr, se.qNameId), sysmlStrLen(bAddr, se.qNameId)) if se.qNameId >= 0 else 0;
     matchedB[j] = 0;
   }
 
   for (let i: i32 = 0; i < nA; i += 1) {
-    let seA: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(aAddr, i));
+    let seA: SysmlSymEntry = ((sysmlSymPtr(aAddr, i)) as SysmlSymEntry);
     if (seA.qNameId < 0) continue;
     let hA: u32 = qHashA[i];
     for (let j: i32 = 0; j < nB; j += 1) {
       if (matchedB[j] != 0 || qHashB[j] != hA) continue;
-      let seB: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(bAddr, j));
+      let seB: SysmlSymEntry = ((sysmlSymPtr(bAddr, j)) as SysmlSymEntry);
       if (strIdsEq(aAddr, seA.qNameId, bAddr, seB.qNameId)) {
         matchBForA[i] = j;
         matchedB[j] = 1;
@@ -296,7 +296,7 @@ export fn sysmlSemanticDiff(tpA: ptr<SysmlTable>, tpB: ptr<SysmlTable>, out: ptr
   stdBufByte(outAddr, 91);
   for (let j: i32 = 0; j < nB; j += 1) {
     if (matchedB[j] != 0) continue;
-    let seB: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(bAddr, j));
+    let seB: SysmlSymEntry = ((sysmlSymPtr(bAddr, j)) as SysmlSymEntry);
     if (seB.qNameId < 0) continue;
     if (addedCount > 0) stdBufByte(outAddr, 44);
     emitJsonStrSlice(outAddr, sysmlStrPtr(bAddr, seB.qNameId), sysmlStrLen(bAddr, seB.qNameId));
@@ -310,7 +310,7 @@ export fn sysmlSemanticDiff(tpA: ptr<SysmlTable>, tpB: ptr<SysmlTable>, out: ptr
   stdBufByte(outAddr, 91);
   for (let i: i32 = 0; i < nA; i += 1) {
     if (matchBForA[i] >= 0) continue;
-    let seA: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(aAddr, i));
+    let seA: SysmlSymEntry = ((sysmlSymPtr(aAddr, i)) as SysmlSymEntry);
     if (seA.qNameId < 0) continue;
     if (removedCount > 0) stdBufByte(outAddr, 44);
     emitJsonStrSlice(outAddr, sysmlStrPtr(aAddr, seA.qNameId), sysmlStrLen(aAddr, seA.qNameId));
@@ -326,8 +326,8 @@ export fn sysmlSemanticDiff(tpA: ptr<SysmlTable>, tpB: ptr<SysmlTable>, out: ptr
   for (let i: i32 = 0; i < nA; i += 1) {
     let j: i32 = matchBForA[i];
     if (j < 0) continue;
-    let seA: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(aAddr, i));
-    let seB: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(bAddr, j));
+    let seA: SysmlSymEntry = ((sysmlSymPtr(aAddr, i)) as SysmlSymEntry);
+    let seB: SysmlSymEntry = ((sysmlSymPtr(bAddr, j)) as SysmlSymEntry);
     if (!strIdsEq(aAddr, seA.typeNameId, bAddr, seB.typeNameId)) {
       if (typeChangedCount > 0) stdBufByte(outAddr, 44);
       stdBufByte(outAddr, 123);
@@ -355,8 +355,8 @@ export fn sysmlSemanticDiff(tpA: ptr<SysmlTable>, tpB: ptr<SysmlTable>, out: ptr
   for (let i: i32 = 0; i < nA; i += 1) {
     let j: i32 = matchBForA[i];
     if (j < 0) continue;
-    let seA: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(aAddr, i));
-    let seB: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(bAddr, j));
+    let seA: SysmlSymEntry = ((sysmlSymPtr(aAddr, i)) as SysmlSymEntry);
+    let seB: SysmlSymEntry = ((sysmlSymPtr(bAddr, j)) as SysmlSymEntry);
     if (seA.multLow != seB.multLow || seA.multHigh != seB.multHigh) {
       let narrowed: bool = isMultNarrowed(seA.multLow, seA.multHigh, seB.multLow, seB.multHigh);
       if (multChangedCount > 0) stdBufByte(outAddr, 44);
@@ -371,7 +371,7 @@ export fn sysmlSemanticDiff(tpA: ptr<SysmlTable>, tpB: ptr<SysmlTable>, out: ptr
       emitMultStr(outAddr, seB.hasMult, seB.multLow, seB.multHigh);
       stdBufByte(outAddr, 44);
       emitJsonKey(outAddr, "narrowed" as ptr<u8>);
-      stdBufStr(outAddr, narrowed ? ("true" as ptr<u8>) : ("false" as ptr<u8>));
+      stdBufStr(outAddr, ("true" as ptr<u8>) if narrowed else ("false" as ptr<u8>));
       stdBufByte(outAddr, 125);
       multChangedCount += 1;
       if (narrowed) breakingCount += 1;
@@ -383,16 +383,16 @@ export fn sysmlSemanticDiff(tpA: ptr<SysmlTable>, tpB: ptr<SysmlTable>, out: ptr
   // Relationship diffs
   let rA: i32 = tblA.relCount;
   let rB: i32 = tblB.relCount;
-  let relMatchA: ptr<u8> = stdAlloc(rA > 0 ? rA : 1) as ptr<u8>;
-  let relMatchB: ptr<u8> = stdAlloc(rB > 0 ? rB : 1) as ptr<u8>;
+  let relMatchA: ptr<u8> = stdAlloc(rA if rA > 0 else 1) as ptr<u8>;
+  let relMatchB: ptr<u8> = stdAlloc(rB if rB > 0 else 1) as ptr<u8>;
   for (let i: i32 = 0; i < rA; i += 1) relMatchA[i] = 0;
   for (let j: i32 = 0; j < rB; j += 1) relMatchB[j] = 0;
 
   for (let i: i32 = 0; i < rA; i += 1) {
-    let ea: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(aAddr, i));
+    let ea: SysmlRelEdge = ((sysmlRelPtr(aAddr, i)) as SysmlRelEdge);
     for (let j: i32 = 0; j < rB; j += 1) {
       if (relMatchB[j] != 0) continue;
-      let eb: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(bAddr, j));
+      let eb: SysmlRelEdge = ((sysmlRelPtr(bAddr, j)) as SysmlRelEdge);
       if (relMatches(aAddr, ea, bAddr, eb)) {
         relMatchA[i] = 1;
         relMatchB[j] = 1;
@@ -406,7 +406,7 @@ export fn sysmlSemanticDiff(tpA: ptr<SysmlTable>, tpB: ptr<SysmlTable>, out: ptr
   for (let j: i32 = 0; j < rB; j += 1) {
     if (relMatchB[j] != 0) continue;
     if (relAddedCount > 0) stdBufByte(outAddr, 44);
-    emitRelJsonObj(outAddr, bAddr, changetype<SysmlRelEdge>(sysmlRelPtr(bAddr, j)));
+    emitRelJsonObj(outAddr, bAddr, ((sysmlRelPtr(bAddr, j)) as SysmlRelEdge));
     relAddedCount += 1;
   }
   stdBufByte(outAddr, 93);
@@ -417,7 +417,7 @@ export fn sysmlSemanticDiff(tpA: ptr<SysmlTable>, tpB: ptr<SysmlTable>, out: ptr
   for (let i: i32 = 0; i < rA; i += 1) {
     if (relMatchA[i] != 0) continue;
     if (relRemovedCount > 0) stdBufByte(outAddr, 44);
-    emitRelJsonObj(outAddr, aAddr, changetype<SysmlRelEdge>(sysmlRelPtr(aAddr, i)));
+    emitRelJsonObj(outAddr, aAddr, ((sysmlRelPtr(aAddr, i)) as SysmlRelEdge));
     relRemovedCount += 1;
   }
   stdBufByte(outAddr, 93);
@@ -474,7 +474,7 @@ function classifyTggKind(tp: usize, se: SysmlSymEntry): i32 {
 }
 
 function tggRuleLabel(corrKind: i32): ptr<u8> {
-  match (corrKind) {
+  switch (corrKind) {
     101 => { return "def->def" as ptr<u8>; },
     102 => { return "part->part" as ptr<u8>; },
     103 => { return "port->port" as ptr<u8>; },
@@ -488,7 +488,7 @@ function tggRuleLabel(corrKind: i32): ptr<u8> {
 
 // Synchronize and verify bidirectional TGG correspondence between two SysML v2 models.
 @unsafe
-export fn sysmlTggSync(tpA: ptr<SysmlTable>, tpB: ptr<SysmlTable>, out: ptr<Buf>): i32 {
+export function sysmlTggSync(tpA: ptr<SysmlTable>, tpB: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   let aAddr: usize = tpA as usize;
   let bAddr: usize = tpB as usize;
   let outAddr: usize = out as usize;
@@ -504,44 +504,44 @@ export fn sysmlTggSync(tpA: ptr<SysmlTable>, tpB: ptr<SysmlTable>, out: ptr<Buf>
   tggAddRule(tgg, TGG_PKG, 107, TGG_PKG);
   tggAddRule(tgg, TGG_OTHER, 108, TGG_OTHER);
 
-  let tblA: SysmlTable = changetype<SysmlTable>(aAddr);
-  let tblB: SysmlTable = changetype<SysmlTable>(bAddr);
+  let tblA: SysmlTable = (aAddr as SysmlTable);
+  let tblB: SysmlTable = (bAddr as SysmlTable);
   let nA: i32 = tblA.symCount;
   let nB: i32 = tblB.symCount;
 
-  let kindA: ptr<i32> = stdAlloc((nA > 0 ? nA : 1) * 4) as ptr<i32>;
-  let kindB: ptr<i32> = stdAlloc((nB > 0 ? nB : 1) * 4) as ptr<i32>;
-  let qHashA: ptr<u32> = stdAlloc((nA > 0 ? nA : 1) * 4) as ptr<u32>;
-  let qHashB: ptr<u32> = stdAlloc((nB > 0 ? nB : 1) * 4) as ptr<u32>;
-  let matchedA: ptr<i32> = stdAlloc((nA > 0 ? nA : 1) * 4) as ptr<i32>;
-  let matchedB: ptr<u8> = stdAlloc(nB > 0 ? nB : 1) as ptr<u8>;
+  let kindA: ptr<i32> = stdAlloc((nA if nA > 0 else 1) * 4) as ptr<i32>;
+  let kindB: ptr<i32> = stdAlloc((nB if nB > 0 else 1) * 4) as ptr<i32>;
+  let qHashA: ptr<u32> = stdAlloc((nA if nA > 0 else 1) * 4) as ptr<u32>;
+  let qHashB: ptr<u32> = stdAlloc((nB if nB > 0 else 1) * 4) as ptr<u32>;
+  let matchedA: ptr<i32> = stdAlloc((nA if nA > 0 else 1) * 4) as ptr<i32>;
+  let matchedB: ptr<u8> = stdAlloc(nB if nB > 0 else 1) as ptr<u8>;
 
   for (let i: i32 = 0; i < nA; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(aAddr, i));
+    let se: SysmlSymEntry = ((sysmlSymPtr(aAddr, i)) as SysmlSymEntry);
     kindA[i] = classifyTggKind(aAddr, se);
-    qHashA[i] = se.qNameId >= 0 ? fnv1aSlice(sysmlStrPtr(aAddr, se.qNameId), sysmlStrLen(aAddr, se.qNameId)) : 0;
+    qHashA[i] = fnv1aSlice(sysmlStrPtr(aAddr, se.qNameId), sysmlStrLen(aAddr, se.qNameId)) if se.qNameId >= 0 else 0;
     matchedA[i] = -1;
   }
   for (let j: i32 = 0; j < nB; j += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(bAddr, j));
+    let se: SysmlSymEntry = ((sysmlSymPtr(bAddr, j)) as SysmlSymEntry);
     kindB[j] = classifyTggKind(bAddr, se);
-    qHashB[j] = se.qNameId >= 0 ? fnv1aSlice(sysmlStrPtr(bAddr, se.qNameId), sysmlStrLen(bAddr, se.qNameId)) : 0;
+    qHashB[j] = fnv1aSlice(sysmlStrPtr(bAddr, se.qNameId), sysmlStrLen(bAddr, se.qNameId)) if se.qNameId >= 0 else 0;
     matchedB[j] = 0;
   }
 
-  let maxCorr: i32 = nA < nB ? (nA > 0 ? nA : 1) : (nB > 0 ? nB : 1);
+  let maxCorr: i32 = (nA if nA > 0 else 1) if nA < nB else (nB if nB > 0 else 1);
   let srcKinds: ptr<i32> = stdAlloc(maxCorr * 4) as ptr<i32>;
   let srcIds: ptr<i32> = stdAlloc(maxCorr * 4) as ptr<i32>;
   let tgtIds: ptr<i32> = stdAlloc(maxCorr * 4) as ptr<i32>;
   let corrCount: i32 = 0;
 
   for (let i: i32 = 0; i < nA; i += 1) {
-    let seA: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(aAddr, i));
+    let seA: SysmlSymEntry = ((sysmlSymPtr(aAddr, i)) as SysmlSymEntry);
     if (seA.qNameId < 0) continue;
     let hA: u32 = qHashA[i];
     for (let j: i32 = 0; j < nB; j += 1) {
       if (matchedB[j] != 0 || qHashB[j] != hA || kindA[i] != kindB[j]) continue;
-      let seB: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(bAddr, j));
+      let seB: SysmlSymEntry = ((sysmlSymPtr(bAddr, j)) as SysmlSymEntry);
       if (strIdsEq(aAddr, seA.qNameId, bAddr, seB.qNameId)) {
         matchedA[i] = j;
         matchedB[j] = 1;
@@ -554,14 +554,14 @@ export fn sysmlTggSync(tpA: ptr<SysmlTable>, tpB: ptr<SysmlTable>, out: ptr<Buf>
     }
   }
 
-  let outTgtKinds: ptr<i32> = stdAlloc((corrCount > 0 ? corrCount : 1) * 4) as ptr<i32>;
-  let outTgtIds: ptr<i32> = stdAlloc((corrCount > 0 ? corrCount : 1) * 4) as ptr<i32>;
-  let outCorrKinds: ptr<i32> = stdAlloc((corrCount > 0 ? corrCount : 1) * 4) as ptr<i32>;
-  let outBackKinds: ptr<i32> = stdAlloc((corrCount > 0 ? corrCount : 1) * 4) as ptr<i32>;
-  let outBackIds: ptr<i32> = stdAlloc((corrCount > 0 ? corrCount : 1) * 4) as ptr<i32>;
+  let outTgtKinds: ptr<i32> = stdAlloc((corrCount if corrCount > 0 else 1) * 4) as ptr<i32>;
+  let outTgtIds: ptr<i32> = stdAlloc((corrCount if corrCount > 0 else 1) * 4) as ptr<i32>;
+  let outCorrKinds: ptr<i32> = stdAlloc((corrCount if corrCount > 0 else 1) * 4) as ptr<i32>;
+  let outBackKinds: ptr<i32> = stdAlloc((corrCount if corrCount > 0 else 1) * 4) as ptr<i32>;
+  let outBackIds: ptr<i32> = stdAlloc((corrCount if corrCount > 0 else 1) * 4) as ptr<i32>;
 
   let fwdOk: i32 = tggForward(tgg, srcKinds, srcIds, corrCount, outTgtKinds, outTgtIds, outCorrKinds);
-  let bwdOk: i32 = fwdOk == corrCount ? tggBackward(tgg, outTgtKinds, outTgtIds, corrCount, outBackKinds, outBackIds) : -1;
+  let bwdOk: i32 = tggBackward(tgg, outTgtKinds, outTgtIds, corrCount, outBackKinds, outBackIds) if fwdOk == corrCount else -1;
   let lossless: bool = (fwdOk == corrCount && bwdOk == corrCount) && tggCheckLossless(tgg, srcKinds, srcIds, corrCount);
 
   stdBufByte(outAddr, 123);
@@ -571,8 +571,8 @@ export fn sysmlTggSync(tpA: ptr<SysmlTable>, tpB: ptr<SysmlTable>, out: ptr<Buf>
   for (let k: i32 = 0; k < corrCount; k += 1) {
     let sId: i32 = srcIds[k];
     let tId: i32 = tgtIds[k];
-    let seA: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(aAddr, sId));
-    let seB: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(bAddr, tId));
+    let seA: SysmlSymEntry = ((sysmlSymPtr(aAddr, sId)) as SysmlSymEntry);
+    let seB: SysmlSymEntry = ((sysmlSymPtr(bAddr, tId)) as SysmlSymEntry);
     if (k > 0) stdBufByte(outAddr, 44);
     stdBufByte(outAddr, 123);
     emitJsonKey(outAddr, "rule" as ptr<u8>);
@@ -599,7 +599,7 @@ export fn sysmlTggSync(tpA: ptr<SysmlTable>, tpB: ptr<SysmlTable>, out: ptr<Buf>
   stdBufByte(outAddr, 91);
   for (let i: i32 = 0; i < nA; i += 1) {
     if (matchedA[i] >= 0) continue;
-    let seA: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(aAddr, i));
+    let seA: SysmlSymEntry = ((sysmlSymPtr(aAddr, i)) as SysmlSymEntry);
     if (seA.qNameId < 0) continue;
     if (leftOnlyCount > 0) stdBufByte(outAddr, 44);
     emitJsonStrSlice(outAddr, sysmlStrPtr(aAddr, seA.qNameId), sysmlStrLen(aAddr, seA.qNameId));
@@ -613,7 +613,7 @@ export fn sysmlTggSync(tpA: ptr<SysmlTable>, tpB: ptr<SysmlTable>, out: ptr<Buf>
   stdBufByte(outAddr, 91);
   for (let j: i32 = 0; j < nB; j += 1) {
     if (matchedB[j] != 0) continue;
-    let seB: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(bAddr, j));
+    let seB: SysmlSymEntry = ((sysmlSymPtr(bAddr, j)) as SysmlSymEntry);
     if (seB.qNameId < 0) continue;
     if (rightOnlyCount > 0) stdBufByte(outAddr, 44);
     emitJsonStrSlice(outAddr, sysmlStrPtr(bAddr, seB.qNameId), sysmlStrLen(bAddr, seB.qNameId));
@@ -623,14 +623,14 @@ export fn sysmlTggSync(tpA: ptr<SysmlTable>, tpB: ptr<SysmlTable>, out: ptr<Buf>
   stdBufByte(outAddr, 44);
 
   let totalUnion: i32 = corrCount + leftOnlyCount + rightOnlyCount;
-  let syncRatio: f64 = totalUnion > 0 ? ((corrCount as f64) / (totalUnion as f64)) : 1.0;
+  let syncRatio: f64 = ((corrCount as f64) / (totalUnion as f64)) if totalUnion > 0 else 1.0;
 
   emitJsonKey(outAddr, "syncRatio" as ptr<u8>);
   emitF64(outAddr, syncRatio);
   stdBufByte(outAddr, 44);
 
   emitJsonKey(outAddr, "lossless" as ptr<u8>);
-  stdBufStr(outAddr, lossless ? ("true" as ptr<u8>) : ("false" as ptr<u8>));
+  stdBufStr(outAddr, ("true" as ptr<u8>) if lossless else ("false" as ptr<u8>));
   stdBufByte(outAddr, 125);
 
   return corrCount;

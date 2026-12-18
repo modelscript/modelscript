@@ -134,12 +134,12 @@ try {
   assert.ok(fs.existsSync(path.join(pkgDir, "dist/tmp_gfx_2d.gfxcmd")), "expected dist/tmp_gfx_2d.gfxcmd");
   assert.ok(fs.existsSync(path.join(pkgDir, "dist/tmp_gfx_rt.gfxcmd")), "expected dist/tmp_gfx_rt.gfxcmd");
 
-  run("node", [runWasm, "dist/msx.wasm", "std/gfx/text_atlas.ms", "-o", "dist/tmp_gfx_atlas.wasm"]);
+  run("node", [runWasm, "dist/msx.wasm", "std/platform/gfx/text_atlas.ms", "-o", "dist/tmp_gfx_atlas.wasm"]);
   const atlasMod = await WebAssembly.compile(fs.readFileSync(path.join(pkgDir, "dist/tmp_gfx_atlas.wasm")));
   const atlasExp = WebAssembly.Module.exports(atlasMod).map((e) => e.name);
   assert.ok(atlasExp.includes("gfxTextAtlasCreate") && atlasExp.includes("gfxTextAtlasDrawString"));
 
-  run("node", [runWasm, "dist/msx.wasm", "std/gfx/compositor_gpu.ms", "-o", "dist/tmp_gfx_comp.wasm"]);
+  run("node", [runWasm, "dist/msx.wasm", "std/platform/gfx/compositor_gpu.ms", "-o", "dist/tmp_gfx_comp.wasm"]);
   const compMod = await WebAssembly.compile(fs.readFileSync(path.join(pkgDir, "dist/tmp_gfx_comp.wasm")));
   const compExp = WebAssembly.Module.exports(compMod).map((e) => e.name);
   assert.ok(compExp.includes("gfxPresentBridgeCreate") && compExp.includes("gfxPresentBridgeCompose"));
@@ -405,7 +405,7 @@ try {
   console.log(`   OK: wgpu-bridge decoded GFX1+TEX1 (${decoded2d.textures.length} textures) & rendered ${nonBgCanvasPx} 3D / ${nonBg2dCanvasPx} 2D / ${nonBgRtCanvasPx} RT px`);
 
   console.log("7. Compiling bare-metal x86_64, UEFI graphics, & VirtIO-GPU Venus tests...");
-  run("node", [runWasm, "dist/msx.wasm", "std/sys/drv/virtio_gpu_venus.ms", "-o", "dist/tmp_gfx_venus.wasm"]);
+  run("node", [runWasm, "dist/msx.wasm", "std/platform/sys/drv/virtio_gpu_venus.ms", "-o", "dist/tmp_gfx_venus.wasm"]);
   const venusMod = await WebAssembly.compile(fs.readFileSync(path.join(pkgDir, "dist/tmp_gfx_venus.wasm")));
   const venusExp = WebAssembly.Module.exports(venusMod).map((e) => e.name);
   assert.ok(

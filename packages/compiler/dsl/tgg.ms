@@ -101,11 +101,11 @@ export struct TggVm {
 }
 
 export function dpoGraphNew(initNodes: i32, initEdges: i32): usize {
-  let nCap: i32 = initNodes > 16 ? initNodes : 256;
-  let eCap: i32 = initEdges > 16 ? initEdges : 512;
+  let nCap: i32 = initNodes if initNodes > 16 else 256;
+  let eCap: i32 = initEdges if initEdges > 16 else 512;
   let pCap: i32 = 512;
   let gPtr: usize = alloc(sizeof(DpoGraph));
-  let g: DpoGraph = changetype<DpoGraph>(gPtr);
+  let g: DpoGraph = gPtr as DpoGraph;
   g.nodesPtr = alloc(nCap * DPO_NODE_STRIDE * 4) as ptr<u32>;
   g.edgesPtr = alloc(eCap * DPO_EDGE_STRIDE * 4) as ptr<u32>;
   g.nodeCount = 0;
@@ -147,7 +147,7 @@ function dpoGrowEdges(g: DpoGraph): void {
 
 export function dpoIsNodeActive(graphPtr: usize, nodeId: i32): bool {
   if (graphPtr == 0) return false;
-  let g: DpoGraph = changetype<DpoGraph>(graphPtr);
+  let g: DpoGraph = graphPtr as DpoGraph;
   if (nodeId <= 0 || nodeId > g.nodeCount) return false;
   let off: i32 = (nodeId - 1) * DPO_NODE_STRIDE;
   let flags: u32 = g.nodesPtr[off + DPO_NODE_TYPE] & 0xffff;
@@ -156,7 +156,7 @@ export function dpoIsNodeActive(graphPtr: usize, nodeId: i32): bool {
 
 export function dpoGetNodeType(graphPtr: usize, nodeId: i32): i32 {
   if (graphPtr == 0) return 0;
-  let g: DpoGraph = changetype<DpoGraph>(graphPtr);
+  let g: DpoGraph = graphPtr as DpoGraph;
   if (nodeId <= 0 || nodeId > g.nodeCount) return 0;
   let off: i32 = (nodeId - 1) * DPO_NODE_STRIDE;
   return ((g.nodesPtr[off + DPO_NODE_TYPE] >> 16) & 0xffff) as i32;
@@ -164,7 +164,7 @@ export function dpoGetNodeType(graphPtr: usize, nodeId: i32): i32 {
 
 export function dpoGetNodeDegree(graphPtr: usize, nodeId: i32): i32 {
   if (graphPtr == 0) return 0;
-  let g: DpoGraph = changetype<DpoGraph>(graphPtr);
+  let g: DpoGraph = graphPtr as DpoGraph;
   if (nodeId <= 0 || nodeId > g.nodeCount) return 0;
   let off: i32 = (nodeId - 1) * DPO_NODE_STRIDE;
   return g.nodesPtr[off + DPO_NODE_DEGREE] as i32;
@@ -172,7 +172,7 @@ export function dpoGetNodeDegree(graphPtr: usize, nodeId: i32): i32 {
 
 export function dpoAddNode(graphPtr: usize, typeHash: i32): i32 {
   if (graphPtr == 0) return 0;
-  let g: DpoGraph = changetype<DpoGraph>(graphPtr);
+  let g: DpoGraph = graphPtr as DpoGraph;
   let slot: i32 = 0;
   if (g.freeNodeHead != 0) {
     slot = (g.freeNodeHead as i32) - 1;
@@ -195,7 +195,7 @@ export function dpoAddNode(graphPtr: usize, typeHash: i32): i32 {
 
 export function dpoAddEdge(graphPtr: usize, srcId: i32, tgtId: i32, edgeType: i32): i32 {
   if (!dpoIsNodeActive(graphPtr, srcId) || !dpoIsNodeActive(graphPtr, tgtId)) return 0;
-  let g: DpoGraph = changetype<DpoGraph>(graphPtr);
+  let g: DpoGraph = graphPtr as DpoGraph;
   let edgeSlot: i32 = 0;
   if (g.freeEdgeHead != 0) {
     edgeSlot = (g.freeEdgeHead as i32) - 1;
@@ -237,7 +237,7 @@ export function dpoCheckIdentification(nodeId1: i32, isPreserved1: bool, nodeId2
 
 export function dpoDeleteEdge(graphPtr: usize, edgeId: i32): bool {
   if (graphPtr == 0) return false;
-  let g: DpoGraph = changetype<DpoGraph>(graphPtr);
+  let g: DpoGraph = graphPtr as DpoGraph;
   if (edgeId <= 0 || edgeId > g.edgeCount) return false;
   let edgeSlot: i32 = edgeId - 1;
   let eOff: i32 = edgeSlot * DPO_EDGE_STRIDE;
@@ -287,7 +287,7 @@ export function dpoDeleteEdge(graphPtr: usize, edgeId: i32): bool {
 
 export function dpoDeleteNode(graphPtr: usize, nodeId: i32): bool {
   if (!dpoIsNodeActive(graphPtr, nodeId)) return false;
-  let g: DpoGraph = changetype<DpoGraph>(graphPtr);
+  let g: DpoGraph = graphPtr as DpoGraph;
   for (let eSlot: i32 = 0; eSlot < g.edgeCount; eSlot++) {
     let eOff: i32 = eSlot * DPO_EDGE_STRIDE;
     let eFlags: u32 = g.edgesPtr[eOff + DPO_EDGE_TYPE] & 0xffff;
@@ -314,7 +314,7 @@ export function dpoDeleteNode(graphPtr: usize, nodeId: i32): bool {
 
 export function dpoRewireEdgeTarget(graphPtr: usize, edgeId: i32, newTargetId: i32): bool {
   if (graphPtr == 0 || !dpoIsNodeActive(graphPtr, newTargetId)) return false;
-  let g: DpoGraph = changetype<DpoGraph>(graphPtr);
+  let g: DpoGraph = graphPtr as DpoGraph;
   if (edgeId <= 0 || edgeId > g.edgeCount) return false;
   let eOff: i32 = (edgeId - 1) * DPO_EDGE_STRIDE;
   let flags: u32 = g.edgesPtr[eOff + DPO_EDGE_TYPE] & 0xffff;
@@ -335,7 +335,7 @@ export function dpoRewireEdgeTarget(graphPtr: usize, edgeId: i32, newTargetId: i
 
 export function dpoSetProp(graphPtr: usize, nodeId: i32, propHash: u32, val: u32): void {
   if (graphPtr == 0 || nodeId <= 0) return;
-  let g: DpoGraph = changetype<DpoGraph>(graphPtr);
+  let g: DpoGraph = graphPtr as DpoGraph;
   for (let i: i32 = 0; i < g.propCount; i++) {
     if (g.propNodePtr[i] == nodeId && g.propKeyPtr[i] == propHash) {
       g.propValPtr[i] = val;
@@ -366,7 +366,7 @@ export function dpoSetProp(graphPtr: usize, nodeId: i32, propHash: u32, val: u32
 
 export function dpoGetProp(graphPtr: usize, nodeId: i32, propHash: u32): u32 {
   if (graphPtr == 0 || nodeId <= 0) return 0;
-  let g: DpoGraph = changetype<DpoGraph>(graphPtr);
+  let g: DpoGraph = graphPtr as DpoGraph;
   for (let i: i32 = 0; i < g.propCount; i++) {
     if (g.propNodePtr[i] == nodeId && g.propKeyPtr[i] == propHash) {
       return g.propValPtr[i];
@@ -416,7 +416,7 @@ export function tggVmNew(srcGraphPtr: usize, tgtGraphPtr: usize): usize {
   let oCap: i32 = 256;
   let cCap: i32 = 256;
   let vmPtr: usize = alloc(sizeof(TggVm));
-  let vm: TggVm = changetype<TggVm>(vmPtr);
+  let vm: TggVm = vmPtr as TggVm;
   vm.srcGraphPtr = srcGraphPtr;
   vm.tgtGraphPtr = tgtGraphPtr;
   vm.rulesPtr = alloc(rCap * sizeof(TggRule));
@@ -433,7 +433,7 @@ export function tggVmNew(srcGraphPtr: usize, tgtGraphPtr: usize): usize {
 
 export function tggVmAddRule(vmPtr: usize, srcTypeHash: i32, tgtTypeHash: i32, priority: i32): i32 {
   if (vmPtr == 0) return -1;
-  let vm: TggVm = changetype<TggVm>(vmPtr);
+  let vm: TggVm = vmPtr as TggVm;
   if (vm.ruleCount >= vm.ruleCap) {
     let newCap: i32 = vm.ruleCap * 2;
     let newBuf: usize = alloc(newCap * sizeof(TggRule));
@@ -446,7 +446,7 @@ export function tggVmAddRule(vmPtr: usize, srcTypeHash: i32, tgtTypeHash: i32, p
   }
   let rid: i32 = vm.ruleCount;
   vm.ruleCount += 1;
-  let r: TggRule = changetype<TggRule>(vm.rulesPtr + ((rid * sizeof(TggRule)) as usize));
+  let r: TggRule = (vm.rulesPtr + ((rid * sizeof(TggRule)) as usize)) as TggRule;
   r.ruleId = rid;
   r.srcTypeHash = srcTypeHash;
   r.tgtTypeHash = tgtTypeHash;
@@ -458,7 +458,7 @@ export function tggVmAddRule(vmPtr: usize, srcTypeHash: i32, tgtTypeHash: i32, p
 
 export function tggVmAddOp(vmPtr: usize, ruleId: i32, opcode: u32, a: u32, b: u32, c: u32, d: u32): i32 {
   if (vmPtr == 0) return -1;
-  let vm: TggVm = changetype<TggVm>(vmPtr);
+  let vm: TggVm = vmPtr as TggVm;
   if (ruleId < 0 || ruleId >= vm.ruleCount) return -1;
   if (vm.opCount >= vm.opCap) {
     let newCap: i32 = vm.opCap * 2;
@@ -470,12 +470,12 @@ export function tggVmAddOp(vmPtr: usize, ruleId: i32, opcode: u32, a: u32, b: u3
     vm.opsPtr = newBuf;
     vm.opCap = newCap;
   }
-  let r: TggRule = changetype<TggRule>(vm.rulesPtr + ((ruleId * sizeof(TggRule)) as usize));
+  let r: TggRule = (vm.rulesPtr + ((ruleId * sizeof(TggRule)) as usize)) as TggRule;
   if (r.opCount == 0) r.opStart = vm.opCount;
   let opIdx: i32 = vm.opCount;
   vm.opCount += 1;
   r.opCount += 1;
-  let op: TggOp = changetype<TggOp>(vm.opsPtr + ((opIdx * sizeof(TggOp)) as usize));
+  let op: TggOp = (vm.opsPtr + ((opIdx * sizeof(TggOp)) as usize)) as TggOp;
   op.opcode = opcode;
   op.argA = a;
   op.argB = b;
@@ -486,7 +486,7 @@ export function tggVmAddOp(vmPtr: usize, ruleId: i32, opcode: u32, a: u32, b: u3
 
 function tggFindCorrBySource(vm: TggVm, srcNodeId: i32): i32 {
   for (let i: i32 = 0; i < vm.corrCount; i++) {
-    let c: TggCorr = changetype<TggCorr>(vm.corrPtr + ((i * sizeof(TggCorr)) as usize));
+    let c: TggCorr = (vm.corrPtr + ((i * sizeof(TggCorr)) as usize)) as TggCorr;
     if (c.srcNodeId == srcNodeId) return c.tgtNodeId;
   }
   return 0;
@@ -494,7 +494,7 @@ function tggFindCorrBySource(vm: TggVm, srcNodeId: i32): i32 {
 
 function tggFindCorrByTarget(vm: TggVm, tgtNodeId: i32): i32 {
   for (let i: i32 = 0; i < vm.corrCount; i++) {
-    let c: TggCorr = changetype<TggCorr>(vm.corrPtr + ((i * sizeof(TggCorr)) as usize));
+    let c: TggCorr = (vm.corrPtr + ((i * sizeof(TggCorr)) as usize)) as TggCorr;
     if (c.tgtNodeId == tgtNodeId) return c.srcNodeId;
   }
   return 0;
@@ -502,7 +502,7 @@ function tggFindCorrByTarget(vm: TggVm, tgtNodeId: i32): i32 {
 
 function tggRecordCorr(vm: TggVm, srcNodeId: i32, tgtNodeId: i32, ruleId: i32, compVal: u32): void {
   for (let i: i32 = 0; i < vm.corrCount; i++) {
-    let c: TggCorr = changetype<TggCorr>(vm.corrPtr + ((i * sizeof(TggCorr)) as usize));
+    let c: TggCorr = (vm.corrPtr + ((i * sizeof(TggCorr)) as usize)) as TggCorr;
     if (c.srcNodeId == srcNodeId && c.tgtNodeId == tgtNodeId) {
       c.ruleId = ruleId;
       c.flags = CORR_FLAG_SYNCED;
@@ -522,7 +522,7 @@ function tggRecordCorr(vm: TggVm, srcNodeId: i32, tgtNodeId: i32, ruleId: i32, c
   }
   let idx: i32 = vm.corrCount;
   vm.corrCount += 1;
-  let c: TggCorr = changetype<TggCorr>(vm.corrPtr + ((idx * sizeof(TggCorr)) as usize));
+  let c: TggCorr = (vm.corrPtr + ((idx * sizeof(TggCorr)) as usize)) as TggCorr;
   c.srcNodeId = srcNodeId;
   c.tgtNodeId = tgtNodeId;
   c.ruleId = ruleId;
@@ -532,16 +532,16 @@ function tggRecordCorr(vm: TggVm, srcNodeId: i32, tgtNodeId: i32, ruleId: i32, c
 
 export function tggVmExec(vmPtr: usize, ruleId: i32, nodeId: i32, forward: bool): i32 {
   if (vmPtr == 0 || nodeId <= 0) return 0;
-  let vm: TggVm = changetype<TggVm>(vmPtr);
+  let vm: TggVm = vmPtr as TggVm;
   if (ruleId < 0 || ruleId >= vm.ruleCount) return 0;
-  let r: TggRule = changetype<TggRule>(vm.rulesPtr + ((ruleId * sizeof(TggRule)) as usize));
+  let r: TggRule = (vm.rulesPtr + ((ruleId * sizeof(TggRule)) as usize)) as TggRule;
 
   if (forward) {
     let existing: i32 = tggFindCorrBySource(vm, nodeId);
     if (existing != 0) return existing;
 
     for (let i: i32 = 0; i < r.opCount; i++) {
-      let op: TggOp = changetype<TggOp>(vm.opsPtr + (((r.opStart + i) * sizeof(TggOp)) as usize));
+      let op: TggOp = (vm.opsPtr + (((r.opStart + i) * sizeof(TggOp)) as usize)) as TggOp;
       if (op.opcode == TGG_OP_GUARD_SRC_U32) {
         if (dpoGetProp(vm.srcGraphPtr, nodeId, op.argA) != op.argB) return 0;
       }
@@ -552,7 +552,7 @@ export function tggVmExec(vmPtr: usize, ruleId: i32, nodeId: i32, forward: bool)
     let compVal: u32 = 0;
 
     for (let i: i32 = 0; i < r.opCount; i++) {
-      let op: TggOp = changetype<TggOp>(vm.opsPtr + (((r.opStart + i) * sizeof(TggOp)) as usize));
+      let op: TggOp = (vm.opsPtr + (((r.opStart + i) * sizeof(TggOp)) as usize)) as TggOp;
       if (op.opcode == TGG_OP_COPY_BIND_U32 || op.opcode == TGG_OP_EQ_U32) {
         let v: u32 = dpoGetProp(vm.srcGraphPtr, nodeId, op.argA);
         if (op.opcode == TGG_OP_COPY_BIND_U32 || v != 0) {
@@ -566,7 +566,7 @@ export function tggVmExec(vmPtr: usize, ruleId: i32, nodeId: i32, forward: bool)
         }
       } else if (op.opcode == TGG_OP_TYPE_MAP_ENTRY) {
         let st: u32 = dpoGetProp(vm.srcGraphPtr, nodeId, op.argA);
-        dpoSetProp(vm.tgtGraphPtr, tgtNodeId, op.argB, st == op.argC ? op.argD : st);
+        dpoSetProp(vm.tgtGraphPtr, tgtNodeId, op.argB, op.argD if st == op.argC else st);
       } else if (op.opcode == TGG_OP_COMPLEMENT_FIELD) {
         compVal = dpoGetProp(vm.srcGraphPtr, nodeId, op.argA);
       }
@@ -578,7 +578,7 @@ export function tggVmExec(vmPtr: usize, ruleId: i32, nodeId: i32, forward: bool)
     if (existing != 0) return existing;
 
     for (let i: i32 = 0; i < r.opCount; i++) {
-      let op: TggOp = changetype<TggOp>(vm.opsPtr + (((r.opStart + i) * sizeof(TggOp)) as usize));
+      let op: TggOp = (vm.opsPtr + (((r.opStart + i) * sizeof(TggOp)) as usize)) as TggOp;
       if (op.opcode == TGG_OP_GUARD_TGT_U32) {
         if (dpoGetProp(vm.tgtGraphPtr, nodeId, op.argA) != op.argB) return 0;
       }
@@ -588,7 +588,7 @@ export function tggVmExec(vmPtr: usize, ruleId: i32, nodeId: i32, forward: bool)
     if (srcNodeId <= 0) return 0;
 
     for (let i: i32 = 0; i < r.opCount; i++) {
-      let op: TggOp = changetype<TggOp>(vm.opsPtr + (((r.opStart + i) * sizeof(TggOp)) as usize));
+      let op: TggOp = (vm.opsPtr + (((r.opStart + i) * sizeof(TggOp)) as usize)) as TggOp;
       if (op.opcode == TGG_OP_COPY_BIND_U32 || op.opcode == TGG_OP_EQ_U32) {
         let v: u32 = dpoGetProp(vm.tgtGraphPtr, nodeId, op.argB);
         if (op.opcode == TGG_OP_COPY_BIND_U32 || v != 0) {
@@ -598,7 +598,7 @@ export function tggVmExec(vmPtr: usize, ruleId: i32, nodeId: i32, forward: bool)
         dpoSetProp(vm.srcGraphPtr, srcNodeId, op.argA, op.argB);
       } else if (op.opcode == TGG_OP_TYPE_MAP_ENTRY) {
         let tt: u32 = dpoGetProp(vm.tgtGraphPtr, nodeId, op.argB);
-        dpoSetProp(vm.srcGraphPtr, srcNodeId, op.argA, tt == op.argD ? op.argC : tt);
+        dpoSetProp(vm.srcGraphPtr, srcNodeId, op.argA, op.argC if tt == op.argD else tt);
       }
     }
     tggRecordCorr(vm, srcNodeId, nodeId, ruleId, 0);
@@ -608,7 +608,7 @@ export function tggVmExec(vmPtr: usize, ruleId: i32, nodeId: i32, forward: bool)
 
 export function tggReconcileForward(vmPtr: usize, sourceNodeId: i32): i32 {
   if (vmPtr == 0 || sourceNodeId <= 0) return 0;
-  let vm: TggVm = changetype<TggVm>(vmPtr);
+  let vm: TggVm = vmPtr as TggVm;
   let existing: i32 = tggFindCorrBySource(vm, sourceNodeId);
   if (existing != 0) return existing;
 
@@ -616,7 +616,7 @@ export function tggReconcileForward(vmPtr: usize, sourceNodeId: i32): i32 {
   let bestRule: i32 = -1;
   let bestPrio: i32 = -2147483648;
   for (let i: i32 = 0; i < vm.ruleCount; i++) {
-    let r: TggRule = changetype<TggRule>(vm.rulesPtr + ((i * sizeof(TggRule)) as usize));
+    let r: TggRule = (vm.rulesPtr + ((i * sizeof(TggRule)) as usize)) as TggRule;
     if (r.srcTypeHash == srcType && r.priority >= bestPrio) {
       bestPrio = r.priority;
       bestRule = i;
@@ -628,7 +628,7 @@ export function tggReconcileForward(vmPtr: usize, sourceNodeId: i32): i32 {
 
 export function tggReconcileBackward(vmPtr: usize, targetNodeId: i32): i32 {
   if (vmPtr == 0 || targetNodeId <= 0) return 0;
-  let vm: TggVm = changetype<TggVm>(vmPtr);
+  let vm: TggVm = vmPtr as TggVm;
   let existing: i32 = tggFindCorrByTarget(vm, targetNodeId);
   if (existing != 0) return existing;
 
@@ -636,7 +636,7 @@ export function tggReconcileBackward(vmPtr: usize, targetNodeId: i32): i32 {
   let bestRule: i32 = -1;
   let bestPrio: i32 = -2147483648;
   for (let i: i32 = 0; i < vm.ruleCount; i++) {
-    let r: TggRule = changetype<TggRule>(vm.rulesPtr + ((i * sizeof(TggRule)) as usize));
+    let r: TggRule = (vm.rulesPtr + ((i * sizeof(TggRule)) as usize)) as TggRule;
     if (r.tgtTypeHash == tgtType && r.priority >= bestPrio) {
       bestPrio = r.priority;
       bestRule = i;
@@ -651,9 +651,9 @@ export function tggReconcileScalar(srcVal: f64, tgtVal: f64, strategy: u32): f64
   if (strategy == RECONCILE_STRATEGY_SOURCE_WINS) return srcVal;
   if (strategy == RECONCILE_STRATEGY_TARGET_WINS) return tgtVal;
   if (strategy == RECONCILE_STRATEGY_NARROWER_RANGE) {
-    let absSrc: f64 = srcVal < 0.0 ? -srcVal : srcVal;
-    let absTgt: f64 = tgtVal < 0.0 ? -tgtVal : tgtVal;
-    return absSrc <= absTgt ? srcVal : tgtVal;
+    let absSrc: f64 = -srcVal if srcVal < 0.0 else srcVal;
+    let absTgt: f64 = -tgtVal if tgtVal < 0.0 else tgtVal;
+    return srcVal if absSrc <= absTgt else tgtVal;
   }
   if (strategy == RECONCILE_STRATEGY_PHYSICS_SIMPLEX) {
     return srcVal + (tgtVal - srcVal) * 0.5;
@@ -663,8 +663,8 @@ export function tggReconcileScalar(srcVal: f64, tgtVal: f64, strategy: u32): f64
 
 export function tggReconcileInterval(srcMin: f64, srcMax: f64, tgtMin: f64, tgtMax: f64): f64 {
   if (srcMin > srcMax || tgtMin > tgtMax) return 0.0;
-  let oMin: f64 = srcMin > tgtMin ? srcMin : tgtMin;
-  let oMax: f64 = srcMax < tgtMax ? srcMax : tgtMax;
+  let oMin: f64 = srcMin if srcMin > tgtMin else tgtMin;
+  let oMax: f64 = srcMax if srcMax < tgtMax else tgtMax;
   if (oMin <= oMax) return oMin + (oMax - oMin) * 0.5;
   return 0.0;
 }

@@ -9,8 +9,7 @@
 import { stdAlloc } from "../alloc/arena";
 import { ScratchPool, ScratchScope, scratchPoolNew, scratchScope } from "../alloc/scratch-pool";
 import { fabs, fmax, fmin, isFiniteF64, sqrtF64 } from "../math/elementary";
-import {
-  diagBufCount,
+import { StdBuf, diagBufCount,
   diagBufEmit,
   diagBufNew,
   stdBufByte,
@@ -19,8 +18,7 @@ import {
   stdBufLen,
   stdBufNew,
   stdBufSlice,
-  stdBufStr,
-} from "../text/buf";
+  stdBufStr, } from "../text/buf";
 import { stringInternerIntern, stringInternerLen, stringInternerNew, stringInternerPtr } from "../text/interner";
 
 // ============================================================================
@@ -111,7 +109,7 @@ export enum WhatIfFlip {
   FailToPass = 2
 }
 
-fn bufPushF64Fixed(buf: usize, val: f64, decimals: i32): void {
+function bufPushF64Fixed(buf: usize, val: f64, decimals: i32): void {
   if (!isFiniteF64(val)) {
     stdBufStr(buf, "NaN" as ptr<u8>);
     return;
@@ -129,50 +127,50 @@ fn bufPushF64Fixed(buf: usize, val: f64, decimals: i32): void {
   stdBufI32(buf, intPart as i32);
   if (decimals > 0) {
     stdBufByte(buf, 46);
-    let div: i64 = scaleI / (10 as i64);
-    while (div >= (1 as i64)) {
-      stdBufByte(buf, (48 + (((fracPart / div) % (10 as i64)) as i32)));
-      div = div / (10 as i64);
+    let div: i64 = scaleI / (10i64);
+    while (div >= (1i64)) {
+      stdBufByte(buf, (48 + (((fracPart / div) % (10i64)) as i32)));
+      div = div / (10i64);
     }
   }
 }
 
-fn fnv1a32Bytes(p: usize, len: i32, seed: u32): u32 {
+function fnv1a32Bytes(p: usize, len: i32, seed: u32): u32 {
   let h: u32 = seed;
   for (let i: i32 = 0; i < len; i += 1) {
     h = h ^ (load<u8>(p + (i as usize)) as u32);
-    h = h * (16777619 as u32);
+    h = h * (16777619u32);
   }
   return h;
 }
 
-fn bufPushHex32(buf: usize, val: u32): void {
+function bufPushHex32(buf: usize, val: u32): void {
   let shift: i32 = 28;
   while (shift >= 0) {
     let nib: i32 = ((val >> (shift as u32)) & (0xf as u32)) as i32;
-    stdBufByte(buf, nib < 10 ? 48 + nib : 87 + nib);
+    stdBufByte(buf, 48 + nib if nib < 10 else 87 + nib);
     shift -= 4;
   }
 }
 
-fn hashHex64Into(p: usize, len: i32, outBuf: usize): void {
-  let hi: u32 = fnv1a32Bytes(p, len, 2166136261 as u32);
+function hashHex64Into(p: usize, len: i32, outBuf: usize): void {
+  let hi: u32 = fnv1a32Bytes(p, len, 2166136261u32);
   let lo: u32 = fnv1a32Bytes(p, len, 0x811c9dc5 as u32 ^ (len as u32));
-  lo = (lo ^ (hi >> (16 as u32))) * (16777619 as u32);
+  lo = (lo ^ (hi >> (16u32))) * (16777619u32);
   bufPushHex32(outBuf, hi);
   bufPushHex32(outBuf, lo);
 }
 
-fn asciiLower(c: i32): i32 {
-  return (c >= 65 && c <= 90) ? c + 32 : c;
+function asciiLower(c: i32): i32 {
+  return c + 32 if (c >= 65 && c <= 90) else c;
 }
 
-fn isAlphaNum(c: i32): bool {
+function isAlphaNum(c: i32): bool {
   return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
 }
 
-fn cmpLex(aPtr: usize, aLen: i32, bPtr: usize, bLen: i32): i32 {
-  let minL: i32 = aLen < bLen ? aLen : bLen;
+function cmpLex(aPtr: usize, aLen: i32, bPtr: usize, bLen: i32): i32 {
+  let minL: i32 = aLen if aLen < bLen else bLen;
   for (let i: i32 = 0; i < minL; i += 1) {
     let ca: i32 = load<u8>(aPtr + (i as usize)) as i32;
     let cb: i32 = load<u8>(bPtr + (i as usize)) as i32;
@@ -207,7 +205,7 @@ export struct PolyglotGraph {
   propNumVals: ptr<f64>;
   propStrVals: ptr<i32>;
 
-  fn create(): ptr<PolyglotGraph> {
+  create(): ptr<PolyglotGraph> {
     let g: ptr<PolyglotGraph> = stdAlloc(sizeof(PolyglotGraph) as i32) as ptr<PolyglotGraph>;
     g.internerPtr = stringInternerNew(0, 128, 8192);
     g.nodeCount = 0;
@@ -227,12 +225,11 @@ export struct PolyglotGraph {
     return g;
   }
 
-  fn intern(self: ptr<PolyglotGraph>, p: usize, len: i32): i32 {
-    return stringInternerIntern(self.internerPtr, p, len);
+  intern(p: usize, len: i32): i32 {
+    return stringInternerIntern(this.internerPtr, p, len);
   }
 
-  fn addNode(
-    self: ptr<PolyglotGraph>,
+  addNode(
     namePtr: usize,
     nameLen: i32,
     kindPtr: usize,
@@ -240,111 +237,111 @@ export struct PolyglotGraph {
     typeSpecPtr: usize,
     typeSpecLen: i32
   ): PolyNodeId {
-    if (self.nodeCount >= self.nodeCap) {
-      let nc: i32 = self.nodeCap * 2;
+    if (this.nodeCount >= this.nodeCap) {
+      let nc: i32 = this.nodeCap * 2;
       let nn: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nk: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nt: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nps: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let npc: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-      for (let i: i32 = 0; i < self.nodeCount; i += 1) {
-        nn[i] = self.nodeNames[i];
-        nk[i] = self.nodeKinds[i];
-        nt[i] = self.nodeTypeSpecs[i];
-        nps[i] = self.propStarts[i];
-        npc[i] = self.propCounts[i];
+      for (let i: i32 = 0; i < this.nodeCount; i += 1) {
+        nn[i] = this.nodeNames[i];
+        nk[i] = this.nodeKinds[i];
+        nt[i] = this.nodeTypeSpecs[i];
+        nps[i] = this.propStarts[i];
+        npc[i] = this.propCounts[i];
       }
-      self.nodeNames = nn;
-      self.nodeKinds = nk;
-      self.nodeTypeSpecs = nt;
-      self.propStarts = nps;
-      self.propCounts = npc;
-      self.nodeCap = nc;
+      this.nodeNames = nn;
+      this.nodeKinds = nk;
+      this.nodeTypeSpecs = nt;
+      this.propStarts = nps;
+      this.propCounts = npc;
+      this.nodeCap = nc;
     }
-    let id: i32 = self.nodeCount;
-    self.nodeNames[id] = self.intern(namePtr, nameLen);
-    self.nodeKinds[id] = kindPtr != 0 && kindLen > 0 ? self.intern(kindPtr, kindLen) : -1;
-    self.nodeTypeSpecs[id] = typeSpecPtr != 0 && typeSpecLen > 0 ? self.intern(typeSpecPtr, typeSpecLen) : -1;
-    self.propStarts[id] = self.propCount;
-    self.propCounts[id] = 0;
-    self.nodeCount = id + 1;
+    let id: i32 = this.nodeCount;
+    this.nodeNames[id] = this.intern(namePtr, nameLen);
+    this.nodeKinds[id] = this.intern(kindPtr, kindLen) if kindPtr != 0 && kindLen > 0 else -1;
+    this.nodeTypeSpecs[id] = this.intern(typeSpecPtr, typeSpecLen) if typeSpecPtr != 0 && typeSpecLen > 0 else -1;
+    this.propStarts[id] = this.propCount;
+    this.propCounts[id] = 0;
+    this.nodeCount = id + 1;
     return id as PolyNodeId;
   }
 
-  fn ensurePropCap(self: ptr<PolyglotGraph>): void {
-    if (self.propCount < self.propCap) return;
-    let nc: i32 = self.propCap * 2;
+  ensurePropCap(): void {
+    if (this.propCount < this.propCap) return;
+    let nc: i32 = this.propCap * 2;
     let nk: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
     let ni: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
     let nn: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
     let ns: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-    for (let i: i32 = 0; i < self.propCount; i += 1) {
-      nk[i] = self.propKeys[i];
-      ni[i] = self.propIsNum[i];
-      nn[i] = self.propNumVals[i];
-      ns[i] = self.propStrVals[i];
+    for (let i: i32 = 0; i < this.propCount; i += 1) {
+      nk[i] = this.propKeys[i];
+      ni[i] = this.propIsNum[i];
+      nn[i] = this.propNumVals[i];
+      ns[i] = this.propStrVals[i];
     }
-    self.propKeys = nk;
-    self.propIsNum = ni;
-    self.propNumVals = nn;
-    self.propStrVals = ns;
-    self.propCap = nc;
+    this.propKeys = nk;
+    this.propIsNum = ni;
+    this.propNumVals = nn;
+    this.propStrVals = ns;
+    this.propCap = nc;
   }
 
-  fn setNumProp(self: ptr<PolyglotGraph>, nodeId: PolyNodeId, keyPtr: usize, keyLen: i32, val: f64): void {
+  setNumProp(nodeId: PolyNodeId, keyPtr: usize, keyLen: i32, val: f64): void {
     let nid: i32 = nodeId as i32;
-    if (nid < 0 || nid >= self.nodeCount) return;
-    let keyId: i32 = self.intern(keyPtr, keyLen);
-    let start: i32 = self.propStarts[nid];
-    let cnt: i32 = self.propCounts[nid];
+    if (nid < 0 || nid >= this.nodeCount) return;
+    let keyId: i32 = this.intern(keyPtr, keyLen);
+    let start: i32 = this.propStarts[nid];
+    let cnt: i32 = this.propCounts[nid];
     for (let i: i32 = 0; i < cnt; i += 1) {
-      if (self.propKeys[start + i] == keyId) {
-        self.propIsNum[start + i] = 1;
-        self.propNumVals[start + i] = val;
+      if (this.propKeys[start + i] == keyId) {
+        this.propIsNum[start + i] = 1;
+        this.propNumVals[start + i] = val;
         return;
       }
     }
     // Append property slot (contiguous if last node, otherwise relocate node's slice)
-    self.ensurePropCap();
-    if (start + cnt == self.propCount) {
-      let pid: i32 = self.propCount;
-      self.propKeys[pid] = keyId;
-      self.propIsNum[pid] = 1;
-      self.propNumVals[pid] = val;
-      self.propStrVals[pid] = -1;
-      self.propCount = pid + 1;
-      self.propCounts[nid] = cnt + 1;
+    this.ensurePropCap();
+    if (start + cnt == this.propCount) {
+      let pid: i32 = this.propCount;
+      this.propKeys[pid] = keyId;
+      this.propIsNum[pid] = 1;
+      this.propNumVals[pid] = val;
+      this.propStrVals[pid] = -1;
+      this.propCount = pid + 1;
+      this.propCounts[nid] = cnt + 1;
     } else {
-      let newStart: i32 = self.propCount;
+      let newStart: i32 = this.propCount;
       for (let i: i32 = 0; i < cnt; i += 1) {
-        self.ensurePropCap();
-        let dst: i32 = self.propCount;
-        self.propKeys[dst] = self.propKeys[start + i];
-        self.propIsNum[dst] = self.propIsNum[start + i];
-        self.propNumVals[dst] = self.propNumVals[start + i];
-        self.propStrVals[dst] = self.propStrVals[start + i];
-        self.propCount = dst + 1;
+        this.ensurePropCap();
+        let dst: i32 = this.propCount;
+        this.propKeys[dst] = this.propKeys[start + i];
+        this.propIsNum[dst] = this.propIsNum[start + i];
+        this.propNumVals[dst] = this.propNumVals[start + i];
+        this.propStrVals[dst] = this.propStrVals[start + i];
+        this.propCount = dst + 1;
       }
-      self.ensurePropCap();
-      let dstNew: i32 = self.propCount;
-      self.propKeys[dstNew] = keyId;
-      self.propIsNum[dstNew] = 1;
-      self.propNumVals[dstNew] = val;
-      self.propStrVals[dstNew] = -1;
-      self.propCount = dstNew + 1;
-      self.propStarts[nid] = newStart;
-      self.propCounts[nid] = cnt + 1;
+      this.ensurePropCap();
+      let dstNew: i32 = this.propCount;
+      this.propKeys[dstNew] = keyId;
+      this.propIsNum[dstNew] = 1;
+      this.propNumVals[dstNew] = val;
+      this.propStrVals[dstNew] = -1;
+      this.propCount = dstNew + 1;
+      this.propStarts[nid] = newStart;
+      this.propCounts[nid] = cnt + 1;
     }
   }
 
-  fn getNumProp(self: ptr<PolyglotGraph>, nodeId: PolyNodeId, keyId: i32): NumPropResult {
+  getNumProp(nodeId: PolyNodeId, keyId: i32): NumPropResult {
     let nid: i32 = nodeId as i32;
-    if (nid < 0 || nid >= self.nodeCount) return NumPropResult { found: false, val: 0.0 };
-    let start: i32 = self.propStarts[nid];
-    let cnt: i32 = self.propCounts[nid];
+    if (nid < 0 || nid >= this.nodeCount) return NumPropResult { found: false, val: 0.0 };
+    let start: i32 = this.propStarts[nid];
+    let cnt: i32 = this.propCounts[nid];
     for (let i: i32 = 0; i < cnt; i += 1) {
-      if (self.propKeys[start + i] == keyId && self.propIsNum[start + i] != 0) {
-        return NumPropResult { found: true, val: self.propNumVals[start + i] };
+      if (this.propKeys[start + i] == keyId && this.propIsNum[start + i] != 0) {
+        return NumPropResult { found: true, val: this.propNumVals[start + i] };
       }
     }
     return NumPropResult { found: false, val: 0.0 };
@@ -366,7 +363,7 @@ export struct TggPatternEngine {
   priorities: ptr<i32>;
   leakedFlags: ptr<i32>;
 
-  fn create(graph: ptr<PolyglotGraph>): ptr<TggPatternEngine> {
+  create(graph: ptr<PolyglotGraph>): ptr<TggPatternEngine> {
     let e: ptr<TggPatternEngine> = stdAlloc(sizeof(TggPatternEngine) as i32) as ptr<TggPatternEngine>;
     e.graph = graph;
     e.ruleCount = 0;
@@ -383,8 +380,7 @@ export struct TggPatternEngine {
     return e;
   }
 
-  fn addAffineRule(
-    self: ptr<TggPatternEngine>,
+  addAffineRule(
     ruleNamePtr: usize,
     ruleNameLen: i32,
     srcKindPtr: usize,
@@ -399,8 +395,8 @@ export struct TggPatternEngine {
     offset: f64,
     priority: i32
   ): TggRuleId {
-    if (self.ruleCount >= self.ruleCap) {
-      let nc: i32 = self.ruleCap * 2;
+    if (this.ruleCount >= this.ruleCap) {
+      let nc: i32 = this.ruleCap * 2;
       let nr: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nsk: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let ntk: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
@@ -410,68 +406,68 @@ export struct TggPatternEngine {
       let nof: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
       let npr: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nlk: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-      for (let i: i32 = 0; i < self.ruleCount; i += 1) {
-        nr[i] = self.ruleNames[i];
-        nsk[i] = self.srcKinds[i];
-        ntk[i] = self.tgtKinds[i];
-        nsp[i] = self.srcPropKeys[i];
-        ntp[i] = self.tgtPropKeys[i];
-        nsc[i] = self.scales[i];
-        nof[i] = self.offsets[i];
-        npr[i] = self.priorities[i];
-        nlk[i] = self.leakedFlags[i];
+      for (let i: i32 = 0; i < this.ruleCount; i += 1) {
+        nr[i] = this.ruleNames[i];
+        nsk[i] = this.srcKinds[i];
+        ntk[i] = this.tgtKinds[i];
+        nsp[i] = this.srcPropKeys[i];
+        ntp[i] = this.tgtPropKeys[i];
+        nsc[i] = this.scales[i];
+        nof[i] = this.offsets[i];
+        npr[i] = this.priorities[i];
+        nlk[i] = this.leakedFlags[i];
       }
-      self.ruleNames = nr;
-      self.srcKinds = nsk;
-      self.tgtKinds = ntk;
-      self.srcPropKeys = nsp;
-      self.tgtPropKeys = ntp;
-      self.scales = nsc;
-      self.offsets = nof;
-      self.priorities = npr;
-      self.leakedFlags = nlk;
-      self.ruleCap = nc;
+      this.ruleNames = nr;
+      this.srcKinds = nsk;
+      this.tgtKinds = ntk;
+      this.srcPropKeys = nsp;
+      this.tgtPropKeys = ntp;
+      this.scales = nsc;
+      this.offsets = nof;
+      this.priorities = npr;
+      this.leakedFlags = nlk;
+      this.ruleCap = nc;
     }
-    let id: i32 = self.ruleCount;
-    let g: ptr<PolyglotGraph> = self.graph;
-    self.ruleNames[id] = g.intern(ruleNamePtr, ruleNameLen);
-    self.srcKinds[id] = g.intern(srcKindPtr, srcKindLen);
-    self.tgtKinds[id] = g.intern(tgtKindPtr, tgtKindLen);
-    self.srcPropKeys[id] = g.intern(srcPropPtr, srcPropLen);
-    self.tgtPropKeys[id] = g.intern(tgtPropPtr, tgtPropLen);
-    self.scales[id] = scale;
-    self.offsets[id] = offset;
-    self.priorities[id] = priority;
-    self.leakedFlags[id] = fabs(scale) < 1.0e-15 ? 1 : 0;
-    self.ruleCount = id + 1;
+    let id: i32 = this.ruleCount;
+    let g: ptr<PolyglotGraph> = this.graph;
+    this.ruleNames[id] = g.intern(ruleNamePtr, ruleNameLen);
+    this.srcKinds[id] = g.intern(srcKindPtr, srcKindLen);
+    this.tgtKinds[id] = g.intern(tgtKindPtr, tgtKindLen);
+    this.srcPropKeys[id] = g.intern(srcPropPtr, srcPropLen);
+    this.tgtPropKeys[id] = g.intern(tgtPropPtr, tgtPropLen);
+    this.scales[id] = scale;
+    this.offsets[id] = offset;
+    this.priorities[id] = priority;
+    this.leakedFlags[id] = 1 if fabs(scale) < 1.0e-15 else 0;
+    this.ruleCount = id + 1;
     return id as TggRuleId;
   }
 
-  fn leakedRuleCount(self: ptr<TggPatternEngine>): i32 {
+  leakedRuleCount(): i32 {
     let c: i32 = 0;
-    for (let i: i32 = 0; i < self.ruleCount; i += 1) {
-      if (self.leakedFlags[i] != 0) c += 1;
+    for (let i: i32 = 0; i < this.ruleCount; i += 1) {
+      if (this.leakedFlags[i] != 0) c += 1;
     }
     return c;
   }
 
-  fn evaluateForward(self: ptr<TggPatternEngine>, srcNode: PolyNodeId): PolyNodeId {
-    let g: ptr<PolyglotGraph> = self.graph;
+  evaluateForward(srcNode: PolyNodeId): PolyNodeId {
+    let g: ptr<PolyglotGraph> = this.graph;
     let sid: i32 = srcNode as i32;
     if (sid < 0 || sid >= g.nodeCount) return -1 as PolyNodeId;
     let sKind: i32 = g.nodeKinds[sid];
     let bestRule: i32 = -1;
     let bestPri: i32 = -2147483647;
-    for (let r: i32 = 0; r < self.ruleCount; r += 1) {
-      if (self.srcKinds[r] == sKind && self.priorities[r] > bestPri) {
-        bestPri = self.priorities[r];
+    for (let r: i32 = 0; r < this.ruleCount; r += 1) {
+      if (this.srcKinds[r] == sKind && this.priorities[r] > bestPri) {
+        bestPri = this.priorities[r];
         bestRule = r;
       }
     }
     if (bestRule < 0) return -1 as PolyNodeId;
 
     let nameId: i32 = g.nodeNames[sid];
-    let tgtKindId: i32 = self.tgtKinds[bestRule];
+    let tgtKindId: i32 = this.tgtKinds[bestRule];
     let tgtNode: PolyNodeId = g.addNode(
       stringInternerPtr(g.internerPtr, nameId),
       stringInternerLen(g.internerPtr, nameId),
@@ -480,32 +476,32 @@ export struct TggPatternEngine {
       0,
       0
     );
-    let srcProp: NumPropResult = g.getNumProp(srcNode, self.srcPropKeys[bestRule]);
+    let srcProp: NumPropResult = g.getNumProp(srcNode, this.srcPropKeys[bestRule]);
     if (srcProp.found) {
-      let tgtVal: f64 = self.scales[bestRule] * srcProp.val + self.offsets[bestRule];
-      let tk: i32 = self.tgtPropKeys[bestRule];
+      let tgtVal: f64 = this.scales[bestRule] * srcProp.val + this.offsets[bestRule];
+      let tk: i32 = this.tgtPropKeys[bestRule];
       g.setNumProp(tgtNode, stringInternerPtr(g.internerPtr, tk), stringInternerLen(g.internerPtr, tk), tgtVal);
     }
     return tgtNode;
   }
 
-  fn evaluateBackward(self: ptr<TggPatternEngine>, tgtNode: PolyNodeId): PolyNodeId {
-    let g: ptr<PolyglotGraph> = self.graph;
+  evaluateBackward(tgtNode: PolyNodeId): PolyNodeId {
+    let g: ptr<PolyglotGraph> = this.graph;
     let tid: i32 = tgtNode as i32;
     if (tid < 0 || tid >= g.nodeCount) return -1 as PolyNodeId;
     let tKind: i32 = g.nodeKinds[tid];
     let bestRule: i32 = -1;
     let bestPri: i32 = -2147483647;
-    for (let r: i32 = 0; r < self.ruleCount; r += 1) {
-      if (self.tgtKinds[r] == tKind && self.priorities[r] > bestPri) {
-        bestPri = self.priorities[r];
+    for (let r: i32 = 0; r < this.ruleCount; r += 1) {
+      if (this.tgtKinds[r] == tKind && this.priorities[r] > bestPri) {
+        bestPri = this.priorities[r];
         bestRule = r;
       }
     }
-    if (bestRule < 0 || fabs(self.scales[bestRule]) < 1.0e-15) return -1 as PolyNodeId;
+    if (bestRule < 0 || fabs(this.scales[bestRule]) < 1.0e-15) return -1 as PolyNodeId;
 
     let nameId: i32 = g.nodeNames[tid];
-    let srcKindId: i32 = self.srcKinds[bestRule];
+    let srcKindId: i32 = this.srcKinds[bestRule];
     let srcNode: PolyNodeId = g.addNode(
       stringInternerPtr(g.internerPtr, nameId),
       stringInternerLen(g.internerPtr, nameId),
@@ -514,18 +510,17 @@ export struct TggPatternEngine {
       0,
       0
     );
-    let tgtProp: NumPropResult = g.getNumProp(tgtNode, self.tgtPropKeys[bestRule]);
+    let tgtProp: NumPropResult = g.getNumProp(tgtNode, this.tgtPropKeys[bestRule]);
     if (tgtProp.found) {
-      let srcVal: f64 = (tgtProp.val - self.offsets[bestRule]) / self.scales[bestRule];
-      let sk: i32 = self.srcPropKeys[bestRule];
+      let srcVal: f64 = (tgtProp.val - this.offsets[bestRule]) / this.scales[bestRule];
+      let sk: i32 = this.srcPropKeys[bestRule];
       g.setNumProp(srcNode, stringInternerPtr(g.internerPtr, sk), stringInternerLen(g.internerPtr, sk), srcVal);
     }
     return srcNode;
   }
 
   // 5-gate Semantic Envelope compliance check with deterministic PRNG GetPut & PutGet lens fuzzing.
-  fn verifyEnvelopeCompliance(
-    self: ptr<TggPatternEngine>,
+  verifyEnvelopeCompliance(
     level: SemanticEnvelopeLevel,
     srcKindPtr: usize,
     srcKindLen: i32,
@@ -536,27 +531,27 @@ export struct TggPatternEngine {
     iterations: i32,
     tol: f64
   ): bool {
-    if (self.ruleCount <= 0 || self.leakedRuleCount() > 0) return false;
-    let g: ptr<PolyglotGraph> = self.graph;
+    if (this.ruleCount <= 0 || this.leakedRuleCount() > 0) return false;
+    let g: ptr<PolyglotGraph> = this.graph;
     let srcPropId: i32 = g.intern(srcPropPtr, srcPropLen);
     let tgtPropId: i32 = g.intern(tgtPropPtr, tgtPropLen);
-    let iters: i32 = iterations > 0 ? iterations : 50;
+    let iters: i32 = iterations if iterations > 0 else 50;
     let rngState: i64 = 0x9e3779b9 as i64;
-    let rngInc: i64 = 3 as i64;
+    let rngInc: i64 = 3i64;
 
     for (let i: i32 = 0; i < iters; i += 1) {
-      rngState = rngState * (6364136223846793005 as i64) + rngInc;
-      let u1: f64 = (((rngState >> (16 as i64)) & (0x7fffffff as i64)) as f64) / 2147483648.0;
-      rngState = rngState * (6364136223846793005 as i64) + rngInc;
-      let u2: f64 = (((rngState >> (16 as i64)) & (0x7fffffff as i64)) as f64) / 2147483648.0;
+      rngState = rngState * (6364136223846793005i64) + rngInc;
+      let u1: f64 = (((rngState >> (16i64)) & (0x7fffffff as i64)) as f64) / 2147483648.0;
+      rngState = rngState * (6364136223846793005i64) + rngInc;
+      let u2: f64 = (((rngState >> (16i64)) & (0x7fffffff as i64)) as f64) / 2147483648.0;
       let x0: f64 = 1.0 + 100.0 * u1;
       let src: PolyNodeId = g.addNode("fuzz" as usize, 4, srcKindPtr, srcKindLen, 0, 0);
       g.setNumProp(src, srcPropPtr, srcPropLen, x0);
 
-      let fwd: PolyNodeId = self.evaluateForward(src);
+      let fwd: PolyNodeId = this.evaluateForward(src);
       if ((fwd as i32) < 0) return false;
 
-      let bwd: PolyNodeId = self.evaluateBackward(fwd);
+      let bwd: PolyNodeId = this.evaluateBackward(fwd);
       if ((bwd as i32) < 0) return false;
 
       let xRound: NumPropResult = g.getNumProp(bwd, srcPropId);
@@ -567,9 +562,9 @@ export struct TggPatternEngine {
       if (!y0.found) return false;
       let yPerturbed: f64 = y0.val + (u2 - 0.5) * 10.0;
       g.setNumProp(fwd, tgtPropPtr, tgtPropLen, yPerturbed);
-      let bwd2: PolyNodeId = self.evaluateBackward(fwd);
+      let bwd2: PolyNodeId = this.evaluateBackward(fwd);
       if ((bwd2 as i32) < 0) return false;
-      let fwd2: PolyNodeId = self.evaluateForward(bwd2);
+      let fwd2: PolyNodeId = this.evaluateForward(bwd2);
       if ((fwd2 as i32) < 0) return false;
       let yRound: NumPropResult = g.getNumProp(fwd2, tgtPropId);
       if (!yRound.found || fabs(yRound.val - yPerturbed) > tol) return false;
@@ -601,11 +596,11 @@ export struct CorrespondenceCoordinator {
   edgeRuleIds: ptr<i32>;
   edgeConfidence: ptr<f64>;
 
-  fn create(pool: ptr<ScratchPool>): ptr<CorrespondenceCoordinator> {
+  create(pool: ptr<ScratchPool>): ptr<CorrespondenceCoordinator> {
     let c: ptr<CorrespondenceCoordinator> = stdAlloc(sizeof(CorrespondenceCoordinator) as i32) as ptr<CorrespondenceCoordinator>;
     c.internerPtr = stringInternerNew(0, 256, 16384);
     c.diagBufPtr = diagBufNew(0, 32);
-    c.pool = (pool as usize) != 0 ? pool : scratchPoolNew(8192);
+    c.pool = pool if (pool as usize) != 0 else scratchPoolNew(8192);
 
     c.nodeCount = 0;
     c.nodeCap = 64;
@@ -627,17 +622,16 @@ export struct CorrespondenceCoordinator {
     return c;
   }
 
-  fn internNormalized(self: ptr<CorrespondenceCoordinator>, p: usize, len: i32): i32 {
-    let buf: usize = stdBufNew(len > 0 ? len : 8);
+  internNormalized(p: usize, len: i32): i32 {
+    let buf: StdBuf = stdBufNew(len if len > 0 else 8);
     for (let i: i32 = 0; i < len; i += 1) {
       let ch: i32 = load<u8>(p + (i as usize)) as i32;
       if (isAlphaNum(ch)) stdBufByte(buf, asciiLower(ch));
     }
-    return stringInternerIntern(self.internerPtr, stdBufDataPtr(buf), stdBufLen(buf));
+    return stringInternerIntern(this.internerPtr, stdBufDataPtr(buf), stdBufLen(buf));
   }
 
-  fn addNode(
-    self: ptr<CorrespondenceCoordinator>,
+  addNode(
     langPtr: usize,
     langLen: i32,
     kindPtr: usize,
@@ -647,8 +641,8 @@ export struct CorrespondenceCoordinator {
     filePtr: usize,
     fileLen: i32
   ): ThreadNodeId {
-    if (self.nodeCount >= self.nodeCap) {
-      let nc: i32 = self.nodeCap * 2;
+    if (this.nodeCount >= this.nodeCap) {
+      let nc: i32 = this.nodeCap * 2;
       let nl: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nk: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nn: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
@@ -657,95 +651,94 @@ export struct CorrespondenceCoordinator {
       let nr0: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
       let nr1: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
       let nhr: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-      for (let i: i32 = 0; i < self.nodeCount; i += 1) {
-        nl[i] = self.nodeLangs[i];
-        nk[i] = self.nodeKinds[i];
-        nn[i] = self.nodeNames[i];
-        nnn[i] = self.nodeNormNames[i];
-        nf[i] = self.nodeFiles[i];
-        nr0[i] = self.nodeRangeMin[i];
-        nr1[i] = self.nodeRangeMax[i];
-        nhr[i] = self.nodeHasRange[i];
+      for (let i: i32 = 0; i < this.nodeCount; i += 1) {
+        nl[i] = this.nodeLangs[i];
+        nk[i] = this.nodeKinds[i];
+        nn[i] = this.nodeNames[i];
+        nnn[i] = this.nodeNormNames[i];
+        nf[i] = this.nodeFiles[i];
+        nr0[i] = this.nodeRangeMin[i];
+        nr1[i] = this.nodeRangeMax[i];
+        nhr[i] = this.nodeHasRange[i];
       }
-      self.nodeLangs = nl;
-      self.nodeKinds = nk;
-      self.nodeNames = nn;
-      self.nodeNormNames = nnn;
-      self.nodeFiles = nf;
-      self.nodeRangeMin = nr0;
-      self.nodeRangeMax = nr1;
-      self.nodeHasRange = nhr;
-      self.nodeCap = nc;
+      this.nodeLangs = nl;
+      this.nodeKinds = nk;
+      this.nodeNames = nn;
+      this.nodeNormNames = nnn;
+      this.nodeFiles = nf;
+      this.nodeRangeMin = nr0;
+      this.nodeRangeMax = nr1;
+      this.nodeHasRange = nhr;
+      this.nodeCap = nc;
     }
-    let id: i32 = self.nodeCount;
-    self.nodeLangs[id] = stringInternerIntern(self.internerPtr, langPtr, langLen);
-    self.nodeKinds[id] = stringInternerIntern(self.internerPtr, kindPtr, kindLen);
-    self.nodeNames[id] = stringInternerIntern(self.internerPtr, namePtr, nameLen);
-    self.nodeNormNames[id] = self.internNormalized(namePtr, nameLen);
-    self.nodeFiles[id] = stringInternerIntern(self.internerPtr, filePtr, fileLen);
-    self.nodeRangeMin[id] = 0.0;
-    self.nodeRangeMax[id] = 0.0;
-    self.nodeHasRange[id] = 0;
-    self.nodeCount = id + 1;
+    let id: i32 = this.nodeCount;
+    this.nodeLangs[id] = stringInternerIntern(this.internerPtr, langPtr, langLen);
+    this.nodeKinds[id] = stringInternerIntern(this.internerPtr, kindPtr, kindLen);
+    this.nodeNames[id] = stringInternerIntern(this.internerPtr, namePtr, nameLen);
+    this.nodeNormNames[id] = this.internNormalized(namePtr, nameLen);
+    this.nodeFiles[id] = stringInternerIntern(this.internerPtr, filePtr, fileLen);
+    this.nodeRangeMin[id] = 0.0;
+    this.nodeRangeMax[id] = 0.0;
+    this.nodeHasRange[id] = 0;
+    this.nodeCount = id + 1;
     return id as ThreadNodeId;
   }
 
-  fn setNodeRange(self: ptr<CorrespondenceCoordinator>, nodeId: ThreadNodeId, lo: f64, hi: f64): void {
+  setNodeRange(nodeId: ThreadNodeId, lo: f64, hi: f64): void {
     let id: i32 = nodeId as i32;
-    if (id < 0 || id >= self.nodeCount) return;
-    self.nodeRangeMin[id] = lo;
-    self.nodeRangeMax[id] = hi;
-    self.nodeHasRange[id] = 1;
+    if (id < 0 || id >= this.nodeCount) return;
+    this.nodeRangeMin[id] = lo;
+    this.nodeRangeMax[id] = hi;
+    this.nodeHasRange[id] = 1;
   }
 
-  fn addEdge(
-    self: ptr<CorrespondenceCoordinator>,
+  addEdge(
     fromNode: ThreadNodeId,
     toNode: ThreadNodeId,
     rulePtr: usize,
     ruleLen: i32,
     confidence: f64
   ): ThreadEdgeId {
-    if (self.edgeCount >= self.edgeCap) {
-      let nc: i32 = self.edgeCap * 2;
+    if (this.edgeCount >= this.edgeCap) {
+      let nc: i32 = this.edgeCap * 2;
       let nf: ptr<ThreadNodeId> = stdAlloc(nc * 4) as ptr<ThreadNodeId>;
       let nt: ptr<ThreadNodeId> = stdAlloc(nc * 4) as ptr<ThreadNodeId>;
       let nr: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let ncf: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
-      for (let i: i32 = 0; i < self.edgeCount; i += 1) {
-        nf[i] = self.edgeFrom[i];
-        nt[i] = self.edgeTo[i];
-        nr[i] = self.edgeRuleIds[i];
-        ncf[i] = self.edgeConfidence[i];
+      for (let i: i32 = 0; i < this.edgeCount; i += 1) {
+        nf[i] = this.edgeFrom[i];
+        nt[i] = this.edgeTo[i];
+        nr[i] = this.edgeRuleIds[i];
+        ncf[i] = this.edgeConfidence[i];
       }
-      self.edgeFrom = nf;
-      self.edgeTo = nt;
-      self.edgeRuleIds = nr;
-      self.edgeConfidence = ncf;
-      self.edgeCap = nc;
+      this.edgeFrom = nf;
+      this.edgeTo = nt;
+      this.edgeRuleIds = nr;
+      this.edgeConfidence = ncf;
+      this.edgeCap = nc;
     }
-    let id: i32 = self.edgeCount;
-    self.edgeFrom[id] = fromNode;
-    self.edgeTo[id] = toNode;
-    self.edgeRuleIds[id] = stringInternerIntern(self.internerPtr, rulePtr, ruleLen);
-    self.edgeConfidence[id] = confidence;
-    self.edgeCount = id + 1;
+    let id: i32 = this.edgeCount;
+    this.edgeFrom[id] = fromNode;
+    this.edgeTo[id] = toNode;
+    this.edgeRuleIds[id] = stringInternerIntern(this.internerPtr, rulePtr, ruleLen);
+    this.edgeConfidence[id] = confidence;
+    this.edgeCount = id + 1;
     return id as ThreadEdgeId;
   }
 
   // Matches cross-language nodes sharing normalized identifiers and validates range compatibility.
-  fn reconcileCorrespondences(self: ptr<CorrespondenceCoordinator>): i32 {
+  reconcileCorrespondences(): i32 {
     let matched: i32 = 0;
     let ruleIdPtr: usize = "norm-id-match" as usize;
-    for (let i: i32 = 0; i < self.nodeCount; i += 1) {
-      for (let j: i32 = i + 1; j < self.nodeCount; j += 1) {
-        if (self.nodeLangs[i] != self.nodeLangs[j] && self.nodeNormNames[i] == self.nodeNormNames[j]) {
-          self.addEdge(i as ThreadNodeId, j as ThreadNodeId, ruleIdPtr, 13, 1.0);
+    for (let i: i32 = 0; i < this.nodeCount; i += 1) {
+      for (let j: i32 = i + 1; j < this.nodeCount; j += 1) {
+        if (this.nodeLangs[i] != this.nodeLangs[j] && this.nodeNormNames[i] == this.nodeNormNames[j]) {
+          this.addEdge(i as ThreadNodeId, j as ThreadNodeId, ruleIdPtr, 13, 1.0);
           matched += 1;
-          if (self.nodeHasRange[i] != 0 && self.nodeHasRange[j] != 0) {
-            if (self.nodeRangeMax[i] < self.nodeRangeMin[j] || self.nodeRangeMax[j] < self.nodeRangeMin[i]) {
+          if (this.nodeHasRange[i] != 0 && this.nodeHasRange[j] != 0) {
+            if (this.nodeRangeMax[i] < this.nodeRangeMin[j] || this.nodeRangeMax[j] < this.nodeRangeMin[i]) {
               let msg: usize = "Disjoint cross-domain range" as usize;
-              diagBufEmit(self.diagBufPtr, 4101, i, j, msg, 27);
+              diagBufEmit(this.diagBufPtr, 4101, i, j, msg, 27);
             }
           }
         }
@@ -755,13 +748,13 @@ export struct CorrespondenceCoordinator {
   }
 
   // BFS blast-radius analysis starting from `rootNode`. Writes impacted node IDs into `outNodes`.
-  fn impactAnalysis(self: ptr<CorrespondenceCoordinator>, rootNode: ThreadNodeId, outNodes: ptr<ThreadNodeId>, maxOut: i32): i32 {
+  impactAnalysis(rootNode: ThreadNodeId, outNodes: ptr<ThreadNodeId>, maxOut: i32): i32 {
     let r: i32 = rootNode as i32;
-    if (r < 0 || r >= self.nodeCount || maxOut <= 0) return 0;
-    with (scratchScope(self.pool)) {
-      let visited: ptr<i32> = self.pool.allocI32(self.nodeCount);
-      let queue: ptr<i32> = self.pool.allocI32(self.nodeCount);
-      for (let i: i32 = 0; i < self.nodeCount; i += 1) visited[i] = 0;
+    if (r < 0 || r >= this.nodeCount || maxOut <= 0) return 0;
+    with (scratchScope(this.pool)) {
+      let visited: ptr<i32> = this.pool.allocI32(this.nodeCount);
+      let queue: ptr<i32> = this.pool.allocI32(this.nodeCount);
+      for (let i: i32 = 0; i < this.nodeCount; i += 1) visited[i] = 0;
 
       let head: i32 = 0;
       let tail: i32 = 0;
@@ -777,9 +770,9 @@ export struct CorrespondenceCoordinator {
           outNodes[cnt] = cur as ThreadNodeId;
           cnt += 1;
         }
-        for (let e: i32 = 0; e < self.edgeCount; e += 1) {
-          let f: i32 = self.edgeFrom[e] as i32;
-          let t: i32 = self.edgeTo[e] as i32;
+        for (let e: i32 = 0; e < this.edgeCount; e += 1) {
+          let f: i32 = this.edgeFrom[e] as i32;
+          let t: i32 = this.edgeTo[e] as i32;
           if (f == cur && visited[t] == 0) {
             visited[t] = 1;
             queue[tail] = t;
@@ -796,8 +789,8 @@ export struct CorrespondenceCoordinator {
     return 0;
   }
 
-  fn diagCount(self: ptr<CorrespondenceCoordinator>): i32 {
-    return diagBufCount(self.diagBufPtr);
+  diagCount(): i32 {
+    return diagBufCount(this.diagBufPtr);
   }
 }
 
@@ -841,10 +834,10 @@ export struct ProvenanceGraph {
   usedCap: i32;
   usedEntities: ptr<ProvEntityId>;
 
-  fn create(pool: ptr<ScratchPool>): ptr<ProvenanceGraph> {
+  create(pool: ptr<ScratchPool>): ptr<ProvenanceGraph> {
     let g: ptr<ProvenanceGraph> = stdAlloc(sizeof(ProvenanceGraph) as i32) as ptr<ProvenanceGraph>;
     g.internerPtr = stringInternerNew(0, 128, 8192);
-    g.pool = (pool as usize) != 0 ? pool : scratchPoolNew(4096);
+    g.pool = pool if (pool as usize) != 0 else scratchPoolNew(4096);
 
     g.agentCount = 0; g.agentCap = 16;
     g.agentIds = stdAlloc(g.agentCap * 4) as ptr<i32>;
@@ -875,46 +868,44 @@ export struct ProvenanceGraph {
     return g;
   }
 
-  fn hashContent(self: ptr<ProvenanceGraph>, contentPtr: usize, contentLen: i32): i32 {
-    let buf: usize = stdBufNew(32);
+  hashContent(contentPtr: usize, contentLen: i32): i32 {
+    let buf: StdBuf = stdBufNew(32);
     stdBufStr(buf, "sha256:" as ptr<u8>);
     hashHex64Into(contentPtr, contentLen, buf);
-    return stringInternerIntern(self.internerPtr, stdBufDataPtr(buf), stdBufLen(buf));
+    return stringInternerIntern(this.internerPtr, stdBufDataPtr(buf), stdBufLen(buf));
   }
 
-  fn addAgent(
-    self: ptr<ProvenanceGraph>,
+  addAgent(
     idPtr: usize,
     idLen: i32,
     kind: ProvAgentKind,
     namePtr: usize,
     nameLen: i32
   ): ProvAgentId {
-    if (self.agentCount >= self.agentCap) {
-      let nc: i32 = self.agentCap * 2;
+    if (this.agentCount >= this.agentCap) {
+      let nc: i32 = this.agentCap * 2;
       let ni: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nk: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nn: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-      for (let i: i32 = 0; i < self.agentCount; i += 1) {
-        ni[i] = self.agentIds[i];
-        nk[i] = self.agentKinds[i];
-        nn[i] = self.agentNames[i];
+      for (let i: i32 = 0; i < this.agentCount; i += 1) {
+        ni[i] = this.agentIds[i];
+        nk[i] = this.agentKinds[i];
+        nn[i] = this.agentNames[i];
       }
-      self.agentIds = ni;
-      self.agentKinds = nk;
-      self.agentNames = nn;
-      self.agentCap = nc;
+      this.agentIds = ni;
+      this.agentKinds = nk;
+      this.agentNames = nn;
+      this.agentCap = nc;
     }
-    let idx: i32 = self.agentCount;
-    self.agentIds[idx] = stringInternerIntern(self.internerPtr, idPtr, idLen);
-    self.agentKinds[idx] = kind as i32;
-    self.agentNames[idx] = stringInternerIntern(self.internerPtr, namePtr, nameLen);
-    self.agentCount = idx + 1;
+    let idx: i32 = this.agentCount;
+    this.agentIds[idx] = stringInternerIntern(this.internerPtr, idPtr, idLen);
+    this.agentKinds[idx] = kind as i32;
+    this.agentNames[idx] = stringInternerIntern(this.internerPtr, namePtr, nameLen);
+    this.agentCount = idx + 1;
     return idx as ProvAgentId;
   }
 
-  fn addEntity(
-    self: ptr<ProvenanceGraph>,
+  addEntity(
     idPtr: usize,
     idLen: i32,
     typePtr: usize,
@@ -922,8 +913,8 @@ export struct ProvenanceGraph {
     contentPtr: usize,
     contentLen: i32
   ): ProvEntityId {
-    if (self.entityCount >= self.entityCap) {
-      let nc: i32 = self.entityCap * 2;
+    if (this.entityCount >= this.entityCap) {
+      let nc: i32 = this.entityCap * 2;
       let ni: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nt: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nh: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
@@ -931,38 +922,37 @@ export struct ProvenanceGraph {
       let na: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nds: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let ndc: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-      for (let i: i32 = 0; i < self.entityCount; i += 1) {
-        ni[i] = self.entityIds[i];
-        nt[i] = self.entityTypes[i];
-        nh[i] = self.entityHashes[i];
-        ng[i] = self.entityGenBy[i];
-        na[i] = self.entityAttrTo[i];
-        nds[i] = self.derivStarts[i];
-        ndc[i] = self.derivCounts[i];
+      for (let i: i32 = 0; i < this.entityCount; i += 1) {
+        ni[i] = this.entityIds[i];
+        nt[i] = this.entityTypes[i];
+        nh[i] = this.entityHashes[i];
+        ng[i] = this.entityGenBy[i];
+        na[i] = this.entityAttrTo[i];
+        nds[i] = this.derivStarts[i];
+        ndc[i] = this.derivCounts[i];
       }
-      self.entityIds = ni;
-      self.entityTypes = nt;
-      self.entityHashes = nh;
-      self.entityGenBy = ng;
-      self.entityAttrTo = na;
-      self.derivStarts = nds;
-      self.derivCounts = ndc;
-      self.entityCap = nc;
+      this.entityIds = ni;
+      this.entityTypes = nt;
+      this.entityHashes = nh;
+      this.entityGenBy = ng;
+      this.entityAttrTo = na;
+      this.derivStarts = nds;
+      this.derivCounts = ndc;
+      this.entityCap = nc;
     }
-    let idx: i32 = self.entityCount;
-    self.entityIds[idx] = stringInternerIntern(self.internerPtr, idPtr, idLen);
-    self.entityTypes[idx] = stringInternerIntern(self.internerPtr, typePtr, typeLen);
-    self.entityHashes[idx] = contentPtr != 0 && contentLen > 0 ? self.hashContent(contentPtr, contentLen) : -1;
-    self.entityGenBy[idx] = -1;
-    self.entityAttrTo[idx] = -1;
-    self.derivStarts[idx] = self.derivCount;
-    self.derivCounts[idx] = 0;
-    self.entityCount = idx + 1;
+    let idx: i32 = this.entityCount;
+    this.entityIds[idx] = stringInternerIntern(this.internerPtr, idPtr, idLen);
+    this.entityTypes[idx] = stringInternerIntern(this.internerPtr, typePtr, typeLen);
+    this.entityHashes[idx] = this.hashContent(contentPtr, contentLen) if contentPtr != 0 && contentLen > 0 else -1;
+    this.entityGenBy[idx] = -1;
+    this.entityAttrTo[idx] = -1;
+    this.derivStarts[idx] = this.derivCount;
+    this.derivCounts[idx] = 0;
+    this.entityCount = idx + 1;
     return idx as ProvEntityId;
   }
 
-  fn recordActivity(
-    self: ptr<ProvenanceGraph>,
+  recordActivity(
     actIdPtr: usize,
     actIdLen: i32,
     actTypePtr: usize,
@@ -973,76 +963,76 @@ export struct ProvenanceGraph {
     generated: ptr<ProvEntityId>,
     nGen: i32
   ): ProvActivityId {
-    if (self.actCount >= self.actCap) {
-      let nc: i32 = self.actCap * 2;
+    if (this.actCount >= this.actCap) {
+      let nc: i32 = this.actCap * 2;
       let ni: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nt: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let na: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nus: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nuc: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-      for (let i: i32 = 0; i < self.actCount; i += 1) {
-        ni[i] = self.actIds[i];
-        nt[i] = self.actTypes[i];
-        na[i] = self.actAgents[i];
-        nus[i] = self.usedStarts[i];
-        nuc[i] = self.usedCounts[i];
+      for (let i: i32 = 0; i < this.actCount; i += 1) {
+        ni[i] = this.actIds[i];
+        nt[i] = this.actTypes[i];
+        na[i] = this.actAgents[i];
+        nus[i] = this.usedStarts[i];
+        nuc[i] = this.usedCounts[i];
       }
-      self.actIds = ni;
-      self.actTypes = nt;
-      self.actAgents = na;
-      self.usedStarts = nus;
-      self.usedCounts = nuc;
-      self.actCap = nc;
+      this.actIds = ni;
+      this.actTypes = nt;
+      this.actAgents = na;
+      this.usedStarts = nus;
+      this.usedCounts = nuc;
+      this.actCap = nc;
     }
-    let aIdx: i32 = self.actCount;
-    self.actIds[aIdx] = stringInternerIntern(self.internerPtr, actIdPtr, actIdLen);
-    self.actTypes[aIdx] = stringInternerIntern(self.internerPtr, actTypePtr, actTypeLen);
-    self.actAgents[aIdx] = agentId as i32;
-    self.usedStarts[aIdx] = self.usedCount;
-    self.usedCounts[aIdx] = nUsed > 0 ? nUsed : 0;
-    self.actCount = aIdx + 1;
+    let aIdx: i32 = this.actCount;
+    this.actIds[aIdx] = stringInternerIntern(this.internerPtr, actIdPtr, actIdLen);
+    this.actTypes[aIdx] = stringInternerIntern(this.internerPtr, actTypePtr, actTypeLen);
+    this.actAgents[aIdx] = agentId as i32;
+    this.usedStarts[aIdx] = this.usedCount;
+    this.usedCounts[aIdx] = nUsed if nUsed > 0 else 0;
+    this.actCount = aIdx + 1;
 
     for (let u: i32 = 0; u < nUsed; u += 1) {
-      if (self.usedCount >= self.usedCap) {
-        let nc: i32 = self.usedCap * 2;
+      if (this.usedCount >= this.usedCap) {
+        let nc: i32 = this.usedCap * 2;
         let nu: ptr<ProvEntityId> = stdAlloc(nc * 4) as ptr<ProvEntityId>;
-        for (let k: i32 = 0; k < self.usedCount; k += 1) nu[k] = self.usedEntities[k];
-        self.usedEntities = nu;
-        self.usedCap = nc;
+        for (let k: i32 = 0; k < this.usedCount; k += 1) nu[k] = this.usedEntities[k];
+        this.usedEntities = nu;
+        this.usedCap = nc;
       }
-      self.usedEntities[self.usedCount] = used[u];
-      self.usedCount += 1;
+      this.usedEntities[this.usedCount] = used[u];
+      this.usedCount += 1;
     }
 
     for (let g: i32 = 0; g < nGen; g += 1) {
       let eid: i32 = generated[g] as i32;
-      if (eid < 0 || eid >= self.entityCount) continue;
-      self.entityGenBy[eid] = aIdx;
-      self.derivStarts[eid] = self.derivCount;
-      self.derivCounts[eid] = nUsed > 0 ? nUsed : 0;
+      if (eid < 0 || eid >= this.entityCount) continue;
+      this.entityGenBy[eid] = aIdx;
+      this.derivStarts[eid] = this.derivCount;
+      this.derivCounts[eid] = nUsed if nUsed > 0 else 0;
       for (let u: i32 = 0; u < nUsed; u += 1) {
-        if (self.derivCount >= self.derivCap) {
-          let nc: i32 = self.derivCap * 2;
+        if (this.derivCount >= this.derivCap) {
+          let nc: i32 = this.derivCap * 2;
           let nd: ptr<ProvEntityId> = stdAlloc(nc * 4) as ptr<ProvEntityId>;
-          for (let k: i32 = 0; k < self.derivCount; k += 1) nd[k] = self.derivTargets[k];
-          self.derivTargets = nd;
-          self.derivCap = nc;
+          for (let k: i32 = 0; k < this.derivCount; k += 1) nd[k] = this.derivTargets[k];
+          this.derivTargets = nd;
+          this.derivCap = nc;
         }
-        self.derivTargets[self.derivCount] = used[u];
-        self.derivCount += 1;
+        this.derivTargets[this.derivCount] = used[u];
+        this.derivCount += 1;
       }
     }
     return aIdx as ProvActivityId;
   }
 
   // Walks causal derivation chain backward; returns count of root entities (>= 1 if valid, -1 if invalid).
-  fn verifyLineage(self: ptr<ProvenanceGraph>, entityId: ProvEntityId, outRoots: ptr<ProvEntityId>, maxRoots: i32): i32 {
+  verifyLineage(entityId: ProvEntityId, outRoots: ptr<ProvEntityId>, maxRoots: i32): i32 {
     let start: i32 = entityId as i32;
-    if (start < 0 || start >= self.entityCount) return -1;
-    with (scratchScope(self.pool)) {
-      let visited: ptr<i32> = self.pool.allocI32(self.entityCount);
-      let stack: ptr<i32> = self.pool.allocI32(self.entityCount);
-      for (let i: i32 = 0; i < self.entityCount; i += 1) visited[i] = 0;
+    if (start < 0 || start >= this.entityCount) return -1;
+    with (scratchScope(this.pool)) {
+      let visited: ptr<i32> = this.pool.allocI32(this.entityCount);
+      let stack: ptr<i32> = this.pool.allocI32(this.entityCount);
+      for (let i: i32 = 0; i < this.entityCount; i += 1) visited[i] = 0;
 
       let sp: i32 = 0;
       stack[sp] = start;
@@ -1052,19 +1042,19 @@ export struct ProvenanceGraph {
       while (sp > 0) {
         sp -= 1;
         let cur: i32 = stack[sp];
-        if (cur < 0 || cur >= self.entityCount) return -1;
+        if (cur < 0 || cur >= this.entityCount) return -1;
         if (visited[cur] != 0) continue;
         visited[cur] = 1;
 
-        let dCnt: i32 = self.derivCounts[cur];
+        let dCnt: i32 = this.derivCounts[cur];
         if (dCnt <= 0) {
           if ((outRoots as usize) != 0 && rootCnt < maxRoots) outRoots[rootCnt] = cur as ProvEntityId;
           rootCnt += 1;
         } else {
-          let dStart: i32 = self.derivStarts[cur];
+          let dStart: i32 = this.derivStarts[cur];
           for (let i: i32 = 0; i < dCnt; i += 1) {
-            let par: i32 = self.derivTargets[dStart + i] as i32;
-            if (par < 0 || par >= self.entityCount) return -1;
+            let par: i32 = this.derivTargets[dStart + i] as i32;
+            if (par < 0 || par >= this.entityCount) return -1;
             if (visited[par] == 0) {
               stack[sp] = par;
               sp += 1;
@@ -1072,34 +1062,34 @@ export struct ProvenanceGraph {
           }
         }
       }
-      return rootCnt > 0 ? rootCnt : -1;
+      return rootCnt if rootCnt > 0 else -1;
     }
     return -1;
   }
 
-  fn toJsonLd(self: ptr<ProvenanceGraph>, outBuf: usize): void {
+  toJsonLd(outBuf: usize): void {
     stdBufStr(outBuf, "{\n  \"@context\": {\"prov\": \"http://www.w3.org/ns/prov#\", \"ms\": \"https://modelscript.io/schema/thread#\"},\n  \"@graph\": [\n" as ptr<u8>);
     let first: bool = true;
-    for (let i: i32 = 0; i < self.agentCount; i += 1) {
+    for (let i: i32 = 0; i < this.agentCount; i += 1) {
       if (!first) stdBufStr(outBuf, ",\n" as ptr<u8>);
       first = false;
       stdBufStr(outBuf, "    {\"@id\": \"agent:" as ptr<u8>);
-      stdBufSlice(outBuf, stringInternerPtr(self.internerPtr, self.agentIds[i]), stringInternerLen(self.internerPtr, self.agentIds[i]));
+      stdBufSlice(outBuf, stringInternerPtr(this.internerPtr, this.agentIds[i]), stringInternerLen(this.internerPtr, this.agentIds[i]));
       stdBufStr(outBuf, "\", \"@type\": [\"prov:Agent\"], \"prov:name\": \"" as ptr<u8>);
-      stdBufSlice(outBuf, stringInternerPtr(self.internerPtr, self.agentNames[i]), stringInternerLen(self.internerPtr, self.agentNames[i]));
+      stdBufSlice(outBuf, stringInternerPtr(this.internerPtr, this.agentNames[i]), stringInternerLen(this.internerPtr, this.agentNames[i]));
       stdBufStr(outBuf, "\"}" as ptr<u8>);
     }
-    for (let i: i32 = 0; i < self.entityCount; i += 1) {
+    for (let i: i32 = 0; i < this.entityCount; i += 1) {
       if (!first) stdBufStr(outBuf, ",\n" as ptr<u8>);
       first = false;
       stdBufStr(outBuf, "    {\"@id\": \"entity:" as ptr<u8>);
-      stdBufSlice(outBuf, stringInternerPtr(self.internerPtr, self.entityIds[i]), stringInternerLen(self.internerPtr, self.entityIds[i]));
+      stdBufSlice(outBuf, stringInternerPtr(this.internerPtr, this.entityIds[i]), stringInternerLen(this.internerPtr, this.entityIds[i]));
       stdBufStr(outBuf, "\", \"@type\": [\"prov:Entity\", \"ms:" as ptr<u8>);
-      stdBufSlice(outBuf, stringInternerPtr(self.internerPtr, self.entityTypes[i]), stringInternerLen(self.internerPtr, self.entityTypes[i]));
+      stdBufSlice(outBuf, stringInternerPtr(this.internerPtr, this.entityTypes[i]), stringInternerLen(this.internerPtr, this.entityTypes[i]));
       stdBufStr(outBuf, "\"]" as ptr<u8>);
-      if (self.entityHashes[i] >= 0) {
+      if (this.entityHashes[i] >= 0) {
         stdBufStr(outBuf, ", \"ms:contentHash\": \"" as ptr<u8>);
-        stdBufSlice(outBuf, stringInternerPtr(self.internerPtr, self.entityHashes[i]), stringInternerLen(self.internerPtr, self.entityHashes[i]));
+        stdBufSlice(outBuf, stringInternerPtr(this.internerPtr, this.entityHashes[i]), stringInternerLen(this.internerPtr, this.entityHashes[i]));
         stdBufByte(outBuf, 34);
       }
       stdBufByte(outBuf, 125);
@@ -1138,7 +1128,7 @@ export struct ThreadLockfile {
   linkUnits: ptr<i32>;
   linkStatus: ptr<i32>;
 
-  fn create(): ptr<ThreadLockfile> {
+  create(): ptr<ThreadLockfile> {
     let lf: ptr<ThreadLockfile> = stdAlloc(sizeof(ThreadLockfile) as i32) as ptr<ThreadLockfile>;
     lf.internerPtr = stringInternerNew(0, 128, 8192);
     lf.overallStatus = ThreadLinkStatus.Sat;
@@ -1156,29 +1146,28 @@ export struct ThreadLockfile {
     return lf;
   }
 
-  fn addFile(self: ptr<ThreadLockfile>, namePtr: usize, nameLen: i32, contentPtr: usize, contentLen: i32): void {
-    if (self.fileCount >= self.fileCap) {
-      let nc: i32 = self.fileCap * 2;
+  addFile(namePtr: usize, nameLen: i32, contentPtr: usize, contentLen: i32): void {
+    if (this.fileCount >= this.fileCap) {
+      let nc: i32 = this.fileCap * 2;
       let nn: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nh: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-      for (let i: i32 = 0; i < self.fileCount; i += 1) {
-        nn[i] = self.fileNames[i];
-        nh[i] = self.fileHashes[i];
+      for (let i: i32 = 0; i < this.fileCount; i += 1) {
+        nn[i] = this.fileNames[i];
+        nh[i] = this.fileHashes[i];
       }
-      self.fileNames = nn;
-      self.fileHashes = nh;
-      self.fileCap = nc;
+      this.fileNames = nn;
+      this.fileHashes = nh;
+      this.fileCap = nc;
     }
-    let hBuf: usize = stdBufNew(32);
+    let hBuf: StdBuf = stdBufNew(32);
     hashHex64Into(contentPtr, contentLen, hBuf);
-    let idx: i32 = self.fileCount;
-    self.fileNames[idx] = stringInternerIntern(self.internerPtr, namePtr, nameLen);
-    self.fileHashes[idx] = stringInternerIntern(self.internerPtr, stdBufDataPtr(hBuf), stdBufLen(hBuf));
-    self.fileCount = idx + 1;
+    let idx: i32 = this.fileCount;
+    this.fileNames[idx] = stringInternerIntern(this.internerPtr, namePtr, nameLen);
+    this.fileHashes[idx] = stringInternerIntern(this.internerPtr, stdBufDataPtr(hBuf), stdBufLen(hBuf));
+    this.fileCount = idx + 1;
   }
 
-  fn addLink(
-    self: ptr<ThreadLockfile>,
+  addLink(
     idPtr: usize,
     idLen: i32,
     valPtr: usize,
@@ -1187,59 +1176,59 @@ export struct ThreadLockfile {
     unitLen: i32,
     status: ThreadLinkStatus
   ): void {
-    if (self.linkCount >= self.linkCap) {
-      let nc: i32 = self.linkCap * 2;
+    if (this.linkCount >= this.linkCap) {
+      let nc: i32 = this.linkCap * 2;
       let ni: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nv: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nu: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let ns: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-      for (let i: i32 = 0; i < self.linkCount; i += 1) {
-        ni[i] = self.linkIds[i];
-        nv[i] = self.linkValues[i];
-        nu[i] = self.linkUnits[i];
-        ns[i] = self.linkStatus[i];
+      for (let i: i32 = 0; i < this.linkCount; i += 1) {
+        ni[i] = this.linkIds[i];
+        nv[i] = this.linkValues[i];
+        nu[i] = this.linkUnits[i];
+        ns[i] = this.linkStatus[i];
       }
-      self.linkIds = ni;
-      self.linkValues = nv;
-      self.linkUnits = nu;
-      self.linkStatus = ns;
-      self.linkCap = nc;
+      this.linkIds = ni;
+      this.linkValues = nv;
+      this.linkUnits = nu;
+      this.linkStatus = ns;
+      this.linkCap = nc;
     }
-    let idx: i32 = self.linkCount;
-    self.linkIds[idx] = stringInternerIntern(self.internerPtr, idPtr, idLen);
-    self.linkValues[idx] = stringInternerIntern(self.internerPtr, valPtr, valLen);
-    self.linkUnits[idx] = stringInternerIntern(self.internerPtr, unitPtr, unitLen);
-    self.linkStatus[idx] = status as i32;
-    self.linkCount = idx + 1;
-    if (status == ThreadLinkStatus.Unsat) self.overallStatus = ThreadLinkStatus.Unsat;
+    let idx: i32 = this.linkCount;
+    this.linkIds[idx] = stringInternerIntern(this.internerPtr, idPtr, idLen);
+    this.linkValues[idx] = stringInternerIntern(this.internerPtr, valPtr, valLen);
+    this.linkUnits[idx] = stringInternerIntern(this.internerPtr, unitPtr, unitLen);
+    this.linkStatus[idx] = status as i32;
+    this.linkCount = idx + 1;
+    if (status == ThreadLinkStatus.Unsat) this.overallStatus = ThreadLinkStatus.Unsat;
   }
 
-  fn finalize(self: ptr<ThreadLockfile>): void {
+  finalize(): void {
     // Sort file entries lexicographically by fileName and compute deterministic workspaceHash
-    for (let i: i32 = 0; i < self.fileCount; i += 1) {
-      for (let j: i32 = i + 1; j < self.fileCount; j += 1) {
-        let a: i32 = self.fileNames[i];
-        let b: i32 = self.fileNames[j];
-        if (cmpLex(stringInternerPtr(self.internerPtr, a), stringInternerLen(self.internerPtr, a),
-                   stringInternerPtr(self.internerPtr, b), stringInternerLen(self.internerPtr, b)) > 0) {
-          self.fileNames[i] = b; self.fileNames[j] = a;
-          let th: i32 = self.fileHashes[i]; self.fileHashes[i] = self.fileHashes[j]; self.fileHashes[j] = th;
+    for (let i: i32 = 0; i < this.fileCount; i += 1) {
+      for (let j: i32 = i + 1; j < this.fileCount; j += 1) {
+        let a: i32 = this.fileNames[i];
+        let b: i32 = this.fileNames[j];
+        if (cmpLex(stringInternerPtr(this.internerPtr, a), stringInternerLen(this.internerPtr, a),
+                   stringInternerPtr(this.internerPtr, b), stringInternerLen(this.internerPtr, b)) > 0) {
+          this.fileNames[i] = b; this.fileNames[j] = a;
+          let th: i32 = this.fileHashes[i]; this.fileHashes[i] = this.fileHashes[j]; this.fileHashes[j] = th;
         }
       }
     }
-    let acc: usize = stdBufNew(256);
-    for (let i: i32 = 0; i < self.fileCount; i += 1) {
+    let acc: StdBuf = stdBufNew(256);
+    for (let i: i32 = 0; i < this.fileCount; i += 1) {
       if (i > 0) stdBufByte(acc, 10);
-      stdBufSlice(acc, stringInternerPtr(self.internerPtr, self.fileNames[i]), stringInternerLen(self.internerPtr, self.fileNames[i]));
+      stdBufSlice(acc, stringInternerPtr(this.internerPtr, this.fileNames[i]), stringInternerLen(this.internerPtr, this.fileNames[i]));
       stdBufByte(acc, 0);
-      stdBufSlice(acc, stringInternerPtr(self.internerPtr, self.fileHashes[i]), stringInternerLen(self.internerPtr, self.fileHashes[i]));
+      stdBufSlice(acc, stringInternerPtr(this.internerPtr, this.fileHashes[i]), stringInternerLen(this.internerPtr, this.fileHashes[i]));
     }
-    let wHash: usize = stdBufNew(32);
+    let wHash: StdBuf = stdBufNew(32);
     hashHex64Into(stdBufDataPtr(acc), stdBufLen(acc), wHash);
-    self.workspaceHashId = stringInternerIntern(self.internerPtr, stdBufDataPtr(wHash), stdBufLen(wHash));
+    this.workspaceHashId = stringInternerIntern(this.internerPtr, stdBufDataPtr(wHash), stdBufLen(wHash));
   }
 
-  fn diffAgainst(self: ptr<ThreadLockfile>, current: ptr<ThreadLockfile>): ThreadLockfileDiff {
+  diffAgainst(current: ptr<ThreadLockfile>): ThreadLockfileDiff {
     let added: i32 = 0;
     let removed: i32 = 0;
     let changed: i32 = 0;
@@ -1253,22 +1242,22 @@ export struct ThreadLockfile {
       let fhP: usize = stringInternerPtr(current.internerPtr, current.fileHashes[i]);
       let fhL: i32 = stringInternerLen(current.internerPtr, current.fileHashes[i]);
       let found: bool = false;
-      for (let j: i32 = 0; j < self.fileCount; j += 1) {
-        let bP: usize = stringInternerPtr(self.internerPtr, self.fileNames[j]);
-        let bL: i32 = stringInternerLen(self.internerPtr, self.fileNames[j]);
+      for (let j: i32 = 0; j < this.fileCount; j += 1) {
+        let bP: usize = stringInternerPtr(this.internerPtr, this.fileNames[j]);
+        let bL: i32 = stringInternerLen(this.internerPtr, this.fileNames[j]);
         if (cmpLex(fnP, fnL, bP, bL) == 0) {
           found = true;
-          let bhP: usize = stringInternerPtr(self.internerPtr, self.fileHashes[j]);
-          let bhL: i32 = stringInternerLen(self.internerPtr, self.fileHashes[j]);
+          let bhP: usize = stringInternerPtr(this.internerPtr, this.fileHashes[j]);
+          let bhL: i32 = stringInternerLen(this.internerPtr, this.fileHashes[j]);
           if (cmpLex(fhP, fhL, bhP, bhL) != 0) fileDiffs += 1;
           break;
         }
       }
       if (!found) fileDiffs += 1;
     }
-    for (let j: i32 = 0; j < self.fileCount; j += 1) {
-      let bP: usize = stringInternerPtr(self.internerPtr, self.fileNames[j]);
-      let bL: i32 = stringInternerLen(self.internerPtr, self.fileNames[j]);
+    for (let j: i32 = 0; j < this.fileCount; j += 1) {
+      let bP: usize = stringInternerPtr(this.internerPtr, this.fileNames[j]);
+      let bL: i32 = stringInternerLen(this.internerPtr, this.fileNames[j]);
       let found: bool = false;
       for (let i: i32 = 0; i < current.fileCount; i += 1) {
         let fnP: usize = stringInternerPtr(current.internerPtr, current.fileNames[i]);
@@ -1283,18 +1272,18 @@ export struct ThreadLockfile {
       let idP: usize = stringInternerPtr(current.internerPtr, current.linkIds[i]);
       let idL: i32 = stringInternerLen(current.internerPtr, current.linkIds[i]);
       let found: bool = false;
-      for (let j: i32 = 0; j < self.linkCount; j += 1) {
-        let bIdP: usize = stringInternerPtr(self.internerPtr, self.linkIds[j]);
-        let bIdL: i32 = stringInternerLen(self.internerPtr, self.linkIds[j]);
+      for (let j: i32 = 0; j < this.linkCount; j += 1) {
+        let bIdP: usize = stringInternerPtr(this.internerPtr, this.linkIds[j]);
+        let bIdL: i32 = stringInternerLen(this.internerPtr, this.linkIds[j]);
         if (cmpLex(idP, idL, bIdP, bIdL) == 0) {
           found = true;
           let curV: usize = stringInternerPtr(current.internerPtr, current.linkValues[i]);
           let curVL: i32 = stringInternerLen(current.internerPtr, current.linkValues[i]);
-          let basV: usize = stringInternerPtr(self.internerPtr, self.linkValues[j]);
-          let basVL: i32 = stringInternerLen(self.internerPtr, self.linkValues[j]);
-          if (cmpLex(curV, curVL, basV, basVL) != 0 || current.linkStatus[i] != self.linkStatus[j]) {
+          let basV: usize = stringInternerPtr(this.internerPtr, this.linkValues[j]);
+          let basVL: i32 = stringInternerLen(this.internerPtr, this.linkValues[j]);
+          if (cmpLex(curV, curVL, basV, basVL) != 0 || current.linkStatus[i] != this.linkStatus[j]) {
             changed += 1;
-            if (self.linkStatus[j] != (ThreadLinkStatus.Unsat as i32) &&
+            if (this.linkStatus[j] != (ThreadLinkStatus.Unsat as i32) &&
                 current.linkStatus[i] == (ThreadLinkStatus.Unsat as i32)) {
               regressed += 1;
             }
@@ -1307,9 +1296,9 @@ export struct ThreadLockfile {
         if (current.linkStatus[i] == (ThreadLinkStatus.Unsat as i32)) regressed += 1;
       }
     }
-    for (let j: i32 = 0; j < self.linkCount; j += 1) {
-      let bIdP: usize = stringInternerPtr(self.internerPtr, self.linkIds[j]);
-      let bIdL: i32 = stringInternerLen(self.internerPtr, self.linkIds[j]);
+    for (let j: i32 = 0; j < this.linkCount; j += 1) {
+      let bIdP: usize = stringInternerPtr(this.internerPtr, this.linkIds[j]);
+      let bIdL: i32 = stringInternerLen(this.internerPtr, this.linkIds[j]);
       let found: bool = false;
       for (let i: i32 = 0; i < current.linkCount; i += 1) {
         let idP: usize = stringInternerPtr(current.internerPtr, current.linkIds[i]);
@@ -1350,10 +1339,10 @@ export struct WhatIfAnalyzer {
   reqBias: ptr<f64>;
   reqLimit: ptr<f64>;
 
-  fn create(maxParams: i32, maxReqs: i32): ptr<WhatIfAnalyzer> {
+  create(maxParams: i32, maxReqs: i32): ptr<WhatIfAnalyzer> {
     let w: ptr<WhatIfAnalyzer> = stdAlloc(sizeof(WhatIfAnalyzer) as i32) as ptr<WhatIfAnalyzer>;
-    let mp: i32 = maxParams > 8 ? maxParams : 32;
-    let mr: i32 = maxReqs > 8 ? maxReqs : 32;
+    let mp: i32 = maxParams if maxParams > 8 else 32;
+    let mr: i32 = maxReqs if maxReqs > 8 else 32;
     w.paramCount = 0;
     w.paramVals = stdAlloc(mp * 8) as ptr<f64>;
     w.reqCount = 0;
@@ -1365,50 +1354,48 @@ export struct WhatIfAnalyzer {
     return w;
   }
 
-  fn addParam(self: ptr<WhatIfAnalyzer>, val: f64): i32 {
-    let id: i32 = self.paramCount;
-    self.paramVals[id] = val;
-    self.paramCount = id + 1;
+  addParam(val: f64): i32 {
+    let id: i32 = this.paramCount;
+    this.paramVals[id] = val;
+    this.paramCount = id + 1;
     return id;
   }
 
-  fn addRequirement(
-    self: ptr<WhatIfAnalyzer>,
+  addRequirement(
     paramIdx: i32,
     sense: ConstraintSense,
     scale: f64,
     bias: f64,
     limit: f64
   ): i32 {
-    let id: i32 = self.reqCount;
-    self.reqTargetParam[id] = paramIdx;
-    self.reqSense[id] = sense as i32;
-    self.reqScale[id] = scale;
-    self.reqBias[id] = bias;
-    self.reqLimit[id] = limit;
-    self.reqCount = id + 1;
+    let id: i32 = this.reqCount;
+    this.reqTargetParam[id] = paramIdx;
+    this.reqSense[id] = sense as i32;
+    this.reqScale[id] = scale;
+    this.reqBias[id] = bias;
+    this.reqLimit[id] = limit;
+    this.reqCount = id + 1;
     return id;
   }
 
-  fn evalMargin(self: ptr<WhatIfAnalyzer>, reqIdx: i32, paramVal: f64): f64 {
-    let metric: f64 = self.reqScale[reqIdx] * paramVal + self.reqBias[reqIdx];
-    let lim: f64 = self.reqLimit[reqIdx];
-    if (self.reqSense[reqIdx] == (ConstraintSense.SenseLe as i32)) return lim - metric;
+  evalMargin(reqIdx: i32, paramVal: f64): f64 {
+    let metric: f64 = this.reqScale[reqIdx] * paramVal + this.reqBias[reqIdx];
+    let lim: f64 = this.reqLimit[reqIdx];
+    if (this.reqSense[reqIdx] == (ConstraintSense.SenseLe as i32)) return lim - metric;
     return metric - lim;
   }
 
-  fn previewParameterChange(
-    self: ptr<WhatIfAnalyzer>,
+  previewParameterChange(
     paramIdx: i32,
     newVal: f64,
     outImpacts: ptr<WhatIfRequirementImpact>
   ): i32 {
-    let oldVal: f64 = self.paramVals[paramIdx];
+    let oldVal: f64 = this.paramVals[paramIdx];
     let cnt: i32 = 0;
-    for (let r: i32 = 0; r < self.reqCount; r += 1) {
-      if (self.reqTargetParam[r] != paramIdx) continue;
-      let m0: f64 = self.evalMargin(r, oldVal);
-      let m1: f64 = self.evalMargin(r, newVal);
+    for (let r: i32 = 0; r < this.reqCount; r += 1) {
+      if (this.reqTargetParam[r] != paramIdx) continue;
+      let m0: f64 = this.evalMargin(r, oldVal);
+      let m1: f64 = this.evalMargin(r, newVal);
       let p0: bool = m0 >= 0.0;
       let p1: bool = m1 >= 0.0;
       let fl: WhatIfFlip = WhatIfFlip.Unchanged;
@@ -1427,11 +1414,11 @@ export struct WhatIfAnalyzer {
     return cnt;
   }
 
-  fn computeSensitivity(self: ptr<WhatIfAnalyzer>, paramIdx: i32, reqIdx: i32, delta: f64): f64 {
-    let base: f64 = self.paramVals[paramIdx];
-    let h: f64 = fabs(delta) > 1.0e-12 ? delta : fmax(1.0e-5, fabs(base) * 1.0e-4);
-    let mPlus: f64 = self.evalMargin(reqIdx, base + h);
-    let mMinus: f64 = self.evalMargin(reqIdx, base - h);
+  computeSensitivity(paramIdx: i32, reqIdx: i32, delta: f64): f64 {
+    let base: f64 = this.paramVals[paramIdx];
+    let h: f64 = delta if fabs(delta) > 1.0e-12 else fmax(1.0e-5, fabs(base) * 1.0e-4);
+    let mPlus: f64 = this.evalMargin(reqIdx, base + h);
+    let mMinus: f64 = this.evalMargin(reqIdx, base - h);
     return (mPlus - mMinus) / (2.0 * h);
   }
 }
@@ -1460,7 +1447,7 @@ export struct ToleranceStackResult {
 }
 
 export struct GdtStackAnalyzer {
-  fn analyze(
+  analyze(
     contributors: ptr<StackContributor>,
     n: i32,
     targetMin: f64,
@@ -1476,12 +1463,12 @@ export struct GdtStackAnalyzer {
 
     for (let i: i32 = 0; i < n; i += 1) {
       let c: StackContributor = contributors[i];
-      let dir: f64 = c.direction >= 0 ? 1.0 : -1.0;
+      let dir: f64 = 1.0 if c.direction >= 0 else -1.0;
       nom += dir * c.nominal;
       let t: f64 = fabs(c.tolerance);
       sumTol += t;
       sumTolSq += t * t;
-      let cpk: f64 = c.cpk > 0.0 ? c.cpk : 1.33;
+      let cpk: f64 = c.cpk if c.cpk > 0.0 else 1.33;
       let sigma: f64 = t / (3.0 * cpk);
       sumSigmaSq += sigma * sigma;
       if (t > maxTol) {
@@ -1491,7 +1478,7 @@ export struct GdtStackAnalyzer {
     }
 
     let variation: f64 = sumTol;
-    match (method) {
+    switch (method) {
       WorstCase => { variation = sumTol; },
       Rss => { variation = sqrtF64(sumTolSq); },
       SixSigma => { variation = 3.0 * sqrtF64(sumSigmaSq); },
@@ -1504,7 +1491,7 @@ export struct GdtStackAnalyzer {
     if (minClr < targetMin) viol = ToleranceViolation.ViolInterference;
     else if (maxClr > targetMax) viol = ToleranceViolation.ViolExcessivePlay;
 
-    let pct: f64 = sumTol > 0.0 && topIdx >= 0 ? (maxTol / sumTol) * 100.0 : 0.0;
+    let pct: f64 = (maxTol / sumTol) * 100.0 if sumTol > 0.0 && topIdx >= 0 else 0.0;
     return ToleranceStackResult {
       nominalClearance: nom,
       variation: variation,
@@ -1542,7 +1529,7 @@ export struct WallThicknessFitResult {
 
 export struct ShapeRefitEngine {
   // Kåsa algebraic circle fit over 3D morphed surface points projected onto XY, XZ, or YZ.
-  fn fitCylinderRadius(
+  fitCylinderRadius(
     points: ptr<SurfacePoint3D>,
     n: i32,
     nominalRadius: f64,
@@ -1555,7 +1542,7 @@ export struct ShapeRefitEngine {
         residualRms: 0.0, nominalRadius: nominalRadius, deltaRadius: 0.0,
       };
     }
-    let pAlloc: ptr<ScratchPool> = (pool as usize) != 0 ? pool : scratchPoolNew(4096);
+    let pAlloc: ptr<ScratchPool> = pool if (pool as usize) != 0 else scratchPoolNew(4096);
     with (scratchScope(pAlloc)) {
       let uArr: ptr<f64> = pAlloc.allocF64(n);
       let vArr: ptr<f64> = pAlloc.allocF64(n);
@@ -1629,7 +1616,7 @@ export struct ShapeRefitEngine {
     };
   }
 
-  fn fitWallThickness(
+  fitWallThickness(
     innerPts: ptr<SurfacePoint3D>,
     outerPts: ptr<SurfacePoint3D>,
     n: i32,
@@ -1670,7 +1657,7 @@ export struct ShapeRefitEngine {
     };
   }
 
-  fn emitWritebackPatch(
+  emitWritebackPatch(
     paramPtr: usize,
     paramLen: i32,
     optimizedVal: f64,
@@ -1710,9 +1697,9 @@ export struct PhysicsSimplexReconciler {
   conRhs: ptr<f64>;
   conCoeffs: ptr<f64>; // conCount * maxParams
 
-  fn create(pool: ptr<ScratchPool>): ptr<PhysicsSimplexReconciler> {
+  create(pool: ptr<ScratchPool>): ptr<PhysicsSimplexReconciler> {
     let r: ptr<PhysicsSimplexReconciler> = stdAlloc(sizeof(PhysicsSimplexReconciler) as i32) as ptr<PhysicsSimplexReconciler>;
-    r.pool = (pool as usize) != 0 ? pool : scratchPoolNew(32768);
+    r.pool = pool if (pool as usize) != 0 else scratchPoolNew(32768);
     r.paramCount = 0; r.paramCap = 16;
     r.lb = stdAlloc(r.paramCap * 8) as ptr<f64>;
     r.ub = stdAlloc(r.paramCap * 8) as ptr<f64>;
@@ -1729,90 +1716,88 @@ export struct PhysicsSimplexReconciler {
     return r;
   }
 
-  fn addParameter(self: ptr<PhysicsSimplexReconciler>, minBound: f64, maxBound: f64): ReconcileParamId {
-    if (self.paramCount >= self.paramCap) return -1 as ReconcileParamId;
-    let id: i32 = self.paramCount;
-    self.lb[id] = minBound;
-    self.ub[id] = maxBound;
-    self.paramCount = id + 1;
+  addParameter(minBound: f64, maxBound: f64): ReconcileParamId {
+    if (this.paramCount >= this.paramCap) return -1 as ReconcileParamId;
+    let id: i32 = this.paramCount;
+    this.lb[id] = minBound;
+    this.ub[id] = maxBound;
+    this.paramCount = id + 1;
     return id as ReconcileParamId;
   }
 
-  fn addProposal(self: ptr<PhysicsSimplexReconciler>, paramId: ReconcileParamId, value: f64, weight: f64): void {
-    if (self.propCount >= self.propCap) {
-      let nc: i32 = self.propCap * 2;
+  addProposal(paramId: ReconcileParamId, value: f64, weight: f64): void {
+    if (this.propCount >= this.propCap) {
+      let nc: i32 = this.propCap * 2;
       let np: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nv: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
       let nw: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
-      for (let i: i32 = 0; i < self.propCount; i += 1) {
-        np[i] = self.propParam[i];
-        nv[i] = self.propVal[i];
-        nw[i] = self.propWeight[i];
+      for (let i: i32 = 0; i < this.propCount; i += 1) {
+        np[i] = this.propParam[i];
+        nv[i] = this.propVal[i];
+        nw[i] = this.propWeight[i];
       }
-      self.propParam = np;
-      self.propVal = nv;
-      self.propWeight = nw;
-      self.propCap = nc;
+      this.propParam = np;
+      this.propVal = nv;
+      this.propWeight = nw;
+      this.propCap = nc;
     }
-    let idx: i32 = self.propCount;
-    self.propParam[idx] = paramId as i32;
-    self.propVal[idx] = value;
-    self.propWeight[idx] = weight > 0.0 ? weight : 1.0;
-    self.propCount = idx + 1;
+    let idx: i32 = this.propCount;
+    this.propParam[idx] = paramId as i32;
+    this.propVal[idx] = value;
+    this.propWeight[idx] = weight if weight > 0.0 else 1.0;
+    this.propCount = idx + 1;
   }
 
-  fn addConstraint(
-    self: ptr<PhysicsSimplexReconciler>,
+  addConstraint(
     sense: ConstraintSense,
     coeffs: ptr<f64>,
     rhs: f64
   ): void {
-    if (self.conCount >= self.conCap) return;
-    let idx: i32 = self.conCount;
-    self.conSense[idx] = sense as i32;
-    self.conRhs[idx] = rhs;
-    let base: i32 = idx * self.paramCap;
-    for (let j: i32 = 0; j < self.paramCount; j += 1) {
-      self.conCoeffs[base + j] = coeffs[j];
+    if (this.conCount >= this.conCap) return;
+    let idx: i32 = this.conCount;
+    this.conSense[idx] = sense as i32;
+    this.conRhs[idx] = rhs;
+    let base: i32 = idx * this.paramCap;
+    for (let j: i32 = 0; j < this.paramCount; j += 1) {
+      this.conCoeffs[base + j] = coeffs[j];
     }
-    self.conCount = idx + 1;
+    this.conCount = idx + 1;
   }
 
-  fn solve(
-    self: ptr<PhysicsSimplexReconciler>,
+  solve(
     outValues: ptr<f64>,
     outTotalWeightedDev: ptr<f64>
   ): ReconcileStatus {
-    let nP: i32 = self.paramCount;
+    let nP: i32 = this.paramCount;
     if (nP == 0) {
       outTotalWeightedDev[0] = 0.0;
       return ReconcileStatus.Optimal;
     }
     for (let i: i32 = 0; i < nP; i += 1) {
-      if (self.lb[i] > self.ub[i]) return ReconcileStatus.Infeasible;
+      if (this.lb[i] > this.ub[i]) return ReconcileStatus.Infeasible;
     }
 
     // Build rows:
     //   1) Proposal equality rows: x'_i - d^+ + d^- = p - lb[i]
     //   2) Parameter upper bounds: x'_i <= ub[i] - lb[i]
     //   3) User linear constraints shifted by lb
-    let nProps: i32 = self.propCount;
+    let nProps: i32 = this.propCount;
     let numStruct: i32 = nP + nProps * 2;
-    let numRows: i32 = nProps + nP + self.conCount;
+    let numRows: i32 = nProps + nP + this.conCount;
 
-    with (scratchScope(self.pool)) {
-      let rowType: ptr<i32> = self.pool.allocI32(numRows); // 0 = eq, 1 = le
-      let rowRhs: ptr<f64> = self.pool.allocF64(numRows);
-      let rowMat: ptr<f64> = self.pool.allocF64(numRows * numStruct);
+    with (scratchScope(this.pool)) {
+      let rowType: ptr<i32> = this.pool.allocI32(numRows); // 0 = eq, 1 = le
+      let rowRhs: ptr<f64> = this.pool.allocF64(numRows);
+      let rowMat: ptr<f64> = this.pool.allocF64(numRows * numStruct);
       for (let i: i32 = 0; i < numRows * numStruct; i += 1) rowMat[i] = 0.0;
 
       // 1. Proposal rows
       for (let d: i32 = 0; d < nProps; d += 1) {
-        let pIdx: i32 = self.propParam[d];
+        let pIdx: i32 = this.propParam[d];
         let posCol: i32 = nP + d * 2;
         let negCol: i32 = posCol + 1;
         rowType[d] = 0;
-        rowRhs[d] = self.propVal[d] - self.lb[pIdx];
+        rowRhs[d] = this.propVal[d] - this.lb[pIdx];
         rowMat[d * numStruct + pIdx] = 1.0;
         rowMat[d * numStruct + posCol] = -1.0;
         rowMat[d * numStruct + negCol] = 1.0;
@@ -1822,33 +1807,33 @@ export struct PhysicsSimplexReconciler {
       for (let i: i32 = 0; i < nP; i += 1) {
         let r: i32 = nProps + i;
         rowType[r] = 1;
-        rowRhs[r] = self.ub[i] - self.lb[i];
+        rowRhs[r] = this.ub[i] - this.lb[i];
         rowMat[r * numStruct + i] = 1.0;
       }
 
       // 3. Linear constraints
-      for (let c: i32 = 0; c < self.conCount; c += 1) {
+      for (let c: i32 = 0; c < this.conCount; c += 1) {
         let r: i32 = nProps + nP + c;
-        let base: i32 = c * self.paramCap;
+        let base: i32 = c * this.paramCap;
         let shift: f64 = 0.0;
-        for (let j: i32 = 0; j < nP; j += 1) shift += self.conCoeffs[base + j] * self.lb[j];
-        let effRhs: f64 = self.conRhs[c] - shift;
-        let sense: i32 = self.conSense[c];
+        for (let j: i32 = 0; j < nP; j += 1) shift += this.conCoeffs[base + j] * this.lb[j];
+        let effRhs: f64 = this.conRhs[c] - shift;
+        let sense: i32 = this.conSense[c];
         if (sense == (ConstraintSense.SenseGe as i32)) {
           rowType[r] = 1;
           rowRhs[r] = -effRhs;
-          for (let j: i32 = 0; j < nP; j += 1) rowMat[r * numStruct + j] = -self.conCoeffs[base + j];
+          for (let j: i32 = 0; j < nP; j += 1) rowMat[r * numStruct + j] = -this.conCoeffs[base + j];
         } else {
-          rowType[r] = sense == (ConstraintSense.SenseEq as i32) ? 0 : 1;
+          rowType[r] = 0 if sense == (ConstraintSense.SenseEq as i32) else 1;
           rowRhs[r] = effRhs;
-          for (let j: i32 = 0; j < nP; j += 1) rowMat[r * numStruct + j] = self.conCoeffs[base + j];
+          for (let j: i32 = 0; j < nP; j += 1) rowMat[r * numStruct + j] = this.conCoeffs[base + j];
         }
       }
 
       // Count slacks & artificials
       let nSlack: i32 = 0;
       let nArt: i32 = 0;
-      let needsArt: ptr<i32> = self.pool.allocI32(numRows);
+      let needsArt: ptr<i32> = this.pool.allocI32(numRows);
       for (let r: i32 = 0; r < numRows; r += 1) {
         if (rowType[r] == 1) {
           nSlack += 1;
@@ -1867,8 +1852,8 @@ export struct PhysicsSimplexReconciler {
       let nCols: i32 = numStruct + nSlack + nArt;
       let totCols: i32 = nCols + 1;
       let totRows: i32 = numRows + 1;
-      let tab: ptr<f64> = self.pool.allocF64(totRows * totCols);
-      let basic: ptr<i32> = self.pool.allocI32(numRows);
+      let tab: ptr<f64> = this.pool.allocF64(totRows * totCols);
+      let basic: ptr<i32> = this.pool.allocI32(numRows);
       for (let i: i32 = 0; i < totRows * totCols; i += 1) tab[i] = 0.0;
 
       let curSlack: i32 = numStruct;
@@ -1880,7 +1865,7 @@ export struct PhysicsSimplexReconciler {
           if (rhs >= -1.0e-9) {
             for (let c: i32 = 0; c < numStruct; c += 1) tab[r * totCols + c] = rowMat[r * numStruct + c];
             tab[r * totCols + curSlack] = 1.0;
-            tab[r * totCols + nCols] = rhs > 0.0 ? rhs : 0.0;
+            tab[r * totCols + nCols] = rhs if rhs > 0.0 else 0.0;
             basic[r] = curSlack;
             curSlack += 1;
           } else {
@@ -1901,7 +1886,7 @@ export struct PhysicsSimplexReconciler {
           }
           for (let c: i32 = 0; c < numStruct; c += 1) tab[r * totCols + c] = sign * rowMat[r * numStruct + c];
           tab[r * totCols + curArt] = 1.0;
-          tab[r * totCols + nCols] = rhs > 0.0 ? rhs : 0.0;
+          tab[r * totCols + nCols] = rhs if rhs > 0.0 else 0.0;
           basic[r] = curArt;
           curArt += 1;
         }
@@ -1940,7 +1925,7 @@ export struct PhysicsSimplexReconciler {
             let a: f64 = tab[r * totCols + enterCol];
             if (a > 1.0e-9) {
               let rhsV: f64 = tab[r * totCols + nCols];
-              let ratio: f64 = (rhsV > 0.0 ? rhsV : 0.0) / a;
+              let ratio: f64 = (rhsV if rhsV > 0.0 else 0.0) / a;
               if (ratio < minRatio - 1.0e-12) {
                 minRatio = ratio;
                 leaveRow = r;
@@ -1977,8 +1962,8 @@ export struct PhysicsSimplexReconciler {
       for (let d: i32 = 0; d < nProps; d += 1) {
         let posCol: i32 = nP + d * 2;
         let negCol: i32 = posCol + 1;
-        tab[numRows * totCols + posCol] = self.propWeight[d];
-        tab[numRows * totCols + negCol] = self.propWeight[d];
+        tab[numRows * totCols + posCol] = this.propWeight[d];
+        tab[numRows * totCols + negCol] = this.propWeight[d];
       }
       for (let r: i32 = 0; r < numRows; r += 1) {
         let bc: i32 = basic[r];
@@ -2009,7 +1994,7 @@ export struct PhysicsSimplexReconciler {
           let a: f64 = tab[r * totCols + enterCol];
           if (a > 1.0e-9) {
             let rhsV: f64 = tab[r * totCols + nCols];
-            let ratio: f64 = (rhsV > 0.0 ? rhsV : 0.0) / a;
+            let ratio: f64 = (rhsV if rhsV > 0.0 else 0.0) / a;
             if (ratio < minRatio - 1.0e-12) {
               minRatio = ratio;
               leaveRow = r;
@@ -2026,20 +2011,20 @@ export struct PhysicsSimplexReconciler {
       }
       if (!conv2) return ReconcileStatus.IterationLimit;
 
-      for (let i: i32 = 0; i < nP; i += 1) outValues[i] = self.lb[i];
+      for (let i: i32 = 0; i < nP; i += 1) outValues[i] = this.lb[i];
       for (let r: i32 = 0; r < numRows; r += 1) {
         let col: i32 = basic[r];
         if (col >= 0 && col < nP) {
           let sv: f64 = tab[r * totCols + nCols];
           if (sv < 0.0) sv = 0.0;
-          let v: f64 = self.lb[col] + sv;
-          if (v < self.lb[col]) v = self.lb[col];
-          if (v > self.ub[col]) v = self.ub[col];
+          let v: f64 = this.lb[col] + sv;
+          if (v < this.lb[col]) v = this.lb[col];
+          if (v > this.ub[col]) v = this.ub[col];
           outValues[col] = v;
         }
       }
       let obj: f64 = -tab[numRows * totCols + nCols];
-      outTotalWeightedDev[0] = obj > 0.0 ? obj : 0.0;
+      outTotalWeightedDev[0] = obj if obj > 0.0 else 0.0;
       return ReconcileStatus.Optimal;
     }
     return ReconcileStatus.Infeasible;
@@ -2047,7 +2032,7 @@ export struct PhysicsSimplexReconciler {
 }
 
 @no_gc
-fn simplexPivot(tab: ptr<f64>, basic: ptr<i32>, numRows: i32, totCols: i32, leaveRow: i32, enterCol: i32): void {
+function simplexPivot(tab: ptr<f64>, basic: ptr<i32>, numRows: i32, totCols: i32, leaveRow: i32, enterCol: i32): void {
   let piv: f64 = tab[leaveRow * totCols + enterCol];
   for (let c: i32 = 0; c < totCols; c += 1) {
     tab[leaveRow * totCols + c] = tab[leaveRow * totCols + c] / piv;
@@ -2068,7 +2053,7 @@ fn simplexPivot(tab: ptr<f64>, basic: ptr<i32>, numRows: i32, totCols: i32, leav
 // 5. Standalone HTML Verification Dashboard Reporter (util/html_reporter.ts)
 // ============================================================================
 
-fn bufPushHtmlEscaped(buf: usize, p: usize, len: i32): void {
+function bufPushHtmlEscaped(buf: usize, p: usize, len: i32): void {
   if (p == 0 || len <= 0) return;
   for (let i: i32 = 0; i < len; i += 1) {
     let ch: i32 = load<u8>(p + (i as usize)) as i32;
@@ -2102,7 +2087,7 @@ export struct HtmlReporter {
   violStandards: ptr<i32>;
   violMargins: ptr<f64>;
 
-  fn create(
+  create(
     titlePtr: usize,
     titleLen: i32,
     targetPtr: usize,
@@ -2131,8 +2116,7 @@ export struct HtmlReporter {
     return h;
   }
 
-  fn addStage(
-    self: ptr<HtmlReporter>,
+  addStage(
     namePtr: usize,
     nameLen: i32,
     passed: bool,
@@ -2141,39 +2125,38 @@ export struct HtmlReporter {
     summaryPtr: usize,
     summaryLen: i32
   ): i32 {
-    if (self.stageCount >= self.stageCap) {
-      let nc: i32 = self.stageCap * 2;
+    if (this.stageCount >= this.stageCap) {
+      let nc: i32 = this.stageCap * 2;
       let nn: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let np: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nce: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nd: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
       let ns: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
-      for (let i: i32 = 0; i < self.stageCount; i += 1) {
-        nn[i] = self.stageNames[i];
-        np[i] = self.stagePassed[i];
-        nce[i] = self.stageCertified[i];
-        nd[i] = self.stageDurationMs[i];
-        ns[i] = self.stageSummaries[i];
+      for (let i: i32 = 0; i < this.stageCount; i += 1) {
+        nn[i] = this.stageNames[i];
+        np[i] = this.stagePassed[i];
+        nce[i] = this.stageCertified[i];
+        nd[i] = this.stageDurationMs[i];
+        ns[i] = this.stageSummaries[i];
       }
-      self.stageNames = nn;
-      self.stagePassed = np;
-      self.stageCertified = nce;
-      self.stageDurationMs = nd;
-      self.stageSummaries = ns;
-      self.stageCap = nc;
+      this.stageNames = nn;
+      this.stagePassed = np;
+      this.stageCertified = nce;
+      this.stageDurationMs = nd;
+      this.stageSummaries = ns;
+      this.stageCap = nc;
     }
-    let idx: i32 = self.stageCount;
-    self.stageNames[idx] = stringInternerIntern(self.internerPtr, namePtr, nameLen);
-    self.stagePassed[idx] = passed ? 1 : 0;
-    self.stageCertified[idx] = certified ? 1 : 0;
-    self.stageDurationMs[idx] = durationMs;
-    self.stageSummaries[idx] = stringInternerIntern(self.internerPtr, summaryPtr, summaryLen);
-    self.stageCount = idx + 1;
+    let idx: i32 = this.stageCount;
+    this.stageNames[idx] = stringInternerIntern(this.internerPtr, namePtr, nameLen);
+    this.stagePassed[idx] = 1 if passed else 0;
+    this.stageCertified[idx] = 1 if certified else 0;
+    this.stageDurationMs[idx] = durationMs;
+    this.stageSummaries[idx] = stringInternerIntern(this.internerPtr, summaryPtr, summaryLen);
+    this.stageCount = idx + 1;
     return idx;
   }
 
-  fn addViolation(
-    self: ptr<HtmlReporter>,
+  addViolation(
     stageIdx: i32,
     stdPtr: usize,
     stdLen: i32,
@@ -2181,61 +2164,61 @@ export struct HtmlReporter {
     msgLen: i32,
     margin: f64
   ): void {
-    if (self.violCount >= self.violCap) {
-      let nc: i32 = self.violCap * 2;
+    if (this.violCount >= this.violCap) {
+      let nc: i32 = this.violCap * 2;
       let nsi: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nms: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nst: ptr<i32> = stdAlloc(nc * 4) as ptr<i32>;
       let nma: ptr<f64> = stdAlloc(nc * 8) as ptr<f64>;
-      for (let i: i32 = 0; i < self.violCount; i += 1) {
-        nsi[i] = self.violStageIdx[i];
-        nms[i] = self.violMsgs[i];
-        nst[i] = self.violStandards[i];
-        nma[i] = self.violMargins[i];
+      for (let i: i32 = 0; i < this.violCount; i += 1) {
+        nsi[i] = this.violStageIdx[i];
+        nms[i] = this.violMsgs[i];
+        nst[i] = this.violStandards[i];
+        nma[i] = this.violMargins[i];
       }
-      self.violStageIdx = nsi;
-      self.violMsgs = nms;
-      self.violStandards = nst;
-      self.violMargins = nma;
-      self.violCap = nc;
+      this.violStageIdx = nsi;
+      this.violMsgs = nms;
+      this.violStandards = nst;
+      this.violMargins = nma;
+      this.violCap = nc;
     }
-    let idx: i32 = self.violCount;
-    self.violStageIdx[idx] = stageIdx;
-    self.violStandards[idx] = stdPtr != 0 && stdLen > 0 ? stringInternerIntern(self.internerPtr, stdPtr, stdLen) : -1;
-    self.violMsgs[idx] = stringInternerIntern(self.internerPtr, msgPtr, msgLen);
-    self.violMargins[idx] = margin;
-    self.violCount = idx + 1;
+    let idx: i32 = this.violCount;
+    this.violStageIdx[idx] = stageIdx;
+    this.violStandards[idx] = stringInternerIntern(this.internerPtr, stdPtr, stdLen) if stdPtr != 0 && stdLen > 0 else -1;
+    this.violMsgs[idx] = stringInternerIntern(this.internerPtr, msgPtr, msgLen);
+    this.violMargins[idx] = margin;
+    this.violCount = idx + 1;
   }
 
-  fn generateHtml(self: ptr<HtmlReporter>, outBuf: usize): void {
+  generateHtml(outBuf: usize): void {
     let passedCnt: i32 = 0;
     let certCnt: i32 = 0;
     let failCnt: i32 = 0;
     let totalDur: f64 = 0.0;
-    for (let i: i32 = 0; i < self.stageCount; i += 1) {
-      if (self.stagePassed[i] != 0) passedCnt += 1;
+    for (let i: i32 = 0; i < this.stageCount; i += 1) {
+      if (this.stagePassed[i] != 0) passedCnt += 1;
       else failCnt += 1;
-      if (self.stageCertified[i] != 0) certCnt += 1;
-      totalDur += self.stageDurationMs[i];
+      if (this.stageCertified[i] != 0) certCnt += 1;
+      totalDur += this.stageDurationMs[i];
     }
     let allPassed: bool = failCnt == 0;
 
     stdBufStr(outBuf, "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<title>" as ptr<u8>);
-    bufPushHtmlEscaped(outBuf, stringInternerPtr(self.internerPtr, self.titleId), stringInternerLen(self.internerPtr, self.titleId));
+    bufPushHtmlEscaped(outBuf, stringInternerPtr(this.internerPtr, this.titleId), stringInternerLen(this.internerPtr, this.titleId));
     stdBufStr(outBuf, "</title>\n<style>:root{--bg:#0f141c;--card:#1a2230;--text:#e2e8f0;--pass:#10b981;--cert:#3b82f6;--fail:#ef4444}body{background:var(--bg);color:var(--text);font-family:sans-serif;padding:2rem}.kpi-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:1rem;margin:1.5rem 0}.kpi-card,.stage-card{background:var(--card);border:1px solid #2a3649;border-radius:8px;padding:1rem}.badge{padding:.25rem .5rem;border-radius:4px;font-weight:700}.badge-pass{color:var(--pass)}.badge-cert{color:var(--cert)}.badge-fail{color:var(--fail)}</style>\n</head>\n<body>\n" as ptr<u8>);
 
     stdBufStr(outBuf, "<div class=\"header\"><h1>" as ptr<u8>);
-    bufPushHtmlEscaped(outBuf, stringInternerPtr(self.internerPtr, self.titleId), stringInternerLen(self.internerPtr, self.titleId));
+    bufPushHtmlEscaped(outBuf, stringInternerPtr(this.internerPtr, this.titleId), stringInternerLen(this.internerPtr, this.titleId));
     stdBufStr(outBuf, "</h1><div>Target: " as ptr<u8>);
-    bufPushHtmlEscaped(outBuf, stringInternerPtr(self.internerPtr, self.targetId), stringInternerLen(self.internerPtr, self.targetId));
+    bufPushHtmlEscaped(outBuf, stringInternerPtr(this.internerPtr, this.targetId), stringInternerLen(this.internerPtr, this.targetId));
     stdBufStr(outBuf, " | Generated: " as ptr<u8>);
-    bufPushHtmlEscaped(outBuf, stringInternerPtr(self.internerPtr, self.timestampId), stringInternerLen(self.internerPtr, self.timestampId));
+    bufPushHtmlEscaped(outBuf, stringInternerPtr(this.internerPtr, this.timestampId), stringInternerLen(this.internerPtr, this.timestampId));
     stdBufStr(outBuf, "</div><div class=\"overall-badge\">" as ptr<u8>);
-    stdBufStr(outBuf, (allPassed ? "ALL CERTIFIED / PASSED" : "VIOLATIONS DETECTED") as ptr<u8>);
+    stdBufStr(outBuf, ("ALL CERTIFIED / PASSED" if allPassed else "VIOLATIONS DETECTED") as ptr<u8>);
     stdBufStr(outBuf, "</div></div>\n<div class=\"kpi-grid\">" as ptr<u8>);
 
     stdBufStr(outBuf, "<div class=\"kpi-card\"><div>Total Stages</div><div>" as ptr<u8>);
-    stdBufI32(outBuf, self.stageCount);
+    stdBufI32(outBuf, this.stageCount);
     stdBufStr(outBuf, "</div></div><div class=\"kpi-card\"><div>Passed</div><div>" as ptr<u8>);
     stdBufI32(outBuf, passedCnt);
     stdBufStr(outBuf, "</div></div><div class=\"kpi-card\"><div>Certified</div><div>" as ptr<u8>);
@@ -2246,32 +2229,32 @@ export struct HtmlReporter {
     bufPushF64Fixed(outBuf, totalDur, 1);
     stdBufStr(outBuf, "</div></div></div>\n<div class=\"stages-container\">\n" as ptr<u8>);
 
-    for (let i: i32 = 0; i < self.stageCount; i += 1) {
-      let badgeCls: ptr<u8> = (self.stagePassed[i] == 0 ? "badge-fail" : (self.stageCertified[i] != 0 ? "badge-cert" : "badge-pass")) as ptr<u8>;
-      let badgeTxt: ptr<u8> = (self.stagePassed[i] == 0 ? "FAILED" : (self.stageCertified[i] != 0 ? "CERTIFIED" : "PASSED")) as ptr<u8>;
+    for (let i: i32 = 0; i < this.stageCount; i += 1) {
+      let badgeCls: ptr<u8> = ("badge-fail" if this.stagePassed[i] == 0 else ("badge-cert" if this.stageCertified[i] != 0 else "badge-pass")) as ptr<u8>;
+      let badgeTxt: ptr<u8> = ("FAILED" if this.stagePassed[i] == 0 else ("CERTIFIED" if this.stageCertified[i] != 0 else "PASSED")) as ptr<u8>;
       stdBufStr(outBuf, "<div class=\"stage-card\"><span class=\"badge " as ptr<u8>);
       stdBufStr(outBuf, badgeCls);
       stdBufStr(outBuf, "\">" as ptr<u8>);
       stdBufStr(outBuf, badgeTxt);
       stdBufStr(outBuf, "</span> <strong>" as ptr<u8>);
-      bufPushHtmlEscaped(outBuf, stringInternerPtr(self.internerPtr, self.stageNames[i]), stringInternerLen(self.internerPtr, self.stageNames[i]));
+      bufPushHtmlEscaped(outBuf, stringInternerPtr(this.internerPtr, this.stageNames[i]), stringInternerLen(this.internerPtr, this.stageNames[i]));
       stdBufStr(outBuf, "</strong> (" as ptr<u8>);
-      bufPushF64Fixed(outBuf, self.stageDurationMs[i], 1);
+      bufPushF64Fixed(outBuf, this.stageDurationMs[i], 1);
       stdBufStr(outBuf, " ms)<div>" as ptr<u8>);
-      bufPushHtmlEscaped(outBuf, stringInternerPtr(self.internerPtr, self.stageSummaries[i]), stringInternerLen(self.internerPtr, self.stageSummaries[i]));
+      bufPushHtmlEscaped(outBuf, stringInternerPtr(this.internerPtr, this.stageSummaries[i]), stringInternerLen(this.internerPtr, this.stageSummaries[i]));
       stdBufStr(outBuf, "</div>" as ptr<u8>);
 
-      for (let v: i32 = 0; v < self.violCount; v += 1) {
-        if (self.violStageIdx[v] != i) continue;
+      for (let v: i32 = 0; v < this.violCount; v += 1) {
+        if (this.violStageIdx[v] != i) continue;
         stdBufStr(outBuf, "<div class=\"violation-item\">" as ptr<u8>);
-        if (self.violStandards[v] >= 0) {
+        if (this.violStandards[v] >= 0) {
           stdBufStr(outBuf, "[" as ptr<u8>);
-          bufPushHtmlEscaped(outBuf, stringInternerPtr(self.internerPtr, self.violStandards[v]), stringInternerLen(self.internerPtr, self.violStandards[v]));
+          bufPushHtmlEscaped(outBuf, stringInternerPtr(this.internerPtr, this.violStandards[v]), stringInternerLen(this.internerPtr, this.violStandards[v]));
           stdBufStr(outBuf, "] " as ptr<u8>);
         }
-        bufPushHtmlEscaped(outBuf, stringInternerPtr(self.internerPtr, self.violMsgs[v]), stringInternerLen(self.internerPtr, self.violMsgs[v]));
+        bufPushHtmlEscaped(outBuf, stringInternerPtr(this.internerPtr, this.violMsgs[v]), stringInternerLen(this.internerPtr, this.violMsgs[v]));
         stdBufStr(outBuf, " (margin: " as ptr<u8>);
-        bufPushF64Fixed(outBuf, self.violMargins[v], 4);
+        bufPushF64Fixed(outBuf, this.violMargins[v], 4);
         stdBufStr(outBuf, ")</div>" as ptr<u8>);
       }
       stdBufStr(outBuf, "</div>\n" as ptr<u8>);

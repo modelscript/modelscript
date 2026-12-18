@@ -104,7 +104,7 @@ export function wasmPatchDataSection(
       let flen: i32 = bufLen(freshSec);
       bufByte(outBuf, 11);
       bufWriteUleb(outBuf, flen);
-      bufBytes(outBuf, changetype<Buf>(freshSec).data as ptr<u8>, flen);
+      bufBytes(outBuf, (freshSec as Buf).data as ptr<u8>, flen);
       patchedData = true;
     }
 
@@ -119,19 +119,19 @@ export function wasmPatchDataSection(
         let minPages: i32 = readUleb(p, cur, payEnd, nextOut);
         cur = nextOut[0];
         let hasMax: bool = (flags & 1) != 0;
-        let maxPages: i32 = hasMax && cur < payEnd ? readUleb(p, cur, payEnd, nextOut) : 0;
+        let maxPages: i32 = readUleb(p, cur, payEnd, nextOut) if hasMax && cur < payEnd else 0;
         if (minPages >= 0 && neededPages > minPages) {
           let memBuf: usize = bufNew(32);
           bufWriteUleb(memBuf, 1);
           bufByte(memBuf, flags);
           bufWriteUleb(memBuf, neededPages);
           if (hasMax) {
-            bufWriteUleb(memBuf, maxPages < neededPages ? neededPages : maxPages);
+            bufWriteUleb(memBuf, neededPages if maxPages < neededPages else maxPages);
           }
           let ml: i32 = bufLen(memBuf);
           bufByte(outBuf, 5);
           bufWriteUleb(outBuf, ml);
-          bufBytes(outBuf, changetype<Buf>(memBuf).data as ptr<u8>, ml);
+          bufBytes(outBuf, (memBuf as Buf).data as ptr<u8>, ml);
           rewroteMem = true;
         }
       }
@@ -146,7 +146,7 @@ export function wasmPatchDataSection(
       let dl: i32 = bufLen(dcBuf);
       bufByte(outBuf, 12);
       bufWriteUleb(outBuf, dl);
-      bufBytes(outBuf, changetype<Buf>(dcBuf).data as ptr<u8>, dl);
+      bufBytes(outBuf, (dcBuf as Buf).data as ptr<u8>, dl);
     } else if (secId == 11) {
       let segCnt: i32 = readUleb(p, payStart, payEnd, nextOut);
       if (segCnt < 0) return -1;
@@ -161,7 +161,7 @@ export function wasmPatchDataSection(
       let dlen: i32 = bufLen(dataBuf);
       bufByte(outBuf, 11);
       bufWriteUleb(outBuf, dlen);
-      bufBytes(outBuf, changetype<Buf>(dataBuf).data as ptr<u8>, dlen);
+      bufBytes(outBuf, (dataBuf as Buf).data as ptr<u8>, dlen);
       patchedData = true;
     } else {
       bufBytes(outBuf, (wasmPtr + (secStart as usize)) as ptr<u8>, payEnd - secStart);
@@ -176,7 +176,7 @@ export function wasmPatchDataSection(
     let flen: i32 = bufLen(freshSec);
     bufByte(outBuf, 11);
     bufWriteUleb(outBuf, flen);
-    bufBytes(outBuf, changetype<Buf>(freshSec).data as ptr<u8>, flen);
+    bufBytes(outBuf, (freshSec as Buf).data as ptr<u8>, flen);
   }
 
   return bufLen(outBuf);
@@ -204,7 +204,7 @@ export function wasmAppendCustomSection(
   let blen: i32 = bufLen(secBody);
   bufByte(outBuf, 0);
   bufWriteUleb(outBuf, blen);
-  bufBytes(outBuf, changetype<Buf>(secBody).data as ptr<u8>, blen);
+  bufBytes(outBuf, (secBody as Buf).data as ptr<u8>, blen);
   return bufLen(outBuf);
 }
 
@@ -255,11 +255,11 @@ export function wasmFindCustomSection(
   return false;
 }
 
-export fn patchWasmAlloc(bytes: i32): usize {
+export function patchWasmAlloc(bytes: i32): usize {
   return alloc(bytes);
 }
 
-export fn patchWasmRun(
+export function patchWasmRun(
   wasmPtr: usize,
   wasmLen: i32,
   baseOff: i32,
@@ -270,7 +270,7 @@ export fn patchWasmRun(
   let outBuf: usize = bufNew(wasmLen + blobLen + 256);
   let resLen: i32 = wasmPatchDataSection(wasmPtr, wasmLen, baseOff, blobPtr, blobLen, outBuf);
   if (resLen > 0 && outDataSlot != 0) {
-    store<usize>(outDataSlot, changetype<Buf>(outBuf).data as usize);
+    store<usize>(outDataSlot, (outBuf as Buf).data as usize);
   }
   return resLen;
 }

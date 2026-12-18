@@ -4,7 +4,7 @@
 import { expF32 } from "../math/elementary";
 import { Pcg32, pcg32UniformF32 } from "../rand/random";
 
-export fn sampleGreedyF32(logits: ptr<f32>, vocabSize: i32): i32 {
+export function sampleGreedyF32(logits: ptr<f32>, vocabSize: i32): i32 {
   if (vocabSize <= 0) return -1;
   let bestI: i32 = 0;
   let bestV: f32 = logits[0];
@@ -19,7 +19,7 @@ export fn sampleGreedyF32(logits: ptr<f32>, vocabSize: i32): i32 {
 
 // Top-K + Top-P (Nucleus) temperature sampling.
 // `scratchIdx` (vocabSize i32s) and `scratchProb` (vocabSize f32s) are caller-provided.
-export fn sampleTopKTopPF32(
+export function sampleTopKTopPF32(
   rng: Pcg32,
   logits: ptr<f32>,
   vocabSize: i32,
@@ -30,15 +30,15 @@ export fn sampleTopKTopPF32(
   scratchProb: ptr<f32>
 ): i32 {
   if (vocabSize <= 0) return -1;
-  if (temp <= (0.0 as f32) || topK == 1) return sampleGreedyF32(logits, vocabSize);
+  if (temp <= (0.0f32) || topK == 1) return sampleGreedyF32(logits, vocabSize);
 
-  let invT: f32 = (1.0 as f32) / temp;
+  let invT: f32 = (1.0f32) / temp;
   let maxL: f32 = logits[0];
   for (let i: i32 = 1; i < vocabSize; i += 1) {
     if (logits[i] > maxL) maxL = logits[i];
   }
 
-  let k: i32 = (topK > 0 && topK < vocabSize) ? topK : vocabSize;
+  let k: i32 = topK if (topK > 0 && topK < vocabSize) else vocabSize;
   // Partial selection sort for top-k highest logits
   for (let i: i32 = 0; i < vocabSize; i += 1) scratchIdx[i] = i;
   for (let i: i32 = 0; i < k; i += 1) {
@@ -58,19 +58,19 @@ export fn sampleTopKTopPF32(
     }
   }
 
-  let sumP: f32 = 0.0 as f32;
+  let sumP: f32 = 0.0f32;
   for (let i: i32 = 0; i < k; i += 1) {
     let p: f32 = expF32((logits[scratchIdx[i]] - maxL) * invT);
     scratchProb[i] = p;
     sumP = sumP + p;
   }
-  let invSum: f32 = (1.0 as f32) / sumP;
+  let invSum: f32 = (1.0f32) / sumP;
   for (let i: i32 = 0; i < k; i += 1) scratchProb[i] = scratchProb[i] * invSum;
 
   // Nucleus (Top-P) cutoff
   let activeK: i32 = k;
-  let cumP: f32 = 0.0 as f32;
-  if (topP > (0.0 as f32) && topP < (1.0 as f32)) {
+  let cumP: f32 = 0.0f32;
+  if (topP > (0.0f32) && topP < (1.0f32)) {
     for (let i: i32 = 0; i < k; i += 1) {
       cumP = cumP + scratchProb[i];
       if (cumP >= topP) {
@@ -79,11 +79,11 @@ export fn sampleTopKTopPF32(
       }
     }
   } else {
-    cumP = 1.0 as f32;
+    cumP = 1.0f32;
   }
 
   let r: f32 = pcg32UniformF32(rng) * cumP;
-  let acc: f32 = 0.0 as f32;
+  let acc: f32 = 0.0f32;
   for (let i: i32 = 0; i < activeK; i += 1) {
     acc = acc + scratchProb[i];
     if (r <= acc) return scratchIdx[i];

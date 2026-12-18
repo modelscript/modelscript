@@ -15,7 +15,7 @@ import {
   stdBufU32,
 } from "../../std/text/buf";
 import { inflateDeflate } from "../../std/text/inflate";
-import { sha256Compute, sha256ToHex } from "../../std/formal/ontology-ext";
+import { sha256Compute, sha256ToHex } from "../../std/knowledge/ontology-ext";
 import { CstArena } from "../../dsl/linear-cst";
 import {
   MsValue,
@@ -95,7 +95,7 @@ function emitNl(b: usize): void {
 }
 
 // Serialize indexed SysML v2 model into OMG JSON-LD (.sysmlx)
-export fn sysmlExportSysmlx(tp: usize): usize {
+export function sysmlExportSysmlx(tp: usize): usize {
   let b: usize = stdBufNew(4096);
   stdBufByte(b, 123);
   emitNl(b);
@@ -110,9 +110,9 @@ export fn sysmlExportSysmlx(tp: usize): usize {
   emitNl(b);
 
   if (tp != 0) {
-    let tbl: SysmlTable = changetype<SysmlTable>(tp);
+    let tbl: SysmlTable = (tp as SysmlTable);
     for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-      let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+      let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
       if (i > 0) {
         stdBufByte(b, 44);
         emitNl(b);
@@ -170,7 +170,7 @@ export fn sysmlExportSysmlx(tp: usize): usize {
 }
 
 // Import .sysmlx JSON-LD back into textual SysML v2 source
-export fn sysmlImportSysmlx(jsonPtr: usize, jsonLen: i32): usize {
+export function sysmlImportSysmlx(jsonPtr: usize, jsonLen: i32): usize {
   let out: usize = stdBufNew(2048);
   let root: MsValue = parseJson(jsonPtr, jsonLen);
   if (root.tag != VAL_OBJECT) return out;
@@ -221,7 +221,7 @@ export fn sysmlImportSysmlx(jsonPtr: usize, jsonLen: i32): usize {
 }
 
 // Export SSP SystemStructureDescription (.ssd) XML manifest from SysML v2 architecture
-export fn sysmlExportSspManifest(tp: usize): usize {
+export function sysmlExportSspManifest(tp: usize): usize {
   let b: usize = stdBufNew(2048);
   stdBufStr(b, "<?xml version=" as ptr<u8>);
   emitQuotedLit(b, "1.0" as ptr<u8>);
@@ -244,9 +244,9 @@ export fn sysmlExportSspManifest(tp: usize): usize {
   stdBufStr(b, "    <ssd:Elements>" as ptr<u8>);
   emitNl(b);
   if (tp != 0) {
-    let tbl: SysmlTable = changetype<SysmlTable>(tp);
+    let tbl: SysmlTable = (tp as SysmlTable);
     for (let i: i32 = 0; i < tbl.symCount; i += 1) {
-      let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+      let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
       if (se.kind != SYM_DEF && se.kind != SYM_USAGE) continue;
       if (se.nameId < 0) continue;
       if (se.elemKwId >= 0 && stdSliceEq(sysmlStrPtr(tp, se.elemKwId), sysmlStrLen(tp, se.elemKwId), "part" as usize, 4)) {
@@ -322,29 +322,29 @@ function xmiTypeForSym(tp: usize, se: SysmlSymEntry): ptr<u8> {
   if (se.kind == SYM_IMPORT) return "kerml:NamespaceImport" as ptr<u8>;
 
   let isDef: bool = se.kind == SYM_DEF;
-  if (kwEqLit(tp, se.elemKwId, "part" as ptr<u8>, 4)) return (isDef ? "sysml:PartDefinition" : "sysml:PartUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "port" as ptr<u8>, 4)) return (isDef ? "sysml:PortDefinition" : "sysml:PortUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "attribute" as ptr<u8>, 9)) return (isDef ? "sysml:AttributeDefinition" : "sysml:AttributeUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "item" as ptr<u8>, 4)) return (isDef ? "sysml:ItemDefinition" : "sysml:ItemUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "action" as ptr<u8>, 6)) return (isDef ? "sysml:ActionDefinition" : "sysml:ActionUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "state" as ptr<u8>, 5)) return (isDef ? "sysml:StateDefinition" : "sysml:StateUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "requirement" as ptr<u8>, 11)) return (isDef ? "sysml:RequirementDefinition" : "sysml:RequirementUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "constraint" as ptr<u8>, 10)) return (isDef ? "sysml:ConstraintDefinition" : "sysml:ConstraintUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "connection" as ptr<u8>, 10)) return (isDef ? "sysml:ConnectionDefinition" : "sysml:ConnectionUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "interface" as ptr<u8>, 9)) return (isDef ? "sysml:InterfaceDefinition" : "sysml:InterfaceUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "allocation" as ptr<u8>, 10)) return (isDef ? "sysml:AllocationDefinition" : "sysml:AllocationUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "calc" as ptr<u8>, 4)) return (isDef ? "sysml:CalculationDefinition" : "sysml:CalculationUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "case" as ptr<u8>, 4)) return (isDef ? "sysml:CaseDefinition" : "sysml:CaseUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "analysis" as ptr<u8>, 8)) return (isDef ? "sysml:AnalysisCaseDefinition" : "sysml:AnalysisCaseUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "verification" as ptr<u8>, 12)) return (isDef ? "sysml:VerificationCaseDefinition" : "sysml:VerificationCaseUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "view" as ptr<u8>, 4)) return (isDef ? "sysml:ViewDefinition" : "sysml:ViewUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "viewpoint" as ptr<u8>, 9)) return (isDef ? "sysml:ViewpointDefinition" : "sysml:ViewpointUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "rendering" as ptr<u8>, 9)) return (isDef ? "sysml:RenderingDefinition" : "sysml:RenderingUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "concern" as ptr<u8>, 7)) return (isDef ? "sysml:ConcernDefinition" : "sysml:ConcernUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "enum" as ptr<u8>, 4)) return (isDef ? "sysml:EnumerationDefinition" : "sysml:EnumerationUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "occurrence" as ptr<u8>, 10)) return (isDef ? "sysml:OccurrenceDefinition" : "sysml:OccurrenceUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "flow" as ptr<u8>, 4)) return (isDef ? "sysml:FlowConnectionDefinition" : "sysml:FlowConnectionUsage") as ptr<u8>;
-  if (kwEqLit(tp, se.elemKwId, "metadata" as ptr<u8>, 8)) return (isDef ? "sysml:MetadataDefinition" : "sysml:MetadataUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "part" as ptr<u8>, 4)) return ("sysml:PartDefinition" if isDef else "sysml:PartUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "port" as ptr<u8>, 4)) return ("sysml:PortDefinition" if isDef else "sysml:PortUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "attribute" as ptr<u8>, 9)) return ("sysml:AttributeDefinition" if isDef else "sysml:AttributeUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "item" as ptr<u8>, 4)) return ("sysml:ItemDefinition" if isDef else "sysml:ItemUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "action" as ptr<u8>, 6)) return ("sysml:ActionDefinition" if isDef else "sysml:ActionUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "state" as ptr<u8>, 5)) return ("sysml:StateDefinition" if isDef else "sysml:StateUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "requirement" as ptr<u8>, 11)) return ("sysml:RequirementDefinition" if isDef else "sysml:RequirementUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "constraint" as ptr<u8>, 10)) return ("sysml:ConstraintDefinition" if isDef else "sysml:ConstraintUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "connection" as ptr<u8>, 10)) return ("sysml:ConnectionDefinition" if isDef else "sysml:ConnectionUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "interface" as ptr<u8>, 9)) return ("sysml:InterfaceDefinition" if isDef else "sysml:InterfaceUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "allocation" as ptr<u8>, 10)) return ("sysml:AllocationDefinition" if isDef else "sysml:AllocationUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "calc" as ptr<u8>, 4)) return ("sysml:CalculationDefinition" if isDef else "sysml:CalculationUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "case" as ptr<u8>, 4)) return ("sysml:CaseDefinition" if isDef else "sysml:CaseUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "analysis" as ptr<u8>, 8)) return ("sysml:AnalysisCaseDefinition" if isDef else "sysml:AnalysisCaseUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "verification" as ptr<u8>, 12)) return ("sysml:VerificationCaseDefinition" if isDef else "sysml:VerificationCaseUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "view" as ptr<u8>, 4)) return ("sysml:ViewDefinition" if isDef else "sysml:ViewUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "viewpoint" as ptr<u8>, 9)) return ("sysml:ViewpointDefinition" if isDef else "sysml:ViewpointUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "rendering" as ptr<u8>, 9)) return ("sysml:RenderingDefinition" if isDef else "sysml:RenderingUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "concern" as ptr<u8>, 7)) return ("sysml:ConcernDefinition" if isDef else "sysml:ConcernUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "enum" as ptr<u8>, 4)) return ("sysml:EnumerationDefinition" if isDef else "sysml:EnumerationUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "occurrence" as ptr<u8>, 10)) return ("sysml:OccurrenceDefinition" if isDef else "sysml:OccurrenceUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "flow" as ptr<u8>, 4)) return ("sysml:FlowConnectionDefinition" if isDef else "sysml:FlowConnectionUsage") as ptr<u8>;
+  if (kwEqLit(tp, se.elemKwId, "metadata" as ptr<u8>, 8)) return ("sysml:MetadataDefinition" if isDef else "sysml:MetadataUsage") as ptr<u8>;
   if (kwEqLit(tp, se.elemKwId, "ref" as ptr<u8>, 3)) return "sysml:ReferenceUsage" as ptr<u8>;
   if (kwEqLit(tp, se.elemKwId, "class" as ptr<u8>, 5)) return "kerml:Class" as ptr<u8>;
   if (kwEqLit(tp, se.elemKwId, "struct" as ptr<u8>, 6)) return "kerml:Structure" as ptr<u8>;
@@ -360,7 +360,7 @@ function xmiTypeForSym(tp: usize, se: SysmlSymEntry): ptr<u8> {
   if (kwEqLit(tp, se.elemKwId, "step" as ptr<u8>, 4)) return "kerml:Step" as ptr<u8>;
   if (kwEqLit(tp, se.elemKwId, "expr" as ptr<u8>, 4)) return "kerml:Expression" as ptr<u8>;
 
-  return (isDef ? "sysml:Definition" : "sysml:Usage") as ptr<u8>;
+  return ("sysml:Definition" if isDef else "sysml:Usage") as ptr<u8>;
 }
 
 function xmiTypeForRel(kind: i32): ptr<u8> {
@@ -384,7 +384,7 @@ function emitIndentSpaces(b: usize, level: i32): void {
 }
 
 function emitXmiRel(b: usize, tp: usize, ri: i32, level: i32): void {
-  let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+  let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
   emitIndentSpaces(b, level);
   stdBufStr(b, "<ownedRelationship" as ptr<u8>);
   emitXmlAttrLit(b, "xmi:type" as ptr<u8>, xmiTypeForRel(r.kind));
@@ -413,7 +413,7 @@ function emitXmiSymNode(
   depth: i32
 ): void {
   if (depth > 64 || symId < 0) return;
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, symId));
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp, symId)) as SysmlSymEntry);
   emitIndentSpaces(b, level);
   stdBufStr(b, "<ownedMember" as ptr<u8>);
   emitXmlAttrLit(b, "xmi:type" as ptr<u8>, xmiTypeForSym(tp, se));
@@ -474,7 +474,7 @@ function emitXmiSymNode(
 
 // Export OMG XMI 2.5.1 serialization walking SysmlTable packages/defs/usages/relationships
 @unsafe
-export fn sysmlExportXmi(tp: usize): usize {
+export function sysmlExportXmi(tp: usize): usize {
   let b: usize = stdBufNew(4096);
   stdBufStr(b, "<?xml version=" as ptr<u8>);
   emitQuotedLit(b, "1.0" as ptr<u8>);
@@ -492,15 +492,15 @@ export fn sysmlExportXmi(tp: usize): usize {
   emitNl(b);
 
   if (tp != 0) {
-    let tbl: SysmlTable = changetype<SysmlTable>(tp);
+    let tbl: SysmlTable = (tp as SysmlTable);
     let n: i32 = tbl.symCount;
     let rCnt: i32 = tbl.relCount;
-    let firstChild: ptr<i32> = stdAlloc((n > 0 ? n : 1) * 4) as ptr<i32>;
-    let lastChild: ptr<i32> = stdAlloc((n > 0 ? n : 1) * 4) as ptr<i32>;
-    let nextSib: ptr<i32> = stdAlloc((n > 0 ? n : 1) * 4) as ptr<i32>;
-    let relHead: ptr<i32> = stdAlloc((n > 0 ? n : 1) * 4) as ptr<i32>;
-    let relTail: ptr<i32> = stdAlloc((n > 0 ? n : 1) * 4) as ptr<i32>;
-    let relNext: ptr<i32> = stdAlloc((rCnt > 0 ? rCnt : 1) * 4) as ptr<i32>;
+    let firstChild: ptr<i32> = stdAlloc((n if n > 0 else 1) * 4) as ptr<i32>;
+    let lastChild: ptr<i32> = stdAlloc((n if n > 0 else 1) * 4) as ptr<i32>;
+    let nextSib: ptr<i32> = stdAlloc((n if n > 0 else 1) * 4) as ptr<i32>;
+    let relHead: ptr<i32> = stdAlloc((n if n > 0 else 1) * 4) as ptr<i32>;
+    let relTail: ptr<i32> = stdAlloc((n if n > 0 else 1) * 4) as ptr<i32>;
+    let relNext: ptr<i32> = stdAlloc((rCnt if rCnt > 0 else 1) * 4) as ptr<i32>;
 
     for (let i: i32 = 0; i < n; i += 1) {
       firstChild[i] = -1;
@@ -516,7 +516,7 @@ export fn sysmlExportXmi(tp: usize): usize {
     let rootHead: i32 = -1;
     let rootTail: i32 = -1;
     for (let i: i32 = 0; i < n; i += 1) {
-      let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+      let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
       let pid: i32 = se.parentId;
       if (pid >= 0 && pid < n && pid != i) {
         if (firstChild[pid] < 0) firstChild[pid] = i;
@@ -532,7 +532,7 @@ export fn sysmlExportXmi(tp: usize): usize {
     let topRelHead: i32 = -1;
     let topRelTail: i32 = -1;
     for (let ri: i32 = 0; ri < rCnt; ri += 1) {
-      let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+      let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
       let oid: i32 = r.ownerSymId;
       if (oid >= 0 && oid < n) {
         if (relHead[oid] < 0) relHead[oid] = ri;
@@ -565,7 +565,7 @@ export fn sysmlExportXmi(tp: usize): usize {
 
 // Export OMG .kpar container metadata manifest (.meta.json / .project.json style)
 @unsafe
-export fn sysmlExportKparManifest(tp: usize): usize {
+export function sysmlExportKparManifest(tp: usize): usize {
   let b: usize = stdBufNew(2048);
   let srcPtr: usize = 0;
   let srcLen: i32 = 0;
@@ -577,18 +577,18 @@ export fn sysmlExportKparManifest(tp: usize): usize {
   let pkgCount: i32 = 0;
 
   if (tp != 0) {
-    let tbl: SysmlTable = changetype<SysmlTable>(tp);
+    let tbl: SysmlTable = (tp as SysmlTable);
     symCount = tbl.symCount;
     relCount = tbl.relCount;
     if (tbl.arenaPtr != 0) {
-      let ca: CstArena = changetype<CstArena>(tbl.arenaPtr);
+      let ca: CstArena = (tbl.arenaPtr as CstArena);
       srcPtr = ca.srcPtr;
       srcLen = ca.srcLen;
     }
     if (symCount > 0) {
       pkgSymIds = stdAlloc(symCount * 4) as ptr<i32>;
       for (let i: i32 = 0; i < symCount; i += 1) {
-        let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, i));
+        let se: SysmlSymEntry = ((sysmlSymPtr(tp, i)) as SysmlSymEntry);
         if (se.kind == SYM_PACKAGE && se.nameId >= 0) {
           if (pkgNameId < 0 && se.parentId < 0) pkgNameId = se.nameId;
           pkgSymIds[pkgCount] = i;
@@ -596,7 +596,7 @@ export fn sysmlExportKparManifest(tp: usize): usize {
         }
       }
       if (pkgNameId < 0 && pkgCount > 0) {
-        pkgNameId = changetype<SysmlSymEntry>(sysmlSymPtr(tp, pkgSymIds[0])).nameId;
+        pkgNameId = ((sysmlSymPtr(tp, pkgSymIds[0])) as SysmlSymEntry).nameId;
       }
     }
   }
@@ -637,13 +637,13 @@ export fn sysmlExportKparManifest(tp: usize): usize {
   stdBufByte(b, 123);
   let idxEmitted: i32 = 0;
   for (let i: i32 = 0; i < pkgCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, pkgSymIds[i]));
-    let keyId: i32 = se.qNameId >= 0 ? se.qNameId : se.nameId;
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, pkgSymIds[i])) as SysmlSymEntry);
+    let keyId: i32 = se.qNameId if se.qNameId >= 0 else se.nameId;
     if (keyId < 0) continue;
     let dup: bool = false;
     for (let j: i32 = 0; j < i; j += 1) {
-      let prev: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, pkgSymIds[j]));
-      let prevKeyId: i32 = prev.qNameId >= 0 ? prev.qNameId : prev.nameId;
+      let prev: SysmlSymEntry = ((sysmlSymPtr(tp, pkgSymIds[j])) as SysmlSymEntry);
+      let prevKeyId: i32 = prev.qNameId if prev.qNameId >= 0 else prev.nameId;
       if (prevKeyId == keyId) {
         dup = true;
         break;
@@ -665,8 +665,8 @@ export fn sysmlExportKparManifest(tp: usize): usize {
   emitJsonKey(b, "packages" as ptr<u8>);
   stdBufByte(b, 91);
   for (let i: i32 = 0; i < pkgCount; i += 1) {
-    let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, pkgSymIds[i]));
-    let keyId: i32 = se.qNameId >= 0 ? se.qNameId : se.nameId;
+    let se: SysmlSymEntry = ((sysmlSymPtr(tp, pkgSymIds[i])) as SysmlSymEntry);
+    let keyId: i32 = se.qNameId if se.qNameId >= 0 else se.nameId;
     if (i > 0) stdBufStr(b, ", " as ptr<u8>);
     emitJsonEscaped(b, sysmlStrPtr(tp, keyId), sysmlStrLen(tp, keyId));
   }
@@ -751,12 +751,12 @@ function crc32Bytes(p: usize, len: i32): i32 {
   let c: i64 = 0xFFFFFFFF as i64;
   let poly: i64 = 0xEDB88320 as i64;
   for (let i: i32 = 0; i < len; i += 1) {
-    c = c ^ ((load<u8>(p + (i as usize)) as i64) & (255 as i64));
+    c = c ^ ((load<u8>(p + (i as usize)) as i64) & (255i64));
     for (let k: i32 = 0; k < 8; k += 1) {
-      if ((c & (1 as i64)) != (0 as i64)) {
-        c = poly ^ ((c >> (1 as i64)) & (0x7FFFFFFF as i64));
+      if ((c & (1i64)) != (0i64)) {
+        c = poly ^ ((c >> (1i64)) & (0x7FFFFFFF as i64));
       } else {
-        c = (c >> (1 as i64)) & (0x7FFFFFFF as i64);
+        c = (c >> (1i64)) & (0x7FFFFFFF as i64);
       }
     }
   }
@@ -828,7 +828,7 @@ function writeZipCentralEntry(
 
 // Export standard OMG .kpar binary ZIP archive (.project.json + .meta.json + model.sysml)
 @unsafe
-export fn sysmlExportKparZip(
+export function sysmlExportKparZip(
   srcPtr: ptr<u8>,
   srcLen: i32,
   metaNamePtr: ptr<u8>,
@@ -840,13 +840,13 @@ export fn sysmlExportKparZip(
   let baseOff: i32 = stdBufLen(b);
 
   let sPtr: usize = srcPtr as usize;
-  let sLen: i32 = srcLen > 0 && sPtr != 0 ? srcLen : 0;
+  let sLen: i32 = srcLen if srcLen > 0 && sPtr != 0 else 0;
 
-  let projNamePtr: usize = (metaNamePtr as usize) != 0 && metaNameLen > 0 ? (metaNamePtr as usize) : ("SysMLProject" as usize);
-  let projNameLen: i32 = (metaNamePtr as usize) != 0 && metaNameLen > 0 ? metaNameLen : 12;
+  let projNamePtr: usize = (metaNamePtr as usize) if (metaNamePtr as usize) != 0 && metaNameLen > 0 else ("SysMLProject" as usize);
+  let projNameLen: i32 = metaNameLen if (metaNamePtr as usize) != 0 && metaNameLen > 0 else 12;
 
   // 1. Build .project.json
-  let projBuf: usize = stdBufNew(256);
+  let projBuf: StdBuf = stdBufNew(256);
   stdBufByte(projBuf, 123);
   emitJsonKey(projBuf, "name" as ptr<u8>);
   emitJsonEscaped(projBuf, projNamePtr, projNameLen);
@@ -866,7 +866,7 @@ export fn sysmlExportKparZip(
   sha256Compute(sPtr, sLen, digest32, scratch);
   sha256ToHex(digest32, hex64);
 
-  let metaBuf: usize = stdBufNew(512);
+  let metaBuf: StdBuf = stdBufNew(512);
   stdBufByte(metaBuf, 123);
   emitJsonKey(metaBuf, "metamodel" as ptr<u8>);
   emitQuotedLit(metaBuf, "https://www.omg.org/spec/SysML/20250201" as ptr<u8>);
@@ -933,7 +933,7 @@ export fn sysmlExportKparZip(
 
 // Import OMG .kpar binary ZIP archive (supports stored method 0 & DEFLATE method 8 via std/text/inflate.ms)
 @unsafe
-export fn sysmlImportKparZip(
+export function sysmlImportKparZip(
   zipPtr: ptr<u8>,
   zipLen: i32,
   outSrc: ptr<Buf>,
@@ -1005,7 +1005,7 @@ export fn sysmlImportKparZip(
       decPtr = zp + (dataStart as usize);
       decLen = compSize;
     } else if (method == 8) {
-      let cap: i32 = uncompSize > 0 ? (uncompSize + 64) : (compSize * 16 + 4096);
+      let cap: i32 = (uncompSize + 64) if uncompSize > 0 else (compSize * 16 + 4096);
       let tmp: usize = stdAlloc(cap);
       let got: i32 = inflateDeflate(zp + (dataStart as usize), compSize, tmp, cap, scratch);
       if (got < 0) return -2;
@@ -1037,7 +1037,7 @@ export fn sysmlImportKparZip(
     }
   }
 
-  return modelFilesFound > 0 ? modelFilesFound : (metaFound > 0 ? 1 : 0);
+  return modelFilesFound if modelFilesFound > 0 else (1 if metaFound > 0 else 0);
 }
 
 // --- OMG Systems Modeling API v2 REST JSON Serialization ---
@@ -1067,7 +1067,7 @@ function emitApiV2Element(
   relHead: ptr<i32>,
   relNext: ptr<i32>
 ): void {
-  let se: SysmlSymEntry = changetype<SysmlSymEntry>(sysmlSymPtr(tp, symId));
+  let se: SysmlSymEntry = ((sysmlSymPtr(tp, symId)) as SysmlSymEntry);
   stdBufByte(b, 123);
 
   emitJsonKey(b, "@type" as ptr<u8>);
@@ -1142,7 +1142,7 @@ function emitApiV2Element(
   let ri: i32 = relHead[symId];
   let firstR: bool = true;
   while (ri >= 0) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
     if (!firstR) stdBufStr(b, ", " as ptr<u8>);
     firstR = false;
     stdBufByte(b, 123);
@@ -1186,16 +1186,16 @@ function buildRelAdjacency(
   relHead: ptr<i32>,
   relNext: ptr<i32>
 ): void {
-  let relTail: ptr<i32> = stdAlloc((n > 0 ? n : 1) * 4) as ptr<i32>;
-  for (let i: i32 = 0; i < (n > 0 ? n : 1); i += 1) {
+  let relTail: ptr<i32> = stdAlloc((n if n > 0 else 1) * 4) as ptr<i32>;
+  for (let i: i32 = 0; i < (n if n > 0 else 1); i += 1) {
     relHead[i] = -1;
     relTail[i] = -1;
   }
-  for (let i: i32 = 0; i < (rCnt > 0 ? rCnt : 1); i += 1) {
+  for (let i: i32 = 0; i < (rCnt if rCnt > 0 else 1); i += 1) {
     relNext[i] = -1;
   }
   for (let ri: i32 = 0; ri < rCnt; ri += 1) {
-    let r: SysmlRelEdge = changetype<SysmlRelEdge>(sysmlRelPtr(tp, ri));
+    let r: SysmlRelEdge = ((sysmlRelPtr(tp, ri)) as SysmlRelEdge);
     let oid: i32 = r.ownerSymId;
     if (oid >= 0 && oid < n) {
       if (relHead[oid] < 0) relHead[oid] = ri;
@@ -1207,18 +1207,18 @@ function buildRelAdjacency(
 
 // Export OMG Systems Modeling API v2 JSON array of Element payloads
 @unsafe
-export fn sysmlExportApiV2Elements(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
+export function sysmlExportApiV2Elements(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
   if ((out as usize) == 0) return -1;
   let b: usize = out as usize;
   if ((tp as usize) == 0) {
     stdBufStr(b, "[]" as ptr<u8>);
     return 0;
   }
-  let tbl: SysmlTable = changetype<SysmlTable>(tp as usize);
+  let tbl: SysmlTable = ((tp as usize) as SysmlTable);
   let n: i32 = tbl.symCount;
   let rCnt: i32 = tbl.relCount;
-  let relHead: ptr<i32> = stdAlloc((n > 0 ? n : 1) * 4) as ptr<i32>;
-  let relNext: ptr<i32> = stdAlloc((rCnt > 0 ? rCnt : 1) * 4) as ptr<i32>;
+  let relHead: ptr<i32> = stdAlloc((n if n > 0 else 1) * 4) as ptr<i32>;
+  let relNext: ptr<i32> = stdAlloc((rCnt if rCnt > 0 else 1) * 4) as ptr<i32>;
   buildRelAdjacency(tp as usize, n, rCnt, relHead, relNext);
 
   stdBufByte(b, 91);
@@ -1232,7 +1232,7 @@ export fn sysmlExportApiV2Elements(tp: ptr<SysmlTable>, out: ptr<Buf>): i32 {
 
 // Export OMG Systems Modeling API v2 Commit wrapper JSON (`@type: "Commit"`, `change: [{ DataVersion, payload }]`)
 @unsafe
-export fn sysmlExportApiV2Commit(
+export function sysmlExportApiV2Commit(
   tp: ptr<SysmlTable>,
   projectIdPtr: ptr<u8>,
   projectIdLen: i32,
@@ -1240,8 +1240,8 @@ export fn sysmlExportApiV2Commit(
 ): i32 {
   if ((out as usize) == 0) return -1;
   let b: usize = out as usize;
-  let pidPtr: usize = (projectIdPtr as usize) != 0 && projectIdLen > 0 ? (projectIdPtr as usize) : ("sysml2-project" as usize);
-  let pidLen: i32 = (projectIdPtr as usize) != 0 && projectIdLen > 0 ? projectIdLen : 14;
+  let pidPtr: usize = (projectIdPtr as usize) if (projectIdPtr as usize) != 0 && projectIdLen > 0 else ("sysml2-project" as usize);
+  let pidLen: i32 = projectIdLen if (projectIdPtr as usize) != 0 && projectIdLen > 0 else 14;
 
   stdBufByte(b, 123);
   emitNl(b);
@@ -1272,11 +1272,11 @@ export fn sysmlExportApiV2Commit(
 
   let n: i32 = 0;
   if ((tp as usize) != 0) {
-    let tbl: SysmlTable = changetype<SysmlTable>(tp as usize);
+    let tbl: SysmlTable = ((tp as usize) as SysmlTable);
     n = tbl.symCount;
     let rCnt: i32 = tbl.relCount;
-    let relHead: ptr<i32> = stdAlloc((n > 0 ? n : 1) * 4) as ptr<i32>;
-    let relNext: ptr<i32> = stdAlloc((rCnt > 0 ? rCnt : 1) * 4) as ptr<i32>;
+    let relHead: ptr<i32> = stdAlloc((n if n > 0 else 1) * 4) as ptr<i32>;
+    let relNext: ptr<i32> = stdAlloc((rCnt if rCnt > 0 else 1) * 4) as ptr<i32>;
     buildRelAdjacency(tp as usize, n, rCnt, relHead, relNext);
 
     for (let i: i32 = 0; i < n; i += 1) {

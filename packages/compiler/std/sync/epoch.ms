@@ -35,9 +35,9 @@ function epochUnlockLists(domPtr: usize): void {
 }
 
 export function epochNew(maxThreads: i32): usize {
-  let mt: i32 = maxThreads > 0 ? maxThreads : DEFAULT_MAX_THREADS;
+  let mt: i32 = maxThreads if maxThreads > 0 else DEFAULT_MAX_THREADS;
   let domPtr: usize = stdAlloc(sizeof(EpochDomain));
-  let d: EpochDomain = changetype<EpochDomain>(domPtr);
+  let d: EpochDomain = (domPtr as EpochDomain);
   d.globalEpoch = 0;
   d.listLock = 0;
   d.maxThreads = mt;
@@ -65,7 +65,7 @@ export function epochNew(maxThreads: i32): usize {
 
 export function epochPin(domPtr: usize, tid: i32): i32 {
   if (domPtr == 0) return -1;
-  let d: EpochDomain = changetype<EpochDomain>(domPtr);
+  let d: EpochDomain = (domPtr as EpochDomain);
   if (tid < 0 || tid >= d.maxThreads) return -1;
 
   let tPtr: usize = load<i64>(domPtr + 32) as usize;
@@ -86,7 +86,7 @@ export function epochPin(domPtr: usize, tid: i32): i32 {
 
 export function epochUnpin(domPtr: usize, tid: i32): void {
   if (domPtr == 0) return;
-  let d: EpochDomain = changetype<EpochDomain>(domPtr);
+  let d: EpochDomain = (domPtr as EpochDomain);
   if (tid < 0 || tid >= d.maxThreads) return;
 
   let tPtr: usize = load<i64>(domPtr + 32) as usize;
@@ -120,7 +120,7 @@ export function epochTryAdvance(domPtr: usize): i32 {
   if (domPtr == 0) return -1;
   epochLockLists(domPtr);
 
-  let d: EpochDomain = changetype<EpochDomain>(domPtr);
+  let d: EpochDomain = (domPtr as EpochDomain);
   let e: i32 = atomicLoad<i32>(domPtr, ORDER_SEQCST);
   let tPtr: usize = load<i64>(domPtr + 32) as usize;
   let mt: i32 = d.maxThreads;
@@ -181,7 +181,7 @@ export function epochPopReclaimable(domPtr: usize): usize {
   if (domPtr == 0) return 0;
   epochLockLists(domPtr);
 
-  let d: EpochDomain = changetype<EpochDomain>(domPtr);
+  let d: EpochDomain = (domPtr as EpochDomain);
   let cnt: i32 = d.reclaimCount;
   if (cnt <= 0) {
     epochUnlockLists(domPtr);

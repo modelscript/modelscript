@@ -7,9 +7,10 @@
 // - Zero-allocation stack-slot forward-mode Dual AD Jacobian (daeLinearize)
 // - Backward Euler + Newton-Raphson time-domain DAE solver (daeSolve)
 
+import { copyBytes } from "../core/mem";
 import { stdAlloc, stdArenaInit, stdArenaMark, stdArenaReset } from "../alloc/arena";
 import { daeTable1DEval, daeTable2DEval } from "./tables";
-import { absF64, cosApprox, expApprox, floorF64, sinApprox } from "../math/ad-dual-unboxed";
+import { absF64, cosApprox, expApprox, floorF64, sinApprox } from "../math/ad/dual-unboxed";
 import {
   acosF64,
   asinF64,
@@ -63,548 +64,19 @@ import {
 } from "../math/pantelides";
 import { tearSccGreedy } from "./tearing";
 
-export newtype ModelVarId = i32;
-export newtype ModelExprId = i32;
-export newtype ModelEqId = i32;
-export newtype CustomOpId = i32;
-export newtype RecordId = i32;
-export newtype UserFnId = i32;
 
-export enum DaeModelKind {
-  Static = 1,
-  Dynamic = 2,
-  Composed = 3,
-}
+export * from "./dae-model-core";
+export * from "./dae-flat-emit";
 
-export enum DaeDataType {
-  Real = 0,
-  Int = 1,
-  Bool = 2,
-  String = 3,
-  Enum = 4,
-}
-
-export enum DaeVariability {
-  Continuous = 0,
-  Discrete = 1,
-  Param = 2,
-  Const = 3,
-}
-
-export enum DaeCmpOp {
-  Lt = 14,
-  Le = 15,
-  Gt = 16,
-  Ge = 17,
-  Eq = 18,
-  Ne = 19,
-}
-
-export enum DaeSolverMethod {
-  BackwardEuler = 0,
-  Bdf2 = 1,
-}
-
-export enum DaeCustomOpKind {
-  LinearHook = 0,
-  Affine = 1,
-  Poly = 2,
-  Lut1D = 3,
-  Mlp = 4,
-  Sin = 5,
-  Cos = 6,
-  Exp = 7,
-  Tanh = 8,
-  Sigmoid = 9,
-  Relu = 10,
-  Softplus = 11,
-  Square = 12,
-  Abs = 13,
-  Pow = 14,
-  HookValGrad = 15,
-}
-
-export const DAE_KIND_STATIC: i32 = 1;
-export const DAE_KIND_DYNAMIC: i32 = 2;
-export const DAE_KIND_COMPOSED: i32 = 3;
-
-export const DAE_TYPE_REAL: i32 = 0;
-export const DAE_TYPE_INT: i32 = 1;
-export const DAE_TYPE_BOOL: i32 = 2;
-export const DAE_TYPE_STRING: i32 = 3;
-export const DAE_TYPE_ENUM: i32 = 4;
-
-export const DAE_VAR_CONTINUOUS: i32 = 0;
-export const DAE_VAR_DISCRETE: i32 = 1;
-export const DAE_VAR_PARAM: i32 = 2;
-export const DAE_VAR_CONST: i32 = 3;
-
-export const DAE_CMP_LT: i32 = 14;
-export const DAE_CMP_LE: i32 = 15;
-export const DAE_CMP_GT: i32 = 16;
-export const DAE_CMP_GE: i32 = 17;
-export const DAE_CMP_EQ: i32 = 18;
-export const DAE_CMP_NE: i32 = 19;
-
-export const DAE_SOLVER_BEULER: i32 = 0;
-export const DAE_SOLVER_BDF2: i32 = 1;
-
-const DAE_ACT_REINIT: i32 = 1;
-const DAE_ACT_ASSIGN: i32 = 2;
-const DAE_ACT_TERMINATE: i32 = 3;
-const DAE_ACT_ASSERT: i32 = 4;
-
-const EXPR_CONST: i32 = 1;
-const EXPR_VAR: i32 = 2;
-const EXPR_DER: i32 = 3;
-const EXPR_ADD: i32 = 4;
-const EXPR_SUB: i32 = 5;
-const EXPR_MUL: i32 = 6;
-const EXPR_DIV: i32 = 7;
-const EXPR_NEG: i32 = 8;
-const EXPR_CUSTOM: i32 = 9;
-const EXPR_POW: i32 = 10;
-const EXPR_TIME: i32 = 11;
-const EXPR_PRE: i32 = 12;
-const EXPR_IF: i32 = 13;
-const EXPR_CMP_LT: i32 = 14;
-const EXPR_CMP_LE: i32 = 15;
-const EXPR_CMP_GT: i32 = 16;
-const EXPR_CMP_GE: i32 = 17;
-const EXPR_CMP_EQ: i32 = 18;
-const EXPR_CMP_NE: i32 = 19;
-const EXPR_EDGE: i32 = 20;
-const EXPR_SAMPLE: i32 = 21;
-const EXPR_CHANGE: i32 = 22;
-const EXPR_INITIAL: i32 = 23;
-const EXPR_TERMINAL: i32 = 24;
-
-export const MAX_CUSTOM_OPS: i32 = 64;
-export const MAX_CUSTOM_ARITY: i32 = 8;
-
-export const CUSTOM_OP_LINEAR_HOOK: i32 = 0;
-export const CUSTOM_OP_AFFINE: i32 = 1;
-export const CUSTOM_OP_POLY: i32 = 2;
-export const CUSTOM_OP_LUT1D: i32 = 3;
-export const CUSTOM_OP_MLP: i32 = 4;
-export const CUSTOM_OP_SIN: i32 = 5;
-export const CUSTOM_OP_COS: i32 = 6;
-export const CUSTOM_OP_EXP: i32 = 7;
-export const CUSTOM_OP_TANH: i32 = 8;
-export const CUSTOM_OP_SIGMOID: i32 = 9;
-export const CUSTOM_OP_RELU: i32 = 10;
-export const CUSTOM_OP_SOFTPLUS: i32 = 11;
-export const CUSTOM_OP_SQUARE: i32 = 12;
-export const CUSTOM_OP_ABS: i32 = 13;
-export const CUSTOM_OP_POW: i32 = 14;
-export const CUSTOM_OP_HOOK_VAL_GRAD: i32 = 15;
-export const CUSTOM_OP_ASIN: i32 = 16;
-export const CUSTOM_OP_ACOS: i32 = 17;
-export const CUSTOM_OP_ATAN: i32 = 18;
-export const CUSTOM_OP_ATAN2: i32 = 19;
-export const CUSTOM_OP_LOG: i32 = 20;
-export const CUSTOM_OP_LOG10: i32 = 21;
-export const CUSTOM_OP_SINH: i32 = 22;
-export const CUSTOM_OP_COSH: i32 = 23;
-export const CUSTOM_OP_FLOOR: i32 = 24;
-export const CUSTOM_OP_CEIL: i32 = 25;
-export const CUSTOM_OP_MOD: i32 = 26;
-export const CUSTOM_OP_REM: i32 = 27;
-export const CUSTOM_OP_TABLE1D: i32 = 28;
-export const CUSTOM_OP_TABLE2D: i32 = 29;
-
-const ALIAS_ACTIVE: i32 = -1;
-const ALIAS_CONST: i32 = -2;
-
-struct DaeCustomOp {
-  tangentSlope: f64;
-  bias: f64;
-  opId: i32;
-  arity: i32;
-  evalCallbackId: i32;
-  paramCount: i32;
-  paramPtr: usize;
-  namePtr: usize;
-  nameLen: i32;
-  active: i32;
-}
-
-let gCustomOpsPtr: usize = 0;
-let gCustomOpCount: i32 = 0;
-
-struct DaeVar {
-  startVal: f64;
-  aliasConst: f64;
-  curVal: f64;
-  preVal: f64;
-  namePtr: usize;
-  strPtr: usize;
-  nameLen: i32;
-  strLen: i32;
-  isParam: i32;
-  isState: i32;
-  aliasTo: i32;
-  activeIdx: i32;
-  varType: i32;
-  variability: i32;
-  arrayLen: i32;
-  pad: i32;
-}
-
-struct DaeWhenClause {
-  condExprId: i32;
-  actionKind: i32;
-  targetVarId: i32;
-  rhsExprId: i32;
-  prevCond: i32;
-  isAlgorithm: i32;
-}
-
-struct DaeAssertRec {
-  condExprId: i32;
-  msgPtr: usize;
-  msgLen: i32;
-  isInitial: i32;
-  isTerminate: i32;
-}
-
-struct DaeRecField {
-  recId: i32;
-  namePtr: usize;
-  nameLen: i32;
-  varId: i32;
-}
-
-struct DaeUserFn {
-  arity: i32;
-  p0VarId: i32;
-  p1VarId: i32;
-  bodyExprId: i32;
-}
-
-struct DaeExpr {
-  val: f64;
-  kind: i32;
-  varId: i32;
-  left: i32;
-  right: i32;
-}
-
-struct DaeEq {
-  isSym: i32;
-  exprId: i32;
-  lhsId: i32;
-  rhsId: i32;
-  symNodePtr: usize;
-  symDelta: usize;
-  varOffset: i32;
-  symSubCount: i32;
-  eliminated: i32;
-  sccId: i32;
-  symMapPtr: usize;
-  symMapMask: i32;
-  isInitial: i32;
-}
-
-struct SymVarSlot {
-  nodeAddr: usize;
-  varId: i32;
-}
-
-struct StaticPropEntry {
-  entPtr: usize;
-  entLen: i32;
-  propPtr: usize;
-  propLen: i32;
-  typePtr: usize;
-  typeLen: i32;
-  defaultVal: f64;
-}
-
-export struct DaeModel {
-  curTime: f64;
-  prevTime: f64;
-  lastEventTime: f64;
-  kind: i32;
-  varCount: i32;
-  varCap: i32;
-  varsPtr: usize;
-  exprCount: i32;
-  exprCap: i32;
-  exprsPtr: usize;
-  eqCount: i32;
-  eqCap: i32;
-  eqsPtr: usize;
-  symPtr: usize;
-  symCount: i32;
-  baseDelta: usize;
-  entNamePtr: usize;
-  entNameLen: i32;
-  simplified: i32;
-  activeVarCount: i32;
-  activeEqCount: i32;
-  activeVarsPtr: usize;
-  activeEqsPtr: usize;
-  sccCount: i32;
-  structuralSingular: i32;
-  dualSlotPtr: usize;
-  symMapPtr: usize;
-  symMapMask: i32;
-  subModelA: usize;
-  subModelB: usize;
-  subOffsetB: i32;
-  customArgsPtr: usize;
-  customArgCount: i32;
-  customArgCap: i32;
-  whensPtr: usize;
-  whenCount: i32;
-  whenCap: i32;
-  solverMethod: i32;
-  useBdf2Step: i32;
-  xPrev2Ptr: usize;
-  recFieldsPtr: usize;
-  recFieldCount: i32;
-  recFieldCap: i32;
-  recCount: i32;
-  userFnsPtr: usize;
-  userFnCount: i32;
-  userFnCap: i32;
-  tearCount: i32;
-  isInitialPhase: i32;
-  isTerminalPhase: i32;
-  terminated: i32;
-  assertFailed: i32;
-  completedSteps: i32;
-  assertsPtr: usize;
-  assertCount: i32;
-  assertCap: i32;
-  eqOfActiveVarPtr: usize;
-  indexReduced: i32;
-  inWhenRhs: i32;
-  initDerPtr: usize;
-  initStateMapPtr: usize;
-  bdfC0: f64;
-  bdfC1: f64;
-  bdfC2: f64;
-
-  fn create(): ptr<DaeModel> {
-    return daeNew() as ptr<DaeModel>;
-  }
-
-  fn createDynamic(): ptr<DaeModel> {
-    return daeDynamicNew() as ptr<DaeModel>;
-  }
-
-  fn compose(a: ptr<DaeModel>, b: ptr<DaeModel>): ptr<DaeModel> {
-    return daeCompose(a as usize, b as usize) as ptr<DaeModel>;
-  }
-
-  fn modelKind(self: ptr<DaeModel>): DaeModelKind {
-    if ((self as usize) == 0) return DaeModelKind.Dynamic;
-    if (self.kind == DAE_KIND_STATIC) return DaeModelKind.Static;
-    if (self.kind == DAE_KIND_COMPOSED) return DaeModelKind.Composed;
-    return DaeModelKind.Dynamic;
-  }
-
-  fn addVar(self: ptr<DaeModel>, namePtr: usize, nameLen: i32, startVal: f64): ModelVarId {
-    return daeVar(self as usize, namePtr, nameLen, startVal) as ModelVarId;
-  }
-
-  fn addTypedVar(
-    self: ptr<DaeModel>,
-    namePtr: usize,
-    nameLen: i32,
-    varType: DaeDataType,
-    variability: DaeVariability,
-    startVal: f64
-  ): ModelVarId {
-    return daeTypedVar(self as usize, namePtr, nameLen, varType as i32, variability as i32, startVal) as ModelVarId;
-  }
-
-  fn addParam(self: ptr<DaeModel>, namePtr: usize, nameLen: i32, val: f64): ModelVarId {
-    return daeParam(self as usize, namePtr, nameLen, val) as ModelVarId;
-  }
-
-  fn addArrayVar(self: ptr<DaeModel>, namePtr: usize, nameLen: i32, len: i32, startVal: f64): ModelVarId {
-    return daeArrayVar(self as usize, namePtr, nameLen, len, startVal) as ModelVarId;
-  }
-
-  fn findVar(self: ptr<DaeModel>, namePtr: usize, nameLen: i32): ModelVarId {
-    return daeFindVar(self as usize, namePtr, nameLen) as ModelVarId;
-  }
-
-  fn setVarStart(self: ptr<DaeModel>, varId: ModelVarId, val: f64): void {
-    daeSetVarStart(self as usize, varId as i32, val);
-  }
-
-  fn setParam(self: ptr<DaeModel>, namePtr: usize, nameLen: i32, val: f64): i32 {
-    return daeSetParam(self as usize, namePtr, nameLen, val);
-  }
-
-  fn stateVal(self: ptr<DaeModel>, varId: ModelVarId): f64 {
-    return daeGetState(self as usize, varId as i32);
-  }
-
-  fn varDataType(self: ptr<DaeModel>, varId: ModelVarId): DaeDataType {
-    let t: i32 = daeGetVarType(self as usize, varId as i32);
-    if (t == DAE_TYPE_INT) return DaeDataType.Int;
-    if (t == DAE_TYPE_BOOL) return DaeDataType.Bool;
-    if (t == DAE_TYPE_STRING) return DaeDataType.String;
-    if (t == DAE_TYPE_ENUM) return DaeDataType.Enum;
-    return DaeDataType.Real;
-  }
-
-  fn exprConst(self: ptr<DaeModel>, val: f64): ModelExprId {
-    return daeExprConst(self as usize, val) as ModelExprId;
-  }
-
-  fn exprVar(self: ptr<DaeModel>, varId: ModelVarId): ModelExprId {
-    return daeExprVar(self as usize, varId as i32) as ModelExprId;
-  }
-
-  fn exprDer(self: ptr<DaeModel>, varId: ModelVarId): ModelExprId {
-    return daeDer(self as usize, varId as i32) as ModelExprId;
-  }
-
-  fn exprAdd(self: ptr<DaeModel>, lhs: ModelExprId, rhs: ModelExprId): ModelExprId {
-    return daeExprAdd(self as usize, lhs as i32, rhs as i32) as ModelExprId;
-  }
-
-  fn exprSub(self: ptr<DaeModel>, lhs: ModelExprId, rhs: ModelExprId): ModelExprId {
-    return daeExprSub(self as usize, lhs as i32, rhs as i32) as ModelExprId;
-  }
-
-  fn exprMul(self: ptr<DaeModel>, lhs: ModelExprId, rhs: ModelExprId): ModelExprId {
-    return daeExprMul(self as usize, lhs as i32, rhs as i32) as ModelExprId;
-  }
-
-  fn exprDiv(self: ptr<DaeModel>, lhs: ModelExprId, rhs: ModelExprId): ModelExprId {
-    return daeExprDiv(self as usize, lhs as i32, rhs as i32) as ModelExprId;
-  }
-
-  fn exprNeg(self: ptr<DaeModel>, inner: ModelExprId): ModelExprId {
-    return daeExprNeg(self as usize, inner as i32) as ModelExprId;
-  }
-
-  fn exprPow(self: ptr<DaeModel>, base: ModelExprId, exp: ModelExprId): ModelExprId {
-    return daeExprPow(self as usize, base as i32, exp as i32) as ModelExprId;
-  }
-
-  fn exprTime(self: ptr<DaeModel>): ModelExprId {
-    return daeExprTime(self as usize) as ModelExprId;
-  }
-
-  fn exprPre(self: ptr<DaeModel>, varId: ModelVarId): ModelExprId {
-    return daeExprPre(self as usize, varId as i32) as ModelExprId;
-  }
-
-  fn exprCmp(self: ptr<DaeModel>, op: DaeCmpOp, lhs: ModelExprId, rhs: ModelExprId): ModelExprId {
-    return daeExprCmp(self as usize, op as i32, lhs as i32, rhs as i32) as ModelExprId;
-  }
-
-  fn exprIf(self: ptr<DaeModel>, cond: ModelExprId, thenExpr: ModelExprId, elseExpr: ModelExprId): ModelExprId {
-    return daeExprIf(self as usize, cond as i32, thenExpr as i32, elseExpr as i32) as ModelExprId;
-  }
-
-  fn exprCustom1(self: ptr<DaeModel>, opId: CustomOpId, arg0: ModelExprId): ModelExprId {
-    return daeExprCustom1(self as usize, opId as i32, arg0 as i32) as ModelExprId;
-  }
-
-  fn exprCustom2(self: ptr<DaeModel>, opId: CustomOpId, arg0: ModelExprId, arg1: ModelExprId): ModelExprId {
-    return daeExprCustom2(self as usize, opId as i32, arg0 as i32, arg1 as i32) as ModelExprId;
-  }
-
-  fn addEq(self: ptr<DaeModel>, lhs: ModelExprId, rhs: ModelExprId): ModelEqId {
-    return daeEq(self as usize, lhs as i32, rhs as i32) as ModelEqId;
-  }
-
-  fn addInitialEq(self: ptr<DaeModel>, lhs: ModelExprId, rhs: ModelExprId): ModelEqId {
-    return daeInitialEq(self as usize, lhs as i32, rhs as i32) as ModelEqId;
-  }
-
-  fn addWhenAssign(self: ptr<DaeModel>, cond: ModelExprId, target: ModelVarId, rhs: ModelExprId): i32 {
-    return daeWhenAssign(self as usize, cond as i32, target as i32, rhs as i32);
-  }
-
-  fn addWhenReinit(self: ptr<DaeModel>, cond: ModelExprId, target: ModelVarId, newExpr: ModelExprId): i32 {
-    return daeWhenReinit(self as usize, cond as i32, target as i32, newExpr as i32);
-  }
-
-  fn setSolverMethod(self: ptr<DaeModel>, method: DaeSolverMethod): void {
-    daeSetSolverMethod(self as usize, method as i32);
-  }
-
-  fn structuralSimplify(self: ptr<DaeModel>): i32 {
-    return daeStructuralSimplify(self as usize);
-  }
-
-  fn linearize(self: ptr<DaeModel>, x0Ptr: ptr<f64>, outJPtr: ptr<f64>): i32 {
-    return daeLinearize(self as usize, x0Ptr, outJPtr);
-  }
-
-  fn solve(self: ptr<DaeModel>, tEnd: f64, steps: i32, outStates: ptr<f64>): i32 {
-    return daeSolve(self as usize, tEnd, steps, outStates);
-  }
-
-  fn evalResidual(self: ptr<DaeModel>, eqIdx: i32, xVals: ptr<f64>, xPrev: ptr<f64>, dt: f64): f64 {
-    return daeEvalResidual(self as usize, eqIdx, xVals, xPrev, dt);
-  }
-
-  fn evalAllResiduals(self: ptr<DaeModel>, xVals: ptr<f64>, xPrev: ptr<f64>, dt: f64, outRes: ptr<f64>): i32 {
-    return daeEvalAllResiduals(self as usize, xVals, xPrev, dt, outRes);
-  }
-
-  fn evalJacobianEntry(self: ptr<DaeModel>, eqIdx: i32, varCol: i32, xVals: ptr<f64>, xPrev: ptr<f64>, dt: f64): f64 {
-    return daeEvalJacobianEntry(self as usize, eqIdx, varCol, xVals, xPrev, dt);
-  }
-
-  fn numVars(self: ptr<DaeModel>): i32 {
-    return daeVarCount(self as usize);
-  }
-
-  fn numEqs(self: ptr<DaeModel>): i32 {
-    return daeEqCount(self as usize);
-  }
-
-  fn numActiveVars(self: ptr<DaeModel>): i32 {
-    return daeActiveVarCount(self as usize);
-  }
-
-  fn numActiveEqs(self: ptr<DaeModel>): i32 {
-    return daeActiveEqCount(self as usize);
-  }
-
-  fn numSccs(self: ptr<DaeModel>): i32 {
-    return daeSccCount(self as usize);
-  }
-}
 
 @no_gc
-fn daeAbs(x: f64): f64 {
-  return x < 0.0 ? -x : x;
+function daeAbs(x: f64): f64 {
+  return -x if x < 0.0 else x;
 }
 
-fn getVar(m: DaeModel, idx: i32): DaeVar {
-  return changetype<DaeVar>(m.varsPtr + ((idx * sizeof(DaeVar)) as usize));
-}
-
-fn getExpr(m: DaeModel, idx: i32): DaeExpr {
-  return changetype<DaeExpr>(m.exprsPtr + ((idx * sizeof(DaeExpr)) as usize));
-}
-
-fn getEq(m: DaeModel, idx: i32): DaeEq {
-  return changetype<DaeEq>(m.eqsPtr + ((idx * sizeof(DaeEq)) as usize));
-}
-
-fn copyBytes(dst: usize, src: usize, bytes: i32): void {
-  for (let i: i32 = 0; i < bytes; i++) {
-    store<u8>(dst + (i as usize), load<u8>(src + (i as usize)));
-  }
-}
-
-fn ensureVarCap(m: DaeModel, needed: i32): void {
+function ensureVarCap(m: DaeModel, needed: i32): void {
   if (needed <= m.varCap) return;
-  let newCap: i32 = m.varCap > 0 ? m.varCap * 2 : 32;
+  let newCap: i32 = m.varCap * 2 if m.varCap > 0 else 32;
   while (newCap < needed) newCap = newCap * 2;
   let newBuf: usize = stdAlloc(newCap * sizeof(DaeVar));
   if (m.varCount > 0) {
@@ -614,9 +86,9 @@ fn ensureVarCap(m: DaeModel, needed: i32): void {
   m.varCap = newCap;
 }
 
-fn ensureExprCap(m: DaeModel, needed: i32): void {
+function ensureExprCap(m: DaeModel, needed: i32): void {
   if (needed <= m.exprCap) return;
-  let newCap: i32 = m.exprCap > 0 ? m.exprCap * 2 : 128;
+  let newCap: i32 = m.exprCap * 2 if m.exprCap > 0 else 128;
   while (newCap < needed) newCap = newCap * 2;
   let newBuf: usize = stdAlloc(newCap * sizeof(DaeExpr));
   if (m.exprCount > 0) {
@@ -626,9 +98,9 @@ fn ensureExprCap(m: DaeModel, needed: i32): void {
   m.exprCap = newCap;
 }
 
-fn ensureEqCap(m: DaeModel, needed: i32): void {
+function ensureEqCap(m: DaeModel, needed: i32): void {
   if (needed <= m.eqCap) return;
-  let newCap: i32 = m.eqCap > 0 ? m.eqCap * 2 : 32;
+  let newCap: i32 = m.eqCap * 2 if m.eqCap > 0 else 32;
   while (newCap < needed) newCap = newCap * 2;
   let newBuf: usize = stdAlloc(newCap * sizeof(DaeEq));
   if (m.eqCount > 0) {
@@ -638,9 +110,9 @@ fn ensureEqCap(m: DaeModel, needed: i32): void {
   m.eqCap = newCap;
 }
 
-fn ensureCustomArgCap(m: DaeModel, needed: i32): void {
+function ensureCustomArgCap(m: DaeModel, needed: i32): void {
   if (needed <= m.customArgCap) return;
-  let newCap: i32 = m.customArgCap > 0 ? m.customArgCap * 2 : 64;
+  let newCap: i32 = m.customArgCap * 2 if m.customArgCap > 0 else 64;
   while (newCap < needed) newCap = newCap * 2;
   let newBuf: usize = stdAlloc(newCap * 4);
   if (m.customArgCount > 0) {
@@ -650,19 +122,19 @@ fn ensureCustomArgCap(m: DaeModel, needed: i32): void {
   m.customArgCap = newCap;
 }
 
-fn allocModel(kind: i32, varCap: i32, exprCap: i32, eqCap: i32): usize {
+function allocModel(kind: i32, varCap: i32, exprCap: i32, eqCap: i32): usize {
   stdArenaInit(32);
   let mp: usize = stdAlloc(sizeof(DaeModel));
-  let m: DaeModel = changetype<DaeModel>(mp);
+  let m: DaeModel = mp as DaeModel;
   m.kind = kind;
   m.varCount = 0;
-  m.varCap = varCap > 0 ? varCap : 32;
+  m.varCap = varCap if varCap > 0 else 32;
   m.varsPtr = stdAlloc(m.varCap * sizeof(DaeVar));
   m.exprCount = 0;
-  m.exprCap = exprCap > 0 ? exprCap : 128;
+  m.exprCap = exprCap if exprCap > 0 else 128;
   m.exprsPtr = stdAlloc(m.exprCap * sizeof(DaeExpr));
   m.eqCount = 0;
-  m.eqCap = eqCap > 0 ? eqCap : 32;
+  m.eqCap = eqCap if eqCap > 0 else 32;
   m.eqsPtr = stdAlloc(m.eqCap * sizeof(DaeEq));
   m.dualSlotPtr = stdAlloc(32);
   m.customArgCount = 0;
@@ -709,15 +181,15 @@ fn allocModel(kind: i32, varCap: i32, exprCap: i32, eqCap: i32): usize {
   return mp;
 }
 
-export fn daeNew(): usize {
+export function daeNew(): usize {
   return allocModel(DAE_KIND_DYNAMIC, 32, 128, 32);
 }
 
-export fn daeDynamicNew(): usize {
+export function daeDynamicNew(): usize {
   return allocModel(DAE_KIND_DYNAMIC, 32, 128, 32);
 }
 
-fn addVarInternal(m: DaeModel, namePtr: usize, nameLen: i32, startVal: f64, isParam: i32): i32 {
+function addVarInternal(m: DaeModel, namePtr: usize, nameLen: i32, startVal: f64, isParam: i32): i32 {
   ensureVarCap(m, m.varCount + 1);
   let id: i32 = m.varCount;
   let v: DaeVar = getVar(m, id);
@@ -734,14 +206,14 @@ fn addVarInternal(m: DaeModel, namePtr: usize, nameLen: i32, startVal: f64, isPa
   v.aliasTo = ALIAS_ACTIVE;
   v.activeIdx = -1;
   v.varType = DAE_TYPE_REAL;
-  v.variability = isParam != 0 ? DAE_VAR_PARAM : DAE_VAR_CONTINUOUS;
+  v.variability = DAE_VAR_PARAM if isParam != 0 else DAE_VAR_CONTINUOUS;
   v.arrayLen = 0;
   m.varCount += 1;
   m.simplified = 0;
   return id;
 }
 
-export fn daeTypedVar(
+export function daeTypedVar(
   mPtr: usize,
   namePtr: usize,
   nameLen: i32,
@@ -750,8 +222,8 @@ export fn daeTypedVar(
   startVal: f64
 ): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
-  let isP: i32 = (variability == DAE_VAR_PARAM || variability == DAE_VAR_CONST) ? 1 : 0;
+  let m: DaeModel = mPtr as DaeModel;
+  let isP: i32 = 1 if (variability == DAE_VAR_PARAM || variability == DAE_VAR_CONST) else 0;
   let id: i32 = addVarInternal(m, namePtr, nameLen, startVal, isP);
   let v: DaeVar = getVar(m, id);
   v.varType = varType;
@@ -759,19 +231,19 @@ export fn daeTypedVar(
   return id;
 }
 
-export fn daeStringVar(mPtr: usize, namePtr: usize, nameLen: i32, valPtr: usize, valLen: i32): i32 {
+export function daeStringVar(mPtr: usize, namePtr: usize, nameLen: i32, valPtr: usize, valLen: i32): i32 {
   let id: i32 = daeTypedVar(mPtr, namePtr, nameLen, DAE_TYPE_STRING, DAE_VAR_PARAM, 0.0);
   if (id < 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   let v: DaeVar = getVar(m, id);
   v.strPtr = valPtr;
-  v.strLen = valLen > 0 ? valLen : 0;
+  v.strLen = valLen if valLen > 0 else 0;
   return id;
 }
 
-export fn daeArrayVar(mPtr: usize, namePtr: usize, nameLen: i32, len: i32, startVal: f64): i32 {
+export function daeArrayVar(mPtr: usize, namePtr: usize, nameLen: i32, len: i32, startVal: f64): i32 {
   if (mPtr == 0 || len <= 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   let baseId: i32 = addVarInternal(m, namePtr, nameLen, startVal, 0);
   getVar(m, baseId).arrayLen = len;
   for (let i: i32 = 1; i < len; i++) {
@@ -781,14 +253,14 @@ export fn daeArrayVar(mPtr: usize, namePtr: usize, nameLen: i32, len: i32, start
   return baseId;
 }
 
-export fn daeArrayElem(baseVarId: i32, idx: i32): i32 {
+export function daeArrayElem(baseVarId: i32, idx: i32): i32 {
   if (baseVarId < 0 || idx < 0) return -1;
   return baseVarId + idx;
 }
 
-fn findVarInRange(m: DaeModel, startIdx: i32, endIdx: i32, namePtr: usize, nameLen: i32): i32 {
+function findVarInRange(m: DaeModel, startIdx: i32, endIdx: i32, namePtr: usize, nameLen: i32): i32 {
   if (namePtr == 0 || nameLen <= 0) return -1;
-  let hi: i32 = endIdx < m.varCount ? endIdx : m.varCount;
+  let hi: i32 = endIdx if endIdx < m.varCount else m.varCount;
   for (let i: i32 = startIdx; i < hi; i++) {
     let v: DaeVar = getVar(m, i);
     if (symStrEq(v.namePtr, v.nameLen, namePtr, nameLen)) return i;
@@ -796,25 +268,25 @@ fn findVarInRange(m: DaeModel, startIdx: i32, endIdx: i32, namePtr: usize, nameL
   return -1;
 }
 
-fn getOrAddVar(m: DaeModel, namePtr: usize, nameLen: i32, startVal: f64, isParam: i32): i32 {
+function getOrAddVar(m: DaeModel, namePtr: usize, nameLen: i32, startVal: f64, isParam: i32): i32 {
   let existing: i32 = findVarInRange(m, 0, m.varCount, namePtr, nameLen);
   if (existing >= 0) return existing;
   return addVarInternal(m, namePtr, nameLen, startVal, isParam);
 }
 
-export fn daeVar(mPtr: usize, namePtr: usize, nameLen: i32, startVal: f64): i32 {
+export function daeVar(mPtr: usize, namePtr: usize, nameLen: i32, startVal: f64): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   return addVarInternal(m, namePtr, nameLen, startVal, 0);
 }
 
-export fn daeParam(mPtr: usize, namePtr: usize, nameLen: i32, val: f64): i32 {
+export function daeParam(mPtr: usize, namePtr: usize, nameLen: i32, val: f64): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   return addVarInternal(m, namePtr, nameLen, val, 1);
 }
 
-fn addExprInternal(m: DaeModel, kind: i32, varId: i32, left: i32, right: i32, val: f64): i32 {
+function addExprInternal(m: DaeModel, kind: i32, varId: i32, left: i32, right: i32, val: f64): i32 {
   ensureExprCap(m, m.exprCount + 1);
   let id: i32 = m.exprCount;
   let e: DaeExpr = getExpr(m, id);
@@ -827,9 +299,9 @@ fn addExprInternal(m: DaeModel, kind: i32, varId: i32, left: i32, right: i32, va
   return id;
 }
 
-export fn daeDer(mPtr: usize, varId: i32): i32 {
+export function daeDer(mPtr: usize, varId: i32): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   if (varId < 0 || varId >= m.varCount) return -1;
   let v: DaeVar = getVar(m, varId);
   v.isState = 1;
@@ -837,127 +309,127 @@ export fn daeDer(mPtr: usize, varId: i32): i32 {
   return addExprInternal(m, EXPR_DER, varId, -1, -1, 0.0);
 }
 
-export fn daeExprVar(mPtr: usize, varId: i32): i32 {
+export function daeExprVar(mPtr: usize, varId: i32): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   if (varId < 0 || varId >= m.varCount) return -1;
   return addExprInternal(m, EXPR_VAR, varId, -1, -1, 0.0);
 }
 
-export fn daeExprConst(mPtr: usize, val: f64): i32 {
+export function daeExprConst(mPtr: usize, val: f64): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   return addExprInternal(m, EXPR_CONST, -1, -1, -1, val);
 }
 
-export fn daeExprAdd(mPtr: usize, lhsExprId: i32, rhsExprId: i32): i32 {
+export function daeExprAdd(mPtr: usize, lhsExprId: i32, rhsExprId: i32): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   return addExprInternal(m, EXPR_ADD, -1, lhsExprId, rhsExprId, 0.0);
 }
 
-export fn daeExprSub(mPtr: usize, lhsExprId: i32, rhsExprId: i32): i32 {
+export function daeExprSub(mPtr: usize, lhsExprId: i32, rhsExprId: i32): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   return addExprInternal(m, EXPR_SUB, -1, lhsExprId, rhsExprId, 0.0);
 }
 
-export fn daeExprMul(mPtr: usize, lhsExprId: i32, rhsExprId: i32): i32 {
+export function daeExprMul(mPtr: usize, lhsExprId: i32, rhsExprId: i32): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   return addExprInternal(m, EXPR_MUL, -1, lhsExprId, rhsExprId, 0.0);
 }
 
-export fn daeExprDiv(mPtr: usize, lhsExprId: i32, rhsExprId: i32): i32 {
+export function daeExprDiv(mPtr: usize, lhsExprId: i32, rhsExprId: i32): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   return addExprInternal(m, EXPR_DIV, -1, lhsExprId, rhsExprId, 0.0);
 }
 
-export fn daeExprNeg(mPtr: usize, innerExprId: i32): i32 {
+export function daeExprNeg(mPtr: usize, innerExprId: i32): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   return addExprInternal(m, EXPR_NEG, -1, innerExprId, -1, 0.0);
 }
 
-export fn daeExprPow(mPtr: usize, baseExprId: i32, expExprId: i32): i32 {
+export function daeExprPow(mPtr: usize, baseExprId: i32, expExprId: i32): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   return addExprInternal(m, EXPR_POW, -1, baseExprId, expExprId, 0.0);
 }
 
-export fn daeExprTime(mPtr: usize): i32 {
+export function daeExprTime(mPtr: usize): i32 {
   if (mPtr == 0) return -1;
-  return addExprInternal(changetype<DaeModel>(mPtr), EXPR_TIME, -1, -1, -1, 0.0);
+  return addExprInternal(mPtr as DaeModel, EXPR_TIME, -1, -1, -1, 0.0);
 }
 
-export fn daeExprPre(mPtr: usize, varId: i32): i32 {
+export function daeExprPre(mPtr: usize, varId: i32): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   if (varId < 0 || varId >= m.varCount) return -1;
   return addExprInternal(m, EXPR_PRE, varId, -1, -1, 0.0);
 }
 
-export fn daeExprIf(mPtr: usize, condId: i32, thenId: i32, elseId: i32): i32 {
+export function daeExprIf(mPtr: usize, condId: i32, thenId: i32, elseId: i32): i32 {
   if (mPtr == 0) return -1;
-  return addExprInternal(changetype<DaeModel>(mPtr), EXPR_IF, condId, thenId, elseId, 0.0);
+  return addExprInternal(mPtr as DaeModel, EXPR_IF, condId, thenId, elseId, 0.0);
 }
 
-export fn daeExprCmp(mPtr: usize, cmpOp: i32, lhsId: i32, rhsId: i32): i32 {
+export function daeExprCmp(mPtr: usize, cmpOp: i32, lhsId: i32, rhsId: i32): i32 {
   if (mPtr == 0 || cmpOp < EXPR_CMP_LT || cmpOp > EXPR_CMP_NE) return -1;
-  return addExprInternal(changetype<DaeModel>(mPtr), cmpOp, -1, lhsId, rhsId, 0.0);
+  return addExprInternal(mPtr as DaeModel, cmpOp, -1, lhsId, rhsId, 0.0);
 }
 
-export fn daeExprEdge(mPtr: usize, condId: i32): i32 {
+export function daeExprEdge(mPtr: usize, condId: i32): i32 {
   if (mPtr == 0) return -1;
-  return addExprInternal(changetype<DaeModel>(mPtr), EXPR_EDGE, 0, condId, -1, 0.0);
+  return addExprInternal(mPtr as DaeModel, EXPR_EDGE, 0, condId, -1, 0.0);
 }
 
-export fn daeExprSample(mPtr: usize, startExprId: i32, intervalExprId: i32): i32 {
+export function daeExprSample(mPtr: usize, startExprId: i32, intervalExprId: i32): i32 {
   if (mPtr == 0) return -1;
-  return addExprInternal(changetype<DaeModel>(mPtr), EXPR_SAMPLE, -1, startExprId, intervalExprId, 0.0);
+  return addExprInternal(mPtr as DaeModel, EXPR_SAMPLE, -1, startExprId, intervalExprId, 0.0);
 }
 
-export fn daeExprChange(mPtr: usize, varId: i32): i32 {
+export function daeExprChange(mPtr: usize, varId: i32): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   if (varId < 0 || varId >= m.varCount) return -1;
   return addExprInternal(m, EXPR_CHANGE, varId, -1, -1, 0.0);
 }
 
-export fn daeExprInitial(mPtr: usize): i32 {
+export function daeExprInitial(mPtr: usize): i32 {
   if (mPtr == 0) return -1;
-  return addExprInternal(changetype<DaeModel>(mPtr), EXPR_INITIAL, -1, -1, -1, 0.0);
+  return addExprInternal(mPtr as DaeModel, EXPR_INITIAL, -1, -1, -1, 0.0);
 }
 
-export fn daeExprTerminal(mPtr: usize): i32 {
+export function daeExprTerminal(mPtr: usize): i32 {
   if (mPtr == 0) return -1;
-  return addExprInternal(changetype<DaeModel>(mPtr), EXPR_TERMINAL, -1, -1, -1, 0.0);
+  return addExprInternal(mPtr as DaeModel, EXPR_TERMINAL, -1, -1, -1, 0.0);
 }
 
 // Modelica 3.3+ Synchronous Clocked Partitions: Clock(start, period), previous(x), holdOnClock(u, clk)
-export fn daeClock(mPtr: usize, startSec: f64, periodSec: f64): i32 {
+export function daeClock(mPtr: usize, startSec: f64, periodSec: f64): i32 {
   if (mPtr == 0 || periodSec <= 0.0) return -1;
   return daeExprSample(mPtr, daeExprConst(mPtr, startSec), daeExprConst(mPtr, periodSec));
 }
 
-export fn daePrevious(mPtr: usize, varId: i32): i32 {
+export function daePrevious(mPtr: usize, varId: i32): i32 {
   return daeExprPre(mPtr, varId);
 }
 
-export fn daeHoldOnClock(mPtr: usize, srcVarId: i32, heldVarId: i32, clockExprId: i32): i32 {
+export function daeHoldOnClock(mPtr: usize, srcVarId: i32, heldVarId: i32, clockExprId: i32): i32 {
   if (mPtr == 0 || srcVarId < 0 || heldVarId < 0 || clockExprId < 0) return -1;
   return daeExprIf(mPtr, clockExprId, daeExprVar(mPtr, srcVarId), daeExprPre(mPtr, heldVarId));
 }
 
-export fn daeExprTable1D(mPtr: usize, tablePtr: usize, colIdx: i32, uExprId: i32): i32 {
+export function daeExprTable1D(mPtr: usize, tablePtr: usize, colIdx: i32, uExprId: i32): i32 {
   if (mPtr == 0 || tablePtr == 0 || uExprId < 0) return -1;
   let opId: i32 = daeRegisterCustomOp("table1d" as usize, 7, 1, CUSTOM_OP_TABLE1D, tablePtr, colIdx, 0.0);
   if (opId < 0) return -1;
   return daeExprCustom1(mPtr, opId, uExprId);
 }
 
-export fn daeExprTable2D(mPtr: usize, tablePtr: usize, u1ExprId: i32, u2ExprId: i32): i32 {
+export function daeExprTable2D(mPtr: usize, tablePtr: usize, u1ExprId: i32, u2ExprId: i32): i32 {
   if (mPtr == 0 || tablePtr == 0 || u1ExprId < 0 || u2ExprId < 0) return -1;
   let opId: i32 = daeRegisterCustomOp("table2d" as usize, 7, 2, CUSTOM_OP_TABLE2D, tablePtr, 0, 0.0);
   if (opId < 0) return -1;
@@ -968,7 +440,7 @@ export fn daeExprTable2D(mPtr: usize, tablePtr: usize, u1ExprId: i32, u2ExprId: 
 //   w_k = 0.5 * (sqrt(m_k^2 + eps^2) - m_k)
 //   (sum(w_k) + eps) * h_mix = sum(w_k * h_k) + eps * h_avg
 // Returns the newly created mix variable ID.
-export fn daeAddAdvectedMix(
+export function daeAddAdvectedMix(
   mPtr: usize,
   count: i32,
   flowVarIds: ptr<i32>,
@@ -976,7 +448,7 @@ export fn daeAddAdvectedMix(
   eps: f64
 ): i32 {
   if (mPtr == 0 || count <= 0 || (flowVarIds as usize) == 0 || (propVarIds as usize) == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   let mixVarId: i32 = addVarInternal(m, "_adv_mix" as usize, 8, 0.0, 0);
   if (mixVarId < 0) return -1;
 
@@ -985,7 +457,7 @@ export fn daeAddAdvectedMix(
     return mixVarId;
   }
 
-  let regEps: f64 = eps > 0.0 ? eps : 1e-6;
+  let regEps: f64 = eps if eps > 0.0 else 1e-6;
   let epsExpr: i32 = daeExprConst(mPtr, regEps);
   let eps2Expr: i32 = daeExprConst(mPtr, regEps * regEps);
   let halfExpr: i32 = daeExprConst(mPtr, 0.5);
@@ -1002,9 +474,9 @@ export fn daeAddAdvectedMix(
     let wExpr: i32 = daeExprMul(mPtr, halfExpr, daeExprSub(mPtr, rad, mExpr));
     let whExpr: i32 = daeExprMul(mPtr, wExpr, hExpr);
 
-    sumW = sumW < 0 ? wExpr : daeExprAdd(mPtr, sumW, wExpr);
-    sumWH = sumWH < 0 ? whExpr : daeExprAdd(mPtr, sumWH, whExpr);
-    sumH = sumH < 0 ? hExpr : daeExprAdd(mPtr, sumH, hExpr);
+    sumW = wExpr if sumW < 0 else daeExprAdd(mPtr, sumW, wExpr);
+    sumWH = whExpr if sumWH < 0 else daeExprAdd(mPtr, sumWH, whExpr);
+    sumH = hExpr if sumH < 0 else daeExprAdd(mPtr, sumH, hExpr);
   }
 
   let hAvg: i32 = daeExprDiv(mPtr, sumH, daeExprConst(mPtr, count as f64));
@@ -1014,9 +486,9 @@ export fn daeAddAdvectedMix(
   return mixVarId;
 }
 
-fn ensureWhenCap(m: DaeModel, needed: i32): void {
+function ensureWhenCap(m: DaeModel, needed: i32): void {
   if (needed <= m.whenCap) return;
-  let newCap: i32 = m.whenCap > 0 ? m.whenCap * 2 : 16;
+  let newCap: i32 = m.whenCap * 2 if m.whenCap > 0 else 16;
   while (newCap < needed) newCap = newCap * 2;
   let newBuf: usize = stdAlloc(newCap * sizeof(DaeWhenClause));
   if (m.whenCount > 0 && m.whensPtr != 0) {
@@ -1026,11 +498,11 @@ fn ensureWhenCap(m: DaeModel, needed: i32): void {
   m.whenCap = newCap;
 }
 
-fn getWhen(m: DaeModel, idx: i32): DaeWhenClause {
-  return changetype<DaeWhenClause>(m.whensPtr + ((idx * sizeof(DaeWhenClause)) as usize));
+function getWhen(m: DaeModel, idx: i32): DaeWhenClause {
+  return (m.whensPtr + ((idx * sizeof(DaeWhenClause)) as usize)) as DaeWhenClause;
 }
 
-fn addWhenInternal(
+function addWhenInternal(
   m: DaeModel,
   condExprId: i32,
   actionKind: i32,
@@ -1051,42 +523,42 @@ fn addWhenInternal(
   return id;
 }
 
-export fn daeWhenReinit(mPtr: usize, condExprId: i32, stateVarId: i32, newExprId: i32): i32 {
+export function daeWhenReinit(mPtr: usize, condExprId: i32, stateVarId: i32, newExprId: i32): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   if (stateVarId < 0 || stateVarId >= m.varCount) return -1;
   return addWhenInternal(m, condExprId, DAE_ACT_REINIT, stateVarId, newExprId, 0);
 }
 
-export fn daeWhenAssign(mPtr: usize, condExprId: i32, discreteVarId: i32, rhsExprId: i32): i32 {
+export function daeWhenAssign(mPtr: usize, condExprId: i32, discreteVarId: i32, rhsExprId: i32): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   if (discreteVarId < 0 || discreteVarId >= m.varCount) return -1;
   return addWhenInternal(m, condExprId, DAE_ACT_ASSIGN, discreteVarId, rhsExprId, 0);
 }
 
-export fn daeAlgorithmAssign(mPtr: usize, targetVarId: i32, rhsExprId: i32): i32 {
+export function daeAlgorithmAssign(mPtr: usize, targetVarId: i32, rhsExprId: i32): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   if (targetVarId < 0 || targetVarId >= m.varCount) return -1;
   return addWhenInternal(m, -1, DAE_ACT_ASSIGN, targetVarId, rhsExprId, 1);
 }
 
-export fn daeWhenAssert(mPtr: usize, condExprId: i32, assertCondExprId: i32, msgPtr: usize, msgLen: i32): i32 {
+export function daeWhenAssert(mPtr: usize, condExprId: i32, assertCondExprId: i32, msgPtr: usize, msgLen: i32): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   return addWhenInternal(m, condExprId, DAE_ACT_ASSERT, -1, assertCondExprId, 0);
 }
 
-export fn daeWhenTerminate(mPtr: usize, condExprId: i32, msgPtr: usize, msgLen: i32): i32 {
+export function daeWhenTerminate(mPtr: usize, condExprId: i32, msgPtr: usize, msgLen: i32): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   return addWhenInternal(m, condExprId, DAE_ACT_TERMINATE, -1, -1, 0);
 }
 
-fn ensureAssertCap(m: DaeModel, needed: i32): void {
+function ensureAssertCap(m: DaeModel, needed: i32): void {
   if (needed <= m.assertCap) return;
-  let newCap: i32 = m.assertCap > 0 ? m.assertCap * 2 : 16;
+  let newCap: i32 = m.assertCap * 2 if m.assertCap > 0 else 16;
   while (newCap < needed) newCap = newCap * 2;
   let newBuf: usize = stdAlloc(newCap * sizeof(DaeAssertRec));
   if (m.assertCount > 0 && m.assertsPtr != 0) {
@@ -1096,11 +568,11 @@ fn ensureAssertCap(m: DaeModel, needed: i32): void {
   m.assertCap = newCap;
 }
 
-fn getAssertRec(m: DaeModel, idx: i32): DaeAssertRec {
-  return changetype<DaeAssertRec>(m.assertsPtr + ((idx * sizeof(DaeAssertRec)) as usize));
+function getAssertRec(m: DaeModel, idx: i32): DaeAssertRec {
+  return (m.assertsPtr + ((idx * sizeof(DaeAssertRec)) as usize)) as DaeAssertRec;
 }
 
-fn addAssertInternal(m: DaeModel, condExprId: i32, msgPtr: usize, msgLen: i32, isInitial: i32, isTerminate: i32): i32 {
+function addAssertInternal(m: DaeModel, condExprId: i32, msgPtr: usize, msgLen: i32, isInitial: i32, isTerminate: i32): i32 {
   ensureAssertCap(m, m.assertCount + 1);
   let id: i32 = m.assertCount;
   let a: DaeAssertRec = getAssertRec(m, id);
@@ -1113,25 +585,25 @@ fn addAssertInternal(m: DaeModel, condExprId: i32, msgPtr: usize, msgLen: i32, i
   return id;
 }
 
-export fn daeAssert(mPtr: usize, condExprId: i32, msgPtr: usize, msgLen: i32): i32 {
+export function daeAssert(mPtr: usize, condExprId: i32, msgPtr: usize, msgLen: i32): i32 {
   if (mPtr == 0 || condExprId < 0) return -1;
-  return addAssertInternal(changetype<DaeModel>(mPtr), condExprId, msgPtr, msgLen, 0, 0);
+  return addAssertInternal(mPtr as DaeModel, condExprId, msgPtr, msgLen, 0, 0);
 }
 
-export fn daeAssertInitial(mPtr: usize, condExprId: i32, msgPtr: usize, msgLen: i32): i32 {
+export function daeAssertInitial(mPtr: usize, condExprId: i32, msgPtr: usize, msgLen: i32): i32 {
   if (mPtr == 0 || condExprId < 0) return -1;
-  return addAssertInternal(changetype<DaeModel>(mPtr), condExprId, msgPtr, msgLen, 1, 0);
+  return addAssertInternal(mPtr as DaeModel, condExprId, msgPtr, msgLen, 1, 0);
 }
 
-export fn daeTerminate(mPtr: usize, condExprId: i32, msgPtr: usize, msgLen: i32): i32 {
+export function daeTerminate(mPtr: usize, condExprId: i32, msgPtr: usize, msgLen: i32): i32 {
   if (mPtr == 0) return -1;
   if (condExprId >= 0) {
     return daeWhenTerminate(mPtr, condExprId, msgPtr, msgLen);
   }
-  return addAssertInternal(changetype<DaeModel>(mPtr), -1, msgPtr, msgLen, 0, 1);
+  return addAssertInternal(mPtr as DaeModel, -1, msgPtr, msgLen, 0, 1);
 }
 
-export fn daeForEq(
+export function daeForEq(
   mPtr: usize,
   startIdx: i32,
   endIdx: i32,
@@ -1154,7 +626,7 @@ export fn daeForEq(
   return added;
 }
 
-fn ensureCustomOpTable(): void {
+function ensureCustomOpTable(): void {
   if (gCustomOpsPtr == 0) {
     stdArenaInit(32);
     gCustomOpsPtr = stdAlloc(MAX_CUSTOM_OPS * sizeof(DaeCustomOp));
@@ -1162,11 +634,7 @@ fn ensureCustomOpTable(): void {
   }
 }
 
-fn getCustomOp(opId: i32): DaeCustomOp {
-  return changetype<DaeCustomOp>(gCustomOpsPtr + ((opId * sizeof(DaeCustomOp)) as usize));
-}
-
-export fn daeFindCustomOp(namePtr: usize, nameLen: i32): i32 {
+export function daeFindCustomOp(namePtr: usize, nameLen: i32): i32 {
   if (gCustomOpsPtr == 0 || namePtr == 0 || nameLen <= 0) return -1;
   for (let i: i32 = 0; i < gCustomOpCount; i++) {
     let op: DaeCustomOp = getCustomOp(i);
@@ -1177,7 +645,7 @@ export fn daeFindCustomOp(namePtr: usize, nameLen: i32): i32 {
   return -1;
 }
 
-export fn daeRegisterCustomOp(
+export function daeRegisterCustomOp(
   namePtr: usize,
   nameLen: i32,
   arity: i32,
@@ -1202,36 +670,36 @@ export fn daeRegisterCustomOp(
   op.arity = arity;
   op.evalCallbackId = evalCallbackId;
   op.paramPtr = paramPtr;
-  op.paramCount = paramCount > 0 ? paramCount : 0;
+  op.paramCount = paramCount if paramCount > 0 else 0;
   op.tangentSlope = tangentSlope;
-  op.bias = (paramPtr != 0 && paramCount > 0) ? load<f64>(paramPtr) : 0.0;
+  op.bias = load<f64>(paramPtr) if (paramPtr != 0 && paramCount > 0) else 0.0;
   op.namePtr = namePtr;
-  op.nameLen = nameLen > 0 ? nameLen : 0;
+  op.nameLen = nameLen if nameLen > 0 else 0;
   op.active = 1;
   return opId;
 }
 
-export fn daeUpdateCustomOp(opId: i32, paramPtr: usize, paramCount: i32, tangentSlope: f64): i32 {
+export function daeUpdateCustomOp(opId: i32, paramPtr: usize, paramCount: i32, tangentSlope: f64): i32 {
   if (gCustomOpsPtr == 0 || opId < 0 || opId >= gCustomOpCount) return -1;
   let op: DaeCustomOp = getCustomOp(opId);
   if (op.active == 0) return -1;
   op.paramPtr = paramPtr;
-  op.paramCount = paramCount > 0 ? paramCount : 0;
+  op.paramCount = paramCount if paramCount > 0 else 0;
   op.tangentSlope = tangentSlope;
-  op.bias = (paramPtr != 0 && paramCount > 0) ? load<f64>(paramPtr) : 0.0;
+  op.bias = load<f64>(paramPtr) if (paramPtr != 0 && paramCount > 0) else 0.0;
   return opId;
 }
 
-export fn daeCustomOpCount(): i32 {
+export function daeCustomOpCount(): i32 {
   return gCustomOpCount;
 }
 
-export fn daeExprCustom(mPtr: usize, opId: i32, argsPtr: ptr<i32>, argCount: i32): i32 {
+export function daeExprCustom(mPtr: usize, opId: i32, argsPtr: ptr<i32>, argCount: i32): i32 {
   if (mPtr == 0 || gCustomOpsPtr == 0 || opId < 0 || opId >= gCustomOpCount) return -1;
   if ((argsPtr as usize) == 0 || argCount < 1 || argCount > MAX_CUSTOM_ARITY) return -1;
   let op: DaeCustomOp = getCustomOp(opId);
   if (op.active == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   ensureCustomArgCap(m, m.customArgCount + argCount);
   let argOffset: i32 = m.customArgCount;
   let dst: ptr<i32> = m.customArgsPtr as ptr<i32>;
@@ -1242,11 +710,11 @@ export fn daeExprCustom(mPtr: usize, opId: i32, argsPtr: ptr<i32>, argCount: i32
   return addExprInternal(m, EXPR_CUSTOM, opId, argOffset, argCount, 0.0);
 }
 
-export fn daeExprCustom1(mPtr: usize, opId: i32, arg0: i32): i32 {
+export function daeExprCustom1(mPtr: usize, opId: i32, arg0: i32): i32 {
   if (mPtr == 0 || gCustomOpsPtr == 0 || opId < 0 || opId >= gCustomOpCount) return -1;
   let op: DaeCustomOp = getCustomOp(opId);
   if (op.active == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   ensureCustomArgCap(m, m.customArgCount + 1);
   let argOffset: i32 = m.customArgCount;
   let dst: ptr<i32> = m.customArgsPtr as ptr<i32>;
@@ -1255,11 +723,11 @@ export fn daeExprCustom1(mPtr: usize, opId: i32, arg0: i32): i32 {
   return addExprInternal(m, EXPR_CUSTOM, opId, argOffset, 1, 0.0);
 }
 
-export fn daeExprCustom2(mPtr: usize, opId: i32, arg0: i32, arg1: i32): i32 {
+export function daeExprCustom2(mPtr: usize, opId: i32, arg0: i32, arg1: i32): i32 {
   if (mPtr == 0 || gCustomOpsPtr == 0 || opId < 0 || opId >= gCustomOpCount) return -1;
   let op: DaeCustomOp = getCustomOp(opId);
   if (op.active == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   ensureCustomArgCap(m, m.customArgCount + 2);
   let argOffset: i32 = m.customArgCount;
   let dst: ptr<i32> = m.customArgsPtr as ptr<i32>;
@@ -1269,9 +737,9 @@ export fn daeExprCustom2(mPtr: usize, opId: i32, arg0: i32, arg1: i32): i32 {
   return addExprInternal(m, EXPR_CUSTOM, opId, argOffset, 2, 0.0);
 }
 
-export fn daeEq(mPtr: usize, lhsExprId: i32, rhsExprId: i32): i32 {
+export function daeEq(mPtr: usize, lhsExprId: i32, rhsExprId: i32): i32 {
   if (mPtr == 0 || lhsExprId < 0 || rhsExprId < 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   let resExpr: i32 = addExprInternal(m, EXPR_SUB, -1, lhsExprId, rhsExprId, 0.0);
   ensureEqCap(m, m.eqCount + 1);
   let eqId: i32 = m.eqCount;
@@ -1294,27 +762,27 @@ export fn daeEq(mPtr: usize, lhsExprId: i32, rhsExprId: i32): i32 {
   return eqId;
 }
 
-export fn daeInitialEq(mPtr: usize, lhsExprId: i32, rhsExprId: i32): i32 {
+export function daeInitialEq(mPtr: usize, lhsExprId: i32, rhsExprId: i32): i32 {
   let eqId: i32 = daeEq(mPtr, lhsExprId, rhsExprId);
   if (eqId < 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   getEq(m, eqId).isInitial = 1;
   return eqId;
 }
 
-export fn daeSetSolverMethod(mPtr: usize, method: i32): void {
+export function daeSetSolverMethod(mPtr: usize, method: i32): void {
   if (mPtr == 0) return;
-  changetype<DaeModel>(mPtr).solverMethod = method == DAE_SOLVER_BDF2 ? DAE_SOLVER_BDF2 : DAE_SOLVER_BEULER;
+  (mPtr as DaeModel).solverMethod = DAE_SOLVER_BDF2 if method == DAE_SOLVER_BDF2 else DAE_SOLVER_BEULER;
 }
 
-export fn daeLastEventTime(mPtr: usize): f64 {
+export function daeLastEventTime(mPtr: usize): f64 {
   if (mPtr == 0) return -1.0;
-  return changetype<DaeModel>(mPtr).lastEventTime;
+  return (mPtr as DaeModel).lastEventTime;
 }
 
-export fn daeDefineRecord(mPtr: usize, namePtr: usize, nameLen: i32): i32 {
+export function daeDefineRecord(mPtr: usize, namePtr: usize, nameLen: i32): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   let rid: i32 = m.recCount;
   m.recCount += 1;
   return rid;
@@ -1322,7 +790,7 @@ export fn daeDefineRecord(mPtr: usize, namePtr: usize, nameLen: i32): i32 {
 
 function ensureRecFieldCap(m: DaeModel, needed: i32): void {
   if (needed <= m.recFieldCap) return;
-  let nc: i32 = m.recFieldCap > 0 ? m.recFieldCap * 2 : 32;
+  let nc: i32 = m.recFieldCap * 2 if m.recFieldCap > 0 else 32;
   while (nc < needed) nc = nc * 2;
   let nb: usize = stdAlloc(nc * sizeof(DaeRecField));
   if (m.recFieldCount > 0 && m.recFieldsPtr != 0) {
@@ -1332,7 +800,7 @@ function ensureRecFieldCap(m: DaeModel, needed: i32): void {
   m.recFieldCap = nc;
 }
 
-export fn daeRecordAddField(
+export function daeRecordAddField(
   mPtr: usize,
   recId: i32,
   fieldNamePtr: usize,
@@ -1340,10 +808,10 @@ export fn daeRecordAddField(
   startVal: f64
 ): i32 {
   if (mPtr == 0 || recId < 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   let vid: i32 = addVarInternal(m, fieldNamePtr, fieldNameLen, startVal, 0);
   ensureRecFieldCap(m, m.recFieldCount + 1);
-  let rf: DaeRecField = changetype<DaeRecField>(m.recFieldsPtr + ((m.recFieldCount * sizeof(DaeRecField)) as usize));
+  let rf: DaeRecField = (m.recFieldsPtr + ((m.recFieldCount * sizeof(DaeRecField)) as usize)) as DaeRecField;
   rf.recId = recId;
   rf.namePtr = fieldNamePtr;
   rf.nameLen = fieldNameLen;
@@ -1352,11 +820,11 @@ export fn daeRecordAddField(
   return vid;
 }
 
-export fn daeRecordGetField(mPtr: usize, recId: i32, fieldNamePtr: usize, fieldNameLen: i32): i32 {
+export function daeRecordGetField(mPtr: usize, recId: i32, fieldNamePtr: usize, fieldNameLen: i32): i32 {
   if (mPtr == 0 || recId < 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   for (let i: i32 = 0; i < m.recFieldCount; i++) {
-    let rf: DaeRecField = changetype<DaeRecField>(m.recFieldsPtr + ((i * sizeof(DaeRecField)) as usize));
+    let rf: DaeRecField = (m.recFieldsPtr + ((i * sizeof(DaeRecField)) as usize)) as DaeRecField;
     if (rf.recId == recId && symStrEq(rf.namePtr, rf.nameLen, fieldNamePtr, fieldNameLen)) {
       return rf.varId;
     }
@@ -1366,7 +834,7 @@ export fn daeRecordGetField(mPtr: usize, recId: i32, fieldNamePtr: usize, fieldN
 
 function ensureUserFnCap(m: DaeModel, needed: i32): void {
   if (needed <= m.userFnCap) return;
-  let nc: i32 = m.userFnCap > 0 ? m.userFnCap * 2 : 16;
+  let nc: i32 = m.userFnCap * 2 if m.userFnCap > 0 else 16;
   while (nc < needed) nc = nc * 2;
   let nb: usize = stdAlloc(nc * sizeof(DaeUserFn));
   if (m.userFnCount > 0 && m.userFnsPtr != 0) {
@@ -1376,12 +844,12 @@ function ensureUserFnCap(m: DaeModel, needed: i32): void {
   m.userFnCap = nc;
 }
 
-export fn daeDefineFn(mPtr: usize, arity: i32, p0VarId: i32, p1VarId: i32, bodyExprId: i32): i32 {
+export function daeDefineFn(mPtr: usize, arity: i32, p0VarId: i32, p1VarId: i32, bodyExprId: i32): i32 {
   if (mPtr == 0 || bodyExprId < 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   ensureUserFnCap(m, m.userFnCount + 1);
   let fid: i32 = m.userFnCount;
-  let uf: DaeUserFn = changetype<DaeUserFn>(m.userFnsPtr + ((fid * sizeof(DaeUserFn)) as usize));
+  let uf: DaeUserFn = (m.userFnsPtr + ((fid * sizeof(DaeUserFn)) as usize)) as DaeUserFn;
   uf.arity = arity;
   uf.p0VarId = p0VarId;
   uf.p1VarId = p1VarId;
@@ -1427,16 +895,16 @@ function cloneExprSubst(
   if (k == EXPR_IF && e.varId >= 0) {
     nVarId = cloneExprSubst(m, e.varId, p0, a0, p1, a1, depth + 1);
   }
-  let nl: i32 = e.left >= 0 ? cloneExprSubst(m, e.left, p0, a0, p1, a1, depth + 1) : -1;
-  let nr: i32 = e.right >= 0 ? cloneExprSubst(m, e.right, p0, a0, p1, a1, depth + 1) : -1;
+  let nl: i32 = cloneExprSubst(m, e.left, p0, a0, p1, a1, depth + 1) if e.left >= 0 else -1;
+  let nr: i32 = cloneExprSubst(m, e.right, p0, a0, p1, a1, depth + 1) if e.right >= 0 else -1;
   return addExprInternal(m, k, nVarId, nl, nr, e.val);
 }
 
-export fn daeCallFn(mPtr: usize, fnId: i32, arg0ExprId: i32, arg1ExprId: i32): i32 {
+export function daeCallFn(mPtr: usize, fnId: i32, arg0ExprId: i32, arg1ExprId: i32): i32 {
   if (mPtr == 0 || fnId < 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   if (fnId >= m.userFnCount || m.userFnsPtr == 0) return -1;
-  let uf: DaeUserFn = changetype<DaeUserFn>(m.userFnsPtr + ((fnId * sizeof(DaeUserFn)) as usize));
+  let uf: DaeUserFn = (m.userFnsPtr + ((fnId * sizeof(DaeUserFn)) as usize)) as DaeUserFn;
   return cloneExprSubst(m, uf.bodyExprId, uf.p0VarId, arg0ExprId, uf.p1VarId, arg1ExprId, 0);
 }
 
@@ -1448,7 +916,7 @@ function hashPtr(p: usize): i32 {
   let x: i32 = p as i32;
   x = (x ^ (x >> 16)) * 73244475;
   x = x ^ (x >> 16);
-  return x < 0 ? -x : x;
+  return -x if x < 0 else x;
 }
 
 function symMapPut(mapPtr: usize, mask: i32, nodeAddr: usize, varId: i32): void {
@@ -1456,7 +924,7 @@ function symMapPut(mapPtr: usize, mask: i32, nodeAddr: usize, varId: i32): void 
   let idx: i32 = hashPtr(nodeAddr) & mask;
   let cap: i32 = mask + 1;
   for (let probe: i32 = 0; probe < cap; probe++) {
-    let slot: SymVarSlot = changetype<SymVarSlot>(mapPtr + ((idx * sizeof(SymVarSlot)) as usize));
+    let slot: SymVarSlot = (mapPtr + ((idx * sizeof(SymVarSlot)) as usize)) as SymVarSlot;
     if (slot.nodeAddr == 0 || slot.nodeAddr == nodeAddr) {
       slot.nodeAddr = nodeAddr;
       slot.varId = varId;
@@ -1471,7 +939,7 @@ function symMapGet(mapPtr: usize, mask: i32, nodeAddr: usize): i32 {
   let idx: i32 = hashPtr(nodeAddr) & mask;
   let cap: i32 = mask + 1;
   for (let probe: i32 = 0; probe < cap; probe++) {
-    let slot: SymVarSlot = changetype<SymVarSlot>(mapPtr + ((idx * sizeof(SymVarSlot)) as usize));
+    let slot: SymVarSlot = (mapPtr + ((idx * sizeof(SymVarSlot)) as usize)) as SymVarSlot;
     if (slot.nodeAddr == 0) return -1;
     if (slot.nodeAddr == nodeAddr) return slot.varId;
     idx = (idx + 1) & mask;
@@ -1481,14 +949,14 @@ function symMapGet(mapPtr: usize, mask: i32, nodeAddr: usize): i32 {
 
 function countSymIdents(nodePtr: usize, delta: usize): i32 {
   if (nodePtr == 0) return 0;
-  let n: SymNode = changetype<SymNode>(reloc(nodePtr, delta));
+  let n: SymNode = reloc(nodePtr, delta) as SymNode;
   if (n.kind == NK_IDENT || n.kind == NK_MEMBER) return 1;
   return countSymIdents(n.leftPtr, delta) + countSymIdents(n.rightPtr, delta);
 }
 
 function flattenMemberName(nodePtr: usize, delta: usize, dst: usize, pos: i32): i32 {
   if (nodePtr == 0) return pos;
-  let n: SymNode = changetype<SymNode>(reloc(nodePtr, delta));
+  let n: SymNode = reloc(nodePtr, delta) as SymNode;
   if (n.kind == NK_IDENT) {
     let np: usize = reloc(n.namePtr, delta);
     for (let i: i32 = 0; i < n.nameLen; i++) {
@@ -1521,7 +989,7 @@ function registerSymNodeVars(
 ): void {
   if (nodePtr == 0) return;
   let relAddr: usize = reloc(nodePtr, delta);
-  let n: SymNode = changetype<SymNode>(relAddr);
+  let n: SymNode = relAddr as SymNode;
   if (n.kind == NK_IDENT) {
     let np: usize = reloc(n.namePtr, delta);
     if (symLitEq(np, n.nameLen, "time" as usize)) return;
@@ -1553,7 +1021,7 @@ function registerSymNodeVars(
     let arg: usize = n.leftPtr;
     while (arg != 0) {
       registerSymNodeVars(m, arg, delta, inDer || isDerCall, mapPtr, mask);
-      arg = changetype<SymNode>(reloc(arg, delta)).nextPtr;
+      arg = (reloc(arg, delta) as SymNode).nextPtr;
     }
     registerSymNodeVars(m, n.rightPtr, delta, inDer, mapPtr, mask);
     return;
@@ -1579,7 +1047,7 @@ function addPinVarExprFromNode(m: DaeModel, pinNodePtr: usize, delta: usize, suf
 
 function symNeedsLoweredExpr(nodePtr: usize, delta: usize): bool {
   if (nodePtr == 0) return false;
-  let n: SymNode = changetype<SymNode>(reloc(nodePtr, delta));
+  let n: SymNode = reloc(nodePtr, delta) as SymNode;
   if (n.kind == NK_IDENT) {
     return symLitEq(reloc(n.namePtr, delta), n.nameLen, "time" as usize);
   }
@@ -1589,7 +1057,7 @@ function symNeedsLoweredExpr(nodePtr: usize, delta: usize): bool {
     let arg: usize = n.leftPtr;
     while (arg != 0) {
       if (symNeedsLoweredExpr(arg, delta)) return true;
-      arg = changetype<SymNode>(reloc(arg, delta)).nextPtr;
+      arg = (reloc(arg, delta) as SymNode).nextPtr;
     }
     return false;
   }
@@ -1610,14 +1078,14 @@ function addStaticEqStmtListMode(
   let cur: usize = firstStmt;
   while (cur != 0) {
     let relAddr: usize = reloc(cur, delta);
-    let eqNode: SymNode = changetype<SymNode>(relAddr);
+    let eqNode: SymNode = relAddr as SymNode;
     if (eqNode.kind == NK_BLOCK) {
       addStaticEqStmtListMode(m, eqNode.leftPtr, delta, mapPtr, mask, isInitial);
     } else if (eqNode.kind == NK_EXPR_STMT && eqNode.leftPtr != 0) {
       addStaticEqStmtListMode(m, eqNode.leftPtr, delta, mapPtr, mask, isInitial);
     } else if (eqNode.kind == NK_CALL && symLitEq(reloc(eqNode.namePtr, delta), eqNode.nameLen, "connect" as usize)) {
       let argAPtr: usize = eqNode.leftPtr;
-      let argCur: usize = argAPtr != 0 ? changetype<SymNode>(reloc(argAPtr, delta)).nextPtr : 0;
+      let argCur: usize = (reloc(argAPtr, delta) as SymNode).nextPtr if argAPtr != 0 else 0;
       if (argAPtr != 0 && argCur != 0) {
         let av: i32 = addPinVarExprFromNode(m, argAPtr, delta, 118); // 'v'
         let sumI: i32 = addPinVarExprFromNode(m, argAPtr, delta, 105); // 'i'
@@ -1626,7 +1094,7 @@ function addStaticEqStmtListMode(
           daeEq(m as usize, av, bv);
           let bi: i32 = addPinVarExprFromNode(m, argCur, delta, 105);
           sumI = daeExprAdd(m as usize, sumI, bi);
-          argCur = changetype<SymNode>(reloc(argCur, delta)).nextPtr;
+          argCur = (reloc(argCur, delta) as SymNode).nextPtr;
         }
         let zero: i32 = daeExprConst(m as usize, 0.0);
         daeEq(m as usize, sumI, zero);
@@ -1705,7 +1173,7 @@ function countEqBlockIdents(firstStmt: usize, delta: usize): i32 {
   let cnt: i32 = 0;
   let cur: usize = firstStmt;
   while (cur != 0) {
-    let n: SymNode = changetype<SymNode>(reloc(cur, delta));
+    let n: SymNode = reloc(cur, delta) as SymNode;
     if (n.kind == NK_BLOCK) {
       cnt += countEqBlockIdents(n.leftPtr, delta);
     } else if (n.kind == NK_EXPR_STMT && n.leftPtr != 0) {
@@ -1718,7 +1186,7 @@ function countEqBlockIdents(firstStmt: usize, delta: usize): i32 {
   return cnt;
 }
 
-export fn daeFromStaticSym(
+export function daeFromStaticSym(
   symPtr: usize,
   symCount: i32,
   baseDelta: usize,
@@ -1727,7 +1195,7 @@ export fn daeFromStaticSym(
 ): usize {
   if (symPtr == 0 || symCount <= 0) return 0;
   let mp: usize = allocModel(DAE_KIND_STATIC, 32, 64, 32);
-  let m: DaeModel = changetype<DaeModel>(mp);
+  let m: DaeModel = mp as DaeModel;
   m.symPtr = symPtr;
   m.symCount = symCount;
   m.baseDelta = baseDelta;
@@ -1737,7 +1205,7 @@ export fn daeFromStaticSym(
   let relSymPtr: usize = symPtr + baseDelta;
   let totalIdents: i32 = 0;
   for (let i: i32 = 0; i < symCount; i++) {
-    let hdr: SymBlockHeader = changetype<SymBlockHeader>(relSymPtr + ((i * 24) as usize));
+    let hdr: SymBlockHeader = (relSymPtr + ((i * 24) as usize)) as SymBlockHeader;
     let entMatch: bool = nameLen <= 0 || symStrEq(reloc(hdr.entPtr, baseDelta), hdr.entLen, namePtr, nameLen);
     let blkPtr: usize = reloc(hdr.blkPtr, baseDelta);
     if (entMatch && (symLitEq(blkPtr, hdr.blkLen, "equation" as usize) || symLitEq(blkPtr, hdr.blkLen, "initial_equation" as usize))) {
@@ -1753,7 +1221,7 @@ export fn daeFromStaticSym(
   m.symMapMask = mask;
 
   for (let i: i32 = 0; i < symCount; i++) {
-    let hdr: SymBlockHeader = changetype<SymBlockHeader>(relSymPtr + ((i * 24) as usize));
+    let hdr: SymBlockHeader = (relSymPtr + ((i * 24) as usize)) as SymBlockHeader;
     let entMatch: bool = nameLen <= 0 || symStrEq(reloc(hdr.entPtr, baseDelta), hdr.entLen, namePtr, nameLen);
     let blkPtr: usize = reloc(hdr.blkPtr, baseDelta);
     if (entMatch && symLitEq(blkPtr, hdr.blkLen, "equation" as usize)) {
@@ -1773,11 +1241,11 @@ export fn daeFromStaticSym(
 function symContainsLhs(firstStmt: usize, delta: usize, namePtr: usize, nameLen: i32): bool {
   let cur: usize = firstStmt;
   while (cur != 0) {
-    let n: SymNode = changetype<SymNode>(reloc(cur, delta));
+    let n: SymNode = reloc(cur, delta) as SymNode;
     if (n.kind == NK_BLOCK && symContainsLhs(n.leftPtr, delta, namePtr, nameLen)) return true;
     if (n.kind == NK_EXPR_STMT && n.leftPtr != 0 && symContainsLhs(n.leftPtr, delta, namePtr, nameLen)) return true;
     if (n.kind == NK_ASSIGN && n.op == TK_EQ && n.leftPtr != 0) {
-      let lhs: SymNode = changetype<SymNode>(reloc(n.leftPtr, delta));
+      let lhs: SymNode = reloc(n.leftPtr, delta) as SymNode;
       if (lhs.kind == NK_IDENT && symStrEq(reloc(lhs.namePtr, delta), lhs.nameLen, namePtr, nameLen)) {
         return true;
       }
@@ -1788,9 +1256,9 @@ function symContainsLhs(firstStmt: usize, delta: usize, namePtr: usize, nameLen:
 }
 
 // Optional helper to bind static entity PropEntry defaults/parameters from __ms_prop_ptr().
-export fn daeBindStaticProps(mPtr: usize, propPtr: usize, propCount: i32, baseDelta: usize): i32 {
+export function daeBindStaticProps(mPtr: usize, propPtr: usize, propCount: i32, baseDelta: usize): i32 {
   if (mPtr == 0 || propPtr == 0 || propCount <= 0) return 0;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   let relPropPtr: usize = propPtr + baseDelta;
   let activeVars: i32 = 0;
   for (let vi: i32 = 0; vi < m.varCount; vi++) {
@@ -1803,7 +1271,7 @@ export fn daeBindStaticProps(mPtr: usize, propPtr: usize, propCount: i32, baseDe
   }
   let bound: i32 = 0;
   for (let i: i32 = 0; i < propCount; i++) {
-    let pr: StaticPropEntry = changetype<StaticPropEntry>(relPropPtr + ((i * 32) as usize));
+    let pr: StaticPropEntry = (relPropPtr + ((i * 32) as usize)) as StaticPropEntry;
     let entMatch: bool = m.entNameLen <= 0 ||
       symStrEq(reloc(pr.entPtr, baseDelta), pr.entLen, m.entNamePtr, m.entNameLen);
     if (!entMatch) continue;
@@ -1817,7 +1285,7 @@ export fn daeBindStaticProps(mPtr: usize, propPtr: usize, propCount: i32, baseDe
         let isLhs: bool = false;
         let relSymPtr: usize = m.symPtr + m.baseDelta;
         for (let si: i32 = 0; si < m.symCount; si++) {
-          let hdr: SymBlockHeader = changetype<SymBlockHeader>(relSymPtr + ((si * 24) as usize));
+          let hdr: SymBlockHeader = (relSymPtr + ((si * 24) as usize)) as SymBlockHeader;
           let hdrEntMatch: bool = m.entNameLen <= 0 ||
             symStrEq(reloc(hdr.entPtr, m.baseDelta), hdr.entLen, m.entNamePtr, m.entNameLen);
           if (hdrEntMatch && symLitEq(reloc(hdr.blkPtr, m.baseDelta), hdr.blkLen, "equation" as usize)) {
@@ -1930,7 +1398,7 @@ function lowerSymExprNodeDelta(m: DaeModel, nodePtr: usize, delta: usize): i32 {
   let mPtr: usize = m as usize;
   if (nodePtr == 0) return daeExprConst(mPtr, 0.0);
   let relAddr: usize = reloc(nodePtr, delta);
-  let n: SymNode = changetype<SymNode>(relAddr);
+  let n: SymNode = relAddr as SymNode;
   if (n.kind == NK_FLOAT) {
     return daeExprConst(mPtr, n.floatVal);
   }
@@ -1979,7 +1447,7 @@ function lowerSymExprNodeDelta(m: DaeModel, nodePtr: usize, delta: usize): i32 {
     let cname: usize = reloc(n.namePtr, delta);
     if (symLitEq(cname, n.nameLen, "der" as usize) && n.leftPtr != 0) {
       let argAddr: usize = reloc(n.leftPtr, delta);
-      let argN: SymNode = changetype<SymNode>(argAddr);
+      let argN: SymNode = argAddr as SymNode;
       if (argN.kind == NK_IDENT) {
         let vid: i32 = getOrAddVar(m, reloc(argN.namePtr, delta), argN.nameLen, 0.0, 0);
         return daeDer(mPtr, vid);
@@ -1998,15 +1466,15 @@ function lowerSymExprNodeDelta(m: DaeModel, nodePtr: usize, delta: usize): i32 {
     }
     if (symLitEq(cname, n.nameLen, "if_else" as usize) && n.leftPtr != 0) {
       let cPtr: usize = n.leftPtr;
-      let tPtr: usize = changetype<SymNode>(reloc(cPtr, delta)).nextPtr;
-      let ePtr: usize = tPtr != 0 ? changetype<SymNode>(reloc(tPtr, delta)).nextPtr : 0;
+      let tPtr: usize = (reloc(cPtr, delta) as SymNode).nextPtr;
+      let ePtr: usize = (reloc(tPtr, delta) as SymNode).nextPtr if tPtr != 0 else 0;
       return daeExprIf(mPtr, lowerSymExprNodeDelta(m, cPtr, delta), lowerSymExprNodeDelta(m, tPtr, delta), lowerSymExprNodeDelta(m, ePtr, delta));
     }
     let argCount: i32 = 0;
     let ac: usize = n.leftPtr;
     while (ac != 0) {
       argCount += 1;
-      ac = changetype<SymNode>(reloc(ac, delta)).nextPtr;
+      ac = (reloc(ac, delta) as SymNode).nextPtr;
     }
     let opId: i32 = resolveBuiltinOrCustomOp(cname, n.nameLen, argCount);
     if (opId >= 0 && argCount > 0 && argCount <= MAX_CUSTOM_ARITY) {
@@ -2017,7 +1485,7 @@ function lowerSymExprNodeDelta(m: DaeModel, nodePtr: usize, delta: usize): i32 {
       while (curArg != 0 && ai < argCount) {
         argExprs[ai] = lowerSymExprNodeDelta(m, curArg, delta);
         ai += 1;
-        curArg = changetype<SymNode>(reloc(curArg, delta)).nextPtr;
+        curArg = (reloc(curArg, delta) as SymNode).nextPtr;
       }
       let ce: i32 = daeExprCustom(mPtr, opId, argExprs, argCount);
       stdArenaReset(mark);
@@ -2034,7 +1502,7 @@ function lowerSymExprNode(m: DaeModel, nodePtr: usize): i32 {
 
 function lowerSymCallStmt(m: DaeModel, relCallAddr: usize, delta: usize, isInitial: i32): void {
   let mPtr: usize = m as usize;
-  let eqNode: SymNode = changetype<SymNode>(relCallAddr);
+  let eqNode: SymNode = relCallAddr as SymNode;
   let cname: usize = reloc(eqNode.namePtr, delta);
   if (symLitEq(cname, eqNode.nameLen, "assert" as usize) && eqNode.leftPtr != 0) {
     let condId: i32 = lowerSymExprNodeDelta(m, eqNode.leftPtr, delta);
@@ -2044,15 +1512,15 @@ function lowerSymCallStmt(m: DaeModel, relCallAddr: usize, delta: usize, isIniti
   }
   if (symLitEq(cname, eqNode.nameLen, "when" as usize) && eqNode.leftPtr != 0) {
     let condPtr: usize = eqNode.leftPtr;
-    let actPtr: usize = changetype<SymNode>(reloc(condPtr, delta)).nextPtr;
+    let actPtr: usize = (reloc(condPtr, delta) as SymNode).nextPtr;
     if (actPtr == 0) return;
     let condId: i32 = lowerSymExprNodeDelta(m, condPtr, delta);
-    let actNode: SymNode = changetype<SymNode>(reloc(actPtr, delta));
+    let actNode: SymNode = reloc(actPtr, delta) as SymNode;
     if (actNode.kind == NK_CALL) {
       let aname: usize = reloc(actNode.namePtr, delta);
       if (symLitEq(aname, actNode.nameLen, "reinit" as usize) && actNode.leftPtr != 0) {
         let vPtr: usize = actNode.leftPtr;
-        let valPtr: usize = changetype<SymNode>(reloc(vPtr, delta)).nextPtr;
+        let valPtr: usize = (reloc(vPtr, delta) as SymNode).nextPtr;
         let vExpr: i32 = lowerSymExprNodeDelta(m, vPtr, delta);
         let ve: DaeExpr = getExpr(m, vExpr);
         let valExpr: i32 = lowerSymExprNodeDelta(m, valPtr, delta);
@@ -2083,14 +1551,14 @@ function lowerSymEqListMode(m: DaeModel, firstStmt: usize, isInitial: i32): void
   let mPtr: usize = m as usize;
   let cur: usize = firstStmt;
   while (cur != 0) {
-    let eqNode: SymNode = changetype<SymNode>(cur);
+    let eqNode: SymNode = cur as SymNode;
     if (eqNode.kind == NK_BLOCK) {
       lowerSymEqListMode(m, eqNode.leftPtr, isInitial);
     } else if (eqNode.kind == NK_EXPR_STMT && eqNode.leftPtr != 0) {
       lowerSymEqListMode(m, eqNode.leftPtr, isInitial);
     } else if (eqNode.kind == NK_CALL && symLitEq(eqNode.namePtr, eqNode.nameLen, "connect" as usize)) {
       let argAPtr: usize = eqNode.leftPtr;
-      let argCur: usize = argAPtr != 0 ? changetype<SymNode>(argAPtr).nextPtr : 0;
+      let argCur: usize = (argAPtr as SymNode).nextPtr if argAPtr != 0 else 0;
       if (argAPtr != 0 && argCur != 0) {
         let av: i32 = addPinVarExprFromNode(m, argAPtr, 0, 118); // 'v'
         let sumI: i32 = addPinVarExprFromNode(m, argAPtr, 0, 105); // 'i'
@@ -2099,7 +1567,7 @@ function lowerSymEqListMode(m: DaeModel, firstStmt: usize, isInitial: i32): void
           daeEq(mPtr, av, bv);
           let bi: i32 = addPinVarExprFromNode(m, argCur, 0, 105);
           sumI = daeExprAdd(mPtr, sumI, bi);
-          argCur = changetype<SymNode>(argCur).nextPtr;
+          argCur = (argCur as SymNode).nextPtr;
         }
         let zero: i32 = daeExprConst(mPtr, 0.0);
         daeEq(mPtr, sumI, zero);
@@ -2131,7 +1599,7 @@ function lowerSymEqList(m: DaeModel, firstStmt: usize): void {
   lowerSymEqListMode(m, firstStmt, 0);
 }
 
-export fn daeFromEntity(entNamePtr: usize, entNameLen: i32): usize {
+export function daeFromEntity(entNamePtr: usize, entNameLen: i32): usize {
   let symPtr: usize = __ms_sym_ptr();
   let symCount: i32 = __ms_sym_count();
   let propPtr: usize = __ms_prop_ptr();
@@ -2142,7 +1610,7 @@ export fn daeFromEntity(entNamePtr: usize, entNameLen: i32): usize {
   let hasSymMatch: bool = false;
   if (symPtr != 0 && symCount > 0) {
     for (let i: i32 = 0; i < symCount; i++) {
-      let hdr: SymBlockHeader = changetype<SymBlockHeader>(symPtr + ((i * 24) as usize));
+      let hdr: SymBlockHeader = (symPtr + ((i * 24) as usize)) as SymBlockHeader;
       let entMatch: bool = entNameLen <= 0 || symStrEq(hdr.entPtr, hdr.entLen, entNamePtr, entNameLen);
       if (entMatch && symLitEq(hdr.blkPtr, hdr.blkLen, "equation" as usize)) {
         hasSymMatch = true;
@@ -2154,7 +1622,7 @@ export fn daeFromEntity(entNamePtr: usize, entNameLen: i32): usize {
   let hasPropMatch: bool = false;
   if (!hasSymMatch && propPtr != 0 && propCount > 0) {
     for (let i: i32 = 0; i < propCount; i++) {
-      let pr: StaticPropEntry = changetype<StaticPropEntry>(propPtr + ((i * 32) as usize));
+      let pr: StaticPropEntry = (propPtr + ((i * 32) as usize)) as StaticPropEntry;
       if (entNameLen <= 0 || symStrEq(pr.entPtr, pr.entLen, entNamePtr, entNameLen)) {
         hasPropMatch = true;
         break;
@@ -2165,7 +1633,7 @@ export fn daeFromEntity(entNamePtr: usize, entNameLen: i32): usize {
   if (!hasSymMatch && !hasPropMatch) return 0;
 
   let mp: usize = daeNew();
-  let m: DaeModel = changetype<DaeModel>(mp);
+  let m: DaeModel = mp as DaeModel;
   m.symPtr = symPtr;
   m.symCount = symCount;
   m.baseDelta = 0;
@@ -2174,7 +1642,7 @@ export fn daeFromEntity(entNamePtr: usize, entNameLen: i32): usize {
 
   if (symPtr != 0 && symCount > 0) {
     for (let i: i32 = 0; i < symCount; i++) {
-      let hdr: SymBlockHeader = changetype<SymBlockHeader>(symPtr + ((i * 24) as usize));
+      let hdr: SymBlockHeader = (symPtr + ((i * 24) as usize)) as SymBlockHeader;
       let entMatch: bool = entNameLen <= 0 || symStrEq(hdr.entPtr, hdr.entLen, entNamePtr, entNameLen);
       if (entMatch && symLitEq(hdr.blkPtr, hdr.blkLen, "equation" as usize)) {
         lowerSymEqListMode(m, hdr.firstExpr, 0);
@@ -2187,7 +1655,7 @@ export fn daeFromEntity(entNamePtr: usize, entNameLen: i32): usize {
   let rawVarCount: i32 = m.varCount;
   if (propPtr != 0 && propCount > 0) {
     for (let i: i32 = 0; i < propCount; i++) {
-      let pr: StaticPropEntry = changetype<StaticPropEntry>(propPtr + ((i * 32) as usize));
+      let pr: StaticPropEntry = (propPtr + ((i * 32) as usize)) as StaticPropEntry;
       let entMatch: bool = entNameLen <= 0 || symStrEq(pr.entPtr, pr.entLen, entNamePtr, entNameLen);
       if (!entMatch) continue;
       let vid: i32 = findVarInRange(m, 0, m.varCount, pr.propPtr, pr.propLen);
@@ -2198,7 +1666,7 @@ export fn daeFromEntity(entNamePtr: usize, entNameLen: i32): usize {
         if (v.isState == 0 && rawVarCount > m.eqCount && symPtr != 0 && symCount > 0) {
           let isLhs: bool = false;
           for (let si: i32 = 0; si < symCount; si++) {
-            let hdr: SymBlockHeader = changetype<SymBlockHeader>(symPtr + ((si * 24) as usize));
+            let hdr: SymBlockHeader = (symPtr + ((si * 24) as usize)) as SymBlockHeader;
             let hdrMatch: bool = entNameLen <= 0 || symStrEq(hdr.entPtr, hdr.entLen, entNamePtr, entNameLen);
             if (hdrMatch && symLitEq(hdr.blkPtr, hdr.blkLen, "equation" as usize)) {
               if (symContainsLhs(hdr.firstExpr, 0, pr.propPtr, pr.propLen)) {
@@ -2257,7 +1725,7 @@ function appendModelInto(dst: DaeModel, src: DaeModel, varOffset: i32): void {
         let dArgs: ptr<i32> = dst.customArgsPtr as ptr<i32>;
         for (let ai: i32 = 0; ai < nArgs; ai++) {
           let ae: i32 = sArgs[se.left + ai];
-          dArgs[dstArgOff + ai] = ae >= 0 ? ae + exprOffset : -1;
+          dArgs[dstArgOff + ai] = ae + exprOffset if ae >= 0 else -1;
         }
         dst.customArgCount += nArgs;
         de.left = dstArgOff;
@@ -2266,9 +1734,9 @@ function appendModelInto(dst: DaeModel, src: DaeModel, varOffset: i32): void {
       }
       de.right = nArgs;
     } else {
-      de.varId = se.varId >= 0 ? se.varId + varOffset : -1;
-      de.left = se.left >= 0 ? se.left + exprOffset : -1;
-      de.right = se.right >= 0 ? se.right + exprOffset : -1;
+      de.varId = se.varId + varOffset if se.varId >= 0 else -1;
+      de.left = se.left + exprOffset if se.left >= 0 else -1;
+      de.right = se.right + exprOffset if se.right >= 0 else -1;
     }
     dst.exprCount += 1;
   }
@@ -2278,9 +1746,9 @@ function appendModelInto(dst: DaeModel, src: DaeModel, varOffset: i32): void {
     let sq: DaeEq = getEq(src, i);
     let dq: DaeEq = getEq(dst, dst.eqCount);
     dq.isSym = sq.isSym;
-    dq.exprId = sq.exprId >= 0 ? sq.exprId + exprOffset : -1;
-    dq.lhsId = sq.lhsId >= 0 ? sq.lhsId + exprOffset : -1;
-    dq.rhsId = sq.rhsId >= 0 ? sq.rhsId + exprOffset : -1;
+    dq.exprId = sq.exprId + exprOffset if sq.exprId >= 0 else -1;
+    dq.lhsId = sq.lhsId + exprOffset if sq.lhsId >= 0 else -1;
+    dq.rhsId = sq.rhsId + exprOffset if sq.rhsId >= 0 else -1;
     dq.symNodePtr = sq.symNodePtr;
     dq.symDelta = sq.symDelta;
     dq.varOffset = sq.varOffset + varOffset;
@@ -2293,17 +1761,17 @@ function appendModelInto(dst: DaeModel, src: DaeModel, varOffset: i32): void {
   }
 }
 
-export fn daeCompose(modelA: usize, modelB: usize): usize {
+export function daeCompose(modelA: usize, modelB: usize): usize {
   if (modelA == 0 && modelB == 0) return 0;
   if (modelA == 0) return modelB;
   if (modelB == 0) return modelA;
-  let a: DaeModel = changetype<DaeModel>(modelA);
-  let b: DaeModel = changetype<DaeModel>(modelB);
+  let a: DaeModel = modelA as DaeModel;
+  let b: DaeModel = modelB as DaeModel;
   let totalVars: i32 = a.varCount + b.varCount;
   let totalExprs: i32 = a.exprCount + b.exprCount + 32;
   let totalEqs: i32 = a.eqCount + b.eqCount + 16;
   let cp: usize = allocModel(DAE_KIND_COMPOSED, totalVars + 16, totalExprs, totalEqs);
-  let c: DaeModel = changetype<DaeModel>(cp);
+  let c: DaeModel = cp as DaeModel;
   c.subModelA = modelA;
   c.subModelB = modelB;
   c.subOffsetB = a.varCount;
@@ -2316,24 +1784,12 @@ export fn daeCompose(modelA: usize, modelB: usize): usize {
 // Alias Resolution, Structural Simplification, Pantelides & BLT Tarjan SCC
 // ============================================================================
 
-function resolveRootVar(m: DaeModel, varId: i32): i32 {
-  let cur: i32 = varId;
-  let steps: i32 = 0;
-  while (cur >= 0 && cur < m.varCount && steps < m.varCount) {
-    let v: DaeVar = getVar(m, cur);
-    if (v.aliasTo < 0) return cur;
-    cur = v.aliasTo;
-    steps += 1;
-  }
-  return cur;
-}
-
-function resolveSymNodeVar(m: DaeModel, eq: DaeEq, relAddr: usize): i32 {
+export function resolveSymNodeVar(m: DaeModel, eq: DaeEq, relAddr: usize): i32 {
   let localId: i32 = symMapGet(eq.symMapPtr, eq.symMapMask, relAddr);
   if (localId >= 0) return localId + eq.varOffset;
-  let n: SymNode = changetype<SymNode>(relAddr);
+  let n: SymNode = relAddr as SymNode;
   if (n.kind == NK_IDENT) {
-    let endIdx: i32 = eq.symSubCount > 0 ? eq.varOffset + eq.symSubCount : m.varCount;
+    let endIdx: i32 = eq.varOffset + eq.symSubCount if eq.symSubCount > 0 else m.varCount;
     let vid: i32 = findVarInRange(m, eq.varOffset, endIdx, reloc(n.namePtr, eq.symDelta), n.nameLen);
     if (vid >= 0) return vid;
     return findVarInRange(m, 0, m.varCount, reloc(n.namePtr, eq.symDelta), n.nameLen);
@@ -2342,7 +1798,7 @@ function resolveSymNodeVar(m: DaeModel, eq: DaeEq, relAddr: usize): i32 {
     let mark: usize = stdArenaMark();
     let buf: usize = stdAlloc(256);
     let len: i32 = flattenMemberName(relAddr, eq.symDelta, buf, 0);
-    let endIdx: i32 = eq.symSubCount > 0 ? eq.varOffset + eq.symSubCount : m.varCount;
+    let endIdx: i32 = eq.varOffset + eq.symSubCount if eq.symSubCount > 0 else m.varCount;
     let vid: i32 = findVarInRange(m, eq.varOffset, endIdx, buf, len);
     if (vid < 0) vid = findVarInRange(m, 0, m.varCount, buf, len);
     stdArenaReset(mark);
@@ -2480,7 +1936,7 @@ function trySimplifyDynPair(m: DaeModel, lhs: i32, rhs: i32, tmpF: ptr<f64>, tmp
     }
     let v1: i32 = matchDynSimpleVar(m, lhs, tmpI);
     if (v1 >= 0) {
-      return bindVarConst(m, v1, tmpI[0] > 0 ? c : -c);
+      return bindVarConst(m, v1, c if tmpI[0] > 0 else -c);
     }
     if (c == 0.0 && lhs >= 0) {
       let le: DaeExpr = getExpr(m, lhs);
@@ -2491,12 +1947,12 @@ function trySimplifyDynPair(m: DaeModel, lhs: i32, rhs: i32, tmpF: ptr<f64>, tmp
         if (isConstDynExpr(m, le.right, tmpF)) {
           let k: f64 = tmpF[0];
           let lv: i32 = matchDynSimpleVar(m, le.left, tmpI);
-          if (lv >= 0) return bindVarConst(m, lv, tmpI[0] > 0 ? -k : k);
+          if (lv >= 0) return bindVarConst(m, lv, -k if tmpI[0] > 0 else k);
         }
         if (isConstDynExpr(m, le.left, tmpF)) {
           let k: f64 = tmpF[0];
           let rv: i32 = matchDynSimpleVar(m, le.right, tmpI);
-          if (rv >= 0) return bindVarConst(m, rv, tmpI[0] > 0 ? -k : k);
+          if (rv >= 0) return bindVarConst(m, rv, -k if tmpI[0] > 0 else k);
         }
         let va: i32 = matchDynSimpleVar(m, le.left, tmpI);
         s1 = tmpI[0];
@@ -2525,7 +1981,7 @@ function trySimplifyDynPair(m: DaeModel, lhs: i32, rhs: i32, tmpF: ptr<f64>, tmp
 function isConstSymExpr(m: DaeModel, eq: DaeEq, nodePtr: usize, outVal: ptr<f64>): bool {
   if (nodePtr == 0) return false;
   let relAddr: usize = reloc(nodePtr, eq.symDelta);
-  let n: SymNode = changetype<SymNode>(relAddr);
+  let n: SymNode = relAddr as SymNode;
   if (n.kind == NK_FLOAT) { outVal[0] = n.floatVal; return true; }
   if (n.kind == NK_INT) { outVal[0] = n.intVal as f64; return true; }
   if (n.kind == NK_IDENT || n.kind == NK_MEMBER) {
@@ -2558,7 +2014,7 @@ function isConstSymExpr(m: DaeModel, eq: DaeEq, nodePtr: usize, outVal: ptr<f64>
 function matchSymSimpleVar(m: DaeModel, eq: DaeEq, nodePtr: usize, outSign: ptr<i32>): i32 {
   if (nodePtr == 0) return -1;
   let relAddr: usize = reloc(nodePtr, eq.symDelta);
-  let n: SymNode = changetype<SymNode>(relAddr);
+  let n: SymNode = relAddr as SymNode;
   if (n.kind == NK_IDENT || n.kind == NK_MEMBER) {
     let vid: i32 = resolveSymNodeVar(m, eq, relAddr);
     let rv: i32 = resolveRootVar(m, vid);
@@ -2590,10 +2046,10 @@ function trySimplifySymPair(
     let c: f64 = tmpF[0];
     let v1: i32 = matchSymSimpleVar(m, eq, lhsPtr, tmpI);
     if (v1 >= 0) {
-      return bindVarConst(m, v1, tmpI[0] > 0 ? c : -c);
+      return bindVarConst(m, v1, c if tmpI[0] > 0 else -c);
     }
     if (c == 0.0 && lhsPtr != 0) {
-      let ln: SymNode = changetype<SymNode>(reloc(lhsPtr, eq.symDelta));
+      let ln: SymNode = reloc(lhsPtr, eq.symDelta) as SymNode;
       if (ln.kind == NK_BINARY && ln.op == TK_MINUS) {
         return trySimplifySymPair(m, eq, ln.leftPtr, ln.rightPtr, tmpF, tmpI);
       }
@@ -2601,12 +2057,12 @@ function trySimplifySymPair(
         if (isConstSymExpr(m, eq, ln.rightPtr, tmpF)) {
           let k: f64 = tmpF[0];
           let lv: i32 = matchSymSimpleVar(m, eq, ln.leftPtr, tmpI);
-          if (lv >= 0) return bindVarConst(m, lv, tmpI[0] > 0 ? -k : k);
+          if (lv >= 0) return bindVarConst(m, lv, -k if tmpI[0] > 0 else k);
         }
         if (isConstSymExpr(m, eq, ln.leftPtr, tmpF)) {
           let k: f64 = tmpF[0];
           let rv: i32 = matchSymSimpleVar(m, eq, ln.rightPtr, tmpI);
-          if (rv >= 0) return bindVarConst(m, rv, tmpI[0] > 0 ? -k : k);
+          if (rv >= 0) return bindVarConst(m, rv, -k if tmpI[0] > 0 else k);
         }
         let va: i32 = matchSymSimpleVar(m, eq, ln.leftPtr, tmpI);
         s1 = tmpI[0];
@@ -2697,7 +2153,7 @@ function collectSymIncidence(
 ): void {
   if (nodePtr == 0) return;
   let relAddr: usize = reloc(nodePtr, eq.symDelta);
-  let n: SymNode = changetype<SymNode>(relAddr);
+  let n: SymNode = relAddr as SymNode;
   if (n.kind == NK_IDENT || n.kind == NK_MEMBER) {
     let vid: i32 = resolveSymNodeVar(m, eq, relAddr);
     let rv: i32 = resolveRootVar(m, vid);
@@ -2721,7 +2177,7 @@ function collectSymIncidence(
     let curArg: usize = n.leftPtr;
     while (curArg != 0) {
       collectSymIncidence(m, eq, curArg, inDer, eqRow, pg, derNodeOf, eqTouchMask);
-      curArg = changetype<SymNode>(reloc(curArg, eq.symDelta)).nextPtr;
+      curArg = (reloc(curArg, eq.symDelta) as SymNode).nextPtr;
     }
     return;
   }
@@ -2798,7 +2254,7 @@ function normalizeOrderExpr(m: DaeModel, exprId: i32): i32 {
   if (e.kind == EXPR_DER) {
     let rv: i32 = resolveRootVar(m, e.varId);
     if (rv < 0) return addExprInternal(m, EXPR_CONST, -1, -1, -1, 0.0);
-    let ord: i32 = e.left > 1 ? e.left : 1;
+    let ord: i32 = e.left if e.left > 1 else 1;
     return addExprInternal(m, EXPR_DER, rv, ord, -1, 0.0);
   }
   if (e.kind == EXPR_NEG) return foldDynNeg(m, normalizeOrderExpr(m, e.left));
@@ -2831,7 +2287,7 @@ function diffOrderExprTime(m: DaeModel, exprId: i32): i32 {
   if (e.kind == EXPR_DER) {
     let rv: i32 = resolveRootVar(m, e.varId);
     if (rv < 0) return addExprInternal(m, EXPR_CONST, -1, -1, -1, 0.0);
-    let ord: i32 = e.left > 1 ? e.left : 1;
+    let ord: i32 = e.left if e.left > 1 else 1;
     return addExprInternal(m, EXPR_DER, rv, ord + 1, -1, 0.0);
   }
   if (e.kind == EXPR_NEG) {
@@ -2863,9 +2319,7 @@ function diffOrderExprTime(m: DaeModel, exprId: i32): i32 {
       let du: i32 = diffOrderExprTime(m, e.left);
       if (c == 1.0) return du;
       let cExpr: i32 = addExprInternal(m, EXPR_CONST, -1, -1, -1, c);
-      let pExpr: i32 = c == 2.0
-        ? e.left
-        : addExprInternal(m, EXPR_POW, -1, e.left, addExprInternal(m, EXPR_CONST, -1, -1, -1, c - 1.0), 0.0);
+      let pExpr: i32 = e.left if c == 2.0 else addExprInternal(m, EXPR_POW, -1, e.left, addExprInternal(m, EXPR_CONST, -1, -1, -1, c - 1.0), 0.0);
       return foldDynMul(m, foldDynMul(m, cExpr, pExpr), du);
     }
   }
@@ -2923,17 +2377,17 @@ function evalOrderExprDual(
     }
     let v: DaeVar = getVar(m, rv);
     if (v.isParam != 0 || v.variability != DAE_VAR_CONTINUOUS || v.aliasTo == ALIAS_CONST) {
-      slot[0] = v.aliasTo == ALIAS_CONST ? v.aliasConst : v.startVal;
+      slot[0] = v.aliasConst if v.aliasTo == ALIAS_CONST else v.startVal;
       slot[1] = 0.0;
       return;
     }
     slot[0] = v.startVal;
-    slot[1] = (v.activeIdx == seedBaseU && seedOrd == 0) ? 1.0 : 0.0;
+    slot[1] = 1.0 if (v.activeIdx == seedBaseU && seedOrd == 0) else 0.0;
     return;
   }
   if (e.kind == EXPR_DER) {
     let rv: i32 = resolveRootVar(m, e.varId);
-    let ord: i32 = e.left > 1 ? e.left : 1;
+    let ord: i32 = e.left if e.left > 1 else 1;
     slot[0] = 0.0;
     if (rv >= 0 && getVar(m, rv).activeIdx == seedBaseU && ord == seedOrd) {
       slot[1] = 1.0;
@@ -2989,13 +2443,13 @@ function evalOrderExprDual(
     slot[0] = lv * rv;
     slot[1] = ld * rv + lv * rd;
   } else if (e.kind == EXPR_DIV) {
-    slot[0] = rv != 0.0 ? lv / rv : 0.0;
-    slot[1] = rv != 0.0 ? (ld * rv - lv * rd) / (rv * rv) : 0.0;
+    slot[0] = lv / rv if rv != 0.0 else 0.0;
+    slot[1] = (ld * rv - lv * rd) / (rv * rv) if rv != 0.0 else 0.0;
   } else if (e.kind == EXPR_POW) {
     let ei: i32 = rv as i32;
     if ((ei as f64) == rv && ei >= 0 && ei <= 16) {
       slot[0] = powConstF64(lv, ei);
-      slot[1] = ei == 0 ? 0.0 : (ei as f64) * powConstF64(lv, ei - 1) * ld;
+      slot[1] = 0.0 if ei == 0 else (ei as f64) * powConstF64(lv, ei - 1) * ld;
     } else {
       slot[0] = 0.0;
       slot[1] = 0.0;
@@ -3070,7 +2524,7 @@ function markPEqIncidence(
     if (rv < 0) return;
     let v: DaeVar = getVar(m, rv);
     if (v.activeIdx >= 0) {
-      let ord: i32 = e.left > 1 ? e.left : 1;
+      let ord: i32 = e.left if e.left > 1 else 1;
       let pv: i32 = getOrCreatePVarNode(st, v.activeIdx, ord);
       if (pv >= 0) st.eqTouch[peIdx * st.maxPVars + pv] = 1;
       let p0: i32 = getOrCreatePVarNode(st, v.activeIdx, 0);
@@ -3171,7 +2625,7 @@ function rewriteReducedExpr(
     if (rv < 0) return exprId;
     let v: DaeVar = getVar(m, rv);
     if (v.activeIdx < 0) return exprId;
-    let ord: i32 = e.left > 1 ? e.left : 1;
+    let ord: i32 = e.left if e.left > 1 else 1;
     let p: i32 = getOrCreatePVarNode(st, v.activeIdx, ord);
     if (p < 0) return exprId;
     if (isDummy[p] != 0 && finalVarId[p] >= 0) {
@@ -3206,9 +2660,9 @@ function rewriteReducedExpr(
     }
     return exprId;
   }
-  let nVar: i32 = e.kind == EXPR_IF ? rewriteReducedExpr(m, st, e.varId, isDummy, finalVarId) : e.varId;
-  let nl: i32 = e.left >= 0 ? rewriteReducedExpr(m, st, e.left, isDummy, finalVarId) : -1;
-  let nr: i32 = e.right >= 0 ? rewriteReducedExpr(m, st, e.right, isDummy, finalVarId) : -1;
+  let nVar: i32 = rewriteReducedExpr(m, st, e.varId, isDummy, finalVarId) if e.kind == EXPR_IF else e.varId;
+  let nl: i32 = rewriteReducedExpr(m, st, e.left, isDummy, finalVarId) if e.left >= 0 else -1;
+  let nr: i32 = rewriteReducedExpr(m, st, e.right, isDummy, finalVarId) if e.right >= 0 else -1;
   return addExprInternal(m, e.kind, nVar, nl, nr, e.val);
 }
 
@@ -3229,7 +2683,7 @@ function daeReduceIndexInternal(
   let maxPVars: i32 = nVars * 8 + 16;
   let maxPEqs: i32 = nEqs * 8 + 16;
   let stPtr: usize = stdAlloc(sizeof(PantelidesIdxState));
-  let st: PantelidesIdxState = changetype<PantelidesIdxState>(stPtr);
+  let st: PantelidesIdxState = stPtr as PantelidesIdxState;
   st.nVars = nVars;
   st.maxPVars = maxPVars;
   st.pVarCount = nVars;
@@ -3558,7 +3012,7 @@ function trySimplifySymResidual(
   tmpI: ptr<i32>
 ): bool {
   if (unrelPtr == 0) return false;
-  let sn: SymNode = changetype<SymNode>(reloc(unrelPtr, eq.symDelta));
+  let sn: SymNode = reloc(unrelPtr, eq.symDelta) as SymNode;
   let v0: i32 = matchSymSimpleVar(m, eq, unrelPtr, tmpI);
   if (v0 >= 0) return bindVarConst(m, v0, 0.0);
   if (sn.kind == NK_BINARY && sn.op == TK_MINUS) {
@@ -3568,12 +3022,12 @@ function trySimplifySymResidual(
     if (isConstSymExpr(m, eq, sn.rightPtr, tmpF)) {
       let k: f64 = tmpF[0];
       let lv: i32 = matchSymSimpleVar(m, eq, sn.leftPtr, tmpI);
-      if (lv >= 0) return bindVarConst(m, lv, tmpI[0] > 0 ? -k : k);
+      if (lv >= 0) return bindVarConst(m, lv, -k if tmpI[0] > 0 else k);
     }
     if (isConstSymExpr(m, eq, sn.leftPtr, tmpF)) {
       let k: f64 = tmpF[0];
       let rv: i32 = matchSymSimpleVar(m, eq, sn.rightPtr, tmpI);
-      if (rv >= 0) return bindVarConst(m, rv, tmpI[0] > 0 ? -k : k);
+      if (rv >= 0) return bindVarConst(m, rv, -k if tmpI[0] > 0 else k);
     }
     let va: i32 = matchSymSimpleVar(m, eq, sn.leftPtr, tmpI);
     let s1: i32 = tmpI[0];
@@ -3586,9 +3040,9 @@ function trySimplifySymResidual(
   return false;
 }
 
-export fn daeStructuralSimplify(modelPtr: usize): i32 {
+export function daeStructuralSimplify(modelPtr: usize): i32 {
   if (modelPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(modelPtr);
+  let m: DaeModel = modelPtr as DaeModel;
 
   // Reset prior simplification metadata cleanly
   for (let i: i32 = 0; i < m.varCount; i++) {
@@ -3617,7 +3071,7 @@ export fn daeStructuralSimplify(modelPtr: usize): i32 {
       if (eq.eliminated != 0 || eq.isInitial != 0) continue;
       let ok: bool = false;
       if (eq.isSym != 0) {
-        let sn: SymNode = changetype<SymNode>(eq.symNodePtr);
+        let sn: SymNode = eq.symNodePtr as SymNode;
         if ((sn.kind == NK_ASSIGN && sn.op == TK_EQ) || (sn.kind == NK_BINARY && sn.op == TK_EQEQ)) {
           ok = trySimplifySymPair(m, eq, sn.leftPtr, sn.rightPtr, tmpF, tmpI);
         } else {
@@ -3674,7 +3128,7 @@ export fn daeStructuralSimplify(modelPtr: usize): i32 {
       m.sccCount = 0;
       m.tearCount = 0;
       m.eqOfActiveVarPtr = 0;
-      m.structuralSingular = nEqs == nVars ? 0 : (nEqs > nVars ? nEqs - nVars : nVars - nEqs);
+      m.structuralSingular = 0 if nEqs == nVars else (nEqs - nVars if nEqs > nVars else nVars - nEqs);
       m.simplified = 1;
       return 0;
     }
@@ -3726,7 +3180,7 @@ export fn daeStructuralSimplify(modelPtr: usize): i32 {
       let eq: DaeEq = getEq(m, activeEqs[r]);
       let rowSlice: ptr<i32> = (touchMat as usize + ((r * nVars * 4) as usize)) as ptr<i32>;
       if (eq.isSym != 0) {
-        let sn: SymNode = changetype<SymNode>(eq.symNodePtr);
+        let sn: SymNode = eq.symNodePtr as SymNode;
         if ((sn.kind == NK_ASSIGN && sn.op == TK_EQ) || (sn.kind == NK_BINARY && sn.op == TK_EQEQ)) {
           collectSymIncidence(m, eq, sn.leftPtr, false, r, pg, derNodeOf, rowSlice);
           collectSymIncidence(m, eq, sn.rightPtr, false, r, pg, derNodeOf, rowSlice);
@@ -3749,12 +3203,12 @@ export fn daeStructuralSimplify(modelPtr: usize): i32 {
   m.structuralSingular = singular;
 
   // Recover Pantelides equation->variable matching for BLT causalization
-  let asg: ptr<i32> = (changetype<PantelidesGraphPtrShim>(pg)).assignPtr as ptr<i32>;
+  let asg: ptr<i32> = (pg as PantelidesGraphPtrShim).assignPtr as ptr<i32>;
   let eqOfVar: ptr<i32> = stdAlloc(nVars * 4) as ptr<i32>;
   for (let u: i32 = 0; u < nVars; u++) {
-    let pNode: i32 = derNodeOf[u] >= 0 ? derNodeOf[u] : u;
+    let pNode: i32 = derNodeOf[u] if derNodeOf[u] >= 0 else u;
     let matchedEq: i32 = asg[pNode];
-    eqOfVar[u] = matchedEq >= 0 ? matchedEq : (u < nEqs ? u : 0);
+    eqOfVar[u] = matchedEq if matchedEq >= 0 else (u if u < nEqs else 0);
   }
   m.eqOfActiveVarPtr = eqOfVar as usize;
 
@@ -3833,7 +3287,7 @@ struct PantelidesGraphPtrShim {
 function powConstF64(base: f64, exp: i32): f64 {
   if (exp == 0) return 1.0;
   let neg: bool = exp < 0;
-  let e: i32 = neg ? -exp : exp;
+  let e: i32 = -exp if neg else exp;
   let acc: f64 = 1.0;
   let b: f64 = base;
   while (e > 0) {
@@ -3841,7 +3295,7 @@ function powConstF64(base: f64, exp: i32): f64 {
     b = b * b;
     e = e >> 1;
   }
-  return neg ? 1.0 / acc : acc;
+  return 1.0 / acc if neg else acc;
 }
 
 function lnApprox(x: f64): f64 {
@@ -3874,7 +3328,7 @@ function evalPowF64(base: f64, exp: f64): f64 {
   if ((ei as f64) == exp && ei >= -64 && ei <= 64) {
     return powConstF64(base, ei);
   }
-  if (base == 0.0) return exp > 0.0 ? 0.0 : 1.0;
+  if (base == 0.0) return 0.0 if exp > 0.0 else 1.0;
   if (base > 0.0) return expApprox(exp * lnApprox(base));
   return 0.0;
 }
@@ -3927,7 +3381,7 @@ function evalCustomOp(opId: i32, args: ptr<f64>, nArgs: i32, outPartials: ptr<f6
     if (op.paramPtr == 0 || pCnt <= 0) return 0.0;
     let y: f64 = p[0];
     for (let i: i32 = 0; i < nArgs; i++) {
-      let w: f64 = (i + 1 < pCnt) ? p[i + 1] : op.tangentSlope;
+      let w: f64 = p[i + 1] if (i + 1 < pCnt) else op.tangentSlope;
       y += w * args[i];
       if (hasOut) outPartials[i] = w;
     }
@@ -3966,7 +3420,7 @@ function evalCustomOp(opId: i32, args: ptr<f64>, nArgs: i32, outPartials: ptr<f6
       let y1: f64 = p[(i + 1) * 2 + 1];
       if (u <= x1) {
         let dx: f64 = x1 - x0;
-        let sl: f64 = dx != 0.0 ? (y1 - y0) / dx : 0.0;
+        let sl: f64 = (y1 - y0) / dx if dx != 0.0 else 0.0;
         if (hasOut) outPartials[0] = sl;
         return y0 + sl * (u - x0);
       }
@@ -3994,8 +3448,8 @@ function evalCustomOp(opId: i32, args: ptr<f64>, nArgs: i32, outPartials: ptr<f6
       let a: f64 = 0.0;
       let da: f64 = 0.0;
       if (actKind == 1) {
-        a = z > 0.0 ? z : 0.0;
-        da = z > 0.0 ? 1.0 : 0.0;
+        a = z if z > 0.0 else 0.0;
+        da = 1.0 if z > 0.0 else 0.0;
       } else if (actKind == 2) {
         a = sigmoidApprox(z);
         da = a * (1.0 - a);
@@ -4039,9 +3493,9 @@ function evalCustomOp(opId: i32, args: ptr<f64>, nArgs: i32, outPartials: ptr<f6
     return sv;
   }
   if (kind == CUSTOM_OP_RELU) {
-    let leak: f64 = (op.paramPtr != 0 && pCnt > 0) ? p[0] : 0.0;
-    if (hasOut) outPartials[0] = u > 0.0 ? 1.0 : leak;
-    return u > 0.0 ? u : leak * u;
+    let leak: f64 = p[0] if (op.paramPtr != 0 && pCnt > 0) else 0.0;
+    if (hasOut) outPartials[0] = 1.0 if u > 0.0 else leak;
+    return u if u > 0.0 else leak * u;
   }
   if (kind == CUSTOM_OP_SOFTPLUS) {
     if (u > 30.0) {
@@ -4058,16 +3512,16 @@ function evalCustomOp(opId: i32, args: ptr<f64>, nArgs: i32, outPartials: ptr<f6
     return u * u;
   }
   if (kind == CUSTOM_OP_ABS) {
-    if (hasOut) outPartials[0] = u > 0.0 ? 1.0 : (u < 0.0 ? -1.0 : 0.0);
+    if (hasOut) outPartials[0] = 1.0 if u > 0.0 else (-1.0 if u < 0.0 else 0.0);
     return absF64(u);
   }
   if (kind == CUSTOM_OP_POW) {
-    let expVal: f64 = nArgs >= 2 ? args[1] : ((op.paramPtr != 0 && pCnt > 0) ? p[0] : op.tangentSlope);
+    let expVal: f64 = args[1] if nArgs >= 2 else (p[0] if (op.paramPtr != 0 && pCnt > 0) else op.tangentSlope);
     let ei: i32 = expVal as i32;
     if ((ei as f64) == expVal && ei >= -64 && ei <= 64) {
       let y: f64 = powConstF64(u, ei);
       if (hasOut) {
-        outPartials[0] = ei == 0 ? 0.0 : (ei as f64) * powConstF64(u, ei - 1);
+        outPartials[0] = 0.0 if ei == 0 else (ei as f64) * powConstF64(u, ei - 1);
         if (nArgs >= 2 && u > 0.0) outPartials[1] = y * lnApprox(u);
       }
       return y;
@@ -4097,7 +3551,7 @@ function evalCustomOp(opId: i32, args: ptr<f64>, nArgs: i32, outPartials: ptr<f6
   if (kind == CUSTOM_OP_ASIN) {
     if (hasOut) {
       let d2: f64 = 1.0 - u * u;
-      outPartials[0] = d2 > 1.0e-15 ? (1.0 / sqrtF64(d2)) : 0.0;
+      outPartials[0] = (1.0 / sqrtF64(d2)) if d2 > 1.0e-15 else 0.0;
     }
     if (u < -1.0) return asinF64(-1.0);
     if (u > 1.0) return asinF64(1.0);
@@ -4106,7 +3560,7 @@ function evalCustomOp(opId: i32, args: ptr<f64>, nArgs: i32, outPartials: ptr<f6
   if (kind == CUSTOM_OP_ACOS) {
     if (hasOut) {
       let d2: f64 = 1.0 - u * u;
-      outPartials[0] = d2 > 1.0e-15 ? (-1.0 / sqrtF64(d2)) : 0.0;
+      outPartials[0] = (-1.0 / sqrtF64(d2)) if d2 > 1.0e-15 else 0.0;
     }
     if (u < -1.0) return acosF64(-1.0);
     if (u > 1.0) return acosF64(1.0);
@@ -4117,7 +3571,7 @@ function evalCustomOp(opId: i32, args: ptr<f64>, nArgs: i32, outPartials: ptr<f6
     return atanF64(u);
   }
   if (kind == CUSTOM_OP_ATAN2) {
-    let x2v: f64 = nArgs >= 2 ? args[1] : 1.0;
+    let x2v: f64 = args[1] if nArgs >= 2 else 1.0;
     if (hasOut) {
       let r2: f64 = u * u + x2v * x2v;
       if (r2 > 1.0e-30) {
@@ -4156,7 +3610,7 @@ function evalCustomOp(opId: i32, args: ptr<f64>, nArgs: i32, outPartials: ptr<f6
     return ceilF64(u);
   }
   if (kind == CUSTOM_OP_MOD) {
-    let bv: f64 = nArgs >= 2 ? args[1] : 1.0;
+    let bv: f64 = args[1] if nArgs >= 2 else 1.0;
     if (bv == 0.0) return 0.0;
     let q: f64 = floorF64(u / bv);
     if (hasOut) {
@@ -4166,7 +3620,7 @@ function evalCustomOp(opId: i32, args: ptr<f64>, nArgs: i32, outPartials: ptr<f6
     return u - q * bv;
   }
   if (kind == CUSTOM_OP_REM) {
-    let bv: f64 = nArgs >= 2 ? args[1] : 1.0;
+    let bv: f64 = args[1] if nArgs >= 2 else 1.0;
     if (bv == 0.0) return 0.0;
     let q: f64 = truncF64(u / bv);
     if (hasOut) {
@@ -4186,7 +3640,7 @@ function evalCustomOp(opId: i32, args: ptr<f64>, nArgs: i32, outPartials: ptr<f6
     return val;
   }
   if (kind == CUSTOM_OP_TABLE2D) {
-    let u2: f64 = nArgs >= 2 ? args[1] : 0.0;
+    let u2: f64 = args[1] if nArgs >= 2 else 0.0;
     let val: f64 = daeTable2DEval(op.paramPtr, u, u2);
     if (hasOut) {
       let eps: f64 = 1.0e-6;
@@ -4247,12 +3701,12 @@ function evalVarDualSlot(
       slot[0] = v.curVal;
       slot[1] = 0.0;
     } else {
-      slot[0] = v.aliasTo == ALIAS_CONST ? v.aliasConst : v.startVal;
+      slot[0] = v.aliasConst if v.aliasTo == ALIAS_CONST else v.startVal;
       slot[1] = 0.0;
     }
     return;
   }
-  let aIdx: i32 = m.simplified != 0 ? v.activeIdx : unsimplifiedUnknownIdx(m, rv);
+  let aIdx: i32 = v.activeIdx if m.simplified != 0 else unsimplifiedUnknownIdx(m, rv);
   if (aIdx < 0 || (xVals as usize) == 0) {
     slot[0] = v.curVal;
     slot[1] = 0.0;
@@ -4264,7 +3718,7 @@ function evalVarDualSlot(
       let sIdx: i32 = initMap[aIdx];
       if (sIdx >= 0) {
         slot[0] = (m.initDerPtr as ptr<f64>)[sIdx];
-        slot[1] = (m.activeVarCount + sIdx) == seedCol ? 1.0 : 0.0;
+        slot[1] = 1.0 if (m.activeVarCount + sIdx) == seedCol else 0.0;
       } else {
         slot[0] = 0.0;
         slot[1] = 0.0;
@@ -4272,20 +3726,20 @@ function evalVarDualSlot(
       return;
     }
     if (dt > 0.0) {
-      let prev: f64 = (xPrev as usize) != 0 ? xPrev[aIdx] : 0.0;
+      let prev: f64 = xPrev[aIdx] if (xPrev as usize) != 0 else 0.0;
       if (m.useBdf2Step != 0 && m.xPrev2Ptr != 0) {
         let prev2Arr: ptr<f64> = m.xPrev2Ptr as ptr<f64>;
         let prev2: f64 = prev2Arr[aIdx];
         if (m.bdfC0 != 0.0) {
           slot[0] = m.bdfC0 * xVals[aIdx] + m.bdfC1 * prev + m.bdfC2 * prev2;
-          slot[1] = aIdx == seedCol ? m.bdfC0 : 0.0;
+          slot[1] = m.bdfC0 if aIdx == seedCol else 0.0;
         } else {
           slot[0] = (3.0 * xVals[aIdx] - 4.0 * prev + prev2) / (2.0 * dt);
-          slot[1] = aIdx == seedCol ? (1.5 / dt) : 0.0;
+          slot[1] = (1.5 / dt) if aIdx == seedCol else 0.0;
         }
       } else {
         slot[0] = (xVals[aIdx] - prev) / dt;
-        slot[1] = aIdx == seedCol ? (1.0 / dt) : 0.0;
+        slot[1] = (1.0 / dt) if aIdx == seedCol else 0.0;
       }
     } else {
       slot[0] = 0.0;
@@ -4294,7 +3748,7 @@ function evalVarDualSlot(
     return;
   }
   slot[0] = xVals[aIdx];
-  slot[1] = aIdx == seedCol ? 1.0 : 0.0;
+  slot[1] = 1.0 if aIdx == seedCol else 0.0;
 }
 
 function evalDynDualSlot(
@@ -4352,7 +3806,7 @@ function evalDynDualSlot(
       let vc: DaeVar = getVar(m, rvChg);
       let curV: f64 = vc.curVal;
       if (vc.isParam == 0 && vc.variability == DAE_VAR_CONTINUOUS && vc.aliasTo == ALIAS_ACTIVE) {
-        let aIdx: i32 = m.simplified != 0 ? vc.activeIdx : unsimplifiedUnknownIdx(m, rvChg);
+        let aIdx: i32 = vc.activeIdx if m.simplified != 0 else unsimplifiedUnknownIdx(m, rvChg);
         if (aIdx >= 0 && (xVals as usize) != 0) curV = xVals[aIdx];
       }
       if (m.isInitialPhase == 0 && curV != vc.preVal) chgOut = 1.0;
@@ -4362,12 +3816,12 @@ function evalDynDualSlot(
     return;
   }
   if (e.kind == EXPR_INITIAL) {
-    slot[0] = m.isInitialPhase != 0 ? 1.0 : 0.0;
+    slot[0] = 1.0 if m.isInitialPhase != 0 else 0.0;
     slot[1] = 0.0;
     return;
   }
   if (e.kind == EXPR_TERMINAL) {
-    slot[0] = m.isTerminalPhase != 0 ? 1.0 : 0.0;
+    slot[0] = 1.0 if m.isTerminalPhase != 0 else 0.0;
     slot[1] = 0.0;
     return;
   }
@@ -4466,7 +3920,7 @@ function evalDynDualSlot(
     let ei: i32 = rv as i32;
     if ((ei as f64) == rv && ei >= -64 && ei <= 64) {
       let val: f64 = powConstF64(lv, ei);
-      let d: f64 = ei == 0 ? 0.0 : (ei as f64) * powConstF64(lv, ei - 1) * ld;
+      let d: f64 = 0.0 if ei == 0 else (ei as f64) * powConstF64(lv, ei - 1) * ld;
       if (rd != 0.0 && lv > 0.0) d += val * lnApprox(lv) * rd;
       slot[0] = val;
       slot[1] = d;
@@ -4511,7 +3965,7 @@ function evalSymDualSlot(
     return;
   }
   let relAddr: usize = reloc(nodePtr, eq.symDelta);
-  let n: SymNode = changetype<SymNode>(relAddr);
+  let n: SymNode = relAddr as SymNode;
   if (n.kind == NK_FLOAT) {
     slot[0] = n.floatVal;
     slot[1] = 0.0;
@@ -4532,7 +3986,7 @@ function evalSymDualSlot(
     if (symLitEq(cname, n.nameLen, "der" as usize)) {
       if (n.leftPtr != 0) {
         let argAddr: usize = reloc(n.leftPtr, eq.symDelta);
-        let argN: SymNode = changetype<SymNode>(argAddr);
+        let argN: SymNode = argAddr as SymNode;
         if (argN.kind == NK_IDENT || argN.kind == NK_MEMBER) {
           let vid: i32 = resolveSymNodeVar(m, eq, argAddr);
           evalVarDualSlot(m, vid, true, xVals, seedCol, xPrev, dt, slot);
@@ -4547,7 +4001,7 @@ function evalSymDualSlot(
     let ac: usize = n.leftPtr;
     while (ac != 0) {
       nArgs += 1;
-      ac = changetype<SymNode>(reloc(ac, eq.symDelta)).nextPtr;
+      ac = (reloc(ac, eq.symDelta) as SymNode).nextPtr;
     }
     let opId: i32 = resolveBuiltinOrCustomOp(cname, n.nameLen, nArgs);
     if (opId >= 0 && nArgs > 0 && nArgs <= MAX_CUSTOM_ARITY) {
@@ -4562,7 +4016,7 @@ function evalSymDualSlot(
         argVals[ai] = slot[0];
         argDers[ai] = slot[1];
         ai += 1;
-        curA = changetype<SymNode>(reloc(curA, eq.symDelta)).nextPtr;
+        curA = (reloc(curA, eq.symDelta) as SymNode).nextPtr;
       }
       let val: f64 = evalCustomOp(opId, argVals, nArgs, partials);
       let derAcc: f64 = 0.0;
@@ -4609,7 +4063,7 @@ function evalSymDualSlot(
     } else if (n.op == TK_CARET) {
       let expI: i32 = rv as i32;
       slot[0] = powConstF64(lv, expI);
-      slot[1] = expI == 0 ? 0.0 : (expI as f64) * powConstF64(lv, expI - 1) * ld;
+      slot[1] = 0.0 if expI == 0 else (expI as f64) * powConstF64(lv, expI - 1) * ld;
     } else {
       slot[0] = 0.0;
       slot[1] = 0.0;
@@ -4632,7 +4086,7 @@ function evalEqDualSlot(
   let eq: DaeEq = getEq(m, eqId);
   if (eq.isSym != 0) {
     // eq.symNodePtr is already relocated
-    let sn: SymNode = changetype<SymNode>(eq.symNodePtr);
+    let sn: SymNode = eq.symNodePtr as SymNode;
     if ((sn.kind == NK_ASSIGN && sn.op == TK_EQ) || (sn.kind == NK_BINARY && sn.op == TK_EQEQ)) {
       evalSymDualSlot(m, eq, sn.leftPtr, xVals, seedCol, xPrev, dt, slot);
       let lv: f64 = slot[0];
@@ -4654,9 +4108,9 @@ function evalEqDualSlot(
 // Linearization (daeLinearize) & Time-Domain Backward Euler + Newton (daeSolve)
 // ============================================================================
 
-export fn daeLinearize(modelPtr: usize, x0Ptr: ptr<f64>, outJPtr: ptr<f64>): i32 {
+export function daeLinearize(modelPtr: usize, x0Ptr: ptr<f64>, outJPtr: ptr<f64>): i32 {
   if (modelPtr == 0 || x0Ptr == 0 || outJPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(modelPtr);
+  let m: DaeModel = modelPtr as DaeModel;
   if (m.simplified == 0) {
     daeStructuralSimplify(modelPtr);
   }
@@ -4865,7 +4319,7 @@ function syncVarsFromVec(m: DaeModel, n: i32, activeVars: ptr<i32>, xVec: ptr<f6
       let rva: i32 = resolveRootVar(m, i);
       if (rva >= 0) {
         let rRoot: DaeVar = getVar(m, rva);
-        va.curVal = rRoot.aliasTo == ALIAS_CONST ? rRoot.aliasConst : rRoot.curVal;
+        va.curVal = rRoot.aliasConst if rRoot.aliasTo == ALIAS_CONST else rRoot.curVal;
       }
     }
   }
@@ -4989,7 +4443,7 @@ function solveInitNK(
           let af: f64 = daeAbs(fv);
           if (af > maxRes) maxRes = af;
         }
-        jInit[row * nTot + col] = col == aIdx ? 1.0 : 0.0;
+        jInit[row * nTot + col] = 1.0 if col == aIdx else 0.0;
       }
     }
     if (maxRes < 1.0e-11) {
@@ -5022,7 +4476,7 @@ function solveInitNK(
         let si: i32 = stateMap[i];
         if (si >= 0) {
           let dv: f64 = zVec[n + si];
-          xdotActiveOut[i] = (dv == dv && dv < 1.0e300 && dv > -1.0e300) ? dv : 0.0;
+          xdotActiveOut[i] = dv if (dv == dv && dv < 1.0e300 && dv > -1.0e300) else 0.0;
         } else {
           xdotActiveOut[i] = 0.0;
         }
@@ -5046,7 +4500,7 @@ function solveConsistentInit(
 ): void {
   if (n <= 0) return;
   let mark: usize = stdArenaMark();
-  let initEqs: ptr<i32> = stdAlloc((m.eqCount > 0 ? m.eqCount : 1) * 4) as ptr<i32>;
+  let initEqs: ptr<i32> = stdAlloc((m.eqCount if m.eqCount > 0 else 1) * 4) as ptr<i32>;
   let initHasVar: ptr<i32> = stdAlloc(n * 4) as ptr<i32>;
   let initHasDer: ptr<i32> = stdAlloc(n * 4) as ptr<i32>;
   let tmpVarFlags: ptr<i32> = stdAlloc(n * 4) as ptr<i32>;
@@ -5122,8 +4576,8 @@ function solveConsistentInit(
   let ok: bool = false;
   if (nInit > 0 && nInit <= k && (nInit == k || anyZeroOrDer)) {
     let nPins: i32 = k - nInit;
-    let pinActiveIdx: ptr<i32> = stdAlloc((nPins > 0 ? nPins : 1) * 4) as ptr<i32>;
-    let statePinned: ptr<i32> = stdAlloc((k > 0 ? k : 1) * 4) as ptr<i32>;
+    let pinActiveIdx: ptr<i32> = stdAlloc((nPins if nPins > 0 else 1) * 4) as ptr<i32>;
+    let statePinned: ptr<i32> = stdAlloc((k if k > 0 else 1) * 4) as ptr<i32>;
     let pPos: i32 = 0;
     for (let s: i32 = 0; s < k && pPos < nPins; s++) {
       let aIdx: i32 = stateActiveIdx[s];
@@ -5154,16 +4608,16 @@ function solveConsistentInit(
   }
 
   if (!ok) {
-    let pinAll: ptr<i32> = stdAlloc((k > 0 ? k : 1) * 4) as ptr<i32>;
+    let pinAll: ptr<i32> = stdAlloc((k if k > 0 else 1) * 4) as ptr<i32>;
     for (let s: i32 = 0; s < k; s++) pinAll[s] = stateActiveIdx[s];
     solveInitNK(m, n, k, activeVars, activeEqs, initEqs, 0, pinAll, xVec, xdotActiveOut, stateMap, slot);
   }
   stdArenaReset(mark);
 }
 
-export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>): i32 {
+export function daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>): i32 {
   if (modelPtr == 0 || steps <= 0 || tEnd <= 0.0 || outStates == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(modelPtr);
+  let m: DaeModel = modelPtr as DaeModel;
   if (m.simplified == 0) {
     daeStructuralSimplify(modelPtr);
   }
@@ -5244,7 +4698,7 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
   }
 
   // Collect continuous relation crossing expressions in active equations (depending on time or continuous vars)
-  let maxIfCond: i32 = m.exprCount > 0 ? m.exprCount : 1;
+  let maxIfCond: i32 = m.exprCount if m.exprCount > 0 else 1;
   let ifCondIds: ptr<i32> = stdAlloc(maxIfCond * 4) as ptr<i32>;
   let ifCondCntBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
   ifCondCntBox[0] = 0;
@@ -5302,14 +4756,14 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
     let ee: DaeExpr = getExpr(m, ei);
     if (ee.kind == EXPR_EDGE) {
       evalDynDualSlot(m, ee.left, xVec, -1, xVec, 0.0, slot);
-      ee.varId = slot[0] > 0.5 ? 1 : 0;
+      ee.varId = 1 if slot[0] > 0.5 else 0;
     }
   }
   for (let wi: i32 = 0; wi < m.whenCount; wi++) {
     let w0: DaeWhenClause = getWhen(m, wi);
     if (w0.isAlgorithm == 0 && w0.condExprId >= 0) {
       evalDynDualSlot(m, w0.condExprId, xVec, -1, xVec, 0.0, slot);
-      let initC: i32 = slot[0] > 0.5 ? 1 : 0;
+      let initC: i32 = 1 if slot[0] > 0.5 else 0;
       let ce0: DaeExpr = getExpr(m, w0.condExprId);
       if (initC != 0 && (ce0.kind == EXPR_SAMPLE || ce0.kind == EXPR_INITIAL)) {
         m.lastEventTime = 0.0;
@@ -5327,7 +4781,7 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
           let tv0: DaeVar = getVar(m, w0.targetVarId);
           let nv0: f64 = slot[0];
           if (tv0.varType == DAE_TYPE_INT || tv0.varType == DAE_TYPE_ENUM) nv0 = (nv0 as i32) as f64;
-          else if (tv0.varType == DAE_TYPE_BOOL) nv0 = nv0 > 0.5 ? 1.0 : 0.0;
+          else if (tv0.varType == DAE_TYPE_BOOL) nv0 = 1.0 if nv0 > 0.5 else 0.0;
           tv0.curVal = nv0;
           if (w0.actionKind == DAE_ACT_REINIT && tv0.activeIdx >= 0) {
             xVec[tv0.activeIdx] = nv0;
@@ -5359,7 +4813,7 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
   if (m.terminated != 0) {
     m.isInitialPhase = 0;
     stdArenaReset(mark);
-    return m.assertFailed != 0 ? -2 : n;
+    return -2 if m.assertFailed != 0 else n;
   }
 
   let dtOut: f64 = tEnd / (steps as f64);
@@ -5372,8 +4826,8 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
   let rtol: f64 = 8.0e-6;
   let atol: f64 = 1.0e-8;
   let hadReinit: bool = false;
-  let reinitFired: ptr<i32> = stdAlloc((m.whenCount > 0 ? m.whenCount : 1) * 4) as ptr<i32>;
-  let reinitVals: ptr<f64> = stdAlloc((m.whenCount > 0 ? m.whenCount : 1) * 8) as ptr<f64>;
+  let reinitFired: ptr<i32> = stdAlloc((m.whenCount if m.whenCount > 0 else 1) * 4) as ptr<i32>;
+  let reinitVals: ptr<f64> = stdAlloc((m.whenCount if m.whenCount > 0 else 1) * 8) as ptr<f64>;
 
   for (let s: i32 = 0; s < steps; s++) {
     let tEndStep: f64 = ((s + 1) as f64) * dtOut;
@@ -5383,13 +4837,13 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
     while (tSub < tEndStep - 1.0e-12 * dtOut && subCount < 512 && m.terminated == 0) {
       subCount += 1;
       let tRem: f64 = tEndStep - tSub;
-      let hTry: f64 = hCur < tRem ? hCur : tRem;
+      let hTry: f64 = hCur if hCur < tRem else tRem;
       if (tRem - hTry < 1.0e-9 * dtOut || subCount >= 500) {
         hTry = tRem;
       }
 
       m.isInitialPhase = 0;
-      m.isTerminalPhase = (s == steps - 1 && tSub + hTry >= tEndStep - 1.0e-12 * dtOut) ? 1 : 0;
+      m.isTerminalPhase = 1 if (s == steps - 1 && tSub + hTry >= tEndStep - 1.0e-12 * dtOut) else 0;
       m.prevTime = tSub;
       m.curTime = tSub + hTry;
       for (let i: i32 = 0; i < m.varCount; i++) {
@@ -5475,7 +4929,7 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
           if (isStateActive[i] == 0) continue;
           let ax: f64 = daeAbs(xVec[i]);
           let ap: f64 = daeAbs(xPrev[i]);
-          let sc: f64 = atol + rtol * (ax > ap ? ax : ap);
+          let sc: f64 = atol + rtol * (ax if ax > ap else ap);
           let eVal: f64 = (daeAbs(xVec[i] - xPred[i]) * 0.25) / sc;
           if (eVal > errNorm) errNorm = eVal;
         }
@@ -5491,7 +4945,7 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
           if (isStateActive[i] == 0) continue;
           let ax: f64 = daeAbs(xVec[i]);
           let ap: f64 = daeAbs(xPrev[i]);
-          let sc: f64 = atol + rtol * (ax > ap ? ax : ap);
+          let sc: f64 = atol + rtol * (ax if ax > ap else ap);
           let eVal: f64 = (daeAbs(xVec[i] - xPred[i]) * 0.15) / sc;
           if (eVal > errNorm) errNorm = eVal;
         }
@@ -5507,7 +4961,7 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
           if (isStateActive[i] == 0) continue;
           let ax: f64 = daeAbs(xVec[i]);
           let ap: f64 = daeAbs(xPrev[i]);
-          let sc: f64 = atol + rtol * (ax > ap ? ax : ap);
+          let sc: f64 = atol + rtol * (ax if ax > ap else ap);
           let eVal: f64 = (daeAbs(xVec[i] - xPred[i]) * 0.5) / sc;
           if (eVal > errNorm) errNorm = eVal;
         }
@@ -5531,10 +4985,10 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
           let cidExpr: i32 = ifCondIds[ii];
           m.curTime = m.prevTime;
           evalDynDualSlot(m, cidExpr, xPrev, -1, xPrev, hTry, slot);
-          let c0: i32 = slot[0] > 0.5 ? 1 : 0;
+          let c0: i32 = 1 if slot[0] > 0.5 else 0;
           m.curTime = savedT;
           evalDynDualSlot(m, cidExpr, xVec, -1, xPrev, hTry, slot);
-          let c1: i32 = slot[0] > 0.5 ? 1 : 0;
+          let c1: i32 = 1 if slot[0] > 0.5 else 0;
           if (c0 != c1) {
             anyIfCross = true;
             let lo: f64 = 0.0;
@@ -5544,7 +4998,7 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
               for (let k: i32 = 0; k < n; k++) xInterp[k] = xPrev[k] + mid * (xVec[k] - xPrev[k]);
               m.curTime = m.prevTime + mid * hTry;
               evalDynDualSlot(m, cidExpr, xInterp, -1, xPrev, hTry, slot);
-              let cm: i32 = slot[0] > 0.5 ? 1 : 0;
+              let cm: i32 = 1 if slot[0] > 0.5 else 0;
               if (cm == c0) lo = mid;
               else hi = mid;
             }
@@ -5558,13 +5012,13 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
         if (anyIfCross) {
           didCross = true;
           if (earliestMid > 1.0e-6) {
-            let dt1: f64 = earliestMid < 1.0 - 1.0e-6 ? earliestLo * hTry : (hTry > 1.0e-7 ? hTry - 1.0e-9 : hTry * 0.99);
+            let dt1: f64 = earliestLo * hTry if earliestMid < 1.0 - 1.0e-6 else (hTry - 1.0e-9 if hTry > 1.0e-7 else hTry * 0.99);
             let dt2: f64 = savedT - (m.prevTime + dt1);
             if (dt1 > 1.0e-9 && dt2 > 0.0) {
               m.useBdf2Step = 0;
               m.xPrev2Ptr = 0;
               m.bdfC0 = 0.0;
-              let fracGuess: f64 = hTry > 0.0 ? dt1 / hTry : 1.0;
+              let fracGuess: f64 = dt1 / hTry if hTry > 0.0 else 1.0;
               for (let k: i32 = 0; k < n; k++) xVec[k] = xPrev[k] + fracGuess * (xVec[k] - xPrev[k]);
               m.curTime = m.prevTime + dt1;
               m.lastEventTime = m.curTime;
@@ -5602,13 +5056,13 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
             let iValAlg: i32 = valAlg as i32;
             valAlg = iValAlg as f64;
           } else if (tv.varType == DAE_TYPE_BOOL) {
-            valAlg = valAlg > 0.5 ? 1.0 : 0.0;
+            valAlg = 1.0 if valAlg > 0.5 else 0.0;
           }
           tv.curVal = valAlg;
           if (tv.activeIdx >= 0) xVec[tv.activeIdx] = valAlg;
         } else if (w.condExprId >= 0) {
           evalDynDualSlot(m, w.condExprId, xVec, -1, xPrev, hTry, slot);
-          let curCond: i32 = slot[0] > 0.5 ? 1 : 0;
+          let curCond: i32 = 1 if slot[0] > 0.5 else 0;
           if (w.prevCond == 0 && curCond != 0) {
             let savedCurT: f64 = m.curTime;
             let evalStatePtr: ptr<f64> = xVec;
@@ -5661,7 +5115,7 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
                 let tEv: f64 = stT + kCur * ivT;
                 if (tEv < m.prevTime) tEv = m.prevTime;
                 if (tEv > savedCurT) tEv = savedCurT;
-                let frac: f64 = hTry > 0.0 ? (tEv - m.prevTime) / hTry : 1.0;
+                let frac: f64 = (tEv - m.prevTime) / hTry if hTry > 0.0 else 1.0;
                 for (let k: i32 = 0; k < n; k++) {
                   xInterp[k] = xPrev[k] + frac * (xVec[k] - xPrev[k]);
                 }
@@ -5719,7 +5173,7 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
                 let iNewVal: i32 = newVal as i32;
                 newVal = iNewVal as f64;
               } else if (tv.varType == DAE_TYPE_BOOL) {
-                newVal = newVal > 0.5 ? 1.0 : 0.0;
+                newVal = 1.0 if newVal > 0.5 else 0.0;
               }
               tv.curVal = newVal;
               if (tv.activeIdx >= 0) xVec[tv.activeIdx] = newVal;
@@ -5754,7 +5208,7 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
               let wUp: DaeWhenClause = getWhen(m, wi);
               if (wUp.isAlgorithm == 0 && wUp.condExprId >= 0) {
                 evalDynDualSlot(m, wUp.condExprId, xVec, -1, xInterp, dtRem, slot);
-                wUp.prevCond = slot[0] > 0.5 ? 1 : 0;
+                wUp.prevCond = 1 if slot[0] > 0.5 else 0;
               }
             }
           }
@@ -5766,7 +5220,7 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
         let ee: DaeExpr = getExpr(m, ei);
         if (ee.kind == EXPR_EDGE) {
           evalDynDualSlot(m, ee.left, xVec, -1, xPrev, hTry, slot);
-          ee.varId = slot[0] > 0.5 ? 1 : 0;
+          ee.varId = 1 if slot[0] > 0.5 else 0;
         }
       }
 
@@ -5808,10 +5262,10 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
         if (hTry >= hCur * 0.99) {
           if (errNorm < 0.05) {
             let hGrow: f64 = hCur * 1.6;
-            hCur = hGrow < dtOut ? hGrow : dtOut;
+            hCur = hGrow if hGrow < dtOut else dtOut;
           } else if (errNorm < 0.3) {
             let hGrow: f64 = hCur * 1.25;
-            hCur = hGrow < dtOut ? hGrow : dtOut;
+            hCur = hGrow if hGrow < dtOut else dtOut;
           }
         }
       }
@@ -5836,7 +5290,7 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
 
   syncVarsFromVec(m, n, activeVars, xVec);
 
-  let exitCode: i32 = m.assertFailed != 0 ? -2 : n;
+  let exitCode: i32 = -2 if m.assertFailed != 0 else n;
   stdArenaReset(mark);
   return exitCode;
 }
@@ -5845,79 +5299,79 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
 // Inspection & Configuration Helpers
 // ============================================================================
 
-export fn daeKind(modelPtr: usize): i32 {
-  return modelPtr != 0 ? changetype<DaeModel>(modelPtr).kind : 0;
+export function daeKind(modelPtr: usize): i32 {
+  return (modelPtr as DaeModel).kind if modelPtr != 0 else 0;
 }
 
-export fn daeGetVarType(mPtr: usize, varId: i32): i32 {
+export function daeGetVarType(mPtr: usize, varId: i32): i32 {
   if (mPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   if (varId < 0 || varId >= m.varCount) return -1;
   return getVar(m, varId).varType;
 }
 
-export fn daeGetPreVal(mPtr: usize, varId: i32): f64 {
+export function daeGetPreVal(mPtr: usize, varId: i32): f64 {
   if (mPtr == 0) return 0.0;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   if (varId < 0 || varId >= m.varCount) return 0.0;
   return getVar(m, varId).preVal;
 }
 
-export fn daeGetTime(mPtr: usize): f64 {
+export function daeGetTime(mPtr: usize): f64 {
   if (mPtr == 0) return 0.0;
-  return changetype<DaeModel>(mPtr).curTime;
+  return (mPtr as DaeModel).curTime;
 }
 
-export fn daeGetStringLen(mPtr: usize, varId: i32): i32 {
+export function daeGetStringLen(mPtr: usize, varId: i32): i32 {
   if (mPtr == 0) return 0;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
+  let m: DaeModel = mPtr as DaeModel;
   if (varId < 0 || varId >= m.varCount) return 0;
   return getVar(m, varId).strLen;
 }
 
-export fn daeVarCount(modelPtr: usize): i32 {
-  return modelPtr != 0 ? changetype<DaeModel>(modelPtr).varCount : 0;
+export function daeVarCount(modelPtr: usize): i32 {
+  return (modelPtr as DaeModel).varCount if modelPtr != 0 else 0;
 }
 
-export fn daeEqCount(modelPtr: usize): i32 {
-  return modelPtr != 0 ? changetype<DaeModel>(modelPtr).eqCount : 0;
+export function daeEqCount(modelPtr: usize): i32 {
+  return (modelPtr as DaeModel).eqCount if modelPtr != 0 else 0;
 }
 
-export fn daeActiveVarCount(modelPtr: usize): i32 {
-  return modelPtr != 0 ? changetype<DaeModel>(modelPtr).activeVarCount : 0;
+export function daeActiveVarCount(modelPtr: usize): i32 {
+  return (modelPtr as DaeModel).activeVarCount if modelPtr != 0 else 0;
 }
 
-export fn daeActiveEqCount(modelPtr: usize): i32 {
-  return modelPtr != 0 ? changetype<DaeModel>(modelPtr).activeEqCount : 0;
+export function daeActiveEqCount(modelPtr: usize): i32 {
+  return (modelPtr as DaeModel).activeEqCount if modelPtr != 0 else 0;
 }
 
-export fn daeSccCount(modelPtr: usize): i32 {
-  return modelPtr != 0 ? changetype<DaeModel>(modelPtr).sccCount : 0;
+export function daeSccCount(modelPtr: usize): i32 {
+  return (modelPtr as DaeModel).sccCount if modelPtr != 0 else 0;
 }
 
-export fn daeStructuralSingularCount(modelPtr: usize): i32 {
-  return modelPtr != 0 ? changetype<DaeModel>(modelPtr).structuralSingular : -1;
+export function daeStructuralSingularCount(modelPtr: usize): i32 {
+  return (modelPtr as DaeModel).structuralSingular if modelPtr != 0 else -1;
 }
 
-export fn daeTearCount(modelPtr: usize): i32 {
-  return modelPtr != 0 ? changetype<DaeModel>(modelPtr).tearCount : 0;
+export function daeTearCount(modelPtr: usize): i32 {
+  return (modelPtr as DaeModel).tearCount if modelPtr != 0 else 0;
 }
 
-export fn daeCompletedSteps(modelPtr: usize): i32 {
-  return modelPtr != 0 ? changetype<DaeModel>(modelPtr).completedSteps : 0;
+export function daeCompletedSteps(modelPtr: usize): i32 {
+  return (modelPtr as DaeModel).completedSteps if modelPtr != 0 else 0;
 }
 
-export fn daeTerminated(modelPtr: usize): i32 {
-  return modelPtr != 0 ? changetype<DaeModel>(modelPtr).terminated : 0;
+export function daeTerminated(modelPtr: usize): i32 {
+  return (modelPtr as DaeModel).terminated if modelPtr != 0 else 0;
 }
 
-export fn daeAssertFailed(modelPtr: usize): i32 {
-  return modelPtr != 0 ? changetype<DaeModel>(modelPtr).assertFailed : 0;
+export function daeAssertFailed(modelPtr: usize): i32 {
+  return (modelPtr as DaeModel).assertFailed if modelPtr != 0 else 0;
 }
 
-export fn daeActiveVarNamePtr(modelPtr: usize, activeIdx: i32): usize {
+export function daeActiveVarNamePtr(modelPtr: usize, activeIdx: i32): usize {
   if (modelPtr == 0 || activeIdx < 0) return 0;
-  let m: DaeModel = changetype<DaeModel>(modelPtr);
+  let m: DaeModel = modelPtr as DaeModel;
   if (activeIdx >= m.activeVarCount || m.activeVarsPtr == 0) return 0;
   let activeVars: ptr<i32> = m.activeVarsPtr as ptr<i32>;
   let vid: i32 = activeVars[activeIdx];
@@ -5925,9 +5379,9 @@ export fn daeActiveVarNamePtr(modelPtr: usize, activeIdx: i32): usize {
   return getVar(m, vid).namePtr;
 }
 
-export fn daeActiveVarNameLen(modelPtr: usize, activeIdx: i32): i32 {
+export function daeActiveVarNameLen(modelPtr: usize, activeIdx: i32): i32 {
   if (modelPtr == 0 || activeIdx < 0) return 0;
-  let m: DaeModel = changetype<DaeModel>(modelPtr);
+  let m: DaeModel = modelPtr as DaeModel;
   if (activeIdx >= m.activeVarCount || m.activeVarsPtr == 0) return 0;
   let activeVars: ptr<i32> = m.activeVarsPtr as ptr<i32>;
   let vid: i32 = activeVars[activeIdx];
@@ -5935,16 +5389,16 @@ export fn daeActiveVarNameLen(modelPtr: usize, activeIdx: i32): i32 {
   return getVar(m, vid).nameLen;
 }
 
-export fn daeFindVar(modelPtr: usize, namePtr: usize, nameLen: i32): i32 {
+export function daeFindVar(modelPtr: usize, namePtr: usize, nameLen: i32): i32 {
   if (modelPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(modelPtr);
+  let m: DaeModel = modelPtr as DaeModel;
   return findVarInRange(m, 0, m.varCount, namePtr, nameLen);
 }
 
 function findSubOffsetRec(modelPtr: usize, subModelPtr: usize, accOffset: i32): i32 {
   if (modelPtr == 0 || subModelPtr == 0) return -1;
   if (modelPtr == subModelPtr) return accOffset;
-  let m: DaeModel = changetype<DaeModel>(modelPtr);
+  let m: DaeModel = modelPtr as DaeModel;
   if (m.kind == DAE_KIND_COMPOSED) {
     let leftOff: i32 = findSubOffsetRec(m.subModelA, subModelPtr, accOffset);
     if (leftOff >= 0) return leftOff;
@@ -5953,32 +5407,32 @@ function findSubOffsetRec(modelPtr: usize, subModelPtr: usize, accOffset: i32): 
   return -1;
 }
 
-export fn daeComposedVarId(composedPtr: usize, subModelPtr: usize, localVarId: i32): i32 {
+export function daeComposedVarId(composedPtr: usize, subModelPtr: usize, localVarId: i32): i32 {
   let off: i32 = findSubOffsetRec(composedPtr, subModelPtr, 0);
   if (off < 0) return -1;
   return off + localVarId;
 }
 
-export fn daeActiveIndexOfVar(modelPtr: usize, varId: i32): i32 {
+export function daeActiveIndexOfVar(modelPtr: usize, varId: i32): i32 {
   if (modelPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(modelPtr);
+  let m: DaeModel = modelPtr as DaeModel;
   let rv: i32 = resolveRootVar(m, varId);
   if (rv < 0 || rv >= m.varCount) return -1;
   return getVar(m, rv).activeIdx;
 }
 
-export fn daeSetVarStart(modelPtr: usize, varId: i32, val: f64): void {
+export function daeSetVarStart(modelPtr: usize, varId: i32, val: f64): void {
   if (modelPtr == 0) return;
-  let m: DaeModel = changetype<DaeModel>(modelPtr);
+  let m: DaeModel = modelPtr as DaeModel;
   if (varId < 0 || varId >= m.varCount) return;
   let v: DaeVar = getVar(m, varId);
   v.startVal = val;
   v.curVal = val;
 }
 
-export fn daeSetParam(modelPtr: usize, namePtr: usize, nameLen: i32, val: f64): i32 {
+export function daeSetParam(modelPtr: usize, namePtr: usize, nameLen: i32, val: f64): i32 {
   if (modelPtr == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(modelPtr);
+  let m: DaeModel = modelPtr as DaeModel;
   let vid: i32 = findVarInRange(m, 0, m.varCount, namePtr, nameLen);
   if (vid < 0) return -1;
   let v: DaeVar = getVar(m, vid);
@@ -5989,9 +5443,9 @@ export fn daeSetParam(modelPtr: usize, namePtr: usize, nameLen: i32, val: f64): 
   return vid;
 }
 
-export fn daeGetState(modelPtr: usize, varId: i32): f64 {
+export function daeGetState(modelPtr: usize, varId: i32): f64 {
   if (modelPtr == 0) return 0.0;
-  let m: DaeModel = changetype<DaeModel>(modelPtr);
+  let m: DaeModel = modelPtr as DaeModel;
   if (varId < 0 || varId >= m.varCount) return 0.0;
   let v: DaeVar = getVar(m, varId);
   if (v.aliasTo == ALIAS_CONST) return v.aliasConst;
@@ -5999,7 +5453,7 @@ export fn daeGetState(modelPtr: usize, varId: i32): f64 {
     let rv: i32 = resolveRootVar(m, varId);
     if (rv >= 0) {
       let rootV: DaeVar = getVar(m, rv);
-      return rootV.aliasTo == ALIAS_CONST ? rootV.aliasConst : rootV.curVal;
+      return rootV.aliasConst if rootV.aliasTo == ALIAS_CONST else rootV.curVal;
     }
   }
   return v.curVal;
@@ -6009,17 +5463,7 @@ export fn daeGetState(modelPtr: usize, varId: i32): f64 {
 // Residual, Forward-Mode Jacobian Entry, & Reverse-Mode AD Evaluators
 // ============================================================================
 
-function resolveEvalEqId(m: DaeModel, eqIdx: i32): i32 {
-  if (m.simplified != 0) {
-    if (eqIdx < 0 || eqIdx >= m.activeEqCount || m.activeEqsPtr == 0) return -1;
-    let activeEqs: ptr<i32> = m.activeEqsPtr as ptr<i32>;
-    return activeEqs[eqIdx];
-  }
-  if (eqIdx < 0 || eqIdx >= m.eqCount) return -1;
-  return eqIdx;
-}
-
-export fn daeEvalResidual(
+export function daeEvalResidual(
   modelPtr: usize,
   eqIdx: i32,
   xVals: ptr<f64>,
@@ -6027,7 +5471,7 @@ export fn daeEvalResidual(
   dt: f64
 ): f64 {
   if (modelPtr == 0) return 0.0;
-  let m: DaeModel = changetype<DaeModel>(modelPtr);
+  let m: DaeModel = modelPtr as DaeModel;
   let eqId: i32 = resolveEvalEqId(m, eqIdx);
   if (eqId < 0) return 0.0;
   let slot: ptr<f64> = m.dualSlotPtr as ptr<f64>;
@@ -6035,7 +5479,7 @@ export fn daeEvalResidual(
   return slot[0];
 }
 
-export fn daeEvalAllResiduals(
+export function daeEvalAllResiduals(
   modelPtr: usize,
   xVals: ptr<f64>,
   xPrev: ptr<f64>,
@@ -6043,8 +5487,8 @@ export fn daeEvalAllResiduals(
   outRes: ptr<f64>
 ): i32 {
   if (modelPtr == 0 || (outRes as usize) == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(modelPtr);
-  let nEqs: i32 = m.simplified != 0 ? m.activeEqCount : m.eqCount;
+  let m: DaeModel = modelPtr as DaeModel;
+  let nEqs: i32 = m.activeEqCount if m.simplified != 0 else m.eqCount;
   let slot: ptr<f64> = m.dualSlotPtr as ptr<f64>;
   for (let r: i32 = 0; r < nEqs; r++) {
     let eqId: i32 = resolveEvalEqId(m, r);
@@ -6058,7 +5502,7 @@ export fn daeEvalAllResiduals(
   return nEqs;
 }
 
-export fn daeEvalJacobianEntry(
+export function daeEvalJacobianEntry(
   modelPtr: usize,
   eqIdx: i32,
   varCol: i32,
@@ -6067,7 +5511,7 @@ export fn daeEvalJacobianEntry(
   dt: f64
 ): f64 {
   if (modelPtr == 0) return 0.0;
-  let m: DaeModel = changetype<DaeModel>(modelPtr);
+  let m: DaeModel = modelPtr as DaeModel;
   let eqId: i32 = resolveEvalEqId(m, eqIdx);
   if (eqId < 0) return 0.0;
   let slot: ptr<f64> = m.dualSlotPtr as ptr<f64>;
@@ -6096,10 +5540,10 @@ function forwardTapeDyn(
     if (rv >= 0) {
       let v: DaeVar = getVar(m, rv);
       if (v.isParam != 0 || v.aliasTo == ALIAS_CONST) {
-        res = v.aliasTo == ALIAS_CONST ? v.aliasConst : v.startVal;
+        res = v.aliasConst if v.aliasTo == ALIAS_CONST else v.startVal;
       } else {
-        let aIdx: i32 = m.simplified != 0 ? v.activeIdx : unsimplifiedUnknownIdx(m, rv);
-        res = (aIdx >= 0 && (xVals as usize) != 0) ? xVals[aIdx] : v.curVal;
+        let aIdx: i32 = v.activeIdx if m.simplified != 0 else unsimplifiedUnknownIdx(m, rv);
+        res = xVals[aIdx] if (aIdx >= 0 && (xVals as usize) != 0) else v.curVal;
       }
     }
   } else if (e.kind == EXPR_DER) {
@@ -6107,9 +5551,9 @@ function forwardTapeDyn(
     if (rv >= 0 && dt > 0.0) {
       let v: DaeVar = getVar(m, rv);
       if (v.isParam == 0 && v.aliasTo != ALIAS_CONST) {
-        let aIdx: i32 = m.simplified != 0 ? v.activeIdx : unsimplifiedUnknownIdx(m, rv);
+        let aIdx: i32 = v.activeIdx if m.simplified != 0 else unsimplifiedUnknownIdx(m, rv);
         if (aIdx >= 0 && (xVals as usize) != 0) {
-          let prev: f64 = (xPrev as usize) != 0 ? xPrev[aIdx] : 0.0;
+          let prev: f64 = xPrev[aIdx] if (xPrev as usize) != 0 else 0.0;
           res = (xVals[aIdx] - prev) / dt;
         }
       }
@@ -6182,7 +5626,7 @@ function reverseAccumDyn(
         if (rv >= 0) {
           let v: DaeVar = getVar(m, rv);
           if (v.isParam == 0 && v.aliasTo != ALIAS_CONST) {
-            let aIdx: i32 = m.simplified != 0 ? v.activeIdx : unsimplifiedUnknownIdx(m, rv);
+            let aIdx: i32 = v.activeIdx if m.simplified != 0 else unsimplifiedUnknownIdx(m, rv);
             if (aIdx >= 0) outGrad[aIdx] = outGrad[aIdx] + adj;
           }
         }
@@ -6192,7 +5636,7 @@ function reverseAccumDyn(
           if (rv >= 0) {
             let v: DaeVar = getVar(m, rv);
             if (v.isParam == 0 && v.aliasTo != ALIAS_CONST) {
-              let aIdx: i32 = m.simplified != 0 ? v.activeIdx : unsimplifiedUnknownIdx(m, rv);
+              let aIdx: i32 = v.activeIdx if m.simplified != 0 else unsimplifiedUnknownIdx(m, rv);
               if (aIdx >= 0) outGrad[aIdx] = outGrad[aIdx] + (adj / dt);
             }
           }
@@ -6222,7 +5666,7 @@ function reverseAccumDyn(
           let rVal: f64 = vals[e.right];
           let ei: i32 = rVal as i32;
           if ((ei as f64) == rVal && ei >= -64 && ei <= 64) {
-            let dL: f64 = ei == 0 ? 0.0 : (ei as f64) * powConstF64(lVal, ei - 1);
+            let dL: f64 = 0.0 if ei == 0 else (ei as f64) * powConstF64(lVal, ei - 1);
             adjs[e.left] = adjs[e.left] + adj * dL;
             if (lVal > 0.0) {
               adjs[e.right] = adjs[e.right] + adj * vals[id] * lnApprox(lVal);
@@ -6273,14 +5717,14 @@ function reverseAccumSymNode(
 ): void {
   if (nodePtr == 0 || adj == 0.0) return;
   let relAddr: usize = reloc(nodePtr, eq.symDelta);
-  let n: SymNode = changetype<SymNode>(relAddr);
+  let n: SymNode = relAddr as SymNode;
   if (n.kind == NK_IDENT || n.kind == NK_MEMBER) {
     let vid: i32 = resolveSymNodeVar(m, eq, relAddr);
     let rv: i32 = resolveRootVar(m, vid);
     if (rv >= 0) {
       let v: DaeVar = getVar(m, rv);
       if (v.isParam == 0 && v.aliasTo != ALIAS_CONST) {
-        let aIdx: i32 = m.simplified != 0 ? v.activeIdx : unsimplifiedUnknownIdx(m, rv);
+        let aIdx: i32 = v.activeIdx if m.simplified != 0 else unsimplifiedUnknownIdx(m, rv);
         if (aIdx >= 0) outGrad[aIdx] = outGrad[aIdx] + adj;
       }
     }
@@ -6291,14 +5735,14 @@ function reverseAccumSymNode(
     if (symLitEq(cname, n.nameLen, "der" as usize)) {
       if (dt > 0.0 && n.leftPtr != 0) {
         let argAddr: usize = reloc(n.leftPtr, eq.symDelta);
-        let argN: SymNode = changetype<SymNode>(argAddr);
+        let argN: SymNode = argAddr as SymNode;
         if (argN.kind == NK_IDENT || argN.kind == NK_MEMBER) {
           let vid: i32 = resolveSymNodeVar(m, eq, argAddr);
           let rv: i32 = resolveRootVar(m, vid);
           if (rv >= 0) {
             let v: DaeVar = getVar(m, rv);
             if (v.isParam == 0 && v.aliasTo != ALIAS_CONST) {
-              let aIdx: i32 = m.simplified != 0 ? v.activeIdx : unsimplifiedUnknownIdx(m, rv);
+              let aIdx: i32 = v.activeIdx if m.simplified != 0 else unsimplifiedUnknownIdx(m, rv);
               if (aIdx >= 0) outGrad[aIdx] = outGrad[aIdx] + (adj / dt);
             }
           }
@@ -6310,7 +5754,7 @@ function reverseAccumSymNode(
     let ac: usize = n.leftPtr;
     while (ac != 0) {
       nArgs += 1;
-      ac = changetype<SymNode>(reloc(ac, eq.symDelta)).nextPtr;
+      ac = (reloc(ac, eq.symDelta) as SymNode).nextPtr;
     }
     let opId: i32 = resolveBuiltinOrCustomOp(cname, n.nameLen, nArgs);
     if (opId >= 0 && nArgs > 0 && nArgs <= MAX_CUSTOM_ARITY) {
@@ -6324,7 +5768,7 @@ function reverseAccumSymNode(
         argPtrs[ai] = curA;
         argVals[ai] = evalSymNodeVal(m, eq, curA, xVals, xPrev, dt);
         ai += 1;
-        curA = changetype<SymNode>(reloc(curA, eq.symDelta)).nextPtr;
+        curA = (reloc(curA, eq.symDelta) as SymNode).nextPtr;
       }
       evalCustomOp(opId, argVals, nArgs, partials);
       for (let i: i32 = 0; i < nArgs; i++) {
@@ -6335,7 +5779,7 @@ function reverseAccumSymNode(
     return;
   }
   if (n.kind == NK_UNARY) {
-    let s: f64 = n.op == TK_MINUS ? -adj : adj;
+    let s: f64 = -adj if n.op == TK_MINUS else adj;
     reverseAccumSymNode(m, eq, n.leftPtr, s, xVals, xPrev, dt, outGrad);
     return;
   }
@@ -6360,7 +5804,7 @@ function reverseAccumSymNode(
       let lv: f64 = evalSymNodeVal(m, eq, n.leftPtr, xVals, xPrev, dt);
       let rv: f64 = evalSymNodeVal(m, eq, n.rightPtr, xVals, xPrev, dt);
       let expI: i32 = rv as i32;
-      let dL: f64 = expI == 0 ? 0.0 : (expI as f64) * powConstF64(lv, expI - 1);
+      let dL: f64 = 0.0 if expI == 0 else (expI as f64) * powConstF64(lv, expI - 1);
       reverseAccumSymNode(m, eq, n.leftPtr, adj * dL, xVals, xPrev, dt, outGrad);
     }
   }
@@ -6380,7 +5824,7 @@ function reverseAccumEq(
     let slot: ptr<f64> = m.dualSlotPtr as ptr<f64>;
     evalEqDualSlot(m, eqId, xVals, -1, xPrev, dt, slot);
     let resVal: f64 = slot[0];
-    let sn: SymNode = changetype<SymNode>(eq.symNodePtr);
+    let sn: SymNode = eq.symNodePtr as SymNode;
     if ((sn.kind == NK_ASSIGN && sn.op == TK_EQ) || (sn.kind == NK_BINARY && sn.op == TK_EQEQ)) {
       reverseAccumSymNode(m, eq, sn.leftPtr, seedWeight, xVals, xPrev, dt, outGrad);
       reverseAccumSymNode(m, eq, sn.rightPtr, -seedWeight, xVals, xPrev, dt, outGrad);
@@ -6394,7 +5838,7 @@ function reverseAccumEq(
 }
 
 // Single-equation reverse-mode AD gradient: zeroes outGrad[0..nVars-1], accumulates d(res[eqIdx])/dx, returns residual.
-export fn daeEvalReverseGrad(
+export function daeEvalReverseGrad(
   modelPtr: usize,
   eqIdx: i32,
   xVals: ptr<f64>,
@@ -6403,8 +5847,8 @@ export fn daeEvalReverseGrad(
   outGrad: ptr<f64>
 ): f64 {
   if (modelPtr == 0 || (outGrad as usize) == 0) return 0.0;
-  let m: DaeModel = changetype<DaeModel>(modelPtr);
-  let nVars: i32 = m.simplified != 0 ? m.activeVarCount : unsimplifiedUnknownCount(m);
+  let m: DaeModel = modelPtr as DaeModel;
+  let nVars: i32 = m.activeVarCount if m.simplified != 0 else unsimplifiedUnknownCount(m);
   for (let i: i32 = 0; i < nVars; i++) outGrad[i] = 0.0;
   let eqId: i32 = resolveEvalEqId(m, eqIdx);
   if (eqId < 0) return 0.0;
@@ -6412,7 +5856,7 @@ export fn daeEvalReverseGrad(
 }
 
 // Full reverse-mode VJP: outGradX = J^T * cotangentRes, optionally writes primal residuals to outRes.
-export fn daeEvalReverseVjp(
+export function daeEvalReverseVjp(
   modelPtr: usize,
   xVals: ptr<f64>,
   xPrev: ptr<f64>,
@@ -6422,9 +5866,9 @@ export fn daeEvalReverseVjp(
   outRes: ptr<f64>
 ): i32 {
   if (modelPtr == 0 || (cotangentRes as usize) == 0 || (outGradX as usize) == 0) return -1;
-  let m: DaeModel = changetype<DaeModel>(modelPtr);
-  let nVars: i32 = m.simplified != 0 ? m.activeVarCount : unsimplifiedUnknownCount(m);
-  let nEqs: i32 = m.simplified != 0 ? m.activeEqCount : m.eqCount;
+  let m: DaeModel = modelPtr as DaeModel;
+  let nVars: i32 = m.activeVarCount if m.simplified != 0 else unsimplifiedUnknownCount(m);
+  let nEqs: i32 = m.activeEqCount if m.simplified != 0 else m.eqCount;
   for (let i: i32 = 0; i < nVars; i++) outGradX[i] = 0.0;
   let hasOutRes: bool = (outRes as usize) != 0;
   for (let r: i32 = 0; r < nEqs; r++) {
@@ -6438,499 +5882,3 @@ export fn daeEvalReverseVjp(
 
 // ============================================================================
 // Flat ModelScript Residual Code Emitter (`daeEmitFlatResidualMs`)
-// ============================================================================
-
-struct FlatEmitBuf {
-  buf: usize;
-  cap: i32;
-  pos: i32;
-}
-
-function feByte(eb: FlatEmitBuf, ch: i32): void {
-  if (eb.pos < eb.cap) {
-    store<u8>(eb.buf + (eb.pos as usize), (ch & 255) as u8);
-    eb.pos += 1;
-  }
-}
-
-function feBytes(eb: FlatEmitBuf, p: usize, len: i32): void {
-  if (p == 0 || len <= 0) return;
-  for (let i: i32 = 0; i < len; i++) {
-    if (eb.pos >= eb.cap) break;
-    store<u8>(eb.buf + (eb.pos as usize), load<u8>(p + (i as usize)));
-    eb.pos += 1;
-  }
-}
-
-function feStr(eb: FlatEmitBuf, s: usize): void {
-  if (s == 0) return;
-  let i: i32 = 0;
-  while (load<u8>(s + (i as usize)) != 0) {
-    feByte(eb, load<u8>(s + (i as usize)) as i32);
-    i += 1;
-  }
-}
-
-function feI32(eb: FlatEmitBuf, val: i32): void {
-  if (val == 0) {
-    feByte(eb, 48);
-    return;
-  }
-  let n: i32 = val;
-  if (n < 0) {
-    feByte(eb, 45);
-    if (n == -2147483648) {
-      feStr(eb, "2147483648" as usize);
-      return;
-    }
-    n = -n;
-  }
-  let div: i32 = 1;
-  while (n / div >= 10) div = div * 10;
-  while (div > 0) {
-    let d: i32 = n / div;
-    feByte(eb, 48 + d);
-    n = n - d * div;
-    div = div / 10;
-  }
-}
-
-function feF64PosMantissa(eb: FlatEmitBuf, val: f64): void {
-  let v: f64 = val + 0.5e-10;
-  let ip: i32 = floorF64(v) as i32;
-  let frac: f64 = v - (ip as f64);
-  if (frac < 0.0) frac = 0.0;
-  feI32(eb, ip);
-  feByte(eb, 46); // '.'
-  let mark: usize = stdArenaMark();
-  let digs: ptr<u8> = stdAlloc(10) as ptr<u8>;
-  for (let i: i32 = 0; i < 10; i++) {
-    frac = frac * 10.0;
-    let d: i32 = floorF64(frac) as i32;
-    if (d < 0) d = 0;
-    if (d > 9) d = 9;
-    digs[i] = (48 + d) as u8;
-    frac = frac - (d as f64);
-  }
-  let lastNonZero: i32 = 0;
-  for (let i: i32 = 9; i >= 1; i--) {
-    if (digs[i] != 48) {
-      lastNonZero = i;
-      break;
-    }
-  }
-  for (let i: i32 = 0; i <= lastNonZero; i++) {
-    feByte(eb, digs[i] as i32);
-  }
-  stdArenaReset(mark);
-}
-
-function feF64(eb: FlatEmitBuf, val: f64): void {
-  if (val != val) {
-    feStr(eb, "0.0" as usize);
-    return;
-  }
-  if (val == 0.0) {
-    feStr(eb, "0.0" as usize);
-    return;
-  }
-  let neg: bool = val < 0.0;
-  let av: f64 = neg ? -val : val;
-  if (neg) feByte(eb, 45);
-  if (av > 1.0e308) {
-    feStr(eb, "1.0e308" as usize);
-    return;
-  }
-  if (av >= 1.0e-4 && av < 1.0e9) {
-    feF64PosMantissa(eb, av);
-    return;
-  }
-  let exp10: i32 = 0;
-  while (av >= 10.0 && exp10 < 308) {
-    av = av * 0.1;
-    exp10 += 1;
-  }
-  while (av < 1.0 && exp10 > -308) {
-    av = av * 10.0;
-    exp10 -= 1;
-  }
-  feF64PosMantissa(eb, av);
-  feByte(eb, 101); // 'e'
-  if (exp10 >= 0) feByte(eb, 43); // '+'
-  feI32(eb, exp10);
-}
-
-function emitFlatVarRef(
-  eb: FlatEmitBuf,
-  m: DaeModel,
-  varId: i32,
-  isDer: bool,
-  varKind: ptr<i32>,
-  varSlot: ptr<i32>
-): void {
-  let rv: i32 = resolveRootVar(m, varId);
-  if (rv < 0 || rv >= m.varCount) {
-    feStr(eb, "0.0" as usize);
-    return;
-  }
-  let vk: i32 = varKind[rv];
-  if (vk == 2) {
-    if (isDer) {
-      feStr(eb, "0.0" as usize);
-    } else {
-      let cVal: f64 = getVar(m, rv).aliasConst;
-      if (cVal < 0.0) {
-        feByte(eb, 40);
-        feF64(eb, cVal);
-        feByte(eb, 41);
-      } else {
-        feF64(eb, cVal);
-      }
-    }
-    return;
-  }
-  if (vk == 1) {
-    if (isDer) {
-      feStr(eb, "0.0" as usize);
-    } else {
-      feStr(eb, "p[" as usize);
-      feI32(eb, varSlot[rv]);
-      feByte(eb, 93);
-    }
-    return;
-  }
-  feStr(eb, (isDer ? "dx[" : "x[") as usize);
-  feI32(eb, varSlot[rv]);
-  feByte(eb, 93);
-}
-
-function emitFlatCustomOpExpr(
-  eb: FlatEmitBuf,
-  m: DaeModel,
-  opId: i32,
-  argIds: ptr<i32>,
-  argOffset: i32,
-  nArgs: i32,
-  varKind: ptr<i32>,
-  varSlot: ptr<i32>
-): void {
-  if (gCustomOpsPtr != 0 && opId >= 0 && opId < gCustomOpCount) {
-    let op: DaeCustomOp = getCustomOp(opId);
-    if (op.evalCallbackId == CUSTOM_OP_SQUARE && nArgs >= 1) {
-      feByte(eb, 40);
-      emitFlatDynExpr(eb, m, argIds[argOffset], varKind, varSlot);
-      feStr(eb, " * " as usize);
-      emitFlatDynExpr(eb, m, argIds[argOffset], varKind, varSlot);
-      feByte(eb, 41);
-      return;
-    }
-    if ((op.evalCallbackId == CUSTOM_OP_AFFINE || op.evalCallbackId == CUSTOM_OP_LINEAR_HOOK) && op.paramPtr != 0 && op.paramCount >= nArgs + 1) {
-      let cp: ptr<f64> = op.paramPtr as ptr<f64>;
-      feByte(eb, 40);
-      feF64(eb, cp[0]);
-      for (let i: i32 = 0; i < nArgs; i++) {
-        feStr(eb, " + " as usize);
-        feF64(eb, cp[i + 1]);
-        feStr(eb, " * " as usize);
-        emitFlatDynExpr(eb, m, argIds[argOffset + i], varKind, varSlot);
-      }
-      feByte(eb, 41);
-      return;
-    }
-    if (op.namePtr != 0 && op.nameLen > 0) {
-      feBytes(eb, op.namePtr, op.nameLen);
-    } else {
-      feStr(eb, "custom_op_" as usize);
-      feI32(eb, opId);
-    }
-  } else {
-    feStr(eb, "custom_op_" as usize);
-    feI32(eb, opId);
-  }
-  feByte(eb, 40);
-  for (let i: i32 = 0; i < nArgs; i++) {
-    if (i > 0) feStr(eb, ", " as usize);
-    emitFlatDynExpr(eb, m, argIds[argOffset + i], varKind, varSlot);
-  }
-  feByte(eb, 41);
-}
-
-function emitFlatDynExpr(
-  eb: FlatEmitBuf,
-  m: DaeModel,
-  exprId: i32,
-  varKind: ptr<i32>,
-  varSlot: ptr<i32>
-): void {
-  if (exprId < 0 || exprId >= m.exprCount) {
-    feStr(eb, "0.0" as usize);
-    return;
-  }
-  let e: DaeExpr = getExpr(m, exprId);
-  if (e.kind == EXPR_CONST) {
-    if (e.val < 0.0) {
-      feByte(eb, 40);
-      feF64(eb, e.val);
-      feByte(eb, 41);
-    } else {
-      feF64(eb, e.val);
-    }
-    return;
-  }
-  if (e.kind == EXPR_VAR) {
-    emitFlatVarRef(eb, m, e.varId, false, varKind, varSlot);
-    return;
-  }
-  if (e.kind == EXPR_DER) {
-    emitFlatVarRef(eb, m, e.varId, true, varKind, varSlot);
-    return;
-  }
-  if (e.kind == EXPR_NEG) {
-    feStr(eb, "(-" as usize);
-    emitFlatDynExpr(eb, m, e.left, varKind, varSlot);
-    feByte(eb, 41);
-    return;
-  }
-  if (e.kind == EXPR_CUSTOM) {
-    let nArgs: i32 = e.right;
-    if (nArgs > 0 && m.customArgsPtr != 0) {
-      emitFlatCustomOpExpr(eb, m, e.varId, m.customArgsPtr as ptr<i32>, e.left, nArgs, varKind, varSlot);
-    } else {
-      feStr(eb, "0.0" as usize);
-    }
-    return;
-  }
-  if (e.kind == EXPR_POW) {
-    let re: DaeExpr = e.right >= 0 ? getExpr(m, e.right) : getExpr(m, 0);
-    if (e.right >= 0 && re.kind == EXPR_CONST) {
-      let ei: i32 = re.val as i32;
-      if ((ei as f64) == re.val && ei >= 1 && ei <= 4) {
-        feByte(eb, 40);
-        for (let k: i32 = 0; k < ei; k++) {
-          if (k > 0) feStr(eb, " * " as usize);
-          emitFlatDynExpr(eb, m, e.left, varKind, varSlot);
-        }
-        feByte(eb, 41);
-        return;
-      }
-    }
-    feStr(eb, "pow(" as usize);
-    emitFlatDynExpr(eb, m, e.left, varKind, varSlot);
-    feStr(eb, ", " as usize);
-    emitFlatDynExpr(eb, m, e.right, varKind, varSlot);
-    feByte(eb, 41);
-    return;
-  }
-  feByte(eb, 40);
-  emitFlatDynExpr(eb, m, e.left, varKind, varSlot);
-  if (e.kind == EXPR_ADD) feStr(eb, " + " as usize);
-  else if (e.kind == EXPR_SUB) feStr(eb, " - " as usize);
-  else if (e.kind == EXPR_MUL) feStr(eb, " * " as usize);
-  else if (e.kind == EXPR_DIV) feStr(eb, " / " as usize);
-  else feStr(eb, " + " as usize);
-  emitFlatDynExpr(eb, m, e.right, varKind, varSlot);
-  feByte(eb, 41);
-}
-
-function emitFlatSymNode(
-  eb: FlatEmitBuf,
-  m: DaeModel,
-  eq: DaeEq,
-  nodePtr: usize,
-  varKind: ptr<i32>,
-  varSlot: ptr<i32>
-): void {
-  if (nodePtr == 0) {
-    feStr(eb, "0.0" as usize);
-    return;
-  }
-  let relAddr: usize = reloc(nodePtr, eq.symDelta);
-  let n: SymNode = changetype<SymNode>(relAddr);
-  if (n.kind == NK_FLOAT) {
-    if (n.floatVal < 0.0) {
-      feByte(eb, 40);
-      feF64(eb, n.floatVal);
-      feByte(eb, 41);
-    } else {
-      feF64(eb, n.floatVal);
-    }
-    return;
-  }
-  if (n.kind == NK_INT) {
-    let fv: f64 = n.intVal as f64;
-    if (fv < 0.0) {
-      feByte(eb, 40);
-      feF64(eb, fv);
-      feByte(eb, 41);
-    } else {
-      feF64(eb, fv);
-    }
-    return;
-  }
-  if (n.kind == NK_IDENT || n.kind == NK_MEMBER) {
-    let vid: i32 = resolveSymNodeVar(m, eq, relAddr);
-    emitFlatVarRef(eb, m, vid, false, varKind, varSlot);
-    return;
-  }
-  if (n.kind == NK_CALL) {
-    let cname: usize = reloc(n.namePtr, eq.symDelta);
-    if (symLitEq(cname, n.nameLen, "der" as usize)) {
-      if (n.leftPtr != 0) {
-        let argAddr: usize = reloc(n.leftPtr, eq.symDelta);
-        let argN: SymNode = changetype<SymNode>(argAddr);
-        if (argN.kind == NK_IDENT || argN.kind == NK_MEMBER) {
-          let vid: i32 = resolveSymNodeVar(m, eq, argAddr);
-          emitFlatVarRef(eb, m, vid, true, varKind, varSlot);
-          return;
-        }
-      }
-      feStr(eb, "0.0" as usize);
-      return;
-    }
-    feBytes(eb, cname, n.nameLen);
-    feByte(eb, 40);
-    let curA: usize = n.leftPtr;
-    let first: bool = true;
-    while (curA != 0) {
-      if (!first) feStr(eb, ", " as usize);
-      first = false;
-      emitFlatSymNode(eb, m, eq, curA, varKind, varSlot);
-      curA = changetype<SymNode>(reloc(curA, eq.symDelta)).nextPtr;
-    }
-    feByte(eb, 41);
-    return;
-  }
-  if (n.kind == NK_UNARY) {
-    if (n.op == TK_MINUS) {
-      feStr(eb, "(-" as usize);
-      emitFlatSymNode(eb, m, eq, n.leftPtr, varKind, varSlot);
-      feByte(eb, 41);
-    } else {
-      emitFlatSymNode(eb, m, eq, n.leftPtr, varKind, varSlot);
-    }
-    return;
-  }
-  if (n.kind == NK_BINARY || (n.kind == NK_ASSIGN && n.op == TK_EQ)) {
-    if (n.op == TK_CARET) {
-      feStr(eb, "pow(" as usize);
-      emitFlatSymNode(eb, m, eq, n.leftPtr, varKind, varSlot);
-      feStr(eb, ", " as usize);
-      emitFlatSymNode(eb, m, eq, n.rightPtr, varKind, varSlot);
-      feByte(eb, 41);
-      return;
-    }
-    feByte(eb, 40);
-    emitFlatSymNode(eb, m, eq, n.leftPtr, varKind, varSlot);
-    if (n.op == TK_PLUS) feStr(eb, " + " as usize);
-    else if (n.op == TK_STAR) feStr(eb, " * " as usize);
-    else if (n.op == TK_SLASH) feStr(eb, " / " as usize);
-    else feStr(eb, " - " as usize);
-    emitFlatSymNode(eb, m, eq, n.rightPtr, varKind, varSlot);
-    feByte(eb, 41);
-    return;
-  }
-  feStr(eb, "0.0" as usize);
-}
-
-export fn daeEmitFlatResidualMs(mPtr: usize, outBuf: usize, outCap: i32): i32 {
-  if (mPtr == 0 || outBuf == 0 || outCap <= 0) return 0;
-  let m: DaeModel = changetype<DaeModel>(mPtr);
-  let mark: usize = stdArenaMark();
-  let ebPtr: usize = stdAlloc(sizeof(FlatEmitBuf));
-  let eb: FlatEmitBuf = changetype<FlatEmitBuf>(ebPtr);
-  eb.buf = outBuf;
-  eb.cap = outCap;
-  eb.pos = 0;
-
-  let varCount: i32 = m.varCount;
-  let varKind: ptr<i32> = stdAlloc((varCount > 0 ? varCount : 1) * 4) as ptr<i32>;
-  let varSlot: ptr<i32> = stdAlloc((varCount > 0 ? varCount : 1) * 4) as ptr<i32>;
-
-  let xCount: i32 = 0;
-  let pCount: i32 = 0;
-  for (let i: i32 = 0; i < varCount; i++) {
-    let v: DaeVar = getVar(m, i);
-    if (v.isParam != 0) {
-      varKind[i] = 1;
-      varSlot[i] = pCount;
-      pCount += 1;
-    } else if (m.simplified != 0 && v.aliasTo == ALIAS_CONST) {
-      varKind[i] = 2;
-      varSlot[i] = -1;
-    } else if (m.simplified != 0 && v.aliasTo >= 0) {
-      varKind[i] = 0;
-      varSlot[i] = -1;
-    } else if (m.simplified != 0) {
-      varKind[i] = 0;
-      varSlot[i] = v.activeIdx >= 0 ? v.activeIdx : xCount;
-      if (v.activeIdx < 0) xCount += 1;
-    } else {
-      varKind[i] = 0;
-      varSlot[i] = xCount;
-      xCount += 1;
-    }
-  }
-
-  feStr(eb, "export fn residual(x: ptr<f64>, dx: ptr<f64>, res: ptr<f64>, p: ptr<f64>, t: f64): void {" as usize);
-  feByte(eb, 10);
-
-  for (let i: i32 = 0; i < varCount; i++) {
-    let v: DaeVar = getVar(m, i);
-    if (varKind[i] == 0 && varSlot[i] >= 0) {
-      feStr(eb, "  // x[" as usize);
-      feI32(eb, varSlot[i]);
-      feStr(eb, "]: " as usize);
-      if (v.namePtr != 0 && v.nameLen > 0) feBytes(eb, v.namePtr, v.nameLen);
-      else { feStr(eb, "v" as usize); feI32(eb, i); }
-      if (v.isState != 0) feStr(eb, " (state)" as usize);
-      feByte(eb, 10);
-    } else if (varKind[i] == 1) {
-      feStr(eb, "  // p[" as usize);
-      feI32(eb, varSlot[i]);
-      feStr(eb, "]: " as usize);
-      if (v.namePtr != 0 && v.nameLen > 0) feBytes(eb, v.namePtr, v.nameLen);
-      else { feStr(eb, "p" as usize); feI32(eb, i); }
-      feStr(eb, " = " as usize);
-      feF64(eb, v.startVal);
-      feByte(eb, 10);
-    }
-  }
-
-  let nEqs: i32 = m.simplified != 0 ? m.activeEqCount : m.eqCount;
-  for (let r: i32 = 0; r < nEqs; r++) {
-    let eqId: i32 = resolveEvalEqId(m, r);
-    if (eqId < 0) continue;
-    let eq: DaeEq = getEq(m, eqId);
-    feStr(eb, "  res[" as usize);
-    feI32(eb, r);
-    feStr(eb, "] = " as usize);
-    if (eq.isSym != 0) {
-      let sn: SymNode = changetype<SymNode>(eq.symNodePtr);
-      if ((sn.kind == NK_ASSIGN && sn.op == TK_EQ) || (sn.kind == NK_BINARY && sn.op == TK_EQEQ)) {
-        emitFlatSymNode(eb, m, eq, sn.leftPtr, varKind, varSlot);
-        feStr(eb, " - " as usize);
-        emitFlatSymNode(eb, m, eq, sn.rightPtr, varKind, varSlot);
-      } else {
-        let unrel: usize = eq.symNodePtr - eq.symDelta;
-        emitFlatSymNode(eb, m, eq, unrel, varKind, varSlot);
-      }
-    } else if (eq.lhsId >= 0 && eq.rhsId >= 0) {
-      emitFlatDynExpr(eb, m, eq.lhsId, varKind, varSlot);
-      feStr(eb, " - " as usize);
-      emitFlatDynExpr(eb, m, eq.rhsId, varKind, varSlot);
-    } else {
-      emitFlatDynExpr(eb, m, eq.exprId, varKind, varSlot);
-    }
-    feByte(eb, 59); // ';'
-    feByte(eb, 10);
-  }
-
-  feByte(eb, 125); // '}'
-  feByte(eb, 10);
-  let written: i32 = eb.pos;
-  if (eb.pos < eb.cap) {
-    store<u8>(eb.buf + (eb.pos as usize), 0);
-  }
-  stdArenaReset(mark);
-  return written;
-}

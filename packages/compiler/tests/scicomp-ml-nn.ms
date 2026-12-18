@@ -20,33 +20,33 @@ import {
 } from "../std/linalg/linalg";
 import { csrSolveLdltF64, csrSolveLuF64 } from "../std/linalg/sparse_lu";
 import { csrFromDense } from "../std/math/sparse-matrix";
-import { corrF64, meanF64, stdF64 } from "../std/sci/stats";
-import { fft2dRadix2F64, fftRadix2F64, rfftRadix2F64 } from "../std/sci/fft";
+import { corrF64, meanF64, stdF64 } from "../std/numeric/stats";
+import { fft2dRadix2F64, fftRadix2F64, rfftRadix2F64 } from "../std/numeric/fft";
 import {
   cubicSplineEvalF64, cubicSplineFitF64, interp1LinearF64, interp2BilinearF64, pchipEvalF64, pchipFitF64
-} from "../std/sci/interp";
+} from "../std/numeric/interp";
 import {
   backwardEulerLinearStepF64, gaussLegendre5Integrate, gaussLegendre5Node,
   odeGaussNewtonStep, odeTrajectoryMse,
   rk4Advance, rk4BeginStep, Rk4Stepper, ros2Init, ros2Stage1, ros2Stage2, Ros2State,
   symplecticVerletFinishKick, symplecticVerletHalfKickDrift
-} from "../std/sci/ode";
-import { bfgsInit, BfgsState, bfgsStep, lbfgsInit, LbfgsState, lbfgsStep, lmStepF64 } from "../std/sci/optim";
-import { qpSolveBoxF64 } from "../std/sci/nlp";
-import { ocpBuildTrapz1D, optiMinimize, optiNew, optiSetBounds, optiSolve, optiSubjectToEq } from "../std/sci/ocp";
+} from "../std/numeric/ode/ode";
+import { bfgsInit, BfgsState, bfgsStep, lbfgsInit, LbfgsState, lbfgsStep, lmStepF64 } from "../std/numeric/optim";
+import { qpSolveBoxF64 } from "../std/numeric/nlp";
+import { ocpBuildTrapz1D, optiMinimize, optiNew, optiSetBounds, optiSolve, optiSubjectToEq } from "../std/numeric/ocp";
 import {
   pinnGradNormBalance, pinnResidualAdvDiff2D, pinnResidualBurgers1D, pinnResidualHeat2D,
   pinnResidualPoisson2D, pinnSampleHaltonBox, pinnSampleLhsBox, pinnWeightedLoss
-} from "../std/sci/pinn";
-import { sdeEulerMaruyamaStep, sdeMilsteinStep1D } from "../std/sci/sde";
+} from "../std/numeric/pinn";
+import { sdeEulerMaruyamaStep, sdeMilsteinStep1D } from "../std/numeric/ode/sde";
 import {
   sindyBuildPolyLibDeg2, sindyBuildPolyTrigLibDeg2, sindyFitStlsq,
   sindyPolyFeatureCountDeg2, sindyPolyTrigFeatureCountDeg2
-} from "../std/sci/sindy";
+} from "../std/numeric/sindy";
 import {
   deeponetEval, deeponetGrad, fnoSpectralFilter1d, neuralOdeAdjoint, neuralOdeCheckpointAdjoint,
   neuralOdeForward, stiffNeuralOdeStepAdjoint, tfHvp, udeCombineRhs
-} from "../std/sci/sciml";
+} from "../std/numeric/sciml";
 import { tf32Matmul, tf32Zeros, TensorF32 } from "../std/tensor/tensor-f32";
 import {
   tgAdd, tgConst, tgConv2d, tgEvalTape, tgGelu, tgInput, tgInputShape, tgLayerNorm, tgMatmul,
@@ -83,7 +83,7 @@ import {
   gemvQ4_0F32, gemvQ8_0F32, ggufDequantQ8_0, NpyHeader, npyParseHeader, npyReadF32, safetensorsFindOffsets, safetensorsHeaderLen
 } from "../std/data/npy";
 
-export fn runSciCompMlTest(): i32 {
+export function runSciCompMlTest(): i32 {
   arenaInit(64);
 
   // 1. Elementary Math
@@ -100,14 +100,14 @@ export fn runSciCompMlTest(): i32 {
 
   // 2. Random & Distributions
   let rngPtr: usize = alloc(sizeof(Pcg32));
-  let rng: Pcg32 = changetype<Pcg32>(rngPtr);
+  let rng: Pcg32 = (rngPtr as Pcg32);
   pcg32Init(rng, 42 as i64, 1 as i64);
   let u: f64 = pcg32UniformF64(rng);
   if (u < 0.0 || u >= 1.0) return -20;
   let z: f64 = pcg32NormalF64(rng);
   if (z != z) return -21;
-  let pu: f32 = philoxUniformF32(7 as u32, 123 as u32, 456 as u32);
-  if (pu < (0.0 as f32) || pu >= (1.0 as f32)) return -22;
+  let pu: f32 = philoxUniformF32((7 as u32), (123 as u32), (456 as u32));
+  if (pu < ((0.0 as f32)) || pu >= ((1.0 as f32))) return -22;
 
   // 3. Linear Algebra: Cholesky, LU, QR, CG
   let aChol: ptr<f64> = alloc(4 * 8) as ptr<f64>;
@@ -173,7 +173,7 @@ export fn runSciCompMlTest(): i32 {
 
   // 5. ODE RK4: dy/dt = -y, y(0) = 1 => y(1) = e^-1
   let rkPtr: usize = alloc(sizeof(Rk4Stepper));
-  let rk: Rk4Stepper = changetype<Rk4Stepper>(rkPtr);
+  let rk: Rk4Stepper = (rkPtr as Rk4Stepper);
   let yOde: ptr<f64> = alloc(8) as ptr<f64>;
   yOde[0] = 1.0;
   let wOde: ptr<f64> = alloc(5 * 8) as ptr<f64>;
@@ -191,7 +191,7 @@ export fn runSciCompMlTest(): i32 {
 
   // 6. BFGS minimization of f(x, y) = (x - 3)^2 + (y + 2)^2
   let bfgsPtr: usize = alloc(sizeof(BfgsState));
-  let bfgs: BfgsState = changetype<BfgsState>(bfgsPtr);
+  let bfgs: BfgsState = (bfgsPtr as BfgsState);
   let wBfgs: ptr<f64> = alloc(12 * 8) as ptr<f64>;
   bfgsInit(bfgs, 2, wBfgs);
   let xOpt: ptr<f64> = alloc(2 * 8) as ptr<f64>;
@@ -227,12 +227,12 @@ export fn runSciCompMlTest(): i32 {
 
   // 8. Neural Network: Train 2-layer MLP on XOR (4 samples, 2 -> 8 -> 1)
   let xXor: ptr<f32> = alloc(8 * 4) as ptr<f32>;
-  xXor[0] = 0.0 as f32; xXor[1] = 0.0 as f32;
-  xXor[2] = 0.0 as f32; xXor[3] = 1.0 as f32;
-  xXor[4] = 1.0 as f32; xXor[5] = 0.0 as f32;
-  xXor[6] = 1.0 as f32; xXor[7] = 1.0 as f32;
+  xXor[0] = (0.0 as f32); xXor[1] = (0.0 as f32);
+  xXor[2] = (0.0 as f32); xXor[3] = (1.0 as f32);
+  xXor[4] = (1.0 as f32); xXor[5] = (0.0 as f32);
+  xXor[6] = (1.0 as f32); xXor[7] = (1.0 as f32);
   let yXor: ptr<f32> = alloc(4 * 4) as ptr<f32>;
-  yXor[0] = 0.0 as f32; yXor[1] = 1.0 as f32; yXor[2] = 1.0 as f32; yXor[3] = 0.0 as f32;
+  yXor[0] = (0.0 as f32); yXor[1] = (1.0 as f32); yXor[2] = (1.0 as f32); yXor[3] = (0.0 as f32);
 
   let w1: ptr<f32> = alloc(16 * 4) as ptr<f32>;
   let b1: ptr<f32> = alloc(8 * 4) as ptr<f32>;
@@ -264,7 +264,7 @@ export fn runSciCompMlTest(): i32 {
   let dHAct: ptr<f32> = alloc(32 * 4) as ptr<f32>;
   let dHPre: ptr<f32> = alloc(32 * 4) as ptr<f32>;
 
-  let finalLoss: f32 = 10.0 as f32;
+  let finalLoss: f32 = (10.0 as f32);
   for (let epoch: i32 = 1; epoch <= 400; epoch += 1) {
     linearForwardF32(xXor, w1, b1, hPre, 4, 2, 8);
     tanhLayerF32(hPre, hAct, 32);
@@ -277,16 +277,16 @@ export fn runSciCompMlTest(): i32 {
     tanhBackwardF32(hAct, dHAct, dHPre, 32);
     linearBackwardF32(xXor, w1, dHPre, 0 as ptr<f32>, dw1, db1, 4, 2, 8);
 
-    let lr: f32 = 0.05 as f32;
-    let b1a: f32 = 0.9 as f32;
-    let b2a: f32 = 0.999 as f32;
+    let lr: f32 = (0.05 as f32);
+    let b1a: f32 = (0.9 as f32);
+    let b2a: f32 = (0.999 as f32);
     let eps: f32 = 1.0e-8 as f32;
-    adamWStepF32(w1, dw1, mW1, vW1, 16, epoch, lr, b1a, b2a, eps, 0.0 as f32);
-    adamWStepF32(b1, db1, mB1, vB1, 8, epoch, lr, b1a, b2a, eps, 0.0 as f32);
-    adamWStepF32(w2, dw2, mW2, vW2, 8, epoch, lr, b1a, b2a, eps, 0.0 as f32);
-    adamWStepF32(b2, db2, mB2, vB2, 1, epoch, lr, b1a, b2a, eps, 0.0 as f32);
+    adamWStepF32(w1, dw1, mW1, vW1, 16, epoch, lr, b1a, b2a, eps, (0.0 as f32));
+    adamWStepF32(b1, db1, mB1, vB1, 8, epoch, lr, b1a, b2a, eps, (0.0 as f32));
+    adamWStepF32(w2, dw2, mW2, vW2, 8, epoch, lr, b1a, b2a, eps, (0.0 as f32));
+    adamWStepF32(b2, db2, mB2, vB2, 1, epoch, lr, b1a, b2a, eps, (0.0 as f32));
   }
-  if (finalLoss > (0.15 as f32)) return -70;
+  if (finalLoss > ((0.15 as f32))) return -70;
 
   // Smoke check LayerNorm, Attention, CrossEntropy
   let lnOut: ptr<f32> = alloc(32 * 4) as ptr<f32>;
@@ -298,7 +298,7 @@ export fn runSciCompMlTest(): i32 {
   let ceTgt: ptr<i32> = alloc(4 * 4) as ptr<i32>;
   ceTgt[0] = 0; ceTgt[1] = 1; ceTgt[2] = 2; ceTgt[3] = 3;
   let ceLoss: f32 = crossEntropyLossF32(hPre, ceTgt, scores, 0 as ptr<f32>, 4, 8);
-  if (ceLoss <= (0.0 as f32)) return -71;
+  if (ceLoss <= ((0.0 as f32))) return -71;
   let acc: f64 = accuracyLogitsF32(hPre, ceTgt, 4, 8);
   if (acc < 0.0 || acc > 1.0) return -72;
 
@@ -314,7 +314,9 @@ export fn runSciCompMlTest(): i32 {
   let csvRaw: ptr<u8> = "x,y;1.0,2.0;2.0,4.0;3.0,6.0;" as ptr<u8>;
   for (let ci: i32 = 0; ci < 28; ci += 1) {
     let b: u8 = load<u8>((csvRaw as usize) + (ci as usize));
-    store<u8>((csvText as usize) + (ci as usize), b == (59 as u8) ? (10 as u8) : b);
+    let ch: u8 = b;
+    if (ch == (59 as u8)) ch = (10 as u8);
+    store<u8>((csvText as usize) + (ci as usize), ch);
   }
   let csvVals: ptr<f64> = alloc(6 * 8) as ptr<f64>;
   let parsed: i32 = csvParseF64(csvText, 28, 1, csvVals, 6);
@@ -347,21 +349,21 @@ export fn runSciCompMlTest(): i32 {
   // 10. Collections: VecF32, SpanF32, HashMapI32, RingBufF32
   let bump: usize = allocBumpNew();
   let vf: usize = vecF32New(bump, 4);
-  vecF32Push(vf, 1.5 as f32);
-  vecF32Push(vf, 2.5 as f32);
-  if (vecF32Len(vf) != 2 || vecF32Get(vf, 1) != (2.5 as f32)) return -90;
+  vecF32Push(vf, (1.5 as f32));
+  vecF32Push(vf, (2.5 as f32));
+  if (vecF32Len(vf) != 2 || vecF32Get(vf, 1) != ((2.5 as f32))) return -90;
   let sp32: usize = spanF32New(xXor as usize, 8);
-  if (spanF32Get(sp32, 3, -1.0 as f32) != (1.0 as f32)) return -91;
+  if (spanF32Get(sp32, 3, -(1.0 as f32)) != ((1.0 as f32))) return -91;
 
   let hm: usize = hashMapNew(bump, 16);
-  hashMapPut(hm, 42, 9001 as i64);
+  hashMapPut(hm, 42, (9001 as i64));
   let hmOut: ptr<i64> = alloc(8) as ptr<i64>;
-  if (!hashMapGet(hm, 42, hmOut) || hmOut[0] != (9001 as i64)) return -92;
+  if (!hashMapGet(hm, 42, hmOut) || hmOut[0] != ((9001 as i64))) return -92;
 
   let rb: usize = ringBufF32New(bump, 4);
-  ringBufF32Push(rb, 3.5 as f32);
+  ringBufF32Push(rb, (3.5 as f32));
   let rbOut: ptr<f32> = alloc(4) as ptr<f32>;
-  if (!ringBufF32Pop(rb, rbOut) || rbOut[0] != (3.5 as f32)) return -93;
+  if (!ringBufF32Pop(rb, rbOut) || rbOut[0] != ((3.5 as f32))) return -93;
 
   // 11. Eigen, SVD, Pinv, f32 Cholesky
   let symA: ptr<f64> = alloc(4 * 8) as ptr<f64>;
@@ -383,12 +385,12 @@ export fn runSciCompMlTest(): i32 {
   if (fabs(pinvOut[0] - (1.0 / 3.0)) > 1.0e-9 || fabs(pinvOut[3] - 0.25) > 1.0e-9) return -96;
 
   let chol32: ptr<f32> = alloc(4 * 4) as ptr<f32>;
-  chol32[0] = 4.0 as f32; chol32[1] = 2.0 as f32; chol32[2] = 2.0 as f32; chol32[3] = 3.0 as f32;
-  let b32: ptr<f32> = alloc(2 * 4) as ptr<f32>; b32[0] = 6.0 as f32; b32[1] = 5.0 as f32;
+  chol32[0] = (4.0 as f32); chol32[1] = (2.0 as f32); chol32[2] = (2.0 as f32); chol32[3] = (3.0 as f32);
+  let b32: ptr<f32> = alloc(2 * 4) as ptr<f32>; b32[0] = (6.0 as f32); b32[1] = (5.0 as f32);
   let x32: ptr<f32> = alloc(2 * 4) as ptr<f32>;
   if (!choleskyFactorF32(2, chol32)) return -97;
   choleskySolveF32(2, chol32, b32, x32);
-  if (x32[0] < (0.99 as f32) || x32[0] > (1.01 as f32)) return -98;
+  if (x32[0] < ((0.99 as f32)) || x32[0] > ((1.01 as f32))) return -98;
 
   // 12. Interp, Gauss-Legendre, L-BFGS, LM, 2D FFT
   let ixs: ptr<f64> = alloc(3 * 8) as ptr<f64>; ixs[0] = 0.0; ixs[1] = 1.0; ixs[2] = 2.0;
@@ -412,7 +414,7 @@ export fn runSciCompMlTest(): i32 {
   if (fabs(gaussLegendre5Integrate(0.0, 1.0, glVals) - (1.0 / 3.0)) > 1.0e-12) return -103;
 
   let lbPtr: usize = alloc(sizeof(LbfgsState));
-  let lb: LbfgsState = changetype<LbfgsState>(lbPtr);
+  let lb: LbfgsState = (lbPtr as LbfgsState);
   let lbW: ptr<f64> = alloc(64 * 8) as ptr<f64>;
   lbfgsInit(lb, 2, 4, lbW);
   let lbX: ptr<f64> = alloc(2 * 8) as ptr<f64>; lbX[0] = 0.0; lbX[1] = 0.0;
@@ -441,10 +443,10 @@ export fn runSciCompMlTest(): i32 {
   // 13. TensorF32 + WGSL NN emission + Conv2d/MaxPool/Dropout/LayerNormBackward
   let t32a: usize = tf32Zeros(bump, 2, 2, 2, 1, 1);
   let t32b: usize = tf32Zeros(bump, 2, 2, 2, 1, 1);
-  changetype<TensorF32>(t32a).dataPtr[0] = 2.0 as f32;
-  changetype<TensorF32>(t32b).dataPtr[0] = 3.0 as f32;
+  (t32a as TensorF32).dataPtr[0] = (2.0 as f32);
+  (t32b as TensorF32).dataPtr[0] = (3.0 as f32);
   let t32c: usize = tf32Matmul(bump, t32a, t32b);
-  if (changetype<TensorF32>(t32c).dataPtr[0] != (6.0 as f32)) return -109;
+  if ((t32c as TensorF32).dataPtr[0] != ((6.0 as f32))) return -109;
 
   let plan: usize = tfCompile(tg);
   let wgslBuf: usize = alloc(4096);
@@ -456,16 +458,16 @@ export fn runSciCompMlTest(): i32 {
   let cIn: ptr<f32> = alloc(9 * 4) as ptr<f32>;
   let cW: ptr<f32> = alloc(4 * 4) as ptr<f32>;
   let cOut: ptr<f32> = alloc(4 * 4) as ptr<f32>;
-  for (let i: i32 = 0; i < 9; i += 1) cIn[i] = 1.0 as f32;
-  for (let i: i32 = 0; i < 4; i += 1) cW[i] = 1.0 as f32;
+  for (let i: i32 = 0; i < 9; i += 1) cIn[i] = (1.0 as f32);
+  for (let i: i32 = 0; i < 4; i += 1) cW[i] = (1.0 as f32);
   conv2dForwardF32(cIn, cW, 0 as ptr<f32>, cOut, 1, 3, 3, 1, 2, 2, 1, 0);
-  if (cOut[0] != (4.0 as f32)) return -111;
+  if (cOut[0] != ((4.0 as f32))) return -111;
   let mpOut: ptr<f32> = alloc(4) as ptr<f32>;
   maxPool2dForwardF32(cOut, mpOut, 1, 2, 2, 2, 2);
-  if (mpOut[0] != (4.0 as f32)) return -112;
+  if (mpOut[0] != ((4.0 as f32))) return -112;
   let dropOut: ptr<f32> = alloc(4 * 4) as ptr<f32>;
-  dropoutForwardF32(rng, cOut, dropOut, 0 as ptr<u8>, 4, 0.5 as f32, false);
-  if (dropOut[0] != (4.0 as f32)) return -113;
+  dropoutForwardF32(rng, cOut, dropOut, 0 as ptr<u8>, 4, (0.5 as f32), false);
+  if (dropOut[0] != ((4.0 as f32))) return -113;
 
   // 14. PCA, Logistic Regression, KNN, NPY/Safetensors
   let pcaProj: ptr<f64> = alloc(4 * 8) as ptr<f64>;
@@ -491,23 +493,23 @@ export fn runSciCompMlTest(): i32 {
   if (knnPredictClassF64(pcaX, knnLbl, 4, 2, knnQ, 3, 2, kD, kL, kV) != 1) return -115;
 
   let npyBuf: ptr<u8> = alloc(16) as ptr<u8>;
-  store<u8>((npyBuf as usize) + (0 as usize), 0x93 as u8);
-  store<u8>((npyBuf as usize) + (1 as usize), 78 as u8);
-  store<u8>((npyBuf as usize) + (2 as usize), 85 as u8);
-  store<u8>((npyBuf as usize) + (3 as usize), 77 as u8);
-  store<u8>((npyBuf as usize) + (4 as usize), 80 as u8);
-  store<u8>((npyBuf as usize) + (5 as usize), 89 as u8);
-  store<u8>((npyBuf as usize) + (6 as usize), 1 as u8);
-  store<u8>((npyBuf as usize) + (8 as usize), 4 as u8);
-  store<u8>((npyBuf as usize) + (10 as usize), 60 as u8); // '<'
-  store<u8>((npyBuf as usize) + (11 as usize), 102 as u8); // 'f'
-  store<u8>((npyBuf as usize) + (12 as usize), 52 as u8); // '4'
+  store<u8>((npyBuf as usize) + ((0 as usize)), 0x93 as u8);
+  store<u8>((npyBuf as usize) + ((1 as usize)), (78 as u8));
+  store<u8>((npyBuf as usize) + ((2 as usize)), (85 as u8));
+  store<u8>((npyBuf as usize) + ((3 as usize)), (77 as u8));
+  store<u8>((npyBuf as usize) + ((4 as usize)), (80 as u8));
+  store<u8>((npyBuf as usize) + ((5 as usize)), (89 as u8));
+  store<u8>((npyBuf as usize) + ((6 as usize)), (1 as u8));
+  store<u8>((npyBuf as usize) + ((8 as usize)), (4 as u8));
+  store<u8>((npyBuf as usize) + ((10 as usize)), (60 as u8)); // '<'
+  store<u8>((npyBuf as usize) + ((11 as usize)), (102 as u8)); // 'f'
+  store<u8>((npyBuf as usize) + ((12 as usize)), (52 as u8)); // '4'
   let hdrPtr: usize = alloc(sizeof(NpyHeader));
-  let hdr: NpyHeader = changetype<NpyHeader>(hdrPtr);
+  let hdr: NpyHeader = (hdrPtr as NpyHeader);
   if (!npyParseHeader(npyBuf, 16, hdr) || hdr.dataOffset != 14 || hdr.dtypeBytes != 4) return -116;
 
   let stBuf: ptr<u8> = alloc(16) as ptr<u8>;
-  store<u8>((stBuf as usize) + (0 as usize), 4 as u8);
+  store<u8>((stBuf as usize) + ((0 as usize)), (4 as u8));
   if (safetensorsHeaderLen(stBuf, 16) != 4) return -117;
 
   // 15. SPIR-V NN emission, RFFT, PCHIP, RMSNorm/Conv2d/Attention Backprop, DecisionStump, Safetensors
@@ -529,7 +531,7 @@ export fn runSciCompMlTest(): i32 {
   let cDx: ptr<f32> = alloc(9 * 4) as ptr<f32>; zeroGradF32(cDx, 9);
   let cDw: ptr<f32> = alloc(4 * 4) as ptr<f32>; zeroGradF32(cDw, 4);
   conv2dBackwardF32(cIn, cW, cOut, cDx, cDw, 0 as ptr<f32>, 1, 3, 3, 1, 2, 2, 1, 0);
-  if (cDw[0] <= (0.0 as f32)) return -122;
+  if (cDw[0] <= ((0.0 as f32))) return -122;
 
   let dQ: ptr<f32> = alloc(32 * 4) as ptr<f32>;
   let dK: ptr<f32> = alloc(32 * 4) as ptr<f32>;
@@ -538,17 +540,19 @@ export fn runSciCompMlTest(): i32 {
   scaledDotProductAttentionBackwardF32(hAct, hAct, hAct, scores, attnOut, dQ, dK, dV, dSc, 4, 4, 8, 8);
 
   let stumpPtr: usize = alloc(sizeof(DecisionStump));
-  let stump: DecisionStump = changetype<DecisionStump>(stumpPtr);
+  let stump: DecisionStump = (stumpPtr as DecisionStump);
   decisionStumpFitF64(pcaX, knnLbl, 4, 2, stump);
   if (decisionStumpPredict(stump, knnQ) != 1) return -123;
 
   // Safetensors JSON: {"w":{"data_offsets":[0,16]}} (28 bytes)
   let stJson: ptr<u8> = "{'w':{'data_offsets':[0,16]}}" as ptr<u8>;
   let stFull: ptr<u8> = alloc(64) as ptr<u8>;
-  store<u8>((stFull as usize) + (0 as usize), 28 as u8);
+  store<u8>((stFull as usize) + ((0 as usize)), (28 as u8));
   for (let i: i32 = 0; i < 28; i += 1) {
     let b: u8 = load<u8>((stJson as usize) + (i as usize));
-    store<u8>((stFull as usize) + ((8 + i) as usize), b == (39 as u8) ? (34 as u8) : b);
+    let ch: u8 = b;
+    if (ch == (39 as u8)) ch = (34 as u8);
+    store<u8>((stFull as usize) + ((8 + i) as usize), ch);
   }
   let offS: ptr<i32> = alloc(4) as ptr<i32>;
   let offE: ptr<i32> = alloc(4) as ptr<i32>;
@@ -564,7 +568,7 @@ export fn runSciCompMlTest(): i32 {
   if (tfEmitSpirv(planG, spvBuf, 8192) <= 20) return -126;
 
   let dtPtr: usize = alloc(sizeof(DecisionTree));
-  let dt: DecisionTree = changetype<DecisionTree>(dtPtr);
+  let dt: DecisionTree = (dtPtr as DecisionTree);
   let dtFeat: ptr<i32> = alloc(15 * 4) as ptr<i32>;
   let dtThresh: ptr<f64> = alloc(15 * 8) as ptr<f64>;
   let dtLeaf: ptr<i32> = alloc(15 * 4) as ptr<i32>;
@@ -627,7 +631,7 @@ export fn runSciCompMlTest(): i32 {
   linearLayerZeroGrad(ll);
   linearLayerForward(ll, bX, llOut, 2);
   linearLayerBackward(ll, bX, llOut, llDx, 2);
-  linearLayerStepAdamW(ll, 1, 0.01 as f32, 0.01 as f32);
+  linearLayerStepAdamW(ll, 1, (0.01 as f32), (0.01 as f32));
 
   // Stiff ODE dy/dt = -1000*y, y(0)=1, dt=0.1 -> y_1 = 1 / (1 + 100) = 1/101
   let beY: ptr<f64> = alloc(8) as ptr<f64>; beY[0] = 1.0;
@@ -642,12 +646,12 @@ export fn runSciCompMlTest(): i32 {
 
   // GGUF Q8_0: f16 scale 1.0 (0x3C00) + weight[0] = 5 -> 5.0
   let qBuf: ptr<u8> = alloc(34) as ptr<u8>;
-  store<u8>((qBuf as usize) + (0 as usize), 0x00 as u8);
-  store<u8>((qBuf as usize) + (1 as usize), 0x3C as u8);
-  store<u8>((qBuf as usize) + (2 as usize), 5 as u8);
+  store<u8>((qBuf as usize) + ((0 as usize)), 0x00 as u8);
+  store<u8>((qBuf as usize) + ((1 as usize)), 0x3C as u8);
+  store<u8>((qBuf as usize) + ((2 as usize)), (5 as u8));
   let qOut: ptr<f32> = alloc(32 * 4) as ptr<f32>;
   ggufDequantQ8_0(qBuf, 1, qOut);
-  if (qOut[0] < (4.99 as f32) || qOut[0] > (5.01 as f32)) return -135;
+  if (qOut[0] < ((4.99 as f32)) || qOut[0] > ((5.01 as f32))) return -135;
 
   let npyOut: ptr<f32> = alloc(4 * 4) as ptr<f32>;
   if (npyReadF32(npyBuf, 16, hdr, npyOut, 1) < 0) return -136;
@@ -712,22 +716,22 @@ export fn runSciCompMlTest(): i32 {
 
   // LLM: RoPE, SwiGLU, KV-Cache + GQA, Tiled Online-Softmax, Sampling, BPE, Q8/Q4 GEMV
   let ropeV: ptr<f32> = alloc(4 * 4) as ptr<f32>;
-  ropeV[0] = 1.0 as f32; ropeV[1] = 0.0 as f32; ropeV[2] = 1.0 as f32; ropeV[3] = 0.0 as f32;
-  applyRopeF32(ropeV, 4, 1, 10000.0 as f32);
+  ropeV[0] = (1.0 as f32); ropeV[1] = (0.0 as f32); ropeV[2] = (1.0 as f32); ropeV[3] = (0.0 as f32);
+  applyRopeF32(ropeV, 4, 1, (10000.0 as f32));
   let swOut: ptr<f32> = alloc(4 * 4) as ptr<f32>;
   swigluForwardF32(ropeV, ropeV, swOut, 4);
 
   let kvc: usize = kvCacheNew(8, 2, 4);
   let kTmp: ptr<f32> = alloc(8 * 4) as ptr<f32>;
   let vTmp: ptr<f32> = alloc(8 * 4) as ptr<f32>;
-  for (let i: i32 = 0; i < 8; i += 1) { kTmp[i] = 1.0 as f32; vTmp[i] = (i as f32); }
+  for (let i: i32 = 0; i < 8; i += 1) { kTmp[i] = (1.0 as f32); vTmp[i] = (i as f32); }
   kvCacheAppendF32(kvc, 0, kTmp, vTmp);
   let gqaQ: ptr<f32> = alloc(16 * 4) as ptr<f32>;
-  for (let i: i32 = 0; i < 16; i += 1) gqaQ[i] = 1.0 as f32;
+  for (let i: i32 = 0; i < 16; i += 1) gqaQ[i] = (1.0 as f32);
   let gqaOut: ptr<f32> = alloc(16 * 4) as ptr<f32>;
   let gqaSc: ptr<f32> = alloc(8 * 4) as ptr<f32>;
   gqaAttentionDecodeF32(gqaQ, kvc, 1, 4, gqaOut, gqaSc);
-  if (gqaOut[1] < (0.99 as f32) || gqaOut[1] > (1.01 as f32)) return -146;
+  if (gqaOut[1] < ((0.99 as f32)) || gqaOut[1] > ((1.01 as f32))) return -146;
 
   let tiledOut: ptr<f32> = alloc(32 * 4) as ptr<f32>;
   tiledOnlineSoftmaxAttentionF32(hAct, hAct, hAct, tiledOut, 4, 4, 8, 8, true);
@@ -735,8 +739,8 @@ export fn runSciCompMlTest(): i32 {
   let smpIdx: ptr<i32> = alloc(4 * 4) as ptr<i32>;
   let smpProb: ptr<f32> = alloc(4 * 4) as ptr<f32>;
   let smpLogits: ptr<f32> = alloc(4 * 4) as ptr<f32>;
-  smpLogits[0] = 0.0 as f32; smpLogits[1] = 10.0 as f32; smpLogits[2] = 0.0 as f32; smpLogits[3] = 0.0 as f32;
-  if (sampleTopKTopPF32(rng, smpLogits, 4, 2, 0.9 as f32, 1.0 as f32, smpIdx, smpProb) != 1) return -147;
+  smpLogits[0] = (0.0 as f32); smpLogits[1] = (10.0 as f32); smpLogits[2] = (0.0 as f32); smpLogits[3] = (0.0 as f32);
+  if (sampleTopKTopPF32(rng, smpLogits, 4, 2, (0.9 as f32), (1.0 as f32), smpIdx, smpProb) != 1) return -147;
 
   let vocab: usize = vocabNew(16, 256);
   vocabAddPiece(vocab, "hi" as ptr<u8>, 2);
@@ -748,18 +752,18 @@ export fn runSciCompMlTest(): i32 {
 
   // Fused Q8_0 GEMV & Q4_0 GEMV
   let qX: ptr<f32> = alloc(32 * 4) as ptr<f32>;
-  for (let i: i32 = 0; i < 32; i += 1) qX[i] = 1.0 as f32;
+  for (let i: i32 = 0; i < 32; i += 1) qX[i] = (1.0 as f32);
   let qY: ptr<f32> = alloc(4) as ptr<f32>;
   gemvQ8_0F32(1, 1, qBuf, qX, qY);
-  if (qY[0] < (4.99 as f32) || qY[0] > (5.01 as f32)) return -150;
+  if (qY[0] < ((4.99 as f32)) || qY[0] > ((5.01 as f32))) return -150;
 
   let q4Buf: ptr<u8> = alloc(18) as ptr<u8>;
-  store<u8>((q4Buf as usize) + (0 as usize), 0x00 as u8);
-  store<u8>((q4Buf as usize) + (1 as usize), 0x3C as u8); // scale = 1.0
+  store<u8>((q4Buf as usize) + ((0 as usize)), 0x00 as u8);
+  store<u8>((q4Buf as usize) + ((1 as usize)), 0x3C as u8); // scale = 1.0
   for (let i: i32 = 0; i < 16; i += 1) store<u8>((q4Buf as usize) + ((2 + i) as usize), 0x88 as u8); // 0x88 -> (8-8, 8-8) = (0, 0)
-  store<u8>((q4Buf as usize) + (2 as usize), 0x89 as u8); // low nibble 9 -> +1
+  store<u8>((q4Buf as usize) + ((2 as usize)), 0x89 as u8); // low nibble 9 -> +1
   gemvQ4_0F32(1, 1, q4Buf, qX, qY);
-  if (qY[0] < (0.99 as f32) || qY[0] > (1.01 as f32)) return -151;
+  if (qY[0] < ((0.99 as f32)) || qY[0] > ((1.01 as f32))) return -151;
 
   // Fused TF_OP_MATMUL_RELU
   let tgMr: usize = tgNew(8);
@@ -794,7 +798,7 @@ export fn runSciCompMlTest(): i32 {
 
   // ROS2 stiff ODE: dy/dt = -10*y, y(0)=1, dt=0.002 -> 1 accepted step
   let rosPtr: usize = alloc(sizeof(Ros2State));
-  let ros: Ros2State = changetype<Ros2State>(rosPtr);
+  let ros: Ros2State = (rosPtr as Ros2State);
   let rosWr: ptr<f64> = alloc(6 * 8) as ptr<f64>;
   let rosPiv: ptr<i32> = alloc(4) as ptr<i32>;
   ros2Init(ros, 1, 0.002, 1.0e-3, 1.0e-5, rosWr, rosPiv);
@@ -846,10 +850,10 @@ export fn runSciCompMlTest(): i32 {
   // 22. Graph-colored Sparse Hessian & Trapezoidal Direct Collocation (ocpBuildTrapz1D)
   // tgObj = (x0-2)^2 + (x1-2)^2 -> diagonal Hessian [[2, 0], [0, 2]] -> 1 color!
   let hMask: ptr<u8> = alloc(4) as ptr<u8>;
-  store<u8>((hMask as usize) + (0 as usize), 1 as u8);
-  store<u8>((hMask as usize) + (1 as usize), 0 as u8);
-  store<u8>((hMask as usize) + (2 as usize), 0 as u8);
-  store<u8>((hMask as usize) + (3 as usize), 1 as u8);
+  store<u8>((hMask as usize) + ((0 as usize)), (1 as u8));
+  store<u8>((hMask as usize) + ((1 as usize)), (0 as u8));
+  store<u8>((hMask as usize) + ((2 as usize)), (0 as u8));
+  store<u8>((hMask as usize) + ((3 as usize)), (1 as u8));
   let hOut22: ptr<f64> = alloc(4 * 8) as ptr<f64>;
   let nCol: i32 = tfSparseHessian(tgObj, optX, hMask, hOut22);
   if (nCol != 1 || fabs(hOut22[0] - 2.0) > 1.0e-10 || fabs(hOut22[3] - 2.0) > 1.0e-10) return -160;
@@ -1014,7 +1018,7 @@ export fn runSciCompMlTest(): i32 {
   let dummyA: ptr<f32> = alloc(4 * 4) as ptr<f32>;
   let dummyB: ptr<f32> = alloc(4 * 4) as ptr<f32>;
   let dummyC: ptr<f32> = alloc(4 * 4) as ptr<f32>;
-  gemmF32(2, 2, 2, 1.0 as f32, dummyA, dummyB, 0.0 as f32, dummyC);
+  gemmF32(2, 2, 2, (1.0 as f32), dummyA, dummyB, (0.0 as f32), dummyC);
   softmaxRowsF32(dummyC, dummyC, 2, 2);
   reluF32(dummyA, dummyB, 4);
   reluBackwardF32(dummyA, dummyB, dummyC, 4);

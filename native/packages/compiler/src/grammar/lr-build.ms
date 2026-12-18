@@ -1,0 +1,893 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// LALR(1)/GLR parse-table builder from reified `meta language` grammar rules.
+import { alloc } from "@modelscript/std/mem/arena";
+import { NodeKind } from "../ir/ast";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import {
+  DslLexer,
+  LEX_EOF,
+  LEX_FLOAT,
+  LEX_IDENT,
+  LEX_INT,
+  LEX_KW_BASE,
+  LEX_OP_BASE,
+  LEX_STR,
+} from "../parse/lexer";
+import { glrAct } from "../parse/glr";
+import { reloc, relocNode, relocNodePtr, symLitEq, SymbolicNode, symStrEq } from "./sym";
+
+const MAX_SYMS: i32 = 2048;
+const MAX_PRODS: i32 = 4096;
+const MAX_RHS: i32 = 32;
+const MAX_STATES: i32 = 8192;
+const MAX_ITEMS: i32 = 1024;
+const MAX_FIELDS: i32 = 256;
+const RK_ANON_BIT: i32 = 0x40000000;
+
+export struct GrammarSymbol {
+  namePtr: usize;
+  nameLen: i32;
+  isTerm: i32;
+  tokKind: i32;
+}
+
+export struct GrammarProduction {
+  lhs: i32;
+  rhsLen: i32;
+  rhs: i32*;
+  cstKind: i32;
+  prec: i32;
+  assoc: i32;
+}
+
+class GrammarItemSet {
+  count: i32;
+  prods: i32*;
+  dots: i32*;
+}
+
+export class GlrCompiler {
+  symsPtr: usize;
+  symCount: i32;
+  prodsPtr: usize;
+  prodCount: i32;
+  lexPtr: DslLexer;
+  delta: usize;
+  nextHelper: i32;
+  nextKwKind: i32;
+  nextOpKind: i32;
+  fieldPtrs: usize;
+  fieldLens: i32*;
+  fieldCount: i32;
+}
+
+export struct GlrBuildResult {
+  gcPtr: usize;
+  tblPtr: usize;
+  stateCount: i32;
+  numTerms: i32;
+  numNonTerms: i32;
+  conflictTop: i32;
+  confJson: usize;
+  termMapPtr: usize;
+}
+
+export function bufJsonStr(b: ByteBuffer, p: u8*, len: i32): void {
+  b.writeByte('"');
+  for (let i = 0; i < len; i++) {
+    let c = p[i] as i32;
+    if (c == '"' || c == '\\') { b.writeByte('\\'); b.writeByte(c); }
+    else if (c == '\n') { b.writeByte('\\'); b.writeByte('n'); }
+    else if (c >= ' ') { b.writeByte(c); }
+  }
+  b.writeByte('"');
+}
+
+export function isKeywordStr(ptr: usize, len: i32): bool {
+  if (len <= 0) return false;
+  let c = (ptr as u8*)[0] as i32;
+  return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+}
+
+function internSym(gc: GlrCompiler, ptr: usize, len: i32, isTerm: i32, tokKind: i32): i32 {
+  for (let i = 0; i < gc.symCount; i++) {
+    let s = (gc.symsPtr + ((i * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+    if (symStrEq(s.namePtr, s.nameLen, ptr, len) && s.isTerm == isTerm) return i;
+  }
+  if (gc.symCount >= MAX_SYMS) return 0;
+  let idx = gc.symCount;
+  gc.symCount += 1;
+  let s = (gc.symsPtr + ((idx * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+  s.namePtr = ptr;
+  s.nameLen = len;
+  s.isTerm = isTerm;
+  s.tokKind = tokKind;
+  return idx;
+}
+
+function internTermStr(gc: GlrCompiler, namePtr: usize, nameLen: i32): i32 {
+  for (let i = 0; i < gc.symCount; i++) {
+    let s = (gc.symsPtr + ((i * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+    if (s.isTerm != 0 && symStrEq(s.namePtr, s.nameLen, namePtr, nameLen)) return i;
+  }
+  if (nameLen == 1) {
+    let ch = (namePtr as u8*)[0] as i32;
+    return internSym(gc, namePtr, nameLen, 1, 1000 + ch);
+  }
+  if (isKeywordStr(namePtr, nameLen)) {
+    let kwKind = gc.nextKwKind;
+    gc.nextKwKind += 1;
+    gc.lexPtr.addKeyword(namePtr, nameLen, kwKind);
+    return internSym(gc, namePtr, nameLen, 1, kwKind);
+  }
+  let opKind = gc.nextOpKind;
+  gc.nextOpKind += 1;
+  gc.lexPtr.addOp(namePtr, nameLen, opKind);
+  return internSym(gc, namePtr, nameLen, 1, opKind);
+}
+
+function internFieldName(gc: GlrCompiler, ptr: usize, len: i32): i32 {
+  for (let i = 0; i < gc.fieldCount; i++) {
+    let ep = (gc.fieldPtrs as usize*)[i * 2];
+    if (symStrEq(ep, gc.fieldLens[i], ptr, len)) return i + 1;
+  }
+  if (gc.fieldCount >= MAX_FIELDS - 1) return 0;
+  let idx = gc.fieldCount;
+  gc.fieldCount += 1;
+  (gc.fieldPtrs as usize*)[idx * 2] = ptr;
+  gc.fieldLens[idx] = len;
+  return idx + 1;
+}
+
+export function isAnonHelperSym(gc: GlrCompiler, symId: i32): bool {
+  if (symId < 0 || symId >= gc.symCount) return false;
+  let s = (gc.symsPtr + ((symId * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+  if (s.isTerm != 0 || s.nameLen < 3) return false;
+  let nb = s.namePtr as u8*;
+  return (nb[0] as i32) == '_' && (nb[1] as i32) == '_' && (nb[2] as i32) == 'h';
+}
+
+function newHelperNonTerm(gc: GlrCompiler): i32 {
+  let hb = new ByteBuffer(16);
+  hb.writeString("__h" as u8*);
+  hb.writeDecimalI32(gc.nextHelper);
+  gc.nextHelper += 1;
+  return internSym(gc, hb.data as usize, hb.len, 0, 0);
+}
+
+function addProd(gc: GlrCompiler, lhs: i32, rhs: i32*, rhsLen: i32, cstKind: i32, prec: i32, assoc: i32): void {
+  if (gc.prodCount >= MAX_PRODS) return;
+  let p = (gc.prodsPtr + ((gc.prodCount * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+  p.lhs = lhs;
+  p.rhsLen = rhsLen;
+  p.rhs = alloc(MAX_RHS * 4) as i32*;
+  for (let i = 0; i < rhsLen; i++) p.rhs[i] = rhs[i];
+  p.cstKind = (cstKind | RK_ANON_BIT) if (isAnonHelperSym(gc, lhs) && (cstKind & RK_ANON_BIT) == 0) else cstKind;
+  p.prec = prec;
+  p.assoc = assoc;
+  gc.prodCount += 1;
+}
+
+function addProd1(gc: GlrCompiler, lhs: i32, s0: i32): void {
+  let r = alloc(4) as i32*;
+  r[0] = s0;
+  addProd(gc, lhs, r, 1, 100 + lhs, 0, 0);
+}
+
+function addProd2(gc: GlrCompiler, lhs: i32, s0: i32, s1: i32): void {
+  let r = alloc(8) as i32*;
+  r[0] = s0; r[1] = s1;
+  addProd(gc, lhs, r, 2, 100 + lhs, 0, 0);
+}
+
+function lowerSymToBnf(gc: GlrCompiler, rawNode: SymbolicNode?, precLevel: i32, assocLevel: i32): i32 {
+  let n = relocNode(rawNode, gc.delta);
+  if (n == null) {
+    let h = newHelperNonTerm(gc);
+    let r = alloc(4) as i32*;
+    addProd(gc, h, r, 0, 100 + h, precLevel, assocLevel);
+    return h;
+  }
+  let k = n.kind;
+  let namePtr = reloc(n.namePtr, gc.delta);
+
+  if (k == NodeKind.Str) return internTermStr(gc, namePtr, n.nameLen);
+  if (k == NodeKind.Ident) {
+    if (symLitEq(namePtr, n.nameLen, "ident")) return internSym(gc, namePtr, n.nameLen, 1, LEX_IDENT);
+    if (symLitEq(namePtr, n.nameLen, "int_lit")) return internSym(gc, namePtr, n.nameLen, 1, LEX_INT);
+    if (symLitEq(namePtr, n.nameLen, "float_lit")) return internSym(gc, namePtr, n.nameLen, 1, LEX_FLOAT);
+    if (symLitEq(namePtr, n.nameLen, "str_lit")) return internSym(gc, namePtr, n.nameLen, 1, LEX_STR);
+    if (symLitEq(namePtr, n.nameLen, "eof")) return 1;
+    if (symLitEq(namePtr, n.nameLen, "blank")) {
+      let hb = newHelperNonTerm(gc);
+      let rb = alloc(4) as i32*;
+      addProd(gc, hb, rb, 0, 100 + hb, precLevel, assocLevel);
+      return hb;
+    }
+    return internSym(gc, namePtr, n.nameLen, 0, 0);
+  }
+  if (k == NodeKind.Call) {
+    if (symLitEq(namePtr, n.nameLen, "seq")) {
+      let hs = newHelperNonTerm(gc);
+      let rhs = alloc(MAX_RHS * 4) as i32*;
+      let len = 0;
+      let a = relocNodePtr(n.leftPtr, 0);
+      while (a != null && len < MAX_RHS) {
+        rhs[len] = lowerSymToBnf(gc, a, 0, 0);
+        len += 1;
+        let an = relocNode(a, gc.delta);
+        if (an == null) break;
+        a = an.next;
+      }
+      addProd(gc, hs, rhs, len, 100 + hs, precLevel, assocLevel);
+      return hs;
+    }
+    if (symLitEq(namePtr, n.nameLen, "choice")) {
+      let hc = newHelperNonTerm(gc);
+      let a = relocNodePtr(n.leftPtr, 0);
+      while (a != null) {
+        let sym = lowerSymToBnf(gc, a, precLevel, assocLevel);
+        let rhs = alloc(4) as i32*;
+        rhs[0] = sym;
+        addProd(gc, hc, rhs, 1, 100 + hc, precLevel, assocLevel);
+        let an = relocNode(a, gc.delta);
+        if (an == null) break;
+        a = an.next;
+      }
+      return hc;
+    }
+    if (symLitEq(namePtr, n.nameLen, "optional")) {
+      let ho = newHelperNonTerm(gc);
+      let sym = lowerSymToBnf(gc, relocNodePtr(n.leftPtr, 0), 0, 0);
+      let r1 = alloc(4) as i32*;
+      r1[0] = sym;
+      addProd(gc, ho, r1, 1, 100 + ho, precLevel, assocLevel);
+      addProd(gc, ho, r1, 0, 100 + ho, precLevel, assocLevel);
+      return ho;
+    }
+    if (symLitEq(namePtr, n.nameLen, "repeat")) {
+      let hr = newHelperNonTerm(gc);
+      let sym = lowerSymToBnf(gc, relocNodePtr(n.leftPtr, 0), 0, 0);
+      let r1 = alloc(8) as i32*;
+      r1[0] = hr; r1[1] = sym;
+      addProd(gc, hr, r1, 2, 100 + hr, precLevel, assocLevel);
+      addProd(gc, hr, r1, 0, 100 + hr, precLevel, assocLevel);
+      return hr;
+    }
+    if (symLitEq(namePtr, n.nameLen, "repeat1")) {
+      let hp = newHelperNonTerm(gc);
+      let sym = lowerSymToBnf(gc, relocNodePtr(n.leftPtr, 0), 0, 0);
+      let r1 = alloc(8) as i32*;
+      r1[0] = hp; r1[1] = sym;
+      addProd(gc, hp, r1, 2, 100 + hp, precLevel, assocLevel);
+      let r0 = alloc(4) as i32*;
+      r0[0] = sym;
+      addProd(gc, hp, r0, 1, 100 + hp, precLevel, assocLevel);
+      return hp;
+    }
+    if (
+      symLitEq(namePtr, n.nameLen, "prec") ||
+      symLitEq(namePtr, n.nameLen, "prec_left") ||
+      symLitEq(namePtr, n.nameLen, "prec_right") ||
+      symLitEq(namePtr, n.nameLen, "prec_dynamic")
+    ) {
+      let a1 = relocNodePtr(n.leftPtr, gc.delta);
+      let a2: SymbolicNode? = a1.next if a1 != null else null;
+      let pv = a1.intVal if a1 != null else precLevel;
+      let av = 0;
+      if (symLitEq(namePtr, n.nameLen, "prec_right")) av = 1;
+      else if (symLitEq(namePtr, n.nameLen, "prec_dynamic")) av = 2;
+      return lowerSymToBnf(gc, a2, pv if pv > 0 else 1, av);
+    }
+    if (symLitEq(namePtr, n.nameLen, "field")) {
+      let a1 = relocNodePtr(n.leftPtr, gc.delta);
+      let a2: SymbolicNode? = a1.next if a1 != null else null;
+      let fid = 0;
+      if (a1 != null) {
+        if (a1.nameLen > 0) fid = internFieldName(gc, reloc(a1.namePtr, gc.delta), a1.nameLen);
+      }
+      let innerSym = lowerSymToBnf(gc, a2, precLevel, assocLevel);
+      if (fid <= 0) return innerSym;
+      let hf = newHelperNonTerm(gc);
+      let rf = alloc(4) as i32*;
+      rf[0] = innerSym;
+      addProd(gc, hf, rf, 1, (100 + hf) | RK_ANON_BIT | (fid << 16), precLevel, assocLevel);
+      return hf;
+    }
+    if (symLitEq(namePtr, n.nameLen, "semanticToken")) {
+      let a1 = relocNodePtr(n.leftPtr, gc.delta);
+      let a2: SymbolicNode? = a1.next if a1 != null else null;
+      return lowerSymToBnf(gc, a2, precLevel, assocLevel);
+    }
+    if (symLitEq(namePtr, n.nameLen, "token")) return lowerSymToBnf(gc, relocNodePtr(n.leftPtr, 0), precLevel, assocLevel);
+    if (symLitEq(namePtr, n.nameLen, "tok") && n.leftPtr != 0) {
+      let tkArg = reloc(n.leftPtr, gc.delta) as SymbolicNode;
+      let tid = tkArg.intVal;
+      let hb = new ByteBuffer(16);
+      hb.writeString("__tok" as u8*);
+      hb.writeDecimalI32(tid);
+      return internSym(gc, hb.data as usize, hb.len, 1, tid);
+    }
+  }
+  return 1;
+}
+
+function lowerTopRuleRhs(gc: GlrCompiler, lhsSym: i32, rawNode: SymbolicNode?, precLevel: i32, assocLevel: i32): void {
+  let n = relocNode(rawNode, gc.delta);
+  if (n == null) return;
+  let namePtr = reloc(n.namePtr, gc.delta);
+  if (n.kind == NodeKind.Call && symLitEq(namePtr, n.nameLen, "choice")) {
+    let a = relocNodePtr(n.leftPtr, 0);
+    while (a != null) {
+      lowerTopRuleRhs(gc, lhsSym, a, precLevel, assocLevel);
+      let an = relocNode(a, gc.delta);
+      if (an == null) break;
+      a = an.next;
+    }
+    return;
+  }
+  if (n.kind == NodeKind.Call && (symLitEq(namePtr, n.nameLen, "prec") || symLitEq(namePtr, n.nameLen, "prec_left") || symLitEq(namePtr, n.nameLen, "prec_right"))) {
+    let a1 = relocNodePtr(n.leftPtr, gc.delta);
+    let a2: SymbolicNode? = a1.next if a1 != null else null;
+    let pv = a1.intVal if a1 != null else precLevel;
+    let av = 1 if symLitEq(namePtr, n.nameLen, "prec_right") else 0;
+    lowerTopRuleRhs(gc, lhsSym, a2, pv if pv > 0 else 1, av);
+    return;
+  }
+  if (n.kind == NodeKind.Call && symLitEq(namePtr, n.nameLen, "seq")) {
+    let rhs = alloc(MAX_RHS * 4) as i32*;
+    let len = 0;
+    let a = relocNodePtr(n.leftPtr, 0);
+    while (a != null && len < MAX_RHS) {
+      rhs[len] = lowerSymToBnf(gc, a, 0, 0);
+      len += 1;
+      let an = relocNode(a, gc.delta);
+      if (an == null) break;
+      a = an.next;
+    }
+    addProd(gc, lhsSym, rhs, len, 100 + lhsSym, precLevel, assocLevel);
+    return;
+  }
+  let sym = lowerSymToBnf(gc, rawNode, 0, 0);
+  let rhs = alloc(4) as i32*;
+  rhs[0] = sym;
+  addProd(gc, lhsSym, rhs, 1, 100 + lhsSym, precLevel, assocLevel);
+}
+
+function itemSetHas(set: GrammarItemSet, prod: i32, dot: i32): i32 {
+  for (let i = 0; i < set.count; i++) {
+    if (set.prods[i] == prod && set.dots[i] == dot) return 1;
+  }
+  return 0;
+}
+
+function itemSetAdd(set: GrammarItemSet, prod: i32, dot: i32): void {
+  if (itemSetHas(set, prod, dot) != 0 || set.count >= MAX_ITEMS) return;
+  set.prods[set.count] = prod;
+  set.dots[set.count] = dot;
+  set.count += 1;
+}
+
+function newItemSet(): GrammarItemSet {
+  return GrammarItemSet {
+    count: 0,
+    prods: alloc(MAX_ITEMS * 4) as i32*,
+    dots: alloc(MAX_ITEMS * 4) as i32*,
+  };
+}
+
+function closeItemSet(set: GrammarItemSet, gc: GlrCompiler): void {
+  let changed = 1;
+  while (changed != 0) {
+    changed = 0;
+    let curCount = set.count;
+    for (let i = 0; i < curCount; i++) {
+      let pr = (gc.prodsPtr + ((set.prods[i] * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+      let dot = set.dots[i];
+      if (dot < pr.rhsLen) {
+        let symId = pr.rhs[dot];
+        let sym = (gc.symsPtr + ((symId * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+        if (sym.isTerm == 0) {
+          for (let j = 0; j < gc.prodCount; j++) {
+            let pr2 = (gc.prodsPtr + ((j * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+            if (pr2.lhs == symId && itemSetHas(set, j, 0) == 0) {
+              itemSetAdd(set, j, 0);
+              changed = 1;
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+function itemSetsEqual(a: GrammarItemSet, b: GrammarItemSet): i32 {
+  if (a.count != b.count) return 0;
+  for (let i = 0; i < a.count; i++) {
+    if (itemSetHas(b, a.prods[i], a.dots[i]) == 0) return 0;
+  }
+  return 1;
+}
+
+function orBitsetWords(dst: i32*, dstOff: i32, src: i32*, srcOff: i32, words: i32): i32 {
+  let changed = 0;
+  for (let w = 0; w < words; w++) {
+    let before = dst[dstOff + w];
+    let after = before | src[srcOff + w];
+    if (after != before) {
+      dst[dstOff + w] = after;
+      changed = 1;
+    }
+  }
+  return changed;
+}
+
+function enqueueLaItem(
+  itemId: i32,
+  inQueue: i32*,
+  queue: i32*,
+  qTailPtr: i32*,
+  qCap: i32
+): void {
+  if (inQueue[itemId] != 0) return;
+  inQueue[itemId] = 1;
+  let tail = qTailPtr[0];
+  queue[tail] = itemId;
+  tail += 1;
+  if (tail == qCap) tail = 0;
+  qTailPtr[0] = tail;
+}
+
+export function buildGlrFromRulesEx(
+  rulesFirstExpr: usize,
+  formatsFirstExpr: usize,
+  srcPtr: usize,
+  srcLen: i32,
+  baseDelta: usize
+): usize {
+  let gc = GlrCompiler {
+    symsPtr: alloc(MAX_SYMS * sizeof(GrammarSymbol)),
+    symCount: 0,
+    prodsPtr: alloc(MAX_PRODS * sizeof(GrammarProduction)),
+    prodCount: 1,
+    lexPtr: new DslLexer(srcPtr, srcLen),
+    delta: baseDelta,
+    nextHelper: 0,
+    nextKwKind: LEX_KW_BASE,
+    nextOpKind: LEX_OP_BASE,
+    fieldPtrs: alloc(MAX_FIELDS * 8),
+    fieldLens: alloc(MAX_FIELDS * 4) as i32*,
+    fieldCount: 0,
+  };
+
+  internSym(gc, "$accept" as usize, 7, 0, 0);
+  internSym(gc, "$eof" as usize, 4, 1, LEX_EOF);
+
+  let startSym = -1;
+  let cur = relocNodePtr(rulesFirstExpr, 0);
+  while (cur != null) {
+    let stmt = relocNode(cur, baseDelta);
+    if (stmt == null) break;
+    if (stmt.kind == NodeKind.Assign && stmt.leftPtr != 0) {
+      let lhs = reloc(stmt.leftPtr, baseDelta) as SymbolicNode;
+      if (lhs.kind == NodeKind.Ident) {
+        let lhsSym = internSym(gc, reloc(lhs.namePtr, baseDelta), lhs.nameLen, 0, 0);
+        if (startSym < 0) startSym = lhsSym;
+        lowerTopRuleRhs(gc, lhsSym, relocNodePtr(stmt.rightPtr, 0), 0, 0);
+      }
+    }
+    cur = stmt.next;
+  }
+  if (startSym < 0) return 0;
+
+  let effectiveStart = startSym;
+  if (formatsFirstExpr != 0) {
+    let dispSym = internSym(gc, "__fmt_dispatch" as u8* as usize, 14, 0, 0);
+    addProd1(gc, dispSym, startSym);
+    let fCur = relocNodePtr(formatsFirstExpr, 0);
+    while (fCur != null) {
+      let fs = relocNode(fCur, baseDelta);
+      if (fs == null) break;
+      if (fs.kind == NodeKind.Assign && fs.leftPtr != 0 && fs.rightPtr != 0) {
+        let fLhs = reloc(fs.leftPtr, baseDelta) as SymbolicNode;
+        let fRhs = reloc(fs.rightPtr, baseDelta) as SymbolicNode;
+        if (fLhs.kind == NodeKind.Ident && fRhs.kind == NodeKind.Ident) {
+          let fb = new ByteBuffer(64);
+          fb.writeString("__FMT_" as u8*);
+          fb.writeBytes(reloc(fLhs.namePtr, baseDelta) as u8*, fLhs.nameLen);
+          fb.writeString("__" as u8*);
+          let markSym = internTermStr(gc, fb.data as usize, fb.len);
+          let tgtSym = internSym(gc, reloc(fRhs.namePtr, baseDelta), fRhs.nameLen, 0, 0);
+          addProd2(gc, dispSym, markSym, tgtSym);
+        }
+      }
+      fCur = fs.next;
+    }
+    effectiveStart = dispSym;
+  }
+
+  let p0 = gc.prodsPtr as GrammarProduction;
+  p0.lhs = 0;
+  p0.rhsLen = 1;
+  p0.rhs = alloc(4) as i32*;
+  p0.rhs[0] = effectiveStart;
+  p0.cstKind = 100;
+  p0.prec = 0;
+  p0.assoc = 0;
+
+  let termSyms = alloc(MAX_SYMS * 4) as i32*;
+  let nonTermSyms = alloc(MAX_SYMS * 4) as i32*;
+  let symToLocal = alloc(MAX_SYMS * 4) as i32*;
+  let numTerms = 0;
+  let numNonTerms = 0;
+
+  for (let i = 0; i < gc.symCount; i++) {
+    let s = (gc.symsPtr + ((i * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+    if (s.isTerm != 0) {
+      symToLocal[i] = numTerms;
+      termSyms[numTerms] = i;
+      numTerms += 1;
+    } else {
+      symToLocal[i] = numNonTerms;
+      nonTermSyms[numNonTerms] = i;
+      numNonTerms += 1;
+    }
+  }
+
+  let statesPtr = alloc(MAX_STATES * 8);
+  let stateCount = 1;
+  let s0 = newItemSet();
+  itemSetAdd(s0, 0, 0);
+  closeItemSet(s0, gc);
+  (statesPtr as usize*)[0] = s0 as usize;
+
+  let symStride = gc.symCount;
+  let gotoTrans = alloc(MAX_STATES * symStride * 4) as i32*;
+  for (let i = 0; i < MAX_STATES * symStride; i++) gotoTrans[i] = -1;
+
+  let candSet = newItemSet();
+  let stIdx = 0;
+  while (stIdx < stateCount) {
+    let curSet = (statesPtr as usize*)[stIdx * 2] as GrammarItemSet;
+    for (let symId = 1; symId < gc.symCount; symId++) {
+      candSet.count = 0;
+      for (let it = 0; it < curSet.count; it++) {
+        let pId = curSet.prods[it];
+        let dot = curSet.dots[it];
+        let pr = (gc.prodsPtr + ((pId * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+        if (dot < pr.rhsLen && pr.rhs[dot] == symId) itemSetAdd(candSet, pId, dot + 1);
+      }
+      if (candSet.count > 0) {
+        closeItemSet(candSet, gc);
+        let found = -1;
+        for (let k = 0; k < stateCount; k++) {
+          let ex = (statesPtr as usize*)[k * 2] as GrammarItemSet;
+          if (itemSetsEqual(ex, candSet) != 0) { found = k; break; }
+        }
+        if (found < 0 && stateCount < MAX_STATES) {
+          found = stateCount;
+          let savedSet = GrammarItemSet {
+            count: candSet.count,
+            prods: alloc(candSet.count * 4) as i32*,
+            dots: alloc(candSet.count * 4) as i32*,
+          };
+          for (let ci = 0; ci < candSet.count; ci++) {
+            savedSet.prods[ci] = candSet.prods[ci];
+            savedSet.dots[ci] = candSet.dots[ci];
+          }
+          (statesPtr as usize*)[stateCount * 2] = savedSet as usize;
+          stateCount += 1;
+        }
+        gotoTrans[stIdx * symStride + symId] = found;
+      }
+    }
+    stIdx += 1;
+  }
+
+  let tbl = GlrTable {
+    numStates: stateCount,
+    numTerms: numTerms,
+    numNonTerms: numNonTerms,
+    actionPtr: alloc(stateCount * numTerms * 4 + 16),
+    gotoPtr: alloc(stateCount * numNonTerms * 4 + 16),
+    ruleLhsPtr: alloc(gc.prodCount * 4 + 8),
+    ruleLenPtr: alloc(gc.prodCount * 4 + 8),
+    ruleKindPtr: alloc(gc.prodCount * 4 + 8),
+    conflictPtr: alloc(262144),
+  };
+  let tblPtr = tbl as usize;
+  let conflictTop = 1;
+
+  for (let p = 0; p < gc.prodCount; p++) {
+    let pr = (gc.prodsPtr + ((p * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+    (tbl.ruleLhsPtr as i32*)[p] = symToLocal[pr.lhs];
+    (tbl.ruleLenPtr as i32*)[p] = pr.rhsLen;
+    (tbl.ruleKindPtr as i32*)[p] = pr.cstKind;
+  }
+
+  let confJson = new ByteBuffer(4096);
+  confJson.writeByte('[');
+  let firstConf = 1;
+
+  // Compute nullable, FIRST bitsets, and LALR(1) per-item lookaheads
+  let laWords = (numTerms + 31) >> 5;
+  if (laWords < 1) laWords = 1;
+  let nullable = alloc(gc.symCount * 4) as i32*;
+  let firstSet = alloc(gc.symCount * laWords * 4) as i32*;
+  for (let i = 0; i < numTerms; i++) {
+    let sId = termSyms[i];
+    firstSet[sId * laWords + (i >> 5)] |= 1 << (i & 31);
+  }
+  let fChanged = 1;
+  while (fChanged != 0) {
+    fChanged = 0;
+    for (let p = 0; p < gc.prodCount; p++) {
+      let pr = (gc.prodsPtr + ((p * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+      let lhs = pr.lhs;
+      let allNull = 1;
+      for (let r = 0; r < pr.rhsLen; r++) {
+        let sym = pr.rhs[r];
+        if (orBitsetWords(firstSet, lhs * laWords, firstSet, sym * laWords, laWords) != 0) {
+          fChanged = 1;
+        }
+        if (nullable[sym] == 0) { allNull = 0; break; }
+      }
+      if (allNull != 0 && nullable[lhs] == 0) { nullable[lhs] = 1; fChanged = 1; }
+    }
+  }
+
+  // Assign global item indices across all LR(0) states
+  let stateItemOff = alloc((stateCount + 1) * 4) as i32*;
+  let totalItems = 0;
+  for (let s = 0; s < stateCount; s++) {
+    stateItemOff[s] = totalItems;
+    let curSet = (statesPtr as usize*)[s * 2] as GrammarItemSet;
+    totalItems += curSet.count;
+  }
+  stateItemOff[stateCount] = totalItems;
+
+  // Count productions per LHS to bound the propagation edge graph exactly
+  let lhsProdCount = alloc(gc.symCount * 4) as i32*;
+  for (let p = 0; p < gc.prodCount; p++) {
+    let pr = (gc.prodsPtr + ((p * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+    lhsProdCount[pr.lhs] += 1;
+  }
+
+  let maxEdges = 0;
+  for (let s = 0; s < stateCount; s++) {
+    let curSet = (statesPtr as usize*)[s * 2] as GrammarItemSet;
+    for (let it = 0; it < curSet.count; it++) {
+      let pId = curSet.prods[it];
+      let dot = curSet.dots[it];
+      let pr = (gc.prodsPtr + ((pId * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+      if (dot < pr.rhsLen) {
+        maxEdges += 1;
+        let symId = pr.rhs[dot];
+        let sym = (gc.symsPtr + ((symId * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+        if (sym.isTerm == 0) {
+          let tailNull = 1;
+          for (let r = dot + 1; r < pr.rhsLen; r++) {
+            if (nullable[pr.rhs[r]] == 0) { tailNull = 0; break; }
+          }
+          if (tailNull != 0) maxEdges += lhsProdCount[symId];
+        }
+      }
+    }
+  }
+
+  let itemLa = alloc(totalItems * laWords * 4) as i32*;
+  let headEdge = alloc(totalItems * 4) as i32*;
+  let edgeTo = alloc((maxEdges + 1) * 4) as i32*;
+  let edgeNext = alloc((maxEdges + 1) * 4) as i32*;
+  let edgeCount = 1;
+
+  let qCap = totalItems + 1;
+  let queue = alloc(qCap * 4) as i32*;
+  let inQueue = alloc(totalItems * 4) as i32*;
+  let qHead = 0;
+  let qTailArr = alloc(4) as i32*;
+
+  // Seed state 0 augmented start item [$accept -> . effectiveStart] with $eof
+  let eofLocal = symToLocal[1];
+  let s0Set = (statesPtr as usize*)[0] as GrammarItemSet;
+  for (let it = 0; it < s0Set.count; it++) {
+    if (s0Set.prods[it] == 0 && s0Set.dots[it] == 0) {
+      let g0 = stateItemOff[0] + it;
+      itemLa[g0 * laWords + (eofLocal >> 5)] |= 1 << (eofLocal & 31);
+      enqueueLaItem(g0, inQueue, queue, qTailArr, qCap);
+      break;
+    }
+  }
+
+  // Build intra-state closure and inter-state GOTO propagation edges, and seed FIRST(beta)
+  let dot0Idx = alloc(MAX_ITEMS * 4) as i32*;
+  let betaFirst = alloc(laWords * 4) as i32*;
+  for (let s = 0; s < stateCount; s++) {
+    let curSet = (statesPtr as usize*)[s * 2] as GrammarItemSet;
+    let dot0Count = 0;
+    for (let j = 0; j < curSet.count; j++) {
+      if (curSet.dots[j] == 0) {
+        dot0Idx[dot0Count] = j;
+        dot0Count += 1;
+      }
+    }
+    for (let it = 0; it < curSet.count; it++) {
+      let pId = curSet.prods[it];
+      let dot = curSet.dots[it];
+      let pr = (gc.prodsPtr + ((pId * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+      if (dot >= pr.rhsLen) continue;
+      let srcGlobal = stateItemOff[s] + it;
+      let symId = pr.rhs[dot];
+
+      // Inter-state GOTO edge: (s, pId, dot) -> (goto(s, symId), pId, dot + 1)
+      let nextState = gotoTrans[s * symStride + symId];
+      if (nextState >= 0) {
+        let nextSet = (statesPtr as usize*)[nextState * 2] as GrammarItemSet;
+        for (let k = 0; k < nextSet.count; k++) {
+          if (nextSet.prods[k] == pId && nextSet.dots[k] == dot + 1) {
+            let dstGlobal = stateItemOff[nextState] + k;
+            edgeTo[edgeCount] = dstGlobal;
+            edgeNext[edgeCount] = headEdge[srcGlobal];
+            headEdge[srcGlobal] = edgeCount;
+            edgeCount += 1;
+            break;
+          }
+        }
+      }
+
+      // Intra-state closure edges & spontaneous FIRST(beta) lookaheads
+      let sym = (gc.symsPtr + ((symId * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+      if (sym.isTerm == 0) {
+        for (let w = 0; w < laWords; w++) betaFirst[w] = 0;
+        let tailNull = 1;
+        let hasBetaFirst = 0;
+        for (let r = dot + 1; r < pr.rhsLen; r++) {
+          let bSymId = pr.rhs[r];
+          for (let w = 0; w < laWords; w++) {
+            let fv = firstSet[bSymId * laWords + w];
+            if (fv != 0) {
+              betaFirst[w] |= fv;
+              hasBetaFirst = 1;
+            }
+          }
+          if (nullable[bSymId] == 0) { tailNull = 0; break; }
+        }
+        for (let di = 0; di < dot0Count; di++) {
+          let j = dot0Idx[di];
+          let p2 = curSet.prods[j];
+          let pr2 = (gc.prodsPtr + ((p2 * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+          if (pr2.lhs == symId) {
+            let dstGlobal = stateItemOff[s] + j;
+            if (hasBetaFirst != 0) {
+              if (orBitsetWords(itemLa, dstGlobal * laWords, betaFirst, 0, laWords) != 0) {
+                enqueueLaItem(dstGlobal, inQueue, queue, qTailArr, qCap);
+              }
+            }
+            if (tailNull != 0) {
+              edgeTo[edgeCount] = dstGlobal;
+              edgeNext[edgeCount] = headEdge[srcGlobal];
+              headEdge[srcGlobal] = edgeCount;
+              edgeCount += 1;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Propagate lookaheads to fixed point via worklist
+  while (qHead != qTailArr[0]) {
+    let u = queue[qHead];
+    qHead += 1;
+    if (qHead == qCap) qHead = 0;
+    inQueue[u] = 0;
+    let uOff = u * laWords;
+    let e = headEdge[u];
+    while (e != 0) {
+      let v = edgeTo[e];
+      if (orBitsetWords(itemLa, v * laWords, itemLa, uOff, laWords) != 0) {
+        enqueueLaItem(v, inQueue, queue, qTailArr, qCap);
+      }
+      e = edgeNext[e];
+    }
+  }
+
+  let acts = alloc(64 * 4) as i32*;
+  let redProds = alloc(64 * 4) as i32*;
+  for (let s = 0; s < stateCount; s++) {
+    let curSet = (statesPtr as usize*)[s * 2] as GrammarItemSet;
+    for (let nt = 0; nt < numNonTerms; nt++) {
+      let target = gotoTrans[s * symStride + nonTermSyms[nt]];
+      if (target >= 0) (tbl.gotoPtr as i32*)[s * numNonTerms + nt] = target;
+    }
+    for (let t = 0; t < numTerms; t++) {
+      let symId = termSyms[t];
+      let actCnt = 0;
+      let shiftTarget = gotoTrans[s * symStride + symId];
+      let maxShiftPrec = 0;
+      if (shiftTarget >= 0) {
+        for (let it = 0; it < curSet.count; it++) {
+          let pIdS = curSet.prods[it];
+          let dotS = curSet.dots[it];
+          let prS = (gc.prodsPtr + ((pIdS * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+          if (dotS < prS.rhsLen && prS.rhs[dotS] == symId && prS.prec > maxShiftPrec) {
+            maxShiftPrec = prS.prec;
+          }
+        }
+      }
+      let redCnt = 0;
+      let acceptFound = 0;
+      for (let it = 0; it < curSet.count; it++) {
+        let pId = curSet.prods[it];
+        let dotR = curSet.dots[it];
+        let pr = (gc.prodsPtr + ((pId * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+        if (dotR == pr.rhsLen) {
+          if (pId == 0 && symId == 1) { acceptFound = 1; }
+          else if (pId != 0) {
+            let gItem = stateItemOff[s] + it;
+            if (((itemLa[gItem * laWords + (t >> 5)] >> (t & 31)) & 1) != 0) {
+              if (redCnt < 64) { redProds[redCnt] = pId; redCnt += 1; }
+            }
+          }
+        }
+      }
+      let keepShift = 1 if shiftTarget >= 0 else 0;
+      let tSym = (gc.symsPtr + ((symId * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+      let preferElseShift = shiftTarget >= 0 && symLitEq(tSym.namePtr, tSym.nameLen, "else");
+      if (acceptFound != 0 && actCnt < 64) { acts[actCnt] = glrAct(GlrAction.Accept, 0); actCnt += 1; }
+      for (let ri = 0; ri < redCnt; ri++) {
+        if (preferElseShift) continue;
+        let rp = redProds[ri];
+        let rpr = (gc.prodsPtr + ((rp * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+        if (shiftTarget >= 0 && maxShiftPrec > 0 && rpr.prec > 0 && rpr.assoc != 2) {
+          if (maxShiftPrec > rpr.prec) continue;
+          if (maxShiftPrec == rpr.prec && rpr.assoc == 1) continue;
+          keepShift = 0;
+        }
+        if (actCnt < 64) {
+          acts[actCnt] = glrAct(GlrAction.Reduce, rp);
+          actCnt += 1;
+        }
+      }
+      if (keepShift != 0 && actCnt < 64) { acts[actCnt] = glrAct(GlrAction.Shift, shiftTarget); actCnt += 1; }
+      if (actCnt == 1) {
+        (tbl.actionPtr as i32*)[s * numTerms + t] = acts[0];
+      } else if (actCnt > 1) {
+        let splitOff = conflictTop;
+        (tbl.conflictPtr as i32*)[conflictTop] = actCnt;
+        conflictTop += 1;
+        for (let a = 0; a < actCnt; a++) {
+          (tbl.conflictPtr as i32*)[conflictTop] = acts[a];
+          conflictTop += 1;
+        }
+        (tbl.actionPtr as i32*)[s * numTerms + t] = glrAct(GlrAction.Split, splitOff);
+        if (firstConf == 0) confJson.writeByte(',');
+        firstConf = 0;
+        let tSym = (gc.symsPtr + ((symId * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+        confJson.writeString("{\"state\":" as u8*); confJson.writeDecimalI32(s);
+        confJson.writeString(",\"term\":" as u8*); bufJsonStr(confJson, tSym.namePtr as u8*, tSym.nameLen);
+        confJson.writeString(",\"kind\":" as u8*); confJson.writeString(("\"shift/reduce\"" if shiftTarget >= 0 else "\"reduce/reduce\"") as u8*);
+        confJson.writeByte('}');
+      }
+    }
+  }
+  confJson.writeByte(']');
+
+  let termMapPtr = alloc(numTerms * 4 + 8);
+  for (let t = 0; t < numTerms; t++) {
+    let s = (gc.symsPtr + ((termSyms[t] * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+    (termMapPtr as i32*)[t] = s.tokKind;
+  }
+
+  let resPtr = alloc(sizeof(GlrBuildResult));
+  let res = resPtr as GlrBuildResult;
+  res.gcPtr = gc as usize;
+  res.tblPtr = tblPtr;
+  res.stateCount = stateCount;
+  res.numTerms = numTerms;
+  res.numNonTerms = numNonTerms;
+  res.conflictTop = conflictTop;
+  res.confJson = confJson as usize;
+  res.termMapPtr = termMapPtr;
+  return resPtr;
+}

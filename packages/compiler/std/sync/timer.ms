@@ -23,14 +23,14 @@ export struct TimerWheel {
 }
 
 export function timerWheelNew(cap: i32): usize {
-  let c: i32 = cap > 0 ? cap : DEFAULT_TIMER_CAP;
+  let c: i32 = cap if cap > 0 else DEFAULT_TIMER_CAP;
   let twPtr: usize = stdAlloc(sizeof(TimerWheel));
   let entriesPtr: usize = stdAlloc(c * TIMER_ENTRY_STRIDE);
-  let w: TimerWheel = changetype<TimerWheel>(twPtr);
+  let w: TimerWheel = (twPtr as TimerWheel);
   w.entriesPtr = entriesPtr;
   w.cap = c;
   w.count = 0;
-  store<i64>(twPtr + 16, 0 as i64);
+  store<i64>(twPtr + 16, 0i64);
   w.nextId = 1;
   w.expiredCount = 0;
   return twPtr;
@@ -38,14 +38,14 @@ export function timerWheelNew(cap: i32): usize {
 
 export function timerSchedule(twPtr: usize, delayTicks: i64, framePtr: usize): i32 {
   if (twPtr == 0) return -1;
-  let w: TimerWheel = changetype<TimerWheel>(twPtr);
+  let w: TimerWheel = (twPtr as TimerWheel);
   if (w.count >= w.cap) return -1;
-  let delay: i64 = delayTicks > (0 as i64) ? delayTicks : (0 as i64);
+  let delay: i64 = delayTicks if delayTicks > (0i64) else (0i64);
   let now: i64 = load<i64>(twPtr + 16);
   let i: i32 = 0;
   while (i < w.cap) {
     let ePtr: usize = w.entriesPtr + ((i * TIMER_ENTRY_STRIDE) as usize);
-    let e: TimerEntry = changetype<TimerEntry>(ePtr);
+    let e: TimerEntry = (ePtr as TimerEntry);
     if (e.active == 0) {
       let id: i32 = w.nextId;
       w.nextId = id + 1;
@@ -64,11 +64,11 @@ export function timerSchedule(twPtr: usize, delayTicks: i64, framePtr: usize): i
 
 export function timerCancel(twPtr: usize, id: i32): bool {
   if (twPtr == 0 || id <= 0) return false;
-  let w: TimerWheel = changetype<TimerWheel>(twPtr);
+  let w: TimerWheel = (twPtr as TimerWheel);
   let i: i32 = 0;
   while (i < w.cap) {
     let ePtr: usize = w.entriesPtr + ((i * TIMER_ENTRY_STRIDE) as usize);
-    let e: TimerEntry = changetype<TimerEntry>(ePtr);
+    let e: TimerEntry = (ePtr as TimerEntry);
     if (e.active != 0 && e.id == id) {
       e.active = 0;
       e.framePtr = 0;
@@ -82,8 +82,8 @@ export function timerCancel(twPtr: usize, id: i32): bool {
 
 export function timerAdvance(twPtr: usize, deltaTicks: i64): i32 {
   if (twPtr == 0) return 0;
-  let w: TimerWheel = changetype<TimerWheel>(twPtr);
-  let dt: i64 = deltaTicks > (0 as i64) ? deltaTicks : (0 as i64);
+  let w: TimerWheel = (twPtr as TimerWheel);
+  let dt: i64 = deltaTicks if deltaTicks > (0i64) else (0i64);
   let now: i64 = load<i64>(twPtr + 16) + dt;
   store<i64>(twPtr + 16, now);
 
@@ -91,7 +91,7 @@ export function timerAdvance(twPtr: usize, deltaTicks: i64): i32 {
   let i: i32 = 0;
   while (i < w.cap) {
     let ePtr: usize = w.entriesPtr + ((i * TIMER_ENTRY_STRIDE) as usize);
-    let e: TimerEntry = changetype<TimerEntry>(ePtr);
+    let e: TimerEntry = (ePtr as TimerEntry);
     if (e.active != 0) {
       let dl: i64 = load<i64>(ePtr);
       if (dl <= now) {
@@ -112,14 +112,14 @@ export function timerAdvance(twPtr: usize, deltaTicks: i64): i32 {
 }
 
 export function timerNextDeadline(twPtr: usize): i64 {
-  if (twPtr == 0) return -1 as i64;
-  let w: TimerWheel = changetype<TimerWheel>(twPtr);
+  if (twPtr == 0) return -1i64;
+  let w: TimerWheel = (twPtr as TimerWheel);
   let found: bool = false;
-  let minDl: i64 = 0 as i64;
+  let minDl: i64 = 0i64;
   let i: i32 = 0;
   while (i < w.cap) {
     let ePtr: usize = w.entriesPtr + ((i * TIMER_ENTRY_STRIDE) as usize);
-    let e: TimerEntry = changetype<TimerEntry>(ePtr);
+    let e: TimerEntry = (ePtr as TimerEntry);
     if (e.active != 0) {
       let dl: i64 = load<i64>(ePtr);
       if (!found || dl < minDl) {
@@ -129,15 +129,15 @@ export function timerNextDeadline(twPtr: usize): i64 {
     }
     i += 1;
   }
-  return found ? minDl : (-1 as i64);
+  return minDl if found else (-1i64);
 }
 
 export function timerExpiredCount(twPtr: usize): i32 {
   if (twPtr == 0) return 0;
-  return changetype<TimerWheel>(twPtr).expiredCount;
+  return (twPtr as TimerWheel).expiredCount;
 }
 
 export function timerNow(twPtr: usize): i64 {
-  if (twPtr == 0) return 0 as i64;
+  if (twPtr == 0) return 0i64;
   return load<i64>(twPtr + 16);
 }

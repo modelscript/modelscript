@@ -34,7 +34,7 @@ export enum LinearizeStatus {
 // ============================================================================
 
 @no_gc
-fn clampBoxScalar(v: f64, lo: f64, hi: f64, hasLb: bool, hasUb: bool): f64 {
+function clampBoxScalar(v: f64, lo: f64, hi: f64, hasLb: bool, hasUb: bool): f64 {
   let r: f64 = v;
   if (hasLb && r < lo) r = lo;
   if (hasUb && r > hi) r = hi;
@@ -42,7 +42,7 @@ fn clampBoxScalar(v: f64, lo: f64, hi: f64, hasLb: bool, hasUb: bool): f64 {
 }
 
 @no_gc
-fn evalBoxQpObj(n: i32, hMat: ptr<f64>, gVec: ptr<f64>, x: ptr<f64>): f64 {
+function evalBoxQpObj(n: i32, hMat: ptr<f64>, gVec: ptr<f64>, x: ptr<f64>): f64 {
   let obj: f64 = 0.0;
   for (let i: i32 = 0; i < n; i += 1) {
     let hx: f64 = 0.0;
@@ -54,7 +54,7 @@ fn evalBoxQpObj(n: i32, hMat: ptr<f64>, gVec: ptr<f64>, x: ptr<f64>): f64 {
 }
 
 @no_gc
-fn solveReducedCholeskyKernel(
+function solveReducedCholeskyKernel(
   n: i32,
   m: i32,
   hMat: ptr<f64>,
@@ -77,13 +77,13 @@ fn solveReducedCholeskyKernel(
           lMat[a * m + a] = sqrtF64(sum);
         } else {
           let aii: f64 = fabs(hMat[ia * n + ia]);
-          let thresh: f64 = -1.0e-6 * (aii > 1.0 ? aii : 1.0);
+          let thresh: f64 = -1.0e-6 * (aii if aii > 1.0 else 1.0);
           if (sum < thresh) return false;
           lMat[a * m + a] = 1.0e-6;
         }
       } else {
         let lbb: f64 = lMat[b * m + b];
-        lMat[a * m + b] = lbb > 1.0e-12 ? sum / lbb : 0.0;
+        lMat[a * m + b] = sum / lbb if lbb > 1.0e-12 else 0.0;
       }
     }
   }
@@ -112,7 +112,7 @@ fn solveReducedCholeskyKernel(
 export struct BoxQpSolver {
   n: i32;
 
-  fn solve(
+  solve(
     pool: ptr<ScratchPool>,
     n: i32,
     hMat: ptr<f64>,
@@ -139,7 +139,7 @@ export struct BoxQpSolver {
 }
 
 @no_gc
-export fn boxQpSolveKernel(
+export function boxQpSolveKernel(
   n: i32,
   hMat: ptr<f64>,
   gVec: ptr<f64>,
@@ -158,8 +158,8 @@ export fn boxQpSolveKernel(
   let hasLb: bool = (lb as usize) != 0;
   let hasUb: bool = (ub as usize) != 0;
   for (let i: i32 = 0; i < n; i += 1) {
-    let lo: f64 = hasLb ? lb[i] : 0.0;
-    let hi: f64 = hasUb ? ub[i] : 0.0;
+    let lo: f64 = lb[i] if hasLb else 0.0;
+    let hi: f64 = ub[i] if hasUb else 0.0;
     x[i] = clampBoxScalar(x[i], lo, hi, hasLb, hasUb);
   }
 
@@ -208,8 +208,8 @@ export fn boxQpSolveKernel(
     for (let ls: i32 = 0; ls < 16; ls += 1) {
       let lin: f64 = 0.0;
       for (let i: i32 = 0; i < n; i += 1) {
-        let lo: f64 = hasLb ? lb[i] : 0.0;
-        let hi: f64 = hasUb ? ub[i] : 0.0;
+        let lo: f64 = lb[i] if hasLb else 0.0;
+        let hi: f64 = ub[i] if hasUb else 0.0;
         let xc: f64 = clampBoxScalar(x[i] + alpha * d[i], lo, hi, hasLb, hasUb);
         xCand[i] = xc;
         lin += grad[i] * (xc - x[i]);
@@ -237,11 +237,11 @@ export fn boxQpSolveKernel(
         }
         gHg += ga * hga;
       }
-      let aCauchy: f64 = gHg > 1.0e-15 ? gNorm2 / gHg : 1.0;
+      let aCauchy: f64 = gNorm2 / gHg if gHg > 1.0e-15 else 1.0;
       for (let ls: i32 = 0; ls < 16; ls += 1) {
         for (let i: i32 = 0; i < n; i += 1) {
-          let lo: f64 = hasLb ? lb[i] : 0.0;
-          let hi: f64 = hasUb ? ub[i] : 0.0;
+          let lo: f64 = lb[i] if hasLb else 0.0;
+          let hi: f64 = ub[i] if hasUb else 0.0;
           xCand[i] = clampBoxScalar(x[i] - aCauchy * grad[i], lo, hi, hasLb, hasUb);
         }
         let fCand: f64 = evalBoxQpObj(n, hMat, gVec, xCand);
@@ -275,25 +275,24 @@ export struct LinearizedSystem {
   kzx: ptr<f64>; // nz * nx
   kzu: ptr<f64>; // nz * nu
 
-  fn create(pool: ptr<ScratchPool>, nx: i32, nu: i32, ny: i32, nz: i32): ptr<LinearizedSystem> {
+  create(pool: ptr<ScratchPool>, nx: i32, nu: i32, ny: i32, nz: i32): ptr<LinearizedSystem> {
     let sys: ptr<LinearizedSystem> = pool.allocBytes(sizeof(LinearizedSystem) as i32) as ptr<LinearizedSystem>;
     sys.nx = nx;
     sys.nu = nu;
     sys.ny = ny;
     sys.nz = nz;
     sys.status = LinearizeStatus.Converged;
-    sys.a = pool.allocF64(nx * nx > 0 ? nx * nx : 1);
-    sys.b = pool.allocF64(nx * nu > 0 ? nx * nu : 1);
-    sys.c = pool.allocF64(ny * nx > 0 ? ny * nx : 1);
-    sys.d = pool.allocF64(ny * nu > 0 ? ny * nu : 1);
-    sys.kzx = pool.allocF64(nz * nx > 0 ? nz * nx : 1);
-    sys.kzu = pool.allocF64(nz * nu > 0 ? nz * nu : 1);
+    sys.a = pool.allocF64(nx * nx if nx * nx > 0 else 1);
+    sys.b = pool.allocF64(nx * nu if nx * nu > 0 else 1);
+    sys.c = pool.allocF64(ny * nx if ny * nx > 0 else 1);
+    sys.d = pool.allocF64(ny * nu if ny * nu > 0 else 1);
+    sys.kzx = pool.allocF64(nz * nx if nz * nx > 0 else 1);
+    sys.kzu = pool.allocF64(nz * nu if nz * nu > 0 else 1);
     return sys;
   }
 
   // Solves [J_dx, J_z] * [A, B; Kzx, Kzu] = [-J_x, -J_u] and reduces outputs C, D.
-  fn fromDescriptorPencil(
-    self: ptr<LinearizedSystem>,
+  fromDescriptorPencil(
     pool: ptr<ScratchPool>,
     jDx: ptr<f64>,
     jZ: ptr<f64>,
@@ -303,10 +302,10 @@ export struct LinearizedSystem {
     jYu: ptr<f64>,
     jYz: ptr<f64>
   ): bool {
-    let nx: i32 = self.nx;
-    let nz: i32 = self.nz;
-    let nu: i32 = self.nu;
-    let ny: i32 = self.ny;
+    let nx: i32 = this.nx;
+    let nz: i32 = this.nz;
+    let nu: i32 = this.nu;
+    let ny: i32 = this.ny;
     let nTot: i32 = nx + nz;
     if (nTot <= 0) return true;
     let ok: bool = false;
@@ -315,13 +314,13 @@ export struct LinearizedSystem {
       let piv: ptr<i32> = pool.allocI32(nTot);
       let rhsCol: ptr<f64> = pool.allocF64(nTot);
       let solCol: ptr<f64> = pool.allocF64(nTot);
-      ok = linearizePencilKernel(self, jDx, jZ, jX, jU, jYx, jYu, jYz, eMat, piv, rhsCol, solCol);
+      ok = linearizePencilKernel(this, jDx, jZ, jX, jU, jYx, jYu, jYz, eMat, piv, rhsCol, solCol);
     }
-    self.status = ok ? LinearizeStatus.Converged : LinearizeStatus.SingularPencil;
+    this.status = LinearizeStatus.Converged if ok else LinearizeStatus.SingularPencil;
     return ok;
   }
 
-  fn trimNormalStep(
+  trimNormalStep(
     pool: ptr<ScratchPool>,
     nEq: i32,
     nFree: i32,
@@ -341,13 +340,13 @@ export struct LinearizedSystem {
     return ok;
   }
 
-  fn stepDiscreteEuler(self: ptr<LinearizedSystem>, dt: f64, x: ptr<f64>, u: ptr<f64>, xNext: ptr<f64>, yOut: ptr<f64>): void {
-    linearizedStepKernel(self, dt, x, u, xNext, yOut);
+  stepDiscreteEuler(dt: f64, x: ptr<f64>, u: ptr<f64>, xNext: ptr<f64>, yOut: ptr<f64>): void {
+    linearizedStepKernel(this, dt, x, u, xNext, yOut);
   }
 }
 
 @no_gc
-export fn linearizePencilKernel(
+export function linearizePencilKernel(
   sys: ptr<LinearizedSystem>,
   jDx: ptr<f64>,
   jZ: ptr<f64>,
@@ -391,14 +390,14 @@ export fn linearizePencilKernel(
   // C = J_yx + J_yz * K_zx, D = J_yu + J_yz * K_zu
   for (let r: i32 = 0; r < ny; r += 1) {
     for (let c: i32 = 0; c < nx; c += 1) {
-      let val: f64 = (jYx as usize) != 0 ? jYx[r * nx + c] : 0.0;
+      let val: f64 = jYx[r * nx + c] if (jYx as usize) != 0 else 0.0;
       if ((jYz as usize) != 0) {
         for (let k: i32 = 0; k < nz; k += 1) val += jYz[r * nz + k] * sys.kzx[k * nx + c];
       }
       sys.c[r * nx + c] = val;
     }
     for (let c: i32 = 0; c < nu; c += 1) {
-      let val: f64 = (jYu as usize) != 0 ? jYu[r * nu + c] : 0.0;
+      let val: f64 = jYu[r * nu + c] if (jYu as usize) != 0 else 0.0;
       if ((jYz as usize) != 0) {
         for (let k: i32 = 0; k < nz; k += 1) val += jYz[r * nz + k] * sys.kzu[k * nu + c];
       }
@@ -409,7 +408,7 @@ export fn linearizePencilKernel(
 }
 
 @no_gc
-export fn trimNormalStepKernel(
+export function trimNormalStepKernel(
   nEq: i32,
   nFree: i32,
   residuals: ptr<f64>,
@@ -438,7 +437,7 @@ export fn trimNormalStepKernel(
 }
 
 @no_gc
-export fn linearizedStepKernel(sys: ptr<LinearizedSystem>, dt: f64, x: ptr<f64>, u: ptr<f64>, xNext: ptr<f64>, yOut: ptr<f64>): void {
+export function linearizedStepKernel(sys: ptr<LinearizedSystem>, dt: f64, x: ptr<f64>, u: ptr<f64>, xNext: ptr<f64>, yOut: ptr<f64>): void {
   let nx: i32 = sys.nx;
   let nu: i32 = sys.nu;
   let ny: i32 = sys.ny;
@@ -478,8 +477,8 @@ export struct NmpcController {
   gradU: ptr<f64>;     // horizon * nu
   diagHessU: ptr<f64>; // horizon * nu
 
-  fn create(pool: ptr<ScratchPool>, nx: i32, nu: i32, horizon: i32, dt: f64): ptr<NmpcController> {
-    let n: i32 = horizon > 1 ? horizon : 1;
+  create(pool: ptr<ScratchPool>, nx: i32, nu: i32, horizon: i32, dt: f64): ptr<NmpcController> {
+    let n: i32 = horizon if horizon > 1 else 1;
     let c: ptr<NmpcController> = pool.allocBytes(sizeof(NmpcController) as i32) as ptr<NmpcController>;
     c.nx = nx;
     c.nu = nu;
@@ -516,17 +515,16 @@ export struct NmpcController {
     return c;
   }
 
-  fn shiftWarmStart(self: ptr<NmpcController>): void {
-    nmpcShiftKernel(self);
+  shiftWarmStart(): void {
+    nmpcShiftKernel(this);
   }
 
-  fn evalCost(self: ptr<NmpcController>, xRef: ptr<f64>): f64 {
-    return nmpcEvalCostKernel(self, xRef);
+  evalCost(xRef: ptr<f64>): f64 {
+    return nmpcEvalCostKernel(this, xRef);
   }
 
   // Linearized rollout x_{k+1} = A_d x_k + B_d u_k followed by adjoint gradient + BoxQP step.
-  fn solveLinearizedRtiStep(
-    self: ptr<NmpcController>,
+  solveLinearizedRtiStep(
     pool: ptr<ScratchPool>,
     xCurrent: ptr<f64>,
     xRef: ptr<f64>,
@@ -534,7 +532,7 @@ export struct NmpcController {
     bDisc: ptr<f64>,
     innerIters: i32
   ): f64 {
-    let nTot: i32 = self.horizon * self.nu;
+    let nTot: i32 = this.horizon * this.nu;
     let costOut: f64 = 0.0;
     with (pool.scope()) {
       let hMat: ptr<f64> = pool.allocF64(nTot * nTot);
@@ -549,7 +547,7 @@ export struct NmpcController {
       let lMat: ptr<f64> = pool.allocF64(nTot * nTot);
       let sol: ptr<f64> = pool.allocF64(nTot);
       costOut = nmpcRtiLinearKernel(
-        self, xCurrent, xRef, aDisc, bDisc, innerIters,
+        this, xCurrent, xRef, aDisc, bDisc, innerIters,
         hMat, gVec, lb, ub, deltaU, grad, d, xCand, freeIdx, lMat, sol
       );
     }
@@ -558,7 +556,7 @@ export struct NmpcController {
 }
 
 @no_gc
-export fn nmpcShiftKernel(c: ptr<NmpcController>): void {
+export function nmpcShiftKernel(c: ptr<NmpcController>): void {
   let n: i32 = c.horizon;
   let nu: i32 = c.nu;
   for (let k: i32 = 0; k < n - 1; k += 1) {
@@ -567,7 +565,7 @@ export fn nmpcShiftKernel(c: ptr<NmpcController>): void {
 }
 
 @no_gc
-export fn nmpcEvalCostKernel(c: ptr<NmpcController>, xRef: ptr<f64>): f64 {
+export function nmpcEvalCostKernel(c: ptr<NmpcController>, xRef: ptr<f64>): f64 {
   let n: i32 = c.horizon;
   let nx: i32 = c.nx;
   let nu: i32 = c.nu;
@@ -590,7 +588,7 @@ export fn nmpcEvalCostKernel(c: ptr<NmpcController>, xRef: ptr<f64>): f64 {
 }
 
 @no_gc
-fn nmpcRolloutLinear(c: ptr<NmpcController>, x0: ptr<f64>, aDisc: ptr<f64>, bDisc: ptr<f64>): void {
+function nmpcRolloutLinear(c: ptr<NmpcController>, x0: ptr<f64>, aDisc: ptr<f64>, bDisc: ptr<f64>): void {
   let n: i32 = c.horizon;
   let nx: i32 = c.nx;
   let nu: i32 = c.nu;
@@ -609,7 +607,7 @@ fn nmpcRolloutLinear(c: ptr<NmpcController>, x0: ptr<f64>, aDisc: ptr<f64>, bDis
 }
 
 @no_gc
-export fn nmpcRtiLinearKernel(
+export function nmpcRtiLinearKernel(
   c: ptr<NmpcController>,
   xCurrent: ptr<f64>,
   xRef: ptr<f64>,
@@ -654,10 +652,10 @@ export fn nmpcRtiLinearKernel(
         for (let r: i32 = 0; r < nx; r += 1) {
           let brj: f64 = bDisc[r * nu + j];
           g += brj * c.lambda[(k + 1) * nx + r];
-          hDiag += brj * brj * (k == n - 1 ? c.qfDiag[r] : c.qDiag[r]);
+          hDiag += brj * brj * (c.qfDiag[r] if k == n - 1 else c.qDiag[r]);
         }
         c.gradU[k * nu + j] = g;
-        c.diagHessU[k * nu + j] = hDiag > 1.0e-6 ? hDiag : 1.0e-6;
+        c.diagHessU[k * nu + j] = hDiag if hDiag > 1.0e-6 else 1.0e-6;
       }
       k -= 1;
     }
@@ -681,7 +679,7 @@ export fn nmpcRtiLinearKernel(
       for (let kk: i32 = 0; kk < n; kk += 1) {
         for (let j: i32 = 0; j < nu; j += 1) {
           let idx: i32 = kk * nu + j;
-          let step: f64 = qpOk ? deltaU[idx] : -(c.gradU[idx] / c.diagHessU[idx]);
+          let step: f64 = deltaU[idx] if qpOk else -(c.gradU[idx] / c.diagHessU[idx]);
           let nv: f64 = c.warmU[idx] + alpha * step;
           if (nv < c.uMin[j]) nv = c.uMin[j];
           if (nv > c.uMax[j]) nv = c.uMax[j];
@@ -717,8 +715,8 @@ export struct DirectCollocation {
   xs: ptr<f64>; // (numSegments + 1) * nx
   us: ptr<f64>; // (numSegments + 1) * nu
 
-  fn create(pool: ptr<ScratchPool>, nx: i32, nu: i32, numSegments: i32, horizon: f64, penalty: f64): ptr<DirectCollocation> {
-    let n: i32 = numSegments > 1 ? numSegments : 1;
+  create(pool: ptr<ScratchPool>, nx: i32, nu: i32, numSegments: i32, horizon: f64, penalty: f64): ptr<DirectCollocation> {
+    let n: i32 = numSegments if numSegments > 1 else 1;
     let dc: ptr<DirectCollocation> = pool.allocBytes(sizeof(DirectCollocation) as i32) as ptr<DirectCollocation>;
     dc.nx = nx;
     dc.nu = nu;
@@ -730,25 +728,25 @@ export struct DirectCollocation {
     return dc;
   }
 
-  fn initLinear(self: ptr<DirectCollocation>, x0: ptr<f64>, xGoal: ptr<f64>): void {
-    collocInitKernel(self, x0, xGoal);
+  initLinear(x0: ptr<f64>, xGoal: ptr<f64>): void {
+    collocInitKernel(this, x0, xGoal);
   }
 
-  fn hermiteMidpoint(self: ptr<DirectCollocation>, k: i32, fk: ptr<f64>, fk1: ptr<f64>, outXMid: ptr<f64>, outUMid: ptr<f64>): void {
-    collocMidpointKernel(self, k, fk, fk1, outXMid, outUMid);
+  hermiteMidpoint(k: i32, fk: ptr<f64>, fk1: ptr<f64>, outXMid: ptr<f64>, outUMid: ptr<f64>): void {
+    collocMidpointKernel(this, k, fk, fk1, outXMid, outUMid);
   }
 
-  fn simpsonDefectNorm(self: ptr<DirectCollocation>, fKnots: ptr<f64>, fMids: ptr<f64>): f64 {
-    return collocDefectNormKernel(self, fKnots, fMids);
+  simpsonDefectNorm(fKnots: ptr<f64>, fMids: ptr<f64>): f64 {
+    return collocDefectNormKernel(this, fKnots, fMids);
   }
 
-  fn gradientStep(self: ptr<DirectCollocation>, gx: ptr<f64>, gu: ptr<f64>, lr: f64): void {
-    collocGradStepKernel(self, gx, gu, lr);
+  gradientStep(gx: ptr<f64>, gu: ptr<f64>, lr: f64): void {
+    collocGradStepKernel(this, gx, gu, lr);
   }
 }
 
 @no_gc
-export fn collocInitKernel(dc: ptr<DirectCollocation>, x0: ptr<f64>, xGoal: ptr<f64>): void {
+export function collocInitKernel(dc: ptr<DirectCollocation>, x0: ptr<f64>, xGoal: ptr<f64>): void {
   let n: i32 = dc.numSegments;
   let nx: i32 = dc.nx;
   let nu: i32 = dc.nu;
@@ -762,7 +760,7 @@ export fn collocInitKernel(dc: ptr<DirectCollocation>, x0: ptr<f64>, xGoal: ptr<
 }
 
 @no_gc
-export fn collocMidpointKernel(dc: ptr<DirectCollocation>, k: i32, fk: ptr<f64>, fk1: ptr<f64>, outXMid: ptr<f64>, outUMid: ptr<f64>): void {
+export function collocMidpointKernel(dc: ptr<DirectCollocation>, k: i32, fk: ptr<f64>, fk1: ptr<f64>, outXMid: ptr<f64>, outUMid: ptr<f64>): void {
   let nx: i32 = dc.nx;
   let nu: i32 = dc.nu;
   let dt8: f64 = dc.dt / 8.0;
@@ -775,7 +773,7 @@ export fn collocMidpointKernel(dc: ptr<DirectCollocation>, k: i32, fk: ptr<f64>,
 }
 
 @no_gc
-export fn collocDefectNormKernel(dc: ptr<DirectCollocation>, fKnots: ptr<f64>, fMids: ptr<f64>): f64 {
+export function collocDefectNormKernel(dc: ptr<DirectCollocation>, fKnots: ptr<f64>, fMids: ptr<f64>): f64 {
   let n: i32 = dc.numSegments;
   let nx: i32 = dc.nx;
   let dt6: f64 = dc.dt / 6.0;
@@ -793,7 +791,7 @@ export fn collocDefectNormKernel(dc: ptr<DirectCollocation>, fKnots: ptr<f64>, f
 }
 
 @no_gc
-export fn collocGradStepKernel(dc: ptr<DirectCollocation>, gx: ptr<f64>, gu: ptr<f64>, lr: f64): void {
+export function collocGradStepKernel(dc: ptr<DirectCollocation>, gx: ptr<f64>, gu: ptr<f64>, lr: f64): void {
   let n: i32 = dc.numSegments;
   let nx: i32 = dc.nx;
   let nu: i32 = dc.nu;
@@ -810,7 +808,7 @@ export fn collocGradStepKernel(dc: ptr<DirectCollocation>, gx: ptr<f64>, gu: ptr
 // ============================================================================
 
 @no_gc
-export fn ilqrBackwardStep(
+export function ilqrBackwardStep(
   nx: i32,
   nu: i32,
   aMat: ptr<f64>,
@@ -904,7 +902,7 @@ export struct HinfSynthesizer {
   xRiccati: ptr<f64>; // n * n
   acl: ptr<f64>;      // n * n
 
-  fn create(pool: ptr<ScratchPool>, n: i32, nw: i32, nu: i32, nz: i32): ptr<HinfSynthesizer> {
+  create(pool: ptr<ScratchPool>, n: i32, nw: i32, nu: i32, nz: i32): ptr<HinfSynthesizer> {
     let hs: ptr<HinfSynthesizer> = pool.allocBytes(sizeof(HinfSynthesizer) as i32) as ptr<HinfSynthesizer>;
     hs.n = n;
     hs.nw = nw;
@@ -913,14 +911,13 @@ export struct HinfSynthesizer {
     hs.converged = false;
     hs.gamma = 1.0e308;
     hs.achievedNorm = 1.0e308;
-    hs.kGain = pool.allocF64(nu * n > 0 ? nu * n : 1);
-    hs.xRiccati = pool.allocF64(n * n > 0 ? n * n : 1);
-    hs.acl = pool.allocF64(n * n > 0 ? n * n : 1);
+    hs.kGain = pool.allocF64(nu * n if nu * n > 0 else 1);
+    hs.xRiccati = pool.allocF64(n * n if n * n > 0 else 1);
+    hs.acl = pool.allocF64(n * n if n * n > 0 else 1);
     return hs;
   }
 
-  fn synthesizeStateFeedback(
-    self: ptr<HinfSynthesizer>,
+  synthesizeStateFeedback(
     pool: ptr<ScratchPool>,
     aMat: ptr<f64>,
     b1Mat: ptr<f64>,
@@ -934,10 +931,10 @@ export struct HinfSynthesizer {
   ): bool {
     let ok: bool = false;
     with (pool.scope()) {
-      let n: i32 = self.n;
-      let nu: i32 = self.nu;
-      let nw: i32 = self.nw;
-      let nz: i32 = self.nz;
+      let n: i32 = this.n;
+      let nu: i32 = this.nu;
+      let nw: i32 = this.nw;
+      let nz: i32 = this.nz;
       let m: i32 = 2 * n;
       let rInv: ptr<f64> = pool.allocF64(nu * nu);
       let qMat: ptr<f64> = pool.allocF64(n * n);
@@ -968,7 +965,7 @@ export struct HinfSynthesizer {
       let rhsU: ptr<f64> = pool.allocF64(nu);
       let tmpNuN: ptr<f64> = pool.allocF64(nu * n);
       ok = hinfSynthKernel(
-        self, aMat, b1Mat, b2Mat, c1Mat, rMat, gMin, gMax, gTol, maxGammaIter,
+        this, aMat, b1Mat, b2Mat, c1Mat, rMat, gMin, gMax, gTol, maxGammaIter,
         rInv, qMat, b2rB2t, b1B1t, sMat, xTry, kTry, aclTry, ccl,
         hHam, hInv, lhs, rhsMat, w12, w22, negW11, negW21, m2n,
         pivM, colM, rhsM, pivN, colN, rhsN, pivU, colU, rhsU, tmpNuN
@@ -979,11 +976,11 @@ export struct HinfSynthesizer {
 }
 
 @no_gc
-fn invertDenseKernel(n: i32, aIn: ptr<f64>, tmpA: ptr<f64>, piv: ptr<i32>, rhs: ptr<f64>, col: ptr<f64>, outInv: ptr<f64>): bool {
+function invertDenseKernel(n: i32, aIn: ptr<f64>, tmpA: ptr<f64>, piv: ptr<i32>, rhs: ptr<f64>, col: ptr<f64>, outInv: ptr<f64>): bool {
   for (let i: i32 = 0; i < n * n; i += 1) tmpA[i] = aIn[i];
   if (!luFactorF64(n, tmpA, piv)) return false;
   for (let j: i32 = 0; j < n; j += 1) {
-    for (let i: i32 = 0; i < n; i += 1) rhs[i] = i == j ? 1.0 : 0.0;
+    for (let i: i32 = 0; i < n; i += 1) rhs[i] = 1.0 if i == j else 0.0;
     luSolveF64(n, tmpA, piv, rhs, col);
     for (let i: i32 = 0; i < n; i += 1) {
       if (!isFiniteF64(col[i])) return false;
@@ -994,17 +991,17 @@ fn invertDenseKernel(n: i32, aIn: ptr<f64>, tmpA: ptr<f64>, piv: ptr<i32>, rhs: 
 }
 
 @no_gc
-fn isPsdSymKernel(n: i32, xMat: ptr<f64>, lMat: ptr<f64>): bool {
+function isPsdSymKernel(n: i32, xMat: ptr<f64>, lMat: ptr<f64>): bool {
   for (let i: i32 = 0; i < n; i += 1) {
     for (let j: i32 = 0; j <= i; j += 1) {
       let s: f64 = 0.5 * (xMat[i * n + j] + xMat[j * n + i]);
       for (let k: i32 = 0; k < j; k += 1) s -= lMat[i * n + k] * lMat[j * n + k];
       if (i == j) {
         if (s < -1.0e-9 || !isFiniteF64(s)) return false;
-        lMat[i * n + i] = s > 0.0 ? sqrtF64(s) : 0.0;
+        lMat[i * n + i] = sqrtF64(s) if s > 0.0 else 0.0;
       } else {
         let d: f64 = lMat[j * n + j];
-        lMat[i * n + j] = d > 1.0e-12 ? s / d : 0.0;
+        lMat[i * n + j] = s / d if d > 1.0e-12 else 0.0;
       }
     }
   }
@@ -1012,7 +1009,7 @@ fn isPsdSymKernel(n: i32, xMat: ptr<f64>, lMat: ptr<f64>): bool {
 }
 
 @no_gc
-export fn hinfRiccatiSignKernel(
+export function hinfRiccatiSignKernel(
   n: i32,
   aMat: ptr<f64>,
   sMat: ptr<f64>,
@@ -1057,9 +1054,9 @@ export fn hinfRiccatiSignKernel(
   for (let i: i32 = 0; i < n; i += 1) {
     for (let j: i32 = 0; j < n; j += 1) {
       w12[i * n + j] = hHam[i * m + (n + j)];
-      negW11[i * n + j] = -(hHam[i * m + j] + (i == j ? 1.0 : 0.0));
+      negW11[i * n + j] = -(hHam[i * m + j] + (1.0 if i == j else 0.0));
       negW21[i * n + j] = -hHam[(n + i) * m + j];
-      w22[i * n + j] = hHam[(n + i) * m + (n + j)] + (i == j ? 1.0 : 0.0);
+      w22[i * n + j] = hHam[(n + i) * m + (n + j)] + (1.0 if i == j else 0.0);
     }
   }
   for (let i: i32 = 0; i < n; i += 1) {
@@ -1107,7 +1104,7 @@ export fn hinfRiccatiSignKernel(
 }
 
 @no_gc
-export fn hinfComputeNormKernel(
+export function hinfComputeNormKernel(
   n: i32,
   nw: i32,
   nz: i32,
@@ -1122,14 +1119,14 @@ export fn hinfComputeNormKernel(
   let m: i32 = 2 * n;
   let maxNorm: f64 = 0.0;
   for (let step: i32 = 0; step <= 40; step += 1) {
-    let w: f64 = step == 0 ? 0.0 : powF64(10.0, -3.0 + (step as f64) * 0.15);
+    let w: f64 = 0.0 if step == 0 else powF64(10.0, -3.0 + (step as f64) * 0.15);
     for (let i: i32 = 0; i < n; i += 1) {
       for (let j: i32 = 0; j < n; j += 1) {
         let negA: f64 = -acl[i * n + j];
         m2n[i * m + j] = negA;
         m2n[(n + i) * m + (n + j)] = negA;
-        m2n[i * m + (n + j)] = i == j ? -w : 0.0;
-        m2n[(n + i) * m + j] = i == j ? w : 0.0;
+        m2n[i * m + (n + j)] = -w if i == j else 0.0;
+        m2n[(n + i) * m + j] = w if i == j else 0.0;
       }
     }
     if (!luFactorF64(m, m2n, pivM)) continue;
@@ -1157,7 +1154,7 @@ export fn hinfComputeNormKernel(
 }
 
 @no_gc
-export fn hinfSynthKernel(
+export function hinfSynthKernel(
   hs: ptr<HinfSynthesizer>,
   aMat: ptr<f64>,
   b1Mat: ptr<f64>,
@@ -1242,8 +1239,8 @@ export fn hinfSynthKernel(
   let bestNorm: f64 = 1.0e308;
 
   for (let iter: i32 = 0; iter <= maxGammaIter; iter += 1) {
-    let gCand: f64 = iter == 0 ? gHi : 0.5 * (gLo + gHi);
-    if (iter > 0 && (gHi - gLo) / (gHi > 1.0e-6 ? gHi : 1.0e-6) <= gTol) break;
+    let gCand: f64 = gHi if iter == 0 else 0.5 * (gLo + gHi);
+    if (iter > 0 && (gHi - gLo) / (gHi if gHi > 1.0e-6 else 1.0e-6) <= gTol) break;
 
     let invG2: f64 = 1.0 / (gCand * gCand);
     for (let i: i32 = 0; i < n * n; i += 1) sMat[i] = b2rB2t[i] - invG2 * b1B1t[i];

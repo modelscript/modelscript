@@ -17,8 +17,7 @@ import {
   scratchReset,
   sliceEq,
 } from "../../stage0/arena";
-import {
-  diagBufCode,
+import { StdBuf, diagBufCode,
   diagBufCount,
   diagBufMsgLen,
   diagBufMsgPtr,
@@ -28,8 +27,7 @@ import {
   stdBufLen,
   stdBufNew,
   stdBufSlice,
-  stdBufStr,
-} from "../../std/text/buf";
+  stdBufStr, } from "../../std/text/buf";
 import {
   stringInternerIntern,
   stringInternerLen,
@@ -49,7 +47,7 @@ import { MO_ARRAY_SCALARIZE } from "./flattener/state";
 let gFileBuf: usize = 0;
 let gFileCap: i32 = 0;
 
-fn readFileDyn(pathPtr: usize, pathLen: i32, outLenBox: ptr<i32>): usize {
+function readFileDyn(pathPtr: usize, pathLen: i32, outLenBox: ptr<i32>): usize {
   if (gFileCap <= 0) {
     gFileCap = 524288;
     gFileBuf = alloc(gFileCap);
@@ -58,7 +56,7 @@ fn readFileDyn(pathPtr: usize, pathLen: i32, outLenBox: ptr<i32>): usize {
     let n: i32 = host_read_file(pathPtr, pathLen, gFileBuf, gFileCap);
     if (n != -2) {
       outLenBox[0] = n;
-      return n >= 0 ? gFileBuf : 0;
+      return gFileBuf if n >= 0 else 0;
     }
     if (gFileCap >= 16777216) {
       outLenBox[0] = -2;
@@ -69,19 +67,19 @@ fn readFileDyn(pathPtr: usize, pathLen: i32, outLenBox: ptr<i32>): usize {
   }
 }
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
 @inline
-fn startsAt(src: usize, len: i32, pos: i32, lit: ptr<u8>, litLen: i32): bool {
+function startsAt(src: usize, len: i32, pos: i32, lit: ptr<u8>, litLen: i32): bool {
   if (pos + litLen > len) return false;
   return sliceEq(src + (pos as usize), litLen, lit as usize, litLen);
 }
 
-fn skipHws(src: usize, end: i32, p: i32): i32 {
+function skipHws(src: usize, end: i32, p: i32): i32 {
   let i: i32 = p;
   while (i < end) {
     let c: i32 = load<u8>(src + (i as usize)) as i32;
@@ -91,7 +89,7 @@ fn skipHws(src: usize, end: i32, p: i32): i32 {
   return i;
 }
 
-fn trimRightHws(src: usize, start: i32, end: i32): i32 {
+function trimRightHws(src: usize, start: i32, end: i32): i32 {
   let e: i32 = end;
   while (e > start) {
     let c: i32 = load<u8>(src + ((e - 1) as usize)) as i32;
@@ -102,11 +100,11 @@ fn trimRightHws(src: usize, start: i32, end: i32): i32 {
 }
 
 @inline
-fn toLowerAscii(c: i32): i32 {
-  return (c >= 65 && c <= 90) ? (c + 32) : c;
+function toLowerAscii(c: i32): i32 {
+  return (c + 32) if (c >= 65 && c <= 90) else c;
 }
 
-fn containsCaseInsensitive(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bool {
+function containsCaseInsensitive(hayPtr: usize, hayLen: i32, needlePtr: usize, needleLen: i32): bool {
   if (needleLen <= 0) return true;
   if (needleLen > hayLen) return false;
   let lim: i32 = hayLen - needleLen;
@@ -125,7 +123,7 @@ fn containsCaseInsensitive(hayPtr: usize, hayLen: i32, needlePtr: usize, needleL
   return false;
 }
 
-fn bufF64(buf: usize, val: f64): void {
+function bufF64(buf: usize, val: f64): void {
   if (val != val) {
     stdBufStr(buf, "NaN" as ptr<u8>);
     return;
@@ -153,7 +151,7 @@ fn bufF64(buf: usize, val: f64): void {
 }
 
 @inline
-fn isResultHeaderLine(src: usize, p: i32, lineEnd: i32): bool {
+function isResultHeaderLine(src: usize, p: i32, lineEnd: i32): bool {
   if (!startsAt(src, lineEnd, p, "// Result:" as ptr<u8>, 10)) return false;
   let after: i32 = skipHws(src, lineEnd, p + 10);
   let trimmedEnd: i32 = trimRightHws(src, after, lineEnd);
@@ -162,7 +160,7 @@ fn isResultHeaderLine(src: usize, p: i32, lineEnd: i32): bool {
 
 // Parses `// name:`, `// status: correct|incorrect`, `// xfail: true`, and `// Result:` existence.
 // Returns 1 if `// Result:` block is present, 0 otherwise.
-export fn omcParseHeader(
+export function omcParseHeader(
   srcPtr: usize,
   srcLen: i32,
   outNamePtr: usize,
@@ -208,7 +206,7 @@ export fn omcParseHeader(
 }
 
 // Fallback: extracts the last top-level `end <Name>;` identifier before `// Result:` if `// name:` is missing.
-fn fallbackEndName(srcPtr: usize, srcLen: i32, outNamePtr: usize): i32 {
+function fallbackEndName(srcPtr: usize, srcLen: i32, outNamePtr: usize): i32 {
   let lastLen: i32 = 0;
   let i: i32 = 0;
   while (i < srcLen) {
@@ -236,11 +234,11 @@ fn fallbackEndName(srcPtr: usize, srcLen: i32, outNamePtr: usize): i32 {
 }
 
 @inline
-fn isIdentOrDotByte(ch: i32): bool {
+function isIdentOrDotByte(ch: i32): bool {
   return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || (ch >= 48 && ch <= 57) || ch == 95 || ch == 46;
 }
 
-fn isValidClassIdent(p: usize, len: i32): bool {
+function isValidClassIdent(p: usize, len: i32): bool {
   if (len <= 0 || len >= 250) return false;
   let c0: i32 = load<u8>(p) as i32;
   if (!((c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122) || c0 == 95)) return false;
@@ -250,7 +248,7 @@ fn isValidClassIdent(p: usize, len: i32): bool {
   return true;
 }
 
-fn copyIdentFrom(src: usize, limit: i32, start: i32, dst: usize): i32 {
+function copyIdentFrom(src: usize, limit: i32, start: i32, dst: usize): i32 {
   let s: i32 = skipHws(src, limit, start);
   let e: i32 = s;
   while (e < limit && isIdentOrDotByte(load<u8>(src + (e as usize)) as i32)) e += 1;
@@ -263,7 +261,7 @@ fn copyIdentFrom(src: usize, limit: i32, start: i32, dst: usize): i32 {
   return 0;
 }
 
-fn findSubstringPos(hay: usize, hayLen: i32, needle: ptr<u8>, needleLen: i32): i32 {
+function findSubstringPos(hay: usize, hayLen: i32, needle: ptr<u8>, needleLen: i32): i32 {
   if (needleLen <= 0 || hayLen < needleLen) return -1;
   let lim: i32 = hayLen - needleLen;
   for (let i: i32 = 0; i <= lim; i += 1) {
@@ -272,7 +270,7 @@ fn findSubstringPos(hay: usize, hayLen: i32, needle: ptr<u8>, needleLen: i32): i
   return -1;
 }
 
-fn sourceContainsClassDecl(srcPtr: usize, srcLen: i32, namePtr: usize, nameLen: i32): bool {
+function sourceContainsClassDecl(srcPtr: usize, srcLen: i32, namePtr: usize, nameLen: i32): bool {
   if (!isValidClassIdent(namePtr, nameLen)) return false;
   let leafPtr: usize = namePtr;
   let leafLen: i32 = nameLen;
@@ -325,7 +323,7 @@ fn sourceContainsClassDecl(srcPtr: usize, srcLen: i32, namePtr: usize, nameLen: 
   return false;
 }
 
-fn resolveOmcTargetAndStatus(
+function resolveOmcTargetAndStatus(
   srcPtr: usize,
   srcLen: i32,
   hasResult: i32,
@@ -438,7 +436,7 @@ struct StrList {
   cap: i32;
 }
 
-fn strListNew(interner: usize): StrList {
+function strListNew(interner: usize): StrList {
   let l: StrList = alloc(sizeof(StrList)) as StrList;
   l.interner = interner;
   l.cap = 64;
@@ -447,7 +445,7 @@ fn strListNew(interner: usize): StrList {
   return l;
 }
 
-fn strListPush(l: StrList, ptr: usize, len: i32): void {
+function strListPush(l: StrList, ptr: usize, len: i32): void {
   if (len <= 0) return;
   if (l.count >= l.cap) {
     let nc: i32 = l.cap * 2;
@@ -468,7 +466,7 @@ struct DiagExpectList {
   cap: i32;
 }
 
-fn diagExpectNew(interner: usize): DiagExpectList {
+function diagExpectNew(interner: usize): DiagExpectList {
   let d: DiagExpectList = alloc(sizeof(DiagExpectList)) as DiagExpectList;
   d.interner = interner;
   d.cap = 16;
@@ -478,7 +476,7 @@ fn diagExpectNew(interner: usize): DiagExpectList {
   return d;
 }
 
-fn diagExpectPush(d: DiagExpectList, code: i32, msgPtr: usize, msgLen: i32): void {
+function diagExpectPush(d: DiagExpectList, code: i32, msgPtr: usize, msgLen: i32): void {
   if (d.count >= d.cap) {
     let nc: i32 = d.cap * 2;
     let ncArr: ptr<i32> = alloc(nc * 4) as ptr<i32>;
@@ -490,11 +488,11 @@ fn diagExpectPush(d: DiagExpectList, code: i32, msgPtr: usize, msgLen: i32): voi
     d.cap = nc;
   }
   d.codes[d.count] = code;
-  d.msgIds[d.count] = msgLen > 0 ? stringInternerIntern(d.interner, msgPtr, msgLen) : -1;
+  d.msgIds[d.count] = stringInternerIntern(d.interner, msgPtr, msgLen) if msgLen > 0 else -1;
   d.count += 1;
 }
 
-fn isTightPunct(ch: i32): bool {
+function isTightPunct(ch: i32): bool {
   return ch == 61 || ch == 40 || ch == 41 || ch == 44 || ch == 91 || ch == 93 ||
     ch == 43 || ch == 45 || ch == 42 || ch == 47 || ch == 94 || ch == 60 || ch == 62;
 }
@@ -502,7 +500,7 @@ fn isTightPunct(ch: i32): bool {
 // Normalizes a flat Modelica declaration or equation line:
 // trims whitespace & trailing `;`, strips trailing description string `"..."`,
 // collapses internal whitespace, and removes spaces around operators/delimiters.
-fn normalizeFlatLine(src: usize, start: i32, end: i32): usize {
+function normalizeFlatLine(src: usize, start: i32, end: i32): usize {
   let s: i32 = skipHws(src, end, start);
   let e: i32 = trimRightHws(src, s, end);
   if (e > s && (load<u8>(src + ((e - 1) as usize)) as i32) == 59) {
@@ -577,7 +575,7 @@ fn normalizeFlatLine(src: usize, start: i32, end: i32): usize {
   return out;
 }
 
-fn isOuterEndLine(src: usize, s: i32, e: i32): bool {
+function isOuterEndLine(src: usize, s: i32, e: i32): bool {
   if (!startsAt(src, e, s, "end " as ptr<u8>, 4)) return false;
   if (startsAt(src, e, s, "end if" as ptr<u8>, 6)) return false;
   if (startsAt(src, e, s, "end when" as ptr<u8>, 8)) return false;
@@ -586,7 +584,7 @@ fn isOuterEndLine(src: usize, s: i32, e: i32): bool {
   return true;
 }
 
-fn feedFlatLine(src: usize, s: i32, e: i32, section: i32, varsList: StrList, eqsList: StrList): i32 {
+function feedFlatLine(src: usize, s: i32, e: i32, section: i32, varsList: StrList, eqsList: StrList): i32 {
   let ls: i32 = skipHws(src, e, s);
   let le: i32 = trimRightHws(src, ls, e);
   if (le <= ls) return section;
@@ -615,7 +613,7 @@ fn feedFlatLine(src: usize, s: i32, e: i32, section: i32, varsList: StrList, eqs
 }
 
 // Parses `// Result:` block for `status == 1` (vars/eqs from fclass/class) or `status == 0` (diagnostics).
-fn parseResultBlock(
+function parseResultBlock(
   src: usize,
   srcLen: i32,
   status: i32,
@@ -700,7 +698,7 @@ fn parseResultBlock(
 }
 
 // Parses `daePrintFlatMo(bp)` output, handling both byte 10 and literal `\n` (`\` + `n`) line breaks.
-fn parseActualFlatMo(flatBuf: usize, varsList: StrList, eqsList: StrList): void {
+function parseActualFlatMo(flatBuf: usize, varsList: StrList, eqsList: StrList): void {
   let p: usize = stdBufDataPtr(flatBuf);
   let n: i32 = stdBufLen(flatBuf);
   let section: i32 = 0;
@@ -728,7 +726,7 @@ fn parseActualFlatMo(flatBuf: usize, varsList: StrList, eqsList: StrList): void 
   }
 }
 
-fn compareStrListsUnordered(
+function compareStrListsUnordered(
   expL: StrList,
   actL: StrList,
   tagPtr: ptr<u8>,
@@ -738,7 +736,7 @@ fn compareStrListsUnordered(
 ): bool {
   let mark: usize = scratchMark();
   defer scratchReset(mark);
-  let actMatched: ptr<u8> = scratchAlloc(actL.count > 0 ? actL.count : 1) as ptr<u8>;
+  let actMatched: ptr<u8> = scratchAlloc(actL.count if actL.count > 0 else 1) as ptr<u8>;
   let ok: bool = true;
 
   for (let i: i32 = 0; i < expL.count; i += 1) {
@@ -782,7 +780,7 @@ fn compareStrListsUnordered(
   return ok;
 }
 
-fn compareExactResult(
+function compareExactResult(
   srcBuf: usize,
   srcLen: i32,
   status: i32,
@@ -833,14 +831,14 @@ fn compareExactResult(
   for (let ei: i32 = 0; ei < expDiags.count; ei += 1) {
     let expCode: i32 = expDiags.codes[ei];
     let expMsgId: i32 = expDiags.msgIds[ei];
-    let expMsgPtr: usize = expMsgId >= 0 ? stringInternerPtr(interner, expMsgId) : 0;
-    let expMsgLen: i32 = expMsgId >= 0 ? stringInternerLen(interner, expMsgId) : 0;
+    let expMsgPtr: usize = stringInternerPtr(interner, expMsgId) if expMsgId >= 0 else 0;
+    let expMsgLen: i32 = stringInternerLen(interner, expMsgId) if expMsgId >= 0 else 0;
     let matched: bool = false;
     for (let di: i32 = 0; di < dc; di += 1) {
       let ac: i32 = diagBufCode(diagBufPtr, di);
       let mp: usize = diagBufMsgPtr(diagBufPtr, di);
       let ml: i32 = diagBufMsgLen(diagBufPtr, di);
-      let mlTrim: i32 = (ml > 0 && (load<u8>(mp + ((ml - 1) as usize)) as i32) == 46) ? (ml - 1) : ml;
+      let mlTrim: i32 = (ml - 1) if (ml > 0 && (load<u8>(mp + ((ml - 1) as usize)) as i32) == 46) else ml;
       if (expCode > 0 && ac != expCode) continue;
       if (expMsgLen <= 0) {
         matched = true;
@@ -868,7 +866,7 @@ fn compareExactResult(
     }
   }
   if (!allMatched) {
-    let lim: i32 = dc < 4 ? dc : 4;
+    let lim: i32 = dc if dc < 4 else 4;
     for (let di: i32 = 0; di < lim; di += 1) {
       stdBufStr(diffBuf, "  + act diag: M" as ptr<u8>);
       stdBufI32(diffBuf, diagBufCode(diagBufPtr, di));
@@ -880,7 +878,7 @@ fn compareExactResult(
   return allMatched;
 }
 
-export fn omcRunSingleFileEx(pathPtr: usize, pathLen: i32, verbose: bool, exact: bool): i32 {
+export function omcRunSingleFileEx(pathPtr: usize, pathLen: i32, verbose: bool, exact: bool): i32 {
   let mark: usize = scratchMark();
   defer scratchReset(mark);
   let srcLenBox: ptr<i32> = scratchAlloc(4) as ptr<i32>;
@@ -894,7 +892,7 @@ export fn omcRunSingleFileEx(pathPtr: usize, pathLen: i32, verbose: bool, exact:
   let xfailBox: ptr<i32> = scratchAlloc(4) as ptr<i32>;
   let hasResult: i32 = omcParseHeader(srcBuf, srcLen, nameBuf, nameLenBox, statusBox, xfailBox);
   resolveOmcTargetAndStatus(srcBuf, srcLen, hasResult, nameBuf, nameLenBox, statusBox);
-  if (nameLenBox[0] == 0) return xfailBox[0] != 0 ? 2 : 1;
+  if (nameLenBox[0] == 0) return 2 if xfailBox[0] != 0 else 1;
 
   let bp: usize = moFlattenClass(srcBuf, srcLen, nameBuf, nameLenBox[0], MO_ARRAY_SCALARIZE);
   let b: DaeBuilder = bp as DaeBuilder;
@@ -920,9 +918,9 @@ export fn omcRunSingleFileEx(pathPtr: usize, pathLen: i32, verbose: bool, exact:
     ok = dc > 0 || (b.varCount == 0 && b.eqCount == 0);
   }
 
-  let resCode: i32 = ok ? 0 : (xfailBox[0] != 0 ? 2 : 1);
+  let resCode: i32 = 0 if ok else (2 if xfailBox[0] != 0 else 1);
   if (verbose) {
-    let msg: usize = stdBufNew(384);
+    let msg: StdBuf = stdBufNew(384);
     if (resCode == 0) stdBufStr(msg, "[PASS] " as ptr<u8>);
     else if (resCode == 2) stdBufStr(msg, "[XFAIL] " as ptr<u8>);
     else stdBufStr(msg, "[FAIL] " as ptr<u8>);
@@ -945,7 +943,7 @@ export fn omcRunSingleFileEx(pathPtr: usize, pathLen: i32, verbose: bool, exact:
 }
 
 // Returns: 0 = PASS, 1 = FAIL, 2 = XFAIL (expected failure).
-export fn omcRunSingleFile(pathPtr: usize, pathLen: i32, verbose: bool): i32 {
+export function omcRunSingleFile(pathPtr: usize, pathLen: i32, verbose: bool): i32 {
   return omcRunSingleFileEx(pathPtr, pathLen, verbose, false);
 }
 
@@ -958,14 +956,14 @@ struct OmcStats {
   exact: i32;
 }
 
-fn endsWithMo(p: usize, len: i32): bool {
+function endsWithMo(p: usize, len: i32): bool {
   return len >= 3 &&
     load<u8>(p + ((len - 3) as usize)) == 46 &&
     load<u8>(p + ((len - 2) as usize)) == 109 &&
     load<u8>(p + ((len - 1) as usize)) == 111;
 }
 
-fn walkOmcPath(pathPtr: usize, pathLen: i32, st: OmcStats): void {
+function walkOmcPath(pathPtr: usize, pathLen: i32, st: OmcStats): void {
   if (st.seen >= st.limit) return;
   let mark: usize = scratchMark();
   defer scratchReset(mark);
@@ -990,8 +988,8 @@ fn walkOmcPath(pathPtr: usize, pathLen: i32, st: OmcStats): void {
     let eLen: i32 = eEnd - i;
     if (eLen > 0) {
       let isDir: bool = (load<u8>(dirBuf + ((eEnd - 1) as usize)) as i32) == 47;
-      let segLen: i32 = isDir ? eLen - 1 : eLen;
-      let childB: usize = stdBufNew(pathLen + segLen + 4);
+      let segLen: i32 = eLen - 1 if isDir else eLen;
+      let childB: StdBuf = stdBufNew(pathLen + segLen + 4);
       stdBufSlice(childB, pathPtr, pathLen);
       if (pathLen > 0 && (load<u8>(pathPtr + ((pathLen - 1) as usize)) as i32) != 47) {
         stdBufByte(childB, 47);
@@ -1011,7 +1009,7 @@ fn walkOmcPath(pathPtr: usize, pathLen: i32, st: OmcStats): void {
   }
 }
 
-fn compareSimWithOmcCsv(
+function compareSimWithOmcCsv(
   csvPtr: usize,
   csvLen: i32,
   mPtr: usize,
@@ -1062,14 +1060,14 @@ fn compareSimWithOmcCsv(
       vid = daeFindVar(mPtr, csvPtr + (ns as usize), ne - ns);
     }
     colVarIds[colCount] = vid;
-    colActIdx[colCount] = vid >= 0 ? daeActiveIndexOfVar(mPtr, vid) : -1;
+    colActIdx[colCount] = daeActiveIndexOfVar(mPtr, vid) if vid >= 0 else -1;
     lastVals[colCount] = 0.0;
     colCount += 1;
     pos = cEnd + 1;
     if (cEnd >= headerEnd) break;
   }
 
-  let dt: f64 = steps > 0 ? (tEnd / (steps as f64)) : 1.0;
+  let dt: f64 = (tEnd / (steps as f64)) if steps > 0 else 1.0;
   let rowIdx: i32 = 0;
   let sqErrSum: f64 = 0.0;
   let rmseSamples: i32 = 0;
@@ -1138,8 +1136,8 @@ fn compareSimWithOmcCsv(
     }
   }
 
-  let rmse: f64 = rmseSamples > 0 ? sqrtF64(sqErrSum / (rmseSamples as f64)) : 0.0;
-  let out: usize = stdBufNew(256);
+  let rmse: f64 = sqrtF64(sqErrSum / (rmseSamples as f64)) if rmseSamples > 0 else 0.0;
+  let out: StdBuf = stdBufNew(256);
   stdBufStr(out, "SIM vs OMC: rows=" as ptr<u8>);
   stdBufI32(out, rowIdx);
   stdBufStr(out, ", matchedVars=" as ptr<u8>);
@@ -1157,7 +1155,7 @@ fn compareSimWithOmcCsv(
   host_print(stdBufDataPtr(out), stdBufLen(out));
 }
 
-export fn mslRunModelEx(
+export function mslRunModelEx(
   rootPtr: usize,
   rootLen: i32,
   fqnPtr: usize,
@@ -1174,7 +1172,7 @@ export fn mslRunModelEx(
   let bp: usize = moFlattenClass(stdBufDataPtr(comb), stdBufLen(comb), leafPtr, leafLenBox[0], MO_ARRAY_SCALARIZE);
   let b: DaeBuilder = bp as DaeBuilder;
 
-  let outB: usize = stdBufNew(512);
+  let outB: StdBuf = stdBufNew(512);
   stdBufStr(outB, "MSX " as ptr<u8>);
   stdBufSlice(outB, fqnPtr, fqnLen);
   stdBufStr(outB, ": srcBytes=" as ptr<u8>);
@@ -1198,10 +1196,10 @@ export fn mslRunModelEx(
     dbSimplify(bp);
     mPtr = daeBuilderToModel(bp);
     let nTotal: i32 = daeVarCount(mPtr);
-    let strideCap: i32 = nTotal > 0 ? nTotal : 1;
+    let strideCap: i32 = nTotal if nTotal > 0 else 1;
     outStates = alloc((simSteps + 1) * strideCap * 8) as ptr<f64>;
     simRc = daeSolve(mPtr, 1.0, simSteps, outStates);
-    let sOut: usize = stdBufNew(256);
+    let sOut: StdBuf = stdBufNew(256);
     stdBufStr(sOut, "SIM " as ptr<u8>);
     stdBufSlice(sOut, fqnPtr, fqnLen);
     stdBufStr(sOut, ": rc=" as ptr<u8>);
@@ -1214,9 +1212,9 @@ export fn mslRunModelEx(
   }
 
   if (compareOmc) {
-    let mosB: usize = stdBufNew(512);
+    let mosB: StdBuf = stdBufNew(512);
     // Check if `<root>/package.mo` exists so we load the target MSL tree directly when possible.
-    let pkgMoB: usize = stdBufNew(rootLen + 16);
+    let pkgMoB: StdBuf = stdBufNew(rootLen + 16);
     stdBufSlice(pkgMoB, rootPtr, rootLen);
     stdBufStr(pkgMoB, "/package.mo" as ptr<u8>);
     let probeLenBox: ptr<i32> = scratchAlloc(4) as ptr<i32>;
@@ -1292,15 +1290,15 @@ export fn mslRunModelEx(
   }
 
   if (runSim && !simOk) return 1;
-  return (b.varCount > 0 || b.eqCount > 0) ? 0 : 1;
+  return 0 if (b.varCount > 0 || b.eqCount > 0) else 1;
 }
 
 // Loads multi-file MSL package.mo chain + leaf class + sibling Interfaces & runs moFlattenClass.
-export fn mslRunModel(rootPtr: usize, rootLen: i32, fqnPtr: usize, fqnLen: i32, compareOmc: bool): i32 {
+export function mslRunModel(rootPtr: usize, rootLen: i32, fqnPtr: usize, fqnLen: i32, compareOmc: bool): i32 {
   return mslRunModelEx(rootPtr, rootLen, fqnPtr, fqnLen, compareOmc, false);
 }
 
-fn parseIntArg(p: usize, start: i32, len: i32): i32 {
+function parseIntArg(p: usize, start: i32, len: i32): i32 {
   let v: i32 = 0;
   for (let i: i32 = start; i < len; i += 1) {
     let c: i32 = load<u8>(p + (i as usize)) as i32;
@@ -1310,7 +1308,7 @@ fn parseIntArg(p: usize, start: i32, len: i32): i32 {
 }
 
 @unsafe
-export fn omcRunnerMain(): i32 {
+export function omcRunnerMain(): i32 {
   arenaInit(64);
   let argc: i32 = host_arg_count();
   if (argc < 2) {
@@ -1364,10 +1362,10 @@ export fn omcRunnerMain(): i32 {
   st.xfail = 0;
   st.limit = limit;
   st.seen = 0;
-  st.exact = exact ? 1 : 0;
+  st.exact = 1 if exact else 0;
   walkOmcPath(pBuf, pLen, st);
 
-  let sum: usize = stdBufNew(128);
+  let sum: StdBuf = stdBufNew(128);
   stdBufStr(sum, "OMC SUMMARY: passed=" as ptr<u8>);
   stdBufI32(sum, st.passed);
   stdBufStr(sum, ", failed=" as ptr<u8>);

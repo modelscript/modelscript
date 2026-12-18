@@ -21,7 +21,7 @@ export struct ArcHeader {
 }
 
 export function arcAlloc(payloadBytes: i32): usize {
-  let pBytes: i32 = payloadBytes > 0 ? payloadBytes : 0;
+  let pBytes: i32 = payloadBytes if payloadBytes > 0 else 0;
   let hdrPtr: usize = stdAlloc(16 + pBytes);
   store<i32>(hdrPtr + OFF_STRONG, 1);
   store<i32>(hdrPtr + OFF_WEAK, 1);
@@ -31,7 +31,7 @@ export function arcAlloc(payloadBytes: i32): usize {
 }
 
 export function arcAllocAtomic(payloadBytes: i32, dropFnIdx: i32): usize {
-  let pBytes: i32 = payloadBytes > 0 ? payloadBytes : 0;
+  let pBytes: i32 = payloadBytes if payloadBytes > 0 else 0;
   let hdrPtr: usize = stdAlloc(16 + pBytes);
   atomicStore<i32>(hdrPtr + OFF_STRONG, 1, ATOMIC_RELEASE);
   atomicStore<i32>(hdrPtr + OFF_WEAK, 1, ATOMIC_RELEASE);
@@ -126,7 +126,7 @@ export function __ms_arc_release(objPtr: usize): bool {
 
 export function arcAllocSlab(slabPtr: usize, payloadBytes: i32, dropFnIdx: i32): usize {
   if (slabPtr == 0) return 0;
-  let pBytes: i32 = payloadBytes > 0 ? payloadBytes : 0;
+  let pBytes: i32 = payloadBytes if payloadBytes > 0 else 0;
   let hdrPtr: usize = slabAlloc(slabPtr, 16 + pBytes);
   if (hdrPtr == 0) return 0;
   atomicStore<i32>(hdrPtr + OFF_STRONG, 1, ATOMIC_RELEASE);

@@ -33,11 +33,11 @@ import {
   tsit5BeginStep,
   tsit5NextEval,
   Tsit5Stepper,
-} from "../std/sci/solvers-extra";
+} from "../std/numeric/ode/solvers-extra";
 import { testFinish, testNew, testRun } from "../std/test/assert";
 import { gmresSolveCsr } from "../std/linalg/krylov";
 
-export fn test_const_eval_diff_scalarize(): i32 {
+export function test_const_eval_diff_scalarize(): i32 {
   let bp: usize = daeBuilderNew("ExtraTest" as usize, 9);
   let pA: i32 = dbAddVar(bp, "a" as usize, 1, DAE_TYPE_REAL, DAE_VAR_PARAM, DAE_CAUS_LOCAL, DAE_VFLAG_EVALUATE, 3.0);
   let pB: i32 = dbAddVar(bp, "b" as usize, 1, DAE_TYPE_REAL, DAE_VAR_PARAM, DAE_CAUS_LOCAL, DAE_VFLAG_NONE, 4.0);
@@ -66,7 +66,7 @@ export fn test_const_eval_diff_scalarize(): i32 {
   return 0;
 }
 
-export fn test_init_and_tables(): i32 {
+export function test_init_and_tables(): i32 {
   let bp: usize = daeBuilderNew("InitTest" as usize, 8);
   let x: i32 = dbAddVar(bp, "x" as usize, 1, DAE_TYPE_REAL, DAE_VAR_CONTINUOUS, DAE_CAUS_LOCAL, DAE_VFLAG_NONE, 2.0);
   let y: i32 = dbAddVar(bp, "y" as usize, 1, DAE_TYPE_REAL, DAE_VAR_CONTINUOUS, DAE_CAUS_LOCAL, DAE_VFLAG_NONE, 1.0);
@@ -75,8 +75,8 @@ export fn test_init_and_tables(): i32 {
   dbAddEq(bp, DB_EQ_SIMPLE, dbExprBin(bp, DB_OP_ADD, dbExprVar(bp, x), dbExprVar(bp, y)), dbExprReal(bp, 7.0), 1);
   let solved: i32 = dbSolveInitial(bp, 20, 1e-10);
   if (solved != 2) return 1;
-  let xv: f64 = changetype<DaeVarRec>(dbVarPtr(bp, x)).startVal;
-  let yv: f64 = changetype<DaeVarRec>(dbVarPtr(bp, y)).startVal;
+  let xv: f64 = ((dbVarPtr(bp, x)) as DaeVarRec).startVal;
+  let yv: f64 = ((dbVarPtr(bp, y)) as DaeVarRec).startVal;
   if (fabs(xv - 3.0) > 1e-6 || fabs(yv - 4.0) > 1e-6) return 2;
 
   // CombiTable1D: (0, 0), (1, 10), (2, 20)
@@ -99,10 +99,10 @@ export fn test_init_and_tables(): i32 {
   return 0;
 }
 
-export fn test_solvers_and_krylov(): i32 {
+export function test_solvers_and_krylov(): i32 {
   // Tsit5 on y' = -y, y(0) = 1.0, 10 steps to t = 1.0 -> e^-1 ~= 0.36787944
   let stPtr: usize = stdAlloc(sizeof(Tsit5Stepper));
-  let st: Tsit5Stepper = changetype<Tsit5Stepper>(stPtr);
+  let st: Tsit5Stepper = (stPtr as Tsit5Stepper);
   let y: ptr<f64> = stdAlloc(8) as ptr<f64>;
   let work: ptr<f64> = stdAlloc(10 * 8) as ptr<f64>;
   y[0] = 1.0;
@@ -151,7 +151,7 @@ export fn test_solvers_and_krylov(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let t: usize = testNew("dae-extra" as usize, 9);
   testRun(t, test_const_eval_diff_scalarize(), "const_eval_diff_scalarize" as usize, 25);
   testRun(t, test_init_and_tables(), "init_and_tables" as usize, 15);

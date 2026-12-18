@@ -8,7 +8,7 @@ import { reloc, SymBlockHeader, symLitEq, SymNode } from "./sym";
 function findRulesFirstExpr(symPtr: usize, symCount: i32, baseDelta: usize): usize {
   let relSymPtr: usize = symPtr + baseDelta;
   for (let i: i32 = 0; i < symCount; i++) {
-    let hdr: SymBlockHeader = changetype<SymBlockHeader>(relSymPtr + ((i * 24) as usize));
+    let hdr: SymBlockHeader = (relSymPtr + ((i * 24) as usize)) as SymBlockHeader;
     if (symLitEq(reloc(hdr.blkPtr, baseDelta), hdr.blkLen, "rules")) {
       return hdr.firstExpr;
     }
@@ -35,7 +35,7 @@ function bufKebab(b: usize, ptr: usize, len: i32): void {
 }
 
 function copyBufOut(out: usize, outBufPtr: usize, outCap: i32): i32 {
-  let ob: Buf = changetype<Buf>(out);
+  let ob: Buf = out as Buf;
   if (ob.len > outCap) return -2;
   let copyLen: i32 = ob.len;
   let outP: ptr<u8> = outBufPtr as ptr<u8>;
@@ -47,7 +47,7 @@ function copyBufOut(out: usize, outBufPtr: usize, outCap: i32): i32 {
 
 // Emit WebAssembly Interface Type (WIT) world definition for the language parser.
 @unsafe
-export fn emitWitIdl(
+export function emitWitIdl(
   symPtr: usize,
   symCount: i32,
   outBufPtr: usize,
@@ -68,9 +68,9 @@ export fn emitWitIdl(
 
   let cur: usize = findRulesFirstExpr(symPtr, symCount, baseDelta);
   while (cur != 0) {
-    let stmt: SymNode = changetype<SymNode>(reloc(cur, baseDelta));
+    let stmt: SymNode = reloc(cur, baseDelta) as SymNode;
     if (stmt.kind == NK_ASSIGN && stmt.leftPtr != 0) {
-      let lhs: SymNode = changetype<SymNode>(reloc(stmt.leftPtr, baseDelta));
+      let lhs: SymNode = reloc(stmt.leftPtr, baseDelta) as SymNode;
       if (lhs.kind == NK_IDENT && lhs.nameLen > 0) {
         bufStr(out, "  export parse-");
         bufKebab(out, reloc(lhs.namePtr, baseDelta), lhs.nameLen);
@@ -86,7 +86,7 @@ export fn emitWitIdl(
 
 // Emit Model Context Protocol (MCP) tool schema JSON describing the language's parse/lint/format tools.
 @unsafe
-export fn emitMcpSchemaJson(
+export function emitMcpSchemaJson(
   symPtr: usize,
   symCount: i32,
   outBufPtr: usize,
@@ -97,7 +97,7 @@ export fn emitMcpSchemaJson(
   let ruleCount: i32 = 0;
   let cur: usize = findRulesFirstExpr(symPtr, symCount, baseDelta);
   while (cur != 0) {
-    let stmt: SymNode = changetype<SymNode>(reloc(cur, baseDelta));
+    let stmt: SymNode = reloc(cur, baseDelta) as SymNode;
     if (stmt.kind == NK_ASSIGN) ruleCount += 1;
     cur = stmt.nextPtr;
   }

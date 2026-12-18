@@ -24,7 +24,7 @@ export struct FlworGroupTable {
   usedPtr: usize;
 }
 
-export fn flworMonoidInit(op: i32): f64 {
+export function flworMonoidInit(op: i32): f64 {
   if (op == FLWOR_SUM || op == FLWOR_COUNT) return 0.0;
   if (op == FLWOR_PROD) return 1.0;
   if (op == FLWOR_MIN) return 1e300;
@@ -32,17 +32,17 @@ export fn flworMonoidInit(op: i32): f64 {
   return 0.0;
 }
 
-export fn flworMonoidStep(op: i32, acc: f64, v: f64): f64 {
+export function flworMonoidStep(op: i32, acc: f64, v: f64): f64 {
   if (op == FLWOR_SUM) return acc + v;
   if (op == FLWOR_PROD) return acc * v;
-  if (op == FLWOR_MIN) return v < acc ? v : acc;
-  if (op == FLWOR_MAX) return v > acc ? v : acc;
+  if (op == FLWOR_MIN) return v if v < acc else acc;
+  if (op == FLWOR_MAX) return v if v > acc else acc;
   if (op == FLWOR_COUNT) return acc + 1.0;
   return acc;
 }
 
 // Dense range FLWOR reduction: `for i in lo..hi where mask[i] != 0 return reduce(op, vals[i])`
-export fn flworReduceDense(op: i32, lo: i32, hi: i32, vals: ptr<f64>, mask: ptr<i32>): f64 {
+export function flworReduceDense(op: i32, lo: i32, hi: i32, vals: ptr<f64>, mask: ptr<i32>): f64 {
   let acc: f64 = flworMonoidInit(op);
   for (let i: i32 = lo; i < hi; i++) {
     if (mask != (0 as ptr<i32>) && mask[i] == 0) continue;
@@ -53,7 +53,7 @@ export fn flworReduceDense(op: i32, lo: i32, hi: i32, vals: ptr<f64>, mask: ptr<
 
 // Sparse join FLWOR reduction (AMPL/PSS/E bus-edge join):
 // `for a in A, b in B where a.k2 == b.k1 return reduce(op, a.val * b.val)`
-export fn flworSparseJoinReduce(
+export function flworSparseJoinReduce(
   op: i32,
   aPtr: usize,
   aCount: i32,
@@ -62,9 +62,9 @@ export fn flworSparseJoinReduce(
 ): f64 {
   let acc: f64 = flworMonoidInit(op);
   for (let i: i32 = 0; i < aCount; i++) {
-    let ta: FlworTuple = changetype<FlworTuple>(aPtr + ((i * sizeof(FlworTuple)) as usize));
+    let ta: FlworTuple = ((aPtr + ((i * sizeof(FlworTuple)) as usize)) as FlworTuple);
     for (let j: i32 = 0; j < bCount; j++) {
-      let tb: FlworTuple = changetype<FlworTuple>(bPtr + ((j * sizeof(FlworTuple)) as usize));
+      let tb: FlworTuple = ((bPtr + ((j * sizeof(FlworTuple)) as usize)) as FlworTuple);
       if (ta.k2 == tb.k1) {
         acc = flworMonoidStep(op, acc, ta.val * tb.val);
       }
@@ -74,10 +74,10 @@ export fn flworSparseJoinReduce(
 }
 
 // Linear-memory open-addressing Group-By table for FLWOR `group by key return reduce(op, val)`
-export fn flworGroupNew(capPow2: i32): usize {
-  let cap: i32 = capPow2 > 16 ? capPow2 : 64;
+export function flworGroupNew(capPow2: i32): usize {
+  let cap: i32 = capPow2 if capPow2 > 16 else 64;
   let gp: usize = stdAlloc(sizeof(FlworGroupTable));
-  let g: FlworGroupTable = changetype<FlworGroupTable>(gp);
+  let g: FlworGroupTable = (gp as FlworGroupTable);
   g.cap = cap;
   g.keysPtr = stdAlloc(cap * 4);
   g.valsPtr = stdAlloc(cap * 8);
@@ -89,9 +89,9 @@ export fn flworGroupNew(capPow2: i32): usize {
   return gp;
 }
 
-export fn flworGroupAdd(gPtr: usize, op: i32, key: i32, val: f64): void {
+export function flworGroupAdd(gPtr: usize, op: i32, key: i32, val: f64): void {
   if (gPtr == 0) return;
-  let g: FlworGroupTable = changetype<FlworGroupTable>(gPtr);
+  let g: FlworGroupTable = (gPtr as FlworGroupTable);
   let mask: i32 = g.cap - 1;
   let slot: i32 = ((key * 2654435761) & 0x7fffffff) & mask;
   let keys: ptr<i32> = g.keysPtr as ptr<i32>;
@@ -116,9 +116,9 @@ export fn flworGroupAdd(gPtr: usize, op: i32, key: i32, val: f64): void {
   }
 }
 
-export fn flworGroupGet(gPtr: usize, key: i32, fallback: f64): f64 {
+export function flworGroupGet(gPtr: usize, key: i32, fallback: f64): f64 {
   if (gPtr == 0) return fallback;
-  let g: FlworGroupTable = changetype<FlworGroupTable>(gPtr);
+  let g: FlworGroupTable = (gPtr as FlworGroupTable);
   let mask: i32 = g.cap - 1;
   let slot: i32 = ((key * 2654435761) & 0x7fffffff) & mask;
   let keys: ptr<i32> = g.keysPtr as ptr<i32>;
@@ -135,7 +135,7 @@ export fn flworGroupGet(gPtr: usize, key: i32, fallback: f64): f64 {
 
 // Symbolic DAEModel FLWOR Sum Reduction:
 // Builds `sum_{i in 0..count where mask[i] != 0} coefs[i] * varIds[i]` directly in DAEModel!
-export fn flworBuildDaeWeightedSum(
+export function flworBuildDaeWeightedSum(
   daePtr: usize,
   count: i32,
   varIds: ptr<i32>,
@@ -150,7 +150,7 @@ export fn flworBuildDaeWeightedSum(
     if (coefs != (0 as ptr<f64>)) {
       term = daeExprMul(daePtr, daeExprConst(daePtr, coefs[i]), term);
     }
-    accExpr = accExpr < 0 ? term : daeExprAdd(daePtr, accExpr, term);
+    accExpr = term if accExpr < 0 else daeExprAdd(daePtr, accExpr, term);
   }
-  return accExpr < 0 ? daeExprConst(daePtr, 0.0) : accExpr;
+  return daeExprConst(daePtr, 0.0) if accExpr < 0 else accExpr;
 }

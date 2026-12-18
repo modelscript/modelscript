@@ -5,7 +5,7 @@
 import { stdAlloc, stdArenaInit, stdArenaMark, stdArenaReset } from "../alloc/arena";
 import { StdBuf, stdBufByte, stdBufI32, stdBufLen, stdBufNew, stdBufPatch32, stdBufStr, stdBufU32 } from "../text/buf";
 import { colorGraphAddEdge, colorGraphNew, colorGraphSolve } from "../graph/coloring";
-import { cosApprox, expApprox, sinApprox } from "../math/ad-dual-unboxed";
+import { cosApprox, expApprox, sinApprox } from "../math/ad/dual-unboxed";
 import { erfF64, logF64, sigmoidF64, sqrtF64, tanhF64 } from "../math/elementary";
 import { CsrMatrix } from "../math/sparse-matrix";
 import {
@@ -110,15 +110,15 @@ export struct TransformPlan {
 
 function planGetCsr(plan: TransformPlan, idx: i32): usize {
   if (idx < 0 || idx >= plan.csrCount || plan.csrArrPtr == 0) return 0;
-  return changetype<PlanCsrRef>(plan.csrArrPtr + ((idx * sizeof(PlanCsrRef)) as usize)).csrPtr;
+  return ((plan.csrArrPtr + ((idx * sizeof(PlanCsrRef)) as usize)) as PlanCsrRef).csrPtr;
 }
 
 function planSetCsr(plan: TransformPlan, idx: i32, csrPtr: usize): void {
   if (idx < 0 || idx >= plan.csrCount || plan.csrArrPtr == 0) return;
-  changetype<PlanCsrRef>(plan.csrArrPtr + ((idx * sizeof(PlanCsrRef)) as usize)).csrPtr = csrPtr;
+  ((plan.csrArrPtr + ((idx * sizeof(PlanCsrRef)) as usize)) as PlanCsrRef).csrPtr = csrPtr;
 }
 
-export fn tfJvp(
+export function tfJvp(
   tgPtr: usize,
   primalsPtr: ptr<f64>,
   tangentsPtr: ptr<f64>,
@@ -129,14 +129,14 @@ export fn tfJvp(
 }
 
 // Reverse-mode VJP over TensorGraph (including OP_SOLVE implicit differentiation and OP_CSR_MATVEC).
-export fn tfVjp(
+export function tfVjp(
   tgPtr: usize,
   primalsPtr: ptr<f64>,
   cotangent: f64,
   outGradsPtr: ptr<f64>
 ): i32 {
   if (tgPtr == 0) return -1;
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
+  let g: TensorGraph = (tgPtr as TensorGraph);
   let n: i32 = g.nodeCount;
   if (n <= 0) return -1;
 
@@ -148,7 +148,7 @@ export fn tfVjp(
   for (let i: i32 = 0; i < n; i += 1) {
     fwdOff[i] = totalElems;
     let sz: i32 = g.s0Ptr[i] * g.s1Ptr[i];
-    totalElems += sz > 0 ? sz : 1;
+    totalElems += sz if sz > 0 else 1;
   }
 
   let fwd: ptr<f64> = stdAlloc(totalElems * 8) as ptr<f64>;
@@ -167,7 +167,7 @@ export fn tfVjp(
     } else if (op == OP_INPUT || op == OP_VAR) {
       let idx: i32 = g.lhsPtr[i];
       for (let e: i32 = 0; e < sz; e += 1) {
-        fwd[dst + e] = hasIn ? primalsPtr[idx + e] : 0.0;
+        fwd[dst + e] = primalsPtr[idx + e] if hasIn else 0.0;
       }
     } else if (op == OP_DER) {
       fwd[dst] = 0.0;
@@ -179,8 +179,8 @@ export fn tfVjp(
       let lsz: i32 = g.s0Ptr[l] * g.s1Ptr[l];
       let rsz: i32 = g.s0Ptr[r] * g.s1Ptr[r];
       for (let e: i32 = 0; e < sz; e += 1) {
-        let lv: f64 = fwd[sl + (lsz > 1 ? e : 0)];
-        let rv: f64 = fwd[sr + (rsz > 1 ? e : 0)];
+        let lv: f64 = fwd[sl + (e if lsz > 1 else 0)];
+        let rv: f64 = fwd[sr + (e if rsz > 1 else 0)];
         if (op == OP_ADD) fwd[dst + e] = lv + rv;
         else if (op == OP_SUB || op == OP_EQ) fwd[dst + e] = lv - rv;
         else if (op == OP_MUL) fwd[dst + e] = lv * rv;
@@ -203,7 +203,7 @@ export fn tfVjp(
         else if (op == OP_SQRT) fwd[dst + e] = sqrtF64(lv);
         else if (op == OP_TANH) fwd[dst + e] = tanhF64(lv);
         else if (op == OP_SIGMOID) fwd[dst + e] = sigmoidF64(lv);
-        else if (op == OP_RELU) fwd[dst + e] = lv > 0.0 ? lv : 0.0;
+        else if (op == OP_RELU) fwd[dst + e] = lv if lv > 0.0 else 0.0;
         else fwd[dst + e] = 0.5 * lv * (1.0 + erfF64(lv * 0.7071067811865475));
       }
     } else if (op == OP_SUM) {
@@ -217,7 +217,7 @@ export fn tfVjp(
       let l: i32 = g.lhsPtr[i];
       let sl: i32 = fwdOff[l];
       let lsz: i32 = g.s0Ptr[l] * g.s1Ptr[l];
-      let mx: f64 = lsz > 0 ? fwd[sl] : 0.0;
+      let mx: f64 = fwd[sl] if lsz > 0 else 0.0;
       for (let e: i32 = 1; e < lsz; e += 1) {
         if (fwd[sl + e] > mx) mx = fwd[sl + e];
       }
@@ -270,7 +270,7 @@ export fn tfVjp(
       let sr: i32 = fwdOff[r];
       let sc: i32 = fwdOff[cnd];
       for (let e: i32 = 0; e < sz; e += 1) {
-        fwd[dst + e] = fwd[sc + e] > 0.0 ? fwd[sl + e] : fwd[sr + e];
+        fwd[dst + e] = fwd[sl + e] if fwd[sc + e] > 0.0 else fwd[sr + e];
       }
     } else if (op == OP_CONV2D) {
       let l: i32 = g.lhsPtr[i];
@@ -316,7 +316,7 @@ export fn tfVjp(
       let xSz: i32 = g.s0Ptr[l] * g.s1Ptr[l];
       let csrPtr: usize = tgNodeCsrPtr(tgPtr, i);
       if (csrPtr != 0) {
-        let m: CsrMatrix = changetype<CsrMatrix>(csrPtr);
+        let m: CsrMatrix = (csrPtr as CsrMatrix);
         let rp: ptr<i32> = m.rowPtr as ptr<i32>;
         let ci: ptr<i32> = m.colIdx as ptr<i32>;
         let vp: ptr<f64> = m.valsPtr as ptr<f64>;
@@ -381,8 +381,8 @@ export fn tfVjp(
       for (let e: i32 = 0; e < sz; e += 1) {
         let cot: f64 = adj[dst + e];
         if (cot == 0.0) continue;
-        let li: i32 = sl + (lsz > 1 ? e : 0);
-        let ri: i32 = sr + (rsz > 1 ? e : 0);
+        let li: i32 = sl + (e if lsz > 1 else 0);
+        let ri: i32 = sr + (e if rsz > 1 else 0);
         if (op == OP_ADD) {
           adj[li] = adj[li] + cot;
           adj[ri] = adj[ri] + cot;
@@ -566,7 +566,7 @@ export fn tfVjp(
       let xSz: i32 = g.s0Ptr[l] * g.s1Ptr[l];
       let csrPtr: usize = tgNodeCsrPtr(tgPtr, i);
       if (csrPtr != 0) {
-        let m: CsrMatrix = changetype<CsrMatrix>(csrPtr);
+        let m: CsrMatrix = (csrPtr as CsrMatrix);
         let rp: ptr<i32> = m.rowPtr as ptr<i32>;
         let ci: ptr<i32> = m.colIdx as ptr<i32>;
         let vp: ptr<f64> = m.valsPtr as ptr<f64>;
@@ -592,20 +592,20 @@ export fn tfVjp(
   return 0;
 }
 
-export fn tfGrad(tgPtr: usize, primalsPtr: ptr<f64>, outGradsPtr: ptr<f64>): i32 {
+export function tfGrad(tgPtr: usize, primalsPtr: ptr<f64>, outGradsPtr: ptr<f64>): i32 {
   return tfVjp(tgPtr, primalsPtr, 1.0, outGradsPtr);
 }
 
 // Exact Forward-over-Reverse Hessian-Vector Product H(x)*v over TensorGraph.
 // Zero finite-difference error; propagates dual primals and dual adjoints.
-export fn tfHvpExact(
+export function tfHvpExact(
   tgPtr: usize,
   primalsPtr: ptr<f64>,
   vecPtr: ptr<f64>,
   outHvpPtr: ptr<f64>
 ): i32 {
   if (tgPtr == 0) return -1;
-  let g: TensorGraph = changetype<TensorGraph>(tgPtr);
+  let g: TensorGraph = (tgPtr as TensorGraph);
   let n: i32 = g.nodeCount;
   if (n <= 0) return -1;
 
@@ -616,7 +616,7 @@ export fn tfHvpExact(
   for (let i: i32 = 0; i < n; i += 1) {
     fwdOff[i] = totalElems;
     let sz: i32 = g.s0Ptr[i] * g.s1Ptr[i];
-    totalElems += sz > 0 ? sz : 1;
+    totalElems += sz if sz > 0 else 1;
   }
 
   let fv: ptr<f64> = stdAlloc(totalElems * 8) as ptr<f64>;
@@ -642,8 +642,8 @@ export fn tfHvpExact(
     } else if (op == OP_INPUT || op == OP_VAR) {
       let idx: i32 = g.lhsPtr[i];
       for (let e: i32 = 0; e < sz; e += 1) {
-        fv[dst + e] = hasP ? primalsPtr[idx + e] : 0.0;
-        fd[dst + e] = hasV ? vecPtr[idx + e] : 0.0;
+        fv[dst + e] = primalsPtr[idx + e] if hasP else 0.0;
+        fd[dst + e] = vecPtr[idx + e] if hasV else 0.0;
       }
     } else if (op == OP_ADD || op == OP_SUB || op == OP_MUL || op == OP_DIV) {
       let l: i32 = g.lhsPtr[i];
@@ -653,8 +653,8 @@ export fn tfHvpExact(
       let lsz: i32 = g.s0Ptr[l] * g.s1Ptr[l];
       let rsz: i32 = g.s0Ptr[r] * g.s1Ptr[r];
       for (let e: i32 = 0; e < sz; e += 1) {
-        let li: i32 = sl + (lsz > 1 ? e : 0);
-        let ri: i32 = sr + (rsz > 1 ? e : 0);
+        let li: i32 = sl + (e if lsz > 1 else 0);
+        let ri: i32 = sr + (e if rsz > 1 else 0);
         let x: f64 = fv[li]; let dx: f64 = fd[li];
         let y: f64 = fv[ri]; let dy: f64 = fd[ri];
         if (op == OP_ADD) { fv[dst + e] = x + y; fd[dst + e] = dx + dy; }
@@ -675,7 +675,7 @@ export fn tfHvpExact(
         else if (op == OP_SQRT) { let s: f64 = sqrtF64(x); fv[dst + e] = s; fd[dst + e] = (0.5 / s) * dx; }
         else if (op == OP_TANH) { let th: f64 = tanhF64(x); fv[dst + e] = th; fd[dst + e] = (1.0 - th * th) * dx; }
         else if (op == OP_SIGMOID) { let sg: f64 = sigmoidF64(x); fv[dst + e] = sg; fd[dst + e] = sg * (1.0 - sg) * dx; }
-        else { fv[dst + e] = x > 0.0 ? x : 0.0; fd[dst + e] = x > 0.0 ? dx : 0.0; }
+        else { fv[dst + e] = x if x > 0.0 else 0.0; fd[dst + e] = dx if x > 0.0 else 0.0; }
       }
     } else if (op == OP_SUM) {
       let l: i32 = g.lhsPtr[i];
@@ -710,7 +710,7 @@ export fn tfHvpExact(
       let sl: i32 = fwdOff[l]; let sr: i32 = fwdOff[r];
       let lsz: i32 = g.s0Ptr[l] * g.s1Ptr[l]; let rsz: i32 = g.s0Ptr[r] * g.s1Ptr[r];
       for (let e: i32 = 0; e < sz; e += 1) {
-        let li: i32 = sl + (lsz > 1 ? e : 0); let ri: i32 = sr + (rsz > 1 ? e : 0);
+        let li: i32 = sl + (e if lsz > 1 else 0); let ri: i32 = sr + (e if rsz > 1 else 0);
         let cv: f64 = av[dst + e]; let cd: f64 = ad[dst + e];
         if (op == OP_ADD) {
           av[li] += cv; ad[li] += cd;
@@ -748,7 +748,7 @@ export fn tfHvpExact(
         else if (op == OP_SQRT) { let s: f64 = fv[dst + e]; f1 = 0.5 / s; f2 = -0.25 / (s * x); }
         else if (op == OP_TANH) { let th: f64 = fv[dst + e]; f1 = 1.0 - th * th; f2 = -2.0 * th * f1; }
         else if (op == OP_SIGMOID) { let sg: f64 = fv[dst + e]; f1 = sg * (1.0 - sg); f2 = f1 * (1.0 - 2.0 * sg); }
-        else { f1 = x > 0.0 ? 1.0 : 0.0; f2 = 0.0; }
+        else { f1 = 1.0 if x > 0.0 else 0.0; f2 = 0.0; }
         av[sl + e] += cv * f1;
         ad[sl + e] += cd * f1 + cv * f2 * dx;
       }
@@ -767,7 +767,7 @@ export fn tfHvpExact(
 // Graph-colored Sparse Hessian over TensorGraph using exact forward-over-reverse tfHvpExact.
 // `adjMask` is an n x n u8 sparsity matrix (1 where H_{ij} may be nonzero).
 // Evaluates only `numColors` HVP passes and writes dense `outHess` (n x n).
-export fn tfSparseHessian(
+export function tfSparseHessian(
   tgPtr: usize,
   primalsPtr: ptr<f64>,
   adjMask: ptr<u8>,
@@ -783,7 +783,7 @@ export fn tfSparseHessian(
   let cg: usize = colorGraphNew(n);
   for (let i: i32 = 0; i < n; i += 1) {
     for (let j: i32 = i + 1; j < n; j += 1) {
-      if (adjMask[i * n + j] != (0 as u8) || adjMask[j * n + i] != (0 as u8)) {
+      if (adjMask[i * n + j] != (0u8) || adjMask[j * n + i] != (0u8)) {
         colorGraphAddEdge(cg, i, j);
       }
     }
@@ -802,7 +802,7 @@ export fn tfSparseHessian(
 
   for (let c: i32 = 0; c < numColors; c += 1) {
     for (let j: i32 = 0; j < n; j += 1) {
-      seed[j] = colorsPtr[j] == c ? 1.0 : 0.0;
+      seed[j] = 1.0 if colorsPtr[j] == c else 0.0;
     }
     if (tfHvpExact(tgPtr, primalsPtr, seed, hvpCol) != 0) {
       stdArenaReset(mark);
@@ -810,7 +810,7 @@ export fn tfSparseHessian(
     }
     for (let i: i32 = 0; i < n; i += 1) {
       for (let j: i32 = 0; j < n; j += 1) {
-        if (colorsPtr[j] == c && (adjMask[i * n + j] != (0 as u8) || i == j)) {
+        if (colorsPtr[j] == c && (adjMask[i * n + j] != (0u8) || i == j)) {
           outHess[i * n + j] = hvpCol[i];
         }
       }
@@ -821,7 +821,7 @@ export fn tfSparseHessian(
   return numColors;
 }
 
-export fn tfVmap(
+export function tfVmap(
   tgPtr: usize,
   batchSize: i32,
   batchInputsPtr: ptr<f64>,
@@ -843,7 +843,7 @@ export fn tfVmap(
   return 0;
 }
 
-export fn tfScan(
+export function tfScan(
   stepTgPtr: usize,
   initState: f64,
   xsPtr: ptr<f64>,
@@ -862,7 +862,7 @@ export fn tfScan(
   let hasXs: bool = (xsPtr as usize) != 0;
   for (let t: i32 = 0; t < len; t += 1) {
     stepIn[0] = state;
-    stepIn[1] = hasXs ? xsPtr[t] : 0.0;
+    stepIn[1] = xsPtr[t] if hasXs else 0.0;
     tgEvalTape(stepTgPtr, stepIn, stepOut);
     state = stepOut[0];
     if (hasOut) outStatesPtr[t] = state;
@@ -882,7 +882,7 @@ function isqrtI32(n: i32): i32 {
 }
 
 // Checkpointed reverse-mode AD over scan: O(sqrt(T)) checkpoint storage.
-export fn tfScanGrad(
+export function tfScanGrad(
   stepTgPtr: usize,
   initState: f64,
   xsPtr: ptr<f64>,
@@ -900,7 +900,7 @@ export fn tfScanGrad(
   stdArenaInit(32);
   let mark: usize = stdArenaMark();
 
-  let stride: i32 = len <= 4 ? 1 : isqrtI32(len);
+  let stride: i32 = 1 if len <= 4 else isqrtI32(len);
   let numCkpts: i32 = (len + stride - 1) / stride;
   let ckpts: ptr<f64> = stdAlloc(numCkpts * 8) as ptr<f64>;
   let localStates: ptr<f64> = stdAlloc(stride * 8) as ptr<f64>;
@@ -915,7 +915,7 @@ export fn tfScanGrad(
       ckpts[t / stride] = state;
     }
     stepIn[0] = state;
-    stepIn[1] = hasXs ? xsPtr[t] : 0.0;
+    stepIn[1] = xsPtr[t] if hasXs else 0.0;
     tgEvalTape(stepTgPtr, stepIn, stepOut);
     state = stepOut[0];
   }
@@ -933,7 +933,7 @@ export fn tfScanGrad(
     for (let k: i32 = 0; k < blockLen; k += 1) {
       localStates[k] = s;
       stepIn[0] = s;
-      stepIn[1] = hasXs ? xsPtr[tStart + k] : 0.0;
+      stepIn[1] = xsPtr[tStart + k] if hasXs else 0.0;
       tgEvalTape(stepTgPtr, stepIn, stepOut);
       s = stepOut[0];
     }
@@ -942,7 +942,7 @@ export fn tfScanGrad(
     while (k >= 0) {
       let t: i32 = tStart + k;
       stepIn[0] = localStates[k];
-      stepIn[1] = hasXs ? xsPtr[t] : 0.0;
+      stepIn[1] = xsPtr[t] if hasXs else 0.0;
       tfVjp(stepTgPtr, stepIn, adjCarry, stepGrads);
       if (hasDXs) outDXsPtr[t] = stepGrads[1];
       adjCarry = stepGrads[0];
@@ -978,21 +978,21 @@ function findOptCse(optTg: TensorGraph, op: i32, lhs: i32, rhs: i32, s0: i32, s1
 }
 
 function addOptConstCse(optPtr: usize, val: f64): i32 {
-  let g: TensorGraph = changetype<TensorGraph>(optPtr);
+  let g: TensorGraph = (optPtr as TensorGraph);
   let found: i32 = findOptCse(g, OP_CONST, -1, -1, 1, 1, val);
-  return found >= 0 ? found : tgConst(optPtr, val);
+  return found if found >= 0 else tgConst(optPtr, val);
 }
 
 function addOptBinCse(optPtr: usize, op: i32, a: i32, b: i32): i32 {
-  let g: TensorGraph = changetype<TensorGraph>(optPtr);
+  let g: TensorGraph = (optPtr as TensorGraph);
   let lhs: i32 = a;
   let rhs: i32 = b;
   if ((op == OP_ADD || op == OP_MUL) && rhs < lhs) {
     lhs = b;
     rhs = a;
   }
-  let s0: i32 = g.s0Ptr[lhs] > g.s0Ptr[rhs] ? g.s0Ptr[lhs] : g.s0Ptr[rhs];
-  let s1: i32 = g.s1Ptr[lhs] > g.s1Ptr[rhs] ? g.s1Ptr[lhs] : g.s1Ptr[rhs];
+  let s0: i32 = g.s0Ptr[lhs] if g.s0Ptr[lhs] > g.s0Ptr[rhs] else g.s0Ptr[rhs];
+  let s1: i32 = g.s1Ptr[lhs] if g.s1Ptr[lhs] > g.s1Ptr[rhs] else g.s1Ptr[rhs];
   let found: i32 = findOptCse(g, op, lhs, rhs, s0, s1, 0.0);
   if (found >= 0) return found;
   if (op == OP_ADD) return tgAdd(optPtr, lhs, rhs);
@@ -1005,9 +1005,9 @@ function addOptBinCse(optPtr: usize, op: i32, a: i32, b: i32): i32 {
 }
 
 function addOptUnCse(optPtr: usize, op: i32, a: i32): i32 {
-  let g: TensorGraph = changetype<TensorGraph>(optPtr);
-  let s0: i32 = op == OP_SUM ? 1 : g.s0Ptr[a];
-  let s1: i32 = op == OP_SUM ? 1 : g.s1Ptr[a];
+  let g: TensorGraph = (optPtr as TensorGraph);
+  let s0: i32 = 1 if op == OP_SUM else g.s0Ptr[a];
+  let s1: i32 = 1 if op == OP_SUM else g.s1Ptr[a];
   let found: i32 = findOptCse(g, op, a, -1, s0, s1, 0.0);
   if (found >= 0) return found;
   if (op == OP_NEG) return tgNeg(optPtr, a);
@@ -1065,7 +1065,7 @@ function planScratch(plan: TransformPlan): void {
   for (let i: i32 = 0; i < n; i += 1) {
     let op: i32 = plan.opPtr[i];
     if (op != OP_CONST && op != OP_INPUT && op != OP_VAR) {
-      let useEnd: i32 = (op == OP_MATMUL || op == OP_SUM || op == OP_CSR_MATVEC) ? (i + 1) : i;
+      let useEnd: i32 = (i + 1) if (op == OP_MATMUL || op == OP_SUM || op == OP_CSR_MATVEC) else i;
       let a: i32 = plan.s0Ptr[i];
       let b: i32 = plan.s1Ptr[i];
       let c: i32 = plan.s2Ptr[i];
@@ -1076,7 +1076,7 @@ function planScratch(plan: TransformPlan): void {
   }
   lastUse[n - 1] = n + 1;
 
-  let slotFreeAt: ptr<i32> = stdAlloc((totalElems > 0 ? totalElems : 1) * 4) as ptr<i32>;
+  let slotFreeAt: ptr<i32> = stdAlloc((totalElems if totalElems > 0 else 1) * 4) as ptr<i32>;
   let totalSlots: i32 = 0;
   let instSlot: ptr<i32> = stdAlloc(n * 4) as ptr<i32>;
 
@@ -1124,17 +1124,17 @@ function planScratch(plan: TransformPlan): void {
   plan.outSlot = instSlot[n - 1];
   plan.outSize = plan.shape0Ptr[n - 1] * plan.shape1Ptr[n - 1];
   stdArenaReset(mark);
-  plan.scratchPtr = stdAlloc((totalSlots > 0 ? totalSlots : 1) * 8) as ptr<f64>;
+  plan.scratchPtr = stdAlloc((totalSlots if totalSlots > 0 else 1) * 8) as ptr<f64>;
 }
 
-export fn tfCompile(tgPtr: usize): usize {
+export function tfCompile(tgPtr: usize): usize {
   if (tgPtr == 0) return 0;
-  let src: TensorGraph = changetype<TensorGraph>(tgPtr);
+  let src: TensorGraph = (tgPtr as TensorGraph);
   let n: i32 = src.nodeCount;
   if (n <= 0) return 0;
 
   let optPtr: usize = tgNew(n + 8);
-  let opt: TensorGraph = changetype<TensorGraph>(optPtr);
+  let opt: TensorGraph = (optPtr as TensorGraph);
   let remap: ptr<i32> = stdAlloc(n * 4) as ptr<i32>;
 
   // Pass 1: Constant folding + Algebraic identities + CSE
@@ -1142,8 +1142,8 @@ export fn tfCompile(tgPtr: usize): usize {
     let op: i32 = src.opPtr[i];
     let l: i32 = src.lhsPtr[i];
     let r: i32 = src.rhsPtr[i];
-    let rl: i32 = (op != OP_CONST && op != OP_INPUT && op != OP_VAR && l >= 0) ? remap[l] : l;
-    let rr: i32 = (op != OP_CONST && op != OP_INPUT && op != OP_VAR && r >= 0) ? remap[r] : r;
+    let rl: i32 = remap[l] if (op != OP_CONST && op != OP_INPUT && op != OP_VAR && l >= 0) else l;
+    let rr: i32 = remap[r] if (op != OP_CONST && op != OP_INPUT && op != OP_VAR && r >= 0) else r;
     let mapped: i32 = -1;
 
     if (op == OP_CONST) {
@@ -1153,11 +1153,11 @@ export fn tfCompile(tgPtr: usize): usize {
       let s0: i32 = src.s0Ptr[i];
       let s1: i32 = src.s1Ptr[i];
       let found: i32 = findOptCse(opt, OP_INPUT, idx, -1, s0, s1, 0.0);
-      mapped = found >= 0 ? found : tgInputShape(optPtr, idx, s0, s1);
+      mapped = found if found >= 0 else tgInputShape(optPtr, idx, s0, s1);
     } else if (op == OP_VAR) {
       let idx: i32 = src.lhsPtr[i];
       let found: i32 = findOptCse(opt, OP_VAR, idx, -1, 1, 1, 0.0);
-      mapped = found >= 0 ? found : tgVar(optPtr, idx);
+      mapped = found if found >= 0 else tgVar(optPtr, idx);
     } else if (op == OP_DER) {
       mapped = tgDer(optPtr, rl);
     } else if (op == OP_NEG) {
@@ -1171,7 +1171,7 @@ export fn tfCompile(tgPtr: usize): usize {
     } else if (op == OP_SIN || op == OP_COS || op == OP_EXP) {
       if (opt.opPtr[rl] == OP_CONST) {
         let v: f64 = opt.valPtr[rl];
-        let fv: f64 = op == OP_SIN ? sinApprox(v) : (op == OP_COS ? cosApprox(v) : expApprox(v));
+        let fv: f64 = sinApprox(v) if op == OP_SIN else (cosApprox(v) if op == OP_COS else expApprox(v));
         mapped = addOptConstCse(optPtr, fv);
       } else {
         mapped = addOptUnCse(optPtr, op, rl);
@@ -1182,7 +1182,7 @@ export fn tfCompile(tgPtr: usize): usize {
     ) {
       mapped = addOptUnCse(optPtr, op, rl);
     } else if (op == OP_WHERE) {
-      let rcnd: i32 = src.auxPtr[i] >= 0 ? remap[src.auxPtr[i]] : -1;
+      let rcnd: i32 = remap[src.auxPtr[i]] if src.auxPtr[i] >= 0 else -1;
       mapped = tgWhere(optPtr, rcnd, rl, rr);
     } else if (op == OP_CONV2D) {
       mapped = tgConv2d(optPtr, rl, rr);
@@ -1262,7 +1262,7 @@ export fn tfCompile(tgPtr: usize): usize {
             break;
           }
         }
-        mapped = found >= 0 ? found : tgCsrMatvec(optPtr, csrPtr, rl);
+        mapped = found if found >= 0 else tgCsrMatvec(optPtr, csrPtr, rl);
       }
     }
 
@@ -1277,7 +1277,7 @@ export fn tfCompile(tgPtr: usize): usize {
   }
 
   let srcOut: i32 = tgOutputNode(tgPtr);
-  let optOut: i32 = (srcOut >= 0 && srcOut < n) ? remap[srcOut] : (opt.nodeCount - 1);
+  let optOut: i32 = remap[srcOut] if (srcOut >= 0 && srcOut < n) else (opt.nodeCount - 1);
   tgSetOutput(optPtr, optOut);
 
   // Pass 2: Dead Code Elimination + Reference Counting for FMA Fusion
@@ -1333,8 +1333,8 @@ export fn tfCompile(tgPtr: usize): usize {
     optToDce[i] = -1;
     if (reach[i] == 0) continue;
     let op: i32 = opt.opPtr[i];
-    let dl: i32 = (op != OP_CONST && op != OP_INPUT && op != OP_VAR && opt.lhsPtr[i] >= 0) ? optToDce[opt.lhsPtr[i]] : opt.lhsPtr[i];
-    let dr: i32 = (op != OP_CONST && op != OP_INPUT && op != OP_VAR && opt.rhsPtr[i] >= 0) ? optToDce[opt.rhsPtr[i]] : opt.rhsPtr[i];
+    let dl: i32 = optToDce[opt.lhsPtr[i]] if (op != OP_CONST && op != OP_INPUT && op != OP_VAR && opt.lhsPtr[i] >= 0) else opt.lhsPtr[i];
+    let dr: i32 = optToDce[opt.rhsPtr[i]] if (op != OP_CONST && op != OP_INPUT && op != OP_VAR && opt.rhsPtr[i] >= 0) else opt.rhsPtr[i];
     let nid: i32 = -1;
     if (op == OP_CONST) nid = tgConst(dcePtr, opt.valPtr[i]);
     else if (op == OP_INPUT) nid = tgInputShape(dcePtr, opt.lhsPtr[i], opt.s0Ptr[i], opt.s1Ptr[i]);
@@ -1358,7 +1358,7 @@ export fn tfCompile(tgPtr: usize): usize {
     else if (op == OP_LAYERNORM) nid = tgLayerNorm(dcePtr, dl);
     else if (op == OP_REDUCE_MAX) nid = tgReduceMax(dcePtr, dl);
     else if (op == OP_WHERE) {
-      let dcnd: i32 = opt.auxPtr[i] >= 0 ? optToDce[opt.auxPtr[i]] : -1;
+      let dcnd: i32 = optToDce[opt.auxPtr[i]] if opt.auxPtr[i] >= 0 else -1;
       nid = tgWhere(dcePtr, dcnd, dl, dr);
     }
     else if (op == OP_CONV2D) nid = tgConv2d(dcePtr, dl, dr);
@@ -1376,9 +1376,9 @@ export fn tfCompile(tgPtr: usize): usize {
   if (optOut >= 0) tgSetOutput(dcePtr, optToDce[optOut]);
   tgPlanScratch(dcePtr);
 
-  let instCap: i32 = dceCount > 0 ? dceCount : 1;
+  let instCap: i32 = dceCount if dceCount > 0 else 1;
   let planPtr: usize = stdAlloc(sizeof(TransformPlan));
-  let plan: TransformPlan = changetype<TransformPlan>(planPtr);
+  let plan: TransformPlan = (planPtr as TransformPlan);
   plan.optTgPtr = dcePtr;
   plan.instCount = instCap;
   plan.opPtr = stdAlloc(instCap * 4) as ptr<i32>;
@@ -1392,7 +1392,7 @@ export fn tfCompile(tgPtr: usize): usize {
   plan.constPtr = stdAlloc(instCap * 8) as ptr<f64>;
   plan.inputCount = src.inputCount;
   plan.csrCount = csrTotal;
-  plan.csrArrPtr = csrTotal > 0 ? stdAlloc(csrTotal * sizeof(PlanCsrRef)) : 0;
+  plan.csrArrPtr = stdAlloc(csrTotal * sizeof(PlanCsrRef)) if csrTotal > 0 else 0;
 
   let optToInst: ptr<i32> = stdAlloc(optN * 4) as ptr<i32>;
   let pc: i32 = 0;
@@ -1445,8 +1445,8 @@ export fn tfCompile(tgPtr: usize): usize {
       plan.auxPtr[pc] = opt.s1Ptr[ml];
     } else {
       plan.opPtr[pc] = op;
-      plan.s0Ptr[pc] = l >= 0 ? optToInst[l] : -1;
-      plan.s1Ptr[pc] = r >= 0 ? optToInst[r] : -1;
+      plan.s0Ptr[pc] = optToInst[l] if l >= 0 else -1;
+      plan.s1Ptr[pc] = optToInst[r] if r >= 0 else -1;
       if (op == OP_MATMUL && l >= 0) {
         plan.auxPtr[pc] = opt.s1Ptr[l];
       } else if (op == OP_SUM && l >= 0) {
@@ -1454,7 +1454,7 @@ export fn tfCompile(tgPtr: usize): usize {
       } else if (op == OP_REDUCE_MAX && l >= 0) {
         plan.auxPtr[pc] = opt.s0Ptr[l] * opt.s1Ptr[l];
       } else if (op == OP_WHERE) {
-        plan.s2Ptr[pc] = opt.auxPtr[i] >= 0 ? optToInst[opt.auxPtr[i]] : -1;
+        plan.s2Ptr[pc] = optToInst[opt.auxPtr[i]] if opt.auxPtr[i] >= 0 else -1;
       } else if (op == OP_CONV2D && l >= 0 && r >= 0) {
         plan.auxPtr[pc] = (opt.s0Ptr[r] << 8) | opt.s1Ptr[r];
         plan.s2Ptr[pc] = opt.s1Ptr[l];
@@ -1473,17 +1473,17 @@ export fn tfCompile(tgPtr: usize): usize {
   return planPtr;
 }
 
-export fn tfInstCount(planPtr: usize): i32 {
-  return planPtr != 0 ? changetype<TransformPlan>(planPtr).instCount : 0;
+export function tfInstCount(planPtr: usize): i32 {
+  return (planPtr as TransformPlan).instCount if planPtr != 0 else 0;
 }
 
-export fn tfScratchSlots(planPtr: usize): i32 {
-  return planPtr != 0 ? changetype<TransformPlan>(planPtr).scratchSlots : 0;
+export function tfScratchSlots(planPtr: usize): i32 {
+  return (planPtr as TransformPlan).scratchSlots if planPtr != 0 else 0;
 }
 
-export fn tfRun(planPtr: usize, inputsPtr: ptr<f64>, outPtr: ptr<f64>): i32 {
+export function tfRun(planPtr: usize, inputsPtr: ptr<f64>, outPtr: ptr<f64>): i32 {
   if (planPtr == 0) return -1;
-  let plan: TransformPlan = changetype<TransformPlan>(planPtr);
+  let plan: TransformPlan = (planPtr as TransformPlan);
   let n: i32 = plan.instCount;
   if (n <= 0) return -1;
   let tape: ptr<f64> = plan.scratchPtr;
@@ -1501,7 +1501,7 @@ export fn tfRun(planPtr: usize, inputsPtr: ptr<f64>, outPtr: ptr<f64>): i32 {
       tape[dst] = plan.constPtr[i];
     } else if (op == OP_INPUT || op == OP_VAR) {
       for (let e: i32 = 0; e < sz; e += 1) {
-        tape[dst + e] = hasIn ? inputsPtr[a + e] : 0.0;
+        tape[dst + e] = inputsPtr[a + e] if hasIn else 0.0;
       }
     } else if (op == OP_DER) {
       tape[dst] = 0.0;
@@ -1551,7 +1551,7 @@ export fn tfRun(planPtr: usize, inputsPtr: ptr<f64>, outPtr: ptr<f64>): i32 {
     } else if (op == OP_CSR_MATVEC) {
       let csrPtr: usize = planGetCsr(plan, plan.auxPtr[i]);
       if (csrPtr != 0) {
-        let m: CsrMatrix = changetype<CsrMatrix>(csrPtr);
+        let m: CsrMatrix = (csrPtr as CsrMatrix);
         let rp: ptr<i32> = m.rowPtr as ptr<i32>;
         let ci: ptr<i32> = m.colIdx as ptr<i32>;
         let vp: ptr<f64> = m.valsPtr as ptr<f64>;
@@ -1608,10 +1608,10 @@ function emitWgslF32(bPtr: usize, val: f64): void {
 }
 
 function copyBufToOut(bPtr: usize, outBuf: usize, outCap: i32, addNul: bool): i32 {
-  let b: StdBuf = changetype<StdBuf>(bPtr);
+  let b: StdBuf = (bPtr as StdBuf);
   let len: i32 = b.len;
   if (outBuf != 0 && outCap > 0) {
-    let n: i32 = len < outCap ? len : outCap;
+    let n: i32 = len if len < outCap else outCap;
     for (let i: i32 = 0; i < n; i += 1) {
       store<u8>(outBuf + (i as usize), b.data[i]);
     }
@@ -1622,20 +1622,20 @@ function copyBufToOut(bPtr: usize, outBuf: usize, outCap: i32, addNul: bool): i3
   return len;
 }
 
-export fn tfEmitWgsl(planPtr: usize, outBuf: usize, outCap: i32): i32 {
+export function tfEmitWgsl(planPtr: usize, outBuf: usize, outCap: i32): i32 {
   if (planPtr == 0) return -1;
-  let plan: TransformPlan = changetype<TransformPlan>(planPtr);
+  let plan: TransformPlan = (planPtr as TransformPlan);
   let n: i32 = plan.instCount;
   if (n <= 0) return -1;
 
   stdArenaInit(32);
   let mark: usize = stdArenaMark();
-  let b: usize = stdBufNew(2048);
+  let b: StdBuf = stdBufNew(2048);
 
   let hasCsr: bool = plan.csrCount > 0;
-  let slots: i32 = plan.scratchSlots > 0 ? plan.scratchSlots : 1;
-  let inStride: i32 = plan.inputCount > 0 ? plan.inputCount : 1;
-  let outStride: i32 = plan.outSize > 0 ? plan.outSize : 1;
+  let slots: i32 = plan.scratchSlots if plan.scratchSlots > 0 else 1;
+  let inStride: i32 = plan.inputCount if plan.inputCount > 0 else 1;
+  let outStride: i32 = plan.outSize if plan.outSize > 0 else 1;
 
   stdBufStr(b, "@group(0) @binding(0) var<storage, read_write> inputs : array<f32>;\n");
   stdBufStr(b, "@group(0) @binding(1) var<storage, read_write> outputs : array<f32>;\n");
@@ -1738,8 +1738,8 @@ export fn tfEmitWgsl(planPtr: usize, outBuf: usize, outCap: i32): i32 {
       stdBufI32(b, sc);
       stdBufStr(b, "];\n");
     } else if (op == OP_ADD || op == OP_SUB || op == OP_EQ || op == OP_MUL || op == OP_DIV || op == OP_SOLVE) {
-      let lhsSlot: i32 = op == OP_SOLVE ? sb : sa;
-      let rhsSlot: i32 = op == OP_SOLVE ? sa : sb;
+      let lhsSlot: i32 = sb if op == OP_SOLVE else sa;
+      let rhsSlot: i32 = sa if op == OP_SOLVE else sb;
       let opCh: ptr<u8> = " + ";
       if (op == OP_SUB || op == OP_EQ) opCh = " - ";
       else if (op == OP_MUL) opCh = " * ";
@@ -1861,7 +1861,7 @@ export fn tfEmitWgsl(planPtr: usize, outBuf: usize, outCap: i32): i32 {
       stdBufI32(b, i);
       stdBufStr(b, ";\n");
     } else if (op == OP_REDUCE_MAX) {
-      let lsz: i32 = plan.auxPtr[i] > 0 ? plan.auxPtr[i] : 1;
+      let lsz: i32 = plan.auxPtr[i] if plan.auxPtr[i] > 0 else 1;
       stdBufStr(b, "  var mx_");
       stdBufI32(b, i);
       stdBufStr(b, " : f32 = scratch[");
@@ -2027,7 +2027,7 @@ export fn tfEmitWgsl(planPtr: usize, outBuf: usize, outCap: i32): i32 {
       let rows: i32 = plan.shape0Ptr[i];
       let nnz: i32 = 0;
       if (csrPtr != 0) {
-        let cm: CsrMatrix = changetype<CsrMatrix>(csrPtr);
+        let cm: CsrMatrix = (csrPtr as CsrMatrix);
         rows = cm.rows;
         nnz = cm.nnz;
       }
@@ -2097,7 +2097,7 @@ export fn tfEmitWgsl(planPtr: usize, outBuf: usize, outCap: i32): i32 {
     }
   }
 
-  let oz: i32 = plan.outSize > 0 ? plan.outSize : 1;
+  let oz: i32 = plan.outSize if plan.outSize > 0 else 1;
   if (oz == 1) {
     stdBufStr(b, "  outputs[out_base + 0u] = scratch[");
     stdBufI32(b, plan.outSlot);
@@ -2239,9 +2239,9 @@ function tfSpvStoreScratch(st: TfSpvState, idxU32Id: i32, valId: i32): void {
   tfSpvOp2(st.fnBuf, 62, ptrId, valId); // OpStore
 }
 
-export fn tfEmitSpirv(planPtr: usize, outBuf: usize, outCap: i32): i32 {
+export function tfEmitSpirv(planPtr: usize, outBuf: usize, outCap: i32): i32 {
   if (planPtr == 0) return -1;
-  let plan: TransformPlan = changetype<TransformPlan>(planPtr);
+  let plan: TransformPlan = (planPtr as TransformPlan);
   let n: i32 = plan.instCount;
   if (n <= 0) return -1;
 
@@ -2249,7 +2249,7 @@ export fn tfEmitSpirv(planPtr: usize, outBuf: usize, outCap: i32): i32 {
   let mark: usize = stdArenaMark();
 
   let stPtr: usize = stdAlloc(sizeof(TfSpvState));
-  let st: TfSpvState = changetype<TfSpvState>(stPtr);
+  let st: TfSpvState = (stPtr as TfSpvState);
   st.hdrBuf = stdBufNew(1024);
   st.typeBuf = stdBufNew(2048);
   st.fnBuf = stdBufNew(4096);
@@ -2287,9 +2287,9 @@ export fn tfEmitSpirv(planPtr: usize, outBuf: usize, outCap: i32): i32 {
   st.constOutStride = tfSpvId(st);
   st.constScratchLen = tfSpvId(st);
 
-  let slots: i32 = plan.scratchSlots > 0 ? plan.scratchSlots : 1;
-  let inStride: i32 = plan.inputCount > 0 ? plan.inputCount : 1;
-  let outStride: i32 = plan.outSize > 0 ? plan.outSize : 1;
+  let slots: i32 = plan.scratchSlots if plan.scratchSlots > 0 else 1;
+  let inStride: i32 = plan.inputCount if plan.inputCount > 0 else 1;
+  let outStride: i32 = plan.outSize if plan.outSize > 0 else 1;
 
   // 1. SPIR-V Header (5 words)
   stdBufU32(st.hdrBuf, SPV_MAGIC);
@@ -2388,7 +2388,7 @@ export fn tfEmitSpirv(planPtr: usize, outBuf: usize, outCap: i32): i32 {
       let dIdxId: i32 = tfSpvConstU32(st, dst);
       tfSpvStoreScratch(st, dIdxId, cValId);
     } else if (op == OP_INPUT || op == OP_VAR) {
-      let limit: i32 = sz < 64 ? sz : 64;
+      let limit: i32 = sz if sz < 64 else 64;
       for (let e: i32 = 0; e < limit; e += 1) {
         let inOffC: i32 = tfSpvConstU32(st, sa + e);
         let elemIdx: i32 = tfSpvId(st);
@@ -2413,13 +2413,13 @@ export fn tfEmitSpirv(planPtr: usize, outBuf: usize, outCap: i32): i32 {
       else tfSpvOp4(st.fnBuf, 131, st.idF32, resId, prodId, vc);
       tfSpvStoreScratch(st, tfSpvConstU32(st, dst), resId);
     } else if (op == OP_ADD || op == OP_SUB || op == OP_EQ || op == OP_MUL || op == OP_DIV || op == OP_SOLVE) {
-      let lhsSlot: i32 = op == OP_SOLVE ? sb : sa;
-      let rhsSlot: i32 = op == OP_SOLVE ? sa : sb;
+      let lhsSlot: i32 = sb if op == OP_SOLVE else sa;
+      let rhsSlot: i32 = sa if op == OP_SOLVE else sb;
       let spvBinOp: i32 = 129; // OpFAdd
       if (op == OP_SUB || op == OP_EQ) spvBinOp = 131; // OpFSub
       else if (op == OP_MUL) spvBinOp = 133; // OpFMul
       else if (op == OP_DIV || op == OP_SOLVE) spvBinOp = 136; // OpFDiv
-      let limit: i32 = sz < 64 ? sz : 64;
+      let limit: i32 = sz if sz < 64 else 64;
       for (let e: i32 = 0; e < limit; e += 1) {
         let va: i32 = tfSpvLoadScratch(st, tfSpvConstU32(st, lhsSlot + e));
         let vb: i32 = tfSpvLoadScratch(st, tfSpvConstU32(st, rhsSlot + e));
@@ -2431,7 +2431,7 @@ export fn tfEmitSpirv(planPtr: usize, outBuf: usize, outCap: i32): i32 {
       op == OP_NEG || op == OP_SIN || op == OP_COS || op == OP_EXP ||
       op == OP_LOG || op == OP_SQRT || op == OP_TANH || op == OP_SIGMOID || op == OP_RELU || op == OP_GELU
     ) {
-      let limit: i32 = sz < 64 ? sz : 64;
+      let limit: i32 = sz if sz < 64 else 64;
       for (let e: i32 = 0; e < limit; e += 1) {
         let va: i32 = tfSpvLoadScratch(st, tfSpvConstU32(st, sa + e));
         let resId: i32 = tfSpvId(st);
@@ -2483,7 +2483,7 @@ export fn tfEmitSpirv(planPtr: usize, outBuf: usize, outCap: i32): i32 {
       }
     } else if (op == OP_SUM) {
       let lsz: i32 = plan.auxPtr[i];
-      let limit: i32 = lsz < 64 ? lsz : 64;
+      let limit: i32 = lsz if lsz < 64 else 64;
       let accId: i32 = st.constFZero;
       for (let e: i32 = 0; e < limit; e += 1) {
         let v: i32 = tfSpvLoadScratch(st, tfSpvConstU32(st, sa + e));
@@ -2514,7 +2514,7 @@ export fn tfEmitSpirv(planPtr: usize, outBuf: usize, outCap: i32): i32 {
     } else if (op == OP_CSR_MATVEC) {
       let csrPtr: usize = planGetCsr(plan, plan.auxPtr[i]);
       if (csrPtr != 0) {
-        let cm: CsrMatrix = changetype<CsrMatrix>(csrPtr);
+        let cm: CsrMatrix = (csrPtr as CsrMatrix);
         let rp: ptr<i32> = cm.rowPtr as ptr<i32>;
         let ci: ptr<i32> = cm.colIdx as ptr<i32>;
         let vp: ptr<f64> = cm.valsPtr as ptr<f64>;
@@ -2537,8 +2537,8 @@ export fn tfEmitSpirv(planPtr: usize, outBuf: usize, outCap: i32): i32 {
     }
   }
 
-  let oz: i32 = plan.outSize > 0 ? plan.outSize : 1;
-  let oLimit: i32 = oz < 64 ? oz : 64;
+  let oz: i32 = plan.outSize if plan.outSize > 0 else 1;
+  let oLimit: i32 = oz if oz < 64 else 64;
   for (let e: i32 = 0; e < oLimit; e += 1) {
     let valId: i32 = tfSpvLoadScratch(st, tfSpvConstU32(st, plan.outSlot + e));
     let offC: i32 = tfSpvConstU32(st, e);
@@ -2554,10 +2554,10 @@ export fn tfEmitSpirv(planPtr: usize, outBuf: usize, outCap: i32): i32 {
 
   stdBufPatch32(st.hdrBuf, boundPatchOff, st.nextId);
 
-  let finalBuf: usize = stdBufNew(4096);
-  let hb: StdBuf = changetype<StdBuf>(st.hdrBuf);
-  let tb: StdBuf = changetype<StdBuf>(st.typeBuf);
-  let fb: StdBuf = changetype<StdBuf>(st.fnBuf);
+  let finalBuf: StdBuf = stdBufNew(4096);
+  let hb: StdBuf = (st.hdrBuf as StdBuf);
+  let tb: StdBuf = (st.typeBuf as StdBuf);
+  let fb: StdBuf = (st.fnBuf as StdBuf);
   for (let i: i32 = 0; i < hb.len; i += 1) stdBufByte(finalBuf, hb.data[i] as i32);
   for (let i: i32 = 0; i < tb.len; i += 1) stdBufByte(finalBuf, tb.data[i] as i32);
   for (let i: i32 = 0; i < fb.len; i += 1) stdBufByte(finalBuf, fb.data[i] as i32);
@@ -2575,7 +2575,7 @@ function orWordSlices(dst: ptr<i32>, dstOff: i32, src: ptr<i32>, srcOff: i32, nW
   }
 }
 
-export fn tfSparseJacobian(
+export function tfSparseJacobian(
   gPtr: usize,
   numOutputs: i32,
   numInputs: i32,
@@ -2585,7 +2585,7 @@ export fn tfSparseJacobian(
   jacValsOut: usize
 ): i32 {
   if (gPtr == 0 || numOutputs <= 0 || numInputs <= 0) return -1;
-  let g: TensorGraph = changetype<TensorGraph>(gPtr);
+  let g: TensorGraph = (gPtr as TensorGraph);
   let n: i32 = g.nodeCount;
   if (n <= 0) return -1;
 
@@ -2598,7 +2598,7 @@ export fn tfSparseJacobian(
   for (let i: i32 = 0; i < n; i += 1) {
     elemOff[i] = totalElems;
     let sz: i32 = g.s0Ptr[i] * g.s1Ptr[i];
-    totalElems += sz > 0 ? sz : 1;
+    totalElems += sz if sz > 0 else 1;
   }
 
   let depBits: ptr<i32> = stdAlloc(totalElems * nWords * 4) as ptr<i32>;
@@ -2638,8 +2638,8 @@ export fn tfSparseJacobian(
       let lsz: i32 = g.s0Ptr[l] * g.s1Ptr[l];
       let rsz: i32 = g.s0Ptr[r] * g.s1Ptr[r];
       for (let e: i32 = 0; e < sz; e += 1) {
-        let li: i32 = sl + (lsz > 1 ? e : 0);
-        let ri: i32 = sr + (rsz > 1 ? e : 0);
+        let li: i32 = sl + (e if lsz > 1 else 0);
+        let ri: i32 = sr + (e if rsz > 1 else 0);
         let dOff: i32 = (dstElem + e) * nWords;
         orWordSlices(depBits, dOff, depBits, li * nWords, nWords);
         orWordSlices(depBits, dOff, depBits, ri * nWords, nWords);
@@ -2675,7 +2675,7 @@ export fn tfSparseJacobian(
       let xSz: i32 = g.s0Ptr[l] * g.s1Ptr[l];
       let csrPtr: usize = tgNodeCsrPtr(gPtr, i);
       if (csrPtr != 0) {
-        let cm: CsrMatrix = changetype<CsrMatrix>(csrPtr);
+        let cm: CsrMatrix = (csrPtr as CsrMatrix);
         let rp: ptr<i32> = cm.rowPtr as ptr<i32>;
         let ci: ptr<i32> = cm.colIdx as ptr<i32>;
         for (let row: i32 = 0; row < cm.rows; row += 1) {
@@ -2694,9 +2694,9 @@ export fn tfSparseJacobian(
   }
 
   let outId: i32 = tgOutputNode(gPtr);
-  let outElem: i32 = (outId >= 0 && outId < n) ? elemOff[outId] : 0;
-  let outSz: i32 = (outId >= 0 && outId < n) ? (g.s0Ptr[outId] * g.s1Ptr[outId]) : 0;
-  let rowsUsed: i32 = outSz < numOutputs ? outSz : numOutputs;
+  let outElem: i32 = elemOff[outId] if (outId >= 0 && outId < n) else 0;
+  let outSz: i32 = (g.s0Ptr[outId] * g.s1Ptr[outId]) if (outId >= 0 && outId < n) else 0;
+  let rowsUsed: i32 = outSz if outSz < numOutputs else numOutputs;
 
   // Build column interference graph & compute CSR row/col sparsity pattern
   let cg: usize = colorGraphNew(numInputs);
@@ -2739,7 +2739,7 @@ export fn tfSparseJacobian(
     }
   }
 
-  let ciTmp: ptr<i32> = stdAlloc((nnz > 0 ? nnz : 1) * 4) as ptr<i32>;
+  let ciTmp: ptr<i32> = stdAlloc((nnz if nnz > 0 else 1) * 4) as ptr<i32>;
   let kIdx: i32 = 0;
   for (let r: i32 = 0; r < rowsUsed; r += 1) {
     let rOff: i32 = (outElem + r) * nWords;
@@ -2773,7 +2773,7 @@ export fn tfSparseJacobian(
     // Solve graph coloring for minimum kColors >= maxRowNnz with zero spills
     let colors: ptr<i32> = stdAlloc(numInputs * 4) as ptr<i32>;
     let spills: ptr<i32> = stdAlloc(numInputs * 4) as ptr<i32>;
-    let kColors: i32 = maxRowNnz > 0 ? maxRowNnz : 1;
+    let kColors: i32 = maxRowNnz if maxRowNnz > 0 else 1;
     while (kColors <= numInputs) {
       if (colorGraphSolve(cg, kColors, colors, spills) == 0) break;
       kColors += 1;
@@ -2786,8 +2786,8 @@ export fn tfSparseJacobian(
     let numColors: i32 = maxColorUsed + 1;
 
     let seed: ptr<f64> = stdAlloc(numInputs * 8) as ptr<f64>;
-    let outVal: ptr<f64> = stdAlloc((outSz > 0 ? outSz : 1) * 8) as ptr<f64>;
-    let outTan: ptr<f64> = stdAlloc((outSz > 0 ? outSz : 1) * 8) as ptr<f64>;
+    let outVal: ptr<f64> = stdAlloc((outSz if outSz > 0 else 1) * 8) as ptr<f64>;
+    let outTan: ptr<f64> = stdAlloc((outSz if outSz > 0 else 1) * 8) as ptr<f64>;
 
     for (let colorId: i32 = 0; colorId < numColors; colorId += 1) {
       let hasCol: bool = false;

@@ -16,46 +16,46 @@ import {
   PhysAddr,
   alignUpPage,
   memZero,
-} from "../std/sys/core/types";
+} from "../std/platform/sys/core/types";
 import {
   ArchHal,
   halConsoleWrite,
   halMmCreateRootVal,
   halMmMapPage,
   halMmSwitchRoot,
-} from "../std/sys/arch/hal";
-import { X86HalState, x86HalInitAt } from "../std/sys/arch/x86_64";
-import { pmmFrameAlloc, pmmStateInitAt, pmmStateRequiredBytes } from "../std/sys/mm/pmm";
-import { CAP_ALL } from "../std/sys/cap/rights";
+} from "../std/platform/sys/arch/hal";
+import { X86HalState, x86HalInitAt } from "../std/platform/sys/arch/x86_64";
+import { pmmFrameAlloc, pmmStateInitAt, pmmStateRequiredBytes } from "../std/platform/sys/mm/pmm";
+import { CAP_ALL } from "../std/platform/sys/cap/rights";
 import {
   CAP_OBJ_NOTIFICATION,
   capObjAlloc,
   capObjTableInitAt,
   capObjTableRequiredBytes,
-} from "../std/sys/cap/objects";
+} from "../std/platform/sys/cap/objects";
 import {
   cdtPoolInitAt,
   cdtPoolRequiredBytes,
   cspaceInitAt,
   cspaceMint,
   cspaceRequiredBytes,
-} from "../std/sys/cap/cspace";
+} from "../std/platform/sys/cap/cspace";
 import {
   Notification,
   notifInit,
   notifTryPoll,
-} from "../std/sys/micro/ipc";
+} from "../std/platform/sys/micro/ipc";
 import {
   microSchedInitAt,
   microSchedRequiredBytes,
   microSchedTick,
   microThreadSpawn,
-} from "../std/sys/micro/sched";
+} from "../std/platform/sys/micro/sched";
 import {
   MSYS_NOTIF_SIGNAL,
   MSYS_YIELD,
   microSyscallDispatch,
-} from "../std/sys/micro/syscall";
+} from "../std/platform/sys/micro/syscall";
 import {
   EM_X86_64,
   ElfLoadInfo,
@@ -63,16 +63,16 @@ import {
   PF_X,
   elfBuildMinimalElf64,
   elfLoadIntoAddressSpace,
-} from "../std/sys/micro/elf";
-import { buildInitialTrapFrame } from "../std/sys/mp/elf_loader";
-import { idtLoad, idtSetGate } from "../std/sys/rtos/x86_idt";
-import { serialInit, serialWrite } from "../std/sys/rtos/x86_mmio";
+} from "../std/platform/sys/micro/elf";
+import { buildInitialTrapFrame } from "../std/platform/sys/mp/elf_loader";
+import { idtLoad, idtSetGate } from "../std/platform/sys/rtos/x86_idt";
+import { serialInit, serialWrite } from "../std/platform/sys/rtos/x86_mmio";
 import {
   IA32_KERNEL_GS_BASE,
   gdtInstallFull64,
   perCpuInstallGs,
   x86InitSyscallMsrs,
-} from "../std/sys/rtos/x86_smp";
+} from "../std/platform/sys/rtos/x86_smp";
 
 const IA32_EFER_MSR: i32 = 0xC0000080 as i32;
 
@@ -85,33 +85,33 @@ let gHalPtr: usize = 0;
 let gCallerTid: i32 = -1;
 
 let gSyscallCount: i32 = 0;
-let gGotSysno0: i64 = -1 as i64;
-let gGotA0_0: i64 = -1 as i64;
-let gGotA1_0: i64 = -1 as i64;
-let gGotSysno1: i64 = -1 as i64;
-let gGotA0_1: i64 = -1 as i64;
-let gGotA1_1: i64 = -1 as i64;
-let gGotCs: i64 = 0 as i64;
+let gGotSysno0: i64 = -1i64;
+let gGotA0_0: i64 = -1i64;
+let gGotA1_0: i64 = -1i64;
+let gGotSysno1: i64 = -1i64;
+let gGotA0_1: i64 = -1i64;
+let gGotA1_1: i64 = -1i64;
+let gGotCs: i64 = 0i64;
 
 function failCode(code: i32): i32 {
   let buf: usize = stdAlloc(16);
-  store<u8>(buf + 0, 82 as u8);  // 'R'
-  store<u8>(buf + 1, 51 as u8);  // '3'
-  store<u8>(buf + 2, 45 as u8);  // '-'
-  store<u8>(buf + 3, 70 as u8);  // 'F'
-  store<u8>(buf + 4, 65 as u8);  // 'A'
-  store<u8>(buf + 5, 73 as u8);  // 'I'
-  store<u8>(buf + 6, 76 as u8);  // 'L'
-  store<u8>(buf + 7, 58 as u8);  // ':'
+  store<u8>(buf + 0, 82u8);  // 'R'
+  store<u8>(buf + 1, 51u8);  // '3'
+  store<u8>(buf + 2, 45u8);  // '-'
+  store<u8>(buf + 3, 70u8);  // 'F'
+  store<u8>(buf + 4, 65u8);  // 'A'
+  store<u8>(buf + 5, 73u8);  // 'I'
+  store<u8>(buf + 6, 76u8);  // 'L'
+  store<u8>(buf + 7, 58u8);  // ':'
   store<u8>(buf + 8, (48 + ((code / 10) % 10)) as u8);
   store<u8>(buf + 9, (48 + (code % 10)) as u8);
-  store<u8>(buf + 10, 10 as u8);
+  store<u8>(buf + 10, 10u8);
   serialWrite(buf, 11);
   return code;
 }
 
 @interrupt(13)
-fn gpFaultIsr(errCode: i64): void {
+function gpFaultIsr(errCode: i64): void {
   let _e: i64 = errCode;
   serialWrite("RING3-GP\n" as usize, 9);
   cli();
@@ -119,7 +119,7 @@ fn gpFaultIsr(errCode: i64): void {
 }
 
 @interrupt(14)
-fn pfFaultIsr(errCode: i64): void {
+function pfFaultIsr(errCode: i64): void {
   let _e: i64 = errCode;
   serialWrite("RING3-PF\n" as usize, 9);
   cli();
@@ -127,19 +127,19 @@ fn pfFaultIsr(errCode: i64): void {
 }
 
 @interrupt
-fn dropToUserIsr(frame: usize): usize {
+function dropToUserIsr(frame: usize): usize {
   gKernelFrame = frame;
   return gUserFrame;
 }
 
 @interrupt
-fn exitUserIsr(frame: usize): usize {
+function exitUserIsr(frame: usize): usize {
   let _f: usize = frame;
   return gKernelFrame;
 }
 
 @syscall_entry
-fn syscallEntry(sysno: i64, a0: i64, a1: i64, a2: i64, a3: i64): i64 {
+function syscallEntry(sysno: i64, a0: i64, a1: i64, a2: i64, a3: i64): i64 {
   if (gSyscallCount == 0) {
     gGotSysno0 = sysno;
     gGotA0_0 = a0;
@@ -194,7 +194,7 @@ function buildRing3Stub(buf: usize, notifCap: i32): i32 {
   return o as i32;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   serialInit();
 
   // Keep legacy 8259 PIC masked
@@ -231,7 +231,7 @@ export fn main(): i32 {
   let kSyscallStack: usize = alignUpPage(stdAlloc(8192));
   let cpu0PerCpu: usize = stdAlloc(64);
   store<i64>(cpu0PerCpu + 0, (kSyscallStack + 4096) as i64);
-  store<i64>(cpu0PerCpu + 8, 0 as i64);
+  store<i64>(cpu0PerCpu + 8, 0i64);
   perCpuInstallGs(0);
   wrmsr(IA32_KERNEL_GS_BASE, cpu0PerCpu as i64);
   x86InitSyscallMsrs(fnAddr(syscallEntry));
@@ -243,7 +243,7 @@ export fn main(): i32 {
   memZero(halPtr, sizeof(ArchHal));
   memZero(stateBuf, sizeof(X86HalState));
   if (x86HalInitAt(halPtr, stateBuf, ptPool, 64, kPml4) == 0) return failCode(2);
-  changetype<X86HalState>(stateBuf).irqEnabled = 0;
+  (stateBuf as X86HalState).irqEnabled = 0;
   gHalPtr = halPtr;
 
   let pmmPages: i32 = 64;
@@ -271,9 +271,9 @@ export fn main(): i32 {
 
   let notifPtr: usize = stdAlloc(sizeof(Notification));
   notifInit(notifPtr);
-  let notifObjId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_NOTIFICATION, notifPtr, 0 as i64, 0 as i64);
+  let notifObjId: i32 = capObjAlloc(objTblPtr, CAP_OBJ_NOTIFICATION, notifPtr, 0i64, 0i64);
   if (notifObjId < 0) return failCode(8);
-  let notifCap: i32 = cspaceMint(csPtr, CAP_OBJ_NOTIFICATION, notifObjId, CAP_ALL, 0 as i64);
+  let notifCap: i32 = cspaceMint(csPtr, CAP_OBJ_NOTIFICATION, notifObjId, CAP_ALL, 0i64);
   if (notifCap < 0) return failCode(9);
 
   // Create user PML4 via X86Hal
@@ -302,7 +302,7 @@ export fn main(): i32 {
   if (elfLoadIntoAddressSpace(elfBuf, elfLen, pmmPtr, halPtr, userPml4 as PhysAddr, EM_X86_64, loadInfoPtr) != KERR_OK) {
     return failCode(12);
   }
-  let userEntry: usize = changetype<ElfLoadInfo>(loadInfoPtr).entryIp;
+  let userEntry: usize = (loadInfoPtr as ElfLoadInfo).entryIp;
   if (userEntry == 0) return failCode(13);
 
   // Map Ring-3 stack page (MM_USER | MM_READ | MM_WRITE, NX=1)
@@ -315,10 +315,10 @@ export fn main(): i32 {
 
   // Share kernel's supervisor-only 0..1GB (PDPT[0]) & 3..4GB MMIO/LAPIC (PDPT[3]) maps into userPml4
   // so Ring-0 code/stack/heap/GDT/IDT/LAPIC remain mapped while Ring-3 stays isolated in PDPT[1] (1GB..2GB).
-  let pdptK: usize = (volatileLoad<i64>(kPml4) & ~(4095 as i64)) as usize;
-  let pdptU: usize = (volatileLoad<i64>(userPml4) & ~(4095 as i64)) as usize;
-  volatileStore<i64>(pdptU + (0 as usize), volatileLoad<i64>(pdptK + (0 as usize)));
-  volatileStore<i64>(pdptU + (24 as usize), volatileLoad<i64>(pdptK + (24 as usize)));
+  let pdptK: usize = (volatileLoad<i64>(kPml4) & ~(4095i64)) as usize;
+  let pdptU: usize = (volatileLoad<i64>(userPml4) & ~(4095i64)) as usize;
+  volatileStore<i64>(pdptU + (0usize), volatileLoad<i64>(pdptK + (0usize)));
+  volatileStore<i64>(pdptU + (24usize), volatileLoad<i64>(pdptK + (24usize)));
   ioBarrier();
 
   // Spawn thread in MicroSched and make it active on CPU 0

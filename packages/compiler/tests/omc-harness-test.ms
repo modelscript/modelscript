@@ -3,13 +3,13 @@ import { stdAlloc, stdSliceEq } from "../std/alloc/arena";
 import { omcParseHeader, omcRunSingleFile } from "../languages/modelica/omc-runner";
 import { testCheck, testEqI32, testFinish, testNew, testRun } from "../std/test/assert";
 
-fn cstrLen(p: usize): i32 {
+function cstrLen(p: usize): i32 {
   let n: i32 = 0;
-  while (load<u8>(p + (n as usize)) != (0 as u8)) n += 1;
+  while (load<u8>(p + (n as usize)) != (0u8)) n += 1;
   return n;
 }
 
-export fn test_omc_header_parser(): i32 {
+export function test_omc_header_parser(): i32 {
   let samplePtr: usize = "
 // name:     BouncingBall
 // status:   correct
@@ -29,7 +29,7 @@ export fn test_omc_header_parser(): i32 {
   return 0;
 }
 
-export fn main(): i32 {
+export function main(): i32 {
   let t: usize = testNew("omc-harness" as usize, 11);
   testRun(t, test_omc_header_parser(), "omc_header_parser" as usize, 17);
 

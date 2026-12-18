@@ -28,7 +28,7 @@ declare function gfx_sample_a(u: f32, v: f32): f32;
 declare function gfx_out_color(r: f32, g: f32, b: f32, a: f32): void;
 
 @fragment
-export fn main(): void {
+export function main(): void {
   let u: f32 = gfx_in_uv_x();
   let v: f32 = gfx_in_uv_y();
   let tr: f32 = gfx_sample_r(u, v);

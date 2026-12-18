@@ -11,11 +11,11 @@ export struct Double64 {
   hi: f64;
   lo: f64;
 
-  fn fromF64(v: f64): Double64 {
+  fromF64(v: f64): Double64 {
     return Double64 { hi: v, lo: 0.0 };
   }
 
-  fn fromPair(hi: f64, lo: f64): Double64 {
+  fromPair(hi: f64, lo: f64): Double64 {
     if (lo == 0.0) return Double64 { hi: hi, lo: 0.0 };
     let s: f64 = hi + lo;
     let v: f64 = s - hi;
@@ -23,48 +23,48 @@ export struct Double64 {
     return Double64 { hi: s, lo: e };
   }
 
-  fn zero(): Double64 {
+  zero(): Double64 {
     return Double64 { hi: 0.0, lo: 0.0 };
   }
 
-  fn one(): Double64 {
+  one(): Double64 {
     return Double64 { hi: 1.0, lo: 0.0 };
   }
 
-  fn pi(): Double64 {
+  pi(): Double64 {
     return Double64 { hi: 3.141592653589793, lo: 1.2246467991473532e-16 };
   }
 
-  fn twoPi(): Double64 {
+  twoPi(): Double64 {
     return Double64 { hi: 6.283185307179586, lo: 2.4492935982947064e-16 };
   }
 
-  fn halfPi(): Double64 {
+  halfPi(): Double64 {
     return Double64 { hi: 1.5707963267948966, lo: 6.123233995736766e-17 };
   }
 
-  fn ln2(): Double64 {
+  ln2(): Double64 {
     return Double64 { hi: 0.6931471805599453, lo: 2.3190468138462996e-17 };
   }
 
-  fn toF64(self: Double64): f64 {
-    return self.hi + self.lo;
+  toF64(): f64 {
+    return this.hi + this.lo;
   }
 
-  fn neg(self: Double64): Double64 {
-    return Double64 { hi: -self.hi, lo: -self.lo };
+  neg(): Double64 {
+    return Double64 { hi: -this.hi, lo: -this.lo };
   }
 
-  fn abs(self: Double64): Double64 {
-    if (self.hi < 0.0 || (self.hi == 0.0 && self.lo < 0.0)) {
-      return Double64 { hi: -self.hi, lo: -self.lo };
+  abs(): Double64 {
+    if (this.hi < 0.0 || (this.hi == 0.0 && this.lo < 0.0)) {
+      return Double64 { hi: -this.hi, lo: -this.lo };
     }
-    return self;
+    return this;
   }
 
-  fn add(self: Double64, b: Double64): Double64 {
-    let s: Double64 = twoSum(self.hi, b.hi);
-    let t: Double64 = twoSum(self.lo, b.lo);
+  add(b: Double64): Double64 {
+    let s: Double64 = twoSum(this.hi, b.hi);
+    let t: Double64 = twoSum(this.lo, b.lo);
     let s1: f64 = s.hi;
     let s2: f64 = s.lo + t.hi;
     let q1: Double64 = quickTwoSum(s1, s2);
@@ -73,25 +73,25 @@ export struct Double64 {
     return quickTwoSum(s1, s2);
   }
 
-  fn sub(self: Double64, b: Double64): Double64 {
-    return self.add(b.neg());
+  sub(b: Double64): Double64 {
+    return this.add(b.neg());
   }
 
-  fn mul(self: Double64, b: Double64): Double64 {
-    let p: Double64 = twoProd(self.hi, b.hi);
-    let p2: f64 = p.lo + self.hi * b.lo + self.lo * b.hi + self.lo * b.lo;
+  mul(b: Double64): Double64 {
+    let p: Double64 = twoProd(this.hi, b.hi);
+    let p2: f64 = p.lo + this.hi * b.lo + this.lo * b.hi + this.lo * b.lo;
     return quickTwoSum(p.hi, p2);
   }
 
-  fn mulScalar(self: Double64, s: f64): Double64 {
-    let p: Double64 = twoProd(self.hi, s);
-    let p2: f64 = p.lo + self.lo * s;
+  mulScalar(s: f64): Double64 {
+    let p: Double64 = twoProd(this.hi, s);
+    let p2: f64 = p.lo + this.lo * s;
     return quickTwoSum(p.hi, p2);
   }
 
-  fn div(self: Double64, b: Double64): Double64 {
-    let q1: f64 = self.hi / b.hi;
-    let r: Double64 = self.sub(b.mulScalar(q1));
+  div(b: Double64): Double64 {
+    let q1: f64 = this.hi / b.hi;
+    let r: Double64 = this.sub(b.mulScalar(q1));
     let q2: f64 = r.hi / b.hi;
     r = r.sub(b.mulScalar(q2));
     let q3: f64 = r.hi / b.hi;
@@ -99,36 +99,36 @@ export struct Double64 {
     return q.add(Double64 { hi: q3, lo: 0.0 });
   }
 
-  fn sqrt(self: Double64): Double64 {
-    if (self.hi == 0.0 && self.lo == 0.0) return Double64 { hi: 0.0, lo: 0.0 };
-    if (self.hi < 0.0) {
+  sqrt(): Double64 {
+    if (this.hi == 0.0 && this.lo == 0.0) return Double64 { hi: 0.0, lo: 0.0 };
+    if (this.hi < 0.0) {
       let z: f64 = 0.0;
       let nan: f64 = z / z;
       return Double64 { hi: nan, lo: nan };
     }
-    let x0: f64 = sqrtF64(self.hi);
+    let x0: f64 = sqrtF64(this.hi);
     let x: Double64 = Double64 { hi: x0, lo: 0.0 };
-    x = x.add(self.div(x)).mulScalar(0.5);
-    x = x.add(self.div(x)).mulScalar(0.5);
+    x = x.add(this.div(x)).mulScalar(0.5);
+    x = x.add(this.div(x)).mulScalar(0.5);
     return x;
   }
 
-  fn exp(self: Double64): Double64 {
-    return ddExp(self);
+  exp(): Double64 {
+    return ddExp(this);
   }
 
-  fn sin(self: Double64): Double64 {
-    return ddSin(self);
+  sin(): Double64 {
+    return ddSin(this);
   }
 
-  fn cos(self: Double64): Double64 {
-    return ddCos(self);
+  cos(): Double64 {
+    return ddCos(this);
   }
 }
 
 // Error-free Knuth TwoSum(a, b): returns Double64 { hi: s, lo: err } with s + err = a + b exactly.
 @no_gc
-export fn twoSum(a: f64, b: f64): Double64 {
+export function twoSum(a: f64, b: f64): Double64 {
   let s: f64 = a + b;
   let v: f64 = s - a;
   let err: f64 = a - (s - v) + (b - v);
@@ -137,7 +137,7 @@ export fn twoSum(a: f64, b: f64): Double64 {
 
 // Fast error-free QuickTwoSum(a, b) assuming |a| >= |b|.
 @no_gc
-export fn quickTwoSum(a: f64, b: f64): Double64 {
+export function quickTwoSum(a: f64, b: f64): Double64 {
   let s: f64 = a + b;
   let err: f64 = b - (s - a);
   return Double64 { hi: s, lo: err };
@@ -145,7 +145,7 @@ export fn quickTwoSum(a: f64, b: f64): Double64 {
 
 // Veltkamp 27-bit splitting of an IEEE-754 f64 into high and low 26-bit halves.
 @no_gc
-export fn splitFloat64(a: f64): Double64 {
+export function splitFloat64(a: f64): Double64 {
   let temp: f64 = DD_SPLITTER * a;
   let hi: f64 = temp - (temp - a);
   let lo: f64 = a - hi;
@@ -154,7 +154,7 @@ export fn splitFloat64(a: f64): Double64 {
 
 // Error-free Dekker TwoProd(a, b): returns Double64 { hi: p, lo: err } with p + err = a * b exactly.
 @no_gc
-export fn twoProd(a: f64, b: f64): Double64 {
+export function twoProd(a: f64, b: f64): Double64 {
   let p: f64 = a * b;
   let aSp: Double64 = splitFloat64(a);
   let bSp: Double64 = splitFloat64(b);
@@ -163,67 +163,67 @@ export fn twoProd(a: f64, b: f64): Double64 {
 }
 
 @no_gc
-export fn ddFromF64(v: f64): Double64 {
+export function ddFromF64(v: f64): Double64 {
   return Double64.fromF64(v);
 }
 
 @no_gc
-export fn ddFromNumber(hi: f64, lo: f64): Double64 {
+export function ddFromNumber(hi: f64, lo: f64): Double64 {
   return Double64.fromPair(hi, lo);
 }
 
 @no_gc
-export fn ddToF64(x: Double64): f64 {
+export function ddToF64(x: Double64): f64 {
   return x.toF64();
 }
 
 @no_gc
-export fn ddToNumber(x: Double64): f64 {
+export function ddToNumber(x: Double64): f64 {
   return x.toF64();
 }
 
 @no_gc
-export fn ddNeg(a: Double64): Double64 {
+export function ddNeg(a: Double64): Double64 {
   return a.neg();
 }
 
 @no_gc
-export fn ddAbs(a: Double64): Double64 {
+export function ddAbs(a: Double64): Double64 {
   return a.abs();
 }
 
 @no_gc
-export fn ddAdd(a: Double64, b: Double64): Double64 {
+export function ddAdd(a: Double64, b: Double64): Double64 {
   return a.add(b);
 }
 
 @no_gc
-export fn ddSub(a: Double64, b: Double64): Double64 {
+export function ddSub(a: Double64, b: Double64): Double64 {
   return a.sub(b);
 }
 
 @no_gc
-export fn ddMul(a: Double64, b: Double64): Double64 {
+export function ddMul(a: Double64, b: Double64): Double64 {
   return a.mul(b);
 }
 
 @no_gc
-export fn ddMulScalar(a: Double64, s: f64): Double64 {
+export function ddMulScalar(a: Double64, s: f64): Double64 {
   return a.mulScalar(s);
 }
 
 @no_gc
-export fn ddDiv(a: Double64, b: Double64): Double64 {
+export function ddDiv(a: Double64, b: Double64): Double64 {
   return a.div(b);
 }
 
 @no_gc
-export fn ddSqrt(a: Double64): Double64 {
+export function ddSqrt(a: Double64): Double64 {
   return a.sqrt();
 }
 
 @no_gc
-export fn ddExp(a: Double64): Double64 {
+export function ddExp(a: Double64): Double64 {
   if (a.hi == 0.0 && a.lo == 0.0) return Double64.one();
   let ln2: Double64 = Double64.ln2();
   let kf: f64 = roundF64(a.hi / ln2.hi);
@@ -281,7 +281,7 @@ function ddCosReduced(r: Double64): Double64 {
 }
 
 @no_gc
-export fn ddSin(a: Double64): Double64 {
+export function ddSin(a: Double64): Double64 {
   let halfPi: Double64 = Double64.halfPi();
   let jf: f64 = roundF64(a.hi / halfPi.hi);
   let r: Double64 = a.sub(halfPi.mulScalar(jf));
@@ -294,7 +294,7 @@ export fn ddSin(a: Double64): Double64 {
 }
 
 @no_gc
-export fn ddCos(a: Double64): Double64 {
+export function ddCos(a: Double64): Double64 {
   let halfPi: Double64 = Double64.halfPi();
   let jf: f64 = roundF64(a.hi / halfPi.hi);
   let r: Double64 = a.sub(halfPi.mulScalar(jf));
