@@ -14,6 +14,7 @@ import {
   CST_R_TYPE_BOUND,
   CST_R_TYPE_LIST,
   CST_R_TYPE_PARAM,
+  CST_R_TYPE_PRIMARY,
   CST_R_TYPE_REF,
   CST_R_WHERE_PRED,
 } from "../../gen/cst-kinds";
@@ -27,7 +28,38 @@ export extend CstLoweringContext {
     let cv = this.children(nodeId);
     if (cv.count == 0) return null;
     let first = cv.items[0];
-    if (cv.count == 2 && this.node(first).kind == CST_R_TYPE_REF && this.litEq(cv.items[1], "*" as usize)) {
+    let fk = this.node(first).kind;
+    if (cv.count == 1 && fk == CST_R_TYPE_PRIMARY) {
+      return this.lowerTypeRefCst(first);
+    }
+    if (
+      cv.count == 3 &&
+      (fk == CST_R_TYPE_PRIMARY || fk == CST_R_TYPE_REF) &&
+      this.litEq(cv.items[1], "|" as usize) &&
+      this.litEq(cv.items[2], "null" as usize)
+    ) {
+      let on = newNode(NodeKind.TypeNamed, 1, 1);
+      this.setNodeSpan(on, nodeId);
+      on.namePtr = "opt" as usize;
+      on.nameLen = 3;
+      appendChild(on, this.lowerTypeRefCst(first));
+      return on;
+    }
+    if (
+      cv.count == 3 &&
+      this.litEq(first, "null" as usize) &&
+      this.litEq(cv.items[1], "|" as usize) &&
+      (this.node(cv.items[2]).kind == CST_R_TYPE_PRIMARY || this.node(cv.items[2]).kind == CST_R_TYPE_REF)
+    ) {
+      let on = newNode(NodeKind.TypeNamed, 1, 1);
+      this.setNodeSpan(on, nodeId);
+      on.namePtr = "opt" as usize;
+      on.nameLen = 3;
+      appendChild(on, this.lowerTypeRefCst(cv.items[2]));
+      return on;
+    }
+    let isInnerType = fk == CST_R_TYPE_REF || fk == CST_R_TYPE_PRIMARY;
+    if (cv.count == 2 && isInnerType && this.litEq(cv.items[1], "*" as usize)) {
       let pn = newNode(NodeKind.TypeNamed, 1, 1);
       this.setNodeSpan(pn, nodeId);
       pn.namePtr = "ptr" as usize;
@@ -35,7 +67,7 @@ export extend CstLoweringContext {
       appendChild(pn, this.lowerTypeRefCst(first));
       return pn;
     }
-    if (cv.count == 2 && this.node(first).kind == CST_R_TYPE_REF && this.litEq(cv.items[1], "**" as usize)) {
+    if (cv.count == 2 && isInnerType && this.litEq(cv.items[1], "**" as usize)) {
       let innerPtr = newNode(NodeKind.TypeNamed, 1, 1);
       this.setNodeSpan(innerPtr, nodeId);
       innerPtr.namePtr = "ptr" as usize;
@@ -48,7 +80,7 @@ export extend CstLoweringContext {
       appendChild(outerPtr, innerPtr);
       return outerPtr;
     }
-    if (cv.count == 2 && this.node(first).kind == CST_R_TYPE_REF && this.litEq(cv.items[1], "?" as usize)) {
+    if (cv.count == 2 && isInnerType && this.litEq(cv.items[1], "?" as usize)) {
       let on = newNode(NodeKind.TypeNamed, 1, 1);
       this.setNodeSpan(on, nodeId);
       on.namePtr = "opt" as usize;
@@ -58,7 +90,7 @@ export extend CstLoweringContext {
     }
     if (
       cv.count == 3 &&
-      this.node(first).kind == CST_R_TYPE_REF &&
+      isInnerType &&
       this.litEq(cv.items[1], "[" as usize) &&
       this.litEq(cv.items[2], "]" as usize)
     ) {

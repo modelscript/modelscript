@@ -296,7 +296,7 @@ function mangleNodeRefs(node: AstNode, privHead: usize, shadowHead: usize): void
   if (k == NodeKind.Try) {
     mangleAstRefs(node.left, privHead, shadowHead);
     let r = node.right;
-    if (node.op == 1 && node.nameLen > 0) {
+    if ((node.op == 1 || node.op == 3) && node.nameLen > 0) {
       let mark = scratchMark();
       let tryShadow = pushShadow(shadowHead, node.nameView());
       mangleAstRefs(r, privHead, tryShadow);

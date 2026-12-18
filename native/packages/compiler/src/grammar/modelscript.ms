@@ -89,15 +89,24 @@ language modelscript {
       ";"
     );
 
+    enum_variant_field = choice(
+      seq(field("name", ident), ":", field("type", type_ref)),
+      type_ref
+    );
+
     enum_variant = seq(
       field("name", ident),
-      optional(choice(seq("=", expr), seq("(", optional(type_ref), ")")))
+      optional(choice(
+        seq("=", expr),
+        seq("(", optional(seq(enum_variant_field, repeat(seq(",", enum_variant_field)), optional(","))), ")")
+      ))
     );
 
     enum_decl = seq(
       optional(modifiers),
       "enum",
       field("name", ident),
+      optional(field("type_params", type_params)),
       "{",
       optional(seq(enum_variant, repeat(seq(",", enum_variant)), optional(","))),
       "}"
@@ -208,7 +217,10 @@ language modelscript {
       block
     );
 
-    throws_clause = seq(semanticToken("keyword", "throws"), field("error_type", type_ref));
+    throws_clause = choice(
+      seq(semanticToken("keyword", "throws"), field("error_type", type_ref)),
+      contextual("rethrows")
+    );
 
     fn_decl = seq(
       optional(modifiers),
@@ -358,7 +370,7 @@ language modelscript {
     fn_type = seq("(", optional(type_list), ")", "=>", type_ref);
     tuple_type = seq("(", type_ref, ",", optional(type_list), ")");
     type_base = choice(fn_type, tuple_type, seq("(", type_ref, ")"), qname, ident);
-    type_ref = choice(
+    type_primary = choice(
       seq(
         field("name", choice(qname, ident)),
         "<",
@@ -366,11 +378,16 @@ language modelscript {
         repeat(seq(",", type_ref)),
         ">"
       ),
-      seq(type_ref, "*"),
-      seq(type_ref, "**"),
-      seq(type_ref, "?"),
-      seq(type_ref, "[", "]"),
+      seq(type_primary, "*"),
+      seq(type_primary, "**"),
+      seq(type_primary, "?"),
+      seq(type_primary, "[", "]"),
       type_base
+    );
+    type_ref = choice(
+      seq(type_primary, "|", "null"),
+      seq("null", "|", type_primary),
+      type_primary
     );
 
     // Statements & IR CFG
@@ -390,6 +407,7 @@ language modelscript {
       let_stmt,
       return_stmt,
       throw_stmt,
+      try_block_stmt,
       delete_stmt,
       prefix_decl,
       comptime_if_stmt,
@@ -408,6 +426,13 @@ language modelscript {
     );
 
     throw_stmt = seq(semanticToken("keyword", "throw"), expr, ";");
+    try_block_stmt = seq(
+      semanticToken("keyword", "try"),
+      block,
+      semanticToken("keyword", "catch"),
+      optional(seq("(", field("err_var", ident), ")")),
+      block
+    );
     delete_stmt = seq(
       semanticToken("keyword", "delete"),
       optional(seq("<", field("allocator", type_ref), ">")),
@@ -436,9 +461,8 @@ language modelscript {
       "false",
       seq("(", optional(seq(pattern, repeat(seq(",", pattern)), optional(","))), ")"),
       seq("[", optional(seq(pattern, repeat(seq(",", pattern)), optional(","))), "]"),
-      seq(ident, ".", ident),
       seq(
-        choice(qname, ident),
+        choice(qname, seq(ident, ".", ident), ident),
         optional(choice(
           seq("(", optional(seq(pattern, repeat(seq(",", pattern)), optional(","))), ")"),
           seq("{", optional(seq(pattern_field, repeat(seq(",", pattern_field)), optional(","))), "}")
@@ -575,8 +599,8 @@ language modelscript {
     ));
 
     cond_expr = prec(2, seq(
-      coalesce_expr,
-      optional(seq(semanticToken("keyword", "if"), coalesce_expr, semanticToken("keyword", "else"), cond_expr))
+      pipe_expr,
+      optional(seq(semanticToken("keyword", "if"), pipe_expr, semanticToken("keyword", "else"), cond_expr))
     ));
 
     lambda_param = seq(ident, optional(seq(":", type_ref)));
@@ -586,6 +610,7 @@ language modelscript {
       seq("(", optional(lambda_param_list), ")", optional(seq(":", type_ref)), "=>", choice(block, expr))
     );
 
+    pipe_expr = prec(3, seq(coalesce_expr, repeat(seq("|>", coalesce_expr))));
     coalesce_expr = prec(3, seq(or_expr, repeat(seq("??", or_expr))));
     or_expr = prec(4, seq(and_expr, repeat(seq("||", and_expr))));
     and_expr = prec(5, seq(bitor_expr, repeat(seq("&&", bitor_expr))));
@@ -594,21 +619,25 @@ language modelscript {
     bitand_expr = prec(8, seq(eq_expr, repeat(seq("&", eq_expr))));
     eq_expr = prec(9, seq(rel_expr, repeat(seq(choice("==", "!="), rel_expr))));
     rel_expr = prec(10, seq(range_expr, repeat(seq(choice("<=", ">=", "<", ">", semanticToken("keyword", "in"), "is"), range_expr))));
-    range_expr = prec(11, seq(shift_expr, optional(seq("..", shift_expr))));
+    range_expr = prec(11, seq(shift_expr, optional(seq(choice("..=", ".."), shift_expr))));
     shift_expr = prec(12, seq(add_expr, repeat(seq(choice("<<", seq(">", ">")), add_expr))));
     add_expr = prec(13, seq(mul_expr, repeat(seq(choice("+", "-", ".+", ".-"), mul_expr))));
-    mul_expr = prec(14, seq(unary_expr, repeat(seq(choice("*", "/", "%", ".*", "./"), unary_expr))));
+    mul_expr = prec(14, seq(catch_expr, repeat(seq(choice("*", "/", "%", ".*", "./"), catch_expr))));
 
-    try_expr = seq(
-      semanticToken("keyword", "try"),
+    catch_expr = seq(
       unary_expr,
       optional(seq(
         semanticToken("keyword", "catch"),
         choice(
           seq("(", field("err_var", ident), ")", block),
-          unary_expr
+          catch_expr
         )
       ))
+    );
+
+    try_expr = seq(
+      semanticToken("keyword", "try"),
+      unary_expr
     );
 
     unary_expr = prec(15, choice(
@@ -633,6 +662,8 @@ language modelscript {
 
     slice_item = choice(
       seq(optional(expr), ":", optional(expr), optional(seq(":", optional(expr)))),
+      seq("..", optional(expr)),
+      seq(expr, ".."),
       expr
     );
     index_args = seq(slice_item, repeat(seq(",", slice_item)), optional(","));

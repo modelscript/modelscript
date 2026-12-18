@@ -238,6 +238,8 @@ export function glrLoadTablesBlobLexer(blob: StringView, lex: DslLexer): i32 {
       }
     } else if (kind == 10) {
       lex.setSingleQuoteIdent(tokId);
+    } else if (kind == 11) {
+      lex.addContextualKeywordView(blob.slice(pos as isize, (pos + sLen) as isize), tokId);
     }
     pos += sLen;
   }

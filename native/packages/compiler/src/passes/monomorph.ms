@@ -8,9 +8,9 @@ import { exit } from "@modelscript/std/sys";
 import { StringView } from "@modelscript/std/text/string-view";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { TK_ANDAND, TK_EQEQ, TK_GT, TK_GTE, TK_LT, TK_LTE, TK_NEQ, TK_OROR } from "../parse/tokens";
-import { AstNode, NodeKind, appendChild, makeIdentView, makeInt, makeTypeView, newNode } from "../ir/ast";
+import { AstNode, DECL_FLAG_RETHROWS, NodeKind, appendChild, makeIdentView, makeInt, makeTypeView, newNode } from "../ir/ast";
 import { copyAstNodeScalars } from "../ir/clone";
-import { hoistMethods } from "../elaborate/decls";
+import { getElabEnumVars, hoistMethods } from "../elaborate/decls";
 import { Elaborator } from "../elaborate/util";
 import {} from "../elaborate/index";
 
@@ -406,7 +406,11 @@ function memberType(prog: AstNode?, baseTy: AstNode?, name: StringView, isMethod
   if (bt.hasName(StringView.fromCString("ptr" as usize)) && bfc != null) return memberType(prog, bfc, name, isMethod);
   if (bfc != null) {
     let g = findGenericDecl(prog, NodeKind.Struct, NodeKind.Class, bt.nameView());
-    if (g == null) return null;
+    if (g == null) {
+      let ge = findGenericDecl(prog, NodeKind.Enum, NodeKind.Enum, bt.nameView());
+      if (ge != null) return cloneAstSubst(bt, null, 0);
+      return null;
+    }
     let bindings = buildBindings(g.left, bfc);
     let m = g.firstChild;
     while (m != null) {
@@ -694,6 +698,112 @@ function rewriteCfrFloatNodes(node: AstNode?, cars: CarFloatBinding?, depth: i32
   }
 }
 
+function mangleThrowsSuffix(base: StringView, errTy: AstNode): StringView {
+  let baseLen = base.len as i32;
+  let errLen = typeNodeToIdentLen(errTy);
+  let total = baseLen + 10 + errLen; // "__throws__" = 10
+  let buf = alloc(total + 1) as u8*;
+  let pos = 0;
+  for (let i = 0; i < baseLen; i++) {
+    buf[pos] = base.data[i];
+    pos += 1;
+  }
+  let tag = "__throws__" as u8*;
+  for (let j = 0; j < 10; j++) {
+    buf[pos] = tag[j];
+    pos += 1;
+  }
+  pos = writeTypeNodeIdent(errTy, buf as usize, pos);
+  buf[pos] = 0 as u8;
+  return StringView.fromBytes(buf, pos);
+}
+
+function findExprThrowingErrType(prog: AstNode, node: AstNode?, curFn: AstNode?, depth: i32): AstNode? {
+  if (node == null || depth > 48) return null;
+  let n = node;
+  let k = n.kind;
+  if (k == NodeKind.Try) {
+    if (n.op == 1 || n.op == 2 || n.op == 3) {
+      return findExprThrowingErrType(prog, n.right, curFn, depth + 1);
+    }
+    return findExprThrowingErrType(prog, n.left, curFn, depth + 1);
+  }
+  if (k == NodeKind.Throw) {
+    let el = n.left;
+    if (el != null) {
+      let ety = inferExprTypeNode(prog, curFn, el, 0);
+      if (ety != null) return ety;
+    }
+  }
+  if (k == NodeKind.Call) {
+    let callee = n.left;
+    if (callee != null && callee.kind == NodeKind.Ident) {
+      let cFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, callee.namePtr, callee.nameLen);
+      if (cFn != null && cFn.throwsType != null) {
+        return cloneAstSubst(cFn.throwsType, null, 0);
+      }
+    } else if (callee != null && callee.kind == NodeKind.Member && callee.left != null) {
+      let recv = callee.left;
+      if (recv.kind == NodeKind.Ident) {
+        let sFull = joinMethodNameSv(recv.nameView(), callee.nameView());
+        let sFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, sFull.data as usize, sFull.len as i32);
+        if (sFn != null && sFn.throwsType != null) return cloneAstSubst(sFn.throwsType, null, 0);
+      }
+      let rTy = inferExprTypeNode(prog, curFn, recv, 0);
+      if (rTy != null && rTy.kind == NodeKind.TypeNamed && rTy.firstChild == null) {
+        let mFull = joinMethodNameSv(rTy.nameView(), callee.nameView());
+        let mFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, mFull.data as usize, mFull.len as i32);
+        if (mFn != null && mFn.throwsType != null) return cloneAstSubst(mFn.throwsType, null, 0);
+      }
+    }
+  }
+  let lr = findExprThrowingErrType(prog, n.left, curFn, depth + 1);
+  if (lr != null) return lr;
+  let rr = findExprThrowingErrType(prog, n.right, curFn, depth + 1);
+  if (rr != null) return rr;
+  let er = findExprThrowingErrType(prog, n.extra, curFn, depth + 1);
+  if (er != null) return er;
+  let ch = n.firstChild;
+  while (ch != null) {
+    let cr = findExprThrowingErrType(prog, ch, curFn, depth + 1);
+    if (cr != null) return cr;
+    ch = ch.next;
+  }
+  return null;
+}
+
+function detectCallbackArgThrowsType(prog: AstNode, arg: AstNode?): AstNode? {
+  if (arg == null) return null;
+  let targetFn: AstNode? = null;
+  if (arg.kind == NodeKind.Cast && arg.extLen > 0) {
+    targetFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, arg.extPtr, arg.extLen);
+  } else if (arg.kind == NodeKind.Ident) {
+    targetFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, arg.namePtr, arg.nameLen);
+  }
+  if (targetFn == null) return null;
+  if (targetFn.throwsType != null) {
+    return cloneAstSubst(targetFn.throwsType, null, 0);
+  }
+  if (targetFn.nameView().startsWith(StringView.fromCString("_lam_" as usize)) && targetFn.right != null) {
+    let inferredErr = findExprThrowingErrType(prog, targetFn.right, targetFn, 0);
+    if (inferredErr != null) {
+      targetFn.throwsType = cloneAstSubst(inferredErr, null, 0);
+      return inferredErr;
+    }
+  }
+  return null;
+}
+
+function findCallRethrowsErrType(prog: AstNode, call: AstNode): AstNode? {
+  let ac = call.firstChild;
+  while (ac != null) {
+    let errTy = detectCallbackArgThrowsType(prog, ac);
+    if (errTy != null) return errTy;
+    ac = ac.next;
+  }
+  return null;
+}
+
 function fixGenericClosureCalls(body: AstNode?): void {
   if (body == null) return;
   let cars = collectCarFloats(body, null, 0);
@@ -711,6 +821,7 @@ class MonomorphPass {
   constructor(prog: AstNode) {
     this.prog = prog;
     this.elab = new Elaborator(prog);
+    this.elab.firstEnumVar = getElabEnumVars();
     this.elab.compTempCounter = 100000;
     this.elab.withTempCounter = 100000;
     this.elab.matchTempCounter = 100000;
@@ -845,6 +956,28 @@ class MonomorphPass {
     return head;
   }
 
+  private specializeGenericEnum(genDecl: AstNode, typeArgs: AstNode?): StringView {
+    let g = genDecl;
+    verifyTraitBounds(this.prog, g.left, typeArgs);
+    let spec = mangleSpecName(g.nameView(), typeArgs);
+    if (!this.findSpec(spec)) {
+      this.addSpec(spec);
+      this.monoCount += 1;
+      let bindings = buildBindings(g.left, typeArgs);
+      let cloned = cloneAstSubst(g, bindings, 0);
+      if (cloned != null) {
+        let cn = cloned;
+        cn.left = null;
+        cn.next = null;
+        cn.namePtr = spec.data as usize;
+        cn.nameLen = spec.len as i32;
+        appendChild(this.prog, cn);
+        this.elab.lowerEnumDecl(cn);
+      }
+    }
+    return spec;
+  }
+
   private specializeGenericStruct(genDecl: AstNode, typeArgs: AstNode?): StringView {
     let g = genDecl;
     verifyTraitBounds(this.prog, g.left, typeArgs);
@@ -904,10 +1037,13 @@ class MonomorphPass {
     return spec;
   }
 
-  private specializeGenericFn(genDecl: AstNode, typeArgs: AstNode?): StringView {
+  private specializeGenericFn(genDecl: AstNode, typeArgs: AstNode?, rethrowsErrTy: AstNode?): StringView {
     let g = genDecl;
     verifyTraitBounds(this.prog, g.left, typeArgs);
     let spec = mangleSpecName(g.nameView(), typeArgs);
+    if (rethrowsErrTy != null) {
+      spec = mangleThrowsSuffix(spec, rethrowsErrTy);
+    }
     if (!this.findSpec(spec)) {
       this.addSpec(spec);
       this.monoCount += 1;
@@ -919,6 +1055,9 @@ class MonomorphPass {
         cn.next = null;
         cn.namePtr = spec.data as usize;
         cn.nameLen = spec.len as i32;
+        if (rethrowsErrTy != null) {
+          cn.throwsType = cloneAstSubst(rethrowsErrTy, null, 0);
+        }
         fixGenericClosureCalls(cn.right);
         appendChild(this.prog, cn);
         // Elaborate specialized hoisted methods (`cn.extLen > 0`) now that both class and method type params are concrete.
@@ -944,6 +1083,24 @@ class MonomorphPass {
     return spec;
   }
 
+  private specializeConcreteRethrowsFn(fnDecl: AstNode, rethrowsErrTy: AstNode): StringView {
+    let spec = mangleThrowsSuffix(fnDecl.nameView(), rethrowsErrTy);
+    if (!this.findSpec(spec)) {
+      this.addSpec(spec);
+      this.monoCount += 1;
+      let cloned = cloneAstSubst(fnDecl, null, 0);
+      if (cloned != null) {
+        let cn = cloned;
+        cn.next = null;
+        cn.namePtr = spec.data as usize;
+        cn.nameLen = spec.len as i32;
+        cn.throwsType = cloneAstSubst(rethrowsErrTy, null, 0);
+        appendChild(this.prog, cn);
+      }
+    }
+    return spec;
+  }
+
   // Specializes generic call `call` (callee already known to be generic `genFn`); returns false when the
   // type arguments cannot be determined. `expected` is the type the call result is used as, or null.
   private specializeGenericCall(curFn: AstNode?, call: AstNode, genFn: AstNode, expected: AstNode?): bool {
@@ -952,18 +1109,84 @@ class MonomorphPass {
     let typeArgs = call.extra;
     if (typeArgs == null) typeArgs = this.inferTypeArgs(curFn, call, genFn, expected);
     if (typeArgs == null) return false;
-    let s = this.specializeGenericFn(genFn, typeArgs);
+    let rethrowsErrTy: AstNode? = null;
+    if ((genFn.op & DECL_FLAG_RETHROWS) != 0) {
+      rethrowsErrTy = findCallRethrowsErrType(this.prog, call);
+    }
+    let s = this.specializeGenericFn(genFn, typeArgs, rethrowsErrTy);
     callee.namePtr = s.data as usize;
     callee.nameLen = s.len as i32;
     call.extra = null;
     return true;
   }
 
-  // Expected-type inference: `let x: Box<i32> = empty()`, `return none()`, `takes(err(e))`.
+  private isStringViewExpected(expected: AstNode?): bool {
+    if (expected == null || expected.kind != NodeKind.TypeNamed) return false;
+    let target = expected;
+    let tfc = target.firstChild;
+    if (tfc != null && target.hasName(StringView.fromCString("opt" as usize))) {
+      target = tfc;
+      tfc = target.firstChild;
+    }
+    if (tfc != null) return false;
+    if (!target.hasName(StringView.fromCString("StringView" as usize))) return false;
+    return findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Struct, "StringView" as usize, 10) != null;
+  }
+
+  private coerceStrToStringView(strNode: AstNode): void {
+    let line = strNode.line;
+    let col = strNode.col;
+    let byteLen = strNode.nameLen;
+    let sCopy = newNode(NodeKind.Str, line, col);
+    sCopy.fileId = strNode.fileId;
+    sCopy.namePtr = strNode.namePtr;
+    sCopy.nameLen = byteLen;
+
+    let ptrTy = makePrimTypeNode(StringView.fromCString("ptr" as usize), line, col);
+    appendChild(ptrTy, makePrimTypeNode(StringView.fromCString("u8" as usize), line, col));
+    let castN = newNode(NodeKind.Cast, line, col);
+    castN.fileId = strNode.fileId;
+    castN.left = sCopy;
+    castN.typeNode = ptrTy;
+
+    let pData = newNode(NodeKind.Prop, line, col);
+    pData.fileId = strNode.fileId;
+    pData.namePtr = "data" as usize;
+    pData.nameLen = 4;
+    pData.right = castN;
+
+    let pLen = newNode(NodeKind.Prop, line, col);
+    pLen.fileId = strNode.fileId;
+    pLen.namePtr = "len" as usize;
+    pLen.nameLen = 3;
+    pLen.right = makeInt(byteLen, line, col);
+
+    strNode.kind = NodeKind.RecordLit;
+    strNode.left = makeIdentView(StringView.fromCString("StringView" as usize), line, col);
+    strNode.right = null;
+    strNode.extra = null;
+    strNode.namePtr = 0;
+    strNode.nameLen = 0;
+    strNode.firstChild = null;
+    appendChild(strNode, pData);
+    appendChild(strNode, pLen);
+  }
+
+  // Expected-type inference: `let x: Box<i32> = empty()`, `return none()`, `takes(err(e))`,
+  // and implicit `StringView` coercion from `"..."` string literals.
   // Must run before the declaration's own type node is specialised (which would mangle it).
   private specializeWithExpected(curFn: AstNode?, expr: AstNode?, expected: AstNode?): void {
     if (expr == null || expected == null) return;
     let e = expr;
+    if (e.kind == NodeKind.Str && this.isStringViewExpected(expected)) {
+      this.coerceStrToStringView(e);
+      return;
+    }
+    if (e.kind == NodeKind.Ternary) {
+      this.specializeWithExpected(curFn, e.right, expected);
+      this.specializeWithExpected(curFn, e.extra, expected);
+      return;
+    }
     let callee = e.left;
     if (e.kind != NodeKind.Call || callee == null || e.extra != null) return;
     if (callee.kind != NodeKind.Ident) return;
@@ -1057,11 +1280,19 @@ class MonomorphPass {
           n.namePtr = s.data as usize;
           n.nameLen = s.len as i32;
           n.firstChild = null;
-        } else if (n.hasName(StringView.fromCString("Slice" as usize))) {
-          let s = this.synthesizeSliceStruct(nfc);
-          n.namePtr = s.data as usize;
-          n.nameLen = s.len as i32;
-          n.firstChild = null;
+        } else {
+          let genEn = findGenericDecl(this.prog, NodeKind.Enum, NodeKind.Enum, n.nameView());
+          if (genEn != null) {
+            let s = this.specializeGenericEnum(genEn, nfc);
+            n.namePtr = s.data as usize;
+            n.nameLen = s.len as i32;
+            n.firstChild = null;
+          } else if (n.hasName(StringView.fromCString("Slice" as usize))) {
+            let s = this.synthesizeSliceStruct(nfc);
+            n.namePtr = s.data as usize;
+            n.nameLen = s.len as i32;
+            n.firstChild = null;
+          }
         }
       }
     } else if (n.kind == NodeKind.RecordLit) {
@@ -1074,6 +1305,32 @@ class MonomorphPass {
           idNode.namePtr = s.data as usize;
           idNode.nameLen = s.len as i32;
           n.extra = null;
+        } else if (idNode.hasName(StringView.fromCString("Slice" as usize))) {
+          let s = this.synthesizeSliceStruct(nex);
+          idNode.namePtr = s.data as usize;
+          idNode.nameLen = s.len as i32;
+          n.extra = null;
+        }
+      }
+    } else if (n.kind == NodeKind.NewExpr) {
+      let ntn = n.typeNode;
+      if (ntn != null && ntn.kind == NodeKind.TypeNamed && ntn.firstChild == null) {
+        let ctorFull = joinMethodNameSv(ntn.nameView(), StringView.fromCString("constructor" as usize));
+        let ctorFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, ctorFull.data as usize, ctorFull.len as i32);
+        if (ctorFn != null) {
+          let pc = ctorFn.firstChild;
+          if (pc != null) {
+            let p0 = pc;
+            if (p0.hasName(StringView.fromCString("this" as usize)) || p0.hasName(StringView.fromCString("self" as usize))) {
+              pc = p0.next;
+            }
+          }
+          let ac = n.firstChild;
+          while (pc != null && ac != null) {
+            this.specializeWithExpected(curFn, ac, pc.typeNode);
+            pc = pc.next;
+            ac = ac.next;
+          }
         }
       }
     } else if (n.kind == NodeKind.Call) {
@@ -1095,6 +1352,14 @@ class MonomorphPass {
                 this.specializeWithExpected(curFn, ac, pc.typeNode);
                 pc = pc.next;
                 ac = ac.next;
+              }
+              if ((calleeFn.op & DECL_FLAG_RETHROWS) != 0 && calleeFn.throwsType == null) {
+                let reErr = findCallRethrowsErrType(this.prog, n);
+                if (reErr != null) {
+                  let s = this.specializeConcreteRethrowsFn(calleeFn, reErr);
+                  callee.namePtr = s.data as usize;
+                  callee.nameLen = s.len as i32;
+                }
               }
             }
           }
@@ -1131,6 +1396,30 @@ class MonomorphPass {
                     pc = pc.next;
                     ac = ac.next;
                   }
+                  if ((mf.op & DECL_FLAG_RETHROWS) != 0 && mf.throwsType == null) {
+                    let reErr = findCallRethrowsErrType(this.prog, n);
+                    if (reErr != null) {
+                      let s = this.specializeConcreteRethrowsFn(mf, reErr);
+                      callee.left = null;
+                      cLeft.next = n.firstChild;
+                      n.firstChild = cLeft;
+                      n.left = makeIdentView(s, callee.line, callee.col);
+                    }
+                  }
+                }
+              }
+            } else if (baseTy == null && cLeft.kind == NodeKind.Ident) {
+              if (findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Class, cLeft.namePtr, cLeft.nameLen) != null) {
+                let sFull = joinMethodNameSv(cLeft.nameView(), callee.nameView());
+                let sf = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, sFull.data as usize, sFull.len as i32);
+                if (sf != null) {
+                  let pc = sf.firstChild;
+                  let ac = n.firstChild;
+                  while (pc != null && ac != null) {
+                    this.specializeWithExpected(curFn, ac, pc.typeNode);
+                    pc = pc.next;
+                    ac = ac.next;
+                  }
                 }
               }
             }
@@ -1142,6 +1431,14 @@ class MonomorphPass {
                 cLeft.namePtr = s.data as usize;
                 cLeft.nameLen = s.len as i32;
                 callee.extra = null;
+              } else {
+                let genEn = findGenericDecl(this.prog, NodeKind.Enum, NodeKind.Enum, cLeft.nameView());
+                if (genEn != null) {
+                  let s = this.specializeGenericEnum(genEn, cExtra);
+                  cLeft.namePtr = s.data as usize;
+                  cLeft.nameLen = s.len as i32;
+                  callee.extra = null;
+                }
               }
             }
           }
@@ -1157,6 +1454,25 @@ class MonomorphPass {
           baseTy.namePtr = s.data as usize;
           baseTy.nameLen = s.len as i32;
           n.extra = null;
+        } else {
+          let genEn = findGenericDecl(this.prog, NodeKind.Enum, NodeKind.Enum, baseTy.nameView());
+          if (genEn != null) {
+            let s = this.specializeGenericEnum(genEn, nex);
+            baseTy.namePtr = s.data as usize;
+            baseTy.nameLen = s.len as i32;
+            n.extra = null;
+            let ev = this.elab.findEnumVarForEnum(s, n.nameView());
+            if (ev != null && ev.isTaggedEnum != 0 && ev.payloadCount == 0) {
+              let memCopy = newNode(NodeKind.Member, n.line, n.col);
+              memCopy.left = baseTy;
+              memCopy.namePtr = n.namePtr;
+              memCopy.nameLen = n.nameLen;
+              n.kind = NodeKind.Call;
+              n.left = memCopy;
+              n.namePtr = 0;
+              n.nameLen = 0;
+            }
+          }
         }
       }
     }
@@ -1165,7 +1481,7 @@ class MonomorphPass {
     }
     let nextFn: AstNode? = curFn;
     if (n.kind == NodeKind.Fn) nextFn = n;
-    if (n.kind != NodeKind.Fn && n.kind != NodeKind.Struct && n.kind != NodeKind.Class) {
+    if (n.kind != NodeKind.Fn && n.kind != NodeKind.Struct && n.kind != NodeKind.Class && n.kind != NodeKind.Enum) {
       this.visitAndSpecialize(nextFn, n.left, depth + 1);
     }
     this.visitAndSpecialize(nextFn, n.typeNode, depth + 1);
@@ -1179,6 +1495,122 @@ class MonomorphPass {
     while (ch != null) {
       this.visitAndSpecialize(nextFn, ch, depth + 1);
       ch = ch.next;
+    }
+  }
+
+  private hasUnloweredMatch(node: AstNode?, depth: i32): bool {
+    if (node == null || depth > 96) return false;
+    if (node.kind == NodeKind.Match) return true;
+    if (this.hasUnloweredMatch(node.left, depth + 1)) return true;
+    if (this.hasUnloweredMatch(node.right, depth + 1)) return true;
+    if (this.hasUnloweredMatch(node.extra, depth + 1)) return true;
+    let ch = node.firstChild;
+    while (ch != null) {
+      if (this.hasUnloweredMatch(ch, depth + 1)) return true;
+      ch = ch.next;
+    }
+    return false;
+  }
+
+  private lowerDeferredMatchesInExpr(curFn: AstNode?, expr: AstNode?, hoistBlk: AstNode?, depth: i32): void {
+    if (expr == null || depth > 96) return;
+    if (expr.kind == NodeKind.Match && expr.left != null) {
+      this.elab.lowerExprMatch(expr, hoistBlk);
+      return;
+    }
+    this.lowerDeferredMatchesInExpr(curFn, expr.left, hoistBlk, depth + 1);
+    this.lowerDeferredMatchesInExpr(curFn, expr.right, hoistBlk, depth + 1);
+    if (expr.kind != NodeKind.Cast) {
+      this.lowerDeferredMatchesInExpr(curFn, expr.extra, hoistBlk, depth + 1);
+    }
+    let ch = expr.firstChild;
+    while (ch != null) {
+      this.lowerDeferredMatchesInExpr(curFn, ch, hoistBlk, depth + 1);
+      ch = ch.next;
+    }
+  }
+
+  private lowerDeferredMatchesInStmt(curFn: AstNode?, stmt: AstNode?, depth: i32): void {
+    if (stmt == null || depth > 96) return;
+    let k = stmt.kind;
+    if (k == NodeKind.Match) {
+      this.elab.lowerStmtMatch(stmt);
+      return;
+    }
+    if (k == NodeKind.Block) {
+      let savedLoc = this.elab.localHead;
+      let prev: AstNode? = null;
+      let ch = stmt.firstChild;
+      while (ch != null) {
+        let nxt = ch.next;
+        if (ch.kind == NodeKind.Let) {
+          let lTy = ch.typeNode;
+          if (lTy == null && ch.right != null) {
+            lTy = inferExprTypeNode(this.prog, curFn, ch.right, 0);
+          }
+          this.elab.recordElabLocal(ch.nameView(), lTy, ch.right);
+          let hoistBlk = newNode(NodeKind.Block, ch.line, ch.col);
+          this.lowerDeferredMatchesInExpr(curFn, ch.right, hoistBlk, depth + 1);
+          if (hoistBlk.firstChild != null) {
+            let hTail = hoistBlk.firstChild;
+            while (hTail != null && hTail.next != null) hTail = hTail.next;
+            if (hTail != null) hTail.next = ch;
+            if (prev == null) stmt.firstChild = hoistBlk.firstChild;
+            else prev.next = hoistBlk.firstChild;
+          }
+        } else if (ch.kind == NodeKind.Return || ch.kind == NodeKind.ExprStmt) {
+          let hoistBlk = newNode(NodeKind.Block, ch.line, ch.col);
+          this.lowerDeferredMatchesInExpr(curFn, ch.left, hoistBlk, depth + 1);
+          if (hoistBlk.firstChild != null) {
+            let hTail = hoistBlk.firstChild;
+            while (hTail != null && hTail.next != null) hTail = hTail.next;
+            if (hTail != null) hTail.next = ch;
+            if (prev == null) stmt.firstChild = hoistBlk.firstChild;
+            else prev.next = hoistBlk.firstChild;
+          }
+        } else {
+          this.lowerDeferredMatchesInStmt(curFn, ch, depth + 1);
+        }
+        prev = ch;
+        ch = nxt;
+      }
+      this.elab.localHead = savedLoc;
+      return;
+    }
+    if (k == NodeKind.If) {
+      this.lowerDeferredMatchesInStmt(curFn, stmt.right, depth + 1);
+      this.lowerDeferredMatchesInStmt(curFn, stmt.extra, depth + 1);
+      return;
+    }
+    if (k == NodeKind.While || k == NodeKind.For) {
+      this.lowerDeferredMatchesInStmt(curFn, stmt.firstChild, depth + 1);
+      this.lowerDeferredMatchesInStmt(curFn, stmt.right, depth + 1);
+      return;
+    }
+    if (k == NodeKind.Try) {
+      this.lowerDeferredMatchesInStmt(curFn, stmt.left, depth + 1);
+      this.lowerDeferredMatchesInStmt(curFn, stmt.right, depth + 1);
+      return;
+    }
+  }
+
+  private lowerDeferredMatches(): void {
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      let d = cur;
+      if (d.kind == NodeKind.Fn && d.left == null && d.right != null && this.hasUnloweredMatch(d.right, 0)) {
+        this.elab.curFn = d;
+        this.elab.lamHead = null;
+        this.elab.localHead = null;
+        let pCur = d.firstChild;
+        while (pCur != null) {
+          this.elab.recordElabLocal(pCur.nameView(), pCur.typeNode, null);
+          pCur = pCur.next;
+        }
+        this.lowerDeferredMatchesInStmt(d, d.right, 0);
+        this.elab.curFn = null;
+      }
+      cur = d.next;
     }
   }
 
@@ -1196,7 +1628,7 @@ class MonomorphPass {
         let cur = this.prog.firstChild;
         while (cur != null) {
           let d = cur;
-          if (!((d.kind == NodeKind.Fn || d.kind == NodeKind.Struct || d.kind == NodeKind.Class) && d.left != null)) {
+          if (!((d.kind == NodeKind.Fn || d.kind == NodeKind.Struct || d.kind == NodeKind.Class || d.kind == NodeKind.Enum) && d.left != null)) {
             let isLam = d.kind == NodeKind.Fn && d.nameView().startsWith(lamPrefix);
             if ((passPhase == 0 && isLam) || (passPhase == 1 && !isLam)) {
               let fnCtx: AstNode? = null;
@@ -1214,7 +1646,7 @@ class MonomorphPass {
     let fcur = this.prog.firstChild;
     while (fcur != null) {
       let fd = fcur;
-      if (!((fd.kind == NodeKind.Fn || fd.kind == NodeKind.Struct || fd.kind == NodeKind.Class) && fd.left != null)) {
+      if (!((fd.kind == NodeKind.Fn || fd.kind == NodeKind.Struct || fd.kind == NodeKind.Class || fd.kind == NodeKind.Enum) && fd.left != null)) {
         let fnCtx: AstNode? = null;
         if (fd.kind == NodeKind.Fn) fnCtx = fd;
         this.visitAndSpecialize(fnCtx, fd, 0);
@@ -1230,7 +1662,7 @@ class MonomorphPass {
     while (cur != null) {
       let d = cur;
       let next = d.next;
-      if ((d.kind == NodeKind.Fn || d.kind == NodeKind.Struct || d.kind == NodeKind.Class) && d.left != null) {
+      if ((d.kind == NodeKind.Fn || d.kind == NodeKind.Struct || d.kind == NodeKind.Class || d.kind == NodeKind.Enum) && d.left != null) {
         if (prev == null) prog.firstChild = next;
         else prev.next = next;
       } else {
@@ -1238,6 +1670,9 @@ class MonomorphPass {
       }
       cur = next;
     }
+
+    // Lower any deferred `switch`/`match` nodes that targeted generic enums
+    this.lowerDeferredMatches();
     return this.monoCount;
   }
 }

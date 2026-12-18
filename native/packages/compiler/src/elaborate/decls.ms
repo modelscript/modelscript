@@ -2,7 +2,7 @@
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
 import { StringView } from "@modelscript/std/text/string-view";
-import { AstNode, DECL_FLAG_STATIC, NodeKind, appendChild, newNode } from "../ir/ast";
+import { AstNode, DECL_FLAG_STATIC, NodeKind, appendChild, makeType, newNode } from "../ir/ast";
 import {
   TK_ANDAND,
   TK_BANG,
@@ -18,7 +18,7 @@ import {
   TK_SLASH,
   TK_STAR,
 } from "../parse/tokens";
-import { Elaborator } from "./util";
+import { Elaborator, cloneAstSubstIdent } from "./util";
 
 export class EnumVariantInfo {
   namePtr: usize;
@@ -28,8 +28,64 @@ export class EnumVariantInfo {
   tag: i32;
   hasPayload: i32;
   isTaggedEnum: i32;
+  payloadCount: i32;
+  payloadFields: AstNode?;
   payloadTypeNode: AstNode?;
   next: EnumVariantInfo?;
+}
+
+let savedElabEnumVars: EnumVariantInfo? = null;
+
+export function getElabEnumVars(): EnumVariantInfo? {
+  return savedElabEnumVars;
+}
+
+export function setElabEnumVars(head: EnumVariantInfo?): void {
+  savedElabEnumVars = head;
+}
+
+function writeDecInto(buf: u8*, pos: i32, val: i32): i32 {
+  if (val == 0) {
+    buf[pos] = ('0' as u8);
+    return pos + 1;
+  }
+  let v = val;
+  let start = pos;
+  while (v > 0) {
+    buf[pos] = (('0' as i32) + (v % 10)) as u8;
+    pos += 1;
+    v = v / 10;
+  }
+  let lo = start;
+  let hi = pos - 1;
+  while (lo < hi) {
+    let tmp = buf[lo];
+    buf[lo] = buf[hi];
+    buf[hi] = tmp;
+    lo += 1;
+    hi -= 1;
+  }
+  return pos;
+}
+
+export function makeVariantFieldName(tag: i32, idx: i32): StringView {
+  let buf = alloc(32) as u8*;
+  buf[0] = ('_' as u8);
+  buf[1] = ('v' as u8);
+  let pos = writeDecInto(buf, 2, tag);
+  buf[pos] = ('_' as u8);
+  pos = writeDecInto(buf, pos + 1, idx);
+  buf[pos] = 0;
+  return StringView.new(buf as usize, pos as isize);
+}
+
+function makeVariantParamName(idx: i32): StringView {
+  let buf = alloc(24) as u8*;
+  buf[0] = ('_' as u8);
+  buf[1] = ('p' as u8);
+  let pos = writeDecInto(buf, 2, idx);
+  buf[pos] = 0;
+  return StringView.new(buf as usize, pos as isize);
 }
 
 export function findTypeDeclByName(prog: AstNode?, name: StringView): AstNode? {
@@ -425,7 +481,9 @@ export function lowerImplDecl(prog: AstNode, im: AstNode): void {
     let nxt = cur.next;
     if (cur.kind == NodeKind.Fn) {
       cur.next = null;
-      maybePrependThisParam(cur, tyNode);
+      if ((cur.op & DECL_FLAG_STATIC) == 0) {
+        maybePrependThisParam(cur, tyNode);
+      }
       let origName = cur.nameView();
       if (im.nameLen == 0) {
         let shortName = joinMethodName(tyNode.nameView(), origName);
@@ -445,6 +503,66 @@ export function lowerImplDecl(prog: AstNode, im: AstNode): void {
     cur = nxt;
   }
   im.firstChild = null;
+}
+
+function findTraitDecl(prog: AstNode, name: StringView): AstNode? {
+  let cur = prog.firstChild;
+  while (cur != null) {
+    if (cur.kind == NodeKind.Trait && cur.left == null && cur.hasName(name)) {
+      return cur;
+    }
+    cur = cur.next;
+  }
+  return null;
+}
+
+function synthesizeTraitDefaultsForType(prog: AstNode, traitDecl: AstNode, typeDecl: AstNode): void {
+  let m = traitDecl.firstChild;
+  while (m != null) {
+    if (m.kind == NodeKind.Fn && m.right != null && m.left == null) {
+      let shortName = joinMethodName(typeDecl.nameView(), m.nameView());
+      if (!hasFnByName(prog, shortName)) {
+        let cloned = cloneAstSubstIdent(m, 0, 0, 0, 0);
+        if (cloned != null) {
+          cloned.next = null;
+          cloned.extPtr = typeDecl.namePtr;
+          cloned.extLen = typeDecl.nameLen;
+          let ty = makeType(typeDecl.namePtr, typeDecl.nameLen, m.line, m.col);
+          if ((cloned.op & DECL_FLAG_STATIC) == 0) {
+            prependThisParam(cloned, ty);
+          }
+          cloned.setNameView(shortName);
+          appendChild(prog, cloned);
+        }
+      }
+    }
+    m = m.next;
+  }
+}
+
+export function synthesizeDefaultInterfaceMethods(prog: AstNode): void {
+  let cur = prog.firstChild;
+  while (cur != null) {
+    let d = cur;
+    if ((d.kind == NodeKind.Struct || d.kind == NodeKind.Class) && d.left == null) {
+      let t = d.typeNode;
+      while (t != null) {
+        if (t.kind == NodeKind.TypeNamed) {
+          let tr = findTraitDecl(prog, t.nameView());
+          if (tr != null) synthesizeTraitDefaultsForType(prog, tr, d);
+        }
+        t = t.next;
+      }
+    } else if (d.kind == NodeKind.Impl && d.nameLen > 0) {
+      let tyNode = d.typeNode;
+      if (tyNode != null && tyNode.kind == NodeKind.TypeNamed) {
+        let tr = findTraitDecl(prog, d.nameView());
+        let target = findTypeDeclByName(prog, tyNode.nameView());
+        if (tr != null && target != null) synthesizeTraitDefaultsForType(prog, tr, target);
+      }
+    }
+    cur = d.next;
+  }
 }
 
 export function isEqOrConnectName(name: StringView): bool {
@@ -534,21 +652,66 @@ export extend Elaborator {
     return null;
   }
 
+  findEnumVarForEnum(enumName: StringView, varName: StringView): EnumVariantInfo? {
+    if (enumName.len == 0) return this.findEnumVar(varName);
+    let cur = this.firstEnumVar;
+    while (cur != null) {
+      if (
+        enumName.equals(StringView.new(cur.enumNamePtr, cur.enumNameLen as isize)) &&
+        varName.equals(StringView.new(cur.namePtr, cur.nameLen as isize))
+      ) {
+        return cur;
+      }
+      cur = cur.next;
+    }
+    return null;
+  }
+
+  isGenericEnumName(name: StringView): bool {
+    if (name.len == 0) return false;
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Enum && cur.left != null && cur.hasName(name)) return true;
+      cur = cur.next;
+    }
+    return false;
+  }
+
+  isGenericEnumVariantName(varName: StringView, qualEnumName: StringView): bool {
+    if (varName.len == 0) return false;
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Enum && cur.left != null) {
+        if (qualEnumName.len == 0 || cur.hasName(qualEnumName)) {
+          let v = cur.firstChild;
+          while (v != null) {
+            if (v.hasName(varName)) return true;
+            v = v.next;
+          }
+        }
+      }
+      cur = cur.next;
+    }
+    return false;
+  }
+
   lowerEnumDecl(en: AstNode): void {
+    // Defer generic enum templates (`enum Either<L, R> { ... }`) to monomorphization
+    if (en.left != null) return;
+
     let hasAnyPayload = false;
-    let payloadTypeNode: AstNode? = null;
     let ch = en.firstChild;
     while (ch != null) {
-      if (ch.typeNode != null) {
+      if (ch.firstChild != null || ch.typeNode != null) {
         hasAnyPayload = true;
-        if (payloadTypeNode == null) payloadTypeNode = ch.typeNode;
+        break;
       }
       ch = ch.next;
     }
 
     let nextTag = 0;
     if (!hasAnyPayload) {
-      // Lower unit enum to NEWTYPE = i32 + global constants Enum_Var and Var
+      // Lower unit enum to NEWTYPE = i32 + global constants Enum_Var
       en.kind = NodeKind.Newtype;
       let tyNode = newNode(NodeKind.TypeNamed, en.line, en.col);
       tyNode.namePtr = "i32" as usize; // "i32"
@@ -569,6 +732,8 @@ export extend Elaborator {
           tag: tagVal,
           hasPayload: 0,
           isTaggedEnum: 0,
+          payloadCount: 0,
+          payloadFields: null,
           payloadTypeNode: null,
           next: this.firstEnumVar,
         };
@@ -590,10 +755,11 @@ export extend Elaborator {
         ch = ch.next;
       }
       en.firstChild = null;
+      setElabEnumVars(this.firstEnumVar);
       return;
     }
 
-    // Tagged enum: lower to struct { tag: i32; val: PayloadType; } + constructor functions Enum_Variant(...)
+    // Tagged enum: lower to struct { tag: i32; _v<tag>_<idx>: T; ... } + constructor functions Enum_Variant(...)
     en.kind = NodeKind.Struct;
     let tf = newNode(NodeKind.Field, en.line, en.col);
     tf.namePtr = "tag" as usize; // "tag"
@@ -603,36 +769,24 @@ export extend Elaborator {
     tfTy.nameLen = 3;
     tf.typeNode = tfTy;
 
-    let vf = newNode(NodeKind.Field, en.line, en.col);
-    vf.namePtr = "val" as usize; // "val"
-    vf.nameLen = 3;
-    vf.typeNode = payloadTypeNode;
-
     ch = en.firstChild;
     en.firstChild = null;
     appendChild(en, tf);
-    appendChild(en, vf);
 
     while (ch != null) {
       let nextV = ch.next;
       let tagVal = nextTag;
       nextTag = tagVal + 1;
-      let vnTy = ch.typeNode;
 
-      let ev = EnumVariantInfo {
-        namePtr: ch.namePtr,
-        nameLen: ch.nameLen,
-        enumNamePtr: en.namePtr,
-        enumNameLen: en.nameLen,
-        tag: tagVal,
-        hasPayload: 1 if vnTy != null else 0,
-        isTaggedEnum: 1,
-        payloadTypeNode: vnTy,
-        next: this.firstEnumVar,
-      };
-      this.firstEnumVar = ev;
+      // Normalize legacy single `ch.typeNode` into a Field list if `ch.firstChild == null`
+      let fieldsHead = ch.firstChild;
+      if (fieldsHead == null && ch.typeNode != null) {
+        let legacyF = newNode(NodeKind.Field, ch.line, ch.col);
+        legacyF.typeNode = ch.typeNode;
+        fieldsHead = legacyF;
+      }
 
-      // Emit constructor Enum_Variant([v: T]): EnumName
+      // Emit constructor Enum_Variant(_p0: T0, _p1: T1, ...): EnumName
       let cName = joinMethodName(en.nameView(), ch.nameView());
       let fnNode = newNode(NodeKind.Fn, ch.line, ch.col);
       fnNode.namePtr = cName.data as usize;
@@ -657,26 +811,57 @@ export extend Elaborator {
       pTag.right = pTagVal;
       appendChild(recNode, pTag);
 
-      let pVal = newNode(NodeKind.Prop, ch.line, ch.col);
-      pVal.namePtr = "val" as usize; // "val"
-      pVal.nameLen = 3;
-      if (vnTy != null) {
-        let prmNode = newNode(NodeKind.Param, ch.line, ch.col);
-        prmNode.namePtr = "v" as usize; // "v"
-        prmNode.nameLen = 1;
-        prmNode.typeNode = vnTy;
+      let fIdx = 0;
+      let firstFieldTy: AstNode? = null;
+      let fCur = fieldsHead;
+      while (fCur != null) {
+        let fTy = fCur.typeNode;
+        if (firstFieldTy == null) firstFieldTy = fTy;
+        let fieldName = makeVariantFieldName(tagVal, fIdx);
+        let paramName = makeVariantParamName(fIdx);
+
+        // Add typed field `_v<tag>_<idx>: T` to the value struct
+        let sf = newNode(NodeKind.Field, fCur.line, fCur.col);
+        sf.namePtr = fieldName.data as usize;
+        sf.nameLen = fieldName.len as i32;
+        sf.typeNode = fTy;
+        appendChild(en, sf);
+
+        // Add parameter `_p<idx>: T` to constructor function
+        let prmNode = newNode(NodeKind.Param, fCur.line, fCur.col);
+        prmNode.namePtr = paramName.data as usize;
+        prmNode.nameLen = paramName.len as i32;
+        prmNode.typeNode = fTy;
         appendChild(fnNode, prmNode);
 
-        let argId = newNode(NodeKind.Ident, ch.line, ch.col);
-        argId.namePtr = "v" as usize;
-        argId.nameLen = 1;
+        // Initialize `_v<tag>_<idx>: _p<idx>` in RecordLit
+        let pVal = newNode(NodeKind.Prop, fCur.line, fCur.col);
+        pVal.namePtr = fieldName.data as usize;
+        pVal.nameLen = fieldName.len as i32;
+        let argId = newNode(NodeKind.Ident, fCur.line, fCur.col);
+        argId.namePtr = paramName.data as usize;
+        argId.nameLen = paramName.len as i32;
         pVal.right = argId;
-      } else {
-        let zVal = newNode(NodeKind.Int, ch.line, ch.col);
-        zVal.intVal = 0;
-        pVal.right = zVal;
+        appendChild(recNode, pVal);
+
+        fIdx += 1;
+        fCur = fCur.next;
       }
-      appendChild(recNode, pVal);
+
+      let ev = EnumVariantInfo {
+        namePtr: ch.namePtr,
+        nameLen: ch.nameLen,
+        enumNamePtr: en.namePtr,
+        enumNameLen: en.nameLen,
+        tag: tagVal,
+        hasPayload: 1 if fIdx > 0 else 0,
+        isTaggedEnum: 1,
+        payloadCount: fIdx,
+        payloadFields: fieldsHead,
+        payloadTypeNode: firstFieldTy,
+        next: this.firstEnumVar,
+      };
+      this.firstEnumVar = ev;
 
       let blkNode = newNode(NodeKind.Block, ch.line, ch.col);
       let retStmt = newNode(NodeKind.Return, ch.line, ch.col);
@@ -687,5 +872,6 @@ export extend Elaborator {
 
       ch = nextV;
     }
+    setElabEnumVars(this.firstEnumVar);
   }
 }

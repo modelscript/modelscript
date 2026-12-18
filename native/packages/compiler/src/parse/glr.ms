@@ -243,6 +243,43 @@ function makeSplitGtToken(synTokPtr: usize, origTok: Token, gtTokKind: i32, offs
   return t;
 }
 
+function glrStepWithContextual(
+  tblPtr: usize,
+  arenaPtr: CstArena,
+  head: usize,
+  termIdx: i32,
+  identTermIdx: i32,
+  tok: Token,
+  synIdentTokPtr: usize,
+  accOut: i32*
+): usize {
+  let idTok = synIdentTokPtr as Token;
+  idTok.kind = LEX_IDENT;
+  idTok.start = tok.start;
+  idTok.end = tok.end;
+
+  let idInput = cloneStackList(head, 4);
+  let kwHead = glrStepToken(tblPtr, arenaPtr, head, termIdx, tok, accOut);
+  let kwAcc = accOut[0];
+  let idHead = glrStepToken(tblPtr, arenaPtr, idInput, identTermIdx, idTok, accOut);
+  let idAcc = accOut[0];
+
+  if (kwAcc >= 0) {
+    accOut[0] = kwAcc;
+  } else {
+    accOut[0] = idAcc;
+  }
+
+  if (kwHead == 0) return idHead;
+  if (idHead == 0) return kwHead;
+  let tail = kwHead;
+  while ((tail as GlrStack).next != 0) {
+    tail = (tail as GlrStack).next;
+  }
+  (tail as GlrStack).next = idHead;
+  return kwHead;
+}
+
 export function glrParse(
   tblPtr: usize,
   lex: DslLexer,
@@ -307,7 +344,10 @@ export function glrParse(
   let needLoopReset = false;
   let gtTokKind = 1000 + '>';
   let gtTermIdx = (((tokLutPtr as u8*)[gtTokKind] as i32) if useByteLut else (tokLutPtr as i32*)[gtTokKind]) - 1;
+  let identTermIdx = (((tokLutPtr as u8*)[LEX_IDENT] as i32) if useByteLut else (tokLutPtr as i32*)[LEX_IDENT]) - 1;
+  let hasContextual = lex.hasContextualKeywords() if (lex as usize) != 0 else false;
   let synTokPtr = scratchAlloc(sizeof(Token));
+  let synIdentTokPtr = scratchAlloc(sizeof(Token));
   let splitGtOffset = 0;
   let loopScMark = scratchMark();
   let markCap = 64;
@@ -331,7 +371,8 @@ export function glrParse(
     let nextHead: usize = 0;
     let acceptedNode = -1;
 
-    if (activeHead != 0 && (activeHead as GlrStack).next == 0 && termIdx >= 0) {
+    let isCtxTok = hasContextual && identTermIdx >= 0 && lex.isContextualTok(tk);
+    if (activeHead != 0 && (activeHead as GlrStack).next == 0 && termIdx >= 0 && !isCtxTok) {
       if (activeHead != singleStack) {
         let prevCap = (singleStack as GlrStack).cap;
         copyStackInto(activeHead, singleStack);
@@ -597,7 +638,9 @@ export function glrParse(
           uIdxPtr = uCur.idxPtr;
           uStPtr = uCur.stPtr;
           uNdPtr = uCur.ndPtr;
-          if (termIdx < 0) {
+          let nextIsCtx = hasContextual && identTermIdx >= 0 && lex.isContextualTok(tk);
+          if (termIdx < 0 || nextIsCtx) {
+            if (nextIsCtx) fallBackGlr = true;
             uCur.watermark = uWatermark;
             uCur.count = 0;
             s.depth = sDepth;
@@ -652,14 +695,22 @@ export function glrParse(
 
       if (fallBackGlr) {
         if ((accOut as usize) == 0) accOut = scratchAlloc(4) as i32*;
-        nextHead = glrStepToken(tblPtr, arenaPtr, activeHead, termIdx, tok, accOut);
+        if (hasContextual && identTermIdx >= 0 && lex.isContextualTok(tk)) {
+          nextHead = glrStepWithContextual(tblPtr, arenaPtr, activeHead, termIdx, identTermIdx, tok, synIdentTokPtr, accOut);
+        } else {
+          nextHead = glrStepToken(tblPtr, arenaPtr, activeHead, termIdx, tok, accOut);
+        }
         acceptedNode = accOut[0];
       }
     } else {
       hasPrevBackup = false;
       savedHead = cloneStackList(activeHead, 4);
       if ((accOut as usize) == 0) accOut = scratchAlloc(4) as i32*;
-      nextHead = glrStepToken(tblPtr, arenaPtr, activeHead, termIdx, tok, accOut);
+      if (hasContextual && identTermIdx >= 0 && lex.isContextualTok(tk)) {
+        nextHead = glrStepWithContextual(tblPtr, arenaPtr, activeHead, termIdx, identTermIdx, tok, synIdentTokPtr, accOut);
+      } else {
+        nextHead = glrStepToken(tblPtr, arenaPtr, activeHead, termIdx, tok, accOut);
+      }
       acceptedNode = accOut[0];
     }
 

@@ -17,7 +17,7 @@ import {
   newNode,
 } from "../ir/ast";
 import { diagErrorAt } from "../diag";
-import { TK_ANDAND, TK_EQEQ, TK_LT, TK_PLUSEQ } from "../parse/tokens";
+import { TK_ANDAND, TK_EQEQ, TK_LT, TK_LTE, TK_OROR, TK_PLUSEQ } from "../parse/tokens";
 import {
   EnumVariantInfo,
   elaborateEntity,
@@ -26,6 +26,8 @@ import {
   isEqOrConnectName,
   lowerImplDecl,
   makeTempName,
+  setElabEnumVars,
+  synthesizeDefaultInterfaceMethods,
 } from "./decls";
 import {
   Elaborator,
@@ -190,6 +192,11 @@ export extend Elaborator {
   }
 
   lowerStmtMatch(node: AstNode): void {
+    let scrutEnum = this.inferScrutineeEnumName(node.left);
+    if (this.shouldDeferGenericMatch(node, scrutEnum)) {
+      return;
+    }
+
     let scrName = makeTempName('m', 'a', this.matchTempCounter); // "_maN"
     this.matchTempCounter += 1;
 
@@ -204,13 +211,9 @@ export extend Elaborator {
     let arm = node.firstChild;
     while (arm != null) {
       let nextArm = arm.next;
-      let ev = this.findEnumVar(arm.nameView()) if (arm.op != 1 && arm.op != 2) else null;
-      let isTagged = ev != null && ev.isTaggedEnum != 0;
+      let ev = this.resolvePatternEnumVar(arm, scrutEnum) if arm.op == 0 else null;
       let savedLocH = this.localHead;
-      if (arm.op != 1 && arm.op != 2 && arm.extPtr != 0 && arm.extLen > 0) {
-        let payTy = ev.payloadTypeNode if (ev != null && isTagged) else null;
-        this.recordElabLocal(arm.extView(), payTy, null);
-      }
+      if (arm.op == 0) this.recordPatternBindings(arm, ev);
       let gHoist = newNode(NodeKind.Block, arm.line, arm.col);
       let ae = arm.extra;
       let ar = arm.right;
@@ -237,59 +240,47 @@ export extend Elaborator {
         lastIf = ifN;
       } else {
         let armBlk = newNode(NodeKind.Block, arm.line, arm.col);
-        let lhsExpr: AstNode? = null;
-        let rhsExpr: AstNode? = null;
-        let idScr = makeIdentView(scrName, arm.line, arm.col);
-        let hasBind = isTagged && arm.extPtr != 0 && arm.extLen > 0;
-
-        if (arm.op == 1) {
-          lhsExpr = idScr;
-          rhsExpr = makeInt(arm.intVal, arm.line, arm.col);
+        let cmpNode: AstNode? = null;
+        if (arm.op == 3) {
+          let alt = arm.firstChild;
+          while (alt != null) {
+            let altEv = this.resolvePatternEnumVar(alt, scrutEnum) if alt.op == 0 else null;
+            if (altEv != null) {
+              matchedEnumPtr = altEv.enumNamePtr;
+              matchedEnumLen = altEv.enumNameLen;
+            }
+            let altCond = this.buildPatternAtomCond(alt, altEv, scrName);
+            if (cmpNode == null) cmpNode = altCond;
+            else cmpNode = makeElabBin(TK_OROR, cmpNode, altCond, alt.line, alt.col);
+            alt = alt.next;
+          }
+          if (cmpNode == null) cmpNode = makeInt(0, arm.line, arm.col);
         } else {
           if (ev != null) {
             matchedEnumPtr = ev.enumNamePtr;
             matchedEnumLen = ev.enumNameLen;
           }
-          if (ev != null && isTagged) {
-            let memTag = newNode(NodeKind.Member, arm.line, arm.col);
-            memTag.left = idScr;
-            memTag.namePtr = "tag" as usize; // "tag"
-            memTag.nameLen = 3;
-            lhsExpr = memTag;
-            rhsExpr = makeInt(ev.tag, arm.line, arm.col);
-
-            if (hasBind) {
-              let bindScr = makeIdentView(scrName, arm.line, arm.col);
-              let memVal = newNode(NodeKind.Member, arm.line, arm.col);
-              memVal.left = bindScr;
-              memVal.namePtr = "val" as usize; // "val"
-              memVal.nameLen = 3;
-              let bindLet = makeLet(arm.extPtr, arm.extLen, memVal, arm.line, arm.col);
-              appendChild(armBlk, bindLet);
-            }
-          } else if (ev != null) {
-            lhsExpr = idScr;
-            rhsExpr = makeInt(ev.tag, arm.line, arm.col);
-          } else {
-            lhsExpr = idScr;
-            rhsExpr = makeIdent(arm.namePtr, arm.nameLen, arm.line, arm.col);
+          cmpNode = this.buildPatternAtomCond(arm, ev, scrName);
+          if (arm.op == 0) {
+            this.emitPatternBindingLets(arm, ev, scrName, armBlk, arm.line, arm.col);
           }
         }
         if (ar != null) appendChild(armBlk, ar);
 
-        let cmpNode = makeElabBin(TK_EQEQ, lhsExpr, rhsExpr, arm.line, arm.col);
         if (ae != null) {
+          let gBlk = newNode(NodeKind.Block, arm.line, arm.col);
+          let gHasBind = false;
+          if (arm.op == 0) {
+            gHasBind = this.emitPatternBindingLets(arm, ev, scrName, gBlk, arm.line, arm.col);
+          }
           let gExpr: AstNode = ae;
-          if (gHoist.firstChild != null || hasBind) {
-            let gBlk = newNode(NodeKind.Block, arm.line, arm.col);
-            gBlk.firstChild = gHoist.firstChild;
-            if (hasBind) {
-              let gScr = makeIdentView(scrName, arm.line, arm.col);
-              let gMemVal = newNode(NodeKind.Member, arm.line, arm.col);
-              gMemVal.left = gScr;
-              gMemVal.namePtr = "val" as usize;
-              gMemVal.nameLen = 3;
-              appendChild(gBlk, makeLet(arm.extPtr, arm.extLen, gMemVal, arm.line, arm.col));
+          if (gHoist.firstChild != null || gHasBind) {
+            let hc = gHoist.firstChild;
+            while (hc != null) {
+              let nxtH = hc.next;
+              hc.next = null;
+              appendChild(gBlk, hc);
+              hc = nxtH;
             }
             appendChild(gBlk, ae);
             gExpr = gBlk;
@@ -306,30 +297,7 @@ export extend Elaborator {
       arm = nextArm;
     }
 
-    if (matchedEnumPtr != 0 && !hasDefault) {
-      let evCur = this.firstEnumVar;
-      while (evCur != null) {
-        if (evCur.enumNameLen == matchedEnumLen && bytesSliceEqual(evCur.enumNamePtr, evCur.enumNameLen, matchedEnumPtr, matchedEnumLen)) {
-          let covered = false;
-          let ca = node.firstChild;
-          while (ca != null) {
-            if (ca.op != 1 && ca.op != 2 && ca.extra == null) {
-              let caEv = this.findEnumVar(ca.nameView());
-              if (caEv != null && caEv.tag == evCur.tag) {
-                covered = true;
-                break;
-              }
-            }
-            ca = ca.next;
-          }
-          if (!covered) {
-            diagErrorAt(StringView.new(0, 0), node.line, node.col, StringView.fromCString("non-exhaustive switch on enum: missing variant" as usize));
-            exit(1);
-          }
-        }
-        evCur = evCur.next;
-      }
-    }
+    this.checkMatchExhaustive(node, matchedEnumPtr, matchedEnumLen, hasDefault, scrutEnum);
 
     if (lastIf != null && defaultBody != null) {
       lastIf.extra = defaultBody;
@@ -347,14 +315,37 @@ export extend Elaborator {
   lowerStmtForIn(node: AstNode): void {
     let hoistBlk = newNode(NodeKind.Block, node.line, node.col);
     this.lowerExprInStmt(node.left, hoistBlk);
-    if (node.op == 1 && node.firstChild != null) {
+    let iterNodePre = node.left;
+    let iterElemTy: AstNode? = null;
+    if (iterNodePre != null) {
+      if (iterNodePre.kind == NodeKind.Range) {
+        iterElemTy = makeType("i32" as usize, 3, node.line, node.col);
+      } else {
+        let preTy = this.inferTypeNodeFromExpr(iterNodePre);
+        if (preTy != null && preTy.kind == NodeKind.TypeNamed) {
+          let pfc = preTy.firstChild;
+          if (
+            pfc != null &&
+            (preTy.hasName(StringView.fromCString("Slice" as usize)) ||
+              preTy.hasName(StringView.fromCString("Vector" as usize)) ||
+              preTy.hasName(StringView.fromCString("Deque" as usize)) ||
+              preTy.hasName(StringView.fromCString("HashSet" as usize)))
+          ) {
+            iterElemTy = cloneAstSubstIdent(pfc, 0, 0, 0, 0);
+          } else if (preTy.hasName(StringView.fromCString("StringView" as usize))) {
+            iterElemTy = makeType("u8" as usize, 2, node.line, node.col);
+          }
+        }
+      }
+    }
+    if ((node.op == 1 || node.op == 2) && node.firstChild != null) {
       let bc: AstNode? = node.firstChild;
       while (bc != null) {
         this.recordElabLocal(bc.nameView(), null, null);
         bc = bc.next;
       }
     } else {
-      this.recordElabLocal(node.nameView(), null, null);
+      this.recordElabLocal(node.nameView(), iterElemTy, null);
     }
     this.lowerStmtNode(node.right);
     let iterNode = node.left;
@@ -365,9 +356,10 @@ export extend Elaborator {
       let vPtr = node.namePtr;
       let vLen = node.nameLen;
       let bodyStmt = node.right;
+      let cmpOp = TK_LTE if iterNode.op == 1 else TK_LT;
       node.kind = NodeKind.For;
       node.extra = makeLet(vPtr, vLen, loExpr, node.line, node.col);
-      node.left = makeElabBin(TK_LT, makeIdent(vPtr, vLen, node.line, node.col), hiExpr, node.line, node.col);
+      node.left = makeElabBin(cmpOp, makeIdent(vPtr, vLen, node.line, node.col), hiExpr, node.line, node.col);
       let sn = newNode(NodeKind.Assign, node.line, node.col);
       sn.op = TK_PLUSEQ;
       sn.left = makeIdent(vPtr, vLen, node.line, node.col);
@@ -412,7 +404,8 @@ export extend Elaborator {
       appendChild(hoistBlk, makeLetView(aName, iterNode, node.line, node.col));
       let idxNode = makeElabIdx(aName, makeIdentView(iName, node.line, node.col), node.line, node.col);
       let bodyBlk = newNode(NodeKind.Block, node.line, node.col);
-      if (node.op == 1 && node.firstChild != null) {
+      if ((node.op == 1 || node.op == 2) && node.firstChild != null) {
+        let isStructDestr = node.op == 2;
         let feName = makeElabTempName('f', 'e', 'l', tid); // _fel_N
         let feTy: AstNode? = cloneAstSubstIdent(tupTy, 0, 0, 0, 0) if isTupElem else null;
         appendChild(bodyBlk, makeElabLetView(feName, feTy, idxNode, node.line, node.col));
@@ -422,7 +415,13 @@ export extend Elaborator {
           let bNext = bCur.next;
           if (bCur.nameLen > 0 && !(bCur.nameLen == 1 && (bCur.namePtr as u8*)[0] == '_')) {
             let extExpr: AstNode? = null;
-            if (isTupElem) {
+            if (isStructDestr) {
+              let mp = newNode(NodeKind.Member, node.line, node.col);
+              mp.left = makeIdentView(feName, node.line, node.col);
+              mp.namePtr = bCur.extPtr;
+              mp.nameLen = bCur.extLen;
+              extExpr = mp;
+            } else if (isTupElem) {
               let mp = newNode(NodeKind.Member, node.line, node.col);
               let fName = makeTupFieldName(bIdx);
               mp.left = makeIdentView(feName, node.line, node.col);
@@ -606,13 +605,34 @@ export extend Elaborator {
     let hoistBlk = newNode(NodeKind.Block, node.line, node.col);
     this.lowerStmtExprs(node, hoistBlk);
     let bindsHead = node.firstChild;
+    let isStructDestr = node.op == 2;
     node.kind = NodeKind.Block;
     node.op = 0;
     node.firstChild = hoistBlk.firstChild;
     let nr = node.right;
     let nrLeft = nr.left if nr != null else null;
     let rhsTup = nr != null && nr.kind == NodeKind.RecordLit && nrLeft != null && isTupStructName(nrLeft.nameView());
-    if (nr != null && rhsTup) {
+    if (isStructDestr && nr != null) {
+      let tid = this.freshCompTempId();
+      let dName = makeElabTempName('d', 't', 'p', tid); // _dtp_N
+      this.recordElabLocal(dName, node.typeNode, nr);
+      appendChild(node, makeElabLetView(dName, node.typeNode, nr, node.line, node.col));
+      node.typeNode = null;
+      let bCur = bindsHead;
+      while (bCur != null) {
+        let nxtB = bCur.next;
+        if (bCur.nameLen > 0 && !(bCur.nameLen == 1 && (bCur.namePtr as u8*)[0] == '_')) {
+          let mp = newNode(NodeKind.Member, bCur.line, bCur.col);
+          mp.left = makeIdentView(dName, bCur.line, bCur.col);
+          mp.namePtr = bCur.extPtr;
+          mp.nameLen = bCur.extLen;
+          let lNode = makeLet(bCur.namePtr, bCur.nameLen, mp, bCur.line, bCur.col);
+          this.recordElabLocal(bCur.nameView(), null, mp);
+          appendChild(node, lNode);
+        }
+        bCur = nxtB;
+      }
+    } else if (nr != null && rhsTup) {
       let bCur = bindsHead;
       let pCur = nr.firstChild;
       while (bCur != null && pCur != null) {
@@ -709,7 +729,7 @@ export extend Elaborator {
       this.lowerStmtBlock(stmt);
       return;
     }
-    if (k == NodeKind.Let && stmt.op == 1 && stmt.firstChild != null) {
+    if (k == NodeKind.Let && (stmt.op == 1 || stmt.op == 2) && stmt.firstChild != null) {
       this.lowerStmtLet(stmt);
       return;
     }
@@ -761,6 +781,11 @@ export extend Elaborator {
     if (k == NodeKind.Defer) {
       this.lowerStmtNode(stmt.right);
       if (sleft != null) this.lowerStmtNode(sleft);
+      return;
+    }
+    if (k == NodeKind.Try) {
+      if (sleft != null) this.lowerStmtNode(sleft);
+      if (stmt.right != null) this.lowerStmtNode(stmt.right);
       return;
     }
     if (k == NodeKind.For) {
@@ -933,6 +958,9 @@ export extend Elaborator {
       cur = nxt;
     }
 
+    // Synthesize default interface methods for implementing structs/classes before lowering function bodies
+    synthesizeDefaultInterfaceMethods(prog);
+
     // Lower statement-level comptime if, with, and match across all functions (including hoisted methods/impls)
     cur = prog.firstChild;
     while (cur != null) {
@@ -958,6 +986,7 @@ export extend Elaborator {
 }
 
 export function elaborateProgram(prog: AstNode): void {
+  setElabEnumVars(null);
   let elab = new Elaborator(prog);
   elab.run();
 }

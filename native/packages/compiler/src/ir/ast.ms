@@ -11,6 +11,7 @@ export const DECL_FLAG_PRIVATE: i32 = 32;
 export const DECL_FLAG_PROTECTED: i32 = 64;
 export const DECL_FLAG_STATIC: i32 = 128;
 export const DECL_FLAG_OVERRIDE: i32 = 256;
+export const DECL_FLAG_RETHROWS: i32 = 512;
 
 // Node kinds
 export enum NodeKind {
@@ -121,6 +122,7 @@ export class AstNode {
   isPrivate(): bool { return (this.op & DECL_FLAG_PRIVATE) != 0; }
   isProtected(): bool { return (this.op & DECL_FLAG_PROTECTED) != 0; }
   isOverride(): bool { return (this.op & DECL_FLAG_OVERRIDE) != 0; }
+  isRethrows(): bool { return (this.op & DECL_FLAG_RETHROWS) != 0; }
   fnTypeParams(): AstNode? { return this.left; }
   fnRetType(): AstNode? { return this.extra; }
   fnBody(): AstNode? { return this.right; }

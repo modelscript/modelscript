@@ -96,6 +96,7 @@ export class DslLexer {
   indentEnabled: i32;
   activeLangMask: i32;
   singleQuoteIdent: i32;
+  contextualFlags: usize;
 
   constructor(srcPtr: usize, srcLen: i32) {
     this.srcPtr = srcPtr;
@@ -114,6 +115,25 @@ export class DslLexer {
     this.indentEnabled = 0;
     this.activeLangMask = LANG_EN | LANG_AR;
     this.singleQuoteIdent = 0;
+    this.contextualFlags = 0;
+  }
+
+  addContextualKeywordView(word: StringView, kind: i32): void {
+    this.addKeywordView(word, kind);
+    if (kind >= 0 && kind < 1024) {
+      if (this.contextualFlags == 0) {
+        this.contextualFlags = alloc(1024);
+      }
+      (this.contextualFlags as u8*)[kind] = 1 as u8;
+    }
+  }
+
+  hasContextualKeywords(): bool {
+    return this.contextualFlags != 0;
+  }
+
+  isContextualTok(kind: i32): bool {
+    return this.contextualFlags != 0 && kind >= 0 && kind < 1024 && ((this.contextualFlags as u8*)[kind] as i32) != 0;
   }
 
   setCaseInsensitive(enabled: i32): void {

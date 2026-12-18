@@ -103,6 +103,11 @@ export class Vector<T> {
     return this.len == 0;
   }
 
+  // Returns a fat slice view over the vector's initialized elements `[0, len)`.
+  asSlice(): T[] {
+    return this.data[0..this.len];
+  }
+
   get(idx: isize): T {
     if (idx < 0 || idx >= this.len) panic("Vector.get: index out of bounds" as u8*);
     return this.data[idx];

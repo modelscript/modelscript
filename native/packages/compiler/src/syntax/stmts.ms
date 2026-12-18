@@ -3,7 +3,7 @@
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc, scratchAlloc } from "@modelscript/std/mem/arena";
 import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
-import { TK_EQEQ, TK_OROR } from "../parse/tokens";
+import { TK_ANDAND, TK_EQEQ, TK_OROR } from "../parse/tokens";
 import { LEX_IDENT, LEX_INT } from "../parse/lexer";
 import { CST_ERROR } from "../parse/cst";
 import {
@@ -30,6 +30,7 @@ import {
   CST_R_PREFIX_DECL,
   CST_R_RETURN_STMT,
   CST_R_THROW_STMT,
+  CST_R_TRY_BLOCK_STMT,
   CST_R_DELETE_STMT,
   CST_R_STMT,
   CST_R_STMT_EXPR,
@@ -51,67 +52,60 @@ import {} from "./members";
 import {} from "./exprs";
 
 export extend CstLoweringContext {
-  // Classify a case_arm pattern/expr: 0=invalid, 1=int, 2=negInt, 3=Enum.Variant, 4=Ident
-  private classifySwitchCasePattern(patId: i32, outLeafPtr: i32*): i32 {
+  // Classify a single pattern_atom for enum-switch detection:
+  // 0=invalid, 1=int/negInt, 3=Enum.Variant or Variant(...), 4=Ident
+  private classifySwitchCaseAtom(atomId: i32): i32 {
+    let pav = this.children(atomId);
+    if (pav.count == 1 && this.node(pav.items[0]).kind == LEX_INT) return 1;
+    if (pav.count == 2 && this.litEq(pav.items[0], "-" as usize) && this.node(pav.items[1]).kind == LEX_INT) return 1;
+    if (
+      pav.count >= 3 &&
+      this.node(pav.items[0]).kind == LEX_IDENT &&
+      this.litEq(pav.items[1], "." as usize) &&
+      this.node(pav.items[2]).kind == LEX_IDENT
+    ) {
+      return 3;
+    }
+    if (pav.count >= 3 && this.node(pav.items[0]).kind == LEX_IDENT && this.litEq(pav.items[1], "(" as usize)) {
+      return 3;
+    }
+    if (pav.count == 1 && this.node(pav.items[0]).kind == LEX_IDENT) return 4;
+    return 0;
+  }
+
+  // Classify a case_arm pattern/expr: 0=invalid, 1=int/negInt, 3=hasEnumOrCtor, 4=Ident
+  private classifySwitchCasePattern(patId: i32): i32 {
     let pk = this.node(patId).kind;
-    if (pk == LEX_INT) {
-      outLeafPtr[0] = patId;
-      return 1;
-    }
-    if (pk == LEX_IDENT) {
-      outLeafPtr[0] = patId;
-      return 4;
-    }
+    if (pk == LEX_INT) return 1;
+    if (pk == LEX_IDENT) return 4;
     if (pk == CST_R_PATTERN) {
       let pv = this.children(patId);
-      if (pv.count != 1 || this.node(pv.items[0]).kind != CST_R_PATTERN_ATOM) return 0;
-      let pav = this.children(pv.items[0]);
-      if (pav.count == 1 && this.node(pav.items[0]).kind == LEX_INT) {
-        outLeafPtr[0] = pav.items[0];
-        return 1;
+      let seenAny = false;
+      let hasEnum = false;
+      for (let i = 0; i < pv.count; i++) {
+        if (this.node(pv.items[i]).kind != CST_R_PATTERN_ATOM) continue;
+        seenAny = true;
+        let ak = this.classifySwitchCaseAtom(pv.items[i]);
+        if (ak == 0) return 0;
+        if (ak == 3) hasEnum = true;
       }
-      if (pav.count == 2 && this.litEq(pav.items[0], "-" as usize) && this.node(pav.items[1]).kind == LEX_INT) {
-        outLeafPtr[0] = pav.items[1];
-        return 2;
-      }
-      if (
-        pav.count == 3 &&
-        this.node(pav.items[0]).kind == LEX_IDENT &&
-        this.litEq(pav.items[1], "." as usize) &&
-        this.node(pav.items[2]).kind == LEX_IDENT
-      ) {
-        outLeafPtr[0] = pav.items[2];
-        return 3;
-      }
-      if (pav.count == 1 && this.node(pav.items[0]).kind == LEX_IDENT) {
-        outLeafPtr[0] = pav.items[0];
-        return 4;
-      }
-      return 0;
+      if (!seenAny) return 0;
+      if (hasEnum) return 3;
+      return 1;
     }
     if (pk == CST_R_EXPR) {
       let ev = this.children(patId);
-      if (ev.count == 1 && this.node(ev.items[0]).kind == LEX_INT) {
-        outLeafPtr[0] = ev.items[0];
-        return 1;
-      }
-      if (ev.count == 2 && this.litEq(ev.items[0], "-" as usize) && this.node(ev.items[1]).kind == LEX_INT) {
-        outLeafPtr[0] = ev.items[1];
-        return 2;
-      }
+      if (ev.count == 1 && this.node(ev.items[0]).kind == LEX_INT) return 1;
+      if (ev.count == 2 && this.litEq(ev.items[0], "-" as usize) && this.node(ev.items[1]).kind == LEX_INT) return 1;
       if (
         ev.count == 3 &&
         this.node(ev.items[0]).kind == LEX_IDENT &&
         this.litEq(ev.items[1], "." as usize) &&
         this.node(ev.items[2]).kind == LEX_IDENT
       ) {
-        outLeafPtr[0] = ev.items[2];
         return 3;
       }
-      if (ev.count == 1 && this.node(ev.items[0]).kind == LEX_IDENT) {
-        outLeafPtr[0] = ev.items[0];
-        return 4;
-      }
+      if (ev.count == 1 && this.node(ev.items[0]).kind == LEX_IDENT) return 4;
       return 0;
     }
     return 0;
@@ -119,19 +113,25 @@ export extend CstLoweringContext {
 
   private tryLowerEnumSwitchAsMatchCst(id: i32, cv: CstNodeList): AstNode? {
     let hasEnumMemberCase = false;
-    let leafBox = scratchAlloc(4) as i32*;
     for (let i = 4; i < cv.count; i++) {
       let cid = cv.items[i];
       let ck = this.node(cid).kind;
       if (ck == CST_R_CASE_ARM) {
         let av = this.children(cid);
-        if (av.count < 3 || !this.litEq(av.items[2], ":" as usize)) return null;
+        let colonIdx = -1;
+        for (let ci = 2; ci < av.count; ci++) {
+          if (this.litEq(av.items[ci], ":" as usize)) {
+            colonIdx = ci;
+            break;
+          }
+        }
+        if (colonIdx < 0) return null;
         let stmtCount = 0;
-        for (let j = 3; j < av.count; j++) {
+        for (let j = colonIdx + 1; j < av.count; j++) {
           if (this.node(av.items[j]).kind == CST_R_STMT) stmtCount += 1;
         }
         if (stmtCount == 0) return null;
-        let patKind = this.classifySwitchCasePattern(av.items[1], leafBox);
+        let patKind = this.classifySwitchCasePattern(av.items[1]);
         if (patKind == 0) return null;
         if (patKind == 3) hasEnumMemberCase = true;
       }
@@ -150,22 +150,17 @@ export extend CstLoweringContext {
         let av = this.children(cid);
         let arm = newNode(NodeKind.Prop, 1, 1);
         this.setNodeSpan(arm, cid);
-        let patKind = this.classifySwitchCasePattern(av.items[1], leafBox);
-        let leafId = leafBox[0];
-        if (patKind == 1) {
-          arm.op = 1;
-          arm.intVal = this.parseInt(leafId);
-        } else if (patKind == 2) {
-          arm.op = 1;
-          arm.intVal = -this.parseInt(leafId);
-        } else {
-          arm.op = 0;
-          arm.namePtr = this.textPtr(leafId);
-          arm.nameLen = this.textLen(leafId);
+        this.lowerPatternIntoArm(av.items[1], arm);
+        let colonIdx = 2;
+        while (colonIdx < av.count && !this.litEq(av.items[colonIdx], ":" as usize)) {
+          if (!this.litEq(av.items[colonIdx], "if" as usize)) {
+            arm.extra = this.lowerExprCst(av.items[colonIdx]);
+          }
+          colonIdx += 1;
         }
         let armBlk = newNode(NodeKind.Block, 1, 1);
         this.setNodeSpan(armBlk, cid);
-        for (let j = 3; j < av.count; j++) {
+        for (let j = colonIdx + 1; j < av.count; j++) {
           if (this.node(av.items[j]).kind == CST_R_STMT) {
             appendChild(armBlk, this.lowerStmtCst(av.items[j]));
           }
@@ -233,8 +228,7 @@ export extend CstLoweringContext {
         let patId = cv.items[idx + 1];
         let pk = this.node(patId).kind;
         if (pk == CST_R_PATTERN || pk == CST_R_PATTERN_DESTRUCTURE) {
-          n.op = 1;
-          this.collectPatternIdentsInto(patId, n);
+          this.lowerPatternDestructureInto(patId, n);
         } else {
           n.namePtr = this.textPtr(patId);
           n.nameLen = this.textLen(patId);
@@ -256,6 +250,34 @@ export extend CstLoweringContext {
         p.left = this.lowerExprCst(cv.items[1]);
       }
       return p;
+    }
+    if (k == CST_R_TRY_BLOCK_STMT) {
+      let cv = this.children(id);
+      let tn = newNode(NodeKind.Try, 1, 1);
+      this.setNodeSpan(tn, id);
+      tn.op = 3; // block `try { ... } catch [(e)] { ... }`
+      let seenTryBlk = false;
+      let i = 0;
+      while (i < cv.count) {
+        let cid = cv.items[i];
+        let ck = this.node(cid).kind;
+        if (ck == CST_R_BLOCK) {
+          if (!seenTryBlk) {
+            tn.left = this.lowerBlockCst(cid);
+            seenTryBlk = true;
+          } else {
+            tn.right = this.lowerBlockCst(cid);
+          }
+        } else if (seenTryBlk && this.litEq(cid, "(" as usize) && i + 1 < cv.count) {
+          let varTok = cv.items[i + 1];
+          tn.namePtr = this.textPtr(varTok);
+          tn.nameLen = this.textLen(varTok);
+          i += 2;
+          continue;
+        }
+        i += 1;
+      }
+      return tn;
     }
     if (k == CST_R_DELETE_STMT) {
       let cv = this.children(id);
@@ -300,8 +322,7 @@ export extend CstLoweringContext {
         let patId = cv.items[inIdx - 1];
         let pk2 = this.node(patId).kind;
         if (pk2 == CST_R_PATTERN || pk2 == CST_R_PATTERN_DESTRUCTURE) {
-          fn2.op = 1;
-          this.collectPatternIdentsInto(patId, fn2);
+          this.lowerPatternDestructureInto(patId, fn2);
         } else {
           fn2.namePtr = this.textPtr(patId);
           fn2.nameLen = this.textLen(patId);
@@ -369,8 +390,16 @@ export extend CstLoweringContext {
         let ck = this.node(cid).kind;
         if (ck == CST_R_CASE_ARM) {
           let av = this.children(cid);
+          let colonIdx = 2;
+          let guardExpr: AstNode? = null;
+          while (colonIdx < av.count && !this.litEq(av.items[colonIdx], ":" as usize)) {
+            if (!this.litEq(av.items[colonIdx], "if" as usize)) {
+              guardExpr = this.lowerExprCst(av.items[colonIdx]);
+            }
+            colonIdx += 1;
+          }
           let armBlk = newNode(NodeKind.Block, 1, 1);
-          for (let j = 3; j < av.count; j++) {
+          for (let j = colonIdx + 1; j < av.count; j++) {
             if (this.node(av.items[j]).kind == CST_R_STMT) {
               let armSt = this.lowerStmtCst(av.items[j]);
               appendChild(armBlk, armSt);
@@ -410,6 +439,13 @@ export extend CstLoweringContext {
             cmp = cmpN;
           }
           if (cmp == null) cmp = newNode(NodeKind.Int, 1, 1);
+          if (guardExpr != null) {
+            let andN = newNode(NodeKind.Binary, 1, 1);
+            andN.op = TK_ANDAND;
+            andN.left = cmp;
+            andN.right = guardExpr;
+            cmp = andN;
+          }
           if (pendingCmp != null) {
             let orN = newNode(NodeKind.Binary, 1, 1);
             orN.op = TK_OROR;

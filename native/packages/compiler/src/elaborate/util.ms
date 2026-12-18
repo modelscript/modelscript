@@ -552,7 +552,18 @@ export class Elaborator {
     }
     let el = expr.left;
     if (expr.kind == NodeKind.RecordLit && el != null && el.kind == NodeKind.Ident) {
-      return makeType(el.namePtr, el.nameLen, line, col);
+      let rt = makeType(el.namePtr, el.nameLen, line, col);
+      let eex = expr.extra;
+      if (eex != null) appendChild(rt, cloneAstSubstIdent(eex, 0, 0, 0, 0));
+      return rt;
+    }
+    if (expr.kind == NodeKind.ArrayLit && expr.op == 0) {
+      let fc = expr.firstChild;
+      let elemTy = this.inferTypeNodeFromExprDepth(fc, depth + 1) if fc != null else makeType("i32" as usize, 3, line, col);
+      if (elemTy == null) elemTy = makeType("i32" as usize, 3, line, col);
+      let pt = makeType("ptr" as usize, 3, line, col);
+      appendChild(pt, elemTy);
+      return pt;
     }
     if (expr.kind == NodeKind.Ident) {
       let lp = this.findElabLocal(expr.nameView());
@@ -566,7 +577,11 @@ export class Elaborator {
       let at = this.inferTypeNodeFromExprDepth(el, depth + 1);
       if (at != null) {
         let atc = at.firstChild;
-        if (at.kind == NodeKind.TypeNamed && at.hasName(StringView.fromCString("ptr" as usize)) && atc != null) {
+        if (
+          at.kind == NodeKind.TypeNamed &&
+          atc != null &&
+          (at.hasName(StringView.fromCString("ptr" as usize)) || at.hasName(StringView.fromCString("Slice" as usize)))
+        ) {
           return cloneAstSubstIdent(atc, 0, 0, 0, 0);
         }
       }
@@ -1447,6 +1462,13 @@ export extend Elaborator {
       let arm = node.firstChild;
       while (arm != null) {
         let b = pushCaptureBound(arm.extView(), innerBound);
+        if (arm.op != 3) {
+          let bc = arm.firstChild;
+          while (bc != null) {
+            if (bc.kind == NodeKind.Ident) b = pushCaptureBound(bc.nameView(), b);
+            bc = bc.next;
+          }
+        }
         let ae = arm.extra;
         let ar = arm.right;
         if (ae != null) this.collectFreeCaptures(ae, paramHead, b, outBox);
@@ -1751,6 +1773,13 @@ function collectMutAssignedInLambdas(node: AstNode?, inLamDepth: i32, lamBound: 
     let arm = node.firstChild;
     while (arm != null) {
       let b = pushCaptureBound(arm.extView(), lamBound) if inLamDepth > 0 else lamBound;
+      if (inLamDepth > 0 && arm.op != 3) {
+        let bc = arm.firstChild;
+        while (bc != null) {
+          if (bc.kind == NodeKind.Ident) b = pushCaptureBound(bc.nameView(), b);
+          bc = bc.next;
+        }
+      }
       let ae = arm.extra;
       let ar = arm.right;
       if (ae != null) collectMutAssignedInLambdas(ae, inLamDepth, b, outBox);
@@ -1864,6 +1893,13 @@ export extend Elaborator {
       while (arm != null) {
         let aMap = activeMap;
         if (arm.extLen > 0) aMap = pushMutRefMap(arm.extView(), StringView.new(0, 0), aMap);
+        if (arm.op != 3) {
+          let bc = arm.firstChild;
+          while (bc != null) {
+            if (bc.kind == NodeKind.Ident) aMap = pushMutRefMap(bc.nameView(), StringView.new(0, 0), aMap);
+            bc = bc.next;
+          }
+        }
         let ae = arm.extra;
         let ar = arm.right;
         if (ae != null) this.rewriteMutExpr(ae, aMap);
@@ -2051,6 +2087,13 @@ export extend Elaborator {
       while (arm != null) {
         let aMap = activeMap;
         if (arm.extLen > 0) aMap = pushMutRefMap(arm.extView(), StringView.new(0, 0), aMap);
+        if (arm.op != 3) {
+          let bc = arm.firstChild;
+          while (bc != null) {
+            if (bc.kind == NodeKind.Ident) aMap = pushMutRefMap(bc.nameView(), StringView.new(0, 0), aMap);
+            bc = bc.next;
+          }
+        }
         let ae = arm.extra;
         let ar = arm.right;
         if (ae != null) this.rewriteMutExpr(ae, aMap);
@@ -2060,7 +2103,12 @@ export extend Elaborator {
       return activeMap;
     }
     if (k == NodeKind.Try) {
-      this.rewriteMutExpr(stmt.left, activeMap);
+      if (stmt.op == 3) {
+        let sl = stmt.left;
+        if (sl != null) this.rewriteMutStmt(sl, mutCapHead, activeMap);
+      } else {
+        this.rewriteMutExpr(stmt.left, activeMap);
+      }
       let tMap = activeMap;
       if (stmt.nameLen > 0) tMap = pushMutRefMap(stmt.nameView(), StringView.new(0, 0), tMap);
       let sr = stmt.right;

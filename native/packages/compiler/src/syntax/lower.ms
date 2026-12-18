@@ -8,6 +8,7 @@ import {
   DECL_FLAG_OVERRIDE,
   DECL_FLAG_PRIVATE,
   DECL_FLAG_PROTECTED,
+  DECL_FLAG_RETHROWS,
   DECL_FLAG_STATIC,
   NodeKind,
   appendChild,
@@ -24,6 +25,7 @@ import {
   CST_R_ENTITY_DECL,
   CST_R_ENUM_DECL,
   CST_R_ENUM_VARIANT,
+  CST_R_ENUM_VARIANT_FIELD,
   CST_R_EXPR,
   CST_R_EXTEND_DECL,
   CST_R_FIELD_DECL,
@@ -68,6 +70,7 @@ import {
   TOK_KW_FUNCTION,
   TOK_KW_IR,
   TOK_KW_MACRO,
+  TOK_KW_RETHROWS,
 } from "../../gen/cst-kinds";
 
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
@@ -147,6 +150,8 @@ export extend CstLoweringContext {
           if (this.node(tv.items[ti]).kind == CST_R_TYPE_REF) {
             fnNode.throwsType = this.lowerTypeRefCst(tv.items[ti]);
             break;
+          } else if (this.tokIs(tv.items[ti], TOK_KW_RETHROWS) || this.litEq(tv.items[ti], "rethrows" as usize)) {
+            flags = flags | DECL_FLAG_RETHROWS;
           }
         }
       } else if (ck == CST_R_WHERE_CLAUSE) {
@@ -384,6 +389,10 @@ export extend CstLoweringContext {
         en.nameLen = this.textLen(ev.items[j]);
         j += 1;
       }
+      if (j < ev.count && this.node(ev.items[j]).kind == CST_R_TYPE_PARAMS) {
+        en.left = this.lowerTypeParamsList(ev.items[j]);
+        j += 1;
+      }
       for (let k = j; k < ev.count; k++) {
         if (this.node(ev.items[k]).kind == CST_R_ENUM_VARIANT) {
           let vv = this.children(ev.items[k]);
@@ -395,7 +404,24 @@ export extend CstLoweringContext {
             for (let m = 1; m < vv.count; m++) {
               let mk = this.node(vv.items[m]).kind;
               if (mk == CST_R_EXPR) vn.right = this.lowerExprCst(vv.items[m]);
-              else if (mk == CST_R_TYPE_REF) vn.typeNode = this.lowerTypeRefCst(vv.items[m]);
+              else if (mk == CST_R_TYPE_REF) {
+                let fn2 = newNode(NodeKind.Field, 1, 1);
+                this.setNodeSpan(fn2, vv.items[m]);
+                fn2.typeNode = this.lowerTypeRefCst(vv.items[m]);
+                appendChild(vn, fn2);
+              } else if (mk == CST_R_ENUM_VARIANT_FIELD) {
+                let fv = this.children(vv.items[m]);
+                let fn2 = newNode(NodeKind.Field, 1, 1);
+                this.setNodeSpan(fn2, vv.items[m]);
+                if (fv.count >= 3 && this.litEq(fv.items[1], ":" as usize)) {
+                  fn2.namePtr = this.textPtr(fv.items[0]);
+                  fn2.nameLen = this.textLen(fv.items[0]);
+                  fn2.typeNode = this.lowerTypeRefCst(fv.items[2]);
+                } else if (fv.count >= 1 && this.node(fv.items[0]).kind == CST_R_TYPE_REF) {
+                  fn2.typeNode = this.lowerTypeRefCst(fv.items[0]);
+                }
+                appendChild(vn, fn2);
+              }
             }
             appendChild(en, vn);
           }

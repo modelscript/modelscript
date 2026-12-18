@@ -1973,6 +1973,11 @@ class AllocAnalysisPass {
       if (stmt.left != null) this.analyzeStmt(stmt.left, depth + 1);
       return;
     }
+    if (k == NodeKind.Try) {
+      if (stmt.left != null) this.analyzeStmt(stmt.left, depth + 1);
+      if (stmt.right != null) this.analyzeStmt(stmt.right, depth + 1);
+      return;
+    }
     if (k == NodeKind.Throw) {
       if (stmt.left != null) {
         let tp = this.analyzeExpr(stmt.left, null, depth + 1);

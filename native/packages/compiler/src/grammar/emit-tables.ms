@@ -366,7 +366,11 @@ export function emitLanguageTablesBlob(
   for (let i: i32 = 0; i < gc.symCount; i++) {
     let s: GrammarSymbol = (gc.symsPtr + ((i * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
     if (s.isTerm != 0 && s.tokKind >= LEX_KW_BASE && s.tokKind < 1000) {
-      out.writeByte(1 if s.tokKind < LEX_OP_BASE else 2);
+      let recKind: i32 = 2;
+      if (s.tokKind < LEX_OP_BASE) {
+        recKind = 11 if s.isContextual != 0 else 1;
+      }
+      out.writeByte(recKind);
       out.writeByte(s.nameLen & 255);
       out.writeByte(s.tokKind & 255);
       out.writeByte((s.tokKind >> 8) & 255);

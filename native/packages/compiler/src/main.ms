@@ -157,6 +157,7 @@ export function main(): i32 {
   if (diagErrorCount() > 0) return 2;
   lowerNewExprs(prog);
   lowerVirtualDispatch(prog);
+  if (diagErrorCount() > 0) return 2;
   lowerThrows(prog);
   lowerInterfaceValues(prog);
   lowerValueStructs(prog);
