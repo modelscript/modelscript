@@ -41,7 +41,6 @@ const COMPOUND_FN: i32 = 3;
 const COMPOUND_UNIT_F64: i32 = 4;
 const COMPOUND_UNIT_F32: i32 = 5;
 const COMPOUND_ARRAY: i32 = 6;
-const COMPOUND_OWN: i32 = 7;
 
 let gCompoundKind: usize = 0;
 let gCompoundInner: usize = 0;
@@ -320,21 +319,6 @@ export function arrayLen(ty: i32): i32 {
   return (gArrLens as i32*)[idx];
 }
 
-export function makeOwnType(inner: i32): i32 {
-  if (inner == TY_ERROR) return TY_ERROR;
-  if (isOwnType(inner)) return inner;
-  return internCompoundType(COMPOUND_OWN, inner);
-}
-
-export function isOwnType(ty: i32): bool {
-  return isCompoundType(ty) && compoundTypeKind(ty) == COMPOUND_OWN;
-}
-
-export function unwrapOwnType(ty: i32): i32 {
-  if (isOwnType(ty)) return compoundTypeInner(ty);
-  return ty;
-}
-
 export function isTypedPtr(ty: i32): bool {
   if (isNullableType(ty)) return false;
   if (isCompoundType(ty)) return compoundTypeKind(ty) == COMPOUND_PTR;
@@ -470,6 +454,7 @@ export class FunctionInfo {
   paramTypesPtr: usize;
   vis: i32;
   ownerStructId: i32;
+  isConsumes: i32;
 }
 
 export class GlobalInfo {
@@ -490,7 +475,7 @@ export class LocalInfo {
   depth: i32;
   defBlock: i32;
   initialized: i32;
-  moved: i32;
+  consumed: i32;
   next: usize;
 }
 

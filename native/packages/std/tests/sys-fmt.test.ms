@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { arenaInit } from "@modelscript/std/mem/arena";
 import { StringView } from "@modelscript/std/text/string-view";
-import { String } from "@modelscript/std/text/string";
+import { StringBuffer } from "@modelscript/std/text/string-buffer";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { parseF64, parseI32, parseI64 } from "@modelscript/std/text/parse";
 import { countCodePoints, decodeCodePoint, isValidUtf8 } from "@modelscript/std/text/utf8";
@@ -55,7 +55,7 @@ export function test_string_ops(): i32 {
   if (assertFalse(view("modelscript" as u8*).endsWith(view("model" as u8*))) != 0) return 4;
   if (assertTrue(view("a" as u8*).compare(view("b" as u8*)) < 0) != 0) return 5;
   if (assertEqual(view("abc" as u8*).indexOf(99u8), 2 as isize) != 0) return 6;
-  let s: String = new String(2);
+  let s: StringBuffer = new StringBuffer(2);
   s.appendCString("n=" as u8*);
   s.appendI32(7);
   if (assertTrue(s.equals(view("n=7" as u8*))) != 0) return 7;

@@ -178,7 +178,7 @@ function mangleNodeRefs(node: AstNode, privHead: usize, shadowHead: usize): void
     mangleChildren(node.firstChild, privHead, shadowHead);
     return;
   }
-  if (k == NodeKind.ArrayLit || k == NodeKind.SymBlock || k == NodeKind.Trait || k == NodeKind.Enum || k == NodeKind.Mmio) {
+  if (k == NodeKind.ArrayLit || k == NodeKind.Template || k == NodeKind.SymBlock || k == NodeKind.Trait || k == NodeKind.Enum || k == NodeKind.Mmio) {
     mangleChildren(node.firstChild, privHead, shadowHead);
     return;
   }

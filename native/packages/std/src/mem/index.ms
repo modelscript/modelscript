@@ -22,7 +22,19 @@ export {
 } from "./arena";
 export { Heap, HeapAllocator } from "./heap";
 export { Box, Rc } from "./box";
-export { rcAlloc, rcRelease, rcRetain, rcStrongCount } from "./rc";
+export {
+  Weak,
+  rcAlloc,
+  rcAllocDtor,
+  rcRelease,
+  rcRetain,
+  rcSetRawDtor,
+  rcStrongCount,
+  rcWeakCount,
+  rcWeakRelease,
+  rcWeakRetain,
+  rcWeakUpgrade,
+} from "./rc";
 export {
   bytesEqual,
   bytesSliceEqual,

@@ -208,7 +208,7 @@ function unwrapOptOwn(ty: AstNode?): AstNode? {
   while (cur != null && steps < 8) {
     let c = cur;
     if (c.kind == NodeKind.TypeNamed && c.firstChild != null) {
-      if (nameEq(c.namePtr, c.nameLen, "opt" as usize, 3) || nameEq(c.namePtr, c.nameLen, "__own" as usize, 5)) {
+      if (nameEq(c.namePtr, c.nameLen, "opt" as usize, 3)) {
         cur = c.firstChild;
         steps += 1;
         continue;
@@ -227,8 +227,7 @@ function unwrapTypeNode(ty: AstNode?): AstNode? {
     if (c.kind == NodeKind.TypeNamed && c.firstChild != null) {
       if (
         nameEq(c.namePtr, c.nameLen, "ptr" as usize, 3) ||
-        nameEq(c.namePtr, c.nameLen, "opt" as usize, 3) ||
-        nameEq(c.namePtr, c.nameLen, "__own" as usize, 5)
+        nameEq(c.namePtr, c.nameLen, "opt" as usize, 3)
       ) {
         cur = c.firstChild;
         steps += 1;

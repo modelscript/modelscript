@@ -871,7 +871,7 @@ class VirtualDispatchPass {
     let steps = 0;
     while (cur != null && steps < 8) {
       if (cur.kind == NodeKind.TypeNamed && cur.firstChild != null) {
-        if (cur.hasName(StringView.fromCString("ptr" as usize)) || cur.hasName(StringView.fromCString("opt" as usize)) || cur.hasName(StringView.fromCString("__own" as usize))) {
+        if (cur.hasName(StringView.fromCString("ptr" as usize)) || cur.hasName(StringView.fromCString("opt" as usize))) {
           cur = cur.firstChild;
           steps += 1;
           continue;

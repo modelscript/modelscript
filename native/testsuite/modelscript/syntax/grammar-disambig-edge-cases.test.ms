@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Pass S4C regression tests: grammar disambiguation edge cases
 // - `ptr as u8*[0]` unparenthesized cast-then-index vs `as u8[]` slice cast
-// - `own Handle?`, `own Handle | null`, `null | own Handle` lifted out of `type_primary`
+// - `Handle?`, `Handle | null`, `null | Handle` nullable union types
 // - `x |> f(a)` pipeline call desugaring and precedence with `??`
 import { alloc, arenaInit } from "@modelscript/std/mem/arena";
 
-let gOwnedDestroyed: i32 = 0;
+let gDestroyed: i32 = 0;
 
 class Handle {
   id: i32;
@@ -15,25 +15,25 @@ class Handle {
   }
 
   destructor() {
-    gOwnedDestroyed += 1;
+    gDestroyed += 1;
   }
 }
 
-function readOptOwn(h: own Handle?): i32 {
+function readOpt(h: Handle?): i32 {
   if (h != null) return h.id;
   return -1;
 }
 
-function readOptOwnChain(h: own Handle?): i32 {
+function readOptChain(h: Handle?): i32 {
   return h?.id ?? -1;
 }
 
-function readUnionOwn(h: own Handle | null): i32 {
+function readUnion(h: Handle | null): i32 {
   if (h != null) return h.id;
   return -2;
 }
 
-function readRevUnionOwn(h: null | own Handle): i32 {
+function readRevUnion(h: null | Handle): i32 {
   if (h != null) return h.id;
   return -3;
 }
@@ -75,30 +75,30 @@ export function test_cast_then_index_unparenthesized(): i32 {
   return 0;
 }
 
-export function test_own_nullable_types(): i32 {
+export function test_nullable_union_types(): i32 {
   arenaInit(4);
-  gOwnedDestroyed = 0;
+  gDestroyed = 0;
   {
-    let a: own Handle? = null;
-    let b: own Handle | null = null;
-    let c: null | own Handle = null;
-    if (readOptOwn(a) != -1) return 1;
-    if (readOptOwnChain(a) != -1) return 9;
-    if (readUnionOwn(b) != -2) return 2;
-    if (readRevUnionOwn(c) != -3) return 3;
+    let a: Handle? = null;
+    let b: Handle | null = null;
+    let c: null | Handle = null;
+    if (readOpt(a) != -1) return 1;
+    if (readOptChain(a) != -1) return 9;
+    if (readUnion(b) != -2) return 2;
+    if (readRevUnion(c) != -3) return 3;
   }
-  if (gOwnedDestroyed != 0) return 4;
+  if (gDestroyed != 0) return 4;
 
   {
-    let h1: own Handle? = new Handle(17);
-    if (readOptOwn(h1) != 17) return 5;
-    if (readOptOwnChain(h1) != 17) return 10;
-    let h2: own Handle | null = new Handle(23);
-    if (readUnionOwn(h2) != 23) return 6;
-    let h3: null | own Handle = new Handle(31);
-    if (readRevUnionOwn(h3) != 31) return 7;
+    let h1: Handle? = new Handle(17);
+    if (readOpt(h1) != 17) return 5;
+    if (readOptChain(h1) != 17) return 10;
+    let h2: Handle | null = new Handle(23);
+    if (readUnion(h2) != 23) return 6;
+    let h3: null | Handle = new Handle(31);
+    if (readRevUnion(h3) != 31) return 7;
   }
-  if (gOwnedDestroyed != 3) return 8;
+  if (gDestroyed != 3) return 8;
 
   return 0;
 }

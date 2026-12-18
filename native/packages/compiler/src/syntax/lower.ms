@@ -118,7 +118,15 @@ export extend CstLoweringContext {
     let i = 0;
     while (i < cv.count) {
       let cid = cv.items[i];
-      if (this.node(cid).kind == CST_R_MODIFIERS) { flags = flags | this.lowerModifiersCst(cid); i += 1; }
+      if (this.node(cid).kind == CST_R_ANNOTATION) {
+        let an = this.lowerAnnotationCst(cid);
+        if (an != null) {
+          an.next = this.annPtr;
+          this.annPtr = an;
+        }
+        i += 1;
+      }
+      else if (this.node(cid).kind == CST_R_MODIFIERS) { flags = flags | this.lowerModifiersCst(cid); i += 1; }
       else if (this.tokIs(cid, TOK_KW_EXPORT)) { flags = flags | 1; i += 1; }
       else if (this.tokIs(cid, TOK_KW_DECLARE)) { flags = flags | 2; i += 1; }
       else if (this.tokIs(cid, TOK_KW_ASYNC) || this.litEq(cid, "async" as usize)) { flags = flags | DECL_FLAG_ASYNC; i += 1; }

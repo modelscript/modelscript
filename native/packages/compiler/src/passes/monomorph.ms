@@ -7,7 +7,7 @@ import { printError } from "@modelscript/std/io";
 import { exit } from "@modelscript/std/sys";
 import { StringView } from "@modelscript/std/text/string-view";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { TK_ANDAND, TK_EQEQ, TK_GT, TK_GTE, TK_LT, TK_LTE, TK_NEQ, TK_OROR } from "../parse/tokens";
+import { TK_ANDAND, TK_EQEQ, TK_GT, TK_GTE, TK_LT, TK_LTE, TK_NEQ, TK_OROR, TK_PLUS } from "../parse/tokens";
 import { AstNode, DECL_FLAG_RETHROWS, NodeKind, appendChild, makeIdentView, makeInt, makeTypeView, newNode } from "../ir/ast";
 import { copyAstNodeScalars } from "../ir/clone";
 import { getElabEnumVars, hoistMethods } from "../elaborate/decls";
@@ -793,7 +793,6 @@ function isBuiltinPrimTypeName(name: StringView): bool {
   if (name.equals(StringView.fromCString("usize" as usize))) return true;
   if (name.equals(StringView.fromCString("isize" as usize))) return true;
   if (name.equals(StringView.fromCString("opt" as usize))) return true;
-  if (name.equals(StringView.fromCString("__own" as usize))) return true;
   return false;
 }
 
@@ -808,8 +807,7 @@ function hasUnresolvedType(prog: AstNode, ty: AstNode?, depth: i32): bool {
     tName.equals(StringView.fromCString("__array" as usize)) ||
     tName.equals(StringView.fromCString("Tuple" as usize)) ||
     tName.equals(StringView.fromCString("Fn" as usize)) ||
-    tName.equals(StringView.fromCString("opt" as usize)) ||
-    tName.equals(StringView.fromCString("__own" as usize))
+    tName.equals(StringView.fromCString("opt" as usize))
   ) {
     let ch: AstNode? = t.firstChild;
     while (ch != null) {
@@ -1103,8 +1101,7 @@ function findExprThrowingErrType(prog: AstNode, node: AstNode?, curFn: AstNode?,
         if (
           rfc != null &&
           (rTy.hasName(StringView.fromCString("ptr" as usize)) ||
-            rTy.hasName(StringView.fromCString("opt" as usize)) ||
-            rTy.hasName(StringView.fromCString("__own" as usize)))
+            rTy.hasName(StringView.fromCString("opt" as usize)))
         ) {
           rTy = rfc;
         }
@@ -2029,6 +2026,22 @@ class MonomorphPass {
     }
     this.visitAndSpecialize(nextFn, n.typeNode, depth + 1);
     this.visitAndSpecialize(nextFn, n.right, depth + 1);
+    if (
+      n.kind == NodeKind.Binary &&
+      (n.op == TK_PLUS || n.op == TK_EQEQ || n.op == TK_NEQ || n.op == TK_LT || n.op == TK_LTE || n.op == TK_GT || n.op == TK_GTE)
+    ) {
+      let bl = n.left;
+      let br = n.right;
+      if (bl != null && br != null) {
+        if (br.kind == NodeKind.Str && bl.kind != NodeKind.Str) {
+          let lhsTy = inferExprTypeNode(this.prog, nextFn, bl, 0);
+          if (this.isStringViewExpected(lhsTy)) this.coerceStrToStringView(br);
+        } else if (bl.kind == NodeKind.Str && br.kind != NodeKind.Str) {
+          let rhsTy = inferExprTypeNode(this.prog, nextFn, br, 0);
+          if (this.isStringViewExpected(rhsTy)) this.coerceStrToStringView(bl);
+        }
+      }
+    }
     if (n.kind == NodeKind.Fn && n.left == null) {
       refineLambdaFnReturnType(this.prog, n);
     }

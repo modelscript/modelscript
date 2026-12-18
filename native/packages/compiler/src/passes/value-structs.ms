@@ -206,6 +206,15 @@ class ValueStructPass {
   }
 
   private makeEqCall(d: AstNode, lhs: AstNode, rhs: AstNode, line: i32, col: i32): AstNode {
+    if (d.hasName(StringView.fromCString("StringView" as usize))) {
+      let call = newNode(NodeKind.Call, line, col);
+      call.left = makeIdentView(StringView.fromCString("StringView_equals" as usize), line, col);
+      lhs.next = null;
+      rhs.next = null;
+      appendChild(call, lhs);
+      appendChild(call, rhs);
+      return call;
+    }
     this.queueEq(d);
     let call = newNode(NodeKind.Call, line, col);
     call.left = makeIdentView(eqFnName(d), line, col);

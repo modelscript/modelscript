@@ -9,7 +9,6 @@ import {
   GlobalInfo,
   isArrayType,
   isNullableType,
-  isOwnType,
   isStructId,
   LabelInfo,
   LocalInfo,
@@ -27,7 +26,6 @@ import {
   TY_USIZE,
   TY_VOID,
   unwrapNullable,
-  unwrapOwnType,
 } from "../ir/types";
 import { diagReset } from "../diag";
 import {
@@ -37,7 +35,7 @@ import {
   typeByteSize,
 } from "../ir/symbols";
 import { CheckError, checkError, checkErrorCode, exitOnCheckErrors, setAccumulateErrors } from "./diag";
-import { isRaiiAliasName } from "./exprs";
+import {} from "./exprs";
 
 function setBit(arr: usize, words: i32, row: i32, bit: i32): void {
   let addr = arr + (((row * words + (bit >> 5)) * 4) as usize);
@@ -190,6 +188,15 @@ export extend CheckContext {
     f.isDeclare = isDeclare;
     f.vis = (decl.op >> 5) & 3;
     f.ownerStructId = -1;
+    f.isConsumes = 0;
+    let ann = decl.typeNode;
+    while (ann != null) {
+      if (ann.kind == NodeKind.Annotation && bytesSliceEqual(ann.namePtr, ann.nameLen, "consumes" as usize, 8)) {
+        f.isConsumes = 1;
+        break;
+      }
+      ann = ann.next;
+    }
     if (isDeclare != 0) {
       f.extPtr = decl.extPtr if decl.extLen > 0 else decl.namePtr;
       f.extLen = decl.extLen if decl.extLen > 0 else decl.nameLen;
@@ -244,14 +251,14 @@ export extend CheckContext {
     }
   }
 
-  snapshotUnmovedOwnLocals(outCount: i32*): usize* {
+  snapshotUnconsumedLocals(outCount: i32*): usize* {
     outCount[0] = 0;
     if (this.writeEmitMeta) return 0 as usize*;
     let nSnap = 0;
     let cur = this.firstLocal;
     while (cur != 0) {
       let l = (cur as LocalInfo);
-      if (isOwnType(l.typeId) && l.moved == 0) nSnap += 1;
+      if (l.consumed == 0) nSnap += 1;
       cur = l.next;
     }
     if (nSnap <= 0) return 0 as usize*;
@@ -260,7 +267,7 @@ export extend CheckContext {
     cur = this.firstLocal;
     while (cur != 0 && si < nSnap) {
       let l = (cur as LocalInfo);
-      if (isOwnType(l.typeId) && l.moved == 0) {
+      if (l.consumed == 0) {
         let dup = false;
         for (let di = 0; di < si; di++) {
           if ((snapPtrs[di] as LocalInfo).localIdx == l.localIdx) {
@@ -279,17 +286,17 @@ export extend CheckContext {
     return snapPtrs;
   }
 
-  checkLoopMovedOwnLocals(loopNode: AstNode, snapPtrs: usize*, nSnap: i32): void {
+  checkLoopConsumedLocals(loopNode: AstNode, snapPtrs: usize*, nSnap: i32): void {
     for (let i = 0; i < nSnap; i++) {
       let l = (snapPtrs[i] as LocalInfo);
-      if (l.moved != 0) {
+      if (l.consumed != 0) {
         let diagNode = newNode(loopNode.kind, loopNode.line, loopNode.col);
         diagNode.endLine = loopNode.endLine;
         diagNode.endCol = loopNode.endCol;
         diagNode.fileId = loopNode.fileId;
         diagNode.namePtr = l.namePtr;
         diagNode.nameLen = l.nameLen;
-        checkErrorCode(diagNode, CheckError.UseAfterMove, 0, 0);
+        checkErrorCode(diagNode, CheckError.AlreadyConsumed, 0, 0);
       }
     }
   }
@@ -331,12 +338,6 @@ export extend CheckContext {
           node.right = this.checkRefinementValue(ty, initTy, initNode, true);
         }
       }
-      let isRaiiAlias = isRaiiAliasName(node.namePtr, node.nameLen);
-      if (isRaiiAlias) {
-        ty = unwrapOwnType(ty);
-      } else if (initNode != null) {
-        this.markMovedIfOwn(initNode);
-      }
       let idx = this.addLocal(node.namePtr, node.nameLen, ty, this.curBlock);
       if (!hasInit) {
         let lp = this.findLocal(node.namePtr, node.nameLen);
@@ -375,7 +376,6 @@ export extend CheckContext {
             node.left = this.checkRefinementValue(this.curRetType, rt, lNode, true);
           }
         }
-        this.markMovedIfOwn(lNode);
       } else if (this.inferRet == 0 && this.curRetType != TY_VOID && this.curRetType != TY_ERROR) {
         checkErrorCode(node, CheckError.MissingReturn, this.curRetType, 0);
       }
@@ -396,19 +396,19 @@ export extend CheckContext {
       let snapPtrs = 0 as usize*;
       let snapTys = 0 as i32*;
       let thenTys = 0 as i32*;
-      let snapMoved = 0 as i32*;
-      let thenMoved = 0 as i32*;
+      let snapConsumed = 0 as i32*;
+      let thenConsumed = 0 as i32*;
       if (nSnap > 0) {
         snapPtrs = alloc(nSnap * 4) as usize*;
         snapTys = alloc(nSnap * 4) as i32*;
-        snapMoved = alloc(nSnap * 4) as i32*;
+        snapConsumed = alloc(nSnap * 4) as i32*;
         let si = 0;
         curLoc = this.firstLocal;
         while (curLoc != 0 && si < nSnap) {
           let l = (curLoc as LocalInfo);
           snapPtrs[si] = curLoc;
           snapTys[si] = l.typeId;
-          snapMoved[si] = l.moved;
+          snapConsumed[si] = l.consumed;
           si += 1;
           curLoc = l.next;
         }
@@ -449,16 +449,16 @@ export extend CheckContext {
       if (nSnap > 0) {
         if (thenFalls) {
           thenTys = alloc(nSnap * 4) as i32*;
-          thenMoved = alloc(nSnap * 4) as i32*;
+          thenConsumed = alloc(nSnap * 4) as i32*;
         }
         for (let k2 = 0; k2 < nSnap; k2++) {
           let lp = (snapPtrs[k2] as LocalInfo);
           if (thenFalls) {
             thenTys[k2] = lp.typeId;
-            thenMoved[k2] = lp.moved;
+            thenConsumed[k2] = lp.consumed;
           }
           lp.typeId = snapTys[k2];
-          lp.moved = snapMoved[k2];
+          lp.consumed = snapConsumed[k2];
         }
       }
       if (nNpSnap > 0) {
@@ -497,13 +497,13 @@ export extend CheckContext {
             } else {
               lp.typeId = snapTys[k3];
             }
-            lp.moved = 1 if (thenMoved[k3] != 0 || lp.moved != 0) else 0;
+            lp.consumed = 1 if (thenConsumed[k3] != 0 || lp.consumed != 0) else 0;
           } else if (thenFalls && !elseFalls) {
             lp.typeId = thenTys[k3];
-            lp.moved = thenMoved[k3];
+            lp.consumed = thenConsumed[k3];
           } else if (!thenFalls && !elseFalls) {
             lp.typeId = snapTys[k3];
-            lp.moved = snapMoved[k3];
+            lp.consumed = snapConsumed[k3];
           }
         }
       }
@@ -528,9 +528,9 @@ export extend CheckContext {
       return;
     }
     if (k == NodeKind.While) {
-      let ownSnapCountBox = alloc(4) as i32*;
-      ownSnapCountBox[0] = 0;
-      let ownSnapPtrs = this.snapshotUnmovedOwnLocals(ownSnapCountBox) if node.op == 0 else (0 as usize*);
+      let consSnapCountBox = alloc(4) as i32*;
+      consSnapCountBox[0] = 0;
+      let consSnapPtrs = this.snapshotUnconsumedLocals(consSnapCountBox) if node.op == 0 else (0 as usize*);
       let condNode = node.left;
       let condTy = this.unwrapNewtype(this.checkExpr(condNode));
       if (condNode != null && condTy != TY_ERROR && (condTy == TY_VOID || condTy == TY_STR || isStructId(condTy))) {
@@ -544,16 +544,16 @@ export extend CheckContext {
       this.loopDepth -= 1;
       this.popScopeLocals(this.scopeDepth);
       this.scopeDepth -= 1;
-      if (ownSnapCountBox[0] > 0 && !stmtAlwaysReturns(node.right)) {
-        this.checkLoopMovedOwnLocals(node, ownSnapPtrs, ownSnapCountBox[0]);
+      if (consSnapCountBox[0] > 0 && !(stmtAlwaysReturns(node.right) || stmtAlwaysExitsLoop(node.right))) {
+        this.checkLoopConsumedLocals(node, consSnapPtrs, consSnapCountBox[0]);
       }
       return;
     }
     if (k == NodeKind.For) {
       this.scopeDepth += 1;
       if (node.extra != null) this.checkStmt(node.extra);
-      let ownSnapCountBox = alloc(4) as i32*;
-      let ownSnapPtrs = this.snapshotUnmovedOwnLocals(ownSnapCountBox);
+      let consSnapCountBox = alloc(4) as i32*;
+      let consSnapPtrs = this.snapshotUnconsumedLocals(consSnapCountBox);
       let condNode = node.left;
       if (condNode != null) {
         let condTy = this.unwrapNewtype(this.checkExpr(condNode));
@@ -572,8 +572,8 @@ export extend CheckContext {
         this.scopeDepth -= 1;
       }
       this.loopDepth -= 1;
-      if (ownSnapCountBox[0] > 0 && !stmtAlwaysReturns(node.firstChild)) {
-        this.checkLoopMovedOwnLocals(node, ownSnapPtrs, ownSnapCountBox[0]);
+      if (consSnapCountBox[0] > 0 && !(stmtAlwaysReturns(node.firstChild) || stmtAlwaysExitsLoop(node.firstChild))) {
+        this.checkLoopConsumedLocals(node, consSnapPtrs, consSnapCountBox[0]);
       }
       this.popScopeLocals(this.scopeDepth);
       this.scopeDepth -= 1;

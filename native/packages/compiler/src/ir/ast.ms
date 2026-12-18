@@ -93,6 +93,7 @@ export enum NodeKind {
   Derived = 80,
   Effect = 81,
   Await = 82,
+  Template = 83,
 }
 
 export class AstNode {

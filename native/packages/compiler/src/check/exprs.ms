@@ -41,7 +41,6 @@ import {
   isArrayType,
   isNewtypeId,
   isNullableType,
-  isOwnType,
   isPtrType,
   isStructId,
   isTypedPtr,
@@ -72,7 +71,6 @@ import {
   TY_VOID,
   unitDim,
   unwrapNullable,
-  unwrapOwnType,
   Visibility,
   BUILTIN_CALL_INDIRECT,
   BUILTIN_FN_ADDR,
@@ -283,12 +281,6 @@ function buildMethodName(typePtr: usize, typeLen: i32, methPtr: usize, methLen: 
   return mPtr;
 }
 
-export function isRaiiAliasName(namePtr: usize, nameLen: i32): bool {
-  if (nameLen < 6 || !bytesSliceEqual(namePtr, 6, "__raii" as usize, 6)) return false;
-  if (nameLen >= 10 && bytesSliceEqual(namePtr, 10, "__raii_tmp" as usize, 10)) return false;
-  return true;
-}
-
 export extend CheckContext {
   evalConstExprWithSelf(node: AstNode?, hasSelf: bool, selfVal: i64): i64 {
     if (node == null) {
@@ -408,7 +400,6 @@ export extend CheckContext {
         else prevArg.next = checkedArg;
         prevArg = checkedArg;
       }
-      this.markMovedIfOwn(argNode);
       argNode = nextArg;
       paramNode = paramNode.next;
       ai += 1;
@@ -417,29 +408,23 @@ export extend CheckContext {
     if (argNode != null || paramNode != null) {
       checkErrorCode(callee, CheckError.ArityMismatch, 0, 0);
     }
-    while (argNode != null) {
-      this.markMovedIfOwn(argNode);
-      argNode = argNode.next;
-    }
   }
 
-  setLocalMoved(localIdx: i32, moved: i32): void {
+  setLocalConsumed(localIdx: i32, consumed: i32): void {
     let cur = this.firstLocal;
     while (cur != 0) {
       let l = (cur as LocalInfo);
-      if (l.localIdx == localIdx) l.moved = moved;
+      if (l.localIdx == localIdx) l.consumed = consumed;
       cur = l.next;
     }
   }
 
-  markMovedIfOwn(expr: AstNode?): void {
+  markConsumedExpr(expr: AstNode?): void {
     if (expr == null || expr.kind != NodeKind.Ident) return;
     let lPtr = this.findLocal(expr.namePtr, expr.nameLen);
     if (lPtr == 0) return;
     let l = (lPtr as LocalInfo);
-    if (isOwnType(l.typeId)) {
-      this.setLocalMoved(l.localIdx, 1);
-    }
+    this.setLocalConsumed(l.localIdx, 1);
   }
   isRefinedNewtype(ty: i32): bool {
     if (!isNewtypeId(ty)) return false;
@@ -585,7 +570,7 @@ export extend CheckContext {
     let origPtr = this.findLocal(namePtr, nameLen);
     if (origPtr == 0) return;
     let orig = (origPtr as LocalInfo);
-    let uOrig = this.unwrapNewtype(unwrapNullable(unwrapOwnType(orig.typeId)));
+    let uOrig = this.unwrapNewtype(unwrapNullable(orig.typeId));
     if (!isStructId(uOrig)) return;
     if (!this.isSubclassOf(targetTy - TY_STRUCT_BASE, uOrig - TY_STRUCT_BASE)) return;
     let lPtr = alloc(sizeof(LocalInfo));
@@ -597,7 +582,7 @@ export extend CheckContext {
     l.depth = this.scopeDepth;
     l.defBlock = orig.defBlock;
     l.initialized = orig.initialized;
-    l.moved = orig.moved;
+    l.consumed = orig.consumed;
     l.next = this.firstLocal;
     this.firstLocal = lPtr;
   }
@@ -653,8 +638,8 @@ export extend CheckContext {
       if (l.initialized == 0) {
         checkError(node);
       }
-      if (l.moved != 0 && !this.writeEmitMeta) {
-        checkErrorCode(node, CheckError.UseAfterMove, 0, 0);
+      if (l.consumed != 0 && !this.writeEmitMeta) {
+        checkErrorCode(node, CheckError.AlreadyConsumed, 0, 0);
       }
       node.resolvedIdx = l.localIdx;
       node.resolvedType = this.unwrapPhysicalType(l.typeId);
@@ -688,8 +673,8 @@ export extend CheckContext {
 
   checkExprIs(node: AstNode): i32 {
     let k = node.kind;
-    let lt = this.unwrapNewtype(unwrapOwnType(this.checkExpr(node.left)));
-    let rt = this.unwrapNewtype(unwrapOwnType(this.resolveTypeNode(node.typeNode)));
+    let lt = this.unwrapNewtype(this.checkExpr(node.left));
+    let rt = this.unwrapNewtype(this.resolveTypeNode(node.typeNode));
     let ul = ptrElemType(lt);
     let ur = ptrElemType(rt);
     let ok = ul == ur;
@@ -781,7 +766,7 @@ export extend CheckContext {
       node.resolvedType = TY_ERROR;
       return TY_ERROR;
     }
-    let ut = this.unwrapNewtype(unwrapOwnType(t));
+    let ut = this.unwrapNewtype(t);
     if (node.op == TK_STAR) {
       if (!isPtrType(ut) && !isStructId(ut)) {
         checkErrorCode(node, CheckError.InvalidOp, 0, t);
@@ -927,8 +912,8 @@ export extend CheckContext {
       node.resolvedType = TY_ERROR;
       return TY_ERROR;
     }
-    let ult = this.unwrapNewtype(unwrapOwnType(lt));
-    let urt = this.unwrapNewtype(unwrapOwnType(rt));
+    let ult = this.unwrapNewtype(lt);
+    let urt = this.unwrapNewtype(rt);
     // Operator overloading interfaces (`Add`/`Sub`/`Mul`/`Div`/`Rem`) + legacy `StructName__opAdd/Sub/Mul/Div`
     if (isStructId(ult) && (op == TK_PLUS || op == TK_MINUS || op == TK_STAR || op == TK_SLASH || op == TK_PERCENT)) {
       let mPtr = "add" as usize;
@@ -1044,13 +1029,22 @@ export extend CheckContext {
         }
       }
     }
-    // `Eq` equality operators (`==`, `!=`) for structs/classes explicitly implementing `Eq`
-    if (
-      isStructId(ult) &&
-      (op == TK_EQEQ || op == TK_NEQ) &&
-      urt != TY_NULL &&
-      this.structImplementsInterface(ult - TY_STRUCT_BASE, "Eq" as usize, 2)
-    ) {
+    // `Eq` equality operators (`==`, `!=`) for structs/classes explicitly implementing `Eq` (and `StringView`)
+    let isEqStruct = false;
+    if (isStructId(ult) && (op == TK_EQEQ || op == TK_NEQ) && urt != TY_NULL) {
+      if (this.structImplementsInterface(ult - TY_STRUCT_BASE, "Eq" as usize, 2)) {
+        isEqStruct = true;
+      } else {
+        let eqStPtr = this.findStructById(ult - TY_STRUCT_BASE);
+        if (eqStPtr != 0) {
+          let eqStInfo = (eqStPtr as StructInfo);
+          if (eqStInfo.nameLen == 10 && bytesSliceEqual(eqStInfo.namePtr, 10, "StringView" as usize, 10)) {
+            isEqStruct = true;
+          }
+        }
+      }
+    }
+    if (isEqStruct) {
       let eqFnPtr = this.findStructMethod(ult - TY_STRUCT_BASE, "equals" as usize, 6);
       if (eqFnPtr != 0) {
         let fnInfo = (eqFnPtr as FunctionInfo);
@@ -1366,7 +1360,7 @@ export extend CheckContext {
       checkErrorCode(lhsNode, CheckError.SsaReassign, 0, 0);
     }
     let lhsLocalIdx = -1;
-    let lhsWasMoved = 0;
+    let lhsWasConsumed = 0;
     if (lhsNode.kind == NodeKind.Ident) {
       let lp = this.findLocal(lhsNode.namePtr, lhsNode.nameLen);
       if (lp != 0) {
@@ -1374,23 +1368,19 @@ export extend CheckContext {
         l.initialized = 1;
         lhsLocalIdx = l.localIdx;
         if (node.op == TK_EQ) {
-          lhsWasMoved = l.moved;
-          l.moved = 0;
+          lhsWasConsumed = l.consumed;
+          l.consumed = 0;
         }
       }
     }
     let lt = this.checkExpr(lhsNode);
-    if (lhsLocalIdx >= 0 && node.op == TK_EQ && lhsWasMoved != 0) {
-      this.setLocalMoved(lhsLocalIdx, lhsWasMoved);
+    if (lhsLocalIdx >= 0 && node.op == TK_EQ && lhsWasConsumed != 0) {
+      this.setLocalConsumed(lhsLocalIdx, lhsWasConsumed);
     }
     let rt = this.checkExpr(node.right);
     if (this.inSymBlock == 0 && node.op == TK_EQ) {
-      let isRaiiAliasTarget = lhsNode.kind == NodeKind.Ident && isRaiiAliasName(lhsNode.namePtr, lhsNode.nameLen);
-      if (!isRaiiAliasTarget) {
-        this.markMovedIfOwn(node.right);
-      }
       if (lhsLocalIdx >= 0) {
-        this.setLocalMoved(lhsLocalIdx, 0);
+        this.setLocalConsumed(lhsLocalIdx, 0);
       }
     }
     if (lt == TY_ERROR || rt == TY_ERROR) {
@@ -1504,7 +1494,7 @@ export extend CheckContext {
         }
       }
     }
-    let targetTy = this.unwrapNewtype(unwrapOwnType(this.checkExpr(lNode)));
+    let targetTy = this.unwrapNewtype(this.checkExpr(lNode));
     if (targetTy == TY_ERROR) {
       node.resolvedType = TY_ERROR;
       return TY_ERROR;
@@ -1571,8 +1561,8 @@ export extend CheckContext {
     let k = node.kind;
     let lNode = node.left;
     let rNode = node.right;
-    let arrTy = this.unwrapNewtype(unwrapOwnType(this.checkExpr(lNode)));
-    let idxTy = this.unwrapNewtype(unwrapOwnType(this.checkExpr(rNode)));
+    let arrTy = this.unwrapNewtype(this.checkExpr(lNode));
+    let idxTy = this.unwrapNewtype(this.checkExpr(rNode));
     if (arrTy == TY_ERROR || idxTy == TY_ERROR) {
       node.resolvedType = TY_ERROR;
       return TY_ERROR;
@@ -1786,7 +1776,6 @@ export extend CheckContext {
           let pr = prop.right;
           if (pr != null) {
             let valTy = this.checkExpr(pr);
-            this.markMovedIfOwn(pr);
             if (matchedField != 0) {
               let mf = (matchedField as FieldInfo);
               let expectedTy = mf.nominalTypeId if mf.nominalTypeId != 0 else mf.typeId;
@@ -1825,7 +1814,6 @@ export extend CheckContext {
         if (prop.kind == NodeKind.Prop) {
           let pr = prop.right;
           let fTy = this.checkExpr(pr) if pr != null else TY_I32;
-          if (pr != null) this.markMovedIfOwn(pr);
           let ptn = prop.typeNode;
           if (ptn != null) fTy = this.resolveTypeNode(ptn);
           let fSize = typeByteSize(this.unwrapNewtype(fTy));
@@ -2175,7 +2163,6 @@ export extend CheckContext {
     let arg = node.firstChild;
     while (arg != null) {
       this.pushArgType(this.checkExpr(arg));
-      this.markMovedIfOwn(arg);
       arg = arg.next;
     }
     // Builtins: load<T>, store<T>, etc.
@@ -2203,6 +2190,9 @@ export extend CheckContext {
       let fnInfo = (fnPtr as FunctionInfo);
       // Verify argument count & types
       this.checkCallArgs(node, callee, fnInfo, savedArgTop, false);
+      if (fnInfo.isConsumes != 0 && !this.writeEmitMeta) {
+        this.markConsumedExpr(node.firstChild);
+      }
       this.argTypesTop = savedArgTop;
       node.resolvedIdx = fnInfo.wasmIdx;
       node.resolvedType = this.unwrapPhysicalType(fnInfo.retType);
@@ -2266,6 +2256,9 @@ export extend CheckContext {
           let fnInfo = (fnPtr as FunctionInfo);
           this.checkCallArgs(node, callee, fnInfo, savedArgTop, false);
           this.checkMemberVisibility(callee, fnInfo.vis, fnInfo.ownerStructId);
+          if (fnInfo.isConsumes != 0 && !this.writeEmitMeta) {
+            this.markConsumedExpr(node.firstChild);
+          }
           if (this.writeEmitMeta) {
             callee.kind = NodeKind.Ident;
             callee.namePtr = mPtr;
@@ -2279,7 +2272,7 @@ export extend CheckContext {
         }
       }
       // Instance method call: obj.method(...) -> TypeName_method(obj, ...) (structs, classes, and primitives via `extend`)
-      let recvTy = this.unwrapNewtype(unwrapOwnType(this.checkExpr(callee.left)));
+      let recvTy = this.unwrapNewtype(this.checkExpr(callee.left));
       if (recvTy == TY_ERROR) {
         this.argTypesTop = savedArgTop;
         node.resolvedType = TY_ERROR;
@@ -2307,6 +2300,9 @@ export extend CheckContext {
             let hasRecv = hasMethodReceiverParam(fnInfo.nodePtr);
             this.checkCallArgs(node, callee, fnInfo, savedArgTop, hasRecv);
             this.checkMemberVisibility(callee, fnInfo.vis, fnInfo.ownerStructId);
+            if (fnInfo.isConsumes != 0 && hasRecv && !this.writeEmitMeta) {
+              this.markConsumedExpr(callee.left);
+            }
             if (this.writeEmitMeta) {
               if (hasRecv) {
                 let recv = callee.left;
@@ -2349,6 +2345,9 @@ export extend CheckContext {
             let hasRecv = hasMethodReceiverParam(fnInfo.nodePtr);
             this.checkCallArgs(node, callee, fnInfo, savedArgTop, hasRecv);
             this.checkMemberVisibility(callee, fnInfo.vis, fnInfo.ownerStructId);
+            if (fnInfo.isConsumes != 0 && hasRecv && !this.writeEmitMeta) {
+              this.markConsumedExpr(callee.left);
+            }
             if (this.writeEmitMeta) {
               if (hasRecv) {
                 let recv = callee.left;
@@ -2485,7 +2484,7 @@ export extend CheckContext {
       node.intVal = srcTy;
       node.resolvedType = dstPhys;
       if (node.op == 1) {
-        let uSrc = unwrapNullable(unwrapOwnType(rawSrcTy));
+        let uSrc = unwrapNullable(rawSrcTy);
         if (!isStructId(ty)) {
           checkErrorCode(node, CheckError.TypeMismatch, ty, rawSrcTy);
         } else if (rawSrcTy != TY_NULL && uSrc != TY_ERROR && !isStructId(uSrc)) {
@@ -2513,7 +2512,6 @@ export extend CheckContext {
       let elemTy = TY_I32;
       while (cur != null) {
         let t = this.checkExpr(cur);
-        this.markMovedIfOwn(cur);
         if (t != TY_ERROR) {
           if (count == 0 || elemTy == TY_ERROR) elemTy = t;
           else if (!this.isCompatibleType(elemTy, t) && !this.isCompatibleType(t, elemTy)) {

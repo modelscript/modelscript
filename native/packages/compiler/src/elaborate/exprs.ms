@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
+import { alloc } from "@modelscript/std/mem/arena";
+import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { exit } from "@modelscript/std/sys";
 import { StringView } from "@modelscript/std/text/string-view";
 import {
@@ -97,6 +98,431 @@ class MatchArmRev {
 class OptChainLink {
   node: AstNode;
   next: OptChainLink?;
+}
+
+class CellNameNode {
+  namePtr: usize;
+  nameLen: i32;
+  next: CellNameNode?;
+}
+
+class CellNameBox {
+  head: CellNameNode?;
+}
+
+class CellVarMap {
+  varPtr: usize;
+  varLen: i32;
+  cellPtr: usize;
+  cellLen: i32;
+  next: CellVarMap?;
+}
+
+let gLastCellBoxedFn: AstNode? = null;
+
+function isNameInCellList(name: StringView, head: CellNameNode?): bool {
+  let cur = head;
+  while (cur != null) {
+    if (name.equals(StringView.new(cur.namePtr, cur.nameLen as isize))) return true;
+    cur = cur.next;
+  }
+  return false;
+}
+
+function pushCellName(name: StringView, head: CellNameNode?): CellNameNode? {
+  if (name.isEmpty() || (name.data as usize) == 0 || isNameInCellList(name, head)) return head;
+  return CellNameNode {
+    namePtr: name.data as usize,
+    nameLen: name.len as i32,
+    next: head,
+  };
+}
+
+function pushCellBoundList(first: AstNode?, head: CellNameNode?): CellNameNode? {
+  let b = head;
+  let cur = first;
+  while (cur != null) {
+    b = pushCellName(cur.nameView(), b);
+    cur = cur.next;
+  }
+  return b;
+}
+
+function pushCellVarMap(varName: StringView, cellName: StringView, head: CellVarMap?): CellVarMap? {
+  if (varName.isEmpty() || (varName.data as usize) == 0) return head;
+  return CellVarMap {
+    varPtr: varName.data as usize,
+    varLen: varName.len as i32,
+    cellPtr: cellName.data as usize,
+    cellLen: cellName.len as i32,
+    next: head,
+  };
+}
+
+function findCellVarMap(name: StringView, head: CellVarMap?): CellVarMap? {
+  let cur = head;
+  while (cur != null) {
+    if (name.equals(StringView.new(cur.varPtr, cur.varLen as isize))) return cur;
+    cur = cur.next;
+  }
+  return null;
+}
+
+function isPointerOrRefCaptureType(prog: AstNode, ty: AstNode?): bool {
+  if (ty == null) return false;
+  if (isElabFnTypeNode(ty)) return true;
+  if (ty.kind != NodeKind.TypeNamed) return false;
+  if (
+    ty.hasName(StringView.fromCString("ptr" as usize)) ||
+    ty.hasName(StringView.fromCString("usize" as usize)) ||
+    ty.hasName(StringView.fromCString("str" as usize))
+  ) {
+    return true;
+  }
+  if (ty.hasName(StringView.fromCString("opt" as usize)) && ty.firstChild != null) {
+    return isPointerOrRefCaptureType(prog, ty.firstChild);
+  }
+  let td = findTypeDeclByName(prog, ty.nameView());
+  if (td != null && td.kind == NodeKind.Class) return true;
+  return false;
+}
+
+function emitPackPtrCaptureSlot(
+  hoistBlk: AstNode,
+  cbName: StringView,
+  slotIdx: i32,
+  valExpr: AstNode,
+  line: i32,
+  col: i32
+): void {
+  // Store pointer-sized capture via typed `u8**` slot so `alloc-analysis` preserves
+  // pointer provenance through `_clb_N` (Stack when non-escaping, Arena/RC when escaping)
+  // without triggering `ESC_PTR_LAUNDER`.
+  let u8PtrPtr = makeType("ptr" as usize, 3, line, col);
+  appendChild(u8PtrPtr, makeElabU8PtrType(line, col));
+  let ptrIdx = newNode(NodeKind.Index, line, col);
+  ptrIdx.left = makeElabCast(makeIdentView(cbName, line, col), u8PtrPtr, line, col);
+  ptrIdx.right = makeInt(slotIdx * 2, line, col);
+  appendChild(
+    hoistBlk,
+    makeElabExprStmt(
+      makeElabAssign(TK_EQ, ptrIdx, makeElabCast(valExpr, makeElabU8PtrType(line, col), line, col), line, col),
+      line,
+      col
+    )
+  );
+  // Zero high 32-bit half of the 64-bit closure slot
+  let usizePtr = makeType("ptr" as usize, 3, line, col);
+  appendChild(usizePtr, makeElabUsizeType(line, col));
+  let hiIdx = newNode(NodeKind.Index, line, col);
+  hiIdx.left = makeElabCast(makeIdentView(cbName, line, col), usizePtr, line, col);
+  hiIdx.right = makeInt(slotIdx * 2 + 1, line, col);
+  appendChild(
+    hoistBlk,
+    makeElabExprStmt(
+      makeElabAssign(TK_EQ, hiIdx, makeElabCast(makeInt(0, line, col), makeElabUsizeType(line, col), line, col), line, col),
+      line,
+      col
+    )
+  );
+}
+
+function appendCellTypeMangle(buf: usize, startPos: i32, ty: AstNode?): i32 {
+  let pos = startPos;
+  if (pos >= 210) return pos;
+  if (ty == null) {
+    copyBytes(buf + (pos as usize), "i32" as usize, 3);
+    return pos + 3;
+  }
+  if (isElabFnTypeNode(ty)) {
+    copyBytes(buf + (pos as usize), "fn" as usize, 2);
+    pos += 2;
+    let pc = ty.firstChild;
+    while (pc != null && pos < 200) {
+      (buf as u8*)[pos] = '_' as u8;
+      pos += 1;
+      pos = appendCellTypeMangle(buf, pos, pc);
+      pc = pc.next;
+    }
+    if (pos < 200) {
+      copyBytes(buf + (pos as usize), "_r_" as usize, 3);
+      pos += 3;
+      let retTy = ty.right;
+      if (retTy != null) {
+        pos = appendCellTypeMangle(buf, pos, retTy);
+      } else {
+        copyBytes(buf + (pos as usize), "void" as usize, 4);
+        pos += 4;
+      }
+    }
+    return pos;
+  }
+  if (ty.kind == NodeKind.TypeNamed && ty.nameLen > 0) {
+    let nlen = ty.nameLen;
+    if (pos + nlen >= 210) nlen = 210 - pos;
+    if (nlen > 0) {
+      copyBytes(buf + (pos as usize), ty.namePtr, nlen as usize);
+      pos += nlen;
+    }
+    let tc = ty.firstChild;
+    while (tc != null && pos < 205) {
+      (buf as u8*)[pos] = '_' as u8;
+      pos += 1;
+      pos = appendCellTypeMangle(buf, pos, tc);
+      tc = tc.next;
+    }
+    return pos;
+  }
+  copyBytes(buf + (pos as usize), "i32" as usize, 3);
+  return pos + 3;
+}
+
+function ensureCellClass(prog: AstNode, elemTy: AstNode?, line: i32, col: i32): StringView {
+  let etOpt = cloneAstSubstIdent(elemTy, 0, 0, 0, 0) if elemTy != null else makeElabI32Type(line, col);
+  let et = etOpt if etOpt != null else makeElabI32Type(line, col);
+  let buf = alloc(256);
+  copyBytes(buf, "__Cell_" as usize, 7);
+  let pos = appendCellTypeMangle(buf, 7, et);
+  (buf as u8*)[pos] = 0 as u8;
+  let cellName = StringView.fromBytes(buf as u8*, pos as isize);
+
+  let dc = prog.firstChild;
+  while (dc != null) {
+    if (dc.kind == NodeKind.Class && dc.hasName(cellName)) {
+      return dc.nameView();
+    }
+    dc = dc.next;
+  }
+
+  let cls = newNode(NodeKind.Class, line, col);
+  cls.namePtr = buf;
+  cls.nameLen = pos;
+  let fld = newNode(NodeKind.Field, line, col);
+  fld.namePtr = "val" as usize;
+  fld.nameLen = 3;
+  fld.typeNode = cloneAstSubstIdent(et, 0, 0, 0, 0);
+  appendChild(cls, fld);
+  appendChild(prog, cls);
+
+  let ctorName = joinMethodName(cellName, StringView.fromCString("constructor" as usize));
+  let ctorFn = newNode(NodeKind.Fn, line, col);
+  ctorFn.namePtr = ctorName.data as usize;
+  ctorFn.nameLen = ctorName.len as i32;
+  let pThis = newNode(NodeKind.Param, line, col);
+  pThis.namePtr = "this" as usize;
+  pThis.nameLen = 4;
+  pThis.typeNode = makeType(buf, pos, line, col);
+  appendChild(ctorFn, pThis);
+  let pVal = newNode(NodeKind.Param, line, col);
+  pVal.namePtr = "v" as usize;
+  pVal.nameLen = 1;
+  pVal.typeNode = cloneAstSubstIdent(et, 0, 0, 0, 0);
+  appendChild(ctorFn, pVal);
+  let ctorBlk = newNode(NodeKind.Block, line, col);
+  let thisVal = newNode(NodeKind.Member, line, col);
+  thisVal.left = makeIdent("this" as usize, 4, line, col);
+  thisVal.namePtr = "val" as usize;
+  thisVal.nameLen = 3;
+  appendChild(ctorBlk, makeElabExprStmt(makeElabAssign(TK_EQ, thisVal, makeIdent("v" as usize, 1, line, col), line, col), line, col));
+  ctorFn.right = ctorBlk;
+  appendChild(prog, ctorFn);
+
+  return cellName;
+}
+
+function astHasLambda(node: AstNode?): bool {
+  if (node == null) return false;
+  if (node.kind == NodeKind.Lambda) return true;
+  if (astHasLambda(node.left)) return true;
+  if (astHasLambda(node.right)) return true;
+  if (node.kind != NodeKind.Cast && node.kind != NodeKind.Is && astHasLambda(node.extra)) return true;
+  let ch = node.firstChild;
+  while (ch != null) {
+    if (astHasLambda(ch)) return true;
+    ch = ch.next;
+  }
+  return false;
+}
+
+function collectCapturedInLambdas(node: AstNode?, inLamDepth: i32, lamBound: CellNameNode?, outBox: CellNameBox): CellNameNode? {
+  if (node == null) return lamBound;
+  let k = node.kind;
+  if (k == NodeKind.Lambda) {
+    let b = pushCellBoundList(node.firstChild, lamBound);
+    collectCapturedInLambdas(node.right, inLamDepth + 1, b, outBox);
+    return lamBound;
+  }
+  if (k == NodeKind.Block) {
+    let b = lamBound;
+    let ch = node.firstChild;
+    while (ch != null) {
+      b = collectCapturedInLambdas(ch, inLamDepth, b, outBox);
+      ch = ch.next;
+    }
+    return lamBound;
+  }
+  if (k == NodeKind.Let) {
+    let nr = node.right;
+    if (nr != null) collectCapturedInLambdas(nr, inLamDepth, lamBound, outBox);
+    if (inLamDepth > 0) {
+      let b = pushCellName(node.nameView(), lamBound);
+      if (node.op == 1 || node.op == 2) b = pushCellBoundList(node.firstChild, b);
+      return b;
+    }
+    return lamBound;
+  }
+  if (k == NodeKind.For) {
+    let b = lamBound;
+    let ne = node.extra;
+    if (ne != null) b = collectCapturedInLambdas(ne, inLamDepth, b, outBox);
+    collectCapturedInLambdas(node.left, inLamDepth, b, outBox);
+    collectCapturedInLambdas(node.right, inLamDepth, b, outBox);
+    collectCapturedInLambdas(node.firstChild, inLamDepth, b, outBox);
+    return lamBound;
+  }
+  if (k == NodeKind.ForIn) {
+    collectCapturedInLambdas(node.left, inLamDepth, lamBound, outBox);
+    let b = lamBound;
+    if (inLamDepth > 0) {
+      b = pushCellName(node.nameView(), b);
+      if (node.op == 1 || node.op == 2) b = pushCellBoundList(node.firstChild, b);
+    }
+    collectCapturedInLambdas(node.right, inLamDepth, b, outBox);
+    return lamBound;
+  }
+  if (k == NodeKind.Match) {
+    collectCapturedInLambdas(node.left, inLamDepth, lamBound, outBox);
+    let arm = node.firstChild;
+    while (arm != null) {
+      let b = pushCellName(arm.extView(), lamBound) if inLamDepth > 0 else lamBound;
+      if (inLamDepth > 0) {
+        if (arm.op == 3) {
+          let alt = arm.firstChild;
+          while (alt != null) {
+            b = pushCellName(alt.extView(), b);
+            let bc = alt.firstChild;
+            while (bc != null) {
+              if (bc.kind == NodeKind.Ident) b = pushCellName(bc.nameView(), b);
+              bc = bc.next;
+            }
+            alt = alt.next;
+          }
+        } else {
+          let bc = arm.firstChild;
+          while (bc != null) {
+            if (bc.kind == NodeKind.Ident) b = pushCellName(bc.nameView(), b);
+            bc = bc.next;
+          }
+        }
+      }
+      collectCapturedInLambdas(arm.extra, inLamDepth, b, outBox);
+      collectCapturedInLambdas(arm.right, inLamDepth, b, outBox);
+      arm = arm.next;
+    }
+    return lamBound;
+  }
+  if (k == NodeKind.Ident) {
+    if (inLamDepth > 0 && !isNameInCellList(node.nameView(), lamBound)) {
+      outBox.head = pushCellName(node.nameView(), outBox.head);
+    }
+    return lamBound;
+  }
+  if (k == NodeKind.Member || k == NodeKind.OptMember || k == NodeKind.PathRec || k == NodeKind.PathInv) {
+    collectCapturedInLambdas(node.left, inLamDepth, lamBound, outBox);
+    return lamBound;
+  }
+  if (k == NodeKind.Prop) {
+    collectCapturedInLambdas(node.right, inLamDepth, lamBound, outBox);
+    return lamBound;
+  }
+  if (k == NodeKind.RecordLit) {
+    let ch = node.firstChild;
+    while (ch != null) {
+      collectCapturedInLambdas(ch, inLamDepth, lamBound, outBox);
+      ch = ch.next;
+    }
+    return lamBound;
+  }
+  if (k == NodeKind.Cast || k == NodeKind.Is) {
+    collectCapturedInLambdas(node.left, inLamDepth, lamBound, outBox);
+    return lamBound;
+  }
+  if (k == NodeKind.Comp || k == NodeKind.Query) {
+    collectCapturedInLambdas(node.right, inLamDepth, lamBound, outBox);
+    let b = pushCellName(node.nameView(), lamBound) if inLamDepth > 0 else lamBound;
+    collectCapturedInLambdas(node.left, inLamDepth, b, outBox);
+    collectCapturedInLambdas(node.extra, inLamDepth, b, outBox);
+    let ch = node.firstChild;
+    while (ch != null) {
+      collectCapturedInLambdas(ch, inLamDepth, b, outBox);
+      ch = ch.next;
+    }
+    return lamBound;
+  }
+  collectCapturedInLambdas(node.left, inLamDepth, lamBound, outBox);
+  collectCapturedInLambdas(node.right, inLamDepth, lamBound, outBox);
+  collectCapturedInLambdas(node.extra, inLamDepth, lamBound, outBox);
+  let ch = node.firstChild;
+  while (ch != null) {
+    collectCapturedInLambdas(ch, inLamDepth, lamBound, outBox);
+    ch = ch.next;
+  }
+  return lamBound;
+}
+
+function collectAssignedVarsInFn(node: AstNode?, inLamDepth: i32, lamBound: CellNameNode?, outBox: CellNameBox): CellNameNode? {
+  if (node == null) return lamBound;
+  let k = node.kind;
+  if (k == NodeKind.Lambda) {
+    let b = pushCellBoundList(node.firstChild, lamBound);
+    collectAssignedVarsInFn(node.right, inLamDepth + 1, b, outBox);
+    return lamBound;
+  }
+  if (k == NodeKind.Block) {
+    let b = lamBound;
+    let ch = node.firstChild;
+    while (ch != null) {
+      b = collectAssignedVarsInFn(ch, inLamDepth, b, outBox);
+      ch = ch.next;
+    }
+    return lamBound;
+  }
+  if (k == NodeKind.Let) {
+    let nr = node.right;
+    if (nr != null) collectAssignedVarsInFn(nr, inLamDepth, lamBound, outBox);
+    if (inLamDepth > 0) {
+      let b = pushCellName(node.nameView(), lamBound);
+      if (node.op == 1 || node.op == 2) b = pushCellBoundList(node.firstChild, b);
+      return b;
+    }
+    return lamBound;
+  }
+  let nl = node.left;
+  if (k == NodeKind.Assign && nl != null && nl.kind == NodeKind.Ident) {
+    if (inLamDepth == 0 || !isNameInCellList(nl.nameView(), lamBound)) {
+      outBox.head = pushCellName(nl.nameView(), outBox.head);
+    }
+  }
+  collectAssignedVarsInFn(node.left, inLamDepth, lamBound, outBox);
+  collectAssignedVarsInFn(node.right, inLamDepth, lamBound, outBox);
+  if (k != NodeKind.Cast && k != NodeKind.Is) collectAssignedVarsInFn(node.extra, inLamDepth, lamBound, outBox);
+  let ch = node.firstChild;
+  while (ch != null) {
+    collectAssignedVarsInFn(ch, inLamDepth, lamBound, outBox);
+    ch = ch.next;
+  }
+  return lamBound;
+}
+
+function isVarCapturedInStmtList(name: StringView, firstStmt: AstNode?): bool {
+  let capBox = CellNameBox { head: null };
+  let cur = firstStmt;
+  while (cur != null) {
+    collectCapturedInLambdas(cur, 0, null, capBox);
+    if (isNameInCellList(name, capBox.head)) return true;
+    cur = cur.next;
+  }
+  return false;
 }
 
 export extend Elaborator {
@@ -1193,8 +1619,12 @@ export extend Elaborator {
     appendChild(hoistBlk, makeElabLetView(cbName, makeElabI64PtrType(line, col), makeElabCast(makeElabAllocCall(makeInt(boxBytes, line, col), line, col), makeElabI64PtrType(line, col), line, col), line, col));
     let faCall = makeElabCall1(StringView.fromCString("fnAddr" as usize), makeIdentView(boxFnName, line, col), line, col);
     appendChild(hoistBlk, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdx(cbName, makeInt(0, line, col), line, col), makeElabCast(faCall, makeElabI64Type(line, col), line, col), line, col), line, col));
-    if (hasRecv) {
-      appendChild(hoistBlk, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdx(cbName, makeInt(1, line, col), line, col), makeElabCast(recvExpr, makeElabI64Type(line, col), line, col), line, col), line, col));
+    if (hasRecv && recvExpr != null) {
+      if (isPointerOrRefCaptureType(this.prog, recvTyNode)) {
+        emitPackPtrCaptureSlot(hoistBlk, cbName, 1, recvExpr, line, col);
+      } else {
+        appendChild(hoistBlk, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdx(cbName, makeInt(1, line, col), line, col), makeElabCast(recvExpr, makeElabI64Type(line, col), line, col), line, col), line, col));
+      }
     }
 
     node.kind = NodeKind.Cast;
@@ -1906,6 +2336,7 @@ export extend Elaborator {
     if (nr != null && nr.kind == NodeKind.Block) {
       fnN.right = nr;
       this.boxMutCapturedInFn(fnN);
+      this.boxOuterMutCapturedInFn(fnN, null, null);
       this.lowerStmtNode(fnN.right);
     } else {
       let blk = newNode(NodeKind.Block, n.line, n.col);
@@ -1918,6 +2349,7 @@ export extend Elaborator {
       }
       fnN.right = blk;
       this.boxMutCapturedInFn(fnN);
+      this.boxOuterMutCapturedInFn(fnN, null, null);
       this.lowerStmtNode(blk);
     }
     this.lamHead = savedLamH;
@@ -1978,6 +2410,8 @@ export extend Elaborator {
         } else if (isElabF32TypeNode(cc.typeNode)) {
           let fIdx = this.makeFrameF64Slot(cbName, idxC, n.line, n.col);
           appendChild(hoistBlk, makeElabExprStmt(makeElabAssign(TK_EQ, fIdx, makeElabCast(makeIdent(cc.namePtr, cc.nameLen, n.line, n.col), makeElabF64Type(n.line, n.col), n.line, n.col), n.line, n.col), n.line, n.col));
+        } else if (isPointerOrRefCaptureType(this.prog, cc.typeNode)) {
+          emitPackPtrCaptureSlot(hoistBlk, cbName, idxC, makeIdent(cc.namePtr, cc.nameLen, n.line, n.col), n.line, n.col);
         } else {
           appendChild(hoistBlk, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdx(cbName, makeInt(idxC, n.line, n.col), n.line, n.col), makeElabCast(makeIdent(cc.namePtr, cc.nameLen, n.line, n.col), makeElabI64Type(n.line, n.col), n.line, n.col), n.line, n.col), n.line, n.col));
         }
@@ -2522,6 +2956,11 @@ export extend Elaborator {
       return;
     }
 
+    if (k == NodeKind.Template) {
+      this.lowerExprTemplate(expr, hoistBlk);
+      return;
+    }
+
     if (k == NodeKind.Lambda) {
       this.lowerExprLambda(expr, hoistBlk);
       return;
@@ -2680,7 +3119,313 @@ export extend Elaborator {
     }
   }
 
+  rewriteCellExpr(expr: AstNode?, activeMap: CellVarMap?): void {
+    if (expr == null) return;
+    let k = expr.kind;
+    if (k == NodeKind.Ident) {
+      let rm = findCellVarMap(expr.nameView(), activeMap);
+      if (rm != null && rm.cellPtr != 0 && rm.cellLen > 0) {
+        expr.kind = NodeKind.Member;
+        expr.left = makeIdent(rm.cellPtr, rm.cellLen, expr.line, expr.col);
+        expr.namePtr = "val" as usize;
+        expr.nameLen = 3;
+        expr.op = 0;
+        expr.extPtr = 0;
+        expr.extLen = 0;
+        expr.extra = null;
+      }
+      return;
+    }
+    if (k == NodeKind.RecordLit) {
+      let ch = expr.firstChild;
+      while (ch != null) {
+        this.rewriteCellExpr(ch, activeMap);
+        ch = ch.next;
+      }
+      return;
+    }
+    if (k == NodeKind.Prop) {
+      this.rewriteCellExpr(expr.right, activeMap);
+      return;
+    }
+    if (k == NodeKind.Member || k == NodeKind.OptMember || k == NodeKind.PathRec || k == NodeKind.PathInv) {
+      this.rewriteCellExpr(expr.left, activeMap);
+      return;
+    }
+    if (k == NodeKind.Lambda) {
+      let innerMap = activeMap;
+      let p = expr.firstChild;
+      while (p != null) {
+        innerMap = pushCellVarMap(p.nameView(), StringView.new(0, 0), innerMap);
+        p = p.next;
+      }
+      let er = expr.right;
+      if (er != null) {
+        if (er.kind == NodeKind.Block) {
+          this.rewriteCellStmt(er, null, innerMap);
+        } else {
+          this.rewriteCellExpr(er, innerMap);
+        }
+      }
+      return;
+    }
+    if (k == NodeKind.Block) {
+      this.rewriteCellStmt(expr, null, activeMap);
+      return;
+    }
+    if (k == NodeKind.Match) {
+      this.rewriteCellExpr(expr.left, activeMap);
+      let arm = expr.firstChild;
+      while (arm != null) {
+        let aMap = activeMap;
+        if (arm.extLen > 0) aMap = pushCellVarMap(arm.extView(), StringView.new(0, 0), aMap);
+        if (arm.op != 3) {
+          let bc = arm.firstChild;
+          while (bc != null) {
+            if (bc.kind == NodeKind.Ident) aMap = pushCellVarMap(bc.nameView(), StringView.new(0, 0), aMap);
+            bc = bc.next;
+          }
+        }
+        let ae = arm.extra;
+        let ar = arm.right;
+        if (ae != null) this.rewriteCellExpr(ae, aMap);
+        if (ar != null) this.rewriteCellStmt(ar, null, aMap);
+        arm = arm.next;
+      }
+      return;
+    }
+    if (k == NodeKind.Comp || k == NodeKind.Query) {
+      this.rewriteCellExpr(expr.right, activeMap);
+      let qMap = pushCellVarMap(expr.nameView(), StringView.new(0, 0), activeMap);
+      this.rewriteCellExpr(expr.left, qMap);
+      this.rewriteCellExpr(expr.extra, qMap);
+      let ch = expr.firstChild;
+      while (ch != null) {
+        this.rewriteCellExpr(ch, qMap);
+        ch = ch.next;
+      }
+      return;
+    }
+    this.rewriteCellExpr(expr.left, activeMap);
+    this.rewriteCellExpr(expr.right, activeMap);
+    if (k != NodeKind.Cast && k != NodeKind.Is) this.rewriteCellExpr(expr.extra, activeMap);
+    let ch = expr.firstChild;
+    while (ch != null) {
+      this.rewriteCellExpr(ch, activeMap);
+      ch = ch.next;
+    }
+  }
+
+  rewriteCellStmt(stmt: AstNode?, needCellHead: CellNameNode?, activeMap: CellVarMap?): CellVarMap? {
+    if (stmt == null) return activeMap;
+    let k = stmt.kind;
+    if (k == NodeKind.Block) {
+      let savedLoc = this.localHead;
+      let curMap = activeMap;
+      let ch = stmt.firstChild;
+      while (ch != null) {
+        let nxt = ch.next;
+        if (ch.kind == NodeKind.Let && ch.op == 0) {
+          let ctn = ch.typeNode;
+          let elemTy = ctn if ctn != null else this.inferTypeNodeFromExpr(ch.right);
+          this.rewriteCellExpr(ch.right, curMap);
+          this.recordElabLocal(ch.nameView(), elemTy, ch.right);
+          if (
+            needCellHead != null &&
+            isNameInCellList(ch.nameView(), needCellHead) &&
+            isVarCapturedInStmtList(ch.nameView(), nxt)
+          ) {
+            let cellName = ensureCellClass(this.prog, elemTy, ch.line, ch.col);
+            let cellTy = makeType(cellName.data as usize, cellName.len as i32, ch.line, ch.col);
+            let newE = newNode(NodeKind.NewExpr, ch.line, ch.col);
+            newE.typeNode = cloneAstSubstIdent(cellTy, 0, 0, 0, 0);
+            let initR = ch.right;
+            if (initR != null) {
+              initR.next = null;
+              appendChild(newE, initR);
+            }
+            ch.typeNode = cellTy;
+            ch.right = newE;
+            curMap = pushCellVarMap(ch.nameView(), ch.nameView(), curMap);
+          } else {
+            curMap = pushCellVarMap(ch.nameView(), StringView.new(0, 0), curMap);
+          }
+        } else {
+          curMap = this.rewriteCellStmt(ch, needCellHead, curMap);
+        }
+        ch = nxt;
+      }
+      this.localHead = savedLoc;
+      return activeMap;
+    }
+    if (k == NodeKind.Let) {
+      let sr = stmt.right;
+      if (sr != null) this.rewriteCellExpr(sr, activeMap);
+      return pushCellVarMap(stmt.nameView(), StringView.new(0, 0), activeMap);
+    }
+    if (k == NodeKind.ExprStmt || k == NodeKind.Return || k == NodeKind.Throw) {
+      this.rewriteCellExpr(stmt.left, activeMap);
+      return activeMap;
+    }
+    if (k == NodeKind.If || k == NodeKind.ComptimeIf) {
+      this.rewriteCellExpr(stmt.left, activeMap);
+      this.rewriteCellStmt(stmt.right, needCellHead, activeMap);
+      let se = stmt.extra;
+      if (se != null) this.rewriteCellStmt(se, needCellHead, activeMap);
+      return activeMap;
+    }
+    if (k == NodeKind.While || k == NodeKind.With) {
+      this.rewriteCellExpr(stmt.left, activeMap);
+      this.rewriteCellStmt(stmt.right, needCellHead, activeMap);
+      return activeMap;
+    }
+    if (k == NodeKind.Defer) {
+      this.rewriteCellStmt(stmt.left, needCellHead, activeMap);
+      this.rewriteCellStmt(stmt.right, needCellHead, activeMap);
+      return activeMap;
+    }
+    if (k == NodeKind.For) {
+      let fMap = activeMap;
+      let se = stmt.extra;
+      if (se != null) fMap = this.rewriteCellStmt(se, null, fMap);
+      this.rewriteCellExpr(stmt.left, fMap);
+      this.rewriteCellExpr(stmt.right, fMap);
+      let sfc = stmt.firstChild;
+      if (sfc != null) this.rewriteCellStmt(sfc, needCellHead, fMap);
+      return activeMap;
+    }
+    if (k == NodeKind.ForIn) {
+      this.rewriteCellExpr(stmt.left, activeMap);
+      let fMap = activeMap;
+      if (stmt.op == 1 || stmt.op == 2) {
+        let bc = stmt.firstChild;
+        while (bc != null) {
+          fMap = pushCellVarMap(bc.nameView(), StringView.new(0, 0), fMap);
+          bc = bc.next;
+        }
+      } else {
+        fMap = pushCellVarMap(stmt.nameView(), StringView.new(0, 0), fMap);
+      }
+      this.rewriteCellStmt(stmt.right, needCellHead, fMap);
+      return activeMap;
+    }
+    if (k == NodeKind.Match) {
+      this.rewriteCellExpr(stmt.left, activeMap);
+      let arm = stmt.firstChild;
+      while (arm != null) {
+        let aMap = activeMap;
+        if (arm.extLen > 0) aMap = pushCellVarMap(arm.extView(), StringView.new(0, 0), aMap);
+        if (arm.op != 3) {
+          let bc = arm.firstChild;
+          while (bc != null) {
+            if (bc.kind == NodeKind.Ident) aMap = pushCellVarMap(bc.nameView(), StringView.new(0, 0), aMap);
+            bc = bc.next;
+          }
+        }
+        let ae = arm.extra;
+        let ar = arm.right;
+        if (ae != null) this.rewriteCellExpr(ae, aMap);
+        if (ar != null) this.rewriteCellStmt(ar, needCellHead, aMap);
+        arm = arm.next;
+      }
+      return activeMap;
+    }
+    if (k == NodeKind.Try) {
+      if (stmt.op == 3) {
+        let sl = stmt.left;
+        if (sl != null) this.rewriteCellStmt(sl, needCellHead, activeMap);
+      } else {
+        this.rewriteCellExpr(stmt.left, activeMap);
+      }
+      let tMap = activeMap;
+      if (stmt.nameLen > 0) tMap = pushCellVarMap(stmt.nameView(), StringView.new(0, 0), tMap);
+      let sr = stmt.right;
+      if (sr != null) this.rewriteCellStmt(sr, needCellHead, tMap);
+      return activeMap;
+    }
+    this.rewriteCellExpr(stmt, activeMap);
+    return activeMap;
+  }
+
+  boxOuterMutCapturedInFn(fn: AstNode?, curStmt: AstNode?, curHoistBlk: AstNode?): void {
+    if (fn == null) return;
+    let body = fn.right;
+    if (body == null || body.kind != NodeKind.Block) return;
+    if (!astHasLambda(body)) return;
+
+    let capBox = CellNameBox { head: null };
+    collectCapturedInLambdas(body, 0, null, capBox);
+    if (capBox.head == null) return;
+
+    let mutBox = CellNameBox { head: null };
+    collectAssignedVarsInFn(body, 0, null, mutBox);
+    if (mutBox.head == null) return;
+
+    let needCellHead: CellNameNode? = null;
+    let cur: CellNameNode? = capBox.head;
+    while (cur != null) {
+      let nv = StringView.new(cur.namePtr, cur.nameLen as isize);
+      if (isNameInCellList(nv, mutBox.head)) {
+        needCellHead = pushCellName(nv, needCellHead);
+      }
+      cur = cur.next;
+    }
+    if (needCellHead == null) return;
+
+    let savedLoc = this.localHead;
+    let activeMap: CellVarMap? = null;
+    let prependHead: AstNode? = null;
+    let prependTail: AstNode? = null;
+    let canBoxParams = (curStmt == null) || (curHoistBlk != null && curStmt == body.firstChild);
+    if (canBoxParams) {
+      let p = fn.firstChild;
+      while (p != null) {
+        if (p.kind == NodeKind.Param && isNameInCellList(p.nameView(), needCellHead)) {
+          let tid = this.freshCompTempId();
+          let celName = makeElabTempName('c', 'e', 'l', tid);
+          let cellName = ensureCellClass(this.prog, p.typeNode, p.line, p.col);
+          let cellTy = makeType(cellName.data as usize, cellName.len as i32, p.line, p.col);
+          let newE = newNode(NodeKind.NewExpr, p.line, p.col);
+          newE.typeNode = cloneAstSubstIdent(cellTy, 0, 0, 0, 0);
+          appendChild(newE, makeIdent(p.namePtr, p.nameLen, p.line, p.col));
+          let letCell = makeElabLetView(celName, cellTy, newE, p.line, p.col);
+          if (curHoistBlk != null && curStmt == body.firstChild) {
+            appendChild(curHoistBlk, letCell);
+            this.recordElabLocal(celName, cellTy, null);
+          } else {
+            if (prependTail == null) {
+              prependHead = letCell;
+              prependTail = letCell;
+            } else {
+              prependTail.next = letCell;
+              prependTail = letCell;
+            }
+            this.recordElabLocal(celName, cellTy, null);
+          }
+          activeMap = pushCellVarMap(p.nameView(), celName, activeMap);
+        }
+        p = p.next;
+      }
+    }
+
+    this.rewriteCellStmt(body, needCellHead, activeMap);
+    // Keep param cell locals recorded if they were hoisted into curHoistBlk
+    if (curHoistBlk == null || curStmt != body.firstChild) {
+      this.localHead = savedLoc;
+    }
+
+    if (prependHead != null && prependTail != null) {
+      prependTail.next = body.firstChild;
+      body.firstChild = prependHead;
+    }
+  }
+
   lowerStmtExprs(cNode: AstNode, hoistBlk: AstNode): void {
+    let curF0 = this.curFn;
+    if (curF0 != null && curF0 != gLastCellBoxedFn) {
+      gLastCellBoxedFn = curF0;
+      this.boxOuterMutCapturedInFn(curF0, cNode, hoistBlk);
+    }
     let ck = cNode.kind;
     let cr = cNode.right;
     if (ck == NodeKind.Let) {
@@ -2734,6 +3479,193 @@ export extend Elaborator {
       if (cl != null) this.lowerExprInStmt(cl, hoistBlk);
       if (cr != null) this.lowerExprInStmt(cr, hoistBlk);
     }
+  }
+
+  lowerExprTemplate(n: AstNode, hoistBlk: AstNode?): void {
+    let line = n.line;
+    let col = n.col;
+    if (n.intVal == 0) {
+      let byteLen = n.nameLen;
+      let sCopy = newNode(NodeKind.Str, line, col);
+      sCopy.fileId = n.fileId;
+      sCopy.namePtr = n.namePtr;
+      sCopy.nameLen = byteLen;
+
+      let castN = makeElabCast(sCopy, makeElabU8PtrType(line, col), line, col);
+      let pData = newNode(NodeKind.Prop, line, col);
+      pData.fileId = n.fileId;
+      pData.namePtr = "data" as usize;
+      pData.nameLen = 4;
+      pData.right = castN;
+
+      let pLen = newNode(NodeKind.Prop, line, col);
+      pLen.fileId = n.fileId;
+      pLen.namePtr = "len" as usize;
+      pLen.nameLen = 3;
+      pLen.right = makeElabCast(makeInt(byteLen, line, col), makeType("isize" as usize, 5, line, col), line, col);
+
+      n.kind = NodeKind.RecordLit;
+      n.op = 0;
+      n.intVal = 0;
+      n.left = makeIdent("StringView" as usize, 10, line, col);
+      n.right = null;
+      n.extra = null;
+      n.namePtr = 0;
+      n.nameLen = 0;
+      n.firstChild = null;
+      appendChild(n, pData);
+      appendChild(n, pLen);
+      return;
+    }
+
+    let tid = this.freshCompTempId();
+    let bufName = makeElabTempName('t', 'p', 'l', tid); // _tpl_N
+
+    let newBb = newNode(NodeKind.NewExpr, line, col);
+    newBb.fileId = n.fileId;
+    newBb.typeNode = makeType("ByteBuffer" as usize, 10, line, col);
+    appendChild(newBb, makeElabCast(makeInt(64, line, col), makeType("isize" as usize, 5, line, col), line, col));
+    appendChild(hoistBlk, makeElabLetView(bufName, makeType("ByteBuffer" as usize, 10, line, col), newBb, line, col));
+
+    let part = n.firstChild;
+    while (part != null) {
+      let nxt = part.next;
+      part.next = null;
+      if (part.kind == NodeKind.Str && part.op == 1) {
+        part.op = 0;
+        if (part.nameLen > 0) {
+          let mem = newNode(NodeKind.Member, line, col);
+          mem.left = makeIdentView(bufName, line, col);
+          mem.namePtr = "writeBytes" as usize;
+          mem.nameLen = 10;
+          let call = newNode(NodeKind.Call, line, col);
+          call.left = mem;
+          appendChild(call, makeElabCast(part, makeElabU8PtrType(line, col), line, col));
+          appendChild(call, makeElabCast(makeInt(part.nameLen, line, col), makeType("isize" as usize, 5, line, col), line, col));
+          appendChild(hoistBlk, makeElabExprStmt(call, line, col));
+        }
+      } else {
+        this.lowerExprInStmt(part, hoistBlk);
+        let pTy = this.inferTypeNodeFromExpr(part);
+        let handled = false;
+        if (pTy != null && pTy.kind == NodeKind.TypeNamed) {
+          let tv = pTy.nameView();
+          if (tv.equals(StringView.fromCString("StringView" as usize)) || tv.equals(StringView.fromCString("String" as usize))) {
+            let mem = newNode(NodeKind.Member, line, col);
+            mem.left = makeIdentView(bufName, line, col);
+            mem.namePtr = "writeView" as usize;
+            mem.nameLen = 9;
+            let call = newNode(NodeKind.Call, line, col);
+            call.left = mem;
+            appendChild(call, part);
+            appendChild(hoistBlk, makeElabExprStmt(call, line, col));
+            handled = true;
+          } else if (tv.equals(StringView.fromCString("bool" as usize))) {
+            let bIf = newNode(NodeKind.If, line, col);
+            bIf.left = part;
+            let tBlk = newNode(NodeKind.Block, line, col);
+            let tStr = newNode(NodeKind.Str, line, col);
+            tStr.namePtr = "true" as usize;
+            tStr.nameLen = 4;
+            let tMem = newNode(NodeKind.Member, line, col);
+            tMem.left = makeIdentView(bufName, line, col);
+            tMem.namePtr = "writeBytes" as usize;
+            tMem.nameLen = 10;
+            let tCall = newNode(NodeKind.Call, line, col);
+            tCall.left = tMem;
+            appendChild(tCall, makeElabCast(tStr, makeElabU8PtrType(line, col), line, col));
+            appendChild(tCall, makeElabCast(makeInt(4, line, col), makeType("isize" as usize, 5, line, col), line, col));
+            appendChild(tBlk, makeElabExprStmt(tCall, line, col));
+            bIf.right = tBlk;
+            let fBlk = newNode(NodeKind.Block, line, col);
+            let fStr = newNode(NodeKind.Str, line, col);
+            fStr.namePtr = "false" as usize;
+            fStr.nameLen = 5;
+            let fMem = newNode(NodeKind.Member, line, col);
+            fMem.left = makeIdentView(bufName, line, col);
+            fMem.namePtr = "writeBytes" as usize;
+            fMem.nameLen = 10;
+            let fCall = newNode(NodeKind.Call, line, col);
+            fCall.left = fMem;
+            appendChild(fCall, makeElabCast(fStr, makeElabU8PtrType(line, col), line, col));
+            appendChild(fCall, makeElabCast(makeInt(5, line, col), makeType("isize" as usize, 5, line, col), line, col));
+            appendChild(fBlk, makeElabExprStmt(fCall, line, col));
+            bIf.extra = fBlk;
+            appendChild(hoistBlk, bIf);
+            handled = true;
+          } else if (tv.equals(StringView.fromCString("i64" as usize)) || tv.equals(StringView.fromCString("isize" as usize))) {
+            let mem = newNode(NodeKind.Member, line, col);
+            mem.left = makeIdentView(bufName, line, col);
+            mem.namePtr = "writeDecimalI64" as usize;
+            mem.nameLen = 15;
+            let call = newNode(NodeKind.Call, line, col);
+            call.left = mem;
+            appendChild(call, makeElabCast(part, makeElabI64Type(line, col), line, col));
+            appendChild(hoistBlk, makeElabExprStmt(call, line, col));
+            handled = true;
+          } else if (tv.equals(StringView.fromCString("u64" as usize)) || tv.equals(StringView.fromCString("usize" as usize))) {
+            let mem = newNode(NodeKind.Member, line, col);
+            mem.left = makeIdentView(bufName, line, col);
+            mem.namePtr = "writeDecimalU64" as usize;
+            mem.nameLen = 15;
+            let call = newNode(NodeKind.Call, line, col);
+            call.left = mem;
+            appendChild(call, makeElabCast(part, makeType("u64" as usize, 3, line, col), line, col));
+            appendChild(hoistBlk, makeElabExprStmt(call, line, col));
+            handled = true;
+          } else if (tv.equals(StringView.fromCString("f64" as usize)) || tv.equals(StringView.fromCString("f32" as usize))) {
+            let mem = newNode(NodeKind.Member, line, col);
+            mem.left = makeIdentView(bufName, line, col);
+            mem.namePtr = "writeDecimalF64" as usize;
+            mem.nameLen = 15;
+            let call = newNode(NodeKind.Call, line, col);
+            call.left = mem;
+            appendChild(call, makeElabCast(part, makeElabF64Type(line, col), line, col));
+            appendChild(call, makeInt(6, line, col));
+            appendChild(hoistBlk, makeElabExprStmt(call, line, col));
+            handled = true;
+          } else if (tv.equals(StringView.fromCString("ptr" as usize))) {
+            let pfc = pTy.firstChild;
+            if (pfc != null && pfc.hasName(StringView.fromCString("u8" as usize))) {
+              let mem = newNode(NodeKind.Member, line, col);
+              mem.left = makeIdentView(bufName, line, col);
+              mem.namePtr = "writeString" as usize;
+              mem.nameLen = 11;
+              let call = newNode(NodeKind.Call, line, col);
+              call.left = mem;
+              appendChild(call, makeElabCast(part, makeElabU8PtrType(line, col), line, col));
+              appendChild(hoistBlk, makeElabExprStmt(call, line, col));
+              handled = true;
+            }
+          }
+        }
+        if (!handled) {
+          let mem = newNode(NodeKind.Member, line, col);
+          mem.left = makeIdentView(bufName, line, col);
+          mem.namePtr = "writeDecimalI32" as usize;
+          mem.nameLen = 15;
+          let call = newNode(NodeKind.Call, line, col);
+          call.left = mem;
+          appendChild(call, makeElabCast(part, makeElabI32Type(line, col), line, col));
+          appendChild(hoistBlk, makeElabExprStmt(call, line, col));
+        }
+      }
+      part = nxt;
+    }
+
+    let toViewMem = newNode(NodeKind.Member, line, col);
+    toViewMem.left = makeIdentView(bufName, line, col);
+    toViewMem.namePtr = "toView" as usize;
+    toViewMem.nameLen = 6;
+    n.kind = NodeKind.Call;
+    n.op = 0;
+    n.intVal = 0;
+    n.namePtr = 0;
+    n.nameLen = 0;
+    n.left = toViewMem;
+    n.right = null;
+    n.extra = null;
+    n.firstChild = null;
   }
 
   wrapHoistIntoBlock(node: AstNode, hoistBlk: AstNode): void {

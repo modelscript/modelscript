@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
-import { scratchAlloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc } from "@modelscript/std/mem/arena";
+import { copyBytes } from "@modelscript/std/mem/bytes";
+import { StringView } from "@modelscript/std/text/string-view";
 import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
+import { CstArena, CstNode } from "../parse/cst";
+import { aotGlrLastArena, parseWithAot } from "../parse/driver";
 import {
   TK_AMP,
   TK_AMPEQ,
@@ -37,7 +41,7 @@ import {
   TK_STAREQ,
   TK_TILDE,
 } from "../parse/tokens";
-import { LEX_FLOAT, LEX_IDENT, LEX_INT, LEX_STR } from "../parse/lexer";
+import { LEX_FLOAT, LEX_IDENT, LEX_INT, LEX_STR, LEX_TEMPLATE } from "../parse/lexer";
 import {
   CST_R_ARG,
   CST_R_ARG_LIST,
@@ -110,7 +114,178 @@ function compoundBinOpCst(aOp: i32): i32 {
 }
 
 
+function findFirstExprCst(arena: CstArena, nodeId: i32, depth: i32): i32 {
+  if (nodeId < 0 || depth > 64) return -1;
+  let n = arena.nodePtr(nodeId) as CstNode;
+  if (n.kind == CST_R_EXPR) return nodeId;
+  let ch = n.firstChild;
+  while (ch >= 0) {
+    let found = findFirstExprCst(arena, ch, depth + 1);
+    if (found >= 0) return found;
+    ch = (arena.nodePtr(ch) as CstNode).nextSibling;
+  }
+  return -1;
+}
+
 export extend CstLoweringContext {
+  lowerTemplateLitCst(tokId: i32): AstNode {
+    let tn = this.node(tokId);
+    let rawLen = tn.end - tn.start;
+    let rawPtr = this.srcPtr + (tn.start as usize);
+    let innerPtr = rawPtr + 1 if rawLen >= 2 else rawPtr;
+    let innerLen = rawLen - 2 if rawLen >= 2 else 0;
+
+    let tpl = newNode(NodeKind.Template, 1, 1);
+    this.setNodeSpan(tpl, tokId);
+
+    let chunkBuf = alloc(innerLen + 1) as u8*;
+    let chunkLen = 0;
+    let hasInterp = false;
+    let i = 0;
+    while (i < innerLen) {
+      let ch = (innerPtr as u8*)[i] as i32;
+      if (ch == '\\' && i + 1 < innerLen) {
+        let nxt = (innerPtr as u8*)[i + 1] as i32;
+        if (nxt == 'n') chunkBuf[chunkLen] = 10u8;
+        else if (nxt == 'r') chunkBuf[chunkLen] = 13u8;
+        else if (nxt == 't') chunkBuf[chunkLen] = 9u8;
+        else if (nxt == '0') chunkBuf[chunkLen] = 0u8;
+        else chunkBuf[chunkLen] = nxt as u8;
+        chunkLen += 1;
+        i += 2;
+        continue;
+      }
+      if (ch == '$' && i + 1 < innerLen && ((innerPtr as u8*)[i + 1] as i32) == '{') {
+        hasInterp = true;
+        if (chunkLen > 0) {
+          let litCopy = alloc(chunkLen + 1);
+          copyBytes(litCopy, chunkBuf as usize, chunkLen as isize);
+          (litCopy as u8*)[chunkLen] = 0u8;
+          let litNode = newNode(NodeKind.Str, tpl.line, tpl.col);
+          litNode.fileId = tpl.fileId;
+          litNode.op = 1;
+          litNode.namePtr = litCopy;
+          litNode.nameLen = chunkLen;
+          appendChild(tpl, litNode);
+          chunkLen = 0;
+        }
+        i += 2;
+        let exprStart = i;
+        let braceDepth = 1;
+        while (i < innerLen && braceDepth > 0) {
+          let ic = (innerPtr as u8*)[i] as i32;
+          if (ic == '"') {
+            i += 1;
+            while (i < innerLen && ((innerPtr as u8*)[i] as i32) != '"') {
+              if (((innerPtr as u8*)[i] as i32) == '\\' && i + 1 < innerLen) i += 2;
+              else i += 1;
+            }
+            if (i < innerLen) i += 1;
+            continue;
+          }
+          if (ic == '\'') {
+            i += 1;
+            if (i < innerLen && ((innerPtr as u8*)[i] as i32) == '\\' && i + 1 < innerLen) i += 2;
+            else if (i < innerLen) i += 1;
+            if (i < innerLen && ((innerPtr as u8*)[i] as i32) == '\'') i += 1;
+            continue;
+          }
+          if (ic == '`') {
+            i += 1;
+            let subDepth = 0;
+            while (i < innerLen) {
+              let sc = (innerPtr as u8*)[i] as i32;
+              if (sc == '\\' && i + 1 < innerLen) {
+                i += 2;
+                continue;
+              }
+              if (sc == '$' && i + 1 < innerLen && ((innerPtr as u8*)[i + 1] as i32) == '{') {
+                subDepth += 1;
+                i += 2;
+                continue;
+              }
+              if (sc == '}' && subDepth > 0) {
+                subDepth -= 1;
+                i += 1;
+                continue;
+              }
+              if (sc == '`' && subDepth == 0) {
+                i += 1;
+                break;
+              }
+              i += 1;
+            }
+            continue;
+          }
+          if (ic == '{') braceDepth += 1;
+          else if (ic == '}') braceDepth -= 1;
+          if (braceDepth > 0) i += 1;
+        }
+        let exprEnd = i;
+        if (i < innerLen && ((innerPtr as u8*)[i] as i32) == '}') i += 1;
+        let exprLen = exprEnd - exprStart;
+        if (exprLen > 0) {
+          let wrapLen = 10 + exprLen + 1;
+          let wrapBuf = alloc(wrapLen + 1);
+          copyBytes(wrapBuf, "let __t = " as usize, 10);
+          copyBytes(wrapBuf + 10, innerPtr + (exprStart as usize), exprLen as isize);
+          (wrapBuf as u8*)[10 + exprLen] = ';' as u8;
+          (wrapBuf as u8*)[wrapLen] = 0u8;
+          let subRoot = parseWithAot(StringView.new(wrapBuf, wrapLen as isize));
+          if (subRoot >= 0) {
+            let subArena = aotGlrLastArena();
+            let exprCstId = findFirstExprCst(subArena, subRoot, 0);
+            if (exprCstId >= 0) {
+              let subCtx = alloc(sizeof(CstLoweringContext)) as CstLoweringContext;
+              subCtx.arena = subArena;
+              subCtx.srcPtr = wrapBuf;
+              subCtx.lcBuf = alloc(16);
+              subCtx.extPtr = 0;
+              subCtx.extLen = 0;
+              subCtx.annPtr = null;
+              subCtx.modFlags = 0;
+              subCtx.scMark = 0;
+              subCtx.fileId = this.fileId;
+              subCtx.buildLineStarts(wrapLen);
+              let subExpr = subCtx.lowerExprCst(exprCstId);
+              if (subExpr != null) {
+                subExpr.line = tpl.line;
+                subExpr.col = tpl.col;
+                subExpr.fileId = tpl.fileId;
+                appendChild(tpl, subExpr);
+              }
+            }
+          }
+        }
+        continue;
+      }
+      chunkBuf[chunkLen] = ch as u8;
+      chunkLen += 1;
+      i += 1;
+    }
+
+    if (!hasInterp) {
+      chunkBuf[chunkLen] = 0u8;
+      tpl.intVal = 0;
+      tpl.namePtr = chunkBuf as usize;
+      tpl.nameLen = chunkLen;
+      return tpl;
+    }
+    if (chunkLen > 0) {
+      let litCopy = alloc(chunkLen + 1);
+      copyBytes(litCopy, chunkBuf as usize, chunkLen as isize);
+      (litCopy as u8*)[chunkLen] = 0u8;
+      let litNode = newNode(NodeKind.Str, tpl.line, tpl.col);
+      litNode.fileId = tpl.fileId;
+      litNode.op = 1;
+      litNode.namePtr = litCopy;
+      litNode.nameLen = chunkLen;
+      appendChild(tpl, litNode);
+    }
+    tpl.intVal = 1;
+    return tpl;
+  }
+
   lowerArgListInto(argListId: i32, callNode: AstNode): void {
     let av = this.children(argListId);
     for (let j = 0; j < av.count; j++) {
@@ -465,6 +640,9 @@ export extend CstLoweringContext {
       sp.namePtr = this.unquote(first, lenOut);
       sp.nameLen = lenOut[0];
       return sp;
+    }
+    if (fk == LEX_TEMPLATE) {
+      return this.lowerTemplateLitCst(first);
     }
     if (this.tokIs(first, TOK_KW_TRUE)) {
       let bp = newNode(NodeKind.Bool, 1, 1);

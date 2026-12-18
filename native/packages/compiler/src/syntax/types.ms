@@ -5,7 +5,6 @@ import { LEX_IDENT, LEX_INT } from "../parse/lexer";
 import {
   CST_R_ANNOTATION,
   CST_R_ARG_LIST,
-  CST_R_CAST_TYPE_OWNED,
   CST_R_CAST_TYPE_PRIMARY,
   CST_R_CAST_TYPE_REF,
   CST_R_CAST_UNION_MEMBER,
@@ -18,7 +17,6 @@ import {
   CST_R_TYPE_BASE,
   CST_R_TYPE_BOUND,
   CST_R_TYPE_LIST,
-  CST_R_TYPE_OWNED,
   CST_R_TYPE_PARAM,
   CST_R_TYPE_PRIMARY,
   CST_R_TYPE_REF,
@@ -36,11 +34,9 @@ export extend CstLoweringContext {
     return (
       k == CST_R_TYPE_REF ||
       k == CST_R_UNION_MEMBER ||
-      k == CST_R_TYPE_OWNED ||
       k == CST_R_TYPE_PRIMARY ||
       k == CST_R_CAST_TYPE_REF ||
       k == CST_R_CAST_UNION_MEMBER ||
-      k == CST_R_CAST_TYPE_OWNED ||
       k == CST_R_CAST_TYPE_PRIMARY
     );
   }
@@ -54,10 +50,8 @@ export extend CstLoweringContext {
     if (
       cv.count == 1 &&
       (fk == CST_R_TYPE_PRIMARY ||
-        fk == CST_R_TYPE_OWNED ||
         fk == CST_R_UNION_MEMBER ||
         fk == CST_R_CAST_TYPE_PRIMARY ||
-        fk == CST_R_CAST_TYPE_OWNED ||
         fk == CST_R_CAST_UNION_MEMBER)
     ) {
       return this.lowerTypeRefCst(first);
@@ -118,37 +112,6 @@ export extend CstLoweringContext {
         return on;
       }
       return un;
-    }
-    if (
-      cv.count == 2 &&
-      this.litEq(first, "own" as usize) &&
-      this.isTypeCstKind(this.node(cv.items[1]).kind)
-    ) {
-      let inner = this.lowerTypeRefCst(cv.items[1]);
-      if (
-        inner != null &&
-        inner.kind == NodeKind.TypeNamed &&
-        inner.nameLen == 3 &&
-        ((inner.namePtr as u8*)[0] as i32) == 'o' &&
-        ((inner.namePtr as u8*)[1] as i32) == 'p' &&
-        ((inner.namePtr as u8*)[2] as i32) == 't' &&
-        inner.firstChild != null
-      ) {
-        let wn = newNode(NodeKind.TypeNamed, 1, 1);
-        this.setNodeSpan(wn, nodeId);
-        wn.namePtr = "__own" as usize;
-        wn.nameLen = 5;
-        appendChild(wn, inner.firstChild);
-        inner.firstChild = wn;
-        this.setNodeSpan(inner, nodeId);
-        return inner;
-      }
-      let wn = newNode(NodeKind.TypeNamed, 1, 1);
-      this.setNodeSpan(wn, nodeId);
-      wn.namePtr = "__own" as usize;
-      wn.nameLen = 5;
-      appendChild(wn, inner);
-      return wn;
     }
     let isInnerType = this.isTypeCstKind(fk);
     if (cv.count == 2 && isInnerType && this.litEq(cv.items[1], "*" as usize)) {

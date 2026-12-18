@@ -562,6 +562,21 @@ class ModuleLoader {
     return false;
   }
 
+  private astHasTemplate(node: AstNode?, depth: i32): bool {
+    if (node == null || depth > 128) return false;
+    let cur: AstNode? = node;
+    while (cur != null) {
+      let n = cur;
+      if (n.kind == NodeKind.Template) return true;
+      if (n.extra != null && this.astHasTemplate(n.extra, depth + 1)) return true;
+      if (n.left != null && this.astHasTemplate(n.left, depth + 1)) return true;
+      if (n.right != null && this.astHasTemplate(n.right, depth + 1)) return true;
+      if (n.firstChild != null && this.astHasTemplate(n.firstChild, depth + 1)) return true;
+      cur = n.next;
+    }
+    return false;
+  }
+
   // Compiler-generated code (`Type.new(...)` constructors, closures) calls the arena `alloc`, so the arena
   // module is always part of the program; user modules no longer have to import it. A missing std package is
   // not an error here (programs that never allocate still compile).
@@ -570,6 +585,13 @@ class ModuleLoader {
     let resolved = resolvePackageImport(entryPath, spec);
     if (resolved.isValid() && resolved.len > 0) {
       this.loadModule(canonicalizePath(resolved), mergedProg);
+    }
+    if (this.astHasTemplate(mergedProg.firstChild, 0)) {
+      let bbSpec = StringView.fromCString("@modelscript/std/text/byte-buffer" as usize);
+      let bbRes = resolvePackageImport(entryPath, bbSpec);
+      if (bbRes.isValid() && bbRes.len > 0) {
+        this.loadModule(canonicalizePath(bbRes), mergedProg);
+      }
     }
     let fb = getAllocFallback();
     if (fb == ALLOC_FALLBACK_HEAP || fb == ALLOC_FALLBACK_RC || this.astHasHeapAllocAnn(mergedProg.firstChild, 0)) {

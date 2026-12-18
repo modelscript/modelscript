@@ -15,6 +15,7 @@ export const LEX_INT: i32 = 2;
 export const LEX_STR: i32 = 3;
 export const LEX_PUNCT: i32 = 4;
 export const LEX_FLOAT: i32 = 5;
+export const LEX_TEMPLATE: i32 = 6;
 export const LEX_KW_BASE: i32 = 100;
 export const LEX_OP_BASE: i32 = 500;
 
@@ -697,11 +698,83 @@ export class DslLexer {
           }
           opCheck = opc.next;
         }
-        if (rxLen >= bestOpLen && c != '"') {
+        if (rxLen >= bestOpLen && c != '"' && c != '`') {
           this.pushTok(rxKind, i, i + rxLen);
           i += rxLen;
           continue;
         }
+      }
+      if (c == '`') {
+        let start = i;
+        i += 1;
+        while (i < this.srcLen) {
+          let tc = (this.srcPtr as u8*)[i] as i32;
+          if (tc == '\\' && i + 1 < this.srcLen) {
+            i += 2;
+            continue;
+          }
+          if (tc == '`') {
+            i += 1;
+            break;
+          }
+          if (tc == '$' && i + 1 < this.srcLen && ((this.srcPtr as u8*)[i + 1] as i32) == '{') {
+            i += 2;
+            let braceDepth = 1;
+            while (i < this.srcLen && braceDepth > 0) {
+              let ic = (this.srcPtr as u8*)[i] as i32;
+              if (ic == '"') {
+                i += 1;
+                while (i < this.srcLen && ((this.srcPtr as u8*)[i] as i32) != '"') {
+                  if (((this.srcPtr as u8*)[i] as i32) == '\\' && i + 1 < this.srcLen) i += 2;
+                  else i += 1;
+                }
+                if (i < this.srcLen) i += 1;
+                continue;
+              }
+              if (ic == '\'') {
+                i += 1;
+                if (i < this.srcLen && ((this.srcPtr as u8*)[i] as i32) == '\\' && i + 1 < this.srcLen) i += 2;
+                else if (i < this.srcLen) i += 1;
+                if (i < this.srcLen && ((this.srcPtr as u8*)[i] as i32) == '\'') i += 1;
+                continue;
+              }
+              if (ic == '`') {
+                i += 1;
+                let subDepth = 0;
+                while (i < this.srcLen) {
+                  let sc = (this.srcPtr as u8*)[i] as i32;
+                  if (sc == '\\' && i + 1 < this.srcLen) {
+                    i += 2;
+                    continue;
+                  }
+                  if (sc == '$' && i + 1 < this.srcLen && ((this.srcPtr as u8*)[i + 1] as i32) == '{') {
+                    subDepth += 1;
+                    i += 2;
+                    continue;
+                  }
+                  if (sc == '}' && subDepth > 0) {
+                    subDepth -= 1;
+                    i += 1;
+                    continue;
+                  }
+                  if (sc == '`' && subDepth == 0) {
+                    i += 1;
+                    break;
+                  }
+                  i += 1;
+                }
+                continue;
+              }
+              if (ic == '{') braceDepth += 1;
+              else if (ic == '}') braceDepth -= 1;
+              i += 1;
+            }
+            continue;
+          }
+          i += 1;
+        }
+        this.pushTok(LEX_TEMPLATE, start, i);
+        continue;
       }
       if (c == '"') {
         let start = i;

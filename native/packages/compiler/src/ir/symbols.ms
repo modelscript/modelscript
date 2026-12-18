@@ -19,14 +19,12 @@ import {
   isFnType,
   isNewtypeId,
   isNullableType,
-  isOwnType,
   isPtrType,
   isStructId,
   isTypedPtr,
   isUnitType,
   LocalInfo,
   makeNullableType,
-  makeOwnType,
   makePtrType,
   makeUnitType,
   NewtypeInfo,
@@ -56,7 +54,6 @@ import {
   unitBaseType,
   unitDim,
   unwrapNullable,
-  unwrapOwnType,
 } from "./types";
 
 export function fnvHash256(namePtr: usize, nameLen: i32): i32 {
@@ -70,7 +67,6 @@ export function fnvHash256(namePtr: usize, nameLen: i32): i32 {
 }
 
 export function typeByteSize(ty: i32): i32 {
-  if (isOwnType(ty)) return typeByteSize(unwrapOwnType(ty));
   if (isNullableType(ty)) return typeByteSize(unwrapNullable(ty));
   if (isUnitType(ty)) return typeByteSize(unitBaseType(ty));
   if (isArrayType(ty)) return typeByteSize(arrayElemType(ty)) * arrayLen(ty);
@@ -184,12 +180,10 @@ export class CheckContext {
 
   unwrapPhysicalType(ty: i32): i32 {
     if (ty == TY_NULL) return TY_USIZE;
-    if (isOwnType(ty)) return this.unwrapPhysicalType(unwrapOwnType(ty));
     if (isNullableType(ty)) return this.unwrapPhysicalType(unwrapNullable(ty));
     if (isUnitType(ty)) return unitBaseType(ty);
     let u = this.unwrapNewtype(ty);
     if (u == TY_NULL) return TY_USIZE;
-    if (isOwnType(u)) return this.unwrapPhysicalType(unwrapOwnType(u));
     if (isNullableType(u)) return this.unwrapPhysicalType(unwrapNullable(u));
     if (isUnitType(u)) return unitBaseType(u);
     if (isFnType(u)) return TY_USIZE;
@@ -224,15 +218,6 @@ export class CheckContext {
     if (expected == actual || expected == TY_ERROR || actual == TY_ERROR) return true;
     if (actual == TY_NEVER) return true;
     if (expected == TY_NEVER) return false;
-    if (isOwnType(expected) && isOwnType(actual)) {
-      return this.isCompatibleType(unwrapOwnType(expected), unwrapOwnType(actual));
-    }
-    if (isOwnType(expected)) {
-      return this.isCompatibleType(unwrapOwnType(expected), actual);
-    }
-    if (isOwnType(actual)) {
-      return this.isCompatibleType(expected, unwrapOwnType(actual));
-    }
     if (actual == TY_NULL) {
       if (isNewtypeId(expected)) return this.isCompatibleType(this.unwrapNewtype(expected), TY_NULL);
       return isNullableType(expected) || expected == TY_USIZE || isTypedPtr(expected);
@@ -453,10 +438,6 @@ export class CheckContext {
     if (node.kind == NodeKind.TypeNamed && l == 3 && bytesSliceEqual(p, 3, "opt" as usize, 3) && fc != null) {
       return makeNullableType(this.resolveTypeNode(fc));
     }
-    // own T -> move-only owned type
-    if (node.kind == NodeKind.TypeNamed && l == 5 && bytesSliceEqual(p, 5, "__own" as usize, 5) && fc != null) {
-      return makeOwnType(this.resolveTypeNode(fc));
-    }
     // void
     if (bytesSliceEqual(p, l, "void" as usize, 4)) return TY_VOID;
     // never
@@ -609,7 +590,7 @@ export class CheckContext {
     l.depth = this.scopeDepth;
     l.defBlock = defBlock;
     l.initialized = 1;
-    l.moved = 0;
+    l.consumed = 0;
     // Prepend so inner scopes shadow outer scopes
     l.next = this.firstLocal;
     this.firstLocal = lPtr;
@@ -641,7 +622,7 @@ export class CheckContext {
     l.depth = this.scopeDepth;
     l.defBlock = orig.defBlock;
     l.initialized = orig.initialized;
-    l.moved = orig.moved;
+    l.consumed = orig.consumed;
     l.next = this.firstLocal;
     this.firstLocal = lPtr;
   }

@@ -287,6 +287,7 @@ language modelscript {
     );
 
     method_decl = seq(
+      repeat(annotation),
       optional(modifiers),
       field("name", choice(ident, "new", "join")),
       optional(field("type_params", type_params)),
@@ -445,11 +446,7 @@ language modelscript {
       seq(type_primary, "[", choice(int_lit, ident), "]"),
       type_base
     );
-    type_owned = choice(
-      seq(contextual("own"), type_primary),
-      type_primary
-    );
-    union_member = choice("null", type_owned);
+    union_member = choice("null", type_primary);
     type_ref = seq(union_member, repeat(seq("|", union_member)));
     cast_type_primary = choice(
       seq(
@@ -465,11 +462,7 @@ language modelscript {
       seq(cast_type_primary, "[", "]"),
       type_base
     );
-    cast_type_owned = choice(
-      seq(contextual("own"), cast_type_primary),
-      cast_type_primary
-    );
-    cast_union_member = choice("null", cast_type_owned);
+    cast_union_member = choice("null", cast_type_primary);
     cast_type_ref = seq(cast_union_member, repeat(seq("|", cast_union_member)));
 
     // Statements & IR CFG
@@ -892,6 +885,7 @@ language modelscript {
       int_lit,
       seq(ident, str_lit),
       str_lit,
+      template_lit,
       "true",
       "false",
       "null",

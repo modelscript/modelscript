@@ -530,6 +530,9 @@ export class Elaborator {
     if (expr.kind == NodeKind.Str || expr.kind == NodeKind.Fstr) {
       return makeElabU8PtrType(line, col);
     }
+    if (expr.kind == NodeKind.Template) {
+      return makeType("StringView" as usize, 10, line, col);
+    }
     if (expr.kind == NodeKind.Null) {
       return makeType("usize" as usize, 5, line, col);
     }

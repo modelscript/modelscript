@@ -514,8 +514,7 @@ class ThrowsPass {
     if (
       fc != null &&
       (ty.hasName(StringView.fromCString("ptr" as usize)) ||
-        ty.hasName(StringView.fromCString("opt" as usize)) ||
-        ty.hasName(StringView.fromCString("__own" as usize)))
+        ty.hasName(StringView.fromCString("opt" as usize)))
     ) {
       return fc;
     }

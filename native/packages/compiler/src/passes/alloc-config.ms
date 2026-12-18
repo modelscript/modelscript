@@ -14,6 +14,7 @@ class AllocConfigState {
   allocFallback: i32;
   warnRedundantStackGuard: i32;
   warnPtrLaunder: i32;
+  warnRcCycle: i32;
   enableAutoPlacement: i32;
 
   constructor() {
@@ -23,6 +24,7 @@ class AllocConfigState {
     this.allocFallback = ALLOC_FALLBACK_ARENA;
     this.warnRedundantStackGuard = 0;
     this.warnPtrLaunder = 0;
+    this.warnRcCycle = 0;
     this.enableAutoPlacement = 1;
   }
 }
@@ -113,6 +115,14 @@ export function setWarnPtrLaunder(enabled: bool): void {
 
 export function getWarnPtrLaunder(): bool {
   return allocConfig().warnPtrLaunder != 0;
+}
+
+export function setWarnRcCycle(enabled: bool): void {
+  allocConfig().warnRcCycle = 1 if enabled else 0;
+}
+
+export function getWarnRcCycle(): bool {
+  return allocConfig().warnRcCycle != 0;
 }
 
 export function setAllocFallback(mode: i32): void {

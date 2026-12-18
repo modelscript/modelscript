@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // UTF-8 byte-slice string view (`StringView`): borrowed, not NUL-terminated, never owns its bytes.
 // Stage0-safe (no generics): parsing (`str/parse`) and UTF-8 validation (`str/utf8`) live in sibling modules.
-import { bytesEqual, bytesSliceEqual, compareBytes, cStringLength, findByte } from "@modelscript/std/mem/bytes";
+import { allocUninit } from "@modelscript/std/mem/arena";
+import { bytesEqual, bytesSliceEqual, compareBytes, copyBytes, cStringLength, findByte } from "@modelscript/std/mem/bytes";
 
 function isAsciiWhitespace(c: u8): bool {
   return c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8;
@@ -52,6 +53,16 @@ export struct StringView {
   // Lexicographic byte order: negative, zero or positive.
   compare(other: StringView): i32 {
     return compareBytes(this.data as usize, this.len, other.data as usize, other.len);
+  }
+
+  // Concatenates `this` and `other` into a newly allocated immutable byte slice.
+  add(other: StringView): StringView {
+    let total = this.len + other.len;
+    if (total <= 0) return StringView.new(0, 0);
+    let dst = allocUninit(total as usize);
+    if (this.len > 0) copyBytes(dst, this.data as usize, this.len);
+    if (other.len > 0) copyBytes(dst + (this.len as usize), other.data as usize, other.len);
+    return StringView.new(dst, total);
   }
 
   startsWith(prefix: StringView): bool {

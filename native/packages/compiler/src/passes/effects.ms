@@ -34,6 +34,7 @@ export const PROFILE_REALTIME: i32 = 7; // EFF_NO_ALLOC | EFF_NO_THROWS | EFF_NO
 export const PROFILE_KERNEL: i32 = 3; // EFF_NO_ALLOC | EFF_NO_THROWS
 export const PROFILE_EMBEDDED: i32 = 3; // EFF_NO_ALLOC | EFF_NO_THROWS
 export const PROFILE_PURE: i32 = 23; // EFF_PURE
+export const PROFILE_SERVER: i32 = 0; // EFF_NONE (allows allocation, throwing, and blocking)
 
 const REQ_SRC_NONE: i32 = 0;
 const REQ_SRC_EFFECTS: i32 = 1;
@@ -95,6 +96,7 @@ function parseProfileIdent(sv: StringView): i32 {
   if (svEqLit(sv, "kernel" as u8*, 6)) return PROFILE_KERNEL;
   if (svEqLit(sv, "embedded" as u8*, 8)) return PROFILE_EMBEDDED;
   if (svEqLit(sv, "pure" as u8*, 4)) return PROFILE_PURE;
+  if (svEqLit(sv, "server" as u8*, 6)) return PROFILE_SERVER;
   return -1;
 }
 
@@ -431,7 +433,7 @@ class EffectChecker {
 
   private applyConstraint(entry: EffectFnEntry, mask: i32, srcKind: i32, labelPtr: usize, labelLen: i32): void {
     entry.reqMask = entry.reqMask | mask;
-    if (entry.reqSourceKind == REQ_SRC_NONE) {
+    if (mask != 0 && entry.reqSourceKind == REQ_SRC_NONE) {
       entry.reqSourceKind = srcKind;
       entry.reqLabelPtr = labelPtr;
       entry.reqLabelLen = labelLen;
@@ -468,7 +470,7 @@ class EffectChecker {
               let mb = new ByteBuffer(96);
               mb.writeString("unknown profile '" as u8*);
               mb.writeView(arg.nameView());
-              mb.writeString("' in @profile(...); expected realtime, kernel, embedded, or pure" as u8*);
+              mb.writeString("' in @profile(...); expected realtime, kernel, embedded, pure, or server" as u8*);
               diagErrorAtFileId(an.fileId, an.line, an.col, mb.toView());
             } else {
               this.applyConstraint(entry, prof, REQ_SRC_PROFILE, arg.namePtr, arg.nameLen);
@@ -480,7 +482,7 @@ class EffectChecker {
               let mb = new ByteBuffer(96);
               mb.writeString("unknown profile '" as u8*);
               mb.writeView(sv);
-              mb.writeString("' in @profile(...); expected realtime, kernel, embedded, or pure" as u8*);
+              mb.writeString("' in @profile(...); expected realtime, kernel, embedded, pure, or server" as u8*);
               diagErrorAtFileId(an.fileId, an.line, an.col, mb.toView());
             } else {
               this.applyConstraint(entry, prof, REQ_SRC_PROFILE, an.extPtr, an.extLen);
@@ -490,7 +492,7 @@ class EffectChecker {
               an.fileId,
               an.line,
               an.col,
-              StringView.fromCString("@profile expects a profile name (realtime, kernel, embedded, or pure)" as usize)
+              StringView.fromCString("@profile expects a profile name (realtime, kernel, embedded, pure, or server)" as usize)
             );
           }
         } else if (nodeNameEq(an, "interrupt" as u8*, 9)) {

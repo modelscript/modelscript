@@ -14,6 +14,7 @@ import {
   LEX_KW_BASE,
   LEX_OP_BASE,
   LEX_STR,
+  LEX_TEMPLATE,
 } from "../parse/lexer";
 import { glrAct } from "../parse/glr";
 import { reloc, relocNode, relocNodePtr, symLitEq, SymbolicNode, symStrEq } from "./sym";
@@ -216,6 +217,7 @@ function lowerSymToBnf(gc: GlrCompiler, rawNode: SymbolicNode?, precLevel: i32, 
     if (symLitEq(namePtr, n.nameLen, "int_lit")) return internSym(gc, namePtr, n.nameLen, 1, LEX_INT);
     if (symLitEq(namePtr, n.nameLen, "float_lit")) return internSym(gc, namePtr, n.nameLen, 1, LEX_FLOAT);
     if (symLitEq(namePtr, n.nameLen, "str_lit")) return internSym(gc, namePtr, n.nameLen, 1, LEX_STR);
+    if (symLitEq(namePtr, n.nameLen, "template_lit")) return internSym(gc, namePtr, n.nameLen, 1, LEX_TEMPLATE);
     if (symLitEq(namePtr, n.nameLen, "eof")) return 1;
     if (symLitEq(namePtr, n.nameLen, "blank")) {
       let hb = newHelperNonTerm(gc);

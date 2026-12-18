@@ -32,6 +32,7 @@ import {
   setExplainAlloc,
   setStackAllocLimit,
   setWarnPtrLaunder,
+  setWarnRcCycle,
   setWarnRedundantStackGuard,
 } from "./passes/alloc-config";
 import { analyzeAndLowerAllocations } from "./passes/alloc-analysis";
@@ -114,10 +115,12 @@ export function main(): i32 {
   let flagAllocStats = StringView.fromCString("--alloc-stats" as usize);
   let flagWarnRedundantStack = StringView.fromCString("--warn-redundant-stack-guard" as usize);
   let flagWarnPtrLaunder = StringView.fromCString("--warn-ptr-launder" as usize);
+  let flagWarnRcCycle = StringView.fromCString("--warn-rc-cycle" as usize);
   let flagWarningsAsErrors = StringView.fromCString("--warnings-as-errors" as usize);
   let flagNoAutoAlloc = StringView.fromCString("--no-auto-alloc" as usize);
   let stackLimitPrefix = StringView.fromCString("--stack-alloc-limit=" as usize);
   let fallbackPrefix = StringView.fromCString("--alloc-fallback=" as usize);
+  let profilePrefix = StringView.fromCString("--profile=" as usize);
   let flagO = StringView.fromCString("-o" as usize);
   let outPath = StringView.fromCString("out.wasm" as usize);
 
@@ -130,6 +133,7 @@ export function main(): i32 {
     if (arg.equals(flagAllocStats)) setAllocStats(true);
     if (arg.equals(flagWarnRedundantStack)) setWarnRedundantStackGuard(true);
     if (arg.equals(flagWarnPtrLaunder)) setWarnPtrLaunder(true);
+    if (arg.equals(flagWarnRcCycle)) setWarnRcCycle(true);
     if (arg.equals(flagWarningsAsErrors)) diagSetWarningsAsErrors(true);
     if (arg.equals(flagNoAutoAlloc)) setAutoPlacementEnabled(false);
     if (arg.startsWith(targetPrefix)) {
@@ -144,6 +148,12 @@ export function main(): i32 {
       if (mode.equals(StringView.fromCString("heap" as usize))) setAllocFallback(ALLOC_FALLBACK_HEAP);
       else if (mode.equals(StringView.fromCString("rc" as usize))) setAllocFallback(ALLOC_FALLBACK_RC);
       else setAllocFallback(ALLOC_FALLBACK_ARENA);
+    }
+    if (arg.startsWith(profilePrefix)) {
+      let prof = arg.slice(10, arg.len);
+      if (prof.equals(StringView.fromCString("server" as usize))) {
+        setAllocFallback(ALLOC_FALLBACK_RC);
+      }
     }
     if (arg.equals(flagO) && i + 1 < argc) {
       outPath = readArgStr(i + 1, 512);

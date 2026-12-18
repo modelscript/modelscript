@@ -49,6 +49,7 @@ export class Mutex {
 }
 
 // RAII scope guard that locks a `Mutex` on construction and unlocks it on scope exit.
+@scoped
 export class MutexGuard {
   private mutex: Mutex;
 

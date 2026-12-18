@@ -14,7 +14,6 @@ import {
   fnTypeRetType,
   isNewtypeId,
   isNullableType,
-  isOwnType,
   isStructId,
   isTypedPtr,
   isUnitType,
@@ -39,7 +38,6 @@ import {
   unitBaseType,
   unitDim,
   unwrapNullable,
-  unwrapOwnType,
 } from "../ir/types";
 import { dimI, dimK, dimL, dimM, dimT } from "../ir/units";
 import { diagCountError, diagErrorCount, diagPrintFilePrefix } from "../diag";
@@ -78,7 +76,7 @@ export enum CheckError {
   StaticAssertFailed = 24,
   StaticAssertNotConst = 25,
   RefinementViolated = 26,
-  UseAfterMove = 27,
+  AlreadyConsumed = 27,
   DimOverflow = 28,
   InvalidAlign = 29,
 }
@@ -152,7 +150,6 @@ function eprintTypeName(ty: i32): void {
     printError(">" as usize, 1);
     return;
   }
-  if (isOwnType(ty)) { printError("own " as usize, 4); eprintTypeName(unwrapOwnType(ty)); return; }
   if (isNullableType(ty)) { eprintTypeName(unwrapNullable(ty)); printError("?" as usize, 1); return; }
   if (isFnType(ty)) {
     printError("(" as usize, 1);
@@ -349,8 +346,8 @@ class CheckerDiagnostics {
     } else if (errCode == CheckError.RefinementViolated) {
       printError("Refinement predicate violated for" as usize, 33);
       eprintQuotedName(node);
-    } else if (errCode == CheckError.UseAfterMove) {
-      printError("Use of moved value" as usize, 18);
+    } else if (errCode == CheckError.AlreadyConsumed) {
+      printError("Use of consumed value" as usize, 21);
       eprintQuotedName(node);
     } else if (errCode == CheckError.DimOverflow) {
       printError("Unit dimension exponent overflow" as usize, 32);
