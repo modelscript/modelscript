@@ -49,6 +49,7 @@ import {
   BUILTIN_STORE,
   BUILTIN_THREAD_SPAWN,
   BUILTIN_THREAD_YIELD,
+  BUILTIN_TRAP,
   BUILTIN_VOLATILE_LOAD,
   BUILTIN_VOLATILE_STORE,
 } from "../ir/types";
@@ -1241,6 +1242,10 @@ export extend EmitState {
       return;
     }
     if (node.resolvedIdx == BUILTIN_STATIC_ASSERT) {
+      return;
+    }
+    if (node.resolvedIdx == BUILTIN_TRAP) {
+      b.writeByte(0x00); // unreachable
       return;
     }
     if (node.resolvedIdx == BUILTIN_STACK_ALLOC) {

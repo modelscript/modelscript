@@ -17,7 +17,8 @@ import {
   newNode,
 } from "../ir/ast";
 import { diagErrorAt } from "../diag";
-import { TK_ANDAND, TK_EQEQ, TK_LT, TK_LTE, TK_OROR, TK_PLUSEQ } from "../parse/tokens";
+import { cloneAstTree } from "../ir/clone";
+import { TK_ANDAND, TK_BANG, TK_EQEQ, TK_LT, TK_LTE, TK_OROR, TK_PLUSEQ } from "../parse/tokens";
 import {
   EnumVariantInfo,
   elaborateEntity,
@@ -34,7 +35,9 @@ import {
   Elaborator,
   buildRangeLoop,
   cloneAstSubstIdent,
+  isElabVoidTypeNode,
   makeElabBin,
+  makeElabDoubleTempName,
   makeElabF64Type,
   makeElabI32Type,
   makeElabIdx,
@@ -130,7 +133,217 @@ export function ensureTupleStruct(prog: AstNode, elemTypesHead: AstNode?, line: 
   return tupName;
 }
 
+function makeContractGuard(cond: AstNode, line: i32, col: i32): AstNode {
+  let notNode = newNode(NodeKind.Unary, line, col);
+  notNode.op = TK_BANG;
+  notNode.left = cond;
+
+  let trapIdent = makeIdent("__trap" as usize, 6, line, col);
+  let trapCall = newNode(NodeKind.Call, line, col);
+  trapCall.left = trapIdent;
+  let trapStmt = newNode(NodeKind.ExprStmt, line, col);
+  trapStmt.left = trapCall;
+  let trapBlk = newNode(NodeKind.Block, line, col);
+  appendChild(trapBlk, trapStmt);
+
+  let ifNode = newNode(NodeKind.If, line, col);
+  ifNode.left = notNode;
+  ifNode.right = trapBlk;
+  return ifNode;
+}
+
+function rewriteOldCalls(elab: Elaborator, expr: AstNode?, entryBlk: AstNode): void {
+  if (expr == null) return;
+  let k = expr.kind;
+  if (k == NodeKind.Lambda) return;
+  if (k == NodeKind.Call) {
+    let cal = expr.left;
+    let arg0 = expr.firstChild;
+    if (
+      cal != null &&
+      cal.kind == NodeKind.Ident &&
+      arg0 != null &&
+      arg0.next == null &&
+      bytesSliceEqual(cal.namePtr, cal.nameLen, "old" as usize, 3)
+    ) {
+      let tid = elab.freshCompTempId();
+      let oldName = makeElabDoubleTempName('o', 'l', tid);
+      arg0.next = null;
+      appendChild(entryBlk, makeLetView(oldName, arg0, expr.line, expr.col));
+      expr.kind = NodeKind.Ident;
+      expr.setNameView(oldName);
+      expr.left = null;
+      expr.firstChild = null;
+      return;
+    }
+  }
+  rewriteOldCalls(elab, expr.left, entryBlk);
+  rewriteOldCalls(elab, expr.right, entryBlk);
+  rewriteOldCalls(elab, expr.extra, entryBlk);
+  let ch = expr.firstChild;
+  while (ch != null) {
+    rewriteOldCalls(elab, ch, entryBlk);
+    ch = ch.next;
+  }
+}
+
+function rewriteReturnsForEnsures(stmt: AstNode?, ensHead: AstNode): void {
+  if (stmt == null) return;
+  let k = stmt.kind;
+  if (k == NodeKind.Lambda) return;
+  if (k == NodeKind.Return) {
+    let retExpr = stmt.left;
+    let ln = stmt.line;
+    let cl = stmt.col;
+    stmt.kind = NodeKind.Block;
+    stmt.left = null;
+    stmt.right = null;
+    stmt.extra = null;
+    stmt.firstChild = null;
+    if (retExpr != null) {
+      let resLet = makeLet("result" as usize, 6, retExpr, ln, cl);
+      appendChild(stmt, resLet);
+      let ec: AstNode? = ensHead;
+      while (ec != null) {
+        let clonedCond = cloneAstTree(ec.left, 0);
+        if (clonedCond != null) {
+          appendChild(stmt, makeContractGuard(clonedCond, ec.line, ec.col));
+        }
+        ec = ec.next;
+      }
+      let newRet = newNode(NodeKind.Return, ln, cl);
+      newRet.left = makeIdent("result" as usize, 6, ln, cl);
+      appendChild(stmt, newRet);
+    } else {
+      let ec: AstNode? = ensHead;
+      while (ec != null) {
+        let clonedCond = cloneAstTree(ec.left, 0);
+        if (clonedCond != null) {
+          appendChild(stmt, makeContractGuard(clonedCond, ec.line, ec.col));
+        }
+        ec = ec.next;
+      }
+      let newRet = newNode(NodeKind.Return, ln, cl);
+      appendChild(stmt, newRet);
+    }
+    return;
+  }
+  if (k == NodeKind.Block) {
+    let c = stmt.firstChild;
+    while (c != null) {
+      rewriteReturnsForEnsures(c, ensHead);
+      c = c.next;
+    }
+    return;
+  }
+  if (k == NodeKind.If || k == NodeKind.ComptimeIf) {
+    rewriteReturnsForEnsures(stmt.right, ensHead);
+    rewriteReturnsForEnsures(stmt.extra, ensHead);
+    return;
+  }
+  if (k == NodeKind.While || k == NodeKind.ForIn || k == NodeKind.With) {
+    rewriteReturnsForEnsures(stmt.right, ensHead);
+    return;
+  }
+  if (k == NodeKind.For) {
+    rewriteReturnsForEnsures(stmt.firstChild, ensHead);
+    return;
+  }
+  if (k == NodeKind.Match) {
+    let arm = stmt.firstChild;
+    while (arm != null) {
+      rewriteReturnsForEnsures(arm.right, ensHead);
+      arm = arm.next;
+    }
+    return;
+  }
+  if (k == NodeKind.Try) {
+    rewriteReturnsForEnsures(stmt.left, ensHead);
+    rewriteReturnsForEnsures(stmt.right, ensHead);
+    return;
+  }
+  if (k == NodeKind.Defer) {
+    rewriteReturnsForEnsures(stmt.left, ensHead);
+    rewriteReturnsForEnsures(stmt.right, ensHead);
+    return;
+  }
+}
+
 export extend Elaborator {
+  lowerFnContracts(fn: AstNode): void {
+    let body = fn.right;
+    if (body == null || fn.typeNode == null) return;
+    let keepHead: AstNode? = null;
+    let keepTail: AstNode? = null;
+    let reqHead: AstNode? = null;
+    let reqTail: AstNode? = null;
+    let ensHead: AstNode? = null;
+    let ensTail: AstNode? = null;
+    let cur: AstNode? = fn.typeNode;
+    while (cur != null) {
+      let nxt = cur.next;
+      cur.next = null;
+      if (cur.kind == NodeKind.Contract) {
+        if (cur.op == 0) {
+          if (reqTail == null) reqHead = cur;
+          else reqTail.next = cur;
+          reqTail = cur;
+        } else {
+          if (ensTail == null) ensHead = cur;
+          else ensTail.next = cur;
+          ensTail = cur;
+        }
+      } else {
+        if (keepTail == null) keepHead = cur;
+        else keepTail.next = cur;
+        keepTail = cur;
+      }
+      cur = nxt;
+    }
+    fn.typeNode = keepHead;
+    if (reqHead == null && ensHead == null) return;
+
+    let entryBlk = newNode(NodeKind.Block, fn.line, fn.col);
+    let rc: AstNode? = reqHead;
+    while (rc != null) {
+      let rCond = rc.left;
+      if (rCond != null) {
+        appendChild(entryBlk, makeContractGuard(rCond, rc.line, rc.col));
+      }
+      rc = rc.next;
+    }
+    if (ensHead != null) {
+      let isVoidFn = (fn.extra != null && isElabVoidTypeNode(fn.extra)) || (fn.extra == null && !this.blockHasReturn(body));
+      let ec: AstNode? = ensHead;
+      while (ec != null) {
+        rewriteOldCalls(this, ec.left, entryBlk);
+        ec = ec.next;
+      }
+      rewriteReturnsForEnsures(body, ensHead);
+      if (isVoidFn) {
+        let ec2: AstNode? = ensHead;
+        while (ec2 != null) {
+          let clonedCond = cloneAstTree(ec2.left, 0);
+          if (clonedCond != null) {
+            appendChild(body, makeContractGuard(clonedCond, ec2.line, ec2.col));
+          }
+          ec2 = ec2.next;
+        }
+      }
+    }
+    let eFirst = entryBlk.firstChild;
+    if (eFirst != null) {
+      let eLast: AstNode = eFirst;
+      while (true) {
+        let en = eLast.next;
+        if (en == null) break;
+        eLast = en;
+      }
+      eLast.next = body.firstChild;
+      body.firstChild = eFirst;
+    }
+  }
+
   lowerStmtComptimeIf(node: AstNode): void {
     let condVal = evalComptimeExpr(node.left);
     let chosen = node.right if condVal != 0 else node.extra;
@@ -976,6 +1189,7 @@ export extend Elaborator {
           this.recordElabLocal(pCur.nameView(), pCur.typeNode, null);
           pCur = pCur.next;
         }
+        this.lowerFnContracts(cur);
         this.boxMutCapturedInFn(cur);
         this.lowerStmtNode(cur.right);
         this.curFn = null;

@@ -275,8 +275,10 @@ class NewExprPass {
     appendChild(n, letNode);
 
     if (objTy != null && objTy.kind == NodeKind.TypeNamed) {
-      let isOpt = objTy.hasName(StringView.fromCString("opt" as usize)) && objTy.firstChild != null;
-      let innerTy: AstNode? = objTy.firstChild if isOpt else objTy;
+      let unwrapOwn = objTy.hasName(StringView.fromCString("__own" as usize)) && objTy.firstChild != null;
+      let baseObjTy: AstNode? = objTy.firstChild if unwrapOwn else objTy;
+      let isOpt = baseObjTy != null && baseObjTy.hasName(StringView.fromCString("opt" as usize)) && baseObjTy.firstChild != null;
+      let innerTy: AstNode? = baseObjTy.firstChild if (isOpt && baseObjTy != null) else baseObjTy;
       if (innerTy != null && innerTy.kind == NodeKind.TypeNamed && innerTy.firstChild == null) {
         let dtorName = joinName(innerTy.nameView(), StringView.fromCString("_destructor" as usize));
         if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, dtorName.data as usize, dtorName.len as i32) != null) {

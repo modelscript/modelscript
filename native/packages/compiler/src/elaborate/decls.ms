@@ -305,7 +305,7 @@ function prependThisParam(fnNode: AstNode, tyNode: AstNode?): void {
 }
 
 function maybePrependThisParam(fnNode: AstNode, tyNode: AstNode?): void {
-  if (!bodyUsesThis(fnNode.right)) return;
+  if (!bodyUsesThis(fnNode.right) && !bodyUsesThis(fnNode.typeNode)) return;
   prependThisParam(fnNode, tyNode);
 }
 

@@ -4,10 +4,14 @@ import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
 import { AstNode, NodeKind } from "../ir/ast";
 import {
+  arrayElemType,
+  arrayLen,
   FieldInfo,
   FunctionInfo,
   GlobalInfo,
+  isArrayType,
   isNullableType,
+  isOwnType,
   isStructId,
   LabelInfo,
   LocalInfo,
@@ -25,6 +29,7 @@ import {
   TY_USIZE,
   TY_VOID,
   unwrapNullable,
+  unwrapOwnType,
 } from "../ir/types";
 import { diagReset } from "../diag";
 import {
@@ -34,7 +39,7 @@ import {
   typeByteSize,
 } from "../ir/symbols";
 import { checkError, checkErrorCode, exitOnCheckErrors, setAccumulateErrors } from "./diag";
-import {} from "./exprs";
+import { isRaiiAliasName } from "./exprs";
 
 function setBit(arr: usize, words: i32, row: i32, bit: i32): void {
   let addr = arr + (((row * words + (bit >> 5)) * 4) as usize);
@@ -275,7 +280,14 @@ export extend CheckContext {
           let uTy = this.unwrapNewtype(ty);
           if ((uTy == TY_I64 || uTy == TY_U64) && initNode.kind == NodeKind.Int) initNode.resolvedType = this.unwrapPhysicalType(uTy);
           else if (uTy == TY_F32 && initNode.kind == NodeKind.Float) initNode.resolvedType = TY_F32;
+          node.right = this.checkRefinementValue(ty, initTy, initNode, true);
         }
+      }
+      let isRaiiAlias = isRaiiAliasName(node.namePtr, node.nameLen);
+      if (isRaiiAlias) {
+        ty = unwrapOwnType(ty);
+      } else if (initNode != null) {
+        this.markMovedIfOwn(initNode);
       }
       let idx = this.addLocal(node.namePtr, node.nameLen, ty, this.curBlock);
       if (!hasInit) {
@@ -312,8 +324,10 @@ export extend CheckContext {
             if ((uRet == TY_I64 || uRet == TY_U64) && lNode.kind == NodeKind.Int) {
               lNode.resolvedType = this.unwrapPhysicalType(uRet);
             }
+            node.left = this.checkRefinementValue(this.curRetType, rt, lNode, true);
           }
         }
+        this.markMovedIfOwn(lNode);
       } else if (this.inferRet == 0 && this.curRetType != TY_VOID && this.curRetType != TY_ERROR) {
         checkErrorCode(node, CheckError.MissingReturn, this.curRetType, 0);
       }
@@ -334,15 +348,19 @@ export extend CheckContext {
       let snapPtrs = 0 as usize*;
       let snapTys = 0 as i32*;
       let thenTys = 0 as i32*;
+      let snapMoved = 0 as i32*;
+      let thenMoved = 0 as i32*;
       if (nSnap > 0) {
         snapPtrs = alloc(nSnap * 4) as usize*;
         snapTys = alloc(nSnap * 4) as i32*;
+        snapMoved = alloc(nSnap * 4) as i32*;
         let si = 0;
         curLoc = this.firstLocal;
         while (curLoc != 0 && si < nSnap) {
           let l = (curLoc as LocalInfo);
           snapPtrs[si] = curLoc;
           snapTys[si] = l.typeId;
+          snapMoved[si] = l.moved;
           si += 1;
           curLoc = l.next;
         }
@@ -381,11 +399,18 @@ export extend CheckContext {
 
       let thenFalls = !(stmtAlwaysReturns(node.right) || stmtAlwaysExitsLoop(node.right));
       if (nSnap > 0) {
-        if (thenFalls) thenTys = alloc(nSnap * 4) as i32*;
+        if (thenFalls) {
+          thenTys = alloc(nSnap * 4) as i32*;
+          thenMoved = alloc(nSnap * 4) as i32*;
+        }
         for (let k2 = 0; k2 < nSnap; k2++) {
           let lp = (snapPtrs[k2] as LocalInfo);
-          if (thenFalls) thenTys[k2] = lp.typeId;
+          if (thenFalls) {
+            thenTys[k2] = lp.typeId;
+            thenMoved[k2] = lp.moved;
+          }
           lp.typeId = snapTys[k2];
+          lp.moved = snapMoved[k2];
         }
       }
       if (nNpSnap > 0) {
@@ -424,10 +449,13 @@ export extend CheckContext {
             } else {
               lp.typeId = snapTys[k3];
             }
+            lp.moved = 1 if (thenMoved[k3] != 0 || lp.moved != 0) else 0;
           } else if (thenFalls && !elseFalls) {
             lp.typeId = thenTys[k3];
+            lp.moved = thenMoved[k3];
           } else if (!thenFalls && !elseFalls) {
             lp.typeId = snapTys[k3];
+            lp.moved = snapMoved[k3];
           }
         }
       }
@@ -886,6 +914,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       nt.namePtr = decl.namePtr;
       nt.nameLen = decl.nameLen;
       nt.typeNode = decl.typeNode;
+      nt.predicate = decl.right;
       nt.unitPtr = decl.extPtr;
       nt.unitLen = decl.extLen;
       nt.next = ctx.firstNewtype;
@@ -1019,6 +1048,24 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
                   fInline = 1;
                 }
               }
+            } else if (isArrayType(physFTy)) {
+              let elemTy = arrayElemType(physFTy);
+              let aLen = arrayLen(physFTy);
+              let elemSz = typeByteSize(ctx.unwrapNewtype(elemTy));
+              let elemAl = elemSz;
+              if (isStructId(elemTy)) {
+                let estPtr = ctx.findStructById(elemTy - TY_STRUCT_BASE);
+                if (estPtr != 0) {
+                  let est = estPtr as StructInfo;
+                  if (est.isValue != 0 && est.size > 0) {
+                    elemSz = est.size;
+                    elemAl = est.align;
+                  }
+                }
+              }
+              fSize = elemSz * aLen;
+              fAlign = 1 if isPacked != 0 else elemAl;
+              fInline = 1;
             }
             if (isPacked == 0 && fAlign > maxFieldAlign) maxFieldAlign = fAlign;
             if (fAlign > 1) {
@@ -1114,6 +1161,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
           if ((uGTy == TY_I64 || uGTy == TY_U64) && rNode.kind == NodeKind.Int) {
             rNode.resolvedType = ctx.unwrapPhysicalType(uGTy);
           }
+          ctx.checkRefinementValue(gTy, gInitTy, rNode, false);
         }
       }
     }

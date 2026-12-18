@@ -87,6 +87,7 @@ export enum NodeKind {
   Mmio = 75,
   MmioReg = 76,
   MmioField = 77,
+  Contract = 78,
 }
 
 export class AstNode {

@@ -320,7 +320,7 @@ class ThrowsPass {
       let recvTy = inferExprTypeNode(this.prog, this.curFn, recv, 0);
       if (recvTy != null && recvTy.kind == NodeKind.TypeNamed) {
         let rfc = recvTy.firstChild;
-        if (rfc != null && (recvTy.hasName(StringView.fromCString("ptr" as usize)) || recvTy.hasName(StringView.fromCString("opt" as usize)))) {
+        if (rfc != null && (recvTy.hasName(StringView.fromCString("ptr" as usize)) || recvTy.hasName(StringView.fromCString("opt" as usize)) || recvTy.hasName(StringView.fromCString("__own" as usize)))) {
           recvTy = rfc;
         }
         let mFull = joinWithUnderscore(recvTy.nameView(), callee.nameView());

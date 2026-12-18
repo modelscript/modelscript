@@ -77,10 +77,12 @@ import {
   CST_R_REL_EXPR,
   CST_R_RETURN_STMT,
   CST_R_SHIFT_EXPR,
+  CST_R_SIZEOF_TYPE_EXPR,
   CST_R_SLICE_ITEM,
   CST_R_STMT,
   CST_R_STMT_EXPR,
   CST_R_SWITCH_EXPR,
+  CST_R_TYPE_ARG,
   CST_R_TYPE_REF,
   CST_R_TRY_EXPR,
   CST_R_UNARY_EXPR,
@@ -261,6 +263,40 @@ export extend CstLoweringContext {
         qn.nameLen = this.textLen(qv.items[2]);
       }
       return qn;
+    }
+    if (fk == CST_R_SIZEOF_TYPE_EXPR) {
+      let sv = this.children(first);
+      let callNode = newNode(NodeKind.Call, 1, 1);
+      this.setNodeSpan(callNode, first);
+      let szId = newNode(NodeKind.Ident, 1, 1);
+      szId.namePtr = "sizeof" as usize;
+      szId.nameLen = 6;
+      callNode.left = szId;
+      if (sv.count >= 4) {
+        let tyNode = newNode(NodeKind.TypeNamed, 1, 1);
+        this.setNodeSpan(tyNode, sv.items[2]);
+        let nameTok = sv.items[2];
+        if (this.node(nameTok).kind == CST_R_QNAME) {
+          let qv = this.children(nameTok);
+          if (qv.count >= 3) {
+            tyNode.extPtr = this.textPtr(qv.items[0]);
+            tyNode.extLen = this.textLen(qv.items[0]);
+            tyNode.namePtr = this.textPtr(qv.items[2]);
+            tyNode.nameLen = this.textLen(qv.items[2]);
+            tyNode.op = 2;
+          }
+        } else {
+          tyNode.namePtr = this.textPtr(nameTok);
+          tyNode.nameLen = this.textLen(nameTok);
+        }
+        for (let j = 3; j < sv.count; j++) {
+          let ck = this.node(sv.items[j]).kind;
+          if (ck == CST_R_TYPE_ARG) appendChild(tyNode, this.lowerTypeArgCst(sv.items[j]));
+          else if (ck == CST_R_TYPE_REF) appendChild(tyNode, this.lowerTypeRefCst(sv.items[j]));
+        }
+        appendChild(callNode, tyNode);
+      }
+      return callNode;
     }
     if (fk == CST_R_NEW_EXPR) {
       let nv = this.children(first);
@@ -477,13 +513,13 @@ export extend CstLoweringContext {
     let i = 1;
     while (i < cv.count) {
       let cid = cv.items[i];
-      if (this.litEq(cid, "<" as usize) && i + 2 < cv.count && this.node(cv.items[i + 1]).kind == CST_R_TYPE_REF) {
-        let tArg = this.lowerTypeRefCst(cv.items[i + 1]);
+      if (this.litEq(cid, "<" as usize) && i + 2 < cv.count && (this.node(cv.items[i + 1]).kind == CST_R_TYPE_ARG || this.node(cv.items[i + 1]).kind == CST_R_TYPE_REF)) {
+        let tArg = this.lowerTypeArgCst(cv.items[i + 1]) if this.node(cv.items[i + 1]).kind == CST_R_TYPE_ARG else this.lowerTypeRefCst(cv.items[i + 1]);
         let tLast: AstNode? = tArg;
-        i += 2; // skip `<`, first type_ref
-        // Additional type arguments (`, type_ref`) are chained through `next`.
-        while (i + 1 < cv.count && this.litEq(cv.items[i], "," as usize) && this.node(cv.items[i + 1]).kind == CST_R_TYPE_REF) {
-          let tNext = this.lowerTypeRefCst(cv.items[i + 1]);
+        i += 2; // skip `<`, first type_arg
+        // Additional type arguments (`, type_arg`) are chained through `next`.
+        while (i + 1 < cv.count && this.litEq(cv.items[i], "," as usize) && (this.node(cv.items[i + 1]).kind == CST_R_TYPE_ARG || this.node(cv.items[i + 1]).kind == CST_R_TYPE_REF)) {
+          let tNext = this.lowerTypeArgCst(cv.items[i + 1]) if this.node(cv.items[i + 1]).kind == CST_R_TYPE_ARG else this.lowerTypeRefCst(cv.items[i + 1]);
           if (tLast != null) tLast.next = tNext;
           tLast = tNext;
           i += 2;

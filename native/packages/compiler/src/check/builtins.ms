@@ -46,6 +46,7 @@ import {
   TY_F64,
   TY_I32,
   TY_I64,
+  TY_NEVER,
   TY_STR,
   TY_U64,
   TY_U8,
@@ -77,6 +78,7 @@ import {
   BUILTIN_STORE,
   BUILTIN_SYMBOLIC,
   BUILTIN_THREAD_YIELD,
+  BUILTIN_TRAP,
   BUILTIN_VOLATILE_LOAD,
   BUILTIN_VOLATILE_STORE,
 } from "../ir/types";
@@ -536,6 +538,12 @@ export extend CheckContext {
       node.resolvedIdx = BUILTIN_STACK_ALLOC;
       node.resolvedType = TY_USIZE;
       return TY_USIZE;
+    }
+    // __trap() -> BUILTIN_TRAP (-91)
+    if (bytesSliceEqual(cp, cl, "__trap" as usize, 6)) {
+      node.resolvedIdx = BUILTIN_TRAP;
+      node.resolvedType = TY_NEVER;
+      return TY_NEVER;
     }
     return -1;
   }

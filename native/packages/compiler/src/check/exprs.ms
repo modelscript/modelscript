@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Expression type checking and builtin call validation.
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
-import { AstNode, NodeKind } from "../ir/ast";
+import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
+import { copyAstNodeScalars } from "../ir/clone";
+import { dimAdd, dimSub, parseUnitName } from "../ir/units";
 import {
   TK_AMP,
   TK_ANDAND,
@@ -29,17 +31,22 @@ import {
   TK_TILDE,
 } from "../parse/tokens";
 import {
+  arrayElemType,
   FieldInfo,
   FunctionInfo,
   GlobalInfo,
+  isArrayType,
   isNewtypeId,
   isNullableType,
+  isOwnType,
   isPtrType,
   isStructId,
   isTypedPtr,
+  isUnitType,
   LocalInfo,
   makeNullableType,
   makePtrType,
+  makeUnitType,
   NewtypeInfo,
   ptrElemType,
   StringLiteralEntry,
@@ -51,6 +58,7 @@ import {
   TY_I32,
   TY_I64,
   TY_NEVER,
+  TY_NEWTYPE_BASE,
   TY_NULL,
   TY_STR,
   TY_STRUCT_BASE,
@@ -59,7 +67,9 @@ import {
   TY_U8,
   TY_USIZE,
   TY_VOID,
+  unitDim,
   unwrapNullable,
+  unwrapOwnType,
   Visibility,
   BUILTIN_CALL_INDIRECT,
   BUILTIN_FN_ADDR,
@@ -170,12 +180,16 @@ export function extractTypeNarrow(cond: AstNode?, outIsPositive: i32*): AstNode?
   return null;
 }
 
-function evalConstExpr(node: AstNode?, outOk: i32*): i64 {
+function evalConstExprWithSelf(node: AstNode?, hasSelf: bool, selfVal: i64, outOk: i32*): i64 {
   if (node == null) {
     outOk[0] = 0;
     return 0 as i64;
   }
   let k = node.kind;
+  if (k == NodeKind.Ident && hasSelf && bytesSliceEqual(node.namePtr, node.nameLen, "self" as usize, 4)) {
+    outOk[0] = 1;
+    return selfVal;
+  }
   if (k == NodeKind.Int) {
     outOk[0] = 1;
     if (node.intVal64 != (0 as i64) || node.intVal == 0) return node.intVal64;
@@ -186,10 +200,10 @@ function evalConstExpr(node: AstNode?, outOk: i32*): i64 {
     return (1 as i64) if node.intVal != 0 else (0 as i64);
   }
   if (k == NodeKind.Cast) {
-    return evalConstExpr(node.left, outOk);
+    return evalConstExprWithSelf(node.left, hasSelf, selfVal, outOk);
   }
   if (k == NodeKind.Unary) {
-    let lv = evalConstExpr(node.left, outOk);
+    let lv = evalConstExprWithSelf(node.left, hasSelf, selfVal, outOk);
     if (outOk[0] == 0) return 0 as i64;
     if (node.op == TK_MINUS) return -lv;
     if (node.op == TK_BANG) return (1 as i64) if lv == (0 as i64) else (0 as i64);
@@ -198,9 +212,9 @@ function evalConstExpr(node: AstNode?, outOk: i32*): i64 {
     return 0 as i64;
   }
   if (k == NodeKind.Binary) {
-    let lv = evalConstExpr(node.left, outOk);
+    let lv = evalConstExprWithSelf(node.left, hasSelf, selfVal, outOk);
     if (outOk[0] == 0) return 0 as i64;
-    let rv = evalConstExpr(node.right, outOk);
+    let rv = evalConstExprWithSelf(node.right, hasSelf, selfVal, outOk);
     if (outOk[0] == 0) return 0 as i64;
     let op = node.op;
     if (op == TK_PLUS) return lv + rv;
@@ -231,13 +245,71 @@ function evalConstExpr(node: AstNode?, outOk: i32*): i64 {
     return 0 as i64;
   }
   if (k == NodeKind.Ternary) {
-    let cv = evalConstExpr(node.left, outOk);
+    let cv = evalConstExprWithSelf(node.left, hasSelf, selfVal, outOk);
     if (outOk[0] == 0) return 0 as i64;
-    if (cv != (0 as i64)) return evalConstExpr(node.right, outOk);
-    return evalConstExpr(node.extra, outOk);
+    if (cv != (0 as i64)) return evalConstExprWithSelf(node.right, hasSelf, selfVal, outOk);
+    return evalConstExprWithSelf(node.extra, hasSelf, selfVal, outOk);
   }
   outOk[0] = 0;
   return 0 as i64;
+}
+
+function evalConstExpr(node: AstNode?, outOk: i32*): i64 {
+  return evalConstExprWithSelf(node, false, 0 as i64, outOk);
+}
+
+function makeRefTempName(id: i32): StringView {
+  let buf = alloc(24);
+  let b = buf as u8*;
+  b[0] = '_' as u8;
+  b[1] = '_' as u8;
+  b[2] = 'r' as u8;
+  b[3] = 'e' as u8;
+  b[4] = 'f' as u8;
+  b[5] = '_' as u8;
+  let pos = 6;
+  let n = id;
+  if (n == 0) {
+    b[pos] = '0' as u8;
+    pos += 1;
+  } else {
+    let rev = alloc(12) as u8*;
+    let rc = 0;
+    while (n > 0) {
+      rev[rc] = ('0' + (n % 10)) as u8;
+      rc += 1;
+      n = n / 10;
+    }
+    while (rc > 0) {
+      rc -= 1;
+      b[pos] = rev[rc];
+      pos += 1;
+    }
+  }
+  b[pos] = 0 as u8;
+  return StringView.fromBytes(b, pos as isize);
+}
+
+function cloneAstSubstSelf(node: AstNode?, tmpPtr: usize, tmpLen: i32, depth: i32): AstNode? {
+  if (node == null || depth > 64) return null;
+  let src = node;
+  let dst = newNode(src.kind, src.line, src.col);
+  copyAstNodeScalars(dst, src);
+  if (src.kind == NodeKind.Ident && bytesSliceEqual(src.namePtr, src.nameLen, "self" as usize, 4)) {
+    dst.namePtr = tmpPtr;
+    dst.nameLen = tmpLen;
+    return dst;
+  }
+  dst.left = cloneAstSubstSelf(src.left, tmpPtr, tmpLen, depth + 1);
+  dst.right = cloneAstSubstSelf(src.right, tmpPtr, tmpLen, depth + 1);
+  dst.extra = cloneAstSubstSelf(src.extra, tmpPtr, tmpLen, depth + 1);
+  dst.typeNode = cloneAstSubstSelf(src.typeNode, tmpPtr, tmpLen, depth + 1);
+  let ch = src.firstChild;
+  while (ch != null) {
+    appendChild(dst, cloneAstSubstSelf(ch, tmpPtr, tmpLen, depth + 1));
+    ch = ch.next;
+  }
+  return dst;
 }
 
 function buildMethodName(typePtr: usize, typeLen: i32, methPtr: usize, methLen: i32): usize {
@@ -258,7 +330,122 @@ function buildMethodName(typePtr: usize, typeLen: i32, methPtr: usize, methLen: 
   return mPtr;
 }
 
+export function isRaiiAliasName(namePtr: usize, nameLen: i32): bool {
+  if (nameLen < 6 || !bytesSliceEqual(namePtr, 6, "__raii" as usize, 6)) return false;
+  if (nameLen >= 10 && bytesSliceEqual(namePtr, 10, "__raii_tmp" as usize, 10)) return false;
+  return true;
+}
+
 export extend CheckContext {
+  setLocalMoved(localIdx: i32, moved: i32): void {
+    let cur = this.firstLocal;
+    while (cur != 0) {
+      let l = (cur as LocalInfo);
+      if (l.localIdx == localIdx) l.moved = moved;
+      cur = l.next;
+    }
+  }
+
+  markMovedIfOwn(expr: AstNode?): void {
+    if (expr == null || expr.kind != NodeKind.Ident) return;
+    let lPtr = this.findLocal(expr.namePtr, expr.nameLen);
+    if (lPtr == 0) return;
+    let l = (lPtr as LocalInfo);
+    if (isOwnType(l.typeId)) {
+      this.setLocalMoved(l.localIdx, 1);
+    }
+  }
+  checkRefinementValue(targetTy: i32, actualTy: i32, valExpr: AstNode, allowRuntimeGuard: bool): AstNode {
+    if (!isNewtypeId(targetTy) || actualTy == targetTy || actualTy == TY_ERROR) return valExpr;
+    let ntPtr = this.findNewtypeById(targetTy - TY_NEWTYPE_BASE);
+    if (ntPtr == 0) return valExpr;
+    let nt = ntPtr as NewtypeInfo;
+    let pred = nt.predicate;
+    if (pred == null) return valExpr;
+
+    let mark = scratchMark();
+    let okBox = scratchAlloc(4) as i32*;
+    okBox[0] = 0;
+    let cv = evalConstExpr(valExpr, okBox);
+    let isConst = okBox[0] != 0;
+    if (isConst) {
+      okBox[0] = 0;
+      let pv = evalConstExprWithSelf(pred, true, cv, okBox);
+      let predOk = okBox[0] != 0;
+      scratchReset(mark);
+      if (predOk) {
+        if (pv == (0 as i64)) {
+          let diagNode = newNode(valExpr.kind, valExpr.line, valExpr.col);
+          diagNode.endLine = valExpr.endLine;
+          diagNode.endCol = valExpr.endCol;
+          diagNode.fileId = valExpr.fileId;
+          diagNode.namePtr = nt.namePtr;
+          diagNode.nameLen = nt.nameLen;
+          checkErrorCode(diagNode, CheckError.RefinementViolated, 0, 0);
+        }
+        return valExpr;
+      }
+    } else {
+      scratchReset(mark);
+    }
+
+    if (allowRuntimeGuard && this.writeEmitMeta) {
+      let ln = valExpr.line;
+      let cl = valExpr.col;
+      let tid = this.refTempCounter;
+      this.refTempCounter += 1;
+      let tmpName = makeRefTempName(tid);
+      let baseTy = this.unwrapNewtype(targetTy);
+      let physTy = this.unwrapPhysicalType(baseTy);
+
+      let blk = newNode(NodeKind.Block, ln, cl);
+      let tmpLet = newNode(NodeKind.Let, ln, cl);
+      tmpLet.namePtr = tmpName.data as usize;
+      tmpLet.nameLen = tmpName.len as i32;
+      tmpLet.right = valExpr;
+
+      this.scopeDepth += 1;
+      let tmpIdx = this.addLocal(tmpLet.namePtr, tmpLet.nameLen, baseTy, this.curBlock);
+      tmpLet.resolvedIdx = tmpIdx;
+      tmpLet.resolvedType = physTy;
+
+      let substPred = cloneAstSubstSelf(pred, tmpLet.namePtr, tmpLet.nameLen, 0);
+      let notNode = newNode(NodeKind.Unary, ln, cl);
+      notNode.op = TK_BANG;
+      notNode.left = substPred;
+
+      let trapIdent = newNode(NodeKind.Ident, ln, cl);
+      trapIdent.namePtr = "__trap" as usize;
+      trapIdent.nameLen = 6;
+      let trapCall = newNode(NodeKind.Call, ln, cl);
+      trapCall.left = trapIdent;
+      let trapStmt = newNode(NodeKind.ExprStmt, ln, cl);
+      trapStmt.left = trapCall;
+      let trapBlk = newNode(NodeKind.Block, ln, cl);
+      appendChild(trapBlk, trapStmt);
+
+      let guardIf = newNode(NodeKind.If, ln, cl);
+      guardIf.left = notNode;
+      guardIf.right = trapBlk;
+      this.checkStmt(guardIf);
+
+      let resIdent = newNode(NodeKind.Ident, ln, cl);
+      resIdent.namePtr = tmpLet.namePtr;
+      resIdent.nameLen = tmpLet.nameLen;
+      this.checkExpr(resIdent);
+
+      this.popScopeLocals(this.scopeDepth);
+      this.scopeDepth -= 1;
+
+      appendChild(blk, tmpLet);
+      appendChild(blk, guardIf);
+      appendChild(blk, resIdent);
+      blk.resolvedType = physTy;
+      return blk;
+    }
+    return valExpr;
+  }
+
   checkMemberVisibility(node: AstNode, vis: i32, ownerId: i32): void {
     if (vis == Visibility.Public || ownerId < 0) return;
     if (vis == Visibility.Private) {
@@ -279,7 +466,7 @@ export extend CheckContext {
     let origPtr = this.findLocal(namePtr, nameLen);
     if (origPtr == 0) return;
     let orig = (origPtr as LocalInfo);
-    let uOrig = this.unwrapNewtype(unwrapNullable(orig.typeId));
+    let uOrig = this.unwrapNewtype(unwrapNullable(unwrapOwnType(orig.typeId)));
     if (!isStructId(uOrig)) return;
     if (!this.isSubclassOf(targetTy - TY_STRUCT_BASE, uOrig - TY_STRUCT_BASE)) return;
     let lPtr = alloc(sizeof(LocalInfo));
@@ -291,6 +478,7 @@ export extend CheckContext {
     l.depth = this.scopeDepth;
     l.defBlock = orig.defBlock;
     l.initialized = orig.initialized;
+    l.moved = orig.moved;
     l.next = this.firstLocal;
     this.firstLocal = lPtr;
   }
@@ -346,6 +534,9 @@ export extend CheckContext {
       if (l.initialized == 0) {
         checkError(node);
       }
+      if (l.moved != 0 && !this.writeEmitMeta) {
+        checkErrorCode(node, CheckError.UseAfterMove, 0, 0);
+      }
       node.resolvedIdx = l.localIdx;
       node.resolvedType = this.unwrapPhysicalType(l.typeId);
       return l.typeId;
@@ -378,8 +569,8 @@ export extend CheckContext {
 
   checkExprIs(node: AstNode): i32 {
     let k = node.kind;
-    let lt = this.unwrapNewtype(this.checkExpr(node.left));
-    let rt = this.unwrapNewtype(this.resolveTypeNode(node.typeNode));
+    let lt = this.unwrapNewtype(unwrapOwnType(this.checkExpr(node.left)));
+    let rt = this.unwrapNewtype(unwrapOwnType(this.resolveTypeNode(node.typeNode)));
     let ul = ptrElemType(lt);
     let ur = ptrElemType(rt);
     let ok = ul == ur;
@@ -419,7 +610,7 @@ export extend CheckContext {
       node.resolvedType = TY_ERROR;
       return TY_ERROR;
     }
-    let ut = this.unwrapNewtype(t);
+    let ut = this.unwrapNewtype(unwrapOwnType(t));
     if (node.op == 999) {
       if (!isStructId(ut)) {
         checkErrorCode(node, CheckError.InvalidOp, 0, t);
@@ -536,7 +727,7 @@ export extend CheckContext {
       return TY_USIZE;
     }
     if (node.op == TK_TILDE) {
-      if (ut == TY_F64 || ut == TY_F32 || ut == TY_VOID || ut == TY_STR || ut == TY_NULL || isNullableType(ut) || isStructId(ut) || isTypedPtr(ut)) {
+      if (ut == TY_F64 || ut == TY_F32 || isUnitType(ut) || ut == TY_VOID || ut == TY_STR || ut == TY_NULL || isNullableType(ut) || isStructId(ut) || isTypedPtr(ut)) {
         checkErrorCode(node, CheckError.InvalidOp, 0, t);
       }
     } else if (node.op == TK_MINUS) {
@@ -593,8 +784,8 @@ export extend CheckContext {
       node.resolvedType = TY_ERROR;
       return TY_ERROR;
     }
-    let ult = this.unwrapNewtype(lt);
-    let urt = this.unwrapNewtype(rt);
+    let ult = this.unwrapNewtype(unwrapOwnType(lt));
+    let urt = this.unwrapNewtype(unwrapOwnType(rt));
     // C++ / MATLAB struct operator overloading: `StructName__opAdd/Sub/Mul/Div(lhs, rhs)`
     if (isStructId(ult) && (op == TK_PLUS || op == TK_MINUS || op == TK_STAR || op == TK_SLASH)) {
       let stPtr = this.findStructById(ult - TY_STRUCT_BASE);
@@ -647,6 +838,10 @@ export extend CheckContext {
       op == TK_GTE
     );
     let isLog = op == TK_ANDAND || op == TK_OROR;
+    let lIsUnit = isUnitType(ult);
+    let rIsUnit = isUnitType(urt);
+    let lDim = unitDim(ult);
+    let rDim = unitDim(urt);
     if (ult == TY_VOID || urt == TY_VOID) {
       checkErrorCode(node, CheckError.TypeMismatch, urt if ult == TY_VOID else ult, TY_VOID);
     } else if (isNewtypeId(lt) && isNewtypeId(rt) && !this.isCompatibleType(lt, rt)) {
@@ -669,6 +864,8 @@ export extend CheckContext {
       } else if (isTypedPtr(ult) && op == TK_PLUS && isTypedPtr(urt)) {
         checkErrorCode(node, CheckError.InvalidOp, 0, ult);
       } else if (!isPtrType(ult) && urt == TY_USIZE) {
+        checkErrorCode(node, CheckError.TypeMismatch, lt, rt);
+      } else if ((lIsUnit || rIsUnit) && (op == TK_PLUS || op == TK_MINUS) && lDim != rDim) {
         checkErrorCode(node, CheckError.TypeMismatch, lt, rt);
       }
       let rNode = node.right;
@@ -748,6 +945,8 @@ export extend CheckContext {
         }
       } else if ((isStructId(ult) || isStructId(urt)) && (op != TK_EQEQ && op != TK_NEQ)) {
         checkErrorCode(node, CheckError.InvalidOp, 0, lt if isStructId(ult) else rt);
+      } else if ((lIsUnit || rIsUnit) && lDim != rDim) {
+        checkErrorCode(node, CheckError.TypeMismatch, lt, rt);
       }
     }
     let pUlt = this.unwrapPhysicalType(ult);
@@ -788,6 +987,11 @@ export extend CheckContext {
       return TY_BOOL;
     }
     node.resolvedType = opTy;
+    if (lIsUnit || rIsUnit) {
+      if (op == TK_PLUS || op == TK_MINUS) return makeUnitType(opTy, lDim if lIsUnit else rDim);
+      if (op == TK_STAR) return makeUnitType(opTy, dimAdd(lDim, rDim));
+      if (op == TK_SLASH) return makeUnitType(opTy, dimSub(lDim, rDim));
+    }
     if (lt == rt && isNewtypeId(lt)) return lt;
     return opTy;
   }
@@ -880,12 +1084,34 @@ export extend CheckContext {
       // SSA variables are single-assignment only
       checkErrorCode(lhsNode, CheckError.SsaReassign, 0, 0);
     }
+    let lhsLocalIdx = -1;
+    let lhsWasMoved = 0;
     if (lhsNode.kind == NodeKind.Ident) {
       let lp = this.findLocal(lhsNode.namePtr, lhsNode.nameLen);
-      if (lp != 0) (lp as LocalInfo).initialized = 1;
+      if (lp != 0) {
+        let l = (lp as LocalInfo);
+        l.initialized = 1;
+        lhsLocalIdx = l.localIdx;
+        if (node.op == TK_EQ) {
+          lhsWasMoved = l.moved;
+          l.moved = 0;
+        }
+      }
     }
     let lt = this.checkExpr(lhsNode);
+    if (lhsLocalIdx >= 0 && node.op == TK_EQ && lhsWasMoved != 0) {
+      this.setLocalMoved(lhsLocalIdx, lhsWasMoved);
+    }
     let rt = this.checkExpr(node.right);
+    if (this.inSymBlock == 0 && node.op == TK_EQ) {
+      let isRaiiAliasTarget = lhsNode.kind == NodeKind.Ident && isRaiiAliasName(lhsNode.namePtr, lhsNode.nameLen);
+      if (!isRaiiAliasTarget) {
+        this.markMovedIfOwn(node.right);
+      }
+      if (lhsLocalIdx >= 0) {
+        this.setLocalMoved(lhsLocalIdx, 0);
+      }
+    }
     if (lt == TY_ERROR || rt == TY_ERROR) {
       node.resolvedType = TY_ERROR;
       return TY_ERROR;
@@ -920,6 +1146,9 @@ export extend CheckContext {
       let rNode = node.right;
       if (rNode != null && (uLt == TY_I64 || uLt == TY_U64) && rNode.kind == NodeKind.Int) {
         rNode.resolvedType = this.unwrapPhysicalType(uLt);
+      }
+      if (this.inSymBlock == 0 && node.op == TK_EQ && rNode != null) {
+        node.right = this.checkRefinementValue(lt, rt, rNode, true);
       }
     }
     if (this.inSymBlock == 0 && isNarrowablePath(lhsNode)) {
@@ -969,7 +1198,7 @@ export extend CheckContext {
         }
       }
     }
-    let targetTy = this.unwrapNewtype(this.checkExpr(lNode));
+    let targetTy = this.unwrapNewtype(unwrapOwnType(this.checkExpr(lNode)));
     if (targetTy == TY_ERROR) {
       node.resolvedType = TY_ERROR;
       return TY_ERROR;
@@ -1035,8 +1264,8 @@ export extend CheckContext {
     let k = node.kind;
     let lNode = node.left;
     let rNode = node.right;
-    let arrTy = this.unwrapNewtype(this.checkExpr(lNode));
-    let idxTy = this.unwrapNewtype(this.checkExpr(rNode));
+    let arrTy = this.unwrapNewtype(unwrapOwnType(this.checkExpr(lNode)));
+    let idxTy = this.unwrapNewtype(unwrapOwnType(this.checkExpr(rNode)));
     if (arrTy == TY_ERROR || idxTy == TY_ERROR) {
       node.resolvedType = TY_ERROR;
       return TY_ERROR;
@@ -1068,7 +1297,25 @@ export extend CheckContext {
     }
     if (arrTy == TY_STR) elemTy = TY_U8;
     else if (arrTy == TY_F64) elemTy = TY_F64;
-    else if (isStructId(arrTy)) {
+    else if (isArrayType(arrTy)) {
+      elemTy = arrayElemType(arrTy);
+      let physElem = this.unwrapPhysicalType(elemTy);
+      if (isStructId(physElem)) {
+        let estPtr = this.findStructById(physElem - TY_STRUCT_BASE);
+        if (estPtr != 0) {
+          let est = estPtr as StructInfo;
+          if (est.isValue != 0 && est.size > 0) {
+            node.resolvedIdx = est.size;
+            node.intVal = est.size;
+            node.resolvedType = physElem;
+            return elemTy;
+          }
+        }
+      }
+      node.resolvedIdx = typeByteSize(this.unwrapNewtype(elemTy));
+      node.resolvedType = physElem;
+      return elemTy;
+    } else if (isStructId(arrTy)) {
       let arrStPtr = this.findStructById(arrTy - TY_STRUCT_BASE);
       if (arrStPtr != 0) {
         let arrSt = (arrStPtr as StructInfo);
@@ -1227,6 +1474,7 @@ export extend CheckContext {
                 } else if (uExp == TY_F32 && pr.kind == NodeKind.Float) {
                   pr.resolvedType = TY_F32;
                 }
+                prop.right = this.checkRefinementValue(expectedTy, valTy, pr, true);
               }
             }
           }
@@ -1300,7 +1548,7 @@ export extend CheckContext {
       szArg0 != null
     ) {
       let sz = 4;
-      if (szArg0.kind == NodeKind.Ident) {
+      if (szArg0.kind == NodeKind.Ident || szArg0.kind == NodeKind.TypeNamed) {
         let stPtr = this.findStruct(szArg0.namePtr, szArg0.nameLen);
         if (stPtr != 0) {
           sz = (stPtr as StructInfo).size;
@@ -1559,6 +1807,52 @@ export extend CheckContext {
       return TY_USIZE;
     }
 
+    // Special-case __qty(val, unit) before checking args (avoids emitting unused unit strings in data segment)
+    if (callee.kind == NodeKind.Ident && bytesSliceEqual(callee.namePtr, callee.nameLen, "__qty" as usize, 5)) {
+      let valNode = node.firstChild;
+      let unitNode = valNode.next if valNode != null else null;
+      if (valNode != null && unitNode != null && unitNode.kind == NodeKind.Str) {
+        let numVal: f64 = 0.0;
+        if (valNode.kind == NodeKind.Float) {
+          numVal = valNode.floatVal;
+        } else if (valNode.kind == NodeKind.Int) {
+          let iv64 = valNode.intVal64 if (valNode.intVal64 as i32) == valNode.intVal else (valNode.intVal as i64);
+          numVal = iv64 as f64;
+        }
+        let mark = scratchMark();
+        let outDim = scratchAlloc(4) as i32*;
+        let outScale = scratchAlloc(8) as f64*;
+        let ok = parseUnitName(unitNode.namePtr, unitNode.nameLen, outDim, outScale);
+        let dim = outDim[0];
+        let scale = outScale[0];
+        scratchReset(mark);
+        if (!ok) {
+          if (this.inSymBlock == 0) {
+            checkErrorCode(unitNode, CheckError.UnknownType, 0, 0);
+          }
+          node.resolvedIdx = BUILTIN_SYMBOLIC;
+          node.resolvedType = TY_F64;
+          return TY_F64;
+        }
+        let unitTy = makeUnitType(TY_F64, dim);
+        if (this.inSymBlock == 0 && this.writeEmitMeta) {
+          node.kind = NodeKind.Float;
+          node.floatVal = numVal * scale;
+          node.left = null;
+          node.firstChild = null;
+          node.resolvedIdx = 0;
+          node.resolvedType = TY_F64;
+        } else {
+          node.resolvedIdx = BUILTIN_SYMBOLIC;
+          node.resolvedType = TY_F64;
+        }
+        return unitTy;
+      }
+      node.resolvedIdx = BUILTIN_SYMBOLIC;
+      node.resolvedType = TY_F64;
+      return TY_F64;
+    }
+
     let savedArgTop = this.argTypesTop;
     let arg = node.firstChild;
     while (arg != null) {
@@ -1589,22 +1883,32 @@ export extend CheckContext {
       }
       let fnInfo = (fnPtr as FunctionInfo);
       // Verify argument count & types
+      let prevArg: AstNode? = null;
       let argNode = node.firstChild;
       let fnNode = fnInfo.nodePtr;
       let paramNode = fnNode.firstChild if fnNode != null else null;
       let ai = 0;
       while (argNode != null && paramNode != null) {
+        let nextArg = argNode.next;
         let aTy = (this.argTypesPtr as i32*)[savedArgTop + ai];
         let pTy = (fnInfo.paramTypesPtr as i32*)[ai] if fnInfo.paramTypesPtr != 0 && ai < fnInfo.paramCount else paramNode.resolvedType;
         if (aTy != TY_ERROR && pTy != TY_ERROR && !this.isCompatibleType(pTy, aTy)) {
           checkErrorCode(argNode, CheckError.ArgTypeMismatch, pTy, aTy);
+          prevArg = argNode;
         } else {
           let uPTy = this.unwrapNewtype(pTy);
           if ((uPTy == TY_I64 || uPTy == TY_U64) && argNode.kind == NodeKind.Int) {
             argNode.resolvedType = this.unwrapPhysicalType(uPTy);
           }
+          argNode.next = null;
+          let checkedArg = this.checkRefinementValue(pTy, aTy, argNode, true);
+          checkedArg.next = nextArg;
+          if (prevArg == null) node.firstChild = checkedArg;
+          else prevArg.next = checkedArg;
+          prevArg = checkedArg;
         }
-        argNode = argNode.next;
+        this.markMovedIfOwn(argNode);
+        argNode = nextArg;
         paramNode = paramNode.next;
         ai += 1;
       }
@@ -1685,6 +1989,7 @@ export extend CheckContext {
           let arg2 = node.firstChild;
           while (arg2 != null) {
             this.checkExpr(arg2);
+            this.markMovedIfOwn(arg2);
             arg2 = arg2.next;
           }
           this.checkMemberVisibility(callee, fnInfo.vis, fnInfo.ownerStructId);
@@ -1699,7 +2004,12 @@ export extend CheckContext {
         }
       }
       // Instance method call: obj.method(...) -> TypeName_method(obj, ...) (structs, classes, and primitives via `extend`)
-      let recvTy = this.unwrapNewtype(this.checkExpr(callee.left));
+      let recvTy = this.unwrapNewtype(unwrapOwnType(this.checkExpr(callee.left)));
+      let mArg = node.firstChild;
+      while (mArg != null) {
+        this.markMovedIfOwn(mArg);
+        mArg = mArg.next;
+      }
       if (recvTy == TY_ERROR) {
         this.argTypesTop = savedArgTop;
         node.resolvedType = TY_ERROR;
@@ -1913,7 +2223,7 @@ export extend CheckContext {
       node.intVal = srcTy;
       node.resolvedType = dstPhys;
       if (node.op == 1) {
-        let uSrc = unwrapNullable(rawSrcTy);
+        let uSrc = unwrapNullable(unwrapOwnType(rawSrcTy));
         if (!isStructId(ty)) {
           checkErrorCode(node, CheckError.TypeMismatch, ty, rawSrcTy);
         } else if (rawSrcTy != TY_NULL && uSrc != TY_ERROR && !isStructId(uSrc)) {

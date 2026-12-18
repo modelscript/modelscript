@@ -7,7 +7,7 @@ import {
   TK_RETURN, TK_STRUCT, TK_SWITCH, TK_TRUE, TK_WHILE
 } from "../../../tools/bootstrap/lexer";
 
-export const GR_RULE_COUNT: i32 = 132;
+export const GR_RULE_COUNT: i32 = 138;
 export const GR_KW_COUNT: i32 = 27;
 
 export function classifyGeneratedKeyword(ptr: usize, len: i32): i32 {
@@ -25,7 +25,6 @@ export function classifyGeneratedKeyword(ptr: usize, len: i32): i32 {
   if (len == 4 && load<u8>(ptr + 0) == 116 && load<u8>(ptr + 1) == 114 && load<u8>(ptr + 2) == 117 && load<u8>(ptr + 3) == 101) return TK_TRUE; // true
   if (len == 2 && load<u8>(ptr + 0) == 105 && load<u8>(ptr + 1) == 102) return TK_IF; // if
   if (len == 4 && load<u8>(ptr + 0) == 101 && load<u8>(ptr + 1) == 108 && load<u8>(ptr + 2) == 115 && load<u8>(ptr + 3) == 101) return TK_ELSE; // else
-  if (len == 5 && load<u8>(ptr + 0) == 99 && load<u8>(ptr + 1) == 111 && load<u8>(ptr + 2) == 110 && load<u8>(ptr + 3) == 115 && load<u8>(ptr + 4) == 116) return TK_LET; // const
   if (len == 3 && load<u8>(ptr + 0) == 108 && load<u8>(ptr + 1) == 101 && load<u8>(ptr + 2) == 116) return TK_LET; // let
   if (len == 2 && load<u8>(ptr + 0) == 105 && load<u8>(ptr + 1) == 114) return TK_IR; // ir
   if (len == 8 && load<u8>(ptr + 0) == 102 && load<u8>(ptr + 1) == 117 && load<u8>(ptr + 2) == 110 && load<u8>(ptr + 3) == 99 && load<u8>(ptr + 4) == 116 && load<u8>(ptr + 5) == 105 && load<u8>(ptr + 6) == 111 && load<u8>(ptr + 7) == 110) return TK_FN; // function
@@ -38,5 +37,6 @@ export function classifyGeneratedKeyword(ptr: usize, len: i32): i32 {
   if (len == 2 && load<u8>(ptr + 0) == 97 && load<u8>(ptr + 1) == 115) return TK_AS; // as
   if (len == 7 && load<u8>(ptr + 0) == 100 && load<u8>(ptr + 1) == 101 && load<u8>(ptr + 2) == 99 && load<u8>(ptr + 3) == 108 && load<u8>(ptr + 4) == 97 && load<u8>(ptr + 5) == 114 && load<u8>(ptr + 6) == 101) return TK_DECLARE; // declare
   if (len == 6 && load<u8>(ptr + 0) == 101 && load<u8>(ptr + 1) == 120 && load<u8>(ptr + 2) == 112 && load<u8>(ptr + 3) == 111 && load<u8>(ptr + 4) == 114 && load<u8>(ptr + 5) == 116) return TK_EXPORT; // export
+  if (len == 5 && load<u8>(ptr + 0) == 99 && load<u8>(ptr + 1) == 111 && load<u8>(ptr + 2) == 110 && load<u8>(ptr + 3) == 115 && load<u8>(ptr + 4) == 116) return TK_LET; // const
   return TK_IDENT;
 }

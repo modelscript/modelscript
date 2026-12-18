@@ -46,7 +46,10 @@ language modelscript {
     );
 
     type_bound = seq(type_ref, repeat(seq("+", type_ref)));
-    type_param = seq(ident, optional(seq(":", type_bound)));
+    type_param = choice(
+      seq(semanticToken("keyword", "const"), ident, ":", type_ref),
+      seq(ident, optional(seq(":", type_bound)))
+    );
     type_params = seq("<", type_param, repeat(seq(",", type_param)), ">");
     where_pred = seq(ident, ":", type_bound);
     where_clause = seq(semanticToken("keyword", "where"), where_pred, repeat(seq(",", where_pred)), optional(","));
@@ -78,6 +81,7 @@ language modelscript {
       optional(field("type_params", type_params)),
       "=",
       field("target", type_ref),
+      optional(seq(semanticToken("keyword", "where"), field("predicate", expr))),
       ";"
     );
 
@@ -261,6 +265,11 @@ language modelscript {
       contextual("rethrows")
     );
 
+    contract_clause = choice(
+      seq(contextual("requires"), "(", expr, ")"),
+      seq(contextual("ensures"), "(", expr, ")")
+    );
+
     fn_decl = seq(
       optional(modifiers),
       semanticToken("keyword", "function"),
@@ -272,6 +281,7 @@ language modelscript {
       optional(seq(":", field("return_type", type_ref))),
       optional(throws_clause),
       optional(where_clause),
+      repeat(contract_clause),
       choice(block, ";")
     );
 
@@ -285,6 +295,7 @@ language modelscript {
       optional(seq(":", field("return_type", type_ref))),
       optional(throws_clause),
       optional(where_clause),
+      repeat(contract_clause),
       choice(block, ";")
     );
 
@@ -408,19 +419,30 @@ language modelscript {
     type_list = seq(type_ref, repeat(seq(",", type_ref)), optional(","));
     fn_type = seq("(", optional(type_list), ")", "=>", type_ref);
     tuple_type = seq("(", type_ref, ",", optional(type_list), ")");
+    unit_exp = seq(optional("-"), int_lit);
+    unit_factor = seq(ident, optional(seq("^", unit_exp)));
+    unit_type_expr = choice(
+      seq(int_lit, "/", unit_factor, repeat(choice(seq("*", unit_factor), seq("/", unit_factor)))),
+      seq(type_primary, "/", unit_factor, repeat(choice(seq("*", unit_factor), seq("/", unit_factor)))),
+      seq(type_primary, "^", unit_exp, repeat(choice(seq("*", unit_factor), seq("/", unit_factor)))),
+      seq(type_primary, unit_factor, repeat(choice(seq("*", unit_factor), seq("/", unit_factor))))
+    );
+    type_arg = choice(type_ref, unit_type_expr, int_lit);
     type_base = choice(fn_type, tuple_type, seq("(", type_ref, ")"), qname, ident);
     type_primary = choice(
+      seq(contextual("own"), type_primary),
       seq(
         field("name", choice(qname, ident)),
         "<",
-        type_ref,
-        repeat(seq(",", type_ref)),
+        type_arg,
+        repeat(seq(",", type_arg)),
         ">"
       ),
       seq(type_primary, "*"),
       seq(type_primary, "**"),
       seq(type_primary, "?"),
       seq(type_primary, "[", "]"),
+      seq(type_primary, "[", choice(int_lit, ident), "]"),
       type_base
     );
     type_ref = choice(
@@ -716,8 +738,8 @@ language modelscript {
     postfix_expr = prec(16, seq(
       primary_expr,
       repeat(choice(
-        seq("<", type_ref, repeat(seq(",", type_ref)), ">", "(", optional(arg_list), ")"),
-        seq("<", type_ref, repeat(seq(",", type_ref)), ">", ".", choice(qname, ident, "new", "join")),
+        seq("<", type_arg, repeat(seq(",", type_arg)), ">", "(", optional(arg_list), ")"),
+        seq("<", type_arg, repeat(seq(",", type_arg)), ">", ".", choice(qname, ident, "new", "join")),
         seq(".(", optional(arg_list), ")"),
         seq("(", optional(choice(comp_clause, arg_list)), ")"),
         seq(".", choice(qname, ident, "*", "meta", "type", "in", "is", "from", "as", "default", "for", "new", "join")),
@@ -804,10 +826,22 @@ language modelscript {
       ")"
     );
 
+    sizeof_type_expr = seq(
+      contextual("sizeof"),
+      "(",
+      field("name", choice(qname, ident)),
+      "<",
+      type_arg,
+      repeat(seq(",", type_arg)),
+      ">",
+      ")"
+    );
+
     qty_lit = seq(choice(float_lit, int_lit), field("unit", ident));
 
     primary_expr = choice(
       new_expr,
+      sizeof_type_expr,
       qty_lit,
       float_lit,
       int_lit,

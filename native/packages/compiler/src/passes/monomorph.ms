@@ -115,6 +115,14 @@ function cloneAstSubst(node: AstNode?, bindings: TypeBinding?, depth: i32): AstN
       return cloneAstSubst(boundTy, null, depth + 1);
     }
   }
+  if (src.kind == NodeKind.Ident) {
+    let boundVal = findTypeBinding(bindings, src.nameView());
+    if (boundVal != null && boundVal.kind == NodeKind.Int) {
+      let cInt = newNode(NodeKind.Int, src.line, src.col);
+      copyAstNodeScalars(cInt, boundVal);
+      return cInt;
+    }
+  }
   let dst = newNode(src.kind, src.line, src.col);
   copyAstNodeScalars(dst, src);
   dst.typeNode = cloneAstSubst(src.typeNode, bindings, depth + 1);
@@ -268,6 +276,11 @@ function verifyTraitBounds(prog: AstNode, tpHead: AstNode?, typeArgs: AstNode?):
   while (tp != null && ta != null) {
     let tpn = tp;
     let tan = ta;
+    if (tpn.op == 1) {
+      tp = tpn.next;
+      ta = tan.next;
+      continue;
+    }
     let bCur = tpn.typeNode;
     while (bCur != null) {
       let bn = bCur;
@@ -480,6 +493,7 @@ function isBuiltinPrimTypeName(name: StringView): bool {
   if (name.equals(StringView.fromCString("usize" as usize))) return true;
   if (name.equals(StringView.fromCString("isize" as usize))) return true;
   if (name.equals(StringView.fromCString("opt" as usize))) return true;
+  if (name.equals(StringView.fromCString("__own" as usize))) return true;
   return false;
 }
 
@@ -491,9 +505,11 @@ function hasUnresolvedType(prog: AstNode, ty: AstNode?, depth: i32): bool {
   if (
     tName.equals(StringView.fromCString("ptr" as usize)) ||
     tName.equals(StringView.fromCString("Slice" as usize)) ||
+    tName.equals(StringView.fromCString("__array" as usize)) ||
     tName.equals(StringView.fromCString("Tuple" as usize)) ||
     tName.equals(StringView.fromCString("Fn" as usize)) ||
-    tName.equals(StringView.fromCString("opt" as usize))
+    tName.equals(StringView.fromCString("opt" as usize)) ||
+    tName.equals(StringView.fromCString("__own" as usize))
   ) {
     let ch: AstNode? = t.firstChild;
     while (ch != null) {
@@ -1812,7 +1828,7 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
       let base = inferExprTypeNode(prog, curFn, el, depth + 1);
       if (base == null) return null;
       let bfc = base.firstChild;
-      if (base.kind == NodeKind.TypeNamed && bfc != null && (base.hasName(StringView.fromCString("ptr" as usize)) || base.hasName(StringView.fromCString("Slice" as usize)))) {
+      if (base.kind == NodeKind.TypeNamed && bfc != null && (base.hasName(StringView.fromCString("ptr" as usize)) || base.hasName(StringView.fromCString("Slice" as usize)) || base.hasName(StringView.fromCString("__array" as usize)))) {
         return cloneAstSubst(bfc, null, 0);
       }
       return null;

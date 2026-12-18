@@ -38,6 +38,10 @@ export const TY_OPT_TAG: i32 = TY_OPT_BIT;
 const COMPOUND_PTR: i32 = 1;
 const COMPOUND_OPT: i32 = 2;
 const COMPOUND_FN: i32 = 3;
+const COMPOUND_UNIT_F64: i32 = 4;
+const COMPOUND_UNIT_F32: i32 = 5;
+const COMPOUND_ARRAY: i32 = 6;
+const COMPOUND_OWN: i32 = 7;
 
 let gCompoundKind: usize = 0;
 let gCompoundInner: usize = 0;
@@ -49,6 +53,11 @@ let gFnParamCounts: usize = 0;
 let gFnRetTypes: usize = 0;
 let gFnSigCount: i32 = 0;
 let gFnSigCap: i32 = 0;
+
+let gArrElemTypes: usize = 0;
+let gArrLens: usize = 0;
+let gArrCount: i32 = 0;
+let gArrCap: i32 = 0;
 
 // Builtin intrinsic call IDs stored in `AstNode.resolvedIdx` (negative to distinguish from Wasm fn indices).
 export const BUILTIN_LOAD: i32 = -2;
@@ -85,6 +94,7 @@ export const BUILTIN_IO_BARRIER: i32 = -62;
 export const BUILTIN_FN_ADDR: i32 = -76;
 export const BUILTIN_STACK_ALLOC: i32 = -89;
 export const BUILTIN_STATIC_ASSERT: i32 = -90;
+export const BUILTIN_TRAP: i32 = -91;
 
 export function isNewtypeId(ty: i32): bool {
   return ty >= TY_NEWTYPE_BASE && ty < TY_NEWTYPE_LIMIT;
@@ -229,6 +239,97 @@ export function fnTypeRetType(ty: i32): i32 {
   let sigIdx = compoundTypeInner(ty);
   if (sigIdx < 0 || sigIdx >= gFnSigCount) return TY_ERROR;
   return (gFnRetTypes as i32*)[sigIdx];
+}
+
+export function makeUnitType(baseTy: i32, dim: i32): i32 {
+  if (dim == 0) return baseTy;
+  if (baseTy == TY_F32) return internCompoundType(COMPOUND_UNIT_F32, dim);
+  return internCompoundType(COMPOUND_UNIT_F64, dim);
+}
+
+export function isUnitType(ty: i32): bool {
+  if (!isCompoundType(ty)) return false;
+  let k = compoundTypeKind(ty);
+  return k == COMPOUND_UNIT_F64 || k == COMPOUND_UNIT_F32;
+}
+
+export function unitBaseType(ty: i32): i32 {
+  if (!isCompoundType(ty)) return ty;
+  let k = compoundTypeKind(ty);
+  if (k == COMPOUND_UNIT_F64) return TY_F64;
+  if (k == COMPOUND_UNIT_F32) return TY_F32;
+  return ty;
+}
+
+export function unitDim(ty: i32): i32 {
+  if (!isUnitType(ty)) return 0;
+  return compoundTypeInner(ty);
+}
+
+export function internArrayType(elemType: i32, len: i32): i32 {
+  let elems = gArrElemTypes as i32*;
+  let lens = gArrLens as i32*;
+  let i = 0;
+  while (i < gArrCount) {
+    if (elems[i] == elemType && lens[i] == len) {
+      return internCompoundType(COMPOUND_ARRAY, i);
+    }
+    i += 1;
+  }
+  if (gArrCount >= gArrCap) {
+    let newCap = gArrCap * 2 if gArrCap > 0 else 64;
+    let newElems = alloc((newCap * 4) as usize);
+    let newLens = alloc((newCap * 4) as usize);
+    let j = 0;
+    while (j < gArrCount) {
+      (newElems as i32*)[j] = elems[j];
+      (newLens as i32*)[j] = lens[j];
+      j += 1;
+    }
+    gArrElemTypes = newElems;
+    gArrLens = newLens;
+    gArrCap = newCap;
+    elems = newElems as i32*;
+    lens = newLens as i32*;
+  }
+  let idx = gArrCount;
+  elems[idx] = elemType;
+  lens[idx] = len;
+  gArrCount = idx + 1;
+  return internCompoundType(COMPOUND_ARRAY, idx);
+}
+
+export function isArrayType(ty: i32): bool {
+  return isCompoundType(ty) && compoundTypeKind(ty) == COMPOUND_ARRAY;
+}
+
+export function arrayElemType(ty: i32): i32 {
+  if (!isArrayType(ty)) return TY_ERROR;
+  let idx = compoundTypeInner(ty);
+  if (idx < 0 || idx >= gArrCount) return TY_ERROR;
+  return (gArrElemTypes as i32*)[idx];
+}
+
+export function arrayLen(ty: i32): i32 {
+  if (!isArrayType(ty)) return 0;
+  let idx = compoundTypeInner(ty);
+  if (idx < 0 || idx >= gArrCount) return 0;
+  return (gArrLens as i32*)[idx];
+}
+
+export function makeOwnType(inner: i32): i32 {
+  if (inner == TY_ERROR) return TY_ERROR;
+  if (isOwnType(inner)) return inner;
+  return internCompoundType(COMPOUND_OWN, inner);
+}
+
+export function isOwnType(ty: i32): bool {
+  return isCompoundType(ty) && compoundTypeKind(ty) == COMPOUND_OWN;
+}
+
+export function unwrapOwnType(ty: i32): i32 {
+  if (isOwnType(ty)) return compoundTypeInner(ty);
+  return ty;
 }
 
 export function isTypedPtr(ty: i32): bool {
@@ -386,6 +487,7 @@ export class LocalInfo {
   depth: i32;
   defBlock: i32;
   initialized: i32;
+  moved: i32;
   next: usize;
 }
 
@@ -414,4 +516,5 @@ export class NewtypeInfo {
   next: usize;
   id: i32;
   hashNext: usize;
+  predicate: AstNode?;
 }

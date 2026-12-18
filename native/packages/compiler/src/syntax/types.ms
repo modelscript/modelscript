@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
 import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
-import { LEX_IDENT } from "../parse/lexer";
+import { LEX_IDENT, LEX_INT } from "../parse/lexer";
 import {
   CST_R_ANNOTATION,
   CST_R_ARG_LIST,
@@ -10,13 +10,16 @@ import {
   CST_R_PARAM,
   CST_R_QNAME,
   CST_R_TUPLE_TYPE,
+  CST_R_TYPE_ARG,
   CST_R_TYPE_BASE,
   CST_R_TYPE_BOUND,
   CST_R_TYPE_LIST,
   CST_R_TYPE_PARAM,
   CST_R_TYPE_PRIMARY,
   CST_R_TYPE_REF,
+  CST_R_UNIT_TYPE_EXPR,
   CST_R_WHERE_PRED,
+  TOK_KW_CONST,
 } from "../../gen/cst-kinds";
 
 import { CstLoweringContext, CstNodeList, glrIncLowerError, setNormalizedTypeName } from "./helpers";
@@ -57,6 +60,18 @@ export extend CstLoweringContext {
       on.nameLen = 3;
       appendChild(on, this.lowerTypeRefCst(cv.items[2]));
       return on;
+    }
+    if (
+      cv.count == 2 &&
+      this.litEq(first, "own" as usize) &&
+      (this.node(cv.items[1]).kind == CST_R_TYPE_PRIMARY || this.node(cv.items[1]).kind == CST_R_TYPE_REF)
+    ) {
+      let wn = newNode(NodeKind.TypeNamed, 1, 1);
+      this.setNodeSpan(wn, nodeId);
+      wn.namePtr = "__own" as usize;
+      wn.nameLen = 5;
+      appendChild(wn, this.lowerTypeRefCst(cv.items[1]));
+      return wn;
     }
     let isInnerType = fk == CST_R_TYPE_REF || fk == CST_R_TYPE_PRIMARY;
     if (cv.count == 2 && isInnerType && this.litEq(cv.items[1], "*" as usize)) {
@@ -100,6 +115,36 @@ export extend CstLoweringContext {
       sn.nameLen = 5;
       appendChild(sn, this.lowerTypeRefCst(first));
       return sn;
+    }
+    if (
+      cv.count == 4 &&
+      isInnerType &&
+      this.litEq(cv.items[1], "[" as usize) &&
+      this.litEq(cv.items[3], "]" as usize)
+    ) {
+      let an = newNode(NodeKind.TypeNamed, 1, 1);
+      this.setNodeSpan(an, nodeId);
+      an.namePtr = "__array" as usize;
+      an.nameLen = 7;
+      appendChild(an, this.lowerTypeRefCst(first));
+      let lenTok = cv.items[2];
+      if (this.node(lenTok).kind == LEX_INT) {
+        let ln = newNode(NodeKind.Int, 1, 1);
+        this.setNodeSpan(ln, lenTok);
+        let v64 = this.parseInt64(lenTok);
+        ln.intVal = v64 as i32;
+        ln.intVal64 = v64;
+        ln.namePtr = this.textPtr(lenTok);
+        ln.nameLen = this.textLen(lenTok);
+        an.right = ln;
+      } else {
+        let ln = newNode(NodeKind.Ident, 1, 1);
+        this.setNodeSpan(ln, lenTok);
+        ln.namePtr = this.textPtr(lenTok);
+        ln.nameLen = this.textLen(lenTok);
+        an.right = ln;
+      }
+      return an;
     }
     if (this.node(first).kind == CST_R_TYPE_BASE) {
       let bv = this.children(first);
@@ -168,10 +213,40 @@ export extend CstLoweringContext {
       let ck = this.node(cid).kind;
       if (ck == CST_R_TYPE_REF) {
         appendChild(n, this.lowerTypeRefCst(cid));
+      } else if (ck == CST_R_TYPE_ARG) {
+        appendChild(n, this.lowerTypeArgCst(cid));
       }
       i += 1;
     }
     return n;
+  }
+
+  lowerTypeArgCst(argId: i32): AstNode? {
+    let av = this.children(argId);
+    if (av.count == 0) return null;
+    let c0 = av.items[0];
+    let ck = this.node(c0).kind;
+    if (ck == CST_R_TYPE_REF) {
+      return this.lowerTypeRefCst(c0);
+    }
+    if (ck == LEX_INT) {
+      let cn = newNode(NodeKind.Int, 1, 1);
+      this.setNodeSpan(cn, c0);
+      let v64 = this.parseInt64(c0);
+      cn.intVal = v64 as i32;
+      cn.intVal64 = v64;
+      cn.namePtr = this.textPtr(c0);
+      cn.nameLen = this.textLen(c0);
+      return cn;
+    }
+    if (ck == CST_R_UNIT_TYPE_EXPR) {
+      let un = newNode(NodeKind.TypeNamed, 1, 1);
+      this.setNodeSpan(un, c0);
+      un.namePtr = this.textPtr(c0);
+      un.nameLen = this.textLen(c0);
+      return un;
+    }
+    return this.lowerTypeRefCst(c0);
   }
 
   lowerAnnotationCst(annId: i32): AstNode? {
@@ -297,7 +372,18 @@ export extend CstLoweringContext {
       let tn = this.node(tid);
       if (tn.kind == CST_R_TYPE_PARAM) {
         let tpv = this.children(tid);
-        if (tpv.count >= 1) {
+        if (tpv.count >= 4 && (this.tokIs(tpv.items[0], TOK_KW_CONST) || this.litEq(tpv.items[0], "const" as usize))) {
+          let idNode = tpv.items[1];
+          let tpa = newNode(NodeKind.Param, 1, 1);
+          this.setNodeSpan(tpa, tid);
+          tpa.op = 1;
+          tpa.namePtr = this.textPtr(idNode);
+          tpa.nameLen = this.textLen(idNode);
+          tpa.typeNode = this.lowerTypeRefCst(tpv.items[3]);
+          if (tail == null) head = tpa;
+          else tail.next = tpa;
+          tail = tpa;
+        } else if (tpv.count >= 1) {
           let idNode = tpv.items[0];
           let tpa = newNode(NodeKind.Param, 1, 1);
           this.setNodeSpan(tpa, tid);

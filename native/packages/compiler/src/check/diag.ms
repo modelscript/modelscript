@@ -11,8 +11,10 @@ import {
   fnTypeRetType,
   isNewtypeId,
   isNullableType,
+  isOwnType,
   isStructId,
   isTypedPtr,
+  isUnitType,
   ptrElemType,
   TY_BOOL,
   TY_ERROR,
@@ -27,8 +29,12 @@ import {
   TY_U8,
   TY_USIZE,
   TY_VOID,
+  unitBaseType,
+  unitDim,
   unwrapNullable,
+  unwrapOwnType,
 } from "../ir/types";
+import { dimI, dimK, dimL, dimM, dimT } from "../ir/units";
 import { diagCountError, diagErrorCount, diagPrintFilePrefix } from "../diag";
 
 function eprintI32(v: i32): void {
@@ -81,11 +87,52 @@ export enum CheckError {
   InvalidOverride = 23,
   StaticAssertFailed = 24,
   StaticAssertNotConst = 25,
+  RefinementViolated = 26,
+  UseAfterMove = 27,
 }
 
 export enum DiagnosticLocale {
   En = 0,
   Ar = 1,
+}
+
+function eprintDimFactor(namePtr: usize, nameLen: i32, exp: i32, first: bool): bool {
+  if (!first) printError("*" as usize, 1);
+  printError(namePtr, nameLen);
+  if (exp != 1) {
+    printError("^" as usize, 1);
+    eprintI32(exp);
+  }
+  return false;
+}
+
+function eprintUnitDim(d: i32): void {
+  let l = dimL(d);
+  let m = dimM(d);
+  let t = dimT(d);
+  let i = dimI(d);
+  let k = dimK(d);
+  let hasPos = l > 0 || m > 0 || t > 0 || i > 0 || k > 0;
+  let hasNeg = l < 0 || m < 0 || t < 0 || i < 0 || k < 0;
+  if (hasPos) {
+    let first = true;
+    if (m > 0) first = eprintDimFactor("kg" as usize, 2, m, first);
+    if (l > 0) first = eprintDimFactor("m" as usize, 1, l, first);
+    if (t > 0) first = eprintDimFactor("s" as usize, 1, t, first);
+    if (i > 0) first = eprintDimFactor("A" as usize, 1, i, first);
+    if (k > 0) first = eprintDimFactor("K" as usize, 1, k, first);
+  } else {
+    printError("1" as usize, 1);
+  }
+  if (hasNeg) {
+    printError("/" as usize, 1);
+    let first = true;
+    if (m < 0) first = eprintDimFactor("kg" as usize, 2, -m, first);
+    if (l < 0) first = eprintDimFactor("m" as usize, 1, -l, first);
+    if (t < 0) first = eprintDimFactor("s" as usize, 1, -t, first);
+    if (i < 0) first = eprintDimFactor("A" as usize, 1, -i, first);
+    if (k < 0) first = eprintDimFactor("K" as usize, 1, -k, first);
+  }
 }
 
 function eprintTypeName(ty: i32): void {
@@ -102,6 +149,14 @@ function eprintTypeName(ty: i32): void {
   if (ty == TY_STR) { printError("str" as usize, 3); return; } // str
   if (ty == TY_NULL) { printError("null" as usize, 4); return; } // null
   if (ty == TY_ERROR) { printError("<error>" as usize, 7); return; } // <error>
+  if (isUnitType(ty)) {
+    if (unitBaseType(ty) == TY_F32) printError("f32<" as usize, 4);
+    else printError("f64<" as usize, 4);
+    eprintUnitDim(unitDim(ty));
+    printError(">" as usize, 1);
+    return;
+  }
+  if (isOwnType(ty)) { printError("own " as usize, 4); eprintTypeName(unwrapOwnType(ty)); return; }
   if (isNullableType(ty)) { eprintTypeName(unwrapNullable(ty)); printError("?" as usize, 1); return; }
   if (isFnType(ty)) {
     printError("(" as usize, 1);
@@ -288,6 +343,12 @@ class CheckerDiagnostics {
       }
     } else if (errCode == CheckError.StaticAssertNotConst) {
       printError("static_assert condition must be a compile-time constant" as usize, 55);
+    } else if (errCode == CheckError.RefinementViolated) {
+      printError("Refinement predicate violated for" as usize, 33);
+      eprintQuotedName(node);
+    } else if (errCode == CheckError.UseAfterMove) {
+      printError("Use of moved value" as usize, 18);
+      eprintQuotedName(node);
     } else {
       printError("Semantic error" as usize, 14);
       eprintQuotedName(node);

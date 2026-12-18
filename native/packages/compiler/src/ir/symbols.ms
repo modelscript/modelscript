@@ -1,25 +1,34 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { StringView } from "@modelscript/std/text/string-view";
 import { AstNode, NodeKind } from "./ast";
+import { parseUnitExpr } from "./units";
 
 import {
+  arrayElemType,
+  arrayLen,
   fnTypeParamAt,
   fnTypeParamCount,
   fnTypeRetType,
   FunctionInfo,
   GlobalInfo,
+  internArrayType,
   internFnType,
+  isArrayType,
   isFnType,
   isNewtypeId,
   isNullableType,
+  isOwnType,
   isPtrType,
   isStructId,
   isTypedPtr,
+  isUnitType,
   LocalInfo,
   makeNullableType,
+  makeOwnType,
   makePtrType,
+  makeUnitType,
   NewtypeInfo,
   ptrElemType,
   StructInfo,
@@ -44,7 +53,10 @@ import {
   TY_USIZE,
   TY_VOID,
   TY_ERROR,
+  unitBaseType,
+  unitDim,
   unwrapNullable,
+  unwrapOwnType,
 } from "./types";
 
 export function fnvHash256(namePtr: usize, nameLen: i32): i32 {
@@ -58,7 +70,10 @@ export function fnvHash256(namePtr: usize, nameLen: i32): i32 {
 }
 
 export function typeByteSize(ty: i32): i32 {
+  if (isOwnType(ty)) return typeByteSize(unwrapOwnType(ty));
   if (isNullableType(ty)) return typeByteSize(unwrapNullable(ty));
+  if (isUnitType(ty)) return typeByteSize(unitBaseType(ty));
+  if (isArrayType(ty)) return typeByteSize(arrayElemType(ty)) * arrayLen(ty);
   if (ty == TY_U8 || ty == TY_I8) return 1;
   if (ty == TY_U16 || ty == TY_I16) return 2;
   if (ty == TY_F64 || ty == TY_I64 || ty == TY_U64) return 8;
@@ -118,10 +133,12 @@ export class CheckContext {
   argTypesPtr: usize;
   loopDepth: i32;
   curOwnerStructId: i32;
+  refTempCounter: i32;
 
   constructor() {
     this.firstNarrowPath = 0;
     this.curOwnerStructId = -1;
+    this.refTempCounter = 0;
     this.structBuckets = alloc(256 * 8);
     this.fnBuckets = alloc(256 * 8);
     this.globalBuckets = alloc(256 * 8);
@@ -165,11 +182,18 @@ export class CheckContext {
 
   unwrapPhysicalType(ty: i32): i32 {
     if (ty == TY_NULL) return TY_USIZE;
+    if (isOwnType(ty)) return this.unwrapPhysicalType(unwrapOwnType(ty));
     if (isNullableType(ty)) return this.unwrapPhysicalType(unwrapNullable(ty));
+    if (isUnitType(ty)) return unitBaseType(ty);
     let u = this.unwrapNewtype(ty);
     if (u == TY_NULL) return TY_USIZE;
+    if (isOwnType(u)) return this.unwrapPhysicalType(unwrapOwnType(u));
     if (isNullableType(u)) return this.unwrapPhysicalType(unwrapNullable(u));
+    if (isUnitType(u)) return unitBaseType(u);
     if (isFnType(u)) return TY_USIZE;
+    if (isArrayType(u)) {
+      return internArrayType(this.unwrapPhysicalType(arrayElemType(u)), arrayLen(u));
+    }
     if (isTypedPtr(u)) {
       let elem = ptrElemType(u);
       return makePtrType(this.unwrapPhysicalType(elem));
@@ -198,6 +222,15 @@ export class CheckContext {
     if (expected == actual || expected == TY_ERROR || actual == TY_ERROR) return true;
     if (actual == TY_NEVER) return true;
     if (expected == TY_NEVER) return false;
+    if (isOwnType(expected) && isOwnType(actual)) {
+      return this.isCompatibleType(unwrapOwnType(expected), unwrapOwnType(actual));
+    }
+    if (isOwnType(expected)) {
+      return this.isCompatibleType(unwrapOwnType(expected), actual);
+    }
+    if (isOwnType(actual)) {
+      return this.isCompatibleType(expected, unwrapOwnType(actual));
+    }
     if (actual == TY_NULL) {
       if (isNewtypeId(expected)) return this.isCompatibleType(this.unwrapNewtype(expected), TY_NULL);
       return isNullableType(expected) || expected == TY_USIZE || isTypedPtr(expected);
@@ -219,6 +252,13 @@ export class CheckContext {
     }
     if (isNewtypeId(expected)) return this.isCompatibleType(this.unwrapNewtype(expected), actual);
     if (isNewtypeId(actual)) return this.isCompatibleType(expected, this.unwrapNewtype(actual));
+    // Dimensional unit types: must match base type and packed SI dimension exactly
+    if (isUnitType(expected) || isUnitType(actual)) {
+      if (isUnitType(expected) && isUnitType(actual)) {
+        return unitBaseType(expected) == unitBaseType(actual) && unitDim(expected) == unitDim(actual);
+      }
+      return false;
+    }
     // String type: compatible with u8* and usize, incompatible with integers/bools
     if ((expected == TY_STR && (actual == TY_PTR_U8 || actual == TY_USIZE)) || ((expected == TY_PTR_U8 || expected == TY_USIZE) && actual == TY_STR)) return true;
     if (expected == TY_STR || actual == TY_STR) return false;
@@ -250,6 +290,16 @@ export class CheckContext {
       if (expected == TY_USIZE && isFnType(actual)) return true;
       return false;
     }
+    // Inline fixed-size array types
+    if (isArrayType(expected) || isArrayType(actual)) {
+      if (isArrayType(expected) && isArrayType(actual)) {
+        return arrayLen(expected) == arrayLen(actual) && this.isCompatibleType(arrayElemType(expected), arrayElemType(actual));
+      }
+      if (isArrayType(actual) && (expected == TY_USIZE || (isTypedPtr(expected) && this.isCompatibleType(ptrElemType(expected), arrayElemType(actual))))) {
+        return true;
+      }
+      return false;
+    }
     // Allow usize <-> typed T*, and Struct* <-> Struct for the same struct
     if ((expected == TY_USIZE && isTypedPtr(actual)) || (isTypedPtr(expected) && actual == TY_USIZE)) return true;
     if (isTypedPtr(expected) && isStructId(actual) && ptrElemType(expected) == actual) return true;
@@ -269,6 +319,16 @@ export class CheckContext {
     if (expected == TY_USIZE && isStructId(actual)) return true;
     if (isStructId(expected) && (actual == TY_USIZE || actual == TY_I32)) return true;
     return false;
+  }
+
+  findNewtypeById(id: i32): usize {
+    let cur = this.firstNewtype;
+    while (cur != 0) {
+      let nt = (cur as NewtypeInfo);
+      if (nt.id == id) return cur;
+      cur = nt.next;
+    }
+    return 0;
   }
 
   findNewtype(namePtr: usize, nameLen: i32): usize {
@@ -391,6 +451,10 @@ export class CheckContext {
     if (node.kind == NodeKind.TypeNamed && l == 3 && bytesSliceEqual(p, 3, "opt" as usize, 3) && fc != null) {
       return makeNullableType(this.resolveTypeNode(fc));
     }
+    // own T -> move-only owned type
+    if (node.kind == NodeKind.TypeNamed && l == 5 && bytesSliceEqual(p, 5, "__own" as usize, 5) && fc != null) {
+      return makeOwnType(this.resolveTypeNode(fc));
+    }
     // void
     if (bytesSliceEqual(p, l, "void" as usize, 4)) return TY_VOID;
     // never
@@ -411,10 +475,38 @@ export class CheckContext {
     if (bytesSliceEqual(p, l, "i64" as usize, 3)) return TY_I64;
     // u64
     if (bytesSliceEqual(p, l, "u64" as usize, 3)) return TY_U64;
-    // f32
-    if (bytesSliceEqual(p, l, "f32" as usize, 3)) return TY_F32;
-    // f64
-    if (bytesSliceEqual(p, l, "f64" as usize, 3)) return TY_F64;
+    // f32 / f32<unit>
+    if (bytesSliceEqual(p, l, "f32" as usize, 3)) {
+      if (fc != null) {
+        let mark = scratchMark();
+        let outDim = scratchAlloc(4) as i32*;
+        let ok = parseUnitExpr(fc.namePtr, fc.nameLen, outDim);
+        let dim = outDim[0];
+        scratchReset(mark);
+        if (!ok) {
+          checkErrorCode(fc, CheckError.UnknownType, 0, 0);
+          return TY_F32;
+        }
+        return makeUnitType(TY_F32, dim);
+      }
+      return TY_F32;
+    }
+    // f64 / f64<unit>
+    if (bytesSliceEqual(p, l, "f64" as usize, 3)) {
+      if (fc != null) {
+        let mark = scratchMark();
+        let outDim = scratchAlloc(4) as i32*;
+        let ok = parseUnitExpr(fc.namePtr, fc.nameLen, outDim);
+        let dim = outDim[0];
+        scratchReset(mark);
+        if (!ok) {
+          checkErrorCode(fc, CheckError.UnknownType, 0, 0);
+          return TY_F64;
+        }
+        return makeUnitType(TY_F64, dim);
+      }
+      return TY_F64;
+    }
     // T* -> struct ptr or TY_PTR_* / TY_PTR_TAG
     if (bytesSliceEqual(p, l, "ptr" as usize, 3)) {
       if (fc != null) {
@@ -430,6 +522,13 @@ export class CheckContext {
     if (bytesSliceEqual(p, l, "isize" as usize, 5)) return TY_I32; // isize (32-bit on wasm32)
     // Slice
     if (bytesSliceEqual(p, l, "Slice" as usize, 5)) return TY_USIZE;
+    // __array -> inline fixed-size array T[N]
+    if (bytesSliceEqual(p, l, "__array" as usize, 7) && fc != null) {
+      let elemTy = this.resolveTypeNode(fc);
+      let rn = node.right;
+      let aLen = rn.intVal if (rn != null && rn.kind == NodeKind.Int) else 0;
+      return internArrayType(elemTy, aLen);
+    }
     // Fn
     if (bytesSliceEqual(p, l, "Fn" as usize, 2)) {
       let pc = 0;
@@ -516,6 +615,7 @@ export class CheckContext {
     l.depth = this.scopeDepth;
     l.defBlock = defBlock;
     l.initialized = 1;
+    l.moved = 0;
     // Prepend so inner scopes shadow outer scopes
     l.next = this.firstLocal;
     this.firstLocal = lPtr;
@@ -547,6 +647,7 @@ export class CheckContext {
     l.depth = this.scopeDepth;
     l.defBlock = orig.defBlock;
     l.initialized = orig.initialized;
+    l.moved = orig.moved;
     l.next = this.firstLocal;
     this.firstLocal = lPtr;
   }

@@ -21,6 +21,7 @@ import {
   CST_R_BLOCK,
   CST_R_CLASS_DECL,
   CST_R_COMPTIME_IF_STMT,
+  CST_R_CONTRACT_CLAUSE,
   CST_R_DEFER_STMT,
   CST_R_ENTITY_DECL,
   CST_R_ENUM_DECL,
@@ -69,11 +70,13 @@ import {
   TOK_KW_AS,
   TOK_KW_CONST,
   TOK_KW_DECLARE,
+  TOK_KW_ENSURES,
   TOK_KW_ENTITY,
   TOK_KW_EXPORT,
   TOK_KW_FUNCTION,
   TOK_KW_IR,
   TOK_KW_MACRO,
+  TOK_KW_REQUIRES,
   TOK_KW_RETHROWS,
   TOK_KW_RO,
   TOK_KW_WO,
@@ -143,6 +146,8 @@ export extend CstLoweringContext {
       fnNode.left = this.lowerTypeParamsList(cv.items[i]);
       i += 1;
     }
+    let contractHead: AstNode? = null;
+    let contractTail: AstNode? = null;
     while (i < cv.count) {
       let cid = cv.items[i];
       let ck = this.node(cid).kind;
@@ -162,6 +167,28 @@ export extend CstLoweringContext {
         }
       } else if (ck == CST_R_WHERE_CLAUSE) {
         this.applyWhereClauseBounds(cid, fnNode.left);
+      } else if (ck == CST_R_CONTRACT_CLAUSE) {
+        let ccv = this.children(cid);
+        let isEnsures = false;
+        let condExpr: AstNode? = null;
+        for (let ci = 0; ci < ccv.count; ci++) {
+          let ccid = ccv.items[ci];
+          let cck = this.node(ccid).kind;
+          if (cck == CST_R_EXPR) {
+            condExpr = this.lowerExprCst(ccid);
+          } else if (this.tokIs(ccid, TOK_KW_ENSURES) || this.litEq(ccid, "ensures" as usize)) {
+            isEnsures = true;
+          }
+        }
+        if (condExpr != null) {
+          let cn = newNode(NodeKind.Contract, 1, 1);
+          this.setNodeSpan(cn, cid);
+          cn.op = 1 if isEnsures else 0;
+          cn.left = condExpr;
+          if (contractTail == null) contractHead = cn;
+          else contractTail.next = cn;
+          contractTail = cn;
+        }
       } else if (ck == CST_R_BLOCK) {
         fnNode.right = this.lowerBlockCst(cid);
       }
@@ -179,6 +206,21 @@ export extend CstLoweringContext {
         if (isNoGc || isKernel) flags = flags | 16;
         if (isGc) flags = flags & (~16);
         aCur = aCur.next;
+      }
+    }
+    if (contractHead != null) {
+      if (fnNode.typeNode == null) {
+        fnNode.typeNode = contractHead;
+      } else {
+        let tail = fnNode.typeNode;
+        while (tail != null) {
+          let nxt = tail.next;
+          if (nxt == null) {
+            tail.next = contractHead;
+            break;
+          }
+          tail = nxt;
+        }
       }
     }
     fnNode.op = flags;
@@ -467,9 +509,11 @@ export extend CstLoweringContext {
         nt.nameLen = this.textLen(nv.items[j]);
       }
       for (let k = j + 1; k < nv.count; k++) {
-        if (this.node(nv.items[k]).kind == CST_R_TYPE_REF) {
+        let nck = this.node(nv.items[k]).kind;
+        if (nck == CST_R_TYPE_REF && nt.typeNode == null) {
           nt.typeNode = this.lowerTypeRefCst(nv.items[k]);
-          break;
+        } else if (nck == CST_R_EXPR) {
+          nt.right = this.lowerExprCst(nv.items[k]);
         }
       }
       let annCur = this.annPtr;
