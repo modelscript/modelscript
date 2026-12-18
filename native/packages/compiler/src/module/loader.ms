@@ -396,13 +396,13 @@ class ModuleLoader {
         (
           (md.kind == NodeKind.Fn && (md.op & 3) == 0) ||
           (md.kind == NodeKind.GlobalLet && (md.op & 1) == 0) ||
-          ((md.kind == NodeKind.Struct || md.kind == NodeKind.Class || md.kind == NodeKind.Enum || md.kind == NodeKind.Newtype) && (md.op & 1) == 0 && modId > 0)
+          ((md.kind == NodeKind.Struct || md.kind == NodeKind.Class || md.kind == NodeKind.Enum || md.kind == NodeKind.Newtype || md.kind == NodeKind.Mmio) && (md.op & 1) == 0 && modId > 0)
         ) &&
         md.nameLen > 0;
       let isExp: bool =
         !isPriv &&
         md.nameLen > 0 &&
-        (md.kind == NodeKind.Fn || md.kind == NodeKind.GlobalLet || md.kind == NodeKind.Struct || md.kind == NodeKind.Class || md.kind == NodeKind.Enum || md.kind == NodeKind.Newtype) &&
+        (md.kind == NodeKind.Fn || md.kind == NodeKind.GlobalLet || md.kind == NodeKind.Struct || md.kind == NodeKind.Class || md.kind == NodeKind.Enum || md.kind == NodeKind.Newtype || md.kind == NodeKind.Mmio) &&
         (md.op & 1) != 0;
 
       if (isPriv) {

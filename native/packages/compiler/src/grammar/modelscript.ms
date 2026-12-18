@@ -272,6 +272,7 @@ language modelscript {
 
     fn_decl = seq(
       optional(modifiers),
+      optional(contextual("async")),
       semanticToken("keyword", "function"),
       field("name", ident),
       optional(field("type_params", type_params)),
@@ -430,7 +431,6 @@ language modelscript {
     type_arg = choice(type_ref, unit_type_expr, int_lit);
     type_base = choice(fn_type, tuple_type, seq("(", type_ref, ")"), qname, ident);
     type_primary = choice(
-      seq(contextual("own"), type_primary),
       seq(
         field("name", choice(qname, ident)),
         "<",
@@ -445,27 +445,44 @@ language modelscript {
       seq(type_primary, "[", choice(int_lit, ident), "]"),
       type_base
     );
-    type_ref = choice(
-      seq(type_primary, "|", "null"),
-      seq("null", "|", type_primary),
+    type_owned = choice(
+      seq(contextual("own"), type_primary),
       type_primary
     );
+    union_member = choice("null", type_owned);
+    type_ref = seq(union_member, repeat(seq("|", union_member)));
+    cast_type_primary = choice(
+      seq(
+        field("name", choice(qname, ident)),
+        "<",
+        type_arg,
+        repeat(seq(",", type_arg)),
+        ">"
+      ),
+      seq(cast_type_primary, "*"),
+      seq(cast_type_primary, "**"),
+      seq(cast_type_primary, "?"),
+      seq(cast_type_primary, "[", "]"),
+      type_base
+    );
+    cast_type_owned = choice(
+      seq(contextual("own"), cast_type_primary),
+      cast_type_primary
+    );
+    cast_union_member = choice("null", cast_type_owned);
+    cast_type_ref = seq(cast_union_member, repeat(seq("|", cast_union_member)));
 
     // Statements & IR CFG
     block = seq("{", repeat(stmt), "}");
 
-    stmt_expr = prec(1, choice(
-      lambda_expr,
-      from_query_expr,
-      seq(
-        cond_expr,
-        optional(seq(choice("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^="), assign_expr))
-      )
-    ));
+    stmt_expr = assign_expr;
 
     stmt = choice(
       block,
       let_stmt,
+      signal_stmt,
+      derived_stmt,
+      effect_stmt,
       return_stmt,
       throw_stmt,
       try_block_stmt,
@@ -551,6 +568,29 @@ language modelscript {
 
     critical_stmt = seq(
       contextual("critical"),
+      block
+    );
+
+    signal_stmt = seq(
+      contextual("signal"),
+      field("name", ident),
+      optional(seq(":", type_ref)),
+      "=",
+      expr,
+      ";"
+    );
+
+    derived_stmt = seq(
+      contextual("derived"),
+      field("name", ident),
+      optional(seq(":", type_ref)),
+      "=",
+      expr,
+      ";"
+    );
+
+    effect_stmt = seq(
+      contextual("effect"),
       block
     );
 
@@ -707,8 +747,14 @@ language modelscript {
       unary_expr
     );
 
+    await_expr = seq(
+      contextual("await"),
+      postfix_expr
+    );
+
     unary_expr = prec(15, choice(
       try_expr,
+      await_expr,
       seq(choice("-", "!", "~", "*", "**", "&"), unary_expr),
       pow_expr
     ));
@@ -747,11 +793,10 @@ language modelscript {
         seq("?.", choice(qname, ident)),
         seq("..", choice(qname, "*")),
         seq("[", index_args, "]"),
-        seq(semanticToken("keyword", "as"), optional("?"), type_ref),
+        seq(semanticToken("keyword", "as"), optional("?"), cast_type_ref),
         "++",
         "--",
-        ".?",
-        "?"
+        ".?"
       ))
     ));
 

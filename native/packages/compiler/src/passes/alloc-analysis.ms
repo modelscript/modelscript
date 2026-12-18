@@ -13,7 +13,7 @@
 //   5. Verifies `@alloc(...)` assertions (errors on unsafe overrides; lints on redundant/suboptimal overrides).
 //   6. Specializes mixed-site fresh-allocating callees (`fn__ms_scratch`) to allocate directly into the caller's
 //      scratch pool (pool 1) with zero memory copies.
-import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { printError } from "@modelscript/std/io";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
@@ -434,6 +434,15 @@ class AllocAnalysisPass {
   private collectingSites: i32;
   private changed: i32;
 
+  // Output slots for `checkBuiltinSummary` / `queryClosedWorldCallee` (avoids per-call scratchAlloc boxes)
+  private qBuiltinRetAlias: u32;
+  private qParamEscapes: u32;
+  private qRetAliasesParam: u32;
+  private qRetFresh: i32;
+  private qIsExtern: i32;
+  private qPrimaryFnIdx: i32;
+  private qHasManualScratch: i32;
+
   constructor(prog: AstNode) {
     this.prog = prog;
     this.fns = alloc((MAX_FN_COUNT * 8) as usize);
@@ -456,6 +465,13 @@ class AllocAnalysisPass {
     this.curLoopNode = null;
     this.collectingSites = 0;
     this.changed = 0;
+    this.qBuiltinRetAlias = 0 as u32;
+    this.qParamEscapes = 0 as u32;
+    this.qRetAliasesParam = 0 as u32;
+    this.qRetFresh = 0;
+    this.qIsExtern = 0;
+    this.qPrimaryFnIdx = -1;
+    this.qHasManualScratch = 0;
   }
 
   private getFn(idx: i32): FnSummary {
@@ -713,8 +729,13 @@ class AllocAnalysisPass {
           f.retTypeNameLen = 0;
           let retTy = d.extra;
           if (retTy != null && retTy.kind == NodeKind.TypeNamed && retTy.nameLen > 0) {
-            f.retTypeNamePtr = retTy.namePtr;
-            f.retTypeNameLen = retTy.nameLen;
+            if (nodeNameEq(retTy, "ptr" as u8*, 3) && this.isPureScalarTypeNode(retTy.firstChild)) {
+              f.retTypeNamePtr = "__scalar_ptr" as usize;
+              f.retTypeNameLen = 12;
+            } else {
+              f.retTypeNamePtr = retTy.namePtr;
+              f.retTypeNameLen = retTy.nameLen;
+            }
           }
           f.retEscapesGlobal = 0;
           f.bodyStmtCount = this.countStmts(d.right, 0) if d.right != null else 0;
@@ -800,9 +821,9 @@ class AllocAnalysisPass {
 
   // Builtin stdlib summary for low-level non-retaining memory/string operations.
   // Returns: 1 = handled as builtin, 0 = not a known builtin.
-  // Sets outRetAliasMask (bitmask of params aliased by return).
-  private checkBuiltinSummary(name: StringView, outRetAliasMask: u32*): i32 {
-    outRetAliasMask[0] = 0 as u32;
+  // Sets `this.qBuiltinRetAlias` (bitmask of params aliased by return).
+  private checkBuiltinSummary(name: StringView): i32 {
+    this.qBuiltinRetAlias = 0 as u32;
     if (
       svEqLit(name, "sizeof" as u8*, 6) ||
       svEqLit(name, "copyBytes" as u8*, 9) ||
@@ -840,7 +861,7 @@ class AllocAnalysisPass {
       svEqLit(name, "StringView_slice" as u8*, 16) ||
       svEqLit(name, "StringView_trim" as u8*, 15)
     ) {
-      outRetAliasMask[0] = 1 as u32; // return aliases param 0 (ptr / this)
+      this.qBuiltinRetAlias = 1 as u32; // return aliases param 0 (ptr / this)
       return 1;
     }
     return 0;
@@ -1065,34 +1086,27 @@ class AllocAnalysisPass {
   }
 
   // Union summaries across a callee and all closed-world subclass/trait overrides (`Prefix_method`).
-  private queryClosedWorldCallee(
-    calleeName: StringView,
-    outParamEscapes: u32*,
-    outRetAliasesParam: u32*,
-    outRetFresh: i32*,
-    outIsExtern: i32*,
-    outPrimaryFnIdx: i32*
-  ): void {
-    outParamEscapes[0] = 0 as u32;
-    outRetAliasesParam[0] = 0 as u32;
-    outRetFresh[0] = 0;
-    outIsExtern[0] = 0;
-    outPrimaryFnIdx[0] = -1;
+  private queryClosedWorldCallee(calleeName: StringView): void {
+    this.qParamEscapes = 0 as u32;
+    this.qRetAliasesParam = 0 as u32;
+    this.qRetFresh = 0;
+    this.qIsExtern = 0;
+    this.qPrimaryFnIdx = -1;
+    this.qHasManualScratch = 0;
 
-    let builtinMask = scratchAlloc(4) as u32*;
-    builtinMask[0] = 0 as u32;
-    if (this.checkBuiltinSummary(calleeName, builtinMask) != 0) {
-      outRetAliasesParam[0] = builtinMask[0];
+    if (this.checkBuiltinSummary(calleeName) != 0) {
+      this.qRetAliasesParam = this.qBuiltinRetAlias;
       return;
     }
 
     let primaryIdx = this.findFnIdxView(calleeName);
-    outPrimaryFnIdx[0] = primaryIdx;
+    this.qPrimaryFnIdx = primaryIdx;
     let foundAny = 0;
     if (primaryIdx >= 0) {
       let f = this.getFn(primaryIdx);
-      outParamEscapes[0] = outParamEscapes[0] | f.paramEscapes;
-      outRetAliasesParam[0] = outRetAliasesParam[0] | f.retAliasesParam;
+      this.qParamEscapes = this.qParamEscapes | f.paramEscapes;
+      this.qRetAliasesParam = this.qRetAliasesParam | f.retAliasesParam;
+      if (f.isAllocatorInternal == 0 && f.hasManualScratch != 0) this.qHasManualScratch = 1;
       let freshSite = f.retFreshSite;
       if (
         f.retAllocatesFresh != 0 &&
@@ -1102,9 +1116,9 @@ class AllocAnalysisPass {
         freshSite.escapesPersistent == 0 &&
         freshSite.isReassigned == 0
       ) {
-        outRetFresh[0] = 1;
+        this.qRetFresh = 1;
       }
-      if (f.isExtern != 0) outIsExtern[0] = 1;
+      if (f.isExtern != 0) this.qIsExtern = 1;
       foundAny = 1;
     }
 
@@ -1134,10 +1148,11 @@ class AllocAnalysisPass {
           let subIdx = this.findFnIdxView(subMethod);
           if (subIdx >= 0) {
             let sf = this.getFn(subIdx);
-            outParamEscapes[0] = outParamEscapes[0] | sf.paramEscapes;
-            outRetAliasesParam[0] = outRetAliasesParam[0] | sf.retAliasesParam;
+            this.qParamEscapes = this.qParamEscapes | sf.paramEscapes;
+            this.qRetAliasesParam = this.qRetAliasesParam | sf.retAliasesParam;
+            if (sf.isAllocatorInternal == 0 && sf.hasManualScratch != 0) this.qHasManualScratch = 1;
             // Mixed implementations disable single-target fresh cloning
-            outRetFresh[0] = 0;
+            this.qRetFresh = 0;
             foundAny = 1;
           }
         }
@@ -1165,7 +1180,7 @@ class AllocAnalysisPass {
       ) {
         return;
       }
-      outParamEscapes[0] = 0x3fffffff as u32;
+      this.qParamEscapes = 0x3fffffff as u32;
     }
   }
 
@@ -1513,6 +1528,14 @@ class AllocAnalysisPass {
       let siteIdx = -1;
       if (node.extra == null) {
         siteIdx = this.findOrCreateSite(fnS, SITE_NEW_EXPR, node, enclosingLet, knownSz, ctorFnIdx);
+      } else if (
+        fnS.isAllocatorInternal == 0 &&
+        fnS.hasManualScratch == 0 &&
+        node.extra.kind == NodeKind.Ident &&
+        nodeNameEq(node.extra, "Scratch" as u8*, 7)
+      ) {
+        fnS.hasManualScratch = 1;
+        this.changed = 1;
       }
 
       let p = makeEmptyProv();
@@ -1529,6 +1552,10 @@ class AllocAnalysisPass {
       let ctorEscapes: u32 = 0 as u32;
       if (ctorFnIdx >= 0) {
         let cf = this.getFn(ctorFnIdx);
+        if (cf.isAllocatorInternal == 0 && cf.hasManualScratch != 0 && fnS.isAllocatorInternal == 0 && fnS.hasManualScratch == 0) {
+          fnS.hasManualScratch = 1;
+          this.changed = 1;
+        }
         ctorEscapes = cf.paramEscapes;
         if ((ctorEscapes & (1 as u32)) != (0 as u32)) {
           this.markProvEscaping(p, ESC_CONSTRUCTOR, node.line, node.fileId, false);
@@ -1579,14 +1606,22 @@ class AllocAnalysisPass {
 
         // Detect manual scratch usage inside function body
         if (
-          svEqLit(cname, "scratchMark" as u8*, 11) ||
-          svEqLit(cname, "scratchAlloc" as u8*, 12) ||
-          svEqLit(cname, "scratchReset" as u8*, 12) ||
-          svEqLit(cname, "scratchMarkPool" as u8*, 15) ||
-          svEqLit(cname, "scratchAllocPool" as u8*, 16) ||
-          svEqLit(cname, "scratchResetPool" as u8*, 16)
+          fnS.isAllocatorInternal == 0 &&
+          (
+            svEqLit(cname, "scratchMark" as u8*, 11) ||
+            svEqLit(cname, "scratchAlloc" as u8*, 12) ||
+            svEqLit(cname, "scratchAllocUninit" as u8*, 18) ||
+            svEqLit(cname, "scratchReset" as u8*, 12) ||
+            svEqLit(cname, "scratchMarkPool" as u8*, 15) ||
+            svEqLit(cname, "scratchAllocPool" as u8*, 16) ||
+            svEqLit(cname, "scratchAllocPoolUninit" as u8*, 22) ||
+            svEqLit(cname, "scratchResetPool" as u8*, 16)
+          )
         ) {
-          fnS.hasManualScratch = 1;
+          if (fnS.hasManualScratch == 0) {
+            fnS.hasManualScratch = 1;
+            this.changed = 1;
+          }
         }
 
         // Direct `alloc(n)` / `allocUninit(n)` site
@@ -1604,18 +1639,17 @@ class AllocAnalysisPass {
         }
 
         // Query closed-world callee summary
-        let paramEscOut = scratchAlloc(4) as u32*;
-        let retAliasOut = scratchAlloc(4) as u32*;
-        let retFreshOut = scratchAlloc(4) as i32*;
-        let isExtOut = scratchAlloc(4) as i32*;
-        let primIdxOut = scratchAlloc(4) as i32*;
-        this.queryClosedWorldCallee(cname, paramEscOut, retAliasOut, retFreshOut, isExtOut, primIdxOut);
+        this.queryClosedWorldCallee(cname);
 
-        let pEsc = paramEscOut[0];
-        let rAlias = retAliasOut[0];
-        let rFresh = retFreshOut[0];
-        let isExt = isExtOut[0];
-        let primIdx = primIdxOut[0];
+        let pEsc = this.qParamEscapes;
+        let rAlias = this.qRetAliasesParam;
+        let rFresh = this.qRetFresh;
+        let isExt = this.qIsExtern;
+        let primIdx = this.qPrimaryFnIdx;
+        if (this.qHasManualScratch != 0 && fnS.isAllocatorInternal == 0 && fnS.hasManualScratch == 0) {
+          fnS.hasManualScratch = 1;
+          this.changed = 1;
+        }
 
         let retProv = makeEmptyProv();
         if (primIdx >= 0) {
@@ -1718,18 +1752,21 @@ class AllocAnalysisPass {
 
         if (resolvedTypeName.len > 0) {
           let fullName = makeMethodName(resolvedTypeName, methName);
-          let paramEscOut = scratchAlloc(4) as u32*;
-          let retAliasOut = scratchAlloc(4) as u32*;
-          let retFreshOut = scratchAlloc(4) as i32*;
-          let isExtOut = scratchAlloc(4) as i32*;
-          let primIdxOut = scratchAlloc(4) as i32*;
-          this.queryClosedWorldCallee(fullName, paramEscOut, retAliasOut, retFreshOut, isExtOut, primIdxOut);
+          this.queryClosedWorldCallee(fullName);
 
-          let pEsc = paramEscOut[0];
-          let rAlias = retAliasOut[0];
-          let rFresh = retFreshOut[0];
-          let isExt = isExtOut[0];
-          let primIdx = primIdxOut[0];
+          let pEsc = this.qParamEscapes;
+          let rAlias = this.qRetAliasesParam;
+          let rFresh = this.qRetFresh;
+          let isExt = this.qIsExtern;
+          let primIdx = this.qPrimaryFnIdx;
+          if (
+            fnS.isAllocatorInternal == 0 &&
+            fnS.hasManualScratch == 0 &&
+            (this.qHasManualScratch != 0 || svEqLit(fullName, "Scratch_allocate" as u8*, 16))
+          ) {
+            fnS.hasManualScratch = 1;
+            this.changed = 1;
+          }
 
           let retProv = makeEmptyProv();
           if (primIdx >= 0) {
@@ -1869,8 +1906,13 @@ class AllocAnalysisPass {
         let tLen: i32 = initProv.typeNameLen;
         let tn = stmt.typeNode;
         if (tn != null && tn.kind == NodeKind.TypeNamed && tn.nameLen > 0) {
-          tPtr = tn.namePtr;
-          tLen = tn.nameLen;
+          if (nodeNameEq(tn, "ptr" as u8*, 3) && this.isPureScalarTypeNode(tn.firstChild)) {
+            tPtr = "__scalar_ptr" as usize;
+            tLen = 12;
+          } else {
+            tPtr = tn.namePtr;
+            tLen = tn.nameLen;
+          }
         }
         let lIdx = this.addLocalSlot(stmt.namePtr, stmt.nameLen, tPtr, tLen, 0, -1, stmt);
         if (lIdx >= 0) {
@@ -2015,8 +2057,13 @@ class AllocAnalysisPass {
         let ptLen: i32 = 0;
         let ptn = pNode.typeNode;
         if (ptn != null && ptn.kind == NodeKind.TypeNamed && ptn.nameLen > 0) {
-          ptPtr = ptn.namePtr;
-          ptLen = ptn.nameLen;
+          if (nodeNameEq(ptn, "ptr" as u8*, 3) && this.isPureScalarTypeNode(ptn.firstChild)) {
+            ptPtr = "__scalar_ptr" as usize;
+            ptLen = 12;
+          } else {
+            ptPtr = ptn.namePtr;
+            ptLen = ptn.nameLen;
+          }
         }
         this.addLocalSlot(pNode.namePtr, pNode.nameLen, ptPtr, ptLen, 1, pi, pNode);
         pi += 1;

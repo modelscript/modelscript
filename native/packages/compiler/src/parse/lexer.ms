@@ -253,7 +253,7 @@ export class DslLexer {
       this.toksPtr = nb;
       this.tokCap = nc;
     }
-    let tp = this.toksPtr + ((this.tokCount * 12) as usize);
+    let tp = this.toksPtr + ((this.tokCount * sizeof(Token)) as usize);
     let t = tp as Token;
     t.kind = kind;
     t.start = start;
@@ -516,12 +516,30 @@ export class DslLexer {
           i = start + rxLen;
           continue;
         }
+        if (
+          kwKind == LEX_IDENT &&
+          identLen == 1 &&
+          ((this.srcPtr as u8*)[start] as i32) == 'r' &&
+          j < this.srcLen &&
+          ((this.srcPtr as u8*)[j] as i32) == '"'
+        ) {
+          this.pushTok(LEX_IDENT, start, j);
+          let strStart = j;
+          j += 1;
+          while (j < this.srcLen && ((this.srcPtr as u8*)[j] as i32) != '"') {
+            j += 1;
+          }
+          if (j < this.srcLen) j += 1;
+          this.pushTok(LEX_STR, strStart, j);
+          i = j;
+          continue;
+        }
         i = j;
         this.pushTok(kwKind, start, i);
         continue;
       }
       if (c == '.' && i + 1 < this.srcLen && isDigit((this.srcPtr as u8*)[i + 1] as i32)) {
-        let prevKind = ((this.toksPtr + (((this.tokCount - 1) * 12) as usize)) as Token).kind if this.tokCount > 0 else -1;
+        let prevKind = ((this.toksPtr + (((this.tokCount - 1) * sizeof(Token)) as usize)) as Token).kind if this.tokCount > 0 else -1;
         if (prevKind != LEX_IDENT && prevKind != LEX_INT && prevKind != LEX_FLOAT && prevKind != 1041 && prevKind != 1093) {
           let start = i;
           let j = i + 2;

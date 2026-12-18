@@ -7,9 +7,10 @@
 // (recursively for nested value structs). Fresh temporaries (literals, call results) are not copied, and the
 // method receiver is always passed by reference so methods mutate the variable they are called on.
 import { alloc } from "@modelscript/std/mem/arena";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
-import { AstNode, NodeKind, appendChild, makeIdent, makeIdentView, makeTypeView, newNode } from "../ir/ast";
-import { TK_ANDAND, TK_BANG, TK_EQ, TK_EQEQ, TK_NEQ } from "../parse/tokens";
+import { AstNode, NodeKind, appendChild, makeBool, makeIdent, makeIdentView, makeInt, makeLetView, makeTypeView, newNode } from "../ir/ast";
+import { TK_BANG, TK_EQ, TK_EQEQ, TK_LT, TK_NEQ, TK_PLUSEQ } from "../parse/tokens";
 import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
 
 function hasAnnotation(decl: AstNode, name: StringView): bool {
@@ -31,6 +32,67 @@ function isValueDecl(d: AstNode?): bool {
 
 function isLvalue(e: AstNode): bool {
   return e.kind == NodeKind.Ident || e.kind == NodeKind.Member || e.kind == NodeKind.Index;
+}
+
+function parseVariantFieldTag(name: StringView): i32 {
+  let len = name.len as i32;
+  if (len < 5) return -1;
+  if ((name.data[0] as i32) != '_' || (name.data[1] as i32) != 'v') return -1;
+  let i = 2;
+  let tag = 0;
+  let tagDigits = 0;
+  while (i < len) {
+    let c = name.data[i] as i32;
+    if (c >= '0' && c <= '9') {
+      tag = tag * 10 + (c - '0');
+      tagDigits += 1;
+      i += 1;
+    } else {
+      break;
+    }
+  }
+  if (tagDigits == 0 || i >= len || (name.data[i] as i32) != '_') return -1;
+  i += 1;
+  let idxDigits = 0;
+  while (i < len) {
+    let c = name.data[i] as i32;
+    if (c >= '0' && c <= '9') {
+      idxDigits += 1;
+      i += 1;
+    } else {
+      return -1;
+    }
+  }
+  if (idxDigits == 0) return -1;
+  return tag;
+}
+
+function isTaggedEnumStruct(d: AstNode): bool {
+  let f = d.firstChild;
+  while (f != null && f.kind != NodeKind.Field) f = f.next;
+  if (f == null) return false;
+  if (!f.hasName(StringView.fromCString("tag" as usize))) return false;
+  let ttn = f.typeNode;
+  if (ttn == null || ttn.kind != NodeKind.TypeNamed || !ttn.hasName(StringView.fromCString("i32" as usize))) return false;
+  let hasVariantField = false;
+  let cur = f.next;
+  while (cur != null) {
+    if (cur.kind == NodeKind.Field) {
+      if (parseVariantFieldTag(cur.nameView()) < 0) return false;
+      hasVariantField = true;
+    }
+    cur = cur.next;
+  }
+  return hasVariantField;
+}
+
+function hasEarlierFieldWithTag(d: AstNode, stopAt: AstNode, tag: i32): bool {
+  let cur = d.firstChild;
+  while (cur != null && cur != stopAt) {
+    if (cur.kind == NodeKind.Field && parseVariantFieldTag(cur.nameView()) == tag) return true;
+    cur = cur.next;
+  }
+  return false;
 }
 
 function suffixName(d: AstNode, suffix: StringView): StringView {
@@ -55,6 +117,14 @@ function makeTypeNode(d: AstNode, line: i32, col: i32): AstNode {
   return makeTypeView(d.nameView(), line, col);
 }
 
+function isInlineArrayType(ty: AstNode?): bool {
+  if (ty == null || ty.kind != NodeKind.TypeNamed) return false;
+  if (!ty.hasName(StringView.fromCString("__array" as usize))) return false;
+  if (ty.firstChild == null) return false;
+  let r = ty.right;
+  return r != null && r.kind == NodeKind.Int;
+}
+
 class ValueDeclQueueNode {
   decl: AstNode;
   next: ValueDeclQueueNode?;
@@ -66,6 +136,7 @@ class ValueStructPass {
   private cloneTail: ValueDeclQueueNode?;
   private eqHead: ValueDeclQueueNode?;
   private eqTail: ValueDeclQueueNode?;
+  private eqIdxCounter: i32;
 
   constructor(prog: AstNode) {
     this.prog = prog;
@@ -73,6 +144,15 @@ class ValueStructPass {
     this.cloneTail = null;
     this.eqHead = null;
     this.eqTail = null;
+    this.eqIdxCounter = 0;
+  }
+
+  private freshEqIdxName(): StringView {
+    let b = new ByteBuffer(16);
+    b.writeString("_ei" as u8*);
+    b.writeDecimalI32(this.eqIdxCounter);
+    this.eqIdxCounter += 1;
+    return b.toView();
   }
 
   private valueDeclOfType(ty: AstNode?): AstNode? {
@@ -182,7 +262,14 @@ class ValueStructPass {
       if (fc != null) this.walk(curFn, fc, depth + 1);
       if (n.kind == NodeKind.Let) {
         let nr = n.right;
-        if (nr != null) n.right = this.copyIfNeeded(curFn, nr);
+        if (nr != null) {
+          if (n.typeNode == null && isLvalue(nr)) {
+            let origTy = inferExprTypeNode(this.prog, curFn, nr, 0);
+            let origDecl = this.valueDeclOfType(origTy);
+            if (origDecl != null) n.typeNode = makeTypeNode(origDecl, n.line, n.col);
+          }
+          n.right = this.copyIfNeeded(curFn, nr);
+        }
       } else if (n.kind == NodeKind.Assign && n.op == TK_EQ) {
         let nr = n.right;
         if (nr != null) n.right = this.copyIfNeeded(curFn, nr);
@@ -224,6 +311,73 @@ class ValueStructPass {
     }
   }
 
+  private emitFieldEqCheck(
+    lhs: AstNode,
+    rhs: AstNode,
+    ty: AstNode?,
+    targetBlk: AstNode,
+    line: i32,
+    col: i32,
+    depth: i32
+  ): void {
+    if (isInlineArrayType(ty) && ty != null && depth < 16) {
+      let arrLenNode = ty.right;
+      let arrLen = arrLenNode.intVal if arrLenNode != null else 0;
+      if (arrLen <= 0) return;
+      let elemTy = ty.firstChild;
+      let idxName = this.freshEqIdxName();
+
+      let forN = newNode(NodeKind.For, line, col);
+      forN.extra = makeLetView(idxName, makeInt(0, line, col), line, col);
+      let cond = newNode(NodeKind.Binary, line, col);
+      cond.op = TK_LT;
+      cond.left = makeIdentView(idxName, line, col);
+      cond.right = makeInt(arrLen, line, col);
+      forN.left = cond;
+      let step = newNode(NodeKind.Assign, line, col);
+      step.op = TK_PLUSEQ;
+      step.left = makeIdentView(idxName, line, col);
+      step.right = makeInt(1, line, col);
+      forN.right = step;
+
+      let loopBlk = newNode(NodeKind.Block, line, col);
+      let idxLhs = newNode(NodeKind.Index, line, col);
+      idxLhs.left = lhs;
+      idxLhs.right = makeIdentView(idxName, line, col);
+      let idxRhs = newNode(NodeKind.Index, line, col);
+      idxRhs.left = rhs;
+      idxRhs.right = makeIdentView(idxName, line, col);
+      this.emitFieldEqCheck(idxLhs, idxRhs, elemTy, loopBlk, line, col, depth + 1);
+      forN.firstChild = loopBlk;
+      appendChild(targetBlk, forN);
+      return;
+    }
+
+    let inner = this.valueDeclOfType(ty);
+    let neqCond: AstNode? = null;
+    if (inner != null) {
+      let eqCall = this.makeEqCall(inner, lhs, rhs, line, col);
+      let notEq = newNode(NodeKind.Unary, line, col);
+      notEq.op = TK_BANG;
+      notEq.left = eqCall;
+      neqCond = notEq;
+    } else {
+      let binNeq = newNode(NodeKind.Binary, line, col);
+      binNeq.op = TK_NEQ;
+      binNeq.left = lhs;
+      binNeq.right = rhs;
+      neqCond = binNeq;
+    }
+    let retFalse = newNode(NodeKind.Return, line, col);
+    retFalse.left = makeBool(0, line, col);
+    let falseBlk = newNode(NodeKind.Block, line, col);
+    appendChild(falseBlk, retFalse);
+    let ifNeq = newNode(NodeKind.If, line, col);
+    ifNeq.left = neqCond;
+    ifNeq.right = falseBlk;
+    appendChild(targetBlk, ifNeq);
+  }
+
   private emitEqFn(d: AstNode): void {
     let line = d.line;
     let col = d.col;
@@ -249,7 +403,87 @@ class ValueStructPass {
     boolTy.nameLen = 4;
     fn.extra = boolTy;
 
-    let exprAcc: AstNode? = null;
+    if (isTaggedEnumStruct(d)) {
+      let blk = newNode(NodeKind.Block, line, col);
+      // if (a.tag != b.tag) { return false; }
+      let aTag0 = newNode(NodeKind.Member, line, col);
+      aTag0.left = makeIdent("a" as usize, 1, line, col);
+      aTag0.namePtr = "tag" as usize;
+      aTag0.nameLen = 3;
+      let bTag0 = newNode(NodeKind.Member, line, col);
+      bTag0.left = makeIdent("b" as usize, 1, line, col);
+      bTag0.namePtr = "tag" as usize;
+      bTag0.nameLen = 3;
+      let tagNeq = newNode(NodeKind.Binary, line, col);
+      tagNeq.op = TK_NEQ;
+      tagNeq.left = aTag0;
+      tagNeq.right = bTag0;
+      let retFalse = newNode(NodeKind.Return, line, col);
+      retFalse.left = makeBool(0, line, col);
+      let falseBlk = newNode(NodeKind.Block, line, col);
+      appendChild(falseBlk, retFalse);
+      let ifTagNeq = newNode(NodeKind.If, line, col);
+      ifTagNeq.left = tagNeq;
+      ifTagNeq.right = falseBlk;
+      appendChild(blk, ifTagNeq);
+
+      // Compare only active variant's `_v<tag>_*` payload fields.
+      let f = d.firstChild;
+      while (f != null) {
+        let fnode = f;
+        if (fnode.kind == NodeKind.Field) {
+          let tag = parseVariantFieldTag(fnode.nameView());
+          if (tag >= 0 && !hasEarlierFieldWithTag(d, fnode, tag)) {
+            let tagBlk = newNode(NodeKind.Block, line, col);
+            let hasTagField = false;
+            let g: AstNode? = fnode;
+            while (g != null) {
+              let gnode = g;
+              if (gnode.kind == NodeKind.Field && parseVariantFieldTag(gnode.nameView()) == tag) {
+                let ma = newNode(NodeKind.Member, line, col);
+                ma.left = makeIdent("a" as usize, 1, line, col);
+                ma.namePtr = gnode.namePtr;
+                ma.nameLen = gnode.nameLen;
+                let mb = newNode(NodeKind.Member, line, col);
+                mb.left = makeIdent("b" as usize, 1, line, col);
+                mb.namePtr = gnode.namePtr;
+                mb.nameLen = gnode.nameLen;
+                this.emitFieldEqCheck(ma, mb, gnode.typeNode, tagBlk, line, col, 0);
+                hasTagField = true;
+              }
+              g = gnode.next;
+            }
+            if (hasTagField) {
+              let retTagTrue = newNode(NodeKind.Return, line, col);
+              retTagTrue.left = makeBool(1, line, col);
+              appendChild(tagBlk, retTagTrue);
+              let aTag = newNode(NodeKind.Member, line, col);
+              aTag.left = makeIdent("a" as usize, 1, line, col);
+              aTag.namePtr = "tag" as usize;
+              aTag.nameLen = 3;
+              let tagEq = newNode(NodeKind.Binary, line, col);
+              tagEq.op = TK_EQEQ;
+              tagEq.left = aTag;
+              tagEq.right = makeInt(tag, line, col);
+              let ifTag = newNode(NodeKind.If, line, col);
+              ifTag.left = tagEq;
+              ifTag.right = tagBlk;
+              appendChild(blk, ifTag);
+            }
+          }
+        }
+        f = fnode.next;
+      }
+
+      let retTrue = newNode(NodeKind.Return, line, col);
+      retTrue.left = makeBool(1, line, col);
+      appendChild(blk, retTrue);
+      fn.right = blk;
+      appendChild(this.prog, fn);
+      return;
+    }
+
+    let blk = newNode(NodeKind.Block, line, col);
     let f = d.firstChild;
     while (f != null) {
       let fnode = f;
@@ -262,38 +496,13 @@ class ValueStructPass {
         mb.left = makeIdent("b" as usize, 1, line, col);
         mb.namePtr = fnode.namePtr;
         mb.nameLen = fnode.nameLen;
-        let inner = this.valueDeclOfType(fnode.typeNode);
-        let cmp: AstNode? = null;
-        if (inner != null) {
-          cmp = this.makeEqCall(inner, ma, mb, line, col);
-        } else {
-          let binCmp = newNode(NodeKind.Binary, line, col);
-          binCmp.op = TK_EQEQ;
-          binCmp.left = ma;
-          binCmp.right = mb;
-          cmp = binCmp;
-        }
-        if (exprAcc == null) {
-          exprAcc = cmp;
-        } else {
-          let conj = newNode(NodeKind.Binary, line, col);
-          conj.op = TK_ANDAND;
-          conj.left = exprAcc;
-          conj.right = cmp;
-          exprAcc = conj;
-        }
+        this.emitFieldEqCheck(ma, mb, fnode.typeNode, blk, line, col, 0);
       }
       f = fnode.next;
     }
-    if (exprAcc == null) {
-      let b = newNode(NodeKind.Bool, line, col);
-      b.intVal = 1;
-      exprAcc = b;
-    }
-    let retNode = newNode(NodeKind.Return, line, col);
-    retNode.left = exprAcc;
-    let blk = newNode(NodeKind.Block, line, col);
-    appendChild(blk, retNode);
+    let retTrue = newNode(NodeKind.Return, line, col);
+    retTrue.left = makeBool(1, line, col);
+    appendChild(blk, retTrue);
     fn.right = blk;
     appendChild(this.prog, fn);
   }
@@ -312,6 +521,85 @@ class ValueStructPass {
     param.typeNode = makeTypeNode(d, line, col);
     appendChild(fn, param);
     fn.extra = makeTypeNode(d, line, col);
+
+    if (isTaggedEnumStruct(d)) {
+      let blk = newNode(NodeKind.Block, line, col);
+      let f = d.firstChild;
+      while (f != null) {
+        let fnode = f;
+        if (fnode.kind == NodeKind.Field) {
+          let tag = parseVariantFieldTag(fnode.nameView());
+          if (tag >= 0 && !hasEarlierFieldWithTag(d, fnode, tag)) {
+            let rec = newNode(NodeKind.RecordLit, line, col);
+            rec.left = makeIdentView(d.nameView(), line, col);
+            let pTag = newNode(NodeKind.Prop, line, col);
+            pTag.namePtr = "tag" as usize;
+            pTag.nameLen = 3;
+            let srcTagProp = newNode(NodeKind.Member, line, col);
+            srcTagProp.left = makeIdent("src" as usize, 3, line, col);
+            srcTagProp.namePtr = "tag" as usize;
+            srcTagProp.nameLen = 3;
+            pTag.right = srcTagProp;
+            appendChild(rec, pTag);
+
+            let g: AstNode? = fnode;
+            while (g != null) {
+              let gnode = g;
+              if (gnode.kind == NodeKind.Field && parseVariantFieldTag(gnode.nameView()) == tag) {
+                let prop = newNode(NodeKind.Prop, line, col);
+                prop.namePtr = gnode.namePtr;
+                prop.nameLen = gnode.nameLen;
+                let mem = newNode(NodeKind.Member, line, col);
+                mem.left = makeIdent("src" as usize, 3, line, col);
+                mem.namePtr = gnode.namePtr;
+                mem.nameLen = gnode.nameLen;
+                let inner = this.valueDeclOfType(gnode.typeNode);
+                if (inner != null) prop.right = this.makeCloneCall(inner, mem, line, col);
+                else prop.right = mem;
+                appendChild(rec, prop);
+              }
+              g = gnode.next;
+            }
+
+            let srcTagCond = newNode(NodeKind.Member, line, col);
+            srcTagCond.left = makeIdent("src" as usize, 3, line, col);
+            srcTagCond.namePtr = "tag" as usize;
+            srcTagCond.nameLen = 3;
+            let tagEq = newNode(NodeKind.Binary, line, col);
+            tagEq.op = TK_EQEQ;
+            tagEq.left = srcTagCond;
+            tagEq.right = makeInt(tag, line, col);
+            let retRec = newNode(NodeKind.Return, line, col);
+            retRec.left = rec;
+            let tagBlk = newNode(NodeKind.Block, line, col);
+            appendChild(tagBlk, retRec);
+            let ifTag = newNode(NodeKind.If, line, col);
+            ifTag.left = tagEq;
+            ifTag.right = tagBlk;
+            appendChild(blk, ifTag);
+          }
+        }
+        f = fnode.next;
+      }
+
+      let defRec = newNode(NodeKind.RecordLit, line, col);
+      defRec.left = makeIdentView(d.nameView(), line, col);
+      let defTag = newNode(NodeKind.Prop, line, col);
+      defTag.namePtr = "tag" as usize;
+      defTag.nameLen = 3;
+      let defSrcTag = newNode(NodeKind.Member, line, col);
+      defSrcTag.left = makeIdent("src" as usize, 3, line, col);
+      defSrcTag.namePtr = "tag" as usize;
+      defSrcTag.nameLen = 3;
+      defTag.right = defSrcTag;
+      appendChild(defRec, defTag);
+      let retDef = newNode(NodeKind.Return, line, col);
+      retDef.left = defRec;
+      appendChild(blk, retDef);
+      fn.right = blk;
+      appendChild(this.prog, fn);
+      return;
+    }
 
     let rec = newNode(NodeKind.RecordLit, line, col);
     rec.left = makeIdentView(d.nameView(), line, col);

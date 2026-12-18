@@ -233,10 +233,11 @@ export function matchCompReductionKind(name: StringView): i32 {
   return 0;
 }
 
-export function buildRangeLoop(
+export function buildRangeLoopCmp(
   varName: StringView,
   loExpr: AstNode?,
   hiExpr: AstNode?,
+  inclusive: bool,
   condExpr: AstNode?,
   bodyStmt: AstNode?,
   line: i32,
@@ -244,7 +245,8 @@ export function buildRangeLoop(
 ): AstNode {
   let forN = newNode(NodeKind.For, line, col);
   forN.extra = makeLetView(varName, loExpr, line, col);
-  forN.left = makeElabBin(TK_LT, makeIdentView(varName, line, col), hiExpr, line, col);
+  let cmpOp = TK_LTE if inclusive else TK_LT;
+  forN.left = makeElabBin(cmpOp, makeIdentView(varName, line, col), hiExpr, line, col);
   let sn = newNode(NodeKind.Assign, line, col);
   sn.op = TK_PLUSEQ;
   sn.left = makeIdentView(varName, line, col);
@@ -261,6 +263,18 @@ export function buildRangeLoop(
     forN.firstChild = bodyStmt;
   }
   return forN;
+}
+
+export function buildRangeLoop(
+  varName: StringView,
+  loExpr: AstNode?,
+  hiExpr: AstNode?,
+  condExpr: AstNode?,
+  bodyStmt: AstNode?,
+  line: i32,
+  col: i32
+): AstNode {
+  return buildRangeLoopCmp(varName, loExpr, hiExpr, false, condExpr, bodyStmt, line, col);
 }
 
 export class AstNodeBox {
@@ -571,6 +585,14 @@ export class Elaborator {
         let ltn = lp.typeNode;
         if (ltn != null) return cloneAstSubstIdent(ltn, 0, 0, 0, 0);
       }
+      let cur = this.prog.firstChild;
+      while (cur != null) {
+        if (cur.kind == NodeKind.GlobalLet && cur.hasName(expr.nameView())) {
+          let gtn = cur.typeNode;
+          if (gtn != null) return cloneAstSubstIdent(gtn, 0, 0, 0, 0);
+        }
+        cur = cur.next;
+      }
       return null;
     }
     if (expr.kind == NodeKind.Index && el != null) {
@@ -591,7 +613,8 @@ export class Elaborator {
       let recvTy = unwrapElabPtrOrOptType(this.inferTypeNodeFromExprDepth(el, depth + 1));
       if (recvTy != null) {
         let decl = findTypeDeclByName(this.prog, recvTy.nameView());
-        if (decl != null) {
+        let hops = 0;
+        while (decl != null && hops < 8) {
           let ch = decl.firstChild;
           while (ch != null) {
             let ftn = ch.typeNode;
@@ -601,7 +624,18 @@ export class Elaborator {
             }
             ch = ch.next;
           }
+          let baseRef = decl.left;
+          if (decl.kind == NodeKind.Class && baseRef != null && (baseRef.kind == NodeKind.Ident || baseRef.kind == NodeKind.TypeNamed)) {
+            decl = findTypeDeclByName(this.prog, baseRef.nameView());
+            hops += 1;
+          } else {
+            break;
+          }
         }
+      }
+      if (recvTy == null && el.kind == NodeKind.Ident) {
+        let ev = this.findEnumVarForEnum(el.nameView(), expr.nameView());
+        if (ev != null) return makeType(ev.enumNamePtr, ev.enumNameLen, line, col);
       }
       return null;
     }
@@ -627,6 +661,13 @@ export class Elaborator {
                 if (el.kind == NodeKind.OptMember) return makeElabOptTypeNode(cfe, line, col);
                 return cloneAstSubstIdent(cfe, 0, 0, 0, 0);
               }
+            }
+          } else if (cll.kind == NodeKind.Ident) {
+            let mName = joinMethodName(cll.nameView(), el.nameView());
+            let cf = findFnByName(this.prog, mName);
+            if (cf != null) {
+              let cfe = cf.extra;
+              if (cfe != null) return cloneAstSubstIdent(cfe, 0, 0, 0, 0);
             }
           }
         }
@@ -1424,7 +1465,7 @@ export extend Elaborator {
       let nr = node.right;
       if (nr != null) this.collectFreeCaptures(nr, paramHead, innerBound, outBox);
       let b = pushCaptureBound(node.nameView(), innerBound);
-      if (node.op == 1) b = pushCaptureBoundList(node.firstChild, b);
+      if (node.op == 1 || node.op == 2) b = pushCaptureBoundList(node.firstChild, b);
       return b;
     }
     if (k == NodeKind.Block) {
@@ -1448,7 +1489,7 @@ export extend Elaborator {
     if (k == NodeKind.ForIn) {
       this.collectFreeCaptures(node.left, paramHead, innerBound, outBox);
       let b = pushCaptureBound(node.nameView(), innerBound);
-      if (node.op == 1) b = pushCaptureBoundList(node.firstChild, b);
+      if (node.op == 1 || node.op == 2) b = pushCaptureBoundList(node.firstChild, b);
       this.collectFreeCaptures(node.right, paramHead, b, outBox);
       return innerBound;
     }
@@ -1462,7 +1503,18 @@ export extend Elaborator {
       let arm = node.firstChild;
       while (arm != null) {
         let b = pushCaptureBound(arm.extView(), innerBound);
-        if (arm.op != 3) {
+        if (arm.op == 3) {
+          let alt = arm.firstChild;
+          while (alt != null) {
+            b = pushCaptureBound(alt.extView(), b);
+            let bc = alt.firstChild;
+            while (bc != null) {
+              if (bc.kind == NodeKind.Ident) b = pushCaptureBound(bc.nameView(), b);
+              bc = bc.next;
+            }
+            alt = alt.next;
+          }
+        } else {
           let bc = arm.firstChild;
           while (bc != null) {
             if (bc.kind == NodeKind.Ident) b = pushCaptureBound(bc.nameView(), b);
@@ -1499,7 +1551,7 @@ export extend Elaborator {
   ): AstNode {
     if (iter == null) return newNode(NodeKind.Block, line, col);
     if (iter.kind == NodeKind.Range) {
-      return buildRangeLoop(varName, iter.left, iter.right, condExpr, bodyStmt, line, col);
+      return buildRangeLoopCmp(varName, iter.left, iter.right, iter.op == 1, condExpr, bodyStmt, line, col);
     }
     if (iter.kind == NodeKind.ArrayLit) {
       let elemCount = 0;
@@ -1744,7 +1796,7 @@ function collectMutAssignedInLambdas(node: AstNode?, inLamDepth: i32, lamBound: 
     if (nr != null) collectMutAssignedInLambdas(nr, inLamDepth, lamBound, outBox);
     if (inLamDepth > 0) {
       let b = pushCaptureBound(node.nameView(), lamBound);
-      if (node.op == 1) b = pushCaptureBoundList(node.firstChild, b);
+      if (node.op == 1 || node.op == 2) b = pushCaptureBoundList(node.firstChild, b);
       return b;
     }
     return lamBound;
@@ -1763,7 +1815,7 @@ function collectMutAssignedInLambdas(node: AstNode?, inLamDepth: i32, lamBound: 
     let b = lamBound;
     if (inLamDepth > 0) {
       b = pushCaptureBound(node.nameView(), b);
-      if (node.op == 1) b = pushCaptureBoundList(node.firstChild, b);
+      if (node.op == 1 || node.op == 2) b = pushCaptureBoundList(node.firstChild, b);
     }
     collectMutAssignedInLambdas(node.right, inLamDepth, b, outBox);
     return lamBound;
@@ -1773,11 +1825,24 @@ function collectMutAssignedInLambdas(node: AstNode?, inLamDepth: i32, lamBound: 
     let arm = node.firstChild;
     while (arm != null) {
       let b = pushCaptureBound(arm.extView(), lamBound) if inLamDepth > 0 else lamBound;
-      if (inLamDepth > 0 && arm.op != 3) {
-        let bc = arm.firstChild;
-        while (bc != null) {
-          if (bc.kind == NodeKind.Ident) b = pushCaptureBound(bc.nameView(), b);
-          bc = bc.next;
+      if (inLamDepth > 0) {
+        if (arm.op == 3) {
+          let alt = arm.firstChild;
+          while (alt != null) {
+            b = pushCaptureBound(alt.extView(), b);
+            let bc = alt.firstChild;
+            while (bc != null) {
+              if (bc.kind == NodeKind.Ident) b = pushCaptureBound(bc.nameView(), b);
+              bc = bc.next;
+            }
+            alt = alt.next;
+          }
+        } else {
+          let bc = arm.firstChild;
+          while (bc != null) {
+            if (bc.kind == NodeKind.Ident) b = pushCaptureBound(bc.nameView(), b);
+            bc = bc.next;
+          }
         }
       }
       let ae = arm.extra;

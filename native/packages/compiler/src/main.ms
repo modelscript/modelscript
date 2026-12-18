@@ -40,6 +40,7 @@ import { lowerVirtualDispatch } from "./passes/virtual-dispatch";
 import { pruneUnusedExterns } from "./passes/dce";
 import { lowerRaii } from "./passes/raii";
 import { lowerThrows } from "./passes/throws";
+import { lowerUnions } from "./passes/unions";
 import { lowerInterfaceValues } from "./passes/interfaces";
 import { lowerValueStructs } from "./passes/value-structs";
 import { inlineAnnotatedFunctions } from "./passes/inline";
@@ -162,6 +163,7 @@ export function main(): i32 {
   lowerVirtualDispatch(prog);
   if (diagErrorCount() > 0) return 2;
   lowerThrows(prog);
+  lowerUnions(prog);
   lowerInterfaceValues(prog);
   lowerValueStructs(prog);
   lowerRaii(prog);

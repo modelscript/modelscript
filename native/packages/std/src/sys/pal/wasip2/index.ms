@@ -4,21 +4,27 @@
 // `wasi:cli/exit`, and `wasi:cli/environment`.
 
 @external("wasi:io/streams@0.2.0", "[method]output-stream.blocking-write-and-flush")
+@alloc(NoRetain)
 declare function wasip2StreamWrite(stream: i32, ptr: usize, len: i32, outResult: usize): void;
 
 @external("wasi:io/streams@0.2.0", "[method]input-stream.blocking-read")
+@alloc(NoRetain)
 declare function wasip2StreamRead(stream: i32, maxLen: i64, outResult: usize): void;
 
 @external("wasi:io/streams@0.2.0", "[resource-drop]input-stream")
+@alloc(NoRetain)
 declare function wasip2DropStream(stream: i32): void;
 
 @external("wasi:cli/stdout@0.2.0", "get-stdout")
+@alloc(NoRetain)
 declare function wasip2GetStdout(): i32;
 
 @external("wasi:cli/stderr@0.2.0", "get-stderr")
+@alloc(NoRetain)
 declare function wasip2GetStderr(): i32;
 
 @external("wasi:cli/exit@0.2.0", "exit")
+@alloc(NoRetain)
 declare function wasip2Exit(status: i32): void;
 
 export const SCRATCH_IOVEC: usize = 16;

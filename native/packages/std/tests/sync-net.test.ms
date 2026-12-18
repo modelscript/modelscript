@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { arenaInit } from "@modelscript/std/mem/arena";
+import { arenaAllocatedBytes, arenaInit } from "@modelscript/std/mem/arena";
 import { StringView } from "@modelscript/std/text/string-view";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { Atomic, fence } from "@modelscript/std/sync/atomic";
-import { Mutex } from "@modelscript/std/sync/mutex";
+import { Mutex, MutexGuard } from "@modelscript/std/sync/mutex";
 import { Once } from "@modelscript/std/sync/once";
 import { Channel } from "@modelscript/std/sync/channel";
 import { SocketAddress } from "@modelscript/std/net/address";
@@ -90,6 +90,37 @@ export function test_mutex_lifecycle(): i32 {
   if (assertTrue(m.isLocked()) != 0) return 7;
   m.unlock();
   if (assertFalse(m.isLocked()) != 0) return 8;
+  return 0;
+}
+
+function mutexGuardHelper(m: Mutex, early: bool): i32 {
+  let _guard = new MutexGuard(m);
+  if (!m.isLocked()) return -1;
+  if (m.tryLock()) return -2;
+  if (early) return 1;
+  return 2;
+}
+
+export function test_mutex_guard_raii(): i32 {
+  arenaInit(16);
+  let m: Mutex = new Mutex();
+  if (assertFalse(m.isLocked()) != 0) return 1;
+
+  let before = arenaAllocatedBytes();
+  {
+    let _guard = new MutexGuard(m);
+    if (assertTrue(m.isLocked()) != 0) return 2;
+    if (assertFalse(m.tryLock()) != 0) return 3;
+  }
+  if (assertFalse(m.isLocked()) != 0) return 4;
+
+  if (assertEqual(mutexGuardHelper(m, true), 1) != 0) return 5;
+  if (assertFalse(m.isLocked()) != 0) return 6;
+  if (assertEqual(mutexGuardHelper(m, false), 2) != 0) return 7;
+  if (assertFalse(m.isLocked()) != 0) return 8;
+
+  let after = arenaAllocatedBytes();
+  if (assertEqual(after, before) != 0) return 9;
   return 0;
 }
 

@@ -2,5 +2,5 @@
 // Concurrency namespace barrel (`@modelscript/std/sync`).
 export { Atomic, fence } from "./atomic";
 export { Channel } from "./channel";
-export { Mutex } from "./mutex";
+export { Mutex, MutexGuard } from "./mutex";
 export { Once, ONCE_UNINIT, ONCE_RUNNING, ONCE_DONE } from "./once";

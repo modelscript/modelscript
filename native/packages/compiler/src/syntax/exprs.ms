@@ -43,6 +43,7 @@ import {
   CST_R_ARG_LIST,
   CST_R_ARRAY_LIT,
   CST_R_ASSIGN_EXPR,
+  CST_R_AWAIT_EXPR,
   CST_R_BLOCK,
   CST_R_CATCH_EXPR,
   CST_R_COALESCE_EXPR,
@@ -723,7 +724,19 @@ export extend CstLoweringContext {
                 }
               } else if (!hasColon && loExpr != null && loExpr.kind == NodeKind.Range) {
                 hasColon = true;
-                hiExpr = loExpr.right;
+                let rangeHi = loExpr.right;
+                if (loExpr.op == 1 && rangeHi != null) {
+                  let addN = newNode(NodeKind.Binary, rangeHi.line, rangeHi.col);
+                  addN.op = TK_PLUS;
+                  addN.left = rangeHi;
+                  let one = newNode(NodeKind.Int, rangeHi.line, rangeHi.col);
+                  one.intVal = 1;
+                  one.intVal64 = 1;
+                  addN.right = one;
+                  hiExpr = addN;
+                } else {
+                  hiExpr = rangeHi;
+                }
                 loExpr = loExpr.left;
               }
               if (itemCount == 0 && sliceCount == 1) {
@@ -789,15 +802,6 @@ export extend CstLoweringContext {
         i += 1;
         continue;
       }
-      if (this.litEq(cid, "?" as usize)) {
-        let un = newNode(NodeKind.Unary, 1, 1);
-        this.setNodeSpan(un, cid);
-        un.op = 999;
-        un.left = expr;
-        expr = un;
-        i += 1;
-        continue;
-      }
       if (this.litEq(cid, ".?" as usize)) {
         let qn = newNode(NodeKind.Unary, 1, 1);
         this.setNodeSpan(qn, cid);
@@ -842,6 +846,21 @@ export extend CstLoweringContext {
     return tn;
   }
 
+  lowerAwaitExprCst(awaitId: i32): AstNode {
+    let cv = this.children(awaitId);
+    let an = newNode(NodeKind.Await, 1, 1);
+    this.setNodeSpan(an, awaitId);
+    if (cv.count >= 2) {
+      let rk = this.node(cv.items[1]).kind;
+      if (rk == CST_R_POSTFIX_EXPR) {
+        an.left = this.lowerPostfixCst(cv.items[1]);
+      } else if (rk == CST_R_UNARY_EXPR) {
+        an.left = this.lowerUnaryCst(cv.items[1]);
+      }
+    }
+    return an;
+  }
+
   lowerCatchExprCst(catchId: i32): AstNode {
     let cv = this.children(catchId);
     if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
@@ -882,6 +901,9 @@ export extend CstLoweringContext {
     if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
     if (cv.count == 1 && this.node(cv.items[0]).kind == CST_R_TRY_EXPR) {
       return this.lowerTryExprCst(cv.items[0]);
+    }
+    if (cv.count == 1 && this.node(cv.items[0]).kind == CST_R_AWAIT_EXPR) {
+      return this.lowerAwaitExprCst(cv.items[0]);
     }
     if (cv.count == 1 && this.node(cv.items[0]).kind == CST_R_POW_EXPR) {
       return this.lowerPowCst(cv.items[0]);
@@ -1254,10 +1276,14 @@ export extend CstLoweringContext {
     if (n.kind == CST_R_ASSIGN_EXPR || n.kind == CST_R_STMT_EXPR) {
       let cv = this.children(id);
       if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
-      if (this.node(cv.items[0]).kind == CST_R_LAMBDA_EXPR) {
+      let c0k = this.node(cv.items[0]).kind;
+      if (cv.count == 1 && (c0k == CST_R_ASSIGN_EXPR || c0k == CST_R_EXPR)) {
+        return this.lowerExprCst(cv.items[0]);
+      }
+      if (c0k == CST_R_LAMBDA_EXPR) {
         return this.lowerLambdaCst(cv.items[0]);
       }
-      if (this.node(cv.items[0]).kind == CST_R_FROM_QUERY_EXPR) {
+      if (c0k == CST_R_FROM_QUERY_EXPR) {
         return this.lowerFromQueryCst(cv.items[0]);
       }
       let lhs = this.lowerTernaryCst(cv.items[0]);

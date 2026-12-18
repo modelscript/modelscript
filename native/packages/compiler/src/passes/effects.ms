@@ -17,6 +17,7 @@ import { StringView } from "@modelscript/std/text/string-view";
 import { AstNode, NodeKind } from "../ir/ast";
 import { diagErrorAtFileId } from "../diag";
 import { TK_STAR } from "../parse/tokens";
+import { inferExprTypeNode } from "./monomorph";
 
 // Effect / capability lattice bitmask (shared positions for required constraints and observed effects).
 export const EFF_NONE: i32 = 0;
@@ -56,6 +57,27 @@ function isPtrTypeNode(ty: AstNode?): bool {
   if (ty == null) return false;
   if (ty.kind != NodeKind.TypeNamed) return false;
   return nodeNameEq(ty, "ptr" as u8*, 3);
+}
+
+function unwrapEffectTypeNode(ty: AstNode?): AstNode? {
+  let cur = ty;
+  let steps = 0;
+  while (cur != null && steps < 4) {
+    let c = cur;
+    if (c.kind == NodeKind.TypeNamed && c.firstChild != null) {
+      if (
+        nodeNameEq(c, "__own" as u8*, 5) ||
+        nodeNameEq(c, "opt" as u8*, 3) ||
+        nodeNameEq(c, "ptr" as u8*, 3)
+      ) {
+        cur = c.firstChild;
+        steps += 1;
+        continue;
+      }
+    }
+    break;
+  }
+  return cur;
 }
 
 function parseEffectIdent(sv: StringView): i32 {
@@ -267,6 +289,87 @@ class EffectChecker {
     return null;
   }
 
+  private findClassDecl(ptr: usize, len: i32): AstNode? {
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Class && cur.nameLen == len && bytesSliceEqual(cur.namePtr, len, ptr, len)) {
+        return cur;
+      }
+      cur = cur.next;
+    }
+    return null;
+  }
+
+  private isClassOrStructDecl(ptr: usize, len: i32): bool {
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      if (
+        (cur.kind == NodeKind.Class || cur.kind == NodeKind.Struct) &&
+        cur.nameLen == len &&
+        bytesSliceEqual(cur.namePtr, len, ptr, len)
+      ) {
+        return true;
+      }
+      cur = cur.next;
+    }
+    return false;
+  }
+
+  private findFnByTypeHierarchy(typePtr: usize, typeLen: i32, methodPtr: usize, methodLen: i32): EffectFnEntry? {
+    let curPtr = typePtr;
+    let curLen = typeLen;
+    let steps = 0;
+    while (steps < 32 && curLen > 0) {
+      let found = this.findFnByJoinedName(curPtr, curLen, methodPtr, methodLen);
+      if (found != null) return found;
+      let cls = this.findClassDecl(curPtr, curLen);
+      if (cls == null) break;
+      let baseTy = cls.right;
+      if (baseTy == null || baseTy.kind != NodeKind.TypeNamed || baseTy.nameLen <= 0) break;
+      if (baseTy.nameLen == curLen && bytesSliceEqual(baseTy.namePtr, curLen, curPtr, curLen)) break;
+      curPtr = baseTy.namePtr;
+      curLen = baseTy.nameLen;
+      steps += 1;
+    }
+    return null;
+  }
+
+  private checkDirectMemberEffect(typePtr: usize, typeLen: i32, mName: StringView, entry: EffectFnEntry): void {
+    if (
+      svEqLit(mName, "allocate" as u8*, 8) &&
+      (bytesSliceEqual(typePtr, typeLen, "Heap" as usize, 4) || bytesSliceEqual(typePtr, typeLen, "Arena" as usize, 5))
+    ) {
+      entry.directHas = entry.directHas | EFF_NO_ALLOC;
+    }
+    if (
+      (svEqLit(mName, "lock" as u8*, 4) && bytesSliceEqual(typePtr, typeLen, "Mutex" as usize, 5)) ||
+      (svEqLit(mName, "lockRead" as u8*, 8) && bytesSliceEqual(typePtr, typeLen, "RwLock" as usize, 6)) ||
+      (svEqLit(mName, "lockWrite" as u8*, 9) && bytesSliceEqual(typePtr, typeLen, "RwLock" as usize, 6)) ||
+      (svEqLit(mName, "wait" as u8*, 4) && bytesSliceEqual(typePtr, typeLen, "Condvar" as usize, 7)) ||
+      (svEqLit(mName, "acquire" as u8*, 7) && bytesSliceEqual(typePtr, typeLen, "Semaphore" as usize, 9))
+    ) {
+      entry.directHas = entry.directHas | EFF_NO_BLOCK;
+    }
+  }
+
+  private inferTypeNodeForExpr(curFn: AstNode?, expr: AstNode?): AstNode? {
+    if (expr == null) return null;
+    let inferred = unwrapEffectTypeNode(inferExprTypeNode(this.prog, curFn, expr, 0));
+    if (inferred != null && inferred.kind == NodeKind.TypeNamed && inferred.nameLen > 0) {
+      return inferred;
+    }
+    if (expr.kind == NodeKind.Call) {
+      let cal = expr.left;
+      if (cal != null && cal.kind == NodeKind.Member && nodeNameEq(cal, "new" as u8*, 3)) {
+        let b = cal.left;
+        if (b != null && b.kind == NodeKind.Ident && b.nameLen > 0 && this.isClassOrStructDecl(b.namePtr, b.nameLen)) {
+          return b;
+        }
+      }
+    }
+    return null;
+  }
+
   private addCallEdge(caller: EffectFnEntry, callee: EffectFnEntry): void {
     if (caller == callee) return;
     this.edgesHead = new EffectCallEdge(caller, callee, this.edgesHead);
@@ -299,18 +402,28 @@ class EffectChecker {
     return null;
   }
 
-  private pushLocal(namePtr: usize, nameLen: i32, tyNode: AstNode?, initNode: AstNode?): void {
+  private pushLocal(curFn: AstNode?, namePtr: usize, nameLen: i32, tyNode: AstNode?, initNode: AstNode?): void {
     if (nameLen <= 0) return;
     let tPtr: usize = 0;
     let tLen: i32 = 0;
-    if (tyNode != null && tyNode.kind == NodeKind.TypeNamed && tyNode.nameLen > 0) {
-      tPtr = tyNode.namePtr;
-      tLen = tyNode.nameLen;
-    } else if (initNode != null && initNode.kind == NodeKind.NewExpr) {
-      let nt = initNode.typeNode;
-      if (nt != null && nt.kind == NodeKind.TypeNamed && nt.nameLen > 0) {
-        tPtr = nt.namePtr;
-        tLen = nt.nameLen;
+    let unwrapped = unwrapEffectTypeNode(tyNode);
+    if (unwrapped != null && unwrapped.kind == NodeKind.TypeNamed && unwrapped.nameLen > 0) {
+      tPtr = unwrapped.namePtr;
+      tLen = unwrapped.nameLen;
+    } else if (initNode != null) {
+      if (initNode.kind == NodeKind.NewExpr) {
+        let nt = unwrapEffectTypeNode(initNode.typeNode);
+        if (nt != null && nt.kind == NodeKind.TypeNamed && nt.nameLen > 0) {
+          tPtr = nt.namePtr;
+          tLen = nt.nameLen;
+        }
+      }
+      if (tLen <= 0) {
+        let inf = this.inferTypeNodeForExpr(curFn, initNode);
+        if (inf != null && inf.nameLen > 0) {
+          tPtr = inf.namePtr;
+          tLen = inf.nameLen;
+        }
       }
     }
     this.localsHead = new EffectLocalEntry(namePtr, nameLen, tPtr, tLen, this.localsHead);
@@ -507,7 +620,7 @@ class EffectChecker {
 
     if (k == NodeKind.Let) {
       this.scanNode(node.right, entry, depth + 1);
-      this.pushLocal(node.namePtr, node.nameLen, node.typeNode, node.right);
+      this.pushLocal(entry.fnNode, node.namePtr, node.nameLen, node.typeNode, node.right);
       return;
     }
 
@@ -519,15 +632,34 @@ class EffectChecker {
 
     if (k == NodeKind.NewExpr) {
       entry.directHas = entry.directHas | EFF_NO_ALLOC;
-      let nt = node.typeNode;
+      let nt = unwrapEffectTypeNode(node.typeNode);
       if (nt != null && nt.kind == NodeKind.TypeNamed && nt.nameLen > 0) {
-        let ctor = this.findFnByJoinedName(nt.namePtr, nt.nameLen, "constructor" as usize, 11);
+        let ctor = this.findFnByTypeHierarchy(nt.namePtr, nt.nameLen, "constructor" as usize, 11);
         if (ctor != null) this.addCallEdge(entry, ctor);
       }
       let arg = node.firstChild;
       while (arg != null) {
         this.scanNode(arg, entry, depth + 1);
         arg = arg.next;
+      }
+      return;
+    }
+
+    if (k == NodeKind.RecordLit) {
+      let rid = node.left;
+      if (rid != null && rid.kind == NodeKind.Ident && rid.nameLen > 0) {
+        if (this.findClassDecl(rid.namePtr, rid.nameLen) != null) {
+          entry.directHas = entry.directHas | EFF_NO_ALLOC;
+        }
+      } else if (node.nameLen > 0) {
+        if (this.findClassDecl(node.namePtr, node.nameLen) != null) {
+          entry.directHas = entry.directHas | EFF_NO_ALLOC;
+        }
+      }
+      let prop = node.firstChild;
+      while (prop != null) {
+        this.scanNode(prop, entry, depth + 1);
+        prop = prop.next;
       }
       return;
     }
@@ -578,46 +710,45 @@ class EffectChecker {
         } else if (callee.kind == NodeKind.Member) {
           let base = callee.left;
           let mName = callee.nameView();
-          if (base != null && base.kind == NodeKind.Ident) {
-            let bName = base.nameView();
-            if (
-              svEqLit(mName, "allocate" as u8*, 8) &&
-              (svEqLit(bName, "Heap" as u8*, 4) || svEqLit(bName, "Arena" as u8*, 5))
-            ) {
-              entry.directHas = entry.directHas | EFF_NO_ALLOC;
-            }
-            if (svEqLit(mName, "lock" as u8*, 4) && svEqLit(bName, "Mutex" as u8*, 5)) {
-              entry.directHas = entry.directHas | EFF_NO_BLOCK;
-            }
-            // Static call: Type.method(...) -> Type_method
-            let staticTarget = this.findFnByJoinedName(base.namePtr, base.nameLen, callee.namePtr, callee.nameLen);
-            if (staticTarget != null) this.addCallEdge(entry, staticTarget);
-            // Instance call: local.method(...) -> LocalType_method
-            let loc = this.findLocal(base.namePtr, base.nameLen);
-            if (loc != null && loc.typeNameLen > 0) {
-              if (
-                svEqLit(mName, "lock" as u8*, 4) &&
-                bytesSliceEqual(loc.typeNamePtr, loc.typeNameLen, "Mutex" as usize, 5)
-              ) {
-                entry.directHas = entry.directHas | EFF_NO_BLOCK;
+          if (base != null) {
+            let resolvedTypePtr: usize = 0;
+            let resolvedTypeLen: i32 = 0;
+            if (base.kind == NodeKind.Ident) {
+              let bName = base.nameView();
+              if (svEqLit(mName, "grow" as u8*, 4) && svEqLit(bName, "memory" as u8*, 6)) {
+                entry.directHas = entry.directHas | EFF_NO_ALLOC;
               }
-              let instTarget = this.findFnByJoinedName(loc.typeNamePtr, loc.typeNameLen, callee.namePtr, callee.nameLen);
-              if (instTarget != null) this.addCallEdge(entry, instTarget);
-            } else {
-              let glob = this.findGlobal(base.namePtr, base.nameLen);
-              if (glob != null && glob.typeNameLen > 0) {
-                if (
-                  svEqLit(mName, "lock" as u8*, 4) &&
-                  bytesSliceEqual(glob.typeNamePtr, glob.typeNameLen, "Mutex" as usize, 5)
-                ) {
-                  entry.directHas = entry.directHas | EFF_NO_BLOCK;
+              this.checkDirectMemberEffect(base.namePtr, base.nameLen, mName, entry);
+              // Static call: Type.method(...) -> Type_method
+              let staticTarget = this.findFnByTypeHierarchy(base.namePtr, base.nameLen, callee.namePtr, callee.nameLen);
+              if (staticTarget != null) this.addCallEdge(entry, staticTarget);
+              // Instance call: local.method(...) or global.method(...)
+              let loc = this.findLocal(base.namePtr, base.nameLen);
+              if (loc != null && loc.typeNameLen > 0) {
+                resolvedTypePtr = loc.typeNamePtr;
+                resolvedTypeLen = loc.typeNameLen;
+              } else if (loc == null) {
+                let glob = this.findGlobal(base.namePtr, base.nameLen);
+                if (glob != null && glob.typeNameLen > 0) {
+                  resolvedTypePtr = glob.typeNamePtr;
+                  resolvedTypeLen = glob.typeNameLen;
                 }
-                let globTarget = this.findFnByJoinedName(glob.typeNamePtr, glob.typeNameLen, callee.namePtr, callee.nameLen);
-                if (globTarget != null) this.addCallEdge(entry, globTarget);
               }
             }
+            if (resolvedTypeLen <= 0) {
+              let baseTy = this.inferTypeNodeForExpr(entry.fnNode, base);
+              if (baseTy != null && baseTy.nameLen > 0) {
+                resolvedTypePtr = baseTy.namePtr;
+                resolvedTypeLen = baseTy.nameLen;
+              }
+            }
+            if (resolvedTypeLen > 0) {
+              this.checkDirectMemberEffect(resolvedTypePtr, resolvedTypeLen, mName, entry);
+              let instTarget = this.findFnByTypeHierarchy(resolvedTypePtr, resolvedTypeLen, callee.namePtr, callee.nameLen);
+              if (instTarget != null) this.addCallEdge(entry, instTarget);
+            }
+            this.scanNode(base, entry, depth + 1);
           }
-          this.scanNode(base, entry, depth + 1);
         } else {
           this.scanNode(callee, entry, depth + 1);
         }
@@ -740,10 +871,16 @@ class EffectChecker {
       if (k == NodeKind.GlobalLet) {
         let tPtr: usize = 0;
         let tLen: i32 = 0;
-        let tn = cur.typeNode;
+        let tn = unwrapEffectTypeNode(cur.typeNode);
         if (tn != null && tn.kind == NodeKind.TypeNamed && tn.nameLen > 0) {
           tPtr = tn.namePtr;
           tLen = tn.nameLen;
+        } else if (cur.right != null) {
+          let inf = this.inferTypeNodeForExpr(null, cur.right);
+          if (inf != null && inf.nameLen > 0) {
+            tPtr = inf.namePtr;
+            tLen = inf.nameLen;
+          }
         }
         this.globalsHead = new EffectGlobalEntry(cur.namePtr, cur.nameLen, tPtr, tLen, this.globalsHead);
       } else if (k == NodeKind.Annotation) {
@@ -786,7 +923,7 @@ class EffectChecker {
         let p = fn.firstChild;
         while (p != null) {
           if (p.kind == NodeKind.Param) {
-            this.pushLocal(p.namePtr, p.nameLen, p.typeNode, null);
+            this.pushLocal(fn, p.namePtr, p.nameLen, p.typeNode, null);
           }
           p = p.next;
         }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
 import { copyBytes } from "@modelscript/std/mem/bytes";
-import { alloc, scratchAlloc } from "@modelscript/std/mem/arena";
+import { alloc } from "@modelscript/std/mem/arena";
 import { AstNode, NodeKind, appendChild, makeCall, makeIdent, makeInt, newNode } from "../ir/ast";
 import { TK_ANDAND, TK_EQEQ, TK_OROR } from "../parse/tokens";
 import { LEX_IDENT, LEX_INT } from "../parse/lexer";
@@ -18,6 +18,8 @@ import {
   CST_R_CRITICAL_STMT,
   CST_R_DEFAULT_ARM,
   CST_R_DEFER_STMT,
+  CST_R_DERIVED_STMT,
+  CST_R_EFFECT_STMT,
   CST_R_EXPR,
   CST_R_FOR_STMT,
   CST_R_IF_STMT,
@@ -33,6 +35,7 @@ import {
   CST_R_THROW_STMT,
   CST_R_TRY_BLOCK_STMT,
   CST_R_DELETE_STMT,
+  CST_R_SIGNAL_STMT,
   CST_R_STMT,
   CST_R_STMT_EXPR,
   CST_R_SWITCH_STMT,
@@ -235,6 +238,33 @@ export extend CstLoweringContext {
         }
       }
       return blk;
+    }
+    if (k == CST_R_SIGNAL_STMT || k == CST_R_DERIVED_STMT) {
+      let cv = this.children(id);
+      let n = newNode(NodeKind.Signal if k == CST_R_SIGNAL_STMT else NodeKind.Derived, 1, 1);
+      this.setNodeSpan(n, id);
+      if (cv.count >= 2) {
+        n.namePtr = this.textPtr(cv.items[1]);
+        n.nameLen = this.textLen(cv.items[1]);
+      }
+      for (let i = 2; i < cv.count; i++) {
+        let ck = this.node(cv.items[i]).kind;
+        if (ck == CST_R_TYPE_REF) n.typeNode = this.lowerTypeRefCst(cv.items[i]);
+        else if (ck == CST_R_EXPR) n.right = this.lowerExprCst(cv.items[i]);
+      }
+      return n;
+    }
+    if (k == CST_R_EFFECT_STMT) {
+      let cv = this.children(id);
+      let n = newNode(NodeKind.Effect, 1, 1);
+      this.setNodeSpan(n, id);
+      for (let i = 1; i < cv.count; i++) {
+        if (this.node(cv.items[i]).kind == CST_R_BLOCK) {
+          n.right = this.lowerBlockCst(cv.items[i]);
+          break;
+        }
+      }
+      return n;
     }
     if (k == CST_R_PREFIX_DECL) return this.lowerPrefixDeclCst(id);
     if (k == CST_R_IF_STMT || k == CST_R_COMPTIME_IF_STMT) return this.lowerIfStmtCst(id);

@@ -419,7 +419,14 @@ export function cstDigitVal(srcPtr: usize, end: i32, pos: i32, outStepPtr: i32*)
   return -1;
 }
 
-// Decodes `\n \t \r \0 \\ \" \'` in a string literal body. Zero-copy when there are no escapes.
+function hexDigitVal(ch: i32): i32 {
+  if (ch >= '0' && ch <= '9') return ch - '0';
+  if (ch >= 'a' && ch <= 'f') return 10 + (ch - 'a');
+  if (ch >= 'A' && ch <= 'F') return 10 + (ch - 'A');
+  return -1;
+}
+
+// Decodes `\n \t \r \0 \\ \" \' \xNN` in a string literal body. Zero-copy when there are no escapes.
 function decodeEscapes(src: usize, len: i32, outLenPtr: i32*): usize {
   let hasEsc = false;
   for (let i = 0; i < len; i++) {
@@ -436,6 +443,16 @@ function decodeEscapes(src: usize, len: i32, outLenPtr: i32*): usize {
     let c = (src as u8*)[i] as i32;
     if (c == '\\' && i + 1 < len) {
       let e = (src as u8*)[i + 1] as i32;
+      if (e == 'x' && i + 3 < len) {
+        let hi = hexDigitVal((src as u8*)[i + 2] as i32);
+        let lo = hexDigitVal((src as u8*)[i + 3] as i32);
+        if (hi >= 0 && lo >= 0) {
+          (dst as u8*)[o] = ((hi << 4) | lo) as u8;
+          o += 1;
+          i += 4;
+          continue;
+        }
+      }
       let d = -1;
       if (e == 'n') d = '\n';
       else if (e == 't') d = '\t';
@@ -453,6 +470,7 @@ function decodeEscapes(src: usize, len: i32, outLenPtr: i32*): usize {
     o += 1;
     i += 1;
   }
+  (dst as u8*)[o] = 0 as u8;
   outLenPtr[0] = o;
   return dst;
 }

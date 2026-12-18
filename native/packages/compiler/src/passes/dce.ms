@@ -6,7 +6,19 @@
 // checking (so wasm function indices are assigned densely with zero remapping).
 import { StringView } from "@modelscript/std/text/string-view";
 import { AstNode, NodeKind } from "../ir/ast";
-import { TK_MINUS, TK_PLUS, TK_SLASH, TK_STAR } from "../parse/tokens";
+import {
+  TK_EQEQ,
+  TK_GT,
+  TK_GTE,
+  TK_LT,
+  TK_LTE,
+  TK_MINUS,
+  TK_NEQ,
+  TK_PERCENT,
+  TK_PLUS,
+  TK_SLASH,
+  TK_STAR,
+} from "../parse/tokens";
 
 function isRootFn(d: AstNode): bool {
   if (d.isExport() && d.fileId <= 1) return true; // exported from entry or single-file AST
@@ -204,18 +216,22 @@ class DcePass {
       if (this.seenOpAdd) return;
       this.seenOpAdd = true;
       this.markByOpSuffix(StringView.fromCString("__opAdd" as usize));
+      this.markByMethodSuffix(StringView.fromCString("add" as usize));
     } else if (opKind == 1) {
       if (this.seenOpSub) return;
       this.seenOpSub = true;
       this.markByOpSuffix(StringView.fromCString("__opSub" as usize));
+      this.markByMethodSuffix(StringView.fromCString("sub" as usize));
     } else if (opKind == 2) {
       if (this.seenOpMul) return;
       this.seenOpMul = true;
       this.markByOpSuffix(StringView.fromCString("__opMul" as usize));
+      this.markByMethodSuffix(StringView.fromCString("mul" as usize));
     } else if (opKind == 3) {
       if (this.seenOpDiv) return;
       this.seenOpDiv = true;
       this.markByOpSuffix(StringView.fromCString("__opDiv" as usize));
+      this.markByMethodSuffix(StringView.fromCString("div" as usize));
     }
   }
 
@@ -285,6 +301,8 @@ class DcePass {
     } else if (tk == NodeKind.Newtype) {
       let tn = td.typeNode;
       if (tn != null) this.scanRefs(tn, 0);
+      let r = td.right;
+      if (r != null) this.scanRefs(r, 0);
     }
 
     let tName = td.nameView();
@@ -318,7 +336,12 @@ class DcePass {
       let n = p;
       let k = n.kind;
       if (k == NodeKind.Ident && n.nameLen > 0) {
-        this.markByExactName(n.nameView());
+        let nm = n.nameView();
+        this.markByExactName(nm);
+        let nt = this.findType(nm);
+        if (nt != null && nt.node.kind == NodeKind.Newtype) {
+          this.markTypeEntryUsed(nt);
+        }
       } else if ((k == NodeKind.Member || k == NodeKind.OptMember) && n.nameLen > 0) {
         this.markByMethodSuffix(n.nameView());
         let nl = n.left;
@@ -340,6 +363,14 @@ class DcePass {
         else if (n.op == TK_MINUS) this.markByOpKind(1);
         else if (n.op == TK_STAR) this.markByOpKind(2);
         else if (n.op == TK_SLASH) this.markByOpKind(3);
+        else if (n.op == TK_PERCENT) this.markByMethodSuffix(StringView.fromCString("rem" as usize));
+        else if (n.op == TK_LT || n.op == TK_LTE || n.op == TK_GT || n.op == TK_GTE) {
+          this.markByMethodSuffix(StringView.fromCString("compare" as usize));
+        } else if (n.op == TK_EQEQ || n.op == TK_NEQ) {
+          this.markByMethodSuffix(StringView.fromCString("equals" as usize));
+        }
+      } else if (k == NodeKind.Unary && n.op == TK_MINUS) {
+        this.markByMethodSuffix(StringView.fromCString("neg" as usize));
       }
 
       if (k == NodeKind.NewExpr || k == NodeKind.Cast || k == NodeKind.Is) {

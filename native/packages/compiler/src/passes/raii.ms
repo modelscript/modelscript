@@ -17,6 +17,7 @@ import {
   makeBlock,
   makeBool,
   makeCall,
+  makeIdent,
   makeIdentView,
   makeInt,
   makeLetView,
@@ -37,11 +38,13 @@ class RaiiPass {
   private prog: AstNode;
   private dtors: DestructorEntry?;
   private ownCounter: i32;
+  private curFn: AstNode?;
 
   constructor(prog: AstNode) {
     this.prog = prog;
     this.dtors = null;
     this.ownCounter = 0;
+    this.curFn = null;
   }
 
   private hasSuffix(name: StringView, suffix: StringView): bool {
@@ -50,6 +53,10 @@ class RaiiPass {
 
   private isCompilerTemp(name: StringView): bool {
     return name.startsWith(StringView.fromCString("__" as usize));
+  }
+
+  private isRaiiTmp(name: StringView): bool {
+    return name.startsWith(StringView.fromCString("__raii_tmp" as usize));
   }
 
   private exprIsIdent(expr: AstNode?, name: StringView): bool {
@@ -70,6 +77,93 @@ class RaiiPass {
       cur = d.next;
     }
     return null;
+  }
+
+  private findFnByJoinedName(typeName: StringView, methodName: StringView): AstNode? {
+    let tLen = typeName.len as i32;
+    let mLen = methodName.len as i32;
+    let totalLen = tLen + 1 + mLen;
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      let d = cur;
+      if (d.kind == NodeKind.Fn && d.nameLen == totalLen) {
+        if (
+          ((d.namePtr as u8*)[tLen] as i32) == 95 &&
+          d.nameView().startsWith(typeName) &&
+          d.nameView().endsWith(methodName)
+        ) {
+          return d;
+        }
+      }
+      cur = d.next;
+    }
+    return null;
+  }
+
+  private findTypeDecl(name: StringView): AstNode? {
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      let d = cur;
+      if ((d.kind == NodeKind.Class || d.kind == NodeKind.Struct) && d.hasName(name)) return d;
+      cur = d.next;
+    }
+    return null;
+  }
+
+  private findMethodDecl(typeName: StringView, methodName: StringView): AstNode? {
+    let curType = typeName;
+    let steps = 0;
+    while (steps < 32) {
+      let f = this.findFnByJoinedName(curType, methodName);
+      if (f != null) return f;
+      let cls = this.findTypeDecl(curType);
+      if (cls == null) break;
+      let baseTy = cls.right;
+      if (baseTy == null || baseTy.kind != NodeKind.TypeNamed || baseTy.nameLen <= 0) break;
+      let nextName = baseTy.nameView();
+      if (nextName.equals(curType)) break;
+      curType = nextName;
+      steps += 1;
+    }
+    return null;
+  }
+
+  private findTraitMethodDecl(traitName: StringView, methodName: StringView): AstNode? {
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      let d = cur;
+      if (d.kind == NodeKind.Trait && d.hasName(traitName)) {
+        let m = d.firstChild;
+        while (m != null) {
+          if (m.kind == NodeKind.Fn && m.hasName(methodName)) return m;
+          m = m.next;
+        }
+        return null;
+      }
+      cur = d.next;
+    }
+    return null;
+  }
+
+  private unwrapWrapperType(ty: AstNode?): AstNode? {
+    let cur = ty;
+    let steps = 0;
+    while (cur != null && steps < 4) {
+      let c = cur;
+      if (c.kind == NodeKind.TypeNamed && c.firstChild != null) {
+        if (
+          c.hasName(StringView.fromCString("__own" as usize)) ||
+          c.hasName(StringView.fromCString("opt" as usize)) ||
+          c.hasName(StringView.fromCString("ptr" as usize))
+        ) {
+          cur = c.firstChild;
+          steps += 1;
+          continue;
+        }
+      }
+      break;
+    }
+    return cur;
   }
 
   private exprMovesVarToOwnCall(expr: AstNode?, varName: StringView, depth: i32): bool {
@@ -93,7 +187,37 @@ class RaiiPass {
         }
       }
       if (callee != null && callee.kind == NodeKind.Member) {
-        if (this.exprMovesVarToOwnCall(callee.left, varName, depth + 1)) return true;
+        let recv = callee.left;
+        if (recv != null) {
+          let mName = callee.nameView();
+          let mFn: AstNode? = null;
+          let rTy = this.unwrapWrapperType(inferExprTypeNode(this.prog, this.curFn, recv, 0));
+          if (rTy != null && rTy.kind == NodeKind.TypeNamed && rTy.firstChild == null && rTy.nameLen > 0) {
+            mFn = this.findMethodDecl(rTy.nameView(), mName);
+            if (mFn == null) mFn = this.findTraitMethodDecl(rTy.nameView(), mName);
+          } else if (recv.kind == NodeKind.Ident && recv.nameLen > 0) {
+            mFn = this.findMethodDecl(recv.nameView(), mName);
+          }
+          if (mFn != null) {
+            let param = mFn.firstChild;
+            if (param != null && !mFn.isStatic()) {
+              let p0 = param;
+              if (p0.hasName(StringView.fromCString("this" as usize)) || p0.hasName(StringView.fromCString("self" as usize))) {
+                if (this.exprIsIdent(recv, varName) && this.isOwnTypeNode(p0.typeNode)) return true;
+                param = p0.next;
+              }
+            }
+            let arg = e.firstChild;
+            while (arg != null && param != null) {
+              if (this.exprIsIdent(arg, varName) && this.isOwnTypeNode(param.typeNode)) {
+                return true;
+              }
+              arg = arg.next;
+              param = param.next;
+            }
+          }
+          if (this.exprMovesVarToOwnCall(recv, varName, depth + 1)) return true;
+        }
       }
       let arg2 = e.firstChild;
       while (arg2 != null) {
@@ -116,9 +240,10 @@ class RaiiPass {
   private stmtMovesOwnVar(stmt: AstNode, varName: StringView): bool {
     let k = stmt.kind;
     if (k == NodeKind.Let) {
-      if (this.isCompilerTemp(stmt.nameView())) return false;
-      if (this.exprIsIdent(stmt.right, varName)) return true;
       if (this.exprMovesVarToOwnCall(stmt.right, varName, 0)) return true;
+      let nm = stmt.nameView();
+      if (this.isCompilerTemp(nm) && !this.isRaiiTmp(nm)) return false;
+      if (this.exprIsIdent(stmt.right, varName)) return true;
       return false;
     }
     if (k == NodeKind.ExprStmt) {
@@ -127,7 +252,8 @@ class RaiiPass {
         if (ex.kind == NodeKind.Assign && ex.op == TK_EQ) {
           let lhs = ex.left;
           let lhsIsTemp = lhs != null && lhs.kind == NodeKind.Ident && this.isCompilerTemp(lhs.nameView());
-          if (!lhsIsTemp && !this.exprIsIdent(lhs, varName) && this.exprIsIdent(ex.right, varName)) {
+          let lhsIsTryVal = lhs != null && lhs.kind == NodeKind.Ident && lhs.nameView().startsWith(StringView.fromCString("__try_val" as usize));
+          if ((!lhsIsTemp || lhsIsTryVal) && !this.exprIsIdent(lhs, varName) && this.exprIsIdent(ex.right, varName)) {
             return true;
           }
         }
@@ -290,8 +416,8 @@ class RaiiPass {
         guardIf.right = thenBlk;
         appendChild(blk, guardIf);
 
-        appendChild(blk, this.makeAssignStmt(varName, makeIdentView(tmpName, line, col), line, col));
         appendChild(blk, this.makeAssignStmt(raiiAlias, makeIdentView(tmpName, line, col), line, col));
+        appendChild(blk, this.makeAssignStmt(varName, makeIdentView(tmpName, line, col), line, col));
         appendChild(blk, this.makeAssignStmt(own, makeBool(1, line, col), line, col));
         blk.next = next;
         return blk;
@@ -646,8 +772,10 @@ class RaiiPass {
       let d = cur;
       let body = d.right;
       if (d.kind == NodeKind.Fn && body != null && !this.hasSuffix(d.nameView(), dtorSuffix)) {
+        this.curFn = d;
         this.lowerOwnParams(d, body);
         this.lowerStmt(d, body, 0);
+        this.curFn = null;
       }
       cur = d.next;
     }

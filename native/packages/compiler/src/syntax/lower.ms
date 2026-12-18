@@ -3,6 +3,7 @@
 import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import {
   AstNode,
+  DECL_FLAG_ASYNC,
   DECL_FLAG_DECLARE,
   DECL_FLAG_EXPORT,
   DECL_FLAG_OVERRIDE,
@@ -68,6 +69,7 @@ import {
   CST_R_WHILE_STMT,
   CST_R_WITH_STMT,
   TOK_KW_AS,
+  TOK_KW_ASYNC,
   TOK_KW_CONST,
   TOK_KW_DECLARE,
   TOK_KW_ENSURES,
@@ -119,6 +121,7 @@ export extend CstLoweringContext {
       if (this.node(cid).kind == CST_R_MODIFIERS) { flags = flags | this.lowerModifiersCst(cid); i += 1; }
       else if (this.tokIs(cid, TOK_KW_EXPORT)) { flags = flags | 1; i += 1; }
       else if (this.tokIs(cid, TOK_KW_DECLARE)) { flags = flags | 2; i += 1; }
+      else if (this.tokIs(cid, TOK_KW_ASYNC) || this.litEq(cid, "async" as usize)) { flags = flags | DECL_FLAG_ASYNC; i += 1; }
       else if (this.tokIs(cid, TOK_KW_MACRO)) { i += 1; }
       else if (this.tokIs(cid, TOK_KW_IR)) {
         flags = flags | 4;

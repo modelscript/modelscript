@@ -3,7 +3,8 @@
 // by falling off the end, `return`, `break` or `continue`.
 //
 // Runs after elaboration/monomorphization/throws/raii and before type checking:
-//   - `errdefer` runs only on error returns (`Return` with `op != 0`, synthesized by `throws.ms`).
+//   - `errdefer` runs only on error returns (`Return` with `op != 0`, synthesized by `throws.ms`)
+//     and error breaks (`Break` with `op == 1`, synthesized by `throws.ms` for throws inside `try`).
 //   - `break` and `continue` run all pending `defer`s up to the enclosing `while` / `for` loop boundary.
 //   - Early exits are tracked through blocks, `if`, `while` and `for`; other statement kinds are left as-is.
 import { StringView } from "@modelscript/std/text/string-view";
@@ -135,27 +136,154 @@ class DeferPass {
     return withDefers;
   }
 
+  private lowerExprList(first: AstNode?, env: DeferEnvironment?): AstNode? {
+    let head: AstNode? = null;
+    let tail: AstNode? = null;
+    let cur = first;
+    while (cur != null) {
+      let nxt = cur.next;
+      cur.next = null;
+      let repl = this.lowerExpr(cur, env);
+      if (repl != null) {
+        repl.next = null;
+        if (tail == null) head = repl;
+        else tail.next = repl;
+        tail = repl;
+      }
+      cur = nxt;
+    }
+    return head;
+  }
+
+  private lowerExprBlock(blk: AstNode, env: DeferEnvironment?): AstNode {
+    let list = StatementList { head: null, tail: null };
+    let cur = env;
+    let child = blk.firstChild;
+    while (child != null) {
+      let c = child;
+      let nextChild = c.next;
+      if (nextChild == null) {
+        let replExpr = this.lowerExpr(c, cur);
+        if (replExpr != null) {
+          if (cur != env && !endsWithExit(replExpr, 0)) {
+            let name = this.tmpName();
+            let letNode = makeLetView(name, replExpr, c.line, c.col);
+            appendStmt(list, letNode);
+            let own = deferBlock(cur, env, false, false, blk.line, blk.col);
+            let d = own.firstChild;
+            while (d != null) {
+              let dn = d.next;
+              appendStmt(list, d);
+              d = dn;
+            }
+            appendStmt(list, makeIdentView(name, c.line, c.col));
+          } else {
+            appendStmt(list, replExpr);
+          }
+        }
+      } else if (c.kind == NodeKind.Defer) {
+        let dl = c.left;
+        if (dl != null) cur = pushEnv(this.lowerStmt(dl, null), 0, c.op, cur);
+      } else {
+        let repl = this.lowerStmt(c, cur);
+        if (repl != null) {
+          appendStmt(list, repl);
+        }
+      }
+      child = nextChild;
+    }
+    blk.firstChild = list.head;
+    return blk;
+  }
+
+  private lowerExpr(expr: AstNode?, env: DeferEnvironment?): AstNode? {
+    if (expr == null) return null;
+    let n = expr;
+    let k = n.kind;
+    if (k == NodeKind.Block) return this.lowerExprBlock(n, env);
+    if (k == NodeKind.Binary || k == NodeKind.Assign || k == NodeKind.Index || k == NodeKind.Range || k == NodeKind.Coalesce) {
+      n.left = this.lowerExpr(n.left, env);
+      n.right = this.lowerExpr(n.right, env);
+      return n;
+    }
+    if (k == NodeKind.Ternary || k == NodeKind.Slice) {
+      n.left = this.lowerExpr(n.left, env);
+      n.right = this.lowerExpr(n.right, env);
+      n.extra = this.lowerExpr(n.extra, env);
+      return n;
+    }
+    if (k == NodeKind.Unary || k == NodeKind.Cast || k == NodeKind.Is || k == NodeKind.Member || k == NodeKind.OptMember || k == NodeKind.Spread) {
+      n.left = this.lowerExpr(n.left, env);
+      return n;
+    }
+    if (k == NodeKind.Prop) {
+      n.right = this.lowerExpr(n.right, env);
+      return n;
+    }
+    if (k == NodeKind.Call || k == NodeKind.RecordLit) {
+      n.left = this.lowerExpr(n.left, env);
+      n.firstChild = this.lowerExprList(n.firstChild, env);
+      return n;
+    }
+    if (k == NodeKind.ArrayLit) {
+      n.firstChild = this.lowerExprList(n.firstChild, env);
+      return n;
+    }
+    return n;
+  }
+
   private lowerStmt(stmt: AstNode?, env: DeferEnvironment?): AstNode? {
     if (stmt == null) return null;
     let n = stmt;
     let k = n.kind;
     if (k == NodeKind.Block) return this.lowerBlock(n, env);
+    if (k == NodeKind.Let) {
+      n.right = this.lowerExpr(n.right, env);
+      return n;
+    }
+    if (k == NodeKind.ExprStmt) {
+      n.left = this.lowerExpr(n.left, env);
+      return n;
+    }
     if (k == NodeKind.If) {
+      n.left = this.lowerExpr(n.left, env);
       n.right = this.lowerStmt(n.right, env);
       n.extra = this.lowerStmt(n.extra, env);
       return n;
     }
     if (k == NodeKind.While) {
-      n.right = this.lowerStmt(n.right, pushEnv(null, 1, 0, env));
+      let loopEnv = pushEnv(null, 1, 0, env);
+      n.left = this.lowerExpr(n.left, loopEnv);
+      n.right = this.lowerStmt(n.right, loopEnv);
       return n;
     }
     if (k == NodeKind.For) {
-      n.firstChild = this.lowerStmt(n.firstChild, pushEnv(null, 1, 0, env));
+      let ex = n.extra;
+      if (ex != null) {
+        if (ex.kind == NodeKind.Let || ex.kind == NodeKind.ExprStmt || ex.kind == NodeKind.Block) {
+          n.extra = this.lowerStmt(ex, env);
+        } else {
+          n.extra = this.lowerExpr(ex, env);
+        }
+      }
+      let loopEnv = pushEnv(null, 1, 0, env);
+      n.left = this.lowerExpr(n.left, loopEnv);
+      n.right = this.lowerExpr(n.right, loopEnv);
+      n.firstChild = this.lowerStmt(n.firstChild, loopEnv);
       return n;
     }
-    if (k == NodeKind.Return) return this.lowerReturn(n, env);
+    if (k == NodeKind.Return) {
+      n.left = this.lowerExpr(n.left, env);
+      return this.lowerReturn(n, env);
+    }
     if (k == NodeKind.Break || k == NodeKind.Continue) {
-      return wrapWithDefers(n, deferBlock(env, null, true, false, n.line, n.col));
+      let includeErr = k == NodeKind.Break && n.op == 1;
+      return wrapWithDefers(n, deferBlock(env, null, true, includeErr, n.line, n.col));
+    }
+    if (k == NodeKind.DeleteStmt) {
+      n.left = this.lowerExpr(n.left, env);
+      n.extra = this.lowerExpr(n.extra, env);
+      return n;
     }
     return n;
   }
@@ -201,7 +329,10 @@ class DeferPass {
       let body = d.right;
       if (d.kind == NodeKind.Fn && body != null) {
         let retTy = d.extra;
-        this.curFnIsVoid = retTy != null && retTy.kind == NodeKind.TypeNamed && retTy.hasName(StringView.fromCString("void" as usize));
+        this.curFnIsVoid = retTy != null && retTy.kind == NodeKind.TypeNamed && (
+          retTy.hasName(StringView.fromCString("void" as usize)) ||
+          retTy.hasName(StringView.fromCString("never" as usize))
+        );
         d.right = this.lowerStmt(body, null);
       }
       cur = d.next;

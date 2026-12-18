@@ -540,7 +540,7 @@ function recIsDamerauDist1(a: StringView, b: StringView): bool {
 
 function recKeywordTypoBonus(lex: DslLexer, tok: Token, candKind: i32): i32 {
   if (candKind < LEX_KW_BASE || candKind >= LEX_OP_BASE) return 0;
-  if (tok.kind != LEX_IDENT) return 0;
+  if (tok.kind != LEX_IDENT && !((lex as usize) != 0 && lex.hasContextualKeywords() && lex.isContextualTok(tok.kind))) return 0;
   let tokView = lex.tokenView(tok);
   let kwPtr = lex.firstKw;
   while (kwPtr != 0) {
@@ -581,6 +581,53 @@ function recHeadAllowsTerm(tbl: GlrTableView, head: usize, termIdx: i32): bool {
   return false;
 }
 
+function recStepToken(
+  tblPtr: usize,
+  arenaPtr: CstArena,
+  head: usize,
+  lexPtr: DslLexer,
+  tIdx: i32,
+  identTermIdx: i32,
+  tok: Token,
+  synIdentTok: Token,
+  acc: i32*
+): usize {
+  let isCtx = (lexPtr as usize) != 0 && identTermIdx >= 0 && lexPtr.hasContextualKeywords() && lexPtr.isContextualTok(tok.kind);
+  if (!isCtx) {
+    if (tIdx < 0) {
+      acc[0] = -1;
+      return 0;
+    }
+    return glrStepToken(tblPtr, arenaPtr, head, tIdx, tok, acc);
+  }
+  let kwHead: usize = 0;
+  let kwAcc = -1;
+  if (tIdx >= 0) {
+    let kwIn = cloneStackList(head, 4);
+    kwHead = glrStepToken(tblPtr, arenaPtr, kwIn, tIdx, tok, acc);
+    kwAcc = acc[0];
+  }
+  synIdentTok.kind = LEX_IDENT;
+  synIdentTok.start = tok.start;
+  synIdentTok.end = tok.end;
+  let idIn = cloneStackList(head, 4);
+  let idHead = glrStepToken(tblPtr, arenaPtr, idIn, identTermIdx, synIdentTok, acc);
+  let idAcc = acc[0];
+  if (kwAcc >= 0) {
+    acc[0] = kwAcc;
+  } else {
+    acc[0] = idAcc;
+  }
+  if (kwHead == 0) return idHead;
+  if (idHead == 0) return kwHead;
+  let tail = kwHead;
+  while ((tail as GlrStack).next != 0) {
+    tail = (tail as GlrStack).next;
+  }
+  (tail as GlrStack).next = idHead;
+  return glrPruneStacksByPrec(arenaPtr, kwHead, 4, glrActivePrecTable());
+}
+
 // Ported from confirmTwoTokenLookahead (packages/dsl/src/codegen/runtime/parser/recovery.ts)
 function glrConfirmLookahead(
   tblPtr: usize,
@@ -596,14 +643,18 @@ function glrConfirmLookahead(
   let a = arenaPtr;
   let savedNodes = a.nodeCount;
   let acc = scratchAlloc(4) as i32*;
+  let hasCtx = (lexPtr as usize) != 0 && lexPtr.hasContextualKeywords();
+  let identTermIdx = mapTokToTerm(LEX_IDENT, termMapPtr, termMapCount) if hasCtx else -1;
+  let synIdTok = scratchAlloc(sizeof(Token)) as Token;
   let curHead = cloneStackList(head, 4);
   let shifts = 0;
 
   while (shifts < maxShifts && curHead != 0) {
     let t = lexPtr.tokenAt(startTokIdx + shifts) as Token;
     let tIdx = mapTokToTerm(t.kind, termMapPtr, termMapCount);
-    if (tIdx < 0) break;
-    let nextH = glrStepToken(tblPtr, arenaPtr, curHead, tIdx, t, acc);
+    let isCtx = hasCtx && identTermIdx >= 0 && lexPtr.isContextualTok(t.kind);
+    if (tIdx < 0 && !isCtx) break;
+    let nextH = recStepToken(tblPtr, arenaPtr, curHead, lexPtr, tIdx, identTermIdx, t, synIdTok, acc);
     if (acc[0] >= 0) {
       shifts = maxShifts;
       break;
@@ -715,6 +766,9 @@ export function glrRecoverLocal(
 
   // 4. Candidate: bounded Local A* multi-edit search (insert/delete/substitute/shift up to 3 edits)
   if (bestKind == RecoveryKind.None) {
+    let hasCtx = (lexPtr as usize) != 0 && lexPtr.hasContextualKeywords();
+    let identTermIdx = mapTokToTerm(LEX_IDENT, termMapPtr, termMapCount) if hasCtx else -1;
+    let synIdTok = scratchAlloc(sizeof(Token)) as Token;
     let maxNodes = 48;
     let maxEdits = 3;
     let qHeads = scratchAlloc(maxNodes * 8) as usize*;
@@ -757,10 +811,11 @@ export function glrRecoverLocal(
 
       let curT = lexPtr.tokenAt(nTokIdx) as Token;
       let curTIdx = mapTokToTerm(curT.kind, termMapPtr, termMapCount);
+      let curIsCtx = hasCtx && identTermIdx >= 0 && lexPtr.isContextualTok(curT.kind);
 
       // 4a. Clean shift on curT
-      if (curTIdx >= 0) {
-        let shH = glrStepToken(tblPtr, arenaPtr, cloneStackList(nHead, 2), curTIdx, curT, insAcc);
+      if (curTIdx >= 0 || curIsCtx) {
+        let shH = recStepToken(tblPtr, arenaPtr, cloneStackList(nHead, 2), lexPtr, curTIdx, identTermIdx, curT, synIdTok, insAcc);
         if (insAcc[0] >= 0 && nEdits > 0) {
           winNode = bestN;
           break;
@@ -922,15 +977,26 @@ export function glrRecoverUnwind(
   if (savedHead == 0) return false;
   let tbl = tblPtr as GlrTableView;
   let st = savedHead as GlrStack;
+  let hasCtx = (lexPtr as usize) != 0 && lexPtr.hasContextualKeywords();
+  let identTermIdx = mapTokToTerm(LEX_IDENT, termMapPtr, termMapCount) if hasCtx else -1;
 
   for (let skip = 0; skip <= 2; skip++) {
     let t = lexPtr.tokenAt(tokIdx + skip) as Token;
     let tIdx = mapTokToTerm(t.kind, termMapPtr, termMapCount);
-    if (tIdx < 0) continue;
+    let isCtx = hasCtx && identTermIdx >= 0 && lexPtr.isContextualTok(t.kind);
+    if (tIdx < 0 && !isCtx) continue;
     for (let d = st.depth - 1; d >= 1; d--) {
       let fState = (st.statesPtr as i32*)[d ];
-      let act = (tbl.actionPtr as i32*)[fState * tbl.numTerms + tIdx];
-      if (((act >> 24) & 0xff) != GlrAction.Err) {
+      let canAct = false;
+      if (tIdx >= 0) {
+        let act = (tbl.actionPtr as i32*)[fState * tbl.numTerms + tIdx];
+        if (((act >> 24) & 0xff) != GlrAction.Err) canAct = true;
+      }
+      if (!canAct && isCtx) {
+        let idAct = (tbl.actionPtr as i32*)[fState * tbl.numTerms + identTermIdx];
+        if (((idAct >> 24) & 0xff) != GlrAction.Err) canAct = true;
+      }
+      if (canAct) {
         let firstTok = lexPtr.tokenAt(tokIdx) as Token;
         let errNode = arenaPtr.newNode(CST_ERROR, firstTok.start, t.start if t.start > firstTok.start else firstTok.end);
         for (let pi = d + 1; pi < st.depth; pi++) {

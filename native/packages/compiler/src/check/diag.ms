@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Type-checker diagnostic formatting and error counters.
-import { alloc } from "@modelscript/std/mem/arena";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { printError } from "@modelscript/std/io";
 import { exit } from "@modelscript/std/sys";
 import { AstNode } from "../ir/ast";
 import {
+  arrayElemType,
+  arrayLen,
+  isArrayType,
   isFnType,
   fnTypeParamAt,
   fnTypeParamCount,
@@ -20,12 +23,16 @@ import {
   TY_ERROR,
   TY_F32,
   TY_F64,
+  TY_I16,
   TY_I32,
   TY_I64,
+  TY_I8,
   TY_NEVER,
   TY_NULL,
   TY_STR,
+  TY_U16,
   TY_U32,
+  TY_U64,
   TY_U8,
   TY_USIZE,
   TY_VOID,
@@ -38,26 +45,9 @@ import { dimI, dimK, dimL, dimM, dimT } from "../ir/units";
 import { diagCountError, diagErrorCount, diagPrintFilePrefix } from "../diag";
 
 function eprintI32(v: i32): void {
-  let buf = alloc(16);
-  if (v == 0) {
-    (buf as u8*)[0] = 48;
-    printError(buf, 1);
-    return;
-  }
-  let pos = 15;
-  let neg = false;
-  if (v < 0) { neg = true; v = -v; }
-  while (v > 0 && pos >= 0) {
-    (buf as u8*)[pos] = (48 + (v % 10)) as u8;
-    v = v / 10;
-    pos -= 1;
-  }
-  if (neg && pos >= 0) {
-    (buf as u8*)[pos] = 45;
-    pos -= 1;
-  }
-  let start = pos + 1;
-  printError(buf + (start as usize), 16 - start);
+  let b = new ByteBuffer(16);
+  b.writeDecimalI32(v);
+  printError(b.data as usize, b.len as i32);
 }
 
 export enum CheckError {
@@ -89,6 +79,8 @@ export enum CheckError {
   StaticAssertNotConst = 25,
   RefinementViolated = 26,
   UseAfterMove = 27,
+  DimOverflow = 28,
+  InvalidAlign = 29,
 }
 
 export enum DiagnosticLocale {
@@ -136,12 +128,16 @@ function eprintUnitDim(d: i32): void {
 }
 
 function eprintTypeName(ty: i32): void {
+  if (ty == TY_I8) { printError("i8" as usize, 2); return; } // i8
+  if (ty == TY_I16) { printError("i16" as usize, 3); return; } // i16
   if (ty == TY_I32) { printError("i32" as usize, 3); return; } // i32
   if (ty == TY_I64) { printError("i64" as usize, 3); return; } // i64
   if (ty == TY_F32) { printError("f32" as usize, 3); return; } // f32
   if (ty == TY_F64) { printError("f64" as usize, 3); return; } // f64
   if (ty == TY_U8) { printError("u8" as usize, 2); return; } // u8
+  if (ty == TY_U16) { printError("u16" as usize, 3); return; } // u16
   if (ty == TY_U32) { printError("u32" as usize, 3); return; } // u32
+  if (ty == TY_U64) { printError("u64" as usize, 3); return; } // u64
   if (ty == TY_BOOL) { printError("bool" as usize, 4); return; } // bool
   if (ty == TY_VOID) { printError("void" as usize, 4); return; } // void
   if (ty == TY_NEVER) { printError("never" as usize, 5); return; } // never
@@ -169,6 +165,13 @@ function eprintTypeName(ty: i32): void {
     }
     printError(") => " as usize, 5);
     eprintTypeName(fnTypeRetType(ty));
+    return;
+  }
+  if (isArrayType(ty)) {
+    eprintTypeName(arrayElemType(ty));
+    printError("[" as usize, 1);
+    eprintI32(arrayLen(ty));
+    printError("]" as usize, 1);
     return;
   }
   if (isNewtypeId(ty)) { printError("newtype" as usize, 7); return; } // newtype
@@ -349,6 +352,10 @@ class CheckerDiagnostics {
     } else if (errCode == CheckError.UseAfterMove) {
       printError("Use of moved value" as usize, 18);
       eprintQuotedName(node);
+    } else if (errCode == CheckError.DimOverflow) {
+      printError("Unit dimension exponent overflow" as usize, 32);
+    } else if (errCode == CheckError.InvalidAlign) {
+      printError("Alignment must be a power of two" as usize, 32);
     } else {
       printError("Semantic error" as usize, 14);
       eprintQuotedName(node);

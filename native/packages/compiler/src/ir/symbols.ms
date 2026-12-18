@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
-import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { alloc } from "@modelscript/std/mem/arena";
 import { StringView } from "@modelscript/std/text/string-view";
 import { AstNode, NodeKind } from "./ast";
 import { parseUnitExpr } from "./units";
@@ -134,11 +134,13 @@ export class CheckContext {
   loopDepth: i32;
   curOwnerStructId: i32;
   refTempCounter: i32;
+  constEvalOk: bool;
 
   constructor() {
     this.firstNarrowPath = 0;
     this.curOwnerStructId = -1;
     this.refTempCounter = 0;
+    this.constEvalOk = false;
     this.structBuckets = alloc(256 * 8);
     this.fnBuckets = alloc(256 * 8);
     this.globalBuckets = alloc(256 * 8);
@@ -478,12 +480,8 @@ export class CheckContext {
     // f32 / f32<unit>
     if (bytesSliceEqual(p, l, "f32" as usize, 3)) {
       if (fc != null) {
-        let mark = scratchMark();
-        let outDim = scratchAlloc(4) as i32*;
-        let ok = parseUnitExpr(fc.namePtr, fc.nameLen, outDim);
-        let dim = outDim[0];
-        scratchReset(mark);
-        if (!ok) {
+        let dim = parseUnitExpr(fc.namePtr, fc.nameLen);
+        if (dim < 0) {
           checkErrorCode(fc, CheckError.UnknownType, 0, 0);
           return TY_F32;
         }
@@ -494,12 +492,8 @@ export class CheckContext {
     // f64 / f64<unit>
     if (bytesSliceEqual(p, l, "f64" as usize, 3)) {
       if (fc != null) {
-        let mark = scratchMark();
-        let outDim = scratchAlloc(4) as i32*;
-        let ok = parseUnitExpr(fc.namePtr, fc.nameLen, outDim);
-        let dim = outDim[0];
-        scratchReset(mark);
-        if (!ok) {
+        let dim = parseUnitExpr(fc.namePtr, fc.nameLen);
+        if (dim < 0) {
           checkErrorCode(fc, CheckError.UnknownType, 0, 0);
           return TY_F64;
         }

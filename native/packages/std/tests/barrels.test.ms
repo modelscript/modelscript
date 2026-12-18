@@ -16,7 +16,7 @@ import { ASCII_SLASH, ByteBuffer, StringView, isAsciiDigit, isAsciiSpace } from 
 import { Vector, binarySearch, sortSlice } from "@modelscript/std/coll";
 import { Path } from "@modelscript/std/fs";
 import { SocketAddress } from "@modelscript/std/net";
-import { Mutex, Once } from "@modelscript/std/sync";
+import { Mutex, MutexGuard, Once } from "@modelscript/std/sync";
 import { assertEqual, assertFalse, assertTrue } from "@modelscript/std/test/assert";
 
 export function test_namespace_barrels(): i32 {
@@ -50,9 +50,11 @@ export function test_namespace_barrels(): i32 {
   if (assertEqual(addr.port, 8080) != 0) return 13;
 
   let m = new Mutex();
-  m.lock();
-  if (assertTrue(m.isLocked()) != 0) return 10;
-  m.unlock();
+  {
+    let _g = new MutexGuard(m);
+    if (assertTrue(m.isLocked()) != 0) return 10;
+  }
+  if (assertFalse(m.isLocked()) != 0) return 20;
 
   let once = new Once();
   if (assertTrue(once.begin()) != 0) return 11;

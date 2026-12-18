@@ -95,6 +95,9 @@ export const BUILTIN_FN_ADDR: i32 = -76;
 export const BUILTIN_STACK_ALLOC: i32 = -89;
 export const BUILTIN_STATIC_ASSERT: i32 = -90;
 export const BUILTIN_TRAP: i32 = -91;
+export const BUILTIN_THREAD_ID_X: i32 = -92;
+export const BUILTIN_THREAD_ID_Y: i32 = -93;
+export const BUILTIN_THREAD_ID_Z: i32 = -32;
 
 export function isNewtypeId(ty: i32): bool {
   return ty >= TY_NEWTYPE_BASE && ty < TY_NEWTYPE_LIMIT;

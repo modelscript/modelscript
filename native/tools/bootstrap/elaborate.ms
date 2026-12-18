@@ -15,6 +15,8 @@ import {
   NK_INT,
   NK_BLOCK,
   NK_BOOL,
+  NK_BREAK,
+  NK_CONTINUE,
   NK_ASSIGN,
   NK_IF,
   NK_IMPL,
@@ -1204,10 +1206,63 @@ function s0WalkNew(progPtr: usize, curFnPtr: usize, nodePtr: usize, depth: i32):
 
 struct S0DeferFrame {
   bodyPtr: usize;
+  isLoop: i32;
   next: usize;
 }
 
 let s0DeferRetCount: i32 = 0;
+
+function s0DeferPushFrame(bodyPtr: usize, isLoop: i32, next: usize): usize {
+  let frPtr = alloc(24);
+  let fr = changetype<S0DeferFrame>(frPtr);
+  fr.bodyPtr = bodyPtr;
+  fr.isLoop = isLoop;
+  fr.next = next;
+  return frPtr;
+}
+
+function s0DeferHasAny(defers: usize, untilLoop: bool): bool {
+  let df = defers;
+  while (df != 0) {
+    let f = changetype<S0DeferFrame>(df);
+    if (f.isLoop != 0) {
+      if (untilLoop) return false;
+    } else if (f.bodyPtr != 0) {
+      return true;
+    }
+    df = f.next;
+  }
+  return false;
+}
+
+function s0DeferIsVoidRet(tyPtr: usize): bool {
+  if (s0IsVoid(tyPtr)) return true;
+  let t = changetype<AstNode>(tyPtr);
+  return (
+    t.nameLen == 5 &&
+    load<u8>(t.namePtr) == 110 &&
+    load<u8>(t.namePtr + 1) == 101 &&
+    load<u8>(t.namePtr + 2) == 118 &&
+    load<u8>(t.namePtr + 3) == 101 &&
+    load<u8>(t.namePtr + 4) == 114
+  );
+}
+
+function s0DeferEndsWithExit(stmtPtr: usize, depth: i32): bool {
+  if (stmtPtr == 0 || depth > 64) return false;
+  let n = changetype<AstNode>(stmtPtr);
+  if (n.kind == NK_RETURN || n.kind == NK_BREAK || n.kind == NK_CONTINUE) return true;
+  if (n.kind == NK_BLOCK) {
+    let cur = n.firstChild;
+    let last: usize = 0;
+    while (cur != 0) {
+      last = cur;
+      cur = changetype<AstNode>(cur).next;
+    }
+    return s0DeferEndsWithExit(last, depth + 1);
+  }
+  return false;
+}
 
 function s0DeferFreshName(outLen: usize): usize {
   let buf = alloc(20);
@@ -1250,7 +1305,31 @@ function s0DeferLowerBranch(stmtPtr: usize, curDefers: usize, retTypeNode: usize
     n.extra = s0DeferLowerBranch(n.extra, curDefers, retTypeNode, depth + 1);
     return stmtPtr;
   }
-  if (n.kind == NK_RETURN && curDefers != 0) {
+  if (n.kind == NK_WHILE) {
+    let loopDefers = s0DeferPushFrame(0, 1, curDefers);
+    n.right = s0DeferLowerBranch(n.right, loopDefers, retTypeNode, depth + 1);
+    return stmtPtr;
+  }
+  if (n.kind == NK_FOR) {
+    let loopDefers = s0DeferPushFrame(0, 1, curDefers);
+    n.firstChild = s0DeferLowerBranch(n.firstChild, loopDefers, retTypeNode, depth + 1);
+    return stmtPtr;
+  }
+  if (n.kind == NK_DEFER) {
+    let wb = newNode(NK_BLOCK, n.line, n.col);
+    n.next = 0;
+    appendChild(wb, stmtPtr);
+    s0DeferLowerBlock(wb, curDefers, retTypeNode, depth + 1);
+    return wb;
+  }
+  if (n.kind == NK_RETURN && s0DeferHasAny(curDefers, false)) {
+    let wb = newNode(NK_BLOCK, n.line, n.col);
+    n.next = 0;
+    appendChild(wb, stmtPtr);
+    s0DeferLowerBlock(wb, curDefers, retTypeNode, depth + 1);
+    return wb;
+  }
+  if ((n.kind == NK_BREAK || n.kind == NK_CONTINUE) && s0DeferHasAny(curDefers, true)) {
     let wb = newNode(NK_BLOCK, n.line, n.col);
     n.next = 0;
     appendChild(wb, stmtPtr);
@@ -1267,73 +1346,110 @@ function s0DeferLowerBlock(blkPtr: usize, outerDefers: usize, retTypeNode: usize
   let localDefers: usize = 0;
   let prev: usize = 0;
   let cur = blk.firstChild;
-  let endedWithReturn = false;
+  let lastWasExit = false;
   while (cur != 0) {
     let n = changetype<AstNode>(cur);
     let nxt = n.next;
     if (n.kind == NK_DEFER) {
-      let frPtr = alloc(16);
-      let fr = changetype<S0DeferFrame>(frPtr);
-      fr.bodyPtr = n.left;
-      fr.next = curDefers;
-      curDefers = frPtr;
-      let lfrPtr = alloc(16);
-      let lfr = changetype<S0DeferFrame>(lfrPtr);
-      lfr.bodyPtr = n.left;
-      lfr.next = localDefers;
-      localDefers = lfrPtr;
+      let loweredBody = s0DeferLowerBranch(n.left, 0, retTypeNode, depth + 1);
+      curDefers = s0DeferPushFrame(loweredBody, 0, curDefers);
+      localDefers = s0DeferPushFrame(loweredBody, 0, localDefers);
       if (prev == 0) blk.firstChild = nxt;
       else changetype<AstNode>(prev).next = nxt;
       cur = nxt;
       continue;
     }
-    if (n.kind == NK_RETURN && curDefers != 0) {
-      endedWithReturn = true;
-      if (n.left != 0) {
-        let lenBox = alloc(4);
-        let tPtr = s0DeferFreshName(lenBox);
-        let tLen = load<i32>(lenBox);
-        let letPtr = newNode(NK_LET, n.line, n.col);
-        let ln = changetype<AstNode>(letPtr);
-        ln.namePtr = tPtr;
-        ln.nameLen = tLen;
-        if (retTypeNode != 0 && !s0IsVoid(retTypeNode)) {
-          ln.typeNode = s0CloneSubst(retTypeNode, 0, 0, 0);
+    if (n.kind == NK_RETURN) {
+      lastWasExit = true;
+      if (s0DeferHasAny(curDefers, false)) {
+        if (n.left != 0) {
+          if (s0DeferIsVoidRet(retTypeNode)) {
+            let esPtr = newNode(NK_EXPR_STMT, n.line, n.col);
+            let es = changetype<AstNode>(esPtr);
+            es.left = n.left;
+            es.next = cur;
+            if (prev == 0) blk.firstChild = esPtr;
+            else changetype<AstNode>(prev).next = esPtr;
+            prev = esPtr;
+            n.left = 0;
+          } else {
+            let lenBox = alloc(4);
+            let tPtr = s0DeferFreshName(lenBox);
+            let tLen = load<i32>(lenBox);
+            let letPtr = newNode(NK_LET, n.line, n.col);
+            let ln = changetype<AstNode>(letPtr);
+            ln.namePtr = tPtr;
+            ln.nameLen = tLen;
+            if (retTypeNode != 0 && !s0IsVoid(retTypeNode)) {
+              ln.typeNode = s0CloneSubst(retTypeNode, 0, 0, 0);
+            }
+            ln.right = n.left;
+            ln.next = cur;
+            if (prev == 0) blk.firstChild = letPtr;
+            else changetype<AstNode>(prev).next = letPtr;
+            prev = letPtr;
+            n.left = s0MakeIdent(tPtr, tLen, n.line, n.col);
+          }
         }
-        ln.right = n.left;
-        ln.next = cur;
-        if (prev == 0) blk.firstChild = letPtr;
-        else changetype<AstNode>(prev).next = letPtr;
-        prev = letPtr;
-        n.left = s0MakeIdent(tPtr, tLen, n.line, n.col);
+        let df = curDefers;
+        while (df != 0) {
+          let f = changetype<S0DeferFrame>(df);
+          if (f.isLoop == 0 && f.bodyPtr != 0) {
+            let cloned = s0CloneSubst(f.bodyPtr, 0, 0, 0);
+            changetype<AstNode>(cloned).next = cur;
+            if (prev == 0) blk.firstChild = cloned;
+            else changetype<AstNode>(prev).next = cloned;
+            prev = cloned;
+          }
+          df = f.next;
+        }
       }
-      let df = curDefers;
-      while (df != 0) {
-        let cloned = s0CloneSubst(changetype<S0DeferFrame>(df).bodyPtr, 0, 0, 0);
-        changetype<AstNode>(cloned).next = cur;
-        if (prev == 0) blk.firstChild = cloned;
-        else changetype<AstNode>(prev).next = cloned;
-        prev = cloned;
-        df = changetype<S0DeferFrame>(df).next;
+    } else if (n.kind == NK_BREAK || n.kind == NK_CONTINUE) {
+      lastWasExit = true;
+      if (s0DeferHasAny(curDefers, true)) {
+        let df = curDefers;
+        while (df != 0) {
+          let f = changetype<S0DeferFrame>(df);
+          if (f.isLoop != 0) break;
+          if (f.bodyPtr != 0) {
+            let cloned = s0CloneSubst(f.bodyPtr, 0, 0, 0);
+            changetype<AstNode>(cloned).next = cur;
+            if (prev == 0) blk.firstChild = cloned;
+            else changetype<AstNode>(prev).next = cloned;
+            prev = cloned;
+          }
+          df = f.next;
+        }
       }
     } else if (n.kind == NK_BLOCK) {
       s0DeferLowerBlock(cur, curDefers, retTypeNode, depth + 1);
+      lastWasExit = s0DeferEndsWithExit(cur, 0);
     } else if (n.kind == NK_IF) {
       n.right = s0DeferLowerBranch(n.right, curDefers, retTypeNode, depth + 1);
       n.extra = s0DeferLowerBranch(n.extra, curDefers, retTypeNode, depth + 1);
+      lastWasExit = false;
     } else if (n.kind == NK_WHILE) {
-      n.right = s0DeferLowerBranch(n.right, curDefers, retTypeNode, depth + 1);
+      let loopDefers = s0DeferPushFrame(0, 1, curDefers);
+      n.right = s0DeferLowerBranch(n.right, loopDefers, retTypeNode, depth + 1);
+      lastWasExit = false;
     } else if (n.kind == NK_FOR) {
-      n.firstChild = s0DeferLowerBranch(n.firstChild, curDefers, retTypeNode, depth + 1);
+      let loopDefers = s0DeferPushFrame(0, 1, curDefers);
+      n.firstChild = s0DeferLowerBranch(n.firstChild, loopDefers, retTypeNode, depth + 1);
+      lastWasExit = false;
+    } else {
+      lastWasExit = false;
     }
     prev = cur;
     cur = nxt;
   }
-  if (!endedWithReturn && localDefers != 0) {
+  if (!lastWasExit && localDefers != 0) {
     let df = localDefers;
     while (df != 0) {
-      appendChild(blkPtr, s0CloneSubst(changetype<S0DeferFrame>(df).bodyPtr, 0, 0, 0));
-      df = changetype<S0DeferFrame>(df).next;
+      let f = changetype<S0DeferFrame>(df);
+      if (f.isLoop == 0 && f.bodyPtr != 0) {
+        appendChild(blkPtr, s0CloneSubst(f.bodyPtr, 0, 0, 0));
+      }
+      df = f.next;
     }
   }
 }

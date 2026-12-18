@@ -29,7 +29,7 @@ import {
   unlinkPath,
 } from "@modelscript/std/sys/pal/wasi-fs";
 import { InputStream, OutputStream, readToEnd, writeAll } from "@modelscript/std/io/stream";
-import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { alloc } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { Vector } from "@modelscript/std/coll/vector";
 import { Path } from "@modelscript/std/fs/path";
@@ -200,14 +200,12 @@ export class Directory {
     if (fd < 0) throw Error.fromNegativeErrno(fd);
     defer closeDescriptor(fd);
     let result = new Vector<DirectoryEntry>(16);
-    let mark = scratchMark();
     let bufCap: usize = 8192;
-    let buf = scratchAlloc(bufCap);
+    let buf = alloc(bufCap);
     let cookie: i64 = 0 as i64;
     while (true) {
       let used = readDirectoryRaw(fd, buf, bufCap, cookie);
       if (used < 0) {
-        scratchReset(mark);
         throw Error.fromNegativeErrno(used);
       }
       if (used == 0) break;
@@ -219,7 +217,6 @@ export class Directory {
         let nameLen = readLittleEndianU32(buf + pos + 16) as usize;
         let kind = ((buf + pos + 20) as u8*)[0] as i32;
         if (nameLen > bufCap - 24) {
-          scratchReset(mark);
           throw Error.new(ERROR_KIND_OTHER, 0);
         }
         if (pos + 24 + nameLen > end) break;
@@ -240,11 +237,9 @@ export class Directory {
         progressed = true;
       }
       if (!progressed) {
-        scratchReset(mark);
         throw Error.new(ERROR_KIND_OTHER, 0);
       }
     }
-    scratchReset(mark);
     return result;
   }
 }

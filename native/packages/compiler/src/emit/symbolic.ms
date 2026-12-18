@@ -98,7 +98,7 @@ function emitSymNode(buf: ByteBuffer, baseAddr: usize, node: AstNode?): usize {
   if (node == null) return 0;
   alignBuf8(buf);
   let myAddr = baseAddr + (buf.len as usize);
-  let startLen = reserveZeros(buf, 48);
+  let startLen = reserveZeros(buf, sizeof(SymbolicNodeRecord));
 
   let nameAddr = emitStrToData(buf, baseAddr, node.namePtr as u8*, node.nameLen);
   let leftNode = node.left;
@@ -173,7 +173,7 @@ function emitPropOverrides(
       let ovNameAddr = emitStrToData(buf, DATA_BASE, ovNode.namePtr as u8*, ovNode.nameLen);
       let ovVal = evalConstNumber(ovNode.right);
       let pIdx = propIdxPtr[0];
-      let rec = ((buf.data as usize) + ((propStart + pIdx * 32) as usize)) as SymbolicPropertyRecord;
+      let rec = ((buf.data as usize) + ((propStart + pIdx * sizeof(SymbolicPropertyRecord)) as usize)) as SymbolicPropertyRecord;
       rec.entAddr = ovEntAddr;
       rec.entLen = prefixLen;
       rec.nameAddr = ovNameAddr;
@@ -224,7 +224,7 @@ function emitAnnRecords(
       let aAddr = emitStrToData(buf, DATA_BASE, an.namePtr as u8*, an.nameLen);
       let argAddr: usize = emitStrToData(buf, DATA_BASE, an.extPtr as u8*, an.extLen) if an.extLen > 0 else 0;
       let aIdx = annIdxPtr[0];
-      let rec = ((buf.data as usize) + ((annStart + aIdx * 48) as usize)) as SymbolicAnnotationRecord;
+      let rec = ((buf.data as usize) + ((annStart + aIdx * sizeof(SymbolicAnnotationRecord)) as usize)) as SymbolicAnnotationRecord;
       rec.targetKind = targetKind;
       rec.targetIdx = targetIdx;
       rec.entAddr = entAddr;
@@ -251,7 +251,7 @@ export function emitSymData(
 ): void {
   alignBuf8(buf);
   let symPtrAddr = DATA_BASE + (buf.len as usize);
-  let hdrStart = reserveZeros(buf, symCount * 24);
+  let hdrStart = reserveZeros(buf, symCount * sizeof(SymbolicBlockHeaderRecord));
 
   let propCount = 0;
   let propPtrAddr: usize = 0;
@@ -277,7 +277,7 @@ export function emitSymData(
           let ex = blk.firstChild;
           while (ex != null) { exprCount += 1; ex = ex.next; }
 
-          let hdr = ((buf.data as usize) + ((hdrStart + symIdx * 24) as usize)) as SymbolicBlockHeaderRecord;
+          let hdr = ((buf.data as usize) + ((hdrStart + symIdx * sizeof(SymbolicBlockHeaderRecord)) as usize)) as SymbolicBlockHeaderRecord;
           hdr.entAddr = entAddr;
           hdr.entLen = decl.nameLen;
           hdr.blkAddr = blkAddr;
@@ -302,7 +302,7 @@ export function emitSymData(
   if (propCount > 0) {
     alignBuf8(buf);
     propPtrAddr = DATA_BASE + (buf.len as usize);
-    let propStart = reserveZeros(buf, propCount * 32);
+    let propStart = reserveZeros(buf, propCount * sizeof(SymbolicPropertyRecord));
 
     let propIdxBox = alloc(4) as i32*;
     propIdxBox[0] = 0;
@@ -325,7 +325,7 @@ export function emitSymData(
             }
             let defVal = evalConstNumber(prop.right);
             let propIdx = propIdxBox[0];
-            let rec = ((buf.data as usize) + ((propStart + propIdx * 32) as usize)) as SymbolicPropertyRecord;
+            let rec = ((buf.data as usize) + ((propStart + propIdx * sizeof(SymbolicPropertyRecord)) as usize)) as SymbolicPropertyRecord;
             rec.entAddr = entAddr;
             rec.entLen = decl.nameLen;
             rec.nameAddr = pNameAddr;
@@ -352,7 +352,7 @@ export function emitSymData(
   if (annCount > 0) {
     alignBuf8(buf);
     annPtrAddr = DATA_BASE + (buf.len as usize);
-    let annStart = reserveZeros(buf, annCount * 48);
+    let annStart = reserveZeros(buf, annCount * sizeof(SymbolicAnnotationRecord));
 
     let annIdxBox = alloc(4) as i32*;
     annIdxBox[0] = 0;
@@ -368,7 +368,7 @@ export function emitSymData(
           let bAddr = emitStrToData(buf, DATA_BASE, baseTy.namePtr as u8*, baseTy.nameLen);
           let eStrAddr = emitStrToData(buf, DATA_BASE, "extends" as u8*, 7);
           let aIdx = annIdxBox[0];
-          let rec = ((buf.data as usize) + ((annStart + aIdx * 48) as usize)) as SymbolicAnnotationRecord;
+          let rec = ((buf.data as usize) + ((annStart + aIdx * sizeof(SymbolicAnnotationRecord)) as usize)) as SymbolicAnnotationRecord;
           rec.targetKind = 4;
           rec.targetIdx = -1;
           rec.entAddr = entAddr;

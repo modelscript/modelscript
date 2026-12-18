@@ -877,6 +877,34 @@ function checkBuiltinCall(ctx: CheckContext, node: AstNode, cp: usize, cl: i32):
     node.resolvedType = unwrapPhysicalType(ctx, ty);
     return ty;
   }
+  // atomicLoad<T>(ptr, order) -> -20
+  if (chkMatchLit(cp, cl, 97, 116, 111, 109, 105, 99, 76, 111, 97, 100, 10)) {
+    let ty = (node.extra != 0 ? resolveTypeNode(ctx, node.extra) : TY_I32);
+    node.resolvedIdx = -20;
+    node.resolvedType = unwrapPhysicalType(ctx, ty);
+    return ty;
+  }
+  // atomicStore<T>(ptr, val, order) -> -21
+  if (cl == 11 && chkMatchLit(cp, 6, 97, 116, 111, 109, 105, 99, 0, 0, 0, 0, 6) && chkMatchLit(cp + 6, 5, 83, 116, 111, 114, 101, 0, 0, 0, 0, 0, 5)) {
+    let ty = (node.extra != 0 ? resolveTypeNode(ctx, node.extra) : TY_I32);
+    node.resolvedIdx = -21;
+    node.resolvedType = TY_VOID;
+    if (node.extra != 0) changetype<AstNode>(node.extra).resolvedType = unwrapPhysicalType(ctx, ty);
+    return TY_VOID;
+  }
+  // atomicCas<T>(ptr, expected, desired, order) -> -22
+  if (chkMatchLit(cp, cl, 97, 116, 111, 109, 105, 99, 67, 97, 115, 0, 9)) {
+    let ty = (node.extra != 0 ? resolveTypeNode(ctx, node.extra) : TY_I32);
+    node.resolvedIdx = -22;
+    node.resolvedType = unwrapPhysicalType(ctx, ty);
+    return ty;
+  }
+  // threadId() -> -54
+  if (chkMatchLit(cp, cl, 116, 104, 114, 101, 97, 100, 73, 100, 0, 0, 8)) {
+    node.resolvedIdx = -54;
+    node.resolvedType = TY_I32;
+    return TY_I32;
+  }
   // __ms_sym_ptr() -> -41, __ms_sym_count() -> -42, __ms_prop_ptr() -> -43, __ms_prop_count() -> -44
   if (cl == 12 && chkMatchLit(cp, 8, 95, 95, 109, 115, 95, 115, 121, 109, 0, 0, 8) && chkMatchLit(cp + 8, 4, 95, 112, 116, 114, 0, 0, 0, 0, 0, 0, 4)) {
     node.resolvedIdx = -41;

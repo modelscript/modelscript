@@ -100,7 +100,7 @@ export function emitStage0Impl(
   let i = 0;
   let relSymPtr = symPtr + baseDelta;
   while (i < symCount) {
-    let hdr = (relSymPtr + ((i * 24) as usize)) as SymbolicBlockHeader;
+    let hdr = (relSymPtr + ((i * sizeof(SymbolicBlockHeader)) as usize)) as SymbolicBlockHeader;
     if (symLitEq(reloc(hdr.blkPtr, baseDelta), hdr.blkLen, "rules")) {
       rulesFirstExpr = hdr.firstExpr;
       break;

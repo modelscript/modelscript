@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // WASM expression codegen.
-import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { AstNode, NodeKind } from "../ir/ast";
 import {
@@ -47,6 +46,9 @@ import {
   BUILTIN_STACK_ALLOC,
   BUILTIN_STATIC_ASSERT,
   BUILTIN_STORE,
+  BUILTIN_THREAD_ID_X,
+  BUILTIN_THREAD_ID_Y,
+  BUILTIN_THREAD_ID_Z,
   BUILTIN_THREAD_SPAWN,
   BUILTIN_THREAD_YIELD,
   BUILTIN_TRAP,
@@ -90,45 +92,49 @@ export function getEmitBoundsCheck(): i32 {
   return gEmitBoundsCheck;
 }
 
-function tryEvalConstI32Depth(node: AstNode?, outVal: i32*, depth: i32): bool {
-  if (node == null || depth > 128) return false;
+function packConstI32(val: i32): i64 {
+  return ((1 as i64) << (32 as i64)) | ((val as u32) as i64);
+}
+
+function tryEvalConstI32Depth(node: AstNode?, depth: i32): i64 {
+  if (node == null || depth > 128) return 0 as i64;
   let k = node.kind;
   if (k == NodeKind.Int) {
-    if (node.resolvedType != TY_I32) return false;
-    outVal[0] = node.intVal;
-    return true;
+    if (node.resolvedType != TY_I32) return 0 as i64;
+    return packConstI32(node.intVal);
   }
   if (k == NodeKind.Bool) {
-    if (node.resolvedType != TY_BOOL) return false;
-    outVal[0] = 1 if node.intVal != 0 else 0;
-    return true;
+    if (node.resolvedType != TY_BOOL) return 0 as i64;
+    return packConstI32(1 if node.intVal != 0 else 0);
   }
-  if (k == NodeKind.Null) return false;
+  if (k == NodeKind.Null) return 0 as i64;
   if (k == NodeKind.Unary) {
     let ln = node.left;
-    if (ln == null) return false;
+    if (ln == null) return 0 as i64;
     let op = node.op;
     if (op == TK_MINUS || op == TK_TILDE) {
-      if (node.resolvedType != TY_I32 || ln.resolvedType != TY_I32) return false;
-      if (!tryEvalConstI32Depth(ln, outVal, depth + 1)) return false;
-      if (op == TK_MINUS) outVal[0] = 0 - outVal[0];
-      else outVal[0] = outVal[0] ^ (-1);
-      return true;
+      if (node.resolvedType != TY_I32 || ln.resolvedType != TY_I32) return 0 as i64;
+      let sub = tryEvalConstI32Depth(ln, depth + 1);
+      if (sub == (0 as i64)) return 0 as i64;
+      let v = sub as i32;
+      if (op == TK_MINUS) return packConstI32(0 - v);
+      return packConstI32(v ^ (-1));
     }
     if (op == TK_BANG) {
       if ((node.resolvedType != TY_BOOL && node.resolvedType != TY_I32) || (ln.resolvedType != TY_BOOL && ln.resolvedType != TY_I32)) {
-        return false;
+        return 0 as i64;
       }
-      if (!tryEvalConstI32Depth(ln, outVal, depth + 1)) return false;
-      outVal[0] = 1 if outVal[0] == 0 else 0;
-      return true;
+      let sub = tryEvalConstI32Depth(ln, depth + 1);
+      if (sub == (0 as i64)) return 0 as i64;
+      let v = sub as i32;
+      return packConstI32(1 if v == 0 else 0);
     }
-    return false;
+    return 0 as i64;
   }
   if (k == NodeKind.Binary) {
     let ln = node.left;
     let rn = node.right;
-    if (ln == null || rn == null) return false;
+    if (ln == null || rn == null) return 0 as i64;
     let op = node.op;
     let isCmp = (
       op == TK_EQEQ ||
@@ -150,7 +156,7 @@ function tryEvalConstI32Depth(node: AstNode?, outVal: i32*, depth: i32): bool {
       op == TK_SHL ||
       op == TK_SHR
     );
-    if (!isCmp && !isArithBit) return false;
+    if (!isCmp && !isArithBit) return 0 as i64;
     if (isArithBit) {
       if (
         node.resolvedType != TY_I32 ||
@@ -158,7 +164,7 @@ function tryEvalConstI32Depth(node: AstNode?, outVal: i32*, depth: i32): bool {
         ln.resolvedType != TY_I32 ||
         rn.resolvedType != TY_I32
       ) {
-        return false;
+        return 0 as i64;
       }
     } else {
       if (
@@ -168,48 +174,43 @@ function tryEvalConstI32Depth(node: AstNode?, outVal: i32*, depth: i32): bool {
         (rn.resolvedType != TY_I32 && rn.resolvedType != TY_BOOL) ||
         ln.resolvedType != rn.resolvedType
       ) {
-        return false;
+        return 0 as i64;
       }
     }
-    let mark = scratchMark();
-    let vals = scratchAlloc(8) as i32*;
-    let okL = tryEvalConstI32Depth(ln, vals, depth + 1);
-    let rPtr = ((vals as usize) + 4) as i32*;
-    let okR = okL && tryEvalConstI32Depth(rn, rPtr, depth + 1);
-    let a = vals[0];
-    let b = vals[1];
-    scratchReset(mark);
-    if (!okR) return false;
-    if (op == TK_PLUS) { outVal[0] = a + b; return true; }
-    if (op == TK_MINUS) { outVal[0] = a - b; return true; }
-    if (op == TK_STAR) { outVal[0] = a * b; return true; }
+    let subL = tryEvalConstI32Depth(ln, depth + 1);
+    if (subL == (0 as i64)) return 0 as i64;
+    let subR = tryEvalConstI32Depth(rn, depth + 1);
+    if (subR == (0 as i64)) return 0 as i64;
+    let a = subL as i32;
+    let b = subR as i32;
+    if (op == TK_PLUS) return packConstI32(a + b);
+    if (op == TK_MINUS) return packConstI32(a - b);
+    if (op == TK_STAR) return packConstI32(a * b);
     if (op == TK_SLASH) {
-      if (b == 0 || (a == (-2147483647 - 1) && b == -1)) return false;
-      outVal[0] = a / b;
-      return true;
+      if (b == 0 || (a == (-2147483647 - 1) && b == -1)) return 0 as i64;
+      return packConstI32(a / b);
     }
     if (op == TK_PERCENT) {
-      if (b == 0 || (a == (-2147483647 - 1) && b == -1)) return false;
-      outVal[0] = a % b;
-      return true;
+      if (b == 0 || (a == (-2147483647 - 1) && b == -1)) return 0 as i64;
+      return packConstI32(a % b);
     }
-    if (op == TK_AMP) { outVal[0] = a & b; return true; }
-    if (op == TK_PIPE) { outVal[0] = a | b; return true; }
-    if (op == TK_CARET) { outVal[0] = a ^ b; return true; }
-    if (op == TK_SHL) { outVal[0] = a << (b & 31); return true; }
-    if (op == TK_SHR) { outVal[0] = a >> (b & 31); return true; }
-    if (op == TK_EQEQ) { outVal[0] = 1 if a == b else 0; return true; }
-    if (op == TK_NEQ) { outVal[0] = 1 if a != b else 0; return true; }
-    if (op == TK_LT) { outVal[0] = 1 if a < b else 0; return true; }
-    if (op == TK_LTE) { outVal[0] = 1 if a <= b else 0; return true; }
-    if (op == TK_GT) { outVal[0] = 1 if a > b else 0; return true; }
-    if (op == TK_GTE) { outVal[0] = 1 if a >= b else 0; return true; }
+    if (op == TK_AMP) return packConstI32(a & b);
+    if (op == TK_PIPE) return packConstI32(a | b);
+    if (op == TK_CARET) return packConstI32(a ^ b);
+    if (op == TK_SHL) return packConstI32(a << (b & 31));
+    if (op == TK_SHR) return packConstI32(a >> (b & 31));
+    if (op == TK_EQEQ) return packConstI32(1 if a == b else 0);
+    if (op == TK_NEQ) return packConstI32(1 if a != b else 0);
+    if (op == TK_LT) return packConstI32(1 if a < b else 0);
+    if (op == TK_LTE) return packConstI32(1 if a <= b else 0);
+    if (op == TK_GT) return packConstI32(1 if a > b else 0);
+    if (op == TK_GTE) return packConstI32(1 if a >= b else 0);
   }
-  return false;
+  return 0 as i64;
 }
 
-export function tryEvalConstI32(node: AstNode?, outVal: i32*): bool {
-  return tryEvalConstI32Depth(node, outVal, 0);
+export function tryEvalConstI32(node: AstNode?): i64 {
+  return tryEvalConstI32Depth(node, 0);
 }
 
 function isUnsignedInt32(ty: i32): bool {
@@ -256,7 +257,7 @@ export extend EmitState {
     } else if (dst == TY_I64 || dst == TY_U64) {
       if (src == TY_F64) b.writeByte(0xb1 if dst == TY_U64 else 0xb0); // i64.trunc_f64_{u,s}
       else if (src == TY_F32) b.writeByte(0xaf if dst == TY_U64 else 0xae); // i64.trunc_f32_{u,s}
-      else if (src != TY_I64 && src != TY_U64) b.writeByte(0xad if (dst == TY_U64 || isUnsignedInt32(src)) else 0xac); // i64.extend_i32_{u,s}
+      else if (src != TY_I64 && src != TY_U64) b.writeByte(0xad if isUnsignedInt32(src) else 0xac); // i64.extend_i32_{u,s}
     } else {
       let dstUnsigned = isUnsignedInt32(dst);
       if (src == TY_F64) b.writeByte(0xab if dstUnsigned else 0xaa); // i32.trunc_f64_{u,s}
@@ -272,53 +273,13 @@ export extend EmitState {
 
   emitExprUnary(node: AstNode): void {
     let b = this.out;
-    let mark = scratchMark();
-    let box = scratchAlloc(4) as i32*;
-    if (tryEvalConstI32(node, box)) {
-      let val = box[0];
-      scratchReset(mark);
+    let folded = tryEvalConstI32(node);
+    if (folded != (0 as i64)) {
       b.writeByte(0x41);
-      emitI32(b, val);
+      emitI32(b, folded as i32);
       return;
     }
-    scratchReset(mark);
     let k = node.kind;
-    if (node.op == 999) {
-      this.emitExpr(node.left);
-      b.writeByte(0x22); emitU32(b, this.scratchLocal); // local.tee scratch
-      b.writeByte(0x2d); b.writeByte(0x00); b.writeByte(0x00); // i32.load8_u offset=0 (ok/hasVal)
-      b.writeByte(0x45); // i32.eqz
-      b.writeByte(0x04); b.writeByte(0x40); // if void
-      if (node.intVal == 1) {
-        let rSize = ((node.intVal64 >> 32) & 65535) as i32;
-        let srcErrOff = ((node.intVal64 >> 16) & 65535) as i32;
-        let dstErrOff = (node.intVal64 & 65535) as i32;
-        b.writeByte(0x23); emitU32(b, this.bumpGlobalIdx);
-        b.writeByte(0x41); emitI32(b, 0);
-        b.writeByte(0x3a); b.writeByte(0x00); b.writeByte(0x00); // i32.store8 offset=0 (ok=0)
-        if (srcErrOff != 65535 && dstErrOff != 65535) {
-          b.writeByte(0x23); emitU32(b, this.bumpGlobalIdx);
-          b.writeByte(0x20); emitU32(b, this.scratchLocal);
-          b.writeByte(0x28); b.writeByte(0x02); emitU32(b, srcErrOff);
-          b.writeByte(0x36); b.writeByte(0x02); emitU32(b, dstErrOff);
-        }
-        b.writeByte(0x23); emitU32(b, this.bumpGlobalIdx); // retPtr
-        b.writeByte(0x23); emitU32(b, this.bumpGlobalIdx);
-        b.writeByte(0x41); emitI32(b, rSize);
-        b.writeByte(0x6a);
-        b.writeByte(0x24); emitU32(b, this.bumpGlobalIdx);
-      } else {
-        b.writeByte(0x20); emitU32(b, this.scratchLocal); // local.get scratch
-      }
-      b.writeByte(0x0f); // return
-      b.writeByte(0x0b); // end
-      b.writeByte(0x20); emitU32(b, this.scratchLocal); // local.get scratch
-      let rty = node.resolvedType;
-      let off = node.resolvedIdx;
-      if (rty == TY_BOOL) { b.writeByte(0x2d); b.writeByte(0x00); emitU32(b, off); }
-      else { this.emitLoad(rty, -1, off); }
-      return;
-    }
     if (node.op == TK_MINUS) {
       if (node.resolvedType == TY_F64) {
         this.emitExpr(node.left);
@@ -358,16 +319,12 @@ export extend EmitState {
 
   emitExprBinary(node: AstNode): void {
     let b = this.out;
-    let mark = scratchMark();
-    let box = scratchAlloc(4) as i32*;
-    if (tryEvalConstI32(node, box)) {
-      let val = box[0];
-      scratchReset(mark);
+    let folded = tryEvalConstI32(node);
+    if (folded != (0 as i64)) {
       b.writeByte(0x41);
-      emitI32(b, val);
+      emitI32(b, folded as i32);
       return;
     }
-    scratchReset(mark);
     let k = node.kind;
     let op = node.op;
     // Short-circuit &&
@@ -415,7 +372,7 @@ export extend EmitState {
       else if (isUnsignedInt32(lt)) b.writeByte(0xb3);
       else if (lt != TY_F32) b.writeByte(0xb2);
     } else if ((node.intVal == TY_I64 || node.intVal == TY_U64) && lt != TY_I64 && lt != TY_U64) {
-      b.writeByte(0xad if (node.intVal == TY_U64 || isUnsignedInt32(lt)) else 0xac); // i64.extend_i32_{u,s}
+      b.writeByte(0xad if isUnsignedInt32(lt) else 0xac); // i64.extend_i32_{u,s}
     }
     let rNode = node.right;
     this.emitExpr(rNode);
@@ -433,7 +390,7 @@ export extend EmitState {
       else if (isUnsignedInt32(rt)) b.writeByte(0xb3);
       else if (rt != TY_F32) b.writeByte(0xb2);
     } else if ((node.intVal == TY_I64 || node.intVal == TY_U64) && rt != TY_I64 && rt != TY_U64) {
-      b.writeByte(0xad if (node.intVal == TY_U64 || isUnsignedInt32(rt)) else 0xac); // i64.extend_i32_{u,s}
+      b.writeByte(0xad if isUnsignedInt32(rt) else 0xac); // i64.extend_i32_{u,s}
     }
 
     if (node.intVal == TY_F64) {
@@ -541,7 +498,7 @@ export extend EmitState {
         this.emitExpr(rNode);
         let rTy = rNode.resolvedType if rNode != null else TY_I32;
         if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) {
-          b.writeByte(0xad if (lhs.resolvedType == TY_U64 || isUnsignedInt32(rTy)) else 0xac);
+          b.writeByte(0xad if isUnsignedInt32(rTy) else 0xac);
         } else if (lhs.resolvedType == TY_F32 && rTy == TY_F64) {
           b.writeByte(0xb6);
         } else if (lhs.resolvedType == TY_F64 && rTy != TY_F64) {
@@ -564,7 +521,7 @@ export extend EmitState {
         let rNode = node.right;
         this.emitExpr(rNode);
         let rTy = rNode.resolvedType if rNode != null else TY_I32;
-        if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) b.writeByte(0xad if (lhs.resolvedType == TY_U64 || isUnsignedInt32(rTy)) else 0xac);
+        if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) b.writeByte(0xad if isUnsignedInt32(rTy) else 0xac);
       }
       if (lhs.resolvedIdx >= 0) {
         b.writeByte(0x22); // local.tee
@@ -596,7 +553,7 @@ export extend EmitState {
         this.emitExpr(rNode);
         let rTy = rNode.resolvedType if rNode != null else TY_I32;
         if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) {
-          b.writeByte(0xad if (lhs.resolvedType == TY_U64 || isUnsignedInt32(rTy)) else 0xac);
+          b.writeByte(0xad if isUnsignedInt32(rTy) else 0xac);
         } else if (lhs.resolvedType == TY_F32 && rTy == TY_F64) {
           b.writeByte(0xb6);
         } else if (lhs.resolvedType == TY_F64 && rTy != TY_F64) {
@@ -619,9 +576,10 @@ export extend EmitState {
         let rNode = node.right;
         this.emitExpr(rNode);
         let rTy = rNode.resolvedType if rNode != null else TY_I32;
-        if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) b.writeByte(0xad if (lhs.resolvedType == TY_U64 || isUnsignedInt32(rTy)) else 0xac);
+        if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) b.writeByte(0xad if isUnsignedInt32(rTy) else 0xac);
       }
-      this.emitStore(lhs.resolvedType, -1, lhs.resolvedIdx);
+      let memAlign = 0 if (lhs.op & 4) != 0 else -1;
+      this.emitStore(lhs.resolvedType, memAlign, lhs.resolvedIdx);
       // Dummy 0 on stack
       b.writeByte(0x41);
       emitI32(b, 0);
@@ -639,7 +597,7 @@ export extend EmitState {
         let rNode = node.right;
         this.emitExpr(rNode);
         let rTy = rNode.resolvedType if rNode != null else TY_I32;
-        if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) b.writeByte(0xad if (lhs.resolvedType == TY_U64 || isUnsignedInt32(rTy)) else 0xac);
+        if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) b.writeByte(0xad if isUnsignedInt32(rTy) else 0xac);
         else if (lhs.resolvedType == TY_F32 && rTy == TY_F64) b.writeByte(0xb6);
         else if (lhs.resolvedType == TY_F64 && rTy != TY_F64) {
           if (rTy == TY_F32) b.writeByte(0xbb);
@@ -661,7 +619,7 @@ export extend EmitState {
         let rNode = node.right;
         this.emitExpr(rNode);
         let rTy = rNode.resolvedType if rNode != null else TY_I32;
-        if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) b.writeByte(0xad if (lhs.resolvedType == TY_U64 || isUnsignedInt32(rTy)) else 0xac);
+        if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) b.writeByte(0xad if isUnsignedInt32(rTy) else 0xac);
         else if (lhs.resolvedType == TY_F32 && rTy == TY_F64) b.writeByte(0xb6);
         else if (lhs.resolvedType == TY_F64 && rTy != TY_F64) {
           if (rTy == TY_F32) b.writeByte(0xbb);
@@ -681,7 +639,7 @@ export extend EmitState {
         let rNode = node.right;
         this.emitExpr(rNode);
         let rTy = rNode.resolvedType if rNode != null else TY_I32;
-        if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) b.writeByte(0xad if (lhs.resolvedType == TY_U64 || isUnsignedInt32(rTy)) else 0xac);
+        if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) b.writeByte(0xad if isUnsignedInt32(rTy) else 0xac);
         else if (lhs.resolvedType == TY_F32 && rTy == TY_F64) b.writeByte(0xb6);
         else if (lhs.resolvedType == TY_F64 && rTy != TY_F64) {
           if (rTy == TY_F32) b.writeByte(0xbb);
@@ -703,7 +661,7 @@ export extend EmitState {
         let rNode = node.right;
         this.emitExpr(rNode);
         let rTy = rNode.resolvedType if rNode != null else TY_I32;
-        if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) b.writeByte(0xad if (lhs.resolvedType == TY_U64 || isUnsignedInt32(rTy)) else 0xac);
+        if ((lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) b.writeByte(0xad if isUnsignedInt32(rTy) else 0xac);
         else if (lhs.resolvedType == TY_F32 && rTy == TY_F64) b.writeByte(0xb6);
         else if (lhs.resolvedType == TY_F64 && rTy != TY_F64) {
           if (rTy == TY_F32) b.writeByte(0xbb);
@@ -1105,6 +1063,10 @@ export extend EmitState {
       }
       return;
     }
+    if (node.resolvedIdx == BUILTIN_THREAD_ID_X || node.resolvedIdx == BUILTIN_THREAD_ID_Y || node.resolvedIdx == BUILTIN_THREAD_ID_Z) {
+      b.writeByte(0x41); b.writeByte(0x00);
+      return;
+    }
     if (node.resolvedIdx == -39) {
       // workgroupLoadF32(idx) -> drop idx, push f32.const 0.0 fallback on CPU/WASM
       let fc = node.firstChild;
@@ -1419,9 +1381,10 @@ export extend EmitState {
           this.emitExpr(pr);
           let rTy = pr.resolvedType;
           if ((prop.resolvedType == TY_I64 || prop.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) {
-            b2.writeByte(0xad if (prop.resolvedType == TY_U64 || isUnsignedInt32(rTy)) else 0xac);
+            b2.writeByte(0xad if isUnsignedInt32(rTy) else 0xac);
           }
-          this.emitStore(prop.resolvedType, -1, prop.resolvedIdx);
+          let propAlign = 0 if (prop.op & 4) != 0 else -1;
+          this.emitStore(prop.resolvedType, propAlign, prop.resolvedIdx);
           b2.writeByte(0x21); emitU32(b2, this.scratchLocal);
         }
         prop = prop.next;
@@ -1534,6 +1497,10 @@ export extend EmitState {
     }
 
     if (k == NodeKind.Ident) {
+      if (node.resolvedType == TY_NEVER) {
+        b.writeByte(0x00); // unreachable
+        return;
+      }
       if (node.resolvedIdx >= 0) {
         b.writeByte(0x20); // local.get
         emitU32(b, node.resolvedIdx);
@@ -1571,6 +1538,17 @@ export extend EmitState {
     }
     if (k == NodeKind.Ternary) {
       this.emitExpr(node.left);
+      if (node.resolvedType == TY_NEVER) {
+        b.writeByte(0x04); b.writeByte(0x40); // if (void)
+        this.blockDepth += 1;
+        this.emitExpr(node.right);
+        b.writeByte(0x05);
+        this.emitExpr(node.extra);
+        b.writeByte(0x0b);
+        this.blockDepth -= 1;
+        b.writeByte(0x00); // unreachable
+        return;
+      }
       b.writeByte(0x04); b.writeByte(wasmValType(node.resolvedType));
       this.blockDepth += 1;
       this.emitExpr(node.right);
@@ -1590,7 +1568,8 @@ export extend EmitState {
         }
         return;
       }
-      this.emitLoad(node.resolvedType, -1, node.resolvedIdx);
+      let memAlign = 0 if (node.op & 4) != 0 else -1;
+      this.emitLoad(node.resolvedType, memAlign, node.resolvedIdx);
       return;
     }
 

@@ -4,18 +4,16 @@
 // signed exponents in [-7, +7] encoded as ((e + 7) & 15) ^ 7 so that
 // DIM_ZERO == 0 represents dimensionless (0, 0, 0, 0, 0).
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
-import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 
 export const DIM_ZERO: i32 = 0;
+export const DIM_OVERFLOW: i32 = -1;
 
-function clampExp(e: i32): i32 {
-  if (e < -7) return -7;
-  if (e > 7) return 7;
-  return e;
+function expInRange(e: i32): bool {
+  return e >= -7 && e <= 7;
 }
 
 function encodeExp(e: i32): i32 {
-  return ((clampExp(e) + 7) & 15) ^ 7;
+  return ((e + 7) & 15) ^ 7;
 }
 
 function decodeExp(nibble: i32): i32 {
@@ -23,6 +21,9 @@ function decodeExp(nibble: i32): i32 {
 }
 
 export function packDim(l: i32, m: i32, t: i32, i: i32, k: i32): i32 {
+  if (!expInRange(l) || !expInRange(m) || !expInRange(t) || !expInRange(i) || !expInRange(k)) {
+    return DIM_OVERFLOW;
+  }
   return (
     encodeExp(l) |
     (encodeExp(m) << 4) |
@@ -39,6 +40,7 @@ export function dimI(d: i32): i32 { return decodeExp(d >> 12); }
 export function dimK(d: i32): i32 { return decodeExp(d >> 16); }
 
 export function dimAdd(a: i32, b: i32): i32 {
+  if (a < 0 || b < 0) return DIM_OVERFLOW;
   if (a == DIM_ZERO) return b;
   if (b == DIM_ZERO) return a;
   return packDim(
@@ -51,6 +53,7 @@ export function dimAdd(a: i32, b: i32): i32 {
 }
 
 export function dimSub(a: i32, b: i32): i32 {
+  if (a < 0 || b < 0) return DIM_OVERFLOW;
   if (b == DIM_ZERO) return a;
   return packDim(
     dimL(a) - dimL(b),
@@ -62,8 +65,10 @@ export function dimSub(a: i32, b: i32): i32 {
 }
 
 export function dimPow(a: i32, exp: i32): i32 {
+  if (a < 0) return DIM_OVERFLOW;
   if (exp == 0 || a == DIM_ZERO) return DIM_ZERO;
   if (exp == 1) return a;
+  if (exp < -7 || exp > 7) return DIM_OVERFLOW;
   return packDim(
     dimL(a) * exp,
     dimM(a) * exp,
@@ -73,68 +78,116 @@ export function dimPow(a: i32, exp: i32): i32 {
   );
 }
 
-export function parseUnitName(ptr: usize, len: i32, outDim: i32*, outScale: f64*): bool {
-  if (len <= 0 || ptr == 0) return false;
+export function parseUnitDim(ptr: usize, len: i32): i32 {
+  if (len <= 0 || ptr == 0) return -1;
   // Base SI units
   if (len == 1) {
     let c = (ptr as u8*)[0] as i32;
-    if (c == 'm') { outDim[0] = packDim(1, 0, 0, 0, 0); outScale[0] = 1.0; return true; }
-    if (c == 'g') { outDim[0] = packDim(0, 1, 0, 0, 0); outScale[0] = 0.001; return true; }
-    if (c == 's') { outDim[0] = packDim(0, 0, 1, 0, 0); outScale[0] = 1.0; return true; }
-    if (c == 'A') { outDim[0] = packDim(0, 0, 0, 1, 0); outScale[0] = 1.0; return true; }
-    if (c == 'K') { outDim[0] = packDim(0, 0, 0, 0, 1); outScale[0] = 1.0; return true; }
+    if (c == 'm') return packDim(1, 0, 0, 0, 0);
+    if (c == 'g') return packDim(0, 1, 0, 0, 0);
+    if (c == 's') return packDim(0, 0, 1, 0, 0);
+    if (c == 'A') return packDim(0, 0, 0, 1, 0);
+    if (c == 'K') return packDim(0, 0, 0, 0, 1);
     // Derived single-letter SI units
-    if (c == 'N') { outDim[0] = packDim(1, 1, -2, 0, 0); outScale[0] = 1.0; return true; }
-    if (c == 'J') { outDim[0] = packDim(2, 1, -2, 0, 0); outScale[0] = 1.0; return true; }
-    if (c == 'W') { outDim[0] = packDim(2, 1, -3, 0, 0); outScale[0] = 1.0; return true; }
-    if (c == 'V') { outDim[0] = packDim(2, 1, -3, -1, 0); outScale[0] = 1.0; return true; }
-    if (c == 'C') { outDim[0] = packDim(0, 0, 1, 1, 0); outScale[0] = 1.0; return true; }
-    if (c == 'F') { outDim[0] = packDim(-2, -1, 4, 2, 0); outScale[0] = 1.0; return true; }
-    if (c == 'H') { outDim[0] = packDim(2, 1, -2, -2, 0); outScale[0] = 1.0; return true; }
-    return false;
+    if (c == 'N') return packDim(1, 1, -2, 0, 0);
+    if (c == 'J') return packDim(2, 1, -2, 0, 0);
+    if (c == 'W') return packDim(2, 1, -3, 0, 0);
+    if (c == 'V') return packDim(2, 1, -3, -1, 0);
+    if (c == 'C') return packDim(0, 0, 1, 1, 0);
+    if (c == 'F') return packDim(-2, -1, 4, 2, 0);
+    if (c == 'H') return packDim(2, 1, -2, -2, 0);
+    return -1;
   }
   if (len == 2) {
-    if (bytesSliceEqual(ptr, 2, "kg" as usize, 2)) { outDim[0] = packDim(0, 1, 0, 0, 0); outScale[0] = 1.0; return true; }
-    if (bytesSliceEqual(ptr, 2, "mg" as usize, 2)) { outDim[0] = packDim(0, 1, 0, 0, 0); outScale[0] = 0.000001; return true; }
-    if (bytesSliceEqual(ptr, 2, "km" as usize, 2)) { outDim[0] = packDim(1, 0, 0, 0, 0); outScale[0] = 1000.0; return true; }
-    if (bytesSliceEqual(ptr, 2, "cm" as usize, 2)) { outDim[0] = packDim(1, 0, 0, 0, 0); outScale[0] = 0.01; return true; }
-    if (bytesSliceEqual(ptr, 2, "mm" as usize, 2)) { outDim[0] = packDim(1, 0, 0, 0, 0); outScale[0] = 0.001; return true; }
-    if (bytesSliceEqual(ptr, 2, "um" as usize, 2)) { outDim[0] = packDim(1, 0, 0, 0, 0); outScale[0] = 0.000001; return true; }
-    if (bytesSliceEqual(ptr, 2, "ms" as usize, 2)) { outDim[0] = packDim(0, 0, 1, 0, 0); outScale[0] = 0.001; return true; }
-    if (bytesSliceEqual(ptr, 2, "us" as usize, 2)) { outDim[0] = packDim(0, 0, 1, 0, 0); outScale[0] = 0.000001; return true; }
-    if (bytesSliceEqual(ptr, 2, "ns" as usize, 2)) { outDim[0] = packDim(0, 0, 1, 0, 0); outScale[0] = 0.000000001; return true; }
-    if (bytesSliceEqual(ptr, 2, "mA" as usize, 2)) { outDim[0] = packDim(0, 0, 0, 1, 0); outScale[0] = 0.001; return true; }
-    if (bytesSliceEqual(ptr, 2, "kA" as usize, 2)) { outDim[0] = packDim(0, 0, 0, 1, 0); outScale[0] = 1000.0; return true; }
-    if (bytesSliceEqual(ptr, 2, "mV" as usize, 2)) { outDim[0] = packDim(2, 1, -3, -1, 0); outScale[0] = 0.001; return true; }
-    if (bytesSliceEqual(ptr, 2, "kV" as usize, 2)) { outDim[0] = packDim(2, 1, -3, -1, 0); outScale[0] = 1000.0; return true; }
-    if (bytesSliceEqual(ptr, 2, "mW" as usize, 2)) { outDim[0] = packDim(2, 1, -3, 0, 0); outScale[0] = 0.001; return true; }
-    if (bytesSliceEqual(ptr, 2, "kW" as usize, 2)) { outDim[0] = packDim(2, 1, -3, 0, 0); outScale[0] = 1000.0; return true; }
-    if (bytesSliceEqual(ptr, 2, "MW" as usize, 2)) { outDim[0] = packDim(2, 1, -3, 0, 0); outScale[0] = 1000000.0; return true; }
-    if (bytesSliceEqual(ptr, 2, "Hz" as usize, 2)) { outDim[0] = packDim(0, 0, -1, 0, 0); outScale[0] = 1.0; return true; }
-    if (bytesSliceEqual(ptr, 2, "Pa" as usize, 2)) { outDim[0] = packDim(-1, 1, -2, 0, 0); outScale[0] = 1.0; return true; }
-    if (bytesSliceEqual(ptr, 2, "kN" as usize, 2)) { outDim[0] = packDim(1, 1, -2, 0, 0); outScale[0] = 1000.0; return true; }
-    if (bytesSliceEqual(ptr, 2, "kJ" as usize, 2)) { outDim[0] = packDim(2, 1, -2, 0, 0); outScale[0] = 1000.0; return true; }
-    if (bytesSliceEqual(ptr, 2, "uF" as usize, 2)) { outDim[0] = packDim(-2, -1, 4, 2, 0); outScale[0] = 0.000001; return true; }
-    if (bytesSliceEqual(ptr, 2, "nF" as usize, 2)) { outDim[0] = packDim(-2, -1, 4, 2, 0); outScale[0] = 0.000000001; return true; }
-    if (bytesSliceEqual(ptr, 2, "mH" as usize, 2)) { outDim[0] = packDim(2, 1, -2, -2, 0); outScale[0] = 0.001; return true; }
-    if (bytesSliceEqual(ptr, 2, "uH" as usize, 2)) { outDim[0] = packDim(2, 1, -2, -2, 0); outScale[0] = 0.000001; return true; }
-    return false;
+    if (bytesSliceEqual(ptr, 2, "kg" as usize, 2) || bytesSliceEqual(ptr, 2, "mg" as usize, 2)) return packDim(0, 1, 0, 0, 0);
+    if (
+      bytesSliceEqual(ptr, 2, "km" as usize, 2) ||
+      bytesSliceEqual(ptr, 2, "cm" as usize, 2) ||
+      bytesSliceEqual(ptr, 2, "mm" as usize, 2) ||
+      bytesSliceEqual(ptr, 2, "um" as usize, 2)
+    ) return packDim(1, 0, 0, 0, 0);
+    if (
+      bytesSliceEqual(ptr, 2, "ms" as usize, 2) ||
+      bytesSliceEqual(ptr, 2, "us" as usize, 2) ||
+      bytesSliceEqual(ptr, 2, "ns" as usize, 2)
+    ) return packDim(0, 0, 1, 0, 0);
+    if (bytesSliceEqual(ptr, 2, "mA" as usize, 2) || bytesSliceEqual(ptr, 2, "kA" as usize, 2)) return packDim(0, 0, 0, 1, 0);
+    if (bytesSliceEqual(ptr, 2, "mV" as usize, 2) || bytesSliceEqual(ptr, 2, "kV" as usize, 2)) return packDim(2, 1, -3, -1, 0);
+    if (
+      bytesSliceEqual(ptr, 2, "mW" as usize, 2) ||
+      bytesSliceEqual(ptr, 2, "kW" as usize, 2) ||
+      bytesSliceEqual(ptr, 2, "MW" as usize, 2)
+    ) return packDim(2, 1, -3, 0, 0);
+    if (bytesSliceEqual(ptr, 2, "Hz" as usize, 2)) return packDim(0, 0, -1, 0, 0);
+    if (bytesSliceEqual(ptr, 2, "Pa" as usize, 2)) return packDim(-1, 1, -2, 0, 0);
+    if (bytesSliceEqual(ptr, 2, "kN" as usize, 2)) return packDim(1, 1, -2, 0, 0);
+    if (bytesSliceEqual(ptr, 2, "kJ" as usize, 2)) return packDim(2, 1, -2, 0, 0);
+    if (bytesSliceEqual(ptr, 2, "uF" as usize, 2) || bytesSliceEqual(ptr, 2, "nF" as usize, 2)) return packDim(-2, -1, 4, 2, 0);
+    if (bytesSliceEqual(ptr, 2, "mH" as usize, 2) || bytesSliceEqual(ptr, 2, "uH" as usize, 2)) return packDim(2, 1, -2, -2, 0);
+    return -1;
   }
   if (len == 3) {
-    if (bytesSliceEqual(ptr, 3, "Ohm" as usize, 3)) { outDim[0] = packDim(2, 1, -3, -2, 0); outScale[0] = 1.0; return true; }
-    if (bytesSliceEqual(ptr, 3, "kHz" as usize, 3)) { outDim[0] = packDim(0, 0, -1, 0, 0); outScale[0] = 1000.0; return true; }
-    if (bytesSliceEqual(ptr, 3, "MHz" as usize, 3)) { outDim[0] = packDim(0, 0, -1, 0, 0); outScale[0] = 1000000.0; return true; }
-    if (bytesSliceEqual(ptr, 3, "GHz" as usize, 3)) { outDim[0] = packDim(0, 0, -1, 0, 0); outScale[0] = 1000000000.0; return true; }
-    if (bytesSliceEqual(ptr, 3, "kPa" as usize, 3)) { outDim[0] = packDim(-1, 1, -2, 0, 0); outScale[0] = 1000.0; return true; }
-    if (bytesSliceEqual(ptr, 3, "MPa" as usize, 3)) { outDim[0] = packDim(-1, 1, -2, 0, 0); outScale[0] = 1000000.0; return true; }
-    return false;
+    if (bytesSliceEqual(ptr, 3, "Ohm" as usize, 3)) return packDim(2, 1, -3, -2, 0);
+    if (
+      bytesSliceEqual(ptr, 3, "kHz" as usize, 3) ||
+      bytesSliceEqual(ptr, 3, "MHz" as usize, 3) ||
+      bytesSliceEqual(ptr, 3, "GHz" as usize, 3)
+    ) return packDim(0, 0, -1, 0, 0);
+    if (bytesSliceEqual(ptr, 3, "kPa" as usize, 3) || bytesSliceEqual(ptr, 3, "MPa" as usize, 3)) return packDim(-1, 1, -2, 0, 0);
+    return -1;
   }
   if (len == 4) {
-    if (bytesSliceEqual(ptr, 4, "kOhm" as usize, 4)) { outDim[0] = packDim(2, 1, -3, -2, 0); outScale[0] = 1000.0; return true; }
-    if (bytesSliceEqual(ptr, 4, "MOhm" as usize, 4)) { outDim[0] = packDim(2, 1, -3, -2, 0); outScale[0] = 1000000.0; return true; }
-    return false;
+    if (bytesSliceEqual(ptr, 4, "kOhm" as usize, 4) || bytesSliceEqual(ptr, 4, "MOhm" as usize, 4)) return packDim(2, 1, -3, -2, 0);
+    return -1;
   }
-  return false;
+  return -1;
+}
+
+export function parseUnitScale(ptr: usize, len: i32): f64 {
+  if (len <= 0 || ptr == 0) return 1.0;
+  if (len == 1) {
+    let c = (ptr as u8*)[0] as i32;
+    if (c == 'g') return 0.001;
+    return 1.0;
+  }
+  if (len == 2) {
+    if (bytesSliceEqual(ptr, 2, "mg" as usize, 2)) return 0.000001;
+    if (bytesSliceEqual(ptr, 2, "km" as usize, 2)) return 1000.0;
+    if (bytesSliceEqual(ptr, 2, "cm" as usize, 2)) return 0.01;
+    if (bytesSliceEqual(ptr, 2, "mm" as usize, 2)) return 0.001;
+    if (bytesSliceEqual(ptr, 2, "um" as usize, 2)) return 0.000001;
+    if (bytesSliceEqual(ptr, 2, "ms" as usize, 2)) return 0.001;
+    if (bytesSliceEqual(ptr, 2, "us" as usize, 2)) return 0.000001;
+    if (bytesSliceEqual(ptr, 2, "ns" as usize, 2)) return 0.000000001;
+    if (bytesSliceEqual(ptr, 2, "mA" as usize, 2)) return 0.001;
+    if (bytesSliceEqual(ptr, 2, "kA" as usize, 2)) return 1000.0;
+    if (bytesSliceEqual(ptr, 2, "mV" as usize, 2)) return 0.001;
+    if (bytesSliceEqual(ptr, 2, "kV" as usize, 2)) return 1000.0;
+    if (bytesSliceEqual(ptr, 2, "mW" as usize, 2)) return 0.001;
+    if (bytesSliceEqual(ptr, 2, "kW" as usize, 2)) return 1000.0;
+    if (bytesSliceEqual(ptr, 2, "MW" as usize, 2)) return 1000000.0;
+    if (bytesSliceEqual(ptr, 2, "kN" as usize, 2)) return 1000.0;
+    if (bytesSliceEqual(ptr, 2, "kJ" as usize, 2)) return 1000.0;
+    if (bytesSliceEqual(ptr, 2, "uF" as usize, 2)) return 0.000001;
+    if (bytesSliceEqual(ptr, 2, "nF" as usize, 2)) return 0.000000001;
+    if (bytesSliceEqual(ptr, 2, "mH" as usize, 2)) return 0.001;
+    if (bytesSliceEqual(ptr, 2, "uH" as usize, 2)) return 0.000001;
+    return 1.0;
+  }
+  if (len == 3) {
+    if (bytesSliceEqual(ptr, 3, "kHz" as usize, 3)) return 1000.0;
+    if (bytesSliceEqual(ptr, 3, "MHz" as usize, 3)) return 1000000.0;
+    if (bytesSliceEqual(ptr, 3, "GHz" as usize, 3)) return 1000000000.0;
+    if (bytesSliceEqual(ptr, 3, "kPa" as usize, 3)) return 1000.0;
+    if (bytesSliceEqual(ptr, 3, "MPa" as usize, 3)) return 1000000.0;
+    return 1.0;
+  }
+  if (len == 4) {
+    if (bytesSliceEqual(ptr, 4, "kOhm" as usize, 4)) return 1000.0;
+    if (bytesSliceEqual(ptr, 4, "MOhm" as usize, 4)) return 1000000.0;
+    return 1.0;
+  }
+  return 1.0;
 }
 
 function isUnitSpace(c: i32): bool {
@@ -149,16 +202,13 @@ function isUnitDigit(c: i32): bool {
   return c >= 48 && c <= 57;
 }
 
-export function parseUnitExpr(ptr: usize, len: i32, outDim: i32*): bool {
-  if (ptr == 0 || len <= 0) return false;
+export function parseUnitExpr(ptr: usize, len: i32): i32 {
+  if (ptr == 0 || len <= 0) return -1;
   let bytes = ptr as u8*;
   let pos = 0;
   let curDim = DIM_ZERO;
   let isDiv = false;
   let sawAny = false;
-  let mark = scratchMark();
-  let tmpDim = scratchAlloc(4) as i32*;
-  let tmpScale = scratchAlloc(8) as f64*;
 
   while (pos < len) {
     while (pos < len && isUnitSpace(bytes[pos] as i32)) pos += 1;
@@ -174,14 +224,15 @@ export function parseUnitExpr(ptr: usize, len: i32, outDim: i32*): bool {
       while (pos < len && (isUnitAlpha(bytes[pos] as i32) || isUnitDigit(bytes[pos] as i32))) {
         pos += 1;
       }
-      if (!parseUnitName(ptr + (idStart as usize), pos - idStart, tmpDim, tmpScale)) {
-        scratchReset(mark);
-        return false;
-      }
-      fDim = tmpDim[0];
+      let tokPtr = ptr + (idStart as usize);
+      let tokLen = pos - idStart;
+      fDim = parseUnitDim(tokPtr, tokLen);
+      if (fDim < 0) return -1;
+      // Reject scaled/prefixed units (e.g., km, ms, cm, mV, g) in type annotations so unit
+      // types always represent canonical SI scale (1.0) with zero runtime conversion cost.
+      if (parseUnitScale(tokPtr, tokLen) != 1.0) return -1;
     } else {
-      scratchReset(mark);
-      return false;
+      return -1;
     }
 
     while (pos < len && isUnitSpace(bytes[pos] as i32)) pos += 1;
@@ -198,19 +249,18 @@ export function parseUnitExpr(ptr: usize, len: i32, outDim: i32*): bool {
       let expStart = pos;
       let expVal = 0;
       while (pos < len && isUnitDigit(bytes[pos] as i32)) {
-        expVal = expVal * 10 + ((bytes[pos] as i32) - 48);
+        if (expVal < 1000) expVal = expVal * 10 + ((bytes[pos] as i32) - 48);
         pos += 1;
       }
-      if (pos == expStart) {
-        scratchReset(mark);
-        return false;
-      }
+      if (pos == expStart) return -1;
       if (neg) expVal = -expVal;
       fDim = dimPow(fDim, expVal);
+      if (fDim < 0) return -1;
     }
 
     if (isDiv) curDim = dimSub(curDim, fDim);
     else curDim = dimAdd(curDim, fDim);
+    if (curDim < 0) return -1;
     sawAny = true;
 
     while (pos < len && isUnitSpace(bytes[pos] as i32)) pos += 1;
@@ -225,13 +275,10 @@ export function parseUnitExpr(ptr: usize, len: i32, outDim: i32*): bool {
       isDiv = true;
       pos += 1;
     } else {
-      scratchReset(mark);
-      return false;
+      return -1;
     }
   }
 
-  scratchReset(mark);
-  if (!sawAny) return false;
-  outDim[0] = curDim;
-  return true;
+  if (!sawAny) return -1;
+  return curDim;
 }

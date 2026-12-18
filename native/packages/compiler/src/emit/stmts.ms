@@ -29,7 +29,7 @@ export extend EmitState {
         let rTy = r.resolvedType;
         if ((node.resolvedType == TY_I64 || node.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) {
           let rUnsigned = rTy == TY_U32 || rTy == TY_USIZE || rTy == TY_U8 || rTy == TY_U16;
-          b.writeByte(0xad if (node.resolvedType == TY_U64 || rUnsigned) else 0xac);
+          b.writeByte(0xad if rUnsigned else 0xac);
         }
         this.localSet(node.resolvedIdx);
       } else if (node.intVal > 0) {
@@ -45,10 +45,25 @@ export extend EmitState {
 
     if (k == NodeKind.Return) {
       let l = node.left;
+      if (l != null && l.kind == NodeKind.Ident && l.resolvedType == TY_NEVER) {
+        b.writeByte(0x00); // unreachable
+        return;
+      }
       if (this.retValueSize > 0 && l != null) {
         let alignedRet = (this.retValueSize + 7) & ~7;
         this.emitExpr(l);
         this.localSet(this.scratchLocal);
+        let spillFn = this.scratchAllocFnIdx if this.scratchAllocFnIdx >= 0 else this.allocFnIdx;
+        if (alignedRet <= this.stackLimit) {
+          this.localGet(this.savedSpLocal);
+          this.i32Const(alignedRet);
+          this.i32Add();
+          this.i32Const(this.stackLimit);
+          b.writeByte(0x4d); // i32.le_u
+        } else {
+          this.i32Const(0);
+        }
+        b.writeByte(0x04); b.writeByte(0x7f); // if (result i32)
         this.localGet(this.savedSpLocal);
         this.localGet(this.scratchLocal);
         this.i32Const(this.retValueSize);
@@ -58,6 +73,46 @@ export extend EmitState {
         this.i32Add();
         this.globalSet(this.spGlobalIdx);
         this.localGet(this.savedSpLocal);
+        b.writeByte(0x05); // else
+        if (spillFn >= 0) {
+          this.i32Const(alignedRet);
+          b.writeByte(0x10); emitU32(b, spillFn);
+          this.localGet(this.savedSpLocal);
+          this.globalSet(this.spGlobalIdx);
+          this.localTee(this.savedSpLocal);
+          this.localGet(this.scratchLocal);
+          this.i32Const(this.retValueSize);
+          this.memCopy();
+          this.localGet(this.savedSpLocal);
+        } else {
+          this.localGet(this.savedSpLocal);
+          this.globalSet(this.spGlobalIdx);
+          let growPages = (alignedRet + 65535) >> 16;
+          if (growPages < 16) growPages = 16;
+          this.globalGet(this.bumpGlobalIdx);
+          this.i32Const(alignedRet);
+          this.i32Add();
+          b.writeByte(0x3f); b.writeByte(0x00); // memory.size
+          this.i32Const(16);
+          b.writeByte(0x74); // i32.shl
+          b.writeByte(0x4b); // i32.gt_u
+          b.writeByte(0x04); b.writeByte(0x40); // if (void)
+          this.i32Const(growPages);
+          b.writeByte(0x40); b.writeByte(0x00); // memory.grow
+          this.drop();
+          b.writeByte(0x0b); // end if
+          this.globalGet(this.bumpGlobalIdx);
+          this.localTee(this.savedSpLocal);
+          this.i32Const(alignedRet);
+          this.i32Add();
+          this.globalSet(this.bumpGlobalIdx);
+          this.localGet(this.savedSpLocal);
+          this.localGet(this.scratchLocal);
+          this.i32Const(this.retValueSize);
+          this.memCopy();
+          this.localGet(this.savedSpLocal);
+        }
+        b.writeByte(0x0b); // end if (result i32)
         this.ret();
         return;
       }

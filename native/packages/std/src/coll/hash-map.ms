@@ -5,7 +5,13 @@ import { alloc } from "@modelscript/std/mem/arena";
 import { Heap } from "@modelscript/std/mem/heap";
 import { rcRetain, rcRelease, rcStrongCount } from "@modelscript/std/mem/rc";
 import { hashInteger } from "@modelscript/std/core/hash";
+import { Iterator } from "@modelscript/std/core/iter";
 import { Option, none, some } from "@modelscript/std/core/option";
+
+export struct HashMapEntry<K, V> {
+  key: K;
+  value: V;
+}
 
 const SLOT_EMPTY: u8 = 0;
 const SLOT_USED: u8 = 1;
@@ -255,5 +261,104 @@ export class HashMap<K, V> {
       }
     }
     return true;
+  }
+
+  iter(): HashMapIter<K, V> {
+    return new HashMapIter<K, V>(this);
+  }
+
+  keysIter(): HashMapKeyIter<K, V> {
+    return new HashMapKeyIter<K, V>(this);
+  }
+
+  valuesIter(): HashMapValueIter<K, V> {
+    return new HashMapValueIter<K, V>(this);
+  }
+}
+
+export class HashMapIter<K, V> implements Iterator<HashMapEntry<K, V>> {
+  map: HashMap<K, V>;
+  idx: isize;
+
+  constructor(map: HashMap<K, V>) {
+    this.map = map;
+    this.idx = 0;
+    this.advance();
+  }
+
+  private advance(): void {
+    while (this.idx < this.map.cap && this.map.states[this.idx] != SLOT_USED) {
+      this.idx += 1;
+    }
+  }
+
+  hasNext(): bool {
+    return this.idx < this.map.cap;
+  }
+
+  next(): HashMapEntry<K, V> {
+    let i = this.idx;
+    let entry = HashMapEntry<K, V> { key: this.map.keys[i], value: this.map.values[i] };
+    this.idx = i + 1;
+    this.advance();
+    return entry;
+  }
+}
+
+export class HashMapKeyIter<K, V> implements Iterator<K> {
+  map: HashMap<K, V>;
+  idx: isize;
+
+  constructor(map: HashMap<K, V>) {
+    this.map = map;
+    this.idx = 0;
+    this.advance();
+  }
+
+  private advance(): void {
+    while (this.idx < this.map.cap && this.map.states[this.idx] != SLOT_USED) {
+      this.idx += 1;
+    }
+  }
+
+  hasNext(): bool {
+    return this.idx < this.map.cap;
+  }
+
+  next(): K {
+    let i = this.idx;
+    let k: K = this.map.keys[i];
+    this.idx = i + 1;
+    this.advance();
+    return k;
+  }
+}
+
+export class HashMapValueIter<K, V> implements Iterator<V> {
+  map: HashMap<K, V>;
+  idx: isize;
+
+  constructor(map: HashMap<K, V>) {
+    this.map = map;
+    this.idx = 0;
+    this.advance();
+  }
+
+  private advance(): void {
+    while (this.idx < this.map.cap && this.map.states[this.idx] != SLOT_USED) {
+      this.idx += 1;
+    }
+  }
+
+  hasNext(): bool {
+    return this.idx < this.map.cap;
+  }
+
+  next(): V {
+    let i = this.idx;
+    let v: V = this.map.values[i];
+    this.idx = i + 1;
+    this.advance();
+    return v;
   }
 }

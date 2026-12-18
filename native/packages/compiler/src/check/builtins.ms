@@ -42,12 +42,14 @@ import {
   StringLiteralEntry,
   StructInfo,
   TY_BOOL,
+  TY_ERROR,
   TY_F32,
   TY_F64,
   TY_I32,
   TY_I64,
   TY_NEVER,
   TY_STR,
+  TY_U32,
   TY_U64,
   TY_U8,
   TY_USIZE,
@@ -72,11 +74,12 @@ import {
   BUILTIN_FENCE,
   BUILTIN_IO_BARRIER,
   BUILTIN_LOAD,
-  BUILTIN_MEM_COPY,
-  BUILTIN_MEM_FILL,
   BUILTIN_STACK_ALLOC,
   BUILTIN_STORE,
   BUILTIN_SYMBOLIC,
+  BUILTIN_THREAD_ID_X,
+  BUILTIN_THREAD_ID_Y,
+  BUILTIN_THREAD_ID_Z,
   BUILTIN_THREAD_YIELD,
   BUILTIN_TRAP,
   BUILTIN_VOLATILE_LOAD,
@@ -86,9 +89,42 @@ import {
   CheckContext,
   typeByteSize,
 } from "../ir/symbols";
-import { checkError, checkErrorCode } from "./diag";
+import { CheckError, checkError, checkErrorCode } from "./diag";
+
+function isValidAtomicElemType(ty: i32): bool {
+  return (
+    ty == TY_I32 ||
+    ty == TY_U32 ||
+    ty == TY_I64 ||
+    ty == TY_U64 ||
+    ty == TY_USIZE
+  );
+}
 
 export extend CheckContext {
+  checkAtomicTypes(node: AstNode, ty: i32, fc: AstNode?, checkValArg: bool): i32 {
+    let physTy = this.unwrapPhysicalType(ty);
+    if (physTy != TY_ERROR && !isValidAtomicElemType(physTy)) {
+      checkErrorCode(node, CheckError.TypeMismatch, TY_I32, physTy);
+      return TY_ERROR;
+    }
+    if (fc != null && fc.resolvedType != TY_ERROR && !isPtrType(fc.resolvedType) && fc.resolvedType != TY_I32 && fc.resolvedType != TY_U32) {
+      checkErrorCode(fc, CheckError.TypeMismatch, TY_USIZE, fc.resolvedType);
+      return TY_ERROR;
+    }
+    if (checkValArg && node.extra == null && fc != null && fc.resolvedType == TY_USIZE) {
+      let valArg = fc.next;
+      if (valArg != null && valArg.resolvedType != TY_ERROR) {
+        let vPhys = this.unwrapPhysicalType(valArg.resolvedType);
+        if (!isValidAtomicElemType(vPhys)) {
+          checkErrorCode(valArg, CheckError.TypeMismatch, TY_I32, vPhys);
+          return TY_ERROR;
+        }
+      }
+    }
+    return physTy;
+  }
+
   checkBuiltinCall(node: AstNode, cp: usize, cl: i32): i32 {
     // __qty(val, unit)
     if (bytesSliceEqual(cp, cl, "__qty" as usize, 5)) {
@@ -128,7 +164,12 @@ export extend CheckContext {
         let pTy = fc.resolvedType;
         if (isPtrType(pTy)) ty = ptrElemType(pTy);
       }
-      let physTy = this.unwrapPhysicalType(ty);
+      let physTy = this.checkAtomicTypes(node, ty, fc, false);
+      if (physTy == TY_ERROR) {
+        node.resolvedIdx = BUILTIN_ATOMIC_LOAD;
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
       if (ex != null) ex.resolvedType = physTy;
       node.resolvedIdx = BUILTIN_ATOMIC_LOAD;
       node.resolvedType = physTy;
@@ -143,7 +184,8 @@ export extend CheckContext {
         let pTy = fc.resolvedType;
         if (isPtrType(pTy)) ty = ptrElemType(pTy);
       }
-      if (ex != null) ex.resolvedType = this.unwrapPhysicalType(ty);
+      let physTy = this.checkAtomicTypes(node, ty, fc, true);
+      if (ex != null && physTy != TY_ERROR) ex.resolvedType = physTy;
       node.resolvedIdx = BUILTIN_ATOMIC_STORE;
       node.resolvedType = TY_VOID;
       return TY_VOID;
@@ -157,7 +199,12 @@ export extend CheckContext {
         let pTy = fc.resolvedType;
         if (isPtrType(pTy)) ty = ptrElemType(pTy);
       }
-      let physTy = this.unwrapPhysicalType(ty);
+      let physTy = this.checkAtomicTypes(node, ty, fc, true);
+      if (physTy == TY_ERROR) {
+        node.resolvedIdx = BUILTIN_ATOMIC_CAS;
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
       if (ex != null) ex.resolvedType = physTy;
       node.resolvedIdx = BUILTIN_ATOMIC_CAS;
       node.resolvedType = physTy;
@@ -172,7 +219,12 @@ export extend CheckContext {
         let pTy = fc.resolvedType;
         if (isPtrType(pTy)) ty = ptrElemType(pTy);
       }
-      let physTy = this.unwrapPhysicalType(ty);
+      let physTy = this.checkAtomicTypes(node, ty, fc, true);
+      if (physTy == TY_ERROR) {
+        node.resolvedIdx = BUILTIN_ATOMIC_ADD;
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
       if (ex != null) ex.resolvedType = physTy;
       node.resolvedIdx = BUILTIN_ATOMIC_ADD;
       node.resolvedType = physTy;
@@ -186,12 +238,26 @@ export extend CheckContext {
     }
     // atomicWait32(ptr, expected, timeoutNs) -> -25
     if (bytesSliceEqual(cp, cl, "atomicWait32" as usize, 12)) {
+      let fc = node.firstChild;
+      if (fc != null && isTypedPtr(fc.resolvedType)) {
+        let ePhys = this.unwrapPhysicalType(ptrElemType(fc.resolvedType));
+        if (ePhys != TY_ERROR && ePhys != TY_I32 && ePhys != TY_U32 && ePhys != TY_USIZE) {
+          checkErrorCode(fc, CheckError.TypeMismatch, TY_I32, ePhys);
+        }
+      }
       node.resolvedIdx = BUILTIN_ATOMIC_WAIT;
       node.resolvedType = TY_I32;
       return TY_I32;
     }
     // atomicNotify(ptr, count) -> -26
     if (bytesSliceEqual(cp, cl, "atomicNotify" as usize, 12)) {
+      let fc = node.firstChild;
+      if (fc != null && isTypedPtr(fc.resolvedType)) {
+        let ePhys = this.unwrapPhysicalType(ptrElemType(fc.resolvedType));
+        if (ePhys != TY_ERROR && ePhys != TY_I32 && ePhys != TY_U32 && ePhys != TY_USIZE) {
+          checkErrorCode(fc, CheckError.TypeMismatch, TY_I32, ePhys);
+        }
+      }
       node.resolvedIdx = BUILTIN_ATOMIC_NOTIFY;
       node.resolvedType = TY_I32;
       return TY_I32;
@@ -227,7 +293,12 @@ export extend CheckContext {
         let pTy = fc.resolvedType;
         if (isPtrType(pTy)) ty = ptrElemType(pTy);
       }
-      let physTy = this.unwrapPhysicalType(ty);
+      let physTy = this.checkAtomicTypes(node, ty, fc, true);
+      if (physTy == TY_ERROR) {
+        node.resolvedIdx = rmwIdx;
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
       if (ex != null) ex.resolvedType = physTy;
       node.resolvedIdx = rmwIdx;
       node.resolvedType = physTy;
@@ -235,6 +306,13 @@ export extend CheckContext {
     }
     // atomicWait64(ptr, expected, timeoutNs) -> -52
     if (bytesSliceEqual(cp, cl, "atomicWait64" as usize, 12)) {
+      let fc = node.firstChild;
+      if (fc != null && isTypedPtr(fc.resolvedType)) {
+        let ePhys = this.unwrapPhysicalType(ptrElemType(fc.resolvedType));
+        if (ePhys != TY_ERROR && ePhys != TY_I64 && ePhys != TY_U64) {
+          checkErrorCode(fc, CheckError.TypeMismatch, TY_I64, ePhys);
+        }
+      }
       node.resolvedIdx = BUILTIN_ATOMIC_WAIT64;
       node.resolvedType = TY_I32;
       return TY_I32;
@@ -281,12 +359,12 @@ export extend CheckContext {
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // thread_id_x / y / z -> -30, -31, -32
+    // thread_id_x / y / z -> BUILTIN_THREAD_ID_X / Y / Z
     if (cl == 11 && bytesSliceEqual(cp, 10, "thread_id_" as usize, 10)) {
       let axis = (cp as u8*)[10];
-      if (axis == 'x') { node.resolvedIdx = BUILTIN_MEM_COPY; node.resolvedType = TY_I32; return TY_I32; }
-      if (axis == 'y') { node.resolvedIdx = BUILTIN_MEM_FILL; node.resolvedType = TY_I32; return TY_I32; }
-      if (axis == 'z') { node.resolvedIdx = -32; node.resolvedType = TY_I32; return TY_I32; }
+      if (axis == 'x') { node.resolvedIdx = BUILTIN_THREAD_ID_X; node.resolvedType = TY_I32; return TY_I32; }
+      if (axis == 'y') { node.resolvedIdx = BUILTIN_THREAD_ID_Y; node.resolvedType = TY_I32; return TY_I32; }
+      if (axis == 'z') { node.resolvedIdx = BUILTIN_THREAD_ID_Z; node.resolvedType = TY_I32; return TY_I32; }
     }
     // workgroup_id_x -> -33
     if (bytesSliceEqual(cp, cl, "workgroup_id_x" as usize, 14)) {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Portable whole-file operations (`@modelscript/std/fs`). Stage0-safe; richer APIs live in `fs/file`.
-import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { alloc } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import {
   OPEN_CREATE,
@@ -56,23 +56,19 @@ export function writeFile(pathPtr: usize, pathLen: usize, dataPtr: usize, dataLe
 // (use `fs/file`'s `readAllToView` for a `Result`).
 export function readFileToStringView(path: StringView): StringView {
   let cap: usize = 65536;
-  let mark = scratchMark();
   while (true) {
-    let tmpBuf = scratchAlloc(cap);
+    let tmpBuf = alloc(cap);
     let n = readFile(path.data as usize, path.len as usize, tmpBuf, cap);
     if (n == -2) {
-      scratchReset(mark);
       cap = cap * 2;
       continue;
     }
     if (n < 0) {
-      scratchReset(mark);
       return StringView.new(0, -1);
     }
     let outBuf = alloc(n + 1);
     copyBytes(outBuf, tmpBuf, n as usize);
     (outBuf as u8*)[n] = 0 as u8;
-    scratchReset(mark);
     return StringView.new(outBuf, n);
   }
 }

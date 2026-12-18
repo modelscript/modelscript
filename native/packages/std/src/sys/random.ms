@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Random numbers (`@modelscript/std/sys/random`): OS entropy and a fast seedable xorshift64* generator.
-import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { alloc } from "@modelscript/std/mem/arena";
 import { Error } from "@modelscript/std/core/error";
 import { fillRandomBytes } from "@modelscript/std/sys/pal/wasi-random";
 
@@ -24,13 +24,11 @@ export class Random {
 
   static fromSystem(): Random {
     let r = new Random();
-    let mark = scratchMark();
-    let buf = scratchAlloc(8);
+    let buf = alloc(8);
     if (fillRandomBytes(buf, 8) == 0) {
       let seed = (buf as u64*)[0];
       if (seed != (0 as u64)) r.state = seed;
     }
-    scratchReset(mark);
     return r;
   }
 

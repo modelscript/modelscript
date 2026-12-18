@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
+import { diagErrorAtFileId } from "../diag";
 import { AstNode, DECL_FLAG_EXPORT, DECL_FLAG_STATIC, NodeKind, appendChild, makeIdent, makeType, makeTypeView, newNode } from "../ir/ast";
 import {
   TK_AMP,
@@ -948,6 +950,10 @@ export function lowerMmioDecl(prog: AstNode, mn: AstNode): void {
   let devName = mn.nameView();
 
   let svUsize = StringView.fromCString("usize" as usize);
+  let svU8 = StringView.fromCString("u8" as usize);
+  let svI8 = StringView.fromCString("i8" as usize);
+  let svU16 = StringView.fromCString("u16" as usize);
+  let svI16 = StringView.fromCString("i16" as usize);
   let svU32 = StringView.fromCString("u32" as usize);
   let svU64 = StringView.fromCString("u64" as usize);
   let svI64 = StringView.fromCString("i64" as usize);
@@ -1056,6 +1062,12 @@ export function lowerMmioDecl(prog: AstNode, mn: AstNode): void {
     let regOff = reg.intVal;
     let regAcc = reg.op; // 0 = rw, 1 = ro, 2 = wo
     let isReg64 = regTy != null && (regTy.hasName(svU64) || regTy.hasName(svI64));
+    let regBits = 32;
+    if (regTy != null) {
+      if (regTy.hasName(svU8) || regTy.hasName(svI8)) regBits = 8;
+      else if (regTy.hasName(svU16) || regTy.hasName(svI16)) regBits = 16;
+      else if (isReg64) regBits = 64;
+    }
     let workTyName = svU64 if isReg64 else svU32;
 
     // On <Dev>: <REG>(): <Dev>_<REG> { return <Dev>_<REG> { addr: this.base + (<off> as usize) }; }
@@ -1141,6 +1153,23 @@ export function lowerMmioDecl(prog: AstNode, mn: AstNode): void {
       let fName = fld.nameView();
       let lo = fld.intVal;
       let width = fld.op;
+      if (lo < 0 || width <= 0 || lo >= regBits || width > regBits - lo) {
+        let mb = new ByteBuffer(128);
+        mb.writeString("mmio bitfield '" as u8*);
+        mb.writeView(fName);
+        mb.writeString("' bit range [" as u8*);
+        mb.writeDecimalI32(lo);
+        if (width != 1) {
+          mb.writeString(".." as u8*);
+          mb.writeDecimalI32(lo + width);
+        }
+        mb.writeString("] exceeds register width (" as u8*);
+        mb.writeDecimalI32(regBits);
+        mb.writeString(" bits)" as u8*);
+        diagErrorAtFileId(fld.fileId, fLn, fCl, mb.toView());
+        fld = nextFld;
+        continue;
+      }
       let mask32 = 0;
       let invMask32 = 0;
       let mask64: i64 = 0i64;

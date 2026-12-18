@@ -34,8 +34,8 @@ export class Once {
   callOnce(f: () => void): void {
     if (this.isDone()) return;
     if (this.begin()) {
+      defer this.finish();
       f();
-      this.finish();
       return;
     }
     let spins: i32 = 0;

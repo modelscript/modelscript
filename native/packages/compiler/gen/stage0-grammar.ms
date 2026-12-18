@@ -7,7 +7,7 @@ import {
   TK_RETURN, TK_STRUCT, TK_SWITCH, TK_TRUE, TK_WHILE
 } from "../../../tools/bootstrap/lexer";
 
-export const GR_RULE_COUNT: i32 = 138;
+export const GR_RULE_COUNT: i32 = 148;
 export const GR_KW_COUNT: i32 = 27;
 
 export function classifyGeneratedKeyword(ptr: usize, len: i32): i32 {

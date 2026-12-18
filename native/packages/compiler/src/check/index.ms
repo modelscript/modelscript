@@ -2,10 +2,8 @@
 // Statement, CFG/dominator, declaration, and whole-program type checking.
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
-import { AstNode, NodeKind } from "../ir/ast";
+import { AstNode, NodeKind, newNode } from "../ir/ast";
 import {
-  arrayElemType,
-  arrayLen,
   FieldInfo,
   FunctionInfo,
   GlobalInfo,
@@ -38,7 +36,7 @@ import {
   NarrowPathEntry,
   typeByteSize,
 } from "../ir/symbols";
-import { checkError, checkErrorCode, exitOnCheckErrors, setAccumulateErrors } from "./diag";
+import { CheckError, checkError, checkErrorCode, exitOnCheckErrors, setAccumulateErrors } from "./diag";
 import { isRaiiAliasName } from "./exprs";
 
 function setBit(arr: usize, words: i32, row: i32, bit: i32): void {
@@ -243,6 +241,56 @@ export extend CheckContext {
       let buckets = this.fnBuckets as usize*;
       f.hashNext = buckets[bIdx];
       buckets[bIdx] = fnPtr;
+    }
+  }
+
+  snapshotUnmovedOwnLocals(outCount: i32*): usize* {
+    outCount[0] = 0;
+    if (this.writeEmitMeta) return 0 as usize*;
+    let nSnap = 0;
+    let cur = this.firstLocal;
+    while (cur != 0) {
+      let l = (cur as LocalInfo);
+      if (isOwnType(l.typeId) && l.moved == 0) nSnap += 1;
+      cur = l.next;
+    }
+    if (nSnap <= 0) return 0 as usize*;
+    let snapPtrs = alloc(nSnap * 4) as usize*;
+    let si = 0;
+    cur = this.firstLocal;
+    while (cur != 0 && si < nSnap) {
+      let l = (cur as LocalInfo);
+      if (isOwnType(l.typeId) && l.moved == 0) {
+        let dup = false;
+        for (let di = 0; di < si; di++) {
+          if ((snapPtrs[di] as LocalInfo).localIdx == l.localIdx) {
+            dup = true;
+            break;
+          }
+        }
+        if (!dup) {
+          snapPtrs[si] = cur;
+          si += 1;
+        }
+      }
+      cur = l.next;
+    }
+    outCount[0] = si;
+    return snapPtrs;
+  }
+
+  checkLoopMovedOwnLocals(loopNode: AstNode, snapPtrs: usize*, nSnap: i32): void {
+    for (let i = 0; i < nSnap; i++) {
+      let l = (snapPtrs[i] as LocalInfo);
+      if (l.moved != 0) {
+        let diagNode = newNode(loopNode.kind, loopNode.line, loopNode.col);
+        diagNode.endLine = loopNode.endLine;
+        diagNode.endCol = loopNode.endCol;
+        diagNode.fileId = loopNode.fileId;
+        diagNode.namePtr = l.namePtr;
+        diagNode.nameLen = l.nameLen;
+        checkErrorCode(diagNode, CheckError.UseAfterMove, 0, 0);
+      }
     }
   }
 
@@ -480,6 +528,9 @@ export extend CheckContext {
       return;
     }
     if (k == NodeKind.While) {
+      let ownSnapCountBox = alloc(4) as i32*;
+      ownSnapCountBox[0] = 0;
+      let ownSnapPtrs = this.snapshotUnmovedOwnLocals(ownSnapCountBox) if node.op == 0 else (0 as usize*);
       let condNode = node.left;
       let condTy = this.unwrapNewtype(this.checkExpr(condNode));
       if (condNode != null && condTy != TY_ERROR && (condTy == TY_VOID || condTy == TY_STR || isStructId(condTy))) {
@@ -493,11 +544,16 @@ export extend CheckContext {
       this.loopDepth -= 1;
       this.popScopeLocals(this.scopeDepth);
       this.scopeDepth -= 1;
+      if (ownSnapCountBox[0] > 0 && !stmtAlwaysReturns(node.right)) {
+        this.checkLoopMovedOwnLocals(node, ownSnapPtrs, ownSnapCountBox[0]);
+      }
       return;
     }
     if (k == NodeKind.For) {
       this.scopeDepth += 1;
       if (node.extra != null) this.checkStmt(node.extra);
+      let ownSnapCountBox = alloc(4) as i32*;
+      let ownSnapPtrs = this.snapshotUnmovedOwnLocals(ownSnapCountBox);
       let condNode = node.left;
       if (condNode != null) {
         let condTy = this.unwrapNewtype(this.checkExpr(condNode));
@@ -516,6 +572,9 @@ export extend CheckContext {
         this.scopeDepth -= 1;
       }
       this.loopDepth -= 1;
+      if (ownSnapCountBox[0] > 0 && !stmtAlwaysReturns(node.firstChild)) {
+        this.checkLoopMovedOwnLocals(node, ownSnapPtrs, ownSnapCountBox[0]);
+      }
       this.popScopeLocals(this.scopeDepth);
       this.scopeDepth -= 1;
       return;
@@ -654,12 +713,20 @@ function resolveDeclIsPacked(decl: AstNode): i32 {
 }
 
 function resolveDeclExplicitAlign(decl: AstNode): i32 {
-  let res = (decl.intVal >> 8) & 255;
-  if (!isPowerOfTwo(res)) res = 0;
+  let raw = (decl.intVal >> 8) & 255;
+  let res = 0;
+  if (raw != 0) {
+    if (isPowerOfTwo(raw)) res = raw;
+    else checkErrorCode(decl, CheckError.InvalidAlign, 0, 0);
+  }
   let an = decl.extra;
   while (an != null) {
-    if (bytesSliceEqual(an.namePtr, an.nameLen, "align" as usize, 5) && isPowerOfTwo(an.intVal)) {
-      if (an.intVal > res) res = an.intVal;
+    if (bytesSliceEqual(an.namePtr, an.nameLen, "align" as usize, 5)) {
+      if (isPowerOfTwo(an.intVal)) {
+        if (an.intVal > res) res = an.intVal;
+      } else {
+        checkErrorCode(an, CheckError.InvalidAlign, 0, 0);
+      }
     } else if (bytesSliceEqual(an.namePtr, an.nameLen, "repr" as usize, 4)) {
       let arg = an.firstChild;
       while (arg != null) {
@@ -669,12 +736,13 @@ function resolveDeclExplicitAlign(decl: AstNode): i32 {
           if (
             cal != null &&
             cal.kind == NodeKind.Ident &&
-            bytesSliceEqual(cal.namePtr, cal.nameLen, "align" as usize, 5) &&
-            a0 != null &&
-            a0.kind == NodeKind.Int &&
-            isPowerOfTwo(a0.intVal)
+            bytesSliceEqual(cal.namePtr, cal.nameLen, "align" as usize, 5)
           ) {
-            if (a0.intVal > res) res = a0.intVal;
+            if (a0 != null && a0.kind == NodeKind.Int && isPowerOfTwo(a0.intVal)) {
+              if (a0.intVal > res) res = a0.intVal;
+            } else {
+              checkErrorCode(a0 if a0 != null else arg, CheckError.InvalidAlign, 0, 0);
+            }
           }
         }
         arg = arg.next;
@@ -708,22 +776,67 @@ function stmtHasBreak(stmt: AstNode?): bool {
   return false;
 }
 
-function stmtAlwaysReturns(stmt: AstNode?): bool {
+function stmtHasNonErrorBreak(stmt: AstNode?): bool {
+  if (stmt == null) return false;
+  let node = stmt;
+  let k = node.kind;
+  if (k == NodeKind.Break) return node.op == 0;
+  if (k == NodeKind.While || k == NodeKind.For) return false;
+  if (k == NodeKind.Block) {
+    let cur = node.firstChild;
+    while (cur != null) {
+      if (stmtHasNonErrorBreak(cur)) return true;
+      cur = cur.next;
+    }
+    return false;
+  }
+  if (k == NodeKind.If) {
+    return stmtHasNonErrorBreak(node.right) || stmtHasNonErrorBreak(node.extra);
+  }
+  if (k == NodeKind.Defer) {
+    return stmtHasNonErrorBreak(node.left);
+  }
+  return false;
+}
+
+function stmtAlwaysReturnsImpl(stmt: AstNode?, allowErrBreak: bool): bool {
   if (stmt == null) return false;
   let node = stmt;
   let k = node.kind;
   if (k == NodeKind.Return || k == NodeKind.Throw) return true;
+  if (allowErrBreak && k == NodeKind.Break && node.op == 1) return true;
   if (k == NodeKind.Block) {
     let cur = node.firstChild;
     while (cur != null) {
-      if (stmtAlwaysReturns(cur)) return true;
+      if (stmtAlwaysReturnsImpl(cur, allowErrBreak)) return true;
+      // Lowered `try { body } catch (e) { handler }`: synthetic `while (true)` (`op == 1`)
+      // immediately followed by `if (__try_caughtN) { handler }`.
+      if (cur.kind == NodeKind.While && cur.op == 1) {
+        let wb = cur.right;
+        let tryBody = wb.firstChild if wb != null else null;
+        if (tryBody != null && !stmtHasNonErrorBreak(tryBody)) {
+          if (!stmtHasBreak(tryBody) && stmtAlwaysReturnsImpl(tryBody, false)) {
+            return true;
+          }
+          let nxt = cur.next;
+          if (
+            stmtAlwaysReturnsImpl(tryBody, true) &&
+            nxt != null &&
+            nxt.kind == NodeKind.If &&
+            nxt.right != null &&
+            stmtAlwaysReturnsImpl(nxt.right, allowErrBreak)
+          ) {
+            return true;
+          }
+        }
+      }
       cur = cur.next;
     }
     return false;
   }
   if (k == NodeKind.If) {
     if (node.right != null && node.extra != null) {
-      return stmtAlwaysReturns(node.right) && stmtAlwaysReturns(node.extra);
+      return stmtAlwaysReturnsImpl(node.right, allowErrBreak) && stmtAlwaysReturnsImpl(node.extra, allowErrBreak);
     }
     return false;
   }
@@ -764,6 +877,10 @@ function stmtAlwaysReturns(stmt: AstNode?): bool {
     }
   }
   return false;
+}
+
+function stmtAlwaysReturns(stmt: AstNode?): bool {
+  return stmtAlwaysReturnsImpl(stmt, false);
 }
 
 function stmtAlwaysExitsLoop(stmt: AstNode?): bool {
@@ -1049,21 +1166,8 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
                 }
               }
             } else if (isArrayType(physFTy)) {
-              let elemTy = arrayElemType(physFTy);
-              let aLen = arrayLen(physFTy);
-              let elemSz = typeByteSize(ctx.unwrapNewtype(elemTy));
-              let elemAl = elemSz;
-              if (isStructId(elemTy)) {
-                let estPtr = ctx.findStructById(elemTy - TY_STRUCT_BASE);
-                if (estPtr != 0) {
-                  let est = estPtr as StructInfo;
-                  if (est.isValue != 0 && est.size > 0) {
-                    elemSz = est.size;
-                    elemAl = est.align;
-                  }
-                }
-              }
-              fSize = elemSz * aLen;
+              fSize = ctx.inlineTypeSize(physFTy);
+              let elemAl = ctx.inlineTypeAlign(physFTy);
               fAlign = 1 if isPacked != 0 else elemAl;
               fInline = 1;
             }

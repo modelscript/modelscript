@@ -47,3 +47,17 @@ export class Mutex {
     atomicNotify(this.state, 1);
   }
 }
+
+// RAII scope guard that locks a `Mutex` on construction and unlocks it on scope exit.
+export class MutexGuard {
+  private mutex: Mutex;
+
+  constructor(m: Mutex) {
+    this.mutex = m;
+    m.lock();
+  }
+
+  destructor() {
+    this.mutex.unlock();
+  }
+}

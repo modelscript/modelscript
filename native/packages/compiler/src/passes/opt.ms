@@ -1304,7 +1304,7 @@ class OptPass {
           ((op == TK_STAR && v == 0) || (op == TK_AMP && v == 0)) &&
           isPureExpr(ln, 0) &&
           !(ln.kind == NodeKind.Int && ln.intVal64 != (ln.intVal as i64)) &&
-          lh != HINT_INT
+          lh == HINT_I32
         ) {
           setIntInPlace(n, 0);
           return;
@@ -1338,7 +1338,8 @@ class OptPass {
         }
         if (
           ((op == TK_STAR && v == 0) || (op == TK_AMP && v == 0)) &&
-          isPureExpr(rn, 0)
+          isPureExpr(rn, 0) &&
+          rh == HINT_I32
         ) {
           setIntInPlace(n, 0);
           return;

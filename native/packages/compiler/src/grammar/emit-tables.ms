@@ -55,7 +55,7 @@ function emitLexiconAliases(
   let emitted: i32 = 0;
   let relSymPtr: usize = symPtr + baseDelta;
   for (let i: i32 = 0; i < symCount; i++) {
-    let hdr: SymbolicBlockHeader = (relSymPtr + ((i * 24) as usize)) as SymbolicBlockHeader;
+    let hdr: SymbolicBlockHeader = (relSymPtr + ((i * sizeof(SymbolicBlockHeader)) as usize)) as SymbolicBlockHeader;
     let blkName: usize = reloc(hdr.blkPtr, baseDelta);
     if (!symLitEq(blkName, hdr.blkLen, "lexicon")) continue;
     let cur = relocNodePtr(hdr.firstExpr, 0);
@@ -130,7 +130,7 @@ export function emitLanguageCstKindsMs(
   let formatsFirstExpr: usize = 0;
   let relSymPtr: usize = symPtr + baseDelta;
   for (let i: i32 = 0; i < symCount; i++) {
-    let hdr: SymbolicBlockHeader = (relSymPtr + ((i * 24) as usize)) as SymbolicBlockHeader;
+    let hdr: SymbolicBlockHeader = (relSymPtr + ((i * sizeof(SymbolicBlockHeader)) as usize)) as SymbolicBlockHeader;
     let blkName: usize = reloc(hdr.blkPtr, baseDelta);
     if (symLitEq(blkName, hdr.blkLen, "rules") && rulesFirstExpr == 0) {
       rulesFirstExpr = hdr.firstExpr;
@@ -227,7 +227,7 @@ export function emitLanguageTablesBlob(
   let formatsFirstExpr: usize = 0;
   let relSymPtr: usize = symPtr + baseDelta;
   for (let i: i32 = 0; i < symCount; i++) {
-    let hdr: SymbolicBlockHeader = (relSymPtr + ((i * 24) as usize)) as SymbolicBlockHeader;
+    let hdr: SymbolicBlockHeader = (relSymPtr + ((i * sizeof(SymbolicBlockHeader)) as usize)) as SymbolicBlockHeader;
     let blkName: usize = reloc(hdr.blkPtr, baseDelta);
     if (symLitEq(blkName, hdr.blkLen, "rules") && rulesFirstExpr == 0) {
       rulesFirstExpr = hdr.firstExpr;

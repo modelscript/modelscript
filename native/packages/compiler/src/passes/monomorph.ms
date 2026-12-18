@@ -20,6 +20,11 @@ class TypeBinding {
   next: TypeBinding?;
 }
 
+class ConstShadow {
+  name: StringView;
+  next: ConstShadow?;
+}
+
 class MonomorphSpec {
   name: StringView;
   next: MonomorphSpec?;
@@ -106,34 +111,192 @@ function findTypeBinding(bindings: TypeBinding?, name: StringView): AstNode? {
   return null;
 }
 
-function cloneAstSubst(node: AstNode?, bindings: TypeBinding?, depth: i32): AstNode? {
+function isConstShadowed(shadows: ConstShadow?, name: StringView): bool {
+  let cur = shadows;
+  while (cur != null) {
+    if (cur.name.equals(name)) return true;
+    cur = cur.next;
+  }
+  return false;
+}
+
+function pushConstShadow(shadows: ConstShadow?, name: StringView): ConstShadow? {
+  if (name.len <= 0) return shadows;
+  return ConstShadow { name: name, next: shadows };
+}
+
+function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: ConstShadow?, depth: i32): AstNode? {
   if (node == null || depth > 96) return null;
   let src = node;
   if (src.kind == NodeKind.TypeNamed) {
     let boundTy = findTypeBinding(bindings, src.nameView());
     if (boundTy != null && src.firstChild == null) {
-      return cloneAstSubst(boundTy, null, depth + 1);
+      return cloneAstSubstScoped(boundTy, null, null, depth + 1);
     }
+    let dstTy = newNode(src.kind, src.line, src.col);
+    copyAstNodeScalars(dstTy, src);
+    dstTy.right = cloneAstSubstScoped(src.right, bindings, null, depth + 1);
+    let chTy = src.firstChild;
+    while (chTy != null) {
+      appendChild(dstTy, cloneAstSubstScoped(chTy, bindings, null, depth + 1));
+      chTy = chTy.next;
+    }
+    return dstTy;
   }
   if (src.kind == NodeKind.Ident) {
-    let boundVal = findTypeBinding(bindings, src.nameView());
-    if (boundVal != null && boundVal.kind == NodeKind.Int) {
-      let cInt = newNode(NodeKind.Int, src.line, src.col);
-      copyAstNodeScalars(cInt, boundVal);
-      return cInt;
+    if (!isConstShadowed(shadows, src.nameView())) {
+      let boundVal = findTypeBinding(bindings, src.nameView());
+      if (boundVal != null && boundVal.kind == NodeKind.Int) {
+        let cInt = newNode(NodeKind.Int, src.line, src.col);
+        copyAstNodeScalars(cInt, boundVal);
+        return cInt;
+      }
     }
+  }
+  if (src.kind == NodeKind.Fn) {
+    let dstFn = newNode(src.kind, src.line, src.col);
+    copyAstNodeScalars(dstFn, src);
+    let fnShadows = shadows;
+    let tpTail: AstNode? = null;
+    let tpCur = src.left;
+    while (tpCur != null) {
+      let tpClone = cloneAstSubstScoped(tpCur, null, null, depth + 1);
+      if (tpClone != null) {
+        tpClone.next = null;
+        if (tpTail == null) dstFn.left = tpClone;
+        else tpTail.next = tpClone;
+        tpTail = tpClone;
+      }
+      if (depth > 0 && tpCur.nameLen > 0) {
+        fnShadows = pushConstShadow(fnShadows, tpCur.nameView());
+      }
+      tpCur = tpCur.next;
+    }
+    dstFn.extra = cloneAstSubstScoped(src.extra, bindings, null, depth + 1);
+    dstFn.throwsType = cloneAstSubstScoped(src.throwsType, bindings, null, depth + 1);
+    let pCur = src.firstChild;
+    while (pCur != null) {
+      appendChild(dstFn, cloneAstSubstScoped(pCur, bindings, shadows, depth + 1));
+      if (pCur.kind == NodeKind.Param && pCur.nameLen > 0) {
+        fnShadows = pushConstShadow(fnShadows, pCur.nameView());
+      }
+      pCur = pCur.next;
+    }
+    let tnTail: AstNode? = null;
+    let tnCur = src.typeNode;
+    while (tnCur != null) {
+      let tnClone = cloneAstSubstScoped(tnCur, bindings, fnShadows, depth + 1);
+      if (tnClone != null) {
+        tnClone.next = null;
+        if (tnTail == null) dstFn.typeNode = tnClone;
+        else tnTail.next = tnClone;
+        tnTail = tnClone;
+      }
+      tnCur = tnCur.next;
+    }
+    dstFn.right = cloneAstSubstScoped(src.right, bindings, fnShadows, depth + 1);
+    return dstFn;
+  }
+  if (src.kind == NodeKind.Lambda) {
+    let dstLam = newNode(src.kind, src.line, src.col);
+    copyAstNodeScalars(dstLam, src);
+    dstLam.extra = cloneAstSubstScoped(src.extra, bindings, null, depth + 1);
+    let lamShadows = shadows;
+    let pCur = src.firstChild;
+    while (pCur != null) {
+      appendChild(dstLam, cloneAstSubstScoped(pCur, bindings, shadows, depth + 1));
+      if (pCur.kind == NodeKind.Param && pCur.nameLen > 0) {
+        lamShadows = pushConstShadow(lamShadows, pCur.nameView());
+      }
+      pCur = pCur.next;
+    }
+    dstLam.right = cloneAstSubstScoped(src.right, bindings, lamShadows, depth + 1);
+    return dstLam;
+  }
+  if (src.kind == NodeKind.Block) {
+    let dstBlk = newNode(src.kind, src.line, src.col);
+    copyAstNodeScalars(dstBlk, src);
+    let blkShadows = shadows;
+    let ch = src.firstChild;
+    while (ch != null) {
+      appendChild(dstBlk, cloneAstSubstScoped(ch, bindings, blkShadows, depth + 1));
+      if ((ch.kind == NodeKind.Let || ch.kind == NodeKind.Signal || ch.kind == NodeKind.Derived) && ch.nameLen > 0) {
+        blkShadows = pushConstShadow(blkShadows, ch.nameView());
+      }
+      ch = ch.next;
+    }
+    return dstBlk;
+  }
+  if (src.kind == NodeKind.For) {
+    let dstFor = newNode(src.kind, src.line, src.col);
+    copyAstNodeScalars(dstFor, src);
+    let forShadows = shadows;
+    let initSrc = src.extra;
+    if (initSrc != null) {
+      dstFor.extra = cloneAstSubstScoped(initSrc, bindings, forShadows, depth + 1);
+      if (initSrc.kind == NodeKind.Let && initSrc.nameLen > 0) {
+        forShadows = pushConstShadow(forShadows, initSrc.nameView());
+      }
+    }
+    dstFor.left = cloneAstSubstScoped(src.left, bindings, forShadows, depth + 1);
+    dstFor.right = cloneAstSubstScoped(src.right, bindings, forShadows, depth + 1);
+    let ch = src.firstChild;
+    while (ch != null) {
+      appendChild(dstFor, cloneAstSubstScoped(ch, bindings, forShadows, depth + 1));
+      ch = ch.next;
+    }
+    return dstFor;
+  }
+  if (src.kind == NodeKind.ForIn) {
+    let dstFi = newNode(src.kind, src.line, src.col);
+    copyAstNodeScalars(dstFi, src);
+    dstFi.left = cloneAstSubstScoped(src.left, bindings, shadows, depth + 1);
+    let fiShadows = pushConstShadow(shadows, src.nameView()) if src.nameLen > 0 else shadows;
+    dstFi.right = cloneAstSubstScoped(src.right, bindings, fiShadows, depth + 1);
+    return dstFi;
+  }
+  if (src.kind == NodeKind.Try) {
+    let dstTry = newNode(src.kind, src.line, src.col);
+    copyAstNodeScalars(dstTry, src);
+    dstTry.left = cloneAstSubstScoped(src.left, bindings, shadows, depth + 1);
+    let tryShadows = shadows;
+    if ((src.op == 1 || src.op == 3) && src.nameLen > 0) {
+      tryShadows = pushConstShadow(tryShadows, src.nameView());
+    }
+    dstTry.right = cloneAstSubstScoped(src.right, bindings, tryShadows, depth + 1);
+    return dstTry;
+  }
+  if (src.kind == NodeKind.Comp) {
+    let dstComp = newNode(src.kind, src.line, src.col);
+    copyAstNodeScalars(dstComp, src);
+    dstComp.right = cloneAstSubstScoped(src.right, bindings, shadows, depth + 1);
+    let cShadows = pushConstShadow(shadows, src.nameView()) if src.nameLen > 0 else shadows;
+    dstComp.left = cloneAstSubstScoped(src.left, bindings, cShadows, depth + 1);
+    dstComp.extra = cloneAstSubstScoped(src.extra, bindings, cShadows, depth + 1);
+    return dstComp;
   }
   let dst = newNode(src.kind, src.line, src.col);
   copyAstNodeScalars(dst, src);
-  dst.typeNode = cloneAstSubst(src.typeNode, bindings, depth + 1);
-  dst.throwsType = cloneAstSubst(src.throwsType, bindings, depth + 1);
-  dst.left = cloneAstSubst(src.left, bindings, depth + 1);
-  dst.right = cloneAstSubst(src.right, bindings, depth + 1);
+  let tnTail2: AstNode? = null;
+  let tnCur2 = src.typeNode;
+  while (tnCur2 != null) {
+    let tnClone2 = cloneAstSubstScoped(tnCur2, bindings, null, depth + 1);
+    if (tnClone2 != null) {
+      tnClone2.next = null;
+      if (tnTail2 == null) dst.typeNode = tnClone2;
+      else tnTail2.next = tnClone2;
+      tnTail2 = tnClone2;
+    }
+    tnCur2 = tnCur2.next;
+  }
+  dst.throwsType = cloneAstSubstScoped(src.throwsType, bindings, null, depth + 1);
+  dst.left = cloneAstSubstScoped(src.left, bindings, shadows, depth + 1);
+  dst.right = cloneAstSubstScoped(src.right, bindings, shadows, depth + 1);
   // `extra` can hold a list (explicit type arguments chained through `next`): clone the whole chain.
   let exTail: AstNode? = null;
   let exCur = src.extra;
   while (exCur != null) {
-    let exClone = cloneAstSubst(exCur, bindings, depth + 1);
+    let exClone = cloneAstSubstScoped(exCur, bindings, shadows, depth + 1);
     if (exClone != null) {
       exClone.next = null;
       if (exTail == null) dst.extra = exClone;
@@ -144,7 +307,7 @@ function cloneAstSubst(node: AstNode?, bindings: TypeBinding?, depth: i32): AstN
   }
   let ch = src.firstChild;
   while (ch != null) {
-    appendChild(dst, cloneAstSubst(ch, bindings, depth + 1));
+    appendChild(dst, cloneAstSubstScoped(ch, bindings, shadows, depth + 1));
     ch = ch.next;
   }
   let callee = dst.left;
@@ -169,6 +332,10 @@ function cloneAstSubst(node: AstNode?, bindings: TypeBinding?, depth: i32): AstN
     }
   }
   return dst;
+}
+
+function cloneAstSubst(node: AstNode?, bindings: TypeBinding?, depth: i32): AstNode? {
+  return cloneAstSubstScoped(node, bindings, null, depth);
 }
 
 function buildBindings(paramHead: AstNode?, argHead: AstNode?): TypeBinding? {
@@ -390,6 +557,124 @@ function demangleArg(prog: AstNode?, seg: StringView): AstNode? {
   return makePrimTypeNode(seg, 1, 1);
 }
 
+function containsAstNode(root: AstNode?, target: AstNode, depth: i32): bool {
+  if (root == null || depth > 80) return false;
+  let n = root;
+  if ((n as usize) == (target as usize)) return true;
+  if (containsAstNode(n.left, target, depth + 1)) return true;
+  if (containsAstNode(n.right, target, depth + 1)) return true;
+  if (
+    (n.kind == NodeKind.If || n.kind == NodeKind.Ternary || n.kind == NodeKind.For || n.kind == NodeKind.Slice) &&
+    containsAstNode(n.extra, target, depth + 1)
+  ) {
+    return true;
+  }
+  let ch = n.firstChild;
+  while (ch != null) {
+    if (containsAstNode(ch, target, depth + 1)) return true;
+    ch = ch.next;
+  }
+  return false;
+}
+
+function letOrParamType(prog: AstNode?, curFn: AstNode?, n: AstNode, depth: i32): AstNode? {
+  let tn = n.typeNode;
+  if (tn != null) return cloneAstSubst(tn, null, 0);
+  let nr = n.right;
+  if (n.kind == NodeKind.Let && nr != null) return inferExprTypeNode(prog, curFn, nr, depth + 8);
+  return null;
+}
+
+function findScopedVarType(
+  prog: AstNode?,
+  curFn: AstNode?,
+  node: AstNode?,
+  target: AstNode,
+  name: StringView,
+  depth: i32
+): AstNode? {
+  if (node == null || depth > 64) return null;
+  let n = node;
+  if (n.kind == NodeKind.Fn) {
+    if (n.right != null && containsAstNode(n.right, target, 0)) {
+      let inner = findScopedVarType(prog, curFn, n.right, target, name, depth + 1);
+      if (inner != null) return inner;
+    }
+    let p = n.firstChild;
+    while (p != null) {
+      if (p.kind == NodeKind.Param && p.hasName(name)) {
+        let pt = letOrParamType(prog, curFn, p, depth);
+        if (pt != null) return pt;
+      }
+      p = p.next;
+    }
+    return null;
+  }
+  if (n.kind == NodeKind.Block) {
+    let lastMatch: AstNode? = null;
+    let ch = n.firstChild;
+    while (ch != null) {
+      let c = ch;
+      if (containsAstNode(c, target, 0)) {
+        let inner = findScopedVarType(prog, curFn, c, target, name, depth + 1);
+        if (inner != null) return inner;
+        if (lastMatch != null) return letOrParamType(prog, curFn, lastMatch, depth);
+        return null;
+      }
+      if (c.kind == NodeKind.Let && c.hasName(name)) {
+        lastMatch = c;
+      }
+      ch = c.next;
+    }
+    if (lastMatch != null) return letOrParamType(prog, curFn, lastMatch, depth);
+    return null;
+  }
+  if (n.kind == NodeKind.For) {
+    if (n.firstChild != null && containsAstNode(n.firstChild, target, 0)) {
+      let inner = findScopedVarType(prog, curFn, n.firstChild, target, name, depth + 1);
+      if (inner != null) return inner;
+    }
+    let ex = n.extra;
+    if (ex != null && ex.kind == NodeKind.Let && ex.hasName(name)) {
+      let et = letOrParamType(prog, curFn, ex, depth);
+      if (et != null) return et;
+    }
+    return null;
+  }
+  if (n.kind == NodeKind.While) {
+    if (n.right != null && containsAstNode(n.right, target, 0)) {
+      return findScopedVarType(prog, curFn, n.right, target, name, depth + 1);
+    }
+    return null;
+  }
+  if (n.kind == NodeKind.If) {
+    if (n.right != null && containsAstNode(n.right, target, 0)) {
+      return findScopedVarType(prog, curFn, n.right, target, name, depth + 1);
+    }
+    if (n.extra != null && containsAstNode(n.extra, target, 0)) {
+      return findScopedVarType(prog, curFn, n.extra, target, name, depth + 1);
+    }
+    return null;
+  }
+  if (n.left != null && containsAstNode(n.left, target, 0)) {
+    let lres = findScopedVarType(prog, curFn, n.left, target, name, depth + 1);
+    if (lres != null) return lres;
+  }
+  if (n.right != null && containsAstNode(n.right, target, 0)) {
+    let rres = findScopedVarType(prog, curFn, n.right, target, name, depth + 1);
+    if (rres != null) return rres;
+  }
+  let ch2 = n.firstChild;
+  while (ch2 != null) {
+    if (containsAstNode(ch2, target, 0)) {
+      let cres = findScopedVarType(prog, curFn, ch2, target, name, depth + 1);
+      if (cres != null) return cres;
+    }
+    ch2 = ch2.next;
+  }
+  return null;
+}
+
 function findVarType(prog: AstNode?, curFn: AstNode?, node: AstNode?, name: StringView, depth: i32): AstNode? {
   if (node == null || depth > 48) return null;
   let n = node;
@@ -398,6 +683,10 @@ function findVarType(prog: AstNode?, curFn: AstNode?, node: AstNode?, name: Stri
     if (tn != null) return cloneAstSubst(tn, null, 0);
     let nr = n.right;
     if (n.kind == NodeKind.Let && nr != null) return inferExprTypeNode(prog, curFn, nr, depth + 8);
+  }
+  if (n.kind == NodeKind.For && n.extra != null) {
+    let er = findVarType(prog, curFn, n.extra, name, depth + 1);
+    if (er != null) return er;
   }
   let r = findVarType(prog, curFn, n.right, name, depth + 1);
   if (r != null) return r;
@@ -437,19 +726,30 @@ function memberType(prog: AstNode?, baseTy: AstNode?, name: StringView, isMethod
     }
     return null;
   }
-  let d = findConcreteDecl(prog, NodeKind.Struct, NodeKind.Class, bt.namePtr, bt.nameLen);
-  if (d == null) return null;
-  if (isMethod) {
-    let full = joinMethodNameSv(bt.nameView(), name);
-    let f = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, full.data as usize, full.len as i32);
-    if (f == null) return null;
-    return cloneAstSubst(f.extra, null, 0);
-  }
-  let m = d.firstChild;
-  while (m != null) {
-    let mn = m;
-    if (mn.kind == NodeKind.Field && mn.hasName(name)) return cloneAstSubst(mn.typeNode, null, 0);
-    m = mn.next;
+  let curTyName = bt.nameView();
+  let steps = 0;
+  while (steps < 32) {
+    let d = findConcreteDecl(prog, NodeKind.Struct, NodeKind.Class, curTyName.data as usize, curTyName.len as i32);
+    if (d == null) return null;
+    if (isMethod) {
+      let full = joinMethodNameSv(curTyName, name);
+      let f = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, full.data as usize, full.len as i32);
+      if (f != null) return cloneAstSubst(f.extra, null, 0);
+    } else {
+      let m = d.firstChild;
+      while (m != null) {
+        let mn = m;
+        if (mn.kind == NodeKind.Field && mn.hasName(name)) return cloneAstSubst(mn.typeNode, null, 0);
+        m = mn.next;
+      }
+    }
+    if (d.kind != NodeKind.Class) break;
+    let baseTy = d.right;
+    if (baseTy == null || baseTy.kind != NodeKind.TypeNamed || baseTy.nameLen <= 0) break;
+    let nextName = baseTy.nameView();
+    if (nextName.equals(curTyName)) break;
+    curTyName = nextName;
+    steps += 1;
   }
   return null;
 }
@@ -734,6 +1034,38 @@ function mangleThrowsSuffix(base: StringView, errTy: AstNode): StringView {
   return StringView.fromBytes(buf, pos);
 }
 
+function findMethodThrowsTypeInHierarchy(prog: AstNode, typeName: StringView, methodName: StringView): AstNode? {
+  let curName = typeName;
+  let steps = 0;
+  while (steps < 32) {
+    let mFull = joinMethodNameSv(curName, methodName);
+    let mFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, mFull.data as usize, mFull.len as i32);
+    if (mFn != null && mFn.throwsType != null) {
+      return cloneAstSubst(mFn.throwsType, null, 0);
+    }
+    let cls = findConcreteDecl(prog, NodeKind.Class, NodeKind.Class, curName.data as usize, curName.len as i32);
+    if (cls == null) break;
+    let baseTy = cls.right;
+    if (baseTy == null || baseTy.kind != NodeKind.TypeNamed || baseTy.nameLen <= 0) break;
+    let nextName = baseTy.nameView();
+    if (nextName.equals(curName)) break;
+    curName = nextName;
+    steps += 1;
+  }
+  let tr = findConcreteDecl(prog, NodeKind.Trait, NodeKind.Trait, typeName.data as usize, typeName.len as i32);
+  if (tr != null) {
+    let tm = tr.firstChild;
+    while (tm != null) {
+      let tmn = tm;
+      if (tmn.kind == NodeKind.Fn && tmn.hasName(methodName) && tmn.throwsType != null) {
+        return cloneAstSubst(tmn.throwsType, null, 0);
+      }
+      tm = tmn.next;
+    }
+  }
+  return null;
+}
+
 function findExprThrowingErrType(prog: AstNode, node: AstNode?, curFn: AstNode?, depth: i32): AstNode? {
   if (node == null || depth > 48) return null;
   let n = node;
@@ -766,10 +1098,20 @@ function findExprThrowingErrType(prog: AstNode, node: AstNode?, curFn: AstNode?,
         if (sFn != null && sFn.throwsType != null) return cloneAstSubst(sFn.throwsType, null, 0);
       }
       let rTy = inferExprTypeNode(prog, curFn, recv, 0);
-      if (rTy != null && rTy.kind == NodeKind.TypeNamed && rTy.firstChild == null) {
-        let mFull = joinMethodNameSv(rTy.nameView(), callee.nameView());
-        let mFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, mFull.data as usize, mFull.len as i32);
-        if (mFn != null && mFn.throwsType != null) return cloneAstSubst(mFn.throwsType, null, 0);
+      if (rTy != null && rTy.kind == NodeKind.TypeNamed) {
+        let rfc = rTy.firstChild;
+        if (
+          rfc != null &&
+          (rTy.hasName(StringView.fromCString("ptr" as usize)) ||
+            rTy.hasName(StringView.fromCString("opt" as usize)) ||
+            rTy.hasName(StringView.fromCString("__own" as usize)))
+        ) {
+          rTy = rfc;
+        }
+        if (rTy.firstChild == null) {
+          let mErr = findMethodThrowsTypeInHierarchy(prog, rTy.nameView(), callee.nameView());
+          if (mErr != null) return mErr;
+        }
       }
     }
   }
@@ -788,13 +1130,154 @@ function findExprThrowingErrType(prog: AstNode, node: AstNode?, curFn: AstNode?,
   return null;
 }
 
-function detectCallbackArgThrowsType(prog: AstNode, arg: AstNode?): AstNode? {
-  if (arg == null) return null;
+function findBoxTrampolineTargetFn(prog: AstNode, node: AstNode?, depth: i32): AstNode? {
+  if (node == null || depth > 32) return null;
+  let n = node;
+  if (n.kind == NodeKind.Call) {
+    let callee = n.left;
+    if (callee != null && callee.kind == NodeKind.Ident) {
+      let fn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, callee.namePtr, callee.nameLen);
+      if (fn != null) return fn;
+    }
+  }
+  let l = findBoxTrampolineTargetFn(prog, n.left, depth + 1);
+  if (l != null) return l;
+  let r = findBoxTrampolineTargetFn(prog, n.right, depth + 1);
+  if (r != null) return r;
+  let ch = n.firstChild;
+  while (ch != null) {
+    let cr = findBoxTrampolineTargetFn(prog, ch, depth + 1);
+    if (cr != null) return cr;
+    ch = ch.next;
+  }
+  return null;
+}
+
+function findClbBoxFnInNode(prog: AstNode, node: AstNode?, clbName: StringView, depth: i32): AstNode? {
+  if (node == null || depth > 48) return null;
+  let n = node;
+  if (n.kind == NodeKind.Assign) {
+    let lhs = n.left;
+    let rhs = n.right;
+    if (lhs != null && lhs.kind == NodeKind.Index && rhs != null) {
+      let arr = lhs.left;
+      let idx = lhs.right;
+      if (
+        arr != null &&
+        arr.kind == NodeKind.Ident &&
+        arr.hasName(clbName) &&
+        idx != null &&
+        idx.kind == NodeKind.Int &&
+        idx.intVal == 0
+      ) {
+        let rv: AstNode? = rhs;
+        while (rv != null && rv.kind == NodeKind.Cast) rv = rv.left;
+        if (rv != null && rv.kind == NodeKind.Call) {
+          let cal = rv.left;
+          let a0 = rv.firstChild;
+          if (
+            cal != null &&
+            cal.kind == NodeKind.Ident &&
+            cal.hasName(StringView.fromCString("fnAddr" as usize)) &&
+            a0 != null &&
+            a0.kind == NodeKind.Ident
+          ) {
+            return findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, a0.namePtr, a0.nameLen);
+          }
+        }
+      }
+    }
+  }
+  let l = findClbBoxFnInNode(prog, n.left, clbName, depth + 1);
+  if (l != null) return l;
+  let r = findClbBoxFnInNode(prog, n.right, clbName, depth + 1);
+  if (r != null) return r;
+  let ex = findClbBoxFnInNode(prog, n.extra, clbName, depth + 1);
+  if (ex != null) return ex;
+  let ch = n.firstChild;
+  while (ch != null) {
+    let cr = findClbBoxFnInNode(prog, ch, clbName, depth + 1);
+    if (cr != null) return cr;
+    ch = ch.next;
+  }
+  return null;
+}
+
+function detectLocalVarCallbackThrowsType(
+  prog: AstNode,
+  curFn: AstNode?,
+  node: AstNode?,
+  name: StringView,
+  depth: i32,
+  hops: i32
+): AstNode? {
+  if (node == null || depth > 48 || hops > 8) return null;
+  let n = node;
+  if (n.kind == NodeKind.Let && n.hasName(name) && n.right != null) {
+    let errTy = detectCallbackArgThrowsTypeDepth(prog, curFn, n.right, hops + 1);
+    if (errTy != null) return errTy;
+  } else if (n.kind == NodeKind.Assign && n.right != null) {
+    let al = n.left;
+    if (al != null && al.kind == NodeKind.Ident && al.hasName(name)) {
+      let errTy = detectCallbackArgThrowsTypeDepth(prog, curFn, n.right, hops + 1);
+      if (errTy != null) return errTy;
+    }
+  }
+  let l = detectLocalVarCallbackThrowsType(prog, curFn, n.left, name, depth + 1, hops);
+  if (l != null) return l;
+  let r = detectLocalVarCallbackThrowsType(prog, curFn, n.right, name, depth + 1, hops);
+  if (r != null) return r;
+  let ex = detectLocalVarCallbackThrowsType(prog, curFn, n.extra, name, depth + 1, hops);
+  if (ex != null) return ex;
+  let ch = n.firstChild;
+  while (ch != null) {
+    let cr = detectLocalVarCallbackThrowsType(prog, curFn, ch, name, depth + 1, hops);
+    if (cr != null) return cr;
+    ch = ch.next;
+  }
+  return null;
+}
+
+function detectCallbackArgThrowsTypeDepth(prog: AstNode, curFn: AstNode?, arg: AstNode?, hops: i32): AstNode? {
+  if (arg == null || hops > 8) return null;
+  let a = arg;
+  if (a.kind == NodeKind.Ternary) {
+    let tErr = detectCallbackArgThrowsTypeDepth(prog, curFn, a.right, hops + 1);
+    if (tErr != null) return tErr;
+    return detectCallbackArgThrowsTypeDepth(prog, curFn, a.extra, hops + 1);
+  }
   let targetFn: AstNode? = null;
-  if (arg.kind == NodeKind.Cast && arg.extLen > 0) {
-    targetFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, arg.extPtr, arg.extLen);
-  } else if (arg.kind == NodeKind.Ident) {
-    targetFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, arg.namePtr, arg.nameLen);
+  if (a.kind == NodeKind.Cast && a.extLen > 0) {
+    targetFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, a.extPtr, a.extLen);
+  } else if (a.kind == NodeKind.Cast && a.left != null) {
+    return detectCallbackArgThrowsTypeDepth(prog, curFn, a.left, hops + 1);
+  } else if (a.kind == NodeKind.Ident) {
+    let name = a.nameView();
+    if (name.startsWith(StringView.fromCString("_clb_" as usize)) && curFn != null) {
+      let boxFn = findClbBoxFnInNode(prog, curFn.right, name, 0);
+      if (boxFn != null && boxFn.right != null) {
+        targetFn = findBoxTrampolineTargetFn(prog, boxFn.right, 0);
+      }
+    }
+    if (targetFn == null) {
+      targetFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, a.namePtr, a.nameLen);
+    }
+    if (targetFn == null) {
+      if (curFn != null) {
+        let locErr = detectLocalVarCallbackThrowsType(prog, curFn, curFn.right, name, 0, hops);
+        if (locErr != null) return locErr;
+      }
+      let gc = prog.firstChild;
+      while (gc != null) {
+        let gd = gc;
+        if (gd.kind == NodeKind.GlobalLet && gd.hasName(name) && gd.right != null) {
+          let gErr = detectCallbackArgThrowsTypeDepth(prog, null, gd.right, hops + 1);
+          if (gErr != null) return gErr;
+        }
+        gc = gd.next;
+      }
+      return null;
+    }
   }
   if (targetFn == null) return null;
   if (targetFn.throwsType != null) {
@@ -810,10 +1293,14 @@ function detectCallbackArgThrowsType(prog: AstNode, arg: AstNode?): AstNode? {
   return null;
 }
 
-function findCallRethrowsErrType(prog: AstNode, call: AstNode): AstNode? {
+function detectCallbackArgThrowsType(prog: AstNode, curFn: AstNode?, arg: AstNode?): AstNode? {
+  return detectCallbackArgThrowsTypeDepth(prog, curFn, arg, 0);
+}
+
+function findCallRethrowsErrType(prog: AstNode, curFn: AstNode?, call: AstNode): AstNode? {
   let ac = call.firstChild;
   while (ac != null) {
-    let errTy = detectCallbackArgThrowsType(prog, ac);
+    let errTy = detectCallbackArgThrowsType(prog, curFn, ac);
     if (errTy != null) return errTy;
     ac = ac.next;
   }
@@ -1041,6 +1528,7 @@ class MonomorphPass {
                 this.elab.recordElabLocal(pn.nameView(), pn.typeNode, null);
                 pCur = pn.next;
               }
+              this.elab.lowerFnContracts(m);
               this.elab.boxMutCapturedInFn(m);
               this.elab.lowerStmtNode(m.right);
               this.elab.curFn = null;
@@ -1089,6 +1577,7 @@ class MonomorphPass {
               this.elab.recordElabLocal(pn.nameView(), pn.typeNode, null);
               pCur = pn.next;
             }
+            this.elab.lowerFnContracts(cn);
             this.elab.boxMutCapturedInFn(cn);
             this.elab.lowerStmtNode(cn.right);
             this.elab.curFn = null;
@@ -1127,7 +1616,7 @@ class MonomorphPass {
     if (typeArgs == null) return false;
     let rethrowsErrTy: AstNode? = null;
     if ((genFn.op & DECL_FLAG_RETHROWS) != 0) {
-      rethrowsErrTy = findCallRethrowsErrType(this.prog, call);
+      rethrowsErrTy = findCallRethrowsErrType(this.prog, curFn, call);
     }
     let s = this.specializeGenericFn(genFn, typeArgs, rethrowsErrTy);
     callee.namePtr = s.data as usize;
@@ -1382,7 +1871,7 @@ class MonomorphPass {
                 ac = ac.next;
               }
               if ((calleeFn.op & DECL_FLAG_RETHROWS) != 0 && calleeFn.throwsType == null) {
-                let reErr = findCallRethrowsErrType(this.prog, n);
+                let reErr = findCallRethrowsErrType(this.prog, curFn, n);
                 if (reErr != null) {
                   let s = this.specializeConcreteRethrowsFn(calleeFn, reErr);
                   callee.namePtr = s.data as usize;
@@ -1425,7 +1914,7 @@ class MonomorphPass {
                     ac = ac.next;
                   }
                   if ((mf.op & DECL_FLAG_RETHROWS) != 0 && mf.throwsType == null) {
-                    let reErr = findCallRethrowsErrType(this.prog, n);
+                    let reErr = findCallRethrowsErrType(this.prog, curFn, n);
                     if (reErr != null) {
                       let s = this.specializeConcreteRethrowsFn(mf, reErr);
                       callee.left = null;
@@ -1466,6 +1955,13 @@ class MonomorphPass {
                     this.specializeWithExpected(curFn, ac, pc.typeNode);
                     pc = pc.next;
                     ac = ac.next;
+                  }
+                  if ((sf.op & DECL_FLAG_RETHROWS) != 0 && sf.throwsType == null) {
+                    let reErr = findCallRethrowsErrType(this.prog, curFn, n);
+                    if (reErr != null) {
+                      let s = this.specializeConcreteRethrowsFn(sf, reErr);
+                      n.left = makeIdentView(s, callee.line, callee.col);
+                    }
                   }
                 }
               }
@@ -1798,7 +2294,8 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
       }
     }
     let eName = e.nameView();
-    let localTy = findVarType(prog, curFn, curFn, eName, 0);
+    let localTy = findScopedVarType(prog, curFn, curFn, e, eName, 0);
+    if (localTy == null) localTy = findVarType(prog, curFn, curFn, eName, 0);
     if (localTy != null) return localTy;
     let gc = prog.firstChild;
     while (gc != null) {
@@ -1864,11 +2361,18 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
       let baseNode = callee.left;
       if (callee.kind == NodeKind.Member && baseNode != null) {
         // `Type.method(...)` / `Type<A>.method(...)`: the base is a type name, not a value.
-        if (baseNode.kind == NodeKind.Ident && curFn != null && findVarType(prog, curFn, curFn, baseNode.nameView(), 0) == null) {
+        if (baseNode.kind == NodeKind.Ident && (curFn == null || findVarType(prog, curFn, curFn, baseNode.nameView(), 0) == null)) {
           let tyNode = makePrimTypeNode(baseNode.nameView(), 1, 1);
           let cex = callee.extra;
           if (cex != null) tyNode.firstChild = cloneAstChainSubst(cex);
-          return memberType(prog, tyNode, callee.nameView(), true);
+          let staticRet = memberType(prog, tyNode, callee.nameView(), true);
+          if (staticRet != null) return staticRet;
+          if (
+            callee.hasName(StringView.fromCString("new" as usize)) &&
+            findConcreteDecl(prog, NodeKind.Struct, NodeKind.Class, baseNode.namePtr, baseNode.nameLen) != null
+          ) {
+            return tyNode;
+          }
         }
         let base = inferExprTypeNode(prog, curFn, baseNode, depth + 1);
         if (base != null && base.kind == NodeKind.TypeNamed && base.firstChild == null) {

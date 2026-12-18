@@ -90,6 +90,9 @@ export struct EmitState {
   tidFnIdx: i32;
   typeCall1Idx: i32;
   typeCallRangeIdx: i32;
+  casPtrLocal: i32;
+  casOldLocal: i32;
+  casDesLocal: i32;
 }
 
 export function newBuf(cap: i32): usize {
@@ -231,6 +234,9 @@ function scanFnScratchFlags(nodePtr: usize, depth: i32): i32 {
   let k: i32 = n.kind;
   if (k == NK_RECORD_LIT || k == NK_ARRAY_LIT || (k == NK_UNARY && n.op == 999)) {
     fl = fl | 1;
+  }
+  if (k == NK_CALL && n.resolvedIdx == -22) {
+    fl = fl | 4;
   }
   if (n.left != 0) fl = fl | scanFnScratchFlags(n.left, depth + 1);
   if (n.right != 0) fl = fl | scanFnScratchFlags(n.right, depth + 1);
@@ -759,6 +765,64 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       emitExpr(st, node.firstChild);
       emitByte(b, 0x40);
       emitByte(b, 0x00);
+      return;
+    }
+    if (node.resolvedIdx == -20) {
+      // Stage-0 atomicLoad<i32>(ptr, order) -> plain i32.load
+      let a0 = node.firstChild;
+      let a1 = (a0 != 0 ? changetype<AstNode>(a0).next : 0);
+      emitExpr(st, a0);
+      if (a1 != 0 && changetype<AstNode>(a1).kind != NK_INT) {
+        emitExpr(st, a1);
+        emitByte(b, 0x1a); // drop
+      }
+      emitByte(b, 0x28); emitU32(b, 2); emitU32(b, 0);
+      return;
+    }
+    if (node.resolvedIdx == -21) {
+      // Stage-0 atomicStore<i32>(ptr, val, order) -> plain i32.store
+      let a0 = node.firstChild;
+      let a1 = (a0 != 0 ? changetype<AstNode>(a0).next : 0);
+      let a2 = (a1 != 0 ? changetype<AstNode>(a1).next : 0);
+      emitExpr(st, a0);
+      emitExpr(st, a1);
+      if (a2 != 0 && changetype<AstNode>(a2).kind != NK_INT) {
+        emitExpr(st, a2);
+        emitByte(b, 0x1a); // drop
+      }
+      emitByte(b, 0x36); emitU32(b, 2); emitU32(b, 0);
+      return;
+    }
+    if (node.resolvedIdx == -22) {
+      // Stage-0 atomicCas<i32>(ptr, expected, desired, order) -> single-threaded CAS returning old value
+      let a0 = node.firstChild;
+      let a1 = (a0 != 0 ? changetype<AstNode>(a0).next : 0);
+      let a2 = (a1 != 0 ? changetype<AstNode>(a1).next : 0);
+      let a3 = (a2 != 0 ? changetype<AstNode>(a2).next : 0);
+      emitExpr(st, a0);
+      emitByte(b, 0x21); emitU32(b, st.casPtrLocal); // local.set casPtr
+      emitExpr(st, a1);
+      emitExpr(st, a2);
+      emitByte(b, 0x21); emitU32(b, st.casDesLocal); // local.set casDes
+      if (a3 != 0 && changetype<AstNode>(a3).kind != NK_INT) {
+        emitExpr(st, a3);
+        emitByte(b, 0x1a); // drop
+      }
+      emitByte(b, 0x20); emitU32(b, st.casPtrLocal); // local.get casPtr
+      emitByte(b, 0x28); emitU32(b, 2); emitU32(b, 0); // i32.load
+      emitByte(b, 0x22); emitU32(b, st.casOldLocal); // local.tee casOld
+      emitByte(b, 0x46); // i32.eq (expected == old)
+      emitByte(b, 0x04); emitByte(b, 0x40); // if (void)
+      emitByte(b, 0x20); emitU32(b, st.casPtrLocal); // local.get casPtr
+      emitByte(b, 0x20); emitU32(b, st.casDesLocal); // local.get casDes
+      emitByte(b, 0x36); emitU32(b, 2); emitU32(b, 0); // i32.store
+      emitByte(b, 0x0b); // end
+      emitByte(b, 0x20); emitU32(b, st.casOldLocal); // local.get casOld
+      return;
+    }
+    if (node.resolvedIdx == -54) {
+      // Stage-0 threadId() -> i32.const 0
+      emitByte(b, 0x41); emitI32(b, 0);
       return;
     }
     if (node.resolvedIdx == -30) {
@@ -1352,7 +1416,8 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
         if (d.extLen > 0) scFlags = scFlags | 2;
         let needLit: bool = (scFlags & 1) != 0;
         let needPc: bool = (scFlags & 2) != 0;
-        let i32ScratchCnt: i32 = (needLit ? 1 : 0) + (needPc ? 1 : 0);
+        let needCas: bool = (scFlags & 4) != 0;
+        let i32ScratchCnt: i32 = (needLit ? 1 : 0) + (needPc ? 1 : 0) + (needCas ? 3 : 0);
         let localGroups: i32 = extraLocals + (i32ScratchCnt > 0 ? 1 : 0);
         emitU32(bodyBuf, localGroups);
         if (extraLocals > 0 && d.extPtr != 0) {
@@ -1372,6 +1437,11 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
           emitByte(bodyBuf, 0x7f);
           if (needLit) { st.scratchLocal = nextScratch; nextScratch += 1; }
           if (needPc) { st.pcLocal = nextScratch; nextScratch += 1; }
+          if (needCas) {
+            st.casPtrLocal = nextScratch; nextScratch += 1;
+            st.casOldLocal = nextScratch; nextScratch += 1;
+            st.casDesLocal = nextScratch; nextScratch += 1;
+          }
         }
 
         st.out = bodyBuf;

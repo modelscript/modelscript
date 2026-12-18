@@ -3,7 +3,7 @@
 //
 // `InputStream` / `OutputStream` are real interface types with `throws Error` error-return semantics.
 import { Error, ERROR_KIND_UNEXPECTED_EOF } from "@modelscript/std/core/error";
-import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
 
@@ -97,9 +97,7 @@ export function readAllToView(input: InputStream): StringView throws Error {
 
 // Copies `input` to `output` until end of stream. Returns the number of bytes copied.
 export function copyStream(input: InputStream, output: OutputStream): i64 throws Error {
-  let mark = scratchMark();
-  defer scratchReset(mark);
-  let chunk = scratchAlloc(4096) as u8*;
+  let chunk = alloc(4096) as u8*;
   let total: i64 = 0;
   while (true) {
     let n = input.read(chunk, 4096);

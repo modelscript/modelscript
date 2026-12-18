@@ -12,6 +12,7 @@ export const DECL_FLAG_PROTECTED: i32 = 64;
 export const DECL_FLAG_STATIC: i32 = 128;
 export const DECL_FLAG_OVERRIDE: i32 = 256;
 export const DECL_FLAG_RETHROWS: i32 = 512;
+export const DECL_FLAG_ASYNC: i32 = 1024;
 
 // Node kinds
 export enum NodeKind {
@@ -88,6 +89,10 @@ export enum NodeKind {
   MmioReg = 76,
   MmioField = 77,
   Contract = 78,
+  Signal = 79,
+  Derived = 80,
+  Effect = 81,
+  Await = 82,
 }
 
 export class AstNode {
@@ -127,6 +132,7 @@ export class AstNode {
   isProtected(): bool { return (this.op & DECL_FLAG_PROTECTED) != 0; }
   isOverride(): bool { return (this.op & DECL_FLAG_OVERRIDE) != 0; }
   isRethrows(): bool { return (this.op & DECL_FLAG_RETHROWS) != 0; }
+  isAsync(): bool { return (this.op & DECL_FLAG_ASYNC) != 0; }
   fnTypeParams(): AstNode? { return this.left; }
   fnRetType(): AstNode? { return this.extra; }
   fnBody(): AstNode? { return this.right; }

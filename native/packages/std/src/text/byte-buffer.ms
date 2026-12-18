@@ -3,7 +3,7 @@
 //
 // Naming: `writeDecimal*` / `writeHex*` append ASCII text; `writeU32` / `writeF32` / `writeF64` append the
 // little-endian binary encoding. Lengths and capacities are `isize` (signed) like every container in `coll`/`str`.
-import { alloc, scratchAlloc, scratchAllocPool, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { alloc, scratchAllocPool } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { growCapacity } from "@modelscript/std/core/num";
 import { StringView } from "@modelscript/std/text/string-view";
@@ -217,20 +217,14 @@ export class ByteBuffer {
   // Appends `v` narrowed to a little-endian binary32.
   writeF32(v: f64): void {
     this.ensure(4);
-    let mark = scratchMark();
-    let p = scratchAlloc(4) as f32*;
-    p[0] = v as f32;
-    this.writeBytes(p as u8*, 4);
-    scratchReset(mark);
+    store<f32>((this.data as usize) + (this.len as usize), v as f32);
+    this.len += 4;
   }
 
   writeF64(v: f64): void {
     this.ensure(8);
-    let mark = scratchMark();
-    let p = scratchAlloc(8) as f64*;
-    p[0] = v;
-    this.writeBytes(p as u8*, 8);
-    scratchReset(mark);
+    store<f64>((this.data as usize) + (this.len as usize), v);
+    this.len += 8;
   }
 }
 
@@ -238,9 +232,7 @@ export class ByteBuffer {
 export function writeToBuffer<T>(buffer: ByteBuffer, value: T): void {
   let size = sizeof(T);
   buffer.ensure(size);
-  let mark = scratchMark();
-  let p = scratchAlloc(size) as T*;
-  p[0] = value;
-  buffer.writeBytes(p as u8*, size);
-  scratchReset(mark);
+  let dst = ((buffer.data as usize) + (buffer.len as usize)) as T*;
+  dst[0] = value;
+  buffer.len += size;
 }

@@ -7,7 +7,7 @@ import {
   LEX_EOF,
   LEX_IDENT,
 } from "./lexer";
-import { glrIsPassThroughPrecRule } from "./disambig";
+import { glrActivePrecTable, glrIsPassThroughPrecRule, glrPruneStacksByPrec } from "./disambig";
 import {
   CST_ANON_LIST,
   CST_ERROR,
@@ -258,8 +258,9 @@ function glrStepWithContextual(
   idTok.start = tok.start;
   idTok.end = tok.end;
 
-  let idInput = cloneStackList(head, 4);
-  let kwHead = glrStepToken(tblPtr, arenaPtr, head, termIdx, tok, accOut);
+  let kwInput = cloneStackList(head, 64);
+  let idInput = cloneStackList(head, 64);
+  let kwHead = glrStepToken(tblPtr, arenaPtr, kwInput, termIdx, tok, accOut);
   let kwAcc = accOut[0];
   let idHead = glrStepToken(tblPtr, arenaPtr, idInput, identTermIdx, idTok, accOut);
   let idAcc = accOut[0];
@@ -277,7 +278,7 @@ function glrStepWithContextual(
     tail = (tail as GlrStack).next;
   }
   (tail as GlrStack).next = idHead;
-  return kwHead;
+  return glrPruneStacksByPrec(arenaPtr, kwHead, 64, glrActivePrecTable());
 }
 
 export function glrParse(
@@ -288,6 +289,7 @@ export function glrParse(
   termMapCount: i32
 ): i32 {
   let scMark = scratchMark();
+  defer scratchReset(scMark);
   let singleStack = newStack(64);
   pushFrame(singleStack, 0, -1);
   let activeHead = singleStack;
@@ -355,7 +357,7 @@ export function glrParse(
   while (steps < maxSteps) {
     steps += 1;
     let clampedIdx = tokIdx if tokIdx < tokCount else tokCount - 1;
-    let tok = (toksPtr + ((clampedIdx * 12) as usize)) as Token;
+    let tok = (toksPtr + ((clampedIdx * sizeof(Token)) as usize)) as Token;
     if (splitGtOffset > 0) {
       tok = makeSplitGtToken(synTokPtr, tok, gtTokKind, splitGtOffset);
     }
@@ -599,7 +601,7 @@ export function glrParse(
           hasPrevBackup = true;
           if (splitGtOffset > 0) {
             let curClamped = tokIdx if tokIdx < tokCount else tokCount - 1;
-            let curOrig = (toksPtr + ((curClamped * 12) as usize)) as Token;
+            let curOrig = (toksPtr + ((curClamped * sizeof(Token)) as usize)) as Token;
             if (curOrig.start + splitGtOffset + 1 < curOrig.end) {
               splitGtOffset += 1;
             } else {
@@ -617,7 +619,7 @@ export function glrParse(
           }
           steps += 1;
           let nextClamped = tokIdx if tokIdx < tokCount else tokCount - 1;
-          tok = (toksPtr + ((nextClamped * 12) as usize)) as Token;
+          tok = (toksPtr + ((nextClamped * sizeof(Token)) as usize)) as Token;
           if (splitGtOffset > 0) {
             tok = makeSplitGtToken(synTokPtr, tok, gtTokKind, splitGtOffset);
           }
@@ -654,7 +656,6 @@ export function glrParse(
         if (op == GlrAction.Accept) {
           let accNode = (sNodes as i32*)[sDepth - 1];
           for (let ei = 0; ei < errCount; ei++) arenaPtr.addChild(accNode, errNodes[ei]);
-          scratchReset(scMark);
           return accNode;
         }
 
@@ -716,7 +717,6 @@ export function glrParse(
 
     if (acceptedNode >= 0) {
       for (let ei = 0; ei < errCount; ei++) arenaPtr.addChild(acceptedNode, errNodes[ei]);
-      scratchReset(scMark);
       return acceptedNode;
     }
 
@@ -728,7 +728,6 @@ export function glrParse(
         let testAcc = accOut[0];
         if (testAcc >= 0) {
           for (let ei = 0; ei < errCount; ei++) arenaPtr.addChild(testAcc, errNodes[ei]);
-          scratchReset(scMark);
           return testAcc;
         }
         if (testHead != 0) {
@@ -761,7 +760,6 @@ export function glrParse(
             let eofErr = arenaPtr.newNode(CST_ERROR, eSpanStart, eSpanEnd);
             if (errCount < 256) { errNodes[errCount] = eofErr; errCount += 1; }
             for (let ei = 0; ei < errCount; ei++) arenaPtr.addChild(completedRoot, errNodes[ei]);
-            scratchReset(scMark);
             return completedRoot;
           }
         }
@@ -775,21 +773,20 @@ export function glrParse(
             }
           }
           for (let ei = 0; ei < errCount; ei++) arenaPtr.addChild(eRoot, errNodes[ei]);
-          scratchReset(scMark);
           return eRoot;
         }
-        scratchReset(scMark);
         return -1;
       }
 
       if (consecErrs == 0 && prevSavedHead != 0 && prevTokIdx == tokIdx - 1 && prevTokIdx >= 0) {
         let pTok = lex.tokenAt(prevTokIdx) as Token;
+        let isPrevIdent: bool = pTok.kind == LEX_IDENT || (hasContextual && lex.isContextualTok(pTok.kind));
         let isPrevDot: bool =
           pTok.end == pTok.start + 1 &&
           ((lex.srcPtr as u8*)[pTok.start] as i32) == '.';
-        if (pTok.kind == LEX_IDENT || isPrevDot) {
+        if (isPrevIdent || isPrevDot) {
           glrRecoverLocal(tblPtr, arenaPtr, prevSavedHead, lex, prevTokIdx, termMapPtr, termMapCount, rec);
-          if (rec.nextHead != 0 && ((pTok.kind == LEX_IDENT && rec.kind == RecoveryKind.Substitute && rec.cost <= 80) || (isPrevDot && (rec.kind == RecoveryKind.Delete || rec.kind == RecoveryKind.Substitute)))) {
+          if (rec.nextHead != 0 && ((isPrevIdent && rec.kind == RecoveryKind.Substitute && rec.cost <= 80) || (isPrevDot && (rec.kind == RecoveryKind.Delete || rec.kind == RecoveryKind.Substitute)))) {
             let errNodeP = arenaPtr.newNode(CST_ERROR, rec.errStart, rec.errEnd);
             if (errCount < 256) { errNodes[errCount] = errNodeP; errCount += 1; }
             consecErrs = 1;
@@ -802,7 +799,7 @@ export function glrParse(
         }
       }
 
-      if (savedHead != 0 && consecErrs < 2 && termIdx >= 0) {
+      if (savedHead != 0 && consecErrs < 2 && (termIdx >= 0 || isCtxTok)) {
         glrRecoverLocal(tblPtr, arenaPtr, savedHead, lex, tokIdx, termMapPtr, termMapCount, rec);
         if (rec.nextHead != 0) {
           let errNode = arenaPtr.newNode(CST_ERROR, rec.errStart, rec.errEnd);
@@ -885,7 +882,7 @@ export function glrParse(
     }
     if (splitGtOffset > 0) {
       let curClamped = tokIdx if tokIdx < tokCount else tokCount - 1;
-      let curOrig = (toksPtr + ((curClamped * 12) as usize)) as Token;
+      let curOrig = (toksPtr + ((curClamped * sizeof(Token)) as usize)) as Token;
       if (curOrig.start + splitGtOffset + 1 < curOrig.end) {
         splitGtOffset += 1;
       } else {
@@ -896,6 +893,5 @@ export function glrParse(
       tokIdx += 1;
     }
   }
-  scratchReset(scMark);
   return -1;
 }
