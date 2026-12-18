@@ -14,6 +14,7 @@ import {
   makeType,
   newNode,
 } from "../ir/ast";
+import { copyAstNodeScalars } from "../ir/clone";
 import {
   TK_ANDAND,
   TK_BANG,
@@ -1216,20 +1217,16 @@ export function makeElabAllocCall(bytesExpr: AstNode?, line: i32, col: i32): Ast
 export function cloneAstSubstIdent(node: AstNode?, oldPtr: usize, oldLen: i32, newPtr: usize, newLen: i32): AstNode? {
   if (node == null) return null;
   if (node.kind == NodeKind.Ident && bytesSliceEqual(node.namePtr, node.nameLen, oldPtr, oldLen)) {
-    return makeIdent(newPtr, newLen, node.line, node.col);
+    let id = makeIdent(newPtr, newLen, node.line, node.col);
+    id.endLine = node.endLine;
+    id.endCol = node.endCol;
+    id.fileId = node.fileId;
+    return id;
   }
   let dst = newNode(node.kind, node.line, node.col);
-  dst.op = node.op;
-  dst.intVal = node.intVal;
-  dst.intVal64 = node.intVal64;
-  dst.floatVal = node.floatVal;
-  dst.fileId = node.fileId;
-  dst.namePtr = node.namePtr;
-  dst.nameLen = node.nameLen;
+  copyAstNodeScalars(dst, node);
   dst.typeNode = cloneAstSubstIdent(node.typeNode, oldPtr, oldLen, newPtr, newLen);
   dst.throwsType = cloneAstSubstIdent(node.throwsType, oldPtr, oldLen, newPtr, newLen);
-  dst.extPtr = node.extPtr;
-  dst.extLen = node.extLen;
   dst.left = cloneAstSubstIdent(node.left, oldPtr, oldLen, newPtr, newLen);
   dst.right = cloneAstSubstIdent(node.right, oldPtr, oldLen, newPtr, newLen);
   dst.extra = cloneAstSubstIdent(node.extra, oldPtr, oldLen, newPtr, newLen);
@@ -1281,13 +1278,7 @@ export function cloneAstSubstGroup(
     }
   }
   let dst = newNode(node.kind, node.line, node.col);
-  dst.op = node.op;
-  dst.intVal = node.intVal;
-  dst.intVal64 = node.intVal64;
-  dst.floatVal = node.floatVal;
-  dst.fileId = node.fileId;
-  dst.namePtr = node.namePtr;
-  dst.nameLen = node.nameLen;
+  copyAstNodeScalars(dst, node);
   dst.typeNode = node.typeNode;
   dst.throwsType = cloneAstSubstGroup(node.throwsType, gName, keyExpr, cntExpr, sumExpr, minExpr, maxExpr);
   dst.left = cloneAstSubstGroup(node.left, gName, keyExpr, cntExpr, sumExpr, minExpr, maxExpr);

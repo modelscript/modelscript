@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Files and directories with RAII `destructor()` and `throws Error` semantics (`@modelscript/std/fs/file`).
-import { Error } from "@modelscript/std/core/error";
+import { Error, ERROR_KIND_OTHER } from "@modelscript/std/core/error";
 import {
   Descriptor,
   INVALID_DESCRIPTOR,
@@ -34,6 +34,20 @@ import { copyBytes } from "@modelscript/std/mem/bytes";
 import { Vector } from "@modelscript/std/coll/vector";
 import { Path } from "@modelscript/std/fs/path";
 import { StringView } from "@modelscript/std/text/string-view";
+
+function readLittleEndianU32(base: usize): u32 {
+  let p = base as u8*;
+  return (p[0] as u32)
+    | ((p[1] as u32) << (8 as u32))
+    | ((p[2] as u32) << (16 as u32))
+    | ((p[3] as u32) << (24 as u32));
+}
+
+function readLittleEndianI64(base: usize): i64 {
+  let lo = readLittleEndianU32(base) as u64;
+  let hi = readLittleEndianU32(base + 4) as u64;
+  return (lo | (hi << (32 as u64))) as i64;
+}
 
 export struct DirectoryEntry {
   name: StringView;
@@ -199,20 +213,35 @@ export class Directory {
       if (used == 0) break;
       let pos: usize = 0;
       let end = used as usize;
+      let progressed = false;
       while (pos + 24 <= end) {
-        let nextCookie = ((buf + pos) as i64*)[0];
-        let nameLen = ((buf + pos + 16) as i32*)[0] as usize;
+        let nextCookie = readLittleEndianI64(buf + pos);
+        let nameLen = readLittleEndianU32(buf + pos + 16) as usize;
         let kind = ((buf + pos + 20) as u8*)[0] as i32;
+        if (nameLen > bufCap - 24) {
+          scratchReset(mark);
+          throw Error.new(ERROR_KIND_OTHER, 0);
+        }
         if (pos + 24 + nameLen > end) break;
-        let nameBuf = alloc(nameLen + 1);
-        copyBytes(nameBuf, buf + pos + 24, nameLen);
-        (nameBuf as u8*)[nameLen] = 0u8;
-        result.push(DirectoryEntry {
-          name: StringView.new(nameBuf, nameLen as isize),
-          isDirectory: kind == FILE_KIND_DIRECTORY
-        });
+        let namePtr = (buf + pos + 24) as u8*;
+        let isDot = nameLen == 1 && namePtr[0] == '.';
+        let isDotDot = nameLen == 2 && namePtr[0] == '.' && namePtr[1] == '.';
+        if (!isDot && !isDotDot) {
+          let nameBuf = alloc(nameLen + 1);
+          copyBytes(nameBuf, buf + pos + 24, nameLen);
+          (nameBuf as u8*)[nameLen] = 0u8;
+          result.push(DirectoryEntry {
+            name: StringView.new(nameBuf, nameLen as isize),
+            isDirectory: kind == FILE_KIND_DIRECTORY
+          });
+        }
         cookie = nextCookie;
         pos = pos + (24 as usize) + nameLen;
+        progressed = true;
+      }
+      if (!progressed) {
+        scratchReset(mark);
+        throw Error.new(ERROR_KIND_OTHER, 0);
       }
     }
     scratchReset(mark);

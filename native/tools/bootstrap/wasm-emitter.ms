@@ -54,10 +54,8 @@ import {
   TK_NEQ,
   TK_OROR,
   TK_PERCENT,
-  TK_QUESTION,
   TK_PIPE,
   TK_PLUS,
-  TK_QUESTION,
   TK_PLUSEQ,
   TK_SHL,
   TK_SHR,
@@ -92,10 +90,6 @@ export struct EmitState {
   tidFnIdx: i32;
   typeCall1Idx: i32;
   typeCallRangeIdx: i32;
-  hasExplicitRmwLocals: i32;
-  rmwPtrLocal: i32;
-  rmw32BaseLocal: i32;
-  rmw64BaseLocal: i32;
 }
 
 export function newBuf(cap: i32): usize {
@@ -876,6 +870,9 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       while (pPtr != 0) {
         let prop = changetype<AstNode>(pPtr);
         if (prop.kind == NK_PROP && prop.right != 0) {
+          // Push the object pointer twice: the value may itself be a record/array literal that reuses
+          // `scratchLocal`, so one copy is kept on the stack and written back after the store.
+          emitByte(b2, 0x20); emitU32(b2, st.scratchLocal);
           emitByte(b2, 0x20); emitU32(b2, st.scratchLocal);
           emitExpr(st, prop.right);
           let rTy = changetype<AstNode>(prop.right).resolvedType;
@@ -894,6 +891,7 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
             emitByte(b2, 0x36); emitU32(b2, 2);
           }
           emitU32(b2, prop.resolvedIdx);
+          emitByte(b2, 0x21); emitU32(b2, st.scratchLocal);
         }
         pPtr = prop.next;
       }
@@ -902,6 +900,7 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       let off = 0;
       while (elemPtr != 0) {
         let elem = changetype<AstNode>(elemPtr);
+        emitByte(b2, 0x20); emitU32(b2, st.scratchLocal);
         emitByte(b2, 0x20); emitU32(b2, st.scratchLocal);
         emitExpr(st, elemPtr);
         if (elem.resolvedType == TY_F64) {
@@ -914,6 +913,7 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
           emitByte(b2, 0x36); emitU32(b2, 2); emitU32(b2, off);
           off += 4;
         }
+        emitByte(b2, 0x21); emitU32(b2, st.scratchLocal);
         elemPtr = elem.next;
       }
     }
@@ -1352,12 +1352,8 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
         if (d.extLen > 0) scFlags = scFlags | 2;
         let needLit: bool = (scFlags & 1) != 0;
         let needPc: bool = (scFlags & 2) != 0;
-        let needRmw32: bool = (scFlags & 4) != 0;
-        let needRmw64: bool = (scFlags & 8) != 0;
-        let needRmwPtr: bool = needRmw32 || needRmw64;
-        let i32ScratchCnt: i32 = ( (needLit ? 1 : 0)) + ( (needPc ? 1 : 0)) + ( (needRmwPtr ? 1 : 0)) + ( (needRmw32 ? 3 : 0));
-        let i64ScratchCnt: i32 = (needRmw64 ? 3 : 0);
-        let localGroups: i32 = extraLocals + ( (i32ScratchCnt > 0 ? 1 : 0)) + ( (i64ScratchCnt > 0 ? 1 : 0));
+        let i32ScratchCnt: i32 = (needLit ? 1 : 0) + (needPc ? 1 : 0);
+        let localGroups: i32 = extraLocals + (i32ScratchCnt > 0 ? 1 : 0);
         emitU32(bodyBuf, localGroups);
         if (extraLocals > 0 && d.extPtr != 0) {
           let li = paramCount;
@@ -1371,20 +1367,11 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
         let nextScratch: i32 = d.intVal;
         let stPtr = alloc(128);
         let st = changetype<EmitState>(stPtr);
-        st.hasExplicitRmwLocals = 1;
         if (i32ScratchCnt > 0) {
           emitU32(bodyBuf, i32ScratchCnt);
           emitByte(bodyBuf, 0x7f);
           if (needLit) { st.scratchLocal = nextScratch; nextScratch += 1; }
           if (needPc) { st.pcLocal = nextScratch; nextScratch += 1; }
-          if (needRmwPtr) { st.rmwPtrLocal = nextScratch; nextScratch += 1; }
-          if (needRmw32) { st.rmw32BaseLocal = nextScratch; nextScratch += 3; }
-        }
-        if (i64ScratchCnt > 0) {
-          emitU32(bodyBuf, i64ScratchCnt);
-          emitByte(bodyBuf, 0x7e);
-          st.rmw64BaseLocal = nextScratch;
-          nextScratch += 3;
         }
 
         st.out = bodyBuf;

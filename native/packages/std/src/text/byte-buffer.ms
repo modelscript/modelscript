@@ -106,6 +106,7 @@ export class ByteBuffer {
   }
 
   // Fixed-point decimal text with `digits` fractional digits; NaN / infinities are spelled out.
+  // Finite values >= 2^63 are formatted in scientific notation so they never print as `"inf"`.
   writeDecimalF64(v: f64, digits: i32): void {
     if (v != v) {
       this.writeString("nan" as u8*);
@@ -116,31 +117,90 @@ export class ByteBuffer {
       this.writeByte(45);
       x = -x;
     }
-    if (x > 9007199254740992.0) {
+    if (x == 1.0 / 0.0) {
       this.writeString("inf" as u8*);
       return;
     }
-    let scale = 1.0;
-    for (let i = 0; i < digits; i += 1) scale = scale * 10.0;
-    let scaled = ((x * scale) + 0.5) as i64;
-    let whole = scaled / (scale as i64);
-    let fraction = scaled % (scale as i64);
+    let d = digits;
+    if (d < 0) d = 0;
+    if (d > 15) d = 15;
+    if (x >= 9223372036854774784.0) {
+      let m = x;
+      let exp = 0;
+      while (m >= 10.0) {
+        m = m / 10.0;
+        exp += 1;
+      }
+      let scale: i64 = 1 as i64;
+      let scaleF = 1.0;
+      for (let i = 0; i < d; i += 1) {
+        scale = scale * (10 as i64);
+        scaleF = scaleF * 10.0;
+      }
+      let whole = m as i64;
+      let frac = m - (whole as f64);
+      let scaledFrac = ((frac * scaleF) + 0.5) as i64;
+      if (scaledFrac >= scale) {
+        whole = whole + (1 as i64);
+        scaledFrac = scaledFrac - scale;
+      }
+      if (whole >= (10 as i64)) {
+        whole = 1 as i64;
+        scaledFrac = 0 as i64;
+        exp += 1;
+      }
+      this.writeDecimalU64(whole as u64);
+      if (d > 0) {
+        this.writeByte(46);
+        let place = scale / (10 as i64);
+        while (place > (0 as i64)) {
+          this.writeByte(48 + ((scaledFrac / place) % (10 as i64)) as i32);
+          place = place / (10 as i64);
+        }
+      }
+      this.writeByte(101);
+      this.writeByte(43);
+      this.writeDecimalI32(exp);
+      return;
+    }
+    if (x >= 9007199254740992.0) {
+      this.writeDecimalU64(x as u64);
+      if (d > 0) {
+        this.writeByte(46);
+        for (let i = 0; i < d; i += 1) this.writeByte(48);
+      }
+      return;
+    }
+    let whole = x as i64;
+    let frac = x - (whole as f64);
+    let scale: i64 = 1 as i64;
+    let scaleF = 1.0;
+    for (let i = 0; i < d; i += 1) {
+      scale = scale * (10 as i64);
+      scaleF = scaleF * 10.0;
+    }
+    let scaledFrac = ((frac * scaleF) + 0.5) as i64;
+    if (scaledFrac >= scale) {
+      whole = whole + (1 as i64);
+      scaledFrac = scaledFrac - scale;
+    }
     this.writeDecimalU64(whole as u64);
-    if (digits <= 0) return;
+    if (d <= 0) return;
     this.writeByte(46);
-    let place = (scale as i64) / (10 as i64);
+    let place = scale / (10 as i64);
     while (place > (0 as i64)) {
-      this.writeByte(48 + ((fraction / place) % (10 as i64)) as i32);
+      this.writeByte(48 + ((scaledFrac / place) % (10 as i64)) as i32);
       place = place / (10 as i64);
     }
   }
 
   // Lowercase hexadecimal without prefix, padded with zeros to at least `minDigits` digits.
   writeHexU32(v: i32, minDigits: i32): void {
+    let minD = minDigits if minDigits > 1 else 1;
     let started = false;
     for (let shift = 28; shift >= 0; shift -= 4) {
       let nibble = (v >> shift) & 15;
-      if (nibble != 0 || started || shift < minDigits * 4) {
+      if (nibble != 0 || started || shift < minD * 4) {
         started = true;
         this.writeByte((48 + nibble) if nibble < 10 else (87 + nibble));
       }
@@ -156,6 +216,7 @@ export class ByteBuffer {
 
   // Appends `v` narrowed to a little-endian binary32.
   writeF32(v: f64): void {
+    this.ensure(4);
     let mark = scratchMark();
     let p = scratchAlloc(4) as f32*;
     p[0] = v as f32;
@@ -164,6 +225,7 @@ export class ByteBuffer {
   }
 
   writeF64(v: f64): void {
+    this.ensure(8);
     let mark = scratchMark();
     let p = scratchAlloc(8) as f64*;
     p[0] = v;
@@ -175,6 +237,7 @@ export class ByteBuffer {
 // Appends the raw in-memory bytes of `value`.
 export function writeToBuffer<T>(buffer: ByteBuffer, value: T): void {
   let size = sizeof(T);
+  buffer.ensure(size);
   let mark = scratchMark();
   let p = scratchAlloc(size) as T*;
   p[0] = value;

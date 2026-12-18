@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Binary TBLB table and `cst-kinds.ms` emitter from compiled LALR(1)/GLR parse tables.
-import { arenaInit } from "@modelscript/std/mem/arena";
+import { alloc, arenaInit } from "@modelscript/std/mem/arena";
 import { NodeKind } from "../ir/ast";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import {
@@ -31,6 +31,7 @@ import {
   buildGlrFromRulesEx,
   GlrBuildResult,
   GlrCompiler,
+  GrammarProduction,
   GrammarSymbol,
 } from "./lr-build";
 
@@ -375,6 +376,42 @@ export function emitLanguageTablesBlob(
   if (dirCount > 0) {
     out.writeBytes(dirBuf.data, dirBuf.len);
   }
+
+  // Append optional PREC precedence table for runtime GLR disambiguation & pass-through collapsing.
+  let precCount: i32 = 0;
+  let precRuleIds: i32* = alloc(MAX_SYMS * 4) as i32*;
+  let precVals: i32* = alloc(MAX_SYMS * 4) as i32*;
+  let precAssocs: i32* = alloc(MAX_SYMS * 4) as i32*;
+  for (let p: i32 = 0; p < gc.prodCount; p++) {
+    let pr: GrammarProduction = (gc.prodsPtr + ((p * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+    if (pr.prec <= 0 || (pr.cstKind & RK_ANON_BIT) != 0) continue;
+    let rkind: i32 = pr.cstKind & 0xffff;
+    let foundIdx: i32 = -1;
+    for (let k: i32 = 0; k < precCount; k++) {
+      if (precRuleIds[k] == rkind) { foundIdx = k; break; }
+    }
+    let assocVal: i32 = 2 if pr.assoc == 1 else (0 if pr.assoc == 2 else 1);
+    if (foundIdx < 0 && precCount < MAX_SYMS) {
+      precRuleIds[precCount] = rkind;
+      precVals[precCount] = pr.prec;
+      precAssocs[precCount] = assocVal;
+      precCount += 1;
+    } else if (foundIdx >= 0 && pr.prec > precVals[foundIdx]) {
+      precVals[foundIdx] = pr.prec;
+      precAssocs[foundIdx] = assocVal;
+    }
+  }
+  if (precCount > 0) {
+    out.writeU32(0x43455250); // "PREC"
+    out.writeU32(precCount);
+    for (let k: i32 = 0; k < precCount; k++) {
+      out.writeU32(precRuleIds[k]);
+      out.writeU32(precVals[k]);
+      out.writeU32(precAssocs[k]);
+      out.writeU32(0); // isFragile
+    }
+  }
+
   let totalLen: i32 = out.len;
   if (totalLen > outCap) return -2;
 

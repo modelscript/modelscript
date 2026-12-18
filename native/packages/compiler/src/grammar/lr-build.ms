@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // LALR(1)/GLR parse-table builder from reified `meta language` grammar rules.
 import { alloc } from "@modelscript/std/mem/arena";
+import { printError } from "@modelscript/std/io";
+import { exit } from "@modelscript/std/sys";
 import { NodeKind } from "../ir/ast";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import {
@@ -22,6 +24,7 @@ const MAX_RHS: i32 = 32;
 const MAX_STATES: i32 = 8192;
 const MAX_ITEMS: i32 = 1024;
 const MAX_FIELDS: i32 = 256;
+const MAX_CONFLICT_ENTRIES: i32 = 65536;
 const RK_ANON_BIT: i32 = 0x40000000;
 
 export struct GrammarSymbol {
@@ -29,6 +32,7 @@ export struct GrammarSymbol {
   nameLen: i32;
   isTerm: i32;
   tokKind: i32;
+  isContextual: i32;
 }
 
 export struct GrammarProduction {
@@ -89,12 +93,19 @@ export function isKeywordStr(ptr: usize, len: i32): bool {
   return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
 }
 
+function lrOverflow(msgPtr: usize, msgLen: i32): void {
+  printError(msgPtr, msgLen);
+  exit(1);
+}
+
 function internSym(gc: GlrCompiler, ptr: usize, len: i32, isTerm: i32, tokKind: i32): i32 {
   for (let i = 0; i < gc.symCount; i++) {
     let s = (gc.symsPtr + ((i * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
     if (symStrEq(s.namePtr, s.nameLen, ptr, len) && s.isTerm == isTerm) return i;
   }
-  if (gc.symCount >= MAX_SYMS) return 0;
+  if (gc.symCount >= MAX_SYMS) {
+    lrOverflow("lr-build error: MAX_SYMS capacity exceeded\n" as usize, 43);
+  }
   let idx = gc.symCount;
   gc.symCount += 1;
   let s = (gc.symsPtr + ((idx * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
@@ -102,6 +113,7 @@ function internSym(gc: GlrCompiler, ptr: usize, len: i32, isTerm: i32, tokKind: 
   s.nameLen = len;
   s.isTerm = isTerm;
   s.tokKind = tokKind;
+  s.isContextual = 0;
   return idx;
 }
 
@@ -131,7 +143,9 @@ function internFieldName(gc: GlrCompiler, ptr: usize, len: i32): i32 {
     let ep = (gc.fieldPtrs as usize*)[i * 2];
     if (symStrEq(ep, gc.fieldLens[i], ptr, len)) return i + 1;
   }
-  if (gc.fieldCount >= MAX_FIELDS - 1) return 0;
+  if (gc.fieldCount >= MAX_FIELDS - 1) {
+    lrOverflow("lr-build error: MAX_FIELDS capacity exceeded\n" as usize, 45);
+  }
   let idx = gc.fieldCount;
   gc.fieldCount += 1;
   (gc.fieldPtrs as usize*)[idx * 2] = ptr;
@@ -156,7 +170,12 @@ function newHelperNonTerm(gc: GlrCompiler): i32 {
 }
 
 function addProd(gc: GlrCompiler, lhs: i32, rhs: i32*, rhsLen: i32, cstKind: i32, prec: i32, assoc: i32): void {
-  if (gc.prodCount >= MAX_PRODS) return;
+  if (gc.prodCount >= MAX_PRODS) {
+    lrOverflow("lr-build error: MAX_PRODS capacity exceeded\n" as usize, 44);
+  }
+  if (rhsLen > MAX_RHS) {
+    lrOverflow("lr-build error: MAX_RHS capacity exceeded\n" as usize, 42);
+  }
   let p = (gc.prodsPtr + ((gc.prodCount * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
   p.lhs = lhs;
   p.rhsLen = rhsLen;
@@ -299,6 +318,14 @@ function lowerSymToBnf(gc: GlrCompiler, rawNode: SymbolicNode?, precLevel: i32, 
       let a2: SymbolicNode? = a1.next if a1 != null else null;
       return lowerSymToBnf(gc, a2, precLevel, assocLevel);
     }
+    if (symLitEq(namePtr, n.nameLen, "contextual")) {
+      let symId = lowerSymToBnf(gc, relocNodePtr(n.leftPtr, 0), precLevel, assocLevel);
+      if (symId >= 0 && symId < gc.symCount) {
+        let cs = (gc.symsPtr + ((symId * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+        if (cs.isTerm != 0) cs.isContextual = 1;
+      }
+      return symId;
+    }
     if (symLitEq(namePtr, n.nameLen, "token")) return lowerSymToBnf(gc, relocNodePtr(n.leftPtr, 0), precLevel, assocLevel);
     if (symLitEq(namePtr, n.nameLen, "tok") && n.leftPtr != 0) {
       let tkArg = reloc(n.leftPtr, gc.delta) as SymbolicNode;
@@ -362,7 +389,10 @@ function itemSetHas(set: GrammarItemSet, prod: i32, dot: i32): i32 {
 }
 
 function itemSetAdd(set: GrammarItemSet, prod: i32, dot: i32): void {
-  if (itemSetHas(set, prod, dot) != 0 || set.count >= MAX_ITEMS) return;
+  if (itemSetHas(set, prod, dot) != 0) return;
+  if (set.count >= MAX_ITEMS) {
+    lrOverflow("lr-build error: MAX_ITEMS capacity exceeded\n" as usize, 44);
+  }
   set.prods[set.count] = prod;
   set.dots[set.count] = dot;
   set.count += 1;
@@ -455,7 +485,7 @@ export function buildGlrFromRulesEx(
     nextHelper: 0,
     nextKwKind: LEX_KW_BASE,
     nextOpKind: LEX_OP_BASE,
-    fieldPtrs: alloc(MAX_FIELDS * 8),
+    fieldPtrs: alloc(MAX_FIELDS * 2 * sizeof(usize)),
     fieldLens: alloc(MAX_FIELDS * 4) as i32*,
     fieldCount: 0,
   };
@@ -534,7 +564,7 @@ export function buildGlrFromRulesEx(
     }
   }
 
-  let statesPtr = alloc(MAX_STATES * 8);
+  let statesPtr = alloc(MAX_STATES * 2 * sizeof(usize));
   let stateCount = 1;
   let s0 = newItemSet();
   itemSetAdd(s0, 0, 0);
@@ -564,7 +594,10 @@ export function buildGlrFromRulesEx(
           let ex = (statesPtr as usize*)[k * 2] as GrammarItemSet;
           if (itemSetsEqual(ex, candSet) != 0) { found = k; break; }
         }
-        if (found < 0 && stateCount < MAX_STATES) {
+        if (found < 0) {
+          if (stateCount >= MAX_STATES) {
+            lrOverflow("lr-build error: MAX_STATES capacity exceeded\n" as usize, 45);
+          }
           found = stateCount;
           let savedSet = GrammarItemSet {
             count: candSet.count,
@@ -593,7 +626,7 @@ export function buildGlrFromRulesEx(
     ruleLhsPtr: alloc(gc.prodCount * 4 + 8),
     ruleLenPtr: alloc(gc.prodCount * 4 + 8),
     ruleKindPtr: alloc(gc.prodCount * 4 + 8),
-    conflictPtr: alloc(262144),
+    conflictPtr: alloc(MAX_CONFLICT_ENTRIES * 4),
   };
   let tblPtr = tbl as usize;
   let conflictTop = 1;
@@ -853,6 +886,9 @@ export function buildGlrFromRulesEx(
       if (actCnt == 1) {
         (tbl.actionPtr as i32*)[s * numTerms + t] = acts[0];
       } else if (actCnt > 1) {
+        if (conflictTop + 1 + actCnt > MAX_CONFLICT_ENTRIES) {
+          lrOverflow("lr-build error: conflictPtr capacity exceeded\n" as usize, 46);
+        }
         let splitOff = conflictTop;
         (tbl.conflictPtr as i32*)[conflictTop] = actCnt;
         conflictTop += 1;

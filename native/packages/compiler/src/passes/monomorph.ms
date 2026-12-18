@@ -9,6 +9,7 @@ import { StringView } from "@modelscript/std/text/string-view";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { TK_ANDAND, TK_EQEQ, TK_GT, TK_GTE, TK_LT, TK_LTE, TK_NEQ, TK_OROR } from "../parse/tokens";
 import { AstNode, NodeKind, appendChild, makeIdentView, makeInt, makeTypeView, newNode } from "../ir/ast";
+import { copyAstNodeScalars } from "../ir/clone";
 import { hoistMethods } from "../elaborate/decls";
 import { Elaborator } from "../elaborate/util";
 import {} from "../elaborate/index";
@@ -115,13 +116,7 @@ function cloneAstSubst(node: AstNode?, bindings: TypeBinding?, depth: i32): AstN
     }
   }
   let dst = newNode(src.kind, src.line, src.col);
-  dst.op = src.op;
-  dst.intVal = src.intVal;
-  dst.floatVal = src.floatVal;
-  dst.namePtr = src.namePtr;
-  dst.nameLen = src.nameLen;
-  dst.extPtr = src.extPtr;
-  dst.extLen = src.extLen;
+  copyAstNodeScalars(dst, src);
   dst.typeNode = cloneAstSubst(src.typeNode, bindings, depth + 1);
   dst.throwsType = cloneAstSubst(src.throwsType, bindings, depth + 1);
   dst.left = cloneAstSubst(src.left, bindings, depth + 1);

@@ -2,6 +2,7 @@
 // WASI PAL capability: extended file operations (seek, metadata, unlink, directories).
 import {
   PREOPEN_DIRECTORY_DESCRIPTOR,
+  OPEN_DIRECTORY,
   OPEN_READ,
   SCRATCH_COUNT,
   SCRATCH_RECORD,
@@ -74,7 +75,7 @@ export function removeDirectory(pathPtr: usize, pathLen: usize): i32 {
 declare function wasiFdReaddir(fd: i32, bufPtr: usize, bufLen: i32, cookie: i64, outUsed: usize): i32;
 
 export function openDirectory(pathPtr: usize, pathLen: usize): i32 {
-  return openPath(pathPtr, pathLen, OPEN_READ);
+  return openPath(pathPtr, pathLen, OPEN_READ | OPEN_DIRECTORY);
 }
 
 // Reads WASI dirent records into `[bufPtr, bufPtr+bufLen)`. Returns bytes written or `-errno`.

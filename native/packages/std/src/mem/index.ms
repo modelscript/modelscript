@@ -23,5 +23,16 @@ export {
 export { Heap, HeapAllocator } from "./heap";
 export { Box, Rc } from "./box";
 export { rcAlloc, rcRelease, rcRetain, rcStrongCount } from "./rc";
-export { bytesSliceEqual, copyBytes, moveBytes, setBytes } from "./bytes";
+export {
+  bytesEqual,
+  bytesSliceEqual,
+  compareBytes,
+  copyBytes,
+  cStringLength,
+  fillBytes,
+  findByte,
+  moveBytes,
+  swapBytes,
+  zeroBytes,
+} from "./bytes";
 export { Allocator } from "./allocator";

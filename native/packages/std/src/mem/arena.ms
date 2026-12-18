@@ -121,11 +121,28 @@ function poolAllocSlow(poolPtr: usize, bytes: usize, zeroInit: bool): usize {
 function poolReset(poolPtr: usize, mark: usize): void {
   if (poolPtr == 0) return;
   let pool = poolPtr as BumpPool;
+  let scanBase = pool.chunkBase;
+  let scanOff = pool.offset;
+  let found = false;
+  while (scanBase != 0) {
+    let minMark = scanBase + 24;
+    if (minMark == poolPtr) minMark = (poolPtr + (sizeof(BumpPool) as usize) + 7) & ~7;
+    if (mark >= minMark && mark <= scanOff) {
+      found = true;
+      break;
+    }
+    let hdr = scanBase as usize*;
+    scanBase = hdr[0];
+    scanOff = hdr[2];
+  }
+  if (!found) return;
   let curBase = pool.chunkBase;
   let curLimit = pool.limit;
   let curOff = pool.offset;
   while (curBase != 0) {
-    if (mark >= curBase + 24 && mark <= curOff) {
+    let minMark = curBase + 24;
+    if (minMark == poolPtr) minMark = (poolPtr + (sizeof(BumpPool) as usize) + 7) & ~7;
+    if (mark >= minMark && mark <= curOff) {
       pool.chunkBase = curBase;
       pool.limit = curLimit;
       pool.offset = mark;
@@ -167,9 +184,13 @@ export function alloc(bytes: usize): usize {
       pool.offset = next;
       pool.totalAllocated = pool.totalAllocated + bytes;
       let p = aligned;
-      while (p < next) {
+      while (next - p >= 8) {
         (p as u64*)[0] = 0 as u64;
         p += 8;
+      }
+      while (p < next) {
+        (p as u8*)[0] = 0u8;
+        p += 1;
       }
       return aligned;
     }
@@ -216,9 +237,13 @@ export function scratchAllocPool(poolId: i32, bytes: usize): usize {
       pool.offset = next;
       pool.totalAllocated = pool.totalAllocated + bytes;
       let p = aligned;
-      while (p < next) {
+      while (next - p >= 8) {
         (p as u64*)[0] = 0 as u64;
         p += 8;
+      }
+      while (p < next) {
+        (p as u8*)[0] = 0u8;
+        p += 1;
       }
       return aligned;
     }

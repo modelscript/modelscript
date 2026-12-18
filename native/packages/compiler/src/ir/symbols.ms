@@ -88,6 +88,7 @@ export class CheckContext {
   // Symbolic block flag
   inSymBlock: i32;
   symBlockCount: i32;
+  writeEmitMeta: bool;
   // Per-function state
   firstLocal: usize;
   firstNarrowPath: usize;

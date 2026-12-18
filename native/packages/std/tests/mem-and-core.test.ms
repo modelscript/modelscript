@@ -178,3 +178,51 @@ export function test_box_and_rc(): i32 {
   if (assertEqual(r1.strongCount(), 0) != 0) return 7;
   return 0;
 }
+
+export function test_arena_tail_zeroing_and_invalid_reset(): i32 {
+  arenaInit(16);
+  let a1 = alloc(1) as u8*;
+  let a3 = alloc(3) as u8*;
+  let a5 = alloc(5) as u8*;
+  let a13 = alloc(13) as u8*;
+  if (assertEqual(a1[0], 0u8) != 0) return 1;
+  if (assertEqual(a3[2], 0u8) != 0) return 2;
+  if (assertEqual(a5[4], 0u8) != 0) return 3;
+  if (assertEqual(a13[12], 0u8) != 0) return 4;
+
+  let sm = scratchMark();
+  let s3 = scratchAlloc(3) as u8*;
+  let s11 = scratchAlloc(11) as u8*;
+  if (assertEqual(s3[2], 0u8) != 0) return 5;
+  if (assertEqual(s11[10], 0u8) != 0) return 6;
+  scratchReset(sm);
+
+  // Invalid / wrong-pool marks must be ignored without corrupting the pool.
+  let beforeArena = arenaMark();
+  arenaReset(0);
+  arenaReset(scratchMark());
+  if (assertTrue(arenaMark() == beforeArena) != 0) return 7;
+  let afterArena = alloc(16) as u8*;
+  if (assertTrue((afterArena as usize) != 0) != 0) return 8;
+
+  let beforeScratch = scratchMark();
+  scratchReset(0);
+  scratchReset(arenaMark());
+  if (assertTrue(scratchMark() == beforeScratch) != 0) return 9;
+  return 0;
+}
+
+export function test_math_and_num_edge_cases(): i32 {
+  let inf = 1.0 / 0.0;
+  if (assertTrue(sqrt(inf) == inf) != 0) return 1;
+  if (assertTrue(log(inf) == inf) != 0) return 2;
+  if (assertNearF64(powInteger(2.0, -2147483648), 0.0, 0.0) != 0) return 3;
+  if (assertNearF64(powInteger(1.0, -2147483648), 1.0, 0.0) != 0) return 4;
+  if (assertNearF64(powInteger(-1.0, -2147483648), 1.0, 0.0) != 0) return 5;
+
+  let big: usize = 0x80000001 as usize;
+  if (assertEqual(nextPowerOfTwo(big), big) != 0) return 6;
+  if (assertEqual(growCapacity(0, 5, 0), 8 as usize) != 0) return 7;
+  if (assertEqual(growCapacity(16, big, 8), big) != 0) return 8;
+  return 0;
+}

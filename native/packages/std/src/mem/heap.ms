@@ -5,19 +5,20 @@ import { copyBytes, zeroBytes } from "@modelscript/std/mem/bytes";
 import { alignUpPowerOfTwo } from "@modelscript/std/core/num";
 import { Allocator } from "@modelscript/std/mem/allocator";
 
-// Every block starts with a 16-byte header:
-//   offset 0: payloadSize (usize)
-//   offset 4: isFree (i32: 1 = free, 0 = allocated)
-//   offset 8: nextBlock (usize: next block in address order, or 0)
-//   offset 12: reserved
-const BLOCK_HEADER: usize = 16;
+// Every block starts with an 8-byte-aligned header (16 bytes on 32-bit, 24 bytes on 64-bit):
+//   offset 0:                  payloadSize (usize)
+//   offset sizeof(usize):      isFree (i32: 1 = free, 0 = allocated)
+//   offset 2 * sizeof(usize):  nextBlock (usize: next block in address order, or 0)
+function blockHeaderSize(): usize {
+  return alignUpPowerOfTwo((sizeof(usize) as usize) * 3, 8);
+}
 
 function blockSize(hdr: usize): usize { return (hdr as usize*)[0]; }
 function setBlockSize(hdr: usize, sz: usize): void { (hdr as usize*)[0] = sz; }
-function blockIsFree(hdr: usize): bool { return ((hdr + 4) as i32*)[0] != 0; }
-function setBlockFree(hdr: usize, free: i32): void { ((hdr + 4) as i32*)[0] = free; }
-function blockNext(hdr: usize): usize { return ((hdr + 8) as usize*)[0]; }
-function setBlockNext(hdr: usize, nxt: usize): void { ((hdr + 8) as usize*)[0] = nxt; }
+function blockIsFree(hdr: usize): bool { return ((hdr + (sizeof(usize) as usize)) as i32*)[0] != 0; }
+function setBlockFree(hdr: usize, free: i32): void { ((hdr + (sizeof(usize) as usize)) as i32*)[0] = free; }
+function blockNext(hdr: usize): usize { return ((hdr + (sizeof(usize) as usize) * 2) as usize*)[0]; }
+function setBlockNext(hdr: usize, nxt: usize): void { ((hdr + (sizeof(usize) as usize) * 2) as usize*)[0] = nxt; }
 
 export class HeapAllocator implements Allocator {
   firstBlock: usize;
@@ -29,13 +30,14 @@ export class HeapAllocator implements Allocator {
   }
 
   growHeap(minBytes: usize): usize {
-    let total = minBytes + BLOCK_HEADER;
+    let hdrSize = blockHeaderSize();
+    let total = minBytes + hdrSize;
     let pages = ((total + 65535) >> 16) as i32;
     if (pages < 1) pages = 1;
     let prev = memory.grow(pages);
     if (prev < 0) return 0;
     let hdr = (prev as usize) << 16;
-    let chunkSize = ((pages as usize) << 16) - BLOCK_HEADER;
+    let chunkSize = ((pages as usize) << 16) - hdrSize;
     setBlockSize(hdr, chunkSize);
     setBlockFree(hdr, 1);
     setBlockNext(hdr, 0);
@@ -50,15 +52,16 @@ export class HeapAllocator implements Allocator {
   }
 
   allocate(bytes: usize): usize {
+    let hdrSize = blockHeaderSize();
     let want = alignUpPowerOfTwo(bytes if bytes > 0 else 8, 8);
     let cur = this.firstBlock;
     while (cur != 0) {
       if (blockIsFree(cur) && blockSize(cur) >= want) {
         let avail = blockSize(cur);
         // Split block if remainder can hold a header + at least 16 bytes.
-        if (avail >= want + BLOCK_HEADER + 16) {
-          let split = cur + BLOCK_HEADER + want;
-          setBlockSize(split, avail - want - BLOCK_HEADER);
+        if (avail >= want + hdrSize + 16) {
+          let split = cur + hdrSize + want;
+          setBlockSize(split, avail - want - hdrSize);
           setBlockFree(split, 1);
           setBlockNext(split, blockNext(cur));
           setBlockSize(cur, want);
@@ -66,7 +69,7 @@ export class HeapAllocator implements Allocator {
           if (this.lastBlock == cur) this.lastBlock = split;
         }
         setBlockFree(cur, 0);
-        let payload = cur + BLOCK_HEADER;
+        let payload = cur + hdrSize;
         zeroBytes(payload, want);
         return payload;
       }
@@ -79,12 +82,13 @@ export class HeapAllocator implements Allocator {
 
   free(ptr: usize): void {
     if (ptr == 0) return;
-    let hdr = ptr - BLOCK_HEADER;
+    let hdrSize = blockHeaderSize();
+    let hdr = ptr - hdrSize;
     setBlockFree(hdr, 1);
     // Coalesce contiguous free blocks forward.
     let nxt = blockNext(hdr);
-    while (nxt != 0 && blockIsFree(nxt) && hdr + BLOCK_HEADER + blockSize(hdr) == nxt) {
-      setBlockSize(hdr, blockSize(hdr) + BLOCK_HEADER + blockSize(nxt));
+    while (nxt != 0 && blockIsFree(nxt) && hdr + hdrSize + blockSize(hdr) == nxt) {
+      setBlockSize(hdr, blockSize(hdr) + hdrSize + blockSize(nxt));
       setBlockNext(hdr, blockNext(nxt));
       if (this.lastBlock == nxt) this.lastBlock = hdr;
       nxt = blockNext(hdr);
@@ -93,7 +97,7 @@ export class HeapAllocator implements Allocator {
 
   reallocate(ptr: usize, newBytes: usize): usize {
     if (ptr == 0) return this.allocate(newBytes);
-    let hdr = ptr - BLOCK_HEADER;
+    let hdr = ptr - blockHeaderSize();
     let oldSize = blockSize(hdr);
     let want = alignUpPowerOfTwo(newBytes if newBytes > 0 else 8, 8);
     if (oldSize >= want) return ptr;

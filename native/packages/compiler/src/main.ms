@@ -15,7 +15,7 @@ import { diagError, diagErrorCount, diagReset, diagSetWarningsAsErrors } from ".
 import { setPkgTarget } from "./module/package";
 import { loadEntryProgram } from "./module/loader";
 import { checkErrorCount, DiagnosticLocale, setCheckDiagLocale } from "./check/diag";
-import { checkProgram } from "./check/index";
+import { checkProgram, checkProgramPreOpt } from "./check/index";
 import { elaborateProgram } from "./elaborate/index";
 import { expandMacros } from "./passes/macros";
 import { deferLowerProgram } from "./passes/defer";
@@ -163,14 +163,19 @@ export function main(): i32 {
   lowerRaii(prog);
   deferLowerProgram(prog);
   inlineAnnotatedFunctions(prog);
-  optimizeProgram(prog);
-  pruneUnusedExterns(prog);
-  let checkCtx = checkProgram(prog);
+  if (diagErrorCount() > 0) return 2;
+  // Type-check full unoptimized, unpruned AST before opt & DCE so dead branches
+  // and uncalled functions are checked without clobbering owner metadata.
+  checkProgramPreOpt(prog);
   if (checkErrorCount() > 0 || diagErrorCount() > 0) return 2;
   if (checkOnly) {
     if (getAllocStats()) printAllocStatsSummary();
     return 0;
   }
+  optimizeProgram(prog);
+  pruneUnusedExterns(prog);
+  let checkCtx = checkProgram(prog);
+  if (checkErrorCount() > 0 || diagErrorCount() > 0) return 2;
 
   let wasm = emitWasmTier1(prog, checkCtx);
   let wr = writeFile(outPath.data as usize, outPath.len, wasm.data as usize, wasm.len);

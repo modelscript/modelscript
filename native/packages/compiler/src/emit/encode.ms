@@ -7,9 +7,13 @@ import {
   ptrElemType,
   TY_F32,
   TY_F64,
+  TY_I16,
   TY_I32,
   TY_I64,
+  TY_I8,
+  TY_U16,
   TY_U64,
+  TY_U8,
 } from "../ir/types";
 
 export class EmitState {
@@ -66,6 +70,34 @@ export class EmitState {
   endBlock(): void { this.out.writeByte(0x0b); this.blockDepth -= 1; }
   memCopy(): void { this.out.writeByte(0xfc); emitU32(this.out, 10); this.out.writeByte(0x00); this.out.writeByte(0x00); }
   memFill(): void { this.out.writeByte(0xfc); emitU32(this.out, 11); this.out.writeByte(0x00); }
+  emitLoad(ty: i32, align: i32, off: i32): void {
+    let op = 0x28;
+    let nat = 2;
+    if (ty == TY_I8) { op = 0x2c; nat = 0; }
+    else if (ty == TY_U8) { op = 0x2d; nat = 0; }
+    else if (ty == TY_I16) { op = 0x2e; nat = 1; }
+    else if (ty == TY_U16) { op = 0x2f; nat = 1; }
+    else if (ty == TY_F32) { op = 0x2a; nat = 2; }
+    else if (ty == TY_F64) { op = 0x2b; nat = 3; }
+    else if (ty == TY_I64 || ty == TY_U64) { op = 0x29; nat = 3; }
+    let a = nat if (align < 0 || align > nat) else align;
+    this.out.writeByte(op);
+    emitU32(this.out, a);
+    emitU32(this.out, off);
+  }
+  emitStore(ty: i32, align: i32, off: i32): void {
+    let op = 0x36;
+    let nat = 2;
+    if (ty == TY_I8 || ty == TY_U8) { op = 0x3a; nat = 0; }
+    else if (ty == TY_I16 || ty == TY_U16) { op = 0x3b; nat = 1; }
+    else if (ty == TY_F32) { op = 0x38; nat = 2; }
+    else if (ty == TY_F64) { op = 0x39; nat = 3; }
+    else if (ty == TY_I64 || ty == TY_U64) { op = 0x37; nat = 3; }
+    let a = nat if (align < 0 || align > nat) else align;
+    this.out.writeByte(op);
+    emitU32(this.out, a);
+    emitU32(this.out, off);
+  }
 }
 
 export function emitU32(b: ByteBuffer, val: i32): void {

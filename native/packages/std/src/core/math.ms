@@ -27,7 +27,7 @@ export function round(x: f64): f64 {
 // Newton-Raphson; returns NaN for negative input.
 export function sqrt(x: f64): f64 {
   if (x < 0.0) return 0.0 / 0.0;
-  if (x == 0.0 || x != x) return x;
+  if (x == 0.0 || x != x || x == 1.0 / 0.0) return x;
   let guess = x if x >= 1.0 else 1.0;
   for (let i = 0; i < 64; i++) {
     let next = 0.5 * (guess + x / guess);
@@ -39,15 +39,14 @@ export function sqrt(x: f64): f64 {
 
 // Integer power by repeated squaring (negative exponents give reciprocals).
 export function powInteger(base: f64, exponent: i32): f64 {
-  let n = exponent;
-  let negative = n < 0;
-  if (negative) n = -n;
+  let negative = exponent < 0;
+  let n: u64 = (-(exponent as i64)) as u64 if negative else (exponent as u64);
   let result = 1.0;
   let factor = base;
-  while (n > 0) {
-    if ((n & 1) != 0) result *= factor;
+  while (n > (0 as u64)) {
+    if ((n & (1 as u64)) != (0 as u64)) result *= factor;
     factor *= factor;
-    n = n >> 1;
+    n = n >> (1 as u64);
   }
   return (1.0 / result) if negative else result;
 }
@@ -101,6 +100,7 @@ export function exp(x: f64): f64 {
 export function log(x: f64): f64 {
   if (x != x || x < 0.0) return 0.0 / 0.0;
   if (x == 0.0) return -1.0 / 0.0;
+  if (x == 1.0 / 0.0) return x;
   let m = x;
   let k = 0;
   while (m >= 1.4142135623730951) {

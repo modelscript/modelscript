@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { arenaInit } from "@modelscript/std/mem/arena";
+import { arenaAllocatedBytes, arenaInit } from "@modelscript/std/mem/arena";
+import { Error } from "@modelscript/std/core/error";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
 import { InputStream, OutputStream, copyStream, readExact, readToEnd, writeAll, writeLine } from "@modelscript/std/io/stream";
@@ -74,5 +75,49 @@ export function test_streams_are_values_of_interface_type(): i32 {
   if (assertEqual(sink2.len, 0) != 0) return 5;
   try layered.flush() catch (e) { return 6; };
   if (assertTrue(sink2.toView().equals(StringView.fromCString("xyz" as usize))) != 0) return 7;
+  return 0;
+}
+
+class FlushCountingOutputStream implements OutputStream {
+  buffer: ByteBuffer;
+  flushCount: i32;
+
+  constructor(buffer: ByteBuffer) {
+    this.buffer = buffer;
+    this.flushCount = 0;
+  }
+
+  write(data: u8*, len: usize): i32 throws Error {
+    this.buffer.writeBytes(data, len as isize);
+    return len as i32;
+  }
+
+  flush(): void throws Error {
+    this.flushCount += 1;
+  }
+}
+
+export function test_write_line_copy_scratch_and_empty_flush(): i32 {
+  arenaInit(16);
+  let sink = new ByteBuffer(64);
+  let out = new BufferOutputStream(sink);
+  let n = try writeLine(out, StringView.fromCString("hello" as usize)) catch -1;
+  if (assertEqual(n, 6) != 0) return 1;
+
+  let dstBuf = new ByteBuffer(64);
+  let dst: OutputStream = new BufferOutputStream(dstBuf);
+  let src: InputStream = new SliceInputStream(StringView.fromCString("scratch copy test" as usize));
+  let beforeArena = arenaAllocatedBytes();
+  let copied = try copyStream(src, dst) catch (-1 as i64);
+  let afterArena = arenaAllocatedBytes();
+  if (assertEqual(copied, 17 as i64) != 0) return 2;
+  if (assertEqual(afterArena, beforeArena) != 0) return 3;
+  if (assertTrue(dstBuf.toView().equals(StringView.fromCString("scratch copy test" as usize))) != 0) return 4;
+
+  let innerBuf = new ByteBuffer(16);
+  let counting = new FlushCountingOutputStream(innerBuf);
+  let buffered = new BufferedOutputStream(counting, 8);
+  try buffered.flush() catch (e) { return 5; };
+  if (assertEqual(counting.flushCount, 1) != 0) return 6;
   return 0;
 }

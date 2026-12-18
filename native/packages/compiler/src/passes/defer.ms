@@ -93,10 +93,12 @@ function endsWithExit(n: AstNode?, depth: i32): bool {
 class DeferPass {
   private prog: AstNode;
   private tmpCounter: i32;
+  private curFnIsVoid: bool;
 
   constructor(prog: AstNode) {
     this.prog = prog;
     this.tmpCounter = 0;
+    this.curFnIsVoid = false;
   }
 
   private tmpName(): StringView {
@@ -112,6 +114,16 @@ class DeferPass {
     if (defers.firstChild == null) return n;
     let retExpr = n.left;
     if (retExpr == null) return wrapWithDefers(n, defers);
+    if (this.curFnIsVoid) {
+      // Void function returning a void expression: evaluate as statement, run defers, then `return;`.
+      let es = newNode(NodeKind.ExprStmt, n.line, n.col);
+      es.left = retExpr;
+      n.left = null;
+      let withDefers = wrapWithDefers(n, defers);
+      es.next = withDefers.firstChild;
+      withDefers.firstChild = es;
+      return withDefers;
+    }
     // Evaluate the return value before running the deferred statements.
     let name = this.tmpName();
     let letNode = makeLetView(name, retExpr, n.line, n.col);
@@ -187,7 +199,11 @@ class DeferPass {
     while (cur != null) {
       let d = cur;
       let body = d.right;
-      if (d.kind == NodeKind.Fn && body != null) d.right = this.lowerStmt(body, null);
+      if (d.kind == NodeKind.Fn && body != null) {
+        let retTy = d.extra;
+        this.curFnIsVoid = retTy != null && retTy.kind == NodeKind.TypeNamed && retTy.hasName(StringView.fromCString("void" as usize));
+        d.right = this.lowerStmt(body, null);
+      }
       cur = d.next;
     }
   }

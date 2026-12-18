@@ -59,13 +59,25 @@ export const BUILTIN_ATOMIC_LOAD: i32 = -20;
 export const BUILTIN_ATOMIC_STORE: i32 = -21;
 export const BUILTIN_ATOMIC_CAS: i32 = -22;
 export const BUILTIN_ATOMIC_ADD: i32 = -23;
-export const BUILTIN_ATOMIC_SUB: i32 = -24;
-export const BUILTIN_ATOMIC_XCHG: i32 = -25;
-export const BUILTIN_ATOMIC_WAIT: i32 = -26;
-export const BUILTIN_ATOMIC_NOTIFY: i32 = -27;
-export const BUILTIN_CALL_INDIRECT: i32 = -28;
+export const BUILTIN_FENCE: i32 = -24;
+export const BUILTIN_ATOMIC_WAIT: i32 = -25;
+export const BUILTIN_ATOMIC_NOTIFY: i32 = -26;
+export const BUILTIN_THREAD_YIELD: i32 = -27;
+export const BUILTIN_THREAD_SPAWN: i32 = -28;
+// Legacy alias kept for check/exprs.ms (threadSpawn -> -28)
+export const BUILTIN_CALL_INDIRECT: i32 = BUILTIN_THREAD_SPAWN;
 export const BUILTIN_MEM_COPY: i32 = -30;
 export const BUILTIN_MEM_FILL: i32 = -31;
+export const BUILTIN_ATOMIC_XCHG: i32 = -45;
+export const BUILTIN_ATOMIC_AND: i32 = -46;
+export const BUILTIN_ATOMIC_OR: i32 = -47;
+export const BUILTIN_ATOMIC_XOR: i32 = -48;
+export const BUILTIN_ATOMIC_SUB: i32 = -49;
+export const BUILTIN_ATOMIC_MIN: i32 = -50;
+export const BUILTIN_ATOMIC_MAX: i32 = -51;
+export const BUILTIN_ATOMIC_WAIT64: i32 = -52;
+export const BUILTIN_CALL_INDIRECT1: i32 = -55;
+export const BUILTIN_CALL_INDIRECT_RANGE: i32 = -56;
 export const BUILTIN_VOLATILE_LOAD: i32 = -60;
 export const BUILTIN_VOLATILE_STORE: i32 = -61;
 export const BUILTIN_IO_BARRIER: i32 = -62;
@@ -284,7 +296,11 @@ export function makePtrType(inner: i32): i32 {
     }
     return internCompoundType(COMPOUND_PTR, inner);
   }
-  if ((inner & TY_PTR_OF_OPT_BIT) != 0 || inner >= TY_COMPOUND_BASE - TY_PTR_TAG) {
+  if (
+    (inner & TY_PTR_OF_OPT_BIT) != 0 ||
+    isCompoundType(inner) ||
+    inner >= TY_NEWTYPE_BASE - TY_PTR_TAG
+  ) {
     return internCompoundType(COMPOUND_PTR, inner);
   }
   if (inner == TY_U8) return TY_PTR_U8;

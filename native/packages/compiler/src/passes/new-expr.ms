@@ -13,6 +13,7 @@ import {
   AstNode,
   NodeKind,
   appendChild,
+  makeBlock,
   makeCall,
   makeIdent,
   makeIdentView,
@@ -22,6 +23,8 @@ import {
   makeTypeView,
   newNode,
 } from "../ir/ast";
+import { diagErrorAt } from "../diag";
+import { TK_NEQ } from "../parse/tokens";
 import { getPkgTarget } from "../module/package";
 import {
   ALLOC_TIER_HEAP,
@@ -193,6 +196,13 @@ class NewExprPass {
     let ctorFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, ctorName.data as usize, ctorName.len as i32);
 
     if (ctorFn == null) {
+      if (n.firstChild != null) {
+        let b = new ByteBuffer(128);
+        b.writeString("class '" as u8*);
+        b.writeBytes(ty.namePtr as u8*, ty.nameLen);
+        b.writeString("' has no constructor, cannot pass arguments to 'new'" as u8*);
+        diagErrorAt(StringView.new(0, 0), line, col, b.toView());
+      }
       n.kind = NodeKind.Cast;
       n.op = 0;
       n.left = allocCall;
@@ -264,15 +274,37 @@ class NewExprPass {
     n.firstChild = null;
     appendChild(n, letNode);
 
-    if (objTy != null && objTy.kind == NodeKind.TypeNamed && objTy.firstChild == null) {
-      let ot = objTy;
-      let dtorName = joinName(ot.nameView(), StringView.fromCString("_destructor" as usize));
-      if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, dtorName.data as usize, dtorName.len as i32) != null) {
-        let dtorCall = makeCall(makeIdentView(dtorName, line, col), line, col);
-        appendChild(dtorCall, makeIdentView(tmp, line, col));
-        let ds = newNode(NodeKind.ExprStmt, line, col);
-        ds.left = dtorCall;
-        appendChild(n, ds);
+    if (objTy != null && objTy.kind == NodeKind.TypeNamed) {
+      let isOpt = objTy.hasName(StringView.fromCString("opt" as usize)) && objTy.firstChild != null;
+      let innerTy: AstNode? = objTy.firstChild if isOpt else objTy;
+      if (innerTy != null && innerTy.kind == NodeKind.TypeNamed && innerTy.firstChild == null) {
+        let dtorName = joinName(innerTy.nameView(), StringView.fromCString("_destructor" as usize));
+        if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, dtorName.data as usize, dtorName.len as i32) != null) {
+          let dtorCall = makeCall(makeIdentView(dtorName, line, col), line, col);
+          if (isOpt) {
+            let castObj = newNode(NodeKind.Cast, line, col);
+            castObj.left = makeIdentView(tmp, line, col);
+            castObj.typeNode = makeTypeView(innerTy.nameView(), line, col);
+            appendChild(dtorCall, castObj);
+            let ds = newNode(NodeKind.ExprStmt, line, col);
+            ds.left = dtorCall;
+            let thenBlk = makeBlock(line, col);
+            appendChild(thenBlk, ds);
+            let nonNull = newNode(NodeKind.Binary, line, col);
+            nonNull.op = TK_NEQ;
+            nonNull.left = makeIdentView(tmp, line, col);
+            nonNull.right = newNode(NodeKind.Null, line, col);
+            let guardIf = newNode(NodeKind.If, line, col);
+            guardIf.left = nonNull;
+            guardIf.right = thenBlk;
+            appendChild(n, guardIf);
+          } else {
+            appendChild(dtorCall, makeIdentView(tmp, line, col));
+            let ds = newNode(NodeKind.ExprStmt, line, col);
+            ds.left = dtorCall;
+            appendChild(n, ds);
+          }
+        }
       }
     }
 

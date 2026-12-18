@@ -38,6 +38,7 @@ import {
   CST_R_WHEN_STMT,
   CST_R_WHILE_STMT,
   CST_R_WITH_STMT,
+  TOK_KW_CONST,
   TOK_KW_ELSE,
   TOK_KW_ERRDEFER,
   TOK_KW_IF,
@@ -227,6 +228,7 @@ export extend CstLoweringContext {
       }
       if (annHead != null) n.extra = annHead;
       // idx now points to `let` / `const`, idx + 1 to name/pattern
+      let isConst = idx < cv.count && this.tokIs(cv.items[idx], TOK_KW_CONST);
       if (idx + 1 < cv.count) {
         let patId = cv.items[idx + 1];
         let pk = this.node(patId).kind;
@@ -243,6 +245,7 @@ export extend CstLoweringContext {
         if (ck == CST_R_TYPE_REF) n.typeNode = this.lowerTypeRefCst(cv.items[i]);
         else if (ck == CST_R_EXPR) n.right = this.lowerExprCst(cv.items[i]);
       }
+      if (isConst && n.right != null) n.intVal = 1;
       return n;
     }
     if (k == CST_R_THROW_STMT) {
@@ -359,6 +362,7 @@ export extend CstLoweringContext {
 
       let rootIf: AstNode? = null;
       let lastIf: AstNode? = null;
+      let pendingCmp: AstNode? = null;
       let defaultBlk: AstNode? = null;
       for (let i = 4; i < cv.count; i++) {
         let cid = cv.items[i];
@@ -406,6 +410,18 @@ export extend CstLoweringContext {
             cmp = cmpN;
           }
           if (cmp == null) cmp = newNode(NodeKind.Int, 1, 1);
+          if (pendingCmp != null) {
+            let orN = newNode(NodeKind.Binary, 1, 1);
+            orN.op = TK_OROR;
+            orN.left = pendingCmp;
+            orN.right = cmp;
+            cmp = orN;
+            pendingCmp = null;
+          }
+          if (armBlk.firstChild == null) {
+            pendingCmp = cmp;
+            continue;
+          }
           let ifN = newNode(NodeKind.If, 1, 1);
           ifN.left = cmp;
           ifN.right = armBlk;
@@ -413,6 +429,7 @@ export extend CstLoweringContext {
           else lastIf.extra = ifN;
           lastIf = ifN;
         } else if (ck == CST_R_DEFAULT_ARM) {
+          pendingCmp = null;
           let dv = this.children(cid);
           let db = newNode(NodeKind.Block, 1, 1);
           for (let j = 2; j < dv.count; j++) {

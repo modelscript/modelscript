@@ -552,7 +552,9 @@ function emitWasmModule(
     let memSec = new ByteBuffer(16);
     emitU32(memSec, 1);
     memSec.writeByte(0x00);
-    emitU32(memSec, 16);
+    let minPages = (stackLimit + 65535) / 65536;
+    if (minPages < 16) minPages = 16;
+    emitU32(memSec, minPages);
     emitSection(outPtr, 5, memSec);
   }
 
@@ -672,7 +674,8 @@ function emitWasmModule(
         let usesPcFlag = d.extLen > 0;
         let usesRmwFlag = fnUsesRmw(d.right, checkBounds, 0);
         let usesStackSzFlag = false if useHelper else fnUsesBuiltinStackAlloc(d.right, 0);
-        let needsSpSaveFlag = 0 if isClosureBox else (1 if ((d.intVal64 as i32) > 0 || fnUsesStackAlloc(d.right, fnRetValFlags, fnRetValFlagsCount, 0)) else 0);
+        let retValSz = d.intVal64 as i32;
+        let needsSpSaveFlag = 1 if (retValSz > 0 || (!isClosureBox && fnUsesStackAlloc(d.right, fnRetValFlags, fnRetValFlagsCount, 0))) else 0;
 
         let paramCount = 0;
         let p = d.firstChild;

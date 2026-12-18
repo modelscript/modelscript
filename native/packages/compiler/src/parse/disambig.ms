@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Precedence- and associativity-aware GLR ambiguity & deferred-node disambiguation
 // Ported from packages/dsl/src/codegen/runtime/parser/loop/{loop-deferred,loop-glr,loop-tree}.ts
-import { scratchAlloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc } from "@modelscript/std/mem/arena";
 import { CST_ERROR, CstArena, CstNode } from "./cst";
 
 export enum Associativity {
@@ -38,6 +38,38 @@ let activePrecTblPtr: usize = 0;
 
 export function glrActivePrecTable(): usize {
   return activePrecTblPtr;
+}
+
+export function glrSetActivePrecTable(precTblPtr: usize): void {
+  activePrecTblPtr = precTblPtr;
+}
+
+export function glrNewPrecTable(cap: i32): usize {
+  let c = cap if cap > 0 else 1;
+  let tbl = GlrPrecedenceTable {
+    entriesPtr: alloc(c * sizeof(GlrPrecedenceRule)),
+    count: 0,
+    cap: c,
+  };
+  return tbl as usize;
+}
+
+export function glrAddPrecRule(
+  precTblPtr: usize,
+  ruleId: i32,
+  prec: i32,
+  assoc: i32,
+  isFragile: i32
+): void {
+  if (precTblPtr == 0) return;
+  let t = precTblPtr as GlrPrecedenceTable;
+  if (t.count >= t.cap) return;
+  let rp = (t.entriesPtr + ((t.count * sizeof(GlrPrecedenceRule)) as usize)) as GlrPrecedenceRule;
+  rp.ruleId = ruleId;
+  rp.prec = prec;
+  rp.assoc = assoc;
+  rp.isFragile = isFragile;
+  t.count += 1;
 }
 
 function findPrecRule(precTblPtr: usize, ruleId: i32): usize {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Buffered streams: `BufferedInputStream` (read/readByte/readLine) and `BufferedOutputStream` (auto-flushing RAII).
-import { copyBytes } from "@modelscript/std/mem/bytes";
-import { Error } from "@modelscript/std/core/error";
+import { copyBytes, moveBytes } from "@modelscript/std/mem/bytes";
+import { Error, ERROR_KIND_UNEXPECTED_EOF } from "@modelscript/std/core/error";
 import { Option, none, some } from "@modelscript/std/core/option";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
@@ -95,6 +95,7 @@ export class BufferedOutputStream implements OutputStream {
   }
 
   write(bytes: u8*, count: usize): i32 throws Error {
+    if (count == 0) return 0;
     if ((count as isize) > this.cap) {
       try this.flush();
       return try writeAll(this.inner, StringView.new(bytes as usize, count as isize));
@@ -107,10 +108,28 @@ export class BufferedOutputStream implements OutputStream {
     return count as i32;
   }
 
-  // Pushes pending bytes to the inner stream.
+  // Pushes pending bytes to the inner stream and flushes it (even when no bytes are buffered).
   flush(): void throws Error {
-    if (this.len == 0) return;
-    try writeAll(this.inner, StringView.new(this.data as usize, this.len));
+    let written: isize = 0;
+    while (written < this.len) {
+      let n = try this.inner.write(((this.data as usize) + (written as usize)) as u8*, (this.len - written) as usize) catch (e) {
+        if (written > 0) {
+          let rem = this.len - written;
+          moveBytes(this.data as usize, (this.data as usize) + (written as usize), rem as usize);
+          this.len = rem;
+        }
+        throw e;
+      };
+      if (n <= 0) {
+        if (written > 0) {
+          let rem = this.len - written;
+          moveBytes(this.data as usize, (this.data as usize) + (written as usize), rem as usize);
+          this.len = rem;
+        }
+        throw Error.new(ERROR_KIND_UNEXPECTED_EOF, 0);
+      }
+      written += n as isize;
+    }
     this.len = 0;
     try this.inner.flush();
   }

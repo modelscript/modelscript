@@ -79,9 +79,13 @@ export function alloc(bytes: i32): usize {
   if (arenaBase != 0 && bytes > 0 && next >= aligned && next <= arenaLimit) {
     arenaOffset = next;
     let p: usize = aligned;
-    while (p < next) {
+    while (p + 8 <= next) {
       store<u64>(p, 0 as u64);
       p += 8;
+    }
+    while (p < next) {
+      store<u8>(p, 0);
+      p += 1;
     }
     return aligned;
   }

@@ -184,14 +184,28 @@ export class CstLoweringContext {
     let n = this.node(id);
     let s = n.start;
     let e = n.end;
+    if (s + 2 <= e && ((this.srcPtr as u8*)[s] as i32) == '\'') {
+      let ch = (this.srcPtr as u8*)[s + 1] as i32;
+      if (ch == '\\' && s + 3 <= e) {
+        let esc = (this.srcPtr as u8*)[s + 2] as i32;
+        if (esc == 'n') return '\n';
+        if (esc == 'r') return '\r';
+        if (esc == 't') return '\t';
+        if (esc == '0') return '\0';
+        return esc;
+      }
+      return ch;
+    }
     if (s + 2 <= e && ((this.srcPtr as u8*)[s] as i32) == '0') {
       let x = (this.srcPtr as u8*)[s + 1] as i32;
       if (x == 'b' || x == 'B' || x == 'o' || x == 'O') {
-        let radix = 2 if (x == 'b' || x == 'B') else 8;
+        let isBin = (x == 'b' || x == 'B');
+        let radix = 2 if isBin else 8;
+        let maxDig = '1' if isBin else '7';
         let rv = 0;
         for (let i = s + 2; i < e; i++) {
           let ch = (this.srcPtr as u8*)[i] as i32;
-          if (ch >= '0' && ch <= '9') rv = rv * radix + (ch - '0');
+          if (ch >= '0' && ch <= maxDig) rv = rv * radix + (ch - '0');
         }
         return rv;
       }
@@ -240,11 +254,13 @@ export class CstLoweringContext {
     if (s + 2 <= e && ((this.srcPtr as u8*)[s] as i32) == '0') {
       let x = (this.srcPtr as u8*)[s + 1] as i32;
       if (x == 'b' || x == 'B' || x == 'o' || x == 'O') {
-        let radix64 = 2i64 if (x == 'b' || x == 'B') else 8i64;
+        let isBin = (x == 'b' || x == 'B');
+        let radix64 = 2i64 if isBin else 8i64;
+        let maxDig = '1' if isBin else '7';
         let rv = 0i64;
         for (let i = s + 2; i < e; i++) {
           let ch = (this.srcPtr as u8*)[i] as i32;
-          if (ch >= '0' && ch <= '9') rv = rv * radix64 + ((ch - '0') as i64);
+          if (ch >= '0' && ch <= maxDig) rv = rv * radix64 + ((ch - '0') as i64);
         }
         return rv;
       }
@@ -282,6 +298,7 @@ export class CstLoweringContext {
     let stepBox = scratchAlloc(4) as i32*;
     let intPart = 0.0;
     while (i < e) {
+      if (((this.srcPtr as u8*)[i] as i32) == '_') { i += 1; continue; }
       let dv = cstDigitVal(this.srcPtr, e, i, stepBox);
       if (dv < 0) break;
       intPart = intPart * 10.0 + (dv as f64);
@@ -292,6 +309,7 @@ export class CstLoweringContext {
     if (i < e && ((this.srcPtr as u8*)[i] as i32) == '.') {
       i += 1;
       while (i < e) {
+        if (((this.srcPtr as u8*)[i] as i32) == '_') { i += 1; continue; }
         let dv = cstDigitVal(this.srcPtr, e, i, stepBox);
         if (dv < 0) break;
         fracPart = fracPart * 10.0 + (dv as f64);
@@ -313,6 +331,7 @@ export class CstLoweringContext {
         let expVal = 0;
         while (i < e) {
           let ch = (this.srcPtr as u8*)[i] as i32;
+          if (ch == '_') { i += 1; continue; }
           if (ch < '0' || ch > '9') break;
           expVal = expVal * 10 + (ch - '0');
           i += 1;

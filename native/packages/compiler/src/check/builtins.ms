@@ -52,14 +52,23 @@ import {
   TY_USIZE,
   TY_VOID,
   BUILTIN_ATOMIC_ADD,
+  BUILTIN_ATOMIC_AND,
   BUILTIN_ATOMIC_CAS,
   BUILTIN_ATOMIC_LOAD,
+  BUILTIN_ATOMIC_MAX,
+  BUILTIN_ATOMIC_MIN,
   BUILTIN_ATOMIC_NOTIFY,
+  BUILTIN_ATOMIC_OR,
   BUILTIN_ATOMIC_STORE,
   BUILTIN_ATOMIC_SUB,
   BUILTIN_ATOMIC_WAIT,
+  BUILTIN_ATOMIC_WAIT64,
   BUILTIN_ATOMIC_XCHG,
+  BUILTIN_ATOMIC_XOR,
+  BUILTIN_CALL_INDIRECT1,
+  BUILTIN_CALL_INDIRECT_RANGE,
   BUILTIN_CHANGETYPE,
+  BUILTIN_FENCE,
   BUILTIN_IO_BARRIER,
   BUILTIN_LOAD,
   BUILTIN_MEM_COPY,
@@ -67,6 +76,7 @@ import {
   BUILTIN_STACK_ALLOC,
   BUILTIN_STORE,
   BUILTIN_SYMBOLIC,
+  BUILTIN_THREAD_YIELD,
   BUILTIN_VOLATILE_LOAD,
   BUILTIN_VOLATILE_STORE,
 } from "../ir/types";
@@ -168,44 +178,44 @@ export extend CheckContext {
     }
     // fence(order) -> -24
     if (bytesSliceEqual(cp, cl, "fence" as usize, 5)) {
-      node.resolvedIdx = BUILTIN_ATOMIC_SUB;
+      node.resolvedIdx = BUILTIN_FENCE;
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
     // atomicWait32(ptr, expected, timeoutNs) -> -25
     if (bytesSliceEqual(cp, cl, "atomicWait32" as usize, 12)) {
-      node.resolvedIdx = BUILTIN_ATOMIC_XCHG;
+      node.resolvedIdx = BUILTIN_ATOMIC_WAIT;
       node.resolvedType = TY_I32;
       return TY_I32;
     }
     // atomicNotify(ptr, count) -> -26
     if (bytesSliceEqual(cp, cl, "atomicNotify" as usize, 12)) {
-      node.resolvedIdx = BUILTIN_ATOMIC_WAIT;
+      node.resolvedIdx = BUILTIN_ATOMIC_NOTIFY;
       node.resolvedType = TY_I32;
       return TY_I32;
     }
     // threadYield() -> -27
     if (bytesSliceEqual(cp, cl, "threadYield" as usize, 11)) {
-      node.resolvedIdx = BUILTIN_ATOMIC_NOTIFY;
+      node.resolvedIdx = BUILTIN_THREAD_YIELD;
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
     // atomicExchange / atomicAnd / atomicOr / atomicXor / atomicSub / atomicMin / atomicMax -> -45..-51
     let rmwIdx = 0;
     if (bytesSliceEqual(cp, cl, "atomicExchange" as usize, 14)) {
-      rmwIdx = -45;
+      rmwIdx = BUILTIN_ATOMIC_XCHG;
     } else if (bytesSliceEqual(cp, cl, "atomicAnd" as usize, 9)) {
-      rmwIdx = -46;
+      rmwIdx = BUILTIN_ATOMIC_AND;
     } else if (bytesSliceEqual(cp, cl, "atomicOr" as usize, 8)) {
-      rmwIdx = -47;
+      rmwIdx = BUILTIN_ATOMIC_OR;
     } else if (bytesSliceEqual(cp, cl, "atomicXor" as usize, 9)) {
-      rmwIdx = -48;
+      rmwIdx = BUILTIN_ATOMIC_XOR;
     } else if (bytesSliceEqual(cp, cl, "atomicSub" as usize, 9)) {
-      rmwIdx = -49;
+      rmwIdx = BUILTIN_ATOMIC_SUB;
     } else if (bytesSliceEqual(cp, cl, "atomicMin" as usize, 9)) {
-      rmwIdx = -50;
+      rmwIdx = BUILTIN_ATOMIC_MIN;
     } else if (bytesSliceEqual(cp, cl, "atomicMax" as usize, 9)) {
-      rmwIdx = -51;
+      rmwIdx = BUILTIN_ATOMIC_MAX;
     }
     if (rmwIdx != 0) {
       let ex = node.extra;
@@ -223,7 +233,7 @@ export extend CheckContext {
     }
     // atomicWait64(ptr, expected, timeoutNs) -> -52
     if (bytesSliceEqual(cp, cl, "atomicWait64" as usize, 12)) {
-      node.resolvedIdx = -52;
+      node.resolvedIdx = BUILTIN_ATOMIC_WAIT64;
       node.resolvedType = TY_I32;
       return TY_I32;
     }
@@ -247,13 +257,13 @@ export extend CheckContext {
           checkErrorCode(node, CheckError.ArityMismatch, fnTypeParamCount(fnTy), node.intVal);
         }
       }
-      node.resolvedIdx = -55;
+      node.resolvedIdx = BUILTIN_CALL_INDIRECT1;
       node.resolvedType = TY_I32;
       return TY_I32;
     }
     // callIndirectRange(fnPtr, lo, hi, this) -> -56
     if (cl == 17 && bytesSliceEqual(cp, 6, "callIn" as usize, 6) && bytesSliceEqual(cp + 6, 10, "directRang" as usize, 10) && (cp as u8*)[16] == 'e') {
-      node.resolvedIdx = -56;
+      node.resolvedIdx = BUILTIN_CALL_INDIRECT_RANGE;
       node.resolvedType = TY_I32;
       return TY_I32;
     }

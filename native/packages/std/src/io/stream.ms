@@ -3,6 +3,7 @@
 //
 // `InputStream` / `OutputStream` are real interface types with `throws Error` error-return semantics.
 import { Error, ERROR_KIND_UNEXPECTED_EOF } from "@modelscript/std/core/error";
+import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
 
@@ -34,8 +35,9 @@ export function writeCString(output: OutputStream, text: u8*): i32 throws Error 
 
 // Writes `view` followed by `\n`.
 export function writeLine(output: OutputStream, view: StringView): i32 throws Error {
-  try writeAll(output, view);
-  return try writeAll(output, StringView.fromCString("\n" as usize));
+  let n1 = try writeAll(output, view);
+  let n2 = try writeAll(output, StringView.fromCString("\n" as usize));
+  return n1 + n2;
 }
 
 // Fills exactly `len` bytes, or throws `UnexpectedEof`.
@@ -65,12 +67,14 @@ export function readToEnd(input: InputStream): StringView throws Error {
 
 // Copies `input` to `output` until end of stream. Returns the number of bytes copied.
 export function copyStream(input: InputStream, output: OutputStream): i64 throws Error {
-  let chunk = new ByteBuffer(4096);
+  let mark = scratchMark();
+  defer scratchReset(mark);
+  let chunk = scratchAlloc(4096) as u8*;
   let total: i64 = 0;
   while (true) {
-    let n = try input.read(chunk.data, 4096);
+    let n = try input.read(chunk, 4096);
     if (n <= 0) break;
-    try writeAll(output, StringView.new(chunk.data as usize, n as isize));
+    try writeAll(output, StringView.new(chunk as usize, n as isize));
     total += n as i64;
   }
   return total;

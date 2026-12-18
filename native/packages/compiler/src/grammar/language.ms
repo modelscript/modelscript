@@ -74,6 +74,10 @@ function collectKeywords(node: SymbolicNode?, delta: usize, kwList: StringList):
   let n = relocNode(node, delta);
   if (n == null) return;
   let namePtr = reloc(n.namePtr, delta);
+  if (n.kind == NodeKind.Call && symLitEq(namePtr, n.nameLen, "contextual")) {
+    collectKeywords(n.next, delta, kwList);
+    return;
+  }
   if (n.kind == NodeKind.Str && isKeywordStr(namePtr, n.nameLen)) {
     if ((kwTokenName(namePtr, n.nameLen) as usize) != 0) {
       addUniqueStr(kwList, namePtr, n.nameLen);

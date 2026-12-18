@@ -442,7 +442,7 @@ export function glrStepToken(
   }
   let nh = nextHeadPtr[0];
   if (nh == 0 || (nh as GlrStack).next == 0) return nh;
-  return glrPruneStacksByPrec(arenaPtr, nh, 64, 0);
+  return glrPruneStacksByPrec(arenaPtr, nh, 64, glrActivePrecTable());
 }
 
 function recIsCloserKind(kind: i32): bool {

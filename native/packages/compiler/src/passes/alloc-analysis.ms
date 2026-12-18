@@ -1348,8 +1348,21 @@ class AllocAnalysisPass {
       }
       return baseProv;
     }
-    if (k == NodeKind.Unary || k == NodeKind.Try) {
-      return this.analyzeExpr(node.left, enclosingLet if k == NodeKind.Try else null, depth + 1);
+    if (k == NodeKind.Unary) {
+      return this.analyzeExpr(node.left, null, depth + 1);
+    }
+    if (k == NodeKind.Try) {
+      let lp = this.analyzeExpr(node.left, enclosingLet, depth + 1);
+      let r = node.right;
+      if (r != null) {
+        if (node.op == 1) {
+          this.analyzeStmt(r, depth + 1);
+        } else {
+          let rp = this.analyzeExpr(r, enclosingLet, depth + 1);
+          return mergeProv(lp, rp);
+        }
+      }
+      return lp;
     }
     if (k == NodeKind.Binary) {
       let lp = this.analyzeExpr(node.left, null, depth + 1);

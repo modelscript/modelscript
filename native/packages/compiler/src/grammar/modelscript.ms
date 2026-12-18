@@ -665,7 +665,6 @@ language modelscript {
       seq(ident, ident, semanticToken("keyword", "in"), expr, ident, expr),
       seq(ident, ident, expr, "into", ident),
       seq(semanticToken("keyword", "select"), optional("distinct"), expr),
-      seq(ident, ident, expr, "into", ident),
       seq(ident, ident, expr, optional(ident)),
       seq(choice(ident, "where"), expr)
     );

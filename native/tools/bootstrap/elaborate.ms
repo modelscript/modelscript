@@ -1207,7 +1207,60 @@ struct S0DeferFrame {
   next: usize;
 }
 
-function s0DeferLowerBlock(blkPtr: usize, outerDefers: usize, depth: i32): void {
+let s0DeferRetCount: i32 = 0;
+
+function s0DeferFreshName(outLen: usize): usize {
+  let buf = alloc(20);
+  store<u8>(buf, 95); store<u8>(buf + 1, 95); store<u8>(buf + 2, 100);
+  store<u8>(buf + 3, 114); store<u8>(buf + 4, 101); store<u8>(buf + 5, 116); // "__dret"
+  let n = s0DeferRetCount;
+  s0DeferRetCount += 1;
+  let pos = 6;
+  if (n == 0) {
+    store<u8>(buf + 6, 48);
+    pos = 7;
+  } else {
+    let tmp = alloc(12);
+    let k = 0;
+    while (n > 0) {
+      store<u8>(tmp + (k as usize), (48 + (n % 10)) as u8);
+      n = n / 10;
+      k += 1;
+    }
+    while (k > 0) {
+      k -= 1;
+      store<u8>(buf + (pos as usize), load<u8>(tmp + (k as usize)));
+      pos += 1;
+    }
+  }
+  store<u8>(buf + (pos as usize), 0);
+  store<i32>(outLen, pos);
+  return buf;
+}
+
+function s0DeferLowerBranch(stmtPtr: usize, curDefers: usize, retTypeNode: usize, depth: i32): usize {
+  if (stmtPtr == 0 || depth > 96) return stmtPtr;
+  let n = changetype<AstNode>(stmtPtr);
+  if (n.kind == NK_BLOCK) {
+    s0DeferLowerBlock(stmtPtr, curDefers, retTypeNode, depth + 1);
+    return stmtPtr;
+  }
+  if (n.kind == NK_IF) {
+    n.right = s0DeferLowerBranch(n.right, curDefers, retTypeNode, depth + 1);
+    n.extra = s0DeferLowerBranch(n.extra, curDefers, retTypeNode, depth + 1);
+    return stmtPtr;
+  }
+  if (n.kind == NK_RETURN && curDefers != 0) {
+    let wb = newNode(NK_BLOCK, n.line, n.col);
+    n.next = 0;
+    appendChild(wb, stmtPtr);
+    s0DeferLowerBlock(wb, curDefers, retTypeNode, depth + 1);
+    return wb;
+  }
+  return stmtPtr;
+}
+
+function s0DeferLowerBlock(blkPtr: usize, outerDefers: usize, retTypeNode: usize, depth: i32): void {
   if (blkPtr == 0 || depth > 96) return;
   let blk = changetype<AstNode>(blkPtr);
   let curDefers = outerDefers;
@@ -1236,6 +1289,24 @@ function s0DeferLowerBlock(blkPtr: usize, outerDefers: usize, depth: i32): void 
     }
     if (n.kind == NK_RETURN && curDefers != 0) {
       endedWithReturn = true;
+      if (n.left != 0) {
+        let lenBox = alloc(4);
+        let tPtr = s0DeferFreshName(lenBox);
+        let tLen = load<i32>(lenBox);
+        let letPtr = newNode(NK_LET, n.line, n.col);
+        let ln = changetype<AstNode>(letPtr);
+        ln.namePtr = tPtr;
+        ln.nameLen = tLen;
+        if (retTypeNode != 0 && !s0IsVoid(retTypeNode)) {
+          ln.typeNode = s0CloneSubst(retTypeNode, 0, 0, 0);
+        }
+        ln.right = n.left;
+        ln.next = cur;
+        if (prev == 0) blk.firstChild = letPtr;
+        else changetype<AstNode>(prev).next = letPtr;
+        prev = letPtr;
+        n.left = s0MakeIdent(tPtr, tLen, n.line, n.col);
+      }
       let df = curDefers;
       while (df != 0) {
         let cloned = s0CloneSubst(changetype<S0DeferFrame>(df).bodyPtr, 0, 0, 0);
@@ -1246,14 +1317,14 @@ function s0DeferLowerBlock(blkPtr: usize, outerDefers: usize, depth: i32): void 
         df = changetype<S0DeferFrame>(df).next;
       }
     } else if (n.kind == NK_BLOCK) {
-      s0DeferLowerBlock(cur, curDefers, depth + 1);
+      s0DeferLowerBlock(cur, curDefers, retTypeNode, depth + 1);
     } else if (n.kind == NK_IF) {
-      if (n.right != 0 && changetype<AstNode>(n.right).kind == NK_BLOCK) s0DeferLowerBlock(n.right, curDefers, depth + 1);
-      if (n.extra != 0 && changetype<AstNode>(n.extra).kind == NK_BLOCK) s0DeferLowerBlock(n.extra, curDefers, depth + 1);
+      n.right = s0DeferLowerBranch(n.right, curDefers, retTypeNode, depth + 1);
+      n.extra = s0DeferLowerBranch(n.extra, curDefers, retTypeNode, depth + 1);
     } else if (n.kind == NK_WHILE) {
-      if (n.right != 0 && changetype<AstNode>(n.right).kind == NK_BLOCK) s0DeferLowerBlock(n.right, curDefers, depth + 1);
+      n.right = s0DeferLowerBranch(n.right, curDefers, retTypeNode, depth + 1);
     } else if (n.kind == NK_FOR) {
-      if (n.firstChild != 0 && changetype<AstNode>(n.firstChild).kind == NK_BLOCK) s0DeferLowerBlock(n.firstChild, curDefers, depth + 1);
+      n.firstChild = s0DeferLowerBranch(n.firstChild, curDefers, retTypeNode, depth + 1);
     }
     prev = cur;
     cur = nxt;
@@ -1268,10 +1339,11 @@ function s0DeferLowerBlock(blkPtr: usize, outerDefers: usize, depth: i32): void 
 }
 
 function lowerDeferStage0(progPtr: usize): void {
+  s0DeferRetCount = 0;
   let c = changetype<AstNode>(progPtr).firstChild;
   while (c != 0) {
     let d = changetype<AstNode>(c);
-    if (d.kind == NK_FN && d.right != 0) s0DeferLowerBlock(d.right, 0, 0);
+    if (d.kind == NK_FN && d.right != 0) s0DeferLowerBlock(d.right, 0, d.extra, 0);
     c = d.next;
   }
 }
@@ -1315,6 +1387,6 @@ export function elaborateProgram(progPtr: usize): void {
     cur = next;
   }
   lowerNewExprsStage0(progPtr);
-  lowerDeferStage0(progPtr);
   lowerThrowsStage0(progPtr);
+  lowerDeferStage0(progPtr);
 }

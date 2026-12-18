@@ -291,6 +291,10 @@ class InterfacePass {
         if (l != null) this.walkTypePositions(l, rename, depth + 1);
         let r = n.right;
         if (r != null) this.walkTypePositions(r, rename, depth + 1);
+        let ex = n.extra;
+        if (ex != null && (n.kind == NodeKind.If || n.kind == NodeKind.Ternary || n.kind == NodeKind.For)) {
+          this.walkTypePositions(ex, rename, depth + 1);
+        }
         let fc = n.firstChild;
         if (fc != null) this.walkTypePositions(fc, rename, depth + 1);
       }
@@ -585,6 +589,10 @@ class InterfacePass {
       if (l != null) this.walkExprs(curFn, l, depth + 1);
       let r = n.right;
       if (r != null) this.walkExprs(curFn, r, depth + 1);
+      let ex = n.extra;
+      if (ex != null && (n.kind == NodeKind.If || n.kind == NodeKind.Ternary || n.kind == NodeKind.For)) {
+        this.walkExprs(curFn, ex, depth + 1);
+      }
       let fc = n.firstChild;
       if (fc != null) this.walkExprs(curFn, fc, depth + 1);
       if (n.kind == NodeKind.Let) {

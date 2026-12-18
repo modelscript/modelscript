@@ -438,13 +438,16 @@ export class DslLexer {
         }
         if (c == '/' && i + 1 < this.srcLen && ((this.srcPtr as u8*)[i + 1] as i32) == '*') {
           i += 2;
+          let closed = false;
           while (i + 1 < this.srcLen) {
             if (((this.srcPtr as u8*)[i] as i32) == '*' && ((this.srcPtr as u8*)[i + 1] as i32) == '/') {
               i += 2;
+              closed = true;
               break;
             }
             i += 1;
           }
+          if (!closed) i = this.srcLen;
           continue;
         }
       }
@@ -502,11 +505,40 @@ export class DslLexer {
         if (prevKind != LEX_IDENT && prevKind != LEX_INT && prevKind != LEX_FLOAT && prevKind != 1041 && prevKind != 1093) {
           let start = i;
           let j = i + 2;
-          while (j < this.srcLen && digitStepVal(src, j, cpLenBox) >= 0) j += cpLenBox[0];
+          while (j < this.srcLen) {
+            if (digitStepVal(src, j, cpLenBox) >= 0) {
+              j += cpLenBox[0];
+            } else if (
+              ((this.srcPtr as u8*)[j] as i32) == '_' &&
+              j + 1 < this.srcLen &&
+              digitStepVal(src, j + 1, cpLenBox) >= 0
+            ) {
+              j += 1;
+            } else {
+              break;
+            }
+          }
           if (j < this.srcLen && (((this.srcPtr as u8*)[j] as i32) == 'e' || ((this.srcPtr as u8*)[j] as i32) == 'E')) {
-            j += 1;
-            if (j < this.srcLen && (((this.srcPtr as u8*)[j] as i32) == '-' || ((this.srcPtr as u8*)[j] as i32) == '+')) j += 1;
-            while (j < this.srcLen && digitStepVal(src, j, cpLenBox) >= 0) j += cpLenBox[0];
+            let expPos = j + 1;
+            if (expPos < this.srcLen && (((this.srcPtr as u8*)[expPos] as i32) == '-' || ((this.srcPtr as u8*)[expPos] as i32) == '+')) {
+              expPos += 1;
+            }
+            if (expPos < this.srcLen && digitStepVal(src, expPos, cpLenBox) >= 0) {
+              j = expPos + cpLenBox[0];
+              while (j < this.srcLen) {
+                if (digitStepVal(src, j, cpLenBox) >= 0) {
+                  j += cpLenBox[0];
+                } else if (
+                  ((this.srcPtr as u8*)[j] as i32) == '_' &&
+                  j + 1 < this.srcLen &&
+                  digitStepVal(src, j + 1, cpLenBox) >= 0
+                ) {
+                  j += 1;
+                } else {
+                  break;
+                }
+              }
+            }
           }
           if (rxLen > j - start) {
             this.pushTok(rxKind, start, start + rxLen);
@@ -533,10 +565,11 @@ export class DslLexer {
         let c1 = (this.srcPtr as u8*)[j + 1] as i32 if (j + 1 < this.srcLen) else 0;
         if (c == '0' && j + 1 < this.srcLen && (c1 == 'x' || c1 == 'X' || c1 == 'b' || c1 == 'B' || c1 == 'o' || c1 == 'O')) {
           let radixHex = (c1 == 'x' || c1 == 'X');
+          let radixBin = (c1 == 'b' || c1 == 'B');
           j += 2;
           while (j < this.srcLen) {
             let dc = (this.srcPtr as u8*)[j] as i32;
-            let okDigit = isHexDigit(dc) if radixHex else (dc >= '0' && dc <= '9');
+            let okDigit = isHexDigit(dc) if radixHex else ((dc == '0' || dc == '1') if radixBin else (dc >= '0' && dc <= '7'));
             if (!okDigit && dc != '_') break;
             j += 1;
           }
@@ -570,13 +603,42 @@ export class DslLexer {
         ) {
           isFlt = true;
           j += 1;
-          while (j < this.srcLen && digitStepVal(src, j, cpLenBox) >= 0) j += cpLenBox[0];
+          while (j < this.srcLen) {
+            if (digitStepVal(src, j, cpLenBox) >= 0) {
+              j += cpLenBox[0];
+            } else if (
+              ((this.srcPtr as u8*)[j] as i32) == '_' &&
+              j + 1 < this.srcLen &&
+              digitStepVal(src, j + 1, cpLenBox) >= 0
+            ) {
+              j += 1;
+            } else {
+              break;
+            }
+          }
         }
         if (j < this.srcLen && (((this.srcPtr as u8*)[j] as i32) == 'e' || ((this.srcPtr as u8*)[j] as i32) == 'E')) {
-          isFlt = true;
-          j += 1;
-          if (j < this.srcLen && (((this.srcPtr as u8*)[j] as i32) == '-' || ((this.srcPtr as u8*)[j] as i32) == '+')) j += 1;
-          while (j < this.srcLen && digitStepVal(src, j, cpLenBox) >= 0) j += cpLenBox[0];
+          let expPos = j + 1;
+          if (expPos < this.srcLen && (((this.srcPtr as u8*)[expPos] as i32) == '-' || ((this.srcPtr as u8*)[expPos] as i32) == '+')) {
+            expPos += 1;
+          }
+          if (expPos < this.srcLen && digitStepVal(src, expPos, cpLenBox) >= 0) {
+            isFlt = true;
+            j = expPos + cpLenBox[0];
+            while (j < this.srcLen) {
+              if (digitStepVal(src, j, cpLenBox) >= 0) {
+                j += cpLenBox[0];
+              } else if (
+                ((this.srcPtr as u8*)[j] as i32) == '_' &&
+                j + 1 < this.srcLen &&
+                digitStepVal(src, j + 1, cpLenBox) >= 0
+              ) {
+                j += 1;
+              } else {
+                break;
+              }
+            }
+          }
         }
         if (rxLen > j - start) {
           this.pushTok(rxKind, start, start + rxLen);

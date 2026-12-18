@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Owned heap pointer (`Box<T>`) and reference-counted pointer (`Rc<T>`) backed by `HeapAllocator`.
+import { panic } from "@modelscript/std/core/panic";
 import { HeapAllocator } from "@modelscript/std/mem/heap";
 
 // Single-owner heap-allocated value `T` with RAII `destructor()` (and explicit `drop()`).
@@ -9,9 +10,11 @@ export class Box<T> {
 
   constructor(heap: HeapAllocator, value: T) {
     this.heap = heap;
-    let raw = heap.allocate(sizeof(T) as usize) as T*;
-    raw[0] = value;
-    this.ptr = raw;
+    let raw = heap.allocate(sizeof(T) as usize);
+    if (raw == 0) panic("Box: out of memory" as u8*);
+    let ptr = raw as T*;
+    ptr[0] = value;
+    this.ptr = ptr;
   }
 
   destructor() {
@@ -43,9 +46,16 @@ export class Rc<T> {
 
   constructor(heap: HeapAllocator, value: T) {
     this.heap = heap;
-    let c = heap.allocate(4) as i32*;
+    let rawC = heap.allocate(4);
+    if (rawC == 0) panic("Rc: out of memory" as u8*);
+    let rawV = heap.allocate(sizeof(T) as usize);
+    if (rawV == 0) {
+      heap.free(rawC);
+      panic("Rc: out of memory" as u8*);
+    }
+    let c = rawC as i32*;
     c[0] = 1;
-    let v = heap.allocate(sizeof(T) as usize) as T*;
+    let v = rawV as T*;
     v[0] = value;
     this.countPtr = c;
     this.valPtr = v;

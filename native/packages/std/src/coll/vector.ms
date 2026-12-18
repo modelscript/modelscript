@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Arena-backed growable generic vector (`Vector<T>`). `len` / `cap` / indices are `isize`.
 // Indexed access is bounds-checked and panics; use `getUnchecked` / `setUnchecked` on hot paths.
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { Heap } from "@modelscript/std/mem/heap";
 import { rcRetain, rcRelease, rcStrongCount } from "@modelscript/std/mem/rc";
 import { copyBytes, moveBytes } from "@modelscript/std/mem/bytes";
@@ -305,8 +305,10 @@ export function foldVector<T, U>(src: Vector<T>, init: U, f: (U, T) => U): U {
 // Free function rather than a method so `Vector<T>` can hold non-ordered types like structs and classes.
 export function sortVector<T>(v: Vector<T>): void {
   if (v.len < 2) return;
-  let scratch = alloc(v.len * sizeof(T)) as T*;
+  let mark = scratchMark();
+  let scratch = scratchAlloc((v.len as usize) * (sizeof(T) as usize)) as T*;
   mergeSortRange<T>(v.data, scratch, 0, v.len);
+  scratchReset(mark);
 }
 
 // Index of `val` in a vector sorted ascending, or -1 (for ordered primitives).

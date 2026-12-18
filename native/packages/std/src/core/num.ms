@@ -29,17 +29,27 @@ export function isPowerOfTwo(value: usize): bool {
   return value != 0 && (value & (value - 1)) == 0;
 }
 
-// Smallest power of two that is >= `n` (1 for `n <= 1`).
+// Smallest power of two that is >= `n` (1 for `n <= 1`; saturates to `n` on overflow).
 export function nextPowerOfTwo(n: usize): usize {
   let c: usize = 1;
-  while (c < n) c *= 2;
+  while (c < n) {
+    let doubled = c << 1;
+    if (doubled <= c) return n;
+    c = doubled;
+  }
   return c;
 }
 
 // Geometric growth policy shared by growable containers: doubles from `minimum` until `needed` fits.
 export function growCapacity(current: usize, needed: usize, minimum: usize): usize {
-  let next = current * 2;
+  let next = current << 1;
+  if (next < current) next = needed;
   if (next < minimum) next = minimum;
-  while (next < needed) next *= 2;
+  if (next < needed && next == 0) next = 1;
+  while (next < needed) {
+    let doubled = next << 1;
+    if (doubled <= next) return needed;
+    next = doubled;
+  }
   return next;
 }

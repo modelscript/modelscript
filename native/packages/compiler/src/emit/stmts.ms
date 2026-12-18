@@ -2,7 +2,7 @@
 // WASM statement codegen and indirect-call table/element section helpers.
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { AstNode, NodeKind } from "../ir/ast";
-import { TY_I64, TY_U32, TY_U64, TY_VOID } from "../ir/types";
+import { TY_I64, TY_U16, TY_U32, TY_U64, TY_U8, TY_USIZE, TY_VOID } from "../ir/types";
 import { emitI32, emitName, emitSection, EmitState, emitU32, wasmValType } from "./encode";
 import {} from "./exprs";
 
@@ -28,7 +28,8 @@ export extend EmitState {
         this.emitExpr(r);
         let rTy = r.resolvedType;
         if ((node.resolvedType == TY_I64 || node.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) {
-          b.writeByte(0xad if (node.resolvedType == TY_U64 || rTy == TY_U32) else 0xac);
+          let rUnsigned = rTy == TY_U32 || rTy == TY_USIZE || rTy == TY_U8 || rTy == TY_U16;
+          b.writeByte(0xad if (node.resolvedType == TY_U64 || rUnsigned) else 0xac);
         }
         this.localSet(node.resolvedIdx);
       } else if (node.intVal > 0) {
@@ -96,7 +97,8 @@ export extend EmitState {
       let savedBreak = this.loopBreakDepth;
       let savedCont = this.loopContinueDepth;
       let lsp = node.resolvedIdx;
-      if (lsp > 0) {
+      let hasLsp = lsp >= 0 && lsp < this.scratchLocal;
+      if (hasLsp) {
         this.globalGet(this.spGlobalIdx);
         this.localSet(lsp);
       }
@@ -107,7 +109,7 @@ export extend EmitState {
       this.loopVoid(); // continue target
       this.loopContinueDepth = this.blockDepth;
 
-      if (lsp > 0) {
+      if (hasLsp) {
         this.localGet(lsp);
         this.globalSet(this.spGlobalIdx);
       }
@@ -122,7 +124,7 @@ export extend EmitState {
       this.endBlock();
       this.endBlock();
 
-      if (lsp > 0) {
+      if (hasLsp) {
         this.localGet(lsp);
         this.globalSet(this.spGlobalIdx);
       }
@@ -136,10 +138,11 @@ export extend EmitState {
       let savedBreak = this.loopBreakDepth;
       let savedCont = this.loopContinueDepth;
       let lsp = node.resolvedIdx;
+      let hasLsp = lsp >= 0 && lsp < this.scratchLocal;
 
       if (node.extra != null) this.emitStmt(node.extra);
 
-      if (lsp > 0) {
+      if (hasLsp) {
         this.globalGet(this.spGlobalIdx);
         this.localSet(lsp);
       }
@@ -150,7 +153,7 @@ export extend EmitState {
       this.loopVoid(); // $top
       let topDepth = this.blockDepth;
 
-      if (lsp > 0) {
+      if (hasLsp) {
         this.localGet(lsp);
         this.globalSet(this.spGlobalIdx);
       }
@@ -178,7 +181,7 @@ export extend EmitState {
       this.endBlock(); // end loop
       this.endBlock(); // end $break
 
-      if (lsp > 0) {
+      if (hasLsp) {
         this.localGet(lsp);
         this.globalSet(this.spGlobalIdx);
       }

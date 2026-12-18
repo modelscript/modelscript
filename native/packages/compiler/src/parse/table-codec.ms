@@ -5,11 +5,20 @@ import { alloc } from "@modelscript/std/mem/arena";
 import { StringView } from "@modelscript/std/text/string-view";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { DslLexer } from "./lexer";
+import { glrAddPrecRule, glrNewPrecTable } from "./disambig";
 import { GlrAction, GlrTableView } from "./recovery";
 
 export const TBLB_MAGIC: i32 = 0x54424C42; // "TBLB"
 export const TBLB_VERSION: i32 = 1;
 export const TBLB_LEXT_MAGIC: i32 = 0x5458454C; // "LEXT"
+export const TBLB_PREC_MAGIC: i32 = 0x43455250; // "PREC"
+
+function readLeU32(b: u8*, pos: i32): i32 {
+  return (b[pos] as i32) |
+    ((b[pos + 1] as i32) << 8) |
+    ((b[pos + 2] as i32) << 16) |
+    ((b[pos + 3] as i32) << 24);
+}
 
 function readU32(p: usize, idx: i32): i32 {
   return (p as i32*)[idx];
@@ -233,4 +242,49 @@ export function glrLoadTablesBlobLexer(blob: StringView, lex: DslLexer): i32 {
     pos += sLen;
   }
   return count;
+}
+
+export function glrLoadTablesBlobPrec(blob: StringView): usize {
+  let blobPtr = blob.data as usize;
+  let blobLen = blob.len;
+  if (blobLen < 36) return 0;
+  if (readU32(blobPtr, 0) != TBLB_MAGIC || readU32(blobPtr, 1) != TBLB_VERSION) return 0;
+
+  let numStates = readU32(blobPtr, 2);
+  let numTerms = readU32(blobPtr, 3);
+  let numProds = readU32(blobPtr, 5);
+  let conflictLen = readU32(blobPtr, 6);
+  let actNz = readU32(blobPtr, 7);
+  let gotoNz = readU32(blobPtr, 8);
+
+  let pos: i32 =
+    (9 + (numStates + 1) + actNz * 2 + (numStates + 1) + gotoNz * 2 + numProds * 3 + conflictLen + numTerms) * 4;
+  let b = blobPtr as u8*;
+  if (pos + 8 <= blobLen && readLeU32(b, pos) == TBLB_LEXT_MAGIC) {
+    let lextCount = readLeU32(b, pos + 4);
+    pos += 8;
+    for (let i = 0; i < lextCount; i++) {
+      if (pos + 4 > blobLen) return 0;
+      let kind = b[pos] as i32;
+      let sLen = b[pos + 1] as i32;
+      pos += 4;
+      if (kind == 9) pos += 4;
+      if (pos + sLen > blobLen) return 0;
+      pos += sLen;
+    }
+  }
+  if (pos + 8 > blobLen || readLeU32(b, pos) != TBLB_PREC_MAGIC) return 0;
+  let precCount = readLeU32(b, pos + 4);
+  pos += 8;
+  if (precCount <= 0 || pos + precCount * 16 > blobLen) return 0;
+  let pt = glrNewPrecTable(precCount);
+  for (let i = 0; i < precCount; i++) {
+    let ruleId = readLeU32(b, pos);
+    let prec = readLeU32(b, pos + 4);
+    let assoc = readLeU32(b, pos + 8);
+    let isFragile = readLeU32(b, pos + 12);
+    glrAddPrecRule(pt, ruleId, prec, assoc, isFragile);
+    pos += 16;
+  }
+  return pt;
 }

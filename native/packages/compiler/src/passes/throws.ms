@@ -15,7 +15,7 @@ import { exit } from "@modelscript/std/sys";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
 import { diagErrorAt } from "../diag";
-import { TK_EQ } from "../parse/tokens";
+import { TK_ANDAND, TK_EQ, TK_OROR } from "../parse/tokens";
 import {
   AstNode,
   NodeKind,
@@ -254,13 +254,30 @@ class ThrowsPass {
       return makeIdentView(valName, line, col);
     }
 
+    // Short-circuit `&&` / `||` and ternary branches must evaluate hoisted `try`
+    // inside their branch via a `Block` expression so unevaluated branches never throw.
+    if (k == NodeKind.Binary && (n.op == TK_ANDAND || n.op == TK_OROR)) {
+      let nl = n.left;
+      if (nl != null) n.left = this.lowerExpr(nl, hoist);
+      let nr = n.right;
+      if (nr != null) n.right = this.lowerExprInBlock(nr);
+      return n;
+    }
+    if (k == NodeKind.Ternary) {
+      let nl = n.left;
+      if (nl != null) n.left = this.lowerExpr(nl, hoist);
+      let nr = n.right;
+      if (nr != null) n.right = this.lowerExprInBlock(nr);
+      let ex = n.extra;
+      if (ex != null) n.extra = this.lowerExprInBlock(ex);
+      return n;
+    }
+
     // Recurse into sub-expressions
     let nl = n.left;
     if (nl != null) n.left = this.lowerExpr(nl, hoist);
     let nr = n.right;
     if (nr != null) n.right = this.lowerExpr(nr, hoist);
-    let ex = n.extra;
-    if (k == NodeKind.Ternary && ex != null) n.extra = this.lowerExpr(ex, hoist);
     let prev: AstNode? = null;
     let ch = n.firstChild;
     while (ch != null) {
@@ -276,6 +293,16 @@ class ThrowsPass {
       ch = nxt;
     }
     return n;
+  }
+
+  private lowerExprInBlock(e: AstNode): AstNode? {
+    let subHoist = HoistList { head: null, tail: null };
+    let res = this.lowerExpr(e, subHoist);
+    if (subHoist.head == null) return res;
+    let blk = newNode(NodeKind.Block, e.line, e.col);
+    if (res != null) this.appendHoist(subHoist, res);
+    blk.firstChild = subHoist.head;
+    return blk;
   }
 
   private wrapWithHoist(hoist: HoistList, stmt: AstNode): AstNode {
@@ -341,19 +368,29 @@ class ThrowsPass {
 
     if (k == NodeKind.While) {
       let nl = n.left;
-      if (nl != null) n.left = this.lowerExpr(nl, hoist);
+      if (nl != null) n.left = this.lowerExprInBlock(nl);
       let nr = n.right;
       if (nr != null) n.right = this.lowerStmt(nr);
-      return this.wrapWithHoist(hoist, n);
+      return n;
     }
 
     if (k == NodeKind.For) {
       let ex = n.extra;
-      if (ex != null) n.extra = this.lowerStmt(ex);
+      if (ex != null) {
+        if (ex.kind == NodeKind.Let) {
+          let exr = ex.right;
+          if (exr != null) ex.right = this.lowerExpr(exr, hoist);
+        } else if (ex.kind == NodeKind.ExprStmt) {
+          let exl = ex.left;
+          if (exl != null) ex.left = this.lowerExpr(exl, hoist);
+        } else {
+          n.extra = this.lowerStmt(ex);
+        }
+      }
       let nl = n.left;
-      if (nl != null) n.left = this.lowerExpr(nl, hoist);
+      if (nl != null) n.left = this.lowerExprInBlock(nl);
       let nr = n.right;
-      if (nr != null) n.right = this.lowerExpr(nr, hoist);
+      if (nr != null) n.right = this.lowerExprInBlock(nr);
       let fc = n.firstChild;
       if (fc != null) n.firstChild = this.lowerStmt(fc);
       return this.wrapWithHoist(hoist, n);

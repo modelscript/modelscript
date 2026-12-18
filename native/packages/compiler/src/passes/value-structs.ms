@@ -174,6 +174,10 @@ class ValueStructPass {
       if (l != null) this.walk(curFn, l, depth + 1);
       let r = n.right;
       if (r != null) this.walk(curFn, r, depth + 1);
+      let ex = n.extra;
+      if (ex != null && (n.kind == NodeKind.If || n.kind == NodeKind.Ternary || n.kind == NodeKind.For)) {
+        this.walk(curFn, ex, depth + 1);
+      }
       let fc = n.firstChild;
       if (fc != null) this.walk(curFn, fc, depth + 1);
       if (n.kind == NodeKind.Let) {

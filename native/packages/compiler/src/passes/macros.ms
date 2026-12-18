@@ -6,6 +6,7 @@ import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
 import { AstNode, NodeKind, appendChild, makeIdent, newNode } from "../ir/ast";
+import { copyAstNodeScalars } from "../ir/clone";
 
 const MAX_MACRO_DEPTH: i32 = 64;
 const MAX_CLONE_DEPTH: i32 = 128;
@@ -55,17 +56,7 @@ function isStmtKind(kind: i32): bool {
 }
 
 function copyNodeScalars(dst: AstNode, src: AstNode): void {
-  dst.op = src.op;
-  dst.intVal = src.intVal;
-  dst.intVal64 = src.intVal64;
-  dst.floatVal = src.floatVal;
-  dst.namePtr = src.namePtr;
-  dst.nameLen = src.nameLen;
-  dst.extPtr = src.extPtr;
-  dst.extLen = src.extLen;
-  dst.endLine = src.endLine;
-  dst.endCol = src.endCol;
-  dst.fileId = src.fileId;
+  copyAstNodeScalars(dst, src);
 }
 
 function findMacroBinding(bindings: MacroBinding?, namePtr: usize, nameLen: i32): MacroBinding? {

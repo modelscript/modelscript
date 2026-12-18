@@ -3,9 +3,12 @@ import {
   AstNode,
   NK_BLOCK,
   NK_CALL,
+  NK_COMPTIME_IF,
+  NK_ENUM,
   NK_EXPR_STMT,
   NK_FN,
   NK_FOR,
+  NK_FSTR,
   NK_GLOBAL_LET,
   NK_IDENT,
   NK_IF,
@@ -14,6 +17,7 @@ import {
   NK_JUMP,
   NK_LAMBDA,
   NK_LET,
+  NK_MATCH,
   NK_PROGRAM,
   NK_RETURN,
   NK_DEFER,
@@ -22,6 +26,7 @@ import {
   NK_TERNARY,
   NK_THROW,
   NK_TRY,
+  NK_WITH,
   NK_NEW_EXPR,
   NK_DELETE_STMT,
   NK_UNARY,
@@ -210,16 +215,26 @@ function mangleAstRefs(nodePtr: usize, privHead: usize): void {
     }
     return;
   }
-  if (k == NK_BLOCK || k == NK_ARRAY_LIT || k == NK_RECORD_LIT || k == NK_METACLASS || k == NK_ENTITY || k == NK_STRUCT || k == NK_CLASS) {
+  if (k == NK_BLOCK || k == NK_ARRAY_LIT || k == NK_RECORD_LIT || k == NK_METACLASS || k == NK_ENTITY || k == NK_STRUCT || k == NK_CLASS || k == NK_ENUM || k == NK_FSTR) {
     let c = node.firstChild;
     while (c != 0) { mangleAstRefs(c, privHead); c = changetype<AstNode>(c).next; }
     return;
   }
-  if (k == NK_PROP) { mangleAstRefs(node.right, privHead); return; }
+  if (k == NK_MATCH) {
+    mangleAstRefs(node.left, privHead);
+    let c = node.firstChild;
+    while (c != 0) { mangleAstRefs(c, privHead); c = changetype<AstNode>(c).next; }
+    return;
+  }
+  if (k == NK_PROP) {
+    mangleAstRefs(node.left, privHead);
+    mangleAstRefs(node.right, privHead);
+    return;
+  }
   if (k == NK_FN) { mangleAstRefs(node.right, privHead); return; }
   if (k == NK_GLOBAL_LET || k == NK_LET) { mangleAstRefs(node.right, privHead); return; }
-  if (k == NK_RETURN || k == NK_DEFER || k == NK_EXPR_STMT || k == NK_UNARY || k == NK_CAST || k == NK_SPREAD) { mangleAstRefs(node.left, privHead); return; }
-  if (k == NK_IF || k == NK_TERNARY || k == NK_COMP || k == NK_SLICE) {
+  if (k == NK_RETURN || k == NK_DEFER || k == NK_EXPR_STMT || k == NK_UNARY || k == NK_CAST || k == NK_SPREAD || k == NK_THROW) { mangleAstRefs(node.left, privHead); return; }
+  if (k == NK_IF || k == NK_COMPTIME_IF || k == NK_TERNARY || k == NK_COMP || k == NK_SLICE) {
     mangleAstRefs(node.left, privHead);
     mangleAstRefs(node.right, privHead);
     mangleAstRefs(node.extra, privHead);
@@ -265,7 +280,7 @@ function mangleAstRefs(nodePtr: usize, privHead: usize): void {
     mangleAstRefs(node.extra, privHead);
     return;
   }
-  if (k == NK_WHILE || k == NK_BINARY || k == NK_ASSIGN || k == NK_INDEX || k == NK_COALESCE || k == NK_RANGE || k == NK_FOR_IN || k == NK_TRY) {
+  if (k == NK_WHILE || k == NK_BINARY || k == NK_ASSIGN || k == NK_INDEX || k == NK_COALESCE || k == NK_RANGE || k == NK_FOR_IN || k == NK_TRY || k == NK_WITH) {
     mangleAstRefs(node.left, privHead);
     mangleAstRefs(node.right, privHead);
     return;
@@ -436,7 +451,7 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
       while (ac != 0) {
         let an = changetype<AstNode>(ac);
         if (an.kind == NK_PROP && an.nameLen > 0 && an.extLen > 0) {
-          let psPtr = alloc(32);
+          let psPtr = alloc(40);
           let ps = changetype<PrivSym>(psPtr);
           ps.oldPtr = an.namePtr;
           ps.oldLen = an.nameLen;

@@ -552,6 +552,10 @@ export extend CstLoweringContext {
         i += 1;
         if (i < cv.count && this.node(cv.items[i]).kind == CST_R_INDEX_ARGS) {
           let iav = this.children(cv.items[i]);
+          let sliceCount = 0;
+          for (let j = 0; j < iav.count; j++) {
+            if (this.node(iav.items[j]).kind == CST_R_SLICE_ITEM) sliceCount += 1;
+          }
           let itemCount = 0;
           for (let j = 0; j < iav.count; j++) {
             if (this.node(iav.items[j]).kind == CST_R_SLICE_ITEM) {
@@ -580,7 +584,7 @@ export extend CstLoweringContext {
                   }
                 }
               }
-              if (itemCount == 0 && iav.count == 1) {
+              if (itemCount == 0 && sliceCount == 1) {
                 if (hasColon) {
                   let sl = newNode(NodeKind.Slice, 1, 1);
                   this.setNodeSpan(sl, cid);

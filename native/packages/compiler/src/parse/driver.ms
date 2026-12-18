@@ -7,7 +7,8 @@ import { StringView } from "@modelscript/std/text/string-view";
 import { DslLexer } from "./lexer";
 import { CstArena } from "./cst";
 import { glrParse, GlrTable } from "./glr";
-import { glrLoadTablesBlob, glrLoadTablesBlobLexer } from "./table-codec";
+import { glrSetActivePrecTable } from "./disambig";
+import { glrLoadTablesBlob, glrLoadTablesBlobLexer, glrLoadTablesBlobPrec } from "./table-codec";
 
 class ParserDriver {
   lastArena: CstArena?;
@@ -15,6 +16,7 @@ class ParserDriver {
   cachedBlobLen: i32;
   cachedTblPtr: usize;
   cachedTermMapPtr: usize;
+  cachedPrecTblPtr: usize;
 
   constructor() {
     this.lastArena = null;
@@ -22,6 +24,7 @@ class ParserDriver {
     this.cachedBlobLen = 0;
     this.cachedTblPtr = 0;
     this.cachedTermMapPtr = 0;
+    this.cachedPrecTblPtr = 0;
   }
 
   ensureTblbLoaded(): bool {
@@ -46,6 +49,7 @@ class ParserDriver {
     this.cachedBlobLen = n;
     this.cachedTblPtr = tblPtr;
     this.cachedTermMapPtr = tmOut[0];
+    this.cachedPrecTblPtr = glrLoadTablesBlobPrec(blob);
     return true;
   }
 
@@ -57,6 +61,7 @@ class ParserDriver {
     lex.tokenize();
     let arena = new CstArena(src.data as usize, src.len, 1024);
     this.lastArena = arena;
+    glrSetActivePrecTable(this.cachedPrecTblPtr);
     return glrParse(this.cachedTblPtr, lex, arena, this.cachedTermMapPtr, tbl.numTerms);
   }
 }

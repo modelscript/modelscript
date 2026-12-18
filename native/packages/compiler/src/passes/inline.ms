@@ -21,6 +21,7 @@ import {
   makeLetView,
   newNode,
 } from "../ir/ast";
+import { copyAstNodeScalars } from "../ir/clone";
 
 const MAX_INLINE_DEPTH: i32 = 4;
 const MAX_CLONE_DEPTH: i32 = 128;
@@ -89,17 +90,7 @@ function countCallArgs(callNode: AstNode): i32 {
 }
 
 function copyNodeScalars(dst: AstNode, src: AstNode): void {
-  dst.op = src.op;
-  dst.intVal = src.intVal;
-  dst.intVal64 = src.intVal64;
-  dst.floatVal = src.floatVal;
-  dst.namePtr = src.namePtr;
-  dst.nameLen = src.nameLen;
-  dst.extPtr = src.extPtr;
-  dst.extLen = src.extLen;
-  dst.endLine = src.endLine;
-  dst.endCol = src.endCol;
-  dst.fileId = src.fileId;
+  copyAstNodeScalars(dst, src);
 }
 
 function findInlineBinding(head: InlineBinding?, namePtr: usize, nameLen: i32): InlineBinding? {

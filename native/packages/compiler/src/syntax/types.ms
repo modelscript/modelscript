@@ -238,6 +238,24 @@ export extend CstLoweringContext {
     }
   }
 
+  lowerTypeBoundChain(boundId: i32): AstNode? {
+    let bv = this.children(boundId);
+    let head: AstNode? = null;
+    let tail: AstNode? = null;
+    for (let j = 0; j < bv.count; j++) {
+      if (this.node(bv.items[j]).kind == CST_R_TYPE_REF) {
+        let bt = this.lowerTypeRefCst(bv.items[j]);
+        if (bt != null) {
+          bt.next = null;
+          if (tail == null) head = bt;
+          else tail.next = bt;
+          tail = bt;
+        }
+      }
+    }
+    return head;
+  }
+
   lowerTypeParamsList(tpId: i32): AstNode? {
     let tv = this.children(tpId);
     let head: AstNode? = null;
@@ -254,10 +272,7 @@ export extend CstLoweringContext {
           tpa.namePtr = this.textPtr(idNode);
           tpa.nameLen = this.textLen(idNode);
           if (tpv.count >= 3 && this.node(tpv.items[2]).kind == CST_R_TYPE_BOUND) {
-            let bv = this.children(tpv.items[2]);
-            if (bv.count >= 1 && this.node(bv.items[0]).kind == CST_R_TYPE_REF) {
-              tpa.typeNode = this.lowerTypeRefCst(bv.items[0]);
-            }
+            tpa.typeNode = this.lowerTypeBoundChain(tpv.items[2]);
           }
           if (tail == null) head = tpa;
           else tail.next = tpa;
@@ -284,8 +299,8 @@ export extend CstLoweringContext {
       if (this.node(pid).kind == CST_R_WHERE_PRED) {
         let pv = this.children(pid);
         if (pv.count >= 3 && this.node(pv.items[2]).kind == CST_R_TYPE_BOUND) {
-          let bv = this.children(pv.items[2]);
-          if (bv.count >= 1 && this.node(bv.items[0]).kind == CST_R_TYPE_REF) {
+          let boundHead = this.lowerTypeBoundChain(pv.items[2]);
+          if (boundHead != null) {
             let tPtr = this.textPtr(pv.items[0]);
             let tLen = this.textLen(pv.items[0]);
             let cur: AstNode? = tpHead;
@@ -296,8 +311,19 @@ export extend CstLoweringContext {
                 for (let k = 0; k < tLen; k++) {
                   if ((cur.namePtr as u8*)[k] != (tPtr as u8*)[k]) { eq = false; break; }
                 }
-                if (eq && cur.typeNode == null) {
-                  cur.typeNode = this.lowerTypeRefCst(bv.items[0]);
+                if (eq) {
+                  let existing = cur.typeNode;
+                  if (existing == null) {
+                    cur.typeNode = boundHead;
+                  } else {
+                    let bt = existing;
+                    while (true) {
+                      let bn = bt.next;
+                      if (bn == null) break;
+                      bt = bn;
+                    }
+                    bt.next = boundHead;
+                  }
                   break;
                 }
               }

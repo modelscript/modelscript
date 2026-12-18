@@ -33,8 +33,9 @@ export class UdpSocket {
 
   close(): void throws Error {
     if ((this.descriptor as i32) < 0) return;
-    let n = closeDescriptor(this.descriptor as i32);
-    if (n < 0) throw Error.fromNegativeErrno(n);
+    let fd = this.descriptor as i32;
     this.descriptor = INVALID_DESCRIPTOR;
+    let n = closeDescriptor(fd);
+    if (n < 0) throw Error.fromNegativeErrno(n);
   }
 }

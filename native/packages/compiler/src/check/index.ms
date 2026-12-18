@@ -411,15 +411,35 @@ export extend CheckContext {
       if (nSnap > 0) {
         for (let k3 = 0; k3 < nSnap; k3++) {
           let lp = (snapPtrs[k3] as LocalInfo);
-          if (!elseFalls) lp.typeId = snapTys[k3];
-          if (thenFalls && thenTys[k3] != snapTys[k3]) lp.typeId = thenTys[k3];
+          if (thenFalls && elseFalls) {
+            let thenTy = thenTys[k3];
+            let elseTy = lp.typeId;
+            if (thenTy == elseTy) {
+              lp.typeId = thenTy;
+            } else if (isNullableType(thenTy)) {
+              lp.typeId = thenTy;
+            } else if (isNullableType(elseTy)) {
+              lp.typeId = elseTy;
+            } else {
+              lp.typeId = snapTys[k3];
+            }
+          } else if (thenFalls && !elseFalls) {
+            lp.typeId = thenTys[k3];
+          } else if (!thenFalls && !elseFalls) {
+            lp.typeId = snapTys[k3];
+          }
         }
       }
       if (nNpSnap > 0) {
         for (let k3 = 0; k3 < nNpSnap; k3++) {
           let np = (snapNpPtrs[k3] as NarrowPathEntry);
-          if (!elseFalls) np.active = snapNpActives[k3];
-          if (thenFalls && thenNpActives[k3] != snapNpActives[k3]) np.active = thenNpActives[k3];
+          if (thenFalls && elseFalls) {
+            np.active = 1 if (thenNpActives[k3] != 0 && np.active != 0) else 0;
+          } else if (thenFalls && !elseFalls) {
+            np.active = thenNpActives[k3];
+          } else if (!thenFalls && !elseFalls) {
+            np.active = snapNpActives[k3];
+          }
         }
       }
 
@@ -776,13 +796,22 @@ function countNonReceiverParams(fnDecl: AstNode): i32 {
 }
 
 export function checkProgram(prog: AstNode): CheckContext {
-  return checkProgramWithSkip(prog, 0, 0);
+  return checkProgramInternal(prog, 0, 0, true);
+}
+
+export function checkProgramPreOpt(prog: AstNode): CheckContext {
+  return checkProgramInternal(prog, 0, 0, false);
 }
 
 export function checkProgramWithSkip(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i32): CheckContext {
+  return checkProgramInternal(prog, skipMaskPtr, skipMaskLen, true);
+}
+
+function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i32, writeEmitMeta: bool): CheckContext {
   diagReset();
   setAccumulateErrors(1);
   let ctx = new CheckContext();
+  ctx.writeEmitMeta = writeEmitMeta;
 
   // Pass 1a: Register newtypes, structs, classes, entities, and metaclasses
   let decl = prog.firstChild;
@@ -1236,7 +1265,7 @@ export function checkProgramWithSkip(prog: AstNode, skipMaskPtr: usize, skipMask
         if (fnInfoPtr != 0) (fnInfoPtr as FunctionInfo).retType = ctx.inferredRetType;
       }
       let finalRetTy = ctx.inferredRetType if ctx.inferRet != 0 else ctx.curRetType;
-      if (finalRetTy != TY_VOID && finalRetTy != TY_ERROR && decl.right != null && ctx.labelCount == 0 && decl.extLen == 0) {
+      if (finalRetTy != TY_VOID && finalRetTy != TY_ERROR && decl.right != null && ctx.labelCount == 0) {
         if (!stmtAlwaysReturns(decl.right)) {
           checkErrorCode(decl, CheckError.MissingReturn, finalRetTy, 0);
         }
@@ -1244,10 +1273,12 @@ export function checkProgramWithSkip(prog: AstNode, skipMaskPtr: usize, skipMask
       ctx.inferRet = 0;
       ctx.isSsa = 0;
       ctx.inNoGc = 0;
-      // Store total local count (params + body locals) in decl.intVal and labelCount in decl.extLen
-      decl.intVal = ctx.localCount;
-      decl.extPtr = ctx.localTypesPtr;
-      decl.extLen = ctx.labelCount;
+      if (writeEmitMeta) {
+        // Store total local count (params + body locals) in decl.intVal and labelCount in decl.extLen
+        decl.intVal = ctx.localCount;
+        decl.extPtr = ctx.localTypesPtr;
+        decl.extLen = ctx.labelCount;
+      }
     }
     decl = decl.next;
   }

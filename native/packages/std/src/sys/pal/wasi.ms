@@ -69,12 +69,14 @@ export const OPEN_WRITE: i32 = 2;
 export const OPEN_CREATE: i32 = 4;
 export const OPEN_TRUNCATE: i32 = 8;
 export const OPEN_APPEND: i32 = 16;
+export const OPEN_DIRECTORY: i32 = 32;
 
 // WASI rights bits used by `openPath`.
 const RIGHT_READ: i32 = 2;
 const RIGHT_SEEK: i32 = 4;
 const RIGHT_TELL: i32 = 32;
 const RIGHT_WRITE: i32 = 64;
+const RIGHT_FD_READDIR: i32 = 16384;
 const RIGHT_SET_SIZE: i32 = 4194304;
 
 // Writes the whole range, retrying partial writes. Returns bytes written or `-errno`.
@@ -122,6 +124,10 @@ export function openPath(pathPtr: usize, pathLen: usize, flags: i32): i32 {
     rights = rights | RIGHT_SET_SIZE;
   }
   if ((flags & OPEN_APPEND) != 0) fdflags = 1;
+  if ((flags & OPEN_DIRECTORY) != 0) {
+    oflags = oflags | 2;
+    rights = rights | RIGHT_FD_READDIR;
+  }
   let err = wasiPathOpen(
     PREOPEN_DIRECTORY_DESCRIPTOR,
     0,

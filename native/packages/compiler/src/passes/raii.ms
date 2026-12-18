@@ -21,6 +21,7 @@ import {
   makeInt,
   makeLetView,
   makeType,
+  makeTypeView,
   newNode,
 } from "../ir/ast";
 import { LET_FLAG_HEAP_OWNED, LET_FLAG_RC_OWNED } from "./alloc-analysis";
@@ -155,7 +156,10 @@ class RaiiPass {
         let thenBlk = makeBlock(line, col);
         if (dtor != null) {
           let dtorCall = makeCall(makeIdentView(dtor.fnName, line, col), line, col);
-          appendChild(dtorCall, makeIdentView(raiiAlias, line, col));
+          let castArg = newNode(NodeKind.Cast, line, col);
+          castArg.left = makeIdentView(raiiAlias, line, col);
+          castArg.typeNode = makeTypeView(dtor.typeName, line, col);
+          appendChild(dtorCall, castArg);
           let cs = newNode(NodeKind.ExprStmt, line, col);
           cs.left = dtorCall;
           appendChild(thenBlk, cs);
@@ -286,8 +290,14 @@ class RaiiPass {
 
   private findDtorForType(ty: AstNode?): DestructorEntry? {
     if (ty == null) return null;
-    if (ty.kind != NodeKind.TypeNamed || ty.firstChild != null) return null;
-    let tname = ty.nameView();
+    let curTy: AstNode = ty;
+    if (curTy.kind == NodeKind.TypeNamed && curTy.hasName(StringView.fromCString("opt" as usize))) {
+      let inner = curTy.firstChild;
+      if (inner == null) return null;
+      curTy = inner;
+    }
+    if (curTy.kind != NodeKind.TypeNamed || curTy.firstChild != null) return null;
+    let tname = curTy.nameView();
     let cur = this.dtors;
     while (cur != null) {
       let e = cur;
@@ -353,7 +363,10 @@ class RaiiPass {
             let thenBlk = makeBlock(n.line, n.col);
             if (dtor != null) {
               let dtorCall = makeCall(makeIdentView(dtor.fnName, n.line, n.col), n.line, n.col);
-              appendChild(dtorCall, makeIdentView(raiiAlias, n.line, n.col));
+              let castArg = newNode(NodeKind.Cast, n.line, n.col);
+              castArg.left = makeIdentView(raiiAlias, n.line, n.col);
+              castArg.typeNode = makeTypeView(dtor.typeName, n.line, n.col);
+              appendChild(dtorCall, castArg);
               let callStmt = newNode(NodeKind.ExprStmt, n.line, n.col);
               callStmt.left = dtorCall;
               appendChild(thenBlk, callStmt);

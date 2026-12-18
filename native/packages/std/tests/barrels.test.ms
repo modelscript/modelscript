@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Smoke test verifying namespace barrel exports (`@modelscript/std/{core,mem,str,coll,fs,net,sync}`).
 import { Option, none, some } from "@modelscript/std/core";
-import { Arena, arenaInit } from "@modelscript/std/mem";
+import {
+  Arena,
+  arenaInit,
+  bytesEqual,
+  compareBytes,
+  cStringLength,
+  fillBytes,
+  findByte,
+  swapBytes,
+  zeroBytes,
+} from "@modelscript/std/mem";
 import { ASCII_SLASH, ByteBuffer, StringView, isAsciiDigit, isAsciiSpace } from "@modelscript/std/text";
 import { Vector, binarySearch, sortSlice } from "@modelscript/std/coll";
 import { Path } from "@modelscript/std/fs";
@@ -47,6 +57,19 @@ export function test_namespace_barrels(): i32 {
   let once = new Once();
   if (assertTrue(once.begin()) != 0) return 11;
   if (assertFalse(once.begin()) != 0) return 12;
+
+  let bufA = "abcd" as usize;
+  if (assertEqual(cStringLength(bufA), 4 as usize) != 0) return 14;
+  if (assertEqual(findByte(bufA, 4, 99u8), 2 as isize) != 0) return 15;
+  if (assertTrue(bytesEqual(bufA, bufA, 4)) != 0) return 16;
+  if (assertEqual(compareBytes(bufA, 4, bufA, 4), 0) != 0) return 17;
+  let tmp1 = Arena.allocate(4);
+  let tmp2 = Arena.allocate(4);
+  fillBytes(tmp1, 7u8, 4);
+  zeroBytes(tmp2, 4);
+  swapBytes(tmp1, tmp2, 4);
+  if (assertEqual((tmp2 as u8*)[0], 7u8) != 0) return 18;
+  if (assertEqual((tmp1 as u8*)[0], 0u8) != 0) return 19;
 
   return 0;
 }

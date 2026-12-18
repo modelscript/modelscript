@@ -19,10 +19,7 @@ Minimal, grammar-driven replacement for `packages/compiler`.
 
 ```bash
 cd native
-pnpm run bootstrap       # one-time asc cold start: stage0 fixed point, then msc compiles itself once
-pnpm run bootstrap:seed  # daily build: committed seed (tools/seed/msc.wasm) -> gen1 -> gen2 -> gen3, installs dist/msc.wasm
-pnpm run seed:verify     # seed chain and cold-start chain (asc -> stage0 -> current sources) must produce identical compilers
-pnpm run seed:update     # promote a verified dist/msc.wasm to tools/seed/msc.wasm
+pnpm run bootstrap       # source-only cold start: asc -> stage0 fixed point -> msc0 -> dist/msc.wasm
 pnpm run build           # self-host packages/compiler/src/main.ms with ./bin/msc
 pnpm run regen:grammar   # regenerate packages/compiler/gen/{stage0-grammar.ms,modelscript.tblb,cst-kinds.ms}
 pnpm run check <file>    # parse + elaborate + typecheck only
@@ -39,11 +36,10 @@ pnpm run verify          # regen -> gen1 -> gen2 -> gen3, require gen2 == gen3, 
 - `class` is a **reference type** (a pointer to linear-memory storage; `@managed` opts into WasmGC). Classes support `public`/`private`/`protected` visibility, `static` methods, `constructor(...)`, RAII `destructor()` (automatically called on scope exit via `defer` with move/return elision), and `new Type(args)` / `new<Allocator> Type(args)` + `delete` / `delete<Allocator>` (supporting concrete and generic types, `Arena`, `Scratch`, `Heap`, or custom/kernel allocators; `--target=freestanding|kernel` disables plain `new` unless `DefaultAllocator.allocate` is defined).
 - Implemented across `passes/value-structs.ms`, `passes/new-expr.ms`, `passes/raii.ms`, `check/`, and `emit/`: value structs have inline nested layout, contiguous `T*` arrays, a 256 KiB shadow stack (`__sp`) reclaimed on function return and per `while`/`for` loop iteration, and memberwise `==`/`!=`. Heap `class` literals route through `alloc()` when present.
 
-## Seed policy
+## Bootstrap policy
 
-- `tools/seed/msc.wasm` is the committed daily seed. Compiler sources may use a language feature only once the seed supports it: the seed may lag the sources but never lead them.
-- The cold start `asc -> stage0 -> current sources` is auditable from source alone; `seed:verify` requires it to reach the same fixed point as the committed seed chain, so the binary is reproducible.
-- Update the seed (`seed:update`) only after `pnpm run verify` and `seed:verify` pass, and never put a feature in the sources that the previous seed cannot compile.
+- Bootstrapping is 100% source-only (`asc -> stage0 -> msc0 -> dist/msc.wasm`); no prebuilt `.wasm` seed binary is committed to Git.
+- Compiler sources in `packages/compiler/src/` stay `stage0`-compilable, upgrading `tools/bootstrap/` as needed when adopting new language features in the compiler itself.
 
 ## Test conventions
 
