@@ -391,6 +391,16 @@ export function hoistMethods(prog: AstNode, decl: AstNode): void {
         cur.extra = null;
       } else if (isNewName(cur.nameView()) && bodyUsesThis(cur.right)) {
         wrapAutoAllocConstructor(cur, decl, ty);
+      } else if (isNewName(cur.nameView())) {
+        // Factory `new(...)` without `this`: keep static (no `this` parameter).
+      } else if (
+        decl.kind == NodeKind.Class ||
+        decl.typeNode != null ||
+        cur.hasName(StringView.fromCString("hasNext" as usize)) ||
+        cur.hasName(StringView.fromCString("next" as usize)) ||
+        cur.hasName(StringView.fromCString("iter" as usize))
+      ) {
+        prependThisParam(cur, ty);
       } else {
         maybePrependThisParam(cur, ty);
       }
@@ -609,9 +619,10 @@ export function evalComptimeExpr(expr: AstNode?): i32 {
   if (expr.kind == NodeKind.Str) return 1 if expr.nameLen > 0 else 0;
   if (expr.kind == NodeKind.Ident) {
     // WASM=1, COMPTIME=1, PTR_SIZE=4
-    if (expr.nameLen == 4 && (expr.namePtr as u8*)[0] == 'W' && (expr.namePtr as u8*)[1] == 'A' && (expr.namePtr as u8*)[2] == 'S' && (expr.namePtr as u8*)[3] == 'M') return 1;
-    if (expr.nameLen == 8 && (expr.namePtr as u8*)[0] == 'C' && (expr.namePtr as u8*)[1] == 'O' && (expr.namePtr as u8*)[7] == 'E') return 1;
-    if (expr.nameLen == 8 && (expr.namePtr as u8*)[0] == 'P' && (expr.namePtr as u8*)[1] == 'T' && (expr.namePtr as u8*)[4] == 'S') return 4;
+    let nv = expr.nameView();
+    if (nv.equals(StringView.fromCString("WASM" as usize))) return 1;
+    if (nv.equals(StringView.fromCString("COMPTIME" as usize))) return 1;
+    if (nv.equals(StringView.fromCString("PTR_SIZE" as usize))) return 4;
     return 0;
   }
   if (expr.kind == NodeKind.Unary) {

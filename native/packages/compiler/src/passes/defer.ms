@@ -9,7 +9,7 @@
 //   - Early exits are tracked through blocks, `if`, `while` and `for`; other statement kinds are left as-is.
 import { StringView } from "@modelscript/std/text/string-view";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { AstNode, NodeKind, makeIdentView, makeLetView, newNode } from "../ir/ast";
+import { AstNode, NodeKind, appendChild, makeIdentView, makeInt, makeLetView, newNode } from "../ir/ast";
 import { cloneAstSubstIdent } from "../elaborate/util";
 
 // One entry per pending deferred statement (innermost first), or a loop boundary marker.
@@ -91,15 +91,39 @@ function endsWithExit(n: AstNode?, depth: i32): bool {
   return false;
 }
 
+function cloneTypeNode(ty: AstNode?): AstNode? {
+  if (ty == null) return null;
+  if (ty.kind == NodeKind.Int) {
+    let c = makeInt(ty.intVal, ty.line, ty.col);
+    c.intVal64 = ty.intVal64;
+    return c;
+  }
+  let cn = newNode(ty.kind, ty.line, ty.col);
+  cn.namePtr = ty.namePtr;
+  cn.nameLen = ty.nameLen;
+  cn.op = ty.op;
+  cn.extPtr = ty.extPtr;
+  cn.extLen = ty.extLen;
+  let ch = ty.firstChild;
+  while (ch != null) {
+    appendChild(cn, cloneTypeNode(ch));
+    ch = ch.next;
+  }
+  if (ty.right != null) cn.right = cloneTypeNode(ty.right);
+  return cn;
+}
+
 class DeferPass {
   private prog: AstNode;
   private tmpCounter: i32;
   private curFnIsVoid: bool;
+  private curFnRetTy: AstNode?;
 
   constructor(prog: AstNode) {
     this.prog = prog;
     this.tmpCounter = 0;
     this.curFnIsVoid = false;
+    this.curFnRetTy = null;
   }
 
   private tmpName(): StringView {
@@ -128,6 +152,9 @@ class DeferPass {
     // Evaluate the return value before running the deferred statements.
     let name = this.tmpName();
     let letNode = makeLetView(name, retExpr, n.line, n.col);
+    if (this.curFnRetTy != null) {
+      letNode.typeNode = cloneTypeNode(this.curFnRetTy);
+    }
     n.left = makeIdentView(name, n.line, n.col);
     let withDefers = wrapWithDefers(n, defers);
     // Prepend the let: { let tmp = expr; <defers>; return tmp; }
@@ -333,6 +360,7 @@ class DeferPass {
           retTy.hasName(StringView.fromCString("void" as usize)) ||
           retTy.hasName(StringView.fromCString("never" as usize))
         );
+        this.curFnRetTy = null if this.curFnIsVoid else retTy;
         d.right = this.lowerStmt(body, null);
       }
       cur = d.next;

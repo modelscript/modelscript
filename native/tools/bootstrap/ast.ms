@@ -100,7 +100,7 @@ export struct AstNode {
 }
 
 export function newNode(kind: i32, line: i32, col: i32): usize {
-  let ptr = alloc(144);
+  let ptr = alloc(sizeof(AstNode));
   let node = changetype<AstNode>(ptr);
   node.kind = kind;
   node.line = line;

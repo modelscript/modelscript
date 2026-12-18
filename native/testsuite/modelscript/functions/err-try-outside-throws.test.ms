@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// expect-error: 'try' without 'catch' is only allowed inside a 'throws' function
+// Verify prefix `try expr` is rejected (use implicit propagation, `expr catch ...`, or `try { ... } catch`).
+// expect-error: error
 function f(): i32 throws i32 {
   throw 1;
 }

@@ -10,7 +10,7 @@ function divide(a: i32, b: i32): i32 throws Error {
 }
 
 function addDiv(a: i32, b: i32, c: i32): i32 throws Error {
-  let q = try divide(a, b);
+  let q = divide(a, b);
   return q + c;
 }
 
@@ -41,26 +41,26 @@ class FailingReader implements Reader {
 }
 
 function readTwice(r: Reader): i32 throws Error {
-  let a = try r.next();
-  let b = try r.next();
+  let a = r.next();
+  let b = r.next();
   return a + b;
 }
 
 export function test_try_and_propagate(): i32 {
-  let okVal = try addDiv(20, 4, 3) catch -1;
+  let okVal = addDiv(20, 4, 3) catch -1;
   if (okVal != 8) return 1;
-  let errVal = try addDiv(20, 0, 3) catch -1;
+  let errVal = addDiv(20, 0, 3) catch -1;
   if (errVal != -1) return 2;
   return 0;
 }
 
 export function test_catch_block_inspects_error(): i32 {
   let caughtKind = 0;
-  let v = try divide(10, 0) catch (e) {
+  let v = divide(10, 0) catch (e) {
     caughtKind = e.kind;
   };
   if (caughtKind != ERROR_KIND_INVALID_INPUT) return 1;
-  let early = try divide(10, 0) catch (e) {
+  let early = divide(10, 0) catch (e) {
     if (e.code == 1) return 0;
     return 2;
   };
@@ -69,11 +69,11 @@ export function test_catch_block_inspects_error(): i32 {
 
 export function test_void_throws(): i32 {
   let failed = false;
-  try checkPositive(5) catch (e) {
+  checkPositive(5) catch (e) {
     failed = true;
   };
   if (failed) return 1;
-  try checkPositive(-1) catch (e) {
+  checkPositive(-1) catch (e) {
     if (e.kind == ERROR_KIND_NOT_FOUND) failed = true;
   };
   if (!failed) return 2;
@@ -81,10 +81,10 @@ export function test_void_throws(): i32 {
 }
 
 export function test_errdefer(): i32 {
-  let a = try withErrDefer(false) catch -1;
+  let a = withErrDefer(false) catch -1;
   if (a != 42) return 1;
   if (gLog != 1) return 2; // only defer ran, not errdefer
-  let b = try withErrDefer(true) catch -1;
+  let b = withErrDefer(true) catch -1;
   if (b != -1) return 3;
   if (gLog != 11) return 4; // both errdefer (+10) and defer (+1) ran
   return 0;
@@ -93,10 +93,10 @@ export function test_errdefer(): i32 {
 export function test_throwing_interface(): i32 {
   let good: Reader = FailingReader { shouldFail: false, val: 7 };
   let bad: Reader = FailingReader { shouldFail: true, val: 7 };
-  let sum = try readTwice(good) catch -1;
+  let sum = readTwice(good) catch -1;
   if (sum != 14) return 1;
   let errCode = 0;
-  try readTwice(bad) catch (e) {
+  readTwice(bad) catch (e) {
     errCode = e.code;
   };
   if (errCode != 9) return 2;

@@ -3,10 +3,11 @@
 // Use `view()` for a zero-copy borrowed `String`, or `toString()` for an immutable copy.
 import { allocUninit } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
+import { Display } from "@modelscript/std/core/ops";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 
-export class StringBuffer {
+export class StringBuffer implements Display {
   buffer: ByteBuffer;
 
   constructor(cap: isize) {

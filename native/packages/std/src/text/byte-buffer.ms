@@ -37,10 +37,12 @@ export class ByteBuffer {
   }
 
   ensure(need: isize): void {
-    if (this.len + need <= this.cap) return;
-    let nc = growCapacity(this.cap as usize, (this.len + need) as usize, 16) as isize;
+    if (need <= 0) return;
+    if (need <= this.cap - this.len) return;
+    let total = (this.len as usize) + (need as usize);
+    let nc = growCapacity(this.cap as usize, total, 16) as isize;
     let nd = ByteBuffer.allocBuf(this.pool, nc);
-    copyBytes(nd as usize, this.data as usize, this.len);
+    copyBytes(nd as usize, this.data as usize, this.len as usize);
     this.data = nd;
     this.cap = nc;
   }

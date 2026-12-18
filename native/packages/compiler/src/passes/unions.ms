@@ -19,9 +19,10 @@
 //   * `expr as? T` safe cast lowering on union values.
 //
 // Runs right after `lowerThrows` and before `lowerInterfaceValues` / `lowerValueStructs`.
+import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
-import { TK_BANG, TK_EQ, TK_EQEQ } from "../parse/tokens";
+import { TK_ANDAND, TK_BANG, TK_EQ, TK_EQEQ, TK_NEQ } from "../parse/tokens";
 import {
   AstNode,
   NodeKind,
@@ -62,6 +63,11 @@ class WidenHelperSpec {
   srcSpec: UnionSpec;
   dstSpec: UnionSpec;
   next: WidenHelperSpec?;
+}
+
+class NonNullVar {
+  name: StringView;
+  next: NonNullVar?;
 }
 
 export function isUnionTypeNode(ty: AstNode?): bool {
@@ -276,13 +282,77 @@ function joinWithUnderscore(a: StringView, b: StringView): StringView {
 }
 
 function isIfTestingVarIs(stmt: AstNode?, varName: StringView): bool {
-  if (stmt == null || stmt.kind != NodeKind.If) return false;
-  let cond = stmt.left;
+  if (stmt == null) return false;
+  let target = stmt;
+  if (target.kind == NodeKind.Block) {
+    let fc = target.firstChild;
+    if (fc == null) return false;
+    target = fc;
+  }
+  if (target.kind != NodeKind.If) return false;
+  let cond = target.left;
   if (cond == null) return false;
   if (cond.kind == NodeKind.Unary && cond.op == TK_BANG) cond = cond.left;
   if (cond == null || cond.kind != NodeKind.Is) return false;
   let l = cond.left;
   return l != null && l.kind == NodeKind.Ident && l.hasName(varName);
+}
+
+function stmtDirectAssignsVar(node: AstNode?, varName: StringView, depth: i32): bool {
+  if (node == null || depth > 96) return false;
+  let k = node.kind;
+  if (k == NodeKind.TypeNamed) return false;
+  if (k == NodeKind.Assign) {
+    let al = node.left;
+    if (node.op == TK_EQ && al != null && al.kind == NodeKind.Ident && al.hasName(varName)) {
+      return true;
+    }
+    return stmtDirectAssignsVar(node.left, varName, depth + 1) || stmtDirectAssignsVar(node.right, varName, depth + 1);
+  }
+  if (k == NodeKind.Block) {
+    let cur = node.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Let) {
+        if (stmtDirectAssignsVar(cur.right, varName, depth + 1)) return true;
+        if (cur.hasName(varName)) return false;
+      } else if (stmtDirectAssignsVar(cur, varName, depth + 1)) {
+        return true;
+      }
+      cur = cur.next;
+    }
+    return false;
+  }
+  if (k == NodeKind.Lambda) {
+    let p = node.firstChild;
+    while (p != null) {
+      if (p.kind == NodeKind.Param && p.hasName(varName)) return false;
+      p = p.next;
+    }
+    return stmtDirectAssignsVar(node.right, varName, depth + 1);
+  }
+  if (k == NodeKind.For) {
+    let ex = node.extra;
+    if (ex != null) {
+      if (ex.kind == NodeKind.Let) {
+        if (stmtDirectAssignsVar(ex.right, varName, depth + 1)) return true;
+        if (ex.hasName(varName)) return false;
+      } else if (stmtDirectAssignsVar(ex, varName, depth + 1)) {
+        return true;
+      }
+    }
+    if (stmtDirectAssignsVar(node.left, varName, depth + 1)) return true;
+    if (stmtDirectAssignsVar(node.right, varName, depth + 1)) return true;
+    return stmtDirectAssignsVar(node.firstChild, varName, depth + 1);
+  }
+  if (stmtDirectAssignsVar(node.left, varName, depth + 1)) return true;
+  if (stmtDirectAssignsVar(node.right, varName, depth + 1)) return true;
+  if ((k == NodeKind.If || k == NodeKind.Ternary) && stmtDirectAssignsVar(node.extra, varName, depth + 1)) return true;
+  let ch = node.firstChild;
+  while (ch != null) {
+    if (stmtDirectAssignsVar(ch, varName, depth + 1)) return true;
+    ch = ch.next;
+  }
+  return false;
 }
 
 // Rewrite reads of `varName` into `varName._v<tag>_0` inside a narrowed branch.
@@ -300,9 +370,9 @@ function substNarrowedExpr(expr: AstNode?, varName: StringView, fieldName: Strin
   if (k == NodeKind.Assign) {
     if (e.right != null) e.right = substNarrowedExpr(e.right, varName, fieldName, depth + 1);
     let el = e.left;
-    // If LHS is `varName.field = ...` or `varName[i] = ...`, rewrite `varName` inside LHS;
-    // if LHS is directly `varName = ...`, do not rewrite LHS.
-    if (el != null && !(el.kind == NodeKind.Ident && el.hasName(varName))) {
+    // If LHS is `varName.field = ...`, `varName[i] = ...`, or compound `varName += ...`,
+    // rewrite `varName` inside LHS; if LHS is direct `varName = ...`, do not rewrite LHS.
+    if (el != null && !(e.op == TK_EQ && el.kind == NodeKind.Ident && el.hasName(varName))) {
       e.left = substNarrowedExpr(el, varName, fieldName, depth + 1);
     }
     return e;
@@ -366,11 +436,13 @@ function substNarrowedStmt(stmt: AstNode?, varName: StringView, fieldName: Strin
     return s;
   }
   if (k == NodeKind.While) {
+    if (stmtDirectAssignsVar(s, varName, 0)) return s;
     if (s.left != null) s.left = substNarrowedExpr(s.left, varName, fieldName, depth + 1);
     if (s.right != null) s.right = substNarrowedStmt(s.right, varName, fieldName, depth + 1);
     return s;
   }
   if (k == NodeKind.For) {
+    if (stmtDirectAssignsVar(s, varName, 0)) return s;
     let shadowed = false;
     let ex = s.extra;
     if (ex != null) {
@@ -402,13 +474,7 @@ function substNarrowedBlock(blk: AstNode, varName: StringView, fieldName: String
     let nxt = cur.next;
     cur.next = null;
     let isShadow = cur.kind == NodeKind.Let && cur.hasName(varName);
-    let isDirectReassign = false;
-    if (cur.kind == NodeKind.ExprStmt && cur.left != null) {
-      let al = cur.left;
-      if (al.kind == NodeKind.Assign && al.left != null && al.left.kind == NodeKind.Ident && al.left.hasName(varName)) {
-        isDirectReassign = true;
-      }
-    }
+    let isDirectReassign = stmtDirectAssignsVar(cur, varName, 0);
     let repl = substNarrowedStmt(cur, varName, fieldName, depth + 1);
     if (repl != null) {
       repl.next = nxt;
@@ -431,6 +497,7 @@ class UnionsPass {
   private widenTail: WidenHelperSpec?;
   private tmpCounter: i32;
   private curFn: AstNode?;
+  private nonNullVars: NonNullVar?;
 
   constructor(prog: AstNode) {
     this.prog = prog;
@@ -439,6 +506,43 @@ class UnionsPass {
     this.widenTail = null;
     this.tmpCounter = 0;
     this.curFn = null;
+    this.nonNullVars = null;
+  }
+
+  private isKnownNonNull(name: StringView): bool {
+    let cur = this.nonNullVars;
+    while (cur != null) {
+      if (cur.name.equals(name)) return true;
+      cur = cur.next;
+    }
+    return false;
+  }
+
+  private stmtAlwaysExits(stmt: AstNode?, depth: i32): bool {
+    if (stmt == null || depth > 32) return false;
+    let k = stmt.kind;
+    if (k == NodeKind.Return || k == NodeKind.Throw || k == NodeKind.Break || k == NodeKind.Continue) return true;
+    if (k == NodeKind.Block) {
+      let cur = stmt.firstChild;
+      while (cur != null) {
+        if (this.stmtAlwaysExits(cur, depth + 1)) return true;
+        cur = cur.next;
+      }
+    }
+    return false;
+  }
+
+  private nullGuardVarName(cond: AstNode?, wantEqNull: bool): StringView {
+    if (cond == null || cond.kind != NodeKind.Binary) return StringView.new(0, 0);
+    let expectedOp = TK_EQEQ if wantEqNull else TK_NEQ;
+    if (cond.op != expectedOp) return StringView.new(0, 0);
+    let l = cond.left;
+    let r = cond.right;
+    if (l != null && r != null) {
+      if (l.kind == NodeKind.Ident && r.kind == NodeKind.Null) return l.nameView();
+      if (r.kind == NodeKind.Ident && l.kind == NodeKind.Null) return r.nameView();
+    }
+    return StringView.new(0, 0);
   }
 
   private freshTmpName(): StringView {
@@ -473,6 +577,12 @@ class UnionsPass {
     return null;
   }
 
+  private isNullableUnionTypeNode(ty: AstNode?): bool {
+    if (ty == null || ty.kind != NodeKind.TypeNamed || ty.firstChild == null) return false;
+    if (!ty.hasName(StringView.fromCString("opt" as usize))) return false;
+    return this.findUnionForTypeNode(ty.firstChild) != null;
+  }
+
   private findMemberTag(spec: UnionSpec, key: StringView): i32 {
     let m = spec.members;
     while (m != null) {
@@ -492,13 +602,13 @@ class UnionsPass {
   }
 
   private ensureUnionSpec(ty: AstNode): UnionSpec? {
-    // First canonicalize any nested `__union` inside member types.
-    let ch = ty.firstChild;
-    while (ch != null) {
-      this.rewriteTypeNode(ch);
-      ch = ch.next;
-    }
+    // Flatten nested `__union` members before rewriting nested unions inside compound member types.
     let members = collectUnionMembersInto(ty, null);
+    let cm = members;
+    while (cm != null) {
+      this.rewriteTypeNode(cm.typeNode);
+      cm = cm.next;
+    }
     let count = assignUnionMemberTags(members);
     if (count <= 1) return null;
     let name = buildUnionNameFromMembers(members);
@@ -563,7 +673,6 @@ class UnionsPass {
 
     let blk = makeBlock(1, 1);
     let m = spec.srcSpec.members;
-    let lastMember: UnionMember? = null;
     while (m != null) {
       let nxt = m.next;
       let dstTag = this.findMemberTag(spec.dstSpec, m.key);
@@ -586,7 +695,6 @@ class UnionsPass {
       } else {
         appendChild(blk, ret);
       }
-      lastMember = m;
       m = nxt;
     }
     fn.right = blk;
@@ -736,8 +844,7 @@ class UnionsPass {
         if (
           recvTy.firstChild != null &&
           (recvTy.hasName(StringView.fromCString("ptr" as usize)) ||
-            recvTy.hasName(StringView.fromCString("opt" as usize)) ||
-            recvTy.hasName(StringView.fromCString("__own" as usize)))
+            recvTy.hasName(StringView.fromCString("opt" as usize)))
         ) {
           baseTy = recvTy.firstChild;
         }
@@ -786,14 +893,55 @@ class UnionsPass {
       let lhsTy = inferExprTypeNode(this.prog, this.curFn, e.left, 0);
       let uSpec = this.findTargetUnionForTypeNode(lhsTy);
       if (uSpec != null) {
+        let isNullable = this.isNullableUnionTypeNode(lhsTy);
         let targetKey = mangleTypeKey(e.typeNode);
         let tag = this.findMemberTag(uSpec, targetKey);
         if (tag >= 0) {
-          e.kind = NodeKind.Binary;
-          e.op = TK_EQEQ;
-          e.left = makeMember(e.left, "tag" as usize, 3, e.line, e.col);
-          e.right = makeInt(tag, e.line, e.col);
-          e.typeNode = null;
+          let line = e.line;
+          let col = e.col;
+          let lhs = e.left;
+          if (isNullable && lhs != null) {
+            if (lhs.kind == NodeKind.Ident) {
+              let uName = lhs.nameView();
+              let notNull = newNode(NodeKind.Binary, line, col);
+              notNull.op = TK_NEQ;
+              notNull.left = makeIdentView(uName, line, col);
+              notNull.right = newNode(NodeKind.Null, line, col);
+              let tagEq = newNode(NodeKind.Binary, line, col);
+              tagEq.op = TK_EQEQ;
+              tagEq.left = makeMember(makeIdentView(uName, line, col), "tag" as usize, 3, line, col);
+              tagEq.right = makeInt(tag, line, col);
+              e.kind = NodeKind.Binary;
+              e.op = TK_ANDAND;
+              e.left = notNull;
+              e.right = tagEq;
+              e.typeNode = null;
+            } else {
+              let tmp = this.freshTmpName();
+              let blk = makeBlock(line, col);
+              appendChild(blk, makeLetView(tmp, lhs, line, col));
+              let notNull = newNode(NodeKind.Binary, line, col);
+              notNull.op = TK_NEQ;
+              notNull.left = makeIdentView(tmp, line, col);
+              notNull.right = newNode(NodeKind.Null, line, col);
+              let tagEq = newNode(NodeKind.Binary, line, col);
+              tagEq.op = TK_EQEQ;
+              tagEq.left = makeMember(makeIdentView(tmp, line, col), "tag" as usize, 3, line, col);
+              tagEq.right = makeInt(tag, line, col);
+              let andN = newNode(NodeKind.Binary, line, col);
+              andN.op = TK_ANDAND;
+              andN.left = notNull;
+              andN.right = tagEq;
+              appendChild(blk, andN);
+              return blk;
+            }
+          } else {
+            e.kind = NodeKind.Binary;
+            e.op = TK_EQEQ;
+            e.left = makeMember(e.left, "tag" as usize, 3, line, col);
+            e.right = makeInt(tag, line, col);
+            e.typeNode = null;
+          }
         } else {
           e.kind = NodeKind.Bool;
           e.op = 0;
@@ -811,6 +959,7 @@ class UnionsPass {
       let lhsTy = inferExprTypeNode(this.prog, this.curFn, e.left, 0);
       let uSpec = this.findTargetUnionForTypeNode(lhsTy);
       if (uSpec != null) {
+        let isNullable = this.isNullableUnionTypeNode(lhsTy);
         let targetKey = mangleTypeKey(e.typeNode);
         let tag = this.findMemberTag(uSpec, targetKey);
         let line = e.line;
@@ -826,10 +975,22 @@ class UnionsPass {
         let lhs = e.left;
         if (lhs != null && lhs.kind == NodeKind.Ident) {
           let uName = lhs.nameView();
-          let cond = newNode(NodeKind.Binary, line, col);
-          cond.op = TK_EQEQ;
-          cond.left = makeMember(makeIdentView(uName, line, col), "tag" as usize, 3, line, col);
-          cond.right = makeInt(tag, line, col);
+          let tagEq = newNode(NodeKind.Binary, line, col);
+          tagEq.op = TK_EQEQ;
+          tagEq.left = makeMember(makeIdentView(uName, line, col), "tag" as usize, 3, line, col);
+          tagEq.right = makeInt(tag, line, col);
+          let cond: AstNode = tagEq;
+          if (isNullable) {
+            let notNull = newNode(NodeKind.Binary, line, col);
+            notNull.op = TK_NEQ;
+            notNull.left = makeIdentView(uName, line, col);
+            notNull.right = newNode(NodeKind.Null, line, col);
+            let andN = newNode(NodeKind.Binary, line, col);
+            andN.op = TK_ANDAND;
+            andN.left = notNull;
+            andN.right = tagEq;
+            cond = andN;
+          }
           e.kind = NodeKind.Ternary;
           e.op = 0;
           e.left = cond;
@@ -841,10 +1002,22 @@ class UnionsPass {
         let tmp = this.freshTmpName();
         let blk = makeBlock(line, col);
         appendChild(blk, makeLetView(tmp, lhs, line, col));
-        let cond = newNode(NodeKind.Binary, line, col);
-        cond.op = TK_EQEQ;
-        cond.left = makeMember(makeIdentView(tmp, line, col), "tag" as usize, 3, line, col);
-        cond.right = makeInt(tag, line, col);
+        let tagEq = newNode(NodeKind.Binary, line, col);
+        tagEq.op = TK_EQEQ;
+        tagEq.left = makeMember(makeIdentView(tmp, line, col), "tag" as usize, 3, line, col);
+        tagEq.right = makeInt(tag, line, col);
+        let cond: AstNode = tagEq;
+        if (isNullable) {
+          let notNull = newNode(NodeKind.Binary, line, col);
+          notNull.op = TK_NEQ;
+          notNull.left = makeIdentView(tmp, line, col);
+          notNull.right = newNode(NodeKind.Null, line, col);
+          let andN = newNode(NodeKind.Binary, line, col);
+          andN.op = TK_ANDAND;
+          andN.left = notNull;
+          andN.right = tagEq;
+          cond = andN;
+        }
         let tern = newNode(NodeKind.Ternary, line, col);
         tern.left = cond;
         tern.right = makeMember(makeIdentView(tmp, line, col), fName.data as usize, fName.len as i32, line, col);
@@ -978,15 +1151,20 @@ class UnionsPass {
       let narrowVar = StringView.new(0, 0);
       let narrowSpec: UnionSpec? = null;
       let narrowTag = -1;
+      let narrowIsNullable = false;
+      let nonNullGuardThen = this.nullGuardVarName(s.left, false);
+      let nonNullGuardElse = this.nullGuardVarName(s.left, true);
       if (cond != null && cond.kind == NodeKind.Is && cond.left != null && cond.left.kind == NodeKind.Ident && cond.typeNode != null) {
-        let lhsTy = inferExprTypeNode(this.prog, this.curFn, cond.left, 0);
+        let condL = cond.left;
+        let lhsTy = inferExprTypeNode(this.prog, this.curFn, condL, 0);
         let uSpec = this.findTargetUnionForTypeNode(lhsTy);
         if (uSpec != null) {
           let tag = this.findMemberTag(uSpec, mangleTypeKey(cond.typeNode));
           if (tag >= 0) {
-            narrowVar = cond.left.nameView();
+            narrowVar = condL.nameView();
             narrowSpec = uSpec;
             narrowTag = tag;
+            narrowIsNullable = this.isNullableUnionTypeNode(lhsTy) && !this.isKnownNonNull(narrowVar);
           }
         }
       }
@@ -998,11 +1176,11 @@ class UnionsPass {
           if (s.right != null && !isIfTestingVarIs(s.right, narrowVar)) {
             s.right = substNarrowedStmt(s.right, narrowVar, makeVariantFieldName(narrowTag), 0);
           }
-          if (narrowSpec.memberCount == 2 && s.extra != null && !isIfTestingVarIs(s.extra, narrowVar)) {
+          if (!narrowIsNullable && narrowSpec.memberCount == 2 && s.extra != null && !isIfTestingVarIs(s.extra, narrowVar)) {
             s.extra = substNarrowedStmt(s.extra, narrowVar, makeVariantFieldName(1 - narrowTag), 0);
           }
         } else {
-          if (narrowSpec.memberCount == 2 && s.right != null && !isIfTestingVarIs(s.right, narrowVar)) {
+          if (!narrowIsNullable && narrowSpec.memberCount == 2 && s.right != null && !isIfTestingVarIs(s.right, narrowVar)) {
             s.right = substNarrowedStmt(s.right, narrowVar, makeVariantFieldName(1 - narrowTag), 0);
           }
           if (s.extra != null && !isIfTestingVarIs(s.extra, narrowVar)) {
@@ -1011,8 +1189,17 @@ class UnionsPass {
         }
       }
 
+      let savedNonNull = this.nonNullVars;
+      if (nonNullGuardThen.len > 0) {
+        this.nonNullVars = NonNullVar { name: nonNullGuardThen, next: savedNonNull };
+      }
       if (s.right != null) s.right = this.lowerStmt(s.right, depth + 1);
+      this.nonNullVars = savedNonNull;
+      if (nonNullGuardElse.len > 0) {
+        this.nonNullVars = NonNullVar { name: nonNullGuardElse, next: savedNonNull };
+      }
       if (s.extra != null) s.extra = this.lowerStmt(s.extra, depth + 1);
+      this.nonNullVars = savedNonNull;
       return s;
     }
 
@@ -1039,11 +1226,16 @@ class UnionsPass {
   }
 
   private lowerBlock(blk: AstNode, depth: i32): void {
+    let savedNonNull = this.nonNullVars;
     let prev: AstNode? = null;
     let cur = blk.firstChild;
     while (cur != null) {
       let nxt = cur.next;
       cur.next = null;
+      let guardVar = StringView.new(0, 0);
+      if (cur.kind == NodeKind.If && cur.extra == null && this.stmtAlwaysExits(cur.right, 0)) {
+        guardVar = this.nullGuardVarName(cur.left, true);
+      }
       let repl = this.lowerStmt(cur, depth + 1);
       if (repl != null) {
         repl.next = nxt;
@@ -1051,8 +1243,12 @@ class UnionsPass {
         else prev.next = repl;
         prev = repl;
       }
+      if (guardVar.len > 0) {
+        this.nonNullVars = NonNullVar { name: guardVar, next: this.nonNullVars };
+      }
       cur = nxt;
     }
+    this.nonNullVars = savedNonNull;
   }
 
   run(): void {
@@ -1089,5 +1285,898 @@ class UnionsPass {
 
 export function lowerUnions(prog: AstNode): void {
   let pass = new UnionsPass(prog);
+  pass.run();
+  compactTaggedEnumsAndUnions(prog);
+}
+
+// =============================================================================
+// Compact `max(sizes)` payload layout for tagged `enum`s and `A | B` unions.
+//
+// Transforms any value `struct E` with layout `{ tag: i32; _v<tag>_<idx>: T; ... }`
+// (where compactSize < sequentialSize and maxAlign <= 8) into:
+//   @__compact_enum
+//   struct E {
+//     tag: i32;
+//     _payload: i64[w8]; // or u32[w4] when maxAlign == 4, or u8[b] when maxAlign < 4
+//   }
+// plus `@reference` overlay views per active payload variant:
+//   @reference
+//   struct E__v<tag> {
+//     tag: i32;
+//     _pad: i32;         // only when maxAlign == 8 so payload starts at offset 8
+//     _v<tag>_0: T0;
+//     ...
+//   }
+// Rewrites all `Member` accesses (`e._v<tag>_<idx>`) to `(e as E__v<tag>)._v<tag>_<idx>`
+// and all `RecordLit` constructions with payload props into a block allocating the full
+// compact `E { tag: k }` (preserving `op` for stack/box allocation) and storing payload
+// fields through the `E__v<k>` overlay view.
+// =============================================================================
+
+class TypeLayoutEntry {
+  name: StringView;
+  decl: AstNode;
+  size: i32;
+  align: i32;
+  isValue: bool;
+  isPacked: bool;
+  explicitAlign: i32;
+  isCompactableEnum: bool;
+  next: TypeLayoutEntry?;
+}
+
+class CompactVariantSpec {
+  tag: i32;
+  overlayName: StringView;
+  fieldsHead: AstNode?;
+  next: CompactVariantSpec?;
+}
+
+class CompactEnumSpec {
+  name: StringView;
+  decl: AstNode;
+  maxAlign: i32;
+  payloadBytes: i32;
+  variants: CompactVariantSpec?;
+  next: CompactEnumSpec?;
+}
+
+function alignUpI32(val: i32, align: i32): i32 {
+  if (align <= 1) return val;
+  return (val + align - 1) & ~(align - 1);
+}
+
+function isPow2I32(v: i32): bool {
+  return v > 0 && (v & (v - 1)) == 0;
+}
+
+function parseCompactVariantTag(name: StringView): i32 {
+  let len = name.len as i32;
+  if (len < 5) return -1;
+  if ((name.data[0] as i32) != '_' || (name.data[1] as i32) != 'v') return -1;
+  let i = 2;
+  let tag = 0;
+  let tagDigits = 0;
+  while (i < len) {
+    let c = name.data[i] as i32;
+    if (c >= '0' && c <= '9') {
+      tag = tag * 10 + (c - '0');
+      tagDigits += 1;
+      i += 1;
+    } else {
+      break;
+    }
+  }
+  if (tagDigits == 0 || i >= len || (name.data[i] as i32) != '_') return -1;
+  i += 1;
+  let idxDigits = 0;
+  while (i < len) {
+    let c = name.data[i] as i32;
+    if (c >= '0' && c <= '9') {
+      idxDigits += 1;
+      i += 1;
+    } else {
+      return -1;
+    }
+  }
+  if (idxDigits == 0) return -1;
+  return tag;
+}
+
+function hasDeclAnnotation(decl: AstNode, name: StringView): bool {
+  let a = decl.extra;
+  while (a != null) {
+    if (a.hasName(name)) return true;
+    a = a.next;
+  }
+  return false;
+}
+
+function declIsPacked(decl: AstNode): bool {
+  if ((decl.intVal & 1) != 0) return true;
+  let a = decl.extra;
+  while (a != null) {
+    if (a.hasName(StringView.fromCString("packed" as usize))) return true;
+    if (a.hasName(StringView.fromCString("repr" as usize))) {
+      let arg = a.firstChild;
+      while (arg != null) {
+        if (arg.kind == NodeKind.Ident && arg.hasName(StringView.fromCString("packed" as usize))) {
+          return true;
+        }
+        arg = arg.next;
+      }
+    }
+    a = a.next;
+  }
+  return false;
+}
+
+function declExplicitAlign(decl: AstNode): i32 {
+  let raw = (decl.intVal >> 8) & 255;
+  let res = raw if isPow2I32(raw) else 0;
+  let a = decl.extra;
+  while (a != null) {
+    if (a.hasName(StringView.fromCString("align" as usize))) {
+      if (isPow2I32(a.intVal) && a.intVal > res) res = a.intVal;
+    } else if (a.hasName(StringView.fromCString("repr" as usize))) {
+      let arg = a.firstChild;
+      while (arg != null) {
+        let al = arg.left;
+        if (arg.kind == NodeKind.Call && al != null && al.kind == NodeKind.Ident &&
+            al.hasName(StringView.fromCString("align" as usize))) {
+          let a0 = arg.firstChild;
+          if (a0 != null && a0.kind == NodeKind.Int && isPow2I32(a0.intVal) && a0.intVal > res) {
+            res = a0.intVal;
+          }
+        }
+        arg = arg.next;
+      }
+    }
+    a = a.next;
+  }
+  return res;
+}
+
+function isCompactCandidateStruct(d: AstNode): bool {
+  if (d.kind != NodeKind.Struct) return false;
+  if (hasDeclAnnotation(d, StringView.fromCString("reference" as usize))) return false;
+  if (hasDeclAnnotation(d, StringView.fromCString("__compact_enum" as usize))) return false;
+  if (declIsPacked(d)) return false;
+  if (declExplicitAlign(d) > 8) return false;
+  let f = d.firstChild;
+  while (f != null && f.kind != NodeKind.Field) f = f.next;
+  if (f == null) return false;
+  if (!f.hasName(StringView.fromCString("tag" as usize))) return false;
+  let ttn = f.typeNode;
+  if (ttn == null || ttn.kind != NodeKind.TypeNamed || !ttn.hasName(StringView.fromCString("i32" as usize))) return false;
+  let firstTag = -1;
+  let distinctTags = 0;
+  let cur = f.next;
+  while (cur != null) {
+    if (cur.kind == NodeKind.Field) {
+      let tag = parseCompactVariantTag(cur.nameView());
+      if (tag < 0) return false;
+      if (firstTag < 0) {
+        firstTag = tag;
+        distinctTags = 1;
+      } else if (tag != firstTag) {
+        distinctTags = 2;
+      }
+    } else if (cur.kind == NodeKind.Prop) {
+      return false;
+    }
+    cur = cur.next;
+  }
+  return distinctTags >= 2;
+}
+
+function makeOverlayStructName(enumName: StringView, tag: i32): StringView {
+  let b = new ByteBuffer(enumName.len + 16);
+  b.writeView(enumName);
+  b.writeString("__v" as u8*);
+  b.writeDecimalI32(tag);
+  return b.toView();
+}
+
+function addAnnotationNode(decl: AstNode, name: StringView): void {
+  let an = newNode(NodeKind.Annotation, decl.line, decl.col);
+  an.namePtr = name.data as usize;
+  an.nameLen = name.len as i32;
+  an.next = decl.extra;
+  decl.extra = an;
+}
+
+function makeInlineArrayTypeAst(elemName: StringView, count: i32, line: i32, col: i32): AstNode {
+  let arrTy = newNode(NodeKind.TypeNamed, line, col);
+  arrTy.namePtr = "__array" as usize;
+  arrTy.nameLen = 7;
+  appendChild(arrTy, makeTypeView(elemName, line, col));
+  arrTy.right = makeInt(count, line, col);
+  return arrTy;
+}
+
+function findCompactVariant(spec: CompactEnumSpec, tag: i32): CompactVariantSpec? {
+  let v = spec.variants;
+  while (v != null) {
+    if (v.tag == tag) return v;
+    v = v.next;
+  }
+  return null;
+}
+
+function compactSpecHasVariantField(spec: CompactEnumSpec, fieldName: StringView): CompactVariantSpec? {
+  let tag = parseCompactVariantTag(fieldName);
+  if (tag < 0) return null;
+  let v = findCompactVariant(spec, tag);
+  if (v == null) return null;
+  let f = v.fieldsHead;
+  while (f != null) {
+    if (f.kind == NodeKind.Field && f.hasName(fieldName)) return v;
+    f = f.next;
+  }
+  return null;
+}
+
+class CompactEnumsPass {
+  private prog: AstNode;
+  private layouts: TypeLayoutEntry?;
+  private compacts: CompactEnumSpec?;
+  private tmpCounter: i32;
+  private curFn: AstNode?;
+
+  constructor(prog: AstNode) {
+    this.prog = prog;
+    this.layouts = null;
+    this.compacts = null;
+    this.tmpCounter = 0;
+    this.curFn = null;
+  }
+
+  private freshTmp(prefix: StringView): StringView {
+    let b = new ByteBuffer(prefix.len + 12);
+    b.writeView(prefix);
+    b.writeDecimalI32(this.tmpCounter);
+    this.tmpCounter += 1;
+    return b.toView();
+  }
+
+  private findLayout(name: StringView): TypeLayoutEntry? {
+    let cur = this.layouts;
+    while (cur != null) {
+      if (cur.name.equals(name)) return cur;
+      cur = cur.next;
+    }
+    return null;
+  }
+
+  private findNewtypeBase(name: StringView): AstNode? {
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Newtype && cur.hasName(name)) return cur.typeNode;
+      cur = cur.next;
+    }
+    return null;
+  }
+
+  private findCompact(name: StringView): CompactEnumSpec? {
+    let cur = this.compacts;
+    while (cur != null) {
+      if (cur.name.equals(name)) return cur;
+      cur = cur.next;
+    }
+    return null;
+  }
+
+  // Returns false if the type size/align cannot be determined safely.
+  private computeTypeSizeAlign(ty: AstNode?, outBuf: i32*, depth: i32): bool {
+    if (ty == null || depth > 24) return false;
+    if (ty.kind != NodeKind.TypeNamed || ty.nameLen <= 0) return false;
+    let nv = ty.nameView();
+
+    if (nv.equals(StringView.fromCString("opt" as usize)) ||
+        nv.equals(StringView.fromCString("ptr" as usize)) ||
+        nv.equals(StringView.fromCString("Fn" as usize)) ||
+        nv.equals(StringView.fromCString("Slice" as usize)) ||
+        nv.equals(StringView.fromCString("usize" as usize)) ||
+        nv.equals(StringView.fromCString("isize" as usize)) ||
+        nv.equals(StringView.fromCString("i32" as usize)) ||
+        nv.equals(StringView.fromCString("u32" as usize)) ||
+        nv.equals(StringView.fromCString("f32" as usize)) ||
+        nv.equals(StringView.fromCString("bool" as usize)) ||
+        nv.equals(StringView.fromCString("str" as usize)) ||
+        nv.equals(StringView.fromCString("string" as usize))) {
+      outBuf[0] = 4;
+      outBuf[1] = 4;
+      return true;
+    }
+    if (nv.equals(StringView.fromCString("i8" as usize)) || nv.equals(StringView.fromCString("u8" as usize))) {
+      outBuf[0] = 1;
+      outBuf[1] = 1;
+      return true;
+    }
+    if (nv.equals(StringView.fromCString("i16" as usize)) || nv.equals(StringView.fromCString("u16" as usize))) {
+      outBuf[0] = 2;
+      outBuf[1] = 2;
+      return true;
+    }
+    if (nv.equals(StringView.fromCString("i64" as usize)) ||
+        nv.equals(StringView.fromCString("u64" as usize)) ||
+        nv.equals(StringView.fromCString("f64" as usize))) {
+      outBuf[0] = 8;
+      outBuf[1] = 8;
+      return true;
+    }
+    if (nv.equals(StringView.fromCString("void" as usize)) || nv.equals(StringView.fromCString("never" as usize))) {
+      outBuf[0] = 0;
+      outBuf[1] = 1;
+      return true;
+    }
+    if (nv.equals(StringView.fromCString("__array" as usize)) && ty.firstChild != null) {
+      let elemBuf = alloc(8) as i32*;
+      if (!this.computeTypeSizeAlign(ty.firstChild, elemBuf, depth + 1)) return false;
+      let rn = ty.right;
+      let arrLen = rn.intVal if (rn != null && rn.kind == NodeKind.Int) else 0;
+      outBuf[0] = elemBuf[0] * arrLen;
+      outBuf[1] = elemBuf[1] if elemBuf[1] > 0 else 1;
+      return true;
+    }
+
+    let ntBase = this.findNewtypeBase(nv);
+    if (ntBase != null) {
+      return this.computeTypeSizeAlign(ntBase, outBuf, depth + 1);
+    }
+
+    let le = this.findLayout(nv);
+    if (le != null) {
+      if (!le.isValue) {
+        outBuf[0] = 4;
+        outBuf[1] = 4;
+        return true;
+      }
+      if (le.size <= 0) return false;
+      outBuf[0] = le.size;
+      outBuf[1] = le.align if le.align > 0 else 4;
+      return true;
+    }
+    return false;
+  }
+
+  private computeFieldType(fNode: AstNode, outBuf: i32*): bool {
+    if (fNode.typeNode != null) {
+      return this.computeTypeSizeAlign(fNode.typeNode, outBuf, 0);
+    }
+    let fr = fNode.right;
+    if (fr != null && fr.kind == NodeKind.Float) {
+      outBuf[0] = 8;
+      outBuf[1] = 8;
+      return true;
+    }
+    outBuf[0] = 4;
+    outBuf[1] = 4;
+    return true;
+  }
+
+  // Returns false if any field type cannot be resolved or align > 8.
+  // outBuf[0]=seqSize, outBuf[1]=compactSize, outBuf[2]=maxAlign, outBuf[3]=maxPayloadBytes
+  private measureTaggedEnum(d: AstNode, outBuf: i32*): bool {
+    let seqOff = 0;
+    let seqMaxAlign = 4;
+    let maxPayloadBytes = 0;
+    let maxAlign = 4;
+    let maxVariantAlign = 1;
+    let fBuf = alloc(8) as i32*;
+
+    let f = d.firstChild;
+    while (f != null && f.kind != NodeKind.Field) f = f.next;
+    if (f == null) return false;
+    // tag: i32
+    seqOff = 4;
+
+    // Sequential size pass + track seen tags for per-variant compact size.
+    let g = f.next;
+    while (g != null) {
+      if (g.kind == NodeKind.Field) {
+        if (!this.computeFieldType(g, fBuf)) return false;
+        let fSz = fBuf[0];
+        let fAl = fBuf[1] if fBuf[1] > 0 else 1;
+        if (fAl > 8) return false;
+        if (fAl > seqMaxAlign) seqMaxAlign = fAl;
+        if (fAl > maxAlign) maxAlign = fAl;
+        if (fAl > maxVariantAlign) maxVariantAlign = fAl;
+        seqOff = alignUpI32(seqOff, fAl) + fSz;
+      }
+      g = g.next;
+    }
+    let seqSize = alignUpI32(seqOff, seqMaxAlign);
+
+    // Compact per-variant payload size pass.
+    let cur = f.next;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Field) {
+        let tag = parseCompactVariantTag(cur.nameView());
+        if (tag < 0) return false;
+        let seenEarlier = false;
+        let prev = f.next;
+        while (prev != null && prev != cur) {
+          if (prev.kind == NodeKind.Field && parseCompactVariantTag(prev.nameView()) == tag) {
+            seenEarlier = true;
+            break;
+          }
+          prev = prev.next;
+        }
+        if (!seenEarlier) {
+          let vOff = 0;
+          let scan: AstNode? = cur;
+          while (scan != null) {
+            if (scan.kind == NodeKind.Field && parseCompactVariantTag(scan.nameView()) == tag) {
+              if (!this.computeFieldType(scan, fBuf)) return false;
+              let fSz = fBuf[0];
+              let fAl = fBuf[1] if fBuf[1] > 0 else 1;
+              vOff = alignUpI32(vOff, fAl) + fSz;
+            }
+            scan = scan.next;
+          }
+          if (vOff > maxPayloadBytes) maxPayloadBytes = vOff;
+        }
+      }
+      cur = cur.next;
+    }
+
+    let payloadAlign = 1;
+    let payloadFieldSize = 0;
+    if (maxPayloadBytes > 0) {
+      if (maxVariantAlign >= 8) {
+        payloadAlign = 8;
+        payloadFieldSize = alignUpI32(maxPayloadBytes, 8);
+      } else if (maxVariantAlign >= 4) {
+        payloadAlign = 4;
+        payloadFieldSize = alignUpI32(maxPayloadBytes, 4);
+      } else {
+        payloadAlign = 1;
+        payloadFieldSize = maxPayloadBytes;
+      }
+    }
+    let payloadOff = alignUpI32(4, payloadAlign);
+    let compactSize = alignUpI32(payloadOff + payloadFieldSize, maxAlign);
+
+    outBuf[0] = seqSize;
+    outBuf[1] = compactSize;
+    outBuf[2] = maxAlign;
+    outBuf[3] = maxPayloadBytes;
+    // Encode payloadAlign in outBuf[4]
+    outBuf[4] = payloadAlign;
+    return true;
+  }
+
+  private computeAllLayouts(): void {
+    // Register all structs/classes/entities/metaclasses
+    let d = this.prog.firstChild;
+    while (d != null) {
+      if (d.kind == NodeKind.Struct || d.kind == NodeKind.Class || d.kind == NodeKind.Entity || d.kind == NodeKind.Metaclass) {
+        let isVal = d.kind == NodeKind.Struct && !hasDeclAnnotation(d, StringView.fromCString("reference" as usize));
+        let le = TypeLayoutEntry {
+          name: d.nameView(),
+          decl: d,
+          size: 0 if isVal else 4,
+          align: 4,
+          isValue: isVal,
+          isPacked: declIsPacked(d),
+          explicitAlign: declExplicitAlign(d),
+          isCompactableEnum: isVal && isCompactCandidateStruct(d),
+          next: this.layouts,
+        };
+        this.layouts = le;
+      }
+      d = d.next;
+    }
+
+    // Fixed-point size/align computation (treating compactable tagged enums as compact!).
+    let changed = true;
+    let pass = 0;
+    let fBuf = alloc(8) as i32*;
+    let mBuf = alloc(20) as i32*;
+    while (changed && pass < 16) {
+      changed = false;
+      pass += 1;
+      let le = this.layouts;
+      while (le != null) {
+        if (le.isValue) {
+          let prevSz = le.size;
+          let prevAl = le.align;
+          if (le.isCompactableEnum) {
+            if (this.measureTaggedEnum(le.decl, mBuf)) {
+              let bestSz = mBuf[1] if mBuf[1] < mBuf[0] else mBuf[0];
+              let bestAl = mBuf[2];
+              if (bestSz != prevSz || bestAl != prevAl) {
+                le.size = bestSz;
+                le.align = bestAl;
+                changed = true;
+              }
+            }
+          } else {
+            let off = 0;
+            let maxAl = 4;
+            let ok = true;
+            let f = le.decl.firstChild;
+            while (f != null) {
+              if (f.kind == NodeKind.Field || f.kind == NodeKind.Prop) {
+                if (!this.computeFieldType(f, fBuf)) {
+                  ok = false;
+                  break;
+                }
+                let fSz = fBuf[0];
+                let fAl = 1 if le.isPacked else (fBuf[1] if fBuf[1] > 0 else 1);
+                if (!le.isPacked && fAl > maxAl) maxAl = fAl;
+                off = alignUpI32(off, fAl) + fSz;
+              }
+              f = f.next;
+            }
+            if (ok) {
+              let stAl = 1 if le.isPacked else maxAl;
+              if (le.explicitAlign > stAl) stAl = le.explicitAlign;
+              let newSz = alignUpI32(off, stAl);
+              if (newSz != prevSz || stAl != prevAl) {
+                le.size = newSz;
+                le.align = stAl;
+                changed = true;
+              }
+            }
+          }
+        }
+        le = le.next;
+      }
+    }
+  }
+
+  private compactCandidate(le: TypeLayoutEntry): void {
+    let mBuf = alloc(20) as i32*;
+    if (!this.measureTaggedEnum(le.decl, mBuf)) return;
+    let seqSize = mBuf[0];
+    let compactSize = mBuf[1];
+    let maxAlign = mBuf[2];
+    let maxPayloadBytes = mBuf[3];
+    let payloadAlign = mBuf[4];
+    if (compactSize >= seqSize) return;
+
+    let d = le.decl;
+    let line = d.line;
+    let col = d.col;
+    let enumName = d.nameView();
+
+    let tagField = d.firstChild;
+    while (tagField != null && tagField.kind != NodeKind.Field) tagField = tagField.next;
+    if (tagField == null) return;
+
+    let spec = CompactEnumSpec {
+      name: enumName,
+      decl: d,
+      maxAlign: maxAlign,
+      payloadBytes: maxPayloadBytes,
+      variants: null,
+      next: this.compacts,
+    };
+    this.compacts = spec;
+
+    // Collect distinct tags and emit `@reference struct <E>__v<tag>` overlays.
+    let cur = tagField.next;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Field) {
+        let tag = parseCompactVariantTag(cur.nameView());
+        if (tag >= 0 && findCompactVariant(spec, tag) == null) {
+          let overlayName = makeOverlayStructName(enumName, tag);
+          let ov = newNode(NodeKind.Struct, line, col);
+          ov.namePtr = overlayName.data as usize;
+          ov.nameLen = overlayName.len as i32;
+          addAnnotationNode(ov, StringView.fromCString("reference" as usize));
+          appendChild(ov, makeField("tag" as usize, 3, makeType("i32" as usize, 3, line, col), line, col));
+          if (payloadAlign >= 8) {
+            appendChild(ov, makeField("_pad" as usize, 4, makeType("i32" as usize, 3, line, col), line, col));
+          }
+          let fieldsHead: AstNode? = null;
+          let fieldsTail: AstNode? = null;
+          let scan: AstNode? = cur;
+          while (scan != null) {
+            if (scan.kind == NodeKind.Field && parseCompactVariantTag(scan.nameView()) == tag) {
+              let sf = makeField(scan.namePtr, scan.nameLen, cloneTypeAst(scan.typeNode), scan.line, scan.col);
+              if (fieldsTail == null) {
+                fieldsHead = sf;
+                fieldsTail = sf;
+              } else {
+                fieldsTail.next = sf;
+                fieldsTail = sf;
+              }
+            }
+            scan = scan.next;
+          }
+          if (fieldsHead != null) {
+            let pf: AstNode? = fieldsHead;
+            while (pf != null) {
+              let nxt = pf.next;
+              pf.next = null;
+              appendChild(ov, pf);
+              pf = nxt;
+            }
+          }
+          // Walk overlay's real field nodes starting after `tag` (and `_pad`).
+          let vFields = ov.firstChild;
+          if (vFields != null) vFields = vFields.next; // skip tag
+          if (payloadAlign >= 8 && vFields != null) vFields = vFields.next; // skip _pad
+          let vSpec = CompactVariantSpec {
+            tag: tag,
+            overlayName: overlayName,
+            fieldsHead: vFields,
+            next: spec.variants,
+          };
+          spec.variants = vSpec;
+          appendChild(this.prog, ov);
+        }
+      }
+      cur = cur.next;
+    }
+
+    // Mark `E` as `@__compact_enum` and replace its fields with `tag: i32; _payload: ...`.
+    addAnnotationNode(d, StringView.fromCString("__compact_enum" as usize));
+    d.firstChild = null;
+    tagField.next = null;
+    appendChild(d, tagField);
+    if (maxPayloadBytes > 0) {
+      let payloadTy: AstNode = makeInlineArrayTypeAst(StringView.fromCString("u8" as usize), maxPayloadBytes, line, col);
+      if (payloadAlign >= 8) {
+        let words8 = (maxPayloadBytes + 7) / 8;
+        payloadTy = makeInlineArrayTypeAst(StringView.fromCString("i64" as usize), words8, line, col);
+      } else if (payloadAlign >= 4) {
+        let words4 = (maxPayloadBytes + 3) / 4;
+        payloadTy = makeInlineArrayTypeAst(StringView.fromCString("u32" as usize), words4, line, col);
+      }
+      appendChild(d, makeField("_payload" as usize, 8, payloadTy, line, col));
+    }
+  }
+
+  private unwrapOptName(ty: AstNode?): StringView {
+    if (ty == null || ty.kind != NodeKind.TypeNamed) return StringView.new(0, 0);
+    let fc = ty.firstChild;
+    if (fc == null) return ty.nameView();
+    if (ty.hasName(StringView.fromCString("opt" as usize)) &&
+        fc.kind == NodeKind.TypeNamed && fc.firstChild == null) {
+      return fc.nameView();
+    }
+    return StringView.new(0, 0);
+  }
+
+  private rewriteRecordLit(rec: AstNode): AstNode {
+    let recIdent = rec.left;
+    if (recIdent == null || recIdent.kind != NodeKind.Ident) return rec;
+    let spec = this.findCompact(recIdent.nameView());
+    if (spec == null) return rec;
+
+    // Check if there are any `_v<tag>_<idx>` payload properties.
+    let vTag = -1;
+    let prop = rec.firstChild;
+    while (prop != null) {
+      if (prop.kind == NodeKind.Prop) {
+        let pt = parseCompactVariantTag(prop.nameView());
+        if (pt >= 0) {
+          vTag = pt;
+          break;
+        }
+      }
+      prop = prop.next;
+    }
+    if (vTag < 0) return rec;
+    let vSpec = findCompactVariant(spec, vTag);
+    if (vSpec == null) return rec;
+
+    let line = rec.line;
+    let col = rec.col;
+    let crName = this.freshTmp(StringView.fromCString("__cr" as usize));
+    let coName = this.freshTmp(StringView.fromCString("__co" as usize));
+
+    let baseRec = newNode(NodeKind.RecordLit, line, col);
+    baseRec.op = rec.op; // Preserve stack (1) / box (2) allocation mode!
+    baseRec.left = makeIdentView(spec.name, line, col);
+
+    let tagProp: AstNode? = null;
+    let assignsHead: AstNode? = null;
+    let assignsTail: AstNode? = null;
+
+    let p = rec.firstChild;
+    while (p != null) {
+      let nxt = p.next;
+      p.next = null;
+      if (p.kind == NodeKind.Prop) {
+        if (p.hasName(StringView.fromCString("tag" as usize))) {
+          tagProp = p;
+        } else if (parseCompactVariantTag(p.nameView()) >= 0 && p.right != null) {
+          let lhs = makeMember(makeIdentView(coName, p.line, p.col), p.namePtr, p.nameLen, p.line, p.col);
+          let asg = newNode(NodeKind.Assign, p.line, p.col);
+          asg.op = TK_EQ;
+          asg.left = lhs;
+          asg.right = p.right;
+          let es = newNode(NodeKind.ExprStmt, p.line, p.col);
+          es.left = asg;
+          if (assignsTail == null) {
+            assignsHead = es;
+            assignsTail = es;
+          } else {
+            assignsTail.next = es;
+            assignsTail = es;
+          }
+        }
+      }
+      p = nxt;
+    }
+
+    if (tagProp != null) {
+      appendChild(baseRec, tagProp);
+    } else {
+      appendChild(baseRec, makeProp("tag" as usize, 3, makeInt(vTag, line, col), line, col));
+    }
+
+    let blk = makeBlock(line, col);
+    let crLet = makeLetView(crName, baseRec, line, col);
+    crLet.typeNode = makeTypeView(spec.name, line, col);
+    appendChild(blk, crLet);
+
+    let castOv = newNode(NodeKind.Cast, line, col);
+    castOv.left = makeIdentView(crName, line, col);
+    castOv.typeNode = makeTypeView(vSpec.overlayName, line, col);
+    let coLet = makeLetView(coName, castOv, line, col);
+    coLet.typeNode = makeTypeView(vSpec.overlayName, line, col);
+    appendChild(blk, coLet);
+
+    let aCur = assignsHead;
+    while (aCur != null) {
+      let aNxt = aCur.next;
+      aCur.next = null;
+      appendChild(blk, aCur);
+      aCur = aNxt;
+    }
+
+    appendChild(blk, makeIdentView(crName, line, col));
+    return blk;
+  }
+
+  private rewriteExpr(expr: AstNode?, depth: i32): AstNode? {
+    if (expr == null || depth > 128) return expr;
+    let e = expr;
+    let k = e.kind;
+    if (k == NodeKind.Block) {
+      this.rewriteBlock(e, depth + 1);
+      return e;
+    }
+    if (k == NodeKind.TypeNamed) return e;
+
+    if (e.left != null) e.left = this.rewriteExpr(e.left, depth + 1);
+    if (e.right != null) e.right = this.rewriteExpr(e.right, depth + 1);
+    if ((k == NodeKind.Ternary || k == NodeKind.If) && e.extra != null) {
+      e.extra = this.rewriteExpr(e.extra, depth + 1);
+    }
+    let prev: AstNode? = null;
+    let ch = e.firstChild;
+    while (ch != null) {
+      let nxt = ch.next;
+      ch.next = null;
+      let repl = this.rewriteExpr(ch, depth + 1);
+      if (repl != null) {
+        repl.next = nxt;
+        if (prev == null) e.firstChild = repl;
+        else prev.next = repl;
+        prev = repl;
+      }
+      ch = nxt;
+    }
+
+    if (k == NodeKind.RecordLit) {
+      return this.rewriteRecordLit(e);
+    }
+
+    if (k == NodeKind.Member && e.left != null) {
+      let vTag = parseCompactVariantTag(e.nameView());
+      if (vTag >= 0) {
+        let baseTy = inferExprTypeNode(this.prog, this.curFn, e.left, 0);
+        let baseName = this.unwrapOptName(baseTy);
+        if (baseName.len > 0) {
+          let spec = this.findCompact(baseName);
+          if (spec != null) {
+            let vSpec = compactSpecHasVariantField(spec, e.nameView());
+            if (vSpec != null) {
+              let castN = newNode(NodeKind.Cast, e.line, e.col);
+              castN.left = e.left;
+              castN.typeNode = makeTypeView(vSpec.overlayName, e.line, e.col);
+              e.left = castN;
+            }
+          }
+        }
+      }
+    }
+    return e;
+  }
+
+  private rewriteStmt(stmt: AstNode?, depth: i32): AstNode? {
+    if (stmt == null || depth > 128) return stmt;
+    let s = stmt;
+    let k = s.kind;
+    if (k == NodeKind.Block) {
+      this.rewriteBlock(s, depth + 1);
+      return s;
+    }
+    if (k == NodeKind.Let) {
+      if (s.right != null) s.right = this.rewriteExpr(s.right, depth + 1);
+      return s;
+    }
+    if (k == NodeKind.Return || k == NodeKind.ExprStmt || k == NodeKind.Throw || k == NodeKind.DeleteStmt) {
+      if (s.left != null) s.left = this.rewriteExpr(s.left, depth + 1);
+      return s;
+    }
+    if (k == NodeKind.If) {
+      if (s.left != null) s.left = this.rewriteExpr(s.left, depth + 1);
+      if (s.right != null) s.right = this.rewriteStmt(s.right, depth + 1);
+      if (s.extra != null) s.extra = this.rewriteStmt(s.extra, depth + 1);
+      return s;
+    }
+    if (k == NodeKind.While) {
+      if (s.left != null) s.left = this.rewriteExpr(s.left, depth + 1);
+      if (s.right != null) s.right = this.rewriteStmt(s.right, depth + 1);
+      return s;
+    }
+    if (k == NodeKind.For) {
+      if (s.extra != null) s.extra = this.rewriteStmt(s.extra, depth + 1);
+      if (s.left != null) s.left = this.rewriteExpr(s.left, depth + 1);
+      if (s.right != null) s.right = this.rewriteExpr(s.right, depth + 1);
+      if (s.firstChild != null) s.firstChild = this.rewriteStmt(s.firstChild, depth + 1);
+      return s;
+    }
+    if (k == NodeKind.Defer) {
+      if (s.left != null) s.left = this.rewriteStmt(s.left, depth + 1);
+      return s;
+    }
+    return this.rewriteExpr(s, depth + 1);
+  }
+
+  private rewriteBlock(blk: AstNode, depth: i32): void {
+    let prev: AstNode? = null;
+    let cur = blk.firstChild;
+    while (cur != null) {
+      let nxt = cur.next;
+      cur.next = null;
+      let repl = this.rewriteStmt(cur, depth + 1);
+      if (repl != null) {
+        repl.next = nxt;
+        if (prev == null) blk.firstChild = repl;
+        else prev.next = repl;
+        prev = repl;
+      }
+      cur = nxt;
+    }
+  }
+
+  run(): void {
+    this.computeAllLayouts();
+    let le = this.layouts;
+    while (le != null) {
+      if (le.isCompactableEnum) {
+        this.compactCandidate(le);
+      }
+      le = le.next;
+    }
+    if (this.compacts == null) return;
+
+    let d = this.prog.firstChild;
+    while (d != null) {
+      if (d.kind == NodeKind.Fn && d.right != null) {
+        this.curFn = d;
+        d.right = this.rewriteStmt(d.right, 0);
+        this.curFn = null;
+      } else if (d.kind == NodeKind.GlobalLet && d.right != null) {
+        this.curFn = null;
+        d.right = this.rewriteExpr(d.right, 0);
+      }
+      d = d.next;
+    }
+  }
+}
+
+function compactTaggedEnumsAndUnions(prog: AstNode): void {
+  let pass = new CompactEnumsPass(prog);
   pass.run();
 }

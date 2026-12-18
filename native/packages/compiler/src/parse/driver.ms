@@ -31,18 +31,19 @@ class ParserDriver {
     if (this.cachedTblPtr != 0) return true;
     let maxBlob = 1048576;
     let blobBuf = alloc(maxBlob);
-    let pathPtr = "packages/compiler/gen/modelscript.tblb" as usize;
-    let pathLen = 38;
-    let n = readFile(pathPtr, pathLen, blobBuf, maxBlob);
+    let tblbPath: StringView = "packages/compiler/gen/modelscript.tblb";
+    let n = readFile(tblbPath.data as usize, tblbPath.len as i32, blobBuf, maxBlob);
     if (n <= 0) {
-      printError("error: failed to read packages/compiler/gen/modelscript.tblb\n" as usize, 61);
+      let msg: StringView = "error: failed to read packages/compiler/gen/modelscript.tblb\n";
+      printError(msg.data as usize, msg.len as i32);
       return false;
     }
     let tmOut = alloc(8) as usize*;
     let blob = StringView.new(blobBuf, n);
     let tblPtr = glrLoadTablesBlob(blob, tmOut);
     if (tblPtr == 0) {
-      printError("error: invalid TBLB binary in packages/compiler/gen/modelscript.tblb\n" as usize, 69);
+      let msg: StringView = "error: invalid TBLB binary in packages/compiler/gen/modelscript.tblb\n";
+      printError(msg.data as usize, msg.len as i32);
       return false;
     }
     this.cachedBlobPtr = blobBuf;
@@ -77,9 +78,7 @@ function getParserDriver(): ParserDriver {
 }
 
 export function aotGlrLastArena(): CstArena {
-  let a = getParserDriver().lastArena;
-  if (a != null) return a;
-  return 0 as CstArena;
+  return getParserDriver().lastArena ?? (0 as CstArena);
 }
 
 export function parseWithAot(src: StringView): i32 {

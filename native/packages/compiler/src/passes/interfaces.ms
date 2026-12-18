@@ -2,18 +2,22 @@
 // Interface-typed values (dynamic dispatch) by whole-program lowering.
 //
 // An `interface Sink { put(v: i32): i32; }` used as a *type* (parameter, field, local, return type) becomes a
-// generated class `Sink__dyn { tag: i32; data: usize }`:
+// fat interface class `Sink__dyn { data: usize; vtable: usize }`:
+//   * for each `(Impl, Trait)` pair, a thunk `<Trait>__vfn_<Impl>_<method>(__data: usize, args...)` normalizes
+//     the receiver ABI (and unboxes/casts `data`) so every implementor of `<Trait>.<method>` shares the exact
+//     same Wasm function signature,
 //   * converting a value of an implementing type `X` (`struct X implements Sink` or `extend X implements Sink`)
-//     to `Sink` calls the generated `Sink__dyn_from_X(v)` (boxing: the data word is the object pointer; a value
-//     struct is copied into the box),
-//   * a method call on a `Sink` calls the generated dispatcher `Sink__dyn_put(self, v)`, which switches on `tag`
-//     and calls the implementing type's method.
-// Dispatch is therefore a closed-world tag switch (no vtables or indirect calls), which is exact because the
-// whole program is compiled at once. Generic bounds (`<T: Sink>`) keep using the trait directly.
+//     to `Sink` calls the generated `Sink__dyn_from_X(v)`, which packs `data` (heap-boxing value structs so
+//     the pointer never dangles) and a static vtable pointer lowered by `emit/wasm.ms` into the Wasm Data
+//     section (`i32[]` of function-table indices — zero heap allocation for vtables!),
+//   * a method call on a `Sink` calls `Sink__dyn_<method>(self, args...)`, which loads the function-table
+//     slot `load<i32>(self.vtable + slot * 4)` and dispatches in O(1) via `Sink__vdisp_<method>`, lowered by
+//     `emit/wasm.ms` directly to a Wasm `call_indirect` with the exact thunk signature (no linear `if`-chains).
+// Generic bounds (`<T: Sink>`) keep using the trait directly.
 // Runs after monomorphization and before value-struct lowering; type information comes from monomorph.ms.
 import { alloc } from "@modelscript/std/mem/arena";
 import { StringView } from "@modelscript/std/text/string-view";
-import { TK_EQ, TK_EQEQ } from "../parse/tokens";
+import { TK_EQ, TK_PLUS } from "../parse/tokens";
 import {
   AstNode,
   NodeKind,
@@ -60,14 +64,36 @@ function boxName(t: AstNode, implName: StringView): StringView {
   return concat3(t.nameView(), StringView.fromCString("__box_" as usize), implName);
 }
 
+function vtabName(t: AstNode, implName: StringView): StringView {
+  return concat3(t.nameView(), StringView.fromCString("__vtab_" as usize), implName);
+}
+
+function vfnName(t: AstNode, implName: StringView, methodName: StringView): StringView {
+  let prefix = concat3(t.nameView(), StringView.fromCString("__vfn_" as usize), implName);
+  return concat3(prefix, StringView.fromCString("_" as usize), methodName);
+}
+
+function vdispName(t: AstNode, methodName: StringView): StringView {
+  return concat3(t.nameView(), StringView.fromCString("__vdisp_" as usize), methodName);
+}
+
 function cloneType(ty: AstNode?): AstNode? {
   if (ty == null) return null;
+  if (ty.kind == NodeKind.Int) {
+    let c = makeInt(ty.intVal, ty.line, ty.col);
+    c.intVal64 = ty.intVal64;
+    return c;
+  }
   let c = makeTypeView(ty.nameView(), ty.line, ty.col);
+  c.op = ty.op;
+  c.extPtr = ty.extPtr;
+  c.extLen = ty.extLen;
   let ch = ty.firstChild;
   while (ch != null) {
     appendChild(c, cloneType(ch));
     ch = ch.next;
   }
+  if (ty.right != null) c.right = cloneType(ty.right);
   return c;
 }
 
@@ -86,13 +112,13 @@ function isValueStructDecl(decl: AstNode): bool {
   return true;
 }
 
-// `X1_m((self.data as X1), args...)`, omitting the receiver when the implementation does not take `this`.
+// `X1_m((__data as X1), args...)`, omitting the receiver when the implementation does not take `this`.
 function makeImplCall(fnNode: AstNode, implDecl: AstNode, sigFn: AstNode, line: i32, col: i32): AstNode {
   let call = makeCall(makeIdentView(fnNode.nameView(), line, col), line, col);
   let first = fnNode.firstChild;
   if (first != null && isReceiverParam(first)) {
     let cast = newNode(NodeKind.Cast, line, col);
-    cast.left = makeMember(makeIdent("self" as usize, 4, line, col), "data" as usize, 4, line, col);
+    cast.left = makeIdent("__data" as usize, 6, line, col);
     cast.typeNode = makeTypeView(implDecl.nameView(), line, col);
     appendChild(call, cast);
   }
@@ -303,7 +329,7 @@ class InterfacePass {
   }
 
   // ---------------------------------------------------------------------------------------------
-  // Generation of `T__dyn`, `T__dyn_from_X` and `T__dyn_<method>`
+  // Generation of `T__dyn`, `T__vfn_X_<m>`, `T__vtab_X`, `T__dyn_from_X`, `T__vdisp_<m>`, `T__dyn_<m>`
   // ---------------------------------------------------------------------------------------------
 
   // Hoisted function implementing `method` for implementor `impl` (struct method or `extend` method), or null.
@@ -325,16 +351,16 @@ class InterfacePass {
     let cls = newNode(NodeKind.Class, line, col);
     cls.namePtr = dn.data as usize;
     cls.nameLen = dn.len as i32;
-    let tagField = newNode(NodeKind.Field, line, col);
-    tagField.namePtr = "tag" as usize;
-    tagField.nameLen = 3;
-    tagField.typeNode = makeType("i32" as usize, 3, line, col);
-    appendChild(cls, tagField);
     let dataField = newNode(NodeKind.Field, line, col);
     dataField.namePtr = "data" as usize;
     dataField.nameLen = 4;
     dataField.typeNode = makeType("usize" as usize, 5, line, col);
     appendChild(cls, dataField);
+    let vtableField = newNode(NodeKind.Field, line, col);
+    vtableField.namePtr = "vtable" as usize;
+    vtableField.nameLen = 6;
+    vtableField.typeNode = makeType("usize" as usize, 5, line, col);
+    appendChild(cls, vtableField);
     appendChild(this.prog, cls);
   }
 
@@ -354,11 +380,82 @@ class InterfacePass {
     return bn;
   }
 
-  private emitFromFn(t: AstNode, implDecl: AstNode, tag: i32): void {
+  private emitThunk(t: AstNode, implDecl: AstNode, sig: AstNode): StringView {
+    let line = sig.line;
+    let col = sig.col;
+    let name = vfnName(t, implDecl.nameView(), sig.nameView());
+    let fn = newNode(NodeKind.Fn, line, col);
+    fn.namePtr = name.data as usize;
+    fn.nameLen = name.len as i32;
+    appendChild(fn, makeParam("__data" as usize, 6, makeType("usize" as usize, 5, line, col), line, col));
+    let p = sig.firstChild;
+    while (p != null) {
+      appendChild(fn, makeParam(p.namePtr, p.nameLen, cloneType(p.typeNode), line, col));
+      p = p.next;
+    }
+    let sigExtra = sig.extra;
+    fn.extra = cloneType(sigExtra);
+    let isVoid = sigExtra == null || sigExtra.hasName(StringView.fromCString("void" as usize));
+    if (isVoid) fn.extra = null;
+    let blk = makeBlock(line, col);
+    let implFn = this.findImplMethod(t, implDecl, sig.nameView());
+    if (implFn != null) {
+      let call = makeImplCall(implFn, implDecl, sig, line, col);
+      if (isVoid) {
+        let es = newNode(NodeKind.ExprStmt, line, col);
+        es.left = call;
+        appendChild(blk, es);
+      } else {
+        let ret = newNode(NodeKind.Return, line, col);
+        ret.left = call;
+        appendChild(blk, ret);
+      }
+    } else if (!isVoid) {
+      let ret = newNode(NodeKind.Return, line, col);
+      ret.left = makeCall(makeIdent("__trap" as usize, 6, line, col), line, col);
+      appendChild(blk, ret);
+    }
+    fn.right = blk;
+    appendChild(this.prog, fn);
+    return name;
+  }
+
+  private emitVtabFn(t: AstNode, implDecl: AstNode): StringView {
+    let line = t.line;
+    let col = t.col;
+    let name = vtabName(t, implDecl.nameView());
+    let fn = newNode(NodeKind.Fn, line, col);
+    fn.namePtr = name.data as usize;
+    fn.nameLen = name.len as i32;
+    let mCount = 0;
+    let firstParamName: StringView = StringView.new(0, 0);
+    let m = t.firstChild;
+    while (m != null) {
+      if (m.kind == NodeKind.Fn) {
+        let pName = concat3(StringView.fromCString("f" as usize), StringView.fromCString("_" as usize), m.nameView());
+        if (mCount == 0) firstParamName = pName;
+        appendChild(fn, makeParam(pName.data as usize, pName.len as i32, makeType("usize" as usize, 5, line, col), line, col));
+        mCount += 1;
+      }
+      m = m.next;
+    }
+    fn.extra = makeType("usize" as usize, 5, line, col);
+    let ret = newNode(NodeKind.Return, line, col);
+    if (mCount > 0) ret.left = makeIdentView(firstParamName, line, col);
+    else ret.left = makeInt(0, line, col);
+    let blk = makeBlock(line, col);
+    appendChild(blk, ret);
+    fn.right = blk;
+    appendChild(this.prog, fn);
+    return name;
+  }
+
+  private emitFromFn(t: AstNode, implDecl: AstNode): void {
     let line = t.line;
     let col = t.col;
     let dn = dynName(t);
     let fnName = fromName(t, implDecl.nameView());
+    let vtName = this.emitVtabFn(t, implDecl);
     let fn = newNode(NodeKind.Fn, line, col);
     fn.namePtr = fnName.data as usize;
     fn.nameLen = fnName.len as i32;
@@ -366,11 +463,6 @@ class InterfacePass {
     fn.extra = makeTypeView(dn, line, col);
     let rec = newNode(NodeKind.RecordLit, line, col);
     rec.left = makeIdentView(dn, line, col);
-    let tagProp = newNode(NodeKind.Prop, line, col);
-    tagProp.namePtr = "tag" as usize;
-    tagProp.nameLen = 3;
-    tagProp.right = makeInt(tag, line, col);
-    appendChild(rec, tagProp);
     let dataProp = newNode(NodeKind.Prop, line, col);
     dataProp.namePtr = "data" as usize;
     dataProp.nameLen = 4;
@@ -392,6 +484,22 @@ class InterfacePass {
     cast.typeNode = makeType("usize" as usize, 5, line, col);
     dataProp.right = cast;
     appendChild(rec, dataProp);
+    let vtabCall = makeCall(makeIdentView(vtName, line, col), line, col);
+    let m = t.firstChild;
+    while (m != null) {
+      if (m.kind == NodeKind.Fn) {
+        let thunkName = this.emitThunk(t, implDecl, m);
+        let fa = makeCall(makeIdent("fnAddr" as usize, 6, line, col), line, col);
+        appendChild(fa, makeIdentView(thunkName, line, col));
+        appendChild(vtabCall, fa);
+      }
+      m = m.next;
+    }
+    let vtabProp = newNode(NodeKind.Prop, line, col);
+    vtabProp.namePtr = "vtable" as usize;
+    vtabProp.nameLen = 6;
+    vtabProp.right = vtabCall;
+    appendChild(rec, vtabProp);
     let ret = newNode(NodeKind.Return, line, col);
     ret.left = rec;
     let blk = makeBlock(line, col);
@@ -400,16 +508,16 @@ class InterfacePass {
     appendChild(this.prog, fn);
   }
 
-  private emitDispatcher(tr: TraitEntry, sig: AstNode): void {
+  private emitVdispFn(tr: TraitEntry, sig: AstNode): StringView {
     let t = tr.decl;
     let line = sig.line;
     let col = sig.col;
-    let dn = dynName(t);
-    let name = dispatchName(t, sig.nameView());
+    let name = vdispName(t, sig.nameView());
     let fn = newNode(NodeKind.Fn, line, col);
     fn.namePtr = name.data as usize;
     fn.nameLen = name.len as i32;
-    appendChild(fn, makeParam("self" as usize, 4, makeTypeView(dn, line, col), line, col));
+    appendChild(fn, makeParam("__fp" as usize, 4, makeType("i32" as usize, 3, line, col), line, col));
+    appendChild(fn, makeParam("__data" as usize, 6, makeType("usize" as usize, 5, line, col), line, col));
     let p = sig.firstChild;
     while (p != null) {
       appendChild(fn, makeParam(p.namePtr, p.nameLen, cloneType(p.typeNode), line, col));
@@ -420,49 +528,78 @@ class InterfacePass {
     let isVoid = sigExtra == null || sigExtra.hasName(StringView.fromCString("void" as usize));
     if (isVoid) fn.extra = null;
     let blk = makeBlock(line, col);
-    let remaining = tr.implCount;
-    let im = tr.implsHead;
-    while (im != null) {
-      let implDecl = im.decl;
-      let implFn = this.findImplMethod(t, implDecl, sig.nameView());
-      if (implFn != null) {
-        let call = makeImplCall(implFn, implDecl, sig, line, col);
-        remaining -= 1;
-        let tag = im.tag;
-        if (remaining == 0) {
-          // Last implementation: unconditional (also the fall-through for unknown tags).
-          if (isVoid) {
-            let es = newNode(NodeKind.ExprStmt, line, col);
-            es.left = call;
-            appendChild(blk, es);
-          } else {
-            let ret = newNode(NodeKind.Return, line, col);
-            ret.left = call;
-            appendChild(blk, ret);
-          }
-        } else {
-          let cond = newNode(NodeKind.Binary, line, col);
-          cond.op = TK_EQEQ;
-          cond.left = makeMember(makeIdent("self" as usize, 4, line, col), "tag" as usize, 3, line, col);
-          cond.right = makeInt(tag, line, col);
-          let thenBlk = makeBlock(line, col);
-          if (isVoid) {
-            let es = newNode(NodeKind.ExprStmt, line, col);
-            es.left = call;
-            appendChild(thenBlk, es);
-            appendChild(thenBlk, newNode(NodeKind.Return, line, col));
-          } else {
-            let ret = newNode(NodeKind.Return, line, col);
-            ret.left = call;
-            appendChild(thenBlk, ret);
-          }
-          let ifn = newNode(NodeKind.If, line, col);
-          ifn.left = cond;
-          ifn.right = thenBlk;
-          appendChild(blk, ifn);
-        }
+    if (!isVoid) {
+      let ret = newNode(NodeKind.Return, line, col);
+      ret.left = makeCall(makeIdent("__trap" as usize, 6, line, col), line, col);
+      appendChild(blk, ret);
+    }
+    fn.right = blk;
+    appendChild(this.prog, fn);
+    return name;
+  }
+
+  private emitDispatcher(tr: TraitEntry, sig: AstNode, slotIdx: i32): void {
+    let t = tr.decl;
+    let line = sig.line;
+    let col = sig.col;
+    let dn = dynName(t);
+    let name = dispatchName(t, sig.nameView());
+    let vdName = this.emitVdispFn(tr, sig);
+    let fn = newNode(NodeKind.Fn, line, col);
+    fn.namePtr = name.data as usize;
+    fn.nameLen = name.len as i32;
+    let ann = sig.typeNode;
+    let consumesName = StringView.fromCString("consumes" as usize);
+    while (ann != null) {
+      if (ann.kind == NodeKind.Annotation && ann.hasName(consumesName)) {
+        let copy = newNode(NodeKind.Annotation, ann.line, ann.col);
+        copy.namePtr = ann.namePtr;
+        copy.nameLen = ann.nameLen;
+        copy.next = fn.typeNode;
+        fn.typeNode = copy;
+        break;
       }
-      im = im.next;
+      ann = ann.next;
+    }
+    appendChild(fn, makeParam("self" as usize, 4, makeTypeView(dn, line, col), line, col));
+    let p = sig.firstChild;
+    while (p != null) {
+      appendChild(fn, makeParam(p.namePtr, p.nameLen, cloneType(p.typeNode), line, col));
+      p = p.next;
+    }
+    let sigExtra = sig.extra;
+    fn.extra = cloneType(sigExtra);
+    let isVoid = sigExtra == null || sigExtra.hasName(StringView.fromCString("void" as usize));
+    if (isVoid) fn.extra = null;
+    // Call `T__vdisp_m(load<i32>(self.vtable + slotIdx * 4), self.data, args...)` -> lowered to `call_indirect`.
+    let loadCall = makeCall(makeIdent("load" as usize, 4, line, col), line, col);
+    loadCall.extra = makeType("i32" as usize, 3, line, col);
+    let vtAddrExpr: AstNode = makeMember(makeIdent("self" as usize, 4, line, col), "vtable" as usize, 6, line, col);
+    if (slotIdx > 0) {
+      let addNode = newNode(NodeKind.Binary, line, col);
+      addNode.op = TK_PLUS;
+      addNode.left = vtAddrExpr;
+      addNode.right = makeInt(slotIdx * 4, line, col);
+      vtAddrExpr = addNode;
+    }
+    appendChild(loadCall, vtAddrExpr);
+    let vdCall = makeCall(makeIdentView(vdName, line, col), line, col);
+    appendChild(vdCall, loadCall);
+    appendChild(vdCall, makeMember(makeIdent("self" as usize, 4, line, col), "data" as usize, 4, line, col));
+    p = sig.firstChild;
+    while (p != null) {
+      appendChild(vdCall, makeIdentView(p.nameView(), line, col));
+      p = p.next;
+    }
+    let blk = makeBlock(line, col);
+    if (isVoid) {
+      let es = newNode(NodeKind.ExprStmt, line, col);
+      es.left = vdCall;
+      appendChild(blk, es);
+    } else {
+      let ret = newNode(NodeKind.Return, line, col);
+      ret.left = vdCall;
+      appendChild(blk, ret);
     }
     fn.right = blk;
     appendChild(this.prog, fn);
@@ -476,12 +613,16 @@ class InterfacePass {
         this.emitDynClass(t);
         let im = tr.implsHead;
         while (im != null) {
-          this.emitFromFn(t, im.decl, im.tag);
+          this.emitFromFn(t, im.decl);
           im = im.next;
         }
+        let slotIdx = 0;
         let m = t.firstChild;
         while (m != null) {
-          if (m.kind == NodeKind.Fn) this.emitDispatcher(tr, m);
+          if (m.kind == NodeKind.Fn) {
+            this.emitDispatcher(tr, m, slotIdx);
+            slotIdx += 1;
+          }
           m = m.next;
         }
       }

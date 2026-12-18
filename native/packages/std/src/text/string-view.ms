@@ -47,47 +47,59 @@ export struct StringView {
   }
 
   equals(other: StringView): bool {
-    return bytesSliceEqual(this.data as usize, this.len, other.data as usize, other.len);
+    let aLen = this.len if this.len > 0 else 0;
+    let bLen = other.len if other.len > 0 else 0;
+    return bytesSliceEqual(this.data as usize, aLen as usize, other.data as usize, bLen as usize);
   }
 
   // Lexicographic byte order: negative, zero or positive.
   compare(other: StringView): i32 {
-    return compareBytes(this.data as usize, this.len, other.data as usize, other.len);
+    let aLen = this.len if this.len > 0 else 0;
+    let bLen = other.len if other.len > 0 else 0;
+    return compareBytes(this.data as usize, aLen as usize, other.data as usize, bLen as usize);
   }
 
   // Concatenates `this` and `other` into a newly allocated immutable byte slice.
   add(other: StringView): StringView {
-    let total = this.len + other.len;
-    if (total <= 0) return StringView.new(0, 0);
+    let aLen = this.len if this.len > 0 else 0;
+    let bLen = other.len if other.len > 0 else 0;
+    let total = aLen + bLen;
+    if (total < aLen || total <= 0) return StringView.new(0, 0);
     let dst = allocUninit(total as usize);
-    if (this.len > 0) copyBytes(dst, this.data as usize, this.len);
-    if (other.len > 0) copyBytes(dst + (this.len as usize), other.data as usize, other.len);
+    if (aLen > 0) copyBytes(dst, this.data as usize, aLen as usize);
+    if (bLen > 0) copyBytes(dst + (aLen as usize), other.data as usize, bLen as usize);
     return StringView.new(dst, total);
   }
 
   startsWith(prefix: StringView): bool {
-    if (prefix.len > this.len) return false;
-    return bytesEqual(this.data as usize, prefix.data as usize, prefix.len);
+    let aLen = this.len if this.len > 0 else 0;
+    let pLen = prefix.len if prefix.len > 0 else 0;
+    if (pLen > aLen) return false;
+    return bytesEqual(this.data as usize, prefix.data as usize, pLen as usize);
   }
 
   endsWith(suffix: StringView): bool {
-    if (suffix.len > this.len) return false;
-    return bytesEqual((this.data as usize) + ((this.len - suffix.len) as usize), suffix.data as usize, suffix.len);
+    let aLen = this.len if this.len > 0 else 0;
+    let sLen = suffix.len if suffix.len > 0 else 0;
+    if (sLen > aLen) return false;
+    return bytesEqual((this.data as usize) + ((aLen - sLen) as usize), suffix.data as usize, sLen as usize);
   }
 
   // Index of the first occurrence of `byte`, or -1.
   indexOf(byte: u8): isize {
     if (this.len <= 0) return -1;
-    return findByte(this.data as usize, this.len, byte);
+    return findByte(this.data as usize, this.len as usize, byte);
   }
 
   // Index of the first occurrence of `needle`, or -1 (an empty needle matches at 0).
   find(needle: StringView): isize {
-    if (needle.len == 0) return 0;
-    if (needle.len > this.len) return -1;
-    let last = this.len - needle.len;
+    let aLen = this.len if this.len > 0 else 0;
+    let nLen = needle.len if needle.len > 0 else 0;
+    if (nLen == 0) return 0;
+    if (nLen > aLen) return -1;
+    let last = aLen - nLen;
     for (let i: isize = 0; i <= last; i += 1) {
-      if (bytesEqual((this.data as usize) + (i as usize), needle.data as usize, needle.len)) return i;
+      if (bytesEqual((this.data as usize) + (i as usize), needle.data as usize, nLen as usize)) return i;
     }
     return -1;
   }
@@ -98,20 +110,118 @@ export struct StringView {
 
   // Clamped sub-view `[start, end)`.
   slice(start: isize, end: isize): StringView {
+    let n = this.len if this.len > 0 else 0;
     let lo = start;
     let hi = end;
     if (lo < 0) lo = 0;
-    if (hi > this.len) hi = this.len;
+    if (lo > n) lo = n;
+    if (hi > n) hi = n;
     if (hi < lo) hi = lo;
     return StringView.new((this.data as usize) + (lo as usize), hi - lo);
   }
 
+  // Strips ASCII whitespace (space, \t, \n, \r) from the start.
+  trimStart(): StringView {
+    let lo: isize = 0;
+    let hi = this.len if this.len > 0 else 0;
+    while (lo < hi && isAsciiWhitespace(this.data[lo])) lo += 1;
+    return this.slice(lo, hi);
+  }
+
+  // Strips ASCII whitespace (space, \t, \n, \r) from the end.
+  trimEnd(): StringView {
+    let hi = this.len if this.len > 0 else 0;
+    while (hi > 0 && isAsciiWhitespace(this.data[hi - 1])) hi -= 1;
+    return this.slice(0, hi);
+  }
+
   // Strips ASCII whitespace (space, \t, \n, \r) from both ends.
   trim(): StringView {
-    let lo: isize = 0;
-    let hi = this.len;
-    while (lo < hi && isAsciiWhitespace(this.data[lo])) lo += 1;
-    while (hi > lo && isAsciiWhitespace(this.data[hi - 1])) hi -= 1;
-    return this.slice(lo, hi);
+    return this.trimStart().trimEnd();
+  }
+
+  // Replaces every non-overlapping occurrence of `needle` with `replacement`.
+  // Zero scratch-arena usage; returns `this` unchanged if `needle` is empty or absent.
+  replace(needle: StringView, replacement: StringView): StringView {
+    let aLen = this.len if this.len > 0 else 0;
+    let nLen = needle.len if needle.len > 0 else 0;
+    let rLen = replacement.len if replacement.len > 0 else 0;
+    if (nLen <= 0 || nLen > aLen) return this;
+    let count: isize = 0;
+    let i: isize = 0;
+    while (i <= aLen - nLen) {
+      if (bytesEqual((this.data as usize) + (i as usize), needle.data as usize, nLen as usize)) {
+        count += 1;
+        i += nLen;
+      } else {
+        i += 1;
+      }
+    }
+    if (count == 0) return this;
+    let total = aLen + count * (rLen - nLen);
+    if (total <= 0) return StringView.new(0, 0);
+    let dst = allocUninit(total as usize);
+    let outPos: isize = 0;
+    let pos: isize = 0;
+    while (pos < aLen) {
+      if (pos <= aLen - nLen && bytesEqual((this.data as usize) + (pos as usize), needle.data as usize, nLen as usize)) {
+        if (rLen > 0) {
+          copyBytes(dst + (outPos as usize), replacement.data as usize, rLen as usize);
+          outPos += rLen;
+        }
+        pos += nLen;
+      } else {
+        (dst as u8*)[outPos] = this.data[pos];
+        outPos += 1;
+        pos += 1;
+      }
+    }
+    return StringView.new(dst, total);
+  }
+
+  // Returns an ASCII-lowercased immutable copy (or `this` if no uppercase ASCII bytes exist).
+  toLowerCase(): StringView {
+    let aLen = this.len if this.len > 0 else 0;
+    let hasUpper = false;
+    for (let i: isize = 0; i < aLen; i += 1) {
+      let c = this.data[i] as i32;
+      if (c >= 65 && c <= 90) {
+        hasUpper = true;
+        break;
+      }
+    }
+    if (!hasUpper) return this;
+    let dst = allocUninit(aLen as usize);
+    for (let i: isize = 0; i < aLen; i += 1) {
+      let c = this.data[i] as i32;
+      if (c >= 65 && c <= 90) c += 32;
+      (dst as u8*)[i] = c as u8;
+    }
+    return StringView.new(dst, aLen);
+  }
+
+  // Returns an ASCII-uppercased immutable copy (or `this` if no lowercase ASCII bytes exist).
+  toUpperCase(): StringView {
+    let aLen = this.len if this.len > 0 else 0;
+    let hasLower = false;
+    for (let i: isize = 0; i < aLen; i += 1) {
+      let c = this.data[i] as i32;
+      if (c >= 97 && c <= 122) {
+        hasLower = true;
+        break;
+      }
+    }
+    if (!hasLower) return this;
+    let dst = allocUninit(aLen as usize);
+    for (let i: isize = 0; i < aLen; i += 1) {
+      let c = this.data[i] as i32;
+      if (c >= 97 && c <= 122) c -= 32;
+      (dst as u8*)[i] = c as u8;
+    }
+    return StringView.new(dst, aLen);
+  }
+
+  toString(): StringView {
+    return this;
   }
 }

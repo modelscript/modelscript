@@ -50,38 +50,23 @@ export function joinViews(parts: Vector<StringView>, separator: StringView): Str
 
 // Replaces every non-overlapping occurrence of `needle` with `replacement`.
 export function replace(text: StringView, needle: StringView, replacement: StringView): StringView {
-  if (needle.len <= 0) return text;
-  let buf = new ByteBuffer(text.len + 16);
-  let rest = text;
-  while (true) {
-    let idx = rest.find(needle);
-    if (idx < 0) {
-      buf.writeView(rest);
-      break;
-    }
-    buf.writeView(rest.slice(0, idx));
-    buf.writeView(replacement);
-    rest = rest.slice(idx + needle.len, rest.len);
-  }
-  return buf.toView();
+  return text.replace(needle, replacement);
 }
 
 export function toLowerAscii(text: StringView): StringView {
-  let buf = new ByteBuffer(text.len + 1);
-  for (let i: isize = 0; i < text.len; i += 1) {
-    let c = text.data[i] as i32;
-    if (c >= 65 && c <= 90) c += 32;
-    buf.writeByte(c);
-  }
-  return buf.toView();
+  return text.toLowerCase();
 }
 
 export function toUpperAscii(text: StringView): StringView {
-  let buf = new ByteBuffer(text.len + 1);
-  for (let i: isize = 0; i < text.len; i += 1) {
-    let c = text.data[i] as i32;
-    if (c >= 97 && c <= 122) c -= 32;
-    buf.writeByte(c);
+  return text.toUpperCase();
+}
+
+export extend StringView {
+  split(separator: StringView): Vector<StringView> {
+    return split(this, separator);
   }
-  return buf.toView();
+
+  splitByte(delimiter: u8): Vector<StringView> {
+    return splitByte(this, delimiter);
+  }
 }

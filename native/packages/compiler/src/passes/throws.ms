@@ -8,18 +8,19 @@
 //   * `return v;` inside a throwing function lowers to `return __ErrRet__<T>__<E> { isErr: false, value: v };`.
 //   * Implicit propagation: calling any `throws` function/method inside a `throws` function or `try { ... } catch` block
 //     automatically propagates errors without requiring a prefix `try` keyword.
-//   * `expr catch (e) { block }` / `try expr catch (e) { block }` hoists `let __tryN = expr; if (__tryN.isErr) { let e = __tryN.error; block }`
+//   * `expr catch (e) { block }` hoists `let __tryN = expr; if (__tryN.isErr) { let e = __tryN.error; block }`
 //     and evaluates to `__tryN.value`.
-//   * `expr catch fallback` / `try expr catch fallback` hoists `let __tryN = expr; let __valN = __tryN.value; if (__tryN.isErr) { __valN = fallback; }`
+//   * `expr catch fallback` hoists `let __tryN = expr; let __valN = __tryN.value; if (__tryN.isErr) { __valN = fallback; }`
 //     and evaluates to `__valN`.
 //   * `try { body } catch (e) { handler }` lowers to a single-iteration `while (true) { body; break; }` with caught flag & error slot
 //     so `defer` runs on exit and thrown errors jump cleanly to `handler`.
 //
 // Runs after monomorphization / virtual-dispatch and before interface-values / value-structs / defer / checker.
-import { exit } from "@modelscript/std/sys";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
-import { diagErrorAt } from "../diag";
+import { diagErrorAtFileIdSpan } from "../diag";
+import { cloneTypeNode } from "../ir/clone";
+import { freshIndexedName, joinTypeMethodName } from "../ir/names";
 import { TK_ANDAND, TK_EQ, TK_EQEQ, TK_OROR } from "../parse/tokens";
 import {
   AstNode,
@@ -93,14 +94,6 @@ class ErrTypeItem {
   next: ErrTypeItem?;
 }
 
-function joinWithUnderscore(a: StringView, b: StringView): StringView {
-  let buf = new ByteBuffer(a.len + 1 + b.len);
-  buf.writeView(a);
-  buf.writeByte('_' as u8);
-  buf.writeView(b);
-  return buf.toView();
-}
-
 function writeTypeIdent(buf: ByteBuffer, ty: AstNode?): void {
   if (ty == null) {
     buf.writeString("void" as u8*);
@@ -110,6 +103,10 @@ function writeTypeIdent(buf: ByteBuffer, ty: AstNode?): void {
     buf.writeView(canonicalUnionStructName(ty));
     return;
   }
+  if (ty.kind == NodeKind.Int) {
+    buf.writeDecimalI32(ty.intVal);
+    return;
+  }
   buf.writeView(ty.nameView());
   let ch = ty.firstChild;
   while (ch != null) {
@@ -117,28 +114,15 @@ function writeTypeIdent(buf: ByteBuffer, ty: AstNode?): void {
     writeTypeIdent(buf, ch);
     ch = ch.next;
   }
+  if (ty.right != null) {
+    buf.writeString("_r_" as u8*);
+    writeTypeIdent(buf, ty.right);
+  }
 }
 
 function isVoidTypeNode(ty: AstNode?): bool {
   if (ty == null) return true;
   return ty.hasName(StringView.fromCString("void" as usize));
-}
-
-function cloneTypeNode(ty: AstNode?): AstNode? {
-  if (ty == null) return null;
-  let cn = newNode(NodeKind.TypeNamed, ty.line, ty.col);
-  cn.namePtr = ty.namePtr;
-  cn.nameLen = ty.nameLen;
-  cn.op = ty.op;
-  cn.extPtr = ty.extPtr;
-  cn.extLen = ty.extLen;
-  let ch = ty.firstChild;
-  while (ch != null) {
-    appendChild(cn, cloneTypeNode(ch));
-    ch = ch.next;
-  }
-  if (ty.right != null) cn.right = cloneTypeNode(ty.right);
-  return cn;
 }
 
 function makeErrRetLiteral(structName: StringView, isErr: i32, valExpr: AstNode?, errExpr: AstNode?, line: i32, col: i32): AstNode {
@@ -336,11 +320,9 @@ class ThrowsPass {
   }
 
   private freshName(prefix: StringView): StringView {
-    let b = new ByteBuffer(24);
-    b.writeView(prefix);
-    b.writeDecimalI32(this.tryCounter);
+    let idx = this.tryCounter;
     this.tryCounter += 1;
-    return b.toView();
+    return freshIndexedName(prefix, idx);
   }
 
   private hasErrSpec(name: StringView): bool {
@@ -449,7 +431,7 @@ class ThrowsPass {
     let curName = typeName;
     let steps = 0;
     while (steps < 32) {
-      let mFull = joinWithUnderscore(curName, methodName);
+      let mFull = joinTypeMethodName(curName, methodName);
       let mInfo = this.findThrowFnByName(mFull);
       if (mInfo != null) return mInfo;
       let cls = findConcreteDecl(this.prog, NodeKind.Class, NodeKind.Class, curName.data as usize, curName.len as i32);
@@ -469,7 +451,7 @@ class ThrowsPass {
     let steps = 0;
     while (steps < 32) {
       if (isMethod) {
-        let mFull = joinWithUnderscore(curName, memberName);
+        let mFull = joinTypeMethodName(curName, memberName);
         let tInfo = this.findThrowFnByName(mFull);
         if (tInfo != null) return tInfo.origRetType;
         let mFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, mFull.data as usize, mFull.len as i32);
@@ -568,7 +550,7 @@ class ThrowsPass {
         } else if (callee.kind == NodeKind.Member && callee.left != null) {
           let recv = callee.left;
           if (recv.kind == NodeKind.Ident) {
-            let staticFull = joinWithUnderscore(recv.nameView(), callee.nameView());
+            let staticFull = joinTypeMethodName(recv.nameView(), callee.nameView());
             let sInfo = this.findThrowFnByName(staticFull);
             if (sInfo != null) return sInfo.origRetType;
             let sFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, staticFull.data as usize, staticFull.len as i32);
@@ -628,7 +610,7 @@ class ThrowsPass {
       if (recv == null) return null;
       // Static method call `Type.method(...)`
       if (recv.kind == NodeKind.Ident) {
-        let staticFull = joinWithUnderscore(recv.nameView(), callee.nameView());
+        let staticFull = joinTypeMethodName(recv.nameView(), callee.nameView());
         let sInfo = this.findThrowFnByName(staticFull);
         if (sInfo != null) return sInfo.errType;
       }
@@ -669,8 +651,27 @@ class ThrowsPass {
     let n = node;
     let k = n.kind;
     if (k == NodeKind.Try) {
-      // Nested try/catch handles its own body; only scan its catch handler if op == 3, 2, or 1.
-      if (n.op == 1 || n.op == 2 || n.op == 3) return this.collectTryBlockErrTypes(n.right, acc, depth + 1);
+      // Nested `try { ... } catch` handles its own body; only scan its catch handler.
+      if (n.op == 3) return this.collectTryBlockErrTypes(n.right, acc, depth + 1);
+      // `expr catch ...` catches only the outermost throwing call on `n.left`;
+      // nested throwing calls in its receiver/arguments propagate to the enclosing `try` block.
+      if (n.op == 1 || n.op == 2) {
+        let curAcc = this.collectTryBlockErrTypes(n.right, acc, depth + 1);
+        let nl = n.left;
+        if (nl != null) {
+          if (nl.kind == NodeKind.Call) {
+            curAcc = this.collectTryBlockErrTypes(nl.left, curAcc, depth + 1);
+            let arg = nl.firstChild;
+            while (arg != null) {
+              curAcc = this.collectTryBlockErrTypes(arg, curAcc, depth + 1);
+              arg = arg.next;
+            }
+          } else {
+            curAcc = this.collectTryBlockErrTypes(nl, curAcc, depth + 1);
+          }
+        }
+        return curAcc;
+      }
       return this.collectTryBlockErrTypes(n.left, acc, depth + 1);
     }
     let curAcc = acc;
@@ -711,9 +712,8 @@ class ThrowsPass {
     return un;
   }
 
-  private reportThrowsError(line: i32, col: i32, msg: StringView): void {
-    diagErrorAt(StringView.new(0, 0), line, col, msg);
-    exit(1);
+  private reportThrowsError(node: AstNode, msg: StringView): void {
+    diagErrorAtFileIdSpan(node.fileId, node.line, node.col, node.endLine, node.endCol, msg);
   }
 
   private appendHoist(h: HoistList, stmt: AstNode): void {
@@ -813,33 +813,8 @@ class ThrowsPass {
       this.recordTempType(tmp, valTy, 1);
       this.appendHoist(hoist, makeLetView(tmp, inner, line, col));
 
-      if (n.op == 0) {
-        if (this.curTryBlk == null && this.curThrowFn == null) {
-          this.reportThrowsError(line, col, StringView.fromCString("'try' without 'catch' is only allowed inside a 'throws' function" as usize));
-          return null;
-        }
-        if (this.curTryBlk == null && this.curThrowFn != null && inner != null && inner.kind == NodeKind.Call) {
-          let calleeErr = this.findCallThrowingErrType(inner);
-          if (calleeErr != null && !isErrorTypeCompatible(calleeErr, this.curThrowFn.errType)) {
-            this.reportThrowsError(
-              line,
-              col,
-              StringView.fromCString("incompatible error type: callee throws an error not declared in enclosing 'throws' clause" as usize)
-            );
-            return null;
-          }
-        }
-        let errAccess = makeMember(makeIdentView(tmp, line, col), "error" as usize, 5, line, col);
-        let thenBlk = this.emitPropagateOrCatchBlock(errAccess, line, col);
-        let ifStmt = newNode(NodeKind.If, line, col);
-        ifStmt.left = makeMember(makeIdentView(tmp, line, col), "isErr" as usize, 5, line, col);
-        ifStmt.right = thenBlk;
-        this.appendHoist(hoist, ifStmt);
-        return makeMember(makeIdentView(tmp, line, col), "value" as usize, 5, line, col);
-      }
-
       if (n.op == 1) {
-        // `[try] expr catch (e) { block }`
+        // `expr catch (e) { block }`
         let catchNode = n.right;
         if (catchNode != null && catchNode.kind == NodeKind.Block) {
           ensureBlockStmtsWrapped(catchNode);
@@ -858,7 +833,7 @@ class ThrowsPass {
         return makeMember(makeIdentView(tmp, line, col), "value" as usize, 5, line, col);
       }
 
-      // `[try] expr catch fallback` (op == 2)
+      // `expr catch fallback` (op == 2)
       let valName = this.freshName(StringView.fromCString("__try_val" as usize));
       this.recordTempType(valName, valTy, 0);
       let initVal = makeMember(makeIdentView(tmp, line, col), "value" as usize, 5, line, col);
@@ -1001,8 +976,7 @@ class ThrowsPass {
             return n;
           }
           this.reportThrowsError(
-            n.line,
-            n.col,
+            n,
             StringView.fromCString("calling a 'throws' function requires 'catch', a 'try { } catch' block, or an enclosing 'throws' function" as usize)
           );
           return n;
@@ -1010,8 +984,7 @@ class ThrowsPass {
         if (this.curTryBlk == null && this.curThrowFn != null) {
           if (!isErrorTypeCompatible(errTy, this.curThrowFn.errType)) {
             this.reportThrowsError(
-              n.line,
-              n.col,
+              n,
               StringView.fromCString("incompatible error type: callee throws an error not declared in enclosing 'throws' clause" as usize)
             );
             return n;
@@ -1122,7 +1095,17 @@ class ThrowsPass {
       // If nothing inside `try` ever assigns `__try_errN`, initialize it so dead `catch (e)`
       // does not fail definite-initialization checking.
       if (letErr != null && letErr.right == null && thisTry.didAssignErr == 0 && errTy != null) {
-        letErr.right = makeZeroInitForType(errTy, line, col);
+        if (isValueStructType(this.prog, errTy)) {
+          let rec = newNode(NodeKind.RecordLit, line, col);
+          if (isUnionTypeNode(errTy)) {
+            rec.left = makeIdentView(canonicalUnionStructName(errTy), line, col);
+          } else {
+            rec.left = makeIdentView(errTy.nameView(), line, col);
+          }
+          letErr.right = rec;
+        } else {
+          letErr.right = makeZeroInitForType(errTy, line, col);
+        }
       }
 
       let whileBody = newNode(NodeKind.Block, line, col);
@@ -1192,7 +1175,7 @@ class ThrowsPass {
       }
       let info = this.curThrowFn;
       if (info == null) {
-        this.reportThrowsError(n.line, n.col, StringView.fromCString("'throw' is only allowed inside a 'throws' function" as usize));
+        this.reportThrowsError(n, StringView.fromCString("'throw' is only allowed inside a 'throws' function" as usize));
         return n;
       }
       let errExpr = this.lowerExpr(n.left, hoist, false);

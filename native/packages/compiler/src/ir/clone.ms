@@ -62,3 +62,21 @@ export function cloneAstTree(node: AstNode?, depth: i32): AstNode? {
   }
   return dst;
 }
+
+export function cloneTypeNodeDepth(ty: AstNode?, depth: i32): AstNode? {
+  if (ty == null || depth > MAX_AST_CLONE_DEPTH) return null;
+  let src = ty;
+  let dst = newNode(src.kind, src.line, src.col);
+  copyAstNodeScalars(dst, src);
+  let ch = src.firstChild;
+  while (ch != null) {
+    appendChild(dst, cloneTypeNodeDepth(ch, depth + 1));
+    ch = ch.next;
+  }
+  if (src.right != null) dst.right = cloneTypeNodeDepth(src.right, depth + 1);
+  return dst;
+}
+
+export function cloneTypeNode(ty: AstNode?): AstNode? {
+  return cloneTypeNodeDepth(ty, 0);
+}

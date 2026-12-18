@@ -60,7 +60,7 @@ function throwingStep(i: i32): i32 throws i32 {
 }
 
 function stepThrowing(i: i32): i32 {
-  return try throwingStep(i) catch 0;
+  return throwingStep(i) catch 0;
 }
 
 export function test_shadow_stack_zero_heap_growth(): i32 {

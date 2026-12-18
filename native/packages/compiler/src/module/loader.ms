@@ -4,7 +4,7 @@ import { readFile, readFileToStringView } from "@modelscript/std/fs";
 import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { printError } from "@modelscript/std/io";
 import { exit } from "@modelscript/std/sys";
-import { AstNode, NodeKind, newNode } from "../ir/ast";
+import { AstNode, DECL_FLAG_DECLARE, DECL_FLAG_EXPORT, NodeKind, newNode } from "../ir/ast";
 import { CST_ERROR, CstArena, CstNode } from "../parse/cst";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
@@ -54,6 +54,7 @@ function canonicalizePath(raw: StringView): StringView {
     return StringView.new(alloc(1), 0);
   }
   let mark = scratchMark();
+  defer scratchReset(mark);
   let firstCh = raw.data[0] as i32;
   let isAbs = firstCh == '/' || firstCh == '\\';
   let maxSegs = raw.len + 1;
@@ -95,7 +96,6 @@ function canonicalizePath(raw: StringView): StringView {
   }
 
   if (segCount == 0) {
-    scratchReset(mark);
     let buf = alloc(2) as u8*;
     buf[0] = ('/' if isAbs else '.') as u8;
     return StringView.fromBytes(buf, 1);
@@ -125,7 +125,6 @@ function canonicalizePath(raw: StringView): StringView {
     }
     pos += sl;
   }
-  scratchReset(mark);
   return StringView.fromBytes(outBuf, totalLen);
 }
 
@@ -139,6 +138,7 @@ function buildImportPath(
   let dirLen = dirnameLen(base);
   let rawLen = dirLen + rel.len + 3;
   let mark = scratchMark();
+  defer scratchReset(mark);
   let rawBuf = scratchAlloc(rawLen + 1) as u8*;
   for (let i: isize = 0; i < dirLen; i++) {
     rawBuf[i] = base.data[i];
@@ -149,9 +149,7 @@ function buildImportPath(
   rawBuf[dirLen + rel.len] = ext0 as u8;
   rawBuf[dirLen + rel.len + 1] = ext1 as u8;
   rawBuf[dirLen + rel.len + 2] = ext2 as u8;
-  let out = canonicalizePath(StringView.fromBytes(rawBuf, rawLen));
-  scratchReset(mark);
-  return out;
+  return canonicalizePath(StringView.fromBytes(rawBuf, rawLen));
 }
 
 function hasCstErrorNode(arena: CstArena, nodeId: i32, depth: i32): bool {
@@ -278,10 +276,31 @@ class ModuleLoader {
     return ps as usize;
   }
 
+  private rewriteNamespaceChain(head: AstNode?, ns: StringView, expHead: usize, depth: i32): void {
+    let cur = head;
+    while (cur != null) {
+      let nxt = cur.next;
+      this.rewriteNamespaceRefs(cur, ns, expHead, depth);
+      cur = nxt;
+    }
+  }
+
+  private destructureShadowsName(firstChild: AstNode?, ns: StringView): bool {
+    let ch = firstChild;
+    while (ch != null) {
+      if ((ch.kind == NodeKind.Ident || ch.kind == NodeKind.Prop) && ch.nameLen > 0 && ch.nameView().equals(ns)) {
+        return true;
+      }
+      ch = ch.next;
+    }
+    return false;
+  }
+
   // Rewrites `ns.member` into `Ident(resolvedName)` for `import * as ns from "..."`.
   private rewriteNamespaceRefs(node: AstNode?, ns: StringView, expHead: usize, depth: i32): void {
     if (node == null || depth > 256) return;
-    if (node.kind == NodeKind.Member) {
+    let k = node.kind;
+    if (k == NodeKind.Member) {
       let base = node.left;
       if (base != null && base.kind == NodeKind.Ident) {
         if (base.nameView().equals(ns)) {
@@ -297,24 +316,78 @@ class ModuleLoader {
           node.left = null;
           node.namePtr = mapped.data as usize;
           node.nameLen = mapped.len as i32;
+          if (node.extra != null) this.rewriteNamespaceChain(node.extra, ns, expHead, depth + 1);
           return;
         }
       }
     }
-    let l = node.left;
-    if (l != null) this.rewriteNamespaceRefs(l, ns, expHead, depth + 1);
-    let r = node.right;
-    if (r != null) this.rewriteNamespaceRefs(r, ns, expHead, depth + 1);
-    let ex = node.extra;
-    if (ex != null && (node.kind == NodeKind.If || node.kind == NodeKind.Ternary || node.kind == NodeKind.For)) {
-      this.rewriteNamespaceRefs(ex, ns, expHead, depth + 1);
+    if (k == NodeKind.Fn || k == NodeKind.MacroFn || k == NodeKind.Lambda) {
+      if (node.typeNode != null) this.rewriteNamespaceChain(node.typeNode, ns, expHead, depth + 1);
+      if (node.throwsType != null) this.rewriteNamespaceChain(node.throwsType, ns, expHead, depth + 1);
+      if (node.extra != null) this.rewriteNamespaceChain(node.extra, ns, expHead, depth + 1);
+      if (node.left != null) this.rewriteNamespaceChain(node.left, ns, expHead, depth + 1);
+      let shadowed = false;
+      let p = node.firstChild;
+      while (p != null) {
+        let nxt = p.next;
+        if (!shadowed) this.rewriteNamespaceRefs(p, ns, expHead, depth + 1);
+        else if (p.typeNode != null) this.rewriteNamespaceChain(p.typeNode, ns, expHead, depth + 1);
+        if (p.kind == NodeKind.Param && p.nameLen > 0 && p.nameView().equals(ns)) {
+          shadowed = true;
+        }
+        p = nxt;
+      }
+      if (!shadowed && node.right != null) {
+        this.rewriteNamespaceRefs(node.right, ns, expHead, depth + 1);
+      }
+      return;
     }
-    let ch = node.firstChild;
-    while (ch != null) {
-      let nxt = ch.next;
-      this.rewriteNamespaceRefs(ch, ns, expHead, depth + 1);
-      ch = nxt;
+    if (k == NodeKind.Block) {
+      let ch = node.firstChild;
+      while (ch != null) {
+        let nxt = ch.next;
+        this.rewriteNamespaceRefs(ch, ns, expHead, depth + 1);
+        if (ch.kind == NodeKind.Let || ch.kind == NodeKind.Signal || ch.kind == NodeKind.Derived) {
+          if ((ch.nameLen > 0 && ch.nameView().equals(ns)) || this.destructureShadowsName(ch.firstChild, ns)) {
+            break;
+          }
+        }
+        ch = nxt;
+      }
+      return;
     }
+    if (k == NodeKind.ForIn) {
+      if (node.left != null) this.rewriteNamespaceRefs(node.left, ns, expHead, depth + 1);
+      let shadowed = (node.nameLen > 0 && node.nameView().equals(ns)) || this.destructureShadowsName(node.firstChild, ns);
+      if (!shadowed && node.right != null) this.rewriteNamespaceRefs(node.right, ns, expHead, depth + 1);
+      return;
+    }
+    if (k == NodeKind.For) {
+      let ex = node.extra;
+      if (ex != null) this.rewriteNamespaceRefs(ex, ns, expHead, depth + 1);
+      let shadowed =
+        ex != null &&
+        ex.kind == NodeKind.Let &&
+        ((ex.nameLen > 0 && ex.nameView().equals(ns)) || this.destructureShadowsName(ex.firstChild, ns));
+      if (!shadowed) {
+        if (node.left != null) this.rewriteNamespaceRefs(node.left, ns, expHead, depth + 1);
+        if (node.right != null) this.rewriteNamespaceRefs(node.right, ns, expHead, depth + 1);
+        if (node.firstChild != null) this.rewriteNamespaceChain(node.firstChild, ns, expHead, depth + 1);
+      }
+      return;
+    }
+    if (k == NodeKind.Try) {
+      if (node.left != null) this.rewriteNamespaceRefs(node.left, ns, expHead, depth + 1);
+      let shadowed = (node.op == 1 || node.op == 3) && node.nameLen > 0 && node.nameView().equals(ns);
+      if (!shadowed && node.right != null) this.rewriteNamespaceRefs(node.right, ns, expHead, depth + 1);
+      return;
+    }
+    if (node.typeNode != null) this.rewriteNamespaceChain(node.typeNode, ns, expHead, depth + 1);
+    if (node.throwsType != null) this.rewriteNamespaceChain(node.throwsType, ns, expHead, depth + 1);
+    if (node.left != null) this.rewriteNamespaceRefs(node.left, ns, expHead, depth + 1);
+    if (node.right != null) this.rewriteNamespaceRefs(node.right, ns, expHead, depth + 1);
+    if (node.extra != null) this.rewriteNamespaceChain(node.extra, ns, expHead, depth + 1);
+    if (node.firstChild != null) this.rewriteNamespaceChain(node.firstChild, ns, expHead, depth + 1);
   }
 
   private collectImportAliases(head: usize, targetExpHead: usize, firstAlias: AstNode?): usize {
@@ -348,7 +421,7 @@ class ModuleLoader {
 
     let src = readFileToStringView(path);
     if (!src.isValid()) {
-      printError(path.data as usize, path.len);
+      emitSimpleLoaderError(path, ":1:1: error: could not read file\n");
       exit(2);
       return lp;
     }
@@ -394,16 +467,16 @@ class ModuleLoader {
       let md = mCur;
       let isPriv: bool =
         (
-          (md.kind == NodeKind.Fn && (md.op & 3) == 0) ||
-          (md.kind == NodeKind.GlobalLet && (md.op & 1) == 0) ||
-          ((md.kind == NodeKind.Struct || md.kind == NodeKind.Class || md.kind == NodeKind.Enum || md.kind == NodeKind.Newtype || md.kind == NodeKind.Mmio) && (md.op & 1) == 0 && modId > 0)
+          ((md.kind == NodeKind.Fn || md.kind == NodeKind.MacroFn) && (md.op & (DECL_FLAG_EXPORT | DECL_FLAG_DECLARE)) == 0) ||
+          (md.kind == NodeKind.GlobalLet && (md.op & DECL_FLAG_EXPORT) == 0) ||
+          ((md.kind == NodeKind.Struct || md.kind == NodeKind.Class || md.kind == NodeKind.Enum || md.kind == NodeKind.Newtype || md.kind == NodeKind.Mmio || md.kind == NodeKind.Trait) && (md.op & DECL_FLAG_EXPORT) == 0 && modId > 0)
         ) &&
         md.nameLen > 0;
       let isExp: bool =
         !isPriv &&
         md.nameLen > 0 &&
-        (md.kind == NodeKind.Fn || md.kind == NodeKind.GlobalLet || md.kind == NodeKind.Struct || md.kind == NodeKind.Class || md.kind == NodeKind.Enum || md.kind == NodeKind.Newtype || md.kind == NodeKind.Mmio) &&
-        (md.op & 1) != 0;
+        (md.kind == NodeKind.Fn || md.kind == NodeKind.MacroFn || md.kind == NodeKind.GlobalLet || md.kind == NodeKind.Struct || md.kind == NodeKind.Class || md.kind == NodeKind.Enum || md.kind == NodeKind.Newtype || md.kind == NodeKind.Mmio || md.kind == NodeKind.Trait) &&
+        (md.op & DECL_FLAG_EXPORT) != 0;
 
       if (isPriv) {
         let origName = md.nameView();
@@ -420,7 +493,7 @@ class ModuleLoader {
 
           md.setNameView(mangled);
           if (md.kind == NodeKind.Fn) {
-            md.op = md.op & (~1);
+            md.op = md.op & (~DECL_FLAG_EXPORT);
           }
         } else {
           this.claimExportedSym(origName);
@@ -546,13 +619,13 @@ class ModuleLoader {
     let cur: AstNode? = node;
     while (cur != null) {
       let n = cur;
-      if (n.kind == NodeKind.Annotation && n.hasName(StringView.fromCString("alloc" as usize))) {
+      if (n.kind == NodeKind.Annotation && n.nameView() == "alloc") {
         let arg = n.firstChild;
-        if (arg != null) {
-          if (arg.kind == NodeKind.Ident && arg.hasName(StringView.fromCString("Heap" as usize))) return true;
-          if (arg.kind == NodeKind.Member && arg.hasName(StringView.fromCString("Heap" as usize))) return true;
+        if (arg != null && (arg.kind == NodeKind.Ident || arg.kind == NodeKind.Member) && arg.nameView() == "Heap") {
+          return true;
         }
       }
+      if (n.typeNode != null && this.astHasHeapAllocAnn(n.typeNode, depth + 1)) return true;
       if (n.extra != null && this.astHasHeapAllocAnn(n.extra, depth + 1)) return true;
       if (n.left != null && this.astHasHeapAllocAnn(n.left, depth + 1)) return true;
       if (n.right != null && this.astHasHeapAllocAnn(n.right, depth + 1)) return true;
@@ -568,6 +641,7 @@ class ModuleLoader {
     while (cur != null) {
       let n = cur;
       if (n.kind == NodeKind.Template) return true;
+      if (n.typeNode != null && this.astHasTemplate(n.typeNode, depth + 1)) return true;
       if (n.extra != null && this.astHasTemplate(n.extra, depth + 1)) return true;
       if (n.left != null && this.astHasTemplate(n.left, depth + 1)) return true;
       if (n.right != null && this.astHasTemplate(n.right, depth + 1)) return true;
@@ -581,13 +655,13 @@ class ModuleLoader {
   // module is always part of the program; user modules no longer have to import it. A missing std package is
   // not an error here (programs that never allocate still compile).
   private loadPrelude(entryPath: StringView, mergedProg: AstNode): void {
-    let spec = StringView.fromCString("@modelscript/std/mem/arena" as usize);
+    let spec: StringView = "@modelscript/std/mem/arena";
     let resolved = resolvePackageImport(entryPath, spec);
     if (resolved.isValid() && resolved.len > 0) {
       this.loadModule(canonicalizePath(resolved), mergedProg);
     }
     if (this.astHasTemplate(mergedProg.firstChild, 0)) {
-      let bbSpec = StringView.fromCString("@modelscript/std/text/byte-buffer" as usize);
+      let bbSpec: StringView = "@modelscript/std/text/byte-buffer";
       let bbRes = resolvePackageImport(entryPath, bbSpec);
       if (bbRes.isValid() && bbRes.len > 0) {
         this.loadModule(canonicalizePath(bbRes), mergedProg);
@@ -595,14 +669,14 @@ class ModuleLoader {
     }
     let fb = getAllocFallback();
     if (fb == ALLOC_FALLBACK_HEAP || fb == ALLOC_FALLBACK_RC || this.astHasHeapAllocAnn(mergedProg.firstChild, 0)) {
-      let heapSpec = StringView.fromCString("@modelscript/std/mem/heap" as usize);
+      let heapSpec: StringView = "@modelscript/std/mem/heap";
       let heapRes = resolvePackageImport(entryPath, heapSpec);
       if (heapRes.isValid() && heapRes.len > 0) {
         this.loadModule(canonicalizePath(heapRes), mergedProg);
       }
     }
     if (fb == ALLOC_FALLBACK_RC) {
-      let rcSpec = StringView.fromCString("@modelscript/std/mem/rc" as usize);
+      let rcSpec: StringView = "@modelscript/std/mem/rc";
       let rcRes = resolvePackageImport(entryPath, rcSpec);
       if (rcRes.isValid() && rcRes.len > 0) {
         this.loadModule(canonicalizePath(rcRes), mergedProg);

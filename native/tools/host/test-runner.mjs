@@ -5,7 +5,7 @@
 // and executes exported test_*() functions (or main()) directly in-process.
 import fs from "node:fs";
 import path from "node:path";
-import { createHostImports, nativeRoot } from "./run-wasm.mjs";
+import { createHostImports, createImportedMemory, nativeRoot } from "./run-wasm.mjs";
 
 const args = process.argv.slice(2);
 const useStage0 = args.includes("--stage0");
@@ -23,6 +23,12 @@ class HostExit extends Error {
   constructor(code) {
     super(`exit(${code})`);
     this.code = code;
+  }
+}
+
+class ExitZeroError extends Error {
+  constructor() {
+    super("exit(0)");
   }
 }
 
@@ -141,27 +147,20 @@ for (const file of testFiles) {
     continue;
   }
 
-  let testMem = null;
-  let instance;
+  let mod;
   try {
-    const mod = new WebAssembly.Module(emittedBytes);
-    const imports = createHostImports(() => testMem, [], {
-      onExit(code) {
-        if (code !== 0) throw new Error(`exit(${code})`);
-      },
-    });
-    instance = new WebAssembly.Instance(mod, imports);
-    testMem = instance.exports.memory;
+    mod = new WebAssembly.Module(emittedBytes);
   } catch (err) {
     failedCases += 1;
-    console.error(`  FAIL ${rel}: instantiate failed: ${err.message}`);
+    console.error(`  FAIL ${rel}: compile module failed: ${err.message}`);
     continue;
   }
 
-  const testFns = Object.keys(instance.exports)
-    .filter((k) => k.startsWith("test_") && typeof instance.exports[k] === "function")
-    .sort();
-  const fnsToRun = testFns.length > 0 ? testFns : typeof instance.exports.main === "function" ? ["main"] : [];
+  const exportedFns = WebAssembly.Module.exports(mod)
+    .filter((e) => e.kind === "function")
+    .map((e) => e.name);
+  const testFns = exportedFns.filter((k) => k.startsWith("test_")).sort();
+  const fnsToRun = testFns.length > 0 ? testFns : exportedFns.includes("main") ? ["main"] : [];
 
   if (fnsToRun.length === 0) {
     failedCases += 1;
@@ -171,6 +170,31 @@ for (const file of testFiles) {
 
   let fileFailed = 0;
   for (const fn of fnsToRun) {
+    let testMem = null;
+    const workers = [];
+    let instance;
+    try {
+      const sharedMem = createImportedMemory(emittedBytes, mod);
+      testMem = sharedMem;
+      const imports = createHostImports(() => testMem, [], {
+        sharedMemory: sharedMem,
+        wasmModule: mod,
+        workers,
+        onExit(code) {
+          if (code === 0) throw new ExitZeroError();
+          throw new Error(`exit(${code})`);
+        },
+      });
+      instance = new WebAssembly.Instance(mod, imports);
+      testMem = sharedMem || instance.exports.memory;
+    } catch (err) {
+      for (const w of workers) w.terminate();
+      failedCases += 1;
+      fileFailed += 1;
+      console.error(`  FAIL ${rel} :: ${fn}() instantiate failed: ${err.message}`);
+      continue;
+    }
+
     try {
       const rc = instance.exports[fn]() | 0;
       if (expectTrap) {
@@ -185,13 +209,23 @@ for (const file of testFiles) {
         console.error(`  FAIL ${rel} :: ${fn}() returned ${rc}`);
       }
     } catch (err) {
-      if (expectTrap && err instanceof WebAssembly.RuntimeError) {
+      if (err instanceof ExitZeroError) {
+        if (expectTrap) {
+          failedCases += 1;
+          fileFailed += 1;
+          console.error(`  FAIL ${rel} :: ${fn}() expected trap, but exited with 0`);
+        } else {
+          passedCases += 1;
+        }
+      } else if (expectTrap && err instanceof WebAssembly.RuntimeError) {
         passedCases += 1;
       } else {
         failedCases += 1;
         fileFailed += 1;
         console.error(`  FAIL ${rel} :: ${fn}() threw: ${err.message}`);
       }
+    } finally {
+      for (const w of workers) w.terminate();
     }
   }
   if (fileFailed === 0) {

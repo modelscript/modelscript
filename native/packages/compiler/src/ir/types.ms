@@ -24,6 +24,10 @@ export const TY_U64: i32 = 17;
 export const TY_STR: i32 = 18;
 export const TY_NULL: i32 = 19;
 export const TY_NEVER: i32 = 20;
+export const TY_V128: i32 = 21;
+export const TY_F32X4: i32 = 22;
+export const TY_F64X2: i32 = 23;
+export const TY_I32X4: i32 = 24;
 export const TY_ERROR: i32 = 99;
 export const TY_STRUCT_BASE: i32 = 100;
 export const TY_PTR_TAG: i32 = 10000;
@@ -77,6 +81,19 @@ export const BUILTIN_THREAD_SPAWN: i32 = -28;
 export const BUILTIN_CALL_INDIRECT: i32 = BUILTIN_THREAD_SPAWN;
 export const BUILTIN_MEM_COPY: i32 = -30;
 export const BUILTIN_MEM_FILL: i32 = -31;
+export const BUILTIN_THREAD_ID_Z: i32 = -32;
+export const BUILTIN_WORKGROUP_ID_X: i32 = -33;
+export const BUILTIN_LOCAL_ID_X: i32 = -34;
+export const BUILTIN_SUBGROUP_ID: i32 = -35;
+export const BUILTIN_WORKGROUP_BARRIER: i32 = -36;
+export const BUILTIN_SUBGROUP_REDUCE_ADD_F32: i32 = -37;
+export const BUILTIN_SUBGROUP_SHUFFLE_F32: i32 = -38;
+export const BUILTIN_WORKGROUP_LOAD_F32: i32 = -39;
+export const BUILTIN_WORKGROUP_STORE_F32: i32 = -40;
+export const BUILTIN_MS_SYM_PTR: i32 = -41;
+export const BUILTIN_MS_SYM_COUNT: i32 = -42;
+export const BUILTIN_MS_PROP_PTR: i32 = -43;
+export const BUILTIN_MS_PROP_COUNT: i32 = -44;
 export const BUILTIN_ATOMIC_XCHG: i32 = -45;
 export const BUILTIN_ATOMIC_AND: i32 = -46;
 export const BUILTIN_ATOMIC_OR: i32 = -47;
@@ -85,18 +102,78 @@ export const BUILTIN_ATOMIC_SUB: i32 = -49;
 export const BUILTIN_ATOMIC_MIN: i32 = -50;
 export const BUILTIN_ATOMIC_MAX: i32 = -51;
 export const BUILTIN_ATOMIC_WAIT64: i32 = -52;
+export const BUILTIN_SUBGROUP_BALLOT: i32 = -53;
+export const BUILTIN_THREAD_ID: i32 = -54;
 export const BUILTIN_CALL_INDIRECT1: i32 = -55;
 export const BUILTIN_CALL_INDIRECT_RANGE: i32 = -56;
 export const BUILTIN_VOLATILE_LOAD: i32 = -60;
 export const BUILTIN_VOLATILE_STORE: i32 = -61;
 export const BUILTIN_IO_BARRIER: i32 = -62;
+export const BUILTIN_INB: i32 = -63;
+export const BUILTIN_OUTB: i32 = -64;
+export const BUILTIN_CLI: i32 = -65;
+export const BUILTIN_STI: i32 = -66;
+export const BUILTIN_HLT: i32 = -67;
+export const BUILTIN_READ_CR3: i32 = -68;
+export const BUILTIN_WRITE_CR3: i32 = -69;
+export const BUILTIN_INVLPG: i32 = -70;
+export const BUILTIN_RDMSR: i32 = -71;
+export const BUILTIN_WRMSR: i32 = -72;
+export const BUILTIN_RDTSC: i32 = -73;
+export const BUILTIN_LIDT: i32 = -74;
+export const BUILTIN_LGDT: i32 = -75;
 export const BUILTIN_FN_ADDR: i32 = -76;
+export const BUILTIN_SET_BASEPRI: i32 = -77;
+export const BUILTIN_INT_TRIGGER: i32 = -78;
+export const BUILTIN_LTR: i32 = -79;
+export const BUILTIN_INL: i32 = -80;
+export const BUILTIN_OUTL: i32 = -81;
+export const BUILTIN_READ_CR2: i32 = -82;
+export const BUILTIN_INW: i32 = -83;
+export const BUILTIN_OUTW: i32 = -84;
+export const BUILTIN_SYSCALL: i32 = -85;
+export const BUILTIN_TARGET_MODE: i32 = -86;
+export const BUILTIN_CALL_PTR: i32 = -87;
+export const BUILTIN_EMBED_BYTES: i32 = -88;
 export const BUILTIN_STACK_ALLOC: i32 = -89;
 export const BUILTIN_STATIC_ASSERT: i32 = -90;
 export const BUILTIN_TRAP: i32 = -91;
 export const BUILTIN_THREAD_ID_X: i32 = -92;
 export const BUILTIN_THREAD_ID_Y: i32 = -93;
-export const BUILTIN_THREAD_ID_Z: i32 = -32;
+
+// Wasm 128-bit SIMD builtin intrinsic IDs stored in `AstNode.resolvedIdx`.
+export const BUILTIN_SIMD_LOAD128: i32 = -100;
+export const BUILTIN_SIMD_STORE128: i32 = -101;
+export const BUILTIN_F32X4_SPLAT: i32 = -102;
+export const BUILTIN_F32X4_ADD: i32 = -103;
+export const BUILTIN_F32X4_SUB: i32 = -104;
+export const BUILTIN_F32X4_MUL: i32 = -105;
+export const BUILTIN_F32X4_DIV: i32 = -106;
+export const BUILTIN_F32X4_MIN: i32 = -107;
+export const BUILTIN_F32X4_MAX: i32 = -108;
+export const BUILTIN_F32X4_EXTRACT: i32 = -109;
+export const BUILTIN_F64X2_SPLAT: i32 = -110;
+export const BUILTIN_F64X2_ADD: i32 = -111;
+export const BUILTIN_F64X2_SUB: i32 = -112;
+export const BUILTIN_F64X2_MUL: i32 = -113;
+export const BUILTIN_F64X2_DIV: i32 = -114;
+export const BUILTIN_F64X2_EXTRACT: i32 = -115;
+export const BUILTIN_I32X4_SPLAT: i32 = -116;
+export const BUILTIN_I32X4_ADD: i32 = -117;
+export const BUILTIN_I32X4_SUB: i32 = -118;
+export const BUILTIN_I32X4_MUL: i32 = -119;
+export const BUILTIN_I32X4_AND: i32 = -120;
+export const BUILTIN_I32X4_OR: i32 = -121;
+export const BUILTIN_I32X4_XOR: i32 = -122;
+export const BUILTIN_I32X4_EXTRACT: i32 = -123;
+export const BUILTIN_V128_AND: i32 = -124;
+export const BUILTIN_V128_OR: i32 = -125;
+export const BUILTIN_V128_XOR: i32 = -126;
+export const BUILTIN_V128_NOT: i32 = -127;
+
+export function isSimdVecType(ty: i32): bool {
+  return ty == TY_V128 || ty == TY_F32X4 || ty == TY_F64X2 || ty == TY_I32X4;
+}
 
 export function isNewtypeId(ty: i32): bool {
   return ty >= TY_NEWTYPE_BASE && ty < TY_NEWTYPE_LIMIT;
@@ -257,10 +334,11 @@ export function isUnitType(ty: i32): bool {
 
 export function unitBaseType(ty: i32): i32 {
   if (!isCompoundType(ty)) return ty;
-  let k = compoundTypeKind(ty);
-  if (k == COMPOUND_UNIT_F64) return TY_F64;
-  if (k == COMPOUND_UNIT_F32) return TY_F32;
-  return ty;
+  switch (compoundTypeKind(ty)) {
+    case COMPOUND_UNIT_F64: return TY_F64;
+    case COMPOUND_UNIT_F32: return TY_F32;
+    default: return ty;
+  }
 }
 
 export function unitDim(ty: i32): i32 {
@@ -369,10 +447,13 @@ export function ptrElemType(ty: i32): i32 {
   }
   if ((ty & TY_PTR_OF_OPT_BIT) != 0) return TY_OPT_BIT | (ty - TY_PTR_OF_OPT_BIT);
   if (ty >= TY_STRUCT_BASE && ty < TY_PTR_TAG) return ty;
-  if (ty == TY_PTR_U8) return TY_U8;
-  if (ty == TY_PTR_F64) return TY_F64;
-  if (ty == TY_PTR_I64) return TY_I64;
-  if (ty == TY_PTR_F32) return TY_F32;
+  switch (ty) {
+    case TY_PTR_U8: return TY_U8;
+    case TY_PTR_F64: return TY_F64;
+    case TY_PTR_I64: return TY_I64;
+    case TY_PTR_F32: return TY_F32;
+    default: break;
+  }
   if ((ty >= TY_PTR_TAG && ty < TY_NEWTYPE_BASE) || (ty >= TY_NEWTYPE_LIMIT && ty < TY_COMPOUND_BASE)) return ty - TY_PTR_TAG;
   return TY_I32;
 }
@@ -393,12 +474,14 @@ export function makePtrType(inner: i32): i32 {
   ) {
     return internCompoundType(COMPOUND_PTR, inner);
   }
-  if (inner == TY_U8) return TY_PTR_U8;
-  if (inner == TY_F64) return TY_PTR_F64;
-  if (inner == TY_I64) return TY_PTR_I64;
-  if (inner == TY_F32) return TY_PTR_F32;
-  if (inner == TY_I32) return TY_PTR_I32;
-  return TY_PTR_TAG + inner;
+  switch (inner) {
+    case TY_U8: return TY_PTR_U8;
+    case TY_F64: return TY_PTR_F64;
+    case TY_I64: return TY_PTR_I64;
+    case TY_F32: return TY_PTR_F32;
+    case TY_I32: return TY_PTR_I32;
+    default: return TY_PTR_TAG + inner;
+  }
 }
 
 export enum Visibility {

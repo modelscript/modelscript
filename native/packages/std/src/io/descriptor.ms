@@ -3,6 +3,7 @@
 import { Error } from "@modelscript/std/core/error";
 import {
   Descriptor,
+  INVALID_DESCRIPTOR,
   STDERR_DESCRIPTOR,
   STDIN_DESCRIPTOR,
   STDOUT_DESCRIPTOR,
@@ -30,7 +31,10 @@ export class DescriptorInputStream implements InputStream {
   }
 
   close(): void throws Error {
-    let n = closeDescriptor(this.descriptor as i32);
+    if (this.descriptor == INVALID_DESCRIPTOR) return;
+    let fd = this.descriptor as i32;
+    this.descriptor = INVALID_DESCRIPTOR;
+    let n = closeDescriptor(fd);
     if (n < 0) throw Error.fromNegativeErrno(n);
   }
 }
@@ -59,7 +63,10 @@ export class DescriptorOutputStream implements OutputStream {
   flush(): void throws Error {}
 
   close(): void throws Error {
-    let n = closeDescriptor(this.descriptor as i32);
+    if (this.descriptor == INVALID_DESCRIPTOR) return;
+    let fd = this.descriptor as i32;
+    this.descriptor = INVALID_DESCRIPTOR;
+    let n = closeDescriptor(fd);
     if (n < 0) throw Error.fromNegativeErrno(n);
   }
 }

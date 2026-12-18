@@ -19,9 +19,14 @@ declare function wasiSockSend(fd: i32, iovs: usize, iovsLen: i32, siFlags: i32, 
 @alloc(NoRetain)
 declare function wasiSockShutdown(fd: i32, how: i32): i32;
 
-export const SHUTDOWN_READ: i32 = 1;
-export const SHUTDOWN_WRITE: i32 = 2;
-export const SHUTDOWN_BOTH: i32 = 3;
+export enum ShutdownHow {
+  Read = 1,
+  Write = 2,
+  Both = 3,
+}
+
+// Dedicated scratch slot for sock_recv ro_flags (above SCRATCH_WIDE at 40..47, below SCRATCH_RECORD at 64).
+const SCRATCH_ROFLAGS: usize = 48;
 
 // Accepts one connection on a listening descriptor. Returns the connection descriptor or `-errno`.
 export function acceptConnection(listener: i32): i32 {
@@ -36,7 +41,7 @@ export function receiveSocket(socket: i32, ptr: usize, len: usize): i32 {
   let iov = SCRATCH_IOVEC as i32*;
   iov[0] = ptr as i32;
   iov[1] = len as i32;
-  let err = wasiSockRecv(socket, SCRATCH_IOVEC, 1, 0, SCRATCH_COUNT, SCRATCH_COUNT + 4);
+  let err = wasiSockRecv(socket, SCRATCH_IOVEC, 1, 0, SCRATCH_COUNT, SCRATCH_ROFLAGS);
   if (err != 0) return -err;
   return (SCRATCH_COUNT as i32*)[0];
 }

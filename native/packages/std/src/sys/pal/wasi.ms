@@ -64,12 +64,16 @@ export const STDERR_DESCRIPTOR: i32 = 2;
 export const PREOPEN_DIRECTORY_DESCRIPTOR: i32 = 3;
 
 // Portable open flags (translated to WASI `oflags` / rights / `fdflags` by `openPath`).
-export const OPEN_READ: i32 = 1;
-export const OPEN_WRITE: i32 = 2;
-export const OPEN_CREATE: i32 = 4;
-export const OPEN_TRUNCATE: i32 = 8;
-export const OPEN_APPEND: i32 = 16;
-export const OPEN_DIRECTORY: i32 = 32;
+export enum OpenFlags {
+  Read = 1,
+  Write = 2,
+  Create = 4,
+  Truncate = 8,
+  Append = 16,
+  Directory = 32,
+}
+
+const LOOKUPFLAGS_SYMLINK_FOLLOW: i32 = 1;
 
 // WASI rights bits used by `openPath`.
 const RIGHT_READ: i32 = 2;
@@ -116,21 +120,21 @@ export function openPath(pathPtr: usize, pathLen: usize, flags: i32): i32 {
   let oflags = 0;
   let rights = 0;
   let fdflags = 0;
-  if ((flags & OPEN_READ) != 0) rights = rights | RIGHT_READ | RIGHT_SEEK | RIGHT_TELL;
-  if ((flags & OPEN_WRITE) != 0) rights = rights | RIGHT_WRITE | RIGHT_SEEK | RIGHT_TELL;
-  if ((flags & OPEN_CREATE) != 0) oflags = oflags | 1;
-  if ((flags & OPEN_TRUNCATE) != 0) {
+  if ((flags & OpenFlags.Read) != 0) rights = rights | RIGHT_READ | RIGHT_SEEK | RIGHT_TELL;
+  if ((flags & OpenFlags.Write) != 0) rights = rights | RIGHT_WRITE | RIGHT_SEEK | RIGHT_TELL;
+  if ((flags & OpenFlags.Create) != 0) oflags = oflags | 1;
+  if ((flags & OpenFlags.Truncate) != 0) {
     oflags = oflags | 8;
     rights = rights | RIGHT_SET_SIZE;
   }
-  if ((flags & OPEN_APPEND) != 0) fdflags = 1;
-  if ((flags & OPEN_DIRECTORY) != 0) {
+  if ((flags & OpenFlags.Append) != 0) fdflags = 1;
+  if ((flags & OpenFlags.Directory) != 0) {
     oflags = oflags | 2;
     rights = rights | RIGHT_FD_READDIR;
   }
   let err = wasiPathOpen(
     PREOPEN_DIRECTORY_DESCRIPTOR,
-    0,
+    LOOKUPFLAGS_SYMLINK_FOLLOW,
     pathPtr,
     pathLen as i32,
     oflags,
@@ -180,8 +184,8 @@ export function copyArgument(index: i32, outPtr: usize, maxLen: usize): i32 {
   if (wasiArgsSizesGet(SCRATCH_SIZES, SCRATCH_SIZES + 4) != 0) return 0;
   let argc = sizes[0];
   let bufSize = sizes[1];
+  if (index < 0 || index >= argc - 1) return 0;
   let target = index + 1;
-  if (index < 0 || target >= argc) return 0;
   let argvBytes = (argc as usize) * 4;
   let base = reserveArgumentBuffer(argvBytes + (bufSize as usize) + 8);
   if (base == 0) return 0;

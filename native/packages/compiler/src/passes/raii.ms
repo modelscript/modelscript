@@ -62,22 +62,103 @@ class RaiiPass {
     return expr.kind == NodeKind.Ident && expr.hasName(name);
   }
 
-  private returnMovesVar(retNode: AstNode, varName: StringView): bool {
-    let rv = retNode.left;
-    if (retNode.op != 0 || rv == null) return false;
-    if (this.exprIsIdent(rv, varName)) return true;
-    if (rv.kind == NodeKind.RecordLit) {
+  private exprMovesVar(expr: AstNode?, varName: StringView, depth: i32): bool {
+    if (expr == null || depth > 16) return false;
+    if (this.exprIsIdent(expr, varName)) return true;
+    if (expr.kind == NodeKind.Cast) {
+      return this.exprMovesVar(expr.left, varName, depth + 1);
+    }
+    if (expr.kind == NodeKind.Ternary) {
+      return this.exprMovesVar(expr.right, varName, depth + 1) || this.exprMovesVar(expr.extra, varName, depth + 1);
+    }
+    if (expr.kind == NodeKind.RecordLit) {
       let valField = StringView.fromCString("value" as usize);
-      let prop = rv.firstChild;
+      let errField = StringView.fromCString("error" as usize);
+      let isUnion = expr.nameLen > 9 && expr.nameView().startsWith(StringView.fromCString("__Union__" as usize));
+      let vPrefix = StringView.fromCString("_v" as usize);
+      let prop = expr.firstChild;
       while (prop != null) {
         let pn = prop;
-        if (pn.kind == NodeKind.Prop && pn.hasName(valField) && this.exprIsIdent(pn.right, varName)) {
-          return true;
+        if (pn.kind == NodeKind.Prop) {
+          let matchProp =
+            pn.hasName(valField) ||
+            pn.hasName(errField) ||
+            (isUnion && pn.nameLen >= 2 && pn.nameView().startsWith(vPrefix));
+          if (matchProp && this.exprMovesVar(pn.right, varName, depth + 1)) {
+            return true;
+          }
         }
         prop = pn.next;
       }
     }
+    // Compact union/enum RecordLit lowered to `{ let __cr = E { tag }; let __co = __cr as E__vK; __co._vK_0 = x; __cr }`.
+    if (expr.kind == NodeKind.Block && expr.firstChild != null) {
+      let vPrefix = StringView.fromCString("_v" as usize);
+      let st = expr.firstChild;
+      while (st != null) {
+        let ex = st.left;
+        if (st.kind == NodeKind.ExprStmt && ex != null && ex.kind == NodeKind.Assign) {
+          let lhsM = ex.left;
+          if (lhsM != null && lhsM.kind == NodeKind.Member &&
+              lhsM.nameLen >= 2 && lhsM.nameView().startsWith(vPrefix) &&
+              this.exprMovesVar(ex.right, varName, depth + 1)) {
+            return true;
+          }
+        }
+        st = st.next;
+      }
+    }
     return false;
+  }
+
+  private returnMovesVar(retNode: AstNode, varName: StringView): bool {
+    let rv = retNode.left;
+    if (retNode.op != 0 || rv == null) return false;
+    return this.exprMovesVar(rv, varName, 0);
+  }
+
+  private isExistingValueExpr(expr: AstNode?, depth: i32): bool {
+    if (expr == null || depth > 16) return false;
+    if (expr.kind == NodeKind.Cast) return this.isExistingValueExpr(expr.left, depth + 1);
+    return expr.kind == NodeKind.Ident || expr.kind == NodeKind.Member || expr.kind == NodeKind.Index;
+  }
+
+  private cloneTypeNode(ty: AstNode?, line: i32, col: i32, depth: i32): AstNode? {
+    if (ty == null || depth > 8) return null;
+    if (ty.kind != NodeKind.TypeNamed || ty.nameLen <= 0) return null;
+    let copy = makeTypeView(ty.nameView(), line, col);
+    let ch = ty.firstChild;
+    while (ch != null) {
+      let ccopy = this.cloneTypeNode(ch, line, col, depth + 1);
+      if (ccopy != null) appendChild(copy, ccopy);
+      ch = ch.next;
+    }
+    return copy;
+  }
+
+  private makeRetainStmt(varName: StringView, line: i32, col: i32): AstNode {
+    let retainCall = makeCall(makeIdent("rcRetain" as usize, 8, line, col), line, col);
+    let ptrCast = newNode(NodeKind.Cast, line, col);
+    ptrCast.left = makeIdentView(varName, line, col);
+    ptrCast.typeNode = makeType("usize" as usize, 5, line, col);
+    appendChild(retainCall, ptrCast);
+    let rs = newNode(NodeKind.ExprStmt, line, col);
+    rs.left = retainCall;
+    let thenBlk = makeBlock(line, col);
+    appendChild(thenBlk, rs);
+
+    let chkCast = newNode(NodeKind.Cast, line, col);
+    chkCast.left = makeIdentView(varName, line, col);
+    chkCast.typeNode = makeType("usize" as usize, 5, line, col);
+    let nonNull = newNode(NodeKind.Binary, line, col);
+    nonNull.op = TK_NEQ;
+    nonNull.left = chkCast;
+    nonNull.right = makeInt(0, line, col);
+
+    let guardIf = newNode(NodeKind.If, line, col);
+    guardIf.left = nonNull;
+    guardIf.right = thenBlk;
+    return guardIf;
   }
 
   private makeOwnClearStmt(own: StringView, line: i32, col: i32): AstNode {
@@ -113,9 +194,101 @@ class RaiiPass {
     return ds;
   }
 
+  private buildReassignBlock(
+    rhsExpr: AstNode,
+    varName: StringView,
+    varType: AstNode?,
+    own: StringView,
+    raiiAlias: StringView,
+    dtor: DestructorEntry?,
+    isHeapOwned: bool,
+    isRcOwned: bool,
+    line: i32,
+    col: i32
+  ): AstNode {
+    let blk = makeBlock(line, col);
+    let thenBlk = makeBlock(line, col);
+    if (dtor != null && !isRcOwned) {
+      let dtorCall = makeCall(makeIdentView(dtor.fnName, line, col), line, col);
+      appendChild(dtorCall, makeIdentView(raiiAlias, line, col));
+      let cs = newNode(NodeKind.ExprStmt, line, col);
+      cs.left = dtorCall;
+      appendChild(thenBlk, cs);
+    }
+    if (isHeapOwned || isRcOwned) {
+      appendChild(thenBlk, this.makeDeallocStmt(raiiAlias, isRcOwned, line, col));
+    }
+
+    let nonNullCmp = newNode(NodeKind.Binary, line, col);
+    nonNullCmp.op = TK_NEQ;
+    nonNullCmp.left = makeIdentView(raiiAlias, line, col);
+    nonNullCmp.right = newNode(NodeKind.Null, line, col);
+
+    let c1 = newNode(NodeKind.Binary, line, col);
+    c1.op = TK_ANDAND;
+    c1.left = makeIdentView(own, line, col);
+    c1.right = nonNullCmp;
+
+    if (rhsExpr.kind == NodeKind.Null) {
+      let guardIf = newNode(NodeKind.If, line, col);
+      guardIf.left = c1;
+      guardIf.right = thenBlk;
+      appendChild(blk, guardIf);
+      appendChild(blk, this.makeAssignStmt(raiiAlias, newNode(NodeKind.Null, line, col), line, col));
+      appendChild(blk, this.makeAssignStmt(varName, newNode(NodeKind.Null, line, col), line, col));
+      appendChild(blk, this.makeAssignStmt(own, makeBool(0, line, col), line, col));
+      return blk;
+    }
+
+    let tmpName = this.freshRaiiTmpName(this.ownCounter);
+    this.ownCounter += 1;
+    let tmpLet = makeLetView(tmpName, rhsExpr, line, col);
+    if (varType != null) {
+      tmpLet.typeNode = this.cloneTypeNode(varType, line, col, 0);
+    }
+    appendChild(blk, tmpLet);
+
+    let needsRcRetain = isRcOwned && this.isExistingValueExpr(rhsExpr, 0);
+    if (needsRcRetain) {
+      appendChild(blk, this.makeRetainStmt(tmpName, line, col));
+    }
+
+    let guardCond = c1;
+    if (!needsRcRetain) {
+      // Guard self-assignment `x = x` when RHS was not freshly retained
+      let oldUsize2 = newNode(NodeKind.Cast, line, col);
+      oldUsize2.left = makeIdentView(raiiAlias, line, col);
+      oldUsize2.typeNode = makeType("usize" as usize, 5, line, col);
+      let newUsize = newNode(NodeKind.Cast, line, col);
+      newUsize.left = makeIdentView(tmpName, line, col);
+      newUsize.typeNode = makeType("usize" as usize, 5, line, col);
+      let notSelfCmp = newNode(NodeKind.Binary, line, col);
+      notSelfCmp.op = TK_NEQ;
+      notSelfCmp.left = oldUsize2;
+      notSelfCmp.right = newUsize;
+
+      let c2 = newNode(NodeKind.Binary, line, col);
+      c2.op = TK_ANDAND;
+      c2.left = c1;
+      c2.right = notSelfCmp;
+      guardCond = c2;
+    }
+
+    let guardIf = newNode(NodeKind.If, line, col);
+    guardIf.left = guardCond;
+    guardIf.right = thenBlk;
+    appendChild(blk, guardIf);
+
+    appendChild(blk, this.makeAssignStmt(raiiAlias, makeIdentView(tmpName, line, col), line, col));
+    appendChild(blk, this.makeAssignStmt(varName, makeIdentView(tmpName, line, col), line, col));
+    appendChild(blk, this.makeAssignStmt(own, makeBool(1, line, col), line, col));
+    return blk;
+  }
+
   private elideReturnsInStmt(
     stmt: AstNode,
     varName: StringView,
+    varType: AstNode?,
     own: StringView,
     raiiAlias: StringView,
     dtor: DestructorEntry?,
@@ -144,112 +317,75 @@ class RaiiPass {
         return n;
       }
     }
-    // Free-before-overwrite on `varName = rhs;` for Heap/Rc locals (guards self-assignment `x = x`).
-    if ((isHeapOwned || isRcOwned) && k == NodeKind.ExprStmt) {
+    // Destroy/free-before-overwrite on `varName = rhs;` for RAII, Heap, and RC locals.
+    if ((dtor != null || isHeapOwned || isRcOwned) && k == NodeKind.ExprStmt) {
       let ex = n.left;
       if (ex != null && ex.kind == NodeKind.Assign && ex.op == TK_EQ && this.exprIsIdent(ex.left, varName) && ex.right != null) {
         let next = n.next;
-        let line = n.line;
-        let col = n.col;
-        let rhsExpr = ex.right;
-        let tmpName = this.freshRaiiTmpName(this.ownCounter);
-        this.ownCounter += 1;
-
-        let blk = makeBlock(line, col);
-        appendChild(blk, makeLetView(tmpName, rhsExpr, line, col));
-
-        let thenBlk = makeBlock(line, col);
-        if (dtor != null && !isRcOwned) {
-          let dtorCall = makeCall(makeIdentView(dtor.fnName, line, col), line, col);
-          let castArg = newNode(NodeKind.Cast, line, col);
-          castArg.left = makeIdentView(raiiAlias, line, col);
-          castArg.typeNode = makeTypeView(dtor.typeName, line, col);
-          appendChild(dtorCall, castArg);
-          let cs = newNode(NodeKind.ExprStmt, line, col);
-          cs.left = dtorCall;
-          appendChild(thenBlk, cs);
-        }
-        if (isHeapOwned || isRcOwned) {
-          appendChild(thenBlk, this.makeDeallocStmt(raiiAlias, isRcOwned, line, col));
-        }
-
-        // Guard: __ownN && (__raiiN as usize) != 0 && (__raiiN as usize) != (__tmp as usize)
-        let oldUsize1 = newNode(NodeKind.Cast, line, col);
-        oldUsize1.left = makeIdentView(raiiAlias, line, col);
-        oldUsize1.typeNode = makeType("usize" as usize, 5, line, col);
-        let nonNullCmp = newNode(NodeKind.Binary, line, col);
-        nonNullCmp.op = TK_NEQ;
-        nonNullCmp.left = oldUsize1;
-        nonNullCmp.right = makeInt(0, line, col);
-
-        let oldUsize2 = newNode(NodeKind.Cast, line, col);
-        oldUsize2.left = makeIdentView(raiiAlias, line, col);
-        oldUsize2.typeNode = makeType("usize" as usize, 5, line, col);
-        let newUsize = newNode(NodeKind.Cast, line, col);
-        newUsize.left = makeIdentView(tmpName, line, col);
-        newUsize.typeNode = makeType("usize" as usize, 5, line, col);
-        let notSelfCmp = newNode(NodeKind.Binary, line, col);
-        notSelfCmp.op = TK_NEQ;
-        notSelfCmp.left = oldUsize2;
-        notSelfCmp.right = newUsize;
-
-        let c1 = newNode(NodeKind.Binary, line, col);
-        c1.op = TK_ANDAND;
-        c1.left = makeIdentView(own, line, col);
-        c1.right = nonNullCmp;
-        let c2 = newNode(NodeKind.Binary, line, col);
-        c2.op = TK_ANDAND;
-        c2.left = c1;
-        c2.right = notSelfCmp;
-
-        let guardIf = newNode(NodeKind.If, line, col);
-        guardIf.left = c2;
-        guardIf.right = thenBlk;
-        appendChild(blk, guardIf);
-
-        appendChild(blk, this.makeAssignStmt(raiiAlias, makeIdentView(tmpName, line, col), line, col));
-        appendChild(blk, this.makeAssignStmt(varName, makeIdentView(tmpName, line, col), line, col));
-        appendChild(blk, this.makeAssignStmt(own, makeBool(1, line, col), line, col));
+        let blk = this.buildReassignBlock(ex.right, varName, varType, own, raiiAlias, dtor, isHeapOwned, isRcOwned, n.line, n.col);
         blk.next = next;
         return blk;
       }
     }
-    if (k == NodeKind.Block) {
-      let prev: AstNode? = null;
-      let cur = n.firstChild;
-      while (cur != null) {
-        let cn = cur;
-        if (cn.kind == NodeKind.Let && cn.hasName(varName)) {
-          break;
+    switch (k) {
+      case NodeKind.Block: {
+        let prev: AstNode? = null;
+        let cur = n.firstChild;
+        while (cur != null) {
+          let cn = cur;
+          if (cn.kind == NodeKind.Let && cn.hasName(varName)) {
+            break;
+          }
+          let nxt = cn.next;
+          let repl = this.elideReturnsInStmt(cn, varName, varType, own, raiiAlias, dtor, isHeapOwned, isRcOwned, depth + 1);
+          if (repl != cn) {
+            repl.next = nxt;
+            if (prev == null) n.firstChild = repl;
+            else prev.next = repl;
+          }
+          prev = repl;
+          cur = nxt;
         }
-        let nxt = cn.next;
-        let repl = this.elideReturnsInStmt(cn, varName, own, raiiAlias, dtor, isHeapOwned, isRcOwned, depth + 1);
-        if (repl != cn) {
-          repl.next = nxt;
-          if (prev == null) n.firstChild = repl;
-          else prev.next = repl;
+        return n;
+      }
+      case NodeKind.If: {
+        let r = n.right;
+        if (r != null) {
+          n.right = this.elideReturnsInStmt(r, varName, varType, own, raiiAlias, dtor, isHeapOwned, isRcOwned, depth + 1);
         }
-        prev = repl;
-        cur = nxt;
+        let ex = n.extra;
+        if (ex != null) {
+          n.extra = this.elideReturnsInStmt(ex, varName, varType, own, raiiAlias, dtor, isHeapOwned, isRcOwned, depth + 1);
+        }
+        return n;
       }
-    } else if (k == NodeKind.If) {
-      let r = n.right;
-      if (r != null) {
-        n.right = this.elideReturnsInStmt(r, varName, own, raiiAlias, dtor, isHeapOwned, isRcOwned, depth + 1);
+      case NodeKind.While: {
+        let r = n.right;
+        if (r != null) n.right = this.elideReturnsInStmt(r, varName, varType, own, raiiAlias, dtor, isHeapOwned, isRcOwned, depth + 1);
+        return n;
       }
-      let ex = n.extra;
-      if (ex != null) {
-        n.extra = this.elideReturnsInStmt(ex, varName, own, raiiAlias, dtor, isHeapOwned, isRcOwned, depth + 1);
+      case NodeKind.For: {
+        let fc = n.firstChild;
+        if (fc != null) n.firstChild = this.elideReturnsInStmt(fc, varName, varType, own, raiiAlias, dtor, isHeapOwned, isRcOwned, depth + 1);
+        let step = n.right;
+        if (
+          (dtor != null || isHeapOwned || isRcOwned) &&
+          step != null &&
+          step.kind == NodeKind.Assign &&
+          step.op == TK_EQ &&
+          this.exprIsIdent(step.left, varName) &&
+          step.right != null
+        ) {
+          n.right = this.buildReassignBlock(step.right, varName, varType, own, raiiAlias, dtor, isHeapOwned, isRcOwned, step.line, step.col);
+        }
+        return n;
       }
-    } else if (k == NodeKind.While) {
-      let r = n.right;
-      if (r != null) n.right = this.elideReturnsInStmt(r, varName, own, raiiAlias, dtor, isHeapOwned, isRcOwned, depth + 1);
-    } else if (k == NodeKind.For) {
-      let fc = n.firstChild;
-      if (fc != null) n.firstChild = this.elideReturnsInStmt(fc, varName, own, raiiAlias, dtor, isHeapOwned, isRcOwned, depth + 1);
-    } else if (k == NodeKind.Defer) {
-      let l = n.left;
-      if (l != null) n.left = this.elideReturnsInStmt(l, varName, own, raiiAlias, dtor, isHeapOwned, isRcOwned, depth + 1);
+      case NodeKind.Defer: {
+        let l = n.left;
+        if (l != null) n.left = this.elideReturnsInStmt(l, varName, varType, own, raiiAlias, dtor, isHeapOwned, isRcOwned, depth + 1);
+        return n;
+      }
+      default: {}
     }
     return n;
   }
@@ -257,6 +393,7 @@ class RaiiPass {
   private elideReturnsInSiblings(
     start: AstNode?,
     varName: StringView,
+    varType: AstNode?,
     own: StringView,
     raiiAlias: StringView,
     dtor: DestructorEntry?,
@@ -272,7 +409,7 @@ class RaiiPass {
         break;
       }
       let nxt = cn.next;
-      let repl = this.elideReturnsInStmt(cn, varName, own, raiiAlias, dtor, isHeapOwned, isRcOwned, 0);
+      let repl = this.elideReturnsInStmt(cn, varName, varType, own, raiiAlias, dtor, isHeapOwned, isRcOwned, 0);
       if (repl != cn) {
         repl.next = nxt;
         if (prev != null) prev.next = repl;
@@ -324,6 +461,22 @@ class RaiiPass {
     }
   }
 
+  private findClassBaseName(name: StringView): StringView {
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      let d = cur;
+      if (d.kind == NodeKind.Class && d.hasName(name)) {
+        let baseTy = d.right;
+        if (baseTy != null && baseTy.kind == NodeKind.TypeNamed && baseTy.nameLen > 0) {
+          return baseTy.nameView();
+        }
+        return StringView.new(0, 0);
+      }
+      cur = d.next;
+    }
+    return StringView.new(0, 0);
+  }
+
   private findDtorForType(ty: AstNode?): DestructorEntry? {
     if (ty == null) return null;
     let curTy: AstNode = ty;
@@ -333,12 +486,17 @@ class RaiiPass {
       curTy = inner;
     }
     if (curTy.kind != NodeKind.TypeNamed || curTy.firstChild != null) return null;
-    let tname = curTy.nameView();
-    let cur = this.dtors;
-    while (cur != null) {
-      let e = cur;
-      if (e.typeName.equals(tname)) return e;
-      cur = e.next;
+    let curName = curTy.nameView();
+    let hops = 0;
+    while (curName.len > 0 && hops < 8) {
+      let cur = this.dtors;
+      while (cur != null) {
+        let e = cur;
+        if (e.typeName.equals(curName)) return e;
+        cur = e.next;
+      }
+      curName = this.findClassBaseName(curName);
+      hops += 1;
     }
     return null;
   }
@@ -410,10 +568,7 @@ class RaiiPass {
             let thenBlk = makeBlock(n.line, n.col);
             if (dtor != null && !isRcOwned) {
               let dtorCall = makeCall(makeIdentView(dtor.fnName, n.line, n.col), n.line, n.col);
-              let castArg = newNode(NodeKind.Cast, n.line, n.col);
-              castArg.left = makeIdentView(raiiAlias, n.line, n.col);
-              castArg.typeNode = makeTypeView(dtor.typeName, n.line, n.col);
-              appendChild(dtorCall, castArg);
+              appendChild(dtorCall, makeIdentView(raiiAlias, n.line, n.col));
               let callStmt = newNode(NodeKind.ExprStmt, n.line, n.col);
               callStmt.left = dtorCall;
               appendChild(thenBlk, callStmt);
@@ -422,14 +577,10 @@ class RaiiPass {
               appendChild(thenBlk, this.makeDeallocStmt(raiiAlias, isRcOwned, n.line, n.col));
             }
 
-            let raiiAsUsize = newNode(NodeKind.Cast, n.line, n.col);
-            raiiAsUsize.left = makeIdentView(raiiAlias, n.line, n.col);
-            raiiAsUsize.typeNode = makeType("usize" as usize, 5, n.line, n.col);
-
             let nonNullCmp = newNode(NodeKind.Binary, n.line, n.col);
             nonNullCmp.op = TK_NEQ;
-            nonNullCmp.left = raiiAsUsize;
-            nonNullCmp.right = makeInt(0, n.line, n.col);
+            nonNullCmp.left = makeIdentView(raiiAlias, n.line, n.col);
+            nonNullCmp.right = newNode(NodeKind.Null, n.line, n.col);
 
             let guardCond = newNode(NodeKind.Binary, n.line, n.col);
             guardCond.op = TK_ANDAND;
@@ -449,7 +600,7 @@ class RaiiPass {
             deferNode.next = nxt;
             n.next = ownLet;
 
-            this.elideReturnsInSiblings(nxt, varName, own, raiiAlias, dtor, isHeapOwned, isRcOwned, deferNode);
+            this.elideReturnsInSiblings(nxt, varName, ty, own, raiiAlias, dtor, isHeapOwned, isRcOwned, deferNode);
             nxt = deferNode.next;
           }
         }
@@ -479,8 +630,420 @@ class RaiiPass {
     }
   }
 
+  private hasFnNamed(name: StringView): bool {
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Fn && cur.hasName(name)) return true;
+      cur = cur.next;
+    }
+    return false;
+  }
+
+  private findFnNamed(name: StringView): AstNode? {
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Fn && cur.hasName(name)) return cur;
+      cur = cur.next;
+    }
+    return null;
+  }
+
+  private joinTypeFnName(typeName: StringView, suffix: StringView): StringView {
+    let b = new ByteBuffer(typeName.len + suffix.len + 2);
+    b.writeView(typeName);
+    b.writeView(suffix);
+    return b.toView();
+  }
+
+  private hasDeclAnn(decl: AstNode, name: StringView): bool {
+    let a = decl.extra;
+    while (a != null) {
+      if (a.hasName(name)) return true;
+      a = a.next;
+    }
+    return false;
+  }
+
+  private shouldSkipFieldDropType(d: AstNode): bool {
+    let nv = d.nameView();
+    if (nv.len >= 2 && nv.startsWith(StringView.fromCString("__" as usize))) return true;
+    if (this.hasDeclAnn(d, StringView.fromCString("reference" as usize))) return true;
+    if (this.hasDeclAnn(d, StringView.fromCString("__compact_enum" as usize))) return true;
+    return false;
+  }
+
+  private isInlineValueStructName(name: StringView): bool {
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Struct && cur.hasName(name)) {
+        return !this.hasDeclAnn(cur, StringView.fromCString("reference" as usize));
+      }
+      cur = cur.next;
+    }
+    return false;
+  }
+
+  private isRcManagedTypeName(name: StringView): bool {
+    if (!this.hasFnNamed(StringView.fromCString("rcRelease" as usize))) return false;
+    let trampName = this.joinTypeFnName(StringView.fromCString("__rc_dtor_" as usize), name);
+    return this.hasFnNamed(trampName);
+  }
+
+  private findDtorByName(name: StringView): DestructorEntry? {
+    let curName = name;
+    let hops = 0;
+    while (curName.len > 0 && hops < 8) {
+      let cur = this.dtors;
+      while (cur != null) {
+        if (cur.typeName.equals(curName)) return cur;
+        cur = cur.next;
+      }
+      curName = this.findClassBaseName(curName);
+      hops += 1;
+    }
+    return null;
+  }
+
+  private isParamNameOfCtor(ctor: AstNode, name: StringView): bool {
+    let p = ctor.firstChild;
+    while (p != null) {
+      if (p.kind == NodeKind.Param && p.hasName(name)) {
+        if (!p.hasName(StringView.fromCString("this" as usize)) &&
+            !p.hasName(StringView.fromCString("self" as usize))) {
+          return true;
+        }
+      }
+      p = p.next;
+    }
+    return false;
+  }
+
+  private exprIsCtorParam(ctor: AstNode, expr: AstNode?, depth: i32): bool {
+    if (expr == null || depth > 8) return false;
+    if (expr.kind == NodeKind.Ident) return this.isParamNameOfCtor(ctor, expr.nameView());
+    if (expr.kind == NodeKind.Cast) return this.exprIsCtorParam(ctor, expr.left, depth + 1);
+    return false;
+  }
+
+  private stmtBorrowsField(ctor: AstNode, stmt: AstNode?, fieldName: StringView, depth: i32): bool {
+    if (stmt == null || depth > 64) return false;
+    let k = stmt.kind;
+    if (k == NodeKind.Block) {
+      let c = stmt.firstChild;
+      while (c != null) {
+        if (this.stmtBorrowsField(ctor, c, fieldName, depth + 1)) return true;
+        c = c.next;
+      }
+      return false;
+    }
+    if (k == NodeKind.ExprStmt) {
+      let ex = stmt.left;
+      if (ex != null && ex.kind == NodeKind.Assign && ex.op == TK_EQ) {
+        let exL = ex.left;
+        if (exL != null && exL.kind == NodeKind.Member && exL.hasName(fieldName)) {
+          let exLL = exL.left;
+          if (exLL != null && exLL.kind == NodeKind.Ident &&
+              (exLL.hasName(StringView.fromCString("this" as usize)) ||
+               exLL.hasName(StringView.fromCString("self" as usize)))) {
+            if (this.exprIsCtorParam(ctor, ex.right, 0)) return true;
+          }
+        }
+      }
+      return false;
+    }
+    if (k == NodeKind.If) {
+      return this.stmtBorrowsField(ctor, stmt.right, fieldName, depth + 1) ||
+             this.stmtBorrowsField(ctor, stmt.extra, fieldName, depth + 1);
+    }
+    if (k == NodeKind.While) {
+      return this.stmtBorrowsField(ctor, stmt.right, fieldName, depth + 1);
+    }
+    if (k == NodeKind.For) {
+      return this.stmtBorrowsField(ctor, stmt.firstChild, fieldName, depth + 1);
+    }
+    return false;
+  }
+
+  private exprIsSelfField(expr: AstNode?, selfName: StringView, fieldName: StringView, depth: i32): bool {
+    if (expr == null || depth > 8) return false;
+    if (expr.kind == NodeKind.Cast) return this.exprIsSelfField(expr.left, selfName, fieldName, depth + 1);
+    let el = expr.left;
+    return expr.kind == NodeKind.Member && expr.hasName(fieldName) &&
+           el != null && el.kind == NodeKind.Ident && el.hasName(selfName);
+  }
+
+  private stmtDropsField(stmt: AstNode?, selfName: StringView, fieldName: StringView, depth: i32): bool {
+    if (stmt == null || depth > 64) return false;
+    let k = stmt.kind;
+    if (k == NodeKind.Call) {
+      let cal = stmt.left;
+      if (cal != null && cal.kind == NodeKind.Ident) {
+        let cn = cal.nameView();
+        let isDropCallee =
+          cn.equals(StringView.fromCString("rcRelease" as usize)) ||
+          this.hasSuffix(cn, StringView.fromCString("_destructor" as usize)) ||
+          this.hasSuffix(cn, StringView.fromCString("_drop" as usize));
+        if (isDropCallee) {
+          let arg = stmt.firstChild;
+          while (arg != null) {
+            if (this.exprIsSelfField(arg, selfName, fieldName, 0)) return true;
+            arg = arg.next;
+          }
+        }
+      } else if (cal != null && cal.kind == NodeKind.Member) {
+        let mn = cal.nameView();
+        if ((mn.equals(StringView.fromCString("destructor" as usize)) ||
+             mn.equals(StringView.fromCString("drop" as usize))) &&
+            this.exprIsSelfField(cal.left, selfName, fieldName, 0)) {
+          return true;
+        }
+      }
+      return false;
+    }
+    if (k == NodeKind.Block) {
+      let c = stmt.firstChild;
+      while (c != null) {
+        if (this.stmtDropsField(c, selfName, fieldName, depth + 1)) return true;
+        c = c.next;
+      }
+      return false;
+    }
+    if (k == NodeKind.If) {
+      return this.stmtDropsField(stmt.right, selfName, fieldName, depth + 1) ||
+             this.stmtDropsField(stmt.extra, selfName, fieldName, depth + 1);
+    }
+    if (k == NodeKind.ExprStmt || k == NodeKind.Defer) {
+      return this.stmtDropsField(stmt.left, selfName, fieldName, depth + 1);
+    }
+    if (k == NodeKind.While) {
+      return this.stmtDropsField(stmt.right, selfName, fieldName, depth + 1);
+    }
+    if (k == NodeKind.For) {
+      return this.stmtDropsField(stmt.firstChild, selfName, fieldName, depth + 1);
+    }
+    return false;
+  }
+
+  private makeSelfFieldExpr(selfName: StringView, fieldName: StringView, line: i32, col: i32): AstNode {
+    let m = newNode(NodeKind.Member, line, col);
+    m.left = makeIdentView(selfName, line, col);
+    m.namePtr = fieldName.data as usize;
+    m.nameLen = fieldName.len as i32;
+    return m;
+  }
+
+  private makeFieldDropStmt(
+    selfName: StringView,
+    fieldName: StringView,
+    isOpt: bool,
+    isRc: bool,
+    isInlineStruct: bool,
+    dtorFnName: StringView,
+    line: i32,
+    col: i32
+  ): AstNode {
+    if (isInlineStruct && !isOpt && !isRc) {
+      let callNode = newNode(NodeKind.Call, line, col);
+      callNode.left = makeIdentView(dtorFnName, line, col);
+      appendChild(callNode, this.makeSelfFieldExpr(selfName, fieldName, line, col));
+      let cs = newNode(NodeKind.ExprStmt, line, col);
+      cs.left = callNode;
+      return cs;
+    }
+    if (isOpt) {
+      // Bind nullable field to a temp local so `if (__fd != null)` narrows cleanly for the call.
+      let tmpName = StringView.fromCString("__fd" as usize);
+      let blk = makeBlock(line, col);
+      appendChild(blk, makeLetView(tmpName, this.makeSelfFieldExpr(selfName, fieldName, line, col), line, col));
+      let callNode = newNode(NodeKind.Call, line, col);
+      if (isRc) {
+        callNode.left = makeIdent("rcRelease" as usize, 9, line, col);
+        let argCast = newNode(NodeKind.Cast, line, col);
+        argCast.left = makeIdentView(tmpName, line, col);
+        argCast.typeNode = makeType("usize" as usize, 5, line, col);
+        appendChild(callNode, argCast);
+      } else {
+        callNode.left = makeIdentView(dtorFnName, line, col);
+        appendChild(callNode, makeIdentView(tmpName, line, col));
+      }
+      let cs = newNode(NodeKind.ExprStmt, line, col);
+      cs.left = callNode;
+      let nonNull = newNode(NodeKind.Binary, line, col);
+      nonNull.op = TK_NEQ;
+      nonNull.left = makeIdentView(tmpName, line, col);
+      nonNull.right = newNode(NodeKind.Null, line, col);
+      let thenBlk = makeBlock(line, col);
+      appendChild(thenBlk, cs);
+      let guardIf = newNode(NodeKind.If, line, col);
+      guardIf.left = nonNull;
+      guardIf.right = thenBlk;
+      appendChild(blk, guardIf);
+      return blk;
+    }
+    let callNode = newNode(NodeKind.Call, line, col);
+    if (isRc) {
+      callNode.left = makeIdent("rcRelease" as usize, 9, line, col);
+      let argCast = newNode(NodeKind.Cast, line, col);
+      argCast.left = this.makeSelfFieldExpr(selfName, fieldName, line, col);
+      argCast.typeNode = makeType("usize" as usize, 5, line, col);
+      appendChild(callNode, argCast);
+    } else {
+      callNode.left = makeIdentView(dtorFnName, line, col);
+      appendChild(callNode, this.makeSelfFieldExpr(selfName, fieldName, line, col));
+    }
+    let cs = newNode(NodeKind.ExprStmt, line, col);
+    cs.left = callNode;
+    let chkCast = newNode(NodeKind.Cast, line, col);
+    chkCast.left = this.makeSelfFieldExpr(selfName, fieldName, line, col);
+    chkCast.typeNode = makeType("usize" as usize, 5, line, col);
+    let nonNull = newNode(NodeKind.Binary, line, col);
+    nonNull.op = TK_NEQ;
+    nonNull.left = chkCast;
+    nonNull.right = makeInt(0, line, col);
+    let thenBlk = makeBlock(line, col);
+    appendChild(thenBlk, cs);
+    let guardIf = newNode(NodeKind.If, line, col);
+    guardIf.left = nonNull;
+    guardIf.right = thenBlk;
+    return guardIf;
+  }
+
+  private synthesizeFieldDestructors(): void {
+    let dtorSuffix = StringView.fromCString("_destructor" as usize);
+    let ctorSuffix = StringView.fromCString("_constructor" as usize);
+    let optName = StringView.fromCString("opt" as usize);
+    let changed = true;
+    let iter = 0;
+    while (changed && iter < 16) {
+      changed = false;
+      iter += 1;
+      let d = this.prog.firstChild;
+      while (d != null) {
+        if ((d.kind == NodeKind.Class || d.kind == NodeKind.Struct) && !this.shouldSkipFieldDropType(d)) {
+          let tName = d.nameView();
+          let dtorFnName = this.joinTypeFnName(tName, dtorSuffix);
+          let existingDtor = this.findFnNamed(dtorFnName);
+          let selfName = StringView.fromCString("this" as usize);
+          if (existingDtor != null) {
+            let p0 = existingDtor.firstChild;
+            if (p0 != null && p0.nameLen > 0) selfName = p0.nameView();
+          }
+          let ctorFn = this.findFnNamed(this.joinTypeFnName(tName, ctorSuffix));
+
+          // Prepend drops as we scan fields in declaration order -> LIFO (reverse declaration) drop order!
+          let dropsHead: AstNode? = null;
+          let dropsCount = 0;
+          let f = d.firstChild;
+          while (f != null) {
+            if (f.kind == NodeKind.Field && f.typeNode != null) {
+              let fTy = f.typeNode;
+              let isOpt = false;
+              let baseTy: AstNode? = fTy;
+              if (fTy.kind == NodeKind.TypeNamed && fTy.hasName(optName) && fTy.firstChild != null) {
+                isOpt = true;
+                baseTy = fTy.firstChild;
+              }
+              if (baseTy != null && baseTy.kind == NodeKind.TypeNamed && baseTy.firstChild == null && baseTy.nameLen > 0) {
+                let ftName = baseTy.nameView();
+                let isRc = this.isRcManagedTypeName(ftName);
+                let fieldDtor = this.findDtorByName(ftName);
+                if (isRc || fieldDtor != null) {
+                  let isInlineStruct = this.isInlineValueStructName(ftName);
+                  let isBorrowed = false;
+                  if (!isRc && !isInlineStruct && ctorFn != null && ctorFn.right != null) {
+                    isBorrowed = this.stmtBorrowsField(ctorFn, ctorFn.right, f.nameView(), 0);
+                  }
+                  let alreadyDropped = false;
+                  if (existingDtor != null && existingDtor.right != null) {
+                    alreadyDropped = this.stmtDropsField(existingDtor.right, selfName, f.nameView(), 0);
+                  }
+                  if (!isBorrowed && !alreadyDropped) {
+                    let dfn = fieldDtor.fnName if fieldDtor != null else StringView.new(0, 0);
+                    let dropStmt = this.makeFieldDropStmt(
+                      selfName,
+                      f.nameView(),
+                      isOpt,
+                      isRc,
+                      isInlineStruct,
+                      dfn,
+                      d.line,
+                      d.col
+                    );
+                    dropStmt.next = dropsHead;
+                    dropsHead = dropStmt;
+                    dropsCount += 1;
+                  }
+                }
+              }
+            }
+            f = f.next;
+          }
+
+          if (dropsCount > 0) {
+            if (existingDtor != null && existingDtor.right != null) {
+              let cur = dropsHead;
+              while (cur != null) {
+                let nxt = cur.next;
+                cur.next = null;
+                appendChild(existingDtor.right, cur);
+                cur = nxt;
+              }
+              changed = true;
+            } else if (existingDtor == null) {
+              let fnNode = newNode(NodeKind.Fn, d.line, d.col);
+              fnNode.namePtr = dtorFnName.data as usize;
+              fnNode.nameLen = dtorFnName.len as i32;
+              fnNode.extPtr = d.namePtr;
+              fnNode.extLen = d.nameLen;
+              let thisParam = newNode(NodeKind.Param, d.line, d.col);
+              thisParam.namePtr = "this" as usize;
+              thisParam.nameLen = 4;
+              thisParam.typeNode = makeTypeView(tName, d.line, d.col);
+              appendChild(fnNode, thisParam);
+              let body = makeBlock(d.line, d.col);
+              let cur = dropsHead;
+              while (cur != null) {
+                let nxt = cur.next;
+                cur.next = null;
+                appendChild(body, cur);
+                cur = nxt;
+              }
+              // Chain base class destructor if synthesizing a subclass destructor.
+              if (d.kind == NodeKind.Class) {
+                let baseName = this.findClassBaseName(tName);
+                if (baseName.len > 0) {
+                  let baseDtor = this.findDtorByName(baseName);
+                  if (baseDtor != null) {
+                    let baseCall = makeCall(makeIdentView(baseDtor.fnName, d.line, d.col), d.line, d.col);
+                    let castThis = newNode(NodeKind.Cast, d.line, d.col);
+                    castThis.left = makeIdent("this" as usize, 4, d.line, d.col);
+                    castThis.typeNode = makeTypeView(baseDtor.typeName, d.line, d.col);
+                    appendChild(baseCall, castThis);
+                    let bcs = newNode(NodeKind.ExprStmt, d.line, d.col);
+                    bcs.left = baseCall;
+                    appendChild(body, bcs);
+                  }
+                }
+              }
+              fnNode.right = body;
+              appendChild(this.prog, fnNode);
+              this.dtors = DestructorEntry {
+                typeName: tName,
+                fnName: dtorFnName,
+                next: this.dtors,
+              };
+              changed = true;
+            }
+          }
+        }
+        d = d.next;
+      }
+    }
+  }
+
   public run(): void {
     this.collectDestructors();
+    this.synthesizeFieldDestructors();
     let cur = this.prog.firstChild;
     while (cur != null) {
       let d = cur;

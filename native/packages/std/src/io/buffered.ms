@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Buffered streams: `BufferedInputStream` (read/readByte/readLine) and `BufferedOutputStream` (auto-flushing RAII).
 import { copyBytes, moveBytes } from "@modelscript/std/mem/bytes";
-import { Error, ERROR_KIND_UNEXPECTED_EOF } from "@modelscript/std/core/error";
-import { Option, none, some } from "@modelscript/std/core/option";
+import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
 import { InputStream, OutputStream } from "@modelscript/std/io/stream";
@@ -32,46 +31,44 @@ export class BufferedInputStream implements InputStream {
   read(buffer: u8*, count: usize): i32 throws Error {
     if (count == 0) return 0;
     if (this.pos >= this.filled) {
-      if ((count as isize) >= this.cap) {
+      if (count >= (this.cap as usize)) {
         return this.inner.read(buffer, count);
       }
       let got = this.refill();
       if (got <= 0) return 0;
     }
-    let avail = this.filled - this.pos;
-    let take = count as isize;
-    if (avail < take) take = avail;
-    copyBytes(buffer as usize, (this.data as usize) + (this.pos as usize), take as usize);
-    this.pos += take;
+    let avail = (this.filled - this.pos) as usize;
+    let take = avail if avail < count else count;
+    copyBytes(buffer as usize, (this.data as usize) + (this.pos as usize), take);
+    this.pos += take as isize;
     return take as i32;
   }
 
-  // Returns the next byte, or `none` at EOF.
-  readByte(): Option<u8> throws Error {
+  // Returns the next byte, or `null` at EOF.
+  readByte(): u8? throws Error {
     if (this.pos >= this.filled) {
       let got = this.refill();
-      if (got <= 0) return none<u8>();
+      if (got <= 0) return null;
     }
     let b = this.data[this.pos];
     this.pos += 1;
-    return some<u8>(b);
+    return b;
   }
 
-  // Reads up to the next `\n` (stripped, along with optional `\r`), returning `none` at EOF.
-  readLine(): Option<StringView> throws Error {
+  // Reads up to the next `\n` (stripped, along with optional `\r`), returning `null` at EOF.
+  readLine(): StringView? throws Error {
     let out = new ByteBuffer(64);
     let sawAny = false;
     while (true) {
-      let opt = this.readByte();
-      if (!opt.isSome()) break;
+      let b = this.readByte();
+      if (b == null) break;
       sawAny = true;
-      let b = opt.unwrapOr(0u8);
       if (b == '\n') break;
       out.writeByte(b as i32);
     }
-    if (!sawAny) return none<StringView>();
+    if (!sawAny) return null;
     if (out.len > 0 && out.data[out.len - 1] == '\r') out.len -= 1;
-    return some<StringView>(out.toView());
+    return out.toView();
   }
 }
 
@@ -96,11 +93,11 @@ export class BufferedOutputStream implements OutputStream {
 
   write(bytes: u8*, count: usize): i32 throws Error {
     if (count == 0) return 0;
-    if ((count as isize) > this.cap) {
+    if (count > (this.cap as usize)) {
       this.flush();
-      return this.inner.writeView(StringView.new(bytes as usize, count as isize));
+      return this.inner.write(bytes, count);
     }
-    if (this.len + (count as isize) > this.cap) {
+    if (count > ((this.cap - this.len) as usize)) {
       this.flush();
     }
     copyBytes((this.data as usize) + (this.len as usize), bytes as usize, count);
@@ -126,7 +123,7 @@ export class BufferedOutputStream implements OutputStream {
           moveBytes(this.data as usize, (this.data as usize) + (written as usize), rem as usize);
           this.len = rem;
         }
-        throw Error.new(ERROR_KIND_UNEXPECTED_EOF, 0);
+        throw Error.new(ErrorKind.UnexpectedEof, 0);
       }
       written += n as isize;
     }

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { arenaInit } from "@modelscript/std/mem/arena";
 import { Vector, foldVector, mapVector, sortBy } from "@modelscript/std/coll";
-import { Option, andThenOption, mapOption, none, some } from "@modelscript/std/core";
 import { assertEqual, assertFalse, assertTrue } from "@modelscript/std/test/assert";
 
 function timesThree(x: i32): i32 {
@@ -105,63 +104,24 @@ export function test_map_and_fold_vector(): i32 {
 
 export function test_option_higher_order(): i32 {
   arenaInit(16);
-  let calls = 0;
-  let a: Option<i32> = some<i32>(21);
-  let b: Option<i32> = none<i32>();
+  let a: i32? = 21;
+  let b: i32? = null;
+  if (assertEqual(a ?? 99, 21) != 0) return 1;
+  if (assertEqual(b ?? 99, 99) != 0) return 2;
 
-  // unwrapOrElse should be lazy on `some`
-  let v1 = a.unwrapOrElse(() => {
-    calls += 1;
-    return 99;
-  });
-  if (assertEqual(v1, 21) != 0) return 1;
-  if (assertEqual(calls, 0) != 0) return 2;
+  let nf: f64? = null;
+  if (assertEqual(nf ?? 3.25, 3.25) != 0) return 3;
 
-  let v2 = b.unwrapOrElse(() => {
-    calls += 1;
-    return 99;
-  });
-  if (assertEqual(v2, 99) != 0) return 3;
-  if (assertEqual(calls, 1) != 0) return 4;
+  let m1: i32? = (a * 2) if a != null else null;
+  if (assertTrue(m1 != null) != 0) return 4;
+  if (assertEqual(m1 ?? 0, 42) != 0) return 5;
 
-  // unwrapOrElse on Option<f64>
-  let nf: Option<f64> = none<f64>();
-  if (assertEqual(nf.unwrapOrElse(() => 3.25), 3.25) != 0) return 5;
+  let m2: f64? = ((a as f64) * 0.5) if a != null else null;
+  if (assertTrue(m2 != null) != 0) return 6;
+  if (assertEqual(m2 ?? 0.0, 10.5) != 0) return 7;
 
-  // mapOption (i32 -> i32, i32 -> f64, none -> none)
-  let m1 = mapOption(a, (x: i32) => x * 2);
-  if (assertTrue(m1.isSome()) != 0) return 6;
-  if (assertEqual(m1.unwrapOr(0), 42) != 0) return 7;
-
-  let m2 = mapOption(a, (x: i32) => (x as f64) * 0.5);
-  if (assertTrue(m2.isSome()) != 0) return 8;
-  if (assertEqual(m2.unwrapOr(0.0), 10.5) != 0) return 9;
-
-  let m3 = mapOption(b, (x: i32) => x + 1);
-  if (assertTrue(m3.isNone()) != 0) return 10;
-
-  // andThenOption
-  let c1 = andThenOption(a, (x: i32) => {
-    if (x > 10) return some<i32>(x + 5);
-    return none<i32>();
-  });
-  if (assertEqual(c1.unwrapOr(-1), 26) != 0) return 11;
-
-  let c2 = andThenOption(a, (x: i32) => {
-    if (x > 100) return some<i32>(x);
-    return none<i32>();
-  });
-  if (assertTrue(c2.isNone()) != 0) return 12;
-
-  let c3 = andThenOption(b, (x: i32) => some(x * 3));
-  if (assertTrue(c3.isNone()) != 0) return 13;
-
-  // Cross-type f64 <-> i32 Option transformations
-  let mf = mapOption(some<f64>(2.5), (x: f64) => (x * 2.0) as i32);
-  if (assertEqual(mf.unwrapOr(0), 5) != 0) return 14;
-
-  let cf = andThenOption(some<i32>(3), (x: i32) => some<f64>((x as f64) * 1.5));
-  if (assertEqual(cf.unwrapOr(0.0), 4.5) != 0) return 15;
+  let m3: i32? = (b + 1) if b != null else null;
+  if (assertTrue(m3 == null) != 0) return 8;
 
   return 0;
 }
@@ -175,10 +135,10 @@ export function test_map_vector_option(): i32 {
     i += 1;
   }
 
-  // Non-capturing closure returning some<i32> / none<i32>
-  let mapped1 = mapVector<i32, Option<i32>>(nums, (x: i32) => {
-    if (x % 2 == 0) return some<i32>(x * 10);
-    return none<i32>();
+  // Non-capturing closure returning native nullable i32?
+  let mapped1 = mapVector<i32, i32?>(nums, (x: i32) => {
+    if (x % 2 == 0) return x * 10;
+    return null;
   });
   if (assertEqual(mapped1.len, 14 as isize) != 0) return 1;
 
@@ -186,22 +146,20 @@ export function test_map_vector_option(): i32 {
   while (i < 14) {
     let opt = mapped1.get(i as isize);
     if (i % 2 == 0) {
-      if (assertTrue(opt.isSome()) != 0) return 2;
-      if (assertFalse(opt.isNone()) != 0) return 3;
-      if (assertEqual(opt.unwrap(), i * 10) != 0) return 4;
+      if (assertTrue(opt != null) != 0) return 2;
+      if (assertEqual(opt ?? -1, i * 10) != 0) return 4;
     } else {
-      if (assertTrue(opt.isNone()) != 0) return 5;
-      if (assertFalse(opt.isSome()) != 0) return 6;
+      if (assertTrue(opt == null) != 0) return 5;
     }
     i += 1;
   }
 
-  // Capturing closure returning some<i32> / none<i32>
+  // Capturing closure returning native nullable i32?
   let offset = 100;
   let threshold = 5;
-  let mapped2 = mapVector<i32, Option<i32>>(nums, (x: i32) => {
-    if (x >= threshold) return some<i32>(x + offset);
-    return none<i32>();
+  let mapped2 = mapVector<i32, i32?>(nums, (x: i32) => {
+    if (x >= threshold) return x + offset;
+    return null;
   });
   if (assertEqual(mapped2.len, 14 as isize) != 0) return 7;
 
@@ -209,12 +167,10 @@ export function test_map_vector_option(): i32 {
   while (i < 14) {
     let opt = mapped2.get(i as isize);
     if (i >= 5) {
-      if (assertTrue(opt.isSome()) != 0) return 8;
-      if (assertFalse(opt.isNone()) != 0) return 9;
-      if (assertEqual(opt.unwrap(), i + 100) != 0) return 10;
+      if (assertTrue(opt != null) != 0) return 8;
+      if (assertEqual(opt ?? -1, i + 100) != 0) return 10;
     } else {
-      if (assertTrue(opt.isNone()) != 0) return 11;
-      if (assertFalse(opt.isSome()) != 0) return 12;
+      if (assertTrue(opt == null) != 0) return 11;
     }
     i += 1;
   }
@@ -237,20 +193,10 @@ export function test_generic_methods_and_sort_by(): i32 {
   // Elements > 4.0 from [1.5, 3.0, 4.5, 6.0, 7.5, 9.0] sum to 27.0
   if (assertEqual(scaledSum, 27.0) != 0) return 1;
 
-  // Inferred <U> on Vector<T>.map + Option<T>.map<U> + Option<T>.andThen<U>
+  // Inferred <U> on Vector<T>.map
   let mapped = v.map((x: i32) => x * 10);
   if (assertEqual(mapped.len, 6 as isize) != 0) return 2;
   if (assertEqual(mapped.get(5), 60) != 0) return 3;
-
-  let baseOpt = some<i32>(7);
-  let bias = 3;
-  let o1 = baseOpt
-    .map<i32>((x: i32) => x + bias)
-    .andThen<i32>((x: i32) => some<i32>(x * 2) if x >= 10 else none<i32>());
-  if (assertEqual(o1.unwrapOr(-1), 20) != 0) return 4;
-
-  let oEmpty = none<i32>().map<f64>((x: i32) => (x as f64) * 2.0);
-  if (assertTrue(oEmpty.isNone()) != 0) return 5;
 
   // sortBy<T> on > 16 elements (quicksort path) + Vector<T>.sortBy (<= 16 insertion path)
   let unsorted = new Vector<i32>(24);

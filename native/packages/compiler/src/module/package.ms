@@ -171,10 +171,10 @@ function resolveExportTarget(json: StringView, valPos: isize): StringView {
     if (state.target.isValid() && state.target.len > 0) {
       v = findJsonObjKey(json, pos, state.target);
     }
-    if (v < 0) v = findJsonObjKey(json, pos, StringView.new("wasm" as usize, 4));
-    if (v < 0) v = findJsonObjKey(json, pos, StringView.new("default" as usize, 7));
-    if (v < 0) v = findJsonObjKey(json, pos, StringView.new("node" as usize, 4));
-    if (v < 0) v = findJsonObjKey(json, pos, StringView.new("import" as usize, 6));
+    if (v < 0) v = findJsonObjKey(json, pos, "wasm");
+    if (v < 0) v = findJsonObjKey(json, pos, "default");
+    if (v < 0) v = findJsonObjKey(json, pos, "node");
+    if (v < 0) v = findJsonObjKey(json, pos, "import");
     if (v >= 0) {
       return resolveExportTarget(json, v);
     }
@@ -255,31 +255,34 @@ function matchWildcardExport(json: StringView, exportsPos: isize, sub: StringVie
 }
 
 function resolveInPackageDir(pkgDir: StringView, pkgJson: StringView, sub: StringView): StringView {
-  let exportsPos = findJsonObjKey(pkgJson, 0, StringView.new("exports" as usize, 7));
+  let exportsPos = findJsonObjKey(pkgJson, 0, "exports");
   if (exportsPos >= 0) {
-    let ch = pkgJson.data[skipJsonWs(pkgJson, exportsPos)] as i32;
-    if (ch == '"' && sub.len == 1 && (sub.data[0] as i32) == '.') {
-      let t = readJsonStringAt(pkgJson, exportsPos);
-      if (t.isValid() && t.len > 0) {
-        return joinPaths(pkgDir, t);
-      }
-    } else if (ch == '{') {
-      let exactPos = findJsonObjKey(pkgJson, exportsPos, sub);
-      if (exactPos >= 0) {
-        let t = resolveExportTarget(pkgJson, exactPos);
+    let wsPos = skipJsonWs(pkgJson, exportsPos);
+    if (wsPos < pkgJson.len) {
+      let ch = pkgJson.data[wsPos] as i32;
+      if (ch == '"' && sub == ".") {
+        let t = readJsonStringAt(pkgJson, exportsPos);
         if (t.isValid() && t.len > 0) {
           return joinPaths(pkgDir, t);
         }
-      }
-      let wild = matchWildcardExport(pkgJson, exportsPos, sub);
-      if (wild.isValid() && wild.len > 0) {
-        return joinPaths(pkgDir, wild);
+      } else if (ch == '{') {
+        let exactPos = findJsonObjKey(pkgJson, exportsPos, sub);
+        if (exactPos >= 0) {
+          let t = resolveExportTarget(pkgJson, exactPos);
+          if (t.isValid() && t.len > 0) {
+            return joinPaths(pkgDir, t);
+          }
+        }
+        let wild = matchWildcardExport(pkgJson, exportsPos, sub);
+        if (wild.isValid() && wild.len > 0) {
+          return joinPaths(pkgDir, wild);
+        }
       }
     }
   }
   // Fallback: main when subpath == "."
-  if (sub.len == 1 && (sub.data[0] as i32) == '.') {
-    let mainPos = findJsonObjKey(pkgJson, 0, StringView.new("main" as usize, 4));
+  if (sub == ".") {
+    let mainPos = findJsonObjKey(pkgJson, 0, "main");
     if (mainPos >= 0) {
       let t = readJsonStringAt(pkgJson, mainPos);
       if (t.isValid() && t.len > 0) {
@@ -306,7 +309,7 @@ function splitPackageSpecifierifier(spec: StringView): PackageSpecifier {
     }
   }
   if (splitIdx < 0) {
-    return PackageSpecifier { pkgName: spec, subpath: StringView.new("." as usize, 1) };
+    return PackageSpecifier { pkgName: spec, subpath: "." };
   }
   let restLen = spec.len - splitIdx; // includes leading '/'
   let subBuf = alloc(restLen + 2) as u8*;
@@ -335,12 +338,12 @@ export function resolvePackageImport(fromFile: StringView, spec: StringView): St
 
   let curDirData = fromFile.data;
   let curDirLen = dirLen;
-  let pkgJsonRel = StringView.new("package.json" as usize, 12);
-  let packagesRel = StringView.new("packages" as usize, 8);
-  let lockRel = StringView.new(".modelscript/lock.json" as usize, 22);
-  let nameKey = StringView.new("name" as usize, 4);
-  let pkgsKey = StringView.new("packages" as usize, 8);
-  let pathKey = StringView.new("path" as usize, 4);
+  let pkgJsonRel: StringView = "package.json";
+  let packagesRel: StringView = "packages";
+  let lockRel: StringView = ".modelscript/lock.json";
+  let nameKey: StringView = "name";
+  let pkgsKey: StringView = "packages";
+  let pathKey: StringView = "path";
 
   // Short folder name for workspace lookup (`@scope/std` -> `std`, `foo` -> `foo`)
   let shortName = parsed.pkgName;
@@ -353,7 +356,7 @@ export function resolvePackageImport(fromFile: StringView, spec: StringView): St
 
   // Walk up directories looking for package.json, packages/<pkg>/package.json, or .modelscript/lock.json
   for (let step = 0; step < 16; step++) {
-    let curDir = StringView.fromBytes(curDirData, curDirLen) if curDirLen > 0 else StringView.new("." as usize, 1);
+    let curDir: StringView = StringView.fromBytes(curDirData, curDirLen) if curDirLen > 0 else ".";
     let pkgJson = readFileToStringView(joinPaths(curDir, pkgJsonRel));
     if (pkgJson.isValid() && pkgJson.len > 0) {
       let namePos = findJsonObjKey(pkgJson, 0, nameKey);

@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Synchronized unbounded FIFO channel (`Channel<T>`). Non-blocking by design: `tryReceive` returns `none` when empty.
+// Synchronized unbounded FIFO channel (`Channel<T>`). Non-blocking by design: `tryReceive` returns `null` when empty.
 import { Deque } from "@modelscript/std/coll/deque";
-import { Option } from "@modelscript/std/core/option";
 import { Mutex, MutexGuard } from "./mutex";
 
 export class Channel<T> {
-  queue: Deque<T>;
-  closed: bool;
+  private queue: Deque<T>;
+  private closed: bool;
   private lock: Mutex;
 
   constructor() {
@@ -23,7 +22,7 @@ export class Channel<T> {
     return true;
   }
 
-  tryReceive(): Option<T> {
+  tryReceive(): T? {
     let _guard = new MutexGuard(this.lock);
     return this.queue.popFront();
   }

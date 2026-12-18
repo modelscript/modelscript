@@ -2,7 +2,7 @@
 // Stream types and helpers (`@modelscript/std/io/stream`).
 //
 // `InputStream` / `OutputStream` are real interface types with `throws Error` error-return semantics.
-import { Error, ERROR_KIND_UNEXPECTED_EOF } from "@modelscript/std/core/error";
+import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
@@ -11,15 +11,25 @@ export interface InputStream {
   // Reads at most `len` bytes. Returns the count (0 = end of stream).
   read(buffer: u8*, len: usize): i32 throws Error;
 
+  // Reads into a fat byte slice. Returns the count (0 = end of stream).
+  readSlice(buffer: u8[]): i32 throws Error {
+    return this.read(buffer.data, buffer.len as usize);
+  }
+
   // Fills exactly `len` bytes, or throws `UnexpectedEof`.
   readExact(buffer: u8*, len: usize): i32 throws Error {
     let done: usize = 0;
     while (done < len) {
       let n = this.read(((buffer as usize) + done) as u8*, len - done);
-      if (n <= 0) throw Error.new(ERROR_KIND_UNEXPECTED_EOF, 0);
+      if (n <= 0) throw Error.new(ErrorKind.UnexpectedEof, 0);
       done += n as usize;
     }
     return done as i32;
+  }
+
+  // Fills the entire fat byte slice, or throws `UnexpectedEof`.
+  readExactSlice(buffer: u8[]): i32 throws Error {
+    return this.readExact(buffer.data, buffer.len as usize);
   }
 
   // Reads until end of stream into a NUL-terminated arena buffer.
@@ -47,12 +57,17 @@ export interface OutputStream {
   write(data: u8*, len: usize): i32 throws Error;
   flush(): void throws Error;
 
+  // Writes bytes from a fat byte slice. Returns the count accepted.
+  writeSlice(bytes: u8[]): i32 throws Error {
+    return this.write(bytes.data, bytes.len as usize);
+  }
+
   // Writes every byte of `view`, looping over short writes.
   writeView(view: StringView): i32 throws Error {
     let done: isize = 0;
     while (done < view.len) {
       let n = this.write(((view.data as usize) + (done as usize)) as u8*, (view.len - done) as usize);
-      if (n <= 0) throw Error.new(ERROR_KIND_UNEXPECTED_EOF, 0);
+      if (n <= 0) throw Error.new(ErrorKind.UnexpectedEof, 0);
       done += n as isize;
     }
     return done as i32;

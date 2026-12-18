@@ -45,15 +45,51 @@ import {
   TY_ERROR,
   TY_F32,
   TY_F64,
+  TY_I16,
   TY_I32,
   TY_I64,
+  TY_I8,
   TY_NEVER,
   TY_STR,
+  TY_U16,
   TY_U32,
   TY_U64,
   TY_U8,
   TY_USIZE,
+  TY_V128,
+  TY_F32X4,
+  TY_F64X2,
+  TY_I32X4,
   TY_VOID,
+  isSimdVecType,
+  BUILTIN_SIMD_LOAD128,
+  BUILTIN_SIMD_STORE128,
+  BUILTIN_F32X4_SPLAT,
+  BUILTIN_F32X4_ADD,
+  BUILTIN_F32X4_SUB,
+  BUILTIN_F32X4_MUL,
+  BUILTIN_F32X4_DIV,
+  BUILTIN_F32X4_MIN,
+  BUILTIN_F32X4_MAX,
+  BUILTIN_F32X4_EXTRACT,
+  BUILTIN_F64X2_SPLAT,
+  BUILTIN_F64X2_ADD,
+  BUILTIN_F64X2_SUB,
+  BUILTIN_F64X2_MUL,
+  BUILTIN_F64X2_DIV,
+  BUILTIN_F64X2_EXTRACT,
+  BUILTIN_I32X4_SPLAT,
+  BUILTIN_I32X4_ADD,
+  BUILTIN_I32X4_SUB,
+  BUILTIN_I32X4_MUL,
+  BUILTIN_I32X4_AND,
+  BUILTIN_I32X4_OR,
+  BUILTIN_I32X4_XOR,
+  BUILTIN_I32X4_EXTRACT,
+  BUILTIN_V128_AND,
+  BUILTIN_V128_OR,
+  BUILTIN_V128_XOR,
+  BUILTIN_V128_NOT,
   BUILTIN_ATOMIC_ADD,
   BUILTIN_ATOMIC_AND,
   BUILTIN_ATOMIC_CAS,
@@ -70,13 +106,46 @@ import {
   BUILTIN_ATOMIC_XOR,
   BUILTIN_CALL_INDIRECT1,
   BUILTIN_CALL_INDIRECT_RANGE,
+  BUILTIN_CALL_PTR,
   BUILTIN_CHANGETYPE,
+  BUILTIN_CLI,
+  BUILTIN_EMBED_BYTES,
   BUILTIN_FENCE,
+  BUILTIN_HLT,
+  BUILTIN_INB,
+  BUILTIN_INL,
+  BUILTIN_INT_TRIGGER,
+  BUILTIN_INVLPG,
+  BUILTIN_INW,
   BUILTIN_IO_BARRIER,
+  BUILTIN_LGDT,
+  BUILTIN_LIDT,
   BUILTIN_LOAD,
+  BUILTIN_LOCAL_ID_X,
+  BUILTIN_LTR,
+  BUILTIN_MS_PROP_COUNT,
+  BUILTIN_MS_PROP_PTR,
+  BUILTIN_MS_SYM_COUNT,
+  BUILTIN_MS_SYM_PTR,
+  BUILTIN_OUTB,
+  BUILTIN_OUTL,
+  BUILTIN_OUTW,
+  BUILTIN_RDMSR,
+  BUILTIN_RDTSC,
+  BUILTIN_READ_CR2,
+  BUILTIN_READ_CR3,
+  BUILTIN_SET_BASEPRI,
   BUILTIN_STACK_ALLOC,
+  BUILTIN_STI,
   BUILTIN_STORE,
+  BUILTIN_SUBGROUP_BALLOT,
+  BUILTIN_SUBGROUP_ID,
+  BUILTIN_SUBGROUP_REDUCE_ADD_F32,
+  BUILTIN_SUBGROUP_SHUFFLE_F32,
   BUILTIN_SYMBOLIC,
+  BUILTIN_SYSCALL,
+  BUILTIN_TARGET_MODE,
+  BUILTIN_THREAD_ID,
   BUILTIN_THREAD_ID_X,
   BUILTIN_THREAD_ID_Y,
   BUILTIN_THREAD_ID_Z,
@@ -84,6 +153,12 @@ import {
   BUILTIN_TRAP,
   BUILTIN_VOLATILE_LOAD,
   BUILTIN_VOLATILE_STORE,
+  BUILTIN_WORKGROUP_BARRIER,
+  BUILTIN_WORKGROUP_ID_X,
+  BUILTIN_WORKGROUP_LOAD_F32,
+  BUILTIN_WORKGROUP_STORE_F32,
+  BUILTIN_WRITE_CR3,
+  BUILTIN_WRMSR,
 } from "../ir/types";
 import {
   CheckContext,
@@ -91,8 +166,35 @@ import {
 } from "../ir/symbols";
 import { CheckError, checkError, checkErrorCode } from "./diag";
 
+function isCompatibleSimdVec(expected: i32, actual: i32): bool {
+  if (actual == TY_ERROR) return true;
+  if (expected == TY_V128) return isSimdVecType(actual);
+  return actual == expected || actual == TY_V128;
+}
+
+function isSimdFloatLit(n: AstNode): bool {
+  if (n.kind == NodeKind.Float) return true;
+  return n.kind == NodeKind.Unary && n.op == TK_MINUS && n.left != null && n.left.kind == NodeKind.Float;
+}
+
+function isSimdIntCompat(ty: i32): bool {
+  return (
+    ty == TY_I32 ||
+    ty == TY_U32 ||
+    ty == TY_I8 ||
+    ty == TY_U8 ||
+    ty == TY_I16 ||
+    ty == TY_U16 ||
+    ty == TY_USIZE
+  );
+}
+
 function isValidAtomicElemType(ty: i32): bool {
   return (
+    ty == TY_I8 ||
+    ty == TY_U8 ||
+    ty == TY_I16 ||
+    ty == TY_U16 ||
     ty == TY_I32 ||
     ty == TY_U32 ||
     ty == TY_I64 ||
@@ -101,8 +203,18 @@ function isValidAtomicElemType(ty: i32): bool {
   );
 }
 
+function countBuiltinArgs(fc: AstNode?): i32 {
+  let n = 0;
+  let cur = fc;
+  while (cur != null) {
+    n += 1;
+    cur = cur.next;
+  }
+  return n;
+}
+
 export extend CheckContext {
-  checkAtomicTypes(node: AstNode, ty: i32, fc: AstNode?, checkValArg: bool): i32 {
+  checkAtomicTypes(node: AstNode, ty: i32, fc: AstNode?, valArgCount: i32): i32 {
     let physTy = this.unwrapPhysicalType(ty);
     if (physTy != TY_ERROR && !isValidAtomicElemType(physTy)) {
       checkErrorCode(node, CheckError.TypeMismatch, TY_I32, physTy);
@@ -112,13 +224,26 @@ export extend CheckContext {
       checkErrorCode(fc, CheckError.TypeMismatch, TY_USIZE, fc.resolvedType);
       return TY_ERROR;
     }
-    if (checkValArg && node.extra == null && fc != null && fc.resolvedType == TY_USIZE) {
-      let valArg = fc.next;
-      if (valArg != null && valArg.resolvedType != TY_ERROR) {
-        let vPhys = this.unwrapPhysicalType(valArg.resolvedType);
-        if (!isValidAtomicElemType(vPhys)) {
-          checkErrorCode(valArg, CheckError.TypeMismatch, TY_I32, vPhys);
-          return TY_ERROR;
+    if (valArgCount > 0 && fc != null) {
+      let valArg1 = fc.next;
+      if (node.extra == null && fc.resolvedType == TY_USIZE) {
+        if (valArg1 != null && valArg1.resolvedType != TY_ERROR) {
+          let vPhys = this.unwrapPhysicalType(valArg1.resolvedType);
+          if (!isValidAtomicElemType(vPhys)) {
+            checkErrorCode(valArg1, CheckError.TypeMismatch, TY_I32, vPhys);
+            return TY_ERROR;
+          }
+        }
+      }
+      if (physTy == TY_I64 || physTy == TY_U64) {
+        if (valArg1 != null && valArg1.kind == NodeKind.Int) {
+          valArg1.resolvedType = physTy;
+        }
+        if (valArgCount >= 2 && valArg1 != null) {
+          let valArg2 = valArg1.next;
+          if (valArg2 != null && valArg2.kind == NodeKind.Int) {
+            valArg2.resolvedType = physTy;
+          }
         }
       }
     }
@@ -159,12 +284,19 @@ export extend CheckContext {
     if (bytesSliceEqual(cp, cl, "atomicLoad" as usize, 10)) {
       let ex = node.extra;
       let fc = node.firstChild;
+      let nArgs = countBuiltinArgs(fc);
+      if (nArgs < 1 || nArgs > 2) {
+        checkErrorCode(node, CheckError.ArityMismatch, 0, 0);
+        node.resolvedIdx = BUILTIN_ATOMIC_LOAD;
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
       let ty = this.resolveTypeNode(ex) if ex != null else TY_I32;
       if (ex == null && fc != null) {
         let pTy = fc.resolvedType;
         if (isPtrType(pTy)) ty = ptrElemType(pTy);
       }
-      let physTy = this.checkAtomicTypes(node, ty, fc, false);
+      let physTy = this.checkAtomicTypes(node, ty, fc, 0);
       if (physTy == TY_ERROR) {
         node.resolvedIdx = BUILTIN_ATOMIC_LOAD;
         node.resolvedType = TY_ERROR;
@@ -179,12 +311,19 @@ export extend CheckContext {
     if (bytesSliceEqual(cp, cl, "atomicStore" as usize, 11)) {
       let ex = node.extra;
       let fc = node.firstChild;
+      let nArgs = countBuiltinArgs(fc);
+      if (nArgs < 2 || nArgs > 3) {
+        checkErrorCode(node, CheckError.ArityMismatch, 0, 0);
+        node.resolvedIdx = BUILTIN_ATOMIC_STORE;
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
       let ty = this.resolveTypeNode(ex) if ex != null else TY_I32;
       if (ex == null && fc != null) {
         let pTy = fc.resolvedType;
         if (isPtrType(pTy)) ty = ptrElemType(pTy);
       }
-      let physTy = this.checkAtomicTypes(node, ty, fc, true);
+      let physTy = this.checkAtomicTypes(node, ty, fc, 1);
       if (ex != null && physTy != TY_ERROR) ex.resolvedType = physTy;
       node.resolvedIdx = BUILTIN_ATOMIC_STORE;
       node.resolvedType = TY_VOID;
@@ -194,12 +333,19 @@ export extend CheckContext {
     if (bytesSliceEqual(cp, cl, "atomicCas" as usize, 9)) {
       let ex = node.extra;
       let fc = node.firstChild;
+      let nArgs = countBuiltinArgs(fc);
+      if (nArgs < 3 || nArgs > 4) {
+        checkErrorCode(node, CheckError.ArityMismatch, 0, 0);
+        node.resolvedIdx = BUILTIN_ATOMIC_CAS;
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
       let ty = this.resolveTypeNode(ex) if ex != null else TY_I32;
       if (ex == null && fc != null) {
         let pTy = fc.resolvedType;
         if (isPtrType(pTy)) ty = ptrElemType(pTy);
       }
-      let physTy = this.checkAtomicTypes(node, ty, fc, true);
+      let physTy = this.checkAtomicTypes(node, ty, fc, 2);
       if (physTy == TY_ERROR) {
         node.resolvedIdx = BUILTIN_ATOMIC_CAS;
         node.resolvedType = TY_ERROR;
@@ -214,12 +360,19 @@ export extend CheckContext {
     if (bytesSliceEqual(cp, cl, "atomicAdd" as usize, 9)) {
       let ex = node.extra;
       let fc = node.firstChild;
+      let nArgs = countBuiltinArgs(fc);
+      if (nArgs < 2 || nArgs > 3) {
+        checkErrorCode(node, CheckError.ArityMismatch, 0, 0);
+        node.resolvedIdx = BUILTIN_ATOMIC_ADD;
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
       let ty = this.resolveTypeNode(ex) if ex != null else TY_I32;
       if (ex == null && fc != null) {
         let pTy = fc.resolvedType;
         if (isPtrType(pTy)) ty = ptrElemType(pTy);
       }
-      let physTy = this.checkAtomicTypes(node, ty, fc, true);
+      let physTy = this.checkAtomicTypes(node, ty, fc, 1);
       if (physTy == TY_ERROR) {
         node.resolvedIdx = BUILTIN_ATOMIC_ADD;
         node.resolvedType = TY_ERROR;
@@ -232,6 +385,13 @@ export extend CheckContext {
     }
     // fence(order) -> -24
     if (bytesSliceEqual(cp, cl, "fence" as usize, 5)) {
+      let nArgs = countBuiltinArgs(node.firstChild);
+      if (nArgs > 1) {
+        checkErrorCode(node, CheckError.ArityMismatch, 0, 0);
+        node.resolvedIdx = BUILTIN_FENCE;
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
       node.resolvedIdx = BUILTIN_FENCE;
       node.resolvedType = TY_VOID;
       return TY_VOID;
@@ -239,6 +399,13 @@ export extend CheckContext {
     // atomicWait32(ptr, expected, timeoutNs) -> -25
     if (bytesSliceEqual(cp, cl, "atomicWait32" as usize, 12)) {
       let fc = node.firstChild;
+      let nArgs = countBuiltinArgs(fc);
+      if (nArgs < 2 || nArgs > 3) {
+        checkErrorCode(node, CheckError.ArityMismatch, 0, 0);
+        node.resolvedIdx = BUILTIN_ATOMIC_WAIT;
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
       if (fc != null && isTypedPtr(fc.resolvedType)) {
         let ePhys = this.unwrapPhysicalType(ptrElemType(fc.resolvedType));
         if (ePhys != TY_ERROR && ePhys != TY_I32 && ePhys != TY_U32 && ePhys != TY_USIZE) {
@@ -252,6 +419,13 @@ export extend CheckContext {
     // atomicNotify(ptr, count) -> -26
     if (bytesSliceEqual(cp, cl, "atomicNotify" as usize, 12)) {
       let fc = node.firstChild;
+      let nArgs = countBuiltinArgs(fc);
+      if (nArgs < 1 || nArgs > 2) {
+        checkErrorCode(node, CheckError.ArityMismatch, 0, 0);
+        node.resolvedIdx = BUILTIN_ATOMIC_NOTIFY;
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
       if (fc != null && isTypedPtr(fc.resolvedType)) {
         let ePhys = this.unwrapPhysicalType(ptrElemType(fc.resolvedType));
         if (ePhys != TY_ERROR && ePhys != TY_I32 && ePhys != TY_U32 && ePhys != TY_USIZE) {
@@ -288,12 +462,19 @@ export extend CheckContext {
     if (rmwIdx != 0) {
       let ex = node.extra;
       let fc = node.firstChild;
+      let nArgs = countBuiltinArgs(fc);
+      if (nArgs < 2 || nArgs > 3) {
+        checkErrorCode(node, CheckError.ArityMismatch, 0, 0);
+        node.resolvedIdx = rmwIdx;
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
       let ty = this.resolveTypeNode(ex) if ex != null else TY_I32;
       if (ex == null && fc != null) {
         let pTy = fc.resolvedType;
         if (isPtrType(pTy)) ty = ptrElemType(pTy);
       }
-      let physTy = this.checkAtomicTypes(node, ty, fc, true);
+      let physTy = this.checkAtomicTypes(node, ty, fc, 1);
       if (physTy == TY_ERROR) {
         node.resolvedIdx = rmwIdx;
         node.resolvedType = TY_ERROR;
@@ -307,29 +488,42 @@ export extend CheckContext {
     // atomicWait64(ptr, expected, timeoutNs) -> -52
     if (bytesSliceEqual(cp, cl, "atomicWait64" as usize, 12)) {
       let fc = node.firstChild;
+      let nArgs = countBuiltinArgs(fc);
+      if (nArgs < 2 || nArgs > 3) {
+        checkErrorCode(node, CheckError.ArityMismatch, 0, 0);
+        node.resolvedIdx = BUILTIN_ATOMIC_WAIT64;
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
       if (fc != null && isTypedPtr(fc.resolvedType)) {
         let ePhys = this.unwrapPhysicalType(ptrElemType(fc.resolvedType));
         if (ePhys != TY_ERROR && ePhys != TY_I64 && ePhys != TY_U64) {
           checkErrorCode(fc, CheckError.TypeMismatch, TY_I64, ePhys);
         }
       }
+      if (fc != null) {
+        let expArg = fc.next;
+        if (expArg != null && expArg.kind == NodeKind.Int) {
+          expArg.resolvedType = TY_I64;
+        }
+      }
       node.resolvedIdx = BUILTIN_ATOMIC_WAIT64;
       node.resolvedType = TY_I32;
       return TY_I32;
     }
-    // subgroup_ballot(pred) -> -53
+    // subgroup_ballot(pred) -> BUILTIN_SUBGROUP_BALLOT (-53)
     if (bytesSliceEqual(cp, cl, "subgroup_ballot" as usize, 15)) {
-      node.resolvedIdx = -53;
+      node.resolvedIdx = BUILTIN_SUBGROUP_BALLOT;
       node.resolvedType = TY_I32;
       return TY_I32;
     }
-    // threadId() -> -54
+    // threadId() -> BUILTIN_THREAD_ID (-54)
     if (bytesSliceEqual(cp, cl, "threadId" as usize, 8)) {
-      node.resolvedIdx = -54;
+      node.resolvedIdx = BUILTIN_THREAD_ID;
       node.resolvedType = TY_I32;
       return TY_I32;
     }
-    // callIndirect1(fnPtr, arg0) -> -55
+    // callIndirect1(fnPtr, arg0) -> BUILTIN_CALL_INDIRECT1 (-55)
     if (bytesSliceEqual(cp, cl, "callIndirect1" as usize, 13)) {
       if (node.typeNode != null) {
         let fnTy = this.resolveTypeNode(node.typeNode);
@@ -341,85 +535,88 @@ export extend CheckContext {
       node.resolvedType = TY_I32;
       return TY_I32;
     }
-    // callIndirectRange(fnPtr, lo, hi, this) -> -56
+    // callIndirectRange(fnPtr, lo, hi, this) -> BUILTIN_CALL_INDIRECT_RANGE (-56)
     if (cl == 17 && bytesSliceEqual(cp, 6, "callIn" as usize, 6) && bytesSliceEqual(cp + 6, 10, "directRang" as usize, 10) && (cp as u8*)[16] == 'e') {
       node.resolvedIdx = BUILTIN_CALL_INDIRECT_RANGE;
       node.resolvedType = TY_I32;
       return TY_I32;
     }
-    // workgroupLoadF32(idx) -> -39
+    // workgroupLoadF32(idx) -> BUILTIN_WORKGROUP_LOAD_F32 (-39)
     if (bytesSliceEqual(cp, cl, "workgroupLoadF32" as usize, 16)) {
-      node.resolvedIdx = -39;
+      node.resolvedIdx = BUILTIN_WORKGROUP_LOAD_F32;
       node.resolvedType = TY_F32;
       return TY_F32;
     }
-    // workgroupStoreF32(idx, val) -> -40
+    // workgroupStoreF32(idx, val) -> BUILTIN_WORKGROUP_STORE_F32 (-40)
     if (bytesSliceEqual(cp, cl, "workgroupStoreF32" as usize, 17)) {
-      node.resolvedIdx = -40;
+      node.resolvedIdx = BUILTIN_WORKGROUP_STORE_F32;
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
     // thread_id_x / y / z -> BUILTIN_THREAD_ID_X / Y / Z
     if (cl == 11 && bytesSliceEqual(cp, 10, "thread_id_" as usize, 10)) {
-      let axis = (cp as u8*)[10];
-      if (axis == 'x') { node.resolvedIdx = BUILTIN_THREAD_ID_X; node.resolvedType = TY_I32; return TY_I32; }
-      if (axis == 'y') { node.resolvedIdx = BUILTIN_THREAD_ID_Y; node.resolvedType = TY_I32; return TY_I32; }
-      if (axis == 'z') { node.resolvedIdx = BUILTIN_THREAD_ID_Z; node.resolvedType = TY_I32; return TY_I32; }
+      let axis = (cp as u8*)[10] as i32;
+      switch (axis) {
+        case 'x': { node.resolvedIdx = BUILTIN_THREAD_ID_X; node.resolvedType = TY_I32; return TY_I32; }
+        case 'y': { node.resolvedIdx = BUILTIN_THREAD_ID_Y; node.resolvedType = TY_I32; return TY_I32; }
+        case 'z': { node.resolvedIdx = BUILTIN_THREAD_ID_Z; node.resolvedType = TY_I32; return TY_I32; }
+        default: break;
+      }
     }
-    // workgroup_id_x -> -33
+    // workgroup_id_x -> BUILTIN_WORKGROUP_ID_X (-33)
     if (bytesSliceEqual(cp, cl, "workgroup_id_x" as usize, 14)) {
-      node.resolvedIdx = -33;
+      node.resolvedIdx = BUILTIN_WORKGROUP_ID_X;
       node.resolvedType = TY_I32;
       return TY_I32;
     }
-    // local_id_x -> -34
+    // local_id_x -> BUILTIN_LOCAL_ID_X (-34)
     if (bytesSliceEqual(cp, cl, "local_id_x" as usize, 10)) {
-      node.resolvedIdx = -34;
+      node.resolvedIdx = BUILTIN_LOCAL_ID_X;
       node.resolvedType = TY_I32;
       return TY_I32;
     }
-    // subgroup_id -> -35
+    // subgroup_id -> BUILTIN_SUBGROUP_ID (-35)
     if (bytesSliceEqual(cp, cl, "subgroup_id" as usize, 11)) {
-      node.resolvedIdx = -35;
+      node.resolvedIdx = BUILTIN_SUBGROUP_ID;
       node.resolvedType = TY_I32;
       return TY_I32;
     }
-    // workgroup_barrier -> -36
+    // workgroup_barrier -> BUILTIN_WORKGROUP_BARRIER (-36)
     if (bytesSliceEqual(cp, cl, "workgroup_barrier" as usize, 17)) {
-      node.resolvedIdx = -36;
+      node.resolvedIdx = BUILTIN_WORKGROUP_BARRIER;
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // subgroup_reduce_add_f32 -> -37
+    // subgroup_reduce_add_f32 -> BUILTIN_SUBGROUP_REDUCE_ADD_F32 (-37)
     if (bytesSliceEqual(cp, cl, "subgroup_reduce_add_f32" as usize, 23)) {
-      node.resolvedIdx = -37;
+      node.resolvedIdx = BUILTIN_SUBGROUP_REDUCE_ADD_F32;
       node.resolvedType = TY_F32;
       return TY_F32;
     }
-    // subgroup_shuffle_f32 -> -38
+    // subgroup_shuffle_f32 -> BUILTIN_SUBGROUP_SHUFFLE_F32 (-38)
     if (bytesSliceEqual(cp, cl, "subgroup_shuffle_f32" as usize, 20)) {
-      node.resolvedIdx = -38;
+      node.resolvedIdx = BUILTIN_SUBGROUP_SHUFFLE_F32;
       node.resolvedType = TY_F32;
       return TY_F32;
     }
     // __ms_sym_ptr() -> -41, __ms_sym_count() -> -42, __ms_prop_ptr() -> -43, __ms_prop_count() -> -44
     if (bytesSliceEqual(cp, cl, "__ms_sym_ptr" as usize, 12)) {
-      node.resolvedIdx = -41;
+      node.resolvedIdx = BUILTIN_MS_SYM_PTR;
       node.resolvedType = TY_USIZE;
       return TY_USIZE;
     }
     if (bytesSliceEqual(cp, cl, "__ms_sym_count" as usize, 14)) {
-      node.resolvedIdx = -42;
+      node.resolvedIdx = BUILTIN_MS_SYM_COUNT;
       node.resolvedType = TY_I32;
       return TY_I32;
     }
     if (bytesSliceEqual(cp, cl, "__ms_prop_ptr" as usize, 13)) {
-      node.resolvedIdx = -43;
+      node.resolvedIdx = BUILTIN_MS_PROP_PTR;
       node.resolvedType = TY_USIZE;
       return TY_USIZE;
     }
     if (bytesSliceEqual(cp, cl, "__ms_prop_count" as usize, 15)) {
-      node.resolvedIdx = -44;
+      node.resolvedIdx = BUILTIN_MS_PROP_COUNT;
       node.resolvedType = TY_I32;
       return TY_I32;
     }
@@ -458,153 +655,153 @@ export extend CheckContext {
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // inb(port) -> -63
+    // inb(port) -> BUILTIN_INB (-63)
     if (bytesSliceEqual(cp, cl, "inb" as usize, 3)) {
-      node.resolvedIdx = -63;
+      node.resolvedIdx = BUILTIN_INB;
       node.resolvedType = TY_U8;
       return TY_U8;
     }
-    // outb(port, val) -> -64
+    // outb(port, val) -> BUILTIN_OUTB (-64)
     if (bytesSliceEqual(cp, cl, "outb" as usize, 4)) {
-      node.resolvedIdx = -64;
+      node.resolvedIdx = BUILTIN_OUTB;
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // cli() -> -65
+    // cli() -> BUILTIN_CLI (-65)
     if (bytesSliceEqual(cp, cl, "cli" as usize, 3)) {
-      node.resolvedIdx = -65;
+      node.resolvedIdx = BUILTIN_CLI;
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // sti() -> -66
+    // sti() -> BUILTIN_STI (-66)
     if (bytesSliceEqual(cp, cl, "sti" as usize, 3)) {
-      node.resolvedIdx = -66;
+      node.resolvedIdx = BUILTIN_STI;
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // hlt() -> -67
+    // hlt() -> BUILTIN_HLT (-67)
     if (bytesSliceEqual(cp, cl, "hlt" as usize, 3)) {
-      node.resolvedIdx = -67;
+      node.resolvedIdx = BUILTIN_HLT;
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // readCr3() -> -68
+    // readCr3() -> BUILTIN_READ_CR3 (-68)
     if (bytesSliceEqual(cp, cl, "readCr3" as usize, 7)) {
-      node.resolvedIdx = -68;
+      node.resolvedIdx = BUILTIN_READ_CR3;
       node.resolvedType = TY_I64;
       return TY_I64;
     }
-    // writeCr3(val) -> -69
+    // writeCr3(val) -> BUILTIN_WRITE_CR3 (-69)
     if (bytesSliceEqual(cp, cl, "writeCr3" as usize, 8)) {
-      node.resolvedIdx = -69;
+      node.resolvedIdx = BUILTIN_WRITE_CR3;
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // invlpg(addr) -> -70
+    // invlpg(addr) -> BUILTIN_INVLPG (-70)
     if (bytesSliceEqual(cp, cl, "invlpg" as usize, 6)) {
-      node.resolvedIdx = -70;
+      node.resolvedIdx = BUILTIN_INVLPG;
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // rdmsr(msr) -> -71
+    // rdmsr(msr) -> BUILTIN_RDMSR (-71)
     if (bytesSliceEqual(cp, cl, "rdmsr" as usize, 5)) {
-      node.resolvedIdx = -71;
+      node.resolvedIdx = BUILTIN_RDMSR;
       node.resolvedType = TY_I64;
       return TY_I64;
     }
-    // wrmsr(msr, val) -> -72
+    // wrmsr(msr, val) -> BUILTIN_WRMSR (-72)
     if (bytesSliceEqual(cp, cl, "wrmsr" as usize, 5)) {
-      node.resolvedIdx = -72;
+      node.resolvedIdx = BUILTIN_WRMSR;
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // rdtsc() -> -73
+    // rdtsc() -> BUILTIN_RDTSC (-73)
     if (bytesSliceEqual(cp, cl, "rdtsc" as usize, 5)) {
-      node.resolvedIdx = -73;
+      node.resolvedIdx = BUILTIN_RDTSC;
       node.resolvedType = TY_I64;
       return TY_I64;
     }
-    // lidt(ptr) -> -74
+    // lidt(ptr) -> BUILTIN_LIDT (-74)
     if (bytesSliceEqual(cp, cl, "lidt" as usize, 4)) {
-      node.resolvedIdx = -74;
+      node.resolvedIdx = BUILTIN_LIDT;
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // lgdt(ptr) -> -75
+    // lgdt(ptr) -> BUILTIN_LGDT (-75)
     if (bytesSliceEqual(cp, cl, "lgdt" as usize, 4)) {
-      node.resolvedIdx = -75;
+      node.resolvedIdx = BUILTIN_LGDT;
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // setBasepri(prio) -> -77
+    // setBasepri(prio) -> BUILTIN_SET_BASEPRI (-77)
     if (bytesSliceEqual(cp, cl, "setBasepri" as usize, 10)) {
-      node.resolvedIdx = -77;
+      node.resolvedIdx = BUILTIN_SET_BASEPRI;
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // intTrigger(vec) -> -78
+    // intTrigger(vec) -> BUILTIN_INT_TRIGGER (-78)
     if (bytesSliceEqual(cp, cl, "intTrigger" as usize, 10)) {
-      node.resolvedIdx = -78;
+      node.resolvedIdx = BUILTIN_INT_TRIGGER;
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // ltr(sel) -> -79
+    // ltr(sel) -> BUILTIN_LTR (-79)
     if (bytesSliceEqual(cp, cl, "ltr" as usize, 3)) {
-      node.resolvedIdx = -79;
+      node.resolvedIdx = BUILTIN_LTR;
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // inl(port) -> -80
+    // inl(port) -> BUILTIN_INL (-80)
     if (bytesSliceEqual(cp, cl, "inl" as usize, 3)) {
-      node.resolvedIdx = -80;
+      node.resolvedIdx = BUILTIN_INL;
       node.resolvedType = TY_I32;
       return TY_I32;
     }
-    // outl(port, val) -> -81
+    // outl(port, val) -> BUILTIN_OUTL (-81)
     if (bytesSliceEqual(cp, cl, "outl" as usize, 4)) {
-      node.resolvedIdx = -81;
+      node.resolvedIdx = BUILTIN_OUTL;
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // readCr2() -> -82
+    // readCr2() -> BUILTIN_READ_CR2 (-82)
     if (bytesSliceEqual(cp, cl, "readCr2" as usize, 7)) {
-      node.resolvedIdx = -82;
+      node.resolvedIdx = BUILTIN_READ_CR2;
       node.resolvedType = TY_I64;
       return TY_I64;
     }
-    // inw(port) -> -83
+    // inw(port) -> BUILTIN_INW (-83)
     if (bytesSliceEqual(cp, cl, "inw" as usize, 3)) {
-      node.resolvedIdx = -83;
+      node.resolvedIdx = BUILTIN_INW;
       node.resolvedType = TY_I32;
       return TY_I32;
     }
-    // outw(port, val) -> -84
+    // outw(port, val) -> BUILTIN_OUTW (-84)
     if (bytesSliceEqual(cp, cl, "outw" as usize, 4)) {
-      node.resolvedIdx = -84;
+      node.resolvedIdx = BUILTIN_OUTW;
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // syscall(nr, ...) -> -85
+    // syscall(nr, ...) -> BUILTIN_SYSCALL (-85)
     if (bytesSliceEqual(cp, cl, "syscall" as usize, 7)) {
-      node.resolvedIdx = -85;
+      node.resolvedIdx = BUILTIN_SYSCALL;
       node.resolvedType = TY_I64;
       return TY_I64;
     }
-    // targetMode() -> -86
+    // targetMode() -> BUILTIN_TARGET_MODE (-86)
     if (bytesSliceEqual(cp, cl, "targetMode" as usize, 10)) {
-      node.resolvedIdx = -86;
+      node.resolvedIdx = BUILTIN_TARGET_MODE;
       node.resolvedType = TY_I32;
       return TY_I32;
     }
-    // callPtr(fnPtr, a0..a5) -> -87
+    // callPtr(fnPtr, a0..a5) -> BUILTIN_CALL_PTR (-87)
     if (bytesSliceEqual(cp, cl, "callPtr" as usize, 7)) {
-      node.resolvedIdx = -87;
+      node.resolvedIdx = BUILTIN_CALL_PTR;
       node.resolvedType = TY_I64;
       return TY_I64;
     }
-    // embedBytes("path") -> -88
+    // embedBytes("path") -> BUILTIN_EMBED_BYTES (-88)
     if (bytesSliceEqual(cp, cl, "embedBytes" as usize, 10)) {
-      node.resolvedIdx = -88;
+      node.resolvedIdx = BUILTIN_EMBED_BYTES;
       node.resolvedType = TY_USIZE;
       return TY_USIZE;
     }
@@ -623,6 +820,243 @@ export extend CheckContext {
       node.resolvedType = TY_NEVER;
       return TY_NEVER;
     }
+    return this.checkSimdBuiltinCall(node, cp, cl);
+  }
+
+  checkSimdVecBinary(node: AstNode, builtinId: i32, laneTy: i32): i32 {
+    let fc = node.firstChild;
+    if (countBuiltinArgs(fc) != 2 || fc == null || fc.next == null) {
+      checkErrorCode(node, CheckError.ArityMismatch, 2, countBuiltinArgs(fc));
+      node.resolvedIdx = builtinId;
+      node.resolvedType = TY_ERROR;
+      return TY_ERROR;
+    }
+    let a0 = fc;
+    let a1 = fc.next;
+    let ok = true;
+    if (!isCompatibleSimdVec(laneTy, a0.resolvedType)) {
+      checkErrorCode(a0, CheckError.TypeMismatch, laneTy, a0.resolvedType);
+      ok = false;
+    }
+    if (!isCompatibleSimdVec(laneTy, a1.resolvedType)) {
+      checkErrorCode(a1, CheckError.TypeMismatch, laneTy, a1.resolvedType);
+      ok = false;
+    }
+    node.resolvedIdx = builtinId;
+    node.resolvedType = laneTy if ok else TY_ERROR;
+    return node.resolvedType;
+  }
+
+  checkSimdExtract(node: AstNode, builtinId: i32, vecTy: i32, elemTy: i32, laneCount: i32): i32 {
+    let fc = node.firstChild;
+    if (countBuiltinArgs(fc) != 2 || fc == null || fc.next == null) {
+      checkErrorCode(node, CheckError.ArityMismatch, 2, countBuiltinArgs(fc));
+      node.resolvedIdx = builtinId;
+      node.resolvedType = TY_ERROR;
+      return TY_ERROR;
+    }
+    let vArg = fc;
+    let laneArg = fc.next;
+    let ok = true;
+    if (!isCompatibleSimdVec(vecTy, vArg.resolvedType)) {
+      checkErrorCode(vArg, CheckError.TypeMismatch, vecTy, vArg.resolvedType);
+      ok = false;
+    }
+    if (laneArg.kind == NodeKind.Int && laneArg.intVal64 == (laneArg.intVal as i64)) {
+      let lane = laneArg.intVal;
+      if (lane < 0 || lane >= laneCount) {
+        checkErrorCode(laneArg, CheckError.InvalidOp, laneCount, lane);
+        ok = false;
+      }
+    } else if (
+      laneArg.kind == NodeKind.Unary &&
+      laneArg.op == TK_MINUS &&
+      laneArg.left != null &&
+      laneArg.left.kind == NodeKind.Int
+    ) {
+      checkErrorCode(laneArg, CheckError.InvalidOp, laneCount, 0 - laneArg.left.intVal);
+      ok = false;
+    } else {
+      checkErrorCode(laneArg, CheckError.StaticAssertNotConst, 0, 0);
+      ok = false;
+    }
+    node.resolvedIdx = builtinId;
+    node.resolvedType = elemTy if ok else TY_ERROR;
+    return node.resolvedType;
+  }
+
+  checkSimdBuiltinCall(node: AstNode, cp: usize, cl: i32): i32 {
+    if (cl < 6) return -1;
+    let c0 = (cp as u8*)[0] as i32;
+    if (c0 != 's' && c0 != 'f' && c0 != 'i' && c0 != 'v') return -1;
+
+    // simdLoad128(ptr) -> TY_V128 (-100)
+    if (bytesSliceEqual(cp, cl, "simdLoad128" as usize, 11)) {
+      let fc = node.firstChild;
+      if (countBuiltinArgs(fc) != 1 || fc == null) {
+        checkErrorCode(node, CheckError.ArityMismatch, 1, countBuiltinArgs(fc));
+        node.resolvedIdx = BUILTIN_SIMD_LOAD128;
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
+      let pTy = fc.resolvedType;
+      if (pTy != TY_ERROR && !isPtrType(pTy) && pTy != TY_I32 && pTy != TY_U32) {
+        checkErrorCode(fc, CheckError.TypeMismatch, TY_USIZE, pTy);
+        node.resolvedIdx = BUILTIN_SIMD_LOAD128;
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
+      node.resolvedIdx = BUILTIN_SIMD_LOAD128;
+      node.resolvedType = TY_V128;
+      return TY_V128;
+    }
+
+    // simdStore128(ptr, val) -> TY_VOID (-101)
+    if (bytesSliceEqual(cp, cl, "simdStore128" as usize, 12)) {
+      let fc = node.firstChild;
+      if (countBuiltinArgs(fc) != 2 || fc == null || fc.next == null) {
+        checkErrorCode(node, CheckError.ArityMismatch, 2, countBuiltinArgs(fc));
+        node.resolvedIdx = BUILTIN_SIMD_STORE128;
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
+      let pTy = fc.resolvedType;
+      let vArg = fc.next;
+      let ok = true;
+      if (pTy != TY_ERROR && !isPtrType(pTy) && pTy != TY_I32 && pTy != TY_U32) {
+        checkErrorCode(fc, CheckError.TypeMismatch, TY_USIZE, pTy);
+        ok = false;
+      }
+      if (!isCompatibleSimdVec(TY_V128, vArg.resolvedType)) {
+        checkErrorCode(vArg, CheckError.TypeMismatch, TY_V128, vArg.resolvedType);
+        ok = false;
+      }
+      node.resolvedIdx = BUILTIN_SIMD_STORE128;
+      node.resolvedType = TY_VOID if ok else TY_ERROR;
+      return node.resolvedType;
+    }
+
+    // f32x4* (-102..-109)
+    if (cl >= 8 && bytesSliceEqual(cp, 5, "f32x4" as usize, 5)) {
+      if (bytesSliceEqual(cp, cl, "f32x4Splat" as usize, 10)) {
+        let fc = node.firstChild;
+        if (countBuiltinArgs(fc) != 1 || fc == null) {
+          checkErrorCode(node, CheckError.ArityMismatch, 1, countBuiltinArgs(fc));
+          node.resolvedIdx = BUILTIN_F32X4_SPLAT;
+          node.resolvedType = TY_ERROR;
+          return TY_ERROR;
+        }
+        let sTy = this.unwrapPhysicalType(fc.resolvedType);
+        if (sTy == TY_F64 && isSimdFloatLit(fc)) {
+          fc.resolvedType = TY_F32;
+          if (fc.kind == NodeKind.Unary && fc.left != null) fc.left.resolvedType = TY_F32;
+          sTy = TY_F32;
+        }
+        if (sTy != TY_ERROR && sTy != TY_F32) {
+          checkErrorCode(fc, CheckError.TypeMismatch, TY_F32, sTy);
+          node.resolvedIdx = BUILTIN_F32X4_SPLAT;
+          node.resolvedType = TY_ERROR;
+          return TY_ERROR;
+        }
+        node.resolvedIdx = BUILTIN_F32X4_SPLAT;
+        node.resolvedType = TY_F32X4;
+        return TY_F32X4;
+      }
+      if (bytesSliceEqual(cp, cl, "f32x4Add" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_F32X4_ADD, TY_F32X4);
+      if (bytesSliceEqual(cp, cl, "f32x4Sub" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_F32X4_SUB, TY_F32X4);
+      if (bytesSliceEqual(cp, cl, "f32x4Mul" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_F32X4_MUL, TY_F32X4);
+      if (bytesSliceEqual(cp, cl, "f32x4Div" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_F32X4_DIV, TY_F32X4);
+      if (bytesSliceEqual(cp, cl, "f32x4Min" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_F32X4_MIN, TY_F32X4);
+      if (bytesSliceEqual(cp, cl, "f32x4Max" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_F32X4_MAX, TY_F32X4);
+      if (bytesSliceEqual(cp, cl, "f32x4Extract" as usize, 12)) return this.checkSimdExtract(node, BUILTIN_F32X4_EXTRACT, TY_F32X4, TY_F32, 4);
+      return -1;
+    }
+
+    // f64x2* (-110..-115)
+    if (cl >= 8 && bytesSliceEqual(cp, 5, "f64x2" as usize, 5)) {
+      if (bytesSliceEqual(cp, cl, "f64x2Splat" as usize, 10)) {
+        let fc = node.firstChild;
+        if (countBuiltinArgs(fc) != 1 || fc == null) {
+          checkErrorCode(node, CheckError.ArityMismatch, 1, countBuiltinArgs(fc));
+          node.resolvedIdx = BUILTIN_F64X2_SPLAT;
+          node.resolvedType = TY_ERROR;
+          return TY_ERROR;
+        }
+        let sTy = this.unwrapPhysicalType(fc.resolvedType);
+        if (sTy != TY_ERROR && sTy != TY_F64 && sTy != TY_F32) {
+          checkErrorCode(fc, CheckError.TypeMismatch, TY_F64, sTy);
+          node.resolvedIdx = BUILTIN_F64X2_SPLAT;
+          node.resolvedType = TY_ERROR;
+          return TY_ERROR;
+        }
+        node.resolvedIdx = BUILTIN_F64X2_SPLAT;
+        node.resolvedType = TY_F64X2;
+        return TY_F64X2;
+      }
+      if (bytesSliceEqual(cp, cl, "f64x2Add" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_F64X2_ADD, TY_F64X2);
+      if (bytesSliceEqual(cp, cl, "f64x2Sub" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_F64X2_SUB, TY_F64X2);
+      if (bytesSliceEqual(cp, cl, "f64x2Mul" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_F64X2_MUL, TY_F64X2);
+      if (bytesSliceEqual(cp, cl, "f64x2Div" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_F64X2_DIV, TY_F64X2);
+      if (bytesSliceEqual(cp, cl, "f64x2Extract" as usize, 12)) return this.checkSimdExtract(node, BUILTIN_F64X2_EXTRACT, TY_F64X2, TY_F64, 2);
+      return -1;
+    }
+
+    // i32x4* (-116..-123)
+    if (cl >= 7 && bytesSliceEqual(cp, 5, "i32x4" as usize, 5)) {
+      if (bytesSliceEqual(cp, cl, "i32x4Splat" as usize, 10)) {
+        let fc = node.firstChild;
+        if (countBuiltinArgs(fc) != 1 || fc == null) {
+          checkErrorCode(node, CheckError.ArityMismatch, 1, countBuiltinArgs(fc));
+          node.resolvedIdx = BUILTIN_I32X4_SPLAT;
+          node.resolvedType = TY_ERROR;
+          return TY_ERROR;
+        }
+        let sTy = this.unwrapPhysicalType(fc.resolvedType);
+        if (sTy != TY_ERROR && !isSimdIntCompat(sTy)) {
+          checkErrorCode(fc, CheckError.TypeMismatch, TY_I32, sTy);
+          node.resolvedIdx = BUILTIN_I32X4_SPLAT;
+          node.resolvedType = TY_ERROR;
+          return TY_ERROR;
+        }
+        node.resolvedIdx = BUILTIN_I32X4_SPLAT;
+        node.resolvedType = TY_I32X4;
+        return TY_I32X4;
+      }
+      if (bytesSliceEqual(cp, cl, "i32x4Add" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_I32X4_ADD, TY_I32X4);
+      if (bytesSliceEqual(cp, cl, "i32x4Sub" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_I32X4_SUB, TY_I32X4);
+      if (bytesSliceEqual(cp, cl, "i32x4Mul" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_I32X4_MUL, TY_I32X4);
+      if (bytesSliceEqual(cp, cl, "i32x4And" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_I32X4_AND, TY_I32X4);
+      if (bytesSliceEqual(cp, cl, "i32x4Or" as usize, 7)) return this.checkSimdVecBinary(node, BUILTIN_I32X4_OR, TY_I32X4);
+      if (bytesSliceEqual(cp, cl, "i32x4Xor" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_I32X4_XOR, TY_I32X4);
+      if (bytesSliceEqual(cp, cl, "i32x4Extract" as usize, 12)) return this.checkSimdExtract(node, BUILTIN_I32X4_EXTRACT, TY_I32X4, TY_I32, 4);
+      return -1;
+    }
+
+    // v128* (-124..-127)
+    if (cl >= 6 && bytesSliceEqual(cp, 4, "v128" as usize, 4)) {
+      if (bytesSliceEqual(cp, cl, "v128And" as usize, 7)) return this.checkSimdVecBinary(node, BUILTIN_V128_AND, TY_V128);
+      if (bytesSliceEqual(cp, cl, "v128Or" as usize, 6)) return this.checkSimdVecBinary(node, BUILTIN_V128_OR, TY_V128);
+      if (bytesSliceEqual(cp, cl, "v128Xor" as usize, 7)) return this.checkSimdVecBinary(node, BUILTIN_V128_XOR, TY_V128);
+      if (bytesSliceEqual(cp, cl, "v128Not" as usize, 7)) {
+        let fc = node.firstChild;
+        if (countBuiltinArgs(fc) != 1 || fc == null) {
+          checkErrorCode(node, CheckError.ArityMismatch, 1, countBuiltinArgs(fc));
+          node.resolvedIdx = BUILTIN_V128_NOT;
+          node.resolvedType = TY_ERROR;
+          return TY_ERROR;
+        }
+        if (!isCompatibleSimdVec(TY_V128, fc.resolvedType)) {
+          checkErrorCode(fc, CheckError.TypeMismatch, TY_V128, fc.resolvedType);
+          node.resolvedIdx = BUILTIN_V128_NOT;
+          node.resolvedType = TY_ERROR;
+          return TY_ERROR;
+        }
+        node.resolvedIdx = BUILTIN_V128_NOT;
+        node.resolvedType = TY_V128;
+        return TY_V128;
+      }
+    }
+
     return -1;
   }
 

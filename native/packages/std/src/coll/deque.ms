@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Arena-backed double-ended queue (`Deque<T>`) on a growable ring buffer.
 import { alloc } from "@modelscript/std/mem/arena";
-import { Option, none, some } from "@modelscript/std/core/option";
+import { Iterable, Iterator } from "@modelscript/std/core/iter";
 import { panic } from "@modelscript/std/core/panic";
 
-export class Deque<T> {
+export class Deque<T> implements Iterable<T, DequeIter<T>> {
   data: T*;
   head: isize;
   len: isize;
@@ -48,18 +48,18 @@ export class Deque<T> {
     this.len += 1;
   }
 
-  popFront(): Option<T> {
-    if (this.len == 0) return none();
+  popFront(): T? {
+    if (this.len == 0) return null;
     let val = this.data[this.head];
     this.head = (this.head + 1) % this.cap;
     this.len -= 1;
-    return some(val);
+    return val;
   }
 
-  popBack(): Option<T> {
-    if (this.len == 0) return none();
+  popBack(): T? {
+    if (this.len == 0) return null;
     this.len -= 1;
-    return some(this.data[(this.head + this.len) % this.cap]);
+    return this.data[(this.head + this.len) % this.cap];
   }
 
   // Element `idx` counted from the front.
@@ -122,5 +122,32 @@ export class Deque<T> {
       acc = f(acc, this.get(i));
     }
     return acc;
+  }
+
+  iter(): DequeIter<T> {
+    return new DequeIter<T>(this);
+  }
+}
+
+export class DequeIter<T> implements Iterator<T> {
+  deque: Deque<T>;
+  idx: isize;
+
+  constructor(deque: Deque<T>) {
+    this.deque = deque;
+    this.idx = 0;
+  }
+
+  hasNext(): bool {
+    return this.idx < this.deque.len;
+  }
+
+  next(): T {
+    if (this.idx >= this.deque.len) {
+      panic("DequeIter.next: iterator exhausted" as u8*);
+    }
+    let val: T = this.deque.get(this.idx);
+    this.idx += 1;
+    return val;
   }
 }

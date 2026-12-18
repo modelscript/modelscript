@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
 import { alloc, scratchAlloc } from "@modelscript/std/mem/arena";
-import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
+import { StringView } from "@modelscript/std/text/string-view";
 import { AstNode } from "../ir/ast";
 import { CST_ERROR, CstArena, CstNode } from "../parse/cst";
 import { cstIsNamedRule } from "../../gen/cst-kinds";
@@ -333,13 +333,18 @@ export class CstLoweringContext {
           let ch = (this.srcPtr as u8*)[i] as i32;
           if (ch == '_') { i += 1; continue; }
           if (ch < '0' || ch > '9') break;
-          expVal = expVal * 10 + (ch - '0');
+          if (expVal < 10000) expVal = expVal * 10 + (ch - '0');
           i += 1;
         }
-        let p10 = 1.0;
-        for (let k = 0; k < expVal; k++) p10 = p10 * 10.0;
-        if (expNeg) val = val / p10;
-        else val = val * p10;
+        if (expVal > 400) {
+          if (expNeg) val = 0.0;
+          else if (val != 0.0) val = 1.0e308 * 10.0;
+        } else {
+          let p10 = 1.0;
+          for (let k = 0; k < expVal; k++) p10 = p10 * 10.0;
+          if (expNeg) val = val / p10;
+          else val = val * p10;
+        }
       }
     }
     return val;
@@ -360,10 +365,12 @@ export class CstLoweringContext {
 class SyntaxLowerState {
   errorCount: i32;
   fileId: i32;
+  swCounter: i32;
 
   constructor() {
     this.errorCount = 0;
     this.fileId = 0;
+    this.swCounter = 0;
   }
 }
 
@@ -419,7 +426,7 @@ export function cstDigitVal(srcPtr: usize, end: i32, pos: i32, outStepPtr: i32*)
   return -1;
 }
 
-function hexDigitVal(ch: i32): i32 {
+export function hexDigitVal(ch: i32): i32 {
   if (ch >= '0' && ch <= '9') return ch - '0';
   if (ch >= 'a' && ch <= 'f') return 10 + (ch - 'a');
   if (ch >= 'A' && ch <= 'F') return 10 + (ch - 'A');
@@ -477,15 +484,16 @@ function decodeEscapes(src: usize, len: i32, outLenPtr: i32*): usize {
 
 export function setNormalizedTypeName(n: AstNode, p: usize, len: i32): void {
   if (len > 0 && ((p as u8*)[0] as i32) >= 0x80) {
-    if (bytesSliceEqual(p, len, "ص٣٢" as usize, 6) || bytesSliceEqual(p, len, "صحيح٣٢" as usize, 12)) { n.namePtr = "i32" as usize; n.nameLen = 3; return; }
-    if (bytesSliceEqual(p, len, "ص٦٤" as usize, 6) || bytesSliceEqual(p, len, "صحيح٦٤" as usize, 12)) { n.namePtr = "i64" as usize; n.nameLen = 3; return; }
-    if (bytesSliceEqual(p, len, "ع٣٢" as usize, 6) || bytesSliceEqual(p, len, "عشري٣٢" as usize, 12)) { n.namePtr = "f32" as usize; n.nameLen = 3; return; }
-    if (bytesSliceEqual(p, len, "ع٦٤" as usize, 6) || bytesSliceEqual(p, len, "عشري٦٤" as usize, 12)) { n.namePtr = "f64" as usize; n.nameLen = 3; return; }
-    if (bytesSliceEqual(p, len, "منطقي" as usize, 10)) { n.namePtr = "bool" as usize; n.nameLen = 4; return; }
-    if (bytesSliceEqual(p, len, "نص" as usize, 4)) { n.namePtr = "string" as usize; n.nameLen = 6; return; }
-    if (bytesSliceEqual(p, len, "فراغ" as usize, 8)) { n.namePtr = "void" as usize; n.nameLen = 4; return; }
-    if (bytesSliceEqual(p, len, "حجم" as usize, 6)) { n.namePtr = "usize" as usize; n.nameLen = 5; return; }
-    if (bytesSliceEqual(p, len, "بايت" as usize, 8)) { n.namePtr = "u8" as usize; n.nameLen = 2; return; }
+    let s = StringView.new(p, len as isize);
+    if (s == "ص٣٢" || s == "صحيح٣٢") { n.namePtr = "i32" as usize; n.nameLen = 3; return; }
+    if (s == "ص٦٤" || s == "صحيح٦٤") { n.namePtr = "i64" as usize; n.nameLen = 3; return; }
+    if (s == "ع٣٢" || s == "عشري٣٢") { n.namePtr = "f32" as usize; n.nameLen = 3; return; }
+    if (s == "ع٦٤" || s == "عشري٦٤") { n.namePtr = "f64" as usize; n.nameLen = 3; return; }
+    if (s == "منطقي") { n.namePtr = "bool" as usize; n.nameLen = 4; return; }
+    if (s == "نص") { n.namePtr = "string" as usize; n.nameLen = 6; return; }
+    if (s == "فراغ") { n.namePtr = "void" as usize; n.nameLen = 4; return; }
+    if (s == "حجم") { n.namePtr = "usize" as usize; n.nameLen = 5; return; }
+    if (s == "بايت") { n.namePtr = "u8" as usize; n.nameLen = 2; return; }
   }
   n.namePtr = p;
   n.nameLen = len;
@@ -496,4 +504,11 @@ export function glrIncLowerError(): void {
 }
 export function glrResetLowerErrors(): void {
   getLowerState().errorCount = 0;
+}
+
+export function nextSwitchTempId(): i32 {
+  let st = getLowerState();
+  let id = st.swCounter;
+  st.swCounter += 1;
+  return id;
 }

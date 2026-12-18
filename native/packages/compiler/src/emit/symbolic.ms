@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Symbolic AST, equation, property, and annotation data-section emitter.
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { AstNode, NodeKind } from "../ir/ast";
@@ -101,17 +101,23 @@ function emitSymNode(buf: ByteBuffer, baseAddr: usize, node: AstNode?): usize {
   let startLen = reserveZeros(buf, sizeof(SymbolicNodeRecord));
 
   let nameAddr = emitStrToData(buf, baseAddr, node.namePtr as u8*, node.nameLen);
+  let nameLen = node.nameLen;
   let leftNode = node.left;
-  if (node.kind == NodeKind.Call) {
-    if (leftNode != null) {
-      if (leftNode.namePtr != 0 && leftNode.nameLen > 0) {
+  switch (node.kind) {
+    case NodeKind.Call: {
+      if (leftNode != null && leftNode.namePtr != 0 && leftNode.nameLen > 0) {
         nameAddr = emitStrToData(buf, baseAddr, leftNode.namePtr as u8*, leftNode.nameLen);
-        node.nameLen = leftNode.nameLen;
+        nameLen = leftNode.nameLen;
       }
+      leftNode = node.firstChild;
+      break;
     }
-    leftNode = node.firstChild;
-  } else if (node.kind == NodeKind.Block || node.kind == NodeKind.ArrayLit) {
-    leftNode = node.firstChild;
+    case NodeKind.Block:
+    case NodeKind.ArrayLit: {
+      leftNode = node.firstChild;
+      break;
+    }
+    default: {}
   }
 
   let leftAddr = emitSymNode(buf, baseAddr, leftNode);
@@ -125,7 +131,7 @@ function emitSymNode(buf: ByteBuffer, baseAddr: usize, node: AstNode?): usize {
   rec.intVal = node.intVal;
   rec.floatVal = node.floatVal;
   rec.nameAddr = nameAddr;
-  rec.nameLen = node.nameLen;
+  rec.nameLen = nameLen;
   rec.leftAddr = leftAddr;
   rec.rightAddr = rightAddr;
   rec.nextAddr = nextAddr;
@@ -150,7 +156,7 @@ function countPropOverrides(recNode: AstNode?): i32 {
 }
 
 function joinDottedName(aPtr: u8*, aLen: isize, bPtr: u8*, bLen: isize): u8* {
-  let out = alloc(aLen + 1 + bLen) as u8*;
+  let out = scratchAlloc(aLen + 1 + bLen) as u8*;
   copyBytes(out as usize, aPtr as usize, aLen);
   out[aLen] = 46u8; // '.'
   copyBytes((out as usize) + ((aLen + 1) as usize), bPtr as usize, bLen);
@@ -166,6 +172,8 @@ function emitPropOverrides(
   recNode: AstNode?
 ): void {
   if (recNode == null) return;
+  let mark = scratchMark();
+  defer scratchReset(mark);
   let ovNode = recNode.firstChild;
   while (ovNode != null) {
     if (ovNode.kind == NodeKind.Prop) {
@@ -236,7 +244,15 @@ function emitAnnRecords(
       rec.argAddr = argAddr;
       rec.argLen = an.extLen;
       rec.intVal = an.intVal;
-      rec.hasInt = 1 if an.intVal != 0 else 0;
+      let hasIntFlag = an.op != 0 || an.intVal != 0;
+      if (!hasIntFlag) {
+        let ac = an.firstChild;
+        while (ac != null) {
+          if (ac.kind == NodeKind.Int) { hasIntFlag = true; break; }
+          ac = ac.next;
+        }
+      }
+      rec.hasInt = 1 if hasIntFlag else 0;
       annIdxPtr[0] = aIdx + 1;
     }
     an = an.next;
@@ -337,6 +353,8 @@ export function emitSymData(
 
             let pr = prop.right;
             if (pr != null && pr.kind == NodeKind.RecordLit) {
+              let mark = scratchMark();
+              defer scratchReset(mark);
               let ovEntLen = decl.nameLen + 1 + prop.nameLen;
               let ovEntBuf = joinDottedName(decl.namePtr as u8*, decl.nameLen, prop.namePtr as u8*, prop.nameLen);
               emitPropOverrides(buf, propStart, propIdxBox, ovEntBuf, ovEntLen, pr);

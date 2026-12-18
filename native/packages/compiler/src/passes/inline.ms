@@ -12,8 +12,15 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
 import {
   AstNode,
+  DECL_FLAG_ASYNC,
   DECL_FLAG_DECLARE,
+  DECL_FLAG_EXPORT,
+  DECL_FLAG_OVERRIDE,
+  DECL_FLAG_PRIVATE,
+  DECL_FLAG_PROTECTED,
+  DECL_FLAG_RETHROWS,
   DECL_FLAG_SSA,
+  DECL_FLAG_STATIC,
   NodeKind,
   appendChild,
   makeBlock,
@@ -22,9 +29,15 @@ import {
   newNode,
 } from "../ir/ast";
 import { copyAstNodeScalars } from "../ir/clone";
+import { TK_AMP, TK_MINUSMINUS, TK_PLUSPLUS } from "../parse/tokens";
 
 const MAX_INLINE_DEPTH: i32 = 4;
 const MAX_CLONE_DEPTH: i32 = 128;
+const AUTO_INLINE_MAX_STMTS: i32 = 4;
+const AUTO_INLINE_MAX_NODES: i32 = 28;
+const AUTO_INLINE_TRIVIAL_NODES: i32 = 12;
+const AUTO_INLINE_MAX_PARAMS: i32 = 4;
+const AUTO_INLINE_MAX_CALLS: i32 = 8;
 
 class InlineEntry {
   name: StringView;
@@ -32,6 +45,12 @@ class InlineEntry {
   tmplBody: AstNode;
   paramCount: i32;
   isVoid: bool;
+  isAuto: bool;
+  stmtCount: i32;
+  nodeCount: i32;
+  callCount: i32;
+  alive: bool;
+  visitState: i32;
   next: InlineEntry?;
 }
 
@@ -59,6 +78,31 @@ function hasInlineAnnotation(fnNode: AstNode): bool {
     ann = ann.next;
   }
   return false;
+}
+
+function hasNoInlineAnnotation(fnNode: AstNode): bool {
+  let ann = fnNode.typeNode;
+  let t1 = StringView.fromCString("no_inline" as usize);
+  let t2 = StringView.fromCString("noinline" as usize);
+  while (ann != null) {
+    if (ann.kind == NodeKind.Annotation && (ann.hasName(t1) || ann.hasName(t2))) {
+      return true;
+    }
+    ann = ann.next;
+  }
+  return false;
+}
+
+function isSimpleI32TypeNode(ty: AstNode?): bool {
+  if (ty == null || ty.kind != NodeKind.TypeNamed) return false;
+  if (ty.op != 0 || ty.firstChild != null || ty.right != null) return false;
+  return ty.hasName(StringView.fromCString("i32" as usize));
+}
+
+function isSimpleF64TypeNode(ty: AstNode?): bool {
+  if (ty == null || ty.kind != NodeKind.TypeNamed) return false;
+  if (ty.op != 0 || ty.firstChild != null || ty.right != null) return false;
+  return ty.hasName(StringView.fromCString("f64" as usize));
 }
 
 function isVoidTypeNode(ty: AstNode?): bool {
@@ -268,8 +312,97 @@ function isBodyShapeValid(body: AstNode, isVoid: bool): bool {
   return isTailReturnList(cur, 0);
 }
 
+function isDisallowedAutoInlineKind(k: i32): bool {
+  return (
+    k == NodeKind.Throw ||
+    k == NodeKind.Try ||
+    k == NodeKind.Label ||
+    k == NodeKind.Jump ||
+    k == NodeKind.Defer ||
+    k == NodeKind.Match ||
+    k == NodeKind.While ||
+    k == NodeKind.For ||
+    k == NodeKind.ForIn ||
+    k == NodeKind.With ||
+    k == NodeKind.ComptimeIf ||
+    k == NodeKind.Lambda ||
+    k == NodeKind.Comp ||
+    k == NodeKind.Query ||
+    k == NodeKind.NewExpr ||
+    k == NodeKind.DeleteStmt ||
+    k == NodeKind.ArrayLit ||
+    k == NodeKind.Assign ||
+    k == NodeKind.Await ||
+    k == NodeKind.Signal ||
+    k == NodeKind.Derived ||
+    k == NodeKind.Effect ||
+    k == NodeKind.Mmio ||
+    k == NodeKind.MmioReg ||
+    k == NodeKind.MmioField ||
+    k == NodeKind.Fstr ||
+    k == NodeKind.Template
+  );
+}
+
+function isBareFloatLitExpr(n: AstNode?): bool {
+  if (n == null) return false;
+  if (n.kind == NodeKind.Float) return true;
+  if (n.kind == NodeKind.Unary && n.left != null && n.left.kind == NodeKind.Float) return true;
+  return false;
+}
+
+function isBareIntLitExpr(n: AstNode?): bool {
+  if (n == null) return false;
+  if (n.kind == NodeKind.Int) return true;
+  if (n.kind == NodeKind.Unary && n.left != null && n.left.kind == NodeKind.Int) return true;
+  return false;
+}
+
+function isAutoInlineNameDisallowed(fn: AstNode): bool {
+  if (fn.hasName(StringView.fromCString("main" as usize))) return true;
+  if (fn.nameLen >= 2) {
+    let p = fn.namePtr as u8*;
+    if (p[0] == '_' && p[1] == '_') return true;
+  }
+  let name = fn.nameView();
+  if (name.contains(StringView.fromCString("__vtab_" as usize))) return true;
+  if (name.contains(StringView.fromCString("__vdisp_" as usize))) return true;
+  if (name.contains(StringView.fromCString("__vfn_" as usize))) return true;
+  return false;
+}
+
+function hasDisallowedAutoParam(fn: AstNode): bool {
+  let thisSv = StringView.fromCString("this" as usize);
+  let p = fn.firstChild;
+  while (p != null) {
+    if (p.kind != NodeKind.Param || p.nameLen <= 0) return true;
+    if (p.hasName(thisSv)) return true;
+    if (p.right != null) return true;
+    // Skip unit-annotated types (`f64<m>`, `f32<s>`) until Block emission unwraps unit types.
+    let tn = p.typeNode;
+    if (tn != null && tn.kind == NodeKind.TypeNamed && tn.firstChild != null) {
+      if (tn.hasName(StringView.fromCString("f64" as usize)) || tn.hasName(StringView.fromCString("f32" as usize))) {
+        return true;
+      }
+    }
+    p = p.next;
+  }
+  return false;
+}
+
+function hasUnitReturnType(fn: AstNode): bool {
+  let rt = fn.extra;
+  if (rt != null && rt.kind == NodeKind.TypeNamed && rt.firstChild != null) {
+    if (rt.hasName(StringView.fromCString("f64" as usize)) || rt.hasName(StringView.fromCString("f32" as usize))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function isEligibleInlineFn(fn: AstNode, paramCount: i32, isVoid: bool): bool {
   if (fn.kind != NodeKind.Fn || fn.nameLen <= 0) return false;
+  if (hasNoInlineAnnotation(fn)) return false;
   if (!hasInlineAnnotation(fn)) return false;
   if ((fn.op & DECL_FLAG_DECLARE) != 0) return false;
   if ((fn.op & 4) != 0 || (fn.op & DECL_FLAG_SSA) != 0) return false;
@@ -282,15 +415,437 @@ function isEligibleInlineFn(fn: AstNode, paramCount: i32, isVoid: bool): bool {
   return isBodyShapeValid(body, isVoid);
 }
 
+function isEligibleAutoInlineFn(fn: AstNode, paramCount: i32, isVoid: bool): bool {
+  if (fn.kind != NodeKind.Fn || fn.nameLen <= 0) return false;
+  if (isVoid) return false;
+  if (hasNoInlineAnnotation(fn)) return false;
+  if (hasInlineAnnotation(fn)) return false;
+  if (
+    (fn.op & DECL_FLAG_DECLARE) != 0 ||
+    (fn.op & 4) != 0 ||
+    (fn.op & DECL_FLAG_SSA) != 0 ||
+    (fn.op & DECL_FLAG_EXPORT) != 0 ||
+    (fn.op & DECL_FLAG_ASYNC) != 0 ||
+    (fn.op & DECL_FLAG_RETHROWS) != 0 ||
+    (fn.op & DECL_FLAG_OVERRIDE) != 0 ||
+    (fn.op & DECL_FLAG_PRIVATE) != 0 ||
+    (fn.op & DECL_FLAG_PROTECTED) != 0 ||
+    (fn.op & DECL_FLAG_STATIC) != 0
+  ) {
+    return false;
+  }
+  if (fn.left != null) return false;
+  if (fn.throwsType != null) return false;
+  if (paramCount < 0 || paramCount > AUTO_INLINE_MAX_PARAMS) return false;
+  if (isAutoInlineNameDisallowed(fn)) return false;
+  if (hasUnitReturnType(fn)) return false;
+  if (hasDisallowedAutoParam(fn)) return false;
+  let body = fn.right;
+  if (body == null || body.kind != NodeKind.Block) return false;
+  if (nodeCallsSelf(body, fn.nameView(), 0)) return false;
+  return isBodyShapeValid(body, false);
+}
+
 class InlinePass {
   private prog: AstNode;
   private inlineCounter: i32;
   private entries: InlineEntry?;
+  private addrTaken: ShadowName?;
+  private scanNodes: i32;
+  private scanStmts: i32;
 
   constructor(prog: AstNode) {
     this.prog = prog;
     this.inlineCounter = 0;
     this.entries = null;
+    this.addrTaken = null;
+    this.scanNodes = 0;
+    this.scanStmts = 0;
+  }
+
+  private checkAutoNodePure(node: AstNode?, retTy: AstNode?, depth: i32): bool {
+    if (node == null) return true;
+    if (depth > MAX_CLONE_DEPTH) return false;
+    let k = node.kind;
+    if (k == NodeKind.TypeNamed) return true;
+    if (isDisallowedAutoInlineKind(k)) return false;
+    this.scanNodes += 1;
+    if (this.scanNodes > AUTO_INLINE_MAX_NODES) return false;
+
+    if (k == NodeKind.Unary) {
+      if (node.op == TK_AMP || node.op == TK_PLUSPLUS || node.op == TK_MINUSMINUS) {
+        return false;
+      }
+    }
+    if (k == NodeKind.Call) {
+      if (node.op != 0 || node.extra != null) return false;
+      let callee = node.left;
+      if (callee == null || callee.kind != NodeKind.Ident || callee.nameLen <= 0) return false;
+      if (countCallArgs(node) < 0) return false;
+    }
+    if (k == NodeKind.Return) {
+      if (node.op != 0 || node.left == null) return false;
+      // Avoid changing literal coercion context when a bare literal is wrapped in a Block/Ternary.
+      if (isBareIntLitExpr(node.left) && !isSimpleI32TypeNode(retTy)) return false;
+      if (isBareFloatLitExpr(node.left) && !isSimpleF64TypeNode(retTy)) return false;
+    }
+    if (k == NodeKind.Let) {
+      this.scanStmts += 1;
+      if (this.scanStmts > AUTO_INLINE_MAX_STMTS) return false;
+    }
+    if (k == NodeKind.If) {
+      this.scanStmts += 1;
+      if (this.scanStmts > AUTO_INLINE_MAX_STMTS) return false;
+    }
+    if (k == NodeKind.Block) {
+      let c = node.firstChild;
+      while (c != null) {
+        if (c.kind != NodeKind.Let && c.kind != NodeKind.If && c.kind != NodeKind.Block) {
+          this.scanStmts += 1;
+          if (this.scanStmts > AUTO_INLINE_MAX_STMTS) return false;
+        }
+        if (!this.checkAutoNodePure(c, retTy, depth + 1)) return false;
+        c = c.next;
+      }
+      return true;
+    }
+    if (k == NodeKind.RecordLit) {
+      let c = node.firstChild;
+      while (c != null) {
+        if (c.kind == NodeKind.Prop) {
+          if (!this.checkAutoNodePure(c.right, retTy, depth + 1)) return false;
+        } else {
+          if (!this.checkAutoNodePure(c, retTy, depth + 1)) return false;
+        }
+        c = c.next;
+      }
+      return true;
+    }
+    if (!this.checkAutoNodePure(node.left, retTy, depth + 1)) return false;
+    if (!this.checkAutoNodePure(node.right, retTy, depth + 1)) return false;
+    if (k != NodeKind.Call && k != NodeKind.Member && k != NodeKind.OptMember) {
+      let ex = node.extra;
+      while (ex != null) {
+        if (!this.checkAutoNodePure(ex, retTy, depth + 1)) return false;
+        ex = ex.next;
+      }
+    }
+    let ch = node.firstChild;
+    while (ch != null) {
+      if (!this.checkAutoNodePure(ch, retTy, depth + 1)) return false;
+      ch = ch.next;
+    }
+    return true;
+  }
+
+  private isDuplicateFnName(name: StringView): bool {
+    let count = 0;
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Fn && cur.hasName(name)) {
+        count += 1;
+        if (count > 1) return true;
+      }
+      cur = cur.next;
+    }
+    return false;
+  }
+
+  private markAddrTaken(ptr: usize, len: i32): void {
+    if (ptr == 0 || len <= 0) return;
+    if (isNameShadowed(this.addrTaken, ptr, len)) return;
+    this.addrTaken = pushShadow(this.addrTaken, ptr, len);
+  }
+
+  private scanAddrTakenNode(node: AstNode?, depth: i32): void {
+    if (node == null || depth > MAX_CLONE_DEPTH) return;
+    let k = node.kind;
+    if (k == NodeKind.TypeNamed) return;
+    if (k == NodeKind.Ident) {
+      this.markAddrTaken(node.namePtr, node.nameLen);
+      return;
+    }
+    if (k == NodeKind.Call) {
+      let callee = node.left;
+      if (callee != null && callee.kind != NodeKind.Ident) {
+        this.scanAddrTakenNode(callee, depth + 1);
+      }
+      let arg = node.firstChild;
+      while (arg != null) {
+        if (arg.kind == NodeKind.Prop) {
+          this.scanAddrTakenNode(arg.right, depth + 1);
+        } else {
+          this.scanAddrTakenNode(arg, depth + 1);
+        }
+        arg = arg.next;
+      }
+      return;
+    }
+    if (k == NodeKind.RecordLit) {
+      let c = node.firstChild;
+      while (c != null) {
+        if (c.kind == NodeKind.Prop) {
+          this.scanAddrTakenNode(c.right, depth + 1);
+        } else if (c.kind == NodeKind.Spread) {
+          this.scanAddrTakenNode(c.left, depth + 1);
+        } else {
+          this.scanAddrTakenNode(c, depth + 1);
+        }
+        c = c.next;
+      }
+      return;
+    }
+    if (k == NodeKind.Let) {
+      this.scanAddrTakenNode(node.right, depth + 1);
+      return;
+    }
+    if (k == NodeKind.Param || k == NodeKind.Field) {
+      this.scanAddrTakenNode(node.right, depth + 1);
+      return;
+    }
+    if (node.left != null) this.scanAddrTakenNode(node.left, depth + 1);
+    if (node.right != null) this.scanAddrTakenNode(node.right, depth + 1);
+    if (
+      k != NodeKind.Member &&
+      k != NodeKind.OptMember &&
+      k != NodeKind.PathRec &&
+      k != NodeKind.PathInv &&
+      k != NodeKind.NewExpr &&
+      k != NodeKind.DeleteStmt
+    ) {
+      let ex = node.extra;
+      while (ex != null) {
+        this.scanAddrTakenNode(ex, depth + 1);
+        ex = ex.next;
+      }
+    }
+    let ch = node.firstChild;
+    while (ch != null) {
+      this.scanAddrTakenNode(ch, depth + 1);
+      ch = ch.next;
+    }
+  }
+
+  private collectAddrTaken(): void {
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Fn && cur.right != null) {
+        this.scanAddrTakenNode(cur.right, 0);
+      } else if (cur.kind == NodeKind.GlobalLet && cur.right != null) {
+        this.scanAddrTakenNode(cur.right, 0);
+      }
+      cur = cur.next;
+    }
+  }
+
+  private countCallsInNode(node: AstNode?, depth: i32): void {
+    if (node == null || depth > MAX_CLONE_DEPTH) return;
+    let k = node.kind;
+    if (k == NodeKind.TypeNamed) return;
+    if (k == NodeKind.Call) {
+      let callee = node.left;
+      if (callee != null && callee.kind == NodeKind.Ident && callee.nameLen > 0) {
+        let entry = this.findInline(callee.nameView());
+        if (entry != null) entry.callCount += 1;
+      } else if (callee != null) {
+        this.countCallsInNode(callee, depth + 1);
+      }
+      let arg = node.firstChild;
+      while (arg != null) {
+        if (arg.kind == NodeKind.Prop) {
+          this.countCallsInNode(arg.right, depth + 1);
+        } else {
+          this.countCallsInNode(arg, depth + 1);
+        }
+        arg = arg.next;
+      }
+      return;
+    }
+    if (node.left != null) this.countCallsInNode(node.left, depth + 1);
+    if (node.right != null) this.countCallsInNode(node.right, depth + 1);
+    if (
+      k != NodeKind.Member &&
+      k != NodeKind.OptMember &&
+      k != NodeKind.PathRec &&
+      k != NodeKind.PathInv &&
+      k != NodeKind.NewExpr &&
+      k != NodeKind.DeleteStmt
+    ) {
+      let ex = node.extra;
+      while (ex != null) {
+        this.countCallsInNode(ex, depth + 1);
+        ex = ex.next;
+      }
+    }
+    let ch = node.firstChild;
+    while (ch != null) {
+      this.countCallsInNode(ch, depth + 1);
+      ch = ch.next;
+    }
+  }
+
+  private bodyHasOnlyKnownCalls(node: AstNode?, depth: i32): bool {
+    if (node == null) return true;
+    if (depth > MAX_CLONE_DEPTH) return false;
+    let k = node.kind;
+    if (k == NodeKind.TypeNamed) return true;
+    if (k == NodeKind.Call) {
+      let callee = node.left;
+      if (callee == null || callee.kind != NodeKind.Ident || callee.nameLen <= 0) return false;
+      let target = this.findInline(callee.nameView());
+      if (target == null || !target.alive) return false;
+      if (countCallArgs(node) != target.paramCount) return false;
+      let arg = node.firstChild;
+      while (arg != null) {
+        if (!this.bodyHasOnlyKnownCalls(arg, depth + 1)) return false;
+        arg = arg.next;
+      }
+      return true;
+    }
+    if (!this.bodyHasOnlyKnownCalls(node.left, depth + 1)) return false;
+    if (!this.bodyHasOnlyKnownCalls(node.right, depth + 1)) return false;
+    if (k != NodeKind.Member && k != NodeKind.OptMember) {
+      let ex = node.extra;
+      while (ex != null) {
+        if (!this.bodyHasOnlyKnownCalls(ex, depth + 1)) return false;
+        ex = ex.next;
+      }
+    }
+    let ch = node.firstChild;
+    while (ch != null) {
+      if (!this.bodyHasOnlyKnownCalls(ch, depth + 1)) return false;
+      ch = ch.next;
+    }
+    return true;
+  }
+
+  private nodeReachesEntry(node: AstNode?, origin: InlineEntry, depth: i32): bool {
+    if (node == null) return false;
+    if (depth > MAX_CLONE_DEPTH) return true;
+    let k = node.kind;
+    if (k == NodeKind.TypeNamed) return false;
+    if (k == NodeKind.Call) {
+      let callee = node.left;
+      if (callee != null && callee.kind == NodeKind.Ident && callee.nameLen > 0) {
+        let target = this.findInline(callee.nameView());
+        if (target != null && target.alive) {
+          if (target == origin) return true;
+          if (target.visitState == 0) {
+            target.visitState = 1;
+            let hit = this.nodeReachesEntry(target.tmplBody, origin, 0);
+            target.visitState = 0;
+            if (hit) return true;
+          }
+        }
+      }
+    }
+    if (this.nodeReachesEntry(node.left, origin, depth + 1)) return true;
+    if (this.nodeReachesEntry(node.right, origin, depth + 1)) return true;
+    if (k != NodeKind.Call && k != NodeKind.Member && k != NodeKind.OptMember) {
+      let ex = node.extra;
+      while (ex != null) {
+        if (this.nodeReachesEntry(ex, origin, depth + 1)) return true;
+        ex = ex.next;
+      }
+    }
+    let ch = node.firstChild;
+    while (ch != null) {
+      if (this.nodeReachesEntry(ch, origin, depth + 1)) return true;
+      ch = ch.next;
+    }
+    return false;
+  }
+
+  private nodeCapturesShadowed(
+    node: AstNode?,
+    localBound: ShadowName?,
+    outerShadow: ShadowName?,
+    depth: i32
+  ): bool {
+    if (node == null || outerShadow == null) return false;
+    if (depth > MAX_CLONE_DEPTH) return true;
+    let k = node.kind;
+    if (k == NodeKind.TypeNamed) return false;
+    if (k == NodeKind.Ident) {
+      if (isNameShadowed(localBound, node.namePtr, node.nameLen)) return false;
+      return isNameShadowed(outerShadow, node.namePtr, node.nameLen);
+    }
+    if (k == NodeKind.Block) {
+      let blkBound = localBound;
+      let ch = node.firstChild;
+      while (ch != null) {
+        if (this.nodeCapturesShadowed(ch, blkBound, outerShadow, depth + 1)) return true;
+        if (ch.kind == NodeKind.Let) {
+          blkBound = pushLetShadows(ch, blkBound);
+        }
+        ch = ch.next;
+      }
+      return false;
+    }
+    if (k == NodeKind.Let) {
+      return this.nodeCapturesShadowed(node.right, localBound, outerShadow, depth + 1);
+    }
+    if (k == NodeKind.For) {
+      let forBound = localBound;
+      let ex = node.extra;
+      if (ex != null) {
+        if (this.nodeCapturesShadowed(ex, forBound, outerShadow, depth + 1)) return true;
+        if (ex.kind == NodeKind.Let) {
+          forBound = pushLetShadows(ex, forBound);
+        }
+      }
+      if (this.nodeCapturesShadowed(node.left, forBound, outerShadow, depth + 1)) return true;
+      if (this.nodeCapturesShadowed(node.right, forBound, outerShadow, depth + 1)) return true;
+      return this.nodeCapturesShadowed(node.firstChild, forBound, outerShadow, depth + 1);
+    }
+    if (k == NodeKind.RecordLit) {
+      let c = node.firstChild;
+      while (c != null) {
+        if (c.kind == NodeKind.Prop) {
+          if (this.nodeCapturesShadowed(c.right, localBound, outerShadow, depth + 1)) return true;
+        } else {
+          if (this.nodeCapturesShadowed(c, localBound, outerShadow, depth + 1)) return true;
+        }
+        c = c.next;
+      }
+      return false;
+    }
+    if (this.nodeCapturesShadowed(node.left, localBound, outerShadow, depth + 1)) return true;
+    if (this.nodeCapturesShadowed(node.right, localBound, outerShadow, depth + 1)) return true;
+    if (
+      k != NodeKind.Call &&
+      k != NodeKind.Member &&
+      k != NodeKind.OptMember &&
+      k != NodeKind.PathRec &&
+      k != NodeKind.PathInv &&
+      k != NodeKind.NewExpr &&
+      k != NodeKind.DeleteStmt
+    ) {
+      let ex = node.extra;
+      while (ex != null) {
+        if (this.nodeCapturesShadowed(ex, localBound, outerShadow, depth + 1)) return true;
+        ex = ex.next;
+      }
+    }
+    let ch = node.firstChild;
+    while (ch != null) {
+      if (this.nodeCapturesShadowed(ch, localBound, outerShadow, depth + 1)) return true;
+      ch = ch.next;
+    }
+    return false;
+  }
+
+  private bodyCapturesShadowed(entry: InlineEntry, outerShadow: ShadowName?): bool {
+    if (outerShadow == null) return false;
+    let localBound: ShadowName? = null;
+    let p = entry.fnNode.firstChild;
+    while (p != null) {
+      if (p.kind == NodeKind.Param) {
+        localBound = pushShadow(localBound, p.namePtr, p.nameLen);
+      }
+      p = p.next;
+    }
+    return this.nodeCapturesShadowed(entry.tmplBody, localBound, outerShadow, 0);
   }
 
   private freshInlineName(origPtr: usize, origLen: i32): StringView {
@@ -317,7 +872,7 @@ class InlinePass {
   private findInline(name: StringView): InlineEntry? {
     let cur = this.entries;
     while (cur != null) {
-      if (cur.name.equals(name)) return cur;
+      if (cur.alive && cur.name.equals(name)) return cur;
       cur = cur.next;
     }
     return null;
@@ -482,6 +1037,7 @@ class InlinePass {
   }
 
   private collectCandidates(): void {
+    this.collectAddrTaken();
     let cur = this.prog.firstChild;
     while (cur != null) {
       if (cur.kind == NodeKind.Fn) {
@@ -496,12 +1052,96 @@ class InlinePass {
               tmplBody: bodyClone,
               paramCount: paramCount,
               isVoid: isVoid,
+              isAuto: false,
+              stmtCount: 0,
+              nodeCount: 0,
+              callCount: 0,
+              alive: true,
+              visitState: 0,
               next: this.entries,
             };
+          }
+        } else if (isEligibleAutoInlineFn(cur, paramCount, isVoid)) {
+          let fnName = cur.nameView();
+          if (
+            !isNameShadowed(this.addrTaken, cur.namePtr, cur.nameLen) &&
+            !this.isDuplicateFnName(fnName)
+          ) {
+            this.scanNodes = 0;
+            this.scanStmts = 0;
+            if (this.checkAutoNodePure(cur.right, cur.extra, 0)) {
+              let bodyClone = this.cloneAst(cur.right, null, 0);
+              if (bodyClone != null) {
+                this.entries = InlineEntry {
+                  name: fnName,
+                  fnNode: cur,
+                  tmplBody: bodyClone,
+                  paramCount: paramCount,
+                  isVoid: false,
+                  isAuto: true,
+                  stmtCount: this.scanStmts,
+                  nodeCount: this.scanNodes,
+                  callCount: 0,
+                  alive: true,
+                  visitState: 0,
+                  next: this.entries,
+                };
+              }
+            }
           }
         }
       }
       cur = cur.next;
+    }
+
+    // Fixed-point prune auto-inline candidates that call any non-eligible function
+    // (guarantees pure, non-throwing, non-allocating transitive closure).
+    let changed = true;
+    while (changed) {
+      changed = false;
+      let e = this.entries;
+      while (e != null) {
+        if (e.alive && e.isAuto && !this.bodyHasOnlyKnownCalls(e.tmplBody, 0)) {
+          e.alive = false;
+          changed = true;
+        }
+        e = e.next;
+      }
+    }
+
+    // Reject any auto-inline candidate participating in a direct or mutual call cycle.
+    let cyc = this.entries;
+    while (cyc != null) {
+      if (cyc.alive && cyc.isAuto) {
+        cyc.visitState = 1;
+        let hasCycle = this.nodeReachesEntry(cyc.tmplBody, cyc, 0);
+        cyc.visitState = 0;
+        if (hasCycle) {
+          cyc.alive = false;
+        }
+      }
+      cyc = cyc.next;
+    }
+
+    // Call-site bloat guard for non-trivial auto-inline candidates.
+    let scan = this.prog.firstChild;
+    while (scan != null) {
+      if (scan.kind == NodeKind.Fn && scan.right != null) {
+        this.countCallsInNode(scan.right, 0);
+      } else if (scan.kind == NodeKind.GlobalLet && scan.right != null) {
+        this.countCallsInNode(scan.right, 0);
+      }
+      scan = scan.next;
+    }
+    let e = this.entries;
+    while (e != null) {
+      if (e.alive && e.isAuto) {
+        let isTrivial = e.stmtCount <= 1 && e.nodeCount <= AUTO_INLINE_TRIVIAL_NODES;
+        if (!isTrivial && e.callCount > AUTO_INLINE_MAX_CALLS) {
+          e.alive = false;
+        }
+      }
+      e = e.next;
     }
   }
 
@@ -736,7 +1376,11 @@ class InlinePass {
         !isNameShadowed(shadowed, callee.namePtr, callee.nameLen)
       ) {
         let entry = this.findInline(callee.nameView());
-        if (entry != null && countCallArgs(n) == entry.paramCount) {
+        if (
+          entry != null &&
+          countCallArgs(n) == entry.paramCount &&
+          !this.bodyCapturesShadowed(entry, shadowed)
+        ) {
           this.inlineCallInPlace(n, entry, shadowed, depth);
           return;
         }

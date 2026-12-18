@@ -1,6 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Portable error value used with `throws Error` across the io / fs / net / str / sys APIs.
+import { Eq } from "@modelscript/std/core/ops";
+import { StringView } from "@modelscript/std/text/string-view";
 
+export enum ErrorKind {
+  None = 0,
+  NotFound = 1,
+  PermissionDenied = 2,
+  AlreadyExists = 3,
+  InvalidInput = 4,
+  WouldBlock = 5,
+  BrokenPipe = 6,
+  ConnectionRefused = 7,
+  ConnectionReset = 8,
+  TimedOut = 9,
+  Unsupported = 10,
+  UnexpectedEof = 11,
+  OutOfBounds = 12,
+  InvalidDescriptor = 13,
+  Other = 14,
+}
+
+// Deprecated compatibility aliases for external callers; prefer `ErrorKind.*`.
 export const ERROR_KIND_NONE: i32 = 0;
 export const ERROR_KIND_NOT_FOUND: i32 = 1;
 export const ERROR_KIND_PERMISSION_DENIED: i32 = 2;
@@ -17,54 +38,95 @@ export const ERROR_KIND_OUT_OF_BOUNDS: i32 = 12;
 export const ERROR_KIND_INVALID_DESCRIPTOR: i32 = 13;
 export const ERROR_KIND_OTHER: i32 = 14;
 
-// `kind` is a portable `ERROR_KIND_*`; `code` is the raw platform errno (0 when not from the OS).
-export struct Error {
+// `kind` is a portable `ErrorKind` value; `code` is the raw platform errno (0 when not from the OS).
+// `message` holds optional human-readable context (empty view when constructed via `Error.new`).
+export struct Error implements Eq<Error> {
   kind: i32;
   code: i32;
+  message: StringView;
 
   new(kind: i32, code: i32): Error {
     this.kind = kind;
     this.code = code;
+    this.message = StringView.new(0, 0);
+  }
+
+  static withMessage(kind: i32, code: i32, message: StringView): Error {
+    let e = Error.new(kind, code);
+    e.message = message;
+    return e;
+  }
+
+  hasMessage(): bool {
+    return !this.message.isEmpty();
+  }
+
+  equals(other: Error): bool {
+    return this.kind == other.kind && this.code == other.code;
   }
 
   // Maps a positive WASI errno to a portable kind.
-  fromErrno(errno: i32): Error {
-    let kind = ERROR_KIND_OTHER;
-    if (errno == 44) kind = ERROR_KIND_NOT_FOUND;
-    else if (errno == 2 || errno == 63) kind = ERROR_KIND_PERMISSION_DENIED;
-    else if (errno == 20) kind = ERROR_KIND_ALREADY_EXISTS;
-    else if (errno == 28) kind = ERROR_KIND_INVALID_INPUT;
-    else if (errno == 6) kind = ERROR_KIND_WOULD_BLOCK;
-    else if (errno == 64) kind = ERROR_KIND_BROKEN_PIPE;
-    else if (errno == 14) kind = ERROR_KIND_CONNECTION_REFUSED;
-    else if (errno == 15) kind = ERROR_KIND_CONNECTION_RESET;
-    else if (errno == 73) kind = ERROR_KIND_TIMED_OUT;
-    else if (errno == 52 || errno == 58) kind = ERROR_KIND_UNSUPPORTED;
-    else if (errno == 8) kind = ERROR_KIND_INVALID_DESCRIPTOR;
+  static fromErrno(errno: i32): Error {
+    let kind: i32 = ErrorKind.Other;
+    if (errno == 44) kind = ErrorKind.NotFound;
+    else if (errno == 2 || errno == 63) kind = ErrorKind.PermissionDenied;
+    else if (errno == 20) kind = ErrorKind.AlreadyExists;
+    else if (errno == 28) kind = ErrorKind.InvalidInput;
+    else if (errno == 6) kind = ErrorKind.WouldBlock;
+    else if (errno == 64) kind = ErrorKind.BrokenPipe;
+    else if (errno == 14) kind = ErrorKind.ConnectionRefused;
+    else if (errno == 15) kind = ErrorKind.ConnectionReset;
+    else if (errno == 73) kind = ErrorKind.TimedOut;
+    else if (errno == 52 || errno == 58) kind = ErrorKind.Unsupported;
+    else if (errno == 8) kind = ErrorKind.InvalidDescriptor;
     return Error.new(kind, errno);
   }
 
   // PAL functions return `-errno`; this accepts that convention.
-  fromNegativeErrno(negativeErrno: i32): Error {
+  static fromNegativeErrno(negativeErrno: i32): Error {
     return Error.fromErrno(-negativeErrno);
   }
 
-  describe(): u8* {
+  describe(): StringView {
+    if (!this.message.isEmpty()) return this.message;
     let k = this.kind;
-    if (k == ERROR_KIND_NOT_FOUND) return "not found" as u8*;
-    if (k == ERROR_KIND_PERMISSION_DENIED) return "permission denied" as u8*;
-    if (k == ERROR_KIND_ALREADY_EXISTS) return "already exists" as u8*;
-    if (k == ERROR_KIND_INVALID_INPUT) return "invalid input" as u8*;
-    if (k == ERROR_KIND_WOULD_BLOCK) return "operation would block" as u8*;
-    if (k == ERROR_KIND_BROKEN_PIPE) return "broken pipe" as u8*;
-    if (k == ERROR_KIND_CONNECTION_REFUSED) return "connection refused" as u8*;
-    if (k == ERROR_KIND_CONNECTION_RESET) return "connection reset" as u8*;
-    if (k == ERROR_KIND_TIMED_OUT) return "timed out" as u8*;
-    if (k == ERROR_KIND_UNSUPPORTED) return "unsupported" as u8*;
-    if (k == ERROR_KIND_UNEXPECTED_EOF) return "unexpected end of stream" as u8*;
-    if (k == ERROR_KIND_OUT_OF_BOUNDS) return "out of bounds" as u8*;
-    if (k == ERROR_KIND_INVALID_DESCRIPTOR) return "invalid descriptor" as u8*;
-    if (k == ERROR_KIND_NONE) return "no error" as u8*;
+    if (k == ErrorKind.NotFound) return StringView.new("not found" as usize, 9);
+    if (k == ErrorKind.PermissionDenied) return StringView.new("permission denied" as usize, 17);
+    if (k == ErrorKind.AlreadyExists) return StringView.new("already exists" as usize, 14);
+    if (k == ErrorKind.InvalidInput) return StringView.new("invalid input" as usize, 13);
+    if (k == ErrorKind.WouldBlock) return StringView.new("operation would block" as usize, 21);
+    if (k == ErrorKind.BrokenPipe) return StringView.new("broken pipe" as usize, 11);
+    if (k == ErrorKind.ConnectionRefused) return StringView.new("connection refused" as usize, 18);
+    if (k == ErrorKind.ConnectionReset) return StringView.new("connection reset" as usize, 16);
+    if (k == ErrorKind.TimedOut) return StringView.new("timed out" as usize, 9);
+    if (k == ErrorKind.Unsupported) return StringView.new("unsupported" as usize, 11);
+    if (k == ErrorKind.UnexpectedEof) return StringView.new("unexpected end of stream" as usize, 24);
+    if (k == ErrorKind.OutOfBounds) return StringView.new("out of bounds" as usize, 13);
+    if (k == ErrorKind.InvalidDescriptor) return StringView.new("invalid descriptor" as usize, 18);
+    if (k == ErrorKind.None) return StringView.new("no error" as usize, 8);
+    return StringView.new("other error" as usize, 11);
+  }
+
+  toString(): StringView {
+    return this.describe();
+  }
+
+  describeCString(): u8* {
+    let k = this.kind;
+    if (k == ErrorKind.NotFound) return "not found" as u8*;
+    if (k == ErrorKind.PermissionDenied) return "permission denied" as u8*;
+    if (k == ErrorKind.AlreadyExists) return "already exists" as u8*;
+    if (k == ErrorKind.InvalidInput) return "invalid input" as u8*;
+    if (k == ErrorKind.WouldBlock) return "operation would block" as u8*;
+    if (k == ErrorKind.BrokenPipe) return "broken pipe" as u8*;
+    if (k == ErrorKind.ConnectionRefused) return "connection refused" as u8*;
+    if (k == ErrorKind.ConnectionReset) return "connection reset" as u8*;
+    if (k == ErrorKind.TimedOut) return "timed out" as u8*;
+    if (k == ErrorKind.Unsupported) return "unsupported" as u8*;
+    if (k == ErrorKind.UnexpectedEof) return "unexpected end of stream" as u8*;
+    if (k == ErrorKind.OutOfBounds) return "out of bounds" as u8*;
+    if (k == ErrorKind.InvalidDescriptor) return "invalid descriptor" as u8*;
+    if (k == ErrorKind.None) return "no error" as u8*;
     return "other error" as u8*;
   }
 }

@@ -48,7 +48,8 @@ export function test_hashmap_heap_eviction(): i32 {
 
     // Self-overwrite must NOT free b0
     m.put(1, b0);
-    if (m.get(1).unwrap().a != 10) return 1;
+    let g1 = m.get(1);
+    if (g1 == null || g1.a != 10) return 1;
 
     // Overwriting key 1 frees old entry, allowing Heap free-list reuse
     for (let i: i32 = 0; i < 40; i += 1) {
@@ -57,7 +58,8 @@ export function test_hashmap_heap_eviction(): i32 {
       m.put(1, next);
     }
     if (reusedCount <= 0) return 2;
-    if (m.get(1).unwrap().a != 39) return 3;
+    let g2 = m.get(1);
+    if (g2 == null || g2.a != 39) return 3;
 
     // Remove frees entry
     if (!m.remove(1)) return 4;
@@ -176,7 +178,8 @@ export function test_non_owned_containers_unchanged(): i32 {
   let m = new HashMap<i32, StringView>(4);
   m.put(1, StringView.fromCString("hello" as usize));
   m.put(1, StringView.fromCString("world" as usize));
-  if (!m.get(1).unwrap().equals(StringView.fromCString("world" as usize))) return 40;
+  let g3 = m.get(1);
+  if (g3 == null || !g3.equals(StringView.fromCString("world" as usize))) return 40;
 
   let v = new Vector<i32>(4);
   v.push(42);

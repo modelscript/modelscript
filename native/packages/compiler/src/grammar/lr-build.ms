@@ -233,7 +233,10 @@ function lowerSymToBnf(gc: GlrCompiler, rawNode: SymbolicNode?, precLevel: i32, 
       let rhs = alloc(MAX_RHS * 4) as i32*;
       let len = 0;
       let a = relocNodePtr(n.leftPtr, 0);
-      while (a != null && len < MAX_RHS) {
+      while (a != null) {
+        if (len >= MAX_RHS) {
+          lrOverflow("lr-build error: MAX_RHS capacity exceeded\n" as usize, 42);
+        }
         rhs[len] = lowerSymToBnf(gc, a, 0, 0);
         len += 1;
         let an = relocNode(a, gc.delta);
@@ -355,11 +358,21 @@ function lowerTopRuleRhs(gc: GlrCompiler, lhsSym: i32, rawNode: SymbolicNode?, p
     }
     return;
   }
-  if (n.kind == NodeKind.Call && (symLitEq(namePtr, n.nameLen, "prec") || symLitEq(namePtr, n.nameLen, "prec_left") || symLitEq(namePtr, n.nameLen, "prec_right"))) {
+  if (
+    n.kind == NodeKind.Call &&
+    (
+      symLitEq(namePtr, n.nameLen, "prec") ||
+      symLitEq(namePtr, n.nameLen, "prec_left") ||
+      symLitEq(namePtr, n.nameLen, "prec_right") ||
+      symLitEq(namePtr, n.nameLen, "prec_dynamic")
+    )
+  ) {
     let a1 = relocNodePtr(n.leftPtr, gc.delta);
     let a2: SymbolicNode? = a1.next if a1 != null else null;
     let pv = a1.intVal if a1 != null else precLevel;
-    let av = 1 if symLitEq(namePtr, n.nameLen, "prec_right") else 0;
+    let av = 0;
+    if (symLitEq(namePtr, n.nameLen, "prec_right")) av = 1;
+    else if (symLitEq(namePtr, n.nameLen, "prec_dynamic")) av = 2;
     lowerTopRuleRhs(gc, lhsSym, a2, pv if pv > 0 else 1, av);
     return;
   }
@@ -367,7 +380,10 @@ function lowerTopRuleRhs(gc: GlrCompiler, lhsSym: i32, rawNode: SymbolicNode?, p
     let rhs = alloc(MAX_RHS * 4) as i32*;
     let len = 0;
     let a = relocNodePtr(n.leftPtr, 0);
-    while (a != null && len < MAX_RHS) {
+    while (a != null) {
+      if (len >= MAX_RHS) {
+        lrOverflow("lr-build error: MAX_RHS capacity exceeded\n" as usize, 42);
+      }
       rhs[len] = lowerSymToBnf(gc, a, 0, 0);
       len += 1;
       let an = relocNode(a, gc.delta);

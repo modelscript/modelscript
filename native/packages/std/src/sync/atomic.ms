@@ -29,10 +29,6 @@ export class Atomic<T> {
     return atomicExchange(this.cell, next, 0);
   }
 
-  exchange(next: T): T {
-    return atomicExchange(this.cell, next, 0);
-  }
-
   fetchAdd(delta: T): T {
     return atomicAdd(this.cell, delta, 0);
   }

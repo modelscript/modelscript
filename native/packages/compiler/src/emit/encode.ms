@@ -3,17 +3,31 @@
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { AstNode, NodeKind } from "../ir/ast";
 import {
+  BUILTIN_ATOMIC_STORE,
   isPtrType,
+  isStructId,
   ptrElemType,
+  StructInfo,
+  TY_BOOL,
   TY_F32,
   TY_F64,
   TY_I16,
   TY_I32,
   TY_I64,
   TY_I8,
+  TY_NEVER,
+  TY_STRUCT_BASE,
   TY_U16,
+  TY_U32,
   TY_U64,
   TY_U8,
+  TY_USIZE,
+  TY_V128,
+  TY_F32X4,
+  TY_F64X2,
+  TY_I32X4,
+  TY_VOID,
+  unwrapNullable,
 } from "../ir/types";
 
 export class EmitState {
@@ -26,6 +40,7 @@ export class EmitState {
   allocFnIdx: i32;
   scratchAllocFnIdx: i32;
   spGlobalIdx: i32;
+  spLimitGlobalIdx: i32;
   stackLimit: i32;
   stackAllocLimit: i32;
   stackAlign: i32;
@@ -33,6 +48,7 @@ export class EmitState {
   stackSzLocal: i32;
   stackAllocHelperIdx: i32;
   retValueSize: i32;
+  retType: i32;
   pcLocal: i32;
   cfgDispatchDepth: i32;
   symPtrAddr: i32;
@@ -50,6 +66,17 @@ export class EmitState {
   rmwPtrLocal: i32;
   rmw32BaseLocal: i32;
   rmw64BaseLocal: i32;
+  firstStruct: usize;
+  vtabDataAddrs: usize;
+  totalFns: i32;
+  retMultiVal: i32;
+  multiValFlags: usize;
+  mvTmp0: i32;
+  mvTmp1: i32;
+  lineMapBuf: ByteBuffer?;
+  lastLine: i32;
+  lastCol: i32;
+  lineMapCount: i32;
 
   localGet(idx: i32): void { this.out.writeByte(0x20); emitU32(this.out, idx); }
   localSet(idx: i32): void { this.out.writeByte(0x21); emitU32(this.out, idx); }
@@ -71,32 +98,126 @@ export class EmitState {
   memCopy(): void { this.out.writeByte(0xfc); emitU32(this.out, 10); this.out.writeByte(0x00); this.out.writeByte(0x00); }
   memFill(): void { this.out.writeByte(0xfc); emitU32(this.out, 11); this.out.writeByte(0x00); }
   emitLoad(ty: i32, align: i32, off: i32): void {
+    if (ty == TY_V128 || ty == TY_F32X4 || ty == TY_F64X2 || ty == TY_I32X4) {
+      let a = 0 if (align < 0 || align > 4) else align;
+      this.out.writeByte(0xfd);
+      emitU32(this.out, 0x00); // v128.load
+      emitU32(this.out, a);
+      emitU32(this.out, off);
+      return;
+    }
     let op = 0x28;
     let nat = 2;
-    if (ty == TY_I8) { op = 0x2c; nat = 0; }
-    else if (ty == TY_U8) { op = 0x2d; nat = 0; }
-    else if (ty == TY_I16) { op = 0x2e; nat = 1; }
-    else if (ty == TY_U16) { op = 0x2f; nat = 1; }
-    else if (ty == TY_F32) { op = 0x2a; nat = 2; }
-    else if (ty == TY_F64) { op = 0x2b; nat = 3; }
-    else if (ty == TY_I64 || ty == TY_U64) { op = 0x29; nat = 3; }
+    switch (ty) {
+      case TY_I8: { op = 0x2c; nat = 0; break; }
+      case TY_U8: { op = 0x2d; nat = 0; break; }
+      case TY_I16: { op = 0x2e; nat = 1; break; }
+      case TY_U16: { op = 0x2f; nat = 1; break; }
+      case TY_F32: { op = 0x2a; nat = 2; break; }
+      case TY_F64: { op = 0x2b; nat = 3; break; }
+      case TY_I64:
+      case TY_U64: { op = 0x29; nat = 3; break; }
+    }
     let a = nat if (align < 0 || align > nat) else align;
     this.out.writeByte(op);
     emitU32(this.out, a);
     emitU32(this.out, off);
   }
   emitStore(ty: i32, align: i32, off: i32): void {
+    if (ty == TY_V128 || ty == TY_F32X4 || ty == TY_F64X2 || ty == TY_I32X4) {
+      let a = 0 if (align < 0 || align > 4) else align;
+      this.out.writeByte(0xfd);
+      emitU32(this.out, 0x0b); // v128.store
+      emitU32(this.out, a);
+      emitU32(this.out, off);
+      return;
+    }
     let op = 0x36;
     let nat = 2;
-    if (ty == TY_I8 || ty == TY_U8) { op = 0x3a; nat = 0; }
-    else if (ty == TY_I16 || ty == TY_U16) { op = 0x3b; nat = 1; }
-    else if (ty == TY_F32) { op = 0x38; nat = 2; }
-    else if (ty == TY_F64) { op = 0x39; nat = 3; }
-    else if (ty == TY_I64 || ty == TY_U64) { op = 0x37; nat = 3; }
+    switch (ty) {
+      case TY_I8:
+      case TY_U8: { op = 0x3a; nat = 0; break; }
+      case TY_I16:
+      case TY_U16: { op = 0x3b; nat = 1; break; }
+      case TY_F32: { op = 0x38; nat = 2; break; }
+      case TY_F64: { op = 0x39; nat = 3; break; }
+      case TY_I64:
+      case TY_U64: { op = 0x37; nat = 3; break; }
+    }
     let a = nat if (align < 0 || align > nat) else align;
     this.out.writeByte(op);
     emitU32(this.out, a);
     emitU32(this.out, off);
+  }
+  emitStackOrSpillAllocZero(alignedSize: i32, dstLocal: i32): void {
+    this.emitStackOrSpillAlloc(alignedSize, dstLocal, true);
+  }
+  emitStackOrSpillAlloc(alignedSize: i32, dstLocal: i32, zeroFill: bool): void {
+    let b = this.out;
+    let canFitStack = alignedSize <= this.stackAllocLimit;
+    if (canFitStack) {
+      this.globalGet(this.spGlobalIdx);
+      this.i32Const(alignedSize);
+      this.i32Add();
+      if (this.spLimitGlobalIdx >= 0) this.globalGet(this.spLimitGlobalIdx);
+      else this.i32Const(this.stackLimit);
+      b.writeByte(0x4d); // i32.le_u
+      this.ifVoid();
+      this.globalGet(this.spGlobalIdx);
+      this.localTee(dstLocal);
+      this.i32Const(alignedSize);
+      this.i32Add();
+      this.globalSet(this.spGlobalIdx);
+      if (zeroFill) {
+        this.localGet(dstLocal);
+        this.i32Const(0);
+        this.i32Const(alignedSize);
+        this.memFill();
+      }
+      this.elseOp();
+    }
+    let spillFn = this.scratchAllocFnIdx if this.scratchAllocFnIdx >= 0 else this.allocFnIdx;
+    if (spillFn >= 0) {
+      this.i32Const(alignedSize);
+      b.writeByte(0x10); emitU32(b, spillFn);
+      this.localTee(dstLocal);
+      if (zeroFill) {
+        this.i32Const(0);
+        this.i32Const(alignedSize);
+        this.memFill();
+      } else {
+        this.drop();
+      }
+    } else {
+      let growPages = (alignedSize + 65535) >> 16;
+      if (growPages < 16) growPages = 16;
+      this.globalGet(this.bumpGlobalIdx);
+      this.i32Const(alignedSize);
+      this.i32Add();
+      b.writeByte(0x3f); b.writeByte(0x00); // memory.size
+      this.i32Const(16);
+      b.writeByte(0x74); // i32.shl
+      b.writeByte(0x4b); // i32.gt_u
+      this.ifVoid();
+      this.i32Const(growPages);
+      b.writeByte(0x40); b.writeByte(0x00); // memory.grow
+      this.drop();
+      this.endBlock();
+      this.globalGet(this.bumpGlobalIdx);
+      this.localTee(dstLocal);
+      this.i32Const(alignedSize);
+      this.i32Add();
+      this.globalSet(this.bumpGlobalIdx);
+      if (zeroFill) {
+        this.localGet(dstLocal);
+        this.i32Const(0);
+        this.i32Const(alignedSize);
+        this.memFill();
+      }
+    }
+    if (canFitStack) {
+      this.endBlock();
+    }
   }
 }
 
@@ -163,16 +284,99 @@ export function emitSection(out: ByteBuffer, secId: i32, body: ByteBuffer): void
 }
 
 export function wasmValType(ty: i32): i32 {
-  if (ty == TY_F64) return 0x7c;
-  if (ty == TY_F32) return 0x7d;
-  if (ty == TY_I64 || ty == TY_U64) return 0x7e;
-  return 0x7f;
+  switch (ty) {
+    case TY_F64: return 0x7c;
+    case TY_F32: return 0x7d;
+    case TY_I64:
+    case TY_U64: return 0x7e;
+    case TY_V128:
+    case TY_F32X4:
+    case TY_F64X2:
+    case TY_I32X4: return 0x7b;
+    default: return 0x7f;
+  }
+}
+
+function isUnsigned32Ty(ty: i32): bool {
+  return ty == TY_U32 || ty == TY_USIZE || ty == TY_U8 || ty == TY_U16 || ty == TY_BOOL;
+}
+
+export function emitNumericCoercion(b: ByteBuffer, srcTy: i32, dstTy: i32): void {
+  if (srcTy == dstTy || srcTy == TY_NEVER || dstTy == TY_NEVER || srcTy == TY_VOID || dstTy == TY_VOID) return;
+  if (dstTy == TY_F64) {
+    if (srcTy == TY_F32) b.writeByte(0xbb); // f64.promote_f32
+    else if (srcTy == TY_I64) b.writeByte(0xb9); // f64.convert_i64_s
+    else if (srcTy == TY_U64) b.writeByte(0xba); // f64.convert_i64_u
+    else if (isUnsigned32Ty(srcTy)) b.writeByte(0xb8); // f64.convert_i32_u
+    else b.writeByte(0xb7); // f64.convert_i32_s
+  } else if (dstTy == TY_F32) {
+    if (srcTy == TY_F64) b.writeByte(0xb6); // f32.demote_f64
+    else if (srcTy == TY_I64) b.writeByte(0xb4); // f32.convert_i64_s
+    else if (srcTy == TY_U64) b.writeByte(0xb5); // f32.convert_i64_u
+    else if (isUnsigned32Ty(srcTy)) b.writeByte(0xb3); // f32.convert_i32_u
+    else b.writeByte(0xb2); // f32.convert_i32_s
+  } else if (dstTy == TY_I64 || dstTy == TY_U64) {
+    if (srcTy == TY_I64 || srcTy == TY_U64) return;
+    if (srcTy == TY_F64) b.writeByte(0xb1 if dstTy == TY_U64 else 0xb0); // i64.trunc_f64_{u,s}
+    else if (srcTy == TY_F32) b.writeByte(0xaf if dstTy == TY_U64 else 0xae); // i64.trunc_f32_{u,s}
+    else b.writeByte(0xad if isUnsigned32Ty(srcTy) else 0xac); // i64.extend_i32_{u,s}
+  } else {
+    let dstUnsigned = isUnsigned32Ty(dstTy);
+    if (srcTy == TY_F64) b.writeByte(0xab if dstUnsigned else 0xaa); // i32.trunc_f64_{u,s}
+    else if (srcTy == TY_F32) b.writeByte(0xa9 if dstUnsigned else 0xa8); // i32.trunc_f32_{u,s}
+    else if (srcTy == TY_I64 || srcTy == TY_U64) b.writeByte(0xa7); // i32.wrap_i64
+  }
+}
+
+export function emitTypedZero(b: ByteBuffer, ty: i32): void {
+  switch (ty) {
+    case TY_F64:
+      b.writeByte(0x44);
+      b.writeF64(0.0);
+      return;
+    case TY_F32:
+      b.writeByte(0x43);
+      b.writeF32(0.0);
+      return;
+    case TY_I64:
+    case TY_U64:
+      b.writeByte(0x42);
+      emitI32(b, 0);
+      return;
+    case TY_V128:
+    case TY_F32X4:
+    case TY_F64X2:
+    case TY_I32X4:
+      b.writeByte(0xfd);
+      emitU32(b, 0x0c); // v128.const
+      for (let zi = 0; zi < 16; zi += 1) b.writeByte(0);
+      return;
+    default:
+      b.writeByte(0x41);
+      emitI32(b, 0);
+      return;
+  }
+}
+
+export function findValueStructSize(firstStruct: usize, ty: i32): i32 {
+  let uTy = unwrapNullable(ty);
+  if (firstStruct == 0 || !isStructId(uTy)) return 0;
+  let targetId = uTy - TY_STRUCT_BASE;
+  let sc = firstStruct;
+  while (sc != 0) {
+    let si = sc as StructInfo;
+    if (si.id == targetId) {
+      return si.size if si.isValue != 0 else 0;
+    }
+    sc = si.next;
+  }
+  return 0;
 }
 
 export function atomicElemTypeS0(node: AstNode, ptrArg: AstNode?, valArg: AstNode?): i32 {
   let ex = node.extra;
   if (ex != null) return ex.resolvedType;
-  if (node.resolvedIdx != -21 && node.resolvedType != 0) return node.resolvedType;
+  if (node.resolvedIdx != BUILTIN_ATOMIC_STORE && node.resolvedType != 0) return node.resolvedType;
   if (ptrArg != null) {
     let pTy = ptrArg.resolvedType;
     if (isPtrType(pTy)) return ptrElemType(pTy);
@@ -186,6 +390,7 @@ export function emitStackAllocBody(
   stackSzLocal: i32,
   scratchLocal: i32,
   spGlobalIdx: i32,
+  spLimitGlobalIdx: i32,
   bumpGlobalIdx: i32,
   stackLimit: i32,
   stackAllocLimit: i32,
@@ -220,7 +425,11 @@ export function emitStackAllocBody(
   b.writeByte(0x20); emitU32(b, stackSzLocal);
   b.writeByte(0x6a); // i32.add
   b.writeByte(0x22); emitU32(b, scratchLocal); // nextSp
-  b.writeByte(0x41); emitI32(b, stackLimit);
+  if (spLimitGlobalIdx >= 0) {
+    b.writeByte(0x23); emitU32(b, spLimitGlobalIdx);
+  } else {
+    b.writeByte(0x41); emitI32(b, stackLimit);
+  }
   b.writeByte(0x4d); // i32.le_u
   b.writeByte(0x71); // i32.and
   b.writeByte(0x20); emitU32(b, scratchLocal);

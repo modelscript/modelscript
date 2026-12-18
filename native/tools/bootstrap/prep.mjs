@@ -20,7 +20,8 @@ function toAs(src) {
         if (prev.trim() === "@unmanaged") return m;
         return `${nl}${indent}@unmanaged\n${indent}${exp}class ${st.slice("struct".length).trimStart()}`;
       },
-    );
+    )
+    .replace(/\bsizeof\(([A-Za-z_][A-Za-z0-9_]*)\)/g, "(offsetof<$1>() as i32)");
 }
 
 fs.rmSync(outDir, { recursive: true, force: true });

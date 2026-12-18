@@ -5,7 +5,7 @@
 // - `StringView` literals, `b"..."` byte slices, `Vector.asSlice()`, `for (x in slice)`, `|>`, `..=`
 // - `static` factory methods on `SocketAddress` and `Instant`
 import { arenaInit } from "@modelscript/std/mem/arena";
-import { Error, ERROR_KIND_INVALID_INPUT, ERROR_KIND_UNEXPECTED_EOF } from "@modelscript/std/core/error";
+import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
 import { parseI32 } from "@modelscript/std/text/parse";
@@ -70,7 +70,7 @@ export function test_stream_default_methods_and_try_catch(): i32 {
   } catch (e) {
     eofKind = e.kind;
   }
-  if (assertEqual(eofKind, ERROR_KIND_UNEXPECTED_EOF) != 0) return 4;
+  if (assertEqual(eofKind, ErrorKind.UnexpectedEof as i32) != 0) return 4;
   return 0;
 }
 
@@ -101,7 +101,7 @@ export function test_vector_and_deque_rethrows(): i32 {
   } catch (e) {
     errKind = e.kind;
   }
-  if (assertEqual(errKind, ERROR_KIND_INVALID_INPUT) != 0) return 6;
+  if (assertEqual(errKind, ErrorKind.InvalidInput as i32) != 0) return 6;
 
   // Inline `catch` fallback inside pure lambda
   let safeParsed = badWords.map<i32>((s: StringView) => parseI32(s) catch -1);
@@ -125,7 +125,7 @@ export function test_vector_and_deque_rethrows(): i32 {
   } catch (e) {
     dqErrKind = e.kind;
   }
-  if (assertEqual(dqErrKind, ERROR_KIND_INVALID_INPUT) != 0) return 12;
+  if (assertEqual(dqErrKind, ErrorKind.InvalidInput as i32) != 0) return 12;
 
   return 0;
 }

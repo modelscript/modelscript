@@ -4,6 +4,8 @@ import { alloc, scratchAlloc } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { StringView } from "@modelscript/std/text/string-view";
 import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
+import { cloneAstTree } from "../ir/clone";
+import { diagErrorAtFileId } from "../diag";
 import { CstArena, CstNode } from "../parse/cst";
 import { aotGlrLastArena, parseWithAot } from "../parse/driver";
 import {
@@ -89,7 +91,6 @@ import {
   CST_R_SWITCH_EXPR,
   CST_R_TYPE_ARG,
   CST_R_TYPE_REF,
-  CST_R_TRY_EXPR,
   CST_R_UNARY_EXPR,
   TOK_KW_AS,
   TOK_KW_FALSE,
@@ -98,7 +99,7 @@ import {
   TOK_KW_TRUE,
 } from "../../gen/cst-kinds";
 
-import { CstLoweringContext } from "./helpers";
+import { CstLoweringContext, glrIncLowerError, hexDigitVal } from "./helpers";
 import {} from "./queries";
 import {} from "./stmts";
 import {} from "./types";
@@ -127,6 +128,66 @@ function findFirstExprCst(arena: CstArena, nodeId: i32, depth: i32): i32 {
   return -1;
 }
 
+function skipNestedTemplateInExpr(innerPtr: usize, innerLen: i32, start: i32): i32 {
+  let b = innerPtr as u8*;
+  let i = start + 1;
+  while (i < innerLen) {
+    let sc = b[i] as i32;
+    if (sc == '\\' && i + 1 < innerLen) {
+      i += 2;
+      continue;
+    }
+    if (sc == '`') {
+      return i + 1;
+    }
+    if (sc == '$' && i + 1 < innerLen && (b[i + 1] as i32) == '{') {
+      i += 2;
+      let bd = 1;
+      while (i < innerLen && bd > 0) {
+        let ic = b[i] as i32;
+        if (ic == '/' && i + 1 < innerLen && (b[i + 1] as i32) == '/') {
+          i += 2;
+          while (i < innerLen && (b[i] as i32) != '\n') i += 1;
+          continue;
+        }
+        if (ic == '/' && i + 1 < innerLen && (b[i + 1] as i32) == '*') {
+          i += 2;
+          while (i + 1 < innerLen && !((b[i] as i32) == '*' && (b[i + 1] as i32) == '/')) i += 1;
+          if (i + 1 < innerLen) i += 2;
+          else i = innerLen;
+          continue;
+        }
+        if (ic == '"') {
+          i += 1;
+          while (i < innerLen && (b[i] as i32) != '"') {
+            if ((b[i] as i32) == '\\' && i + 1 < innerLen) i += 2;
+            else i += 1;
+          }
+          if (i < innerLen) i += 1;
+          continue;
+        }
+        if (ic == '\'') {
+          i += 1;
+          if (i < innerLen && (b[i] as i32) == '\\' && i + 1 < innerLen) i += 2;
+          else if (i < innerLen) i += 1;
+          if (i < innerLen && (b[i] as i32) == '\'') i += 1;
+          continue;
+        }
+        if (ic == '`') {
+          i = skipNestedTemplateInExpr(innerPtr, innerLen, i);
+          continue;
+        }
+        if (ic == '{') bd += 1;
+        else if (ic == '}') bd -= 1;
+        i += 1;
+      }
+      continue;
+    }
+    i += 1;
+  }
+  return innerLen;
+}
+
 export extend CstLoweringContext {
   lowerTemplateLitCst(tokId: i32): AstNode {
     let tn = this.node(tokId);
@@ -146,6 +207,16 @@ export extend CstLoweringContext {
       let ch = (innerPtr as u8*)[i] as i32;
       if (ch == '\\' && i + 1 < innerLen) {
         let nxt = (innerPtr as u8*)[i + 1] as i32;
+        if (nxt == 'x' && i + 3 < innerLen) {
+          let hi = hexDigitVal((innerPtr as u8*)[i + 2] as i32);
+          let lo = hexDigitVal((innerPtr as u8*)[i + 3] as i32);
+          if (hi >= 0 && lo >= 0) {
+            chunkBuf[chunkLen] = ((hi << 4) | lo) as u8;
+            chunkLen += 1;
+            i += 4;
+            continue;
+          }
+        }
         if (nxt == 'n') chunkBuf[chunkLen] = 10u8;
         else if (nxt == 'r') chunkBuf[chunkLen] = 13u8;
         else if (nxt == 't') chunkBuf[chunkLen] = 9u8;
@@ -174,6 +245,18 @@ export extend CstLoweringContext {
         let braceDepth = 1;
         while (i < innerLen && braceDepth > 0) {
           let ic = (innerPtr as u8*)[i] as i32;
+          if (ic == '/' && i + 1 < innerLen && ((innerPtr as u8*)[i + 1] as i32) == '/') {
+            i += 2;
+            while (i < innerLen && ((innerPtr as u8*)[i] as i32) != '\n') i += 1;
+            continue;
+          }
+          if (ic == '/' && i + 1 < innerLen && ((innerPtr as u8*)[i + 1] as i32) == '*') {
+            i += 2;
+            while (i + 1 < innerLen && !(((innerPtr as u8*)[i] as i32) == '*' && ((innerPtr as u8*)[i + 1] as i32) == '/')) i += 1;
+            if (i + 1 < innerLen) i += 2;
+            else i = innerLen;
+            continue;
+          }
           if (ic == '"') {
             i += 1;
             while (i < innerLen && ((innerPtr as u8*)[i] as i32) != '"') {
@@ -191,30 +274,7 @@ export extend CstLoweringContext {
             continue;
           }
           if (ic == '`') {
-            i += 1;
-            let subDepth = 0;
-            while (i < innerLen) {
-              let sc = (innerPtr as u8*)[i] as i32;
-              if (sc == '\\' && i + 1 < innerLen) {
-                i += 2;
-                continue;
-              }
-              if (sc == '$' && i + 1 < innerLen && ((innerPtr as u8*)[i + 1] as i32) == '{') {
-                subDepth += 1;
-                i += 2;
-                continue;
-              }
-              if (sc == '}' && subDepth > 0) {
-                subDepth -= 1;
-                i += 1;
-                continue;
-              }
-              if (sc == '`' && subDepth == 0) {
-                i += 1;
-                break;
-              }
-              i += 1;
-            }
+            i = skipNestedTemplateInExpr(innerPtr, innerLen, i);
             continue;
           }
           if (ic == '{') braceDepth += 1;
@@ -224,38 +284,57 @@ export extend CstLoweringContext {
         let exprEnd = i;
         if (i < innerLen && ((innerPtr as u8*)[i] as i32) == '}') i += 1;
         let exprLen = exprEnd - exprStart;
-        if (exprLen > 0) {
-          let wrapLen = 10 + exprLen + 1;
-          let wrapBuf = alloc(wrapLen + 1);
-          copyBytes(wrapBuf, "let __t = " as usize, 10);
-          copyBytes(wrapBuf + 10, innerPtr + (exprStart as usize), exprLen as isize);
-          (wrapBuf as u8*)[10 + exprLen] = ';' as u8;
-          (wrapBuf as u8*)[wrapLen] = 0u8;
-          let subRoot = parseWithAot(StringView.new(wrapBuf, wrapLen as isize));
-          if (subRoot >= 0) {
-            let subArena = aotGlrLastArena();
-            let exprCstId = findFirstExprCst(subArena, subRoot, 0);
-            if (exprCstId >= 0) {
-              let subCtx = alloc(sizeof(CstLoweringContext)) as CstLoweringContext;
-              subCtx.arena = subArena;
-              subCtx.srcPtr = wrapBuf;
-              subCtx.lcBuf = alloc(16);
-              subCtx.extPtr = 0;
-              subCtx.extLen = 0;
-              subCtx.annPtr = null;
-              subCtx.modFlags = 0;
-              subCtx.scMark = 0;
-              subCtx.fileId = this.fileId;
-              subCtx.buildLineStarts(wrapLen);
-              let subExpr = subCtx.lowerExprCst(exprCstId);
-              if (subExpr != null) {
-                subExpr.line = tpl.line;
-                subExpr.col = tpl.col;
-                subExpr.fileId = tpl.fileId;
-                appendChild(tpl, subExpr);
-              }
+        if (braceDepth > 0 || exprLen <= 0) {
+          glrIncLowerError();
+          diagErrorAtFileId(
+            tpl.fileId,
+            tpl.line,
+            tpl.col,
+            "empty or unterminated template interpolation `${...}`"
+          );
+          continue;
+        }
+        let wrapLen = 10 + exprLen + 1;
+        let wrapBuf = alloc(wrapLen + 1);
+        copyBytes(wrapBuf, "let __t = " as usize, 10);
+        copyBytes(wrapBuf + 10, innerPtr + (exprStart as usize), exprLen as isize);
+        (wrapBuf as u8*)[10 + exprLen] = ';' as u8;
+        (wrapBuf as u8*)[wrapLen] = 0u8;
+        let subRoot = parseWithAot(StringView.new(wrapBuf, wrapLen as isize));
+        let loweredOk = false;
+        if (subRoot >= 0) {
+          let subArena = aotGlrLastArena();
+          let exprCstId = findFirstExprCst(subArena, subRoot, 0);
+          if (exprCstId >= 0) {
+            let subCtx = alloc(sizeof(CstLoweringContext)) as CstLoweringContext;
+            subCtx.arena = subArena;
+            subCtx.srcPtr = wrapBuf;
+            subCtx.lcBuf = alloc(16);
+            subCtx.extPtr = 0;
+            subCtx.extLen = 0;
+            subCtx.annPtr = null;
+            subCtx.modFlags = 0;
+            subCtx.scMark = 0;
+            subCtx.fileId = this.fileId;
+            subCtx.buildLineStarts(wrapLen);
+            let subExpr = subCtx.lowerExprCst(exprCstId);
+            if (subExpr != null) {
+              subExpr.line = tpl.line;
+              subExpr.col = tpl.col;
+              subExpr.fileId = tpl.fileId;
+              appendChild(tpl, subExpr);
+              loweredOk = true;
             }
           }
+        }
+        if (!loweredOk) {
+          glrIncLowerError();
+          diagErrorAtFileId(
+            tpl.fileId,
+            tpl.line,
+            tpl.col,
+            "malformed expression inside template interpolation `${...}`"
+          );
         }
         continue;
       }
@@ -627,11 +706,18 @@ export extend CstLoweringContext {
         return sp;
       }
       let lenOut = scratchAlloc(4) as i32*;
-      let fp = newNode(NodeKind.Fstr, 1, 1);
-      this.setNodeSpan(fp, priId);
-      fp.namePtr = this.unquote(strTok, lenOut);
-      fp.nameLen = lenOut[0];
-      return fp;
+      let sp = newNode(NodeKind.Str, 1, 1);
+      this.setNodeSpan(sp, strTok);
+      sp.namePtr = this.unquote(strTok, lenOut);
+      sp.nameLen = lenOut[0];
+      glrIncLowerError();
+      diagErrorAtFileId(
+        sp.fileId,
+        sp.line,
+        sp.col,
+        "unsupported string literal prefix (use backtick templates `...${x}...` for interpolation)"
+      );
+      return sp;
     }
     if (fk == LEX_STR) {
       let lenOut = scratchAlloc(4) as i32*;
@@ -971,21 +1057,13 @@ export extend CstLoweringContext {
         let isInc = this.litEq(cid, "++" as usize);
         let oneNode = newNode(NodeKind.Int, 1, 1);
         oneNode.intVal = 1;
+        oneNode.intVal64 = 1i64;
         let a = newNode(NodeKind.Assign, 1, 1);
         this.setNodeSpan(a, cid);
         a.op = TK_PLUSEQ if isInc else TK_MINUSEQ;
         a.left = expr;
         a.right = oneNode;
         expr = a;
-        i += 1;
-        continue;
-      }
-      if (this.litEq(cid, ".?" as usize)) {
-        let qn = newNode(NodeKind.Unary, 1, 1);
-        this.setNodeSpan(qn, cid);
-        qn.op = 41; // TK_QUESTION
-        qn.left = expr;
-        expr = qn;
         i += 1;
         continue;
       }
@@ -1013,17 +1091,6 @@ export extend CstLoweringContext {
     return lhs;
   }
 
-  lowerTryExprCst(tryId: i32): AstNode {
-    let cv = this.children(tryId);
-    let tn = newNode(NodeKind.Try, 1, 1);
-    this.setNodeSpan(tn, tryId);
-    tn.op = 0;
-    if (cv.count >= 2 && this.node(cv.items[1]).kind == CST_R_UNARY_EXPR) {
-      tn.left = this.lowerUnaryCst(cv.items[1]);
-    }
-    return tn;
-  }
-
   lowerAwaitExprCst(awaitId: i32): AstNode {
     let cv = this.children(awaitId);
     let an = newNode(NodeKind.Await, 1, 1);
@@ -1047,13 +1114,9 @@ export extend CstLoweringContext {
     let i = 1;
     if (i < cv.count && this.litEq(cv.items[i], "catch" as usize)) {
       i += 1;
-      // If LHS was `try expr` (Try with op == 0), attach catch directly to avoid double-wrapping.
-      let tn: AstNode = lhs;
-      if (lhs.kind != NodeKind.Try || lhs.op != 0) {
-        tn = newNode(NodeKind.Try, 1, 1);
-        this.setNodeSpan(tn, catchId);
-        tn.left = lhs;
-      }
+      let tn = newNode(NodeKind.Try, 1, 1);
+      this.setNodeSpan(tn, catchId);
+      tn.left = lhs;
       if (i + 3 < cv.count && this.litEq(cv.items[i], "(" as usize)) {
         let varTok = cv.items[i + 1];
         tn.op = 1;
@@ -1077,9 +1140,6 @@ export extend CstLoweringContext {
   lowerUnaryCst(unId: i32): AstNode {
     let cv = this.children(unId);
     if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
-    if (cv.count == 1 && this.node(cv.items[0]).kind == CST_R_TRY_EXPR) {
-      return this.lowerTryExprCst(cv.items[0]);
-    }
     if (cv.count == 1 && this.node(cv.items[0]).kind == CST_R_AWAIT_EXPR) {
       return this.lowerAwaitExprCst(cv.items[0]);
     }
@@ -1474,7 +1534,7 @@ export extend CstLoweringContext {
             let bn = newNode(NodeKind.Binary, 1, 1);
             this.setNodeSpan(bn, id);
             bn.op = binOp;
-            bn.left = lhs;
+            bn.left = cloneAstTree(lhs, 0);
             bn.right = rhs;
             let an = newNode(NodeKind.Assign, 1, 1);
             this.setNodeSpan(an, id);

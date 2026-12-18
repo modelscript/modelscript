@@ -545,11 +545,10 @@ function recKeywordTypoBonus(lex: DslLexer, tok: Token, candKind: i32): i32 {
   let kwPtr = lex.firstKw;
   while (kwPtr != 0) {
     let kw = kwPtr as KeywordEntry;
-    if (kw.kind == candKind) {
+    if (kw.kind == candKind && (kw.langMask == 0 || (kw.langMask & lex.activeLangMask) != 0)) {
       if (recIsDamerauDist1(tokView, kw.view())) {
         return 120;
       }
-      return 0;
     }
     kwPtr = kw.next;
   }

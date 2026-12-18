@@ -27,21 +27,21 @@ class Derived extends Base {
 }
 
 function callCompute(b: Base, x: i32): i32 throws Error {
-  return try b.compute(x);
+  return b.compute(x);
 }
 
 function callCheck(b: Base, x: i32): void throws Error {
-  try b.check(x);
+  b.check(x);
 }
 
 export function test_virtual_dispatch_throws_value(): i32 {
   let d = new Derived();
   d.val = 5;
   let b: Base = d;
-  let ok = try callCompute(b, 4) catch -1;
+  let ok = callCompute(b, 4) catch -1;
   if (ok != 20) return 1;
   let caughtCode = 0;
-  let errVal = try callCompute(b, 0) catch (e) {
+  let errVal = callCompute(b, 0) catch (e) {
     caughtCode = e.code;
   };
   if (caughtCode != 10) return 2 + errVal;
@@ -52,11 +52,11 @@ export function test_virtual_dispatch_throws_void(): i32 {
   let d = new Derived();
   let b: Base = d;
   let caughtCode = 0;
-  try callCheck(b, 1) catch (e) {
+  callCheck(b, 1) catch (e) {
     caughtCode = e.code;
   };
   if (caughtCode != 0) return 1;
-  try callCheck(b, 0) catch (e) {
+  callCheck(b, 0) catch (e) {
     caughtCode = e.code;
   };
   if (caughtCode != 20) return 2;

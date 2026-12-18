@@ -5,8 +5,11 @@
 import { alloc } from "@modelscript/std/mem/arena";
 import { panic } from "@modelscript/std/core/panic";
 
-const MUTEX_UNLOCKED: i32 = 0;
-const MUTEX_LOCKED: i32 = 1;
+enum MutexState {
+  Unlocked = 0,
+  Locked = 1,
+}
+
 const MUTEX_SPIN_LIMIT: i32 = 64;
 
 export class Mutex {
@@ -14,34 +17,34 @@ export class Mutex {
 
   constructor() {
     let p = alloc(4) as i32*;
-    atomicStore(p, MUTEX_UNLOCKED, 0);
+    atomicStore(p, MutexState.Unlocked as i32, 0);
     this.state = p;
   }
 
   isLocked(): bool {
-    return atomicLoad(this.state, 0) != MUTEX_UNLOCKED;
+    return atomicLoad(this.state, 0) != (MutexState.Unlocked as i32);
   }
 
   tryLock(): bool {
-    return atomicCas(this.state, MUTEX_UNLOCKED, MUTEX_LOCKED, 0) == MUTEX_UNLOCKED;
+    return atomicCas(this.state, MutexState.Unlocked as i32, MutexState.Locked as i32, 0) == (MutexState.Unlocked as i32);
   }
 
   lock(): void {
-    if (atomicCas(this.state, MUTEX_UNLOCKED, MUTEX_LOCKED, 0) == MUTEX_UNLOCKED) return;
+    if (atomicCas(this.state, MutexState.Unlocked as i32, MutexState.Locked as i32, 0) == (MutexState.Unlocked as i32)) return;
     let spins: i32 = 0;
-    while (atomicCas(this.state, MUTEX_UNLOCKED, MUTEX_LOCKED, 0) != MUTEX_UNLOCKED) {
+    while (atomicCas(this.state, MutexState.Unlocked as i32, MutexState.Locked as i32, 0) != (MutexState.Unlocked as i32)) {
       if (spins < MUTEX_SPIN_LIMIT) {
         spins += 1;
         threadYield();
       } else {
-        atomicWait32(this.state, MUTEX_LOCKED, -1);
+        atomicWait32(this.state, MutexState.Locked as i32, -1);
         spins = 0;
       }
     }
   }
 
   unlock(): void {
-    if (atomicExchange(this.state, MUTEX_UNLOCKED, 0) == MUTEX_UNLOCKED) {
+    if (atomicExchange(this.state, MutexState.Unlocked as i32, 0) == (MutexState.Unlocked as i32)) {
       panic("Mutex.unlock: not locked" as u8*);
     }
     atomicNotify(this.state, 1);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Precedence- and associativity-aware GLR ambiguity & deferred-node disambiguation
 // Ported from packages/dsl/src/codegen/runtime/parser/loop/{loop-deferred,loop-glr,loop-tree}.ts
-import { alloc, scratchAlloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { CST_ERROR, CstArena, CstNode } from "./cst";
 
 export enum Associativity {
@@ -107,6 +107,8 @@ function glrPickByPrec(precTblPtr: usize, ruleA: i32, ruleB: i32): i32 {
 
 function countSubtreeErrors(arena: CstArena, rootId: i32, maxVisit: i32): i32 {
   if ((arena as usize) == 0 || rootId < 0) return 0;
+  let mark = scratchMark();
+  defer scratchReset(mark);
   let stack = scratchAlloc(maxVisit * 4) as i32*;
   let sp = 0;
   stack[sp] = rootId;
@@ -191,6 +193,8 @@ function glrPruneStacksByPrecNodes(
   }
   if (total <= maxStacks) return head;
 
+  let mark = scratchMark();
+  defer scratchReset(mark);
   let arr = scratchAlloc(total * 8) as usize*;
   cur = head;
   let idx = 0;

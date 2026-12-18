@@ -11,19 +11,20 @@ Native ModelScript standard library.
 
 ## Layout
 
-| Namespace | Modules                                                                                                                                                                                  |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `core`    | `option`, `error`, `panic`, `num`, `math`, `hash`                                                                                                                                        |
-| `mem`     | `arena` (bump arena + scratch + `allocAligned`), `bytes` (copy/move/fill/compare/find), `allocator` (`Allocator`, `ArenaAllocator`), `heap` (`HeapAllocator`), `box` (`Box<T>`, `Rc<T>`) |
-| `text`    | `string-view`, `string` (owned), `byte-buffer`, `parse`, `utf8`, `ops` (`split`, `splitByte`, `joinViews`, `replace`, ASCII case)                                                        |
-| `coll`    | `vector` (with `sortVector`, `binarySearchVector`), `deque`, `hash-map`, `hash-set`, `int-map`, `string-map`, `int-set`, `string-set`                                                    |
-| `io`      | `index` (print), `stream` (`InputStream`/`OutputStream` + helpers), `descriptor`, `memory`, `buffered`                                                                                   |
-| `fs`      | `index` (whole-file, stage0-safe), `file` (`File`, `Directory`, queries), `path`                                                                                                         |
-| `fmt`     | `Formatter`, `formatI32`, `formatF64`                                                                                                                                                    |
-| `sys`     | `index` (args, exit), `time`, `random`, `env`, `pal/*`                                                                                                                                   |
-| `net`     | `address`, `tcp`, `udp`                                                                                                                                                                  |
-| `sync`    | `atomic`, `mutex`, `once`, `channel`                                                                                                                                                     |
-| `test`    | `assert`                                                                                                                                                                                 |
+| Namespace | Modules                                                                                                                                                                                                                                                         |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core`    | `error` (`Error`, `ErrorKind`), `panic`, `num`, `math`, `hash` (`Hasher`, `FnvHasher`, `hashBytes`, `hashSlice`, `hashInteger`), `iter` (`Iterable`, `Iterator`), `ops` (`Eq`, `Ord`, …)                                                                        |
+| `mem`     | `arena` (bump arena + scratch + `allocAligned`), `bytes` (copy/move/fill/compare/find), `allocator` (`Allocator`, `ArenaAllocator`), `heap` (`HeapAllocator`), `box` (`Box<T>`), `rc` (`Weak<T>`, `rc*`)                                                        |
+| `text`    | `string-view`, `string` (unified with `StringView`), `byte-buffer`, `string-buffer`, `parse`, `utf8`, `ascii`, `ops` (`split`, `splitByte`, `joinViews`, `replace`, ASCII case)                                                                                 |
+| `coll`    | `vector` (`Vector<T>`, `VectorIter<T>`, `sortVector`, `binarySearchVector`), `deque` (`Deque<T>`, `DequeIter<T>`), `hash-map` (`HashMap<K, V>`, `ElemOwner`), `hash-set`, `sort` (`sort`, `sortBy`, `sortSlice`, `sortSliceBy`, `reverse`, `binarySearchSlice`) |
+| `io`      | `index` (print, stage0-safe), `stream` (`InputStream`/`OutputStream` + slice/view helpers), `descriptor`, `memory`, `buffered`                                                                                                                                  |
+| `fs`      | `index` (whole-file, stage0-safe), `file` (`File`, `Directory`, queries), `path`                                                                                                                                                                                |
+| `fmt`     | `Formatter`, `formatI32`, `formatF64`                                                                                                                                                                                                                           |
+| `sys`     | `index` (args, exit, stage0-safe), `time` (`Instant`), `random` (`Random`, `fillRandomSlice`), `env` (`getEnvironment`), `pal/*` (`OpenFlags`, `SeekWhence`, `FileKind`, `ShutdownHow`)                                                                         |
+| `net`     | `address` (`SocketAddress`), `tcp`, `udp`                                                                                                                                                                                                                       |
+| `sync`    | `atomic` (`Atomic<T>`, `fence`), `mutex` (`Mutex`, `MutexGuard`), `once` (`Once`, `OnceState`), `channel` (`Channel<T>`)                                                                                                                                        |
+| `sym`     | `connect`                                                                                                                                                                                                                                                       |
+| `test`    | `assert`                                                                                                                                                                                                                                                        |
 
 ## PAL capabilities
 
@@ -34,7 +35,7 @@ Unused `declare` functions are pruned before checking, so the capability split b
 
 - **Error-return `throws` / `try` / `throw` / `catch` + `errdefer`.** Functions and interface methods declare `throws E`, fail with `throw e;`, and callers propagate with `try expr` or handle with `try expr catch fallback` / `try expr catch (e) { … }`. Lowered to error-return values with zero unwinding (`sema/throws-lower.ms`).
 - **Interfaces are types.** `InputStream` / `OutputStream` / `Hasher` / `Allocator` can be used for parameters, fields, locals and return types; values of any type that `implements` them convert implicitly and calls dispatch dynamically (a closed-world tag switch generated by `sema/interface-values.ms`). A value `struct` implementor is copied into the interface box.
-- **`struct` is a value type, `class` a reference type.** `StringView`, `Option<T>`, `Error`, `Instant` and `SocketAddress` are value `struct`s; containers, `ByteBuffer`, files, streams, allocators and anything with identity are `class`es.
+- **`struct` is a value type, `class` a reference type.** `StringView`, `Error`, `Instant` and `SocketAddress` are value `struct`s; containers, `ByteBuffer`, files, streams, allocators and anything with identity are `class`es. Optional values use native nullable `T?` with `null` and `??`.
 - **Generics:** explicit multi-argument lists work (`pair<A, B>(…)`); type arguments are inferred from arguments and from the expected type, so `return some(n)` and `assertEqual(a.b(), 3)` need no annotations. A call whose type arguments cannot be inferred reports an error asking for `f<T>(…)`.
 - **No allocator import.** The arena is an implicit prelude; constructors and closures allocate without importing `alloc`.
 - **Unused `declare` functions are pruned**, so programs only import the host functions they use; the PAL capability split below is kept for clarity.

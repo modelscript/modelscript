@@ -24,17 +24,39 @@ export function round(x: f64): f64 {
   return floor(x + 0.5);
 }
 
-// Newton-Raphson; returns NaN for negative input.
+// Range-reduced Newton-Raphson; accurate across the entire IEEE-754 range, returns NaN for negative input.
 export function sqrt(x: f64): f64 {
   if (x < 0.0) return 0.0 / 0.0;
   if (x == 0.0 || x != x || x == 1.0 / 0.0) return x;
-  let guess = x if x >= 1.0 else 1.0;
-  for (let i = 0; i < 64; i++) {
-    let next = 0.5 * (guess + x / guess);
+  let m = x;
+  let scale = 1.0;
+  let pow64 = 18446744073709551616.0;
+  let invPow64 = 1.0 / 18446744073709551616.0;
+  let pow32 = 4294967296.0;
+  let invPow32 = 1.0 / 4294967296.0;
+  while (m >= pow64) {
+    m *= invPow64;
+    scale *= pow32;
+  }
+  while (m < invPow64) {
+    m *= pow64;
+    scale *= invPow32;
+  }
+  while (m >= 2.0) {
+    m *= 0.25;
+    scale *= 2.0;
+  }
+  while (m < 0.5) {
+    m *= 4.0;
+    scale *= 0.5;
+  }
+  let guess = 0.5 * (m + 1.0);
+  for (let i = 0; i < 16; i++) {
+    let next = 0.5 * (guess + m / guess);
     if (next == guess) break;
     guess = next;
   }
-  return guess;
+  return guess * scale;
 }
 
 // Integer power by repeated squaring (negative exponents give reciprocals).
@@ -92,6 +114,11 @@ export function exp(x: f64): f64 {
   for (let i = 1; i <= 14; i += 1) {
     term = term * r / (i as f64);
     sum += term;
+  }
+  if (k < -512) {
+    let k1 = k / 2;
+    let k2 = k - k1;
+    return (sum * powInteger(2.0, k1)) * powInteger(2.0, k2);
   }
   return sum * powInteger(2.0, k);
 }

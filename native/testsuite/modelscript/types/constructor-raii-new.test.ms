@@ -114,7 +114,7 @@ export function test_raii_scope_exit_and_return_elision(): i32 {
 
   // Throwing factory: on throw, `r` IS destroyed inside `makeResource`
   let caught = 0;
-  let _ = try makeResource(3, true) catch (e) {
+  let _ = makeResource(3, true) catch (e) {
     caught = e;
   };
   if (caught != 1) return 7;
@@ -122,7 +122,7 @@ export function test_raii_scope_exit_and_return_elision(): i32 {
 
   // Throwing factory: on ok return, return elision keeps `r4` alive until this block exits
   {
-    let r4 = try makeResource(4, false) catch new Resource(99, 0);
+    let r4 = makeResource(4, false) catch new Resource(99, 0);
     if (r4.val != 40) return 9;
     if (gDestroyedCount != 3) return 10;
   }
@@ -176,7 +176,7 @@ export function test_loop_shadow_stack_reclamation(): i32 {
   let uninitOuter: SmallVal;
   let sum = 0;
   for (let i = 0; i < 50000; i += 1) {
-    let v = try stepOrThrow(i) catch 0;
+    let v = stepOrThrow(i) catch 0;
     let tmp = SmallVal { x: v, y: i };
     sum += tmp.x;
     if (i == 49999) {

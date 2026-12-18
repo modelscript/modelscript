@@ -19,8 +19,6 @@ import {
   CST_R_RECORD_LIT,
   CST_R_RECORD_MEMBER,
   CST_R_SYMBOLIC_BLOCK,
-  CST_R_TABLE_DECL,
-  CST_R_TABLE_ROW,
   CST_R_TYPE_REF,
   CST_R_WHEN_STMT,
 } from "../../gen/cst-kinds";
@@ -108,52 +106,18 @@ export extend CstLoweringContext {
       }
       return blk;
     }
-    if (k == CST_R_TABLE_DECL) {
-      let tv = this.children(memId);
-      let blk = newNode(NodeKind.SymBlock, 1, 1);
-      this.setNodeSpan(blk, memId);
-      blk.namePtr = "table" as usize;
-      blk.nameLen = 5;
-      if (tv.count >= 2) {
-        let typeId = newNode(NodeKind.Ident, 1, 1);
-        this.setNodeSpan(typeId, tv.items[1]);
-        typeId.namePtr = this.textPtr(tv.items[1]);
-        typeId.nameLen = this.textLen(tv.items[1]);
-        appendChild(blk, typeId);
-      }
-      for (let ti = 2; ti < tv.count; ti++) {
-        let cid = tv.items[ti];
-        let ck = this.node(cid).kind;
-        if (ck == CST_R_IDENT_LIST) {
-          let colsNode = newNode(NodeKind.ArrayLit, 1, 1);
-          this.setNodeSpan(colsNode, cid);
-          let iv = this.children(cid);
-          for (let j = 0; j < iv.count; j++) {
-            if (this.node(iv.items[j]).kind == LEX_IDENT) {
-              let colId = newNode(NodeKind.Ident, 1, 1);
-              this.setNodeSpan(colId, iv.items[j]);
-              colId.namePtr = this.textPtr(iv.items[j]);
-              colId.nameLen = this.textLen(iv.items[j]);
-              appendChild(colsNode, colId);
-            }
-          }
-          appendChild(blk, colsNode);
-        } else if (ck == CST_R_TABLE_ROW) {
-          let rowNode = newNode(NodeKind.ArrayLit, 1, 1);
-          this.setNodeSpan(rowNode, cid);
-          let rv = this.children(cid);
-          for (let j = 0; j < rv.count; j++) {
-            if (this.node(rv.items[j]).kind == CST_R_EXPR) {
-              appendChild(rowNode, this.lowerExprCst(rv.items[j]));
-            }
-          }
-          appendChild(blk, rowNode);
-        }
-      }
-      return blk;
-    }
     if (k == CST_R_FN_DECL || k == CST_R_METHOD_DECL) {
-      return this.lowerFnDeclCst(memId);
+      let savedAnn = this.annPtr;
+      let savedExtPtr = this.extPtr;
+      let savedExtLen = this.extLen;
+      this.annPtr = null;
+      this.extPtr = 0;
+      this.extLen = 0;
+      let fnNode = this.lowerFnDeclCst(memId);
+      this.annPtr = savedAnn;
+      this.extPtr = savedExtPtr;
+      this.extLen = savedExtLen;
+      return fnNode;
     }
     if (k == CST_R_ANNOTATED_PROP_DECL || k == CST_R_PROP_DECL) {
       let pv = this.children(memId);

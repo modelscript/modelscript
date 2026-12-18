@@ -39,11 +39,14 @@ export const STDOUT_DESCRIPTOR: i32 = 1;
 export const STDERR_DESCRIPTOR: i32 = 2;
 export const PREOPEN_DIRECTORY_DESCRIPTOR: i32 = 3;
 
-export const OPEN_READ: i32 = 1;
-export const OPEN_WRITE: i32 = 2;
-export const OPEN_CREATE: i32 = 4;
-export const OPEN_TRUNCATE: i32 = 8;
-export const OPEN_APPEND: i32 = 16;
+export enum OpenFlags {
+  Read = 1,
+  Write = 2,
+  Create = 4,
+  Truncate = 8,
+  Append = 16,
+  Directory = 32,
+}
 
 export function writeDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
   let stream = descriptor;

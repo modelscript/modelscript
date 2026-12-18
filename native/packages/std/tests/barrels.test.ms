@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Smoke test verifying namespace barrel exports (`@modelscript/std/{core,mem,str,coll,fs,net,sync}`).
-import { Option, none, some } from "@modelscript/std/core";
+// Smoke test verifying namespace barrel exports (`@modelscript/std/{core,mem,text,coll,fs,net,sync}`).
+import { Error, ErrorKind, hashSlice } from "@modelscript/std/core";
 import {
   Arena,
   arenaInit,
@@ -13,19 +13,22 @@ import {
   zeroBytes,
 } from "@modelscript/std/mem";
 import { ASCII_SLASH, ByteBuffer, StringView, isAsciiDigit, isAsciiSpace } from "@modelscript/std/text";
-import { Vector, binarySearch, sortSlice } from "@modelscript/std/coll";
+import { Deque, Vector, binarySearchSlice, sort } from "@modelscript/std/coll";
 import { Path } from "@modelscript/std/fs";
 import { SocketAddress } from "@modelscript/std/net";
-import { Mutex, MutexGuard, Once } from "@modelscript/std/sync";
+import { Mutex, MutexGuard, Once, OnceState } from "@modelscript/std/sync";
 import { assertEqual, assertFalse, assertTrue } from "@modelscript/std/test/assert";
 
 export function test_namespace_barrels(): i32 {
   arenaInit(16);
 
-  let o: Option<i32> = some<i32>(42);
-  if (assertEqual(o.unwrapOr(0), 42) != 0) return 1;
-  let n: Option<i32> = none<i32>();
-  if (assertEqual(n.unwrapOr(7), 7) != 0) return 2;
+  let o: i32? = 42;
+  if (assertEqual(o ?? 0, 42) != 0) return 1;
+  let n: i32? = null;
+  if (assertEqual(n ?? 7, 7) != 0) return 2;
+  let err = Error.new(ErrorKind.NotFound, 44);
+  if (assertEqual(err.kind, ErrorKind.NotFound as i32) != 0) return 21;
+  if (assertTrue(hashSlice(b"abc") != hashSlice(b"xyz")) != 0) return 22;
 
   if (assertTrue(isAsciiDigit(53u8)) != 0) return 3;
   if (assertFalse(isAsciiDigit(ASCII_SLASH)) != 0) return 4;
@@ -39,8 +42,14 @@ export function test_namespace_barrels(): i32 {
   v.push(3);
   v.push(1);
   v.push(2);
-  sortSlice<i32>(v.data, v.len);
-  if (assertEqual(binarySearch<i32>(v.data, v.len, 2), 1 as isize) != 0) return 7;
+  sort<i32>(v.asSlice());
+  if (assertEqual(binarySearchSlice<i32>(v.asSlice(), 2), 1 as isize) != 0) return 7;
+  let dq = new Deque<i32>(4);
+  dq.pushBack(10);
+  dq.pushBack(20);
+  let dqSum = 0;
+  for (let x in dq) dqSum += x;
+  if (assertEqual(dqSum, 30) != 0) return 23;
 
   let joined = Path.join(StringView.fromCString("/tmp" as usize), StringView.fromCString("a.ms" as usize));
   if (assertTrue(Path.extension(joined).equals(StringView.fromCString("ms" as usize))) != 0) return 8;
@@ -57,6 +66,7 @@ export function test_namespace_barrels(): i32 {
   if (assertFalse(m.isLocked()) != 0) return 20;
 
   let once = new Once();
+  if (assertTrue(OnceState.Uninit != OnceState.Done) != 0) return 24;
   if (assertTrue(once.begin()) != 0) return 11;
   if (assertFalse(once.begin()) != 0) return 12;
 

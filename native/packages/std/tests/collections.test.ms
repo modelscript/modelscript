@@ -20,8 +20,8 @@ export function test_vector_extended(): i32 {
   if (assertEqual(v.get(0), 9) != 0) return 5;
   if (assertEqual(v.indexOf(5), 5) != 0) return 6;
   if (assertTrue(v.contains(3)) != 0) return 7;
-  if (assertEqual(v.pop().unwrapOr(-1), 8) != 0) return 8;
-  if (assertTrue(v.at(100).isNone()) != 0) return 9;
+  if (assertEqual(v.pop() ?? -1, 8) != 0) return 8;
+  if (assertTrue(v.at(100) == null) != 0) return 9;
   v.reverse();
   if (assertEqual(v.get(0), 7) != 0) return 10;
   return 0;
@@ -33,8 +33,8 @@ export function test_deque(): i32 {
   for (let i = 0; i < 20; i += 1) d.pushBack(i);
   d.pushFront(-1);
   if (assertEqual(d.len, 21) != 0) return 1;
-  if (assertEqual(d.popFront().unwrapOr(0), -1) != 0) return 2;
-  if (assertEqual(d.popBack().unwrapOr(0), 19) != 0) return 3;
+  if (assertEqual(d.popFront() ?? 0, -1) != 0) return 2;
+  if (assertEqual(d.popBack() ?? 0, 19) != 0) return 3;
   if (assertEqual(d.get(3), 3) != 0) return 4;
   return 0;
 }
@@ -48,7 +48,7 @@ export function test_int_map(): i32 {
   if (assertTrue(m.remove(77 as i64)) != 0) return 3;
   if (assertFalse(m.contains(77 as i64)) != 0) return 4;
   m.put(77 as i64, 5);
-  if (assertEqual(m.get(77 as i64).unwrapOr(0), 5) != 0) return 5;
+  if (assertEqual(m.get(77 as i64) ?? 0, 5) != 0) return 5;
   if (assertEqual(m.getOr(1000 as i64, -9), -9) != 0) return 6;
   return 0;
 }
@@ -61,7 +61,7 @@ export function test_string_map(): i32 {
   m.put(a, 1);
   m.put(b, 2);
   for (let i = 0; i < 50; i += 1) m.put(StringView.new(("k" as usize) + 0, 1), i);
-  if (assertEqual(m.get(a).unwrapOr(0), 1) != 0) return 1;
+  if (assertEqual(m.get(a) ?? 0, 1) != 0) return 1;
   if (assertEqual(m.getOr(StringView.fromCString("beta" as usize), 0), 2) != 0) return 2;
   if (assertFalse(m.contains(StringView.fromCString("gamma" as usize))) != 0) return 3;
   if (assertEqual(m.len, 3) != 0) return 4;
@@ -130,7 +130,7 @@ export function test_generic_hash_map_and_set(): i32 {
   sm.put(k1, 1);
   sm.put(k2, 2);
   if (assertEqual(sm.getOr(StringView.fromCString("one" as usize), 0), 1) != 0) return 1;
-  if (assertEqual(sm.get(k2).unwrapOr(0), 2) != 0) return 2;
+  if (assertEqual(sm.get(k2) ?? 0, 2) != 0) return 2;
   if (assertTrue(sm.remove(k1)) != 0) return 3;
   if (assertFalse(sm.contains(k1)) != 0) return 4;
 

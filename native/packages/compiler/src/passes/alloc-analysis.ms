@@ -269,7 +269,10 @@ class StructSizeEntry {
   isClass: i32;
   isRefStruct: i32;
   hasDtor: i32;
+  dtorTypeNamePtr: usize;
+  dtorTypeNameLen: i32;
   isScoped: i32;
+  hasRcSites: i32;
   declNode: AstNode?;
   next: StructSizeEntry?;
 }
@@ -277,6 +280,9 @@ class StructSizeEntry {
 class GlobalNameEntry {
   namePtr: usize;
   nameLen: i32;
+  typeNamePtr: usize;
+  typeNameLen: i32;
+  declNode: AstNode?;
   next: GlobalNameEntry?;
 }
 
@@ -305,6 +311,8 @@ class AllocSite {
   letNode: AstNode?; // enclosing Let binding, if direct initializer
   loopNode: AstNode?; // innermost enclosing While/For loop, if inside loop
   loopDepth: i32;
+  escapeTargetLoopDepth: i32;
+  isForExtra: i32;
   knownSize: i32; // > 0 if compile-time known byte size, -1 if dynamic
   explicitTier: i32; // from `@alloc(...)` on `letNode`
   explicitAnnNode: AstNode?;
@@ -327,14 +335,19 @@ class LocalSlot {
   typeNamePtr: usize;
   typeNameLen: i32;
   scopeLoopDepth: i32;
+  scopeBlockDepth: i32;
   isParam: i32;
   paramIdx: i32;
   declNode: AstNode?;
   paramMask: u32; // bitmask of parameters this local may alias
   siteIdx: i32; // >= 0 if uniquely aliases a single AllocSite in this fn, -2 if multi/merged, -1 if none
-  siteMask: u32; // bitmask of AllocSite indices (0..31) flowing into this local
+  siteMask: u64; // bitmask of AllocSite indices (0..63) flowing into this local
+  hasOverflowSite: i32; // 1 if any AllocSite with id >= 64 flows into this local
   isPtrDerivedUsize: i32;
   isGlobalOrStatic: i32;
+  isScoped: i32;
+  scopedTypePtr: usize;
+  scopedTypeLen: i32;
   isReassigned: i32;
   explicitTier: i32;
   escapesReturn: i32;
@@ -370,6 +383,7 @@ class FnSummary {
   bodyStmtCount: i32;
   isRecursive: i32;
   hasManualScratch: i32;
+  hasManualRc: i32;
   usesPool0Auto: i32;
   usesPool1Auto: i32;
   scratchCloneIdx: i32; // index of `fn__ms_scratch` clone, or -1
@@ -383,26 +397,34 @@ class FnSummary {
 class ExprProv {
   paramMask: u32;
   siteIdx: i32; // -1 = none, >= 0 = unique site, -2 = multiple
-  siteMask: u32;
+  siteMask: u64;
+  hasOverflowSite: i32;
   isPtrDerivedUsize: i32;
   isGlobalOrStatic: i32;
   isLocalObj: i32;
   localIdx: i32;
   typeNamePtr: usize;
   typeNameLen: i32;
+  isScoped: i32;
+  scopedTypePtr: usize;
+  scopedTypeLen: i32;
 }
 
 function makeEmptyProv(): ExprProv {
   return ExprProv {
     paramMask: 0 as u32,
     siteIdx: -1,
-    siteMask: 0 as u32,
+    siteMask: 0 as u64,
+    hasOverflowSite: 0,
     isPtrDerivedUsize: 0,
     isGlobalOrStatic: 0,
     isLocalObj: 0,
     localIdx: -1,
     typeNamePtr: 0,
     typeNameLen: 0,
+    isScoped: 0,
+    scopedTypePtr: 0,
+    scopedTypeLen: 0,
   };
 }
 
@@ -410,6 +432,7 @@ function mergeProv(a: ExprProv, b: ExprProv): ExprProv {
   let out = makeEmptyProv();
   out.paramMask = a.paramMask | b.paramMask;
   out.siteMask = a.siteMask | b.siteMask;
+  out.hasOverflowSite = 1 if (a.hasOverflowSite != 0 || b.hasOverflowSite != 0) else 0;
   out.isPtrDerivedUsize = 1 if (a.isPtrDerivedUsize != 0 || b.isPtrDerivedUsize != 0) else 0;
   out.isGlobalOrStatic = 1 if (a.isGlobalOrStatic != 0 || b.isGlobalOrStatic != 0) else 0;
   if (a.typeNameLen > 0) {
@@ -418,6 +441,15 @@ function mergeProv(a: ExprProv, b: ExprProv): ExprProv {
   } else if (b.typeNameLen > 0) {
     out.typeNamePtr = b.typeNamePtr;
     out.typeNameLen = b.typeNameLen;
+  }
+  if (a.isScoped != 0) {
+    out.isScoped = 1;
+    out.scopedTypePtr = a.scopedTypePtr;
+    out.scopedTypeLen = a.scopedTypeLen;
+  } else if (b.isScoped != 0) {
+    out.isScoped = 1;
+    out.scopedTypePtr = b.scopedTypePtr;
+    out.scopedTypeLen = b.scopedTypeLen;
   }
   if (a.siteIdx == -1) out.siteIdx = b.siteIdx;
   else if (b.siteIdx == -1) out.siteIdx = a.siteIdx;
@@ -436,13 +468,19 @@ class AllocAnalysisPass {
   private subtypeCount: i32;
   private hasHeapRuntime: i32;
   private hasRcRuntime: i32;
+  private hasRcRetain: i32;
+  private hasRcRelease: i32;
   private hasRcSetRawDtor: i32;
   private hasScratchRuntime: i32;
   private hasAllocInPoolRuntime: i32;
   private markCounter: i32;
   private cloneCount: i32;
   private rcTmpCounter: i32;
+  private rcBarrierCounter: i32;
   private checkingScoped: i32;
+  private inForExtra: i32;
+  private bfsPtrs: usize; // usize[64] for closed-world virtual override BFS
+  private bfsLens: usize; // i32[64]
 
   // Per-function scratch analysis state
   private locals: usize; // LocalSlot[MAX_LOCALS_PER_FN] pointer array
@@ -450,6 +488,7 @@ class AllocAnalysisPass {
   private sitesArr: usize; // AllocSite[MAX_SITES_PER_FN] pointer array
   private curFn: FnSummary?;
   private curLoopDepth: i32;
+  private curBlockDepth: i32;
   private curLoopNode: AstNode?;
   private collectingSites: i32;
   private changed: i32;
@@ -473,18 +512,25 @@ class AllocAnalysisPass {
     this.subtypeCount = 0;
     this.hasHeapRuntime = 0;
     this.hasRcRuntime = 0;
+    this.hasRcRetain = 0;
+    this.hasRcRelease = 0;
     this.hasRcSetRawDtor = 0;
     this.hasScratchRuntime = 0;
     this.hasAllocInPoolRuntime = 0;
     this.markCounter = 0;
     this.cloneCount = 0;
     this.rcTmpCounter = 0;
+    this.rcBarrierCounter = 0;
     this.checkingScoped = 0;
+    this.inForExtra = 0;
+    this.bfsPtrs = alloc((64 * 8) as usize);
+    this.bfsLens = alloc((64 * 4) as usize);
     this.locals = alloc((MAX_LOCALS_PER_FN * 8) as usize);
     this.localCount = 0;
     this.sitesArr = alloc((MAX_SITES_PER_FN * 8) as usize);
     this.curFn = null;
     this.curLoopDepth = 0;
+    this.curBlockDepth = 0;
     this.curLoopNode = null;
     this.collectingSites = 0;
     this.changed = 0;
@@ -537,14 +583,18 @@ class AllocAnalysisPass {
     return this.findFnIdx(sv.data as usize, sv.len as i32);
   }
 
-  private isGlobalName(namePtr: usize, nameLen: i32): bool {
+  private findGlobalEntry(namePtr: usize, nameLen: i32): GlobalNameEntry? {
     let cur = this.globalsHead;
     while (cur != null) {
       let g = cur;
-      if (g.nameLen == nameLen && bytesSliceEqual(g.namePtr, g.nameLen, namePtr, nameLen)) return true;
+      if (g.nameLen == nameLen && bytesSliceEqual(g.namePtr, g.nameLen, namePtr, nameLen)) return g;
       cur = g.next;
     }
-    return false;
+    return null;
+  }
+
+  private isGlobalName(namePtr: usize, nameLen: i32): bool {
+    return this.findGlobalEntry(namePtr, nameLen) != null;
   }
 
   private findStructEntry(namePtr: usize, nameLen: i32): StructSizeEntry? {
@@ -557,18 +607,74 @@ class AllocAnalysisPass {
     return null;
   }
 
-  private estimateFieldSize(tyNode: AstNode?): i32 {
-    if (tyNode == null) return 8;
+  private estimateFieldSize(tyNode: AstNode?, depth: i32): i32 {
+    if (tyNode == null || depth > 8) return 8;
     if (tyNode.kind == NodeKind.TypeNamed) {
+      if (nodeNameEq(tyNode, "__array" as u8*, 7) && tyNode.firstChild != null) {
+        let elemSz = this.estimateFieldSize(tyNode.firstChild, depth + 1);
+        let rn = tyNode.right;
+        let aLen = rn.intVal if (rn != null && rn.kind == NodeKind.Int && rn.intVal > 0) else 1;
+        return elemSz * aLen;
+      }
       if (nodeNameEq(tyNode, "f64" as u8*, 3) || nodeNameEq(tyNode, "i64" as u8*, 3) || nodeNameEq(tyNode, "u64" as u8*, 3)) {
         return 8;
       }
       if (nodeNameEq(tyNode, "u8" as u8*, 2) || nodeNameEq(tyNode, "i8" as u8*, 2) || nodeNameEq(tyNode, "bool" as u8*, 4)) {
-        return 4;
+        return 1 if depth > 0 else 4;
+      }
+      if (nodeNameEq(tyNode, "u16" as u8*, 3) || nodeNameEq(tyNode, "i16" as u8*, 3)) {
+        return 2 if depth > 0 else 4;
       }
       if (nodeNameEq(tyNode, "StringView" as u8*, 10)) return 8;
+      if (
+        nodeNameEq(tyNode, "opt" as u8*, 3) ||
+        nodeNameEq(tyNode, "ptr" as u8*, 3) ||
+        nodeNameEq(tyNode, "Fn" as u8*, 2) ||
+        nodeNameEq(tyNode, "Slice" as u8*, 5)
+      ) {
+        return 4;
+      }
+      if (tyNode.nameLen > 0) {
+        let nested = this.findStructEntry(tyNode.namePtr, tyNode.nameLen);
+        if (nested != null && nested.isClass == 0 && nested.isRefStruct == 0 && nested.byteSize > 0) {
+          return nested.byteSize;
+        }
+      }
     }
     return 4;
+  }
+
+  private computeStructTotalSize(se: StructSizeEntry, depth: i32): i32 {
+    if (depth > 8) return 8;
+    let sz = 0;
+    let d = se.declNode;
+    if (d != null) {
+      if (d.kind == NodeKind.Class) {
+        let baseTy = d.right;
+        if (baseTy != null && baseTy.kind == NodeKind.TypeNamed && baseTy.nameLen > 0) {
+          let baseSe = this.findStructEntry(baseTy.namePtr, baseTy.nameLen);
+          if (baseSe != null && baseSe != se) {
+            sz += this.computeStructTotalSize(baseSe, depth + 1);
+          }
+        }
+      }
+      let f = d.firstChild;
+      while (f != null) {
+        if (f.kind == NodeKind.Field) {
+          let fsz = this.estimateFieldSize(f.typeNode, 0);
+          if (f.typeNode != null && f.typeNode.kind == NodeKind.TypeNamed && f.typeNode.nameLen > 0) {
+            let nse = this.findStructEntry(f.typeNode.namePtr, f.typeNode.nameLen);
+            if (nse != null && nse != se && nse.isClass == 0 && nse.isRefStruct == 0) {
+              fsz = this.computeStructTotalSize(nse, depth + 1);
+            }
+          }
+          sz += fsz;
+        }
+        f = f.next;
+      }
+    }
+    if (sz < 8) sz = 8;
+    return sz;
   }
 
   private stripModuleManglePrefix(sv: StringView): StringView {
@@ -656,7 +762,24 @@ class AllocAnalysisPass {
     while (cur != null) {
       let d = cur;
       if (d.kind == NodeKind.GlobalLet) {
-        let g = GlobalNameEntry { namePtr: d.namePtr, nameLen: d.nameLen, next: this.globalsHead };
+        let gtPtr: usize = 0;
+        let gtLen: i32 = 0;
+        let gtn = d.typeNode;
+        if (gtn != null && gtn.kind == NodeKind.TypeNamed && nodeNameEq(gtn, "opt" as u8*, 3) && gtn.firstChild != null) {
+          gtn = gtn.firstChild;
+        }
+        if (gtn != null && gtn.kind == NodeKind.TypeNamed && gtn.nameLen > 0) {
+          gtPtr = gtn.namePtr;
+          gtLen = gtn.nameLen;
+        }
+        let g = GlobalNameEntry {
+          namePtr: d.namePtr,
+          nameLen: d.nameLen,
+          typeNamePtr: gtPtr,
+          typeNameLen: gtLen,
+          declNode: d,
+          next: this.globalsHead,
+        };
         this.globalsHead = g;
         // Validate `@alloc(...)` on global `let` if present
         let gAnn = parseAllocAnnotation(d.extra, false);
@@ -684,7 +807,7 @@ class AllocAnalysisPass {
         let f = d.firstChild;
         while (f != null) {
           if (f.kind == NodeKind.Field) {
-            sz += this.estimateFieldSize(f.typeNode);
+            sz += this.estimateFieldSize(f.typeNode, 0);
           }
           f = f.next;
         }
@@ -716,7 +839,10 @@ class AllocAnalysisPass {
           isClass: 1 if d.kind == NodeKind.Class else 0,
           isRefStruct: isRef,
           hasDtor: 0,
+          dtorTypeNamePtr: 0,
+          dtorTypeNameLen: 0,
           isScoped: isScoped,
+          hasRcSites: 0,
           declNode: d,
           next: this.structsHead,
         };
@@ -784,6 +910,7 @@ class AllocAnalysisPass {
           f.bodyStmtCount = this.countStmts(d.right, 0) if d.right != null else 0;
           f.isRecursive = 0;
           f.hasManualScratch = 0;
+          f.hasManualRc = 0;
           f.usesPool0Auto = 0;
           f.usesPool1Auto = 0;
           f.scratchCloneIdx = -1;
@@ -825,6 +952,8 @@ class AllocAnalysisPass {
 
           if (nodeNameEq(d, "Heap_allocate" as u8*, 13)) this.hasHeapRuntime = 1;
           if (nodeNameEq(d, "rcAlloc" as u8*, 7)) this.hasRcRuntime = 1;
+          if (nodeNameEq(d, "rcRetain" as u8*, 8)) this.hasRcRetain = 1;
+          if (nodeNameEq(d, "rcRelease" as u8*, 9)) this.hasRcRelease = 1;
           if (nodeNameEq(d, "rcSetRawDtor" as u8*, 12)) this.hasRcSetRawDtor = 1;
           if (nodeNameEq(d, "scratchAllocPool" as u8*, 16)) this.hasScratchRuntime = 1;
           if (nodeNameEq(d, "allocInPool" as u8*, 11)) this.hasAllocInPoolRuntime = 1;
@@ -845,9 +974,40 @@ class AllocAnalysisPass {
       if (fnName.len > dtorSuffix.len && fnName.endsWith(dtorSuffix)) {
         let base = fnName.slice(0, fnName.len - dtorSuffix.len);
         let se = this.findStructEntry(base.data as usize, base.len as i32);
-        if (se != null) se.hasDtor = 1;
+        if (se != null) {
+          se.hasDtor = 1;
+          se.dtorTypeNamePtr = se.namePtr;
+          se.dtorTypeNameLen = se.nameLen;
+        }
       }
       fi += 1;
+    }
+
+    // Second pass over structs/classes: propagate inherited destructors and recompute full sizes
+    // (including inherited superclass fields, nested value structs, and inline arrays `T[N]`).
+    let seCur = this.structsHead;
+    while (seCur != null) {
+      let se = seCur;
+      if (se.isClass != 0 && se.hasDtor == 0 && se.declNode != null) {
+        let curDecl: AstNode? = se.declNode;
+        let hops = 0;
+        while (curDecl != null && curDecl.kind == NodeKind.Class && hops < 8) {
+          let baseTy = curDecl.right;
+          if (baseTy == null || baseTy.kind != NodeKind.TypeNamed || baseTy.nameLen <= 0) break;
+          let baseSe = this.findStructEntry(baseTy.namePtr, baseTy.nameLen);
+          if (baseSe == null) break;
+          if (baseSe.hasDtor != 0) {
+            se.hasDtor = 1;
+            se.dtorTypeNamePtr = baseSe.dtorTypeNamePtr if baseSe.dtorTypeNameLen > 0 else baseSe.namePtr;
+            se.dtorTypeNameLen = baseSe.dtorTypeNameLen if baseSe.dtorTypeNameLen > 0 else baseSe.nameLen;
+            break;
+          }
+          curDecl = baseSe.declNode;
+          hops += 1;
+        }
+      }
+      se.byteSize = this.computeStructTotalSize(se, 0);
+      seCur = se.next;
     }
   }
 
@@ -866,8 +1026,9 @@ class AllocAnalysisPass {
   // Builtin stdlib summary for low-level non-retaining memory/string operations.
   // Returns: 1 = handled as builtin, 0 = not a known builtin.
   // Sets `this.qBuiltinRetAlias` (bitmask of params aliased by return).
-  private checkBuiltinSummary(name: StringView): i32 {
+  private checkBuiltinSummary(rawName: StringView): i32 {
     this.qBuiltinRetAlias = 0 as u32;
+    let name = this.stripModuleManglePrefix(rawName);
     if (
       svEqLit(name, "sizeof" as u8*, 6) ||
       svEqLit(name, "copyBytes" as u8*, 9) ||
@@ -894,7 +1055,16 @@ class AllocAnalysisPass {
       svEqLit(name, "printError" as u8*, 10) ||
       svEqLit(name, "print" as u8*, 5) ||
       svEqLit(name, "writeStderr" as u8*, 11) ||
-      svEqLit(name, "writeStdout" as u8*, 11)
+      svEqLit(name, "writeStdout" as u8*, 11) ||
+      svEqLit(name, "rcRetain" as u8*, 8) ||
+      svEqLit(name, "rcRelease" as u8*, 9) ||
+      svEqLit(name, "rcStrongCount" as u8*, 13) ||
+      svEqLit(name, "rcWeakCount" as u8*, 11) ||
+      svEqLit(name, "rcWeakRetain" as u8*, 12) ||
+      svEqLit(name, "rcWeakRelease" as u8*, 13) ||
+      svEqLit(name, "rcWeakUpgrade" as u8*, 13) ||
+      svEqLit(name, "rcSetRawDtor" as u8*, 12) ||
+      svEqLit(name, "Heap_deallocate" as u8*, 15)
     ) {
       return 1;
     }
@@ -925,20 +1095,36 @@ class AllocAnalysisPass {
 
   private addLocalSlot(namePtr: usize, nameLen: i32, typeNamePtr: usize, typeNameLen: i32, isParam: i32, paramIdx: i32, declNode: AstNode?): i32 {
     if (this.localCount >= MAX_LOCALS_PER_FN) return -1;
+    let sc = 0;
+    let scPtr: usize = 0;
+    let scLen = 0;
+    if (typeNameLen > 0) {
+      let se = this.findStructEntry(typeNamePtr, typeNameLen);
+      if (se != null && se.isScoped != 0) {
+        sc = 1;
+        scPtr = se.namePtr;
+        scLen = se.nameLen;
+      }
+    }
     let slot = LocalSlot {
       namePtr: namePtr,
       nameLen: nameLen,
       typeNamePtr: typeNamePtr,
       typeNameLen: typeNameLen,
       scopeLoopDepth: this.curLoopDepth,
+      scopeBlockDepth: this.curBlockDepth,
       isParam: isParam,
       paramIdx: paramIdx,
       declNode: declNode,
       paramMask: ((1 as u32) << (paramIdx as u32)) if (isParam != 0 && paramIdx < MAX_TRACKED_PARAMS) else (0 as u32),
       siteIdx: -1,
-      siteMask: 0 as u32,
+      siteMask: 0 as u64,
+      hasOverflowSite: 0,
       isPtrDerivedUsize: 0,
       isGlobalOrStatic: 0,
+      isScoped: sc,
+      scopedTypePtr: scPtr,
+      scopedTypeLen: scLen,
       isReassigned: 0,
       explicitTier: ALLOC_TIER_UNSET,
       escapesReturn: 0,
@@ -971,6 +1157,8 @@ class AllocAnalysisPass {
     s.letNode = letNode;
     s.loopNode = this.curLoopNode;
     s.loopDepth = this.curLoopDepth;
+    s.escapeTargetLoopDepth = 999999;
+    s.isForExtra = this.inForExtra;
     s.knownSize = knownSize;
     s.explicitTier = ALLOC_TIER_UNSET;
     s.explicitAnnNode = null;
@@ -1013,21 +1201,34 @@ class AllocAnalysisPass {
 
     // Enforce `@scoped` during the dedicated post-fixed-point check pass
     if (this.checkingScoped != 0) {
-      if (prov.typeNameLen > 0) {
-        let se = this.findStructEntry(prov.typeNamePtr, prov.typeNameLen);
-        if (se != null && se.isScoped != 0) {
-          let fnName = StringView.new(fnS.namePtr, fnS.nameLen as isize);
-          let isOwnCtorRet = toReturn && fnName.endsWith(StringView.fromCString("_constructor" as usize));
-          if (!isOwnCtorRet) {
-            let dispName = this.stripModuleManglePrefix(StringView.new(se.namePtr, se.nameLen as isize));
-            let mb = new ByteBuffer(160);
-            mb.writeString("cannot escape @scoped value of type '" as u8*);
-            mb.writeView(dispName);
-            mb.writeString("' (" as u8*);
-            mb.writeString(escapeReasonStr(reason));
-            mb.writeString(")" as u8*);
-            diagErrorAtFileId(fileId, line, 1, mb.toView());
+      let scopedSe: StructSizeEntry? = null;
+      if (prov.isScoped != 0 && prov.scopedTypeLen > 0) {
+        scopedSe = this.findStructEntry(prov.scopedTypePtr, prov.scopedTypeLen);
+      }
+      if (scopedSe == null && prov.typeNameLen > 0) {
+        let cand = this.findStructEntry(prov.typeNamePtr, prov.typeNameLen);
+        if (cand != null && cand.isScoped != 0) scopedSe = cand;
+      }
+      if (scopedSe != null && scopedSe.isScoped != 0) {
+        let fnName = StringView.new(fnS.namePtr, fnS.nameLen as isize);
+        let ctorSuffix = StringView.fromCString("_constructor" as usize);
+        let isOwnCtorRet = false;
+        if (toReturn && fnName.len > ctorSuffix.len && fnName.endsWith(ctorSuffix)) {
+          let ctorOwner = fnName.slice(0, fnName.len - ctorSuffix.len);
+          let scopedName = StringView.new(scopedSe.namePtr, scopedSe.nameLen as isize);
+          if (ctorOwner.equals(scopedName)) {
+            isOwnCtorRet = true;
           }
+        }
+        if (!isOwnCtorRet) {
+          let dispName = this.stripModuleManglePrefix(StringView.new(scopedSe.namePtr, scopedSe.nameLen as isize));
+          let mb = new ByteBuffer(160);
+          mb.writeString("cannot escape @scoped value of type '" as u8*);
+          mb.writeView(dispName);
+          mb.writeString("' (" as u8*);
+          mb.writeString(escapeReasonStr(reason));
+          mb.writeString(")" as u8*);
+          diagErrorAtFileId(fileId, line, 1, mb.toView());
         }
       }
       return;
@@ -1040,16 +1241,9 @@ class AllocAnalysisPass {
         loc.escapesReturn = 1;
       } else {
         loc.escapesPersistent = 1;
-        if (
-          reason == ESC_GLOBAL ||
-          reason == ESC_FIELD ||
-          reason == ESC_PTR_STORE ||
-          reason == ESC_PTR_LAUNDER
-        ) {
-          let dn = loc.declNode;
-          if (dn != null && dn.kind == NodeKind.Let) {
-            dn.op = dn.op | LET_FLAG_ESCAPES;
-          }
+        let dn = loc.declNode;
+        if (dn != null && dn.kind == NodeKind.Let) {
+          dn.op = dn.op | LET_FLAG_ESCAPES;
         }
       }
     }
@@ -1077,12 +1271,12 @@ class AllocAnalysisPass {
       }
     }
 
-    // 2. Propagate to local allocation sites
-    if (prov.siteMask != (0 as u32)) {
+    // 2. Propagate to local allocation sites (64-bit mask + conservative overflow for sites >= 64)
+    if (prov.siteMask != (0 as u64) || prov.hasOverflowSite != 0) {
       let si = 0;
-      let limit = fnS.siteCount if fnS.siteCount < 32 else 32;
+      let limit = fnS.siteCount if fnS.siteCount < 64 else 64;
       while (si < limit) {
-        if ((prov.siteMask & ((1 as u32) << (si as u32))) != (0 as u32)) {
+        if ((prov.siteMask & ((1 as u64) << (si as u64))) != (0 as u64)) {
           let s = this.getSite(si);
           if (toReturn) {
             if (s.escapesReturn == 0) {
@@ -1105,6 +1299,32 @@ class AllocAnalysisPass {
           }
         }
         si += 1;
+      }
+      if (prov.hasOverflowSite != 0 && fnS.siteCount > 64) {
+        let oi = 64;
+        while (oi < fnS.siteCount) {
+          let s = this.getSite(oi);
+          if (toReturn) {
+            if (s.escapesReturn == 0) {
+              s.escapesReturn = 1;
+              if (s.escapeReason == ESC_NONE) {
+                s.escapeReason = ESC_RETURN;
+                s.escapeLine = line;
+                s.escapeFileId = fileId;
+              }
+              this.changed = 1;
+            }
+          } else {
+            if (s.escapesPersistent == 0) {
+              s.escapesPersistent = 1;
+              s.escapeReason = reason;
+              s.escapeLine = line;
+              s.escapeFileId = fileId;
+              this.changed = 1;
+            }
+          }
+          oi += 1;
+        }
       }
     } else if (prov.siteIdx >= 0 && prov.siteIdx < fnS.siteCount) {
       let s = this.getSite(prov.siteIdx);
@@ -1133,36 +1353,72 @@ class AllocAnalysisPass {
   private markSiteLoopOuter(prov: ExprProv, targetLoopDepth: i32, line: i32, fileId: i32): void {
     let fnS = this.curFn;
     if (fnS == null) return;
-    if (prov.siteMask != (0 as u32)) {
+    if (prov.siteMask != (0 as u64) || prov.hasOverflowSite != 0) {
       let si = 0;
-      let limit = fnS.siteCount if fnS.siteCount < 32 else 32;
+      let limit = fnS.siteCount if fnS.siteCount < 64 else 64;
       while (si < limit) {
-        if ((prov.siteMask & ((1 as u32) << (si as u32))) != (0 as u32)) {
+        if ((prov.siteMask & ((1 as u64) << (si as u64))) != (0 as u64)) {
           let s = this.getSite(si);
-          if (s.loopDepth > targetLoopDepth && s.escapesLoopOuter == 0) {
-            s.escapesLoopOuter = 1;
-            if (s.escapeReason == ESC_NONE) {
-              s.escapeReason = ESC_LOOP_OUTER;
-              s.escapeLine = line;
-              s.escapeFileId = fileId;
+          if (s.loopDepth > targetLoopDepth) {
+            if (targetLoopDepth < s.escapeTargetLoopDepth) s.escapeTargetLoopDepth = targetLoopDepth;
+            if (s.escapesLoopOuter == 0) {
+              s.escapesLoopOuter = 1;
+              if (s.escapeReason == ESC_NONE) {
+                s.escapeReason = ESC_LOOP_OUTER;
+                s.escapeLine = line;
+                s.escapeFileId = fileId;
+              }
+              this.changed = 1;
             }
-            this.changed = 1;
           }
         }
         si += 1;
       }
+      if (prov.hasOverflowSite != 0 && fnS.siteCount > 64) {
+        let oi = 64;
+        while (oi < fnS.siteCount) {
+          let s = this.getSite(oi);
+          if (s.loopDepth > targetLoopDepth) {
+            if (targetLoopDepth < s.escapeTargetLoopDepth) s.escapeTargetLoopDepth = targetLoopDepth;
+            if (s.escapesLoopOuter == 0) {
+              s.escapesLoopOuter = 1;
+              if (s.escapeReason == ESC_NONE) {
+                s.escapeReason = ESC_LOOP_OUTER;
+                s.escapeLine = line;
+                s.escapeFileId = fileId;
+              }
+              this.changed = 1;
+            }
+          }
+          oi += 1;
+        }
+      }
     } else if (prov.siteIdx >= 0 && prov.siteIdx < fnS.siteCount) {
       let s = this.getSite(prov.siteIdx);
-      if (s.loopDepth > targetLoopDepth && s.escapesLoopOuter == 0) {
-        s.escapesLoopOuter = 1;
-        if (s.escapeReason == ESC_NONE) {
-          s.escapeReason = ESC_LOOP_OUTER;
-          s.escapeLine = line;
-          s.escapeFileId = fileId;
+      if (s.loopDepth > targetLoopDepth) {
+        if (targetLoopDepth < s.escapeTargetLoopDepth) s.escapeTargetLoopDepth = targetLoopDepth;
+        if (s.escapesLoopOuter == 0) {
+          s.escapesLoopOuter = 1;
+          if (s.escapeReason == ESC_NONE) {
+            s.escapeReason = ESC_LOOP_OUTER;
+            s.escapeLine = line;
+            s.escapeFileId = fileId;
+          }
+          this.changed = 1;
         }
-        this.changed = 1;
       }
     }
+  }
+
+  private isKnownStdContainerMethod(rawName: StringView): bool {
+    let sv = this.stripModuleManglePrefix(rawName);
+    return (
+      sv.startsWith(StringView.fromCString("Vector__" as usize)) ||
+      sv.startsWith(StringView.fromCString("HashMap__" as usize)) ||
+      sv.startsWith(StringView.fromCString("HashSet__" as usize)) ||
+      sv.startsWith(StringView.fromCString("Deque__" as usize)) ||
+      sv.startsWith(StringView.fromCString("ByteBuffer_" as usize))
+    );
   }
 
   // Union summaries across a callee and all closed-world subclass/trait overrides (`Prefix_method`).
@@ -1203,41 +1459,81 @@ class AllocAnalysisPass {
     }
 
     // Closed-world virtual / trait dispatch: if `calleeName` is `Type_method`, union every subtype's `Sub_method`.
+    // Use lastIndexOf('_') so module-mangled (`_mN_Base_foo`) and monomorphized (`Box__i32_foo`) names split cleanly.
     let underIdx: isize = -1;
-    let ci: isize = 0;
-    while (ci < calleeName.len) {
+    let ci: isize = calleeName.len - 1;
+    while (ci > 0) {
       if (calleeName.data[ci] == 95u8) { // '_'
         underIdx = ci;
         break;
       }
-      ci += 1;
+      ci -= 1;
     }
     if (underIdx > 0 && underIdx + 1 < calleeName.len && this.subtypeCount > 0) {
       let basePart = calleeName.slice(0, underIdx);
       let methodSuffix = calleeName.slice(underIdx, calleeName.len);
-      // BFS/walk up to 4 inheritance hops over subtype edges
-      let ei = 0;
-      while (ei < this.subtypeCount) {
-        let edge = ((this.subtypes as usize*)[ei]) as SubtypeEdge;
-        if (edge.parentLen == (basePart.len as i32) && bytesSliceEqual(edge.parentPtr, edge.parentLen, basePart.data as usize, basePart.len as i32)) {
-          let subMethod = makeJoinedName(
-            StringView.new(edge.childPtr, edge.childLen as isize),
-            methodSuffix.data,
-            methodSuffix.len as i32
-          );
-          let subIdx = this.findFnIdxView(subMethod);
-          if (subIdx >= 0) {
-            let sf = this.getFn(subIdx);
-            this.qParamEscapes = this.qParamEscapes | sf.paramEscapes;
-            this.qRetAliasesParam = this.qRetAliasesParam | sf.retAliasesParam;
-            if (sf.isAllocatorInternal == 0 && sf.hasManualScratch != 0) this.qHasManualScratch = 1;
-            // Mixed implementations disable single-target fresh cloning
-            this.qRetFresh = 0;
-            foundAny = 1;
+      // Multi-hop BFS up to 8 inheritance hops over subtype edges
+      (this.bfsPtrs as usize*)[0] = basePart.data as usize;
+      (this.bfsLens as i32*)[0] = basePart.len as i32;
+      let qHead = 0;
+      let qTail = 1;
+      let hop = 0;
+      while (qHead < qTail && hop < 8) {
+        let levelEnd = qTail;
+        while (qHead < levelEnd) {
+          let curPtr = (this.bfsPtrs as usize*)[qHead];
+          let curLen = (this.bfsLens as i32*)[qHead];
+          let ei = 0;
+          while (ei < this.subtypeCount) {
+            let edge = ((this.subtypes as usize*)[ei]) as SubtypeEdge;
+            if (edge.parentLen == curLen && bytesSliceEqual(edge.parentPtr, edge.parentLen, curPtr, curLen)) {
+              let subMethod = makeJoinedName(
+                StringView.new(edge.childPtr, edge.childLen as isize),
+                methodSuffix.data,
+                methodSuffix.len as i32
+              );
+              let subIdx = this.findFnIdxView(subMethod);
+              if (subIdx >= 0) {
+                let sf = this.getFn(subIdx);
+                this.qParamEscapes = this.qParamEscapes | sf.paramEscapes;
+                this.qRetAliasesParam = this.qRetAliasesParam | sf.retAliasesParam;
+                if (sf.isAllocatorInternal == 0 && sf.hasManualScratch != 0) this.qHasManualScratch = 1;
+                // Mixed implementations disable single-target fresh cloning
+                this.qRetFresh = 0;
+                foundAny = 1;
+              }
+              if (qTail < 64) {
+                let seen = false;
+                let si = 0;
+                while (si < qTail) {
+                  if (
+                    (this.bfsLens as i32*)[si] == edge.childLen &&
+                    bytesSliceEqual((this.bfsPtrs as usize*)[si], (this.bfsLens as i32*)[si], edge.childPtr, edge.childLen)
+                  ) {
+                    seen = true;
+                    break;
+                  }
+                  si += 1;
+                }
+                if (!seen) {
+                  (this.bfsPtrs as usize*)[qTail] = edge.childPtr;
+                  (this.bfsLens as i32*)[qTail] = edge.childLen;
+                  qTail += 1;
+                }
+              }
+            }
+            ei += 1;
           }
+          qHead += 1;
         }
-        ei += 1;
+        hop += 1;
       }
+    }
+
+    if (foundAny != 0 && this.isKnownStdContainerMethod(calleeName)) {
+      // Stdlib containers (`Vector`/`HashMap`/`HashSet`/`Deque`/`ByteBuffer`) never escape `this` (param 0)
+      // into globals; clearing bit 0 avoids false `this` escape from `releasePtr` -> indirect element dtor calls.
+      this.qParamEscapes = this.qParamEscapes & (~(1 as u32));
     }
 
     if (foundAny == 0) {
@@ -1358,12 +1654,16 @@ class AllocAnalysisPass {
         p.paramMask = l.paramMask;
         p.siteIdx = l.siteIdx;
         p.siteMask = l.siteMask;
+        p.hasOverflowSite = l.hasOverflowSite;
         p.isPtrDerivedUsize = l.isPtrDerivedUsize;
         p.isGlobalOrStatic = l.isGlobalOrStatic;
         p.isLocalObj = 1;
         p.localIdx = lIdx;
         p.typeNamePtr = l.typeNamePtr;
         p.typeNameLen = l.typeNameLen;
+        p.isScoped = l.isScoped;
+        p.scopedTypePtr = l.scopedTypePtr;
+        p.scopedTypeLen = l.scopedTypeLen;
         return p;
       }
       if (this.isGlobalName(node.namePtr, node.nameLen)) {
@@ -1391,7 +1691,7 @@ class AllocAnalysisPass {
             bytesSliceEqual(fnS.namePtr, 5, "_lmb_" as usize, 5) &&
             nodeNameEq(ty, "i64" as u8*, 3)
           ) {
-            if (inner.paramMask != (0 as u32) || inner.siteMask != (0 as u32) || inner.siteIdx >= 0) {
+            if (inner.paramMask != (0 as u32) || inner.siteMask != (0 as u64) || inner.hasOverflowSite != 0 || inner.siteIdx >= 0) {
               inner.isPtrDerivedUsize = 1;
             }
             return inner;
@@ -1400,19 +1700,28 @@ class AllocAnalysisPass {
           return makeEmptyProv();
         }
         if (nodeNameEq(ty, "usize" as u8*, 5)) {
-          if (inner.paramMask != (0 as u32) || inner.siteMask != (0 as u32) || inner.siteIdx >= 0) {
+          if (inner.paramMask != (0 as u32) || inner.siteMask != (0 as u64) || inner.hasOverflowSite != 0 || inner.siteIdx >= 0) {
             inner.isPtrDerivedUsize = 1;
           }
         } else if (nodeNameEq(ty, "ptr" as u8*, 3)) {
-          // Preserve pointer provenance; tag element type if scalar pointer (e.g. `i32*`, `u8*`)
+          // Preserve pointer provenance and `@scoped` tag; tag element type if scalar pointer (e.g. `i32*`, `u8*`)
           let elem = ty.firstChild;
           if (elem != null && this.isPureScalarTypeNode(elem)) {
             inner.typeNamePtr = "__scalar_ptr" as usize;
             inner.typeNameLen = 12;
           }
         } else {
+          // Preserve `inner.isScoped` across casts/upcasts so casting a `@scoped` value to Base/any cannot bypass `@scoped`!
           inner.typeNamePtr = ty.namePtr;
           inner.typeNameLen = ty.nameLen;
+          if (inner.isScoped == 0) {
+            let castSe = this.findStructEntry(ty.namePtr, ty.nameLen);
+            if (castSe != null && castSe.isScoped != 0) {
+              inner.isScoped = 1;
+              inner.scopedTypePtr = castSe.namePtr;
+              inner.scopedTypeLen = castSe.nameLen;
+            }
+          }
         }
       }
       return inner;
@@ -1433,6 +1742,9 @@ class AllocAnalysisPass {
         if (objSe != null && objSe.isScoped != 0) {
           objProv.typeNamePtr = 0;
           objProv.typeNameLen = 0;
+          objProv.isScoped = 0;
+          objProv.scopedTypePtr = 0;
+          objProv.scopedTypeLen = 0;
         }
       }
       return objProv;
@@ -1444,10 +1756,14 @@ class AllocAnalysisPass {
       if (baseProv.typeNameLen == 12 && bytesSliceEqual(baseProv.typeNamePtr, 12, "__scalar_ptr" as usize, 12)) {
         return makeEmptyProv();
       }
-      // Indexing `StringView.data[i]` (`u8*`) produces a `u8` scalar
+      // Indexing `StringView.data[i]` or `ByteBuffer.data[i]` (`u8*`) produces a `u8` scalar;
+      // do NOT drop provenance for generic containers like `Vector<Handle>.data[i]`!
       let lNode = node.left;
-      if (lNode != null && lNode.kind == NodeKind.Member && nodeNameEq(lNode, "data" as u8*, 4)) {
-        return makeEmptyProv();
+      if (lNode != null && lNode.kind == NodeKind.Member && nodeNameEq(lNode, "data" as u8*, 4) && baseProv.typeNameLen > 0) {
+        let bt = this.stripModuleManglePrefix(StringView.new(baseProv.typeNamePtr, baseProv.typeNameLen as isize));
+        if (svEqLit(bt, "StringView" as u8*, 10) || svEqLit(bt, "ByteBuffer" as u8*, 10)) {
+          return makeEmptyProv();
+        }
       }
       return baseProv;
     }
@@ -1513,8 +1829,14 @@ class AllocAnalysisPass {
             l.isReassigned = 1;
             l.paramMask = l.paramMask | rp.paramMask;
             l.siteMask = l.siteMask | rp.siteMask;
+            if (rp.hasOverflowSite != 0) l.hasOverflowSite = 1;
             if (rp.isPtrDerivedUsize != 0) l.isPtrDerivedUsize = 1;
             if (rp.isGlobalOrStatic != 0) l.isGlobalOrStatic = 1;
+            if (rp.isScoped != 0 && l.isScoped == 0) {
+              l.isScoped = 1;
+              l.scopedTypePtr = rp.scopedTypePtr;
+              l.scopedTypeLen = rp.scopedTypeLen;
+            }
             if (l.siteIdx == -1) l.siteIdx = rp.siteIdx;
             else if (rp.siteIdx != -1 && rp.siteIdx != l.siteIdx) l.siteIdx = -2;
             // Propagate `@alloc(Heap)` from a Heap-owned local to fresh RHS allocations assigned to it
@@ -1546,16 +1868,19 @@ class AllocAnalysisPass {
             let os = this.getSite(objProv.siteIdx);
             if (os.escapesPersistent != 0 || os.escapesReturn != 0) objSiteEscapes = true;
           }
-          if (!objSiteEscapes && objProv.siteMask != (0 as u32)) {
-            let nSites = fnS.siteCount if fnS.siteCount < 32 else 32;
+          if (!objSiteEscapes && (objProv.siteMask != (0 as u64) || objProv.hasOverflowSite != 0)) {
+            let nSites = fnS.siteCount if fnS.siteCount < 64 else 64;
             for (let si = 0; si < nSites; si += 1) {
-              if ((objProv.siteMask & ((1 as u32) << (si as u32))) != (0 as u32)) {
+              if ((objProv.siteMask & ((1 as u64) << (si as u64))) != (0 as u64)) {
                 let os = this.getSite(si);
                 if (os.escapesPersistent != 0 || os.escapesReturn != 0) {
                   objSiteEscapes = true;
                   break;
                 }
               }
+            }
+            if (!objSiteEscapes && objProv.hasOverflowSite != 0) {
+              objSiteEscapes = true;
             }
           }
           let objEscapes =
@@ -1568,12 +1893,22 @@ class AllocAnalysisPass {
             let reason = ESC_PTR_LAUNDER if rp.isPtrDerivedUsize != 0 else ESC_FIELD;
             this.markProvEscaping(rp, reason, node.line, node.fileId, false);
           } else if (objProv.localIdx >= 0) {
-            // Even into a local object: if the local object lives outside this loop, mark loop-outer
+            // Even into a local object: if the local object lives outside this loop or enclosing block, mark escaping
             let objLoc = this.getLocal(objProv.localIdx);
             this.markSiteLoopOuter(rp, objLoc.scopeLoopDepth, node.line, node.fileId);
+            if (rp.localIdx >= 0 && rp.localIdx < this.localCount && this.getLocal(rp.localIdx).scopeBlockDepth > objLoc.scopeBlockDepth) {
+              let reason = ESC_PTR_LAUNDER if rp.isPtrDerivedUsize != 0 else ESC_FIELD;
+              this.markProvEscaping(rp, reason, node.line, node.fileId, false);
+            }
             // Merge stored provenance into the owning local object so if `obj` later escapes, `val` escapes too!
             objLoc.paramMask = objLoc.paramMask | rp.paramMask;
             objLoc.siteMask = objLoc.siteMask | rp.siteMask;
+            if (rp.hasOverflowSite != 0) objLoc.hasOverflowSite = 1;
+            if (rp.isScoped != 0 && objLoc.isScoped == 0) {
+              objLoc.isScoped = 1;
+              objLoc.scopedTypePtr = rp.scopedTypePtr;
+              objLoc.scopedTypeLen = rp.scopedTypeLen;
+            }
           } else {
             let reason = ESC_PTR_LAUNDER if rp.isPtrDerivedUsize != 0 else ESC_FIELD;
             this.markProvEscaping(rp, reason, node.line, node.fileId, false);
@@ -1593,6 +1928,12 @@ class AllocAnalysisPass {
             this.markSiteLoopOuter(rp, arrLoc.scopeLoopDepth, node.line, node.fileId);
             arrLoc.paramMask = arrLoc.paramMask | rp.paramMask;
             arrLoc.siteMask = arrLoc.siteMask | rp.siteMask;
+            if (rp.hasOverflowSite != 0) arrLoc.hasOverflowSite = 1;
+            if (rp.isScoped != 0 && arrLoc.isScoped == 0) {
+              arrLoc.isScoped = 1;
+              arrLoc.scopedTypePtr = rp.scopedTypePtr;
+              arrLoc.scopedTypeLen = rp.scopedTypeLen;
+            }
           }
         } else {
           this.analyzeExpr(lhs, null, depth + 1);
@@ -1630,10 +1971,17 @@ class AllocAnalysisPass {
       if (ty != null && ty.kind == NodeKind.TypeNamed && ty.nameLen > 0) {
         p.typeNamePtr = ty.namePtr;
         p.typeNameLen = ty.nameLen;
+        let nse = this.findStructEntry(ty.namePtr, ty.nameLen);
+        if (nse != null && nse.isScoped != 0) {
+          p.isScoped = 1;
+          p.scopedTypePtr = nse.namePtr;
+          p.scopedTypeLen = nse.nameLen;
+        }
       }
       if (siteIdx >= 0) {
         p.siteIdx = siteIdx;
-        if (siteIdx < 32) p.siteMask = (1 as u32) << (siteIdx as u32);
+        if (siteIdx < 64) p.siteMask = (1 as u64) << (siteIdx as u64);
+        else p.hasOverflowSite = 1;
       }
 
       // Check constructor summary (`this` is param 0, args are params 1..k)
@@ -1645,6 +1993,9 @@ class AllocAnalysisPass {
           this.changed = 1;
         }
         ctorEscapes = cf.paramEscapes;
+        if (ty != null && ty.kind == NodeKind.TypeNamed && this.isKnownStdContainerMethod(makeJoinedName(ty.nameView(), "_constructor" as u8*, 12))) {
+          ctorEscapes = ctorEscapes & (~(1 as u32));
+        }
         if ((ctorEscapes & (1 as u32)) != (0 as u32)) {
           this.markProvEscaping(p, ESC_CONSTRUCTOR, node.line, node.fileId, false);
         }
@@ -1677,6 +2028,14 @@ class AllocAnalysisPass {
       if (node.nameLen > 0) {
         out.typeNamePtr = node.namePtr;
         out.typeNameLen = node.nameLen;
+        if (out.isScoped == 0) {
+          let rse = this.findStructEntry(node.namePtr, node.nameLen);
+          if (rse != null && rse.isScoped != 0) {
+            out.isScoped = 1;
+            out.scopedTypePtr = rse.namePtr;
+            out.scopedTypeLen = rse.nameLen;
+          }
+        }
       }
       return out;
     }
@@ -1716,6 +2075,19 @@ class AllocAnalysisPass {
           }
         }
 
+        // Detect manual RC refcount management inside function body
+        if (fnS.isAllocatorInternal == 0) {
+          let strippedCname = this.stripModuleManglePrefix(cname);
+          if (
+            svEqLit(strippedCname, "rcRelease" as u8*, 9) ||
+            svEqLit(strippedCname, "rcRetain" as u8*, 8) ||
+            svEqLit(strippedCname, "rcAlloc" as u8*, 7) ||
+            svEqLit(strippedCname, "rcAllocDtor" as u8*, 11)
+          ) {
+            fnS.hasManualRc = 1;
+          }
+        }
+
         // Direct `alloc(n)` / `allocUninit(n)` site
         if (svEqLit(cname, "alloc" as u8*, 5) || svEqLit(cname, "allocUninit" as u8*, 11)) {
           let arg0 = node.firstChild;
@@ -1725,7 +2097,8 @@ class AllocAnalysisPass {
           let p = makeEmptyProv();
           if (siteIdx >= 0) {
             p.siteIdx = siteIdx;
-            if (siteIdx < 32) p.siteMask = (1 as u32) << (siteIdx as u32);
+            if (siteIdx < 64) p.siteMask = (1 as u64) << (siteIdx as u64);
+            else p.hasOverflowSite = 1;
           }
           return p;
         }
@@ -1777,7 +2150,8 @@ class AllocAnalysisPass {
           if (fSiteIdx >= 0) {
             let fp = makeEmptyProv();
             fp.siteIdx = fSiteIdx;
-            if (fSiteIdx < 32) fp.siteMask = (1 as u32) << (fSiteIdx as u32);
+            if (fSiteIdx < 64) fp.siteMask = (1 as u64) << (fSiteIdx as u64);
+            else fp.hasOverflowSite = 1;
             retProv = mergeProv(retProv, fp);
           }
         }
@@ -1910,7 +2284,8 @@ class AllocAnalysisPass {
             if (fSiteIdx >= 0) {
               let fp = makeEmptyProv();
               fp.siteIdx = fSiteIdx;
-              if (fSiteIdx < 32) fp.siteMask = (1 as u32) << (fSiteIdx as u32);
+              if (fSiteIdx < 64) fp.siteMask = (1 as u64) << (fSiteIdx as u64);
+              else fp.hasOverflowSite = 1;
               retProv = mergeProv(retProv, fp);
             }
           }
@@ -1973,11 +2348,13 @@ class AllocAnalysisPass {
 
     if (k == NodeKind.Block) {
       let savedLocalCount = this.localCount;
+      this.curBlockDepth += 1;
       let c = stmt.firstChild;
       while (c != null) {
         this.analyzeStmt(c, depth + 1);
         c = c.next;
       }
+      this.curBlockDepth -= 1;
       this.localCount = savedLocalCount;
       return;
     }
@@ -2015,8 +2392,14 @@ class AllocAnalysisPass {
           l.paramMask = initProv.paramMask;
           l.siteIdx = initProv.siteIdx;
           l.siteMask = initProv.siteMask;
+          l.hasOverflowSite = initProv.hasOverflowSite;
           l.isPtrDerivedUsize = initProv.isPtrDerivedUsize;
           l.isGlobalOrStatic = initProv.isGlobalOrStatic;
+          if (initProv.isScoped != 0 && l.isScoped == 0) {
+            l.isScoped = 1;
+            l.scopedTypePtr = initProv.scopedTypePtr;
+            l.scopedTypeLen = initProv.scopedTypeLen;
+          }
           if (letTier > 0) l.explicitTier = letTier;
           else if (initProv.siteIdx >= 0 && initProv.siteIdx < fnS.siteCount) {
             l.explicitTier = this.getSite(initProv.siteIdx).explicitTier;
@@ -2120,7 +2503,12 @@ class AllocAnalysisPass {
     }
     if (k == NodeKind.For) {
       let savedLocalCount = this.localCount;
-      if (stmt.extra != null) this.analyzeStmt(stmt.extra, depth + 1);
+      if (stmt.extra != null) {
+        let prevForExtra = this.inForExtra;
+        this.inForExtra = 1;
+        this.analyzeStmt(stmt.extra, depth + 1);
+        this.inForExtra = prevForExtra;
+      }
       if (stmt.left != null) this.analyzeExpr(stmt.left, null, depth + 1);
       let prevDepth = this.curLoopDepth;
       let prevLoop = this.curLoopNode;
@@ -2167,6 +2555,7 @@ class AllocAnalysisPass {
     this.curFn = fnS;
     this.localCount = 0;
     this.curLoopDepth = 0;
+    this.curBlockDepth = 0;
     this.curLoopNode = null;
     this.collectingSites = 1 if isFirstPass else 0;
 
@@ -2249,6 +2638,37 @@ class AllocAnalysisPass {
       sc = sc.next;
     }
     if (!hasAnyScoped) return;
+    // Check top-level GlobalLet declarations for @scoped types or initializers
+    let g = this.globalsHead;
+    while (g != null) {
+      let decl = g.declNode;
+      if (decl != null) {
+        let gSe: StructSizeEntry? = null;
+        if (g.typeNameLen > 0) {
+          let cand = this.findStructEntry(g.typeNamePtr, g.typeNameLen);
+          if (cand != null && cand.isScoped != 0) gSe = cand;
+        }
+        if (gSe == null && decl.right != null) {
+          let r = decl.right;
+          if (r.kind == NodeKind.NewExpr && r.typeNode != null && r.typeNode.kind == NodeKind.TypeNamed && r.typeNode.nameLen > 0) {
+            let cand = this.findStructEntry(r.typeNode.namePtr, r.typeNode.nameLen);
+            if (cand != null && cand.isScoped != 0) gSe = cand;
+          } else if (r.kind == NodeKind.RecordLit && r.nameLen > 0) {
+            let cand = this.findStructEntry(r.namePtr, r.nameLen);
+            if (cand != null && cand.isScoped != 0) gSe = cand;
+          }
+        }
+        if (gSe != null) {
+          let dispName = this.stripModuleManglePrefix(StringView.new(gSe.namePtr, gSe.nameLen as isize));
+          let mb = new ByteBuffer(160);
+          mb.writeString("cannot escape @scoped value of type '" as u8*);
+          mb.writeView(dispName);
+          mb.writeString("' (stored in global)" as u8*);
+          diagErrorAtFileId(decl.fileId, decl.line, decl.col, mb.toView());
+        }
+      }
+      g = g.next;
+    }
     this.checkingScoped = 1;
     let i = 0;
     while (i < this.fnCount) {
@@ -2314,12 +2734,17 @@ class AllocAnalysisPass {
   }
 
   private attachRcDtorToSite(s: AllocSite, ty: AstNode): void {
-    let trampName = this.getOrCreateRcDtorTrampoline(ty.nameView());
+    let dtorTypeView = ty.nameView();
+    let se = this.findStructEntry(ty.namePtr, ty.nameLen);
+    if (se != null && se.dtorTypeNameLen > 0) {
+      dtorTypeView = StringView.new(se.dtorTypeNamePtr, se.dtorTypeNameLen as isize);
+    }
+    let trampName = this.getOrCreateRcDtorTrampoline(dtorTypeView);
     let ln = s.letNode;
     let n = s.node;
     let line = n.line;
     let col = n.col;
-    if (ln != null && ln.kind == NodeKind.Let && ln.nameLen > 0 && ln.right == n) {
+    if (s.isForExtra == 0 && ln != null && ln.kind == NodeKind.Let && ln.nameLen > 0 && ln.right == n) {
       let call = makeCall(makeIdent("rcSetRawDtor" as usize, 12, line, col), line, col);
       let ptrCast = newNode(NodeKind.Cast, line, col);
       ptrCast.left = makeIdentView(ln.nameView(), line, col);
@@ -2437,10 +2862,24 @@ class AllocAnalysisPass {
         } else if (!escapes) {
           // Non-escaping local!
           if (s.kind == SITE_FRESH_CALL) {
-            // Fresh-allocating callee (`joinPaths`, `readFileToStringView`) called from non-escaping site:
-            // specialize callee to allocate directly in caller's dual-scratch pool 1 (zero copies!),
-            // unless it escapes its enclosing loop iteration (which may reset pool 1 per iteration).
-            if (s.escapesLoopOuter != 0) {
+            // Do not scratch-specialize RC-returning factories (e.g. classes with `destructor()` under RC)
+            let isRcFactory = false;
+            if (this.hasRcRuntime != 0 && s.targetFnIdx >= 0) {
+              let tf = this.getFn(s.targetFnIdx);
+              let tfs = tf.retFreshSite;
+              if (
+                tfs != null &&
+                (tfs.finalTier == ALLOC_TIER_RC ||
+                  tfs.inferredTier == ALLOC_TIER_RC ||
+                  fallbackMode == ALLOC_FALLBACK_RC ||
+                  (tfs.kind == SITE_NEW_EXPR && this.isClassWithDtor(tfs.node.typeNode)))
+              ) {
+                isRcFactory = true;
+              }
+            }
+            if (isRcFactory) {
+              inferred = ALLOC_TIER_RC;
+            } else if (s.escapesLoopOuter != 0) {
               inferred = ALLOC_TIER_ARENA;
             } else {
               inferred = ALLOC_TIER_SCRATCH_B if this.hasScratchRuntime != 0 else ALLOC_TIER_ARENA;
@@ -2493,6 +2932,10 @@ class AllocAnalysisPass {
 
         s.inferredTier = inferred;
         s.finalTier = inferred if autoEnabled else ALLOC_TIER_ARENA;
+        if (s.finalTier == ALLOC_TIER_RC && s.kind == SITE_NEW_EXPR && s.node.typeNode != null && s.node.typeNode.kind == NodeKind.TypeNamed && s.node.typeNode.nameLen > 0) {
+          let rcSe = this.findStructEntry(s.node.typeNode.namePtr, s.node.typeNode.nameLen);
+          if (rcSe != null) rcSe.hasRcSites = 1;
+        }
 
         // 3. Verify explicit `@alloc(...)` override and emit lints
         if (s.explicitTier != ALLOC_TIER_UNSET) {
@@ -2612,9 +3055,10 @@ class AllocAnalysisPass {
     b.writeDecimalI32(s.node.col);
     b.writeString(": alloc [" as u8*);
     b.writeView(StringView.new(fnS.namePtr, fnS.nameLen as isize));
-    if (s.letNode != null && s.letNode.nameLen > 0) {
+    let sLet = s.letNode;
+    if (sLet != null && sLet.nameLen > 0) {
       b.writeString(" :: " as u8*);
-      b.writeView(s.letNode.nameView());
+      b.writeView(sLet.nameView());
     }
     b.writeString("] -> " as u8*);
     b.writeString(tierNameStr(s.finalTier));
@@ -2639,6 +3083,7 @@ class AllocAnalysisPass {
       return StringView.new(existing.namePtr, existing.nameLen as isize);
     }
     let freshSite = callee.retFreshSite;
+    let freshSiteNode = callee.retFreshSiteNode;
     if (
       this.hasScratchRuntime == 0 ||
       this.cloneCount >= MAX_SPECIALIZE_CLONES ||
@@ -2651,9 +3096,10 @@ class AllocAnalysisPass {
       callee.retAliasesParam != (0 as u32) ||
       callee.retFreshSiteCount != 1 ||
       freshSite == null ||
+      freshSite.finalTier == ALLOC_TIER_RC ||
       freshSite.escapesPersistent != 0 ||
       freshSite.isReassigned != 0 ||
-      callee.retFreshSiteNode == null ||
+      freshSiteNode == null ||
       callee.isRecursive != 0 ||
       callee.bodyStmtCount > MAX_CLONE_BODY_STMTS
     ) {
@@ -2669,9 +3115,9 @@ class AllocAnalysisPass {
     cloneFn.op = cloneFn.op & (~DECL_FLAG_EXPORT); // internal clone
 
     // Rewrite the matching fresh allocation site in `cloneFn`'s body to allocate from pool 1
-    let targetLine = callee.retFreshSiteNode.line;
-    let targetCol = callee.retFreshSiteNode.col;
-    let targetKind = callee.retFreshSiteNode.kind;
+    let targetLine = freshSiteNode.line;
+    let targetCol = freshSiteNode.col;
+    let targetKind = freshSiteNode.kind;
     let rewritten = this.rewriteCloneAllocSite(cloneFn.right, targetKind, targetLine, targetCol, 0);
     if (rewritten == 0) return StringView.new(0, 0);
 
@@ -2713,6 +3159,7 @@ class AllocAnalysisPass {
       callee.retAliasesParam != (0 as u32) ||
       callee.retAllocatesFresh == 0 ||
       freshSite == null ||
+      freshSite.finalTier == ALLOC_TIER_RC ||
       freshSite.escapesPersistent != 0 ||
       freshSite.isReassigned != 0
     ) {
@@ -2807,9 +3254,10 @@ class AllocAnalysisPass {
     let cur: AstNode? = node;
     while (cur != null) {
       let n = cur;
-      if (n.kind == NodeKind.Call && n.left != null && n.left.kind == NodeKind.Ident) {
-        if (n.left.hasName(origName)) {
-          n.left = makeIdentView(cloneName, n.left.line, n.left.col);
+      let nLeft = n.left;
+      if (n.kind == NodeKind.Call && nLeft != null && nLeft.kind == NodeKind.Ident) {
+        if (nLeft.hasName(origName)) {
+          n.left = makeIdentView(cloneName, nLeft.line, nLeft.col);
           appendChild(n, makeIdent("__allocPool" as usize, 11, n.line, n.col));
         }
       }
@@ -2912,10 +3360,25 @@ class AllocAnalysisPass {
     return null;
   }
 
-  private loopHasOuterEscape(fnS: FnSummary, targetLoop: AstNode, targetPool: i32): bool {
+  private loopHasOuterEscape(fnS: FnSummary, targetLoop: AstNode, targetLoopDepth: i32, targetPool: i32): bool {
     let o = fnS.sitesHead;
     while (o != null) {
-      if (o.loopNode == targetLoop && o.escapesLoopOuter != 0) {
+      if (o.loopDepth < targetLoopDepth && o.kind == SITE_NEW_EXPR) {
+        let onTy = o.node.typeNode;
+        if (
+          onTy != null &&
+          onTy.kind == NodeKind.TypeNamed &&
+          nodeNameEq(onTy, "ByteBuffer" as u8*, 10) &&
+          (o.finalTier == ALLOC_TIER_STACK || o.finalTier == ALLOC_TIER_SCRATCH || o.finalTier == ALLOC_TIER_SCRATCH_B)
+        ) {
+          let oPool = 1 if (o.finalTier == ALLOC_TIER_SCRATCH_B || fnS.hasManualScratch != 0) else 0;
+          if (oPool == targetPool) return true;
+        }
+      }
+      if (
+        o.escapesLoopOuter != 0 &&
+        (o.loopNode == targetLoop || (o.loopDepth > targetLoopDepth && o.escapeTargetLoopDepth < targetLoopDepth))
+      ) {
         if (targetPool == 1 && (o.finalTier == ALLOC_TIER_SCRATCH_B || (o.finalTier == ALLOC_TIER_SCRATCH && fnS.hasManualScratch != 0))) {
           return true;
         }
@@ -2985,7 +3448,84 @@ class AllocAnalysisPass {
     return -1;
   }
 
+  private addCycleEdgesFromType(fromIdx: i32, rawTy: AstNode?, classes: usize, classCount: i32, adj: usize, depth: i32): void {
+    if (rawTy == null || depth > 8) return;
+    let ty: AstNode? = rawTy;
+    let unwrapSteps = 0;
+    while (ty != null && unwrapSteps < 6) {
+      if (ty.kind == NodeKind.TypeNamed && ty.firstChild != null) {
+        if (
+          nodeNameEq(ty, "opt" as u8*, 3) ||
+          nodeNameEq(ty, "__array" as u8*, 7)
+        ) {
+          ty = ty.firstChild;
+          unwrapSteps += 1;
+          continue;
+        }
+      }
+      break;
+    }
+    if (ty == null || ty.kind != NodeKind.TypeNamed || ty.nameLen <= 0) return;
+    let rawName = ty.nameView();
+    let stripped = this.stripModuleManglePrefix(rawName);
+    // Ignore `Weak<T>` / `Weak__T` and raw pointers `ptr<T>`
+    if (
+      svEqLit(stripped, "Weak" as u8*, 4) ||
+      stripped.startsWith(StringView.fromCString("Weak__" as usize)) ||
+      svEqLit(stripped, "ptr" as u8*, 3)
+    ) {
+      return;
+    }
+    let targetIdx = -1;
+    if (
+      stripped.startsWith(StringView.fromCString("Vector__" as usize)) ||
+      stripped.startsWith(StringView.fromCString("HashMap__" as usize)) ||
+      stripped.startsWith(StringView.fromCString("HashSet__" as usize)) ||
+      stripped.startsWith(StringView.fromCString("Deque__" as usize))
+    ) {
+      let elemName = this.extractContainerElemName(rawName);
+      if (elemName.len > 0) {
+        targetIdx = this.findClassIdxInTable(classes, classCount, elemName.data as usize, elemName.len as i32);
+        if (targetIdx < 0) {
+          let elemSe = this.findStructEntry(elemName.data as usize, elemName.len as i32);
+          if (elemSe != null && elemSe.isClass == 0 && elemSe.declNode != null) {
+            let ef = elemSe.declNode.firstChild;
+            while (ef != null) {
+              if (ef.kind == NodeKind.Field && ef.typeNode != null) {
+                this.addCycleEdgesFromType(fromIdx, ef.typeNode, classes, classCount, adj, depth + 1);
+              }
+              ef = ef.next;
+            }
+          }
+        }
+      }
+    } else {
+      targetIdx = this.findClassIdxInTable(classes, classCount, ty.namePtr, ty.nameLen);
+      if (targetIdx < 0) {
+        // Walk Struct intermediaries and `__Union__*` structs to find transitive strong class references
+        let stSe = this.findStructEntry(ty.namePtr, ty.nameLen);
+        if (stSe != null && stSe.isClass == 0 && stSe.declNode != null) {
+          let sf = stSe.declNode.firstChild;
+          while (sf != null) {
+            if (sf.kind == NodeKind.Field && sf.typeNode != null) {
+              this.addCycleEdgesFromType(fromIdx, sf.typeNode, classes, classCount, adj, depth + 1);
+            }
+            sf = sf.next;
+          }
+        }
+      }
+    }
+    if (targetIdx >= 0) {
+      let head = ((adj as usize*)[fromIdx]) as RcCycleEdge?;
+      let edge = RcCycleEdge { toIdx: targetIdx, next: head };
+      (adj as usize*)[fromIdx] = edge as usize;
+    }
+  }
+
   private checkRcCycles(): void {
+    // Skip pure Arena/Stack programs that do not use RC at all under `--alloc-fallback=arena`
+    if (this.hasRcRuntime == 0 && getAllocFallback() != ALLOC_FALLBACK_RC) return;
+
     let classCount = 0;
     let cur = this.structsHead;
     while (cur != null) {
@@ -3009,54 +3549,23 @@ class AllocAnalysisPass {
     let ci = 0;
     while (ci < classCount) {
       let se = ((classes as usize*)[ci]) as StructSizeEntry;
-      let decl = se.declNode;
-      if (decl != null) {
-        let f = decl.firstChild;
+      // Walk class fields AND inherited superclass fields (up to 8 hops)
+      let curDecl: AstNode? = se.declNode;
+      let hops = 0;
+      while (curDecl != null && curDecl.kind == NodeKind.Class && hops < 8) {
+        let f = curDecl.firstChild;
         while (f != null) {
           if (f.kind == NodeKind.Field && f.typeNode != null) {
-            let ty: AstNode? = f.typeNode;
-            let unwrapSteps = 0;
-            while (ty != null && unwrapSteps < 4) {
-              if (ty.kind == NodeKind.TypeNamed && ty.firstChild != null) {
-                if (nodeNameEq(ty, "opt" as u8*, 3) || nodeNameEq(ty, "__own" as u8*, 5)) {
-                  ty = ty.firstChild;
-                  unwrapSteps += 1;
-                  continue;
-                }
-              }
-              break;
-            }
-            if (ty != null && ty.kind == NodeKind.TypeNamed && ty.nameLen > 0) {
-              let rawName = ty.nameView();
-              let stripped = this.stripModuleManglePrefix(rawName);
-              // Ignore `Weak<T>` / `Weak__T` and raw pointers `ptr<T>`
-              if (
-                !svEqLit(stripped, "Weak" as u8*, 4) &&
-                !stripped.startsWith(StringView.fromCString("Weak__" as usize)) &&
-                !svEqLit(stripped, "ptr" as u8*, 3)
-              ) {
-                let targetIdx = -1;
-                if (
-                  stripped.startsWith(StringView.fromCString("Vector__" as usize)) ||
-                  stripped.startsWith(StringView.fromCString("HashMap__" as usize))
-                ) {
-                  let elemName = this.extractContainerElemName(rawName);
-                  if (elemName.len > 0) {
-                    targetIdx = this.findClassIdxInTable(classes, classCount, elemName.data as usize, elemName.len as i32);
-                  }
-                } else {
-                  targetIdx = this.findClassIdxInTable(classes, classCount, ty.namePtr, ty.nameLen);
-                }
-                if (targetIdx >= 0) {
-                  let head = ((adj as usize*)[ci]) as RcCycleEdge?;
-                  let edge = RcCycleEdge { toIdx: targetIdx, next: head };
-                  (adj as usize*)[ci] = edge as usize;
-                }
-              }
-            }
+            this.addCycleEdgesFromType(ci, f.typeNode, classes, classCount, adj, 0);
           }
           f = f.next;
         }
+        let baseTy = curDecl.right;
+        if (baseTy == null || baseTy.kind != NodeKind.TypeNamed || baseTy.nameLen <= 0) break;
+        let baseSe = this.findStructEntry(baseTy.namePtr, baseTy.nameLen);
+        if (baseSe == null || baseSe.declNode == curDecl) break;
+        curDecl = baseSe.declNode;
+        hops += 1;
       }
       ci += 1;
     }
@@ -3115,11 +3624,377 @@ class AllocAnalysisPass {
     if (this.findFnIdxView(ownFnName) < 0) return;
 
     let call = makeCall(makeIdentView(ownFnName, ln.line, ln.col), ln.line, ln.col);
+    if (s.isForExtra != 0) {
+      let n = s.node;
+      let line = n.line;
+      let col = n.col;
+      let nFirst = n.firstChild;
+      if (n.kind == NodeKind.Block && nFirst != null && nFirst.kind == NodeKind.Let) {
+        // Already wrapped by attachRcDtorToSite: insert `ownRcElems(__rc_tN)` before the trailing result ident
+        let tmpName = nFirst.nameView();
+        appendChild(call, makeIdentView(tmpName, line, col));
+        let es = newNode(NodeKind.ExprStmt, line, col);
+        es.left = call;
+        let prev: AstNode = nFirst;
+        let cur = prev.next;
+        while (cur != null && cur.next != null) {
+          prev = cur;
+          cur = cur.next;
+        }
+        es.next = cur;
+        prev.next = es;
+      } else {
+        let innerNew = newNode(NodeKind.NewExpr, line, col);
+        innerNew.op = n.op;
+        innerNew.typeNode = n.typeNode;
+        innerNew.extra = n.extra;
+        innerNew.firstChild = n.firstChild;
+
+        let tb = new ByteBuffer(20);
+        tb.writeString("__rc_t" as u8*);
+        tb.writeDecimalI32(this.rcTmpCounter);
+        this.rcTmpCounter += 1;
+        let tmpName = tb.toView();
+
+        let tmpLet = makeLetView(tmpName, innerNew, line, col);
+        tmpLet.typeNode = makeTypeView(rawName, line, col);
+        appendChild(call, makeIdentView(tmpName, line, col));
+        let es = newNode(NodeKind.ExprStmt, line, col);
+        es.left = call;
+        let resIdent = makeIdentView(tmpName, line, col);
+
+        n.kind = NodeKind.Block;
+        n.op = 0;
+        n.left = null;
+        n.right = null;
+        n.extra = null;
+        n.typeNode = null;
+        n.firstChild = null;
+        appendChild(n, tmpLet);
+        appendChild(n, es);
+        appendChild(n, resIdent);
+      }
+      return;
+    }
     appendChild(call, makeIdentView(ln.nameView(), ln.line, ln.col));
     let es = newNode(NodeKind.ExprStmt, ln.line, ln.col);
     es.left = call;
     es.next = ln.next;
     ln.next = es;
+  }
+
+  private freshRcBarrierName(prefix: u8*): StringView {
+    let b = new ByteBuffer(24);
+    b.writeString(prefix);
+    b.writeDecimalI32(this.rcBarrierCounter);
+    this.rcBarrierCounter += 1;
+    return b.toView();
+  }
+
+  private isRcManagedTypeName(namePtr: usize, nameLen: i32): bool {
+    if (this.hasRcRuntime == 0 || nameLen <= 0) return false;
+    let se = this.findStructEntry(namePtr, nameLen);
+    if (se == null || se.hasRcSites == 0) return false;
+    if (getAllocFallback() == ALLOC_FALLBACK_RC) {
+      return se.isClass != 0 || se.isRefStruct != 0;
+    }
+    return se.isClass != 0 && se.hasDtor != 0;
+  }
+
+  private findFieldTypeNode(se: StructSizeEntry, fieldPtr: usize, fieldLen: i32): AstNode? {
+    let curDecl: AstNode? = se.declNode;
+    let hops = 0;
+    while (curDecl != null && hops < 8) {
+      let f = curDecl.firstChild;
+      while (f != null) {
+        if (f.kind == NodeKind.Field && f.nameLen == fieldLen && bytesSliceEqual(f.namePtr, f.nameLen, fieldPtr, fieldLen)) {
+          let ty = f.typeNode;
+          if (ty != null && ty.kind == NodeKind.TypeNamed && nodeNameEq(ty, "opt" as u8*, 3) && ty.firstChild != null) {
+            ty = ty.firstChild;
+          }
+          return ty;
+        }
+        f = f.next;
+      }
+      if (curDecl.kind != NodeKind.Class) break;
+      let baseTy = curDecl.right;
+      if (baseTy == null || baseTy.kind != NodeKind.TypeNamed || baseTy.nameLen <= 0) break;
+      let baseSe = this.findStructEntry(baseTy.namePtr, baseTy.nameLen);
+      if (baseSe == null || baseSe.declNode == curDecl) break;
+      curDecl = baseSe.declNode;
+      hops += 1;
+    }
+    return null;
+  }
+
+  private isKnownNonRcLocalExpr(fnS: FnSummary, expr: AstNode): bool {
+    if (expr.kind == NodeKind.Null) return false;
+    if (expr.kind == NodeKind.NewExpr) {
+      return expr.op != ALLOC_TIER_RC;
+    }
+    if (expr.kind == NodeKind.Ident) {
+      let s = fnS.sitesHead;
+      while (s != null) {
+        let ln = s.letNode;
+        if (ln != null && ln.nameLen == expr.nameLen && bytesSliceEqual(ln.namePtr, ln.nameLen, expr.namePtr, expr.nameLen)) {
+          if (s.finalTier != ALLOC_TIER_RC) return true;
+        }
+        s = s.next;
+      }
+    }
+    return false;
+  }
+
+  private isFreshRcRhsExpr(expr: AstNode, depth: i32): bool {
+    if (depth > 8) return false;
+    if (expr.kind == NodeKind.NewExpr) return expr.op == ALLOC_TIER_RC;
+    let exprFirst = expr.firstChild;
+    if (expr.kind == NodeKind.Block && exprFirst != null && exprFirst.kind == NodeKind.Let) {
+      return exprFirst.nameView().startsWith(StringView.fromCString("__rc_t" as usize));
+    }
+    if (expr.kind == NodeKind.Call && expr.left != null) {
+      let cal = expr.left;
+      if (cal.kind == NodeKind.Ident) {
+        let fi = this.findFnIdxView(cal.nameView());
+        if (fi >= 0) {
+          let cf = this.getFn(fi);
+          if (cf.retAllocatesFresh != 0 && cf.retFreshSite != null && cf.retFreshSite.finalTier == ALLOC_TIER_RC) {
+            return true;
+          }
+        }
+        let stripped = this.stripModuleManglePrefix(cal.nameView());
+        if (
+          stripped.startsWith(StringView.fromCString("Weak__" as usize)) &&
+          stripped.endsWith(StringView.fromCString("_upgrade" as usize))
+        ) {
+          return true;
+        }
+      } else if (cal.kind == NodeKind.Member && nodeNameEq(cal, "upgrade" as u8*, 7)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private makeRcCallGuard(fnPtr: usize, fnLen: i32, varName: StringView, line: i32, col: i32): AstNode {
+    let call = makeCall(makeIdent(fnPtr, fnLen, line, col), line, col);
+    let castArg = newNode(NodeKind.Cast, line, col);
+    castArg.left = makeIdentView(varName, line, col);
+    castArg.typeNode = makeType("usize" as usize, 5, line, col);
+    appendChild(call, castArg);
+    let cs = newNode(NodeKind.ExprStmt, line, col);
+    cs.left = call;
+    let thenBlk = makeBlock(line, col);
+    appendChild(thenBlk, cs);
+
+    let chkCast = newNode(NodeKind.Cast, line, col);
+    chkCast.left = makeIdentView(varName, line, col);
+    chkCast.typeNode = makeType("usize" as usize, 5, line, col);
+    let nonNull = newNode(NodeKind.Binary, line, col);
+    nonNull.op = TK_NEQ;
+    nonNull.left = chkCast;
+    nonNull.right = makeInt(0, line, col);
+
+    let guardIf = newNode(NodeKind.If, line, col);
+    guardIf.left = nonNull;
+    guardIf.right = thenBlk;
+    return guardIf;
+  }
+
+  private cloneSimpleLhs(lhs: AstNode, hoistedObjName: StringView, line: i32, col: i32): AstNode {
+    if (lhs.kind == NodeKind.Ident) {
+      return makeIdentView(lhs.nameView(), line, col);
+    }
+    let m = newNode(NodeKind.Member, line, col);
+    m.namePtr = lhs.namePtr;
+    m.nameLen = lhs.nameLen;
+    if (hoistedObjName.len > 0) {
+      m.left = makeIdentView(hoistedObjName, line, col);
+    } else if (lhs.left != null && lhs.left.kind == NodeKind.Ident) {
+      m.left = makeIdentView(lhs.left.nameView(), line, col);
+    }
+    return m;
+  }
+
+  private buildRcWriteBarrierBlock(lhs: AstNode, rhs: AstNode, line: i32, col: i32): AstNode {
+    let blk = makeBlock(line, col);
+    let hoistedObj = StringView.new(0, 0);
+    if (lhs.kind == NodeKind.Member && lhs.left != null && lhs.left.kind != NodeKind.Ident) {
+      hoistedObj = this.freshRcBarrierName("__rc_obj" as u8*);
+      appendChild(blk, makeLetView(hoistedObj, lhs.left, line, col));
+    }
+
+    let oldName = this.freshRcBarrierName("__rc_old" as u8*);
+    if (rhs.kind == NodeKind.Null) {
+      appendChild(blk, makeLetView(oldName, this.cloneSimpleLhs(lhs, hoistedObj, line, col), line, col));
+      let assign = newNode(NodeKind.Assign, line, col);
+      assign.op = TK_EQ;
+      assign.left = this.cloneSimpleLhs(lhs, hoistedObj, line, col);
+      assign.right = newNode(NodeKind.Null, line, col);
+      let asStmt = newNode(NodeKind.ExprStmt, line, col);
+      asStmt.left = assign;
+      appendChild(blk, asStmt);
+      appendChild(blk, this.makeRcCallGuard("rcRelease" as usize, 9, oldName, line, col));
+      return blk;
+    }
+
+    let newName = this.freshRcBarrierName("__rc_new" as u8*);
+    appendChild(blk, makeLetView(newName, rhs, line, col));
+    if (!this.isFreshRcRhsExpr(rhs, 0)) {
+      appendChild(blk, this.makeRcCallGuard("rcRetain" as usize, 8, newName, line, col));
+    }
+    appendChild(blk, makeLetView(oldName, this.cloneSimpleLhs(lhs, hoistedObj, line, col), line, col));
+    let assign = newNode(NodeKind.Assign, line, col);
+    assign.op = TK_EQ;
+    assign.left = this.cloneSimpleLhs(lhs, hoistedObj, line, col);
+    assign.right = makeIdentView(newName, line, col);
+    let asStmt = newNode(NodeKind.ExprStmt, line, col);
+    asStmt.left = assign;
+    appendChild(blk, asStmt);
+    appendChild(blk, this.makeRcCallGuard("rcRelease" as usize, 9, oldName, line, col));
+    return blk;
+  }
+
+  private lowerRcWriteBarriers(fnS: FnSummary, stmt: AstNode?, depth: i32): AstNode? {
+    if (stmt == null || depth > 128) return stmt;
+    let n = stmt;
+    let k = n.kind;
+
+    if (k == NodeKind.Let) {
+      let init = n.right;
+      if (
+        init != null &&
+        n.nameLen > 0 &&
+        !n.nameView().startsWith(StringView.fromCString("__" as usize)) &&
+        (n.op & LET_FLAG_RC_OWNED) == 0 &&
+        init.kind == NodeKind.Call &&
+        this.isFreshRcRhsExpr(init, 0)
+      ) {
+        n.op = n.op | LET_FLAG_RC_OWNED;
+      }
+      return n;
+    }
+
+    if (k == NodeKind.ExprStmt && this.hasRcRetain != 0 && this.hasRcRelease != 0) {
+      let ex = n.left;
+      if (ex != null && ex.kind == NodeKind.Assign && ex.op == TK_EQ && ex.left != null && ex.right != null) {
+        let lhs = ex.left;
+        let rhs = ex.right;
+        if (!this.isKnownNonRcLocalExpr(fnS, rhs)) {
+          let isRcTarget = false;
+          if (lhs.kind == NodeKind.Ident) {
+            let ge = this.findGlobalEntry(lhs.namePtr, lhs.nameLen);
+            if (ge != null && this.isRcManagedTypeName(ge.typeNamePtr, ge.typeNameLen)) {
+              isRcTarget = true;
+            }
+          } else if (lhs.kind == NodeKind.Member && lhs.left != null) {
+            let objTy = inferExprTypeNode(this.prog, fnS.node, lhs.left, 0);
+            if (objTy != null && objTy.kind == NodeKind.TypeNamed && nodeNameEq(objTy, "opt" as u8*, 3) && objTy.firstChild != null) {
+              objTy = objTy.firstChild;
+            }
+            if (objTy != null && objTy.kind == NodeKind.TypeNamed && objTy.nameLen > 0) {
+              let objSe = this.findStructEntry(objTy.namePtr, objTy.nameLen);
+              if (objSe != null) {
+                let fTy = this.findFieldTypeNode(objSe, lhs.namePtr, lhs.nameLen);
+                if (fTy != null && fTy.kind == NodeKind.TypeNamed && this.isRcManagedTypeName(fTy.namePtr, fTy.nameLen)) {
+                  isRcTarget = true;
+                }
+              }
+            }
+          }
+          if (isRcTarget) {
+            let blk = this.buildRcWriteBarrierBlock(lhs, rhs, n.line, n.col);
+            blk.next = n.next;
+            return blk;
+          }
+        }
+      }
+      return n;
+    }
+
+    if (k == NodeKind.Block) {
+      let prev: AstNode? = null;
+      let cur = n.firstChild;
+      while (cur != null) {
+        let cn = cur;
+        let nxt = cn.next;
+        let repl = this.lowerRcWriteBarriers(fnS, cn, depth + 1);
+        if (repl != null && repl != cn) {
+          repl.next = nxt;
+          if (prev == null) n.firstChild = repl;
+          else prev.next = repl;
+          prev = repl;
+        } else {
+          prev = cn;
+        }
+        cur = nxt;
+      }
+    } else if (k == NodeKind.If) {
+      if (n.right != null) n.right = this.lowerRcWriteBarriers(fnS, n.right, depth + 1);
+      if (n.extra != null) n.extra = this.lowerRcWriteBarriers(fnS, n.extra, depth + 1);
+    } else if (k == NodeKind.While) {
+      if (n.right != null) n.right = this.lowerRcWriteBarriers(fnS, n.right, depth + 1);
+    } else if (k == NodeKind.For) {
+      if (n.firstChild != null) n.firstChild = this.lowerRcWriteBarriers(fnS, n.firstChild, depth + 1);
+    } else if (k == NodeKind.Defer) {
+      if (n.left != null) n.left = this.lowerRcWriteBarriers(fnS, n.left, depth + 1);
+    } else if (k == NodeKind.Try) {
+      if (n.left != null) n.left = this.lowerRcWriteBarriers(fnS, n.left, depth + 1);
+      if (n.right != null) n.right = this.lowerRcWriteBarriers(fnS, n.right, depth + 1);
+    }
+    return n;
+  }
+
+  private suppressRawDtorForRcCalls(fnS: FnSummary, stmt: AstNode?, depth: i32): void {
+    if (stmt == null || depth > 128) return;
+    let n = stmt;
+    let k = n.kind;
+    if (k == NodeKind.Let) {
+      let init = n.right;
+      if (
+        init != null &&
+        n.nameLen > 0 &&
+        !n.nameView().startsWith(StringView.fromCString("__" as usize)) &&
+        (n.op & (LET_FLAG_RC_OWNED | LET_FLAG_HEAP_OWNED | LET_FLAG_ESCAPES)) == 0
+      ) {
+        let baseInit: AstNode = init;
+        while (baseInit.kind == NodeKind.Cast) {
+          let inner = baseInit.left;
+          if (inner == null) break;
+          baseInit = inner;
+        }
+        if (baseInit.kind == NodeKind.Call) {
+          let ty = n.typeNode;
+          if (ty == null) ty = inferExprTypeNode(this.prog, fnS.node, init, 0);
+          if (ty != null && ty.kind == NodeKind.TypeNamed && nodeNameEq(ty, "opt" as u8*, 3) && ty.firstChild != null) {
+            ty = ty.firstChild;
+          }
+          if (ty != null && ty.kind == NodeKind.TypeNamed && ty.nameLen > 0 && this.isRcManagedTypeName(ty.namePtr, ty.nameLen)) {
+            n.op = n.op | LET_FLAG_ESCAPES;
+          }
+        }
+      }
+      return;
+    }
+    if (k == NodeKind.Block) {
+      let cur = n.firstChild;
+      while (cur != null) {
+        this.suppressRawDtorForRcCalls(fnS, cur, depth + 1);
+        cur = cur.next;
+      }
+    } else if (k == NodeKind.If) {
+      if (n.right != null) this.suppressRawDtorForRcCalls(fnS, n.right, depth + 1);
+      if (n.extra != null) this.suppressRawDtorForRcCalls(fnS, n.extra, depth + 1);
+    } else if (k == NodeKind.While) {
+      if (n.right != null) this.suppressRawDtorForRcCalls(fnS, n.right, depth + 1);
+    } else if (k == NodeKind.For) {
+      if (n.firstChild != null) this.suppressRawDtorForRcCalls(fnS, n.firstChild, depth + 1);
+    } else if (k == NodeKind.Defer) {
+      if (n.left != null) this.suppressRawDtorForRcCalls(fnS, n.left, depth + 1);
+    } else if (k == NodeKind.Try) {
+      if (n.left != null) this.suppressRawDtorForRcCalls(fnS, n.left, depth + 1);
+      if (n.right != null) this.suppressRawDtorForRcCalls(fnS, n.right, depth + 1);
+    }
   }
 
   private hasLoopPoolMark(marks: LoopPoolMark?, loopNode: AstNode, poolId: i32): bool {
@@ -3152,10 +4027,6 @@ class AllocAnalysisPass {
         let n = s.node;
         if (
           s.escapesPersistent != 0 &&
-          (s.escapeReason == ESC_GLOBAL ||
-            s.escapeReason == ESC_FIELD ||
-            s.escapeReason == ESC_PTR_STORE ||
-            s.escapeReason == ESC_PTR_LAUNDER) &&
           s.letNode != null &&
           s.letNode.kind == NodeKind.Let
         ) {
@@ -3175,11 +4046,12 @@ class AllocAnalysisPass {
               // Stack header + scratch-backed `ByteBuffer.data` (zero arena bytes!)
               let poolId = 1 if fnS.hasManualScratch != 0 else 0;
               n.op = ALLOC_TIER_STACK_BUF_B if poolId == 1 else ALLOC_TIER_STACK_BUF_A;
-              if (s.loopNode != null && s.escapesLoopOuter == 0 && !this.loopHasOuterEscape(fnS, s.loopNode, poolId)) {
-                if (!this.hasLoopPoolMark(loopMarks, s.loopNode, poolId)) {
-                  let lb = this.ensureLoopBodyBlock(s.loopNode);
+              let sLoop = s.loopNode;
+              if (sLoop != null && s.escapesLoopOuter == 0 && !this.loopHasOuterEscape(fnS, sLoop, s.loopDepth, poolId)) {
+                if (!this.hasLoopPoolMark(loopMarks, sLoop, poolId)) {
+                  let lb = this.ensureLoopBodyBlock(sLoop);
                   if (lb != null) this.insertScratchScopeInBlock(lb, poolId);
-                  loopMarks = LoopPoolMark { loopNode: s.loopNode, poolId: poolId, next: loopMarks };
+                  loopMarks = LoopPoolMark { loopNode: sLoop, poolId: poolId, next: loopMarks };
                 }
               } else {
                 if (poolId == 0) fnNeedsPool0 = 1;
@@ -3192,11 +4064,12 @@ class AllocAnalysisPass {
             // Use pool 1 if function uses manual scratch (pool 0) to avoid resetting user's scratch marks!
             let poolId = 1 if fnS.hasManualScratch != 0 else 0;
             n.op = ALLOC_TIER_SCRATCH_B if poolId == 1 else ALLOC_TIER_SCRATCH;
-            if (s.loopNode != null && s.escapesLoopOuter == 0 && !this.loopHasOuterEscape(fnS, s.loopNode, poolId)) {
-              if (!this.hasLoopPoolMark(loopMarks, s.loopNode, poolId)) {
-                let lb = this.ensureLoopBodyBlock(s.loopNode);
+            let sLoop = s.loopNode;
+            if (sLoop != null && s.escapesLoopOuter == 0 && !this.loopHasOuterEscape(fnS, sLoop, s.loopDepth, poolId)) {
+              if (!this.hasLoopPoolMark(loopMarks, sLoop, poolId)) {
+                let lb = this.ensureLoopBodyBlock(sLoop);
                 if (lb != null) this.insertScratchScopeInBlock(lb, poolId);
-                loopMarks = LoopPoolMark { loopNode: s.loopNode, poolId: poolId, next: loopMarks };
+                loopMarks = LoopPoolMark { loopNode: sLoop, poolId: poolId, next: loopMarks };
               }
             } else {
               if (poolId == 0) fnNeedsPool0 = 1;
@@ -3212,7 +4085,7 @@ class AllocAnalysisPass {
           } else if (tier == ALLOC_TIER_RC) {
             n.op = ALLOC_TIER_RC;
             let ln = s.letNode;
-            if (ln != null && s.escapesPersistent == 0) {
+            if (ln != null && (s.escapesPersistent == 0 || fnS.hasManualRc == 0)) {
               ln.op = ln.op | LET_FLAG_RC_OWNED;
             }
             if (this.hasRcSetRawDtor != 0 && newTy != null && this.isClassWithDtor(newTy)) {
@@ -3236,11 +4109,12 @@ class AllocAnalysisPass {
             poolArg.next = n.firstChild;
             n.firstChild = poolArg;
 
-            if (s.loopNode != null && s.escapesLoopOuter == 0 && !this.loopHasOuterEscape(fnS, s.loopNode, poolId)) {
-              if (!this.hasLoopPoolMark(loopMarks, s.loopNode, poolId)) {
-                let lb = this.ensureLoopBodyBlock(s.loopNode);
+            let sLoop = s.loopNode;
+            if (sLoop != null && s.escapesLoopOuter == 0 && !this.loopHasOuterEscape(fnS, sLoop, s.loopDepth, poolId)) {
+              if (!this.hasLoopPoolMark(loopMarks, sLoop, poolId)) {
+                let lb = this.ensureLoopBodyBlock(sLoop);
                 if (lb != null) this.insertScratchScopeInBlock(lb, poolId);
-                loopMarks = LoopPoolMark { loopNode: s.loopNode, poolId: poolId, next: loopMarks };
+                loopMarks = LoopPoolMark { loopNode: sLoop, poolId: poolId, next: loopMarks };
               }
             } else {
               if (poolId == 0) fnNeedsPool0 = 1;
@@ -3255,7 +4129,7 @@ class AllocAnalysisPass {
           } else if (tier == ALLOC_TIER_RC) {
             n.left = makeIdent("rcAlloc" as usize, 7, n.line, n.col);
             let ln = s.letNode;
-            if (ln != null && s.escapesPersistent == 0) {
+            if (ln != null && (s.escapesPersistent == 0 || fnS.hasManualRc == 0)) {
               ln.op = ln.op | LET_FLAG_RC_OWNED;
             }
           }
@@ -3274,11 +4148,12 @@ class AllocAnalysisPass {
               if (isPoolParam) {
                 appendChild(n, makeInt(1, n.line, n.col));
               }
-              if (s.loopNode != null && s.escapesLoopOuter == 0 && !this.loopHasOuterEscape(fnS, s.loopNode, 1)) {
-                if (!this.hasLoopPoolMark(loopMarks, s.loopNode, 1)) {
-                  let lb = this.ensureLoopBodyBlock(s.loopNode);
+              let sLoop = s.loopNode;
+              if (sLoop != null && s.escapesLoopOuter == 0 && !this.loopHasOuterEscape(fnS, sLoop, s.loopDepth, 1)) {
+                if (!this.hasLoopPoolMark(loopMarks, sLoop, 1)) {
+                  let lb = this.ensureLoopBodyBlock(sLoop);
                   if (lb != null) this.insertScratchScopeInBlock(lb, 1);
-                  loopMarks = LoopPoolMark { loopNode: s.loopNode, poolId: 1, next: loopMarks };
+                  loopMarks = LoopPoolMark { loopNode: sLoop, poolId: 1, next: loopMarks };
                 }
               } else {
                 fnNeedsPool1 = 1;
@@ -3288,6 +4163,13 @@ class AllocAnalysisPass {
         }
 
         s = s.next;
+      }
+
+      if (this.hasRcRuntime != 0 && fnS.node.right != null) {
+        if (fnS.hasManualRc == 0) {
+          this.lowerRcWriteBarriers(fnS, fnS.node.right, 0);
+        }
+        this.suppressRawDtorForRcCalls(fnS, fnS.node.right, 0);
       }
 
       if (fnNeedsPool0 != 0) {

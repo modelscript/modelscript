@@ -96,8 +96,8 @@ class TreeNode {
 export function test_ptr_opt_combinations(): i32 {
   arenaInit(4);
 
-  // T?* : pointer to nullable primitive (i32?*)
-  let intOptBuf = alloc(8) as i32?*;
+  // T?* : pointer to nullable primitive (i32?*) — tagged `{ hasVal: bool, val: i32 }` is 8B each
+  let intOptBuf = alloc(16) as i32?*;
   intOptBuf[0] = null;
   intOptBuf[1] = 77;
   let s0: i32? = intOptBuf[0];
@@ -202,8 +202,8 @@ export function test_member_chain_narrowing(): i32 {
 export function test_compound_ptr_opt_combinations(): i32 {
   arenaInit(4);
 
-  // i32?** : pointer to pointer to nullable i32 (interned compound type)
-  let slot = alloc(8) as i32?*;
+  // i32?** : pointer to pointer to nullable i32 (interned compound type) — tagged 8B each
+  let slot = alloc(16) as i32?*;
   slot[0] = null;
   slot[1] = 55;
   let pp = alloc(8) as i32?**;

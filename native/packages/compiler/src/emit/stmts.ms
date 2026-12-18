@@ -2,8 +2,8 @@
 // WASM statement codegen and indirect-call table/element section helpers.
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { AstNode, NodeKind } from "../ir/ast";
-import { TY_I64, TY_NEVER, TY_U16, TY_U32, TY_U64, TY_U8, TY_USIZE, TY_VOID } from "../ir/types";
-import { emitI32, emitName, emitSection, EmitState, emitU32, wasmValType } from "./encode";
+import { TY_NEVER, TY_VOID } from "../ir/types";
+import { emitI32, emitName, emitNumericCoercion, emitSection, EmitState, emitU32, wasmValType } from "./encode";
 import {} from "./exprs";
 
 export extend EmitState {
@@ -12,41 +12,75 @@ export extend EmitState {
     let b = this.out;
     let node = stmt;
     let k = node.kind;
-
-    if (k == NodeKind.Block) {
-      let cur = node.firstChild;
-      while (cur != null) {
-        this.emitStmt(cur);
-        cur = cur.next;
-      }
-      return;
+    let lmBuf = this.lineMapBuf;
+    if (lmBuf != null && k != NodeKind.Block && k != NodeKind.Label && node.line > 0 && node.line != this.lastLine) {
+      emitU32(lmBuf, b.len as i32);
+      emitU32(lmBuf, node.line);
+      emitU32(lmBuf, node.col if node.col > 0 else 0);
+      this.lastLine = node.line;
+      this.lastCol = node.col;
+      this.lineMapCount += 1;
     }
 
-    if (k == NodeKind.Let) {
-      let r = node.right;
-      if (r != null) {
-        this.emitExpr(r);
-        let rTy = r.resolvedType;
-        if ((node.resolvedType == TY_I64 || node.resolvedType == TY_U64) && rTy != TY_I64 && rTy != TY_U64) {
-          let rUnsigned = rTy == TY_U32 || rTy == TY_USIZE || rTy == TY_U8 || rTy == TY_U16;
-          b.writeByte(0xad if rUnsigned else 0xac);
+    switch (k) {
+      case NodeKind.Block: {
+        let cur = node.firstChild;
+        while (cur != null) {
+          this.emitStmt(cur);
+          cur = cur.next;
         }
-        this.localSet(node.resolvedIdx);
-      } else if (node.intVal > 0) {
-        let aligned = (node.intVal + 7) & ~7;
-        this.globalGet(this.spGlobalIdx);
-        this.localTee(node.resolvedIdx);
-        this.i32Const(aligned);
-        this.i32Add();
-        this.globalSet(this.spGlobalIdx);
+        return;
       }
-      return;
-    }
 
-    if (k == NodeKind.Return) {
+      case NodeKind.Let: {
+        let r = node.right;
+        if (r != null) {
+          this.emitExpr(r);
+          emitNumericCoercion(b, r.resolvedType, node.resolvedType);
+          this.localSet(node.resolvedIdx);
+        } else if (node.intVal > 0) {
+          let aligned = (node.intVal + 7) & ~7;
+          this.emitStackOrSpillAllocZero(aligned, node.resolvedIdx);
+        }
+        return;
+      }
+
+      case NodeKind.Return: {
       let l = node.left;
       if (l != null && l.kind == NodeKind.Ident && l.resolvedType == TY_NEVER) {
         b.writeByte(0x00); // unreachable
+        return;
+      }
+      if (this.retMultiVal != 0 && l != null) {
+        if (l.kind == NodeKind.Call && this.multiValFlags != 0) {
+          let retCallIdx = l.resolvedIdx;
+          if (this.threadShift > 0 && retCallIdx >= this.impCount) retCallIdx += this.threadShift;
+          if (retCallIdx >= 0 && retCallIdx < this.totalFns && ((this.multiValFlags as u8*)[retCallIdx] as i32) != 0) {
+            // Direct tail-forward of a multi-value call: keep both fields in Wasm registers with zero copy.
+            let rArg = l.firstChild;
+            while (rArg != null) {
+              this.emitExpr(rArg);
+              rArg = rArg.next;
+            }
+            b.writeByte(0x10); emitU32(b, retCallIdx);
+            if (this.needsSpSave != 0) {
+              this.localGet(this.savedSpLocal);
+              this.globalSet(this.spGlobalIdx);
+            }
+            this.ret();
+            return;
+          }
+        }
+        this.emitExpr(l);
+        this.localTee(this.scratchLocal);
+        b.writeByte(0x28); emitU32(b, 2); emitU32(b, 0); // i32.load align=2 offset=0
+        this.localGet(this.scratchLocal);
+        b.writeByte(0x28); emitU32(b, 2); emitU32(b, 4); // i32.load align=2 offset=4
+        if (this.needsSpSave != 0) {
+          this.localGet(this.savedSpLocal);
+          this.globalSet(this.spGlobalIdx);
+        }
+        this.ret();
         return;
       }
       if (this.retValueSize > 0 && l != null) {
@@ -54,11 +88,13 @@ export extend EmitState {
         this.emitExpr(l);
         this.localSet(this.scratchLocal);
         let spillFn = this.scratchAllocFnIdx if this.scratchAllocFnIdx >= 0 else this.allocFnIdx;
-        if (alignedRet <= this.stackLimit) {
+        let maxRetStack = 65536 if this.spLimitGlobalIdx >= 0 else this.stackLimit;
+        if (alignedRet <= maxRetStack) {
           this.localGet(this.savedSpLocal);
           this.i32Const(alignedRet);
           this.i32Add();
-          this.i32Const(this.stackLimit);
+          if (this.spLimitGlobalIdx >= 0) this.globalGet(this.spLimitGlobalIdx);
+          else this.i32Const(this.stackLimit);
           b.writeByte(0x4d); // i32.le_u
         } else {
           this.i32Const(0);
@@ -118,6 +154,9 @@ export extend EmitState {
       }
       if (l != null) {
         this.emitExpr(l);
+        if (this.retType != TY_VOID && this.retType != TY_NEVER) {
+          emitNumericCoercion(b, l.resolvedType, this.retType);
+        }
       }
       if (this.needsSpSave != 0) {
         this.localGet(this.savedSpLocal);
@@ -127,7 +166,7 @@ export extend EmitState {
       return;
     }
 
-    if (k == NodeKind.ExprStmt) {
+      case NodeKind.ExprStmt: {
       let l = node.left;
       if (l != null) {
         this.emitExpr(l);
@@ -136,7 +175,7 @@ export extend EmitState {
       return;
     }
 
-    if (k == NodeKind.If) {
+      case NodeKind.If: {
       this.emitExpr(node.left);
       this.ifVoid();
       this.emitStmt(node.right);
@@ -148,7 +187,17 @@ export extend EmitState {
       return;
     }
 
-    if (k == NodeKind.While) {
+      case NodeKind.While: {
+      if (node.op == 1) {
+        // Synthetic switch break-block: `break` targets this block; `continue` targets enclosing loop.
+        let savedBreak = this.loopBreakDepth;
+        this.blockVoid();
+        this.loopBreakDepth = this.blockDepth;
+        this.emitStmt(node.right);
+        this.endBlock();
+        this.loopBreakDepth = savedBreak;
+        return;
+      }
       let savedBreak = this.loopBreakDepth;
       let savedCont = this.loopContinueDepth;
       let lsp = node.resolvedIdx;
@@ -189,7 +238,7 @@ export extend EmitState {
       return;
     }
 
-    if (k == NodeKind.For) {
+      case NodeKind.For: {
       let savedBreak = this.loopBreakDepth;
       let savedCont = this.loopContinueDepth;
       let lsp = node.resolvedIdx;
@@ -246,21 +295,21 @@ export extend EmitState {
       return;
     }
 
-    if (k == NodeKind.Break) {
-      this.br(this.blockDepth - this.loopBreakDepth);
-      return;
-    }
+      case NodeKind.Break: {
+        this.br(this.blockDepth - this.loopBreakDepth);
+        return;
+      }
 
-    if (k == NodeKind.Continue) {
-      this.br(this.blockDepth - this.loopContinueDepth);
-      return;
-    }
+      case NodeKind.Continue: {
+        this.br(this.blockDepth - this.loopContinueDepth);
+        return;
+      }
 
-    if (k == NodeKind.Label) {
-      return;
-    }
+      case NodeKind.Label: {
+        return;
+      }
 
-    if (k == NodeKind.Jump) {
+      case NodeKind.Jump: {
       let ex = node.extra;
       if (node.left != null) {
         this.emitExpr(node.left);
@@ -336,6 +385,8 @@ export extend EmitState {
       emitU32(b, this.blockDepth - this.cfgDispatchDepth);
       return;
     }
+      default: {}
+    }
   }
 }
 
@@ -361,11 +412,47 @@ export function emitFnType(b: ByteBuffer, fnNode: AstNode): void {
   }
 }
 
-export function emitIndirectTypes(typeSec: ByteBuffer): void {
-  // typeCall1: (i32) -> i32
-  typeSec.writeByte(0x60); emitU32(typeSec, 1); typeSec.writeByte(0x7f); emitU32(typeSec, 1); typeSec.writeByte(0x7f);
-  // typeCallRange: (i32, i32, i32) -> i32
-  typeSec.writeByte(0x60); emitU32(typeSec, 3); typeSec.writeByte(0x7f); typeSec.writeByte(0x7f); typeSec.writeByte(0x7f); emitU32(typeSec, 1); typeSec.writeByte(0x7f);
+export function emitFnTypeMultiVal2I32(b: ByteBuffer, fnNode: AstNode): void {
+  let paramCount = 0;
+  let p = fnNode.firstChild;
+  while (p != null) {
+    paramCount += 1;
+    p = p.next;
+  }
+  b.writeByte(0x60); // func
+  emitU32(b, paramCount);
+  p = fnNode.firstChild;
+  while (p != null) {
+    b.writeByte(wasmValType(p.resolvedType));
+    p = p.next;
+  }
+  emitU32(b, 2);
+  b.writeByte(0x7f);
+  b.writeByte(0x7f);
+}
+
+export function emitFnTypeSkippingFirstParam(b: ByteBuffer, fnNode: AstNode): void {
+  let paramCount = 0;
+  let p = fnNode.firstChild;
+  if (p != null) p = p.next;
+  while (p != null) {
+    paramCount += 1;
+    p = p.next;
+  }
+  b.writeByte(0x60); // func
+  emitU32(b, paramCount);
+  p = fnNode.firstChild;
+  if (p != null) p = p.next;
+  while (p != null) {
+    b.writeByte(wasmValType(p.resolvedType));
+    p = p.next;
+  }
+  if (fnNode.resolvedType == TY_VOID || fnNode.resolvedType == TY_NEVER) {
+    emitU32(b, 0);
+  } else {
+    emitU32(b, 1);
+    b.writeByte(wasmValType(fnNode.resolvedType));
+  }
 }
 
 export function emitTableSection(out: ByteBuffer, fnTotal: i32): void {

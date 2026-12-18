@@ -92,11 +92,11 @@ function emitLexiconAliases(
                     outBlobDir.writeByte((tk >> 8) & 255);
                     outBlobDir.writeU32(langMask);
                     outBlobDir.writeBytes(locPtr as u8*, locNode.nameLen);
+                    emitted += 1;
                   }
                 } else {
-                  emitLextRec(outBlobDir, 1 if tk < LEX_OP_BASE else 2, tk, locPtr, locNode.nameLen, 0, 0);
+                  emitted += emitLextRec(outBlobDir, 1 if tk < LEX_OP_BASE else 2, tk, locPtr, locNode.nameLen, 0, 0);
                 }
-                emitted += 1;
               }
             }
           }
@@ -202,15 +202,16 @@ function readSymBoolOrInt(node: SymbolicNode?, baseDelta: usize): i32 {
   return n.intVal;
 }
 
-function emitLextRec(out: ByteBuffer, recKind: i32, tokId: i32, p1: usize, l1: i32, p2: usize, l2: i32): void {
+function emitLextRec(out: ByteBuffer, recKind: i32, tokId: i32, p1: usize, l1: i32, p2: usize, l2: i32): i32 {
   let totLen: i32 = (l1 if l1 > 0 else 0) + (l2 if l2 > 0 else 0);
-  if (totLen > 255) return;
+  if (totLen > 255) return 0;
   out.writeByte(recKind);
   out.writeByte(totLen & 255);
   out.writeByte(tokId & 255);
   out.writeByte((tokId >> 8) & 255);
   if (p1 != 0 && l1 > 0) out.writeBytes(p1 as u8*, l1);
   if (p2 != 0 && l2 > 0) out.writeBytes(p2 as u8*, l2);
+  return 1;
 }
 
 export function emitLanguageTablesBlob(
@@ -252,7 +253,7 @@ export function emitLanguageTablesBlob(
   let lexCount: i32 = 0;
   for (let i: i32 = 0; i < gc.symCount; i++) {
     let s: GrammarSymbol = (gc.symsPtr + ((i * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
-    if (s.isTerm != 0 && s.tokKind >= LEX_KW_BASE && s.tokKind < 1000) {
+    if (s.isTerm != 0 && s.tokKind >= LEX_KW_BASE && s.tokKind < 1000 && s.nameLen <= 255) {
       lexCount += 1;
     }
   }
@@ -274,23 +275,21 @@ export function emitLanguageTablesBlob(
       let lnm: usize = reloc(lhs.namePtr, baseDelta);
       let val: i32 = readSymBoolOrInt(relocNodePtr(sn.rightPtr, 0), baseDelta);
       if (symLitEq(lnm, lhs.nameLen, "caseInsensitive")) {
-        emitLextRec(dirBuf, 3, val, 0, 0, 0, 0); dirCount += 1;
+        dirCount += emitLextRec(dirBuf, 3, val, 0, 0, 0, 0);
       } else if (symLitEq(lnm, lhs.nameLen, "defaultComments")) {
-        emitLextRec(dirBuf, 4, val, 0, 0, 0, 0); dirCount += 1;
+        dirCount += emitLextRec(dirBuf, 4, val, 0, 0, 0, 0);
       } else if (symLitEq(lnm, lhs.nameLen, "indent")) {
-        emitLextRec(dirBuf, 5, val, 0, 0, 0, 0); dirCount += 1;
+        dirCount += emitLextRec(dirBuf, 5, val, 0, 0, 0, 0);
       } else if (symLitEq(lnm, lhs.nameLen, "singleQuoteIdent")) {
-        emitLextRec(dirBuf, 10, val, 0, 0, 0, 0); dirCount += 1;
+        dirCount += emitLextRec(dirBuf, 10, val, 0, 0, 0, 0);
       } else if (symLitEq(lnm, lhs.nameLen, "lineComment")) {
         if (rhs.kind == NodeKind.Str && rhs.nameLen > 0) {
-          emitLextRec(dirBuf, 6, 0, reloc(rhs.namePtr, baseDelta), rhs.nameLen, 0, 0);
-          dirCount += 1;
+          dirCount += emitLextRec(dirBuf, 6, 0, reloc(rhs.namePtr, baseDelta), rhs.nameLen, 0, 0);
         } else if (rhs.kind == NodeKind.Call && rhs.leftPtr != 0) {
           let a1: SymbolicNode = reloc(rhs.leftPtr, baseDelta) as SymbolicNode;
           let col0: i32 = readSymBoolOrInt(a1.next, baseDelta) if a1.next != null else 1;
           if (a1.nameLen > 0) {
-            emitLextRec(dirBuf, 6, col0, reloc(a1.namePtr, baseDelta), a1.nameLen, 0, 0);
-            dirCount += 1;
+            dirCount += emitLextRec(dirBuf, 6, col0, reloc(a1.namePtr, baseDelta), a1.nameLen, 0, 0);
           }
         }
       } else if (symLitEq(lnm, lhs.nameLen, "blockComment") && rhs.kind == NodeKind.Call && rhs.leftPtr != 0) {
@@ -298,16 +297,14 @@ export function emitLanguageTablesBlob(
         let a2 = relocNode(a1.next, baseDelta);
         if (a2 != null) {
           if (a1.nameLen > 0 && a2.nameLen > 0) {
-            emitLextRec(dirBuf, 7, a1.nameLen, reloc(a1.namePtr, baseDelta), a1.nameLen, reloc(a2.namePtr, baseDelta), a2.nameLen);
-            dirCount += 1;
+            dirCount += emitLextRec(dirBuf, 7, a1.nameLen, reloc(a1.namePtr, baseDelta), a1.nameLen, reloc(a2.namePtr, baseDelta), a2.nameLen);
           }
         }
       } else if ((symLitEq(lnm, lhs.nameLen, "regex") || symLitEq(lnm, lhs.nameLen, "regexToken")) && rhs.kind == NodeKind.Call && rhs.leftPtr != 0) {
         let a1: SymbolicNode = reloc(rhs.leftPtr, baseDelta) as SymbolicNode;
         let tid: i32 = readSymBoolOrInt(a1.next, baseDelta) if a1.next != null else 600;
         if (a1.nameLen > 0) {
-          emitLextRec(dirBuf, 8, tid, reloc(a1.namePtr, baseDelta), a1.nameLen, 0, 0);
-          dirCount += 1;
+          dirCount += emitLextRec(dirBuf, 8, tid, reloc(a1.namePtr, baseDelta), a1.nameLen, 0, 0);
         }
       }
     } else if (sn.kind == NodeKind.Call) {
@@ -316,15 +313,14 @@ export function emitLanguageTablesBlob(
         let a1: SymbolicNode = reloc(sn.leftPtr, baseDelta) as SymbolicNode;
         let col0: i32 = readSymBoolOrInt(a1.next, baseDelta) if a1.next != null else 0;
         if (a1.nameLen > 0) {
-          emitLextRec(dirBuf, 6, col0, reloc(a1.namePtr, baseDelta), a1.nameLen, 0, 0);
-          dirCount += 1;
+          dirCount += emitLextRec(dirBuf, 6, col0, reloc(a1.namePtr, baseDelta), a1.nameLen, 0, 0);
         }
       } else if (symLitEq(cnm, sn.nameLen, "blockComment") && sn.leftPtr != 0) {
         let a1: SymbolicNode = reloc(sn.leftPtr, baseDelta) as SymbolicNode;
         let a2 = relocNode(a1.next, baseDelta);
         if (a2 != null) {
           if (a1.nameLen > 0 && a2.nameLen > 0) {
-            emitLextRec(
+            dirCount += emitLextRec(
               dirBuf,
               7,
               a1.nameLen,
@@ -333,28 +329,22 @@ export function emitLanguageTablesBlob(
               reloc(a2.namePtr, baseDelta),
               a2.nameLen
             );
-            dirCount += 1;
           }
         }
       } else if (symLitEq(cnm, sn.nameLen, "regexToken") && sn.leftPtr != 0) {
         let a1: SymbolicNode = reloc(sn.leftPtr, baseDelta) as SymbolicNode;
         let tid: i32 = readSymBoolOrInt(a1.next, baseDelta) if a1.next != null else 600;
         if (a1.nameLen > 0) {
-          emitLextRec(dirBuf, 8, tid, reloc(a1.namePtr, baseDelta), a1.nameLen, 0, 0);
-          dirCount += 1;
+          dirCount += emitLextRec(dirBuf, 8, tid, reloc(a1.namePtr, baseDelta), a1.nameLen, 0, 0);
         }
       } else if (symLitEq(cnm, sn.nameLen, "caseInsensitive") && sn.leftPtr != 0) {
-        emitLextRec(dirBuf, 3, readSymBoolOrInt(relocNodePtr(sn.leftPtr, 0), baseDelta), 0, 0, 0, 0);
-        dirCount += 1;
+        dirCount += emitLextRec(dirBuf, 3, readSymBoolOrInt(relocNodePtr(sn.leftPtr, 0), baseDelta), 0, 0, 0, 0);
       } else if (symLitEq(cnm, sn.nameLen, "defaultComments") && sn.leftPtr != 0) {
-        emitLextRec(dirBuf, 4, readSymBoolOrInt(relocNodePtr(sn.leftPtr, 0), baseDelta), 0, 0, 0, 0);
-        dirCount += 1;
+        dirCount += emitLextRec(dirBuf, 4, readSymBoolOrInt(relocNodePtr(sn.leftPtr, 0), baseDelta), 0, 0, 0, 0);
       } else if (symLitEq(cnm, sn.nameLen, "indent") && sn.leftPtr != 0) {
-        emitLextRec(dirBuf, 5, readSymBoolOrInt(relocNodePtr(sn.leftPtr, 0), baseDelta), 0, 0, 0, 0);
-        dirCount += 1;
+        dirCount += emitLextRec(dirBuf, 5, readSymBoolOrInt(relocNodePtr(sn.leftPtr, 0), baseDelta), 0, 0, 0, 0);
       } else if (symLitEq(cnm, sn.nameLen, "singleQuoteIdent") && sn.leftPtr != 0) {
-        emitLextRec(dirBuf, 10, readSymBoolOrInt(relocNodePtr(sn.leftPtr, 0), baseDelta), 0, 0, 0, 0);
-        dirCount += 1;
+        dirCount += emitLextRec(dirBuf, 10, readSymBoolOrInt(relocNodePtr(sn.leftPtr, 0), baseDelta), 0, 0, 0, 0);
       }
     }
     lCur = rawStmt.next;
@@ -365,7 +355,7 @@ export function emitLanguageTablesBlob(
   out.writeU32(lexCount + dirCount);
   for (let i: i32 = 0; i < gc.symCount; i++) {
     let s: GrammarSymbol = (gc.symsPtr + ((i * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
-    if (s.isTerm != 0 && s.tokKind >= LEX_KW_BASE && s.tokKind < 1000) {
+    if (s.isTerm != 0 && s.tokKind >= LEX_KW_BASE && s.tokKind < 1000 && s.nameLen <= 255) {
       let recKind: i32 = 2;
       if (s.tokKind < LEX_OP_BASE) {
         recKind = 11 if s.isContextual != 0 else 1;

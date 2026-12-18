@@ -30,6 +30,7 @@ let gScratchB: usize = 0;
 // Shared low-memory control slots (below the 1024-byte data segment, above WASI scratch 16..256).
 // Stored in linear memory rather than WASM globals so they are shared across threads under `--shared-memory`.
 const ARENA_GROW_LOCK_ADDR: usize = 512;
+const ARENA_OVERFLOW_LOCK_ADDR: usize = 516;
 const ARENA_THREAD_TABLE_ADDR: usize = 520;
 const MAX_ARENA_THREADS: i32 = 64;
 const POOLS_PER_THREAD: i32 = 3; // 0 = arena, 1 = scratch0, 2 = scratch1
@@ -48,6 +49,15 @@ function releaseGrowLock(): void {
   atomicStore<i32>(ARENA_GROW_LOCK_ADDR as i32*, 0, 0);
 }
 
+function acquireOverflowLock(): void {
+  let lockPtr = ARENA_OVERFLOW_LOCK_ADDR as i32*;
+  while (atomicCas<i32>(lockPtr, 0, 1, 0) != 0) {}
+}
+
+function releaseOverflowLock(): void {
+  atomicStore<i32>(ARENA_OVERFLOW_LOCK_ADDR as i32*, 0, 0);
+}
+
 function growMemoryLocked(pages: i32): i32 {
   acquireGrowLock();
   let prevPages = memory.grow(pages);
@@ -55,10 +65,14 @@ function growMemoryLocked(pages: i32): i32 {
   return prevPages;
 }
 
-function normalizeTid(tid: i32): i32 {
+function isOverflowTid(tid: i32): bool {
+  return tid >= MAX_ARENA_THREADS;
+}
+
+function threadSlot(tid: i32): i32 {
   if (tid <= 0) return 0;
   if (tid < MAX_ARENA_THREADS) return tid;
-  return 1 + ((tid - 1) % (MAX_ARENA_THREADS - 1));
+  return MAX_ARENA_THREADS;
 }
 
 function getThreadTable(createIfMissing: bool): usize {
@@ -82,7 +96,7 @@ function getThreadTable(createIfMissing: bool): usize {
 function getThreadPool(tid: i32, poolKind: i32): usize {
   let tbl = atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as usize;
   if (tbl == 0) return 0;
-  let slot = normalizeTid(tid);
+  let slot = threadSlot(tid);
   let idx = slot * POOLS_PER_THREAD + poolKind;
   let entryAddr = tbl + ((idx * (sizeof(usize) as i32)) as usize);
   return atomicLoad<i32>(entryAddr as i32*, 0) as usize;
@@ -90,14 +104,16 @@ function getThreadPool(tid: i32, poolKind: i32): usize {
 
 function setThreadPool(tid: i32, poolKind: i32, poolPtr: usize): void {
   let tbl = getThreadTable(true);
-  let slot = normalizeTid(tid);
+  let slot = threadSlot(tid);
   let idx = slot * POOLS_PER_THREAD + poolKind;
   let entryAddr = tbl + ((idx * (sizeof(usize) as i32)) as usize);
   atomicStore<i32>(entryAddr as i32*, poolPtr as i32, 0);
 }
 
 function poolCreate(initPages: i32, minGrowPages: i32): usize {
-  let prevPages = growMemoryLocked(initPages);
+  let pages = initPages if initPages >= 1 else 1;
+  let minGrow = minGrowPages if minGrowPages >= 1 else 1;
+  let prevPages = growMemoryLocked(pages);
   if (prevPages < 0) abortOutOfMemory();
   let base = (prevPages as usize) << 16;
   let hdr = base as usize*;
@@ -109,9 +125,9 @@ function poolCreate(initPages: i32, minGrowPages: i32): usize {
   let pool = poolPtr as BumpPool;
   pool.chunkBase = base;
   pool.offset = (poolPtr + (sizeof(BumpPool) as usize) + 7) & ~7;
-  pool.limit = base + ((initPages as usize) << 16);
+  pool.limit = base + ((pages as usize) << 16);
   pool.freeChunk = 0;
-  pool.minGrowPages = minGrowPages;
+  pool.minGrowPages = minGrow;
   pool.totalAllocated = 0;
   return poolPtr;
 }
@@ -119,6 +135,7 @@ function poolCreate(initPages: i32, minGrowPages: i32): usize {
 function poolAllocSlow(poolPtr: usize, bytes: usize, zeroInit: bool): usize {
   let pool = poolPtr as BumpPool;
   let aligned = (pool.offset + 7) & ~7;
+  if (aligned < pool.offset) abortOutOfMemory();
   if (bytes <= 0) return aligned;
   let next = aligned + bytes;
   if (next < aligned) abortOutOfMemory();
@@ -129,7 +146,7 @@ function poolAllocSlow(poolPtr: usize, bytes: usize, zeroInit: bool): usize {
     while (fc != 0) {
       let fcHdr = fc as usize*;
       let fcLimit = fcHdr[1];
-      if (fc + 24 + bytes <= fcLimit) {
+      if (fcLimit >= fc + 24 && bytes <= fcLimit - fc - 24) {
         let nextFree = fcHdr[0];
         if (prevFree == 0) pool.freeChunk = nextFree;
         else (prevFree as usize*)[0] = nextFree;
@@ -153,7 +170,9 @@ function poolAllocSlow(poolPtr: usize, bytes: usize, zeroInit: bool): usize {
       let neededBytes = next - pool.limit;
       let extraPages = (neededBytes >> 16) as i32;
       if ((neededBytes & 65535) != 0) extraPages += 1;
-      let minPages = ((bytes + 24) >> 16) + 1;
+      let withHdr = bytes + 24;
+      if (withHdr < bytes) abortOutOfMemory();
+      let minPages = ((withHdr >> 16) as i32) + 1;
       if (extraPages < minPages) extraPages = minPages;
       if (extraPages < pool.minGrowPages) extraPages = pool.minGrowPages;
       let prev = growMemoryLocked(extraPages);
@@ -227,9 +246,19 @@ function poolReset(poolPtr: usize, mark: usize): void {
 
 export function arenaThreadInit(pages: i32): void {
   let tid = threadId();
-  if (tid == 0) {
+  if (tid <= 0) {
     if (gArena != 0) return;
-    gArena = poolCreate(pages, 16);
+    let p = poolCreate(pages, 16);
+    gArena = p;
+    setThreadPool(0, 0, p);
+    return;
+  }
+  if (isOverflowTid(tid)) {
+    acquireOverflowLock();
+    if (getThreadPool(tid, 0) == 0) {
+      setThreadPool(tid, 0, poolCreate(pages, 16));
+    }
+    releaseOverflowLock();
     return;
   }
   if (getThreadPool(tid, 0) != 0) return;
@@ -242,9 +271,24 @@ export function arenaInit(pages: i32): void {
 
 export function arenaMark(): usize {
   let tid = threadId();
-  if (tid == 0) {
-    if (gArena == 0) gArena = poolCreate(32, 16);
+  if (tid <= 0) {
+    if (gArena == 0) {
+      let p = poolCreate(32, 16);
+      gArena = p;
+      setThreadPool(0, 0, p);
+    }
     return (gArena as BumpPool).offset;
+  }
+  if (isOverflowTid(tid)) {
+    acquireOverflowLock();
+    let poolPtr = getThreadPool(tid, 0);
+    if (poolPtr == 0) {
+      poolPtr = poolCreate(32, 16);
+      setThreadPool(tid, 0, poolPtr);
+    }
+    let off = (poolPtr as BumpPool).offset;
+    releaseOverflowLock();
+    return off;
   }
   let poolPtr = getThreadPool(tid, 0);
   if (poolPtr == 0) {
@@ -256,18 +300,35 @@ export function arenaMark(): usize {
 
 export function arenaReset(mark: usize): void {
   let tid = threadId();
-  let poolPtr = gArena if tid == 0 else getThreadPool(tid, 0);
+  if (isOverflowTid(tid)) {
+    acquireOverflowLock();
+    poolReset(getThreadPool(tid, 0), mark);
+    releaseOverflowLock();
+    return;
+  }
+  let poolPtr = gArena if tid <= 0 else getThreadPool(tid, 0);
   poolReset(poolPtr, mark);
 }
 
 export function alloc(bytes: usize): usize {
   let tid = threadId();
-  let poolPtr = gArena if tid == 0 else getThreadPool(tid, 0);
+  if (isOverflowTid(tid)) {
+    acquireOverflowLock();
+    let poolPtr = getThreadPool(tid, 0);
+    if (poolPtr == 0) {
+      poolPtr = poolCreate(32, 16);
+      setThreadPool(tid, 0, poolPtr);
+    }
+    let res = poolAllocSlow(poolPtr, bytes, true);
+    releaseOverflowLock();
+    return res;
+  }
+  let poolPtr = gArena if tid <= 0 else getThreadPool(tid, 0);
   if (poolPtr != 0 && bytes > 0) {
     let pool = poolPtr as BumpPool;
     let aligned = (pool.offset + 7) & ~7;
     let next = aligned + bytes;
-    if (next >= aligned && next <= pool.limit) {
+    if (aligned >= pool.offset && next >= aligned && next <= pool.limit) {
       pool.offset = next;
       pool.totalAllocated = pool.totalAllocated + bytes;
       let p = aligned;
@@ -284,20 +345,35 @@ export function alloc(bytes: usize): usize {
   }
   if (poolPtr == 0) {
     poolPtr = poolCreate(32, 16);
-    if (tid == 0) gArena = poolPtr;
-    else setThreadPool(tid, 0, poolPtr);
+    if (tid <= 0) {
+      gArena = poolPtr;
+      setThreadPool(0, 0, poolPtr);
+    } else {
+      setThreadPool(tid, 0, poolPtr);
+    }
   }
   return poolAllocSlow(poolPtr, bytes, true);
 }
 
 export function allocUninit(bytes: usize): usize {
   let tid = threadId();
-  let poolPtr = gArena if tid == 0 else getThreadPool(tid, 0);
+  if (isOverflowTid(tid)) {
+    acquireOverflowLock();
+    let poolPtr = getThreadPool(tid, 0);
+    if (poolPtr == 0) {
+      poolPtr = poolCreate(32, 16);
+      setThreadPool(tid, 0, poolPtr);
+    }
+    let res = poolAllocSlow(poolPtr, bytes, false);
+    releaseOverflowLock();
+    return res;
+  }
+  let poolPtr = gArena if tid <= 0 else getThreadPool(tid, 0);
   if (poolPtr != 0 && bytes > 0) {
     let pool = poolPtr as BumpPool;
     let aligned = (pool.offset + 7) & ~7;
     let next = aligned + bytes;
-    if (next >= aligned && next <= pool.limit) {
+    if (aligned >= pool.offset && next >= aligned && next <= pool.limit) {
       pool.offset = next;
       pool.totalAllocated = pool.totalAllocated + bytes;
       return aligned;
@@ -305,20 +381,31 @@ export function allocUninit(bytes: usize): usize {
   }
   if (poolPtr == 0) {
     poolPtr = poolCreate(32, 16);
-    if (tid == 0) gArena = poolPtr;
-    else setThreadPool(tid, 0, poolPtr);
+    if (tid <= 0) {
+      gArena = poolPtr;
+      setThreadPool(0, 0, poolPtr);
+    } else {
+      setThreadPool(tid, 0, poolPtr);
+    }
   }
   return poolAllocSlow(poolPtr, bytes, false);
 }
 
-function getScratchPool(poolId: i32): usize {
-  let tid = threadId();
-  if (tid == 0) {
+function getScratchPoolForTid(tid: i32, poolId: i32): usize {
+  if (tid <= 0) {
     if (poolId == 1) {
-      if (gScratchB == 0) gScratchB = poolCreate(16, 4);
+      if (gScratchB == 0) {
+        let p = poolCreate(16, 4);
+        gScratchB = p;
+        setThreadPool(0, 2, p);
+      }
       return gScratchB;
     }
-    if (gScratch == 0) gScratch = poolCreate(16, 4);
+    if (gScratch == 0) {
+      let p = poolCreate(16, 4);
+      gScratch = p;
+      setThreadPool(0, 1, p);
+    }
     return gScratch;
   }
   let kind = 2 if poolId == 1 else 1;
@@ -331,16 +418,31 @@ function getScratchPool(poolId: i32): usize {
 }
 
 export function scratchMarkPool(poolId: i32): usize {
-  return (getScratchPool(poolId) as BumpPool).offset;
+  let tid = threadId();
+  if (isOverflowTid(tid)) {
+    acquireOverflowLock();
+    let off = (getScratchPoolForTid(tid, poolId) as BumpPool).offset;
+    releaseOverflowLock();
+    return off;
+  }
+  return (getScratchPoolForTid(tid, poolId) as BumpPool).offset;
 }
 
 export function scratchAllocPool(poolId: i32, bytes: usize): usize {
-  let poolPtr = getScratchPool(poolId);
+  let tid = threadId();
+  if (isOverflowTid(tid)) {
+    acquireOverflowLock();
+    let poolPtr = getScratchPoolForTid(tid, poolId);
+    let res = poolAllocSlow(poolPtr, bytes, true);
+    releaseOverflowLock();
+    return res;
+  }
+  let poolPtr = getScratchPoolForTid(tid, poolId);
   if (bytes > 0) {
     let pool = poolPtr as BumpPool;
     let aligned = (pool.offset + 7) & ~7;
     let next = aligned + bytes;
-    if (next >= aligned && next <= pool.limit) {
+    if (aligned >= pool.offset && next >= aligned && next <= pool.limit) {
       pool.offset = next;
       pool.totalAllocated = pool.totalAllocated + bytes;
       let p = aligned;
@@ -359,12 +461,20 @@ export function scratchAllocPool(poolId: i32, bytes: usize): usize {
 }
 
 export function scratchAllocPoolUninit(poolId: i32, bytes: usize): usize {
-  let poolPtr = getScratchPool(poolId);
+  let tid = threadId();
+  if (isOverflowTid(tid)) {
+    acquireOverflowLock();
+    let poolPtr = getScratchPoolForTid(tid, poolId);
+    let res = poolAllocSlow(poolPtr, bytes, false);
+    releaseOverflowLock();
+    return res;
+  }
+  let poolPtr = getScratchPoolForTid(tid, poolId);
   if (bytes > 0) {
     let pool = poolPtr as BumpPool;
     let aligned = (pool.offset + 7) & ~7;
     let next = aligned + bytes;
-    if (next >= aligned && next <= pool.limit) {
+    if (aligned >= pool.offset && next >= aligned && next <= pool.limit) {
       pool.offset = next;
       pool.totalAllocated = pool.totalAllocated + bytes;
       return aligned;
@@ -375,7 +485,7 @@ export function scratchAllocPoolUninit(poolId: i32, bytes: usize): usize {
 
 export function scratchResetPool(poolId: i32, mark: usize): void {
   let tid = threadId();
-  if (tid == 0) {
+  if (tid <= 0) {
     if (poolId == 1) {
       poolReset(gScratchB, mark);
       return;
@@ -384,6 +494,12 @@ export function scratchResetPool(poolId: i32, mark: usize): void {
     return;
   }
   let kind = 2 if poolId == 1 else 1;
+  if (isOverflowTid(tid)) {
+    acquireOverflowLock();
+    poolReset(getThreadPool(tid, kind), mark);
+    releaseOverflowLock();
+    return;
+  }
   poolReset(getThreadPool(tid, kind), mark);
 }
 
@@ -417,25 +533,24 @@ export function scratchReset(mark: usize): void {
 
 export function arenaAllocatedBytes(): usize {
   let total: usize = 0;
-  if (gArena != 0) total = total + (gArena as BumpPool).totalAllocated;
   let tbl = atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as usize;
   if (tbl != 0) {
-    for (let t = 1; t < MAX_ARENA_THREADS; t += 1) {
+    for (let t = 0; t <= MAX_ARENA_THREADS; t += 1) {
       let entryAddr = tbl + (((t * POOLS_PER_THREAD) * (sizeof(usize) as i32)) as usize);
       let p = atomicLoad<i32>(entryAddr as i32*, 0) as usize;
       if (p != 0) total = total + (p as BumpPool).totalAllocated;
     }
+  } else if (gArena != 0) {
+    total = total + (gArena as BumpPool).totalAllocated;
   }
   return total;
 }
 
 export function scratchAllocatedBytes(): usize {
   let total: usize = 0;
-  if (gScratch != 0) total = total + (gScratch as BumpPool).totalAllocated;
-  if (gScratchB != 0) total = total + (gScratchB as BumpPool).totalAllocated;
   let tbl = atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as usize;
   if (tbl != 0) {
-    for (let t = 1; t < MAX_ARENA_THREADS; t += 1) {
+    for (let t = 0; t <= MAX_ARENA_THREADS; t += 1) {
       let s0Addr = tbl + (((t * POOLS_PER_THREAD + 1) * (sizeof(usize) as i32)) as usize);
       let s0 = atomicLoad<i32>(s0Addr as i32*, 0) as usize;
       if (s0 != 0) total = total + (s0 as BumpPool).totalAllocated;
@@ -443,14 +558,28 @@ export function scratchAllocatedBytes(): usize {
       let s1 = atomicLoad<i32>(s1Addr as i32*, 0) as usize;
       if (s1 != 0) total = total + (s1 as BumpPool).totalAllocated;
     }
+  } else {
+    if (gScratch != 0) total = total + (gScratch as BumpPool).totalAllocated;
+    if (gScratchB != 0) total = total + (gScratchB as BumpPool).totalAllocated;
   }
   return total;
 }
 
-// Allocates `bytes` aligned to `align` (must be a power of two >= 8).
+// Allocates `bytes` aligned to `align` (must be a power of two >= 8; non-powers-of-two are rounded up).
 export function allocAligned(bytes: usize, align: usize): usize {
   let a = align if align > 8 else 8;
-  let raw = alloc(bytes + a);
+  if ((a & (a - 1)) != 0) {
+    let p: usize = 8;
+    while (p < a) {
+      let doubled = p << 1;
+      if (doubled <= p) abortOutOfMemory();
+      p = doubled;
+    }
+    a = p;
+  }
+  let total = bytes + a;
+  if (total < bytes) abortOutOfMemory();
+  let raw = alloc(total);
   let mask = a - 1;
   return (raw + mask) & ~mask;
 }

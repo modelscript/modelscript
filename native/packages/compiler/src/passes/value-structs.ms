@@ -67,6 +67,30 @@ function parseVariantFieldTag(name: StringView): i32 {
   return tag;
 }
 
+function isCompactTaggedEnumStruct(d: AstNode): bool {
+  return d.kind == NodeKind.Struct && hasAnnotation(d, StringView.fromCString("__compact_enum" as usize));
+}
+
+function parseCompactOverlayTag(candName: StringView, enumName: StringView): i32 {
+  let prefixLen = (enumName.len as i32) + 3; // "<enumName>__v"
+  let cLen = candName.len as i32;
+  if (cLen <= prefixLen) return -1;
+  if (!candName.startsWith(enumName)) return -1;
+  let el = enumName.len as i32;
+  if ((candName.data[el] as i32) != '_' || (candName.data[el + 1] as i32) != '_' || (candName.data[el + 2] as i32) != 'v') {
+    return -1;
+  }
+  let tag = 0;
+  let i = prefixLen;
+  while (i < cLen) {
+    let ch = candName.data[i] as i32;
+    if (ch < '0' || ch > '9') return -1;
+    tag = tag * 10 + (ch - '0');
+    i += 1;
+  }
+  return tag;
+}
+
 function isTaggedEnumStruct(d: AstNode): bool {
   let f = d.firstChild;
   while (f != null && f.kind != NodeKind.Field) f = f.next;
@@ -109,12 +133,22 @@ function cloneFnName(d: AstNode): StringView {
   return suffixName(d, StringView.fromCString("__vclone" as usize));
 }
 
+function boxCloneFnName(d: AstNode): StringView {
+  return suffixName(d, StringView.fromCString("__vbox" as usize));
+}
+
 function eqFnName(d: AstNode): StringView {
   return suffixName(d, StringView.fromCString("__veq" as usize));
 }
 
 function makeTypeNode(d: AstNode, line: i32, col: i32): AstNode {
   return makeTypeView(d.nameView(), line, col);
+}
+
+function makeOptTypeNode(d: AstNode, line: i32, col: i32): AstNode {
+  let opt = makeTypeView(StringView.fromCString("opt" as usize), line, col);
+  appendChild(opt, makeTypeNode(d, line, col));
+  return opt;
 }
 
 function isInlineArrayType(ty: AstNode?): bool {
@@ -134,6 +168,8 @@ class ValueStructPass {
   private prog: AstNode;
   private cloneHead: ValueDeclQueueNode?;
   private cloneTail: ValueDeclQueueNode?;
+  private boxCloneHead: ValueDeclQueueNode?;
+  private boxCloneTail: ValueDeclQueueNode?;
   private eqHead: ValueDeclQueueNode?;
   private eqTail: ValueDeclQueueNode?;
   private eqIdxCounter: i32;
@@ -142,6 +178,8 @@ class ValueStructPass {
     this.prog = prog;
     this.cloneHead = null;
     this.cloneTail = null;
+    this.boxCloneHead = null;
+    this.boxCloneTail = null;
     this.eqHead = null;
     this.eqTail = null;
     this.eqIdxCounter = 0;
@@ -155,12 +193,116 @@ class ValueStructPass {
     return b.toView();
   }
 
+  private freshCloneTmpName(): StringView {
+    let b = new ByteBuffer(16);
+    b.writeString("__vc" as u8*);
+    b.writeDecimalI32(this.eqIdxCounter);
+    this.eqIdxCounter += 1;
+    return b.toView();
+  }
+
   private valueDeclOfType(ty: AstNode?): AstNode? {
     if (ty == null) return null;
     if (ty.kind != NodeKind.TypeNamed || ty.firstChild != null) return null;
     let d = findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Struct, ty.namePtr, ty.nameLen);
     if (d != null && isValueDecl(d)) return d;
     return null;
+  }
+
+  private optValueDeclOfType(ty: AstNode?): AstNode? {
+    if (ty == null || ty.kind != NodeKind.TypeNamed || ty.firstChild == null) return null;
+    if (!ty.hasName(StringView.fromCString("opt" as usize))) return null;
+    return this.valueDeclOfType(ty.firstChild);
+  }
+
+  private structImplementsEq(d: AstNode): bool {
+    let eqName = StringView.fromCString("Eq" as usize);
+    let eqPrefix = StringView.fromCString("Eq__" as usize);
+    let t = d.typeNode;
+    while (t != null) {
+      if (t.kind == NodeKind.TypeNamed) {
+        let tv = t.nameView();
+        if (tv.equals(eqName) || tv.startsWith(eqPrefix)) return true;
+      }
+      t = t.next;
+    }
+    let dName = d.nameView();
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Impl) {
+        let cv = cur.nameView();
+        if (cv.equals(eqName) || cv.startsWith(eqPrefix)) {
+          let tn = cur.typeNode;
+          if (tn != null && tn.kind == NodeKind.TypeNamed && tn.hasName(dName)) {
+            return true;
+          }
+        }
+      }
+      cur = cur.next;
+    }
+    return false;
+  }
+
+  private inlineArrayNeedsDeepClone(ty: AstNode?, depth: i32): bool {
+    if (!isInlineArrayType(ty) || ty == null || depth >= 16) return false;
+    let elemTy = ty.firstChild;
+    if (this.valueDeclOfType(elemTy) != null) return true;
+    if (this.optValueDeclOfType(elemTy) != null) return true;
+    return this.inlineArrayNeedsDeepClone(elemTy, depth + 1);
+  }
+
+  private makeOptCloneExpr(d: AstNode, arg: AstNode, line: i32, col: i32): AstNode {
+    if (arg.kind == NodeKind.Ident) {
+      let uName = arg.nameView();
+      let cond = newNode(NodeKind.Binary, line, col);
+      cond.op = TK_NEQ;
+      cond.left = makeIdentView(uName, line, col);
+      cond.right = newNode(NodeKind.Null, line, col);
+      let tern = newNode(NodeKind.Ternary, line, col);
+      tern.left = cond;
+      tern.right = this.makeBoxCloneCall(d, makeIdentView(uName, line, col), line, col);
+      tern.extra = newNode(NodeKind.Null, line, col);
+      return tern;
+    }
+    let tmp = this.freshCloneTmpName();
+    let blk = newNode(NodeKind.Block, line, col);
+    arg.next = null;
+    appendChild(blk, makeLetView(tmp, arg, line, col));
+    let cond = newNode(NodeKind.Binary, line, col);
+    cond.op = TK_NEQ;
+    cond.left = makeIdentView(tmp, line, col);
+    cond.right = newNode(NodeKind.Null, line, col);
+    let tern = newNode(NodeKind.Ternary, line, col);
+    tern.left = cond;
+    tern.right = this.makeBoxCloneCall(d, makeIdentView(tmp, line, col), line, col);
+    tern.extra = newNode(NodeKind.Null, line, col);
+    appendChild(blk, tern);
+    return blk;
+  }
+
+  private queueBoxClone(decl: AstNode): void {
+    let q = this.boxCloneHead;
+    while (q != null) {
+      if (q.decl == decl) return;
+      q = q.next;
+    }
+    let entry = ValueDeclQueueNode { decl: decl, next: null };
+    let ct = this.boxCloneTail;
+    if (ct == null) {
+      this.boxCloneHead = entry;
+      this.boxCloneTail = entry;
+    } else {
+      ct.next = entry;
+      this.boxCloneTail = entry;
+    }
+  }
+
+  private makeBoxCloneCall(d: AstNode, arg: AstNode, line: i32, col: i32): AstNode {
+    this.queueBoxClone(d);
+    let call = newNode(NodeKind.Call, line, col);
+    call.left = makeIdentView(boxCloneFnName(d), line, col);
+    appendChild(call, arg);
+    return call;
   }
 
   private queueClone(decl: AstNode): void {
@@ -231,12 +373,22 @@ class ValueStructPass {
     if (!isLvalue(e)) return e;
     let ty = inferExprTypeNode(this.prog, curFn, e, 0);
     let d = this.valueDeclOfType(ty);
-    if (d == null) return e;
-    let next = e.next;
-    e.next = null;
-    let call = this.makeCloneCall(d, e, e.line, e.col);
-    call.next = next;
-    return call;
+    if (d != null) {
+      let next = e.next;
+      e.next = null;
+      let call = this.makeCloneCall(d, e, e.line, e.col);
+      call.next = next;
+      return call;
+    }
+    let optD = this.optValueDeclOfType(ty);
+    if (optD != null) {
+      let next = e.next;
+      e.next = null;
+      let cloned = this.makeOptCloneExpr(optD, e, e.line, e.col);
+      cloned.next = next;
+      return cloned;
+    }
+    return e;
   }
 
   private rewriteArgs(curFn: AstNode?, call: AstNode): void {
@@ -288,6 +440,13 @@ class ValueStructPass {
       } else if (n.kind == NodeKind.Prop) {
         let nr = n.right;
         if (nr != null) n.right = this.copyIfNeeded(curFn, nr);
+      } else if (n.kind == NodeKind.Ternary) {
+        let nr = n.right;
+        if (nr != null) n.right = this.copyIfNeeded(curFn, nr);
+        let ex = n.extra;
+        if (ex != null) n.extra = this.copyIfNeeded(curFn, ex);
+      } else if (n.kind == NodeKind.ArrayLit && n.firstChild != null) {
+        this.rewriteArgs(curFn, n);
       } else if (n.kind == NodeKind.Call && n.firstChild != null) {
         this.rewriteArgs(curFn, n);
       } else if (n.kind == NodeKind.Binary && (n.op == TK_EQEQ || n.op == TK_NEQ)) {
@@ -298,7 +457,7 @@ class ValueStructPass {
           let rt = inferExprTypeNode(this.prog, curFn, nr, 0);
           let ld = this.valueDeclOfType(lt);
           let rd = this.valueDeclOfType(rt);
-          if (ld != null && ld == rd) {
+          if (ld != null && ld == rd && !this.structImplementsEq(ld)) {
             let isNeq = n.op == TK_NEQ;
             let call = this.makeEqCall(ld, nl, nr, n.line, n.col);
             if (isNeq) {
@@ -364,7 +523,7 @@ class ValueStructPass {
 
     let inner = this.valueDeclOfType(ty);
     let neqCond: AstNode? = null;
-    if (inner != null) {
+    if (inner != null && !this.structImplementsEq(inner)) {
       let eqCall = this.makeEqCall(inner, lhs, rhs, line, col);
       let notEq = newNode(NodeKind.Unary, line, col);
       notEq.op = TK_BANG;
@@ -411,6 +570,99 @@ class ValueStructPass {
     boolTy.namePtr = "bool" as usize;
     boolTy.nameLen = 4;
     fn.extra = boolTy;
+
+    if (isCompactTaggedEnumStruct(d)) {
+      let blk = newNode(NodeKind.Block, line, col);
+      let aTag0 = newNode(NodeKind.Member, line, col);
+      aTag0.left = makeIdent("a" as usize, 1, line, col);
+      aTag0.namePtr = "tag" as usize;
+      aTag0.nameLen = 3;
+      let bTag0 = newNode(NodeKind.Member, line, col);
+      bTag0.left = makeIdent("b" as usize, 1, line, col);
+      bTag0.namePtr = "tag" as usize;
+      bTag0.nameLen = 3;
+      let tagNeq = newNode(NodeKind.Binary, line, col);
+      tagNeq.op = TK_NEQ;
+      tagNeq.left = aTag0;
+      tagNeq.right = bTag0;
+      let retFalse = newNode(NodeKind.Return, line, col);
+      retFalse.left = makeBool(0, line, col);
+      let falseBlk = newNode(NodeKind.Block, line, col);
+      appendChild(falseBlk, retFalse);
+      let ifTagNeq = newNode(NodeKind.If, line, col);
+      ifTagNeq.left = tagNeq;
+      ifTagNeq.right = falseBlk;
+      appendChild(blk, ifTagNeq);
+
+      let enumName = d.nameView();
+      let ov = this.prog.firstChild;
+      while (ov != null) {
+        if (ov.kind == NodeKind.Struct) {
+          let tag = parseCompactOverlayTag(ov.nameView(), enumName);
+          if (tag >= 0) {
+            let tagBlk = newNode(NodeKind.Block, line, col);
+            let caName = StringView.fromCString("__ca" as usize);
+            let cbName = StringView.fromCString("__cb" as usize);
+            let castA = newNode(NodeKind.Cast, line, col);
+            castA.left = makeIdent("a" as usize, 1, line, col);
+            castA.typeNode = makeTypeView(ov.nameView(), line, col);
+            let caLet = makeLetView(caName, castA, line, col);
+            caLet.typeNode = makeTypeView(ov.nameView(), line, col);
+            appendChild(tagBlk, caLet);
+
+            let castB = newNode(NodeKind.Cast, line, col);
+            castB.left = makeIdent("b" as usize, 1, line, col);
+            castB.typeNode = makeTypeView(ov.nameView(), line, col);
+            let cbLet = makeLetView(cbName, castB, line, col);
+            cbLet.typeNode = makeTypeView(ov.nameView(), line, col);
+            appendChild(tagBlk, cbLet);
+
+            let hasTagField = false;
+            let g = ov.firstChild;
+            while (g != null) {
+              if (g.kind == NodeKind.Field && parseVariantFieldTag(g.nameView()) == tag) {
+                let ma = newNode(NodeKind.Member, line, col);
+                ma.left = makeIdentView(caName, line, col);
+                ma.namePtr = g.namePtr;
+                ma.nameLen = g.nameLen;
+                let mb = newNode(NodeKind.Member, line, col);
+                mb.left = makeIdentView(cbName, line, col);
+                mb.namePtr = g.namePtr;
+                mb.nameLen = g.nameLen;
+                this.emitFieldEqCheck(ma, mb, g.typeNode, tagBlk, line, col, 0);
+                hasTagField = true;
+              }
+              g = g.next;
+            }
+            if (hasTagField) {
+              let retTagTrue = newNode(NodeKind.Return, line, col);
+              retTagTrue.left = makeBool(1, line, col);
+              appendChild(tagBlk, retTagTrue);
+              let aTag = newNode(NodeKind.Member, line, col);
+              aTag.left = makeIdent("a" as usize, 1, line, col);
+              aTag.namePtr = "tag" as usize;
+              aTag.nameLen = 3;
+              let tagEq = newNode(NodeKind.Binary, line, col);
+              tagEq.op = TK_EQEQ;
+              tagEq.left = aTag;
+              tagEq.right = makeInt(tag, line, col);
+              let ifTag = newNode(NodeKind.If, line, col);
+              ifTag.left = tagEq;
+              ifTag.right = tagBlk;
+              appendChild(blk, ifTag);
+            }
+          }
+        }
+        ov = ov.next;
+      }
+
+      let retTrue = newNode(NodeKind.Return, line, col);
+      retTrue.left = makeBool(1, line, col);
+      appendChild(blk, retTrue);
+      fn.right = blk;
+      appendChild(this.prog, fn);
+      return;
+    }
 
     if (isTaggedEnumStruct(d)) {
       let blk = newNode(NodeKind.Block, line, col);
@@ -516,11 +768,77 @@ class ValueStructPass {
     appendChild(this.prog, fn);
   }
 
-  private emitCloneFn(d: AstNode): void {
+  private emitFieldArrayDeepClone(
+    dstLhs: AstNode,
+    srcRhs: AstNode,
+    ty: AstNode?,
+    targetBlk: AstNode,
+    line: i32,
+    col: i32,
+    depth: i32
+  ): void {
+    if (isInlineArrayType(ty) && ty != null && depth < 16) {
+      let arrLenNode = ty.right;
+      let arrLen = arrLenNode.intVal if arrLenNode != null else 0;
+      if (arrLen <= 0) return;
+      let elemTy = ty.firstChild;
+      let idxName = this.freshEqIdxName();
+
+      let forN = newNode(NodeKind.For, line, col);
+      forN.extra = makeLetView(idxName, makeInt(0, line, col), line, col);
+      let cond = newNode(NodeKind.Binary, line, col);
+      cond.op = TK_LT;
+      cond.left = makeIdentView(idxName, line, col);
+      cond.right = makeInt(arrLen, line, col);
+      forN.left = cond;
+      let step = newNode(NodeKind.Assign, line, col);
+      step.op = TK_PLUSEQ;
+      step.left = makeIdentView(idxName, line, col);
+      step.right = makeInt(1, line, col);
+      forN.right = step;
+
+      let loopBlk = newNode(NodeKind.Block, line, col);
+      let idxDst = newNode(NodeKind.Index, line, col);
+      idxDst.left = dstLhs;
+      idxDst.right = makeIdentView(idxName, line, col);
+      let idxSrc = newNode(NodeKind.Index, line, col);
+      idxSrc.left = srcRhs;
+      idxSrc.right = makeIdentView(idxName, line, col);
+      this.emitFieldArrayDeepClone(idxDst, idxSrc, elemTy, loopBlk, line, col, depth + 1);
+      forN.firstChild = loopBlk;
+      appendChild(targetBlk, forN);
+      return;
+    }
+
+    let inner = this.valueDeclOfType(ty);
+    if (inner != null) {
+      let asg = newNode(NodeKind.Assign, line, col);
+      asg.op = TK_EQ;
+      asg.left = dstLhs;
+      asg.right = this.makeCloneCall(inner, srcRhs, line, col);
+      let es = newNode(NodeKind.ExprStmt, line, col);
+      es.left = asg;
+      appendChild(targetBlk, es);
+      return;
+    }
+
+    let optInner = this.optValueDeclOfType(ty);
+    if (optInner != null) {
+      let asg = newNode(NodeKind.Assign, line, col);
+      asg.op = TK_EQ;
+      asg.left = dstLhs;
+      asg.right = this.makeOptCloneExpr(optInner, srcRhs, line, col);
+      let es = newNode(NodeKind.ExprStmt, line, col);
+      es.left = asg;
+      appendChild(targetBlk, es);
+    }
+  }
+
+  private emitCloneFn(d: AstNode, boxed: bool): void {
     let line = d.line;
     let col = d.col;
     let fn = newNode(NodeKind.Fn, line, col);
-    let cname = cloneFnName(d);
+    let cname = boxCloneFnName(d) if boxed else cloneFnName(d);
     fn.namePtr = cname.data as usize;
     fn.nameLen = cname.len as i32;
 
@@ -529,7 +847,131 @@ class ValueStructPass {
     param.nameLen = 3;
     param.typeNode = makeTypeNode(d, line, col);
     appendChild(fn, param);
-    fn.extra = makeTypeNode(d, line, col);
+    fn.extra = makeOptTypeNode(d, line, col) if boxed else makeTypeNode(d, line, col);
+
+    if (isCompactTaggedEnumStruct(d)) {
+      let blk = newNode(NodeKind.Block, line, col);
+      let enumName = d.nameView();
+      let ov = this.prog.firstChild;
+      while (ov != null) {
+        if (ov.kind == NodeKind.Struct) {
+          let tag = parseCompactOverlayTag(ov.nameView(), enumName);
+          if (tag >= 0) {
+            let tagBlk = newNode(NodeKind.Block, line, col);
+            let crName = StringView.fromCString("__cr" as usize);
+            let coName = StringView.fromCString("__co" as usize);
+            let csName = StringView.fromCString("__cs" as usize);
+
+            let rec = newNode(NodeKind.RecordLit, line, col);
+            if (boxed) rec.op = 2;
+            rec.left = makeIdentView(enumName, line, col);
+            let pTag = newNode(NodeKind.Prop, line, col);
+            pTag.namePtr = "tag" as usize;
+            pTag.nameLen = 3;
+            let srcTagProp = newNode(NodeKind.Member, line, col);
+            srcTagProp.left = makeIdent("src" as usize, 3, line, col);
+            srcTagProp.namePtr = "tag" as usize;
+            srcTagProp.nameLen = 3;
+            pTag.right = srcTagProp;
+            appendChild(rec, pTag);
+
+            let crLet = makeLetView(crName, rec, line, col);
+            crLet.typeNode = makeTypeView(enumName, line, col);
+            appendChild(tagBlk, crLet);
+
+            let castCo = newNode(NodeKind.Cast, line, col);
+            castCo.left = makeIdentView(crName, line, col);
+            castCo.typeNode = makeTypeView(ov.nameView(), line, col);
+            let coLet = makeLetView(coName, castCo, line, col);
+            coLet.typeNode = makeTypeView(ov.nameView(), line, col);
+            appendChild(tagBlk, coLet);
+
+            let castCs = newNode(NodeKind.Cast, line, col);
+            castCs.left = makeIdent("src" as usize, 3, line, col);
+            castCs.typeNode = makeTypeView(ov.nameView(), line, col);
+            let csLet = makeLetView(csName, castCs, line, col);
+            csLet.typeNode = makeTypeView(ov.nameView(), line, col);
+            appendChild(tagBlk, csLet);
+
+            let g = ov.firstChild;
+            while (g != null) {
+              if (g.kind == NodeKind.Field && parseVariantFieldTag(g.nameView()) == tag) {
+                let dstMem = newNode(NodeKind.Member, line, col);
+                dstMem.left = makeIdentView(coName, line, col);
+                dstMem.namePtr = g.namePtr;
+                dstMem.nameLen = g.nameLen;
+                let srcMem = newNode(NodeKind.Member, line, col);
+                srcMem.left = makeIdentView(csName, line, col);
+                srcMem.namePtr = g.namePtr;
+                srcMem.nameLen = g.nameLen;
+                let inner = this.valueDeclOfType(g.typeNode);
+                let optInner = this.optValueDeclOfType(g.typeNode);
+                let rhsVal: AstNode = srcMem;
+                if (inner != null) rhsVal = this.makeCloneCall(inner, srcMem, line, col);
+                else if (optInner != null) rhsVal = this.makeOptCloneExpr(optInner, srcMem, line, col);
+                let asg = newNode(NodeKind.Assign, line, col);
+                asg.op = TK_EQ;
+                asg.left = dstMem;
+                asg.right = rhsVal;
+                let es = newNode(NodeKind.ExprStmt, line, col);
+                es.left = asg;
+                appendChild(tagBlk, es);
+
+                if (this.inlineArrayNeedsDeepClone(g.typeNode, 0)) {
+                  let dstArr = newNode(NodeKind.Member, line, col);
+                  dstArr.left = makeIdentView(coName, line, col);
+                  dstArr.namePtr = g.namePtr;
+                  dstArr.nameLen = g.nameLen;
+                  let srcArr = newNode(NodeKind.Member, line, col);
+                  srcArr.left = makeIdentView(csName, line, col);
+                  srcArr.namePtr = g.namePtr;
+                  srcArr.nameLen = g.nameLen;
+                  this.emitFieldArrayDeepClone(dstArr, srcArr, g.typeNode, tagBlk, line, col, 0);
+                }
+              }
+              g = g.next;
+            }
+
+            let retCr = newNode(NodeKind.Return, line, col);
+            retCr.left = makeIdentView(crName, line, col);
+            appendChild(tagBlk, retCr);
+
+            let srcTagCond = newNode(NodeKind.Member, line, col);
+            srcTagCond.left = makeIdent("src" as usize, 3, line, col);
+            srcTagCond.namePtr = "tag" as usize;
+            srcTagCond.nameLen = 3;
+            let tagEq = newNode(NodeKind.Binary, line, col);
+            tagEq.op = TK_EQEQ;
+            tagEq.left = srcTagCond;
+            tagEq.right = makeInt(tag, line, col);
+            let ifTag = newNode(NodeKind.If, line, col);
+            ifTag.left = tagEq;
+            ifTag.right = tagBlk;
+            appendChild(blk, ifTag);
+          }
+        }
+        ov = ov.next;
+      }
+
+      let defRec = newNode(NodeKind.RecordLit, line, col);
+      if (boxed) defRec.op = 2;
+      defRec.left = makeIdentView(enumName, line, col);
+      let defTag = newNode(NodeKind.Prop, line, col);
+      defTag.namePtr = "tag" as usize;
+      defTag.nameLen = 3;
+      let defSrcTag = newNode(NodeKind.Member, line, col);
+      defSrcTag.left = makeIdent("src" as usize, 3, line, col);
+      defSrcTag.namePtr = "tag" as usize;
+      defSrcTag.nameLen = 3;
+      defTag.right = defSrcTag;
+      appendChild(defRec, defTag);
+      let retDef = newNode(NodeKind.Return, line, col);
+      retDef.left = defRec;
+      appendChild(blk, retDef);
+      fn.right = blk;
+      appendChild(this.prog, fn);
+      return;
+    }
 
     if (isTaggedEnumStruct(d)) {
       let blk = newNode(NodeKind.Block, line, col);
@@ -540,6 +982,7 @@ class ValueStructPass {
           let tag = parseVariantFieldTag(fnode.nameView());
           if (tag >= 0 && !hasEarlierFieldWithTag(d, fnode, tag)) {
             let rec = newNode(NodeKind.RecordLit, line, col);
+            if (boxed) rec.op = 2;
             rec.left = makeIdentView(d.nameView(), line, col);
             let pTag = newNode(NodeKind.Prop, line, col);
             pTag.namePtr = "tag" as usize;
@@ -592,6 +1035,7 @@ class ValueStructPass {
       }
 
       let defRec = newNode(NodeKind.RecordLit, line, col);
+      if (boxed) defRec.op = 2;
       defRec.left = makeIdentView(d.nameView(), line, col);
       let defTag = newNode(NodeKind.Prop, line, col);
       defTag.namePtr = "tag" as usize;
@@ -611,7 +1055,9 @@ class ValueStructPass {
     }
 
     let rec = newNode(NodeKind.RecordLit, line, col);
+    if (boxed) rec.op = 2;
     rec.left = makeIdentView(d.nameView(), line, col);
+    let hasDeepArrayField = false;
     let f = d.firstChild;
     while (f != null) {
       let fnode = f;
@@ -624,16 +1070,49 @@ class ValueStructPass {
         mem.namePtr = fnode.namePtr;
         mem.nameLen = fnode.nameLen;
         let inner = this.valueDeclOfType(fnode.typeNode);
-        if (inner != null) prop.right = this.makeCloneCall(inner, mem, line, col);
-        else prop.right = mem;
+        let optInner = this.optValueDeclOfType(fnode.typeNode);
+        if (inner != null) {
+          prop.right = this.makeCloneCall(inner, mem, line, col);
+        } else if (optInner != null) {
+          prop.right = this.makeOptCloneExpr(optInner, mem, line, col);
+        } else {
+          prop.right = mem;
+          if (this.inlineArrayNeedsDeepClone(fnode.typeNode, 0)) {
+            hasDeepArrayField = true;
+          }
+        }
         appendChild(rec, prop);
       }
       f = fnode.next;
     }
-    let retNode = newNode(NodeKind.Return, line, col);
-    retNode.left = rec;
     let blk = newNode(NodeKind.Block, line, col);
-    appendChild(blk, retNode);
+    if (hasDeepArrayField) {
+      let dstName = StringView.fromCString("__dst" as usize);
+      appendChild(blk, makeLetView(dstName, rec, line, col));
+      let df = d.firstChild;
+      while (df != null) {
+        let dfnode = df;
+        if (dfnode.kind == NodeKind.Field && this.inlineArrayNeedsDeepClone(dfnode.typeNode, 0)) {
+          let dstMem = newNode(NodeKind.Member, line, col);
+          dstMem.left = makeIdentView(dstName, line, col);
+          dstMem.namePtr = dfnode.namePtr;
+          dstMem.nameLen = dfnode.nameLen;
+          let srcMem = newNode(NodeKind.Member, line, col);
+          srcMem.left = makeIdent("src" as usize, 3, line, col);
+          srcMem.namePtr = dfnode.namePtr;
+          srcMem.nameLen = dfnode.nameLen;
+          this.emitFieldArrayDeepClone(dstMem, srcMem, dfnode.typeNode, blk, line, col, 0);
+        }
+        df = dfnode.next;
+      }
+      let retDst = newNode(NodeKind.Return, line, col);
+      retDst.left = makeIdentView(dstName, line, col);
+      appendChild(blk, retDst);
+    } else {
+      let retNode = newNode(NodeKind.Return, line, col);
+      retNode.left = rec;
+      appendChild(blk, retNode);
+    }
     fn.right = blk;
     appendChild(this.prog, fn);
   }
@@ -660,6 +1139,17 @@ class ValueStructPass {
           fnsTail.next = entry;
           fnsTail = entry;
         }
+      } else if (d.kind == NodeKind.GlobalLet && d.right != null) {
+        this.walk(null, d.right, 0);
+        let gr = d.right;
+        if (gr != null) {
+          if (d.typeNode == null && isLvalue(gr)) {
+            let origTy = inferExprTypeNode(this.prog, null, gr, 0);
+            let origDecl = this.valueDeclOfType(origTy);
+            if (origDecl != null) d.typeNode = makeTypeNode(origDecl, d.line, d.col);
+          }
+          d.right = this.copyIfNeeded(null, gr);
+        }
       }
       cur = d.next;
     }
@@ -669,9 +1159,14 @@ class ValueStructPass {
       this.walk(fnNode, fnNode.right, 0);
       fnItem = fnItem.next;
     }
+    let bq = this.boxCloneHead;
+    while (bq != null) {
+      this.emitCloneFn(bq.decl, true);
+      bq = bq.next;
+    }
     let cq = this.cloneHead;
     while (cq != null) {
-      this.emitCloneFn(cq.decl);
+      this.emitCloneFn(cq.decl, false);
       cq = cq.next;
     }
     let eq = this.eqHead;

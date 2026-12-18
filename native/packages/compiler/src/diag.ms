@@ -14,7 +14,7 @@ class DiagnosticFile {
 class DiagnosticRegistry {
   public errorCount: i32;
   public warningCount: i32;
-  public warningsAsErrors: i32;
+  public warningsAsErrors: bool;
   private filesHead: DiagnosticFile?;
   private filesTail: DiagnosticFile?;
   private fileCount: i32;
@@ -22,7 +22,7 @@ class DiagnosticRegistry {
   constructor() {
     this.errorCount = 0;
     this.warningCount = 0;
-    this.warningsAsErrors = 0;
+    this.warningsAsErrors = false;
     this.filesHead = null;
     this.filesTail = null;
     this.fileCount = 0;
@@ -67,10 +67,18 @@ class DiagnosticRegistry {
   public reset(): void {
     this.errorCount = 0;
     this.warningCount = 0;
-    this.warningsAsErrors = 0;
+    this.warningsAsErrors = false;
   }
 
-  private emitDiag(file: StringView, line: i32, col: i32, severity: u8*, msg: StringView): void {
+  private emitDiagSpan(
+    file: StringView,
+    line: i32,
+    col: i32,
+    endLine: i32,
+    endCol: i32,
+    severity: u8*,
+    msg: StringView
+  ): void {
     let b = new ByteBuffer(160);
     if (file.isValid() && file.len > 0) {
       b.writeBytes(file.data, file.len);
@@ -80,6 +88,12 @@ class DiagnosticRegistry {
       b.writeDecimalI32(line);
       b.writeByte(58);
       b.writeDecimalI32(col);
+      if (endLine > 0 && endCol > 0) {
+        b.writeByte(45); // '-'
+        b.writeDecimalI32(endLine);
+        b.writeByte(58);
+        b.writeDecimalI32(endCol);
+      }
       b.writeString(": " as u8*);
     }
     b.writeString(severity);
@@ -90,19 +104,53 @@ class DiagnosticRegistry {
     printError(b.data as usize, b.len);
   }
 
+  private emitDiag(file: StringView, line: i32, col: i32, severity: u8*, msg: StringView): void {
+    this.emitDiagSpan(file, line, col, 0, 0, severity, msg);
+  }
+
   public errorAt(file: StringView, line: i32, col: i32, msg: StringView): void {
     this.errorCount += 1;
     this.emitDiag(file, line, col, "error: " as u8*, msg);
   }
 
+  public errorAtSpan(
+    file: StringView,
+    line: i32,
+    col: i32,
+    endLine: i32,
+    endCol: i32,
+    severity: u8*,
+    msg: StringView
+  ): void {
+    this.errorCount += 1;
+    this.emitDiagSpan(file, line, col, endLine, endCol, severity, msg);
+  }
+
   public warningAt(file: StringView, line: i32, col: i32, msg: StringView): void {
-    if (this.warningsAsErrors != 0) {
+    if (this.warningsAsErrors) {
       this.errorCount += 1;
       this.emitDiag(file, line, col, "error: " as u8*, msg);
       return;
     }
     this.warningCount += 1;
     this.emitDiag(file, line, col, "warning: " as u8*, msg);
+  }
+
+  public warningAtSpan(
+    file: StringView,
+    line: i32,
+    col: i32,
+    endLine: i32,
+    endCol: i32,
+    msg: StringView
+  ): void {
+    if (this.warningsAsErrors) {
+      this.errorCount += 1;
+      this.emitDiagSpan(file, line, col, endLine, endCol, "error: " as u8*, msg);
+      return;
+    }
+    this.warningCount += 1;
+    this.emitDiagSpan(file, line, col, endLine, endCol, "warning: " as u8*, msg);
   }
 }
 
@@ -158,9 +206,46 @@ export function diagErrorAtFileId(fileId: i32, line: i32, col: i32, msg: StringV
   reg.errorAt(reg.filePathForId(fileId), line, col, msg);
 }
 
+export function diagErrorAtFileIdSpan(
+  fileId: i32,
+  line: i32,
+  col: i32,
+  endLine: i32,
+  endCol: i32,
+  msg: StringView
+): void {
+  let reg = diagRegistry();
+  reg.errorAtSpan(reg.filePathForId(fileId), line, col, endLine, endCol, "error: " as u8*, msg);
+}
+
+export function diagErrorAtFileIdSpanSeverity(
+  fileId: i32,
+  line: i32,
+  col: i32,
+  endLine: i32,
+  endCol: i32,
+  severity: u8*,
+  msg: StringView
+): void {
+  let reg = diagRegistry();
+  reg.errorAtSpan(reg.filePathForId(fileId), line, col, endLine, endCol, severity, msg);
+}
+
 export function diagWarnAtFileId(fileId: i32, line: i32, col: i32, msg: StringView): void {
   let reg = diagRegistry();
   reg.warningAt(reg.filePathForId(fileId), line, col, msg);
+}
+
+export function diagWarnAtFileIdSpan(
+  fileId: i32,
+  line: i32,
+  col: i32,
+  endLine: i32,
+  endCol: i32,
+  msg: StringView
+): void {
+  let reg = diagRegistry();
+  reg.warningAtSpan(reg.filePathForId(fileId), line, col, endLine, endCol, msg);
 }
 
 export function diagFilePathForId(fileId: i32): StringView {
@@ -175,7 +260,7 @@ export function diagWarningCount(): i32 {
 
 export function diagSetWarningsAsErrors(enabled: bool): void {
   let reg = diagRegistry();
-  reg.warningsAsErrors = 1 if enabled else 0;
+  reg.warningsAsErrors = enabled;
 }
 
 export function diagError(msg: u8*): void {

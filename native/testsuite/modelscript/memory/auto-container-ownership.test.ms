@@ -50,9 +50,9 @@ export function test_auto_vector_rc_ownership(): i32 {
 
     // Pop index 1 (r2): transfers container ref to caller; releasing popped ref drops r2 (2 -> 1)
     let popped = v.pop();
-    if (popped.isNone()) return 9;
-    if (popped.unwrap().id != 102) return 10;
-    rcRelease(popped.unwrap() as usize);
+    if (popped == null) return 9;
+    if (popped.id != 102) return 10;
+    rcRelease(popped as usize);
     if (rcStrongCount(r2 as usize) != 1) return 11;
     if (gDtorCount != 0) return 12;
   }

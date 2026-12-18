@@ -9,7 +9,7 @@ import { Channel } from "@modelscript/std/sync/channel";
 import { SocketAddress } from "@modelscript/std/net/address";
 import { TcpListener, TcpStream } from "@modelscript/std/net/tcp";
 import { UdpSocket } from "@modelscript/std/net/udp";
-import { ERROR_KIND_UNSUPPORTED } from "@modelscript/std/core/error";
+import { ErrorKind } from "@modelscript/std/core/error";
 import { assertEqual, assertFalse, assertTrue } from "@modelscript/std/test/assert";
 
 export function test_sync(): i32 {
@@ -37,12 +37,12 @@ export function test_sync(): i32 {
 
   let c: Channel<i32> = new Channel<i32>();
   for (let i = 0; i < 20; i += 1) c.send(i);
-  if (assertEqual(c.tryReceive().unwrapOr(-1), 0) != 0) return 11;
+  if (assertEqual(c.tryReceive() ?? -1, 0) != 0) return 11;
   c.close();
   if (assertFalse(c.send(99)) != 0) return 12;
   for (let i = 1; i < 20; i += 1) c.tryReceive();
   if (assertTrue(c.isFinished()) != 0) return 13;
-  if (assertTrue(c.tryReceive().isNone()) != 0) return 14;
+  if (assertTrue(c.tryReceive() == null) != 0) return 14;
   return 0;
 }
 
@@ -66,7 +66,7 @@ export function test_atomic_ops_and_fence(): i32 {
   if (assertEqual(a.fetchXor(11), 13) != 0) return 11;
   if (assertEqual(a.load(), 6) != 0) return 12;
   if (assertEqual(a.swap(20), 6) != 0) return 13;
-  if (assertEqual(a.exchange(30), 20) != 0) return 14;
+  if (assertEqual(a.swap(30), 20) != 0) return 14;
   if (assertTrue(a.compareExchange(30, 42)) != 0) return 15;
   if (assertFalse(a.compareExchange(30, 99)) != 0) return 16;
   if (assertEqual(a.load(), 42) != 0) return 17;
@@ -166,7 +166,7 @@ export function test_channel_synchronized(): i32 {
   let ch: Channel<i32> = new Channel<i32>();
   if (assertTrue(ch.isEmpty()) != 0) return 1;
   if (assertEqual(ch.len(), 0 as isize) != 0) return 2;
-  if (assertTrue(ch.tryReceive().isNone()) != 0) return 3;
+  if (assertTrue(ch.tryReceive() == null) != 0) return 3;
 
   if (assertTrue(ch.send(10)) != 0) return 4;
   if (assertTrue(ch.send(20)) != 0) return 5;
@@ -174,13 +174,13 @@ export function test_channel_synchronized(): i32 {
   if (assertFalse(ch.isEmpty()) != 0) return 7;
   if (assertEqual(ch.len(), 3 as isize) != 0) return 8;
 
-  if (assertEqual(ch.tryReceive().unwrapOr(-1), 10) != 0) return 9;
+  if (assertEqual(ch.tryReceive() ?? -1, 10) != 0) return 9;
   if (assertEqual(ch.len(), 2 as isize) != 0) return 10;
-  if (assertEqual(ch.tryReceive().unwrapOr(-1), 20) != 0) return 11;
-  if (assertEqual(ch.tryReceive().unwrapOr(-1), 30) != 0) return 12;
+  if (assertEqual(ch.tryReceive() ?? -1, 20) != 0) return 11;
+  if (assertEqual(ch.tryReceive() ?? -1, 30) != 0) return 12;
   if (assertTrue(ch.isEmpty()) != 0) return 13;
   if (assertEqual(ch.len(), 0 as isize) != 0) return 14;
-  if (assertTrue(ch.tryReceive().isNone()) != 0) return 15;
+  if (assertTrue(ch.tryReceive() == null) != 0) return 15;
 
   if (assertFalse(ch.isClosed()) != 0) return 16;
   ch.close();
@@ -212,15 +212,15 @@ export function test_net_address_and_unsupported(): i32 {
 
   let connErr = 0;
   TcpStream.connect(SocketAddress.loopback(1)) catch (e) { connErr = e.kind; };
-  if (assertEqual(connErr, ERROR_KIND_UNSUPPORTED) != 0) return 9;
+  if (assertEqual(connErr, ErrorKind.Unsupported as i32) != 0) return 9;
 
   let listener: TcpListener = TcpListener.fromPreopened(4);
   let accErr = 0;
   listener.accept() catch (e) { accErr = e.kind; };
-  if (assertEqual(accErr, ERROR_KIND_UNSUPPORTED) != 0) return 10;
+  if (assertEqual(accErr, ErrorKind.Unsupported as i32) != 0) return 10;
 
   let udpErr = 0;
   UdpSocket.bind(SocketAddress.loopback(9000)) catch (e) { udpErr = e.kind; };
-  if (assertEqual(udpErr, ERROR_KIND_UNSUPPORTED) != 0) return 11;
+  if (assertEqual(udpErr, ErrorKind.Unsupported as i32) != 0) return 11;
   return 0;
 }

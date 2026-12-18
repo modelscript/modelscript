@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { arenaInit } from "@modelscript/std/mem/arena";
+import { alloc, arenaInit } from "@modelscript/std/mem/arena";
 import { StringView } from "@modelscript/std/text/string-view";
 import { Directory, DirectoryEntry, File } from "@modelscript/std/fs/file";
 import { Path } from "@modelscript/std/fs/path";
 import { readFileToStringView } from "@modelscript/std/fs";
-import { ERROR_KIND_NOT_FOUND } from "@modelscript/std/core/error";
+import { ErrorKind } from "@modelscript/std/core/error";
 import { assertEqual, assertFalse, assertTrue } from "@modelscript/std/test/assert";
-import { SEEK_START } from "@modelscript/std/sys/pal/wasi-fs";
+import { SeekWhence } from "@modelscript/std/sys/pal/wasi-fs";
 
 export function test_file_roundtrip(): i32 {
   arenaInit(16);
@@ -30,9 +30,9 @@ export function test_file_roundtrip(): i32 {
   if (assertTrue(after.equals("hello file more")) != 0) return 13;
 
   let reader = File.open(path) catch (e) { return 14; };
-  let pos = reader.seek(6 as i64, SEEK_START) catch (-1 as i64);
+  let pos = reader.seek(6 as i64, SeekWhence.Start) catch (-1 as i64);
   if (assertEqual(pos, 6 as i64) != 0) return 15;
-  let probe: u8* = "123456789012345" as u8*;
+  let probe: u8* = alloc(16) as u8*;
   let rest = reader.read(probe, 15) catch -1;
   if (assertEqual(rest, 9) != 0) return 16;
   reader.close() catch (e) { return 17; };
@@ -41,7 +41,7 @@ export function test_file_roundtrip(): i32 {
   if (assertFalse(File.exists(path)) != 0) return 19;
   let missingKind = 0;
   File.remove(path) catch (e) { missingKind = e.kind; };
-  if (assertEqual(missingKind, ERROR_KIND_NOT_FOUND) != 0) return 20;
+  if (assertEqual(missingKind, ErrorKind.NotFound as i32) != 0) return 20;
   Directory.remove(dir) catch (e) { return 21; };
   return 0;
 }
@@ -52,7 +52,7 @@ export function test_file_open_missing(): i32 {
   File.open("dist/definitely-missing.bin") catch (e) {
     kind = e.kind;
   };
-  if (assertEqual(kind, ERROR_KIND_NOT_FOUND) != 0) return 1;
+  if (assertEqual(kind, ErrorKind.NotFound as i32) != 0) return 1;
   return 0;
 }
 

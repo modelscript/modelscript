@@ -89,6 +89,10 @@ export const TK_QMARK_DOT: i32 = 82; // ?.
 export const TK_QMARK_QMARK: i32 = 83;// ??
 export const TK_DOTDOTDOT: i32 = 84; // ...
 export const TK_ARROW: i32 = 85;     // =>
+export const TK_DOTDOT_EQ: i32 = 86; // ..=
+export const TK_TMPL_HEAD: i32 = 87; // `...${
+export const TK_TMPL_MID: i32 = 88;  // }...${
+export const TK_TMPL_TAIL: i32 = 89; // }...`
 
 export const TOK_SIZE: i32 = 48;
 
@@ -141,6 +145,8 @@ export function tokenize(srcPtr: usize, srcLen: i32): usize {
   let i = 0;
   let line = 1;
   let col = 1;
+  let tmplStack = alloc(64); // up to 16 nested template strings
+  let tmplTop: i32 = 0;
 
   while (i < srcLen) {
     let c = load<u8>(srcPtr + (i as usize)) as i32;
@@ -329,9 +335,11 @@ export function tokenize(srcPtr: usize, srcLen: i32): usize {
       i += 1;
       col += 1;
       let start = i;
+      let hasEsc = false;
       while (i < srcLen) {
         let ch = load<u8>(srcPtr + (i as usize)) as i32;
         if (ch == 92 && i + 1 < srcLen) {
+          hasEsc = true;
           i += 2;
           col += 2;
           continue;
@@ -341,11 +349,130 @@ export function tokenize(srcPtr: usize, srcLen: i32): usize {
         col += 1;
       }
       tok.kind = TK_STR;
-      tok.ptr = srcPtr + (start as usize);
-      tok.len = i - start;
+      let rawLen = i - start;
+      if (hasEsc) {
+        let decPtr = alloc(rawLen + 1);
+        let ri = 0;
+        let wi = 0;
+        while (ri < rawLen) {
+          let ch = load<u8>(srcPtr + ((start + ri) as usize)) as i32;
+          if (ch == 92 && ri + 1 < rawLen) {
+            let esc = load<u8>(srcPtr + ((start + ri + 1) as usize)) as i32;
+            let outCh = esc;
+            if (esc == 110) outCh = 10;       // \n
+            else if (esc == 116) outCh = 9;   // \t
+            else if (esc == 114) outCh = 13;  // \r
+            else if (esc == 34) outCh = 34;   // \"
+            else if (esc == 92) outCh = 92;   // \\
+            else if (esc == 48) outCh = 0;    // \0
+            store<u8>(decPtr + (wi as usize), outCh as u8);
+            wi += 1;
+            ri += 2;
+          } else {
+            store<u8>(decPtr + (wi as usize), ch as u8);
+            wi += 1;
+            ri += 1;
+          }
+        }
+        tok.ptr = decPtr;
+        tok.len = wi;
+      } else {
+        tok.ptr = srcPtr + (start as usize);
+        tok.len = rawLen;
+      }
       if (i < srcLen) {
         i += 1;
         col += 1;
+      }
+      count += 1;
+      continue;
+    }
+
+    // Template string literal `...` or `...${expr}...` (also continuation after `}` when inside template)
+    let isTmplCont: bool = c == 125 && tmplTop > 0 && load<i32>(tmplStack + (((tmplTop - 1) * 4) as usize)) == 0;
+    if (c == 96 || isTmplCont) {
+      let isOpen = c == 96;
+      let tokLine = line;
+      let tokCol = col;
+      i += 1;
+      col += 1;
+      let start = i;
+      let hasEsc = false;
+      let foundInterp = false;
+      while (i < srcLen) {
+        let ch = load<u8>(srcPtr + (i as usize)) as i32;
+        if (ch == 92 && i + 1 < srcLen) {
+          hasEsc = true;
+          let nxt = load<u8>(srcPtr + ((i + 1) as usize)) as i32;
+          if (nxt == 10) { line += 1; col = 1; } else { col += 2; }
+          i += 2;
+          continue;
+        }
+        if (ch == 96) break;
+        if (ch == 36 && i + 1 < srcLen && (load<u8>(srcPtr + ((i + 1) as usize)) as i32) == 123) {
+          foundInterp = true;
+          break;
+        }
+        if (ch == 10) { line += 1; col = 1; } else { col += 1; }
+        i += 1;
+      }
+      let rawLen = i - start;
+      let outPtr = srcPtr + (start as usize);
+      let outLen = rawLen;
+      if (hasEsc) {
+        let decPtr = alloc(rawLen + 1);
+        let ri = 0;
+        let wi = 0;
+        while (ri < rawLen) {
+          let ch = load<u8>(srcPtr + ((start + ri) as usize)) as i32;
+          if (ch == 92 && ri + 1 < rawLen) {
+            let esc = load<u8>(srcPtr + ((start + ri + 1) as usize)) as i32;
+            let outCh = esc;
+            if (esc == 110) outCh = 10;
+            else if (esc == 116) outCh = 9;
+            else if (esc == 114) outCh = 13;
+            else if (esc == 34) outCh = 34;
+            else if (esc == 96) outCh = 96;
+            else if (esc == 36) outCh = 36;
+            else if (esc == 92) outCh = 92;
+            else if (esc == 48) outCh = 0;
+            store<u8>(decPtr + (wi as usize), outCh as u8);
+            wi += 1;
+            ri += 2;
+          } else {
+            store<u8>(decPtr + (wi as usize), ch as u8);
+            wi += 1;
+            ri += 1;
+          }
+        }
+        outPtr = decPtr;
+        outLen = wi;
+      }
+      let tTok = changetype<Token>(tokensPtr + ((count * TOK_SIZE) as usize));
+      tTok.ptr = outPtr;
+      tTok.len = outLen;
+      tTok.line = tokLine;
+      tTok.col = tokCol;
+      if (foundInterp) {
+        i += 2;
+        col += 2;
+        if (isOpen) {
+          tTok.kind = TK_TMPL_HEAD;
+          if (tmplTop < 16) {
+            store<i32>(tmplStack + ((tmplTop * 4) as usize), 0);
+            tmplTop += 1;
+          }
+        } else {
+          tTok.kind = TK_TMPL_MID;
+        }
+      } else {
+        if (i < srcLen) { i += 1; col += 1; }
+        if (isOpen) {
+          tTok.kind = TK_STR;
+        } else {
+          tTok.kind = TK_TMPL_TAIL;
+          tmplTop -= 1;
+        }
       }
       count += 1;
       continue;
@@ -376,13 +503,26 @@ export function tokenize(srcPtr: usize, srcLen: i32): usize {
     else if (c == 124 && c2 == 61) { tok.kind = TK_PIPEEQ; tok.len = 2; i += 2; col += 2; }
     else if (c == 94 && c2 == 61) { tok.kind = TK_CARETEQ; tok.len = 2; i += 2; col += 2; }
     else if (c == 46 && c2 == 46 && i + 2 < srcLen && load<u8>(srcPtr + ((i + 2) as usize)) == 46) { tok.kind = TK_DOTDOTDOT; tok.len = 3; i += 3; col += 3; }
+    else if (c == 46 && c2 == 46 && i + 2 < srcLen && load<u8>(srcPtr + ((i + 2) as usize)) == 61) { tok.kind = TK_DOTDOT_EQ; tok.len = 3; i += 3; col += 3; }
     else if (c == 46 && c2 == 46) { tok.kind = TK_DOTDOT; tok.len = 2; i += 2; col += 2; }
     else if (c == 63 && c2 == 46) { tok.kind = TK_QMARK_DOT; tok.len = 2; i += 2; col += 2; }
     else if (c == 63 && c2 == 63) { tok.kind = TK_QMARK_QMARK; tok.len = 2; i += 2; col += 2; }
     else if (c == 40) { tok.kind = TK_LPAREN; i += 1; col += 1; }
     else if (c == 41) { tok.kind = TK_RPAREN; i += 1; col += 1; }
-    else if (c == 123) { tok.kind = TK_LBRACE; i += 1; col += 1; }
-    else if (c == 125) { tok.kind = TK_RBRACE; i += 1; col += 1; }
+    else if (c == 123) {
+      if (tmplTop > 0) {
+        let dSlot = tmplStack + (((tmplTop - 1) * 4) as usize);
+        store<i32>(dSlot, load<i32>(dSlot) + 1);
+      }
+      tok.kind = TK_LBRACE; i += 1; col += 1;
+    }
+    else if (c == 125) {
+      if (tmplTop > 0) {
+        let dSlot = tmplStack + (((tmplTop - 1) * 4) as usize);
+        store<i32>(dSlot, load<i32>(dSlot) - 1);
+      }
+      tok.kind = TK_RBRACE; i += 1; col += 1;
+    }
     else if (c == 91) { tok.kind = TK_LBRACKET; i += 1; col += 1; }
     else if (c == 93) { tok.kind = TK_RBRACKET; i += 1; col += 1; }
     else if (c == 44) { tok.kind = TK_COMMA; i += 1; col += 1; }
@@ -420,7 +560,7 @@ export function tokenize(srcPtr: usize, srcLen: i32): usize {
   eofTok.col = col;
   count += 1;
 
-  let streamPtr = alloc(16);
+  let streamPtr = alloc(sizeof(TokenStream));
   let stream = changetype<TokenStream>(streamPtr);
   stream.tokensPtr = tokensPtr;
   stream.count = count;

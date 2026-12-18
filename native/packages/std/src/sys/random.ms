@@ -9,6 +9,10 @@ export function fillSecureBytes(ptr: usize, len: usize): void throws Error {
   if (n < 0) throw Error.fromNegativeErrno(n);
 }
 
+export function fillRandomSlice(out: u8[]): void throws Error {
+  fillSecureBytes(out.data as usize, out.len as usize);
+}
+
 export class Random {
   private state: u64;
 

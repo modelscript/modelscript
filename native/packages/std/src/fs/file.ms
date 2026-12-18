@@ -1,24 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Files and directories with RAII `destructor()` and `throws Error` semantics (`@modelscript/std/fs/file`).
-import { Error, ERROR_KIND_OTHER } from "@modelscript/std/core/error";
+import { Error, ErrorKind } from "@modelscript/std/core/error";
 import {
   Descriptor,
   INVALID_DESCRIPTOR,
-  OPEN_APPEND,
-  OPEN_CREATE,
-  OPEN_READ,
-  OPEN_TRUNCATE,
-  OPEN_WRITE,
+  OpenFlags,
   closeDescriptor,
   openPath,
   readDescriptor,
   writeDescriptor,
 } from "@modelscript/std/sys/pal";
 import {
-  FILE_KIND_DIRECTORY,
-  FILE_KIND_REGULAR,
-  SEEK_CURRENT,
-  SEEK_START,
+  FileKind,
+  SeekWhence,
   makeDirectory,
   openDirectory,
   pathKind,
@@ -75,15 +69,15 @@ export class File implements InputStream, OutputStream {
   }
 
   static open(path: StringView): File throws Error {
-    return File.openWithFlags(path, OPEN_READ);
+    return File.openWithFlags(path, OpenFlags.Read);
   }
 
   static create(path: StringView): File throws Error {
-    return File.openWithFlags(path, OPEN_WRITE | OPEN_CREATE | OPEN_TRUNCATE);
+    return File.openWithFlags(path, OpenFlags.Write | OpenFlags.Create | OpenFlags.Truncate);
   }
 
   static openAppend(path: StringView): File throws Error {
-    return File.openWithFlags(path, OPEN_WRITE | OPEN_CREATE | OPEN_APPEND);
+    return File.openWithFlags(path, OpenFlags.Write | OpenFlags.Create | OpenFlags.Append);
   }
 
   static exists(path: StringView): bool {
@@ -91,7 +85,7 @@ export class File implements InputStream, OutputStream {
   }
 
   static isFile(path: StringView): bool {
-    return pathKind(path.data as usize, path.len as usize) == FILE_KIND_REGULAR;
+    return pathKind(path.data as usize, path.len as usize) == FileKind.Regular;
   }
 
   static size(path: StringView): i64 throws Error {
@@ -137,11 +131,11 @@ export class File implements InputStream, OutputStream {
   }
 
   position(): i64 throws Error {
-    return this.seek(0 as i64, SEEK_CURRENT);
+    return this.seek(0 as i64, SeekWhence.Current);
   }
 
   rewind(): i64 throws Error {
-    return this.seek(0 as i64, SEEK_START);
+    return this.seek(0 as i64, SeekWhence.Start);
   }
 
   close(): void throws Error {
@@ -155,7 +149,7 @@ export class File implements InputStream, OutputStream {
 
 export class Directory {
   static exists(path: StringView): bool {
-    return pathKind(path.data as usize, path.len as usize) == FILE_KIND_DIRECTORY;
+    return pathKind(path.data as usize, path.len as usize) == FileKind.Directory;
   }
 
   static create(path: StringView): void throws Error {
@@ -217,7 +211,7 @@ export class Directory {
         let nameLen = readLittleEndianU32(buf + pos + 16) as usize;
         let kind = ((buf + pos + 20) as u8*)[0] as i32;
         if (nameLen > bufCap - 24) {
-          throw Error.new(ERROR_KIND_OTHER, 0);
+          throw Error.new(ErrorKind.Other, 0);
         }
         if (pos + 24 + nameLen > end) break;
         let namePtr = (buf + pos + 24) as u8*;
@@ -229,7 +223,7 @@ export class Directory {
           (nameBuf as u8*)[nameLen] = 0u8;
           result.push(DirectoryEntry {
             name: StringView.new(nameBuf, nameLen as isize),
-            isDirectory: kind == FILE_KIND_DIRECTORY
+            isDirectory: kind == FileKind.Directory
           });
         }
         cookie = nextCookie;
@@ -237,7 +231,7 @@ export class Directory {
         progressed = true;
       }
       if (!progressed) {
-        throw Error.new(ERROR_KIND_OTHER, 0);
+        throw Error.new(ErrorKind.Other, 0);
       }
     }
     return result;

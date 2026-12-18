@@ -34,11 +34,14 @@ export const STDOUT_DESCRIPTOR: i32 = 1;
 export const STDERR_DESCRIPTOR: i32 = 2;
 export const PREOPEN_DIRECTORY_DESCRIPTOR: i32 = 3;
 
-export const OPEN_READ: i32 = 1;
-export const OPEN_WRITE: i32 = 2;
-export const OPEN_CREATE: i32 = 4;
-export const OPEN_TRUNCATE: i32 = 8;
-export const OPEN_APPEND: i32 = 16;
+export enum OpenFlags {
+  Read = 1,
+  Write = 2,
+  Create = 4,
+  Truncate = 8,
+  Append = 16,
+  Directory = 32,
+}
 
 export function writeDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
   let written: usize = 0;
@@ -64,11 +67,11 @@ export function closeDescriptor(descriptor: i32): i32 {
 
 export function openPath(pathPtr: usize, pathLen: usize, flags: i32): i32 {
   let oflags = 0;
-  if ((flags & OPEN_READ) != 0 && (flags & OPEN_WRITE) != 0) oflags = 2;
-  else if ((flags & OPEN_WRITE) != 0) oflags = 1;
-  if ((flags & OPEN_CREATE) != 0) oflags = oflags | 64;
-  if ((flags & OPEN_TRUNCATE) != 0) oflags = oflags | 512;
-  if ((flags & OPEN_APPEND) != 0) oflags = oflags | 1024;
+  if ((flags & OpenFlags.Read) != 0 && (flags & OpenFlags.Write) != 0) oflags = 2;
+  else if ((flags & OpenFlags.Write) != 0) oflags = 1;
+  if ((flags & OpenFlags.Create) != 0) oflags = oflags | 64;
+  if ((flags & OpenFlags.Truncate) != 0) oflags = oflags | 512;
+  if ((flags & OpenFlags.Append) != 0) oflags = oflags | 1024;
   let fd = libcOpen(pathPtr, oflags, 420);
   if (fd < 0) return -44;
   return fd;

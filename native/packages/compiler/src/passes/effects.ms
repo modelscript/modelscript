@@ -67,7 +67,6 @@ function unwrapEffectTypeNode(ty: AstNode?): AstNode? {
     let c = cur;
     if (c.kind == NodeKind.TypeNamed && c.firstChild != null) {
       if (
-        nodeNameEq(c, "__own" as u8*, 5) ||
         nodeNameEq(c, "opt" as u8*, 3) ||
         nodeNameEq(c, "ptr" as u8*, 3)
       ) {
@@ -805,27 +804,40 @@ class EffectChecker {
     b.writeView(fn.nameView());
     b.writeString("' violates '" as u8*);
     let lbl = StringView.new(entry.reqLabelPtr, entry.reqLabelLen as isize);
-    if (entry.reqSourceKind == REQ_SRC_EFFECTS) {
-      b.writeString("@effects(" as u8*);
-      b.writeView(lbl);
-      b.writeString(")" as u8*);
-    } else if (entry.reqSourceKind == REQ_SRC_PROFILE) {
-      b.writeString("@profile(" as u8*);
-      b.writeView(lbl);
-      b.writeString(")" as u8*);
-    } else if (entry.reqSourceKind == REQ_SRC_INTERRUPT) {
-      b.writeString("@interrupt" as u8*);
-    } else if (entry.reqSourceKind == REQ_SRC_TASK) {
-      b.writeString("@task(" as u8*);
-      b.writeView(lbl);
-      b.writeString(")" as u8*);
-    } else if (entry.reqSourceKind == REQ_SRC_MODULE) {
-      b.writeString("@module(" as u8*);
-      b.writeView(lbl);
-      b.writeString(")" as u8*);
-    } else {
-      b.writeString("@" as u8*);
-      b.writeView(lbl);
+    switch (entry.reqSourceKind) {
+      case REQ_SRC_EFFECTS: {
+        b.writeString("@effects(" as u8*);
+        b.writeView(lbl);
+        b.writeString(")" as u8*);
+        break;
+      }
+      case REQ_SRC_PROFILE: {
+        b.writeString("@profile(" as u8*);
+        b.writeView(lbl);
+        b.writeString(")" as u8*);
+        break;
+      }
+      case REQ_SRC_INTERRUPT: {
+        b.writeString("@interrupt" as u8*);
+        break;
+      }
+      case REQ_SRC_TASK: {
+        b.writeString("@task(" as u8*);
+        b.writeView(lbl);
+        b.writeString(")" as u8*);
+        break;
+      }
+      case REQ_SRC_MODULE: {
+        b.writeString("@module(" as u8*);
+        b.writeView(lbl);
+        b.writeString(")" as u8*);
+        break;
+      }
+      default: {
+        b.writeString("@" as u8*);
+        b.writeView(lbl);
+        break;
+      }
     }
     b.writeString("' (" as u8*);
     if (entry.reqSourceKind == REQ_SRC_INTERRUPT) {

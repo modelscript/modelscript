@@ -3,10 +3,7 @@
 import { alloc } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import {
-  OPEN_CREATE,
-  OPEN_READ,
-  OPEN_TRUNCATE,
-  OPEN_WRITE,
+  OpenFlags,
   SCRATCH_WIDE,
   closeDescriptor,
   openPath,
@@ -18,7 +15,7 @@ export { Path } from "./path";
 
 // Reads up to `maxLen` bytes. Returns the byte count, -1 on any I/O error, or -2 when the file is larger.
 export function readFile(pathPtr: usize, pathLen: usize, outPtr: usize, maxLen: usize): i32 {
-  let fd = openPath(pathPtr, pathLen, OPEN_READ);
+  let fd = openPath(pathPtr, pathLen, OpenFlags.Read);
   if (fd < 0) return -1;
   let total: usize = 0;
   while (total < maxLen) {
@@ -44,7 +41,7 @@ export function readFile(pathPtr: usize, pathLen: usize, outPtr: usize, maxLen: 
 
 // Creates or truncates `path` and writes all of `data`. Returns 0 or -1.
 export function writeFile(pathPtr: usize, pathLen: usize, dataPtr: usize, dataLen: usize): i32 {
-  let fd = openPath(pathPtr, pathLen, OPEN_WRITE | OPEN_CREATE | OPEN_TRUNCATE);
+  let fd = openPath(pathPtr, pathLen, OpenFlags.Write | OpenFlags.Create | OpenFlags.Truncate);
   if (fd < 0) return -1;
   let written = writeDescriptor(fd, dataPtr, dataLen);
   closeDescriptor(fd);

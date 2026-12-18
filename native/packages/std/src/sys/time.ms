@@ -1,13 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Clocks (`@modelscript/std/sys/time`): monotonic `Instant`s and wall-clock Unix time.
 import { Error } from "@modelscript/std/core/error";
+import { Eq, Ord, Sub } from "@modelscript/std/core/ops";
 import { monotonicNanoseconds, realtimeNanoseconds } from "@modelscript/std/sys/pal/wasi-time";
 
-export struct Instant {
+export struct Instant implements Eq<Instant>, Ord<Instant>, Sub<Instant, i64> {
   nanoseconds: i64;
 
   new(nanoseconds: i64): Instant {
     this.nanoseconds = nanoseconds;
+  }
+
+  equals(other: Instant): bool {
+    return this.nanoseconds == other.nanoseconds;
+  }
+
+  compare(other: Instant): i32 {
+    if (this.nanoseconds < other.nanoseconds) return -1;
+    if (this.nanoseconds > other.nanoseconds) return 1;
+    return 0;
+  }
+
+  sub(other: Instant): i64 {
+    return this.nanoseconds - other.nanoseconds;
   }
 
   static now(): Instant throws Error {

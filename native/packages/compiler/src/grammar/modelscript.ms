@@ -27,7 +27,6 @@ language modelscript {
         mmio_decl,
         macro_fn_decl,
         fn_decl,
-        ir_fn_decl,
         global_let,
         prefix_decl,
         entity_decl,
@@ -301,18 +300,6 @@ language modelscript {
       choice(block, ";")
     );
 
-    ir_fn_decl = seq(
-      optional(modifiers),
-      semanticToken("keyword", "ir"),
-      optional(seq("(", ident, ")")),
-      field("name", ident),
-      "(",
-      optional(param_list),
-      ")",
-      optional(seq(":", field("return_type", type_ref))),
-      block
-    );
-
     global_let = seq(
       optional(modifiers),
       choice(semanticToken("keyword", "let"), semanticToken("keyword", "const")),
@@ -331,22 +318,8 @@ language modelscript {
       block_decl,
       symbolic_block,
       method_decl,
-      table_decl,
       prop_decl,
       annotated_prop_decl
-    );
-
-    table_row = seq(expr, repeat(seq(",", expr)), optional(","));
-
-    table_decl = seq(
-      field("kw", ident),
-      field("type", ident),
-      "(",
-      ident_list,
-      ")",
-      "{",
-      repeat(seq(table_row, ";")),
-      "}"
     );
 
     annotated_prop_decl = seq(
@@ -411,7 +384,7 @@ language modelscript {
     qname = seq(field("prefix", ident), "::", field("local", ident));
 
     prefix_decl = seq(
-      ident,
+      contextual("prefix"),
       ident,
       "=",
       str_lit,
@@ -463,7 +436,7 @@ language modelscript {
       type_base
     );
     cast_union_member = choice("null", cast_type_primary);
-    cast_type_ref = seq(cast_union_member, repeat(seq("|", cast_union_member)));
+    cast_type_ref = cast_type_primary;
 
     // Statements & IR CFG
     block = seq("{", repeat(stmt), "}");
@@ -501,9 +474,18 @@ language modelscript {
     try_block_stmt = seq(
       semanticToken("keyword", "try"),
       block,
-      semanticToken("keyword", "catch"),
-      optional(seq("(", field("err_var", ident), ")")),
-      block
+      choice(
+        seq(
+          semanticToken("keyword", "catch"),
+          optional(seq("(", field("err_var", ident), ")")),
+          block,
+          optional(seq(contextual("finally"), block))
+        ),
+        seq(
+          contextual("finally"),
+          block
+        )
+      )
     );
     delete_stmt = seq(
       semanticToken("keyword", "delete"),
@@ -735,18 +717,12 @@ language modelscript {
       ))
     );
 
-    try_expr = seq(
-      semanticToken("keyword", "try"),
-      unary_expr
-    );
-
     await_expr = seq(
       contextual("await"),
       postfix_expr
     );
 
     unary_expr = prec(15, choice(
-      try_expr,
       await_expr,
       seq(choice("-", "!", "~", "*", "**", "&"), unary_expr),
       pow_expr
@@ -788,8 +764,7 @@ language modelscript {
         seq("[", index_args, "]"),
         seq(semanticToken("keyword", "as"), optional("?"), cast_type_ref),
         "++",
-        "--",
-        ".?"
+        "--"
       ))
     ));
 
@@ -806,7 +781,7 @@ language modelscript {
     );
 
     from_query_expr = seq(
-      semanticToken("keyword", "from"),
+      contextual("from"),
       ident,
       semanticToken("keyword", "in"),
       expr,
@@ -910,7 +885,7 @@ language modelscript {
       seq("...", expr),
       seq(field("name", choice(ident, str_lit)), ":", expr)
     );
-    record_lit = seq(optional(type_ref), "{", repeat(seq(record_item, optional(choice(",", ";")))), "}");
+    record_lit = seq(optional(type_primary), "{", repeat(seq(record_item, optional(choice(",", ";")))), "}");
   }
 
   lexicon {
@@ -932,7 +907,6 @@ language modelscript {
     alias("implements", "ar", "تنفيذ");
     alias("for", "ar", "لكل");
     alias("macro", "ar", "ماكرو");
-    alias("function", "ar", "دالة");
     alias("function", "ar", "دالة");
     alias("declare", "ar", "أعلن");
     alias("declare", "ar", "اعلن");
@@ -976,8 +950,6 @@ language modelscript {
     alias(";", "ar", "؛");
 
     // Spanish (es) scoped lexicon (activated via @lang("es"))
-    alias("function", "es", "funcion");
-    alias("function", "es", "función");
     alias("function", "es", "funcion");
     alias("function", "es", "función");
     alias("let", "es", "sea");

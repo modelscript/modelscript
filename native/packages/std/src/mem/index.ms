@@ -21,11 +21,14 @@ export {
   scratchResetPool,
 } from "./arena";
 export { Heap, HeapAllocator } from "./heap";
-export { Box, Rc } from "./box";
+export { Box } from "./box";
 export {
+  RC_FLAG_HAS_DTOR,
+  RC_FLAG_RAW_DTOR,
   Weak,
   rcAlloc,
   rcAllocDtor,
+  rcHasDtor,
   rcRelease,
   rcRetain,
   rcSetRawDtor,

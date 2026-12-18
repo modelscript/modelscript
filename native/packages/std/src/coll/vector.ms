@@ -3,26 +3,23 @@
 // Indexed access is bounds-checked and panics; use `getUnchecked` / `setUnchecked` on hot paths.
 import { alloc } from "@modelscript/std/mem/arena";
 import { Heap } from "@modelscript/std/mem/heap";
-import { rcRetain, rcRelease, rcStrongCount } from "@modelscript/std/mem/rc";
+import { rcHasDtor, rcRetain, rcRelease, rcStrongCount } from "@modelscript/std/mem/rc";
 import { copyBytes, moveBytes } from "@modelscript/std/mem/bytes";
 import { growCapacity } from "@modelscript/std/core/num";
-import { Option, none, some } from "@modelscript/std/core/option";
+import { Iterable, Iterator } from "@modelscript/std/core/iter";
 import { panic } from "@modelscript/std/core/panic";
+import { ElemOwner } from "@modelscript/std/coll/hash-map";
 import { sortBy } from "@modelscript/std/coll/sort";
-
-export const VEC_OWN_NONE: i32 = 0;
-export const VEC_OWN_HEAP: i32 = 1;
-export const VEC_OWN_RC: i32 = 2;
 
 function invokeVecElemDtor(dtor: (usize) => void, ptr: usize): void {
   dtor(ptr);
 }
 
-export class Vector<T> {
+export class Vector<T> implements Iterable<T, VectorIter<T>> {
   data: T*;
   len: isize;
   cap: isize;
-  elemOwner: i32;
+  elemOwner: ElemOwner;
   elemDtor: ((usize) => void)?;
 
   constructor(initCap: isize) {
@@ -31,18 +28,18 @@ export class Vector<T> {
     this.data = alloc(cap * sizeof(T)) as T*;
     this.len = 0;
     this.cap = cap;
-    this.elemOwner = VEC_OWN_NONE;
+    this.elemOwner = ElemOwner.None;
     this.elemDtor = null;
   }
 
   // Enable automatic Heap deallocation of elements on overwrite, truncate, clear, and destructor.
   ownHeapElems(): void {
-    this.elemOwner = VEC_OWN_HEAP;
+    this.elemOwner = ElemOwner.Heap;
   }
 
   // Enable automatic intrusive reference counting (rcRetain on insert, rcRelease on eviction/drop).
   ownRcElems(): void {
-    this.elemOwner = VEC_OWN_RC;
+    this.elemOwner = ElemOwner.Rc;
   }
 
   // Register a custom element destructor invoked before eviction/deallocation.
@@ -57,11 +54,11 @@ export class Vector<T> {
   private releasePtr(p: usize): void {
     if (p == 0) return;
     let dtor = this.elemDtor;
-    if (this.elemOwner == VEC_OWN_HEAP) {
+    if (this.elemOwner == ElemOwner.Heap) {
       if (dtor != null) invokeVecElemDtor(dtor, p);
       Heap.deallocate(p);
-    } else if (this.elemOwner == VEC_OWN_RC) {
-      if (dtor != null && rcStrongCount(p) == 1) invokeVecElemDtor(dtor, p);
+    } else if (this.elemOwner == ElemOwner.Rc) {
+      if (dtor != null && !rcHasDtor(p) && rcStrongCount(p) == 1) invokeVecElemDtor(dtor, p);
       rcRelease(p);
     } else if (dtor != null) {
       invokeVecElemDtor(dtor, p);
@@ -73,7 +70,7 @@ export class Vector<T> {
   }
 
   destructor(): void {
-    if (this.elemOwner != VEC_OWN_NONE || this.elemDtor != null) {
+    if (this.elemOwner != ElemOwner.None || this.elemDtor != null) {
       this.clear();
     }
   }
@@ -92,7 +89,7 @@ export class Vector<T> {
   push(val: T): void {
     this.reserve(1);
     this.data[this.len] = val;
-    if (this.elemOwner == VEC_OWN_RC) {
+    if (this.elemOwner == ElemOwner.Rc) {
       let p = this.readElemPtr(this.len);
       if (p != 0) rcRetain(p);
     }
@@ -123,12 +120,12 @@ export class Vector<T> {
   }
 
   setUnchecked(idx: isize, val: T): void {
-    if (this.elemOwner != VEC_OWN_NONE || this.elemDtor != null) {
+    if (this.elemOwner != ElemOwner.None || this.elemDtor != null) {
       let oldPtr = this.readElemPtr(idx);
       this.data[idx] = val;
       let newPtr = this.readElemPtr(idx);
       if (oldPtr != newPtr) {
-        if (this.elemOwner == VEC_OWN_RC) {
+        if (this.elemOwner == ElemOwner.Rc) {
           if (newPtr != 0) rcRetain(newPtr);
         }
         this.releasePtr(oldPtr);
@@ -138,20 +135,20 @@ export class Vector<T> {
     this.data[idx] = val;
   }
 
-  // Element at `idx`, or `none` when out of range.
-  at(idx: isize): Option<T> {
-    if (idx < 0 || idx >= this.len) return none();
-    return some(this.data[idx]);
+  // Element at `idx`, or `null` when out of range.
+  at(idx: isize): T? {
+    if (idx < 0 || idx >= this.len) return null;
+    return this.data[idx];
   }
 
-  last(): Option<T> {
+  last(): T? {
     return this.at(this.len - 1);
   }
 
-  pop(): Option<T> {
-    if (this.len == 0) return none();
+  pop(): T? {
+    if (this.len == 0) return null;
     this.len -= 1;
-    return some(this.data[this.len]);
+    return this.data[this.len];
   }
 
   // Inserts before `idx` (0..=len), shifting the tail right.
@@ -161,7 +158,7 @@ export class Vector<T> {
     let esz = sizeof(T);
     moveBytes((this.data as usize) + ((idx + 1) * esz) as usize, (this.data as usize) + (idx * esz) as usize, (this.len - idx) * esz);
     this.data[idx] = val;
-    if (this.elemOwner == VEC_OWN_RC) {
+    if (this.elemOwner == ElemOwner.Rc) {
       let p = this.readElemPtr(idx);
       if (p != 0) rcRetain(p);
     }
@@ -213,7 +210,7 @@ export class Vector<T> {
 
   truncate(newLen: isize): void {
     if (newLen >= 0 && newLen < this.len) {
-      if (this.elemOwner != VEC_OWN_NONE || this.elemDtor != null) {
+      if (this.elemOwner != ElemOwner.None || this.elemDtor != null) {
         for (let i = newLen; i < this.len; i += 1) {
           this.releaseElem(i);
         }
@@ -223,7 +220,7 @@ export class Vector<T> {
   }
 
   clear(): void {
-    if (this.elemOwner != VEC_OWN_NONE || this.elemDtor != null) {
+    if (this.elemOwner != ElemOwner.None || this.elemDtor != null) {
       for (let i: isize = 0; i < this.len; i += 1) {
         this.releaseElem(i);
       }
@@ -283,8 +280,35 @@ export class Vector<T> {
   }
 
   // Sorts elements in-place using comparator `cmp(a, b)` (< 0 if a < b).
-  sortBy(cmp: (T, T) => i32): void {
+  sortBy(cmp: (T, T) => i32): void rethrows {
     sortBy<T>(this.data, this.len, cmp);
+  }
+
+  iter(): VectorIter<T> {
+    return new VectorIter<T>(this);
+  }
+}
+
+export class VectorIter<T> implements Iterator<T> {
+  vec: Vector<T>;
+  idx: isize;
+
+  constructor(vec: Vector<T>) {
+    this.vec = vec;
+    this.idx = 0;
+  }
+
+  hasNext(): bool {
+    return this.idx < this.vec.len;
+  }
+
+  next(): T {
+    if (this.idx >= this.vec.len) {
+      panic("VectorIter.next: iterator exhausted" as u8*);
+    }
+    let val: T = this.vec.data[this.idx];
+    this.idx += 1;
+    return val;
   }
 }
 

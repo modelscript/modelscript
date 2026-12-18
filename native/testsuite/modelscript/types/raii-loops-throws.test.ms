@@ -52,7 +52,7 @@ export function test_raii_throws_and_errdefer(): i32 {
   gDestroys = 0;
   gTrace = 0;
   let failed = false;
-  let res = try makeAndMaybeThrow(true) catch (e) {
+  let res = makeAndMaybeThrow(true) catch (e) {
     failed = (e == 42);
   };
   if (!failed) return 1;
@@ -62,7 +62,7 @@ export function test_raii_throws_and_errdefer(): i32 {
 
   gDestroys = 0;
   gTrace = 0;
-  let ok = try makeAndMaybeThrow(false) catch (e) {
+  let ok = makeAndMaybeThrow(false) catch (e) {
     return 4;
   };
   // Move/return elision kept `ok` alive; only `defer` (+10) ran inside makeAndMaybeThrow

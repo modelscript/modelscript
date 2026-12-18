@@ -18,6 +18,7 @@ export const LEX_FLOAT: i32 = 5;
 export const LEX_TEMPLATE: i32 = 6;
 export const LEX_KW_BASE: i32 = 100;
 export const LEX_OP_BASE: i32 = 500;
+export const LEX_PUNCT_BASE: i32 = 1000;
 
 export const LANG_EN: i32 = 1;
 export const LANG_AR: i32 = 2;
@@ -309,33 +310,109 @@ export class DslLexer {
   }
 
   private scanLangDirective(src: StringView): void {
-    // Scan first 512 bytes for `@lang("es,fr")` or `// @lang: es,fr` to activate scoped lexicons
+    // Only recognize `@lang("es,fr")` at top of file outside comments/strings.
     let limit = this.srcLen if this.srcLen < 512 else 512;
+    let b = this.srcPtr as u8*;
     let i = 0;
-    while (i + 6 < limit) {
-      if (
-        ((this.srcPtr as u8*)[i] as i32) == '@' &&
-        ((this.srcPtr as u8*)[i + 1] as i32) == 'l' &&
-        ((this.srcPtr as u8*)[i + 2] as i32) == 'a' &&
-        ((this.srcPtr as u8*)[i + 3] as i32) == 'n' &&
-        ((this.srcPtr as u8*)[i + 4] as i32) == 'g'
-      ) {
-        let j = i + 5;
-        while (j < limit) {
-          let ch = (this.srcPtr as u8*)[j] as i32;
-          if (ch == '\n' || ch == ')') break;
-          if (ch >= 'a' && ch <= 'z') {
-            let ts = j;
-            while (j < limit && ((this.srcPtr as u8*)[j] as i32) >= 'a' && ((this.srcPtr as u8*)[j] as i32) <= 'z') j += 1;
-            this.activeLangMask = this.activeLangMask | dslLangTagToMaskView(src.slice(ts as isize, j as isize));
-          } else {
-            j += 1;
-          }
+    while (i < limit) {
+      let c = b[i] as i32;
+      if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+        i += 1;
+        continue;
+      }
+      if (c == '/' && i + 1 < limit && (b[i + 1] as i32) == '/') {
+        i += 2;
+        while (i < limit && (b[i] as i32) != '\n') i += 1;
+        continue;
+      }
+      if (c == '/' && i + 1 < limit && (b[i + 1] as i32) == '*') {
+        i += 2;
+        while (i + 1 < limit && !((b[i] as i32) == '*' && (b[i + 1] as i32) == '/')) i += 1;
+        if (i + 1 < limit) i += 2;
+        else return;
+        continue;
+      }
+      break;
+    }
+    if (i + 5 < limit && src.slice(i as isize, (i + 5) as isize) == "@lang") {
+      let nextCh = b[i + 5] as i32;
+      if (nextCh != '(' && nextCh != ' ' && nextCh != '\t') return;
+      let j = i + 5;
+      while (j < limit) {
+        let ch = b[j] as i32;
+        if (ch == '\n' || ch == ')') break;
+        if (ch >= 'a' && ch <= 'z') {
+          let ts = j;
+          while (j < limit && (b[j] as i32) >= 'a' && (b[j] as i32) <= 'z') j += 1;
+          this.activeLangMask = this.activeLangMask | dslLangTagToMaskView(src.slice(ts as isize, j as isize));
+        } else {
+          j += 1;
         }
-        return;
+      }
+    }
+  }
+
+  private scanTemplateEnd(start: i32): i32 {
+    let b = this.srcPtr as u8*;
+    let i = start + 1;
+    while (i < this.srcLen) {
+      let tc = b[i] as i32;
+      if (tc == '\\' && i + 1 < this.srcLen) {
+        i += 2;
+        continue;
+      }
+      if (tc == '`') {
+        return i + 1;
+      }
+      if (tc == '$' && i + 1 < this.srcLen && (b[i + 1] as i32) == '{') {
+        i += 2;
+        let braceDepth = 1;
+        while (i < this.srcLen && braceDepth > 0) {
+          let ic = b[i] as i32;
+          if (ic == '/' && i + 1 < this.srcLen && (b[i + 1] as i32) == '/') {
+            i += 2;
+            while (i < this.srcLen && (b[i] as i32) != '\n') i += 1;
+            continue;
+          }
+          if (ic == '/' && i + 1 < this.srcLen && (b[i + 1] as i32) == '*') {
+            i += 2;
+            while (i + 1 < this.srcLen && !((b[i] as i32) == '*' && (b[i + 1] as i32) == '/')) i += 1;
+            if (i + 1 < this.srcLen) i += 2;
+            else i = this.srcLen;
+            continue;
+          }
+          if (ic == '"') {
+            i += 1;
+            while (i < this.srcLen && (b[i] as i32) != '"') {
+              if ((b[i] as i32) == '\\' && i + 1 < this.srcLen) i += 2;
+              else i += 1;
+            }
+            if (i < this.srcLen) i += 1;
+            continue;
+          }
+          if (ic == '\'') {
+            i += 1;
+            if (i < this.srcLen && (b[i] as i32) == '\\' && i + 1 < this.srcLen) i += 2;
+            else if (i < this.srcLen) i += 1;
+            if (i < this.srcLen && (b[i] as i32) == '\'') i += 1;
+            continue;
+          }
+          if (ic == '`') {
+            let subEnd = this.scanTemplateEnd(i);
+            if (subEnd < 0) return -1;
+            i = subEnd;
+            continue;
+          }
+          if (ic == '{') braceDepth += 1;
+          else if (ic == '}') braceDepth -= 1;
+          i += 1;
+        }
+        if (braceDepth > 0) return -1;
+        continue;
       }
       i += 1;
     }
+    return -1;
   }
 
   private tokenizeImpl(): i32 {
@@ -540,8 +617,24 @@ export class DslLexer {
         continue;
       }
       if (c == '.' && i + 1 < this.srcLen && isDigit((this.srcPtr as u8*)[i + 1] as i32)) {
-        let prevKind = ((this.toksPtr + (((this.tokCount - 1) * sizeof(Token)) as usize)) as Token).kind if this.tokCount > 0 else -1;
-        if (prevKind != LEX_IDENT && prevKind != LEX_INT && prevKind != LEX_FLOAT && prevKind != 1041 && prevKind != 1093) {
+        let isTupleIdx = false;
+        if (this.tokCount > 0) {
+          let prevTok = (this.toksPtr + (((this.tokCount - 1) * sizeof(Token)) as usize)) as Token;
+          let prevKind = prevTok.kind;
+          if (
+            prevKind == LEX_IDENT ||
+            prevKind == LEX_INT ||
+            prevKind == LEX_FLOAT ||
+            prevKind == LEX_PUNCT_BASE + ')' ||
+            prevKind == LEX_PUNCT_BASE + ']' ||
+            prevKind == LEX_PUNCT_BASE + '>' ||
+            (prevTok.end - prevTok.start == 1 && ((this.srcPtr as u8*)[prevTok.start] as i32) == '>') ||
+            (prevKind >= LEX_KW_BASE && prevKind < LEX_OP_BASE && this.isContextualTok(prevKind))
+          ) {
+            isTupleIdx = true;
+          }
+        }
+        if (!isTupleIdx) {
           let start = i;
           let j = i + 2;
           while (j < this.srcLen) {
@@ -706,74 +799,15 @@ export class DslLexer {
       }
       if (c == '`') {
         let start = i;
-        i += 1;
-        while (i < this.srcLen) {
-          let tc = (this.srcPtr as u8*)[i] as i32;
-          if (tc == '\\' && i + 1 < this.srcLen) {
-            i += 2;
-            continue;
-          }
-          if (tc == '`') {
-            i += 1;
-            break;
-          }
-          if (tc == '$' && i + 1 < this.srcLen && ((this.srcPtr as u8*)[i + 1] as i32) == '{') {
-            i += 2;
-            let braceDepth = 1;
-            while (i < this.srcLen && braceDepth > 0) {
-              let ic = (this.srcPtr as u8*)[i] as i32;
-              if (ic == '"') {
-                i += 1;
-                while (i < this.srcLen && ((this.srcPtr as u8*)[i] as i32) != '"') {
-                  if (((this.srcPtr as u8*)[i] as i32) == '\\' && i + 1 < this.srcLen) i += 2;
-                  else i += 1;
-                }
-                if (i < this.srcLen) i += 1;
-                continue;
-              }
-              if (ic == '\'') {
-                i += 1;
-                if (i < this.srcLen && ((this.srcPtr as u8*)[i] as i32) == '\\' && i + 1 < this.srcLen) i += 2;
-                else if (i < this.srcLen) i += 1;
-                if (i < this.srcLen && ((this.srcPtr as u8*)[i] as i32) == '\'') i += 1;
-                continue;
-              }
-              if (ic == '`') {
-                i += 1;
-                let subDepth = 0;
-                while (i < this.srcLen) {
-                  let sc = (this.srcPtr as u8*)[i] as i32;
-                  if (sc == '\\' && i + 1 < this.srcLen) {
-                    i += 2;
-                    continue;
-                  }
-                  if (sc == '$' && i + 1 < this.srcLen && ((this.srcPtr as u8*)[i + 1] as i32) == '{') {
-                    subDepth += 1;
-                    i += 2;
-                    continue;
-                  }
-                  if (sc == '}' && subDepth > 0) {
-                    subDepth -= 1;
-                    i += 1;
-                    continue;
-                  }
-                  if (sc == '`' && subDepth == 0) {
-                    i += 1;
-                    break;
-                  }
-                  i += 1;
-                }
-                continue;
-              }
-              if (ic == '{') braceDepth += 1;
-              else if (ic == '}') braceDepth -= 1;
-              i += 1;
-            }
-            continue;
-          }
-          i += 1;
+        let endPos = this.scanTemplateEnd(start);
+        if (endPos < 0) {
+          // Unterminated backtick at EOF: emit invalid punct token so parser reports a clean error
+          this.pushTok(LEX_PUNCT, start, this.srcLen);
+          i = this.srcLen;
+          continue;
         }
-        this.pushTok(LEX_TEMPLATE, start, i);
+        this.pushTok(LEX_TEMPLATE, start, endPos);
+        i = endPos;
         continue;
       }
       if (c == '"') {
@@ -824,10 +858,10 @@ export class DslLexer {
         i += bestLen;
         continue;
       }
-      // Single-char / single-codepoint punctuation encoded as 1000 + first byte
+      // Single-char / single-codepoint punctuation encoded as LEX_PUNCT_BASE + first byte
       let step = 1 if c < 0x80 else utf8SeqLen(c);
       if (i + step > this.srcLen) step = this.srcLen - i;
-      this.pushTok(1000 + c, i, i + step);
+      this.pushTok(LEX_PUNCT_BASE + c, i, i + step);
       i += step;
     }
     if (this.indentEnabled != 0) {
@@ -842,20 +876,15 @@ export class DslLexer {
 }
 
 export function dslLangTagToMaskView(tag: StringView): i32 {
-  if (tag.len == 2) {
-    let a = tag.data[0] as i32;
-    let b = tag.data[1] as i32;
-    if (a == 'e' && b == 'n') return LANG_EN;
-    if (a == 'a' && b == 'r') return LANG_AR;
-    if (a == 'e' && b == 's') return LANG_ES;
-    if (a == 'f' && b == 'r') return LANG_FR;
-    if (a == 'd' && b == 'e') return LANG_DE;
-    if (a == 'j' && b == 'a') return LANG_JA;
-    if (a == 'z' && b == 'h') return LANG_ZH;
-    if (a == 'r' && b == 'u') return LANG_RU;
-  } else if (tag.len == 3 && (tag.data[0] as i32) == 'a' && (tag.data[1] as i32) == 'l' && (tag.data[2] as i32) == 'l') {
-    return LANG_ALL;
-  }
+  if (tag == "en") return LANG_EN;
+  if (tag == "ar") return LANG_AR;
+  if (tag == "es") return LANG_ES;
+  if (tag == "fr") return LANG_FR;
+  if (tag == "de") return LANG_DE;
+  if (tag == "ja") return LANG_JA;
+  if (tag == "zh") return LANG_ZH;
+  if (tag == "ru") return LANG_RU;
+  if (tag == "all") return LANG_ALL;
   return LANG_ALL;
 }
 

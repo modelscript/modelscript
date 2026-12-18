@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// expect-trap
+import { alloc } from "@modelscript/std/mem/arena";
+
+struct IntSlice {
+  data: i32*;
+  len: i32;
+
+  readData(i: i32): i32 {
+    return this.data[i];
+  }
+}
+
+export function main(): i32 {
+  let buf = alloc(16) as i32*;
+  let s = IntSlice { data: buf, len: 4 };
+  return s.readData(-1);
+}

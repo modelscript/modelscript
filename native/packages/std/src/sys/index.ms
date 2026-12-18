@@ -13,3 +13,6 @@ export function getArgument(index: i32, outPtr: usize, maxLen: usize): i32 {
 export function exit(code: i32): void {
   pal.exitProcess(code);
 }
+
+// Note: richer capability modules (`./env`, `./random`, `./time`) are imported by subpath so this
+// barrel remains Stage-0 compilable for `packages/compiler`.

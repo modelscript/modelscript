@@ -3,6 +3,7 @@
 // `if (assertEqual(a, b) != 0) return 1;`. Use `expect*` to fail loudly instead: it prints the failure and exits.
 import { bytesEqual } from "@modelscript/std/mem/bytes";
 import { exitProcess, writeStderr } from "@modelscript/std/sys/pal";
+import { StringView } from "@modelscript/std/text/string-view";
 
 export function assertTrue(cond: bool): i32 {
   if (cond) return 0;
@@ -37,7 +38,16 @@ export function assertBytesEqual(a: usize, b: usize, len: usize): i32 {
 }
 
 // Aborts the process (status 70) with `message` when `cond` is false.
-export function expect(cond: bool, message: u8*): void {
+export function expect(cond: bool, message: StringView): void {
+  if (cond) return;
+  writeStderr("assertion failed: " as usize, 18);
+  if (message.len > 0) writeStderr(message.data as usize, message.len as usize);
+  writeStderr("\n" as usize, 1);
+  exitProcess(70);
+}
+
+// Aborts the process (status 70) with a NUL-terminated C string `message` when `cond` is false.
+export function expectCString(cond: bool, message: u8*): void {
   if (cond) return;
   writeStderr("assertion failed: " as usize, 18);
   let n = 0;

@@ -3,27 +3,35 @@
 // Key type `K` must provide `hash(): u64` and `equals(other: K): bool` (`StringView`, `i64`, `i32`, `u64`, `usize`, or any user struct/class).
 import { alloc } from "@modelscript/std/mem/arena";
 import { Heap } from "@modelscript/std/mem/heap";
-import { rcRetain, rcRelease, rcStrongCount } from "@modelscript/std/mem/rc";
+import { rcHasDtor, rcRetain, rcRelease, rcStrongCount } from "@modelscript/std/mem/rc";
 import { hashInteger } from "@modelscript/std/core/hash";
-import { Iterator } from "@modelscript/std/core/iter";
-import { Option, none, some } from "@modelscript/std/core/option";
+import { Iterable, Iterator } from "@modelscript/std/core/iter";
+import { panic } from "@modelscript/std/core/panic";
 
 export struct HashMapEntry<K, V> {
   key: K;
   value: V;
 }
 
-const SLOT_EMPTY: u8 = 0;
-const SLOT_USED: u8 = 1;
-const SLOT_DELETED: u8 = 2;
+enum SlotState {
+  Empty = 0,
+  Used = 1,
+  Deleted = 2,
+}
 
-export const OWN_NONE: i32 = 0;
-export const OWN_HEAP: i32 = 1;
-export const OWN_RC: i32 = 2;
+export enum ElemOwner {
+  None = 0,
+  Heap = 1,
+  Rc = 2,
+}
 
 function hashTableInitialCap(minCap: isize): isize {
   let cap: isize = 8;
-  while (cap < minCap) cap *= 2;
+  while (cap < minCap) {
+    let doubled = cap * 2;
+    if (doubled <= cap) return cap;
+    cap = doubled;
+  }
   return cap;
 }
 
@@ -31,14 +39,14 @@ function invokeMapValDtor(dtor: (usize) => void, ptr: usize): void {
   dtor(ptr);
 }
 
-export class HashMap<K, V> {
+export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K, V>> {
   states: u8*;
   keys: K*;
   values: V*;
   len: isize;
   used: isize;
   cap: isize;
-  valOwner: i32;
+  valOwner: ElemOwner;
   valDtor: ((usize) => void)?;
 
   constructor(initCap: isize) {
@@ -49,18 +57,18 @@ export class HashMap<K, V> {
     this.len = 0;
     this.used = 0;
     this.cap = cap;
-    this.valOwner = OWN_NONE;
+    this.valOwner = ElemOwner.None;
     this.valDtor = null;
   }
 
   // Enable automatic Heap deallocation of values on overwrite, remove, clear, and destructor.
   ownHeapValues(): void {
-    this.valOwner = OWN_HEAP;
+    this.valOwner = ElemOwner.Heap;
   }
 
   // Enable automatic intrusive reference counting (rcRetain on insert, rcRelease on eviction/drop).
   ownRcValues(): void {
-    this.valOwner = OWN_RC;
+    this.valOwner = ElemOwner.Rc;
   }
 
   // Register a custom element destructor invoked before eviction/deallocation.
@@ -75,11 +83,11 @@ export class HashMap<K, V> {
   private releasePtr(p: usize): void {
     if (p == 0) return;
     let dtor = this.valDtor;
-    if (this.valOwner == OWN_HEAP) {
+    if (this.valOwner == ElemOwner.Heap) {
       if (dtor != null) invokeMapValDtor(dtor, p);
       Heap.deallocate(p);
-    } else if (this.valOwner == OWN_RC) {
-      if (dtor != null && rcStrongCount(p) == 1) invokeMapValDtor(dtor, p);
+    } else if (this.valOwner == ElemOwner.Rc) {
+      if (dtor != null && !rcHasDtor(p) && rcStrongCount(p) == 1) invokeMapValDtor(dtor, p);
       rcRelease(p);
     } else if (dtor != null) {
       invokeMapValDtor(dtor, p);
@@ -91,7 +99,7 @@ export class HashMap<K, V> {
   }
 
   destructor(): void {
-    if (this.valOwner != OWN_NONE || this.valDtor != null) {
+    if (this.valOwner != ElemOwner.None || this.valDtor != null) {
       this.clear();
     }
   }
@@ -101,8 +109,8 @@ export class HashMap<K, V> {
     let i = (key.hash() & (mask as u64)) as isize;
     for (let probes: isize = 0; probes < this.cap; probes += 1) {
       let s = this.states[i];
-      if (s == SLOT_EMPTY) return -1;
-      if (s == SLOT_USED && this.keys[i].equals(key)) return i;
+      if (s == (SlotState.Empty as u8)) return -1;
+      if (s == (SlotState.Used as u8) && this.keys[i].equals(key)) return i;
       i = (i + 1) & mask;
     }
     return -1;
@@ -121,27 +129,32 @@ export class HashMap<K, V> {
     this.cap = newCap;
     this.len = 0;
     this.used = 0;
-    this.valOwner = OWN_NONE;
+    this.valOwner = ElemOwner.None;
     this.valDtor = null;
     for (let i: isize = 0; i < oldCap; i += 1) {
-      if (oldStates[i] == SLOT_USED) this.put(oldKeys[i], oldValues[i]);
+      if (oldStates[i] == (SlotState.Used as u8)) this.put(oldKeys[i], oldValues[i]);
     }
     this.valOwner = savedOwner;
     this.valDtor = savedDtor;
   }
 
   put(key: K, value: V): void {
-    if ((this.used + 1) * 4 > this.cap * 3) {
-      this.rehash(this.cap * 2 if this.len * 2 >= this.cap else this.cap);
+    if (this.used >= this.cap - (this.cap >> 2)) {
+      let nextCap = this.cap;
+      if (this.len >= (this.cap >> 1)) {
+        let doubled = this.cap * 2;
+        if (doubled > this.cap) nextCap = doubled;
+      }
+      this.rehash(nextCap);
     }
     let existing = this.find(key);
     if (existing >= 0) {
-      if (this.valOwner != OWN_NONE || this.valDtor != null) {
+      if (this.valOwner != ElemOwner.None || this.valDtor != null) {
         let oldPtr = this.readSlotPtr(existing);
         this.values[existing] = value;
         let newPtr = this.readSlotPtr(existing);
         if (oldPtr != newPtr) {
-          if (this.valOwner == OWN_RC) {
+          if (this.valOwner == ElemOwner.Rc) {
             if (newPtr != 0) rcRetain(newPtr);
           }
           this.releasePtr(oldPtr);
@@ -153,12 +166,12 @@ export class HashMap<K, V> {
     }
     let mask = this.cap - 1;
     let i = (key.hash() & (mask as u64)) as isize;
-    while (this.states[i] == SLOT_USED) i = (i + 1) & mask;
-    if (this.states[i] == SLOT_EMPTY) this.used += 1;
-    this.states[i] = SLOT_USED;
+    while (this.states[i] == (SlotState.Used as u8)) i = (i + 1) & mask;
+    if (this.states[i] == (SlotState.Empty as u8)) this.used += 1;
+    this.states[i] = SlotState.Used as u8;
     this.keys[i] = key;
     this.values[i] = value;
-    if (this.valOwner == OWN_RC) {
+    if (this.valOwner == ElemOwner.Rc) {
       let newPtr = this.readSlotPtr(i);
       if (newPtr != 0) rcRetain(newPtr);
     }
@@ -169,10 +182,10 @@ export class HashMap<K, V> {
     return this.find(key) >= 0;
   }
 
-  get(key: K): Option<V> {
+  get(key: K): V? {
     let i = this.find(key);
-    if (i < 0) return none();
-    return some(this.values[i]);
+    if (i < 0) return null;
+    return this.values[i];
   }
 
   getOr(key: K, fallback: V): V {
@@ -184,21 +197,21 @@ export class HashMap<K, V> {
   remove(key: K): bool {
     let i = this.find(key);
     if (i < 0) return false;
-    if (this.valOwner != OWN_NONE || this.valDtor != null) {
+    if (this.valOwner != ElemOwner.None || this.valDtor != null) {
       this.releaseSlot(i);
     }
-    this.states[i] = SLOT_DELETED;
+    this.states[i] = SlotState.Deleted as u8;
     this.len -= 1;
     return true;
   }
 
   clear(): void {
-    if (this.valOwner != OWN_NONE || this.valDtor != null) {
+    if (this.valOwner != ElemOwner.None || this.valDtor != null) {
       for (let i: isize = 0; i < this.cap; i += 1) {
-        if (this.states[i] == SLOT_USED) this.releaseSlot(i);
+        if (this.states[i] == (SlotState.Used as u8)) this.releaseSlot(i);
       }
     }
-    for (let i: isize = 0; i < this.cap; i += 1) this.states[i] = SLOT_EMPTY;
+    for (let i: isize = 0; i < this.cap; i += 1) this.states[i] = SlotState.Empty as u8;
     this.len = 0;
     this.used = 0;
   }
@@ -208,7 +221,7 @@ export class HashMap<K, V> {
   }
 
   slotUsed(i: isize): bool {
-    return this.states[i] == SLOT_USED;
+    return this.states[i] == (SlotState.Used as u8);
   }
 
   slotKey(i: isize): K {
@@ -287,16 +300,21 @@ export class HashMapIter<K, V> implements Iterator<HashMapEntry<K, V>> {
   }
 
   private advance(): void {
-    while (this.idx < this.map.cap && this.map.states[this.idx] != SLOT_USED) {
+    while (this.idx < this.map.cap && this.map.states[this.idx] != (SlotState.Used as u8)) {
       this.idx += 1;
     }
   }
 
   hasNext(): bool {
+    this.advance();
     return this.idx < this.map.cap;
   }
 
   next(): HashMapEntry<K, V> {
+    this.advance();
+    if (this.idx >= this.map.cap || !this.map.slotUsed(this.idx)) {
+      panic("HashMapIter.next: iterator exhausted" as u8*);
+    }
     let i = this.idx;
     let entry = HashMapEntry<K, V> { key: this.map.keys[i], value: this.map.values[i] };
     this.idx = i + 1;
@@ -316,16 +334,21 @@ export class HashMapKeyIter<K, V> implements Iterator<K> {
   }
 
   private advance(): void {
-    while (this.idx < this.map.cap && this.map.states[this.idx] != SLOT_USED) {
+    while (this.idx < this.map.cap && this.map.states[this.idx] != (SlotState.Used as u8)) {
       this.idx += 1;
     }
   }
 
   hasNext(): bool {
+    this.advance();
     return this.idx < this.map.cap;
   }
 
   next(): K {
+    this.advance();
+    if (this.idx >= this.map.cap || !this.map.slotUsed(this.idx)) {
+      panic("HashMapKeyIter.next: iterator exhausted" as u8*);
+    }
     let i = this.idx;
     let k: K = this.map.keys[i];
     this.idx = i + 1;
@@ -345,16 +368,21 @@ export class HashMapValueIter<K, V> implements Iterator<V> {
   }
 
   private advance(): void {
-    while (this.idx < this.map.cap && this.map.states[this.idx] != SLOT_USED) {
+    while (this.idx < this.map.cap && this.map.states[this.idx] != (SlotState.Used as u8)) {
       this.idx += 1;
     }
   }
 
   hasNext(): bool {
+    this.advance();
     return this.idx < this.map.cap;
   }
 
   next(): V {
+    this.advance();
+    if (this.idx >= this.map.cap || !this.map.slotUsed(this.idx)) {
+      panic("HashMapValueIter.next: iterator exhausted" as u8*);
+    }
     let i = this.idx;
     let v: V = this.map.values[i];
     this.idx = i + 1;

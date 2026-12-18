@@ -9,7 +9,7 @@ import { printError } from "@modelscript/std/io";
 import { argumentCount, getArgument } from "@modelscript/std/sys";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
-import { emitWasmTier1, setEmitWasmNames } from "./emit/wasm";
+import { emitWasmTier1, setEmitSharedMemory, setEmitWasmNames } from "./emit/wasm";
 import { setEmitBoundsCheck } from "./emit/exprs";
 import { diagError, diagErrorCount, diagReset, diagSetWarningsAsErrors } from "./diag";
 import { setPkgTarget } from "./module/package";
@@ -20,6 +20,7 @@ import { elaborateProgram } from "./elaborate/index";
 import { expandMacros } from "./passes/macros";
 import { deferLowerProgram } from "./passes/defer";
 import { monomorphProgram } from "./passes/monomorph";
+import { lowerScalarOptionals } from "./passes/scalar-opt";
 import { checkEffects } from "./passes/effects";
 import {
   ALLOC_FALLBACK_ARENA,
@@ -105,11 +106,13 @@ export function main(): i32 {
     nextArg = 2;
   }
 
-  // `--lang=ar` selects Arabic type-checker diagnostics; `--check-bounds` enables runtime slice bounds checks.
+  // `--lang=ar` selects Arabic type-checker diagnostics; bounds checks default ON (`--no-bounds-check` opts out).
   let langAr = StringView.fromCString("--lang=ar" as usize);
   let targetPrefix = StringView.fromCString("--target=" as usize);
   let flagCheckBounds = StringView.fromCString("--check-bounds" as usize);
+  let flagNoBoundsCheck = StringView.fromCString("--no-bounds-check" as usize);
   let flagEmitNames = StringView.fromCString("--emit-names" as usize);
+  let flagSharedMemory = StringView.fromCString("--shared-memory" as usize);
   let flagDebug = StringView.fromCString("--debug" as usize);
   let flagExplainAlloc = StringView.fromCString("--explain-alloc" as usize);
   let flagAllocStats = StringView.fromCString("--alloc-stats" as usize);
@@ -128,7 +131,9 @@ export function main(): i32 {
     let arg = readArgStr(i, 128);
     if (arg.equals(langAr)) setCheckDiagLocale(DiagnosticLocale.Ar);
     if (arg.equals(flagCheckBounds)) setEmitBoundsCheck(1);
+    if (arg.equals(flagNoBoundsCheck)) setEmitBoundsCheck(0);
     if (arg.equals(flagEmitNames) || arg.equals(flagDebug)) setEmitWasmNames(true);
+    if (arg.equals(flagSharedMemory)) setEmitSharedMemory(1);
     if (arg.equals(flagExplainAlloc)) setExplainAlloc(true);
     if (arg.equals(flagAllocStats)) setAllocStats(true);
     if (arg.equals(flagWarnRedundantStack)) setWarnRedundantStackGuard(true);
@@ -157,6 +162,7 @@ export function main(): i32 {
     }
     if (arg.equals(flagO) && i + 1 < argc) {
       outPath = readArgStr(i + 1, 512);
+      i += 1;
     }
   }
 
@@ -165,6 +171,7 @@ export function main(): i32 {
   expandMacros(prog);
   elaborateProgram(prog);
   monomorphProgram(prog);
+  lowerScalarOptionals(prog);
   checkEffects(prog);
   if (diagErrorCount() > 0) return 2;
   analyzeAndLowerAllocations(prog);

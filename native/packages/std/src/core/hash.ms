@@ -26,6 +26,11 @@ export class FnvHasher implements Hasher {
     this.state = h;
   }
 
+  // Feeds a fat byte slice into the running hash.
+  writeSlice(bytes: u8[]): void {
+    this.write(bytes.data, bytes.len as usize);
+  }
+
   finish(): u64 {
     return this.state;
   }
@@ -38,6 +43,11 @@ export class FnvHasher implements Hasher {
   hashBytes(data: u8*, len: usize): u64 {
     return hashBytes(data, len);
   }
+
+  // One-shot hash of a fat byte slice, independent of the running state.
+  hashSlice(bytes: u8[]): u64 {
+    return hashSlice(bytes);
+  }
 }
 
 export function hashBytes(data: u8*, len: usize): u64 {
@@ -47,6 +57,10 @@ export function hashBytes(data: u8*, len: usize): u64 {
     h = h * FNV_PRIME;
   }
   return h;
+}
+
+export function hashSlice(bytes: u8[]): u64 {
+  return hashBytes(bytes.data, bytes.len as usize);
 }
 
 export function hashInteger(value: i64): u64 {

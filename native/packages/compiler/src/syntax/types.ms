@@ -31,14 +31,17 @@ import {} from "./exprs";
 
 export extend CstLoweringContext {
   private isTypeCstKind(k: i32): bool {
-    return (
-      k == CST_R_TYPE_REF ||
-      k == CST_R_UNION_MEMBER ||
-      k == CST_R_TYPE_PRIMARY ||
-      k == CST_R_CAST_TYPE_REF ||
-      k == CST_R_CAST_UNION_MEMBER ||
-      k == CST_R_CAST_TYPE_PRIMARY
-    );
+    switch (k) {
+      case CST_R_TYPE_REF:
+      case CST_R_UNION_MEMBER:
+      case CST_R_TYPE_PRIMARY:
+      case CST_R_CAST_TYPE_REF:
+      case CST_R_CAST_UNION_MEMBER:
+      case CST_R_CAST_TYPE_PRIMARY:
+        return true;
+      default:
+        return false;
+    }
   }
 
   lowerTypeRefCst(nodeId: i32): AstNode? {

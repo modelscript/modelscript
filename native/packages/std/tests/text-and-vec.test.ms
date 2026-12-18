@@ -2,7 +2,6 @@
 import { arenaAllocatedBytes, arenaInit, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { fillBytes } from "@modelscript/std/mem/bytes";
 import { Vector, sortVector } from "@modelscript/std/coll/vector";
-import { none, Option, some } from "@modelscript/std/core/option";
 import { FnvHasher } from "@modelscript/std/core/hash";
 import { assertEqual, assertFalse, assertNotEqual, assertTrue } from "@modelscript/std/test/assert";
 import { ByteBuffer, writeToBuffer } from "@modelscript/std/text/byte-buffer";
@@ -22,8 +21,8 @@ export function test_str_methods(): i32 {
 
   let n1: StringView = StringView.fromCString("42" as usize);
   let n2: StringView = StringView.fromCString("-137" as usize);
-  if (assertEqual(try parseI32(n1) catch -1, 42) != 0) return 5;
-  if (assertEqual(try parseI32(n2) catch 0, -137) != 0) return 6;
+  if (assertEqual(parseI32(n1) catch -1, 42) != 0) return 5;
+  if (assertEqual(parseI32(n2) catch 0, -137) != 0) return 6;
   return 0;
 }
 
@@ -42,17 +41,17 @@ export function test_buf_methods_and_option(): i32 {
   if (assertEqual(bin.len, 12) != 0) return 9;
   if (assertEqual((bin.data as i32*)[0], 0x12345678) != 0) return 10;
 
-  let s: Option<i32> = some(99);
-  let n: Option<i32> = none<i32>();
-  if (assertTrue(s.isSome()) != 0) return 2;
-  if (assertFalse(n.isSome()) != 0) return 3;
-  if (assertEqual(s.unwrapOr(-1), 99) != 0) return 4;
-  if (assertEqual(n.unwrapOr(-1), -1) != 0) return 5;
+  let s: i32? = 99;
+  let n: i32? = null;
+  if (assertTrue(s != null) != 0) return 2;
+  if (assertFalse(n != null) != 0) return 3;
+  if (assertEqual(s ?? -1, 99) != 0) return 4;
+  if (assertEqual(n ?? -1, -1) != 0) return 5;
 
-  let sf: Option<f64> = some(2.5);
-  let nf: Option<f64> = none<f64>();
-  if (assertEqual(sf.unwrapOr(0.0), 2.5) != 0) return 6;
-  if (assertEqual(nf.unwrapOr(1.25), 1.25) != 0) return 7;
+  let sf: f64? = 2.5;
+  let nf: f64? = null;
+  if (assertEqual(sf ?? 0.0, 2.5) != 0) return 6;
+  if (assertEqual(nf ?? 1.25, 1.25) != 0) return 7;
 
   let h: FnvHasher = FnvHasher.new();
   let h1: u64 = h.hashBytes("hello" as u8*, 5);

@@ -122,6 +122,27 @@ export function glrLoadTablesBlob(blob: StringView, outTermMap: usize*): usize {
   let actNz = readU32(blobPtr, 7);
   let gotoNz = readU32(blobPtr, 8);
 
+  if (
+    numStates <= 0 ||
+    numTerms <= 0 ||
+    numNonTerms < 0 ||
+    numProds < 0 ||
+    conflictLen < 0 ||
+    actNz < 0 ||
+    gotoNz < 0
+  ) return 0;
+
+  let totalWords: i64 =
+    9i64 +
+    ((numStates as i64) + 1i64) +
+    (actNz as i64) * 2i64 +
+    ((numStates as i64) + 1i64) +
+    (gotoNz as i64) * 2i64 +
+    (numProds as i64) * 3i64 +
+    (conflictLen as i64) +
+    (numTerms as i64);
+  if (totalWords < 9i64 || totalWords * 4i64 > (blobLen as i64)) return 0;
+
   let tblPtr = alloc(sizeof(GlrTableView));
   let tbl = tblPtr as GlrTableView;
   tbl.numStates = numStates;
@@ -141,9 +162,11 @@ export function glrLoadTablesBlob(blob: StringView, outTermMap: usize*): usize {
   for (let s = 0; s < numStates; s++) {
     let rStart = readU32(blobPtr, actRowBase + s);
     let rEnd = readU32(blobPtr, actRowBase + s + 1);
+    if (rStart < 0 || rEnd < rStart || rEnd > actNz) return 0;
     for (let k = rStart; k < rEnd; k++) {
       let col = readU32(blobPtr, actPairBase + k * 2);
       let val = readU32(blobPtr, actPairBase + k * 2 + 1);
+      if (col < 0 || col >= numTerms) return 0;
       writeU32(tbl.actionPtr, s * numTerms + col, val);
     }
   }
@@ -153,9 +176,11 @@ export function glrLoadTablesBlob(blob: StringView, outTermMap: usize*): usize {
   for (let s = 0; s < numStates; s++) {
     let rStart = readU32(blobPtr, gotoRowBase + s);
     let rEnd = readU32(blobPtr, gotoRowBase + s + 1);
+    if (rStart < 0 || rEnd < rStart || rEnd > gotoNz) return 0;
     for (let k = rStart; k < rEnd; k++) {
       let col = readU32(blobPtr, gotoPairBase + k * 2);
       let val = readU32(blobPtr, gotoPairBase + k * 2 + 1);
+      if (col < 0 || col >= numNonTerms) return 0;
       writeU32(tbl.gotoPtr, s * numNonTerms + col, val);
     }
   }

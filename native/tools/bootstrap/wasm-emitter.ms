@@ -96,7 +96,7 @@ export struct EmitState {
 }
 
 export function newBuf(cap: i32): usize {
-  let bPtr = alloc(16);
+  let bPtr = alloc(sizeof(ByteBuf));
   let b = changetype<ByteBuf>(bPtr);
   b.data = alloc(cap);
   b.len = 0;
@@ -235,7 +235,7 @@ function scanFnScratchFlags(nodePtr: usize, depth: i32): i32 {
   if (k == NK_RECORD_LIT || k == NK_ARRAY_LIT || (k == NK_UNARY && n.op == 999)) {
     fl = fl | 1;
   }
-  if (k == NK_CALL && n.resolvedIdx == -22) {
+  if (k == NK_CALL && (n.resolvedIdx == -22 || n.resolvedIdx == -23 || n.resolvedIdx == -24 || n.resolvedIdx == -25)) {
     fl = fl | 4;
   }
   if (n.left != 0) fl = fl | scanFnScratchFlags(n.left, depth + 1);
@@ -820,6 +820,42 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       emitByte(b, 0x20); emitU32(b, st.casOldLocal); // local.get casOld
       return;
     }
+    if (node.resolvedIdx == -23 || node.resolvedIdx == -24 || node.resolvedIdx == -25) {
+      // Stage-0 single-threaded atomicAdd (-23) / atomicSub (-24) / atomicOr (-25): returns old value
+      let a0 = node.firstChild;
+      let a1 = (a0 != 0 ? changetype<AstNode>(a0).next : 0);
+      let a2 = (a1 != 0 ? changetype<AstNode>(a1).next : 0);
+      emitExpr(st, a0);
+      emitByte(b, 0x21); emitU32(b, st.casPtrLocal);
+      emitExpr(st, a1);
+      emitByte(b, 0x21); emitU32(b, st.casDesLocal);
+      if (a2 != 0 && changetype<AstNode>(a2).kind != NK_INT) {
+        emitExpr(st, a2);
+        emitByte(b, 0x1a);
+      }
+      emitByte(b, 0x20); emitU32(b, st.casPtrLocal);
+      emitByte(b, 0x28); emitU32(b, 2); emitU32(b, 0);
+      emitByte(b, 0x21); emitU32(b, st.casOldLocal);
+      emitByte(b, 0x20); emitU32(b, st.casPtrLocal);
+      emitByte(b, 0x20); emitU32(b, st.casOldLocal);
+      emitByte(b, 0x20); emitU32(b, st.casDesLocal);
+      if (node.resolvedIdx == -23) emitByte(b, 0x6a); // i32.add
+      else if (node.resolvedIdx == -24) emitByte(b, 0x6b); // i32.sub
+      else emitByte(b, 0x72); // i32.or
+      emitByte(b, 0x36); emitU32(b, 2); emitU32(b, 0); // i32.store
+      emitByte(b, 0x20); emitU32(b, st.casOldLocal);
+      return;
+    }
+    if (node.resolvedIdx == -55) {
+      // Stage-0 no-op stub for callIndirect1 / unused Fn-local dtor calls
+      let ac = node.firstChild;
+      while (ac != 0) {
+        emitExpr(st, ac);
+        if (changetype<AstNode>(ac).resolvedType != TY_VOID) emitByte(b, 0x1a);
+        ac = changetype<AstNode>(ac).next;
+      }
+      return;
+    }
     if (node.resolvedIdx == -54) {
       // Stage-0 threadId() -> i32.const 0
       emitByte(b, 0x41); emitI32(b, 0);
@@ -1328,6 +1364,8 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
           let rNode = changetype<AstNode>(d.right);
           if (rNode.kind == NK_INT) {
             initVal = rNode.intVal;
+          } else if (rNode.kind == NK_BOOL) {
+            initVal = rNode.intVal;
           } else if (rNode.kind == NK_UNARY && rNode.op == TK_MINUS && rNode.left != 0 && changetype<AstNode>(rNode.left).kind == NK_INT) {
             initVal = 0 - changetype<AstNode>(rNode.left).intVal;
           }
@@ -1430,7 +1468,7 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
           }
         }
         let nextScratch: i32 = d.intVal;
-        let stPtr = alloc(128);
+        let stPtr = alloc(sizeof(EmitState));
         let st = changetype<EmitState>(stPtr);
         if (i32ScratchCnt > 0) {
           emitU32(bodyBuf, i32ScratchCnt);

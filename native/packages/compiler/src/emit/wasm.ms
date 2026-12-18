@@ -3,18 +3,49 @@
 import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { AstNode, NodeKind } from "../ir/ast";
-import { BUILTIN_STACK_ALLOC, TY_F32, TY_F64, TY_I64, TY_NEVER, TY_U64, TY_VOID } from "../ir/types";
+import {
+  BUILTIN_ATOMIC_MAX,
+  BUILTIN_ATOMIC_MIN,
+  BUILTIN_CALL_INDIRECT1,
+  BUILTIN_CALL_INDIRECT_RANGE,
+  BUILTIN_FN_ADDR,
+  BUILTIN_STACK_ALLOC,
+  BUILTIN_THREAD_SPAWN,
+  isStructId,
+  TY_F32,
+  TY_F64,
+  TY_I64,
+  TY_NEVER,
+  TY_U64,
+  TY_V128,
+  TY_F32X4,
+  TY_F64X2,
+  TY_I32X4,
+  TY_VOID,
+  unwrapNullable,
+} from "../ir/types";
 import { emitI32, emitI64, emitName, emitSection, emitStackAllocBody, EmitState, emitU32, nodeInt64Val, wasmValType } from "./encode";
 import { getEmitBoundsCheck, scanWasmConcFlags } from "./exprs";
 
-let emitWasmNames: i32 = 0;
+let emitWasmNames: bool = false;
+let emitSharedMemory: i32 = 0;
 
 export function setEmitWasmNames(enabled: bool): void {
-  emitWasmNames = 1 if enabled else 0;
+  emitWasmNames = enabled;
+}
+
+export function setEmitSharedMemory(v: i32): void {
+  emitSharedMemory = v;
+}
+
+export function getEmitSharedMemory(): i32 {
+  return emitSharedMemory;
 }
 import {
   emitElementSection,
   emitFnType,
+  emitFnTypeMultiVal2I32,
+  emitFnTypeSkippingFirstParam,
   emitIndirectTableExport,
   emitTableSection,
 } from "./stmts";
@@ -30,6 +61,7 @@ class TypeInterner {
   hashes: i32*;
   buckets: i32*;
   hashMask: i32;
+  cap: i32;
   count: i32;
 
   constructor(maxTypes: i32) {
@@ -46,7 +78,38 @@ class TypeInterner {
       this.buckets[i] = -1;
     }
     this.hashMask = hashCap - 1;
+    this.cap = cap;
     this.count = 0;
+  }
+
+  grow(): void {
+    let newCap = this.cap * 2;
+    let newHashCap = (this.hashMask + 1) * 2;
+    let newOffs = alloc(newCap * 4) as i32*;
+    let newLens = alloc(newCap * 4) as i32*;
+    let newHashes = alloc(newCap * 4) as i32*;
+    let newBuckets = alloc(newHashCap * 4) as i32*;
+    let newMask = newHashCap - 1;
+    for (let i = 0; i < newHashCap; i += 1) {
+      newBuckets[i] = -1;
+    }
+    for (let i = 0; i < this.count; i += 1) {
+      newOffs[i] = this.offs[i];
+      newLens[i] = this.lens[i];
+      let h = this.hashes[i];
+      newHashes[i] = h;
+      let s = h & newMask;
+      while (newBuckets[s] >= 0) {
+        s = (s + 1) & newMask;
+      }
+      newBuckets[s] = i;
+    }
+    this.offs = newOffs;
+    this.lens = newLens;
+    this.hashes = newHashes;
+    this.buckets = newBuckets;
+    this.hashMask = newMask;
+    this.cap = newCap;
   }
 
   internTmp(): i32 {
@@ -75,6 +138,13 @@ class TypeInterner {
       }
       slot = (slot + 1) & this.hashMask;
     }
+    if (this.count >= this.cap || (this.count + 1) * 2 >= (this.hashMask + 1)) {
+      this.grow();
+      slot = h32 & this.hashMask;
+      while (this.buckets[slot] >= 0) {
+        slot = (slot + 1) & this.hashMask;
+      }
+    }
     let idx = this.count;
     this.offs[idx] = this.sigBuf.len as i32;
     this.lens[idx] = len;
@@ -88,6 +158,18 @@ class TypeInterner {
   internFn(fnNode: AstNode): i32 {
     this.tmpBuf.clear();
     emitFnType(this.tmpBuf, fnNode);
+    return this.internTmp();
+  }
+
+  internFnMultiVal2I32(fnNode: AstNode): i32 {
+    this.tmpBuf.clear();
+    emitFnTypeMultiVal2I32(this.tmpBuf, fnNode);
+    return this.internTmp();
+  }
+
+  internFnSkipFirst(fnNode: AstNode): i32 {
+    this.tmpBuf.clear();
+    emitFnTypeSkippingFirstParam(this.tmpBuf, fnNode);
     return this.internTmp();
   }
 
@@ -115,7 +197,7 @@ function fnUsesStackAlloc(
   let k = node.kind;
   if (k == NodeKind.Call) {
     let idx = node.resolvedIdx;
-    if (idx == BUILTIN_STACK_ALLOC || idx == -55 || idx == -56) return true;
+    if (idx == BUILTIN_STACK_ALLOC || idx == BUILTIN_CALL_INDIRECT1 || idx == BUILTIN_CALL_INDIRECT_RANGE) return true;
     if (idx >= 0 && idx < totalFns && (fnRetValFlags[idx] as i32) != 0) return true;
   } else if (k == NodeKind.RecordLit && node.op == 1) {
     return true;
@@ -170,7 +252,7 @@ function fnUsesRmw(node: AstNode?, checkBounds: i32, depth: i32): bool {
   if (node == null) return false;
   if (depth > 512) return true;
   let k = node.kind;
-  if (k == NodeKind.Call && (node.resolvedIdx == -50 || node.resolvedIdx == -51)) return true;
+  if (k == NodeKind.Call && (node.resolvedIdx == BUILTIN_ATOMIC_MIN || node.resolvedIdx == BUILTIN_ATOMIC_MAX)) return true;
   if (checkBounds != 0 && k == NodeKind.Index && node.op == 1) return true;
   if (fnUsesRmw(node.left, checkBounds, depth + 1)) return true;
   if (fnUsesRmw(node.right, checkBounds, depth + 1)) return true;
@@ -205,7 +287,7 @@ extend EmitState {
       b.writeByte(0x04); b.writeByte(0x40); // if (void)
       this.blockDepth += 1;
 
-      let s = body.firstChild if body != null else null;
+      let s = body?.firstChild;
       let emitting = false;
       while (s != null) {
         if (s.kind == NodeKind.Label) {
@@ -241,6 +323,251 @@ function isDeclManagedWasm(checkCtx: CheckContext?, decl: AstNode): bool {
   return decl.kind == NodeKind.Class;
 }
 
+function emitLazyThreadStackInit(
+  b: ByteBuffer,
+  spGlobalIdx: i32,
+  spLimitGlobalIdx: i32,
+  stackBase: i32,
+  tidFnIdx: i32
+): void {
+  b.writeByte(0x23); emitU32(b, spGlobalIdx);
+  b.writeByte(0x45); // i32.eqz
+  b.writeByte(0x04); b.writeByte(0x40); // if (void)
+  b.writeByte(0x41); emitI32(b, stackBase);
+  b.writeByte(0x10); emitU32(b, tidFnIdx); // call host_thread_id
+  b.writeByte(0x41); emitI32(b, 65536);
+  b.writeByte(0x6c); // i32.mul
+  b.writeByte(0x6a); // i32.add
+  b.writeByte(0x24); emitU32(b, spGlobalIdx);
+  b.writeByte(0x23); emitU32(b, spGlobalIdx);
+  b.writeByte(0x41); emitI32(b, 65536);
+  b.writeByte(0x6a); // i32.add
+  b.writeByte(0x24); emitU32(b, spLimitGlobalIdx);
+  b.writeByte(0x0b); // end if
+}
+
+function svContains(hay: StringView, needle: StringView): bool {
+  let hlen = hay.len as i32;
+  let nlen = needle.len as i32;
+  if (nlen <= 0 || nlen > hlen) return false;
+  let limit = hlen - nlen;
+  let i = 0;
+  while (i <= limit) {
+    let ok = true;
+    let j = 0;
+    while (j < nlen) {
+      if (hay.data[i + j] != needle.data[j]) {
+        ok = false;
+        break;
+      }
+      j += 1;
+    }
+    if (ok) return true;
+    i += 1;
+  }
+  return false;
+}
+
+function isVtableHelperName(name: StringView): bool {
+  return svContains(name, StringView.fromCString("__vtab_" as usize)) ||
+    svContains(name, StringView.fromCString("__vdisp_" as usize)) ||
+    svContains(name, StringView.fromCString("__vfn_" as usize));
+}
+
+function is2I32ValueStruct(firstStruct: usize, ty: i32): bool {
+  let uTy = unwrapNullable(ty);
+  if (firstStruct == 0 || !isStructId(uTy)) return false;
+  let targetId = uTy - 100; // TY_STRUCT_BASE
+  let sc = firstStruct;
+  while (sc != 0) {
+    let si = sc as StructInfo;
+    if (si.id == targetId) {
+      if (si.isValue == 0 || si.isPacked != 0 || si.isManaged != 0 || si.size != 8) return false;
+      let count = 0;
+      let sawOff0 = false;
+      let sawOff4 = false;
+      let fp = si.firstField;
+      while (fp != 0) {
+        let fi = fp as FieldInfo;
+        if (fi.isInline != 0 || fi.size != 4 || wasmValType(fi.typeId) != 0x7f) return false;
+        if (fi.offset == 0) sawOff0 = true;
+        else if (fi.offset == 4) sawOff4 = true;
+        else return false;
+        count += 1;
+        fp = fi.next;
+      }
+      return count == 2 && sawOff0 && sawOff4;
+    }
+    sc = si.next;
+  }
+  return false;
+}
+
+function markAddrTakenFns(
+  node: AstNode?,
+  addrTaken: u8*,
+  totalFns: i32,
+  importCount: i32,
+  threadShift: i32,
+  depth: i32
+): void {
+  if (node == null || depth > 512) return;
+  let k = node.kind;
+  if (k == NodeKind.Call) {
+    if (node.resolvedIdx == BUILTIN_FN_ADDR) {
+      let fi = node.intVal;
+      if (threadShift > 0 && fi >= importCount) fi += threadShift;
+      if (fi >= 0 && fi < totalFns) addrTaken[fi] = 1 as u8;
+    } else if (node.resolvedIdx == BUILTIN_THREAD_SPAWN) {
+      let a0 = node.firstChild;
+      if (a0 != null && a0.kind == NodeKind.Ident) {
+        let wi = a0.resolvedIdx;
+        if (threadShift > 0 && wi >= importCount) wi += threadShift;
+        if (wi >= 0 && wi < totalFns) addrTaken[wi] = 1 as u8;
+      }
+    }
+  }
+  markAddrTakenFns(node.left, addrTaken, totalFns, importCount, threadShift, depth + 1);
+  markAddrTakenFns(node.right, addrTaken, totalFns, importCount, threadShift, depth + 1);
+  if (k != NodeKind.Jump && k != NodeKind.Program && k != NodeKind.Fn) {
+    markAddrTakenFns(node.extra, addrTaken, totalFns, importCount, threadShift, depth + 1);
+  }
+  let c = node.firstChild;
+  while (c != null) {
+    markAddrTakenFns(c, addrTaken, totalFns, importCount, threadShift, depth + 1);
+    c = c.next;
+  }
+}
+
+function fnCallsMultiVal(
+  node: AstNode?,
+  multiValFlags: u8*,
+  totalFns: i32,
+  importCount: i32,
+  threadShift: i32,
+  depth: i32
+): bool {
+  if (node == null || depth > 512) return false;
+  let k = node.kind;
+  if (k == NodeKind.Call && node.resolvedIdx >= 0) {
+    let ci = node.resolvedIdx;
+    if (threadShift > 0 && ci >= importCount) ci += threadShift;
+    if (ci >= 0 && ci < totalFns && (multiValFlags[ci] as i32) != 0) return true;
+  }
+  if (fnCallsMultiVal(node.left, multiValFlags, totalFns, importCount, threadShift, depth + 1)) return true;
+  if (fnCallsMultiVal(node.right, multiValFlags, totalFns, importCount, threadShift, depth + 1)) return true;
+  if (k != NodeKind.Jump && k != NodeKind.Program && k != NodeKind.Fn) {
+    if (fnCallsMultiVal(node.extra, multiValFlags, totalFns, importCount, threadShift, depth + 1)) return true;
+  }
+  let c = node.firstChild;
+  while (c != null) {
+    if (fnCallsMultiVal(c, multiValFlags, totalFns, importCount, threadShift, depth + 1)) return true;
+    c = c.next;
+  }
+  return false;
+}
+
+function writeI32LE(b: ByteBuffer, val: i32): void {
+  b.writeByte(val & 0xff);
+  b.writeByte((val >> 8) & 0xff);
+  b.writeByte((val >> 16) & 0xff);
+  b.writeByte((val >> 24) & 0xff);
+}
+
+function collectVtableData(
+  node: AstNode?,
+  vtabDataAddrs: i32*,
+  totalFns: i32,
+  importCount: i32,
+  threadShift: i32,
+  dataBuf: ByteBuffer,
+  depth: i32
+): void {
+  if (node == null || depth > 512) return;
+  let k = node.kind;
+  if (k == NodeKind.Call && node.resolvedIdx >= 0) {
+    let ci = node.resolvedIdx;
+    if (threadShift > 0 && ci >= importCount) ci += threadShift;
+    if (ci >= 0 && ci < totalFns && vtabDataAddrs[ci] == -1) {
+      while ((dataBuf.len & 3) != 0) dataBuf.writeByte(0);
+      let vtAddr = 1024 + (dataBuf.len as i32);
+      vtabDataAddrs[ci] = vtAddr;
+      let arg = node.firstChild;
+      if (arg == null) {
+        writeI32LE(dataBuf, 0);
+      } else {
+        while (arg != null) {
+          if (arg.kind == NodeKind.Call && arg.resolvedIdx == BUILTIN_FN_ADDR) {
+            let fi = arg.intVal;
+            if (threadShift > 0 && fi >= importCount) fi += threadShift;
+            writeI32LE(dataBuf, fi);
+          } else {
+            writeI32LE(dataBuf, 0);
+          }
+          arg = arg.next;
+        }
+      }
+      return;
+    }
+  }
+  collectVtableData(node.left, vtabDataAddrs, totalFns, importCount, threadShift, dataBuf, depth + 1);
+  collectVtableData(node.right, vtabDataAddrs, totalFns, importCount, threadShift, dataBuf, depth + 1);
+  if (k != NodeKind.Jump && k != NodeKind.Program && k != NodeKind.Fn) {
+    collectVtableData(node.extra, vtabDataAddrs, totalFns, importCount, threadShift, dataBuf, depth + 1);
+  }
+  let c = node.firstChild;
+  while (c != null) {
+    collectVtableData(c, vtabDataAddrs, totalFns, importCount, threadShift, dataBuf, depth + 1);
+    c = c.next;
+  }
+}
+
+function collectLocalNames(
+  node: AstNode?,
+  namePtrs: usize*,
+  nameLens: i32*,
+  seen: u8*,
+  maxLocs: i32,
+  depth: i32
+): void {
+  if (node == null || depth > 512) return;
+  let k = node.kind;
+  if (k == NodeKind.Let) {
+    let idx = node.resolvedIdx;
+    if (idx >= 0 && idx < maxLocs && node.namePtr != 0 && node.nameLen > 0 && (seen[idx] as i32) == 0) {
+      namePtrs[idx] = node.namePtr;
+      nameLens[idx] = node.nameLen;
+      seen[idx] = 1 as u8;
+    }
+  }
+  collectLocalNames(node.left, namePtrs, nameLens, seen, maxLocs, depth + 1);
+  collectLocalNames(node.right, namePtrs, nameLens, seen, maxLocs, depth + 1);
+  if (k != NodeKind.Jump && k != NodeKind.Program && k != NodeKind.Fn) {
+    collectLocalNames(node.extra, namePtrs, nameLens, seen, maxLocs, depth + 1);
+  }
+  let c = node.firstChild;
+  while (c != null) {
+    collectLocalNames(c, namePtrs, nameLens, seen, maxLocs, depth + 1);
+    c = c.next;
+  }
+}
+
+function setSyntheticLocalName(
+  namePtrs: usize*,
+  nameLens: i32*,
+  seen: u8*,
+  maxLocs: i32,
+  idx: i32,
+  ptr: usize,
+  len: i32
+): void {
+  if (idx >= 0 && idx < maxLocs && (seen[idx] as i32) == 0) {
+    namePtrs[idx] = ptr;
+    nameLens[idx] = len;
+    seen[idx] = 1 as u8;
+  }
+}
+
 // memFlags: bit0 = shared memory (threads), bit1 = import memory, bit2 = library mode.
 function emitWasmModule(
   prog: AstNode,
@@ -249,40 +576,49 @@ function emitWasmModule(
   wasmGc: i32,
   customHeapBase: i32
 ): ByteBuffer {
-  let sharedMem = 1 if (memFlags & 1) != 0 else 0;
-  let importMem = 1 if (memFlags & 3) != 0 else 0;
-  let libMode = 1 if (memFlags & 4) != 0 else 0;
-  let omitMemExport = 1 if (importMem != 0 && libMode != 0) else 0;
+  let sharedMem = (memFlags & 1) != 0;
+  let importMem = (memFlags & 3) != 0;
+  let libMode = (memFlags & 4) != 0;
+  let omitMemExport = importMem && libMode;
   let outPtr = new ByteBuffer(65536);
 
-  let symCount = 0;
-  if (checkCtx != null) {
-    symCount = checkCtx.symBlockCount;
-  }
+  let symCount = checkCtx?.symBlockCount ?? 0;
   let extraSymFns = 6 if symCount > 0 else 0;
 
   outPtr.writeByte(0x00); outPtr.writeByte(0x61); outPtr.writeByte(0x73); outPtr.writeByte(0x6d);
   outPtr.writeByte(0x01); outPtr.writeByte(0x00); outPtr.writeByte(0x00); outPtr.writeByte(0x00);
 
+  let hasVtabFn = false;
+  let hasVdispFn = false;
+  let dv = prog.firstChild;
+  while (dv != null) {
+    if (dv.kind == NodeKind.Fn && !dv.isDeclare()) {
+      let dvn = dv.nameView();
+      if (svContains(dvn, StringView.fromCString("__vtab_" as usize))) hasVtabFn = true;
+      else if (svContains(dvn, StringView.fromCString("__vdisp_" as usize))) hasVdispFn = true;
+    }
+    dv = dv.next;
+  }
+
   let concFlags = scanWasmConcFlags(prog, 0);
-  let usesSharedThreads = 1 if (sharedMem != 0 && (concFlags & 2) != 0) else 0;
-  let emitTable = 1 if ((concFlags & 1) != 0 || usesSharedThreads != 0) else 0;
-  let threadImpCount = 2 if usesSharedThreads != 0 else 0;
+  let usesSharedThreads = sharedMem;
+  let emitTable = (concFlags & 1) != 0 || usesSharedThreads || hasVdispFn;
+  let threadImpCount = 2 if usesSharedThreads else 0;
 
   let totalFns = extraSymFns;
   let defFns = extraSymFns;
   let importCount = 0;
   let globalCount = 0;
-  let exportCount = (0 if omitMemExport != 0 else 1) + extraSymFns + emitTable;
+  let exportCount = (0 if omitMemExport else 1) + extraSymFns + (1 if emitTable else 0);
 
   let gcStructCount = 0;
   let d = prog.firstChild;
   while (d != null) {
     if (d.kind == NodeKind.Fn) {
       totalFns += 1;
-      if ((d.op & 2) != 0) importCount += 1;
+      if (d.isDeclare()) importCount += 1;
       else defFns += 1;
-      if ((d.op & 1) != 0) exportCount += 1;
+      if (d.isExport()) exportCount += 1;
     } else if (d.kind == NodeKind.GlobalLet) {
       globalCount += 1;
     } else if (wasmGc != 0 && (d.kind == NodeKind.Class || d.kind == NodeKind.Struct || d.kind == NodeKind.Entity || d.kind == NodeKind.Metaclass) && isDeclManagedWasm(checkCtx, d)) {
@@ -292,10 +628,60 @@ function emitWasmModule(
   }
 
   let totalWithThreads = totalFns + threadImpCount;
+  let metaFnCount = totalWithThreads;
+  let metaAllocCount = metaFnCount if metaFnCount > 0 else 1;
   let fnRetValFlagsCount = totalFns;
   let fnRetValFlags = alloc((fnRetValFlagsCount if fnRetValFlagsCount > 0 else 1) as usize) as u8*;
   for (let fi = 0; fi < fnRetValFlagsCount; fi += 1) {
     fnRetValFlags[fi] = 0 as u8;
+  }
+  let vtabDataAddrs: i32* = alloc((metaAllocCount * 4) as usize) as i32*;
+  let vdispTypeIndices: i32* = alloc((metaAllocCount * 4) as usize) as i32*;
+  let multiValFlags: u8* = alloc(metaAllocCount as usize) as u8*;
+  let addrTaken: u8* = alloc(metaAllocCount as usize) as u8*;
+  for (let mi = 0; mi < metaAllocCount; mi += 1) {
+    vtabDataAddrs[mi] = 0;
+    vdispTypeIndices[mi] = -1;
+    multiValFlags[mi] = 0 as u8;
+    addrTaken[mi] = 0 as u8;
+  }
+  let firstStructPtr = checkCtx?.firstStruct ?? 0;
+  let anyMultiVal = false;
+  if (metaFnCount > 0) {
+    d = prog.firstChild;
+    while (d != null) {
+      if (d.kind == NodeKind.Fn && !d.isDeclare()) {
+        markAddrTakenFns(d.right, addrTaken, metaFnCount, importCount, threadImpCount, 0);
+      } else if (d.kind == NodeKind.GlobalLet && d.right != null) {
+        markAddrTakenFns(d.right, addrTaken, metaFnCount, importCount, threadImpCount, 0);
+      }
+      d = d.next;
+    }
+    d = prog.firstChild;
+    while (d != null) {
+      if (d.kind == NodeKind.Fn && !d.isDeclare()) {
+        let wIdx = d.resolvedIdx + threadImpCount;
+        let dn = d.nameView();
+        let isVt = isVtableHelperName(dn);
+        if (hasVtabFn && svContains(dn, StringView.fromCString("__vtab_" as usize)) && wIdx >= 0 && wIdx < metaFnCount) {
+          vtabDataAddrs[wIdx] = -1;
+        }
+        if (
+          !d.isExport() &&
+          d.extLen == 0 &&
+          (d.intVal64 as i32) == 8 &&
+          !isVt &&
+          wIdx >= 0 &&
+          wIdx < metaFnCount &&
+          (addrTaken[wIdx] as i32) == 0 &&
+          is2I32ValueStruct(firstStructPtr, d.resolvedType)
+        ) {
+          multiValFlags[wIdx] = 1 as u8;
+          anyMultiVal = true;
+        }
+      }
+      d = d.next;
+    }
   }
   let fnTypeIndices = alloc(((totalWithThreads if totalWithThreads > 0 else 1) * 4) as usize) as i32*;
   let interner = new TypeInterner(totalWithThreads + 5);
@@ -303,20 +689,28 @@ function emitWasmModule(
   // 1. Type section (deduplicated function signatures, followed by optional WASM-GC struct types)
   d = prog.firstChild;
   while (d != null) {
-    if (d.kind == NodeKind.Fn && (d.op & 2) != 0) {
+    if (d.kind == NodeKind.Fn && d.isDeclare()) {
       fnTypeIndices[d.resolvedIdx] = interner.internFn(d);
     }
     d = d.next;
   }
-  if (usesSharedThreads != 0) {
+  if (usesSharedThreads) {
     // host_thread_spawn: (i32, i32) -> i32; host_thread_id: () -> i32
     fnTypeIndices[importCount] = interner.internI32Sig(2);
     fnTypeIndices[importCount + 1] = interner.internI32Sig(0);
   }
   d = prog.firstChild;
   while (d != null) {
-    if (d.kind == NodeKind.Fn && (d.op & 2) == 0) {
-      fnTypeIndices[d.resolvedIdx + threadImpCount] = interner.internFn(d);
+    if (d.kind == NodeKind.Fn && !d.isDeclare()) {
+      let wIdx = d.resolvedIdx + threadImpCount;
+      if (wIdx >= 0 && wIdx < metaFnCount && (multiValFlags[wIdx] as i32) != 0) {
+        fnTypeIndices[wIdx] = interner.internFnMultiVal2I32(d);
+      } else {
+        fnTypeIndices[wIdx] = interner.internFn(d);
+      }
+      if (hasVdispFn && svContains(d.nameView(), StringView.fromCString("__vdisp_" as usize)) && wIdx >= 0 && wIdx < metaFnCount) {
+        vdispTypeIndices[wIdx] = interner.internFnSkipFirst(d);
+      }
       if ((d.intVal64 as i32) > 0 && d.resolvedIdx >= 0 && d.resolvedIdx < fnRetValFlagsCount) {
         fnRetValFlags[d.resolvedIdx] = 1 as u8;
       }
@@ -332,7 +726,7 @@ function emitWasmModule(
     let scanDefIdx: i32 = 0;
     let sd = prog.firstChild;
     while (sd != null) {
-      if (sd.kind == NodeKind.Fn && (sd.op & 2) == 0) {
+      if (sd.kind == NodeKind.Fn && !sd.isDeclare()) {
         let sfc = sd.firstChild;
         if (sfc != null && sfc.next == null) {
           if (allocFnIdx < 0 && sd.hasName(StringView.fromCString("alloc" as usize))) {
@@ -352,7 +746,7 @@ function emitWasmModule(
   if (defFns > extraSymFns) {
     d = prog.firstChild;
     while (d != null) {
-      if (d.kind == NodeKind.Fn && (d.op & 2) == 0) {
+      if (d.kind == NodeKind.Fn && !d.isDeclare()) {
         if (!isPoolInternalFn(d, allocFnNode) && fnUsesBuiltinStackAlloc(d.right, 0)) {
           anyNonPoolUsesBuiltinStackAlloc = true;
           break;
@@ -362,9 +756,9 @@ function emitWasmModule(
     }
   }
 
-  let hasStackAllocHelper = 1 if (defFns > extraSymFns && anyNonPoolUsesBuiltinStackAlloc) else 0;
-  let stackAllocHelperIdx = (totalWithThreads - extraSymFns) if hasStackAllocHelper != 0 else -1;
-  if (hasStackAllocHelper != 0) {
+  let hasStackAllocHelper = defFns > extraSymFns && anyNonPoolUsesBuiltinStackAlloc;
+  let stackAllocHelperIdx = (totalWithThreads - extraSymFns) if hasStackAllocHelper else -1;
+  if (hasStackAllocHelper) {
     totalFns += 1;
     defFns += 1;
     totalWithThreads += 1;
@@ -375,12 +769,12 @@ function emitWasmModule(
     symGetterTypeIdx = interner.internI32Sig(0);
   }
   let stackAllocHelperTypeIdx = 0;
-  if (hasStackAllocHelper != 0) {
+  if (hasStackAllocHelper) {
     stackAllocHelperTypeIdx = interner.internI32Sig(1);
   }
   let typeCall1Idx = -1;
   let typeCallRangeIdx = -1;
-  if (emitTable != 0) {
+  if (emitTable) {
     typeCall1Idx = interner.internI32Sig(1);
     typeCallRangeIdx = interner.internI32Sig(3);
   }
@@ -395,14 +789,6 @@ function emitWasmModule(
     while (d != null) {
       if ((d.kind == NodeKind.Class || d.kind == NodeKind.Struct || d.kind == NodeKind.Entity || d.kind == NodeKind.Metaclass) && isDeclManagedWasm(checkCtx, d)) {
         typeSec.writeByte(0x5f); // WASM-GC struct type constructor
-        let fc = 0;
-        let ch = d.firstChild;
-        while (ch != null) {
-          let ck = ch.kind;
-          if (ck == NodeKind.Field || ck == NodeKind.Prop) fc += 1;
-          ch = ch.next;
-        }
-        emitU32(typeSec, fc);
         let stPtr: usize = 0;
         if (checkCtx != null) {
           let sc = checkCtx.firstStruct;
@@ -413,7 +799,14 @@ function emitWasmModule(
           }
         }
         if (stPtr != 0) {
+          let fc = 0;
           let fPtr = (stPtr as StructInfo).firstField;
+          while (fPtr != 0) {
+            fc += 1;
+            fPtr = (fPtr as FieldInfo).next;
+          }
+          emitU32(typeSec, fc);
+          fPtr = (stPtr as StructInfo).firstField;
           while (fPtr != 0) {
             let fi = fPtr as FieldInfo;
             typeSec.writeByte(wasmValType(fi.typeId));
@@ -421,6 +814,14 @@ function emitWasmModule(
             fPtr = fi.next;
           }
         } else {
+          let fc = 0;
+          let ch = d.firstChild;
+          while (ch != null) {
+            let ck = ch.kind;
+            if (ck == NodeKind.Field || ck == NodeKind.Prop) fc += 1;
+            ch = ch.next;
+          }
+          emitU32(typeSec, fc);
           for (let fi = 0; fi < fc; fi++) {
             typeSec.writeByte(0x7f);
             typeSec.writeByte(0x01);
@@ -433,17 +834,24 @@ function emitWasmModule(
   emitSection(outPtr, 1, typeSec);
 
   // 2. Import section
-  if (importCount > 0 || threadImpCount > 0 || importMem != 0) {
+  if (importCount > 0 || threadImpCount > 0 || importMem) {
     let impSec = new ByteBuffer(1024);
-    emitU32(impSec, importCount + threadImpCount + (1 if importMem != 0 else 0));
+    emitU32(impSec, importCount + threadImpCount + (1 if importMem else 0));
     d = prog.firstChild;
     while (d != null) {
-      if (d.kind == NodeKind.Fn && (d.op & 2) != 0) {
+      if (d.kind == NodeKind.Fn && d.isDeclare()) {
         let mPtr = "env" as usize;
         let mLen = 3;
         let an = d.typeNode;
         while (an != null) {
-          if (an.extLen > 0 && (an.extPtr != d.extPtr || an.extLen != d.extLen)) {
+          if (
+            an.kind == NodeKind.Annotation &&
+            (an.hasName(StringView.fromCString("external" as usize)) ||
+              an.hasName(StringView.fromCString("extern" as usize)) ||
+              an.hasName(StringView.fromCString("import" as usize))) &&
+            an.extLen > 0 &&
+            (an.extPtr != d.extPtr || an.extLen != d.extLen)
+          ) {
             mPtr = an.extPtr;
             mLen = an.extLen;
             break;
@@ -459,7 +867,7 @@ function emitWasmModule(
       }
       d = d.next;
     }
-    if (usesSharedThreads != 0) {
+    if (usesSharedThreads) {
       emitName(impSec, "env" as u8*, 3);
       emitName(impSec, "host_thread_spawn" as u8*, 17);
       impSec.writeByte(0x00);
@@ -470,14 +878,14 @@ function emitWasmModule(
       impSec.writeByte(0x00);
       emitU32(impSec, fnTypeIndices[importCount + 1]);
     }
-    if (importMem != 0) {
+    if (importMem) {
       emitName(impSec, "env" as u8*, 3);
       emitName(impSec, "memory" as u8*, 6);
       impSec.writeByte(0x02); // memory import
-      if (sharedMem != 0) {
+      if (sharedMem) {
         impSec.writeByte(0x03); // shared + max
-        emitU32(impSec, 16);
-        emitU32(impSec, 1024);
+        emitU32(impSec, 64);
+        emitU32(impSec, 4096);
       } else {
         impSec.writeByte(0x00); // unshared min pages
         emitU32(impSec, 16);
@@ -492,12 +900,12 @@ function emitWasmModule(
     emitU32(fnSec, defFns);
     d = prog.firstChild;
     while (d != null) {
-      if (d.kind == NodeKind.Fn && (d.op & 2) == 0) {
+      if (d.kind == NodeKind.Fn && !d.isDeclare()) {
         emitU32(fnSec, fnTypeIndices[d.resolvedIdx + threadImpCount]);
       }
       d = d.next;
     }
-    if (hasStackAllocHelper != 0) {
+    if (hasStackAllocHelper) {
       emitU32(fnSec, stackAllocHelperTypeIdx);
     }
     if (symCount > 0) {
@@ -512,7 +920,7 @@ function emitWasmModule(
   }
 
   // 4. Table section
-  if (emitTable != 0 && totalWithThreads > 0) emitTableSection(outPtr, totalWithThreads);
+  if (emitTable && totalWithThreads > 0) emitTableSection(outPtr, totalWithThreads);
 
   // Data segment buffer
   let dataBuf = new ByteBuffer(4096);
@@ -540,15 +948,30 @@ function emitWasmModule(
     annPtrAddr = symOut.annPtrAddr;
     annCount = symOut.annCount;
   }
+  if (hasVtabFn && metaFnCount > 0) {
+    d = prog.firstChild;
+    while (d != null) {
+      if (d.kind == NodeKind.Fn && !d.isDeclare()) {
+        collectVtableData(d.right, vtabDataAddrs, metaFnCount, importCount, threadImpCount, dataBuf, 0);
+      } else if (d.kind == NodeKind.GlobalLet && d.right != null) {
+        collectVtableData(d.right, vtabDataAddrs, metaFnCount, importCount, threadImpCount, dataBuf, 0);
+      }
+      d = d.next;
+    }
+  }
   let totalDataLen = dataBuf.len;
   let stackBase = (1024 + totalDataLen + 7) & ~7;
   if (stackBase < 65536) stackBase = 65536;
   let stackLimit = stackBase + 262144; // 256 KiB shadow stack for value structs & error returns
   let bumpStart = stackLimit;
+  if (sharedMem) {
+    // Reserve 32 * 64 KiB = 2 MiB for concurrent worker threads' per-thread shadow stacks.
+    bumpStart = stackBase + 32 * 65536;
+  }
   if (customHeapBase > bumpStart) bumpStart = (customHeapBase + 7) & ~7;
 
   // 5. Memory section (omitted when importing memory from env.memory)
-  if (importMem == 0) {
+  if (!importMem) {
     let memSec = new ByteBuffer(16);
     emitU32(memSec, 1);
     memSec.writeByte(0x00);
@@ -560,7 +983,8 @@ function emitWasmModule(
 
   // 6. Global section
   let globSec = new ByteBuffer(256);
-  emitU32(globSec, globalCount + 2);
+  let spLimitGlobalIdx = (globalCount + 2) if sharedMem else -1;
+  emitU32(globSec, globalCount + (3 if sharedMem else 2));
   d = prog.firstChild;
   while (d != null) {
     if (d.kind == NodeKind.GlobalLet) {
@@ -571,13 +995,35 @@ function emitWasmModule(
         globSec.writeByte(0x44);
         let fInit = 0.0;
         let dr = d.right;
-        if (dr != null && dr.kind == NodeKind.Float) fInit = dr.floatVal;
+        while (dr != null && dr.kind == NodeKind.Cast) dr = dr.left;
+        if (dr != null) {
+          if (dr.kind == NodeKind.Float) fInit = dr.floatVal;
+          else if (dr.kind == NodeKind.Int) fInit = nodeInt64Val(dr) as f64;
+          else if (dr.kind == NodeKind.Unary && dr.op == TK_MINUS) {
+            let dl = dr.left;
+            if (dl != null) {
+              if (dl.kind == NodeKind.Float) fInit = -dl.floatVal;
+              else if (dl.kind == NodeKind.Int) fInit = -(nodeInt64Val(dl) as f64);
+            }
+          }
+        }
         globSec.writeF64(fInit);
       } else if (gTy == TY_F32) {
         globSec.writeByte(0x43);
         let fInit32 = 0.0;
         let dr = d.right;
-        if (dr != null && dr.kind == NodeKind.Float) fInit32 = dr.floatVal;
+        while (dr != null && dr.kind == NodeKind.Cast) dr = dr.left;
+        if (dr != null) {
+          if (dr.kind == NodeKind.Float) fInit32 = dr.floatVal;
+          else if (dr.kind == NodeKind.Int) fInit32 = nodeInt64Val(dr) as f64;
+          else if (dr.kind == NodeKind.Unary && dr.op == TK_MINUS) {
+            let dl = dr.left;
+            if (dl != null) {
+              if (dl.kind == NodeKind.Float) fInit32 = -dl.floatVal;
+              else if (dl.kind == NodeKind.Int) fInit32 = -(nodeInt64Val(dl) as f64);
+            }
+          }
+        }
         globSec.writeF32(fInit32);
       } else if (gTy == TY_I64 || gTy == TY_U64) {
         globSec.writeByte(0x42);
@@ -603,11 +1049,20 @@ function emitWasmModule(
         globSec.writeByte(0x41);
         let iInit = 0;
         let gInitNode = d.right;
-        while (gInitNode != null && gInitNode.kind == 40) {
+        while (gInitNode != null && gInitNode.kind == NodeKind.Cast) {
           gInitNode = gInitNode.left;
         }
-        if (gInitNode != null && (gInitNode.kind == 30 || gInitNode.kind == 31)) {
-          iInit = gInitNode.intVal;
+        if (gInitNode != null) {
+          if (gInitNode.kind == NodeKind.Int || gInitNode.kind == NodeKind.Bool) {
+            iInit = gInitNode.intVal;
+          } else if (gInitNode.kind == NodeKind.Str) {
+            iInit = gInitNode.resolvedIdx;
+          } else if (gInitNode.kind == NodeKind.Unary && gInitNode.op == TK_MINUS) {
+            let gl = gInitNode.left;
+            if (gl != null && gl.kind == NodeKind.Int) {
+              iInit = 0 - gl.intVal;
+            }
+          }
         }
         emitI32(globSec, iInit);
       }
@@ -618,14 +1073,18 @@ function emitWasmModule(
   globSec.writeByte(0x7f); globSec.writeByte(0x01);
   globSec.writeByte(0x41); emitI32(globSec, bumpStart); globSec.writeByte(0x0b);
   globSec.writeByte(0x7f); globSec.writeByte(0x01);
-  globSec.writeByte(0x41); emitI32(globSec, stackBase); globSec.writeByte(0x0b);
+  globSec.writeByte(0x41); emitI32(globSec, 0 if sharedMem else stackBase); globSec.writeByte(0x0b);
+  if (sharedMem) {
+    globSec.writeByte(0x7f); globSec.writeByte(0x01);
+    globSec.writeByte(0x41); emitI32(globSec, 0); globSec.writeByte(0x0b);
+  }
   emitSection(outPtr, 6, globSec);
 
   // 7. Export section
   if (exportCount > 0) {
     let expSec = new ByteBuffer(1024);
     emitU32(expSec, exportCount);
-    if (omitMemExport == 0) {
+    if (!omitMemExport) {
       emitName(expSec, "memory" as u8*, 6);
       expSec.writeByte(0x02);
       emitU32(expSec, 0);
@@ -633,14 +1092,16 @@ function emitWasmModule(
 
   d = prog.firstChild;
   while (d != null) {
-    if (d.kind == NodeKind.Fn && (d.op & 1) != 0) {
+    if (d.kind == NodeKind.Fn && d.isExport()) {
       emitName(expSec, d.namePtr as u8*, d.nameLen);
       expSec.writeByte(0x00);
-      emitU32(expSec, d.resolvedIdx + threadImpCount);
+      let expIdx = d.resolvedIdx;
+      if (!d.isDeclare() && expIdx >= importCount) expIdx += threadImpCount;
+      emitU32(expSec, expIdx);
     }
     d = d.next;
   }
-  if (emitTable != 0) emitIndirectTableExport(expSec);
+  if (emitTable) emitIndirectTableExport(expSec);
   if (symCount > 0) {
     emitName(expSec, "__ms_sym_ptr" as u8*, 12); expSec.writeByte(0x00); emitU32(expSec, totalWithThreads - 6);
     emitName(expSec, "__ms_sym_count" as u8*, 14); expSec.writeByte(0x00); emitU32(expSec, totalWithThreads - 5);
@@ -653,9 +1114,17 @@ function emitWasmModule(
   }
 
   // 9. Element section
-  if (emitTable != 0 && totalWithThreads > 0) emitElementSection(outPtr, totalWithThreads);
+  if (emitTable && totalWithThreads > 0) emitElementSection(outPtr, totalWithThreads);
 
   // 10. Code section
+  let localNamesSub: ByteBuffer? = null;
+  let localNamesFnCount = 0;
+  let lineTableSecBuf: ByteBuffer? = null;
+  let lineTableFnCount = 0;
+  if (emitWasmNames) {
+    localNamesSub = new ByteBuffer(2048);
+    lineTableSecBuf = new ByteBuffer(2048);
+  }
   if (defFns > 0) {
     let stackAllocLimit = getStackAllocLimit();
     let stackAlign = getStackAlignment();
@@ -665,24 +1134,58 @@ function emitWasmModule(
     emitU32(codeSec, defFns);
     d = prog.firstChild;
     while (d != null) {
-      if (d.kind == NodeKind.Fn && (d.op & 2) == 0) {
-        let bodyBuf = new ByteBuffer(8192);
-        let dName = d.nameView();
-        let isClosureBox = dName.startsWith(StringView.fromCString("_lmb_" as usize));
-        let isPoolInternal = isPoolInternalFn(d, allocFnNode);
-        let useHelper = hasStackAllocHelper != 0 && !isPoolInternal;
-        let usesPcFlag = d.extLen > 0;
-        let usesRmwFlag = fnUsesRmw(d.right, checkBounds, 0);
-        let usesStackSzFlag = false if useHelper else fnUsesBuiltinStackAlloc(d.right, 0);
-        let retValSz = d.intVal64 as i32;
-        let needsSpSaveFlag = 1 if (retValSz > 0 || (!isClosureBox && fnUsesStackAlloc(d.right, fnRetValFlags, fnRetValFlagsCount, 0))) else 0;
-
+      if (d.kind == NodeKind.Fn && !d.isDeclare()) {
+        let wIdx = d.resolvedIdx + threadImpCount;
         let paramCount = 0;
         let p = d.firstChild;
         while (p != null) {
           paramCount += 1;
           p = p.next;
         }
+        let bodyBuf = new ByteBuffer(8192);
+        let vdispSigIdx = vdispTypeIndices[wIdx] if (wIdx >= 0 && wIdx < metaFnCount) else -1;
+        if (vdispSigIdx >= 0) {
+          // Direct `call_indirect` dispatcher body: forward (__data, args...) using __fp at local 0.
+          emitU32(bodyBuf, 0); // 0 extra locals
+          let pi = 1;
+          while (pi < paramCount) {
+            bodyBuf.writeByte(0x20); emitU32(bodyBuf, pi);
+            pi += 1;
+          }
+          bodyBuf.writeByte(0x20); emitU32(bodyBuf, 0);
+          bodyBuf.writeByte(0x11); emitU32(bodyBuf, vdispSigIdx); bodyBuf.writeByte(0x00);
+          if (d.resolvedType == TY_NEVER) bodyBuf.writeByte(0x00);
+          bodyBuf.writeByte(0x0b);
+          emitU32(codeSec, bodyBuf.len);
+          codeSec.writeBytes(bodyBuf.data, bodyBuf.len);
+          if (emitWasmNames && localNamesSub != null && paramCount > 0) {
+            emitU32(localNamesSub, wIdx);
+            emitU32(localNamesSub, paramCount);
+            let lp = d.firstChild;
+            let li = 0;
+            while (lp != null) {
+              emitU32(localNamesSub, li);
+              emitName(localNamesSub, lp.namePtr as u8*, lp.nameLen);
+              li += 1;
+              lp = lp.next;
+            }
+            localNamesFnCount += 1;
+          }
+          d = d.next;
+          continue;
+        }
+        let dName = d.nameView();
+        let isClosureBox = dName.startsWith(StringView.fromCString("_lmb_" as usize)) || dName.startsWith(StringView.fromCString("_fnw_" as usize));
+        let isPoolInternal = isPoolInternalFn(d, allocFnNode);
+        let useHelper = hasStackAllocHelper && !isPoolInternal;
+        let usesPcFlag = d.extLen > 0;
+        let usesRmwFlag = fnUsesRmw(d.right, checkBounds, 0);
+        let usesStackSzFlag = false if useHelper else fnUsesBuiltinStackAlloc(d.right, 0);
+        let retValSz = d.intVal64 as i32;
+        let isMultiValRet = wIdx >= 0 && wIdx < metaFnCount && (multiValFlags[wIdx] as i32) != 0;
+        let usesMvCall = anyMultiVal && fnCallsMultiVal(d.right, multiValFlags, metaFnCount, importCount, threadImpCount, 0);
+        let needsSpSaveFlag = retValSz > 0 || usesMvCall || (!isClosureBox && fnUsesStackAlloc(d.right, fnRetValFlags, fnRetValFlagsCount, 0));
+
         let extraLocals = d.intVal - paramCount;
         localTypes.clear();
         if (extraLocals > 0 && d.extPtr != 0) {
@@ -720,7 +1223,7 @@ function emitWasmModule(
           nextLoc += 7;
         }
         let savedSpLoc = -1;
-        if (needsSpSaveFlag != 0) {
+        if (needsSpSaveFlag) {
           savedSpLoc = nextLoc;
           localTypes.writeByte(0x7f); // savedSp i32
           nextLoc += 1;
@@ -730,6 +1233,15 @@ function emitWasmModule(
           stackSzLoc = nextLoc;
           localTypes.writeByte(0x7f); // stackSz i32
           nextLoc += 1;
+        }
+        let mvTmp0Loc = -1;
+        let mvTmp1Loc = -1;
+        if (usesMvCall) {
+          mvTmp0Loc = nextLoc;
+          mvTmp1Loc = nextLoc + 1;
+          localTypes.writeByte(0x7f); // mvTmp0 i32
+          localTypes.writeByte(0x7f); // mvTmp1 i32
+          nextLoc += 2;
         }
 
         let ltLen = localTypes.len as i32;
@@ -758,6 +1270,8 @@ function emitWasmModule(
           bodyBuf.writeByte(curTy as i32);
         }
 
+        let fnLineBuf: ByteBuffer? = null;
+        if (emitWasmNames) fnLineBuf = new ByteBuffer(64);
         let stPtr = alloc(sizeof(EmitState));
         let st = stPtr as EmitState;
         st.out = bodyBuf;
@@ -767,6 +1281,7 @@ function emitWasmModule(
         st.allocFnIdx = -1 if d == allocFnNode else allocFnIdx;
         st.scratchAllocFnIdx = -1 if isPoolInternal else scratchAllocFnIdx;
         st.spGlobalIdx = globalCount + 1;
+        st.spLimitGlobalIdx = spLimitGlobalIdx;
         st.stackLimit = stackLimit;
         st.stackAllocLimit = stackAllocLimit;
         st.stackAlign = stackAlign;
@@ -774,7 +1289,18 @@ function emitWasmModule(
         st.stackSzLocal = stackSzLoc;
         st.stackAllocHelperIdx = stackAllocHelperIdx if useHelper else -1;
         st.retValueSize = d.intVal64 as i32;
-        st.needsSpSave = needsSpSaveFlag;
+        st.retType = d.resolvedType;
+        st.needsSpSave = 1 if needsSpSaveFlag else 0;
+        st.vtabDataAddrs = (vtabDataAddrs as usize) if hasVtabFn else 0;
+        st.totalFns = metaFnCount;
+        st.retMultiVal = 1 if isMultiValRet else 0;
+        st.multiValFlags = (multiValFlags as usize) if anyMultiVal else 0;
+        st.mvTmp0 = mvTmp0Loc;
+        st.mvTmp1 = mvTmp1Loc;
+        st.lineMapBuf = fnLineBuf;
+        st.lastLine = -1;
+        st.lastCol = -1;
+        st.lineMapCount = 0;
         if (usesRmwFlag) {
           st.hasExplicitRmwLocals = 1;
           st.rmwPtrLocal = rmwPtrLoc;
@@ -782,6 +1308,9 @@ function emitWasmModule(
           st.rmw64BaseLocal = rmw64Loc;
         } else {
           st.hasExplicitRmwLocals = 0;
+        }
+        if (sharedMem && (st.needsSpSave != 0 || isClosureBox)) {
+          emitLazyThreadStackInit(bodyBuf, st.spGlobalIdx, spLimitGlobalIdx, stackBase, importCount + 1);
         }
         if (st.needsSpSave != 0) {
           bodyBuf.writeByte(0x23); emitU32(bodyBuf, st.spGlobalIdx);
@@ -794,10 +1323,11 @@ function emitWasmModule(
         st.propCount = propCount;
         st.impCount = importCount;
         st.threadShift = threadImpCount;
-        st.spawnFnIdx = importCount if usesSharedThreads != 0 else -1;
-        st.tidFnIdx = importCount + 1 if usesSharedThreads != 0 else -1;
+        st.spawnFnIdx = importCount if usesSharedThreads else -1;
+        st.tidFnIdx = importCount + 1 if usesSharedThreads else -1;
         st.typeCall1Idx = typeCall1Idx;
         st.typeCallRangeIdx = typeCallRangeIdx;
+        st.firstStruct = checkCtx?.firstStruct ?? 0;
         if (d.extLen > 0) {
           st.emitCfgBody(d.right, d.extLen);
         } else {
@@ -807,35 +1337,99 @@ function emitWasmModule(
           bodyBuf.writeByte(0x20); emitU32(bodyBuf, st.savedSpLocal);
           bodyBuf.writeByte(0x24); emitU32(bodyBuf, st.spGlobalIdx);
         }
-        if (d.resolvedType == TY_F64) {
-          bodyBuf.writeByte(0x44); bodyBuf.writeF64(0.0);
-        } else if (d.resolvedType == TY_F32) {
-          bodyBuf.writeByte(0x43); bodyBuf.writeF32(0.0);
-        } else if (d.resolvedType == TY_I64 || d.resolvedType == TY_U64) {
-          bodyBuf.writeByte(0x42); emitI32(bodyBuf, 0);
-        } else if (d.resolvedType == TY_NEVER) {
-          bodyBuf.writeByte(0x00);
-        } else if (d.resolvedType != TY_VOID) {
+        if (st.retMultiVal != 0) {
           bodyBuf.writeByte(0x41); emitI32(bodyBuf, 0);
+          bodyBuf.writeByte(0x41); emitI32(bodyBuf, 0);
+        } else {
+          switch (d.resolvedType) {
+            case TY_F64: { bodyBuf.writeByte(0x44); bodyBuf.writeF64(0.0); break; }
+            case TY_F32: { bodyBuf.writeByte(0x43); bodyBuf.writeF32(0.0); break; }
+            case TY_I64:
+            case TY_U64: { bodyBuf.writeByte(0x42); emitI32(bodyBuf, 0); break; }
+            case TY_V128:
+            case TY_F32X4:
+            case TY_F64X2:
+            case TY_I32X4: {
+              bodyBuf.writeByte(0xfd);
+              emitU32(bodyBuf, 0x0c);
+              for (let zi = 0; zi < 16; zi += 1) bodyBuf.writeByte(0);
+              break;
+            }
+            case TY_NEVER: { bodyBuf.writeByte(0x00); break; }
+            case TY_VOID: { break; }
+            default: { bodyBuf.writeByte(0x41); emitI32(bodyBuf, 0); break; }
+          }
         }
         bodyBuf.writeByte(0x0b);
+
+        if (emitWasmNames && localNamesSub != null && nextLoc > 0) {
+          let lnPtrs = alloc((nextLoc * 8) as usize) as usize*;
+          let lnLens = alloc((nextLoc * 4) as usize) as i32*;
+          let lnSeen = alloc(nextLoc as usize) as u8*;
+          for (let li = 0; li < nextLoc; li += 1) {
+            lnSeen[li] = 0 as u8;
+          }
+          let lp = d.firstChild;
+          while (lp != null) {
+            let lIdx = lp.resolvedIdx;
+            if (lIdx >= 0 && lIdx < nextLoc && lp.namePtr != 0 && lp.nameLen > 0 && (lnSeen[lIdx] as i32) == 0) {
+              lnPtrs[lIdx] = lp.namePtr;
+              lnLens[lIdx] = lp.nameLen;
+              lnSeen[lIdx] = 1 as u8;
+            }
+            lp = lp.next;
+          }
+          collectLocalNames(d.right, lnPtrs, lnLens, lnSeen, d.intVal, 0);
+          setSyntheticLocalName(lnPtrs, lnLens, lnSeen, nextLoc, scLoc, "__scratch" as usize, 9);
+          setSyntheticLocalName(lnPtrs, lnLens, lnSeen, nextLoc, pcLoc, "__pc" as usize, 4);
+          setSyntheticLocalName(lnPtrs, lnLens, lnSeen, nextLoc, savedSpLoc, "__saved_sp" as usize, 10);
+          setSyntheticLocalName(lnPtrs, lnLens, lnSeen, nextLoc, stackSzLoc, "__stack_sz" as usize, 10);
+          setSyntheticLocalName(lnPtrs, lnLens, lnSeen, nextLoc, mvTmp0Loc, "__mv0" as usize, 5);
+          setSyntheticLocalName(lnPtrs, lnLens, lnSeen, nextLoc, mvTmp1Loc, "__mv1" as usize, 5);
+          let namedCount = 0;
+          for (let li = 0; li < nextLoc; li += 1) {
+            if ((lnSeen[li] as i32) != 0) namedCount += 1;
+          }
+          if (namedCount > 0) {
+            emitU32(localNamesSub, wIdx);
+            emitU32(localNamesSub, namedCount);
+            for (let li = 0; li < nextLoc; li += 1) {
+              if ((lnSeen[li] as i32) != 0) {
+                emitU32(localNamesSub, li);
+                emitName(localNamesSub, lnPtrs[li] as u8*, lnLens[li]);
+              }
+            }
+            localNamesFnCount += 1;
+          }
+        }
+        if (emitWasmNames && lineTableSecBuf != null && fnLineBuf != null && st.lineMapCount > 0) {
+          emitU32(lineTableSecBuf, wIdx);
+          emitU32(lineTableSecBuf, d.line if d.line > 0 else 0);
+          emitU32(lineTableSecBuf, st.lineMapCount);
+          lineTableSecBuf.writeBytes(fnLineBuf.data, fnLineBuf.len);
+          lineTableFnCount += 1;
+        }
 
         emitU32(codeSec, bodyBuf.len);
         codeSec.writeBytes(bodyBuf.data, bodyBuf.len);
       }
       d = d.next;
     }
-    if (hasStackAllocHelper != 0) {
+    if (hasStackAllocHelper) {
       let helperBuf = new ByteBuffer(256);
       emitU32(helperBuf, 1); // 1 local run
       emitU32(helperBuf, 1);
       helperBuf.writeByte(0x7f); // local 1: scratch i32
+      if (sharedMem) {
+        emitLazyThreadStackInit(helperBuf, globalCount + 1, spLimitGlobalIdx, stackBase, importCount + 1);
+      }
       let helperSpillFn = scratchAllocFnIdx if scratchAllocFnIdx >= 0 else allocFnIdx;
       emitStackAllocBody(
         helperBuf,
         0,
         1,
         globalCount + 1,
+        spLimitGlobalIdx,
         globalCount,
         stackLimit,
         stackAllocLimit,
@@ -846,6 +1440,13 @@ function emitWasmModule(
       helperBuf.writeByte(0x0b);
       emitU32(codeSec, helperBuf.len);
       codeSec.writeBytes(helperBuf.data, helperBuf.len);
+      if (emitWasmNames && localNamesSub != null) {
+        emitU32(localNamesSub, stackAllocHelperIdx);
+        emitU32(localNamesSub, 2);
+        emitU32(localNamesSub, 0); emitName(localNamesSub, "size" as u8*, 4);
+        emitU32(localNamesSub, 1); emitName(localNamesSub, "__scratch" as u8*, 9);
+        localNamesFnCount += 1;
+      }
     }
     if (symCount > 0) {
       emitWasmSymGetters(codeSec, symPtrAddr, symCount, propPtrAddr, propCount, annPtrAddr, annCount);
@@ -866,34 +1467,35 @@ function emitWasmModule(
     emitSection(outPtr, 11, dataSec);
   }
 
-  // 0. Custom "name" section (subsection 1: function names for profiling & stack traces, gated on --emit-names / --debug)
-  if (emitWasmNames != 0 && totalWithThreads > 0) {
+  // 0. Custom "name" section (subsection 1: function names, subsection 2: local variable names)
+  //    and custom "source_lines" line table, gated on --emit-names / --debug.
+  if (emitWasmNames && totalWithThreads > 0) {
     let fnNamesSub = new ByteBuffer(2048);
     emitU32(fnNamesSub, totalWithThreads);
     let nIdx = 0;
     d = prog.firstChild;
     while (d != null) {
-      if (d.kind == NodeKind.Fn && (d.op & 2) != 0) {
+      if (d.kind == NodeKind.Fn && d.isDeclare()) {
         emitU32(fnNamesSub, nIdx);
         emitName(fnNamesSub, d.namePtr as u8*, d.nameLen);
         nIdx += 1;
       }
       d = d.next;
     }
-    if (usesSharedThreads != 0) {
+    if (usesSharedThreads) {
       emitU32(fnNamesSub, nIdx); emitName(fnNamesSub, "host_thread_spawn" as u8*, 17); nIdx += 1;
       emitU32(fnNamesSub, nIdx); emitName(fnNamesSub, "host_thread_id" as u8*, 14); nIdx += 1;
     }
     d = prog.firstChild;
     while (d != null) {
-      if (d.kind == NodeKind.Fn && (d.op & 2) == 0) {
+      if (d.kind == NodeKind.Fn && !d.isDeclare()) {
         emitU32(fnNamesSub, nIdx);
         emitName(fnNamesSub, d.namePtr as u8*, d.nameLen);
         nIdx += 1;
       }
       d = d.next;
     }
-    if (hasStackAllocHelper != 0) {
+    if (hasStackAllocHelper) {
       emitU32(fnNamesSub, nIdx);
       emitName(fnNamesSub, "__ms_stack_alloc" as u8*, 16);
       nIdx += 1;
@@ -903,17 +1505,33 @@ function emitWasmModule(
         emitU32(fnNamesSub, nIdx); emitName(fnNamesSub, "_sym" as u8*, 4); nIdx += 1;
       }
     }
-    let nameSec = new ByteBuffer(2048);
+    let nameSec = new ByteBuffer(4096);
     emitName(nameSec, "name" as u8*, 4);
     nameSec.writeByte(0x01); // subsection 1: function names
     emitU32(nameSec, fnNamesSub.len);
     nameSec.writeBytes(fnNamesSub.data, fnNamesSub.len);
+    if (localNamesSub != null && localNamesFnCount > 0) {
+      let locPayload = new ByteBuffer(localNamesSub.len + 16);
+      emitU32(locPayload, localNamesFnCount);
+      locPayload.writeBytes(localNamesSub.data, localNamesSub.len);
+      nameSec.writeByte(0x02); // subsection 2: local variable names
+      emitU32(nameSec, locPayload.len);
+      nameSec.writeBytes(locPayload.data, locPayload.len);
+    }
     emitSection(outPtr, 0, nameSec);
+    if (lineTableSecBuf != null && lineTableFnCount > 0) {
+      let srcSec = new ByteBuffer(lineTableSecBuf.len + 32);
+      emitName(srcSec, "source_lines" as u8*, 12);
+      emitU32(srcSec, 1); // format version 1
+      emitU32(srcSec, lineTableFnCount);
+      srcSec.writeBytes(lineTableSecBuf.data, lineTableSecBuf.len);
+      emitSection(outPtr, 0, srcSec);
+    }
   }
 
   return outPtr;
 }
 
 export function emitWasmTier1(prog: AstNode, checkCtx: CheckContext?): ByteBuffer {
-  return emitWasmModule(prog, checkCtx, 0, 0, 0);
+  return emitWasmModule(prog, checkCtx, getEmitSharedMemory(), 0, 0);
 }

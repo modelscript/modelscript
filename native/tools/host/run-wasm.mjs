@@ -5,8 +5,84 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 
 export const nativeRoot = path.resolve(import.meta.dirname, "..", "..");
+
+function readUleb128(bytes, state) {
+  let result = 0;
+  let shift = 0;
+  while (state.off < bytes.length) {
+    const b = bytes[state.off++];
+    result |= (b & 0x7f) << shift;
+    if ((b & 0x80) === 0) break;
+    shift += 7;
+  }
+  return result >>> 0;
+}
+
+// Parses the WASM Import Section (id 2) to extract declared limits for `env.memory`.
+export function parseImportedMemory(wasmBytes) {
+  const bytes = wasmBytes instanceof Uint8Array ? wasmBytes : new Uint8Array(wasmBytes);
+  if (bytes.length < 8) return null;
+  const st = { off: 8 };
+  while (st.off < bytes.length) {
+    const secId = bytes[st.off++];
+    const secLen = readUleb128(bytes, st);
+    const secEnd = st.off + secLen;
+    if (secId === 2) {
+      const count = readUleb128(bytes, st);
+      for (let i = 0; i < count && st.off < secEnd; i++) {
+        const modLen = readUleb128(bytes, st);
+        const modName = Buffer.from(bytes.subarray(st.off, st.off + modLen)).toString("utf8");
+        st.off += modLen;
+        const fieldLen = readUleb128(bytes, st);
+        const fieldName = Buffer.from(bytes.subarray(st.off, st.off + fieldLen)).toString("utf8");
+        st.off += fieldLen;
+        const kind = bytes[st.off++];
+        if (kind === 0x00) {
+          readUleb128(bytes, st); // type idx
+        } else if (kind === 0x01) {
+          st.off += 1; // elemtype
+          const flags = bytes[st.off++];
+          readUleb128(bytes, st);
+          if (flags & 1) readUleb128(bytes, st);
+        } else if (kind === 0x02) {
+          const flags = bytes[st.off++];
+          const min = readUleb128(bytes, st);
+          const hasMax = (flags & 1) !== 0;
+          const max = hasMax ? readUleb128(bytes, st) : undefined;
+          const shared = (flags & 2) !== 0;
+          if (modName === "env" && fieldName === "memory") {
+            return { initial: min, maximum: max, shared };
+          }
+        } else if (kind === 0x03) {
+          st.off += 2; // valtype + mut
+        }
+      }
+      return null;
+    }
+    st.off = secEnd;
+  }
+  return null;
+}
+
+// If `mod` imports `env.memory`, allocates a matching `WebAssembly.Memory` (shared when declared shared).
+export function createImportedMemory(wasmBytes, mod) {
+  const memImport = WebAssembly.Module.imports(mod).find(
+    (imp) => imp.module === "env" && imp.name === "memory" && imp.kind === "memory",
+  );
+  if (!memImport) return null;
+  const spec = parseImportedMemory(wasmBytes) || { initial: 64, maximum: 4096, shared: true };
+  if (spec.shared) {
+    const maximum = spec.maximum !== undefined ? spec.maximum : 4096;
+    const initial = Math.min(Math.max(spec.initial, 64), maximum);
+    return new WebAssembly.Memory({ initial, maximum, shared: true });
+  }
+  const opts = { initial: Math.max(spec.initial, 16) };
+  if (spec.maximum !== undefined) opts.maximum = spec.maximum;
+  return new WebAssembly.Memory(opts);
+}
 
 export function createHostImports(getMem, cliArgs = [], opts = {}) {
   const onPrint = opts.onPrint || ((s) => process.stdout.write(s));
@@ -228,8 +304,26 @@ export function createHostImports(getMem, cliArgs = [], opts = {}) {
       return 0;
     },
     random_get(bufPtr, len) {
-      const bytes = new Uint8Array(getMem().buffer, bufPtr >>> 0, len >>> 0);
-      globalThis.crypto.getRandomValues(bytes);
+      const buf = getMem().buffer;
+      const total = len >>> 0;
+      const base = bufPtr >>> 0;
+      const isShared = typeof SharedArrayBuffer !== "undefined" && buf instanceof SharedArrayBuffer;
+      const CHUNK = 65536;
+      if (isShared) {
+        const dst = new Uint8Array(buf);
+        const tmp = new Uint8Array(Math.min(total, CHUNK));
+        for (let off = 0; off < total; off += CHUNK) {
+          const n = Math.min(CHUNK, total - off);
+          const slice = n === tmp.length ? tmp : tmp.subarray(0, n);
+          globalThis.crypto.getRandomValues(slice);
+          dst.set(slice, base + off);
+        }
+      } else {
+        for (let off = 0; off < total; off += CHUNK) {
+          const n = Math.min(CHUNK, total - off);
+          globalThis.crypto.getRandomValues(new Uint8Array(buf, base + off, n));
+        }
+      }
       return 0;
     },
     environ_sizes_get(countPtr, sizePtr) {
@@ -271,7 +365,11 @@ export function createHostImports(getMem, cliArgs = [], opts = {}) {
     },
   };
 
-  // --- Legacy `env` imports (for tools/bootstrap `bootstrap.wasm` and `abort`) ---
+  // --- Threading & Legacy `env` imports (for tools/bootstrap `bootstrap.wasm`, `--shared-memory`, and `abort`) ---
+  const threadId = (opts.threadId ?? 0) | 0;
+  let nextThreadId = 1;
+  const workers = opts.workers || null;
+
   const env = {
     abort(_m, _f, line, col) {
       onEprint(`WASM abort at ${line}:${col}\n`);
@@ -316,28 +414,78 @@ export function createHostImports(getMem, cliArgs = [], opts = {}) {
       onExit(code | 0);
     },
     host_thread_id() {
-      return 0;
+      return threadId;
     },
-    host_thread_spawn() {
-      return -1;
+    host_thread_spawn(fnTableIdx, argPtr) {
+      const mod = opts.wasmModule;
+      const sharedMem = opts.sharedMemory;
+      if (
+        !mod ||
+        !sharedMem ||
+        !(typeof SharedArrayBuffer !== "undefined" && sharedMem.buffer instanceof SharedArrayBuffer)
+      ) {
+        return -1;
+      }
+      const tid = nextThreadId++;
+      const workerCode = `
+        import { workerData } from "node:worker_threads";
+        import { createHostImports } from ${JSON.stringify(import.meta.url)};
+        const { wasmModule, memory, tid, fnTableIdx, argPtr } = workerData;
+        const imports = createHostImports(() => memory, [], {
+          sharedMemory: memory,
+          threadId: tid,
+          wasmModule,
+        });
+        const instance = new WebAssembly.Instance(wasmModule, imports);
+        const tbl = instance.exports.__indirect_function_table;
+        const fn = tbl && tbl.get(fnTableIdx);
+        if (typeof fn === "function") fn(argPtr);
+      `;
+      const worker = new Worker(workerCode, {
+        eval: true,
+        workerData: {
+          wasmModule: mod,
+          memory: sharedMem,
+          tid,
+          fnTableIdx: fnTableIdx | 0,
+          argPtr: argPtr | 0,
+        },
+      });
+      if (workers) workers.push(worker);
+      return tid;
     },
   };
+  if (opts.sharedMemory) {
+    env.memory = opts.sharedMemory;
+  }
 
   return { env, wasi_snapshot_preview1 };
 }
 
 // Instantiates a WASM file and runs its `main()` (or `_start()`); returns the exit code.
 export async function runWasmFile(wasmPath, cliArgs) {
-  let mem = null;
-  const imports = createHostImports(() => mem, cliArgs);
-  const { instance } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), imports);
-  mem = instance.exports.memory;
-  if (typeof instance.exports.main === "function") return instance.exports.main() | 0;
-  if (typeof instance.exports._start === "function") {
-    instance.exports._start();
+  const wasmBytes = fs.readFileSync(wasmPath);
+  const mod = await WebAssembly.compile(wasmBytes);
+  const sharedMem = createImportedMemory(wasmBytes, mod);
+  let mem = sharedMem;
+  const workers = [];
+  const imports = createHostImports(() => mem, cliArgs, {
+    sharedMemory: sharedMem,
+    wasmModule: mod,
+    workers,
+  });
+  const instance = await WebAssembly.instantiate(mod, imports);
+  mem = sharedMem || instance.exports.memory;
+  try {
+    if (typeof instance.exports.main === "function") return instance.exports.main() | 0;
+    if (typeof instance.exports._start === "function") {
+      instance.exports._start();
+      return 0;
+    }
     return 0;
+  } finally {
+    for (const w of workers) w.terminate();
   }
-  return 0;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

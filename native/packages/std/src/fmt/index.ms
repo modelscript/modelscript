@@ -5,7 +5,10 @@
 //   f.text("x = ").i32(42).text(", y = ").f64(2.5, 2).newline();
 //   printView(f.view());
 import { printView } from "@modelscript/std/io";
+import { allocUninit } from "@modelscript/std/mem/arena";
+import { copyBytes } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { String } from "@modelscript/std/text/string";
 import { StringView } from "@modelscript/std/text/string-view";
 
 export class Formatter {
@@ -15,7 +18,12 @@ export class Formatter {
     this.buffer = new ByteBuffer(64);
   }
 
-  text(value: u8*): Formatter {
+  text(value: String): Formatter {
+    this.buffer.writeView(value);
+    return this;
+  }
+
+  textCString(value: u8*): Formatter {
     this.buffer.writeString(value);
     return this;
   }
@@ -51,7 +59,11 @@ export class Formatter {
   }
 
   bool(value: bool): Formatter {
-    this.buffer.writeString("true" as u8* if value else "false" as u8*);
+    if (value) {
+      this.buffer.writeBytes("true" as u8*, 4);
+    } else {
+      this.buffer.writeBytes("false" as u8*, 5);
+    }
     return this;
   }
 
@@ -72,6 +84,15 @@ export class Formatter {
   // Borrowed view of everything written so far.
   toView(): StringView {
     return this.buffer.toView();
+  }
+
+  // Allocates an immutable `String` snapshot of everything written so far.
+  toString(): String {
+    let n = this.buffer.len;
+    if (n <= 0) return String.new(0, 0);
+    let dst = allocUninit(n as usize);
+    copyBytes(dst, this.buffer.data as usize, n);
+    return String.new(dst, n);
   }
 
   // Writes the accumulated text to standard output and clears the formatter.

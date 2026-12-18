@@ -49,6 +49,10 @@ import {
   TY_U64,
   TY_U8,
   TY_USIZE,
+  TY_V128,
+  TY_F32X4,
+  TY_F64X2,
+  TY_I32X4,
   TY_VOID,
   TY_ERROR,
   unitBaseType,
@@ -70,11 +74,22 @@ export function typeByteSize(ty: i32): i32 {
   if (isNullableType(ty)) return typeByteSize(unwrapNullable(ty));
   if (isUnitType(ty)) return typeByteSize(unitBaseType(ty));
   if (isArrayType(ty)) return typeByteSize(arrayElemType(ty)) * arrayLen(ty);
-  if (ty == TY_U8 || ty == TY_I8) return 1;
-  if (ty == TY_U16 || ty == TY_I16) return 2;
-  if (ty == TY_F64 || ty == TY_I64 || ty == TY_U64) return 8;
-  if (ty == TY_VOID || ty == TY_NEVER) return 0;
-  return 4;
+  switch (ty) {
+    case TY_U8:
+    case TY_I8: return 1;
+    case TY_U16:
+    case TY_I16: return 2;
+    case TY_F64:
+    case TY_I64:
+    case TY_U64: return 8;
+    case TY_V128:
+    case TY_F32X4:
+    case TY_F64X2:
+    case TY_I32X4: return 16;
+    case TY_VOID:
+    case TY_NEVER: return 0;
+    default: return 4;
+  }
 }
 
 export class NarrowPathEntry {
@@ -98,7 +113,7 @@ export class CheckContext {
   lastStr: usize;
   dataLen: i32;
   // Symbolic block flag
-  inSymBlock: i32;
+  inSymBlock: bool;
   symBlockCount: i32;
   writeEmitMeta: bool;
   // Per-function state
@@ -109,15 +124,16 @@ export class CheckContext {
   localTypesCap: i32;
   scopeDepth: i32;
   curRetType: i32;
-  isSsa: i32;
+  isSsa: bool;
   firstLabel: usize;
   labelCount: i32;
   curBlock: i32;
   domPtr: usize;
   domWords: i32;
-  inNoGc: i32;
+  inNoGc: bool;
+  inNoUnsafe: bool;
   firstNewtype: usize;
-  inferRet: i32;
+  inferRet: bool;
   inferredRetType: i32;
   newtypeCount: i32;
   structBuckets: usize;
@@ -137,6 +153,11 @@ export class CheckContext {
     this.curOwnerStructId = -1;
     this.refTempCounter = 0;
     this.constEvalOk = false;
+    this.inSymBlock = false;
+    this.isSsa = false;
+    this.inNoGc = false;
+    this.inNoUnsafe = false;
+    this.inferRet = false;
     this.structBuckets = alloc(256 * 8);
     this.fnBuckets = alloc(256 * 8);
     this.globalBuckets = alloc(256 * 8);
@@ -300,11 +321,10 @@ export class CheckContext {
     if (expInt && actInt) return true;
     // Allow i32/u32/i64/u64 conversions
     if ((expected == TY_I64 || expected == TY_U64) && (actual == TY_I32 || actual == TY_U32 || actual == TY_I64 || actual == TY_U64)) return true;
-    if (expected == TY_F32 && (actual == TY_F64 || actual == TY_F32)) return true;
     if (expected == TY_F64 && actual == TY_F32) return true;
-    // Allow usize / null (i32) <-> struct/class pointer in low-level & managed code
+    // Allow struct/class pointer widening to usize in low-level & managed code;
+    // forbid implicit i32/usize -> Class/Struct coercion (require explicit `as` cast).
     if (expected == TY_USIZE && isStructId(actual)) return true;
-    if (isStructId(expected) && (actual == TY_USIZE || actual == TY_I32)) return true;
     return false;
   }
 
@@ -442,6 +462,11 @@ export class CheckContext {
     if (bytesSliceEqual(p, l, "void" as usize, 4)) return TY_VOID;
     // never
     if (bytesSliceEqual(p, l, "never" as usize, 5)) return TY_NEVER;
+    // SIMD 128-bit vector types
+    if (bytesSliceEqual(p, l, "v128" as usize, 4)) return TY_V128;
+    if (bytesSliceEqual(p, l, "f32x4" as usize, 5)) return TY_F32X4;
+    if (bytesSliceEqual(p, l, "f64x2" as usize, 5)) return TY_F64X2;
+    if (bytesSliceEqual(p, l, "i32x4" as usize, 5)) return TY_I32X4;
     // i32
     if (bytesSliceEqual(p, l, "i32" as usize, 3)) return TY_I32;
     // i8
@@ -673,6 +698,41 @@ export class CheckContext {
           e.active = 0;
         }
       }
+      cur = e.next;
+    }
+  }
+
+  invalidateNarrowedField(fieldPtr: usize, fieldLen: i32): void {
+    if (fieldLen <= 0) return;
+    let cur = this.firstNarrowPath;
+    while (cur != 0) {
+      let e = (cur as NarrowPathEntry);
+      if (e.active != 0 && e.keyLen > fieldLen) {
+        let ep = e.keyPtr as u8*;
+        let kl = e.keyLen;
+        let segStart = 0;
+        let i = 0;
+        while (i <= kl) {
+          if (i == kl || ep[i] == ('.' as u8)) {
+            let segLen = i - segStart;
+            if (segStart > 0 && segLen == fieldLen && bytesSliceEqual((ep + segStart) as usize, fieldLen as usize, fieldPtr, fieldLen as usize)) {
+              e.active = 0;
+              break;
+            }
+            segStart = i + 1;
+          }
+          i += 1;
+        }
+      }
+      cur = e.next;
+    }
+  }
+
+  invalidateAllNarrowedPaths(): void {
+    let cur = this.firstNarrowPath;
+    while (cur != 0) {
+      let e = (cur as NarrowPathEntry);
+      e.active = 0;
       cur = e.next;
     }
   }

@@ -41,11 +41,11 @@ export function test_deque_higher_order(): i32 {
   let d = new Deque<i32>(8);
   for (let i = 0; i < 6; i += 1) d.pushBack(i);
   for (let i = 0; i < 4; i += 1) {
-    if (d.popFront().isNone()) return 4;
+    if (d.popFront() == null) return 4;
   }
   for (let i = 6; i < 10; i += 1) d.pushBack(i);
   d.pushFront(3);
-  if (assertEqual(d.popFront().unwrapOr(-1), 3) != 0) return 5;
+  if (assertEqual(d.popFront() ?? -1, 3) != 0) return 5;
   d.pushBack(10);
   // Logical sequence is [4, 5, 6, 7, 8, 9, 10], head=4, len=7, cap=8 (wrapped).
   if (assertEqual(d.len, 7 as isize) != 0) return 6;
@@ -237,7 +237,7 @@ export function test_deque_for_in(): i32 {
   let d = new Deque<i32>(8);
   for (let i = 0; i < 6; i += 1) d.pushBack(i);
   for (let i = 0; i < 4; i += 1) {
-    if (d.popFront().isNone()) return 1;
+    if (d.popFront() == null) return 1;
   }
   for (let i = 6; i < 11; i += 1) d.pushBack(i);
   // Logical wrapped sequence: [4, 5, 6, 7, 8, 9, 10]
@@ -265,7 +265,7 @@ export function test_deque_map_fold(): i32 {
   let d = new Deque<i32>(8);
   for (let i = 0; i < 6; i += 1) d.pushBack(i);
   for (let i = 0; i < 4; i += 1) {
-    if (d.popFront().isNone()) return 3;
+    if (d.popFront() == null) return 3;
   }
   for (let i = 6; i < 11; i += 1) d.pushBack(i);
 

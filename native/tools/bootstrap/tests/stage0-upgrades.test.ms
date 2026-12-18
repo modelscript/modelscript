@@ -82,7 +82,7 @@ function divSafe(a: i32, b: i32): i32 throws i32 {
 }
 
 function divPlusOne(a: i32, b: i32): i32 throws i32 {
-  let q = try divSafe(a, b);
+  let q = divSafe(a, b);
   return q + 1;
 }
 
@@ -96,13 +96,13 @@ export function test_stage0_all_five_upgrades(): i32 {
   // 3. implicit alloc prelude (AutoAllocBox.new uses alloc without importing it)
   let box = AutoAllocBox.new(42);
   if (box.v != 42) return 4;
-  // 4. throws / throw / try / catch
-  let okV = try divPlusOne(10, 2) catch -1;
+  // 4. throws / throw / catch
+  let okV = divPlusOne(10, 2) catch -1;
   if (okV != 6) return 5;
-  let errV = try divPlusOne(10, 0) catch -1;
+  let errV = divPlusOne(10, 0) catch -1;
   if (errV != -1) return 6;
   let caught = 0;
-  try divSafe(1, 0) catch (e) { caught = e; };
+  divSafe(1, 0) catch (e) { caught = e; };
   if (caught != -9) return 7;
   // 5. single-parameter generics
   if (id<i32>(19) != 19) return 8;

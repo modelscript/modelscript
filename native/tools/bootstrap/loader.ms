@@ -49,6 +49,9 @@ import {
   NK_ARRAY_LIT,
   NK_PROP,
   NK_WHILE,
+  NK_PARAM,
+  NK_FIELD,
+  NK_TYPE_NAMED,
   appendChild,
   newNode,
 } from "./ast";
@@ -69,12 +72,125 @@ struct PrivSym {
   next: usize;
 }
 
+struct ModAlias {
+  modPtr: usize;
+  modLen: i32;
+  aliasPtr: usize;
+  aliasLen: i32;
+  targetPtr: usize;
+  targetLen: i32;
+  next: usize;
+}
+
+struct ImportMap {
+  declPtr: usize;
+  pathPtr: usize;
+  pathLen: i32;
+  next: usize;
+}
+
 let firstLoaded: usize = 0;
+let firstModAlias: usize = 0;
 let nextModuleId: i32 = 0;
+let gHasFstr: i32 = 0;
 
 export function resetLoadedModules(): void {
   firstLoaded = 0;
+  firstModAlias = 0;
   nextModuleId = 0;
+  gHasFstr = 0;
+}
+
+function addModAlias(modPtr: usize, modLen: i32, aliasPtr: usize, aliasLen: i32, targetPtr: usize, targetLen: i32): void {
+  if (aliasLen <= 0 || targetLen <= 0 || sliceEq(aliasPtr, aliasLen, targetPtr, targetLen)) return;
+  let cur = firstModAlias;
+  while (cur != 0) {
+    let ma = changetype<ModAlias>(cur);
+    if (sliceEq(ma.modPtr, ma.modLen, modPtr, modLen) && sliceEq(ma.aliasPtr, ma.aliasLen, aliasPtr, aliasLen)) {
+      ma.targetPtr = targetPtr;
+      ma.targetLen = targetLen;
+      return;
+    }
+    cur = ma.next;
+  }
+  let maPtr = alloc(sizeof(ModAlias));
+  let ma = changetype<ModAlias>(maPtr);
+  ma.modPtr = modPtr;
+  ma.modLen = modLen;
+  ma.aliasPtr = aliasPtr;
+  ma.aliasLen = aliasLen;
+  ma.targetPtr = targetPtr;
+  ma.targetLen = targetLen;
+  ma.next = firstModAlias;
+  firstModAlias = maPtr;
+}
+
+function findModAlias(modPtr: usize, modLen: i32, aliasPtr: usize, aliasLen: i32): usize {
+  let cur = firstModAlias;
+  while (cur != 0) {
+    let ma = changetype<ModAlias>(cur);
+    if (sliceEq(ma.modPtr, ma.modLen, modPtr, modLen) && sliceEq(ma.aliasPtr, ma.aliasLen, aliasPtr, aliasLen)) {
+      return cur;
+    }
+    cur = ma.next;
+  }
+  return 0;
+}
+
+function resolveImportMap(head: usize, declPtr: usize): usize {
+  let cur = head;
+  while (cur != 0) {
+    let im = changetype<ImportMap>(cur);
+    if (im.declPtr == declPtr) return cur;
+    cur = im.next;
+  }
+  return 0;
+}
+
+function resolveTargetAlias(head: usize, ptr: usize, len: i32, outLenPtr: usize): usize {
+  let curPtr = ptr;
+  let curLen = len;
+  let steps = 0;
+  while (steps < 8) {
+    let psPtr = findPrivSym(head, curPtr, curLen);
+    if (psPtr == 0) break;
+    let ps = changetype<PrivSym>(psPtr);
+    if (sliceEq(ps.newPtr, ps.newLen, curPtr, curLen)) break;
+    curPtr = ps.newPtr;
+    curLen = ps.newLen;
+    steps += 1;
+  }
+  store<i32>(outLenPtr, curLen);
+  return curPtr;
+}
+
+function pushAlias(head: usize, oldPtr: usize, oldLen: i32, newPtr: usize, newLen: i32): usize {
+  if (oldLen <= 0 || newLen <= 0 || sliceEq(oldPtr, oldLen, newPtr, newLen)) return head;
+  let psPtr = alloc(sizeof(PrivSym));
+  let ps = changetype<PrivSym>(psPtr);
+  ps.oldPtr = oldPtr;
+  ps.oldLen = oldLen;
+  ps.newPtr = newPtr;
+  ps.newLen = newLen;
+  ps.next = head;
+  return psPtr;
+}
+
+function hasFstrInAst(nodePtr: usize, depth: i32): bool {
+  if (nodePtr == 0 || depth > 128) return false;
+  let n = changetype<AstNode>(nodePtr);
+  if (n.kind == NK_FSTR) return true;
+  if (n.left != 0 && hasFstrInAst(n.left, depth + 1)) return true;
+  if (n.right != 0 && hasFstrInAst(n.right, depth + 1)) return true;
+  if (n.extra != 0 && (n.kind == NK_IF || n.kind == NK_TERNARY || n.kind == NK_FOR || n.kind == NK_COMPTIME_IF)) {
+    if (hasFstrInAst(n.extra, depth + 1)) return true;
+  }
+  let c = n.firstChild;
+  while (c != 0) {
+    if (hasFstrInAst(c, depth + 1)) return true;
+    c = changetype<AstNode>(c).next;
+  }
+  return false;
 }
 
 function isLoaded(ptr: usize, len: i32): bool {
@@ -88,7 +204,7 @@ function isLoaded(ptr: usize, len: i32): bool {
 }
 
 function markLoaded(ptr: usize, len: i32): void {
-  let lpPtr = alloc(24);
+  let lpPtr = alloc(sizeof(LoadedPath));
   let lp = changetype<LoadedPath>(lpPtr);
   lp.ptr = ptr;
   lp.len = len;
@@ -109,18 +225,25 @@ function dirnameLen(pathPtr: usize, pathLen: i32): i32 {
 function buildImportPath(basePtr: usize, baseLen: i32, relPtr: usize, relLen: i32, ext0: i32, ext1: i32, ext2: i32, outLenPtr: usize): usize {
   let dirLen = dirnameLen(basePtr, baseLen);
   let rStart = 0;
-  if (relLen >= 2 && load<u8>(relPtr) == 46 && load<u8>(relPtr + 1) == 47) {
-    rStart = 2;
-  }
-  while (
-    rStart + 3 <= relLen &&
-    load<u8>(relPtr + (rStart as usize)) == 46 &&
-    load<u8>(relPtr + ((rStart + 1) as usize)) == 46 &&
-    load<u8>(relPtr + ((rStart + 2) as usize)) == 47
-  ) {
-    rStart += 3;
-    if (dirLen > 0) {
-      dirLen = dirnameLen(basePtr, dirLen - 1);
+  while (rStart < relLen) {
+    if (
+      rStart + 2 <= relLen &&
+      load<u8>(relPtr + (rStart as usize)) == 46 &&
+      load<u8>(relPtr + ((rStart + 1) as usize)) == 47
+    ) {
+      rStart += 2;
+    } else if (
+      rStart + 3 <= relLen &&
+      load<u8>(relPtr + (rStart as usize)) == 46 &&
+      load<u8>(relPtr + ((rStart + 1) as usize)) == 46 &&
+      load<u8>(relPtr + ((rStart + 2) as usize)) == 47
+    ) {
+      rStart += 3;
+      if (dirLen > 0) {
+        dirLen = dirnameLen(basePtr, dirLen - 1);
+      }
+    } else {
+      break;
     }
   }
   let cleanRelLen = relLen - rStart;
@@ -202,6 +325,10 @@ function findPrivSym(head: usize, ptr: usize, len: i32): usize {
 }
 
 function mangleAstRefs(nodePtr: usize, privHead: usize): void {
+  mangleAstRefsMode(nodePtr, privHead, 0);
+}
+
+function mangleAstRefsMode(nodePtr: usize, privHead: usize, includeTypes: i32): void {
   if (nodePtr == 0 || privHead == 0) return;
   let node = changetype<AstNode>(nodePtr);
   let k = node.kind;
@@ -215,95 +342,147 @@ function mangleAstRefs(nodePtr: usize, privHead: usize): void {
     }
     return;
   }
-  if (k == NK_BLOCK || k == NK_ARRAY_LIT || k == NK_RECORD_LIT || k == NK_METACLASS || k == NK_ENTITY || k == NK_STRUCT || k == NK_CLASS || k == NK_ENUM || k == NK_FSTR) {
+  if (k == NK_TYPE_NAMED) {
+    if (includeTypes != 0) {
+      let psPtr = findPrivSym(privHead, node.namePtr, node.nameLen);
+      if (psPtr != 0) {
+        let ps = changetype<PrivSym>(psPtr);
+        node.namePtr = ps.newPtr;
+        node.nameLen = ps.newLen;
+      }
+      let tc = node.firstChild;
+      while (tc != 0) { mangleAstRefsMode(tc, privHead, includeTypes); tc = changetype<AstNode>(tc).next; }
+    }
+    return;
+  }
+  if (k == NK_STRUCT || k == NK_CLASS) {
+    if (includeTypes != 0 && node.typeNode != 0) mangleAstRefsMode(node.typeNode, privHead, includeTypes);
     let c = node.firstChild;
-    while (c != 0) { mangleAstRefs(c, privHead); c = changetype<AstNode>(c).next; }
+    while (c != 0) { mangleAstRefsMode(c, privHead, includeTypes); c = changetype<AstNode>(c).next; }
+    return;
+  }
+  if (k == NK_FIELD) {
+    if (includeTypes != 0 && node.typeNode != 0) mangleAstRefsMode(node.typeNode, privHead, includeTypes);
+    return;
+  }
+  if (k == NK_PARAM) {
+    if (includeTypes != 0 && node.typeNode != 0) mangleAstRefsMode(node.typeNode, privHead, includeTypes);
+    if (node.right != 0) mangleAstRefsMode(node.right, privHead, includeTypes);
+    return;
+  }
+  if (k == NK_BLOCK || k == NK_ARRAY_LIT || k == NK_RECORD_LIT || k == NK_METACLASS || k == NK_ENTITY || k == NK_ENUM || k == NK_FSTR) {
+    if (k == NK_RECORD_LIT) {
+      mangleAstRefsMode(node.left, privHead, includeTypes);
+      if (includeTypes != 0 && node.extra != 0) mangleAstRefsMode(node.extra, privHead, includeTypes);
+    }
+    let c = node.firstChild;
+    while (c != 0) { mangleAstRefsMode(c, privHead, includeTypes); c = changetype<AstNode>(c).next; }
     return;
   }
   if (k == NK_MATCH) {
-    mangleAstRefs(node.left, privHead);
+    mangleAstRefsMode(node.left, privHead, includeTypes);
     let c = node.firstChild;
-    while (c != 0) { mangleAstRefs(c, privHead); c = changetype<AstNode>(c).next; }
+    while (c != 0) { mangleAstRefsMode(c, privHead, includeTypes); c = changetype<AstNode>(c).next; }
     return;
   }
   if (k == NK_PROP) {
-    mangleAstRefs(node.left, privHead);
-    mangleAstRefs(node.right, privHead);
+    if (includeTypes != 0 && node.typeNode != 0) mangleAstRefsMode(node.typeNode, privHead, includeTypes);
+    mangleAstRefsMode(node.left, privHead, includeTypes);
+    mangleAstRefsMode(node.right, privHead, includeTypes);
     return;
   }
-  if (k == NK_FN) { mangleAstRefs(node.right, privHead); return; }
-  if (k == NK_GLOBAL_LET || k == NK_LET) { mangleAstRefs(node.right, privHead); return; }
-  if (k == NK_RETURN || k == NK_DEFER || k == NK_EXPR_STMT || k == NK_UNARY || k == NK_CAST || k == NK_SPREAD || k == NK_THROW) { mangleAstRefs(node.left, privHead); return; }
+  if (k == NK_FN) {
+    if (includeTypes != 0) {
+      if (node.extra != 0) mangleAstRefsMode(node.extra, privHead, includeTypes);
+      if (node.throwsType != 0) mangleAstRefsMode(node.throwsType, privHead, includeTypes);
+      let pc = node.firstChild;
+      while (pc != 0) { mangleAstRefsMode(pc, privHead, includeTypes); pc = changetype<AstNode>(pc).next; }
+    }
+    mangleAstRefsMode(node.right, privHead, includeTypes);
+    return;
+  }
+  if (k == NK_GLOBAL_LET || k == NK_LET) {
+    if (includeTypes != 0 && node.typeNode != 0) mangleAstRefsMode(node.typeNode, privHead, includeTypes);
+    mangleAstRefsMode(node.right, privHead, includeTypes);
+    return;
+  }
+  if (k == NK_CAST) {
+    if (includeTypes != 0 && node.typeNode != 0) mangleAstRefsMode(node.typeNode, privHead, includeTypes);
+    mangleAstRefsMode(node.left, privHead, includeTypes);
+    return;
+  }
+  if (k == NK_RETURN || k == NK_DEFER || k == NK_EXPR_STMT || k == NK_UNARY || k == NK_SPREAD || k == NK_THROW) { mangleAstRefsMode(node.left, privHead, includeTypes); return; }
   if (k == NK_IF || k == NK_COMPTIME_IF || k == NK_TERNARY || k == NK_COMP || k == NK_SLICE) {
-    mangleAstRefs(node.left, privHead);
-    mangleAstRefs(node.right, privHead);
-    mangleAstRefs(node.extra, privHead);
+    mangleAstRefsMode(node.left, privHead, includeTypes);
+    mangleAstRefsMode(node.right, privHead, includeTypes);
+    mangleAstRefsMode(node.extra, privHead, includeTypes);
     return;
   }
   if (k == NK_LAMBDA) {
-    mangleAstRefs(node.right, privHead);
+    mangleAstRefsMode(node.right, privHead, includeTypes);
     return;
   }
   if (k == NK_QUERY) {
-    mangleAstRefs(node.left, privHead);
-    mangleAstRefs(node.right, privHead);
+    mangleAstRefsMode(node.left, privHead, includeTypes);
+    mangleAstRefsMode(node.right, privHead, includeTypes);
     let qc = node.firstChild;
     while (qc != 0) {
       let qn = changetype<AstNode>(qc);
-      mangleAstRefs(qn.left, privHead);
-      mangleAstRefs(qn.right, privHead);
+      mangleAstRefsMode(qn.left, privHead, includeTypes);
+      mangleAstRefsMode(qn.right, privHead, includeTypes);
       qc = qn.next;
     }
     return;
   }
   if (k == NK_IMPL) {
-    mangleAstRefs(node.typeNode, privHead);
+    mangleAstRefsMode(node.typeNode, privHead, includeTypes);
     let c = node.firstChild;
     while (c != 0) {
-      mangleAstRefs(c, privHead);
+      mangleAstRefsMode(c, privHead, includeTypes);
       c = changetype<AstNode>(c).next;
     }
     return;
   }
   if (k == NK_NEW_EXPR) {
-    mangleAstRefs(node.typeNode, privHead);
-    mangleAstRefs(node.extra, privHead);
+    mangleAstRefsMode(node.typeNode, privHead, includeTypes);
+    mangleAstRefsMode(node.extra, privHead, includeTypes);
     let c = node.firstChild;
     while (c != 0) {
-      mangleAstRefs(c, privHead);
+      mangleAstRefsMode(c, privHead, includeTypes);
       c = changetype<AstNode>(c).next;
     }
     return;
   }
   if (k == NK_DELETE_STMT) {
-    mangleAstRefs(node.left, privHead);
-    mangleAstRefs(node.extra, privHead);
+    mangleAstRefsMode(node.left, privHead, includeTypes);
+    mangleAstRefsMode(node.extra, privHead, includeTypes);
     return;
   }
   if (k == NK_WHILE || k == NK_BINARY || k == NK_ASSIGN || k == NK_INDEX || k == NK_COALESCE || k == NK_RANGE || k == NK_FOR_IN || k == NK_TRY || k == NK_WITH) {
-    mangleAstRefs(node.left, privHead);
-    mangleAstRefs(node.right, privHead);
+    mangleAstRefsMode(node.left, privHead, includeTypes);
+    mangleAstRefsMode(node.right, privHead, includeTypes);
     return;
   }
   if (k == NK_FOR) {
-    mangleAstRefs(node.extra, privHead);
-    mangleAstRefs(node.left, privHead);
-    mangleAstRefs(node.right, privHead);
-    mangleAstRefs(node.firstChild, privHead);
+    mangleAstRefsMode(node.extra, privHead, includeTypes);
+    mangleAstRefsMode(node.left, privHead, includeTypes);
+    mangleAstRefsMode(node.right, privHead, includeTypes);
+    mangleAstRefsMode(node.firstChild, privHead, includeTypes);
     return;
   }
-  if (k == NK_MEMBER || k == NK_OPT_MEMBER) { mangleAstRefs(node.left, privHead); return; }
+  if (k == NK_MEMBER || k == NK_OPT_MEMBER) { mangleAstRefsMode(node.left, privHead, includeTypes); return; }
   if (k == NK_CALL) {
-    mangleAstRefs(node.left, privHead);
+    mangleAstRefsMode(node.left, privHead, includeTypes);
+    if (includeTypes != 0 && node.extra != 0) mangleAstRefsMode(node.extra, privHead, includeTypes);
     let a = node.firstChild;
-    while (a != 0) { mangleAstRefs(a, privHead); a = changetype<AstNode>(a).next; }
+    while (a != 0) { mangleAstRefsMode(a, privHead, includeTypes); a = changetype<AstNode>(a).next; }
     return;
   }
   if (k == NK_JUMP) {
-    mangleAstRefs(node.left, privHead);
+    mangleAstRefsMode(node.left, privHead, includeTypes);
     let a = node.firstChild;
-    while (a != 0) { mangleAstRefs(a, privHead); a = changetype<AstNode>(a).next; }
-    if (node.right != 0) mangleAstRefs(node.right, privHead);
+    while (a != 0) { mangleAstRefsMode(a, privHead, includeTypes); a = changetype<AstNode>(a).next; }
+    if (node.right != 0) mangleAstRefsMode(node.right, privHead, includeTypes);
     return;
   }
 }
@@ -339,7 +518,7 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
       let newLenOut = alloc(4);
       let newPtr = makeMangledName(modId, md.namePtr, md.nameLen, newLenOut);
       let newLen = load<i32>(newLenOut);
-      let psPtr = alloc(40);
+      let psPtr = alloc(sizeof(PrivSym));
       let ps = changetype<PrivSym>(psPtr);
       ps.oldPtr = md.namePtr;
       ps.oldLen = md.nameLen;
@@ -359,12 +538,25 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
       mCur = changetype<AstNode>(mCur).next;
     }
   }
+  if (gHasFstr == 0) {
+    mCur = prog.firstChild;
+    while (mCur != 0) {
+      if (changetype<AstNode>(mCur).kind != NK_IMPORT && hasFstrInAst(mCur, 0)) {
+        gHasFstr = 1;
+        break;
+      }
+      mCur = changetype<AstNode>(mCur).next;
+    }
+  }
 
   // First pass: load imports depth-first (workspace @modelscript/<pkg>/<subpath>, or relative .ms/.ts)
+  let impMapHead: usize = 0;
   let cur = prog.firstChild;
   while (cur != 0) {
     let decl = changetype<AstNode>(cur);
-    if (decl.kind == NK_IMPORT) {
+    if (decl.kind == NK_IMPORT && decl.intVal != 3) {
+      let resolvedPtr: usize = 0;
+      let resolvedLen: i32 = 0;
       let handledPkg = false;
       if (decl.nameLen > 14 && load<u8>(decl.namePtr) == 64) {
         // Resolve `@scope/<pkg>/<subpath>` -> `packages/<pkg>/src/<subpath>.ms`
@@ -395,6 +587,7 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
           store<u8>(outBuf + e, 46); store<u8>(outBuf + e + 1, 109); store<u8>(outBuf + e + 2, 115);
           let pr1 = host_read_file(outBuf, baseLen + 3, probeBuf, 16);
           if (pr1 >= 0 || pr1 == -2) {
+            resolvedPtr = outBuf; resolvedLen = baseLen + 3;
             loadModule(outBuf, baseLen + 3, mergedProg);
           } else {
             // 2. Try <base>/index.ms
@@ -403,12 +596,14 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
             store<u8>(outBuf + e + 6, 46); store<u8>(outBuf + e + 7, 109); store<u8>(outBuf + e + 8, 115);
             let pr2 = host_read_file(outBuf, baseLen + 9, probeBuf, 16);
             if (pr2 >= 0 || pr2 == -2) {
+              resolvedPtr = outBuf; resolvedLen = baseLen + 9;
               loadModule(outBuf, baseLen + 9, mergedProg);
             } else {
               // 3. Try <base>/wasi.ms (PAL target fallback for bootstrap)
               store<u8>(outBuf + e, 47); store<u8>(outBuf + e + 1, 119); store<u8>(outBuf + e + 2, 97);
               store<u8>(outBuf + e + 3, 115); store<u8>(outBuf + e + 4, 105); store<u8>(outBuf + e + 5, 46);
               store<u8>(outBuf + e + 6, 109); store<u8>(outBuf + e + 7, 115);
+              resolvedPtr = outBuf; resolvedLen = baseLen + 8;
               loadModule(outBuf, baseLen + 8, mergedProg);
             }
           }
@@ -421,23 +616,38 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
         let msLen = load<i32>(lenOut);
         let probe = host_read_file(msPath, msLen, probeBuf, 16);
         if (probe >= 0 || probe == -2) {
+          resolvedPtr = msPath; resolvedLen = msLen;
           loadModule(msPath, msLen, mergedProg);
         } else {
           let tsPath = buildImportPath(pathPtr, pathLen, decl.namePtr, decl.nameLen, 46, 116, 115, lenOut); // ".ts"
           let tsLen = load<i32>(lenOut);
+          resolvedPtr = tsPath; resolvedLen = tsLen;
           loadModule(tsPath, tsLen, mergedProg);
         }
+      }
+      if (resolvedPtr != 0 && resolvedLen > 0) {
+        let imPtr = alloc(sizeof(ImportMap));
+        let im = changetype<ImportMap>(imPtr);
+        im.declPtr = cur;
+        im.pathPtr = resolvedPtr;
+        im.pathLen = resolvedLen;
+        im.next = impMapHead;
+        impMapHead = imPtr;
       }
     }
     cur = decl.next;
   }
 
-  // Rewrite namespace imports (`import * as ns`) and aliased imports (`import { a as b }`) in this module.
+  // Build import alias map (including re-export aliases from imported modules) and register this module's re-exports.
   let aliasHead: usize = 0;
+  let tmpLenOut = alloc(4);
   cur = prog.firstChild;
   while (cur != 0) {
     let decl = changetype<AstNode>(cur);
     if (decl.kind == NK_IMPORT) {
+      let imPtr = resolveImportMap(impMapHead, cur);
+      let modPtr: usize = (imPtr != 0 ? changetype<ImportMap>(imPtr).pathPtr : 0);
+      let modLen: i32 = (imPtr != 0 ? changetype<ImportMap>(imPtr).pathLen : 0);
       if (decl.intVal == 2 && decl.extLen > 0) {
         let rc = prog.firstChild;
         while (rc != 0) {
@@ -446,21 +656,78 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
           }
           rc = changetype<AstNode>(rc).next;
         }
-      }
-      let ac = decl.firstChild;
-      while (ac != 0) {
-        let an = changetype<AstNode>(ac);
-        if (an.kind == NK_PROP && an.nameLen > 0 && an.extLen > 0) {
-          let psPtr = alloc(40);
-          let ps = changetype<PrivSym>(psPtr);
-          ps.oldPtr = an.namePtr;
-          ps.oldLen = an.nameLen;
-          ps.newPtr = an.extPtr;
-          ps.newLen = an.extLen;
-          ps.next = aliasHead;
-          aliasHead = psPtr;
+        if (modPtr != 0) {
+          let maCur = firstModAlias;
+          while (maCur != 0) {
+            let ma = changetype<ModAlias>(maCur);
+            if (sliceEq(ma.modPtr, ma.modLen, modPtr, modLen)) {
+              aliasHead = pushAlias(aliasHead, ma.aliasPtr, ma.aliasLen, ma.targetPtr, ma.targetLen);
+            }
+            maCur = ma.next;
+          }
         }
-        ac = an.next;
+      } else if (decl.intVal == 5 && modPtr != 0) {
+        // `export * from "..."` -> propagate all aliases from target module
+        let maCur = firstModAlias;
+        while (maCur != 0) {
+          let ma = changetype<ModAlias>(maCur);
+          if (sliceEq(ma.modPtr, ma.modLen, modPtr, modLen)) {
+            addModAlias(pathPtr, pathLen, ma.aliasPtr, ma.aliasLen, ma.targetPtr, ma.targetLen);
+          }
+          maCur = ma.next;
+        }
+      } else if (decl.intVal == 4 && modPtr != 0) {
+        // `export { orig [as alias] } from "..."`
+        let ac = decl.firstChild;
+        while (ac != 0) {
+          let an = changetype<AstNode>(ac);
+          if (an.kind == NK_PROP && an.nameLen > 0 && an.extLen > 0) {
+            let tPtr = an.extPtr;
+            let tLen = an.extLen;
+            let maPtr = findModAlias(modPtr, modLen, tPtr, tLen);
+            if (maPtr != 0) {
+              let ma = changetype<ModAlias>(maPtr);
+              tPtr = ma.targetPtr;
+              tLen = ma.targetLen;
+            }
+            addModAlias(pathPtr, pathLen, an.namePtr, an.nameLen, tPtr, tLen);
+          }
+          ac = an.next;
+        }
+      } else if (decl.intVal == 3) {
+        // Local `export { orig [as alias] };`
+        let ac = decl.firstChild;
+        while (ac != 0) {
+          let an = changetype<AstNode>(ac);
+          if (an.kind == NK_PROP && an.nameLen > 0 && an.extLen > 0) {
+            let tPtr = resolveTargetAlias(privHead, an.extPtr, an.extLen, tmpLenOut);
+            let tLen = load<i32>(tmpLenOut);
+            tPtr = resolveTargetAlias(aliasHead, tPtr, tLen, tmpLenOut);
+            tLen = load<i32>(tmpLenOut);
+            addModAlias(pathPtr, pathLen, an.namePtr, an.nameLen, tPtr, tLen);
+          }
+          ac = an.next;
+        }
+      } else {
+        // `import { orig [as alias] } from "..."`
+        let ac = decl.firstChild;
+        while (ac != 0) {
+          let an = changetype<AstNode>(ac);
+          if (an.kind == NK_PROP && an.nameLen > 0 && an.extLen > 0) {
+            let tPtr = an.extPtr;
+            let tLen = an.extLen;
+            if (modPtr != 0) {
+              let maPtr = findModAlias(modPtr, modLen, tPtr, tLen);
+              if (maPtr != 0) {
+                let ma = changetype<ModAlias>(maPtr);
+                tPtr = ma.targetPtr;
+                tLen = ma.targetLen;
+              }
+            }
+            aliasHead = pushAlias(aliasHead, an.namePtr, an.nameLen, tPtr, tLen);
+          }
+          ac = an.next;
+        }
       }
     }
     cur = decl.next;
@@ -469,7 +736,7 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
     let rc2 = prog.firstChild;
     while (rc2 != 0) {
       if (changetype<AstNode>(rc2).kind != NK_IMPORT) {
-        mangleAstRefs(rc2, aliasHead);
+        mangleAstRefsMode(rc2, aliasHead, 1);
       }
       rc2 = changetype<AstNode>(rc2).next;
     }
@@ -534,6 +801,21 @@ export function loadEntryProgram(inPath: usize, inLen: i32): usize {
   let pr = host_read_file(arenaPath, 29, probeBuf, 16);
     if (pr >= 0 || pr == -2) {
       loadModule(arenaPath, 29, mergedProg);
+    }
+  }
+  if (gHasFstr != 0) {
+    // Auto-load "packages/std/src/text/string-buffer.ms" (40 bytes) for template string lowering.
+    let sbPath = alloc(48);
+    store<u8>(sbPath + 0, 112); store<u8>(sbPath + 1, 97); store<u8>(sbPath + 2, 99); store<u8>(sbPath + 3, 107); store<u8>(sbPath + 4, 97); store<u8>(sbPath + 5, 103); store<u8>(sbPath + 6, 101); store<u8>(sbPath + 7, 115);
+    store<u8>(sbPath + 8, 47); store<u8>(sbPath + 9, 115); store<u8>(sbPath + 10, 116); store<u8>(sbPath + 11, 100); store<u8>(sbPath + 12, 47); store<u8>(sbPath + 13, 115); store<u8>(sbPath + 14, 114); store<u8>(sbPath + 15, 99);
+    store<u8>(sbPath + 16, 47); store<u8>(sbPath + 17, 116); store<u8>(sbPath + 18, 101); store<u8>(sbPath + 19, 120); store<u8>(sbPath + 20, 116); store<u8>(sbPath + 21, 47);
+    store<u8>(sbPath + 22, 115); store<u8>(sbPath + 23, 116); store<u8>(sbPath + 24, 114); store<u8>(sbPath + 25, 105); store<u8>(sbPath + 26, 110); store<u8>(sbPath + 27, 103); store<u8>(sbPath + 28, 45);
+    store<u8>(sbPath + 29, 98); store<u8>(sbPath + 30, 117); store<u8>(sbPath + 31, 102); store<u8>(sbPath + 32, 102); store<u8>(sbPath + 33, 101); store<u8>(sbPath + 34, 114);
+    store<u8>(sbPath + 35, 46); store<u8>(sbPath + 36, 109); store<u8>(sbPath + 37, 115);
+    let probeBuf2 = alloc(16);
+    let pr2 = host_read_file(sbPath, 38, probeBuf2, 16);
+    if (pr2 >= 0 || pr2 == -2) {
+      loadModule(sbPath, 38, mergedProg);
     }
   }
   return mergedProg;

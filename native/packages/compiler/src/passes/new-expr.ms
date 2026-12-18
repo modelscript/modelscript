@@ -7,8 +7,6 @@
 // policies (`Arena`, `Scratch`, `Heap`, kernel slabs/pages, etc.).
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
-import { exit } from "@modelscript/std/sys";
-import { printError } from "@modelscript/std/io";
 import {
   AstNode,
   NodeKind,
@@ -23,7 +21,8 @@ import {
   makeTypeView,
   newNode,
 } from "../ir/ast";
-import { diagErrorAt } from "../diag";
+import { freshIndexedName, joinName } from "../ir/names";
+import { diagErrorAtFileIdSpan } from "../diag";
 import { TK_NEQ } from "../parse/tokens";
 import { getPkgTarget } from "../module/package";
 import {
@@ -36,13 +35,6 @@ import {
   ALLOC_TIER_STACK_BUF_B,
 } from "./alloc-analysis";
 import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
-
-function joinName(base: StringView, suffix: StringView): StringView {
-  let b = new ByteBuffer(base.len + suffix.len + 1);
-  b.writeView(base);
-  b.writeView(suffix);
-  return b.toView();
-}
 
 class BaseClassEntry {
   subName: StringView;
@@ -125,11 +117,9 @@ class NewExprPass {
   }
 
   private freshTmpName(): StringView {
-    let b = new ByteBuffer(20);
-    b.writeString("__new" as u8*);
-    b.writeDecimalI32(this.counter);
+    let idx = this.counter;
     this.counter += 1;
-    return b.toView();
+    return freshIndexedName(StringView.fromCString("__new" as usize), idx);
   }
 
   private lowerNewNode(n: AstNode): void {
@@ -149,43 +139,61 @@ class NewExprPass {
       let allocFn = joinName(allocTy.nameView(), StringView.fromCString("_allocate" as usize));
       allocCall = makeCall(makeIdentView(allocFn, line, col), line, col);
       appendChild(allocCall, szCall);
-    } else if (inferredTier == ALLOC_TIER_STACK || inferredTier == ALLOC_TIER_STACK_BUF_A || inferredTier == ALLOC_TIER_STACK_BUF_B) {
-      allocCall = makeCall(makeIdent("__stackAlloc" as usize, 12, line, col), line, col);
-      appendChild(allocCall, szCall);
-      if (inferredTier == ALLOC_TIER_STACK_BUF_A) byteBufPoolArg = 1;
-      else if (inferredTier == ALLOC_TIER_STACK_BUF_B) byteBufPoolArg = 2;
-    } else if (inferredTier == ALLOC_TIER_SCRATCH) {
-      allocCall = makeCall(makeIdent("scratchAllocPool" as usize, 16, line, col), line, col);
-      appendChild(allocCall, makeInt(0, line, col));
-      appendChild(allocCall, szCall);
-    } else if (inferredTier == ALLOC_TIER_SCRATCH_B) {
-      allocCall = makeCall(makeIdent("scratchAllocPool" as usize, 16, line, col), line, col);
-      appendChild(allocCall, makeInt(1, line, col));
-      appendChild(allocCall, szCall);
-    } else if (inferredTier == ALLOC_TIER_HEAP) {
-      allocCall = makeCall(makeIdent("Heap_allocate" as usize, 13, line, col), line, col);
-      appendChild(allocCall, szCall);
-    } else if (inferredTier == ALLOC_TIER_RC) {
-      allocCall = makeCall(makeIdent("rcAlloc" as usize, 7, line, col), line, col);
-      appendChild(allocCall, szCall);
-    } else if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, "DefaultAllocator_allocate" as usize, 25) != null) {
-      allocCall = makeCall(makeIdent("DefaultAllocator_allocate" as usize, 25, line, col), line, col);
-      appendChild(allocCall, szCall);
     } else {
-      let target = getPkgTarget();
-      let isFreestanding = target.equals(StringView.fromCString("freestanding" as usize)) || target.equals(StringView.fromCString("kernel" as usize));
-      if (isFreestanding) {
-        let b = new ByteBuffer(128);
-        b.writeDecimalI32(line);
-        b.writeByte(':');
-        b.writeDecimalI32(col);
-        b.writeString(": error: plain 'new' is disabled on freestanding/kernel targets; use 'new<Allocator> Type(...)'\n" as u8*);
-        let msg = b.toView();
-        printError(msg.data as usize, msg.len);
-        exit(1);
+      switch (inferredTier) {
+        case ALLOC_TIER_STACK:
+        case ALLOC_TIER_STACK_BUF_A:
+        case ALLOC_TIER_STACK_BUF_B: {
+          allocCall = makeCall(makeIdent("__stackAlloc" as usize, 12, line, col), line, col);
+          appendChild(allocCall, szCall);
+          if (inferredTier == ALLOC_TIER_STACK_BUF_A) byteBufPoolArg = 1;
+          else if (inferredTier == ALLOC_TIER_STACK_BUF_B) byteBufPoolArg = 2;
+          break;
+        }
+        case ALLOC_TIER_SCRATCH: {
+          allocCall = makeCall(makeIdent("scratchAllocPool" as usize, 16, line, col), line, col);
+          appendChild(allocCall, makeInt(0, line, col));
+          appendChild(allocCall, szCall);
+          break;
+        }
+        case ALLOC_TIER_SCRATCH_B: {
+          allocCall = makeCall(makeIdent("scratchAllocPool" as usize, 16, line, col), line, col);
+          appendChild(allocCall, makeInt(1, line, col));
+          appendChild(allocCall, szCall);
+          break;
+        }
+        case ALLOC_TIER_HEAP: {
+          allocCall = makeCall(makeIdent("Heap_allocate" as usize, 13, line, col), line, col);
+          appendChild(allocCall, szCall);
+          break;
+        }
+        case ALLOC_TIER_RC: {
+          allocCall = makeCall(makeIdent("rcAlloc" as usize, 7, line, col), line, col);
+          appendChild(allocCall, szCall);
+          break;
+        }
+        default: {
+          if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, "DefaultAllocator_allocate" as usize, 25) != null) {
+            allocCall = makeCall(makeIdent("DefaultAllocator_allocate" as usize, 25, line, col), line, col);
+            appendChild(allocCall, szCall);
+          } else {
+            let target = getPkgTarget();
+            let isFreestanding = target.equals(StringView.fromCString("freestanding" as usize)) || target.equals(StringView.fromCString("kernel" as usize));
+            if (isFreestanding) {
+              diagErrorAtFileIdSpan(
+                n.fileId,
+                line,
+                col,
+                n.endLine,
+                n.endCol,
+                StringView.fromCString("plain 'new' is disabled on freestanding/kernel targets; use 'new<Allocator> Type(...)'" as usize)
+              );
+            }
+            allocCall = makeCall(makeIdent("alloc" as usize, 5, line, col), line, col);
+            appendChild(allocCall, szCall);
+          }
+        }
       }
-      allocCall = makeCall(makeIdent("alloc" as usize, 5, line, col), line, col);
-      appendChild(allocCall, szCall);
     }
 
     let castNode = newNode(NodeKind.Cast, line, col);
@@ -201,7 +209,7 @@ class NewExprPass {
         b.writeString("class '" as u8*);
         b.writeBytes(ty.namePtr as u8*, ty.nameLen);
         b.writeString("' has no constructor, cannot pass arguments to 'new'" as u8*);
-        diagErrorAt(StringView.new(0, 0), line, col, b.toView());
+        diagErrorAtFileIdSpan(n.fileId, line, col, n.endLine, n.endCol, b.toView());
       }
       n.kind = NodeKind.Cast;
       n.op = 0;

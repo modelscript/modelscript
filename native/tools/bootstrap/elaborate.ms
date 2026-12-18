@@ -12,6 +12,7 @@ import {
   NK_FN,
   NK_GLOBAL_LET,
   NK_IDENT,
+  NK_INDEX,
   NK_INT,
   NK_BLOCK,
   NK_BOOL,
@@ -24,6 +25,7 @@ import {
   NK_MEMBER,
   NK_WHILE,
   NK_FOR,
+  NK_FOR_IN,
   NK_THROW,
   NK_TRY,
   NK_UNARY,
@@ -465,7 +467,7 @@ function s0EnsureErrStruct(retTy: usize, errTy: usize, line: i32, col: i32, outL
     if (sliceEq(sp.namePtr, sp.nameLen, buf, total)) return buf;
     sc = sp.next;
   }
-  let spPtr = alloc(24);
+  let spPtr = alloc(sizeof(S0ErrSpec));
   let sp = changetype<S0ErrSpec>(spPtr);
   sp.namePtr = buf; sp.nameLen = total; sp.next = s0ErrSpecs;
   s0ErrSpecs = spPtr;
@@ -500,12 +502,23 @@ function s0AppendHoist(h: S0Hoist, stmt: usize): void {
   h.tail = stmt;
 }
 
+function s0FindThrowFnByName(namePtr: usize, nameLen: i32): usize {
+  let fc = s0ThrowFns;
+  while (fc != 0) {
+    let info = changetype<S0ThrowFn>(fc);
+    let fnN = changetype<AstNode>(info.fnPtr);
+    if (sliceEq(fnN.namePtr, fnN.nameLen, namePtr, nameLen)) return fc;
+    fc = info.next;
+  }
+  return 0;
+}
+
 function s0LowerExpr(exprPtr: usize, hoist: S0Hoist): usize {
   if (exprPtr == 0) return 0;
   let n = changetype<AstNode>(exprPtr);
-  if (n.kind == NK_TRY) {
+  if (n.kind == NK_TRY && n.op != 3) {
     let line = n.line; let col = n.col;
-    let inner = s0LowerExpr(n.left, hoist);
+    let inner = s0LowerExprNoProp(n.left, hoist);
     let lenBox = alloc(4);
     let tPtr = s0FreshName(lenBox);
     let tLen = load<i32>(lenBox);
@@ -523,6 +536,7 @@ function s0LowerExpr(exprPtr: usize, hoist: S0Hoist): usize {
       let info = changetype<S0ThrowFn>(s0CurThrowFn);
       let errAcc = s0MakeMember(s0MakeIdent(tPtr, tLen, line, col), errName, 5, line, col);
       let ret = newNode(NK_RETURN, line, col);
+      changetype<AstNode>(ret).op = 1; // mark as error return for errdefer
       changetype<AstNode>(ret).left = s0MakeErrLit(info.retPtr, info.retLen, 1, 0, errAcc, line, col);
       let tb = newNode(NK_BLOCK, line, col);
       appendChild(tb, ret);
@@ -573,8 +587,19 @@ function s0LowerExpr(exprPtr: usize, hoist: S0Hoist): usize {
     s0AppendHoist(hoist, ifn);
     return s0MakeIdent(vPtr, vLen, line, col);
   }
+  return s0LowerExprChildren(exprPtr, hoist, 1);
+}
+
+function s0LowerExprNoProp(exprPtr: usize, hoist: S0Hoist): usize {
+  return s0LowerExprChildren(exprPtr, hoist, 0);
+}
+
+function s0LowerExprChildren(exprPtr: usize, hoist: S0Hoist, allowProp: i32): usize {
+  if (exprPtr == 0) return 0;
+  let n = changetype<AstNode>(exprPtr);
   if (n.left != 0) n.left = s0LowerExpr(n.left, hoist);
   if (n.right != 0) n.right = s0LowerExpr(n.right, hoist);
+  if (n.kind == NK_TERNARY && n.extra != 0) n.extra = s0LowerExpr(n.extra, hoist);
   let prev: usize = 0;
   let ch = n.firstChild;
   while (ch != 0) {
@@ -586,6 +611,37 @@ function s0LowerExpr(exprPtr: usize, hoist: S0Hoist): usize {
     else changetype<AstNode>(prev).next = repl;
     prev = repl;
     ch = nxt;
+  }
+  // Implicit propagation of `throws` calls inside `throws` functions (settled spec!)
+  if (allowProp != 0 && s0CurThrowFn != 0 && n.kind == NK_CALL && n.left != 0) {
+    let cal = changetype<AstNode>(n.left);
+    if (cal.kind == NK_IDENT && s0FindThrowFnByName(cal.namePtr, cal.nameLen) != 0) {
+      let line = n.line; let col = n.col;
+      let lenBox = alloc(4);
+      let tPtr = s0FreshName(lenBox);
+      let tLen = load<i32>(lenBox);
+      let letNode = newNode(NK_LET, line, col);
+      changetype<AstNode>(letNode).namePtr = tPtr;
+      changetype<AstNode>(letNode).nameLen = tLen;
+      changetype<AstNode>(letNode).right = exprPtr;
+      s0AppendHoist(hoist, letNode);
+
+      let info = changetype<S0ThrowFn>(s0CurThrowFn);
+      let isErrName = s0MakeStr(105, 115, 69, 114, 114, 5);
+      let valName = s0MakeStr(118, 97, 108, 117, 101, 5);
+      let errName = s0MakeStr(101, 114, 114, 111, 114, 5);
+      let errAcc = s0MakeMember(s0MakeIdent(tPtr, tLen, line, col), errName, 5, line, col);
+      let ret = newNode(NK_RETURN, line, col);
+      changetype<AstNode>(ret).op = 1; // mark as error return for errdefer
+      changetype<AstNode>(ret).left = s0MakeErrLit(info.retPtr, info.retLen, 1, 0, errAcc, line, col);
+      let tb = newNode(NK_BLOCK, line, col);
+      appendChild(tb, ret);
+      let ifn = newNode(NK_IF, line, col);
+      changetype<AstNode>(ifn).left = s0MakeMember(s0MakeIdent(tPtr, tLen, line, col), isErrName, 5, line, col);
+      changetype<AstNode>(ifn).right = tb;
+      s0AppendHoist(hoist, ifn);
+      return s0MakeMember(s0MakeIdent(tPtr, tLen, line, col), valName, 5, line, col);
+    }
   }
   return exprPtr;
 }
@@ -602,13 +658,14 @@ function s0LowerStmt(stmtPtr: usize): usize {
   if (stmtPtr == 0) return 0;
   let n = changetype<AstNode>(stmtPtr);
   if (n.kind == NK_BLOCK) return s0LowerBlock(stmtPtr);
-  let hPtr = alloc(16);
+  let hPtr = alloc(sizeof(S0Hoist));
   let h = changetype<S0Hoist>(hPtr);
   h.head = 0; h.tail = 0;
   if (n.kind == NK_THROW && s0CurThrowFn != 0) {
     let info = changetype<S0ThrowFn>(s0CurThrowFn);
     let errE = s0LowerExpr(n.left, h);
     n.kind = NK_RETURN;
+    n.op = 1; // mark as error return for errdefer
     n.left = s0MakeErrLit(info.retPtr, info.retLen, 1, 0, errE, n.line, n.col);
     return s0WrapHoist(h, stmtPtr);
   }
@@ -645,6 +702,15 @@ function s0LowerStmt(stmtPtr: usize): usize {
     if (n.right != 0) n.right = s0LowerExpr(n.right, h);
     if (n.firstChild != 0) n.firstChild = s0LowerStmt(n.firstChild);
     return s0WrapHoist(h, stmtPtr);
+  }
+  if (n.kind == NK_FOR_IN) {
+    if (n.left != 0) n.left = s0LowerExpr(n.left, h);
+    if (n.right != 0) n.right = s0LowerStmt(n.right);
+    return s0WrapHoist(h, stmtPtr);
+  }
+  if (n.kind == NK_DEFER) {
+    if (n.left != 0) n.left = s0LowerStmt(n.left);
+    return stmtPtr;
   }
   return stmtPtr;
 }
@@ -693,7 +759,7 @@ function lowerThrowsStage0(progPtr: usize): void {
       let isV = (s0IsVoid(d.extra) ? 1 : 0);
       let stPtr = s0EnsureErrStruct(d.extra, d.throwsType, d.line, d.col, lenBox);
       let stLen = load<i32>(lenBox);
-      let infoPtr = alloc(32);
+      let infoPtr = alloc(sizeof(S0ThrowFn));
       let info = changetype<S0ThrowFn>(infoPtr);
       info.fnPtr = cur; info.retPtr = stPtr; info.retLen = stLen; info.isVoid = isV; info.next = s0ThrowFns;
       s0ThrowFns = infoPtr;
@@ -735,8 +801,38 @@ struct S0MonoSpec {
   next: usize;
 }
 
+struct S0GenDecl {
+  declPtr: usize;
+  next: usize;
+}
+
+struct S0GenMethod {
+  specPtr: usize;
+  specLen: i32;
+  structDeclPtr: usize;
+  methodPtr: usize;
+  tpHead: usize;
+  argHead: usize;
+  emitted: i32;
+  next: usize;
+}
+
+struct S0VarTy {
+  namePtr: usize;
+  nameLen: i32;
+  tyPtr: usize;
+  tyLen: i32;
+  next: usize;
+}
+
 let s0MonoSpecs: usize = 0;
 let s0MonoCount: i32 = 0;
+let s0GenStructs: usize = 0;
+let s0GenFns: usize = 0;
+let s0GenMethods: usize = 0;
+let s0CurVars: usize = 0;
+let s0CurFnRetPtr: usize = 0;
+let s0CurFnRetLen: i32 = 0;
 
 function s0HasSpec(ptr: usize, len: i32): bool {
   let c = s0MonoSpecs;
@@ -749,18 +845,48 @@ function s0HasSpec(ptr: usize, len: i32): bool {
 }
 
 function s0AddSpec(ptr: usize, len: i32): void {
-  let spPtr = alloc(24);
+  let spPtr = alloc(sizeof(S0MonoSpec));
   let sp = changetype<S0MonoSpec>(spPtr);
   sp.namePtr = ptr; sp.nameLen = len; sp.next = s0MonoSpecs;
   s0MonoSpecs = spPtr;
   s0MonoCount += 1;
 }
 
+// Recursive mangled length for a type node (handles nested `Vector<Pair<i32, i32>>`, `ptr<u8>`, etc.)
+function s0MangleTypeLen(tyPtr: usize, depth: i32): i32 {
+  if (tyPtr == 0 || depth > 16) return 0;
+  let t = changetype<AstNode>(tyPtr);
+  let total = t.nameLen;
+  let ch = t.firstChild;
+  while (ch != 0) {
+    total += 2 + s0MangleTypeLen(ch, depth + 1);
+    ch = changetype<AstNode>(ch).next;
+  }
+  return total;
+}
+
+function s0MangleTypeWrite(tyPtr: usize, buf: usize, pos: i32, depth: i32): i32 {
+  if (tyPtr == 0 || depth > 16) return pos;
+  let t = changetype<AstNode>(tyPtr);
+  for (let i = 0; i < t.nameLen; i++) {
+    store<u8>(buf + (pos as usize), load<u8>(t.namePtr + (i as usize)));
+    pos += 1;
+  }
+  let ch = t.firstChild;
+  while (ch != 0) {
+    store<u8>(buf + (pos as usize), 95); pos += 1;
+    store<u8>(buf + (pos as usize), 95); pos += 1;
+    pos = s0MangleTypeWrite(ch, buf, pos, depth + 1);
+    ch = changetype<AstNode>(ch).next;
+  }
+  return pos;
+}
+
 function s0MangleSpec(basePtr: usize, baseLen: i32, argTyHead: usize, outLen: usize): usize {
   let total = baseLen;
   let cur = argTyHead;
   while (cur != 0) {
-    total += 2 + changetype<AstNode>(cur).nameLen;
+    total += 2 + s0MangleTypeLen(cur, 0);
     cur = changetype<AstNode>(cur).next;
   }
   let buf = alloc(total + 1);
@@ -768,15 +894,219 @@ function s0MangleSpec(basePtr: usize, baseLen: i32, argTyHead: usize, outLen: us
   for (let i = 0; i < baseLen; i++) { store<u8>(buf + (pos as usize), load<u8>(basePtr + (i as usize))); pos += 1; }
   cur = argTyHead;
   while (cur != 0) {
-    let a = changetype<AstNode>(cur);
     store<u8>(buf + (pos as usize), 95); pos += 1;
     store<u8>(buf + (pos as usize), 95); pos += 1;
-    for (let j = 0; j < a.nameLen; j++) { store<u8>(buf + (pos as usize), load<u8>(a.namePtr + (j as usize))); pos += 1; }
-    cur = a.next;
+    pos = s0MangleTypeWrite(cur, buf, pos, 0);
+    cur = changetype<AstNode>(cur).next;
   }
   store<u8>(buf + (pos as usize), 0);
   store<i32>(outLen, total);
   return buf;
+}
+
+function s0HoistGenericDecls(progPtr: usize): void {
+  s0GenStructs = 0;
+  s0GenFns = 0;
+  let c = changetype<AstNode>(progPtr).firstChild;
+  while (c != 0) {
+    let d = changetype<AstNode>(c);
+    if ((d.kind == NK_STRUCT || d.kind == NK_CLASS) && d.left != 0) {
+      let gp = alloc(sizeof(S0GenDecl));
+      changetype<S0GenDecl>(gp).declPtr = c;
+      changetype<S0GenDecl>(gp).next = s0GenStructs;
+      s0GenStructs = gp;
+    } else if (d.kind == NK_FN && d.left != 0) {
+      let gp = alloc(sizeof(S0GenDecl));
+      changetype<S0GenDecl>(gp).declPtr = c;
+      changetype<S0GenDecl>(gp).next = s0GenFns;
+      s0GenFns = gp;
+    }
+    c = d.next;
+  }
+}
+
+function s0FindGenList(head: usize, namePtr: usize, nameLen: i32): usize {
+  let c = head;
+  while (c != 0) {
+    let dp = changetype<S0GenDecl>(c).declPtr;
+    let d = changetype<AstNode>(dp);
+    if (sliceEq(d.namePtr, d.nameLen, namePtr, nameLen)) return dp;
+    c = changetype<S0GenDecl>(c).next;
+  }
+  return 0;
+}
+
+function s0PushVarTy(namePtr: usize, nameLen: i32, tyPtr: usize, tyLen: i32): void {
+  if (nameLen <= 0 || tyLen <= 0) return;
+  let vp = alloc(sizeof(S0VarTy));
+  let v = changetype<S0VarTy>(vp);
+  v.namePtr = namePtr; v.nameLen = nameLen;
+  v.tyPtr = tyPtr; v.tyLen = tyLen;
+  v.next = s0CurVars;
+  s0CurVars = vp;
+}
+
+function s0FindVarTy(namePtr: usize, nameLen: i32): usize {
+  let c = s0CurVars;
+  while (c != 0) {
+    let v = changetype<S0VarTy>(c);
+    if (sliceEq(v.namePtr, v.nameLen, namePtr, nameLen)) return c;
+    c = v.next;
+  }
+  return 0;
+}
+
+function s0FindStructDecl(progPtr: usize, namePtr: usize, nameLen: i32): usize {
+  let c = changetype<AstNode>(progPtr).firstChild;
+  while (c != 0) {
+    let d = changetype<AstNode>(c);
+    if ((d.kind == NK_STRUCT || d.kind == NK_CLASS) && d.left == 0 && sliceEq(d.namePtr, d.nameLen, namePtr, nameLen)) return c;
+    c = d.next;
+  }
+  return 0;
+}
+
+function s0InferFieldTy(progPtr: usize, stNamePtr: usize, stNameLen: i32, fieldPtr: usize, fieldLen: i32, outLen: usize): usize {
+  let stDecl = s0FindStructDecl(progPtr, stNamePtr, stNameLen);
+  if (stDecl == 0) return 0;
+  let ch = changetype<AstNode>(stDecl).firstChild;
+  while (ch != 0) {
+    let f = changetype<AstNode>(ch);
+    if ((f.kind == NK_FIELD || f.kind == NK_PROP) && f.typeNode != 0 && sliceEq(f.namePtr, f.nameLen, fieldPtr, fieldLen)) {
+      let tn = changetype<AstNode>(f.typeNode);
+      if (tn.nameLen == 3 && load<u8>(tn.namePtr) == 112 && load<u8>(tn.namePtr + 1) == 116 && load<u8>(tn.namePtr + 2) == 114 && tn.firstChild != 0) {
+        let inner = changetype<AstNode>(tn.firstChild);
+        store<i32>(outLen, inner.nameLen);
+        return inner.namePtr;
+      }
+      store<i32>(outLen, tn.nameLen);
+      return tn.namePtr;
+    }
+    ch = f.next;
+  }
+  return 0;
+}
+
+function s0FindFnRetTy(progPtr: usize, namePtr: usize, nameLen: i32, outLen: usize): usize {
+  let c = changetype<AstNode>(progPtr).firstChild;
+  while (c != 0) {
+    let d = changetype<AstNode>(c);
+    if (d.kind == NK_FN && d.left == 0 && d.extra != 0 && sliceEq(d.namePtr, d.nameLen, namePtr, nameLen)) {
+      let rt = changetype<AstNode>(d.extra);
+      if (rt.firstChild != 0) {
+        return s0MangleSpec(rt.namePtr, rt.nameLen, rt.firstChild, outLen);
+      }
+      store<i32>(outLen, rt.nameLen);
+      return rt.namePtr;
+    }
+    c = d.next;
+  }
+  return 0;
+}
+
+function s0InferExprStructTy(progPtr: usize, exprPtr: usize, outLen: usize): usize {
+  if (exprPtr == 0) return 0;
+  let n = changetype<AstNode>(exprPtr);
+  if (n.kind == NK_IDENT) {
+    let vp = s0FindVarTy(n.namePtr, n.nameLen);
+    if (vp != 0) {
+      let v = changetype<S0VarTy>(vp);
+      store<i32>(outLen, v.tyLen);
+      return v.tyPtr;
+    }
+    return 0;
+  }
+  if (n.kind == NK_CALL && n.left != 0) {
+    let cal = changetype<AstNode>(n.left);
+    if (cal.kind == NK_IDENT) {
+      return s0FindFnRetTy(progPtr, cal.namePtr, cal.nameLen, outLen);
+    }
+    if (cal.kind == NK_MEMBER && cal.left != 0) {
+      let rLen = alloc(4);
+      let rPtr = s0InferExprStructTy(progPtr, cal.left, rLen);
+      if (rPtr == 0 && changetype<AstNode>(cal.left).kind == NK_IDENT) {
+        let bt = changetype<AstNode>(cal.left);
+        if (s0FindStructDecl(progPtr, bt.namePtr, bt.nameLen) != 0) {
+          rPtr = bt.namePtr;
+          store<i32>(rLen, bt.nameLen);
+        }
+      }
+      if (rPtr != 0) {
+        let mLenOut = alloc(4);
+        let mPtr = joinMethodName(rPtr, load<i32>(rLen), cal.namePtr, cal.nameLen, mLenOut);
+        return s0FindFnRetTy(progPtr, mPtr, load<i32>(mLenOut), outLen);
+      }
+    }
+    return 0;
+  }
+  if (n.kind == NK_MEMBER && n.left != 0) {
+    let bLenBox = alloc(4);
+    let bPtr = s0InferExprStructTy(progPtr, n.left, bLenBox);
+    if (bPtr != 0) return s0InferFieldTy(progPtr, bPtr, load<i32>(bLenBox), n.namePtr, n.nameLen, outLen);
+    return 0;
+  }
+  if (n.kind == NK_INDEX && n.left != 0) {
+    return s0InferExprStructTy(progPtr, n.left, outLen);
+  }
+  if (n.kind == NK_NEW_EXPR && n.typeNode != 0) {
+    let tn = changetype<AstNode>(n.typeNode);
+    store<i32>(outLen, tn.nameLen);
+    return tn.namePtr;
+  }
+  if (n.kind == NK_RECORD_LIT && n.left != 0 && changetype<AstNode>(n.left).kind == NK_IDENT) {
+    let id = changetype<AstNode>(n.left);
+    store<i32>(outLen, id.nameLen);
+    return id.namePtr;
+  }
+  if (n.kind == NK_CAST && n.typeNode != 0) {
+    let tn = changetype<AstNode>(n.typeNode);
+    store<i32>(outLen, tn.nameLen);
+    return tn.namePtr;
+  }
+  return 0;
+}
+
+function s0HoistSingleMethod(progPtr: usize, declPtr: usize, methodPtr: usize): void {
+  let decl = changetype<AstNode>(declPtr);
+  let ch = changetype<AstNode>(methodPtr);
+  let lenOut = alloc(4);
+  ch.next = 0;
+  let tyPtr = newNode(NK_TYPE_NAMED, decl.line, decl.col);
+  let ty = changetype<AstNode>(tyPtr);
+  ty.namePtr = decl.namePtr;
+  ty.nameLen = decl.nameLen;
+  if ((ch.op & 16) != 0) {
+    // Explicit static method
+  } else if (isConstructorName(ch.namePtr, ch.nameLen) || isDestructorName(ch.namePtr, ch.nameLen)) {
+    prependThisParam(methodPtr, tyPtr);
+    ch.extra = 0;
+  } else if (isNewName(ch.namePtr, ch.nameLen) && bodyUsesThis(ch.right)) {
+    wrapAutoAllocConstructor(methodPtr, declPtr, tyPtr);
+  } else {
+    maybePrependThisParam(methodPtr, tyPtr);
+  }
+  let mPtr = joinMethodName(decl.namePtr, decl.nameLen, ch.namePtr, ch.nameLen, lenOut);
+  ch.namePtr = mPtr;
+  ch.nameLen = load<i32>(lenOut);
+  appendChild(progPtr, methodPtr);
+}
+
+function s0EnsureMethod(progPtr: usize, specPtr: usize, specLen: i32, mNamePtr: usize, mNameLen: i32): void {
+  let c = s0GenMethods;
+  while (c != 0) {
+    let gm = changetype<S0GenMethod>(c);
+    if (gm.emitted == 0 && sliceEq(gm.specPtr, gm.specLen, specPtr, specLen)) {
+      let mn = changetype<AstNode>(gm.methodPtr);
+      if (mn.left == 0 && sliceEq(mn.namePtr, mn.nameLen, mNamePtr, mNameLen)) {
+        gm.emitted = 1;
+        let cloned = s0CloneSubst(gm.methodPtr, gm.tpHead, gm.argHead, 0);
+        s0HoistSingleMethod(progPtr, gm.structDeclPtr, cloned);
+        s0MonoCount += 1;
+        return;
+      }
+    }
+    c = gm.next;
+  }
 }
 
 function s0FindBinding(tpHead: usize, argHead: usize, namePtr: usize, nameLen: i32): usize {
@@ -818,15 +1148,28 @@ function s0CloneSubst(nodePtr: usize, tpHead: usize, argHead: usize, depth: i32)
     appendChild(dstPtr, s0CloneSubst(ch, tpHead, argHead, depth + 1));
     ch = changetype<AstNode>(ch).next;
   }
-  // Substitute `sizeof(T)` -> `sizeof(Arg)`
+  // Substitute `sizeof(T)` -> `sizeof(Arg)` (handling `ptr<...>` -> `usize` and nested generics -> mangled name)
   if (dst.kind == NK_CALL && dst.left != 0 && dst.firstChild != 0 && tpHead != 0) {
     let cl = changetype<AstNode>(dst.left);
     let a0 = changetype<AstNode>(dst.firstChild);
     if (cl.kind == NK_IDENT && cl.nameLen == 6 && load<u8>(cl.namePtr) == 115 && load<u8>(cl.namePtr + 5) == 102 && a0.kind == NK_IDENT) {
       let bound = s0FindBinding(tpHead, argHead, a0.namePtr, a0.nameLen);
       if (bound != 0) {
-        a0.namePtr = changetype<AstNode>(bound).namePtr;
-        a0.nameLen = changetype<AstNode>(bound).nameLen;
+        let bn = changetype<AstNode>(bound);
+        if (bn.nameLen == 3 && load<u8>(bn.namePtr) == 112 && load<u8>(bn.namePtr + 1) == 116 && load<u8>(bn.namePtr + 2) == 114) {
+          let uPtr = alloc(6);
+          store<u8>(uPtr, 117); store<u8>(uPtr + 1, 115); store<u8>(uPtr + 2, 105);
+          store<u8>(uPtr + 3, 122); store<u8>(uPtr + 4, 101); store<u8>(uPtr + 5, 0);
+          a0.namePtr = uPtr;
+          a0.nameLen = 5;
+        } else if (bn.firstChild != 0) {
+          let lenOut = alloc(4);
+          a0.namePtr = s0MangleSpec(bn.namePtr, bn.nameLen, bn.firstChild, lenOut);
+          a0.nameLen = load<i32>(lenOut);
+        } else {
+          a0.namePtr = bn.namePtr;
+          a0.nameLen = bn.nameLen;
+        }
       }
     }
   }
@@ -834,13 +1177,10 @@ function s0CloneSubst(nodePtr: usize, tpHead: usize, argHead: usize, depth: i32)
 }
 
 function s0FindGen(progPtr: usize, kA: i32, kB: i32, namePtr: usize, nameLen: i32): usize {
-  let c = changetype<AstNode>(progPtr).firstChild;
-  while (c != 0) {
-    let d = changetype<AstNode>(c);
-    if ((d.kind == kA || d.kind == kB) && d.left != 0 && sliceEq(d.namePtr, d.nameLen, namePtr, nameLen)) return c;
-    c = d.next;
-  }
-  return 0;
+  let _p = progPtr;
+  if (kA == NK_FN) return s0FindGenList(s0GenFns, namePtr, nameLen);
+  let _b = kB;
+  return s0FindGenList(s0GenStructs, namePtr, nameLen);
 }
 
 function s0SpecStruct(progPtr: usize, genPtr: usize, argTyHead: usize, outLen: usize): usize {
@@ -849,11 +1189,50 @@ function s0SpecStruct(progPtr: usize, genPtr: usize, argTyHead: usize, outLen: u
   let specLen = load<i32>(outLen);
   if (!s0HasSpec(specPtr, specLen)) {
     s0AddSpec(specPtr, specLen);
-    let cloned = s0CloneSubst(genPtr, g.left, argTyHead, 0);
-    let cn = changetype<AstNode>(cloned);
-    cn.left = 0; cn.next = 0; cn.namePtr = specPtr; cn.nameLen = specLen;
-    appendChild(progPtr, cloned);
-    hoistMethods(progPtr, cloned);
+    // Clone only the type args list without siblings for binding
+    let clonedArgsHead: usize = 0;
+    let clonedArgsTail: usize = 0;
+    let tp = g.left;
+    let arg = argTyHead;
+    while (tp != 0 && arg != 0) {
+      let ac = s0CloneSubst(arg, 0, 0, 0);
+      changetype<AstNode>(ac).next = 0;
+      if (clonedArgsTail == 0) clonedArgsHead = ac;
+      else changetype<AstNode>(clonedArgsTail).next = ac;
+      clonedArgsTail = ac;
+      tp = changetype<AstNode>(tp).next;
+      arg = changetype<AstNode>(arg).next;
+    }
+    // Emit struct shell with fields only; stash method templates for lazy specialization!
+    let shellPtr = newNode(g.kind, g.line, g.col);
+    let shell = changetype<AstNode>(shellPtr);
+    shell.op = g.op;
+    shell.intVal = g.intVal;
+    shell.namePtr = specPtr;
+    shell.nameLen = specLen;
+    shell.extra = s0CloneSubst(g.extra, g.left, clonedArgsHead, 0);
+    shell.typeNode = s0CloneSubst(g.typeNode, g.left, clonedArgsHead, 0);
+    let ch = g.firstChild;
+    while (ch != 0) {
+      let cn = changetype<AstNode>(ch);
+      if (cn.kind == NK_FN) {
+        let gmPtr = alloc(sizeof(S0GenMethod));
+        let gm = changetype<S0GenMethod>(gmPtr);
+        gm.specPtr = specPtr;
+        gm.specLen = specLen;
+        gm.structDeclPtr = shellPtr;
+        gm.methodPtr = ch;
+        gm.tpHead = g.left;
+        gm.argHead = clonedArgsHead;
+        gm.emitted = 0;
+        gm.next = s0GenMethods;
+        s0GenMethods = gmPtr;
+      } else {
+        appendChild(shellPtr, s0CloneSubst(ch, g.left, clonedArgsHead, 0));
+      }
+      ch = cn.next;
+    }
+    appendChild(progPtr, shellPtr);
   }
   return specPtr;
 }
@@ -872,17 +1251,29 @@ function s0SpecFn(progPtr: usize, genPtr: usize, argTyHead: usize, outLen: usize
   return specPtr;
 }
 
+function s0IsOptionRetPrefix(ptr: usize, len: i32): bool {
+  return len > 8 &&
+    load<u8>(ptr) == 79 && load<u8>(ptr + 1) == 112 && load<u8>(ptr + 2) == 116 &&
+    load<u8>(ptr + 3) == 105 && load<u8>(ptr + 4) == 111 && load<u8>(ptr + 5) == 110 &&
+    load<u8>(ptr + 6) == 95 && load<u8>(ptr + 7) == 95;
+}
+
 function s0VisitMono(progPtr: usize, nodePtr: usize, depth: i32): void {
   if (nodePtr == 0 || depth > 96) return;
   let n = changetype<AstNode>(nodePtr);
   let lenBox = alloc(4);
   if (n.kind == NK_TYPE_NAMED && n.firstChild != 0) {
+    // Visit nested type args first so `Vector<Pair<i32, i32>>` specializes `Pair__i32__i32` before `Vector__Pair__i32__i32`
+    let tc = n.firstChild;
+    while (tc != 0) { s0VisitMono(progPtr, tc, depth + 1); tc = changetype<AstNode>(tc).next; }
     let gs = s0FindGen(progPtr, NK_STRUCT, NK_CLASS, n.namePtr, n.nameLen);
     if (gs != 0) {
       let sp = s0SpecStruct(progPtr, gs, n.firstChild, lenBox);
       n.namePtr = sp; n.nameLen = load<i32>(lenBox); n.firstChild = 0;
     }
   } else if (n.kind == NK_RECORD_LIT && n.left != 0 && n.extra != 0) {
+    let tc = n.extra;
+    while (tc != 0) { s0VisitMono(progPtr, tc, depth + 1); tc = changetype<AstNode>(tc).next; }
     let id = changetype<AstNode>(n.left);
     if (id.kind == NK_IDENT) {
       let gs = s0FindGen(progPtr, NK_STRUCT, NK_CLASS, id.namePtr, id.nameLen);
@@ -891,22 +1282,85 @@ function s0VisitMono(progPtr: usize, nodePtr: usize, depth: i32): void {
         id.namePtr = sp; id.nameLen = load<i32>(lenBox); n.extra = 0;
       }
     }
+  } else if (n.kind == NK_NEW_EXPR && n.typeNode != 0) {
+    s0VisitMono(progPtr, n.typeNode, depth + 1);
+    let tn = changetype<AstNode>(n.typeNode);
+    let cStr = s0MakeStr(99, 111, 110, 115, 116, 5);
+    let ctorBuf = alloc(12);
+    store<u8>(ctorBuf, 99); store<u8>(ctorBuf + 1, 111); store<u8>(ctorBuf + 2, 110);
+    store<u8>(ctorBuf + 3, 115); store<u8>(ctorBuf + 4, 116); store<u8>(ctorBuf + 5, 114);
+    store<u8>(ctorBuf + 6, 117); store<u8>(ctorBuf + 7, 99); store<u8>(ctorBuf + 8, 116);
+    store<u8>(ctorBuf + 9, 111); store<u8>(ctorBuf + 10, 114); store<u8>(ctorBuf + 11, 0);
+    s0EnsureMethod(progPtr, tn.namePtr, tn.nameLen, ctorBuf, 11);
+    let _cs = cStr;
+  } else if (n.kind == NK_DELETE_STMT && n.left != 0) {
+    let dtLen = alloc(4);
+    let dtPtr = s0InferExprStructTy(progPtr, n.left, dtLen);
+    if (dtPtr != 0) {
+      let dBuf = alloc(11);
+      store<u8>(dBuf, 100); store<u8>(dBuf + 1, 101); store<u8>(dBuf + 2, 115);
+      store<u8>(dBuf + 3, 116); store<u8>(dBuf + 4, 114); store<u8>(dBuf + 5, 117);
+      store<u8>(dBuf + 6, 99); store<u8>(dBuf + 7, 116); store<u8>(dBuf + 8, 111);
+      store<u8>(dBuf + 9, 114); store<u8>(dBuf + 10, 0);
+      s0EnsureMethod(progPtr, dtPtr, load<i32>(dtLen), dBuf, 10);
+    }
+  } else if (n.kind == NK_LET) {
+    if (n.typeNode != 0) s0VisitMono(progPtr, n.typeNode, depth + 1);
+    if (n.right != 0) s0VisitMono(progPtr, n.right, depth + 1);
+    if (n.typeNode != 0) {
+      let tn = changetype<AstNode>(n.typeNode);
+      s0PushVarTy(n.namePtr, n.nameLen, tn.namePtr, tn.nameLen);
+    } else if (n.right != 0) {
+      let rLen = alloc(4);
+      let rPtr = s0InferExprStructTy(progPtr, n.right, rLen);
+      if (rPtr != 0) s0PushVarTy(n.namePtr, n.nameLen, rPtr, load<i32>(rLen));
+    }
+    return;
   } else if (n.kind == NK_CALL && n.left != 0) {
     let cl = changetype<AstNode>(n.left);
     if (cl.kind == NK_IDENT && n.extra != 0) {
+      let tc = n.extra;
+      while (tc != 0) { s0VisitMono(progPtr, tc, depth + 1); tc = changetype<AstNode>(tc).next; }
       let gf = s0FindGen(progPtr, NK_FN, NK_FN, cl.namePtr, cl.nameLen);
       if (gf != 0) {
         let sp = s0SpecFn(progPtr, gf, n.extra, lenBox);
         cl.namePtr = sp; cl.nameLen = load<i32>(lenBox); n.extra = 0;
       }
-    } else if (cl.kind == NK_MEMBER && cl.extra != 0 && cl.left != 0) {
-      let bt = changetype<AstNode>(cl.left);
-      if (bt.kind == NK_IDENT) {
-        let gs = s0FindGen(progPtr, NK_STRUCT, NK_CLASS, bt.namePtr, bt.nameLen);
-        if (gs != 0) {
-          let sp = s0SpecStruct(progPtr, gs, cl.extra, lenBox);
-          bt.namePtr = sp; bt.nameLen = load<i32>(lenBox); cl.extra = 0;
+    } else if (cl.kind == NK_IDENT && n.extra == 0 && s0CurFnRetPtr != 0 && s0IsOptionRetPrefix(s0CurFnRetPtr, s0CurFnRetLen)) {
+      // Infer `none()` / `some(x)` inside functions returning `Option__<T>`
+      let isNone = cl.nameLen == 4 && load<u8>(cl.namePtr) == 110 && load<u8>(cl.namePtr + 1) == 111 && load<u8>(cl.namePtr + 2) == 110 && load<u8>(cl.namePtr + 3) == 101;
+      let isSome = cl.nameLen == 4 && load<u8>(cl.namePtr) == 115 && load<u8>(cl.namePtr + 1) == 111 && load<u8>(cl.namePtr + 2) == 109 && load<u8>(cl.namePtr + 3) == 101;
+      if (isNone || isSome) {
+        let gf = s0FindGen(progPtr, NK_FN, NK_FN, cl.namePtr, cl.nameLen);
+        if (gf != 0) {
+          let argTy = newNode(NK_TYPE_NAMED, n.line, n.col);
+          changetype<AstNode>(argTy).namePtr = s0CurFnRetPtr + 8;
+          changetype<AstNode>(argTy).nameLen = s0CurFnRetLen - 8;
+          let sp = s0SpecFn(progPtr, gf, argTy, lenBox);
+          cl.namePtr = sp; cl.nameLen = load<i32>(lenBox);
         }
+      }
+    } else if (cl.kind == NK_MEMBER && cl.left != 0) {
+      if (cl.extra != 0) {
+        let tc = cl.extra;
+        while (tc != 0) { s0VisitMono(progPtr, tc, depth + 1); tc = changetype<AstNode>(tc).next; }
+        let bt = changetype<AstNode>(cl.left);
+        if (bt.kind == NK_IDENT) {
+          let gs = s0FindGen(progPtr, NK_STRUCT, NK_CLASS, bt.namePtr, bt.nameLen);
+          if (gs != 0) {
+            let sp = s0SpecStruct(progPtr, gs, cl.extra, lenBox);
+            bt.namePtr = sp; bt.nameLen = load<i32>(lenBox); cl.extra = 0;
+          }
+        }
+      }
+      // Lazily specialize method if receiver is a specialized generic struct (static or instance)
+      let bt2 = changetype<AstNode>(cl.left);
+      if (bt2.kind == NK_IDENT && s0FindStructDecl(progPtr, bt2.namePtr, bt2.nameLen) != 0) {
+        s0EnsureMethod(progPtr, bt2.namePtr, bt2.nameLen, cl.namePtr, cl.nameLen);
+      } else {
+        let rLen = alloc(4);
+        let rPtr = s0InferExprStructTy(progPtr, cl.left, rLen);
+        if (rPtr != 0) s0EnsureMethod(progPtr, rPtr, load<i32>(rLen), cl.namePtr, cl.nameLen);
       }
     }
   }
@@ -925,16 +1379,47 @@ function s0VisitMono(progPtr: usize, nodePtr: usize, depth: i32): void {
 function monomorphStage0(progPtr: usize): void {
   s0MonoSpecs = 0;
   s0MonoCount = 0;
+  s0GenMethods = 0;
+  s0HoistGenericDecls(progPtr);
   let prev = -1;
   let rounds = 0;
-  while (prev != s0MonoCount && rounds < 8) {
+  while (prev != s0MonoCount && rounds < 16) {
     prev = s0MonoCount;
     rounds += 1;
     let c = changetype<AstNode>(progPtr).firstChild;
     while (c != 0) {
       let d = changetype<AstNode>(c);
       if (!((d.kind == NK_FN || d.kind == NK_STRUCT || d.kind == NK_CLASS) && d.left != 0)) {
-        s0VisitMono(progPtr, c, 0);
+        if (d.kind == NK_FN) {
+          s0CurVars = 0;
+          s0CurFnRetPtr = 0;
+          s0CurFnRetLen = 0;
+          // Specialize return type first so `s0CurFnRetPtr` holds `Option__i32`, etc.
+          if (d.extra != 0) {
+            s0VisitMono(progPtr, d.extra, 0);
+            let rt = changetype<AstNode>(d.extra);
+            s0CurFnRetPtr = rt.namePtr;
+            s0CurFnRetLen = rt.nameLen;
+          }
+          // Register param types so `this.push(...)` and `p.get(...)` lazily specialize methods!
+          let pc = d.firstChild;
+          while (pc != 0) {
+            let p = changetype<AstNode>(pc);
+            if (p.typeNode != 0) {
+              s0VisitMono(progPtr, p.typeNode, 0);
+              let pt = changetype<AstNode>(p.typeNode);
+              s0PushVarTy(p.namePtr, p.nameLen, pt.namePtr, pt.nameLen);
+            }
+            pc = p.next;
+          }
+          s0VisitMono(progPtr, d.throwsType, 0);
+          s0VisitMono(progPtr, d.right, 0);
+          s0CurVars = 0;
+          s0CurFnRetPtr = 0;
+          s0CurFnRetLen = 0;
+        } else {
+          s0VisitMono(progPtr, c, 0);
+        }
       }
       c = d.next;
     }
@@ -1207,27 +1692,29 @@ function s0WalkNew(progPtr: usize, curFnPtr: usize, nodePtr: usize, depth: i32):
 struct S0DeferFrame {
   bodyPtr: usize;
   isLoop: i32;
+  isErrDefer: i32;
   next: usize;
 }
 
 let s0DeferRetCount: i32 = 0;
 
-function s0DeferPushFrame(bodyPtr: usize, isLoop: i32, next: usize): usize {
-  let frPtr = alloc(24);
+function s0DeferPushFrame(bodyPtr: usize, isLoop: i32, isErrDefer: i32, next: usize): usize {
+  let frPtr = alloc(sizeof(S0DeferFrame));
   let fr = changetype<S0DeferFrame>(frPtr);
   fr.bodyPtr = bodyPtr;
   fr.isLoop = isLoop;
+  fr.isErrDefer = isErrDefer;
   fr.next = next;
   return frPtr;
 }
 
-function s0DeferHasAny(defers: usize, untilLoop: bool): bool {
+function s0DeferHasAny(defers: usize, untilLoop: bool, includeErr: bool): bool {
   let df = defers;
   while (df != 0) {
     let f = changetype<S0DeferFrame>(df);
     if (f.isLoop != 0) {
       if (untilLoop) return false;
-    } else if (f.bodyPtr != 0) {
+    } else if (f.bodyPtr != 0 && (f.isErrDefer == 0 || includeErr)) {
       return true;
     }
     df = f.next;
@@ -1306,13 +1793,18 @@ function s0DeferLowerBranch(stmtPtr: usize, curDefers: usize, retTypeNode: usize
     return stmtPtr;
   }
   if (n.kind == NK_WHILE) {
-    let loopDefers = s0DeferPushFrame(0, 1, curDefers);
+    let loopDefers = s0DeferPushFrame(0, 1, 0, curDefers);
     n.right = s0DeferLowerBranch(n.right, loopDefers, retTypeNode, depth + 1);
     return stmtPtr;
   }
   if (n.kind == NK_FOR) {
-    let loopDefers = s0DeferPushFrame(0, 1, curDefers);
+    let loopDefers = s0DeferPushFrame(0, 1, 0, curDefers);
     n.firstChild = s0DeferLowerBranch(n.firstChild, loopDefers, retTypeNode, depth + 1);
+    return stmtPtr;
+  }
+  if (n.kind == NK_FOR_IN) {
+    let loopDefers = s0DeferPushFrame(0, 1, 0, curDefers);
+    n.right = s0DeferLowerBranch(n.right, loopDefers, retTypeNode, depth + 1);
     return stmtPtr;
   }
   if (n.kind == NK_DEFER) {
@@ -1322,14 +1814,14 @@ function s0DeferLowerBranch(stmtPtr: usize, curDefers: usize, retTypeNode: usize
     s0DeferLowerBlock(wb, curDefers, retTypeNode, depth + 1);
     return wb;
   }
-  if (n.kind == NK_RETURN && s0DeferHasAny(curDefers, false)) {
+  if (n.kind == NK_RETURN && s0DeferHasAny(curDefers, false, n.op == 1)) {
     let wb = newNode(NK_BLOCK, n.line, n.col);
     n.next = 0;
     appendChild(wb, stmtPtr);
     s0DeferLowerBlock(wb, curDefers, retTypeNode, depth + 1);
     return wb;
   }
-  if ((n.kind == NK_BREAK || n.kind == NK_CONTINUE) && s0DeferHasAny(curDefers, true)) {
+  if ((n.kind == NK_BREAK || n.kind == NK_CONTINUE) && s0DeferHasAny(curDefers, true, false)) {
     let wb = newNode(NK_BLOCK, n.line, n.col);
     n.next = 0;
     appendChild(wb, stmtPtr);
@@ -1352,8 +1844,9 @@ function s0DeferLowerBlock(blkPtr: usize, outerDefers: usize, retTypeNode: usize
     let nxt = n.next;
     if (n.kind == NK_DEFER) {
       let loweredBody = s0DeferLowerBranch(n.left, 0, retTypeNode, depth + 1);
-      curDefers = s0DeferPushFrame(loweredBody, 0, curDefers);
-      localDefers = s0DeferPushFrame(loweredBody, 0, localDefers);
+      let isErr = (n.op == 1 ? 1 : 0);
+      curDefers = s0DeferPushFrame(loweredBody, 0, isErr, curDefers);
+      localDefers = s0DeferPushFrame(loweredBody, 0, isErr, localDefers);
       if (prev == 0) blk.firstChild = nxt;
       else changetype<AstNode>(prev).next = nxt;
       cur = nxt;
@@ -1361,7 +1854,8 @@ function s0DeferLowerBlock(blkPtr: usize, outerDefers: usize, retTypeNode: usize
     }
     if (n.kind == NK_RETURN) {
       lastWasExit = true;
-      if (s0DeferHasAny(curDefers, false)) {
+      let isErrRet = n.op == 1;
+      if (s0DeferHasAny(curDefers, false, isErrRet)) {
         if (n.left != 0) {
           if (s0DeferIsVoidRet(retTypeNode)) {
             let esPtr = newNode(NK_EXPR_STMT, n.line, n.col);
@@ -1394,7 +1888,7 @@ function s0DeferLowerBlock(blkPtr: usize, outerDefers: usize, retTypeNode: usize
         let df = curDefers;
         while (df != 0) {
           let f = changetype<S0DeferFrame>(df);
-          if (f.isLoop == 0 && f.bodyPtr != 0) {
+          if (f.isLoop == 0 && f.bodyPtr != 0 && (f.isErrDefer == 0 || isErrRet)) {
             let cloned = s0CloneSubst(f.bodyPtr, 0, 0, 0);
             changetype<AstNode>(cloned).next = cur;
             if (prev == 0) blk.firstChild = cloned;
@@ -1406,12 +1900,12 @@ function s0DeferLowerBlock(blkPtr: usize, outerDefers: usize, retTypeNode: usize
       }
     } else if (n.kind == NK_BREAK || n.kind == NK_CONTINUE) {
       lastWasExit = true;
-      if (s0DeferHasAny(curDefers, true)) {
+      if (s0DeferHasAny(curDefers, true, false)) {
         let df = curDefers;
         while (df != 0) {
           let f = changetype<S0DeferFrame>(df);
           if (f.isLoop != 0) break;
-          if (f.bodyPtr != 0) {
+          if (f.bodyPtr != 0 && f.isErrDefer == 0) {
             let cloned = s0CloneSubst(f.bodyPtr, 0, 0, 0);
             changetype<AstNode>(cloned).next = cur;
             if (prev == 0) blk.firstChild = cloned;
@@ -1429,12 +1923,16 @@ function s0DeferLowerBlock(blkPtr: usize, outerDefers: usize, retTypeNode: usize
       n.extra = s0DeferLowerBranch(n.extra, curDefers, retTypeNode, depth + 1);
       lastWasExit = false;
     } else if (n.kind == NK_WHILE) {
-      let loopDefers = s0DeferPushFrame(0, 1, curDefers);
+      let loopDefers = s0DeferPushFrame(0, 1, 0, curDefers);
       n.right = s0DeferLowerBranch(n.right, loopDefers, retTypeNode, depth + 1);
       lastWasExit = false;
     } else if (n.kind == NK_FOR) {
-      let loopDefers = s0DeferPushFrame(0, 1, curDefers);
+      let loopDefers = s0DeferPushFrame(0, 1, 0, curDefers);
       n.firstChild = s0DeferLowerBranch(n.firstChild, loopDefers, retTypeNode, depth + 1);
+      lastWasExit = false;
+    } else if (n.kind == NK_FOR_IN) {
+      let loopDefers = s0DeferPushFrame(0, 1, 0, curDefers);
+      n.right = s0DeferLowerBranch(n.right, loopDefers, retTypeNode, depth + 1);
       lastWasExit = false;
     } else {
       lastWasExit = false;
@@ -1446,7 +1944,7 @@ function s0DeferLowerBlock(blkPtr: usize, outerDefers: usize, retTypeNode: usize
     let df = localDefers;
     while (df != 0) {
       let f = changetype<S0DeferFrame>(df);
-      if (f.isLoop == 0 && f.bodyPtr != 0) {
+      if (f.isLoop == 0 && f.bodyPtr != 0 && f.isErrDefer == 0) {
         appendChild(blkPtr, s0CloneSubst(f.bodyPtr, 0, 0, 0));
       }
       df = f.next;

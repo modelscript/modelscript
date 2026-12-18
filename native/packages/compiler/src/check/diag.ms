@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Type-checker diagnostic formatting and error counters.
+// Type-checker diagnostic formatting and error counters, routed through DiagnosticRegistry.
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { printError } from "@modelscript/std/io";
 import { exit } from "@modelscript/std/sys";
 import { AstNode } from "../ir/ast";
 import {
@@ -34,19 +33,17 @@ import {
   TY_U64,
   TY_U8,
   TY_USIZE,
+  TY_V128,
+  TY_F32X4,
+  TY_F64X2,
+  TY_I32X4,
   TY_VOID,
   unitBaseType,
   unitDim,
   unwrapNullable,
 } from "../ir/types";
 import { dimI, dimK, dimL, dimM, dimT } from "../ir/units";
-import { diagCountError, diagErrorCount, diagPrintFilePrefix } from "../diag";
-
-function eprintI32(v: i32): void {
-  let b = new ByteBuffer(16);
-  b.writeDecimalI32(v);
-  printError(b.data as usize, b.len as i32);
-}
+import { diagErrorAtFileIdSpanSeverity, diagErrorCount } from "../diag";
 
 export enum CheckError {
   Unknown = 0,
@@ -86,17 +83,17 @@ export enum DiagnosticLocale {
   Ar = 1,
 }
 
-function eprintDimFactor(namePtr: usize, nameLen: i32, exp: i32, first: bool): bool {
-  if (!first) printError("*" as usize, 1);
-  printError(namePtr, nameLen);
+function bufDimFactor(b: ByteBuffer, namePtr: usize, nameLen: i32, exp: i32, first: bool): bool {
+  if (!first) b.writeByte(42); // '*'
+  b.writeBytes(namePtr as u8*, nameLen);
   if (exp != 1) {
-    printError("^" as usize, 1);
-    eprintI32(exp);
+    b.writeByte(94); // '^'
+    b.writeDecimalI32(exp);
   }
   return false;
 }
 
-function eprintUnitDim(d: i32): void {
+function bufUnitDim(b: ByteBuffer, d: i32): void {
   let l = dimL(d);
   let m = dimM(d);
   let t = dimT(d);
@@ -106,263 +103,333 @@ function eprintUnitDim(d: i32): void {
   let hasNeg = l < 0 || m < 0 || t < 0 || i < 0 || k < 0;
   if (hasPos) {
     let first = true;
-    if (m > 0) first = eprintDimFactor("kg" as usize, 2, m, first);
-    if (l > 0) first = eprintDimFactor("m" as usize, 1, l, first);
-    if (t > 0) first = eprintDimFactor("s" as usize, 1, t, first);
-    if (i > 0) first = eprintDimFactor("A" as usize, 1, i, first);
-    if (k > 0) first = eprintDimFactor("K" as usize, 1, k, first);
+    if (m > 0) first = bufDimFactor(b, "kg" as usize, 2, m, first);
+    if (l > 0) first = bufDimFactor(b, "m" as usize, 1, l, first);
+    if (t > 0) first = bufDimFactor(b, "s" as usize, 1, t, first);
+    if (i > 0) first = bufDimFactor(b, "A" as usize, 1, i, first);
+    if (k > 0) first = bufDimFactor(b, "K" as usize, 1, k, first);
   } else {
-    printError("1" as usize, 1);
+    b.writeByte(49); // '1'
   }
   if (hasNeg) {
-    printError("/" as usize, 1);
+    b.writeByte(47); // '/'
     let first = true;
-    if (m < 0) first = eprintDimFactor("kg" as usize, 2, -m, first);
-    if (l < 0) first = eprintDimFactor("m" as usize, 1, -l, first);
-    if (t < 0) first = eprintDimFactor("s" as usize, 1, -t, first);
-    if (i < 0) first = eprintDimFactor("A" as usize, 1, -i, first);
-    if (k < 0) first = eprintDimFactor("K" as usize, 1, -k, first);
+    if (m < 0) first = bufDimFactor(b, "kg" as usize, 2, -m, first);
+    if (l < 0) first = bufDimFactor(b, "m" as usize, 1, -l, first);
+    if (t < 0) first = bufDimFactor(b, "s" as usize, 1, -t, first);
+    if (i < 0) first = bufDimFactor(b, "A" as usize, 1, -i, first);
+    if (k < 0) first = bufDimFactor(b, "K" as usize, 1, -k, first);
   }
 }
 
-function eprintTypeName(ty: i32): void {
-  if (ty == TY_I8) { printError("i8" as usize, 2); return; } // i8
-  if (ty == TY_I16) { printError("i16" as usize, 3); return; } // i16
-  if (ty == TY_I32) { printError("i32" as usize, 3); return; } // i32
-  if (ty == TY_I64) { printError("i64" as usize, 3); return; } // i64
-  if (ty == TY_F32) { printError("f32" as usize, 3); return; } // f32
-  if (ty == TY_F64) { printError("f64" as usize, 3); return; } // f64
-  if (ty == TY_U8) { printError("u8" as usize, 2); return; } // u8
-  if (ty == TY_U16) { printError("u16" as usize, 3); return; } // u16
-  if (ty == TY_U32) { printError("u32" as usize, 3); return; } // u32
-  if (ty == TY_U64) { printError("u64" as usize, 3); return; } // u64
-  if (ty == TY_BOOL) { printError("bool" as usize, 4); return; } // bool
-  if (ty == TY_VOID) { printError("void" as usize, 4); return; } // void
-  if (ty == TY_NEVER) { printError("never" as usize, 5); return; } // never
-  if (ty == TY_USIZE) { printError("usize" as usize, 5); return; } // usize
-  if (ty == TY_STR) { printError("str" as usize, 3); return; } // str
-  if (ty == TY_NULL) { printError("null" as usize, 4); return; } // null
-  if (ty == TY_ERROR) { printError("<error>" as usize, 7); return; } // <error>
+function bufTypeName(b: ByteBuffer, ty: i32): void {
+  switch (ty) {
+    case TY_I8: { b.writeString("i8" as u8*); return; }
+    case TY_I16: { b.writeString("i16" as u8*); return; }
+    case TY_I32: { b.writeString("i32" as u8*); return; }
+    case TY_I64: { b.writeString("i64" as u8*); return; }
+    case TY_F32: { b.writeString("f32" as u8*); return; }
+    case TY_F64: { b.writeString("f64" as u8*); return; }
+    case TY_U8: { b.writeString("u8" as u8*); return; }
+    case TY_U16: { b.writeString("u16" as u8*); return; }
+    case TY_U32: { b.writeString("u32" as u8*); return; }
+    case TY_U64: { b.writeString("u64" as u8*); return; }
+    case TY_BOOL: { b.writeString("bool" as u8*); return; }
+    case TY_VOID: { b.writeString("void" as u8*); return; }
+    case TY_NEVER: { b.writeString("never" as u8*); return; }
+    case TY_USIZE: { b.writeString("usize" as u8*); return; }
+    case TY_V128: { b.writeString("v128" as u8*); return; }
+    case TY_F32X4: { b.writeString("f32x4" as u8*); return; }
+    case TY_F64X2: { b.writeString("f64x2" as u8*); return; }
+    case TY_I32X4: { b.writeString("i32x4" as u8*); return; }
+    case TY_STR: { b.writeString("str" as u8*); return; }
+    case TY_NULL: { b.writeString("null" as u8*); return; }
+    case TY_ERROR: { b.writeString("<error>" as u8*); return; }
+    default: break;
+  }
   if (isUnitType(ty)) {
-    if (unitBaseType(ty) == TY_F32) printError("f32<" as usize, 4);
-    else printError("f64<" as usize, 4);
-    eprintUnitDim(unitDim(ty));
-    printError(">" as usize, 1);
+    if (unitBaseType(ty) == TY_F32) b.writeString("f32<" as u8*);
+    else b.writeString("f64<" as u8*);
+    bufUnitDim(b, unitDim(ty));
+    b.writeByte(62); // '>'
     return;
   }
-  if (isNullableType(ty)) { eprintTypeName(unwrapNullable(ty)); printError("?" as usize, 1); return; }
+  if (isNullableType(ty)) { bufTypeName(b, unwrapNullable(ty)); b.writeByte(63); return; } // '?'
   if (isFnType(ty)) {
-    printError("(" as usize, 1);
+    b.writeByte(40); // '('
     let pc = fnTypeParamCount(ty);
     let pi = 0;
     while (pi < pc) {
-      if (pi > 0) printError(", " as usize, 2);
-      eprintTypeName(fnTypeParamAt(ty, pi));
+      if (pi > 0) b.writeString(", " as u8*);
+      bufTypeName(b, fnTypeParamAt(ty, pi));
       pi += 1;
     }
-    printError(") => " as usize, 5);
-    eprintTypeName(fnTypeRetType(ty));
+    b.writeString(") => " as u8*);
+    bufTypeName(b, fnTypeRetType(ty));
     return;
   }
   if (isArrayType(ty)) {
-    eprintTypeName(arrayElemType(ty));
-    printError("[" as usize, 1);
-    eprintI32(arrayLen(ty));
-    printError("]" as usize, 1);
+    bufTypeName(b, arrayElemType(ty));
+    b.writeByte(91); // '['
+    b.writeDecimalI32(arrayLen(ty));
+    b.writeByte(93); // ']'
     return;
   }
-  if (isNewtypeId(ty)) { printError("newtype" as usize, 7); return; } // newtype
-  if (isTypedPtr(ty)) { eprintTypeName(ptrElemType(ty)); printError("*" as usize, 1); return; }
-  if (isStructId(ty)) { printError("struct" as usize, 6); return; } // struct
-  printError("unknown" as usize, 7);
+  if (isNewtypeId(ty)) { b.writeString("newtype" as u8*); return; }
+  if (isTypedPtr(ty)) { bufTypeName(b, ptrElemType(ty)); b.writeByte(42); return; } // '*'
+  if (isStructId(ty)) { b.writeString("struct" as u8*); return; }
+  b.writeString("unknown" as u8*);
 }
 
-function eprintQuotedName(node: AstNode): void {
+function bufQuotedName(b: ByteBuffer, node: AstNode): void {
   if (node.namePtr != 0 && node.nameLen > 0) {
-    printError(" '" as usize, 2);
-    printError(node.namePtr, node.nameLen);
-    printError("'" as usize, 1);
+    b.writeString(" '" as u8*);
+    b.writeBytes(node.namePtr as u8*, node.nameLen);
+    b.writeByte(39); // '\''
+  }
+}
+
+function emitArabicError(b: ByteBuffer, node: AstNode, errCode: i32, expectedTy: i32, actualTy: i32): bool {
+  switch (errCode) {
+    case CheckError.UnknownType: {
+      b.writeBytes("نوع غير معروف" as u8*, 24);
+      bufQuotedName(b, node);
+      return true;
+    }
+    case CheckError.UndefinedIdent: {
+      b.writeBytes("معرف غير معرف" as u8*, 24);
+      bufQuotedName(b, node);
+      return true;
+    }
+    case CheckError.UndefinedFn: {
+      b.writeBytes("دالة غير معرفة" as u8*, 26);
+      bufQuotedName(b, node);
+      return true;
+    }
+    case CheckError.TypeMismatch:
+    case CheckError.ReturnMismatch:
+    case CheckError.ArgTypeMismatch: {
+      b.writeBytes("عدم تطابق النوع: " as u8*, 30);
+      bufTypeName(b, expectedTy);
+      b.writeString(", " as u8*);
+      bufTypeName(b, actualTy);
+      return true;
+    }
+    case CheckError.InvalidAssign: {
+      b.writeBytes("هدف إسناد غير صالح" as u8*, 33);
+      return true;
+    }
+    case CheckError.MissingReturn: {
+      b.writeBytes("قيمة إرجاع مفقودة: " as u8*, 34);
+      bufTypeName(b, expectedTy);
+      return true;
+    }
+    case CheckError.NullableAccess: {
+      b.writeBytes("لا يمكن الوصول إلى عضو على نوع فارغ" as u8*, 63);
+      bufQuotedName(b, node);
+      return true;
+    }
+    case CheckError.InvalidOverride: {
+      b.writeBytes("الدالة المعلّمة بـ 'override' لا تتجاوز أي دالة مطابقة في الفئة الأساسية" as u8*, 123);
+      bufQuotedName(b, node);
+      return true;
+    }
+    default: return false;
+  }
+}
+
+function emitEnglishError(b: ByteBuffer, node: AstNode, errCode: i32, expectedTy: i32, actualTy: i32): void {
+  switch (errCode) {
+    case CheckError.UnknownType: {
+      b.writeString("Unknown type" as u8*);
+      bufQuotedName(b, node);
+      return;
+    }
+    case CheckError.UndefinedIdent: {
+      b.writeString("Undefined identifier" as u8*);
+      bufQuotedName(b, node);
+      return;
+    }
+    case CheckError.UndefinedFn: {
+      b.writeString("Undefined function" as u8*);
+      bufQuotedName(b, node);
+      return;
+    }
+    case CheckError.ArgTypeMismatch: {
+      b.writeString("Argument type mismatch: expected " as u8*);
+      bufTypeName(b, expectedTy);
+      b.writeString(", got " as u8*);
+      bufTypeName(b, actualTy);
+      return;
+    }
+    case CheckError.ArityMismatch: {
+      b.writeString("Wrong argument count for" as u8*);
+      bufQuotedName(b, node);
+      return;
+    }
+    case CheckError.TypeMismatch: {
+      b.writeString("Type mismatch: expected " as u8*);
+      bufTypeName(b, expectedTy);
+      b.writeString(", got " as u8*);
+      bufTypeName(b, actualTy);
+      return;
+    }
+    case CheckError.ReturnMismatch: {
+      b.writeString("Return type mismatch: expected " as u8*);
+      bufTypeName(b, expectedTy);
+      b.writeString(", got " as u8*);
+      bufTypeName(b, actualTy);
+      return;
+    }
+    case CheckError.VoidReturn: {
+      b.writeString("Void function cannot return value" as u8*);
+      return;
+    }
+    case CheckError.MissingReturn: {
+      b.writeString("Missing return value of " as u8*);
+      bufTypeName(b, expectedTy);
+      return;
+    }
+    case CheckError.InvalidOp: {
+      b.writeString("Invalid operator for " as u8*);
+      bufTypeName(b, actualTy);
+      return;
+    }
+    case CheckError.InvalidAssign: {
+      b.writeString("Invalid assignment target" as u8*);
+      return;
+    }
+    case CheckError.NotAStruct: {
+      b.writeString("Member access on non-struct type" as u8*);
+      return;
+    }
+    case CheckError.UnknownField: {
+      b.writeString("Unknown field" as u8*);
+      bufQuotedName(b, node);
+      return;
+    }
+    case CheckError.SsaReassign: {
+      b.writeString("Cannot reassign SSA var" as u8*);
+      bufQuotedName(b, node);
+      return;
+    }
+    case CheckError.SsaDom: {
+      b.writeString("SSA var" as u8*);
+      bufQuotedName(b, node);
+      b.writeString(" not dominated" as u8*);
+      return;
+    }
+    case CheckError.UnknownLabel: {
+      b.writeString("Unknown branch target" as u8*);
+      bufQuotedName(b, node);
+      return;
+    }
+    case CheckError.BranchArity: {
+      b.writeString("Branch argument count mismatch" as u8*);
+      bufQuotedName(b, node);
+      return;
+    }
+    case CheckError.RequiresFailed: {
+      b.writeString("Requires constraint violated" as u8*);
+      bufQuotedName(b, node);
+      return;
+    }
+    case CheckError.OntologyError: {
+      b.writeString("Ontology consistency error" as u8*);
+      bufQuotedName(b, node);
+      return;
+    }
+    case CheckError.DiError: {
+      b.writeString("DI wiring error" as u8*);
+      bufQuotedName(b, node);
+      return;
+    }
+    case CheckError.PrivateAccess: {
+      b.writeString("Cannot access private/protected member" as u8*);
+      bufQuotedName(b, node);
+      return;
+    }
+    case CheckError.NullableAccess: {
+      b.writeString("Cannot access member on nullable type" as u8*);
+      bufQuotedName(b, node);
+      return;
+    }
+    case CheckError.InvalidOverride: {
+      b.writeString("Method marked 'override' does not override any matching method in a base class" as u8*);
+      bufQuotedName(b, node);
+      return;
+    }
+    case CheckError.StaticAssertFailed: {
+      b.writeString("static_assert failed" as u8*);
+      if (node.namePtr != 0 && node.nameLen > 0) {
+        b.writeString(": " as u8*);
+        b.writeBytes(node.namePtr as u8*, node.nameLen);
+      }
+      return;
+    }
+    case CheckError.StaticAssertNotConst: {
+      b.writeString("static_assert condition must be a compile-time constant" as u8*);
+      return;
+    }
+    case CheckError.RefinementViolated: {
+      b.writeString("Refinement predicate violated for" as u8*);
+      bufQuotedName(b, node);
+      return;
+    }
+    case CheckError.AlreadyConsumed: {
+      b.writeString("Use of consumed value" as u8*);
+      bufQuotedName(b, node);
+      return;
+    }
+    case CheckError.DimOverflow: {
+      b.writeString("Unit dimension exponent overflow" as u8*);
+      return;
+    }
+    case CheckError.InvalidAlign: {
+      b.writeString("Alignment must be a power of two" as u8*);
+      return;
+    }
+    default: {
+      b.writeString("Semantic error" as u8*);
+      bufQuotedName(b, node);
+      return;
+    }
   }
 }
 
 class CheckerDiagnostics {
-  public accumulateErrors: i32;
+  public accumulateErrors: bool;
   public locale: i32;
-  public exitOnError: i32;
+  public exitOnError: bool;
 
   constructor() {
-    this.accumulateErrors = 0;
+    this.accumulateErrors = false;
     this.locale = DiagnosticLocale.En;
-    this.exitOnError = 1;
+    this.exitOnError = true;
   }
 
   public reportErrorCode(node: AstNode, errCode: i32, expectedTy: i32, actualTy: i32): void {
-    diagCountError();
     let ln = node.line if node.line > 0 else 1;
     let cl = node.col if node.col > 0 else 1;
-    diagPrintFilePrefix(node.fileId);
-    eprintI32(ln);
-    printError(":" as usize, 1);
-    eprintI32(cl);
-    if (node.endLine > 0 && node.endCol > 0) {
-      printError("-" as usize, 1);
-      eprintI32(node.endLine);
-      printError(":" as usize, 1);
-      eprintI32(node.endCol);
-    }
-    if (this.locale == DiagnosticLocale.Ar) {
-      // ": خطأ: "
-      printError(": خطأ: " as usize, 10);
-      if (errCode == CheckError.UnknownType) {
-        // "نوع غير معروف"
-        printError("نوع غير معروف" as usize, 24);
-        eprintQuotedName(node);
-        printError("\n" as usize, 1);
-        return;
-      } else if (errCode == CheckError.UndefinedIdent) {
-        // "معرف غير معرف"
-        printError("معرف غير معرف" as usize, 24);
-        eprintQuotedName(node);
-        printError("\n" as usize, 1);
-        return;
-      } else if (errCode == CheckError.UndefinedFn) {
-        // "دالة غير معرفة"
-        printError("دالة غير معرفة" as usize, 26);
-        eprintQuotedName(node);
-        printError("\n" as usize, 1);
-        return;
-      } else if (errCode == CheckError.TypeMismatch || errCode == CheckError.ReturnMismatch || errCode == CheckError.ArgTypeMismatch) {
-        // "عدم تطابق النوع: "
-        printError("عدم تطابق النوع: " as usize, 30);
-        eprintTypeName(expectedTy);
-        printError(", " as usize, 2);
-        eprintTypeName(actualTy);
-        printError("\n" as usize, 1);
-        return;
-      } else if (errCode == CheckError.InvalidAssign) {
-        // "هدف إسناد غير صالح"
-        printError("هدف إسناد غير صالح\n" as usize, 34);
-        return;
-      } else if (errCode == CheckError.MissingReturn) {
-        // "قيمة إرجاع مفقودة: "
-        printError("قيمة إرجاع مفقودة: " as usize, 34);
-        eprintTypeName(expectedTy);
-        printError("\n" as usize, 1);
-        return;
-      } else if (errCode == CheckError.NullableAccess) {
-        // "لا يمكن الوصول إلى عضو على نوع فارغ"
-        printError("لا يمكن الوصول إلى عضو على نوع فارغ" as usize, 63);
-        eprintQuotedName(node);
-        printError("\n" as usize, 1);
-        return;
-      } else if (errCode == CheckError.InvalidOverride) {
-        // "الدالة المعلّمة بـ 'override' لا تتجاوز أي دالة مطابقة في الفئة الأساسية"
-        printError("الدالة المعلّمة بـ 'override' لا تتجاوز أي دالة مطابقة في الفئة الأساسية" as usize, 123);
-        eprintQuotedName(node);
-        printError("\n" as usize, 1);
-        return;
-      }
-    }
-    printError(": error: " as usize, 9);
+    let b = new ByteBuffer(128);
+    let severity = "error: " as u8*;
+    let handledAr = false;
 
-    if (errCode == CheckError.UnknownType) {
-      printError("Unknown type" as usize, 12);
-      eprintQuotedName(node);
-    } else if (errCode == CheckError.UndefinedIdent) {
-      printError("Undefined identifier" as usize, 20);
-      eprintQuotedName(node);
-    } else if (errCode == CheckError.UndefinedFn) {
-      printError("Undefined function" as usize, 18);
-      eprintQuotedName(node);
-    } else if (errCode == CheckError.ArgTypeMismatch) {
-      printError("Argument type mismatch: expected " as usize, 33);eprintTypeName(expectedTy);
-      printError(", got " as usize, 6);
-      eprintTypeName(actualTy);
-    } else if (errCode == CheckError.ArityMismatch) {
-      printError("Wrong argument count for" as usize, 24);
-      eprintQuotedName(node);
-    } else if (errCode == CheckError.TypeMismatch) {
-      printError("Type mismatch: expected " as usize, 24);eprintTypeName(expectedTy);
-      printError(", got " as usize, 6);
-      eprintTypeName(actualTy);
-    } else if (errCode == CheckError.ReturnMismatch) {
-      printError("Return type mismatch: expected " as usize, 31);eprintTypeName(expectedTy);
-      printError(", got " as usize, 6);
-      eprintTypeName(actualTy);
-    } else if (errCode == CheckError.VoidReturn) {
-      printError("Void function cannot return value" as usize, 33);
-    } else if (errCode == CheckError.MissingReturn) {
-      printError("Missing return value of " as usize, 24);
-      eprintTypeName(expectedTy);
-    } else if (errCode == CheckError.InvalidOp) {
-      printError("Invalid operator for " as usize, 21);
-      eprintTypeName(actualTy);
-    } else if (errCode == CheckError.InvalidAssign) {
-      printError("Invalid assignment target" as usize, 25);
-    } else if (errCode == CheckError.NotAStruct) {
-      printError("Member access on non-struct type" as usize, 32);
-    } else if (errCode == CheckError.UnknownField) {
-      printError("Unknown field" as usize, 13);
-      eprintQuotedName(node);
-    } else if (errCode == CheckError.SsaReassign) {
-      printError("Cannot reassign SSA var" as usize, 23);
-      eprintQuotedName(node);
-    } else if (errCode == CheckError.SsaDom) {
-      printError("SSA var" as usize, 7);
-      eprintQuotedName(node);
-      printError(" not dominated" as usize, 14);
-    } else if (errCode == CheckError.UnknownLabel) {
-      printError("Unknown branch target" as usize, 21);
-      eprintQuotedName(node);
-    } else if (errCode == CheckError.BranchArity) {
-      printError("Branch argument count mismatch" as usize, 30);
-      eprintQuotedName(node);
-    } else if (errCode == CheckError.RequiresFailed) {
-      printError("Requires constraint violated" as usize, 28);
-      eprintQuotedName(node);
-    } else if (errCode == CheckError.OntologyError) {
-      printError("Ontology consistency error" as usize, 26);
-      eprintQuotedName(node);
-    } else if (errCode == CheckError.DiError) {
-      printError("DI wiring error" as usize, 15);
-      eprintQuotedName(node);
-    } else if (errCode == CheckError.PrivateAccess) {
-      printError("Cannot access private/protected member" as usize, 38);
-      eprintQuotedName(node);
-    } else if (errCode == CheckError.NullableAccess) {
-      printError("Cannot access member on nullable type" as usize, 37);
-      eprintQuotedName(node);
-    } else if (errCode == CheckError.InvalidOverride) {
-      printError("Method marked 'override' does not override any matching method in a base class" as usize, 78);
-      eprintQuotedName(node);
-    } else if (errCode == CheckError.StaticAssertFailed) {
-      printError("static_assert failed" as usize, 20);
-      if (node.namePtr != 0 && node.nameLen > 0) {
-        printError(": " as usize, 2);
-        printError(node.namePtr, node.nameLen);
-      }
-    } else if (errCode == CheckError.StaticAssertNotConst) {
-      printError("static_assert condition must be a compile-time constant" as usize, 55);
-    } else if (errCode == CheckError.RefinementViolated) {
-      printError("Refinement predicate violated for" as usize, 33);
-      eprintQuotedName(node);
-    } else if (errCode == CheckError.AlreadyConsumed) {
-      printError("Use of consumed value" as usize, 21);
-      eprintQuotedName(node);
-    } else if (errCode == CheckError.DimOverflow) {
-      printError("Unit dimension exponent overflow" as usize, 32);
-    } else if (errCode == CheckError.InvalidAlign) {
-      printError("Alignment must be a power of two" as usize, 32);
-    } else {
-      printError("Semantic error" as usize, 14);
-      eprintQuotedName(node);
+    if (this.locale == DiagnosticLocale.Ar) {
+      severity = "خطأ: " as u8*;
+      handledAr = emitArabicError(b, node, errCode, expectedTy, actualTy);
     }
-    printError("\n" as usize, 1);
-    if (this.accumulateErrors == 0 && this.exitOnError != 0) exit(1);
+
+    if (!handledAr) {
+      emitEnglishError(b, node, errCode, expectedTy, actualTy);
+    }
+
+    diagErrorAtFileIdSpanSeverity(node.fileId, ln, cl, node.endLine, node.endCol, severity, b.toView());
+    if (!this.accumulateErrors && this.exitOnError) exit(1);
   }
 
   public exitOnErrors(): void {
-    if (diagErrorCount() > 0 && this.exitOnError != 0) exit(1);
+    if (diagErrorCount() > 0 && this.exitOnError) exit(1);
   }
 }
 
@@ -378,7 +445,7 @@ function checkerDiag(): CheckerDiagnostics {
 
 export function setAccumulateErrors(v: i32): void {
   let d = checkerDiag();
-  d.accumulateErrors = v;
+  d.accumulateErrors = v != 0;
 }
 
 export function checkErrorCount(): i32 {
@@ -403,4 +470,3 @@ export function exitOnCheckErrors(): void {
 export function checkError(node: AstNode): void {
   checkErrorCode(node, CheckError.Unknown, 0, 0);
 }
-

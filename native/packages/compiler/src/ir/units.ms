@@ -83,20 +83,22 @@ export function parseUnitDim(ptr: usize, len: i32): i32 {
   // Base SI units
   if (len == 1) {
     let c = (ptr as u8*)[0] as i32;
-    if (c == 'm') return packDim(1, 0, 0, 0, 0);
-    if (c == 'g') return packDim(0, 1, 0, 0, 0);
-    if (c == 's') return packDim(0, 0, 1, 0, 0);
-    if (c == 'A') return packDim(0, 0, 0, 1, 0);
-    if (c == 'K') return packDim(0, 0, 0, 0, 1);
-    // Derived single-letter SI units
-    if (c == 'N') return packDim(1, 1, -2, 0, 0);
-    if (c == 'J') return packDim(2, 1, -2, 0, 0);
-    if (c == 'W') return packDim(2, 1, -3, 0, 0);
-    if (c == 'V') return packDim(2, 1, -3, -1, 0);
-    if (c == 'C') return packDim(0, 0, 1, 1, 0);
-    if (c == 'F') return packDim(-2, -1, 4, 2, 0);
-    if (c == 'H') return packDim(2, 1, -2, -2, 0);
-    return -1;
+    switch (c) {
+      case 'm': return packDim(1, 0, 0, 0, 0);
+      case 'g': return packDim(0, 1, 0, 0, 0);
+      case 's': return packDim(0, 0, 1, 0, 0);
+      case 'A': return packDim(0, 0, 0, 1, 0);
+      case 'K': return packDim(0, 0, 0, 0, 1);
+      // Derived single-letter SI units
+      case 'N': return packDim(1, 1, -2, 0, 0);
+      case 'J': return packDim(2, 1, -2, 0, 0);
+      case 'W': return packDim(2, 1, -3, 0, 0);
+      case 'V': return packDim(2, 1, -3, -1, 0);
+      case 'C': return packDim(0, 0, 1, 1, 0);
+      case 'F': return packDim(-2, -1, 4, 2, 0);
+      case 'H': return packDim(2, 1, -2, -2, 0);
+      default: return -1;
+    }
   }
   if (len == 2) {
     if (bytesSliceEqual(ptr, 2, "kg" as usize, 2) || bytesSliceEqual(ptr, 2, "mg" as usize, 2)) return packDim(0, 1, 0, 0, 0);
@@ -270,10 +272,14 @@ export function parseUnitExpr(ptr: usize, len: i32): i32 {
       // '*'
       isDiv = false;
       pos += 1;
+      while (pos < len && isUnitSpace(bytes[pos] as i32)) pos += 1;
+      if (pos >= len) return -1;
     } else if (sep == 47) {
       // '/'
       isDiv = true;
       pos += 1;
+      while (pos < len && isUnitSpace(bytes[pos] as i32)) pos += 1;
+      if (pos >= len) return -1;
     } else {
       return -1;
     }

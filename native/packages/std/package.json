@@ -2,7 +2,7 @@
   "name": "@modelscript/std",
   "version": "0.1.0",
   "private": true,
-  "description": "ModelScript native standard library: short C-style namespaces (core, mem, str, coll, io, fs, fmt, sys, sym, net, sync, test), full-word types and functions.",
+  "description": "ModelScript native standard library: short C-style namespaces (core, mem, text, coll, io, fs, fmt, sys, sym, net, sync, test), full-word types and functions.",
   "license": "AGPL-3.0-or-later",
   "exports": {
     "./core": "./src/core/index.ms",
@@ -12,7 +12,9 @@
     "./io": "./src/io/index.ms",
     "./fs": "./src/fs/index.ms",
     "./fmt": "./src/fmt/index.ms",
+    "./json": "./src/json/index.ms",
     "./net": "./src/net/index.ms",
+    "./regex": "./src/regex/index.ms",
     "./sync": "./src/sync/index.ms",
     "./sys": "./src/sys/index.ms",
     "./sym": "./src/sym/index.ms",

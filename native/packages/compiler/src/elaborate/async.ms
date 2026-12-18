@@ -42,9 +42,10 @@ import {
   TK_LTE,
   TK_NEQ,
   TK_OROR,
+  TK_PLUS,
   TK_STAR,
 } from "../parse/tokens";
-import { hoistMethods } from "./decls";
+import { getElabEnumVars, hoistMethods } from "./decls";
 import { isElabVoidTypeNode } from "./util";
 
 class AsyncFnInfo {
@@ -78,6 +79,20 @@ class AsyncState {
   id: i32;
   body: AstNode;
   next: AsyncState?;
+}
+
+class AsyncDeferEntry {
+  stmt: AstNode;
+  isErr: i32;
+  scopeTag: i32;
+  next: AsyncDeferEntry?;
+}
+
+class MatchArmMeta {
+  body: AstNode?;
+  state: AsyncState;
+  bindHead: AsyncScopeEntry?;
+  next: MatchArmMeta?;
 }
 
 class FutureResultInfo {
@@ -522,6 +537,82 @@ function isStmtKind(k: i32): bool {
   );
 }
 
+function findFnThrowsType(prog: AstNode, namePtr: usize, nameLen: i32): AstNode? {
+  let fn = findFnDecl(prog, namePtr, nameLen);
+  if (fn != null && fn.throwsType != null) return cloneAstTree(fn.throwsType, 0);
+  return null;
+}
+
+function exprHasCall(node: AstNode?): bool {
+  if (node == null) return false;
+  let k = node.kind;
+  if (k == NodeKind.Lambda) return false;
+  if (k == NodeKind.Call || k == NodeKind.Throw) return true;
+  if (exprHasCall(node.left)) return true;
+  if (exprHasCall(node.right)) return true;
+  if (exprHasCall(node.extra)) return true;
+  let ch = node.firstChild;
+  while (ch != null) {
+    if (exprHasCall(ch)) return true;
+    ch = ch.next;
+  }
+  return false;
+}
+
+function hasDeferStmt(blk: AstNode): bool {
+  let ch = blk.firstChild;
+  while (ch != null) {
+    if (ch.kind == NodeKind.Defer) return true;
+    ch = ch.next;
+  }
+  return false;
+}
+
+function makeAsyncTmpName(prefixPtr: usize, prefixLen: i32, idx: i32): StringView {
+  let buf = alloc(prefixLen + 20) as u8*;
+  copyBytes(buf as usize, prefixPtr, prefixLen as usize);
+  let pos = writeDec(buf, prefixLen, idx);
+  buf[pos] = 0 as u8;
+  return StringView.new(buf as usize, pos as isize);
+}
+
+function findEnumVariantFieldType(scrutTy: AstNode?, varNamePtr: usize, varNameLen: i32, bindIdx: i32): AstNode? {
+  if (varNameLen <= 0) return null;
+  let ev = getElabEnumVars();
+  let enumPtr: usize = 0;
+  let enumLen = 0;
+  if (scrutTy != null && scrutTy.kind == NodeKind.TypeNamed) {
+    enumPtr = scrutTy.namePtr;
+    enumLen = scrutTy.nameLen;
+  }
+  let fallback: AstNode? = null;
+  while (ev != null) {
+    if (nameEq(ev.namePtr, ev.nameLen, varNamePtr, varNameLen)) {
+      let matchEnum = enumLen == 0 || nameEq(ev.enumNamePtr, ev.enumNameLen, enumPtr, enumLen);
+      let fieldTy: AstNode? = null;
+      let f = ev.payloadFields;
+      let fi = 0;
+      while (f != null) {
+        if (fi == bindIdx && f.typeNode != null) {
+          fieldTy = cloneAstTree(f.typeNode, 0);
+          break;
+        }
+        fi += 1;
+        f = f.next;
+      }
+      if (fieldTy == null && bindIdx == 0 && ev.payloadTypeNode != null) {
+        fieldTy = cloneAstTree(ev.payloadTypeNode, 0);
+      }
+      if (fieldTy != null) {
+        if (matchEnum) return fieldTy;
+        if (fallback == null) fallback = fieldTy;
+      }
+    }
+    ev = ev.next;
+  }
+  return fallback;
+}
+
 class AsyncLowerCtx {
   prog: AstNode;
   asyncFns: AsyncFnInfo?;
@@ -541,6 +632,14 @@ class AsyncLowerCtx {
   loopCondState: i32;
   loopExitState: i32;
   innerLoopDepth: i32;
+  deferStack: AsyncDeferEntry?;
+  nextScopeTag: i32;
+  loopDeferTag: i32;
+  tryCatchState: i32;
+  tryCaughtVar: AsyncVar?;
+  tryErrVar: AsyncVar?;
+  tryDeferTag: i32;
+  nextAuxId: i32;
 
   constructor(prog: AstNode, asyncFns: AsyncFnInfo?, fnNode: AstNode, futStruct: AstNode, isVoid: bool) {
     this.prog = prog;
@@ -561,6 +660,148 @@ class AsyncLowerCtx {
     this.loopCondState = -1;
     this.loopExitState = -1;
     this.innerLoopDepth = 0;
+    this.deferStack = null;
+    this.nextScopeTag = 1;
+    this.loopDeferTag = 0;
+    this.tryCatchState = -1;
+    this.tryCaughtVar = null;
+    this.tryErrVar = null;
+    this.tryDeferTag = 0;
+    this.nextAuxId = 0;
+  }
+
+  freshAuxName(prefixPtr: usize, prefixLen: i32): StringView {
+    let idx = this.nextAuxId;
+    this.nextAuxId += 1;
+    return makeAsyncTmpName(prefixPtr, prefixLen, idx);
+  }
+
+  emitPendingDefers(minTagExclusive: i32, includeErr: bool, line: i32, col: i32): void {
+    let savedDefers = this.deferStack;
+    let savedTry = this.tryCatchState;
+    let cur = savedDefers;
+    this.tryCatchState = -1;
+    while (cur != null && cur.scopeTag > minTagExclusive) {
+      let nxt = cur.next;
+      if (cur.isErr == 0 || includeErr) {
+        let copy = cloneAstTree(cur.stmt, 0);
+        if (copy != null) {
+          this.deferStack = nxt;
+          this.rewriteNonAwaitingStmt(copy);
+          this.emit(copy);
+        }
+      }
+      cur = nxt;
+    }
+    this.deferStack = savedDefers;
+    this.tryCatchState = savedTry;
+    let _u = line + col;
+  }
+
+  popDefersTo(targetTag: i32, includeErr: bool, line: i32, col: i32): void {
+    this.emitPendingDefers(targetTag, includeErr, line, col);
+    let cur = this.deferStack;
+    while (cur != null && cur.scopeTag > targetTag) {
+      cur = cur.next;
+    }
+    this.deferStack = cur;
+  }
+
+  emitSyncInTry(stmt: AstNode, hasPotentiallyThrowingCall: bool, line: i32, col: i32): void {
+    let caughtVar = this.tryCaughtVar;
+    let errVar = this.tryErrVar;
+    if (this.tryCatchState < 0 || caughtVar == null || !hasPotentiallyThrowingCall) {
+      this.emit(stmt);
+      return;
+    }
+    let stmtErrTy = this.inferTryErrType(stmt, 0);
+    if (stmtErrTy == null) {
+      this.emit(stmt);
+      return;
+    }
+    let tryBlk = makeBlock(line, col);
+    stmt.next = null;
+    appendChild(tryBlk, stmt);
+    let catchBlk = makeBlock(line, col);
+    appendChild(catchBlk, makeAssignStmt(makeThisMember(caughtVar.namePtr, caughtVar.nameLen, line, col), makeBool(1, line, col), line, col));
+    let errName = this.freshAuxName("__ate_" as usize, 6);
+    if (errVar != null) {
+      appendChild(catchBlk, makeAssignStmt(makeThisMember(errVar.namePtr, errVar.nameLen, line, col), makeIdent(errName.data as usize, errName.len as i32, line, col), line, col));
+    }
+    let tn = newNode(NodeKind.Try, line, col);
+    tn.op = 3;
+    tn.left = tryBlk;
+    tn.right = catchBlk;
+    tn.namePtr = errName.data as usize;
+    tn.nameLen = errName.len as i32;
+    this.emit(tn);
+
+    let jumpBlk = makeBlock(line, col);
+    this.emitPendingDefersToBlock(jumpBlk, this.tryDeferTag, true);
+    appendChild(jumpBlk, makeStateAssign(this.tryCatchState, line, col));
+    appendChild(jumpBlk, newNode(NodeKind.Continue, line, col));
+    let ifCaught = newNode(NodeKind.If, line, col);
+    ifCaught.left = makeThisMember(caughtVar.namePtr, caughtVar.nameLen, line, col);
+    ifCaught.right = jumpBlk;
+    this.emit(ifCaught);
+  }
+
+  emitPendingDefersToBlock(dstBlk: AstNode, minTagExclusive: i32, includeErr: bool): void {
+    let cur = this.deferStack;
+    while (cur != null && cur.scopeTag > minTagExclusive) {
+      if (cur.isErr == 0 || includeErr) {
+        let copy = cloneAstTree(cur.stmt, 0);
+        if (copy != null) {
+          this.rewriteNonAwaitingStmt(copy);
+          copy.next = null;
+          appendChild(dstBlk, copy);
+        }
+      }
+      cur = cur.next;
+    }
+  }
+
+  inferTryErrType(node: AstNode?, depth: i32): AstNode? {
+    if (node == null || depth > 48) return null;
+    let k = node.kind;
+    if (k == NodeKind.Lambda) return null;
+    if (k == NodeKind.Try && node.op == 3) {
+      return this.inferTryErrType(node.right, depth + 1);
+    }
+    if (k == NodeKind.Throw && node.left != null) {
+      return this.inferExprType(node.left, node.line, node.col);
+    }
+    if (k == NodeKind.Call && node.left != null) {
+      let cal = node.left;
+      if (cal.kind == NodeKind.Ident) {
+        let t = findFnThrowsType(this.prog, cal.namePtr, cal.nameLen);
+        if (t != null) return t;
+      } else if (cal.kind == NodeKind.Member && cal.left != null) {
+        let recv = cal.left;
+        if (recv.kind == NodeKind.Ident && this.findScope(recv.namePtr, recv.nameLen) == null) {
+          let sm = findMethodInHierarchy(this.prog, recv.namePtr, recv.nameLen, cal.namePtr, cal.nameLen);
+          if (sm != null && sm.throwsType != null) return cloneAstTree(sm.throwsType, 0);
+        }
+        let rTy = unwrapTypeNode(this.inferExprType(recv, node.line, node.col));
+        if (rTy != null && rTy.nameLen > 0) {
+          let im = findMethodInHierarchy(this.prog, rTy.namePtr, rTy.nameLen, cal.namePtr, cal.nameLen);
+          if (im != null && im.throwsType != null) return cloneAstTree(im.throwsType, 0);
+        }
+      }
+    }
+    let l = this.inferTryErrType(node.left, depth + 1);
+    if (l != null) return l;
+    let r = this.inferTryErrType(node.right, depth + 1);
+    if (r != null) return r;
+    let e = this.inferTryErrType(node.extra, depth + 1);
+    if (e != null) return e;
+    let ch = node.firstChild;
+    while (ch != null) {
+      let ct = this.inferTryErrType(ch, depth + 1);
+      if (ct != null) return ct;
+      ch = ch.next;
+    }
+    return null;
   }
 
   newState(line: i32, col: i32): AsyncState {
@@ -663,7 +904,7 @@ class AsyncLowerCtx {
       fid,
       errNode.line,
       errNode.col,
-      StringView.fromCString("'await' is not supported inside 'for', 'for-in', 'match', 'try', 'defer', or 'with' statements" as usize)
+      StringView.fromCString("'await' is not supported inside 'match' guards, 'defer', or 'with' statements" as usize)
     );
   }
 
@@ -697,6 +938,7 @@ class AsyncLowerCtx {
     }
     if (k == NodeKind.Bool) return makeType("bool" as usize, 4, expr.line, expr.col);
     if (k == NodeKind.Str || k == NodeKind.Fstr) return makeType("usize" as usize, 5, expr.line, expr.col);
+    if (k == NodeKind.Template) return makeType("StringView" as usize, 10, expr.line, expr.col);
     if ((k == NodeKind.Cast || k == NodeKind.NewExpr) && expr.typeNode != null) {
       let cloned = cloneAstTree(expr.typeNode, 0);
       if (cloned != null) return cloned;
@@ -854,7 +1096,22 @@ class AsyncLowerCtx {
   rewriteExpr(node: AstNode?): AstNode? {
     if (node == null) return null;
     let k = node.kind;
-    if (k == NodeKind.Lambda || k == NodeKind.TypeNamed) return node;
+    if (k == NodeKind.TypeNamed) return node;
+    if (k == NodeKind.Lambda) {
+      let saved = this.curScope;
+      let p = node.firstChild;
+      while (p != null) {
+        this.pushLocalShadow(p.namePtr, p.nameLen, null);
+        p = p.next;
+      }
+      let lr = node.right;
+      if (lr != null) {
+        if (isStmtKind(lr.kind)) this.rewriteNonAwaitingStmt(lr);
+        else node.right = this.rewriteExpr(lr);
+      }
+      this.curScope = saved;
+      return node;
+    }
     if (k == NodeKind.Ident) {
       let sc = this.findScope(node.namePtr, node.nameLen);
       if (sc != null && !sc.isLocalShadow) {
@@ -863,11 +1120,13 @@ class AsyncLowerCtx {
       return node;
     }
     if (k == NodeKind.RecordLit) {
-      // Do not rewrite record type name (`node.left`), only prop value expressions
+      // Do not rewrite record type name (`node.left`), only prop value and spread expressions
       let ch = node.firstChild;
       while (ch != null) {
         if (ch.kind == NodeKind.Prop) {
           ch.right = this.rewriteExpr(ch.right);
+        } else if (ch.kind == NodeKind.Spread) {
+          ch.left = this.rewriteExpr(ch.left);
         }
         ch = ch.next;
       }
@@ -956,7 +1215,7 @@ class AsyncLowerCtx {
     }
     node.left = this.rewriteExpr(node.left);
     node.right = this.rewriteExpr(node.right);
-    if (k == NodeKind.Ternary) {
+    if (k == NodeKind.Ternary || k == NodeKind.Slice) {
       node.extra = this.rewriteExpr(node.extra);
     }
     let prev: AstNode? = null;
@@ -992,6 +1251,7 @@ class AsyncLowerCtx {
         appendChild(retNode, makeAssignStmt(makeThisMember("__result" as usize, 8, ln, cl), rw, ln, cl));
       }
     }
+    this.emitPendingDefersToBlock(retNode, 0, false);
     appendChild(retNode, makeStateAssign(-1, ln, cl));
     appendChild(retNode, makeAssignStmt(makeThisMember("__done" as usize, 6, ln, cl), makeBool(1, ln, cl), ln, cl));
     appendChild(retNode, makeReturnBool(1, ln, cl));
@@ -1006,6 +1266,7 @@ class AsyncLowerCtx {
     stmt.right = null;
     stmt.extra = null;
     stmt.firstChild = null;
+    this.emitPendingDefersToBlock(stmt, this.loopDeferTag, false);
     appendChild(stmt, makeStateAssign(targetState, ln, cl));
     appendChild(stmt, newNode(NodeKind.Continue, ln, cl));
   }
@@ -1041,7 +1302,7 @@ class AsyncLowerCtx {
             chTy = this.inferExprType(ch.right, ch.line, ch.col);
           }
           ch.right = this.rewriteExpr(ch.right);
-          if (ch.kind == NodeKind.Let && ch.op == 1) {
+          if (ch.kind == NodeKind.Let && (ch.op == 1 || ch.op == 2)) {
             let bc = ch.firstChild;
             while (bc != null) {
               if (bc.nameLen > 0) this.pushLocalShadow(bc.namePtr, bc.nameLen, null);
@@ -1214,7 +1475,45 @@ class AsyncLowerCtx {
     if (expr == null) return null;
     let k = expr.kind;
     if (k == NodeKind.Lambda || k == NodeKind.TypeNamed) return expr;
-    if (k == NodeKind.Try || k == NodeKind.Match) {
+    if (k == NodeKind.Try) {
+      if (hasAwait(expr)) {
+        let ln = expr.line;
+        let cl = expr.col;
+        let resTy = this.inferExprType(expr, ln, cl);
+        let tmpName = makeAwaitTmpName(this.nextTmpId);
+        this.nextTmpId += 1;
+        let letNode = newNode(NodeKind.Let, ln, cl);
+        letNode.namePtr = tmpName.data as usize;
+        letNode.nameLen = tmpName.len as i32;
+        letNode.typeNode = resTy;
+        letNode.resolvedIdx = 1;
+        appendChild(preBlk, letNode);
+
+        let tryBlk = makeBlock(ln, cl);
+        let el = expr.left;
+        if (el != null) {
+          appendChild(tryBlk, makeAssignStmt(makeIdent(tmpName.data as usize, tmpName.len as i32, ln, cl), el, ln, cl));
+        }
+        let catchBlk = makeBlock(ln, cl);
+        let er = expr.right;
+        if (expr.op == 2 && er != null) {
+          appendChild(catchBlk, makeAssignStmt(makeIdent(tmpName.data as usize, tmpName.len as i32, ln, cl), er, ln, cl));
+        } else if (er != null) {
+          er.next = null;
+          appendChild(catchBlk, er);
+        }
+        let tn = newNode(NodeKind.Try, ln, cl);
+        tn.op = 3;
+        tn.left = tryBlk;
+        tn.right = catchBlk;
+        tn.namePtr = expr.namePtr;
+        tn.nameLen = expr.nameLen;
+        appendChild(preBlk, tn);
+        return makeIdent(tmpName.data as usize, tmpName.len as i32, ln, cl);
+      }
+      return expr;
+    }
+    if (k == NodeKind.Match) {
       if (hasAwait(expr)) {
         this.reportUnsupportedAwait(expr);
       }
@@ -1247,12 +1546,14 @@ class AsyncLowerCtx {
         appendChild(preBlk, letNode);
 
         let thenBlk = makeBlock(ln, cl);
-        if (expr.right != null) {
-          appendChild(thenBlk, makeAssignStmt(makeIdent(tmpName.data as usize, tmpName.len as i32, ln, cl), expr.right, ln, cl));
+        let er = expr.right;
+        if (er != null) {
+          appendChild(thenBlk, makeAssignStmt(makeIdent(tmpName.data as usize, tmpName.len as i32, ln, cl), er, ln, cl));
         }
         let elseBlk = makeBlock(ln, cl);
-        if (expr.extra != null) {
-          appendChild(elseBlk, makeAssignStmt(makeIdent(tmpName.data as usize, tmpName.len as i32, ln, cl), expr.extra, ln, cl));
+        let ee = expr.extra;
+        if (ee != null) {
+          appendChild(elseBlk, makeAssignStmt(makeIdent(tmpName.data as usize, tmpName.len as i32, ln, cl), ee, ln, cl));
         }
         let ifNode = newNode(NodeKind.If, ln, cl);
         ifNode.left = expr.left;
@@ -1280,8 +1581,9 @@ class AsyncLowerCtx {
         appendChild(preBlk, letNode);
 
         let thenBlk = makeBlock(ln, cl);
-        if (expr.right != null) {
-          appendChild(thenBlk, makeAssignStmt(makeIdent(tmpName.data as usize, tmpName.len as i32, ln, cl), expr.right, ln, cl));
+        let er = expr.right;
+        if (er != null) {
+          appendChild(thenBlk, makeAssignStmt(makeIdent(tmpName.data as usize, tmpName.len as i32, ln, cl), er, ln, cl));
         }
         let ifNode = newNode(NodeKind.If, ln, cl);
         if (isAnd) {
@@ -1352,12 +1654,13 @@ class AsyncLowerCtx {
     // Rewrite sub-future expression BEFORE binding any newly declared destination variable
     let rwFut = this.rewriteExpr(subFutExpr);
     if (rwFut != null) {
-      this.emit(makeAssignStmt(
+      let assignFut = makeAssignStmt(
         makeThisMember(subField.data as usize, subField.len as i32, line, col),
         rwFut,
         line,
         col
-      ));
+      );
+      this.emitSyncInTry(assignFut, exprHasCall(rwFut), line, col);
     }
     let pollState = this.newState(line, col);
     this.emitJump(pollState.id, line, col);
@@ -1411,7 +1714,36 @@ class AsyncLowerCtx {
 
     if (k == NodeKind.Block) {
       let savedScope = this.curScope;
-      this.lowerStmtList(stmt.firstChild, breakTarget, contTarget);
+      let savedDefer = this.deferStack;
+      let blockTag = 0;
+      if (hasDeferStmt(stmt)) {
+        blockTag = this.nextScopeTag;
+        this.nextScopeTag += 1;
+      }
+      if (blockTag > 0) {
+        let cur = stmt.firstChild;
+        while (cur != null) {
+          let nxt = cur.next;
+          cur.next = null;
+          if (cur.kind == NodeKind.Defer) {
+            if (cur.left != null) {
+              this.deferStack = AsyncDeferEntry {
+                stmt: cur.left,
+                isErr: cur.op,
+                scopeTag: blockTag,
+                next: this.deferStack,
+              };
+            }
+          } else {
+            this.lowerStmt(cur, breakTarget, contTarget);
+          }
+          cur = nxt;
+        }
+        this.popDefersTo(blockTag - 1, false, ln, cl);
+      } else {
+        this.lowerStmtList(stmt.firstChild, breakTarget, contTarget);
+      }
+      this.deferStack = savedDefer;
       this.curScope = savedScope;
       return;
     }
@@ -1419,6 +1751,7 @@ class AsyncLowerCtx {
     if (k == NodeKind.Let) {
       let isInternal = stmt.resolvedIdx == 1;
       stmt.resolvedIdx = 0;
+      let isDestr = (stmt.op == 1 || stmt.op == 2) && stmt.firstChild != null;
       let rhs = stmt.right;
       if (rhs != null && rhs.kind == NodeKind.Await) {
         let preBlk = makeBlock(ln, cl);
@@ -1426,27 +1759,88 @@ class AsyncLowerCtx {
         if (preBlk.firstChild != null) {
           this.lowerStmtList(preBlk.firstChild, breakTarget, contTarget);
         }
-        this.emitAwait(rhs.left, stmt.namePtr, stmt.nameLen, stmt.typeNode, isInternal, ln, cl);
-        return;
-      }
-      if (rhs != null) {
+        if (isDestr) {
+          let tmpName = makeAwaitTmpName(this.nextTmpId);
+          this.nextTmpId += 1;
+          this.emitAwait(rhs.left, tmpName.data as usize, tmpName.len as i32, stmt.typeNode, true, ln, cl);
+          stmt.right = makeIdent(tmpName.data as usize, tmpName.len as i32, ln, cl);
+        } else {
+          this.emitAwait(rhs.left, stmt.namePtr, stmt.nameLen, stmt.typeNode, isInternal, ln, cl);
+          return;
+        }
+      } else if (rhs != null) {
         let preBlk = makeBlock(ln, cl);
         stmt.right = this.extractAwaitsInExpr(rhs, preBlk);
         if (preBlk.firstChild != null) {
           this.lowerStmtList(preBlk.firstChild, breakTarget, contTarget);
         }
       }
+      if (isDestr && stmt.right != null) {
+        let srcExpr = stmt.right;
+        let tmpPtr: usize = 0;
+        let tmpLen = 0;
+        if (srcExpr != null && srcExpr.kind == NodeKind.Ident && this.findScope(srcExpr.namePtr, srcExpr.nameLen) != null) {
+          tmpPtr = srcExpr.namePtr;
+          tmpLen = srcExpr.nameLen;
+        } else {
+          let tmpName = makeAwaitTmpName(this.nextTmpId);
+          this.nextTmpId += 1;
+          let srcTy = stmt.typeNode if stmt.typeNode != null else this.inferExprType(srcExpr, ln, cl);
+          let rwSrc = this.rewriteExpr(srcExpr);
+          let hTmp = this.allocHoistedVar(tmpName.data as usize, tmpName.len as i32, srcTy, ln, cl, true);
+          if (rwSrc != null) {
+            this.emit(makeAssignStmt(makeThisMember(hTmp.namePtr, hTmp.nameLen, ln, cl), rwSrc, ln, cl));
+          }
+          this.pushHoistedScope(tmpName.data as usize, tmpName.len as i32, hTmp);
+          tmpPtr = tmpName.data as usize;
+          tmpLen = tmpName.len as i32;
+        }
+        let tmpTy = this.inferExprType(makeIdent(tmpPtr, tmpLen, ln, cl), ln, cl);
+        let isTup = tmpTy.kind == NodeKind.TypeNamed && tmpTy.nameView().startsWith(StringView.fromCString("_Tup_" as usize));
+        let bCur = stmt.firstChild;
+        let bi = 0;
+        while (bCur != null) {
+          if (bCur.nameLen > 0 && !(bCur.nameLen == 1 && (bCur.namePtr as u8*)[0] == '_')) {
+            let elemExpr: AstNode? = null;
+            if (stmt.op == 2) {
+              elemExpr = makeMember(makeIdent(tmpPtr, tmpLen, bCur.line, bCur.col), bCur.extPtr, bCur.extLen, bCur.line, bCur.col);
+            } else if (isTup) {
+              let fb = new ByteBuffer(16);
+              fb.writeByte('_' as u8);
+              fb.writeDecimalI32(bi);
+              let fv = fb.toView();
+              elemExpr = makeMember(makeIdent(tmpPtr, tmpLen, bCur.line, bCur.col), fv.data as usize, fv.len as i32, bCur.line, bCur.col);
+            } else {
+              let ix = newNode(NodeKind.Index, bCur.line, bCur.col);
+              ix.left = makeIdent(tmpPtr, tmpLen, bCur.line, bCur.col);
+              ix.right = makeInt(bi, bCur.line, bCur.col);
+              elemExpr = ix;
+            }
+            let varTy = this.inferExprType(elemExpr, bCur.line, bCur.col);
+            let rwElem = this.rewriteExpr(elemExpr);
+            let hoisted = this.allocHoistedVar(bCur.namePtr, bCur.nameLen, varTy, bCur.line, bCur.col, false);
+            if (rwElem != null) {
+              this.emit(makeAssignStmt(makeThisMember(hoisted.namePtr, hoisted.nameLen, bCur.line, bCur.col), rwElem, bCur.line, bCur.col));
+            }
+            this.pushHoistedScope(bCur.namePtr, bCur.nameLen, hoisted);
+          }
+          bi += 1;
+          bCur = bCur.next;
+        }
+        return;
+      }
       if (stmt.nameLen > 0) {
         let varTy = stmt.typeNode if stmt.typeNode != null else this.inferExprType(stmt.right, ln, cl);
         let rw = this.rewriteExpr(stmt.right) if stmt.right != null else null;
         let hoisted = this.allocHoistedVar(stmt.namePtr, stmt.nameLen, varTy, ln, cl, isInternal);
         if (rw != null) {
-          this.emit(makeAssignStmt(makeThisMember(hoisted.namePtr, hoisted.nameLen, ln, cl), rw, ln, cl));
+          let assignVar = makeAssignStmt(makeThisMember(hoisted.namePtr, hoisted.nameLen, ln, cl), rw, ln, cl);
+          this.emitSyncInTry(assignVar, exprHasCall(rw), ln, cl);
         }
         this.pushHoistedScope(stmt.namePtr, stmt.nameLen, hoisted);
       } else {
         this.rewriteNonAwaitingStmt(stmt);
-        this.emit(stmt);
+        this.emitSyncInTry(stmt, exprHasCall(stmt.right), ln, cl);
       }
       return;
     }
@@ -1470,7 +1864,7 @@ class AsyncLowerCtx {
         }
       }
       stmt.left = this.rewriteExpr(stmt.left);
-      this.emit(stmt);
+      this.emitSyncInTry(stmt, exprHasCall(stmt.left), ln, cl);
       return;
     }
 
@@ -1483,6 +1877,19 @@ class AsyncLowerCtx {
         }
       }
       stmt.left = this.rewriteExpr(stmt.left);
+      let caughtVar = this.tryCaughtVar;
+      let errVar = this.tryErrVar;
+      let throwVal = stmt.left;
+      if (this.tryCatchState >= 0 && caughtVar != null) {
+        this.emit(makeAssignStmt(makeThisMember(caughtVar.namePtr, caughtVar.nameLen, ln, cl), makeBool(1, ln, cl), ln, cl));
+        if (errVar != null && throwVal != null) {
+          this.emit(makeAssignStmt(makeThisMember(errVar.namePtr, errVar.nameLen, ln, cl), throwVal, ln, cl));
+        }
+        this.emitPendingDefers(this.tryDeferTag, true, ln, cl);
+        this.emitJump(this.tryCatchState, ln, cl);
+        return;
+      }
+      this.emitPendingDefers(0, true, ln, cl);
       this.emit(stmt);
       return;
     }
@@ -1498,9 +1905,11 @@ class AsyncLowerCtx {
       if (!this.isVoid && stmt.left != null) {
         let rw = this.rewriteExpr(stmt.left);
         if (rw != null) {
-          this.emit(makeAssignStmt(makeThisMember("__result" as usize, 8, ln, cl), rw, ln, cl));
+          let assignRes = makeAssignStmt(makeThisMember("__result" as usize, 8, ln, cl), rw, ln, cl);
+          this.emitSyncInTry(assignRes, exprHasCall(rw), ln, cl);
         }
       }
+      this.emitPendingDefers(0, false, ln, cl);
       this.emit(makeStateAssign(-1, ln, cl));
       this.emit(makeAssignStmt(makeThisMember("__done" as usize, 6, ln, cl), makeBool(1, ln, cl), ln, cl));
       this.emit(makeReturnBool(1, ln, cl));
@@ -1510,7 +1919,7 @@ class AsyncLowerCtx {
     if (k == NodeKind.If) {
       if (!hasAwait(stmt)) {
         this.rewriteNonAwaitingStmt(stmt);
-        this.emit(stmt);
+        this.emitSyncInTry(stmt, exprHasCall(stmt), ln, cl);
         return;
       }
       let preBlk = makeBlock(ln, cl);
@@ -1561,9 +1970,10 @@ class AsyncLowerCtx {
     if (k == NodeKind.While) {
       if (!hasAwait(stmt)) {
         this.rewriteNonAwaitingStmt(stmt);
-        this.emit(stmt);
+        this.emitSyncInTry(stmt, exprHasCall(stmt), ln, cl);
         return;
       }
+      let isSwitchBreak = stmt.op == 1;
       let condSt = this.newState(ln, cl);
       let bodySt = this.newState(ln, cl);
       let exitSt = this.newState(ln, cl);
@@ -1585,36 +1995,484 @@ class AsyncLowerCtx {
       ifCond.left = this.rewriteExpr(stmt.left);
       ifCond.right = brBody;
       ifCond.extra = brExit;
-      this.emit(ifCond);
+      this.emitSyncInTry(ifCond, exprHasCall(ifCond.left), ln, cl);
 
       this.curState = bodySt;
       let savedCond = this.loopCondState;
       let savedExit = this.loopExitState;
       let savedInner = this.innerLoopDepth;
       let savedBodyScope = this.curScope;
-      this.loopCondState = condSt.id;
+      let savedLoopDeferTag = this.loopDeferTag;
+      let nextCont = contTarget if isSwitchBreak else condSt.id;
+      this.loopCondState = nextCont;
       this.loopExitState = exitSt.id;
       this.innerLoopDepth = 0;
+      this.loopDeferTag = this.nextScopeTag - 1;
       if (stmt.right != null) {
-        this.lowerStmt(stmt.right, exitSt.id, condSt.id);
+        this.lowerStmt(stmt.right, exitSt.id, nextCont);
       }
+      this.loopDeferTag = savedLoopDeferTag;
       this.curScope = savedBodyScope;
       this.loopCondState = savedCond;
       this.loopExitState = savedExit;
       this.innerLoopDepth = savedInner;
-      this.emitJump(condSt.id, ln, cl);
+      this.emitJump(exitSt.id if isSwitchBreak else condSt.id, ln, cl);
 
       this.curState = exitSt;
       return;
     }
 
+    if (k == NodeKind.For) {
+      if (!hasAwait(stmt)) {
+        this.rewriteNonAwaitingStmt(stmt);
+        this.emitSyncInTry(stmt, exprHasCall(stmt), ln, cl);
+        return;
+      }
+      let savedForScope = this.curScope;
+      let init = stmt.extra;
+      if (init != null) {
+        init.next = null;
+        this.lowerStmt(init, breakTarget, contTarget);
+      }
+      let condSt = this.newState(ln, cl);
+      let bodySt = this.newState(ln, cl);
+      let stepSt = this.newState(ln, cl);
+      let exitSt = this.newState(ln, cl);
+      this.emitJump(condSt.id, ln, cl);
+
+      this.curState = condSt;
+      if (stmt.left != null) {
+        let preBlk = makeBlock(ln, cl);
+        stmt.left = this.extractAwaitsInExpr(stmt.left, preBlk);
+        if (preBlk.firstChild != null) {
+          this.lowerStmtList(preBlk.firstChild, breakTarget, contTarget);
+        }
+        let brBody = makeBlock(ln, cl);
+        appendChild(brBody, makeStateAssign(bodySt.id, ln, cl));
+        appendChild(brBody, newNode(NodeKind.Continue, ln, cl));
+        let brExit = makeBlock(ln, cl);
+        appendChild(brExit, makeStateAssign(exitSt.id, ln, cl));
+        appendChild(brExit, newNode(NodeKind.Continue, ln, cl));
+        let ifCond = newNode(NodeKind.If, ln, cl);
+        ifCond.left = this.rewriteExpr(stmt.left);
+        ifCond.right = brBody;
+        ifCond.extra = brExit;
+        this.emitSyncInTry(ifCond, exprHasCall(ifCond.left), ln, cl);
+      } else {
+        this.emitJump(bodySt.id, ln, cl);
+      }
+
+      this.curState = bodySt;
+      let savedCond = this.loopCondState;
+      let savedExit = this.loopExitState;
+      let savedInner = this.innerLoopDepth;
+      let savedBodyScope = this.curScope;
+      let savedLoopDeferTag = this.loopDeferTag;
+      this.loopCondState = stepSt.id;
+      this.loopExitState = exitSt.id;
+      this.innerLoopDepth = 0;
+      this.loopDeferTag = this.nextScopeTag - 1;
+      if (stmt.firstChild != null) {
+        this.lowerStmt(stmt.firstChild, exitSt.id, stepSt.id);
+      }
+      this.loopDeferTag = savedLoopDeferTag;
+      this.curScope = savedBodyScope;
+      this.loopCondState = savedCond;
+      this.loopExitState = savedExit;
+      this.innerLoopDepth = savedInner;
+      this.emitJump(stepSt.id, ln, cl);
+
+      this.curState = stepSt;
+      if (stmt.right != null) {
+        let stepEs = newNode(NodeKind.ExprStmt, stmt.right.line, stmt.right.col);
+        stepEs.left = stmt.right;
+        this.lowerStmt(stepEs, exitSt.id, stepSt.id);
+      }
+      this.emitJump(condSt.id, ln, cl);
+
+      this.curState = exitSt;
+      this.curScope = savedForScope;
+      return;
+    }
+
+    if (k == NodeKind.ForIn) {
+      if (!hasAwait(stmt)) {
+        this.rewriteNonAwaitingStmt(stmt);
+        this.emitSyncInTry(stmt, exprHasCall(stmt), ln, cl);
+        return;
+      }
+      let preBlk = makeBlock(ln, cl);
+      stmt.left = this.extractAwaitsInExpr(stmt.left, preBlk);
+      if (preBlk.firstChild != null) {
+        this.lowerStmtList(preBlk.firstChild, breakTarget, contTarget);
+      }
+      let iterExpr = stmt.left;
+      if (iterExpr == null) return;
+      let isDestr = (stmt.op == 1 || stmt.op == 2) && stmt.firstChild != null;
+      let savedFiScope = this.curScope;
+      if (iterExpr.kind == NodeKind.Range) {
+        let lo = iterExpr.left;
+        let hi = iterExpr.right;
+        let cmpOp = TK_LTE if iterExpr.op == 1 else TK_LT;
+        let idxName = makeIdent(stmt.namePtr, stmt.nameLen, ln, cl);
+        let initLet = newNode(NodeKind.Let, ln, cl);
+        initLet.namePtr = stmt.namePtr;
+        initLet.nameLen = stmt.nameLen;
+        initLet.right = lo;
+        initLet.typeNode = this.inferExprType(lo, ln, cl);
+        let condBin = newNode(NodeKind.Binary, ln, cl);
+        condBin.op = cmpOp;
+        condBin.left = idxName;
+        condBin.right = hi;
+        let stepAsn = newNode(NodeKind.Assign, ln, cl);
+        stepAsn.op = TK_EQ;
+        stepAsn.left = makeIdent(stmt.namePtr, stmt.nameLen, ln, cl);
+        let stepAdd = newNode(NodeKind.Binary, ln, cl);
+        stepAdd.op = TK_PLUS;
+        stepAdd.left = makeIdent(stmt.namePtr, stmt.nameLen, ln, cl);
+        stepAdd.right = makeInt(1, ln, cl);
+        stepAsn.right = stepAdd;
+        let forN = newNode(NodeKind.For, ln, cl);
+        forN.extra = initLet;
+        forN.left = condBin;
+        forN.right = stepAsn;
+        forN.firstChild = stmt.right;
+        this.lowerStmt(forN, breakTarget, contTarget);
+        this.curScope = savedFiScope;
+        return;
+      }
+
+      // Hoist collection expression once so length/indexing evaluate a single time.
+      let rawColTy = this.inferExprType(iterExpr, ln, cl);
+      let colTy = unwrapTypeNode(rawColTy);
+      let colTmp = this.freshAuxName("__fic_" as usize, 6);
+      let letCol = newNode(NodeKind.Let, ln, cl);
+      letCol.namePtr = colTmp.data as usize;
+      letCol.nameLen = colTmp.len as i32;
+      letCol.typeNode = cloneAstTree(rawColTy, 0);
+      letCol.right = iterExpr;
+      letCol.resolvedIdx = 1;
+      this.lowerStmt(letCol, breakTarget, contTarget);
+
+      let isDeque = colTy != null && colTy.kind == NodeKind.TypeNamed && nameEq(colTy.namePtr, colTy.nameLen, "Deque" as usize, 5);
+      let isFastIndexed = colTy != null && colTy.kind == NodeKind.TypeNamed && (
+        isDeque ||
+        nameEq(colTy.namePtr, colTy.nameLen, "Vector" as usize, 6) ||
+        nameEq(colTy.namePtr, colTy.nameLen, "Slice" as usize, 5) ||
+        nameEq(colTy.namePtr, colTy.nameLen, "StringView" as usize, 10) ||
+        nameEq(colTy.namePtr, colTy.nameLen, "ByteBuffer" as usize, 10) ||
+        nameEq(colTy.namePtr, colTy.nameLen, "__array" as usize, 7)
+      );
+
+      if (isFastIndexed) {
+        let idxTmp = this.freshAuxName("__fii_" as usize, 6);
+        let initI = newNode(NodeKind.Let, ln, cl);
+        initI.namePtr = idxTmp.data as usize;
+        initI.nameLen = idxTmp.len as i32;
+        initI.typeNode = makeType("isize" as usize, 5, ln, cl);
+        initI.right = makeInt(0, ln, cl);
+        initI.resolvedIdx = 1;
+
+        let condBin = newNode(NodeKind.Binary, ln, cl);
+        condBin.op = TK_LT;
+        condBin.left = makeIdent(idxTmp.data as usize, idxTmp.len as i32, ln, cl);
+        condBin.right = makeMember(makeIdent(colTmp.data as usize, colTmp.len as i32, ln, cl), "len" as usize, 3, ln, cl);
+
+        let stepAsn = newNode(NodeKind.Assign, ln, cl);
+        stepAsn.op = TK_EQ;
+        stepAsn.left = makeIdent(idxTmp.data as usize, idxTmp.len as i32, ln, cl);
+        let stepAdd = newNode(NodeKind.Binary, ln, cl);
+        stepAdd.op = TK_PLUS;
+        stepAdd.left = makeIdent(idxTmp.data as usize, idxTmp.len as i32, ln, cl);
+        stepAdd.right = makeInt(1, ln, cl);
+        stepAsn.right = stepAdd;
+
+        let elemExpr: AstNode? = null;
+        if (isDeque) {
+          let getCall = makeCall(makeMember(makeIdent(colTmp.data as usize, colTmp.len as i32, ln, cl), "get" as usize, 3, ln, cl), ln, cl);
+          appendChild(getCall, makeIdent(idxTmp.data as usize, idxTmp.len as i32, ln, cl));
+          elemExpr = getCall;
+        } else {
+          let ix = newNode(NodeKind.Index, ln, cl);
+          ix.left = makeMember(makeIdent(colTmp.data as usize, colTmp.len as i32, ln, cl), "data" as usize, 4, ln, cl);
+          ix.right = makeIdent(idxTmp.data as usize, idxTmp.len as i32, ln, cl);
+          elemExpr = ix;
+        }
+
+        let elemTy: AstNode? = null;
+        if (colTy != null && (nameEq(colTy.namePtr, colTy.nameLen, "StringView" as usize, 10) || nameEq(colTy.namePtr, colTy.nameLen, "ByteBuffer" as usize, 10))) {
+          elemTy = makeType("u8" as usize, 2, ln, cl);
+        } else if (colTy != null && colTy.firstChild != null) {
+          elemTy = cloneAstTree(colTy.firstChild, 0);
+        }
+
+        let bodyBlk = makeBlock(ln, cl);
+        let elemLet = newNode(NodeKind.Let, ln, cl);
+        elemLet.namePtr = stmt.namePtr;
+        elemLet.nameLen = stmt.nameLen;
+        elemLet.op = stmt.op if isDestr else 0;
+        elemLet.firstChild = stmt.firstChild if isDestr else null;
+        elemLet.typeNode = elemTy;
+        elemLet.right = elemExpr;
+        appendChild(bodyBlk, elemLet);
+        if (stmt.right != null) {
+          stmt.right.next = null;
+          appendChild(bodyBlk, stmt.right);
+        }
+        let forN = newNode(NodeKind.For, ln, cl);
+        forN.extra = initI;
+        forN.left = condBin;
+        forN.right = stepAsn;
+        forN.firstChild = bodyBlk;
+        this.lowerStmt(forN, breakTarget, contTarget);
+        this.curScope = savedFiScope;
+        return;
+      }
+
+      // General Iterable protocol: `let __fit = col.iter(); while (__fit.hasNext()) { let x = __fit.next(); body; }`
+      let itTmp = this.freshAuxName("__fit_" as usize, 6);
+      let iterCall = makeCall(makeMember(makeIdent(colTmp.data as usize, colTmp.len as i32, ln, cl), "iter" as usize, 4, ln, cl), ln, cl);
+      let letIt = newNode(NodeKind.Let, ln, cl);
+      letIt.namePtr = itTmp.data as usize;
+      letIt.nameLen = itTmp.len as i32;
+      letIt.right = iterCall;
+      letIt.resolvedIdx = 1;
+      this.lowerStmt(letIt, breakTarget, contTarget);
+
+      let hasNextCall = makeCall(makeMember(makeIdent(itTmp.data as usize, itTmp.len as i32, ln, cl), "hasNext" as usize, 7, ln, cl), ln, cl);
+      let nextCall = makeCall(makeMember(makeIdent(itTmp.data as usize, itTmp.len as i32, ln, cl), "next" as usize, 4, ln, cl), ln, cl);
+      let bodyBlk = makeBlock(ln, cl);
+      let elemLet = newNode(NodeKind.Let, ln, cl);
+      elemLet.namePtr = stmt.namePtr;
+      elemLet.nameLen = stmt.nameLen;
+      elemLet.op = stmt.op if isDestr else 0;
+      elemLet.firstChild = stmt.firstChild if isDestr else null;
+      elemLet.right = nextCall;
+      appendChild(bodyBlk, elemLet);
+      if (stmt.right != null) {
+        stmt.right.next = null;
+        appendChild(bodyBlk, stmt.right);
+      }
+      let wN = newNode(NodeKind.While, ln, cl);
+      wN.left = hasNextCall;
+      wN.right = bodyBlk;
+      this.lowerStmt(wN, breakTarget, contTarget);
+      this.curScope = savedFiScope;
+      return;
+    }
+
+    if (k == NodeKind.Match) {
+      if (!hasAwait(stmt)) {
+        this.rewriteNonAwaitingStmt(stmt);
+        this.emitSyncInTry(stmt, exprHasCall(stmt), ln, cl);
+        return;
+      }
+      let preBlk = makeBlock(ln, cl);
+      stmt.left = this.extractAwaitsInExpr(stmt.left, preBlk);
+      if (preBlk.firstChild != null) {
+        this.lowerStmtList(preBlk.firstChild, breakTarget, contTarget);
+      }
+      let scrutTy = this.inferExprType(stmt.left, ln, cl);
+      stmt.left = this.rewriteExpr(stmt.left);
+
+      let selName = this.freshAuxName("__msel_" as usize, 7);
+      let selVar = this.allocHoistedVar(selName.data as usize, selName.len as i32, makeType("i32" as usize, 3, ln, cl), ln, cl, true);
+      this.emit(makeAssignStmt(makeThisMember(selVar.namePtr, selVar.nameLen, ln, cl), makeInt(-1, ln, cl), ln, cl));
+
+      let joinSt = this.newState(ln, cl);
+      let metaHead: MatchArmMeta? = null;
+      let metaTail: MatchArmMeta? = null;
+      let armIdx = 0;
+      let arm = stmt.firstChild;
+      while (arm != null) {
+        if (arm.extra != null && hasAwait(arm.extra)) {
+          this.reportUnsupportedAwait(arm.extra);
+          return;
+        }
+        let savedBody = arm.right;
+        let armSt = this.newState(arm.line, arm.col);
+        let dispatchBlk = makeBlock(arm.line, arm.col);
+        let bindHead: AsyncScopeEntry? = null;
+        let guardScopeSaved = this.curScope;
+
+        if (arm.extLen > 0) {
+          let hv = this.allocHoistedVar(arm.extPtr, arm.extLen, scrutTy, arm.line, arm.col, false);
+          appendChild(dispatchBlk, makeAssignStmt(makeThisMember(hv.namePtr, hv.nameLen, arm.line, arm.col), makeIdent(arm.extPtr, arm.extLen, arm.line, arm.col), arm.line, arm.col));
+          bindHead = AsyncScopeEntry { srcPtr: arm.extPtr, srcLen: arm.extLen, fieldPtr: hv.namePtr, fieldLen: hv.nameLen, typeNode: hv.typeNode, isLocalShadow: false, next: bindHead };
+          this.pushLocalShadow(arm.extPtr, arm.extLen, hv.typeNode);
+        }
+        if (arm.op != 3) {
+          let bc = arm.firstChild;
+          let bi = 0;
+          while (bc != null) {
+            if (bc.kind == NodeKind.Ident && bc.nameLen > 0 && !(bc.nameLen == 1 && (bc.namePtr as u8*)[0] == '_')) {
+              let bTy = findEnumVariantFieldType(scrutTy, arm.namePtr, arm.nameLen, bi);
+              let hv = this.allocHoistedVar(bc.namePtr, bc.nameLen, bTy, bc.line, bc.col, false);
+              appendChild(dispatchBlk, makeAssignStmt(makeThisMember(hv.namePtr, hv.nameLen, bc.line, bc.col), makeIdent(bc.namePtr, bc.nameLen, bc.line, bc.col), bc.line, bc.col));
+              bindHead = AsyncScopeEntry { srcPtr: bc.namePtr, srcLen: bc.nameLen, fieldPtr: hv.namePtr, fieldLen: hv.nameLen, typeNode: hv.typeNode, isLocalShadow: false, next: bindHead };
+              this.pushLocalShadow(bc.namePtr, bc.nameLen, hv.typeNode);
+            }
+            bi += 1;
+            bc = bc.next;
+          }
+        }
+        if (arm.extra != null) {
+          arm.extra = this.rewriteExpr(arm.extra);
+        }
+        this.curScope = guardScopeSaved;
+        appendChild(dispatchBlk, makeAssignStmt(makeThisMember(selVar.namePtr, selVar.nameLen, arm.line, arm.col), makeInt(armIdx, arm.line, arm.col), arm.line, arm.col));
+        arm.right = dispatchBlk;
+
+        let armMeta = MatchArmMeta { body: savedBody, state: armSt, bindHead: bindHead, next: null };
+        if (metaTail != null) metaTail.next = armMeta;
+        else metaHead = armMeta;
+        metaTail = armMeta;
+
+        armIdx += 1;
+        arm = arm.next;
+      }
+
+      // Emit the non-awaiting Match selection statement.
+      this.emitSyncInTry(stmt, exprHasCall(stmt.left), ln, cl);
+
+      // Build `if (this.__msel == 0) jump arm0; else if ... else jump join;`
+      let dispRoot: AstNode? = null;
+      let prevIf: AstNode? = null;
+      let mCur = metaHead;
+      let mIdx = 0;
+      while (mCur != null) {
+        let cmp = newNode(NodeKind.Binary, ln, cl);
+        cmp.op = TK_EQEQ;
+        cmp.left = makeThisMember(selVar.namePtr, selVar.nameLen, ln, cl);
+        cmp.right = makeInt(mIdx, ln, cl);
+        let br = makeBlock(ln, cl);
+        appendChild(br, makeStateAssign(mCur.state.id, ln, cl));
+        appendChild(br, newNode(NodeKind.Continue, ln, cl));
+        let ifN = newNode(NodeKind.If, ln, cl);
+        ifN.left = cmp;
+        ifN.right = br;
+        if (prevIf == null) dispRoot = ifN;
+        else prevIf.extra = ifN;
+        prevIf = ifN;
+        mIdx += 1;
+        mCur = mCur.next;
+      }
+      let joinBr = makeBlock(ln, cl);
+      appendChild(joinBr, makeStateAssign(joinSt.id, ln, cl));
+      appendChild(joinBr, newNode(NodeKind.Continue, ln, cl));
+      if (prevIf != null) prevIf.extra = joinBr;
+      if (dispRoot != null) this.emit(dispRoot);
+
+      // Lower each arm body in its own state with its captured pattern bindings in scope.
+      mCur = metaHead;
+      while (mCur != null) {
+        this.curState = mCur.state;
+        let savedArmScope = this.curScope;
+        let bh = mCur.bindHead;
+        while (bh != null) {
+          this.curScope = AsyncScopeEntry {
+            srcPtr: bh.srcPtr,
+            srcLen: bh.srcLen,
+            fieldPtr: bh.fieldPtr,
+            fieldLen: bh.fieldLen,
+            typeNode: bh.typeNode,
+            isLocalShadow: false,
+            next: this.curScope,
+          };
+          bh = bh.next;
+        }
+        if (mCur.body != null) {
+          this.lowerStmt(mCur.body, breakTarget, contTarget);
+        }
+        this.curScope = savedArmScope;
+        this.emitJump(joinSt.id, ln, cl);
+        mCur = mCur.next;
+      }
+
+      this.curState = joinSt;
+      return;
+    }
+
+    if (k == NodeKind.Try) {
+      if (!hasAwait(stmt)) {
+        this.rewriteNonAwaitingStmt(stmt);
+        this.emitSyncInTry(stmt, exprHasCall(stmt), ln, cl);
+        return;
+      }
+      let caughtName = this.freshAuxName("__atrc_" as usize, 7);
+      let caughtVar = this.allocHoistedVar(caughtName.data as usize, caughtName.len as i32, makeType("bool" as usize, 4, ln, cl), ln, cl, true);
+      let errTy = this.inferTryErrType(stmt.left, 0);
+      let errVar: AsyncVar? = null;
+      if (errTy != null) {
+        let errName = this.freshAuxName("__atre_" as usize, 7);
+        errVar = this.allocHoistedVar(errName.data as usize, errName.len as i32, errTy, ln, cl, true);
+      }
+      this.emit(makeAssignStmt(makeThisMember(caughtVar.namePtr, caughtVar.nameLen, ln, cl), makeBool(0, ln, cl), ln, cl));
+
+      let catchSt = this.newState(ln, cl);
+      let joinSt = this.newState(ln, cl);
+
+      let savedTryState = this.tryCatchState;
+      let savedCaughtVar = this.tryCaughtVar;
+      let savedErrVar = this.tryErrVar;
+      let savedTryDeferTag = this.tryDeferTag;
+      let savedTryScope = this.curScope;
+
+      this.tryCatchState = catchSt.id;
+      this.tryCaughtVar = caughtVar;
+      this.tryErrVar = errVar;
+      this.tryDeferTag = this.nextScopeTag - 1;
+
+      if (stmt.left != null) {
+        this.lowerStmt(stmt.left, breakTarget, contTarget);
+      }
+
+      this.tryCatchState = savedTryState;
+      this.tryCaughtVar = savedCaughtVar;
+      this.tryErrVar = savedErrVar;
+      this.tryDeferTag = savedTryDeferTag;
+      this.curScope = savedTryScope;
+
+      this.emitJump(joinSt.id, ln, cl);
+
+      this.curState = catchSt;
+      let savedCatchScope = this.curScope;
+      if (stmt.nameLen > 0 && errVar != null) {
+        this.pushHoistedScope(stmt.namePtr, stmt.nameLen, errVar);
+      }
+      if (stmt.right != null) {
+        this.lowerStmt(stmt.right, breakTarget, contTarget);
+      }
+      this.curScope = savedCatchScope;
+      this.emitJump(joinSt.id, ln, cl);
+
+      this.curState = joinSt;
+      return;
+    }
+
+    if (k == NodeKind.Defer) {
+      if (hasAwait(stmt)) {
+        this.reportUnsupportedAwait(stmt);
+        return;
+      }
+      let tag = this.nextScopeTag;
+      this.nextScopeTag += 1;
+      if (stmt.left != null) {
+        this.deferStack = AsyncDeferEntry {
+          stmt: stmt.left,
+          isErr: stmt.op,
+          scopeTag: tag,
+          next: this.deferStack,
+        };
+      }
+      return;
+    }
+
     if (
-      k == NodeKind.For ||
-      k == NodeKind.ForIn ||
-      k == NodeKind.Match ||
-      k == NodeKind.Try ||
-      k == NodeKind.Defer ||
-      k == NodeKind.With
+      k == NodeKind.With ||
+      k == NodeKind.Signal ||
+      k == NodeKind.Derived ||
+      k == NodeKind.Effect
     ) {
       if (hasAwait(stmt)) {
         this.reportUnsupportedAwait(stmt);
@@ -1626,11 +2484,13 @@ class AsyncLowerCtx {
     }
 
     if (k == NodeKind.Break && breakTarget >= 0) {
+      this.emitPendingDefers(this.loopDeferTag, false, ln, cl);
       this.emitJump(breakTarget, ln, cl);
       return;
     }
 
     if (k == NodeKind.Continue && contTarget >= 0) {
+      this.emitPendingDefers(this.loopDeferTag, false, ln, cl);
       this.emitJump(contTarget, ln, cl);
       return;
     }

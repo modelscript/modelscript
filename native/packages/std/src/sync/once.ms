@@ -3,9 +3,11 @@
 // Supports both `if (once.begin()) { ...; once.finish(); }` and `once.callOnce(() => { ... })`.
 import { alloc } from "@modelscript/std/mem/arena";
 
-export const ONCE_UNINIT: i32 = 0;
-export const ONCE_RUNNING: i32 = 1;
-export const ONCE_DONE: i32 = 2;
+export enum OnceState {
+  Uninit = 0,
+  Running = 1,
+  Done = 2,
+}
 
 const ONCE_SPIN_LIMIT: i32 = 64;
 
@@ -14,24 +16,24 @@ export class Once {
 
   constructor() {
     let p = alloc(4) as i32*;
-    atomicStore(p, ONCE_UNINIT, 0);
+    atomicStore(p, OnceState.Uninit as i32, 0);
     this.state = p;
   }
 
   begin(): bool {
-    return atomicCas(this.state, ONCE_UNINIT, ONCE_RUNNING, 0) == ONCE_UNINIT;
+    return atomicCas(this.state, OnceState.Uninit as i32, OnceState.Running as i32, 0) == (OnceState.Uninit as i32);
   }
 
   finish(): void {
-    atomicStore(this.state, ONCE_DONE, 0);
+    atomicStore(this.state, OnceState.Done as i32, 0);
     atomicNotify(this.state, -1);
   }
 
   isDone(): bool {
-    return atomicLoad(this.state, 0) == ONCE_DONE;
+    return atomicLoad(this.state, 0) == (OnceState.Done as i32);
   }
 
-  callOnce(f: () => void): void {
+  callOnce(f: () => void): void rethrows {
     if (this.isDone()) return;
     if (this.begin()) {
       defer this.finish();
@@ -39,12 +41,12 @@ export class Once {
       return;
     }
     let spins: i32 = 0;
-    while (atomicLoad(this.state, 0) == ONCE_RUNNING) {
+    while (atomicLoad(this.state, 0) == (OnceState.Running as i32)) {
       if (spins < ONCE_SPIN_LIMIT) {
         spins += 1;
         threadYield();
       } else {
-        atomicWait32(this.state, ONCE_RUNNING, -1);
+        atomicWait32(this.state, OnceState.Running as i32, -1);
         spins = 0;
       }
     }

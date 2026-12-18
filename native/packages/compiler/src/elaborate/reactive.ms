@@ -516,7 +516,11 @@ function collectFreeRefs(node: AstNode?, shadow: ReactiveName?, acc: ReactiveNam
   if (k == NodeKind.RecordLit) {
     let ch = node.firstChild;
     while (ch != null) {
-      acc = collectFreeRefs(ch.right, shadow, acc);
+      if (ch.kind == NodeKind.Spread) {
+        acc = collectFreeRefs(ch.left, shadow, acc);
+      } else {
+        acc = collectFreeRefs(ch.right, shadow, acc);
+      }
       ch = ch.next;
     }
     return acc;
@@ -679,7 +683,11 @@ function scanExprDeps(scope: ReactiveScope, node: AstNode?, shadow: ReactiveName
   if (k == NodeKind.RecordLit) {
     let ch = node.firstChild;
     while (ch != null) {
-      acc = scanExprDeps(scope, ch.right, shadow, acc);
+      if (ch.kind == NodeKind.Spread) {
+        acc = scanExprDeps(scope, ch.left, shadow, acc);
+      } else {
+        acc = scanExprDeps(scope, ch.right, shadow, acc);
+      }
       ch = ch.next;
     }
     return acc;
@@ -854,7 +862,11 @@ function renameIdentInNode(node: AstNode?, oldPtr: usize, oldLen: i32, newPtr: u
   if (k == NodeKind.RecordLit) {
     let ch = node.firstChild;
     while (ch != null) {
-      renameIdentInNode(ch.right, oldPtr, oldLen, newPtr, newLen);
+      if (ch.kind == NodeKind.Spread) {
+        renameIdentInNode(ch.left, oldPtr, oldLen, newPtr, newLen);
+      } else {
+        renameIdentInNode(ch.right, oldPtr, oldLen, newPtr, newLen);
+      }
       ch = ch.next;
     }
     return;
@@ -1573,13 +1585,13 @@ function processExprWrites(
       curShadow = pushShadow(curShadow, p.namePtr, p.nameLen);
       p = p.next;
     }
-    // Inside a lambda, still catch illegal derived assignments, but do not synchronously emit outer propagations.
+    // Inside a lambda, lower its own reactive declarations first, then check for illegal outer derived writes.
     let body = node.right;
     if (body != null) {
-      processExprWrites(state, scope, body, curShadow, null, false, true, activeFiring, activeEffects, propDepth, emitDiags);
       if (body.kind == NodeKind.Block) {
         lowerBlockInScope(state, body, null, null, null, 0, emitDiags);
       }
+      processExprWrites(state, scope, body, curShadow, null, false, true, activeFiring, activeEffects, propDepth, emitDiags);
     }
     return written;
   }
@@ -1593,7 +1605,11 @@ function processExprWrites(
   if (k == NodeKind.RecordLit) {
     let ch = node.firstChild;
     while (ch != null) {
-      written = processExprWrites(state, scope, ch.right, exprShadow, written, collectSignals, inConditional, activeFiring, activeEffects, propDepth, emitDiags);
+      if (ch.kind == NodeKind.Spread) {
+        written = processExprWrites(state, scope, ch.left, exprShadow, written, collectSignals, inConditional, activeFiring, activeEffects, propDepth, emitDiags);
+      } else {
+        written = processExprWrites(state, scope, ch.right, exprShadow, written, collectSignals, inConditional, activeFiring, activeEffects, propDepth, emitDiags);
+      }
       ch = ch.next;
     }
     return written;
@@ -1652,6 +1668,29 @@ function lowerStmtInScope(
   let k = stmt.kind;
   if (k == NodeKind.Block) {
     lowerBlockInScope(state, stmt, scope, activeFiring, activeEffects, propDepth, emitDiags);
+    return;
+  }
+  if (k == NodeKind.Effect) {
+    let body = stmt.right;
+    let effId = state.nextEffId;
+    state.nextEffId += 1;
+    if (body != null) {
+      let effActiveEffects = addDepUnique(activeEffects, effId);
+      lowerBlockInScope(state, body, scope, activeFiring, effActiveEffects, propDepth, emitDiags);
+    }
+    stmt.kind = NodeKind.Block;
+    stmt.right = null;
+    if (body != null) stmt.firstChild = body.firstChild;
+    else stmt.firstChild = null;
+    return;
+  }
+  if (k == NodeKind.Signal || k == NodeKind.Derived) {
+    let written = processExprWrites(state, scope, stmt.right, null, null, true, false, activeFiring, activeEffects, propDepth, emitDiags);
+    stmt.kind = NodeKind.Let;
+    if (written != null) {
+      let props = buildPropagationStmts(state, scope, written, activeFiring, activeEffects, propDepth, stmt.line, stmt.col, stmt.fileId);
+      wrapStmtWithTrailing(stmt, props);
+    }
     return;
   }
   if (k == NodeKind.ExprStmt) {
@@ -1916,7 +1955,11 @@ function lowerExprNoScope(state: ReactiveState, expr: AstNode?): void {
   if (k == NodeKind.RecordLit) {
     let ch = expr.firstChild;
     while (ch != null) {
-      lowerExprNoScope(state, ch.right);
+      if (ch.kind == NodeKind.Spread) {
+        lowerExprNoScope(state, ch.left);
+      } else {
+        lowerExprNoScope(state, ch.right);
+      }
       ch = ch.next;
     }
     return;
@@ -1940,6 +1983,22 @@ function lowerStmtNoScope(state: ReactiveState, stmt: AstNode?): void {
   let k = stmt.kind;
   if (k == NodeKind.Block) {
     lowerBlockInScope(state, stmt, null, null, null, 0, true);
+    return;
+  }
+  if (k == NodeKind.Effect) {
+    let body = stmt.right;
+    if (body != null) {
+      lowerBlockInScope(state, body, null, null, null, 0, true);
+    }
+    stmt.kind = NodeKind.Block;
+    stmt.right = null;
+    if (body != null) stmt.firstChild = body.firstChild;
+    else stmt.firstChild = null;
+    return;
+  }
+  if (k == NodeKind.Signal || k == NodeKind.Derived) {
+    lowerExprNoScope(state, stmt.right);
+    stmt.kind = NodeKind.Let;
     return;
   }
   if (k == NodeKind.ExprStmt || k == NodeKind.Return || k == NodeKind.Throw || k == NodeKind.DeleteStmt) {

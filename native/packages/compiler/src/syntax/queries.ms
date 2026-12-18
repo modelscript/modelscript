@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
-import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { scratchAlloc } from "@modelscript/std/mem/arena";
 import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
 import { TK_IN } from "../parse/tokens";
@@ -14,6 +13,7 @@ import {
   CST_R_MSX_CHILD,
   CST_R_MSX_ELEM,
   CST_R_RECORD_ITEM,
+  CST_R_TYPE_PRIMARY,
   CST_R_TYPE_REF,
   TOK_KW_DISTINCT,
   TOK_KW_FROM,
@@ -54,7 +54,7 @@ function isSpacedQtyCall(expr: AstNode?): bool {
   if (cal == null) return false;
   let fc = expr.firstChild;
   if (fc == null) return false;
-  if (cal.kind != NodeKind.Ident || cal.nameLen != 5 || !bytesSliceEqual(cal.namePtr, 5, "__qty" as usize, 5)) return false;
+  if (cal.kind != NodeKind.Ident || cal.nameView() != "__qty") return false;
   let unitPtr = fc.next;
   return unitPtr != null && unitPtr.kind == NodeKind.Str;
 }
@@ -192,7 +192,7 @@ export extend CstLoweringContext {
     let rec = newNode(NodeKind.RecordLit, 1, 1);
     this.setNodeSpan(rec, recId);
     let i = 0;
-    if (i < cv.count && (this.node(cv.items[i]).kind == CST_R_TYPE_REF)) {
+    if (i < cv.count && (this.node(cv.items[i]).kind == CST_R_TYPE_REF || this.node(cv.items[i]).kind == CST_R_TYPE_PRIMARY)) {
       let trN = this.lowerTypeRefCst(cv.items[i]);
       if (trN != null) {
         let idNode = newNode(NodeKind.Ident, 1, 1);

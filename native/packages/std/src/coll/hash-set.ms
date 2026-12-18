@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Generic hash set (`HashSet<K>`) on top of `HashMap<K, u8>`.
 // Key type `K` must provide `hash(): u64` and `equals(other: K): bool`.
-import { Iterator } from "@modelscript/std/core/iter";
+import { Iterable, Iterator } from "@modelscript/std/core/iter";
+import { panic } from "@modelscript/std/core/panic";
 import { HashMap } from "@modelscript/std/coll/hash-map";
 
-export class HashSet<K> {
+export class HashSet<K> implements Iterable<K, HashSetIter<K>> {
   map: HashMap<K, u8>;
 
   constructor(initCap: isize) {
@@ -100,10 +101,15 @@ export class HashSetIter<K> implements Iterator<K> {
   }
 
   hasNext(): bool {
+    this.advance();
     return this.idx < this.map.slotCount();
   }
 
   next(): K {
+    this.advance();
+    if (this.idx >= this.map.slotCount() || !this.map.slotUsed(this.idx)) {
+      panic("HashSetIter.next: iterator exhausted" as u8*);
+    }
     let i = this.idx;
     let k: K = this.map.slotKey(i);
     this.idx = i + 1;

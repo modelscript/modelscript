@@ -13,9 +13,11 @@ import {
   TK_LT,
   TK_LTE,
   TK_MINUS,
+  TK_MINUSEQ,
   TK_NEQ,
   TK_PERCENT,
   TK_PLUS,
+  TK_PLUSEQ,
   TK_SLASH,
   TK_STAR,
 } from "../parse/tokens";
@@ -152,17 +154,6 @@ class DcePass {
     }
   }
 
-  private matchesOpSuffix(d: AstNode, owner: DceTypeEntry?, suffix: StringView): bool {
-    let sLen = suffix.len as i32;
-    if (d.nameLen <= sLen) return false;
-    if (owner != null) {
-      if (!owner.used) return false;
-      if (d.nameLen != owner.node.nameLen + sLen) return false;
-      return d.nameView().startsWith(owner.node.nameView()) && d.nameView().endsWith(suffix);
-    }
-    return d.nameView().endsWith(suffix);
-  }
-
   // Type-aware match for hoisted methods `<Type>_<member>` (only when `<Type>` is used) and
   // conservative match for unowned/impl methods (`extLen == 0`, `<Trait>__<Type>__<member>`).
   private markByMethodSuffix(name: StringView): void {
@@ -198,40 +189,32 @@ class DcePass {
     }
   }
 
-  // Match struct operator overloads `<Struct>__opAdd/Sub/Mul/Div` lowered during typecheck.
-  private markByOpSuffix(suffix: StringView): void {
-    let e = this.fnsHead;
-    while (e != null) {
-      if (!e.used) {
-        if (this.matchesOpSuffix(e.node, e.ownerType, suffix)) {
-          this.markFn(e);
-        }
-      }
-      e = e.next;
-    }
-  }
-
   private markByOpKind(opKind: i32): void {
-    if (opKind == 0) {
-      if (this.seenOpAdd) return;
-      this.seenOpAdd = true;
-      this.markByOpSuffix(StringView.fromCString("__opAdd" as usize));
-      this.markByMethodSuffix(StringView.fromCString("add" as usize));
-    } else if (opKind == 1) {
-      if (this.seenOpSub) return;
-      this.seenOpSub = true;
-      this.markByOpSuffix(StringView.fromCString("__opSub" as usize));
-      this.markByMethodSuffix(StringView.fromCString("sub" as usize));
-    } else if (opKind == 2) {
-      if (this.seenOpMul) return;
-      this.seenOpMul = true;
-      this.markByOpSuffix(StringView.fromCString("__opMul" as usize));
-      this.markByMethodSuffix(StringView.fromCString("mul" as usize));
-    } else if (opKind == 3) {
-      if (this.seenOpDiv) return;
-      this.seenOpDiv = true;
-      this.markByOpSuffix(StringView.fromCString("__opDiv" as usize));
-      this.markByMethodSuffix(StringView.fromCString("div" as usize));
+    switch (opKind) {
+      case 0: {
+        if (this.seenOpAdd) return;
+        this.seenOpAdd = true;
+        this.markByMethodSuffix(StringView.fromCString("add" as usize));
+        break;
+      }
+      case 1: {
+        if (this.seenOpSub) return;
+        this.seenOpSub = true;
+        this.markByMethodSuffix(StringView.fromCString("sub" as usize));
+        break;
+      }
+      case 2: {
+        if (this.seenOpMul) return;
+        this.seenOpMul = true;
+        this.markByMethodSuffix(StringView.fromCString("mul" as usize));
+        break;
+      }
+      case 3: {
+        if (this.seenOpDiv) return;
+        this.seenOpDiv = true;
+        this.markByMethodSuffix(StringView.fromCString("div" as usize));
+        break;
+      }
     }
   }
 
@@ -279,30 +262,41 @@ class DcePass {
   private processUsedType(t: DceTypeEntry): void {
     let td = t.node;
     let tk = td.kind;
-    if (tk == NodeKind.Class) {
-      let r = td.right;
-      if (r != null) this.scanRefs(r, 0);
-      let tn = td.typeNode;
-      if (tn != null) this.scanRefs(tn, 0);
-      let fc = td.firstChild;
-      if (fc != null) this.scanRefs(fc, 0);
-    } else if (tk == NodeKind.Struct) {
-      let tn = td.typeNode;
-      if (tn != null) this.scanRefs(tn, 0);
-      let fc = td.firstChild;
-      if (fc != null) this.scanRefs(fc, 0);
-    } else if (tk == NodeKind.Entity || tk == NodeKind.Metaclass) {
-      let l = td.left;
-      if (l != null) this.scanRefs(l, 0);
-      let tn = td.typeNode;
-      if (tn != null) this.scanRefs(tn, 0);
-      let fc = td.firstChild;
-      if (fc != null) this.scanRefs(fc, 0);
-    } else if (tk == NodeKind.Newtype) {
-      let tn = td.typeNode;
-      if (tn != null) this.scanRefs(tn, 0);
-      let r = td.right;
-      if (r != null) this.scanRefs(r, 0);
+    switch (tk) {
+      case NodeKind.Class: {
+        let r = td.right;
+        if (r != null) this.scanRefs(r, 0);
+        let tn = td.typeNode;
+        if (tn != null) this.scanRefs(tn, 0);
+        let fc = td.firstChild;
+        if (fc != null) this.scanRefs(fc, 0);
+        break;
+      }
+      case NodeKind.Struct: {
+        let tn = td.typeNode;
+        if (tn != null) this.scanRefs(tn, 0);
+        let fc = td.firstChild;
+        if (fc != null) this.scanRefs(fc, 0);
+        break;
+      }
+      case NodeKind.Entity:
+      case NodeKind.Metaclass: {
+        let l = td.left;
+        if (l != null) this.scanRefs(l, 0);
+        let tn = td.typeNode;
+        if (tn != null) this.scanRefs(tn, 0);
+        let fc = td.firstChild;
+        if (fc != null) this.scanRefs(fc, 0);
+        break;
+      }
+      case NodeKind.Newtype: {
+        let tn = td.typeNode;
+        if (tn != null) this.scanRefs(tn, 0);
+        let r = td.right;
+        if (r != null) this.scanRefs(r, 0);
+        break;
+      }
+      default: {}
     }
 
     let tName = td.nameView();
@@ -314,13 +308,6 @@ class DcePass {
         if (d.nameLen > tLen + 1 && (d.namePtr as u8*)[tLen] == ('_' as u8) && d.nameView().startsWith(tName)) {
           let suffix = d.nameView().slice(tLen + 1, d.nameLen);
           if (this.hasSeenMethod(suffix)) {
-            this.markFn(e);
-          } else if (
-            (this.seenOpAdd && this.matchesOpSuffix(d, t, StringView.fromCString("__opAdd" as usize))) ||
-            (this.seenOpSub && this.matchesOpSuffix(d, t, StringView.fromCString("__opSub" as usize))) ||
-            (this.seenOpMul && this.matchesOpSuffix(d, t, StringView.fromCString("__opMul" as usize))) ||
-            (this.seenOpDiv && this.matchesOpSuffix(d, t, StringView.fromCString("__opDiv" as usize)))
-          ) {
             this.markFn(e);
           }
         }
@@ -359,18 +346,30 @@ class DcePass {
       } else if (k == NodeKind.ArrayLit) {
         this.markAlloc();
       } else if (k == NodeKind.Binary) {
-        if (n.op == TK_PLUS) this.markByOpKind(0);
-        else if (n.op == TK_MINUS) this.markByOpKind(1);
-        else if (n.op == TK_STAR) this.markByOpKind(2);
-        else if (n.op == TK_SLASH) this.markByOpKind(3);
-        else if (n.op == TK_PERCENT) this.markByMethodSuffix(StringView.fromCString("rem" as usize));
-        else if (n.op == TK_LT || n.op == TK_LTE || n.op == TK_GT || n.op == TK_GTE) {
-          this.markByMethodSuffix(StringView.fromCString("compare" as usize));
-        } else if (n.op == TK_EQEQ || n.op == TK_NEQ) {
-          this.markByMethodSuffix(StringView.fromCString("equals" as usize));
+        switch (n.op) {
+          case TK_PLUS: { this.markByOpKind(0); break; }
+          case TK_MINUS: { this.markByOpKind(1); break; }
+          case TK_STAR: { this.markByOpKind(2); break; }
+          case TK_SLASH: { this.markByOpKind(3); break; }
+          case TK_PERCENT: { this.markByMethodSuffix(StringView.fromCString("rem" as usize)); break; }
+          case TK_LT:
+          case TK_LTE:
+          case TK_GT:
+          case TK_GTE: {
+            this.markByMethodSuffix(StringView.fromCString("compare" as usize));
+            break;
+          }
+          case TK_EQEQ:
+          case TK_NEQ: {
+            this.markByMethodSuffix(StringView.fromCString("equals" as usize));
+            break;
+          }
         }
       } else if (k == NodeKind.Unary && n.op == TK_MINUS) {
         this.markByMethodSuffix(StringView.fromCString("neg" as usize));
+      } else if (k == NodeKind.Assign) {
+        if (n.op == TK_PLUSEQ) this.markByOpKind(0);
+        else if (n.op == TK_MINUSEQ) this.markByOpKind(1);
       }
 
       if (k == NodeKind.NewExpr || k == NodeKind.Cast || k == NodeKind.Is) {

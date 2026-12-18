@@ -170,12 +170,12 @@ class SafeCalc extends Calculator {
 }
 
 function runCompute(c: Calculator, x: i32): i32 throws Error {
-  let v = try c.compute(x);
+  let v = c.compute(x);
   return v + 1;
 }
 
 function runCheck(c: Calculator, x: i32): i32 throws Error {
-  try c.check(x);
+  c.check(x);
   return 100;
 }
 
@@ -185,27 +185,27 @@ export function test_virtual_throws_override(): i32 {
   let s: Calculator = new SafeCalc(5);
 
   // Base method via virtual dispatch
-  if ((try runCompute(b, 4) catch -1) != 10) return 1;
+  if ((runCompute(b, 4) catch -1) != 10) return 1;
   let bErr = 0;
-  try runCompute(b, -1) catch (e) { bErr = e.code; };
+  runCompute(b, -1) catch (e) { bErr = e.code; };
   if (bErr != 10) return 2;
 
   // Throwing override via virtual dispatch
-  if ((try runCompute(t, 4) catch -1) != 18) return 3;
+  if ((runCompute(t, 4) catch -1) != 18) return 3;
   let tErr = 0;
-  try runCompute(t, 0) catch (e) { tErr = e.code; };
+  runCompute(t, 0) catch (e) { tErr = e.code; };
   if (tErr != 20) return 4;
 
   // Non-throwing override via virtual dispatch (even with negative input!)
-  if ((try runCompute(s, -2) catch -1) != -14) return 5;
-  if ((try runCompute(s, 3) catch -1) != 36) return 6;
+  if ((runCompute(s, -2) catch -1) != -14) return 5;
+  if ((runCompute(s, 3) catch -1) != 36) return 6;
 
   // Void throwing vs non-throwing virtual overrides
-  if ((try runCheck(b, 1) catch -1) != 100) return 7;
+  if ((runCheck(b, 1) catch -1) != 100) return 7;
   let vcErr = 0;
-  try runCheck(t, 0) catch (e) { vcErr = e.code; };
+  runCheck(t, 0) catch (e) { vcErr = e.code; };
   if (vcErr != 21) return 8;
-  if ((try runCheck(s, -5) catch -1) != 100) return 9;
+  if ((runCheck(s, -5) catch -1) != 100) return 9;
 
   return 0;
 }

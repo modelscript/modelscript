@@ -32,8 +32,9 @@ export function test_nested_vector_and_hashmap(): i32 {
   m.put(kA, row0);
   m.put(kB, row1);
 
-  let gotA = m.get(StringView.fromCString("alpha" as usize)).unwrap();
-  let gotB = m.get(StringView.fromCString("beta" as usize)).unwrap();
+  let gotA = m.get(StringView.fromCString("alpha" as usize));
+  let gotB = m.get(StringView.fromCString("beta" as usize));
+  if (gotA == null || gotB == null) return 4;
   if (gotA.get(0) + gotA.get(1) != 30) return 2;
   if (gotB.get(0) + gotB.get(1) != 12) return 3;
   return 0;

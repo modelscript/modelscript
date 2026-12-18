@@ -31,18 +31,18 @@ export function test_formatter(): i32 {
 
 export function test_parse(): i32 {
   arenaInit(16);
-  if (assertEqual(try parseI32(view("42" as u8*)) catch -1, 42) != 0) return 1;
-  if (assertEqual(try parseI32(view("-2147483648" as u8*)) catch 0, -2147483648) != 0) return 2;
-  if (assertEqual(try parseI32(view("2147483648" as u8*)) catch -99, -99) != 0) return 3;
-  if (assertEqual(try parseI32(view("12abc" as u8*)) catch -99, -99) != 0) return 4;
-  if (assertEqual(try parseI32(view("" as u8*)) catch -99, -99) != 0) return 5;
-  if (assertEqual(try parseI32(view("-" as u8*)) catch -99, -99) != 0) return 6;
-  if (assertEqual(try parseI64(view("9223372036854775807" as u8*)) catch (0 as i64), 9223372036854775807 as i64) != 0) return 7;
-  if (assertEqual(try parseI64(view("9223372036854775808" as u8*)) catch (-1 as i64), -1 as i64) != 0) return 8;
-  if (assertNearF64(try parseF64(view("3.25" as u8*)) catch 0.0, 3.25, 0.0000001) != 0) return 9;
-  if (assertNearF64(try parseF64(view("-1.5e2" as u8*)) catch 0.0, -150.0, 0.0000001) != 0) return 10;
-  if (assertNearF64(try parseF64(view("1.2.3" as u8*)) catch -1.0, -1.0, 0.0) != 0) return 11;
-  if (assertNearF64(try parseF64(view("e5" as u8*)) catch -1.0, -1.0, 0.0) != 0) return 12;
+  if (assertEqual(parseI32(view("42" as u8*)) catch -1, 42) != 0) return 1;
+  if (assertEqual(parseI32(view("-2147483648" as u8*)) catch 0, -2147483648) != 0) return 2;
+  if (assertEqual(parseI32(view("2147483648" as u8*)) catch -99, -99) != 0) return 3;
+  if (assertEqual(parseI32(view("12abc" as u8*)) catch -99, -99) != 0) return 4;
+  if (assertEqual(parseI32(view("" as u8*)) catch -99, -99) != 0) return 5;
+  if (assertEqual(parseI32(view("-" as u8*)) catch -99, -99) != 0) return 6;
+  if (assertEqual(parseI64(view("9223372036854775807" as u8*)) catch (0 as i64), 9223372036854775807 as i64) != 0) return 7;
+  if (assertEqual(parseI64(view("9223372036854775808" as u8*)) catch (-1 as i64), -1 as i64) != 0) return 8;
+  if (assertNearF64(parseF64(view("3.25" as u8*)) catch 0.0, 3.25, 0.0000001) != 0) return 9;
+  if (assertNearF64(parseF64(view("-1.5e2" as u8*)) catch 0.0, -150.0, 0.0000001) != 0) return 10;
+  if (assertNearF64(parseF64(view("1.2.3" as u8*)) catch -1.0, -1.0, 0.0) != 0) return 11;
+  if (assertNearF64(parseF64(view("e5" as u8*)) catch -1.0, -1.0, 0.0) != 0) return 12;
   return 0;
 }
 
@@ -86,9 +86,9 @@ export function test_utf8(): i32 {
 
 export function test_time_random_env(): i32 {
   arenaInit(16);
-  let start = try Instant.now() catch (e) { return 1; };
+  let start = Instant.now() catch (e) { return 1; };
   if (assertTrue(start.elapsedNanoseconds() >= (0 as i64)) != 0) return 2;
-  let now = try unixTimeNanoseconds() catch (0 as i64);
+  let now = unixTimeNanoseconds() catch (0 as i64);
   if (assertTrue(now > (1600000000000000000 as i64)) != 0) return 3;
 
   let a: Random = Random.fromSeed(42 as u64);
@@ -103,11 +103,11 @@ export function test_time_random_env(): i32 {
   let sys: Random = Random.fromSystem();
   if (assertTrue(sys.nextU64() != (0 as u64)) != 0) return 7;
   let bytes: ByteBuffer = new ByteBuffer(16);
-  try fillSecureBytes(bytes.data as usize, 16) catch (e) { return 8; };
+  fillSecureBytes(bytes.data as usize, 16) catch (e) { return 8; };
 
   if (assertTrue(environmentCount() > 0) != 0) return 9;
-  if (assertTrue(getEnvironment(view("PATH" as u8*)).isSome()) != 0) return 10;
-  if (assertTrue(getEnvironment(view("MODELSCRIPT_DOES_NOT_EXIST" as u8*)).isNone()) != 0) return 11;
+  if (assertTrue(getEnvironment(view("PATH" as u8*)) != null) != 0) return 10;
+  if (assertTrue(getEnvironment(view("MODELSCRIPT_DOES_NOT_EXIST" as u8*)) == null) != 0) return 11;
   if (assertTrue(argumentCount() >= 0) != 0) return 12;
   return 0;
 }

@@ -2,12 +2,12 @@
 import { alloc, allocAligned, arenaInit, arenaMark, arenaReset, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { Allocator, ArenaAllocator } from "@modelscript/std/mem/allocator";
 import { HeapAllocator } from "@modelscript/std/mem/heap";
-import { Box, Rc } from "@modelscript/std/mem/box";
+import { Box } from "@modelscript/std/mem/box";
+import { rcAlloc, rcRelease, rcRetain, rcStrongCount } from "@modelscript/std/mem/rc";
 import { compareBytes, fillBytes, findByte, swapBytes, zeroBytes } from "@modelscript/std/mem/bytes";
 import { abs, growCapacity, isPowerOfTwo, nextPowerOfTwo } from "@modelscript/std/core/num";
 import { E, LN2, PI, ceil, cos, exp, floor, log, powInteger, round, sin, sqrt, tan } from "@modelscript/std/core/math";
-import { Error, ERROR_KIND_NOT_FOUND, ERROR_KIND_OTHER, ERROR_KIND_PERMISSION_DENIED } from "@modelscript/std/core/error";
-import { Option, none, some } from "@modelscript/std/core/option";
+import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { FnvHasher, hashBytes, hashInteger } from "@modelscript/std/core/hash";
 import { assertEqual, assertFalse, assertNearF64, assertNotEqual, assertTrue } from "@modelscript/std/test/assert";
 
@@ -82,16 +82,16 @@ export function test_num_and_math(): i32 {
 
 export function test_error_result_option_hash(): i32 {
   arenaInit(16);
-  if (assertEqual(Error.fromErrno(44).kind, ERROR_KIND_NOT_FOUND) != 0) return 1;
-  if (assertEqual(Error.fromErrno(2).kind, ERROR_KIND_PERMISSION_DENIED) != 0) return 2;
-  if (assertEqual(Error.fromErrno(9999).kind, ERROR_KIND_OTHER) != 0) return 3;
+  if (assertEqual(Error.fromErrno(44).kind, ErrorKind.NotFound as i32) != 0) return 1;
+  if (assertEqual(Error.fromErrno(2).kind, ErrorKind.PermissionDenied as i32) != 0) return 2;
+  if (assertEqual(Error.fromErrno(9999).kind, ErrorKind.Other as i32) != 0) return 3;
   if (assertEqual(Error.fromNegativeErrno(-44).code, 44) != 0) return 4;
 
 
-  let s: Option<i32> = some(1);
-  let n: Option<i32> = none();
-  if (assertTrue(n.isNone()) != 0) return 8;
-  if (assertEqual(s.unwrap(), 1) != 0) return 9;
+  let s: i32? = 1;
+  let n: i32? = null;
+  if (assertTrue(n == null) != 0) return 8;
+  if (assertEqual(s ?? 0, 1) != 0) return 9;
 
   let h: FnvHasher = FnvHasher.new();
   h.write("abc" as u8*, 3);
@@ -104,14 +104,11 @@ export function test_error_result_option_hash(): i32 {
 
 export function test_small_types_are_value_types(): i32 {
   arenaInit(16);
-  let a: Option<i32> = some(1);
-  let b = a;
-  b.val = 2;
-  if (assertEqual(a.val, 1) != 0) return 1;
-  let e1 = Error.new(ERROR_KIND_NOT_FOUND, 44);
+  let e1 = Error.new(ErrorKind.NotFound, 44);
   let e2 = e1;
   e2.code = 7;
   if (assertEqual(e1.code, 44) != 0) return 2;
+  if (assertFalse(e1.equals(e2)) != 0) return 3;
 
   return 0;
 }
@@ -166,16 +163,16 @@ export function test_box_and_rc(): i32 {
   if (assertEqual(b.get(), 99) != 0) return 2;
   b.drop();
 
-  let r1: Rc<i32> = new Rc<i32>(heap, 7);
-  if (assertEqual(r1.strongCount(), 1) != 0) return 3;
-  let r2 = r1.clone();
-  if (assertEqual(r1.strongCount(), 2) != 0) return 4;
-  r2.set(15);
-  if (assertEqual(r1.get(), 15) != 0) return 5;
-  r2.release();
-  if (assertEqual(r1.strongCount(), 1) != 0) return 6;
-  r1.release();
-  if (assertEqual(r1.strongCount(), 0) != 0) return 7;
+  let rcPtr = rcAlloc(4);
+  (rcPtr as i32*)[0] = 7;
+  if (assertEqual(rcStrongCount(rcPtr), 1) != 0) return 3;
+  rcRetain(rcPtr);
+  if (assertEqual(rcStrongCount(rcPtr), 2) != 0) return 4;
+  (rcPtr as i32*)[0] = 15;
+  if (assertEqual((rcPtr as i32*)[0], 15) != 0) return 5;
+  rcRelease(rcPtr);
+  if (assertEqual(rcStrongCount(rcPtr), 1) != 0) return 6;
+  rcRelease(rcPtr);
   return 0;
 }
 

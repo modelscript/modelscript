@@ -24,3 +24,6 @@ export function printLine(view: StringView): void {
   printView(view);
   writeStdout("\n" as usize, 1);
 }
+
+// Note: richer stream modules (`./stream`, `./descriptor`, `./memory`, `./buffered`) are imported
+// by subpath so this barrel remains Stage-0 compilable for `packages/compiler`.

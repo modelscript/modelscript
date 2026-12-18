@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // TCP streams and listeners over WASI sockets (`throws Error`).
-import { Error, ERROR_KIND_UNSUPPORTED } from "@modelscript/std/core/error";
-import { SHUTDOWN_BOTH, acceptConnection, receiveSocket, sendSocket, shutdownSocket } from "@modelscript/std/sys/pal/wasi-net";
+import { Error, ErrorKind } from "@modelscript/std/core/error";
+import { ShutdownHow, acceptConnection, receiveSocket, sendSocket, shutdownSocket } from "@modelscript/std/sys/pal/wasi-net";
 import { Descriptor, INVALID_DESCRIPTOR, closeDescriptor } from "@modelscript/std/sys/pal";
 import { InputStream, OutputStream } from "@modelscript/std/io/stream";
 import { SocketAddress } from "@modelscript/std/net/address";
@@ -15,14 +15,14 @@ export class TcpStream implements InputStream, OutputStream {
 
   destructor() {
     if ((this.descriptor as i32) >= 0) {
-      shutdownSocket(this.descriptor as i32, SHUTDOWN_BOTH);
+      shutdownSocket(this.descriptor as i32, ShutdownHow.Both);
       closeDescriptor(this.descriptor as i32);
       this.descriptor = INVALID_DESCRIPTOR;
     }
   }
 
   static connect(address: SocketAddress): TcpStream throws Error {
-    throw Error.new(ERROR_KIND_UNSUPPORTED, 0);
+    throw Error.new(ErrorKind.Unsupported, 0);
   }
 
   read(buffer: u8*, len: usize): i32 throws Error {
@@ -48,7 +48,7 @@ export class TcpStream implements InputStream, OutputStream {
     if ((this.descriptor as i32) < 0) return;
     let fd = this.descriptor as i32;
     this.descriptor = INVALID_DESCRIPTOR;
-    shutdownSocket(fd, SHUTDOWN_BOTH);
+    shutdownSocket(fd, ShutdownHow.Both);
     let n = closeDescriptor(fd);
     if (n < 0) throw Error.fromNegativeErrno(n);
   }
@@ -73,7 +73,7 @@ export class TcpListener {
   }
 
   static bind(address: SocketAddress): TcpListener throws Error {
-    throw Error.new(ERROR_KIND_UNSUPPORTED, 0);
+    throw Error.new(ErrorKind.Unsupported, 0);
   }
 
   accept(): TcpStream throws Error {

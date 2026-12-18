@@ -2,8 +2,7 @@
 // WASI PAL capability: extended file operations (seek, metadata, unlink, directories).
 import {
   PREOPEN_DIRECTORY_DESCRIPTOR,
-  OPEN_DIRECTORY,
-  OPEN_READ,
+  OpenFlags,
   SCRATCH_COUNT,
   SCRATCH_RECORD,
   SCRATCH_WIDE,
@@ -30,12 +29,16 @@ declare function wasiPathCreateDirectory(dirfd: i32, pathPtr: usize, pathLen: i3
 @alloc(NoRetain)
 declare function wasiPathRemoveDirectory(dirfd: i32, pathPtr: usize, pathLen: i32): i32;
 
-export const SEEK_START: i32 = 0;
-export const SEEK_CURRENT: i32 = 1;
-export const SEEK_END: i32 = 2;
+export enum SeekWhence {
+  Start = 0,
+  Current = 1,
+  End = 2,
+}
 
-export const FILE_KIND_DIRECTORY: i32 = 3;
-export const FILE_KIND_REGULAR: i32 = 4;
+export enum FileKind {
+  Directory = 3,
+  Regular = 4,
+}
 
 // Repositions the descriptor. Returns the new absolute offset, or `-errno`.
 export function seekDescriptor(descriptor: i32, offset: i64, whence: i32): i64 {
@@ -75,7 +78,7 @@ export function removeDirectory(pathPtr: usize, pathLen: usize): i32 {
 declare function wasiFdReaddir(fd: i32, bufPtr: usize, bufLen: i32, cookie: i64, outUsed: usize): i32;
 
 export function openDirectory(pathPtr: usize, pathLen: usize): i32 {
-  return openPath(pathPtr, pathLen, OPEN_READ | OPEN_DIRECTORY);
+  return openPath(pathPtr, pathLen, OpenFlags.Read | OpenFlags.Directory);
 }
 
 // Reads WASI dirent records into `[bufPtr, bufPtr+bufLen)`. Returns bytes written or `-errno`.

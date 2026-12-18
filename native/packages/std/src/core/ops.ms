@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Operator overloading interfaces (`@modelscript/std/core/ops`).
+// Operator overloading and formatting interfaces (`@modelscript/std/core/ops`).
+import { String } from "@modelscript/std/text/string";
 
 export interface Add<Rhs, Out> {
   add(rhs: Rhs): Out;
@@ -31,4 +32,8 @@ export interface Eq<Rhs> {
 
 export interface Ord<Rhs> {
   compare(other: Rhs): i32;
+}
+
+export interface Display {
+  toString(): String;
 }
