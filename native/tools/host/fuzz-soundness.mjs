@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Differential Soundness Fuzzer:
 // Verifies that for every contract test, `--verify=off` (runtime traps) and
 // `--verify=infer` (statically proved check erasure) produce identical results

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Automated verification for `--emit-certs-json` (Octagon Farkas, LRA Simplex Farkas, Interval)
 // and `--emit=lean` (Int + BitVec modes, unmangled names, call-site VCs, loop termination_by).
 import assert from "node:assert/strict";
