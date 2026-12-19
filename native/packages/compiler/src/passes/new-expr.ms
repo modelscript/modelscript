@@ -7,7 +7,7 @@
 // policies (`Arena`, `Scratch`, `Heap`, kernel slabs/pages, etc.).
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import {
   AstNode,
   NodeKind,
@@ -38,7 +38,7 @@ import {
 } from "./alloc-analysis";
 import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
 
-function stripModPrefixView(sv: StringView): StringView {
+function stripModPrefixView(sv: String): String {
   if (sv.len >= 4 && sv.data[0] == 95u8 && sv.data[1] == 109u8) { // "_m"
     let i: isize = 2;
     while (i < sv.len && sv.data[i] >= 48u8 && sv.data[i] <= 57u8) i += 1;
@@ -50,7 +50,7 @@ function stripModPrefixView(sv: StringView): StringView {
 }
 
 function unwrapOptType(ty: AstNode?): AstNode? {
-  if (ty != null && ty.kind == NodeKind.TypeNamed && ty.firstChild != null && ty.hasName(StringView.fromCString("opt" as usize))) {
+  if (ty != null && ty.kind == NodeKind.TypeNamed && ty.firstChild != null && ty.nameView() == "opt") {
     return ty.firstChild;
   }
   return ty;
@@ -66,7 +66,7 @@ function appendMangledTypeName(buf: ByteBuffer, ty: AstNode): void {
   }
 }
 
-function resolveTypeNameFromNode(ty: AstNode): StringView {
+function resolveTypeNameFromNode(ty: AstNode): String {
   if (ty.firstChild == null) return ty.nameView();
   let buf = new ByteBuffer(64);
   appendMangledTypeName(buf, ty);
@@ -80,38 +80,40 @@ function isTypeOrIdentNode(ty: AstNode?): bool {
 function isStringViewTypeNode(ty: AstNode?): bool {
   if (!isTypeOrIdentNode(ty) || ty == null || ty.firstChild != null || ty.nameLen <= 0) return false;
   let stripped = stripModPrefixView(ty.nameView());
-  return stripped.equals(StringView.fromCString("StringView" as usize));
+  return stripped == "StringView";
 }
 
 function isU8PtrTypeNode(ty: AstNode?): bool {
   if (!isTypeOrIdentNode(ty) || ty == null || ty.firstChild == null) return false;
-  if (!ty.hasName(StringView.fromCString("ptr" as usize))) return false;
+  if (ty.nameView() != "ptr") return false;
   let inner = ty.firstChild;
-  return isTypeOrIdentNode(inner) && inner != null && inner.firstChild == null && inner.hasName(StringView.fromCString("u8" as usize));
+  return isTypeOrIdentNode(inner) && inner != null && inner.firstChild == null && inner.nameView() == "u8";
 }
 
 function isIntPrimTypeNode(ty: AstNode?): bool {
   if (!isTypeOrIdentNode(ty) || ty == null || ty.firstChild != null || ty.nameLen <= 0) return false;
-  let nm = ty.nameView();
-  return (
-    nm.equals(StringView.fromCString("i8" as usize)) ||
-    nm.equals(StringView.fromCString("i16" as usize)) ||
-    nm.equals(StringView.fromCString("i32" as usize)) ||
-    nm.equals(StringView.fromCString("i64" as usize)) ||
-    nm.equals(StringView.fromCString("u8" as usize)) ||
-    nm.equals(StringView.fromCString("u16" as usize)) ||
-    nm.equals(StringView.fromCString("u32" as usize)) ||
-    nm.equals(StringView.fromCString("u64" as usize)) ||
-    nm.equals(StringView.fromCString("isize" as usize)) ||
-    nm.equals(StringView.fromCString("usize" as usize))
-  );
+  switch (ty.nameView()) {
+    case "i8":
+    case "i16":
+    case "i32":
+    case "i64":
+    case "u8":
+    case "u16":
+    case "u32":
+    case "u64":
+    case "isize":
+    case "usize":
+      return true;
+    default:
+      return false;
+  }
 }
 
 function isNumericPrimTypeNode(ty: AstNode?): bool {
   if (isIntPrimTypeNode(ty)) return true;
   if (!isTypeOrIdentNode(ty) || ty == null || ty.firstChild != null || ty.nameLen <= 0) return false;
   let nm = ty.nameView();
-  return nm.equals(StringView.fromCString("f32" as usize)) || nm.equals(StringView.fromCString("f64" as usize));
+  return nm == "f32" || nm == "f64";
 }
 
 function isValidIntKey(ptr: usize, len: i32): bool {
@@ -147,7 +149,7 @@ function parseIntKey(ptr: usize, len: i32): i64 {
   return v;
 }
 
-function makeStringViewLit(svTypeName: StringView, bytesPtr: usize, bytesLen: i32, fileId: i32, line: i32, col: i32): AstNode {
+function makeStringViewLit(svTypeName: String, bytesPtr: usize, bytesLen: i32, fileId: i32, line: i32, col: i32): AstNode {
   let sNode = newNode(NodeKind.Str, line, col);
   sNode.fileId = fileId;
   sNode.namePtr = bytesPtr;
@@ -244,7 +246,7 @@ function allPropChildren(node: AstNode): bool {
 
 function makeSizeofTypeNode(ty: AstNode, line: i32, col: i32): AstNode {
   let szCall = makeCall(makeIdent("sizeof" as usize, 6, line, col), line, col);
-  if (ty.kind == NodeKind.TypeNamed && ty.firstChild != null && ty.hasName(StringView.fromCString("ptr" as usize))) {
+  if (ty.kind == NodeKind.TypeNamed && ty.firstChild != null && ty.nameView() == "ptr") {
     appendChild(szCall, makeIdent("usize" as usize, 5, line, col));
   } else {
     appendChild(szCall, makeIdentView(ty.nameView(), line, col));
@@ -253,8 +255,8 @@ function makeSizeofTypeNode(ty: AstNode, line: i32, col: i32): AstNode {
 }
 
 class BaseClassEntry {
-  subName: StringView;
-  baseName: StringView;
+  subName: String;
+  baseName: String;
   next: BaseClassEntry?;
 }
 
@@ -267,14 +269,14 @@ class NewExprPass {
   private prog: AstNode;
   private counter: i32;
   private baseClasses: BaseClassEntry?;
-  private curBaseCtor: StringView;
+  private curBaseCtor: String;
   private blockStack: BlockStackEntry?;
 
   constructor(prog: AstNode) {
     this.prog = prog;
     this.counter = 0;
     this.baseClasses = null;
-    this.curBaseCtor = StringView.new(0, 0);
+    this.curBaseCtor = String.new(0, 0);
     this.blockStack = null;
   }
 
@@ -331,25 +333,25 @@ class NewExprPass {
     }
   }
 
-  private findBaseClass(subName: StringView): StringView {
+  private findBaseClass(subName: String): String {
     let cur = this.baseClasses;
     while (cur != null) {
       let e = cur;
       if (e.subName.equals(subName)) return e.baseName;
       cur = e.next;
     }
-    return StringView.new(0, 0);
+    return String.new(0, 0);
   }
 
-  private resolveBaseCtorForFn(fnNode: AstNode): StringView {
-    let ctorSuffix = StringView.fromCString("_constructor" as usize);
+  private resolveBaseCtorForFn(fnNode: AstNode): String {
+    let ctorSuffix: String = "_constructor";
     let fnName = fnNode.nameView();
     if (fnName.len <= ctorSuffix.len || !fnName.endsWith(ctorSuffix)) {
-      return StringView.new(0, 0);
+      return String.new(0, 0);
     }
     let subName = fnName.slice(0, fnName.len - ctorSuffix.len);
     let baseName = this.findBaseClass(subName);
-    if (baseName.len <= 0) return StringView.new(0, 0);
+    if (baseName.len <= 0) return String.new(0, 0);
     let immediateCtor = joinName(baseName, ctorSuffix);
     let walkName = baseName;
     let depth = 0;
@@ -367,17 +369,18 @@ class NewExprPass {
   private rewriteSuperCall(n: AstNode): void {
     let callee = n.left;
     if (this.curBaseCtor.len <= 0 || callee == null) return;
-    if (callee.kind != NodeKind.Ident || !callee.hasName(StringView.fromCString("super" as usize))) return;
+    if (callee.kind != NodeKind.Ident || callee.nameView() != "super") return;
     n.left = makeIdentView(this.curBaseCtor, callee.line, callee.col);
     let thisArg = makeIdent("this" as usize, 4, n.line, n.col);
     thisArg.next = n.firstChild;
     n.firstChild = thisArg;
   }
 
-  private freshTmpName(): StringView {
+  private freshTmpName(): String {
     let idx = this.counter;
     this.counter += 1;
-    return freshIndexedName(StringView.fromCString("__new" as usize), idx);
+    let prefix: String = "__new";
+    return freshIndexedName(prefix, idx);
   }
 
   private makeDefaultAllocCall(n: AstNode, szCall: AstNode): AstNode {
@@ -389,15 +392,16 @@ class NewExprPass {
       return ac;
     }
     let target = getPkgTarget();
-    let isFreestanding = target.equals(StringView.fromCString("freestanding" as usize)) || target.equals(StringView.fromCString("kernel" as usize));
+    let isFreestanding = target == "freestanding" || target == "kernel";
     if (isFreestanding) {
+      let errMsg: String = "plain 'new' is disabled on freestanding/kernel targets; use 'new<Allocator> Type(...)'";
       diagErrorAtFileIdSpan(
         n.fileId,
         line,
         col,
         n.endLine,
         n.endCol,
-        StringView.fromCString("plain 'new' is disabled on freestanding/kernel targets; use 'new<Allocator> Type(...)'" as usize)
+        errMsg
       );
     }
     let ac = makeCall(makeIdent("alloc" as usize, 5, line, col), line, col);
@@ -423,7 +427,7 @@ class NewExprPass {
     return null;
   }
 
-  private emitNewCollectionIntoBlock(blk: AstNode, typeName: StringView, initCap: i32, siteNode: AstNode): StringView {
+  private emitNewCollectionIntoBlock(blk: AstNode, typeName: String, initCap: i32, siteNode: AstNode): String {
     let line = siteNode.line;
     let col = siteNode.col;
     let szCall = makeCall(makeIdent("sizeof" as usize, 6, line, col), line, col);
@@ -440,7 +444,8 @@ class NewExprPass {
     letNode.typeNode = makeTypeView(typeName, line, col);
     appendChild(blk, letNode);
 
-    let ctorName = joinName(typeName, StringView.fromCString("_constructor" as usize));
+    let ctorSuffix: String = "_constructor";
+    let ctorName = joinName(typeName, ctorSuffix);
     if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, ctorName.data as usize, ctorName.len as i32) != null) {
       let ctorCall = makeCall(makeIdentView(ctorName, line, col), line, col);
       ctorCall.fileId = siteNode.fileId;
@@ -457,8 +462,8 @@ class NewExprPass {
   private lowerArrayLitAsVector(
     curFn: AstNode?,
     n: AstNode,
-    typeName: StringView,
-    pushFnName: StringView,
+    typeName: String,
+    pushFnName: String,
     elemTy: AstNode,
     depth: i32
   ): void {
@@ -506,7 +511,7 @@ class NewExprPass {
   private lowerArrayLitAsSlice(
     curFn: AstNode?,
     n: AstNode,
-    typeName: StringView,
+    typeName: String,
     elemTy: AstNode,
     depth: i32
   ): void {
@@ -635,7 +640,7 @@ class NewExprPass {
     // Standalone file without `alloc` imported: keep ArrayLit so emit uses its bump allocator fallback.
     let arrCopy = newNode(NodeKind.ArrayLit, line, col);
     arrCopy.fileId = fileId;
-    let isNonI32Num = isNumericPrimTypeNode(elemTy) && !elemTy.hasName(StringView.fromCString("i32" as usize));
+    let isNonI32Num = isNumericPrimTypeNode(elemTy) && elemTy.nameView() != "i32";
     let el = firstElem;
     while (el != null) {
       let nextEl = el.next;
@@ -683,8 +688,8 @@ class NewExprPass {
   private lowerRecordLitAsHashMap(
     curFn: AstNode?,
     n: AstNode,
-    typeName: StringView,
-    putFnName: StringView,
+    typeName: String,
+    putFnName: String,
     keyTy: AstNode,
     valTy: AstNode,
     depth: i32
@@ -731,7 +736,7 @@ class NewExprPass {
           kn.fileId = prop.fileId;
           kn.intVal = kv as i32;
           kn.intVal64 = kv;
-          if (keyTy.hasName(StringView.fromCString("i32" as usize))) {
+          if (keyTy.nameView() == "i32") {
             keyExpr = kn;
           } else {
             let kCast = newNode(NodeKind.Cast, prop.line, prop.col);
@@ -741,13 +746,14 @@ class NewExprPass {
             keyExpr = kCast;
           }
         } else {
+          let errMsg: String = "map literal key is incompatible with target HashMap key type";
           diagErrorAtFileIdSpan(
             prop.fileId,
             prop.line,
             prop.col,
             prop.endLine,
             prop.endCol,
-            StringView.fromCString("map literal key is incompatible with target HashMap key type" as usize)
+            errMsg
           );
           return;
         }
@@ -796,11 +802,13 @@ class NewExprPass {
     let typeName = resolveTypeNameFromNode(expected);
     let stripped = stripModPrefixView(typeName);
     if (expr.kind == NodeKind.ArrayLit && expr.op == 0 && !hasSpreadChild(expr)) {
-      if (stripped.startsWith(StringView.fromCString("Vector__" as usize))) {
-        let pushName = joinName(typeName, StringView.fromCString("_push" as usize));
+      let vecPrefix: String = "Vector__";
+      if (stripped.startsWith(vecPrefix)) {
+        let pushSuffix: String = "_push";
+        let pushName = joinName(typeName, pushSuffix);
         let pushFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, pushName.data as usize, pushName.len as i32);
         if (pushFn == null && !stripped.equals(typeName)) {
-          pushName = joinName(stripped, StringView.fromCString("_push" as usize));
+          pushName = joinName(stripped, pushSuffix);
           pushFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, pushName.data as usize, pushName.len as i32);
           if (pushFn != null) typeName = stripped;
         }
@@ -814,7 +822,8 @@ class NewExprPass {
         }
         return;
       }
-      if (stripped.startsWith(StringView.fromCString("Slice__" as usize))) {
+      let slicePrefix: String = "Slice__";
+      if (stripped.startsWith(slicePrefix)) {
         let slDecl = findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Struct, typeName.data as usize, typeName.len as i32);
         if (slDecl != null) {
           let dataTy = this.findFieldTypeNode(slDecl, "data" as usize, 4);
@@ -829,11 +838,14 @@ class NewExprPass {
     }
 
     if (expr.kind == NodeKind.RecordLit && expr.left == null && expr.extra == null && allPropChildren(expr)) {
-      if (stripped.startsWith(StringView.fromCString("HashMap__" as usize))) {
-        let insertName = joinName(typeName, StringView.fromCString("_put" as usize));
+      let mapPrefix: String = "HashMap__";
+      if (stripped.startsWith(mapPrefix)) {
+        let putSuffix: String = "_put";
+        let insertName = joinName(typeName, putSuffix);
         let insertFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, insertName.data as usize, insertName.len as i32);
         if (insertFn == null) {
-          insertName = joinName(typeName, StringView.fromCString("_set" as usize));
+          let setSuffix: String = "_set";
+          insertName = joinName(typeName, setSuffix);
           insertFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, insertName.data as usize, insertName.len as i32);
         }
         if (insertFn != null) {
@@ -851,81 +863,81 @@ class NewExprPass {
   }
 
   private lowerExpectedChildren(curFn: AstNode?, n: AstNode, depth: i32): void {
-    let k = n.kind;
-    if (k == NodeKind.Let || k == NodeKind.GlobalLet) {
-      if (n.typeNode != null && n.right != null) {
-        this.tryLowerCollectionLit(curFn, n.right, n.typeNode, depth + 1);
-      }
-      return;
-    }
-    if (k == NodeKind.Return) {
-      if (n.left != null && curFn != null && curFn.extra != null) {
-        this.tryLowerCollectionLit(curFn, n.left, curFn.extra, depth + 1);
-      }
-      return;
-    }
-    if (k == NodeKind.Assign) {
-      let lhs = n.left;
-      let rhs = n.right;
-      if (lhs != null && rhs != null) {
-        let lhsTy = inferExprTypeNode(this.prog, curFn, lhs, 0);
-        if (lhsTy != null) this.tryLowerCollectionLit(curFn, rhs, lhsTy, depth + 1);
-      }
-      return;
-    }
-    if (k == NodeKind.Call) {
-      let callee = n.left;
-      if (callee != null && callee.kind == NodeKind.Ident) {
-        let fnDecl = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, callee.namePtr, callee.nameLen);
-        if (fnDecl != null) {
-          let arg = n.firstChild;
-          let param = fnDecl.firstChild;
-          while (arg != null && param != null) {
-            if (param.typeNode != null) {
-              this.tryLowerCollectionLit(curFn, arg, param.typeNode, depth + 1);
+    switch (n.kind) {
+      case NodeKind.Let:
+      case NodeKind.GlobalLet:
+        if (n.typeNode != null && n.right != null) {
+          this.tryLowerCollectionLit(curFn, n.right, n.typeNode, depth + 1);
+        }
+        break;
+      case NodeKind.Return:
+        if (n.left != null && curFn != null && curFn.extra != null) {
+          this.tryLowerCollectionLit(curFn, n.left, curFn.extra, depth + 1);
+        }
+        break;
+      case NodeKind.Assign:
+        let lhs = n.left;
+        let rhs = n.right;
+        if (lhs != null && rhs != null) {
+          let lhsTy = inferExprTypeNode(this.prog, curFn, lhs, 0);
+          if (lhsTy != null) this.tryLowerCollectionLit(curFn, rhs, lhsTy, depth + 1);
+        }
+        break;
+      case NodeKind.Call:
+        let callee = n.left;
+        if (callee != null && callee.kind == NodeKind.Ident) {
+          let fnDecl = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, callee.namePtr, callee.nameLen);
+          if (fnDecl != null) {
+            let arg = n.firstChild;
+            let param = fnDecl.firstChild;
+            while (arg != null && param != null) {
+              if (param.typeNode != null) {
+                this.tryLowerCollectionLit(curFn, arg, param.typeNode, depth + 1);
+              }
+              arg = arg.next;
+              param = param.next;
             }
-            arg = arg.next;
-            param = param.next;
           }
         }
-      }
-      return;
-    }
-    if (k == NodeKind.NewExpr) {
-      let ty = n.typeNode;
-      if (ty != null && ty.nameLen > 0) {
-        let ctorName = joinName(ty.nameView(), StringView.fromCString("_constructor" as usize));
-        let ctorFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, ctorName.data as usize, ctorName.len as i32);
-        if (ctorFn != null) {
-          let arg = n.firstChild;
-          let param = ctorFn.firstChild;
-          if (param != null) param = param.next; // skip `this`
-          while (arg != null && param != null) {
-            if (param.typeNode != null) {
-              this.tryLowerCollectionLit(curFn, arg, param.typeNode, depth + 1);
+        break;
+      case NodeKind.NewExpr:
+        let ty = n.typeNode;
+        if (ty != null && ty.nameLen > 0) {
+          let ctorSuffix: String = "_constructor";
+          let ctorName = joinName(ty.nameView(), ctorSuffix);
+          let ctorFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, ctorName.data as usize, ctorName.len as i32);
+          if (ctorFn != null) {
+            let arg = n.firstChild;
+            let param = ctorFn.firstChild;
+            if (param != null) param = param.next; // skip `this`
+            while (arg != null && param != null) {
+              if (param.typeNode != null) {
+                this.tryLowerCollectionLit(curFn, arg, param.typeNode, depth + 1);
+              }
+              arg = arg.next;
+              param = param.next;
             }
-            arg = arg.next;
-            param = param.next;
           }
         }
-      }
-      return;
-    }
-    if (k == NodeKind.RecordLit) {
-      let rid = n.left;
-      if (rid != null && rid.kind == NodeKind.Ident) {
-        let sd = findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Class, rid.namePtr, rid.nameLen);
-        if (sd != null) {
-          let prop = n.firstChild;
-          while (prop != null) {
-            if (prop.kind == NodeKind.Prop && prop.right != null) {
-              let fTy = this.findFieldTypeNode(sd, prop.namePtr, prop.nameLen);
-              if (fTy != null) this.tryLowerCollectionLit(curFn, prop.right, fTy, depth + 1);
+        break;
+      case NodeKind.RecordLit:
+        let rid = n.left;
+        if (rid != null && rid.kind == NodeKind.Ident) {
+          let sd = findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Class, rid.namePtr, rid.nameLen);
+          if (sd != null) {
+            let prop = n.firstChild;
+            while (prop != null) {
+              if (prop.kind == NodeKind.Prop && prop.right != null) {
+                let fTy = this.findFieldTypeNode(sd, prop.namePtr, prop.nameLen);
+                if (fTy != null) this.tryLowerCollectionLit(curFn, prop.right, fTy, depth + 1);
+              }
+              prop = prop.next;
             }
-            prop = prop.next;
           }
         }
-      }
+        break;
+      default:
+        break;
     }
   }
 
@@ -943,7 +955,8 @@ class NewExprPass {
     let inferredTier = n.op;
     let byteBufPoolArg = 0;
     if (allocTy != null) {
-      let allocFn = joinName(allocTy.nameView(), StringView.fromCString("_allocate" as usize));
+      let allocSuffix: String = "_allocate";
+      let allocFn = joinName(allocTy.nameView(), allocSuffix);
       allocCall = makeCall(makeIdentView(allocFn, line, col), line, col);
       appendChild(allocCall, szCall);
     } else {
@@ -989,7 +1002,8 @@ class NewExprPass {
     castNode.left = allocCall;
     castNode.typeNode = makeTypeView(ty.nameView(), line, col);
 
-    let ctorName = joinName(ty.nameView(), StringView.fromCString("_constructor" as usize));
+    let ctorSuffix: String = "_constructor";
+    let ctorName = joinName(ty.nameView(), ctorSuffix);
     let ctorFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, ctorName.data as usize, ctorName.len as i32);
 
     if (ctorFn == null) {
@@ -1016,7 +1030,7 @@ class NewExprPass {
 
     let ctorCall = makeCall(makeIdentView(ctorName, line, col), line, col);
     if (byteBufPoolArg > 0) {
-      let initPoolName = StringView.fromCString("ByteBuffer_initWithPool" as usize);
+      let initPoolName: String = "ByteBuffer_initWithPool";
       if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, initPoolName.data as usize, initPoolName.len as i32) != null) {
         ctorCall = makeCall(makeIdentView(initPoolName, line, col), line, col);
       } else {
@@ -1072,10 +1086,11 @@ class NewExprPass {
     appendChild(n, letNode);
 
     if (objTy != null && objTy.kind == NodeKind.TypeNamed) {
-      let isOpt = objTy.hasName(StringView.fromCString("opt" as usize)) && objTy.firstChild != null;
+      let isOpt = objTy.nameView() == "opt" && objTy.firstChild != null;
       let innerTy: AstNode? = objTy.firstChild if isOpt else objTy;
       if (innerTy != null && innerTy.kind == NodeKind.TypeNamed && innerTy.firstChild == null) {
-        let dtorName = joinName(innerTy.nameView(), StringView.fromCString("_destructor" as usize));
+        let dtorSuffix: String = "_destructor";
+        let dtorName = joinName(innerTy.nameView(), dtorSuffix);
         if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, dtorName.data as usize, dtorName.len as i32) != null) {
           let dtorCall = makeCall(makeIdentView(dtorName, line, col), line, col);
           if (isOpt) {
@@ -1107,7 +1122,8 @@ class NewExprPass {
 
     if (allocTy != null && allocTy.kind == NodeKind.TypeNamed) {
       let at = allocTy;
-      let deallocName = joinName(at.nameView(), StringView.fromCString("_deallocate" as usize));
+      let deallocSuffix: String = "_deallocate";
+      let deallocName = joinName(at.nameView(), deallocSuffix);
       let deallocCall = makeCall(makeIdentView(deallocName, line, col), line, col);
       let castPtr = newNode(NodeKind.Cast, line, col);
       castPtr.left = makeIdentView(tmp, line, col);
@@ -1122,6 +1138,7 @@ class NewExprPass {
   private walkNode(curFn: AstNode?, node: AstNode?, depth: i32): void {
     let p = node;
     while (p != null && depth < 200) {
+      if (p == null) break;
       let n = p;
       let pushedBlock = false;
       if (n.kind == NodeKind.Block) {
@@ -1139,12 +1156,18 @@ class NewExprPass {
       if (ex != null && (n.kind == NodeKind.If || n.kind == NodeKind.For || n.kind == NodeKind.Ternary)) {
         this.walkNode(curFn, ex, depth + 1);
       }
-      if (n.kind == NodeKind.NewExpr) {
-        this.lowerNewNode(n);
-      } else if (n.kind == NodeKind.DeleteStmt) {
-        this.lowerDeleteNode(curFn, n);
-      } else if (n.kind == NodeKind.Call) {
-        this.rewriteSuperCall(n);
+      switch (n.kind) {
+        case NodeKind.NewExpr:
+          this.lowerNewNode(n);
+          break;
+        case NodeKind.DeleteStmt:
+          this.lowerDeleteNode(curFn, n);
+          break;
+        case NodeKind.Call:
+          this.rewriteSuperCall(n);
+          break;
+        default:
+          break;
       }
       if (pushedBlock && this.blockStack != null) {
         this.blockStack = this.blockStack.prev;
@@ -1159,13 +1182,20 @@ class NewExprPass {
     while (cur != null) {
       let d = cur;
       let body = d.right;
-      if (d.kind == NodeKind.Fn && body != null) {
-        this.curBaseCtor = this.resolveBaseCtorForFn(d);
-        this.walkNode(d, body, 0);
-      } else if (d.kind == NodeKind.GlobalLet && body != null) {
-        this.curBaseCtor = StringView.new(0, 0);
-        if (d.typeNode != null) this.tryLowerCollectionLit(null, body, d.typeNode, 0);
-        this.walkNode(null, body, 0);
+      if (body != null) {
+        switch (d.kind) {
+          case NodeKind.Fn:
+            this.curBaseCtor = this.resolveBaseCtorForFn(d);
+            this.walkNode(d, body, 0);
+            break;
+          case NodeKind.GlobalLet:
+            this.curBaseCtor = String.new(0, 0);
+            if (d.typeNode != null) this.tryLowerCollectionLit(null, body, d.typeNode, 0);
+            this.walkNode(null, body, 0);
+            break;
+          default:
+            break;
+        }
       }
       cur = d.next;
     }

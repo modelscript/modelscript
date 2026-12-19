@@ -11,8 +11,15 @@
 //
 // Zero backtracking (guaranteed O(n * m) matching), zero GC, zero manual scratch management.
 import { Error, ErrorKind } from "@modelscript/std/core/error";
+import { alloc } from "@modelscript/std/mem/arena";
 import { Vector } from "@modelscript/std/coll/vector";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
+
+export struct RegexMatch {
+  start: i32;
+  end: i32;
+}
 
 const OP_LITERAL: i32 = 0;
 const OP_ANY: i32 = 1;
@@ -404,10 +411,12 @@ export class Regex {
   private states: Vector<NfaState>;
   private classes: Vector<CharClass>;
   private startState: i32;
-  private curr: Vector<i32>;
-  private next: Vector<i32>;
-  private seen: Vector<i32>;
-  private stack: Vector<i32>;
+  private curr: i32*;
+  private currLen: i32;
+  private next: i32*;
+  private nextLen: i32;
+  private seen: i32*;
+  private stack: i32*;
   private gen: i32;
 
   constructor(states: Vector<NfaState>, classes: Vector<CharClass>, startState: i32) {
@@ -415,45 +424,55 @@ export class Regex {
     this.classes = classes;
     this.startState = startState;
     let n = states.len;
-    this.curr = new Vector<i32>(n);
-    this.next = new Vector<i32>(n);
-    let seen = new Vector<i32>(n);
-    for (let i: isize = 0; i < n; i += 1) {
-      seen.push(0);
-    }
-    this.seen = seen;
-    this.stack = new Vector<i32>(n);
+    let bytes = (n if n > 0 else 1) * 4;
+    this.curr = alloc(bytes) as i32*;
+    this.currLen = 0;
+    this.next = alloc(bytes) as i32*;
+    this.nextLen = 0;
+    this.seen = alloc(bytes) as i32*;
+    this.stack = alloc(bytes * 2) as i32*;
     this.gen = 0;
   }
 
-  private addEpsilon(list: Vector<i32>, stateIdx: i32, pos: isize, textLen: isize): void {
-    if (stateIdx < 0) return;
-    this.stack.clear();
-    this.stack.push(stateIdx);
-    while (this.stack.len > 0) {
-      let maybe = this.stack.pop();
-      if (maybe == null) break;
-      let sIdx = maybe;
+  private addEpsilon(list: i32*, listLen: i32, stateIdx: i32, pos: isize, textLen: isize): i32 {
+    if (stateIdx < 0) return listLen;
+    let outLen = listLen;
+    let sp = 0;
+    this.stack[sp] = stateIdx;
+    sp += 1;
+    while (sp > 0) {
+      sp -= 1;
+      let sIdx = this.stack[sp];
       if (sIdx < 0) continue;
-      if (this.seen.getUnchecked(sIdx as isize) == this.gen) continue;
-      this.seen.setUnchecked(sIdx as isize, this.gen);
+      if (this.seen[sIdx] == this.gen) continue;
+      this.seen[sIdx] = this.gen;
       let st = this.states.getUnchecked(sIdx as isize);
       if (st.op == OP_SPLIT) {
-        this.stack.push(st.out1);
-        this.stack.push(st.out);
+        this.stack[sp] = st.out1;
+        sp += 1;
+        this.stack[sp] = st.out;
+        sp += 1;
       } else if (st.op == OP_BOL) {
-        if (pos == 0) this.stack.push(st.out);
+        if (pos == 0) {
+          this.stack[sp] = st.out;
+          sp += 1;
+        }
       } else if (st.op == OP_EOL) {
-        if (pos == textLen) this.stack.push(st.out);
+        if (pos == textLen) {
+          this.stack[sp] = st.out;
+          sp += 1;
+        }
       } else {
-        list.push(sIdx);
+        list[outLen] = sIdx;
+        outLen += 1;
       }
     }
+    return outLen;
   }
 
-  private hasMatchState(list: Vector<i32>): bool {
-    for (let i: isize = 0; i < list.len; i += 1) {
-      let sIdx = list.getUnchecked(i);
+  private hasMatchState(list: i32*, listLen: i32): bool {
+    for (let i = 0; i < listLen; i += 1) {
+      let sIdx = list[i];
       if (this.states.getUnchecked(sIdx as isize).op == OP_MATCH) return true;
     }
     return false;
@@ -464,18 +483,17 @@ export class Regex {
     let textLen = text.len;
     if (startPos < 0 || startPos > textLen) return -1;
     this.gen += 1;
-    this.curr.clear();
-    this.addEpsilon(this.curr, this.startState, startPos, textLen);
+    this.currLen = this.addEpsilon(this.curr, 0, this.startState, startPos, textLen);
     let lastMatch: i32 = -1;
-    if (this.hasMatchState(this.curr)) lastMatch = startPos as i32;
+    if (this.hasMatchState(this.curr, this.currLen)) lastMatch = startPos as i32;
 
     let pos = startPos;
-    while (pos < textLen && this.curr.len > 0) {
+    while (pos < textLen && this.currLen > 0) {
       let byte = text.data[pos] as i32;
       this.gen += 1;
-      this.next.clear();
-      for (let i: isize = 0; i < this.curr.len; i += 1) {
-        let sIdx = this.curr.getUnchecked(i);
+      let nextLen = 0;
+      for (let i = 0; i < this.currLen; i += 1) {
+        let sIdx = this.curr[i];
         let st = this.states.getUnchecked(sIdx as isize);
         let matched = false;
         if (st.op == OP_LITERAL) {
@@ -486,14 +504,15 @@ export class Regex {
           matched = classContains(this.classes.getUnchecked(st.val as isize), byte);
         }
         if (matched) {
-          this.addEpsilon(this.next, st.out, pos + 1, textLen);
+          nextLen = this.addEpsilon(this.next, nextLen, st.out, pos + 1, textLen);
         }
       }
       let tmp = this.curr;
       this.curr = this.next;
       this.next = tmp;
+      this.currLen = nextLen;
       pos += 1;
-      if (this.hasMatchState(this.curr)) lastMatch = pos as i32;
+      if (this.hasMatchState(this.curr, this.currLen)) lastMatch = pos as i32;
     }
     return lastMatch;
   }
@@ -516,6 +535,88 @@ export class Regex {
   // Returns true if the pattern matches the entire `text` string.
   isFullMatch(text: String): bool {
     return this.findEnd(text, 0) == (text.len as i32);
+  }
+
+  // Returns the byte span `[start, end)` of the first match in `text`, or `null`.
+  findMatch(text: String): RegexMatch? {
+    let pos: isize = 0;
+    while (pos <= text.len) {
+      let end = this.findEnd(text, pos);
+      if (end >= 0) {
+        return RegexMatch { start: pos as i32, end: end };
+      }
+      pos += 1;
+    }
+    return null;
+  }
+
+  // Returns all non-overlapping matches in `text`. Advances by >= 1 byte on zero-length matches.
+  findAll(text: String): Vector<RegexMatch> {
+    let results = new Vector<RegexMatch>(8);
+    let pos: isize = 0;
+    let textLen = text.len;
+    while (pos <= textLen) {
+      let e = this.findEnd(text, pos);
+      if (e >= 0) {
+        results.push(RegexMatch { start: pos as i32, end: e });
+        let endIdx = e as isize;
+        if (endIdx > pos) {
+          pos = endIdx;
+        } else {
+          pos = endIdx + 1;
+        }
+      } else {
+        pos += 1;
+      }
+    }
+    return results;
+  }
+
+  // Replaces the first match in `text` with `replacement`.
+  replace(text: String, replacement: String): String {
+    let m = this.findMatch(text);
+    if (m == null) return text;
+    let start = m.start as isize;
+    let end = m.end as isize;
+    let out = new ByteBuffer(text.len - (end - start) + replacement.len);
+    if (start > 0) out.writeView(text.slice(0, start));
+    if (replacement.len > 0) out.writeView(replacement);
+    if (end < text.len) out.writeView(text.slice(end, text.len));
+    return out.toView();
+  }
+
+  // Replaces all non-overlapping matches in `text` with `replacement`.
+  replaceAll(text: String, replacement: String): String {
+    let matches = this.findAll(text);
+    if (matches.len == 0) return text;
+    let out = new ByteBuffer(text.len + matches.len * replacement.len);
+    let cursor: isize = 0;
+    for (let i: isize = 0; i < matches.len; i += 1) {
+      let m = matches.get(i);
+      let start = m.start as isize;
+      let end = m.end as isize;
+      if (start > cursor) out.writeView(text.slice(cursor, start));
+      if (replacement.len > 0) out.writeView(replacement);
+      cursor = end;
+    }
+    if (cursor < text.len) out.writeView(text.slice(cursor, text.len));
+    return out.toView();
+  }
+
+  // Splits `text` on all non-overlapping matches of the pattern.
+  split(text: String): Vector<String> {
+    let matches = this.findAll(text);
+    let parts = new Vector<String>(matches.len + 1);
+    let cursor: isize = 0;
+    for (let i: isize = 0; i < matches.len; i += 1) {
+      let m = matches.get(i);
+      let start = m.start as isize;
+      let end = m.end as isize;
+      parts.push(text.slice(cursor, start));
+      cursor = end;
+    }
+    parts.push(text.slice(cursor, text.len));
+    return parts;
   }
 }
 

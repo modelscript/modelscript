@@ -1,0 +1,336 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// UTC calendar date and time (`DateTime`) with O(1) Howard Hinnant civil calendar conversion
+// and ISO-8601 formatting/parsing.
+import { Error, ErrorKind } from "@modelscript/std/core/error";
+import { Eq, Ord } from "@modelscript/std/core/ops";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { String } from "@modelscript/std/text/string";
+import { StringView } from "@modelscript/std/text/string-view";
+
+const SECONDS_PER_DAY: i64 = 86400 as i64;
+const SECONDS_PER_HOUR: i64 = 3600 as i64;
+const SECONDS_PER_MINUTE: i64 = 60 as i64;
+const MILLIS_PER_SECOND: i64 = 1000 as i64;
+
+function dtErr(msg: u8*): Error {
+  return Error.withMessage(ErrorKind.InvalidInput, 0, StringView.fromCString(msg as usize));
+}
+
+export function isLeapYear(year: i32): bool {
+  return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+}
+
+export function daysInMonth(year: i32, month: i32): i32 {
+  if (month == 2) return 29 if isLeapYear(year) else 28;
+  if (month == 4 || month == 6 || month == 9 || month == 11) return 30;
+  if (month >= 1 && month <= 12) return 31;
+  return 0;
+}
+
+// Howard Hinnant's O(1) days-since-1970-01-01 from proleptic Gregorian date.
+function daysFromCivil(year: i32, month: i32, day: i32): i64 {
+  let y = (year as i64) - (1 as i64 if month <= 2 else 0 as i64);
+  let era = (y if y >= (0 as i64) else y - (399 as i64)) / (400 as i64);
+  let yoe = y - era * (400 as i64); // [0, 399]
+  let m = month as i64;
+  let d = day as i64;
+  let mp = m + (-3 as i64 if m > (2 as i64) else 9 as i64); // [0, 11]
+  let doy = ((153 as i64) * mp + (2 as i64)) / (5 as i64) + d - (1 as i64); // [0, 365]
+  let doe = yoe * (365 as i64) + yoe / (4 as i64) - yoe / (100 as i64) + doy; // [0, 146096]
+  return era * (146097 as i64) + doe - (719468 as i64);
+}
+
+// Howard Hinnant's O(1) proleptic Gregorian date from days-since-1970-01-01.
+function civilFromDays(z: i64, hour: i32, minute: i32, second: i32, millisecond: i32): DateTime {
+  let zz = z + (719468 as i64);
+  let era = (zz if zz >= (0 as i64) else zz - (146096 as i64)) / (146097 as i64);
+  let doe = zz - era * (146097 as i64); // [0, 146096]
+  let yoe = (doe - doe / (1460 as i64) + doe / (36524 as i64) - doe / (146096 as i64)) / (365 as i64); // [0, 399]
+  let y = yoe + era * (400 as i64);
+  let doy = doe - ((365 as i64) * yoe + yoe / (4 as i64) - yoe / (100 as i64)); // [0, 365]
+  let mp = ((5 as i64) * doy + (2 as i64)) / (153 as i64); // [0, 11]
+  let d = doy - ((153 as i64) * mp + (2 as i64)) / (5 as i64) + (1 as i64); // [1, 31]
+  let m = mp + (3 as i64 if mp < (10 as i64) else -9 as i64); // [1, 12]
+  let year = (y + (1 as i64 if m <= (2 as i64) else 0 as i64)) as i32;
+  return DateTime {
+    year: year,
+    month: m as i32,
+    day: d as i32,
+    hour: hour,
+    minute: minute,
+    second: second,
+    millisecond: millisecond,
+  };
+}
+
+function writePadded(buf: ByteBuffer, value: i32, width: i32): void {
+  let v = value;
+  let divisor = 1;
+  let i = 1;
+  while (i < width) {
+    divisor = divisor * 10;
+    i += 1;
+  }
+  while (divisor > 0) {
+    buf.writeByte(48 + ((v / divisor) % 10));
+    divisor = divisor / 10;
+  }
+}
+
+function parseDigits(s: StringView, pos: isize, count: isize): i32 throws Error {
+  if (pos < 0 || pos + count > s.len) {
+    throw dtErr("datetime: unexpected end of ISO-8601 string" as u8*);
+  }
+  let acc = 0;
+  for (let i: isize = 0; i < count; i += 1) {
+    let b = s.data[pos + i] as i32;
+    if (b < 48 || b > 57) {
+      throw dtErr("datetime: expected digit in ISO-8601 string" as u8*);
+    }
+    acc = acc * 10 + (b - 48);
+  }
+  return acc;
+}
+
+export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
+  year: i32;
+  month: i32;
+  day: i32;
+  hour: i32;
+  minute: i32;
+  second: i32;
+  millisecond: i32;
+
+  static utc(year: i32, month: i32, day: i32, hour: i32, minute: i32, second: i32, millisecond: i32 = 0): DateTime throws Error {
+    if (month < 1 || month > 12) throw dtErr("datetime: month out of range (1..12)" as u8*);
+    let maxDay = daysInMonth(year, month);
+    if (day < 1 || day > maxDay) throw dtErr("datetime: day out of range for month" as u8*);
+    if (hour < 0 || hour > 23) throw dtErr("datetime: hour out of range (0..23)" as u8*);
+    if (minute < 0 || minute > 59) throw dtErr("datetime: minute out of range (0..59)" as u8*);
+    if (second < 0 || second > 59) throw dtErr("datetime: second out of range (0..59)" as u8*);
+    if (millisecond < 0 || millisecond > 999) throw dtErr("datetime: millisecond out of range (0..999)" as u8*);
+    return DateTime {
+      year: year,
+      month: month,
+      day: day,
+      hour: hour,
+      minute: minute,
+      second: second,
+      millisecond: millisecond,
+    };
+  }
+
+  static fromUnixSeconds(secs: i64): DateTime {
+    let days = secs / SECONDS_PER_DAY;
+    let rem = secs % SECONDS_PER_DAY;
+    if (rem < (0 as i64)) {
+      rem = rem + SECONDS_PER_DAY;
+      days = days - (1 as i64);
+    }
+    let hour = (rem / SECONDS_PER_HOUR) as i32;
+    let remMin = rem % SECONDS_PER_HOUR;
+    let minute = (remMin / SECONDS_PER_MINUTE) as i32;
+    let second = (remMin % SECONDS_PER_MINUTE) as i32;
+    return civilFromDays(days, hour, minute, second, 0);
+  }
+
+  static fromUnixMillis(ms: i64): DateTime {
+    let secs = ms / MILLIS_PER_SECOND;
+    let millis = ms % MILLIS_PER_SECOND;
+    if (millis < (0 as i64)) {
+      millis = millis + MILLIS_PER_SECOND;
+      secs = secs - (1 as i64);
+    }
+    let dt = DateTime.fromUnixSeconds(secs);
+    dt.millisecond = millis as i32;
+    return dt;
+  }
+
+  static parseIso8601(s: StringView): DateTime throws Error {
+    let pos: isize = 0;
+    let negYear = false;
+    if (pos < s.len && s.data[pos] == 45u8) {
+      negYear = true;
+      pos += 1;
+    }
+    let rawYear = parseDigits(s, pos, 4);
+    let year = -rawYear if negYear else rawYear;
+    pos += 4;
+
+    if (pos >= s.len || s.data[pos] != 45u8) throw dtErr("datetime: expected '-' after year" as u8*);
+    pos += 1;
+    let month = parseDigits(s, pos, 2);
+    pos += 2;
+
+    if (pos >= s.len || s.data[pos] != 45u8) throw dtErr("datetime: expected '-' after month" as u8*);
+    pos += 1;
+    let day = parseDigits(s, pos, 2);
+    pos += 2;
+
+    if (pos >= s.len || (s.data[pos] != 84u8 && s.data[pos] != 116u8)) {
+      throw dtErr("datetime: expected 'T' separator" as u8*);
+    }
+    pos += 1;
+    let hour = parseDigits(s, pos, 2);
+    pos += 2;
+
+    if (pos >= s.len || s.data[pos] != 58u8) throw dtErr("datetime: expected ':' after hour" as u8*);
+    pos += 1;
+    let minute = parseDigits(s, pos, 2);
+    pos += 2;
+
+    if (pos >= s.len || s.data[pos] != 58u8) throw dtErr("datetime: expected ':' after minute" as u8*);
+    pos += 1;
+    let second = parseDigits(s, pos, 2);
+    pos += 2;
+
+    let millisecond = 0;
+    if (pos < s.len && s.data[pos] == 46u8) {
+      pos += 1;
+      let fracCount = 0;
+      let scale = 100;
+      while (pos < s.len && s.data[pos] >= 48u8 && s.data[pos] <= 57u8) {
+        let d = (s.data[pos] as i32) - 48;
+        if (scale > 0) {
+          millisecond += d * scale;
+          scale = scale / 10;
+        }
+        fracCount += 1;
+        pos += 1;
+      }
+      if (fracCount == 0) throw dtErr("datetime: expected fractional digits after '.'" as u8*);
+    }
+
+    if (pos >= s.len) throw dtErr("datetime: missing timezone offset" as u8*);
+    let offsetSeconds: i64 = 0 as i64;
+    let tz = s.data[pos] as i32;
+    if (tz == 90 || tz == 122) {
+      // 'Z' / 'z'
+      pos += 1;
+    } else if (tz == 43 || tz == 45) {
+      // '+' / '-'
+      let sign: i64 = 1 as i64 if tz == 43 else -1 as i64;
+      pos += 1;
+      let tzHour = parseDigits(s, pos, 2);
+      pos += 2;
+      if (pos >= s.len || s.data[pos] != 58u8) throw dtErr("datetime: expected ':' in timezone offset" as u8*);
+      pos += 1;
+      let tzMin = parseDigits(s, pos, 2);
+      pos += 2;
+      if (tzHour > 23 || tzMin > 59) throw dtErr("datetime: timezone offset out of range" as u8*);
+      offsetSeconds = sign * ((tzHour as i64) * SECONDS_PER_HOUR + (tzMin as i64) * SECONDS_PER_MINUTE);
+    } else {
+      throw dtErr("datetime: invalid timezone designator" as u8*);
+    }
+
+    if (pos != s.len) throw dtErr("datetime: unexpected trailing characters" as u8*);
+
+    let local = DateTime.utc(year, month, day, hour, minute, second, millisecond);
+    if (offsetSeconds == (0 as i64)) return local;
+    let utcMs = local.toUnixMillis() - offsetSeconds * MILLIS_PER_SECOND;
+    return DateTime.fromUnixMillis(utcMs);
+  }
+
+  equals(other: DateTime): bool {
+    return this.year == other.year &&
+      this.month == other.month &&
+      this.day == other.day &&
+      this.hour == other.hour &&
+      this.minute == other.minute &&
+      this.second == other.second &&
+      this.millisecond == other.millisecond;
+  }
+
+  compare(other: DateTime): i32 {
+    if (this.year != other.year) return -1 if this.year < other.year else 1;
+    if (this.month != other.month) return -1 if this.month < other.month else 1;
+    if (this.day != other.day) return -1 if this.day < other.day else 1;
+    if (this.hour != other.hour) return -1 if this.hour < other.hour else 1;
+    if (this.minute != other.minute) return -1 if this.minute < other.minute else 1;
+    if (this.second != other.second) return -1 if this.second < other.second else 1;
+    if (this.millisecond != other.millisecond) return -1 if this.millisecond < other.millisecond else 1;
+    return 0;
+  }
+
+  toUnixSeconds(): i64 {
+    let days = daysFromCivil(this.year, this.month, this.day);
+    return days * SECONDS_PER_DAY +
+      (this.hour as i64) * SECONDS_PER_HOUR +
+      (this.minute as i64) * SECONDS_PER_MINUTE +
+      (this.second as i64);
+  }
+
+  toUnixMillis(): i64 {
+    return this.toUnixSeconds() * MILLIS_PER_SECOND + (this.millisecond as i64);
+  }
+
+  // Returns 0 = Sunday, 1 = Monday, ..., 6 = Saturday.
+  dayOfWeek(): i32 {
+    let days = daysFromCivil(this.year, this.month, this.day);
+    let w = (days + (4 as i64)) % (7 as i64);
+    if (w < (0 as i64)) w = w + (7 as i64);
+    return w as i32;
+  }
+
+  addSeconds(delta: i64): DateTime {
+    let ms = this.toUnixMillis() + delta * MILLIS_PER_SECOND;
+    return DateTime.fromUnixMillis(ms);
+  }
+
+  addDays(days: i64): DateTime {
+    let newDays = daysFromCivil(this.year, this.month, this.day) + days;
+    return civilFromDays(newDays, this.hour, this.minute, this.second, this.millisecond);
+  }
+
+  formatIso8601(): String {
+    let buf = new ByteBuffer(24);
+    if (this.year < 0) {
+      buf.writeByte(45);
+      let y = -this.year;
+      if (y < 10000) writePadded(buf, y, 4);
+      else buf.writeDecimalI32(y);
+    } else {
+      if (this.year < 10000) writePadded(buf, this.year, 4);
+      else buf.writeDecimalI32(this.year);
+    }
+    buf.writeByte(45);
+    writePadded(buf, this.month, 2);
+    buf.writeByte(45);
+    writePadded(buf, this.day, 2);
+    buf.writeByte(84);
+    writePadded(buf, this.hour, 2);
+    buf.writeByte(58);
+    writePadded(buf, this.minute, 2);
+    buf.writeByte(58);
+    writePadded(buf, this.second, 2);
+    buf.writeByte(90);
+    return buf.toView();
+  }
+
+  formatIso8601Millis(): String {
+    let buf = new ByteBuffer(28);
+    if (this.year < 0) {
+      buf.writeByte(45);
+      let y = -this.year;
+      if (y < 10000) writePadded(buf, y, 4);
+      else buf.writeDecimalI32(y);
+    } else {
+      if (this.year < 10000) writePadded(buf, this.year, 4);
+      else buf.writeDecimalI32(this.year);
+    }
+    buf.writeByte(45);
+    writePadded(buf, this.month, 2);
+    buf.writeByte(45);
+    writePadded(buf, this.day, 2);
+    buf.writeByte(84);
+    writePadded(buf, this.hour, 2);
+    buf.writeByte(58);
+    writePadded(buf, this.minute, 2);
+    buf.writeByte(58);
+    writePadded(buf, this.second, 2);
+    buf.writeByte(46);
+    writePadded(buf, this.millisecond, 3);
+    buf.writeByte(90);
+    return buf.toView();
+  }
+}

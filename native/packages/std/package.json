@@ -18,6 +18,8 @@
     "./http": "./src/http/index.ms",
     "./net": "./src/net/index.ms",
     "./regex": "./src/regex/index.ms",
+    "./time": "./src/time/index.ms",
+    "./compress": "./src/compress/index.ms",
     "./sync": "./src/sync/index.ms",
     "./sys": "./src/sys/index.ms",
     "./sym": "./src/sym/index.ms",

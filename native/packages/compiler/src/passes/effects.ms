@@ -13,7 +13,7 @@
 //   - Shorthand annotations: `@no_alloc`, `@no_throws`, `@no_block`, `@no_unsafe`, `@isr_safe`, `@pure`
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind } from "../ir/ast";
 import { diagErrorAtFileId } from "../diag";
 import { TK_STAR } from "../parse/tokens";
@@ -46,18 +46,10 @@ const REQ_SRC_MODULE: i32 = 6;
 
 const MAX_SCAN_DEPTH: i32 = 128;
 
-function svEqLit(sv: StringView, lit: u8*, litLen: i32): bool {
-  return sv.len == (litLen as isize) && bytesSliceEqual(sv.data as usize, sv.len as i32, lit as usize, litLen);
-}
-
-function nodeNameEq(n: AstNode, lit: u8*, litLen: i32): bool {
-  return n.nameLen == litLen && bytesSliceEqual(n.namePtr, n.nameLen, lit as usize, litLen);
-}
-
 function isPtrTypeNode(ty: AstNode?): bool {
   if (ty == null) return false;
   if (ty.kind != NodeKind.TypeNamed) return false;
-  return nodeNameEq(ty, "ptr" as u8*, 3);
+  return ty.nameView() == "ptr";
 }
 
 function unwrapEffectTypeNode(ty: AstNode?): AstNode? {
@@ -66,10 +58,8 @@ function unwrapEffectTypeNode(ty: AstNode?): AstNode? {
   while (cur != null && steps < 4) {
     let c = cur;
     if (c.kind == NodeKind.TypeNamed && c.firstChild != null) {
-      if (
-        nodeNameEq(c, "opt" as u8*, 3) ||
-        nodeNameEq(c, "ptr" as u8*, 3)
-      ) {
+      let cn = c.nameView();
+      if (cn == "opt" || cn == "ptr") {
         cur = c.firstChild;
         steps += 1;
         continue;
@@ -80,71 +70,100 @@ function unwrapEffectTypeNode(ty: AstNode?): AstNode? {
   return cur;
 }
 
-function parseEffectIdent(sv: StringView): i32 {
-  if (svEqLit(sv, "no_alloc" as u8*, 8)) return EFF_NO_ALLOC;
-  if (svEqLit(sv, "no_throws" as u8*, 9)) return EFF_NO_THROWS;
-  if (svEqLit(sv, "no_block" as u8*, 8)) return EFF_NO_BLOCK;
-  if (svEqLit(sv, "no_unsafe" as u8*, 9)) return EFF_NO_UNSAFE;
-  if (svEqLit(sv, "isr_safe" as u8*, 8)) return EFF_ISR_SAFE;
-  if (svEqLit(sv, "pure" as u8*, 4)) return EFF_PURE;
-  return -1;
+function parseEffectIdent(sv: String): i32 {
+  switch (sv) {
+    case "no_alloc":
+      return EFF_NO_ALLOC;
+    case "no_throws":
+      return EFF_NO_THROWS;
+    case "no_block":
+      return EFF_NO_BLOCK;
+    case "no_unsafe":
+      return EFF_NO_UNSAFE;
+    case "isr_safe":
+      return EFF_ISR_SAFE;
+    case "pure":
+      return EFF_PURE;
+    default:
+      return -1;
+  }
 }
 
-function parseProfileIdent(sv: StringView): i32 {
-  if (svEqLit(sv, "realtime" as u8*, 8)) return PROFILE_REALTIME;
-  if (svEqLit(sv, "kernel" as u8*, 6)) return PROFILE_KERNEL;
-  if (svEqLit(sv, "embedded" as u8*, 8)) return PROFILE_EMBEDDED;
-  if (svEqLit(sv, "pure" as u8*, 4)) return PROFILE_PURE;
-  if (svEqLit(sv, "server" as u8*, 6)) return PROFILE_SERVER;
-  return -1;
+function parseProfileIdent(sv: String): i32 {
+  switch (sv) {
+    case "realtime":
+      return PROFILE_REALTIME;
+    case "kernel":
+      return PROFILE_KERNEL;
+    case "embedded":
+      return PROFILE_EMBEDDED;
+    case "pure":
+      return PROFILE_PURE;
+    case "server":
+      return PROFILE_SERVER;
+    default:
+      return -1;
+  }
 }
 
-function isDirectAllocFnName(name: StringView): bool {
-  if (svEqLit(name, "alloc" as u8*, 5)) return true;
-  if (svEqLit(name, "allocUninit" as u8*, 11)) return true;
-  if (svEqLit(name, "allocAligned" as u8*, 12)) return true;
-  if (svEqLit(name, "allocInPool" as u8*, 11)) return true;
-  if (svEqLit(name, "allocInPoolUninit" as u8*, 17)) return true;
-  if (svEqLit(name, "scratchAlloc" as u8*, 12)) return true;
-  if (svEqLit(name, "rcAlloc" as u8*, 7)) return true;
-  if (svEqLit(name, "Heap_allocate" as u8*, 13)) return true;
-  if (svEqLit(name, "Arena_allocate" as u8*, 14)) return true;
-  return false;
+function isDirectAllocFnName(name: String): bool {
+  switch (name) {
+    case "alloc":
+    case "allocUninit":
+    case "allocAligned":
+    case "allocInPool":
+    case "allocInPoolUninit":
+    case "scratchAlloc":
+    case "rcAlloc":
+    case "Heap_allocate":
+    case "Arena_allocate":
+      return true;
+    default:
+      return false;
+  }
 }
 
-function isDirectBlockFnName(name: StringView): bool {
-  if (svEqLit(name, "atomicWait32" as u8*, 12)) return true;
-  if (svEqLit(name, "atomicWait64" as u8*, 12)) return true;
-  if (svEqLit(name, "threadYield" as u8*, 11)) return true;
-  if (svEqLit(name, "threadJoin" as u8*, 10)) return true;
-  if (svEqLit(name, "sleep" as u8*, 5)) return true;
-  if (svEqLit(name, "sleepMs" as u8*, 7)) return true;
-  if (svEqLit(name, "futexWait" as u8*, 9)) return true;
-  if (svEqLit(name, "palSleep" as u8*, 8)) return true;
-  if (svEqLit(name, "palWait" as u8*, 7)) return true;
-  if (svEqLit(name, "palLock" as u8*, 7)) return true;
-  if (svEqLit(name, "Mutex_lock" as u8*, 10)) return true;
-  if (svEqLit(name, "RwLock_lockRead" as u8*, 15)) return true;
-  if (svEqLit(name, "RwLock_lockWrite" as u8*, 16)) return true;
-  if (svEqLit(name, "Condvar_wait" as u8*, 12)) return true;
-  if (svEqLit(name, "Semaphore_acquire" as u8*, 17)) return true;
-  return false;
+function isDirectBlockFnName(name: String): bool {
+  switch (name) {
+    case "atomicWait32":
+    case "atomicWait64":
+    case "threadYield":
+    case "threadJoin":
+    case "sleep":
+    case "sleepMs":
+    case "futexWait":
+    case "palSleep":
+    case "palWait":
+    case "palLock":
+    case "Mutex_lock":
+    case "RwLock_lockRead":
+    case "RwLock_lockWrite":
+    case "Condvar_wait":
+    case "Semaphore_acquire":
+      return true;
+    default:
+      return false;
+  }
 }
 
-function isDirectUnsafeFnName(name: StringView): bool {
-  if (svEqLit(name, "volatileLoad" as u8*, 12)) return true;
-  if (svEqLit(name, "volatileStore" as u8*, 13)) return true;
-  if (svEqLit(name, "load" as u8*, 4)) return true;
-  if (svEqLit(name, "store" as u8*, 5)) return true;
-  if (svEqLit(name, "load8" as u8*, 5)) return true;
-  if (svEqLit(name, "load16" as u8*, 6)) return true;
-  if (svEqLit(name, "load32" as u8*, 6)) return true;
-  if (svEqLit(name, "load64" as u8*, 6)) return true;
-  if (svEqLit(name, "store8" as u8*, 6)) return true;
-  if (svEqLit(name, "store16" as u8*, 7)) return true;
-  if (svEqLit(name, "store32" as u8*, 7)) return true;
-  if (svEqLit(name, "store64" as u8*, 7)) return true;
-  return false;
+function isDirectUnsafeFnName(name: String): bool {
+  switch (name) {
+    case "volatileLoad":
+    case "volatileStore":
+    case "load":
+    case "store":
+    case "load8":
+    case "load16":
+    case "load32":
+    case "load64":
+    case "store8":
+    case "store16":
+    case "store32":
+    case "store64":
+      return true;
+    default:
+      return false;
+  }
 }
 
 class EffectFnEntry {
@@ -335,21 +354,27 @@ class EffectChecker {
     return null;
   }
 
-  private checkDirectMemberEffect(typePtr: usize, typeLen: i32, mName: StringView, entry: EffectFnEntry): void {
-    if (
-      svEqLit(mName, "allocate" as u8*, 8) &&
-      (bytesSliceEqual(typePtr, typeLen, "Heap" as usize, 4) || bytesSliceEqual(typePtr, typeLen, "Arena" as usize, 5))
-    ) {
+  private checkDirectMemberEffect(typePtr: usize, typeLen: i32, mName: String, entry: EffectFnEntry): void {
+    let tName = String.new(typePtr, typeLen as isize);
+    if (mName == "allocate" && (tName == "Heap" || tName == "Arena")) {
       entry.directHas = entry.directHas | EFF_NO_ALLOC;
     }
-    if (
-      (svEqLit(mName, "lock" as u8*, 4) && bytesSliceEqual(typePtr, typeLen, "Mutex" as usize, 5)) ||
-      (svEqLit(mName, "lockRead" as u8*, 8) && bytesSliceEqual(typePtr, typeLen, "RwLock" as usize, 6)) ||
-      (svEqLit(mName, "lockWrite" as u8*, 9) && bytesSliceEqual(typePtr, typeLen, "RwLock" as usize, 6)) ||
-      (svEqLit(mName, "wait" as u8*, 4) && bytesSliceEqual(typePtr, typeLen, "Condvar" as usize, 7)) ||
-      (svEqLit(mName, "acquire" as u8*, 7) && bytesSliceEqual(typePtr, typeLen, "Semaphore" as usize, 9))
-    ) {
-      entry.directHas = entry.directHas | EFF_NO_BLOCK;
+    switch (mName) {
+      case "lock":
+        if (tName == "Mutex") entry.directHas = entry.directHas | EFF_NO_BLOCK;
+        break;
+      case "lockRead":
+      case "lockWrite":
+        if (tName == "RwLock") entry.directHas = entry.directHas | EFF_NO_BLOCK;
+        break;
+      case "wait":
+        if (tName == "Condvar") entry.directHas = entry.directHas | EFF_NO_BLOCK;
+        break;
+      case "acquire":
+        if (tName == "Semaphore") entry.directHas = entry.directHas | EFF_NO_BLOCK;
+        break;
+      default:
+        break;
     }
   }
 
@@ -361,7 +386,7 @@ class EffectChecker {
     }
     if (expr.kind == NodeKind.Call) {
       let cal = expr.left;
-      if (cal != null && cal.kind == NodeKind.Member && nodeNameEq(cal, "new" as u8*, 3)) {
+      if (cal != null && cal.kind == NodeKind.Member && cal.nameView() == "new") {
         let b = cal.left;
         if (b != null && b.kind == NodeKind.Ident && b.nameLen > 0 && this.isClassOrStructDecl(b.namePtr, b.nameLen)) {
           return b;
@@ -444,100 +469,109 @@ class EffectChecker {
     while (cur != null) {
       let an = cur;
       if (an.kind == NodeKind.Annotation) {
-        if (nodeNameEq(an, "effects" as u8*, 7)) {
-          let arg = an.firstChild;
-          while (arg != null) {
-            if (arg.kind == NodeKind.Ident) {
-              let eff = parseEffectIdent(arg.nameView());
-              if (eff < 0) {
+        switch (an.nameView()) {
+          case "effects":
+            let effArg = an.firstChild;
+            while (effArg != null) {
+              if (effArg.kind == NodeKind.Ident) {
+                let eff = parseEffectIdent(effArg.nameView());
+                if (eff < 0) {
+                  let mb = new ByteBuffer(96);
+                  mb.writeString("unknown effect '" as u8*);
+                  mb.writeView(effArg.nameView());
+                  mb.writeString("' in @effects(...)" as u8*);
+                  diagErrorAtFileId(an.fileId, an.line, an.col, mb.toView());
+                } else {
+                  this.applyConstraint(entry, eff, REQ_SRC_EFFECTS, effArg.namePtr, effArg.nameLen);
+                }
+              }
+              effArg = effArg.next;
+            }
+            break;
+          case "profile":
+            let profArg = an.firstChild;
+            if (profArg != null && profArg.kind == NodeKind.Ident) {
+              let prof = parseProfileIdent(profArg.nameView());
+              if (prof < 0) {
                 let mb = new ByteBuffer(96);
-                mb.writeString("unknown effect '" as u8*);
-                mb.writeView(arg.nameView());
-                mb.writeString("' in @effects(...)" as u8*);
+                mb.writeString("unknown profile '" as u8*);
+                mb.writeView(profArg.nameView());
+                mb.writeString("' in @profile(...); expected realtime, kernel, embedded, pure, or server" as u8*);
                 diagErrorAtFileId(an.fileId, an.line, an.col, mb.toView());
               } else {
-                this.applyConstraint(entry, eff, REQ_SRC_EFFECTS, arg.namePtr, arg.nameLen);
+                this.applyConstraint(entry, prof, REQ_SRC_PROFILE, profArg.namePtr, profArg.nameLen);
               }
-            }
-            arg = arg.next;
-          }
-        } else if (nodeNameEq(an, "profile" as u8*, 7)) {
-          let arg = an.firstChild;
-          if (arg != null && arg.kind == NodeKind.Ident) {
-            let prof = parseProfileIdent(arg.nameView());
-            if (prof < 0) {
-              let mb = new ByteBuffer(96);
-              mb.writeString("unknown profile '" as u8*);
-              mb.writeView(arg.nameView());
-              mb.writeString("' in @profile(...); expected realtime, kernel, embedded, pure, or server" as u8*);
-              diagErrorAtFileId(an.fileId, an.line, an.col, mb.toView());
-            } else {
-              this.applyConstraint(entry, prof, REQ_SRC_PROFILE, arg.namePtr, arg.nameLen);
-            }
-          } else if (an.extLen > 0) {
-            let sv = an.extView();
-            let prof = parseProfileIdent(sv);
-            if (prof < 0) {
-              let mb = new ByteBuffer(96);
-              mb.writeString("unknown profile '" as u8*);
-              mb.writeView(sv);
-              mb.writeString("' in @profile(...); expected realtime, kernel, embedded, pure, or server" as u8*);
-              diagErrorAtFileId(an.fileId, an.line, an.col, mb.toView());
-            } else {
-              this.applyConstraint(entry, prof, REQ_SRC_PROFILE, an.extPtr, an.extLen);
-            }
-          } else {
-            diagErrorAtFileId(
-              an.fileId,
-              an.line,
-              an.col,
-              StringView.fromCString("@profile expects a profile name (realtime, kernel, embedded, pure, or server)" as usize)
-            );
-          }
-        } else if (nodeNameEq(an, "interrupt" as u8*, 9)) {
-          this.applyConstraint(entry, EFF_ISR_SAFE, REQ_SRC_INTERRUPT, "interrupt" as usize, 9);
-        } else if (nodeNameEq(an, "task" as u8*, 4)) {
-          let arg = an.firstChild;
-          while (arg != null) {
-            if (arg.kind == NodeKind.Ident) {
-              let eff = parseEffectIdent(arg.nameView());
-              if (eff >= 0) {
-                this.applyConstraint(entry, eff, REQ_SRC_TASK, arg.namePtr, arg.nameLen);
+            } else if (an.extLen > 0) {
+              let sv = an.extView();
+              let prof = parseProfileIdent(sv);
+              if (prof < 0) {
+                let mb = new ByteBuffer(96);
+                mb.writeString("unknown profile '" as u8*);
+                mb.writeView(sv);
+                mb.writeString("' in @profile(...); expected realtime, kernel, embedded, pure, or server" as u8*);
+                diagErrorAtFileId(an.fileId, an.line, an.col, mb.toView());
               } else {
-                let prof = parseProfileIdent(arg.nameView());
-                if (prof >= 0) {
-                  this.applyConstraint(entry, prof, REQ_SRC_TASK, arg.namePtr, arg.nameLen);
-                }
+                this.applyConstraint(entry, prof, REQ_SRC_PROFILE, an.extPtr, an.extLen);
               }
-            } else if (arg.kind == NodeKind.Prop && nodeNameEq(arg, "profile" as u8*, 7)) {
-              let r = arg.right;
-              if (r != null && r.kind == NodeKind.Ident) {
-                let prof = parseProfileIdent(r.nameView());
-                if (prof >= 0) {
-                  this.applyConstraint(entry, prof, REQ_SRC_TASK, r.namePtr, r.nameLen);
-                } else {
-                  let mb = new ByteBuffer(96);
-                  mb.writeString("unknown profile '" as u8*);
-                  mb.writeView(r.nameView());
-                  mb.writeString("' in @task(profile: ...)" as u8*);
-                  diagErrorAtFileId(an.fileId, an.line, an.col, mb.toView());
-                }
-              }
+            } else {
+              let profMsg: String = "@profile expects a profile name (realtime, kernel, embedded, pure, or server)";
+              diagErrorAtFileId(an.fileId, an.line, an.col, profMsg);
             }
-            arg = arg.next;
-          }
-        } else if (nodeNameEq(an, "no_alloc" as u8*, 8)) {
-          this.applyConstraint(entry, EFF_NO_ALLOC, REQ_SRC_SHORTHAND, "no_alloc" as usize, 8);
-        } else if (nodeNameEq(an, "no_throws" as u8*, 9)) {
-          this.applyConstraint(entry, EFF_NO_THROWS, REQ_SRC_SHORTHAND, "no_throws" as usize, 9);
-        } else if (nodeNameEq(an, "no_block" as u8*, 8)) {
-          this.applyConstraint(entry, EFF_NO_BLOCK, REQ_SRC_SHORTHAND, "no_block" as usize, 8);
-        } else if (nodeNameEq(an, "no_unsafe" as u8*, 9)) {
-          this.applyConstraint(entry, EFF_NO_UNSAFE, REQ_SRC_SHORTHAND, "no_unsafe" as usize, 9);
-        } else if (nodeNameEq(an, "isr_safe" as u8*, 8)) {
-          this.applyConstraint(entry, EFF_ISR_SAFE, REQ_SRC_SHORTHAND, "isr_safe" as usize, 8);
-        } else if (nodeNameEq(an, "pure" as u8*, 4)) {
-          this.applyConstraint(entry, EFF_PURE, REQ_SRC_SHORTHAND, "pure" as usize, 4);
+            break;
+          case "interrupt":
+            this.applyConstraint(entry, EFF_ISR_SAFE, REQ_SRC_INTERRUPT, "interrupt" as usize, 9);
+            break;
+          case "task":
+            let taskArg = an.firstChild;
+            while (taskArg != null) {
+              if (taskArg.kind == NodeKind.Ident) {
+                let eff = parseEffectIdent(taskArg.nameView());
+                if (eff >= 0) {
+                  this.applyConstraint(entry, eff, REQ_SRC_TASK, taskArg.namePtr, taskArg.nameLen);
+                } else {
+                  let prof = parseProfileIdent(taskArg.nameView());
+                  if (prof >= 0) {
+                    this.applyConstraint(entry, prof, REQ_SRC_TASK, taskArg.namePtr, taskArg.nameLen);
+                  }
+                }
+              } else if (taskArg.kind == NodeKind.Prop && taskArg.nameView() == "profile") {
+                let r = taskArg.right;
+                if (r != null && r.kind == NodeKind.Ident) {
+                  let prof = parseProfileIdent(r.nameView());
+                  if (prof >= 0) {
+                    this.applyConstraint(entry, prof, REQ_SRC_TASK, r.namePtr, r.nameLen);
+                  } else {
+                    let mb = new ByteBuffer(96);
+                    mb.writeString("unknown profile '" as u8*);
+                    mb.writeView(r.nameView());
+                    mb.writeString("' in @task(profile: ...)" as u8*);
+                    diagErrorAtFileId(an.fileId, an.line, an.col, mb.toView());
+                  }
+                }
+              }
+              taskArg = taskArg.next;
+            }
+            break;
+          case "no_alloc":
+            this.applyConstraint(entry, EFF_NO_ALLOC, REQ_SRC_SHORTHAND, "no_alloc" as usize, 8);
+            break;
+          case "no_throws":
+            this.applyConstraint(entry, EFF_NO_THROWS, REQ_SRC_SHORTHAND, "no_throws" as usize, 9);
+            break;
+          case "no_block":
+            this.applyConstraint(entry, EFF_NO_BLOCK, REQ_SRC_SHORTHAND, "no_block" as usize, 8);
+            break;
+          case "no_unsafe":
+            this.applyConstraint(entry, EFF_NO_UNSAFE, REQ_SRC_SHORTHAND, "no_unsafe" as usize, 9);
+            break;
+          case "isr_safe":
+            this.applyConstraint(entry, EFF_ISR_SAFE, REQ_SRC_SHORTHAND, "isr_safe" as usize, 8);
+            break;
+          case "pure":
+            this.applyConstraint(entry, EFF_PURE, REQ_SRC_SHORTHAND, "pure" as usize, 4);
+            break;
+          default:
+            break;
         }
       }
       cur = an.next;
@@ -545,255 +579,240 @@ class EffectChecker {
   }
 
   private parseTopModuleAnnotation(an: AstNode): void {
-    if (nodeNameEq(an, "module" as u8*, 6)) {
-      let arg = an.firstChild;
-      while (arg != null) {
-        if (arg.kind == NodeKind.Ident) {
-          let sv = arg.nameView();
-          let eff = parseEffectIdent(sv);
-          if (eff >= 0) {
-            this.modEffectsHead = new ModuleEffectEntry(an.fileId, eff, REQ_SRC_MODULE, arg.namePtr, arg.nameLen, this.modEffectsHead);
-          } else {
-            let prof = parseProfileIdent(sv);
-            if (prof >= 0) {
-              this.modEffectsHead = new ModuleEffectEntry(an.fileId, prof, REQ_SRC_MODULE, arg.namePtr, arg.nameLen, this.modEffectsHead);
+    switch (an.nameView()) {
+      case "module":
+        let modArg = an.firstChild;
+        while (modArg != null) {
+          if (modArg.kind == NodeKind.Ident) {
+            let sv = modArg.nameView();
+            let eff = parseEffectIdent(sv);
+            if (eff >= 0) {
+              this.modEffectsHead = new ModuleEffectEntry(an.fileId, eff, REQ_SRC_MODULE, modArg.namePtr, modArg.nameLen, this.modEffectsHead);
+            } else {
+              let prof = parseProfileIdent(sv);
+              if (prof >= 0) {
+                this.modEffectsHead = new ModuleEffectEntry(an.fileId, prof, REQ_SRC_MODULE, modArg.namePtr, modArg.nameLen, this.modEffectsHead);
+              }
             }
           }
+          modArg = modArg.next;
         }
-        arg = arg.next;
-      }
-    } else if (nodeNameEq(an, "profile" as u8*, 7)) {
-      let arg = an.firstChild;
-      if (arg != null && arg.kind == NodeKind.Ident) {
-        let prof = parseProfileIdent(arg.nameView());
-        if (prof >= 0) {
-          this.modEffectsHead = new ModuleEffectEntry(an.fileId, prof, REQ_SRC_PROFILE, arg.namePtr, arg.nameLen, this.modEffectsHead);
-        }
-      } else if (an.extLen > 0) {
-        let prof = parseProfileIdent(an.extView());
-        if (prof >= 0) {
-          this.modEffectsHead = new ModuleEffectEntry(an.fileId, prof, REQ_SRC_PROFILE, an.extPtr, an.extLen, this.modEffectsHead);
-        }
-      }
-    } else if (nodeNameEq(an, "effects" as u8*, 7)) {
-      let arg = an.firstChild;
-      while (arg != null) {
-        if (arg.kind == NodeKind.Ident) {
-          let eff = parseEffectIdent(arg.nameView());
-          if (eff >= 0) {
-            this.modEffectsHead = new ModuleEffectEntry(an.fileId, eff, REQ_SRC_EFFECTS, arg.namePtr, arg.nameLen, this.modEffectsHead);
+        break;
+      case "profile":
+        let profArg = an.firstChild;
+        if (profArg != null && profArg.kind == NodeKind.Ident) {
+          let prof = parseProfileIdent(profArg.nameView());
+          if (prof >= 0) {
+            this.modEffectsHead = new ModuleEffectEntry(an.fileId, prof, REQ_SRC_PROFILE, profArg.namePtr, profArg.nameLen, this.modEffectsHead);
+          }
+        } else if (an.extLen > 0) {
+          let prof = parseProfileIdent(an.extView());
+          if (prof >= 0) {
+            this.modEffectsHead = new ModuleEffectEntry(an.fileId, prof, REQ_SRC_PROFILE, an.extPtr, an.extLen, this.modEffectsHead);
           }
         }
-        arg = arg.next;
-      }
+        break;
+      case "effects":
+        let effArg = an.firstChild;
+        while (effArg != null) {
+          if (effArg.kind == NodeKind.Ident) {
+            let eff = parseEffectIdent(effArg.nameView());
+            if (eff >= 0) {
+              this.modEffectsHead = new ModuleEffectEntry(an.fileId, eff, REQ_SRC_EFFECTS, effArg.namePtr, effArg.nameLen, this.modEffectsHead);
+            }
+          }
+          effArg = effArg.next;
+        }
+        break;
+      default:
+        break;
     }
   }
 
   private checkGlobalWriteLhs(lhs: AstNode?, entry: EffectFnEntry, depth: i32): void {
     if (lhs == null || depth > 32) return;
-    let k = lhs.kind;
-    if (k == NodeKind.Ident) {
-      if (this.findLocal(lhs.namePtr, lhs.nameLen) == null && this.isGlobalName(lhs.namePtr, lhs.nameLen)) {
-        entry.directHas = entry.directHas | EFF_GLOBAL_WRITE;
-      }
-      return;
-    }
-    if (k == NodeKind.Member || k == NodeKind.OptMember || k == NodeKind.Index) {
-      this.checkGlobalWriteLhs(lhs.left, entry, depth + 1);
-      return;
+    switch (lhs.kind) {
+      case NodeKind.Ident:
+        if (this.findLocal(lhs.namePtr, lhs.nameLen) == null && this.isGlobalName(lhs.namePtr, lhs.nameLen)) {
+          entry.directHas = entry.directHas | EFF_GLOBAL_WRITE;
+        }
+        break;
+      case NodeKind.Member:
+      case NodeKind.OptMember:
+      case NodeKind.Index:
+        this.checkGlobalWriteLhs(lhs.left, entry, depth + 1);
+        break;
+      default:
+        break;
     }
   }
 
   private scanNode(node: AstNode?, entry: EffectFnEntry, depth: i32): void {
     if (node == null || depth > MAX_SCAN_DEPTH) return;
-    let k = node.kind;
-
-    if (k == NodeKind.Block) {
-      let savedLocals = this.localsHead;
-      let ch = node.firstChild;
-      while (ch != null) {
-        this.scanNode(ch, entry, depth + 1);
-        ch = ch.next;
-      }
-      this.localsHead = savedLocals;
-      return;
-    }
-
-    if (k == NodeKind.Let) {
-      this.scanNode(node.right, entry, depth + 1);
-      this.pushLocal(entry.fnNode, node.namePtr, node.nameLen, node.typeNode, node.right);
-      return;
-    }
-
-    if (k == NodeKind.Throw) {
-      entry.directHas = entry.directHas | EFF_NO_THROWS;
-      this.scanNode(node.left, entry, depth + 1);
-      return;
-    }
-
-    if (k == NodeKind.NewExpr) {
-      entry.directHas = entry.directHas | EFF_NO_ALLOC;
-      let nt = unwrapEffectTypeNode(node.typeNode);
-      if (nt != null && nt.kind == NodeKind.TypeNamed && nt.nameLen > 0) {
-        let ctor = this.findFnByTypeHierarchy(nt.namePtr, nt.nameLen, "constructor" as usize, 11);
-        if (ctor != null) this.addCallEdge(entry, ctor);
-      }
-      let arg = node.firstChild;
-      while (arg != null) {
-        this.scanNode(arg, entry, depth + 1);
-        arg = arg.next;
-      }
-      return;
-    }
-
-    if (k == NodeKind.RecordLit) {
-      let rid = node.left;
-      if (rid != null && rid.kind == NodeKind.Ident && rid.nameLen > 0) {
-        if (this.findClassDecl(rid.namePtr, rid.nameLen) != null) {
-          entry.directHas = entry.directHas | EFF_NO_ALLOC;
+    switch (node.kind) {
+      case NodeKind.Block:
+        let savedLocals = this.localsHead;
+        let ch = node.firstChild;
+        while (ch != null) {
+          this.scanNode(ch, entry, depth + 1);
+          ch = ch.next;
         }
-      } else if (node.nameLen > 0) {
-        if (this.findClassDecl(node.namePtr, node.nameLen) != null) {
-          entry.directHas = entry.directHas | EFF_NO_ALLOC;
+        this.localsHead = savedLocals;
+        break;
+      case NodeKind.Let:
+        this.scanNode(node.right, entry, depth + 1);
+        this.pushLocal(entry.fnNode, node.namePtr, node.nameLen, node.typeNode, node.right);
+        break;
+      case NodeKind.Throw:
+        entry.directHas = entry.directHas | EFF_NO_THROWS;
+        this.scanNode(node.left, entry, depth + 1);
+        break;
+      case NodeKind.NewExpr:
+        entry.directHas = entry.directHas | EFF_NO_ALLOC;
+        let nt = unwrapEffectTypeNode(node.typeNode);
+        if (nt != null && nt.kind == NodeKind.TypeNamed && nt.nameLen > 0) {
+          let ctor = this.findFnByTypeHierarchy(nt.namePtr, nt.nameLen, "constructor" as usize, 11);
+          if (ctor != null) this.addCallEdge(entry, ctor);
         }
-      }
-      let prop = node.firstChild;
-      while (prop != null) {
-        this.scanNode(prop, entry, depth + 1);
-        prop = prop.next;
-      }
-      return;
-    }
-
-    if (k == NodeKind.ArrayLit) {
-      entry.directHas = entry.directHas | EFF_NO_ALLOC;
-      let el = node.firstChild;
-      while (el != null) {
-        this.scanNode(el, entry, depth + 1);
-        el = el.next;
-      }
-      return;
-    }
-
-    if (k == NodeKind.Unary) {
-      if (node.op == TK_STAR) {
-        entry.directHas = entry.directHas | EFF_NO_UNSAFE;
-      }
-      this.scanNode(node.left, entry, depth + 1);
-      return;
-    }
-
-    if (k == NodeKind.Cast) {
-      if (isPtrTypeNode(node.typeNode)) {
-        entry.directHas = entry.directHas | EFF_NO_UNSAFE;
-      }
-      this.scanNode(node.left, entry, depth + 1);
-      return;
-    }
-
-    if (k == NodeKind.Assign) {
-      this.checkGlobalWriteLhs(node.left, entry, 0);
-      this.scanNode(node.left, entry, depth + 1);
-      this.scanNode(node.right, entry, depth + 1);
-      return;
-    }
-
-    if (k == NodeKind.Call) {
-      let callee = node.left;
-      if (callee != null) {
-        if (callee.kind == NodeKind.Ident) {
-          let cn = callee.nameView();
-          if (isDirectAllocFnName(cn)) entry.directHas = entry.directHas | EFF_NO_ALLOC;
-          if (isDirectBlockFnName(cn)) entry.directHas = entry.directHas | EFF_NO_BLOCK;
-          if (isDirectUnsafeFnName(cn)) entry.directHas = entry.directHas | EFF_NO_UNSAFE;
-          let target = this.findFnByName(callee.namePtr, callee.nameLen);
-          if (target != null) this.addCallEdge(entry, target);
-        } else if (callee.kind == NodeKind.Member) {
-          let base = callee.left;
-          let mName = callee.nameView();
-          if (base != null) {
-            let resolvedTypePtr: usize = 0;
-            let resolvedTypeLen: i32 = 0;
-            if (base.kind == NodeKind.Ident) {
-              let bName = base.nameView();
-              if (svEqLit(mName, "grow" as u8*, 4) && svEqLit(bName, "memory" as u8*, 6)) {
-                entry.directHas = entry.directHas | EFF_NO_ALLOC;
-              }
-              this.checkDirectMemberEffect(base.namePtr, base.nameLen, mName, entry);
-              // Static call: Type.method(...) -> Type_method
-              let staticTarget = this.findFnByTypeHierarchy(base.namePtr, base.nameLen, callee.namePtr, callee.nameLen);
-              if (staticTarget != null) this.addCallEdge(entry, staticTarget);
-              // Instance call: local.method(...) or global.method(...)
-              let loc = this.findLocal(base.namePtr, base.nameLen);
-              if (loc != null && loc.typeNameLen > 0) {
-                resolvedTypePtr = loc.typeNamePtr;
-                resolvedTypeLen = loc.typeNameLen;
-              } else if (loc == null) {
-                let glob = this.findGlobal(base.namePtr, base.nameLen);
-                if (glob != null && glob.typeNameLen > 0) {
-                  resolvedTypePtr = glob.typeNamePtr;
-                  resolvedTypeLen = glob.typeNameLen;
+        let newArg = node.firstChild;
+        while (newArg != null) {
+          this.scanNode(newArg, entry, depth + 1);
+          newArg = newArg.next;
+        }
+        break;
+      case NodeKind.RecordLit:
+        let rid = node.left;
+        if (rid != null && rid.kind == NodeKind.Ident && rid.nameLen > 0) {
+          if (this.findClassDecl(rid.namePtr, rid.nameLen) != null) {
+            entry.directHas = entry.directHas | EFF_NO_ALLOC;
+          }
+        } else if (node.nameLen > 0) {
+          if (this.findClassDecl(node.namePtr, node.nameLen) != null) {
+            entry.directHas = entry.directHas | EFF_NO_ALLOC;
+          }
+        }
+        let prop = node.firstChild;
+        while (prop != null) {
+          this.scanNode(prop, entry, depth + 1);
+          prop = prop.next;
+        }
+        break;
+      case NodeKind.ArrayLit:
+        entry.directHas = entry.directHas | EFF_NO_ALLOC;
+        let el = node.firstChild;
+        while (el != null) {
+          this.scanNode(el, entry, depth + 1);
+          el = el.next;
+        }
+        break;
+      case NodeKind.Unary:
+        if (node.op == TK_STAR) {
+          entry.directHas = entry.directHas | EFF_NO_UNSAFE;
+        }
+        this.scanNode(node.left, entry, depth + 1);
+        break;
+      case NodeKind.Cast:
+        if (isPtrTypeNode(node.typeNode)) {
+          entry.directHas = entry.directHas | EFF_NO_UNSAFE;
+        }
+        this.scanNode(node.left, entry, depth + 1);
+        break;
+      case NodeKind.Assign:
+        this.checkGlobalWriteLhs(node.left, entry, 0);
+        this.scanNode(node.left, entry, depth + 1);
+        this.scanNode(node.right, entry, depth + 1);
+        break;
+      case NodeKind.Call:
+        let callee = node.left;
+        if (callee != null) {
+          if (callee.kind == NodeKind.Ident) {
+            let cn = callee.nameView();
+            if (isDirectAllocFnName(cn)) entry.directHas = entry.directHas | EFF_NO_ALLOC;
+            if (isDirectBlockFnName(cn)) entry.directHas = entry.directHas | EFF_NO_BLOCK;
+            if (isDirectUnsafeFnName(cn)) entry.directHas = entry.directHas | EFF_NO_UNSAFE;
+            let target = this.findFnByName(callee.namePtr, callee.nameLen);
+            if (target != null) this.addCallEdge(entry, target);
+          } else if (callee.kind == NodeKind.Member) {
+            let base = callee.left;
+            let mName = callee.nameView();
+            if (base != null) {
+              let resolvedTypePtr: usize = 0;
+              let resolvedTypeLen: i32 = 0;
+              if (base.kind == NodeKind.Ident) {
+                let bName = base.nameView();
+                if (mName == "grow" && bName == "memory") {
+                  entry.directHas = entry.directHas | EFF_NO_ALLOC;
+                }
+                this.checkDirectMemberEffect(base.namePtr, base.nameLen, mName, entry);
+                // Static call: Type.method(...) -> Type_method
+                let staticTarget = this.findFnByTypeHierarchy(base.namePtr, base.nameLen, callee.namePtr, callee.nameLen);
+                if (staticTarget != null) this.addCallEdge(entry, staticTarget);
+                // Instance call: local.method(...) or global.method(...)
+                let loc = this.findLocal(base.namePtr, base.nameLen);
+                if (loc != null && loc.typeNameLen > 0) {
+                  resolvedTypePtr = loc.typeNamePtr;
+                  resolvedTypeLen = loc.typeNameLen;
+                } else if (loc == null) {
+                  let glob = this.findGlobal(base.namePtr, base.nameLen);
+                  if (glob != null && glob.typeNameLen > 0) {
+                    resolvedTypePtr = glob.typeNamePtr;
+                    resolvedTypeLen = glob.typeNameLen;
+                  }
                 }
               }
-            }
-            if (resolvedTypeLen <= 0) {
-              let baseTy = this.inferTypeNodeForExpr(entry.fnNode, base);
-              if (baseTy != null && baseTy.nameLen > 0) {
-                resolvedTypePtr = baseTy.namePtr;
-                resolvedTypeLen = baseTy.nameLen;
+              if (resolvedTypeLen <= 0) {
+                let baseTy = this.inferTypeNodeForExpr(entry.fnNode, base);
+                if (baseTy != null && baseTy.nameLen > 0) {
+                  resolvedTypePtr = baseTy.namePtr;
+                  resolvedTypeLen = baseTy.nameLen;
+                }
               }
+              if (resolvedTypeLen > 0) {
+                this.checkDirectMemberEffect(resolvedTypePtr, resolvedTypeLen, mName, entry);
+                let instTarget = this.findFnByTypeHierarchy(resolvedTypePtr, resolvedTypeLen, callee.namePtr, callee.nameLen);
+                if (instTarget != null) this.addCallEdge(entry, instTarget);
+              }
+              this.scanNode(base, entry, depth + 1);
             }
-            if (resolvedTypeLen > 0) {
-              this.checkDirectMemberEffect(resolvedTypePtr, resolvedTypeLen, mName, entry);
-              let instTarget = this.findFnByTypeHierarchy(resolvedTypePtr, resolvedTypeLen, callee.namePtr, callee.nameLen);
-              if (instTarget != null) this.addCallEdge(entry, instTarget);
-            }
-            this.scanNode(base, entry, depth + 1);
+          } else {
+            this.scanNode(callee, entry, depth + 1);
           }
-        } else {
-          this.scanNode(callee, entry, depth + 1);
         }
-      }
-      let arg = node.firstChild;
-      while (arg != null) {
-        this.scanNode(arg, entry, depth + 1);
-        arg = arg.next;
-      }
-      return;
-    }
-
-    if (k == NodeKind.For) {
-      let savedLocals = this.localsHead;
-      this.scanNode(node.extra, entry, depth + 1);
-      this.scanNode(node.left, entry, depth + 1);
-      this.scanNode(node.right, entry, depth + 1);
-      this.scanNode(node.firstChild, entry, depth + 1);
-      this.localsHead = savedLocals;
-      return;
-    }
-
-    if (k == NodeKind.If || k == NodeKind.ComptimeIf) {
-      this.scanNode(node.left, entry, depth + 1);
-      this.scanNode(node.right, entry, depth + 1);
-      this.scanNode(node.extra, entry, depth + 1);
-      return;
-    }
-
-    if (k == NodeKind.While || k == NodeKind.ForIn || k == NodeKind.With || k == NodeKind.Try) {
-      this.scanNode(node.left, entry, depth + 1);
-      this.scanNode(node.right, entry, depth + 1);
-      this.scanNode(node.extra, entry, depth + 1);
-      return;
-    }
-
-    // Generic fallback for remaining expressions/statements
-    if (node.left != null) this.scanNode(node.left, entry, depth + 1);
-    if (node.right != null) this.scanNode(node.right, entry, depth + 1);
-    if (node.extra != null) this.scanNode(node.extra, entry, depth + 1);
-    let ch = node.firstChild;
-    while (ch != null) {
-      this.scanNode(ch, entry, depth + 1);
-      ch = ch.next;
+        let callArg = node.firstChild;
+        while (callArg != null) {
+          this.scanNode(callArg, entry, depth + 1);
+          callArg = callArg.next;
+        }
+        break;
+      case NodeKind.For:
+        let savedForLocals = this.localsHead;
+        this.scanNode(node.extra, entry, depth + 1);
+        this.scanNode(node.left, entry, depth + 1);
+        this.scanNode(node.right, entry, depth + 1);
+        this.scanNode(node.firstChild, entry, depth + 1);
+        this.localsHead = savedForLocals;
+        break;
+      case NodeKind.If:
+      case NodeKind.ComptimeIf:
+      case NodeKind.While:
+      case NodeKind.ForIn:
+      case NodeKind.With:
+      case NodeKind.Try:
+        this.scanNode(node.left, entry, depth + 1);
+        this.scanNode(node.right, entry, depth + 1);
+        this.scanNode(node.extra, entry, depth + 1);
+        break;
+      default:
+        // Generic fallback for remaining expressions/statements
+        if (node.left != null) this.scanNode(node.left, entry, depth + 1);
+        if (node.right != null) this.scanNode(node.right, entry, depth + 1);
+        if (node.extra != null) this.scanNode(node.extra, entry, depth + 1);
+        let fbCh = node.firstChild;
+        while (fbCh != null) {
+          this.scanNode(fbCh, entry, depth + 1);
+          fbCh = fbCh.next;
+        }
+        break;
     }
   }
 
@@ -803,7 +822,7 @@ class EffectChecker {
     b.writeString("Function '" as u8*);
     b.writeView(fn.nameView());
     b.writeString("' violates '" as u8*);
-    let lbl = StringView.new(entry.reqLabelPtr, entry.reqLabelLen as isize);
+    let lbl = String.new(entry.reqLabelPtr, entry.reqLabelLen as isize);
     switch (entry.reqSourceKind) {
       case REQ_SRC_EFFECTS: {
         b.writeString("@effects(" as u8*);
@@ -881,27 +900,32 @@ class EffectChecker {
     // Pass 0: Collect top-level globals, module-level effect/profile annotations, and all functions.
     let cur = this.prog.firstChild;
     while (cur != null) {
-      let k = cur.kind;
-      if (k == NodeKind.GlobalLet) {
-        let tPtr: usize = 0;
-        let tLen: i32 = 0;
-        let tn = unwrapEffectTypeNode(cur.typeNode);
-        if (tn != null && tn.kind == NodeKind.TypeNamed && tn.nameLen > 0) {
-          tPtr = tn.namePtr;
-          tLen = tn.nameLen;
-        } else if (cur.right != null) {
-          let inf = this.inferTypeNodeForExpr(null, cur.right);
-          if (inf != null && inf.nameLen > 0) {
-            tPtr = inf.namePtr;
-            tLen = inf.nameLen;
+      switch (cur.kind) {
+        case NodeKind.GlobalLet:
+          let tPtr: usize = 0;
+          let tLen: i32 = 0;
+          let tn = unwrapEffectTypeNode(cur.typeNode);
+          if (tn != null && tn.kind == NodeKind.TypeNamed && tn.nameLen > 0) {
+            tPtr = tn.namePtr;
+            tLen = tn.nameLen;
+          } else if (cur.right != null) {
+            let inf = this.inferTypeNodeForExpr(null, cur.right);
+            if (inf != null && inf.nameLen > 0) {
+              tPtr = inf.namePtr;
+              tLen = inf.nameLen;
+            }
           }
-        }
-        this.globalsHead = new EffectGlobalEntry(cur.namePtr, cur.nameLen, tPtr, tLen, this.globalsHead);
-      } else if (k == NodeKind.Annotation) {
-        this.parseTopModuleAnnotation(cur);
-      } else if (k == NodeKind.Fn) {
-        let entry = this.addFn(cur);
-        this.parseAnnListInto(entry, cur.typeNode);
+          this.globalsHead = new EffectGlobalEntry(cur.namePtr, cur.nameLen, tPtr, tLen, this.globalsHead);
+          break;
+        case NodeKind.Annotation:
+          this.parseTopModuleAnnotation(cur);
+          break;
+        case NodeKind.Fn:
+          let entry = this.addFn(cur);
+          this.parseAnnListInto(entry, cur.typeNode);
+          break;
+        default:
+          break;
       }
       cur = cur.next;
     }

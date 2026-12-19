@@ -8,7 +8,7 @@ import { writeFile } from "@modelscript/std/fs";
 import { printError } from "@modelscript/std/io";
 import { argumentCount, getArgument } from "@modelscript/std/sys";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { emitWasmTier1, setEmitSharedMemory, setEmitWasmNames, setWasmTailCall } from "./emit/wasm";
 import { setEmitBoundsCheck } from "./emit/exprs";
 import { diagError, diagErrorCount, diagReset, diagSetWarningsAsErrors } from "./diag";
@@ -50,13 +50,13 @@ import { inlineAnnotatedFunctions } from "./passes/inline";
 import { runLintWarnings } from "./passes/lint";
 import { optimizeProgram } from "./passes/opt";
 
-function readArgStr(idx: i32, maxLen: i32): StringView {
+function readArgStr(idx: i32, maxLen: i32): String {
   let buf = alloc(maxLen);
   let len = getArgument(idx, buf, maxLen);
-  return StringView.new(buf, len);
+  return String.new(buf, len);
 }
 
-function parsePositiveI32(sv: StringView): i32 {
+function parsePositiveI32(sv: String): i32 {
   if (sv.len <= 0) return -1;
   let acc: i32 = 0;
   let i: isize = 0;
@@ -95,7 +95,7 @@ export function main(): i32 {
     return 1;
   }
 
-  let checkOnly = arg0.equals(StringView.fromCString("check" as usize));
+  let checkOnly = arg0 == "check";
   let inPath = arg0;
   let nextArg = 1;
 
@@ -109,68 +109,103 @@ export function main(): i32 {
   }
 
   // `--lang=ar` selects Arabic type-checker diagnostics; bounds checks default ON (`--no-bounds-check` opts out).
-  let langAr = StringView.fromCString("--lang=ar" as usize);
-  let targetPrefix = StringView.fromCString("--target=" as usize);
-  let flagCheckBounds = StringView.fromCString("--check-bounds" as usize);
-  let flagNoBoundsCheck = StringView.fromCString("--no-bounds-check" as usize);
-  let flagEmitNames = StringView.fromCString("--emit-names" as usize);
-  let flagSharedMemory = StringView.fromCString("--shared-memory" as usize);
-  let flagWasmTailCall = StringView.fromCString("--wasm-tail-call" as usize);
-  let flagWarn = StringView.fromCString("--warn" as usize);
-  let flagDebug = StringView.fromCString("--debug" as usize);
   let warnEnabled = false;
-  let flagExplainAlloc = StringView.fromCString("--explain-alloc" as usize);
-  let flagAllocStats = StringView.fromCString("--alloc-stats" as usize);
-  let flagWarnRedundantStack = StringView.fromCString("--warn-redundant-stack-guard" as usize);
-  let flagWarnPtrLaunder = StringView.fromCString("--warn-ptr-launder" as usize);
-  let flagWarnRcCycle = StringView.fromCString("--warn-rc-cycle" as usize);
-  let flagWarningsAsErrors = StringView.fromCString("--warnings-as-errors" as usize);
-  let flagNoAutoAlloc = StringView.fromCString("--no-auto-alloc" as usize);
-  let stackLimitPrefix = StringView.fromCString("--stack-alloc-limit=" as usize);
-  let fallbackPrefix = StringView.fromCString("--alloc-fallback=" as usize);
-  let profilePrefix = StringView.fromCString("--profile=" as usize);
-  let flagO = StringView.fromCString("-o" as usize);
-  let outPath = StringView.fromCString("out.wasm" as usize);
+  let targetPrefix: String = "--target=";
+  let stackLimitPrefix: String = "--stack-alloc-limit=";
+  let fallbackPrefix: String = "--alloc-fallback=";
+  let profilePrefix: String = "--profile=";
+  let outPath: String = "out.wasm";
 
   for (let i = nextArg; i < argc; i += 1) {
     let arg = readArgStr(i, 128);
-    if (arg.equals(langAr)) setCheckDiagLocale(DiagnosticLocale.Ar);
-    if (arg.equals(flagCheckBounds)) setEmitBoundsCheck(1);
-    if (arg.equals(flagNoBoundsCheck)) setEmitBoundsCheck(0);
-    if (arg.equals(flagEmitNames) || arg.equals(flagDebug)) setEmitWasmNames(true);
-    if (arg.equals(flagDebug)) setEmitErrorTrace(true);
-    if (arg.equals(flagSharedMemory)) setEmitSharedMemory(1);
-    if (arg.equals(flagWasmTailCall)) setWasmTailCall(true);
-    if (arg.equals(flagWarn)) warnEnabled = true;
-    if (arg.equals(flagExplainAlloc)) setExplainAlloc(true);
-    if (arg.equals(flagAllocStats)) setAllocStats(true);
-    if (arg.equals(flagWarnRedundantStack)) setWarnRedundantStackGuard(true);
-    if (arg.equals(flagWarnPtrLaunder)) setWarnPtrLaunder(true);
-    if (arg.equals(flagWarnRcCycle)) setWarnRcCycle(true);
-    if (arg.equals(flagWarningsAsErrors)) diagSetWarningsAsErrors(true);
-    if (arg.equals(flagNoAutoAlloc)) setAutoPlacementEnabled(false);
-    if (arg.startsWith(targetPrefix)) {
-      setPkgTarget(arg.slice(9, arg.len));
-    }
-    if (arg.startsWith(stackLimitPrefix)) {
-      let lim = parsePositiveI32(arg.slice(20, arg.len));
-      if (lim >= 0) setStackAllocLimit(lim);
-    }
-    if (arg.startsWith(fallbackPrefix)) {
-      let mode = arg.slice(17, arg.len);
-      if (mode.equals(StringView.fromCString("heap" as usize))) setAllocFallback(ALLOC_FALLBACK_HEAP);
-      else if (mode.equals(StringView.fromCString("rc" as usize))) setAllocFallback(ALLOC_FALLBACK_RC);
-      else setAllocFallback(ALLOC_FALLBACK_ARENA);
-    }
-    if (arg.startsWith(profilePrefix)) {
-      let prof = arg.slice(10, arg.len);
-      if (prof.equals(StringView.fromCString("server" as usize))) {
-        setAllocFallback(ALLOC_FALLBACK_RC);
+    switch (arg) {
+      case "--lang=ar": {
+        setCheckDiagLocale(DiagnosticLocale.Ar);
+        break;
       }
-    }
-    if (arg.equals(flagO) && i + 1 < argc) {
-      outPath = readArgStr(i + 1, 512);
-      i += 1;
+      case "--check-bounds": {
+        setEmitBoundsCheck(1);
+        break;
+      }
+      case "--no-bounds-check": {
+        setEmitBoundsCheck(0);
+        break;
+      }
+      case "--emit-names": {
+        setEmitWasmNames(true);
+        break;
+      }
+      case "--debug": {
+        setEmitWasmNames(true);
+        setEmitErrorTrace(true);
+        break;
+      }
+      case "--shared-memory": {
+        setEmitSharedMemory(1);
+        break;
+      }
+      case "--wasm-tail-call": {
+        setWasmTailCall(true);
+        break;
+      }
+      case "--warn": {
+        warnEnabled = true;
+        break;
+      }
+      case "--explain-alloc": {
+        setExplainAlloc(true);
+        break;
+      }
+      case "--alloc-stats": {
+        setAllocStats(true);
+        break;
+      }
+      case "--warn-redundant-stack-guard": {
+        setWarnRedundantStackGuard(true);
+        break;
+      }
+      case "--warn-ptr-launder": {
+        setWarnPtrLaunder(true);
+        break;
+      }
+      case "--warn-rc-cycle": {
+        setWarnRcCycle(true);
+        break;
+      }
+      case "--warnings-as-errors": {
+        diagSetWarningsAsErrors(true);
+        break;
+      }
+      case "--no-auto-alloc": {
+        setAutoPlacementEnabled(false);
+        break;
+      }
+      case "-o": {
+        if (i + 1 < argc) {
+          outPath = readArgStr(i + 1, 512);
+          i += 1;
+        }
+        break;
+      }
+      default: {
+        if (arg.startsWith(targetPrefix)) {
+          setPkgTarget(arg.slice(targetPrefix.len, arg.len));
+        } else if (arg.startsWith(stackLimitPrefix)) {
+          let lim = parsePositiveI32(arg.slice(stackLimitPrefix.len, arg.len));
+          if (lim >= 0) setStackAllocLimit(lim);
+        } else if (arg.startsWith(fallbackPrefix)) {
+          let mode = arg.slice(fallbackPrefix.len, arg.len);
+          if (mode == "heap") setAllocFallback(ALLOC_FALLBACK_HEAP);
+          else if (mode == "rc") setAllocFallback(ALLOC_FALLBACK_RC);
+          else setAllocFallback(ALLOC_FALLBACK_ARENA);
+        } else if (arg.startsWith(profilePrefix)) {
+          let prof = arg.slice(profilePrefix.len, arg.len);
+          if (prof == "server") {
+            setAllocFallback(ALLOC_FALLBACK_RC);
+          }
+        }
+        break;
+      }
     }
   }
 

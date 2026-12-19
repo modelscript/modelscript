@@ -61,8 +61,6 @@ import {
   CST_R_DO_EXPR,
   CST_R_EXPR,
   CST_R_EXPR_BLOCK,
-  CST_R_FROM_QUERY_EXPR,
-  CST_R_GRAPH_QUERY_EXPR,
   CST_R_INDEX_ARGS,
   CST_R_LAMBDA_EXPR,
   CST_R_LAMBDA_PARAM,
@@ -459,11 +457,6 @@ export extend CstLoweringContext {
     let fk = this.node(first).kind;
 
     if (fk == CST_R_MSX_ELEM) return this.lowerMsxElemCst(first);
-    if (fk == CST_R_FROM_QUERY_EXPR) return this.lowerFromQueryCst(first);
-    if (fk == CST_R_GRAPH_QUERY_EXPR) {
-      let gq = this.lowerGraphQueryCst(first);
-      return gq if gq != null else newNode(NodeKind.Int, 1, 1);
-    }
     if (fk == CST_R_ARRAY_LIT) return this.lowerArrayLitCst(first);
     if (fk == CST_R_RECORD_LIT) return this.lowerRecordLitCst(first);
     if (fk == CST_R_DO_EXPR) {
@@ -1620,9 +1613,6 @@ export extend CstLoweringContext {
       }
       if (c0k == CST_R_LAMBDA_EXPR) {
         return this.lowerLambdaCst(cv.items[0]);
-      }
-      if (c0k == CST_R_FROM_QUERY_EXPR) {
-        return this.lowerFromQueryCst(cv.items[0]);
       }
       let lhs = this.lowerTernaryCst(cv.items[0]);
       if (cv.count >= 3) {

@@ -185,7 +185,17 @@ export extend CstLoweringContext {
         appendChild(mNode, arm);
       }
     }
-    return mNode;
+    let swLoop = newNode(NodeKind.While, 1, 1);
+    this.setNodeSpan(swLoop, id);
+    swLoop.op = 1; // synthetic switch break-block (`break` exits switch; `continue` targets enclosing loop)
+    let trueCond = newNode(NodeKind.Bool, 1, 1);
+    trueCond.intVal = 1;
+    swLoop.left = trueCond;
+    let swLoopBody = newNode(NodeKind.Block, 1, 1);
+    this.setNodeSpan(swLoopBody, id);
+    appendChild(swLoopBody, mNode);
+    swLoop.right = swLoopBody;
+    return swLoop;
   }
   lowerStmtCst(id: i32): AstNode? {
     if (id < 0) return null;

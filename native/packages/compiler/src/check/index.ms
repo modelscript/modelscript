@@ -894,6 +894,7 @@ function stmtAlwaysReturnsImpl(stmt: AstNode?, allowErrBreak: bool): bool {
     return false;
   }
   if (k == NodeKind.While) {
+    if (node.op == 1) return stmtAlwaysReturnsImpl(node.right, allowErrBreak);
     let cond = node.left;
     if (cond != null) {
       if ((cond.kind == NodeKind.Bool && cond.intVal != 0) || (cond.kind == NodeKind.Int && (cond.intVal != 0 || cond.intVal64 != (0 as i64)))) {

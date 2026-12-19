@@ -722,7 +722,6 @@ language modelscript {
     assign_op = choice("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=");
     assign_expr = prec(1, choice(
       lambda_expr,
-      from_query_expr,
       cond_expr,
       seq(cond_expr, assign_op, assign_expr)
     ));
@@ -817,42 +816,6 @@ language modelscript {
       ))
     ));
 
-    from_clause = prec(2, choice(
-      seq(semanticToken("keyword", "from"), ident, semanticToken("keyword", "in"), cond_expr),
-      seq(semanticToken("keyword", "let"), ident, "=", cond_expr),
-      seq("join", ident, semanticToken("keyword", "in"), cond_expr, ident, cond_expr),
-      seq(ident, "join", ident, semanticToken("keyword", "in"), cond_expr, ident, cond_expr),
-      seq(ident, ident, ident, semanticToken("keyword", "in"), cond_expr, ident, cond_expr),
-      seq(ident, ident, semanticToken("keyword", "in"), cond_expr, ident, cond_expr),
-      seq(ident, ident, cond_expr, "into", ident),
-      seq(semanticToken("keyword", "select"), optional("distinct"), cond_expr),
-      seq(ident, ident, cond_expr, optional(ident)),
-      seq(choice(ident, "where"), cond_expr)
-    ));
-
-    from_query_expr = prec(1, seq(
-      contextual("from"),
-      ident,
-      semanticToken("keyword", "in"),
-      cond_expr,
-      repeat(from_clause)
-    ));
-
-    graph_query_expr = seq(
-      choice(contextual("query"), seq(contextual("graph"), contextual("query"))),
-      "{",
-      repeat(choice(
-        seq("(", expr, ")"),
-        seq("[", optional(choice(seq(optional(ident), ":", ident), expr)), "]"),
-        seq("where", expr),
-        seq("select", expr),
-        "->",
-        seq("-", choice("->", seq("[", optional(choice(seq(optional(ident), ":", ident), expr)), "]", "->"))),
-        expr
-      )),
-      "}"
-    );
-
     msx_attr_name = choice(
       ident,
       "class",
@@ -926,7 +889,6 @@ language modelscript {
       "true",
       "false",
       "null",
-      graph_query_expr,
       msx_elem,
       switch_expr,
       do_expr,
