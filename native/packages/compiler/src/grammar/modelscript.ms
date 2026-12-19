@@ -216,7 +216,7 @@ language modelscript {
       field("lo", int_lit),
       optional(seq("..", field("hi", int_lit))),
       "]",
-      optional(";")
+      ";"
     );
 
     mmio_access = choice(
@@ -545,7 +545,7 @@ language modelscript {
 
     match_arm = seq(
       pattern,
-      optional(seq(semanticToken("keyword", "if"), coalesce_expr)),
+      optional(seq(semanticToken("keyword", "if"), bin_expr)),
       "=>",
       choice(block, return_stmt, seq(expr, optional(";"))),
       optional(",")
@@ -680,7 +680,7 @@ language modelscript {
     case_arm = seq(
       semanticToken("keyword", "case"),
       pattern,
-      optional(seq(semanticToken("keyword", "if"), coalesce_expr)),
+      optional(seq(semanticToken("keyword", "if"), bin_expr)),
       ":",
       repeat(stmt)
     );
@@ -698,7 +698,7 @@ language modelscript {
       semanticToken("keyword", "jump"),
       ident,
       optional(seq("(", optional(arg_list), ")")),
-      optional(seq(semanticToken("keyword", "if"), coalesce_expr, semanticToken("keyword", "else"), ident, optional(seq("(", optional(arg_list), ")")))),
+      optional(seq(semanticToken("keyword", "if"), bin_expr, semanticToken("keyword", "else"), ident, optional(seq("(", optional(arg_list), ")")))),
       ";"
     );
 
@@ -715,8 +715,8 @@ language modelscript {
     ));
 
     cond_expr = prec(2, seq(
-      pipe_expr,
-      optional(seq(semanticToken("keyword", "if"), pipe_expr, semanticToken("keyword", "else"), cond_expr))
+      bin_expr,
+      optional(seq(semanticToken("keyword", "if"), bin_expr, semanticToken("keyword", "else"), cond_expr))
     ));
 
     lambda_param = seq(ident, optional(seq(":", type_ref)));
@@ -728,19 +728,17 @@ language modelscript {
       seq(contextual("async"), "(", optional(lambda_param_list), ")", optional(seq(":", type_ref)), "=>", choice(block, expr))
     );
 
-    pipe_expr = prec(3, seq(coalesce_expr, repeat(seq("|>", coalesce_expr))));
-    coalesce_expr = prec(3, seq(or_expr, repeat(seq("??", or_expr))));
-    or_expr = prec(4, seq(and_expr, repeat(seq("||", and_expr))));
-    and_expr = prec(5, seq(bitor_expr, repeat(seq("&&", bitor_expr))));
-    bitor_expr = prec(6, seq(bitxor_expr, repeat(seq("|", bitxor_expr))));
-    bitxor_expr = prec(7, seq(bitand_expr, repeat(seq("^", bitand_expr))));
-    bitand_expr = prec(8, seq(eq_expr, repeat(seq("&", eq_expr))));
-    eq_expr = prec(9, seq(rel_expr, repeat(seq(choice("==", "!="), rel_expr))));
-    rel_expr = prec(10, seq(range_expr, repeat(seq(choice("<=", ">=", "<", ">", semanticToken("keyword", "in"), "is"), range_expr))));
-    range_expr = prec(11, seq(shift_expr, optional(seq(choice("..=", ".."), shift_expr))));
-    shift_expr = prec(12, seq(add_expr, repeat(seq(choice("<<", seq(">", ">")), add_expr))));
-    add_expr = prec(13, seq(mul_expr, repeat(seq(choice("+", "-", ".+", ".-"), mul_expr))));
-    mul_expr = prec(14, seq(catch_expr, repeat(seq(choice("*", "/", "%", ".*", "./"), catch_expr))));
+    bin_op = choice(
+      "|>", "??", "||", "&&", "|", "^", "&",
+      "==", "!=", "<=", ">=", "<", ">",
+      semanticToken("keyword", "in"), "is",
+      "..=", "..", "<<", seq(">", ">"),
+      "+", "-", ".+", ".-", "*", "/", "%", ".*", "./"
+    );
+    bin_expr = prec(3, choice(
+      catch_expr,
+      seq(bin_expr, bin_op, catch_expr)
+    ));
 
     catch_expr = seq(
       unary_expr,
@@ -774,8 +772,8 @@ language modelscript {
       semanticToken("keyword", "for"),
       ident,
       semanticToken("keyword", "in"),
-      coalesce_expr,
-      optional(seq(semanticToken("keyword", "if"), coalesce_expr))
+      bin_expr,
+      optional(seq(semanticToken("keyword", "if"), bin_expr))
     );
 
     slice_item = choice(

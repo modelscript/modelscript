@@ -5,7 +5,7 @@ import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
 import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
-import { copyAstNodeScalars } from "../ir/clone";
+import { cloneAstTree, copyAstNodeScalars } from "../ir/clone";
 import { DIM_OVERFLOW, dimAdd, dimSub, parseUnitDim, parseUnitScale } from "../ir/units";
 import {
   TK_AMP,
@@ -469,6 +469,124 @@ export extend CheckContext {
 
   evalConstExpr(node: AstNode?): i64 {
     return this.evalConstExprWithSelf(node, false, 0 as i64);
+  }
+
+  reorderNamedCallArgs(node: AstNode, callee: AstNode, fnInfo: FunctionInfo, savedArgTop: i32, skipRecv: bool): bool {
+    let hasNamed = false;
+    let scanArg = node.firstChild;
+    while (scanArg != null) {
+      if (scanArg.kind == NodeKind.Prop) {
+        hasNamed = true;
+        break;
+      }
+      scanArg = scanArg.next;
+    }
+    if (!hasNamed) return true;
+
+    let fnNode = fnInfo.nodePtr;
+    if (fnNode == null) {
+      checkErrorCode(callee, CheckError.ArityMismatch, 0, 0);
+      return false;
+    }
+    let firstParam = fnNode.firstChild;
+    if (skipRecv && firstParam != null) firstParam = firstParam.next;
+    let pCount = 0;
+    let pScan = firstParam;
+    while (pScan != null) {
+      if (pScan.kind == NodeKind.Param) pCount += 1;
+      pScan = pScan.next;
+    }
+    if (pCount <= 0) {
+      checkErrorCode(callee, CheckError.ArityMismatch, 0, 0);
+      return false;
+    }
+
+    let paramNodes = alloc((pCount * 8) as usize) as usize*;
+    let slotNodes = alloc((pCount * 8) as usize) as usize*;
+    let slotTypes = alloc((pCount * 4) as usize) as i32*;
+    let slotFilled = alloc(pCount as usize) as u8*;
+    let pi = 0;
+    pScan = firstParam;
+    while (pScan != null && pi < pCount) {
+      if (pScan.kind == NodeKind.Param) {
+        paramNodes[pi] = pScan as usize;
+        slotNodes[pi] = 0;
+        slotTypes[pi] = TY_ERROR;
+        slotFilled[pi] = 0;
+        pi += 1;
+      }
+      pScan = pScan.next;
+    }
+
+    let seenNamed = false;
+    let argTypes = this.argTypesPtr as i32*;
+    let arg = node.firstChild;
+    let ai = 0;
+    while (arg != null) {
+      let nextArg = arg.next;
+      if (arg.kind == NodeKind.Prop) {
+        seenNamed = true;
+        let matchIdx = -1;
+        let k = 0;
+        while (k < pCount) {
+          let pn = paramNodes[k] as AstNode;
+          if (pn.nameLen == arg.nameLen && bytesSliceEqual(pn.namePtr, pn.nameLen, arg.namePtr, arg.nameLen)) {
+            matchIdx = k;
+            break;
+          }
+          k += 1;
+        }
+        if (matchIdx < 0 || slotFilled[matchIdx] != 0 || arg.right == null) {
+          checkErrorCode(arg, CheckError.ArityMismatch, 0, 0);
+          return false;
+        }
+        slotNodes[matchIdx] = arg.right as usize;
+        slotTypes[matchIdx] = argTypes[savedArgTop + ai];
+        slotFilled[matchIdx] = 1;
+      } else {
+        if (seenNamed || ai >= pCount) {
+          checkErrorCode(arg, CheckError.ArityMismatch, 0, 0);
+          return false;
+        }
+        slotNodes[ai] = arg as usize;
+        slotTypes[ai] = argTypes[savedArgTop + ai];
+        slotFilled[ai] = 1;
+      }
+      arg = nextArg;
+      ai += 1;
+    }
+
+    pi = 0;
+    while (pi < pCount) {
+      if (slotFilled[pi] == 0) {
+        let pn = paramNodes[pi] as AstNode;
+        if (pn.right == null) {
+          checkErrorCode(callee, CheckError.ArityMismatch, 0, 0);
+          return false;
+        }
+        let defClone = cloneAstTree(pn.right, 0);
+        if (defClone == null) {
+          checkErrorCode(callee, CheckError.ArityMismatch, 0, 0);
+          return false;
+        }
+        slotNodes[pi] = defClone as usize;
+        slotTypes[pi] = this.checkExpr(defClone);
+        slotFilled[pi] = 1;
+      }
+      pi += 1;
+    }
+
+    node.firstChild = null;
+    this.argTypesTop = savedArgTop;
+    pi = 0;
+    while (pi < pCount) {
+      let sn = slotNodes[pi] as AstNode;
+      sn.next = null;
+      appendChild(node, sn);
+      this.pushArgType(slotTypes[pi]);
+      pi += 1;
+    }
+    return true;
   }
 
   checkCallArgs(node: AstNode, callee: AstNode, fnInfo: FunctionInfo, savedArgTop: i32, skipRecv: bool): void {
@@ -2595,7 +2713,11 @@ export extend CheckContext {
     let savedArgTop = this.argTypesTop;
     let arg = node.firstChild;
     while (arg != null) {
-      this.pushArgType(this.checkExpr(arg));
+      if (arg.kind == NodeKind.Prop && arg.right != null) {
+        this.pushArgType(this.checkExpr(arg.right));
+      } else {
+        this.pushArgType(this.checkExpr(arg));
+      }
       arg = arg.next;
     }
     // Builtins: load<T>, store<T>, etc.
@@ -2633,7 +2755,9 @@ export extend CheckContext {
       }
       let fnInfo = (fnPtr as FunctionInfo);
       // Verify argument count & types
-      this.checkCallArgs(node, callee, fnInfo, savedArgTop, false);
+      if (this.reorderNamedCallArgs(node, callee, fnInfo, savedArgTop, false)) {
+        this.checkCallArgs(node, callee, fnInfo, savedArgTop, false);
+      }
       if (fnInfo.isConsumes != 0 && !this.writeEmitMeta) {
         this.markConsumedExpr(node.firstChild);
       }
@@ -2710,7 +2834,9 @@ export extend CheckContext {
         }
         if (fnPtr != 0) {
           let fnInfo = (fnPtr as FunctionInfo);
-          this.checkCallArgs(node, callee, fnInfo, savedArgTop, false);
+          if (this.reorderNamedCallArgs(node, callee, fnInfo, savedArgTop, false)) {
+            this.checkCallArgs(node, callee, fnInfo, savedArgTop, false);
+          }
           this.checkMemberVisibility(callee, fnInfo.vis, fnInfo.ownerStructId);
           if (fnInfo.isConsumes != 0 && !this.writeEmitMeta) {
             this.markConsumedExpr(node.firstChild);
@@ -2755,7 +2881,9 @@ export extend CheckContext {
           if (fnPtr != 0) {
             let fnInfo = (fnPtr as FunctionInfo);
             let hasRecv = hasMethodReceiverParam(fnInfo.nodePtr);
-            this.checkCallArgs(node, callee, fnInfo, savedArgTop, hasRecv);
+            if (this.reorderNamedCallArgs(node, callee, fnInfo, savedArgTop, hasRecv)) {
+              this.checkCallArgs(node, callee, fnInfo, savedArgTop, hasRecv);
+            }
             this.checkMemberVisibility(callee, fnInfo.vis, fnInfo.ownerStructId);
             if (fnInfo.isConsumes != 0 && hasRecv && !this.writeEmitMeta) {
               this.markConsumedExpr(callee.left);
@@ -2801,7 +2929,9 @@ export extend CheckContext {
           if (fnPtr != 0) {
             let fnInfo = (fnPtr as FunctionInfo);
             let hasRecv = hasMethodReceiverParam(fnInfo.nodePtr);
-            this.checkCallArgs(node, callee, fnInfo, savedArgTop, hasRecv);
+            if (this.reorderNamedCallArgs(node, callee, fnInfo, savedArgTop, hasRecv)) {
+              this.checkCallArgs(node, callee, fnInfo, savedArgTop, hasRecv);
+            }
             this.checkMemberVisibility(callee, fnInfo.vis, fnInfo.ownerStructId);
             if (fnInfo.isConsumes != 0 && hasRecv && !this.writeEmitMeta) {
               this.markConsumedExpr(callee.left);

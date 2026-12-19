@@ -1938,16 +1938,32 @@ export extend Elaborator {
 
   prepareCallFnArgs(n: AstNode, targetFn: AstNode, skipRecvParam: bool, hoistBlk: AstNode?): void {
     if (hoistBlk == null) return;
-    let pCur = targetFn.firstChild;
-    if (skipRecvParam && pCur != null && (pCur.hasName(StringView.fromCString("this" as usize)) || pCur.hasName(StringView.fromCString("self" as usize)))) {
-      pCur = pCur.next;
+    let firstParam = targetFn.firstChild;
+    if (skipRecvParam && firstParam != null && (firstParam.hasName(StringView.fromCString("this" as usize)) || firstParam.hasName(StringView.fromCString("self" as usize)))) {
+      firstParam = firstParam.next;
     }
+    let pCur = firstParam;
     let aCur = n.firstChild;
-    while (pCur != null && aCur != null) {
-      if (pCur.kind == NodeKind.Param) {
-        this.prepareFnArgNode(aCur, pCur.typeNode, hoistBlk);
+    while (aCur != null) {
+      if (aCur.kind == NodeKind.Prop) {
+        let ar = aCur.right;
+        if (ar != null) {
+          let mp = firstParam;
+          while (mp != null) {
+            if (mp.kind == NodeKind.Param && mp.hasName(aCur.nameView())) {
+              this.prepareFnArgNode(ar, mp.typeNode, hoistBlk);
+              break;
+            }
+            mp = mp.next;
+          }
+        }
         aCur = aCur.next;
+        continue;
       }
+      while (pCur != null && pCur.kind != NodeKind.Param) pCur = pCur.next;
+      if (pCur == null) break;
+      this.prepareFnArgNode(aCur, pCur.typeNode, hoistBlk);
+      aCur = aCur.next;
       pCur = pCur.next;
     }
   }

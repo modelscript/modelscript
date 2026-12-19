@@ -1432,6 +1432,40 @@ export extend Elaborator {
     if (fnNode == null) return;
     let slotsHead = buildElabCallArgSlots(fnNode.firstChild, false);
     if (slotsHead == null) return;
+    // Validate first: if positional-after-named, unknown name, or duplicate slot,
+    // leave callNode untouched so check/exprs.ms emits a proper compile error.
+    let seenNamed = false;
+    let valPos: ElabCallArgSlot? = slotsHead;
+    cur = callNode.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Prop) {
+        seenNamed = true;
+        let s: ElabCallArgSlot? = slotsHead;
+        let matched = false;
+        while (s != null) {
+          if (s.param.hasName(cur.nameView())) {
+            if (s.filled) return;
+            if (cur.right == null) return;
+            s.filled = true;
+            matched = true;
+            break;
+          }
+          s = s.next;
+        }
+        if (!matched) return;
+      } else {
+        if (seenNamed) return;
+        if (valPos == null || valPos.filled) return;
+        valPos.filled = true;
+        valPos = valPos.next;
+      }
+      cur = cur.next;
+    }
+    let clr: ElabCallArgSlot? = slotsHead;
+    while (clr != null) {
+      clr.filled = false;
+      clr = clr.next;
+    }
     let posSlot: ElabCallArgSlot? = slotsHead;
     cur = callNode.firstChild;
     while (cur != null) {
