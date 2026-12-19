@@ -28,12 +28,15 @@ import {
   buildRangeLoopCmp,
   cloneAstSubstGroup,
   cloneAstSubstIdent,
+  isElabF64TypeNode,
+  isFilterPredExpr,
   isLikelyFloatExpr,
   makeElabAllocCall,
   makeElabAssign,
   makeElabBin,
   makeElabCast,
   makeElabExprStmt,
+  makeElabF64Type,
   makeElabFloat,
   makeElabI32Type,
   makeElabIdx,
@@ -42,12 +45,115 @@ import {
   makeElabTempName,
   makeElabU8PtrType,
   makeElabUsizeType,
+  matchElabBufCounterName,
 } from "./util";
 import {} from "./exprs";
 
 class QueryClauseRev {
   node: AstNode;
   prev: QueryClauseRev?;
+}
+
+class FusedQueryStage {
+  varName: StringView;
+  tmpName: StringView;
+  condExpr: AstNode?;
+  selectExpr: AstNode?;
+  letHead: AstNode?;
+  outer: FusedQueryStage?;
+}
+
+function isFusibleQueryNode(q: AstNode?, allowLimit: bool): bool {
+  if (q == null || q.kind != NodeKind.Query || q.intVal != 0) return false;
+  if (q.left == null || q.right == null) return false;
+  let cl = q.firstChild;
+  while (cl != null) {
+    let op = cl.op;
+    if (op == 1 || op == 7) {
+      if (cl.left == null) return false;
+    } else if (op == 5 && allowLimit) {
+      if (cl.left == null) return false;
+    } else {
+      return false;
+    }
+    cl = cl.next;
+  }
+  return true;
+}
+
+function isFusibleCompNode(c: AstNode?, allowLimit: bool): bool {
+  if (c == null || c.kind != NodeKind.Comp) return false;
+  if (c.left == null || c.right == null) return false;
+  if (!allowLimit && c.typeNode != null) return false;
+  return true;
+}
+
+function qIsSliceTypeNode(tn: AstNode?): bool {
+  if (tn == null || tn.kind != NodeKind.TypeNamed) return false;
+  let nv = tn.nameView();
+  return nv.equals(StringView.fromCString("Slice" as usize)) || nv.startsWith(StringView.fromCString("Slice__" as usize));
+}
+
+function qPtrFromSliceType(tn: AstNode?, line: i32, col: i32): AstNode {
+  if (tn != null) {
+    let fc = tn.firstChild;
+    if (tn.hasName(StringView.fromCString("Slice" as usize)) && fc != null) {
+      let pt = newNode(NodeKind.TypeNamed, line, col);
+      pt.setNameView(StringView.fromCString("ptr" as usize));
+      appendChild(pt, cloneAstSubstIdent(fc, 0, 0, 0, 0));
+      return pt;
+    }
+    if (tn.nameView().equals(StringView.fromCString("Slice__f64" as usize))) {
+      return makeElabPtrType(true, line, col);
+    }
+  }
+  return makeElabPtrType(false, line, col);
+}
+
+function qIsFloatContainerType(tn: AstNode?): bool {
+  if (tn == null || tn.kind != NodeKind.TypeNamed) return false;
+  let nv = tn.nameView();
+  if (nv.equals(StringView.fromCString("Slice__f64" as usize))) return true;
+  if (nv.equals(StringView.fromCString("ptr" as usize)) || nv.equals(StringView.fromCString("Slice" as usize))) {
+    return isElabF64TypeNode(tn.firstChild);
+  }
+  return false;
+}
+
+function qSubstStageExpr(expr: AstNode?, oldName: StringView, newName: StringView): AstNode? {
+  if (expr == null) return null;
+  if (oldName.isEmpty() || newName.isEmpty()) return expr;
+  return cloneAstSubstIdent(expr, oldName.data as usize, oldName.len as i32, newName.data as usize, newName.len as i32);
+}
+
+function qExtractQueryClauses(q: AstNode, line: i32, col: i32, outStage: FusedQueryStage): AstNode? {
+  let condExpr: AstNode? = null;
+  let limitExpr: AstNode? = null;
+  let letHead: AstNode? = null;
+  let letTail: AstNode? = null;
+  let cl = q.firstChild;
+  while (cl != null) {
+    let cnl = cl.left;
+    if (cl.op == 1 && cnl != null) {
+      if (condExpr == null) condExpr = cnl;
+      else condExpr = makeElabBin(TK_ANDAND, condExpr, cnl, line, col);
+    } else if (cl.op == 5 && cnl != null) {
+      limitExpr = cnl;
+    } else if (cl.op == 7 && cnl != null) {
+      let lp = makeLet(cl.namePtr, cl.nameLen, cnl, line, col);
+      if (letTail == null) {
+        letHead = lp;
+        letTail = lp;
+      } else {
+        letTail.next = lp;
+        letTail = lp;
+      }
+    }
+    cl = cl.next;
+  }
+  outStage.condExpr = condExpr;
+  outStage.letHead = letHead;
+  return limitExpr;
 }
 
 export extend Elaborator {
@@ -106,11 +212,334 @@ export extend Elaborator {
     return false;
   }
 
+  lowerFusedQueryChain(n: AstNode, hoistBlk: AstNode?): bool {
+    let line = n.line;
+    let col = n.col;
+    let innerHead: FusedQueryStage? = null;
+    let limitExpr: AstNode? = null;
+    let cur: AstNode? = n;
+    let stageCount = 0;
+    while (cur != null) {
+      let isOuter = stageCount == 0;
+      if (isFusibleQueryNode(cur, isOuter)) {
+        let st = new FusedQueryStage();
+        st.varName = cur.nameView();
+        st.tmpName = StringView.new(0, 0);
+        st.selectExpr = cur.right;
+        st.condExpr = null;
+        st.letHead = null;
+        st.outer = innerHead;
+        let lim = qExtractQueryClauses(cur, line, col, st);
+        if (isOuter) limitExpr = lim;
+        innerHead = st;
+        stageCount += 1;
+        cur = cur.left;
+      } else if (isFusibleCompNode(cur, isOuter)) {
+        let st = new FusedQueryStage();
+        st.varName = cur.nameView();
+        st.tmpName = StringView.new(0, 0);
+        st.selectExpr = cur.left;
+        st.condExpr = cur.extra;
+        st.letHead = null;
+        st.outer = innerHead;
+        if (isOuter) limitExpr = cur.typeNode;
+        innerHead = st;
+        stageCount += 1;
+        cur = cur.right;
+      } else if (
+        !isOuter &&
+        cur.kind == NodeKind.Index &&
+        cur.left != null &&
+        cur.right != null &&
+        cur.right.kind != NodeKind.Ident &&
+        isFilterPredExpr(cur.right) &&
+        this.findElabLocal(StringView.fromCString("it" as usize)) == null
+      ) {
+        let itName = StringView.fromCString("it" as usize);
+        let st = new FusedQueryStage();
+        st.varName = itName;
+        st.tmpName = StringView.new(0, 0);
+        st.selectExpr = makeIdentView(itName, cur.line, cur.col);
+        st.condExpr = cur.right;
+        st.letHead = null;
+        st.outer = innerHead;
+        innerHead = st;
+        stageCount += 1;
+        cur = cur.left;
+      } else {
+        break;
+      }
+    }
+    let srcExpr = cur;
+    let firstStage = innerHead;
+    if (stageCount < 2 || srcExpr == null || firstStage == null) return false;
+
+    // Inspect & lower root source expression once
+    let srcIsArrayLit = srcExpr.kind == NodeKind.ArrayLit && srcExpr.op == 0;
+    let srcArrLitCount = 0;
+    let srcIsFloat = false;
+    if (srcIsArrayLit) {
+      let ac = srcExpr.firstChild;
+      while (ac != null) {
+        if (ac.kind == NodeKind.Float && ac.op != 1) srcIsFloat = true;
+        srcArrLitCount += 1;
+        ac = ac.next;
+      }
+    }
+    this.lowerExprInStmt(srcExpr, hoistBlk);
+    if (!srcIsArrayLit) {
+      srcIsFloat = qIsFloatContainerType(this.inferTypeNodeFromExpr(srcExpr));
+    }
+
+    // Check that we know how to iterate srcExpr before committing to fused codegen
+    let srcMode = 0; // 1=Range, 2=ArrayLit, 3=ElabBuf(_qbf/_cbf), 4=LocalArrLen, 5=Slice
+    let srcArrLen = 0;
+    let srcCntName = StringView.new(0, 0);
+    let srcTyNode: AstNode? = null;
+    if (srcExpr.kind == NodeKind.Range) {
+      srcMode = 1;
+    } else if (srcIsArrayLit) {
+      srcMode = 2;
+      srcArrLen = srcArrLitCount;
+    } else if (srcExpr.kind == NodeKind.Ident) {
+      let cnt = matchElabBufCounterName(srcExpr.nameView());
+      if (!cnt.isEmpty()) {
+        srcMode = 3;
+        srcCntName = cnt;
+      } else {
+        let al = this.findElabLocalArrLen(srcExpr.nameView());
+        if (al > 0) {
+          srcMode = 4;
+          srcArrLen = al;
+        } else {
+          let tn = this.inferTypeNodeFromExpr(srcExpr);
+          if (qIsSliceTypeNode(tn)) {
+            srcMode = 5;
+            srcTyNode = tn;
+          }
+        }
+      }
+    }
+    if (srcMode == 0) return false;
+
+    let tid = this.freshCompTempId();
+    let bufName = makeElabTempName('q', 'b', 'f', tid); // _qbf_N
+    let idxName = makeElabTempName('q', 'i', 'n', tid); // _qin_N
+
+    // Assign fresh temp names, substitute variables forward, and propagate floatness
+    let savedLoc = this.localHead;
+    let prevIsF64 = srcIsFloat;
+    let s: FusedQueryStage? = firstStage;
+    while (s != null) {
+      let vTid = this.freshCompTempId();
+      let tmp = makeElabTempName('q', 'f', 'v', vTid);
+      s.tmpName = tmp;
+      if (s.letHead != null) {
+        let lp: AstNode? = s.letHead;
+        while (lp != null) {
+          let lr = qSubstStageExpr(lp.right, s.varName, tmp);
+          if (lr != null) this.lowerExprInStmt(lr, hoistBlk);
+          lp.right = lr;
+          lp = lp.next;
+        }
+      }
+      if (s.condExpr != null) {
+        let ce = qSubstStageExpr(s.condExpr, s.varName, tmp);
+        if (ce != null) this.lowerExprInStmt(ce, hoistBlk);
+        s.condExpr = ce;
+      }
+      let se = qSubstStageExpr(s.selectExpr, s.varName, tmp);
+      if (se != null) this.lowerExprInStmt(se, hoistBlk);
+      s.selectExpr = se;
+      let seIsPassThrough = se != null && se.kind == NodeKind.Ident && se.hasName(tmp);
+      let curIsF64 = prevIsF64 if seIsPassThrough else isLikelyFloatExpr(se);
+      // Track type of temp name so later stages can detect float expressions
+      if (prevIsF64) {
+        this.recordElabLocal(tmp, makeElabF64Type(line, col), null);
+      } else {
+        this.recordElabLocal(tmp, makeElabI32Type(line, col), null);
+      }
+      prevIsF64 = curIsF64;
+      s = s.outer;
+    }
+    this.localHead = savedLoc;
+
+    let isF64 = prevIsF64;
+    let elemSz = 8 if isF64 else 4;
+
+    // Emit root source setup & single output buffer allocation
+    let loName = makeElabTempName('c', 'l', 'o', tid);
+    let hiName = makeElabTempName('c', 'h', 'i', tid);
+    let srcPtrName = makeElabTempName('q', 's', 'p', tid);
+    let srcLenName = makeElabTempName('q', 's', 'n', tid);
+    let allocCntExpr: AstNode? = null;
+    if (srcMode == 1) {
+      let isIncl = srcExpr.op == 1;
+      appendChild(hoistBlk, makeLetView(loName, srcExpr.left, line, col));
+      appendChild(hoistBlk, makeLetView(hiName, srcExpr.right, line, col));
+      let d1 = makeElabBin(TK_MINUS, makeIdentView(hiName, line, col), makeIdentView(loName, line, col), line, col);
+      let c1 = makeElabBin(TK_PLUS, d1, makeInt(1, line, col), line, col) if isIncl else d1;
+      let d2 = makeElabBin(TK_MINUS, makeIdentView(hiName, line, col), makeIdentView(loName, line, col), line, col);
+      let c2 = makeElabBin(TK_PLUS, d2, makeInt(1, line, col), line, col) if isIncl else d2;
+      let safeCnt = newNode(NodeKind.Ternary, line, col);
+      safeCnt.left = makeElabBin(TK_GT, c1, makeInt(0, line, col), line, col);
+      safeCnt.right = c2;
+      safeCnt.extra = makeInt(1, line, col);
+      allocCntExpr = safeCnt;
+    } else if (srcMode == 2) {
+      appendChild(hoistBlk, makeLetView(srcPtrName, srcExpr, line, col));
+      allocCntExpr = makeInt(srcArrLen if srcArrLen > 0 else 1, line, col);
+    } else if (srcMode == 3) {
+      let safeCnt = newNode(NodeKind.Ternary, line, col);
+      safeCnt.left = makeElabBin(TK_GT, makeIdentView(srcCntName, line, col), makeInt(0, line, col), line, col);
+      safeCnt.right = makeIdentView(srcCntName, line, col);
+      safeCnt.extra = makeInt(1, line, col);
+      allocCntExpr = safeCnt;
+    } else if (srcMode == 4) {
+      allocCntExpr = makeInt(srcArrLen if srcArrLen > 0 else 1, line, col);
+    } else {
+      let memData = newNode(NodeKind.Member, line, col);
+      memData.left = srcExpr;
+      memData.setNameView(StringView.fromCString("data" as usize));
+      appendChild(hoistBlk, makeElabLetView(srcPtrName, qPtrFromSliceType(srcTyNode, line, col), memData, line, col));
+      let memLen = newNode(NodeKind.Member, line, col);
+      memLen.left = cloneAstSubstIdent(srcExpr, 0, 0, 0, 0);
+      memLen.setNameView(StringView.fromCString("len" as usize));
+      appendChild(hoistBlk, makeLetView(srcLenName, makeElabCast(memLen, makeElabI32Type(line, col), line, col), line, col));
+      let safeCnt = newNode(NodeKind.Ternary, line, col);
+      safeCnt.left = makeElabBin(TK_GT, makeIdentView(srcLenName, line, col), makeInt(0, line, col), line, col);
+      safeCnt.right = makeIdentView(srcLenName, line, col);
+      safeCnt.extra = makeInt(1, line, col);
+      allocCntExpr = safeCnt;
+    }
+
+    let castAlloc = newNode(NodeKind.Cast, line, col);
+    castAlloc.left = makeElabAllocCall(makeElabBin(TK_STAR, allocCntExpr, makeInt(elemSz, line, col), line, col), line, col);
+    castAlloc.typeNode = makeElabPtrType(isF64, line, col);
+    appendChild(hoistBlk, makeElabLetView(bufName, makeElabPtrType(isF64, line, col), castAlloc, line, col));
+    appendChild(hoistBlk, makeLetView(idxName, makeInt(0, line, col), line, col));
+
+    let limName = makeElabTempName('c', 'l', 'm', tid);
+    if (limitExpr != null) {
+      this.lowerExprInStmt(limitExpr, hoistBlk);
+      appendChild(hoistBlk, makeLetView(limName, limitExpr, line, col));
+    }
+
+    // Build single fused loop body recursively from innermost stage outward
+    let bodyStmt = this.buildFusedStageStmt(firstStage, null, bufName, idxName, limitExpr != null, limName, line, col);
+
+    if (srcMode == 1) {
+      let loopNode = buildRangeLoopCmp(firstStage.tmpName, makeIdentView(loName, line, col), makeIdentView(hiName, line, col), srcExpr.op == 1, null, bodyStmt, line, col);
+      appendChild(hoistBlk, loopNode);
+    } else {
+      let iName = makeElabTempName('q', 'i', 'x', tid);
+      let endExpr: AstNode? = null;
+      let iterPtr = srcPtrName;
+      if (srcMode == 2) {
+        endExpr = makeInt(srcArrLen, line, col);
+      } else if (srcMode == 3) {
+        iterPtr = srcExpr.nameView();
+        endExpr = makeIdentView(srcCntName, line, col);
+      } else if (srcMode == 4) {
+        iterPtr = srcExpr.nameView();
+        endExpr = makeInt(srcArrLen, line, col);
+      } else {
+        endExpr = makeIdentView(srcLenName, line, col);
+      }
+      let wrapBlk = newNode(NodeKind.Block, line, col);
+      appendChild(wrapBlk, makeLetView(firstStage.tmpName, makeElabIdx(iterPtr, makeIdentView(iName, line, col), line, col), line, col));
+      appendChild(wrapBlk, bodyStmt);
+      appendChild(hoistBlk, buildRangeLoop(iName, makeInt(0, line, col), endExpr, null, wrapBlk, line, col));
+    }
+
+    n.kind = NodeKind.Ident;
+    n.namePtr = bufName.data as usize;
+    n.nameLen = bufName.len as i32;
+    n.left = null;
+    n.right = null;
+    n.extra = null;
+    n.typeNode = null;
+    n.firstChild = null;
+    return true;
+  }
+
+  buildFusedStageStmt(
+    stage: FusedQueryStage,
+    prevSelect: AstNode?,
+    bufName: StringView,
+    idxName: StringView,
+    hasLimit: bool,
+    limName: StringView,
+    line: i32,
+    col: i32
+  ): AstNode {
+    let nextStage = stage.outer;
+    let innerStmt: AstNode = newNode(NodeKind.Block, line, col);
+    if (nextStage != null) {
+      innerStmt = this.buildFusedStageStmt(nextStage, stage.selectExpr, bufName, idxName, hasLimit, limName, line, col);
+    } else {
+      let emitBlk = newNode(NodeKind.Block, line, col);
+      if (hasLimit) {
+        let brkIf = newNode(NodeKind.If, line, col);
+        brkIf.left = makeElabBin(TK_GTE, makeIdentView(idxName, line, col), makeIdentView(limName, line, col), line, col);
+        brkIf.right = newNode(NodeKind.Break, line, col);
+        appendChild(emitBlk, brkIf);
+      }
+      appendChild(emitBlk, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdx(bufName, makeIdentView(idxName, line, col), line, col), stage.selectExpr, line, col), line, col));
+      appendChild(emitBlk, makeElabExprStmt(makeElabAssign(TK_PLUSEQ, makeIdentView(idxName, line, col), makeInt(1, line, col), line, col), line, col));
+      innerStmt = emitBlk;
+    }
+
+    let curStmt: AstNode = innerStmt;
+    if (stage.condExpr != null) {
+      let cIf = newNode(NodeKind.If, line, col);
+      cIf.left = stage.condExpr;
+      cIf.right = curStmt;
+      curStmt = cIf;
+    }
+    if (stage.letHead != null || prevSelect != null) {
+      let wrap = newNode(NodeKind.Block, line, col);
+      if (prevSelect != null) {
+        appendChild(wrap, makeLetView(stage.tmpName, prevSelect, line, col));
+      }
+      let lp: AstNode? = stage.letHead;
+      while (lp != null) {
+        let nxt = lp.next;
+        lp.next = null;
+        appendChild(wrap, lp);
+        lp = nxt;
+      }
+      appendChild(wrap, curStmt);
+      curStmt = wrap;
+    }
+    return curStmt;
+  }
+
   lowerExprQuery(n: AstNode, hoistBlk: AstNode?): bool {
-    // Handles both `from x in src [join/where/group/order/limit] select expr` (intVal==0)
-    // and SPARQL/Datalog `query { a in src1; b in src2; where cond; select expr }` (intVal==1)
+    // Push-based fusion: collapse chained `from`/`where`/`select` or `comp` pipelines into a single loop
+    // with zero intermediate buffer allocations before lowering the inner source.
     let nl = n.left;
     let nr = n.right;
+    if (
+      isFusibleQueryNode(n, true) &&
+      (
+        isFusibleQueryNode(nl, false) ||
+        isFusibleCompNode(nl, false) ||
+        (
+          nl != null &&
+          nl.kind == NodeKind.Index &&
+          nl.left != null &&
+          nl.right != null &&
+          nl.right.kind != NodeKind.Ident &&
+          isFilterPredExpr(nl.right) &&
+          this.findElabLocal(StringView.fromCString("it" as usize)) == null
+        )
+      )
+    ) {
+      if (this.lowerFusedQueryChain(n, hoistBlk)) return true;
+    }
+    // Handles both `from x in src [join/where/group/order/limit] select expr` (intVal==0)
+    // and SPARQL/Datalog `query { a in src1; b in src2; where cond; select expr }` (intVal==1)
     if (nl != null) this.lowerExprInStmt(nl, hoistBlk);
     if (nr != null) this.lowerExprInStmt(nr, hoistBlk);
     let condExpr: AstNode? = null;
@@ -534,6 +963,10 @@ export extend Elaborator {
     let nl = n.left;
     let nr = n.right;
     let ne = n.extra;
+    // Push-based fusion for nested comprehensions / comprehension over query
+    if (isFusibleCompNode(n, true) && (isFusibleCompNode(nr, false) || isFusibleQueryNode(nr, false))) {
+      if (this.lowerFusedQueryChain(n, hoistBlk)) return true;
+    }
     this.lowerExprInStmt(nl, hoistBlk);
     this.lowerExprInStmt(nr, hoistBlk);
     if (ne != null) this.lowerExprInStmt(ne, hoistBlk);

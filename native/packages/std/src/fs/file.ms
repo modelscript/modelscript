@@ -48,6 +48,7 @@ export struct DirectoryEntry {
   isDirectory: bool;
 }
 
+@resource
 export class File implements InputStream, OutputStream {
   private descriptor: Descriptor;
 
@@ -55,7 +56,8 @@ export class File implements InputStream, OutputStream {
     this.descriptor = descriptor;
   }
 
-  destructor() {
+  @closes("default")
+  dispose(): void {
     if ((this.descriptor as i32) >= 0) {
       closeDescriptor(this.descriptor as i32);
       this.descriptor = INVALID_DESCRIPTOR;
@@ -138,6 +140,7 @@ export class File implements InputStream, OutputStream {
     return this.seek(0 as i64, SeekWhence.Start);
   }
 
+  @closes
   close(): void throws Error {
     if ((this.descriptor as i32) < 0) return;
     let fd = this.descriptor as i32;

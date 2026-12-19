@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Cost-ranked GLR Error Recovery & EOF Completion Engine
 // Ported from packages/dsl/src/codegen/runtime/parser/{recovery-config,recovery,recovery-repair}.ts
-import { scratchAlloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc } from "@modelscript/std/mem/arena";
 import { StringView } from "@modelscript/std/text/string-view";
 import {
   DslLexer,
@@ -366,7 +366,6 @@ function stepAction(
   return -1;
 }
 
-@alloc(ManualScratch)
 export function glrStepToken(
   tblPtr: usize,
   arenaPtr: CstArena,
@@ -408,9 +407,9 @@ export function glrStepToken(
     }
   }
 
-  let nextHeadPtr = scratchAlloc(8) as usize*;
+  let nextHeadPtr = alloc(8) as usize*;
   nextHeadPtr[0] = 0;
-  let reduceHeadPtr = scratchAlloc(8) as usize*;
+  let reduceHeadPtr = alloc(8) as usize*;
   reduceHeadPtr[0] = startHead;
 
   while (reduceHeadPtr[0] != 0 && reduceSteps < 4096) {
@@ -633,7 +632,6 @@ function recStepToken(
 }
 
 // Ported from confirmTwoTokenLookahead (packages/dsl/src/codegen/runtime/parser/recovery.ts)
-@alloc(ManualScratch)
 function glrConfirmLookahead(
   tblPtr: usize,
   arenaPtr: CstArena,
@@ -647,10 +645,10 @@ function glrConfirmLookahead(
   let tbl = tblPtr as GlrTableView;
   let a = arenaPtr;
   let savedNodes = a.nodeCount;
-  let acc = scratchAlloc(4) as i32*;
+  let acc = alloc(4) as i32*;
   let hasCtx = (lexPtr as usize) != 0 && lexPtr.hasContextualKeywords();
   let identTermIdx = mapTokToTerm(LEX_IDENT, termMapPtr, termMapCount) if hasCtx else -1;
-  let synIdTok = scratchAlloc(sizeof(Token)) as Token;
+  let synIdTok = alloc(sizeof(Token)) as Token;
   let curHead = cloneStackList(head, 4);
   let shifts = 0;
 
@@ -674,7 +672,6 @@ function glrConfirmLookahead(
   return shifts;
 }
 
-@alloc(ManualScratch)
 export function glrRecoverLocal(
   tblPtr: usize,
   arenaPtr: CstArena,
@@ -719,9 +716,9 @@ export function glrRecoverLocal(
 
   // 2. Candidate: single-token insertion (insert legal term, confirm tokens[tokIdx ..])
   // 3. Candidate: single-token substitution (replace tok with legal term, confirm tokens[tokIdx + 1 ..])
-  let synTokPtr = scratchAlloc(sizeof(Token));
+  let synTokPtr = alloc(sizeof(Token));
   let synTok = synTokPtr as Token;
-  let insAcc = scratchAlloc(4) as i32*;
+  let insAcc = alloc(4) as i32*;
   let limit = tbl.numTerms if tbl.numTerms < termMapCount else termMapCount;
 
   for (let candTerm = 0; candTerm < limit; candTerm++) {
@@ -774,15 +771,15 @@ export function glrRecoverLocal(
   if (bestKind == RecoveryKind.None) {
     let hasCtx = (lexPtr as usize) != 0 && lexPtr.hasContextualKeywords();
     let identTermIdx = mapTokToTerm(LEX_IDENT, termMapPtr, termMapCount) if hasCtx else -1;
-    let synIdTok = scratchAlloc(sizeof(Token)) as Token;
+    let synIdTok = alloc(sizeof(Token)) as Token;
     let maxNodes = 48;
     let maxEdits = 3;
-    let qHeads = scratchAlloc(maxNodes * 8) as usize*;
-    let qTokIdx = scratchAlloc(maxNodes * 4) as i32*;
-    let qEdits = scratchAlloc(maxNodes * 4) as i32*;
-    let qShifts = scratchAlloc(maxNodes * 4) as i32*;
-    let qCost = scratchAlloc(maxNodes * 4) as i32*;
-    let qUsed = scratchAlloc(maxNodes * 4) as i32*;
+    let qHeads = alloc(maxNodes * 8) as usize*;
+    let qTokIdx = alloc(maxNodes * 4) as i32*;
+    let qEdits = alloc(maxNodes * 4) as i32*;
+    let qShifts = alloc(maxNodes * 4) as i32*;
+    let qCost = alloc(maxNodes * 4) as i32*;
+    let qUsed = alloc(maxNodes * 4) as i32*;
     let qCnt = 1;
     qHeads[0] = cloneStackList(savedHead, 2);
     qTokIdx[0] = tokIdx;
@@ -915,7 +912,6 @@ export function glrRecoverLocal(
 }
 
 // EOF completion: close unclosed delimiters/blocks at LEX_EOF (ported from recovery-repair.ts)
-@alloc(ManualScratch)
 export function glrCompleteAtEof(
   tblPtr: usize,
   arenaPtr: CstArena,
@@ -929,8 +925,8 @@ export function glrCompleteAtEof(
   if (savedHead == 0 || eofTermIdx < 0) return -1;
 
   let curHead = cloneStackList(savedHead, 4);
-  let accOut = scratchAlloc(4) as i32*;
-  let synTokPtr = scratchAlloc(sizeof(Token));
+  let accOut = alloc(4) as i32*;
+  let synTokPtr = alloc(sizeof(Token));
   let synTok = synTokPtr as Token;
   synTok.start = eofTok.start;
   synTok.end = eofTok.start;

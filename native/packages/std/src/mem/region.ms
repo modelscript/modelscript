@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Scoped nested bump-region pool built directly over `memory.grow` chunks.
+// Zero allocations leak into `arena.ms`.
+// Stage-0 compatible (no threadYield/atomicWait32/atomicExchange/atomicNotify, no `?` types).
+import { zeroBytes } from "@modelscript/std/mem/bytes";
+import { exitProcess, writeStderr } from "@modelscript/std/sys/pal";
+
+// Each chunk starts with a 24-byte header: [prevChunkBase, prevLimit, prevOffset].
+// Free chunks store: [nextFreeChunk, chunkLimit].
+// Each region mark record stores 4 `usize`s: [savedChunkBase, savedOffset, savedLimit, savedLiveBytes].
+class RegionPool {
+  chunkBase: usize;
+  offset: usize;
+  limit: usize;
+  freeChunk: usize;
+  liveBytes: usize;
+  depth: i32;
+}
+
+const REGION_CHUNK_HEADER: usize = 24;
+const REGION_DEFAULT_PAGES: i32 = 16;
+const REGION_MIN_GROW_PAGES: i32 = 4;
+
+// Shared low-memory grow lock slot (above arena.ms 512..527 and heap.ms 528..543).
+const REGION_GROW_LOCK_ADDR: usize = 544;
+const REGION_SPIN_BACKOFF_MAX: i32 = 64;
+
+let gRegionPool: usize = 0;
+
+function abortRegionOom(): void {
+  writeStderr("error: out of WASM linear memory in region allocator\n" as usize, 53);
+  exitProcess(1);
+}
+
+function acquireRegionLock(): void {
+  let lockPtr = REGION_GROW_LOCK_ADDR as i32*;
+  if (atomicCas<i32>(lockPtr, 0, 1, 0) == 0) return;
+  let backoff: i32 = 1;
+  while (atomicCas<i32>(lockPtr, 0, 1, 0) != 0) {
+    let i: i32 = 0;
+    while (i < backoff && atomicLoad<i32>(lockPtr, 0) != 0) {
+      i += 1;
+    }
+    if (backoff < REGION_SPIN_BACKOFF_MAX) backoff = backoff << 1;
+  }
+}
+
+function releaseRegionLock(): void {
+  atomicStore<i32>(REGION_GROW_LOCK_ADDR as i32*, 0, 0);
+}
+
+function growRegionMemory(pages: i32): i32 {
+  acquireRegionLock();
+  let prevPages = memory.grow(pages);
+  releaseRegionLock();
+  return prevPages;
+}
+
+function regionPoolCreate(): usize {
+  let pages = REGION_DEFAULT_PAGES;
+  let prevPages = growRegionMemory(pages);
+  if (prevPages < 0) abortRegionOom();
+  let base = (prevPages as usize) << 16;
+  let hdr = base as usize*;
+  hdr[0] = 0;
+  hdr[1] = 0;
+  hdr[2] = 0;
+  let poolPtr = base + REGION_CHUNK_HEADER;
+  let pool = poolPtr as RegionPool;
+  pool.chunkBase = base;
+  pool.offset = (poolPtr + (sizeof(RegionPool) as usize) + 7) & ~7;
+  pool.limit = base + ((pages as usize) << 16);
+  pool.freeChunk = 0;
+  pool.liveBytes = 0;
+  pool.depth = 0;
+  return poolPtr;
+}
+
+function ensureRegionPool(): usize {
+  if (gRegionPool == 0) {
+    gRegionPool = regionPoolCreate();
+  }
+  return gRegionPool;
+}
+
+function regionPoolAllocSlow(poolPtr: usize, bytes: usize, zeroInit: bool, countLive: bool): usize {
+  let pool = poolPtr as RegionPool;
+  let aligned = (pool.offset + 7) & ~7;
+  if (aligned < pool.offset) abortRegionOom();
+  if (bytes == 0) return aligned;
+  let next = aligned + bytes;
+  if (next < aligned) abortRegionOom();
+  if (next > pool.limit) {
+    let reused: usize = 0;
+    let prevFree: usize = 0;
+    let fc = pool.freeChunk;
+    while (fc != 0) {
+      let fcHdr = fc as usize*;
+      let fcLimit = fcHdr[1];
+      if (fcLimit >= fc + REGION_CHUNK_HEADER && bytes <= fcLimit - fc - REGION_CHUNK_HEADER) {
+        let nextFree = fcHdr[0];
+        if (prevFree == 0) pool.freeChunk = nextFree;
+        else (prevFree as usize*)[0] = nextFree;
+        reused = fc;
+        break;
+      }
+      prevFree = fc;
+      fc = fcHdr[0];
+    }
+    if (reused != 0) {
+      let rHdr = reused as usize*;
+      let fcLimit = rHdr[1];
+      rHdr[0] = pool.chunkBase;
+      rHdr[1] = pool.limit;
+      rHdr[2] = pool.offset;
+      pool.chunkBase = reused;
+      aligned = reused + REGION_CHUNK_HEADER;
+      next = aligned + bytes;
+      pool.limit = fcLimit;
+    } else {
+      let neededBytes = next - pool.limit;
+      let extraPages = (neededBytes >> 16) as i32;
+      if ((neededBytes & 65535) != 0) extraPages += 1;
+      let withHdr = bytes + REGION_CHUNK_HEADER;
+      if (withHdr < bytes) abortRegionOom();
+      let minPages = ((withHdr >> 16) as i32) + 1;
+      if (extraPages < minPages) extraPages = minPages;
+      if (extraPages < REGION_MIN_GROW_PAGES) extraPages = REGION_MIN_GROW_PAGES;
+      let prev = growRegionMemory(extraPages);
+      if (prev < 0) abortRegionOom();
+      let grownBase = (prev as usize) << 16;
+      let grownEnd = grownBase + ((extraPages as usize) << 16);
+      if (grownEnd == 0) grownEnd = (~7) as usize;
+      else if (grownEnd < grownBase) abortRegionOom();
+      let gHdr = grownBase as usize*;
+      gHdr[0] = pool.chunkBase;
+      gHdr[1] = pool.limit;
+      gHdr[2] = pool.offset;
+      pool.chunkBase = grownBase;
+      aligned = grownBase + REGION_CHUNK_HEADER;
+      next = aligned + bytes;
+      pool.limit = grownEnd;
+    }
+  }
+  pool.offset = next;
+  if (countLive) {
+    pool.liveBytes = pool.liveBytes + bytes;
+  }
+  if (zeroInit) zeroBytes(aligned, bytes);
+  return aligned;
+}
+
+export function regionEnter(): usize {
+  let poolPtr = ensureRegionPool();
+  let pool = poolPtr as RegionPool;
+  let savedBase = pool.chunkBase;
+  let savedOff = pool.offset;
+  let savedLim = pool.limit;
+  let savedLive = pool.liveBytes;
+  let markSize = (sizeof(usize) as usize) * 4;
+  let aligned = (pool.offset + 7) & ~7;
+  let next = aligned + markSize;
+  let markAddr: usize = 0;
+  if (aligned >= pool.offset && next >= aligned && next <= pool.limit) {
+    pool.offset = next;
+    markAddr = aligned;
+  } else {
+    markAddr = regionPoolAllocSlow(poolPtr, markSize, false, false);
+  }
+  let m = markAddr as usize*;
+  m[0] = savedBase;
+  m[1] = savedOff;
+  m[2] = savedLim;
+  m[3] = savedLive;
+  pool.depth = pool.depth + 1;
+  return markAddr;
+}
+
+export function regionExit(mark: usize): void {
+  let poolPtr = gRegionPool;
+  if (poolPtr == 0 || mark == 0) return;
+  let pool = poolPtr as RegionPool;
+  let m = mark as usize*;
+  let savedBase = m[0];
+  let savedOff = m[1];
+  let savedLim = m[2];
+  let savedLive = m[3];
+
+  // Validate savedBase belongs to the active chunk chain before popping.
+  let scan = pool.chunkBase;
+  let found = false;
+  while (scan != 0) {
+    if (scan == savedBase) {
+      found = true;
+      break;
+    }
+    let sHdr = scan as usize*;
+    scan = sHdr[0];
+  }
+  if (!found) return;
+
+  // Return popped chunks to the free-chunk list in O(1) per chunk.
+  let curBase = pool.chunkBase;
+  let curLimit = pool.limit;
+  while (curBase != savedBase && curBase != 0) {
+    let hdr = curBase as usize*;
+    let prevBase = hdr[0];
+    let prevLimit = hdr[1];
+    hdr[0] = pool.freeChunk;
+    hdr[1] = curLimit;
+    pool.freeChunk = curBase;
+    curBase = prevBase;
+    curLimit = prevLimit;
+  }
+  pool.chunkBase = savedBase;
+  pool.offset = savedOff;
+  pool.limit = savedLim;
+  pool.liveBytes = savedLive;
+  if (pool.depth > 0) pool.depth = pool.depth - 1;
+}
+
+export function regionAlloc(bytes: usize): usize {
+  let poolPtr = ensureRegionPool();
+  if (bytes > 0) {
+    let pool = poolPtr as RegionPool;
+    let aligned = (pool.offset + 7) & ~7;
+    let next = aligned + bytes;
+    if (aligned >= pool.offset && next >= aligned && next <= pool.limit) {
+      pool.offset = next;
+      pool.liveBytes = pool.liveBytes + bytes;
+      let p = aligned;
+      while (next - p >= 8) {
+        (p as u64*)[0] = 0 as u64;
+        p += 8;
+      }
+      while (p < next) {
+        (p as u8*)[0] = 0u8;
+        p += 1;
+      }
+      return aligned;
+    }
+  }
+  return regionPoolAllocSlow(poolPtr, bytes, true, true);
+}
+
+export function regionAllocUninit(bytes: usize): usize {
+  let poolPtr = ensureRegionPool();
+  if (bytes > 0) {
+    let pool = poolPtr as RegionPool;
+    let aligned = (pool.offset + 7) & ~7;
+    let next = aligned + bytes;
+    if (aligned >= pool.offset && next >= aligned && next <= pool.limit) {
+      pool.offset = next;
+      pool.liveBytes = pool.liveBytes + bytes;
+      return aligned;
+    }
+  }
+  return regionPoolAllocSlow(poolPtr, bytes, false, true);
+}
+
+export function regionAllocatedBytes(): usize {
+  let poolPtr = gRegionPool;
+  if (poolPtr == 0) return 0;
+  return (poolPtr as RegionPool).liveBytes;
+}
+
+export function regionActiveDepth(): i32 {
+  let poolPtr = gRegionPool;
+  if (poolPtr == 0) return 0;
+  return (poolPtr as RegionPool).depth;
+}

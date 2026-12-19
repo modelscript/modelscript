@@ -8,15 +8,24 @@
     "msc": "./packages/compiler/bin/msc"
   },
   "scripts": {
+    "bench:native": "node tools/host/bench-wasm-vs-c23.mjs",
     "bootstrap": "node tools/bootstrap/prep.mjs && ../node_modules/.bin/asc dist/tools/bootstrap/main.ts --runtime stub -O -o dist/stage1.wasm && node tools/host/run-wasm.mjs dist/stage1.wasm tools/bootstrap/main.ms -o dist/stage2.wasm && node tools/host/run-wasm.mjs dist/stage2.wasm tools/bootstrap/main.ms -o dist/stage3.wasm && cmp dist/stage2.wasm dist/stage3.wasm && cp dist/stage2.wasm dist/bootstrap.wasm && node tools/host/run-wasm.mjs dist/bootstrap.wasm packages/compiler/src/main.ms -o dist/msc0.wasm && node tools/host/run-wasm.mjs dist/msc0.wasm packages/compiler/src/main.ms -o dist/msc.wasm",
     "build": "./packages/compiler/bin/msc packages/compiler/src/main.ms -o dist/msc.wasm",
     "build:grammar": "./packages/compiler/bin/msc packages/compiler/src/grammar/modelscript.ms -o dist/ms_grammar.wasm",
+    "build:native": "node tools/host/verify-native-msc.mjs --keep",
     "build:stage0": "./packages/compiler/bin/msc tools/bootstrap/main.ms -o dist/bootstrap.wasm",
     "check": "./packages/compiler/bin/msc check",
     "compile": "./packages/compiler/bin/msc",
+    "opt:wasm": "node tools/host/wasm-opt-pass.mjs",
     "regen:grammar": "./packages/compiler/bin/msc packages/compiler/src/grammar/regen.ms -o dist/regen.wasm && node tools/host/run-wasm.mjs dist/regen.wasm",
     "test": "node tools/host/test-runner.mjs",
     "test:bootstrap": "node tools/host/test-runner.mjs --stage0 tools/bootstrap/tests",
-    "verify": "pnpm run regen:grammar && ./packages/compiler/bin/msc packages/compiler/src/main.ms -o dist/msc_gen1.wasm && node tools/host/run-wasm.mjs dist/msc_gen1.wasm packages/compiler/src/main.ms -o dist/msc_gen2.wasm && node tools/host/run-wasm.mjs dist/msc_gen2.wasm packages/compiler/src/main.ms -o dist/msc_gen3.wasm && cmp dist/msc_gen2.wasm dist/msc_gen3.wasm && cp dist/msc_gen3.wasm dist/msc.wasm && pnpm run test"
+    "test:c23": "node tools/host/test-native-c23.mjs",
+    "test:c23:release": "node tools/host/test-native-c23.mjs --release",
+    "test:certs": "node tools/host/test-certs-and-lean.mjs",
+    "test:fuzz": "node tools/host/fuzz-soundness.mjs",
+    "test:gc": "node tools/host/test-runner.mjs --msc-flag=--memory=gc testsuite/modelscript/contracts testsuite/modelscript/control-flow testsuite/modelscript/functions testsuite/modelscript/operators testsuite/modelscript/syntax",
+    "verify": "pnpm run regen:grammar && ./packages/compiler/bin/msc packages/compiler/src/main.ms -o dist/msc_gen1.wasm && node tools/host/run-wasm.mjs dist/msc_gen1.wasm packages/compiler/src/main.ms -o dist/msc_gen2.wasm && node tools/host/run-wasm.mjs dist/msc_gen2.wasm packages/compiler/src/main.ms -o dist/msc_gen3.wasm && cmp dist/msc_gen2.wasm dist/msc_gen3.wasm && cp dist/msc_gen3.wasm dist/msc.wasm && pnpm run test",
+    "verify:native": "node tools/host/verify-native-msc.mjs"
   }
 }

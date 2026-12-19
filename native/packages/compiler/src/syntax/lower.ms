@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
-import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { ScratchGuard, alloc, scratchAlloc } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import {
   AstNode,
+  CONTRACT_IMPLEMENTS,
+  CONTRACT_REQUIRE,
   DECL_FLAG_ASYNC,
+  DECL_FLAG_CALLABLE,
   DECL_FLAG_DECLARE,
   DECL_FLAG_EXPORT,
   DECL_FLAG_GETTER,
@@ -12,6 +15,8 @@ import {
   DECL_FLAG_OVERRIDE,
   DECL_FLAG_PRIVATE,
   DECL_FLAG_PROTECTED,
+  DECL_FLAG_READONLY,
+  DECL_FLAG_ABSTRACT,
   DECL_FLAG_RETHROWS,
   DECL_FLAG_SETTER,
   DECL_FLAG_STATIC,
@@ -26,7 +31,6 @@ import {
   CST_R_BLOCK,
   CST_R_CLASS_DECL,
   CST_R_COMPTIME_IF_STMT,
-  CST_R_CONTRACT_CLAUSE,
   CST_R_ENTITY_DECL,
   CST_R_ENUM_DECL,
   CST_R_ENUM_VARIANT,
@@ -58,7 +62,9 @@ import {
   CST_R_PARAM_LIST,
   CST_R_PREFIX_DECL,
   CST_R_RECORD_BODY,
+  CST_R_REQUIRE_STMT,
   CST_R_RETURN_STMT,
+  CST_R_SIG_CONTRACT_CLAUSE,
   CST_R_STMT_EXPR,
   CST_R_STRUCT_DECL,
   CST_R_SWITCH_STMT,
@@ -75,13 +81,12 @@ import {
   TOK_KW_ASYNC,
   TOK_KW_CONST,
   TOK_KW_DECLARE,
-  TOK_KW_ENSURES,
   TOK_KW_ENTITY,
   TOK_KW_EXPORT,
   TOK_KW_FROM,
   TOK_KW_FUNCTION,
+  TOK_KW_IMPLEMENTS,
   TOK_KW_MACRO,
-  TOK_KW_REQUIRES,
   TOK_KW_RETHROWS,
   TOK_KW_RO,
   TOK_KW_WO,
@@ -106,6 +111,8 @@ export extend CstLoweringContext {
       else if (this.litEq(cid, "private" as usize)) flags = flags | DECL_FLAG_PRIVATE;
       else if (this.litEq(cid, "protected" as usize)) flags = flags | DECL_FLAG_PROTECTED;
       else if (this.litEq(cid, "override" as usize)) flags = flags | DECL_FLAG_OVERRIDE;
+      else if (this.litEq(cid, "readonly" as usize)) flags = flags | DECL_FLAG_READONLY;
+      else if (this.litEq(cid, "abstract" as usize)) flags = flags | DECL_FLAG_ABSTRACT;
     }
     return flags;
   }
@@ -190,24 +197,26 @@ export extend CstLoweringContext {
         }
       } else if (ck == CST_R_WHERE_CLAUSE) {
         this.applyWhereClauseBounds(cid, fnNode.left);
-      } else if (ck == CST_R_CONTRACT_CLAUSE) {
-        let ccv = this.children(cid);
-        let isEnsures = false;
-        let condExpr: AstNode? = null;
-        for (let ci = 0; ci < ccv.count; ci++) {
-          let ccid = ccv.items[ci];
-          let cck = this.node(ccid).kind;
-          if (cck == CST_R_EXPR) {
-            condExpr = this.lowerExprCst(ccid);
-          } else if (this.tokIs(ccid, TOK_KW_ENSURES) || this.litEq(ccid, "ensures" as usize)) {
-            isEnsures = true;
+      } else if (ck == CST_R_TYPE_LIST) {
+        // `implements FuncInterface1, FuncInterface2` on `fn_decl`.
+        let tlv = this.children(cid);
+        for (let ti = 0; ti < tlv.count; ti++) {
+          if (this.node(tlv.items[ti]).kind == CST_R_TYPE_REF) {
+            let implTy = this.lowerTypeRefCst(tlv.items[ti]);
+            if (implTy != null) {
+              let cn = newNode(NodeKind.Contract, 1, 1);
+              this.setNodeSpan(cn, tlv.items[ti]);
+              cn.op = CONTRACT_IMPLEMENTS;
+              cn.left = implTy;
+              if (contractTail == null) contractHead = cn;
+              else contractTail.next = cn;
+              contractTail = cn;
+            }
           }
         }
-        if (condExpr != null) {
-          let cn = newNode(NodeKind.Contract, 1, 1);
-          this.setNodeSpan(cn, cid);
-          cn.op = 1 if isEnsures else 0;
-          cn.left = condExpr;
+      } else if (ck == CST_R_SIG_CONTRACT_CLAUSE) {
+        let cn = this.lowerSigContractClauseCst(cid);
+        if (cn != null) {
           if (contractTail == null) contractHead = cn;
           else contractTail.next = cn;
           contractTail = cn;
@@ -259,7 +268,7 @@ export extend CstLoweringContext {
     let sn = newNode(NodeKind.Class if isClass else NodeKind.Struct, 1, 1);
     this.setNodeSpan(sn, stId);
     let i = 0;
-    if (i < cv.count && this.node(cv.items[i]).kind == CST_R_MODIFIERS) { sn.op = this.lowerModifiersCst(cv.items[i]) & DECL_FLAG_EXPORT; i += 1; }
+    if (i < cv.count && this.node(cv.items[i]).kind == CST_R_MODIFIERS) { sn.op = this.lowerModifiersCst(cv.items[i]) & (DECL_FLAG_EXPORT | DECL_FLAG_ABSTRACT); i += 1; }
     else if (i < cv.count && this.tokIs(cv.items[i], TOK_KW_EXPORT)) { sn.op = DECL_FLAG_EXPORT; i += 1; }
     if (i < cv.count) i += 1; // skip `struct` / `class`
     if (i < cv.count) {
@@ -297,6 +306,8 @@ export extend CstLoweringContext {
       if (ck == CST_R_FN_DECL || ck == CST_R_METHOD_DECL) {
         this.annPtr = null; this.extPtr = 0; this.extLen = 0;
         appendChild(sn, this.lowerFnDeclCst(cid));
+      } else if (ck == CST_R_REQUIRE_STMT) {
+        appendChild(sn, this.lowerContractStmtCst(cid, CONTRACT_REQUIRE));
       } else if (ck == CST_R_TYPE_REF && sn.right == null) {
         sn.right = this.lowerTypeRefCst(cid);
       } else if (ck == CST_R_WHERE_CLAUSE) {
@@ -449,7 +460,6 @@ export extend CstLoweringContext {
     return mn;
   }
 
-  @alloc(ManualScratch)
   lowerTopDeclCst(topId: i32): AstNode? {
     let cv = this.children(topId);
     let i = this.collectTopAnnotations(cv, 0);
@@ -520,7 +530,7 @@ export extend CstLoweringContext {
             imp.extLen = this.textLen(iv.items[j + 2]);
             j += 2;
           } else if (ck == LEX_STR) {
-            let lenOut = scratchAlloc(4) as i32*;
+            let lenOut = alloc(4) as i32*;
             imp.namePtr = this.unquote(cid, lenOut);
             imp.nameLen = lenOut[0];
           } else if (ck == CST_R_IMPORT_SCOPED_PATH) {
@@ -668,13 +678,38 @@ export extend CstLoweringContext {
         let savedAnn = this.annPtr;
         let savedExtPtr = this.extPtr;
         let savedExtLen = this.extLen;
+        let tailBase: AstNode? = null;
         for (let k = j + 1; k < tv.count; k++) {
-          let tk = this.node(tv.items[k]).kind;
-          if (tk == CST_R_TYPE_PARAMS && tr.left == null) {
-            tr.left = this.lowerTypeParamsList(tv.items[k]);
+          let tid = tv.items[k];
+          let tk = this.node(tid).kind;
+          if (this.litEq(tid, "(" as usize)) {
+            tr.op = tr.op | DECL_FLAG_CALLABLE;
+          } else if (tk == CST_R_TYPE_PARAMS && tr.left == null) {
+            tr.left = this.lowerTypeParamsList(tid);
+          } else if (tk == CST_R_PARAM_LIST) {
+            tr.op = tr.op | DECL_FLAG_CALLABLE;
+            this.lowerParamListInto(tid, tr);
+          } else if (tk == CST_R_TYPE_REF) {
+            tr.extra = this.lowerTypeRefCst(tid);
+          } else if (tk == CST_R_THROWS_CLAUSE) {
+            let thv = this.children(tid);
+            for (let ti = 0; ti < thv.count; ti++) {
+              if (this.node(thv.items[ti]).kind == CST_R_TYPE_REF) {
+                tr.throwsType = this.lowerTypeRefCst(thv.items[ti]);
+                break;
+              } else if (this.tokIs(thv.items[ti], TOK_KW_RETHROWS) || this.litEq(thv.items[ti], "rethrows" as usize)) {
+                tr.op = tr.op | DECL_FLAG_RETHROWS;
+              }
+            }
+          } else if (tk == CST_R_SIG_CONTRACT_CLAUSE) {
+            let cn = this.lowerSigContractClauseCst(tid);
+            if (cn != null) {
+              if (tailBase == null) tr.typeNode = cn;
+              else tailBase.next = cn;
+              tailBase = cn;
+            }
           } else if (tk == CST_R_TYPE_LIST) {
-            let tlv = this.children(tv.items[k]);
-            let tailBase: AstNode? = null;
+            let tlv = this.children(tid);
             for (let ti = 0; ti < tlv.count; ti++) {
               if (this.node(tlv.items[ti]).kind == CST_R_TYPE_REF) {
                 let baseTy = this.lowerTypeRefCst(tlv.items[ti]);
@@ -687,7 +722,12 @@ export extend CstLoweringContext {
             }
           } else if (tk == CST_R_FN_DECL || tk == CST_R_METHOD_DECL) {
             this.annPtr = null; this.extPtr = 0; this.extLen = 0;
-            appendChild(tr, this.lowerFnDeclCst(tv.items[k]));
+            appendChild(tr, this.lowerFnDeclCst(tid));
+          } else if (tk == CST_R_REQUIRE_STMT) {
+            let cn = this.lowerContractStmtCst(tid, CONTRACT_REQUIRE);
+            if (tailBase == null) tr.typeNode = cn;
+            else tailBase.next = cn;
+            tailBase = cn;
           }
         }
         this.annPtr = savedAnn;
@@ -977,9 +1017,9 @@ export function synthesizeMainFromTopStmts(prog: AstNode?): i32 {
 }
 
 @alloc(ManualScratch)
-export function prepareGlrLeaves(arena: CstArena, rootId: i32, srcPtr: usize): CstLoweringContext {
+export function lowerGlrCstToAst(arena: CstArena, rootId: i32, srcPtr: usize): AstNode {
   glrResetLowerErrors();
-  let scMark = scratchMark();
+  let _scGuard = new ScratchGuard(0);
   let ctx = (scratchAlloc(sizeof(CstLoweringContext))) as CstLoweringContext;
   ctx.arena = arena;
   ctx.srcPtr = srcPtr;
@@ -988,7 +1028,7 @@ export function prepareGlrLeaves(arena: CstArena, rootId: i32, srcPtr: usize): C
   ctx.extLen = 0;
   ctx.annPtr = null;
   ctx.modFlags = 0;
-  ctx.scMark = scMark;
+  ctx.scMark = 0;
   ctx.fileId = currentLowerFileId();
   let a = arena;
   let maxOff = a.srcLen;
@@ -997,25 +1037,10 @@ export function prepareGlrLeaves(arena: CstArena, rootId: i32, srcPtr: usize): C
     if (rn.end > maxOff) maxOff = rn.end;
   }
   ctx.buildLineStarts(maxOff);
-  return ctx;
-}
-
-@alloc(ManualScratch)
-export function lowerPreparedGlrLeaves(ctx: CstLoweringContext, rootId: i32): AstNode {
-  let scMark = ctx.scMark;
-  try {
-    let prog = newNode(NodeKind.Program, 1, 1);
-    if (rootId >= 0) {
-      ctx.lowerTopDeclsInto(rootId, prog);
-    }
-    return prog;
-  } finally {
-    scratchReset(scMark);
+  let prog = newNode(NodeKind.Program, 1, 1);
+  if (rootId >= 0) {
+    ctx.lowerTopDeclsInto(rootId, prog);
   }
-}
-
-export function lowerGlrCstToAst(arena: CstArena, rootId: i32, srcPtr: usize): AstNode {
-  let ctx = prepareGlrLeaves(arena, rootId, srcPtr);
-  return lowerPreparedGlrLeaves(ctx, rootId);
+  return prog;
 }
 

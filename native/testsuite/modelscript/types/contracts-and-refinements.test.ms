@@ -7,16 +7,14 @@ class Counter {
   val: i32;
 }
 
-function exactDiv(a: i32, b: i32): i32
-  requires(b != 0)
-  ensures(result * b == a)
-{
+function exactDiv(a: i32, b: i32): i32 {
+  require b != 0;
+  ensure result * b == a;
   return a / b;
 }
 
-function inc(c: Counter): void
-  ensures(c.val == old(c.val) + 1)
-{
+function inc(c: Counter): void {
+  ensure c.val == old(c.val) + 1;
   c.val += 1;
 }
 

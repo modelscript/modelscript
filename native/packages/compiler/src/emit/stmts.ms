@@ -180,9 +180,22 @@ export extend EmitState {
         return;
       }
       if (this.retValueSize > 0 && l != null) {
+        if (l.kind == NodeKind.Null) {
+          this.localGet(this.savedSpLocal);
+          this.globalSet(this.spGlobalIdx);
+          this.i32Const(0);
+          this.ret();
+          return;
+        }
+        // check/exprs.ms checkRefinementValue marks nullable value-struct RecordLits with op=2 (heap-box);
+        // direct returns are copied onto the caller's shadow stack right below, so stack-allocate instead.
+        if (l.kind == NodeKind.RecordLit && l.op == 2) {
+          l.op = 1;
+        }
         let alignedRet = (this.retValueSize + 7) & ~7;
         this.emitExpr(l);
-        this.localSet(this.scratchLocal);
+        this.localTee(this.scratchLocal);
+        b.writeByte(0x04); b.writeByte(0x7f); // if (result i32): retPtr != 0
         let spillFn = this.scratchAllocFnIdx if this.scratchAllocFnIdx >= 0 else this.allocFnIdx;
         let maxRetStack = 65536 if this.spLimitGlobalIdx >= 0 else this.stackLimit;
         if (alignedRet <= maxRetStack) {
@@ -245,6 +258,11 @@ export extend EmitState {
           this.localGet(this.savedSpLocal);
         }
         b.writeByte(0x0b); // end if (result i32)
+        b.writeByte(0x05); // else: retPtr == 0
+        this.localGet(this.savedSpLocal);
+        this.globalSet(this.spGlobalIdx);
+        this.i32Const(0);
+        b.writeByte(0x0b); // end outer if (result i32)
         this.ret();
         return;
       }

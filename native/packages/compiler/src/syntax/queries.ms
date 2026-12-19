@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
-import { scratchAlloc } from "@modelscript/std/mem/arena";
+import { alloc } from "@modelscript/std/mem/arena";
 import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
 import { TK_IN } from "../parse/tokens";
 import { LEX_IDENT, LEX_STR } from "../parse/lexer";
@@ -93,7 +93,6 @@ function splitTrailingSpacedQty(expr: AstNode?, outBox: ExprBox): AstNode? {
   return null;
 }
 
-@alloc(ManualScratch)
 function appendGraphQueryClause(qNode: AstNode, expr: AstNode?, hasOuterIn: bool): AstNode? {
   if (expr == null) return null;
   if (expr.kind == NodeKind.Binary && expr.op == TK_IN) {
@@ -107,7 +106,7 @@ function appendGraphQueryClause(qNode: AstNode, expr: AstNode?, hasOuterIn: bool
   if (hasOuterIn && expr.kind == NodeKind.Binary && expr.op == TK_IN) {
     let rn = expr.right;
     if (rn != null) {
-      let rhsBox = scratchAlloc(sizeof(ExprBox)) as ExprBox;
+      let rhsBox = alloc(sizeof(ExprBox)) as ExprBox;
       rhsBox.node = null;
       detachedId = splitTrailingSpacedQty(rn, rhsBox);
       if (detachedId != null) expr.right = rhsBox.node;
@@ -140,19 +139,52 @@ function makeMsxCall3(fnPtr: usize, fnLen: i32, a: AstNode?, b: AstNode?, c: Ast
 export extend CstLoweringContext {
   lowerCompClauseCst(compId: i32): AstNode {
     let cv = this.children(compId);
-    // [ expr, "for", ident, "in", expr, ("if", expr)? ]
-    let cn = newNode(NodeKind.Comp, 1, 1);
-    this.setNodeSpan(cn, compId);
-    if (cv.count >= 5) {
-      cn.left = this.lowerExprCst(cv.items[0]);
-      cn.namePtr = this.textPtr(cv.items[2]);
-      cn.nameLen = this.textLen(cv.items[2]);
-      cn.right = this.lowerExprCst(cv.items[4]);
-      if (cv.count >= 7) {
-        cn.extra = this.lowerExprCst(cv.items[6]);
+    // [ expr, ("for", ident, "in", bin_expr)+, ("if", bin_expr)? ]
+    let exprNode: AstNode? = this.lowerExprCst(cv.items[0]) if cv.count >= 1 else null;
+    let varIds = alloc(64 * 4) as i32*;
+    let iterIds = alloc(64 * 4) as i32*;
+    let clauseCount = 0;
+    let filterId = -1;
+    let i = 1;
+    while (i < cv.count) {
+      if (this.litEq(cv.items[i], "for" as usize) && i + 3 < cv.count) {
+        if (clauseCount < 64) {
+          varIds[clauseCount] = cv.items[i + 1];
+          iterIds[clauseCount] = cv.items[i + 3];
+          clauseCount += 1;
+        }
+        i += 4;
+      } else if (this.litEq(cv.items[i], "if" as usize) && i + 1 < cv.count) {
+        filterId = cv.items[i + 1];
+        i += 2;
+      } else {
+        i += 1;
       }
     }
-    return cn;
+    if (clauseCount == 0) {
+      let cn = newNode(NodeKind.Comp, 1, 1);
+      this.setNodeSpan(cn, compId);
+      cn.left = exprNode;
+      return cn;
+    }
+    let curBody: AstNode? = exprNode;
+    let filterExpr: AstNode? = this.lowerExprCst(filterId) if filterId >= 0 else null;
+    let ci = clauseCount - 1;
+    while (ci >= 0) {
+      let cn = newNode(NodeKind.Comp, 1, 1);
+      this.setNodeSpan(cn, compId);
+      cn.left = curBody;
+      cn.namePtr = this.textPtr(varIds[ci]);
+      cn.nameLen = this.textLen(varIds[ci]);
+      cn.right = this.lowerExprCst(iterIds[ci]);
+      if (ci == clauseCount - 1 && filterExpr != null) {
+        cn.extra = filterExpr;
+      }
+      curBody = cn;
+      ci -= 1;
+    }
+    if (curBody != null) return curBody;
+    return newNode(NodeKind.Comp, 1, 1);
   }
 
   lowerArrayLitCst(arrId: i32): AstNode {
@@ -182,7 +214,6 @@ export extend CstLoweringContext {
     return arrNode;
   }
 
-  @alloc(ManualScratch)
   lowerRecordLitCst(recId: i32): AstNode {
     let cv = this.children(recId);
     let rec = newNode(NodeKind.RecordLit, 1, 1);
@@ -253,7 +284,7 @@ export extend CstLoweringContext {
           let pn = newNode(NodeKind.Prop, 1, 1);
           this.setNodeSpan(pn, cid);
           if (this.node(kId).kind == LEX_STR) {
-            let lenOut = scratchAlloc(4) as i32*;
+            let lenOut = alloc(4) as i32*;
             pn.namePtr = this.unquote(kId, lenOut);
             pn.nameLen = lenOut[0];
           } else {
@@ -261,6 +292,18 @@ export extend CstLoweringContext {
             pn.nameLen = this.textLen(kId);
           }
           pn.right = this.lowerExprCst(iv.items[2]);
+          appendChild(rec, pn);
+        } else if (iv.count == 1 && this.node(iv.items[0]).kind == LEX_IDENT) {
+          let kId = iv.items[0];
+          let pn = newNode(NodeKind.Prop, 1, 1);
+          this.setNodeSpan(pn, cid);
+          pn.namePtr = this.textPtr(kId);
+          pn.nameLen = this.textLen(kId);
+          let valId = newNode(NodeKind.Ident, 1, 1);
+          this.setNodeSpan(valId, kId);
+          valId.namePtr = pn.namePtr;
+          valId.nameLen = pn.nameLen;
+          pn.right = valId;
           appendChild(rec, pn);
         }
       }
@@ -270,7 +313,6 @@ export extend CstLoweringContext {
   }
 
 
-  @alloc(ManualScratch)
   lowerMsxElemCst(msxId: i32): AstNode {
     let cv = this.children(msxId);
     let isFrag = cv.count > 0 && this.litEq(cv.items[0], "<>" as usize);
@@ -289,7 +331,7 @@ export extend CstLoweringContext {
         if (av.count >= 1 && propCount < 128) {
           let valExpr: AstNode? = null;
           if (av.count >= 3 && this.node(av.items[2]).kind == LEX_STR) {
-            let lenOut = scratchAlloc(4) as i32*;
+            let lenOut = alloc(4) as i32*;
             let sn = newNode(NodeKind.Str, 1, 1);
             sn.namePtr = this.unquote(av.items[2], lenOut);
             sn.nameLen = lenOut[0];
@@ -318,7 +360,7 @@ export extend CstLoweringContext {
         } else if (chv.count >= 3 && this.node(chv.items[1]).kind == CST_R_EXPR) {
           cNode = this.lowerExprCst(chv.items[1]);
         } else if (chv.count == 1 && this.node(chv.items[0]).kind == LEX_STR) {
-          let lenOut = scratchAlloc(4) as i32*;
+          let lenOut = alloc(4) as i32*;
           let sn = newNode(NodeKind.Str, 1, 1);
           sn.namePtr = this.unquote(chv.items[0], lenOut);
           sn.nameLen = lenOut[0];

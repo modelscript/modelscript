@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
-import { scratchAlloc } from "@modelscript/std/mem/arena";
+import { alloc } from "@modelscript/std/mem/arena";
 import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
 import { TK_EQ } from "../parse/tokens";
 import { LEX_IDENT, LEX_INT, LEX_STR } from "../parse/lexer";
@@ -54,7 +54,6 @@ export extend CstLoweringContext {
     return hasEq;
   }
 
-  @alloc(ManualScratch)
   lowerPropOrSymMember(memId: i32): AstNode? {
     let k = this.node(memId).kind;
     if (k == CST_R_BLOCK_DECL) {
@@ -149,7 +148,7 @@ export extend CstLoweringContext {
       let pr = newNode(NodeKind.Prop, 1, 1);
       this.setNodeSpan(pr, memId);
       if (this.node(nameId).kind == LEX_STR) {
-        let lenOut = scratchAlloc(4) as i32*;
+        let lenOut = alloc(4) as i32*;
         pr.namePtr = this.unquote(nameId, lenOut);
         pr.nameLen = lenOut[0];
       } else {
@@ -364,7 +363,6 @@ export extend CstLoweringContext {
     }
   }
 
-  @alloc(ManualScratch)
   lowerPrefixDeclCst(id: i32): AstNode? {
     let cv = this.children(id);
     // [ ident("prefix"), ident, "=", str_lit, ";"? ]
@@ -373,7 +371,7 @@ export extend CstLoweringContext {
     this.setNodeSpan(n, id);
     n.namePtr = this.textPtr(cv.items[1]);
     n.nameLen = this.textLen(cv.items[1]);
-    let lenOut = scratchAlloc(4) as i32*;
+    let lenOut = alloc(4) as i32*;
     n.extPtr = this.unquote(cv.items[3], lenOut);
     n.extLen = lenOut[0];
     return n;

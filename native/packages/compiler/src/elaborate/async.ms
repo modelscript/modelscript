@@ -401,6 +401,123 @@ function findMethodInHierarchy(prog: AstNode, typePtr: usize, typeLen: i32, meth
   return null;
 }
 
+function isOptTypeNode(ty: AstNode?): bool {
+  return ty != null && ty.kind == NodeKind.TypeNamed && ty.firstChild != null && nameEq(ty.namePtr, ty.nameLen, "opt" as usize, 3);
+}
+
+function substAsyncTypeParams(ty: AstNode?, paramHead: AstNode?, argHead: AstNode?, depth: i32): AstNode? {
+  if (ty == null || depth > 16) return null;
+  if (paramHead != null && argHead != null && ty.kind == NodeKind.TypeNamed && ty.firstChild == null) {
+    let p: AstNode? = paramHead;
+    let a: AstNode? = argHead;
+    while (p != null && a != null) {
+      if (nameEq(ty.namePtr, ty.nameLen, p.namePtr, p.nameLen)) {
+        return cloneAstTree(a, 0);
+      }
+      p = p.next;
+      a = a.next;
+    }
+  }
+  let res = newNode(ty.kind, ty.line, ty.col);
+  res.namePtr = ty.namePtr;
+  res.nameLen = ty.nameLen;
+  res.extPtr = ty.extPtr;
+  res.extLen = ty.extLen;
+  res.op = ty.op;
+  res.intVal = ty.intVal;
+  res.intVal64 = ty.intVal64;
+  res.floatVal = ty.floatVal;
+  if (ty.left != null) res.left = substAsyncTypeParams(ty.left, paramHead, argHead, depth + 1);
+  if (ty.right != null) res.right = substAsyncTypeParams(ty.right, paramHead, argHead, depth + 1);
+  if (ty.typeNode != null) res.typeNode = substAsyncTypeParams(ty.typeNode, paramHead, argHead, depth + 1);
+  let ch = ty.firstChild;
+  while (ch != null) {
+    let sc = substAsyncTypeParams(ch, paramHead, argHead, depth + 1);
+    if (sc != null) {
+      sc.next = null;
+      appendChild(res, sc);
+    }
+    ch = ch.next;
+  }
+  return res;
+}
+
+function findNestedMethodDecl(st: AstNode, methodPtr: usize, methodLen: i32): AstNode? {
+  let ch = st.firstChild;
+  while (ch != null) {
+    if (ch.kind == NodeKind.Fn && nameEq(ch.namePtr, ch.nameLen, methodPtr, methodLen)) {
+      return ch;
+    }
+    ch = ch.next;
+  }
+  return null;
+}
+
+function findMethodRetTypeInHierarchy(
+  prog: AstNode,
+  asyncFns: AsyncFnInfo?,
+  baseTy: AstNode,
+  methodPtr: usize,
+  methodLen: i32,
+  line: i32,
+  col: i32
+): AstNode? {
+  if (baseTy.kind != NodeKind.TypeNamed || baseTy.nameLen <= 0) return null;
+  let curPtr = baseTy.namePtr;
+  let curLen = baseTy.nameLen;
+  let curArgs: AstNode? = baseTy.firstChild;
+  let steps = 0;
+  while (steps < 32 && curLen > 0) {
+    let st = findStructDecl(prog, curPtr, curLen);
+    let hoisted = findMethodDecl(prog, curPtr, curLen, methodPtr, methodLen);
+    if (hoisted != null) {
+      if (asyncFns != null) {
+        let iai = findAsyncFnInfo(asyncFns, hoisted.namePtr, hoisted.nameLen);
+        if (iai != null) return makeType(iai.futNamePtr, iai.futNameLen, line, col);
+      }
+      if (hoisted.extra != null) {
+        if (st != null && st.left != null && curArgs != null) {
+          return substAsyncTypeParams(hoisted.extra, st.left, curArgs, 0);
+        }
+        return cloneAstTree(hoisted.extra, 0);
+      }
+      return null;
+    }
+    if (st != null) {
+      let nested = findNestedMethodDecl(st, methodPtr, methodLen);
+      if (nested != null) {
+        if (nested.extra != null) {
+          if (st.left != null && curArgs != null) {
+            return substAsyncTypeParams(nested.extra, st.left, curArgs, 0);
+          }
+          return cloneAstTree(nested.extra, 0);
+        }
+        return null;
+      }
+      if (st.kind != NodeKind.Class) break;
+      let parentTy = st.right;
+      if (parentTy == null || parentTy.kind != NodeKind.TypeNamed || parentTy.nameLen <= 0) break;
+      if (nameEq(parentTy.namePtr, parentTy.nameLen, curPtr, curLen)) break;
+      let nextArgs: AstNode? = null;
+      if (parentTy.firstChild != null) {
+        if (st.left != null && curArgs != null) {
+          let sParent = substAsyncTypeParams(parentTy, st.left, curArgs, 0);
+          nextArgs = sParent.firstChild if sParent != null else null;
+        } else {
+          nextArgs = parentTy.firstChild;
+        }
+      }
+      curPtr = parentTy.namePtr;
+      curLen = parentTy.nameLen;
+      curArgs = nextArgs;
+      steps += 1;
+      continue;
+    }
+    break;
+  }
+  return null;
+}
+
 function findFieldInHierarchy(prog: AstNode, typePtr: usize, typeLen: i32, fieldPtr: usize, fieldLen: i32): AstNode? {
   let curPtr = typePtr;
   let curLen = typeLen;
@@ -1050,15 +1167,8 @@ class AsyncLowerCtx {
         let rawBaseTy = this.inferExprTypeDepth(base, expr.line, expr.col, depth + 1);
         let baseTy = unwrapTypeNode(rawBaseTy);
         if (baseTy != null && baseTy.nameLen > 0) {
-          let im = findMethodInHierarchy(this.prog, baseTy.namePtr, baseTy.nameLen, cal.namePtr, cal.nameLen);
-          if (im != null) {
-            let iai = findAsyncFnInfo(this.asyncFns, im.namePtr, im.nameLen);
-            if (iai != null) return makeType(iai.futNamePtr, iai.futNameLen, expr.line, expr.col);
-            if (im.extra != null) {
-              let cloned = cloneAstTree(im.extra, 0);
-              if (cloned != null) return cloned;
-            }
-          }
+          let mRet = findMethodRetTypeInHierarchy(this.prog, this.asyncFns, baseTy, cal.namePtr, cal.nameLen, expr.line, expr.col);
+          if (mRet != null) return mRet;
         }
       }
       return makeType("i32" as usize, 3, expr.line, expr.col);
@@ -2261,34 +2371,166 @@ class AsyncLowerCtx {
         return;
       }
 
-      // General Iterable protocol: `let __fit = col.iter(); while (__fit.hasNext()) { let x = __fit.next(); body; }`
+      // General Iterator / Iterable protocol:
+      // Mode 1 (Iterator): type has `next(): T?` directly -> no `.iter()` call.
+      // Mode 2 (Iterable): type has `iter(): It` where `It.next(): T?`.
+      // Note: bind `let __tmp = this.__fit.next();` as a local inside `condSt` so
+      // `scalar-opt.ms` and the checker narrow `__tmp` inside the `else` branch.
       let itTmp = this.freshAuxName("__fit_" as usize, 6);
-      let iterCall = makeCall(makeMember(makeIdent(colTmp.data as usize, colTmp.len as i32, ln, cl), "iter" as usize, 4, ln, cl), ln, cl);
-      let letIt = newNode(NodeKind.Let, ln, cl);
-      letIt.namePtr = itTmp.data as usize;
-      letIt.nameLen = itTmp.len as i32;
-      letIt.right = iterCall;
-      letIt.resolvedIdx = 1;
-      this.lowerStmt(letIt, breakTarget, contTarget);
+      let nxTmp = this.freshAuxName("__nxt_" as usize, 6);
+      let iterProtoMode = 0;
+      let itTy: AstNode? = null;
+      let nextRetTy: AstNode? = null;
+      let elemTy: AstNode? = null;
 
-      let hasNextCall = makeCall(makeMember(makeIdent(itTmp.data as usize, itTmp.len as i32, ln, cl), "hasNext" as usize, 7, ln, cl), ln, cl);
-      let nextCall = makeCall(makeMember(makeIdent(itTmp.data as usize, itTmp.len as i32, ln, cl), "next" as usize, 4, ln, cl), ln, cl);
-      let bodyBlk = makeBlock(ln, cl);
-      let elemLet = newNode(NodeKind.Let, ln, cl);
-      elemLet.namePtr = stmt.namePtr;
-      elemLet.nameLen = stmt.nameLen;
-      elemLet.op = stmt.op if isDestr else 0;
-      elemLet.firstChild = stmt.firstChild if isDestr else null;
-      elemLet.right = nextCall;
-      appendChild(bodyBlk, elemLet);
-      if (stmt.right != null) {
-        stmt.right.next = null;
-        appendChild(bodyBlk, stmt.right);
+      if (colTy != null && colTy.kind == NodeKind.TypeNamed && colTy.nameLen > 0) {
+        let directNext = findMethodRetTypeInHierarchy(this.prog, null, colTy, "next" as usize, 4, ln, cl);
+        if (directNext != null && isOptTypeNode(directNext)) {
+          iterProtoMode = 1;
+          itTy = cloneAstTree(rawColTy, 0);
+          nextRetTy = directNext;
+          elemTy = cloneAstTree(directNext.firstChild, 0);
+        } else {
+          let itRet = findMethodRetTypeInHierarchy(this.prog, null, colTy, "iter" as usize, 4, ln, cl);
+          if (itRet != null) {
+            iterProtoMode = 2;
+            itTy = itRet;
+            let uItTy = unwrapTypeNode(itRet);
+            if (uItTy != null && uItTy.kind == NodeKind.TypeNamed && uItTy.nameLen > 0) {
+              let itNext = findMethodRetTypeInHierarchy(this.prog, null, uItTy, "next" as usize, 4, ln, cl);
+              if (itNext != null && isOptTypeNode(itNext)) {
+                nextRetTy = itNext;
+                elemTy = cloneAstTree(itNext.firstChild, 0);
+              }
+            }
+          }
+        }
       }
-      let wN = newNode(NodeKind.While, ln, cl);
-      wN.left = hasNextCall;
-      wN.right = bodyBlk;
-      this.lowerStmt(wN, breakTarget, contTarget);
+
+      if (iterProtoMode == 1) {
+        itTmp = colTmp;
+      } else {
+        let iterCall = makeCall(makeMember(makeIdent(colTmp.data as usize, colTmp.len as i32, ln, cl), "iter" as usize, 4, ln, cl), ln, cl);
+        let letIt = newNode(NodeKind.Let, ln, cl);
+        letIt.namePtr = itTmp.data as usize;
+        letIt.nameLen = itTmp.len as i32;
+        letIt.typeNode = cloneAstTree(itTy, 0) if itTy != null else null;
+        letIt.right = iterCall;
+        letIt.resolvedIdx = 1;
+        this.lowerStmt(letIt, breakTarget, contTarget);
+      }
+
+      let condSt = this.newState(ln, cl);
+      let bodySt = this.newState(ln, cl);
+      let exitSt = this.newState(ln, cl);
+      this.emitJump(condSt.id, ln, cl);
+
+      this.curState = condSt;
+      let nextCallRaw = makeCall(makeMember(makeIdent(itTmp.data as usize, itTmp.len as i32, ln, cl), "next" as usize, 4, ln, cl), ln, cl);
+      let nextCall = this.rewriteExpr(nextCallRaw);
+      let stepBlk = makeBlock(ln, cl);
+      let localNx = newNode(NodeKind.Let, ln, cl);
+      localNx.namePtr = nxTmp.data as usize;
+      localNx.nameLen = nxTmp.len as i32;
+      localNx.typeNode = cloneAstTree(nextRetTy, 0) if nextRetTy != null else null;
+      localNx.right = nextCall;
+      appendChild(stepBlk, localNx);
+
+      let brExit = makeBlock(ln, cl);
+      appendChild(brExit, makeStateAssign(exitSt.id, ln, cl));
+      appendChild(brExit, newNode(NodeKind.Continue, ln, cl));
+
+      let brBody = makeBlock(ln, cl);
+      let savedCondScope = this.curScope;
+      if (isDestr) {
+        let elemDecl = findStructDecl(this.prog, elemTy.namePtr, elemTy.nameLen) if (elemTy != null && elemTy.kind == NodeKind.TypeNamed) else null;
+        let isTup = elemTy != null && elemTy.kind == NodeKind.TypeNamed && elemTy.nameView().startsWith(StringView.fromCString("_Tup_" as usize));
+        let bCur = stmt.firstChild;
+        let bi = 0;
+        while (bCur != null) {
+          if (bCur.nameLen > 0 && !(bCur.nameLen == 1 && (bCur.namePtr as u8*)[0] == '_')) {
+            let fExpr: AstNode? = null;
+            let fTy: AstNode? = null;
+            if (stmt.op == 2) {
+              fExpr = makeMember(makeIdent(nxTmp.data as usize, nxTmp.len as i32, bCur.line, bCur.col), bCur.extPtr, bCur.extLen, bCur.line, bCur.col);
+              if (elemDecl != null && elemTy != null) {
+                let rawFTy = findFieldInHierarchy(this.prog, elemTy.namePtr, elemTy.nameLen, bCur.extPtr, bCur.extLen);
+                if (rawFTy != null) {
+                  fTy = substAsyncTypeParams(rawFTy, elemDecl.left, elemTy.firstChild, 0) if (elemDecl.left != null && elemTy.firstChild != null) else rawFTy;
+                }
+              }
+            } else if (isTup) {
+              let fb = new ByteBuffer(16);
+              fb.writeByte('_' as u8);
+              fb.writeDecimalI32(bi);
+              let fv = fb.toView();
+              fExpr = makeMember(makeIdent(nxTmp.data as usize, nxTmp.len as i32, bCur.line, bCur.col), fv.data as usize, fv.len as i32, bCur.line, bCur.col);
+              if (elemDecl != null && elemTy != null) {
+                let rawFTy = findFieldInHierarchy(this.prog, elemTy.namePtr, elemTy.nameLen, fv.data as usize, fv.len as i32);
+                if (rawFTy != null) {
+                  fTy = substAsyncTypeParams(rawFTy, elemDecl.left, elemTy.firstChild, 0) if (elemDecl.left != null && elemTy.firstChild != null) else rawFTy;
+                }
+              }
+            } else {
+              let ix = newNode(NodeKind.Index, bCur.line, bCur.col);
+              ix.left = makeIdent(nxTmp.data as usize, nxTmp.len as i32, bCur.line, bCur.col);
+              ix.right = makeInt(bi, bCur.line, bCur.col);
+              fExpr = ix;
+              if (elemTy != null && elemTy.firstChild != null) {
+                fTy = cloneAstTree(elemTy.firstChild, 0);
+              }
+            }
+            if (fTy == null) fTy = makeType("i32" as usize, 3, bCur.line, bCur.col);
+            let hoistedB = this.allocHoistedVar(bCur.namePtr, bCur.nameLen, fTy, bCur.line, bCur.col, false);
+            if (fExpr != null) {
+              appendChild(brBody, makeAssignStmt(makeThisMember(hoistedB.namePtr, hoistedB.nameLen, bCur.line, bCur.col), fExpr, bCur.line, bCur.col));
+            }
+            this.pushHoistedScope(bCur.namePtr, bCur.nameLen, hoistedB);
+          }
+          bi += 1;
+          bCur = bCur.next;
+        }
+      } else if (stmt.nameLen > 0) {
+        let hElemTy = cloneAstTree(elemTy, 0) if elemTy != null else makeType("i32" as usize, 3, ln, cl);
+        let hElem = this.allocHoistedVar(stmt.namePtr, stmt.nameLen, hElemTy, ln, cl, false);
+        appendChild(brBody, makeAssignStmt(makeThisMember(hElem.namePtr, hElem.nameLen, ln, cl), makeIdent(nxTmp.data as usize, nxTmp.len as i32, ln, cl), ln, cl));
+        this.pushHoistedScope(stmt.namePtr, stmt.nameLen, hElem);
+      }
+      appendChild(brBody, makeStateAssign(bodySt.id, ln, cl));
+      appendChild(brBody, newNode(NodeKind.Continue, ln, cl));
+
+      let nullCmp = newNode(NodeKind.Binary, ln, cl);
+      nullCmp.op = TK_EQEQ;
+      nullCmp.left = makeIdent(nxTmp.data as usize, nxTmp.len as i32, ln, cl);
+      nullCmp.right = newNode(NodeKind.Null, ln, cl);
+      let ifStep = newNode(NodeKind.If, ln, cl);
+      ifStep.left = nullCmp;
+      ifStep.right = brExit;
+      ifStep.extra = brBody;
+      appendChild(stepBlk, ifStep);
+
+      this.emitSyncInTry(stepBlk, true, ln, cl);
+
+      this.curState = bodySt;
+      let savedCond = this.loopCondState;
+      let savedExit = this.loopExitState;
+      let savedInner = this.innerLoopDepth;
+      let savedLoopDeferTag = this.loopDeferTag;
+      this.loopCondState = condSt.id;
+      this.loopExitState = exitSt.id;
+      this.innerLoopDepth = 0;
+      this.loopDeferTag = this.nextScopeTag - 1;
+      if (stmt.right != null) {
+        this.lowerStmt(stmt.right, exitSt.id, condSt.id);
+      }
+      this.loopDeferTag = savedLoopDeferTag;
+      this.curScope = savedCondScope;
+      this.loopCondState = savedCond;
+      this.loopExitState = savedExit;
+      this.innerLoopDepth = savedInner;
+      this.emitJump(condSt.id, ln, cl);
+
+      this.curState = exitSt;
       this.curScope = savedFiScope;
       return;
     }

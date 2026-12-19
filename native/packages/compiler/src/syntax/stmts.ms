@@ -2,8 +2,21 @@
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
-import { AstNode, NodeKind, appendChild, makeCall, makeIdent, makeInt, newNode } from "../ir/ast";
-import { TK_ANDAND, TK_EQEQ, TK_OROR } from "../parse/tokens";
+import {
+  AstNode,
+  CONTRACT_DECREASES,
+  CONTRACT_ENSURE,
+  CONTRACT_INVARIANT,
+  CONTRACT_REQUIRE,
+  LET_FLAG_USING,
+  NodeKind,
+  appendChild,
+  makeCall,
+  makeIdent,
+  makeInt,
+  newNode,
+} from "../ir/ast";
+import { TK_ANDAND, TK_EQ, TK_EQEQ, TK_OROR } from "../parse/tokens";
 import { LEX_IDENT, LEX_INT } from "../parse/lexer";
 import { CST_ERROR } from "../parse/cst";
 import {
@@ -15,13 +28,18 @@ import {
   CST_R_CASE_ARM,
   CST_R_COMPTIME_IF_STMT,
   CST_R_CONTINUE_STMT,
+  CST_R_CONTRACT_BLOCK,
   CST_R_CRITICAL_STMT,
+  CST_R_DECREASES_STMT,
   CST_R_DEFAULT_ARM,
   CST_R_DERIVED_STMT,
+  CST_R_DO_WHILE_STMT,
   CST_R_EFFECT_STMT,
+  CST_R_ENSURE_STMT,
   CST_R_EXPR,
   CST_R_FOR_STMT,
   CST_R_IF_STMT,
+  CST_R_INVARIANT_STMT,
   CST_R_JUMP_STMT,
   CST_R_LABEL_STMT,
   CST_R_LET_STMT,
@@ -30,7 +48,9 @@ import {
   CST_R_PATTERN,
   CST_R_PATTERN_ATOM,
   CST_R_PREFIX_DECL,
+  CST_R_REQUIRE_STMT,
   CST_R_RETURN_STMT,
+  CST_R_SIG_CONTRACT_CLAUSE,
   CST_R_THROW_STMT,
   CST_R_TRY_BLOCK_STMT,
   CST_R_DELETE_STMT,
@@ -39,11 +59,13 @@ import {
   CST_R_STMT_EXPR,
   CST_R_SWITCH_STMT,
   CST_R_TYPE_REF,
+  CST_R_USING_STMT,
   CST_R_WHEN_STMT,
   CST_R_WHILE_STMT,
   CST_R_WITH_STMT,
   TOK_KW_CONST,
   TOK_KW_ELSE,
+  TOK_KW_ENSURE,
   TOK_KW_IF,
   TOK_KW_IN,
 } from "../../gen/cst-kinds";
@@ -219,6 +241,16 @@ export extend CstLoweringContext {
       }
       case CST_R_BLOCK:
         return this.lowerBlockCst(id);
+      case CST_R_REQUIRE_STMT:
+        return this.lowerContractStmtCst(id, CONTRACT_REQUIRE);
+      case CST_R_ENSURE_STMT:
+        return this.lowerContractStmtCst(id, CONTRACT_ENSURE);
+      case CST_R_INVARIANT_STMT:
+        return this.lowerContractStmtCst(id, CONTRACT_INVARIANT);
+      case CST_R_DECREASES_STMT:
+        return this.lowerContractStmtCst(id, CONTRACT_DECREASES);
+      case CST_R_USING_STMT:
+        return this.lowerUsingStmtCst(id);
       case CST_R_CRITICAL_STMT: {
         let cv = this.children(id);
         let blk = newNode(NodeKind.Block, 1, 1);
@@ -406,6 +438,82 @@ export extend CstLoweringContext {
           p.left = this.lowerExprCst(cv.items[1]);
         }
         return p;
+      }
+      case CST_R_DO_WHILE_STMT: {
+        let cv = this.children(id);
+        let bodyBlk: AstNode? = null;
+        let condExpr: AstNode? = null;
+        for (let i = 0; i < cv.count; i++) {
+          let ck = this.node(cv.items[i]).kind;
+          if (ck == CST_R_BLOCK && bodyBlk == null) bodyBlk = this.lowerBlockCst(cv.items[i]);
+          else if (ck == CST_R_EXPR && condExpr == null) condExpr = this.lowerExprCst(cv.items[i]);
+        }
+        let tid = nextSwitchTempId();
+        let nameBuf = alloc(24) as u8*;
+        nameBuf[0] = '_' as u8;
+        nameBuf[1] = '_' as u8;
+        nameBuf[2] = 'd' as u8;
+        nameBuf[3] = 'w' as u8;
+        let np = 4;
+        let v = tid;
+        if (v == 0) {
+          nameBuf[np] = '0' as u8;
+          np += 1;
+        } else {
+          let rev = alloc(12) as u8*;
+          let rc = 0;
+          while (v > 0) {
+            rev[rc] = (('0' as i32) + (v % 10)) as u8;
+            rc += 1;
+            v = v / 10;
+          }
+          while (rc > 0) {
+            rc -= 1;
+            nameBuf[np] = rev[rc];
+            np += 1;
+          }
+        }
+        nameBuf[np] = 0 as u8;
+        let ln = 1;
+        let cl = 1;
+        let outer = newNode(NodeKind.Block, ln, cl);
+        this.setNodeSpan(outer, id);
+        let initLet = newNode(NodeKind.Let, outer.line, outer.col);
+        initLet.fileId = outer.fileId;
+        initLet.namePtr = nameBuf as usize;
+        initLet.nameLen = np;
+        let tNode = newNode(NodeKind.Bool, outer.line, outer.col);
+        tNode.intVal = 1;
+        initLet.right = tNode;
+        appendChild(outer, initLet);
+
+        let wCond = newNode(NodeKind.Binary, outer.line, outer.col);
+        wCond.op = TK_OROR;
+        let flagCond = makeIdent(nameBuf as usize, np, outer.line, outer.col);
+        wCond.left = flagCond;
+        let fNodeCond = newNode(NodeKind.Bool, outer.line, outer.col);
+        fNodeCond.intVal = 0;
+        wCond.right = condExpr if condExpr != null else fNodeCond;
+
+        let clearAsg = newNode(NodeKind.Assign, outer.line, outer.col);
+        clearAsg.op = TK_EQ;
+        let clearStmt = newNode(NodeKind.ExprStmt, outer.line, outer.col);
+        clearAsg.left = makeIdent(nameBuf as usize, np, outer.line, outer.col);
+        let fNode = newNode(NodeKind.Bool, outer.line, outer.col);
+        fNode.intVal = 0;
+        clearAsg.right = fNode;
+        clearStmt.left = clearAsg;
+
+        let wBody = newNode(NodeKind.Block, outer.line, outer.col);
+        appendChild(wBody, clearStmt);
+        if (bodyBlk != null) appendChild(wBody, bodyBlk);
+
+        let wNode = newNode(NodeKind.While, outer.line, outer.col);
+        wNode.fileId = outer.fileId;
+        wNode.left = wCond;
+        wNode.right = wBody;
+        appendChild(outer, wNode);
+        return outer;
       }
       case CST_R_WHILE_STMT: {
         let cv = this.children(id);
@@ -776,5 +884,95 @@ export extend CstLoweringContext {
       cur = nxt;
     }
     return blkNode;
+  }
+
+  lowerContractBlockCst(blkId: i32): AstNode {
+    let blk = newNode(NodeKind.Block, 1, 1);
+    this.setNodeSpan(blk, blkId);
+    let ch = this.node(blkId).firstChild;
+    while (ch >= 0) {
+      let cn = this.node(ch);
+      if (cn.kind == CST_R_IF_STMT || cn.kind == CST_R_FOR_STMT || cn.kind == CST_R_LET_STMT) {
+        appendChild(blk, this.lowerStmtCst(ch));
+      } else if (cn.kind == CST_R_EXPR) {
+        let es = newNode(NodeKind.ExprStmt, 1, 1);
+        this.setNodeSpan(es, ch);
+        es.left = this.lowerExprCst(ch);
+        appendChild(blk, es);
+      } else if (cn.kind != CST_ERROR && cn.firstChild >= 0 && !cstIsNamedRule(cn.kind)) {
+        let inner = this.lowerContractBlockCst(ch);
+        let ic = inner.firstChild;
+        while (ic != null) {
+          let nxt = ic.next;
+          ic.next = null;
+          appendChild(blk, ic);
+          ic = nxt;
+        }
+      }
+      ch = cn.nextSibling;
+    }
+    return blk;
+  }
+
+  lowerContractStmtCst(id: i32, kindOp: i32): AstNode {
+    let cn = newNode(NodeKind.Contract, 1, 1);
+    this.setNodeSpan(cn, id);
+    cn.op = kindOp;
+    let cv = this.children(id);
+    for (let i = 0; i < cv.count; i++) {
+      let cid = cv.items[i];
+      let ck = this.node(cid).kind;
+      if (ck == CST_R_CONTRACT_BLOCK) {
+        cn.left = this.lowerContractBlockCst(cid);
+        cn.intVal = 1; // block form
+        break;
+      } else if (ck == CST_R_EXPR) {
+        cn.left = this.lowerExprCst(cid);
+        cn.intVal = 0; // single-expr form
+        break;
+      }
+    }
+    return cn;
+  }
+
+  lowerSigContractClauseCst(id: i32): AstNode? {
+    let cv = this.children(id);
+    let kindOp = CONTRACT_REQUIRE;
+    let payload: AstNode? = null;
+    for (let i = 0; i < cv.count; i++) {
+      let cid = cv.items[i];
+      let ck = this.node(cid).kind;
+      if (this.tokIs(cid, TOK_KW_ENSURE) || this.litEq(cid, "ensure" as usize)) {
+        kindOp = CONTRACT_ENSURE;
+      } else if (ck == CST_R_CONTRACT_BLOCK) {
+        payload = this.lowerContractBlockCst(cid);
+      }
+    }
+    if (payload == null) return null;
+    let cn = newNode(NodeKind.Contract, 1, 1);
+    this.setNodeSpan(cn, id);
+    cn.op = kindOp;
+    cn.intVal = 1;
+    cn.left = payload;
+    return cn;
+  }
+
+  lowerUsingStmtCst(id: i32): AstNode {
+    let ln = newNode(NodeKind.Let, 1, 1);
+    this.setNodeSpan(ln, id);
+    ln.op = LET_FLAG_USING;
+    let cv = this.children(id);
+    // [ "using", ident, (":", type_ref)?, "=", expr, ";" ]
+    if (cv.count >= 2) {
+      ln.namePtr = this.textPtr(cv.items[1]);
+      ln.nameLen = this.textLen(cv.items[1]);
+    }
+    for (let i = 2; i < cv.count; i++) {
+      let cid = cv.items[i];
+      let ck = this.node(cid).kind;
+      if (ck == CST_R_TYPE_REF) ln.typeNode = this.lowerTypeRefCst(cid);
+      else if (ck == CST_R_EXPR) ln.right = this.lowerExprCst(cid);
+    }
+    return ln;
   }
 }

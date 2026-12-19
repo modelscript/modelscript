@@ -15,6 +15,19 @@ export const DECL_FLAG_RETHROWS: i32 = 512;
 export const DECL_FLAG_ASYNC: i32 = 1024;
 export const DECL_FLAG_GETTER: i32 = 2048;
 export const DECL_FLAG_SETTER: i32 = 4096;
+export const DECL_FLAG_CALLABLE: i32 = 8192;
+export const DECL_FLAG_READONLY: i32 = 16384;
+export const DECL_FLAG_ABSTRACT: i32 = 32768;
+
+// `NodeKind.Contract.op` kinds.
+export const CONTRACT_REQUIRE: i32 = 0;
+export const CONTRACT_ENSURE: i32 = 1;
+export const CONTRACT_INVARIANT: i32 = 2;
+export const CONTRACT_DECREASES: i32 = 3;
+export const CONTRACT_IMPLEMENTS: i32 = 4;
+
+// `NodeKind.Let.op` flag for `using x = expr;` (bits 1..2 destructure, 4/8/16 alloc/raii).
+export const LET_FLAG_USING: i32 = 32;
 
 // Node kinds
 export enum NodeKind {

@@ -67,6 +67,7 @@ export class EmitState {
   rmw32BaseLocal: i32;
   rmw64BaseLocal: i32;
   firstStruct: usize;
+  gcNative: i32;
   vtabDataAddrs: usize;
   totalFns: i32;
   retMultiVal: i32;

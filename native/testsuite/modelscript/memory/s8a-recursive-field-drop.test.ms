@@ -37,7 +37,8 @@ class Inner {
     this.id = id;
   }
 
-  destructor() {
+  @closes
+  close(): void {
     logDrop(this.id);
   }
 }
@@ -61,7 +62,8 @@ class OuterExplicit {
     this.inner = new Inner(innerId);
   }
 
-  destructor() {
+  @closes
+  close(): void {
     logDrop(this.id);
   }
 }
@@ -75,9 +77,10 @@ class OuterManualDrop {
     this.inner = new Inner(innerId);
   }
 
-  destructor() {
+  @closes
+  close(): void {
     logDrop(this.id);
-    this.inner.destructor();
+    this.inner.close();
   }
 }
 
@@ -96,7 +99,8 @@ class Level0 {
     this.id = id;
   }
 
-  destructor() {
+  @closes
+  close(): void {
     logDrop(this.id);
   }
 }
@@ -120,7 +124,8 @@ class Level2 {
 struct InnerVal {
   id: i32;
 
-  destructor() {
+  @closes
+  close(): void {
     logDrop(this.id);
   }
 }
@@ -206,7 +211,7 @@ export function test_borrowed_field_not_prematurely_dropped(): i32 {
   if (gLogCount != 0) return 2;
   if (owned.id != 88) return 3;
   // Explicit drop still runs cleanly once.
-  owned.destructor();
+  owned.close();
   if (gLogCount != 1 || gLog0 != 88) return 4;
   return 0;
 }

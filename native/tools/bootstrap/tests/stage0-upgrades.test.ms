@@ -25,6 +25,7 @@ class S0Widget {
     this.x = x;
     this.y = y;
   }
+  @closes
   destructor() {
     gS0Destroyed += 1;
   }

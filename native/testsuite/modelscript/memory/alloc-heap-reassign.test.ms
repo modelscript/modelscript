@@ -11,7 +11,8 @@ class BoxedItem {
     this.val = v;
   }
 
-  destructor() {
+  @closes
+  close(): void {
     gFreed += 1;
   }
 }

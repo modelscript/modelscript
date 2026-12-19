@@ -1,0 +1,498 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Octagon Abstract Domain (+/- x_i +/- x_j <= c) with Strong Floyd-Warshall + Mine closure.
+// Ported from packages/compiler/std/verify/octagon.ms for native stage0-compatible compilation.
+import { alloc } from "@modelscript/std/mem/arena";
+import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
+import { StringView } from "@modelscript/std/text/string-view";
+import { FarkasTerm, verifyOctFarkasCert } from "./cert";
+
+export const OCT_INF: i32 = 1000000000;
+export const MAX_OCT_VARS: i32 = 24;
+const MAX_OCT_HYPS: i32 = 256;
+
+const PRED_BASE: i32 = 0;
+const PRED_FW: i32 = 1;
+const PRED_MINE: i32 = 2;
+
+function floorDiv2(val: i32): i32 {
+  if (val >= 0) return val / 2;
+  return (val - 1) / 2;
+}
+
+export class Octagon {
+  numVars: i32;
+  dim: i32;
+  varCount: i32;
+  mat: i32*;
+  predKind: i32*;
+  predK: i32*;
+  hypI: i32*;
+  hypJ: i32*;
+  hypC: i32*;
+  hypCount: i32;
+  conflictNode: i32;
+  varPtrs: usize*;
+  varLens: i32*;
+
+  constructor(maxVars: i32) {
+    let nv: i32 = maxVars if maxVars > 0 else 1;
+    let dim: i32 = nv * 2;
+    this.numVars = nv;
+    this.dim = dim;
+    this.varCount = 0;
+    this.mat = alloc((dim * dim * 4) as usize) as i32*;
+    this.predKind = alloc((dim * dim * 4) as usize) as i32*;
+    this.predK = alloc((dim * dim * 4) as usize) as i32*;
+    this.hypI = alloc((MAX_OCT_HYPS * 4) as usize) as i32*;
+    this.hypJ = alloc((MAX_OCT_HYPS * 4) as usize) as i32*;
+    this.hypC = alloc((MAX_OCT_HYPS * 4) as usize) as i32*;
+    this.hypCount = 0;
+    this.conflictNode = -1;
+    this.varPtrs = alloc((nv * 8) as usize) as usize*;
+    this.varLens = alloc((nv * 4) as usize) as i32*;
+    let m: i32* = this.mat;
+    let pk: i32* = this.predKind;
+    let pnode: i32* = this.predK;
+    let i: i32 = 0;
+    while (i < dim) {
+      let j: i32 = 0;
+      while (j < dim) {
+        let idx = i * dim + j;
+        m[idx] = 0 if i == j else OCT_INF;
+        pk[idx] = PRED_BASE;
+        pnode[idx] = -1;
+        j += 1;
+      }
+      i += 1;
+    }
+  }
+
+  recordHyp(i: i32, j: i32, c: i32): i32 {
+    if (this.hypCount >= MAX_OCT_HYPS) return -1;
+    let id = this.hypCount;
+    this.hypI[id] = i;
+    this.hypJ[id] = j;
+    this.hypC[id] = c;
+    this.hypCount = id + 1;
+    return id;
+  }
+
+  snapshotHyps(): void {
+    this.hypCount = 0;
+    this.conflictNode = -1;
+    let activeDim = this.varCount * 2;
+    let d = this.dim;
+    let m: i32* = this.mat;
+    let pk: i32* = this.predKind;
+    let pnode: i32* = this.predK;
+    let halfInf = OCT_INF / 2;
+    let r: i32 = 0;
+    while (r < activeDim) {
+      let c: i32 = 0;
+      while (c < activeDim) {
+        let idx = r * d + c;
+        pk[idx] = PRED_BASE;
+        if (r != c && m[idx] < halfInf) {
+          pnode[idx] = this.recordHyp(r, c, m[idx]);
+        } else {
+          pnode[idx] = -1;
+        }
+        c += 1;
+      }
+      r += 1;
+    }
+  }
+
+  findVar(name: StringView): i32 {
+    let i: i32 = 0;
+    while (i < this.varCount) {
+      if (bytesSliceEqual(this.varPtrs[i], this.varLens[i] as usize, name.data as usize, name.len as usize)) {
+        return i;
+      }
+      i += 1;
+    }
+    return -1;
+  }
+
+  internVar(name: StringView): i32 {
+    let existing = this.findVar(name);
+    if (existing >= 0) return existing;
+    if (this.varCount >= this.numVars) return -1;
+    let idx = this.varCount;
+    this.varPtrs[idx] = name.data as usize;
+    this.varLens[idx] = name.len as i32;
+    this.varCount = idx + 1;
+    return idx;
+  }
+
+  clone(): Octagon {
+    let copy = new Octagon(this.numVars);
+    copy.varCount = this.varCount;
+    copy.hypCount = this.hypCount;
+    copy.conflictNode = this.conflictNode;
+    let i: i32 = 0;
+    while (i < this.varCount) {
+      copy.varPtrs[i] = this.varPtrs[i];
+      copy.varLens[i] = this.varLens[i];
+      i += 1;
+    }
+    let h: i32 = 0;
+    while (h < this.hypCount) {
+      copy.hypI[h] = this.hypI[h];
+      copy.hypJ[h] = this.hypJ[h];
+      copy.hypC[h] = this.hypC[h];
+      h += 1;
+    }
+    let activeDim = this.varCount * 2;
+    let d = this.dim;
+    let r: i32 = 0;
+    while (r < activeDim) {
+      let c: i32 = 0;
+      while (c < activeDim) {
+        let idx = r * d + c;
+        copy.mat[idx] = this.mat[idx];
+        copy.predKind[idx] = this.predKind[idx];
+        copy.predK[idx] = this.predK[idx];
+        c += 1;
+      }
+      r += 1;
+    }
+    return copy;
+  }
+
+  addConstraint(i: i32, j: i32, c: i32): void {
+    if (i < 0 || j < 0 || i >= this.dim || j >= this.dim) return;
+    let m: i32* = this.mat;
+    let d = this.dim;
+    let idx1 = i * d + j;
+    let bi = j ^ 1;
+    let bj = i ^ 1;
+    let idx2 = bi * d + bj;
+    let imp1 = c < m[idx1];
+    let imp2 = c < m[idx2];
+    if (!imp1 && !imp2) return;
+    let hid = this.recordHyp(i, j, c);
+    if (imp1) {
+      m[idx1] = c;
+      this.predKind[idx1] = PRED_BASE;
+      this.predK[idx1] = hid;
+    }
+    if (imp2) {
+      m[idx2] = c;
+      this.predKind[idx2] = PRED_BASE;
+      this.predK[idx2] = hid;
+    }
+  }
+
+  // x_v <= c  =>  +x_v - (-x_v) <= 2*c
+  addUpper(v: i32, c: i32): void {
+    if (v < 0 || v >= this.numVars) return;
+    this.addConstraint(v * 2 + 1, v * 2, c * 2);
+  }
+
+  // x_v >= c  =>  -x_v - (+x_v) <= -2*c
+  addLower(v: i32, c: i32): void {
+    if (v < 0 || v >= this.numVars) return;
+    this.addConstraint(v * 2, v * 2 + 1, -2 * c);
+  }
+
+  // x_v - x_u <= c
+  addDiff(v: i32, u: i32, c: i32): void {
+    if (v < 0 || u < 0 || v >= this.numVars || u >= this.numVars) return;
+    this.addConstraint(u * 2, v * 2, c);
+  }
+
+  // x_v + x_u <= c
+  addSumUpper(v: i32, u: i32, c: i32): void {
+    if (v < 0 || u < 0 || v >= this.numVars || u >= this.numVars) return;
+    this.addConstraint(u * 2 + 1, v * 2, c);
+  }
+
+  // x_v + x_u >= c  =>  -x_v - x_u <= -c
+  addSumLower(v: i32, u: i32, c: i32): void {
+    if (v < 0 || u < 0 || v >= this.numVars || u >= this.numVars) return;
+    this.addConstraint(u * 2, v * 2 + 1, -c);
+  }
+
+  get(i: i32, j: i32): i32 {
+    if (i < 0 || j < 0 || i >= this.dim || j >= this.dim) return OCT_INF;
+    return this.mat[i * this.dim + j];
+  }
+
+  upperBound(v: i32): i32 {
+    if (v < 0 || v >= this.varCount) return OCT_INF;
+    let raw = this.get(v * 2 + 1, v * 2);
+    if (raw >= OCT_INF / 2) return OCT_INF;
+    return floorDiv2(raw);
+  }
+
+  lowerBound(v: i32): i32 {
+    if (v < 0 || v >= this.varCount) return -OCT_INF;
+    let raw = this.get(v * 2, v * 2 + 1);
+    if (raw >= OCT_INF / 2) return -OCT_INF;
+    return -floorDiv2(raw);
+  }
+
+  forgetVar(v: i32): void {
+    if (v < 0 || v >= this.varCount) return;
+    // Preserve transitive facts among other variables before forgetting `v`.
+    this.close();
+    let d = this.dim;
+    let m: i32* = this.mat;
+    let activeDim = this.varCount * 2;
+    let p = v * 2;
+    let n = p + 1;
+    let i: i32 = 0;
+    while (i < activeDim) {
+      if (i != p) {
+        m[i * d + p] = OCT_INF;
+        m[p * d + i] = OCT_INF;
+      }
+      if (i != n) {
+        m[i * d + n] = OCT_INF;
+        m[n * d + i] = OCT_INF;
+      }
+      i += 1;
+    }
+    m[p * d + p] = 0;
+    m[n * d + n] = 0;
+    this.snapshotHyps();
+  }
+
+  // Strong Floyd-Warshall + Mine tightening closure over active variables only.
+  // Returns false if the constraints are inconsistent, recording `conflictNode`.
+  close(): bool {
+    let activeDim = this.varCount * 2;
+    let d = this.dim;
+    let m: i32* = this.mat;
+    let pk: i32* = this.predKind;
+    let pnode: i32* = this.predK;
+    let halfInf = OCT_INF / 2;
+    this.conflictNode = -1;
+
+    let k: i32 = 0;
+    while (k < activeDim) {
+      let i: i32 = 0;
+      while (i < activeDim) {
+        let mik = m[i * d + k];
+        if (mik < halfInf) {
+          let rowI = i * d;
+          let rowK = k * d;
+          let j: i32 = 0;
+          while (j < activeDim) {
+            let mkj = m[rowK + j];
+            if (mkj < halfInf) {
+              let cand = mik + mkj;
+              let idx = rowI + j;
+              if (cand < m[idx]) {
+                m[idx] = cand;
+                pk[idx] = PRED_FW;
+                pnode[idx] = k;
+                if (i == j && cand < 0) {
+                  this.conflictNode = i;
+                  return false;
+                }
+              }
+            }
+            j += 1;
+          }
+        }
+        i += 1;
+      }
+      k += 1;
+    }
+
+    let i: i32 = 0;
+    while (i < activeDim) {
+      let bi = m[i * d + (i ^ 1)];
+      if (bi < halfInf) {
+        let j: i32 = 0;
+        while (j < activeDim) {
+          let bj = m[(j ^ 1) * d + j];
+          if (bj < halfInf) {
+            let tightened = floorDiv2(bi + bj);
+            let idx = i * d + j;
+            if (tightened < m[idx]) {
+              m[idx] = tightened;
+              pk[idx] = PRED_MINE;
+              pnode[idx] = -1;
+              if (i == j && tightened < 0) {
+                this.conflictNode = i;
+                return false;
+              }
+            }
+          }
+          j += 1;
+        }
+      }
+      i += 1;
+    }
+
+    i = 0;
+    while (i < activeDim) {
+      if (m[i * d + i] < 0) {
+        this.conflictNode = i;
+        return false;
+      }
+      i += 1;
+    }
+    return true;
+  }
+
+  traceFarkasEdge(
+    i: i32,
+    j: i32,
+    mult: i32,
+    acc: FarkasTerm?,
+    slackOut: i32*,
+    okOut: i32*,
+    depth: i32
+  ): FarkasTerm? {
+    if (okOut[0] == 0 || depth > 48 || mult <= 0) {
+      okOut[0] = 0;
+      return acc;
+    }
+    let idx = i * this.dim + j;
+    let kind = this.predKind[idx];
+    if (kind == PRED_BASE) {
+      let hid = this.predK[idx];
+      if (hid < 0) {
+        if (i == j) return acc;
+        okOut[0] = 0;
+        return acc;
+      }
+      return new FarkasTerm(hid, mult, acc);
+    }
+    if (kind == PRED_FW) {
+      let k = this.predK[idx];
+      let a1 = this.traceFarkasEdge(i, k, mult, acc, slackOut, okOut, depth + 1);
+      return this.traceFarkasEdge(k, j, mult, a1, slackOut, okOut, depth + 1);
+    }
+    if (kind == PRED_MINE) {
+      if ((mult & 1) != 0) {
+        okOut[0] = 0;
+        return acc;
+      }
+      let half = mult / 2;
+      slackOut[0] = slackOut[0] + half;
+      let a1 = this.traceFarkasEdge(i, i ^ 1, half, acc, slackOut, okOut, depth + 1);
+      return this.traceFarkasEdge(j ^ 1, j, half, a1, slackOut, okOut, depth + 1);
+    }
+    okOut[0] = 0;
+    return acc;
+  }
+
+  // Extract a Farkas refutation certificate for the detected conflict (`conflictNode`)
+  // and independently verify it with `verifyOctFarkasCert`. Returns null if verification fails.
+  extractVerifiedFarkas(rhsOut: i32*): FarkasTerm? {
+    rhsOut[0] = 0;
+    if (this.conflictNode < 0 || this.varCount <= 0) return null;
+    let slackOut = alloc(4 as usize) as i32*;
+    let okOut = alloc(4 as usize) as i32*;
+    // First try weight 1 (pure Floyd-Warshall); if Mine tightening was used, retry with weight 4.
+    let attempt: i32 = 0;
+    while (attempt < 2) {
+      let initMult: i32 = 1 if attempt == 0 else 4;
+      slackOut[0] = 0;
+      okOut[0] = 1;
+      let terms = this.traceFarkasEdge(this.conflictNode, this.conflictNode, initMult, null, slackOut, okOut, 0);
+      if (okOut[0] != 0 && terms != null) {
+        if (verifyOctFarkasCert(this.hypI, this.hypJ, this.hypC, this.hypCount, this.varCount, terms, slackOut[0], rhsOut)) {
+          return terms;
+        }
+      }
+      attempt += 1;
+    }
+    return null;
+  }
+
+  // Pointwise max (lub) over variables present in `this`, remapping indices from `other`.
+  joinWith(other: Octagon): Octagon {
+    let res = new Octagon(this.numVars);
+    res.varCount = this.varCount;
+    let map = alloc((this.numVars * 4) as usize) as i32*;
+    let i: i32 = 0;
+    while (i < this.varCount) {
+      res.varPtrs[i] = this.varPtrs[i];
+      res.varLens[i] = this.varLens[i];
+      map[i] = other.findVar(StringView.new(this.varPtrs[i], this.varLens[i] as isize));
+      i += 1;
+    }
+    let d = this.dim;
+    let od = other.dim;
+    let rm: i32* = res.mat;
+    let am: i32* = this.mat;
+    let om: i32* = other.mat;
+    let v1: i32 = 0;
+    while (v1 < this.varCount) {
+      let ov1 = map[v1];
+      let v2: i32 = 0;
+      while (v2 < this.varCount) {
+        let ov2 = map[v2];
+        let s1: i32 = 0;
+        while (s1 < 2) {
+          let s2: i32 = 0;
+          while (s2 < 2) {
+            let ri = v1 * 2 + s1;
+            let rj = v2 * 2 + s2;
+            if (ri == rj) {
+              rm[ri * d + rj] = 0;
+            } else {
+              let va = am[ri * d + rj];
+              let vb = OCT_INF;
+              if (ov1 >= 0 && ov2 >= 0) {
+                vb = om[(ov1 * 2 + s1) * od + (ov2 * 2 + s2)];
+              }
+              let mx = va if va > vb else vb;
+              if (mx >= OCT_INF / 2) mx = OCT_INF;
+              rm[ri * d + rj] = mx;
+            }
+            s2 += 1;
+          }
+          s1 += 1;
+        }
+        v2 += 1;
+      }
+      v1 += 1;
+    }
+    res.snapshotHyps();
+    return res;
+  }
+
+  widenWith(next: Octagon): Octagon {
+    let res = this.clone();
+    let d = this.dim;
+    let rm: i32* = res.mat;
+    let pm: i32* = this.mat;
+    let i: i32 = 0;
+    while (i < this.varCount) {
+      let oi = next.findVar(StringView.new(this.varPtrs[i], this.varLens[i] as isize));
+      let j: i32 = 0;
+      while (j < this.varCount) {
+        let oj = next.findVar(StringView.new(this.varPtrs[j], this.varLens[j] as isize));
+        let s1: i32 = 0;
+        while (s1 < 2) {
+          let s2: i32 = 0;
+          while (s2 < 2) {
+            let ri = i * 2 + s1;
+            let rj = j * 2 + s2;
+            if (ri != rj) {
+              let pv = pm[ri * d + rj];
+              let nv = OCT_INF;
+              if (oi >= 0 && oj >= 0) {
+                nv = next.mat[(oi * 2 + s1) * next.dim + (oj * 2 + s2)];
+              }
+              rm[ri * d + rj] = OCT_INF if nv > pv else pv;
+            }
+            s2 += 1;
+          }
+          s1 += 1;
+        }
+        j += 1;
+      }
+      i += 1;
+    }
+    res.snapshotHyps();
+    return res;
+  }
+}

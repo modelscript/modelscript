@@ -16,7 +16,8 @@ class Handle {
     this.id = id;
   }
 
-  destructor() {
+  @closes
+  close(): void {
     gDtorCount += 1;
     gLastDtorId = this.id;
   }

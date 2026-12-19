@@ -5,12 +5,12 @@
 // so `NodeKind.NewExpr`, `NodeKind.Throw`, `fn.throwsType`, and `DECL_FLAG_RETHROWS` are all visible.
 //
 // Supported annotations:
-//   - `@effects(no_alloc, no_throws, no_block, no_unsafe, pure, isr_safe)`
+//   - `@effects(no_alloc, no_throws, no_block, no_unsafe, no_recursion, pure, isr_safe)`
 //   - `@profile(realtime | kernel | embedded | pure)` (on functions or top-level module)
-//   - `@module(realtime | kernel | embedded | pure | no_alloc | no_throws | no_block | no_unsafe | isr_safe)`
+//   - `@module(realtime | kernel | embedded | pure | no_alloc | no_throws | no_block | no_unsafe | no_recursion | isr_safe)`
 //   - `@interrupt` / `@interrupt(...)` (enforces `isr_safe`: `no_alloc | no_block | no_throws`)
 //   - `@task(...)` (validates task metadata and enforces any specified effect/profile constraints)
-//   - Shorthand annotations: `@no_alloc`, `@no_throws`, `@no_block`, `@no_unsafe`, `@isr_safe`, `@pure`
+//   - Shorthand annotations: `@no_alloc`, `@no_throws`, `@no_block`, `@no_unsafe`, `@no_recursion`, `@isr_safe`, `@pure`
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
@@ -26,6 +26,8 @@ export const EFF_NO_THROWS: i32 = 2; // forbids throwing (throw, throws signatur
 export const EFF_NO_BLOCK: i32 = 4; // forbids blocking (atomicWait32/64, Mutex.lock, sleep, threadYield, ...)
 export const EFF_NO_UNSAFE: i32 = 8; // forbids unsafe raw pointer ops (*p, volatileLoad/Store, load/store, as T*)
 export const EFF_GLOBAL_WRITE: i32 = 16; // forbids writing to module globals (part of pure)
+export const EFF_THREAD_SAFE: i32 = 32; // reserved for Wave 2A static thread-safety analysis
+export const EFF_NO_RECURSION: i32 = 64; // forbids direct, mutual, or transitive recursion
 
 export const EFF_ISR_SAFE: i32 = 7; // EFF_NO_ALLOC | EFF_NO_THROWS | EFF_NO_BLOCK (1 | 2 | 4)
 export const EFF_PURE: i32 = 23; // EFF_NO_ALLOC | EFF_NO_THROWS | EFF_NO_BLOCK | EFF_GLOBAL_WRITE (1 | 2 | 4 | 16)
@@ -80,6 +82,8 @@ function parseEffectIdent(sv: String): i32 {
       return EFF_NO_BLOCK;
     case "no_unsafe":
       return EFF_NO_UNSAFE;
+    case "no_recursion":
+      return EFF_NO_RECURSION;
     case "isr_safe":
       return EFF_ISR_SAFE;
     case "pure":
@@ -160,6 +164,14 @@ function isDirectUnsafeFnName(name: String): bool {
     case "store16":
     case "store32":
     case "store64":
+    case "scratchMark":
+    case "scratchReset":
+    case "scratchAlloc":
+    case "scratchAllocUninit":
+    case "scratchMarkPool":
+    case "scratchResetPool":
+    case "scratchAllocPool":
+    case "scratchAllocPoolUninit":
       return true;
     default:
       return false;
@@ -171,9 +183,13 @@ class EffectFnEntry {
   reqMask: i32;
   directHas: i32;
   hasMask: i32;
+  selfRecursive: i32;
+  visitStamp: i32;
   reqSourceKind: i32;
   reqLabelPtr: usize;
   reqLabelLen: i32;
+  outEdgesHead: EffectCallEdge?;
+  dfsNext: EffectFnEntry?;
   next: EffectFnEntry?;
 
   constructor(fnNode: AstNode) {
@@ -181,9 +197,13 @@ class EffectFnEntry {
     this.reqMask = 0;
     this.directHas = 0;
     this.hasMask = 0;
+    this.selfRecursive = 0;
+    this.visitStamp = 0;
     this.reqSourceKind = REQ_SRC_NONE;
     this.reqLabelPtr = 0;
     this.reqLabelLen = 0;
+    this.outEdgesHead = null;
+    this.dfsNext = null;
     this.next = null;
   }
 }
@@ -191,11 +211,18 @@ class EffectFnEntry {
 class EffectCallEdge {
   caller: EffectFnEntry;
   callee: EffectFnEntry;
+  callerNext: EffectCallEdge?;
   next: EffectCallEdge?;
 
-  constructor(caller: EffectFnEntry, callee: EffectFnEntry, next: EffectCallEdge?) {
+  constructor(
+    caller: EffectFnEntry,
+    callee: EffectFnEntry,
+    callerNext: EffectCallEdge?,
+    next: EffectCallEdge?
+  ) {
     this.caller = caller;
     this.callee = callee;
+    this.callerNext = callerNext;
     this.next = next;
   }
 }
@@ -397,8 +424,13 @@ class EffectChecker {
   }
 
   private addCallEdge(caller: EffectFnEntry, callee: EffectFnEntry): void {
-    if (caller == callee) return;
-    this.edgesHead = new EffectCallEdge(caller, callee, this.edgesHead);
+    if (caller == callee) {
+      caller.selfRecursive = 1;
+      return;
+    }
+    let edge = new EffectCallEdge(caller, callee, caller.outEdgesHead, this.edgesHead);
+    caller.outEdgesHead = edge;
+    this.edgesHead = edge;
   }
 
   private isGlobalName(ptr: usize, len: i32): bool {
@@ -563,6 +595,9 @@ class EffectChecker {
             break;
           case "no_unsafe":
             this.applyConstraint(entry, EFF_NO_UNSAFE, REQ_SRC_SHORTHAND, "no_unsafe" as usize, 9);
+            break;
+          case "no_recursion":
+            this.applyConstraint(entry, EFF_NO_RECURSION, REQ_SRC_SHORTHAND, "no_recursion" as usize, 12);
             break;
           case "isr_safe":
             this.applyConstraint(entry, EFF_ISR_SAFE, REQ_SRC_SHORTHAND, "isr_safe" as usize, 8);
@@ -891,6 +926,13 @@ class EffectChecker {
       if (!first) b.writeString(", " as u8*);
       if ((entry.directHas & EFF_GLOBAL_WRITE) != 0) b.writeString("writes to global state" as u8*);
       else b.writeString("transitively writes to global state" as u8*);
+      first = false;
+    }
+    if ((violMask & EFF_NO_RECURSION) != 0) {
+      if (!first) b.writeString(", " as u8*);
+      if ((entry.directHas & EFF_NO_RECURSION) != 0) b.writeString("may recurse" as u8*);
+      else b.writeString("may transitively recurse" as u8*);
+      first = false;
     }
     b.writeString(")" as u8*);
     diagErrorAtFileId(fn.fileId, fn.line, fn.col, b.toView());
@@ -970,6 +1012,62 @@ class EffectChecker {
       }
       feCur.hasMask = feCur.directHas;
       fe = feCur.next;
+    }
+
+    // Pass 1.5: Detect direct and mutual recursion cycles across the call graph.
+    let stamp = 0;
+    fe = this.fnsHead;
+    while (fe != null) {
+      let root = fe;
+      if (root.selfRecursive != 0) {
+        root.directHas = root.directHas | EFF_NO_RECURSION;
+        root.hasMask = root.hasMask | EFF_NO_RECURSION;
+      } else if (root.outEdgesHead != null) {
+        stamp += 1;
+        let stack: EffectFnEntry? = null;
+        let foundCycle = false;
+        let oe: EffectCallEdge? = root.outEdgesHead;
+        while (oe != null) {
+          let eOut = oe;
+          let callee = eOut.callee;
+          if (callee == root) {
+            foundCycle = true;
+            break;
+          }
+          if (callee.visitStamp != stamp) {
+            callee.visitStamp = stamp;
+            callee.dfsNext = stack;
+            stack = callee;
+          }
+          oe = eOut.callerNext;
+        }
+        while (!foundCycle) {
+          let sCur = stack;
+          if (sCur == null) break;
+          stack = sCur.dfsNext;
+          sCur.dfsNext = null;
+          let ce: EffectCallEdge? = sCur.outEdgesHead;
+          while (ce != null) {
+            let eCur = ce;
+            let nextFn = eCur.callee;
+            if (nextFn == root) {
+              foundCycle = true;
+              break;
+            }
+            if (nextFn.visitStamp != stamp) {
+              nextFn.visitStamp = stamp;
+              nextFn.dfsNext = stack;
+              stack = nextFn;
+            }
+            ce = eCur.callerNext;
+          }
+        }
+        if (foundCycle) {
+          root.directHas = root.directHas | EFF_NO_RECURSION;
+          root.hasMask = root.hasMask | EFF_NO_RECURSION;
+        }
+      }
+      fe = root.next;
     }
 
     // Pass 2: Fixed-point transitive propagation across the call graph.

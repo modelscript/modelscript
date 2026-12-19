@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Iterable, Iterator } from "@modelscript/std/core/iter";
-import { HashMap, HashSet } from "@modelscript/std/coll";
+import { Deque, HashMap, HashSet, Vector } from "@modelscript/std/coll";
 
 class CounterIter implements Iterator<i32> {
   cur: i32;
@@ -11,14 +11,50 @@ class CounterIter implements Iterator<i32> {
     this.end = end;
   }
 
-  hasNext(): bool {
-    return this.cur < this.end;
-  }
-
-  next(): i32 {
+  next(): i32? {
+    if (this.cur >= this.end) return null;
     let v = this.cur;
     this.cur += 1;
     return v;
+  }
+}
+
+class BoolIter implements Iterator<bool> {
+  idx: i32;
+
+  constructor() {
+    this.idx = 0;
+  }
+
+  next(): bool? {
+    if (this.idx == 0) { this.idx = 1; return false; }
+    if (this.idx == 1) { this.idx = 2; return true; }
+    if (this.idx == 2) { this.idx = 3; return false; }
+    return null;
+  }
+}
+
+class BoxedItem {
+  val: i32;
+  constructor(val: i32) {
+    this.val = val;
+  }
+}
+
+class BoxedItemIter implements Iterator<BoxedItem> {
+  idx: i32;
+  n: i32;
+
+  constructor(n: i32) {
+    this.idx = 0;
+    this.n = n;
+  }
+
+  next(): BoxedItem? {
+    if (this.idx >= this.n) return null;
+    let it = new BoxedItem(this.idx + 10);
+    this.idx += 1;
+    return it;
   }
 }
 
@@ -121,6 +157,64 @@ export function test_custom_iterator_and_iterable(): i32 {
     sum2 += x;
   }
   if (sum2 != 46) return 2;
+
+  // Includes zero value (0 must NOT terminate iteration!)
+  let zeroSum = 0;
+  let zeroCount = 0;
+  for (let x in new CounterIter(-1, 2)) {
+    zeroSum += x;
+    zeroCount += 1;
+  }
+  if (zeroSum != 0 || zeroCount != 3) return 3;
+
+  // `continue` inside iterator `for..in`
+  let oddSum = 0;
+  for (let x in new CounterIter(0, 6)) {
+    if (x % 2 == 0) continue;
+    oddSum += x;
+  }
+  if (oddSum != 9) return 4;
+
+  // `bool` iterator with `false` elements
+  let boolCount = 0;
+  let trueCount = 0;
+  for (let b in new BoolIter()) {
+    boolCount += 1;
+    if (b) trueCount += 1;
+  }
+  if (boolCount != 3 || trueCount != 1) return 5;
+
+  // Class reference iterator
+  let refSum = 0;
+  for (let item in new BoxedItemIter(3)) {
+    refSum += item.val;
+  }
+  if (refSum != 33) return 6;
+
+  // VectorIter & DequeIter directly via next(): T? and for..in
+  let v = new Vector<i32>(4);
+  v.push(0);
+  v.push(5);
+  v.push(10);
+  let vSum = 0;
+  let vCount = 0;
+  for (let x in v.iter()) {
+    vSum += x;
+    vCount += 1;
+  }
+  if (vSum != 15 || vCount != 3) return 7;
+
+  let d = new Deque<i32>(4);
+  d.pushBack(0);
+  d.pushBack(7);
+  d.pushBack(14);
+  let dSum = 0;
+  let dCount = 0;
+  for (let x in d.iter()) {
+    dSum += x;
+    dCount += 1;
+  }
+  if (dSum != 21 || dCount != 3) return 8;
 
   return 0;
 }

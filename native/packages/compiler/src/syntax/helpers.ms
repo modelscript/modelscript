@@ -182,7 +182,6 @@ export class CstLoweringContext {
     ast.fileId = this.fileId;
   }
 
-  @alloc(ManualScratch)
   parseInt(id: i32): i32 {
     let n = this.node(id);
     let s = n.start;
@@ -224,7 +223,7 @@ export class CstLoweringContext {
       }
     }
     let v = 0;
-    let stepBox = scratchAlloc(4) as i32*;
+    let stepBox = alloc(4) as i32*;
     let i = s;
     while (i < e) {
       let dv = cstDigitVal(this.srcPtr, e, i, stepBox);
@@ -238,7 +237,6 @@ export class CstLoweringContext {
     return v;
   }
 
-  @alloc(ManualScratch)
   parseInt64(id: i32): i64 {
     let n = this.node(id);
     let s = n.start;
@@ -280,7 +278,7 @@ export class CstLoweringContext {
       }
     }
     let v = 0i64;
-    let stepBox = scratchAlloc(4) as i32*;
+    let stepBox = alloc(4) as i32*;
     let i = s;
     while (i < e) {
       let dv = cstDigitVal(this.srcPtr, e, i, stepBox);
@@ -294,35 +292,49 @@ export class CstLoweringContext {
     return v;
   }
 
-  @alloc(ManualScratch)
   parseFloat(id: i32): f64 {
     let n = this.node(id);
     let s = n.start;
     let e = n.end;
+    let stepBox = alloc(4) as i32*;
+    let digits = alloc(FP_MAX_DIGITS + 2) as u8*;
+    let sigDigits = 0;
+    let decExp = 0;
+    let stickyTrunc = false;
     let i = s;
-    let stepBox = scratchAlloc(4) as i32*;
-    let intPart = 0.0;
     while (i < e) {
       if (((this.srcPtr as u8*)[i] as i32) == '_') { i += 1; continue; }
       let dv = cstDigitVal(this.srcPtr, e, i, stepBox);
       if (dv < 0) break;
-      intPart = intPart * 10.0 + (dv as f64);
+      if (sigDigits == 0 && dv == 0) {
+        // skip leading zeros before decimal point
+      } else if (sigDigits < FP_MAX_DIGITS) {
+        digits[sigDigits] = dv as u8;
+        sigDigits += 1;
+      } else {
+        decExp += 1;
+        if (dv != 0) stickyTrunc = true;
+      }
       i += stepBox[0];
     }
-    let fracPart = 0.0;
-    let fracScale = 1.0;
     if (i < e && ((this.srcPtr as u8*)[i] as i32) == '.') {
       i += 1;
       while (i < e) {
         if (((this.srcPtr as u8*)[i] as i32) == '_') { i += 1; continue; }
         let dv = cstDigitVal(this.srcPtr, e, i, stepBox);
         if (dv < 0) break;
-        fracPart = fracPart * 10.0 + (dv as f64);
-        fracScale = fracScale * 10.0;
+        if (sigDigits == 0 && dv == 0) {
+          decExp -= 1;
+        } else if (sigDigits < FP_MAX_DIGITS) {
+          digits[sigDigits] = dv as u8;
+          sigDigits += 1;
+          decExp -= 1;
+        } else {
+          if (dv != 0) stickyTrunc = true;
+        }
         i += stepBox[0];
       }
     }
-    let val = intPart + fracPart / fracScale;
     if (i < e) {
       let ec = (this.srcPtr as u8*)[i] as i32;
       if (ec == 'e' || ec == 'E') {
@@ -338,21 +350,14 @@ export class CstLoweringContext {
           let ch = (this.srcPtr as u8*)[i] as i32;
           if (ch == '_') { i += 1; continue; }
           if (ch < '0' || ch > '9') break;
-          if (expVal < 10000) expVal = expVal * 10 + (ch - '0');
+          if (expVal < 100000) expVal = expVal * 10 + (ch - '0');
           i += 1;
         }
-        if (expVal > 400) {
-          if (expNeg) val = 0.0;
-          else if (val != 0.0) val = 1.0e308 * 10.0;
-        } else {
-          let p10 = 1.0;
-          for (let k = 0; k < expVal; k++) p10 = p10 * 10.0;
-          if (expNeg) val = val / p10;
-          else val = val * p10;
-        }
+        if (expNeg) decExp -= expVal;
+        else decExp += expVal;
       }
     }
-    return val;
+    return fpDecimalToF64(digits, sigDigits, decExp, stickyTrunc);
   }
 
   unquote(id: i32, outLenPtr: i32*): usize {
@@ -517,4 +522,270 @@ export function nextSwitchTempId(): i32 {
   let id = st.swCounter;
   st.swCounter += 1;
   return id;
+}
+
+const FP_MAX_DIGITS: i32 = 768;
+const FP_BIG_WORDS: i32 = 224;
+
+function fpBiMulAddU32(a: u32*, len: i32, mul: u32, add: u32): i32 {
+  let carry = add as u64;
+  let m64 = mul as u64;
+  let curLen = len;
+  for (let i = 0; i < curLen; i++) {
+    let prod = (a[i] as u64) * m64 + carry;
+    a[i] = prod as u32;
+    carry = prod >> 32;
+  }
+  if (carry != (0 as u64) && curLen < FP_BIG_WORDS) {
+    a[curLen] = carry as u32;
+    curLen += 1;
+  }
+  return curLen;
+}
+
+function fpBiMulPow5(a: u32*, len: i32, exp: i32): i32 {
+  let curLen = len;
+  let e = exp;
+  while (e >= 9) {
+    curLen = fpBiMulAddU32(a, curLen, 1953125 as u32, 0 as u32);
+    e -= 9;
+  }
+  if (e > 0) {
+    let p = 1 as u32;
+    for (let k = 0; k < e; k++) p = p * (5 as u32);
+    curLen = fpBiMulAddU32(a, curLen, p, 0 as u32);
+  }
+  return curLen;
+}
+
+function fpBiShl(a: u32*, len: i32, bits: i32): i32 {
+  if (len <= 0 || bits <= 0) return len;
+  let wordShift = bits >> 5;
+  let bitShift = bits & 31;
+  if (bitShift == 0) {
+    let newLen = len + wordShift;
+    if (newLen > FP_BIG_WORDS) newLen = FP_BIG_WORDS;
+    for (let i = newLen - 1; i >= wordShift; i--) {
+      let src = i - wordShift;
+      a[i] = a[src] if src < len else (0 as u32);
+    }
+    let zeroEnd = wordShift if wordShift < FP_BIG_WORDS else FP_BIG_WORDS;
+    for (let i = 0; i < zeroEnd; i++) a[i] = 0 as u32;
+    while (newLen > 0 && a[newLen - 1] == (0 as u32)) newLen -= 1;
+    return newLen;
+  }
+  let inv = 32 - bitShift;
+  let newLen = len + wordShift + 1;
+  if (newLen > FP_BIG_WORDS) newLen = FP_BIG_WORDS;
+  for (let i = newLen - 1; i >= 0; i--) {
+    let hi = 0 as u32;
+    let lo = 0 as u32;
+    let srcHi = i - wordShift;
+    let srcLo = srcHi - 1;
+    if (srcHi >= 0 && srcHi < len) hi = a[srcHi] << bitShift;
+    if (srcLo >= 0 && srcLo < len) lo = a[srcLo] >> inv;
+    a[i] = hi | lo;
+  }
+  while (newLen > 0 && a[newLen - 1] == (0 as u32)) newLen -= 1;
+  return newLen;
+}
+
+function fpBiCopyShl(dst: u32*, src: u32*, len: i32, bits: i32): i32 {
+  if (len <= 0) return 0;
+  let copyLen = len if len <= FP_BIG_WORDS else FP_BIG_WORDS;
+  for (let i = 0; i < copyLen; i++) dst[i] = src[i];
+  return fpBiShl(dst, copyLen, bits);
+}
+
+function fpBiShr1(a: u32*, len: i32): i32 {
+  let carry = 0 as u32;
+  for (let i = len - 1; i >= 0; i--) {
+    let w = a[i];
+    a[i] = (w >> 1) | carry;
+    carry = (w & (1 as u32)) << 31;
+  }
+  let curLen = len;
+  while (curLen > 0 && a[curLen - 1] == (0 as u32)) curLen -= 1;
+  return curLen;
+}
+
+function fpBiBitLen(a: u32*, len: i32): i32 {
+  if (len <= 0) return 0;
+  let top = a[len - 1];
+  let b = 0;
+  while (top != (0 as u32)) {
+    b += 1;
+    top = top >> 1;
+  }
+  return (len - 1) * 32 + b;
+}
+
+function fpBiCmp(a: u32*, al: i32, b: u32*, bl: i32): i32 {
+  if (al != bl) return 1 if al > bl else -1;
+  for (let i = al - 1; i >= 0; i--) {
+    let av = a[i];
+    let bv = b[i];
+    if (av != bv) return 1 if av > bv else -1;
+  }
+  return 0;
+}
+
+function fpBiSub(a: u32*, al: i32, b: u32*, bl: i32): i32 {
+  let borrow = 0 as u64;
+  let base = (1 as u64) << 32;
+  for (let i = 0; i < al; i++) {
+    let av = a[i] as u64;
+    let bv = (b[i] as u64) if i < bl else (0 as u64);
+    let sub = bv + borrow;
+    if (av >= sub) {
+      a[i] = (av - sub) as u32;
+      borrow = 0 as u64;
+    } else {
+      a[i] = (base + av - sub) as u32;
+      borrow = 1 as u64;
+    }
+  }
+  let curLen = al;
+  while (curLen > 0 && a[curLen - 1] == (0 as u32)) curLen -= 1;
+  return curLen;
+}
+
+function fpBitsToF64(bits: u64, buf: usize): f64 {
+  (buf as u64*)[0] = bits;
+  return (buf as f64*)[0];
+}
+
+function fpBuildDecimal(num: u32*, digits: u8*, count: i32): i32 {
+  let len = 0;
+  let i = 0;
+  while (i < count) {
+    let chunk = 0 as u32;
+    let mul = 1 as u32;
+    let end = i + 9;
+    if (end > count) end = count;
+    while (i < end) {
+      chunk = chunk * (10 as u32) + (digits[i] as u32);
+      mul = mul * (10 as u32);
+      i += 1;
+    }
+    len = fpBiMulAddU32(num, len, mul, chunk);
+  }
+  return len;
+}
+
+function fpDecimalToF64(digits: u8*, sigDigitsIn: i32, decExpIn: i32, stickyTrunc: bool): f64 {
+  let sigDigits = sigDigitsIn;
+  let decExp = decExpIn;
+  while (sigDigits > 0 && (digits[sigDigits - 1] as i32) == 0) {
+    sigDigits -= 1;
+    decExp += 1;
+  }
+  if (sigDigits == 0) return 0.0;
+
+  // Fast path (Clinger 1990): exact in binary64 when M < 10^15 and |e| <= 22.
+  if (!stickyTrunc && sigDigits <= 15 && decExp >= -22 && decExp <= 22) {
+    let m = 0 as u64;
+    for (let k = 0; k < sigDigits; k++) {
+      m = m * (10 as u64) + (digits[k] as u64);
+    }
+    let mf = m as f64;
+    if (decExp == 0) return mf;
+    let absExp = decExp if decExp > 0 else -decExp;
+    let p10 = 1.0;
+    for (let k = 0; k < absExp; k++) p10 = p10 * 10.0;
+    if (decExp > 0) return mf * p10;
+    return mf / p10;
+  }
+
+  let bitsBuf = alloc(8);
+  let posInfBits = (0x7ff00000 as u64) << 32;
+  let sciExp = decExp + sigDigits;
+  if (sciExp < -326) return 0.0;
+  if (sciExp > 310) return fpBitsToF64(posInfBits, bitsBuf);
+
+  // Exact BigInt fallback: V = (num / den) * 2^binExp.
+  let num = alloc(FP_BIG_WORDS * 4) as u32*;
+  let den = alloc(FP_BIG_WORDS * 4) as u32*;
+  let tmp = alloc(FP_BIG_WORDS * 4) as u32*;
+  let numLen = fpBuildDecimal(num, digits, sigDigits);
+  den[0] = 1 as u32;
+  let denLen = 1;
+  let binExp = decExp;
+  if (decExp > 0) {
+    numLen = fpBiMulPow5(num, numLen, decExp);
+  } else if (decExp < 0) {
+    denLen = fpBiMulPow5(den, denLen, -decExp);
+  }
+
+  // Exact floor(log2(V)) = e2 so 2^e2 <= V < 2^(e2 + 1).
+  let nl = fpBiBitLen(num, numLen);
+  let dl = fpBiBitLen(den, denLen);
+  let e2 = nl - dl + binExp;
+  let ge = false;
+  if (dl >= nl) {
+    let tLen = fpBiCopyShl(tmp, num, numLen, dl - nl);
+    ge = fpBiCmp(tmp, tLen, den, denLen) >= 0;
+  } else {
+    let tLen = fpBiCopyShl(tmp, den, denLen, nl - dl);
+    ge = fpBiCmp(num, numLen, tmp, tLen) >= 0;
+  }
+  if (!ge) e2 -= 1;
+
+  if (e2 > 1023) return fpBitsToF64(posInfBits, bitsBuf);
+  if (e2 < -1076) return 0.0;
+
+  let lsbExp = (e2 - 52) if e2 >= -1022 else -1074;
+  let shift = binExp - lsbExp;
+  if (shift > 0) {
+    numLen = fpBiShl(num, numLen, shift);
+  } else if (shift < 0) {
+    denLen = fpBiShl(den, denLen, -shift);
+  }
+
+  // Exact binary integer division: q = floor(num / den), num = num % den.
+  let q = 0 as u64;
+  let qnl = fpBiBitLen(num, numLen);
+  let qdl = fpBiBitLen(den, denLen);
+  if (qnl >= qdl) {
+    let diff = qnl - qdl;
+    let tmpLen = fpBiCopyShl(tmp, den, denLen, diff);
+    for (let bit = diff; bit >= 0; bit--) {
+      q = q << 1;
+      if (fpBiCmp(num, numLen, tmp, tmpLen) >= 0) {
+        numLen = fpBiSub(num, numLen, tmp, tmpLen);
+        q = q | (1 as u64);
+      }
+      if (bit > 0) {
+        tmpLen = fpBiShr1(tmp, tmpLen);
+      }
+    }
+  }
+
+  // Round-to-nearest-even using exact remainder comparison 2*rem vs den.
+  numLen = fpBiShl(num, numLen, 1);
+  let cmp = fpBiCmp(num, numLen, den, denLen);
+  if (cmp > 0) {
+    q = q + (1 as u64);
+  } else if (cmp == 0) {
+    if (stickyTrunc || ((q & (1 as u64)) != (0 as u64))) {
+      q = q + (1 as u64);
+    }
+  }
+
+  if (lsbExp == -1074) {
+    return fpBitsToF64(q, bitsBuf);
+  }
+  let one52 = (1 as u64) << 52;
+  let one53 = (1 as u64) << 53;
+  let mantMask = one52 - (1 as u64);
+  if (q >= one53) {
+    q = q >> 1;
+    lsbExp += 1;
+  }
+  let expField = lsbExp + 52 + 1023;
+  if (expField >= 2047) {
+    return fpBitsToF64(posInfBits, bitsBuf);
+  }
+  let bits = ((expField as u64) << 52) | (q & mantMask);
+  return fpBitsToF64(bits, bitsBuf);
 }

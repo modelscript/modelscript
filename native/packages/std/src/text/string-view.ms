@@ -160,8 +160,7 @@ export struct StringView {
   len: isize;
 
   new(ptr: usize, len: isize): StringView {
-    this.data = ptr as u8*;
-    this.len = len;
+    return StringView { data: ptr as u8*, len: len };
   }
 
   fromBytes(data: u8*, len: isize): StringView {

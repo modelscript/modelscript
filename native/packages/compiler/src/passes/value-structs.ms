@@ -141,6 +141,38 @@ function eqFnName(d: AstNode): StringView {
   return suffixName(d, StringView.fromCString("__veq" as usize));
 }
 
+function hasNameSuffix(name: StringView, suffix: StringView): bool {
+  let nlen = name.len as i32;
+  let slen = suffix.len as i32;
+  if (nlen <= slen) return false;
+  let base = nlen - slen;
+  for (let i = 0; i < slen; i += 1) {
+    if ((name.data[base + i] as i32) != (suffix.data[i] as i32)) return false;
+  }
+  return true;
+}
+
+function isVboxCallExpr(e: AstNode): bool {
+  if (e.kind != NodeKind.Call) return false;
+  let cal = e.left;
+  if (cal == null || cal.kind != NodeKind.Ident) return false;
+  return hasNameSuffix(cal.nameView(), StringView.fromCString("__vbox" as usize));
+}
+
+function isVcloneCallForDecl(e: AstNode, d: AstNode): bool {
+  if (e.kind != NodeKind.Call) return false;
+  let cal = e.left;
+  if (cal == null || cal.kind != NodeKind.Ident) return false;
+  return cal.nameView().equals(cloneFnName(d));
+}
+
+function isVboxCallForDecl(e: AstNode, d: AstNode): bool {
+  if (e.kind != NodeKind.Call) return false;
+  let cal = e.left;
+  if (cal == null || cal.kind != NodeKind.Ident) return false;
+  return cal.nameView().equals(boxCloneFnName(d));
+}
+
 function makeTypeNode(d: AstNode, line: i32, col: i32): AstNode {
   return makeTypeView(d.nameView(), line, col);
 }
@@ -251,7 +283,7 @@ class ValueStructPass {
     return this.inlineArrayNeedsDeepClone(elemTy, depth + 1);
   }
 
-  private makeOptCloneExpr(d: AstNode, arg: AstNode, line: i32, col: i32): AstNode {
+  private makeOptCloneExpr(d: AstNode, arg: AstNode, line: i32, col: i32, boxed: bool): AstNode {
     if (arg.kind == NodeKind.Ident) {
       let uName = arg.nameView();
       let cond = newNode(NodeKind.Binary, line, col);
@@ -260,7 +292,7 @@ class ValueStructPass {
       cond.right = newNode(NodeKind.Null, line, col);
       let tern = newNode(NodeKind.Ternary, line, col);
       tern.left = cond;
-      tern.right = this.makeBoxCloneCall(d, makeIdentView(uName, line, col), line, col);
+      tern.right = this.makeBoxCloneCall(d, makeIdentView(uName, line, col), line, col) if boxed else this.makeCloneCall(d, makeIdentView(uName, line, col), line, col);
       tern.extra = newNode(NodeKind.Null, line, col);
       return tern;
     }
@@ -274,7 +306,7 @@ class ValueStructPass {
     cond.right = newNode(NodeKind.Null, line, col);
     let tern = newNode(NodeKind.Ternary, line, col);
     tern.left = cond;
-    tern.right = this.makeBoxCloneCall(d, makeIdentView(tmp, line, col), line, col);
+    tern.right = this.makeBoxCloneCall(d, makeIdentView(tmp, line, col), line, col) if boxed else this.makeCloneCall(d, makeIdentView(tmp, line, col), line, col);
     tern.extra = newNode(NodeKind.Null, line, col);
     appendChild(blk, tern);
     return blk;
@@ -367,6 +399,75 @@ class ValueStructPass {
     return call;
   }
 
+  private boxOptReturnIfNeeded(curFn: AstNode?, optRetD: AstNode, expr: AstNode?): AstNode? {
+    if (expr == null) return null;
+    let e = expr;
+    if (e.kind == NodeKind.Null) return e;
+    // The function epilogue copies non-null opt<ValueStruct> returns directly onto the caller's shadow stack,
+    // so keep returned values shadow-stack allocated (`__vclone` / `RecordLit.op = 1`) instead of heap-boxing.
+    if (isVboxCallForDecl(e, optRetD) && e.firstChild != null) {
+      let cal = e.left;
+      if (cal != null) {
+        this.queueClone(optRetD);
+        let cname = cloneFnName(optRetD);
+        cal.namePtr = cname.data as usize;
+        cal.nameLen = cname.len as i32;
+      }
+      return e;
+    }
+    if (isVboxCallExpr(e)) return e;
+    if (isVcloneCallForDecl(e, optRetD) && e.firstChild != null) {
+      return e;
+    }
+    if (e.kind == NodeKind.RecordLit) {
+      return e;
+    }
+    if (e.kind == NodeKind.Ternary) {
+      e.right = this.boxOptReturnIfNeeded(curFn, optRetD, e.right);
+      e.extra = this.boxOptReturnIfNeeded(curFn, optRetD, e.extra);
+      return e;
+    }
+    if (e.kind == NodeKind.Cast && e.left != null && this.optValueDeclOfType(e.typeNode) == optRetD) {
+      e.left = this.boxOptReturnIfNeeded(curFn, optRetD, e.left);
+      return e;
+    }
+    if (e.kind == NodeKind.Block && e.firstChild != null) {
+      let prev: AstNode? = null;
+      let cur = e.firstChild;
+      while (cur != null && cur.next != null) {
+        prev = cur;
+        cur = cur.next;
+      }
+      if (cur != null) {
+        let repl = this.boxOptReturnIfNeeded(curFn, optRetD, cur);
+        if (repl != cur && repl != null) {
+          repl.next = null;
+          if (prev == null) e.firstChild = repl;
+          else prev.next = repl;
+        }
+      }
+      return e;
+    }
+    let ty = inferExprTypeNode(this.prog, curFn, e, 0);
+    let d = this.valueDeclOfType(ty);
+    if (d == optRetD) {
+      let next = e.next;
+      e.next = null;
+      let call = this.makeCloneCall(optRetD, e, e.line, e.col);
+      call.next = next;
+      return call;
+    }
+    let optD = this.optValueDeclOfType(ty);
+    if (optD == optRetD && isLvalue(e)) {
+      let next = e.next;
+      e.next = null;
+      let cloned = this.makeOptCloneExpr(optRetD, e, e.line, e.col, false);
+      cloned.next = next;
+      return cloned;
+    }
+    return e;
+  }
+
   private copyIfNeeded(curFn: AstNode?, expr: AstNode?): AstNode? {
     if (expr == null) return null;
     let e = expr;
@@ -384,7 +485,7 @@ class ValueStructPass {
     if (optD != null) {
       let next = e.next;
       e.next = null;
-      let cloned = this.makeOptCloneExpr(optD, e, e.line, e.col);
+      let cloned = this.makeOptCloneExpr(optD, e, e.line, e.col, true);
       cloned.next = next;
       return cloned;
     }
@@ -436,7 +537,14 @@ class ValueStructPass {
         if (nr != null) n.right = this.copyIfNeeded(curFn, nr);
       } else if (n.kind == NodeKind.Return) {
         let nl = n.left;
-        if (nl != null) n.left = this.copyIfNeeded(curFn, nl);
+        if (nl != null) {
+          let optRetD = this.optValueDeclOfType(curFn.extra) if curFn != null else null;
+          if (optRetD != null) {
+            n.left = this.boxOptReturnIfNeeded(curFn, optRetD, nl);
+          } else {
+            n.left = this.copyIfNeeded(curFn, nl);
+          }
+        }
       } else if (n.kind == NodeKind.Prop) {
         let nr = n.right;
         if (nr != null) n.right = this.copyIfNeeded(curFn, nr);
@@ -827,7 +935,7 @@ class ValueStructPass {
       let asg = newNode(NodeKind.Assign, line, col);
       asg.op = TK_EQ;
       asg.left = dstLhs;
-      asg.right = this.makeOptCloneExpr(optInner, srcRhs, line, col);
+      asg.right = this.makeOptCloneExpr(optInner, srcRhs, line, col, true);
       let es = newNode(NodeKind.ExprStmt, line, col);
       es.left = asg;
       appendChild(targetBlk, es);
@@ -908,7 +1016,7 @@ class ValueStructPass {
                 let optInner = this.optValueDeclOfType(g.typeNode);
                 let rhsVal: AstNode = srcMem;
                 if (inner != null) rhsVal = this.makeCloneCall(inner, srcMem, line, col);
-                else if (optInner != null) rhsVal = this.makeOptCloneExpr(optInner, srcMem, line, col);
+                else if (optInner != null) rhsVal = this.makeOptCloneExpr(optInner, srcMem, line, col, true);
                 let asg = newNode(NodeKind.Assign, line, col);
                 asg.op = TK_EQ;
                 asg.left = dstMem;
@@ -1074,7 +1182,7 @@ class ValueStructPass {
         if (inner != null) {
           prop.right = this.makeCloneCall(inner, mem, line, col);
         } else if (optInner != null) {
-          prop.right = this.makeOptCloneExpr(optInner, mem, line, col);
+          prop.right = this.makeOptCloneExpr(optInner, mem, line, col, true);
         } else {
           prop.right = mem;
           if (this.inlineArrayNeedsDeepClone(fnode.typeNode, 0)) {

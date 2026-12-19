@@ -7,11 +7,10 @@ import {
   TK_RETURN, TK_STRUCT, TK_SWITCH, TK_TRUE, TK_WHILE
 } from "../../../tools/bootstrap/lexer";
 
-export const GR_RULE_COUNT: i32 = 130;
+export const GR_RULE_COUNT: i32 = 139;
 export const GR_KW_COUNT: i32 = 26;
 
 export function classifyGeneratedKeyword(ptr: usize, len: i32): i32 {
-  if (len == 4 && load<u8>(ptr + 0) == 106 && load<u8>(ptr + 1) == 117 && load<u8>(ptr + 2) == 109 && load<u8>(ptr + 3) == 112) return TK_JUMP; // jump
   if (len == 8 && load<u8>(ptr + 0) == 99 && load<u8>(ptr + 1) == 111 && load<u8>(ptr + 2) == 110 && load<u8>(ptr + 3) == 116 && load<u8>(ptr + 4) == 105 && load<u8>(ptr + 5) == 110 && load<u8>(ptr + 6) == 117 && load<u8>(ptr + 7) == 101) return TK_CONTINUE; // continue
   if (len == 5 && load<u8>(ptr + 0) == 98 && load<u8>(ptr + 1) == 114 && load<u8>(ptr + 2) == 101 && load<u8>(ptr + 3) == 97 && load<u8>(ptr + 4) == 107) return TK_BREAK; // break
   if (len == 7 && load<u8>(ptr + 0) == 100 && load<u8>(ptr + 1) == 101 && load<u8>(ptr + 2) == 102 && load<u8>(ptr + 3) == 97 && load<u8>(ptr + 4) == 117 && load<u8>(ptr + 5) == 108 && load<u8>(ptr + 6) == 116) return TK_DEFAULT; // default
@@ -26,6 +25,7 @@ export function classifyGeneratedKeyword(ptr: usize, len: i32): i32 {
   if (len == 2 && load<u8>(ptr + 0) == 105 && load<u8>(ptr + 1) == 102) return TK_IF; // if
   if (len == 4 && load<u8>(ptr + 0) == 101 && load<u8>(ptr + 1) == 108 && load<u8>(ptr + 2) == 115 && load<u8>(ptr + 3) == 101) return TK_ELSE; // else
   if (len == 3 && load<u8>(ptr + 0) == 108 && load<u8>(ptr + 1) == 101 && load<u8>(ptr + 2) == 116) return TK_LET; // let
+  if (len == 4 && load<u8>(ptr + 0) == 106 && load<u8>(ptr + 1) == 117 && load<u8>(ptr + 2) == 109 && load<u8>(ptr + 3) == 112) return TK_JUMP; // jump
   if (len == 8 && load<u8>(ptr + 0) == 102 && load<u8>(ptr + 1) == 117 && load<u8>(ptr + 2) == 110 && load<u8>(ptr + 3) == 99 && load<u8>(ptr + 4) == 116 && load<u8>(ptr + 5) == 105 && load<u8>(ptr + 6) == 111 && load<u8>(ptr + 7) == 110) return TK_FN; // function
   if (len == 5 && load<u8>(ptr + 0) == 99 && load<u8>(ptr + 1) == 108 && load<u8>(ptr + 2) == 97 && load<u8>(ptr + 3) == 115 && load<u8>(ptr + 4) == 115) return TK_STRUCT; // class
   if (len == 6 && load<u8>(ptr + 0) == 115 && load<u8>(ptr + 1) == 116 && load<u8>(ptr + 2) == 114 && load<u8>(ptr + 3) == 117 && load<u8>(ptr + 4) == 99 && load<u8>(ptr + 5) == 116) return TK_STRUCT; // struct

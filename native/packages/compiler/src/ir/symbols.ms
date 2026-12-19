@@ -145,12 +145,14 @@ export class CheckContext {
   argTypesPtr: usize;
   loopDepth: i32;
   curOwnerStructId: i32;
+  inConstructor: bool;
   refTempCounter: i32;
   constEvalOk: bool;
 
   constructor() {
     this.firstNarrowPath = 0;
     this.curOwnerStructId = -1;
+    this.inConstructor = false;
     this.refTempCounter = 0;
     this.constEvalOk = false;
     this.inSymBlock = false;
@@ -616,6 +618,7 @@ export class CheckContext {
     l.defBlock = defBlock;
     l.initialized = 1;
     l.consumed = 0;
+    l.viewOwnerIdx = -1;
     // Prepend so inner scopes shadow outer scopes
     l.next = this.firstLocal;
     this.firstLocal = lPtr;

@@ -629,6 +629,66 @@ class ModuleLoader {
     return false;
   }
 
+  private astUsesIdent(node: AstNode?, name: StringView, depth: i32): bool {
+    if (node == null || depth > 128) return false;
+    let cur: AstNode? = node;
+    while (cur != null) {
+      let n = cur;
+      if ((n.kind == NodeKind.TypeNamed || n.kind == NodeKind.Ident) && n.hasName(name)) return true;
+      if (n.typeNode != null && this.astUsesIdent(n.typeNode, name, depth + 1)) return true;
+      if (n.extra != null && this.astUsesIdent(n.extra, name, depth + 1)) return true;
+      if (n.left != null && this.astUsesIdent(n.left, name, depth + 1)) return true;
+      if (n.right != null && this.astUsesIdent(n.right, name, depth + 1)) return true;
+      if (n.firstChild != null && this.astUsesIdent(n.firstChild, name, depth + 1)) return true;
+      cur = n.next;
+    }
+    return false;
+  }
+
+  private progDeclaresTopName(prog: AstNode, name: StringView): bool {
+    let cur = prog.firstChild;
+    while (cur != null) {
+      if (
+        (cur.kind == NodeKind.Struct ||
+          cur.kind == NodeKind.Class ||
+          cur.kind == NodeKind.Trait ||
+          cur.kind == NodeKind.Newtype ||
+          cur.kind == NodeKind.Enum) &&
+        cur.hasName(name)
+      ) {
+        return true;
+      }
+      cur = cur.next;
+    }
+    return false;
+  }
+
+  private astRewriteTypeName(node: AstNode?, fromName: StringView, toName: StringView, depth: i32): void {
+    if (node == null || depth > 128) return;
+    let cur: AstNode? = node;
+    while (cur != null) {
+      let n = cur;
+      if (n.kind == NodeKind.TypeNamed && n.hasName(fromName)) {
+        n.setNameView(toName);
+      }
+      if (n.typeNode != null) this.astRewriteTypeName(n.typeNode, fromName, toName, depth + 1);
+      if (n.extra != null) this.astRewriteTypeName(n.extra, fromName, toName, depth + 1);
+      if (n.left != null) this.astRewriteTypeName(n.left, fromName, toName, depth + 1);
+      if (n.right != null) this.astRewriteTypeName(n.right, fromName, toName, depth + 1);
+      if (n.firstChild != null) this.astRewriteTypeName(n.firstChild, fromName, toName, depth + 1);
+      cur = n.next;
+    }
+  }
+
+  private tryLoadPreludeSymbol(entryPath: StringView, mergedProg: AstNode, sym: StringView, pkgSpec: StringView): void {
+    if (this.progDeclaresTopName(mergedProg, sym)) return;
+    if (!this.astUsesIdent(mergedProg.firstChild, sym, 0)) return;
+    let resolved = resolvePackageImport(entryPath, pkgSpec);
+    if (resolved.isValid() && resolved.len > 0) {
+      this.loadModule(canonicalizePath(resolved), mergedProg);
+    }
+  }
+
   // Compiler-generated code (`Type.new(...)` constructors, closures) calls the arena `alloc`, so the arena
   // module is always part of the program; user modules no longer have to import it. A missing std package is
   // not an error here (programs that never allocate still compile).
@@ -637,6 +697,20 @@ class ModuleLoader {
     let resolved = resolvePackageImport(entryPath, spec);
     if (resolved.isValid() && resolved.len > 0) {
       this.loadModule(canonicalizePath(resolved), mergedProg);
+    }
+    // Implicitly load commonly used stdlib types when referenced and not locally declared.
+    if (!entryPath.contains("/packages/std/")) {
+      if (!this.progDeclaresTopName(mergedProg, "String") && this.astUsesIdent(mergedProg.firstChild, "String", 0)) {
+        let svRes = resolvePackageImport(entryPath, "@modelscript/std/text/string-view");
+        if (svRes.isValid() && svRes.len > 0) {
+          this.loadModule(canonicalizePath(svRes), mergedProg);
+          this.astRewriteTypeName(mergedProg.firstChild, "String", "StringView", 0);
+        }
+      }
+      this.tryLoadPreludeSymbol(entryPath, mergedProg, "Vector", "@modelscript/std/coll/vector");
+      this.tryLoadPreludeSymbol(entryPath, mergedProg, "HashMap", "@modelscript/std/coll/hash-map");
+      this.tryLoadPreludeSymbol(entryPath, mergedProg, "Display", "@modelscript/std/core/ops");
+      this.tryLoadPreludeSymbol(entryPath, mergedProg, "Error", "@modelscript/std/core/error");
     }
     if (this.astHasTemplate(mergedProg.firstChild, 0)) {
       let bbSpec: StringView = "@modelscript/std/text/byte-buffer";

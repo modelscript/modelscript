@@ -10,6 +10,8 @@ import {
   CST_R_CAST_UNION_MEMBER,
   CST_R_EXPR,
   CST_R_FN_TYPE,
+  CST_R_FN_TYPE_PARAM,
+  CST_R_FN_TYPE_PARAMS,
   CST_R_PARAM,
   CST_R_QNAME,
   CST_R_TUPLE_TYPE,
@@ -256,6 +258,18 @@ export extend CstLoweringContext {
             let lv = this.children(fv.items[i]);
             for (let j = 0; j < lv.count; j++) {
               if (this.node(lv.items[j]).kind == CST_R_TYPE_REF) appendChild(fn2, this.lowerTypeRefCst(lv.items[j]));
+            }
+          } else if (fk2 == CST_R_FN_TYPE_PARAMS) {
+            let lv = this.children(fv.items[i]);
+            for (let j = 0; j < lv.count; j++) {
+              if (this.node(lv.items[j]).kind == CST_R_FN_TYPE_PARAM) {
+                let pv = this.children(lv.items[j]);
+                for (let k = 0; k < pv.count; k++) {
+                  if (this.node(pv.items[k]).kind == CST_R_TYPE_REF) {
+                    appendChild(fn2, this.lowerTypeRefCst(pv.items[k]));
+                  }
+                }
+              }
             }
           } else if (fk2 == CST_R_TYPE_REF) {
             fn2.right = this.lowerTypeRefCst(fv.items[i]);

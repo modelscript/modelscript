@@ -2,14 +2,48 @@
 // Generic hash set (`HashSet<K>`) on top of `HashMap<K, u8>`.
 // Key type `K` must provide `hash(): u64` and `equals(other: K): bool`.
 import { Iterable, Iterator } from "@modelscript/std/core/iter";
-import { panic } from "@modelscript/std/core/panic";
-import { HashMap } from "@modelscript/std/coll/hash-map";
+import { Heap } from "@modelscript/std/mem/heap";
+import { HashMap, newHeapHashMap } from "@modelscript/std/coll/hash-map";
+
+function initHashSetHeap<K>(s: HashSet<K>, initCap: isize): HashSet<K> {
+  s.map = newHeapHashMap<K, u8>(initCap);
+  s.ownedMapHeader = true;
+  s.destroyed = false;
+  return s;
+}
 
 export class HashSet<K> implements Iterable<K, HashSetIter<K>> {
   map: HashMap<K, u8>;
+  ownedMapHeader: bool;
+  destroyed: bool;
 
-  constructor(initCap: isize) {
+  constructor(initCap: isize = 8) {
+    this.destroyed = false;
+    if (initCap == -1) {
+      this.ownedMapHeader = true;
+      return;
+    }
     this.map = new HashMap<K, u8>(initCap);
+    this.ownedMapHeader = false;
+  }
+
+  // Construct a set whose header and underlying `HashMap` storage live on the TLSF `Heap` (0 arena bytes).
+  // `destructor()` reclaims all backing storage and returns it to TLSF free lists.
+  static withHeap(initCap: isize): HashSet<K> {
+    return initHashSetHeap<K>(new<Heap> HashSet<K>(-1), initCap);
+  }
+
+  @closes
+  free(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    if ((this.map as usize) != 0) {
+      this.map.free();
+      if (this.ownedMapHeader) {
+        Heap.deallocate(this.map as usize);
+        this.ownedMapHeader = false;
+      }
+    }
   }
 
   len(): isize {
@@ -100,15 +134,10 @@ export class HashSetIter<K> implements Iterator<K> {
     }
   }
 
-  hasNext(): bool {
-    this.advance();
-    return this.idx < this.map.slotCount();
-  }
-
-  next(): K {
+  next(): K? {
     this.advance();
     if (this.idx >= this.map.slotCount() || !this.map.slotUsed(this.idx)) {
-      panic("HashSetIter.next: iterator exhausted" as u8*);
+      return null;
     }
     let i = this.idx;
     let k: K = this.map.slotKey(i);

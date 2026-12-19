@@ -12,7 +12,8 @@ class Guard {
     this.tag = tag;
   }
 
-  destructor() {
+  @closes
+  close(): void {
     gDestroys += 1;
     gLastTag = this.tag;
   }

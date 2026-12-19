@@ -10,6 +10,7 @@ import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { String } from "@modelscript/std/text/string";
 import {
   AstNode,
+  DECL_FLAG_ABSTRACT,
   NodeKind,
   appendChild,
   makeBlock,
@@ -30,6 +31,7 @@ import { getPkgTarget } from "../module/package";
 import {
   ALLOC_TIER_HEAP,
   ALLOC_TIER_RC,
+  ALLOC_TIER_REGION,
   ALLOC_TIER_SCRATCH,
   ALLOC_TIER_SCRATCH_B,
   ALLOC_TIER_STACK,
@@ -37,6 +39,7 @@ import {
   ALLOC_TIER_STACK_BUF_B,
 } from "./alloc-analysis";
 import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
+import { findTypeCleanupFn } from "./resources";
 
 function stripModPrefixView(sv: String): String {
   if (sv.len >= 4 && sv.data[0] == 95u8 && sv.data[1] == 109u8) { // "_m"
@@ -946,6 +949,10 @@ class NewExprPass {
     if (ty == null) return;
     let line = n.line;
     let col = n.col;
+    let clsDecl = findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Class, ty.namePtr, ty.nameLen);
+    if (clsDecl != null && (clsDecl.op & DECL_FLAG_ABSTRACT) != 0) {
+      diagErrorAtFileId(n.fileId, line, col, "cannot instantiate abstract class");
+    }
 
     let szCall = makeCall(makeIdent("sizeof" as usize, 6, line, col), line, col);
     appendChild(szCall, makeIdentView(ty.nameView(), line, col));
@@ -992,6 +999,11 @@ class NewExprPass {
           appendChild(allocCall, szCall);
           break;
         }
+        case ALLOC_TIER_REGION: {
+          allocCall = makeCall(makeIdent("regionAlloc" as usize, 11, line, col), line, col);
+          appendChild(allocCall, szCall);
+          break;
+        }
         default: {
           allocCall = this.makeDefaultAllocCall(n, szCall);
         }
@@ -1001,6 +1013,56 @@ class NewExprPass {
     let castNode = newNode(NodeKind.Cast, line, col);
     castNode.left = allocCall;
     castNode.typeNode = makeTypeView(ty.nameView(), line, col);
+
+    // Record-literal `new<Allocator> Type { field: val, ... }` initializer:
+    // allocate via the chosen allocator/tier, assign each field, and yield the instance.
+    if (n.intVal == 1 || (n.firstChild != null && n.firstChild.kind == NodeKind.Prop)) {
+      let tmp = this.freshTmpName();
+      let letNode = makeLetView(tmp, castNode, line, col);
+      letNode.typeNode = makeTypeView(ty.nameView(), line, col);
+
+      let propsHead = n.firstChild;
+      n.kind = NodeKind.Block;
+      n.op = 0;
+      n.intVal = 0;
+      n.left = null;
+      n.right = null;
+      n.extra = null;
+      n.typeNode = null;
+      n.firstChild = null;
+      appendChild(n, letNode);
+
+      let prop = propsHead;
+      while (prop != null) {
+        let nextProp = prop.next;
+        prop.next = null;
+        if (prop.kind == NodeKind.Prop && prop.right != null) {
+          let mem = newNode(NodeKind.Member, prop.line, prop.col);
+          mem.left = makeIdentView(tmp, prop.line, prop.col);
+          mem.namePtr = prop.namePtr;
+          mem.nameLen = prop.nameLen;
+          let assign = newNode(NodeKind.Assign, prop.line, prop.col);
+          assign.op = TK_EQ;
+          assign.left = mem;
+          assign.right = prop.right;
+          let stmt = newNode(NodeKind.ExprStmt, prop.line, prop.col);
+          stmt.left = assign;
+          appendChild(n, stmt);
+        }
+        prop = nextProp;
+      }
+      let invSuffix: String = "___invariant";
+      let invName = joinName(ty.nameView(), invSuffix);
+      if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, invName.data as usize, invName.len as i32) != null) {
+        let invCall = makeCall(makeIdentView(invName, line, col), line, col);
+        appendChild(invCall, makeIdentView(tmp, line, col));
+        let invStmt = newNode(NodeKind.ExprStmt, line, col);
+        invStmt.left = invCall;
+        appendChild(n, invStmt);
+      }
+      appendChild(n, makeIdentView(tmp, line, col));
+      return;
+    }
 
     let ctorSuffix: String = "_constructor";
     let ctorName = joinName(ty.nameView(), ctorSuffix);
@@ -1075,6 +1137,11 @@ class NewExprPass {
 
     let tmp = this.freshTmpName();
     let letNode = makeLetView(tmp, objExpr, line, col);
+    let ptrTmp = this.freshTmpName();
+    let ptrCastInit = newNode(NodeKind.Cast, line, col);
+    ptrCastInit.left = makeIdentView(tmp, line, col);
+    ptrCastInit.typeNode = makeType("usize" as usize, 5, line, col);
+    let letPtrNode = makeLetView(ptrTmp, ptrCastInit, line, col);
 
     n.kind = NodeKind.Block;
     n.op = 1;
@@ -1084,14 +1151,16 @@ class NewExprPass {
     n.typeNode = null;
     n.firstChild = null;
     appendChild(n, letNode);
+    if (allocTy != null && allocTy.kind == NodeKind.TypeNamed) {
+      appendChild(n, letPtrNode);
+    }
 
     if (objTy != null && objTy.kind == NodeKind.TypeNamed) {
       let isOpt = objTy.nameView() == "opt" && objTy.firstChild != null;
       let innerTy: AstNode? = objTy.firstChild if isOpt else objTy;
       if (innerTy != null && innerTy.kind == NodeKind.TypeNamed && innerTy.firstChild == null) {
-        let dtorSuffix: String = "_destructor";
-        let dtorName = joinName(innerTy.nameView(), dtorSuffix);
-        if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, dtorName.data as usize, dtorName.len as i32) != null) {
+        let dtorName = findTypeCleanupFn(this.prog, innerTy.nameView());
+        if (dtorName.len > 0) {
           let dtorCall = makeCall(makeIdentView(dtorName, line, col), line, col);
           if (isOpt) {
             let castObj = newNode(NodeKind.Cast, line, col);
@@ -1125,10 +1194,7 @@ class NewExprPass {
       let deallocSuffix: String = "_deallocate";
       let deallocName = joinName(at.nameView(), deallocSuffix);
       let deallocCall = makeCall(makeIdentView(deallocName, line, col), line, col);
-      let castPtr = newNode(NodeKind.Cast, line, col);
-      castPtr.left = makeIdentView(tmp, line, col);
-      castPtr.typeNode = makeType("usize" as usize, 5, line, col);
-      appendChild(deallocCall, castPtr);
+      appendChild(deallocCall, makeIdentView(ptrTmp, line, col));
       let es = newNode(NodeKind.ExprStmt, line, col);
       es.left = deallocCall;
       appendChild(n, es);

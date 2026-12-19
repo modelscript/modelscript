@@ -80,3 +80,8 @@ export const TK_QMARK_DOT: i32 = 82; // ?.
 export const TK_QMARK_QMARK: i32 = 83;// ??
 export const TK_DOTDOTDOT: i32 = 84; // ...
 export const TK_ARROW: i32 = 85;     // =>
+export const TK_SHLEQ: i32 = 86;     // <<=
+export const TK_SHREQ: i32 = 87;     // >>=
+export const TK_ANDANDEQ: i32 = 88;  // &&=
+export const TK_OROREQ: i32 = 89;    // ||=
+export const TK_QMARK_QMARKEQ: i32 = 90; // ??=

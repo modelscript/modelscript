@@ -171,6 +171,53 @@ export const BUILTIN_V128_OR: i32 = -125;
 export const BUILTIN_V128_XOR: i32 = -126;
 export const BUILTIN_V128_NOT: i32 = -127;
 
+// Scalar hardware floating-point math intrinsics (Wave 1A).
+export const BUILTIN_F64_SQRT: i32 = -140;
+export const BUILTIN_F64_FLOOR: i32 = -141;
+export const BUILTIN_F64_CEIL: i32 = -142;
+export const BUILTIN_F64_NEAREST: i32 = -143;
+export const BUILTIN_F64_TRUNC: i32 = -144;
+export const BUILTIN_F64_ABS: i32 = -145;
+export const BUILTIN_F64_MIN: i32 = -146;
+export const BUILTIN_F64_MAX: i32 = -147;
+export const BUILTIN_F64_COPYSIGN: i32 = -148;
+export const BUILTIN_F32_SQRT: i32 = -149;
+export const BUILTIN_F32_FLOOR: i32 = -150;
+export const BUILTIN_F32_CEIL: i32 = -151;
+export const BUILTIN_F32_NEAREST: i32 = -152;
+export const BUILTIN_F32_TRUNC: i32 = -153;
+export const BUILTIN_F32_ABS: i32 = -154;
+export const BUILTIN_F32_MIN: i32 = -155;
+export const BUILTIN_F32_MAX: i32 = -156;
+export const BUILTIN_F32_COPYSIGN: i32 = -157;
+
+// SIMD floating-point math extensions (Wave 1A).
+export const BUILTIN_F32X4_SQRT: i32 = -170;
+export const BUILTIN_F32X4_ABS: i32 = -171;
+export const BUILTIN_F32X4_NEG: i32 = -172;
+export const BUILTIN_F64X2_SQRT: i32 = -173;
+export const BUILTIN_F64X2_ABS: i32 = -174;
+export const BUILTIN_F64X2_NEG: i32 = -175;
+
+// Extended hardware SIMD builtins (Wave 9A).
+export const BUILTIN_F64X2_MIN: i32 = -176;
+export const BUILTIN_F64X2_MAX: i32 = -177;
+export const BUILTIN_F64X2_FLOOR: i32 = -178;
+export const BUILTIN_F64X2_CEIL: i32 = -179;
+export const BUILTIN_F64X2_TRUNC: i32 = -180;
+export const BUILTIN_F64X2_NEAREST: i32 = -181;
+export const BUILTIN_F32X4_FLOOR: i32 = -182;
+export const BUILTIN_F32X4_CEIL: i32 = -183;
+export const BUILTIN_F32X4_TRUNC: i32 = -184;
+export const BUILTIN_F32X4_NEAREST: i32 = -185;
+export const BUILTIN_I32X4_MIN_S: i32 = -186;
+export const BUILTIN_I32X4_MAX_S: i32 = -187;
+export const BUILTIN_I32X4_ABS: i32 = -188;
+export const BUILTIN_I32X4_NEG: i32 = -189;
+export const BUILTIN_THREAD_JOIN: i32 = -190;
+
+// Reserved -191..-199 for Wave 2 comptime type traits & region hooks.
+
 export function isSimdVecType(ty: i32): bool {
   return ty == TY_V128 || ty == TY_F32X4 || ty == TY_F64X2 || ty == TY_I32X4;
 }
@@ -501,6 +548,7 @@ export class FieldInfo {
   isInline: i32;
   vis: i32;
   ownerStructId: i32;
+  isReadonly: i32;
 }
 
 export class StructInfo {
@@ -512,6 +560,7 @@ export class StructInfo {
   nodePtr: AstNode?;
   next: usize;
   isManaged: i32;
+  gcTypeIdx: i32;
   isMmio: i32;
   hashNext: usize;
   isValue: i32;
@@ -519,6 +568,7 @@ export class StructInfo {
   baseStructId: i32;
   isPacked: i32;
   explicitAlign: i32;
+  isAbstract: i32;
 }
 
 export class FunctionInfo {
@@ -545,6 +595,7 @@ export class GlobalInfo {
   nameLen: i32;
   typeId: i32;
   globalIdx: i32;
+  isConst: i32;
   nodePtr: AstNode?;
   next: usize;
   hashNext: usize;
@@ -559,6 +610,13 @@ export class LocalInfo {
   defBlock: i32;
   initialized: i32;
   consumed: i32;
+  viewOwnerIdx: i32;
+  isConst: i32;
+  isMutated: i32;
+  isUserLet: i32;
+  defLine: i32;
+  defCol: i32;
+  defFileId: i32;
   next: usize;
 }
 

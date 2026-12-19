@@ -6,26 +6,45 @@ import { getPkgTarget } from "../module/package";
 export const ALLOC_FALLBACK_ARENA: i32 = 0;
 export const ALLOC_FALLBACK_HEAP: i32 = 1;
 export const ALLOC_FALLBACK_RC: i32 = 2;
+// Reserved: ALLOC_TIER_REGION = 11 (for Wave 2B scoped @region arena inference).
+
+export const MEMORY_MODE_AUTO: i32 = 0;
+export const MEMORY_MODE_GC: i32 = 1;
+export const MEMORY_MODE_STATIC: i32 = 2;
 
 class AllocConfigState {
   explainAlloc: i32;
   allocStats: i32;
   stackAllocLimitOverride: i32; // < 0 means use target default; 0 disables stack alloc
   allocFallback: i32;
+  memoryMode: i32;
   warnRedundantStackGuard: i32;
   warnPtrLaunder: i32;
   warnRcCycle: i32;
   enableAutoPlacement: i32;
+  checkThreads: i32;
+  regionInfer: i32;
+  rcReuse: i32;
+  rcCycleCollect: i32;
+  wasmGcNative: i32;
+  simdBroadcast: i32;
 
   constructor() {
     this.explainAlloc = 0;
     this.allocStats = 0;
     this.stackAllocLimitOverride = -1;
     this.allocFallback = ALLOC_FALLBACK_ARENA;
+    this.memoryMode = MEMORY_MODE_AUTO;
     this.warnRedundantStackGuard = 0;
     this.warnPtrLaunder = 0;
     this.warnRcCycle = 0;
     this.enableAutoPlacement = 1;
+    this.checkThreads = 0;
+    this.regionInfer = 0;
+    this.rcReuse = 1;
+    this.rcCycleCollect = 0;
+    this.wasmGcNative = 0;
+    this.simdBroadcast = 1;
   }
 }
 
@@ -147,4 +166,60 @@ export function setAutoPlacementEnabled(enabled: bool): void {
 
 export function getAutoPlacementEnabled(): bool {
   return allocConfig().enableAutoPlacement != 0;
+}
+
+export function setCheckThreads(enabled: bool): void {
+  allocConfig().checkThreads = 1 if enabled else 0;
+}
+
+export function getCheckThreads(): bool {
+  return allocConfig().checkThreads != 0;
+}
+
+export function setRegionInfer(enabled: bool): void {
+  allocConfig().regionInfer = 1 if enabled else 0;
+}
+
+export function getRegionInfer(): bool {
+  return allocConfig().regionInfer != 0;
+}
+
+export function setRcReuse(enabled: bool): void {
+  allocConfig().rcReuse = 1 if enabled else 0;
+}
+
+export function getRcReuse(): bool {
+  return allocConfig().rcReuse != 0;
+}
+
+export function setSimdBroadcast(enabled: bool): void {
+  allocConfig().simdBroadcast = 1 if enabled else 0;
+}
+
+export function getSimdBroadcast(): bool {
+  return allocConfig().simdBroadcast != 0;
+}
+
+export function setMemoryMode(mode: i32): void {
+  allocConfig().memoryMode = mode;
+}
+
+export function getMemoryMode(): i32 {
+  return allocConfig().memoryMode;
+}
+
+export function setRcCycleCollect(enabled: bool): void {
+  allocConfig().rcCycleCollect = 1 if enabled else 0;
+}
+
+export function getRcCycleCollect(): bool {
+  return allocConfig().rcCycleCollect != 0;
+}
+
+export function setWasmGcNative(enabled: bool): void {
+  allocConfig().wasmGcNative = 1 if enabled else 0;
+}
+
+export function getWasmGcNative(): bool {
+  return allocConfig().wasmGcNative != 0;
 }

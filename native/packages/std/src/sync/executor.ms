@@ -33,6 +33,10 @@ export struct Waker {
   wake(): void {
     this.executor.wake(this.taskId);
   }
+
+  equals(other: Waker): bool {
+    return (this.executor as usize) == (other.executor as usize) && this.taskId == other.taskId;
+  }
 }
 
 function invokeTaskPoll(pollFn: (usize) => bool, ctx: usize): bool {

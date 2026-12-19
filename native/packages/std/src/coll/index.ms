@@ -4,4 +4,35 @@ export { Vector, VectorIter, binarySearchVector, foldVector, mapVector, sortVect
 export { Deque, DequeIter } from "./deque";
 export { ElemOwner, HashMap, HashMapEntry, HashMapIter, HashMapKeyIter, HashMapValueIter } from "./hash-map";
 export { HashSet, HashSetIter } from "./hash-set";
+export { SmallVec, SMALL_VEC_INLINE_CAP } from "./small-vec";
+export { BTreeMap } from "./btree-map";
+export { BTreeSet } from "./btree-set";
+export { LruCache } from "./lru-cache";
+export { Column, SoA2, SoA3, SoA4 } from "./soa";
+export {
+  EnumerateItem,
+  EnumerateIter,
+  FilterIter,
+  MapIter,
+  SkipIter,
+  TakeIter,
+  ZipItem,
+  ZipIter,
+  allIter,
+  anyIter,
+  collectVector,
+  countIter,
+  findIter,
+  foldIter,
+} from "./iter-ops";
 export { binarySearch, binarySearchSlice, reverse, reverseSlice, sort, sortBy, sortSlice, sortSliceBy } from "./sort";
+export { BinaryHeap } from "./binary-heap";
+export { BitSet } from "./bit-set";
+export {
+  GraphEdge,
+  ShortestPathResult,
+  TopoSortResult,
+  SccResult,
+  MstResult,
+  WeightedGraph,
+} from "./graph";

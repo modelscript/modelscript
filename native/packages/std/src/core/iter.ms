@@ -2,8 +2,7 @@
 // Iterator and Iterable protocols (`@modelscript/std/core/iter`).
 
 export interface Iterator<T> {
-  hasNext(): bool;
-  next(): T;
+  next(): T?;
 }
 
 export interface Iterable<T, It> {

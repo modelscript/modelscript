@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Zero-GC cryptographic primitives (`@modelscript/std/crypto`): SHA-256 (FIPS 180-4),
-// HMAC-SHA256 (RFC 2104 / RFC 4231), and constant-time digest comparison.
+// HMAC-SHA256 (RFC 2104 / RFC 4231), HKDF-SHA256 (RFC 5869), constant-time digest
+// comparison, and `@no_alloc` ChaCha20-Poly1305 AEAD (RFC 8439).
 import { alloc } from "@modelscript/std/mem/arena";
 import { copyBytes, zeroBytes } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
@@ -321,4 +322,767 @@ export function constantTimeEqual(a: u8*, b: u8*, len: isize): bool {
     diff = diff | ((a[i] ^ b[i]) as i32);
   }
   return diff == 0;
+}
+
+// ============================================================================
+// HKDF-SHA256 (RFC 5869)
+// ============================================================================
+
+const HKDF_MAX_OUTPUT: isize = 255 * SHA256_DIGEST_SIZE;
+
+// RFC 5869 §2.2: HKDF-Extract(salt, IKM) -> PRK (32 bytes).
+// If `saltLen <= 0`, uses a string of 32 zero bytes as specified by the RFC.
+export function hkdfExtractSha256(
+  salt: u8*,
+  saltLen: isize,
+  ikm: u8*,
+  ikmLen: isize,
+  prkOut: u8*
+): void {
+  if (saltLen <= 0 || (salt as usize) == 0) {
+    let zeroSalt = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+    zeroBytes(zeroSalt as usize, SHA256_DIGEST_SIZE as usize);
+    hmacSha256(zeroSalt, SHA256_DIGEST_SIZE, ikm, ikmLen, prkOut);
+    return;
+  }
+  hmacSha256(salt, saltLen, ikm, ikmLen, prkOut);
+}
+
+// RFC 5869 §2.3: HKDF-Expand(PRK, info, L) -> OKM (`okmLen` bytes).
+// Returns `false` if `okmLen < 0 || okmLen > 255 * 32`.
+export function hkdfExpandSha256(
+  prk: u8*,
+  prkLen: isize,
+  info: u8*,
+  infoLen: isize,
+  okmOut: u8*,
+  okmLen: isize
+): bool {
+  if (okmLen < 0 || okmLen > HKDF_MAX_OUTPUT) return false;
+  if (okmLen == 0) return true;
+  if ((okmOut as usize) == 0) return false;
+
+  // Precompute HMAC ipad/opad for PRK once across all output blocks.
+  let keyBlock = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
+  let ipad = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
+  let opad = alloc(SHA256_BLOCK_SIZE as usize) as u8*;
+  let innerDigest = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+  let tBlock = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+  let ctrBuf = alloc(1) as u8*;
+  zeroBytes(keyBlock as usize, SHA256_BLOCK_SIZE as usize);
+
+  if (prkLen > SHA256_BLOCK_SIZE) {
+    sha256(prk, prkLen, keyBlock);
+  } else if (prkLen > 0 && (prk as usize) != 0) {
+    copyBytes(keyBlock as usize, prk as usize, prkLen as usize);
+  }
+
+  for (let i: isize = 0; i < SHA256_BLOCK_SIZE; i += 1) {
+    ipad[i] = keyBlock[i] ^ 0x36u8;
+    opad[i] = keyBlock[i] ^ 0x5cu8;
+  }
+
+  let inner = new Sha256();
+  let outer = new Sha256();
+  let blocks = (okmLen + SHA256_DIGEST_SIZE - 1) / SHA256_DIGEST_SIZE;
+  let written: isize = 0;
+  let hasPrev = false;
+
+  for (let b: isize = 1; b <= blocks; b += 1) {
+    ctrBuf[0] = b as u8;
+
+    inner.reset();
+    inner.update(ipad, SHA256_BLOCK_SIZE);
+    if (hasPrev) {
+      inner.update(tBlock, SHA256_DIGEST_SIZE);
+    }
+    if (infoLen > 0 && (info as usize) != 0) {
+      inner.update(info, infoLen);
+    }
+    inner.update(ctrBuf, 1);
+    inner.finalize(innerDigest);
+
+    outer.reset();
+    outer.update(opad, SHA256_BLOCK_SIZE);
+    outer.update(innerDigest, SHA256_DIGEST_SIZE);
+    outer.finalize(tBlock);
+
+    let rem = okmLen - written;
+    let take = SHA256_DIGEST_SIZE if rem > SHA256_DIGEST_SIZE else rem;
+    copyBytes((okmOut as usize) + (written as usize), tBlock as usize, take as usize);
+    written += take;
+    hasPrev = true;
+  }
+
+  return true;
+}
+
+// RFC 5869: One-shot HKDF-SHA256 (Extract then Expand).
+export function hkdfSha256(
+  salt: u8*,
+  saltLen: isize,
+  ikm: u8*,
+  ikmLen: isize,
+  info: u8*,
+  infoLen: isize,
+  okmOut: u8*,
+  okmLen: isize
+): bool {
+  if (okmLen < 0 || okmLen > HKDF_MAX_OUTPUT) return false;
+  let prk = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
+  hkdfExtractSha256(salt, saltLen, ikm, ikmLen, prk);
+  return hkdfExpandSha256(prk, SHA256_DIGEST_SIZE, info, infoLen, okmOut, okmLen);
+}
+
+// ============================================================================
+// ChaCha20-Poly1305 AEAD (RFC 8439) — 100% @no_alloc, bare-metal safe
+// ============================================================================
+
+@no_alloc
+function rotl32(x: u32, n: u32): u32 {
+  return (x << n) | (x >> ((32 as u32) - n));
+}
+
+@no_alloc
+function loadLe32(p: u8*, offset: isize): u32 {
+  return (p[offset] as u32)
+    | ((p[offset + 1] as u32) << (8 as u32))
+    | ((p[offset + 2] as u32) << (16 as u32))
+    | ((p[offset + 3] as u32) << (24 as u32));
+}
+
+@no_alloc
+function storeLe32(p: u8*, offset: isize, v: u32): void {
+  p[offset] = (v & (0xff as u32)) as u8;
+  p[offset + 1] = ((v >> (8 as u32)) & (0xff as u32)) as u8;
+  p[offset + 2] = ((v >> (16 as u32)) & (0xff as u32)) as u8;
+  p[offset + 3] = ((v >> (24 as u32)) & (0xff as u32)) as u8;
+}
+
+@no_alloc
+function xorWordBytes(input: u8*, output: u8*, offset: isize, limit: isize, word: u32): void {
+  if (offset < limit) output[offset] = input[offset] ^ ((word & (0xff as u32)) as u8);
+  if (offset + 1 < limit) output[offset + 1] = input[offset + 1] ^ (((word >> (8 as u32)) & (0xff as u32)) as u8);
+  if (offset + 2 < limit) output[offset + 2] = input[offset + 2] ^ (((word >> (16 as u32)) & (0xff as u32)) as u8);
+  if (offset + 3 < limit) output[offset + 3] = input[offset + 3] ^ (((word >> (24 as u32)) & (0xff as u32)) as u8);
+}
+
+// RFC 8439 §2.3: Computes a single 64-byte ChaCha20 keystream block.
+@no_alloc
+export function chacha20Block(key: u8*, counter: u32, nonce: u8*, out64: u8*): void {
+  let s0: u32 = 0x61707865 as u32;
+  let s1: u32 = 0x3320646e as u32;
+  let s2: u32 = 0x79622d32 as u32;
+  let s3: u32 = 0x6b206574 as u32;
+  let s4 = loadLe32(key, 0);
+  let s5 = loadLe32(key, 4);
+  let s6 = loadLe32(key, 8);
+  let s7 = loadLe32(key, 12);
+  let s8 = loadLe32(key, 16);
+  let s9 = loadLe32(key, 20);
+  let s10 = loadLe32(key, 24);
+  let s11 = loadLe32(key, 28);
+  let s12 = counter;
+  let s13 = loadLe32(nonce, 0);
+  let s14 = loadLe32(nonce, 4);
+  let s15 = loadLe32(nonce, 8);
+
+  let x0 = s0; let x1 = s1; let x2 = s2; let x3 = s3;
+  let x4 = s4; let x5 = s5; let x6 = s6; let x7 = s7;
+  let x8 = s8; let x9 = s9; let x10 = s10; let x11 = s11;
+  let x12 = s12; let x13 = s13; let x14 = s14; let x15 = s15;
+
+  for (let i = 0; i < 10; i += 1) {
+    // Column rounds
+    x0 = x0 + x4; x12 = rotl32(x12 ^ x0, 16 as u32);
+    x8 = x8 + x12; x4 = rotl32(x4 ^ x8, 12 as u32);
+    x0 = x0 + x4; x12 = rotl32(x12 ^ x0, 8 as u32);
+    x8 = x8 + x12; x4 = rotl32(x4 ^ x8, 7 as u32);
+
+    x1 = x1 + x5; x13 = rotl32(x13 ^ x1, 16 as u32);
+    x9 = x9 + x13; x5 = rotl32(x5 ^ x9, 12 as u32);
+    x1 = x1 + x5; x13 = rotl32(x13 ^ x1, 8 as u32);
+    x9 = x9 + x13; x5 = rotl32(x5 ^ x9, 7 as u32);
+
+    x2 = x2 + x6; x14 = rotl32(x14 ^ x2, 16 as u32);
+    x10 = x10 + x14; x6 = rotl32(x6 ^ x10, 12 as u32);
+    x2 = x2 + x6; x14 = rotl32(x14 ^ x2, 8 as u32);
+    x10 = x10 + x14; x6 = rotl32(x6 ^ x10, 7 as u32);
+
+    x3 = x3 + x7; x15 = rotl32(x15 ^ x3, 16 as u32);
+    x11 = x11 + x15; x7 = rotl32(x7 ^ x11, 12 as u32);
+    x3 = x3 + x7; x15 = rotl32(x15 ^ x3, 8 as u32);
+    x11 = x11 + x15; x7 = rotl32(x7 ^ x11, 7 as u32);
+
+    // Diagonal rounds
+    x0 = x0 + x5; x15 = rotl32(x15 ^ x0, 16 as u32);
+    x10 = x10 + x15; x5 = rotl32(x5 ^ x10, 12 as u32);
+    x0 = x0 + x5; x15 = rotl32(x15 ^ x0, 8 as u32);
+    x10 = x10 + x15; x5 = rotl32(x5 ^ x10, 7 as u32);
+
+    x1 = x1 + x6; x12 = rotl32(x12 ^ x1, 16 as u32);
+    x11 = x11 + x12; x6 = rotl32(x6 ^ x11, 12 as u32);
+    x1 = x1 + x6; x12 = rotl32(x12 ^ x1, 8 as u32);
+    x11 = x11 + x12; x6 = rotl32(x6 ^ x11, 7 as u32);
+
+    x2 = x2 + x7; x13 = rotl32(x13 ^ x2, 16 as u32);
+    x8 = x8 + x13; x7 = rotl32(x7 ^ x8, 12 as u32);
+    x2 = x2 + x7; x13 = rotl32(x13 ^ x2, 8 as u32);
+    x8 = x8 + x13; x7 = rotl32(x7 ^ x8, 7 as u32);
+
+    x3 = x3 + x4; x14 = rotl32(x14 ^ x3, 16 as u32);
+    x9 = x9 + x14; x4 = rotl32(x4 ^ x9, 12 as u32);
+    x3 = x3 + x4; x14 = rotl32(x14 ^ x3, 8 as u32);
+    x9 = x9 + x14; x4 = rotl32(x4 ^ x9, 7 as u32);
+  }
+
+  storeLe32(out64, 0, x0 + s0);
+  storeLe32(out64, 4, x1 + s1);
+  storeLe32(out64, 8, x2 + s2);
+  storeLe32(out64, 12, x3 + s3);
+  storeLe32(out64, 16, x4 + s4);
+  storeLe32(out64, 20, x5 + s5);
+  storeLe32(out64, 24, x6 + s6);
+  storeLe32(out64, 28, x7 + s7);
+  storeLe32(out64, 32, x8 + s8);
+  storeLe32(out64, 36, x9 + s9);
+  storeLe32(out64, 40, x10 + s10);
+  storeLe32(out64, 44, x11 + s11);
+  storeLe32(out64, 48, x12 + s12);
+  storeLe32(out64, 52, x13 + s13);
+  storeLe32(out64, 56, x14 + s14);
+  storeLe32(out64, 60, x15 + s15);
+}
+
+// RFC 8439 §2.4: ChaCha20 XOR stream cipher. Safe in-place when `output == input`.
+@no_alloc
+export function chacha20Xor(
+  key: u8*,
+  counter: u32,
+  nonce: u8*,
+  input: u8*,
+  output: u8*,
+  len: isize
+): void {
+  if (len <= 0 || (input as usize) == 0 || (output as usize) == 0) return;
+
+  let s0: u32 = 0x61707865 as u32;
+  let s1: u32 = 0x3320646e as u32;
+  let s2: u32 = 0x79622d32 as u32;
+  let s3: u32 = 0x6b206574 as u32;
+  let s4 = loadLe32(key, 0);
+  let s5 = loadLe32(key, 4);
+  let s6 = loadLe32(key, 8);
+  let s7 = loadLe32(key, 12);
+  let s8 = loadLe32(key, 16);
+  let s9 = loadLe32(key, 20);
+  let s10 = loadLe32(key, 24);
+  let s11 = loadLe32(key, 28);
+  let blkCounter = counter;
+  let s13 = loadLe32(nonce, 0);
+  let s14 = loadLe32(nonce, 4);
+  let s15 = loadLe32(nonce, 8);
+
+  let offset: isize = 0;
+  while (offset < len) {
+    let x0 = s0; let x1 = s1; let x2 = s2; let x3 = s3;
+    let x4 = s4; let x5 = s5; let x6 = s6; let x7 = s7;
+    let x8 = s8; let x9 = s9; let x10 = s10; let x11 = s11;
+    let x12 = blkCounter; let x13 = s13; let x14 = s14; let x15 = s15;
+
+    for (let i = 0; i < 10; i += 1) {
+      x0 = x0 + x4; x12 = rotl32(x12 ^ x0, 16 as u32);
+      x8 = x8 + x12; x4 = rotl32(x4 ^ x8, 12 as u32);
+      x0 = x0 + x4; x12 = rotl32(x12 ^ x0, 8 as u32);
+      x8 = x8 + x12; x4 = rotl32(x4 ^ x8, 7 as u32);
+
+      x1 = x1 + x5; x13 = rotl32(x13 ^ x1, 16 as u32);
+      x9 = x9 + x13; x5 = rotl32(x5 ^ x9, 12 as u32);
+      x1 = x1 + x5; x13 = rotl32(x13 ^ x1, 8 as u32);
+      x9 = x9 + x13; x5 = rotl32(x5 ^ x9, 7 as u32);
+
+      x2 = x2 + x6; x14 = rotl32(x14 ^ x2, 16 as u32);
+      x10 = x10 + x14; x6 = rotl32(x6 ^ x10, 12 as u32);
+      x2 = x2 + x6; x14 = rotl32(x14 ^ x2, 8 as u32);
+      x10 = x10 + x14; x6 = rotl32(x6 ^ x10, 7 as u32);
+
+      x3 = x3 + x7; x15 = rotl32(x15 ^ x3, 16 as u32);
+      x11 = x11 + x15; x7 = rotl32(x7 ^ x11, 12 as u32);
+      x3 = x3 + x7; x15 = rotl32(x15 ^ x3, 8 as u32);
+      x11 = x11 + x15; x7 = rotl32(x7 ^ x11, 7 as u32);
+
+      x0 = x0 + x5; x15 = rotl32(x15 ^ x0, 16 as u32);
+      x10 = x10 + x15; x5 = rotl32(x5 ^ x10, 12 as u32);
+      x0 = x0 + x5; x15 = rotl32(x15 ^ x0, 8 as u32);
+      x10 = x10 + x15; x5 = rotl32(x5 ^ x10, 7 as u32);
+
+      x1 = x1 + x6; x12 = rotl32(x12 ^ x1, 16 as u32);
+      x11 = x11 + x12; x6 = rotl32(x6 ^ x11, 12 as u32);
+      x1 = x1 + x6; x12 = rotl32(x12 ^ x1, 8 as u32);
+      x11 = x11 + x12; x6 = rotl32(x6 ^ x11, 7 as u32);
+
+      x2 = x2 + x7; x13 = rotl32(x13 ^ x2, 16 as u32);
+      x8 = x8 + x13; x7 = rotl32(x7 ^ x8, 12 as u32);
+      x2 = x2 + x7; x13 = rotl32(x13 ^ x2, 8 as u32);
+      x8 = x8 + x13; x7 = rotl32(x7 ^ x8, 7 as u32);
+
+      x3 = x3 + x4; x14 = rotl32(x14 ^ x3, 16 as u32);
+      x9 = x9 + x14; x4 = rotl32(x4 ^ x9, 12 as u32);
+      x3 = x3 + x4; x14 = rotl32(x14 ^ x3, 8 as u32);
+      x9 = x9 + x14; x4 = rotl32(x4 ^ x9, 7 as u32);
+    }
+
+    xorWordBytes(input, output, offset, len, x0 + s0);
+    xorWordBytes(input, output, offset + 4, len, x1 + s1);
+    xorWordBytes(input, output, offset + 8, len, x2 + s2);
+    xorWordBytes(input, output, offset + 12, len, x3 + s3);
+    xorWordBytes(input, output, offset + 16, len, x4 + s4);
+    xorWordBytes(input, output, offset + 20, len, x5 + s5);
+    xorWordBytes(input, output, offset + 24, len, x6 + s6);
+    xorWordBytes(input, output, offset + 28, len, x7 + s7);
+    xorWordBytes(input, output, offset + 32, len, x8 + s8);
+    xorWordBytes(input, output, offset + 36, len, x9 + s9);
+    xorWordBytes(input, output, offset + 40, len, x10 + s10);
+    xorWordBytes(input, output, offset + 44, len, x11 + s11);
+    xorWordBytes(input, output, offset + 48, len, x12 + blkCounter);
+    xorWordBytes(input, output, offset + 52, len, x13 + s13);
+    xorWordBytes(input, output, offset + 56, len, x14 + s14);
+    xorWordBytes(input, output, offset + 60, len, x15 + s15);
+
+    offset += 64;
+    blkCounter = blkCounter + (1 as u32);
+  }
+}
+
+// RFC 8439 §2.5: Poly1305 accumulator using exact 5×26-bit limbs modulo 2^130 - 5.
+struct Poly1305 {
+  r0: u64;
+  r1: u64;
+  r2: u64;
+  r3: u64;
+  r4: u64;
+  s1: u64;
+  s2: u64;
+  s3: u64;
+  s4: u64;
+  h0: u64;
+  h1: u64;
+  h2: u64;
+  h3: u64;
+  h4: u64;
+  pad0: u32;
+  pad1: u32;
+  pad2: u32;
+  pad3: u32;
+
+  @no_alloc
+  static fromWords(
+    k0: u32,
+    k1: u32,
+    k2: u32,
+    k3: u32,
+    k4: u32,
+    k5: u32,
+    k6: u32,
+    k7: u32
+  ): Poly1305 {
+    // Clamp `r` per RFC 8439 §2.5.1:
+    // r[3]&=15, r[7]&=15, r[11]&=15, r[15]&=15, r[4]&=252, r[8]&=252, r[12]&=252
+    let t0 = k0 as u64;
+    let t1 = k1 as u64;
+    let t2 = k2 as u64;
+    let t3 = k3 as u64;
+    let r0 = t0 & (0x3ffffff as u64);
+    let r1 = ((t0 >> (26 as u64)) | (t1 << (6 as u64))) & (0x3ffff03 as u64);
+    let r2 = ((t1 >> (20 as u64)) | (t2 << (12 as u64))) & (0x3ffc0ff as u64);
+    let r3 = ((t2 >> (14 as u64)) | (t3 << (18 as u64))) & (0x3f03fff as u64);
+    let r4 = (t3 >> (8 as u64)) & (0x00fffff as u64);
+    return Poly1305 {
+      r0: r0,
+      r1: r1,
+      r2: r2,
+      r3: r3,
+      r4: r4,
+      s1: r1 * (5 as u64),
+      s2: r2 * (5 as u64),
+      s3: r3 * (5 as u64),
+      s4: r4 * (5 as u64),
+      h0: 0 as u64,
+      h1: 0 as u64,
+      h2: 0 as u64,
+      h3: 0 as u64,
+      h4: 0 as u64,
+      pad0: k4,
+      pad1: k5,
+      pad2: k6,
+      pad3: k7,
+    };
+  }
+
+  @no_alloc
+  static fromKey(key32: u8*): Poly1305 {
+    return Poly1305.fromWords(
+      loadLe32(key32, 0),
+      loadLe32(key32, 4),
+      loadLe32(key32, 8),
+      loadLe32(key32, 12),
+      loadLe32(key32, 16),
+      loadLe32(key32, 20),
+      loadLe32(key32, 24),
+      loadLe32(key32, 28)
+    );
+  }
+
+  @no_alloc
+  processBlock(m0: u32, m1: u32, m2: u32, m3: u32, hibit: u64): void {
+    let w0 = m0 as u64;
+    let w1 = m1 as u64;
+    let w2 = m2 as u64;
+    let w3 = m3 as u64;
+    let mask26 = 0x3ffffff as u64;
+
+    let h0 = this.h0 + (w0 & mask26);
+    let h1 = this.h1 + (((w0 >> (26 as u64)) | (w1 << (6 as u64))) & mask26);
+    let h2 = this.h2 + (((w1 >> (20 as u64)) | (w2 << (12 as u64))) & mask26);
+    let h3 = this.h3 + (((w2 >> (14 as u64)) | (w3 << (18 as u64))) & mask26);
+    let h4 = this.h4 + ((w3 >> (8 as u64)) | hibit);
+
+    let r0 = this.r0;
+    let r1 = this.r1;
+    let r2 = this.r2;
+    let r3 = this.r3;
+    let r4 = this.r4;
+    let s1 = this.s1;
+    let s2 = this.s2;
+    let s3 = this.s3;
+    let s4 = this.s4;
+
+    let d0 = h0 * r0 + h1 * s4 + h2 * s3 + h3 * s2 + h4 * s1;
+    let d1 = h0 * r1 + h1 * r0 + h2 * s4 + h3 * s3 + h4 * s2;
+    let d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s4 + h4 * s3;
+    let d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s4;
+    let d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0;
+
+    let c = d0 >> (26 as u64);
+    h0 = d0 & mask26;
+    d1 = d1 + c;
+    c = d1 >> (26 as u64);
+    h1 = d1 & mask26;
+    d2 = d2 + c;
+    c = d2 >> (26 as u64);
+    h2 = d2 & mask26;
+    d3 = d3 + c;
+    c = d3 >> (26 as u64);
+    h3 = d3 & mask26;
+    d4 = d4 + c;
+    c = d4 >> (26 as u64);
+    h4 = d4 & mask26;
+    h0 = h0 + c * (5 as u64);
+    c = h0 >> (26 as u64);
+    h0 = h0 & mask26;
+    h1 = h1 + c;
+
+    this.h0 = h0;
+    this.h1 = h1;
+    this.h2 = h2;
+    this.h3 = h3;
+    this.h4 = h4;
+  }
+
+  @no_alloc
+  processPaddedBytes(data: u8*, len: isize, appendOne: bool): void {
+    if (len <= 0 || (data as usize) == 0) return;
+    let hibit = (1 as u64) << (24 as u64);
+    let offset: isize = 0;
+    while (offset + 16 <= len) {
+      this.processBlock(
+        loadLe32(data, offset),
+        loadLe32(data, offset + 4),
+        loadLe32(data, offset + 8),
+        loadLe32(data, offset + 12),
+        hibit
+      );
+      offset += 16;
+    }
+    let rem = len - offset;
+    if (rem > 0) {
+      let w0: u32 = 0 as u32;
+      let w1: u32 = 0 as u32;
+      let w2: u32 = 0 as u32;
+      let w3: u32 = 0 as u32;
+      for (let i: isize = 0; i < rem; i += 1) {
+        let bv = data[offset + i] as u32;
+        let wordIdx = i >> 2;
+        let shift = ((i & 3) * 8) as u32;
+        if (wordIdx == 0) w0 = w0 | (bv << shift);
+        else if (wordIdx == 1) w1 = w1 | (bv << shift);
+        else if (wordIdx == 2) w2 = w2 | (bv << shift);
+        else w3 = w3 | (bv << shift);
+      }
+      if (appendOne) {
+        let wordIdx = rem >> 2;
+        let shift = ((rem & 3) * 8) as u32;
+        let oneBit = (1 as u32) << shift;
+        if (wordIdx == 0) w0 = w0 | oneBit;
+        else if (wordIdx == 1) w1 = w1 | oneBit;
+        else if (wordIdx == 2) w2 = w2 | oneBit;
+        else w3 = w3 | oneBit;
+        this.processBlock(w0, w1, w2, w3, 0 as u64);
+      } else {
+        this.processBlock(w0, w1, w2, w3, hibit);
+      }
+    }
+  }
+
+  // Finalizes h mod (2^130 - 5), adds s mod 2^128, and writes the 16-byte tag.
+  @no_alloc
+  finish(tagOut16: u8*): void {
+    let mask26 = 0x3ffffff as u64;
+    let h0 = this.h0;
+    let h1 = this.h1;
+    let h2 = this.h2;
+    let h3 = this.h3;
+    let h4 = this.h4;
+
+    let c = h1 >> (26 as u64); h1 = h1 & mask26;
+    h2 = h2 + c; c = h2 >> (26 as u64); h2 = h2 & mask26;
+    h3 = h3 + c; c = h3 >> (26 as u64); h3 = h3 & mask26;
+    h4 = h4 + c; c = h4 >> (26 as u64); h4 = h4 & mask26;
+    h0 = h0 + c * (5 as u64); c = h0 >> (26 as u64); h0 = h0 & mask26;
+    h1 = h1 + c;
+
+    let g0 = h0 + (5 as u64); c = g0 >> (26 as u64); g0 = g0 & mask26;
+    let g1 = h1 + c; c = g1 >> (26 as u64); g1 = g1 & mask26;
+    let g2 = h2 + c; c = g2 >> (26 as u64); g2 = g2 & mask26;
+    let g3 = h3 + c; c = g3 >> (26 as u64); g3 = g3 & mask26;
+    let g4 = h4 + c - ((1 as u64) << (26 as u64));
+
+    let mask = (g4 >> (63 as u64)) - (1 as u64);
+    let nmask = ~mask;
+    h0 = (h0 & nmask) | (g0 & mask);
+    h1 = (h1 & nmask) | (g1 & mask);
+    h2 = (h2 & nmask) | (g2 & mask);
+    h3 = (h3 & nmask) | (g3 & mask);
+    h4 = (h4 & nmask) | (g4 & mask);
+
+    let mask32 = 0xffffffff as u64;
+    let f0 = (h0 | (h1 << (26 as u64))) & mask32;
+    let f1 = ((h1 >> (6 as u64)) | (h2 << (20 as u64))) & mask32;
+    let f2 = ((h2 >> (12 as u64)) | (h3 << (14 as u64))) & mask32;
+    let f3 = ((h3 >> (18 as u64)) | (h4 << (8 as u64))) & mask32;
+
+    let t = f0 + (this.pad0 as u64);
+    storeLe32(tagOut16, 0, (t & mask32) as u32);
+    t = f1 + (this.pad1 as u64) + (t >> (32 as u64));
+    storeLe32(tagOut16, 4, (t & mask32) as u32);
+    t = f2 + (this.pad2 as u64) + (t >> (32 as u64));
+    storeLe32(tagOut16, 8, (t & mask32) as u32);
+    t = f3 + (this.pad3 as u64) + (t >> (32 as u64));
+    storeLe32(tagOut16, 12, (t & mask32) as u32);
+  }
+
+  @no_alloc
+  finishEquals(expectedTag16: u8*): bool {
+    let mask26 = 0x3ffffff as u64;
+    let h0 = this.h0;
+    let h1 = this.h1;
+    let h2 = this.h2;
+    let h3 = this.h3;
+    let h4 = this.h4;
+
+    let c = h1 >> (26 as u64); h1 = h1 & mask26;
+    h2 = h2 + c; c = h2 >> (26 as u64); h2 = h2 & mask26;
+    h3 = h3 + c; c = h3 >> (26 as u64); h3 = h3 & mask26;
+    h4 = h4 + c; c = h4 >> (26 as u64); h4 = h4 & mask26;
+    h0 = h0 + c * (5 as u64); c = h0 >> (26 as u64); h0 = h0 & mask26;
+    h1 = h1 + c;
+
+    let g0 = h0 + (5 as u64); c = g0 >> (26 as u64); g0 = g0 & mask26;
+    let g1 = h1 + c; c = g1 >> (26 as u64); g1 = g1 & mask26;
+    let g2 = h2 + c; c = g2 >> (26 as u64); g2 = g2 & mask26;
+    let g3 = h3 + c; c = g3 >> (26 as u64); g3 = g3 & mask26;
+    let g4 = h4 + c - ((1 as u64) << (26 as u64));
+
+    let mask = (g4 >> (63 as u64)) - (1 as u64);
+    let nmask = ~mask;
+    h0 = (h0 & nmask) | (g0 & mask);
+    h1 = (h1 & nmask) | (g1 & mask);
+    h2 = (h2 & nmask) | (g2 & mask);
+    h3 = (h3 & nmask) | (g3 & mask);
+    h4 = (h4 & nmask) | (g4 & mask);
+
+    let mask32 = 0xffffffff as u64;
+    let f0 = (h0 | (h1 << (26 as u64))) & mask32;
+    let f1 = ((h1 >> (6 as u64)) | (h2 << (20 as u64))) & mask32;
+    let f2 = ((h2 >> (12 as u64)) | (h3 << (14 as u64))) & mask32;
+    let f3 = ((h3 >> (18 as u64)) | (h4 << (8 as u64))) & mask32;
+
+    let t = f0 + (this.pad0 as u64);
+    let o0 = (t & mask32) as u32;
+    t = f1 + (this.pad1 as u64) + (t >> (32 as u64));
+    let o1 = (t & mask32) as u32;
+    t = f2 + (this.pad2 as u64) + (t >> (32 as u64));
+    let o2 = (t & mask32) as u32;
+    t = f3 + (this.pad3 as u64) + (t >> (32 as u64));
+    let o3 = (t & mask32) as u32;
+
+    let diff = (o0 ^ loadLe32(expectedTag16, 0))
+      | (o1 ^ loadLe32(expectedTag16, 4))
+      | (o2 ^ loadLe32(expectedTag16, 8))
+      | (o3 ^ loadLe32(expectedTag16, 12));
+    return diff == (0 as u32);
+  }
+}
+
+// RFC 8439 §2.5: Computes the 16-byte Poly1305 authentication tag.
+@no_alloc
+export function poly1305Mac(key32: u8*, msg: u8*, msgLen: isize, tagOut16: u8*): void {
+  if ((key32 as usize) == 0 || (tagOut16 as usize) == 0) return;
+  let st = Poly1305.fromKey(key32);
+  st.processPaddedBytes(msg, msgLen, true);
+  st.finish(tagOut16);
+}
+
+// RFC 8439 §2.6: Derives a Poly1305 one-time key using ChaCha20 block counter = 0.
+@no_alloc
+function initPoly1305ForAead(key32: u8*, nonce12: u8*): Poly1305 {
+  let s0: u32 = 0x61707865 as u32;
+  let s1: u32 = 0x3320646e as u32;
+  let s2: u32 = 0x79622d32 as u32;
+  let s3: u32 = 0x6b206574 as u32;
+  let s4 = loadLe32(key32, 0);
+  let s5 = loadLe32(key32, 4);
+  let s6 = loadLe32(key32, 8);
+  let s7 = loadLe32(key32, 12);
+  let s8 = loadLe32(key32, 16);
+  let s9 = loadLe32(key32, 20);
+  let s10 = loadLe32(key32, 24);
+  let s11 = loadLe32(key32, 28);
+  let s12: u32 = 0 as u32;
+  let s13 = loadLe32(nonce12, 0);
+  let s14 = loadLe32(nonce12, 4);
+  let s15 = loadLe32(nonce12, 8);
+
+  let x0 = s0; let x1 = s1; let x2 = s2; let x3 = s3;
+  let x4 = s4; let x5 = s5; let x6 = s6; let x7 = s7;
+  let x8 = s8; let x9 = s9; let x10 = s10; let x11 = s11;
+  let x12 = s12; let x13 = s13; let x14 = s14; let x15 = s15;
+
+  for (let i = 0; i < 10; i += 1) {
+    x0 = x0 + x4; x12 = rotl32(x12 ^ x0, 16 as u32);
+    x8 = x8 + x12; x4 = rotl32(x4 ^ x8, 12 as u32);
+    x0 = x0 + x4; x12 = rotl32(x12 ^ x0, 8 as u32);
+    x8 = x8 + x12; x4 = rotl32(x4 ^ x8, 7 as u32);
+
+    x1 = x1 + x5; x13 = rotl32(x13 ^ x1, 16 as u32);
+    x9 = x9 + x13; x5 = rotl32(x5 ^ x9, 12 as u32);
+    x1 = x1 + x5; x13 = rotl32(x13 ^ x1, 8 as u32);
+    x9 = x9 + x13; x5 = rotl32(x5 ^ x9, 7 as u32);
+
+    x2 = x2 + x6; x14 = rotl32(x14 ^ x2, 16 as u32);
+    x10 = x10 + x14; x6 = rotl32(x6 ^ x10, 12 as u32);
+    x2 = x2 + x6; x14 = rotl32(x14 ^ x2, 8 as u32);
+    x10 = x10 + x14; x6 = rotl32(x6 ^ x10, 7 as u32);
+
+    x3 = x3 + x7; x15 = rotl32(x15 ^ x3, 16 as u32);
+    x11 = x11 + x15; x7 = rotl32(x7 ^ x11, 12 as u32);
+    x3 = x3 + x7; x15 = rotl32(x15 ^ x3, 8 as u32);
+    x11 = x11 + x15; x7 = rotl32(x7 ^ x11, 7 as u32);
+
+    x0 = x0 + x5; x15 = rotl32(x15 ^ x0, 16 as u32);
+    x10 = x10 + x15; x5 = rotl32(x5 ^ x10, 12 as u32);
+    x0 = x0 + x5; x15 = rotl32(x15 ^ x0, 8 as u32);
+    x10 = x10 + x15; x5 = rotl32(x5 ^ x10, 7 as u32);
+
+    x1 = x1 + x6; x12 = rotl32(x12 ^ x1, 16 as u32);
+    x11 = x11 + x12; x6 = rotl32(x6 ^ x11, 12 as u32);
+    x1 = x1 + x6; x12 = rotl32(x12 ^ x1, 8 as u32);
+    x11 = x11 + x12; x6 = rotl32(x6 ^ x11, 7 as u32);
+
+    x2 = x2 + x7; x13 = rotl32(x13 ^ x2, 16 as u32);
+    x8 = x8 + x13; x7 = rotl32(x7 ^ x8, 12 as u32);
+    x2 = x2 + x7; x13 = rotl32(x13 ^ x2, 8 as u32);
+    x8 = x8 + x13; x7 = rotl32(x7 ^ x8, 7 as u32);
+
+    x3 = x3 + x4; x14 = rotl32(x14 ^ x3, 16 as u32);
+    x9 = x9 + x14; x4 = rotl32(x4 ^ x9, 12 as u32);
+    x3 = x3 + x4; x14 = rotl32(x14 ^ x3, 8 as u32);
+    x9 = x9 + x14; x4 = rotl32(x4 ^ x9, 7 as u32);
+  }
+
+  return Poly1305.fromWords(
+    x0 + s0,
+    x1 + s1,
+    x2 + s2,
+    x3 + s3,
+    x4 + s4,
+    x5 + s5,
+    x6 + s6,
+    x7 + s7
+  );
+}
+
+@no_alloc
+function feedAeadPoly1305(
+  st: Poly1305,
+  aad: u8*,
+  aadLen: isize,
+  ciphertext: u8*,
+  ctLen: isize
+): Poly1305 {
+  let safeAadLen = aadLen if aadLen > 0 && (aad as usize) != 0 else 0;
+  let safeCtLen = ctLen if ctLen > 0 && (ciphertext as usize) != 0 else 0;
+  st.processPaddedBytes(aad, safeAadLen, false);
+  st.processPaddedBytes(ciphertext, safeCtLen, false);
+  let uAad = safeAadLen as u64;
+  let uCt = safeCtLen as u64;
+  let mask32 = 0xffffffff as u64;
+  st.processBlock(
+    (uAad & mask32) as u32,
+    (uAad >> (32 as u64)) as u32,
+    (uCt & mask32) as u32,
+    (uCt >> (32 as u64)) as u32,
+    (1 as u64) << (24 as u64)
+  );
+  return st;
+}
+
+// RFC 8439 §2.8: ChaCha20-Poly1305 AEAD authenticated encryption.
+// Safe in-place when `ciphertextOut == plaintext` (MAC is computed after encryption).
+@no_alloc
+export function chacha20Poly1305Seal(
+  key32: u8*,
+  nonce12: u8*,
+  aad: u8*,
+  aadLen: isize,
+  plaintext: u8*,
+  len: isize,
+  ciphertextOut: u8*,
+  tagOut16: u8*
+): void {
+  if ((key32 as usize) == 0 || (nonce12 as usize) == 0 || (tagOut16 as usize) == 0) return;
+  chacha20Xor(key32, 1 as u32, nonce12, plaintext, ciphertextOut, len);
+  let st = feedAeadPoly1305(initPoly1305ForAead(key32, nonce12), aad, aadLen, ciphertextOut, len);
+  st.finish(tagOut16);
+}
+
+// RFC 8439 §2.8: ChaCha20-Poly1305 AEAD authenticated decryption.
+// Verifies the 16-byte tag in constant time BEFORE decrypting; returns `false` on tamper
+// without modifying `plaintextOut`. Safe in-place when `plaintextOut == ciphertext`.
+@no_alloc
+export function chacha20Poly1305Open(
+  key32: u8*,
+  nonce12: u8*,
+  aad: u8*,
+  aadLen: isize,
+  ciphertext: u8*,
+  len: isize,
+  tag16: u8*,
+  plaintextOut: u8*
+): bool {
+  if ((key32 as usize) == 0 || (nonce12 as usize) == 0 || (tag16 as usize) == 0) return false;
+  let st = feedAeadPoly1305(initPoly1305ForAead(key32, nonce12), aad, aadLen, ciphertext, len);
+  if (!st.finishEquals(tag16)) return false;
+  chacha20Xor(key32, 1 as u32, nonce12, ciphertext, plaintextOut, len);
+  return true;
 }

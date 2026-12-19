@@ -9,13 +9,15 @@ import { printError } from "@modelscript/std/io";
 import { argumentCount, getArgument } from "@modelscript/std/sys";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
+import { emitC23 } from "./emit/c23";
+import { emitLean, getCapturedLeanOutput, setEmitLeanMode, setLeanEntryPath, setLeanIntBitVec, setLeanUnprovedOnly } from "./emit/lean";
 import { emitWasmTier1, setEmitSharedMemory, setEmitWasmNames, setWasmTailCall } from "./emit/wasm";
-import { setEmitBoundsCheck } from "./emit/exprs";
+import { setEmitBoundsCheck, setSanitizeOverflow } from "./emit/exprs";
 import { diagError, diagErrorCount, diagReset, diagSetWarningsAsErrors } from "./diag";
 import { setPkgTarget } from "./module/package";
 import { loadEntryProgram } from "./module/loader";
 import { checkErrorCount, DiagnosticLocale, setCheckDiagLocale } from "./check/diag";
-import { checkProgram, checkProgramPreOpt } from "./check/index";
+import { checkProgram, checkProgramPreOpt, setWarnStrict } from "./check/index";
 import { elaborateProgram } from "./elaborate/index";
 import { canonicalizeUnionTypesInProgram } from "./ir/visit";
 import { expandMacros } from "./passes/macros";
@@ -27,17 +29,29 @@ import {
   ALLOC_FALLBACK_ARENA,
   ALLOC_FALLBACK_HEAP,
   ALLOC_FALLBACK_RC,
+  MEMORY_MODE_AUTO,
+  MEMORY_MODE_GC,
+  MEMORY_MODE_STATIC,
   getAllocStats,
   setAllocFallback,
   setAllocStats,
   setAutoPlacementEnabled,
+  setCheckThreads,
   setExplainAlloc,
+  setMemoryMode,
+  setRcCycleCollect,
+  setRcReuse,
+  setRegionInfer,
+  setSimdBroadcast,
   setStackAllocLimit,
   setWarnPtrLaunder,
   setWarnRcCycle,
   setWarnRedundantStackGuard,
+  setWasmGcNative,
 } from "./passes/alloc-config";
 import { analyzeAndLowerAllocations } from "./passes/alloc-analysis";
+import { verifyAllocPlacement } from "./passes/verify-alloc";
+import { checkThreadSafety } from "./passes/thread-safety";
 import { lowerNewExprs } from "./passes/new-expr";
 import { lowerVirtualDispatch } from "./passes/virtual-dispatch";
 import { pruneUnusedExterns } from "./passes/dce";
@@ -49,6 +63,20 @@ import { lowerValueStructs } from "./passes/value-structs";
 import { inlineAnnotatedFunctions } from "./passes/inline";
 import { runLintWarnings } from "./passes/lint";
 import { optimizeProgram } from "./passes/opt";
+import { setVerifyOpt, snapshotBeforeOpt, verifyAfterOpt } from "./passes/verify-opt";
+import { verifyPostOptProgram } from "./passes/verify-post-opt";
+import {
+  VERIFY_MODE_INFER,
+  VERIFY_MODE_OFF,
+  VERIFY_MODE_STRICT,
+  emitContractsJson,
+  getEmitContractsJson,
+  setEmitContractsJson,
+  setVerifyMode,
+} from "./passes/contracts";
+import { emitCertsJson, getEmitCertsJson, setEmitCertsJson } from "./verify/cert";
+import { emitProofLockJson, getEmitProofLock, setEmitProofLock } from "./verify/proof-lock";
+import { emitSafetyAuditReport, getAuditSafety, setAuditSafety } from "./passes/audit-safety";
 
 function readArgStr(idx: i32, maxLen: i32): String {
   let buf = alloc(maxLen);
@@ -113,7 +141,13 @@ export function main(): i32 {
   let targetPrefix: String = "--target=";
   let stackLimitPrefix: String = "--stack-alloc-limit=";
   let fallbackPrefix: String = "--alloc-fallback=";
+  let memoryPrefix: String = "--memory=";
   let profilePrefix: String = "--profile=";
+  let emitPrefix: String = "--emit=";
+  let verifyPrefix: String = "--verify=";
+  let emitC23Mode = false;
+  let emitLeanMode = false;
+  let outPathExplicit = false;
   let outPath: String = "out.wasm";
 
   for (let i = nextArg; i < argc; i += 1) {
@@ -148,6 +182,11 @@ export function main(): i32 {
         setWasmTailCall(true);
         break;
       }
+      case "--wasm-gc": {
+        setWasmGcNative(true);
+        setMemoryMode(MEMORY_MODE_GC);
+        break;
+      }
       case "--warn": {
         warnEnabled = true;
         break;
@@ -172,6 +211,10 @@ export function main(): i32 {
         setWarnRcCycle(true);
         break;
       }
+      case "--warn-strict": {
+        setWarnStrict(true);
+        break;
+      }
       case "--warnings-as-errors": {
         diagSetWarningsAsErrors(true);
         break;
@@ -180,9 +223,67 @@ export function main(): i32 {
         setAutoPlacementEnabled(false);
         break;
       }
+      case "--check-threads": {
+        setCheckThreads(true);
+        break;
+      }
+      case "--region-infer": {
+        setRegionInfer(true);
+        break;
+      }
+      case "--no-rc-reuse": {
+        setRcReuse(false);
+        break;
+      }
+      case "--no-simd-broadcast": {
+        setSimdBroadcast(false);
+        break;
+      }
+      case "--emit-contracts-json": {
+        setEmitContractsJson(true);
+        break;
+      }
+      case "--emit-certs-json": {
+        setEmitCertsJson(true);
+        break;
+      }
+      case "--audit-safety": {
+        setAuditSafety(true);
+        break;
+      }
+      case "--emit-proof-lock": {
+        setEmitProofLock(true);
+        break;
+      }
+      case "--verify-opt": {
+        setVerifyOpt(true);
+        break;
+      }
+      case "--sanitize=overflow": {
+        setSanitizeOverflow(1);
+        break;
+      }
+      case "--sanitize=bounds": {
+        setEmitBoundsCheck(1);
+        break;
+      }
+      case "--sanitize=all": {
+        setSanitizeOverflow(1);
+        setEmitBoundsCheck(1);
+        break;
+      }
+      case "--lean-int=bitvec": {
+        setLeanIntBitVec(true);
+        break;
+      }
+      case "--unproved-only": {
+        setLeanUnprovedOnly(true);
+        break;
+      }
       case "-o": {
         if (i + 1 < argc) {
           outPath = readArgStr(i + 1, 512);
+          outPathExplicit = true;
           i += 1;
         }
         break;
@@ -197,16 +298,58 @@ export function main(): i32 {
           let mode = arg.slice(fallbackPrefix.len, arg.len);
           if (mode == "heap") setAllocFallback(ALLOC_FALLBACK_HEAP);
           else if (mode == "rc") setAllocFallback(ALLOC_FALLBACK_RC);
-          else setAllocFallback(ALLOC_FALLBACK_ARENA);
+          else if (mode == "rc-cycle") {
+            setAllocFallback(ALLOC_FALLBACK_RC);
+            setRcCycleCollect(true);
+          } else setAllocFallback(ALLOC_FALLBACK_ARENA);
+        } else if (arg.startsWith(memoryPrefix)) {
+          let mm = arg.slice(memoryPrefix.len, arg.len);
+          if (mm == "gc") {
+            setMemoryMode(MEMORY_MODE_GC);
+            setAllocFallback(ALLOC_FALLBACK_RC);
+          } else if (mm == "static") {
+            setMemoryMode(MEMORY_MODE_STATIC);
+            setRegionInfer(true);
+            setWarnRcCycle(true);
+            setWarnPtrLaunder(true);
+          } else {
+            setMemoryMode(MEMORY_MODE_AUTO);
+          }
         } else if (arg.startsWith(profilePrefix)) {
           let prof = arg.slice(profilePrefix.len, arg.len);
           if (prof == "server") {
             setAllocFallback(ALLOC_FALLBACK_RC);
           }
+        } else if (arg.startsWith(emitPrefix)) {
+          let em = arg.slice(emitPrefix.len, arg.len);
+          if (em == "c23" || em == "c") {
+            emitC23Mode = true;
+            emitLeanMode = false;
+          } else if (em == "lean") {
+            emitLeanMode = true;
+            emitC23Mode = false;
+            setEmitLeanMode(true);
+          } else {
+            emitC23Mode = false;
+            emitLeanMode = false;
+          }
+        } else if (arg.startsWith(verifyPrefix)) {
+          let vm = arg.slice(verifyPrefix.len, arg.len);
+          if (vm == "strict") setVerifyMode(VERIFY_MODE_STRICT);
+          else if (vm == "off") setVerifyMode(VERIFY_MODE_OFF);
+          else setVerifyMode(VERIFY_MODE_INFER);
         }
         break;
       }
     }
+  }
+  if (emitC23Mode && !outPathExplicit) {
+    outPath = "out.c";
+  } else if (emitLeanMode && !outPathExplicit) {
+    outPath = "out.lean";
+  }
+  if (emitLeanMode) {
+    setLeanEntryPath(inPath.data as usize, inPath.len);
   }
 
   let prog = loadEntryProgram(inPath);
@@ -227,6 +370,10 @@ export function main(): i32 {
   checkEffects(prog);
   if (diagErrorCount() > 0) return 2;
   analyzeAndLowerAllocations(prog);
+  if (diagErrorCount() > 0) return 2;
+  verifyAllocPlacement(prog);
+  if (diagErrorCount() > 0) return 2;
+  checkThreadSafety(prog);
   if (diagErrorCount() > 0) return 2;
   lowerNewExprs(prog);
   // Pass order: `lowerVirtualDispatch` MUST precede `lowerThrows` because `passes/throws.ms`
@@ -250,18 +397,38 @@ export function main(): i32 {
   checkProgramPreOpt(prog);
   if (checkErrorCount() > 0 || diagErrorCount() > 0) return 2;
   if (checkOnly) {
+    if (getEmitContractsJson()) emitContractsJson();
+    if (getEmitCertsJson()) emitCertsJson();
+    if (getEmitProofLock()) emitProofLockJson(prog);
+    if (getAuditSafety()) emitSafetyAuditReport(prog);
     if (getAllocStats()) printAllocStatsSummary();
     return 0;
   }
+  if (emitLeanMode) {
+    let leanBuf = getCapturedLeanOutput();
+    let finalLean = leanBuf if leanBuf != null else emitLean(prog);
+    let wrLean = writeFile(outPath.data as usize, outPath.len, finalLean.data as usize, finalLean.len);
+    if (wrLean < 0) {
+      diagError("failed to write lean output file");
+      return 3;
+    }
+    if (getEmitCertsJson()) emitCertsJson();
+    return 0;
+  }
+  snapshotBeforeOpt(prog);
   optimizeProgram(prog);
+  verifyAfterOpt(prog);
+  if (diagErrorCount() > 0) return 2;
   pruneUnusedExterns(prog);
+  verifyPostOptProgram(prog);
+  if (diagErrorCount() > 0) return 2;
   let checkCtx = checkProgram(prog);
   if (checkErrorCount() > 0 || diagErrorCount() > 0) return 2;
 
-  let wasm = emitWasmTier1(prog, checkCtx);
-  let wr = writeFile(outPath.data as usize, outPath.len, wasm.data as usize, wasm.len);
+  let outBuf = emitC23(prog, checkCtx) if emitC23Mode else emitWasmTier1(prog, checkCtx);
+  let wr = writeFile(outPath.data as usize, outPath.len, outBuf.data as usize, outBuf.len);
   if (wr < 0) {
-    diagError("failed to write output wasm");
+    diagError("failed to write output file");
     return 3;
   }
   if (getAllocStats()) printAllocStatsSummary();

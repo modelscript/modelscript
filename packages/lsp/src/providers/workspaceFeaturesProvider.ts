@@ -32,6 +32,7 @@ import {
   type NumericSpan,
 } from "../utils/lexical-utils.js";
 import { getAlmCodeActions } from "./almHover.js";
+import { getNativeContractCodeActions, isNativeModelScriptUri } from "./nativeContractSupport.js";
 import { collectThreadRenameEdits, type ThreadDocumentLike } from "./threads-language-support.js";
 import { getWasmCstReferences } from "./wasm-cst-intelligence.js";
 
@@ -1703,7 +1704,7 @@ export function registerWorkspaceFeaturesProvider(
     return Object.keys(changes).length > 0 ? { changes } : null;
   });
 
-  connection.onCodeAction((params) => {
+  connection.onCodeAction(async (params) => {
     const actions: CodeAction[] = [];
     const document = documents.get(params.textDocument.uri);
     if (!document) return actions;
@@ -1861,6 +1862,18 @@ export function registerWorkspaceFeaturesProvider(
           }
           actions.push(action);
         }
+      }
+    }
+
+    if (isNativeModelScriptUri(params.textDocument.uri)) {
+      const contractActions = await getNativeContractCodeActions(
+        params.textDocument.uri,
+        document.version,
+        document.getText(),
+        params.range,
+      );
+      for (const act of contractActions) {
+        actions.push(act);
       }
     }
 

@@ -15,21 +15,73 @@ function invokeVecElemDtor(dtor: (usize) => void, ptr: usize): void {
   dtor(ptr);
 }
 
+// Stage0 / bootstrap fallback: compilers supporting Track 2C type traits fold
+// `comptimeIsRefType<T>()` to a boolean literal in `passes/monomorph.ms` before checking.
+function comptimeIsRefType<T>(): bool {
+  return false;
+}
+
+function initVectorHeap<T>(v: Vector<T>, cap: isize): Vector<T> {
+  let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
+  v.data = Heap.allocate(cap * esz) as T*;
+  v.len = 0;
+  v.cap = cap;
+  v.elemOwner = ElemOwner.None;
+  v.elemDtor = null;
+  v.backingHeap = true;
+  return v;
+}
+
 export class Vector<T> implements Iterable<T, VectorIter<T>> {
   data: T*;
   len: isize;
   cap: isize;
   elemOwner: ElemOwner;
   elemDtor: ((usize) => void)?;
+  backingHeap: bool;
 
-  constructor(initCap: isize) {
+  constructor(initCap: isize = 8) {
+    if (initCap == -1) {
+      this.data = 0 as T*;
+      this.len = 0;
+      this.cap = 0;
+      this.elemOwner = ElemOwner.None;
+      this.elemDtor = null;
+      this.backingHeap = true;
+      return;
+    }
     let cap = initCap;
     if (cap < 8) cap = 8;
-    this.data = alloc(cap * sizeof(T)) as T*;
+    let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
+    this.data = alloc(cap * esz) as T*;
     this.len = 0;
     this.cap = cap;
     this.elemOwner = ElemOwner.None;
     this.elemDtor = null;
+    this.backingHeap = false;
+  }
+
+  // Construct a vector whose header and backing buffer live on the TLSF `Heap` (0 arena bytes).
+  // `destructor()` reclaims the backing buffer and returns it to TLSF free lists.
+  static withHeap(initCap: isize): Vector<T> {
+    let cap = initCap;
+    if (cap < 8) cap = 8;
+    return initVectorHeap<T>(new<Heap> Vector<T>(-1), cap);
+  }
+
+  // Migrate backing buffer storage to the TLSF `Heap` so growth frees old buffers and `destructor()` reclaims it.
+  useHeapBacking(): void {
+    if (this.backingHeap) return;
+    let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
+    let cap = this.cap;
+    if (cap < 8) cap = 8;
+    let next = Heap.allocate(cap * esz) as T*;
+    if (this.len > 0 && (this.data as usize) != 0) {
+      copyBytes(next as usize, this.data as usize, this.len * esz);
+    }
+    this.data = next;
+    this.cap = cap;
+    this.backingHeap = true;
   }
 
   // Enable automatic Heap deallocation of elements on overwrite, truncate, clear, and destructor.
@@ -53,15 +105,30 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
 
   private releasePtr(p: usize): void {
     if (p == 0) return;
+    if (comptimeIsRefType<T>()) {
+      let dtor = this.elemDtor;
+      if (this.elemOwner == ElemOwner.Heap) {
+        if (dtor != null) invokeVecElemDtor(dtor, p);
+        Heap.deallocate(p);
+      } else if (this.elemOwner == ElemOwner.Rc) {
+        if (dtor != null && !rcHasDtor(p) && rcStrongCount(p) == 1) invokeVecElemDtor(dtor, p);
+        rcRelease(p);
+      } else if (dtor != null) {
+        invokeVecElemDtor(dtor, p);
+      }
+      return;
+    }
     let dtor = this.elemDtor;
-    if (this.elemOwner == ElemOwner.Heap) {
-      if (dtor != null) invokeVecElemDtor(dtor, p);
-      Heap.deallocate(p);
-    } else if (this.elemOwner == ElemOwner.Rc) {
-      if (dtor != null && !rcHasDtor(p) && rcStrongCount(p) == 1) invokeVecElemDtor(dtor, p);
-      rcRelease(p);
-    } else if (dtor != null) {
-      invokeVecElemDtor(dtor, p);
+    if (dtor != null) {
+      if (this.elemOwner == ElemOwner.Heap) {
+        invokeVecElemDtor(dtor, p);
+        Heap.deallocate(p);
+      } else if (this.elemOwner == ElemOwner.Rc) {
+        if (!rcHasDtor(p) && rcStrongCount(p) == 1) invokeVecElemDtor(dtor, p);
+        rcRelease(p);
+      } else {
+        invokeVecElemDtor(dtor, p);
+      }
     }
   }
 
@@ -69,17 +136,41 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
     this.releasePtr(this.readElemPtr(i));
   }
 
-  destructor(): void {
-    if (this.elemOwner != ElemOwner.None || this.elemDtor != null) {
+  @closes
+  free(): void {
+    if (comptimeIsRefType<T>()) {
+      if (this.elemOwner != ElemOwner.None || this.elemDtor != null) {
+        this.clear();
+      }
+    } else if (this.elemDtor != null) {
       this.clear();
+    }
+    if (this.backingHeap && (this.data as usize) != 0) {
+      Heap.deallocate(this.data as usize);
+      this.data = 0 as T*;
+      this.len = 0;
+      this.cap = 0;
     }
   }
 
   // Ensures room for `extra` more elements without reallocating.
   reserve(extra: isize): void {
     if (this.len + extra <= this.cap) return;
-    let esz = sizeof(T);
+    let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
     let newCap = growCapacity(this.cap as usize, (this.len + extra) as usize, 8) as isize;
+    if (this.backingHeap) {
+      let oldData = this.data;
+      let next = Heap.allocate(newCap * esz) as T*;
+      if (this.len > 0 && (oldData as usize) != 0) {
+        copyBytes(next as usize, oldData as usize, this.len * esz);
+      }
+      if ((oldData as usize) != 0) {
+        Heap.deallocate(oldData as usize);
+      }
+      this.data = next;
+      this.cap = newCap;
+      return;
+    }
     let next = alloc(newCap * esz) as T*;
     copyBytes(next as usize, this.data as usize, this.len * esz);
     this.data = next;
@@ -89,9 +180,11 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   push(val: T): void {
     this.reserve(1);
     this.data[this.len] = val;
-    if (this.elemOwner == ElemOwner.Rc) {
-      let p = this.readElemPtr(this.len);
-      if (p != 0) rcRetain(p);
+    if (comptimeIsRefType<T>() || this.elemDtor != null) {
+      if (this.elemOwner == ElemOwner.Rc) {
+        let p = this.readElemPtr(this.len);
+        if (p != 0) rcRetain(p);
+      }
     }
     this.len += 1;
   }
@@ -120,7 +213,20 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   }
 
   setUnchecked(idx: isize, val: T): void {
-    if (this.elemOwner != ElemOwner.None || this.elemDtor != null) {
+    if (comptimeIsRefType<T>()) {
+      if (this.elemOwner != ElemOwner.None || this.elemDtor != null) {
+        let oldPtr = this.readElemPtr(idx);
+        this.data[idx] = val;
+        let newPtr = this.readElemPtr(idx);
+        if (oldPtr != newPtr) {
+          if (this.elemOwner == ElemOwner.Rc) {
+            if (newPtr != 0) rcRetain(newPtr);
+          }
+          this.releasePtr(oldPtr);
+        }
+        return;
+      }
+    } else if (this.elemDtor != null) {
       let oldPtr = this.readElemPtr(idx);
       this.data[idx] = val;
       let newPtr = this.readElemPtr(idx);
@@ -155,12 +261,14 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   insert(idx: isize, val: T): void {
     if (idx < 0 || idx > this.len) panic("Vector.insert: index out of bounds" as u8*);
     this.reserve(1);
-    let esz = sizeof(T);
+    let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
     moveBytes((this.data as usize) + ((idx + 1) * esz) as usize, (this.data as usize) + (idx * esz) as usize, (this.len - idx) * esz);
     this.data[idx] = val;
-    if (this.elemOwner == ElemOwner.Rc) {
-      let p = this.readElemPtr(idx);
-      if (p != 0) rcRetain(p);
+    if (comptimeIsRefType<T>() || this.elemDtor != null) {
+      if (this.elemOwner == ElemOwner.Rc) {
+        let p = this.readElemPtr(idx);
+        if (p != 0) rcRetain(p);
+      }
     }
     this.len += 1;
   }
@@ -168,7 +276,7 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   // Removes and returns the element at `idx`, preserving order.
   removeAt(idx: isize): T {
     if (idx < 0 || idx >= this.len) panic("Vector.removeAt: index out of bounds" as u8*);
-    let esz = sizeof(T);
+    let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
     let removed = this.data[idx];
     moveBytes((this.data as usize) + (idx * esz) as usize, (this.data as usize) + ((idx + 1) * esz) as usize, (this.len - idx - 1) * esz);
     this.len -= 1;
@@ -210,7 +318,13 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
 
   truncate(newLen: isize): void {
     if (newLen >= 0 && newLen < this.len) {
-      if (this.elemOwner != ElemOwner.None || this.elemDtor != null) {
+      if (comptimeIsRefType<T>()) {
+        if (this.elemOwner != ElemOwner.None || this.elemDtor != null) {
+          for (let i = newLen; i < this.len; i += 1) {
+            this.releaseElem(i);
+          }
+        }
+      } else if (this.elemDtor != null) {
         for (let i = newLen; i < this.len; i += 1) {
           this.releaseElem(i);
         }
@@ -220,7 +334,13 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   }
 
   clear(): void {
-    if (this.elemOwner != ElemOwner.None || this.elemDtor != null) {
+    if (comptimeIsRefType<T>()) {
+      if (this.elemOwner != ElemOwner.None || this.elemDtor != null) {
+        for (let i: isize = 0; i < this.len; i += 1) {
+          this.releaseElem(i);
+        }
+      }
+    } else if (this.elemDtor != null) {
       for (let i: isize = 0; i < this.len; i += 1) {
         this.releaseElem(i);
       }
@@ -298,13 +418,9 @@ export class VectorIter<T> implements Iterator<T> {
     this.idx = 0;
   }
 
-  hasNext(): bool {
-    return this.idx < this.vec.len;
-  }
-
-  next(): T {
+  next(): T? {
     if (this.idx >= this.vec.len) {
-      panic("VectorIter.next: iterator exhausted" as u8*);
+      return null;
     }
     let val: T = this.vec.data[this.idx];
     this.idx += 1;
@@ -334,7 +450,8 @@ export function foldVector<T, U>(src: Vector<T>, init: U, f: (U, T) => U): U ret
 // Free function rather than a method so `Vector<T>` can hold non-ordered types like structs and classes.
 export function sortVector<T>(v: Vector<T>): void {
   if (v.len < 2) return;
-  let scratch = alloc((v.len as usize) * (sizeof(T) as usize)) as T*;
+  let esz: usize = (sizeof(usize) as usize) if comptimeIsRefType<T>() else (sizeof(T) as usize);
+  let scratch = alloc((v.len as usize) * esz) as T*;
   mergeSortRange<T>(v.data, scratch, 0, v.len);
 }
 

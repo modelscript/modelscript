@@ -5,8 +5,16 @@ import { exit } from "@modelscript/std/sys";
 import { StringView } from "@modelscript/std/text/string-view";
 import {
   AstNode,
+  CONTRACT_DECREASES,
+  CONTRACT_ENSURE,
+  CONTRACT_IMPLEMENTS,
+  CONTRACT_INVARIANT,
+  CONTRACT_REQUIRE,
+  DECL_FLAG_CALLABLE,
+  LET_FLAG_USING,
   NodeKind,
   appendChild,
+  makeBool,
   makeIdent,
   makeIdentView,
   makeInt,
@@ -16,9 +24,9 @@ import {
   makeTypeView,
   newNode,
 } from "../ir/ast";
-import { diagErrorAt } from "../diag";
+import { diagErrorAt, diagErrorAtFileId } from "../diag";
 import { cloneAstTree } from "../ir/clone";
-import { TK_AMP, TK_ANDAND, TK_BANG, TK_EQEQ, TK_GTE, TK_LT, TK_LTE, TK_MINUS, TK_NEQ, TK_OROR, TK_PLUSEQ } from "../parse/tokens";
+import { TK_AMP, TK_ANDAND, TK_BANG, TK_EQ, TK_EQEQ, TK_GTE, TK_LT, TK_LTE, TK_MINUS, TK_NEQ, TK_OROR, TK_PLUSEQ } from "../parse/tokens";
 import {
   EnumVariantInfo,
   elaborateEntity,
@@ -52,6 +60,18 @@ import {
 import { setLastCellBoxedFn } from "./exprs";
 import { lowerReactiveStmt } from "./reactive";
 import { lowerAsyncFunctions } from "./async";
+import {
+  VERIFY_MODE_OFF,
+  getVerifyMode,
+  isConstTrueContractExpr,
+  validateAndInheritContracts,
+} from "../passes/contracts";
+import {
+  checkResourcesAndLocalAwait,
+  findResourceCleanupMethod,
+  isClosesMethodOnType,
+} from "../passes/resources";
+import { captureLeanFromProgram } from "../emit/lean";
 
 function isTupleTypeNode(tp: AstNode?): bool {
   if (tp == null) return false;
@@ -283,6 +303,476 @@ function rewriteOldCalls(elab: Elaborator, expr: AstNode?, entryBlk: AstNode): v
   }
 }
 
+class ContractListBox {
+  head: AstNode?;
+  tail: AstNode?;
+  constructor() {
+    this.head = null;
+    this.tail = null;
+  }
+  push(n: AstNode): void {
+    n.next = null;
+    let t = this.tail;
+    if (t == null) this.head = n;
+    else t.next = n;
+    this.tail = n;
+  }
+}
+
+function findCallableTraitByName(prog: AstNode, name: StringView): AstNode? {
+  let cur = prog.firstChild;
+  while (cur != null) {
+    if (cur.kind == NodeKind.Trait && (cur.op & DECL_FLAG_CALLABLE) != 0 && cur.hasName(name)) {
+      return cur;
+    }
+    cur = cur.next;
+  }
+  return null;
+}
+
+function substTypeArgsInNode(ty: AstNode?, tParams: AstNode?, tArgs: AstNode?): AstNode? {
+  if (ty == null) return null;
+  let cloned = cloneAstTree(ty, 0);
+  if (cloned == null) return null;
+  if (tParams == null || tArgs == null) return cloned;
+  if (cloned.kind == NodeKind.TypeNamed && cloned.firstChild == null) {
+    let tp: AstNode? = tParams;
+    let ta: AstNode? = tArgs;
+    while (tp != null && ta != null) {
+      if (cloned.hasName(tp.nameView())) {
+        let rep = cloneAstTree(ta, 0);
+        if (rep != null) return rep;
+      }
+      tp = tp.next;
+      ta = ta.next;
+    }
+  }
+  let ch = cloned.firstChild;
+  let prev: AstNode? = null;
+  while (ch != null) {
+    let nxt = ch.next;
+    let sub = substTypeArgsInNode(ch, tParams, tArgs);
+    if (sub != null) {
+      sub.next = nxt;
+      if (prev == null) cloned.firstChild = sub;
+      else prev.next = sub;
+      prev = sub;
+    } else {
+      prev = ch;
+    }
+    ch = nxt;
+  }
+  if (cloned.right != null) {
+    cloned.right = substTypeArgsInNode(cloned.right, tParams, tArgs);
+  }
+  return cloned;
+}
+
+function rewriteCallableTypeRef(prog: AstNode, ty: AstNode?): void {
+  if (ty == null) return;
+  if (ty.kind != NodeKind.TypeNamed) return;
+  // Recurse into generic args / return slot first
+  let ch = ty.firstChild;
+  while (ch != null) {
+    rewriteCallableTypeRef(prog, ch);
+    ch = ch.next;
+  }
+  if (ty.right != null) rewriteCallableTypeRef(prog, ty.right);
+
+  let tr = findCallableTraitByName(prog, ty.nameView());
+  if (tr == null) return;
+
+  let tArgs = ty.firstChild;
+  let tParams = tr.left;
+  ty.namePtr = "Fn" as usize;
+  ty.nameLen = 2;
+  ty.firstChild = null;
+  ty.right = null;
+  let pCur = tr.firstChild;
+  while (pCur != null) {
+    let ptn = pCur.typeNode;
+    if (ptn != null) {
+      let sub = substTypeArgsInNode(ptn, tParams, tArgs);
+      if (sub != null) {
+        rewriteCallableTypeRef(prog, sub);
+        appendChild(ty, sub);
+      }
+    }
+    pCur = pCur.next;
+  }
+  if (tr.extra != null) {
+    let rSub = substTypeArgsInNode(tr.extra, tParams, tArgs);
+    if (rSub != null) {
+      rewriteCallableTypeRef(prog, rSub);
+      ty.right = rSub;
+    }
+  } else {
+    ty.right = makeType("void" as usize, 4, ty.line, ty.col);
+  }
+}
+
+function lowerContractItemToGuard(item: AstNode): AstNode {
+  let k = item.kind;
+  if (k == NodeKind.ExprStmt) {
+    let ex = item.left;
+    if (ex != null) return makeContractGuard(ex, item.line, item.col);
+    return newNode(NodeKind.Block, item.line, item.col);
+  }
+  if (k == NodeKind.Block) {
+    let out = newNode(NodeKind.Block, item.line, item.col);
+    let c = item.firstChild;
+    while (c != null) {
+      let nxt = c.next;
+      c.next = null;
+      appendChild(out, lowerContractItemToGuard(c));
+      c = nxt;
+    }
+    return out;
+  }
+  if (k == NodeKind.If) {
+    if (item.right != null) item.right = lowerContractItemToGuard(item.right);
+    if (item.extra != null) item.extra = lowerContractItemToGuard(item.extra);
+    return item;
+  }
+  if (k == NodeKind.While || k == NodeKind.ForIn) {
+    if (item.right != null) item.right = lowerContractItemToGuard(item.right);
+    return item;
+  }
+  if (k == NodeKind.For) {
+    if (item.firstChild != null) item.firstChild = lowerContractItemToGuard(item.firstChild);
+    return item;
+  }
+  return item;
+}
+
+function makeContractGuardFromNode(c: AstNode): AstNode? {
+  if (getVerifyMode() == VERIFY_MODE_OFF) return makeEmptyBlock(c.line, c.col);
+  let payload = c.left;
+  if (payload == null) return null;
+  let cloned = cloneAstTree(payload, 0);
+  if (cloned == null) return null;
+  if (c.intVal == 1) {
+    return lowerContractItemToGuard(cloned);
+  }
+  if (isConstTrueContractExpr(cloned)) {
+    return makeEmptyBlock(c.line, c.col);
+  }
+  return makeContractGuard(cloned, c.line, c.col);
+}
+
+function makeEmptyBlock(line: i32, col: i32): AstNode {
+  return newNode(NodeKind.Block, line, col);
+}
+
+function makeAssignBoolStmt(name: StringView, val: i32, line: i32, col: i32): AstNode {
+  let asgn = newNode(NodeKind.Assign, line, col);
+  asgn.op = TK_EQ;
+  asgn.left = makeIdentView(name, line, col);
+  asgn.right = makeBool(val, line, col);
+  let es = newNode(NodeKind.ExprStmt, line, col);
+  es.left = asgn;
+  return es;
+}
+
+function elideUsingInStmt(
+  prog: AstNode,
+  stmt: AstNode?,
+  varName: StringView,
+  typeName: StringView,
+  ownName: StringView,
+  depth: i32
+): void {
+  if (stmt == null || depth > 64) return;
+  let k = stmt.kind;
+  if (k == NodeKind.Lambda) return;
+  if (k == NodeKind.Block) {
+    let prev: AstNode? = null;
+    let c = stmt.firstChild;
+    while (c != null) {
+      let nxt = c.next;
+      if (c.kind == NodeKind.ExprStmt && c.left != null && c.left.kind == NodeKind.Call) {
+        let cal = c.left.left;
+        if (cal != null && cal.kind == NodeKind.Member) {
+          let cl = cal.left;
+          if (cl != null && cl.kind == NodeKind.Ident && cl.hasName(varName) &&
+              isClosesMethodOnType(prog, typeName, cal.nameView())) {
+            let clearStmt = makeAssignBoolStmt(ownName, 0, c.line, c.col);
+            clearStmt.next = c;
+            if (prev == null) stmt.firstChild = clearStmt;
+            else prev.next = clearStmt;
+            prev = c;
+            c = nxt;
+            continue;
+          }
+        }
+      }
+      elideUsingInStmt(prog, c, varName, typeName, ownName, depth + 1);
+      prev = c;
+      c = nxt;
+    }
+    return;
+  }
+  if (k == NodeKind.If) {
+    elideUsingInStmt(prog, stmt.right, varName, typeName, ownName, depth + 1);
+    elideUsingInStmt(prog, stmt.extra, varName, typeName, ownName, depth + 1);
+    return;
+  }
+  if (k == NodeKind.While || k == NodeKind.ForIn) {
+    elideUsingInStmt(prog, stmt.right, varName, typeName, ownName, depth + 1);
+    return;
+  }
+  if (k == NodeKind.For) {
+    elideUsingInStmt(prog, stmt.firstChild, varName, typeName, ownName, depth + 1);
+  }
+}
+
+function elideUsingInSiblings(
+  prog: AstNode,
+  start: AstNode?,
+  varName: StringView,
+  typeName: StringView,
+  ownName: StringView
+): void {
+  let prev: AstNode? = null;
+  let cur = start;
+  while (cur != null) {
+    let nxt = cur.next;
+    if (cur.kind == NodeKind.ExprStmt && cur.left != null && cur.left.kind == NodeKind.Call) {
+      let cal = cur.left.left;
+      if (cal != null && cal.kind == NodeKind.Member) {
+        let cl = cal.left;
+        if (cl != null && cl.kind == NodeKind.Ident && cl.hasName(varName) &&
+            isClosesMethodOnType(prog, typeName, cal.nameView())) {
+          let clearStmt = makeAssignBoolStmt(ownName, 0, cur.line, cur.col);
+          // Splice clearStmt right after `prev` (safe because `cur` is preceded by `defer` or another stmt)
+          clearStmt.next = cur;
+          if (prev != null) prev.next = clearStmt;
+          prev = cur;
+          cur = nxt;
+          continue;
+        }
+      }
+    }
+    elideUsingInStmt(prog, cur, varName, typeName, ownName, 0);
+    prev = cur;
+    cur = nxt;
+  }
+}
+
+function replaceNodeWithBlock(target: AstNode, replacement: AstNode): void {
+  target.kind = NodeKind.Block;
+  target.op = 0;
+  target.intVal = 0;
+  target.left = null;
+  target.right = null;
+  target.extra = null;
+  target.firstChild = null;
+  if (replacement.kind == NodeKind.Block) {
+    target.firstChild = replacement.firstChild;
+  } else {
+    appendChild(target, replacement);
+  }
+}
+
+function extractInBodyContracts(stmt: AstNode?, ensBox: ContractListBox): void {
+  if (stmt == null) return;
+  let k = stmt.kind;
+  if (k == NodeKind.Lambda) return;
+  if (k == NodeKind.Contract) {
+    let op = stmt.op;
+    if (op == CONTRACT_REQUIRE || op == CONTRACT_INVARIANT) {
+      let g = makeContractGuardFromNode(stmt);
+      if (g != null) replaceNodeWithBlock(stmt, g);
+      else replaceNodeWithBlock(stmt, makeEmptyBlock(stmt.line, stmt.col));
+      return;
+    }
+    if (op == CONTRACT_ENSURE) {
+      let copy = newNode(NodeKind.Contract, stmt.line, stmt.col);
+      copy.op = CONTRACT_ENSURE;
+      copy.intVal = stmt.intVal;
+      copy.left = stmt.left;
+      ensBox.push(copy);
+      replaceNodeWithBlock(stmt, makeEmptyBlock(stmt.line, stmt.col));
+      return;
+    }
+    if (op == CONTRACT_DECREASES) {
+      // Preserve expression for typechecking with zero runtime cost (`opt.ms` prunes `if (false)`).
+      let ex = stmt.left;
+      if (ex != null) {
+        let deadIf = newNode(NodeKind.If, stmt.line, stmt.col);
+        deadIf.left = makeBool(0, stmt.line, stmt.col);
+        let deadBlk = newNode(NodeKind.Block, stmt.line, stmt.col);
+        let es = newNode(NodeKind.ExprStmt, stmt.line, stmt.col);
+        es.left = ex;
+        appendChild(deadBlk, es);
+        deadIf.right = deadBlk;
+        replaceNodeWithBlock(stmt, deadIf);
+      } else {
+        replaceNodeWithBlock(stmt, makeEmptyBlock(stmt.line, stmt.col));
+      }
+      return;
+    }
+    return;
+  }
+  if (k == NodeKind.Block) {
+    let c = stmt.firstChild;
+    while (c != null) {
+      extractInBodyContracts(c, ensBox);
+      c = c.next;
+    }
+    return;
+  }
+  if (k == NodeKind.If || k == NodeKind.ComptimeIf) {
+    extractInBodyContracts(stmt.right, ensBox);
+    extractInBodyContracts(stmt.extra, ensBox);
+    return;
+  }
+  if (k == NodeKind.While || k == NodeKind.ForIn || k == NodeKind.With) {
+    extractInBodyContracts(stmt.right, ensBox);
+    return;
+  }
+  if (k == NodeKind.For) {
+    extractInBodyContracts(stmt.firstChild, ensBox);
+    return;
+  }
+  if (k == NodeKind.Match) {
+    let arm = stmt.firstChild;
+    while (arm != null) {
+      extractInBodyContracts(arm.right, ensBox);
+      arm = arm.next;
+    }
+    return;
+  }
+  if (k == NodeKind.Try) {
+    extractInBodyContracts(stmt.left, ensBox);
+    extractInBodyContracts(stmt.right, ensBox);
+    return;
+  }
+}
+
+function isTypeFieldName(typeDecl: AstNode, name: StringView): bool {
+  let ch = typeDecl.firstChild;
+  while (ch != null) {
+    if (ch.kind == NodeKind.Field && ch.hasName(name)) return true;
+    ch = ch.next;
+  }
+  return false;
+}
+
+function rewriteFieldIdentsToThis(node: AstNode?, typeDecl: AstNode, depth: i32): void {
+  if (node == null || depth > 128) return;
+  let k = node.kind;
+  if (k == NodeKind.Lambda) return;
+  if (k == NodeKind.Ident) {
+    let nv = node.nameView();
+    if (isTypeFieldName(typeDecl, nv)) {
+      node.kind = NodeKind.Member;
+      node.left = makeIdent("this" as usize, 4, node.line, node.col);
+      node.right = null;
+      node.op = 0;
+    }
+    return;
+  }
+  if (k == NodeKind.Member) {
+    rewriteFieldIdentsToThis(node.left, typeDecl, depth + 1);
+    return;
+  }
+  if (k == NodeKind.Call) {
+    rewriteFieldIdentsToThis(node.left, typeDecl, depth + 1);
+    let arg = node.firstChild;
+    while (arg != null) {
+      rewriteFieldIdentsToThis(arg, typeDecl, depth + 1);
+      arg = arg.next;
+    }
+    return;
+  }
+  rewriteFieldIdentsToThis(node.left, typeDecl, depth + 1);
+  rewriteFieldIdentsToThis(node.right, typeDecl, depth + 1);
+  rewriteFieldIdentsToThis(node.extra, typeDecl, depth + 1);
+  let ch = node.firstChild;
+  while (ch != null) {
+    rewriteFieldIdentsToThis(ch, typeDecl, depth + 1);
+    ch = ch.next;
+  }
+}
+
+function injectTypeInvariants(typeDecl: AstNode): void {
+  let reqBox = new ContractListBox();
+  let prev: AstNode? = null;
+  let cur = typeDecl.firstChild;
+  while (cur != null) {
+    let nxt = cur.next;
+    if (cur.kind == NodeKind.Contract && cur.op == CONTRACT_REQUIRE) {
+      if (prev == null) typeDecl.firstChild = nxt;
+      else prev.next = nxt;
+      reqBox.push(cur);
+    } else {
+      prev = cur;
+    }
+    cur = nxt;
+  }
+  if (reqBox.head == null) return;
+  let ctor: AstNode? = null;
+  cur = typeDecl.firstChild;
+  while (cur != null) {
+    if (cur.kind == NodeKind.Fn && cur.hasName(StringView.fromCString("constructor" as usize))) {
+      ctor = cur;
+      break;
+    }
+    cur = cur.next;
+  }
+  if (ctor == null || ctor.right == null) return;
+  let body = ctor.right;
+  if (body == null) return;
+  let rc = reqBox.head;
+  while (rc != null) {
+    let g = makeContractGuardFromNode(rc);
+    if (g != null) {
+      rewriteFieldIdentsToThis(g, typeDecl, 0);
+      appendChild(body, g);
+    }
+    rc = rc.next;
+  }
+}
+
+function cloneContractWithParamSubst(c: AstNode, traitParams: AstNode?, fnParams: AstNode?): AstNode? {
+  let cloned = cloneAstTree(c.left, 0);
+  if (cloned == null) return null;
+  let tp = traitParams;
+  let fp = fnParams;
+  while (tp != null && fp != null) {
+    let tName = tp.nameView();
+    let fName = fp.nameView();
+    if (!tName.equals(fName)) {
+      let sub = cloneAstSubstIdent(
+        cloned,
+        tName.data as usize,
+        tName.len as i32,
+        fName.data as usize,
+        fName.len as i32
+      );
+      if (sub != null) cloned = sub;
+    }
+    tp = tp.next;
+    fp = fp.next;
+  }
+  let res = newNode(NodeKind.Contract, c.line, c.col);
+  res.op = c.op;
+  res.intVal = c.intVal;
+  res.left = cloned;
+  return res;
+}
+
+function countParams(p: AstNode?): i32 {
+  let n = 0;
+  let cur = p;
+  while (cur != null) {
+    n += 1;
+    cur = cur.next;
+  }
+  return n;
+}
+
 function rewriteReturnsForEnsures(stmt: AstNode?, ensHead: AstNode): void {
   if (stmt == null) return;
   let k = stmt.kind;
@@ -301,10 +791,8 @@ function rewriteReturnsForEnsures(stmt: AstNode?, ensHead: AstNode): void {
       appendChild(stmt, resLet);
       let ec: AstNode? = ensHead;
       while (ec != null) {
-        let clonedCond = cloneAstTree(ec.left, 0);
-        if (clonedCond != null) {
-          appendChild(stmt, makeContractGuard(clonedCond, ec.line, ec.col));
-        }
+        let guard = makeContractGuardFromNode(ec);
+        if (guard != null) appendChild(stmt, guard);
         ec = ec.next;
       }
       let newRet = newNode(NodeKind.Return, ln, cl);
@@ -313,10 +801,8 @@ function rewriteReturnsForEnsures(stmt: AstNode?, ensHead: AstNode): void {
     } else {
       let ec: AstNode? = ensHead;
       while (ec != null) {
-        let clonedCond = cloneAstTree(ec.left, 0);
-        if (clonedCond != null) {
-          appendChild(stmt, makeContractGuard(clonedCond, ec.line, ec.col));
-        }
+        let guard = makeContractGuardFromNode(ec);
+        if (guard != null) appendChild(stmt, guard);
         ec = ec.next;
       }
       let newRet = newNode(NodeKind.Return, ln, cl);
@@ -368,26 +854,21 @@ function rewriteReturnsForEnsures(stmt: AstNode?, ensHead: AstNode): void {
 export extend Elaborator {
   lowerFnContracts(fn: AstNode): void {
     let body = fn.right;
-    if (body == null || fn.typeNode == null) return;
+    if (body == null) return;
     let keepHead: AstNode? = null;
     let keepTail: AstNode? = null;
-    let reqHead: AstNode? = null;
-    let reqTail: AstNode? = null;
-    let ensHead: AstNode? = null;
-    let ensTail: AstNode? = null;
+    let reqBox = new ContractListBox();
+    let ensBox = new ContractListBox();
+
     let cur: AstNode? = fn.typeNode;
     while (cur != null) {
       let nxt = cur.next;
       cur.next = null;
       if (cur.kind == NodeKind.Contract) {
-        if (cur.op == 0) {
-          if (reqTail == null) reqHead = cur;
-          else reqTail.next = cur;
-          reqTail = cur;
-        } else {
-          if (ensTail == null) ensHead = cur;
-          else ensTail.next = cur;
-          ensTail = cur;
+        if (cur.op == CONTRACT_REQUIRE) {
+          reqBox.push(cur);
+        } else if (cur.op == CONTRACT_ENSURE) {
+          ensBox.push(cur);
         }
       } else {
         if (keepTail == null) keepHead = cur;
@@ -397,32 +878,35 @@ export extend Elaborator {
       cur = nxt;
     }
     fn.typeNode = keepHead;
-    if (reqHead == null && ensHead == null) return;
+
+    // Collect in-body `require` / `ensure` / `invariant` / `decreases`
+    extractInBodyContracts(body, ensBox);
+
+    if (reqBox.head == null && ensBox.head == null) return;
 
     let entryBlk = newNode(NodeKind.Block, fn.line, fn.col);
-    let rc: AstNode? = reqHead;
+    let rc: AstNode? = reqBox.head;
     while (rc != null) {
-      let rCond = rc.left;
-      if (rCond != null) {
-        appendChild(entryBlk, makeContractGuard(rCond, rc.line, rc.col));
-      }
+      let guard = makeContractGuardFromNode(rc);
+      if (guard != null) appendChild(entryBlk, guard);
       rc = rc.next;
     }
-    if (ensHead != null) {
+    if (ensBox.head != null) {
       let isVoidFn = (fn.extra != null && isElabVoidTypeNode(fn.extra)) || (fn.extra == null && !this.blockHasReturn(body));
-      let ec: AstNode? = ensHead;
+      let ec: AstNode? = ensBox.head;
       while (ec != null) {
         rewriteOldCalls(this, ec.left, entryBlk);
         ec = ec.next;
       }
-      rewriteReturnsForEnsures(body, ensHead);
+      let ensH = ensBox.head;
+      if (ensH != null) {
+        rewriteReturnsForEnsures(body, ensH);
+      }
       if (isVoidFn) {
-        let ec2: AstNode? = ensHead;
+        let ec2: AstNode? = ensBox.head;
         while (ec2 != null) {
-          let clonedCond = cloneAstTree(ec2.left, 0);
-          if (clonedCond != null) {
-            appendChild(body, makeContractGuard(clonedCond, ec2.line, ec2.col));
-          }
+          let guard = makeContractGuardFromNode(ec2);
+          if (guard != null) appendChild(body, guard);
           ec2 = ec2.next;
         }
       }
@@ -1561,7 +2045,7 @@ export extend Elaborator {
     let iterNodePre = node.left;
     let iterElemTy: AstNode? = null;
     let iterTyPre: AstNode? = null;
-    let iterProtoMode = 0; // 0 = built-in/fast-path, 1 = Iterator (hasNext/next), 2 = Iterable (.iter())
+    let iterProtoMode = 0; // 0 = built-in/fast-path, 1 = Iterator (next(): T?), 2 = Iterable (.iter())
     if (iterNodePre != null) {
       if (iterNodePre.kind == NodeKind.Range) {
         iterElemTy = makeType("i32" as usize, 3, node.line, node.col);
@@ -1584,14 +2068,20 @@ export extend Elaborator {
           } else if (!isFastPathForInTypeName(preTy.nameView())) {
             let preDecl = findTypeDeclByName(this.prog, preTy.nameView());
             if (preDecl != null) {
-              let hnFn = findMethodOnTypeDecl(this.prog, preDecl, StringView.fromCString("hasNext" as usize));
               let nxFn = findMethodOnTypeDecl(this.prog, preDecl, StringView.fromCString("next" as usize));
-              if (hnFn != null && nxFn != null) {
-                iterProtoMode = 1;
-                if (nxFn.extra != null) {
-                  iterElemTy = substTypeParamsNode(nxFn.extra, preDecl.left, preTy.firstChild, 0);
+              if (nxFn != null && nxFn.extra != null) {
+                let rawNextRet = substTypeParamsNode(nxFn.extra, preDecl.left, preTy.firstChild, 0);
+                if (
+                  rawNextRet != null &&
+                  rawNextRet.kind == NodeKind.TypeNamed &&
+                  rawNextRet.firstChild != null &&
+                  rawNextRet.hasName(StringView.fromCString("opt" as usize))
+                ) {
+                  iterProtoMode = 1;
+                  iterElemTy = cloneAstSubstIdent(rawNextRet.firstChild, 0, 0, 0, 0);
                 }
-              } else {
+              }
+              if (iterProtoMode == 0) {
                 let itFn = findMethodOnTypeDecl(this.prog, preDecl, StringView.fromCString("iter" as usize));
                 if (itFn != null) {
                   iterProtoMode = 2;
@@ -1602,7 +2092,15 @@ export extend Elaborator {
                       if (itDecl != null) {
                         let itNxFn = findMethodOnTypeDecl(this.prog, itDecl, StringView.fromCString("next" as usize));
                         if (itNxFn != null && itNxFn.extra != null) {
-                          iterElemTy = substTypeParamsNode(itNxFn.extra, itDecl.left, itRetTy.firstChild, 0);
+                          let rawItNextRet = substTypeParamsNode(itNxFn.extra, itDecl.left, itRetTy.firstChild, 0);
+                          if (
+                            rawItNextRet != null &&
+                            rawItNextRet.kind == NodeKind.TypeNamed &&
+                            rawItNextRet.firstChild != null &&
+                            rawItNextRet.hasName(StringView.fromCString("opt" as usize))
+                          ) {
+                            iterElemTy = cloneAstSubstIdent(rawItNextRet.firstChild, 0, 0, 0, 0);
+                          }
                         }
                       }
                     }
@@ -1726,10 +2224,11 @@ export extend Elaborator {
       node.firstChild = hoistBlk.firstChild;
       return;
     }
-    // Iterator / Iterable protocol (`hasNext()`/`next()` or `.iter()`, including `HashMap<K, V>`)
+    // Iterator / Iterable protocol (`next(): T?` or `.iter()`, including `HashMap<K, V>`)
     if (iterProtoMode == 1 || iterProtoMode == 2) {
       let tid = this.freshCompTempId();
       let itName = makeElabTempName('f', 'i', 't', tid); // _fit_N
+      let nxName = makeElabTempName('n', 'x', 't', tid); // _nxt_N
       let initExpr: AstNode = iterNode;
       if (iterProtoMode == 2) {
         let iterMem = newNode(NodeKind.Member, node.line, node.col);
@@ -1742,13 +2241,6 @@ export extend Elaborator {
       }
       appendChild(hoistBlk, makeLetView(itName, initExpr, node.line, node.col));
 
-      let hnMem = newNode(NodeKind.Member, node.line, node.col);
-      hnMem.left = makeIdentView(itName, node.line, node.col);
-      hnMem.namePtr = "hasNext" as usize;
-      hnMem.nameLen = 7;
-      let hnCall = newNode(NodeKind.Call, node.line, node.col);
-      hnCall.left = hnMem;
-
       let nxMem = newNode(NodeKind.Member, node.line, node.col);
       nxMem.left = makeIdentView(itName, node.line, node.col);
       nxMem.namePtr = "next" as usize;
@@ -1757,13 +2249,27 @@ export extend Elaborator {
       nxCall.left = nxMem;
 
       let bodyBlk = newNode(NodeKind.Block, node.line, node.col);
-      this.emitForInElemBindings(node, bodyBlk, nxCall, iterElemTy, tid);
+      appendChild(bodyBlk, makeLetView(nxName, nxCall, node.line, node.col));
+
+      let nullCmp = makeElabBin(
+        TK_EQEQ,
+        makeIdentView(nxName, node.line, node.col),
+        newNode(NodeKind.Null, node.line, node.col),
+        node.line,
+        node.col
+      );
+      let ifBreak = newNode(NodeKind.If, node.line, node.col);
+      ifBreak.left = nullCmp;
+      ifBreak.right = newNode(NodeKind.Break, node.line, node.col);
+      appendChild(bodyBlk, ifBreak);
+
+      this.emitForInElemBindings(node, bodyBlk, makeIdentView(nxName, node.line, node.col), iterElemTy, tid);
       appendChild(bodyBlk, node.right);
 
       let wNode = newNode(NodeKind.While, node.line, node.col);
       wNode.extPtr = node.extPtr;
       wNode.extLen = node.extLen;
-      wNode.left = hnCall;
+      wNode.left = makeBool(1, node.line, node.col);
       wNode.right = bodyBlk;
       appendChild(hoistBlk, wNode);
 
@@ -1895,6 +2401,68 @@ export extend Elaborator {
     node.firstChild = hoistBlk.firstChild;
   }
 
+  inferUsingTypeName(stmt: AstNode): StringView {
+    let tn = stmt.typeNode;
+    if (tn != null && tn.kind == NodeKind.TypeNamed) return tn.nameView();
+    let rhs = stmt.right;
+    if (rhs == null) return StringView.new(0, 0);
+    if (rhs.kind == NodeKind.NewExpr && rhs.typeNode != null && rhs.typeNode.kind == NodeKind.TypeNamed) {
+      return rhs.typeNode.nameView();
+    }
+    if (rhs.kind == NodeKind.RecordLit && rhs.left != null) {
+      return rhs.left.nameView();
+    }
+    if (rhs.kind == NodeKind.Call && rhs.left != null) {
+      let cal = rhs.left;
+      if (cal.kind == NodeKind.Member && cal.left != null && cal.left.kind == NodeKind.Ident) {
+        let joined = joinMethodName(cal.left.nameView(), cal.nameView());
+        let fn = findFnByName(this.prog, joined);
+        if (fn != null && fn.extra != null && fn.extra.kind == NodeKind.TypeNamed) {
+          return fn.extra.nameView();
+        }
+      } else if (cal.kind == NodeKind.Ident) {
+        let fn = findFnByName(this.prog, cal.nameView());
+        if (fn != null && fn.extra != null && fn.extra.kind == NodeKind.TypeNamed) {
+          return fn.extra.nameView();
+        }
+      }
+    }
+    return StringView.new(0, 0);
+  }
+
+  lowerCallableTypesInDecl(node: AstNode?, depth: i32): void {
+    let p = node;
+    while (p != null && depth < 128) {
+      let k = p.kind;
+      if (k == NodeKind.Trait || k == NodeKind.Contract) {
+        p = p.next;
+        continue;
+      }
+      if (k == NodeKind.TypeNamed) {
+        rewriteCallableTypeRef(this.prog, p);
+        p = p.next;
+        continue;
+      }
+      if (p.typeNode != null && p.typeNode.kind == NodeKind.TypeNamed) {
+        rewriteCallableTypeRef(this.prog, p.typeNode);
+      }
+      if (p.extra != null && p.extra.kind == NodeKind.TypeNamed) {
+        rewriteCallableTypeRef(this.prog, p.extra);
+      }
+      if (p.throwsType != null && p.throwsType.kind == NodeKind.TypeNamed) {
+        rewriteCallableTypeRef(this.prog, p.throwsType);
+      }
+      if (p.firstChild != null) this.lowerCallableTypesInDecl(p.firstChild, depth + 1);
+      if (p.right != null && (k == NodeKind.Fn || k == NodeKind.Block || k == NodeKind.If || k == NodeKind.While || k == NodeKind.ForIn || k == NodeKind.Lambda)) {
+        this.lowerCallableTypesInDecl(p.right, depth + 1);
+      }
+      if (p.left != null && (k == NodeKind.Lambda || k == NodeKind.Cast || k == NodeKind.Call)) {
+        this.lowerCallableTypesInDecl(p.left, depth + 1);
+      }
+      p = p.next;
+    }
+  }
+
   lowerStmtBlock(node: AstNode): void {
     let savedLoc = this.localHead;
     let prev: AstNode? = null;
@@ -1903,6 +2471,10 @@ export extend Elaborator {
       let nxt = ch.next;
       let ck = ch.kind;
       let cLeft = ch.left;
+      let isUsing = ck == NodeKind.Let && (ch.op & LET_FLAG_USING) != 0;
+      if (isUsing) {
+        ch.op = ch.op & (~LET_FLAG_USING);
+      }
       let isOptStmt = ck == NodeKind.ExprStmt && cLeft != null && this.isOptChainExpr(cLeft);
       if (
         !isOptStmt &&
@@ -1930,6 +2502,44 @@ export extend Elaborator {
         }
       }
       this.lowerStmtNode(ch);
+      if (isUsing && ch.kind == NodeKind.Let) {
+        let uType = this.inferUsingTypeName(ch);
+        let cleanup = findResourceCleanupMethod(this.prog, uType) if uType.len > 0 else StringView.new(0, 0);
+        if (cleanup.len > 0) {
+          let tid = this.freshCompTempId();
+          let ownName = makeElabDoubleTempName('u', 'o', tid);
+          let ownLet = makeLetView(ownName, makeBool(1, ch.line, ch.col), ch.line, ch.col);
+          // Alias the handle like `raii.ms` (`__raiiN`) so explicit `@closes` calls on the
+          // user variable do not trigger a false `Use of consumed value` inside the guarded defer.
+          let refName = makeElabDoubleTempName('u', 'r', tid);
+          let refLet = makeLetView(refName, makeIdentView(ch.nameView(), ch.line, ch.col), ch.line, ch.col);
+
+          let idRecv = makeIdentView(refName, ch.line, ch.col);
+          let mem = newNode(NodeKind.Member, ch.line, ch.col);
+          mem.left = idRecv;
+          mem.setNameView(cleanup);
+          let callNode = newNode(NodeKind.Call, ch.line, ch.col);
+          callNode.left = mem;
+          let exStmt = newNode(NodeKind.ExprStmt, ch.line, ch.col);
+          exStmt.left = callNode;
+          let thenBlk = newNode(NodeKind.Block, ch.line, ch.col);
+          appendChild(thenBlk, exStmt);
+          let guardIf = newNode(NodeKind.If, ch.line, ch.col);
+          guardIf.left = makeIdentView(ownName, ch.line, ch.col);
+          guardIf.right = thenBlk;
+          let defNode = newNode(NodeKind.Defer, ch.line, ch.col);
+          defNode.left = guardIf;
+
+          ch.next = ownLet;
+          ownLet.next = refLet;
+          refLet.next = defNode;
+          defNode.next = nxt;
+          elideUsingInSiblings(this.prog, defNode, ch.nameView(), uType, ownName);
+          prev = defNode;
+          ch = nxt;
+          continue;
+        }
+      }
       if (ck == NodeKind.Let && ch.kind == NodeKind.Block) {
         let sFirst = ch.firstChild;
         if (sFirst != null) {
@@ -2334,6 +2944,9 @@ export extend Elaborator {
       cur = cur.next;
     }
 
+    // Rewrite callable `interface Foo(...)` type references into `Fn` types before method hoisting / monomorphization
+    this.lowerCallableTypesInDecl(prog.firstChild, 0);
+
     cur = prog.firstChild;
     while (cur != null) {
       let nxt = cur.next;
@@ -2350,7 +2963,8 @@ export extend Elaborator {
           elaborateEntity(prog, cur, 0);
         }
         if ((cur.kind == NodeKind.Struct || cur.kind == NodeKind.Class) && cur.left != null) {
-          // Defer hoisting generic struct/class methods until after monomorphization
+          // Generic types defer `hoistMethods` until monomorphization; inject constructor invariants here.
+          injectTypeInvariants(cur);
         } else {
           hoistMethods(prog, cur);
         }
@@ -2375,6 +2989,16 @@ export extend Elaborator {
 
     // Synthesize default interface methods for implementing structs/classes before lowering function bodies
     synthesizeDefaultInterfaceMethods(prog);
+
+    // Validate object vs. callable interface kind, inherit interface contracts & invariants,
+    // enforce Liskov precondition rules, and attach class/struct invariants to constructors & public methods.
+    validateAndInheritContracts(prog);
+
+    // Capture opt-in Lean 4 output while `require`/`ensure`/`invariant`/`decreases` AST nodes are intact.
+    captureLeanFromProgram(prog);
+
+    // Enforce `@local` across-`await` and `@resource` definite-close before async & statement lowering.
+    checkResourcesAndLocalAwait(prog);
 
     // Lower function contracts (`requires`/`ensures`) BEFORE async lowering so `ensures` checks the user return type rather than `Foo__Future`
     cur = prog.firstChild;

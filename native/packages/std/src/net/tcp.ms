@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // TCP streams and listeners over WASI sockets (`throws Error`).
 import { Error, ErrorKind } from "@modelscript/std/core/error";
-import { ShutdownHow, acceptConnection, receiveSocket, sendSocket, shutdownSocket } from "@modelscript/std/sys/pal/wasi-net";
+import { ShutdownHow, acceptConnection, bindTcp, connectTcp, getSocketLocalPort, receiveSocket, sendSocket, shutdownSocket } from "@modelscript/std/sys/pal/wasi-net";
 import { Descriptor, INVALID_DESCRIPTOR, closeDescriptor } from "@modelscript/std/sys/pal";
 import { InputStream, OutputStream } from "@modelscript/std/io/stream";
 import { SocketAddress } from "@modelscript/std/net/address";
 
+@resource
 export class TcpStream implements InputStream, OutputStream {
   private descriptor: Descriptor;
 
@@ -13,7 +14,8 @@ export class TcpStream implements InputStream, OutputStream {
     this.descriptor = descriptor;
   }
 
-  destructor() {
+  @closes("default")
+  dispose(): void {
     if ((this.descriptor as i32) >= 0) {
       shutdownSocket(this.descriptor as i32, ShutdownHow.Both);
       closeDescriptor(this.descriptor as i32);
@@ -22,7 +24,9 @@ export class TcpStream implements InputStream, OutputStream {
   }
 
   static connect(address: SocketAddress): TcpStream throws Error {
-    throw Error.new(ErrorKind.Unsupported, 0);
+    let fd = connectTcp(address.address, address.port);
+    if (fd < 0) throw Error.fromNegativeErrno(fd);
+    return new TcpStream(fd as Descriptor);
   }
 
   read(buffer: u8*, len: usize): i32 throws Error {
@@ -44,6 +48,7 @@ export class TcpStream implements InputStream, OutputStream {
     if (n < 0) throw Error.fromNegativeErrno(n);
   }
 
+  @closes
   close(): void throws Error {
     if ((this.descriptor as i32) < 0) return;
     let fd = this.descriptor as i32;
@@ -54,6 +59,7 @@ export class TcpStream implements InputStream, OutputStream {
   }
 }
 
+@resource
 export class TcpListener {
   private descriptor: Descriptor;
 
@@ -65,7 +71,8 @@ export class TcpListener {
     return new TcpListener(descriptor);
   }
 
-  destructor() {
+  @closes("default")
+  dispose(): void {
     if ((this.descriptor as i32) >= 0) {
       closeDescriptor(this.descriptor as i32);
       this.descriptor = INVALID_DESCRIPTOR;
@@ -73,7 +80,15 @@ export class TcpListener {
   }
 
   static bind(address: SocketAddress): TcpListener throws Error {
-    throw Error.new(ErrorKind.Unsupported, 0);
+    let fd = bindTcp(address.address, address.port, 128);
+    if (fd < 0) throw Error.fromNegativeErrno(fd);
+    return new TcpListener(fd as Descriptor);
+  }
+
+  localPort(): i32 throws Error {
+    let port = getSocketLocalPort(this.descriptor as i32);
+    if (port < 0) throw Error.fromNegativeErrno(port);
+    return port;
   }
 
   accept(): TcpStream throws Error {
@@ -82,6 +97,7 @@ export class TcpListener {
     return new TcpStream(fd as Descriptor);
   }
 
+  @closes
   close(): void throws Error {
     if ((this.descriptor as i32) < 0) return;
     let fd = this.descriptor as i32;

@@ -235,7 +235,7 @@ function scanFnScratchFlags(nodePtr: usize, depth: i32): i32 {
   if (k == NK_RECORD_LIT || k == NK_ARRAY_LIT || (k == NK_UNARY && n.op == 999)) {
     fl = fl | 1;
   }
-  if (k == NK_CALL && (n.resolvedIdx == -22 || n.resolvedIdx == -23 || n.resolvedIdx == -24 || n.resolvedIdx == -25)) {
+  if (k == NK_CALL && (n.resolvedIdx == -22 || n.resolvedIdx == -23 || n.resolvedIdx == -45 || n.resolvedIdx == -47 || n.resolvedIdx == -49)) {
     fl = fl | 4;
   }
   if (n.left != 0) fl = fl | scanFnScratchFlags(n.left, depth + 1);
@@ -820,8 +820,8 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       emitByte(b, 0x20); emitU32(b, st.casOldLocal); // local.get casOld
       return;
     }
-    if (node.resolvedIdx == -23 || node.resolvedIdx == -24 || node.resolvedIdx == -25) {
-      // Stage-0 single-threaded atomicAdd (-23) / atomicSub (-24) / atomicOr (-25): returns old value
+    if (node.resolvedIdx == -23 || node.resolvedIdx == -45 || node.resolvedIdx == -47 || node.resolvedIdx == -49) {
+      // Stage-0 single-threaded atomicAdd (-23) / atomicExchange (-45) / atomicOr (-47) / atomicSub (-49): returns old value
       let a0 = node.firstChild;
       let a1 = (a0 != 0 ? changetype<AstNode>(a0).next : 0);
       let a2 = (a1 != 0 ? changetype<AstNode>(a1).next : 0);
@@ -837,13 +837,71 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       emitByte(b, 0x28); emitU32(b, 2); emitU32(b, 0);
       emitByte(b, 0x21); emitU32(b, st.casOldLocal);
       emitByte(b, 0x20); emitU32(b, st.casPtrLocal);
-      emitByte(b, 0x20); emitU32(b, st.casOldLocal);
-      emitByte(b, 0x20); emitU32(b, st.casDesLocal);
-      if (node.resolvedIdx == -23) emitByte(b, 0x6a); // i32.add
-      else if (node.resolvedIdx == -24) emitByte(b, 0x6b); // i32.sub
-      else emitByte(b, 0x72); // i32.or
+      if (node.resolvedIdx == -45) {
+        emitByte(b, 0x20); emitU32(b, st.casDesLocal);
+      } else {
+        emitByte(b, 0x20); emitU32(b, st.casOldLocal);
+        emitByte(b, 0x20); emitU32(b, st.casDesLocal);
+        if (node.resolvedIdx == -23) emitByte(b, 0x6a); // i32.add
+        else if (node.resolvedIdx == -49) emitByte(b, 0x6b); // i32.sub
+        else emitByte(b, 0x72); // i32.or
+      }
       emitByte(b, 0x36); emitU32(b, 2); emitU32(b, 0); // i32.store
       emitByte(b, 0x20); emitU32(b, st.casOldLocal);
+      return;
+    }
+    if (node.resolvedIdx == -25 || node.resolvedIdx == -26) {
+      // Stage-0 atomicWait32(ptr, expected, timeout) (-25) / atomicNotify(ptr, count) (-26) -> drop args, emit i32.const 0
+      let ac = node.firstChild;
+      while (ac != 0) {
+        emitExpr(st, ac);
+        if (changetype<AstNode>(ac).resolvedType != TY_VOID) emitByte(b, 0x1a);
+        ac = changetype<AstNode>(ac).next;
+      }
+      emitByte(b, 0x41); emitI32(b, 0);
+      return;
+    }
+    if (node.resolvedIdx == -27) {
+      // Stage-0 threadYield() -> no-op
+      return;
+    }
+    if (node.resolvedIdx <= -140 && node.resolvedIdx >= -157) {
+      // Scalar hardware floating-point math intrinsics (f64: -140..-148, f32: -149..-157)
+      let isF32Math = node.resolvedIdx <= -149;
+      let mathOff = (isF32Math ? -149 - node.resolvedIdx : -140 - node.resolvedIdx);
+      let ac = node.firstChild;
+      while (ac != 0) {
+        emitExpr(st, ac);
+        let at = changetype<AstNode>(ac).resolvedType;
+        if (isF32Math && at == TY_F64) emitByte(b, 0xb6);
+        else if (!isF32Math && at == TY_F32) emitByte(b, 0xbb);
+        else if (isF32Math && at == TY_I32) emitByte(b, 0xb2);
+        else if (!isF32Math && at == TY_I32) emitByte(b, 0xb7);
+        ac = changetype<AstNode>(ac).next;
+      }
+      let op = 0;
+      if (isF32Math) {
+        if (mathOff == 0) op = 0x91;
+        else if (mathOff == 1) op = 0x8e;
+        else if (mathOff == 2) op = 0x8d;
+        else if (mathOff == 3) op = 0x90;
+        else if (mathOff == 4) op = 0x8f;
+        else if (mathOff == 5) op = 0x8b;
+        else if (mathOff == 6) op = 0x96;
+        else if (mathOff == 7) op = 0x97;
+        else op = 0x98;
+      } else {
+        if (mathOff == 0) op = 0x9f;
+        else if (mathOff == 1) op = 0x9c;
+        else if (mathOff == 2) op = 0x9b;
+        else if (mathOff == 3) op = 0x9e;
+        else if (mathOff == 4) op = 0x9d;
+        else if (mathOff == 5) op = 0x99;
+        else if (mathOff == 6) op = 0xa4;
+        else if (mathOff == 7) op = 0xa5;
+        else op = 0xa6;
+      }
+      emitByte(b, op);
       return;
     }
     if (node.resolvedIdx == -55) {

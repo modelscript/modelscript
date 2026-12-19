@@ -26,7 +26,8 @@ class Resource {
     this.val = val;
   }
 
-  destructor() {
+  @closes
+  close(): void {
     gDestroyedCount += 1;
     gLastDestroyedId = this.id;
   }
@@ -197,7 +198,8 @@ class GenericBox<T> {
   constructor(val: T) {
     this.val = val;
   }
-  destructor() {
+  @closes
+  close(): void {
     gDestroyedCount += 1;
   }
 }

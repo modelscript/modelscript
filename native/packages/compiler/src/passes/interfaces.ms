@@ -20,6 +20,9 @@ import { StringView } from "@modelscript/std/text/string-view";
 import { TK_AMP, TK_ANDAND, TK_EQ, TK_OROR, TK_PLUS } from "../parse/tokens";
 import {
   AstNode,
+  DECL_FLAG_CALLABLE,
+  DECL_FLAG_GETTER,
+  DECL_FLAG_SETTER,
   DECL_FLAG_STATIC,
   NodeKind,
   appendChild,
@@ -242,7 +245,21 @@ class InterfacePass {
     let cur = this.prog.firstChild;
     while (cur != null) {
       let d = cur;
-      if (d.kind == NodeKind.Trait && d.left == null) {
+      if (d.kind == NodeKind.Trait && d.left == null && (d.op & DECL_FLAG_CALLABLE) == 0) {
+        let tm = d.firstChild;
+        while (tm != null) {
+          if (tm.kind == NodeKind.Fn && ((tm.op & DECL_FLAG_GETTER) != 0 || (tm.op & DECL_FLAG_SETTER) != 0)) {
+            let isSet = (tm.op & DECL_FLAG_SETTER) != 0;
+            let pfx: StringView = StringView.fromCString("_set_" as usize) if isSet else StringView.fromCString("_get_" as usize);
+            if (!tm.nameView().startsWith(pfx)) {
+              let nb = new ByteBuffer(tm.nameLen + 6);
+              nb.writeView(pfx);
+              nb.writeView(tm.nameView());
+              tm.setNameView(nb.toView());
+            }
+          }
+          tm = tm.next;
+        }
         let entry = TraitEntry {
           decl: d,
           used: false,
@@ -655,8 +672,9 @@ class InterfacePass {
     fn.nameLen = name.len as i32;
     let ann = sig.typeNode;
     let consumesName = StringView.fromCString("consumes" as usize);
+    let closesName = StringView.fromCString("closes" as usize);
     while (ann != null) {
-      if (ann.kind == NodeKind.Annotation && ann.hasName(consumesName)) {
+      if (ann.kind == NodeKind.Annotation && (ann.hasName(consumesName) || ann.hasName(closesName))) {
         let copy = newNode(NodeKind.Annotation, ann.line, ann.col);
         copy.namePtr = ann.namePtr;
         copy.nameLen = ann.nameLen;

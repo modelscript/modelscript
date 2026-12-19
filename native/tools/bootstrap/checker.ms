@@ -1265,7 +1265,7 @@ function checkBuiltinCall(ctx: CheckContext, node: AstNode, cp: usize, cl: i32):
     node.resolvedType = unwrapPhysicalType(ctx, ty);
     return ty;
   }
-  // atomicAdd<T>(ptr, val, order) -> -23, atomicSub<T> -> -24, atomicOr<T> -> -25
+  // atomicAdd<T>(ptr, val, order) -> -23, atomicSub<T> -> -49, atomicOr<T> -> -47
   if (chkMatchLit(cp, cl, 97, 116, 111, 109, 105, 99, 65, 100, 100, 0, 9)) {
     let ty = (node.extra != 0 ? resolveTypeNode(ctx, node.extra) : TY_I32);
     node.resolvedIdx = -23;
@@ -1274,13 +1274,38 @@ function checkBuiltinCall(ctx: CheckContext, node: AstNode, cp: usize, cl: i32):
   }
   if (chkMatchLit(cp, cl, 97, 116, 111, 109, 105, 99, 83, 117, 98, 0, 9)) {
     let ty = (node.extra != 0 ? resolveTypeNode(ctx, node.extra) : TY_I32);
-    node.resolvedIdx = -24;
+    node.resolvedIdx = -49;
     node.resolvedType = unwrapPhysicalType(ctx, ty);
     return ty;
   }
   if (chkMatchLit(cp, cl, 97, 116, 111, 109, 105, 99, 79, 114, 0, 0, 8)) {
     let ty = (node.extra != 0 ? resolveTypeNode(ctx, node.extra) : TY_I32);
+    node.resolvedIdx = -47;
+    node.resolvedType = unwrapPhysicalType(ctx, ty);
+    return ty;
+  }
+  // atomicWait32(ptr, expected, timeout) -> -25
+  if (cl == 12 && chkMatchLit(cp, 6, 97, 116, 111, 109, 105, 99, 0, 0, 0, 0, 6) && chkMatchLit(cp + 6, 6, 87, 97, 105, 116, 51, 50, 0, 0, 0, 0, 6)) {
     node.resolvedIdx = -25;
+    node.resolvedType = TY_I32;
+    return TY_I32;
+  }
+  // atomicNotify(ptr, count) -> -26
+  if (cl == 12 && chkMatchLit(cp, 6, 97, 116, 111, 109, 105, 99, 0, 0, 0, 0, 6) && chkMatchLit(cp + 6, 6, 78, 111, 116, 105, 102, 121, 0, 0, 0, 0, 6)) {
+    node.resolvedIdx = -26;
+    node.resolvedType = TY_I32;
+    return TY_I32;
+  }
+  // threadYield() -> -27
+  if (cl == 11 && chkMatchLit(cp, 6, 116, 104, 114, 101, 97, 100, 0, 0, 0, 0, 6) && chkMatchLit(cp + 6, 5, 89, 105, 101, 108, 100, 0, 0, 0, 0, 0, 5)) {
+    node.resolvedIdx = -27;
+    node.resolvedType = TY_VOID;
+    return TY_VOID;
+  }
+  // atomicExchange<T>(ptr, val, order) -> -45
+  if (cl == 14 && chkMatchLit(cp, 6, 97, 116, 111, 109, 105, 99, 0, 0, 0, 0, 6) && chkMatchLit(cp + 6, 8, 69, 120, 99, 104, 97, 110, 103, 101, 0, 0, 8)) {
+    let ty = (node.extra != 0 ? resolveTypeNode(ctx, node.extra) : TY_I32);
+    node.resolvedIdx = -45;
     node.resolvedType = unwrapPhysicalType(ctx, ty);
     return ty;
   }
@@ -1295,6 +1320,34 @@ function checkBuiltinCall(ctx: CheckContext, node: AstNode, cp: usize, cl: i32):
     node.resolvedIdx = -54;
     node.resolvedType = TY_I32;
     return TY_I32;
+  }
+  // Scalar hardware floating-point math intrinsics (-140..-157)
+  if (cl >= 6 && (chkMatchLit(cp, 3, 102, 54, 52, 0, 0, 0, 0, 0, 0, 0, 3) || chkMatchLit(cp, 3, 102, 51, 50, 0, 0, 0, 0, 0, 0, 0, 3))) {
+    let isF64Math = chkMatchLit(cp, 3, 102, 54, 52, 0, 0, 0, 0, 0, 0, 0, 3);
+    let baseMathId = (isF64Math ? -140 : -149);
+    let retMathTy = (isF64Math ? TY_F64 : TY_F32);
+    let sp = cp + 3;
+    let sl = cl - 3;
+    let mathId = 0;
+    if (chkMatchLit(sp, sl, 83, 113, 114, 116, 0, 0, 0, 0, 0, 0, 4)) mathId = baseMathId;
+    else if (chkMatchLit(sp, sl, 70, 108, 111, 111, 114, 0, 0, 0, 0, 0, 5)) mathId = baseMathId - 1;
+    else if (chkMatchLit(sp, sl, 67, 101, 105, 108, 0, 0, 0, 0, 0, 0, 4)) mathId = baseMathId - 2;
+    else if (chkMatchLit(sp, sl, 78, 101, 97, 114, 101, 115, 116, 0, 0, 0, 7)) mathId = baseMathId - 3;
+    else if (chkMatchLit(sp, sl, 84, 114, 117, 110, 99, 0, 0, 0, 0, 0, 5)) mathId = baseMathId - 4;
+    else if (chkMatchLit(sp, sl, 65, 98, 115, 0, 0, 0, 0, 0, 0, 0, 3)) mathId = baseMathId - 5;
+    else if (chkMatchLit(sp, sl, 77, 105, 110, 0, 0, 0, 0, 0, 0, 0, 3)) mathId = baseMathId - 6;
+    else if (chkMatchLit(sp, sl, 77, 97, 120, 0, 0, 0, 0, 0, 0, 0, 3)) mathId = baseMathId - 7;
+    else if (chkMatchLit(sp, sl, 67, 111, 112, 121, 115, 105, 103, 110, 0, 0, 8)) mathId = baseMathId - 8;
+    if (mathId != 0) {
+      let ac = node.firstChild;
+      while (ac != 0) {
+        let _at = checkExpr(ctx, ac);
+        ac = changetype<AstNode>(ac).next;
+      }
+      node.resolvedIdx = mathId;
+      node.resolvedType = retMathTy;
+      return retMathTy;
+    }
   }
   // __ms_sym_ptr() -> -41, __ms_sym_count() -> -42, __ms_prop_ptr() -> -43, __ms_prop_count() -> -44
   if (cl == 12 && chkMatchLit(cp, 8, 95, 95, 109, 115, 95, 115, 121, 109, 0, 0, 8) && chkMatchLit(cp + 8, 4, 95, 112, 116, 114, 0, 0, 0, 0, 0, 0, 4)) {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Table-Driven GLR Parser Runtime with Stack Splitting & Cost-Ranked Recovery in ModelScript
-import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { ScratchGuard, alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import {
   DslLexer,
   Token,
@@ -293,8 +293,7 @@ export function glrParse(
   termMapPtr: usize,
   termMapCount: i32
 ): i32 {
-  let scMark = scratchMark();
-  try {
+  let _scGuard = new ScratchGuard(0);
   let singleStack = newStack(64);
   pushFrame(singleStack, 0, -1);
   let activeHead = singleStack;
@@ -899,7 +898,4 @@ export function glrParse(
     }
   }
   return -1;
-  } finally {
-    scratchReset(scMark);
-  }
 }

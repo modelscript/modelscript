@@ -96,7 +96,8 @@ class WeakCopyNode {
     this.parent = null;
   }
 
-  destructor() {
+  @closes
+  close(): void {
     gWeakNodeDtorCount += 1;
   }
 }

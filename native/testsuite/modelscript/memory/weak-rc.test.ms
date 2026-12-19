@@ -20,7 +20,8 @@ class Node {
     this.val = v;
   }
 
-  destructor() {
+  @closes
+  close(): void {
     gDestroyCalls += 1;
     gDestroyedVal = this.val;
   }

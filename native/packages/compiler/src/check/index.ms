@@ -6,9 +6,11 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
 import {
   AstNode,
+  DECL_FLAG_ABSTRACT,
   DECL_FLAG_DECLARE,
   DECL_FLAG_EXPORT,
   DECL_FLAG_NO_GC,
+  DECL_FLAG_READONLY,
   DECL_FLAG_SSA,
   NodeKind,
   newNode,
@@ -39,7 +41,8 @@ import {
   TY_VOID,
   unwrapNullable,
 } from "../ir/types";
-import { diagErrorAtFileId, diagNoteAtFileIdSpan, diagReset } from "../diag";
+import { diagErrorAtFileId, diagNoteAtFileIdSpan, diagReset, diagWarnAtFileId } from "../diag";
+import { MEMORY_MODE_GC, getMemoryMode, getWasmGcNative } from "../passes/alloc-config";
 import {
   CheckContext,
   fnvHash256,
@@ -49,6 +52,128 @@ import {
 import { CheckError, checkError, checkErrorCode, exitOnCheckErrors, setAccumulateErrors } from "./diag";
 import { coerceFloatLiteralToF32, isFloatLiteralExpr } from "./exprs";
 import { getEmitSharedMemory } from "../emit/wasm";
+import { TK_EQ } from "../parse/tokens";
+
+let gWarnStrict: bool = false;
+
+export function setWarnStrict(enabled: bool): void {
+  gWarnStrict = enabled;
+}
+
+function checkAbstractMethodOverrides(prog: AstNode): void {
+  let sub = prog.firstChild;
+  while (sub != null) {
+    if (sub.kind == NodeKind.Class && (sub.op & DECL_FLAG_ABSTRACT) == 0 && sub.right != null) {
+      let baseRef: AstNode? = sub.right;
+      let hops = 0;
+      while (baseRef != null && baseRef.kind == NodeKind.TypeNamed && hops < 16) {
+        let baseName = baseRef.nameView();
+        let fnCur = prog.firstChild;
+        while (fnCur != null) {
+          if (
+            fnCur.kind == NodeKind.Fn &&
+            (fnCur.op & DECL_FLAG_ABSTRACT) != 0 &&
+            fnCur.extLen > 0 &&
+            fnCur.extView().equals(baseName)
+          ) {
+            let mPfxLen = baseName.len as i32 + 1;
+            if (fnCur.nameLen > mPfxLen) {
+              let mName = fnCur.nameView().slice(mPfxLen as isize, fnCur.nameLen as isize);
+              let implFound = false;
+              let walkCls: AstNode? = sub;
+              let wHops = 0;
+              while (walkCls != null && wHops < 16 && !implFound) {
+                let wName = walkCls.nameView();
+                let cand = prog.firstChild;
+                while (cand != null) {
+                  if (
+                    cand.kind == NodeKind.Fn &&
+                    (cand.op & DECL_FLAG_ABSTRACT) == 0 &&
+                    cand.extLen > 0 &&
+                    cand.extView().equals(wName)
+                  ) {
+                    let cPfxLen = wName.len as i32 + 1;
+                    if (cand.nameLen == cPfxLen + (mName.len as i32)) {
+                      let cMName = cand.nameView().slice(cPfxLen as isize, cand.nameLen as isize);
+                      if (cMName.equals(mName)) {
+                        implFound = true;
+                        break;
+                      }
+                    }
+                  }
+                  cand = cand.next;
+                }
+                if (wName.equals(baseName)) break;
+                let wBase = walkCls.right;
+                if (wBase == null || wBase.kind != NodeKind.TypeNamed) break;
+                let nextCls = prog.firstChild;
+                walkCls = null;
+                while (nextCls != null) {
+                  if (nextCls.kind == NodeKind.Class && nextCls.hasName(wBase.nameView())) {
+                    walkCls = nextCls;
+                    break;
+                  }
+                  nextCls = nextCls.next;
+                }
+                wHops += 1;
+              }
+              if (!implFound) {
+                diagErrorAtFileId(sub.fileId, sub.line, sub.col, "concrete class must implement abstract method");
+              }
+            }
+          }
+          fnCur = fnCur.next;
+        }
+        let nextBaseDecl: AstNode? = null;
+        let scanB = prog.firstChild;
+        while (scanB != null) {
+          if (scanB.kind == NodeKind.Class && scanB.hasName(baseName)) {
+            nextBaseDecl = scanB;
+            break;
+          }
+          scanB = scanB.next;
+        }
+        baseRef = nextBaseDecl.right if nextBaseDecl != null else null;
+        hops += 1;
+      }
+    }
+    sub = sub.next;
+  }
+}
+
+function checkConstraintNoAssign(node: AstNode?): void {
+  if (node == null) return;
+  let k = node.kind;
+  if (k == NodeKind.Assign && node.op == TK_EQ) {
+    diagErrorAtFileId(node.fileId, node.line, node.col, "use '==' instead of '=' for equality inside 'constraint' block");
+    return;
+  }
+  if (k == NodeKind.ExprStmt) {
+    checkConstraintNoAssign(node.left);
+    return;
+  }
+  if (k == NodeKind.Block) {
+    let c = node.firstChild;
+    while (c != null) {
+      checkConstraintNoAssign(c);
+      c = c.next;
+    }
+    return;
+  }
+  if (k == NodeKind.If) {
+    checkConstraintNoAssign(node.right);
+    checkConstraintNoAssign(node.extra);
+    return;
+  }
+  if (k == NodeKind.For) {
+    checkConstraintNoAssign(node.firstChild);
+    return;
+  }
+  if (k == NodeKind.ForIn || k == NodeKind.While) {
+    checkConstraintNoAssign(node.right);
+    return;
+  }
+}
 
 class LoopLabelEntry {
   namePtr: usize;
@@ -232,7 +357,9 @@ export extend CheckContext {
     f.isConsumes = 0;
     let ann = decl.typeNode;
     while (ann != null) {
-      if (ann.kind == NodeKind.Annotation && bytesSliceEqual(ann.namePtr, ann.nameLen, "consumes" as usize, 8)) {
+      if (ann.kind == NodeKind.Annotation &&
+          (bytesSliceEqual(ann.namePtr, ann.nameLen, "consumes" as usize, 8) ||
+           bytesSliceEqual(ann.namePtr, ann.nameLen, "closes" as usize, 6))) {
         f.isConsumes = 1;
         break;
       }
@@ -277,10 +404,12 @@ export extend CheckContext {
     let physFnRet = this.unwrapPhysicalType(f.retType);
     decl.resolvedType = physFnRet;
     let fnRetIsNullable = isNullableType(f.retType) || isNullableType(this.unwrapNewtype(f.retType));
-    if (!fnRetIsNullable && isStructId(physFnRet)) {
+    let isVboxFn = decl.nameLen > 6 && bytesSliceEqual(decl.namePtr + ((decl.nameLen - 6) as usize), 6, "__vbox" as usize, 6);
+    if (!isVboxFn && isStructId(physFnRet)) {
       let rstPtr = this.findStructById(physFnRet - TY_STRUCT_BASE);
       if (rstPtr != 0 && (rstPtr as StructInfo).isValue != 0) {
-        decl.intVal64 = (rstPtr as StructInfo).size as i64;
+        let sz64 = (rstPtr as StructInfo).size as i64;
+        decl.intVal64 = (sz64 | ((1 as i64) << 32)) if fnRetIsNullable else sz64;
       }
     }
     f.next = this.firstFn;
@@ -356,6 +485,17 @@ export extend CheckContext {
           this.checkStmt(cur);
           cur = cur.next;
         }
+        if (gWarnStrict && !this.writeEmitMeta) {
+          let curPc = this.firstLocal;
+          while (curPc != 0) {
+            let lPc = (curPc as LocalInfo);
+            if (lPc.depth < this.scopeDepth) break;
+            if (lPc.isUserLet != 0 && lPc.isConst == 0 && lPc.isMutated == 0) {
+              diagWarnAtFileId(lPc.defFileId, lPc.defLine, lPc.defCol, "prefer 'const' for local variable that is never reassigned");
+            }
+            curPc = lPc.next;
+          }
+        }
         this.popScopeLocals(this.scopeDepth);
         this.scopeDepth -= 1;
         return;
@@ -378,10 +518,58 @@ export extend CheckContext {
             let uTy = this.unwrapNewtype(ty);
             if ((uTy == TY_I64 || uTy == TY_U64) && initNode.kind == NodeKind.Int) initNode.resolvedType = this.unwrapPhysicalType(uTy);
             else if (uTy == TY_F32 && isFloatLiteralExpr(initNode)) coerceFloatLiteralToF32(initNode);
+            if (gWarnStrict && initNode.kind != NodeKind.Int) {
+              let uInit = this.unwrapNewtype(initTy);
+              let dstSz = typeByteSize(uTy);
+              let srcSz = typeByteSize(uInit);
+              let isIntTy = (uTy == TY_I32 || uTy == TY_U32 || uTy == TY_I64 || uTy == TY_U64 || uTy == TY_USIZE || dstSz == 1 || dstSz == 2);
+              let isInitInt = (uInit == TY_I32 || uInit == TY_U32 || uInit == TY_I64 || uInit == TY_U64 || uInit == TY_USIZE || srcSz == 1 || srcSz == 2);
+              if (isIntTy && isInitInt && uTy != uInit && (dstSz < srcSz || (uTy == TY_USIZE) != (uInit == TY_USIZE))) {
+                diagWarnAtFileId(initNode.fileId, initNode.line, initNode.col, "implicit narrowing integer conversion");
+              }
+            }
             node.right = this.checkRefinementValue(ty, initTy, initNode, true);
           }
         }
         let idx = this.addLocal(node.namePtr, node.nameLen, ty, this.curBlock);
+        if (hasInit && node.intVal == 1) {
+          let lpConst = this.findLocal(node.namePtr, node.nameLen);
+          if (lpConst != 0) (lpConst as LocalInfo).isConst = 1;
+        } else if (hasInit && gWarnStrict && node.nameLen > 0) {
+          let isSynth = node.nameLen >= 2 && (node.namePtr as u8*)[0] == ('_' as u8) && (node.namePtr as u8*)[1] == ('_' as u8);
+          if (!isSynth) {
+            let lpLet = this.findLocal(node.namePtr, node.nameLen);
+            if (lpLet != 0) {
+              let ll = (lpLet as LocalInfo);
+              ll.isUserLet = 1;
+              ll.defLine = node.line;
+              ll.defCol = node.col;
+              ll.defFileId = node.fileId;
+            }
+          }
+        }
+        if (hasInit && node.right != null && node.right.kind == NodeKind.Call && getMemoryMode() != MEMORY_MODE_GC) {
+          let cal = node.right.left;
+          let ownerExpr: AstNode? = null;
+          if (cal != null && cal.kind == NodeKind.Member) {
+            if (
+              bytesSliceEqual(cal.namePtr, cal.nameLen, "toView" as usize, 6) ||
+              bytesSliceEqual(cal.namePtr, cal.nameLen, "asView" as usize, 6) ||
+              bytesSliceEqual(cal.namePtr, cal.nameLen, "view" as usize, 4) ||
+              bytesSliceEqual(cal.namePtr, cal.nameLen, "asSlice" as usize, 7) ||
+              bytesSliceEqual(cal.namePtr, cal.nameLen, "slice" as usize, 5)
+            ) {
+              ownerExpr = cal.left;
+            }
+          }
+          if (ownerExpr != null && ownerExpr.kind == NodeKind.Ident) {
+            let ownPtr = this.findLocal(ownerExpr.namePtr, ownerExpr.nameLen);
+            let newLp = this.findLocal(node.namePtr, node.nameLen);
+            if (ownPtr != 0 && newLp != 0) {
+              (newLp as LocalInfo).viewOwnerIdx = (ownPtr as LocalInfo).localIdx;
+            }
+          }
+        }
         if (!hasInit) {
           let lp = this.findLocal(node.namePtr, node.nameLen);
           if (lp != 0) (lp as LocalInfo).initialized = 0;
@@ -431,6 +619,8 @@ export extend CheckContext {
         let condTy = this.unwrapNewtype(this.checkExpr(condNode));
         if (condNode != null && condTy != TY_ERROR && (condTy == TY_VOID || condTy == TY_STR || isStructId(condTy))) {
           checkErrorCode(condNode, CheckError.TypeMismatch, TY_BOOL, condTy);
+        } else if (gWarnStrict && condNode != null && condTy != TY_ERROR && condTy != TY_BOOL) {
+          diagWarnAtFileId(condNode.fileId, condNode.line, condNode.col, "condition should have type 'bool'");
         }
         let nSnap = 0;
         let curLoc = this.firstLocal;
@@ -580,6 +770,8 @@ export extend CheckContext {
         let condTy = this.unwrapNewtype(this.checkExpr(condNode));
         if (condNode != null && condTy != TY_ERROR && (condTy == TY_VOID || condTy == TY_STR || isStructId(condTy))) {
           checkErrorCode(condNode, CheckError.TypeMismatch, TY_BOOL, condTy);
+        } else if (gWarnStrict && condNode != null && condTy != TY_ERROR && condTy != TY_BOOL) {
+          diagWarnAtFileId(condNode.fileId, condNode.line, condNode.col, "condition should have type 'bool'");
         }
         node.resolvedIdx = this.addLocal("__lsp" as usize, 5, TY_I32, this.curBlock);
         this.scopeDepth += 1;
@@ -606,6 +798,8 @@ export extend CheckContext {
           let condTy = this.unwrapNewtype(this.checkExpr(condNode));
           if (condTy != TY_ERROR && (condTy == TY_VOID || condTy == TY_STR || isStructId(condTy))) {
             checkErrorCode(condNode, CheckError.TypeMismatch, TY_BOOL, condTy);
+          } else if (gWarnStrict && condNode != null && condTy != TY_ERROR && condTy != TY_BOOL) {
+            diagWarnAtFileId(condNode.fileId, condNode.line, condNode.col, "condition should have type 'bool'");
           }
         }
         node.resolvedIdx = this.addLocal("__lsp" as usize, 5, TY_I32, this.curBlock);
@@ -623,6 +817,17 @@ export extend CheckContext {
         this.loopDepth -= 1;
         if (consSnapCountBox[0] > 0 && !(stmtAlwaysReturns(node.firstChild) || stmtAlwaysBreaksOrReturns(node.firstChild))) {
           this.checkLoopConsumedLocals(node, consSnapPtrs, consSnapCountBox[0]);
+        }
+        if (gWarnStrict && !this.writeEmitMeta) {
+          let curPc = this.firstLocal;
+          while (curPc != 0) {
+            let lPc = (curPc as LocalInfo);
+            if (lPc.depth < this.scopeDepth) break;
+            if (lPc.isUserLet != 0 && lPc.isConst == 0 && lPc.isMutated == 0) {
+              diagWarnAtFileId(lPc.defFileId, lPc.defLine, lPc.defCol, "prefer 'const' for local variable that is never reassigned");
+            }
+            curPc = lPc.next;
+          }
         }
         this.popScopeLocals(this.scopeDepth);
         this.scopeDepth -= 1;
@@ -707,8 +912,12 @@ export extend CheckContext {
 }
 
 function resolveDeclIsManaged(decl: AstNode): i32 {
-  // `class` is a linear-memory reference type; WasmGC management is opt-in via `@managed`.
-  let res = 0;
+  // Under default `--memory=auto`, `class` is a linear-memory reference type and WasmGC is opt-in via `@managed`.
+  // Under `--memory=gc` / `--wasm-gc`, user `class` declarations default to WasmGC (`@managed`) unless `@unmanaged`;
+  // under `--wasm-gc`, stdlib linear-memory allocator internals (`fileId != 0`) stay linear-memory unless `@managed`.
+  let defaultManaged = getMemoryMode() == MEMORY_MODE_GC && decl.kind == NodeKind.Class;
+  if (defaultManaged && getWasmGcNative() && decl.fileId != 0) defaultManaged = false;
+  let res = 1 if defaultManaged else 0;
   if ((decl.intVal & 2) != 0) res = 1;
   else if ((decl.intVal & 4) != 0) res = 0;
   let an = decl.extra;
@@ -1052,6 +1261,9 @@ function isAllowedEntityBlock(prog: AstNode, decl: AstNode, blkNamePtr: usize, b
   if (hasExplicit) return false;
   if (!(decl.extLen == 6 && bytesSliceEqual(decl.extPtr, 6, "entity" as usize, 6))) return true;
   if (blkNameLen == 8 && bytesSliceEqual(blkNamePtr, 8, "equation" as usize, 8)) return true;
+  if (blkNameLen == 10 && bytesSliceEqual(blkNamePtr, 10, "constraint" as usize, 10)) return true;
+  if (blkNameLen == 8 && bytesSliceEqual(blkNamePtr, 8, "minimize" as usize, 8)) return true;
+  if (blkNameLen == 8 && bytesSliceEqual(blkNamePtr, 8, "maximize" as usize, 8)) return true;
   if (blkNameLen == 7 && bytesSliceEqual(blkNamePtr, 7, "require" as usize, 7)) return true;
   if (blkNameLen == 7 && bytesSliceEqual(blkNamePtr, 7, "process" as usize, 7)) return true;
   if (blkNameLen == 4 && bytesSliceEqual(blkNamePtr, 4, "rule" as usize, 4)) return true;
@@ -1454,6 +1666,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       st.nameLen = decl.nameLen;
       st.nodePtr = decl;
       st.isManaged = resolveDeclIsManaged(decl);
+      st.gcTypeIdx = -1;
       st.isMmio = resolveDeclIsMmio(decl);
       st.isValue = resolveDeclIsValue(decl);
       st.isPacked = resolveDeclIsPacked(decl);
@@ -1532,6 +1745,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
               fc.isInline = bf.isInline;
               fc.vis = bf.vis;
               fc.ownerStructId = bf.ownerStructId;
+              fc.isReadonly = bf.isReadonly;
               if (lastField == 0) st.firstField = fcPtr;
               else (lastField as FieldInfo).next = fcPtr;
               lastField = fcPtr;
@@ -1590,6 +1804,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
             fInfo.isInline = fInline;
             fInfo.vis = (fNode.op >> 5) & 3;
             fInfo.ownerStructId = st.id;
+            fInfo.isReadonly = 1 if (fNode.op & DECL_FLAG_READONLY) != 0 else 0;
             if (lastField == 0) st.firstField = fInfoPtr;
             else (lastField as FieldInfo).next = fInfoPtr;
             lastField = fInfoPtr;
@@ -1610,6 +1825,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
   }
 
   // Pass 1c: Register globals and functions (imports first, then defined)
+  checkAbstractMethodOverrides(prog);
   let fnIdx = 0;
   // Imports
   decl = prog.firstChild;
@@ -1634,6 +1850,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       g.nameLen = decl.nameLen;
       g.typeId = ctx.resolveTypeNode(decl.typeNode) if decl.typeNode != null else TY_I32;
       g.globalIdx = ctx.globalCount;
+      g.isConst = 1 if decl.intVal == 1 else 0;
       g.nodePtr = decl;
       ctx.globalCount += 1;
       decl.resolvedIdx = g.globalIdx;
@@ -1711,6 +1928,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
             }
             ctx.symBlockCount += 1;
             let isTableBlk = ch.nameLen == 5 && (ch.namePtr as u8*)[0] == 't' && (ch.namePtr as u8*)[1] == 'a' && (ch.namePtr as u8*)[2] == 'b' && (ch.namePtr as u8*)[3] == 'l' && (ch.namePtr as u8*)[4] == 'e';
+            let isConstraintBlk = ch.nameLen == 10 && bytesSliceEqual(ch.namePtr, 10, "constraint" as usize, 10);
             let stmtExpr = ch.firstChild;
             if (isTableBlk) {
               // Skip type ident and column-name array; check row expressions
@@ -1718,6 +1936,9 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
               if (stmtExpr != null) stmtExpr = stmtExpr.next;
             }
             while (stmtExpr != null) {
+              if (isConstraintBlk) {
+                checkConstraintNoAssign(stmtExpr);
+              }
               let sk = stmtExpr.kind;
               if (isTableBlk && sk == NodeKind.ArrayLit) {
                 let cell = stmtExpr.firstChild;
@@ -1913,7 +2134,9 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       if (ctx.isSsa) {
         ctx.computeDominators(decl.right);
       }
+      ctx.inConstructor = decl.nameLen > 12 && bytesSliceEqual(decl.namePtr + ((decl.nameLen - 12) as usize), 12, "_constructor" as usize, 12);
       ctx.checkStmt(decl.right);
+      ctx.inConstructor = false;
       if (fnInfoPtr != 0) {
         let cFi = (fnInfoPtr as FunctionInfo);
         if (cFi.ownerStructId >= 0) {

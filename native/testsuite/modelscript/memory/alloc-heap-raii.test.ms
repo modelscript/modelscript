@@ -14,7 +14,8 @@ class Resource {
     this.payload = payload;
   }
 
-  destructor() {
+  @closes
+  close(): void {
     gDestroyedCount += 1;
   }
 }

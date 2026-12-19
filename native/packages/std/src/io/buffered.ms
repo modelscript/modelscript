@@ -85,7 +85,8 @@ export class BufferedOutputStream implements OutputStream {
     this.len = 0;
   }
 
-  destructor() {
+  @closes
+  close(): void {
     if (this.len > 0) {
       this.flush() catch (e) {};
     }

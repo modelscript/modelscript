@@ -369,6 +369,7 @@ export function createHostImports(getMem, cliArgs = [], opts = {}) {
   const threadId = (opts.threadId ?? 0) | 0;
   let nextThreadId = 1;
   const workers = opts.workers || null;
+  let threadDone = opts.threadDone || null;
 
   const env = {
     abort(_m, _f, line, col) {
@@ -413,6 +414,25 @@ export function createHostImports(getMem, cliArgs = [], opts = {}) {
     host_exit(code) {
       onExit(code | 0);
     },
+    // Portable socket PAL stubs (WASI Preview 1 has no connect/bind/UDP): report -ENOSYS (-52).
+    ms_net_tcp_connect() {
+      return -52;
+    },
+    ms_net_tcp_bind() {
+      return -52;
+    },
+    ms_net_local_port() {
+      return -52;
+    },
+    ms_net_udp_bind() {
+      return -52;
+    },
+    ms_net_udp_send_to() {
+      return -52;
+    },
+    ms_net_udp_recv_from() {
+      return -52;
+    },
     host_thread_id() {
       return threadId;
     },
@@ -426,20 +446,33 @@ export function createHostImports(getMem, cliArgs = [], opts = {}) {
       ) {
         return -1;
       }
+      if (!threadDone) {
+        threadDone = new Int32Array(new SharedArrayBuffer(64 * 4));
+      }
       const tid = nextThreadId++;
+      if (tid <= 0 || tid >= threadDone.length) {
+        return -1;
+      }
+      Atomics.store(threadDone, tid, 1);
       const workerCode = `
         import { workerData } from "node:worker_threads";
         import { createHostImports } from ${JSON.stringify(import.meta.url)};
-        const { wasmModule, memory, tid, fnTableIdx, argPtr } = workerData;
-        const imports = createHostImports(() => memory, [], {
-          sharedMemory: memory,
-          threadId: tid,
-          wasmModule,
-        });
-        const instance = new WebAssembly.Instance(wasmModule, imports);
-        const tbl = instance.exports.__indirect_function_table;
-        const fn = tbl && tbl.get(fnTableIdx);
-        if (typeof fn === "function") fn(argPtr);
+        const { wasmModule, memory, tid, fnTableIdx, argPtr, threadDone } = workerData;
+        try {
+          const imports = createHostImports(() => memory, [], {
+            sharedMemory: memory,
+            threadId: tid,
+            wasmModule,
+            threadDone,
+          });
+          const instance = new WebAssembly.Instance(wasmModule, imports);
+          const tbl = instance.exports.__indirect_function_table;
+          const fn = tbl && tbl.get(fnTableIdx);
+          if (typeof fn === "function") fn(argPtr);
+        } finally {
+          Atomics.store(threadDone, tid, 2);
+          Atomics.notify(threadDone, tid);
+        }
       `;
       const worker = new Worker(workerCode, {
         eval: true,
@@ -449,10 +482,23 @@ export function createHostImports(getMem, cliArgs = [], opts = {}) {
           tid,
           fnTableIdx: fnTableIdx | 0,
           argPtr: argPtr | 0,
+          threadDone,
         },
       });
       if (workers) workers.push(worker);
       return tid;
+    },
+    host_thread_join(tid) {
+      const id = tid | 0;
+      if (!threadDone || id <= 0 || id >= threadDone.length) return -1;
+      while (true) {
+        const st = Atomics.load(threadDone, id);
+        if (st === 0 || st === 3) return -1;
+        if (st === 2) {
+          return Atomics.compareExchange(threadDone, id, 2, 3) === 2 ? 0 : -1;
+        }
+        Atomics.wait(threadDone, id, 1, 50);
+      }
     },
   };
   if (opts.sharedMemory) {

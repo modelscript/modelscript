@@ -3,6 +3,7 @@
 import { InlayHint, InlayHintKind, Position, Range } from "vscode-languageserver";
 import type { LspContext } from "../lsp-context.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
+import { getNativeContractInlayHints, isNativeModelScriptUri } from "./nativeContractSupport.js";
 import { getThreadsInlayHints, type ThreadDocumentLike } from "./threads-language-support.js";
 
 export function registerInlayHintProvider(context: LspContext) {
@@ -42,6 +43,18 @@ export function registerInlayHintProvider(context: LspContext) {
           }
         }
         return getThreadsInlayHints(uri, document.getText(), Array.from(docsByUri.values()), params.range);
+      }
+
+      if (isNativeModelScriptUri(uri)) {
+        const contractHints = await getNativeContractInlayHints(
+          uri,
+          document.version,
+          document.getText(),
+          params.range,
+        );
+        if (contractHints.length > 0) {
+          return contractHints;
+        }
       }
 
       const plugin = globalLanguageRegistry.getPluginForLanguageIdOrUri(document.languageId, uri);

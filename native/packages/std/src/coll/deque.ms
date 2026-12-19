@@ -1,22 +1,69 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Arena-backed double-ended queue (`Deque<T>`) on a growable ring buffer.
 import { alloc } from "@modelscript/std/mem/arena";
+import { Heap } from "@modelscript/std/mem/heap";
 import { Iterable, Iterator } from "@modelscript/std/core/iter";
 import { panic } from "@modelscript/std/core/panic";
+
+// Stage0 / bootstrap fallback: compilers supporting Track 2C type traits fold
+// `comptimeIsRefType<T>()` to a boolean literal in `passes/monomorph.ms` before checking.
+function comptimeIsRefType<T>(): bool {
+  return false;
+}
+
+function initDequeHeap<T>(d: Deque<T>, cap: isize): Deque<T> {
+  let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
+  d.data = Heap.allocate(cap * esz) as T*;
+  d.head = 0;
+  d.len = 0;
+  d.cap = cap;
+  d.backingHeap = true;
+  return d;
+}
 
 export class Deque<T> implements Iterable<T, DequeIter<T>> {
   data: T*;
   head: isize;
   len: isize;
   cap: isize;
+  backingHeap: bool;
 
-  constructor(initCap: isize) {
+  constructor(initCap: isize = 8) {
+    if (initCap == -1) {
+      this.data = 0 as T*;
+      this.head = 0;
+      this.len = 0;
+      this.cap = 0;
+      this.backingHeap = true;
+      return;
+    }
     let cap = initCap;
     if (cap < 8) cap = 8;
-    this.data = alloc(cap * sizeof(T)) as T*;
+    let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
+    this.data = alloc(cap * esz) as T*;
     this.head = 0;
     this.len = 0;
     this.cap = cap;
+    this.backingHeap = false;
+  }
+
+  // Construct a deque whose header and ring buffer live on the TLSF `Heap` (0 arena bytes).
+  // `destructor()` reclaims the backing buffer and returns it to TLSF free lists.
+  static withHeap(initCap: isize): Deque<T> {
+    let cap = initCap;
+    if (cap < 8) cap = 8;
+    return initDequeHeap<T>(new<Heap> Deque<T>(-1), cap);
+  }
+
+  @closes
+  free(): void {
+    if (this.backingHeap && (this.data as usize) != 0) {
+      Heap.deallocate(this.data as usize);
+      this.data = 0 as T*;
+      this.head = 0;
+      this.len = 0;
+      this.cap = 0;
+    }
   }
 
   isEmpty(): bool {
@@ -25,10 +72,19 @@ export class Deque<T> implements Iterable<T, DequeIter<T>> {
 
   grow(): void {
     if (this.len < this.cap) return;
+    let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
     let newCap = this.cap * 2;
-    let next = alloc(newCap * sizeof(T)) as T*;
+    let next: T* = 0 as T*;
+    if (this.backingHeap) {
+      next = Heap.allocate(newCap * esz) as T*;
+    } else {
+      next = alloc(newCap * esz) as T*;
+    }
     for (let i: isize = 0; i < this.len; i += 1) {
       next[i] = this.data[(this.head + i) % this.cap];
+    }
+    if (this.backingHeap && (this.data as usize) != 0) {
+      Heap.deallocate(this.data as usize);
     }
     this.data = next;
     this.head = 0;
@@ -64,6 +120,7 @@ export class Deque<T> implements Iterable<T, DequeIter<T>> {
 
   // Element `idx` counted from the front.
   get(idx: isize): T {
+    require idx >= 0 && idx < this.len;
     if (idx < 0 || idx >= this.len) panic("Deque.get: index out of bounds" as u8*);
     return this.data[(this.head + idx) % this.cap];
   }
@@ -138,13 +195,9 @@ export class DequeIter<T> implements Iterator<T> {
     this.idx = 0;
   }
 
-  hasNext(): bool {
-    return this.idx < this.deque.len;
-  }
-
-  next(): T {
+  next(): T? {
     if (this.idx >= this.deque.len) {
-      panic("DequeIter.next: iterator exhausted" as u8*);
+      return null;
     }
     let val: T = this.deque.get(this.idx);
     this.idx += 1;

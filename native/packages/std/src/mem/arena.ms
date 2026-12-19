@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Unified linear-memory bump allocator (persistent arena + resettable scratch pool).
-import { zeroBytes } from "@modelscript/std/mem/bytes";
+import { fillBytes, zeroBytes } from "@modelscript/std/mem/bytes";
 import { exitProcess, writeStderr } from "@modelscript/std/sys/pal";
 
 // Each chunk starts with a 24-byte header: [prevChunkBase, prevLimit, prevOffset].
@@ -27,13 +27,23 @@ export enum Alloc {
 let gArena: usize = 0;
 let gScratch: usize = 0;
 let gScratchB: usize = 0;
+let gPoisonOnReset: bool = false;
+
+// Opt-in debug poisoning: fills rewound scratch/arena bytes with 0xDD on reset to surface UAF early.
+export function setScratchPoisonOnReset(enabled: bool): void {
+  gPoisonOnReset = enabled;
+}
 
 // Shared low-memory control slots (below the 1024-byte data segment, above WASI scratch 16..256).
 // Stored in linear memory rather than WASM globals so they are shared across threads under `--shared-memory`.
+// `heap.ms` uses slots 528 and 536; keep 512..527 owned by `arena.ms`.
 const ARENA_GROW_LOCK_ADDR: usize = 512;
 const ARENA_OVERFLOW_LOCK_ADDR: usize = 516;
 const ARENA_THREAD_TABLE_ADDR: usize = 520;
-const MAX_ARENA_THREADS: i32 = 64;
+const ARENA_SPIN_LIMIT: i32 = 64;
+const THREADS_PER_CHUNK: i32 = 2048; // 2^11 threads per 1-page chunk; chains dynamically beyond 64/2048 threads
+const THREAD_CHUNK_SHIFT: i32 = 11;
+const THREAD_CHUNK_HEADER_BYTES: usize = 16; // [nextChunk: usize, highWater: i32, pad: i32]
 const POOLS_PER_THREAD: i32 = 3; // 0 = arena, 1 = scratch0, 2 = scratch1
 
 function abortOutOfMemory(): void {
@@ -41,22 +51,44 @@ function abortOutOfMemory(): void {
   exitProcess(1);
 }
 
+// Futex-backed lock matching `sync/mutex.ms`: bounded spinning (`threadYield`) then `atomicWait32`
+// on contention (`0 = unlocked`, `1 = locked`), and `atomicExchange` + `atomicNotify` on release.
+function acquireLock(lockAddr: usize): void {
+  let lockPtr = lockAddr as i32*;
+  if (atomicCas<i32>(lockPtr, 0, 1, 0) == 0) return;
+  let spins: i32 = 0;
+  while (atomicCas<i32>(lockPtr, 0, 1, 0) != 0) {
+    if (spins < ARENA_SPIN_LIMIT) {
+      spins += 1;
+      threadYield();
+    } else {
+      atomicWait32(lockPtr, 1, -1);
+      spins = 0;
+    }
+  }
+}
+
+function releaseLock(lockAddr: usize): void {
+  let lockPtr = lockAddr as i32*;
+  if (atomicExchange<i32>(lockPtr, 0, 0) != 0) {
+    atomicNotify(lockPtr, 1);
+  }
+}
+
 function acquireGrowLock(): void {
-  let lockPtr = ARENA_GROW_LOCK_ADDR as i32*;
-  while (atomicCas<i32>(lockPtr, 0, 1, 0) != 0) {}
+  acquireLock(ARENA_GROW_LOCK_ADDR);
 }
 
 function releaseGrowLock(): void {
-  atomicStore<i32>(ARENA_GROW_LOCK_ADDR as i32*, 0, 0);
+  releaseLock(ARENA_GROW_LOCK_ADDR);
 }
 
 function acquireOverflowLock(): void {
-  let lockPtr = ARENA_OVERFLOW_LOCK_ADDR as i32*;
-  while (atomicCas<i32>(lockPtr, 0, 1, 0) != 0) {}
+  acquireLock(ARENA_OVERFLOW_LOCK_ADDR);
 }
 
 function releaseOverflowLock(): void {
-  atomicStore<i32>(ARENA_OVERFLOW_LOCK_ADDR as i32*, 0, 0);
+  releaseLock(ARENA_OVERFLOW_LOCK_ADDR);
 }
 
 function growMemoryLocked(pages: i32): i32 {
@@ -64,16 +96,6 @@ function growMemoryLocked(pages: i32): i32 {
   let prevPages = memory.grow(pages);
   releaseGrowLock();
   return prevPages;
-}
-
-function isOverflowTid(tid: i32): bool {
-  return tid >= MAX_ARENA_THREADS;
-}
-
-function threadSlot(tid: i32): i32 {
-  if (tid <= 0) return 0;
-  if (tid < MAX_ARENA_THREADS) return tid;
-  return MAX_ARENA_THREADS;
 }
 
 function getThreadTable(createIfMissing: bool): usize {
@@ -94,21 +116,66 @@ function getThreadTable(createIfMissing: bool): usize {
   return tbl;
 }
 
+// Walks (and lazily extends) the append-only linked list of thread-table chunks so existing
+// slot addresses never relocate and every thread `tid >= 0` gets dedicated pools with zero overflow lock.
+function getThreadChunk(tid: i32, createIfMissing: bool): usize {
+  let cur = getThreadTable(createIfMissing);
+  if (cur == 0) return 0;
+  let norm = tid if tid > 0 else 0;
+  let hops = norm >> THREAD_CHUNK_SHIFT;
+  let h: i32 = 0;
+  while (h < hops) {
+    let nxt = atomicLoad<i32>(cur as i32*, 0) as usize;
+    if (nxt == 0) {
+      if (!createIfMissing) return 0;
+      acquireGrowLock();
+      nxt = atomicLoad<i32>(cur as i32*, 0) as usize;
+      if (nxt == 0) {
+        let prevPages = memory.grow(1);
+        if (prevPages < 0) {
+          releaseGrowLock();
+          abortOutOfMemory();
+        }
+        nxt = (prevPages as usize) << 16;
+        atomicStore<i32>(cur as i32*, nxt as i32, 0);
+      }
+      releaseGrowLock();
+    }
+    cur = nxt;
+    h += 1;
+  }
+  return cur;
+}
+
+function bumpChunkHighWater(chunk: usize, localSlot: i32): void {
+  let hwPtr = (chunk + 8) as i32*;
+  let need = localSlot + 1;
+  let cur = atomicLoad<i32>(hwPtr, 0);
+  while (cur < need) {
+    let prev = atomicCas<i32>(hwPtr, cur, need, 0);
+    if (prev == cur) return;
+    cur = prev;
+  }
+}
+
 function getThreadPool(tid: i32, poolKind: i32): usize {
-  let tbl = atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as usize;
-  if (tbl == 0) return 0;
-  let slot = threadSlot(tid);
+  let chunk = getThreadChunk(tid, false);
+  if (chunk == 0) return 0;
+  let norm = tid if tid > 0 else 0;
+  let slot = norm & (THREADS_PER_CHUNK - 1);
   let idx = slot * POOLS_PER_THREAD + poolKind;
-  let entryAddr = tbl + ((idx * (sizeof(usize) as i32)) as usize);
+  let entryAddr = chunk + THREAD_CHUNK_HEADER_BYTES + ((idx * (sizeof(usize) as i32)) as usize);
   return atomicLoad<i32>(entryAddr as i32*, 0) as usize;
 }
 
 function setThreadPool(tid: i32, poolKind: i32, poolPtr: usize): void {
-  let tbl = getThreadTable(true);
-  let slot = threadSlot(tid);
+  let chunk = getThreadChunk(tid, true);
+  let norm = tid if tid > 0 else 0;
+  let slot = norm & (THREADS_PER_CHUNK - 1);
   let idx = slot * POOLS_PER_THREAD + poolKind;
-  let entryAddr = tbl + ((idx * (sizeof(usize) as i32)) as usize);
+  let entryAddr = chunk + THREAD_CHUNK_HEADER_BYTES + ((idx * (sizeof(usize) as i32)) as usize);
   atomicStore<i32>(entryAddr as i32*, poolPtr as i32, 0);
+  bumpChunkHighWater(chunk, slot);
 }
 
 function poolCreate(initPages: i32, minGrowPages: i32): usize {
@@ -227,10 +294,16 @@ function poolReset(poolPtr: usize, mark: usize): void {
     let minMark = curBase + 24;
     if (minMark == poolPtr) minMark = (poolPtr + (sizeof(BumpPool) as usize) + 7) & ~7;
     if (mark >= minMark && mark <= curOff) {
+      if (gPoisonOnReset && curOff > mark) {
+        fillBytes(mark, 0xDDu8, curOff - mark);
+      }
       pool.chunkBase = curBase;
       pool.limit = curLimit;
       pool.offset = mark;
       return;
+    }
+    if (gPoisonOnReset && curOff > minMark) {
+      fillBytes(minMark, 0xDDu8, curOff - minMark);
     }
     let hdr = curBase as usize*;
     let prevBase = hdr[0];
@@ -254,14 +327,6 @@ export function arenaThreadInit(pages: i32): void {
     setThreadPool(0, 0, p);
     return;
   }
-  if (isOverflowTid(tid)) {
-    acquireOverflowLock();
-    if (getThreadPool(tid, 0) == 0) {
-      setThreadPool(tid, 0, poolCreate(pages, 16));
-    }
-    releaseOverflowLock();
-    return;
-  }
   if (getThreadPool(tid, 0) != 0) return;
   setThreadPool(tid, 0, poolCreate(pages, 16));
 }
@@ -280,17 +345,6 @@ export function arenaMark(): usize {
     }
     return (gArena as BumpPool).offset;
   }
-  if (isOverflowTid(tid)) {
-    acquireOverflowLock();
-    let poolPtr = getThreadPool(tid, 0);
-    if (poolPtr == 0) {
-      poolPtr = poolCreate(32, 16);
-      setThreadPool(tid, 0, poolPtr);
-    }
-    let off = (poolPtr as BumpPool).offset;
-    releaseOverflowLock();
-    return off;
-  }
   let poolPtr = getThreadPool(tid, 0);
   if (poolPtr == 0) {
     poolPtr = poolCreate(32, 16);
@@ -301,29 +355,12 @@ export function arenaMark(): usize {
 
 export function arenaReset(mark: usize): void {
   let tid = threadId();
-  if (isOverflowTid(tid)) {
-    acquireOverflowLock();
-    poolReset(getThreadPool(tid, 0), mark);
-    releaseOverflowLock();
-    return;
-  }
   let poolPtr = gArena if tid <= 0 else getThreadPool(tid, 0);
   poolReset(poolPtr, mark);
 }
 
 export function alloc(bytes: usize): usize {
   let tid = threadId();
-  if (isOverflowTid(tid)) {
-    acquireOverflowLock();
-    let poolPtr = getThreadPool(tid, 0);
-    if (poolPtr == 0) {
-      poolPtr = poolCreate(32, 16);
-      setThreadPool(tid, 0, poolPtr);
-    }
-    let res = poolAllocSlow(poolPtr, bytes, true);
-    releaseOverflowLock();
-    return res;
-  }
   let poolPtr = gArena if tid <= 0 else getThreadPool(tid, 0);
   if (poolPtr != 0 && bytes > 0) {
     let pool = poolPtr as BumpPool;
@@ -358,17 +395,6 @@ export function alloc(bytes: usize): usize {
 
 export function allocUninit(bytes: usize): usize {
   let tid = threadId();
-  if (isOverflowTid(tid)) {
-    acquireOverflowLock();
-    let poolPtr = getThreadPool(tid, 0);
-    if (poolPtr == 0) {
-      poolPtr = poolCreate(32, 16);
-      setThreadPool(tid, 0, poolPtr);
-    }
-    let res = poolAllocSlow(poolPtr, bytes, false);
-    releaseOverflowLock();
-    return res;
-  }
   let poolPtr = gArena if tid <= 0 else getThreadPool(tid, 0);
   if (poolPtr != 0 && bytes > 0) {
     let pool = poolPtr as BumpPool;
@@ -420,24 +446,11 @@ function getScratchPoolForTid(tid: i32, poolId: i32): usize {
 
 export function scratchMarkPool(poolId: i32): usize {
   let tid = threadId();
-  if (isOverflowTid(tid)) {
-    acquireOverflowLock();
-    let off = (getScratchPoolForTid(tid, poolId) as BumpPool).offset;
-    releaseOverflowLock();
-    return off;
-  }
   return (getScratchPoolForTid(tid, poolId) as BumpPool).offset;
 }
 
 export function scratchAllocPool(poolId: i32, bytes: usize): usize {
   let tid = threadId();
-  if (isOverflowTid(tid)) {
-    acquireOverflowLock();
-    let poolPtr = getScratchPoolForTid(tid, poolId);
-    let res = poolAllocSlow(poolPtr, bytes, true);
-    releaseOverflowLock();
-    return res;
-  }
   let poolPtr = getScratchPoolForTid(tid, poolId);
   if (bytes > 0) {
     let pool = poolPtr as BumpPool;
@@ -463,13 +476,6 @@ export function scratchAllocPool(poolId: i32, bytes: usize): usize {
 
 export function scratchAllocPoolUninit(poolId: i32, bytes: usize): usize {
   let tid = threadId();
-  if (isOverflowTid(tid)) {
-    acquireOverflowLock();
-    let poolPtr = getScratchPoolForTid(tid, poolId);
-    let res = poolAllocSlow(poolPtr, bytes, false);
-    releaseOverflowLock();
-    return res;
-  }
   let poolPtr = getScratchPoolForTid(tid, poolId);
   if (bytes > 0) {
     let pool = poolPtr as BumpPool;
@@ -495,12 +501,6 @@ export function scratchResetPool(poolId: i32, mark: usize): void {
     return;
   }
   let kind = 2 if poolId == 1 else 1;
-  if (isOverflowTid(tid)) {
-    acquireOverflowLock();
-    poolReset(getThreadPool(tid, kind), mark);
-    releaseOverflowLock();
-    return;
-  }
   poolReset(getThreadPool(tid, kind), mark);
 }
 
@@ -534,12 +534,16 @@ export function scratchReset(mark: usize): void {
 
 export function arenaAllocatedBytes(): usize {
   let total: usize = 0;
-  let tbl = atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as usize;
-  if (tbl != 0) {
-    for (let t = 0; t <= MAX_ARENA_THREADS; t += 1) {
-      let entryAddr = tbl + (((t * POOLS_PER_THREAD) * (sizeof(usize) as i32)) as usize);
-      let p = atomicLoad<i32>(entryAddr as i32*, 0) as usize;
-      if (p != 0) total = total + (p as BumpPool).totalAllocated;
+  let chunk = atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as usize;
+  if (chunk != 0) {
+    while (chunk != 0) {
+      let used = atomicLoad<i32>((chunk + 8) as i32*, 0);
+      for (let t = 0; t < used; t += 1) {
+        let entryAddr = chunk + THREAD_CHUNK_HEADER_BYTES + (((t * POOLS_PER_THREAD) * (sizeof(usize) as i32)) as usize);
+        let p = atomicLoad<i32>(entryAddr as i32*, 0) as usize;
+        if (p != 0) total = total + (p as BumpPool).totalAllocated;
+      }
+      chunk = atomicLoad<i32>(chunk as i32*, 0) as usize;
     }
   } else if (gArena != 0) {
     total = total + (gArena as BumpPool).totalAllocated;
@@ -549,15 +553,19 @@ export function arenaAllocatedBytes(): usize {
 
 export function scratchAllocatedBytes(): usize {
   let total: usize = 0;
-  let tbl = atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as usize;
-  if (tbl != 0) {
-    for (let t = 0; t <= MAX_ARENA_THREADS; t += 1) {
-      let s0Addr = tbl + (((t * POOLS_PER_THREAD + 1) * (sizeof(usize) as i32)) as usize);
-      let s0 = atomicLoad<i32>(s0Addr as i32*, 0) as usize;
-      if (s0 != 0) total = total + (s0 as BumpPool).totalAllocated;
-      let s1Addr = tbl + (((t * POOLS_PER_THREAD + 2) * (sizeof(usize) as i32)) as usize);
-      let s1 = atomicLoad<i32>(s1Addr as i32*, 0) as usize;
-      if (s1 != 0) total = total + (s1 as BumpPool).totalAllocated;
+  let chunk = atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as usize;
+  if (chunk != 0) {
+    while (chunk != 0) {
+      let used = atomicLoad<i32>((chunk + 8) as i32*, 0);
+      for (let t = 0; t < used; t += 1) {
+        let s0Addr = chunk + THREAD_CHUNK_HEADER_BYTES + (((t * POOLS_PER_THREAD + 1) * (sizeof(usize) as i32)) as usize);
+        let s0 = atomicLoad<i32>(s0Addr as i32*, 0) as usize;
+        if (s0 != 0) total = total + (s0 as BumpPool).totalAllocated;
+        let s1Addr = chunk + THREAD_CHUNK_HEADER_BYTES + (((t * POOLS_PER_THREAD + 2) * (sizeof(usize) as i32)) as usize);
+        let s1 = atomicLoad<i32>(s1Addr as i32*, 0) as usize;
+        if (s1 != 0) total = total + (s1 as BumpPool).totalAllocated;
+      }
+      chunk = atomicLoad<i32>(chunk as i32*, 0) as usize;
     }
   } else {
     if (gScratch != 0) total = total + (gScratch as BumpPool).totalAllocated;
@@ -595,5 +603,30 @@ export class Arena {
 export class Scratch {
   static allocate(bytes: usize): usize {
     return scratchAlloc(bytes);
+  }
+}
+
+// RAII scope guard that snapshots a scratch pool mark on construction and rewinds it on scope exit.
+@local
+@resource
+export class ScratchGuard {
+  private poolId: i32;
+  private mark: usize;
+  private active: bool;
+
+  @alloc(ManualScratch)
+  constructor(poolId: i32) {
+    this.poolId = poolId;
+    this.mark = scratchMarkPool(poolId);
+    this.active = true;
+  }
+
+  @closes
+  @alloc(ManualScratch)
+  reset(): void {
+    if (this.active) {
+      this.active = false;
+      scratchResetPool(this.poolId, this.mark);
+    }
   }
 }

@@ -744,6 +744,22 @@ class ThrowsPass {
     return ty;
   }
 
+  private unwrapErrRetType(ty: AstNode?): AstNode? {
+    if (ty == null || ty.kind != NodeKind.TypeNamed || ty.firstChild != null) return ty;
+    if (!ty.nameView().startsWith(StringView.fromCString("__ErrRet__" as usize))) return ty;
+    let st = findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Struct, ty.namePtr, ty.nameLen);
+    if (st != null) {
+      let f = st.firstChild;
+      while (f != null) {
+        if (f.kind == NodeKind.Field && f.hasName(StringView.fromCString("value" as usize))) {
+          return f.typeNode;
+        }
+        f = f.next;
+      }
+    }
+    return ty;
+  }
+
   private resolveExprValueType(expr: AstNode?, depth: i32): AstNode? {
     if (expr == null || depth > 32) return null;
     let e = expr;
@@ -752,7 +768,7 @@ class ThrowsPass {
       let tmpTy = this.findTempType(e.nameView(), 0);
       if (tmpTy != null) return tmpTy;
       let inferred = inferExprTypeNode(this.prog, this.curFn, e, 0);
-      if (inferred != null) return inferred;
+      if (inferred != null) return this.unwrapErrRetType(inferred);
       let eName = e.nameView();
       let gc = this.prog.firstChild;
       while (gc != null) {
@@ -778,7 +794,7 @@ class ThrowsPass {
           if (ft != null) return ft;
         }
       }
-      return inferExprTypeNode(this.prog, this.curFn, e, 0);
+      return this.unwrapErrRetType(inferExprTypeNode(this.prog, this.curFn, e, 0));
     }
     if (k == NodeKind.Call) {
       let callee = e.left;
@@ -804,7 +820,7 @@ class ThrowsPass {
           }
         }
       }
-      return inferExprTypeNode(this.prog, this.curFn, e, 0);
+      return this.unwrapErrRetType(inferExprTypeNode(this.prog, this.curFn, e, 0));
     }
     if (k == NodeKind.Cast && e.typeNode != null) {
       return e.typeNode;
@@ -812,7 +828,7 @@ class ThrowsPass {
     if (k == NodeKind.Try && e.left != null) {
       return this.resolveExprValueType(e.left, depth + 1);
     }
-    return inferExprTypeNode(this.prog, this.curFn, e, 0);
+    return this.unwrapErrRetType(inferExprTypeNode(this.prog, this.curFn, e, 0));
   }
 
   private resolveErrRetValueType(rawErrRetExpr: AstNode?): AstNode? {
@@ -915,11 +931,35 @@ class ThrowsPass {
       }
       return this.collectTryBlockErrTypes(n.left, acc, depth + 1);
     }
+    if (k == NodeKind.Block) {
+      let savedBlockTemps = this.tempTypes;
+      let curAcc = acc;
+      let ch = n.firstChild;
+      while (ch != null) {
+        curAcc = this.collectTryBlockErrTypes(ch, curAcc, depth + 1);
+        ch = ch.next;
+      }
+      this.tempTypes = savedBlockTemps;
+      return curAcc;
+    }
+    if (k == NodeKind.Let) {
+      let curAcc = this.collectTryBlockErrTypes(n.right, acc, depth + 1);
+      if (n.nameLen > 0) {
+        let lty = n.typeNode;
+        if (lty == null && n.right != null) {
+          lty = this.resolveExprValueType(n.right, 0);
+        }
+        if (lty != null) {
+          this.recordTempType(n.nameView(), lty, 0);
+        }
+      }
+      return curAcc;
+    }
     let curAcc = acc;
     if (k == NodeKind.Throw) {
       let el = n.left;
       if (el != null) {
-        let ety = inferExprTypeNode(this.prog, this.curFn, el, 0);
+        let ety = this.resolveExprValueType(el, 0);
         if (ety != null) curAcc = this.addUniqueErrType(curAcc, ety);
       }
     }
@@ -939,7 +979,9 @@ class ThrowsPass {
   }
 
   private scanTryBlockErrType(node: AstNode?, depth: i32): AstNode? {
+    let savedTemps = this.tempTypes;
     let items = this.collectTryBlockErrTypes(node, null, depth);
+    this.tempTypes = savedTemps;
     if (items == null) return null;
     if (items.next == null) return items.ty;
     let un = newNode(NodeKind.TypeNamed, items.ty.line, items.ty.col);
@@ -1543,6 +1585,10 @@ class ThrowsPass {
     while (cur != null) {
       let nxt = cur.next;
       cur.next = null;
+      // Keep `blk.firstChild` live (lowered prefix + current stmt) so `inferExprTypeNode`
+      // can resolve hoisted `__tryN` temps and earlier `let` bindings while lowering `cur`.
+      if (tail != null) tail.next = cur;
+      else blk.firstChild = cur;
       let wasBlock = cur.kind == NodeKind.Block;
       let repl = this.lowerStmt(cur);
       // If `lowerStmt` synthesized a wrapper block to hold hoisted `try` statements, splice its children
@@ -1563,8 +1609,12 @@ class ThrowsPass {
         else tail.next = repl;
         tail = repl;
       }
+      if (tail != null) tail.next = nxt;
+      if (head != null) blk.firstChild = head;
+      else blk.firstChild = nxt;
       cur = nxt;
     }
+    if (tail != null) tail.next = null;
     blk.firstChild = head;
     return blk;
   }

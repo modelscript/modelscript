@@ -3,6 +3,7 @@
 import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { AstNode, NodeKind } from "../ir/ast";
+import { getSanitizeOverflow } from "./exprs";
 import {
   BUILTIN_ATOMIC_MAX,
   BUILTIN_ATOMIC_MIN,
@@ -11,15 +12,21 @@ import {
   BUILTIN_FN_ADDR,
   BUILTIN_STACK_ALLOC,
   BUILTIN_THREAD_SPAWN,
+  isPtrType,
   isStructId,
   TY_BOOL,
   TY_F32,
   TY_F64,
+  TY_I8,
+  TY_I16,
   TY_I32,
   TY_I64,
   TY_NEVER,
+  TY_U8,
+  TY_U16,
   TY_U32,
   TY_U64,
+  TY_USIZE,
   TY_V128,
   TY_F32X4,
   TY_F64X2,
@@ -27,7 +34,25 @@ import {
   TY_VOID,
   unwrapNullable,
 } from "../ir/types";
-import { TK_AMP, TK_EQ, TK_MINUSEQ, TK_MINUSMINUS, TK_PLUSEQ, TK_PLUSPLUS } from "../parse/tokens";
+import {
+  TK_AMP,
+  TK_BANG,
+  TK_CARET,
+  TK_EQ,
+  TK_MINUS,
+  TK_MINUSEQ,
+  TK_MINUSMINUS,
+  TK_PERCENT,
+  TK_PIPE,
+  TK_PLUS,
+  TK_PLUSEQ,
+  TK_PLUSPLUS,
+  TK_SHL,
+  TK_SHR,
+  TK_SLASH,
+  TK_STAR,
+  TK_TILDE,
+} from "../parse/tokens";
 import { emitI32, emitI64, emitName, emitSection, emitStackAllocBody, EmitState, emitU32, nodeInt64Val, wasmValType } from "./encode";
 import { getEmitBoundsCheck, scanWasmConcFlags } from "./exprs";
 
@@ -63,7 +88,13 @@ import {
   emitTableSection,
 } from "./stmts";
 import { CheckContext, FieldInfo, StructInfo } from "../ir/symbols";
-import { getStackAlignment, getStackAllocLimit } from "../passes/alloc-config";
+import {
+  getStackAlignment,
+  getStackAllocLimit,
+  MEMORY_MODE_GC,
+  getMemoryMode,
+  getWasmGcNative,
+} from "../passes/alloc-config";
 import { emitSymData, emitWasmSymGetters, SymbolicDataOutput } from "./symbolic";
 
 class TypeInterner {
@@ -2089,6 +2120,172 @@ function setSyntheticLocalName(
   }
 }
 
+function isUnsignedTypeId(ty: i32): bool {
+  return ty == TY_U8 || ty == TY_U16 || ty == TY_U32 || ty == TY_U64 || ty == TY_USIZE || isPtrType(ty);
+}
+
+function castConstI32Value(val: i32, dstTy: i32): i32 {
+  if (dstTy == TY_U8) return val & 0xff;
+  if (dstTy == TY_I8) return (val << 24) >> 24;
+  if (dstTy == TY_U16) return val & 0xffff;
+  if (dstTy == TY_I16) return (val << 16) >> 16;
+  return val;
+}
+
+function castConstI64Value(val: i64, dstTy: i32): i64 {
+  if (dstTy == TY_U8) return val & (0xff as i64);
+  if (dstTy == TY_I8) return (((val as i32) << 24) >> 24) as i64;
+  if (dstTy == TY_U16) return val & (0xffff as i64);
+  if (dstTy == TY_I16) return (((val as i32) << 16) >> 16) as i64;
+  if (dstTy == TY_U32 || dstTy == TY_USIZE || isPtrType(dstTy)) return ((val as u32) as u64) as i64;
+  if (dstTy == TY_I32) return (val as i32) as i64;
+  return val;
+}
+
+function evalConstI32(node: AstNode?, depth: i32): i32 {
+  if (node == null || depth > 32) return 0;
+  let k = node.kind;
+  if (k == NodeKind.Int || k == NodeKind.Bool) return node.intVal;
+  if (k == NodeKind.Str) return node.resolvedIdx;
+  if (k == NodeKind.Cast) {
+    let inner = node.left;
+    if (inner == null) return 0;
+    let srcTy = inner.resolvedType;
+    if (srcTy == TY_I64 || srcTy == TY_U64) {
+      return castConstI32Value(evalConstI64(inner, depth + 1) as i32, node.resolvedType);
+    }
+    return castConstI32Value(evalConstI32(inner, depth + 1), node.resolvedType);
+  }
+  if (k == NodeKind.Unary) {
+    let v = evalConstI32(node.left, depth + 1);
+    if (node.op == TK_MINUS) return 0 - v;
+    if (node.op == TK_TILDE) return ~v;
+    if (node.op == TK_BANG) return 1 if v == 0 else 0;
+    return v;
+  }
+  if (k == NodeKind.Binary) {
+    let opTy = node.intVal;
+    if (opTy == TY_I64 || opTy == TY_U64) {
+      return evalConstI64(node, depth) as i32;
+    }
+    let lNode = node.left;
+    let rNode = node.right;
+    let l = evalConstI32(lNode, depth + 1);
+    let r = evalConstI32(rNode, depth + 1);
+    let lTy = lNode.resolvedType if lNode != null else TY_I32;
+    let rTy = rNode.resolvedType if rNode != null else TY_I32;
+    let lU = isUnsignedTypeId(lTy);
+    let isU = lU || isUnsignedTypeId(rTy) || isUnsignedTypeId(opTy);
+    let op = node.op;
+    if (op == TK_PLUS) return l + r;
+    if (op == TK_MINUS) return l - r;
+    if (op == TK_STAR) return l * r;
+    if (op == TK_SLASH) {
+      if (r == 0) return 0;
+      if (isU) return ((l as u32) / (r as u32)) as i32;
+      if (l == (-2147483647 - 1) && r == -1) return 0;
+      return l / r;
+    }
+    if (op == TK_PERCENT) {
+      if (r == 0) return 0;
+      if (isU) return ((l as u32) % (r as u32)) as i32;
+      if (l == (-2147483647 - 1) && r == -1) return 0;
+      return l % r;
+    }
+    if (op == TK_AMP) return l & r;
+    if (op == TK_PIPE) return l | r;
+    if (op == TK_CARET) return l ^ r;
+    if (op == TK_SHL) return l << (r & 31);
+    if (op == TK_SHR) {
+      let sh = r & 31;
+      if (lU) return ((l as u32) >> (sh as u32)) as i32;
+      return l >> sh;
+    }
+  }
+  return 0;
+}
+
+function evalConstI64(node: AstNode?, depth: i32): i64 {
+  if (node == null || depth > 32) return 0 as i64;
+  let k = node.kind;
+  if (k == NodeKind.Int) {
+    let ty = node.resolvedType;
+    if (ty == TY_I64 || ty == TY_U64) return nodeInt64Val(node);
+    if (isUnsignedTypeId(ty)) return ((node.intVal as u32) as u64) as i64;
+    return node.intVal as i64;
+  }
+  if (k == NodeKind.Bool) return node.intVal as i64;
+  if (k == NodeKind.Str) return ((node.resolvedIdx as u32) as u64) as i64;
+  if (k == NodeKind.Cast) {
+    let inner = node.left;
+    if (inner == null) return 0 as i64;
+    let srcTy = inner.resolvedType;
+    let val64 = 0 as i64;
+    if (srcTy == TY_I64 || srcTy == TY_U64) {
+      val64 = evalConstI64(inner, depth + 1);
+    } else {
+      let v32 = evalConstI32(inner, depth + 1);
+      val64 = (((v32 as u32) as u64) as i64) if isUnsignedTypeId(srcTy) else (v32 as i64);
+    }
+    return castConstI64Value(val64, node.resolvedType);
+  }
+  if (k == NodeKind.Unary) {
+    let uTy = node.resolvedType;
+    if (uTy != TY_I64 && uTy != TY_U64) {
+      let v32 = evalConstI32(node, depth);
+      return (((v32 as u32) as u64) as i64) if isUnsignedTypeId(uTy) else (v32 as i64);
+    }
+    let v = evalConstI64(node.left, depth + 1);
+    if (node.op == TK_MINUS) return (0 as i64) - v;
+    if (node.op == TK_TILDE) return ~v;
+    if (node.op == TK_BANG) return (1 as i64) if v == (0 as i64) else (0 as i64);
+    return v;
+  }
+  if (k == NodeKind.Binary) {
+    let lNode = node.left;
+    let rNode = node.right;
+    let lTy = lNode.resolvedType if lNode != null else TY_I32;
+    let rTy = rNode.resolvedType if rNode != null else TY_I32;
+    let opTy = node.intVal;
+    if (opTy != TY_I64 && opTy != TY_U64 && lTy != TY_I64 && lTy != TY_U64 && rTy != TY_I64 && rTy != TY_U64) {
+      let v32 = evalConstI32(node, depth);
+      return (((v32 as u32) as u64) as i64) if isUnsignedTypeId(node.resolvedType) else (v32 as i64);
+    }
+    let l = evalConstI64(lNode, depth + 1);
+    let r = evalConstI64(rNode, depth + 1);
+    let lU = isUnsignedTypeId(lTy);
+    let isU = opTy == TY_U64 || lTy == TY_U64 || rTy == TY_U64;
+    let op = node.op;
+    if (op == TK_PLUS) return l + r;
+    if (op == TK_MINUS) return l - r;
+    if (op == TK_STAR) return l * r;
+    if (op == TK_SLASH) {
+      if (r == (0 as i64)) return 0 as i64;
+      if (isU) return ((l as u64) / (r as u64)) as i64;
+      let i64Min = (-9223372036854775807 as i64) - (1 as i64);
+      if (l == i64Min && r == (-1 as i64)) return 0 as i64;
+      return l / r;
+    }
+    if (op == TK_PERCENT) {
+      if (r == (0 as i64)) return 0 as i64;
+      if (isU) return ((l as u64) % (r as u64)) as i64;
+      let i64Min = (-9223372036854775807 as i64) - (1 as i64);
+      if (l == i64Min && r == (-1 as i64)) return 0 as i64;
+      return l % r;
+    }
+    if (op == TK_AMP) return l & r;
+    if (op == TK_PIPE) return l | r;
+    if (op == TK_CARET) return l ^ r;
+    if (op == TK_SHL) return l << (r & (63 as i64));
+    if (op == TK_SHR) {
+      let sh = r & (63 as i64);
+      if (lU) return ((l as u64) >> (sh as u64)) as i64;
+      return l >> sh;
+    }
+  }
+  return 0 as i64;
+}
+
 // memFlags: bit0 = shared memory (threads), bit1 = import memory, bit2 = library mode.
 function emitWasmModule(
   prog: AstNode,
@@ -2124,7 +2321,7 @@ function emitWasmModule(
   let concFlags = scanWasmConcFlags(prog, 0);
   let usesSharedThreads = sharedMem;
   let emitTable = (concFlags & 1) != 0 || usesSharedThreads || hasVdispFn;
-  let threadImpCount = 2 if usesSharedThreads else 0;
+  let threadImpCount = 3 if usesSharedThreads else 0;
 
   let totalFns = extraSymFns;
   let defFns = extraSymFns;
@@ -2190,7 +2387,7 @@ function emitWasmModule(
         if (
           !d.isExport() &&
           d.extLen == 0 &&
-          (d.intVal64 as i32) == 8 &&
+          d.intVal64 == (8 as i64) &&
           !isVt &&
           wIdx >= 0 &&
           wIdx < metaFnCount &&
@@ -2216,9 +2413,10 @@ function emitWasmModule(
     d = d.next;
   }
   if (usesSharedThreads) {
-    // host_thread_spawn: (i32, i32) -> i32; host_thread_id: () -> i32
+    // host_thread_spawn: (i32, i32) -> i32; host_thread_id: () -> i32; host_thread_join: (i32) -> i32
     fnTypeIndices[importCount] = interner.internI32Sig(2);
     fnTypeIndices[importCount + 1] = interner.internI32Sig(0);
+    fnTypeIndices[importCount + 2] = interner.internI32Sig(1);
   }
   d = prog.firstChild;
   while (d != null) {
@@ -2300,12 +2498,41 @@ function emitWasmModule(
     typeCallRangeIdx = interner.internI32Sig(3);
   }
 
+  let gcNative = 1 if getWasmGcNative() else 0;
   let typeSec = new ByteBuffer(1024);
-  emitU32(typeSec, interner.count + gcStructCount);
+  if (gcNative != 0 && wasmGc != 0 && gcStructCount > 0) {
+    // Wrap all function + struct types in a single WasmGC `rec` group (0x4e) so structs
+    // can mutually reference each other (`Node.next: Node?`) without shifting func indices.
+    emitU32(typeSec, 1);
+    typeSec.writeByte(0x4e);
+    emitU32(typeSec, interner.count + gcStructCount);
+  } else {
+    emitU32(typeSec, interner.count + gcStructCount);
+  }
   if (interner.sigBuf.len > 0) {
     typeSec.writeBytes(interner.sigBuf.data, interner.sigBuf.len);
   }
   if (wasmGc != 0 && gcStructCount > 0) {
+    // Pre-assign gcTypeIdx to every managed StructInfo before emitting fields so self/mutual refs resolve.
+    if (checkCtx != null) {
+      let preIdx = interner.count;
+      let dp = prog.firstChild;
+      while (dp != null) {
+        if ((dp.kind == NodeKind.Class || dp.kind == NodeKind.Struct || dp.kind == NodeKind.Entity || dp.kind == NodeKind.Metaclass) && isDeclManagedWasm(checkCtx, dp)) {
+          let sc = checkCtx.firstStruct;
+          while (sc != 0) {
+            let si = sc as StructInfo;
+            if (si.nodePtr == dp) {
+              si.gcTypeIdx = preIdx;
+              break;
+            }
+            sc = si.next;
+          }
+          preIdx += 1;
+        }
+        dp = dp.next;
+      }
+    }
     d = prog.firstChild;
     while (d != null) {
       if ((d.kind == NodeKind.Class || d.kind == NodeKind.Struct || d.kind == NodeKind.Entity || d.kind == NodeKind.Metaclass) && isDeclManagedWasm(checkCtx, d)) {
@@ -2330,7 +2557,27 @@ function emitWasmModule(
           fPtr = (stPtr as StructInfo).firstField;
           while (fPtr != 0) {
             let fi = fPtr as FieldInfo;
-            typeSec.writeByte(wasmValType(fi.typeId));
+            let fGcIdx = -1;
+            if (gcNative != 0 && checkCtx != null) {
+              let uF = unwrapNullable(fi.typeId);
+              if (isStructId(uF)) {
+                let fsc = checkCtx.firstStruct;
+                while (fsc != 0) {
+                  let fsi = fsc as StructInfo;
+                  if (fsi.id == uF - TY_STRUCT_BASE && fsi.isManaged != 0 && fsi.gcTypeIdx >= 0) {
+                    fGcIdx = fsi.gcTypeIdx;
+                    break;
+                  }
+                  fsc = fsi.next;
+                }
+              }
+            }
+            if (fGcIdx >= 0) {
+              typeSec.writeByte(0x63); // (ref null $t)
+              emitI32(typeSec, fGcIdx);
+            } else {
+              typeSec.writeByte(wasmValType(fi.typeId));
+            }
             typeSec.writeByte(0x01); // mut: var
             fPtr = fi.next;
           }
@@ -2398,6 +2645,11 @@ function emitWasmModule(
       emitName(impSec, "host_thread_id" as u8*, 14);
       impSec.writeByte(0x00);
       emitU32(impSec, fnTypeIndices[importCount + 1]);
+
+      emitName(impSec, "env" as u8*, 3);
+      emitName(impSec, "host_thread_join" as u8*, 16);
+      impSec.writeByte(0x00);
+      emitU32(impSec, fnTypeIndices[importCount + 2]);
     }
     if (importMem) {
       emitName(impSec, "env" as u8*, 3);
@@ -2557,44 +2809,10 @@ function emitWasmModule(
         globSec.writeF32(fInit32);
       } else if (gTy == TY_I64 || gTy == TY_U64) {
         globSec.writeByte(0x42);
-        let iInit64 = 0i64;
-        let gInitNode64 = d.right;
-        while (gInitNode64 != null && gInitNode64.kind == NodeKind.Cast) {
-          gInitNode64 = gInitNode64.left;
-        }
-        if (gInitNode64 != null) {
-          if (gInitNode64.kind == NodeKind.Int) {
-            iInit64 = nodeInt64Val(gInitNode64);
-          } else if (gInitNode64.kind == NodeKind.Bool) {
-            iInit64 = gInitNode64.intVal as i64;
-          } else {
-            let gl = gInitNode64.left;
-            if (gInitNode64.kind == NodeKind.Unary && gInitNode64.op == TK_MINUS && gl != null && gl.kind == NodeKind.Int) {
-              iInit64 = (0i64) - nodeInt64Val(gl);
-            }
-          }
-        }
-        emitI64(globSec, iInit64);
+        emitI64(globSec, evalConstI64(d.right, 0));
       } else {
         globSec.writeByte(0x41);
-        let iInit = 0;
-        let gInitNode = d.right;
-        while (gInitNode != null && gInitNode.kind == NodeKind.Cast) {
-          gInitNode = gInitNode.left;
-        }
-        if (gInitNode != null) {
-          if (gInitNode.kind == NodeKind.Int || gInitNode.kind == NodeKind.Bool) {
-            iInit = gInitNode.intVal;
-          } else if (gInitNode.kind == NodeKind.Str) {
-            iInit = gInitNode.resolvedIdx;
-          } else if (gInitNode.kind == NodeKind.Unary && gInitNode.op == TK_MINUS) {
-            let gl = gInitNode.left;
-            if (gl != null && gl.kind == NodeKind.Int) {
-              iInit = 0 - gl.intVal;
-            }
-          }
-        }
-        emitI32(globSec, iInit);
+        emitI32(globSec, evalConstI32(d.right, 0));
       }
       globSec.writeByte(0x0b);
     }
@@ -2787,7 +3005,7 @@ function emitWasmModule(
 
         let effMaxLoc = d.intVal;
         localTypes.clear();
-        if (!emitWasmNames && !usesPcFlag && sroaCount == 0 && d.intVal > paramCount && d.extPtr != 0) {
+        if (!emitWasmNames && !usesPcFlag && sroaCount == 0 && gcNative == 0 && d.intVal > paramCount && d.extPtr != 0) {
           if (computeLocalReuse(d.right, paramCount, d.intVal, d.extPtr as i32*, localReuseState)) {
             effMaxLoc = localReuseState.newLocalCount;
             let rli = 0;
@@ -2816,6 +3034,10 @@ function emitWasmModule(
         let scLoc = nextLoc;
         localTypes.writeByte(0x7f); // scratch i32
         nextLoc += 1;
+        if (getSanitizeOverflow() != 0) {
+          localTypes.writeByte(0x7f); // scratch2 i32 for overflow sanitizer
+          nextLoc += 1;
+        }
         let pcLoc = -1;
         if (usesPcFlag) {
           pcLoc = nextLoc;
@@ -2878,28 +3100,60 @@ function emitWasmModule(
 
         let ltLen = localTypes.len as i32;
         let ltData = localTypes.data;
-        let runPairCount = 0;
-        let rIdx = 0;
-        while (rIdx < ltLen) {
-          let curTy = ltData[rIdx];
-          runPairCount += 1;
-          rIdx += 1;
-          while (rIdx < ltLen && ltData[rIdx] == curTy) {
-            rIdx += 1;
+        if (gcNative != 0 && checkCtx != null && d.intVal > paramCount && d.extPtr != 0) {
+          emitU32(bodyBuf, ltLen);
+          let userLocCount = d.intVal - paramCount;
+          let gi = 0;
+          while (gi < ltLen) {
+            emitU32(bodyBuf, 1);
+            let lGcIdx = -1;
+            if (gi < userLocCount) {
+              let lTy = (d.extPtr as i32*)[paramCount + gi];
+              let uL = unwrapNullable(lTy);
+              if (isStructId(uL)) {
+                let lsc = checkCtx.firstStruct;
+                while (lsc != 0) {
+                  let lsi = lsc as StructInfo;
+                  if (lsi.id == uL - TY_STRUCT_BASE && lsi.isManaged != 0 && lsi.gcTypeIdx >= 0) {
+                    lGcIdx = lsi.gcTypeIdx;
+                    break;
+                  }
+                  lsc = lsi.next;
+                }
+              }
+            }
+            if (lGcIdx >= 0) {
+              bodyBuf.writeByte(0x63);
+              emitI32(bodyBuf, lGcIdx);
+            } else {
+              bodyBuf.writeByte(ltData[gi] as i32);
+            }
+            gi += 1;
           }
-        }
-        emitU32(bodyBuf, runPairCount);
-        rIdx = 0;
-        while (rIdx < ltLen) {
-          let curTy = ltData[rIdx];
-          let runCount = 1;
-          rIdx += 1;
-          while (rIdx < ltLen && ltData[rIdx] == curTy) {
-            runCount += 1;
+        } else {
+          let runPairCount = 0;
+          let rIdx = 0;
+          while (rIdx < ltLen) {
+            let curTy = ltData[rIdx];
+            runPairCount += 1;
             rIdx += 1;
+            while (rIdx < ltLen && ltData[rIdx] == curTy) {
+              rIdx += 1;
+            }
           }
-          emitU32(bodyBuf, runCount);
-          bodyBuf.writeByte(curTy as i32);
+          emitU32(bodyBuf, runPairCount);
+          rIdx = 0;
+          while (rIdx < ltLen) {
+            let curTy = ltData[rIdx];
+            let runCount = 1;
+            rIdx += 1;
+            while (rIdx < ltLen && ltData[rIdx] == curTy) {
+              runCount += 1;
+              rIdx += 1;
+            }
+            emitU32(bodyBuf, runCount);
+            bodyBuf.writeByte(curTy as i32);
+          }
         }
         let localsEnd = bodyBuf.len as i32;
 
@@ -2969,6 +3223,7 @@ function emitWasmModule(
         st.typeCall1Idx = typeCall1Idx;
         st.typeCallRangeIdx = typeCallRangeIdx;
         st.firstStruct = checkCtx?.firstStruct ?? 0;
+        st.gcNative = gcNative;
         if (d.extLen > 0) {
           st.emitCfgBody(d.right, d.extLen);
         } else {
@@ -3153,6 +3408,7 @@ function emitWasmModule(
     if (usesSharedThreads) {
       emitU32(fnNamesSub, nIdx); emitName(fnNamesSub, "host_thread_spawn" as u8*, 17); nIdx += 1;
       emitU32(fnNamesSub, nIdx); emitName(fnNamesSub, "host_thread_id" as u8*, 14); nIdx += 1;
+      emitU32(fnNamesSub, nIdx); emitName(fnNamesSub, "host_thread_join" as u8*, 16); nIdx += 1;
     }
     d = prog.firstChild;
     while (d != null) {
@@ -3201,5 +3457,6 @@ function emitWasmModule(
 }
 
 export function emitWasmTier1(prog: AstNode, checkCtx: CheckContext?): ByteBuffer {
-  return emitWasmModule(prog, checkCtx, getEmitSharedMemory(), 0, 0);
+  let useWasmGc = 1 if (getMemoryMode() == MEMORY_MODE_GC || getWasmGcNative()) else 0;
+  return emitWasmModule(prog, checkCtx, getEmitSharedMemory(), useWasmGc, 0);
 }

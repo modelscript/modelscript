@@ -57,17 +57,168 @@ function writeHexU64To(buf: ByteBuffer, value: u64, minDigits: i32, upper: bool)
   }
 }
 
+function writeBinaryU64To(buf: ByteBuffer, value: u64): void {
+  if (value == (0 as u64)) {
+    buf.writeByte(48);
+    return;
+  }
+  let started = false;
+  for (let shift = 63; shift >= 0; shift -= 1) {
+    let bit = ((value >> (shift as u64)) & (1 as u64)) as i32;
+    if (bit != 0 || started) {
+      started = true;
+      buf.writeByte(48 + bit);
+    }
+  }
+}
+
+function writeOctalU64To(buf: ByteBuffer, value: u64): void {
+  if (value == (0 as u64)) {
+    buf.writeByte(48);
+    return;
+  }
+  let top = ((value >> (63 as u64)) & (1 as u64)) as i32;
+  let started = false;
+  if (top != 0) {
+    started = true;
+    buf.writeByte(48 + top);
+  }
+  for (let shift = 60; shift >= 0; shift -= 3) {
+    let digit = ((value >> (shift as u64)) & (7 as u64)) as i32;
+    if (digit != 0 || started) {
+      started = true;
+      buf.writeByte(48 + digit);
+    }
+  }
+}
+
+// Formats a non-negative finite `mag` in scientific notation (`d.ddd...e+XX` / `E-XX`).
+function writeScientificF64To(buf: ByteBuffer, mag: f64, digits: i32, upper: bool): void {
+  let d = digits;
+  if (d < 0) d = 0;
+  if (d > 15) d = 15;
+  let expChar = 69 if upper else 101; // 'E' or 'e'
+
+  if (mag == 0.0) {
+    buf.writeByte(48);
+    if (d > 0) {
+      buf.writeByte(46);
+      writeRepeatByte(buf, 48u8, d as isize);
+    }
+    buf.writeByte(expChar);
+    buf.writeByte(43); // '+'
+    buf.writeByte(48);
+    buf.writeByte(48);
+    return;
+  }
+
+  let m = mag;
+  let exp = 0;
+  while (m >= 1.0e16) {
+    m = m / 1.0e16;
+    exp += 16;
+  }
+  while (m >= 1.0e8) {
+    m = m / 1.0e8;
+    exp += 8;
+  }
+  while (m >= 1.0e4) {
+    m = m / 1.0e4;
+    exp += 4;
+  }
+  while (m >= 10.0) {
+    m = m / 10.0;
+    exp += 1;
+  }
+  while (m < 1.0e-16) {
+    m = m * 1.0e16;
+    exp -= 16;
+  }
+  while (m < 1.0e-8) {
+    m = m * 1.0e8;
+    exp -= 8;
+  }
+  while (m < 1.0e-4) {
+    m = m * 1.0e4;
+    exp -= 4;
+  }
+  while (m < 1.0) {
+    m = m * 10.0;
+    exp -= 1;
+  }
+
+  let scale: i64 = 1 as i64;
+  let scaleF = 1.0;
+  for (let i = 0; i < d; i += 1) {
+    scale = scale * (10 as i64);
+    scaleF = scaleF * 10.0;
+  }
+  let whole = m as i64;
+  let frac = m - (whole as f64);
+  let scaledFrac = ((frac * scaleF) + 0.5) as i64;
+  if (scaledFrac >= scale) {
+    whole = whole + (1 as i64);
+    scaledFrac = scaledFrac - scale;
+  }
+  if (whole >= (10 as i64)) {
+    whole = 1 as i64;
+    scaledFrac = 0 as i64;
+    exp += 1;
+  }
+
+  buf.writeDecimalU64(whole as u64);
+  if (d > 0) {
+    buf.writeByte(46);
+    let place = scale / (10 as i64);
+    while (place > (0 as i64)) {
+      buf.writeByte(48 + ((scaledFrac / place) % (10 as i64)) as i32);
+      place = place / (10 as i64);
+    }
+  }
+  buf.writeByte(expChar);
+  if (exp >= 0) {
+    buf.writeByte(43); // '+'
+  } else {
+    buf.writeByte(45); // '-'
+    exp = -exp;
+  }
+  if (exp < 10) {
+    buf.writeByte(48);
+  }
+  buf.writeDecimalI32(exp);
+}
+
 struct FormatSpec {
-  align: i32; // 0 = default, 1 = left ('<'), 2 = right ('>')
+  hasFill: bool;
+  fill: u8;
+  align: i32; // 0 = default, 1 = left ('<'), 2 = right ('>'), 3 = center ('^')
+  sign: i32; // 0 = default ('-'), 1 = plus ('+'), 2 = space (' ')
+  altForm: bool; // '#'
   zeroPad: bool;
   width: isize;
   hasPrecision: bool;
   precision: i32;
-  kind: u8; // 'x', 'X', 'f', 'd', 's', or 0
+  kind: u8; // 'x', 'X', 'b', 'o', 'f', 'e', 'E', 'd', 's', or 0
 }
 
+function isAlignChar(c: u8): bool {
+  return c == 60u8 || c == 62u8 || c == 94u8; // '<', '>', '^'
+}
+
+function alignCode(c: u8): i32 {
+  if (c == 60u8) return 1; // '<'
+  if (c == 62u8) return 2; // '>'
+  if (c == 94u8) return 3; // '^'
+  return 0;
+}
+
+// Grammar: [:] [[fill]align] [sign] [#] [0] [width] [.precision] [type]
 function parseFormatSpec(spec: StringView): FormatSpec {
+  let hasFill = false;
+  let fill: u8 = 32u8;
   let align: i32 = 0;
+  let sign: i32 = 0;
+  let altForm = false;
   let zeroPad = false;
   let width: isize = 0;
   let hasPrecision = false;
@@ -79,15 +230,31 @@ function parseFormatSpec(spec: StringView): FormatSpec {
   if (i < n && spec.data[i] == 58u8) {
     i += 1; // optional leading ':'
   }
+  if (i + 1 < n && isAlignChar(spec.data[i + 1])) {
+    hasFill = true;
+    fill = spec.data[i];
+    align = alignCode(spec.data[i + 1]);
+    i += 2;
+  } else if (i < n && isAlignChar(spec.data[i])) {
+    align = alignCode(spec.data[i]);
+    i += 1;
+  }
   if (i < n) {
-    let c = spec.data[i];
-    if (c == 60u8) {
-      align = 1; // '<'
+    let sc = spec.data[i];
+    if (sc == 43u8) {
+      sign = 1; // '+'
       i += 1;
-    } else if (c == 62u8) {
-      align = 2; // '>'
+    } else if (sc == 32u8) {
+      sign = 2; // ' '
+      i += 1;
+    } else if (sc == 45u8) {
+      sign = 0; // '-'
       i += 1;
     }
+  }
+  if (i < n && spec.data[i] == 35u8) {
+    altForm = true; // '#'
+    i += 1;
   }
   if (i < n && spec.data[i] == 48u8) {
     zeroPad = true;
@@ -109,13 +276,69 @@ function parseFormatSpec(spec: StringView): FormatSpec {
     kind = spec.data[i];
   }
   return FormatSpec {
+    hasFill: hasFill,
+    fill: fill,
     align: align,
+    sign: sign,
+    altForm: altForm,
     zeroPad: zeroPad,
     width: width,
     hasPrecision: hasPrecision,
     precision: precision,
     kind: kind,
   };
+}
+
+function signByteFor(isNeg: bool, signFlag: i32): u8 {
+  if (isNeg) return 45u8; // '-'
+  if (signFlag == 1) return 43u8; // '+'
+  if (signFlag == 2) return 32u8; // ' '
+  return 0u8;
+}
+
+function writeAlignedNumber(
+  buf: ByteBuffer,
+  signByte: u8,
+  prefix: StringView,
+  body: StringView,
+  s: FormatSpec,
+  isSpecial: bool
+): void {
+  let signLen: isize = (1 as isize) if signByte != 0u8 else (0 as isize);
+  let total = signLen + prefix.len + body.len;
+  let pad = (s.width - total) if s.width > total else (0 as isize);
+  let effAlign = s.align if s.align != 0 else 2; // default right for numbers
+  let signAwareZero = !isSpecial && s.zeroPad && !s.hasFill && s.align == 0;
+  let fillByte: u8 = s.fill if s.hasFill else (48u8 if signAwareZero else 32u8);
+
+  if (effAlign == 1) {
+    if (signByte != 0u8) buf.writeByte(signByte as i32);
+    if (prefix.len > 0) buf.writeView(prefix);
+    buf.writeView(body);
+    writeRepeatByte(buf, fillByte, pad);
+    return;
+  }
+  if (effAlign == 3) {
+    let leftPad = pad / (2 as isize);
+    let rightPad = pad - leftPad;
+    writeRepeatByte(buf, fillByte, leftPad);
+    if (signByte != 0u8) buf.writeByte(signByte as i32);
+    if (prefix.len > 0) buf.writeView(prefix);
+    buf.writeView(body);
+    writeRepeatByte(buf, fillByte, rightPad);
+    return;
+  }
+  if (signAwareZero) {
+    if (signByte != 0u8) buf.writeByte(signByte as i32);
+    if (prefix.len > 0) buf.writeView(prefix);
+    writeRepeatByte(buf, 48u8, pad);
+    buf.writeView(body);
+    return;
+  }
+  writeRepeatByte(buf, fillByte, pad);
+  if (signByte != 0u8) buf.writeByte(signByte as i32);
+  if (prefix.len > 0) buf.writeView(prefix);
+  buf.writeView(body);
 }
 
 export class Formatter {
@@ -237,74 +460,80 @@ export class Formatter {
 
   u64Spec(value: u64, spec: StringView): Formatter {
     let s = parseFormatSpec(spec);
+    let tmp = new ByteBuffer(64);
+    let prefix = StringView.new(0, 0);
+    let signByte = signByteFor(false, s.sign);
     if (s.kind == 120u8 || s.kind == 88u8) {
       // 'x' or 'X'
       let upper = s.kind == 88u8;
-      if (s.zeroPad && s.align != 1) {
-        let minD = (s.width as i32) if s.width > 1 else 1;
-        writeHexU64To(this.buffer, value, minD, upper);
-        return this;
+      if (s.altForm) {
+        prefix = StringView.fromCString(("0X" if upper else "0x") as usize);
       }
-      let digits = countHexDigitsU64(value);
-      let pad = (s.width - digits) if s.width > digits else (0 as isize);
-      if (s.align == 1) {
-        writeHexU64To(this.buffer, value, 1, upper);
-        writeRepeatByte(this.buffer, 32u8, pad);
-      } else {
-        writeRepeatByte(this.buffer, 32u8, pad);
-        writeHexU64To(this.buffer, value, 1, upper);
+      writeHexU64To(tmp, value, 1, upper);
+    } else if (s.kind == 98u8) {
+      // 'b'
+      if (s.altForm) {
+        prefix = StringView.fromCString("0b" as usize);
       }
-      return this;
+      writeBinaryU64To(tmp, value);
+    } else if (s.kind == 111u8) {
+      // 'o'
+      if (s.altForm) {
+        prefix = StringView.fromCString("0o" as usize);
+      }
+      writeOctalU64To(tmp, value);
+    } else {
+      tmp.writeDecimalU64(value);
     }
-    if (s.align == 1) {
-      let digits = countDecimalDigitsU64(value);
-      this.buffer.writeDecimalU64(value);
-      if (s.width > digits) writeRepeatByte(this.buffer, 32u8, s.width - digits);
-      return this;
-    }
-    let fill: u8 = 48u8 if s.zeroPad else 32u8;
-    return this.u64Padded(value, s.width, fill);
+    writeAlignedNumber(this.buffer, signByte, prefix, tmp.toView(), s, false);
+    return this;
   }
 
   intSpec(value: i64, spec: StringView): Formatter {
     let s = parseFormatSpec(spec);
-    if (s.kind == 120u8 || s.kind == 88u8) {
+    if (s.kind == 120u8 || s.kind == 88u8 || s.kind == 98u8 || s.kind == 111u8) {
       return this.u64Spec(value as u64, spec);
     }
-    if (s.align == 1) {
-      let neg = value < (0 as i64);
-      let mag: u64 = (0 as u64) - (value as u64) if neg else (value as u64);
-      let total = countDecimalDigitsU64(mag) + ((1 as isize) if neg else (0 as isize));
-      this.buffer.writeDecimalI64(value);
-      if (s.width > total) writeRepeatByte(this.buffer, 32u8, s.width - total);
-      return this;
-    }
-    let fill: u8 = 48u8 if s.zeroPad else 32u8;
-    return this.intPadded(value, s.width, fill);
+    let neg = value < (0 as i64);
+    let mag: u64 = (0 as u64) - (value as u64) if neg else (value as u64);
+    let tmp = new ByteBuffer(32);
+    tmp.writeDecimalU64(mag);
+    let signByte = signByteFor(neg, s.sign);
+    writeAlignedNumber(this.buffer, signByte, StringView.new(0, 0), tmp.toView(), s, false);
+    return this;
   }
 
   floatSpec(value: f64, spec: StringView): Formatter {
     let s = parseFormatSpec(spec);
     let prec: i32 = s.precision if s.hasPrecision else 6;
-    if (s.width <= 0) {
-      this.buffer.writeDecimalF64(value, prec);
+    let isSci = s.kind == 101u8 || s.kind == 69u8; // 'e' or 'E'
+    let upper = s.kind == 69u8;
+    let tmp = new ByteBuffer(48);
+    let emptyPrefix = StringView.new(0, 0);
+
+    if (value != value) {
+      tmp.writeString(("NAN" if upper else "nan") as u8*);
+      writeAlignedNumber(this.buffer, 0u8, emptyPrefix, tmp.toView(), s, true);
       return this;
     }
-    let tmp = new ByteBuffer(32);
-    tmp.writeDecimalF64(value, prec);
-    let v = tmp.toView();
-    if (s.align == 1) {
-      return this.padRight(v, s.width, 32u8);
-    }
-    if (s.zeroPad && v.len > 0 && v.data[0] == 45u8) {
-      this.buffer.writeByte(45);
-      let rest = v.slice(1, v.len);
-      if (s.width > v.len) writeRepeatByte(this.buffer, 48u8, s.width - v.len);
-      this.buffer.writeView(rest);
+
+    let isNeg = value < 0.0 || (value == 0.0 && (1.0 / value) < 0.0);
+    let mag = -value if value < 0.0 else value;
+    let signByte = signByteFor(isNeg, s.sign);
+
+    if (mag == 1.0 / 0.0) {
+      tmp.writeString(("INF" if upper else "inf") as u8*);
+      writeAlignedNumber(this.buffer, signByte, emptyPrefix, tmp.toView(), s, true);
       return this;
     }
-    let fill: u8 = 48u8 if s.zeroPad else 32u8;
-    return this.padLeft(v, s.width, fill);
+
+    if (isSci) {
+      writeScientificF64To(tmp, mag, prec, upper);
+    } else {
+      tmp.writeDecimalF64(mag, prec);
+    }
+    writeAlignedNumber(this.buffer, signByte, emptyPrefix, tmp.toView(), s, false);
+    return this;
   }
 
   strSpec(text: StringView, spec: StringView): Formatter {
@@ -313,11 +542,25 @@ export class Formatter {
       this.buffer.writeView(text);
       return this;
     }
+    let charLen = text.charCount();
+    let pad = (s.width - charLen) if s.width > charLen else (0 as isize);
+    let fill: u8 = s.fill if s.hasFill else (48u8 if (s.zeroPad && s.align == 2) else 32u8);
     if (s.align == 2) {
-      let fill: u8 = 48u8 if s.zeroPad else 32u8;
-      return this.padLeft(text, s.width, fill);
+      writeRepeatByte(this.buffer, fill, pad);
+      this.buffer.writeView(text);
+      return this;
     }
-    return this.padRight(text, s.width, 32u8);
+    if (s.align == 3) {
+      let leftPad = pad / (2 as isize);
+      let rightPad = pad - leftPad;
+      writeRepeatByte(this.buffer, fill, leftPad);
+      this.buffer.writeView(text);
+      writeRepeatByte(this.buffer, fill, rightPad);
+      return this;
+    }
+    this.buffer.writeView(text);
+    writeRepeatByte(this.buffer, fill, pad);
+    return this;
   }
 
   bool(value: bool): Formatter {

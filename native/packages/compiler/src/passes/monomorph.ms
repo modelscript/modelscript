@@ -979,6 +979,55 @@ function isTypeParamName(tpHead: AstNode?, name: StringView): bool {
   return false;
 }
 
+function countTypeParams(tpHead: AstNode?): i32 {
+  let count = 0;
+  let tp = tpHead;
+  while (tp != null) {
+    count += 1;
+    tp = tp.next;
+  }
+  return count;
+}
+
+function mangledHeadArity(prog: AstNode?, name: StringView): i32 {
+  if (prog == null || name.len <= 0) return 0;
+  let genSt = findGenericDecl(prog, NodeKind.Struct, NodeKind.Class, name);
+  if (genSt != null) return countTypeParams(genSt.left);
+  let genEn = findGenericDecl(prog, NodeKind.Enum, NodeKind.Enum, name);
+  if (genEn != null) return countTypeParams(genEn.left);
+  if (
+    name.equals(StringView.fromCString("ptr" as usize)) ||
+    name.equals(StringView.fromCString("opt" as usize)) ||
+    name.equals(StringView.fromCString("Slice" as usize))
+  ) {
+    return 1;
+  }
+  return 0;
+}
+
+// Returns the end offset of a single mangled type argument starting at `start` in `full`.
+function findMangledArgEnd(prog: AstNode?, full: StringView, start: i32, depth: i32): i32 {
+  let fullLen = full.len as i32;
+  let pos = start;
+  while (pos < fullLen && !(full.data[pos] == ('_' as u8) && pos + 1 < fullLen && full.data[pos + 1] == ('_' as u8))) {
+    pos += 1;
+  }
+  if (depth >= 16 || pos >= fullLen) return pos;
+  let head = full.slice(start as isize, pos as isize);
+  let arity = mangledHeadArity(prog, head);
+  if (arity <= 0) return pos;
+  let cur = pos;
+  let i = 0;
+  while (i < arity) {
+    if (cur + 2 > fullLen || full.data[cur] != ('_' as u8) || full.data[cur + 1] != ('_' as u8)) {
+      return pos;
+    }
+    cur = findMangledArgEnd(prog, full, cur + 2, depth + 1);
+    i += 1;
+  }
+  return cur;
+}
+
 // A specialization created earlier is named `<Base>__<arg>__<arg>`; recover simple argument types from it.
 function demangleArg(prog: AstNode?, seg: StringView): AstNode? {
   let segLen = seg.len as i32;
@@ -997,6 +1046,9 @@ function demangleArg(prog: AstNode?, seg: StringView): AstNode? {
     return makeConstIntNodeFromValue(val, 1, 1);
   }
   let known = findConcreteDecl(prog, NodeKind.Struct, NodeKind.Class, seg.data as usize, segLen);
+  if (known == null) {
+    known = findConcreteDecl(prog, NodeKind.Enum, NodeKind.Enum, seg.data as usize, segLen);
+  }
   if (known == null) {
     // Primitive names are the only other single-segment types.
     let isPrim = false;
@@ -1257,6 +1309,121 @@ function isBuiltinPrimTypeName(name: StringView): bool {
   if (name.equals(StringView.fromCString("isize" as usize))) return true;
   if (name.equals(StringView.fromCString("opt" as usize))) return true;
   return false;
+}
+
+function stripModPrefixMono(name: StringView): StringView {
+  let len = name.len as i32;
+  if (len > 3 && name.data[0] == ('_' as u8) && name.data[1] == ('m' as u8)) {
+    let k = 2;
+    while (k < len && name.data[k] >= ('0' as u8) && name.data[k] <= ('9' as u8)) k += 1;
+    if (k < len && k > 2 && name.data[k] == ('_' as u8)) {
+      return name.slice((k + 1) as isize, name.len);
+    }
+  }
+  return name;
+}
+
+function comptimeTypeTraitKind(name: StringView): i32 {
+  let stripped = stripModPrefixMono(name);
+  if (stripped.equals(StringView.fromCString("comptimeIsClass" as usize))) return 1;
+  if (stripped.equals(StringView.fromCString("comptimeIsRefType" as usize))) return 2;
+  if (stripped.equals(StringView.fromCString("comptimeHasDestructor" as usize))) return 3;
+  return 0;
+}
+
+function hasDeclAnnotationNamed(decl: AstNode, name: StringView): bool {
+  let a = decl.extra;
+  while (a != null) {
+    if (a.kind == NodeKind.Annotation && a.hasName(name)) return true;
+    a = a.next;
+  }
+  let ta = decl.typeNode;
+  while (ta != null) {
+    if (ta.kind == NodeKind.Annotation && ta.hasName(name)) return true;
+    ta = ta.next;
+  }
+  return false;
+}
+
+function evalComptimeTypeTrait(prog: AstNode, kind: i32, tyArg: AstNode?): i32 {
+  // kind: 1 = comptimeIsClass, 2 = comptimeIsRefType, 3 = comptimeHasDestructor
+  if (tyArg == null || tyArg.kind != NodeKind.TypeNamed) return 0;
+  let ty = tyArg;
+  if (kind == 2 && ty.firstChild != null && ty.hasName(StringView.fromCString("opt" as usize))) {
+    let inner = ty.firstChild;
+    if (inner != null && inner.kind == NodeKind.TypeNamed) {
+      ty = inner;
+    } else {
+      return 0;
+    }
+  }
+  if (ty.firstChild != null) {
+    let baseName = ty.nameView();
+    if (
+      baseName.equals(StringView.fromCString("ptr" as usize)) ||
+      baseName.equals(StringView.fromCString("opt" as usize)) ||
+      baseName.equals(StringView.fromCString("Fn" as usize)) ||
+      baseName.equals(StringView.fromCString("Slice" as usize)) ||
+      baseName.equals(StringView.fromCString("__array" as usize)) ||
+      baseName.equals(StringView.fromCString("Tuple" as usize))
+    ) {
+      return 0;
+    }
+  }
+  let tyName = mangledOrPlainTypeName(ty);
+  if (tyName.len <= 0 || isBuiltinPrimTypeName(tyName)) return 0;
+  let d = findConcreteDecl(prog, NodeKind.Struct, NodeKind.Class, tyName.data as usize, tyName.len as i32);
+  if (d == null) return 0;
+  if (kind == 1) {
+    return 1 if d.kind == NodeKind.Class else 0;
+  }
+  if (kind == 2) {
+    if (d.kind == NodeKind.Class) return 1;
+    if (d.kind == NodeKind.Struct && hasDeclAnnotationNamed(d, StringView.fromCString("reference" as usize))) {
+      return 1;
+    }
+    return 0;
+  }
+  if (kind == 3) {
+    let dtorMethodName = StringView.fromCString("destructor" as usize);
+    let closesAnnName = StringView.fromCString("closes" as usize);
+    let curName = tyName;
+    let curDecl: AstNode? = d;
+    let hops = 0;
+    while (curDecl != null && hops < 16) {
+      let hoistedName = joinTypeMethodName(curName, dtorMethodName);
+      if (findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, hoistedName.data as usize, hoistedName.len as i32) != null) {
+        return 1;
+      }
+      let pFn = prog.firstChild;
+      while (pFn != null) {
+        if (
+          pFn.kind == NodeKind.Fn &&
+          pFn.extLen > 0 &&
+          pFn.extView().equals(curName) &&
+          hasDeclAnnotationNamed(pFn, closesAnnName)
+        ) {
+          return 1;
+        }
+        pFn = pFn.next;
+      }
+      let m = curDecl.firstChild;
+      while (m != null) {
+        if (m.kind == NodeKind.Fn && (m.hasName(dtorMethodName) || hasDeclAnnotationNamed(m, closesAnnName))) return 1;
+        m = m.next;
+      }
+      if (curDecl.kind != NodeKind.Class) break;
+      let baseTy = curDecl.right;
+      if (baseTy == null || baseTy.kind != NodeKind.TypeNamed || baseTy.nameLen <= 0) break;
+      let nextName = mangledOrPlainTypeName(baseTy);
+      if (nextName.equals(curName)) break;
+      curName = nextName;
+      curDecl = findConcreteDecl(prog, NodeKind.Struct, NodeKind.Class, curName.data as usize, curName.len as i32);
+      hops += 1;
+    }
+    return 0;
+  }
+  return 0;
 }
 
 function hasUnresolvedType(prog: AstNode, ty: AstNode?, depth: i32): bool {
@@ -1918,14 +2085,19 @@ class MonomorphPass {
       }
       return;
     }
-    // `actual` is an already specialised name such as `Result__i32`.
+    // `actual` is an already specialised name such as `Result__i32` or `Vector__Vector__i64`.
     if (a.nameLen > p.nameLen + 2 && bytesSliceEqual(a.namePtr, p.nameLen, p.namePtr, p.nameLen) && (a.namePtr as u8*)[p.nameLen] == ('_' as u8) && (a.namePtr as u8*)[p.nameLen + 1] == ('_' as u8)) {
+      let aView = a.nameView();
       let pos = p.nameLen + 2;
       let pc: AstNode? = pfc;
       while (pc != null) {
         let segStart = pos;
-        while (pos < a.nameLen && !((a.namePtr as u8*)[pos] == ('_' as u8) && pos + 1 < a.nameLen && (a.namePtr as u8*)[pos + 1] == ('_' as u8))) pos += 1;
-        let argTy = demangleArg(this.prog, a.nameView().slice(segStart as isize, pos as isize));
+        if (pc.next == null) {
+          pos = a.nameLen;
+        } else {
+          pos = findMangledArgEnd(this.prog, aView, segStart, 0);
+        }
+        let argTy = demangleArg(this.prog, aView.slice(segStart as isize, pos as isize));
         if (argTy == null) return;
         this.unifyType(pc, argTy, tpHead);
         pc = pc.next;
@@ -2534,6 +2706,23 @@ class MonomorphPass {
       let callee = n.left;
       if (callee != null) {
         if (callee.kind == NodeKind.Ident) {
+          let traitKind = comptimeTypeTraitKind(callee.nameView());
+          if (traitKind != 0 && n.extra != null) {
+            this.visitAndSpecialize(curFn, n.extra, depth + 1);
+            let traitVal = evalComptimeTypeTrait(this.prog, traitKind, n.extra);
+            n.kind = NodeKind.Bool;
+            n.intVal = traitVal;
+            n.intVal64 = traitVal as i64;
+            n.op = 0;
+            n.namePtr = 0;
+            n.nameLen = 0;
+            n.typeNode = null;
+            n.left = null;
+            n.right = null;
+            n.extra = null;
+            n.firstChild = null;
+            return;
+          }
           let genFn = findGenericDecl(this.prog, NodeKind.Fn, NodeKind.Fn, callee.nameView());
           if (genFn != null) {
             if (!this.specializeGenericCall(curFn, n, genFn, null)) {
@@ -3049,6 +3238,9 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
     let callee = e.left;
     if (callee != null) {
       if (callee.kind == NodeKind.Ident) {
+        if (comptimeTypeTraitKind(callee.nameView()) != 0) {
+          return makePrimTypeNode(StringView.fromCString("bool" as usize), e.line, e.col);
+        }
         let genFn = findGenericDecl(prog, NodeKind.Fn, NodeKind.Fn, callee.nameView());
         if (genFn != null) {
           let g = genFn;

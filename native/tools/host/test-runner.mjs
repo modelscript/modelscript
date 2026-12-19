@@ -9,9 +9,13 @@ import { createHostImports, createImportedMemory, nativeRoot } from "./run-wasm.
 
 const args = process.argv.slice(2);
 const useStage0 = args.includes("--stage0");
+const compilerArg = args.find((a) => a.startsWith("--compiler="));
+const globalMscFlags = args.filter((a) => a.startsWith("--msc-flag=")).map((a) => a.slice("--msc-flag=".length));
 const targets = args.filter((a) => !a.startsWith("--"));
 
-const compilerWasmPath = path.join(nativeRoot, "dist", useStage0 ? "bootstrap.wasm" : "msc.wasm");
+const compilerWasmPath = compilerArg
+  ? path.resolve(nativeRoot, compilerArg.slice("--compiler=".length))
+  : path.join(nativeRoot, "dist", useStage0 ? "bootstrap.wasm" : "msc.wasm");
 if (!fs.existsSync(compilerWasmPath)) {
   console.error(`Missing ${compilerWasmPath}. Run 'pnpm run bootstrap' first.`);
   process.exit(1);
@@ -109,7 +113,8 @@ for (const file of testFiles) {
   const expectTrap = /^\s*\/\/\s*expect-trap\b/m.test(src);
   const expectStderrList = [...src.matchAll(/^\s*\/\/\s*expect-stderr:\s*(.+)$/gm)].map((m) => m[1].trim());
   const flagsMatch = src.match(/^\s*\/\/\s*msc-flags:\s*(.+)$/m);
-  const extraFlags = flagsMatch ? flagsMatch[1].trim().split(/\s+/).filter(Boolean) : [];
+  const fileFlags = flagsMatch ? flagsMatch[1].trim().split(/\s+/).filter(Boolean) : [];
+  const extraFlags = [...globalMscFlags, ...fileFlags];
 
   const t0 = performance.now();
   const { exitCode, emittedBytes, stderr } = compileInProcess(file, extraFlags);

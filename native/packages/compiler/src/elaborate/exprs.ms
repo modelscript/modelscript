@@ -10,6 +10,7 @@ import {
   DECL_FLAG_SETTER,
   NodeKind,
   appendChild,
+  makeBool,
   makeIdent,
   makeIdentView,
   makeInt,
@@ -23,6 +24,7 @@ import { cloneAstTree } from "../ir/clone";
 import {
   TK_AMP,
   TK_ANDAND,
+  TK_BANG,
   TK_EQ,
   TK_EQEQ,
   TK_GT,
@@ -59,6 +61,7 @@ import {
   Elaborator,
   LambdaBinding,
   buildElabCallArgSlots,
+  buildRangeLoop,
   buildRangeLoopCmp,
   cloneAstSubstIdent,
   isElabF32TypeNode,
@@ -100,6 +103,7 @@ import {
   isTupStructName,
   makeTupFieldName,
 } from "./index";
+import { getSimdBroadcast } from "../passes/alloc-config";
 import {} from "./queries";
 
 class MatchArmRev {
@@ -188,6 +192,22 @@ function findTypeAccessorFn(prog: AstNode, typeName: StringView, isSetter: bool,
     } else {
       break;
     }
+  }
+  let tCur = prog.firstChild;
+  while (tCur != null) {
+    if (tCur.kind == NodeKind.Trait && tCur.hasName(typeName)) {
+      let mCur = tCur.firstChild;
+      while (mCur != null) {
+        if (mCur.kind == NodeKind.Fn && (mCur.op & flag) != 0) {
+          let accMName = makeAccessorMethodMemberName(isSetter, propName);
+          if (mCur.hasName(propName) || mCur.hasName(accMName)) {
+            return mCur;
+          }
+        }
+        mCur = mCur.next;
+      }
+    }
+    tCur = tCur.next;
   }
   return null;
 }
@@ -868,6 +888,175 @@ function emitNonDisplayTemplateError(fileId: i32, line: i32, col: i32, typeName:
   else mb.writeString("<unknown>" as u8*);
   mb.writeString("' in template string: type does not implement 'Display'" as u8*);
   diagErrorAtFileId(fileId, line, col, mb.toView());
+}
+
+const BC_ELEM_UNKNOWN: i32 = 0;
+const BC_ELEM_I32: i32 = 1;
+const BC_ELEM_F32: i32 = 2;
+const BC_ELEM_F64: i32 = 3;
+const BC_ELEM_OTHER: i32 = 4;
+
+const BC_LEAF_SCALAR: i32 = 0;
+const BC_LEAF_ARRAY: i32 = 1;
+const BC_LEAF_SLICE: i32 = 2;
+
+const BC_SIMD_NONE: i32 = 0;
+const BC_SIMD_F32X4: i32 = 1;
+const BC_SIMD_F64X2: i32 = 2;
+
+class BcTree {
+  isOp: bool;
+  op: i32;
+  isPow: bool;
+  left: BcTree?;
+  right: BcTree?;
+  leafKind: i32;
+  elemKind: i32;
+  arrLen: i32;
+  valName: StringView;
+  splatName: StringView;
+  line: i32;
+  col: i32;
+}
+
+class BcScanState {
+  staticLen: i32;
+  lenVar: StringView;
+  hasArrayLeaf: bool;
+  canSimd: bool;
+  sawF64: bool;
+  sawF32: bool;
+  sawOtherElem: bool;
+  sawScalarNonF64: bool;
+  sawScalarNonF32: bool;
+  sawAnyFloatLit: bool;
+}
+
+function isBroadcastArithOp(op: i32): bool {
+  return op == TK_PLUS || op == TK_MINUS || op == TK_STAR || op == TK_SLASH;
+}
+
+function isBroadcastBinNode(expr: AstNode?): bool {
+  if (expr == null) return false;
+  if (expr.kind == NodeKind.Binary && expr.intVal == 1) return true;
+  if (expr.kind == NodeKind.Call) {
+    let cal = expr.left;
+    let a0 = expr.firstChild;
+    if (
+      cal != null &&
+      cal.kind == NodeKind.Ident &&
+      cal.hasName(StringView.fromCString("__bpow" as usize)) &&
+      a0 != null &&
+      a0.next != null
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function bcScalarElemFromTypeNode(tn: AstNode?): i32 {
+  if (tn == null || tn.kind != NodeKind.TypeNamed) return BC_ELEM_UNKNOWN;
+  if (tn.hasName(StringView.fromCString("f64" as usize))) return BC_ELEM_F64;
+  if (tn.hasName(StringView.fromCString("f32" as usize))) return BC_ELEM_F32;
+  if (tn.hasName(StringView.fromCString("i32" as usize))) return BC_ELEM_I32;
+  return BC_ELEM_OTHER;
+}
+
+function bcIsSliceTypeNode(tn: AstNode?): bool {
+  if (tn == null || tn.kind != NodeKind.TypeNamed) return false;
+  let nv = tn.nameView();
+  return nv.equals(StringView.fromCString("Slice" as usize)) || nv.startsWith(StringView.fromCString("Slice__" as usize));
+}
+
+function bcContainerElemFromTypeNode(tn: AstNode?): i32 {
+  if (tn == null || tn.kind != NodeKind.TypeNamed) return BC_ELEM_UNKNOWN;
+  let nv = tn.nameView();
+  if (nv.equals(StringView.fromCString("ptr" as usize)) || nv.equals(StringView.fromCString("Slice" as usize))) {
+    return bcScalarElemFromTypeNode(tn.firstChild);
+  }
+  if (nv.equals(StringView.fromCString("Slice__f64" as usize))) return BC_ELEM_F64;
+  if (nv.equals(StringView.fromCString("Slice__f32" as usize))) return BC_ELEM_F32;
+  if (nv.equals(StringView.fromCString("Slice__i32" as usize))) return BC_ELEM_I32;
+  return BC_ELEM_UNKNOWN;
+}
+
+function bcIsPtrTypeNode(tn: AstNode?): bool {
+  if (tn == null || tn.kind != NodeKind.TypeNamed) return false;
+  return tn.hasName(StringView.fromCString("ptr" as usize));
+}
+
+function bcArrayLitElemKind(arr: AstNode): i32 {
+  let c = arr.firstChild;
+  if (c == null) return BC_ELEM_UNKNOWN;
+  let kind = BC_ELEM_UNKNOWN;
+  while (c != null) {
+    let ek = BC_ELEM_OTHER;
+    let target: AstNode? = c;
+    if (c.kind == NodeKind.Unary && c.op == TK_MINUS) target = c.left;
+    if (target != null) {
+      if (target.kind == NodeKind.Float) {
+        ek = BC_ELEM_F32 if target.op == 1 else BC_ELEM_F64;
+      } else if (target.kind == NodeKind.Int) {
+        ek = BC_ELEM_I32;
+      } else if (target.kind == NodeKind.Cast) {
+        ek = bcScalarElemFromTypeNode(target.typeNode);
+      }
+    }
+    if (kind == BC_ELEM_UNKNOWN) kind = ek;
+    else if (kind != ek) return BC_ELEM_OTHER;
+    c = c.next;
+  }
+  return kind;
+}
+
+function bcTypedPtrNode(elemKind: i32, line: i32, col: i32): AstNode {
+  let pt = makeType("ptr" as usize, 3, line, col);
+  if (elemKind == BC_ELEM_F64) appendChild(pt, makeElabF64Type(line, col));
+  else if (elemKind == BC_ELEM_F32) appendChild(pt, makeElabF32Type(line, col));
+  else appendChild(pt, makeElabI32Type(line, col));
+  return pt;
+}
+
+function bcAddrOfIdx(arrName: StringView, idxExpr: AstNode, line: i32, col: i32): AstNode {
+  let u = newNode(NodeKind.Unary, line, col);
+  u.op = TK_AMP;
+  u.left = makeElabIdx(arrName, idxExpr, line, col);
+  return u;
+}
+
+function bcSimdBinName(simdMode: i32, op: i32): StringView {
+  if (simdMode == BC_SIMD_F64X2) {
+    if (op == TK_PLUS) return StringView.fromCString("f64x2Add" as usize);
+    if (op == TK_MINUS) return StringView.fromCString("f64x2Sub" as usize);
+    if (op == TK_STAR) return StringView.fromCString("f64x2Mul" as usize);
+    return StringView.fromCString("f64x2Div" as usize);
+  }
+  if (op == TK_PLUS) return StringView.fromCString("f32x4Add" as usize);
+  if (op == TK_MINUS) return StringView.fromCString("f32x4Sub" as usize);
+  if (op == TK_STAR) return StringView.fromCString("f32x4Mul" as usize);
+  return StringView.fromCString("f32x4Div" as usize);
+}
+
+function bcEmitSimdExpr(node: BcTree, idxName: StringView, simdMode: i32): AstNode {
+  if (!node.isOp) {
+    if (node.leafKind == BC_LEAF_SCALAR) {
+      return makeIdentView(node.splatName, node.line, node.col);
+    }
+    let ld = newNode(NodeKind.Call, node.line, node.col);
+    ld.left = makeIdentView(StringView.fromCString("simdLoad128" as usize), node.line, node.col);
+    appendChild(ld, bcAddrOfIdx(node.valName, makeIdentView(idxName, node.line, node.col), node.line, node.col));
+    return ld;
+  }
+  let lc = node.left;
+  let rc = node.right;
+  let lExpr = bcEmitSimdExpr(lc, idxName, simdMode) if lc != null else makeInt(0, node.line, node.col);
+  let rExpr = bcEmitSimdExpr(rc, idxName, simdMode) if rc != null else makeInt(0, node.line, node.col);
+  let call = newNode(NodeKind.Call, node.line, node.col);
+  call.left = makeIdentView(bcSimdBinName(simdMode, node.op), node.line, node.col);
+  appendChild(call, lExpr);
+  appendChild(call, rExpr);
+  return call;
 }
 
 export extend Elaborator {
@@ -1611,7 +1800,7 @@ export extend Elaborator {
     if (isPow && a0 != null) {
       let a1 = a0.next;
       if (isBpow && a1 != null) {
-        if (this.lowerBroadcastLoop(n, 0, a0, a1, true, hoistBlk)) return true;
+        if (this.lowerBroadcastLoopFused(n, hoistBlk)) return true;
       }
       this.lowerExprInStmt(a0, hoistBlk);
       if (a1 != null) this.lowerExprInStmt(a1, hoistBlk);
@@ -1965,15 +2154,80 @@ export extend Elaborator {
     appendChild(this.prog, boxFn);
 
     let cbName = makeElabTempName('c', 'l', 'b', tid); // _clb_N
-    let boxBytes = 16 if hasRecv else 8;
-    appendChild(hoistBlk, makeElabLetView(cbName, makeElabI64PtrType(line, col), makeElabCast(makeElabAllocCall(makeInt(boxBytes, line, col), line, col), makeElabI64PtrType(line, col), line, col), line, col));
     let faCall = makeElabCall1(StringView.fromCString("fnAddr" as usize), makeIdentView(boxFnName, line, col), line, col);
-    appendChild(hoistBlk, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdx(cbName, makeInt(0, line, col), line, col), makeElabCast(faCall, makeElabI64Type(line, col), line, col), line, col), line, col));
-    if (hasRecv && recvExpr != null) {
-      if (isPointerOrRefCaptureType(this.prog, recvTyNode)) {
-        emitPackPtrCaptureSlot(hoistBlk, cbName, 1, recvExpr, line, col);
+    if (!hasRecv) {
+      // Emit a zero-alloc static data-segment closure box via the compiler's existing `__vtab_` lowering.
+      // Passing (fnAddr(_lmb_N), 0 as usize) emits an 8-byte little-endian i64 slot `[fIdx, 0]` in static data
+      // shared by both WASM and C23 (restored on `__ms_reset()`), keeping `@no_alloc` / `@pure` loops heap-free.
+      let vtBuf = alloc(24);
+      (vtBuf as u8*)[0] = '_' as u8;
+      (vtBuf as u8*)[1] = '_' as u8;
+      (vtBuf as u8*)[2] = 'v' as u8;
+      (vtBuf as u8*)[3] = 't' as u8;
+      (vtBuf as u8*)[4] = 'a' as u8;
+      (vtBuf as u8*)[5] = 'b' as u8;
+      (vtBuf as u8*)[6] = '_' as u8;
+      (vtBuf as u8*)[7] = 'c' as u8;
+      (vtBuf as u8*)[8] = 'l' as u8;
+      (vtBuf as u8*)[9] = 'b' as u8;
+      (vtBuf as u8*)[10] = '_' as u8;
+      let vtPos = 11;
+      let vtVal = tid if tid >= 0 else 0;
+      if (vtVal == 0) {
+        (vtBuf as u8*)[vtPos] = '0' as u8;
+        vtPos += 1;
       } else {
-        appendChild(hoistBlk, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdx(cbName, makeInt(1, line, col), line, col), makeElabCast(recvExpr, makeElabI64Type(line, col), line, col), line, col), line, col));
+        let vtRev = alloc(12);
+        let vtRn = 0;
+        while (vtVal > 0) {
+          (vtRev as u8*)[vtRn] = ('0' as u8) + ((vtVal % 10) as u8);
+          vtVal = vtVal / 10;
+          vtRn += 1;
+        }
+        while (vtRn > 0) {
+          vtRn -= 1;
+          (vtBuf as u8*)[vtPos] = (vtRev as u8*)[vtRn];
+          vtPos += 1;
+        }
+      }
+      (vtBuf as u8*)[vtPos] = 0 as u8;
+      let vtName = StringView.fromBytes(vtBuf as u8*, vtPos as isize);
+
+      let vtFn = newNode(NodeKind.Fn, line, col);
+      vtFn.namePtr = vtName.data as usize;
+      vtFn.nameLen = vtName.len as i32;
+      let vtP0 = newNode(NodeKind.Param, line, col);
+      vtP0.namePtr = "f0" as usize;
+      vtP0.nameLen = 2;
+      vtP0.typeNode = makeElabUsizeType(line, col);
+      let vtP1 = newNode(NodeKind.Param, line, col);
+      vtP1.namePtr = "f1" as usize;
+      vtP1.nameLen = 2;
+      vtP1.typeNode = makeElabUsizeType(line, col);
+      appendChild(vtFn, vtP0);
+      appendChild(vtFn, vtP1);
+      vtFn.extra = makeElabUsizeType(line, col);
+      let vtBlk = newNode(NodeKind.Block, line, col);
+      let vtRet = newNode(NodeKind.Return, line, col);
+      vtRet.left = makeIdent("f0" as usize, 2, line, col);
+      appendChild(vtBlk, vtRet);
+      vtFn.right = vtBlk;
+      appendChild(this.prog, vtFn);
+
+      let vtCall = newNode(NodeKind.Call, line, col);
+      vtCall.left = makeIdentView(vtName, line, col);
+      appendChild(vtCall, faCall);
+      appendChild(vtCall, makeElabCast(makeInt(0, line, col), makeElabUsizeType(line, col), line, col));
+      appendChild(hoistBlk, makeElabLetView(cbName, makeElabI64PtrType(line, col), makeElabCast(vtCall, makeElabI64PtrType(line, col), line, col), line, col));
+    } else {
+      appendChild(hoistBlk, makeElabLetView(cbName, makeElabI64PtrType(line, col), makeElabCast(makeElabAllocCall(makeInt(16, line, col), line, col), makeElabI64PtrType(line, col), line, col), line, col));
+      appendChild(hoistBlk, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdx(cbName, makeInt(0, line, col), line, col), makeElabCast(faCall, makeElabI64Type(line, col), line, col), line, col), line, col));
+      if (recvExpr != null) {
+        if (isPointerOrRefCaptureType(this.prog, recvTyNode)) {
+          emitPackPtrCaptureSlot(hoistBlk, cbName, 1, recvExpr, line, col);
+        } else {
+          appendChild(hoistBlk, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdx(cbName, makeInt(1, line, col), line, col), makeElabCast(recvExpr, makeElabI64Type(line, col), line, col), line, col), line, col));
+        }
       }
     }
 
@@ -2968,6 +3222,28 @@ export extend Elaborator {
     let isCall = ln.kind == NodeKind.Call;
     let omOpt = ln.left if isCall else ln;
     let om = omOpt if omOpt != null else ln;
+    if (!isCall && om.op == 4) {
+      let idxN = newNode(NodeKind.Index, line, col);
+      idxN.left = recvExpr;
+      idxN.right = om.right;
+      if (hoistBlk != null && idxN.right != null) {
+        this.lowerExprInStmt(idxN.right, hoistBlk);
+      }
+      return idxN;
+    }
+    if (!isCall && om.op == 5) {
+      let callN = newNode(NodeKind.Call, line, col);
+      callN.left = recvExpr;
+      callN.firstChild = om.firstChild;
+      if (hoistBlk != null) {
+        let ac = callN.firstChild;
+        while (ac != null) {
+          this.lowerExprInStmt(ac, hoistBlk);
+          ac = ac.next;
+        }
+      }
+      return callN;
+    }
     let mem = newNode(NodeKind.Member, line, col);
     mem.left = recvExpr;
     mem.namePtr = om.namePtr;
@@ -3136,6 +3412,41 @@ export extend Elaborator {
     let col = n.col;
     let lhs = n.left;
     let rhs = n.right;
+    let isNonNullAssert = n.op == 2;
+    let narrowPtr: usize = 0;
+    let narrowLen: i32 = 0;
+    if (isNonNullAssert && lhs != null) {
+      if (lhs.kind == NodeKind.Ident) {
+        narrowPtr = lhs.namePtr;
+        narrowLen = lhs.nameLen;
+      } else if (lhs.kind == NodeKind.Member) {
+        let cur: AstNode? = lhs;
+        let depth = 0;
+        while (cur != null && cur.kind == NodeKind.Member && depth < 16) {
+          cur = cur.left;
+          depth += 1;
+        }
+        if (cur != null && cur.kind == NodeKind.Ident) {
+          let parts = alloc((depth + 1) * (sizeof(AstNode) as i32)) as AstNode*;
+          let walk: AstNode? = lhs;
+          let idx = depth;
+          while (walk != null && idx >= 0) {
+            parts[idx] = walk;
+            if (walk.kind == NodeKind.Member) walk = walk.left;
+            else walk = null;
+            idx -= 1;
+          }
+          let pb = new ByteBuffer(64);
+          for (let pi = 0; pi <= depth; pi += 1) {
+            if (pi > 0) pb.writeByte('.' as u8);
+            pb.writeBytes(parts[pi].namePtr as u8*, parts[pi].nameLen as isize);
+          }
+          let pv = pb.toView();
+          narrowPtr = pv.data as usize;
+          narrowLen = pv.len as i32;
+        }
+      }
+    }
 
     let fbHoist = newNode(NodeKind.Block, line, col);
     this.lowerExprInStmt(rhs, fbHoist);
@@ -3155,7 +3466,7 @@ export extend Elaborator {
         this.lowerExprInStmt(baseBox.node, baseHoist);
         let rb = this.buildCoalesceOptChain(links, true, baseBox.node, baseHoist, fbExpr, finalIsOpt, line, col);
         n.kind = NodeKind.Block;
-        n.op = 0;
+        n.op = 3 if isNonNullAssert else 0;
         n.intVal = 0;
         n.namePtr = 0;
         n.nameLen = 0;
@@ -3181,10 +3492,10 @@ export extend Elaborator {
     tern.extra = fbExpr;
 
     n.kind = NodeKind.Block;
-    n.op = 0;
+    n.op = 3 if isNonNullAssert else 0;
     n.intVal = 0;
-    n.namePtr = 0;
-    n.nameLen = 0;
+    n.namePtr = narrowPtr;
+    n.nameLen = narrowLen;
     n.typeNode = null;
     n.left = null;
     n.right = null;
@@ -3200,12 +3511,124 @@ export extend Elaborator {
     this.lowerOptAccessExpr(n, false);
   }
 
+  private buildQuantifierLoop(
+    comp: AstNode,
+    isAny: bool,
+    accName: StringView,
+    hoistBlk: AstNode?,
+    line: i32,
+    col: i32
+  ): AstNode? {
+    let inner = comp.left;
+    let iterNode = comp.right;
+    if (inner == null || iterNode == null) return null;
+    this.lowerExprInStmt(iterNode, hoistBlk);
+    let ce = comp.extra;
+    if (ce != null) this.lowerExprInStmt(ce, hoistBlk);
+
+    let loopBlk = newNode(NodeKind.Block, line, col);
+    if (inner.kind == NodeKind.Comp) {
+      let innerLoop = this.buildQuantifierLoop(inner, isAny, accName, loopBlk, line, col);
+      if (innerLoop != null) appendChild(loopBlk, innerLoop);
+      // Short-circuit outer loop if inner loop already decided the result.
+      let checkAcc = makeIdentView(accName, line, col);
+      let doneCond = checkAcc if isAny else newNode(NodeKind.Unary, line, col);
+      if (!isAny) {
+        doneCond.op = TK_BANG;
+        doneCond.left = checkAcc;
+      }
+      let brkOuter = newNode(NodeKind.If, line, col);
+      brkOuter.left = doneCond;
+      brkOuter.right = newNode(NodeKind.Break, line, col);
+      appendChild(loopBlk, brkOuter);
+    } else {
+      let predHoist = newNode(NodeKind.Block, line, col);
+      this.lowerExprInStmt(inner, predHoist);
+      let pf = predHoist.firstChild;
+      while (pf != null) {
+        let pnxt = pf.next;
+        pf.next = null;
+        appendChild(loopBlk, pf);
+        pf = pnxt;
+      }
+      let condCmp: AstNode = inner;
+      if (!isAny) {
+        let notN = newNode(NodeKind.Unary, line, col);
+        notN.op = TK_BANG;
+        notN.left = inner;
+        condCmp = notN;
+      }
+      let es = makeElabExprStmt(
+        makeElabAssign(TK_EQ, makeIdentView(accName, line, col), makeBool(1 if isAny else 0, line, col), line, col),
+        line,
+        col
+      );
+      let brk = newNode(NodeKind.Break, line, col);
+      let bP = newNode(NodeKind.Block, line, col);
+      appendChild(bP, es);
+      appendChild(bP, brk);
+      let ifP = newNode(NodeKind.If, line, col);
+      ifP.left = condCmp;
+      ifP.right = bP;
+      appendChild(loopBlk, ifP);
+    }
+
+    if (iterNode.kind == NodeKind.Range) {
+      return buildRangeLoopCmp(comp.nameView(), iterNode.left, iterNode.right, iterNode.op == 1, ce, loopBlk, line, col);
+    }
+    // Slice/array iteration: `let __len = arr.len; for (let __i = 0; __i < __len; __i += 1) { let x = arr[__i]; ... }`
+    let tid = this.freshCompTempId();
+    let idxName = makeElabTempName('q', 'i', 'x', tid);
+    let arrName = makeElabTempName('q', 'a', 'r', tid);
+    let wrapBlk = newNode(NodeKind.Block, line, col);
+    appendChild(wrapBlk, makeLetView(arrName, iterNode, line, col));
+    let lenMem = newNode(NodeKind.Member, line, col);
+    lenMem.left = makeIdentView(arrName, line, col);
+    lenMem.namePtr = "len" as usize;
+    lenMem.nameLen = 3;
+    let elemBody = newNode(NodeKind.Block, line, col);
+    appendChild(elemBody, makeLetView(comp.nameView(), makeElabIdx(arrName, makeIdentView(idxName, line, col), line, col), line, col));
+    if (ce != null) {
+      let innerIf = newNode(NodeKind.If, line, col);
+      innerIf.left = ce;
+      innerIf.right = loopBlk;
+      appendChild(elemBody, innerIf);
+    } else {
+      let lc = loopBlk.firstChild;
+      while (lc != null) {
+        let lnxt = lc.next;
+        lc.next = null;
+        appendChild(elemBody, lc);
+        lc = lnxt;
+      }
+    }
+    appendChild(wrapBlk, buildRangeLoopCmp(idxName, makeInt(0, line, col), lenMem, false, null, elemBody, line, col));
+    return wrapBlk;
+  }
+
   lowerExprCall(n: AstNode, hoistBlk: AstNode?): bool {
     let cal = n.left;
     let comp = n.firstChild;
     if (cal == null || comp == null) return false;
     let redKind = matchCompReductionKind(cal.nameView()) if cal.kind == NodeKind.Ident else 0;
     if (redKind != 0) {
+      if (redKind == 5 || redKind == 6) {
+        if (hoistBlk == null) return false;
+        let isAny = redKind == 5;
+        let tid = this.freshCompTempId();
+        let accName = makeElabTempName('a', 'c', 'c', tid);
+        appendChild(hoistBlk, makeLetView(accName, makeBool(0 if isAny else 1, n.line, n.col), n.line, n.col));
+        let qLoop = this.buildQuantifierLoop(comp, isAny, accName, hoistBlk, n.line, n.col);
+        if (qLoop == null) return false;
+        appendChild(hoistBlk, qLoop);
+        n.kind = NodeKind.Ident;
+        n.namePtr = accName.data as usize;
+        n.nameLen = accName.len as i32;
+        n.left = null;
+        n.right = null;
+        n.firstChild = null;
+        return true;
+      }
       this.lowerExprInStmt(comp.left, hoistBlk);
       this.lowerExprInStmt(comp.right, hoistBlk);
       let ce = comp.extra;
@@ -3218,10 +3641,8 @@ export extend Elaborator {
         let accName = makeElabTempName('a', 'c', 'c', tid); // _acc_N
 
         let initExpr: AstNode? = null;
-        if (redKind == 1 || redKind == 2 || redKind == 5) {
+        if (redKind == 1 || redKind == 2) {
           initExpr = makeElabFloat(0.0, n.line, n.col) if isF64 else makeInt(0, n.line, n.col);
-        } else if (redKind == 6) {
-          initExpr = makeInt(1, n.line, n.col);
         } else if (redKind == 3) {
           initExpr = makeElabFloat(1e300, n.line, n.col) if isF64 else makeInt(2147483647, n.line, n.col);
         } else {
@@ -3233,7 +3654,7 @@ export extend Elaborator {
         if (redKind == 1 || redKind == 2) {
           let rhsVal = makeInt(1, n.line, n.col) if redKind == 2 else comp.left;
           stepStmt = makeElabExprStmt(makeElabAssign(TK_EQ, makeIdentView(accName, n.line, n.col), makeElabBin(TK_PLUS, makeIdentView(accName, n.line, n.col), rhsVal, n.line, n.col), n.line, n.col), n.line, n.col);
-        } else if (redKind == 3 || redKind == 4) {
+        } else {
           let vName = makeElabTempName('v', 'a', 'l', tid);
           let letV = makeLetView(vName, comp.left, n.line, n.col);
           let cmpOp = TK_LT if redKind == 3 else TK_GT;
@@ -3246,19 +3667,6 @@ export extend Elaborator {
           appendChild(bP, letV);
           appendChild(bP, ifP);
           stepStmt = bP;
-        } else {
-          // any (5) or all (6)
-          let cmpOp = TK_NEQ if redKind == 5 else TK_EQEQ;
-          let condCmp = makeElabBin(cmpOp, comp.left, makeInt(0, n.line, n.col), n.line, n.col);
-          let es = makeElabExprStmt(makeElabAssign(TK_EQ, makeIdentView(accName, n.line, n.col), makeInt(1 if redKind == 5 else 0, n.line, n.col), n.line, n.col), n.line, n.col);
-          let brk = newNode(NodeKind.Break, n.line, n.col);
-          let bP = newNode(NodeKind.Block, n.line, n.col);
-          appendChild(bP, es);
-          appendChild(bP, brk);
-          let ifP = newNode(NodeKind.If, n.line, n.col);
-          ifP.left = condCmp;
-          ifP.right = bP;
-          stepStmt = ifP;
         }
 
         let loopBlk = newNode(NodeKind.Block, n.line, n.col);
@@ -3599,7 +4007,7 @@ export extend Elaborator {
     }
 
     if (k == NodeKind.Binary && expr.intVal == 1) {
-      if (this.lowerBroadcastLoop(expr, expr.op, expr.left, expr.right, false, hoistBlk)) return;
+      if (this.lowerBroadcastLoopFused(expr, hoistBlk)) return;
     }
 
     if (k == NodeKind.Binary && expr.op == TK_IN) {
@@ -4216,6 +4624,14 @@ export extend Elaborator {
     let cr = cNode.right;
     if (ck == NodeKind.Let) {
       this.recordElabLocal(cNode.nameView(), cNode.typeNode, cr);
+      if (cr != null && cNode.typeNode == null && cr.kind == NodeKind.ArrayLit && cr.op == 0) {
+        let locA = this.findElabLocal(cNode.nameView());
+        let ekA = bcArrayLitElemKind(cr);
+        if (locA != null && (ekA == BC_ELEM_F64 || ekA == BC_ELEM_F32)) {
+          locA.typeKind = 1 if ekA == BC_ELEM_F64 else 0;
+          locA.typeNode = bcTypedPtrNode(ekA, cr.line, cr.col);
+        }
+      }
       if (cr != null) {
         if (cNode.typeNode != null) {
           this.prepareFnArgNode(cr, cNode.typeNode, hoistBlk);
@@ -4573,5 +4989,319 @@ export extend Elaborator {
     node.firstChild = hoistBlk.firstChild;
     node.extPtr = 0;
     node.extLen = 0;
+  }
+
+  bcHoistSimdSplats(node: BcTree?, hoistBlk: AstNode?, simdMode: i32): void {
+    if (node == null) return;
+    if (node.isOp) {
+      this.bcHoistSimdSplats(node.left, hoistBlk, simdMode);
+      this.bcHoistSimdSplats(node.right, hoistBlk, simdMode);
+      return;
+    }
+    if (node.leafKind == BC_LEAF_SCALAR) {
+      let tid = this.freshCompTempId();
+      let sName = makeElabTempName('b', 'c', 'v', tid);
+      let splatCall = newNode(NodeKind.Call, node.line, node.col);
+      let fnName = StringView.fromCString("f64x2Splat" as usize) if simdMode == BC_SIMD_F64X2 else StringView.fromCString("f32x4Splat" as usize);
+      splatCall.left = makeIdentView(fnName, node.line, node.col);
+      appendChild(splatCall, makeIdentView(node.valName, node.line, node.col));
+      appendChild(hoistBlk, makeLetView(sName, splatCall, node.line, node.col));
+      node.splatName = sName;
+    }
+  }
+
+  bcEmitScalarExpr(node: BcTree, idxName: StringView, hoistBlk: AstNode?): AstNode {
+    if (!node.isOp) {
+      if (node.leafKind == BC_LEAF_SCALAR) {
+        return makeIdentView(node.valName, node.line, node.col);
+      }
+      return makeElabIdx(node.valName, makeIdentView(idxName, node.line, node.col), node.line, node.col);
+    }
+    let lc = node.left;
+    let rc = node.right;
+    let lExpr = this.bcEmitScalarExpr(lc, idxName, hoistBlk) if lc != null else makeInt(0, node.line, node.col);
+    let rExpr = this.bcEmitScalarExpr(rc, idxName, hoistBlk) if rc != null else makeInt(0, node.line, node.col);
+    if (node.isPow) {
+      let cp = newNode(NodeKind.Call, node.line, node.col);
+      cp.left = makeIdentView(StringView.fromCString("__pow" as usize), node.line, node.col);
+      appendChild(cp, lExpr);
+      appendChild(cp, rExpr);
+      this.lowerExprInStmt(cp, hoistBlk);
+      return cp;
+    }
+    return makeElabBin(node.op, lExpr, rExpr, node.line, node.col);
+  }
+
+  buildBcTree(expr: AstNode?, hoistBlk: AstNode?, st: BcScanState): BcTree? {
+    if (expr == null) return null;
+    if (isBroadcastBinNode(expr)) {
+      let isPow = expr.kind == NodeKind.Call;
+      let op = 0 if isPow else expr.op;
+      let lhs: AstNode? = expr.firstChild if isPow else expr.left;
+      let rhs: AstNode? = lhs.next if (isPow && lhs != null) else expr.right;
+      if (isPow || !isBroadcastArithOp(op)) {
+        st.canSimd = false;
+      }
+      let lTree = this.buildBcTree(lhs, hoistBlk, st);
+      let rTree = this.buildBcTree(rhs, hoistBlk, st);
+      let node = new BcTree();
+      node.isOp = true;
+      node.op = op;
+      node.isPow = isPow;
+      node.left = lTree;
+      node.right = rTree;
+      node.leafKind = BC_LEAF_SCALAR;
+      node.elemKind = BC_ELEM_UNKNOWN;
+      node.arrLen = 0;
+      node.valName = StringView.new(0, 0);
+      node.splatName = StringView.new(0, 0);
+      node.line = expr.line;
+      node.col = expr.col;
+      return node;
+    }
+
+    // Leaf operand: inspect type & array/slice kind before lowering mutates ArrayLit
+    let origKind = expr.kind;
+    let origOp = expr.op;
+    let arrLitElem = BC_ELEM_UNKNOWN;
+    let arrLitLen = 0;
+    if (origKind == NodeKind.ArrayLit && origOp == 0) {
+      arrLitElem = bcArrayLitElemKind(expr);
+      let c = expr.firstChild;
+      while (c != null) { arrLitLen += 1; c = c.next; }
+    }
+    let scalarOrigElem = BC_ELEM_UNKNOWN;
+    if (origKind == NodeKind.Float) {
+      scalarOrigElem = BC_ELEM_F32 if origOp == 1 else BC_ELEM_F64;
+    } else if (origKind == NodeKind.Unary && origOp == TK_MINUS) {
+      let ul = expr.left;
+      if (ul != null && ul.kind == NodeKind.Float) {
+        scalarOrigElem = BC_ELEM_F32 if ul.op == 1 else BC_ELEM_F64;
+      } else if (ul != null && ul.kind == NodeKind.Int) {
+        scalarOrigElem = BC_ELEM_I32;
+      }
+    } else if (origKind == NodeKind.Int) {
+      scalarOrigElem = BC_ELEM_I32;
+    }
+
+    this.lowerExprInStmt(expr, hoistBlk);
+
+    let aLen = arrLitLen if arrLitLen > 0 else this.inferElabArrLen(expr);
+    let tyNode = this.inferTypeNodeFromExpr(expr);
+    let isSlice = bcIsSliceTypeNode(tyNode);
+    let isPtr = bcIsPtrTypeNode(tyNode);
+    let leafKind = BC_LEAF_SCALAR;
+    let elemKind = BC_ELEM_UNKNOWN;
+    if (isSlice) {
+      leafKind = BC_LEAF_SLICE;
+      elemKind = bcContainerElemFromTypeNode(tyNode);
+    } else if (aLen > 0) {
+      leafKind = BC_LEAF_ARRAY;
+      if (arrLitElem != BC_ELEM_UNKNOWN) {
+        elemKind = arrLitElem;
+      } else {
+        elemKind = bcContainerElemFromTypeNode(tyNode);
+      }
+    } else if (isPtr) {
+      // Raw pointer leaf (e.g. `f64*` or `f32*` paired with a sized array/slice)
+      leafKind = BC_LEAF_ARRAY;
+      elemKind = bcContainerElemFromTypeNode(tyNode);
+    } else {
+      leafKind = BC_LEAF_SCALAR;
+      if (scalarOrigElem != BC_ELEM_UNKNOWN) {
+        elemKind = scalarOrigElem;
+      } else {
+        elemKind = bcScalarElemFromTypeNode(tyNode);
+      }
+    }
+
+    let tid = this.freshCompTempId();
+    let lName = makeElabTempName('b', 'c', 'l', tid);
+    appendChild(hoistBlk, makeLetView(lName, expr, expr.line, expr.col));
+    let valName = lName;
+
+    if (leafKind == BC_LEAF_SLICE) {
+      st.hasArrayLeaf = true;
+      let pName = makeElabTempName('b', 'c', 'p', tid);
+      let memData = newNode(NodeKind.Member, expr.line, expr.col);
+      memData.left = makeIdentView(lName, expr.line, expr.col);
+      memData.setNameView(StringView.fromCString("data" as usize));
+      appendChild(hoistBlk, makeElabLetView(pName, bcTypedPtrNode(elemKind, expr.line, expr.col), memData, expr.line, expr.col));
+      valName = pName;
+      if (st.staticLen == 0 && st.lenVar.isEmpty()) {
+        let nName = makeElabTempName('b', 'c', 'n', tid);
+        let memLen = newNode(NodeKind.Member, expr.line, expr.col);
+        memLen.left = makeIdentView(lName, expr.line, expr.col);
+        memLen.setNameView(StringView.fromCString("len" as usize));
+        appendChild(hoistBlk, makeLetView(nName, makeElabCast(memLen, makeElabI32Type(expr.line, expr.col), expr.line, expr.col), expr.line, expr.col));
+        st.lenVar = nName;
+      }
+      if (elemKind == BC_ELEM_F64) st.sawF64 = true;
+      else if (elemKind == BC_ELEM_F32) st.sawF32 = true;
+      else st.sawOtherElem = true;
+    } else if (leafKind == BC_LEAF_ARRAY) {
+      st.hasArrayLeaf = true;
+      if (aLen > 0 && st.staticLen == 0) st.staticLen = aLen;
+      if (elemKind == BC_ELEM_F64) st.sawF64 = true;
+      else if (elemKind == BC_ELEM_F32) st.sawF32 = true;
+      else st.sawOtherElem = true;
+    } else {
+      if (elemKind == BC_ELEM_F64) {
+        st.sawF64 = true;
+        st.sawAnyFloatLit = true;
+        st.sawScalarNonF32 = true;
+      } else if (elemKind == BC_ELEM_F32) {
+        st.sawF32 = true;
+        st.sawAnyFloatLit = true;
+        st.sawScalarNonF64 = true;
+      } else {
+        st.sawScalarNonF64 = true;
+        st.sawScalarNonF32 = true;
+      }
+    }
+
+    let node = new BcTree();
+    node.isOp = false;
+    node.op = 0;
+    node.isPow = false;
+    node.left = null;
+    node.right = null;
+    node.leafKind = leafKind;
+    node.elemKind = elemKind;
+    node.arrLen = aLen;
+    node.valName = valName;
+    node.splatName = StringView.new(0, 0);
+    node.line = expr.line;
+    node.col = expr.col;
+    return node;
+  }
+
+  lowerBroadcastLoopFused(n: AstNode, hoistBlk: AstNode?): bool {
+    let st = new BcScanState();
+    st.staticLen = 0;
+    st.lenVar = StringView.new(0, 0);
+    st.hasArrayLeaf = false;
+    st.canSimd = true;
+    st.sawF64 = false;
+    st.sawF32 = false;
+    st.sawOtherElem = false;
+    st.sawScalarNonF64 = false;
+    st.sawScalarNonF32 = false;
+    st.sawAnyFloatLit = false;
+
+    let tree = this.buildBcTree(n, hoistBlk, st);
+    if (tree == null) return false;
+    let useRuntimeLen = st.staticLen <= 0 && !st.lenVar.isEmpty();
+    if (st.staticLen <= 0 && !useRuntimeLen) return false;
+
+    let outElemKind = BC_ELEM_I32;
+    if (st.sawF64) outElemKind = BC_ELEM_F64;
+    else if (st.sawF32) outElemKind = BC_ELEM_F32;
+
+    let simdMode = BC_SIMD_NONE;
+    if (getSimdBroadcast() && st.canSimd && !st.sawOtherElem) {
+      if (st.sawF64 && !st.sawF32 && !st.sawScalarNonF64) {
+        simdMode = BC_SIMD_F64X2;
+      } else if (st.sawF32 && !st.sawF64 && !st.sawScalarNonF32) {
+        simdMode = BC_SIMD_F32X4;
+      }
+    }
+
+    let elemSz = 8 if outElemKind == BC_ELEM_F64 else 4;
+    let tid = this.freshCompTempId();
+    let bName = makeElabTempName('b', 'c', 'b', tid);
+    let iName = makeElabTempName('b', 'c', 'i', tid);
+
+    let allocBytesExpr: AstNode? = null;
+    if (useRuntimeLen) {
+      let safeCnt = newNode(NodeKind.Ternary, n.line, n.col);
+      safeCnt.left = makeElabBin(TK_GT, makeIdentView(st.lenVar, n.line, n.col), makeInt(0, n.line, n.col), n.line, n.col);
+      safeCnt.right = makeIdentView(st.lenVar, n.line, n.col);
+      safeCnt.extra = makeInt(1, n.line, n.col);
+      allocBytesExpr = makeElabBin(TK_STAR, safeCnt, makeInt(elemSz, n.line, n.col), n.line, n.col);
+    } else {
+      allocBytesExpr = makeInt(st.staticLen * elemSz, n.line, n.col);
+    }
+
+    let castAlloc = newNode(NodeKind.Cast, n.line, n.col);
+    castAlloc.left = makeElabAllocCall(allocBytesExpr, n.line, n.col);
+    castAlloc.typeNode = bcTypedPtrNode(outElemKind, n.line, n.col);
+    appendChild(hoistBlk, makeElabLetView(bName, bcTypedPtrNode(outElemKind, n.line, n.col), castAlloc, n.line, n.col));
+
+    let lr = ElaborationLocal {
+      varPtr: bName.data as usize,
+      varLen: bName.len as i32,
+      typeKind: 1 if outElemKind == BC_ELEM_F64 else 0,
+      arrLen: st.staticLen,
+      typeNode: bcTypedPtrNode(outElemKind, n.line, n.col),
+      next: this.localHead,
+    };
+    this.localHead = lr;
+
+    if (simdMode != BC_SIMD_NONE) {
+      let lanes = 2 if simdMode == BC_SIMD_F64X2 else 4;
+      let laneMask = -lanes;
+      this.bcHoistSimdSplats(tree, hoistBlk, simdMode);
+
+      let emitVecLoop = true;
+      let emitTailLoop = true;
+      let vecEndExpr: AstNode? = null;
+      let totalEndExpr: AstNode? = null;
+      if (useRuntimeLen) {
+        let vnName = makeElabTempName('b', 'c', 'm', tid);
+        appendChild(hoistBlk, makeLetView(vnName, makeElabBin(TK_AMP, makeIdentView(st.lenVar, n.line, n.col), makeInt(laneMask, n.line, n.col), n.line, n.col), n.line, n.col));
+        vecEndExpr = makeIdentView(vnName, n.line, n.col);
+        totalEndExpr = makeIdentView(st.lenVar, n.line, n.col);
+      } else {
+        let vecEnd = (st.staticLen / lanes) * lanes;
+        emitVecLoop = vecEnd > 0;
+        emitTailLoop = vecEnd < st.staticLen;
+        vecEndExpr = makeInt(vecEnd, n.line, n.col);
+        totalEndExpr = makeInt(st.staticLen, n.line, n.col);
+      }
+
+      appendChild(hoistBlk, makeElabLetView(iName, makeElabI32Type(n.line, n.col), makeInt(0, n.line, n.col), n.line, n.col));
+
+      if (emitVecLoop) {
+        let simdVal = bcEmitSimdExpr(tree, iName, simdMode);
+        let stCall = newNode(NodeKind.Call, n.line, n.col);
+        stCall.left = makeIdentView(StringView.fromCString("simdStore128" as usize), n.line, n.col);
+        appendChild(stCall, bcAddrOfIdx(bName, makeIdentView(iName, n.line, n.col), n.line, n.col));
+        appendChild(stCall, simdVal);
+        let vBody = newNode(NodeKind.Block, n.line, n.col);
+        appendChild(vBody, makeElabExprStmt(stCall, n.line, n.col));
+        appendChild(vBody, makeElabExprStmt(makeElabAssign(TK_PLUSEQ, makeIdentView(iName, n.line, n.col), makeInt(lanes, n.line, n.col), n.line, n.col), n.line, n.col));
+        let vLoop = newNode(NodeKind.While, n.line, n.col);
+        vLoop.left = makeElabBin(TK_LT, makeIdentView(iName, n.line, n.col), vecEndExpr, n.line, n.col);
+        vLoop.right = vBody;
+        appendChild(hoistBlk, vLoop);
+      }
+
+      if (emitTailLoop) {
+        let sVal = this.bcEmitScalarExpr(tree, iName, hoistBlk);
+        let tBody = newNode(NodeKind.Block, n.line, n.col);
+        appendChild(tBody, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdx(bName, makeIdentView(iName, n.line, n.col), n.line, n.col), sVal, n.line, n.col), n.line, n.col));
+        appendChild(tBody, makeElabExprStmt(makeElabAssign(TK_PLUSEQ, makeIdentView(iName, n.line, n.col), makeInt(1, n.line, n.col), n.line, n.col), n.line, n.col));
+        let tLoop = newNode(NodeKind.While, n.line, n.col);
+        tLoop.left = makeElabBin(TK_LT, makeIdentView(iName, n.line, n.col), totalEndExpr, n.line, n.col);
+        tLoop.right = tBody;
+        appendChild(hoistBlk, tLoop);
+      }
+    } else {
+      let sVal = this.bcEmitScalarExpr(tree, iName, hoistBlk);
+      let bodyBlk = newNode(NodeKind.Block, n.line, n.col);
+      appendChild(bodyBlk, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdx(bName, makeIdentView(iName, n.line, n.col), n.line, n.col), sVal, n.line, n.col), n.line, n.col));
+      let endExpr: AstNode? = makeIdentView(st.lenVar, n.line, n.col) if useRuntimeLen else makeInt(st.staticLen, n.line, n.col);
+      appendChild(hoistBlk, buildRangeLoop(iName, makeInt(0, n.line, n.col), endExpr, null, bodyBlk, n.line, n.col));
+    }
+
+    n.kind = NodeKind.Ident;
+    n.namePtr = bName.data as usize;
+    n.nameLen = bName.len as i32;
+    n.intVal = 0;
+    n.left = null;
+    n.right = null;
+    n.firstChild = null;
+    return true;
   }
 }

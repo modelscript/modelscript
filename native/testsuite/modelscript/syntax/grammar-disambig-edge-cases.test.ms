@@ -14,7 +14,8 @@ class Handle {
     this.id = id;
   }
 
-  destructor() {
+  @closes
+  close(): void {
     gDestroyed += 1;
   }
 }

@@ -101,6 +101,44 @@ import {
   BUILTIN_V128_OR,
   BUILTIN_V128_XOR,
   BUILTIN_V128_NOT,
+  BUILTIN_F64_SQRT,
+  BUILTIN_F64_FLOOR,
+  BUILTIN_F64_CEIL,
+  BUILTIN_F64_NEAREST,
+  BUILTIN_F64_TRUNC,
+  BUILTIN_F64_ABS,
+  BUILTIN_F64_MIN,
+  BUILTIN_F64_MAX,
+  BUILTIN_F64_COPYSIGN,
+  BUILTIN_F32_SQRT,
+  BUILTIN_F32_FLOOR,
+  BUILTIN_F32_CEIL,
+  BUILTIN_F32_NEAREST,
+  BUILTIN_F32_TRUNC,
+  BUILTIN_F32_ABS,
+  BUILTIN_F32_MIN,
+  BUILTIN_F32_MAX,
+  BUILTIN_F32_COPYSIGN,
+  BUILTIN_F32X4_SQRT,
+  BUILTIN_F32X4_ABS,
+  BUILTIN_F32X4_NEG,
+  BUILTIN_F64X2_SQRT,
+  BUILTIN_F64X2_ABS,
+  BUILTIN_F64X2_NEG,
+  BUILTIN_F64X2_MIN,
+  BUILTIN_F64X2_MAX,
+  BUILTIN_F64X2_FLOOR,
+  BUILTIN_F64X2_CEIL,
+  BUILTIN_F64X2_TRUNC,
+  BUILTIN_F64X2_NEAREST,
+  BUILTIN_F32X4_FLOOR,
+  BUILTIN_F32X4_CEIL,
+  BUILTIN_F32X4_TRUNC,
+  BUILTIN_F32X4_NEAREST,
+  BUILTIN_I32X4_MIN_S,
+  BUILTIN_I32X4_MAX_S,
+  BUILTIN_I32X4_ABS,
+  BUILTIN_I32X4_NEG,
   BUILTIN_ATOMIC_ADD,
   BUILTIN_ATOMIC_AND,
   BUILTIN_ATOMIC_CAS,
@@ -160,6 +198,7 @@ import {
   BUILTIN_THREAD_ID_X,
   BUILTIN_THREAD_ID_Y,
   BUILTIN_THREAD_ID_Z,
+  BUILTIN_THREAD_JOIN,
   BUILTIN_THREAD_SPAWN,
   BUILTIN_THREAD_YIELD,
   BUILTIN_TRAP,
@@ -670,6 +709,26 @@ export extend CheckContext {
       node.resolvedType = TY_I32;
       return TY_I32;
     }
+    // threadJoin(tid) -> BUILTIN_THREAD_JOIN (-190)
+    if (bytesSliceEqual(cp, cl, "threadJoin" as usize, 10)) {
+      let fc = node.firstChild;
+      let nArgs = countBuiltinArgs(fc);
+      if (nArgs != 1) {
+        checkErrorCode(node, CheckError.ArityMismatch, 1, nArgs);
+        node.resolvedIdx = BUILTIN_THREAD_JOIN;
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
+      if (fc != null) {
+        let aTy = this.unwrapPhysicalType(fc.resolvedType);
+        if (aTy != TY_ERROR && !isSimdIntCompat(aTy)) {
+          checkErrorCode(fc, CheckError.TypeMismatch, TY_I32, aTy);
+        }
+      }
+      node.resolvedIdx = BUILTIN_THREAD_JOIN;
+      node.resolvedType = TY_I32;
+      return TY_I32;
+    }
     // callIndirect1(fnPtr, arg0) -> BUILTIN_CALL_INDIRECT1 (-55)
     if (bytesSliceEqual(cp, cl, "callIndirect1" as usize, 13)) {
       if (node.typeNode != null) {
@@ -994,6 +1053,86 @@ export extend CheckContext {
     return node.resolvedType;
   }
 
+  checkSimdVecUnary(node: AstNode, builtinId: i32, laneTy: i32): i32 {
+    let fc = node.firstChild;
+    if (countBuiltinArgs(fc) != 1 || fc == null) {
+      checkErrorCode(node, CheckError.ArityMismatch, 1, countBuiltinArgs(fc));
+      node.resolvedIdx = builtinId;
+      node.resolvedType = TY_ERROR;
+      return TY_ERROR;
+    }
+    if (!isCompatibleSimdVec(laneTy, fc.resolvedType)) {
+      checkErrorCode(fc, CheckError.TypeMismatch, laneTy, fc.resolvedType);
+      node.resolvedIdx = builtinId;
+      node.resolvedType = TY_ERROR;
+      return TY_ERROR;
+    }
+    node.resolvedIdx = builtinId;
+    node.resolvedType = laneTy;
+    return laneTy;
+  }
+
+  checkFloatUnary(node: AstNode, builtinId: i32, floatTy: i32): i32 {
+    let fc = node.firstChild;
+    if (countBuiltinArgs(fc) != 1 || fc == null) {
+      checkErrorCode(node, CheckError.ArityMismatch, 1, countBuiltinArgs(fc));
+      node.resolvedIdx = builtinId;
+      node.resolvedType = TY_ERROR;
+      return TY_ERROR;
+    }
+    let sTy = this.unwrapPhysicalType(fc.resolvedType);
+    if (floatTy == TY_F32 && sTy == TY_F64 && isSimdFloatLit(fc)) {
+      fc.resolvedType = TY_F32;
+      if (fc.kind == NodeKind.Unary && fc.left != null) fc.left.resolvedType = TY_F32;
+      sTy = TY_F32;
+    }
+    if (sTy != TY_ERROR && sTy != floatTy) {
+      checkErrorCode(fc, CheckError.TypeMismatch, floatTy, sTy);
+      node.resolvedIdx = builtinId;
+      node.resolvedType = TY_ERROR;
+      return TY_ERROR;
+    }
+    node.resolvedIdx = builtinId;
+    node.resolvedType = floatTy;
+    return floatTy;
+  }
+
+  checkFloatBinary(node: AstNode, builtinId: i32, floatTy: i32): i32 {
+    let fc = node.firstChild;
+    if (countBuiltinArgs(fc) != 2 || fc == null || fc.next == null) {
+      checkErrorCode(node, CheckError.ArityMismatch, 2, countBuiltinArgs(fc));
+      node.resolvedIdx = builtinId;
+      node.resolvedType = TY_ERROR;
+      return TY_ERROR;
+    }
+    let a0 = fc;
+    let a1 = fc.next;
+    let t0 = this.unwrapPhysicalType(a0.resolvedType);
+    let t1 = this.unwrapPhysicalType(a1.resolvedType);
+    if (floatTy == TY_F32 && t0 == TY_F64 && isSimdFloatLit(a0)) {
+      a0.resolvedType = TY_F32;
+      if (a0.kind == NodeKind.Unary && a0.left != null) a0.left.resolvedType = TY_F32;
+      t0 = TY_F32;
+    }
+    if (floatTy == TY_F32 && t1 == TY_F64 && isSimdFloatLit(a1)) {
+      a1.resolvedType = TY_F32;
+      if (a1.kind == NodeKind.Unary && a1.left != null) a1.left.resolvedType = TY_F32;
+      t1 = TY_F32;
+    }
+    let ok = true;
+    if (t0 != TY_ERROR && t0 != floatTy) {
+      checkErrorCode(a0, CheckError.TypeMismatch, floatTy, t0);
+      ok = false;
+    }
+    if (t1 != TY_ERROR && t1 != floatTy) {
+      checkErrorCode(a1, CheckError.TypeMismatch, floatTy, t1);
+      ok = false;
+    }
+    node.resolvedIdx = builtinId;
+    node.resolvedType = floatTy if ok else TY_ERROR;
+    return node.resolvedType;
+  }
+
   checkSimdExtract(node: AstNode, builtinId: i32, vecTy: i32, elemTy: i32, laneCount: i32): i32 {
     let fc = node.firstChild;
     if (countBuiltinArgs(fc) != 2 || fc == null || fc.next == null) {
@@ -1115,11 +1254,18 @@ export extend CheckContext {
       if (bytesSliceEqual(cp, cl, "f32x4Div" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_F32X4_DIV, TY_F32X4);
       if (bytesSliceEqual(cp, cl, "f32x4Min" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_F32X4_MIN, TY_F32X4);
       if (bytesSliceEqual(cp, cl, "f32x4Max" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_F32X4_MAX, TY_F32X4);
+      if (bytesSliceEqual(cp, cl, "f32x4Sqrt" as usize, 9)) return this.checkSimdVecUnary(node, BUILTIN_F32X4_SQRT, TY_F32X4);
+      if (bytesSliceEqual(cp, cl, "f32x4Abs" as usize, 8)) return this.checkSimdVecUnary(node, BUILTIN_F32X4_ABS, TY_F32X4);
+      if (bytesSliceEqual(cp, cl, "f32x4Neg" as usize, 8)) return this.checkSimdVecUnary(node, BUILTIN_F32X4_NEG, TY_F32X4);
+      if (bytesSliceEqual(cp, cl, "f32x4Floor" as usize, 10)) return this.checkSimdVecUnary(node, BUILTIN_F32X4_FLOOR, TY_F32X4);
+      if (bytesSliceEqual(cp, cl, "f32x4Ceil" as usize, 9)) return this.checkSimdVecUnary(node, BUILTIN_F32X4_CEIL, TY_F32X4);
+      if (bytesSliceEqual(cp, cl, "f32x4Trunc" as usize, 10)) return this.checkSimdVecUnary(node, BUILTIN_F32X4_TRUNC, TY_F32X4);
+      if (bytesSliceEqual(cp, cl, "f32x4Nearest" as usize, 12)) return this.checkSimdVecUnary(node, BUILTIN_F32X4_NEAREST, TY_F32X4);
       if (bytesSliceEqual(cp, cl, "f32x4Extract" as usize, 12)) return this.checkSimdExtract(node, BUILTIN_F32X4_EXTRACT, TY_F32X4, TY_F32, 4);
       return -1;
     }
 
-    // f64x2* (-110..-115)
+    // f64x2* (-110..-115, -173..-181)
     if (cl >= 8 && bytesSliceEqual(cp, 5, "f64x2" as usize, 5)) {
       if (bytesSliceEqual(cp, cl, "f64x2Splat" as usize, 10)) {
         let fc = node.firstChild;
@@ -1144,7 +1290,44 @@ export extend CheckContext {
       if (bytesSliceEqual(cp, cl, "f64x2Sub" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_F64X2_SUB, TY_F64X2);
       if (bytesSliceEqual(cp, cl, "f64x2Mul" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_F64X2_MUL, TY_F64X2);
       if (bytesSliceEqual(cp, cl, "f64x2Div" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_F64X2_DIV, TY_F64X2);
+      if (bytesSliceEqual(cp, cl, "f64x2Min" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_F64X2_MIN, TY_F64X2);
+      if (bytesSliceEqual(cp, cl, "f64x2Max" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_F64X2_MAX, TY_F64X2);
+      if (bytesSliceEqual(cp, cl, "f64x2Sqrt" as usize, 9)) return this.checkSimdVecUnary(node, BUILTIN_F64X2_SQRT, TY_F64X2);
+      if (bytesSliceEqual(cp, cl, "f64x2Abs" as usize, 8)) return this.checkSimdVecUnary(node, BUILTIN_F64X2_ABS, TY_F64X2);
+      if (bytesSliceEqual(cp, cl, "f64x2Neg" as usize, 8)) return this.checkSimdVecUnary(node, BUILTIN_F64X2_NEG, TY_F64X2);
+      if (bytesSliceEqual(cp, cl, "f64x2Floor" as usize, 10)) return this.checkSimdVecUnary(node, BUILTIN_F64X2_FLOOR, TY_F64X2);
+      if (bytesSliceEqual(cp, cl, "f64x2Ceil" as usize, 9)) return this.checkSimdVecUnary(node, BUILTIN_F64X2_CEIL, TY_F64X2);
+      if (bytesSliceEqual(cp, cl, "f64x2Trunc" as usize, 10)) return this.checkSimdVecUnary(node, BUILTIN_F64X2_TRUNC, TY_F64X2);
+      if (bytesSliceEqual(cp, cl, "f64x2Nearest" as usize, 12)) return this.checkSimdVecUnary(node, BUILTIN_F64X2_NEAREST, TY_F64X2);
       if (bytesSliceEqual(cp, cl, "f64x2Extract" as usize, 12)) return this.checkSimdExtract(node, BUILTIN_F64X2_EXTRACT, TY_F64X2, TY_F64, 2);
+      return -1;
+    }
+
+    // f64* (-140..-148)
+    if (cl >= 6 && bytesSliceEqual(cp, 3, "f64" as usize, 3)) {
+      if (bytesSliceEqual(cp, cl, "f64Sqrt" as usize, 7)) return this.checkFloatUnary(node, BUILTIN_F64_SQRT, TY_F64);
+      if (bytesSliceEqual(cp, cl, "f64Floor" as usize, 8)) return this.checkFloatUnary(node, BUILTIN_F64_FLOOR, TY_F64);
+      if (bytesSliceEqual(cp, cl, "f64Ceil" as usize, 7)) return this.checkFloatUnary(node, BUILTIN_F64_CEIL, TY_F64);
+      if (bytesSliceEqual(cp, cl, "f64Nearest" as usize, 10)) return this.checkFloatUnary(node, BUILTIN_F64_NEAREST, TY_F64);
+      if (bytesSliceEqual(cp, cl, "f64Trunc" as usize, 8)) return this.checkFloatUnary(node, BUILTIN_F64_TRUNC, TY_F64);
+      if (bytesSliceEqual(cp, cl, "f64Abs" as usize, 6)) return this.checkFloatUnary(node, BUILTIN_F64_ABS, TY_F64);
+      if (bytesSliceEqual(cp, cl, "f64Min" as usize, 6)) return this.checkFloatBinary(node, BUILTIN_F64_MIN, TY_F64);
+      if (bytesSliceEqual(cp, cl, "f64Max" as usize, 6)) return this.checkFloatBinary(node, BUILTIN_F64_MAX, TY_F64);
+      if (bytesSliceEqual(cp, cl, "f64Copysign" as usize, 11)) return this.checkFloatBinary(node, BUILTIN_F64_COPYSIGN, TY_F64);
+      return -1;
+    }
+
+    // f32* (-149..-157)
+    if (cl >= 6 && bytesSliceEqual(cp, 3, "f32" as usize, 3)) {
+      if (bytesSliceEqual(cp, cl, "f32Sqrt" as usize, 7)) return this.checkFloatUnary(node, BUILTIN_F32_SQRT, TY_F32);
+      if (bytesSliceEqual(cp, cl, "f32Floor" as usize, 8)) return this.checkFloatUnary(node, BUILTIN_F32_FLOOR, TY_F32);
+      if (bytesSliceEqual(cp, cl, "f32Ceil" as usize, 7)) return this.checkFloatUnary(node, BUILTIN_F32_CEIL, TY_F32);
+      if (bytesSliceEqual(cp, cl, "f32Nearest" as usize, 10)) return this.checkFloatUnary(node, BUILTIN_F32_NEAREST, TY_F32);
+      if (bytesSliceEqual(cp, cl, "f32Trunc" as usize, 8)) return this.checkFloatUnary(node, BUILTIN_F32_TRUNC, TY_F32);
+      if (bytesSliceEqual(cp, cl, "f32Abs" as usize, 6)) return this.checkFloatUnary(node, BUILTIN_F32_ABS, TY_F32);
+      if (bytesSliceEqual(cp, cl, "f32Min" as usize, 6)) return this.checkFloatBinary(node, BUILTIN_F32_MIN, TY_F32);
+      if (bytesSliceEqual(cp, cl, "f32Max" as usize, 6)) return this.checkFloatBinary(node, BUILTIN_F32_MAX, TY_F32);
+      if (bytesSliceEqual(cp, cl, "f32Copysign" as usize, 11)) return this.checkFloatBinary(node, BUILTIN_F32_COPYSIGN, TY_F32);
       return -1;
     }
 
@@ -1175,6 +1358,10 @@ export extend CheckContext {
       if (bytesSliceEqual(cp, cl, "i32x4And" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_I32X4_AND, TY_I32X4);
       if (bytesSliceEqual(cp, cl, "i32x4Or" as usize, 7)) return this.checkSimdVecBinary(node, BUILTIN_I32X4_OR, TY_I32X4);
       if (bytesSliceEqual(cp, cl, "i32x4Xor" as usize, 8)) return this.checkSimdVecBinary(node, BUILTIN_I32X4_XOR, TY_I32X4);
+      if (bytesSliceEqual(cp, cl, "i32x4MinS" as usize, 9)) return this.checkSimdVecBinary(node, BUILTIN_I32X4_MIN_S, TY_I32X4);
+      if (bytesSliceEqual(cp, cl, "i32x4MaxS" as usize, 9)) return this.checkSimdVecBinary(node, BUILTIN_I32X4_MAX_S, TY_I32X4);
+      if (bytesSliceEqual(cp, cl, "i32x4Abs" as usize, 8)) return this.checkSimdVecUnary(node, BUILTIN_I32X4_ABS, TY_I32X4);
+      if (bytesSliceEqual(cp, cl, "i32x4Neg" as usize, 8)) return this.checkSimdVecUnary(node, BUILTIN_I32X4_NEG, TY_I32X4);
       if (bytesSliceEqual(cp, cl, "i32x4Extract" as usize, 12)) return this.checkSimdExtract(node, BUILTIN_I32X4_EXTRACT, TY_I32X4, TY_I32, 4);
       return -1;
     }
@@ -1207,6 +1394,52 @@ export extend CheckContext {
     return -1;
   }
 
+  isSyncPrimitiveStructName(namePtr: usize, nameLen: i32): bool {
+    let p = namePtr;
+    let l = nameLen;
+    if (l > 3 && (p as u8*)[0] == ('_' as u8) && (p as u8*)[1] == ('m' as u8)) {
+      let k = 2;
+      while (k < l && (p as u8*)[k] >= ('0' as u8) && (p as u8*)[k] <= ('9' as u8)) k += 1;
+      if (k < l && k > 2 && (p as u8*)[k] == ('_' as u8)) {
+        p = p + ((k + 1) as usize);
+        l = l - (k + 1);
+      }
+    }
+    if (l <= 0) return false;
+    // Exact sync primitive class names.
+    if (l == 5 && bytesSliceEqual(p, l, "Mutex" as usize, 5)) return true;
+    if (l == 6 && bytesSliceEqual(p, l, "RwLock" as usize, 6)) return true;
+    if (l == 4 && bytesSliceEqual(p, l, "Once" as usize, 4)) return true;
+    // Generic sync primitive base or monomorphized (`Name` or `Name__*`).
+    if (l == 6 && bytesSliceEqual(p, l, "Atomic" as usize, 6)) return true;
+    if (l > 8 && bytesSliceEqual(p, 8, "Atomic__" as usize, 8)) return true;
+    if (l == 6 && bytesSliceEqual(p, l, "Locked" as usize, 6)) return true;
+    if (l > 8 && bytesSliceEqual(p, 8, "Locked__" as usize, 8)) return true;
+    if (l == 8 && bytesSliceEqual(p, l, "RwLocked" as usize, 8)) return true;
+    if (l > 10 && bytesSliceEqual(p, 10, "RwLocked__" as usize, 10)) return true;
+    if (l == 7 && bytesSliceEqual(p, l, "Channel" as usize, 7)) return true;
+    if (l > 9 && bytesSliceEqual(p, 9, "Channel__" as usize, 9)) return true;
+    if (l == 8 && bytesSliceEqual(p, l, "SpscRing" as usize, 8)) return true;
+    if (l > 10 && bytesSliceEqual(p, 10, "SpscRing__" as usize, 10)) return true;
+    return false;
+  }
+
+  isValueStructDecl(prog: AstNode, namePtr: usize, nameLen: i32): bool {
+    if (nameLen <= 0) return false;
+    let cur = prog.firstChild;
+    while (cur != null) {
+      if (
+        cur.kind == NodeKind.Struct &&
+        cur.nameLen == nameLen &&
+        bytesSliceEqual(cur.namePtr, cur.nameLen, namePtr, nameLen)
+      ) {
+        return true;
+      }
+      cur = cur.next;
+    }
+    return false;
+  }
+
   isTypeSendInner(prog: AstNode, ty: i32, visited: i32*, depth: i32): bool {
     if (isSendScalarType(ty)) return true;
     if (isNullableType(ty)) return this.isTypeSendInner(prog, unwrapNullable(ty), visited, depth);
@@ -1226,6 +1459,7 @@ export extend CheckContext {
       if (stPtr == 0) return false;
       let st = stPtr as StructInfo;
       if (
+        this.isSyncPrimitiveStructName(st.namePtr, st.nameLen) ||
         declHasMarkerInterface(prog, st.namePtr, st.nameLen, "Send" as usize, 4) ||
         declHasMarkerInterface(prog, st.namePtr, st.nameLen, "Sync" as usize, 4)
       ) {
@@ -1257,17 +1491,57 @@ export extend CheckContext {
     return this.isTypeSendInner(prog, ty, visited, 0);
   }
 
-  isTypeSync(prog: AstNode, ty: i32): bool {
+  isTypeSyncInner(prog: AstNode, ty: i32, visited: i32*, depth: i32): bool {
     if (isSendScalarType(ty)) return true;
-    if (isNullableType(ty)) return this.isTypeSync(prog, unwrapNullable(ty));
-    if (isUnitType(ty)) return this.isTypeSync(prog, unitBaseType(ty));
+    if (isNullableType(ty)) return this.isTypeSyncInner(prog, unwrapNullable(ty), visited, depth);
+    if (isUnitType(ty)) return this.isTypeSyncInner(prog, unitBaseType(ty), visited, depth);
+    if (isArrayType(ty)) return this.isTypeSyncInner(prog, arrayElemType(ty), visited, depth);
+    if (isTypedPtr(ty)) return false;
+    if (isFnType(ty)) return false;
+    if (isNewtypeId(ty)) {
+      if (depth >= 16) return false;
+      let u = this.unwrapNewtypeOnce(ty);
+      if (u == ty) return true;
+      return this.isTypeSyncInner(prog, u, visited, depth + 1);
+    }
     if (isStructId(ty)) {
-      let stPtr = this.findStructById(ty - TY_STRUCT_BASE);
+      let stId = ty - TY_STRUCT_BASE;
+      let stPtr = this.findStructById(stId);
       if (stPtr == 0) return false;
       let st = stPtr as StructInfo;
-      return declHasMarkerInterface(prog, st.namePtr, st.nameLen, "Sync" as usize, 4);
+      if (
+        this.isSyncPrimitiveStructName(st.namePtr, st.nameLen) ||
+        declHasMarkerInterface(prog, st.namePtr, st.nameLen, "Sync" as usize, 4)
+      ) {
+        return true;
+      }
+      if (!this.isValueStructDecl(prog, st.namePtr, st.nameLen)) {
+        return false;
+      }
+      let vi = 0;
+      while (vi < depth) {
+        if (visited[vi] == stId) return true;
+        vi += 1;
+      }
+      if (depth >= 32) return false;
+      visited[depth] = stId;
+      let fPtr = st.firstField;
+      while (fPtr != 0) {
+        let f = fPtr as FieldInfo;
+        let fTy = f.nominalTypeId if f.nominalTypeId != 0 else f.typeId;
+        if (!this.isTypeSyncInner(prog, fTy, visited, depth + 1)) {
+          return false;
+        }
+        fPtr = f.next;
+      }
+      return true;
     }
     return false;
+  }
+
+  isTypeSync(prog: AstNode, ty: i32): bool {
+    let visited = alloc(32 * 4) as i32*;
+    return this.isTypeSyncInner(prog, ty, visited, 0);
   }
 
   checkThreadSpawnSendNode(prog: AstNode, node: AstNode?): void {
@@ -1298,13 +1572,7 @@ export extend CheckContext {
           if (isTypedPtr(argTy)) {
             let elemTy = ptrElemType(argTy);
             if (isStructId(elemTy)) {
-              let stPtr = this.findStructById(elemTy - TY_STRUCT_BASE);
-              if (stPtr != 0) {
-                let st = stPtr as StructInfo;
-                if (declHasMarkerInterface(prog, st.namePtr, st.nameLen, "Sync" as usize, 4)) {
-                  ok = true;
-                }
-              }
+              ok = this.isTypeSync(prog, elemTy);
             }
           } else {
             ok = this.isTypeSend(prog, argTy);

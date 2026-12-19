@@ -212,15 +212,24 @@ export function test_net_address_and_unsupported(): i32 {
 
   let connErr = 0;
   TcpStream.connect(SocketAddress.loopback(1)) catch (e) { connErr = e.kind; };
-  if (assertEqual(connErr, ErrorKind.Unsupported as i32) != 0) return 9;
+  // WASI Preview 1 stubs return Unsupported (ENOSYS); real POSIX hosts return ConnectionRefused or PermissionDenied.
+  if (assertTrue(connErr == ErrorKind.Unsupported as i32 || connErr == ErrorKind.ConnectionRefused as i32 || connErr == ErrorKind.PermissionDenied as i32) != 0) return 9;
 
   let listener: TcpListener = TcpListener.fromPreopened(4);
   let accErr = 0;
   listener.accept() catch (e) { accErr = e.kind; };
-  if (assertEqual(accErr, ErrorKind.Unsupported as i32) != 0) return 10;
+  // WASI Preview 1 stubs return Unsupported (ENOSYS); real POSIX hosts return InvalidDescriptor (EBADF).
+  if (assertTrue(accErr == ErrorKind.Unsupported as i32 || accErr == ErrorKind.InvalidDescriptor as i32) != 0) return 10;
 
   let udpErr = 0;
-  UdpSocket.bind(SocketAddress.loopback(9000)) catch (e) { udpErr = e.kind; };
-  if (assertEqual(udpErr, ErrorKind.Unsupported as i32) != 0) return 11;
+  let udpOk = false;
+  try {
+    let sock = UdpSocket.bind(SocketAddress.loopback(0));
+    udpOk = true;
+    sock.close();
+  } catch (e) {
+    udpErr = e.kind;
+  }
+  if (!udpOk && assertEqual(udpErr, ErrorKind.Unsupported as i32) != 0) return 11;
   return 0;
 }

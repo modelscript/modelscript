@@ -2,19 +2,89 @@
 // Owned, growable, always NUL-terminated UTF-8 string builder (`StringBuffer`).
 // Use `view()` for a zero-copy borrowed `String`, or `toString()` for an immutable copy.
 import { allocUninit } from "@modelscript/std/mem/arena";
+import { Heap } from "@modelscript/std/mem/heap";
 import { copyBytes } from "@modelscript/std/mem/bytes";
+import { growCapacity } from "@modelscript/std/core/num";
 import { Display } from "@modelscript/std/core/ops";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { Utf8CharIter, utf8EncodeChar } from "@modelscript/std/text/string-view";
 
+function initStringBufferHeap(s: StringBuffer, c: isize): StringBuffer {
+  let b = Heap.allocate(sizeof(ByteBuffer)) as ByteBuffer;
+  let data = Heap.allocate(c) as u8*;
+  data[0] = 0u8;
+  b.data = data;
+  b.len = 0;
+  b.cap = c;
+  b.pool = 0;
+  s.buffer = b;
+  s.backingHeap = true;
+  s.ownedBufHeader = true;
+  return s;
+}
+
 export class StringBuffer implements Display {
   buffer: ByteBuffer;
+  backingHeap: bool;
+  ownedBufHeader: bool;
 
   constructor(cap: isize) {
     this.buffer = new ByteBuffer(cap + 1);
     this.buffer.writeByte(0);
     this.buffer.len = 0;
+    this.backingHeap = false;
+    this.ownedBufHeader = false;
+  }
+
+  // Construct a StringBuffer whose header, ByteBuffer header, and backing byte array
+  // live on the TLSF `Heap` (0 arena bytes). `destructor()` reclaims backing storage.
+  static withHeap(initCap: isize): StringBuffer {
+    let c: isize = initCap + 1;
+    if (c < 16) c = 16;
+    return initStringBufferHeap(Heap.allocate(sizeof(StringBuffer)) as StringBuffer, c);
+  }
+
+  @closes
+  free(): void {
+    if (this.backingHeap) {
+      let b = this.buffer;
+      if ((b as usize) != 0) {
+        if ((b.data as usize) != 0) {
+          Heap.deallocate(b.data as usize);
+          b.data = 0 as u8*;
+          b.len = 0;
+          b.cap = 0;
+        }
+        if (this.ownedBufHeader) {
+          Heap.deallocate(b as usize);
+          this.buffer = 0 as ByteBuffer;
+          this.ownedBufHeader = false;
+        }
+      }
+      this.backingHeap = false;
+    }
+  }
+
+  private ensureBuf(need: isize): void {
+    if (need <= 0) return;
+    let b = this.buffer;
+    if (need <= b.cap - b.len) return;
+    if (this.backingHeap) {
+      let total = (b.len as usize) + (need as usize);
+      let nc = growCapacity(b.cap as usize, total, 16) as isize;
+      let nd = Heap.allocate(nc) as u8*;
+      if (b.len > 0 && (b.data as usize) != 0) {
+        copyBytes(nd as usize, b.data as usize, b.len as usize);
+      }
+      if ((b.data as usize) != 0) {
+        Heap.deallocate(b.data as usize);
+      }
+      b.data = nd;
+      b.cap = nc;
+      return;
+    }
+    b.ensure(need);
   }
 
   static fromView(view: String): StringBuffer {
@@ -37,27 +107,33 @@ export class StringBuffer implements Display {
 
   // Keeps the byte just past the end equal to 0 so `cString()` is always valid.
   terminate(): void {
-    this.buffer.ensure(1);
+    this.ensureBuf(1);
     this.buffer.data[this.buffer.len] = 0u8;
   }
 
   append(view: String): void {
+    this.ensureBuf(view.len + 1);
     this.buffer.writeView(view);
     this.terminate();
   }
 
   appendCString(text: u8*): void {
-    this.buffer.writeString(text);
+    if ((text as usize) == 0) return;
+    let n: isize = 0;
+    while (text[n] != 0u8) n += 1;
+    this.ensureBuf(n + 1);
+    if (n > 0) this.buffer.writeBytes(text, n);
     this.terminate();
   }
 
   appendByte(value: i32): void {
+    this.ensureBuf(2);
     this.buffer.writeByte(value);
     this.terminate();
   }
 
   appendChar(cp: i32): bool {
-    this.buffer.ensure(4);
+    this.ensureBuf(5);
     let n = utf8EncodeChar(cp, ((this.buffer.data as usize) + (this.buffer.len as usize)) as u8*);
     if (n <= 0) return false;
     this.buffer.len += n;
@@ -66,16 +142,19 @@ export class StringBuffer implements Display {
   }
 
   appendI32(value: i32): void {
+    this.ensureBuf(12);
     this.buffer.writeDecimalI32(value);
     this.terminate();
   }
 
   appendI64(value: i64): void {
+    this.ensureBuf(22);
     this.buffer.writeDecimalI64(value);
     this.terminate();
   }
 
   appendBool(value: bool): void {
+    this.ensureBuf(6);
     if (value) {
       this.buffer.writeBytes("true" as u8*, 4);
     } else {
@@ -85,6 +164,10 @@ export class StringBuffer implements Display {
   }
 
   appendF64(value: f64, digits: i32): void {
+    let d = digits;
+    if (d < 0) d = 0;
+    if (d > 15) d = 15;
+    this.ensureBuf(40 + d);
     this.buffer.writeDecimalF64(value, digits);
     this.terminate();
   }

@@ -813,8 +813,9 @@ class VirtualDispatchPass {
     dispFn.op = baseFn.op & DECL_FLAG_PROTECTED;
     let ann = baseFn.typeNode;
     let consumesName = StringView.fromCString("consumes" as usize);
+    let closesName = StringView.fromCString("closes" as usize);
     while (ann != null) {
-      if (ann.kind == NodeKind.Annotation && ann.hasName(consumesName)) {
+      if (ann.kind == NodeKind.Annotation && (ann.hasName(consumesName) || ann.hasName(closesName))) {
         let copy = newNode(NodeKind.Annotation, ann.line, ann.col);
         copy.namePtr = ann.namePtr;
         copy.nameLen = ann.nameLen;

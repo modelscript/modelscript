@@ -16,7 +16,8 @@ class Guard {
     this.tag = tag;
   }
 
-  destructor() {
+  @closes
+  close(): void {
     log(this.tag);
   }
 }

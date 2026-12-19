@@ -4,9 +4,13 @@ import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { AstNode, NodeKind } from "../ir/ast";
 import {
+  arrayElemType,
+  FieldInfo,
+  isArrayType,
   isPtrType,
   isStructId,
   ptrElemType,
+  StructInfo,
   TY_BOOL,
   TY_F32,
   TY_F64,
@@ -15,12 +19,14 @@ import {
   TY_I64,
   TY_I8,
   TY_NEVER,
+  TY_STRUCT_BASE,
   TY_U16,
   TY_U32,
   TY_U64,
   TY_U8,
   TY_USIZE,
   TY_VOID,
+  unwrapNullable,
   BUILTIN_ATOMIC_ADD,
   BUILTIN_ATOMIC_AND,
   BUILTIN_ATOMIC_CAS,
@@ -51,6 +57,7 @@ import {
   BUILTIN_THREAD_ID_X,
   BUILTIN_THREAD_ID_Y,
   BUILTIN_THREAD_ID_Z,
+  BUILTIN_THREAD_JOIN,
   BUILTIN_THREAD_SPAWN,
   BUILTIN_THREAD_YIELD,
   BUILTIN_TRAP,
@@ -84,6 +91,44 @@ import {
   BUILTIN_V128_OR,
   BUILTIN_V128_XOR,
   BUILTIN_V128_NOT,
+  BUILTIN_F64_SQRT,
+  BUILTIN_F64_FLOOR,
+  BUILTIN_F64_CEIL,
+  BUILTIN_F64_NEAREST,
+  BUILTIN_F64_TRUNC,
+  BUILTIN_F64_ABS,
+  BUILTIN_F64_MIN,
+  BUILTIN_F64_MAX,
+  BUILTIN_F64_COPYSIGN,
+  BUILTIN_F32_SQRT,
+  BUILTIN_F32_FLOOR,
+  BUILTIN_F32_CEIL,
+  BUILTIN_F32_NEAREST,
+  BUILTIN_F32_TRUNC,
+  BUILTIN_F32_ABS,
+  BUILTIN_F32_MIN,
+  BUILTIN_F32_MAX,
+  BUILTIN_F32_COPYSIGN,
+  BUILTIN_F32X4_SQRT,
+  BUILTIN_F32X4_ABS,
+  BUILTIN_F32X4_NEG,
+  BUILTIN_F64X2_SQRT,
+  BUILTIN_F64X2_ABS,
+  BUILTIN_F64X2_NEG,
+  BUILTIN_F64X2_MIN,
+  BUILTIN_F64X2_MAX,
+  BUILTIN_F64X2_FLOOR,
+  BUILTIN_F64X2_CEIL,
+  BUILTIN_F64X2_TRUNC,
+  BUILTIN_F64X2_NEAREST,
+  BUILTIN_F32X4_FLOOR,
+  BUILTIN_F32X4_CEIL,
+  BUILTIN_F32X4_TRUNC,
+  BUILTIN_F32X4_NEAREST,
+  BUILTIN_I32X4_MIN_S,
+  BUILTIN_I32X4_MAX_S,
+  BUILTIN_I32X4_ABS,
+  BUILTIN_I32X4_NEG,
 } from "../ir/types";
 import {
   TK_AMP,
@@ -113,9 +158,18 @@ import {
 import { atomicElemTypeS0, emitI32, emitI64, emitNumericCoercion, emitStackAllocBody, EmitState, emitTypedZero, emitU32, findValueStructSize, nodeInt64Val } from "./encode";
 
 let gEmitBoundsCheck: i32 = 1;
+let gSanitizeOverflow: i32 = 0;
 
 export function setEmitBoundsCheck(enabled: i32): void {
   gEmitBoundsCheck = enabled;
+}
+
+export function setSanitizeOverflow(enabled: i32): void {
+  gSanitizeOverflow = enabled;
+}
+
+export function getSanitizeOverflow(): i32 {
+  return gSanitizeOverflow;
 }
 
 export function getEmitBoundsCheck(): i32 {
@@ -267,7 +321,7 @@ export function scanWasmConcFlags(n: AstNode?, depth: i32): i32 {
   let fl = 0;
   if (n.kind == NodeKind.Call) {
     if (n.resolvedIdx == BUILTIN_CALL_INDIRECT1 || n.resolvedIdx == BUILTIN_CALL_INDIRECT_RANGE || n.resolvedIdx == BUILTIN_FN_ADDR) fl = fl | 1;
-    else if (n.resolvedIdx == BUILTIN_THREAD_SPAWN || n.resolvedIdx == -54) fl = fl | 2;
+    else if (n.resolvedIdx == BUILTIN_THREAD_SPAWN || n.resolvedIdx == -54 || n.resolvedIdx == BUILTIN_THREAD_JOIN) fl = fl | 2;
   }
   if (n.left != null) fl = fl | scanWasmConcFlags(n.left, depth + 1);
   if (n.right != null) fl = fl | scanWasmConcFlags(n.right, depth + 1);
@@ -401,6 +455,34 @@ export extend EmitState {
       return;
     }
 
+    if (this.gcNative != 0 && (op == TK_EQEQ || op == TK_NEQ)) {
+      let lN = node.left;
+      let rN = node.right;
+      if (lN != null && rN != null) {
+        let lGc = this.lookupGcStructInfo(lN.resolvedType);
+        let rGc = this.lookupGcStructInfo(rN.resolvedType);
+        if (lGc != 0 && rN.kind == NodeKind.Null) {
+          this.emitExpr(lN);
+          b.writeByte(0xd1); // ref.is_null
+          if (op == TK_NEQ) b.writeByte(0x45); // i32.eqz
+          return;
+        }
+        if (rGc != 0 && lN.kind == NodeKind.Null) {
+          this.emitExpr(rN);
+          b.writeByte(0xd1); // ref.is_null
+          if (op == TK_NEQ) b.writeByte(0x45); // i32.eqz
+          return;
+        }
+        if (lGc != 0 && rGc != 0) {
+          this.emitExpr(lN);
+          this.emitExpr(rN);
+          b.writeByte(0xd3); // ref.eq
+          if (op == TK_NEQ) b.writeByte(0x45); // i32.eqz
+          return;
+        }
+      }
+    }
+
     let lNode = node.left;
     this.emitExpr(lNode);
     let lt = lNode.resolvedType if lNode != null else TY_I32;
@@ -496,6 +578,31 @@ export extend EmitState {
       isPtrType(lt) ||
       isPtrType(rt)
     );
+    if (gSanitizeOverflow != 0 && !isU32Op && (op == TK_PLUS || op == TK_MINUS || op == TK_STAR)) {
+      let s0 = this.scratchLocal;
+      let s1 = this.scratchLocal + 1;
+      let op64: i32 = 0x7c if op == TK_PLUS else (0x7d if op == TK_MINUS else 0x7e);
+      let op32: i32 = 0x6a if op == TK_PLUS else (0x6b if op == TK_MINUS else 0x6c);
+      this.localSet(s1);
+      this.localSet(s0);
+      this.localGet(s0);
+      b.writeByte(0xac); // i64.extend_i32_s
+      this.localGet(s1);
+      b.writeByte(0xac); // i64.extend_i32_s
+      b.writeByte(op64);
+      this.localGet(s0);
+      this.localGet(s1);
+      b.writeByte(op32);
+      this.localTee(s0);
+      b.writeByte(0xac); // i64.extend_i32_s
+      b.writeByte(0x52); // i64.ne
+      b.writeByte(0x04); // if void
+      b.writeByte(0x40);
+      b.writeByte(0x00); // unreachable (overflow trap)
+      b.writeByte(0x0b); // end
+      this.localGet(s0);
+      return;
+    }
     if (op == TK_PLUS) b.writeByte(0x6a);
     else if (op == TK_MINUS) b.writeByte(0x6b);
     else if (op == TK_STAR) b.writeByte(0x6c);
@@ -617,6 +724,37 @@ export extend EmitState {
         emitU32(b, gIdx);
       }
     } else if (lhs.kind == NodeKind.Member) {
+      if (this.gcNative != 0 && lhs.left != null && node.op == TK_EQ) {
+        let gcStPtr = this.lookupGcStructInfo(lhs.left.resolvedType);
+        if (gcStPtr != 0) {
+          let fIdx = this.lookupGcFieldIdx(gcStPtr, lhs.resolvedIdx);
+          if (fIdx >= 0) {
+            let si = gcStPtr as StructInfo;
+            this.emitExpr(lhs.left);
+            let rNode = node.right;
+            let valGcSt = this.lookupGcStructInfo(lhs.resolvedType);
+            if (rNode != null && rNode.kind == NodeKind.Null && valGcSt != 0) {
+              b.writeByte(0xd0); // ref.null $t
+              emitI32(b, (valGcSt as StructInfo).gcTypeIdx);
+            } else {
+              this.emitExpr(rNode);
+              let rTy = rNode.resolvedType if rNode != null else TY_I32;
+              emitNumericCoercion(b, rTy, lhs.resolvedType);
+            }
+            b.writeByte(0xfb);
+            emitU32(b, 5); // struct.set
+            emitU32(b, si.gcTypeIdx);
+            emitU32(b, fIdx);
+            if (valGcSt != 0) {
+              b.writeByte(0xd0);
+              emitI32(b, (valGcSt as StructInfo).gcTypeIdx);
+            } else {
+              emitTypedZero(b, lhs.resolvedType);
+            }
+            return;
+          }
+        }
+      }
       if (this.sroaCount > 0 && lhs.intVal == 0) {
         let mBase = lhs.left;
         if (mBase != null && mBase.kind == NodeKind.Ident) {
@@ -984,6 +1122,22 @@ export extend EmitState {
       }
       return;
     }
+    if (node.resolvedIdx == BUILTIN_THREAD_JOIN) {
+      // threadJoin(tid) -> call host_thread_join in shared-memory mode, else -1
+      let a0 = node.firstChild;
+      if (this.tidFnIdx >= 0) {
+        if (a0 != null) this.emitExpr(a0);
+        else { b.writeByte(0x41); emitI32(b, 0); }
+        b.writeByte(0x10); emitU32(b, this.tidFnIdx + 1);
+      } else {
+        if (a0 != null) {
+          this.emitExpr(a0);
+          if (a0.resolvedType != TY_VOID) b.writeByte(0x1a);
+        }
+        b.writeByte(0x41); emitI32(b, -1);
+      }
+      return;
+    }
     if (node.resolvedIdx == BUILTIN_CALL_INDIRECT1) {
       // callIndirect1(fnPtr, arg0) -> (i32) -> i32
       let a0 = node.firstChild;
@@ -1266,7 +1420,40 @@ export extend EmitState {
       b.writeByte(0x00); // unreachable
       return;
     }
-    if (node.resolvedIdx <= BUILTIN_SIMD_LOAD128 && node.resolvedIdx >= BUILTIN_V128_NOT) {
+    if (node.resolvedIdx <= BUILTIN_F64_SQRT && node.resolvedIdx >= BUILTIN_F32_COPYSIGN) {
+      let a0 = node.firstChild;
+      let a1 = a0?.next;
+      if (a0 != null) this.emitExpr(a0);
+      if (a1 != null) this.emitExpr(a1);
+      let mathOp = 0;
+      switch (node.resolvedIdx) {
+        case BUILTIN_F64_SQRT: { mathOp = 0x9f; break; }
+        case BUILTIN_F64_FLOOR: { mathOp = 0x9c; break; }
+        case BUILTIN_F64_CEIL: { mathOp = 0x9b; break; }
+        case BUILTIN_F64_NEAREST: { mathOp = 0x9e; break; }
+        case BUILTIN_F64_TRUNC: { mathOp = 0x9d; break; }
+        case BUILTIN_F64_ABS: { mathOp = 0x99; break; }
+        case BUILTIN_F64_MIN: { mathOp = 0xa4; break; }
+        case BUILTIN_F64_MAX: { mathOp = 0xa5; break; }
+        case BUILTIN_F64_COPYSIGN: { mathOp = 0xa6; break; }
+        case BUILTIN_F32_SQRT: { mathOp = 0x91; break; }
+        case BUILTIN_F32_FLOOR: { mathOp = 0x8e; break; }
+        case BUILTIN_F32_CEIL: { mathOp = 0x8d; break; }
+        case BUILTIN_F32_NEAREST: { mathOp = 0x90; break; }
+        case BUILTIN_F32_TRUNC: { mathOp = 0x8f; break; }
+        case BUILTIN_F32_ABS: { mathOp = 0x8b; break; }
+        case BUILTIN_F32_MIN: { mathOp = 0x96; break; }
+        case BUILTIN_F32_MAX: { mathOp = 0x97; break; }
+        case BUILTIN_F32_COPYSIGN: { mathOp = 0x98; break; }
+        default: { break; }
+      }
+      b.writeByte(mathOp);
+      return;
+    }
+    if (
+      (node.resolvedIdx <= BUILTIN_SIMD_LOAD128 && node.resolvedIdx >= BUILTIN_V128_NOT) ||
+      (node.resolvedIdx <= BUILTIN_F32X4_SQRT && node.resolvedIdx >= BUILTIN_I32X4_NEG)
+    ) {
       let a0 = node.firstChild;
       let a1 = a0?.next;
       if (node.resolvedIdx == BUILTIN_SIMD_LOAD128) {
@@ -1304,12 +1491,32 @@ export extend EmitState {
         case BUILTIN_F32X4_DIV: { simdOp = 0xe7; break; }
         case BUILTIN_F32X4_MIN: { simdOp = 0xe8; break; }
         case BUILTIN_F32X4_MAX: { simdOp = 0xe9; break; }
+        case BUILTIN_F32X4_ABS: { simdOp = 0xe0; break; }
+        case BUILTIN_F32X4_NEG: { simdOp = 0xe1; break; }
+        case BUILTIN_F32X4_SQRT: { simdOp = 0xe3; break; }
+        case BUILTIN_F32X4_CEIL: { simdOp = 0x67; break; }
+        case BUILTIN_F32X4_FLOOR: { simdOp = 0x68; break; }
+        case BUILTIN_F32X4_TRUNC: { simdOp = 0x69; break; }
+        case BUILTIN_F32X4_NEAREST: { simdOp = 0x6a; break; }
         case BUILTIN_F64X2_SPLAT: { simdOp = 0x14; break; }
         case BUILTIN_F64X2_ADD: { simdOp = 0xf0; break; }
         case BUILTIN_F64X2_SUB: { simdOp = 0xf1; break; }
         case BUILTIN_F64X2_MUL: { simdOp = 0xf2; break; }
         case BUILTIN_F64X2_DIV: { simdOp = 0xf3; break; }
+        case BUILTIN_F64X2_MIN: { simdOp = 0xf4; break; }
+        case BUILTIN_F64X2_MAX: { simdOp = 0xf5; break; }
+        case BUILTIN_F64X2_ABS: { simdOp = 0xec; break; }
+        case BUILTIN_F64X2_NEG: { simdOp = 0xed; break; }
+        case BUILTIN_F64X2_SQRT: { simdOp = 0xef; break; }
+        case BUILTIN_F64X2_CEIL: { simdOp = 0x74; break; }
+        case BUILTIN_F64X2_FLOOR: { simdOp = 0x75; break; }
+        case BUILTIN_F64X2_TRUNC: { simdOp = 0x7a; break; }
+        case BUILTIN_F64X2_NEAREST: { simdOp = 0x94; break; }
         case BUILTIN_I32X4_SPLAT: { simdOp = 0x11; break; }
+        case BUILTIN_I32X4_ABS: { simdOp = 0xa0; break; }
+        case BUILTIN_I32X4_NEG: { simdOp = 0xa1; break; }
+        case BUILTIN_I32X4_MIN_S: { simdOp = 0xb6; break; }
+        case BUILTIN_I32X4_MAX_S: { simdOp = 0xb8; break; }
         case BUILTIN_I32X4_ADD: { simdOp = 0xae; break; }
         case BUILTIN_I32X4_SUB: { simdOp = 0xb1; break; }
         case BUILTIN_I32X4_MUL: { simdOp = 0xb5; break; }
@@ -1402,12 +1609,86 @@ export extend EmitState {
     }
   }
 
+  lookupGcStructInfo(ty: i32): usize {
+    if (this.gcNative == 0 || this.firstStruct == 0) return 0;
+    let u = unwrapNullable(ty);
+    if (!isStructId(u)) return 0;
+    let targetId = u - TY_STRUCT_BASE;
+    let sc = this.firstStruct;
+    while (sc != 0) {
+      let si = sc as StructInfo;
+      if (si.id == targetId && si.isManaged != 0 && si.gcTypeIdx >= 0) return sc;
+      sc = si.next;
+    }
+    return 0;
+  }
+
+  lookupGcFieldIdx(stPtr: usize, byteOff: i32): i32 {
+    if (stPtr == 0) return -1;
+    let idx = 0;
+    let fp = (stPtr as StructInfo).firstField;
+    while (fp != 0) {
+      let fi = fp as FieldInfo;
+      if (fi.offset == byteOff) return idx;
+      idx += 1;
+      fp = fi.next;
+    }
+    return -1;
+  }
+
   emitExprRecordLit(node: AstNode): void {
     let b = this.out;
     let k = node.kind;
+    // Native WasmGC `0xfb 0x00` (`struct.new $t`) lowering for `@managed` classes under `--wasm-gc`.
+    if (k == NodeKind.RecordLit && this.gcNative != 0) {
+      let stPtr = this.lookupGcStructInfo(node.resolvedType);
+      if (stPtr != 0) {
+        let si = stPtr as StructInfo;
+        let fp = si.firstField;
+        while (fp != 0) {
+          let fi = fp as FieldInfo;
+          let matched: AstNode? = null;
+          let prop = node.firstChild;
+          while (prop != null) {
+            if (prop.kind == NodeKind.Prop && prop.resolvedIdx == fi.offset) {
+              matched = prop.right;
+              break;
+            }
+            prop = prop.next;
+          }
+          if (matched != null) {
+            let mGcSt = this.lookupGcStructInfo(fi.typeId);
+            if (matched.kind == NodeKind.Null && mGcSt != 0) {
+              b.writeByte(0xd0); // ref.null $t
+              emitI32(b, (mGcSt as StructInfo).gcTypeIdx);
+            } else {
+              this.emitExpr(matched);
+              emitNumericCoercion(b, matched.resolvedType, fi.typeId);
+            }
+          } else {
+            let fGcSt = this.lookupGcStructInfo(fi.typeId);
+            if (fGcSt != 0) {
+              b.writeByte(0xd0); // ref.null $t
+              emitI32(b, (fGcSt as StructInfo).gcTypeIdx);
+            } else {
+              emitTypedZero(b, fi.typeId);
+            }
+          }
+          fp = fi.next;
+        }
+        b.writeByte(0xfb);
+        emitU32(b, 0); // struct.new
+        emitU32(b, si.gcTypeIdx);
+        return;
+      }
+    }
     let size = node.resolvedIdx if node.resolvedIdx > 0 else ( 8 if k == NodeKind.RecordLit else 4);
     let valStructStride = 0;
+    let targetElemTy = 0;
     if (k == NodeKind.ArrayLit) {
+      if (isArrayType(node.resolvedType)) {
+        targetElemTy = arrayElemType(node.resolvedType);
+      }
       let arrSize = 0;
       let eScan = node.firstChild;
       while (eScan != null) {
@@ -1437,10 +1718,13 @@ export extend EmitState {
       while (eScan != null) {
         let eTy = eScan.resolvedType;
         if (valStructStride > 0 && isStructId(eTy)) arrSize += valStructStride;
-        else if (eTy == TY_F64 || eTy == TY_I64 || eTy == TY_U64) arrSize += 8;
-        else if (eTy == TY_I8 || eTy == TY_U8) arrSize += 1;
-        else if (eTy == TY_I16 || eTy == TY_U16) arrSize += 2;
-        else arrSize += 4;
+        else {
+          let sTy = targetElemTy if (targetElemTy != 0 && !isArrayType(targetElemTy) && !isStructId(targetElemTy)) else eTy;
+          if (sTy == TY_F64 || sTy == TY_I64 || sTy == TY_U64) arrSize += 8;
+          else if (sTy == TY_I8 || sTy == TY_U8) arrSize += 1;
+          else if (sTy == TY_I16 || sTy == TY_U16) arrSize += 2;
+          else arrSize += 4;
+        }
         eScan = eScan.next;
       }
       if (arrSize > 0) size = arrSize;
@@ -1529,11 +1813,13 @@ export extend EmitState {
           this.memCopy();
           off += elemStride;
         } else {
+          let sTy = targetElemTy if (targetElemTy != 0 && !isArrayType(targetElemTy) && !isStructId(targetElemTy)) else eTy;
           this.emitExpr(elem);
-          this.emitStore(eTy, -1, off);
-          if (eTy == TY_F64 || eTy == TY_I64 || eTy == TY_U64) off += 8;
-          else if (eTy == TY_I8 || eTy == TY_U8) off += 1;
-          else if (eTy == TY_I16 || eTy == TY_U16) off += 2;
+          if (sTy != eTy) emitNumericCoercion(b2, eTy, sTy);
+          this.emitStore(sTy, -1, off);
+          if (sTy == TY_F64 || sTy == TY_I64 || sTy == TY_U64) off += 8;
+          else if (sTy == TY_I8 || sTy == TY_U8) off += 1;
+          else if (sTy == TY_I16 || sTy == TY_U16) off += 2;
           else off += 4;
         }
         b2.writeByte(0x21); emitU32(b2, this.scratchLocal);
@@ -1622,6 +1908,14 @@ export extend EmitState {
     let k = node.kind;
 
     if (k == NodeKind.Int || k == NodeKind.Bool || k == NodeKind.Is || k == NodeKind.Null) {
+      if (k == NodeKind.Null && this.gcNative != 0) {
+        let nullGcSt = this.lookupGcStructInfo(node.resolvedType);
+        if (nullGcSt != 0) {
+          b.writeByte(0xd0); // ref.null $t
+          emitI32(b, (nullGcSt as StructInfo).gcTypeIdx);
+          return;
+        }
+      }
       if (k != NodeKind.Null && (node.resolvedType == TY_I64 || node.resolvedType == TY_U64)) {
         b.writeByte(0x42); // i64.const
         emitI64(b, nodeInt64Val(node) if k == NodeKind.Int else (node.intVal as i64));
@@ -1736,6 +2030,20 @@ export extend EmitState {
 
     if (k == NodeKind.Member) {
       let baseNode = node.left;
+      if (this.gcNative != 0 && baseNode != null && node.intVal == 0) {
+        let gcStPtr = this.lookupGcStructInfo(baseNode.resolvedType);
+        if (gcStPtr != 0) {
+          let fIdx = this.lookupGcFieldIdx(gcStPtr, node.resolvedIdx);
+          if (fIdx >= 0) {
+            this.emitExpr(baseNode);
+            b.writeByte(0xfb);
+            emitU32(b, 2); // struct.get
+            emitU32(b, (gcStPtr as StructInfo).gcTypeIdx);
+            emitU32(b, fIdx);
+            return;
+          }
+        }
+      }
       if (this.sroaCount > 0 && baseNode != null && baseNode.kind == NodeKind.Ident && node.intVal == 0) {
         let sLoc = this.lookupSroaFieldLocal(baseNode.resolvedIdx, node.resolvedIdx);
         if (sLoc >= 0) {

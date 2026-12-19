@@ -17,6 +17,7 @@ import {
 } from "../utils/lexical-utils.js";
 import { getAlmExternalHover } from "./almHover.js";
 import { ClaimDiagnosticsProvider } from "./claimDiagnosticsProvider.js";
+import { getNativeContractHover, isNativeModelScriptUri } from "./nativeContractSupport.js";
 import { getHoverThreadSensitivities } from "./threads-language-support.js";
 import { getWasmCstHover } from "./wasm-cst-intelligence.js";
 
@@ -545,8 +546,21 @@ export function registerHoverProvider(
     const almHover = getAlmExternalHover(text, params.position.line);
     if (almHover) return almHover;
 
-    // ── CFD (SU2) and FEA (CalculiX) Domain Hovers ──
+    // ── Native ModelScript (/native) Inferred Contracts & Frame Hover ──
     const targetUri = params.textDocument.uri;
+    if (isNativeModelScriptUri(targetUri)) {
+      const msWord = extractWordAtOffset(text, offset);
+      const contractHover = await getNativeContractHover(
+        targetUri,
+        document.version,
+        text,
+        params.position.line,
+        msWord.token || undefined,
+      );
+      if (contractHover) return contractHover;
+    }
+
+    // ── CFD (SU2) and FEA (CalculiX) Domain Hovers ──
     if (/\.(cfg|cfgt|su2|cfd)$/i.test(targetUri)) {
       const cfdWord = extractWordAtOffset(text, offset);
       const word = cfdWord.token.toUpperCase();

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
-import { alloc, scratchAlloc } from "@modelscript/std/mem/arena";
+import { alloc } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { StringView } from "@modelscript/std/text/string-view";
 import { AstNode, DECL_FLAG_ASYNC, NodeKind, appendChild, newNode } from "../ir/ast";
@@ -12,6 +12,7 @@ import {
   TK_AMP,
   TK_AMPEQ,
   TK_ANDAND,
+  TK_ANDANDEQ,
   TK_BANG,
   TK_CARET,
   TK_CARETEQ,
@@ -28,6 +29,7 @@ import {
   TK_MINUSEQ,
   TK_NEQ,
   TK_OROR,
+  TK_OROREQ,
   TK_PERCENT,
   TK_PERCENTEQ,
   TK_PIPE,
@@ -35,8 +37,11 @@ import {
   TK_PLUS,
   TK_PLUSEQ,
   TK_QMARK_QMARK,
+  TK_QMARK_QMARKEQ,
   TK_SHL,
+  TK_SHLEQ,
   TK_SHR,
+  TK_SHREQ,
   TK_SLASH,
   TK_SLASHEQ,
   TK_STAR,
@@ -108,6 +113,8 @@ function compoundBinOpCst(aOp: i32): i32 {
   if (aOp == TK_AMPEQ) return TK_AMP;
   if (aOp == TK_PIPEEQ) return TK_PIPE;
   if (aOp == TK_CARETEQ) return TK_CARET;
+  if (aOp == TK_SHLEQ) return TK_SHL;
+  if (aOp == TK_SHREQ) return TK_SHR;
   return 0;
 }
 
@@ -449,7 +456,6 @@ export extend CstLoweringContext {
     return callNode;
   }
 
-  @alloc(ManualScratch)
   lowerPrimaryCst(priId: i32): AstNode {
     let cv = this.children(priId);
     if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
@@ -559,11 +565,30 @@ export extend CstLoweringContext {
           seenLt = true;
         } else if (this.litEq(cid, ">" as usize)) {
           seenGt = true;
+        } else if (this.litEq(cid, "{" as usize)) {
+          nn.intVal = 1;
         } else if (ck == CST_R_TYPE_REF) {
           if (seenLt && !seenGt) nn.extra = this.lowerTypeRefCst(cid);
           else nn.typeNode = this.lowerTypeRefCst(cid);
         } else if (ck == CST_R_ARG_LIST) {
           this.lowerArgListInto(cid, nn);
+        } else if (ck == CST_R_RECORD_ITEM) {
+          let iv = this.children(cid);
+          if (iv.count >= 3) {
+            let kId = iv.items[0];
+            let pn = newNode(NodeKind.Prop, 1, 1);
+            this.setNodeSpan(pn, cid);
+            if (this.node(kId).kind == LEX_STR) {
+              let lenOut = alloc(4) as i32*;
+              pn.namePtr = this.unquote(kId, lenOut);
+              pn.nameLen = lenOut[0];
+            } else {
+              pn.namePtr = this.textPtr(kId);
+              pn.nameLen = this.textLen(kId);
+            }
+            pn.right = this.lowerExprCst(iv.items[2]);
+            appendChild(nn, pn);
+          }
         }
       }
       return nn;
@@ -612,7 +637,7 @@ export extend CstLoweringContext {
       let tagByte = (tagPtr as u8*)[0] as i32 if tagLen == 1 else 0;
       if (tagLen == 1 && tagByte == 'c') {
         // c"..." -> NUL-terminated u8* pointer (`"..." as u8*`)
-        let lenOut = scratchAlloc(4) as i32*;
+        let lenOut = alloc(4) as i32*;
         let sp = newNode(NodeKind.Str, 1, 1);
         this.setNodeSpan(sp, strTok);
         sp.namePtr = this.unquote(strTok, lenOut);
@@ -634,7 +659,7 @@ export extend CstLoweringContext {
       }
       if (tagLen == 1 && tagByte == 'b') {
         // b"..." -> u8[] fat slice `Slice<u8> { data: ("..." as u8*), len: <compile_time_byte_len> }`
-        let lenOut = scratchAlloc(4) as i32*;
+        let lenOut = alloc(4) as i32*;
         let sp = newNode(NodeKind.Str, 1, 1);
         this.setNodeSpan(sp, strTok);
         sp.namePtr = this.unquote(strTok, lenOut);
@@ -698,7 +723,7 @@ export extend CstLoweringContext {
         }
         return sp;
       }
-      let lenOut = scratchAlloc(4) as i32*;
+      let lenOut = alloc(4) as i32*;
       let sp = newNode(NodeKind.Str, 1, 1);
       this.setNodeSpan(sp, strTok);
       sp.namePtr = this.unquote(strTok, lenOut);
@@ -713,7 +738,7 @@ export extend CstLoweringContext {
       return sp;
     }
     if (fk == LEX_STR) {
-      let lenOut = scratchAlloc(4) as i32*;
+      let lenOut = alloc(4) as i32*;
       let sp = newNode(NodeKind.Str, 1, 1);
       this.setNodeSpan(sp, first);
       sp.namePtr = this.unquote(first, lenOut);
@@ -847,6 +872,40 @@ export extend CstLoweringContext {
       }
       if (this.litEq(cid, "?." as usize) && i + 1 < cv.count) {
         let mId = cv.items[i + 1];
+        if (this.litEq(mId, "[" as usize) && i + 2 < cv.count) {
+          let mem = newNode(NodeKind.OptMember, 1, 1);
+          this.setNodeSpan(mem, mId);
+          mem.left = expr;
+          mem.op = 4; // optional index `?.[` idx `]`
+          let idxTok = cv.items[i + 2];
+          if (this.node(idxTok).kind == CST_R_INDEX_ARGS) {
+            let iv = this.children(idxTok);
+            if (iv.count > 0) {
+              let sv = this.children(iv.items[0]);
+              if (sv.count > 0) mem.right = this.lowerExprCst(sv.items[0]);
+            }
+          } else {
+            mem.right = this.lowerExprCst(idxTok);
+          }
+          expr = mem;
+          i += 3;
+          if (i < cv.count && this.litEq(cv.items[i], "]" as usize)) i += 1;
+          continue;
+        }
+        if (this.litEq(mId, "(" as usize)) {
+          let mem = newNode(NodeKind.OptMember, 1, 1);
+          this.setNodeSpan(mem, mId);
+          mem.left = expr;
+          mem.op = 5; // optional call `?.(` args `)`
+          i += 2;
+          if (i < cv.count && this.node(cv.items[i]).kind == CST_R_ARG_LIST) {
+            this.lowerArgListInto(cv.items[i], mem);
+            i += 1;
+          }
+          if (i < cv.count && this.litEq(cv.items[i], ")" as usize)) i += 1;
+          expr = mem;
+          continue;
+        }
         let mem = newNode(NodeKind.OptMember, 1, 1);
         this.setNodeSpan(mem, mId);
         mem.left = expr;
@@ -1057,6 +1116,23 @@ export extend CstLoweringContext {
         a.left = expr;
         a.right = oneNode;
         expr = a;
+        i += 1;
+        continue;
+      }
+      if (this.litEq(cid, "!" as usize)) {
+        let trapFn = newNode(NodeKind.Ident, 1, 1);
+        this.setNodeSpan(trapFn, cid);
+        trapFn.namePtr = "__trap" as usize;
+        trapFn.nameLen = 6;
+        let trapCall = newNode(NodeKind.Call, 1, 1);
+        this.setNodeSpan(trapCall, cid);
+        trapCall.left = trapFn;
+        let cNode = newNode(NodeKind.Coalesce, 1, 1);
+        this.setNodeSpan(cNode, cid);
+        cNode.op = 2; // checked non-null assertion (`expr!`)
+        cNode.left = expr;
+        cNode.right = trapCall;
+        expr = cNode;
         i += 1;
         continue;
       }
@@ -1563,6 +1639,7 @@ export extend CstLoweringContext {
   lowerAssignOpCode(opId: i32): i32 {
     if (this.node(opId).kind == CST_R_ASSIGN_OP) {
       let ov = this.children(opId);
+      if (ov.count >= 2) return TK_SHREQ;
       if (ov.count >= 1) opId = ov.items[0];
     }
     if (this.litEq(opId, "=" as usize)) return TK_EQ;
@@ -1574,6 +1651,10 @@ export extend CstLoweringContext {
     if (this.litEq(opId, "&=" as usize)) return TK_AMPEQ;
     if (this.litEq(opId, "|=" as usize)) return TK_PIPEEQ;
     if (this.litEq(opId, "^=" as usize)) return TK_CARETEQ;
+    if (this.litEq(opId, "<<=" as usize)) return TK_SHLEQ;
+    if (this.litEq(opId, "&&=" as usize)) return TK_ANDANDEQ;
+    if (this.litEq(opId, "||=" as usize)) return TK_OROREQ;
+    if (this.litEq(opId, "??=" as usize)) return TK_QMARK_QMARKEQ;
     return 0;
   }
 
@@ -1619,6 +1700,45 @@ export extend CstLoweringContext {
         let aOp = this.lowerAssignOpCode(cv.items[1]);
         if (aOp != 0) {
           let rhs = this.lowerExprCst(cv.items[2]);
+          if (aOp == TK_ANDANDEQ || aOp == TK_OROREQ || aOp == TK_QMARK_QMARKEQ) {
+            let cond: AstNode? = cloneAstTree(lhs, 0);
+            if (aOp == TK_OROREQ) {
+              let neg = newNode(NodeKind.Unary, 1, 1);
+              this.setNodeSpan(neg, id);
+              neg.op = TK_BANG;
+              neg.left = cond;
+              cond = neg;
+            } else if (aOp == TK_QMARK_QMARKEQ) {
+              let eqN = newNode(NodeKind.Binary, 1, 1);
+              this.setNodeSpan(eqN, id);
+              eqN.op = TK_EQEQ;
+              eqN.left = cond;
+              let nullN = newNode(NodeKind.Null, 1, 1);
+              this.setNodeSpan(nullN, id);
+              eqN.right = nullN;
+              cond = eqN;
+            }
+            let asgN = newNode(NodeKind.Assign, 1, 1);
+            this.setNodeSpan(asgN, id);
+            asgN.op = TK_EQ;
+            asgN.left = cloneAstTree(lhs, 0);
+            asgN.right = rhs;
+            let eStmt = newNode(NodeKind.ExprStmt, 1, 1);
+            this.setNodeSpan(eStmt, id);
+            eStmt.left = asgN;
+            let thenBlk = newNode(NodeKind.Block, 1, 1);
+            this.setNodeSpan(thenBlk, id);
+            appendChild(thenBlk, eStmt);
+            let ifN = newNode(NodeKind.If, 1, 1);
+            this.setNodeSpan(ifN, id);
+            ifN.left = cond;
+            ifN.right = thenBlk;
+            let resBlk = newNode(NodeKind.Block, 1, 1);
+            this.setNodeSpan(resBlk, id);
+            appendChild(resBlk, ifN);
+            appendChild(resBlk, lhs);
+            return resBlk;
+          }
           let binOp = compoundBinOpCst(aOp);
           if (binOp != 0) {
             let bn = newNode(NodeKind.Binary, 1, 1);
@@ -1669,7 +1789,6 @@ export extend CstLoweringContext {
     return n;
   }
 
-  @alloc(ManualScratch)
   lowerPatternAtomExprCst(atomId: i32): AstNode {
     let av = this.children(atomId);
     if (av.count == 0) return newNode(NodeKind.Int, 1, 1);
@@ -1698,7 +1817,7 @@ export extend CstLoweringContext {
     if (tk == LEX_STR) {
       let sp = newNode(NodeKind.Str, 1, 1);
       this.setNodeSpan(sp, atomId);
-      let lenOut = scratchAlloc(4) as i32*;
+      let lenOut = alloc(4) as i32*;
       sp.namePtr = this.unquote(tokId, lenOut);
       sp.nameLen = lenOut[0];
       return sp;

@@ -364,8 +364,23 @@ function isConstructorName(name: StringView): bool {
   return name.equals(StringView.fromCString("constructor" as usize));
 }
 
-function isDestructorName(name: StringView): bool {
-  return name.equals(StringView.fromCString("destructor" as usize));
+function hasClosesAnnotation(head: AstNode?): bool {
+  let closesSv = StringView.fromCString("closes" as usize);
+  let cur = head;
+  while (cur != null) {
+    if (cur.kind == NodeKind.Annotation && cur.hasName(closesSv)) return true;
+    cur = cur.next;
+  }
+  return false;
+}
+
+function hasReferenceAnnotation(decl: AstNode): bool {
+  let an = decl.extra;
+  while (an != null) {
+    if (an.hasName(StringView.fromCString("reference" as usize))) return true;
+    an = an.next;
+  }
+  return false;
 }
 
 function wrapAutoAllocConstructor(fnNode: AstNode, decl: AstNode, tyNode: AstNode): void {
@@ -374,35 +389,45 @@ function wrapAutoAllocConstructor(fnNode: AstNode, decl: AstNode, tyNode: AstNod
   let ln = fnNode.line;
   let cl = fnNode.col;
 
-  let szIdent = newNode(NodeKind.Ident, ln, cl);
-  szIdent.namePtr = "sizeof" as usize;
-  szIdent.nameLen = 6;
-
-  let tyArg = newNode(NodeKind.Ident, ln, cl);
-  tyArg.namePtr = decl.namePtr;
-  tyArg.nameLen = decl.nameLen;
-
-  let szCall = newNode(NodeKind.Call, ln, cl);
-  szCall.left = szIdent;
-  appendChild(szCall, tyArg);
-
-  let alIdent = newNode(NodeKind.Ident, ln, cl);
-  alIdent.namePtr = "alloc" as usize;
-  alIdent.nameLen = 5;
-
-  let alCall = newNode(NodeKind.Call, ln, cl);
-  alCall.left = alIdent;
-  appendChild(alCall, szCall);
-
-  let castNode = newNode(NodeKind.Cast, ln, cl);
-  castNode.left = alCall;
-  castNode.typeNode = tyNode;
-
   let letNode = newNode(NodeKind.Let, ln, cl);
   letNode.namePtr = "this" as usize;
   letNode.nameLen = 4;
   letNode.typeNode = tyNode;
-  letNode.right = castNode;
+
+  if (decl.kind == NodeKind.Struct && !hasReferenceAnnotation(decl)) {
+    let recIdent = newNode(NodeKind.Ident, ln, cl);
+    recIdent.namePtr = decl.namePtr;
+    recIdent.nameLen = decl.nameLen;
+
+    let recNode = newNode(NodeKind.RecordLit, ln, cl);
+    recNode.left = recIdent;
+    letNode.right = recNode;
+  } else {
+    let szIdent = newNode(NodeKind.Ident, ln, cl);
+    szIdent.namePtr = "sizeof" as usize;
+    szIdent.nameLen = 6;
+
+    let tyArg = newNode(NodeKind.Ident, ln, cl);
+    tyArg.namePtr = decl.namePtr;
+    tyArg.nameLen = decl.nameLen;
+
+    let szCall = newNode(NodeKind.Call, ln, cl);
+    szCall.left = szIdent;
+    appendChild(szCall, tyArg);
+
+    let alIdent = newNode(NodeKind.Ident, ln, cl);
+    alIdent.namePtr = "alloc" as usize;
+    alIdent.nameLen = 5;
+
+    let alCall = newNode(NodeKind.Call, ln, cl);
+    alCall.left = alIdent;
+    appendChild(alCall, szCall);
+
+    let castNode = newNode(NodeKind.Cast, ln, cl);
+    castNode.left = alCall;
+    castNode.typeNode = tyNode;
+    letNode.right = castNode;
+  }
 
   letNode.next = body.firstChild;
   body.firstChild = letNode;
@@ -481,6 +506,9 @@ const DERIVE_EQ: i32 = 1;
 const DERIVE_HASH: i32 = 2;
 const DERIVE_DISPLAY: i32 = 4;
 const DERIVE_CLONE: i32 = 8;
+const DERIVE_JSON: i32 = 16;
+const DERIVE_CBOR: i32 = 32;
+const DERIVE_FROM_JSON: i32 = 64;
 
 class DeriveFieldEntry {
   namePtr: usize;
@@ -516,6 +544,9 @@ export function parseDeriveFlags(decl: AstNode): i32 {
           else if (nm.equals(StringView.fromCString("Hash" as usize))) flags = flags | DERIVE_HASH;
           else if (nm.equals(StringView.fromCString("Display" as usize))) flags = flags | DERIVE_DISPLAY;
           else if (nm.equals(StringView.fromCString("Clone" as usize))) flags = flags | DERIVE_CLONE;
+          else if (nm.equals(StringView.fromCString("Json" as usize))) flags = flags | DERIVE_JSON;
+          else if (nm.equals(StringView.fromCString("Cbor" as usize))) flags = flags | DERIVE_CBOR;
+          else if (nm.equals(StringView.fromCString("FromJson" as usize))) flags = flags | DERIVE_FROM_JSON;
         }
         arg = arg.next;
       }
@@ -533,6 +564,9 @@ export function declHasDerive(decl: AstNode?, traitName: StringView): bool {
   if (traitName.equals(StringView.fromCString("Hash" as usize))) return (flags & DERIVE_HASH) != 0;
   if (traitName.equals(StringView.fromCString("Display" as usize))) return (flags & DERIVE_DISPLAY) != 0;
   if (traitName.equals(StringView.fromCString("Clone" as usize))) return (flags & DERIVE_CLONE) != 0;
+  if (traitName.equals(StringView.fromCString("Json" as usize))) return (flags & DERIVE_JSON) != 0;
+  if (traitName.equals(StringView.fromCString("Cbor" as usize))) return (flags & DERIVE_CBOR) != 0;
+  if (traitName.equals(StringView.fromCString("FromJson" as usize))) return (flags & DERIVE_FROM_JSON) != 0;
   return false;
 }
 
@@ -1022,6 +1056,754 @@ function deriveAppendDisplayStmtsInner(
   appendChild(outBlk, deriveMakeExprStmt(call, ln, cl));
 }
 
+function deriveMakeWriteByteStmt(bufName: StringView, byteVal: i32, ln: i32, cl: i32): AstNode {
+  let call = deriveMakeMethodCall(
+    makeIdentView(bufName, ln, cl),
+    StringView.fromCString("writeByte" as usize),
+    makeInt(byteVal, ln, cl),
+    ln,
+    cl
+  );
+  return deriveMakeExprStmt(call, ln, cl);
+}
+
+function deriveMakeJsonEscapeIf(
+  bufName: StringView,
+  cName: StringView,
+  chCode: i32,
+  escPtr: usize,
+  escLen: i32,
+  nextBranch: AstNode,
+  ln: i32,
+  cl: i32
+): AstNode {
+  let ifN = newNode(NodeKind.If, ln, cl);
+  ifN.left = mmioMakeBin(TK_EQEQ, makeIdentView(cName, ln, cl), makeInt(chCode, ln, cl), ln, cl);
+  let tBlk = makeBlock(ln, cl);
+  appendChild(tBlk, deriveMakeWriteBytesLit(bufName, escPtr, escLen, ln, cl));
+  ifN.right = tBlk;
+  ifN.extra = nextBranch;
+  return ifN;
+}
+
+function deriveMakeTargetExpr(recvName: StringView, fieldName: StringView, ln: i32, cl: i32): AstNode {
+  if (fieldName.len == 0) return makeIdentView(recvName, ln, cl);
+  return deriveMakeMember(recvName, fieldName, ln, cl);
+}
+
+function deriveAppendJsonStmtsInner(
+  prog: AstNode,
+  tyNode: AstNode?,
+  recvName: StringView,
+  fieldName: StringView,
+  bufName: StringView,
+  outBlk: AstNode,
+  tempCtr: DeriveTempCounter,
+  ln: i32,
+  cl: i32
+): void {
+  if (deriveIsOptType(tyNode) && tyNode != null) {
+    let tid = tempCtr.nextId;
+    tempCtr.nextId = tid + 1;
+    let oName = makeTempName('j', 'o', tid);
+    let vName = makeTempName('j', 'v', tid);
+
+    let letO = makeLetView(oName, deriveMakeTargetExpr(recvName, fieldName, ln, cl), ln, cl);
+    appendChild(outBlk, letO);
+
+    let ifNode = newNode(NodeKind.If, ln, cl);
+    ifNode.left = deriveMakeNullCmp(makeIdentView(oName, ln, cl), true, ln, cl);
+    let tBlk = makeBlock(ln, cl);
+    appendChild(tBlk, deriveMakeWriteBytesLit(bufName, "null" as usize, 4, ln, cl));
+    ifNode.right = tBlk;
+
+    let fBlk = makeBlock(ln, cl);
+    let letV = makeLetView(vName, makeIdentView(oName, ln, cl), ln, cl);
+    letV.typeNode = mmioCloneType(tyNode.firstChild, ln, cl);
+    appendChild(fBlk, letV);
+    deriveAppendJsonStmtsInner(prog, tyNode.firstChild, vName, StringView.new(0, 0), bufName, fBlk, tempCtr, ln, cl);
+    ifNode.extra = fBlk;
+    appendChild(outBlk, ifNode);
+    return;
+  }
+  if (deriveIsStringType(tyNode)) {
+    let tid = tempCtr.nextId;
+    tempCtr.nextId = tid + 1;
+    let sName = makeTempName('j', 's', tid);
+    let iName = makeTempName('j', 'i', tid);
+    let cName = makeTempName('j', 'c', tid);
+
+    let letS = makeLetView(sName, deriveMakeTargetExpr(recvName, fieldName, ln, cl), ln, cl);
+    letS.typeNode = makeType("StringView" as usize, 10, ln, cl);
+    appendChild(outBlk, letS);
+    appendChild(outBlk, deriveMakeWriteByteStmt(bufName, 34, ln, cl));
+
+    let zeroIsize = mmioMakeCastNode(makeInt(0, ln, cl), makeType("isize" as usize, 5, ln, cl), ln, cl);
+    let letI = makeLetView(iName, zeroIsize, ln, cl);
+    letI.typeNode = makeType("isize" as usize, 5, ln, cl);
+    appendChild(outBlk, letI);
+
+    let loopBlk = makeBlock(ln, cl);
+    let dataMem = deriveMakeMember(sName, StringView.fromCString("data" as usize), ln, cl);
+    let idxN = newNode(NodeKind.Index, ln, cl);
+    idxN.left = dataMem;
+    idxN.right = makeIdentView(iName, ln, cl);
+    let letC = makeLetView(cName, mmioMakeCastNode(idxN, makeType("i32" as usize, 3, ln, cl), ln, cl), ln, cl);
+    letC.typeNode = makeType("i32" as usize, 3, ln, cl);
+    appendChild(loopBlk, letC);
+
+    let elseRaw = makeBlock(ln, cl);
+    let rawCall = deriveMakeMethodCall(
+      makeIdentView(bufName, ln, cl),
+      StringView.fromCString("writeByte" as usize),
+      makeIdentView(cName, ln, cl),
+      ln,
+      cl
+    );
+    appendChild(elseRaw, deriveMakeExprStmt(rawCall, ln, cl));
+
+    let ifCtrl = newNode(NodeKind.If, ln, cl);
+    ifCtrl.left = mmioMakeBin(TK_LT, makeIdentView(cName, ln, cl), makeInt(32, ln, cl), ln, cl);
+    let ctrlBlk = makeBlock(ln, cl);
+    appendChild(ctrlBlk, deriveMakeWriteBytesLit(bufName, "\\u00" as usize, 4, ln, cl));
+    let hexCall = deriveMakeMethodCall(
+      makeIdentView(bufName, ln, cl),
+      StringView.fromCString("writeHexU32" as usize),
+      makeIdentView(cName, ln, cl),
+      ln,
+      cl
+    );
+    appendChild(hexCall, makeInt(2, ln, cl));
+    appendChild(ctrlBlk, deriveMakeExprStmt(hexCall, ln, cl));
+    ifCtrl.right = ctrlBlk;
+    ifCtrl.extra = elseRaw;
+
+    let escChain: AstNode = ifCtrl;
+    escChain = deriveMakeJsonEscapeIf(bufName, cName, 9, "\\t" as usize, 2, escChain, ln, cl);
+    escChain = deriveMakeJsonEscapeIf(bufName, cName, 13, "\\r" as usize, 2, escChain, ln, cl);
+    escChain = deriveMakeJsonEscapeIf(bufName, cName, 10, "\\n" as usize, 2, escChain, ln, cl);
+    escChain = deriveMakeJsonEscapeIf(bufName, cName, 12, "\\f" as usize, 2, escChain, ln, cl);
+    escChain = deriveMakeJsonEscapeIf(bufName, cName, 8, "\\b" as usize, 2, escChain, ln, cl);
+    escChain = deriveMakeJsonEscapeIf(bufName, cName, 92, "\\\\" as usize, 2, escChain, ln, cl);
+    escChain = deriveMakeJsonEscapeIf(bufName, cName, 34, "\\\"" as usize, 2, escChain, ln, cl);
+    appendChild(loopBlk, escChain);
+
+    let oneIsize = mmioMakeCastNode(makeInt(1, ln, cl), makeType("isize" as usize, 5, ln, cl), ln, cl);
+    appendChild(loopBlk, deriveMakeAssignStmt(iName, mmioMakeBin(TK_PLUS, makeIdentView(iName, ln, cl), oneIsize, ln, cl), ln, cl));
+
+    let whileN = newNode(NodeKind.While, ln, cl);
+    whileN.left = mmioMakeBin(
+      TK_LT,
+      makeIdentView(iName, ln, cl),
+      deriveMakeMember(sName, StringView.fromCString("len" as usize), ln, cl),
+      ln,
+      cl
+    );
+    whileN.right = loopBlk;
+    appendChild(outBlk, whileN);
+    appendChild(outBlk, deriveMakeWriteByteStmt(bufName, 34, ln, cl));
+    return;
+  }
+  if (tyNode != null && tyNode.kind == NodeKind.TypeNamed) {
+    let tv = tyNode.nameView();
+    if (tv.equals(StringView.fromCString("bool" as usize))) {
+      let ifNode = newNode(NodeKind.If, ln, cl);
+      ifNode.left = deriveMakeTargetExpr(recvName, fieldName, ln, cl);
+      let tBlk = makeBlock(ln, cl);
+      appendChild(tBlk, deriveMakeWriteBytesLit(bufName, "true" as usize, 4, ln, cl));
+      ifNode.right = tBlk;
+      let fBlk = makeBlock(ln, cl);
+      appendChild(fBlk, deriveMakeWriteBytesLit(bufName, "false" as usize, 5, ln, cl));
+      ifNode.extra = fBlk;
+      appendChild(outBlk, ifNode);
+      return;
+    }
+    if (
+      tv.equals(StringView.fromCString("i8" as usize)) ||
+      tv.equals(StringView.fromCString("i16" as usize)) ||
+      tv.equals(StringView.fromCString("i32" as usize)) ||
+      tv.equals(StringView.fromCString("i64" as usize)) ||
+      tv.equals(StringView.fromCString("isize" as usize))
+    ) {
+      let arg = mmioMakeCastNode(deriveMakeTargetExpr(recvName, fieldName, ln, cl), makeType("i64" as usize, 3, ln, cl), ln, cl);
+      let call = deriveMakeMethodCall(makeIdentView(bufName, ln, cl), StringView.fromCString("writeDecimalI64" as usize), arg, ln, cl);
+      appendChild(outBlk, deriveMakeExprStmt(call, ln, cl));
+      return;
+    }
+    if (
+      tv.equals(StringView.fromCString("u8" as usize)) ||
+      tv.equals(StringView.fromCString("u16" as usize)) ||
+      tv.equals(StringView.fromCString("u32" as usize)) ||
+      tv.equals(StringView.fromCString("u64" as usize)) ||
+      tv.equals(StringView.fromCString("usize" as usize))
+    ) {
+      let arg = mmioMakeCastNode(deriveMakeTargetExpr(recvName, fieldName, ln, cl), makeType("u64" as usize, 3, ln, cl), ln, cl);
+      let call = deriveMakeMethodCall(makeIdentView(bufName, ln, cl), StringView.fromCString("writeDecimalU64" as usize), arg, ln, cl);
+      appendChild(outBlk, deriveMakeExprStmt(call, ln, cl));
+      return;
+    }
+    if (tv.equals(StringView.fromCString("f64" as usize)) || tv.equals(StringView.fromCString("f32" as usize))) {
+      let tid = tempCtr.nextId;
+      tempCtr.nextId = tid + 1;
+      let fvName = makeTempName('j', 'f', tid);
+      let castF64 = mmioMakeCastNode(deriveMakeTargetExpr(recvName, fieldName, ln, cl), makeType("f64" as usize, 3, ln, cl), ln, cl);
+      let letFv = makeLetView(fvName, castF64, ln, cl);
+      letFv.typeNode = makeType("f64" as usize, 3, ln, cl);
+      appendChild(outBlk, letFv);
+
+      let fOne1 = newNode(NodeKind.Float, ln, cl);
+      fOne1.floatVal = 1.0;
+      let fZero1 = newNode(NodeKind.Float, ln, cl);
+      fZero1.floatVal = 0.0;
+      let posInf1 = mmioMakeBin(TK_SLASH, fOne1, fZero1, ln, cl);
+
+      let fOne2 = newNode(NodeKind.Float, ln, cl);
+      fOne2.floatVal = 1.0;
+      let fZero2 = newNode(NodeKind.Float, ln, cl);
+      fZero2.floatVal = 0.0;
+      let posInf2 = mmioMakeBin(TK_SLASH, fOne2, fZero2, ln, cl);
+      let negInf = newNode(NodeKind.Unary, ln, cl);
+      negInf.op = TK_MINUS;
+      negInf.left = posInf2;
+
+      let isNan = mmioMakeBin(TK_NEQ, makeIdentView(fvName, ln, cl), makeIdentView(fvName, ln, cl), ln, cl);
+      let isPosInf = mmioMakeBin(TK_EQEQ, makeIdentView(fvName, ln, cl), posInf1, ln, cl);
+      let isNegInf = mmioMakeBin(TK_EQEQ, makeIdentView(fvName, ln, cl), negInf, ln, cl);
+      let isNonFinite = mmioMakeBin(TK_OROR, isNan, mmioMakeBin(TK_OROR, isPosInf, isNegInf, ln, cl), ln, cl);
+
+      let ifNode = newNode(NodeKind.If, ln, cl);
+      ifNode.left = isNonFinite;
+      let tBlk = makeBlock(ln, cl);
+      appendChild(tBlk, deriveMakeWriteBytesLit(bufName, "null" as usize, 4, ln, cl));
+      ifNode.right = tBlk;
+      let fBlk = makeBlock(ln, cl);
+      let call = deriveMakeMethodCall(
+        makeIdentView(bufName, ln, cl),
+        StringView.fromCString("writeDecimalF64" as usize),
+        makeIdentView(fvName, ln, cl),
+        ln,
+        cl
+      );
+      appendChild(call, makeInt(6, ln, cl));
+      appendChild(fBlk, deriveMakeExprStmt(call, ln, cl));
+      ifNode.extra = fBlk;
+      appendChild(outBlk, ifNode);
+      return;
+    }
+    let td = findAnyTypeDecl(prog, tv);
+    if (
+      td != null &&
+      (td.kind == NodeKind.Struct || td.kind == NodeKind.Class || td.kind == NodeKind.Enum) &&
+      declHasMethodOrDerive(prog, td, tv, StringView.fromCString("toJson" as usize), StringView.fromCString("Json" as usize))
+    ) {
+      let tjCall = deriveMakeMethodCall(deriveMakeTargetExpr(recvName, fieldName, ln, cl), StringView.fromCString("toJson" as usize), null, ln, cl);
+      let call = deriveMakeMethodCall(makeIdentView(bufName, ln, cl), StringView.fromCString("writeView" as usize), tjCall, ln, cl);
+      appendChild(outBlk, deriveMakeExprStmt(call, ln, cl));
+      return;
+    }
+  }
+  let arg = mmioMakeCastNode(deriveMakeTargetExpr(recvName, fieldName, ln, cl), makeType("i64" as usize, 3, ln, cl), ln, cl);
+  let call = deriveMakeMethodCall(makeIdentView(bufName, ln, cl), StringView.fromCString("writeDecimalI64" as usize), arg, ln, cl);
+  appendChild(outBlk, deriveMakeExprStmt(call, ln, cl));
+}
+
+function deriveMakeCborShiftedByteStmt(
+  bufName: StringView,
+  uName: StringView,
+  shiftBits: i32,
+  ln: i32,
+  cl: i32
+): AstNode {
+  let uExpr: AstNode = makeIdentView(uName, ln, cl);
+  if (shiftBits > 0) {
+    uExpr = mmioMakeBin(TK_SHR, uExpr, deriveMakeU64Lit(shiftBits as i64, ln, cl), ln, cl);
+  }
+  let asI32 = mmioMakeCastNode(uExpr, makeType("i32" as usize, 3, ln, cl), ln, cl);
+  let masked = mmioMakeBin(TK_AMP, asI32, makeInt(255, ln, cl), ln, cl);
+  let call = deriveMakeMethodCall(
+    makeIdentView(bufName, ln, cl),
+    StringView.fromCString("writeByte" as usize),
+    masked,
+    ln,
+    cl
+  );
+  return deriveMakeExprStmt(call, ln, cl);
+}
+
+function deriveAppendCborUintHead(
+  bufName: StringView,
+  majorBits: i32,
+  uName: StringView,
+  outBlk: AstNode,
+  ln: i32,
+  cl: i32
+): void {
+  // Else branch: 8-byte u64 (ai = 27)
+  let b8 = makeBlock(ln, cl);
+  appendChild(b8, deriveMakeWriteByteStmt(bufName, majorBits | 27, ln, cl));
+  appendChild(b8, deriveMakeCborShiftedByteStmt(bufName, uName, 56, ln, cl));
+  appendChild(b8, deriveMakeCborShiftedByteStmt(bufName, uName, 48, ln, cl));
+  appendChild(b8, deriveMakeCborShiftedByteStmt(bufName, uName, 40, ln, cl));
+  appendChild(b8, deriveMakeCborShiftedByteStmt(bufName, uName, 32, ln, cl));
+  appendChild(b8, deriveMakeCborShiftedByteStmt(bufName, uName, 24, ln, cl));
+  appendChild(b8, deriveMakeCborShiftedByteStmt(bufName, uName, 16, ln, cl));
+  appendChild(b8, deriveMakeCborShiftedByteStmt(bufName, uName, 8, ln, cl));
+  appendChild(b8, deriveMakeCborShiftedByteStmt(bufName, uName, 0, ln, cl));
+
+  // <= 0xffffffff: 4-byte u32 (ai = 26)
+  let maxU32: i64 = ((0xffff as i64) << 16) | (0xffff as i64);
+  let if4 = newNode(NodeKind.If, ln, cl);
+  if4.left = mmioMakeBin(TK_LTE, makeIdentView(uName, ln, cl), deriveMakeU64Lit(maxU32, ln, cl), ln, cl);
+  let b4 = makeBlock(ln, cl);
+  appendChild(b4, deriveMakeWriteByteStmt(bufName, majorBits | 26, ln, cl));
+  appendChild(b4, deriveMakeCborShiftedByteStmt(bufName, uName, 24, ln, cl));
+  appendChild(b4, deriveMakeCborShiftedByteStmt(bufName, uName, 16, ln, cl));
+  appendChild(b4, deriveMakeCborShiftedByteStmt(bufName, uName, 8, ln, cl));
+  appendChild(b4, deriveMakeCborShiftedByteStmt(bufName, uName, 0, ln, cl));
+  if4.right = b4;
+  if4.extra = b8;
+
+  // <= 0xffff: 2-byte u16 (ai = 25)
+  let if2 = newNode(NodeKind.If, ln, cl);
+  if2.left = mmioMakeBin(TK_LTE, makeIdentView(uName, ln, cl), deriveMakeU64Lit(65535 as i64, ln, cl), ln, cl);
+  let b2 = makeBlock(ln, cl);
+  appendChild(b2, deriveMakeWriteByteStmt(bufName, majorBits | 25, ln, cl));
+  appendChild(b2, deriveMakeCborShiftedByteStmt(bufName, uName, 8, ln, cl));
+  appendChild(b2, deriveMakeCborShiftedByteStmt(bufName, uName, 0, ln, cl));
+  if2.right = b2;
+  if2.extra = if4;
+
+  // <= 0xff: 1-byte u8 (ai = 24)
+  let if1 = newNode(NodeKind.If, ln, cl);
+  if1.left = mmioMakeBin(TK_LTE, makeIdentView(uName, ln, cl), deriveMakeU64Lit(255 as i64, ln, cl), ln, cl);
+  let b1 = makeBlock(ln, cl);
+  appendChild(b1, deriveMakeWriteByteStmt(bufName, majorBits | 24, ln, cl));
+  appendChild(b1, deriveMakeCborShiftedByteStmt(bufName, uName, 0, ln, cl));
+  if1.right = b1;
+  if1.extra = if2;
+
+  // < 24: inline additional info
+  let if0 = newNode(NodeKind.If, ln, cl);
+  if0.left = mmioMakeBin(TK_LT, makeIdentView(uName, ln, cl), deriveMakeU64Lit(24 as i64, ln, cl), ln, cl);
+  let b0 = makeBlock(ln, cl);
+  let inlineByte = mmioMakeBin(
+    TK_PIPE,
+    makeInt(majorBits, ln, cl),
+    mmioMakeCastNode(makeIdentView(uName, ln, cl), makeType("i32" as usize, 3, ln, cl), ln, cl),
+    ln,
+    cl
+  );
+  let inlineCall = deriveMakeMethodCall(
+    makeIdentView(bufName, ln, cl),
+    StringView.fromCString("writeByte" as usize),
+    inlineByte,
+    ln,
+    cl
+  );
+  appendChild(b0, deriveMakeExprStmt(inlineCall, ln, cl));
+  if0.right = b0;
+  if0.extra = if1;
+
+  appendChild(outBlk, if0);
+}
+
+function deriveAppendCborConstHead(bufName: StringView, majorBits: i32, count: i32, outBlk: AstNode, ln: i32, cl: i32): void {
+  if (count < 24) {
+    appendChild(outBlk, deriveMakeWriteByteStmt(bufName, majorBits | count, ln, cl));
+  } else if (count <= 255) {
+    appendChild(outBlk, deriveMakeWriteByteStmt(bufName, majorBits | 24, ln, cl));
+    appendChild(outBlk, deriveMakeWriteByteStmt(bufName, count & 255, ln, cl));
+  } else {
+    appendChild(outBlk, deriveMakeWriteByteStmt(bufName, majorBits | 25, ln, cl));
+    appendChild(outBlk, deriveMakeWriteByteStmt(bufName, (count >> 8) & 255, ln, cl));
+    appendChild(outBlk, deriveMakeWriteByteStmt(bufName, count & 255, ln, cl));
+  }
+}
+
+function deriveAppendCborSignedInt(
+  bufName: StringView,
+  valExpr: AstNode,
+  outBlk: AstNode,
+  tempCtr: DeriveTempCounter,
+  ln: i32,
+  cl: i32
+): void {
+  let tid = tempCtr.nextId;
+  tempCtr.nextId = tid + 1;
+  let ciName = makeTempName('c', 'i', tid);
+  let cuName = makeTempName('c', 'u', tid);
+  let cnName = makeTempName('c', 'n', tid);
+
+  let castI64 = mmioMakeCastNode(valExpr, makeType("i64" as usize, 3, ln, cl), ln, cl);
+  let letCi = makeLetView(ciName, castI64, ln, cl);
+  letCi.typeNode = makeType("i64" as usize, 3, ln, cl);
+  appendChild(outBlk, letCi);
+
+  let zeroI64 = mmioMakeCastInt(0, 0 as i64, StringView.fromCString("i64" as usize), ln, cl);
+  let ifNonNeg = newNode(NodeKind.If, ln, cl);
+  ifNonNeg.left = mmioMakeBin(TK_GTE, makeIdentView(ciName, ln, cl), zeroI64, ln, cl);
+
+  let posBlk = makeBlock(ln, cl);
+  let letCu = makeLetView(cuName, mmioMakeCastNode(makeIdentView(ciName, ln, cl), makeType("u64" as usize, 3, ln, cl), ln, cl), ln, cl);
+  letCu.typeNode = makeType("u64" as usize, 3, ln, cl);
+  appendChild(posBlk, letCu);
+  deriveAppendCborUintHead(bufName, 0, cuName, posBlk, ln, cl);
+  ifNonNeg.right = posBlk;
+
+  let negBlk = makeBlock(ln, cl);
+  // Two's complement `(-1 - val) as u64` == `(~0u64) ^ (val as u64)` (handles INT64_MIN without overflow)
+  let negArg = mmioMakeBin(
+    TK_CARET,
+    deriveMakeU64Lit(-1 as i64, ln, cl),
+    mmioMakeCastNode(makeIdentView(ciName, ln, cl), makeType("u64" as usize, 3, ln, cl), ln, cl),
+    ln,
+    cl
+  );
+  let letCn = makeLetView(cnName, negArg, ln, cl);
+  letCn.typeNode = makeType("u64" as usize, 3, ln, cl);
+  appendChild(negBlk, letCn);
+  deriveAppendCborUintHead(bufName, 32, cnName, negBlk, ln, cl);
+  ifNonNeg.extra = negBlk;
+
+  appendChild(outBlk, ifNonNeg);
+}
+
+function deriveAppendCborStmtsInner(
+  prog: AstNode,
+  tyNode: AstNode?,
+  recvName: StringView,
+  fieldName: StringView,
+  bufName: StringView,
+  outBlk: AstNode,
+  tempCtr: DeriveTempCounter,
+  ln: i32,
+  cl: i32
+): void {
+  if (deriveIsOptType(tyNode) && tyNode != null) {
+    let tid = tempCtr.nextId;
+    tempCtr.nextId = tid + 1;
+    let oName = makeTempName('c', 'o', tid);
+    let vName = makeTempName('c', 'v', tid);
+
+    let letO = makeLetView(oName, deriveMakeTargetExpr(recvName, fieldName, ln, cl), ln, cl);
+    appendChild(outBlk, letO);
+
+    let ifNode = newNode(NodeKind.If, ln, cl);
+    ifNode.left = deriveMakeNullCmp(makeIdentView(oName, ln, cl), true, ln, cl);
+    let tBlk = makeBlock(ln, cl);
+    appendChild(tBlk, deriveMakeWriteByteStmt(bufName, 246, ln, cl));
+    ifNode.right = tBlk;
+
+    let fBlk = makeBlock(ln, cl);
+    let letV = makeLetView(vName, makeIdentView(oName, ln, cl), ln, cl);
+    letV.typeNode = mmioCloneType(tyNode.firstChild, ln, cl);
+    appendChild(fBlk, letV);
+    deriveAppendCborStmtsInner(prog, tyNode.firstChild, vName, StringView.new(0, 0), bufName, fBlk, tempCtr, ln, cl);
+    ifNode.extra = fBlk;
+    appendChild(outBlk, ifNode);
+    return;
+  }
+  if (deriveIsStringType(tyNode)) {
+    let tid = tempCtr.nextId;
+    tempCtr.nextId = tid + 1;
+    let sName = makeTempName('c', 's', tid);
+    let uName = makeTempName('c', 'l', tid);
+
+    let letS = makeLetView(sName, deriveMakeTargetExpr(recvName, fieldName, ln, cl), ln, cl);
+    letS.typeNode = makeType("StringView" as usize, 10, ln, cl);
+    appendChild(outBlk, letS);
+
+    let lenU64 = mmioMakeCastNode(
+      deriveMakeMember(sName, StringView.fromCString("len" as usize), ln, cl),
+      makeType("u64" as usize, 3, ln, cl),
+      ln,
+      cl
+    );
+    let letU = makeLetView(uName, lenU64, ln, cl);
+    letU.typeNode = makeType("u64" as usize, 3, ln, cl);
+    appendChild(outBlk, letU);
+
+    deriveAppendCborUintHead(bufName, 96, uName, outBlk, ln, cl);
+
+    let wbCall = deriveMakeMethodCall(
+      makeIdentView(bufName, ln, cl),
+      StringView.fromCString("writeBytes" as usize),
+      deriveMakeMember(sName, StringView.fromCString("data" as usize), ln, cl),
+      ln,
+      cl
+    );
+    appendChild(wbCall, deriveMakeMember(sName, StringView.fromCString("len" as usize), ln, cl));
+    appendChild(outBlk, deriveMakeExprStmt(wbCall, ln, cl));
+    return;
+  }
+  if (tyNode != null && tyNode.kind == NodeKind.TypeNamed) {
+    let tv = tyNode.nameView();
+    if (tv.equals(StringView.fromCString("bool" as usize))) {
+      let ifNode = newNode(NodeKind.If, ln, cl);
+      ifNode.left = deriveMakeTargetExpr(recvName, fieldName, ln, cl);
+      let tBlk = makeBlock(ln, cl);
+      appendChild(tBlk, deriveMakeWriteByteStmt(bufName, 245, ln, cl));
+      ifNode.right = tBlk;
+      let fBlk = makeBlock(ln, cl);
+      appendChild(fBlk, deriveMakeWriteByteStmt(bufName, 244, ln, cl));
+      ifNode.extra = fBlk;
+      appendChild(outBlk, ifNode);
+      return;
+    }
+    if (
+      tv.equals(StringView.fromCString("u8" as usize)) ||
+      tv.equals(StringView.fromCString("u16" as usize)) ||
+      tv.equals(StringView.fromCString("u32" as usize)) ||
+      tv.equals(StringView.fromCString("u64" as usize)) ||
+      tv.equals(StringView.fromCString("usize" as usize))
+    ) {
+      let tid = tempCtr.nextId;
+      tempCtr.nextId = tid + 1;
+      let uName = makeTempName('c', 'u', tid);
+      let castU64 = mmioMakeCastNode(deriveMakeTargetExpr(recvName, fieldName, ln, cl), makeType("u64" as usize, 3, ln, cl), ln, cl);
+      let letU = makeLetView(uName, castU64, ln, cl);
+      letU.typeNode = makeType("u64" as usize, 3, ln, cl);
+      appendChild(outBlk, letU);
+      deriveAppendCborUintHead(bufName, 0, uName, outBlk, ln, cl);
+      return;
+    }
+    if (
+      tv.equals(StringView.fromCString("i8" as usize)) ||
+      tv.equals(StringView.fromCString("i16" as usize)) ||
+      tv.equals(StringView.fromCString("i32" as usize)) ||
+      tv.equals(StringView.fromCString("i64" as usize)) ||
+      tv.equals(StringView.fromCString("isize" as usize))
+    ) {
+      deriveAppendCborSignedInt(bufName, deriveMakeTargetExpr(recvName, fieldName, ln, cl), outBlk, tempCtr, ln, cl);
+      return;
+    }
+    if (tv.equals(StringView.fromCString("f64" as usize)) || tv.equals(StringView.fromCString("f32" as usize))) {
+      let tid = tempCtr.nextId;
+      tempCtr.nextId = tid + 1;
+      let fvName = makeTempName('c', 'f', tid);
+      let fbName = makeTempName('c', 'a', tid);
+      let bitsName = makeTempName('c', 'b', tid);
+
+      let castF64 = mmioMakeCastNode(deriveMakeTargetExpr(recvName, fieldName, ln, cl), makeType("f64" as usize, 3, ln, cl), ln, cl);
+      let letFv = makeLetView(fvName, castF64, ln, cl);
+      letFv.typeNode = makeType("f64" as usize, 3, ln, cl);
+      appendChild(outBlk, letFv);
+
+      let saCall = makeCall(makeIdent("__stackAlloc" as usize, 12, ln, cl), ln, cl);
+      appendChild(saCall, makeInt(8, ln, cl));
+      let letFb = makeLetView(fbName, saCall, ln, cl);
+      letFb.typeNode = makeType("usize" as usize, 5, ln, cl);
+      appendChild(outBlk, letFb);
+
+      let stCall = makeCall(makeIdent("store" as usize, 5, ln, cl), ln, cl);
+      stCall.extra = makeType("f64" as usize, 3, ln, cl);
+      appendChild(stCall, makeIdentView(fbName, ln, cl));
+      appendChild(stCall, makeIdentView(fvName, ln, cl));
+      appendChild(outBlk, deriveMakeExprStmt(stCall, ln, cl));
+
+      let ldCall = makeCall(makeIdent("load" as usize, 4, ln, cl), ln, cl);
+      ldCall.extra = makeType("u64" as usize, 3, ln, cl);
+      appendChild(ldCall, makeIdentView(fbName, ln, cl));
+      let letBits = makeLetView(bitsName, ldCall, ln, cl);
+      letBits.typeNode = makeType("u64" as usize, 3, ln, cl);
+      appendChild(outBlk, letBits);
+
+      appendChild(outBlk, deriveMakeWriteByteStmt(bufName, 251, ln, cl));
+      appendChild(outBlk, deriveMakeCborShiftedByteStmt(bufName, bitsName, 56, ln, cl));
+      appendChild(outBlk, deriveMakeCborShiftedByteStmt(bufName, bitsName, 48, ln, cl));
+      appendChild(outBlk, deriveMakeCborShiftedByteStmt(bufName, bitsName, 40, ln, cl));
+      appendChild(outBlk, deriveMakeCborShiftedByteStmt(bufName, bitsName, 32, ln, cl));
+      appendChild(outBlk, deriveMakeCborShiftedByteStmt(bufName, bitsName, 24, ln, cl));
+      appendChild(outBlk, deriveMakeCborShiftedByteStmt(bufName, bitsName, 16, ln, cl));
+      appendChild(outBlk, deriveMakeCborShiftedByteStmt(bufName, bitsName, 8, ln, cl));
+      appendChild(outBlk, deriveMakeCborShiftedByteStmt(bufName, bitsName, 0, ln, cl));
+      return;
+    }
+    let td = findAnyTypeDecl(prog, tv);
+    if (
+      td != null &&
+      (td.kind == NodeKind.Struct || td.kind == NodeKind.Class || td.kind == NodeKind.Enum) &&
+      declHasMethodOrDerive(prog, td, tv, StringView.fromCString("toCbor" as usize), StringView.fromCString("Cbor" as usize))
+    ) {
+      let tid = tempCtr.nextId;
+      tempCtr.nextId = tid + 1;
+      let subName = makeTempName('c', 'm', tid);
+      let tcCall = deriveMakeMethodCall(deriveMakeTargetExpr(recvName, fieldName, ln, cl), StringView.fromCString("toCbor" as usize), null, ln, cl);
+      let letSub = makeLetView(subName, tcCall, ln, cl);
+      letSub.typeNode = makeType("ByteBuffer" as usize, 10, ln, cl);
+      appendChild(outBlk, letSub);
+
+      let wbCall = deriveMakeMethodCall(
+        makeIdentView(bufName, ln, cl),
+        StringView.fromCString("writeBytes" as usize),
+        deriveMakeMember(subName, StringView.fromCString("data" as usize), ln, cl),
+        ln,
+        cl
+      );
+      appendChild(wbCall, deriveMakeMember(subName, StringView.fromCString("len" as usize), ln, cl));
+      appendChild(outBlk, deriveMakeExprStmt(wbCall, ln, cl));
+      return;
+    }
+  }
+  deriveAppendCborSignedInt(bufName, deriveMakeTargetExpr(recvName, fieldName, ln, cl), outBlk, tempCtr, ln, cl);
+}
+
+function deriveMakeThrowInvalidInput(ln: i32, cl: i32): AstNode {
+  // ErrorKind.InvalidInput == 4
+  let call = deriveMakeMethodCall(
+    makeIdent("Error" as usize, 5, ln, cl),
+    StringView.fromCString("new" as usize),
+    makeInt(4, ln, cl),
+    ln,
+    cl
+  );
+  appendChild(call, makeInt(0, ln, cl));
+  let th = newNode(NodeKind.Throw, ln, cl);
+  th.left = call;
+  return th;
+}
+
+function deriveMakeStrViewLit(text: StringView, ln: i32, cl: i32): AstNode {
+  let sNode = newNode(NodeKind.Str, ln, cl);
+  let copyBuf = alloc(text.len + 1);
+  if (text.len > 0) copyBytes(copyBuf, text.data as usize, text.len as usize);
+  (copyBuf as u8*)[text.len] = 0 as u8;
+  sNode.namePtr = copyBuf;
+  sNode.nameLen = text.len as i32;
+
+  let castPtr = mmioMakeCastNode(sNode, makeType("usize" as usize, 5, ln, cl), ln, cl);
+  let castLen = mmioMakeCastNode(makeInt(text.len as i32, ln, cl), makeType("isize" as usize, 5, ln, cl), ln, cl);
+  let call = deriveMakeMethodCall(
+    makeIdent("StringView" as usize, 10, ln, cl),
+    StringView.fromCString("new" as usize),
+    castPtr,
+    ln,
+    cl
+  );
+  appendChild(call, castLen);
+  return call;
+}
+
+function deriveMakeTagCheckThrow(jvName: StringView, expectedTag: i32, ln: i32, cl: i32): AstNode {
+  let ifN = newNode(NodeKind.If, ln, cl);
+  ifN.left = mmioMakeBin(TK_NEQ, deriveMakeMember(jvName, StringView.fromCString("tag" as usize), ln, cl), makeInt(expectedTag, ln, cl), ln, cl);
+  let tBlk = makeBlock(ln, cl);
+  appendChild(tBlk, deriveMakeThrowInvalidInput(ln, cl));
+  ifN.right = tBlk;
+  return ifN;
+}
+
+function deriveAppendFromJsonValue(
+  prog: AstNode,
+  tyNode: AstNode?,
+  jvName: StringView,
+  outVarName: StringView,
+  outBlk: AstNode,
+  ln: i32,
+  cl: i32
+): void {
+  if (deriveIsStringType(tyNode)) {
+    // JsonValue.Str(StringView) => tag 3, field _v3_0
+    appendChild(outBlk, deriveMakeTagCheckThrow(jvName, 3, ln, cl));
+    let letV = makeLetView(outVarName, deriveMakeMember(jvName, StringView.fromCString("_v3_0" as usize), ln, cl), ln, cl);
+    letV.typeNode = mmioCloneType(tyNode, ln, cl);
+    appendChild(outBlk, letV);
+    return;
+  }
+  if (tyNode != null && tyNode.kind == NodeKind.TypeNamed) {
+    let tv = tyNode.nameView();
+    if (tv.equals(StringView.fromCString("bool" as usize))) {
+      // JsonValue.Bool(bool) => tag 1, field _v1_0
+      appendChild(outBlk, deriveMakeTagCheckThrow(jvName, 1, ln, cl));
+      let letV = makeLetView(outVarName, deriveMakeMember(jvName, StringView.fromCString("_v1_0" as usize), ln, cl), ln, cl);
+      letV.typeNode = makeType("bool" as usize, 4, ln, cl);
+      appendChild(outBlk, letV);
+      return;
+    }
+    if (tv.equals(StringView.fromCString("f64" as usize)) || tv.equals(StringView.fromCString("f32" as usize))) {
+      // JsonValue.Null (tag 0) => NaN (0.0 / 0.0), JsonValue.Number (tag 2) => _v2_0 as T
+      let isF32 = tv.equals(StringView.fromCString("f32" as usize));
+      let letV = makeLetView(outVarName, deriveMakeZeroFloat(isF32, ln, cl), ln, cl);
+      letV.typeNode = mmioCloneType(tyNode, ln, cl);
+      appendChild(outBlk, letV);
+
+      let z1 = newNode(NodeKind.Float, ln, cl);
+      z1.floatVal = 0.0;
+      let z2 = newNode(NodeKind.Float, ln, cl);
+      z2.floatVal = 0.0;
+      let nanExpr: AstNode = mmioMakeBin(TK_SLASH, z1, z2, ln, cl);
+      if (isF32) nanExpr = mmioMakeCastNode(nanExpr, makeType("f32" as usize, 3, ln, cl), ln, cl);
+
+      let numExpr: AstNode = deriveMakeMember(jvName, StringView.fromCString("_v2_0" as usize), ln, cl);
+      if (isF32) numExpr = mmioMakeCastNode(numExpr, makeType("f32" as usize, 3, ln, cl), ln, cl);
+
+      let elseThrow = makeBlock(ln, cl);
+      appendChild(elseThrow, deriveMakeThrowInvalidInput(ln, cl));
+
+      let ifNum = newNode(NodeKind.If, ln, cl);
+      ifNum.left = mmioMakeBin(TK_EQEQ, deriveMakeMember(jvName, StringView.fromCString("tag" as usize), ln, cl), makeInt(2, ln, cl), ln, cl);
+      let numBlk = makeBlock(ln, cl);
+      appendChild(numBlk, deriveMakeAssignStmt(outVarName, numExpr, ln, cl));
+      ifNum.right = numBlk;
+      ifNum.extra = elseThrow;
+
+      let ifNull = newNode(NodeKind.If, ln, cl);
+      ifNull.left = mmioMakeBin(TK_EQEQ, deriveMakeMember(jvName, StringView.fromCString("tag" as usize), ln, cl), makeInt(0, ln, cl), ln, cl);
+      let nullBlk = makeBlock(ln, cl);
+      appendChild(nullBlk, deriveMakeAssignStmt(outVarName, nanExpr, ln, cl));
+      ifNull.right = nullBlk;
+      ifNull.extra = ifNum;
+
+      appendChild(outBlk, ifNull);
+      return;
+    }
+    if (
+      tv.equals(StringView.fromCString("i8" as usize)) ||
+      tv.equals(StringView.fromCString("i16" as usize)) ||
+      tv.equals(StringView.fromCString("i32" as usize)) ||
+      tv.equals(StringView.fromCString("i64" as usize)) ||
+      tv.equals(StringView.fromCString("isize" as usize)) ||
+      tv.equals(StringView.fromCString("u8" as usize)) ||
+      tv.equals(StringView.fromCString("u16" as usize)) ||
+      tv.equals(StringView.fromCString("u32" as usize)) ||
+      tv.equals(StringView.fromCString("u64" as usize)) ||
+      tv.equals(StringView.fromCString("usize" as usize))
+    ) {
+      // JsonValue.Number(f64) => tag 2, field _v2_0
+      appendChild(outBlk, deriveMakeTagCheckThrow(jvName, 2, ln, cl));
+      let castVal = mmioMakeCastNode(deriveMakeMember(jvName, StringView.fromCString("_v2_0" as usize), ln, cl), mmioCloneType(tyNode, ln, cl), ln, cl);
+      let letV = makeLetView(outVarName, castVal, ln, cl);
+      letV.typeNode = mmioCloneType(tyNode, ln, cl);
+      appendChild(outBlk, letV);
+      return;
+    }
+    let td = findAnyTypeDecl(prog, tv);
+    if (
+      td != null &&
+      (td.kind == NodeKind.Struct || td.kind == NodeKind.Class || td.kind == NodeKind.Enum) &&
+      declHasMethodOrDerive(prog, td, tv, StringView.fromCString("fromJson" as usize), StringView.fromCString("FromJson" as usize))
+    ) {
+      let fjCall = deriveMakeMethodCall(
+        makeIdentView(tv, ln, cl),
+        StringView.fromCString("fromJson" as usize),
+        makeIdentView(jvName, ln, cl),
+        ln,
+        cl
+      );
+      let letV = makeLetView(outVarName, fjCall, ln, cl);
+      letV.typeNode = mmioCloneType(tyNode, ln, cl);
+      appendChild(outBlk, letV);
+      return;
+    }
+  }
+  appendChild(outBlk, deriveMakeTagCheckThrow(jvName, 2, ln, cl));
+  let castI64 = mmioMakeCastNode(deriveMakeMember(jvName, StringView.fromCString("_v2_0" as usize), ln, cl), makeType("i64" as usize, 3, ln, cl), ln, cl);
+  let castDst = mmioMakeCastNode(castI64, mmioCloneType(tyNode, ln, cl), ln, cl);
+  let letV = makeLetView(outVarName, castDst, ln, cl);
+  letV.typeNode = mmioCloneType(tyNode, ln, cl);
+  appendChild(outBlk, letV);
+}
+
 function deriveBuildCloneExpr(
   prog: AstNode,
   tyNode: AstNode?,
@@ -1093,6 +1875,15 @@ function deriveFinishMethod(prog: AstNode, decl: AstNode, methodName: StringView
   fnNode.extPtr = decl.namePtr;
   fnNode.extLen = decl.nameLen;
   prependThisParam(fnNode, ty);
+  fnNode.setNameView(joinMethodName(decl.nameView(), methodName));
+  appendChild(prog, fnNode);
+}
+
+function deriveFinishStaticMethod(prog: AstNode, decl: AstNode, methodName: StringView, fnNode: AstNode): void {
+  fnNode.fileId = decl.fileId;
+  fnNode.op = (decl.op & DECL_FLAG_EXPORT) | DECL_FLAG_STATIC;
+  fnNode.extPtr = decl.namePtr;
+  fnNode.extLen = decl.nameLen;
   fnNode.setNameView(joinMethodName(decl.nameView(), methodName));
   appendChild(prog, fnNode);
 }
@@ -1230,6 +2021,174 @@ function synthesizeDerivesForStructOrClass(prog: AstNode, decl: AstNode): void {
       appendChild(blk, ret);
       fnNode.right = blk;
       deriveFinishMethod(prog, decl, svCloneFn, fnNode);
+    }
+  }
+
+  if ((flags & DERIVE_JSON) != 0) {
+    let svToJson = StringView.fromCString("toJson" as usize);
+    if (!hasFnByName(prog, joinMethodName(declName, svToJson))) {
+      let fnNode = newNode(NodeKind.Fn, ln, cl);
+      fnNode.extra = makeType("StringView" as usize, 10, ln, cl);
+      let blk = makeBlock(ln, cl);
+      let bufName = StringView.fromCString("_b" as usize);
+      let tempCtr = DeriveTempCounter { nextId: 0 };
+      appendChild(blk, deriveNewByteBufferInit(bufName, decl.fileId, ln, cl));
+      appendChild(blk, deriveMakeWriteByteStmt(bufName, 123, ln, cl));
+      let fc = fieldList.head;
+      let isFirst = true;
+      while (fc != null) {
+        if (!isFirst) {
+          appendChild(blk, deriveMakeWriteByteStmt(bufName, 44, ln, cl));
+        }
+        let fName = StringView.new(fc.namePtr, fc.nameLen as isize);
+        appendChild(blk, deriveMakeWriteByteStmt(bufName, 34, ln, cl));
+        appendChild(blk, deriveMakeWriteBytesStmt(bufName, fName, ln, cl));
+        appendChild(blk, deriveMakeWriteBytesLit(bufName, "\":" as usize, 2, ln, cl));
+        deriveAppendJsonStmtsInner(prog, fc.typeNode, svThis, fName, bufName, blk, tempCtr, ln, cl);
+        isFirst = false;
+        fc = fc.next;
+      }
+      appendChild(blk, deriveMakeWriteByteStmt(bufName, 125, ln, cl));
+      let ret = newNode(NodeKind.Return, ln, cl);
+      ret.left = deriveMakeMethodCall(makeIdentView(bufName, ln, cl), StringView.fromCString("toView" as usize), null, ln, cl);
+      appendChild(blk, ret);
+      fnNode.right = blk;
+      deriveFinishMethod(prog, decl, svToJson, fnNode);
+    }
+  }
+
+  if ((flags & DERIVE_CBOR) != 0) {
+    let svToCbor = StringView.fromCString("toCbor" as usize);
+    if (!hasFnByName(prog, joinMethodName(declName, svToCbor))) {
+      let fnNode = newNode(NodeKind.Fn, ln, cl);
+      fnNode.extra = makeType("ByteBuffer" as usize, 10, ln, cl);
+      let blk = makeBlock(ln, cl);
+      let bufName = StringView.fromCString("_b" as usize);
+      let tempCtr = DeriveTempCounter { nextId: 0 };
+      appendChild(blk, deriveNewByteBufferInit(bufName, decl.fileId, ln, cl));
+
+      let fieldCount = 0;
+      let fCountCur = fieldList.head;
+      while (fCountCur != null) {
+        fieldCount += 1;
+        fCountCur = fCountCur.next;
+      }
+      // RFC 8949 major type 5 (map): 0xa0
+      deriveAppendCborConstHead(bufName, 160, fieldCount, blk, ln, cl);
+
+      let fc = fieldList.head;
+      while (fc != null) {
+        let fName = StringView.new(fc.namePtr, fc.nameLen as isize);
+        // RFC 8949 major type 3 (text string): 0x60
+        deriveAppendCborConstHead(bufName, 96, fc.nameLen, blk, ln, cl);
+        if (fc.nameLen > 0) {
+          appendChild(blk, deriveMakeWriteBytesStmt(bufName, fName, ln, cl));
+        }
+        deriveAppendCborStmtsInner(prog, fc.typeNode, svThis, fName, bufName, blk, tempCtr, ln, cl);
+        fc = fc.next;
+      }
+
+      let ret = newNode(NodeKind.Return, ln, cl);
+      ret.left = makeIdentView(bufName, ln, cl);
+      appendChild(blk, ret);
+      fnNode.right = blk;
+      deriveFinishMethod(prog, decl, svToCbor, fnNode);
+    }
+  }
+
+  if ((flags & DERIVE_FROM_JSON) != 0) {
+    let svFromJson = StringView.fromCString("fromJson" as usize);
+    if (!hasFnByName(prog, joinMethodName(declName, svFromJson))) {
+      let fnNode = newNode(NodeKind.Fn, ln, cl);
+      fnNode.extra = makeTypeView(declName, ln, cl);
+      fnNode.throwsType = makeType("Error" as usize, 5, ln, cl);
+      appendChild(fnNode, makeParam("v" as usize, 1, makeType("JsonValue" as usize, 9, ln, cl), ln, cl));
+
+      let blk = makeBlock(ln, cl);
+      let vName = StringView.fromCString("v" as usize);
+      let objName = StringView.fromCString("_obj" as usize);
+
+      // JsonValue.Object(HashMap<StringView, JsonValue>) => tag 5, field _v5_0
+      appendChild(blk, deriveMakeTagCheckThrow(vName, 5, ln, cl));
+      let letObj = makeLetView(objName, deriveMakeMember(vName, StringView.fromCString("_v5_0" as usize), ln, cl), ln, cl);
+      appendChild(blk, letObj);
+
+      let rec = newNode(NodeKind.RecordLit, ln, cl);
+      rec.left = makeIdent(decl.namePtr, decl.nameLen, ln, cl);
+
+      let fIdx = 0;
+      let fc = fieldList.head;
+      while (fc != null) {
+        let fName = StringView.new(fc.namePtr, fc.nameLen as isize);
+        let jfName = makeTempName('j', 'f', fIdx);
+        let jvName = makeTempName('j', 'v', fIdx);
+        let fvName = makeTempName('f', 'v', fIdx);
+
+        let getCall = deriveMakeMethodCall(
+          makeIdentView(objName, ln, cl),
+          StringView.fromCString("get" as usize),
+          deriveMakeStrViewLit(fName, ln, cl),
+          ln,
+          cl
+        );
+        let letJf = makeLetView(jfName, getCall, ln, cl);
+        appendChild(blk, letJf);
+
+        let fTy = fc.typeNode;
+        if (deriveIsOptType(fTy) && fTy != null) {
+          let letFv = makeLetView(fvName, newNode(NodeKind.Null, ln, cl), ln, cl);
+          letFv.typeNode = mmioCloneType(fTy, ln, cl);
+          appendChild(blk, letFv);
+
+          let ifPresent = newNode(NodeKind.If, ln, cl);
+          ifPresent.left = deriveMakeNullCmp(makeIdentView(jfName, ln, cl), false, ln, cl);
+          let pBlk = makeBlock(ln, cl);
+          let letJv = makeLetView(jvName, makeIdentView(jfName, ln, cl), ln, cl);
+          letJv.typeNode = makeType("JsonValue" as usize, 9, ln, cl);
+          appendChild(pBlk, letJv);
+
+          let ifNotJsonNull = newNode(NodeKind.If, ln, cl);
+          ifNotJsonNull.left = mmioMakeBin(
+            TK_NEQ,
+            deriveMakeMember(jvName, StringView.fromCString("tag" as usize), ln, cl),
+            makeInt(0, ln, cl),
+            ln,
+            cl
+          );
+          let innerBlk = makeBlock(ln, cl);
+          let inName = makeTempName('f', 'i', fIdx);
+          deriveAppendFromJsonValue(prog, fTy.firstChild, jvName, inName, innerBlk, ln, cl);
+          appendChild(innerBlk, deriveMakeAssignStmt(fvName, makeIdentView(inName, ln, cl), ln, cl));
+          ifNotJsonNull.right = innerBlk;
+
+          appendChild(pBlk, ifNotJsonNull);
+          ifPresent.right = pBlk;
+          appendChild(blk, ifPresent);
+        } else {
+          let ifMiss = newNode(NodeKind.If, ln, cl);
+          ifMiss.left = deriveMakeNullCmp(makeIdentView(jfName, ln, cl), true, ln, cl);
+          let mBlk = makeBlock(ln, cl);
+          appendChild(mBlk, deriveMakeThrowInvalidInput(ln, cl));
+          ifMiss.right = mBlk;
+          appendChild(blk, ifMiss);
+
+          let letJv = makeLetView(jvName, makeIdentView(jfName, ln, cl), ln, cl);
+          letJv.typeNode = makeType("JsonValue" as usize, 9, ln, cl);
+          appendChild(blk, letJv);
+
+          deriveAppendFromJsonValue(prog, fTy, jvName, fvName, blk, ln, cl);
+        }
+
+        appendChild(rec, makeProp(fc.namePtr, fc.nameLen, makeIdentView(fvName, ln, cl), ln, cl));
+        fIdx += 1;
+        fc = fc.next;
+      }
+
+      let ret = newNode(NodeKind.Return, ln, cl);
+      ret.left = rec;
+      appendChild(blk, ret);
+      fnNode.right = blk;
+      deriveFinishStaticMethod(prog, decl, svFromJson, fnNode);
     }
   }
 }
@@ -1486,7 +2445,7 @@ export function hoistMethods(prog: AstNode, decl: AstNode): void {
       let isSetter = (cur.op & DECL_FLAG_SETTER) != 0;
       if ((cur.op & DECL_FLAG_STATIC) != 0) {
         // Explicit `static` method: never prepend `this`.
-      } else if (isConstructorName(cur.nameView()) || isDestructorName(cur.nameView())) {
+      } else if (isConstructorName(cur.nameView())) {
         prependThisParam(cur, ty);
         cur.extra = null;
       } else if (isNewName(cur.nameView()) && bodyUsesThis(cur.right)) {
@@ -1498,7 +2457,7 @@ export function hoistMethods(prog: AstNode, decl: AstNode): void {
         decl.typeNode != null ||
         isGetter ||
         isSetter ||
-        cur.hasName(StringView.fromCString("hasNext" as usize)) ||
+        hasClosesAnnotation(cur.typeNode) ||
         cur.hasName(StringView.fromCString("next" as usize)) ||
         cur.hasName(StringView.fromCString("iter" as usize))
       ) {

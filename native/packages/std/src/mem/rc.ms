@@ -5,13 +5,260 @@
 //   [offset -24: strongCount (i32)]
 //   [offset -20: weakCount (i32)]   (initialized to 1: the implicit weak ref held by all strong refs combined)
 //   [offset -16: flags (i32)]       (bit 0: RC_FLAG_RAW_DTOR, bit 1: RC_FLAG_HAS_DTOR)
-//   [offset -12: _pad (i32)]
+//   [offset -12: payloadCap (i32)]  (payload capacity in bytes for Perceus in-place reuse)
 //   [offset -8:  dtorFn (usize)]    (optional destructor: closure `(usize) => void` or raw `(usize) => i32` if flags & 1)
+import { zeroBytes } from "@modelscript/std/mem/bytes";
 import { Heap } from "@modelscript/std/mem/heap";
 
 const RC_HEADER: usize = 24;
 export const RC_FLAG_RAW_DTOR: i32 = 1;
 export const RC_FLAG_HAS_DTOR: i32 = 2;
+const RC_COLOR_MASK: i32 = 12; // bits 2..3
+const RC_COLOR_BLACK: i32 = 0;
+const RC_COLOR_PURPLE: i32 = 4;
+const RC_COLOR_GRAY: i32 = 8;
+const RC_COLOR_WHITE: i32 = 12;
+const RC_FLAG_BUFFERED: i32 = 16;
+const RC_FLAG_CYCLIC: i32 = 32;
+
+const MAX_CYCLE_NODES: i32 = 256;
+let gCyclePtrs: usize = 0;
+let gCycleTracers: usize = 0;
+let gCycleCount: i32 = 0;
+let gPurpleRoots: usize = 0;
+let gPurpleCount: i32 = 0;
+let gCycleOp: i32 = 0;
+let gCollectedCount: i32 = 0;
+
+let gRcReuseCount: i32 = 0;
+
+function ensureCycleTables(): void {
+  if (gCyclePtrs == 0) {
+    gCyclePtrs = Heap.allocate((MAX_CYCLE_NODES * 8) as usize);
+    gCycleTracers = Heap.allocate((MAX_CYCLE_NODES * 8) as usize);
+    gPurpleRoots = Heap.allocate((MAX_CYCLE_NODES * 8) as usize);
+    if (gCyclePtrs != 0) zeroBytes(gCyclePtrs, (MAX_CYCLE_NODES * 8) as usize);
+    if (gCycleTracers != 0) zeroBytes(gCycleTracers, (MAX_CYCLE_NODES * 8) as usize);
+    if (gPurpleRoots != 0) zeroBytes(gPurpleRoots, (MAX_CYCLE_NODES * 8) as usize);
+  }
+}
+
+function getRcColor(hdr: usize): i32 {
+  return atomicLoad<i32>((hdr + 8) as i32*, 0) & RC_COLOR_MASK;
+}
+
+function setRcColor(hdr: usize, color: i32): void {
+  let f = atomicLoad<i32>((hdr + 8) as i32*, 0);
+  atomicStore<i32>((hdr + 8) as i32*, (f & (~RC_COLOR_MASK)) | color, 0);
+}
+
+function findCycleTracer(ptr: usize): usize {
+  if (gCyclePtrs == 0 || ptr == 0) return 0;
+  let ptrs = gCyclePtrs as usize*;
+  let tracers = gCycleTracers as usize*;
+  for (let i: i32 = 0; i < gCycleCount; i += 1) {
+    if (ptrs[i] == ptr) return tracers[i];
+  }
+  return 0;
+}
+
+function removeCycleTracer(ptr: usize): void {
+  if (gCyclePtrs == 0 || ptr == 0) return;
+  let ptrs = gCyclePtrs as usize*;
+  let tracers = gCycleTracers as usize*;
+  for (let i: i32 = 0; i < gCycleCount; i += 1) {
+    if (ptrs[i] == ptr) {
+      gCycleCount -= 1;
+      ptrs[i] = ptrs[gCycleCount];
+      tracers[i] = tracers[gCycleCount];
+      ptrs[gCycleCount] = 0;
+      tracers[gCycleCount] = 0;
+      return;
+    }
+  }
+}
+
+export function rcSetCycleTracer(ptr: usize, tracerFn: usize): void {
+  if (ptr == 0 || tracerFn == 0) return;
+  ensureCycleTables();
+  if (gCyclePtrs == 0) return;
+  let hdr = ptr - RC_HEADER;
+  atomicOr<i32>((hdr + 8) as i32*, RC_FLAG_CYCLIC, 0);
+  let ptrs = gCyclePtrs as usize*;
+  let tracers = gCycleTracers as usize*;
+  for (let i: i32 = 0; i < gCycleCount; i += 1) {
+    if (ptrs[i] == ptr) {
+      tracers[i] = tracerFn;
+      return;
+    }
+  }
+  if (gCycleCount < MAX_CYCLE_NODES) {
+    ptrs[gCycleCount] = ptr;
+    tracers[gCycleCount] = tracerFn;
+    gCycleCount += 1;
+  }
+}
+
+function rcPossibleRoot(ptr: usize): void {
+  let hdr = ptr - RC_HEADER;
+  if (getRcColor(hdr) != RC_COLOR_PURPLE) {
+    setRcColor(hdr, RC_COLOR_PURPLE);
+    let flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
+    if ((flags & RC_FLAG_BUFFERED) == 0) {
+      ensureCycleTables();
+      if (gPurpleRoots != 0 && gPurpleCount < MAX_CYCLE_NODES) {
+        atomicOr<i32>((hdr + 8) as i32*, RC_FLAG_BUFFERED, 0);
+        (gPurpleRoots as usize*)[gPurpleCount] = ptr;
+        gPurpleCount += 1;
+      }
+    }
+  }
+}
+
+function cycleMarkGray(ptr: usize): void {
+  if (ptr == 0) return;
+  let hdr = ptr - RC_HEADER;
+  if (getRcColor(hdr) != RC_COLOR_GRAY) {
+    setRcColor(hdr, RC_COLOR_GRAY);
+    let tr = findCycleTracer(ptr);
+    if (tr != 0) {
+      let prevOp = gCycleOp;
+      gCycleOp = 0;
+      callIndirect1(tr, ptr);
+      gCycleOp = prevOp;
+    }
+  }
+}
+
+function cycleScanBlack(ptr: usize): void {
+  if (ptr == 0) return;
+  let hdr = ptr - RC_HEADER;
+  setRcColor(hdr, RC_COLOR_BLACK);
+  let tr = findCycleTracer(ptr);
+  if (tr != 0) {
+    let prevOp = gCycleOp;
+    gCycleOp = 1;
+    callIndirect1(tr, ptr);
+    gCycleOp = prevOp;
+  }
+}
+
+function cycleScan(ptr: usize): void {
+  if (ptr == 0) return;
+  let hdr = ptr - RC_HEADER;
+  if (getRcColor(hdr) == RC_COLOR_GRAY) {
+    if (atomicLoad<i32>(hdr as i32*, 0) > 0) {
+      cycleScanBlack(ptr);
+    } else {
+      setRcColor(hdr, RC_COLOR_WHITE);
+      let tr = findCycleTracer(ptr);
+      if (tr != 0) {
+        let prevOp = gCycleOp;
+        gCycleOp = 2;
+        callIndirect1(tr, ptr);
+        gCycleOp = prevOp;
+      }
+    }
+  }
+}
+
+function cycleCollectWhite(ptr: usize): void {
+  if (ptr == 0) return;
+  let hdr = ptr - RC_HEADER;
+  let flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
+  if (getRcColor(hdr) == RC_COLOR_WHITE && (flags & RC_FLAG_BUFFERED) == 0) {
+    setRcColor(hdr, RC_COLOR_BLACK);
+    let tr = findCycleTracer(ptr);
+    if (tr != 0) {
+      let prevOp = gCycleOp;
+      gCycleOp = 3;
+      callIndirect1(tr, ptr);
+      gCycleOp = prevOp;
+    }
+    removeCycleTracer(ptr);
+    if ((flags & RC_FLAG_HAS_DTOR) != 0) {
+      let dtorFn = ((hdr + 16) as usize*)[0];
+      if ((flags & RC_FLAG_RAW_DTOR) != 0) {
+        callIndirect1(dtorFn, ptr);
+      } else {
+        invokeRcDtor(dtorFn as (usize) => void, ptr);
+      }
+    }
+    let weakPtr = (hdr + 4) as i32*;
+    let prevWeak = atomicSub<i32>(weakPtr, 1, 0);
+    if (prevWeak <= 1) {
+      Heap.deallocate(hdr);
+    }
+    gCollectedCount += 1;
+  }
+}
+
+export function rcCycleVisitChild(child: usize): void {
+  if (child == 0) return;
+  let hdr = child - RC_HEADER;
+  let flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
+  if ((flags & RC_FLAG_CYCLIC) == 0) return;
+  if (gCycleOp == 0) {
+    atomicSub<i32>(hdr as i32*, 1, 0);
+    cycleMarkGray(child);
+  } else if (gCycleOp == 1) {
+    atomicAdd<i32>(hdr as i32*, 1, 0);
+    if (getRcColor(hdr) != RC_COLOR_BLACK) {
+      cycleScanBlack(child);
+    }
+  } else if (gCycleOp == 2) {
+    cycleScan(child);
+  } else if (gCycleOp == 3) {
+    cycleCollectWhite(child);
+  }
+}
+
+// Runs Bacon-Rajan 3-phase trial-deletion on buffered cyclic RC candidates.
+// Returns the number of unreachable cyclic objects reclaimed.
+export function rcCollectCycles(): i32 {
+  if (gPurpleCount == 0 || gPurpleRoots == 0) return 0;
+  let roots = gPurpleRoots as usize*;
+  let n = gPurpleCount;
+  gCollectedCount = 0;
+
+  // Phase 1: MarkGray
+  let keep: i32 = 0;
+  for (let i: i32 = 0; i < n; i += 1) {
+    let p = roots[i];
+    if (p == 0) continue;
+    let hdr = p - RC_HEADER;
+    if (getRcColor(hdr) == RC_COLOR_PURPLE) {
+      cycleMarkGray(p);
+      roots[keep] = p;
+      keep += 1;
+    } else {
+      let f = atomicLoad<i32>((hdr + 8) as i32*, 0);
+      atomicStore<i32>((hdr + 8) as i32*, f & (~RC_FLAG_BUFFERED), 0);
+    }
+  }
+
+  // Phase 2: Scan
+  for (let i: i32 = 0; i < keep; i += 1) {
+    cycleScan(roots[i]);
+  }
+
+  // Phase 3: CollectWhite (clear BUFFERED on all roots first so white children aren't deferred until after parent free)
+  gPurpleCount = 0;
+  for (let i: i32 = 0; i < keep; i += 1) {
+    let p = roots[i];
+    if (p == 0) continue;
+    let hdr = p - RC_HEADER;
+    let f = atomicLoad<i32>((hdr + 8) as i32*, 0);
+    atomicStore<i32>((hdr + 8) as i32*, f & (~RC_FLAG_BUFFERED), 0);
+  }
+  for (let i: i32 = 0; i < keep; i += 1) {
+    let p = roots[i];
+    roots[i] = 0;
+    if (p == 0) continue;
+    cycleCollectWhite(p);
+  }
+  return gCollectedCount;
+}
 
 function invokeRcDtor(dtor: (usize) => void, ptr: usize): void {
   dtor(ptr);
@@ -26,13 +273,56 @@ export function rcAllocDtor(bytes: usize, dtorFn: usize): usize {
   atomicStore<i32>((hdr + 4) as i32*, 1, 0);
   let flags: i32 = RC_FLAG_HAS_DTOR if dtorFn != 0 else 0;
   atomicStore<i32>((hdr + 8) as i32*, flags, 0);
-  ((hdr + 12) as i32*)[0] = 0;
+  ((hdr + 12) as i32*)[0] = bytes as i32;
   ((hdr + 16) as usize*)[0] = dtorFn;
   return hdr + RC_HEADER;
 }
 
 export function rcAlloc(bytes: usize): usize {
   return rcAllocDtor(bytes, 0);
+}
+
+export function rcReuseCount(): i32 {
+  return gRcReuseCount;
+}
+
+export function rcResetReuseCount(): void {
+  gRcReuseCount = 0;
+}
+
+export function rcReuseOrAlloc(oldPtr: usize, bytes: usize, dtorFn: usize): usize {
+  if (oldPtr != 0) {
+    let hdr = oldPtr - RC_HEADER;
+    let strongPtr = hdr as i32*;
+    let weakPtr = (hdr + 4) as i32*;
+    let cap = ((hdr + 12) as i32*)[0];
+    if (
+      atomicLoad<i32>(strongPtr, 0) == 1 &&
+      atomicLoad<i32>(weakPtr, 0) == 1 &&
+      cap >= 0 &&
+      bytes <= (cap as usize)
+    ) {
+      let flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
+      if ((flags & RC_FLAG_HAS_DTOR) != 0) {
+        let oldDtorFn = ((hdr + 16) as usize*)[0];
+        if ((flags & RC_FLAG_RAW_DTOR) != 0) {
+          callIndirect1(oldDtorFn, oldPtr);
+        } else {
+          invokeRcDtor(oldDtorFn as (usize) => void, oldPtr);
+        }
+      }
+      zeroBytes(oldPtr, bytes);
+      let newFlags: i32 = RC_FLAG_HAS_DTOR if dtorFn != 0 else 0;
+      atomicStore<i32>((hdr + 8) as i32*, newFlags, 0);
+      ((hdr + 16) as usize*)[0] = dtorFn;
+      atomicStore<i32>(strongPtr, 1, 0);
+      atomicStore<i32>(weakPtr, 1, 0);
+      gRcReuseCount += 1;
+      return oldPtr;
+    }
+    rcRelease(oldPtr);
+  }
+  return rcAllocDtor(bytes, dtorFn);
 }
 
 export function rcSetRawDtor(ptr: usize, dtorFn: usize): void {
@@ -50,8 +340,12 @@ export function rcHasDtor(ptr: usize): bool {
 
 export function rcRetain(ptr: usize): void {
   if (ptr == 0) return;
-  let strongPtr = (ptr - RC_HEADER) as i32*;
+  let hdr = ptr - RC_HEADER;
+  let strongPtr = hdr as i32*;
   atomicAdd<i32>(strongPtr, 1, 0);
+  if ((atomicLoad<i32>((hdr + 8) as i32*, 0) & RC_FLAG_CYCLIC) != 0) {
+    setRcColor(hdr, RC_COLOR_BLACK);
+  }
 }
 
 export function rcRelease(ptr: usize): void {
@@ -67,6 +361,9 @@ export function rcRelease(ptr: usize): void {
   }
   if (cur == 1) {
     let flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
+    if ((flags & RC_FLAG_CYCLIC) != 0) {
+      removeCycleTracer(ptr);
+    }
     if ((flags & RC_FLAG_HAS_DTOR) != 0) {
       let dtorFn = ((hdr + 16) as usize*)[0];
       if ((flags & RC_FLAG_RAW_DTOR) != 0) {
@@ -79,6 +376,11 @@ export function rcRelease(ptr: usize): void {
     let prevWeak = atomicSub<i32>(weakPtr, 1, 0);
     if (prevWeak <= 1) {
       Heap.deallocate(hdr);
+    }
+  } else {
+    let flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
+    if ((flags & RC_FLAG_CYCLIC) != 0) {
+      rcPossibleRoot(ptr);
     }
   }
 }
@@ -155,7 +457,8 @@ export class Weak<T> {
     return this.ptr != 0 && rcStrongCount(this.ptr) > 0;
   }
 
-  destructor() {
+  @closes
+  release(): void {
     if (this.ptr != 0) {
       rcWeakRelease(this.ptr);
       this.ptr = 0;

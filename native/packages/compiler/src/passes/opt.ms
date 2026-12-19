@@ -453,6 +453,17 @@ function inferTypeHintFromTypeNode(ty: AstNode?): i32 {
   return HINT_OTHER;
 }
 
+function isConstInt32TypeNode(ty: AstNode?): bool {
+  if (ty == null || ty.kind != NodeKind.TypeNamed || ty.op != 0 || ty.firstChild != null || ty.right != null) {
+    return false;
+  }
+  return (
+    ty.hasName(StringView.fromCString("isize" as usize)) ||
+    ty.hasName(StringView.fromCString("usize" as usize)) ||
+    ty.hasName(StringView.fromCString("u32" as usize))
+  );
+}
+
 function isBoolBinaryOp(op: i32): bool {
   return (
     op == TK_EQEQ ||
@@ -3596,6 +3607,71 @@ class OptPass {
     this.markBceIndexInNode(body, idxPtr, idxLen, startVal, validBounds, 0);
   }
 
+  private isTrapGuardIf(stmt: AstNode): AstNode? {
+    if (stmt.kind != NodeKind.If || stmt.extra != null) return null;
+    let cond = stmt.left;
+    let thenBlk = stmt.right;
+    if (cond == null || cond.kind != NodeKind.Unary || cond.op != TK_BANG || cond.left == null) return null;
+    if (thenBlk == null || thenBlk.kind != NodeKind.Block) return null;
+    let st = thenBlk.firstChild;
+    if (st == null || st.next != null || st.kind != NodeKind.ExprStmt || st.left == null) return null;
+    let call = st.left;
+    if (call.kind != NodeKind.Call || call.left == null || call.left.kind != NodeKind.Ident) return null;
+    if (call.left.nameLen == 6 && bytesSliceEqual(call.left.namePtr, 6, "__trap" as usize, 6)) {
+      return cond.left;
+    }
+    return null;
+  }
+
+  private hasNonNegBound(cond: AstNode, idxPtr: usize, idxLen: i32): bool {
+    if (cond.kind == NodeKind.Binary && cond.op == TK_ANDAND) {
+      if (cond.left != null && this.hasNonNegBound(cond.left, idxPtr, idxLen)) return true;
+      if (cond.right != null && this.hasNonNegBound(cond.right, idxPtr, idxLen)) return true;
+      return false;
+    }
+    if (cond.kind == NodeKind.Binary) {
+      let l = cond.left;
+      let r = cond.right;
+      if (l == null || r == null) return false;
+      if (l.kind == NodeKind.Ident && bytesSliceEqual(l.namePtr, l.nameLen, idxPtr, idxLen) && isConstI32(r)) {
+        if (cond.op == TK_GTE && r.intVal >= 0) return true;
+        if (cond.op == TK_GT && r.intVal >= -1) return true;
+      }
+      if (r.kind == NodeKind.Ident && bytesSliceEqual(r.namePtr, r.nameLen, idxPtr, idxLen) && isConstI32(l)) {
+        if (cond.op == TK_LTE && l.intVal >= 0) return true;
+        if (cond.op == TK_LT && l.intVal >= -1) return true;
+      }
+    }
+    return false;
+  }
+
+  private findContractBoundedIdx(cond: AstNode, idxPtrOut: usize*, idxLenOut: i32*): bool {
+    if (cond.kind == NodeKind.Binary && cond.op == TK_ANDAND) {
+      if (cond.left != null && this.findContractBoundedIdx(cond.left, idxPtrOut, idxLenOut)) return true;
+      if (cond.right != null && this.findContractBoundedIdx(cond.right, idxPtrOut, idxLenOut)) return true;
+      return false;
+    }
+    if (cond.kind == NodeKind.Binary) {
+      let l = cond.left;
+      let r = cond.right;
+      if (l != null && r != null) {
+        if (l.kind == NodeKind.Ident && isConstI32(r) &&
+            ((cond.op == TK_GTE && r.intVal >= 0) || (cond.op == TK_GT && r.intVal >= -1))) {
+          idxPtrOut[0] = l.namePtr;
+          idxLenOut[0] = l.nameLen;
+          return true;
+        }
+        if (r.kind == NodeKind.Ident && isConstI32(l) &&
+            ((cond.op == TK_LTE && l.intVal >= 0) || (cond.op == TK_LT && l.intVal >= -1))) {
+          idxPtrOut[0] = r.namePtr;
+          idxLenOut[0] = r.nameLen;
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   private elideLoopBoundsChecks(node: AstNode?, lenAliases: LenAlias?, depth: i32): void {
     if (node == null || depth > MAX_OPT_DEPTH) return;
     let k = node.kind;
@@ -3693,6 +3769,34 @@ class OptPass {
                   if (validBounds != null) {
                     this.markBceIndexInNode(wBody, idxPtr, idxLen, startVal, validBounds, 0);
                   }
+                }
+              }
+            }
+          }
+        }
+        // Contract-driven BCE: `if (!(0 <= idx && idx < a.len)) { __trap(); }` proves `a[idx]` in subsequent statements.
+        let trapCond = this.isTrapGuardIf(c);
+        if (trapCond != null) {
+          let iPtrBuf = alloc(8) as usize*;
+          let iLenBuf = alloc(4) as i32*;
+          iPtrBuf[0] = 0;
+          iLenBuf[0] = 0;
+          if (this.findContractBoundedIdx(trapCond, iPtrBuf, iLenBuf) && iLenBuf[0] > 0) {
+            let iPtr = iPtrBuf[0];
+            let iLen = iLenBuf[0];
+            if (this.hasNonNegBound(trapCond, iPtr, iLen) && !this.hasIdentInList(this.addrTakenHead, iPtr, iLen)) {
+              let rawB = this.extractBceBounds(trapCond, iPtr, iLen, curAliases, null);
+              if (rawB != null) {
+                let sNext = c.next;
+                while (sNext != null) {
+                  if (nodeHasCall(sNext, 0) || this.bodyAssignsField(sNext, "len" as usize, 3, 0)) break;
+                  let mHead = this.scanLoopMutated(sNext, null, 0);
+                  if (this.hasIdentInList(mHead, iPtr, iLen)) break;
+                  let vBounds = this.filterValidBceBounds(rawB, iPtr, iLen, sNext, mHead);
+                  if (vBounds != null) {
+                    this.markBceIndexInNode(sNext, iPtr, iLen, 0, vBounds, 0);
+                  }
+                  sNext = sNext.next;
                 }
               }
             }
@@ -4231,12 +4335,13 @@ class OptPass {
           } else if (this.findConst(constBindings, d.namePtr, d.nameLen) == null) {
             let allowFloat = tyHint == HINT_FLOAT || tyHint == HINT_UNKNOWN;
             let allowFloatExpr = tyHint != HINT_F32;
-            let allowInt = tyHint == HINT_I32 || tyHint == HINT_UNKNOWN;
+            let allowInt = tyHint == HINT_I32 || tyHint == HINT_UNKNOWN || isConstInt32TypeNode(d.typeNode);
             let allowBool = tyHint == HINT_BOOL || tyHint == HINT_UNKNOWN;
             if (this.evalConstExpr(rhs, constBindings, allowFloatExpr, 0)) {
               changed = true;
             }
             if (isConstI32(rhs) && allowInt) {
+              let savedHint = HINT_I32 if (tyHint == HINT_I32 || tyHint == HINT_UNKNOWN) else tyHint;
               constBindings = ConstBinding {
                 ptr: d.namePtr,
                 len: d.nameLen,
@@ -4246,7 +4351,7 @@ class OptPass {
                 aliasPtr: 0,
                 aliasLen: 0,
                 isLocal: 0,
-                typeHint: HINT_I32,
+                typeHint: savedHint,
                 next: constBindings,
               };
               changed = true;
@@ -4302,8 +4407,14 @@ class OptPass {
       pass += 1;
     }
     // Prepend folded scalar const bindings onto `this.globalTypeBindings`.
+    // Keep non-`i32` integer consts (`isize`/`usize`/`u32`) out of function-body
+    // literal propagation so replacing `CTRL_HEADS_OFFSET: usize` doesn't narrow to `i32`.
     let cb = constBindings;
     while (cb != null) {
+      if (cb.kind == CONST_INT && cb.typeHint != HINT_I32) {
+        cb = cb.next;
+        continue;
+      }
       this.globalTypeBindings = ConstBinding {
         ptr: cb.ptr,
         len: cb.len,

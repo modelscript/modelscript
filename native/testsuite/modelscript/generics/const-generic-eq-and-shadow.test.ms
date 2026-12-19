@@ -25,9 +25,8 @@ struct FixedBuf<T, const N: usize> {
     return true;
   }
 
-  getAt(N: i32): T
-    requires(N >= 0 && N < this.len)
-  {
+  getAt(N: i32): T {
+    require N >= 0 && N < this.len;
     return this.data[N];
   }
 

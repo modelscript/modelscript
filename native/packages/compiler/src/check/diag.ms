@@ -45,7 +45,7 @@ import {
   unitDim,
   unwrapNullable,
 } from "../ir/types";
-import { dimI, dimK, dimL, dimM, dimT } from "../ir/units";
+import { dimI, dimJ, dimK, dimL, dimM, dimN, dimT } from "../ir/units";
 import { diagErrorAtFileIdSpanSeverity, diagErrorCount } from "../diag";
 
 export enum CheckError {
@@ -101,8 +101,10 @@ function bufUnitDim(b: ByteBuffer, d: i32): void {
   let t = dimT(d);
   let i = dimI(d);
   let k = dimK(d);
-  let hasPos = l > 0 || m > 0 || t > 0 || i > 0 || k > 0;
-  let hasNeg = l < 0 || m < 0 || t < 0 || i < 0 || k < 0;
+  let n = dimN(d);
+  let j = dimJ(d);
+  let hasPos = l > 0 || m > 0 || t > 0 || i > 0 || k > 0 || n > 0 || j > 0;
+  let hasNeg = l < 0 || m < 0 || t < 0 || i < 0 || k < 0 || n < 0 || j < 0;
   if (hasPos) {
     let first = true;
     if (m > 0) first = bufDimFactor(b, "kg" as usize, 2, m, first);
@@ -110,6 +112,8 @@ function bufUnitDim(b: ByteBuffer, d: i32): void {
     if (t > 0) first = bufDimFactor(b, "s" as usize, 1, t, first);
     if (i > 0) first = bufDimFactor(b, "A" as usize, 1, i, first);
     if (k > 0) first = bufDimFactor(b, "K" as usize, 1, k, first);
+    if (n > 0) first = bufDimFactor(b, "mol" as usize, 3, n, first);
+    if (j > 0) first = bufDimFactor(b, "cd" as usize, 2, j, first);
   } else {
     b.writeByte(49); // '1'
   }
@@ -121,6 +125,8 @@ function bufUnitDim(b: ByteBuffer, d: i32): void {
     if (t < 0) first = bufDimFactor(b, "s" as usize, 1, -t, first);
     if (i < 0) first = bufDimFactor(b, "A" as usize, 1, -i, first);
     if (k < 0) first = bufDimFactor(b, "K" as usize, 1, -k, first);
+    if (n < 0) first = bufDimFactor(b, "mol" as usize, 3, -n, first);
+    if (j < 0) first = bufDimFactor(b, "cd" as usize, 2, -j, first);
   }
 }
 

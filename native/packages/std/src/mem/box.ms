@@ -4,7 +4,8 @@
 import { panic } from "@modelscript/std/core/panic";
 import { HeapAllocator } from "@modelscript/std/mem/heap";
 
-// Single-owner heap-allocated value `T` with RAII `destructor()` (and explicit `drop()`).
+// Single-owner heap-allocated value `T` with RAII `@closes drop()`.
+@resource
 export class Box<T> {
   private heap: HeapAllocator;
   private ptr: T*;
@@ -18,10 +19,6 @@ export class Box<T> {
     this.ptr = ptr;
   }
 
-  destructor() {
-    this.drop();
-  }
-
   get(): T {
     return this.ptr[0];
   }
@@ -30,6 +27,7 @@ export class Box<T> {
     this.ptr[0] = value;
   }
 
+  @closes
   drop(): void {
     if ((this.ptr as usize) != 0) {
       this.heap.free(this.ptr as usize);

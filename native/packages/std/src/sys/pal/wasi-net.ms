@@ -19,6 +19,30 @@ declare function wasiSockSend(fd: i32, iovs: usize, iovsLen: i32, siFlags: i32, 
 @alloc(NoRetain)
 declare function wasiSockShutdown(fd: i32, how: i32): i32;
 
+@external("env", "ms_net_tcp_connect")
+@alloc(NoRetain)
+declare function hostNetTcpConnect(ip: u32, port: i32): i32;
+
+@external("env", "ms_net_tcp_bind")
+@alloc(NoRetain)
+declare function hostNetTcpBind(ip: u32, port: i32, backlog: i32): i32;
+
+@external("env", "ms_net_local_port")
+@alloc(NoRetain)
+declare function hostNetLocalPort(fd: i32): i32;
+
+@external("env", "ms_net_udp_bind")
+@alloc(NoRetain)
+declare function hostNetUdpBind(ip: u32, port: i32): i32;
+
+@external("env", "ms_net_udp_send_to")
+@alloc(NoRetain)
+declare function hostNetUdpSendTo(fd: i32, ptr: usize, len: usize, ip: u32, port: i32): i32;
+
+@external("env", "ms_net_udp_recv_from")
+@alloc(NoRetain)
+declare function hostNetUdpRecvFrom(fd: i32, ptr: usize, len: usize, outIpPtr: usize, outPortPtr: usize): i32;
+
 export enum ShutdownHow {
   Read = 1,
   Write = 2,
@@ -64,4 +88,34 @@ export function sendSocket(socket: i32, ptr: usize, len: usize): i32 {
 
 export function shutdownSocket(socket: i32, how: i32): i32 {
   return -wasiSockShutdown(socket, how);
+}
+
+// Opens a TCP connection to host-order IPv4 `ip` and `port`. Returns fd or `-errno`.
+export function connectTcp(ip: u32, port: i32): i32 {
+  return hostNetTcpConnect(ip, port);
+}
+
+// Binds and listens on a TCP socket at host-order IPv4 `ip` and `port`. Returns fd or `-errno`.
+export function bindTcp(ip: u32, port: i32, backlog: i32): i32 {
+  return hostNetTcpBind(ip, port, backlog);
+}
+
+// Queries the local bound port of a socket descriptor. Returns port or `-errno`.
+export function getSocketLocalPort(fd: i32): i32 {
+  return hostNetLocalPort(fd);
+}
+
+// Binds a UDP socket at host-order IPv4 `ip` and `port`. Returns fd or `-errno`.
+export function bindUdp(ip: u32, port: i32): i32 {
+  return hostNetUdpBind(ip, port);
+}
+
+// Sends a UDP datagram to host-order IPv4 `ip` and `port`. Returns byte count or `-errno`.
+export function sendUdpTo(fd: i32, ptr: usize, len: usize, ip: u32, port: i32): i32 {
+  return hostNetUdpSendTo(fd, ptr, len, ip, port);
+}
+
+// Receives a UDP datagram, optionally writing host-order sender IP/port when non-zero pointers are given.
+export function receiveUdpFrom(fd: i32, ptr: usize, len: usize, outIpPtr: usize, outPortPtr: usize): i32 {
+  return hostNetUdpRecvFrom(fd, ptr, len, outIpPtr, outPortPtr);
 }
