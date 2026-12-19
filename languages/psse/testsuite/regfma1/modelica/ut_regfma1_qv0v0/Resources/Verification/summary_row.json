@@ -1,0 +1,116 @@
+{
+ "name": "ut_regfma1_qv0v0",
+ "case": "ut_regfma1_qv0v0",
+ "file": "ut_regfma1_qv0v0.raw",
+ "component": "GENCLS, PQLims",
+ "status": "pass",
+ "label": "Match",
+ "reasons": [],
+ "primary": "dymola",
+ "buses": 5,
+ "gens": 2,
+ "pfPoints": 3,
+ "pfPass": 3,
+ "tdSignals": 18,
+ "tdInTube": 18,
+ "tdWorstVErr": 0.0010444295178039242,
+ "dymola": {
+  "status": "pass",
+  "source": "run",
+  "origin": "reused (stored 2026-11-26 22:47:13, every input unchanged)",
+  "info": "Dymola 2026x Refresh 1 (35933272 bytes, 2026-04-10 17:39:02)",
+  "message": "",
+  "seconds": 110.7,
+  "tdSignals": null,
+  "tdInTube": null
+ },
+ "openmodelica": {
+  "status": "pass",
+  "source": "run",
+  "origin": "reused (stored 2026-11-26 22:48:51, every input unchanged)",
+  "info": "OpenModelica v1.27.1 (64-bit) (136901 bytes, 2026-09-10 05:37:20)",
+  "message": "",
+  "seconds": 96.3,
+  "tdSignals": null,
+  "tdInTube": null
+ },
+ "cross": "pass",
+ "crossSignals": 18,
+ "crossInTube": 18,
+ "modal": {
+  "psse": {
+   "f_hz": 0.8481201421624999,
+   "zeta": 0.6844390759812048,
+   "df": null,
+   "dzeta": null,
+   "status": null
+  },
+  "psse_window": {
+   "f_hz": null,
+   "zeta": null,
+   "df": null,
+   "dzeta": null,
+   "status": null
+  },
+  "psse_spread": {
+   "f_hz": 0.8479072028898322,
+   "zeta": 0.6843457331497254,
+   "df": -0.0002129392726676338,
+   "dzeta": -9.334283147943712e-05,
+   "status": null
+  },
+  "dymola": {
+   "f_hz": 0.8504374270170215,
+   "zeta": 0.6835208638268658,
+   "df": 0.0023172848545216507,
+   "dzeta": -0.0009182121543389599,
+   "status": "pass"
+  },
+  "openmodelica": {
+   "f_hz": 0.846075952887062,
+   "zeta": 0.6841311978608503,
+   "df": -0.0020441892754378133,
+   "dzeta": -0.0003078781203544878,
+   "status": "pass"
+  },
+  "dymola_lin": {
+   "f_hz": 0.8473248100595414,
+   "zeta": 0.684589749906533,
+   "df": -0.000795332102958457,
+   "dzeta": 0.00015067392532819301,
+   "status": null
+  },
+  "openmodelica_lin": {
+   "f_hz": 0.847324777558633,
+   "zeta": 0.6845897638936458,
+   "df": -0.000795364603866866,
+   "dzeta": 0.00015068791244099433,
+   "status": null
+  }
+ },
+ "psse": {
+  "version": "36.2.1",
+  "delt": 0.00025,
+  "conl": "P 100 % constant current, 0 % constant admittance; Q 0 % constant current, 100 % constant admittance",
+  "netfrq": "0",
+  "fn": "60.0",
+  "machine": "desktop",
+  "origin": {
+   "": "reused (stored, every input unchanged)",
+   "flat": "reused (stored, every input unchanged)",
+   "low": "reused (stored, every input unchanged)",
+   "high": "reused (stored, every input unchanged)",
+   "spread": "reused (stored, every input unchanged)"
+  },
+  "spread": {
+   "df": 0.0002129392726676338,
+   "dzeta": 9.334283147943712e-05,
+   "delt": 0.001
+  },
+  "window": null,
+  "tol_f": 0.007633081279462498,
+  "tol_zeta": 0.027377563039248192
+ },
+ "report": "UnitTests/Modelica/ut_regfma1_qv0v0/Resources/Verification/index.html",
+ "seconds": 6.4
+}

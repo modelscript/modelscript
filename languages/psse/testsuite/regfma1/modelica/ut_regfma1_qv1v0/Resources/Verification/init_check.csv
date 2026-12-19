@@ -1,0 +1,7 @@
+tool,operating_point,simulated,max_abs_dV_pu,max_abs_dA_rad,max_abs_dw_pu,on_power_flow
+dymola,0,1,1.845042e-08,2.024164e-09,1.665334e-18,1
+dymola,1,1,1.223120e-08,8.138819e-10,5.551115e-19,1
+dymola,2,1,1.287471e-08,1.318905e-09,2.553513e-17,1
+openmodelica,0,1,1.332268e-15,2.753353e-14,3.608225e-17,1
+openmodelica,1,1,3.663736e-15,3.241851e-14,4.163336e-17,1
+openmodelica,2,1,3.586975e-11,5.925838e-10,1.054712e-17,1

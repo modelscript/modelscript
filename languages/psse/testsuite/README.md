@@ -13,3 +13,7 @@ To enforce automated numerical parity checks against commercial PSS/E:
    ```bash
    msx psse verify languages/psse/testsuite/ieee9.raw languages/psse/testsuite/ieee9.dyr --ref-out=ieee9.out
    ```
+
+## REGFMA1 Validation Cases
+
+[`regfma1/`](./regfma1/README.md) holds five single-machine cases of the grid-forming converter model REGFMA1: PSS/E `.raw`/`.dyr` inputs and events, Modelica twins on OpenIPSL, trajectories of PSS/E 36.2.1, Dymola and OpenModelica, and verification reports. The corpus regression test does not read this subfolder.
