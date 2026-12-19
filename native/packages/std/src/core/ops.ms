@@ -37,3 +37,7 @@ export interface Ord<Rhs> {
 export interface Display {
   toString(): String;
 }
+
+export interface Send {}
+
+export interface Sync {}

@@ -2,7 +2,10 @@
 // Builtin intrinsic call type-checking (load/store, atomics, SIMD/GPU, volatile, reflection).
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { StringView } from "@modelscript/std/text/string-view";
 import { AstNode, NodeKind } from "../ir/ast";
+import { diagErrorAtFileId } from "../diag";
 import {
   TK_AMP,
   TK_ANDAND,
@@ -26,15 +29,19 @@ import {
   TK_TILDE,
 } from "../parse/tokens";
 import {
+  arrayElemType,
   FieldInfo,
   fnTypeParamCount,
   FunctionInfo,
   GlobalInfo,
+  isArrayType,
   isFnType,
   isNewtypeId,
+  isNullableType,
   isPtrType,
   isStructId,
   isTypedPtr,
+  isUnitType,
   LocalInfo,
   makePtrType,
   NewtypeInfo,
@@ -50,7 +57,9 @@ import {
   TY_I64,
   TY_I8,
   TY_NEVER,
+  TY_NULL,
   TY_STR,
+  TY_STRUCT_BASE,
   TY_U16,
   TY_U32,
   TY_U64,
@@ -62,6 +71,8 @@ import {
   TY_I32X4,
   TY_VOID,
   isSimdVecType,
+  unitBaseType,
+  unwrapNullable,
   BUILTIN_SIMD_LOAD128,
   BUILTIN_SIMD_STORE128,
   BUILTIN_F32X4_SPLAT,
@@ -149,6 +160,7 @@ import {
   BUILTIN_THREAD_ID_X,
   BUILTIN_THREAD_ID_Y,
   BUILTIN_THREAD_ID_Z,
+  BUILTIN_THREAD_SPAWN,
   BUILTIN_THREAD_YIELD,
   BUILTIN_TRAP,
   BUILTIN_VOLATILE_LOAD,
@@ -211,6 +223,141 @@ function countBuiltinArgs(fc: AstNode?): i32 {
     cur = cur.next;
   }
   return n;
+}
+
+function declHasMarkerInterface(
+  prog: AstNode,
+  structNamePtr: usize,
+  structNameLen: i32,
+  markerPtr: usize,
+  markerLen: i32
+): bool {
+  if (structNameLen <= 0) return false;
+  let cur = prog.firstChild;
+  while (cur != null) {
+    if (cur.kind == NodeKind.Struct || cur.kind == NodeKind.Class) {
+      if (
+        cur.nameLen == structNameLen &&
+        bytesSliceEqual(cur.namePtr, cur.nameLen, structNamePtr, structNameLen)
+      ) {
+        let iface = cur.typeNode;
+        while (iface != null) {
+          if (
+            iface.kind == NodeKind.TypeNamed &&
+            iface.nameLen == markerLen &&
+            bytesSliceEqual(iface.namePtr, iface.nameLen, markerPtr, markerLen)
+          ) {
+            return true;
+          }
+          iface = iface.next;
+        }
+      }
+    } else if (cur.kind == NodeKind.Impl) {
+      if (
+        cur.nameLen == markerLen &&
+        bytesSliceEqual(cur.namePtr, cur.nameLen, markerPtr, markerLen) &&
+        cur.typeNode != null &&
+        cur.typeNode.kind == NodeKind.TypeNamed &&
+        cur.typeNode.nameLen == structNameLen &&
+        bytesSliceEqual(cur.typeNode.namePtr, cur.typeNode.nameLen, structNamePtr, structNameLen)
+      ) {
+        return true;
+      }
+    }
+    cur = cur.next;
+  }
+  return false;
+}
+
+function writeSendTypeName(b: ByteBuffer, ctx: CheckContext, ty: i32): void {
+  if (isNullableType(ty)) {
+    writeSendTypeName(b, ctx, unwrapNullable(ty));
+    b.writeByte(63); // '?'
+    return;
+  }
+  if (isTypedPtr(ty)) {
+    writeSendTypeName(b, ctx, ptrElemType(ty));
+    b.writeByte(42); // '*'
+    return;
+  }
+  if (isFnType(ty)) {
+    b.writeString("function" as u8*);
+    return;
+  }
+  if (isArrayType(ty)) {
+    writeSendTypeName(b, ctx, arrayElemType(ty));
+    b.writeString("[]" as u8*);
+    return;
+  }
+  if (isStructId(ty)) {
+    let stPtr = ctx.findStructById(ty - TY_STRUCT_BASE);
+    if (stPtr != 0) {
+      let st = stPtr as StructInfo;
+      if (st.nameLen > 0) {
+        b.writeBytes(st.namePtr as u8*, st.nameLen);
+        return;
+      }
+    }
+    b.writeString("struct" as u8*);
+    return;
+  }
+  switch (ty) {
+    case TY_I8: { b.writeString("i8" as u8*); return; }
+    case TY_U8: { b.writeString("u8" as u8*); return; }
+    case TY_I16: { b.writeString("i16" as u8*); return; }
+    case TY_U16: { b.writeString("u16" as u8*); return; }
+    case TY_I32: { b.writeString("i32" as u8*); return; }
+    case TY_U32: { b.writeString("u32" as u8*); return; }
+    case TY_I64: { b.writeString("i64" as u8*); return; }
+    case TY_U64: { b.writeString("u64" as u8*); return; }
+    case TY_F32: { b.writeString("f32" as u8*); return; }
+    case TY_F64: { b.writeString("f64" as u8*); return; }
+    case TY_BOOL: { b.writeString("bool" as u8*); return; }
+    case TY_USIZE: { b.writeString("usize" as u8*); return; }
+    case TY_STR: { b.writeString("str" as u8*); return; }
+    default: { b.writeString("<type>" as u8*); return; }
+  }
+}
+
+function isSendScalarType(ty: i32): bool {
+  switch (ty) {
+    case TY_ERROR: { return true; }
+    case TY_VOID: { return true; }
+    case TY_NEVER: { return true; }
+    case TY_NULL: { return true; }
+    case TY_I8: { return true; }
+    case TY_U8: { return true; }
+    case TY_I16: { return true; }
+    case TY_U16: { return true; }
+    case TY_I32: { return true; }
+    case TY_U32: { return true; }
+    case TY_I64: { return true; }
+    case TY_U64: { return true; }
+    case TY_F32: { return true; }
+    case TY_F64: { return true; }
+    case TY_BOOL: { return true; }
+    case TY_USIZE: { return true; }
+    case TY_STR: { return true; }
+    case TY_V128: { return true; }
+    case TY_F32X4: { return true; }
+    case TY_F64X2: { return true; }
+    case TY_I32X4: { return true; }
+    default: { return false; }
+  }
+}
+
+function emitNonSendSpawnError(ctx: CheckContext, node: AstNode, ty: i32): void {
+  let b = new ByteBuffer(128);
+  b.writeString("threadSpawn context argument of type '" as u8*);
+  writeSendTypeName(b, ctx, ty);
+  b.writeString("' is not 'Send' under '--shared-memory' (implement 'Send' or 'Sync')" as u8*);
+  b.writeByte(0);
+  diagErrorAtFileId(
+    node.fileId,
+    node.line,
+    node.col,
+    StringView.new(b.data as usize, (b.len - 1) as isize)
+  );
 }
 
 export extend CheckContext {
@@ -1058,6 +1205,138 @@ export extend CheckContext {
     }
 
     return -1;
+  }
+
+  isTypeSendInner(prog: AstNode, ty: i32, visited: i32*, depth: i32): bool {
+    if (isSendScalarType(ty)) return true;
+    if (isNullableType(ty)) return this.isTypeSendInner(prog, unwrapNullable(ty), visited, depth);
+    if (isUnitType(ty)) return this.isTypeSendInner(prog, unitBaseType(ty), visited, depth);
+    if (isArrayType(ty)) return this.isTypeSendInner(prog, arrayElemType(ty), visited, depth);
+    if (isTypedPtr(ty)) return false;
+    if (isFnType(ty)) return false;
+    if (isNewtypeId(ty)) {
+      if (depth >= 16) return false;
+      let u = this.unwrapNewtypeOnce(ty);
+      if (u == ty) return true;
+      return this.isTypeSendInner(prog, u, visited, depth + 1);
+    }
+    if (isStructId(ty)) {
+      let stId = ty - TY_STRUCT_BASE;
+      let stPtr = this.findStructById(stId);
+      if (stPtr == 0) return false;
+      let st = stPtr as StructInfo;
+      if (
+        declHasMarkerInterface(prog, st.namePtr, st.nameLen, "Send" as usize, 4) ||
+        declHasMarkerInterface(prog, st.namePtr, st.nameLen, "Sync" as usize, 4)
+      ) {
+        return true;
+      }
+      let vi = 0;
+      while (vi < depth) {
+        if (visited[vi] == stId) return true;
+        vi += 1;
+      }
+      if (depth >= 32) return false;
+      visited[depth] = stId;
+      let fPtr = st.firstField;
+      while (fPtr != 0) {
+        let f = fPtr as FieldInfo;
+        let fTy = f.nominalTypeId if f.nominalTypeId != 0 else f.typeId;
+        if (!this.isTypeSendInner(prog, fTy, visited, depth + 1)) {
+          return false;
+        }
+        fPtr = f.next;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  isTypeSend(prog: AstNode, ty: i32): bool {
+    let visited = alloc(32 * 4) as i32*;
+    return this.isTypeSendInner(prog, ty, visited, 0);
+  }
+
+  isTypeSync(prog: AstNode, ty: i32): bool {
+    if (isSendScalarType(ty)) return true;
+    if (isNullableType(ty)) return this.isTypeSync(prog, unwrapNullable(ty));
+    if (isUnitType(ty)) return this.isTypeSync(prog, unitBaseType(ty));
+    if (isStructId(ty)) {
+      let stPtr = this.findStructById(ty - TY_STRUCT_BASE);
+      if (stPtr == 0) return false;
+      let st = stPtr as StructInfo;
+      return declHasMarkerInterface(prog, st.namePtr, st.nameLen, "Sync" as usize, 4);
+    }
+    return false;
+  }
+
+  checkThreadSpawnSendNode(prog: AstNode, node: AstNode?): void {
+    if (node == null) return;
+    let k = node.kind;
+    if (k == NodeKind.TypeNamed) return;
+    if (k == NodeKind.Call) {
+      let callee = node.left;
+      let isSpawn =
+        node.resolvedIdx == BUILTIN_THREAD_SPAWN ||
+        (
+          callee != null &&
+          callee.kind == NodeKind.Ident &&
+          callee.nameLen == 11 &&
+          bytesSliceEqual(callee.namePtr, callee.nameLen, "threadSpawn" as usize, 11)
+        );
+      if (isSpawn) {
+        let a0 = node.firstChild;
+        let a1 = a0.next if a0 != null else null;
+        let a2 = a1.next if a1 != null else null;
+        if (a2 != null) {
+          let argTy = a2.resolvedType;
+          if (argTy == TY_VOID) {
+            // If checkExprCall skipped setting resolvedIdx (ri=0), fallback-infer arg2's type.
+            argTy = this.checkExpr(a2);
+          }
+          let ok = false;
+          if (isTypedPtr(argTy)) {
+            let elemTy = ptrElemType(argTy);
+            if (isStructId(elemTy)) {
+              let stPtr = this.findStructById(elemTy - TY_STRUCT_BASE);
+              if (stPtr != 0) {
+                let st = stPtr as StructInfo;
+                if (declHasMarkerInterface(prog, st.namePtr, st.nameLen, "Sync" as usize, 4)) {
+                  ok = true;
+                }
+              }
+            }
+          } else {
+            ok = this.isTypeSend(prog, argTy);
+          }
+          if (!ok) {
+            emitNonSendSpawnError(this, a2, argTy);
+          }
+        }
+      }
+    }
+    this.checkThreadSpawnSendNode(prog, node.left);
+    this.checkThreadSpawnSendNode(prog, node.right);
+    this.checkThreadSpawnSendNode(prog, node.extra);
+    let ch = node.firstChild;
+    while (ch != null) {
+      this.checkThreadSpawnSendNode(prog, ch);
+      ch = ch.next;
+    }
+  }
+
+  checkThreadSpawnSend(prog: AstNode): void {
+    let decl = prog.firstChild;
+    while (decl != null) {
+      if (decl.kind == NodeKind.Fn && decl.right != null) {
+        this.checkThreadSpawnSendNode(prog, decl.right);
+      } else if (decl.kind == NodeKind.GlobalLet && decl.right != null) {
+        this.checkThreadSpawnSendNode(prog, decl.right);
+      } else if (decl.kind == NodeKind.ExprStmt && decl.left != null) {
+        this.checkThreadSpawnSendNode(prog, decl.left);
+      }
+      decl = decl.next;
+    }
   }
 
 }

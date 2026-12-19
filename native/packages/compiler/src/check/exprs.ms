@@ -96,6 +96,68 @@ const TARGET_PTR_SIZE: i32 = 4;
 
 import {} from "./builtins";
 
+function parseVariantFieldTagCheck(namePtr: usize, nameLen: i32): i32 {
+  if (nameLen < 5) return -1;
+  let b = namePtr as u8*;
+  if (b[0] != ('_' as u8) || b[1] != ('v' as u8)) return -1;
+  let i = 2;
+  let tag = 0;
+  let tagDigits = 0;
+  while (i < nameLen) {
+    let c = b[i] as i32;
+    if (c >= ('0' as i32) && c <= ('9' as i32)) {
+      tag = tag * 10 + (c - ('0' as i32));
+      tagDigits += 1;
+      i += 1;
+    } else {
+      break;
+    }
+  }
+  if (tagDigits == 0 || i >= nameLen || b[i] != ('_' as u8)) return -1;
+  i += 1;
+  let idxDigits = 0;
+  while (i < nameLen) {
+    let c = b[i] as i32;
+    if (c >= ('0' as i32) && c <= ('9' as i32)) {
+      idxDigits += 1;
+      i += 1;
+    } else {
+      return -1;
+    }
+  }
+  if (idxDigits == 0) return -1;
+  return tag;
+}
+
+function isTaggedEnumStructInfo(st: StructInfo): bool {
+  let fPtr = st.firstField;
+  if (fPtr == 0) return false;
+  let f0 = fPtr as FieldInfo;
+  if (!bytesSliceEqual(f0.namePtr, f0.nameLen, "tag" as usize, 3)) return false;
+  if (f0.typeId != TY_I32) return false;
+  let hasVariant = false;
+  let cur = f0.next;
+  while (cur != 0) {
+    let f = cur as FieldInfo;
+    if (parseVariantFieldTagCheck(f.namePtr, f.nameLen) < 0) return false;
+    hasVariant = true;
+    cur = f.next;
+  }
+  return hasVariant;
+}
+
+function isVboxCallOnIdent(rNode: AstNode?, idNode: AstNode): bool {
+  if (rNode == null || rNode.kind != NodeKind.Call) return false;
+  let cal = rNode.left;
+  if (cal == null || cal.kind != NodeKind.Ident) return false;
+  if (cal.nameLen <= 6 || !bytesSliceEqual(cal.namePtr + ((cal.nameLen - 6) as usize), 6, "__vbox" as usize, 6)) {
+    return false;
+  }
+  let arg = rNode.firstChild;
+  if (arg == null || arg.next != null || arg.kind != NodeKind.Ident) return false;
+  return bytesSliceEqual(arg.namePtr, arg.nameLen, idNode.namePtr, idNode.nameLen);
+}
+
 function isNullLitExpr(n: AstNode): bool {
   if (n.kind == NodeKind.Null) return true;
   if (n.kind == NodeKind.Int && n.intVal == 0 && ((n.intVal64 as i32) != 0 || n.intVal64 == (0 as i64))) return true;
@@ -1316,6 +1378,23 @@ export extend CheckContext {
     if (condNode != null && condTy != TY_ERROR && (condTy == TY_VOID || condTy == TY_STR || isStructId(condTy))) {
       checkErrorCode(condNode, CheckError.TypeMismatch, TY_BOOL, condTy);
     }
+    let vboxNonNullGuard = false;
+    if (condNode != null && condNode.kind == NodeKind.Binary && condNode.op == TK_NEQ) {
+      let cl = condNode.left;
+      let cr = condNode.right;
+      let guardId: AstNode? = null;
+      if (cl != null && cr != null && cl.kind == NodeKind.Ident && isNullLitExpr(cr)) {
+        guardId = cl;
+      } else if (cl != null && cr != null && cr.kind == NodeKind.Ident && isNullLitExpr(cl)) {
+        guardId = cr;
+      }
+      if (guardId != null && isVboxCallOnIdent(node.right, guardId)) {
+        let gLPtr = this.findLocal(guardId.namePtr, guardId.nameLen);
+        if (gLPtr != 0 && !isNullableType((gLPtr as LocalInfo).typeId)) {
+          vboxNonNullGuard = true;
+        }
+      }
+    }
     let nSnap = 0;
     let curLoc = this.firstLocal;
     while (curLoc != 0) {
@@ -1400,7 +1479,11 @@ export extend CheckContext {
       tt != TY_NULL &&
       (isStructId(utt) || isPtrType(utt) || isNullableType(utt) || utt == TY_STR || utt == TY_I32 || utt == TY_I64 || utt == TY_F64 || utt == TY_BOOL || utt == TY_U32 || utt == TY_U8 || utt == TY_U64 || utt == TY_F32)
     ) {
-      resTy = makeNullableType(tt);
+      if (vboxNonNullGuard && !isNullableType(tt)) {
+        resTy = tt;
+      } else {
+        resTy = makeNullableType(tt);
+      }
     } else if (
       tt == TY_I32 &&
       (isStructId(uet) || isPtrType(uet)) &&
@@ -2027,9 +2110,35 @@ export extend CheckContext {
         (st.nameLen >= 2 && (st.namePtr as u8*)[0] == ('_' as u8) && (st.namePtr as u8*)[1] == ('_' as u8)) ||
         (st.nameLen >= 8 && bytesSliceEqual(st.namePtr + ((st.nameLen - 8) as usize), 8, "__Future" as usize, 8));
       if (!this.inSymBlock && !isSynthetic) {
+        let isTaggedEnum = isTaggedEnumStructInfo(st);
+        let activeTag = -1;
+        if (isTaggedEnum) {
+          let tp = node.firstChild;
+          while (tp != null) {
+            let tpr = tp.right;
+            if (tp.kind == NodeKind.Prop && tpr != null) {
+              if (bytesSliceEqual(tp.namePtr, tp.nameLen, "tag" as usize, 3) && tpr.kind == NodeKind.Int) {
+                activeTag = tpr.intVal;
+                break;
+              }
+              let pt = parseVariantFieldTagCheck(tp.namePtr, tp.nameLen);
+              if (pt >= 0 && activeTag < 0) {
+                activeTag = pt;
+              }
+            }
+            tp = tp.next;
+          }
+        }
         let cfPtr = st.firstField;
         while (cfPtr != 0) {
           let cf = (cfPtr as FieldInfo);
+          if (isTaggedEnum) {
+            let fTag = parseVariantFieldTagCheck(cf.namePtr, cf.nameLen);
+            if (fTag >= 0 && (activeTag < 0 || fTag != activeTag)) {
+              cfPtr = cf.next;
+              continue;
+            }
+          }
           let fNom = cf.nominalTypeId if cf.nominalTypeId != 0 else cf.typeId;
           let uF = this.unwrapNewtype(fNom);
           let reqInit = false;
@@ -2531,8 +2640,17 @@ export extend CheckContext {
       if (!this.inSymBlock) this.invalidateAllNarrowedPaths();
       this.argTypesTop = savedArgTop;
       node.resolvedIdx = fnInfo.wasmIdx;
-      node.resolvedType = this.unwrapPhysicalType(fnInfo.retType);
-      return fnInfo.retType;
+      let effRetTy = fnInfo.retType;
+      if (
+        cl > 6 &&
+        fnInfo.paramCount == 1 &&
+        isNullableType(effRetTy) &&
+        bytesSliceEqual(cp + ((cl - 6) as usize), 6, "__vbox" as usize, 6)
+      ) {
+        effRetTy = unwrapNullable(effRetTy);
+      }
+      node.resolvedType = this.unwrapPhysicalType(effRetTy);
+      return effRetTy;
     }
     if (callee.kind == NodeKind.Member) {
       let lhs = callee.left;

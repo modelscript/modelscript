@@ -34,6 +34,13 @@ import {
   makeTypeView,
   newNode,
 } from "../ir/ast";
+import {
+  MAX_AST_VISIT_DEPTH,
+  nodeHasExprExtraChild,
+  nodeHasExprLeftChild,
+  nodeHasExprRightChild,
+  nodeHasFirstChildList,
+} from "../ir/visit";
 import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
 
 class MethodEntry {
@@ -431,7 +438,7 @@ class VirtualDispatchPass {
   }
 
   private scanPolyCandidatesInNode(n: AstNode?, depth: i32): void {
-    if (n == null || depth > 200) return;
+    if (n == null || depth > MAX_AST_VISIT_DEPTH) return;
     let k = n.kind;
     if (k == NodeKind.Is) {
       let cls = this.targetClassFromTypeNode(n.typeNode);
@@ -455,15 +462,15 @@ class VirtualDispatchPass {
     } else if (this.isSuperMemberCall(n)) {
       this.hasSuperCalls = 1;
     }
-    if (n.left != null) this.scanPolyCandidatesInNode(n.left, depth + 1);
-    if (n.right != null) this.scanPolyCandidatesInNode(n.right, depth + 1);
-    if ((k == NodeKind.If || k == NodeKind.For || k == NodeKind.Ternary) && n.extra != null) {
-      this.scanPolyCandidatesInNode(n.extra, depth + 1);
-    }
-    let ch = n.firstChild;
-    while (ch != null) {
-      this.scanPolyCandidatesInNode(ch, depth + 1);
-      ch = ch.next;
+    if (nodeHasExprLeftChild(k) && n.left != null) this.scanPolyCandidatesInNode(n.left, depth + 1);
+    if (nodeHasExprRightChild(k) && n.right != null) this.scanPolyCandidatesInNode(n.right, depth + 1);
+    if (nodeHasExprExtraChild(k) && n.extra != null) this.scanPolyCandidatesInNode(n.extra, depth + 1);
+    if (nodeHasFirstChildList(k)) {
+      let ch = n.firstChild;
+      while (ch != null) {
+        this.scanPolyCandidatesInNode(ch, depth + 1);
+        ch = ch.next;
+      }
     }
   }
 
@@ -512,7 +519,8 @@ class VirtualDispatchPass {
   }
 
   private scanSuperNeedsThis(owner: ClassInfo, n: AstNode?, depth: i32): bool {
-    if (n == null || depth > 200) return false;
+    if (n == null || depth > MAX_AST_VISIT_DEPTH) return false;
+    let k = n.kind;
     if (this.isSuperMemberCall(n)) {
       let callee = n.left;
       let parent = owner.parent;
@@ -524,15 +532,15 @@ class VirtualDispatchPass {
         }
       }
     }
-    if (this.scanSuperNeedsThis(owner, n.left, depth + 1)) return true;
-    if (this.scanSuperNeedsThis(owner, n.right, depth + 1)) return true;
-    if ((n.kind == NodeKind.If || n.kind == NodeKind.For || n.kind == NodeKind.Ternary) && n.extra != null) {
-      if (this.scanSuperNeedsThis(owner, n.extra, depth + 1)) return true;
-    }
-    let ch = n.firstChild;
-    while (ch != null) {
-      if (this.scanSuperNeedsThis(owner, ch, depth + 1)) return true;
-      ch = ch.next;
+    if (nodeHasExprLeftChild(k) && this.scanSuperNeedsThis(owner, n.left, depth + 1)) return true;
+    if (nodeHasExprRightChild(k) && this.scanSuperNeedsThis(owner, n.right, depth + 1)) return true;
+    if (nodeHasExprExtraChild(k) && this.scanSuperNeedsThis(owner, n.extra, depth + 1)) return true;
+    if (nodeHasFirstChildList(k)) {
+      let ch = n.firstChild;
+      while (ch != null) {
+        if (this.scanSuperNeedsThis(owner, ch, depth + 1)) return true;
+        ch = ch.next;
+      }
     }
     return false;
   }
@@ -562,7 +570,8 @@ class VirtualDispatchPass {
   }
 
   private validateSuperCallsInvalid(n: AstNode?, depth: i32): void {
-    if (n == null || depth > 200) return;
+    if (n == null || depth > MAX_AST_VISIT_DEPTH) return;
+    let k = n.kind;
     if (this.isSuperMemberCall(n)) {
       diagErrorAtFileId(
         n.fileId,
@@ -572,30 +581,31 @@ class VirtualDispatchPass {
       );
       return;
     }
-    if (n.left != null) this.validateSuperCallsInvalid(n.left, depth + 1);
-    if (n.right != null) this.validateSuperCallsInvalid(n.right, depth + 1);
-    if ((n.kind == NodeKind.If || n.kind == NodeKind.For || n.kind == NodeKind.Ternary) && n.extra != null) {
-      this.validateSuperCallsInvalid(n.extra, depth + 1);
-    }
-    let ch = n.firstChild;
-    while (ch != null) {
-      this.validateSuperCallsInvalid(ch, depth + 1);
-      ch = ch.next;
+    if (nodeHasExprLeftChild(k) && n.left != null) this.validateSuperCallsInvalid(n.left, depth + 1);
+    if (nodeHasExprRightChild(k) && n.right != null) this.validateSuperCallsInvalid(n.right, depth + 1);
+    if (nodeHasExprExtraChild(k) && n.extra != null) this.validateSuperCallsInvalid(n.extra, depth + 1);
+    if (nodeHasFirstChildList(k)) {
+      let ch = n.firstChild;
+      while (ch != null) {
+        this.validateSuperCallsInvalid(ch, depth + 1);
+        ch = ch.next;
+      }
     }
   }
 
   private rewriteSuperCallsInNode(owner: ClassInfo, selfName: StringView, n: AstNode?, depth: i32): void {
-    if (n == null || depth > 200) return;
-    if (n.left != null) this.rewriteSuperCallsInNode(owner, selfName, n.left, depth + 1);
-    if (n.right != null) this.rewriteSuperCallsInNode(owner, selfName, n.right, depth + 1);
-    if ((n.kind == NodeKind.If || n.kind == NodeKind.For || n.kind == NodeKind.Ternary) && n.extra != null) {
-      this.rewriteSuperCallsInNode(owner, selfName, n.extra, depth + 1);
-    }
-    let ch = n.firstChild;
-    while (ch != null) {
-      let nxt = ch.next;
-      this.rewriteSuperCallsInNode(owner, selfName, ch, depth + 1);
-      ch = nxt;
+    if (n == null || depth > MAX_AST_VISIT_DEPTH) return;
+    let k = n.kind;
+    if (nodeHasExprLeftChild(k) && n.left != null) this.rewriteSuperCallsInNode(owner, selfName, n.left, depth + 1);
+    if (nodeHasExprRightChild(k) && n.right != null) this.rewriteSuperCallsInNode(owner, selfName, n.right, depth + 1);
+    if (nodeHasExprExtraChild(k) && n.extra != null) this.rewriteSuperCallsInNode(owner, selfName, n.extra, depth + 1);
+    if (nodeHasFirstChildList(k)) {
+      let ch = n.firstChild;
+      while (ch != null) {
+        let nxt = ch.next;
+        this.rewriteSuperCallsInNode(owner, selfName, ch, depth + 1);
+        ch = nxt;
+      }
     }
     if (this.isSuperMemberCall(n)) {
       let callee = n.left;
@@ -1058,7 +1068,7 @@ class VirtualDispatchPass {
   }
 
   private walkBlock(curFn: AstNode?, blk: AstNode, depth: i32): void {
-    if (depth > 200) return;
+    if (depth > MAX_AST_VISIT_DEPTH) return;
     this.scopeDepth += 1;
     let cur = blk.firstChild;
     while (cur != null) {
@@ -1107,7 +1117,7 @@ class VirtualDispatchPass {
   }
 
   private walkNode(curFn: AstNode?, n: AstNode?, depth: i32): void {
-    if (n == null || depth > 200) return;
+    if (n == null || depth > MAX_AST_VISIT_DEPTH) return;
     let k = n.kind;
     if (k == NodeKind.Block) {
       this.walkBlock(curFn, n, depth);
@@ -1144,10 +1154,10 @@ class VirtualDispatchPass {
       return;
     }
 
-    if (n.left != null) this.walkNode(curFn, n.left, depth + 1);
-    if (n.right != null) this.walkNode(curFn, n.right, depth + 1);
-    if (n.firstChild != null) this.walkNodeList(curFn, n.firstChild, depth + 1);
-    if (n.extra != null && (k == NodeKind.If || k == NodeKind.Ternary)) {
+    if (nodeHasExprLeftChild(k) && n.left != null) this.walkNode(curFn, n.left, depth + 1);
+    if (nodeHasExprRightChild(k) && n.right != null) this.walkNode(curFn, n.right, depth + 1);
+    if (nodeHasFirstChildList(k) && n.firstChild != null) this.walkNodeList(curFn, n.firstChild, depth + 1);
+    if (nodeHasExprExtraChild(k) && n.extra != null) {
       this.walkNode(curFn, n.extra, depth + 1);
     }
 

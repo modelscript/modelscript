@@ -20,10 +20,15 @@ function checkPositive(n: i32): void throws Error {
 
 function withErrDefer(fail: bool): i32 throws Error {
   gLog = 0;
-  defer gLog += 1;
-  errdefer gLog += 10;
-  if (fail) throw Error.new(ERROR_KIND_INVALID_INPUT, 3);
-  return 42;
+  try {
+    if (fail) throw Error.new(ERROR_KIND_INVALID_INPUT, 3);
+    return 42;
+  } catch (e) {
+    gLog += 10;
+    throw e;
+  } finally {
+    gLog += 1;
+  }
 }
 
 interface Reader {

@@ -111,12 +111,13 @@ async function awaitInTryExplicitThrow(shouldThrow: bool): i32 {
 
 async function awaitWithDefer(early: bool): i32 {
   gCleanupLog = 0;
-  {
-    defer { gCleanupLog += 10; };
+  try {
     let v = await delayed(42);
     if (early) return v;
     gCleanupLog += 1;
     return v + 1;
+  } finally {
+    gCleanupLog += 10;
   }
 }
 

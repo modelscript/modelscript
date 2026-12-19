@@ -6,6 +6,7 @@
 // `new<Alloc> T(a, b)` allocates via `Alloc_allocate(sizeof(T))`, supporting zero-overhead static allocator
 // policies (`Arena`, `Scratch`, `Heap`, kernel slabs/pages, etc.).
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { StringView } from "@modelscript/std/text/string-view";
 import {
   AstNode,
@@ -21,9 +22,10 @@ import {
   makeTypeView,
   newNode,
 } from "../ir/ast";
+import { cloneAstTree } from "../ir/clone";
 import { freshIndexedName, joinName } from "../ir/names";
 import { diagErrorAtFileIdSpan } from "../diag";
-import { TK_NEQ } from "../parse/tokens";
+import { TK_EQ, TK_NEQ, TK_STAR } from "../parse/tokens";
 import { getPkgTarget } from "../module/package";
 import {
   ALLOC_TIER_HEAP,
@@ -36,10 +38,229 @@ import {
 } from "./alloc-analysis";
 import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
 
+function stripModPrefixView(sv: StringView): StringView {
+  if (sv.len >= 4 && sv.data[0] == 95u8 && sv.data[1] == 109u8) { // "_m"
+    let i: isize = 2;
+    while (i < sv.len && sv.data[i] >= 48u8 && sv.data[i] <= 57u8) i += 1;
+    if (i > 2 && i < sv.len && sv.data[i] == 95u8) {
+      return sv.slice(i + 1, sv.len);
+    }
+  }
+  return sv;
+}
+
+function unwrapOptType(ty: AstNode?): AstNode? {
+  if (ty != null && ty.kind == NodeKind.TypeNamed && ty.firstChild != null && ty.hasName(StringView.fromCString("opt" as usize))) {
+    return ty.firstChild;
+  }
+  return ty;
+}
+
+function appendMangledTypeName(buf: ByteBuffer, ty: AstNode): void {
+  buf.writeBytes(ty.namePtr as u8*, ty.nameLen as isize);
+  let ch = ty.firstChild;
+  while (ch != null) {
+    buf.writeString("__" as u8*);
+    appendMangledTypeName(buf, ch);
+    ch = ch.next;
+  }
+}
+
+function resolveTypeNameFromNode(ty: AstNode): StringView {
+  if (ty.firstChild == null) return ty.nameView();
+  let buf = new ByteBuffer(64);
+  appendMangledTypeName(buf, ty);
+  return buf.toView();
+}
+
+function isTypeOrIdentNode(ty: AstNode?): bool {
+  return ty != null && (ty.kind == NodeKind.TypeNamed || ty.kind == NodeKind.Ident);
+}
+
+function isStringViewTypeNode(ty: AstNode?): bool {
+  if (!isTypeOrIdentNode(ty) || ty == null || ty.firstChild != null || ty.nameLen <= 0) return false;
+  let stripped = stripModPrefixView(ty.nameView());
+  return stripped.equals(StringView.fromCString("StringView" as usize));
+}
+
+function isU8PtrTypeNode(ty: AstNode?): bool {
+  if (!isTypeOrIdentNode(ty) || ty == null || ty.firstChild == null) return false;
+  if (!ty.hasName(StringView.fromCString("ptr" as usize))) return false;
+  let inner = ty.firstChild;
+  return isTypeOrIdentNode(inner) && inner != null && inner.firstChild == null && inner.hasName(StringView.fromCString("u8" as usize));
+}
+
+function isIntPrimTypeNode(ty: AstNode?): bool {
+  if (!isTypeOrIdentNode(ty) || ty == null || ty.firstChild != null || ty.nameLen <= 0) return false;
+  let nm = ty.nameView();
+  return (
+    nm.equals(StringView.fromCString("i8" as usize)) ||
+    nm.equals(StringView.fromCString("i16" as usize)) ||
+    nm.equals(StringView.fromCString("i32" as usize)) ||
+    nm.equals(StringView.fromCString("i64" as usize)) ||
+    nm.equals(StringView.fromCString("u8" as usize)) ||
+    nm.equals(StringView.fromCString("u16" as usize)) ||
+    nm.equals(StringView.fromCString("u32" as usize)) ||
+    nm.equals(StringView.fromCString("u64" as usize)) ||
+    nm.equals(StringView.fromCString("isize" as usize)) ||
+    nm.equals(StringView.fromCString("usize" as usize))
+  );
+}
+
+function isNumericPrimTypeNode(ty: AstNode?): bool {
+  if (isIntPrimTypeNode(ty)) return true;
+  if (!isTypeOrIdentNode(ty) || ty == null || ty.firstChild != null || ty.nameLen <= 0) return false;
+  let nm = ty.nameView();
+  return nm.equals(StringView.fromCString("f32" as usize)) || nm.equals(StringView.fromCString("f64" as usize));
+}
+
+function isValidIntKey(ptr: usize, len: i32): bool {
+  if (len <= 0) return false;
+  let b = ptr as u8*;
+  let i = 0;
+  if (b[0] == ('-' as u8)) {
+    if (len == 1) return false;
+    i = 1;
+  }
+  while (i < len) {
+    let c = b[i] as i32;
+    if (c < ('0' as i32) || c > ('9' as i32)) return false;
+    i += 1;
+  }
+  return true;
+}
+
+function parseIntKey(ptr: usize, len: i32): i64 {
+  let b = ptr as u8*;
+  let i = 0;
+  let neg = false;
+  if (len > 0 && b[0] == ('-' as u8)) {
+    neg = true;
+    i = 1;
+  }
+  let v: i64 = 0;
+  while (i < len) {
+    v = v * (10 as i64) + ((b[i] as i32 - ('0' as i32)) as i64);
+    i += 1;
+  }
+  if (neg) v = -v;
+  return v;
+}
+
+function makeStringViewLit(svTypeName: StringView, bytesPtr: usize, bytesLen: i32, fileId: i32, line: i32, col: i32): AstNode {
+  let sNode = newNode(NodeKind.Str, line, col);
+  sNode.fileId = fileId;
+  sNode.namePtr = bytesPtr;
+  sNode.nameLen = bytesLen;
+
+  let ptrTy = makeType("ptr" as usize, 3, line, col);
+  appendChild(ptrTy, makeType("u8" as usize, 2, line, col));
+  let castN = newNode(NodeKind.Cast, line, col);
+  castN.fileId = fileId;
+  castN.left = sNode;
+  castN.typeNode = ptrTy;
+
+  let pData = newNode(NodeKind.Prop, line, col);
+  pData.fileId = fileId;
+  pData.namePtr = "data" as usize;
+  pData.nameLen = 4;
+  pData.right = castN;
+
+  let pLen = newNode(NodeKind.Prop, line, col);
+  pLen.fileId = fileId;
+  pLen.namePtr = "len" as usize;
+  pLen.nameLen = 3;
+  pLen.right = makeInt(bytesLen, line, col);
+
+  let rec = newNode(NodeKind.RecordLit, line, col);
+  rec.fileId = fileId;
+  rec.left = makeIdentView(svTypeName, line, col);
+  appendChild(rec, pData);
+  appendChild(rec, pLen);
+  return rec;
+}
+
+function coerceStrIfStringView(expr: AstNode, expectedTy: AstNode): void {
+  if (expr.kind != NodeKind.Str || !isStringViewTypeNode(expectedTy)) return;
+  let line = expr.line;
+  let col = expr.col;
+  let fileId = expr.fileId;
+  let bytesPtr = expr.namePtr;
+  let bytesLen = expr.nameLen;
+
+  let sCopy = newNode(NodeKind.Str, line, col);
+  sCopy.fileId = fileId;
+  sCopy.namePtr = bytesPtr;
+  sCopy.nameLen = bytesLen;
+
+  let ptrTy = makeType("ptr" as usize, 3, line, col);
+  appendChild(ptrTy, makeType("u8" as usize, 2, line, col));
+  let castN = newNode(NodeKind.Cast, line, col);
+  castN.fileId = fileId;
+  castN.left = sCopy;
+  castN.typeNode = ptrTy;
+
+  let pData = newNode(NodeKind.Prop, line, col);
+  pData.fileId = fileId;
+  pData.namePtr = "data" as usize;
+  pData.nameLen = 4;
+  pData.right = castN;
+
+  let pLen = newNode(NodeKind.Prop, line, col);
+  pLen.fileId = fileId;
+  pLen.namePtr = "len" as usize;
+  pLen.nameLen = 3;
+  pLen.right = makeInt(bytesLen, line, col);
+
+  expr.kind = NodeKind.RecordLit;
+  expr.op = 0;
+  expr.left = makeIdentView(expectedTy.nameView(), line, col);
+  expr.right = null;
+  expr.extra = null;
+  expr.namePtr = 0;
+  expr.nameLen = 0;
+  expr.firstChild = null;
+  appendChild(expr, pData);
+  appendChild(expr, pLen);
+}
+
+function hasSpreadChild(node: AstNode): bool {
+  let c = node.firstChild;
+  while (c != null) {
+    if (c.kind == NodeKind.Spread) return true;
+    c = c.next;
+  }
+  return false;
+}
+
+function allPropChildren(node: AstNode): bool {
+  let c = node.firstChild;
+  while (c != null) {
+    if (c.kind != NodeKind.Prop || c.right == null) return false;
+    c = c.next;
+  }
+  return true;
+}
+
+function makeSizeofTypeNode(ty: AstNode, line: i32, col: i32): AstNode {
+  let szCall = makeCall(makeIdent("sizeof" as usize, 6, line, col), line, col);
+  if (ty.kind == NodeKind.TypeNamed && ty.firstChild != null && ty.hasName(StringView.fromCString("ptr" as usize))) {
+    appendChild(szCall, makeIdent("usize" as usize, 5, line, col));
+  } else {
+    appendChild(szCall, makeIdentView(ty.nameView(), line, col));
+  }
+  return szCall;
+}
+
 class BaseClassEntry {
   subName: StringView;
   baseName: StringView;
   next: BaseClassEntry?;
+}
+
+class BlockStackEntry {
+  blk: AstNode;
+  prev: BlockStackEntry?;
 }
 
 class NewExprPass {
@@ -47,12 +268,49 @@ class NewExprPass {
   private counter: i32;
   private baseClasses: BaseClassEntry?;
   private curBaseCtor: StringView;
+  private blockStack: BlockStackEntry?;
 
   constructor(prog: AstNode) {
     this.prog = prog;
     this.counter = 0;
     this.baseClasses = null;
     this.curBaseCtor = StringView.new(0, 0);
+    this.blockStack = null;
+  }
+
+  private findHoistedArrayElemLet(namePtr: usize, nameLen: i32): AstNode? {
+    if (nameLen < 6 || !bytesSliceEqual(namePtr, 5, "_ael_" as usize, 5)) return null;
+    let cur = this.blockStack;
+    while (cur != null) {
+      let s = cur.blk.firstChild;
+      while (s != null) {
+        if (
+          s.kind == NodeKind.Let &&
+          s.typeNode == null &&
+          s.right != null &&
+          bytesSliceEqual(s.namePtr, s.nameLen, namePtr, nameLen)
+        ) {
+          return s;
+        }
+        s = s.next;
+      }
+      cur = cur.prev;
+    }
+    return null;
+  }
+
+  private lowerElemOrHoisted(curFn: AstNode?, el: AstNode, elemTy: AstNode, depth: i32): void {
+    if (el.kind == NodeKind.Ident) {
+      let letStmt = this.findHoistedArrayElemLet(el.namePtr, el.nameLen);
+      let lr = letStmt.right if letStmt != null else null;
+      if (lr != null) {
+        this.tryLowerCollectionLit(curFn, lr, elemTy, depth + 1);
+        coerceStrIfStringView(lr, elemTy);
+        return;
+      }
+    }
+    this.tryLowerCollectionLit(curFn, el, elemTy, depth + 1);
+    coerceStrIfStringView(el, elemTy);
   }
 
   private collectBaseClasses(): void {
@@ -122,6 +380,555 @@ class NewExprPass {
     return freshIndexedName(StringView.fromCString("__new" as usize), idx);
   }
 
+  private makeDefaultAllocCall(n: AstNode, szCall: AstNode): AstNode {
+    let line = n.line;
+    let col = n.col;
+    if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, "DefaultAllocator_allocate" as usize, 25) != null) {
+      let ac = makeCall(makeIdent("DefaultAllocator_allocate" as usize, 25, line, col), line, col);
+      appendChild(ac, szCall);
+      return ac;
+    }
+    let target = getPkgTarget();
+    let isFreestanding = target.equals(StringView.fromCString("freestanding" as usize)) || target.equals(StringView.fromCString("kernel" as usize));
+    if (isFreestanding) {
+      diagErrorAtFileIdSpan(
+        n.fileId,
+        line,
+        col,
+        n.endLine,
+        n.endCol,
+        StringView.fromCString("plain 'new' is disabled on freestanding/kernel targets; use 'new<Allocator> Type(...)'" as usize)
+      );
+    }
+    let ac = makeCall(makeIdent("alloc" as usize, 5, line, col), line, col);
+    appendChild(ac, szCall);
+    return ac;
+  }
+
+  private hasDefaultAllocFn(): bool {
+    if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, "DefaultAllocator_allocate" as usize, 25) != null) {
+      return true;
+    }
+    return findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, "alloc" as usize, 5) != null;
+  }
+
+  private findFieldTypeNode(decl: AstNode, namePtr: usize, nameLen: i32): AstNode? {
+    let c = decl.firstChild;
+    while (c != null) {
+      if (c.kind == NodeKind.Field && c.typeNode != null && bytesSliceEqual(c.namePtr, c.nameLen, namePtr, nameLen)) {
+        return c.typeNode;
+      }
+      c = c.next;
+    }
+    return null;
+  }
+
+  private emitNewCollectionIntoBlock(blk: AstNode, typeName: StringView, initCap: i32, siteNode: AstNode): StringView {
+    let line = siteNode.line;
+    let col = siteNode.col;
+    let szCall = makeCall(makeIdent("sizeof" as usize, 6, line, col), line, col);
+    appendChild(szCall, makeIdentView(typeName, line, col));
+    let allocCall = this.makeDefaultAllocCall(siteNode, szCall);
+    let castNode = newNode(NodeKind.Cast, line, col);
+    castNode.fileId = siteNode.fileId;
+    castNode.left = allocCall;
+    castNode.typeNode = makeTypeView(typeName, line, col);
+
+    let tmp = this.freshTmpName();
+    let letNode = makeLetView(tmp, castNode, line, col);
+    letNode.fileId = siteNode.fileId;
+    letNode.typeNode = makeTypeView(typeName, line, col);
+    appendChild(blk, letNode);
+
+    let ctorName = joinName(typeName, StringView.fromCString("_constructor" as usize));
+    if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, ctorName.data as usize, ctorName.len as i32) != null) {
+      let ctorCall = makeCall(makeIdentView(ctorName, line, col), line, col);
+      ctorCall.fileId = siteNode.fileId;
+      appendChild(ctorCall, makeIdentView(tmp, line, col));
+      appendChild(ctorCall, makeInt(initCap, line, col));
+      let ctorStmt = newNode(NodeKind.ExprStmt, line, col);
+      ctorStmt.fileId = siteNode.fileId;
+      ctorStmt.left = ctorCall;
+      appendChild(blk, ctorStmt);
+    }
+    return tmp;
+  }
+
+  private lowerArrayLitAsVector(
+    curFn: AstNode?,
+    n: AstNode,
+    typeName: StringView,
+    pushFnName: StringView,
+    elemTy: AstNode,
+    depth: i32
+  ): void {
+    let line = n.line;
+    let col = n.col;
+    let fileId = n.fileId;
+    let firstElem = n.firstChild;
+    let count = 0;
+    let cntCur = firstElem;
+    while (cntCur != null) {
+      count += 1;
+      cntCur = cntCur.next;
+    }
+
+    let blk = makeBlock(line, col);
+    blk.fileId = fileId;
+    let tmp = this.emitNewCollectionIntoBlock(blk, typeName, count, n);
+
+    let el = firstElem;
+    while (el != null) {
+      let nextEl = el.next;
+      el.next = null;
+      this.lowerElemOrHoisted(curFn, el, elemTy, depth);
+      let pushCall = makeCall(makeIdentView(pushFnName, el.line, el.col), el.line, el.col);
+      pushCall.fileId = el.fileId;
+      appendChild(pushCall, makeIdentView(tmp, el.line, el.col));
+      appendChild(pushCall, el);
+      let es = newNode(NodeKind.ExprStmt, el.line, el.col);
+      es.fileId = el.fileId;
+      es.left = pushCall;
+      appendChild(blk, es);
+      el = nextEl;
+    }
+    appendChild(blk, makeIdentView(tmp, line, col));
+
+    n.kind = NodeKind.Block;
+    n.op = 0;
+    n.left = null;
+    n.right = null;
+    n.extra = null;
+    n.typeNode = null;
+    n.firstChild = blk.firstChild;
+  }
+
+  private lowerArrayLitAsSlice(
+    curFn: AstNode?,
+    n: AstNode,
+    typeName: StringView,
+    elemTy: AstNode,
+    depth: i32
+  ): void {
+    let line = n.line;
+    let col = n.col;
+    let fileId = n.fileId;
+    let firstElem = n.firstChild;
+    let count = 0;
+    let cntCur = firstElem;
+    while (cntCur != null) {
+      count += 1;
+      cntCur = cntCur.next;
+    }
+
+    let ptrTy = makeType("ptr" as usize, 3, line, col);
+    appendChild(ptrTy, cloneAstTree(elemTy, 0));
+
+    if (count == 0) {
+      let nullCast = newNode(NodeKind.Cast, line, col);
+      nullCast.fileId = fileId;
+      nullCast.left = newNode(NodeKind.Null, line, col);
+      nullCast.typeNode = ptrTy;
+
+      let pData = newNode(NodeKind.Prop, line, col);
+      pData.fileId = fileId;
+      pData.namePtr = "data" as usize;
+      pData.nameLen = 4;
+      pData.right = nullCast;
+
+      let pLen = newNode(NodeKind.Prop, line, col);
+      pLen.fileId = fileId;
+      pLen.namePtr = "len" as usize;
+      pLen.nameLen = 3;
+      pLen.right = makeInt(0, line, col);
+
+      n.kind = NodeKind.RecordLit;
+      n.op = 0;
+      n.left = makeIdentView(typeName, line, col);
+      n.right = null;
+      n.extra = null;
+      n.typeNode = null;
+      n.firstChild = null;
+      appendChild(n, pData);
+      appendChild(n, pLen);
+      return;
+    }
+
+    if (this.hasDefaultAllocFn()) {
+      let szExpr = makeSizeofTypeNode(elemTy, line, col);
+      let byteLenExpr = szExpr;
+      if (count != 1) {
+        let mulN = newNode(NodeKind.Binary, line, col);
+        mulN.fileId = fileId;
+        mulN.op = TK_STAR;
+        mulN.left = makeInt(count, line, col);
+        mulN.right = szExpr;
+        byteLenExpr = mulN;
+      }
+      let allocCall = this.makeDefaultAllocCall(n, byteLenExpr);
+      let castNode = newNode(NodeKind.Cast, line, col);
+      castNode.fileId = fileId;
+      castNode.left = allocCall;
+      castNode.typeNode = ptrTy;
+
+      let tmp = this.freshTmpName();
+      let letNode = makeLetView(tmp, castNode, line, col);
+      letNode.fileId = fileId;
+      letNode.typeNode = cloneAstTree(ptrTy, 0);
+
+      let blk = makeBlock(line, col);
+      blk.fileId = fileId;
+      appendChild(blk, letNode);
+
+      let el = firstElem;
+      let idx = 0;
+      while (el != null) {
+        let nextEl = el.next;
+        el.next = null;
+        this.lowerElemOrHoisted(curFn, el, elemTy, depth);
+        let idxNode = newNode(NodeKind.Index, el.line, el.col);
+        idxNode.fileId = el.fileId;
+        idxNode.left = makeIdentView(tmp, el.line, el.col);
+        idxNode.right = makeInt(idx, el.line, el.col);
+        let assignNode = newNode(NodeKind.Assign, el.line, el.col);
+        assignNode.fileId = el.fileId;
+        assignNode.op = TK_EQ;
+        assignNode.left = idxNode;
+        assignNode.right = el;
+        let es = newNode(NodeKind.ExprStmt, el.line, el.col);
+        es.fileId = el.fileId;
+        es.left = assignNode;
+        appendChild(blk, es);
+        el = nextEl;
+        idx += 1;
+      }
+
+      let pData = newNode(NodeKind.Prop, line, col);
+      pData.fileId = fileId;
+      pData.namePtr = "data" as usize;
+      pData.nameLen = 4;
+      pData.right = makeIdentView(tmp, line, col);
+
+      let pLen = newNode(NodeKind.Prop, line, col);
+      pLen.fileId = fileId;
+      pLen.namePtr = "len" as usize;
+      pLen.nameLen = 3;
+      pLen.right = makeInt(count, line, col);
+
+      let rec = newNode(NodeKind.RecordLit, line, col);
+      rec.fileId = fileId;
+      rec.left = makeIdentView(typeName, line, col);
+      appendChild(rec, pData);
+      appendChild(rec, pLen);
+      appendChild(blk, rec);
+
+      n.kind = NodeKind.Block;
+      n.op = 0;
+      n.left = null;
+      n.right = null;
+      n.extra = null;
+      n.typeNode = null;
+      n.firstChild = blk.firstChild;
+      return;
+    }
+
+    // Standalone file without `alloc` imported: keep ArrayLit so emit uses its bump allocator fallback.
+    let arrCopy = newNode(NodeKind.ArrayLit, line, col);
+    arrCopy.fileId = fileId;
+    let isNonI32Num = isNumericPrimTypeNode(elemTy) && !elemTy.hasName(StringView.fromCString("i32" as usize));
+    let el = firstElem;
+    while (el != null) {
+      let nextEl = el.next;
+      el.next = null;
+      this.lowerElemOrHoisted(curFn, el, elemTy, depth);
+      if (isNonI32Num && (el.kind == NodeKind.Int || el.kind == NodeKind.Float)) {
+        let eCast = newNode(NodeKind.Cast, el.line, el.col);
+        eCast.fileId = el.fileId;
+        eCast.left = el;
+        eCast.typeNode = cloneAstTree(elemTy, 0);
+        appendChild(arrCopy, eCast);
+      } else {
+        appendChild(arrCopy, el);
+      }
+      el = nextEl;
+    }
+    let arrCast = newNode(NodeKind.Cast, line, col);
+    arrCast.fileId = fileId;
+    arrCast.left = arrCopy;
+    arrCast.typeNode = ptrTy;
+
+    let pData = newNode(NodeKind.Prop, line, col);
+    pData.fileId = fileId;
+    pData.namePtr = "data" as usize;
+    pData.nameLen = 4;
+    pData.right = arrCast;
+
+    let pLen = newNode(NodeKind.Prop, line, col);
+    pLen.fileId = fileId;
+    pLen.namePtr = "len" as usize;
+    pLen.nameLen = 3;
+    pLen.right = makeInt(count, line, col);
+
+    n.kind = NodeKind.RecordLit;
+    n.op = 0;
+    n.left = makeIdentView(typeName, line, col);
+    n.right = null;
+    n.extra = null;
+    n.typeNode = null;
+    n.firstChild = null;
+    appendChild(n, pData);
+    appendChild(n, pLen);
+  }
+
+  private lowerRecordLitAsHashMap(
+    curFn: AstNode?,
+    n: AstNode,
+    typeName: StringView,
+    putFnName: StringView,
+    keyTy: AstNode,
+    valTy: AstNode,
+    depth: i32
+  ): void {
+    let line = n.line;
+    let col = n.col;
+    let fileId = n.fileId;
+    let firstProp = n.firstChild;
+    let count = 0;
+    let cntCur = firstProp;
+    while (cntCur != null) {
+      count += 1;
+      cntCur = cntCur.next;
+    }
+    let initCap = (count * 2) if count > 0 else 8;
+
+    let blk = makeBlock(line, col);
+    blk.fileId = fileId;
+    let tmp = this.emitNewCollectionIntoBlock(blk, typeName, initCap, n);
+
+    let prop = firstProp;
+    while (prop != null) {
+      let nextProp = prop.next;
+      let val = prop.right;
+      if (prop.kind == NodeKind.Prop && val != null) {
+        let keyExpr: AstNode? = null;
+        if (isStringViewTypeNode(keyTy)) {
+          keyExpr = makeStringViewLit(keyTy.nameView(), prop.namePtr, prop.nameLen, prop.fileId, prop.line, prop.col);
+        } else if (isU8PtrTypeNode(keyTy)) {
+          let sNode = newNode(NodeKind.Str, prop.line, prop.col);
+          sNode.fileId = prop.fileId;
+          sNode.namePtr = prop.namePtr;
+          sNode.nameLen = prop.nameLen;
+          let ptrTy = makeType("ptr" as usize, 3, prop.line, prop.col);
+          appendChild(ptrTy, makeType("u8" as usize, 2, prop.line, prop.col));
+          let kCast = newNode(NodeKind.Cast, prop.line, prop.col);
+          kCast.fileId = prop.fileId;
+          kCast.left = sNode;
+          kCast.typeNode = ptrTy;
+          keyExpr = kCast;
+        } else if (isIntPrimTypeNode(keyTy) && isValidIntKey(prop.namePtr, prop.nameLen)) {
+          let kv = parseIntKey(prop.namePtr, prop.nameLen);
+          let kn = newNode(NodeKind.Int, prop.line, prop.col);
+          kn.fileId = prop.fileId;
+          kn.intVal = kv as i32;
+          kn.intVal64 = kv;
+          if (keyTy.hasName(StringView.fromCString("i32" as usize))) {
+            keyExpr = kn;
+          } else {
+            let kCast = newNode(NodeKind.Cast, prop.line, prop.col);
+            kCast.fileId = prop.fileId;
+            kCast.left = kn;
+            kCast.typeNode = cloneAstTree(keyTy, 0);
+            keyExpr = kCast;
+          }
+        } else {
+          diagErrorAtFileIdSpan(
+            prop.fileId,
+            prop.line,
+            prop.col,
+            prop.endLine,
+            prop.endCol,
+            StringView.fromCString("map literal key is incompatible with target HashMap key type" as usize)
+          );
+          return;
+        }
+
+        val.next = null;
+        this.tryLowerCollectionLit(curFn, val, valTy, depth + 1);
+        coerceStrIfStringView(val, valTy);
+        let putCall = makeCall(makeIdentView(putFnName, prop.line, prop.col), prop.line, prop.col);
+        putCall.fileId = prop.fileId;
+        appendChild(putCall, makeIdentView(tmp, prop.line, prop.col));
+        appendChild(putCall, keyExpr);
+        appendChild(putCall, val);
+        let es = newNode(NodeKind.ExprStmt, prop.line, prop.col);
+        es.fileId = prop.fileId;
+        es.left = putCall;
+        appendChild(blk, es);
+      }
+      prop = nextProp;
+    }
+    appendChild(blk, makeIdentView(tmp, line, col));
+
+    n.kind = NodeKind.Block;
+    n.op = 0;
+    n.left = null;
+    n.right = null;
+    n.extra = null;
+    n.typeNode = null;
+    n.firstChild = blk.firstChild;
+  }
+
+  private tryLowerCollectionLit(curFn: AstNode?, expr: AstNode?, expectedRaw: AstNode?, depth: i32): void {
+    if (expr == null || expectedRaw == null || depth > 64) {
+      return;
+    }
+    let expected = unwrapOptType(expectedRaw);
+    if (!isTypeOrIdentNode(expected) || expected == null || expected.nameLen <= 0) {
+      return;
+    }
+
+    if (expr.kind == NodeKind.Ternary) {
+      this.tryLowerCollectionLit(curFn, expr.right, expectedRaw, depth + 1);
+      this.tryLowerCollectionLit(curFn, expr.extra, expectedRaw, depth + 1);
+      return;
+    }
+
+    let typeName = resolveTypeNameFromNode(expected);
+    let stripped = stripModPrefixView(typeName);
+    if (expr.kind == NodeKind.ArrayLit && expr.op == 0 && !hasSpreadChild(expr)) {
+      if (stripped.startsWith(StringView.fromCString("Vector__" as usize))) {
+        let pushName = joinName(typeName, StringView.fromCString("_push" as usize));
+        let pushFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, pushName.data as usize, pushName.len as i32);
+        if (pushFn == null && !stripped.equals(typeName)) {
+          pushName = joinName(stripped, StringView.fromCString("_push" as usize));
+          pushFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, pushName.data as usize, pushName.len as i32);
+          if (pushFn != null) typeName = stripped;
+        }
+        if (pushFn != null) {
+          let p0 = pushFn.firstChild;
+          let p1 = p0.next if p0 != null else null;
+          let elemTy = p1.typeNode if p1 != null else null;
+          if (elemTy != null) {
+            this.lowerArrayLitAsVector(curFn, expr, typeName, pushName, elemTy, depth);
+          }
+        }
+        return;
+      }
+      if (stripped.startsWith(StringView.fromCString("Slice__" as usize))) {
+        let slDecl = findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Struct, typeName.data as usize, typeName.len as i32);
+        if (slDecl != null) {
+          let dataTy = this.findFieldTypeNode(slDecl, "data" as usize, 4);
+          let elemTy = dataTy.firstChild if (dataTy != null && dataTy.firstChild != null) else null;
+          if (elemTy != null) {
+            this.lowerArrayLitAsSlice(curFn, expr, typeName, elemTy, depth);
+          }
+        }
+        return;
+      }
+      return;
+    }
+
+    if (expr.kind == NodeKind.RecordLit && expr.left == null && expr.extra == null && allPropChildren(expr)) {
+      if (stripped.startsWith(StringView.fromCString("HashMap__" as usize))) {
+        let insertName = joinName(typeName, StringView.fromCString("_put" as usize));
+        let insertFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, insertName.data as usize, insertName.len as i32);
+        if (insertFn == null) {
+          insertName = joinName(typeName, StringView.fromCString("_set" as usize));
+          insertFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, insertName.data as usize, insertName.len as i32);
+        }
+        if (insertFn != null) {
+          let p0 = insertFn.firstChild;
+          let p1 = p0.next if p0 != null else null;
+          let p2 = p1.next if p1 != null else null;
+          let keyTy = p1.typeNode if p1 != null else null;
+          let valTy = p2.typeNode if p2 != null else null;
+          if (keyTy != null && valTy != null) {
+            this.lowerRecordLitAsHashMap(curFn, expr, typeName, insertName, keyTy, valTy, depth);
+          }
+        }
+      }
+    }
+  }
+
+  private lowerExpectedChildren(curFn: AstNode?, n: AstNode, depth: i32): void {
+    let k = n.kind;
+    if (k == NodeKind.Let || k == NodeKind.GlobalLet) {
+      if (n.typeNode != null && n.right != null) {
+        this.tryLowerCollectionLit(curFn, n.right, n.typeNode, depth + 1);
+      }
+      return;
+    }
+    if (k == NodeKind.Return) {
+      if (n.left != null && curFn != null && curFn.extra != null) {
+        this.tryLowerCollectionLit(curFn, n.left, curFn.extra, depth + 1);
+      }
+      return;
+    }
+    if (k == NodeKind.Assign) {
+      let lhs = n.left;
+      let rhs = n.right;
+      if (lhs != null && rhs != null) {
+        let lhsTy = inferExprTypeNode(this.prog, curFn, lhs, 0);
+        if (lhsTy != null) this.tryLowerCollectionLit(curFn, rhs, lhsTy, depth + 1);
+      }
+      return;
+    }
+    if (k == NodeKind.Call) {
+      let callee = n.left;
+      if (callee != null && callee.kind == NodeKind.Ident) {
+        let fnDecl = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, callee.namePtr, callee.nameLen);
+        if (fnDecl != null) {
+          let arg = n.firstChild;
+          let param = fnDecl.firstChild;
+          while (arg != null && param != null) {
+            if (param.typeNode != null) {
+              this.tryLowerCollectionLit(curFn, arg, param.typeNode, depth + 1);
+            }
+            arg = arg.next;
+            param = param.next;
+          }
+        }
+      }
+      return;
+    }
+    if (k == NodeKind.NewExpr) {
+      let ty = n.typeNode;
+      if (ty != null && ty.nameLen > 0) {
+        let ctorName = joinName(ty.nameView(), StringView.fromCString("_constructor" as usize));
+        let ctorFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, ctorName.data as usize, ctorName.len as i32);
+        if (ctorFn != null) {
+          let arg = n.firstChild;
+          let param = ctorFn.firstChild;
+          if (param != null) param = param.next; // skip `this`
+          while (arg != null && param != null) {
+            if (param.typeNode != null) {
+              this.tryLowerCollectionLit(curFn, arg, param.typeNode, depth + 1);
+            }
+            arg = arg.next;
+            param = param.next;
+          }
+        }
+      }
+      return;
+    }
+    if (k == NodeKind.RecordLit) {
+      let rid = n.left;
+      if (rid != null && rid.kind == NodeKind.Ident) {
+        let sd = findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Class, rid.namePtr, rid.nameLen);
+        if (sd != null) {
+          let prop = n.firstChild;
+          while (prop != null) {
+            if (prop.kind == NodeKind.Prop && prop.right != null) {
+              let fTy = this.findFieldTypeNode(sd, prop.namePtr, prop.nameLen);
+              if (fTy != null) this.tryLowerCollectionLit(curFn, prop.right, fTy, depth + 1);
+            }
+            prop = prop.next;
+          }
+        }
+      }
+    }
+  }
+
   private lowerNewNode(n: AstNode): void {
     let ty = n.typeNode;
     if (ty == null) return;
@@ -173,25 +980,7 @@ class NewExprPass {
           break;
         }
         default: {
-          if (findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, "DefaultAllocator_allocate" as usize, 25) != null) {
-            allocCall = makeCall(makeIdent("DefaultAllocator_allocate" as usize, 25, line, col), line, col);
-            appendChild(allocCall, szCall);
-          } else {
-            let target = getPkgTarget();
-            let isFreestanding = target.equals(StringView.fromCString("freestanding" as usize)) || target.equals(StringView.fromCString("kernel" as usize));
-            if (isFreestanding) {
-              diagErrorAtFileIdSpan(
-                n.fileId,
-                line,
-                col,
-                n.endLine,
-                n.endCol,
-                StringView.fromCString("plain 'new' is disabled on freestanding/kernel targets; use 'new<Allocator> Type(...)'" as usize)
-              );
-            }
-            allocCall = makeCall(makeIdent("alloc" as usize, 5, line, col), line, col);
-            appendChild(allocCall, szCall);
-          }
+          allocCall = this.makeDefaultAllocCall(n, szCall);
         }
       }
     }
@@ -334,6 +1123,12 @@ class NewExprPass {
     let p = node;
     while (p != null && depth < 200) {
       let n = p;
+      let pushedBlock = false;
+      if (n.kind == NodeKind.Block) {
+        this.blockStack = BlockStackEntry { blk: n, prev: this.blockStack };
+        pushedBlock = true;
+      }
+      this.lowerExpectedChildren(curFn, n, depth);
       let l = n.left;
       if (l != null) this.walkNode(curFn, l, depth + 1);
       let r = n.right;
@@ -351,6 +1146,9 @@ class NewExprPass {
       } else if (n.kind == NodeKind.Call) {
         this.rewriteSuperCall(n);
       }
+      if (pushedBlock && this.blockStack != null) {
+        this.blockStack = this.blockStack.prev;
+      }
       p = n.next;
     }
   }
@@ -366,6 +1164,7 @@ class NewExprPass {
         this.walkNode(d, body, 0);
       } else if (d.kind == NodeKind.GlobalLet && body != null) {
         this.curBaseCtor = StringView.new(0, 0);
+        if (d.typeNode != null) this.tryLowerCollectionLit(null, body, d.typeNode, 0);
         this.walkNode(null, body, 0);
       }
       cur = d.next;

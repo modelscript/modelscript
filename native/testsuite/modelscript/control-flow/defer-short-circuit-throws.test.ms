@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Regression test: `defer`, `errdefer`, `critical` exit barrier, and RAII destructors
+// Regression test: `try/finally`, `critical` exit barrier, and RAII destructors
 // must all run in LIFO order when a throw occurs inside expression-level `Block`s
 // synthesized by `passes/throws.ms` for short-circuit `&&` / `||`, ternary `a if c else b`,
 // and `while` conditions.
@@ -33,24 +33,44 @@ function mayThrowI32(fail: bool): i32 throws i32 {
 
 function shortCircuitAnd(cond: bool, fail: bool): i32 throws i32 {
   let g = new Guard(1);
-  defer log(2);
-  errdefer log(3);
   let ok = false;
-  critical {
-    defer log(4);
-    ok = cond && mayThrowBool(fail);
+  try {
+    try {
+      critical {
+        try {
+          ok = cond && mayThrowBool(fail);
+        } finally {
+          log(4);
+        }
+      }
+    } catch (e) {
+      log(3);
+      throw e;
+    }
+  } finally {
+    log(2);
   }
   return 10 if ok else 20;
 }
 
 function ternaryThrow(cond: bool, fail: bool): i32 throws i32 {
   let g = new Guard(1);
-  defer log(2);
-  errdefer log(3);
   let v = 0;
-  critical {
-    defer log(4);
-    v = mayThrowI32(fail) if cond else 5;
+  try {
+    try {
+      critical {
+        try {
+          v = mayThrowI32(fail) if cond else 5;
+        } finally {
+          log(4);
+        }
+      }
+    } catch (e) {
+      log(3);
+      throw e;
+    }
+  } finally {
+    log(2);
   }
   return v;
 }
@@ -59,15 +79,19 @@ function tryBlockShortCircuit(cond: bool, fail: bool): i32 {
   let caught = 0;
   try {
     let g = new Guard(1);
-    defer log(2);
     critical {
-      defer log(4);
-      let ok = cond && mayThrowBool(fail);
-      if (ok) log(8);
+      try {
+        let ok = cond && mayThrowBool(fail);
+        if (ok) log(8);
+      } finally {
+        log(4);
+      }
     }
   } catch (e) {
     caught = e;
     log(9);
+  } finally {
+    log(2);
   }
   return caught;
 }
@@ -76,16 +100,20 @@ function tryBlockWhileCond(fail: bool): i32 {
   let caught = 0;
   try {
     let g = new Guard(1);
-    defer log(2);
     let steps = 0;
     while (steps == 0 && mayThrowBool(fail)) {
-      defer log(5);
-      steps += 1;
-      log(6);
+      try {
+        steps += 1;
+        log(6);
+      } finally {
+        log(5);
+      }
     }
   } catch (e) {
     caught = e;
     log(9);
+  } finally {
+    log(2);
   }
   return caught;
 }
@@ -133,22 +161,22 @@ export function test_ternary_throws_runs_defers_and_raii(): i32 {
 }
 
 export function test_try_block_short_circuit_and_while_cond(): i32 {
-  // Break inside try-block `&&` runs critical defer(4), defer(2), Guard(1), then catch(9) => 4219
+  // Break inside try-block `&&` runs critical finally(4), Guard(1), catch(9), then outer finally(2) => 4192
   gLog = 0;
   let c1 = tryBlockShortCircuit(true, true);
   if (c1 != 99) return 1;
-  if (gLog != 4219) return 2;
+  if (gLog != 4192) return 2;
 
-  // Break inside while condition runs outer defer(2) and Guard(1) ONCE (not twice!), then catch(9) => 219
+  // Break inside while condition runs Guard(1) ONCE (not twice!), catch(9), then outer finally(2) => 192
   gLog = 0;
   let c2 = tryBlockWhileCond(true);
   if (c2 != 99) return 3;
-  if (gLog != 219) return 4;
+  if (gLog != 192) return 4;
 
-  // Non-throwing while runs body(6), loop defer(5), then exits cleanly: defer(2), Guard(1) => 6521
+  // Non-throwing while runs body(6), loop finally(5), Guard(1), then outer finally(2) => 6512
   gLog = 0;
   let c3 = tryBlockWhileCond(false);
   if (c3 != 0) return 5;
-  if (gLog != 6521) return 6;
+  if (gLog != 6512) return 6;
   return 0;
 }

@@ -24,6 +24,9 @@ Native ModelScript standard library.
 | `net`     | `address` (`SocketAddress`), `tcp`, `udp`                                                                                                                                                                                                                       |
 | `sync`    | `atomic` (`Atomic<T>`, `fence`), `mutex` (`Mutex`, `MutexGuard`), `once` (`Once`, `OnceState`), `channel` (`Channel<T>`)                                                                                                                                        |
 | `sym`     | `connect`                                                                                                                                                                                                                                                       |
+| `crypto`  | `Sha256`, `sha256`, `sha256View`, `sha256Hex`, `hmacSha256`, `hmacSha256View`, `hmacSha256Hex`, `constantTimeEqual`                                                                                                                                             |
+| `cli`     | `FlagKind`, `CliParser`, `CliResult`                                                                                                                                                                                                                            |
+| `http`    | `HttpHeader`, `HttpRequest`, `HttpResponse`, `parseHttpRequest`, `parseHttpResponse`, `formatHttpRequest`, `formatHttpResponse`, `statusReason`                                                                                                                 |
 | `test`    | `assert`                                                                                                                                                                                                                                                        |
 
 ## PAL capabilities

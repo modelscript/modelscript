@@ -3,7 +3,7 @@
 import { alloc, scratchAlloc } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { StringView } from "@modelscript/std/text/string-view";
-import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
+import { AstNode, DECL_FLAG_ASYNC, NodeKind, appendChild, newNode } from "../ir/ast";
 import { cloneAstTree } from "../ir/clone";
 import { diagErrorAtFileId } from "../diag";
 import { CstArena, CstNode } from "../parse/cst";
@@ -452,6 +452,7 @@ export extend CstLoweringContext {
     return callNode;
   }
 
+  @alloc(ManualScratch)
   lowerPrimaryCst(priId: i32): AstNode {
     let cv = this.children(priId);
     if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
@@ -1429,6 +1430,10 @@ export extend CstLoweringContext {
     let lamNode = newNode(NodeKind.Lambda, 1, 1);
     this.setNodeSpan(lamNode, lamId);
     let i = 0;
+    if (i < cv.count && this.litEq(cv.items[i], "async" as usize)) {
+      lamNode.op = lamNode.op | DECL_FLAG_ASYNC;
+      i += 1;
+    }
     if (i < cv.count && this.node(cv.items[i]).kind == LEX_IDENT) {
       let pn = newNode(NodeKind.Param, 1, 1);
       this.setNodeSpan(pn, cv.items[i]);
@@ -1579,6 +1584,7 @@ export extend CstLoweringContext {
     return n;
   }
 
+  @alloc(ManualScratch)
   lowerPatternAtomExprCst(atomId: i32): AstNode {
     let av = this.children(atomId);
     if (av.count == 0) return newNode(NodeKind.Int, 1, 1);

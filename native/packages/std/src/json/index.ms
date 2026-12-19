@@ -15,8 +15,8 @@ export enum JsonValue {
   Bool(bool),
   Number(f64),
   Str(StringView),
-  Array(Vector<JsonValue>?),
-  Object(HashMap<StringView, JsonValue>?),
+  Array(Vector<JsonValue>),
+  Object(HashMap<StringView, JsonValue>),
 }
 
 function jsonErr(pos: isize, msg: u8*): Error {
@@ -216,8 +216,6 @@ class JsonParser {
     this.depth += 1;
     if (this.depth > MAX_JSON_DEPTH) throw jsonErr(this.pos, "json: nesting depth exceeded" as u8*);
     this.pos += 1; // '['
-    // @alloc(Arena) keeps recursive container instances alive when returned inside tagged enum `JsonValue.Array`.
-    @alloc(Arena)
     let arr = new Vector<JsonValue>(8);
     this.skipWs();
     if (this.peek() == 93) {
@@ -248,8 +246,6 @@ class JsonParser {
     this.depth += 1;
     if (this.depth > MAX_JSON_DEPTH) throw jsonErr(this.pos, "json: nesting depth exceeded" as u8*);
     this.pos += 1; // '{'
-    // @alloc(Arena) keeps recursive container instances alive when returned inside tagged enum `JsonValue.Object`.
-    @alloc(Arena)
     let map = new HashMap<StringView, JsonValue>(8);
     this.skipWs();
     if (this.peek() == 125) {
@@ -402,26 +398,22 @@ function writeJsonValue(buf: StringBuffer, v: JsonValue): void {
     }
     JsonValue.Array(arr) => {
       buf.appendByte(91);
-      if (arr != null) {
-        for (let i: isize = 0; i < arr.len; i += 1) {
-          if (i > 0) buf.appendByte(44);
-          writeJsonValue(buf, arr.getUnchecked(i));
-        }
+      for (let i: isize = 0; i < arr.len; i += 1) {
+        if (i > 0) buf.appendByte(44);
+        writeJsonValue(buf, arr.getUnchecked(i));
       }
       buf.appendByte(93);
     }
     JsonValue.Object(map) => {
       buf.appendByte(123);
-      if (map != null) {
-        let first = true;
-        for (let i: isize = 0; i < map.cap; i += 1) {
-          if (map.states[i] == 1u8) {
-            if (!first) buf.appendByte(44);
-            first = false;
-            writeJsonString(buf, map.keys[i]);
-            buf.appendByte(58);
-            writeJsonValue(buf, map.values[i]);
-          }
+      let first = true;
+      for (let i: isize = 0; i < map.cap; i += 1) {
+        if (map.states[i] == 1u8) {
+          if (!first) buf.appendByte(44);
+          first = false;
+          writeJsonString(buf, map.keys[i]);
+          buf.appendByte(58);
+          writeJsonValue(buf, map.values[i]);
         }
       }
       buf.appendByte(125);

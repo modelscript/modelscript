@@ -10,6 +10,7 @@ import { TK_ANDAND, TK_EQEQ, TK_GT, TK_GTE, TK_LT, TK_LTE, TK_NEQ, TK_OROR, TK_P
 import { AstNode, DECL_FLAG_RETHROWS, NodeKind, appendChild, makeIdentView, makeInt, makeTypeView, newNode } from "../ir/ast";
 import { cloneAstChain, cloneAstTree, copyAstNodeScalars } from "../ir/clone";
 import { joinImplMethodName, joinTypeMethodName } from "../ir/names";
+import { astContainsNode, canonicalAstTypeKey, canonicalizeUnionTypeInPlace, isAstUnionType } from "../ir/visit";
 import { getElabEnumVars, hoistMethods } from "../elaborate/decls";
 import { Elaborator } from "../elaborate/util";
 import {} from "../elaborate/index";
@@ -38,6 +39,9 @@ class CarFloatBinding {
 
 function typeNodeToIdentLen(ty: AstNode?): i32 {
   if (ty == null) return 0;
+  if (isAstUnionType(ty)) {
+    return canonicalAstTypeKey(ty).len as i32;
+  }
   let len = ty.nameLen;
   let ch = ty.firstChild;
   while (ch != null) {
@@ -52,6 +56,15 @@ function typeNodeToIdentLen(ty: AstNode?): i32 {
 
 function writeTypeNodeIdent(ty: AstNode?, dst: usize, pos: i32): i32 {
   if (ty == null) return pos;
+  if (isAstUnionType(ty)) {
+    let key = canonicalAstTypeKey(ty);
+    let kLen = key.len as i32;
+    for (let i = 0; i < kLen; i++) {
+      (dst as u8*)[pos] = key.data[i];
+      pos += 1;
+    }
+    return pos;
+  }
   for (let i = 0; i < ty.nameLen; i++) {
     (dst as u8*)[pos] = (ty.namePtr as u8*)[i];
     pos += 1;
@@ -140,6 +153,9 @@ function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: Co
     while (chTy != null) {
       appendChild(dstTy, cloneAstSubstScoped(chTy, bindings, null, depth + 1));
       chTy = chTy.next;
+    }
+    if (isAstUnionType(dstTy)) {
+      canonicalizeUnionTypeInPlace(dstTy, 0);
     }
     return dstTy;
   }
@@ -768,23 +784,7 @@ function demangleArg(prog: AstNode?, seg: StringView): AstNode? {
 }
 
 function containsAstNode(root: AstNode?, target: AstNode, depth: i32): bool {
-  if (root == null || depth > 80) return false;
-  let n = root;
-  if ((n as usize) == (target as usize)) return true;
-  if (containsAstNode(n.left, target, depth + 1)) return true;
-  if (containsAstNode(n.right, target, depth + 1)) return true;
-  if (
-    (n.kind == NodeKind.If || n.kind == NodeKind.Ternary || n.kind == NodeKind.For || n.kind == NodeKind.Slice) &&
-    containsAstNode(n.extra, target, depth + 1)
-  ) {
-    return true;
-  }
-  let ch = n.firstChild;
-  while (ch != null) {
-    if (containsAstNode(ch, target, depth + 1)) return true;
-    ch = ch.next;
-  }
-  return false;
+  return astContainsNode(root, target, depth);
 }
 
 function letOrParamType(prog: AstNode?, curFn: AstNode?, n: AstNode, depth: i32): AstNode? {
@@ -1960,7 +1960,7 @@ class MonomorphPass {
   private visitAndSpecialize(curFn: AstNode?, node: AstNode?, depth: i32): void {
     if (node == null || depth > 96) return;
     let n = node;
-    if (n.kind == NodeKind.Let) {
+    if (n.kind == NodeKind.Let || n.kind == NodeKind.GlobalLet) {
       let ntn = n.typeNode;
       let nr = n.right;
       if (ntn != null && nr != null) this.specializeWithExpected(curFn, nr, ntn);
@@ -2520,19 +2520,21 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
     let tl = e.left;
     if (tl != null) return inferExprTypeNode(prog, curFn, tl, depth + 1);
   }
-  if (e.kind == NodeKind.Ident && curFn != null) {
-    let thisName = StringView.fromCString("this" as usize);
-    if (e.hasName(thisName)) {
-      let first = curFn.firstChild;
-      if (first != null && first.hasName(thisName)) {
-        let ftn = first.typeNode;
-        if (ftn != null) return cloneAstTree(ftn, 0);
-      }
-    }
+  if (e.kind == NodeKind.Ident) {
     let eName = e.nameView();
-    let localTy = findScopedVarType(prog, curFn, curFn, e, eName, 0);
-    if (localTy == null) localTy = findVarType(prog, curFn, curFn, eName, 0);
-    if (localTy != null) return localTy;
+    if (curFn != null) {
+      let thisName = StringView.fromCString("this" as usize);
+      if (e.hasName(thisName)) {
+        let first = curFn.firstChild;
+        if (first != null && first.hasName(thisName)) {
+          let ftn = first.typeNode;
+          if (ftn != null) return cloneAstTree(ftn, 0);
+        }
+      }
+      let localTy = findScopedVarType(prog, curFn, curFn, e, eName, 0);
+      if (localTy == null) localTy = findVarType(prog, curFn, curFn, eName, 0);
+      if (localTy != null) return localTy;
+    }
     let gc = prog.firstChild;
     while (gc != null) {
       let gd = gc;

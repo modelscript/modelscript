@@ -1,11 +1,158 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // UTF-8 byte-slice string view (`StringView`): borrowed, not NUL-terminated, never owns its bytes.
-// Stage0-safe (no generics): parsing (`str/parse`) and UTF-8 validation (`str/utf8`) live in sibling modules.
+// Stage0-safe (no generics): parsing (`text/parse`) lives in a sibling module.
 import { allocUninit } from "@modelscript/std/mem/arena";
 import { bytesEqual, bytesSliceEqual, compareBytes, copyBytes, cStringLength, findByte } from "@modelscript/std/mem/bytes";
 
 function isAsciiWhitespace(c: u8): bool {
   return c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8;
+}
+
+function isUtf8Cont(b: i32): bool {
+  return (b & 0xC0) == 0x80;
+}
+
+// Strict RFC 3629 UTF-8 decoder at byte offset `byteOff`.
+// Rejects overlong encodings, UTF-16 surrogates (0xD800..0xDFFF), codepoints > 0x10FFFF,
+// invalid lead/continuation bytes, and truncated sequences. Returns -1 on invalid/OOB.
+export function utf8DecodeAt(bytes: u8*, len: isize, byteOff: isize): i32 {
+  if ((bytes as usize) == 0 || len <= 0 || byteOff < 0 || byteOff >= len) return -1;
+  let b0 = bytes[byteOff] as i32;
+  if (b0 < 0x80) return b0;
+  if (b0 >= 0xC2 && b0 <= 0xDF) {
+    if (byteOff + 2 > len) return -1;
+    let b1 = bytes[byteOff + 1] as i32;
+    if (!isUtf8Cont(b1)) return -1;
+    return ((b0 & 0x1F) << 6) | (b1 & 0x3F);
+  }
+  if (b0 >= 0xE0 && b0 <= 0xEF) {
+    if (byteOff + 3 > len) return -1;
+    let b1 = bytes[byteOff + 1] as i32;
+    let b2 = bytes[byteOff + 2] as i32;
+    if (!isUtf8Cont(b1) || !isUtf8Cont(b2)) return -1;
+    if (b0 == 0xE0 && b1 < 0xA0) return -1;
+    if (b0 == 0xED && b1 > 0x9F) return -1;
+    return ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F);
+  }
+  if (b0 >= 0xF0 && b0 <= 0xF4) {
+    if (byteOff + 4 > len) return -1;
+    let b1 = bytes[byteOff + 1] as i32;
+    let b2 = bytes[byteOff + 2] as i32;
+    let b3 = bytes[byteOff + 3] as i32;
+    if (!isUtf8Cont(b1) || !isUtf8Cont(b2) || !isUtf8Cont(b3)) return -1;
+    if (b0 == 0xF0 && b1 < 0x90) return -1;
+    if (b0 == 0xF4 && b1 > 0x8F) return -1;
+    return ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
+  }
+  return -1;
+}
+
+// Returns 1..4 for a valid RFC 3629 sequence at `byteOff`, 1 for an invalid byte/sequence, or 0 at EOF/OOB.
+export function utf8SeqLen(bytes: u8*, len: isize, byteOff: isize): isize {
+  if ((bytes as usize) == 0 || len <= 0 || byteOff < 0 || byteOff >= len) return 0;
+  let cp = utf8DecodeAt(bytes, len, byteOff);
+  if (cp < 0) return 1;
+  if (cp < 0x80) return 1;
+  if (cp < 0x800) return 2;
+  if (cp < 0x10000) return 3;
+  return 4;
+}
+
+// Validates that `bytes[0..len)` is strictly valid RFC 3629 UTF-8.
+export function isValidUtf8Bytes(bytes: u8*, len: isize): bool {
+  if (len < 0) return false;
+  if (len == 0) return true;
+  if ((bytes as usize) == 0) return false;
+  let off: isize = 0;
+  while (off < len) {
+    let cp = utf8DecodeAt(bytes, len, off);
+    if (cp < 0) return false;
+    if (cp < 0x80) {
+      off += 1;
+    } else if (cp < 0x800) {
+      off += 2;
+    } else if (cp < 0x10000) {
+      off += 3;
+    } else {
+      off += 4;
+    }
+  }
+  return true;
+}
+
+// Counts valid UTF-8 code points; each invalid byte counts as 1 replacement step.
+export function utf8CharCount(bytes: u8*, len: isize): isize {
+  if ((bytes as usize) == 0 || len <= 0) return 0;
+  let off: isize = 0;
+  let count: isize = 0;
+  while (off < len) {
+    off += utf8SeqLen(bytes, len, off);
+    count += 1;
+  }
+  return count;
+}
+
+// Returns the byte offset of the `charIdx`-th UTF-8 character (clamped to `[0, len]`).
+export function utf8ByteOffsetOfChar(bytes: u8*, len: isize, charIdx: isize): isize {
+  if ((bytes as usize) == 0 || len <= 0 || charIdx <= 0) return 0;
+  let off: isize = 0;
+  let idx: isize = 0;
+  while (off < len && idx < charIdx) {
+    off += utf8SeqLen(bytes, len, off);
+    idx += 1;
+  }
+  return off;
+}
+
+// Encodes scalar value `cp` into `out[0..4)`. Returns byte count 1..4, or 0 if invalid/null.
+export function utf8EncodeChar(cp: i32, out: u8*): isize {
+  if ((out as usize) == 0 || cp < 0 || cp > 0x10FFFF) return 0;
+  if (cp >= 0xD800 && cp <= 0xDFFF) return 0;
+  if (cp < 0x80) {
+    out[0] = cp as u8;
+    return 1;
+  }
+  if (cp < 0x800) {
+    out[0] = (0xC0 | (cp >> 6)) as u8;
+    out[1] = (0x80 | (cp & 0x3F)) as u8;
+    return 2;
+  }
+  if (cp < 0x10000) {
+    out[0] = (0xE0 | (cp >> 12)) as u8;
+    out[1] = (0x80 | ((cp >> 6) & 0x3F)) as u8;
+    out[2] = (0x80 | (cp & 0x3F)) as u8;
+    return 3;
+  }
+  out[0] = (0xF0 | (cp >> 18)) as u8;
+  out[1] = (0x80 | ((cp >> 12) & 0x3F)) as u8;
+  out[2] = (0x80 | ((cp >> 6) & 0x3F)) as u8;
+  out[3] = (0x80 | (cp & 0x3F)) as u8;
+  return 4;
+}
+
+// Zero-GC iterator yielding UTF-8 Unicode scalar values (`i32`), or -1 for each invalid byte.
+export class Utf8CharIter {
+  data: u8*;
+  len: isize;
+  pos: isize;
+
+  constructor(bytes: u8*, len: isize) {
+    this.data = bytes;
+    this.len = len if len > 0 else 0;
+    this.pos = 0;
+  }
+
+  hasNext(): bool {
+    return (this.data as usize) != 0 && this.pos < this.len;
+  }
+
+  next(): i32 {
+    if (!this.hasNext()) return -1;
+    let cp = utf8DecodeAt(this.data, this.len, this.pos);
+    let step = utf8SeqLen(this.data, this.len, this.pos);
+    this.pos += step if step > 0 else 1;
+    return cp;
+  }
 }
 
 export struct StringView {
@@ -219,6 +366,41 @@ export struct StringView {
       (dst as u8*)[i] = c as u8;
     }
     return StringView.new(dst, aLen);
+  }
+
+  // UTF-8 character APIs (RFC 3629 strict).
+  isValidUtf8(): bool {
+    return isValidUtf8Bytes(this.data, this.len);
+  }
+
+  charCount(): isize {
+    return utf8CharCount(this.data, this.len);
+  }
+
+  // Returns the Unicode scalar value at character index `charIdx`, or -1 if out of bounds or invalid.
+  codePointAt(charIdx: isize): i32 {
+    if (charIdx < 0 || this.len <= 0 || (this.data as usize) == 0) return -1;
+    let off = utf8ByteOffsetOfChar(this.data, this.len, charIdx);
+    if (off >= this.len) return -1;
+    return utf8DecodeAt(this.data, this.len, off);
+  }
+
+  // Clamped character-indexed sub-view `[startChar, endChar)`.
+  sliceChars(startChar: isize, endChar: isize): StringView {
+    let total = this.charCount();
+    let lo = startChar;
+    let hi = endChar;
+    if (lo < 0) lo = 0;
+    if (lo > total) lo = total;
+    if (hi > total) hi = total;
+    if (hi < lo) hi = lo;
+    let loByte = utf8ByteOffsetOfChar(this.data, this.len, lo);
+    let hiByte = utf8ByteOffsetOfChar(this.data, this.len, hi);
+    return this.slice(loByte, hiByte);
+  }
+
+  chars(): Utf8CharIter {
+    return new Utf8CharIter(this.data, this.len);
   }
 
   toString(): StringView {

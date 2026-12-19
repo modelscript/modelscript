@@ -73,10 +73,28 @@ export class EmitState {
   multiValFlags: usize;
   mvTmp0: i32;
   mvTmp1: i32;
+  sroaCount: i32;
+  sroaMaxLoc: i32;
+  sroaLoc0: usize;
+  sroaLoc1: usize;
+  sroaOff0: usize;
+  sroaOff1: usize;
+  sroaTy0: usize;
+  sroaTy1: usize;
   lineMapBuf: ByteBuffer?;
   lastLine: i32;
   lastCol: i32;
   lineMapCount: i32;
+
+  lookupSroaFieldLocal(origIdx: i32, fieldOff: i32): i32 {
+    if (this.sroaCount == 0 || origIdx < 0 || origIdx >= this.sroaMaxLoc) return -1;
+    let l0 = (this.sroaLoc0 as i32*)[origIdx];
+    if (l0 < 0) return -1;
+    if ((this.sroaOff0 as i32*)[origIdx] == fieldOff) return l0;
+    let l1 = (this.sroaLoc1 as i32*)[origIdx];
+    if (l1 >= 0 && (this.sroaOff1 as i32*)[origIdx] == fieldOff) return l1;
+    return -1;
+  }
 
   localGet(idx: i32): void { this.out.writeByte(0x20); emitU32(this.out, idx); }
   localSet(idx: i32): void { this.out.writeByte(0x21); emitU32(this.out, idx); }

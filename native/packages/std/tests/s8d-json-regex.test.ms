@@ -85,29 +85,23 @@ export function test_json_containers_and_errors(): i32 {
   let val = parseJson(doc) catch JsonValue.Null;
   switch (val) {
     JsonValue.Object(obj) => {
-      if (obj == null) return 1;
-      let okIdx = obj.find(s("ok" as u8*));
-      if (okIdx < 0) return 2;
-      let okVal = obj.values[okIdx];
+      let okVal = obj.get(s("ok" as u8*)) ?? JsonValue.Null;
       switch (okVal) {
         JsonValue.Bool(b) => { if (!b) return 3; }
         _ => { return 4; }
       }
-      let numsIdx = obj.find(s("nums" as u8*));
-      if (numsIdx < 0) return 5;
-      let numsVal = obj.values[numsIdx];
-      switch (numsVal) {
+      let numsOpt = obj.get(s("nums" as u8*));
+      if (numsOpt == null) return 5;
+      switch (numsOpt) {
         JsonValue.Array(arr) => {
-          if (arr == null) return 6;
           if (arr.len != 3) return 7;
-          if (!stringifyJson(numsVal).equals(s("[1,2,3]" as u8*))) return 8;
+          if (!stringifyJson(numsOpt).equals(s("[1,2,3]" as u8*))) return 8;
         }
         _ => { return 9; }
       }
-      let nestIdx = obj.find(s("nested" as u8*));
-      if (nestIdx < 0) return 10;
-      let nestVal = obj.values[nestIdx];
+      let nestVal = obj.get(s("nested" as u8*)) ?? JsonValue.Null;
       if (!stringifyJson(nestVal).equals(s("{\"k\":\"v\"}" as u8*))) return 11;
+      if (obj.get(s("missing" as u8*)) != null) return 15;
     }
     _ => { return 12; }
   }
@@ -117,7 +111,7 @@ export function test_json_containers_and_errors(): i32 {
   let val2 = parseJson(out) catch JsonValue.Null;
   switch (val2) {
     JsonValue.Object(obj2) => {
-      if (obj2 == null || obj2.len != 4) return 13;
+      if (obj2.len != 4) return 13;
     }
     _ => { return 14; }
   }

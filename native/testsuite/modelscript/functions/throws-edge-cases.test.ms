@@ -121,61 +121,68 @@ export function test_break_and_continue_in_try_inside_loops(): i32 {
   return 0;
 }
 
-// --- 3. `errdefer` inside `try { } catch` ---
+// --- 3. `finally` / `catch` inside `try` ---
 
 export function test_errdefer_inside_try_catch(): i32 {
   let errCount = 0;
   let deferCount = 0;
 
-  // Normal completion: `defer` runs, `errdefer` does NOT run
+  // Normal completion: `finally` runs, `catch` does NOT run
   try {
-    defer deferCount += 1;
-    errdefer errCount += 10;
     let v = failWithCode(0);
     if (v != 100) return 1;
   } catch (e) {
+    errCount += 10;
     return 2;
+  } finally {
+    deferCount += 1;
   }
   if (deferCount != 1 || errCount != 0) return 3;
 
-  // Throw inside `try`: BOTH `defer` and `errdefer` run
+  // Throw inside `try`: BOTH `catch` and `finally` run
   let caught = 0;
   try {
-    defer deferCount += 1;
-    errdefer errCount += 10;
     let _ = failWithCode(77);
   } catch (e) {
+    errCount += 10;
     caught = e.code;
+  } finally {
+    deferCount += 1;
   }
   if (caught != 77) return 4;
   if (deferCount != 2 || errCount != 10) return 5;
 
-  // Normal `break` and `continue` inside `try` in a loop: `defer` runs, `errdefer` does NOT run!
+  // Normal `break` and `continue` inside `try` in a loop: `finally` runs, `catch` does NOT run!
   for (let i = 0; i < 3; i += 1) {
     try {
-      defer deferCount += 1;
-      errdefer errCount += 100;
       if (i == 0) continue;
       if (i == 1) break;
     } catch (e) {
+      errCount += 100;
       return 6;
+    } finally {
+      deferCount += 1;
     }
   }
-  // i=0 (continue) + i=1 (break) => +2 defers, +0 errdefers
+  // i=0 (continue) + i=1 (break) => +2 finallys, +0 catches
   if (deferCount != 4 || errCount != 10) return 7;
 
-  // Throw inside an inner loop inside `try`: both inner and outer `errdefer` run!
+  // Throw inside an inner loop inside `try`: both inner and outer `catch` run!
   let innerErr = 0;
   let outerErr = 0;
   try {
-    errdefer outerErr += 1;
     for (let k = 0; k < 3; k += 1) {
-      errdefer innerErr += 1;
-      if (k == 1) {
-        let _ = failWithCode(88);
+      try {
+        if (k == 1) {
+          let _ = failWithCode(88);
+        }
+      } catch (ie) {
+        innerErr += 1;
+        throw Error.new(ie.kind, ie.code);
       }
     }
   } catch (e) {
+    outerErr += 1;
     if (e.code != 88) return 8;
   }
   if (innerErr != 1 || outerErr != 1) return 9;

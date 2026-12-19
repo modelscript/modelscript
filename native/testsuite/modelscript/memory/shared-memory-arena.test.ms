@@ -97,6 +97,7 @@ export function test_shared_arena_basic_and_mark_reset(): i32 {
   return 0;
 }
 
+@alloc(ManualScratch)
 export function test_shared_dual_scratch_pools(): i32 {
   let m0 = scratchMark();
   let m1 = scratchMarkPool(1);
@@ -148,6 +149,7 @@ export function test_shared_dual_scratch_pools(): i32 {
   return 0;
 }
 
+@alloc(ManualScratch)
 export function test_shared_multipage_growth_and_chunk_reuse(): i32 {
   let aMark = arenaMark();
   let sMark = scratchMark();

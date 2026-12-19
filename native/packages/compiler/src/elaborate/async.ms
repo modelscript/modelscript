@@ -987,8 +987,32 @@ class AsyncLowerCtx {
       }
       return makeType("i32" as usize, 3, expr.line, expr.col);
     }
+    if (k == NodeKind.Lambda) {
+      let fnTy = makeType("Fn" as usize, 2, expr.line, expr.col);
+      let lp = expr.firstChild;
+      while (lp != null) {
+        if (lp.kind == NodeKind.Param) {
+          let pt = cloneAstTree(lp.typeNode, 0) if lp.typeNode != null else makeType("i32" as usize, 3, lp.line, lp.col);
+          if (pt != null) appendChild(fnTy, pt);
+        }
+        lp = lp.next;
+      }
+      if (expr.typeNode != null) {
+        fnTy.right = cloneAstTree(expr.typeNode, 0);
+      } else {
+        fnTy.right = makeType("void" as usize, 4, expr.line, expr.col);
+      }
+      return fnTy;
+    }
     if (k == NodeKind.Call && expr.left != null) {
       let cal = expr.left;
+      if (cal.kind == NodeKind.Lambda) {
+        if (cal.typeNode != null) {
+          let cloned = cloneAstTree(cal.typeNode, 0);
+          if (cloned != null) return cloned;
+        }
+        return makeType("i32" as usize, 3, expr.line, expr.col);
+      }
       if (cal.kind == NodeKind.Ident) {
         let ai = findAsyncFnInfo(this.asyncFns, cal.namePtr, cal.nameLen);
         if (ai != null) {
@@ -998,6 +1022,14 @@ class AsyncLowerCtx {
         if (fn != null && fn.extra != null) {
           let cloned = cloneAstTree(fn.extra, 0);
           if (cloned != null) return cloned;
+        }
+        let sc = this.findScope(cal.namePtr, cal.nameLen);
+        if (sc != null && sc.typeNode != null) {
+          let st = sc.typeNode;
+          if (st.kind == NodeKind.TypeNamed && nameEq(st.namePtr, st.nameLen, "Fn" as usize, 2) && st.right != null) {
+            let cloned = cloneAstTree(st.right, 0);
+            if (cloned != null) return cloned;
+          }
         }
       } else if (cal.kind == NodeKind.Member && cal.left != null) {
         let base = cal.left;
@@ -2646,12 +2678,739 @@ function lowerOneAsyncFn(prog: AstNode, asyncFns: AsyncFnInfo?, fn: AstNode, inf
   fn.right = newBody;
 }
 
+class AsyncLamList {
+  head: AsyncFnInfo?;
+  tail: AsyncFnInfo?;
+  nextLamId: i32;
+}
+
+class LamScopeVar {
+  namePtr: usize;
+  nameLen: i32;
+  typeNode: AstNode?;
+  next: LamScopeVar?;
+}
+
+class LamCapList {
+  head: AstNode?;
+  tail: AstNode?;
+  hasThis: bool;
+}
+
+function makeAsyncLamName(idx: i32): StringView {
+  let buf = alloc(32) as u8*;
+  copyBytes(buf as usize, "__async_lam_" as usize, 12);
+  let pos = writeDec(buf, 12, idx);
+  buf[pos] = 0 as u8;
+  return StringView.new(buf as usize, pos as isize);
+}
+
+function findLamScope(scope: LamScopeVar?, namePtr: usize, nameLen: i32): LamScopeVar? {
+  let cur = scope;
+  while (cur != null) {
+    if (nameEq(cur.namePtr, cur.nameLen, namePtr, nameLen)) return cur;
+    cur = cur.next;
+  }
+  return null;
+}
+
+function pushLamScope(scope: LamScopeVar?, namePtr: usize, nameLen: i32, typeNode: AstNode?): LamScopeVar {
+  return LamScopeVar {
+    namePtr: namePtr,
+    nameLen: nameLen,
+    typeNode: typeNode,
+    next: scope,
+  };
+}
+
+function hasLamCap(caps: LamCapList, namePtr: usize, nameLen: i32): bool {
+  let cur = caps.head;
+  while (cur != null) {
+    if (nameEq(cur.namePtr, cur.nameLen, namePtr, nameLen)) return true;
+    cur = cur.next;
+  }
+  return false;
+}
+
+function addLamCap(caps: LamCapList, outer: LamScopeVar): void {
+  if (hasLamCap(caps, outer.namePtr, outer.nameLen)) return;
+  let pn = newNode(NodeKind.Param, 1, 1);
+  pn.namePtr = outer.namePtr;
+  pn.nameLen = outer.nameLen;
+  if (outer.typeNode != null) {
+    pn.typeNode = cloneAstTree(outer.typeNode, 0);
+  } else {
+    pn.typeNode = makeType("i32" as usize, 3, 1, 1);
+  }
+  if (nameEq(outer.namePtr, outer.nameLen, "this" as usize, 4)) {
+    caps.hasThis = true;
+  }
+  let tail = caps.tail;
+  if (tail != null) tail.next = pn;
+  else caps.head = pn;
+  caps.tail = pn;
+}
+
+function makeLamFnTypeNode(lam: AstNode, retTy: AstNode?): AstNode {
+  let fnTy = makeType("Fn" as usize, 2, lam.line, lam.col);
+  let p = lam.firstChild;
+  while (p != null) {
+    if (p.kind == NodeKind.Param) {
+      let pt = cloneAstTree(p.typeNode, 0) if p.typeNode != null else makeType("i32" as usize, 3, p.line, p.col);
+      if (pt != null) appendChild(fnTy, pt);
+    }
+    p = p.next;
+  }
+  if (retTy != null) {
+    let rt = cloneAstTree(retTy, 0);
+    if (rt != null) fnTy.right = rt;
+  } else {
+    fnTy.right = makeType("void" as usize, 4, lam.line, lam.col);
+  }
+  return fnTy;
+}
+
+function inferAsyncLamExprType(
+  prog: AstNode,
+  asyncFns: AsyncFnInfo?,
+  scope: LamScopeVar?,
+  expr: AstNode?,
+  line: i32,
+  col: i32,
+  depth: i32
+): AstNode {
+  if (expr == null || depth > 40) return makeType("i32" as usize, 3, line, col);
+  let k = expr.kind;
+  if (k == NodeKind.Await) {
+    let futTy = inferAsyncLamExprType(prog, asyncFns, scope, expr.left, expr.line, expr.col, depth + 1);
+    let resInfo = lookupFutureResult(prog, asyncFns, futTy);
+    if (resInfo.resultType != null) {
+      let cloned = cloneAstTree(resInfo.resultType, 0);
+      if (cloned != null) return cloned;
+    }
+    return makeType("i32" as usize, 3, expr.line, expr.col);
+  }
+  if (k == NodeKind.Int) {
+    let maxI32 = ((1 as i64) << (31 as i64)) - (1 as i64);
+    let minI32 = (0 as i64) - ((1 as i64) << (31 as i64));
+    if ((expr.intVal64 as i32) == expr.intVal && (expr.intVal64 > maxI32 || expr.intVal64 < minI32)) {
+      return makeType("i64" as usize, 3, expr.line, expr.col);
+    }
+    return makeType("i32" as usize, 3, expr.line, expr.col);
+  }
+  if (k == NodeKind.Float) {
+    if (expr.op == 1) return makeType("f32" as usize, 3, expr.line, expr.col);
+    return makeType("f64" as usize, 3, expr.line, expr.col);
+  }
+  if (k == NodeKind.Bool) return makeType("bool" as usize, 4, expr.line, expr.col);
+  if (k == NodeKind.Str || k == NodeKind.Fstr) return makeType("usize" as usize, 5, expr.line, expr.col);
+  if (k == NodeKind.Template) return makeType("StringView" as usize, 10, expr.line, expr.col);
+  if ((k == NodeKind.Cast || k == NodeKind.NewExpr) && expr.typeNode != null) {
+    let cloned = cloneAstTree(expr.typeNode, 0);
+    if (cloned != null) return cloned;
+  }
+  if (k == NodeKind.RecordLit && expr.left != null) {
+    let rl = expr.left;
+    let rty = makeType(rl.namePtr, rl.nameLen, expr.line, expr.col);
+    if (expr.extra != null) rty.firstChild = cloneAstChain(expr.extra, 0);
+    return rty;
+  }
+  if (k == NodeKind.Lambda) {
+    return makeLamFnTypeNode(expr, expr.typeNode);
+  }
+  if (k == NodeKind.Ident) {
+    let sc = findLamScope(scope, expr.namePtr, expr.nameLen);
+    if (sc != null) {
+      if (sc.typeNode != null) {
+        let cloned = cloneAstTree(sc.typeNode, 0);
+        if (cloned != null) return cloned;
+      }
+      return makeType("i32" as usize, 3, expr.line, expr.col);
+    }
+    let gd = findGlobalLetDecl(prog, expr.namePtr, expr.nameLen);
+    if (gd != null) {
+      if (gd.typeNode != null) {
+        let cloned = cloneAstTree(gd.typeNode, 0);
+        if (cloned != null) return cloned;
+      }
+      if (gd.right != null) {
+        return inferAsyncLamExprType(prog, asyncFns, scope, gd.right, expr.line, expr.col, depth + 1);
+      }
+    }
+    return makeType("i32" as usize, 3, expr.line, expr.col);
+  }
+  if (k == NodeKind.Call && expr.left != null) {
+    let cal = expr.left;
+    if (cal.kind == NodeKind.Lambda && cal.typeNode != null) {
+      let cloned = cloneAstTree(cal.typeNode, 0);
+      if (cloned != null) return cloned;
+    }
+    if (cal.kind == NodeKind.Ident) {
+      let ai = findAsyncFnInfo(asyncFns, cal.namePtr, cal.nameLen);
+      if (ai != null) return makeType(ai.futNamePtr, ai.futNameLen, expr.line, expr.col);
+      let fn = findFnDecl(prog, cal.namePtr, cal.nameLen);
+      if (fn != null && fn.extra != null) {
+        let cloned = cloneAstTree(fn.extra, 0);
+        if (cloned != null) return cloned;
+      }
+      let sc = findLamScope(scope, cal.namePtr, cal.nameLen);
+      if (sc != null && sc.typeNode != null) {
+        let st = sc.typeNode;
+        if (st.kind == NodeKind.TypeNamed && nameEq(st.namePtr, st.nameLen, "Fn" as usize, 2) && st.right != null) {
+          let cloned = cloneAstTree(st.right, 0);
+          if (cloned != null) return cloned;
+        }
+      }
+    } else if (cal.kind == NodeKind.Member && cal.left != null) {
+      let base = cal.left;
+      if (base.kind == NodeKind.Ident && findLamScope(scope, base.namePtr, base.nameLen) == null) {
+        let sm = findMethodInHierarchy(prog, base.namePtr, base.nameLen, cal.namePtr, cal.nameLen);
+        if (sm != null) {
+          let sai = findAsyncFnInfo(asyncFns, sm.namePtr, sm.nameLen);
+          if (sai != null) return makeType(sai.futNamePtr, sai.futNameLen, expr.line, expr.col);
+          if (sm.extra != null) {
+            let cloned = cloneAstTree(sm.extra, 0);
+            if (cloned != null) return cloned;
+          }
+        }
+        if (nameEq(cal.namePtr, cal.nameLen, "new" as usize, 3) && findStructDecl(prog, base.namePtr, base.nameLen) != null) {
+          return makeType(base.namePtr, base.nameLen, expr.line, expr.col);
+        }
+      }
+      let rawBaseTy = inferAsyncLamExprType(prog, asyncFns, scope, base, expr.line, expr.col, depth + 1);
+      let baseTy = unwrapTypeNode(rawBaseTy);
+      if (baseTy != null && baseTy.nameLen > 0) {
+        let im = findMethodInHierarchy(prog, baseTy.namePtr, baseTy.nameLen, cal.namePtr, cal.nameLen);
+        if (im != null) {
+          let iai = findAsyncFnInfo(asyncFns, im.namePtr, im.nameLen);
+          if (iai != null) return makeType(iai.futNamePtr, iai.futNameLen, expr.line, expr.col);
+          if (im.extra != null) {
+            let cloned = cloneAstTree(im.extra, 0);
+            if (cloned != null) return cloned;
+          }
+        }
+      }
+    }
+    return makeType("i32" as usize, 3, expr.line, expr.col);
+  }
+  if (k == NodeKind.Member && expr.left != null) {
+    let rawBaseTy = inferAsyncLamExprType(prog, asyncFns, scope, expr.left, expr.line, expr.col, depth + 1);
+    let baseTy = unwrapTypeNode(rawBaseTy);
+    if (baseTy != null && baseTy.nameLen > 0) {
+      let fTy = findFieldInHierarchy(prog, baseTy.namePtr, baseTy.nameLen, expr.namePtr, expr.nameLen);
+      if (fTy != null) return fTy;
+    }
+    return makeType("i32" as usize, 3, expr.line, expr.col);
+  }
+  if (k == NodeKind.Unary) {
+    if (expr.op == TK_BANG) return makeType("bool" as usize, 4, expr.line, expr.col);
+    return inferAsyncLamExprType(prog, asyncFns, scope, expr.left, expr.line, expr.col, depth + 1);
+  }
+  if (k == NodeKind.Binary) {
+    let op = expr.op;
+    if (
+      op == TK_EQEQ || op == TK_NEQ || op == TK_LT || op == TK_LTE ||
+      op == TK_GT || op == TK_GTE || op == TK_ANDAND || op == TK_OROR
+    ) {
+      return makeType("bool" as usize, 4, expr.line, expr.col);
+    }
+    let lt = inferAsyncLamExprType(prog, asyncFns, scope, expr.left, expr.line, expr.col, depth + 1);
+    let rt = inferAsyncLamExprType(prog, asyncFns, scope, expr.right, expr.line, expr.col, depth + 1);
+    if (isNumericTypeNode(lt) && isNumericTypeNode(rt)) {
+      return promoteBinaryType(lt, rt, expr.line, expr.col);
+    }
+    return lt;
+  }
+  if (k == NodeKind.Ternary) {
+    let tt = inferAsyncLamExprType(prog, asyncFns, scope, expr.right, expr.line, expr.col, depth + 1);
+    let ft = inferAsyncLamExprType(prog, asyncFns, scope, expr.extra, expr.line, expr.col, depth + 1);
+    if (isNumericTypeNode(tt) && isNumericTypeNode(ft)) {
+      return promoteBinaryType(tt, ft, expr.line, expr.col);
+    }
+    return tt;
+  }
+  return makeType("i32" as usize, 3, line, col);
+}
+
+function findAsyncLamReturnType(
+  prog: AstNode,
+  asyncFns: AsyncFnInfo?,
+  scope: LamScopeVar?,
+  node: AstNode?
+): AstNode? {
+  if (node == null) return null;
+  let k = node.kind;
+  if (k == NodeKind.Lambda) return null;
+  if (k == NodeKind.Return && node.left != null) {
+    return inferAsyncLamExprType(prog, asyncFns, scope, node.left, node.line, node.col, 0);
+  }
+  if (k == NodeKind.Block) {
+    let blkScope = scope;
+    let ch = node.firstChild;
+    while (ch != null) {
+      if (ch.kind == NodeKind.Let) {
+        let lTy = cloneAstTree(ch.typeNode, 0) if ch.typeNode != null else inferAsyncLamExprType(prog, asyncFns, blkScope, ch.right, ch.line, ch.col, 0);
+        blkScope = pushLamScope(blkScope, ch.namePtr, ch.nameLen, lTy);
+      } else {
+        let found = findAsyncLamReturnType(prog, asyncFns, blkScope, ch);
+        if (found != null) return found;
+      }
+      ch = ch.next;
+    }
+    return null;
+  }
+  let r1 = findAsyncLamReturnType(prog, asyncFns, scope, node.left);
+  if (r1 != null) return r1;
+  let r2 = findAsyncLamReturnType(prog, asyncFns, scope, node.right);
+  if (r2 != null) return r2;
+  let r3 = findAsyncLamReturnType(prog, asyncFns, scope, node.extra);
+  if (r3 != null) return r3;
+  let ch = node.firstChild;
+  while (ch != null) {
+    let r4 = findAsyncLamReturnType(prog, asyncFns, scope, ch);
+    if (r4 != null) return r4;
+    ch = ch.next;
+  }
+  return null;
+}
+
+function collectAsyncLamCaptures(
+  node: AstNode?,
+  outerScope: LamScopeVar?,
+  innerScope: LamScopeVar?,
+  caps: LamCapList
+): void {
+  if (node == null) return;
+  let k = node.kind;
+  if (k == NodeKind.TypeNamed) return;
+  if (k == NodeKind.Ident) {
+    if (findLamScope(innerScope, node.namePtr, node.nameLen) != null) return;
+    let outer = findLamScope(outerScope, node.namePtr, node.nameLen);
+    if (outer != null) addLamCap(caps, outer);
+    return;
+  }
+  if (k == NodeKind.Member) {
+    collectAsyncLamCaptures(node.left, outerScope, innerScope, caps);
+    return;
+  }
+  if (k == NodeKind.RecordLit) {
+    let ch = node.firstChild;
+    while (ch != null) {
+      if (ch.kind == NodeKind.Prop) {
+        collectAsyncLamCaptures(ch.right, outerScope, innerScope, caps);
+      } else if (ch.kind == NodeKind.Spread) {
+        collectAsyncLamCaptures(ch.left, outerScope, innerScope, caps);
+      }
+      ch = ch.next;
+    }
+    return;
+  }
+  if (k == NodeKind.NewExpr || k == NodeKind.Cast || k == NodeKind.Is) {
+    collectAsyncLamCaptures(node.left, outerScope, innerScope, caps);
+    let ch = node.firstChild;
+    while (ch != null) {
+      collectAsyncLamCaptures(ch, outerScope, innerScope, caps);
+      ch = ch.next;
+    }
+    return;
+  }
+  if (k == NodeKind.Block) {
+    let blkScope = innerScope;
+    let ch = node.firstChild;
+    while (ch != null) {
+      if (ch.kind == NodeKind.Let) {
+        collectAsyncLamCaptures(ch.right, outerScope, blkScope, caps);
+        blkScope = pushLamScope(blkScope, ch.namePtr, ch.nameLen, ch.typeNode);
+      } else {
+        collectAsyncLamCaptures(ch, outerScope, blkScope, caps);
+      }
+      ch = ch.next;
+    }
+    return;
+  }
+  if (k == NodeKind.Lambda) {
+    let lamScope = innerScope;
+    let p = node.firstChild;
+    while (p != null) {
+      if (p.kind == NodeKind.Param && p.nameLen > 0) {
+        lamScope = pushLamScope(lamScope, p.namePtr, p.nameLen, p.typeNode);
+      }
+      p = p.next;
+    }
+    collectAsyncLamCaptures(node.right, outerScope, lamScope, caps);
+    return;
+  }
+  if (k == NodeKind.For) {
+    let fScope = innerScope;
+    if (node.left != null) {
+      let fi = node.left;
+      if (fi.kind == NodeKind.Let) {
+        collectAsyncLamCaptures(fi.right, outerScope, fScope, caps);
+        fScope = pushLamScope(fScope, fi.namePtr, fi.nameLen, fi.typeNode);
+      } else {
+        collectAsyncLamCaptures(fi, outerScope, fScope, caps);
+      }
+    }
+    collectAsyncLamCaptures(node.right, outerScope, fScope, caps);
+    collectAsyncLamCaptures(node.extra, outerScope, fScope, caps);
+    let ch = node.firstChild;
+    while (ch != null) {
+      collectAsyncLamCaptures(ch, outerScope, fScope, caps);
+      ch = ch.next;
+    }
+    return;
+  }
+  if (k == NodeKind.ForIn) {
+    collectAsyncLamCaptures(node.right, outerScope, innerScope, caps);
+    let fScope = innerScope;
+    if (node.nameLen > 0) {
+      fScope = pushLamScope(fScope, node.namePtr, node.nameLen, null);
+    }
+    collectAsyncLamCaptures(node.left, outerScope, fScope, caps);
+    return;
+  }
+  if (k == NodeKind.Try) {
+    collectAsyncLamCaptures(node.left, outerScope, innerScope, caps);
+    let cScope = innerScope;
+    if (node.nameLen > 0) {
+      cScope = pushLamScope(cScope, node.namePtr, node.nameLen, null);
+    }
+    collectAsyncLamCaptures(node.right, outerScope, cScope, caps);
+    return;
+  }
+  if (k == NodeKind.Match) {
+    collectAsyncLamCaptures(node.left, outerScope, innerScope, caps);
+    let arm = node.firstChild;
+    while (arm != null) {
+      let aScope = innerScope;
+      if (arm.extLen > 0) aScope = pushLamScope(aScope, arm.extPtr, arm.extLen, null);
+      let bc = arm.firstChild;
+      while (bc != null) {
+        if (bc.kind == NodeKind.Ident && bc.nameLen > 0) {
+          aScope = pushLamScope(aScope, bc.namePtr, bc.nameLen, null);
+        }
+        bc = bc.next;
+      }
+      collectAsyncLamCaptures(arm.extra, outerScope, aScope, caps);
+      collectAsyncLamCaptures(arm.right, outerScope, aScope, caps);
+      arm = arm.next;
+    }
+    return;
+  }
+  collectAsyncLamCaptures(node.left, outerScope, innerScope, caps);
+  collectAsyncLamCaptures(node.right, outerScope, innerScope, caps);
+  collectAsyncLamCaptures(node.extra, outerScope, innerScope, caps);
+  let ch = node.firstChild;
+  while (ch != null) {
+    collectAsyncLamCaptures(ch, outerScope, innerScope, caps);
+    ch = ch.next;
+  }
+}
+
+function rewriteCapturedThis(node: AstNode?): void {
+  if (node == null) return;
+  let k = node.kind;
+  if (k == NodeKind.TypeNamed) return;
+  if (k == NodeKind.Ident && nameEq(node.namePtr, node.nameLen, "this" as usize, 4)) {
+    node.namePtr = "__cap_this" as usize;
+    node.nameLen = 10;
+    return;
+  }
+  if (k == NodeKind.Lambda) {
+    let p = node.firstChild;
+    while (p != null) {
+      if (p.kind == NodeKind.Param && nameEq(p.namePtr, p.nameLen, "this" as usize, 4)) return;
+      p = p.next;
+    }
+    rewriteCapturedThis(node.right);
+    return;
+  }
+  rewriteCapturedThis(node.left);
+  rewriteCapturedThis(node.right);
+  rewriteCapturedThis(node.extra);
+  let ch = node.firstChild;
+  while (ch != null) {
+    rewriteCapturedThis(ch);
+    ch = ch.next;
+  }
+}
+
+function lowerOneAsyncLambda(
+  prog: AstNode,
+  list: AsyncLamList,
+  outerScope: LamScopeVar?,
+  lam: AstNode,
+  fileId: i32
+): void {
+  let ln = lam.line;
+  let cl = lam.col;
+  let lamFnName = makeAsyncLamName(list.nextLamId);
+  list.nextLamId += 1;
+
+  // Ensure all original lambda parameters have a typeNode (default i32)
+  let innerScope: LamScopeVar? = null;
+  let p = lam.firstChild;
+  while (p != null) {
+    if (p.kind == NodeKind.Param && p.nameLen > 0) {
+      if (p.typeNode == null) {
+        p.typeNode = makeType("i32" as usize, 3, p.line, p.col);
+      }
+      innerScope = pushLamScope(innerScope, p.namePtr, p.nameLen, p.typeNode);
+    }
+    p = p.next;
+  }
+
+  // Collect free captures referenced inside lambda body from enclosing scope
+  let caps = LamCapList { head: null, tail: null, hasThis: false };
+  collectAsyncLamCaptures(lam.right, outerScope, innerScope, caps);
+
+  // Determine return type
+  let isVoid = false;
+  let retType: AstNode? = null;
+  if (lam.typeNode != null) {
+    if (isElabVoidTypeNode(lam.typeNode)) {
+      isVoid = true;
+    } else {
+      retType = cloneAstTree(lam.typeNode, 0);
+    }
+  } else if (lam.right != null && lam.right.kind == NodeKind.Block) {
+    let foundRet = findAsyncLamReturnType(prog, list.head, innerScope, lam.right);
+    if (foundRet == null || isElabVoidTypeNode(foundRet)) {
+      isVoid = true;
+    } else {
+      retType = foundRet;
+    }
+  } else if (lam.right != null) {
+    if (lam.right.kind == NodeKind.Await) {
+      let futTy = inferAsyncLamExprType(prog, list.head, innerScope, lam.right.left, ln, cl, 0);
+      let resInfo = lookupFutureResult(prog, list.head, futTy);
+      if (resInfo.isVoid || resInfo.resultType == null) {
+        isVoid = true;
+      } else {
+        retType = cloneAstTree(resInfo.resultType, 0);
+      }
+    } else {
+      let inferred = inferAsyncLamExprType(prog, list.head, innerScope, lam.right, ln, cl, 0);
+      if (isElabVoidTypeNode(inferred)) isVoid = true;
+      else retType = inferred;
+    }
+  } else {
+    isVoid = true;
+  }
+
+  // Build synthesized `async function __async_lam_N(caps..., params...): RetTy { ... }`
+  let asyncFn = newNode(NodeKind.Fn, ln, cl);
+  asyncFn.fileId = fileId;
+  asyncFn.namePtr = lamFnName.data as usize;
+  asyncFn.nameLen = lamFnName.len as i32;
+  asyncFn.op = DECL_FLAG_ASYNC;
+  if (!isVoid && retType != null) {
+    asyncFn.extra = cloneAstTree(retType, 0);
+  } else {
+    asyncFn.extra = makeType("void" as usize, 4, ln, cl);
+  }
+
+  let capCur = caps.head;
+  while (capCur != null) {
+    let cp = newNode(NodeKind.Param, ln, cl);
+    if (nameEq(capCur.namePtr, capCur.nameLen, "this" as usize, 4)) {
+      cp.namePtr = "__cap_this" as usize;
+      cp.nameLen = 10;
+    } else {
+      cp.namePtr = capCur.namePtr;
+      cp.nameLen = capCur.nameLen;
+    }
+    cp.typeNode = cloneAstTree(capCur.typeNode, 0) if capCur.typeNode != null else makeType("i32" as usize, 3, ln, cl);
+    appendChild(asyncFn, cp);
+    capCur = capCur.next;
+  }
+
+  let origP = lam.firstChild;
+  while (origP != null) {
+    if (origP.kind == NodeKind.Param) {
+      let clonedP = cloneAstTree(origP, 0);
+      if (clonedP != null) {
+        clonedP.next = null;
+        appendChild(asyncFn, clonedP);
+      }
+    }
+    origP = origP.next;
+  }
+
+  let lamBody = lam.right;
+  if (lamBody != null && lamBody.kind == NodeKind.Block) {
+    asyncFn.right = lamBody;
+  } else {
+    let wrapBlk = makeBlock(ln, cl);
+    if (lamBody != null) {
+      if (isVoid) {
+        let es = newNode(NodeKind.ExprStmt, ln, cl);
+        es.left = lamBody;
+        appendChild(wrapBlk, es);
+      } else {
+        let ret = newNode(NodeKind.Return, ln, cl);
+        ret.left = lamBody;
+        appendChild(wrapBlk, ret);
+      }
+    }
+    asyncFn.right = wrapBlk;
+  }
+  if (caps.hasThis) {
+    rewriteCapturedThis(asyncFn.right);
+  }
+
+  // Register synthesized async function in the AsyncFnInfo list and append to prog
+  let futName = makeFutureStructName(asyncFn.namePtr, asyncFn.nameLen);
+  let info = AsyncFnInfo {
+    fnNamePtr: asyncFn.namePtr,
+    fnNameLen: asyncFn.nameLen,
+    futNamePtr: futName.data as usize,
+    futNameLen: futName.len as i32,
+    retType: asyncFn.extra,
+    isVoid: isVoid,
+    next: null,
+  };
+  let lt = list.tail;
+  if (lt != null) lt.next = info;
+  else list.head = info;
+  list.tail = info;
+  appendChild(prog, asyncFn);
+
+  // Rewrite `lam` in place into a synchronous closure calling `__async_lam_N(caps..., params...)`
+  let call = makeCall(makeIdent(asyncFn.namePtr, asyncFn.nameLen, ln, cl), ln, cl);
+  capCur = caps.head;
+  while (capCur != null) {
+    appendChild(call, makeIdent(capCur.namePtr, capCur.nameLen, ln, cl));
+    capCur = capCur.next;
+  }
+  origP = lam.firstChild;
+  while (origP != null) {
+    if (origP.kind == NodeKind.Param && origP.nameLen > 0) {
+      appendChild(call, makeIdent(origP.namePtr, origP.nameLen, origP.line, origP.col));
+    }
+    origP = origP.next;
+  }
+  lam.op = lam.op & (~DECL_FLAG_ASYNC);
+  lam.typeNode = makeType(futName.data as usize, futName.len as i32, ln, cl);
+  lam.right = call;
+}
+
+function lowerAsyncLambdasInNode(
+  prog: AstNode,
+  list: AsyncLamList,
+  scope: LamScopeVar?,
+  node: AstNode?,
+  fileId: i32
+): void {
+  if (node == null) return;
+  let k = node.kind;
+  if (k == NodeKind.TypeNamed) return;
+  if (k == NodeKind.Lambda) {
+    let lamScope = scope;
+    let p = node.firstChild;
+    while (p != null) {
+      if (p.kind == NodeKind.Param && p.nameLen > 0) {
+        let pTy = p.typeNode if p.typeNode != null else makeType("i32" as usize, 3, p.line, p.col);
+        lamScope = pushLamScope(lamScope, p.namePtr, p.nameLen, pTy);
+      }
+      p = p.next;
+    }
+    lowerAsyncLambdasInNode(prog, list, lamScope, node.right, fileId);
+    if ((node.op & DECL_FLAG_ASYNC) != 0 || hasAwait(node.right)) {
+      lowerOneAsyncLambda(prog, list, scope, node, fileId);
+    }
+    return;
+  }
+  if (k == NodeKind.Block) {
+    let blkScope = scope;
+    let ch = node.firstChild;
+    while (ch != null) {
+      if (ch.kind == NodeKind.Let) {
+        lowerAsyncLambdasInNode(prog, list, blkScope, ch.right, fileId);
+        let lTy = cloneAstTree(ch.typeNode, 0) if ch.typeNode != null else inferAsyncLamExprType(prog, list.head, blkScope, ch.right, ch.line, ch.col, 0);
+        blkScope = pushLamScope(blkScope, ch.namePtr, ch.nameLen, lTy);
+      } else {
+        lowerAsyncLambdasInNode(prog, list, blkScope, ch, fileId);
+      }
+      ch = ch.next;
+    }
+    return;
+  }
+  if (k == NodeKind.For) {
+    let fScope = scope;
+    if (node.left != null) {
+      let fi = node.left;
+      if (fi.kind == NodeKind.Let) {
+        lowerAsyncLambdasInNode(prog, list, fScope, fi.right, fileId);
+        let lTy = cloneAstTree(fi.typeNode, 0) if fi.typeNode != null else inferAsyncLamExprType(prog, list.head, fScope, fi.right, fi.line, fi.col, 0);
+        fScope = pushLamScope(fScope, fi.namePtr, fi.nameLen, lTy);
+      } else {
+        lowerAsyncLambdasInNode(prog, list, fScope, fi, fileId);
+      }
+    }
+    lowerAsyncLambdasInNode(prog, list, fScope, node.right, fileId);
+    lowerAsyncLambdasInNode(prog, list, fScope, node.extra, fileId);
+    let ch = node.firstChild;
+    while (ch != null) {
+      lowerAsyncLambdasInNode(prog, list, fScope, ch, fileId);
+      ch = ch.next;
+    }
+    return;
+  }
+  if (k == NodeKind.ForIn) {
+    lowerAsyncLambdasInNode(prog, list, scope, node.right, fileId);
+    let fScope = scope;
+    if (node.nameLen > 0) {
+      fScope = pushLamScope(fScope, node.namePtr, node.nameLen, null);
+    }
+    lowerAsyncLambdasInNode(prog, list, fScope, node.left, fileId);
+    return;
+  }
+  if (k == NodeKind.Try) {
+    lowerAsyncLambdasInNode(prog, list, scope, node.left, fileId);
+    let cScope = scope;
+    if (node.nameLen > 0) {
+      cScope = pushLamScope(cScope, node.namePtr, node.nameLen, null);
+    }
+    lowerAsyncLambdasInNode(prog, list, cScope, node.right, fileId);
+    return;
+  }
+  if (k == NodeKind.Match) {
+    lowerAsyncLambdasInNode(prog, list, scope, node.left, fileId);
+    let arm = node.firstChild;
+    while (arm != null) {
+      let aScope = scope;
+      if (arm.extLen > 0) aScope = pushLamScope(aScope, arm.extPtr, arm.extLen, null);
+      let bc = arm.firstChild;
+      while (bc != null) {
+        if (bc.kind == NodeKind.Ident && bc.nameLen > 0) {
+          aScope = pushLamScope(aScope, bc.namePtr, bc.nameLen, null);
+        }
+        bc = bc.next;
+      }
+      lowerAsyncLambdasInNode(prog, list, aScope, arm.extra, fileId);
+      lowerAsyncLambdasInNode(prog, list, aScope, arm.right, fileId);
+      arm = arm.next;
+    }
+    return;
+  }
+  lowerAsyncLambdasInNode(prog, list, scope, node.left, fileId);
+  lowerAsyncLambdasInNode(prog, list, scope, node.right, fileId);
+  lowerAsyncLambdasInNode(prog, list, scope, node.extra, fileId);
+  let ch = node.firstChild;
+  while (ch != null) {
+    lowerAsyncLambdasInNode(prog, list, scope, ch, fileId);
+    ch = ch.next;
+  }
+}
+
 export function lowerAsyncFunctions(prog: AstNode): void {
   // Pass 1: collect all `async function` declarations in the program
-  let head: AsyncFnInfo? = null;
-  let tail: AsyncFnInfo? = null;
+  let list = AsyncLamList { head: null, tail: null, nextLamId: 0 };
+  let lastOrig: AstNode? = null;
   let cur = prog.firstChild;
   while (cur != null) {
+    lastOrig = cur;
     if (cur.kind == NodeKind.Fn && (cur.op & DECL_FLAG_ASYNC) != 0 && cur.right != null) {
       let futName = makeFutureStructName(cur.namePtr, cur.nameLen);
       let isVoid = cur.extra == null || isElabVoidTypeNode(cur.extra);
@@ -2664,23 +3423,47 @@ export function lowerAsyncFunctions(prog: AstNode): void {
         isVoid: isVoid,
         next: null,
       };
-      if (tail != null) tail.next = info;
-      else head = info;
-      tail = info;
+      let lt = list.tail;
+      if (lt != null) lt.next = info;
+      else list.head = info;
+      list.tail = info;
     }
     cur = cur.next;
   }
 
-  if (head == null) return;
+  // Pass 1.5: lift async lambdas (marked with `async` or containing `await`) into synthesized `async function`s
+  cur = prog.firstChild;
+  while (cur != null) {
+    let isStop = cur == lastOrig;
+    if (cur.kind == NodeKind.Fn && cur.right != null && !(cur.extLen > 0 && cur.left != null)) {
+      let fnScope: LamScopeVar? = null;
+      let p = cur.firstChild;
+      while (p != null) {
+        if (p.kind == NodeKind.Param && p.nameLen > 0) {
+          fnScope = pushLamScope(fnScope, p.namePtr, p.nameLen, p.typeNode);
+        }
+        p = p.next;
+      }
+      lowerAsyncLambdasInNode(prog, list, fnScope, cur.right, cur.fileId);
+    } else if (cur.kind == NodeKind.GlobalLet && cur.right != null) {
+      lowerAsyncLambdasInNode(prog, list, null, cur.right, cur.fileId);
+    } else if (cur.kind == NodeKind.ExprStmt && cur.left != null) {
+      lowerAsyncLambdasInNode(prog, list, null, cur.left, cur.fileId);
+    }
+    if (isStop) break;
+    cur = cur.next;
+  }
+
+  if (list.head == null) return;
 
   // Pass 2: lower each `async function` into its zero-heap Future state machine
   cur = prog.firstChild;
   while (cur != null) {
     let nxt = cur.next;
     if (cur.kind == NodeKind.Fn && (cur.op & DECL_FLAG_ASYNC) != 0 && cur.right != null) {
-      let info = findAsyncFnInfo(head, cur.namePtr, cur.nameLen);
+      let info = findAsyncFnInfo(list.head, cur.namePtr, cur.nameLen);
       if (info != null) {
-        lowerOneAsyncFn(prog, head, cur, info);
+        lowerOneAsyncFn(prog, list.head, cur, info);
       }
     }
     cur = nxt;

@@ -48,6 +48,7 @@ import {
 } from "../ir/symbols";
 import { CheckError, checkError, checkErrorCode, exitOnCheckErrors, setAccumulateErrors } from "./diag";
 import { coerceFloatLiteralToF32, isFloatLiteralExpr } from "./exprs";
+import { getEmitSharedMemory } from "../emit/wasm";
 
 function setBit(arr: usize, words: i32, row: i32, bit: i32): void {
   let addr = arr + (((row * words + (bit >> 5)) * 4) as usize);
@@ -1838,6 +1839,10 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       }
     }
     decl = decl.next;
+  }
+
+  if (getEmitSharedMemory() != 0) {
+    ctx.checkThreadSpawnSend(prog);
   }
 
   setAccumulateErrors(0);

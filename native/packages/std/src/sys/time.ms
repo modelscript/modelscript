@@ -50,6 +50,16 @@ export struct Instant implements Eq<Instant>, Ord<Instant>, Sub<Instant, i64> {
   }
 }
 
+export function monotonicNowNs(): u64 {
+  let t = monotonicNanoseconds();
+  if (t < (0 as i64)) return 0 as u64;
+  return t as u64;
+}
+
+export function monotonicNowMs(): u64 {
+  return monotonicNowNs() / (1000000 as u64);
+}
+
 export function unixTimeNanoseconds(): i64 throws Error {
   let t = realtimeNanoseconds();
   if (t < (0 as i64)) throw Error.fromErrno(-t as i32);

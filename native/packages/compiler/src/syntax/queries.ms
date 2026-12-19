@@ -12,7 +12,9 @@ import {
   CST_R_MSX_ATTR,
   CST_R_MSX_CHILD,
   CST_R_MSX_ELEM,
+  CST_R_QNAME,
   CST_R_RECORD_ITEM,
+  CST_R_TYPE_ARG,
   CST_R_TYPE_PRIMARY,
   CST_R_TYPE_REF,
   TOK_KW_DISTINCT,
@@ -99,6 +101,7 @@ function splitTrailingSpacedQty(expr: AstNode?, outBox: ExprBox): AstNode? {
   return null;
 }
 
+@alloc(ManualScratch)
 function appendGraphQueryClause(qNode: AstNode, expr: AstNode?, hasOuterIn: bool): AstNode? {
   if (expr == null) return null;
   if (expr.kind == NodeKind.Binary && expr.op == TK_IN) {
@@ -187,6 +190,7 @@ export extend CstLoweringContext {
     return arrNode;
   }
 
+  @alloc(ManualScratch)
   lowerRecordLitCst(recId: i32): AstNode {
     let cv = this.children(recId);
     let rec = newNode(NodeKind.RecordLit, 1, 1);
@@ -203,6 +207,18 @@ export extend CstLoweringContext {
         rec.extra = trN.firstChild;
       }
       i += 1;
+    } else if (i < cv.count && this.node(cv.items[i]).kind == CST_R_QNAME) {
+      let qv = this.children(cv.items[i]);
+      let qn = newNode(NodeKind.Qname, 1, 1);
+      this.setNodeSpan(qn, cv.items[i]);
+      if (qv.count >= 3) {
+        qn.extPtr = this.textPtr(qv.items[0]);
+        qn.extLen = this.textLen(qv.items[0]);
+        qn.namePtr = this.textPtr(qv.items[2]);
+        qn.nameLen = this.textLen(qv.items[2]);
+      }
+      rec.left = qn;
+      i += 1;
     } else if (i < cv.count && this.node(cv.items[i]).firstChild < 0 && this.node(cv.items[i]).kind == LEX_IDENT) {
       let idNode = newNode(NodeKind.Ident, 1, 1);
       this.setNodeSpan(idNode, cv.items[i]);
@@ -210,14 +226,26 @@ export extend CstLoweringContext {
       idNode.nameLen = this.textLen(cv.items[i]);
       rec.left = idNode;
       i += 1;
-      if (i < cv.count && this.litEq(cv.items[i], "<" as usize)) {
-        i += 1;
-        if (i < cv.count && this.node(cv.items[i]).kind == CST_R_TYPE_REF) {
-          rec.extra = this.lowerTypeRefCst(cv.items[i]);
-          i += 1;
+    }
+    if (i < cv.count && this.litEq(cv.items[i], "<" as usize)) {
+      i += 1;
+      let tHead: AstNode? = null;
+      let tTail: AstNode? = null;
+      while (i < cv.count && !this.litEq(cv.items[i], ">" as usize)) {
+        let ck = this.node(cv.items[i]).kind;
+        let tArg: AstNode? = null;
+        if (ck == CST_R_TYPE_ARG) tArg = this.lowerTypeArgCst(cv.items[i]);
+        else if (ck == CST_R_TYPE_REF) tArg = this.lowerTypeRefCst(cv.items[i]);
+        if (tArg != null) {
+          tArg.next = null;
+          if (tHead == null) tHead = tArg;
+          else if (tTail != null) tTail.next = tArg;
+          tTail = tArg;
         }
-        if (i < cv.count && this.litEq(cv.items[i], ">" as usize)) i += 1;
+        i += 1;
       }
+      rec.extra = tHead;
+      if (i < cv.count && this.litEq(cv.items[i], ">" as usize)) i += 1;
     }
     while (i < cv.count) {
       let cid = cv.items[i];
@@ -260,7 +288,7 @@ export extend CstLoweringContext {
       let qNode = newNode(NodeKind.Query, 1, 1);
       this.setNodeSpan(qNode, gqId);
       qNode.intVal = 1;
-      let i = 2; // skip `{`
+      let i = headIdx + 2; // skip `{`
       while (i < cv.count) {
         let cid = cv.items[i];
         if (this.litEq(cid, "}" as usize)) break;
@@ -471,6 +499,7 @@ export extend CstLoweringContext {
     return qn;
   }
 
+  @alloc(ManualScratch)
   lowerMsxElemCst(msxId: i32): AstNode {
     let cv = this.children(msxId);
     let isFrag = cv.count > 0 && this.litEq(cv.items[0], "<>" as usize);

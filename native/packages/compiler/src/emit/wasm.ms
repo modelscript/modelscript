@@ -12,10 +12,13 @@ import {
   BUILTIN_STACK_ALLOC,
   BUILTIN_THREAD_SPAWN,
   isStructId,
+  TY_BOOL,
   TY_F32,
   TY_F64,
+  TY_I32,
   TY_I64,
   TY_NEVER,
+  TY_U32,
   TY_U64,
   TY_V128,
   TY_F32X4,
@@ -24,6 +27,7 @@ import {
   TY_VOID,
   unwrapNullable,
 } from "../ir/types";
+import { TK_AMP, TK_EQ, TK_MINUSEQ, TK_MINUSMINUS, TK_PLUSEQ, TK_PLUSPLUS } from "../parse/tokens";
 import { emitI32, emitI64, emitName, emitSection, emitStackAllocBody, EmitState, emitU32, nodeInt64Val, wasmValType } from "./encode";
 import { getEmitBoundsCheck, scanWasmConcFlags } from "./exprs";
 
@@ -186,10 +190,422 @@ class TypeInterner {
   }
 }
 
+class StringInterner {
+  offs: i32*;
+  lens: i32*;
+  hashes: i32*;
+  buckets: i32*;
+  hashMask: i32;
+  cap: i32;
+  count: i32;
+  remapOld: i32*;
+  remapNew: i32*;
+  remapBuckets: i32*;
+  remapMask: i32;
+  remapCap: i32;
+  remapCount: i32;
+
+  constructor(initCap: i32) {
+    let cap = initCap if initCap > 16 else 16;
+    let hashCap = 32;
+    while (hashCap < cap * 2) hashCap = hashCap * 2;
+    this.offs = alloc((cap * 4) as usize) as i32*;
+    this.lens = alloc((cap * 4) as usize) as i32*;
+    this.hashes = alloc((cap * 4) as usize) as i32*;
+    this.buckets = alloc((hashCap * 4) as usize) as i32*;
+    for (let i = 0; i < hashCap; i += 1) {
+      this.buckets[i] = -1;
+    }
+    this.hashMask = hashCap - 1;
+    this.cap = cap;
+    this.count = 0;
+
+    this.remapOld = alloc((cap * 4) as usize) as i32*;
+    this.remapNew = alloc((cap * 4) as usize) as i32*;
+    this.remapBuckets = alloc((hashCap * 4) as usize) as i32*;
+    for (let i = 0; i < hashCap; i += 1) {
+      this.remapBuckets[i] = -1;
+    }
+    this.remapMask = hashCap - 1;
+    this.remapCap = cap;
+    this.remapCount = 0;
+  }
+
+  growStr(): void {
+    let newCap = this.cap * 2;
+    let newHashCap = (this.hashMask + 1) * 2;
+    let newOffs = alloc((newCap * 4) as usize) as i32*;
+    let newLens = alloc((newCap * 4) as usize) as i32*;
+    let newHashes = alloc((newCap * 4) as usize) as i32*;
+    let newBuckets = alloc((newHashCap * 4) as usize) as i32*;
+    let newMask = newHashCap - 1;
+    for (let i = 0; i < newHashCap; i += 1) {
+      newBuckets[i] = -1;
+    }
+    for (let i = 0; i < this.count; i += 1) {
+      newOffs[i] = this.offs[i];
+      newLens[i] = this.lens[i];
+      let h = this.hashes[i];
+      newHashes[i] = h;
+      let s = h & newMask;
+      while (newBuckets[s] >= 0) {
+        s = (s + 1) & newMask;
+      }
+      newBuckets[s] = i;
+    }
+    this.offs = newOffs;
+    this.lens = newLens;
+    this.hashes = newHashes;
+    this.buckets = newBuckets;
+    this.hashMask = newMask;
+    this.cap = newCap;
+  }
+
+  growRemap(): void {
+    let newCap = this.remapCap * 2;
+    let newHashCap = (this.remapMask + 1) * 2;
+    let newOld = alloc((newCap * 4) as usize) as i32*;
+    let newNew = alloc((newCap * 4) as usize) as i32*;
+    let newBuckets = alloc((newHashCap * 4) as usize) as i32*;
+    let newMask = newHashCap - 1;
+    for (let i = 0; i < newHashCap; i += 1) {
+      newBuckets[i] = -1;
+    }
+    for (let i = 0; i < this.remapCount; i += 1) {
+      let ov = this.remapOld[i];
+      newOld[i] = ov;
+      newNew[i] = this.remapNew[i];
+      let s = ((ov * -1640531527) & newMask);
+      while (newBuckets[s] >= 0) {
+        s = (s + 1) & newMask;
+      }
+      newBuckets[s] = i;
+    }
+    this.remapOld = newOld;
+    this.remapNew = newNew;
+    this.remapBuckets = newBuckets;
+    this.remapMask = newMask;
+    this.remapCap = newCap;
+  }
+
+  recordRemap(oldOff: i32, newOff: i32): void {
+    if (oldOff == newOff) return;
+    if (this.remapCount >= this.remapCap || (this.remapCount + 1) * 2 >= (this.remapMask + 1)) {
+      this.growRemap();
+    }
+    let idx = this.remapCount;
+    this.remapOld[idx] = oldOff;
+    this.remapNew[idx] = newOff;
+    let s = ((oldOff * -1640531527) & this.remapMask);
+    while (this.remapBuckets[s] >= 0) {
+      if (this.remapOld[this.remapBuckets[s]] == oldOff) {
+        this.remapNew[this.remapBuckets[s]] = newOff;
+        return;
+      }
+      s = (s + 1) & this.remapMask;
+    }
+    this.remapBuckets[s] = idx;
+    this.remapCount = idx + 1;
+  }
+
+  lookupRemap(oldOff: i32): i32 {
+    if (this.remapCount == 0) return oldOff;
+    let s = ((oldOff * -1640531527) & this.remapMask);
+    while (true) {
+      let idx = this.remapBuckets[s];
+      if (idx < 0) return oldOff;
+      if (this.remapOld[idx] == oldOff) return this.remapNew[idx];
+      s = (s + 1) & this.remapMask;
+    }
+    return oldOff;
+  }
+
+  intern(dataBuf: ByteBuffer, ptr: usize, len: i32, oldOffset: i32): i32 {
+    let safeLen = len if (len > 0 && ptr != 0) else 0;
+    let src = ptr as u8*;
+    let h: u32 = 2166136261 as u32;
+    for (let i = 0; i < safeLen; i += 1) {
+      h = (h ^ (src[i] as u32)) * (16777619 as u32);
+    }
+    let h32 = h as i32;
+    let data = dataBuf.data;
+    let slot = h32 & this.hashMask;
+    while (true) {
+      let existing = this.buckets[slot];
+      if (existing < 0) break;
+      if (this.hashes[existing] == h32 && this.lens[existing] == safeLen) {
+        let aOff = this.offs[existing];
+        let eq = true;
+        for (let bi = 0; bi < safeLen; bi += 1) {
+          if (data[aOff + bi] != src[bi]) {
+            eq = false;
+            break;
+          }
+        }
+        if (eq) {
+          let newAddr = 1024 + aOff;
+          this.recordRemap(oldOffset, newAddr);
+          return newAddr;
+        }
+      }
+      slot = (slot + 1) & this.hashMask;
+    }
+    if (this.count >= this.cap || (this.count + 1) * 2 >= (this.hashMask + 1)) {
+      this.growStr();
+      slot = h32 & this.hashMask;
+      while (this.buckets[slot] >= 0) {
+        slot = (slot + 1) & this.hashMask;
+      }
+    }
+    let relOff = dataBuf.len as i32;
+    if (safeLen > 0) dataBuf.writeBytes(src, safeLen);
+    dataBuf.writeByte(0);
+    let idx = this.count;
+    this.offs[idx] = relOff;
+    this.lens[idx] = safeLen;
+    this.hashes[idx] = h32;
+    this.buckets[slot] = idx;
+    this.count = idx + 1;
+    let newAddr = 1024 + relOff;
+    this.recordRemap(oldOffset, newAddr);
+    return newAddr;
+  }
+}
+
+function remapAstStrings(node: AstNode?, interner: StringInterner, depth: i32): void {
+  if (node == null || depth > 2048) return;
+  let k = node.kind;
+  if (k == NodeKind.Str) {
+    node.resolvedIdx = interner.lookupRemap(node.resolvedIdx);
+    return;
+  }
+  remapAstStrings(node.left, interner, depth + 1);
+  remapAstStrings(node.right, interner, depth + 1);
+  if (k != NodeKind.Jump && k != NodeKind.Program && k != NodeKind.Fn) {
+    remapAstStrings(node.extra, interner, depth + 1);
+  }
+  let c = node.firstChild;
+  while (c != null) {
+    remapAstStrings(c, interner, depth + 1);
+    c = c.next;
+  }
+}
+
+function isSroaScalarType(ty: i32): bool {
+  return ty == TY_I32 || ty == TY_U32 || ty == TY_BOOL || ty == TY_I64 || ty == TY_F32 || ty == TY_F64;
+}
+
+function getSroaStructFields(firstStruct: usize, ty: i32, outInfo: i32*): i32 {
+  if (firstStruct == 0 || !isStructId(ty) || unwrapNullable(ty) != ty) return 0;
+  let targetId = ty - 100; // TY_STRUCT_BASE
+  let sc = firstStruct;
+  while (sc != 0) {
+    let si = sc as StructInfo;
+    if (si.id == targetId) {
+      if (si.isValue == 0 || si.isPacked != 0 || si.isManaged != 0) return 0;
+      let count = 0;
+      let fp = si.firstField;
+      while (fp != 0) {
+        let fi = fp as FieldInfo;
+        if (fi.isInline != 0 || !isSroaScalarType(fi.typeId) || count >= 2) return 0;
+        if (count == 0) {
+          outInfo[0] = fi.offset;
+          outInfo[1] = fi.typeId;
+        } else {
+          outInfo[2] = fi.offset;
+          outInfo[3] = fi.typeId;
+        }
+        count += 1;
+        fp = fi.next;
+      }
+      if (count == 2 && outInfo[0] == outInfo[2]) return 0;
+      return count;
+    }
+    sc = si.next;
+  }
+  return 0;
+}
+
+function collectSroaCandidates(
+  node: AstNode?,
+  firstStruct: usize,
+  paramCount: i32,
+  maxLoc: i32,
+  letCount: i32*,
+  state: i32*,
+  fieldCnt: i32*,
+  off0: i32*,
+  off1: i32*,
+  ty0: i32*,
+  ty1: i32*,
+  tmpInfo: i32*,
+  depth: i32
+): void {
+  if (node == null || depth > 512) return;
+  let k = node.kind;
+  if (k == NodeKind.Let) {
+    let idx = node.resolvedIdx;
+    if (idx >= 0 && idx < maxLoc) {
+      let lc = letCount[idx] + 1;
+      letCount[idx] = lc;
+      if (lc > 1) {
+        state[idx] = -1;
+      } else if (idx >= paramCount && node.intVal == 0) {
+        let r = node.right;
+        if (r != null && r.kind == NodeKind.RecordLit && r.op == 1 && r.resolvedType == node.resolvedType) {
+          let fc = getSroaStructFields(firstStruct, node.resolvedType, tmpInfo);
+          if (fc == 1 || fc == 2) {
+            let f0o = tmpInfo[0];
+            let f0t = tmpInfo[1];
+            let f1o = tmpInfo[2];
+            let f1t = tmpInfo[3];
+            let ok = true;
+            let prop = r.firstChild;
+            while (prop != null) {
+              if (prop.kind != NodeKind.Prop || prop.intVal != 0 || prop.right == null) {
+                ok = false;
+                break;
+              }
+              let po = prop.resolvedIdx;
+              let pt = prop.resolvedType;
+              let match0 = po == f0o && pt == f0t;
+              let match1 = fc == 2 && po == f1o && pt == f1t;
+              if (!match0 && !match1) {
+                ok = false;
+                break;
+              }
+              prop = prop.next;
+            }
+            if (ok) {
+              state[idx] = 1;
+              fieldCnt[idx] = fc;
+              off0[idx] = f0o;
+              ty0[idx] = f0t;
+              off1[idx] = f1o if fc == 2 else -1;
+              ty1[idx] = f1t if fc == 2 else 0;
+            }
+          }
+        }
+      }
+    }
+  }
+  collectSroaCandidates(node.left, firstStruct, paramCount, maxLoc, letCount, state, fieldCnt, off0, off1, ty0, ty1, tmpInfo, depth + 1);
+  collectSroaCandidates(node.right, firstStruct, paramCount, maxLoc, letCount, state, fieldCnt, off0, off1, ty0, ty1, tmpInfo, depth + 1);
+  if (k != NodeKind.Jump && k != NodeKind.Program && k != NodeKind.Fn) {
+    collectSroaCandidates(node.extra, firstStruct, paramCount, maxLoc, letCount, state, fieldCnt, off0, off1, ty0, ty1, tmpInfo, depth + 1);
+  }
+  let c = node.firstChild;
+  while (c != null) {
+    collectSroaCandidates(c, firstStruct, paramCount, maxLoc, letCount, state, fieldCnt, off0, off1, ty0, ty1, tmpInfo, depth + 1);
+    c = c.next;
+  }
+}
+
+function validateSroaUses(
+  node: AstNode?,
+  maxLoc: i32,
+  state: i32*,
+  fieldCnt: i32*,
+  off0: i32*,
+  off1: i32*,
+  ty0: i32*,
+  ty1: i32*,
+  curLetIdx: i32,
+  parentIsAddrOf: bool,
+  depth: i32
+): void {
+  if (node == null) return;
+  if (depth > 512) {
+    for (let i = 0; i < maxLoc; i += 1) {
+      if (state[i] == 1) state[i] = -1;
+    }
+    return;
+  }
+  let k = node.kind;
+  if (k == NodeKind.Ident) {
+    let idx = node.resolvedIdx;
+    if (idx >= 0 && idx < maxLoc && state[idx] == 1) {
+      state[idx] = -1;
+    }
+    return;
+  }
+  if (k == NodeKind.Let) {
+    let idx = node.resolvedIdx;
+    if (idx >= 0 && idx < maxLoc && state[idx] == 1) {
+      let r = node.right;
+      if (r != null) {
+        let prop = r.firstChild;
+        while (prop != null) {
+          if (prop.kind == NodeKind.Prop && prop.right != null) {
+            validateSroaUses(prop.right, maxLoc, state, fieldCnt, off0, off1, ty0, ty1, idx, false, depth + 1);
+          }
+          prop = prop.next;
+        }
+      }
+      return;
+    }
+    validateSroaUses(node.right, maxLoc, state, fieldCnt, off0, off1, ty0, ty1, curLetIdx, false, depth + 1);
+    return;
+  }
+  if (k == NodeKind.Member) {
+    let base = node.left;
+    if (base != null && base.kind == NodeKind.Ident) {
+      let idx = base.resolvedIdx;
+      if (idx >= 0 && idx < maxLoc && state[idx] == 1) {
+        if (idx == curLetIdx || parentIsAddrOf || node.intVal != 0 || node.extra != null) {
+          state[idx] = -1;
+        } else {
+          let fo = node.resolvedIdx;
+          let ft = node.resolvedType;
+          let ok0 = fo == off0[idx] && ft == ty0[idx];
+          let ok1 = fieldCnt[idx] == 2 && fo == off1[idx] && ft == ty1[idx];
+          if (!ok0 && !ok1) {
+            state[idx] = -1;
+          }
+        }
+        return;
+      }
+    }
+    validateSroaUses(base, maxLoc, state, fieldCnt, off0, off1, ty0, ty1, curLetIdx, parentIsAddrOf, depth + 1);
+    return;
+  }
+  if (k == NodeKind.Assign) {
+    let lhs = node.left;
+    if (lhs != null && lhs.kind == NodeKind.Member && lhs.left != null && lhs.left.kind == NodeKind.Ident) {
+      let idx = lhs.left.resolvedIdx;
+      if (idx >= 0 && idx < maxLoc && state[idx] == 1) {
+        if (node.op != TK_EQ && node.op != TK_PLUSEQ && node.op != TK_MINUSEQ) {
+          state[idx] = -1;
+        }
+      }
+    }
+    validateSroaUses(lhs, maxLoc, state, fieldCnt, off0, off1, ty0, ty1, curLetIdx, false, depth + 1);
+    validateSroaUses(node.right, maxLoc, state, fieldCnt, off0, off1, ty0, ty1, curLetIdx, false, depth + 1);
+    return;
+  }
+  if (k == NodeKind.Unary) {
+    let isAddr = node.op == TK_AMP || node.op == TK_PLUSPLUS || node.op == TK_MINUSMINUS;
+    validateSroaUses(node.left, maxLoc, state, fieldCnt, off0, off1, ty0, ty1, curLetIdx, isAddr, depth + 1);
+    return;
+  }
+  validateSroaUses(node.left, maxLoc, state, fieldCnt, off0, off1, ty0, ty1, curLetIdx, false, depth + 1);
+  validateSroaUses(node.right, maxLoc, state, fieldCnt, off0, off1, ty0, ty1, curLetIdx, false, depth + 1);
+  if (k != NodeKind.Jump && k != NodeKind.Program && k != NodeKind.Fn) {
+    validateSroaUses(node.extra, maxLoc, state, fieldCnt, off0, off1, ty0, ty1, curLetIdx, false, depth + 1);
+  }
+  let c = node.firstChild;
+  while (c != null) {
+    validateSroaUses(c, maxLoc, state, fieldCnt, off0, off1, ty0, ty1, curLetIdx, false, depth + 1);
+    c = c.next;
+  }
+}
+
 function fnUsesStackAlloc(
   node: AstNode?,
   fnRetValFlags: u8*,
   totalFns: i32,
+  sroaLoc0: i32*,
+  sroaMaxLoc: i32,
   depth: i32
 ): bool {
   if (node == null) return false;
@@ -199,19 +615,36 @@ function fnUsesStackAlloc(
     let idx = node.resolvedIdx;
     if (idx == BUILTIN_STACK_ALLOC || idx == BUILTIN_CALL_INDIRECT1 || idx == BUILTIN_CALL_INDIRECT_RANGE) return true;
     if (idx >= 0 && idx < totalFns && (fnRetValFlags[idx] as i32) != 0) return true;
+  } else if (k == NodeKind.Let) {
+    let r = node.right;
+    if (r == null && node.intVal > 0) return true;
+    if (
+      r != null &&
+      sroaMaxLoc > 0 &&
+      node.resolvedIdx >= 0 &&
+      node.resolvedIdx < sroaMaxLoc &&
+      sroaLoc0[node.resolvedIdx] >= 0
+    ) {
+      let prop = r.firstChild;
+      while (prop != null) {
+        if (prop.kind == NodeKind.Prop && prop.right != null) {
+          if (fnUsesStackAlloc(prop.right, fnRetValFlags, totalFns, sroaLoc0, sroaMaxLoc, depth + 1)) return true;
+        }
+        prop = prop.next;
+      }
+      return false;
+    }
   } else if (k == NodeKind.RecordLit && node.op == 1) {
     return true;
-  } else if (k == NodeKind.Let && node.right == null && node.intVal > 0) {
-    return true;
   }
-  if (fnUsesStackAlloc(node.left, fnRetValFlags, totalFns, depth + 1)) return true;
-  if (fnUsesStackAlloc(node.right, fnRetValFlags, totalFns, depth + 1)) return true;
+  if (fnUsesStackAlloc(node.left, fnRetValFlags, totalFns, sroaLoc0, sroaMaxLoc, depth + 1)) return true;
+  if (fnUsesStackAlloc(node.right, fnRetValFlags, totalFns, sroaLoc0, sroaMaxLoc, depth + 1)) return true;
   if (k != NodeKind.Jump && k != NodeKind.Program && k != NodeKind.Fn) {
-    if (fnUsesStackAlloc(node.extra, fnRetValFlags, totalFns, depth + 1)) return true;
+    if (fnUsesStackAlloc(node.extra, fnRetValFlags, totalFns, sroaLoc0, sroaMaxLoc, depth + 1)) return true;
   }
   let c = node.firstChild;
   while (c != null) {
-    if (fnUsesStackAlloc(c, fnRetValFlags, totalFns, depth + 1)) return true;
+    if (fnUsesStackAlloc(c, fnRetValFlags, totalFns, sroaLoc0, sroaMaxLoc, depth + 1)) return true;
     c = c.next;
   }
   return false;
@@ -922,15 +1355,24 @@ function emitWasmModule(
   // 4. Table section
   if (emitTable && totalWithThreads > 0) emitTableSection(outPtr, totalWithThreads);
 
-  // Data segment buffer
+  // Data segment buffer (with hash-interned string-literal deduplication)
   let dataBuf = new ByteBuffer(4096);
-  if (checkCtx != null) {
+  if (checkCtx != null && checkCtx.firstStr != 0) {
+    let strCount = 0;
+    let scPtr = checkCtx.firstStr;
+    while (scPtr != 0) {
+      strCount += 1;
+      scPtr = (scPtr as StringLiteralEntry).next;
+    }
+    let strInterner = new StringInterner(strCount);
     let sPtr = checkCtx.firstStr;
     while (sPtr != 0) {
       let s = sPtr as StringLiteralEntry;
-      dataBuf.writeBytes(s.ptr as u8*, s.len);
-      dataBuf.writeByte(0);
+      strInterner.intern(dataBuf, s.ptr, s.len, s.offset);
       sPtr = s.next;
+    }
+    if (strInterner.remapCount > 0) {
+      remapAstStrings(prog, strInterner, 0);
     }
   }
 
@@ -1130,6 +1572,17 @@ function emitWasmModule(
     let stackAlign = getStackAlignment();
     let checkBounds = getEmitBoundsCheck();
     let localTypes = new ByteBuffer(64);
+    let sroaCap: i32 = 0;
+    let sroaLetCnt: i32* = 0 as i32*;
+    let sroaState: i32* = 0 as i32*;
+    let sroaFieldCnt: i32* = 0 as i32*;
+    let sroaOff0: i32* = 0 as i32*;
+    let sroaOff1: i32* = 0 as i32*;
+    let sroaTy0: i32* = 0 as i32*;
+    let sroaTy1: i32* = 0 as i32*;
+    let sroaLoc0: i32* = 0 as i32*;
+    let sroaLoc1: i32* = 0 as i32*;
+    let sroaTmpInfo: i32* = alloc(16) as i32*;
     let codeSec = new ByteBuffer(65536);
     emitU32(codeSec, defFns);
     d = prog.firstChild;
@@ -1184,7 +1637,60 @@ function emitWasmModule(
         let retValSz = d.intVal64 as i32;
         let isMultiValRet = wIdx >= 0 && wIdx < metaFnCount && (multiValFlags[wIdx] as i32) != 0;
         let usesMvCall = anyMultiVal && fnCallsMultiVal(d.right, multiValFlags, metaFnCount, importCount, threadImpCount, 0);
-        let needsSpSaveFlag = retValSz > 0 || usesMvCall || (!isClosureBox && fnUsesStackAlloc(d.right, fnRetValFlags, fnRetValFlagsCount, 0));
+        let sroaCount = 0;
+        let sroaMaxLoc = d.intVal;
+        if (!usesPcFlag && sroaMaxLoc > paramCount && firstStructPtr != 0) {
+          if (sroaMaxLoc > sroaCap) {
+            let newCap = sroaMaxLoc if sroaMaxLoc > 32 else 32;
+            if (newCap < sroaCap * 2) newCap = sroaCap * 2;
+            sroaLetCnt = alloc((newCap * 4) as usize) as i32*;
+            sroaState = alloc((newCap * 4) as usize) as i32*;
+            sroaFieldCnt = alloc((newCap * 4) as usize) as i32*;
+            sroaOff0 = alloc((newCap * 4) as usize) as i32*;
+            sroaOff1 = alloc((newCap * 4) as usize) as i32*;
+            sroaTy0 = alloc((newCap * 4) as usize) as i32*;
+            sroaTy1 = alloc((newCap * 4) as usize) as i32*;
+            sroaLoc0 = alloc((newCap * 4) as usize) as i32*;
+            sroaLoc1 = alloc((newCap * 4) as usize) as i32*;
+            sroaCap = newCap;
+          }
+          for (let si = 0; si < sroaMaxLoc; si += 1) {
+            sroaLetCnt[si] = 0;
+            sroaState[si] = 0;
+            sroaFieldCnt[si] = 0;
+            sroaLoc0[si] = -1;
+            sroaLoc1[si] = -1;
+          }
+          collectSroaCandidates(
+            d.right,
+            firstStructPtr,
+            paramCount,
+            sroaMaxLoc,
+            sroaLetCnt,
+            sroaState,
+            sroaFieldCnt,
+            sroaOff0,
+            sroaOff1,
+            sroaTy0,
+            sroaTy1,
+            sroaTmpInfo,
+            0
+          );
+          let hasCand = false;
+          for (let si = paramCount; si < sroaMaxLoc; si += 1) {
+            if (sroaState[si] == 1) { hasCand = true; break; }
+          }
+          if (hasCand) {
+            validateSroaUses(d.right, sroaMaxLoc, sroaState, sroaFieldCnt, sroaOff0, sroaOff1, sroaTy0, sroaTy1, -1, false, 0);
+            for (let si = paramCount; si < sroaMaxLoc; si += 1) {
+              if (sroaState[si] == 1) {
+                sroaLoc0[si] = 0; // mark active before fnUsesStackAlloc
+                sroaCount += 1;
+              }
+            }
+          }
+        }
+        let needsSpSaveFlag = retValSz > 0 || (!isClosureBox && (usesMvCall || fnUsesStackAlloc(d.right, fnRetValFlags, fnRetValFlagsCount, sroaLoc0, sroaMaxLoc if sroaCount > 0 else 0, 0)));
 
         let extraLocals = d.intVal - paramCount;
         localTypes.clear();
@@ -1243,6 +1749,22 @@ function emitWasmModule(
           localTypes.writeByte(0x7f); // mvTmp1 i32
           nextLoc += 2;
         }
+        if (sroaCount > 0) {
+          for (let si = paramCount; si < sroaMaxLoc; si += 1) {
+            if (sroaState[si] == 1) {
+              sroaLoc0[si] = nextLoc;
+              localTypes.writeByte(wasmValType(sroaTy0[si]));
+              nextLoc += 1;
+              if (sroaFieldCnt[si] == 2) {
+                sroaLoc1[si] = nextLoc;
+                localTypes.writeByte(wasmValType(sroaTy1[si]));
+                nextLoc += 1;
+              } else {
+                sroaLoc1[si] = -1;
+              }
+            }
+          }
+        }
 
         let ltLen = localTypes.len as i32;
         let ltData = localTypes.data;
@@ -1297,6 +1819,14 @@ function emitWasmModule(
         st.multiValFlags = (multiValFlags as usize) if anyMultiVal else 0;
         st.mvTmp0 = mvTmp0Loc;
         st.mvTmp1 = mvTmp1Loc;
+        st.sroaCount = sroaCount;
+        st.sroaMaxLoc = sroaMaxLoc if sroaCount > 0 else 0;
+        st.sroaLoc0 = (sroaLoc0 as usize) if sroaCount > 0 else 0;
+        st.sroaLoc1 = (sroaLoc1 as usize) if sroaCount > 0 else 0;
+        st.sroaOff0 = (sroaOff0 as usize) if sroaCount > 0 else 0;
+        st.sroaOff1 = (sroaOff1 as usize) if sroaCount > 0 else 0;
+        st.sroaTy0 = (sroaTy0 as usize) if sroaCount > 0 else 0;
+        st.sroaTy1 = (sroaTy1 as usize) if sroaCount > 0 else 0;
         st.lineMapBuf = fnLineBuf;
         st.lastLine = -1;
         st.lastCol = -1;

@@ -21,9 +21,10 @@ import { StringView } from "@modelscript/std/text/string-view";
 import { diagErrorAtFileIdSpan } from "../diag";
 import { cloneTypeNode } from "../ir/clone";
 import { freshIndexedName, joinTypeMethodName } from "../ir/names";
-import { TK_ANDAND, TK_EQ, TK_EQEQ, TK_OROR } from "../parse/tokens";
+import { TK_ANDAND, TK_EQ, TK_EQEQ, TK_GTE, TK_LT, TK_OROR, TK_PLUS } from "../parse/tokens";
 import {
   AstNode,
+  DECL_FLAG_EXPORT,
   DECL_FLAG_RETHROWS,
   NodeKind,
   appendChild,
@@ -41,6 +42,80 @@ import {
 } from "../ir/ast";
 import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
 import { canonicalUnionStructName, isErrorTypeCompatible, isUnionTypeNode, mangleTypeKey } from "./unions";
+
+const ERR_TRACE_CAP: i32 = 16;
+let gEmitErrorTrace: bool = false;
+
+export function setEmitErrorTrace(enabled: bool): void {
+  gEmitErrorTrace = enabled;
+}
+
+function stripModulePrefix(name: StringView): StringView {
+  let len = name.len as i32;
+  if (len < 4 || (name.data[0] as i32) != '_' || (name.data[1] as i32) != 'm') return name;
+  let i = 2;
+  while (i < len) {
+    let ch = name.data[i] as i32;
+    if (ch >= '0' && ch <= '9') {
+      i += 1;
+    } else {
+      break;
+    }
+  }
+  if (i > 2 && i < len - 1 && (name.data[i] as i32) == '_') {
+    return name.slice((i + 1) as isize, name.len);
+  }
+  return name;
+}
+
+function makeTraceGlobalName(prefix: u8*, idx: i32): StringView {
+  let b = new ByteBuffer(32);
+  b.writeString(prefix);
+  b.writeDecimalI32(idx);
+  return b.toView();
+}
+
+function makeTraceGlobal(name: StringView, tyName: u8*, tyLen: i32, line: i32, col: i32): AstNode {
+  let g = newNode(NodeKind.GlobalLet, line, col);
+  g.setNameView(name);
+  g.typeNode = makeType(tyName as usize, tyLen, line, col);
+  g.right = makeInt(0, line, col);
+  return g;
+}
+
+function makeTraceParam(name: u8*, nameLen: i32, tyName: u8*, tyLen: i32, line: i32, col: i32): AstNode {
+  let p = newNode(NodeKind.Param, line, col);
+  p.namePtr = name as usize;
+  p.nameLen = nameLen;
+  p.typeNode = makeType(tyName as usize, tyLen, line, col);
+  return p;
+}
+
+function makeTraceAssign(lhsName: StringView, rhs: AstNode, line: i32, col: i32): AstNode {
+  let asg = newNode(NodeKind.Assign, line, col);
+  asg.op = TK_EQ;
+  asg.left = makeIdentView(lhsName, line, col);
+  asg.right = rhs;
+  let es = newNode(NodeKind.ExprStmt, line, col);
+  es.left = asg;
+  return es;
+}
+
+function makeTraceCallStmt(helper: u8*, helperLen: i32, fnName: StringView, line: i32, col: i32): AstNode {
+  let strNode = newNode(NodeKind.Str, line, col);
+  strNode.namePtr = fnName.data as usize;
+  strNode.nameLen = fnName.len as i32;
+  let castPtr = newNode(NodeKind.Cast, line, col);
+  castPtr.left = strNode;
+  castPtr.typeNode = makeType("usize" as usize, 5, line, col);
+  let call = newNode(NodeKind.Call, line, col);
+  call.left = makeIdentView(StringView.new(helper as usize, helperLen as isize), line, col);
+  appendChild(call, castPtr);
+  appendChild(call, makeInt(fnName.len as i32, line, col));
+  let es = newNode(NodeKind.ExprStmt, line, col);
+  es.left = call;
+  return es;
+}
 
 class ErrorReturnSpec {
   name: StringView;
@@ -304,6 +379,7 @@ class ThrowsPass {
   private inRethrowsThrowingFn: bool;
   private loopDepth: i32;
   private tempTypes: TempTypeEntry?;
+  private usedErrTrace: bool;
 
   constructor(prog: AstNode) {
     this.prog = prog;
@@ -317,6 +393,171 @@ class ThrowsPass {
     this.inRethrowsThrowingFn = false;
     this.loopDepth = 0;
     this.tempTypes = null;
+    this.usedErrTrace = false;
+  }
+
+  private curFnTraceName(): StringView {
+    let cf = this.curFn;
+    if (cf != null && cf.nameLen > 0) return stripModulePrefix(cf.nameView());
+    return StringView.fromCString("<top>" as usize);
+  }
+
+  private emitErrTraceBegin(hoist: HoistList, line: i32, col: i32): void {
+    if (!gEmitErrorTrace) return;
+    this.usedErrTrace = true;
+    this.appendHoist(hoist, makeTraceCallStmt("__ms_err_trace_begin" as u8*, 20, this.curFnTraceName(), line, col));
+  }
+
+  private emitErrTracePush(blk: AstNode, line: i32, col: i32): void {
+    if (!gEmitErrorTrace) return;
+    this.usedErrTrace = true;
+    appendChild(blk, makeTraceCallStmt("__ms_err_trace_push" as u8*, 19, this.curFnTraceName(), line, col));
+  }
+
+  private emitErrTraceDecls(): void {
+    let line = 1;
+    let col = 1;
+    let countName = StringView.fromCString("__ms_err_trace_count" as usize);
+    appendChild(this.prog, makeTraceGlobal(countName, "i32" as u8*, 3, line, col));
+    for (let i = 0; i < ERR_TRACE_CAP; i += 1) {
+      appendChild(this.prog, makeTraceGlobal(makeTraceGlobalName("__ms_err_trace_ptrs_" as u8*, i), "usize" as u8*, 5, line, col));
+      appendChild(this.prog, makeTraceGlobal(makeTraceGlobalName("__ms_err_trace_lens_" as u8*, i), "i32" as u8*, 3, line, col));
+    }
+
+    // function __ms_err_trace_push(ptr: usize, len: i32): void
+    let pushFn = newNode(NodeKind.Fn, line, col);
+    pushFn.setNameView(StringView.fromCString("__ms_err_trace_push" as usize));
+    appendChild(pushFn, makeTraceParam("ptr" as u8*, 3, "usize" as u8*, 5, line, col));
+    appendChild(pushFn, makeTraceParam("len" as u8*, 3, "i32" as u8*, 3, line, col));
+    pushFn.extra = makeType("void" as usize, 4, line, col);
+    let pushBody = newNode(NodeKind.Block, line, col);
+    let idxName = StringView.fromCString("idx" as usize);
+    appendChild(pushBody, makeLetView(idxName, makeIdentView(countName, line, col), line, col));
+    let ptrParam = StringView.fromCString("ptr" as usize);
+    let lenParam = StringView.fromCString("len" as usize);
+
+    let gte0 = newNode(NodeKind.Binary, line, col);
+    gte0.op = TK_GTE;
+    gte0.left = makeIdentView(idxName, line, col);
+    gte0.right = makeInt(0, line, col);
+    let ltCap = newNode(NodeKind.Binary, line, col);
+    ltCap.op = TK_LT;
+    ltCap.left = makeIdentView(idxName, line, col);
+    ltCap.right = makeInt(ERR_TRACE_CAP, line, col);
+    let inBounds = newNode(NodeKind.Binary, line, col);
+    inBounds.op = TK_ANDAND;
+    inBounds.left = gte0;
+    inBounds.right = ltCap;
+
+    let storeBlk = newNode(NodeKind.Block, line, col);
+    for (let i = 0; i < ERR_TRACE_CAP; i += 1) {
+      let cmp = newNode(NodeKind.Binary, line, col);
+      cmp.op = TK_EQEQ;
+      cmp.left = makeIdentView(idxName, line, col);
+      cmp.right = makeInt(i, line, col);
+      let slotBlk = newNode(NodeKind.Block, line, col);
+      appendChild(slotBlk, makeTraceAssign(makeTraceGlobalName("__ms_err_trace_ptrs_" as u8*, i), makeIdentView(ptrParam, line, col), line, col));
+      appendChild(slotBlk, makeTraceAssign(makeTraceGlobalName("__ms_err_trace_lens_" as u8*, i), makeIdentView(lenParam, line, col), line, col));
+      let ifSlot = newNode(NodeKind.If, line, col);
+      ifSlot.left = cmp;
+      ifSlot.right = slotBlk;
+      appendChild(storeBlk, ifSlot);
+    }
+    let inc = newNode(NodeKind.Binary, line, col);
+    inc.op = TK_PLUS;
+    inc.left = makeIdentView(idxName, line, col);
+    inc.right = makeInt(1, line, col);
+    appendChild(storeBlk, makeTraceAssign(countName, inc, line, col));
+    let ifBounds = newNode(NodeKind.If, line, col);
+    ifBounds.left = inBounds;
+    ifBounds.right = storeBlk;
+    appendChild(pushBody, ifBounds);
+    pushFn.right = pushBody;
+    appendChild(this.prog, pushFn);
+
+    // function __ms_err_trace_begin(ptr: usize, len: i32): void
+    let beginFn = newNode(NodeKind.Fn, line, col);
+    beginFn.setNameView(StringView.fromCString("__ms_err_trace_begin" as usize));
+    appendChild(beginFn, makeTraceParam("ptr" as u8*, 3, "usize" as u8*, 5, line, col));
+    appendChild(beginFn, makeTraceParam("len" as u8*, 3, "i32" as u8*, 3, line, col));
+    beginFn.extra = makeType("void" as usize, 4, line, col);
+    let beginBody = newNode(NodeKind.Block, line, col);
+    appendChild(beginBody, makeTraceAssign(countName, makeInt(0, line, col), line, col));
+    let callPush = newNode(NodeKind.Call, line, col);
+    callPush.left = makeIdentView(StringView.fromCString("__ms_err_trace_push" as usize), line, col);
+    appendChild(callPush, makeIdentView(ptrParam, line, col));
+    appendChild(callPush, makeIdentView(lenParam, line, col));
+    let callEs = newNode(NodeKind.ExprStmt, line, col);
+    callEs.left = callPush;
+    appendChild(beginBody, callEs);
+    beginFn.right = beginBody;
+    appendChild(this.prog, beginFn);
+
+    // export function msErrorTraceCount(): i32
+    let cntFn = newNode(NodeKind.Fn, line, col);
+    cntFn.op = DECL_FLAG_EXPORT;
+    cntFn.setNameView(StringView.fromCString("msErrorTraceCount" as usize));
+    cntFn.extra = makeType("i32" as usize, 3, line, col);
+    let cntBody = newNode(NodeKind.Block, line, col);
+    let retCnt = newNode(NodeKind.Return, line, col);
+    retCnt.left = makeIdentView(countName, line, col);
+    appendChild(cntBody, retCnt);
+    cntFn.right = cntBody;
+    appendChild(this.prog, cntFn);
+
+    // export function msErrorTraceFramePtr(idx: i32): usize
+    let ptrFn = newNode(NodeKind.Fn, line, col);
+    ptrFn.op = DECL_FLAG_EXPORT;
+    ptrFn.setNameView(StringView.fromCString("msErrorTraceFramePtr" as usize));
+    appendChild(ptrFn, makeTraceParam("idx" as u8*, 3, "i32" as u8*, 3, line, col));
+    ptrFn.extra = makeType("usize" as usize, 5, line, col);
+    let ptrBody = newNode(NodeKind.Block, line, col);
+    for (let i = 0; i < ERR_TRACE_CAP; i += 1) {
+      let cmp = newNode(NodeKind.Binary, line, col);
+      cmp.op = TK_EQEQ;
+      cmp.left = makeIdentView(idxName, line, col);
+      cmp.right = makeInt(i, line, col);
+      let retBlk = newNode(NodeKind.Block, line, col);
+      let ret = newNode(NodeKind.Return, line, col);
+      ret.left = makeIdentView(makeTraceGlobalName("__ms_err_trace_ptrs_" as u8*, i), line, col);
+      appendChild(retBlk, ret);
+      let ifSlot = newNode(NodeKind.If, line, col);
+      ifSlot.left = cmp;
+      ifSlot.right = retBlk;
+      appendChild(ptrBody, ifSlot);
+    }
+    let retZeroPtr = newNode(NodeKind.Return, line, col);
+    retZeroPtr.left = makeInt(0, line, col);
+    appendChild(ptrBody, retZeroPtr);
+    ptrFn.right = ptrBody;
+    appendChild(this.prog, ptrFn);
+
+    // export function msErrorTraceFrameLen(idx: i32): i32
+    let lenFn = newNode(NodeKind.Fn, line, col);
+    lenFn.op = DECL_FLAG_EXPORT;
+    lenFn.setNameView(StringView.fromCString("msErrorTraceFrameLen" as usize));
+    appendChild(lenFn, makeTraceParam("idx" as u8*, 3, "i32" as u8*, 3, line, col));
+    lenFn.extra = makeType("i32" as usize, 3, line, col);
+    let lenBody = newNode(NodeKind.Block, line, col);
+    for (let i = 0; i < ERR_TRACE_CAP; i += 1) {
+      let cmp = newNode(NodeKind.Binary, line, col);
+      cmp.op = TK_EQEQ;
+      cmp.left = makeIdentView(idxName, line, col);
+      cmp.right = makeInt(i, line, col);
+      let retBlk = newNode(NodeKind.Block, line, col);
+      let ret = newNode(NodeKind.Return, line, col);
+      ret.left = makeIdentView(makeTraceGlobalName("__ms_err_trace_lens_" as u8*, i), line, col);
+      appendChild(retBlk, ret);
+      let ifSlot = newNode(NodeKind.If, line, col);
+      ifSlot.left = cmp;
+      ifSlot.right = retBlk;
+      appendChild(lenBody, ifSlot);
+    }
+    let retZeroLen = newNode(NodeKind.Return, line, col);
+    retZeroLen.left = makeInt(0, line, col);
+    appendChild(lenBody, retZeroLen);
+    lenFn.right = lenBody;
+    appendChild(this.prog, lenFn);
   }
 
   private freshName(prefix: StringView): StringView {
@@ -752,11 +993,12 @@ class ThrowsPass {
     }
     let info = this.curThrowFn;
     if (info != null) {
+      let blk = newNode(NodeKind.Block, line, col);
+      this.emitErrTracePush(blk, line, col);
       let retLit = makeErrRetLiteral(info.retStruct, 1, null, errExpr, line, col);
       let retStmt = newNode(NodeKind.Return, line, col);
       retStmt.op = 1; // mark as error return for `errdefer`
       retStmt.left = retLit;
-      let blk = newNode(NodeKind.Block, line, col);
       appendChild(blk, retStmt);
       return blk;
     }
@@ -1170,6 +1412,7 @@ class ThrowsPass {
     if (k == NodeKind.Throw) {
       if (this.curTryBlk != null) {
         let errExpr = this.lowerExpr(n.left, hoist, false);
+        this.emitErrTraceBegin(hoist, n.line, n.col);
         let catchJump = this.emitPropagateOrCatchBlock(errExpr, n.line, n.col);
         if (catchJump != null) return this.wrapWithHoist(hoist, catchJump);
       }
@@ -1179,6 +1422,7 @@ class ThrowsPass {
         return n;
       }
       let errExpr = this.lowerExpr(n.left, hoist, false);
+      this.emitErrTraceBegin(hoist, n.line, n.col);
       n.kind = NodeKind.Return;
       n.op = 1; // mark as error return for `errdefer`
       n.left = makeErrRetLiteral(info.retStruct, 1, null, errExpr, n.line, n.col);
@@ -1473,6 +1717,10 @@ class ThrowsPass {
         this.tempTypes = null;
       }
       cur = d.next;
+    }
+
+    if (gEmitErrorTrace && (this.usedErrTrace || this.throwFns != null)) {
+      this.emitErrTraceDecls();
     }
   }
 }

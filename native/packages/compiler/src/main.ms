@@ -17,6 +17,7 @@ import { loadEntryProgram } from "./module/loader";
 import { checkErrorCount, DiagnosticLocale, setCheckDiagLocale } from "./check/diag";
 import { checkProgram, checkProgramPreOpt } from "./check/index";
 import { elaborateProgram } from "./elaborate/index";
+import { canonicalizeUnionTypesInProgram } from "./ir/visit";
 import { expandMacros } from "./passes/macros";
 import { deferLowerProgram } from "./passes/defer";
 import { monomorphProgram } from "./passes/monomorph";
@@ -41,7 +42,7 @@ import { lowerNewExprs } from "./passes/new-expr";
 import { lowerVirtualDispatch } from "./passes/virtual-dispatch";
 import { pruneUnusedExterns } from "./passes/dce";
 import { lowerRaii } from "./passes/raii";
-import { lowerThrows } from "./passes/throws";
+import { lowerThrows, setEmitErrorTrace } from "./passes/throws";
 import { lowerUnions } from "./passes/unions";
 import { lowerInterfaceValues } from "./passes/interfaces";
 import { lowerValueStructs } from "./passes/value-structs";
@@ -133,6 +134,7 @@ export function main(): i32 {
     if (arg.equals(flagCheckBounds)) setEmitBoundsCheck(1);
     if (arg.equals(flagNoBoundsCheck)) setEmitBoundsCheck(0);
     if (arg.equals(flagEmitNames) || arg.equals(flagDebug)) setEmitWasmNames(true);
+    if (arg.equals(flagDebug)) setEmitErrorTrace(true);
     if (arg.equals(flagSharedMemory)) setEmitSharedMemory(1);
     if (arg.equals(flagExplainAlloc)) setExplainAlloc(true);
     if (arg.equals(flagAllocStats)) setAllocStats(true);
@@ -170,13 +172,27 @@ export function main(): i32 {
   if (prog == null) return 2;
   expandMacros(prog);
   elaborateProgram(prog);
+  // Pre-monomorph union canonicalization: flatten nested `__union`, sort members
+  // lexicographically, and deduplicate (keeping node name `"__union"`) so generic
+  // containers like `Box<A | B>` / `Box<B | A>` and virtual method overrides over
+  // union types unify into a single canonical specialization while `lowerThrows`
+  // can still inspect union error types in `throws A | B` clauses.
+  canonicalizeUnionTypesInProgram(prog);
   monomorphProgram(prog);
+  // Re-canonicalize any union types produced by monomorph substitution (e.g. `T | i32` -> `u32 | i32`).
+  canonicalizeUnionTypesInProgram(prog);
   lowerScalarOptionals(prog);
   checkEffects(prog);
   if (diagErrorCount() > 0) return 2;
   analyzeAndLowerAllocations(prog);
   if (diagErrorCount() > 0) return 2;
   lowerNewExprs(prog);
+  // Pass order: `lowerVirtualDispatch` MUST precede `lowerThrows` because `passes/throws.ms`
+  // suppresses unhandled-throws diagnostics inside `*__vdispatch_*` wrappers (`isVdispatchName`)
+  // and wraps non-throwing subclass overrides into `__ErrRet__<T>__<E>`.
+  // `lowerUnions` MUST follow `lowerThrows` because `lowerThrows` checks `isUnionTypeNode` /
+  // `isErrorTypeCompatible` on `throws A | B` and synthesizes `__union` error types for
+  // multi-error `try { ... } catch` blocks (`scanTryBlockErrType`).
   lowerVirtualDispatch(prog);
   if (diagErrorCount() > 0) return 2;
   lowerThrows(prog);

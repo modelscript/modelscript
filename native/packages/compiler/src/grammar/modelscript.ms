@@ -36,10 +36,8 @@ language modelscript {
         switch_stmt,
         with_stmt,
         return_stmt,
-      throw_stmt,
+        throw_stmt,
         delete_stmt,
-        defer_stmt,
-        record_lit,
         seq(stmt_expr, ";")
       )
     );
@@ -463,7 +461,6 @@ language modelscript {
       critical_stmt,
       break_stmt,
       continue_stmt,
-      defer_stmt,
       jump_stmt,
       label_stmt,
       ";",
@@ -493,8 +490,6 @@ language modelscript {
       expr,
       ";"
     );
-
-    defer_stmt = seq(choice("defer", "errdefer"), stmt);
 
     comptime_if_stmt = seq(
       semanticToken("keyword", "if"),
@@ -613,7 +608,7 @@ language modelscript {
       choice(
         seq(optional(semanticToken("keyword", "let")), choice(ident, pattern_destructure), semanticToken("keyword", "in"), expr),
         seq(
-          optional(choice(let_stmt, seq(expr, ";"), ";")),
+          choice(let_stmt, seq(optional(expr), ";")),
           optional(expr),
           ";",
           optional(expr)
@@ -689,7 +684,9 @@ language modelscript {
     lambda_param_list = seq(lambda_param, repeat(seq(",", lambda_param)));
     lambda_expr = choice(
       seq(ident, "=>", choice(block, expr)),
-      seq("(", optional(lambda_param_list), ")", optional(seq(":", type_ref)), "=>", choice(block, expr))
+      seq(contextual("async"), ident, "=>", choice(block, expr)),
+      seq("(", optional(lambda_param_list), ")", optional(seq(":", type_ref)), "=>", choice(block, expr)),
+      seq(contextual("async"), "(", optional(lambda_param_list), ")", optional(seq(":", type_ref)), "=>", choice(block, expr))
     );
 
     pipe_expr = prec(3, seq(coalesce_expr, repeat(seq("|>", coalesce_expr))));
@@ -753,8 +750,10 @@ language modelscript {
     postfix_expr = prec(16, seq(
       primary_expr,
       repeat(choice(
-        seq("<", type_arg, repeat(seq(",", type_arg)), ">", "(", optional(arg_list), ")"),
-        seq("<", type_arg, repeat(seq(",", type_arg)), ">", ".", choice(qname, ident, "new", "join")),
+        seq("<", type_arg, repeat(seq(",", type_arg)), ">", choice(
+          seq("(", optional(arg_list), ")"),
+          seq(".", choice(qname, ident, "new", "join"))
+        )),
         seq(".(", optional(arg_list), ")"),
         seq("(", optional(choice(comp_clause, arg_list)), ")"),
         seq(".", choice(qname, ident, "*", "meta", "type", "in", "is", "from", "as", "default", "for", "new", "join")),
@@ -771,7 +770,8 @@ language modelscript {
     from_clause = choice(
       seq(semanticToken("keyword", "from"), ident, semanticToken("keyword", "in"), expr),
       seq(semanticToken("keyword", "let"), ident, "=", expr),
-      seq(optional(ident), "join", ident, semanticToken("keyword", "in"), expr, ident, expr),
+      seq("join", ident, semanticToken("keyword", "in"), expr, ident, expr),
+      seq(ident, "join", ident, semanticToken("keyword", "in"), expr, ident, expr),
       seq(ident, ident, ident, semanticToken("keyword", "in"), expr, ident, expr),
       seq(ident, ident, semanticToken("keyword", "in"), expr, ident, expr),
       seq(ident, ident, expr, "into", ident),
@@ -788,7 +788,20 @@ language modelscript {
       repeat(from_clause)
     );
 
-    graph_query_expr = seq(ident, "{", repeat(choice(seq("(", expr, ")"), seq("[", expr, "]"), seq("where", expr), seq("select", expr), expr, ident, ":", "-", "->")), "}");
+    graph_query_expr = seq(
+      choice(contextual("query"), seq(contextual("graph"), contextual("query"))),
+      "{",
+      repeat(choice(
+        seq("(", expr, ")"),
+        seq("[", optional(choice(seq(optional(ident), ":", ident), expr)), "]"),
+        seq("where", expr),
+        seq("select", expr),
+        "->",
+        seq("-", choice("->", seq("[", optional(choice(seq(optional(ident), ":", ident), expr)), "]", "->"))),
+        expr
+      )),
+      "}"
+    );
 
     msx_attr_name = choice(
       ident,
@@ -814,8 +827,7 @@ language modelscript {
     );
 
     msx_elem = choice(
-      seq("<", ident, repeat(msx_attr), "/>"),
-      seq("<", ident, repeat(msx_attr), ">", repeat(msx_child), "</", ident, ">"),
+      seq("<", ident, repeat(msx_attr), choice("/>", seq(">", repeat(msx_child), "</", ident, ">"))),
       seq("<>", repeat(msx_child), "</>")
     );
 
@@ -885,7 +897,16 @@ language modelscript {
       seq("...", expr),
       seq(field("name", choice(ident, str_lit)), ":", expr)
     );
-    record_lit = seq(optional(type_primary), "{", repeat(seq(record_item, optional(choice(",", ";")))), "}");
+    record_lit = choice(
+      seq(
+        choice(qname, ident),
+        optional(seq("<", type_arg, repeat(seq(",", type_arg)), ">")),
+        "{",
+        repeat(seq(record_item, optional(choice(",", ";")))),
+        "}"
+      ),
+      seq("{", repeat(seq(record_item, optional(choice(",", ";")))), "}")
+    );
   }
 
   lexicon {
@@ -921,8 +942,6 @@ language modelscript {
     alias("process", "ar", "عملية");
     alias("rule", "ar", "قاعدة");
     alias("rules", "ar", "قواعد");
-    alias("defer", "ar", "أجل");
-    alias("defer", "ar", "اجل");
     alias("if", "ar", "اذا");
     alias("if", "ar", "إذا");
     alias("comptime", "ar", "وقت_الترجمة");

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Portable error value used with `throws Error` across the io / fs / net / str / sys APIs.
 import { Eq } from "@modelscript/std/core/ops";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
 
 export enum ErrorKind {
@@ -38,17 +39,38 @@ export const ERROR_KIND_OUT_OF_BOUNDS: i32 = 12;
 export const ERROR_KIND_INVALID_DESCRIPTOR: i32 = 13;
 export const ERROR_KIND_OTHER: i32 = 14;
 
+// Boxed cause chain node allocated in the arena only when `Error.withCause` is called.
+// Storing a reference-class link avoids the value-struct `boxCloneHead`/`cloneHead`
+// ordering limitation for self-referential `Error?` fields while keeping `Error`
+// fixed-size and allocation-free for `Error.new` / `Error.withMessage`.
+class ErrorCause {
+  kind: i32;
+  code: i32;
+  message: StringView;
+  cause: ErrorCause?;
+
+  constructor(kind: i32, code: i32, message: StringView, cause: ErrorCause?) {
+    this.kind = kind;
+    this.code = code;
+    this.message = message;
+    this.cause = cause;
+  }
+}
+
 // `kind` is a portable `ErrorKind` value; `code` is the raw platform errno (0 when not from the OS).
 // `message` holds optional human-readable context (empty view when constructed via `Error.new`).
+// `cause` holds an optional wrapped root-cause error (null unless created via `Error.withCause`).
 export struct Error implements Eq<Error> {
   kind: i32;
   code: i32;
   message: StringView;
+  cause: ErrorCause?;
 
   new(kind: i32, code: i32): Error {
     this.kind = kind;
     this.code = code;
     this.message = StringView.new(0, 0);
+    this.cause = null;
   }
 
   static withMessage(kind: i32, code: i32, message: StringView): Error {
@@ -57,8 +79,32 @@ export struct Error implements Eq<Error> {
     return e;
   }
 
+  static withCause(kind: i32, code: i32, message: StringView, cause: Error): Error {
+    let e = Error.new(kind, code);
+    e.message = message;
+    e.cause = new ErrorCause(cause.kind, cause.code, cause.message, cause.cause);
+    return e;
+  }
+
   hasMessage(): bool {
     return !this.message.isEmpty();
+  }
+
+  hasCause(): bool {
+    return this.cause != null;
+  }
+
+  causeError(): Error? {
+    let c = this.cause;
+    if (c == null) return null;
+    let e = Error.new(c.kind, c.code);
+    e.message = c.message;
+    e.cause = c.cause;
+    return e;
+  }
+
+  getCause(): Error? {
+    return this.causeError();
   }
 
   equals(other: Error): bool {
@@ -87,9 +133,7 @@ export struct Error implements Eq<Error> {
     return Error.fromErrno(-negativeErrno);
   }
 
-  describe(): StringView {
-    if (!this.message.isEmpty()) return this.message;
-    let k = this.kind;
+  static describeKind(k: i32): StringView {
     if (k == ErrorKind.NotFound) return StringView.new("not found" as usize, 9);
     if (k == ErrorKind.PermissionDenied) return StringView.new("permission denied" as usize, 17);
     if (k == ErrorKind.AlreadyExists) return StringView.new("already exists" as usize, 14);
@@ -105,6 +149,29 @@ export struct Error implements Eq<Error> {
     if (k == ErrorKind.InvalidDescriptor) return StringView.new("invalid descriptor" as usize, 18);
     if (k == ErrorKind.None) return StringView.new("no error" as usize, 8);
     return StringView.new("other error" as usize, 11);
+  }
+
+  describe(): StringView {
+    if (!this.message.isEmpty()) return this.message;
+    return Error.describeKind(this.kind);
+  }
+
+  causeChain(): StringView {
+    let b = new ByteBuffer(64);
+    b.writeView(this.describe());
+    let cur = this.cause;
+    let depth = 0;
+    while (cur != null && depth < 64) {
+      b.writeString(" <- " as u8*);
+      if (!cur.message.isEmpty()) {
+        b.writeView(cur.message);
+      } else {
+        b.writeView(Error.describeKind(cur.kind));
+      }
+      cur = cur.cause;
+      depth += 1;
+    }
+    return b.toView();
   }
 
   toString(): StringView {

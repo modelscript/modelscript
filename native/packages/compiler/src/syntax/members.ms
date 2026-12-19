@@ -48,6 +48,7 @@ export extend CstLoweringContext {
     return hasEq;
   }
 
+  @alloc(ManualScratch)
   lowerPropOrSymMember(memId: i32): AstNode? {
     let k = this.node(memId).kind;
     if (k == CST_R_BLOCK_DECL) {
@@ -209,6 +210,7 @@ export extend CstLoweringContext {
     }
   }
 
+  @alloc(ManualScratch)
   lowerPrefixDeclCst(id: i32): AstNode? {
     let cv = this.children(id);
     // [ ident("prefix"), ident, "=", str_lit, ";"? ]

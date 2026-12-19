@@ -617,6 +617,38 @@ export extend EmitState {
         emitU32(b, gIdx);
       }
     } else if (lhs.kind == NodeKind.Member) {
+      if (this.sroaCount > 0 && lhs.intVal == 0) {
+        let mBase = lhs.left;
+        if (mBase != null && mBase.kind == NodeKind.Ident) {
+          let sLoc = this.lookupSroaFieldLocal(mBase.resolvedIdx, lhs.resolvedIdx);
+          if (sLoc >= 0) {
+            if (node.op == TK_PLUSEQ || node.op == TK_MINUSEQ) {
+              this.localGet(sLoc);
+              let rNode = node.right;
+              this.emitExpr(rNode);
+              let rTy = rNode.resolvedType if rNode != null else TY_I32;
+              emitNumericCoercion(b, rTy, lhs.resolvedType);
+              if (lhs.resolvedType == TY_F64) {
+                b.writeByte(0xa0 if node.op == TK_PLUSEQ else 0xa1);
+              } else if (lhs.resolvedType == TY_F32) {
+                b.writeByte(0x92 if node.op == TK_PLUSEQ else 0x93);
+              } else if (lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) {
+                b.writeByte(0x7c if node.op == TK_PLUSEQ else 0x7d);
+              } else {
+                b.writeByte(0x6a if node.op == TK_PLUSEQ else 0x6b);
+              }
+            } else {
+              let rNode = node.right;
+              this.emitExpr(rNode);
+              let rTy = rNode.resolvedType if rNode != null else TY_I32;
+              emitNumericCoercion(b, rTy, lhs.resolvedType);
+            }
+            this.localSet(sLoc);
+            emitTypedZero(b, lhs.resolvedType);
+            return;
+          }
+        }
+      }
       if (lhs.intVal > 0 && node.op == TK_EQ) {
         this.emitExpr(lhs.left);
         if (lhs.resolvedIdx > 0) {
@@ -1704,6 +1736,13 @@ export extend EmitState {
 
     if (k == NodeKind.Member) {
       let baseNode = node.left;
+      if (this.sroaCount > 0 && baseNode != null && baseNode.kind == NodeKind.Ident && node.intVal == 0) {
+        let sLoc = this.lookupSroaFieldLocal(baseNode.resolvedIdx, node.resolvedIdx);
+        if (sLoc >= 0) {
+          this.localGet(sLoc);
+          return;
+        }
+      }
       if (
         baseNode != null &&
         baseNode.kind == NodeKind.Call &&

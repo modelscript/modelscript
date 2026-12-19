@@ -80,6 +80,7 @@ export function test_vec_methods(): i32 {
   return 0;
 }
 
+@alloc(ManualScratch)
 export function test_byte_buffer_scratch_and_formatting(): i32 {
   arenaInit(16);
   // Scratch-pool-0 ByteBuffer must not suffer UAF when writeF32/writeF64/writeToBuffer grows it.

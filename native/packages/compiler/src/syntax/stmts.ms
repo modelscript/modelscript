@@ -17,7 +17,6 @@ import {
   CST_R_CONTINUE_STMT,
   CST_R_CRITICAL_STMT,
   CST_R_DEFAULT_ARM,
-  CST_R_DEFER_STMT,
   CST_R_DERIVED_STMT,
   CST_R_EFFECT_STMT,
   CST_R_EXPR,
@@ -45,7 +44,6 @@ import {
   CST_R_WITH_STMT,
   TOK_KW_CONST,
   TOK_KW_ELSE,
-  TOK_KW_ERRDEFER,
   TOK_KW_IF,
   TOK_KW_IN,
 } from "../../gen/cst-kinds";
@@ -640,16 +638,6 @@ export extend CstLoweringContext {
           wNode.right = this.lowerBlockCst(cv.items[4]);
         }
         return wNode;
-      }
-      case CST_R_DEFER_STMT: {
-        let cv = this.children(id);
-        let dNode = newNode(NodeKind.Defer, 1, 1);
-        this.setNodeSpan(dNode, id);
-        if (cv.count >= 2) {
-          dNode.op = 1 if this.tokIs(cv.items[0], TOK_KW_ERRDEFER) else 0;
-          dNode.left = this.lowerStmtCst(cv.items[1]);
-        }
-        return dNode;
       }
       case CST_R_BREAK_STMT: {
         let p = newNode(NodeKind.Break, 1, 1);

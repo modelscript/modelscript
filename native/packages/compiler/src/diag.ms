@@ -3,60 +3,43 @@
 import { alloc } from "@modelscript/std/mem/arena";
 import { printError } from "@modelscript/std/io";
 import { copyBytes } from "@modelscript/std/mem/bytes";
-import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { Vector } from "@modelscript/std/coll/vector";
 import { StringView } from "@modelscript/std/text/string-view";
-
-class DiagnosticFile {
-  path: StringView;
-  next: DiagnosticFile?;
-}
 
 class DiagnosticRegistry {
   public errorCount: i32;
   public warningCount: i32;
   public warningsAsErrors: bool;
-  private filesHead: DiagnosticFile?;
-  private filesTail: DiagnosticFile?;
-  private fileCount: i32;
+  private files: Vector<StringView>;
 
   constructor() {
     this.errorCount = 0;
     this.warningCount = 0;
     this.warningsAsErrors = false;
-    this.filesHead = null;
-    this.filesTail = null;
-    this.fileCount = 0;
+    this.files = new Vector<StringView>(16);
   }
 
   public registerFile(path: StringView): i32 {
     let copy = alloc(path.len + 1) as u8*;
     copyBytes(copy as usize, path.data as usize, path.len);
     copy[path.len] = 0 as u8;
-    let e = DiagnosticFile { path: StringView.fromBytes(copy, path.len), next: null };
-    let tail = this.filesTail;
-    if (tail != null) tail.next = e;
-    else this.filesHead = e;
-    this.filesTail = e;
-    this.fileCount += 1;
-    return this.fileCount;
+    let files: Vector<StringView> = this.files;
+    files.push(StringView.fromBytes(copy, path.len));
+    return files.len as i32;
   }
 
   public filePathForId(fileId: i32): StringView {
-    let cur = this.filesHead;
-    let i = 1;
-    while (cur != null) {
-      if (i == fileId) return cur.path;
-      cur = cur.next;
-      i += 1;
-    }
+    let files: Vector<StringView> = this.files;
+    let idx = (fileId - 1) as isize;
+    if (idx >= 0 && idx < files.len) return files.getUnchecked(idx);
     return StringView.new(0, 0);
   }
 
   public printFilePrefix(fileId: i32): void {
     let p = this.filePathForId(fileId);
     if (p.isValid() && p.len > 0) {
-      printError(p.data as usize, p.len);
-      printError(":" as usize, 1);
+      let out = `${p}:`;
+      printError(out.data as usize, out.len);
     }
   }
 
@@ -79,29 +62,20 @@ class DiagnosticRegistry {
     severity: u8*,
     msg: StringView
   ): void {
-    let b = new ByteBuffer(160);
-    if (file.isValid() && file.len > 0) {
-      b.writeBytes(file.data, file.len);
-      b.writeByte(58); // ':'
-    }
+    let prefix: StringView = "";
+    if (file.isValid() && file.len > 0) prefix = `${file}:`;
+    let loc: StringView = "";
     if (line > 0) {
-      b.writeDecimalI32(line);
-      b.writeByte(58);
-      b.writeDecimalI32(col);
       if (endLine > 0 && endCol > 0) {
-        b.writeByte(45); // '-'
-        b.writeDecimalI32(endLine);
-        b.writeByte(58);
-        b.writeDecimalI32(endCol);
+        loc = `${line}:${col}-${endLine}:${endCol}: `;
+      } else {
+        loc = `${line}:${col}: `;
       }
-      b.writeString(": " as u8*);
     }
-    b.writeString(severity);
-    if (msg.isValid() && msg.len > 0) {
-      b.writeBytes(msg.data, msg.len);
-    }
-    b.writeByte(10); // '\n'
-    printError(b.data as usize, b.len);
+    let sev = StringView.fromCString(severity as usize);
+    let safeMsg: StringView = msg if (msg.isValid() && msg.len > 0) else "";
+    let out = `${prefix}${loc}${sev}${safeMsg}\n`;
+    printError(out.data as usize, out.len);
   }
 
   private emitDiag(file: StringView, line: i32, col: i32, severity: u8*, msg: StringView): void {
@@ -157,11 +131,9 @@ class DiagnosticRegistry {
 let gDiagRegistry: DiagnosticRegistry? = null;
 
 function diagRegistry(): DiagnosticRegistry {
-  let reg = gDiagRegistry;
-  if (reg != null) return reg;
-  let created = new DiagnosticRegistry();
-  gDiagRegistry = created;
-  return created;
+  let reg = gDiagRegistry ?? new DiagnosticRegistry();
+  gDiagRegistry = reg;
+  return reg;
 }
 
 // Registers a source path (copied) and returns its 1-based id for `AstNode.fileId`.

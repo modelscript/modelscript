@@ -36,9 +36,12 @@ export class Once {
   callOnce(f: () => void): void rethrows {
     if (this.isDone()) return;
     if (this.begin()) {
-      defer this.finish();
-      f();
-      return;
+      try {
+        f();
+        return;
+      } finally {
+        this.finish();
+      }
     }
     let spins: i32 = 0;
     while (atomicLoad(this.state, 0) == (OnceState.Running as i32)) {

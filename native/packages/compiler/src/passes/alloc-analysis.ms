@@ -76,6 +76,7 @@ export const ALLOC_TIER_SCRATCH_B: i32 = 6; // Dual-scratch pool 1 (caller-frame
 export const ALLOC_TIER_STACK_BUF_A: i32 = 7; // Stack header + ByteBuffer backing buffer in scratch pool 0
 export const ALLOC_TIER_STACK_BUF_B: i32 = 8; // Stack header + ByteBuffer backing buffer in scratch pool 1
 export const ALLOC_TIER_RC: i32 = 9; // Intrusive refcounted heap (`rcAlloc` / `rcRelease`)
+export const ALLOC_TIER_MANUAL_SCRATCH: i32 = 10; // Explicit opt-in for manual scratch APIs on functions
 
 // Bit flags set on `NodeKind.Let.op` for RAII cleanup in `raii.ms`.
 export const LET_FLAG_HEAP_OWNED: i32 = 4;
@@ -117,6 +118,7 @@ function tierNameStr(tier: i32): u8* {
   if (tier == ALLOC_TIER_HEAP) return "Heap" as u8*;
   if (tier == ALLOC_TIER_RC) return "Rc" as u8*;
   if (tier == ALLOC_TIER_NORETAIN) return "NoRetain" as u8*;
+  if (tier == ALLOC_TIER_MANUAL_SCRATCH) return "ManualScratch" as u8*;
   return "Unknown" as u8*;
 }
 
@@ -143,6 +145,39 @@ function svEqLit(sv: StringView, lit: u8*, litLen: i32): bool {
 
 function nodeNameEq(n: AstNode, lit: u8*, litLen: i32): bool {
   return n.nameLen == litLen && bytesSliceEqual(n.namePtr, n.nameLen, lit as usize, litLen);
+}
+
+function parseVariantFieldTagAlloc(namePtr: usize, nameLen: i32): i32 {
+  if (nameLen < 5) return -1;
+  let b = namePtr as u8*;
+  if (b[0] != ('_' as u8) || b[1] != ('v' as u8)) return -1;
+  let i = 2;
+  let tag = 0;
+  let tagDigits = 0;
+  while (i < nameLen) {
+    let c = b[i] as i32;
+    if (c >= ('0' as i32) && c <= ('9' as i32)) {
+      tag = tag * 10 + (c - ('0' as i32));
+      tagDigits += 1;
+      i += 1;
+    } else {
+      break;
+    }
+  }
+  if (tagDigits == 0 || i >= nameLen || b[i] != ('_' as u8)) return -1;
+  i += 1;
+  let idxDigits = 0;
+  while (i < nameLen) {
+    let c = b[i] as i32;
+    if (c >= ('0' as i32) && c <= ('9' as i32)) {
+      idxDigits += 1;
+      i += 1;
+    } else {
+      return -1;
+    }
+  }
+  if (idxDigits == 0) return -1;
+  return tag;
 }
 
 function makeJoinedName(a: StringView, suffix: u8*, suffixLen: i32): StringView {
@@ -195,7 +230,7 @@ function parseAllocAnnotation(annHead: AstNode?, isFnTarget: bool): AllocAnnPars
           an.fileId,
           an.line,
           an.col,
-          StringView.fromCString("@alloc expects exactly one Alloc variant (Stack, Scratch, Arena, Heap, or NoRetain)" as usize)
+          StringView.fromCString("@alloc expects exactly one Alloc variant (Stack, Scratch, Arena, Heap, NoRetain, or ManualScratch)" as usize)
         );
         return new AllocAnnParseResult(-1, annNode);
       }
@@ -220,7 +255,7 @@ function parseAllocAnnotation(annHead: AstNode?, isFnTarget: bool): AllocAnnPars
           an.fileId,
           an.line,
           an.col,
-          StringView.fromCString("invalid @alloc argument; expected Alloc enum variant (Stack, Scratch, Arena, Heap, or NoRetain)" as usize)
+          StringView.fromCString("invalid @alloc argument; expected Alloc enum variant (Stack, Scratch, Arena, Heap, NoRetain, or ManualScratch)" as usize)
         );
         return new AllocAnnParseResult(-1, annNode);
       }
@@ -230,30 +265,30 @@ function parseAllocAnnotation(annHead: AstNode?, isFnTarget: bool): AllocAnnPars
       else if (svEqLit(variant, "Arena" as u8*, 5)) result = ALLOC_TIER_ARENA;
       else if (svEqLit(variant, "Heap" as u8*, 4)) result = ALLOC_TIER_HEAP;
       else if (svEqLit(variant, "NoRetain" as u8*, 8)) result = ALLOC_TIER_NORETAIN;
+      else if (svEqLit(variant, "ManualScratch" as u8*, 13)) result = ALLOC_TIER_MANUAL_SCRATCH;
       else {
         let mb = new ByteBuffer(128);
         mb.writeString("unknown Alloc variant '" as u8*);
         mb.writeView(variant);
-        mb.writeString("'; expected Stack, Scratch, Arena, Heap, or NoRetain" as u8*);
+        mb.writeString("'; expected Stack, Scratch, Arena, Heap, NoRetain, or ManualScratch" as u8*);
         diagErrorAtFileId(an.fileId, an.line, an.col, mb.toView());
         return new AllocAnnParseResult(-1, annNode);
       }
 
-      if (isFnTarget && result != ALLOC_TIER_NORETAIN) {
+      if (isFnTarget && result != ALLOC_TIER_NORETAIN && result != ALLOC_TIER_MANUAL_SCRATCH) {
         let mb = new ByteBuffer(128);
         mb.writeString("@alloc(" as u8*);
         mb.writeString(tierNameStr(result));
-        mb.writeString(") is only valid on variable bindings; use @alloc(NoRetain) on functions" as u8*);
+        mb.writeString(") is only valid on variable bindings; use @alloc(NoRetain) or @alloc(ManualScratch) on functions" as u8*);
         diagErrorAtFileId(an.fileId, an.line, an.col, mb.toView());
         return new AllocAnnParseResult(-1, annNode);
       }
-      if (!isFnTarget && result == ALLOC_TIER_NORETAIN) {
-        diagErrorAtFileId(
-          an.fileId,
-          an.line,
-          an.col,
-          StringView.fromCString("@alloc(NoRetain) is only valid on functions, not variable bindings" as usize)
-        );
+      if (!isFnTarget && (result == ALLOC_TIER_NORETAIN || result == ALLOC_TIER_MANUAL_SCRATCH)) {
+        let mb = new ByteBuffer(128);
+        mb.writeString("@alloc(" as u8*);
+        mb.writeString(tierNameStr(result));
+        mb.writeString(") is only valid on functions, not variable bindings" as u8*);
+        diagErrorAtFileId(an.fileId, an.line, an.col, mb.toView());
         return new AllocAnnParseResult(-1, annNode);
       }
     }
@@ -319,6 +354,7 @@ class AllocSite {
   escapesReturn: i32;
   escapesPersistent: i32;
   escapesLoopOuter: i32;
+  escapesNonRcField: i32;
   isReassigned: i32;
   escapeReason: i32;
   escapeLine: i32;
@@ -366,10 +402,12 @@ class FnSummary {
   isScratchClone: i32;
   hasNoRetainAnn: i32;
   noRetainAnnNode: AstNode?;
+  hasManualScratchAnn: i32;
   paramCount: i32;
   paramNamePtrs: usize; // usize[MAX_TRACKED_PARAMS]
   paramNameLens: usize; // i32[MAX_TRACKED_PARAMS]
   paramEscapes: u32;
+  paramEscapesNonRc: u32;
   paramEscapeLines: usize; // i32[MAX_TRACKED_PARAMS]
   paramEscapeReasons: usize; // i32[MAX_TRACKED_PARAMS]
   retAliasesParam: u32;
@@ -383,6 +421,7 @@ class FnSummary {
   bodyStmtCount: i32;
   isRecursive: i32;
   hasManualScratch: i32;
+  directManualScratchNode: AstNode?;
   hasManualRc: i32;
   usesPool0Auto: i32;
   usesPool1Auto: i32;
@@ -496,6 +535,7 @@ class AllocAnalysisPass {
   // Output slots for `checkBuiltinSummary` / `queryClosedWorldCallee` (avoids per-call scratchAlloc boxes)
   private qBuiltinRetAlias: u32;
   private qParamEscapes: u32;
+  private qParamEscapesNonRc: u32;
   private qRetAliasesParam: u32;
   private qRetFresh: i32;
   private qIsExtern: i32;
@@ -536,6 +576,7 @@ class AllocAnalysisPass {
     this.changed = 0;
     this.qBuiltinRetAlias = 0 as u32;
     this.qParamEscapes = 0 as u32;
+    this.qParamEscapesNonRc = 0 as u32;
     this.qRetAliasesParam = 0 as u32;
     this.qRetFresh = 0;
     this.qIsExtern = 0;
@@ -886,6 +927,7 @@ class AllocAnalysisPass {
           f.paramEscapeReasons = alloc((MAX_TRACKED_PARAMS * 4) as usize);
           f.paramCount = 0;
           f.paramEscapes = 0 as u32;
+          f.paramEscapesNonRc = 0 as u32;
           f.retAliasesParam = 0 as u32;
           f.retAllocatesFresh = 0;
           f.retFreshSiteCount = 0;
@@ -910,6 +952,8 @@ class AllocAnalysisPass {
           f.bodyStmtCount = this.countStmts(d.right, 0) if d.right != null else 0;
           f.isRecursive = 0;
           f.hasManualScratch = 0;
+          f.hasManualScratchAnn = 0;
+          f.directManualScratchNode = null;
           f.hasManualRc = 0;
           f.usesPool0Auto = 0;
           f.usesPool1Auto = 0;
@@ -934,6 +978,8 @@ class AllocAnalysisPass {
           if (fnAnn.tier == ALLOC_TIER_NORETAIN) {
             f.hasNoRetainAnn = 1;
             f.noRetainAnnNode = fnAnn.annNode;
+          } else if (fnAnn.tier == ALLOC_TIER_MANUAL_SCRATCH) {
+            f.hasManualScratchAnn = 1;
           }
 
           // Extern default: conservative RetainsAll unless annotated `@alloc(NoRetain)`
@@ -1165,6 +1211,7 @@ class AllocAnalysisPass {
     s.escapesReturn = 0;
     s.escapesPersistent = 0;
     s.escapesLoopOuter = 0;
+    s.escapesNonRcField = 0;
     s.isReassigned = 0;
     s.escapeReason = ESC_NONE;
     s.escapeLine = 0;
@@ -1350,6 +1397,47 @@ class AllocAnalysisPass {
     }
   }
 
+  private markProvNonRcEscape(prov: ExprProv): void {
+    let fnS = this.curFn;
+    if (fnS == null || this.checkingScoped != 0) return;
+    if (prov.paramMask != (0 as u32)) {
+      let prev = fnS.paramEscapesNonRc;
+      fnS.paramEscapesNonRc = fnS.paramEscapesNonRc | prov.paramMask;
+      if (fnS.paramEscapesNonRc != prev) this.changed = 1;
+    }
+    if (prov.siteMask != (0 as u64) || prov.hasOverflowSite != 0) {
+      let si = 0;
+      let limit = fnS.siteCount if fnS.siteCount < 64 else 64;
+      while (si < limit) {
+        if ((prov.siteMask & ((1 as u64) << (si as u64))) != (0 as u64)) {
+          let s = this.getSite(si);
+          if (s.escapesNonRcField == 0) {
+            s.escapesNonRcField = 1;
+            this.changed = 1;
+          }
+        }
+        si += 1;
+      }
+      if (prov.hasOverflowSite != 0 && fnS.siteCount > 64) {
+        let oi = 64;
+        while (oi < fnS.siteCount) {
+          let s = this.getSite(oi);
+          if (s.escapesNonRcField == 0) {
+            s.escapesNonRcField = 1;
+            this.changed = 1;
+          }
+          oi += 1;
+        }
+      }
+    } else if (prov.siteIdx >= 0 && prov.siteIdx < fnS.siteCount) {
+      let s = this.getSite(prov.siteIdx);
+      if (s.escapesNonRcField == 0) {
+        s.escapesNonRcField = 1;
+        this.changed = 1;
+      }
+    }
+  }
+
   private markSiteLoopOuter(prov: ExprProv, targetLoopDepth: i32, line: i32, fileId: i32): void {
     let fnS = this.curFn;
     if (fnS == null) return;
@@ -1424,6 +1512,7 @@ class AllocAnalysisPass {
   // Union summaries across a callee and all closed-world subclass/trait overrides (`Prefix_method`).
   private queryClosedWorldCallee(calleeName: StringView): void {
     this.qParamEscapes = 0 as u32;
+    this.qParamEscapesNonRc = 0 as u32;
     this.qRetAliasesParam = 0 as u32;
     this.qRetFresh = 0;
     this.qIsExtern = 0;
@@ -1441,6 +1530,7 @@ class AllocAnalysisPass {
     if (primaryIdx >= 0) {
       let f = this.getFn(primaryIdx);
       this.qParamEscapes = this.qParamEscapes | f.paramEscapes;
+      this.qParamEscapesNonRc = this.qParamEscapesNonRc | f.paramEscapesNonRc;
       this.qRetAliasesParam = this.qRetAliasesParam | f.retAliasesParam;
       if (f.isAllocatorInternal == 0 && f.hasManualScratch != 0) this.qHasManualScratch = 1;
       let freshSite = f.retFreshSite;
@@ -1496,6 +1586,7 @@ class AllocAnalysisPass {
               if (subIdx >= 0) {
                 let sf = this.getFn(subIdx);
                 this.qParamEscapes = this.qParamEscapes | sf.paramEscapes;
+                this.qParamEscapesNonRc = this.qParamEscapesNonRc | sf.paramEscapesNonRc;
                 this.qRetAliasesParam = this.qRetAliasesParam | sf.retAliasesParam;
                 if (sf.isAllocatorInternal == 0 && sf.hasManualScratch != 0) this.qHasManualScratch = 1;
                 // Mixed implementations disable single-target fresh cloning
@@ -1861,6 +1952,11 @@ class AllocAnalysisPass {
           }
         } else if (lhs.kind == NodeKind.Member) {
           let objProv = this.analyzeExpr(lhs.left, null, depth + 1);
+          // Assigning into a tagged-enum / compact-enum payload field (`_v<tag>_<idx>`) stores without RC retain.
+          if (parseVariantFieldTagAlloc(lhs.namePtr, lhs.nameLen) >= 0) {
+            this.markProvEscaping(rp, ESC_FIELD, node.line, node.fileId, false);
+            this.markProvNonRcEscape(rp);
+          }
           // Storing `val` into `obj.field`:
           // If `obj` (or its aliased allocation site) is global, a parameter, or escapes -> `val` escapes!
           let objSiteEscapes = false;
@@ -2022,6 +2118,11 @@ class AllocAnalysisPass {
       let prop = node.firstChild;
       while (prop != null) {
         let pp = this.analyzeExpr(prop.right, null, depth + 1);
+        // Tagged-enum payload fields (`_v<tag>_<idx>`) do not carry RC retain/release write barriers.
+        if (prop.kind == NodeKind.Prop && parseVariantFieldTagAlloc(prop.namePtr, prop.nameLen) >= 0) {
+          this.markProvEscaping(pp, ESC_FIELD, prop.line, node.fileId, false);
+          this.markProvNonRcEscape(pp);
+        }
         out = mergeProv(out, pp);
         prop = prop.next;
       }
@@ -2069,6 +2170,9 @@ class AllocAnalysisPass {
             svEqLit(cname, "scratchResetPool" as u8*, 16)
           )
         ) {
+          if (fnS.directManualScratchNode == null) {
+            fnS.directManualScratchNode = callee;
+          }
           if (fnS.hasManualScratch == 0) {
             fnS.hasManualScratch = 1;
             this.changed = 1;
@@ -2107,6 +2211,7 @@ class AllocAnalysisPass {
         this.queryClosedWorldCallee(cname);
 
         let pEsc = this.qParamEscapes;
+        let pEscNonRc = this.qParamEscapesNonRc;
         let rAlias = this.qRetAliasesParam;
         let rFresh = this.qRetFresh;
         let isExt = this.qIsExtern;
@@ -2133,6 +2238,9 @@ class AllocAnalysisPass {
             if ((pEsc & bit) != (0 as u32)) {
               let reason = ESC_EXTERN if isExt != 0 else ESC_CALL;
               this.markProvEscaping(ap, reason, node.line, node.fileId, false);
+            }
+            if ((pEscNonRc & bit) != (0 as u32)) {
+              this.markProvNonRcEscape(ap);
             }
             if ((rAlias & bit) != (0 as u32)) {
               retProv = mergeProv(retProv, ap);
@@ -2221,6 +2329,7 @@ class AllocAnalysisPass {
           this.queryClosedWorldCallee(fullName);
 
           let pEsc = this.qParamEscapes;
+          let pEscNonRc = this.qParamEscapesNonRc;
           let rAlias = this.qRetAliasesParam;
           let rFresh = this.qRetFresh;
           let isExt = this.qIsExtern;
@@ -2252,6 +2361,9 @@ class AllocAnalysisPass {
               let reason = ESC_EXTERN if isExt != 0 else ESC_CALL;
               this.markProvEscaping(recProv, reason, node.line, node.fileId, false);
             }
+            if ((pEscNonRc & bit0) != (0 as u32)) {
+              this.markProvNonRcEscape(recProv);
+            }
             if ((rAlias & bit0) != (0 as u32)) {
               retProv = mergeProv(retProv, recProv);
             }
@@ -2266,6 +2378,9 @@ class AllocAnalysisPass {
               if ((pEsc & bit) != (0 as u32)) {
                 let reason = ESC_EXTERN if isExt != 0 else ESC_CALL;
                 this.markProvEscaping(ap, reason, node.line, node.fileId, false);
+              }
+              if ((pEscNonRc & bit) != (0 as u32)) {
+                this.markProvNonRcEscape(ap);
               }
               if ((rAlias & bit) != (0 as u32)) {
                 retProv = mergeProv(retProv, ap);
@@ -2848,6 +2963,21 @@ class AllocAnalysisPass {
         }
       }
 
+      // 1b. Verify `@alloc(ManualScratch)` on functions directly calling manual scratch APIs
+      let callNode = fnS.directManualScratchNode;
+      if (fnS.isAllocatorInternal == 0 && callNode != null && fnS.hasManualScratchAnn == 0) {
+        let mb = new ByteBuffer(224);
+        mb.writeString("manual scratch API '" as u8*);
+        mb.writeView(callNode.nameView());
+        mb.writeString("' in function '" as u8*);
+        mb.writeView(StringView.new(fnS.namePtr, fnS.nameLen as isize));
+        mb.writeString("' requires @alloc(ManualScratch) (or use alloc()/new for automatic scratch placement)" as u8*);
+        let fid = callNode.fileId if callNode.fileId > 0 else fnS.node.fileId;
+        let ln = callNode.line if callNode.line > 0 else fnS.node.line;
+        let cl = callNode.col if callNode.col > 0 else fnS.node.col;
+        diagErrorAtFileId(fid, ln, cl, mb.toView());
+      }
+
       // 2. Classify each allocation site in `fnS`
       let s = fnS.sitesHead;
       while (s != null) {
@@ -2907,6 +3037,7 @@ class AllocAnalysisPass {
         } else if (
           fallbackMode == ALLOC_FALLBACK_RC &&
           this.hasRcRuntime != 0 &&
+          s.escapesNonRcField == 0 &&
           (s.kind == SITE_NEW_EXPR || s.kind == SITE_ALLOC_CALL)
         ) {
           // Shared / escaping Tier-4 fallback under `--alloc-fallback=rc` (Perceus-style elided RC)
@@ -2914,6 +3045,7 @@ class AllocAnalysisPass {
         } else if (
           this.hasRcRuntime != 0 &&
           s.kind == SITE_NEW_EXPR &&
+          s.escapesNonRcField == 0 &&
           this.isClassWithDtor(s.node.typeNode)
         ) {
           // Escaping class with `destructor()` auto-promotes to intrusive RC
@@ -4085,7 +4217,7 @@ class AllocAnalysisPass {
           } else if (tier == ALLOC_TIER_RC) {
             n.op = ALLOC_TIER_RC;
             let ln = s.letNode;
-            if (ln != null && (s.escapesPersistent == 0 || fnS.hasManualRc == 0)) {
+            if (ln != null && s.escapesNonRcField == 0 && (s.escapesPersistent == 0 || fnS.hasManualRc == 0)) {
               ln.op = ln.op | LET_FLAG_RC_OWNED;
             }
             if (this.hasRcSetRawDtor != 0 && newTy != null && this.isClassWithDtor(newTy)) {

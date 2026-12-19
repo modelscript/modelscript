@@ -21,6 +21,7 @@ export enum Alloc {
   Arena = 3,
   Heap = 4,
   NoRetain = 5,
+  ManualScratch = 6,
 }
 
 let gArena: usize = 0;

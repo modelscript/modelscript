@@ -107,7 +107,14 @@ function isScalarTypeNode(prog: AstNode, ty: AstNode?): bool {
   if (isPrimitiveScalarName(name)) return true;
   // Plain int enum before or after elaboration (lowerEnumDecl turns payload-free enums into Newtype = i32).
   let en = findConcreteDecl(prog, NodeKind.Enum, NodeKind.Enum, ty.namePtr, ty.nameLen);
-  if (en != null) return true;
+  if (en != null) {
+    let ch = en.firstChild;
+    while (ch != null) {
+      if (ch.firstChild != null || ch.typeNode != null) return false;
+      ch = ch.next;
+    }
+    return true;
+  }
   let curPtr = ty.namePtr;
   let curLen = ty.nameLen;
   let steps = 0;

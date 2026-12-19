@@ -137,6 +137,11 @@ export class Executor {
     return true;
   }
 
+  // Alias for `pollNext`: run at most one ready task.
+  runOne(): bool {
+    return this.pollNext();
+  }
+
   // Run one cooperative round over the tasks currently queued at the start of the tick.
   runTick(): isize {
     let budget = this.ready.len;

@@ -62,6 +62,7 @@ class GlrUndoBuffer {
   savedReduce: i32;
 }
 
+@alloc(ManualScratch)
 function initUndoBuf(cap: i32): GlrUndoBuffer {
   let uPtr = scratchAlloc(sizeof(GlrUndoBuffer));
   let u = uPtr as GlrUndoBuffer;
@@ -76,6 +77,7 @@ function initUndoBuf(cap: i32): GlrUndoBuffer {
   return u;
 }
 
+@alloc(ManualScratch)
 function growUndoBuf(u: GlrUndoBuffer, newCap: i32): void {
   if (newCap <= u.cap) return;
   let ni = scratchAlloc(newCap * 4);
@@ -92,6 +94,7 @@ function growUndoBuf(u: GlrUndoBuffer, newCap: i32): void {
   u.cap = newCap;
 }
 
+@alloc(ManualScratch)
 function applyUndoToStack(u: GlrUndoBuffer, stackPtr: usize): void {
   let s = stackPtr as GlrStack;
   if (u.savedDepth > s.cap) {
@@ -121,6 +124,7 @@ function applyUndoToStack(u: GlrUndoBuffer, stackPtr: usize): void {
   s.reduceCount = u.savedReduce;
 }
 
+@alloc(ManualScratch)
 function ensureBackupCap(stackPtr: usize, minCap: i32): void {
   let s = stackPtr as GlrStack;
   if (minCap <= s.cap) return;
@@ -281,6 +285,7 @@ function glrStepWithContextual(
   return glrPruneStacksByPrec(arenaPtr, kwHead, 64, glrActivePrecTable());
 }
 
+@alloc(ManualScratch)
 export function glrParse(
   tblPtr: usize,
   lex: DslLexer,
@@ -289,7 +294,7 @@ export function glrParse(
   termMapCount: i32
 ): i32 {
   let scMark = scratchMark();
-  defer scratchReset(scMark);
+  try {
   let singleStack = newStack(64);
   pushFrame(singleStack, 0, -1);
   let activeHead = singleStack;
@@ -894,4 +899,7 @@ export function glrParse(
     }
   }
   return -1;
+  } finally {
+    scratchReset(scMark);
+  }
 }

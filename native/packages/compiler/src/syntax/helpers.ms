@@ -12,6 +12,7 @@ export class CstNodeList {
   items: i32*;
   _pad0: i32;
 
+  @alloc(ManualScratch)
   push(id: i32): void {
     if (this.count >= this.cap) {
       let nc = this.cap * 2;
@@ -107,6 +108,7 @@ export class CstLoweringContext {
     return v;
   }
 
+  @alloc(ManualScratch)
   buildLineStarts(maxOffset: i32): void {
     let lines = 1;
     if (this.srcPtr != 0) {
@@ -180,6 +182,7 @@ export class CstLoweringContext {
     ast.fileId = this.fileId;
   }
 
+  @alloc(ManualScratch)
   parseInt(id: i32): i32 {
     let n = this.node(id);
     let s = n.start;
@@ -235,6 +238,7 @@ export class CstLoweringContext {
     return v;
   }
 
+  @alloc(ManualScratch)
   parseInt64(id: i32): i64 {
     let n = this.node(id);
     let s = n.start;
@@ -290,6 +294,7 @@ export class CstLoweringContext {
     return v;
   }
 
+  @alloc(ManualScratch)
   parseFloat(id: i32): f64 {
     let n = this.node(id);
     let s = n.start;
@@ -388,6 +393,7 @@ export function glrLowerErrorCount(): i32 {
   return getLowerState().errorCount;
 }
 
+@alloc(ManualScratch)
 export function cstNodeListNew(initCap: i32): CstNodeList {
   let v = (scratchAlloc(sizeof(CstNodeList))) as CstNodeList;
   v.count = 0;

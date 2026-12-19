@@ -69,6 +69,7 @@ export function isShadowed(shadowHead: usize, name: StringView): bool {
   return false;
 }
 
+@alloc(ManualScratch)
 function pushShadow(shadowHead: usize, name: StringView): usize {
   if (name.len <= 0 || (name.data as usize) == 0) return shadowHead;
   let ssPtr = scratchAlloc(sizeof(ShadowedSymbol));
@@ -141,6 +142,7 @@ function mangleParamsWithShadow(firstParam: AstNode?, privHead: usize, shadowHea
   return shadow;
 }
 
+@alloc(ManualScratch)
 function mangleNodeRefs(node: AstNode, privHead: usize, shadowHead: usize): void {
   let k = node.kind;
   switch (k) {
@@ -168,38 +170,47 @@ function mangleNodeRefs(node: AstNode, privHead: usize, shadowHead: usize): void
     case NodeKind.Fn:
     case NodeKind.MacroFn: {
       let mark = scratchMark();
-      defer scratchReset(mark);
-      let tpShadow = mangleTypeParamsWithShadow(node.left, privHead, shadowHead);
-      mangleAstRefs(node.extra, privHead, tpShadow);
-      mangleAstRefs(node.throwsType, privHead, tpShadow);
-      let fnShadow = mangleParamsWithShadow(node.firstChild, privHead, tpShadow);
-      mangleChildren(node.typeNode, privHead, fnShadow);
-      mangleAstRefs(node.right, privHead, fnShadow);
-      return;
+      try {
+        let tpShadow = mangleTypeParamsWithShadow(node.left, privHead, shadowHead);
+        mangleAstRefs(node.extra, privHead, tpShadow);
+        mangleAstRefs(node.throwsType, privHead, tpShadow);
+        let fnShadow = mangleParamsWithShadow(node.firstChild, privHead, tpShadow);
+        mangleChildren(node.typeNode, privHead, fnShadow);
+        mangleAstRefs(node.right, privHead, fnShadow);
+        return;
+      } finally {
+        scratchReset(mark);
+      }
     }
     case NodeKind.Lambda: {
       mangleAstRefs(node.typeNode, privHead, shadowHead);
       let mark = scratchMark();
-      defer scratchReset(mark);
-      let lamShadow = mangleParamsWithShadow(node.firstChild, privHead, shadowHead);
-      mangleAstRefs(node.right, privHead, lamShadow);
-      return;
+      try {
+        let lamShadow = mangleParamsWithShadow(node.firstChild, privHead, shadowHead);
+        mangleAstRefs(node.right, privHead, lamShadow);
+        return;
+      } finally {
+        scratchReset(mark);
+      }
     }
     case NodeKind.Block: {
       let mark = scratchMark();
-      defer scratchReset(mark);
-      let blkShadow = shadowHead;
-      let c = node.firstChild;
-      while (c != null) {
-        let nxt = c.next;
-        mangleNodeRefs(c, privHead, blkShadow);
-        if (c.kind == NodeKind.Let || c.kind == NodeKind.Signal || c.kind == NodeKind.Derived) {
-          if (c.nameLen > 0) blkShadow = pushShadow(blkShadow, c.nameView());
-          if (c.firstChild != null) blkShadow = pushDestructureShadows(c.firstChild, blkShadow);
+      try {
+        let blkShadow = shadowHead;
+        let c = node.firstChild;
+        while (c != null) {
+          let nxt = c.next;
+          mangleNodeRefs(c, privHead, blkShadow);
+          if (c.kind == NodeKind.Let || c.kind == NodeKind.Signal || c.kind == NodeKind.Derived) {
+            if (c.nameLen > 0) blkShadow = pushShadow(blkShadow, c.nameView());
+            if (c.firstChild != null) blkShadow = pushDestructureShadows(c.firstChild, blkShadow);
+          }
+          c = nxt;
         }
-        c = nxt;
+        return;
+      } finally {
+        scratchReset(mark);
       }
-      return;
     }
     case NodeKind.RecordLit: {
       rewriteNodeSymbol(node, privHead, shadowHead);
@@ -211,27 +222,36 @@ function mangleNodeRefs(node: AstNode, privHead: usize, shadowHead: usize): void
     case NodeKind.Struct:
     case NodeKind.Class: {
       let mark = scratchMark();
-      defer scratchReset(mark);
-      let scShadow = mangleTypeParamsWithShadow(node.left, privHead, shadowHead);
-      mangleAstRefs(node.right, privHead, scShadow);
-      mangleChildren(node.typeNode, privHead, scShadow);
-      mangleChildren(node.firstChild, privHead, scShadow);
-      return;
+      try {
+        let scShadow = mangleTypeParamsWithShadow(node.left, privHead, shadowHead);
+        mangleAstRefs(node.right, privHead, scShadow);
+        mangleChildren(node.typeNode, privHead, scShadow);
+        mangleChildren(node.firstChild, privHead, scShadow);
+        return;
+      } finally {
+        scratchReset(mark);
+      }
     }
     case NodeKind.Trait: {
       let mark = scratchMark();
-      defer scratchReset(mark);
-      let trShadow = mangleTypeParamsWithShadow(node.left, privHead, shadowHead);
-      mangleChildren(node.typeNode, privHead, trShadow);
-      mangleChildren(node.firstChild, privHead, trShadow);
-      return;
+      try {
+        let trShadow = mangleTypeParamsWithShadow(node.left, privHead, shadowHead);
+        mangleChildren(node.typeNode, privHead, trShadow);
+        mangleChildren(node.firstChild, privHead, trShadow);
+        return;
+      } finally {
+        scratchReset(mark);
+      }
     }
     case NodeKind.Enum: {
       let mark = scratchMark();
-      defer scratchReset(mark);
-      let enShadow = mangleTypeParamsWithShadow(node.left, privHead, shadowHead);
-      mangleChildren(node.firstChild, privHead, enShadow);
-      return;
+      try {
+        let enShadow = mangleTypeParamsWithShadow(node.left, privHead, shadowHead);
+        mangleChildren(node.firstChild, privHead, enShadow);
+        return;
+      } finally {
+        scratchReset(mark);
+      }
     }
     case NodeKind.ArrayLit:
     case NodeKind.Template:
@@ -242,12 +262,15 @@ function mangleNodeRefs(node: AstNode, privHead: usize, shadowHead: usize): void
     }
     case NodeKind.Impl: {
       let mark = scratchMark();
-      defer scratchReset(mark);
-      let imShadow = mangleTypeParamsWithShadow(node.left, privHead, shadowHead);
-      rewriteNodeSymbol(node, privHead, imShadow);
-      mangleAstRefs(node.typeNode, privHead, imShadow);
-      mangleChildren(node.firstChild, privHead, imShadow);
-      return;
+      try {
+        let imShadow = mangleTypeParamsWithShadow(node.left, privHead, shadowHead);
+        rewriteNodeSymbol(node, privHead, imShadow);
+        mangleAstRefs(node.typeNode, privHead, imShadow);
+        mangleChildren(node.firstChild, privHead, imShadow);
+        return;
+      } finally {
+        scratchReset(mark);
+      }
     }
     case NodeKind.MmioReg: {
       mangleAstRefs(node.typeNode, privHead, shadowHead);
@@ -264,46 +287,49 @@ function mangleNodeRefs(node: AstNode, privHead: usize, shadowHead: usize): void
     case NodeKind.Match: {
       mangleAstRefs(node.left, privHead, shadowHead);
       let mark = scratchMark();
-      defer scratchReset(mark);
-      let c = node.firstChild;
-      while (c != null) {
-        let nxt = c.next;
-        if (c.kind == NodeKind.Prop) {
-          let armMark = scratchMark();
-          let armShadow = shadowHead;
-          if (c.op == 3) {
-            let alt = c.firstChild;
-            while (alt != null) {
-              let altNxt = alt.next;
-              mangleAstRefs(alt.typeNode, privHead, shadowHead);
-              mangleAstRefs(alt.left, privHead, shadowHead);
-              if (alt.extLen > 0) {
-                armShadow = pushShadow(armShadow, StringView.new(alt.extPtr, alt.extLen));
+      try {
+        let c = node.firstChild;
+        while (c != null) {
+          let nxt = c.next;
+          if (c.kind == NodeKind.Prop) {
+            let armMark = scratchMark();
+            let armShadow = shadowHead;
+            if (c.op == 3) {
+              let alt = c.firstChild;
+              while (alt != null) {
+                let altNxt = alt.next;
+                mangleAstRefs(alt.typeNode, privHead, shadowHead);
+                mangleAstRefs(alt.left, privHead, shadowHead);
+                if (alt.extLen > 0) {
+                  armShadow = pushShadow(armShadow, StringView.new(alt.extPtr, alt.extLen));
+                }
+                if (alt.firstChild != null) {
+                  armShadow = pushDestructureShadows(alt.firstChild, armShadow);
+                }
+                alt = altNxt;
               }
-              if (alt.firstChild != null) {
-                armShadow = pushDestructureShadows(alt.firstChild, armShadow);
+            } else {
+              mangleAstRefs(c.typeNode, privHead, shadowHead);
+              mangleAstRefs(c.left, privHead, shadowHead);
+              if (c.extLen > 0) {
+                armShadow = pushShadow(armShadow, StringView.new(c.extPtr, c.extLen));
               }
-              alt = altNxt;
+              if (c.firstChild != null) {
+                armShadow = pushDestructureShadows(c.firstChild, armShadow);
+              }
             }
+            mangleAstRefs(c.extra, privHead, armShadow);
+            mangleAstRefs(c.right, privHead, armShadow);
+            scratchReset(armMark);
           } else {
-            mangleAstRefs(c.typeNode, privHead, shadowHead);
-            mangleAstRefs(c.left, privHead, shadowHead);
-            if (c.extLen > 0) {
-              armShadow = pushShadow(armShadow, StringView.new(c.extPtr, c.extLen));
-            }
-            if (c.firstChild != null) {
-              armShadow = pushDestructureShadows(c.firstChild, armShadow);
-            }
+            mangleNodeRefs(c, privHead, shadowHead);
           }
-          mangleAstRefs(c.extra, privHead, armShadow);
-          mangleAstRefs(c.right, privHead, armShadow);
-          scratchReset(armMark);
-        } else {
-          mangleNodeRefs(c, privHead, shadowHead);
+          c = nxt;
         }
-        c = nxt;
+        return;
+      } finally {
+        scratchReset(mark);
       }
-      return;
     }
     case NodeKind.Prop: {
       mangleAstRefs(node.typeNode, privHead, shadowHead);
@@ -373,56 +399,65 @@ function mangleNodeRefs(node: AstNode, privHead: usize, shadowHead: usize): void
     case NodeKind.Comp: {
       mangleAstRefs(node.right, privHead, shadowHead);
       let mark = scratchMark();
-      defer scratchReset(mark);
-      let cShadow = shadowHead;
-      if (node.nameLen > 0) cShadow = pushShadow(cShadow, node.nameView());
-      mangleAstRefs(node.left, privHead, cShadow);
-      mangleAstRefs(node.extra, privHead, cShadow);
-      return;
+      try {
+        let cShadow = shadowHead;
+        if (node.nameLen > 0) cShadow = pushShadow(cShadow, node.nameView());
+        mangleAstRefs(node.left, privHead, cShadow);
+        mangleAstRefs(node.extra, privHead, cShadow);
+        return;
+      } finally {
+        scratchReset(mark);
+      }
     }
     case NodeKind.Query: {
       mangleAstRefs(node.left, privHead, shadowHead);
       let mark = scratchMark();
-      defer scratchReset(mark);
-      let qShadow = shadowHead;
-      if (node.nameLen > 0) qShadow = pushShadow(qShadow, node.nameView());
-      let qc = node.firstChild;
-      while (qc != null) {
-        let nxt = qc.next;
-        mangleAstRefs(qc.typeNode, privHead, qShadow);
-        if (qc.op == 6 && qc.nameLen == 0) {
-          let e6 = qc.left;
-          if (e6 != null && e6.kind == NodeKind.Binary && e6.op == TK_IN) {
-            let vId = e6.left;
-            if (vId != null && vId.kind == NodeKind.Ident) {
-              mangleAstRefs(e6.right, privHead, qShadow);
-              if (vId.nameLen > 0) qShadow = pushShadow(qShadow, vId.nameView());
-              qc = nxt;
-              continue;
+      try {
+        let qShadow = shadowHead;
+        if (node.nameLen > 0) qShadow = pushShadow(qShadow, node.nameView());
+        let qc = node.firstChild;
+        while (qc != null) {
+          let nxt = qc.next;
+          mangleAstRefs(qc.typeNode, privHead, qShadow);
+          if (qc.op == 6 && qc.nameLen == 0) {
+            let e6 = qc.left;
+            if (e6 != null && e6.kind == NodeKind.Binary && e6.op == TK_IN) {
+              let vId = e6.left;
+              if (vId != null && vId.kind == NodeKind.Ident) {
+                mangleAstRefs(e6.right, privHead, qShadow);
+                if (vId.nameLen > 0) qShadow = pushShadow(qShadow, vId.nameView());
+                qc = nxt;
+                continue;
+              }
             }
           }
+          mangleAstRefs(qc.left, privHead, qShadow);
+          if ((qc.op == 2 || qc.op == 8) && qc.nameLen > 0) {
+            qShadow = pushShadow(qShadow, qc.nameView());
+          }
+          mangleAstRefs(qc.right, privHead, qShadow);
+          if (qc.nameLen > 0 && (qc.op == 6 || qc.op == 7)) {
+            qShadow = pushShadow(qShadow, qc.nameView());
+          }
+          qc = nxt;
         }
-        mangleAstRefs(qc.left, privHead, qShadow);
-        if ((qc.op == 2 || qc.op == 8) && qc.nameLen > 0) {
-          qShadow = pushShadow(qShadow, qc.nameView());
-        }
-        mangleAstRefs(qc.right, privHead, qShadow);
-        if (qc.nameLen > 0 && (qc.op == 6 || qc.op == 7)) {
-          qShadow = pushShadow(qShadow, qc.nameView());
-        }
-        qc = nxt;
+        mangleAstRefs(node.right, privHead, qShadow);
+        return;
+      } finally {
+        scratchReset(mark);
       }
-      mangleAstRefs(node.right, privHead, qShadow);
-      return;
     }
     case NodeKind.Try: {
       mangleAstRefs(node.left, privHead, shadowHead);
       let r = node.right;
       if ((node.op == 1 || node.op == 3) && node.nameLen > 0) {
         let mark = scratchMark();
-        defer scratchReset(mark);
-        let tryShadow = pushShadow(shadowHead, node.nameView());
-        mangleAstRefs(r, privHead, tryShadow);
+        try {
+          let tryShadow = pushShadow(shadowHead, node.nameView());
+          mangleAstRefs(r, privHead, tryShadow);
+        } finally {
+          scratchReset(mark);
+        }
       } else if (r != null) {
         mangleAstRefs(r, privHead, shadowHead);
       }
@@ -431,12 +466,15 @@ function mangleNodeRefs(node: AstNode, privHead: usize, shadowHead: usize): void
     case NodeKind.ForIn: {
       mangleAstRefs(node.left, privHead, shadowHead);
       let mark = scratchMark();
-      defer scratchReset(mark);
-      let fiShadow = shadowHead;
-      if (node.nameLen > 0) fiShadow = pushShadow(fiShadow, node.nameView());
-      if (node.firstChild != null) fiShadow = pushDestructureShadows(node.firstChild, fiShadow);
-      mangleAstRefs(node.right, privHead, fiShadow);
-      return;
+      try {
+        let fiShadow = shadowHead;
+        if (node.nameLen > 0) fiShadow = pushShadow(fiShadow, node.nameView());
+        if (node.firstChild != null) fiShadow = pushDestructureShadows(node.firstChild, fiShadow);
+        mangleAstRefs(node.right, privHead, fiShadow);
+        return;
+      } finally {
+        scratchReset(mark);
+      }
     }
     case NodeKind.While:
     case NodeKind.Binary:
@@ -451,18 +489,21 @@ function mangleNodeRefs(node: AstNode, privHead: usize, shadowHead: usize): void
     }
     case NodeKind.For: {
       let mark = scratchMark();
-      defer scratchReset(mark);
-      let forShadow = shadowHead;
-      let ex = node.extra;
-      mangleAstRefs(ex, privHead, forShadow);
-      if (ex != null && ex.kind == NodeKind.Let) {
-        if (ex.nameLen > 0) forShadow = pushShadow(forShadow, ex.nameView());
-        if (ex.firstChild != null) forShadow = pushDestructureShadows(ex.firstChild, forShadow);
+      try {
+        let forShadow = shadowHead;
+        let ex = node.extra;
+        mangleAstRefs(ex, privHead, forShadow);
+        if (ex != null && ex.kind == NodeKind.Let) {
+          if (ex.nameLen > 0) forShadow = pushShadow(forShadow, ex.nameView());
+          if (ex.firstChild != null) forShadow = pushDestructureShadows(ex.firstChild, forShadow);
+        }
+        mangleAstRefs(node.left, privHead, forShadow);
+        mangleAstRefs(node.right, privHead, forShadow);
+        mangleAstRefs(node.firstChild, privHead, forShadow);
+        return;
+      } finally {
+        scratchReset(mark);
       }
-      mangleAstRefs(node.left, privHead, forShadow);
-      mangleAstRefs(node.right, privHead, forShadow);
-      mangleAstRefs(node.firstChild, privHead, forShadow);
-      return;
     }
     case NodeKind.Call:
     case NodeKind.Jump: {

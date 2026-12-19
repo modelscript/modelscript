@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Multi-file module loader, import resolver, and symbol linker.
 import { readFile, readFileToStringView } from "@modelscript/std/fs";
-import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { alloc } from "@modelscript/std/mem/arena";
 import { printError } from "@modelscript/std/io";
 import { exit } from "@modelscript/std/sys";
 import { AstNode, DECL_FLAG_DECLARE, DECL_FLAG_EXPORT, NodeKind, newNode } from "../ir/ast";
 import { CST_ERROR, CstArena, CstNode } from "../parse/cst";
-import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { HashMap } from "@modelscript/std/coll/hash-map";
 import { StringView } from "@modelscript/std/text/string-view";
 import { glrLowerErrorCount, setLowerFileId } from "../syntax/helpers";
 import { hasTopExecStmts, lowerGlrCstToAst, synthesizeMainFromTopStmts } from "../syntax/lower";
@@ -26,12 +26,10 @@ import {
 class LoadedPath {
   path: StringView;
   expHead: usize;
-  next: LoadedPath?;
 
-  constructor(path: StringView, next: LoadedPath?) {
+  constructor(path: StringView) {
     this.path = path;
     this.expHead = 0;
-    this.next = next;
   }
 }
 
@@ -53,13 +51,11 @@ function canonicalizePath(raw: StringView): StringView {
   if (raw.len <= 0) {
     return StringView.new(alloc(1), 0);
   }
-  let mark = scratchMark();
-  defer scratchReset(mark);
   let firstCh = raw.data[0] as i32;
   let isAbs = firstCh == '/' || firstCh == '\\';
   let maxSegs = raw.len + 1;
-  let segStarts = scratchAlloc(maxSegs * 4) as i32*;
-  let segLens = scratchAlloc(maxSegs * 4) as i32*;
+  let segStarts = alloc(maxSegs * 4) as i32*;
+  let segLens = alloc(maxSegs * 4) as i32*;
   let segCount = 0;
 
   let i: isize = 0;
@@ -102,7 +98,7 @@ function canonicalizePath(raw: StringView): StringView {
   }
 
   let totalLen: isize = 1 if isAbs else 0;
-  for (let k = 0; k < segCount; k++) {
+  for (k in 0..segCount) {
     if (k > 0) totalLen += 1;
     totalLen += segLens[k];
   }
@@ -113,14 +109,14 @@ function canonicalizePath(raw: StringView): StringView {
     outBuf[0] = '/' as u8;
     pos = 1;
   }
-  for (let k = 0; k < segCount; k++) {
+  for (k in 0..segCount) {
     if (k > 0) {
       outBuf[pos] = '/' as u8;
       pos += 1;
     }
     let ss = segStarts[k];
     let sl = segLens[k];
-    for (let j = 0; j < sl; j++) {
+    for (j in 0..sl) {
       outBuf[pos + j] = raw.data[ss + j];
     }
     pos += sl;
@@ -137,13 +133,11 @@ function buildImportPath(
 ): StringView {
   let dirLen = dirnameLen(base);
   let rawLen = dirLen + rel.len + 3;
-  let mark = scratchMark();
-  defer scratchReset(mark);
-  let rawBuf = scratchAlloc(rawLen + 1) as u8*;
-  for (let i: isize = 0; i < dirLen; i++) {
+  let rawBuf = alloc(rawLen + 1) as u8*;
+  for (i in 0..dirLen) {
     rawBuf[i] = base.data[i];
   }
-  for (let i: isize = 0; i < rel.len; i++) {
+  for (i in 0..rel.len) {
     rawBuf[dirLen + i] = rel.data[i];
   }
   rawBuf[dirLen + rel.len] = ext0 as u8;
@@ -166,10 +160,8 @@ function hasCstErrorNode(arena: CstArena, nodeId: i32, depth: i32): bool {
 
 function emitSimpleLoaderError(path: StringView, msg: u8*): void {
   diagCountError();
-  let b = new ByteBuffer(256);
-  b.writeBytes(path.data, path.len);
-  b.writeString(msg);
-  printError(b.data as usize, b.len);
+  let out = `${path}${StringView.fromCString(msg as usize)}`;
+  printError(out.data as usize, out.len);
 }
 
 function reportCstError(
@@ -190,7 +182,7 @@ function reportCstError(
     if (end > src.len) end = src.len;
     let line = 1;
     let col = 1;
-    for (let i: isize = 0; i < start; i++) {
+    for (i in 0..start) {
       if ((src.data[i] as i32) == '\n') {
         line += 1;
         col = 1;
@@ -206,22 +198,14 @@ function reportCstError(
       if (ch == '\n' || ch == '\r') break;
       clippedLen += 1;
     }
-    let b = new ByteBuffer(256);
-    b.writeView(path);
-    b.writeByte(':');
-    b.writeDecimalI32(line);
-    b.writeByte(':');
-    b.writeDecimalI32(col);
-    b.writeString(": error: " as u8*);
+    let out: StringView = "";
     if (clippedLen > 0) {
-      b.writeString("unexpected '" as u8*);
-      b.writeView(src.slice(start, start + clippedLen));
-      b.writeString("'\n" as u8*);
+      out = `${path}:${line}:${col}: error: unexpected '${src.slice(start, start + clippedLen)}'\n`;
     } else {
-      b.writeString("unexpected syntax\n" as u8*);
+      out = `${path}:${line}:${col}: error: unexpected syntax\n`;
     }
     diagCountError();
-    printError(b.data as usize, b.len);
+    printError(out.data as usize, out.len);
     return true;
   }
   let ch = n.firstChild;
@@ -233,30 +217,27 @@ function reportCstError(
 }
 
 class ModuleLoader {
-  private firstLoaded: LoadedPath?;
+  private loaded: HashMap<StringView, LoadedPath>;
   private firstExportedSym: usize;
   private nextModuleId: i32;
   private mergedTail: AstNode?;
 
   constructor() {
-    this.firstLoaded = null;
+    this.loaded = new HashMap<StringView, LoadedPath>(32);
     this.firstExportedSym = 0;
     this.nextModuleId = 0;
     this.mergedTail = null;
   }
 
   private findLoaded(path: StringView): LoadedPath {
-    let cur = this.firstLoaded;
-    while (cur != null) {
-      if (cur.path.equals(path)) return cur;
-      cur = cur.next;
-    }
-    return 0 as LoadedPath;
+    let loaded: HashMap<StringView, LoadedPath> = this.loaded;
+    return loaded.getOr(path, 0 as LoadedPath);
   }
 
   private markLoaded(path: StringView): LoadedPath {
-    let lp = new LoadedPath(path, this.firstLoaded);
-    this.firstLoaded = lp;
+    let lp = new LoadedPath(path);
+    let loaded: HashMap<StringView, LoadedPath> = this.loaded;
+    loaded.put(path, lp);
     return lp;
   }
 
@@ -527,11 +508,9 @@ class ModuleLoader {
           }
         }
         if ((targetLp as usize) == 0) {
-          let pMark = scratchMark();
-          let probeBuf = scratchAlloc(16);
+          let probeBuf = alloc(16);
           let msPath = buildImportPath(path, importSpec, '.', 'm', 's');
           let probe = readFile(msPath.data as usize, msPath.len, probeBuf, 16);
-          scratchReset(pMark);
           if (probe >= 0 || probe == -2) {
             targetLp = this.loadModule(msPath, mergedProg);
           } else {
@@ -585,15 +564,12 @@ class ModuleLoader {
       }
     }
 
-    let tail = this.mergedTail;
-    if (tail == null) {
-      tail = mergedProg.firstChild;
-      if (tail != null) {
-        while (true) {
-          let nxt = tail.next;
-          if (nxt == null) break;
-          tail = nxt;
-        }
+    let tail = this.mergedTail ?? mergedProg.firstChild;
+    if (tail != null) {
+      while (true) {
+        let nxt = tail.next;
+        if (nxt == null) break;
+        tail = nxt;
       }
     }
     cur = prog.firstChild;

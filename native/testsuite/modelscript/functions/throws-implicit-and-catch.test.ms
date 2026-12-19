@@ -124,17 +124,18 @@ export function test_try_catch_blocks(): i32 {
   }
   if (hitCatch || res != 90) return 1;
 
-  // 2. Caught call skips subsequent statements in try block and runs defer
+  // 2. Caught call skips subsequent statements in try block and runs finally
   gDeferLog = 0;
   let afterThrowRan = false;
   let caughtCode = 0;
   try {
-    defer gDeferLog += 1;
     let x = mayFail(-1);
     afterThrowRan = true;
     caughtCode = x;
   } catch (e) {
     caughtCode = e.code;
+  } finally {
+    gDeferLog += 1;
   }
   if (afterThrowRan) return 2;
   if (caughtCode != 99) return 3;

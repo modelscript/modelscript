@@ -59,27 +59,43 @@ function skipJsonValue(json: StringView, pos: isize): isize {
   pos = skipJsonWs(json, pos);
   if (pos >= json.len) return pos;
   let ch = json.data[pos] as i32;
-  if (ch == '"') return skipJsonString(json, pos);
-  if (ch == '{' || ch == '[') {
-    let openCh = ch;
-    let closeCh = '}' if ch == '{' else ']';
-    let depth = 1;
-    pos += 1;
-    while (pos < json.len && depth > 0) {
-      let c = json.data[pos] as i32;
-      if (c == '"') {
-        pos = skipJsonString(json, pos);
-      } else {
-        if (c == openCh) depth += 1;
-        else if (c == closeCh) depth -= 1;
-        pos += 1;
+  switch (ch) {
+    case '"':
+      return skipJsonString(json, pos);
+    case '{':
+    case '[': {
+      let openCh = ch;
+      let closeCh = '}' if ch == '{' else ']';
+      let depth = 1;
+      pos += 1;
+      while (pos < json.len && depth > 0) {
+        let c = json.data[pos] as i32;
+        if (c == '"') {
+          pos = skipJsonString(json, pos);
+        } else {
+          if (c == openCh) depth += 1;
+          else if (c == closeCh) depth -= 1;
+          pos += 1;
+        }
       }
+      return pos;
     }
-    return pos;
+    default:
+      break;
   }
   while (pos < json.len) {
-    let c = json.data[pos] as i32;
-    if (c == ',' || c == '}' || c == ']' || c == ' ' || c == '\t' || c == '\n' || c == '\r') break;
+    switch (json.data[pos] as i32) {
+      case ',':
+      case '}':
+      case ']':
+      case ' ':
+      case '\t':
+      case '\n':
+      case '\r':
+        return pos;
+      default:
+        break;
+    }
     pos += 1;
   }
   return pos;
@@ -134,11 +150,9 @@ class PackageTargetState {
 let gPackageTarget: PackageTargetState? = null;
 
 function getPackageTargetState(): PackageTargetState {
-  let state = gPackageTarget;
-  if (state != null) return state;
-  let created = new PackageTargetState();
-  gPackageTarget = created;
-  return created;
+  let state = gPackageTarget ?? new PackageTargetState();
+  gPackageTarget = state;
+  return state;
 }
 
 export function setPkgTarget(target: StringView): void {
@@ -204,13 +218,8 @@ function matchWildcardExport(json: StringView, exportsPos: isize, sub: StringVie
     if (pos >= json.len || (json.data[pos] as i32) != ':') return emptyStr();
     pos = skipJsonWs(json, pos + 1);
 
-    let starIdx: isize = -1;
-    for (let i: isize = 0; i < kLen; i++) {
-      if ((json.data[kStart + i] as i32) == '*') {
-        starIdx = i;
-        break;
-      }
-    }
+    let kView = json.slice(kStart, kStart + kLen);
+    let starIdx = kView.indexOf('*' as u8);
     if (starIdx >= 0) {
       let prefixLen = starIdx;
       let suffixLen = kLen - starIdx - 1;
@@ -227,13 +236,7 @@ function matchWildcardExport(json: StringView, exportsPos: isize, sub: StringVie
           if (target.isValid() && target.len > 0) {
             let capLen = sub.len - prefixLen - suffixLen;
             let capPtr = (sub.data as usize) + (prefixLen as usize);
-            let tStar: isize = -1;
-            for (let j: isize = 0; j < target.len; j++) {
-              if ((target.data[j] as i32) == '*') {
-                tStar = j;
-                break;
-              }
-            }
+            let tStar = target.indexOf('*' as u8);
             if (tStar < 0) return target;
             let outLen = target.len - 1 + capLen;
             let outBuf = alloc(outLen + 1) as u8*;
@@ -299,7 +302,7 @@ function splitPackageSpecifierifier(spec: StringView): PackageSpecifier {
   let splitIdx: isize = -1;
   let isScoped = spec.len > 0 && (spec.data[0] as i32) == '@';
   let targetSlashes = 2 if isScoped else 1;
-  for (let i: isize = 0; i < spec.len; i++) {
+  for (i in 0..spec.len) {
     if ((spec.data[i] as i32) == '/') {
       slashCount += 1;
       if (slashCount == targetSlashes) {
@@ -347,15 +350,13 @@ export function resolvePackageImport(fromFile: StringView, spec: StringView): St
 
   // Short folder name for workspace lookup (`@scope/std` -> `std`, `foo` -> `foo`)
   let shortName = parsed.pkgName;
-  for (let si: isize = 0; si < parsed.pkgName.len; si++) {
-    if ((parsed.pkgName.data[si] as i32) == '/' && si + 1 < parsed.pkgName.len) {
-      shortName = StringView.new((parsed.pkgName.data as usize) + ((si + 1) as usize), parsed.pkgName.len - si - 1);
-      break;
-    }
+  let pkgSlash = parsed.pkgName.indexOf('/' as u8);
+  if (pkgSlash >= 0 && pkgSlash + 1 < parsed.pkgName.len) {
+    shortName = parsed.pkgName.slice(pkgSlash + 1, parsed.pkgName.len);
   }
 
   // Walk up directories looking for package.json, packages/<pkg>/package.json, or .modelscript/lock.json
-  for (let step = 0; step < 16; step++) {
+  for (step in 0..16) {
     let curDir: StringView = StringView.fromBytes(curDirData, curDirLen) if curDirLen > 0 else ".";
     let pkgJson = readFileToStringView(joinPaths(curDir, pkgJsonRel));
     if (pkgJson.isValid() && pkgJson.len > 0) {

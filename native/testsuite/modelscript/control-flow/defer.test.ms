@@ -3,36 +3,58 @@ let gLog: i32 = 0;
 function log(d: i32): void { gLog = gLog * 10 + d; }
 
 function fallThrough(): void {
-  defer log(2);
-  log(1);
+  try {
+    log(1);
+  } finally {
+    log(2);
+  }
 }
 
 function lifo(): void {
-  defer log(1);
-  defer log(2);
-  defer log(3);
+  try {
+    try {
+      try {
+        // innermost runs first
+      } finally {
+        log(3);
+      }
+    } finally {
+      log(2);
+    }
+  } finally {
+    log(1);
+  }
 }
 
 function earlyReturn(x: i32): i32 {
-  defer log(9);
-  if (x > 0) return 1;
-  log(5);
-  return 0;
+  try {
+    if (x > 0) return 1;
+    log(5);
+    return 0;
+  } finally {
+    log(9);
+  }
 }
 
 function returnValueBeforeDefer(): i32 {
   let v: i32 = 7;
-  defer v = 100;
-  return v;
+  try {
+    return v;
+  } finally {
+    v = 100;
+  }
 }
 
 function loopBody(): i32 {
   let i: i32 = 0;
   while (i < 3) {
-    defer log(i + 1);
-    i += 1;
-    if (i == 2) continue;
-    log(0);
+    try {
+      i += 1;
+      if (i == 2) continue;
+      log(0);
+    } finally {
+      log(i + 1);
+    }
   }
   return i;
 }

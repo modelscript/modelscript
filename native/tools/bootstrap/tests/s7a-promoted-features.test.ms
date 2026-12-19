@@ -325,17 +325,29 @@ function test_for_in_and_defaults(): i32 {
 let gErrLog: i32 = 0;
 
 function mayFail(fail: bool): i32 throws i32 {
-  defer { gErrLog = gErrLog * 10 + 1; }
-  errdefer { gErrLog = gErrLog * 10 + 2; }
-  if (fail) throw 99;
-  return 42;
+  try {
+    if (fail) {
+      gErrLog = gErrLog * 10 + 2;
+      throw 99;
+    }
+    return 42;
+  } finally {
+    gErrLog = gErrLog * 10 + 1;
+  }
+  return 0;
 }
 
 function propImplicit(fail: bool): i32 throws i32 {
-  defer { gErrLog = gErrLog * 10 + 3; }
-  errdefer { gErrLog = gErrLog * 10 + 4; }
-  let v = mayFail(fail); // implicit propagation (no prefix `try`!)
-  return v + 1;
+  try {
+    let v = mayFail(fail) catch (e) {
+      gErrLog = gErrLog * 10 + 4;
+      throw e;
+    };
+    return v + 1;
+  } finally {
+    gErrLog = gErrLog * 10 + 3;
+  }
+  return 0;
 }
 
 function test_throws_and_errdefer(): i32 {

@@ -192,48 +192,51 @@ export class Directory {
   static read(path: StringView): Vector<DirectoryEntry> throws Error {
     let fd = openDirectory(path.data as usize, path.len as usize);
     if (fd < 0) throw Error.fromNegativeErrno(fd);
-    defer closeDescriptor(fd);
-    let result = new Vector<DirectoryEntry>(16);
-    let bufCap: usize = 8192;
-    let buf = alloc(bufCap);
-    let cookie: i64 = 0 as i64;
-    while (true) {
-      let used = readDirectoryRaw(fd, buf, bufCap, cookie);
-      if (used < 0) {
-        throw Error.fromNegativeErrno(used);
-      }
-      if (used == 0) break;
-      let pos: usize = 0;
-      let end = used as usize;
-      let progressed = false;
-      while (pos + 24 <= end) {
-        let nextCookie = readLittleEndianI64(buf + pos);
-        let nameLen = readLittleEndianU32(buf + pos + 16) as usize;
-        let kind = ((buf + pos + 20) as u8*)[0] as i32;
-        if (nameLen > bufCap - 24) {
+    try {
+      let result = new Vector<DirectoryEntry>(16);
+      let bufCap: usize = 8192;
+      let buf = alloc(bufCap);
+      let cookie: i64 = 0 as i64;
+      while (true) {
+        let used = readDirectoryRaw(fd, buf, bufCap, cookie);
+        if (used < 0) {
+          throw Error.fromNegativeErrno(used);
+        }
+        if (used == 0) break;
+        let pos: usize = 0;
+        let end = used as usize;
+        let progressed = false;
+        while (pos + 24 <= end) {
+          let nextCookie = readLittleEndianI64(buf + pos);
+          let nameLen = readLittleEndianU32(buf + pos + 16) as usize;
+          let kind = ((buf + pos + 20) as u8*)[0] as i32;
+          if (nameLen > bufCap - 24) {
+            throw Error.new(ErrorKind.Other, 0);
+          }
+          if (pos + 24 + nameLen > end) break;
+          let namePtr = (buf + pos + 24) as u8*;
+          let isDot = nameLen == 1 && namePtr[0] == '.';
+          let isDotDot = nameLen == 2 && namePtr[0] == '.' && namePtr[1] == '.';
+          if (!isDot && !isDotDot) {
+            let nameBuf = alloc(nameLen + 1);
+            copyBytes(nameBuf, buf + pos + 24, nameLen);
+            (nameBuf as u8*)[nameLen] = 0u8;
+            result.push(DirectoryEntry {
+              name: StringView.new(nameBuf, nameLen as isize),
+              isDirectory: kind == FileKind.Directory
+            });
+          }
+          cookie = nextCookie;
+          pos = pos + (24 as usize) + nameLen;
+          progressed = true;
+        }
+        if (!progressed) {
           throw Error.new(ErrorKind.Other, 0);
         }
-        if (pos + 24 + nameLen > end) break;
-        let namePtr = (buf + pos + 24) as u8*;
-        let isDot = nameLen == 1 && namePtr[0] == '.';
-        let isDotDot = nameLen == 2 && namePtr[0] == '.' && namePtr[1] == '.';
-        if (!isDot && !isDotDot) {
-          let nameBuf = alloc(nameLen + 1);
-          copyBytes(nameBuf, buf + pos + 24, nameLen);
-          (nameBuf as u8*)[nameLen] = 0u8;
-          result.push(DirectoryEntry {
-            name: StringView.new(nameBuf, nameLen as isize),
-            isDirectory: kind == FileKind.Directory
-          });
-        }
-        cookie = nextCookie;
-        pos = pos + (24 as usize) + nameLen;
-        progressed = true;
       }
-      if (!progressed) {
-        throw Error.new(ErrorKind.Other, 0);
-      }
+      return result;
+    } finally {
+      closeDescriptor(fd);
     }
-    return result;
   }
 }

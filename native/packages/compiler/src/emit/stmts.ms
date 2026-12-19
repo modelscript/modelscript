@@ -3,10 +3,54 @@
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { AstNode, NodeKind } from "../ir/ast";
 import { TY_NEVER, TY_VOID } from "../ir/types";
-import { emitI32, emitName, emitNumericCoercion, emitSection, EmitState, emitU32, wasmValType } from "./encode";
+import { emitI32, emitName, emitNumericCoercion, emitSection, EmitState, emitTypedZero, emitU32, wasmValType } from "./encode";
 import {} from "./exprs";
 
 export extend EmitState {
+  tryEmitSroaLet(node: AstNode): bool {
+    let idx = node.resolvedIdx;
+    if (idx < 0 || idx >= this.sroaMaxLoc) return false;
+    let loc0 = (this.sroaLoc0 as i32*)[idx];
+    if (loc0 < 0) return false;
+    let loc1 = (this.sroaLoc1 as i32*)[idx];
+    let off0 = (this.sroaOff0 as i32*)[idx];
+    let off1 = (this.sroaOff1 as i32*)[idx];
+    let ty0 = (this.sroaTy0 as i32*)[idx];
+    let ty1 = (this.sroaTy1 as i32*)[idx];
+    let r = node.right;
+    if (r == null) return false;
+    let b = this.out;
+    let init0 = false;
+    let init1 = false;
+    let prop = r.firstChild;
+    while (prop != null) {
+      let pr = prop.right;
+      if (prop.kind == NodeKind.Prop && pr != null) {
+        if (prop.resolvedIdx == off0) {
+          this.emitExpr(pr);
+          emitNumericCoercion(b, pr.resolvedType, prop.resolvedType);
+          this.localSet(loc0);
+          init0 = true;
+        } else if (loc1 >= 0 && prop.resolvedIdx == off1) {
+          this.emitExpr(pr);
+          emitNumericCoercion(b, pr.resolvedType, prop.resolvedType);
+          this.localSet(loc1);
+          init1 = true;
+        }
+      }
+      prop = prop.next;
+    }
+    if (!init0) {
+      emitTypedZero(b, ty0);
+      this.localSet(loc0);
+    }
+    if (loc1 >= 0 && !init1) {
+      emitTypedZero(b, ty1);
+      this.localSet(loc1);
+    }
+    return true;
+  }
+
   emitStmt(stmt: AstNode?): void {
     if (stmt == null) return;
     let b = this.out;
@@ -35,6 +79,9 @@ export extend EmitState {
       case NodeKind.Let: {
         let r = node.right;
         if (r != null) {
+          if (this.sroaCount > 0 && this.tryEmitSroaLet(node)) {
+            return;
+          }
           this.emitExpr(r);
           emitNumericCoercion(b, r.resolvedType, node.resolvedType);
           this.localSet(node.resolvedIdx);

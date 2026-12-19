@@ -24,7 +24,6 @@ import {
   CST_R_CLASS_DECL,
   CST_R_COMPTIME_IF_STMT,
   CST_R_CONTRACT_CLAUSE,
-  CST_R_DEFER_STMT,
   CST_R_ENTITY_DECL,
   CST_R_ENUM_DECL,
   CST_R_ENUM_VARIANT,
@@ -431,6 +430,7 @@ export extend CstLoweringContext {
     return mn;
   }
 
+  @alloc(ManualScratch)
   lowerTopDeclCst(topId: i32): AstNode? {
     let cv = this.children(topId);
     let i = this.collectTopAnnotations(cv, 0);
@@ -553,6 +553,7 @@ export extend CstLoweringContext {
           en.left = this.lowerTypeParamsList(ev.items[j]);
           j += 1;
         }
+        if (this.annPtr != null) en.extra = this.annPtr;
         for (let k = j; k < ev.count; k++) {
           if (this.node(ev.items[k]).kind == CST_R_ENUM_VARIANT) {
             let vv = this.children(ev.items[k]);
@@ -759,7 +760,6 @@ export extend CstLoweringContext {
       case CST_R_SWITCH_STMT:
       case CST_R_WITH_STMT:
       case CST_R_RETURN_STMT:
-      case CST_R_DEFER_STMT:
         return this.lowerStmtCst(dId);
       case CST_R_EXPR:
       case CST_R_STMT_EXPR: {
@@ -913,6 +913,7 @@ export function synthesizeMainFromTopStmts(prog: AstNode?): i32 {
   return 1;
 }
 
+@alloc(ManualScratch)
 export function prepareGlrLeaves(arena: CstArena, rootId: i32, srcPtr: usize): CstLoweringContext {
   glrResetLowerErrors();
   let scMark = scratchMark();
@@ -936,14 +937,18 @@ export function prepareGlrLeaves(arena: CstArena, rootId: i32, srcPtr: usize): C
   return ctx;
 }
 
+@alloc(ManualScratch)
 export function lowerPreparedGlrLeaves(ctx: CstLoweringContext, rootId: i32): AstNode {
   let scMark = ctx.scMark;
-  defer scratchReset(scMark);
-  let prog = newNode(NodeKind.Program, 1, 1);
-  if (rootId >= 0) {
-    ctx.lowerTopDeclsInto(rootId, prog);
+  try {
+    let prog = newNode(NodeKind.Program, 1, 1);
+    if (rootId >= 0) {
+      ctx.lowerTopDeclsInto(rootId, prog);
+    }
+    return prog;
+  } finally {
+    scratchReset(scMark);
   }
-  return prog;
 }
 
 export function lowerGlrCstToAst(arena: CstArena, rootId: i32, srcPtr: usize): AstNode {

@@ -66,6 +66,7 @@ export function test_static_and_new_default(): i32 {
   return 0;
 }
 
+@alloc(ManualScratch)
 export function test_new_with_allocators(): i32 {
   // 1. Custom static allocator policy (`new<CustomKernelAlloc>`)
   gCustomAllocCalls = 0;

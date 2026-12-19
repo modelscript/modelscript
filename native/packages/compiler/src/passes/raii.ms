@@ -554,8 +554,15 @@ class RaiiPass {
           let isHeapOwned = (n.op & LET_FLAG_HEAP_OWNED) != 0;
           let isRcOwned = (n.op & LET_FLAG_RC_OWNED) != 0;
           let isEscaping = (n.op & LET_FLAG_ESCAPES) != 0;
-          if (isEscaping && !isRcOwned && !isHeapOwned) {
-            // Escaping local (stored into global/field/container/escaping-call):
+          let isBorrowedSingleton = (
+            dtor != null &&
+            !isRcOwned &&
+            !isHeapOwned &&
+            this.exprReturnsGlobalOrEscaping(initExpr)
+          );
+          if ((isEscaping && !isRcOwned && !isHeapOwned) || isBorrowedSingleton) {
+            // Escaping local (stored into global/field/container/escaping-call) or
+            // borrowed reference returned from a global/escaping-singleton getter:
             // skip emitting scope-exit destructor to prevent use-after-free.
           } else if (dtor != null || isHeapOwned || isRcOwned) {
             let varName = n.nameView();
@@ -646,6 +653,97 @@ class RaiiPass {
       cur = cur.next;
     }
     return null;
+  }
+
+  private isGlobalLetName(name: StringView): bool {
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.GlobalLet && cur.hasName(name)) return true;
+      cur = cur.next;
+    }
+    return false;
+  }
+
+  private stmtHasEscapingLetNamed(stmt: AstNode?, name: StringView, depth: i32): bool {
+    if (stmt == null || depth > 48) return false;
+    let k = stmt.kind;
+    if (k == NodeKind.Let) {
+      if (stmt.hasName(name) && (stmt.op & LET_FLAG_ESCAPES) != 0) return true;
+      return false;
+    }
+    if (k == NodeKind.Block) {
+      let c = stmt.firstChild;
+      while (c != null) {
+        if (this.stmtHasEscapingLetNamed(c, name, depth + 1)) return true;
+        c = c.next;
+      }
+      return false;
+    }
+    if (k == NodeKind.If) {
+      if (this.stmtHasEscapingLetNamed(stmt.right, name, depth + 1)) return true;
+      return this.stmtHasEscapingLetNamed(stmt.extra, name, depth + 1);
+    }
+    if (k == NodeKind.While) {
+      return this.stmtHasEscapingLetNamed(stmt.right, name, depth + 1);
+    }
+    if (k == NodeKind.For) {
+      if (this.stmtHasEscapingLetNamed(stmt.extra, name, depth + 1)) return true;
+      return this.stmtHasEscapingLetNamed(stmt.firstChild, name, depth + 1);
+    }
+    return false;
+  }
+
+  private stmtReturnsGlobalOrEscaping(fnBody: AstNode, stmt: AstNode?, depth: i32): bool {
+    if (stmt == null || depth > 48) return false;
+    let k = stmt.kind;
+    if (k == NodeKind.Return) {
+      let rv = stmt.left;
+      while (rv != null && rv.kind == NodeKind.Cast) rv = rv.left;
+      if (rv != null && rv.kind == NodeKind.Ident) {
+        let rn = rv.nameView();
+        if (this.isGlobalLetName(rn)) return true;
+        if (this.stmtHasEscapingLetNamed(fnBody, rn, 0)) return true;
+      }
+      return false;
+    }
+    if (k == NodeKind.Block) {
+      let c = stmt.firstChild;
+      while (c != null) {
+        if (this.stmtReturnsGlobalOrEscaping(fnBody, c, depth + 1)) return true;
+        c = c.next;
+      }
+      return false;
+    }
+    if (k == NodeKind.If) {
+      if (this.stmtReturnsGlobalOrEscaping(fnBody, stmt.right, depth + 1)) return true;
+      return this.stmtReturnsGlobalOrEscaping(fnBody, stmt.extra, depth + 1);
+    }
+    if (k == NodeKind.While) {
+      return this.stmtReturnsGlobalOrEscaping(fnBody, stmt.right, depth + 1);
+    }
+    if (k == NodeKind.For) {
+      return this.stmtReturnsGlobalOrEscaping(fnBody, stmt.firstChild, depth + 1);
+    }
+    return false;
+  }
+
+  private exprReturnsGlobalOrEscaping(expr: AstNode?): bool {
+    let e = expr;
+    while (e != null && e.kind == NodeKind.Cast) e = e.left;
+    if (e == null) return false;
+    if (e.kind == NodeKind.Ident) {
+      return this.isGlobalLetName(e.nameView());
+    }
+    if (e.kind == NodeKind.Call) {
+      let cal = e.left;
+      if (cal != null && cal.kind == NodeKind.Ident) {
+        let calleeFn = this.findFnNamed(cal.nameView());
+        if (calleeFn != null && calleeFn.right != null) {
+          return this.stmtReturnsGlobalOrEscaping(calleeFn.right, calleeFn.right, 0);
+        }
+      }
+    }
+    return false;
   }
 
   private joinTypeFnName(typeName: StringView, suffix: StringView): StringView {

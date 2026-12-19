@@ -5,7 +5,19 @@ export { String } from "./string";
 export { StringBuffer } from "./string-buffer";
 export { ByteBuffer } from "./byte-buffer";
 export { parseF64, parseI32, parseI64 } from "./parse";
-export { countCodePoints, decodeCodePoint, isValidUtf8, utf8SequenceLength } from "./utf8";
+export {
+  Utf8CharIter,
+  countCodePoints,
+  decodeCodePoint,
+  isValidUtf8,
+  isValidUtf8Bytes,
+  utf8ByteOffsetOfChar,
+  utf8CharCount,
+  utf8DecodeAt,
+  utf8EncodeChar,
+  utf8SeqLen,
+  utf8SequenceLength,
+} from "./utf8";
 export { joinViews, replace, split, splitByte, toLowerAscii, toUpperAscii } from "./ops";
 export {
   ASCII_APOS,

@@ -65,6 +65,7 @@ export class GlrStack {
   next: usize;
   reduceCount: i32;
 
+  @alloc(ManualScratch)
   constructor(cap: i32) {
     let c = cap if cap > 8 else 64;
     this.statesPtr = scratchAlloc(c * 4);
@@ -75,6 +76,7 @@ export class GlrStack {
     this.reduceCount = 0;
   }
 
+  @alloc(ManualScratch)
   pushFrame(state: i32, nodeId: i32): void {
     let idx = this.depth;
     if (idx >= this.cap) {
@@ -98,6 +100,7 @@ export class GlrStack {
     return (this.statesPtr as i32*)[this.depth - 1];
   }
 
+  @alloc(ManualScratch)
   copyInto(dst: GlrStack): void {
     if (this.depth > dst.cap) {
       let nc = this.cap if this.cap > this.depth else this.depth * 2;
@@ -152,6 +155,7 @@ export function copyI32s(dst: usize, src: usize, count: i32): void {
   }
 }
 
+@alloc(ManualScratch)
 export function newStack(cap: i32): usize {
   let c = cap if cap > 16 else 64;
   let p = scratchAlloc(sizeof(GlrStack));
@@ -362,6 +366,7 @@ function stepAction(
   return -1;
 }
 
+@alloc(ManualScratch)
 export function glrStepToken(
   tblPtr: usize,
   arenaPtr: CstArena,
@@ -628,6 +633,7 @@ function recStepToken(
 }
 
 // Ported from confirmTwoTokenLookahead (packages/dsl/src/codegen/runtime/parser/recovery.ts)
+@alloc(ManualScratch)
 function glrConfirmLookahead(
   tblPtr: usize,
   arenaPtr: CstArena,
@@ -668,6 +674,7 @@ function glrConfirmLookahead(
   return shifts;
 }
 
+@alloc(ManualScratch)
 export function glrRecoverLocal(
   tblPtr: usize,
   arenaPtr: CstArena,
@@ -908,6 +915,7 @@ export function glrRecoverLocal(
 }
 
 // EOF completion: close unclosed delimiters/blocks at LEX_EOF (ported from recovery-repair.ts)
+@alloc(ManualScratch)
 export function glrCompleteAtEof(
   tblPtr: usize,
   arenaPtr: CstArena,

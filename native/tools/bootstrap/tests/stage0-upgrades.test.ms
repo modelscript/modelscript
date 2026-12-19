@@ -61,9 +61,15 @@ class S0Pair2<A, B> implements S0Printable {
 let gS0DeferLog: i32 = 0;
 
 function s0DeferHelper(): i32 {
-  defer { gS0DeferLog += 10; }
-  defer { gS0DeferLog = gS0DeferLog * 2 + 1; }
-  return 42;
+  try {
+    try {
+      return 42;
+    } finally {
+      gS0DeferLog = gS0DeferLog * 2 + 1;
+    }
+  } finally {
+    gS0DeferLog += 10;
+  }
 }
 
 struct Pair1<T> {

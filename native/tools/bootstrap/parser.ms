@@ -1789,15 +1789,17 @@ function parseStmt(streamPtr: usize): usize {
     matchTok(streamPtr, TK_SEMI);
     return letPtr;
   }
-  if (isIdentWord(tok, 116, 114, 121, 0, 0, 0, 3) && tokAt(streamPtr, 1).kind == TK_LBRACE) { // `try { ... } catch [(e)] { ... }`
+  if (isIdentWord(tok, 116, 114, 121, 0, 0, 0, 3) && tokAt(streamPtr, 1).kind == TK_LBRACE) { // `try { ... } [catch [(e)] { ... }] [finally { ... }]`
     advance(streamPtr);
-    let tPtr = newNode(NK_TRY, tok.line, tok.col);
-    let tn = changetype<AstNode>(tPtr);
-    tn.op = 3; // block try
-    tn.left = parseBlock(streamPtr);
+    let tryBlk = parseBlock(streamPtr);
+    let innerPtr: usize = tryBlk;
     let nxt = tokAt(streamPtr, 0);
     if (isIdentWord(nxt, 99, 97, 116, 99, 104, 0, 5)) { // "catch"
       advance(streamPtr);
+      let tPtr = newNode(NK_TRY, tok.line, tok.col);
+      let tn = changetype<AstNode>(tPtr);
+      tn.op = 3; // block try
+      tn.left = tryBlk;
       if (matchTok(streamPtr, TK_LPAREN)) {
         let errTok = expect(streamPtr, TK_IDENT);
         expect(streamPtr, TK_RPAREN);
@@ -1805,8 +1807,30 @@ function parseStmt(streamPtr: usize): usize {
         tn.nameLen = errTok.len;
       }
       tn.right = parseBlock(streamPtr);
+      innerPtr = tPtr;
     }
-    return tPtr;
+    let finTok = tokAt(streamPtr, 0);
+    if (
+      finTok.kind == TK_IDENT &&
+      finTok.len == 7 &&
+      load<u8>(finTok.ptr) == 102 && // f
+      load<u8>(finTok.ptr + 1) == 105 && // i
+      load<u8>(finTok.ptr + 2) == 110 && // n
+      load<u8>(finTok.ptr + 3) == 97 && // a
+      load<u8>(finTok.ptr + 4) == 108 && // l
+      load<u8>(finTok.ptr + 5) == 108 && // l
+      load<u8>(finTok.ptr + 6) == 121 // y
+    ) {
+      advance(streamPtr);
+      let finallyBlk = parseBlock(streamPtr);
+      let outerPtr = newNode(NK_BLOCK, tok.line, tok.col);
+      let dPtr = newNode(NK_DEFER, finTok.line, finTok.col);
+      changetype<AstNode>(dPtr).left = finallyBlk;
+      appendChild(outerPtr, dPtr);
+      appendChild(outerPtr, innerPtr);
+      return outerPtr;
+    }
+    return innerPtr;
   }
   if (isIdentWord(tok, 116, 104, 114, 111, 119, 0, 5)) { // "throw"
     advance(streamPtr);
@@ -2557,6 +2581,9 @@ function parseTopDecl(streamPtr: usize): usize {
     if (lastAnnPtr != 0) st.extra = lastAnnPtr;
     expect(streamPtr, TK_LBRACE);
     while (peek(streamPtr) != TK_RBRACE && peek(streamPtr) != TK_EOF) {
+      if (peek(streamPtr) == TK_AT) {
+        skipAnnotations(streamPtr);
+      }
       if (
         peek(streamPtr) == TK_EXPORT &&
         (
@@ -2628,6 +2655,9 @@ function parseTopDecl(streamPtr: usize): usize {
     changetype<AstNode>(imPtr).op = isExport;
     expect(streamPtr, TK_LBRACE);
     while (peek(streamPtr) != TK_RBRACE && peek(streamPtr) != TK_EOF) {
+      if (peek(streamPtr) == TK_AT) {
+        skipAnnotations(streamPtr);
+      }
       if (
         peek(streamPtr) == TK_IDENT &&
         (

@@ -87,8 +87,7 @@ function bufDimFactor(b: ByteBuffer, namePtr: usize, nameLen: i32, exp: i32, fir
   if (!first) b.writeByte(42); // '*'
   b.writeBytes(namePtr as u8*, nameLen);
   if (exp != 1) {
-    b.writeByte(94); // '^'
-    b.writeDecimalI32(exp);
+    b.writeView(`^${exp}`);
   }
   return false;
 }
@@ -158,11 +157,9 @@ function bufTypeName(b: ByteBuffer, ty: i32): void {
   if (isFnType(ty)) {
     b.writeByte(40); // '('
     let pc = fnTypeParamCount(ty);
-    let pi = 0;
-    while (pi < pc) {
+    for (pi in 0..pc) {
       if (pi > 0) b.writeString(", " as u8*);
       bufTypeName(b, fnTypeParamAt(ty, pi));
-      pi += 1;
     }
     b.writeString(") => " as u8*);
     bufTypeName(b, fnTypeRetType(ty));
@@ -170,9 +167,7 @@ function bufTypeName(b: ByteBuffer, ty: i32): void {
   }
   if (isArrayType(ty)) {
     bufTypeName(b, arrayElemType(ty));
-    b.writeByte(91); // '['
-    b.writeDecimalI32(arrayLen(ty));
-    b.writeByte(93); // ']'
+    b.writeView(`[${arrayLen(ty)}]`);
     return;
   }
   if (isNewtypeId(ty)) { b.writeString("newtype" as u8*); return; }
@@ -183,9 +178,7 @@ function bufTypeName(b: ByteBuffer, ty: i32): void {
 
 function bufQuotedName(b: ByteBuffer, node: AstNode): void {
   if (node.namePtr != 0 && node.nameLen > 0) {
-    b.writeString(" '" as u8*);
-    b.writeBytes(node.namePtr as u8*, node.nameLen);
-    b.writeByte(39); // '\''
+    b.writeView(` '${node.nameView()}'`);
   }
 }
 
@@ -362,8 +355,7 @@ function emitEnglishError(b: ByteBuffer, node: AstNode, errCode: i32, expectedTy
     case CheckError.StaticAssertFailed: {
       b.writeString("static_assert failed" as u8*);
       if (node.namePtr != 0 && node.nameLen > 0) {
-        b.writeString(": " as u8*);
-        b.writeBytes(node.namePtr as u8*, node.nameLen);
+        b.writeView(`: ${node.nameView()}`);
       }
       return;
     }
@@ -436,11 +428,9 @@ class CheckerDiagnostics {
 let gCheckerDiag: CheckerDiagnostics? = null;
 
 function checkerDiag(): CheckerDiagnostics {
-  let d = gCheckerDiag;
-  if (d != null) return d;
-  let created = new CheckerDiagnostics();
-  gCheckerDiag = created;
-  return created;
+  let d = gCheckerDiag ?? new CheckerDiagnostics();
+  gCheckerDiag = d;
+  return d;
 }
 
 export function setAccumulateErrors(v: i32): void {

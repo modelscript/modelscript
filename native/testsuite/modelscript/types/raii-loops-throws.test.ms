@@ -20,12 +20,17 @@ class Guard {
 
 function makeAndMaybeThrow(fail: bool): Guard throws i32 {
   let g = new Guard(77);
-  errdefer gTrace += 100;
-  defer gTrace += 10;
-  if (fail) {
-    throw 42;
+  try {
+    if (fail) {
+      throw 42;
+    }
+    return g;
+  } catch (e) {
+    gTrace += 100;
+    throw e;
+  } finally {
+    gTrace += 10;
   }
-  return g;
 }
 
 export function test_raii_loop_break_continue(): i32 {

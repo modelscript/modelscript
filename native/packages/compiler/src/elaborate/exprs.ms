@@ -37,6 +37,7 @@ import {
 } from "../parse/tokens";
 import {
   EnumVariantInfo,
+  declHasDerive,
   findFnByName,
   findTypeDeclByName,
   hasFnByName,
@@ -697,14 +698,18 @@ function typeImplementsDisplay(prog: AstNode, typeName: StringView): bool {
   let dispName = StringView.fromCString("Display" as usize);
   let found = false;
   let decl = findTypeDeclByName(prog, typeName);
-  if (decl != null && (decl.kind == NodeKind.Struct || decl.kind == NodeKind.Class)) {
-    let t = decl.typeNode;
-    while (t != null) {
-      if (t.kind == NodeKind.TypeNamed && t.hasName(dispName)) {
-        found = true;
-        break;
+  if (decl != null && (decl.kind == NodeKind.Struct || decl.kind == NodeKind.Class || decl.kind == NodeKind.Enum)) {
+    if (declHasDerive(decl, dispName)) {
+      found = true;
+    } else {
+      let t = decl.typeNode;
+      while (t != null) {
+        if (t.kind == NodeKind.TypeNamed && t.hasName(dispName)) {
+          found = true;
+          break;
+        }
+        t = t.next;
       }
-      t = t.next;
     }
   }
   if (!found) {

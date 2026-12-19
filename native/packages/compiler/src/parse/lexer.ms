@@ -2,6 +2,7 @@
 // Table-driven lexer runtime (`DslLexer`, `Token`, keyword/operator/regex rules).
 import { alloc } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
+import { Vector } from "@modelscript/std/coll/vector";
 import { StringView } from "@modelscript/std/text/string-view";
 import { DfaTable, compileRegexToDfa, dfaMatch } from "./regex";
 // Indentation-scanner pseudo-token kinds.
@@ -86,15 +87,15 @@ export class DslLexer {
   srcLen: i32;
   pos: i32;
   firstKw: usize;
-  firstOp: usize;
+  ops: Vector<KeywordEntry>;
   toksPtr: usize;
   tokCount: i32;
   tokCap: i32;
   caseInsensitive: i32;
   defaultComments: i32;
-  firstLineComment: usize;
-  firstBlockComment: usize;
-  firstRegexTok: usize;
+  lineComments: Vector<LineCommentRule>;
+  blockComments: Vector<BlockCommentRule>;
+  regexTokens: Vector<RegexTokenRule>;
   indentEnabled: i32;
   activeLangMask: i32;
   singleQuoteIdent: i32;
@@ -105,15 +106,15 @@ export class DslLexer {
     this.srcLen = srcLen;
     this.pos = 0;
     this.firstKw = 0;
-    this.firstOp = 0;
+    this.ops = new Vector<KeywordEntry>(16);
     this.tokCap = 512;
     this.toksPtr = alloc(512 * sizeof(Token));
     this.tokCount = 0;
     this.caseInsensitive = 0;
     this.defaultComments = 1;
-    this.firstLineComment = 0;
-    this.firstBlockComment = 0;
-    this.firstRegexTok = 0;
+    this.lineComments = new Vector<LineCommentRule>(8);
+    this.blockComments = new Vector<BlockCommentRule>(8);
+    this.regexTokens = new Vector<RegexTokenRule>(8);
     this.indentEnabled = 0;
     this.activeLangMask = LANG_EN | LANG_AR;
     this.singleQuoteIdent = 0;
@@ -172,9 +173,10 @@ export class DslLexer {
       ptr: prefix.data as usize,
       len: prefix.len as i32,
       col0Only: 1 if col0Only != 0 else 0,
-      next: this.firstLineComment,
+      next: 0,
     };
-    this.firstLineComment = r as usize;
+    let lineComments: Vector<LineCommentRule> = this.lineComments;
+    lineComments.push(r);
   }
 
   addLineComment(prefixPtr: usize, prefixLen: i32, col0Only: i32): void {
@@ -188,9 +190,10 @@ export class DslLexer {
       openLen: open.len as i32,
       closePtr: close.data as usize,
       closeLen: close.len as i32,
-      next: this.firstBlockComment,
+      next: 0,
     };
-    this.firstBlockComment = r as usize;
+    let blockComments: Vector<BlockCommentRule> = this.blockComments;
+    blockComments.push(r);
   }
 
   addBlockComment(openPtr: usize, openLen: i32, closePtr: usize, closeLen: i32): void {
@@ -201,8 +204,9 @@ export class DslLexer {
     if ((this as usize) == 0 || (pat.data as usize) == 0 || pat.len <= 0) return false;
     let dfa = compileRegexToDfa(pat, kind);
     if ((dfa as usize) == 0) return false;
-    let r = RegexTokenRule { dfaPtr: dfa as usize, kind: kind, next: this.firstRegexTok };
-    this.firstRegexTok = r as usize;
+    let r = RegexTokenRule { dfaPtr: dfa as usize, kind: kind, next: 0 };
+    let regexTokens: Vector<RegexTokenRule> = this.regexTokens;
+    regexTokens.push(r);
     return true;
   }
 
@@ -230,8 +234,9 @@ export class DslLexer {
 
   addOpView(op: StringView, kind: i32): void {
     if ((this as usize) == 0 || (op.data as usize) == 0 || op.len <= 0) return;
-    let o = KeywordEntry { ptr: op.data as usize, len: op.len as i32, kind: kind, next: this.firstOp };
-    this.firstOp = o as usize;
+    let o = KeywordEntry { ptr: op.data as usize, len: op.len as i32, kind: kind, next: 0 };
+    let ops: Vector<KeywordEntry> = this.ops;
+    ops.push(o);
   }
 
   addOp(opPtr: usize, opLen: i32, kind: i32): void {
@@ -270,8 +275,7 @@ export class DslLexer {
       let k = kPtr as KeywordEntry;
       if ((k.langMask & this.activeLangMask) != 0 && k.len == len) {
         let ok = true;
-        let i = 0;
-        while (i < len) {
+        for (i in 0..len) {
           let a = (this.srcPtr as u8*)[start + i] as i32;
           let b = (k.ptr as u8*)[i] as i32;
           if (this.caseInsensitive != 0) {
@@ -282,7 +286,6 @@ export class DslLexer {
             ok = false;
             break;
           }
-          i += 1;
         }
         if (ok) return k.kind;
       }
@@ -295,15 +298,12 @@ export class DslLexer {
     let bestLen = 0;
     let bestKind = 0;
     let tail = src.slice(pos as isize, src.len);
-    let cur = this.firstRegexTok;
-    while (cur != 0) {
-      let r = cur as RegexTokenRule;
+    for (r in this.regexTokens) {
       let m = dfaMatch(r.dfaPtr as DfaTable, tail, 0) as i32;
       if (m > bestLen) {
         bestLen = m;
         bestKind = r.kind;
       }
-      cur = r.next;
     }
     outKindPtr[0] = bestKind;
     return bestLen;
@@ -451,14 +451,11 @@ export class DslLexer {
           if (nc2 == '/' || nc2 == '*') isCommentLine = true;
         }
         if (!isCommentLine) {
-          let lcr = this.firstLineComment;
-          while (lcr != 0) {
-            let lc = lcr as LineCommentRule;
+          for (lc in this.lineComments) {
             if ((lc.col0Only == 0 || i == lineStart) && matchSliceAt(src, i, lc.view())) {
               isCommentLine = true;
               break;
             }
-            lcr = lc.next;
           }
         }
         if (!isCommentLine) {
@@ -494,23 +491,18 @@ export class DslLexer {
 
       // Registered custom line comments
       let skippedComment = false;
-      let lcrPtr = this.firstLineComment;
-      while (lcrPtr != 0) {
-        let lc = lcrPtr as LineCommentRule;
+      for (lc in this.lineComments) {
         if ((lc.col0Only == 0 || atLineStart) && matchSliceAt(src, i, lc.view())) {
           i += lc.len;
           while (i < this.srcLen && ((this.srcPtr as u8*)[i] as i32) != '\n') i += 1;
           skippedComment = true;
           break;
         }
-        lcrPtr = lc.next;
       }
       if (skippedComment) continue;
 
       // Registered custom block comments
-      let bcrPtr = this.firstBlockComment;
-      while (bcrPtr != 0) {
-        let bc = bcrPtr as BlockCommentRule;
+      for (bc in this.blockComments) {
         if (matchSliceAt(src, i, bc.openView())) {
           i += bc.openLen;
           while (i < this.srcLen) {
@@ -523,7 +515,6 @@ export class DslLexer {
           skippedComment = true;
           break;
         }
-        bcrPtr = bc.next;
       }
       if (skippedComment) continue;
 
@@ -553,7 +544,7 @@ export class DslLexer {
       atLineStart = false;
       let rxLen = 0;
       let rxKind = 0;
-      if (this.firstRegexTok != 0) {
+      if (this.regexTokens.len > 0) {
         rxLen = this.matchBestRegex(src, i, rxKindBox);
         rxKind = rxKindBox[0];
       }
@@ -621,17 +612,23 @@ export class DslLexer {
         if (this.tokCount > 0) {
           let prevTok = (this.toksPtr + (((this.tokCount - 1) * sizeof(Token)) as usize)) as Token;
           let prevKind = prevTok.kind;
-          if (
-            prevKind == LEX_IDENT ||
-            prevKind == LEX_INT ||
-            prevKind == LEX_FLOAT ||
-            prevKind == LEX_PUNCT_BASE + ')' ||
-            prevKind == LEX_PUNCT_BASE + ']' ||
-            prevKind == LEX_PUNCT_BASE + '>' ||
-            (prevTok.end - prevTok.start == 1 && ((this.srcPtr as u8*)[prevTok.start] as i32) == '>') ||
-            (prevKind >= LEX_KW_BASE && prevKind < LEX_OP_BASE && this.isContextualTok(prevKind))
-          ) {
-            isTupleIdx = true;
+          switch (prevKind) {
+            case LEX_IDENT:
+            case LEX_INT:
+            case LEX_FLOAT:
+              isTupleIdx = true;
+              break;
+            default: {
+              let pk = prevKind - LEX_PUNCT_BASE;
+              if (
+                pk == ')' || pk == ']' || pk == '>' ||
+                (prevTok.end - prevTok.start == 1 && ((this.srcPtr as u8*)[prevTok.start] as i32) == '>') ||
+                (prevKind >= LEX_KW_BASE && prevKind < LEX_OP_BASE && this.isContextualTok(prevKind))
+              ) {
+                isTupleIdx = true;
+              }
+              break;
+            }
           }
         }
         if (!isTupleIdx) {
@@ -783,13 +780,10 @@ export class DslLexer {
       }
       if (rxLen > 0) {
         let bestOpLen = 0;
-        let opCheck = this.firstOp;
-        while (opCheck != 0) {
-          let opc = opCheck as KeywordEntry;
+        for (opc in this.ops) {
           if (opc.len > bestOpLen && matchSliceAt(src, i, opc.view())) {
             bestOpLen = opc.len;
           }
-          opCheck = opc.next;
         }
         if (rxLen >= bestOpLen && c != '"' && c != '`') {
           this.pushTok(rxKind, i, i + rxLen);
@@ -844,14 +838,11 @@ export class DslLexer {
       // Check registered multi-char operators (longest match)
       let bestLen = 0;
       let bestKind = 0;
-      let opPtr = this.firstOp;
-      while (opPtr != 0) {
-        let op = opPtr as KeywordEntry;
+      for (op in this.ops) {
         if (op.len > bestLen && matchSliceAt(src, i, op.view())) {
           bestLen = op.len;
           bestKind = op.kind;
         }
-        opPtr = op.next;
       }
       if (bestLen > 0) {
         this.pushTok(bestKind, i, i + bestLen);
@@ -1026,10 +1017,8 @@ function foldAsciiLower(b: i32): i32 {
 
 function matchSliceAt(src: StringView, pos: i32, pat: StringView): bool {
   if (pos < 0 || ((pos as isize) + pat.len) > src.len) return false;
-  let i: isize = 0;
-  while (i < pat.len) {
+  for (i in 0..pat.len) {
     if (src.data[(pos as isize) + i] != pat.data[i]) return false;
-    i += 1;
   }
   return true;
 }

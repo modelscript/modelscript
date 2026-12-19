@@ -33,11 +33,12 @@ import { TK_AMP, TK_MINUSMINUS, TK_PLUSPLUS } from "../parse/tokens";
 
 const MAX_INLINE_DEPTH: i32 = 4;
 const MAX_CLONE_DEPTH: i32 = 128;
-const AUTO_INLINE_MAX_STMTS: i32 = 4;
-const AUTO_INLINE_MAX_NODES: i32 = 28;
-const AUTO_INLINE_TRIVIAL_NODES: i32 = 12;
-const AUTO_INLINE_MAX_PARAMS: i32 = 4;
-const AUTO_INLINE_MAX_CALLS: i32 = 8;
+const AUTO_INLINE_MAX_STMTS: i32 = 2;
+const AUTO_INLINE_MAX_NODES: i32 = 14;
+const AUTO_INLINE_TRIVIAL_NODES: i32 = 6;
+const AUTO_INLINE_MAX_PARAMS: i32 = 3;
+const AUTO_INLINE_MAX_CALLS: i32 = 3;
+const AUTO_INLINE_TRIVIAL_MAX_CALLS: i32 = 16;
 
 class InlineEntry {
   name: StringView;
@@ -331,6 +332,8 @@ function isDisallowedAutoInlineKind(k: i32): bool {
     k == NodeKind.NewExpr ||
     k == NodeKind.DeleteStmt ||
     k == NodeKind.ArrayLit ||
+    k == NodeKind.RecordLit ||
+    k == NodeKind.Str ||
     k == NodeKind.Assign ||
     k == NodeKind.Await ||
     k == NodeKind.Signal ||
@@ -358,16 +361,46 @@ function isBareIntLitExpr(n: AstNode?): bool {
   return false;
 }
 
+function isColdHelperName(name: StringView): bool {
+  if (name.contains(StringView.fromCString("__vtab_" as usize))) return true;
+  if (name.contains(StringView.fromCString("__vdisp_" as usize))) return true;
+  if (name.contains(StringView.fromCString("__vfn_" as usize))) return true;
+  if (name.contains(StringView.fromCString("diag" as usize))) return true;
+  if (name.contains(StringView.fromCString("Diag" as usize))) return true;
+  if (name.contains(StringView.fromCString("error" as usize))) return true;
+  if (name.contains(StringView.fromCString("Error" as usize))) return true;
+  if (name.contains(StringView.fromCString("panic" as usize))) return true;
+  if (name.contains(StringView.fromCString("Panic" as usize))) return true;
+  if (name.contains(StringView.fromCString("abort" as usize))) return true;
+  if (name.contains(StringView.fromCString("assert" as usize))) return true;
+  if (name.contains(StringView.fromCString("warn" as usize))) return true;
+  if (name.contains(StringView.fromCString("Warn" as usize))) return true;
+  if (name.contains(StringView.fromCString("print" as usize))) return true;
+  if (name.contains(StringView.fromCString("Print" as usize))) return true;
+  if (name.contains(StringView.fromCString("format" as usize))) return true;
+  if (name.contains(StringView.fromCString("Format" as usize))) return true;
+  return false;
+}
+
 function isAutoInlineNameDisallowed(fn: AstNode): bool {
   if (fn.hasName(StringView.fromCString("main" as usize))) return true;
   if (fn.nameLen >= 2) {
     let p = fn.namePtr as u8*;
     if (p[0] == '_' && p[1] == '_') return true;
   }
-  let name = fn.nameView();
-  if (name.contains(StringView.fromCString("__vtab_" as usize))) return true;
-  if (name.contains(StringView.fromCString("__vdisp_" as usize))) return true;
-  if (name.contains(StringView.fromCString("__vfn_" as usize))) return true;
+  return isColdHelperName(fn.nameView());
+}
+
+function hasDisallowedAutoReturnType(fn: AstNode): bool {
+  let rt = fn.extra;
+  if (rt == null || rt.kind != NodeKind.TypeNamed) return false;
+  if (rt.hasName(StringView.fromCString("str" as usize))) return true;
+  if (rt.hasName(StringView.fromCString("StringView" as usize))) return true;
+  if (rt.firstChild != null) {
+    if (rt.hasName(StringView.fromCString("f64" as usize)) || rt.hasName(StringView.fromCString("f32" as usize))) {
+      return true;
+    }
+  }
   return false;
 }
 
@@ -386,16 +419,6 @@ function hasDisallowedAutoParam(fn: AstNode): bool {
       }
     }
     p = p.next;
-  }
-  return false;
-}
-
-function hasUnitReturnType(fn: AstNode): bool {
-  let rt = fn.extra;
-  if (rt != null && rt.kind == NodeKind.TypeNamed && rt.firstChild != null) {
-    if (rt.hasName(StringView.fromCString("f64" as usize)) || rt.hasName(StringView.fromCString("f32" as usize))) {
-      return true;
-    }
   }
   return false;
 }
@@ -438,7 +461,7 @@ function isEligibleAutoInlineFn(fn: AstNode, paramCount: i32, isVoid: bool): boo
   if (fn.throwsType != null) return false;
   if (paramCount < 0 || paramCount > AUTO_INLINE_MAX_PARAMS) return false;
   if (isAutoInlineNameDisallowed(fn)) return false;
-  if (hasUnitReturnType(fn)) return false;
+  if (hasDisallowedAutoReturnType(fn)) return false;
   if (hasDisallowedAutoParam(fn)) return false;
   let body = fn.right;
   if (body == null || body.kind != NodeKind.Block) return false;
@@ -481,6 +504,7 @@ class InlinePass {
       if (node.op != 0 || node.extra != null) return false;
       let callee = node.left;
       if (callee == null || callee.kind != NodeKind.Ident || callee.nameLen <= 0) return false;
+      if (isColdHelperName(callee.nameView())) return false;
       if (countCallArgs(node) < 0) return false;
     }
     if (k == NodeKind.Return) {
@@ -1136,9 +1160,16 @@ class InlinePass {
     let e = this.entries;
     while (e != null) {
       if (e.alive && e.isAuto) {
-        let isTrivial = e.stmtCount <= 1 && e.nodeCount <= AUTO_INLINE_TRIVIAL_NODES;
-        if (!isTrivial && e.callCount > AUTO_INLINE_MAX_CALLS) {
-          e.alive = false;
+        let isSingleCall = e.callCount == 1;
+        let isTiny = e.stmtCount == 0 && e.nodeCount <= AUTO_INLINE_TRIVIAL_NODES && e.paramCount <= 2;
+        if (!isSingleCall) {
+          if (isTiny) {
+            if (e.callCount > AUTO_INLINE_TRIVIAL_MAX_CALLS) {
+              e.alive = false;
+            }
+          } else if (e.callCount > AUTO_INLINE_MAX_CALLS) {
+            e.alive = false;
+          }
         }
       }
       e = e.next;
