@@ -807,6 +807,325 @@ function isVtableHelperName(name: StringView): bool {
     svContains(name, StringView.fromCString("__vfn_" as usize));
 }
 
+function skipLeb(data: u8*, p: i32, limit: i32): i32 {
+  while (p < limit) {
+    let b = data[p] as i32;
+    p += 1;
+    if ((b & 0x80) == 0) return p;
+  }
+  return -1;
+}
+
+function readUleb(data: u8*, p: i32, limit: i32, outVal: i32*): i32 {
+  let result = 0;
+  let shift = 0;
+  while (p < limit && shift < 35) {
+    let b = data[p] as i32;
+    p += 1;
+    result = result | ((b & 0x7f) << shift);
+    if ((b & 0x80) == 0) {
+      outVal[0] = result;
+      return p;
+    }
+    shift += 7;
+  }
+  return -1;
+}
+
+function wasmInstrEnd(data: u8*, p: i32, limit: i32, tmpVal: i32*): i32 {
+  if (p >= limit) return -1;
+  let op = data[p] as i32;
+  p += 1;
+  if (op == 0x02 || op == 0x03 || op == 0x04) {
+    return skipLeb(data, p, limit);
+  }
+  if (
+    op == 0x00 || op == 0x01 || op == 0x05 || op == 0x0b || op == 0x0f ||
+    op == 0x1a || op == 0x1b
+  ) {
+    return p;
+  }
+  if (
+    op == 0x0c || op == 0x0d || op == 0x10 || op == 0x12 ||
+    op == 0x20 || op == 0x21 || op == 0x22 || op == 0x23 || op == 0x24 ||
+    op == 0x25 || op == 0x26 || op == 0x3f || op == 0x40
+  ) {
+    return skipLeb(data, p, limit);
+  }
+  if (op == 0x0e) {
+    p = readUleb(data, p, limit, tmpVal);
+    if (p < 0) return -1;
+    let cnt = tmpVal[0];
+    let k = 0;
+    while (k <= cnt) {
+      p = skipLeb(data, p, limit);
+      if (p < 0) return -1;
+      k += 1;
+    }
+    return p;
+  }
+  if (op == 0x11 || op == 0x13) {
+    p = skipLeb(data, p, limit);
+    if (p < 0) return -1;
+    return skipLeb(data, p, limit);
+  }
+  if (op == 0x1c) {
+    p = readUleb(data, p, limit, tmpVal);
+    if (p < 0) return -1;
+    let nextP = p + tmpVal[0];
+    return nextP if nextP <= limit else -1;
+  }
+  if (op >= 0x28 && op <= 0x3e) {
+    p = skipLeb(data, p, limit);
+    if (p < 0) return -1;
+    return skipLeb(data, p, limit);
+  }
+  if (op == 0x41 || op == 0x42) {
+    return skipLeb(data, p, limit);
+  }
+  if (op == 0x43) {
+    return (p + 4) if (p + 4 <= limit) else -1;
+  }
+  if (op == 0x44) {
+    return (p + 8) if (p + 8 <= limit) else -1;
+  }
+  if (op >= 0x45 && op <= 0xc4) {
+    return p;
+  }
+  if (op == 0xfc) {
+    p = readUleb(data, p, limit, tmpVal);
+    if (p < 0) return -1;
+    let sub = tmpVal[0];
+    if (sub >= 0 && sub <= 7) return p;
+    if (sub == 8 || sub == 10 || sub == 12 || sub == 14) {
+      p = skipLeb(data, p, limit);
+      if (p < 0) return -1;
+      return skipLeb(data, p, limit);
+    }
+    if (sub == 9 || sub == 11 || sub == 13) {
+      return skipLeb(data, p, limit);
+    }
+    return -1;
+  }
+  if (op == 0xfd) {
+    p = readUleb(data, p, limit, tmpVal);
+    if (p < 0) return -1;
+    let sub = tmpVal[0];
+    if (sub == 12 || sub == 13) {
+      return (p + 16) if (p + 16 <= limit) else -1;
+    }
+    if ((sub >= 0 && sub <= 11) || sub == 92 || sub == 93) {
+      p = skipLeb(data, p, limit);
+      if (p < 0) return -1;
+      return skipLeb(data, p, limit);
+    }
+    if (sub >= 84 && sub <= 91) {
+      p = skipLeb(data, p, limit);
+      if (p < 0) return -1;
+      p = skipLeb(data, p, limit);
+      if (p < 0) return -1;
+      return (p + 1) if (p + 1 <= limit) else -1;
+    }
+    if (sub >= 21 && sub <= 34) {
+      return (p + 1) if (p + 1 <= limit) else -1;
+    }
+    if (sub >= 0 && sub <= 255) return p;
+    return -1;
+  }
+  if (op == 0xfe) {
+    p = readUleb(data, p, limit, tmpVal);
+    if (p < 0) return -1;
+    let sub = tmpVal[0];
+    if (sub == 3) {
+      return (p + 1) if (p + 1 <= limit) else -1;
+    }
+    p = skipLeb(data, p, limit);
+    if (p < 0) return -1;
+    return skipLeb(data, p, limit);
+  }
+  return -1;
+}
+
+function sameImmBytes(data: u8*, s0: i32, e0: i32, s1: i32, e1: i32): bool {
+  let len0 = e0 - s0 - 1;
+  let len1 = e1 - s1 - 1;
+  if (len0 != len1 || len0 <= 0) return false;
+  let k = 0;
+  while (k < len0) {
+    if (data[s0 + 1 + k] != data[s1 + 1 + k]) return false;
+    k += 1;
+  }
+  return true;
+}
+
+function isConstZeroI32(data: u8*, s: i32, e: i32): bool {
+  return (e - s) == 2 && (data[s] as i32) == 0x41 && (data[s + 1] as i32) == 0;
+}
+
+function isPureDropSrc(op: i32): bool {
+  return op == 0x41 || op == 0x42 || op == 0x43 || op == 0x44 || op == 0x20 || op == 0x23;
+}
+
+function isPureConstOp(op: i32): bool {
+  return op == 0x41 || op == 0x42 || op == 0x43 || op == 0x44;
+}
+
+class PeepholeState {
+  outBuf: ByteBuffer;
+  tmpBuf: ByteBuffer;
+  starts: i32*;
+  ends: i32*;
+  cap: i32;
+  tmpVal: i32*;
+
+  constructor() {
+    this.outBuf = new ByteBuffer(8192);
+    this.tmpBuf = new ByteBuffer(8192);
+    this.cap = 512;
+    this.starts = alloc((512 * 4) as usize) as i32*;
+    this.ends = alloc((512 * 4) as usize) as i32*;
+    this.tmpVal = alloc(8 as usize) as i32*;
+  }
+
+  ensureCap(needed: i32): void {
+    if (needed < this.cap) return;
+    let newCap = this.cap * 2;
+    if (newCap < needed + 1) newCap = needed + 1;
+    let newStarts = alloc((newCap * 4) as usize) as i32*;
+    let newEnds = alloc((newCap * 4) as usize) as i32*;
+    let ci = 0;
+    while (ci < needed) {
+      newStarts[ci] = this.starts[ci];
+      newEnds[ci] = this.ends[ci];
+      ci += 1;
+    }
+    this.starts = newStarts;
+    this.ends = newEnds;
+    this.cap = newCap;
+  }
+}
+
+function peepholeWasmBody(bodyBuf: ByteBuffer, localsEnd: i32, ps: PeepholeState): ByteBuffer {
+  let curBuf = bodyBuf;
+  let dstBuf = ps.outBuf;
+  let tmpVal = ps.tmpVal;
+  let pass = 0;
+  while (pass < 2) {
+    let data = curBuf.data;
+    let totalLen = curBuf.len as i32;
+    let count = 0;
+    let p = localsEnd;
+    while (p < totalLen) {
+      let nextP = wasmInstrEnd(data, p, totalLen, tmpVal);
+      if (nextP < 0) return curBuf;
+      ps.ensureCap(count);
+      ps.starts[count] = p;
+      ps.ends[count] = nextP;
+      count += 1;
+      p = nextP;
+    }
+
+    let starts = ps.starts;
+    let ends = ps.ends;
+    dstBuf.clear();
+    if (localsEnd > 0) dstBuf.writeBytes(data, localsEnd as isize);
+    let changed = false;
+    let i = 0;
+    while (i < count) {
+      let s0 = starts[i];
+      let e0 = ends[i];
+      let op0 = data[s0] as i32;
+
+      if (i + 1 < count) {
+        let s1 = starts[i + 1];
+        let e1 = ends[i + 1];
+        let op1 = data[s1] as i32;
+
+        // Pure const/local.get/global.get followed by drop -> empty.
+        if (isPureDropSrc(op0) && op1 == 0x1a) {
+          changed = true;
+          i += 2;
+          continue;
+        }
+        // local.tee X; drop -> local.set X.
+        if (op0 == 0x22 && op1 == 0x1a) {
+          dstBuf.writeByte(0x21);
+          dstBuf.writeBytes(((data as usize) + ((s0 + 1) as usize)) as u8*, (e0 - s0 - 1) as isize);
+          changed = true;
+          i += 2;
+          continue;
+        }
+        // local.set X; local.get X [; drop] -> local.tee X | local.set X.
+        if (op0 == 0x21 && op1 == 0x20 && sameImmBytes(data, s0, e0, s1, e1)) {
+          if (i + 2 < count && (data[starts[i + 2]] as i32) == 0x1a) {
+            dstBuf.writeByte(0x21);
+            dstBuf.writeBytes(((data as usize) + ((s0 + 1) as usize)) as u8*, (e0 - s0 - 1) as isize);
+            changed = true;
+            i += 3;
+            continue;
+          }
+          dstBuf.writeByte(0x22);
+          dstBuf.writeBytes(((data as usize) + ((s0 + 1) as usize)) as u8*, (e0 - s0 - 1) as isize);
+          changed = true;
+          i += 2;
+          continue;
+        }
+        // i32.const 0; ...
+        if (isConstZeroI32(data, s0, e0)) {
+          // i32.const 0; i32.eq -> i32.eqz.
+          if (op1 == 0x46) {
+            dstBuf.writeByte(0x45);
+            changed = true;
+            i += 2;
+            continue;
+          }
+          // i32.const 0; i32.ne; (if | br_if | select | i32.eqz) -> drop ne.
+          if (op1 == 0x47 && i + 2 < count) {
+            let op2 = data[starts[i + 2]] as i32;
+            if (op2 == 0x04 || op2 == 0x0d || op2 == 0x1b || op2 == 0x45) {
+              changed = true;
+              i += 2;
+              continue;
+            }
+          }
+          // Identity ops: +0, -0, |0, ^0.
+          if (op1 == 0x6a || op1 == 0x6b || op1 == 0x72 || op1 == 0x73) {
+            changed = true;
+            i += 2;
+            continue;
+          }
+        }
+      }
+
+      // return; (pure const)*; (end | else) -> return; (end | else).
+      if (op0 == 0x0f && i + 2 < count) {
+        let j = i + 1;
+        while (j < count && isPureConstOp(data[starts[j]] as i32)) {
+          j += 1;
+        }
+        if (j > i + 1 && j < count) {
+          let termOp = data[starts[j]] as i32;
+          if (termOp == 0x0b || termOp == 0x05) {
+            dstBuf.writeByte(0x0f);
+            changed = true;
+            i = j;
+            continue;
+          }
+        }
+      }
+
+      dstBuf.writeBytes(((data as usize) + (s0 as usize)) as u8*, (e0 - s0) as isize);
+      i += 1;
+    }
+
+    if (!changed) return curBuf;
+    curBuf = dstBuf;
+    dstBuf = ps.tmpBuf if pass == 0 else ps.outBuf;
+    pass += 1;
+  }
+  return curBuf;
+}
+
 function is2I32ValueStruct(firstStruct: usize, ty: i32): bool {
   let uTy = unwrapNullable(ty);
   if (firstStruct == 0 || !isStructId(uTy)) return false;
@@ -1583,6 +1902,7 @@ function emitWasmModule(
     let sroaLoc0: i32* = 0 as i32*;
     let sroaLoc1: i32* = 0 as i32*;
     let sroaTmpInfo: i32* = alloc(16) as i32*;
+    let peepState: PeepholeState = new PeepholeState();
     let codeSec = new ByteBuffer(65536);
     emitU32(codeSec, defFns);
     d = prog.firstChild;
@@ -1791,6 +2111,7 @@ function emitWasmModule(
           emitU32(bodyBuf, runCount);
           bodyBuf.writeByte(curTy as i32);
         }
+        let localsEnd = bodyBuf.len as i32;
 
         let fnLineBuf: ByteBuffer? = null;
         if (emitWasmNames) fnLineBuf = new ByteBuffer(64);
@@ -1940,8 +2261,12 @@ function emitWasmModule(
           lineTableFnCount += 1;
         }
 
-        emitU32(codeSec, bodyBuf.len);
-        codeSec.writeBytes(bodyBuf.data, bodyBuf.len);
+        let finalBody = bodyBuf;
+        if (!emitWasmNames) {
+          finalBody = peepholeWasmBody(bodyBuf, localsEnd, peepState);
+        }
+        emitU32(codeSec, finalBody.len);
+        codeSec.writeBytes(finalBody.data, finalBody.len);
       }
       d = d.next;
     }

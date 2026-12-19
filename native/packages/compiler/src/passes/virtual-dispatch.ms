@@ -474,6 +474,75 @@ class VirtualDispatchPass {
     }
   }
 
+  private typeNodesEqual(a: AstNode?, b: AstNode?): bool {
+    if (a == null && b == null) return true;
+    if (a == null || b == null) return false;
+    if (a.kind != b.kind) return false;
+    if (a.kind == NodeKind.Int) return a.intVal == b.intVal;
+    if (a.op != b.op) return false;
+    if (!a.nameView().equals(b.nameView())) return false;
+    let ca = a.firstChild;
+    let cb = b.firstChild;
+    while (ca != null && cb != null) {
+      if (!this.typeNodesEqual(ca, cb)) return false;
+      ca = ca.next;
+      cb = cb.next;
+    }
+    if (ca != null || cb != null) return false;
+    return this.typeNodesEqual(a.right, b.right);
+  }
+
+  private isOverrideParamTypeCompatible(subTy: AstNode?, baseTy: AstNode?): bool {
+    if (this.typeNodesEqual(subTy, baseTy)) return true;
+    if (subTy == null || baseTy == null) return false;
+    let optName = StringView.fromCString("opt" as usize);
+    if (subTy.kind == NodeKind.TypeNamed && subTy.firstChild != null && subTy.hasName(optName)) {
+      let uSub = subTy.firstChild;
+      let uBase = baseTy;
+      if (baseTy.kind == NodeKind.TypeNamed && baseTy.firstChild != null && baseTy.hasName(optName)) {
+        uBase = baseTy.firstChild;
+      }
+      if (this.typeNodesEqual(uSub, uBase)) return true;
+      let subCls = this.targetClassFromTypeNode(uSub);
+      let baseCls = this.targetClassFromTypeNode(uBase);
+      if (subCls != null && baseCls != null) {
+        return this.isSubclassOf(baseCls, subCls);
+      }
+      return false;
+    }
+    let subCls = this.targetClassFromTypeNode(subTy);
+    let baseCls = this.targetClassFromTypeNode(baseTy);
+    if (subCls != null && baseCls != null) {
+      return this.isSubclassOf(baseCls, subCls);
+    }
+    return false;
+  }
+
+  private isOverrideParamsCompatible(subFn: AstNode, baseFn: AstNode): bool {
+    let sp = subFn.firstChild;
+    if (sp != null && isReceiverParam(sp)) sp = sp.next;
+    let bp = baseFn.firstChild;
+    if (bp != null && isReceiverParam(bp)) bp = bp.next;
+    while (sp != null && bp != null) {
+      if (!this.isOverrideParamTypeCompatible(sp.typeNode, bp.typeNode)) return false;
+      sp = sp.next;
+      bp = bp.next;
+    }
+    return sp == null && bp == null;
+  }
+
+  private effectiveCompatibleMethod(c: ClassInfo, mName: StringView, baseFn: AstNode): MethodEntry? {
+    let cur: ClassInfo? = c;
+    let steps = 0;
+    while (cur != null && steps < 32) {
+      let me = this.findClassMethod(cur, mName);
+      if (me != null && this.isOverrideParamsCompatible(me.fn, baseFn)) return me;
+      cur = cur.parent;
+      steps += 1;
+    }
+    return null;
+  }
+
   private markPolymorphicHierarchies(): void {
     let c = this.classes;
     while (c != null) {
@@ -483,7 +552,8 @@ class VirtualDispatchPass {
           let anc: ClassInfo? = c.parent;
           let steps = 0;
           while (anc != null && steps < 32) {
-            if (this.findClassMethod(anc, me.mName) != null) {
+            let ancMe = this.findClassMethod(anc, me.mName);
+            if (ancMe != null && this.isOverrideParamsCompatible(me.fn, ancMe.fn)) {
               let r = c.root;
               if (r != null) {
                 r.isPoly = 1;
@@ -763,7 +833,7 @@ class VirtualDispatchPass {
     let s = this.classes;
     while (s != null) {
       if (s != b && this.isSubclassOf(s, b)) {
-        let eff = this.effectiveMethod(s, mName);
+        let eff = this.effectiveCompatibleMethod(s, mName, baseFn);
         if (eff != null && eff.fn != baseFn) {
           let cond = newNode(NodeKind.Binary, line, col);
           cond.op = TK_EQEQ;
@@ -827,7 +897,7 @@ class VirtualDispatchPass {
             while (me != null) {
               if (this.findDispatcher(b, me.mName) == null) {
                 let baseMe = this.effectiveMethod(b, me.mName);
-                if (baseMe != null) {
+                if (baseMe != null && this.isOverrideParamsCompatible(me.fn, baseMe.fn)) {
                   this.emitDispatcher(b, me.mName, baseMe);
                 }
               }

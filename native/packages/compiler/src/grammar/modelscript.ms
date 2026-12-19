@@ -342,12 +342,20 @@ language modelscript {
       optional(seq(semanticToken("keyword", "else"), block))
     );
 
-    symbolic_block = seq(
-      repeat(annotation),
-      choice("equation", "require", "process", "rule", "rules", ident),
-      "{",
-      repeat(choice(if_stmt, for_stmt, when_stmt, let_stmt, seq(expr, ";"))),
-      "}"
+    symbolic_block = choice(
+      seq(
+        choice("equation", "require", "process", "rule", "rules", ident),
+        "{",
+        repeat(choice(if_stmt, for_stmt, when_stmt, let_stmt, seq(expr, ";"))),
+        "}"
+      ),
+      seq(
+        repeat1(annotation),
+        choice("equation", "require", "process", "rule", "rules", ident),
+        "{",
+        repeat(choice(if_stmt, for_stmt, when_stmt, let_stmt, seq(expr, ";"))),
+        "}"
+      )
     );
 
     prop_decl = seq(
@@ -357,7 +365,22 @@ language modelscript {
       ),
       choice(
         record_lit,
-        seq(":", type_ref, optional(choice(seq("=", expr), record_lit))),
+        seq(":", type_ref, choice(seq("=", expr), record_lit)),
+        seq(":", fn_type),
+        seq(":", tuple_type),
+        seq(
+          ":",
+          field("name", choice(qname, ident)),
+          "<",
+          type_arg,
+          repeat(seq(",", type_arg)),
+          ">"
+        ),
+        seq(":", type_primary, "*"),
+        seq(":", type_primary, "**"),
+        seq(":", type_primary, "?"),
+        seq(":", type_primary, "[", "]"),
+        seq(":", type_primary, "[", choice(int_lit, ident), "]"),
         seq(":", expr),
         seq("=", expr)
       ),
@@ -570,13 +593,29 @@ language modelscript {
       seq(choice(qname, ident), "{", optional(seq(pattern_field, repeat(seq(",", pattern_field)), optional(","))), "}")
     );
 
-    let_stmt = seq(
-      repeat(annotation),
-      choice(semanticToken("keyword", "let"), semanticToken("keyword", "const")),
-      field("name", choice(ident, pattern_destructure)),
-      optional(seq(":", type_ref)),
-      optional(seq("=", expr)),
-      ";"
+    let_stmt = choice(
+      seq(
+        semanticToken("keyword", "let"),
+        field("name", choice(ident, pattern_destructure)),
+        optional(seq(":", type_ref)),
+        optional(seq("=", expr)),
+        ";"
+      ),
+      seq(
+        semanticToken("keyword", "const"),
+        field("name", choice(ident, pattern_destructure)),
+        optional(seq(":", type_ref)),
+        optional(seq("=", expr)),
+        ";"
+      ),
+      seq(
+        repeat1(annotation),
+        choice(semanticToken("keyword", "let"), semanticToken("keyword", "const")),
+        field("name", choice(ident, pattern_destructure)),
+        optional(seq(":", type_ref)),
+        optional(seq("=", expr)),
+        ";"
+      )
     );
 
     return_stmt = seq(
@@ -624,7 +663,7 @@ language modelscript {
       field("scrutinee", expr),
       ")",
       "{",
-      choice(repeat(choice(case_arm, default_arm)), repeat1(match_arm)),
+      choice(repeat1(choice(case_arm, default_arm)), repeat1(match_arm), blank),
       "}"
     );
 
@@ -634,7 +673,7 @@ language modelscript {
       field("scrutinee", expr),
       ")",
       "{",
-      repeat(match_arm),
+      choice(repeat1(match_arm), blank),
       "}"
     );
 

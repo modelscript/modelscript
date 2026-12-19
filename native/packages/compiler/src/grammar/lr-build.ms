@@ -26,7 +26,17 @@ const MAX_STATES: i32 = 8192;
 const MAX_ITEMS: i32 = 1024;
 const MAX_FIELDS: i32 = 256;
 const MAX_CONFLICT_ENTRIES: i32 = 65536;
+const MAX_HELPERS: i32 = 2048;
+const MAX_HELPER_DATA: i32 = 16384;
 const RK_ANON_BIT: i32 = 0x40000000;
+
+const HK_BLANK: i32 = 1;
+const HK_SEQ: i32 = 2;
+const HK_CHOICE: i32 = 3;
+const HK_OPT: i32 = 4;
+const HK_REP: i32 = 5;
+const HK_REP1: i32 = 6;
+const HK_FIELD: i32 = 7;
 
 export struct GrammarSymbol {
   namePtr: usize;
@@ -200,12 +210,103 @@ function addProd2(gc: GlrCompiler, lhs: i32, s0: i32, s1: i32): void {
   addProd(gc, lhs, r, 2, 100 + lhs, 0, 0);
 }
 
-function lowerSymToBnf(gc: GlrCompiler, rawNode: SymbolicNode?, precLevel: i32, assocLevel: i32): i32 {
+class HelperInternTable {
+  count: i32;
+  dataTop: i32;
+  kinds: i32*;
+  symIds: i32*;
+  precs: i32*;
+  assocs: i32*;
+  fids: i32*;
+  offs: i32*;
+  lens: i32*;
+  data: i32*;
+}
+
+function newHelperInternTable(): HelperInternTable {
+  return HelperInternTable {
+    count: 0,
+    dataTop: 0,
+    kinds: alloc(MAX_HELPERS * 4) as i32*,
+    symIds: alloc(MAX_HELPERS * 4) as i32*,
+    precs: alloc(MAX_HELPERS * 4) as i32*,
+    assocs: alloc(MAX_HELPERS * 4) as i32*,
+    fids: alloc(MAX_HELPERS * 4) as i32*,
+    offs: alloc(MAX_HELPERS * 4) as i32*,
+    lens: alloc(MAX_HELPERS * 4) as i32*,
+    data: alloc(MAX_HELPER_DATA * 4) as i32*,
+  };
+}
+
+function findHelper(
+  ht: HelperInternTable,
+  kind: i32,
+  prec: i32,
+  assoc: i32,
+  fid: i32,
+  items: i32*,
+  len: i32
+): i32 {
+  for (let i = 0; i < ht.count; i++) {
+    if (
+      ht.kinds[i] == kind &&
+      ht.precs[i] == prec &&
+      ht.assocs[i] == assoc &&
+      ht.fids[i] == fid &&
+      ht.lens[i] == len
+    ) {
+      let off = ht.offs[i];
+      let match = 1;
+      for (let j = 0; j < len; j++) {
+        if (ht.data[off + j] != items[j]) { match = 0; break; }
+      }
+      if (match != 0) return ht.symIds[i];
+    }
+  }
+  return -1;
+}
+
+function recordHelper(
+  ht: HelperInternTable,
+  kind: i32,
+  symId: i32,
+  prec: i32,
+  assoc: i32,
+  fid: i32,
+  items: i32*,
+  len: i32
+): void {
+  if (ht.count >= MAX_HELPERS) {
+    lrOverflow("lr-build error: MAX_HELPERS capacity exceeded\n" as usize, 46);
+  }
+  if (ht.dataTop + len > MAX_HELPER_DATA) {
+    lrOverflow("lr-build error: MAX_HELPER_DATA capacity exceeded\n" as usize, 50);
+  }
+  let idx = ht.count;
+  let off = ht.dataTop;
+  ht.kinds[idx] = kind;
+  ht.symIds[idx] = symId;
+  ht.precs[idx] = prec;
+  ht.assocs[idx] = assoc;
+  ht.fids[idx] = fid;
+  ht.offs[idx] = off;
+  ht.lens[idx] = len;
+  for (let j = 0; j < len; j++) {
+    ht.data[off + j] = items[j];
+  }
+  ht.dataTop = off + len;
+  ht.count = idx + 1;
+}
+
+function lowerSymToBnf(gc: GlrCompiler, ht: HelperInternTable, rawNode: SymbolicNode?, precLevel: i32, assocLevel: i32): i32 {
   let n = relocNode(rawNode, gc.delta);
   if (n == null) {
+    let empty = alloc(4) as i32*;
+    let ex = findHelper(ht, HK_BLANK, precLevel, assocLevel, 0, empty, 0);
+    if (ex >= 0) return ex;
     let h = newHelperNonTerm(gc);
-    let r = alloc(4) as i32*;
-    addProd(gc, h, r, 0, 100 + h, precLevel, assocLevel);
+    addProd(gc, h, empty, 0, 100 + h, precLevel, assocLevel);
+    recordHelper(ht, HK_BLANK, h, precLevel, assocLevel, 0, empty, 0);
     return h;
   }
   let k = n.kind;
@@ -220,16 +321,18 @@ function lowerSymToBnf(gc: GlrCompiler, rawNode: SymbolicNode?, precLevel: i32, 
     if (symLitEq(namePtr, n.nameLen, "template_lit")) return internSym(gc, namePtr, n.nameLen, 1, LEX_TEMPLATE);
     if (symLitEq(namePtr, n.nameLen, "eof")) return 1;
     if (symLitEq(namePtr, n.nameLen, "blank")) {
-      let hb = newHelperNonTerm(gc);
       let rb = alloc(4) as i32*;
+      let exb = findHelper(ht, HK_BLANK, precLevel, assocLevel, 0, rb, 0);
+      if (exb >= 0) return exb;
+      let hb = newHelperNonTerm(gc);
       addProd(gc, hb, rb, 0, 100 + hb, precLevel, assocLevel);
+      recordHelper(ht, HK_BLANK, hb, precLevel, assocLevel, 0, rb, 0);
       return hb;
     }
     return internSym(gc, namePtr, n.nameLen, 0, 0);
   }
   if (k == NodeKind.Call) {
     if (symLitEq(namePtr, n.nameLen, "seq")) {
-      let hs = newHelperNonTerm(gc);
       let rhs = alloc(MAX_RHS * 4) as i32*;
       let len = 0;
       let a = relocNodePtr(n.leftPtr, 0);
@@ -237,56 +340,82 @@ function lowerSymToBnf(gc: GlrCompiler, rawNode: SymbolicNode?, precLevel: i32, 
         if (len >= MAX_RHS) {
           lrOverflow("lr-build error: MAX_RHS capacity exceeded\n" as usize, 42);
         }
-        rhs[len] = lowerSymToBnf(gc, a, 0, 0);
+        rhs[len] = lowerSymToBnf(gc, ht, a, 0, 0);
         len += 1;
         let an = relocNode(a, gc.delta);
         if (an == null) break;
         a = an.next;
       }
+      let exs = findHelper(ht, HK_SEQ, precLevel, assocLevel, 0, rhs, len);
+      if (exs >= 0) return exs;
+      let hs = newHelperNonTerm(gc);
       addProd(gc, hs, rhs, len, 100 + hs, precLevel, assocLevel);
+      recordHelper(ht, HK_SEQ, hs, precLevel, assocLevel, 0, rhs, len);
       return hs;
     }
     if (symLitEq(namePtr, n.nameLen, "choice")) {
-      let hc = newHelperNonTerm(gc);
+      let alts = alloc(MAX_RHS * 4) as i32*;
+      let len = 0;
       let a = relocNodePtr(n.leftPtr, 0);
       while (a != null) {
-        let sym = lowerSymToBnf(gc, a, precLevel, assocLevel);
-        let rhs = alloc(4) as i32*;
-        rhs[0] = sym;
-        addProd(gc, hc, rhs, 1, 100 + hc, precLevel, assocLevel);
+        if (len >= MAX_RHS) {
+          lrOverflow("lr-build error: MAX_RHS capacity exceeded\n" as usize, 42);
+        }
+        alts[len] = lowerSymToBnf(gc, ht, a, precLevel, assocLevel);
+        len += 1;
         let an = relocNode(a, gc.delta);
         if (an == null) break;
         a = an.next;
       }
+      let exc = findHelper(ht, HK_CHOICE, precLevel, assocLevel, 0, alts, len);
+      if (exc >= 0) return exc;
+      let hc = newHelperNonTerm(gc);
+      for (let i = 0; i < len; i++) {
+        let rhs = alloc(4) as i32*;
+        rhs[0] = alts[i];
+        addProd(gc, hc, rhs, 1, 100 + hc, precLevel, assocLevel);
+      }
+      recordHelper(ht, HK_CHOICE, hc, precLevel, assocLevel, 0, alts, len);
       return hc;
     }
     if (symLitEq(namePtr, n.nameLen, "optional")) {
-      let ho = newHelperNonTerm(gc);
-      let sym = lowerSymToBnf(gc, relocNodePtr(n.leftPtr, 0), 0, 0);
+      let sym = lowerSymToBnf(gc, ht, relocNodePtr(n.leftPtr, 0), 0, 0);
       let r1 = alloc(4) as i32*;
       r1[0] = sym;
+      let exo = findHelper(ht, HK_OPT, precLevel, assocLevel, 0, r1, 1);
+      if (exo >= 0) return exo;
+      let ho = newHelperNonTerm(gc);
       addProd(gc, ho, r1, 1, 100 + ho, precLevel, assocLevel);
       addProd(gc, ho, r1, 0, 100 + ho, precLevel, assocLevel);
+      recordHelper(ht, HK_OPT, ho, precLevel, assocLevel, 0, r1, 1);
       return ho;
     }
     if (symLitEq(namePtr, n.nameLen, "repeat")) {
+      let sym = lowerSymToBnf(gc, ht, relocNodePtr(n.leftPtr, 0), 0, 0);
+      let key = alloc(4) as i32*;
+      key[0] = sym;
+      let exr = findHelper(ht, HK_REP, precLevel, assocLevel, 0, key, 1);
+      if (exr >= 0) return exr;
       let hr = newHelperNonTerm(gc);
-      let sym = lowerSymToBnf(gc, relocNodePtr(n.leftPtr, 0), 0, 0);
       let r1 = alloc(8) as i32*;
       r1[0] = hr; r1[1] = sym;
       addProd(gc, hr, r1, 2, 100 + hr, precLevel, assocLevel);
       addProd(gc, hr, r1, 0, 100 + hr, precLevel, assocLevel);
+      recordHelper(ht, HK_REP, hr, precLevel, assocLevel, 0, key, 1);
       return hr;
     }
     if (symLitEq(namePtr, n.nameLen, "repeat1")) {
+      let sym = lowerSymToBnf(gc, ht, relocNodePtr(n.leftPtr, 0), 0, 0);
+      let r0 = alloc(4) as i32*;
+      r0[0] = sym;
+      let exp = findHelper(ht, HK_REP1, precLevel, assocLevel, 0, r0, 1);
+      if (exp >= 0) return exp;
       let hp = newHelperNonTerm(gc);
-      let sym = lowerSymToBnf(gc, relocNodePtr(n.leftPtr, 0), 0, 0);
       let r1 = alloc(8) as i32*;
       r1[0] = hp; r1[1] = sym;
       addProd(gc, hp, r1, 2, 100 + hp, precLevel, assocLevel);
-      let r0 = alloc(4) as i32*;
-      r0[0] = sym;
       addProd(gc, hp, r0, 1, 100 + hp, precLevel, assocLevel);
+      recordHelper(ht, HK_REP1, hp, precLevel, assocLevel, 0, r0, 1);
       return hp;
     }
     if (
@@ -301,7 +430,7 @@ function lowerSymToBnf(gc: GlrCompiler, rawNode: SymbolicNode?, precLevel: i32, 
       let av = 0;
       if (symLitEq(namePtr, n.nameLen, "prec_right")) av = 1;
       else if (symLitEq(namePtr, n.nameLen, "prec_dynamic")) av = 2;
-      return lowerSymToBnf(gc, a2, pv if pv > 0 else 1, av);
+      return lowerSymToBnf(gc, ht, a2, pv if pv > 0 else 1, av);
     }
     if (symLitEq(namePtr, n.nameLen, "field")) {
       let a1 = relocNodePtr(n.leftPtr, gc.delta);
@@ -310,28 +439,31 @@ function lowerSymToBnf(gc: GlrCompiler, rawNode: SymbolicNode?, precLevel: i32, 
       if (a1 != null) {
         if (a1.nameLen > 0) fid = internFieldName(gc, reloc(a1.namePtr, gc.delta), a1.nameLen);
       }
-      let innerSym = lowerSymToBnf(gc, a2, precLevel, assocLevel);
+      let innerSym = lowerSymToBnf(gc, ht, a2, precLevel, assocLevel);
       if (fid <= 0) return innerSym;
-      let hf = newHelperNonTerm(gc);
       let rf = alloc(4) as i32*;
       rf[0] = innerSym;
+      let exf = findHelper(ht, HK_FIELD, precLevel, assocLevel, fid, rf, 1);
+      if (exf >= 0) return exf;
+      let hf = newHelperNonTerm(gc);
       addProd(gc, hf, rf, 1, (100 + hf) | RK_ANON_BIT | (fid << 16), precLevel, assocLevel);
+      recordHelper(ht, HK_FIELD, hf, precLevel, assocLevel, fid, rf, 1);
       return hf;
     }
     if (symLitEq(namePtr, n.nameLen, "semanticToken")) {
       let a1 = relocNodePtr(n.leftPtr, gc.delta);
       let a2: SymbolicNode? = a1.next if a1 != null else null;
-      return lowerSymToBnf(gc, a2, precLevel, assocLevel);
+      return lowerSymToBnf(gc, ht, a2, precLevel, assocLevel);
     }
     if (symLitEq(namePtr, n.nameLen, "contextual")) {
-      let symId = lowerSymToBnf(gc, relocNodePtr(n.leftPtr, 0), precLevel, assocLevel);
+      let symId = lowerSymToBnf(gc, ht, relocNodePtr(n.leftPtr, 0), precLevel, assocLevel);
       if (symId >= 0 && symId < gc.symCount) {
         let cs = (gc.symsPtr + ((symId * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
         if (cs.isTerm != 0) cs.isContextual = 1;
       }
       return symId;
     }
-    if (symLitEq(namePtr, n.nameLen, "token")) return lowerSymToBnf(gc, relocNodePtr(n.leftPtr, 0), precLevel, assocLevel);
+    if (symLitEq(namePtr, n.nameLen, "token")) return lowerSymToBnf(gc, ht, relocNodePtr(n.leftPtr, 0), precLevel, assocLevel);
     if (symLitEq(namePtr, n.nameLen, "tok") && n.leftPtr != 0) {
       let tkArg = reloc(n.leftPtr, gc.delta) as SymbolicNode;
       let tid = tkArg.intVal;
@@ -344,14 +476,14 @@ function lowerSymToBnf(gc: GlrCompiler, rawNode: SymbolicNode?, precLevel: i32, 
   return 1;
 }
 
-function lowerTopRuleRhs(gc: GlrCompiler, lhsSym: i32, rawNode: SymbolicNode?, precLevel: i32, assocLevel: i32): void {
+function lowerTopRuleRhs(gc: GlrCompiler, ht: HelperInternTable, lhsSym: i32, rawNode: SymbolicNode?, precLevel: i32, assocLevel: i32): void {
   let n = relocNode(rawNode, gc.delta);
   if (n == null) return;
   let namePtr = reloc(n.namePtr, gc.delta);
   if (n.kind == NodeKind.Call && symLitEq(namePtr, n.nameLen, "choice")) {
     let a = relocNodePtr(n.leftPtr, 0);
     while (a != null) {
-      lowerTopRuleRhs(gc, lhsSym, a, precLevel, assocLevel);
+      lowerTopRuleRhs(gc, ht, lhsSym, a, precLevel, assocLevel);
       let an = relocNode(a, gc.delta);
       if (an == null) break;
       a = an.next;
@@ -373,7 +505,7 @@ function lowerTopRuleRhs(gc: GlrCompiler, lhsSym: i32, rawNode: SymbolicNode?, p
     let av = 0;
     if (symLitEq(namePtr, n.nameLen, "prec_right")) av = 1;
     else if (symLitEq(namePtr, n.nameLen, "prec_dynamic")) av = 2;
-    lowerTopRuleRhs(gc, lhsSym, a2, pv if pv > 0 else 1, av);
+    lowerTopRuleRhs(gc, ht, lhsSym, a2, pv if pv > 0 else 1, av);
     return;
   }
   if (n.kind == NodeKind.Call && symLitEq(namePtr, n.nameLen, "seq")) {
@@ -384,7 +516,7 @@ function lowerTopRuleRhs(gc: GlrCompiler, lhsSym: i32, rawNode: SymbolicNode?, p
       if (len >= MAX_RHS) {
         lrOverflow("lr-build error: MAX_RHS capacity exceeded\n" as usize, 42);
       }
-      rhs[len] = lowerSymToBnf(gc, a, 0, 0);
+      rhs[len] = lowerSymToBnf(gc, ht, a, 0, 0);
       len += 1;
       let an = relocNode(a, gc.delta);
       if (an == null) break;
@@ -393,7 +525,7 @@ function lowerTopRuleRhs(gc: GlrCompiler, lhsSym: i32, rawNode: SymbolicNode?, p
     addProd(gc, lhsSym, rhs, len, 100 + lhsSym, precLevel, assocLevel);
     return;
   }
-  let sym = lowerSymToBnf(gc, rawNode, 0, 0);
+  let sym = lowerSymToBnf(gc, ht, rawNode, 0, 0);
   let rhs = alloc(4) as i32*;
   rhs[0] = sym;
   addProd(gc, lhsSym, rhs, 1, 100 + lhsSym, precLevel, assocLevel);
@@ -511,6 +643,7 @@ export function buildGlrFromRulesEx(
   internSym(gc, "$accept" as usize, 7, 0, 0);
   internSym(gc, "$eof" as usize, 4, 1, LEX_EOF);
 
+  let ht = newHelperInternTable();
   let startSym = -1;
   let cur = relocNodePtr(rulesFirstExpr, 0);
   while (cur != null) {
@@ -521,7 +654,7 @@ export function buildGlrFromRulesEx(
       if (lhs.kind == NodeKind.Ident) {
         let lhsSym = internSym(gc, reloc(lhs.namePtr, baseDelta), lhs.nameLen, 0, 0);
         if (startSym < 0) startSym = lhsSym;
-        lowerTopRuleRhs(gc, lhsSym, relocNodePtr(stmt.rightPtr, 0), 0, 0);
+        lowerTopRuleRhs(gc, ht, lhsSym, relocNodePtr(stmt.rightPtr, 0), 0, 0);
       }
     }
     cur = stmt.next;

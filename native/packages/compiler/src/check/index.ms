@@ -1064,11 +1064,56 @@ function isUnionStructInfo(st: StructInfo): bool {
   return st.nameLen > 9 && bytesSliceEqual(st.namePtr, 9, "__Union__" as usize, 9);
 }
 
+function isUnionMetaField(f: FieldInfo): bool {
+  if (f.nameLen == 3 && bytesSliceEqual(f.namePtr, 3, "tag" as usize, 3)) return true;
+  if (f.nameLen == 4 && bytesSliceEqual(f.namePtr, 4, "_pad" as usize, 4)) return true;
+  if (f.nameLen == 8 && bytesSliceEqual(f.namePtr, 8, "_payload" as usize, 8)) return true;
+  return false;
+}
+
+function isCompactUnionStruct(st: StructInfo): bool {
+  let fp = st.firstField;
+  while (fp != 0) {
+    let f = fp as FieldInfo;
+    if (f.nameLen == 8 && bytesSliceEqual(f.namePtr, 8, "_payload" as usize, 8)) return true;
+    fp = f.next;
+  }
+  return false;
+}
+
+function findUnionOverlayStruct(ctx: CheckContext, unionSt: StructInfo, tag: i32): usize {
+  let b = new ByteBuffer(unionSt.nameLen + 16);
+  b.writeBytes(unionSt.namePtr as u8*, unionSt.nameLen as isize);
+  b.writeString("__v" as u8*);
+  b.writeDecimalI32(tag);
+  let name = b.toView();
+  return ctx.findStruct(name.data as usize, name.len as i32);
+}
+
 function unionStructContainsErr(ctx: CheckContext, unionSt: StructInfo, errTy: i32): bool {
+  if (isCompactUnionStruct(unionSt)) {
+    let tag = 0;
+    while (tag < 256) {
+      let ovPtr = findUnionOverlayStruct(ctx, unionSt, tag);
+      if (ovPtr == 0) break;
+      let ov = ovPtr as StructInfo;
+      let fp = ov.firstField;
+      while (fp != 0) {
+        let f = fp as FieldInfo;
+        if (!isUnionMetaField(f)) {
+          let mTy = f.nominalTypeId;
+          if (errTy == mTy || isOverrideReturnMatch(ctx, errTy, mTy)) return true;
+        }
+        fp = f.next;
+      }
+      tag += 1;
+    }
+    return false;
+  }
   let fp = unionSt.firstField;
   while (fp != 0) {
     let f = fp as FieldInfo;
-    if (!(f.nameLen == 3 && bytesSliceEqual(f.namePtr, 3, "tag" as usize, 3))) {
+    if (!isUnionMetaField(f)) {
       let mTy = f.nominalTypeId;
       if (errTy == mTy || isOverrideReturnMatch(ctx, errTy, mTy)) return true;
     }
@@ -1090,10 +1135,29 @@ function isOverrideThrowsMatch(ctx: CheckContext, curErrTy: i32, baseErrTy: i32)
       let curSt = curStPtr as StructInfo;
       if (isUnionStructInfo(curSt)) {
         let sawMember = false;
+        if (isCompactUnionStruct(curSt)) {
+          let tag = 0;
+          while (tag < 256) {
+            let ovPtr = findUnionOverlayStruct(ctx, curSt, tag);
+            if (ovPtr == 0) break;
+            let ov = ovPtr as StructInfo;
+            let fp = ov.firstField;
+            while (fp != 0) {
+              let f = fp as FieldInfo;
+              if (!isUnionMetaField(f)) {
+                sawMember = true;
+                if (!unionStructContainsErr(ctx, baseSt, f.nominalTypeId)) return false;
+              }
+              fp = f.next;
+            }
+            tag += 1;
+          }
+          return sawMember;
+        }
         let fp = curSt.firstField;
         while (fp != 0) {
           let f = fp as FieldInfo;
-          if (!(f.nameLen == 3 && bytesSliceEqual(f.namePtr, 3, "tag" as usize, 3))) {
+          if (!isUnionMetaField(f)) {
             sawMember = true;
             if (!unionStructContainsErr(ctx, baseSt, f.nominalTypeId)) return false;
           }

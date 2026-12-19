@@ -883,6 +883,24 @@ function findScopedVarType(
     }
     return null;
   }
+  if (n.kind == NodeKind.Try) {
+    if (n.left != null && containsAstNode(n.left, target, 0)) {
+      return findScopedVarType(prog, curFn, n.left, target, name, depth + 1);
+    }
+    if (n.right != null && containsAstNode(n.right, target, 0)) {
+      let rInner = findScopedVarType(prog, curFn, n.right, target, name, depth + 1);
+      if (rInner != null) return rInner;
+      if ((n.op == 1 || n.op == 3) && n.nameLen > 0 && n.hasName(name)) {
+        if (n.throwsType != null) return cloneAstTree(n.throwsType, 0);
+        if (prog != null && depth < 48) {
+          let errTy = findExprThrowingErrType(prog, n.left, curFn, depth + 1);
+          if (errTy != null) return errTy;
+        }
+      }
+      return null;
+    }
+    return null;
+  }
   if (n.left != null && containsAstNode(n.left, target, 0)) {
     let lres = findScopedVarType(prog, curFn, n.left, target, name, depth + 1);
     if (lres != null) return lres;
@@ -1291,7 +1309,7 @@ function findExprThrowingErrType(prog: AstNode, node: AstNode?, curFn: AstNode?,
   if (k == NodeKind.Throw) {
     let el = n.left;
     if (el != null) {
-      let ety = inferExprTypeNode(prog, curFn, el, 0);
+      let ety = inferExprTypeNode(prog, curFn, el, depth + 1);
       if (ety != null) return ety;
     }
   }
@@ -1309,7 +1327,7 @@ function findExprThrowingErrType(prog: AstNode, node: AstNode?, curFn: AstNode?,
         let sFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, sFull.data as usize, sFull.len as i32);
         if (sFn != null && sFn.throwsType != null) return cloneAstTree(sFn.throwsType, 0);
       }
-      let rTy = inferExprTypeNode(prog, curFn, recv, 0);
+      let rTy = inferExprTypeNode(prog, curFn, recv, depth + 1);
       if (rTy != null && rTy.kind == NodeKind.TypeNamed) {
         let rfc = rTy.firstChild;
         if (

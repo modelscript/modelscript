@@ -100,11 +100,11 @@ export function test_cause_preserved_across_throws_and_catch(): i32 {
     if (_cl.b == 0i64) return 99;
     if (e.kind != ErrorKind.InvalidInput || e.code != 10) return 1;
     if (!e.hasCause()) return 2;
-    if (!e.causeChain().equals(StringView.fromCString("load config failed <- denied reading file" as usize))) return 3;
+    if (!e.causeChain().equals("load config failed <- denied reading file")) return 3;
     let cause = e.causeError();
     if (cause == null) return 4;
     if (cause.kind != ErrorKind.PermissionDenied || cause.code != 2) return 5;
-    if (!cause.describe().equals(StringView.fromCString("denied reading file" as usize))) return 6;
+    if (!cause.describe().equals("denied reading file")) return 6;
     ok = true;
   }
   if (!ok) return 7;

@@ -3,22 +3,28 @@
 import { scratchAlloc } from "@modelscript/std/mem/arena";
 import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
 import { TK_EQ } from "../parse/tokens";
-import { LEX_IDENT, LEX_STR } from "../parse/lexer";
+import { LEX_IDENT, LEX_INT, LEX_STR } from "../parse/lexer";
 import {
   CST_R_ANNOTATED_PROP_DECL,
   CST_R_ANNOTATION,
   CST_R_BLOCK_DECL,
   CST_R_EXPR,
   CST_R_FN_DECL,
+  CST_R_FN_TYPE,
   CST_R_FOR_STMT,
   CST_R_IF_STMT,
   CST_R_LET_STMT,
   CST_R_METHOD_DECL,
   CST_R_PROP_DECL,
+  CST_R_QNAME,
   CST_R_RECORD_ITEM,
   CST_R_RECORD_LIT,
   CST_R_RECORD_MEMBER,
   CST_R_SYMBOLIC_BLOCK,
+  CST_R_TUPLE_TYPE,
+  CST_R_TYPE_ARG,
+  CST_R_TYPE_LIST,
+  CST_R_TYPE_PRIMARY,
   CST_R_TYPE_REF,
   CST_R_WHEN_STMT,
 } from "../../gen/cst-kinds";
@@ -158,6 +164,136 @@ export extend CstLoweringContext {
         let ck = this.node(cid).kind;
         if (ck == CST_R_TYPE_REF) {
           pr.typeNode = this.lowerTypeRefCst(cid);
+        } else if (ck == CST_R_FN_TYPE) {
+          let fn2 = newNode(NodeKind.TypeNamed, 1, 1);
+          this.setNodeSpan(fn2, cid);
+          fn2.namePtr = "Fn" as usize;
+          fn2.nameLen = 2;
+          let fv = this.children(cid);
+          for (let fi = 0; fi < fv.count; fi++) {
+            let fk2 = this.node(fv.items[fi]).kind;
+            if (fk2 == CST_R_TYPE_LIST) {
+              let lv = this.children(fv.items[fi]);
+              for (let lj = 0; lj < lv.count; lj++) {
+                if (this.node(lv.items[lj]).kind == CST_R_TYPE_REF) appendChild(fn2, this.lowerTypeRefCst(lv.items[lj]));
+              }
+            } else if (fk2 == CST_R_TYPE_REF) {
+              fn2.right = this.lowerTypeRefCst(fv.items[fi]);
+            }
+          }
+          pr.typeNode = fn2;
+        } else if (ck == CST_R_TUPLE_TYPE) {
+          let tn = newNode(NodeKind.TypeNamed, 1, 1);
+          this.setNodeSpan(tn, cid);
+          tn.namePtr = "Tuple" as usize;
+          tn.nameLen = 5;
+          let tv = this.children(cid);
+          for (let ti = 0; ti < tv.count; ti++) {
+            let tk2 = this.node(tv.items[ti]).kind;
+            if (tk2 == CST_R_TYPE_REF) appendChild(tn, this.lowerTypeRefCst(tv.items[ti]));
+            else if (tk2 == CST_R_TYPE_LIST) {
+              let lv = this.children(tv.items[ti]);
+              for (let lj = 0; lj < lv.count; lj++) {
+                if (this.node(lv.items[lj]).kind == CST_R_TYPE_REF) appendChild(tn, this.lowerTypeRefCst(lv.items[lj]));
+              }
+            }
+          }
+          pr.typeNode = tn;
+        } else if (ck == CST_R_TYPE_PRIMARY) {
+          let baseTy = this.lowerTypeRefCst(cid);
+          if (i + 1 < pv.count && this.litEq(pv.items[i + 1], "*" as usize)) {
+            let pn = newNode(NodeKind.TypeNamed, 1, 1);
+            this.setNodeSpan(pn, memId);
+            pn.namePtr = "ptr" as usize;
+            pn.nameLen = 3;
+            appendChild(pn, baseTy);
+            pr.typeNode = pn;
+            i += 1;
+          } else if (i + 1 < pv.count && this.litEq(pv.items[i + 1], "**" as usize)) {
+            let innerPtr = newNode(NodeKind.TypeNamed, 1, 1);
+            this.setNodeSpan(innerPtr, memId);
+            innerPtr.namePtr = "ptr" as usize;
+            innerPtr.nameLen = 3;
+            appendChild(innerPtr, baseTy);
+            let outerPtr = newNode(NodeKind.TypeNamed, 1, 1);
+            this.setNodeSpan(outerPtr, memId);
+            outerPtr.namePtr = "ptr" as usize;
+            outerPtr.nameLen = 3;
+            appendChild(outerPtr, innerPtr);
+            pr.typeNode = outerPtr;
+            i += 1;
+          } else if (i + 1 < pv.count && this.litEq(pv.items[i + 1], "?" as usize)) {
+            let on = newNode(NodeKind.TypeNamed, 1, 1);
+            this.setNodeSpan(on, memId);
+            on.namePtr = "opt" as usize;
+            on.nameLen = 3;
+            appendChild(on, baseTy);
+            pr.typeNode = on;
+            i += 1;
+          } else if (i + 2 < pv.count && this.litEq(pv.items[i + 1], "[" as usize) && this.litEq(pv.items[i + 2], "]" as usize)) {
+            let sn = newNode(NodeKind.TypeNamed, 1, 1);
+            this.setNodeSpan(sn, memId);
+            sn.namePtr = "Slice" as usize;
+            sn.nameLen = 5;
+            appendChild(sn, baseTy);
+            pr.typeNode = sn;
+            i += 2;
+          } else if (i + 3 < pv.count && this.litEq(pv.items[i + 1], "[" as usize) && this.litEq(pv.items[i + 3], "]" as usize)) {
+            let an = newNode(NodeKind.TypeNamed, 1, 1);
+            this.setNodeSpan(an, memId);
+            an.namePtr = "__array" as usize;
+            an.nameLen = 7;
+            appendChild(an, baseTy);
+            let lenTok = pv.items[i + 2];
+            if (this.node(lenTok).kind == LEX_INT) {
+              let ln = newNode(NodeKind.Int, 1, 1);
+              this.setNodeSpan(ln, lenTok);
+              let v64 = this.parseInt64(lenTok);
+              ln.intVal = v64 as i32;
+              ln.intVal64 = v64;
+              ln.namePtr = this.textPtr(lenTok);
+              ln.nameLen = this.textLen(lenTok);
+              an.right = ln;
+            } else {
+              let ln = newNode(NodeKind.Ident, 1, 1);
+              this.setNodeSpan(ln, lenTok);
+              ln.namePtr = this.textPtr(lenTok);
+              ln.nameLen = this.textLen(lenTok);
+              an.right = ln;
+            }
+            pr.typeNode = an;
+            i += 3;
+          } else {
+            pr.typeNode = baseTy;
+          }
+        } else if (
+          pr.typeNode == null &&
+          (ck == LEX_IDENT || ck == CST_R_QNAME) &&
+          i + 1 < pv.count &&
+          this.litEq(pv.items[i + 1], "<" as usize)
+        ) {
+          let gn = newNode(NodeKind.TypeNamed, 1, 1);
+          this.setNodeSpan(gn, cid);
+          if (ck == CST_R_QNAME) {
+            let qv = this.children(cid);
+            if (qv.count >= 3) {
+              gn.extPtr = this.textPtr(qv.items[0]);
+              gn.extLen = this.textLen(qv.items[0]);
+              gn.namePtr = this.textPtr(qv.items[2]);
+              gn.nameLen = this.textLen(qv.items[2]);
+            }
+          } else {
+            gn.namePtr = this.textPtr(cid);
+            gn.nameLen = this.textLen(cid);
+          }
+          i += 2; // skip `<`
+          while (i < pv.count && !this.litEq(pv.items[i], ">" as usize)) {
+            if (this.node(pv.items[i]).kind == CST_R_TYPE_ARG) {
+              appendChild(gn, this.lowerTypeArgCst(pv.items[i]));
+            }
+            i += 1;
+          }
+          pr.typeNode = gn;
         } else if (ck == CST_R_RECORD_LIT) {
           if (pr.typeNode == null && this.recordLitUsesEq(cid)) {
             let blk = newNode(NodeKind.SymBlock, 1, 1);
@@ -187,7 +323,25 @@ export extend CstLoweringContext {
           }
           pr.right = this.lowerRecordLitCst(cid);
         } else if (ck == CST_R_EXPR) {
-          pr.right = this.lowerExprCst(cid);
+          let eNode = this.lowerExprCst(cid);
+          pr.right = eNode;
+          if (pr.typeNode == null && eNode != null) {
+            if (eNode.kind == NodeKind.Ident) {
+              let tn = newNode(NodeKind.TypeNamed, eNode.line, eNode.col);
+              tn.fileId = eNode.fileId;
+              tn.namePtr = eNode.namePtr;
+              tn.nameLen = eNode.nameLen;
+              pr.typeNode = tn;
+            } else if (eNode.kind == NodeKind.Qname) {
+              let tn = newNode(NodeKind.TypeNamed, eNode.line, eNode.col);
+              tn.fileId = eNode.fileId;
+              tn.extPtr = eNode.extPtr;
+              tn.extLen = eNode.extLen;
+              tn.namePtr = eNode.namePtr;
+              tn.nameLen = eNode.nameLen;
+              pr.typeNode = tn;
+            }
+          }
         }
         i += 1;
       }
