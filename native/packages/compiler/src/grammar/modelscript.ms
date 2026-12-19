@@ -435,15 +435,15 @@ language modelscript {
         repeat(seq(",", type_arg)),
         ">"
       ),
-      seq(type_primary, "*"),
-      seq(type_primary, "**"),
-      seq(type_primary, "?"),
-      seq(type_primary, "[", "]"),
-      seq(type_primary, "[", choice(int_lit, ident), "]"),
+      prec(2, seq(type_primary, "*")),
+      prec(2, seq(type_primary, "**")),
+      prec(2, seq(type_primary, "?")),
+      prec(2, seq(type_primary, "[", "]")),
+      prec(2, seq(type_primary, "[", choice(int_lit, ident), "]")),
       type_base
     );
-    union_member = choice("null", type_primary);
-    type_ref = seq(union_member, repeat(seq("|", union_member)));
+    union_member = prec(1, choice("null", type_primary));
+    type_ref = prec(1, choice(union_member, seq(type_ref, "|", union_member)));
     cast_type_primary = choice(
       seq(
         field("name", choice(qname, ident)),
@@ -710,18 +710,17 @@ language modelscript {
     // Expressions (non-left-recursive precedence ladder)
     expr = assign_expr;
 
+    assign_op = choice("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=");
     assign_expr = prec(1, choice(
       lambda_expr,
       from_query_expr,
-      seq(
-        cond_expr,
-        optional(seq(choice("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^="), assign_expr))
-      )
+      cond_expr,
+      seq(cond_expr, assign_op, assign_expr)
     ));
 
-    cond_expr = prec(2, seq(
+    cond_expr = prec(2, choice(
       bin_expr,
-      optional(seq(semanticToken("keyword", "if"), bin_expr, semanticToken("keyword", "else"), cond_expr))
+      seq(bin_expr, semanticToken("keyword", "if"), bin_expr, semanticToken("keyword", "else"), cond_expr)
     ));
 
     lambda_param = seq(ident, optional(seq(":", type_ref)));
@@ -767,9 +766,9 @@ language modelscript {
       pow_expr
     ));
 
-    pow_expr = seq(
+    pow_expr = choice(
       postfix_expr,
-      optional(seq(choice("**", ".**"), unary_expr))
+      seq(postfix_expr, choice("**", ".**"), unary_expr)
     );
 
     comp_clause = seq(
@@ -809,26 +808,26 @@ language modelscript {
       ))
     ));
 
-    from_clause = choice(
-      seq(semanticToken("keyword", "from"), ident, semanticToken("keyword", "in"), expr),
-      seq(semanticToken("keyword", "let"), ident, "=", expr),
-      seq("join", ident, semanticToken("keyword", "in"), expr, ident, expr),
-      seq(ident, "join", ident, semanticToken("keyword", "in"), expr, ident, expr),
-      seq(ident, ident, ident, semanticToken("keyword", "in"), expr, ident, expr),
-      seq(ident, ident, semanticToken("keyword", "in"), expr, ident, expr),
-      seq(ident, ident, expr, "into", ident),
-      seq(semanticToken("keyword", "select"), optional("distinct"), expr),
-      seq(ident, ident, expr, optional(ident)),
-      seq(choice(ident, "where"), expr)
-    );
+    from_clause = prec(2, choice(
+      seq(semanticToken("keyword", "from"), ident, semanticToken("keyword", "in"), cond_expr),
+      seq(semanticToken("keyword", "let"), ident, "=", cond_expr),
+      seq("join", ident, semanticToken("keyword", "in"), cond_expr, ident, cond_expr),
+      seq(ident, "join", ident, semanticToken("keyword", "in"), cond_expr, ident, cond_expr),
+      seq(ident, ident, ident, semanticToken("keyword", "in"), cond_expr, ident, cond_expr),
+      seq(ident, ident, semanticToken("keyword", "in"), cond_expr, ident, cond_expr),
+      seq(ident, ident, cond_expr, "into", ident),
+      seq(semanticToken("keyword", "select"), optional("distinct"), cond_expr),
+      seq(ident, ident, cond_expr, optional(ident)),
+      seq(choice(ident, "where"), cond_expr)
+    ));
 
-    from_query_expr = seq(
+    from_query_expr = prec(1, seq(
       contextual("from"),
       ident,
       semanticToken("keyword", "in"),
-      expr,
+      cond_expr,
       repeat(from_clause)
-    );
+    ));
 
     graph_query_expr = seq(
       choice(contextual("query"), seq(contextual("graph"), contextual("query"))),

@@ -1034,6 +1034,33 @@ export function buildGlrFromRulesEx(
         }
       }
       if (keepShift != 0 && actCnt < 64) { acts[actCnt] = glrAct(GlrAction.Shift, shiftTarget); actCnt += 1; }
+      // Static R/R precedence resolution: if pure reduce/reduce and all reductions carry
+      // non-dynamic explicit prec > 0 with a unique strict maximum, emit that single Reduce.
+      if (keepShift == 0 && acceptFound == 0 && actCnt > 1 && redCnt == actCnt) {
+        let allHavePrec = true;
+        let maxRedPrec = 0;
+        let maxRedAct = 0;
+        let maxRedCnt = 0;
+        for (let a = 0; a < actCnt; a++) {
+          let rp = acts[a] & 0xffffff;
+          let rpr = (gc.prodsPtr + ((rp * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
+          if (rpr.prec <= 0 || rpr.assoc == 2) {
+            allHavePrec = false;
+            break;
+          }
+          if (rpr.prec > maxRedPrec) {
+            maxRedPrec = rpr.prec;
+            maxRedAct = acts[a];
+            maxRedCnt = 1;
+          } else if (rpr.prec == maxRedPrec) {
+            maxRedCnt += 1;
+          }
+        }
+        if (allHavePrec && maxRedCnt == 1) {
+          acts[0] = maxRedAct;
+          actCnt = 1;
+        }
+      }
       if (actCnt == 1) {
         (tbl.actionPtr as i32*)[s * numTerms + t] = acts[0];
       } else if (actCnt > 1) {

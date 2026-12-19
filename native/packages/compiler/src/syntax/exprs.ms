@@ -49,6 +49,7 @@ import {
   CST_R_ARG_LIST,
   CST_R_ARRAY_LIT,
   CST_R_ASSIGN_EXPR,
+  CST_R_ASSIGN_OP,
   CST_R_AWAIT_EXPR,
   CST_R_BIN_EXPR,
   CST_R_BIN_OP,
@@ -1567,6 +1568,10 @@ export extend CstLoweringContext {
   }
 
   lowerAssignOpCode(opId: i32): i32 {
+    if (this.node(opId).kind == CST_R_ASSIGN_OP) {
+      let ov = this.children(opId);
+      if (ov.count >= 1) opId = ov.items[0];
+    }
     if (this.litEq(opId, "=" as usize)) return TK_EQ;
     if (this.litEq(opId, "+=" as usize)) return TK_PLUSEQ;
     if (this.litEq(opId, "-=" as usize)) return TK_MINUSEQ;

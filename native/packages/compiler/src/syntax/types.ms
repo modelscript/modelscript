@@ -52,22 +52,49 @@ export extend CstLoweringContext {
     let fk = this.node(first).kind;
     if (
       cv.count == 1 &&
-      (fk == CST_R_TYPE_PRIMARY ||
+      (fk == CST_R_TYPE_REF ||
+        fk == CST_R_TYPE_PRIMARY ||
         fk == CST_R_UNION_MEMBER ||
         fk == CST_R_CAST_TYPE_PRIMARY ||
         fk == CST_R_CAST_UNION_MEMBER)
     ) {
       return this.lowerTypeRefCst(first);
     }
-    if (cv.count >= 3 && (fk == CST_R_UNION_MEMBER || fk == CST_R_CAST_UNION_MEMBER)) {
+    if (cv.count >= 3 && (fk == CST_R_TYPE_REF || fk == CST_R_UNION_MEMBER || fk == CST_R_CAST_UNION_MEMBER)) {
       let hasNull = false;
       let nonNullHead: AstNode? = null;
       let nonNullTail: AstNode? = null;
       let nonNullCount = 0;
-      for (let ui = 0; ui < cv.count; ui += 1) {
-        let ucid = cv.items[ui];
-        let uck = this.node(ucid).kind;
-        if (uck == CST_R_UNION_MEMBER || uck == CST_R_CAST_UNION_MEMBER) {
+      let memberDepth = 0;
+      let curRef = nodeId;
+      while (curRef >= 0 && this.node(curRef).kind == CST_R_TYPE_REF) {
+        let rcv = this.children(curRef);
+        if (rcv.count >= 3 && this.node(rcv.items[0]).kind == CST_R_TYPE_REF) {
+          memberDepth += 1;
+          curRef = rcv.items[0];
+        } else {
+          break;
+        }
+      }
+      if (memberDepth > 0) {
+        let totalU = memberDepth + 1;
+        let uIds = alloc((totalU * 4) as usize) as i32*;
+        let w = totalU - 1;
+        let walk = nodeId;
+        while (w > 0 && walk >= 0) {
+          let rcv = this.children(walk);
+          if (rcv.count >= 3 && this.node(rcv.items[0]).kind == CST_R_TYPE_REF) {
+            uIds[w] = rcv.items[2];
+            walk = rcv.items[0];
+            w -= 1;
+          } else {
+            break;
+          }
+        }
+        let bcv = this.children(walk);
+        uIds[0] = bcv.items[0] if bcv.count > 0 else walk;
+        for (let ui = 0; ui < totalU; ui += 1) {
+          let ucid = uIds[ui];
           let umv = this.children(ucid);
           if (umv.count > 0 && this.litEq(umv.items[0], "null" as usize)) {
             hasNull = true;
@@ -79,6 +106,26 @@ export extend CstLoweringContext {
               else nonNullTail.next = mNode;
               nonNullTail = mNode;
               nonNullCount += 1;
+            }
+          }
+        }
+      } else {
+        for (let ui = 0; ui < cv.count; ui += 1) {
+          let ucid = cv.items[ui];
+          let uck = this.node(ucid).kind;
+          if (uck == CST_R_UNION_MEMBER || uck == CST_R_CAST_UNION_MEMBER) {
+            let umv = this.children(ucid);
+            if (umv.count > 0 && this.litEq(umv.items[0], "null" as usize)) {
+              hasNull = true;
+            } else {
+              let mNode = this.lowerTypeRefCst(ucid);
+              if (mNode != null) {
+                mNode.next = null;
+                if (nonNullTail == null) nonNullHead = mNode;
+                else nonNullTail.next = mNode;
+                nonNullTail = mNode;
+                nonNullCount += 1;
+              }
             }
           }
         }
