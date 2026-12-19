@@ -4,7 +4,7 @@ import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
 import { ASCII_BACKSLASH, ASCII_DOT, ASCII_QUOTE, ASCII_SLASH, isAsciiSpace } from "@modelscript/std/text/ascii";
 import { StringView } from "@modelscript/std/text/string-view";
-import { readFileToStringView } from "@modelscript/std/fs";
+import { readFile, readFileToStringView } from "@modelscript/std/fs";
 
 struct PackageSpecifier {
   pkgName: StringView;
@@ -325,7 +325,41 @@ function splitPackageSpecifierifier(spec: StringView): PackageSpecifier {
   };
 }
 
-export function resolvePackageImport(fromFile: StringView, spec: StringView): StringView {
+function fileExists(path: StringView): bool {
+  if (!path.isValid() || path.len <= 0) return false;
+  let probeBuf = alloc(16);
+  let probe = readFile(path.data as usize, path.len, probeBuf, 16);
+  return probe >= 0 || probe == -2;
+}
+
+function concatPrefix(prefix: StringView, rest: StringView): StringView {
+  let total = prefix.len + rest.len;
+  let out = alloc(total + 1) as u8*;
+  if (prefix.len > 0) copyBytes(out as usize, prefix.data as usize, prefix.len);
+  if (rest.len > 0) copyBytes((out as usize) + (prefix.len as usize), rest.data as usize, rest.len);
+  out[total] = 0 as u8;
+  return StringView.fromBytes(out, total);
+}
+
+function buildScopedFromColon(scope: StringView, rest: StringView, withAt: bool): StringView {
+  let lead: isize = 1 if withAt else 0;
+  let total = lead + scope.len + 1 + rest.len;
+  let out = alloc(total + 1) as u8*;
+  let pos: isize = 0;
+  if (withAt) {
+    out[0] = '@' as u8;
+    pos = 1;
+  }
+  if (scope.len > 0) copyBytes((out as usize) + (pos as usize), scope.data as usize, scope.len);
+  pos += scope.len;
+  out[pos] = '/' as u8;
+  pos += 1;
+  if (rest.len > 0) copyBytes((out as usize) + (pos as usize), rest.data as usize, rest.len);
+  out[total] = 0 as u8;
+  return StringView.fromBytes(out, total);
+}
+
+function resolvePackageImportDirect(fromFile: StringView, spec: StringView): StringView {
   let parsed = splitPackageSpecifierifier(spec);
 
   // Compute starting directory from fromFile
@@ -424,4 +458,43 @@ export function resolvePackageImport(fromFile: StringView, spec: StringView): St
   }
 
   return emptyStr();
+}
+
+export function resolvePackageImport(fromFile: StringView, spec: StringView): StringView {
+  if (!spec.isValid() || spec.len <= 0) return emptyStr();
+
+  // Handle `scope:rest` shorthand (e.g. `std:mem`, `thirdparty:lib`)
+  let colonIdx = spec.indexOf(':' as u8);
+  if (colonIdx > 0 && colonIdx + 1 < spec.len && (spec.data[0] as i32) != '@') {
+    let scope = spec.slice(0, colonIdx);
+    let rest = spec.slice(colonIdx + 1, spec.len);
+    let stdName: StringView = "std";
+    if (scope.equals(stdName)) {
+      let stdPrefix: StringView = "@modelscript/std/";
+      return resolvePackageImportDirect(fromFile, concatPrefix(stdPrefix, rest));
+    }
+    let scopedSpec = buildScopedFromColon(scope, rest, true);
+    let scopedRes = resolvePackageImportDirect(fromFile, scopedSpec);
+    if (scopedRes.isValid() && scopedRes.len > 0 && fileExists(scopedRes)) {
+      return scopedRes;
+    }
+    let unscopedSpec = buildScopedFromColon(scope, rest, false);
+    let unscopedRes = resolvePackageImportDirect(fromFile, unscopedSpec);
+    if (unscopedRes.isValid() && unscopedRes.len > 0) {
+      return unscopedRes;
+    }
+    return emptyStr();
+  }
+
+  // Handle bare single-segment specifier (e.g. `coll`, `mem`, `io`):
+  // try `@modelscript/std/<spec>` first (when the resolved file exists), then fall back to package `<spec>`.
+  if ((spec.data[0] as i32) != '@' && spec.indexOf('/' as u8) < 0) {
+    let stdPrefix: StringView = "@modelscript/std/";
+    let stdRes = resolvePackageImportDirect(fromFile, concatPrefix(stdPrefix, spec));
+    if (stdRes.isValid() && stdRes.len > 0 && fileExists(stdRes)) {
+      return stdRes;
+    }
+  }
+
+  return resolvePackageImportDirect(fromFile, spec);
 }

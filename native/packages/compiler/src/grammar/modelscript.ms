@@ -61,13 +61,15 @@ language modelscript {
       semanticToken("keyword", "override")
     ));
 
+    import_scoped_path = seq(field("scope", ident), ":", field("pkg", ident));
+
     reexport_spec = seq(ident, optional(seq(semanticToken("keyword", "as"), ident)));
     reexport_list = seq(reexport_spec, repeat(seq(",", reexport_spec)), optional(","));
     reexport_decl = seq(
       semanticToken("keyword", "export"),
       choice("*", seq("{", optional(reexport_list), "}")),
       semanticToken("keyword", "from"),
-      field("path", str_lit),
+      field("path", choice(str_lit, import_scoped_path, ident)),
       ";"
     );
 
@@ -133,14 +135,21 @@ language modelscript {
 
     import_decl = seq(
       semanticToken("keyword", "import"),
-      optional(seq(
-        choice(
-          seq("*", semanticToken("keyword", "as"), ident),
-          seq("{", optional(import_list), "}")
+      choice(
+        seq(
+          choice(
+            seq("*", semanticToken("keyword", "as"), ident),
+            seq("{", optional(import_list), "}")
+          ),
+          semanticToken("keyword", "from"),
+          field("path", choice(str_lit, import_scoped_path, ident))
         ),
-        semanticToken("keyword", "from")
-      )),
-      field("path", str_lit),
+        seq(
+          field("path", choice(import_scoped_path, ident)),
+          optional(seq(semanticToken("keyword", "as"), field("alias", ident)))
+        ),
+        field("path", str_lit)
+      ),
       ";"
     );
 

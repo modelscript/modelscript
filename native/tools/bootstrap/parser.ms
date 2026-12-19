@@ -2410,6 +2410,55 @@ function parseFnDecl(streamPtr: usize, isExport: i32, isDeclare: i32): usize {
   return fnPtr;
 }
 
+function parseImportPathSpec(streamPtr: usize, impPtr: usize, isBareImport: bool): void {
+  let imp = changetype<AstNode>(impPtr);
+  if (peek(streamPtr) == TK_STR) {
+    let pathTok = advance(streamPtr);
+    imp.namePtr = pathTok.ptr;
+    imp.nameLen = pathTok.len;
+    return;
+  }
+  let firstTok = expect(streamPtr, TK_IDENT);
+  if (matchTok(streamPtr, TK_COLON)) {
+    let pkgTok = expect(streamPtr, TK_IDENT);
+    let total = firstTok.len + 1 + pkgTok.len;
+    let buf = alloc(total + 1);
+    for (let i: i32 = 0; i < firstTok.len; i++) {
+      store<u8>(buf + (i as usize), load<u8>(firstTok.ptr + (i as usize)));
+    }
+    store<u8>(buf + (firstTok.len as usize), 58); // ':'
+    for (let i: i32 = 0; i < pkgTok.len; i++) {
+      store<u8>(buf + ((firstTok.len + 1 + i) as usize), load<u8>(pkgTok.ptr + (i as usize)));
+    }
+    store<u8>(buf + (total as usize), 0);
+    imp.namePtr = buf;
+    imp.nameLen = total;
+    if (isBareImport) {
+      imp.intVal = 2;
+      imp.extPtr = pkgTok.ptr;
+      imp.extLen = pkgTok.len;
+      if (matchTok(streamPtr, TK_AS)) {
+        let aliasTok = expect(streamPtr, TK_IDENT);
+        imp.extPtr = aliasTok.ptr;
+        imp.extLen = aliasTok.len;
+      }
+    }
+    return;
+  }
+  imp.namePtr = firstTok.ptr;
+  imp.nameLen = firstTok.len;
+  if (isBareImport) {
+    imp.intVal = 2;
+    imp.extPtr = firstTok.ptr;
+    imp.extLen = firstTok.len;
+    if (matchTok(streamPtr, TK_AS)) {
+      let aliasTok = expect(streamPtr, TK_IDENT);
+      imp.extPtr = aliasTok.ptr;
+      imp.extLen = aliasTok.len;
+    }
+  }
+}
+
 function parseTopDecl(streamPtr: usize): usize {
   skipAnnotations(streamPtr);
   let isExport = (matchTok(streamPtr, TK_EXPORT) ? 1 : 0);
@@ -2423,9 +2472,7 @@ function parseTopDecl(streamPtr: usize): usize {
     if (matchTok(streamPtr, TK_STAR)) {
       imp.intVal = 5; // `export * from "..."`
       expect(streamPtr, TK_FROM);
-      let pathTok = expect(streamPtr, TK_STR);
-      imp.namePtr = pathTok.ptr;
-      imp.nameLen = pathTok.len;
+      parseImportPathSpec(streamPtr, impPtr, false);
     } else {
       expect(streamPtr, TK_LBRACE);
       while (peek(streamPtr) != TK_RBRACE && peek(streamPtr) != TK_EOF) {
@@ -2448,9 +2495,7 @@ function parseTopDecl(streamPtr: usize): usize {
       expect(streamPtr, TK_RBRACE);
       if (matchTok(streamPtr, TK_FROM)) {
         imp.intVal = 4; // `export { ... } from "..."`
-        let pathTok = expect(streamPtr, TK_STR);
-        imp.namePtr = pathTok.ptr;
-        imp.nameLen = pathTok.len;
+        parseImportPathSpec(streamPtr, impPtr, false);
       } else {
         imp.intVal = 3; // local `export { ... };`
       }
@@ -2506,6 +2551,7 @@ function parseTopDecl(streamPtr: usize): usize {
   if (matchTok(streamPtr, TK_IMPORT)) {
     let impPtr = newNode(NK_IMPORT, tok.line, tok.col);
     let imp = changetype<AstNode>(impPtr);
+    let isBare = true;
     if (matchTok(streamPtr, TK_STAR)) {
       expect(streamPtr, TK_AS);
       let nsTok = expect(streamPtr, TK_IDENT);
@@ -2513,6 +2559,7 @@ function parseTopDecl(streamPtr: usize): usize {
       imp.extPtr = nsTok.ptr;
       imp.extLen = nsTok.len;
       expect(streamPtr, TK_FROM);
+      isBare = false;
     } else if (matchTok(streamPtr, TK_LBRACE)) {
       while (peek(streamPtr) != TK_RBRACE && peek(streamPtr) != TK_EOF) {
         let origTok = advance(streamPtr);
@@ -2533,10 +2580,9 @@ function parseTopDecl(streamPtr: usize): usize {
       }
       expect(streamPtr, TK_RBRACE);
       expect(streamPtr, TK_FROM);
+      isBare = false;
     }
-    let pathTok = expect(streamPtr, TK_STR);
-    imp.namePtr = pathTok.ptr;
-    imp.nameLen = pathTok.len;
+    parseImportPathSpec(streamPtr, impPtr, isBare);
     matchTok(streamPtr, TK_SEMI);
     return impPtr;
   }

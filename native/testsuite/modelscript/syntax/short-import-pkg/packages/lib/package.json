@@ -1,0 +1,9 @@
+{
+  "name": "@thirdparty/lib",
+  "version": "0.1.0",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ms",
+    "./*": "./src/*.ms"
+  }
+}

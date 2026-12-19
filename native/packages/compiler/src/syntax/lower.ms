@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
-import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { copyBytes } from "@modelscript/std/mem/bytes";
 import {
   AstNode,
   DECL_FLAG_ASYNC,
@@ -18,7 +19,7 @@ import {
   appendChild,
   newNode,
 } from "../ir/ast";
-import { LEX_INT, LEX_STR } from "../parse/lexer";
+import { LEX_IDENT, LEX_INT, LEX_STR } from "../parse/lexer";
 import { CST_ERROR, CstArena } from "../parse/cst";
 import {
   cstIsNamedRule,
@@ -38,6 +39,7 @@ import {
   CST_R_GLOBAL_LET,
   CST_R_IF_STMT,
   CST_R_IMPORT_DECL,
+  CST_R_IMPORT_SCOPED_PATH,
   CST_R_REEXPORT_DECL,
   CST_R_REEXPORT_LIST,
   CST_R_REEXPORT_SPEC,
@@ -76,6 +78,7 @@ import {
   TOK_KW_ENSURES,
   TOK_KW_ENTITY,
   TOK_KW_EXPORT,
+  TOK_KW_FROM,
   TOK_KW_FUNCTION,
   TOK_KW_MACRO,
   TOK_KW_REQUIRES,
@@ -482,10 +485,13 @@ export extend CstLoweringContext {
         if (dk == CST_R_REEXPORT_DECL) {
           imp.intVal = 1;
         }
+        let sawFrom = false;
         for (let j = 0; j < iv.count; j++) {
           let cid = iv.items[j];
           let ck = this.node(cid).kind;
-          if (ck == CST_R_IMPORT_LIST || ck == CST_R_REEXPORT_LIST) {
+          if (this.tokIs(cid, TOK_KW_FROM)) {
+            sawFrom = true;
+          } else if (ck == CST_R_IMPORT_LIST || ck == CST_R_REEXPORT_LIST) {
             let lv = this.children(cid);
             for (let k = 0; k < lv.count; k++) {
               let sk = this.node(lv.items[k]).kind;
@@ -517,6 +523,47 @@ export extend CstLoweringContext {
             let lenOut = scratchAlloc(4) as i32*;
             imp.namePtr = this.unquote(cid, lenOut);
             imp.nameLen = lenOut[0];
+          } else if (ck == CST_R_IMPORT_SCOPED_PATH) {
+            let sv = this.children(cid);
+            let scopeId = sv.items[0];
+            let pkgId = sv.items[2];
+            let sPtr = this.textPtr(scopeId);
+            let sLen = this.textLen(scopeId);
+            let pPtr = this.textPtr(pkgId);
+            let pLen = this.textLen(pkgId);
+            let total = sLen + 1 + pLen;
+            let buf = alloc((total + 1) as isize) as u8*;
+            copyBytes(buf as usize, sPtr, sLen as usize);
+            buf[sLen as isize] = ':' as u8;
+            copyBytes((buf as usize) + ((sLen + 1) as usize), pPtr, pLen as usize);
+            buf[total as isize] = 0 as u8;
+            imp.namePtr = buf as usize;
+            imp.nameLen = total;
+            if (!sawFrom && dk == CST_R_IMPORT_DECL) {
+              imp.intVal = 2;
+              imp.extPtr = pPtr;
+              imp.extLen = pLen;
+              if (j + 2 < iv.count && this.tokIs(iv.items[j + 1], TOK_KW_AS)) {
+                imp.extPtr = this.textPtr(iv.items[j + 2]);
+                imp.extLen = this.textLen(iv.items[j + 2]);
+                j += 2;
+              }
+            }
+          } else if (ck == LEX_IDENT && imp.nameLen == 0) {
+            let idPtr = this.textPtr(cid);
+            let idLen = this.textLen(cid);
+            imp.namePtr = idPtr;
+            imp.nameLen = idLen;
+            if (!sawFrom && dk == CST_R_IMPORT_DECL) {
+              imp.intVal = 2;
+              imp.extPtr = idPtr;
+              imp.extLen = idLen;
+              if (j + 2 < iv.count && this.tokIs(iv.items[j + 1], TOK_KW_AS)) {
+                imp.extPtr = this.textPtr(iv.items[j + 2]);
+                imp.extLen = this.textLen(iv.items[j + 2]);
+                j += 2;
+              }
+            }
           }
         }
         return imp;

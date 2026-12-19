@@ -610,6 +610,56 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
           handledPkg = true;
         }
       }
+      if (!handledPkg && decl.nameLen > 0 && load<u8>(decl.namePtr) != 46 && load<u8>(decl.namePtr) != 47 && load<u8>(decl.namePtr) != 64) {
+        // Resolve `std:<subpath>`, `<scope>:<pkg>`, or bare std barrel `<ns>` (e.g. `coll`, `mem`)
+        let colonIdx: i32 = -1;
+        let slashIdx: i32 = -1;
+        for (let si: i32 = 0; si < decl.nameLen; si++) {
+          let ch = load<u8>(decl.namePtr + (si as usize));
+          if (ch == 58 && colonIdx < 0) colonIdx = si;
+          if (ch == 47 && slashIdx < 0) slashIdx = si;
+        }
+        let subPtr: usize = 0;
+        let subLen: i32 = 0;
+        if (colonIdx == 3 && load<u8>(decl.namePtr) == 115 && load<u8>(decl.namePtr + 1) == 116 && load<u8>(decl.namePtr + 2) == 100 && colonIdx + 1 < decl.nameLen) {
+          subPtr = decl.namePtr + 4;
+          subLen = decl.nameLen - 4;
+        } else if (colonIdx < 0 && slashIdx < 0) {
+          subPtr = decl.namePtr;
+          subLen = decl.nameLen;
+        }
+        if (subLen > 0) {
+          // Try `packages/std/src/<sub>/index.ms`, then `packages/std/src/<sub>.ms`
+          let baseLen = 17 + subLen; // "packages/std/src/" + sub
+          let outBuf = alloc(baseLen + 16);
+          store<u8>(outBuf + 0, 112); store<u8>(outBuf + 1, 97); store<u8>(outBuf + 2, 99);
+          store<u8>(outBuf + 3, 107); store<u8>(outBuf + 4, 97); store<u8>(outBuf + 5, 103);
+          store<u8>(outBuf + 6, 101); store<u8>(outBuf + 7, 115); store<u8>(outBuf + 8, 47);
+          store<u8>(outBuf + 9, 115); store<u8>(outBuf + 10, 116); store<u8>(outBuf + 11, 100);
+          store<u8>(outBuf + 12, 47); store<u8>(outBuf + 13, 115); store<u8>(outBuf + 14, 114);
+          store<u8>(outBuf + 15, 99); store<u8>(outBuf + 16, 47);
+          for (let i: i32 = 0; i < subLen; i++) store<u8>(outBuf + ((17 + i) as usize), load<u8>(subPtr + (i as usize)));
+          let e = baseLen as usize;
+          let probeBuf = alloc(16);
+          store<u8>(outBuf + e, 47); store<u8>(outBuf + e + 1, 105); store<u8>(outBuf + e + 2, 110);
+          store<u8>(outBuf + e + 3, 100); store<u8>(outBuf + e + 4, 101); store<u8>(outBuf + e + 5, 120);
+          store<u8>(outBuf + e + 6, 46); store<u8>(outBuf + e + 7, 109); store<u8>(outBuf + e + 8, 115);
+          let pr1 = host_read_file(outBuf, baseLen + 9, probeBuf, 16);
+          if (pr1 >= 0 || pr1 == -2) {
+            resolvedPtr = outBuf; resolvedLen = baseLen + 9;
+            loadModule(outBuf, baseLen + 9, mergedProg);
+            handledPkg = true;
+          } else {
+            store<u8>(outBuf + e, 46); store<u8>(outBuf + e + 1, 109); store<u8>(outBuf + e + 2, 115);
+            let pr2 = host_read_file(outBuf, baseLen + 3, probeBuf, 16);
+            if (pr2 >= 0 || pr2 == -2) {
+              resolvedPtr = outBuf; resolvedLen = baseLen + 3;
+              loadModule(outBuf, baseLen + 3, mergedProg);
+              handledPkg = true;
+            }
+          }
+        }
+      }
       if (!handledPkg) {
         let probeBuf = alloc(16);
         let msPath = buildImportPath(pathPtr, pathLen, decl.namePtr, decl.nameLen, 46, 109, 115, lenOut); // ".ms"
