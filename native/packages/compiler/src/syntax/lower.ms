@@ -6,11 +6,13 @@ import {
   DECL_FLAG_ASYNC,
   DECL_FLAG_DECLARE,
   DECL_FLAG_EXPORT,
+  DECL_FLAG_GETTER,
   DECL_FLAG_NO_GC,
   DECL_FLAG_OVERRIDE,
   DECL_FLAG_PRIVATE,
   DECL_FLAG_PROTECTED,
   DECL_FLAG_RETHROWS,
+  DECL_FLAG_SETTER,
   DECL_FLAG_STATIC,
   NodeKind,
   appendChild,
@@ -131,6 +133,20 @@ export extend CstLoweringContext {
         !(i + 1 < cv.count && (this.litEq(cv.items[i + 1], "(" as usize) || this.node(cv.items[i + 1]).kind == CST_R_TYPE_PARAMS))
       ) {
         flags = flags | DECL_FLAG_ASYNC;
+        i += 1;
+      }
+      else if (
+        this.litEq(cid, "get" as usize) &&
+        !(i + 1 < cv.count && (this.litEq(cv.items[i + 1], "(" as usize) || this.node(cv.items[i + 1]).kind == CST_R_TYPE_PARAMS))
+      ) {
+        flags = flags | DECL_FLAG_GETTER;
+        i += 1;
+      }
+      else if (
+        this.litEq(cid, "set" as usize) &&
+        !(i + 1 < cv.count && (this.litEq(cv.items[i + 1], "(" as usize) || this.node(cv.items[i + 1]).kind == CST_R_TYPE_PARAMS))
+      ) {
+        flags = flags | DECL_FLAG_SETTER;
         i += 1;
       }
       else if (this.tokIs(cid, TOK_KW_MACRO)) { i += 1; }

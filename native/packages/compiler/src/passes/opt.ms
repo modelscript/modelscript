@@ -10,14 +10,19 @@
 //     `Ternary(true/false)` branches, prunes unreachable post-terminator statements, and
 //     hoists pure loop-invariant `Let` bindings out of `While`/`For` loops.
 //   - Pass C scans remaining identifier reads and removes unused pure `Let` bindings.
+import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { StringView } from "@modelscript/std/text/string-view";
 import {
   AstNode,
   DECL_FLAG_DECLARE,
   DECL_FLAG_SSA,
+  makeIdent,
+  makeLet,
+  makeMember,
   NodeKind,
 } from "../ir/ast";
+import { TY_F32 } from "../ir/types";
 import {
   TK_AMP,
   TK_ANDAND,
@@ -50,6 +55,7 @@ const CONST_NONE: i32 = 0;
 const CONST_INT: i32 = 1;
 const CONST_BOOL: i32 = 2;
 const CONST_ALIAS: i32 = 3;
+const CONST_FLOAT: i32 = 4;
 
 const HINT_UNKNOWN: i32 = 0;
 const HINT_I32: i32 = 1;
@@ -58,7 +64,34 @@ const HINT_FLOAT: i32 = 3;
 const HINT_BOOL: i32 = 4;
 const HINT_OTHER: i32 = 5;
 const HINT_I64: i32 = 6;
+const HINT_F32: i32 = 7;
 const BCE_MAX_CONST_OFF: i32 = 65536;
+// `NodeKind.Let.op` shares low bits 1..2 for destructuring patterns and bits 4/8/16 for
+// `LET_FLAG_HEAP_OWNED` / `LET_FLAG_RC_OWNED` / `LET_FLAG_ESCAPES` from `alloc-analysis.ms`.
+const LET_DESTRUCTURE_MASK: i32 = 3;
+const LET_OWNED_MASK: i32 = 12;
+
+function isDestructureLet(n: AstNode): bool {
+  return (n.op & LET_DESTRUCTURE_MASK) != 0;
+}
+
+function isOwnedLet(n: AstNode): bool {
+  return (n.op & LET_OWNED_MASK) != 0;
+}
+
+function isFiniteF64(v: f64): bool {
+  return v == v && (v - v) == 0.0;
+}
+
+function isSafeScalarCopyHint(h: i32): bool {
+  return (
+    h == HINT_I32 ||
+    h == HINT_I64 ||
+    h == HINT_BOOL ||
+    h == HINT_FLOAT ||
+    h == HINT_F32
+  );
+}
 
 function isInt32Min(v: i32): bool {
   return v < -2147483647;
@@ -88,11 +121,31 @@ class ConstBinding {
   len: i32;
   kind: i32;
   intVal: i32;
+  floatVal: f64;
   aliasPtr: usize;
   aliasLen: i32;
   isLocal: i32;
   typeHint: i32;
   next: ConstBinding?;
+}
+
+class ConstArrayBinding {
+  ptr: usize;
+  len: i32;
+  arrNode: AstNode;
+  elemCount: i32;
+  allowFloat: i32;
+  next: ConstArrayBinding?;
+}
+
+class LicmFieldEntry {
+  basePtr: usize;
+  baseLen: i32;
+  fieldPtr: usize;
+  fieldLen: i32;
+  tempPtr: usize;
+  tempLen: i32;
+  next: LicmFieldEntry?;
 }
 
 class CseEntry {
@@ -354,6 +407,27 @@ function isEligibleBoolTypeNode(ty: AstNode?): bool {
   return isSimpleNamedType(ty, StringView.fromCString("bool" as usize));
 }
 
+function isEligibleFloat64TypeNode(ty: AstNode?): bool {
+  return isSimpleNamedType(ty, StringView.fromCString("f64" as usize));
+}
+
+function isTypeNodeNullableOrPtr(ty: AstNode?): bool {
+  if (ty == null || ty.kind != NodeKind.TypeNamed) return false;
+  return (
+    ty.hasName(StringView.fromCString("opt" as usize)) ||
+    ty.hasName(StringView.fromCString("ptr" as usize)) ||
+    ty.hasName(StringView.fromCString("__union" as usize))
+  );
+}
+
+function isTypeNodeSliceOrArray(ty: AstNode?): bool {
+  if (ty == null || ty.kind != NodeKind.TypeNamed) return false;
+  return (
+    ty.hasName(StringView.fromCString("Slice" as usize)) ||
+    ty.hasName(StringView.fromCString("__array" as usize))
+  );
+}
+
 function inferTypeHintFromTypeNode(ty: AstNode?): i32 {
   if (ty == null) return HINT_UNKNOWN;
   if (ty.kind != NodeKind.TypeNamed || ty.op != 0 || ty.firstChild != null || ty.right != null) {
@@ -373,12 +447,8 @@ function inferTypeHintFromTypeNode(ty: AstNode?): i32 {
   ) {
     return HINT_INT;
   }
-  if (
-    ty.hasName(StringView.fromCString("f64" as usize)) ||
-    ty.hasName(StringView.fromCString("f32" as usize))
-  ) {
-    return HINT_FLOAT;
-  }
+  if (ty.hasName(StringView.fromCString("f64" as usize))) return HINT_FLOAT;
+  if (ty.hasName(StringView.fromCString("f32" as usize))) return HINT_F32;
   if (ty.hasName(StringView.fromCString("bool" as usize))) return HINT_BOOL;
   return HINT_OTHER;
 }
@@ -420,6 +490,26 @@ function setBoolInPlace(n: AstNode, val: i32): void {
   n.op = 0;
   n.intVal = 1 if val != 0 else 0;
   n.intVal64 = 0;
+  n.namePtr = 0;
+  n.nameLen = 0;
+  n.extPtr = 0;
+  n.extLen = 0;
+  n.typeNode = null;
+  n.left = null;
+  n.right = null;
+  n.extra = null;
+  n.firstChild = null;
+  n.throwsType = null;
+  n.resolvedType = 0;
+  n.resolvedIdx = 0;
+}
+
+function setFloatInPlace(n: AstNode, val: f64): void {
+  n.kind = NodeKind.Float;
+  n.op = 0;
+  n.intVal = 0;
+  n.intVal64 = 0;
+  n.floatVal = val;
   n.namePtr = 0;
   n.nameLen = 0;
   n.extPtr = 0;
@@ -511,31 +601,47 @@ class OptPass {
   private prog: AstNode;
   private mutatedHead: MutatedIdent?;
   private addrTakenHead: ReadIdent?;
+  private capturedHead: ReadIdent?;
+  private nullableOrPtrHead: ReadIdent?;
+  private nonNullBaseHead: ReadIdent?;
   private readHead: ReadIdent?;
   private declaredHead: ReadIdent?;
   private topDeclHead: ReadIdent?;
   private globalDeclHead: ReadIdent?;
+  private structDeclHead: ReadIdent?;
+  private mutatedGlobalHead: ReadIdent?;
+  private addrTakenGlobalHead: ReadIdent?;
   private paramHead: ReadIdent?;
   private curFnBody: AstNode?;
   private fnTypeHints: ConstBinding?;
   private globalTypeBindings: ConstBinding?;
+  private constGlobalArrays: ConstArrayBinding?;
   private fnRetHints: FnRetHint?;
   private tmpBceOff: i32;
+  private licmCounter: i32;
 
   constructor(prog: AstNode) {
     this.prog = prog;
     this.mutatedHead = null;
     this.addrTakenHead = null;
+    this.capturedHead = null;
+    this.nullableOrPtrHead = null;
+    this.nonNullBaseHead = null;
     this.readHead = null;
     this.declaredHead = null;
     this.topDeclHead = null;
     this.globalDeclHead = null;
+    this.structDeclHead = null;
+    this.mutatedGlobalHead = null;
+    this.addrTakenGlobalHead = null;
     this.paramHead = null;
     this.curFnBody = null;
     this.fnTypeHints = null;
     this.globalTypeBindings = null;
+    this.constGlobalArrays = null;
     this.fnRetHints = null;
     this.tmpBceOff = 0;
+    this.licmCounter = 0;
   }
 
   private hasIdentInList(head: ReadIdent?, namePtr: usize, nameLen: i32): bool {
@@ -689,6 +795,19 @@ class OptPass {
         this.markTargetMutated(node.left);
       }
     }
+    if (k == NodeKind.Let) {
+      if (!isDestructureLet(node) && node.namePtr != 0 && node.nameLen > 0) {
+        if (isTypeNodeNullableOrPtr(node.typeNode)) {
+          this.nullableOrPtrHead = this.addIdentUnique(this.nullableOrPtrHead, node.namePtr, node.nameLen);
+        } else if (
+          isTypeNodeSliceOrArray(node.typeNode) ||
+          (node.typeNode != null && node.typeNode.kind == NodeKind.TypeNamed && this.hasIdentInList(this.structDeclHead, node.typeNode.namePtr, node.typeNode.nameLen)) ||
+          (node.right != null && (node.right.kind == NodeKind.RecordLit || node.right.kind == NodeKind.ArrayLit))
+        ) {
+          this.nonNullBaseHead = this.addIdentUnique(this.nonNullBaseHead, node.namePtr, node.nameLen);
+        }
+      }
+    }
     if (node.left != null) this.scanMutatedNode(node.left, depth + 1);
     if (node.right != null) this.scanMutatedNode(node.right, depth + 1);
     if (
@@ -746,6 +865,7 @@ class OptPass {
             len: cur.len,
             kind: CONST_NONE,
             intVal: 0,
+            floatVal: 0.0,
             aliasPtr: 0,
             aliasLen: 0,
             isLocal: cur.isLocal,
@@ -768,6 +888,7 @@ class OptPass {
       len: nameLen,
       kind: CONST_NONE,
       intVal: 0,
+      floatVal: 0.0,
       aliasPtr: 0,
       aliasLen: 0,
       isLocal: 1,
@@ -835,6 +956,7 @@ class OptPass {
       if (isBoolBinaryOp(op)) return HINT_BOOL;
       let lh = this.inferExprTypeHint(n.left, bindings, depth + 1);
       let rh = this.inferExprTypeHint(n.right, bindings, depth + 1);
+      if (lh == HINT_F32 || rh == HINT_F32) return HINT_F32;
       if (lh == HINT_FLOAT || rh == HINT_FLOAT) return HINT_FLOAT;
       if (
         lh == HINT_OTHER ||
@@ -854,6 +976,12 @@ class OptPass {
       ) {
         return HINT_INT;
       }
+      return HINT_UNKNOWN;
+    }
+    if (k == NodeKind.Ternary) {
+      let rh = this.inferExprTypeHint(n.right, bindings, depth + 1);
+      let eh = this.inferExprTypeHint(n.extra, bindings, depth + 1);
+      if (rh == eh) return rh;
       return HINT_UNKNOWN;
     }
     return HINT_UNKNOWN;
@@ -921,7 +1049,16 @@ class OptPass {
     if (ln == null || rn == null) return null;
     let lh = this.inferExprTypeHint(ln, bindings, 0);
     let rh = this.inferExprTypeHint(rn, bindings, 0);
-    if (lh == HINT_FLOAT || rh == HINT_FLOAT || lh == HINT_OTHER || rh == HINT_OTHER || lh == HINT_UNKNOWN || rh == HINT_UNKNOWN) {
+    if (
+      lh == HINT_FLOAT ||
+      rh == HINT_FLOAT ||
+      lh == HINT_F32 ||
+      rh == HINT_F32 ||
+      lh == HINT_OTHER ||
+      rh == HINT_OTHER ||
+      lh == HINT_UNKNOWN ||
+      rh == HINT_UNKNOWN
+    ) {
       return null;
     }
     let op = n.op;
@@ -1131,7 +1268,7 @@ class OptPass {
     hadSideEffect: bool
   ): CseEntry? {
     if (hadSideEffect) return null;
-    if (letNode.op != 0) {
+    if (isDestructureLet(letNode)) {
       let out = cseHead;
       let pat = letNode.firstChild;
       while (pat != null) {
@@ -1210,7 +1347,7 @@ class OptPass {
       this.optExpr(rhs, bindings, depth + 1);
       this.cseSubstExpr(rhs, cseHead, bindings, 0);
     }
-    if (letNode.op != 0) {
+    if (isDestructureLet(letNode)) {
       let out = bindings;
       let pat = letNode.firstChild;
       while (pat != null) {
@@ -1233,6 +1370,7 @@ class OptPass {
 
     let kind = CONST_NONE;
     let val = 0;
+    let fval = 0.0;
     let aliasPtr: usize = 0;
     let aliasLen: i32 = 0;
     if (rhs != null && !this.isMutated(letNode.namePtr, letNode.nameLen)) {
@@ -1242,14 +1380,28 @@ class OptPass {
       } else if (rhs.kind == NodeKind.Bool && isEligibleBoolTypeNode(ty)) {
         kind = CONST_BOOL;
         val = 1 if rhs.intVal != 0 else 0;
+      } else if (rhs.kind == NodeKind.Float && isEligibleFloat64TypeNode(ty) && isFiniteF64(rhs.floatVal)) {
+        kind = CONST_FLOAT;
+        fval = rhs.floatVal;
       } else if (
         rhs.kind == NodeKind.Ident &&
+        !isOwnedLet(letNode) &&
         letNode.extra == null &&
-        ty == null &&
-        !this.isMutated(rhs.namePtr, rhs.nameLen)
+        !this.isMutated(rhs.namePtr, rhs.nameLen) &&
+        !this.hasIdentInList(this.addrTakenHead, rhs.namePtr, rhs.nameLen) &&
+        !this.hasIdentInList(this.addrTakenHead, letNode.namePtr, letNode.nameLen) &&
+        !this.hasIdentInList(this.capturedHead, rhs.namePtr, rhs.nameLen) &&
+        !this.hasIdentInList(this.capturedHead, letNode.namePtr, letNode.nameLen)
       ) {
         let rb = this.findBinding(bindings, rhs.namePtr, rhs.nameLen);
-        if (rb != null && rb.isLocal != 0) {
+        if (
+          rb != null &&
+          rb.isLocal != 0 &&
+          (
+            (ty == null && (isSafeScalarCopyHint(rb.typeHint) || rb.typeHint == HINT_INT)) ||
+            (ty != null && isSafeScalarCopyHint(tyHint) && rb.typeHint == tyHint)
+          )
+        ) {
           kind = CONST_ALIAS;
           aliasPtr = rhs.namePtr;
           aliasLen = rhs.nameLen;
@@ -1261,6 +1413,7 @@ class OptPass {
       len: letNode.nameLen,
       kind: kind,
       intVal: val,
+      floatVal: fval,
       aliasPtr: aliasPtr,
       aliasLen: aliasLen,
       isLocal: 1,
@@ -1285,16 +1438,26 @@ class OptPass {
     this.optExpr(lhs, bindings, depth + 1);
   }
 
-  private foldUnary(n: AstNode): void {
+  private foldUnary(n: AstNode, allowFloat: bool): void {
     let ln = n.left;
     if (ln == null) return;
     let op = n.op;
+    if (op == TK_PLUS) {
+      if (isConstI32(ln)) {
+        setIntInPlace(n, ln.intVal);
+      } else if (allowFloat && ln.kind == NodeKind.Float && isFiniteF64(ln.floatVal)) {
+        setFloatInPlace(n, ln.floatVal);
+      }
+      return;
+    }
     if (op == TK_MINUS) {
       if (isConstI32(ln)) {
         let v = ln.intVal;
         if (!isInt32Min(v)) {
           setIntInPlace(n, 0 - v);
         }
+      } else if (allowFloat && ln.kind == NodeKind.Float && isFiniteF64(ln.floatVal)) {
+        setFloatInPlace(n, -ln.floatVal);
       }
       return;
     }
@@ -1336,7 +1499,7 @@ class OptPass {
     }
   }
 
-  private foldBinary(n: AstNode): void {
+  private foldBinary(n: AstNode, allowFloat: bool): void {
     let ln = n.left;
     let rn = n.right;
     if (ln == null || rn == null) return;
@@ -1381,6 +1544,43 @@ class OptPass {
         case TK_LTE: { setBoolInPlace(n, 1 if a <= b else 0); return; }
         case TK_GT: { setBoolInPlace(n, 1 if a > b else 0); return; }
         case TK_GTE: { setBoolInPlace(n, 1 if a >= b else 0); return; }
+      }
+      return;
+    }
+    if (allowFloat && ln.kind == NodeKind.Float && rn.kind == NodeKind.Float) {
+      let fa = ln.floatVal;
+      let fb = rn.floatVal;
+      if (isFiniteF64(fa) && isFiniteF64(fb)) {
+        switch (op) {
+          case TK_PLUS: {
+            let r = fa + fb;
+            if (isFiniteF64(r)) setFloatInPlace(n, r);
+            return;
+          }
+          case TK_MINUS: {
+            let r = fa - fb;
+            if (isFiniteF64(r)) setFloatInPlace(n, r);
+            return;
+          }
+          case TK_STAR: {
+            let r = fa * fb;
+            if (isFiniteF64(r)) setFloatInPlace(n, r);
+            return;
+          }
+          case TK_SLASH: {
+            if (fb != 0.0) {
+              let r = fa / fb;
+              if (isFiniteF64(r)) setFloatInPlace(n, r);
+            }
+            return;
+          }
+          case TK_EQEQ: { setBoolInPlace(n, 1 if fa == fb else 0); return; }
+          case TK_NEQ: { setBoolInPlace(n, 1 if fa != fb else 0); return; }
+          case TK_LT: { setBoolInPlace(n, 1 if fa < fb else 0); return; }
+          case TK_LTE: { setBoolInPlace(n, 1 if fa <= fb else 0); return; }
+          case TK_GT: { setBoolInPlace(n, 1 if fa > fb else 0); return; }
+          case TK_GTE: { setBoolInPlace(n, 1 if fa >= fb else 0); return; }
+        }
       }
       return;
     }
@@ -1535,6 +1735,8 @@ class OptPass {
           setIntInPlace(n, b.intVal);
         } else if (b.kind == CONST_BOOL) {
           setBoolInPlace(n, b.intVal);
+        } else if (b.kind == CONST_FLOAT) {
+          setFloatInPlace(n, b.floatVal);
         } else if (b.kind == CONST_ALIAS) {
           n.namePtr = b.aliasPtr;
           n.nameLen = b.aliasLen;
@@ -1549,7 +1751,8 @@ class OptPass {
         return;
       }
       if (n.left != null) this.optExpr(n.left, bindings, depth + 1);
-      this.foldUnary(n);
+      let allowF = n.resolvedType != TY_F32 && n.left != null && n.left.resolvedType != TY_F32;
+      this.foldUnary(n, allowF);
       if (n.kind == NodeKind.Unary) {
         this.simplifyUnary(n, bindings);
       }
@@ -1559,7 +1762,14 @@ class OptPass {
     if (k == NodeKind.Binary) {
       if (n.left != null) this.optExpr(n.left, bindings, depth + 1);
       if (n.right != null) this.optExpr(n.right, bindings, depth + 1);
-      this.foldBinary(n);
+      let allowF = (
+        n.resolvedType != TY_F32 &&
+        n.left != null &&
+        n.right != null &&
+        n.left.resolvedType != TY_F32 &&
+        n.right.resolvedType != TY_F32
+      );
+      this.foldBinary(n, allowF);
       if (n.kind == NodeKind.Binary) {
         this.simplifyBinary(n, bindings);
       }
@@ -1626,6 +1836,9 @@ class OptPass {
     if (k == NodeKind.Index || k == NodeKind.Coalesce || k == NodeKind.Range) {
       if (n.left != null) this.optExpr(n.left, bindings, depth + 1);
       if (n.right != null) this.optExpr(n.right, bindings, depth + 1);
+      if (k == NodeKind.Index) {
+        this.tryFoldConstArrayIndex(n, bindings);
+      }
       return;
     }
 
@@ -1997,8 +2210,8 @@ class OptPass {
     return true;
   }
 
-  private isDeadLet(c: AstNode): bool {
-    if (c.op != 0 || c.extra != null) return false;
+  private isDeadLet(c: AstNode, typeHints: ConstBinding?): bool {
+    if (isDestructureLet(c) || isOwnedLet(c) || c.extra != null) return false;
     if (c.namePtr == 0 || c.nameLen <= 0) return false;
     if (this.isMutated(c.namePtr, c.nameLen)) return false;
     if (this.isRead(c.namePtr, c.nameLen)) return false;
@@ -2007,32 +2220,41 @@ class OptPass {
     if (!isPureExpr(rhs, 0)) return false;
     if (!this.allIdentsDeclared(rhs, 0)) return false;
     if (rhs.kind == NodeKind.Binary) {
-      let bh = this.inferExprTypeHint(rhs, this.fnTypeHints, 0);
+      let bh = this.inferExprTypeHint(rhs, typeHints, 0);
       if (bh == HINT_OTHER || bh == HINT_UNKNOWN) {
         return false;
       }
     }
     if (rhs.kind == NodeKind.Unary && rhs.op != TK_BANG) {
-      let lh = this.inferExprTypeHint(rhs.left, this.fnTypeHints, 0);
+      let lh = this.inferExprTypeHint(rhs.left, typeHints, 0);
       if (lh == HINT_BOOL || lh == HINT_OTHER || lh == HINT_UNKNOWN) return false;
     }
     let ty = c.typeNode;
     if (ty == null) return true;
     if (isEligibleIntTypeNode(ty) && isConstI32(rhs)) return true;
     if (isEligibleBoolTypeNode(ty) && rhs.kind == NodeKind.Bool) return true;
+    if (isEligibleFloat64TypeNode(ty) && rhs.kind == NodeKind.Float) return true;
+    if (rhs.kind == NodeKind.Ident) {
+      let tyHint = inferTypeHintFromTypeNode(ty);
+      if (isSafeScalarCopyHint(tyHint)) {
+        let rh = this.inferExprTypeHint(rhs, typeHints, 0);
+        if (rh == tyHint) return true;
+      }
+    }
     return false;
   }
 
-  private eliminateDeadLets(node: AstNode?, depth: i32): bool {
+  private eliminateDeadLets(node: AstNode?, typeHints: ConstBinding?, depth: i32): bool {
     if (node == null || depth > MAX_OPT_DEPTH) return false;
     let changed = false;
     let k = node.kind;
     if (k == NodeKind.Block) {
       let prev: AstNode? = null;
+      let curHints: ConstBinding? = typeHints;
       let c = node.firstChild;
       while (c != null) {
         let nxt = c.next;
-        if (c.kind == NodeKind.Let && this.isDeadLet(c)) {
+        if (c.kind == NodeKind.Let && this.isDeadLet(c, curHints)) {
           if (prev == null) {
             node.firstChild = nxt;
           } else {
@@ -2040,8 +2262,26 @@ class OptPass {
           }
           changed = true;
         } else {
-          if (this.eliminateDeadLets(c, depth + 1)) {
+          if (this.eliminateDeadLets(c, curHints, depth + 1)) {
             changed = true;
+          }
+          if (c.kind == NodeKind.Let && !isDestructureLet(c) && c.namePtr != 0 && c.nameLen > 0) {
+            let h = inferTypeHintFromTypeNode(c.typeNode);
+            if (h == HINT_UNKNOWN && c.right != null) {
+              h = this.inferExprTypeHint(c.right, curHints, 0);
+            }
+            curHints = ConstBinding {
+              ptr: c.namePtr,
+              len: c.nameLen,
+              kind: CONST_NONE,
+              intVal: 0,
+              floatVal: 0.0,
+              aliasPtr: 0,
+              aliasLen: 0,
+              isLocal: 1,
+              typeHint: h,
+              next: curHints,
+            };
           }
           prev = c;
         }
@@ -2049,8 +2289,32 @@ class OptPass {
       }
       return changed;
     }
-    if (node.left != null && this.eliminateDeadLets(node.left, depth + 1)) changed = true;
-    if (node.right != null && this.eliminateDeadLets(node.right, depth + 1)) changed = true;
+    if (k == NodeKind.For) {
+      let fHints = typeHints;
+      let ex = node.extra;
+      if (ex != null && ex.kind == NodeKind.Let && !isDestructureLet(ex) && ex.namePtr != 0 && ex.nameLen > 0) {
+        let fh = inferTypeHintFromTypeNode(ex.typeNode);
+        if (fh == HINT_UNKNOWN && ex.right != null) fh = this.inferExprTypeHint(ex.right, fHints, 0);
+        fHints = ConstBinding {
+          ptr: ex.namePtr,
+          len: ex.nameLen,
+          kind: CONST_NONE,
+          intVal: 0,
+          floatVal: 0.0,
+          aliasPtr: 0,
+          aliasLen: 0,
+          isLocal: 1,
+          typeHint: fh,
+          next: fHints,
+        };
+      }
+      if (node.left != null && this.eliminateDeadLets(node.left, fHints, depth + 1)) changed = true;
+      if (node.right != null && this.eliminateDeadLets(node.right, fHints, depth + 1)) changed = true;
+      if (node.firstChild != null && this.eliminateDeadLets(node.firstChild, fHints, depth + 1)) changed = true;
+      return changed;
+    }
+    if (node.left != null && this.eliminateDeadLets(node.left, typeHints, depth + 1)) changed = true;
+    if (node.right != null && this.eliminateDeadLets(node.right, typeHints, depth + 1)) changed = true;
     if (
       k != NodeKind.Call &&
       k != NodeKind.Member &&
@@ -2062,13 +2326,13 @@ class OptPass {
     ) {
       let ex = node.extra;
       while (ex != null) {
-        if (this.eliminateDeadLets(ex, depth + 1)) changed = true;
+        if (this.eliminateDeadLets(ex, typeHints, depth + 1)) changed = true;
         ex = ex.next;
       }
     }
     let ch = node.firstChild;
     while (ch != null) {
-      if (this.eliminateDeadLets(ch, depth + 1)) changed = true;
+      if (this.eliminateDeadLets(ch, typeHints, depth + 1)) changed = true;
       ch = ch.next;
     }
     return changed;
@@ -2124,7 +2388,7 @@ class OptPass {
         out = this.collectLoopTargetMutated(node.left, out);
       }
     } else if (k == NodeKind.Let) {
-      if (node.op != 0) {
+      if (isDestructureLet(node)) {
         let pat = node.firstChild;
         while (pat != null) {
           if (pat.kind == NodeKind.Ident) {
@@ -2202,6 +2466,9 @@ class OptPass {
       if (this.hasIdentInList(hoisted, n.namePtr, n.nameLen)) return false;
       return this.hasIdentInList(list, n.namePtr, n.nameLen);
     }
+    if (k == NodeKind.Member) {
+      return this.exprReadsAnyInList(n.left, list, hoisted, depth + 1);
+    }
     if (k == NodeKind.Unary) {
       return this.exprReadsAnyInList(n.left, list, hoisted, depth + 1);
     }
@@ -2212,6 +2479,429 @@ class OptPass {
       );
     }
     return false;
+  }
+
+  private bodyTakesAddrOfField(n: AstNode?, fieldPtr: usize, fieldLen: i32, depth: i32): bool {
+    if (n == null || depth > MAX_OPT_DEPTH) return true;
+    let k = n.kind;
+    if (k == NodeKind.TypeNamed || k == NodeKind.Param) return false;
+    if (k == NodeKind.Unary && n.op == TK_AMP && n.left != null && n.left.kind == NodeKind.Member) {
+      let lhs = n.left;
+      if (lhs.nameLen == fieldLen && bytesSliceEqual(lhs.namePtr, fieldLen, fieldPtr, fieldLen)) {
+        return true;
+      }
+    }
+    if (n.left != null && this.bodyTakesAddrOfField(n.left, fieldPtr, fieldLen, depth + 1)) return true;
+    if (n.right != null && this.bodyTakesAddrOfField(n.right, fieldPtr, fieldLen, depth + 1)) return true;
+    if (
+      k != NodeKind.Call &&
+      k != NodeKind.Member &&
+      k != NodeKind.OptMember &&
+      k != NodeKind.PathRec &&
+      k != NodeKind.PathInv &&
+      k != NodeKind.NewExpr &&
+      k != NodeKind.DeleteStmt
+    ) {
+      let ex = n.extra;
+      while (ex != null) {
+        if (this.bodyTakesAddrOfField(ex, fieldPtr, fieldLen, depth + 1)) return true;
+        ex = ex.next;
+      }
+    }
+    let ch = n.firstChild;
+    while (ch != null) {
+      if (this.bodyTakesAddrOfField(ch, fieldPtr, fieldLen, depth + 1)) return true;
+      ch = ch.next;
+    }
+    return false;
+  }
+
+  private isHoistableMemberRead(
+    m: AstNode,
+    loopNode: AstNode,
+    loopMutatedHead: ReadIdent?,
+    loopHasCall: bool,
+    inUncondCond: bool,
+    mustExecute: bool
+  ): bool {
+    if (loopHasCall) return false;
+    if (m.kind != NodeKind.Member || m.namePtr == 0 || m.nameLen <= 0) return false;
+    let base = m.left;
+    if (base == null || base.kind != NodeKind.Ident || base.namePtr == 0 || base.nameLen <= 0) return false;
+    // Never hoist nullable / optional / raw pointer derefs.
+    if (this.hasIdentInList(this.nullableOrPtrHead, base.namePtr, base.nameLen)) return false;
+    // Base must be immutable across the loop and not address-taken.
+    if (this.hasIdentInList(loopMutatedHead, base.namePtr, base.nameLen)) return false;
+    if (this.hasIdentInList(this.addrTakenHead, base.namePtr, base.nameLen)) return false;
+    // Base must be uniquely visible before the loop (param or uniquely declared local).
+    let isParam = this.hasIdentInList(this.paramHead, base.namePtr, base.nameLen);
+    if (!isParam) {
+      if (!this.isDeclared(base.namePtr, base.nameLen)) return false;
+      if (this.hasIdentInList(this.globalDeclHead, base.namePtr, base.nameLen)) return false;
+      if (this.countNameDeclsInAst(this.curFnBody, base.namePtr, base.nameLen, 0) != 1) return false;
+    } else if (this.countNameDeclsInAst(loopNode, base.namePtr, base.nameLen, 0) > 0) {
+      return false;
+    }
+    // Field must not be assigned or address-taken inside the loop.
+    if (this.bodyAssignsField(loopNode, m.namePtr, m.nameLen, 0)) return false;
+    if (this.bodyTakesAddrOfField(loopNode, m.namePtr, m.nameLen, 0)) return false;
+    // Guarantee non-trapping hoist: unconditional loop condition, known non-null base, or loop runs >= 1 time.
+    if (inUncondCond || mustExecute) return true;
+    if (this.hasIdentInList(this.nonNullBaseHead, base.namePtr, base.nameLen)) return true;
+    if (base.nameLen == 4 && bytesSliceEqual(base.namePtr, 4, "this" as usize, 4)) return true;
+    return false;
+  }
+
+  private loopExecutesAtLeastOnce(loopNode: AstNode): bool {
+    if (loopNode.kind == NodeKind.While) {
+      let c = loopNode.left;
+      return c != null && c.kind == NodeKind.Bool && c.intVal != 0;
+    }
+    if (loopNode.kind == NodeKind.For) {
+      let init = loopNode.extra;
+      let cond = loopNode.left;
+      if (init == null || cond == null || cond.kind != NodeKind.Binary) return false;
+      let idxPtr: usize = 0;
+      let idxLen: i32 = 0;
+      let startVal: i32 = 0;
+      if (init.kind == NodeKind.Let && init.right != null && isConstI32(init.right)) {
+        idxPtr = init.namePtr;
+        idxLen = init.nameLen;
+        startVal = init.right.intVal;
+      } else if (
+        init.kind == NodeKind.Assign &&
+        init.op == TK_EQ &&
+        init.left != null &&
+        init.left.kind == NodeKind.Ident &&
+        init.right != null &&
+        isConstI32(init.right)
+      ) {
+        idxPtr = init.left.namePtr;
+        idxLen = init.left.nameLen;
+        startVal = init.right.intVal;
+      }
+      let cl = cond.left;
+      let cr = cond.right;
+      if (idxLen <= 0 || cl == null || cr == null) return false;
+      if (cl.kind == NodeKind.Ident && cl.nameLen == idxLen && bytesSliceEqual(cl.namePtr, idxLen, idxPtr, idxLen) && isConstI32(cr)) {
+        let lim = cr.intVal;
+        if (cond.op == TK_LT) return startVal < lim;
+        if (cond.op == TK_LTE) return startVal <= lim;
+        if (cond.op == TK_GT) return startVal > lim;
+        if (cond.op == TK_GTE) return startVal >= lim;
+        if (cond.op == TK_NEQ) return startVal != lim;
+      }
+    }
+    return false;
+  }
+
+  private isHoistableLoopExpr(
+    n: AstNode?,
+    loopNode: AstNode,
+    loopMutatedHead: ReadIdent?,
+    loopHasCall: bool,
+    mustExecute: bool,
+    depth: i32
+  ): bool {
+    if (n == null || depth > MAX_OPT_DEPTH) return false;
+    let k = n.kind;
+    if (
+      k == NodeKind.Int ||
+      k == NodeKind.Bool ||
+      k == NodeKind.Float ||
+      k == NodeKind.Null ||
+      k == NodeKind.Ident
+    ) {
+      return true;
+    }
+    if (k == NodeKind.Member) {
+      return this.isHoistableMemberRead(n, loopNode, loopMutatedHead, loopHasCall, false, mustExecute);
+    }
+    if (k == NodeKind.Unary) {
+      let op = n.op;
+      if (op == TK_MINUS || op == TK_PLUS || op == TK_BANG || op == TK_TILDE) {
+        return this.isHoistableLoopExpr(n.left, loopNode, loopMutatedHead, loopHasCall, mustExecute, depth + 1);
+      }
+      return false;
+    }
+    if (k == NodeKind.Binary) {
+      let op = n.op;
+      if (op == TK_SLASH || op == TK_PERCENT) return false;
+      return (
+        this.isHoistableLoopExpr(n.left, loopNode, loopMutatedHead, loopHasCall, mustExecute, depth + 1) &&
+        this.isHoistableLoopExpr(n.right, loopNode, loopMutatedHead, loopHasCall, mustExecute, depth + 1)
+      );
+    }
+    return false;
+  }
+
+  private exprHasMember(n: AstNode?, depth: i32): bool {
+    if (n == null || depth > MAX_OPT_DEPTH) return false;
+    if (n.kind == NodeKind.Member) return true;
+    if (n.left != null && this.exprHasMember(n.left, depth + 1)) return true;
+    if (n.right != null && this.exprHasMember(n.right, depth + 1)) return true;
+    return false;
+  }
+
+  private allBaseIdentsDeclaredBeforeLoop(n: AstNode?, depth: i32): bool {
+    if (n == null || depth > MAX_OPT_DEPTH) return false;
+    let k = n.kind;
+    if (k == NodeKind.Ident) return this.isDeclared(n.namePtr, n.nameLen);
+    if (k == NodeKind.Member) return this.allBaseIdentsDeclaredBeforeLoop(n.left, depth + 1);
+    if (k == NodeKind.Unary) return this.allBaseIdentsDeclaredBeforeLoop(n.left, depth + 1);
+    if (k == NodeKind.Binary) {
+      return (
+        this.allBaseIdentsDeclaredBeforeLoop(n.left, depth + 1) &&
+        this.allBaseIdentsDeclaredBeforeLoop(n.right, depth + 1)
+      );
+    }
+    return true;
+  }
+
+  private makeLicmTempName(): StringView {
+    let pView = StringView.fromCString("__ms_licm_" as usize);
+    let pBytes = pView.data as u8*;
+    let pLen = pView.len as i32;
+    while (true) {
+      let idx = this.licmCounter;
+      this.licmCounter += 1;
+      let digits = alloc(16) as u8*;
+      let tmp = alloc(16) as u8*;
+      let dLen = 0;
+      if (idx == 0) {
+        digits[0] = 48 as u8;
+        dLen = 1;
+      } else {
+        let v = idx;
+        let tLen = 0;
+        while (v > 0) {
+          tmp[tLen] = (48 + (v % 10)) as u8;
+          tLen += 1;
+          v /= 10;
+        }
+        for (let i = 0; i < tLen; i += 1) {
+          digits[i] = tmp[tLen - 1 - i];
+        }
+        dLen = tLen;
+      }
+      let total = pLen + dLen;
+      let buf = alloc((total + 1) as usize) as u8*;
+      for (let i = 0; i < pLen; i += 1) {
+        buf[i] = pBytes[i];
+      }
+      for (let i = 0; i < dLen; i += 1) {
+        buf[pLen + i] = digits[i];
+      }
+      buf[total] = 0 as u8;
+      let namePtr = buf as usize;
+      if (
+        !this.hasIdentInList(this.topDeclHead, namePtr, total) &&
+        !this.hasIdentInList(this.paramHead, namePtr, total) &&
+        this.countNameDeclsInAst(this.curFnBody, namePtr, total, 0) == 0
+      ) {
+        return StringView.new(namePtr, total as isize);
+      }
+    }
+  }
+
+  private findLicmEntry(head: LicmFieldEntry?, basePtr: usize, baseLen: i32, fieldPtr: usize, fieldLen: i32): LicmFieldEntry? {
+    let cur = head;
+    while (cur != null) {
+      if (
+        cur.baseLen == baseLen &&
+        cur.fieldLen == fieldLen &&
+        bytesSliceEqual(cur.basePtr, baseLen, basePtr, baseLen) &&
+        bytesSliceEqual(cur.fieldPtr, fieldLen, fieldPtr, fieldLen)
+      ) {
+        return cur;
+      }
+      cur = cur.next;
+    }
+    return null;
+  }
+
+  private collectHoistableMembersInNode(
+    n: AstNode?,
+    loopNode: AstNode,
+    loopMutatedHead: ReadIdent?,
+    loopHasCall: bool,
+    inUncondCond: bool,
+    mustExecute: bool,
+    entries: LicmFieldEntry?,
+    depth: i32
+  ): LicmFieldEntry? {
+    if (n == null || depth > MAX_OPT_DEPTH) return entries;
+    let out = entries;
+    let k = n.kind;
+    if (k == NodeKind.TypeNamed || k == NodeKind.Param || k == NodeKind.Lambda) return out;
+    if (k == NodeKind.Member) {
+      if (this.isHoistableMemberRead(n, loopNode, loopMutatedHead, loopHasCall, inUncondCond, mustExecute)) {
+        let base = n.left;
+        if (base != null && base.kind == NodeKind.Ident) {
+          if (this.findLicmEntry(out, base.namePtr, base.nameLen, n.namePtr, n.nameLen) == null) {
+            let tmp = this.makeLicmTempName();
+            out = LicmFieldEntry {
+              basePtr: base.namePtr,
+              baseLen: base.nameLen,
+              fieldPtr: n.namePtr,
+              fieldLen: n.nameLen,
+              tempPtr: tmp.data as usize,
+              tempLen: tmp.len as i32,
+              next: out,
+            };
+          }
+        }
+      }
+      return out;
+    }
+    if (k == NodeKind.Assign) {
+      // Only scan RHS and index expressions on LHS (never direct LHS member target).
+      let lhs = n.left;
+      if (lhs != null && lhs.kind == NodeKind.Index) {
+        out = this.collectHoistableMembersInNode(lhs.right, loopNode, loopMutatedHead, loopHasCall, false, mustExecute, out, depth + 1);
+      }
+      out = this.collectHoistableMembersInNode(n.right, loopNode, loopMutatedHead, loopHasCall, false, mustExecute, out, depth + 1);
+      return out;
+    }
+    if (k == NodeKind.Unary) {
+      if (n.op == TK_AMP || n.op == TK_PLUSPLUS || n.op == TK_MINUSMINUS) return out;
+      return this.collectHoistableMembersInNode(n.left, loopNode, loopMutatedHead, loopHasCall, inUncondCond, mustExecute, out, depth + 1);
+    }
+    if (k == NodeKind.Binary) {
+      let isShortCircuit = n.op == TK_ANDAND || n.op == TK_OROR;
+      out = this.collectHoistableMembersInNode(n.left, loopNode, loopMutatedHead, loopHasCall, inUncondCond, mustExecute, out, depth + 1);
+      out = this.collectHoistableMembersInNode(
+        n.right,
+        loopNode,
+        loopMutatedHead,
+        loopHasCall,
+        inUncondCond && !isShortCircuit,
+        mustExecute && !isShortCircuit,
+        out,
+        depth + 1
+      );
+      return out;
+    }
+    if (k == NodeKind.Ternary) {
+      out = this.collectHoistableMembersInNode(n.left, loopNode, loopMutatedHead, loopHasCall, inUncondCond, mustExecute, out, depth + 1);
+      out = this.collectHoistableMembersInNode(n.right, loopNode, loopMutatedHead, loopHasCall, false, false, out, depth + 1);
+      out = this.collectHoistableMembersInNode(n.extra, loopNode, loopMutatedHead, loopHasCall, false, false, out, depth + 1);
+      return out;
+    }
+    if (k == NodeKind.If) {
+      out = this.collectHoistableMembersInNode(n.left, loopNode, loopMutatedHead, loopHasCall, false, mustExecute, out, depth + 1);
+      out = this.collectHoistableMembersInNode(n.right, loopNode, loopMutatedHead, loopHasCall, false, false, out, depth + 1);
+      out = this.collectHoistableMembersInNode(n.extra, loopNode, loopMutatedHead, loopHasCall, false, false, out, depth + 1);
+      return out;
+    }
+    if (k == NodeKind.Call) {
+      // Never hoist callee member (`s.push(...)`), only args.
+      let arg = n.firstChild;
+      while (arg != null) {
+        if (arg.kind == NodeKind.Prop) {
+          out = this.collectHoistableMembersInNode(arg.right, loopNode, loopMutatedHead, loopHasCall, false, false, out, depth + 1);
+        } else {
+          out = this.collectHoistableMembersInNode(arg, loopNode, loopMutatedHead, loopHasCall, false, false, out, depth + 1);
+        }
+        arg = arg.next;
+      }
+      return out;
+    }
+    if (k == NodeKind.Block) {
+      let seqMustExec = mustExecute;
+      let sc = n.firstChild;
+      while (sc != null) {
+        out = this.collectHoistableMembersInNode(sc, loopNode, loopMutatedHead, loopHasCall, false, seqMustExec, out, depth + 1);
+        let sk = sc.kind;
+        if (
+          sk == NodeKind.If ||
+          sk == NodeKind.While ||
+          sk == NodeKind.For ||
+          sk == NodeKind.ForIn ||
+          sk == NodeKind.Match ||
+          sk == NodeKind.Try ||
+          sk == NodeKind.Return ||
+          sk == NodeKind.Throw ||
+          sk == NodeKind.Break ||
+          sk == NodeKind.Continue ||
+          sk == NodeKind.Jump
+        ) {
+          seqMustExec = false;
+        }
+        sc = sc.next;
+      }
+      return out;
+    }
+    if (n.left != null) out = this.collectHoistableMembersInNode(n.left, loopNode, loopMutatedHead, loopHasCall, false, mustExecute, out, depth + 1);
+    if (n.right != null) out = this.collectHoistableMembersInNode(n.right, loopNode, loopMutatedHead, loopHasCall, false, mustExecute, out, depth + 1);
+    let ch = n.firstChild;
+    while (ch != null) {
+      out = this.collectHoistableMembersInNode(ch, loopNode, loopMutatedHead, loopHasCall, false, mustExecute, out, depth + 1);
+      ch = ch.next;
+    }
+    return out;
+  }
+
+  private replaceHoistedMembersInNode(n: AstNode?, entries: LicmFieldEntry?, depth: i32): void {
+    if (n == null || entries == null || depth > MAX_OPT_DEPTH) return;
+    let k = n.kind;
+    if (k == NodeKind.TypeNamed || k == NodeKind.Param || k == NodeKind.Lambda) return;
+    if (k == NodeKind.Member) {
+      let base = n.left;
+      if (base != null && base.kind == NodeKind.Ident) {
+        let e = this.findLicmEntry(entries, base.namePtr, base.nameLen, n.namePtr, n.nameLen);
+        if (e != null) {
+          setIdentInPlace(n, e.tempPtr, e.tempLen);
+          return;
+        }
+      }
+      return;
+    }
+    if (k == NodeKind.Assign) {
+      let lhs = n.left;
+      if (lhs != null && lhs.kind == NodeKind.Index) {
+        this.replaceHoistedMembersInNode(lhs.right, entries, depth + 1);
+      }
+      this.replaceHoistedMembersInNode(n.right, entries, depth + 1);
+      return;
+    }
+    if (k == NodeKind.Unary) {
+      if (n.op == TK_AMP || n.op == TK_PLUSPLUS || n.op == TK_MINUSMINUS) return;
+      this.replaceHoistedMembersInNode(n.left, entries, depth + 1);
+      return;
+    }
+    if (k == NodeKind.Call) {
+      let arg = n.firstChild;
+      while (arg != null) {
+        if (arg.kind == NodeKind.Prop) {
+          this.replaceHoistedMembersInNode(arg.right, entries, depth + 1);
+        } else {
+          this.replaceHoistedMembersInNode(arg, entries, depth + 1);
+        }
+        arg = arg.next;
+      }
+      return;
+    }
+    if (n.left != null) this.replaceHoistedMembersInNode(n.left, entries, depth + 1);
+    if (n.right != null) this.replaceHoistedMembersInNode(n.right, entries, depth + 1);
+    if (
+      k != NodeKind.OptMember &&
+      k != NodeKind.PathRec &&
+      k != NodeKind.PathInv &&
+      k != NodeKind.NewExpr &&
+      k != NodeKind.DeleteStmt
+    ) {
+      let ex = n.extra;
+      while (ex != null) {
+        this.replaceHoistedMembersInNode(ex, entries, depth + 1);
+        ex = ex.next;
+      }
+    }
+    let ch = n.firstChild;
+    while (ch != null) {
+      this.replaceHoistedMembersInNode(ch, entries, depth + 1);
+      ch = ch.next;
+    }
   }
 
   private countPatternNameDecls(pat: AstNode?, namePtr: usize, nameLen: i32, depth: i32): i32 {
@@ -2238,7 +2928,7 @@ class OptPass {
     if (k == NodeKind.TypeNamed) return 0;
     let cnt = 0;
     if (k == NodeKind.Let) {
-      if (node.op != 0) {
+      if (isDestructureLet(node)) {
         let pat = node.firstChild;
         while (pat != null) {
           if (pat.kind == NodeKind.Ident && pat.nameLen == nameLen && bytesSliceEqual(pat.namePtr, pat.nameLen, namePtr, nameLen)) {
@@ -2308,27 +2998,35 @@ class OptPass {
 
   private canHoistLoopLet(
     lc: AstNode,
+    loopNode: AstNode,
     loopMutatedHead: ReadIdent?,
     hoistedHead: ReadIdent?,
-    loopHasCall: bool
+    blockedHead: ReadIdent?,
+    loopHasCall: bool,
+    mustExecute: bool
   ): bool {
-    if (lc.op != 0 || lc.extra != null) return false;
+    if (isDestructureLet(lc) || isOwnedLet(lc) || lc.extra != null) return false;
     if (lc.namePtr == 0 || lc.nameLen <= 0) return false;
     if (this.isMutated(lc.namePtr, lc.nameLen)) return false;
     let rhs = lc.right;
-    if (rhs == null || !isPureExpr(rhs, 0)) return false;
-    if (!this.allIdentsDeclared(rhs, 0)) return false;
-    if (rhs.kind == NodeKind.Binary) {
-      let bh = this.inferExprTypeHint(rhs, this.fnTypeHints, 0);
-      if (bh == HINT_OTHER || bh == HINT_UNKNOWN) {
-        return false;
+    if (rhs == null || !this.isHoistableLoopExpr(rhs, loopNode, loopMutatedHead, loopHasCall, mustExecute, 0)) return false;
+    if (!this.allBaseIdentsDeclaredBeforeLoop(rhs, 0)) return false;
+    if (!this.exprHasMember(rhs, 0)) {
+      if (rhs.kind == NodeKind.Binary) {
+        let bh = this.inferExprTypeHint(rhs, this.fnTypeHints, 0);
+        if (bh == HINT_OTHER || bh == HINT_UNKNOWN) {
+          return false;
+        }
       }
-    }
-    if (rhs.kind == NodeKind.Unary && rhs.op != TK_BANG) {
-      let lh = this.inferExprTypeHint(rhs.left, this.fnTypeHints, 0);
-      if (lh == HINT_BOOL || lh == HINT_OTHER || lh == HINT_UNKNOWN) return false;
+      if (rhs.kind == NodeKind.Unary && rhs.op != TK_BANG) {
+        let lh = this.inferExprTypeHint(rhs.left, this.fnTypeHints, 0);
+        if (lh == HINT_BOOL || lh == HINT_OTHER || lh == HINT_UNKNOWN) return false;
+      }
+    } else if (loopHasCall) {
+      return false;
     }
     if (this.exprReadsAnyInList(rhs, loopMutatedHead, hoistedHead, 0)) return false;
+    if (this.exprReadsAnyInList(rhs, blockedHead, null, 0)) return false;
     if (this.exprReadsAnyInList(rhs, this.addrTakenHead, null, 0)) return false;
     if (loopHasCall && this.exprReadsAnyInList(rhs, this.globalDeclHead, null, 0)) return false;
     if (this.hasIdentInList(this.topDeclHead, lc.namePtr, lc.nameLen)) return false;
@@ -2352,28 +3050,30 @@ class OptPass {
       while (c != null) {
         let nxt = c.next;
         if (c.kind == NodeKind.While || c.kind == NodeKind.For) {
+          let loopMutatedHead: ReadIdent? = null;
+          if (c.kind == NodeKind.While) {
+            loopMutatedHead = this.scanLoopMutated(c.left, loopMutatedHead, 0);
+            loopMutatedHead = this.scanLoopMutated(c.right, loopMutatedHead, 0);
+          } else {
+            loopMutatedHead = this.scanLoopMutated(c.extra, loopMutatedHead, 0);
+            loopMutatedHead = this.scanLoopMutated(c.left, loopMutatedHead, 0);
+            loopMutatedHead = this.scanLoopMutated(c.right, loopMutatedHead, 0);
+            loopMutatedHead = this.scanLoopMutated(c.firstChild, loopMutatedHead, 0);
+          }
+          let loopHasCall = nodeHasCall(c, 0);
+          let mustExec = this.loopExecutesAtLeastOnce(c);
           let loopBody = c.right if c.kind == NodeKind.While else c.firstChild;
           if (loopBody != null && loopBody.kind == NodeKind.Block && loopBody.firstChild != null) {
-            let loopMutatedHead: ReadIdent? = null;
-            if (c.kind == NodeKind.While) {
-              loopMutatedHead = this.scanLoopMutated(c.left, loopMutatedHead, 0);
-              loopMutatedHead = this.scanLoopMutated(c.right, loopMutatedHead, 0);
-            } else {
-              loopMutatedHead = this.scanLoopMutated(c.extra, loopMutatedHead, 0);
-              loopMutatedHead = this.scanLoopMutated(c.left, loopMutatedHead, 0);
-              loopMutatedHead = this.scanLoopMutated(c.right, loopMutatedHead, 0);
-              loopMutatedHead = this.scanLoopMutated(c.firstChild, loopMutatedHead, 0);
-            }
-            let loopHasCall = nodeHasCall(c, 0);
             let hoistedHead: ReadIdent? = null;
+            let blockedHead: ReadIdent? = null;
             let prevLc: AstNode? = null;
             let lc: AstNode? = loopBody.firstChild;
             while (lc != null) {
-              if (lc.kind != NodeKind.Let || lc.op != 0 || lc.extra != null || lc.right == null || !isPureExpr(lc.right, 0)) {
+              if (lc.kind != NodeKind.Let || isDestructureLet(lc) || isOwnedLet(lc) || lc.extra != null || lc.right == null) {
                 break;
               }
               let nextLc = lc.next;
-              if (this.canHoistLoopLet(lc, loopMutatedHead, hoistedHead, loopHasCall)) {
+              if (this.canHoistLoopLet(lc, c, loopMutatedHead, hoistedHead, blockedHead, loopHasCall, mustExec)) {
                 if (prevLc == null) {
                   loopBody.firstChild = nextLc;
                 } else {
@@ -2389,8 +3089,45 @@ class OptPass {
                 hoistedHead = this.addIdentUnique(hoistedHead, lc.namePtr, lc.nameLen);
                 lc = nextLc;
               } else {
+                blockedHead = this.addIdentUnique(blockedHead, lc.namePtr, lc.nameLen);
                 prevLc = lc;
                 lc = nextLc;
+              }
+            }
+          }
+          // Phase 2: hoist inline invariant `.len` and immutable struct field reads.
+          if (!loopHasCall) {
+            let entries: LicmFieldEntry? = null;
+            entries = this.collectHoistableMembersInNode(c.left, c, loopMutatedHead, loopHasCall, true, true, entries, 0);
+            if (c.kind == NodeKind.While) {
+              entries = this.collectHoistableMembersInNode(c.right, c, loopMutatedHead, loopHasCall, false, mustExec, entries, 0);
+            } else {
+              entries = this.collectHoistableMembersInNode(c.right, c, loopMutatedHead, loopHasCall, false, mustExec, entries, 0);
+              entries = this.collectHoistableMembersInNode(c.firstChild, c, loopMutatedHead, loopHasCall, false, mustExec, entries, 0);
+            }
+            if (entries != null) {
+              // Emit hoisted `let __ms_licm_N = base.field;` statements immediately before loop `c`.
+              let e: LicmFieldEntry? = entries;
+              while (e != null) {
+                let baseNode = makeIdent(e.basePtr, e.baseLen, c.line, c.col);
+                let memNode = makeMember(baseNode, e.fieldPtr, e.fieldLen, c.line, c.col);
+                let letNode = makeLet(e.tempPtr, e.tempLen, memNode, c.line, c.col);
+                letNode.next = c;
+                if (prev == null) {
+                  node.firstChild = letNode;
+                } else {
+                  prev.next = letNode;
+                }
+                prev = letNode;
+                this.addDeclared(e.tempPtr, e.tempLen);
+                e = e.next;
+              }
+              this.replaceHoistedMembersInNode(c.left, entries, 0);
+              if (c.kind == NodeKind.While) {
+                this.replaceHoistedMembersInNode(c.right, entries, 0);
+              } else {
+                this.replaceHoistedMembersInNode(c.right, entries, 0);
+                this.replaceHoistedMembersInNode(c.firstChild, entries, 0);
               }
             }
           }
@@ -2897,32 +3634,34 @@ class OptPass {
     }
     if (k == NodeKind.Block) {
       let prev: AstNode? = null;
+      let prevWhileInit: AstNode? = null;
       let curAliases: LenAlias? = lenAliases;
       let c = node.firstChild;
       while (c != null) {
-        if (c.kind == NodeKind.While && prev != null && c.right != null && c.right.kind == NodeKind.Block) {
+        if (c.kind == NodeKind.While && prevWhileInit != null && c.right != null && c.right.kind == NodeKind.Block) {
           let wBody = c.right;
+          let initNode = prevWhileInit;
           let idxPtr: usize = 0;
           let idxLen: i32 = 0;
           let startVal: i32 = 0;
-          if (prev.kind == NodeKind.Let && prev.right != null && isConstI32(prev.right) && prev.right.intVal >= 0) {
-            idxPtr = prev.namePtr;
-            idxLen = prev.nameLen;
-            startVal = prev.right.intVal;
+          if (initNode.kind == NodeKind.Let && initNode.right != null && isConstI32(initNode.right) && initNode.right.intVal >= 0) {
+            idxPtr = initNode.namePtr;
+            idxLen = initNode.nameLen;
+            startVal = initNode.right.intVal;
           } else if (
-            prev.kind == NodeKind.ExprStmt &&
-            prev.left != null &&
-            prev.left.kind == NodeKind.Assign &&
-            prev.left.op == TK_EQ &&
-            prev.left.left != null &&
-            prev.left.left.kind == NodeKind.Ident &&
-            prev.left.right != null &&
-            isConstI32(prev.left.right) &&
-            prev.left.right.intVal >= 0
+            initNode.kind == NodeKind.ExprStmt &&
+            initNode.left != null &&
+            initNode.left.kind == NodeKind.Assign &&
+            initNode.left.op == TK_EQ &&
+            initNode.left.left != null &&
+            initNode.left.left.kind == NodeKind.Ident &&
+            initNode.left.right != null &&
+            isConstI32(initNode.left.right) &&
+            initNode.left.right.intVal >= 0
           ) {
-            idxPtr = prev.left.left.namePtr;
-            idxLen = prev.left.left.nameLen;
-            startVal = prev.left.right.intVal;
+            idxPtr = initNode.left.left.namePtr;
+            idxLen = initNode.left.left.nameLen;
+            startVal = initNode.left.right.intVal;
           }
           if (idxLen > 0) {
             let lastStmt: AstNode? = null;
@@ -2963,7 +3702,8 @@ class OptPass {
         curAliases = this.invalidateLenAliasesForStmt(c, curAliases);
         if (
           c.kind == NodeKind.Let &&
-          c.op == 0 &&
+          !isDestructureLet(c) &&
+          !isOwnedLet(c) &&
           c.extra == null &&
           c.namePtr != 0 &&
           c.nameLen > 0 &&
@@ -2985,6 +3725,51 @@ class OptPass {
             };
           }
         }
+        // Track preceding `let i = c;` / `i = c;` across hoisted pure `let` bindings (e.g. `let __ms_licm_0 = s.len;`).
+        let cRight = c.right;
+        if (c.kind == NodeKind.Let && cRight != null && isConstI32(cRight) && cRight.intVal >= 0) {
+          prevWhileInit = c;
+        } else if (
+          c.kind == NodeKind.ExprStmt &&
+          c.left != null &&
+          c.left.kind == NodeKind.Assign &&
+          c.left.op == TK_EQ &&
+          c.left.left != null &&
+          c.left.left.kind == NodeKind.Ident &&
+          c.left.right != null &&
+          isConstI32(c.left.right) &&
+          c.left.right.intVal >= 0
+        ) {
+          prevWhileInit = c;
+        } else if (
+          c.kind == NodeKind.Let &&
+          !isDestructureLet(c) &&
+          !isOwnedLet(c) &&
+          c.extra == null &&
+          cRight != null &&
+          (
+            isPureExpr(cRight, 0) ||
+            (cRight.kind == NodeKind.Member && cRight.left != null && cRight.left.kind == NodeKind.Ident)
+          )
+        ) {
+          // Preserve `prevWhileInit` unless this let shadows the index variable.
+          if (prevWhileInit != null) {
+            let initPtr: usize = 0;
+            let initLen: i32 = 0;
+            if (prevWhileInit.kind == NodeKind.Let) {
+              initPtr = prevWhileInit.namePtr;
+              initLen = prevWhileInit.nameLen;
+            } else if (prevWhileInit.left != null && prevWhileInit.left.left != null) {
+              initPtr = prevWhileInit.left.left.namePtr;
+              initLen = prevWhileInit.left.left.nameLen;
+            }
+            if (initLen > 0 && c.nameLen == initLen && bytesSliceEqual(c.namePtr, initLen, initPtr, initLen)) {
+              prevWhileInit = null;
+            }
+          }
+        } else {
+          prevWhileInit = null;
+        }
         prev = c;
         c = c.next;
       }
@@ -3001,6 +3786,540 @@ class OptPass {
     }
   }
 
+  private collectAllDeclsInNode(node: AstNode?, head: ReadIdent?, depth: i32): ReadIdent? {
+    if (node == null || depth > MAX_OPT_DEPTH) return head;
+    let out = head;
+    let k = node.kind;
+    if (k == NodeKind.TypeNamed || k == NodeKind.Param) return out;
+    if (k == NodeKind.Let) {
+      if (isDestructureLet(node)) {
+        out = this.collectPatternIdents(node.firstChild, out, depth + 1);
+      } else {
+        out = this.addIdentUnique(out, node.namePtr, node.nameLen);
+      }
+    } else if (k == NodeKind.ForIn) {
+      out = this.addIdentUnique(out, node.namePtr, node.nameLen);
+      if (node.op != 0) {
+        out = this.collectPatternIdents(node.firstChild, out, depth + 1);
+      }
+    } else if (k == NodeKind.Try && node.right != null) {
+      out = this.addIdentUnique(out, node.namePtr, node.nameLen);
+    } else if (k == NodeKind.Match) {
+      let arm = node.firstChild;
+      while (arm != null) {
+        out = this.collectPatternIdents(arm.left, out, depth + 1);
+        arm = arm.next;
+      }
+    } else if (k == NodeKind.Lambda) {
+      let p = node.firstChild;
+      while (p != null) {
+        if (p.kind == NodeKind.Param) out = this.addIdentUnique(out, p.namePtr, p.nameLen);
+        p = p.next;
+      }
+    }
+    if (node.left != null) out = this.collectAllDeclsInNode(node.left, out, depth + 1);
+    if (node.right != null) out = this.collectAllDeclsInNode(node.right, out, depth + 1);
+    if (
+      k != NodeKind.Call &&
+      k != NodeKind.Member &&
+      k != NodeKind.OptMember &&
+      k != NodeKind.PathRec &&
+      k != NodeKind.PathInv &&
+      k != NodeKind.NewExpr &&
+      k != NodeKind.DeleteStmt
+    ) {
+      let ex = node.extra;
+      while (ex != null) {
+        out = this.collectAllDeclsInNode(ex, out, depth + 1);
+        ex = ex.next;
+      }
+    }
+    let ch = node.firstChild;
+    while (ch != null) {
+      out = this.collectAllDeclsInNode(ch, out, depth + 1);
+      ch = ch.next;
+    }
+    return out;
+  }
+
+  private scanLambdaCaptures(node: AstNode?, localScope: ReadIdent?, depth: i32): void {
+    if (node == null || depth > MAX_OPT_DEPTH) return;
+    let k = node.kind;
+    if (k == NodeKind.TypeNamed || k == NodeKind.Param) return;
+    if (k == NodeKind.Ident) {
+      if (!this.hasIdentInList(localScope, node.namePtr, node.nameLen)) {
+        this.capturedHead = this.addIdentUnique(this.capturedHead, node.namePtr, node.nameLen);
+      }
+      return;
+    }
+    if (k == NodeKind.Let) {
+      if (node.right != null) this.scanLambdaCaptures(node.right, localScope, depth + 1);
+      return;
+    }
+    if (k == NodeKind.ForIn) {
+      if (node.left != null) this.scanLambdaCaptures(node.left, localScope, depth + 1);
+      if (node.right != null) this.scanLambdaCaptures(node.right, localScope, depth + 1);
+      return;
+    }
+    if (k == NodeKind.Lambda) {
+      let inner = localScope;
+      let p = node.firstChild;
+      while (p != null) {
+        if (p.kind == NodeKind.Param) inner = this.addIdentUnique(inner, p.namePtr, p.nameLen);
+        p = p.next;
+      }
+      inner = this.collectAllDeclsInNode(node.right, inner, depth + 1);
+      if (node.right != null) this.scanLambdaCaptures(node.right, inner, depth + 1);
+      return;
+    }
+    if (node.left != null) this.scanLambdaCaptures(node.left, localScope, depth + 1);
+    if (node.right != null) this.scanLambdaCaptures(node.right, localScope, depth + 1);
+    if (
+      k != NodeKind.Call &&
+      k != NodeKind.Member &&
+      k != NodeKind.OptMember &&
+      k != NodeKind.PathRec &&
+      k != NodeKind.PathInv &&
+      k != NodeKind.NewExpr &&
+      k != NodeKind.DeleteStmt
+    ) {
+      let ex = node.extra;
+      while (ex != null) {
+        this.scanLambdaCaptures(ex, localScope, depth + 1);
+        ex = ex.next;
+      }
+    }
+    let ch = node.firstChild;
+    while (ch != null) {
+      this.scanLambdaCaptures(ch, localScope, depth + 1);
+      ch = ch.next;
+    }
+  }
+
+  private findLambdasForCapture(node: AstNode?, depth: i32): void {
+    if (node == null || depth > MAX_OPT_DEPTH) return;
+    let k = node.kind;
+    if (k == NodeKind.TypeNamed || k == NodeKind.Param) return;
+    if (k == NodeKind.Lambda) {
+      let inner: ReadIdent? = null;
+      let p = node.firstChild;
+      while (p != null) {
+        if (p.kind == NodeKind.Param) inner = this.addIdentUnique(inner, p.namePtr, p.nameLen);
+        p = p.next;
+      }
+      inner = this.collectAllDeclsInNode(node.right, inner, depth + 1);
+      if (node.right != null) this.scanLambdaCaptures(node.right, inner, depth + 1);
+      return;
+    }
+    if (node.left != null) this.findLambdasForCapture(node.left, depth + 1);
+    if (node.right != null) this.findLambdasForCapture(node.right, depth + 1);
+    if (
+      k != NodeKind.Call &&
+      k != NodeKind.Member &&
+      k != NodeKind.OptMember &&
+      k != NodeKind.PathRec &&
+      k != NodeKind.PathInv &&
+      k != NodeKind.NewExpr &&
+      k != NodeKind.DeleteStmt
+    ) {
+      let ex = node.extra;
+      while (ex != null) {
+        this.findLambdasForCapture(ex, depth + 1);
+        ex = ex.next;
+      }
+    }
+    let ch = node.firstChild;
+    while (ch != null) {
+      this.findLambdasForCapture(ch, depth + 1);
+      ch = ch.next;
+    }
+  }
+
+  private scanGlobalMutationsNode(node: AstNode?, localScope: ReadIdent?, depth: i32): void {
+    if (node == null || depth > MAX_OPT_DEPTH) return;
+    let k = node.kind;
+    if (k == NodeKind.TypeNamed || k == NodeKind.Param) return;
+    if (k == NodeKind.Assign) {
+      let cur = node.left;
+      let steps = 0;
+      while (cur != null && steps < 64) {
+        if (cur.kind == NodeKind.Ident) {
+          if (
+            this.hasIdentInList(this.globalDeclHead, cur.namePtr, cur.nameLen) &&
+            !this.hasIdentInList(localScope, cur.namePtr, cur.nameLen)
+          ) {
+            this.mutatedGlobalHead = this.addIdentUnique(this.mutatedGlobalHead, cur.namePtr, cur.nameLen);
+          }
+          break;
+        }
+        if (
+          cur.kind == NodeKind.Member ||
+          cur.kind == NodeKind.OptMember ||
+          cur.kind == NodeKind.Index ||
+          (cur.kind == NodeKind.Unary && cur.op == TK_STAR)
+        ) {
+          cur = cur.left;
+          steps += 1;
+        } else {
+          break;
+        }
+      }
+    } else if (k == NodeKind.Unary && (node.op == TK_AMP || node.op == TK_PLUSPLUS || node.op == TK_MINUSMINUS)) {
+      let cur = node.left;
+      let steps = 0;
+      while (cur != null && steps < 64) {
+        if (cur.kind == NodeKind.Ident) {
+          if (
+            this.hasIdentInList(this.globalDeclHead, cur.namePtr, cur.nameLen) &&
+            !this.hasIdentInList(localScope, cur.namePtr, cur.nameLen)
+          ) {
+            this.mutatedGlobalHead = this.addIdentUnique(this.mutatedGlobalHead, cur.namePtr, cur.nameLen);
+            if (node.op == TK_AMP) {
+              this.addrTakenGlobalHead = this.addIdentUnique(this.addrTakenGlobalHead, cur.namePtr, cur.nameLen);
+            }
+          }
+          break;
+        }
+        if (
+          cur.kind == NodeKind.Member ||
+          cur.kind == NodeKind.OptMember ||
+          cur.kind == NodeKind.Index ||
+          (cur.kind == NodeKind.Unary && cur.op == TK_STAR)
+        ) {
+          cur = cur.left;
+          steps += 1;
+        } else {
+          break;
+        }
+      }
+    }
+    if (node.left != null) this.scanGlobalMutationsNode(node.left, localScope, depth + 1);
+    if (node.right != null) this.scanGlobalMutationsNode(node.right, localScope, depth + 1);
+    if (
+      k != NodeKind.Call &&
+      k != NodeKind.Member &&
+      k != NodeKind.OptMember &&
+      k != NodeKind.PathRec &&
+      k != NodeKind.PathInv &&
+      k != NodeKind.NewExpr &&
+      k != NodeKind.DeleteStmt
+    ) {
+      let ex = node.extra;
+      while (ex != null) {
+        this.scanGlobalMutationsNode(ex, localScope, depth + 1);
+        ex = ex.next;
+      }
+    }
+    let ch = node.firstChild;
+    while (ch != null) {
+      this.scanGlobalMutationsNode(ch, localScope, depth + 1);
+      ch = ch.next;
+    }
+  }
+
+  private scanAllGlobalMutations(): void {
+    this.mutatedGlobalHead = null;
+    this.addrTakenGlobalHead = null;
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      let d = cur;
+      if (d.kind == NodeKind.Fn && d.right != null && (d.op & DECL_FLAG_DECLARE) == 0) {
+        let localScope: ReadIdent? = null;
+        let p = d.firstChild;
+        while (p != null) {
+          if (p.kind == NodeKind.Param) {
+            localScope = this.addIdentUnique(localScope, p.namePtr, p.nameLen);
+          }
+          p = p.next;
+        }
+        localScope = this.collectAllDeclsInNode(d.right, localScope, 0);
+        this.scanGlobalMutationsNode(d.right, localScope, 0);
+      } else if (d.kind == NodeKind.GlobalLet && d.right != null) {
+        this.scanGlobalMutationsNode(d.right, null, 0);
+      } else if (d.kind == NodeKind.ExprStmt && d.left != null) {
+        this.scanGlobalMutationsNode(d.left, null, 0);
+      }
+      cur = d.next;
+    }
+  }
+
+  private findConstArray(namePtr: usize, nameLen: i32): ConstArrayBinding? {
+    let cur = this.constGlobalArrays;
+    while (cur != null) {
+      if (cur.len == nameLen && bytesSliceEqual(cur.ptr, cur.len, namePtr, nameLen)) {
+        return cur;
+      }
+      cur = cur.next;
+    }
+    return null;
+  }
+
+  private tryFoldConstArrayIndex(n: AstNode, bindings: ConstBinding?): bool {
+    if (n.kind != NodeKind.Index) return false;
+    let base = n.left;
+    let idxNode = n.right;
+    if (base == null || base.kind != NodeKind.Ident || idxNode == null || !isConstI32(idxNode)) return false;
+    let lb = this.findBinding(bindings, base.namePtr, base.nameLen);
+    if (lb != null && lb.isLocal != 0) return false;
+    let arrEntry = this.findConstArray(base.namePtr, base.nameLen);
+    if (arrEntry == null) return false;
+    let idx = idxNode.intVal;
+    if (idx < 0 || idx >= arrEntry.elemCount) return false;
+    let cur = arrEntry.arrNode.firstChild;
+    let i = 0;
+    while (cur != null && i < idx) {
+      cur = cur.next;
+      i += 1;
+    }
+    if (cur == null) return false;
+    if (isConstI32(cur)) {
+      setIntInPlace(n, cur.intVal);
+      return true;
+    }
+    if (cur.kind == NodeKind.Bool) {
+      setBoolInPlace(n, cur.intVal);
+      return true;
+    }
+    if (arrEntry.allowFloat != 0 && cur.kind == NodeKind.Float && isFiniteF64(cur.floatVal)) {
+      setFloatInPlace(n, cur.floatVal);
+      return true;
+    }
+    return false;
+  }
+
+  private evalConstExpr(
+    n: AstNode?,
+    constBindings: ConstBinding?,
+    allowFloat: bool,
+    depth: i32
+  ): bool {
+    if (n == null || depth > MAX_OPT_DEPTH) return false;
+    let k = n.kind;
+    if (k == NodeKind.Int) return isConstI32(n);
+    if (k == NodeKind.Bool) return true;
+    if (k == NodeKind.Float) return allowFloat && n.resolvedType != TY_F32 && isFiniteF64(n.floatVal);
+    if (k == NodeKind.Ident) {
+      let b = this.findConst(constBindings, n.namePtr, n.nameLen);
+      if (b == null) return false;
+      if (b.kind == CONST_INT) {
+        setIntInPlace(n, b.intVal);
+        return true;
+      }
+      if (b.kind == CONST_BOOL) {
+        setBoolInPlace(n, b.intVal);
+        return true;
+      }
+      if (b.kind == CONST_FLOAT && allowFloat && isFiniteF64(b.floatVal)) {
+        setFloatInPlace(n, b.floatVal);
+        return true;
+      }
+      return false;
+    }
+    if (k == NodeKind.Unary) {
+      let op = n.op;
+      if (op != TK_MINUS && op != TK_PLUS && op != TK_TILDE && op != TK_BANG) return false;
+      if (n.left == null) return false;
+      let changed = this.evalConstExpr(n.left, constBindings, allowFloat, depth + 1);
+      let prevKind = n.kind;
+      this.foldUnary(n, allowFloat && n.resolvedType != TY_F32);
+      return changed || n.kind != prevKind;
+    }
+    if (k == NodeKind.Binary) {
+      let op = n.op;
+      if (n.left == null || n.right == null) return false;
+      let changedL = this.evalConstExpr(n.left, constBindings, allowFloat, depth + 1);
+      let ln = n.left;
+      if (ln != null && ln.kind == NodeKind.Bool) {
+        if (op == TK_ANDAND && ln.intVal == 0 && !exprHasCallOrAssign(n.right, 0)) {
+          setBoolInPlace(n, 0);
+          return true;
+        }
+        if (op == TK_OROR && ln.intVal != 0 && !exprHasCallOrAssign(n.right, 0)) {
+          setBoolInPlace(n, 1);
+          return true;
+        }
+      }
+      let changedR = this.evalConstExpr(n.right, constBindings, allowFloat, depth + 1);
+      let prevKind = n.kind;
+      this.foldBinary(n, allowFloat && n.resolvedType != TY_F32);
+      return changedL || changedR || n.kind != prevKind;
+    }
+    if (k == NodeKind.Ternary) {
+      if (n.left == null) return false;
+      let changedC = this.evalConstExpr(n.left, constBindings, allowFloat, depth + 1);
+      let cond = n.left;
+      if (cond != null && cond.kind == NodeKind.Bool) {
+        let chosen = n.right if cond.intVal != 0 else n.extra;
+        if (chosen != null) {
+          this.evalConstExpr(chosen, constBindings, allowFloat, depth + 1);
+          replaceNodeInPlacePreserveNext(n, chosen);
+          return true;
+        }
+      }
+      return changedC;
+    }
+    if (k == NodeKind.Index) {
+      if (n.right != null) {
+        this.evalConstExpr(n.right, constBindings, false, depth + 1);
+      }
+      return this.tryFoldConstArrayIndex(n, constBindings);
+    }
+    return false;
+  }
+
+  private evalConstGlobals(): void {
+    this.scanAllGlobalMutations();
+    this.constGlobalArrays = null;
+    let constBindings: ConstBinding? = null;
+    let pass = 0;
+    while (pass < 8) {
+      let changed = false;
+      let cur = this.prog.firstChild;
+      while (cur != null) {
+        let d = cur;
+        if (
+          d.kind == NodeKind.GlobalLet &&
+          d.intVal == 1 &&
+          d.right != null &&
+          d.namePtr != 0 &&
+          d.nameLen > 0 &&
+          !this.hasIdentInList(this.mutatedGlobalHead, d.namePtr, d.nameLen) &&
+          !this.hasIdentInList(this.addrTakenGlobalHead, d.namePtr, d.nameLen)
+        ) {
+          let rhs = d.right;
+          let tyHint = inferTypeHintFromTypeNode(d.typeNode);
+          if (rhs.kind == NodeKind.ArrayLit) {
+            if (this.findConstArray(d.namePtr, d.nameLen) == null) {
+              let arrAllowFloat = true;
+              if (d.typeNode != null && d.typeNode.firstChild != null) {
+                if (inferTypeHintFromTypeNode(d.typeNode.firstChild) == HINT_F32) {
+                  arrAllowFloat = false;
+                }
+              }
+              let allConst = true;
+              let elemCount = 0;
+              let elem = rhs.firstChild;
+              while (elem != null) {
+                if (elem.kind == NodeKind.Spread) {
+                  allConst = false;
+                  break;
+                }
+                if (this.evalConstExpr(elem, constBindings, arrAllowFloat, 0)) {
+                  changed = true;
+                }
+                let okElem = (
+                  isConstI32(elem) ||
+                  elem.kind == NodeKind.Bool ||
+                  (arrAllowFloat && elem.kind == NodeKind.Float && isFiniteF64(elem.floatVal))
+                );
+                if (!okElem) allConst = false;
+                elemCount += 1;
+                elem = elem.next;
+              }
+              if (allConst && elemCount > 0) {
+                this.constGlobalArrays = ConstArrayBinding {
+                  ptr: d.namePtr,
+                  len: d.nameLen,
+                  arrNode: rhs,
+                  elemCount: elemCount,
+                  allowFloat: 1 if arrAllowFloat else 0,
+                  next: this.constGlobalArrays,
+                };
+                changed = true;
+              }
+            }
+          } else if (this.findConst(constBindings, d.namePtr, d.nameLen) == null) {
+            let allowFloat = tyHint == HINT_FLOAT || tyHint == HINT_UNKNOWN;
+            let allowFloatExpr = tyHint != HINT_F32;
+            let allowInt = tyHint == HINT_I32 || tyHint == HINT_UNKNOWN;
+            let allowBool = tyHint == HINT_BOOL || tyHint == HINT_UNKNOWN;
+            if (this.evalConstExpr(rhs, constBindings, allowFloatExpr, 0)) {
+              changed = true;
+            }
+            if (isConstI32(rhs) && allowInt) {
+              constBindings = ConstBinding {
+                ptr: d.namePtr,
+                len: d.nameLen,
+                kind: CONST_INT,
+                intVal: rhs.intVal,
+                floatVal: 0.0,
+                aliasPtr: 0,
+                aliasLen: 0,
+                isLocal: 0,
+                typeHint: HINT_I32,
+                next: constBindings,
+              };
+              changed = true;
+            } else if (rhs.kind == NodeKind.Bool && allowBool) {
+              constBindings = ConstBinding {
+                ptr: d.namePtr,
+                len: d.nameLen,
+                kind: CONST_BOOL,
+                intVal: 1 if rhs.intVal != 0 else 0,
+                floatVal: 0.0,
+                aliasPtr: 0,
+                aliasLen: 0,
+                isLocal: 0,
+                typeHint: HINT_BOOL,
+                next: constBindings,
+              };
+              changed = true;
+            } else if (rhs.kind == NodeKind.Float && allowFloat && isFiniteF64(rhs.floatVal)) {
+              constBindings = ConstBinding {
+                ptr: d.namePtr,
+                len: d.nameLen,
+                kind: CONST_FLOAT,
+                intVal: 0,
+                floatVal: rhs.floatVal,
+                aliasPtr: 0,
+                aliasLen: 0,
+                isLocal: 0,
+                typeHint: HINT_FLOAT,
+                next: constBindings,
+              };
+              changed = true;
+            } else if (isConstI32(rhs) && tyHint == HINT_FLOAT) {
+              let fv = rhs.intVal as f64;
+              constBindings = ConstBinding {
+                ptr: d.namePtr,
+                len: d.nameLen,
+                kind: CONST_FLOAT,
+                intVal: 0,
+                floatVal: fv,
+                aliasPtr: 0,
+                aliasLen: 0,
+                isLocal: 0,
+                typeHint: HINT_FLOAT,
+                next: constBindings,
+              };
+              changed = true;
+            }
+          }
+        }
+        cur = d.next;
+      }
+      if (!changed) break;
+      pass += 1;
+    }
+    // Prepend folded scalar const bindings onto `this.globalTypeBindings`.
+    let cb = constBindings;
+    while (cb != null) {
+      this.globalTypeBindings = ConstBinding {
+        ptr: cb.ptr,
+        len: cb.len,
+        kind: cb.kind,
+        intVal: cb.intVal,
+        floatVal: cb.floatVal,
+        aliasPtr: 0,
+        aliasLen: 0,
+        isLocal: 0,
+        typeHint: cb.typeHint,
+        next: this.globalTypeBindings,
+      };
+      cb = cb.next;
+    }
+  }
+
   private collectTopLevel(): void {
     let cur = this.prog.firstChild;
     while (cur != null) {
@@ -3008,6 +4327,9 @@ class OptPass {
       let k = d.kind;
       if (d.namePtr != 0 && d.nameLen > 0) {
         this.addTopDecl(d.namePtr, d.nameLen);
+      }
+      if (k == NodeKind.Struct && d.namePtr != 0 && d.nameLen > 0) {
+        this.structDeclHead = this.addIdentUnique(this.structDeclHead, d.namePtr, d.nameLen);
       }
       if (k == NodeKind.GlobalLet && d.namePtr != 0 && d.nameLen > 0) {
         this.addGlobalDecl(d.namePtr, d.nameLen);
@@ -3020,6 +4342,7 @@ class OptPass {
           len: d.nameLen,
           kind: CONST_NONE,
           intVal: 0,
+          floatVal: 0.0,
           aliasPtr: 0,
           aliasLen: 0,
           isLocal: 0,
@@ -3041,6 +4364,7 @@ class OptPass {
 
   public run(): void {
     this.collectTopLevel();
+    this.evalConstGlobals();
     let cur = this.prog.firstChild;
     while (cur != null) {
       let d = cur;
@@ -3053,6 +4377,9 @@ class OptPass {
       ) {
         this.mutatedHead = null;
         this.addrTakenHead = null;
+        this.capturedHead = null;
+        this.nullableOrPtrHead = null;
+        this.nonNullBaseHead = null;
         this.declaredHead = this.topDeclHead;
         this.paramHead = null;
         this.curFnBody = d.right;
@@ -3062,11 +4389,21 @@ class OptPass {
           if (p.kind == NodeKind.Param && p.namePtr != 0 && p.nameLen > 0) {
             this.addDeclared(p.namePtr, p.nameLen);
             this.addParam(p.namePtr, p.nameLen);
+            if (isTypeNodeNullableOrPtr(p.typeNode)) {
+              this.nullableOrPtrHead = this.addIdentUnique(this.nullableOrPtrHead, p.namePtr, p.nameLen);
+            } else if (
+              (p.nameLen == 4 && bytesSliceEqual(p.namePtr, 4, "this" as usize, 4)) ||
+              isTypeNodeSliceOrArray(p.typeNode) ||
+              (p.typeNode != null && p.typeNode.kind == NodeKind.TypeNamed && this.hasIdentInList(this.structDeclHead, p.typeNode.namePtr, p.typeNode.nameLen))
+            ) {
+              this.nonNullBaseHead = this.addIdentUnique(this.nonNullBaseHead, p.namePtr, p.nameLen);
+            }
             fnBindings = ConstBinding {
               ptr: p.namePtr,
               len: p.nameLen,
               kind: CONST_NONE,
               intVal: 0,
+              floatVal: 0.0,
               aliasPtr: 0,
               aliasLen: 0,
               isLocal: 1,
@@ -3078,6 +4415,7 @@ class OptPass {
         }
         this.fnTypeHints = fnBindings;
         this.scanMutatedNode(d.right, 0);
+        this.findLambdasForCapture(d.right, 0);
         this.optStmt(d.right, fnBindings, 0);
         this.hoistLoopInvariants(d.right, 0);
         this.elideLoopBoundsChecks(d.right, null, 0);
@@ -3085,7 +4423,7 @@ class OptPass {
         while (pass < 32) {
           this.readHead = null;
           this.scanReadsNode(d.right, 0);
-          if (!this.eliminateDeadLets(d.right, 0)) break;
+          if (!this.eliminateDeadLets(d.right, this.fnTypeHints, 0)) break;
           pass += 1;
         }
       }

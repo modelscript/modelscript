@@ -106,6 +106,12 @@ export class EmitState {
   i32Add(): void { this.out.writeByte(0x6a); }
   drop(): void { this.out.writeByte(0x1a); }
   ret(): void { this.out.writeByte(0x0f); }
+  returnCall(fnIdx: i32): void { this.out.writeByte(0x12); emitU32(this.out, fnIdx); }
+  returnCallIndirect(typeIdx: i32, tableIdx: i32): void {
+    this.out.writeByte(0x13);
+    emitU32(this.out, typeIdx);
+    emitU32(this.out, tableIdx);
+  }
   br(depth: i32): void { this.out.writeByte(0x0c); emitU32(this.out, depth); }
   brIf(depth: i32): void { this.out.writeByte(0x0d); emitU32(this.out, depth); }
   blockVoid(): void { this.out.writeByte(0x02); this.out.writeByte(0x40); this.blockDepth += 1; }

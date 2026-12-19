@@ -286,6 +286,8 @@ language modelscript {
     method_decl = seq(
       repeat(annotation),
       optional(modifiers),
+      optional(contextual("async")),
+      optional(choice(contextual("get"), contextual("set"))),
       field("name", choice(ident, "new", "join")),
       optional(field("type_params", type_params)),
       "(",
@@ -525,14 +527,17 @@ language modelscript {
     );
 
     pattern_field = seq(ident, optional(seq(":", pattern)));
+    pattern_array_elem = choice(seq("...", optional(ident)), pattern);
     pattern_atom = choice(
+      seq(optional("-"), int_lit, choice("..=", ".."), optional("-"), int_lit),
       seq(optional("-"), float_lit),
       seq(optional("-"), int_lit),
       str_lit,
       "true",
       "false",
       seq("(", optional(seq(pattern, repeat(seq(",", pattern)), optional(","))), ")"),
-      seq("[", optional(seq(pattern, repeat(seq(",", pattern)), optional(","))), "]"),
+      seq("[", optional(seq(pattern_array_elem, repeat(seq(",", pattern_array_elem)), optional(","))), "]"),
+      seq(ident, "@", pattern_atom),
       seq(
         choice(qname, seq(ident, ".", ident), ident),
         optional(choice(
@@ -685,8 +690,8 @@ language modelscript {
       repeat(stmt)
     );
     default_arm = seq(semanticToken("keyword", "default"), ":", repeat(stmt));
-    break_stmt = seq(semanticToken("keyword", "break"), ";");
-    continue_stmt = seq(semanticToken("keyword", "continue"), ";");
+    break_stmt = seq(semanticToken("keyword", "break"), optional(field("label", ident)), ";");
+    continue_stmt = seq(semanticToken("keyword", "continue"), optional(field("label", ident)), ";");
 
     label_stmt = seq(
       field("name", ident),

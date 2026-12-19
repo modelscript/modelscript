@@ -6,6 +6,8 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
 import {
   AstNode,
+  DECL_FLAG_GETTER,
+  DECL_FLAG_SETTER,
   NodeKind,
   appendChild,
   makeIdent,
@@ -16,7 +18,7 @@ import {
   makeType,
   newNode,
 } from "../ir/ast";
-import { diagErrorAt, diagErrorAtFileId } from "../diag";
+import { diagErrorAt, diagErrorAtFileId, diagErrorAtFileIdSpan } from "../diag";
 import { cloneAstTree } from "../ir/clone";
 import {
   TK_AMP,
@@ -28,12 +30,18 @@ import {
   TK_LT,
   TK_LTE,
   TK_MINUS,
+  TK_MINUSEQ,
   TK_NEQ,
   TK_OROR,
+  TK_PERCENT,
+  TK_PERCENTEQ,
   TK_PLUS,
   TK_PLUSEQ,
   TK_QUESTION,
+  TK_SLASH,
+  TK_SLASHEQ,
   TK_STAR,
+  TK_STAREQ,
 } from "../parse/tokens";
 import {
   EnumVariantInfo,
@@ -41,6 +49,7 @@ import {
   findFnByName,
   findTypeDeclByName,
   hasFnByName,
+  joinAccessorMethodName,
   joinMethodName,
   makeVariantFieldName,
 } from "./decls";
@@ -119,6 +128,129 @@ class CellVarMap {
   cellPtr: usize;
   cellLen: i32;
   next: CellVarMap?;
+}
+
+function makeAccessorMethodMemberName(isSetter: bool, prop: StringView): StringView {
+  let pLen = prop.len as i32;
+  let total = 5 + pLen;
+  let buf = alloc(total + 1);
+  let tag = "_set_" as usize if isSetter else "_get_" as usize;
+  copyBytes(buf, tag, 5);
+  copyBytes(buf + 5, prop.data as usize, pLen as usize);
+  (buf as u8*)[total] = 0 as u8;
+  return StringView.fromBytes(buf as u8*, total as isize);
+}
+
+function hasAccessorMethodPrefix(name: StringView): bool {
+  return name.startsWith(StringView.fromCString("_get_" as usize)) ||
+    name.startsWith(StringView.fromCString("_set_" as usize));
+}
+
+function typeDeclHasField(prog: AstNode, typeName: StringView, fieldName: StringView): bool {
+  let curName = typeName;
+  let steps = 0;
+  while (curName.len > 0 && steps < 32) {
+    let decl = findTypeDeclByName(prog, curName);
+    if (decl == null) break;
+    let ch = decl.firstChild;
+    while (ch != null) {
+      if ((ch.kind == NodeKind.Field || ch.kind == NodeKind.Prop) && ch.hasName(fieldName)) {
+        return true;
+      }
+      ch = ch.next;
+    }
+    let baseRef = decl.right;
+    if (decl.kind == NodeKind.Class && baseRef != null && (baseRef.kind == NodeKind.TypeNamed || baseRef.kind == NodeKind.Ident)) {
+      curName = baseRef.nameView();
+      steps += 1;
+    } else {
+      break;
+    }
+  }
+  return false;
+}
+
+function findTypeAccessorFn(prog: AstNode, typeName: StringView, isSetter: bool, propName: StringView): AstNode? {
+  let flag = DECL_FLAG_SETTER if isSetter else DECL_FLAG_GETTER;
+  let curName = typeName;
+  let steps = 0;
+  while (curName.len > 0 && steps < 32) {
+    let accName = joinAccessorMethodName(curName, isSetter, propName);
+    let fnNode = findFnByName(prog, accName);
+    if (fnNode != null && (fnNode.op & flag) != 0) {
+      return fnNode;
+    }
+    let decl = findTypeDeclByName(prog, curName);
+    let baseRef = decl.right if decl != null else null;
+    if (decl != null && decl.kind == NodeKind.Class && baseRef != null && (baseRef.kind == NodeKind.TypeNamed || baseRef.kind == NodeKind.Ident)) {
+      curName = baseRef.nameView();
+      steps += 1;
+    } else {
+      break;
+    }
+  }
+  return null;
+}
+
+function compoundAssignToBinOp(op: i32): i32 {
+  if (op == TK_PLUSEQ) return TK_PLUS;
+  if (op == TK_MINUSEQ) return TK_MINUS;
+  if (op == TK_STAREQ) return TK_STAR;
+  if (op == TK_SLASHEQ) return TK_SLASH;
+  if (op == TK_PERCENTEQ) return TK_PERCENT;
+  return 0;
+}
+
+function isTypeNodeInParamList(ty: AstNode?, paramHead: AstNode?): bool {
+  if (ty == null || ty.kind != NodeKind.TypeNamed || ty.firstChild != null) return false;
+  let p = paramHead;
+  while (p != null) {
+    if (p.nameView().equals(ty.nameView())) return true;
+    p = p.next;
+  }
+  return false;
+}
+
+function typeContainsUnresolvedParam(ty: AstNode?, paramHead: AstNode?, depth: i32): bool {
+  if (ty == null || paramHead == null || depth > 16) return false;
+  if (isTypeNodeInParamList(ty, paramHead)) return true;
+  if (typeContainsUnresolvedParam(ty.right, paramHead, depth + 1)) return true;
+  let ch = ty.firstChild;
+  while (ch != null) {
+    if (typeContainsUnresolvedParam(ch, paramHead, depth + 1)) return true;
+    ch = ch.next;
+  }
+  return false;
+}
+
+function substElabTypeParams(ty: AstNode?, paramHead: AstNode?, argHead: AstNode?, depth: i32): AstNode? {
+  if (ty == null || depth > 16) return null;
+  if (ty.kind == NodeKind.TypeNamed && ty.firstChild == null && paramHead != null && argHead != null) {
+    let p: AstNode? = paramHead;
+    let a: AstNode? = argHead;
+    while (p != null && a != null) {
+      if (p.nameView().equals(ty.nameView())) {
+        return cloneAstSubstIdent(a, 0, 0, 0, 0);
+      }
+      p = p.next;
+      a = a.next;
+    }
+  }
+  let cp = newNode(ty.kind, ty.line, ty.col);
+  cp.op = ty.op;
+  cp.intVal = ty.intVal;
+  cp.namePtr = ty.namePtr;
+  cp.nameLen = ty.nameLen;
+  cp.extPtr = ty.extPtr;
+  cp.extLen = ty.extLen;
+  if (ty.right != null) cp.right = substElabTypeParams(ty.right, paramHead, argHead, depth + 1);
+  let ch = ty.firstChild;
+  while (ch != null) {
+    let sub = substElabTypeParams(ch, paramHead, argHead, depth + 1);
+    if (sub != null) appendChild(cp, sub);
+    ch = ch.next;
+  }
+  return cp;
 }
 
 let gLastCellBoxedFn: AstNode? = null;
@@ -1856,20 +1988,116 @@ export extend Elaborator {
     node.extLen = targetFn.nameLen;
   }
 
-  applyExpectedFnParamTypes(lamNode: AstNode?, expectedFnTy: AstNode?): void {
+  applyExpectedFnParamTypesWithSubst(
+    lamNode: AstNode?,
+    expectedFnTy: AstNode?,
+    paramHead: AstNode?,
+    argHead: AstNode?,
+    fnParamHead: AstNode?
+  ): void {
     if (lamNode == null || lamNode.kind != NodeKind.Lambda) return;
-    let fnTy = unwrapElabOptTypeNode(expectedFnTy);
+    let rawFnTy = unwrapElabOptTypeNode(expectedFnTy);
+    if (rawFnTy == null || !isElabFnTypeNode(rawFnTy)) return;
+    let fnTy = substElabTypeParams(rawFnTy, paramHead, argHead, 0) if (paramHead != null && argHead != null) else rawFnTy;
     if (fnTy == null || !isElabFnTypeNode(fnTy)) return;
     let p = lamNode.firstChild;
     let expP = fnTy.firstChild;
     while (p != null && expP != null) {
       if (p.kind == NodeKind.Param) {
         if (p.typeNode == null) {
-          p.typeNode = cloneAstSubstIdent(expP, 0, 0, 0, 0);
+          let skipParam =
+            (fnParamHead != null && typeContainsUnresolvedParam(expP, fnParamHead, 0)) ||
+            (paramHead != null && argHead == null && typeContainsUnresolvedParam(expP, paramHead, 0));
+          if (!skipParam) {
+            p.typeNode = cloneAstSubstIdent(expP, 0, 0, 0, 0);
+          }
         }
         expP = expP.next;
       }
       p = p.next;
+    }
+    let fnRet = fnTy.right;
+    if (lamNode.typeNode == null && fnRet != null && isElabVoidTypeNode(fnRet)) {
+      lamNode.typeNode = cloneAstSubstIdent(fnRet, 0, 0, 0, 0);
+    }
+  }
+
+  applyExpectedFnParamTypes(lamNode: AstNode?, expectedFnTy: AstNode?): void {
+    this.applyExpectedFnParamTypesWithSubst(lamNode, expectedFnTy, null, null, null);
+  }
+
+  prepareEmptyCollectionNode(argNode: AstNode, expectedTy: AstNode?): void {
+    let exp = unwrapElabOptTypeNode(expectedTy);
+    if (exp == null || exp.kind != NodeKind.TypeNamed || exp.nameLen <= 0) return;
+    let curF = this.curFn;
+    let curFnTParams = curF.left if curF != null else null;
+    if (curFnTParams != null && typeContainsUnresolvedParam(exp, curFnTParams, 0)) return;
+    let expName = exp.nameView();
+    if (argNode.kind == NodeKind.ArrayLit && argNode.op == 0 && argNode.firstChild == null) {
+      if (expName.equals(StringView.fromCString("Vector" as usize)) && exp.firstChild != null) {
+        if (findTypeDeclByName(this.prog, expName) != null) {
+          let clonedTy = cloneAstSubstIdent(exp, 0, 0, 0, 0);
+          if (clonedTy != null) {
+            argNode.kind = NodeKind.NewExpr;
+            argNode.op = 0;
+            argNode.left = null;
+            argNode.right = null;
+            argNode.extra = null;
+            argNode.typeNode = clonedTy;
+            argNode.firstChild = makeInt(8, argNode.line, argNode.col);
+          }
+        }
+        return;
+      }
+      if (expName.equals(StringView.fromCString("Slice" as usize)) && exp.firstChild != null) {
+        let elemTy = cloneAstSubstIdent(exp.firstChild, 0, 0, 0, 0);
+        if (elemTy != null) {
+          let ptrTy = makeType("ptr" as usize, 3, argNode.line, argNode.col);
+          appendChild(ptrTy, cloneAstSubstIdent(elemTy, 0, 0, 0, 0));
+          let pData = newNode(NodeKind.Prop, argNode.line, argNode.col);
+          pData.fileId = argNode.fileId;
+          pData.namePtr = "data" as usize;
+          pData.nameLen = 4;
+          pData.right = makeElabCast(makeInt(0, argNode.line, argNode.col), ptrTy, argNode.line, argNode.col);
+          let pLen = newNode(NodeKind.Prop, argNode.line, argNode.col);
+          pLen.fileId = argNode.fileId;
+          pLen.namePtr = "len" as usize;
+          pLen.nameLen = 3;
+          pLen.right = makeInt(0, argNode.line, argNode.col);
+          argNode.kind = NodeKind.RecordLit;
+          argNode.op = 0;
+          argNode.left = makeIdent("Slice" as usize, 5, argNode.line, argNode.col);
+          argNode.right = null;
+          argNode.extra = elemTy;
+          argNode.typeNode = null;
+          argNode.firstChild = null;
+          appendChild(argNode, pData);
+          appendChild(argNode, pLen);
+        }
+        return;
+      }
+    }
+    if (
+      argNode.kind == NodeKind.RecordLit &&
+      argNode.left == null &&
+      argNode.extra == null &&
+      argNode.firstChild == null &&
+      expName.equals(StringView.fromCString("HashMap" as usize)) &&
+      exp.firstChild != null
+    ) {
+      let fc = exp.firstChild;
+      if (fc != null && fc.next != null && findTypeDeclByName(this.prog, expName) != null) {
+        let clonedTy = cloneAstSubstIdent(exp, 0, 0, 0, 0);
+        if (clonedTy != null) {
+          argNode.kind = NodeKind.NewExpr;
+          argNode.op = 0;
+          argNode.left = null;
+          argNode.right = null;
+          argNode.extra = null;
+          argNode.typeNode = clonedTy;
+          argNode.firstChild = makeInt(8, argNode.line, argNode.col);
+        }
+      }
     }
   }
 
@@ -1925,23 +2153,47 @@ export extend Elaborator {
     }
   }
 
-  prepareFnArgNode(argNode: AstNode, expectedTy: AstNode?, hoistBlk: AstNode?): void {
-    if (!isElabFnTypeNode(unwrapElabOptTypeNode(expectedTy))) return;
+  prepareFnArgNodeWithSubst(
+    argNode: AstNode,
+    expectedTy: AstNode?,
+    paramHead: AstNode?,
+    argHead: AstNode?,
+    fnParamHead: AstNode?,
+    hoistBlk: AstNode?
+  ): void {
+    let effTy = substElabTypeParams(expectedTy, paramHead, argHead, 0) if (expectedTy != null && paramHead != null && argHead != null) else expectedTy;
+    let skipEmpty = (fnParamHead != null && typeContainsUnresolvedParam(effTy, fnParamHead, 0)) ||
+      (paramHead != null && argHead == null && typeContainsUnresolvedParam(effTy, paramHead, 0));
+    if (!skipEmpty) {
+      this.prepareEmptyCollectionNode(argNode, effTy);
+    }
+    if (!isElabFnTypeNode(unwrapElabOptTypeNode(effTy))) return;
     if (argNode.kind == NodeKind.Ident) {
       this.wrapNamedFnAsClosure(argNode, hoistBlk);
     } else if (argNode.kind == NodeKind.Member) {
       this.wrapBoundMethodAsClosure(argNode, hoistBlk);
     } else if (argNode.kind == NodeKind.Lambda) {
-      this.applyExpectedFnParamTypes(argNode, expectedTy);
+      this.applyExpectedFnParamTypesWithSubst(argNode, effTy, null, null, fnParamHead);
     }
   }
 
-  prepareCallFnArgs(n: AstNode, targetFn: AstNode, skipRecvParam: bool, hoistBlk: AstNode?): void {
-    if (hoistBlk == null) return;
+  prepareFnArgNode(argNode: AstNode, expectedTy: AstNode?, hoistBlk: AstNode?): void {
+    this.prepareFnArgNodeWithSubst(argNode, expectedTy, null, null, null, hoistBlk);
+  }
+
+  prepareCallFnArgsWithTypeArgs(
+    n: AstNode,
+    targetFn: AstNode,
+    skipRecvParam: bool,
+    paramHead: AstNode?,
+    argHead: AstNode?,
+    hoistBlk: AstNode?
+  ): void {
     let firstParam = targetFn.firstChild;
     if (skipRecvParam && firstParam != null && (firstParam.hasName(StringView.fromCString("this" as usize)) || firstParam.hasName(StringView.fromCString("self" as usize)))) {
       firstParam = firstParam.next;
     }
+    let fnParamHead = targetFn.left;
     let pCur = firstParam;
     let aCur = n.firstChild;
     while (aCur != null) {
@@ -1951,7 +2203,7 @@ export extend Elaborator {
           let mp = firstParam;
           while (mp != null) {
             if (mp.kind == NodeKind.Param && mp.hasName(aCur.nameView())) {
-              this.prepareFnArgNode(ar, mp.typeNode, hoistBlk);
+              this.prepareFnArgNodeWithSubst(ar, mp.typeNode, paramHead, argHead, fnParamHead, hoistBlk);
               break;
             }
             mp = mp.next;
@@ -1962,10 +2214,14 @@ export extend Elaborator {
       }
       while (pCur != null && pCur.kind != NodeKind.Param) pCur = pCur.next;
       if (pCur == null) break;
-      this.prepareFnArgNode(aCur, pCur.typeNode, hoistBlk);
+      this.prepareFnArgNodeWithSubst(aCur, pCur.typeNode, paramHead, argHead, fnParamHead, hoistBlk);
       aCur = aCur.next;
       pCur = pCur.next;
     }
+  }
+
+  prepareCallFnArgs(n: AstNode, targetFn: AstNode, skipRecvParam: bool, hoistBlk: AstNode?): void {
+    this.prepareCallFnArgsWithTypeArgs(n, targetFn, skipRecvParam, null, null, hoistBlk);
   }
 
   lowerExprCall3(n: AstNode, hoistBlk: AstNode?): bool {
@@ -3072,6 +3328,34 @@ export extend Elaborator {
           return;
         }
       }
+      if (ml != null) {
+        this.lowerExprInStmt(ml, hoistBlk);
+        let propName = expr.nameView();
+        if (!hasAccessorMethodPrefix(propName)) {
+          let recvTy = unwrapElabPtrOrOptType(this.inferTypeNodeFromExpr(ml));
+          if (
+            recvTy != null &&
+            recvTy.kind == NodeKind.TypeNamed &&
+            !typeDeclHasField(this.prog, recvTy.nameView(), propName) &&
+            findTypeAccessorFn(this.prog, recvTy.nameView(), false, propName) != null
+          ) {
+            let memCopy = newNode(NodeKind.Member, expr.line, expr.col);
+            memCopy.fileId = expr.fileId;
+            memCopy.endLine = expr.endLine;
+            memCopy.endCol = expr.endCol;
+            memCopy.left = ml;
+            memCopy.setNameView(makeAccessorMethodMemberName(false, propName));
+            expr.kind = NodeKind.Call;
+            expr.op = 0;
+            expr.left = memCopy;
+            expr.namePtr = 0;
+            expr.nameLen = 0;
+            expr.firstChild = null;
+            return;
+          }
+        }
+        return;
+      }
     }
 
     let nl = expr.left;
@@ -3115,9 +3399,25 @@ export extend Elaborator {
     if (k == NodeKind.NewExpr) {
       let nTy = expr.typeNode;
       if (nTy != null) {
+        let ctorDecl = findTypeDeclByName(this.prog, nTy.nameView());
         let ctorFn = findFnByName(this.prog, joinMethodName(nTy.nameView(), StringView.fromCString("constructor" as usize)));
+        let cSkipRecv = true;
+        if (ctorFn == null && ctorDecl != null) {
+          let ctorName = StringView.fromCString("constructor" as usize);
+          let mc = ctorDecl.firstChild;
+          while (mc != null) {
+            if (mc.kind == NodeKind.Fn && mc.hasName(ctorName)) {
+              ctorFn = mc;
+              cSkipRecv = false;
+              break;
+            }
+            mc = mc.next;
+          }
+        }
         if (ctorFn != null) {
-          this.prepareCallFnArgs(expr, ctorFn, true, hoistBlk);
+          let cTParams = ctorDecl.left if (ctorDecl != null && nTy.firstChild != null) else null;
+          let cTArgs = nTy.firstChild if cTParams != null else null;
+          this.prepareCallFnArgsWithTypeArgs(expr, ctorFn, cSkipRecv, cTParams, cTArgs, hoistBlk);
         }
       }
     }
@@ -3153,9 +3453,46 @@ export extend Elaborator {
           }
         }
         if (mRecvTy != null) {
+          let mDecl = findTypeDeclByName(this.prog, mRecvTy.nameView());
           let mFn = findFnByName(this.prog, joinMethodName(mRecvTy.nameView(), nl.nameView()));
+          let mSkipRecv = true;
+          if (mFn == null && mDecl != null) {
+            let mc = mDecl.firstChild;
+            while (mc != null) {
+              if (mc.kind == NodeKind.Fn && mc.hasName(nl.nameView())) {
+                mFn = mc;
+                mSkipRecv = false;
+                break;
+              }
+              mc = mc.next;
+            }
+          }
           if (mFn != null) {
-            this.prepareCallFnArgs(expr, mFn, true, hoistBlk);
+            let mTParams = mDecl.left if (mDecl != null && mRecvTy.firstChild != null) else null;
+            let mTArgs = mRecvTy.firstChild if mTParams != null else null;
+            this.prepareCallFnArgsWithTypeArgs(expr, mFn, mSkipRecv, mTParams, mTArgs, hoistBlk);
+          } else if (
+            !hasAccessorMethodPrefix(nl.nameView()) &&
+            !typeDeclHasField(this.prog, mRecvTy.nameView(), nl.nameView())
+          ) {
+            let getterFn = findTypeAccessorFn(this.prog, mRecvTy.nameView(), false, nl.nameView());
+            if (getterFn != null && isElabFnTypeNode(unwrapElabOptTypeNode(getterFn.extra))) {
+              this.lowerExprInStmt(mRecv, hoistBlk);
+              let gMem = newNode(NodeKind.Member, nl.line, nl.col);
+              gMem.fileId = nl.fileId;
+              gMem.endLine = nl.endLine;
+              gMem.endCol = nl.endCol;
+              gMem.left = mRecv;
+              gMem.setNameView(makeAccessorMethodMemberName(false, nl.nameView()));
+              let gCall = newNode(NodeKind.Call, nl.line, nl.col);
+              gCall.fileId = nl.fileId;
+              gCall.endLine = nl.endLine;
+              gCall.endCol = nl.endCol;
+              gCall.left = gMem;
+              expr.left = gCall;
+              this.rewriteClosureCallExpr(expr, hoistBlk);
+              return;
+            }
           }
         }
       }
@@ -3165,6 +3502,87 @@ export extend Elaborator {
     let nrAssign = expr.right;
     if (k == NodeKind.Assign && nl != null && nl.kind == NodeKind.Ident) {
       this.invalidateElabLam(nl.nameView());
+    }
+    if (k == NodeKind.Assign && nl != null && nl.kind == NodeKind.Member && nl.op == 0 && nl.extra == null) {
+      let ml = nl.left;
+      if (ml != null) {
+        this.lowerExprInStmt(ml, hoistBlk);
+        let propName = nl.nameView();
+        if (!hasAccessorMethodPrefix(propName)) {
+          let recvTy = unwrapElabPtrOrOptType(this.inferTypeNodeFromExpr(ml));
+          if (
+            recvTy != null &&
+            recvTy.kind == NodeKind.TypeNamed &&
+            !typeDeclHasField(this.prog, recvTy.nameView(), propName)
+          ) {
+            let setterFn = findTypeAccessorFn(this.prog, recvTy.nameView(), true, propName);
+            let getterFn = findTypeAccessorFn(this.prog, recvTy.nameView(), false, propName);
+            if (expr.op == TK_EQ && setterFn != null && nrAssign != null) {
+              let sp0 = setterFn.firstChild;
+              let sp1 = sp0.next if sp0 != null else null;
+              if (sp1 != null && sp1.typeNode != null) {
+                this.prepareFnArgNode(nrAssign, sp1.typeNode, hoistBlk);
+              }
+              this.lowerExprInStmt(nrAssign, hoistBlk);
+              let sMem = newNode(NodeKind.Member, nl.line, nl.col);
+              sMem.fileId = nl.fileId;
+              sMem.endLine = nl.endLine;
+              sMem.endCol = nl.endCol;
+              sMem.left = ml;
+              sMem.setNameView(makeAccessorMethodMemberName(true, propName));
+              nrAssign.next = null;
+              expr.kind = NodeKind.Call;
+              expr.op = 0;
+              expr.left = sMem;
+              expr.right = null;
+              expr.firstChild = nrAssign;
+              return;
+            }
+            let binOp = compoundAssignToBinOp(expr.op);
+            if (binOp != 0 && setterFn != null && getterFn != null && nrAssign != null) {
+              this.lowerExprInStmt(nrAssign, hoistBlk);
+              let recvForGet = ml;
+              let recvForSet = ml;
+              if (ml.kind == NodeKind.Ident) {
+                recvForGet = makeIdent(ml.namePtr, ml.nameLen, nl.line, nl.col);
+                recvForSet = makeIdent(ml.namePtr, ml.nameLen, nl.line, nl.col);
+              } else if (hoistBlk != null) {
+                let tidP = this.freshCompTempId();
+                let pTmp = makeElabTempName('p', 'r', 'p', tidP);
+                appendChild(hoistBlk, makeLetView(pTmp, ml, nl.line, nl.col));
+                recvForGet = makeIdentView(pTmp, nl.line, nl.col);
+                recvForSet = makeIdentView(pTmp, nl.line, nl.col);
+              }
+              let gMem = newNode(NodeKind.Member, nl.line, nl.col);
+              gMem.fileId = nl.fileId;
+              gMem.left = recvForGet;
+              gMem.setNameView(makeAccessorMethodMemberName(false, propName));
+              let gCall = newNode(NodeKind.Call, nl.line, nl.col);
+              gCall.fileId = nl.fileId;
+              gCall.left = gMem;
+              let rhsCombined = makeElabBin(binOp, gCall, nrAssign, expr.line, expr.col);
+              let sMem = newNode(NodeKind.Member, nl.line, nl.col);
+              sMem.fileId = nl.fileId;
+              sMem.endLine = nl.endLine;
+              sMem.endCol = nl.endCol;
+              sMem.left = recvForSet;
+              sMem.setNameView(makeAccessorMethodMemberName(true, propName));
+              rhsCombined.next = null;
+              expr.kind = NodeKind.Call;
+              expr.op = 0;
+              expr.left = sMem;
+              expr.right = null;
+              expr.firstChild = rhsCombined;
+              return;
+            }
+            if (getterFn != null && setterFn == null) {
+              let errMsg = `Cannot assign to read-only property '${propName}'`;
+              diagErrorAtFileIdSpan(nl.fileId, nl.line, nl.col, nl.endLine, nl.endCol, errMsg);
+              return;
+            }
+          }
+        }
+      }
     }
     if (k == NodeKind.Assign && expr.op == TK_EQ && nrAssign != null) {
       let lhsTy = this.inferTypeNodeFromExpr(nl);
@@ -3347,13 +3765,23 @@ export extend Elaborator {
     nr = expr.right;
     let ne = expr.extra;
     let skipEnumCallee = false;
-    if (k == NodeKind.Call && nl != null && nl.kind == NodeKind.Member && nl.extra == null) {
-      let nll = nl.left;
-      if (nll != null && nll.kind == NodeKind.Ident && this.findEnumVarForEnum(nll.nameView(), nl.nameView()) != null) {
-        skipEnumCallee = true;
+    let isMemberCallCallee = false;
+    if (k == NodeKind.Call && nl != null && nl.kind == NodeKind.Member) {
+      isMemberCallCallee = true;
+      if (nl.extra == null) {
+        let nll = nl.left;
+        if (nll != null && nll.kind == NodeKind.Ident && this.findEnumVarForEnum(nll.nameView(), nl.nameView()) != null) {
+          skipEnumCallee = true;
+        }
       }
     }
-    if (nl != null && !skipEnumCallee) this.lowerExprInStmt(nl, hoistBlk);
+    if (nl != null && !skipEnumCallee) {
+      if (isMemberCallCallee) {
+        if (nl.left != null) this.lowerExprInStmt(nl.left, hoistBlk);
+      } else {
+        this.lowerExprInStmt(nl, hoistBlk);
+      }
+    }
     if (nr != null) this.lowerExprInStmt(nr, hoistBlk);
     if (k == NodeKind.Binary && isStringCoercionBinOp(expr.op) && nl != null && nr != null && hasStringViewDecl(this.prog)) {
       if (nl.kind == NodeKind.Str && nr.kind == NodeKind.Str) {

@@ -17,9 +17,10 @@
 // Runs after monomorphization and before value-struct lowering; type information comes from monomorph.ms.
 import { alloc } from "@modelscript/std/mem/arena";
 import { StringView } from "@modelscript/std/text/string-view";
-import { TK_EQ, TK_PLUS } from "../parse/tokens";
+import { TK_AMP, TK_ANDAND, TK_EQ, TK_OROR, TK_PLUS } from "../parse/tokens";
 import {
   AstNode,
+  DECL_FLAG_STATIC,
   NodeKind,
   appendChild,
   makeBlock,
@@ -33,6 +34,14 @@ import {
   makeTypeView,
   newNode,
 } from "../ir/ast";
+import { cloneAstTree } from "../ir/clone";
+import {
+  MAX_AST_VISIT_DEPTH,
+  nodeHasExprExtraChild,
+  nodeHasExprLeftChild,
+  nodeHasExprRightChild,
+  nodeHasFirstChildList,
+} from "../ir/visit";
 import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
 
 function concat3(a: StringView, mid: StringView, b: StringView): StringView {
@@ -123,6 +132,7 @@ function makeImplCall(fnNode: AstNode, implDecl: AstNode, sigFn: AstNode, line: 
     appendChild(call, cast);
   }
   let p = sigFn.firstChild;
+  if (p != null && isReceiverParam(p)) p = p.next;
   while (p != null) {
     appendChild(call, makeIdentView(p.nameView(), line, col));
     p = p.next;
@@ -150,17 +160,37 @@ class InterfaceFnSnap {
   next: InterfaceFnSnap?;
 }
 
+class LocalImplEntry {
+  name: StringView;
+  tr: TraitEntry?;
+  implDecl: AstNode?;
+  depth: i32;
+  next: LocalImplEntry?;
+}
+
+class SavedLocalImpl {
+  entry: LocalImplEntry;
+  implDecl: AstNode?;
+  next: SavedLocalImpl?;
+}
+
 class InterfacePass {
   private prog: AstNode;
   private traitsHead: TraitEntry?;
   private traitsTail: TraitEntry?;
   private hasImpls: bool;
+  private localImpls: LocalImplEntry?;
+  private scopeDepth: i32;
+  private devirtCount: i32;
 
   constructor(prog: AstNode) {
     this.prog = prog;
     this.traitsHead = null;
     this.traitsTail = null;
     this.hasImpls = false;
+    this.localImpls = null;
+    this.scopeDepth = 0;
+    this.devirtCount = 0;
   }
 
   private findTrait(name: StringView): TraitEntry? {
@@ -344,6 +374,79 @@ class InterfacePass {
     return findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, full.data as usize, full.len as i32);
   }
 
+  private substituteTypeNameInChain(head: AstNode?, targetName: StringView, toName: StringView, depth: i32): void {
+    let cur = head;
+    while (cur != null && depth < MAX_AST_VISIT_DEPTH) {
+      this.substituteTypeNameInNode(cur, targetName, toName, depth);
+      cur = cur.next;
+    }
+  }
+
+  private substituteTypeNameInNode(node: AstNode?, targetName: StringView, toName: StringView, depth: i32): void {
+    if (node == null || depth >= MAX_AST_VISIT_DEPTH) return;
+    let k = node.kind;
+    if ((k == NodeKind.TypeNamed && node.firstChild == null) || k == NodeKind.Ident) {
+      if (node.hasName(targetName)) {
+        node.namePtr = toName.data as usize;
+        node.nameLen = toName.len as i32;
+      }
+    }
+    this.substituteTypeNameInChain(node.typeNode, targetName, toName, depth + 1);
+    this.substituteTypeNameInChain(node.throwsType, targetName, toName, depth + 1);
+    this.substituteTypeNameInChain(node.left, targetName, toName, depth + 1);
+    this.substituteTypeNameInChain(node.right, targetName, toName, depth + 1);
+    this.substituteTypeNameInChain(node.extra, targetName, toName, depth + 1);
+    this.substituteTypeNameInChain(node.firstChild, targetName, toName, depth + 1);
+  }
+
+  private synthesizeDefaultMethods(): void {
+    let selfView = StringView.fromCString("Self" as usize);
+    let sep1 = StringView.fromCString("_" as usize);
+    let tr = this.traitsHead;
+    while (tr != null) {
+      let im = tr.implsHead;
+      while (im != null) {
+        let implDecl = im.decl;
+        let implName = implDecl.nameView();
+        let m = tr.decl.firstChild;
+        while (m != null) {
+          if (m.kind == NodeKind.Fn && m.right != null && m.left == null) {
+            let existing = this.findImplMethod(tr.decl, implDecl, m.nameView());
+            if (existing == null) {
+              let cloned = cloneAstTree(m, 0);
+              if (cloned != null) {
+                cloned.next = null;
+                let shortName = concat3(implName, sep1, m.nameView());
+                cloned.namePtr = shortName.data as usize;
+                cloned.nameLen = shortName.len as i32;
+                cloned.extPtr = implDecl.namePtr;
+                cloned.extLen = implDecl.nameLen;
+                // Replace `Self` references with the concrete implementing type name.
+                this.substituteTypeNameInChain(cloned.firstChild, selfView, implName, 0);
+                this.substituteTypeNameInChain(cloned.extra, selfView, implName, 0);
+                this.substituteTypeNameInChain(cloned.throwsType, selfView, implName, 0);
+                this.substituteTypeNameInChain(cloned.right, selfView, implName, 0);
+                // Ensure `this` parameter exists and is typed as `Impl`.
+                let firstParam = cloned.firstChild;
+                if (firstParam != null && isReceiverParam(firstParam)) {
+                  firstParam.typeNode = makeTypeView(implName, firstParam.line, firstParam.col);
+                } else if ((cloned.op & DECL_FLAG_STATIC) == 0) {
+                  let tp = makeParam("this" as usize, 4, makeTypeView(implName, m.line, m.col), m.line, m.col);
+                  tp.next = cloned.firstChild;
+                  cloned.firstChild = tp;
+                }
+                appendChild(this.prog, cloned);
+              }
+            }
+          }
+          m = m.next;
+        }
+        im = im.next;
+      }
+      tr = tr.next;
+    }
+  }
+
   private emitDynClass(t: AstNode): void {
     let line = t.line;
     let col = t.col;
@@ -389,6 +492,7 @@ class InterfacePass {
     fn.nameLen = name.len as i32;
     appendChild(fn, makeParam("__data" as usize, 6, makeType("usize" as usize, 5, line, col), line, col));
     let p = sig.firstChild;
+    if (p != null && isReceiverParam(p)) p = p.next;
     while (p != null) {
       appendChild(fn, makeParam(p.namePtr, p.nameLen, cloneType(p.typeNode), line, col));
       p = p.next;
@@ -519,6 +623,7 @@ class InterfacePass {
     appendChild(fn, makeParam("__fp" as usize, 4, makeType("i32" as usize, 3, line, col), line, col));
     appendChild(fn, makeParam("__data" as usize, 6, makeType("usize" as usize, 5, line, col), line, col));
     let p = sig.firstChild;
+    if (p != null && isReceiverParam(p)) p = p.next;
     while (p != null) {
       appendChild(fn, makeParam(p.namePtr, p.nameLen, cloneType(p.typeNode), line, col));
       p = p.next;
@@ -563,6 +668,7 @@ class InterfacePass {
     }
     appendChild(fn, makeParam("self" as usize, 4, makeTypeView(dn, line, col), line, col));
     let p = sig.firstChild;
+    if (p != null && isReceiverParam(p)) p = p.next;
     while (p != null) {
       appendChild(fn, makeParam(p.namePtr, p.nameLen, cloneType(p.typeNode), line, col));
       p = p.next;
@@ -587,6 +693,7 @@ class InterfacePass {
     appendChild(vdCall, loadCall);
     appendChild(vdCall, makeMember(makeIdent("self" as usize, 4, line, col), "data" as usize, 4, line, col));
     p = sig.firstChild;
+    if (p != null && isReceiverParam(p)) p = p.next;
     while (p != null) {
       appendChild(vdCall, makeIdentView(p.nameView(), line, col));
       p = p.next;
@@ -681,6 +788,138 @@ class InterfacePass {
     return null;
   }
 
+  private pushLocalImpl(name: StringView, tr: TraitEntry?, implDecl: AstNode?, depth: i32): void {
+    if (name.len <= 0) return;
+    this.localImpls = LocalImplEntry {
+      name: name,
+      tr: tr,
+      implDecl: implDecl,
+      depth: depth,
+      next: this.localImpls,
+    };
+  }
+
+  private popLocalImplsAt(depth: i32): void {
+    while (this.localImpls != null) {
+      let top = this.localImpls;
+      if (top == null || top.depth < depth) break;
+      this.localImpls = top.next;
+    }
+  }
+
+  private findLocalImpl(name: StringView, tr: TraitEntry): AstNode? {
+    let cur = this.localImpls;
+    while (cur != null) {
+      if (cur.name.equals(name)) {
+        if (cur.tr == tr) return cur.implDecl;
+        return null;
+      }
+      cur = cur.next;
+    }
+    return null;
+  }
+
+  private setLocalImpl(name: StringView, tr: TraitEntry?, implDecl: AstNode?): void {
+    let cur = this.localImpls;
+    while (cur != null) {
+      if (cur.name.equals(name)) {
+        if (cur.tr == tr) cur.implDecl = implDecl;
+        else cur.implDecl = null;
+        return;
+      }
+      cur = cur.next;
+    }
+  }
+
+  private invalidateLocalImpl(name: StringView): void {
+    let cur = this.localImpls;
+    while (cur != null) {
+      if (cur.name.equals(name)) {
+        cur.implDecl = null;
+        return;
+      }
+      cur = cur.next;
+    }
+  }
+
+  private saveLocalImpls(): SavedLocalImpl? {
+    let head: SavedLocalImpl? = null;
+    let cur = this.localImpls;
+    while (cur != null) {
+      head = SavedLocalImpl { entry: cur, implDecl: cur.implDecl, next: head };
+      cur = cur.next;
+    }
+    return head;
+  }
+
+  private restoreLocalImpls(saved: SavedLocalImpl?): void {
+    let cur = saved;
+    while (cur != null) {
+      cur.entry.implDecl = cur.implDecl;
+      cur = cur.next;
+    }
+  }
+
+  private hasLabelInNode(node: AstNode?, depth: i32): bool {
+    if (node == null || depth >= MAX_AST_VISIT_DEPTH) return false;
+    let k = node.kind;
+    if (k == NodeKind.Label) return true;
+    if (nodeHasExprLeftChild(k) && this.hasLabelInNode(node.left, depth + 1)) return true;
+    if (nodeHasExprRightChild(k) && this.hasLabelInNode(node.right, depth + 1)) return true;
+    if (nodeHasExprExtraChild(k) && this.hasLabelInNode(node.extra, depth + 1)) return true;
+    if (nodeHasFirstChildList(k)) {
+      let ch = node.firstChild;
+      while (ch != null) {
+        if (this.hasLabelInNode(ch, depth + 1)) return true;
+        ch = ch.next;
+      }
+    }
+    return false;
+  }
+
+  private invalidateAssignedIn(node: AstNode?, depth: i32): void {
+    if (node == null || depth >= MAX_AST_VISIT_DEPTH) return;
+    let k = node.kind;
+    if (k == NodeKind.Assign) {
+      let lhs = node.left;
+      if (lhs != null && lhs.kind == NodeKind.Ident) {
+        this.invalidateLocalImpl(lhs.nameView());
+      }
+    } else if (k == NodeKind.Unary && node.op == TK_AMP) {
+      let operand = node.left;
+      if (operand != null && operand.kind == NodeKind.Ident) {
+        this.invalidateLocalImpl(operand.nameView());
+      }
+    }
+    if (nodeHasExprLeftChild(k) && node.left != null) this.invalidateAssignedIn(node.left, depth + 1);
+    if (nodeHasExprRightChild(k) && node.right != null) this.invalidateAssignedIn(node.right, depth + 1);
+    if (nodeHasExprExtraChild(k) && node.extra != null) this.invalidateAssignedIn(node.extra, depth + 1);
+    if (nodeHasFirstChildList(k)) {
+      let ch = node.firstChild;
+      while (ch != null) {
+        this.invalidateAssignedIn(ch, depth + 1);
+        ch = ch.next;
+      }
+    }
+  }
+
+  private knownImplOfExpr(curFn: AstNode, tr: TraitEntry, expr: AstNode): AstNode? {
+    if (expr.kind == NodeKind.Ident) {
+      let prop = this.findLocalImpl(expr.nameView(), tr);
+      if (prop != null) return prop;
+    }
+    let actual = inferExprTypeNode(this.prog, curFn, expr, 0);
+    if (actual == null) return null;
+    if (actual.kind != NodeKind.TypeNamed || actual.firstChild != null) return null;
+    let atName = actual.nameView();
+    let im = tr.implsHead;
+    while (im != null) {
+      if (im.decl.hasName(atName)) return im.decl;
+      im = im.next;
+    }
+    return null;
+  }
+
   private rewriteCall(curFn: AstNode, n: AstNode): void {
     let callee = n.left;
     if (callee == null) return;
@@ -709,7 +948,27 @@ class InterfacePass {
     if (tr != null && tr.used && tr.implCount > 0) {
       let sig = this.findSignature(tr, callee.nameView());
       if (sig == null) return;
-      this.convertArgs(curFn, n, sig.firstChild, false);
+      this.convertArgs(curFn, n, sig.firstChild, true);
+      if (calleeLeft.kind == NodeKind.Ident) {
+        let knownImpl = this.findLocalImpl(calleeLeft.nameView(), tr);
+        if (knownImpl != null) {
+          let implFn = this.findImplMethod(tr.decl, knownImpl, callee.nameView());
+          if (implFn != null) {
+            let firstParam = implFn.firstChild;
+            if (firstParam != null && isReceiverParam(firstParam)) {
+              let dataMember = makeMember(calleeLeft, "data" as usize, 4, callee.line, callee.col);
+              let castNode = newNode(NodeKind.Cast, callee.line, callee.col);
+              castNode.left = dataMember;
+              castNode.typeNode = makeTypeView(knownImpl.nameView(), callee.line, callee.col);
+              castNode.next = n.firstChild;
+              n.firstChild = castNode;
+            }
+            n.left = makeIdentView(implFn.nameView(), callee.line, callee.col);
+            this.devirtCount += 1;
+            return;
+          }
+        }
+      }
       let dname = dispatchName(tr.decl, callee.nameView());
       calleeLeft.next = n.firstChild;
       n.firstChild = calleeLeft;
@@ -726,31 +985,150 @@ class InterfacePass {
     let p = node;
     while (p != null && depth < 200) {
       let n = p;
+      let k = n.kind;
+      if (k == NodeKind.Block) {
+        this.scopeDepth += 1;
+        if (this.hasLabelInNode(n, 0)) {
+          this.invalidateAssignedIn(n, 0);
+        }
+        this.walkExprs(curFn, n.firstChild, depth + 1);
+        this.popLocalImplsAt(this.scopeDepth);
+        this.scopeDepth -= 1;
+        p = n.next;
+        continue;
+      }
+      if (k == NodeKind.Lambda) {
+        this.invalidateAssignedIn(n.right, 0);
+        this.scopeDepth += 1;
+        let lp = n.firstChild;
+        while (lp != null) {
+          if (lp.kind == NodeKind.Param) this.pushLocalImpl(lp.nameView(), null, null, this.scopeDepth);
+          lp = lp.next;
+        }
+        this.walkExprs(curFn, n.right, depth + 1);
+        this.popLocalImplsAt(this.scopeDepth);
+        this.scopeDepth -= 1;
+        p = n.next;
+        continue;
+      }
+      if (k == NodeKind.While || k == NodeKind.ForIn) {
+        this.invalidateAssignedIn(n, 0);
+        if (n.left != null) this.walkExprs(curFn, n.left, depth + 1);
+        if (n.right != null) this.walkExprs(curFn, n.right, depth + 1);
+        if (n.firstChild != null) this.walkExprs(curFn, n.firstChild, depth + 1);
+        p = n.next;
+        continue;
+      }
+      if (k == NodeKind.For) {
+        this.scopeDepth += 1;
+        if (n.extra != null) this.walkExprs(curFn, n.extra, depth + 1);
+        this.invalidateAssignedIn(n.left, 0);
+        this.invalidateAssignedIn(n.right, 0);
+        this.invalidateAssignedIn(n.firstChild, 0);
+        if (n.left != null) this.walkExprs(curFn, n.left, depth + 1);
+        if (n.right != null) this.walkExprs(curFn, n.right, depth + 1);
+        if (n.firstChild != null) this.walkExprs(curFn, n.firstChild, depth + 1);
+        this.popLocalImplsAt(this.scopeDepth);
+        this.scopeDepth -= 1;
+        p = n.next;
+        continue;
+      }
+      if (k == NodeKind.If || k == NodeKind.Ternary) {
+        if (n.left != null) this.walkExprs(curFn, n.left, depth + 1);
+        let saved = this.saveLocalImpls();
+        if (n.right != null) this.walkExprs(curFn, n.right, depth + 1);
+        this.restoreLocalImpls(saved);
+        if (n.extra != null) this.walkExprs(curFn, n.extra, depth + 1);
+        this.restoreLocalImpls(saved);
+        this.invalidateAssignedIn(n.right, 0);
+        this.invalidateAssignedIn(n.extra, 0);
+        p = n.next;
+        continue;
+      }
+      if (k == NodeKind.Match) {
+        if (n.left != null) this.walkExprs(curFn, n.left, depth + 1);
+        let saved = this.saveLocalImpls();
+        let ch = n.firstChild;
+        while (ch != null) {
+          this.restoreLocalImpls(saved);
+          let nextCh = ch.next;
+          ch.next = null;
+          this.walkExprs(curFn, ch, depth + 1);
+          ch.next = nextCh;
+          ch = nextCh;
+        }
+        this.restoreLocalImpls(saved);
+        this.invalidateAssignedIn(n.firstChild, 0);
+        p = n.next;
+        continue;
+      }
+      if (k == NodeKind.Try) {
+        let saved = this.saveLocalImpls();
+        if (n.left != null) this.walkExprs(curFn, n.left, depth + 1);
+        this.restoreLocalImpls(saved);
+        this.invalidateAssignedIn(n.left, 0);
+        if (n.right != null) this.walkExprs(curFn, n.right, depth + 1);
+        if (n.extra != null) this.walkExprs(curFn, n.extra, depth + 1);
+        this.restoreLocalImpls(saved);
+        this.invalidateAssignedIn(n.left, 0);
+        this.invalidateAssignedIn(n.right, 0);
+        this.invalidateAssignedIn(n.extra, 0);
+        p = n.next;
+        continue;
+      }
+      if (k == NodeKind.Binary && (n.op == TK_ANDAND || n.op == TK_OROR)) {
+        if (n.left != null) this.walkExprs(curFn, n.left, depth + 1);
+        let saved = this.saveLocalImpls();
+        if (n.right != null) this.walkExprs(curFn, n.right, depth + 1);
+        this.restoreLocalImpls(saved);
+        this.invalidateAssignedIn(n.right, 0);
+        p = n.next;
+        continue;
+      }
       let l = n.left;
       if (l != null) this.walkExprs(curFn, l, depth + 1);
       let r = n.right;
       if (r != null) this.walkExprs(curFn, r, depth + 1);
       let ex = n.extra;
-      if (ex != null && (n.kind == NodeKind.If || n.kind == NodeKind.Ternary || n.kind == NodeKind.For)) {
+      if (ex != null && (k == NodeKind.Slice || k == NodeKind.Comp || k == NodeKind.Prop)) {
         this.walkExprs(curFn, ex, depth + 1);
       }
       let fc = n.firstChild;
       if (fc != null) this.walkExprs(curFn, fc, depth + 1);
-      if (n.kind == NodeKind.Let) {
+      if (k == NodeKind.Let) {
         let nt = n.typeNode;
         let nr = n.right;
-        if (nt != null && nr != null) n.right = this.convertTo(curFn, nr, nt);
-      } else if (n.kind == NodeKind.Return) {
+        let tr: TraitEntry? = null;
+        let knownImpl: AstNode? = null;
+        if (nt != null && nr != null) {
+          tr = this.activeTraitOfType(nt);
+          if (tr != null) knownImpl = this.knownImplOfExpr(curFn, tr, nr);
+          n.right = this.convertTo(curFn, nr, nt);
+        }
+        this.pushLocalImpl(n.nameView(), tr, knownImpl, this.scopeDepth);
+      } else if (k == NodeKind.Return) {
         let nl = n.left;
         if (nl != null) n.left = this.convertTo(curFn, nl, curFn.extra);
-      } else if (n.kind == NodeKind.Assign && n.op == TK_EQ) {
+      } else if (k == NodeKind.Assign) {
         let nl = n.left;
         let nr = n.right;
-        if (nl != null && nr != null) {
+        if (n.op == TK_EQ && nl != null && nr != null) {
           let lhsTy = inferExprTypeNode(this.prog, curFn, nl, 0);
+          let tr = this.activeTraitOfType(lhsTy);
+          let newImpl: AstNode? = this.knownImplOfExpr(curFn, tr, nr) if (tr != null && nl.kind == NodeKind.Ident) else null;
           n.right = this.convertTo(curFn, nr, lhsTy);
+          if (nl.kind == NodeKind.Ident) {
+            this.setLocalImpl(nl.nameView(), tr, newImpl);
+          }
+        } else if (nl != null && nl.kind == NodeKind.Ident) {
+          this.invalidateLocalImpl(nl.nameView());
         }
-      } else if (n.kind == NodeKind.RecordLit) {
+      } else if (k == NodeKind.Unary && n.op == TK_AMP) {
+        let operand = n.left;
+        if (operand != null && operand.kind == NodeKind.Ident) {
+          this.invalidateLocalImpl(operand.nameView());
+        }
+      } else if (k == NodeKind.RecordLit) {
         let rid = n.left;
         if (rid != null && rid.kind == NodeKind.Ident) {
           let sd = findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Class, rid.namePtr, rid.nameLen);
@@ -774,7 +1152,7 @@ class InterfacePass {
             }
           }
         }
-      } else if (n.kind == NodeKind.Call) {
+      } else if (k == NodeKind.Call) {
         this.rewriteCall(curFn, n);
       }
       p = n.next;
@@ -784,6 +1162,9 @@ class InterfacePass {
   public run(): void {
     this.collectTraitsAndImpls();
     if (this.traitsHead == null || !this.hasImpls) return;
+    // Synthesize any omitted interface default methods before checking dynamic usage so both
+    // direct `implVal.m()` and dynamic `dynIface.m()` calls resolve to the synthesized function.
+    this.synthesizeDefaultMethods();
     this.walkTypePositions(this.prog.firstChild, false, 0);
     let anyUsed = false;
     let tr: TraitEntry? = this.traitsHead;
@@ -816,7 +1197,15 @@ class InterfacePass {
     let fnItem = fnsHead;
     while (fnItem != null) {
       let fnNode = fnItem.node;
+      this.scopeDepth += 1;
+      let fp = fnNode.firstChild;
+      while (fp != null) {
+        if (fp.kind == NodeKind.Param) this.pushLocalImpl(fp.nameView(), null, null, this.scopeDepth);
+        fp = fp.next;
+      }
       this.walkExprs(fnNode, fnNode.right, 0);
+      this.popLocalImplsAt(this.scopeDepth);
+      this.scopeDepth -= 1;
       fnItem = fnItem.next;
     }
     this.generate();

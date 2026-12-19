@@ -4,6 +4,7 @@ import { alloc } from "@modelscript/std/mem/arena";
 import { printError } from "@modelscript/std/io";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { Vector } from "@modelscript/std/coll/vector";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
 
 class DiagnosticRegistry {
@@ -11,12 +12,14 @@ class DiagnosticRegistry {
   public warningCount: i32;
   public warningsAsErrors: bool;
   private files: Vector<StringView>;
+  private fileSources: Vector<StringView>;
 
   constructor() {
     this.errorCount = 0;
     this.warningCount = 0;
     this.warningsAsErrors = false;
     this.files = new Vector<StringView>(16);
+    this.fileSources = new Vector<StringView>(16);
   }
 
   public registerFile(path: StringView): i32 {
@@ -26,6 +29,24 @@ class DiagnosticRegistry {
     let files: Vector<StringView> = this.files;
     files.push(StringView.fromBytes(copy, path.len));
     return files.len as i32;
+  }
+
+  // Stores a borrowed view of the file's source buffer (kept alive by the loader/AST).
+  public registerFileSource(fileId: i32, srcPtr: usize, srcLen: i32): void {
+    if (fileId <= 0 || srcPtr == 0 || srcLen <= 0) return;
+    let sources: Vector<StringView> = this.fileSources;
+    let idx = (fileId - 1) as isize;
+    while (sources.len <= idx) {
+      sources.push(StringView.new(0, 0));
+    }
+    sources.setUnchecked(idx, StringView.new(srcPtr, srcLen as isize));
+  }
+
+  public fileSourceForId(fileId: i32): StringView {
+    let sources: Vector<StringView> = this.fileSources;
+    let idx = (fileId - 1) as isize;
+    if (idx >= 0 && idx < sources.len) return sources.getUnchecked(idx);
+    return StringView.new(0, 0);
   }
 
   public filePathForId(fileId: i32): StringView {
@@ -78,6 +99,73 @@ class DiagnosticRegistry {
     printError(out.data as usize, out.len);
   }
 
+  private emitSourceSnippet(fileId: i32, line: i32, col: i32, endLine: i32, endCol: i32): void {
+    if (line <= 0) return;
+    let src = this.fileSourceForId(fileId);
+    if (!src.isValid() || src.len <= 0) return;
+    let data = src.data;
+    let n = src.len;
+    let curLine = 1;
+    let i: isize = 0;
+    while (curLine < line && i < n) {
+      if (data[i] == 10u8) curLine += 1;
+      i += 1;
+    }
+    if (curLine != line) return;
+    let lineStart = i;
+    while (i < n && data[i] != 10u8) i += 1;
+    let lineEnd = i;
+    while (lineEnd > lineStart && (data[lineEnd - 1] == 13u8 || data[lineEnd - 1] == 10u8)) {
+      lineEnd -= 1;
+    }
+    let lineLen = lineEnd - lineStart;
+
+    let gutterW = 1;
+    let tmp = line;
+    while (tmp >= 10) {
+      gutterW += 1;
+      tmp = tmp / 10;
+    }
+
+    let startCol = col if col > 0 else 1;
+    let caretStart = (startCol - 1) as isize;
+    let padEnd = caretStart;
+    if (padEnd > lineLen) padEnd = lineLen;
+
+    let caretLen: isize = 1;
+    if (endLine == line && endCol > startCol) {
+      caretLen = (endCol - startCol) as isize;
+      if (caretStart < lineLen && caretStart + caretLen > lineLen) {
+        caretLen = lineLen - caretStart;
+      }
+    } else if (endLine > line) {
+      caretLen = lineLen - caretStart;
+    }
+    if (caretLen < 1) caretLen = 1;
+
+    let b = new ByteBuffer(lineLen + gutterW * 3 + padEnd + caretLen + 16);
+    // Blank gutter separator line: `   |\n`
+    for (let g = 0; g < gutterW; g += 1) b.writeByte(32);
+    b.writeString(" |\n" as u8*);
+    // Source line: `<ln> | <source>\n`
+    b.writeDecimalI32(line);
+    b.writeString(" | " as u8*);
+    if (lineLen > 0) b.writeBytes(((data as usize) + (lineStart as usize)) as u8*, lineLen);
+    b.writeByte(10);
+    // Caret underline line: `   | <spaces><^^^...>\n`
+    for (let g = 0; g < gutterW; g += 1) b.writeByte(32);
+    b.writeString(" | " as u8*);
+    for (let k: isize = 0; k < padEnd; k += 1) {
+      if (data[lineStart + k] == 9u8) b.writeByte(9);
+      else b.writeByte(32);
+    }
+    for (let c: isize = 0; c < caretLen; c += 1) b.writeByte(94); // '^'
+    b.writeByte(10);
+
+    let out = b.toView();
+    printError(out.data as usize, out.len);
+  }
+
   private emitDiag(file: StringView, line: i32, col: i32, severity: u8*, msg: StringView): void {
     this.emitDiagSpan(file, line, col, 0, 0, severity, msg);
   }
@@ -87,8 +175,8 @@ class DiagnosticRegistry {
     this.emitDiag(file, line, col, "error: " as u8*, msg);
   }
 
-  public errorAtSpan(
-    file: StringView,
+  public errorAtFileIdSpan(
+    fileId: i32,
     line: i32,
     col: i32,
     endLine: i32,
@@ -97,7 +185,8 @@ class DiagnosticRegistry {
     msg: StringView
   ): void {
     this.errorCount += 1;
-    this.emitDiagSpan(file, line, col, endLine, endCol, severity, msg);
+    this.emitDiagSpan(this.filePathForId(fileId), line, col, endLine, endCol, severity, msg);
+    this.emitSourceSnippet(fileId, line, col, endLine, endCol);
   }
 
   public warningAt(file: StringView, line: i32, col: i32, msg: StringView): void {
@@ -110,21 +199,35 @@ class DiagnosticRegistry {
     this.emitDiag(file, line, col, "warning: " as u8*, msg);
   }
 
-  public warningAtSpan(
-    file: StringView,
+  public warningAtFileIdSpan(
+    fileId: i32,
     line: i32,
     col: i32,
     endLine: i32,
     endCol: i32,
     msg: StringView
   ): void {
+    let sev = "warning: " as u8*;
     if (this.warningsAsErrors) {
       this.errorCount += 1;
-      this.emitDiagSpan(file, line, col, endLine, endCol, "error: " as u8*, msg);
-      return;
+      sev = "error: " as u8*;
+    } else {
+      this.warningCount += 1;
     }
-    this.warningCount += 1;
-    this.emitDiagSpan(file, line, col, endLine, endCol, "warning: " as u8*, msg);
+    this.emitDiagSpan(this.filePathForId(fileId), line, col, endLine, endCol, sev, msg);
+    this.emitSourceSnippet(fileId, line, col, endLine, endCol);
+  }
+
+  public noteAtFileIdSpan(
+    fileId: i32,
+    line: i32,
+    col: i32,
+    endLine: i32,
+    endCol: i32,
+    msg: StringView
+  ): void {
+    this.emitDiagSpan(this.filePathForId(fileId), line, col, 0, 0, "note: " as u8*, msg);
+    this.emitSourceSnippet(fileId, line, col, endLine, endCol);
   }
 }
 
@@ -140,6 +243,12 @@ function diagRegistry(): DiagnosticRegistry {
 export function diagRegisterFile(path: StringView): i32 {
   let reg = diagRegistry();
   return reg.registerFile(path);
+}
+
+// Registers the source buffer for a 1-based file id (borrowed; must outlive diagnostics).
+export function diagRegisterFileSource(fileId: i32, srcPtr: usize, srcLen: i32): void {
+  let reg = diagRegistry();
+  reg.registerFileSource(fileId, srcPtr, srcLen);
 }
 
 // Prints `<path>:` for a registered file id (no-op for 0 / unknown ids).
@@ -175,7 +284,7 @@ export function diagWarnAt(file: StringView, line: i32, col: i32, msg: StringVie
 
 export function diagErrorAtFileId(fileId: i32, line: i32, col: i32, msg: StringView): void {
   let reg = diagRegistry();
-  reg.errorAt(reg.filePathForId(fileId), line, col, msg);
+  reg.errorAtFileIdSpan(fileId, line, col, 0, 0, "error: " as u8*, msg);
 }
 
 export function diagErrorAtFileIdSpan(
@@ -187,7 +296,7 @@ export function diagErrorAtFileIdSpan(
   msg: StringView
 ): void {
   let reg = diagRegistry();
-  reg.errorAtSpan(reg.filePathForId(fileId), line, col, endLine, endCol, "error: " as u8*, msg);
+  reg.errorAtFileIdSpan(fileId, line, col, endLine, endCol, "error: " as u8*, msg);
 }
 
 export function diagErrorAtFileIdSpanSeverity(
@@ -200,12 +309,12 @@ export function diagErrorAtFileIdSpanSeverity(
   msg: StringView
 ): void {
   let reg = diagRegistry();
-  reg.errorAtSpan(reg.filePathForId(fileId), line, col, endLine, endCol, severity, msg);
+  reg.errorAtFileIdSpan(fileId, line, col, endLine, endCol, severity, msg);
 }
 
 export function diagWarnAtFileId(fileId: i32, line: i32, col: i32, msg: StringView): void {
   let reg = diagRegistry();
-  reg.warningAt(reg.filePathForId(fileId), line, col, msg);
+  reg.warningAtFileIdSpan(fileId, line, col, 0, 0, msg);
 }
 
 export function diagWarnAtFileIdSpan(
@@ -217,7 +326,19 @@ export function diagWarnAtFileIdSpan(
   msg: StringView
 ): void {
   let reg = diagRegistry();
-  reg.warningAtSpan(reg.filePathForId(fileId), line, col, endLine, endCol, msg);
+  reg.warningAtFileIdSpan(fileId, line, col, endLine, endCol, msg);
+}
+
+export function diagNoteAtFileIdSpan(
+  fileId: i32,
+  line: i32,
+  col: i32,
+  endLine: i32,
+  endCol: i32,
+  msg: StringView
+): void {
+  let reg = diagRegistry();
+  reg.noteAtFileIdSpan(fileId, line, col, endLine, endCol, msg);
 }
 
 export function diagFilePathForId(fileId: i32): StringView {

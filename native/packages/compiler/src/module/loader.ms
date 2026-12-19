@@ -13,7 +13,7 @@ import { hasTopExecStmts, lowerGlrCstToAst, synthesizeMainFromTopStmts } from ".
 import { aotGlrLastArena, parseWithAot } from "../parse/driver";
 import { resolvePackageImport } from "./package";
 import { ALLOC_FALLBACK_HEAP, ALLOC_FALLBACK_RC, getAllocFallback } from "../passes/alloc-config";
-import { diagCountError, diagRegisterFile } from "../diag";
+import { diagCountError, diagRegisterFile, diagRegisterFileSource } from "../diag";
 import {
   findPrivateSymbol,
   PrivateSymbol,
@@ -420,7 +420,9 @@ class ModuleLoader {
       exit(1);
       return lp;
     }
-    setLowerFileId(diagRegisterFile(path));
+    let fid = diagRegisterFile(path);
+    diagRegisterFileSource(fid, src.data as usize, src.len as i32);
+    setLowerFileId(fid);
     let prog = lowerGlrCstToAst(aotGlrLastArena(), root, src.data as usize);
     if (glrLowerErrorCount() > 0) {
       emitSimpleLoaderError(path, ":1:1: error: CST lowering failed\n");

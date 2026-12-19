@@ -62,7 +62,17 @@ class WidenHelperSpec {
   name: StringView;
   srcSpec: UnionSpec;
   dstSpec: UnionSpec;
+  excludedMask: i32;
   next: WidenHelperSpec?;
+}
+
+class NarrowedUnionVar {
+  name: StringView;
+  spec: UnionSpec;
+  excludedMask: i32;
+  isNullable: bool;
+  disabled: bool;
+  next: NarrowedUnionVar?;
 }
 
 class NonNullVar {
@@ -498,6 +508,7 @@ class UnionsPass {
   private tmpCounter: i32;
   private curFn: AstNode?;
   private nonNullVars: NonNullVar?;
+  private narrowedVars: NarrowedUnionVar?;
 
   constructor(prog: AstNode) {
     this.prog = prog;
@@ -507,6 +518,69 @@ class UnionsPass {
     this.tmpCounter = 0;
     this.curFn = null;
     this.nonNullVars = null;
+    this.narrowedVars = null;
+  }
+
+  private findNarrowedVar(name: StringView): NarrowedUnionVar? {
+    let cur = this.narrowedVars;
+    while (cur != null) {
+      if (cur.name.equals(name)) {
+        if (cur.disabled) return null;
+        return cur;
+      }
+      cur = cur.next;
+    }
+    return null;
+  }
+
+  private getEffectiveExcludedMask(name: StringView, spec: UnionSpec): i32 {
+    let nv = this.findNarrowedVar(name);
+    if (nv != null && nv.spec.name.equals(spec.name)) return nv.excludedMask;
+    return 0;
+  }
+
+  private getEffectiveIsNullable(name: StringView, baseNullable: bool): bool {
+    return baseNullable && !this.isKnownNonNull(name);
+  }
+
+  private allTagsMask(spec: UnionSpec): i32 {
+    if (spec.memberCount <= 0 || spec.memberCount >= 31) return 0;
+    return (1 << spec.memberCount) - 1;
+  }
+
+  private countRemainingTags(spec: UnionSpec, excludedMask: i32): i32 {
+    let rem = 0;
+    let m = spec.members;
+    while (m != null) {
+      if (m.tag < 31 && (excludedMask & (1 << m.tag)) == 0) rem += 1;
+      m = m.next;
+    }
+    return rem;
+  }
+
+  private getSingleRemainingTag(spec: UnionSpec, excludedMask: i32): i32 {
+    if (spec.memberCount >= 31) return -1;
+    let found = -1;
+    let m = spec.members;
+    while (m != null) {
+      if ((excludedMask & (1 << m.tag)) == 0) {
+        if (found >= 0) return -1;
+        found = m.tag;
+      }
+      m = m.next;
+    }
+    return found;
+  }
+
+  private isNarrowedSubsetOf(spec: UnionSpec, excludedMask: i32, dstSpec: UnionSpec): bool {
+    let m = spec.members;
+    while (m != null) {
+      if (m.tag < 31 && (excludedMask & (1 << m.tag)) == 0) {
+        if (this.findMemberTag(dstSpec, m.key) < 0) return false;
+      }
+      m = m.next;
+    }
+    return true;
   }
 
   private isKnownNonNull(name: StringView): bool {
@@ -640,8 +714,21 @@ class UnionsPass {
     return spec;
   }
 
-  private ensureWidenHelper(srcSpec: UnionSpec, dstSpec: UnionSpec): StringView {
-    let name = makeWidenFnName(srcSpec.name, dstSpec.name);
+  private makeNarrowWidenFnName(srcName: StringView, dstName: StringView, excludedMask: i32): StringView {
+    let b = new ByteBuffer(srcName.len + dstName.len + 32);
+    b.writeString("__union_widen__" as u8*);
+    b.writeView(srcName);
+    b.writeString("__" as u8*);
+    b.writeView(dstName);
+    if (excludedMask != 0) {
+      b.writeString("_m" as u8*);
+      b.writeDecimalI32(excludedMask);
+    }
+    return b.toView();
+  }
+
+  private ensureWidenHelper(srcSpec: UnionSpec, dstSpec: UnionSpec, excludedMask: i32): StringView {
+    let name = this.makeNarrowWidenFnName(srcSpec.name, dstSpec.name, excludedMask);
     let cur = this.widenHead;
     while (cur != null) {
       if (cur.name.equals(name)) return name;
@@ -651,6 +738,7 @@ class UnionsPass {
       name: name,
       srcSpec: srcSpec,
       dstSpec: dstSpec,
+      excludedMask: excludedMask,
       next: null,
     };
     let wt = this.widenTail;
@@ -672,16 +760,32 @@ class UnionsPass {
     fn.extra = makeTypeView(spec.dstSpec.name, 1, 1);
 
     let blk = makeBlock(1, 1);
+    let lastActive: UnionMember? = null;
+    let scan = spec.srcSpec.members;
+    while (scan != null) {
+      if (spec.excludedMask == 0 || (scan.tag < 31 && (spec.excludedMask & (1 << scan.tag)) == 0)) {
+        lastActive = scan;
+      }
+      scan = scan.next;
+    }
     let m = spec.srcSpec.members;
     while (m != null) {
       let nxt = m.next;
+      if (spec.excludedMask != 0 && m.tag < 31 && (spec.excludedMask & (1 << m.tag)) != 0) {
+        m = nxt;
+        continue;
+      }
       let dstTag = this.findMemberTag(spec.dstSpec, m.key);
+      if (dstTag < 0) {
+        m = nxt;
+        continue;
+      }
       let srcField = makeVariantFieldName(m.tag);
       let srcVal = makeMember(makeIdent("src" as usize, 3, 1, 1), srcField.data as usize, srcField.len as i32, 1, 1);
       let dstLit = makeUnionLit(spec.dstSpec.name, dstTag, srcVal, 1, 1);
       let ret = newNode(NodeKind.Return, 1, 1);
       ret.left = dstLit;
-      if (nxt != null) {
+      if (m != lastActive) {
         let cond = newNode(NodeKind.Binary, 1, 1);
         cond.op = TK_EQEQ;
         cond.left = makeMember(makeIdent("src" as usize, 3, 1, 1), "tag" as usize, 3, 1, 1);
@@ -793,11 +897,29 @@ class UnionsPass {
     // Case 2: `exprTy` is a subset union of `dstSpec`.
     let srcSpec = this.findUnionForTypeNode(exprTy);
     if (srcSpec != null && this.isSubsetUnion(srcSpec, dstSpec)) {
-      let fnName = this.ensureWidenHelper(srcSpec, dstSpec);
+      let fnName = this.ensureWidenHelper(srcSpec, dstSpec, 0);
       let call = makeCall(makeIdentView(fnName, expr.line, expr.col), expr.line, expr.col);
       expr.next = null;
       appendChild(call, expr);
       return call;
+    }
+
+    // Case 2b: `expr` is an identifier narrowed to a complement subset of `dstSpec`.
+    if (srcSpec != null && expr.kind == NodeKind.Ident) {
+      let nv = this.findNarrowedVar(expr.nameView());
+      if (
+        nv != null &&
+        nv.spec.name.equals(srcSpec.name) &&
+        !this.getEffectiveIsNullable(nv.name, nv.isNullable) &&
+        nv.excludedMask != 0 &&
+        this.isNarrowedSubsetOf(nv.spec, nv.excludedMask, dstSpec)
+      ) {
+        let fnName = this.ensureWidenHelper(srcSpec, dstSpec, nv.excludedMask);
+        let call = makeCall(makeIdentView(fnName, expr.line, expr.col), expr.line, expr.col);
+        expr.next = null;
+        appendChild(call, expr);
+        return call;
+      }
     }
 
     // Case 3: Integer literal matching a unique non-i32 integer member (e.g. `42` into `i64 | StringView`).
@@ -857,6 +979,37 @@ class UnionsPass {
     return null;
   }
 
+  private detectIsGuard(cond: AstNode?): AstNode? {
+    if (cond == null) return null;
+    let c: AstNode? = cond;
+    if (c != null && c.kind == NodeKind.Unary && c.op == TK_BANG) c = c.left;
+    if (c != null && c.kind == NodeKind.Is && c.left != null && c.left.kind == NodeKind.Ident && c.typeNode != null) {
+      return c;
+    }
+    return null;
+  }
+
+  private isNegatedIsGuard(cond: AstNode?): bool {
+    return cond != null && cond.kind == NodeKind.Unary && cond.op == TK_BANG;
+  }
+
+  private disableNarrowedVarsAssignedIn(node: AstNode?): void {
+    let nv = this.narrowedVars;
+    while (nv != null) {
+      if (!nv.disabled && stmtDirectAssignsVar(node, nv.name, 0)) {
+        this.narrowedVars = NarrowedUnionVar {
+          name: nv.name,
+          spec: nv.spec,
+          excludedMask: 0,
+          isNullable: nv.isNullable,
+          disabled: true,
+          next: this.narrowedVars,
+        };
+      }
+      nv = nv.next;
+    }
+  }
+
   private lowerExpr(expr: AstNode?, depth: i32): AstNode? {
     if (expr == null || depth > 128) return expr;
     let e = expr;
@@ -867,9 +1020,58 @@ class UnionsPass {
       return e;
     }
 
-    // Recurse into sub-expressions first.
-    if (e.left != null) e.left = this.lowerExpr(e.left, depth + 1);
-    if (e.right != null) e.right = this.lowerExpr(e.right, depth + 1);
+    if (k == NodeKind.Ident) {
+      let nv = this.findNarrowedVar(e.nameView());
+      if (nv != null && !this.getEffectiveIsNullable(nv.name, nv.isNullable)) {
+        let sTag = this.getSingleRemainingTag(nv.spec, nv.excludedMask);
+        if (sTag >= 0) {
+          let fName = makeVariantFieldName(sTag);
+          return makeMember(makeIdentView(nv.name, e.line, e.col), fName.data as usize, fName.len as i32, e.line, e.col);
+        }
+      }
+      return e;
+    }
+
+    if (k == NodeKind.Lambda) {
+      let savedNarrow = this.narrowedVars;
+      let p = e.firstChild;
+      while (p != null) {
+        if (p.kind == NodeKind.Param) {
+          let nv = this.findNarrowedVar(p.nameView());
+          if (nv != null) {
+            this.narrowedVars = NarrowedUnionVar {
+              name: nv.name,
+              spec: nv.spec,
+              excludedMask: 0,
+              isNullable: nv.isNullable,
+              disabled: true,
+              next: this.narrowedVars,
+            };
+          }
+        }
+        p = p.next;
+      }
+      if (e.right != null) e.right = this.lowerStmt(e.right, depth + 1);
+      this.narrowedVars = savedNarrow;
+      return e;
+    }
+
+    // Recurse into sub-expressions first, preserving `e.left` when it is a type/callee/discriminant/assign target.
+    let skipLeft = false;
+    if (k == NodeKind.RecordLit) skipLeft = true;
+    else if (k == NodeKind.Call && e.left != null && e.left.kind == NodeKind.Ident) skipLeft = true;
+    else if (k == NodeKind.Is && e.left != null && e.left.kind == NodeKind.Ident) skipLeft = true;
+    else if (k == NodeKind.Cast && e.op == 1 && e.left != null && e.left.kind == NodeKind.Ident) skipLeft = true;
+    else if (k == NodeKind.Assign && e.op == TK_EQ && e.left != null && e.left.kind == NodeKind.Ident) skipLeft = true;
+
+    if (k == NodeKind.Assign) {
+      // Lower RHS before LHS so `u = makeNext(u.a)` sees the narrowed `u` on the RHS.
+      if (e.right != null) e.right = this.lowerExpr(e.right, depth + 1);
+      if (!skipLeft && e.left != null) e.left = this.lowerExpr(e.left, depth + 1);
+    } else {
+      if (!skipLeft && e.left != null) e.left = this.lowerExpr(e.left, depth + 1);
+      if (e.right != null) e.right = this.lowerExpr(e.right, depth + 1);
+    }
     if (k == NodeKind.Ternary && e.extra != null) {
       e.extra = this.lowerExpr(e.extra, depth + 1);
     }
@@ -1142,19 +1344,15 @@ class UnionsPass {
 
     if (k == NodeKind.If) {
       // Detect `if (u is T)` or `if (!(u is T))` BEFORE lowering `s.left` so we can narrow branches!
-      let cond = s.left;
-      let isNeg = false;
-      if (cond != null && cond.kind == NodeKind.Unary && cond.op == TK_BANG) {
-        isNeg = true;
-        cond = cond.left;
-      }
+      let cond = this.detectIsGuard(s.left);
+      let isNeg = this.isNegatedIsGuard(s.left);
       let narrowVar = StringView.new(0, 0);
       let narrowSpec: UnionSpec? = null;
       let narrowTag = -1;
       let narrowIsNullable = false;
       let nonNullGuardThen = this.nullGuardVarName(s.left, false);
       let nonNullGuardElse = this.nullGuardVarName(s.left, true);
-      if (cond != null && cond.kind == NodeKind.Is && cond.left != null && cond.left.kind == NodeKind.Ident && cond.typeNode != null) {
+      if (cond != null && cond.left != null && cond.typeNode != null) {
         let condL = cond.left;
         let lhsTy = inferExprTypeNode(this.prog, this.curFn, condL, 0);
         let uSpec = this.findTargetUnionForTypeNode(lhsTy);
@@ -1171,49 +1369,95 @@ class UnionsPass {
 
       if (s.left != null) s.left = this.lowerExpr(s.left, depth + 1);
 
-      if (narrowSpec != null && narrowTag >= 0 && narrowVar.len > 0) {
-        if (!isNeg) {
-          if (s.right != null && !isIfTestingVarIs(s.right, narrowVar)) {
-            s.right = substNarrowedStmt(s.right, narrowVar, makeVariantFieldName(narrowTag), 0);
-          }
-          if (!narrowIsNullable && narrowSpec.memberCount == 2 && s.extra != null && !isIfTestingVarIs(s.extra, narrowVar)) {
-            s.extra = substNarrowedStmt(s.extra, narrowVar, makeVariantFieldName(1 - narrowTag), 0);
-          }
-        } else {
-          if (!narrowIsNullable && narrowSpec.memberCount == 2 && s.right != null && !isIfTestingVarIs(s.right, narrowVar)) {
-            s.right = substNarrowedStmt(s.right, narrowVar, makeVariantFieldName(1 - narrowTag), 0);
-          }
-          if (s.extra != null && !isIfTestingVarIs(s.extra, narrowVar)) {
-            s.extra = substNarrowedStmt(s.extra, narrowVar, makeVariantFieldName(narrowTag), 0);
-          }
-        }
-      }
-
       let savedNonNull = this.nonNullVars;
+      let savedNarrow = this.narrowedVars;
+
       if (nonNullGuardThen.len > 0) {
         this.nonNullVars = NonNullVar { name: nonNullGuardThen, next: savedNonNull };
       }
+      if (narrowSpec != null && narrowTag >= 0 && narrowVar.len > 0 && narrowSpec.memberCount < 31) {
+        let prevMask = this.getEffectiveExcludedMask(narrowVar, narrowSpec);
+        let allMask = this.allTagsMask(narrowSpec);
+        if (!isNeg) {
+          // `if (u is T)` -> `then` narrows strictly to `T` (and implies non-null).
+          this.nonNullVars = NonNullVar { name: narrowVar, next: this.nonNullVars };
+          this.narrowedVars = NarrowedUnionVar {
+            name: narrowVar,
+            spec: narrowSpec,
+            excludedMask: allMask & ~(1 << narrowTag),
+            isNullable: false,
+            disabled: false,
+            next: savedNarrow,
+          };
+        } else {
+          // `if (!(u is T))` -> `then` excludes `T` (keeps nullability if nullable).
+          this.narrowedVars = NarrowedUnionVar {
+            name: narrowVar,
+            spec: narrowSpec,
+            excludedMask: prevMask | (1 << narrowTag),
+            isNullable: narrowIsNullable,
+            disabled: false,
+            next: savedNarrow,
+          };
+        }
+      }
       if (s.right != null) s.right = this.lowerStmt(s.right, depth + 1);
+
       this.nonNullVars = savedNonNull;
+      this.narrowedVars = savedNarrow;
       if (nonNullGuardElse.len > 0) {
         this.nonNullVars = NonNullVar { name: nonNullGuardElse, next: savedNonNull };
       }
+      if (narrowSpec != null && narrowTag >= 0 && narrowVar.len > 0 && narrowSpec.memberCount < 31) {
+        let prevMask = this.getEffectiveExcludedMask(narrowVar, narrowSpec);
+        let allMask = this.allTagsMask(narrowSpec);
+        if (!isNeg) {
+          // `else` of `if (u is T)` -> excludes `T` (keeps nullability if nullable).
+          this.narrowedVars = NarrowedUnionVar {
+            name: narrowVar,
+            spec: narrowSpec,
+            excludedMask: prevMask | (1 << narrowTag),
+            isNullable: narrowIsNullable,
+            disabled: false,
+            next: savedNarrow,
+          };
+        } else {
+          // `else` of `if (!(u is T))` -> strictly `T` (and implies non-null).
+          this.nonNullVars = NonNullVar { name: narrowVar, next: this.nonNullVars };
+          this.narrowedVars = NarrowedUnionVar {
+            name: narrowVar,
+            spec: narrowSpec,
+            excludedMask: allMask & ~(1 << narrowTag),
+            isNullable: false,
+            disabled: false,
+            next: savedNarrow,
+          };
+        }
+      }
       if (s.extra != null) s.extra = this.lowerStmt(s.extra, depth + 1);
+
       this.nonNullVars = savedNonNull;
+      this.narrowedVars = savedNarrow;
       return s;
     }
 
     if (k == NodeKind.While) {
+      let savedNarrow = this.narrowedVars;
+      this.disableNarrowedVarsAssignedIn(s);
       if (s.left != null) s.left = this.lowerExpr(s.left, depth + 1);
       if (s.right != null) s.right = this.lowerStmt(s.right, depth + 1);
+      this.narrowedVars = savedNarrow;
       return s;
     }
 
     if (k == NodeKind.For) {
+      let savedNarrow = this.narrowedVars;
+      this.disableNarrowedVarsAssignedIn(s);
       if (s.extra != null) s.extra = this.lowerStmt(s.extra, depth + 1);
       if (s.left != null) s.left = this.lowerExpr(s.left, depth + 1);
       if (s.right != null) s.right = this.lowerExpr(s.right, depth + 1);
       if (s.firstChild != null) s.firstChild = this.lowerStmt(s.firstChild, depth + 1);
+      this.narrowedVars = savedNarrow;
       return s;
     }
 
@@ -1227,15 +1471,66 @@ class UnionsPass {
 
   private lowerBlock(blk: AstNode, depth: i32): void {
     let savedNonNull = this.nonNullVars;
+    let savedNarrow = this.narrowedVars;
     let prev: AstNode? = null;
     let cur = blk.firstChild;
     while (cur != null) {
       let nxt = cur.next;
       cur.next = null;
-      let guardVar = StringView.new(0, 0);
-      if (cur.kind == NodeKind.If && cur.extra == null && this.stmtAlwaysExits(cur.right, 0)) {
-        guardVar = this.nullGuardVarName(cur.left, true);
+      let guardNonNullVar = StringView.new(0, 0);
+      let guardIsVar = StringView.new(0, 0);
+      let guardIsSpec: UnionSpec? = null;
+      let guardIsMask = 0;
+      let guardIsNullable = false;
+      let guardIsImpliesNonNull = false;
+      let isLetShadow = cur.kind == NodeKind.Let;
+      let shadowName = cur.nameView() if isLetShadow else StringView.new(0, 0);
+
+      if (cur.kind == NodeKind.If) {
+        let thenExits = this.stmtAlwaysExits(cur.right, 0);
+        let elseExits = cur.extra != null && this.stmtAlwaysExits(cur.extra, 0);
+        let followElse = thenExits && (cur.extra == null || !elseExits);
+        let followThen = !thenExits && elseExits;
+        if (followElse || followThen) {
+          if (followElse) {
+            guardNonNullVar = this.nullGuardVarName(cur.left, true);
+          } else {
+            guardNonNullVar = this.nullGuardVarName(cur.left, false);
+          }
+          let isCond = this.detectIsGuard(cur.left);
+          let isNeg = this.isNegatedIsGuard(cur.left);
+          if (isCond != null && isCond.left != null && isCond.typeNode != null) {
+            let condL = isCond.left;
+            let lhsTy = inferExprTypeNode(this.prog, this.curFn, condL, 0);
+            let uSpec = this.findTargetUnionForTypeNode(lhsTy);
+            if (uSpec != null && uSpec.memberCount < 31) {
+              let tag = this.findMemberTag(uSpec, mangleTypeKey(isCond.typeNode));
+              if (tag >= 0) {
+                let vName = condL.nameView();
+                let prevMask = this.getEffectiveExcludedMask(vName, uSpec);
+                let allMask = this.allTagsMask(uSpec);
+                let effNullable = this.isNullableUnionTypeNode(lhsTy) && !this.isKnownNonNull(vName);
+                // Fallthrough sees the positive match (`u is T`) iff:
+                //   (followThen && !isNeg) || (followElse && isNeg)
+                let fallthroughMatches = (followThen && !isNeg) || (followElse && isNeg);
+                guardIsVar = vName;
+                guardIsSpec = uSpec;
+                if (fallthroughMatches) {
+                  guardIsMask = allMask & ~(1 << tag);
+                  guardIsNullable = false;
+                  guardIsImpliesNonNull = true;
+                } else {
+                  guardIsMask = prevMask | (1 << tag);
+                  guardIsNullable = effNullable;
+                  guardIsImpliesNonNull = false;
+                }
+              }
+            }
+          }
+        }
       }
+
+      let curAssignCheck = cur;
       let repl = this.lowerStmt(cur, depth + 1);
       if (repl != null) {
         repl.next = nxt;
@@ -1243,12 +1538,43 @@ class UnionsPass {
         else prev.next = repl;
         prev = repl;
       }
-      if (guardVar.len > 0) {
-        this.nonNullVars = NonNullVar { name: guardVar, next: this.nonNullVars };
+
+      if (isLetShadow && shadowName.len > 0) {
+        let nv = this.findNarrowedVar(shadowName);
+        if (nv != null) {
+          this.narrowedVars = NarrowedUnionVar {
+            name: nv.name,
+            spec: nv.spec,
+            excludedMask: 0,
+            isNullable: nv.isNullable,
+            disabled: true,
+            next: this.narrowedVars,
+          };
+        }
+      } else {
+        this.disableNarrowedVarsAssignedIn(curAssignCheck);
+      }
+
+      if (guardNonNullVar.len > 0) {
+        this.nonNullVars = NonNullVar { name: guardNonNullVar, next: this.nonNullVars };
+      }
+      if (guardIsImpliesNonNull && guardIsVar.len > 0) {
+        this.nonNullVars = NonNullVar { name: guardIsVar, next: this.nonNullVars };
+      }
+      if (guardIsSpec != null && guardIsVar.len > 0) {
+        this.narrowedVars = NarrowedUnionVar {
+          name: guardIsVar,
+          spec: guardIsSpec,
+          excludedMask: guardIsMask,
+          isNullable: guardIsNullable,
+          disabled: false,
+          next: this.narrowedVars,
+        };
       }
       cur = nxt;
     }
     this.nonNullVars = savedNonNull;
+    this.narrowedVars = savedNarrow;
   }
 
   run(): void {

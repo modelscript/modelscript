@@ -70,6 +70,7 @@ import {
   CST_R_MATCH_ARM,
   CST_R_MSX_ELEM,
   CST_R_PATTERN,
+  CST_R_PATTERN_ARRAY_ELEM,
   CST_R_PATTERN_ATOM,
   CST_R_PATTERN_FIELD,
   CST_R_POSTFIX_EXPR,
@@ -1764,6 +1765,100 @@ export extend CstLoweringContext {
     let pav = this.children(atomId);
     if (pav.count == 0) return;
     let a0 = pav.items[0];
+    // `@` sub-pattern binding: `x @ <pattern_atom>`
+    if (pav.count >= 3 && this.node(a0).kind == LEX_IDENT && this.litEq(pav.items[1], "@" as usize)) {
+      target.extPtr = this.textPtr(a0);
+      target.extLen = this.textLen(a0);
+      this.lowerPatternAtomInto(pav.items[2], target);
+      return;
+    }
+    // Range pattern: `[-]?int (..=|..) [-]?int` (op=4 inclusive, op=5 exclusive)
+    let rangeTokIdx = -1;
+    let ri = 0;
+    while (ri < pav.count) {
+      if (this.litEq(pav.items[ri], "..=" as usize) || this.litEq(pav.items[ri], ".." as usize)) {
+        rangeTokIdx = ri;
+        break;
+      }
+      ri += 1;
+    }
+    if (rangeTokIdx > 0 && rangeTokIdx + 1 < pav.count) {
+      let loVal = 0;
+      if (this.litEq(pav.items[0], "-" as usize) && rangeTokIdx >= 2) {
+        loVal = -this.parseInt(pav.items[1]);
+      } else {
+        loVal = this.parseInt(pav.items[0]);
+      }
+      let hiStart = rangeTokIdx + 1;
+      let hiVal = 0;
+      if (this.litEq(pav.items[hiStart], "-" as usize) && hiStart + 1 < pav.count) {
+        hiVal = -this.parseInt(pav.items[hiStart + 1]);
+      } else {
+        hiVal = this.parseInt(pav.items[hiStart]);
+      }
+      let loNode = newNode(NodeKind.Int, 1, 1);
+      this.setNodeSpan(loNode, pav.items[0]);
+      loNode.intVal = loVal;
+      loNode.intVal64 = loVal as i64;
+      let hiNode = newNode(NodeKind.Int, 1, 1);
+      this.setNodeSpan(hiNode, pav.items[hiStart]);
+      hiNode.intVal = hiVal;
+      hiNode.intVal64 = hiVal as i64;
+      loNode.right = hiNode;
+      target.op = 4 if this.litEq(pav.items[rangeTokIdx], "..=" as usize) else 5;
+      target.left = loNode;
+      target.right = null;
+      return;
+    }
+    // Array/slice pattern: `[elem, ..., ...rest]` (op=6)
+    if (this.litEq(a0, "[" as usize)) {
+      target.op = 6;
+      for (let ei = 1; ei < pav.count; ei++) {
+        let eid = pav.items[ei];
+        if (this.litEq(eid, "]" as usize)) break;
+        if (this.litEq(eid, "," as usize)) continue;
+        if (this.node(eid).kind == CST_R_PATTERN_ARRAY_ELEM) {
+          let ev = this.children(eid);
+          if (ev.count >= 1 && this.litEq(ev.items[0], "..." as usize)) {
+            let rn = newNode(NodeKind.Ident, 1, 1);
+            this.setNodeSpan(rn, eid);
+            if (ev.count >= 2 && this.node(ev.items[1]).kind == LEX_IDENT) {
+              rn.op = 1; // named rest `...rest`
+              rn.namePtr = this.textPtr(ev.items[1]);
+              rn.nameLen = this.textLen(ev.items[1]);
+            } else {
+              rn.op = 2; // anonymous rest `...`
+            }
+            appendChild(target, rn);
+          } else if (ev.count >= 1) {
+            let sub = newNode(NodeKind.Prop, 1, 1);
+            this.setNodeSpan(sub, eid);
+            this.lowerPatternIntoArm(ev.items[0], sub);
+            appendChild(target, sub);
+          }
+        } else {
+          let sub = newNode(NodeKind.Prop, 1, 1);
+          this.setNodeSpan(sub, eid);
+          this.lowerPatternIntoArm(eid, sub);
+          appendChild(target, sub);
+        }
+      }
+      return;
+    }
+    // Tuple pattern: `(p1, p2, ...)` (op=7)
+    if (this.litEq(a0, "(" as usize)) {
+      target.op = 7;
+      for (let ti = 1; ti < pav.count; ti++) {
+        let tid = pav.items[ti];
+        if (this.litEq(tid, ")" as usize)) break;
+        if (this.litEq(tid, "," as usize)) continue;
+        let sub = newNode(NodeKind.Prop, 1, 1);
+        this.setNodeSpan(sub, tid);
+        this.lowerPatternIntoArm(tid, sub);
+        appendChild(target, sub);
+      }
+      return;
+    }
     if (this.litEq(a0, "-" as usize) && pav.count >= 2 && this.node(pav.items[1]).kind == LEX_INT) {
       target.intVal = -this.parseInt(pav.items[1]);
       target.op = 1;

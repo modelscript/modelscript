@@ -12,7 +12,7 @@
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
 import { diagErrorAtFileId } from "../diag";
-import { TK_ANDAND, TK_EQ, TK_EQEQ, TK_NEQ, TK_OROR } from "../parse/tokens";
+import { TK_AMP, TK_ANDAND, TK_EQ, TK_EQEQ, TK_NEQ, TK_OROR } from "../parse/tokens";
 import {
   AstNode,
   DECL_FLAG_PRIVATE,
@@ -73,8 +73,15 @@ class DispatchEntry {
 class LocalTypeEntry {
   name: StringView;
   ty: AstNode?;
+  concreteCls: ClassInfo?;
   depth: i32;
   next: LocalTypeEntry?;
+}
+
+class SavedLocalCls {
+  entry: LocalTypeEntry;
+  concreteCls: ClassInfo?;
+  next: SavedLocalCls?;
 }
 
 class SuperCallEntry {
@@ -177,6 +184,7 @@ class VirtualDispatchPass {
   private anyPoly: i32;
   private hasSuperCalls: i32;
   private hasSafeCasts: i32;
+  private devirtCount: i32;
 
   constructor(prog: AstNode) {
     this.prog = prog;
@@ -191,6 +199,7 @@ class VirtualDispatchPass {
     this.anyPoly = 0;
     this.hasSuperCalls = 0;
     this.hasSafeCasts = 0;
+    this.devirtCount = 0;
   }
 
   private freshPrefixedName(prefix: u8*, idx: i32): StringView {
@@ -911,11 +920,12 @@ class VirtualDispatchPass {
     }
   }
 
-  private pushLocal(name: StringView, ty: AstNode?, depth: i32): void {
+  private pushLocal(name: StringView, ty: AstNode?, concreteCls: ClassInfo?, depth: i32): void {
     if (name.len <= 0) return;
     this.locals = LocalTypeEntry {
       name: name,
       ty: ty,
+      concreteCls: concreteCls,
       depth: depth,
       next: this.locals,
     };
@@ -934,6 +944,170 @@ class VirtualDispatchPass {
     while (cur != null) {
       if (cur.name.equals(name)) return cur.ty;
       cur = cur.next;
+    }
+    return null;
+  }
+
+  private findLocalConcreteClass(name: StringView): ClassInfo? {
+    let cur = this.locals;
+    while (cur != null) {
+      if (cur.name.equals(name)) return cur.concreteCls;
+      cur = cur.next;
+    }
+    return null;
+  }
+
+  private setLocalConcreteClass(name: StringView, cls: ClassInfo?): void {
+    let cur = this.locals;
+    while (cur != null) {
+      if (cur.name.equals(name)) {
+        cur.concreteCls = cls;
+        return;
+      }
+      cur = cur.next;
+    }
+  }
+
+  private invalidateLocalConcreteClass(name: StringView): void {
+    let cur = this.locals;
+    while (cur != null) {
+      if (cur.name.equals(name)) {
+        cur.concreteCls = null;
+        return;
+      }
+      cur = cur.next;
+    }
+  }
+
+  private saveLocalConcreteClasses(): SavedLocalCls? {
+    let head: SavedLocalCls? = null;
+    let cur = this.locals;
+    while (cur != null) {
+      head = SavedLocalCls { entry: cur, concreteCls: cur.concreteCls, next: head };
+      cur = cur.next;
+    }
+    return head;
+  }
+
+  private restoreLocalConcreteClasses(saved: SavedLocalCls?): void {
+    let cur = saved;
+    while (cur != null) {
+      cur.entry.concreteCls = cur.concreteCls;
+      cur = cur.next;
+    }
+  }
+
+  private hasLabelInNode(n: AstNode?, depth: i32): bool {
+    if (n == null || depth > MAX_AST_VISIT_DEPTH) return false;
+    let k = n.kind;
+    if (k == NodeKind.Label) return true;
+    if (nodeHasExprLeftChild(k) && this.hasLabelInNode(n.left, depth + 1)) return true;
+    if (nodeHasExprRightChild(k) && this.hasLabelInNode(n.right, depth + 1)) return true;
+    if (nodeHasExprExtraChild(k) && this.hasLabelInNode(n.extra, depth + 1)) return true;
+    if (nodeHasFirstChildList(k)) {
+      let ch = n.firstChild;
+      while (ch != null) {
+        if (this.hasLabelInNode(ch, depth + 1)) return true;
+        ch = ch.next;
+      }
+    }
+    return false;
+  }
+
+  private assignsIdentInNode(n: AstNode?, name: StringView, depth: i32): bool {
+    if (n == null || depth > MAX_AST_VISIT_DEPTH) return false;
+    let k = n.kind;
+    if (k == NodeKind.Assign) {
+      let lhs = n.left;
+      if (lhs != null && lhs.kind == NodeKind.Ident && lhs.hasName(name)) return true;
+    } else if (k == NodeKind.Unary && n.op == TK_AMP) {
+      let opd = n.left;
+      if (opd != null && opd.kind == NodeKind.Ident && opd.hasName(name)) return true;
+    }
+    if (nodeHasExprLeftChild(k) && this.assignsIdentInNode(n.left, name, depth + 1)) return true;
+    if (nodeHasExprRightChild(k) && this.assignsIdentInNode(n.right, name, depth + 1)) return true;
+    if (nodeHasExprExtraChild(k) && this.assignsIdentInNode(n.extra, name, depth + 1)) return true;
+    if (nodeHasFirstChildList(k)) {
+      let ch = n.firstChild;
+      while (ch != null) {
+        if (this.assignsIdentInNode(ch, name, depth + 1)) return true;
+        ch = ch.next;
+      }
+    }
+    return false;
+  }
+
+  private invalidateAssignedIn(n: AstNode?, depth: i32): void {
+    if (n == null || depth > MAX_AST_VISIT_DEPTH) return;
+    let k = n.kind;
+    if (k == NodeKind.Assign) {
+      let lhs = n.left;
+      if (lhs != null && lhs.kind == NodeKind.Ident) {
+        this.invalidateLocalConcreteClass(lhs.nameView());
+      }
+    } else if (k == NodeKind.Unary && n.op == TK_AMP) {
+      let opd = n.left;
+      if (opd != null && opd.kind == NodeKind.Ident) {
+        this.invalidateLocalConcreteClass(opd.nameView());
+      }
+    }
+    if (nodeHasExprLeftChild(k) && n.left != null) this.invalidateAssignedIn(n.left, depth + 1);
+    if (nodeHasExprRightChild(k) && n.right != null) this.invalidateAssignedIn(n.right, depth + 1);
+    if (nodeHasExprExtraChild(k) && n.extra != null) this.invalidateAssignedIn(n.extra, depth + 1);
+    if (nodeHasFirstChildList(k)) {
+      let ch = n.firstChild;
+      while (ch != null) {
+        this.invalidateAssignedIn(ch, depth + 1);
+        ch = ch.next;
+      }
+    }
+  }
+
+  private exactConcreteClassOfExpr(expr: AstNode?, depth: i32): ClassInfo? {
+    if (expr == null || depth > 16) return null;
+    let k = expr.kind;
+    if (k == NodeKind.RecordLit) {
+      let rid = expr.left;
+      if (rid != null && rid.kind == NodeKind.Ident) {
+        return this.findClass(rid.nameView());
+      }
+      return null;
+    }
+    if (k == NodeKind.Cast) {
+      return this.allocCastClass(expr);
+    }
+    if (k == NodeKind.Ident) {
+      return this.findLocalConcreteClass(expr.nameView());
+    }
+    if (k == NodeKind.Block) {
+      let fc = expr.firstChild;
+      if (fc == null) return null;
+      let last: AstNode = fc;
+      while (true) {
+        let nxt = last.next;
+        if (nxt == null) break;
+        last = nxt;
+      }
+      let resNode: AstNode = last;
+      let ll = last.left;
+      if (last.kind == NodeKind.ExprStmt && ll != null) resNode = ll;
+      if (resNode.kind == NodeKind.Ident) {
+        let st: AstNode? = fc;
+        let foundLet: AstNode? = null;
+        while (st != null) {
+          if (st.kind == NodeKind.Let && st.hasName(resNode.nameView())) foundLet = st;
+          st = st.next;
+        }
+        if (foundLet != null && foundLet.right != null) {
+          let st2: AstNode? = fc;
+          while (st2 != null) {
+            if (st2 != foundLet && this.assignsIdentInNode(st2, resNode.nameView(), 0)) return null;
+            st2 = st2.next;
+          }
+          return this.exactConcreteClassOfExpr(foundLet.right, depth + 1);
+        }
+      }
+      return this.exactConcreteClassOfExpr(resNode, depth + 1);
     }
     return null;
   }
@@ -1101,6 +1275,56 @@ class VirtualDispatchPass {
     appendChild(castNode, resExpr);
   }
 
+  private tryDevirtualizeCall(
+    call: AstNode,
+    recv: AstNode,
+    staticCls: ClassInfo,
+    mName: StringView,
+    disp: DispatchEntry,
+    isMemberCall: bool,
+    line: i32,
+    col: i32
+  ): bool {
+    if (recv.kind != NodeKind.Ident) return false;
+    let concreteCls = this.findLocalConcreteClass(recv.nameView());
+    if (concreteCls == null) return false;
+    if (!this.isSubclassOf(concreteCls, staticCls)) return false;
+    let eff = this.effectiveCompatibleMethod(concreteCls, mName, disp.baseFn);
+    if (eff == null) return false;
+    // Preserve exact throws contract for `lowerThrows`, which runs after this pass.
+    if (!this.typeNodesEqual(eff.fn.throwsType, disp.baseFn.throwsType)) return false;
+    let tFirst = eff.fn.firstChild;
+    let needsReceiver = tFirst != null && isReceiverParam(tFirst);
+    if (isMemberCall) {
+      if (needsReceiver) {
+        let arg0: AstNode = recv;
+        if (eff.owner != staticCls) {
+          let castNode = newNode(NodeKind.Cast, recv.line, recv.col);
+          castNode.left = recv;
+          castNode.typeNode = makeTypeView(eff.owner.name, recv.line, recv.col);
+          arg0 = castNode;
+        }
+        arg0.next = call.firstChild;
+        call.firstChild = arg0;
+      }
+    } else {
+      if (needsReceiver && eff.owner != staticCls) {
+        let rest = recv.next;
+        recv.next = null;
+        let castNode = newNode(NodeKind.Cast, recv.line, recv.col);
+        castNode.left = recv;
+        castNode.typeNode = makeTypeView(eff.owner.name, recv.line, recv.col);
+        castNode.next = rest;
+        call.firstChild = castNode;
+      } else if (!needsReceiver) {
+        call.firstChild = recv.next;
+      }
+    }
+    call.left = makeIdentView(eff.fn.nameView(), line, col);
+    this.devirtCount += 1;
+    return true;
+  }
+
   private rewriteCallNode(curFn: AstNode?, call: AstNode): void {
     let callee = call.left;
     if (callee == null) return;
@@ -1113,6 +1337,7 @@ class VirtualDispatchPass {
       if (cls == null || cls.isPoly == 0) return;
       let disp = this.findDispatcher(cls, callee.nameView());
       if (disp == null) return;
+      if (this.tryDevirtualizeCall(call, recv, cls, callee.nameView(), disp, true, callee.line, callee.col)) return;
       recv.next = call.firstChild;
       call.firstChild = recv;
       call.left = makeIdentView(disp.dispatchName, callee.line, callee.col);
@@ -1133,6 +1358,7 @@ class VirtualDispatchPass {
       if (cls == null || cls.isPoly == 0) return;
       let disp = this.findDispatcher(cls, me.mName);
       if (disp == null) return;
+      if (this.tryDevirtualizeCall(call, recv, cls, me.mName, disp, false, callee.line, callee.col)) return;
       call.left = makeIdentView(disp.dispatchName, callee.line, callee.col);
     }
   }
@@ -1140,6 +1366,9 @@ class VirtualDispatchPass {
   private walkBlock(curFn: AstNode?, blk: AstNode, depth: i32): void {
     if (depth > MAX_AST_VISIT_DEPTH) return;
     this.scopeDepth += 1;
+    if (this.hasLabelInNode(blk, 0)) {
+      this.invalidateAssignedIn(blk, 0);
+    }
     let cur = blk.firstChild;
     while (cur != null) {
       let nxt = cur.next;
@@ -1158,7 +1387,7 @@ class VirtualDispatchPass {
           cur.next = tagStmt;
           let lTy = cur.typeNode;
           if (lTy == null) lTy = makeTypeView(castCls.name, line, col);
-          this.pushLocal(cur.nameView(), lTy, this.scopeDepth);
+          this.pushLocal(cur.nameView(), lTy, castCls, this.scopeDepth);
           cur = nxt;
           continue;
         }
@@ -1169,7 +1398,8 @@ class VirtualDispatchPass {
         if (lTy == null && cur.right != null) {
           lTy = this.resolveExprType(curFn, cur.right, 0);
         }
-        this.pushLocal(cur.nameView(), lTy, this.scopeDepth);
+        let concreteCls = this.exactConcreteClassOfExpr(cur.right, 0);
+        this.pushLocal(cur.nameView(), lTy, concreteCls, this.scopeDepth);
       }
       cur = nxt;
     }
@@ -1194,15 +1424,23 @@ class VirtualDispatchPass {
       return;
     }
     if (k == NodeKind.Lambda) {
+      this.invalidateAssignedIn(n.right, 0);
       this.scopeDepth += 1;
       let p = n.firstChild;
       while (p != null) {
-        if (p.kind == NodeKind.Param) this.pushLocal(p.nameView(), p.typeNode, this.scopeDepth);
+        if (p.kind == NodeKind.Param) this.pushLocal(p.nameView(), p.typeNode, null, this.scopeDepth);
         p = p.next;
       }
       this.walkNode(curFn, n.right, depth + 1);
       this.popLocalsAt(this.scopeDepth);
       this.scopeDepth -= 1;
+      return;
+    }
+    if (k == NodeKind.While || k == NodeKind.ForIn) {
+      this.invalidateAssignedIn(n, 0);
+      if (n.left != null) this.walkNode(curFn, n.left, depth + 1);
+      if (n.right != null) this.walkNode(curFn, n.right, depth + 1);
+      if (n.firstChild != null) this.walkNodeList(curFn, n.firstChild, depth + 1);
       return;
     }
     if (k == NodeKind.For) {
@@ -1213,14 +1451,64 @@ class VirtualDispatchPass {
         if (ex.kind == NodeKind.Let) {
           let lTy = ex.typeNode;
           if (lTy == null && ex.right != null) lTy = this.resolveExprType(curFn, ex.right, 0);
-          this.pushLocal(ex.nameView(), lTy, this.scopeDepth);
+          let concreteCls = this.exactConcreteClassOfExpr(ex.right, 0);
+          this.pushLocal(ex.nameView(), lTy, concreteCls, this.scopeDepth);
         }
       }
+      this.invalidateAssignedIn(n.left, 0);
+      this.invalidateAssignedIn(n.right, 0);
+      this.invalidateAssignedIn(n.firstChild, 0);
       if (n.left != null) this.walkNode(curFn, n.left, depth + 1);
       if (n.right != null) this.walkNode(curFn, n.right, depth + 1);
       if (n.firstChild != null) this.walkNode(curFn, n.firstChild, depth + 1);
       this.popLocalsAt(this.scopeDepth);
       this.scopeDepth -= 1;
+      return;
+    }
+    if (k == NodeKind.If || k == NodeKind.Ternary) {
+      if (n.left != null) this.walkNode(curFn, n.left, depth + 1);
+      let saved = this.saveLocalConcreteClasses();
+      if (n.right != null) this.walkNode(curFn, n.right, depth + 1);
+      this.restoreLocalConcreteClasses(saved);
+      if (n.extra != null) this.walkNode(curFn, n.extra, depth + 1);
+      this.restoreLocalConcreteClasses(saved);
+      this.invalidateAssignedIn(n.right, 0);
+      this.invalidateAssignedIn(n.extra, 0);
+      return;
+    }
+    if (k == NodeKind.Match) {
+      if (n.left != null) this.walkNode(curFn, n.left, depth + 1);
+      let saved = this.saveLocalConcreteClasses();
+      let ch = n.firstChild;
+      while (ch != null) {
+        this.restoreLocalConcreteClasses(saved);
+        let nxt = ch.next;
+        this.walkNode(curFn, ch, depth + 1);
+        ch = nxt;
+      }
+      this.restoreLocalConcreteClasses(saved);
+      this.invalidateAssignedIn(n.firstChild, 0);
+      return;
+    }
+    if (k == NodeKind.Try) {
+      let saved = this.saveLocalConcreteClasses();
+      if (n.left != null) this.walkNode(curFn, n.left, depth + 1);
+      this.restoreLocalConcreteClasses(saved);
+      this.invalidateAssignedIn(n.left, 0);
+      if (n.right != null) this.walkNode(curFn, n.right, depth + 1);
+      if (n.extra != null) this.walkNode(curFn, n.extra, depth + 1);
+      this.restoreLocalConcreteClasses(saved);
+      this.invalidateAssignedIn(n.left, 0);
+      this.invalidateAssignedIn(n.right, 0);
+      this.invalidateAssignedIn(n.extra, 0);
+      return;
+    }
+    if (k == NodeKind.Binary && (n.op == TK_ANDAND || n.op == TK_OROR)) {
+      if (n.left != null) this.walkNode(curFn, n.left, depth + 1);
+      let saved = this.saveLocalConcreteClasses();
+      if (n.right != null) this.walkNode(curFn, n.right, depth + 1);
+      this.restoreLocalConcreteClasses(saved);
+      this.invalidateAssignedIn(n.right, 0);
       return;
     }
 
@@ -1229,6 +1517,26 @@ class VirtualDispatchPass {
     if (nodeHasFirstChildList(k) && n.firstChild != null) this.walkNodeList(curFn, n.firstChild, depth + 1);
     if (nodeHasExprExtraChild(k) && n.extra != null) {
       this.walkNode(curFn, n.extra, depth + 1);
+    }
+
+    if (k == NodeKind.Assign) {
+      let lhs = n.left;
+      if (lhs != null && lhs.kind == NodeKind.Ident) {
+        if (n.op == TK_EQ && n.right != null) {
+          this.setLocalConcreteClass(lhs.nameView(), this.exactConcreteClassOfExpr(n.right, 0));
+        } else {
+          this.invalidateLocalConcreteClass(lhs.nameView());
+        }
+      }
+      return;
+    }
+
+    if (k == NodeKind.Unary && n.op == TK_AMP) {
+      let opd = n.left;
+      if (opd != null && opd.kind == NodeKind.Ident) {
+        this.invalidateLocalConcreteClass(opd.nameView());
+      }
+      return;
     }
 
     if (k == NodeKind.Cast) {
@@ -1437,7 +1745,7 @@ class VirtualDispatchPass {
         this.scopeDepth += 1;
         let p = d.firstChild;
         while (p != null) {
-          if (p.kind == NodeKind.Param) this.pushLocal(p.nameView(), p.typeNode, this.scopeDepth);
+          if (p.kind == NodeKind.Param) this.pushLocal(p.nameView(), p.typeNode, null, this.scopeDepth);
           p = p.next;
         }
         this.walkNode(d, body, 0);

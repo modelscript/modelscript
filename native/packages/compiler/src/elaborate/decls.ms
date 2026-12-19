@@ -7,6 +7,8 @@ import { diagErrorAtFileId } from "../diag";
 import {
   AstNode,
   DECL_FLAG_EXPORT,
+  DECL_FLAG_GETTER,
+  DECL_FLAG_SETTER,
   DECL_FLAG_STATIC,
   NodeKind,
   appendChild,
@@ -284,6 +286,30 @@ export function joinMethodName(cls: StringView, m: StringView): StringView {
   copyBytes(buf, cls.data as usize, clsLen as usize);
   (buf as u8*)[clsLen] = '_' as u8;
   copyBytes(buf + ((clsLen + 1) as usize), m.data as usize, mLen as usize);
+  (buf as u8*)[total] = 0 as u8;
+  return StringView.fromBytes(buf as u8*, total as isize);
+}
+
+export function joinAccessorMethodName(cls: StringView, isSetter: bool, m: StringView): StringView {
+  let clsLen = cls.len as i32;
+  let mLen = m.len as i32;
+  let total = clsLen + 6 + mLen;
+  let buf = alloc(total + 1);
+  copyBytes(buf, cls.data as usize, clsLen as usize);
+  let tag = "__set_" as usize if isSetter else "__get_" as usize;
+  copyBytes(buf + (clsLen as usize), tag, 6);
+  copyBytes(buf + ((clsLen + 6) as usize), m.data as usize, mLen as usize);
+  (buf as u8*)[total] = 0 as u8;
+  return StringView.fromBytes(buf as u8*, total as isize);
+}
+
+function prefixAccessorName(isSetter: bool, m: StringView): StringView {
+  let mLen = m.len as i32;
+  let total = 4 + mLen;
+  let buf = alloc(total + 1);
+  let tag = "set_" as usize if isSetter else "get_" as usize;
+  copyBytes(buf, tag, 4);
+  copyBytes(buf + 4, m.data as usize, mLen as usize);
   (buf as u8*)[total] = 0 as u8;
   return StringView.fromBytes(buf as u8*, total as isize);
 }
@@ -1456,6 +1482,8 @@ export function hoistMethods(prog: AstNode, decl: AstNode): void {
       ty.nameLen = decl.nameLen;
       cur.extPtr = decl.namePtr;
       cur.extLen = decl.nameLen;
+      let isGetter = (cur.op & DECL_FLAG_GETTER) != 0;
+      let isSetter = (cur.op & DECL_FLAG_SETTER) != 0;
       if ((cur.op & DECL_FLAG_STATIC) != 0) {
         // Explicit `static` method: never prepend `this`.
       } else if (isConstructorName(cur.nameView()) || isDestructorName(cur.nameView())) {
@@ -1468,6 +1496,8 @@ export function hoistMethods(prog: AstNode, decl: AstNode): void {
       } else if (
         decl.kind == NodeKind.Class ||
         decl.typeNode != null ||
+        isGetter ||
+        isSetter ||
         cur.hasName(StringView.fromCString("hasNext" as usize)) ||
         cur.hasName(StringView.fromCString("next" as usize)) ||
         cur.hasName(StringView.fromCString("iter" as usize))
@@ -1476,7 +1506,7 @@ export function hoistMethods(prog: AstNode, decl: AstNode): void {
       } else {
         maybePrependThisParam(cur, ty);
       }
-      let mName = joinMethodName(decl.nameView(), cur.nameView());
+      let mName = joinAccessorMethodName(decl.nameView(), isSetter, cur.nameView()) if (isGetter || isSetter) else joinMethodName(decl.nameView(), cur.nameView());
       cur.setNameView(mName);
       appendChild(prog, cur);
     } else {
@@ -1563,20 +1593,23 @@ export function lowerImplDecl(prog: AstNode, im: AstNode): void {
     let nxt = cur.next;
     if (cur.kind == NodeKind.Fn) {
       cur.next = null;
+      let isGetter = (cur.op & DECL_FLAG_GETTER) != 0;
+      let isSetter = (cur.op & DECL_FLAG_SETTER) != 0;
       if ((cur.op & DECL_FLAG_STATIC) == 0) {
-        maybePrependThisParam(cur, tyNode);
+        if (isGetter || isSetter) prependThisParam(cur, tyNode);
+        else maybePrependThisParam(cur, tyNode);
       }
       let origName = cur.nameView();
+      let shortName = joinAccessorMethodName(tyNode.nameView(), isSetter, origName) if (isGetter || isSetter) else joinMethodName(tyNode.nameView(), origName);
       if (im.nameLen == 0) {
-        let shortName = joinMethodName(tyNode.nameView(), origName);
         cur.setNameView(shortName);
         appendChild(prog, cur);
       } else {
-        let mangled = joinImplMethodName(im.nameView(), tyNode.nameView(), origName);
+        let implMemberName = prefixAccessorName(isSetter, origName) if (isGetter || isSetter) else origName;
+        let mangled = joinImplMethodName(im.nameView(), tyNode.nameView(), implMemberName);
         cur.setNameView(mangled);
         appendChild(prog, cur);
 
-        let shortName = joinMethodName(tyNode.nameView(), origName);
         if (!hasFnByName(prog, shortName)) {
           appendChild(prog, makeForwardWrapper(cur, shortName, mangled));
         }

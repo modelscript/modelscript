@@ -640,13 +640,23 @@ export extend CstLoweringContext {
         return wNode;
       }
       case CST_R_BREAK_STMT: {
+        let cv = this.children(id);
         let p = newNode(NodeKind.Break, 1, 1);
         this.setNodeSpan(p, id);
+        if (cv.count >= 3 && this.node(cv.items[1]).kind == LEX_IDENT) {
+          p.namePtr = this.textPtr(cv.items[1]);
+          p.nameLen = this.textLen(cv.items[1]);
+        }
         return p;
       }
       case CST_R_CONTINUE_STMT: {
+        let cv = this.children(id);
         let p = newNode(NodeKind.Continue, 1, 1);
         this.setNodeSpan(p, id);
+        if (cv.count >= 3 && this.node(cv.items[1]).kind == LEX_IDENT) {
+          p.namePtr = this.textPtr(cv.items[1]);
+          p.nameLen = this.textLen(cv.items[1]);
+        }
         return p;
       }
       case CST_R_LABEL_STMT: {
@@ -732,6 +742,29 @@ export extend CstLoweringContext {
     let blkNode = newNode(NodeKind.Block, 1, 1);
     this.setNodeSpan(blkNode, blkId);
     this.lowerBlockStmtsInto(blkId, blkNode);
+    // Attach parameterless `label:` directly onto an immediately following loop node.
+    let prev: AstNode? = null;
+    let cur = blkNode.firstChild;
+    while (cur != null) {
+      let nxt = cur.next;
+      if (
+        cur.kind == NodeKind.Label &&
+        cur.firstChild == null &&
+        cur.nameLen > 0 &&
+        nxt != null &&
+        (nxt.kind == NodeKind.For || nxt.kind == NodeKind.ForIn || nxt.kind == NodeKind.While)
+      ) {
+        nxt.extPtr = cur.namePtr;
+        nxt.extLen = cur.nameLen;
+        if (prev == null) blkNode.firstChild = nxt;
+        else prev.next = nxt;
+        prev = nxt;
+        cur = nxt.next;
+        continue;
+      }
+      prev = cur;
+      cur = nxt;
+    }
     return blkNode;
   }
 }

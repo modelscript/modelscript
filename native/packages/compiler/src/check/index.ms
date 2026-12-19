@@ -39,7 +39,7 @@ import {
   TY_VOID,
   unwrapNullable,
 } from "../ir/types";
-import { diagErrorAtFileId, diagReset } from "../diag";
+import { diagErrorAtFileId, diagNoteAtFileIdSpan, diagReset } from "../diag";
 import {
   CheckContext,
   fnvHash256,
@@ -49,6 +49,34 @@ import {
 import { CheckError, checkError, checkErrorCode, exitOnCheckErrors, setAccumulateErrors } from "./diag";
 import { coerceFloatLiteralToF32, isFloatLiteralExpr } from "./exprs";
 import { getEmitSharedMemory } from "../emit/wasm";
+
+class LoopLabelEntry {
+  namePtr: usize;
+  nameLen: i32;
+  next: LoopLabelEntry?;
+}
+
+let gLoopLabelTop: LoopLabelEntry? = null;
+
+function pushLoopLabel(namePtr: usize, nameLen: i32): void {
+  gLoopLabelTop = LoopLabelEntry { namePtr: namePtr, nameLen: nameLen, next: gLoopLabelTop };
+}
+
+function popLoopLabel(): void {
+  let top = gLoopLabelTop;
+  if (top != null) gLoopLabelTop = top.next;
+}
+
+function hasActiveLoopLabel(namePtr: usize, nameLen: i32): bool {
+  let cur = gLoopLabelTop;
+  while (cur != null) {
+    if (cur.nameLen == nameLen && nameLen > 0 && bytesSliceEqual(cur.namePtr, cur.nameLen, namePtr, nameLen)) {
+      return true;
+    }
+    cur = cur.next;
+  }
+  return false;
+}
 
 function setBit(arr: usize, words: i32, row: i32, bit: i32): void {
   let addr = arr + (((row * words + (bit >> 5)) * 4) as usize);
@@ -557,7 +585,9 @@ export extend CheckContext {
         this.scopeDepth += 1;
         this.pushNarrowedFromCond(condNode, 1);
         this.loopDepth += 1;
+        pushLoopLabel(node.extPtr, node.extLen);
         this.checkStmt(node.right);
+        popLoopLabel();
         this.loopDepth -= 1;
         this.popScopeLocals(this.scopeDepth);
         this.scopeDepth -= 1;
@@ -580,6 +610,7 @@ export extend CheckContext {
         }
         node.resolvedIdx = this.addLocal("__lsp" as usize, 5, TY_I32, this.curBlock);
         this.loopDepth += 1;
+        pushLoopLabel(node.extPtr, node.extLen);
         if (node.firstChild != null) {
           this.scopeDepth += 1;
           this.pushNarrowedFromCond(condNode, 1);
@@ -588,6 +619,7 @@ export extend CheckContext {
           this.scopeDepth -= 1;
         }
         if (node.right != null) this.checkExpr(node.right);
+        popLoopLabel();
         this.loopDepth -= 1;
         if (consSnapCountBox[0] > 0 && !(stmtAlwaysReturns(node.firstChild) || stmtAlwaysBreaksOrReturns(node.firstChild))) {
           this.checkLoopConsumedLocals(node, consSnapPtrs, consSnapCountBox[0]);
@@ -603,7 +635,12 @@ export extend CheckContext {
       case NodeKind.Break:
       case NodeKind.Continue: {
         if (this.loopDepth <= 0) {
-          checkError(node);
+          if (node.nameLen > 0) checkErrorCode(node, CheckError.UnknownLabel, 0, 0);
+          else checkError(node);
+          return;
+        }
+        if (node.nameLen > 0 && !hasActiveLoopLabel(node.namePtr, node.nameLen)) {
+          checkErrorCode(node, CheckError.UnknownLabel, 0, 0);
         }
         return;
       }
@@ -1712,6 +1749,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       let fnInfoPtr = ctx.findFunction(decl.namePtr, decl.nameLen);
       if (decl.isOverride()) {
         let validOverride = false;
+        let matchedBaseNode: AstNode? = null;
         if (!decl.isStatic() && fnInfoPtr != 0) {
           let fi = fnInfoPtr as FunctionInfo;
           if (fi.ownerStructId >= 0) {
@@ -1747,6 +1785,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
                     if (baseFnPtr != 0) {
                       let baseFi = baseFnPtr as FunctionInfo;
                       let baseNode = baseFi.nodePtr;
+                      if (matchedBaseNode == null) matchedBaseNode = baseNode;
                       let baseIsStatic = baseNode != null && baseNode.isStatic();
                       let curUserParams = countNonReceiverParams(decl);
                       let baseUserParams = countNonReceiverParams(baseNode) if baseNode != null else baseFi.paramCount;
@@ -1799,6 +1838,16 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
         }
         if (!validOverride) {
           checkErrorCode(decl, CheckError.InvalidOverride, 0, 0);
+          if (matchedBaseNode != null && matchedBaseNode.fileId >= 0 && matchedBaseNode.line > 0) {
+            diagNoteAtFileIdSpan(
+              matchedBaseNode.fileId,
+              matchedBaseNode.line,
+              matchedBaseNode.col,
+              matchedBaseNode.endLine,
+              matchedBaseNode.endCol,
+              StringView.fromCString("defined here" as usize)
+            );
+          }
         }
       }
       ctx.curOwnerStructId = (fnInfoPtr as FunctionInfo).ownerStructId if fnInfoPtr != 0 else -1;
@@ -1809,6 +1858,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       ctx.localTypesPtr = alloc(1024);
       ctx.scopeDepth = 0;
       ctx.loopDepth = 0;
+      gLoopLabelTop = null;
       ctx.curRetType = (fnInfoPtr as FunctionInfo).retType if fnInfoPtr != 0 else decl.resolvedType;
       ctx.inferRet = decl.extra == null;
       ctx.inferredRetType = TY_VOID;

@@ -89,8 +89,8 @@ import {
   CheckContext,
   typeByteSize,
 } from "../ir/symbols";
-import { CheckError, checkError, checkErrorCode } from "./diag";
-import { diagErrorAtFileId } from "../diag";
+import { CheckError, checkError, checkErrorCode, diagHintDidYouMean, editDistance } from "./diag";
+import { diagErrorAtFileId, diagNoteAtFileIdSpan } from "../diag";
 
 const TARGET_PTR_SIZE: i32 = 4;
 
@@ -369,7 +369,162 @@ export function coerceFloatLiteralToF32(node: AstNode?): void {
   }
 }
 
+function noteDefinedHere(fnNode: AstNode?): void {
+  if (fnNode != null && fnNode.fileId >= 0 && fnNode.line > 0) {
+    diagNoteAtFileIdSpan(
+      fnNode.fileId,
+      fnNode.line,
+      fnNode.col,
+      fnNode.endLine,
+      fnNode.endCol,
+      StringView.fromCString("defined here" as usize)
+    );
+  }
+}
+
+function isInternalDiagName(namePtr: usize, nameLen: i32): bool {
+  if (namePtr == 0 || nameLen <= 0) return true;
+  return (namePtr as u8*)[0] == ('_' as u8);
+}
+
 export extend CheckContext {
+  hintSimilarIdent(node: AstNode): void {
+    if (node.namePtr == 0 || node.nameLen <= 0) return;
+    let target = node.nameView();
+    let bestPtr: usize = 0;
+    let bestLen: i32 = 0;
+    let bestDist: i32 = 3;
+    let lPtr = this.firstLocal;
+    while (lPtr != 0) {
+      let l = lPtr as LocalInfo;
+      if (!isInternalDiagName(l.namePtr, l.nameLen)) {
+        let d = editDistance(target, StringView.new(l.namePtr, l.nameLen as isize));
+        if (d > 0 && d < bestDist) {
+          bestDist = d;
+          bestPtr = l.namePtr;
+          bestLen = l.nameLen;
+        }
+      }
+      lPtr = l.next;
+    }
+    let gPtr = this.firstGlobal;
+    while (gPtr != 0) {
+      let g = gPtr as GlobalInfo;
+      if (!isInternalDiagName(g.namePtr, g.nameLen)) {
+        let d = editDistance(target, StringView.new(g.namePtr, g.nameLen as isize));
+        if (d > 0 && d < bestDist) {
+          bestDist = d;
+          bestPtr = g.namePtr;
+          bestLen = g.nameLen;
+        }
+      }
+      gPtr = g.next;
+    }
+    if (bestPtr != 0 && bestLen > 0) {
+      diagHintDidYouMean(StringView.new(bestPtr, bestLen as isize));
+    }
+  }
+
+  hintSimilarFn(node: AstNode): void {
+    if (node.namePtr == 0 || node.nameLen <= 0) return;
+    let target = node.nameView();
+    let bestPtr: usize = 0;
+    let bestLen: i32 = 0;
+    let bestDist: i32 = 3;
+    let fPtr = this.firstFn;
+    while (fPtr != 0) {
+      let f = fPtr as FunctionInfo;
+      if (!isInternalDiagName(f.namePtr, f.nameLen)) {
+        let d = editDistance(target, StringView.new(f.namePtr, f.nameLen as isize));
+        if (d > 0 && d < bestDist) {
+          bestDist = d;
+          bestPtr = f.namePtr;
+          bestLen = f.nameLen;
+        }
+      }
+      fPtr = f.next;
+    }
+    if (bestPtr != 0 && bestLen > 0) {
+      diagHintDidYouMean(StringView.new(bestPtr, bestLen as isize));
+    }
+  }
+
+  hintSimilarMethod(node: AstNode, recvTy: i32): void {
+    if (node.namePtr == 0 || node.nameLen <= 0) return;
+    let ty = ptrElemType(recvTy) if isTypedPtr(recvTy) else recvTy;
+    if (!isStructId(ty)) return;
+    let target = node.nameView();
+    let bestPtr: usize = 0;
+    let bestLen: i32 = 0;
+    let bestDist: i32 = 3;
+    let curStId = ty - TY_STRUCT_BASE;
+    let steps = 0;
+    while (curStId >= 0 && steps < 32) {
+      let stPtr = this.findStructById(curStId);
+      if (stPtr == 0) break;
+      let st = stPtr as StructInfo;
+      let prefixLen = st.nameLen + 1;
+      let fPtr = this.firstFn;
+      while (fPtr != 0) {
+        let f = fPtr as FunctionInfo;
+        if (
+          f.nameLen > prefixLen &&
+          (f.namePtr as u8*)[st.nameLen] == ('_' as u8) &&
+          bytesSliceEqual(f.namePtr, st.nameLen, st.namePtr, st.nameLen)
+        ) {
+          let mPtr = f.namePtr + (prefixLen as usize);
+          let mLen = f.nameLen - prefixLen;
+          if (!isInternalDiagName(mPtr, mLen)) {
+            let d = editDistance(target, StringView.new(mPtr, mLen as isize));
+            if (d > 0 && d < bestDist) {
+              bestDist = d;
+              bestPtr = mPtr;
+              bestLen = mLen;
+            }
+          }
+        }
+        fPtr = f.next;
+      }
+      curStId = st.baseStructId;
+      steps += 1;
+    }
+    if (bestPtr != 0 && bestLen > 0) {
+      diagHintDidYouMean(StringView.new(bestPtr, bestLen as isize));
+    }
+  }
+
+  hintSimilarField(node: AstNode, stPtr: usize): void {
+    if (node.namePtr == 0 || node.nameLen <= 0 || stPtr == 0) return;
+    let target = node.nameView();
+    let bestPtr: usize = 0;
+    let bestLen: i32 = 0;
+    let bestDist: i32 = 3;
+    let curStPtr = stPtr;
+    let steps = 0;
+    while (curStPtr != 0 && steps < 32) {
+      let st = curStPtr as StructInfo;
+      let fPtr = st.firstField;
+      while (fPtr != 0) {
+        let f = fPtr as FieldInfo;
+        if (!isInternalDiagName(f.namePtr, f.nameLen)) {
+          let d = editDistance(target, StringView.new(f.namePtr, f.nameLen as isize));
+          if (d > 0 && d < bestDist) {
+            bestDist = d;
+            bestPtr = f.namePtr;
+            bestLen = f.nameLen;
+          }
+        }
+        fPtr = f.next;
+      }
+      if (st.baseStructId < 0) break;
+      curStPtr = this.findStructById(st.baseStructId);
+      steps += 1;
+    }
+    if (bestPtr != 0 && bestLen > 0) {
+      diagHintDidYouMean(StringView.new(bestPtr, bestLen as isize));
+    }
+  }
+
   isCompatibleWithExpr(expected: i32, actual: i32, expr: AstNode?): bool {
     if (this.isCompatibleType(expected, actual)) return true;
     if (actual == TY_F64 && this.unwrapNewtype(expected) == TY_F32 && isFloatLiteralExpr(expr)) {
@@ -538,6 +693,7 @@ export extend CheckContext {
         }
         if (matchIdx < 0 || slotFilled[matchIdx] != 0 || arg.right == null) {
           checkErrorCode(arg, CheckError.ArityMismatch, 0, 0);
+          noteDefinedHere(fnNode);
           return false;
         }
         slotNodes[matchIdx] = arg.right as usize;
@@ -546,6 +702,7 @@ export extend CheckContext {
       } else {
         if (seenNamed || ai >= pCount) {
           checkErrorCode(arg, CheckError.ArityMismatch, 0, 0);
+          noteDefinedHere(fnNode);
           return false;
         }
         slotNodes[ai] = arg as usize;
@@ -562,11 +719,13 @@ export extend CheckContext {
         let pn = paramNodes[pi] as AstNode;
         if (pn.right == null) {
           checkErrorCode(callee, CheckError.ArityMismatch, 0, 0);
+          noteDefinedHere(fnNode);
           return false;
         }
         let defClone = cloneAstTree(pn.right, 0);
         if (defClone == null) {
           checkErrorCode(callee, CheckError.ArityMismatch, 0, 0);
+          noteDefinedHere(fnNode);
           return false;
         }
         slotNodes[pi] = defClone as usize;
@@ -628,6 +787,7 @@ export extend CheckContext {
     }
     if (argNode != null || paramNode != null) {
       checkErrorCode(callee, CheckError.ArityMismatch, 0, 0);
+      noteDefinedHere(fnNode);
     }
   }
 
@@ -897,6 +1057,7 @@ export extend CheckContext {
       return TY_F64;
     }
     checkErrorCode(node, CheckError.UndefinedIdent, 0, 0);
+    this.hintSimilarIdent(node);
     node.resolvedType = TY_ERROR;
     return TY_ERROR;
   }
@@ -1908,6 +2069,7 @@ export extend CheckContext {
       return TY_F64;
     }
     checkErrorCode(node, CheckError.UndefinedIdent, 0, 0);
+    this.hintSimilarField(node, stPtr);
     node.resolvedType = TY_ERROR;
     return TY_ERROR;
   }
@@ -2200,6 +2362,7 @@ export extend CheckContext {
           }
           if (matchedField == 0) {
             checkErrorCode(prop, CheckError.UnknownField, 0, 0);
+            this.hintSimilarField(prop, stPtr);
           }
           let pr = prop.right;
           if (pr != null) {
@@ -2575,6 +2738,7 @@ export extend CheckContext {
       }
       if (foundOff < 0) {
         checkErrorCode(offArg1, CheckError.UnknownField, 0, 0);
+        this.hintSimilarField(offArg1, stPtr);
         node.resolvedType = TY_ERROR;
         return TY_ERROR;
       }
@@ -2750,6 +2914,7 @@ export extend CheckContext {
           return TY_F64;
         }
         checkErrorCode(callee, CheckError.UndefinedFn, 0, 0);
+        this.hintSimilarFn(callee);
         node.resolvedType = TY_ERROR;
         return TY_ERROR;
       }
@@ -2965,6 +3130,7 @@ export extend CheckContext {
       }
       if (recvTy != TY_ERROR) {
         checkErrorCode(callee, CheckError.UndefinedFn, 0, 0);
+        this.hintSimilarMethod(callee, recvTy);
       }
       node.resolvedType = TY_ERROR;
       return TY_ERROR;

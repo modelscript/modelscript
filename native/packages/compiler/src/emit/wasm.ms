@@ -33,6 +33,7 @@ import { getEmitBoundsCheck, scanWasmConcFlags } from "./exprs";
 
 let emitWasmNames: bool = false;
 let emitSharedMemory: i32 = 0;
+let wasmTailCall: bool = false;
 
 export function setEmitWasmNames(enabled: bool): void {
   emitWasmNames = enabled;
@@ -44,6 +45,14 @@ export function setEmitSharedMemory(v: i32): void {
 
 export function getEmitSharedMemory(): i32 {
   return emitSharedMemory;
+}
+
+export function setWasmTailCall(enabled: bool): void {
+  wasmTailCall = enabled;
+}
+
+export function getWasmTailCall(): bool {
+  return wasmTailCall;
 }
 import {
   emitElementSection,
@@ -187,6 +196,36 @@ class TypeInterner {
     emitU32(this.tmpBuf, 1);
     this.tmpBuf.writeByte(0x7f);
     return this.internTmp();
+  }
+
+  resultMatches(typeIdxA: i32, typeIdxB: i32, tmpVal: i32*): bool {
+    if (typeIdxA == typeIdxB) return typeIdxA >= 0 && typeIdxA < this.count;
+    if (typeIdxA < 0 || typeIdxA >= this.count || typeIdxB < 0 || typeIdxB >= this.count) return false;
+    let data = this.sigBuf.data;
+    let sA = this.offs[typeIdxA];
+    let eA = sA + this.lens[typeIdxA];
+    let sB = this.offs[typeIdxB];
+    let eB = sB + this.lens[typeIdxB];
+    if (sA >= eA || sB >= eB) return false;
+    if ((data[sA] as i32) != 0x60 || (data[sB] as i32) != 0x60) return false;
+    let pA = readUleb(data, sA + 1, eA, tmpVal);
+    if (pA < 0) return false;
+    let nParamA = tmpVal[0];
+    let pB = readUleb(data, sB + 1, eB, tmpVal);
+    if (pB < 0) return false;
+    let nParamB = tmpVal[0];
+    let rA = pA + nParamA;
+    let rB = pB + nParamB;
+    if (rA > eA || rB > eB) return false;
+    let rLenA = eA - rA;
+    let rLenB = eB - rB;
+    if (rLenA != rLenB) return false;
+    let k = 0;
+    while (k < rLenA) {
+      if (data[rA + k] != data[rB + k]) return false;
+      k += 1;
+    }
+    return true;
   }
 }
 
@@ -962,12 +1001,579 @@ function isConstZeroI32(data: u8*, s: i32, e: i32): bool {
   return (e - s) == 2 && (data[s] as i32) == 0x41 && (data[s + 1] as i32) == 0;
 }
 
+function isConstOneI32(data: u8*, s: i32, e: i32): bool {
+  return (e - s) == 2 && (data[s] as i32) == 0x41 && (data[s + 1] as i32) == 1;
+}
+
+function isConstZeroI64(data: u8*, s: i32, e: i32): bool {
+  return (e - s) == 2 && (data[s] as i32) == 0x42 && (data[s + 1] as i32) == 0;
+}
+
+function isConstOneI64(data: u8*, s: i32, e: i32): bool {
+  return (e - s) == 2 && (data[s] as i32) == 0x42 && (data[s + 1] as i32) == 1;
+}
+
 function isPureDropSrc(op: i32): bool {
   return op == 0x41 || op == 0x42 || op == 0x43 || op == 0x44 || op == 0x20 || op == 0x23;
 }
 
+function isPureUnOp(op: i32): bool {
+  return op == 0x45 || op == 0x50 ||
+    (op >= 0x67 && op <= 0x69) ||
+    (op >= 0x79 && op <= 0x7b) ||
+    op == 0xa7 || op == 0xac || op == 0xad ||
+    (op >= 0xc0 && op <= 0xc4);
+}
+
+function isPureBinOp(op: i32): bool {
+  return (op >= 0x46 && op <= 0x4f) ||
+    (op >= 0x51 && op <= 0x5a) ||
+    (op >= 0x6a && op <= 0x6c) ||
+    (op >= 0x71 && op <= 0x78) ||
+    (op >= 0x7c && op <= 0x7e) ||
+    (op >= 0x83 && op <= 0x8a);
+}
+
+function isUncondTerminator(op: i32): bool {
+  return op == 0x00 || op == 0x0c || op == 0x0e || op == 0x0f || op == 0x12 || op == 0x13;
+}
+
 function isPureConstOp(op: i32): bool {
   return op == 0x41 || op == 0x42 || op == 0x43 || op == 0x44;
+}
+
+function wasmValTypeBucket(wt: i32): i32 {
+  if (wt == 0x7e) return 1;
+  if (wt == 0x7d) return 2;
+  if (wt == 0x7c) return 3;
+  if (wt == 0x7b) return 4;
+  return 0;
+}
+
+class LocalReuseState {
+  cap: i32;
+  declCount: i32*;
+  used: u8*;
+  pinned: u8*;
+  declScope: i32*;
+  declDepth: i32*;
+  remap: i32*;
+  origValTypes: u8*;
+  newValTypes: u8*;
+  scopeStack: i32*;
+  nextScopeId: i32;
+  freeBuf: i32*;
+  freeTop0: i32;
+  freeTop1: i32;
+  freeTop2: i32;
+  freeTop3: i32;
+  freeTop4: i32;
+  relSlot: i32*;
+  relBucket: u8*;
+  relLen: i32;
+  newLocalCount: i32;
+  abort: i32;
+
+  constructor(initCap: i32) {
+    let c = initCap if initCap > 64 else 64;
+    this.cap = c;
+    this.declCount = alloc((c * 4) as usize) as i32*;
+    this.used = alloc(c as usize) as u8*;
+    this.pinned = alloc(c as usize) as u8*;
+    this.declScope = alloc((c * 4) as usize) as i32*;
+    this.declDepth = alloc((c * 4) as usize) as i32*;
+    this.remap = alloc((c * 4) as usize) as i32*;
+    this.origValTypes = alloc(c as usize) as u8*;
+    this.newValTypes = alloc(c as usize) as u8*;
+    this.scopeStack = alloc((520 * 4) as usize) as i32*;
+    this.freeBuf = alloc((c * 5 * 4) as usize) as i32*;
+    this.relSlot = alloc((c * 4) as usize) as i32*;
+    this.relBucket = alloc(c as usize) as u8*;
+    this.nextScopeId = 1;
+    this.freeTop0 = 0;
+    this.freeTop1 = 0;
+    this.freeTop2 = 0;
+    this.freeTop3 = 0;
+    this.freeTop4 = 0;
+    this.relLen = 0;
+    this.newLocalCount = 0;
+    this.abort = 0;
+  }
+
+  ensureCap(needed: i32): void {
+    if (needed <= this.cap) return;
+    let nc = this.cap * 2;
+    if (nc < needed) nc = needed;
+    this.cap = nc;
+    this.declCount = alloc((nc * 4) as usize) as i32*;
+    this.used = alloc(nc as usize) as u8*;
+    this.pinned = alloc(nc as usize) as u8*;
+    this.declScope = alloc((nc * 4) as usize) as i32*;
+    this.declDepth = alloc((nc * 4) as usize) as i32*;
+    this.remap = alloc((nc * 4) as usize) as i32*;
+    this.origValTypes = alloc(nc as usize) as u8*;
+    this.newValTypes = alloc(nc as usize) as u8*;
+    this.freeBuf = alloc((nc * 5 * 4) as usize) as i32*;
+    this.relSlot = alloc((nc * 4) as usize) as i32*;
+    this.relBucket = alloc(nc as usize) as u8*;
+  }
+
+  reset(maxLoc: i32, paramCount: i32, extTypes: i32*): void {
+    this.ensureCap(maxLoc);
+    let i = 0;
+    while (i < maxLoc) {
+      this.declCount[i] = 0;
+      this.used[i] = 0 as u8;
+      this.pinned[i] = (1 as u8) if i < paramCount else (0 as u8);
+      this.declScope[i] = -1;
+      this.declDepth[i] = -1;
+      this.remap[i] = i if i < paramCount else -1;
+      this.origValTypes[i] = wasmValType(extTypes[i]) as u8;
+      i += 1;
+    }
+    this.scopeStack[0] = 0;
+    this.nextScopeId = 1;
+    this.freeTop0 = 0;
+    this.freeTop1 = 0;
+    this.freeTop2 = 0;
+    this.freeTop3 = 0;
+    this.freeTop4 = 0;
+    this.relLen = 0;
+    this.newLocalCount = paramCount;
+    this.abort = 0;
+  }
+
+  pushFree(bucket: i32, slot: i32): void {
+    let base = bucket * this.cap;
+    if (bucket == 0) {
+      let t = this.freeTop0;
+      this.freeBuf[base + t] = slot;
+      this.freeTop0 = t + 1;
+    } else if (bucket == 1) {
+      let t = this.freeTop1;
+      this.freeBuf[base + t] = slot;
+      this.freeTop1 = t + 1;
+    } else if (bucket == 2) {
+      let t = this.freeTop2;
+      this.freeBuf[base + t] = slot;
+      this.freeTop2 = t + 1;
+    } else if (bucket == 3) {
+      let t = this.freeTop3;
+      this.freeBuf[base + t] = slot;
+      this.freeTop3 = t + 1;
+    } else {
+      let t = this.freeTop4;
+      this.freeBuf[base + t] = slot;
+      this.freeTop4 = t + 1;
+    }
+  }
+
+  popFree(bucket: i32): i32 {
+    let base = bucket * this.cap;
+    if (bucket == 0) {
+      if (this.freeTop0 <= 0) return -1;
+      let t = this.freeTop0 - 1;
+      this.freeTop0 = t;
+      return this.freeBuf[base + t];
+    } else if (bucket == 1) {
+      if (this.freeTop1 <= 0) return -1;
+      let t = this.freeTop1 - 1;
+      this.freeTop1 = t;
+      return this.freeBuf[base + t];
+    } else if (bucket == 2) {
+      if (this.freeTop2 <= 0) return -1;
+      let t = this.freeTop2 - 1;
+      this.freeTop2 = t;
+      return this.freeBuf[base + t];
+    } else if (bucket == 3) {
+      if (this.freeTop3 <= 0) return -1;
+      let t = this.freeTop3 - 1;
+      this.freeTop3 = t;
+      return this.freeBuf[base + t];
+    }
+    if (this.freeTop4 <= 0) return -1;
+    let t = this.freeTop4 - 1;
+    this.freeTop4 = t;
+    return this.freeBuf[base + t];
+  }
+
+  allocReusable(oldIdx: i32, paramCount: i32): void {
+    if (oldIdx < paramCount || oldIdx >= this.cap) return;
+    if ((this.pinned[oldIdx] as i32) != 0 || this.declCount[oldIdx] != 1 || this.remap[oldIdx] >= 0) return;
+    let wt = this.origValTypes[oldIdx] as i32;
+    let bk = wasmValTypeBucket(wt);
+    let slot = this.popFree(bk);
+    if (slot < 0) {
+      slot = this.newLocalCount;
+      this.newLocalCount = slot + 1;
+      this.newValTypes[slot - paramCount] = wt as u8;
+    }
+    this.remap[oldIdx] = slot;
+    let rl = this.relLen;
+    if (rl < this.cap) {
+      this.relSlot[rl] = slot;
+      this.relBucket[rl] = bk as u8;
+      this.relLen = rl + 1;
+    } else {
+      this.abort = 1;
+    }
+  }
+
+  releaseToMark(mark: i32): void {
+    let rl = this.relLen;
+    while (rl > mark) {
+      rl -= 1;
+      this.pushFree(this.relBucket[rl] as i32, this.relSlot[rl]);
+    }
+    this.relLen = mark;
+  }
+}
+
+function scanLocalScopes(
+  node: AstNode?,
+  paramCount: i32,
+  maxLoc: i32,
+  st: LocalReuseState,
+  scopeDepth: i32,
+  depth: i32
+): void {
+  if (node == null || st.abort != 0) return;
+  if (depth > 512 || scopeDepth >= 512) {
+    st.abort = 1;
+    return;
+  }
+  let k = node.kind;
+  let curScope = st.scopeStack[scopeDepth];
+  if (k == NodeKind.Block) {
+    let childDepth = scopeDepth + 1;
+    let sid = st.nextScopeId;
+    st.nextScopeId = sid + 1;
+    st.scopeStack[childDepth] = sid;
+    let c = node.firstChild;
+    while (c != null) {
+      scanLocalScopes(c, paramCount, maxLoc, st, childDepth, depth + 1);
+      c = c.next;
+    }
+    return;
+  }
+  if (k == NodeKind.If || k == NodeKind.Ternary) {
+    scanLocalScopes(node.left, paramCount, maxLoc, st, scopeDepth, depth + 1);
+    if (node.right != null) {
+      let d1 = scopeDepth + 1;
+      let sid1 = st.nextScopeId;
+      st.nextScopeId = sid1 + 1;
+      st.scopeStack[d1] = sid1;
+      scanLocalScopes(node.right, paramCount, maxLoc, st, d1, depth + 1);
+    }
+    if (node.extra != null) {
+      let d2 = scopeDepth + 1;
+      let sid2 = st.nextScopeId;
+      st.nextScopeId = sid2 + 1;
+      st.scopeStack[d2] = sid2;
+      scanLocalScopes(node.extra, paramCount, maxLoc, st, d2, depth + 1);
+    }
+    return;
+  }
+  if (k == NodeKind.While) {
+    let wd = scopeDepth + 1;
+    let wsid = st.nextScopeId;
+    st.nextScopeId = wsid + 1;
+    st.scopeStack[wd] = wsid;
+    if (node.op != 1) {
+      let lsp = node.resolvedIdx;
+      if (lsp >= paramCount && lsp < maxLoc) {
+        let dc = st.declCount[lsp] + 1;
+        st.declCount[lsp] = dc;
+        st.used[lsp] = 1 as u8;
+        if (dc == 1) {
+          st.declScope[lsp] = wsid;
+          st.declDepth[lsp] = wd;
+        } else {
+          st.pinned[lsp] = 1 as u8;
+        }
+      }
+      scanLocalScopes(node.left, paramCount, maxLoc, st, wd, depth + 1);
+    }
+    scanLocalScopes(node.right, paramCount, maxLoc, st, wd, depth + 1);
+    return;
+  }
+  if (k == NodeKind.For) {
+    let fd = scopeDepth + 1;
+    let fsid = st.nextScopeId;
+    st.nextScopeId = fsid + 1;
+    st.scopeStack[fd] = fsid;
+    let lsp = node.resolvedIdx;
+    if (lsp >= paramCount && lsp < maxLoc) {
+      let dc = st.declCount[lsp] + 1;
+      st.declCount[lsp] = dc;
+      st.used[lsp] = 1 as u8;
+      if (dc == 1) {
+        st.declScope[lsp] = fsid;
+        st.declDepth[lsp] = fd;
+      } else {
+        st.pinned[lsp] = 1 as u8;
+      }
+    }
+    scanLocalScopes(node.extra, paramCount, maxLoc, st, fd, depth + 1);
+    scanLocalScopes(node.left, paramCount, maxLoc, st, fd, depth + 1);
+    scanLocalScopes(node.firstChild, paramCount, maxLoc, st, fd, depth + 1);
+    scanLocalScopes(node.right, paramCount, maxLoc, st, fd, depth + 1);
+    return;
+  }
+  if (k == NodeKind.Let) {
+    scanLocalScopes(node.right, paramCount, maxLoc, st, scopeDepth, depth + 1);
+    let idx = node.resolvedIdx;
+    if (idx >= paramCount && idx < maxLoc) {
+      if (node.right == null && node.intVal <= 0) {
+        st.pinned[idx] = 1 as u8;
+      }
+      let dc = st.declCount[idx] + 1;
+      st.declCount[idx] = dc;
+      if (dc == 1) {
+        st.declScope[idx] = curScope;
+        st.declDepth[idx] = scopeDepth;
+      } else {
+        st.pinned[idx] = 1 as u8;
+      }
+    }
+    return;
+  }
+  if (k == NodeKind.Ident) {
+    let idx = node.resolvedIdx;
+    if (idx >= paramCount && idx < maxLoc) {
+      st.used[idx] = 1 as u8;
+      let dd = st.declDepth[idx];
+      if (st.declCount[idx] != 1 || dd < 0 || dd > scopeDepth || st.scopeStack[dd] != st.declScope[idx]) {
+        st.pinned[idx] = 1 as u8;
+      }
+    }
+    return;
+  }
+  if (k == NodeKind.Call) {
+    scanLocalScopes(node.left, paramCount, maxLoc, st, scopeDepth, depth + 1);
+    scanLocalScopes(node.right, paramCount, maxLoc, st, scopeDepth, depth + 1);
+    scanLocalScopes(node.extra, paramCount, maxLoc, st, scopeDepth, depth + 1);
+    let c = node.firstChild;
+    if (node.resolvedIdx == BUILTIN_THREAD_SPAWN && c != null) {
+      c = c.next;
+    }
+    while (c != null) {
+      scanLocalScopes(c, paramCount, maxLoc, st, scopeDepth, depth + 1);
+      c = c.next;
+    }
+    return;
+  }
+  scanLocalScopes(node.left, paramCount, maxLoc, st, scopeDepth, depth + 1);
+  scanLocalScopes(node.right, paramCount, maxLoc, st, scopeDepth, depth + 1);
+  if (k != NodeKind.Jump && k != NodeKind.Program && k != NodeKind.Fn) {
+    scanLocalScopes(node.extra, paramCount, maxLoc, st, scopeDepth, depth + 1);
+  }
+  let c = node.firstChild;
+  while (c != null) {
+    scanLocalScopes(c, paramCount, maxLoc, st, scopeDepth, depth + 1);
+    c = c.next;
+  }
+}
+
+function assignLocalSlots(
+  node: AstNode?,
+  paramCount: i32,
+  maxLoc: i32,
+  st: LocalReuseState,
+  depth: i32
+): void {
+  if (node == null || st.abort != 0) return;
+  if (depth > 512) {
+    st.abort = 1;
+    return;
+  }
+  let k = node.kind;
+  if (k == NodeKind.Block) {
+    let mark = st.relLen;
+    let c = node.firstChild;
+    while (c != null) {
+      assignLocalSlots(c, paramCount, maxLoc, st, depth + 1);
+      c = c.next;
+    }
+    st.releaseToMark(mark);
+    return;
+  }
+  if (k == NodeKind.If || k == NodeKind.Ternary) {
+    assignLocalSlots(node.left, paramCount, maxLoc, st, depth + 1);
+    if (node.right != null) {
+      let m1 = st.relLen;
+      assignLocalSlots(node.right, paramCount, maxLoc, st, depth + 1);
+      st.releaseToMark(m1);
+    }
+    if (node.extra != null) {
+      let m2 = st.relLen;
+      assignLocalSlots(node.extra, paramCount, maxLoc, st, depth + 1);
+      st.releaseToMark(m2);
+    }
+    return;
+  }
+  if (k == NodeKind.While) {
+    let mark = st.relLen;
+    if (node.op != 1) {
+      let lsp = node.resolvedIdx;
+      if (lsp >= paramCount && lsp < maxLoc) {
+        st.allocReusable(lsp, paramCount);
+      }
+      assignLocalSlots(node.left, paramCount, maxLoc, st, depth + 1);
+    }
+    assignLocalSlots(node.right, paramCount, maxLoc, st, depth + 1);
+    st.releaseToMark(mark);
+    return;
+  }
+  if (k == NodeKind.For) {
+    let mark = st.relLen;
+    let lsp = node.resolvedIdx;
+    if (lsp >= paramCount && lsp < maxLoc) {
+      st.allocReusable(lsp, paramCount);
+    }
+    assignLocalSlots(node.extra, paramCount, maxLoc, st, depth + 1);
+    assignLocalSlots(node.left, paramCount, maxLoc, st, depth + 1);
+    assignLocalSlots(node.firstChild, paramCount, maxLoc, st, depth + 1);
+    assignLocalSlots(node.right, paramCount, maxLoc, st, depth + 1);
+    st.releaseToMark(mark);
+    return;
+  }
+  if (k == NodeKind.Let) {
+    assignLocalSlots(node.right, paramCount, maxLoc, st, depth + 1);
+    let idx = node.resolvedIdx;
+    if (idx >= paramCount && idx < maxLoc) {
+      st.allocReusable(idx, paramCount);
+    }
+    return;
+  }
+  if (k == NodeKind.Call) {
+    assignLocalSlots(node.left, paramCount, maxLoc, st, depth + 1);
+    assignLocalSlots(node.right, paramCount, maxLoc, st, depth + 1);
+    assignLocalSlots(node.extra, paramCount, maxLoc, st, depth + 1);
+    let c = node.firstChild;
+    if (node.resolvedIdx == BUILTIN_THREAD_SPAWN && c != null) {
+      c = c.next;
+    }
+    while (c != null) {
+      assignLocalSlots(c, paramCount, maxLoc, st, depth + 1);
+      c = c.next;
+    }
+    return;
+  }
+  assignLocalSlots(node.left, paramCount, maxLoc, st, depth + 1);
+  assignLocalSlots(node.right, paramCount, maxLoc, st, depth + 1);
+  if (k != NodeKind.Jump && k != NodeKind.Program && k != NodeKind.Fn) {
+    assignLocalSlots(node.extra, paramCount, maxLoc, st, depth + 1);
+  }
+  let c = node.firstChild;
+  while (c != null) {
+    assignLocalSlots(c, paramCount, maxLoc, st, depth + 1);
+    c = c.next;
+  }
+}
+
+function applyLocalRemap(
+  node: AstNode?,
+  paramCount: i32,
+  maxLoc: i32,
+  remap: i32*,
+  depth: i32
+): void {
+  if (node == null || depth > 512) return;
+  let k = node.kind;
+  if (k == NodeKind.Let) {
+    applyLocalRemap(node.right, paramCount, maxLoc, remap, depth + 1);
+    let idx = node.resolvedIdx;
+    if (idx >= paramCount && idx < maxLoc) {
+      let nr = remap[idx];
+      if (nr >= 0) node.resolvedIdx = nr;
+    }
+    return;
+  }
+  if (k == NodeKind.Ident) {
+    let idx = node.resolvedIdx;
+    if (idx >= paramCount && idx < maxLoc) {
+      let nr = remap[idx];
+      if (nr >= 0) node.resolvedIdx = nr;
+    }
+    return;
+  }
+  if (k == NodeKind.While) {
+    if (node.op != 1) {
+      let lsp = node.resolvedIdx;
+      if (lsp >= paramCount && lsp < maxLoc) {
+        let nr = remap[lsp];
+        if (nr >= 0) node.resolvedIdx = nr;
+      }
+      applyLocalRemap(node.left, paramCount, maxLoc, remap, depth + 1);
+    }
+    applyLocalRemap(node.right, paramCount, maxLoc, remap, depth + 1);
+    return;
+  }
+  if (k == NodeKind.For) {
+    let lsp = node.resolvedIdx;
+    if (lsp >= paramCount && lsp < maxLoc) {
+      let nr = remap[lsp];
+      if (nr >= 0) node.resolvedIdx = nr;
+    }
+    applyLocalRemap(node.extra, paramCount, maxLoc, remap, depth + 1);
+    applyLocalRemap(node.left, paramCount, maxLoc, remap, depth + 1);
+    applyLocalRemap(node.firstChild, paramCount, maxLoc, remap, depth + 1);
+    applyLocalRemap(node.right, paramCount, maxLoc, remap, depth + 1);
+    return;
+  }
+  if (k == NodeKind.Call) {
+    applyLocalRemap(node.left, paramCount, maxLoc, remap, depth + 1);
+    applyLocalRemap(node.right, paramCount, maxLoc, remap, depth + 1);
+    applyLocalRemap(node.extra, paramCount, maxLoc, remap, depth + 1);
+    let c = node.firstChild;
+    if (node.resolvedIdx == BUILTIN_THREAD_SPAWN && c != null) {
+      c = c.next;
+    }
+    while (c != null) {
+      applyLocalRemap(c, paramCount, maxLoc, remap, depth + 1);
+      c = c.next;
+    }
+    return;
+  }
+  applyLocalRemap(node.left, paramCount, maxLoc, remap, depth + 1);
+  applyLocalRemap(node.right, paramCount, maxLoc, remap, depth + 1);
+  if (k != NodeKind.Jump && k != NodeKind.Program && k != NodeKind.Fn) {
+    applyLocalRemap(node.extra, paramCount, maxLoc, remap, depth + 1);
+  }
+  let c = node.firstChild;
+  while (c != null) {
+    applyLocalRemap(c, paramCount, maxLoc, remap, depth + 1);
+    c = c.next;
+  }
+}
+
+function computeLocalReuse(
+  body: AstNode?,
+  paramCount: i32,
+  maxLoc: i32,
+  extTypes: i32*,
+  st: LocalReuseState
+): bool {
+  if (body == null || maxLoc <= paramCount) return false;
+  st.reset(maxLoc, paramCount, extTypes);
+  scanLocalScopes(body, paramCount, maxLoc, st, 0, 0);
+  if (st.abort != 0) return false;
+  let i = paramCount;
+  while (i < maxLoc) {
+    if ((st.pinned[i] as i32) != 0 && (st.declCount[i] > 0 || (st.used[i] as i32) != 0)) {
+      let slot = st.newLocalCount;
+      st.newLocalCount = slot + 1;
+      st.remap[i] = slot;
+      st.newValTypes[slot - paramCount] = st.origValTypes[i];
+    }
+    i += 1;
+  }
+  assignLocalSlots(body, paramCount, maxLoc, st, 0);
+  if (st.abort != 0) return false;
+  if (st.newLocalCount >= maxLoc) return false;
+  applyLocalRemap(body, paramCount, maxLoc, st.remap, 0);
+  return true;
 }
 
 class PeepholeState {
@@ -1005,12 +1611,22 @@ class PeepholeState {
   }
 }
 
-function peepholeWasmBody(bodyBuf: ByteBuffer, localsEnd: i32, ps: PeepholeState): ByteBuffer {
+function peepholeWasmBody(
+  bodyBuf: ByteBuffer,
+  localsEnd: i32,
+  ps: PeepholeState,
+  tailCallEnabled: bool,
+  interner: TypeInterner,
+  fnTypeIndices: i32*,
+  curTypeIdx: i32,
+  userFnStart: i32,
+  userFnEnd: i32
+): ByteBuffer {
   let curBuf = bodyBuf;
   let dstBuf = ps.outBuf;
   let tmpVal = ps.tmpVal;
   let pass = 0;
-  while (pass < 2) {
+  while (pass < 3) {
     let data = curBuf.data;
     let totalLen = curBuf.len as i32;
     let count = 0;
@@ -1036,6 +1652,32 @@ function peepholeWasmBody(bodyBuf: ByteBuffer, localsEnd: i32, ps: PeepholeState
       let e0 = ends[i];
       let op0 = data[s0] as i32;
 
+      // Drop redundant nop instructions.
+      if (op0 == 0x01) {
+        changed = true;
+        i += 1;
+        continue;
+      }
+
+      // Pure unary/binary expression whose result is immediately dropped.
+      if (i + 2 < count) {
+        let op1d = data[starts[i + 1]] as i32;
+        let op2d = data[starts[i + 2]] as i32;
+        if (isPureDropSrc(op0) && isPureUnOp(op1d) && op2d == 0x1a) {
+          changed = true;
+          i += 3;
+          continue;
+        }
+        if (i + 3 < count) {
+          let op3d = data[starts[i + 3]] as i32;
+          if (isPureDropSrc(op0) && isPureDropSrc(op1d) && isPureBinOp(op2d) && op3d == 0x1a) {
+            changed = true;
+            i += 4;
+            continue;
+          }
+        }
+      }
+
       if (i + 1 < count) {
         let s1 = starts[i + 1];
         let e1 = ends[i + 1];
@@ -1055,20 +1697,65 @@ function peepholeWasmBody(bodyBuf: ByteBuffer, localsEnd: i32, ps: PeepholeState
           i += 2;
           continue;
         }
-        // local.set X; local.get X [; drop] -> local.tee X | local.set X.
+        // local.tee X; return -> return (frame locals are dead on return).
+        if (op0 == 0x22 && op1 == 0x0f) {
+          dstBuf.writeByte(0x0f);
+          changed = true;
+          i += 2;
+          continue;
+        }
+        // local.get X; local.set X -> empty.
+        if (op0 == 0x20 && op1 == 0x21 && sameImmBytes(data, s0, e0, s1, e1)) {
+          changed = true;
+          i += 2;
+          continue;
+        }
+        // local.get X; local.tee X -> local.get X.
+        if (op0 == 0x20 && op1 == 0x22 && sameImmBytes(data, s0, e0, s1, e1)) {
+          dstBuf.writeBytes(((data as usize) + (s0 as usize)) as u8*, (e0 - s0) as isize);
+          changed = true;
+          i += 2;
+          continue;
+        }
+        // local.set X; local.get X [; drop | ; return] -> local.tee X | local.set X | return.
         if (op0 == 0x21 && op1 == 0x20 && sameImmBytes(data, s0, e0, s1, e1)) {
-          if (i + 2 < count && (data[starts[i + 2]] as i32) == 0x1a) {
-            dstBuf.writeByte(0x21);
-            dstBuf.writeBytes(((data as usize) + ((s0 + 1) as usize)) as u8*, (e0 - s0 - 1) as isize);
-            changed = true;
-            i += 3;
-            continue;
+          if (i + 2 < count) {
+            let op2 = data[starts[i + 2]] as i32;
+            if (op2 == 0x1a) {
+              dstBuf.writeByte(0x21);
+              dstBuf.writeBytes(((data as usize) + ((s0 + 1) as usize)) as u8*, (e0 - s0 - 1) as isize);
+              changed = true;
+              i += 3;
+              continue;
+            }
+            if (op2 == 0x0f) {
+              dstBuf.writeByte(0x0f);
+              changed = true;
+              i += 3;
+              continue;
+            }
           }
           dstBuf.writeByte(0x22);
           dstBuf.writeBytes(((data as usize) + ((s0 + 1) as usize)) as u8*, (e0 - s0 - 1) as isize);
           changed = true;
           i += 2;
           continue;
+        }
+        // Optional tail call: call fnIdx; return -> return_call fnIdx (matching result signature).
+        if (tailCallEnabled && op0 == 0x10 && op1 == 0x0f) {
+          let np = readUleb(data, s0 + 1, e0, tmpVal);
+          if (np == e0) {
+            let calleeIdx = tmpVal[0];
+            if (calleeIdx >= userFnStart && calleeIdx < userFnEnd) {
+              if (interner.resultMatches(curTypeIdx, fnTypeIndices[calleeIdx], tmpVal)) {
+                dstBuf.writeByte(0x12);
+                dstBuf.writeBytes(((data as usize) + ((s0 + 1) as usize)) as u8*, (e0 - s0 - 1) as isize);
+                changed = true;
+                i += 2;
+                continue;
+              }
+            }
+          }
         }
         // i32.const 0; ...
         if (isConstZeroI32(data, s0, e0)) {
@@ -1088,29 +1775,64 @@ function peepholeWasmBody(bodyBuf: ByteBuffer, localsEnd: i32, ps: PeepholeState
               continue;
             }
           }
-          // Identity ops: +0, -0, |0, ^0.
-          if (op1 == 0x6a || op1 == 0x6b || op1 == 0x72 || op1 == 0x73) {
+          // Identity ops: +0, -0, |0, ^0, <<0, >>s0, >>u0, rotl 0, rotr 0.
+          if (op1 == 0x6a || op1 == 0x6b || op1 == 0x72 || op1 == 0x73 || (op1 >= 0x74 && op1 <= 0x78)) {
             changed = true;
             i += 2;
             continue;
           }
         }
-      }
-
-      // return; (pure const)*; (end | else) -> return; (end | else).
-      if (op0 == 0x0f && i + 2 < count) {
-        let j = i + 1;
-        while (j < count && isPureConstOp(data[starts[j]] as i32)) {
-          j += 1;
+        // i32.const 1; i32.mul -> empty.
+        if (isConstOneI32(data, s0, e0) && op1 == 0x6c) {
+          changed = true;
+          i += 2;
+          continue;
         }
-        if (j > i + 1 && j < count) {
-          let termOp = data[starts[j]] as i32;
-          if (termOp == 0x0b || termOp == 0x05) {
-            dstBuf.writeByte(0x0f);
+        // i64.const 0; ...
+        if (isConstZeroI64(data, s0, e0)) {
+          // i64.const 0; i64.eq -> i64.eqz.
+          if (op1 == 0x51) {
+            dstBuf.writeByte(0x50);
             changed = true;
-            i = j;
+            i += 2;
             continue;
           }
+          // Identity ops: +0, -0, |0, ^0, <<0, >>s0, >>u0, rotl 0, rotr 0.
+          if (op1 == 0x7c || op1 == 0x7d || op1 == 0x84 || op1 == 0x85 || (op1 >= 0x86 && op1 <= 0x8a)) {
+            changed = true;
+            i += 2;
+            continue;
+          }
+        }
+        // i64.const 1; i64.mul -> empty.
+        if (isConstOneI64(data, s0, e0) && op1 == 0x7e) {
+          changed = true;
+          i += 2;
+          continue;
+        }
+      }
+
+      // Strip unreachable tail instructions after unconditional terminator within the same block.
+      if (isUncondTerminator(op0) && i + 1 < count) {
+        let j = i + 1;
+        let deadDepth = 0;
+        while (j < count) {
+          let dop = data[starts[j]] as i32;
+          if (dop == 0x02 || dop == 0x03 || dop == 0x04) {
+            deadDepth += 1;
+          } else if (dop == 0x0b) {
+            if (deadDepth == 0) break;
+            deadDepth -= 1;
+          } else if (dop == 0x05) {
+            if (deadDepth == 0) break;
+          }
+          j += 1;
+        }
+        if (j > i + 1) {
+          dstBuf.writeBytes(((data as usize) + (s0 as usize)) as u8*, (e0 - s0) as isize);
+          changed = true;
+          i = j;
+          continue;
         }
       }
 
@@ -1120,10 +1842,57 @@ function peepholeWasmBody(bodyBuf: ByteBuffer, localsEnd: i32, ps: PeepholeState
 
     if (!changed) return curBuf;
     curBuf = dstBuf;
-    dstBuf = ps.tmpBuf if pass == 0 else ps.outBuf;
+    dstBuf = ps.tmpBuf if curBuf == ps.outBuf else ps.outBuf;
     pass += 1;
   }
   return curBuf;
+}
+
+function applyWasmTailCallsPreservingOffsets(
+  bodyBuf: ByteBuffer,
+  localsEnd: i32,
+  ps: PeepholeState,
+  interner: TypeInterner,
+  fnTypeIndices: i32*,
+  curTypeIdx: i32,
+  userFnStart: i32,
+  userFnEnd: i32
+): void {
+  let data = bodyBuf.data;
+  let totalLen = bodyBuf.len as i32;
+  let tmpVal = ps.tmpVal;
+  let count = 0;
+  let p = localsEnd;
+  while (p < totalLen) {
+    let nextP = wasmInstrEnd(data, p, totalLen, tmpVal);
+    if (nextP < 0) return;
+    ps.ensureCap(count);
+    ps.starts[count] = p;
+    ps.ends[count] = nextP;
+    count += 1;
+    p = nextP;
+  }
+  let i = 0;
+  while (i + 1 < count) {
+    let s0 = ps.starts[i];
+    let e0 = ps.ends[i];
+    let s1 = ps.starts[i + 1];
+    if ((data[s0] as i32) == 0x10 && (data[s1] as i32) == 0x0f) {
+      let np = readUleb(data, s0 + 1, e0, tmpVal);
+      if (np == e0) {
+        let calleeIdx = tmpVal[0];
+        if (calleeIdx >= userFnStart && calleeIdx < userFnEnd) {
+          if (interner.resultMatches(curTypeIdx, fnTypeIndices[calleeIdx], tmpVal)) {
+            data[s0] = 0x12 as u8; // return_call
+            data[s1] = 0x01 as u8; // nop (keeps source_lines byte offsets exact)
+            i += 2;
+            continue;
+          }
+        }
+      }
+    }
+    i += 1;
+  }
 }
 
 function is2I32ValueStruct(firstStruct: usize, ty: i32): bool {
@@ -1903,6 +2672,10 @@ function emitWasmModule(
     let sroaLoc1: i32* = 0 as i32*;
     let sroaTmpInfo: i32* = alloc(16) as i32*;
     let peepState: PeepholeState = new PeepholeState();
+    let localReuseState: LocalReuseState = new LocalReuseState(128);
+    let userFnStart = importCount + threadImpCount;
+    let userFnEnd = userFnStart + (defFns - extraSymFns - (1 if hasStackAllocHelper else 0));
+    let tailCallFlag = getWasmTailCall();
     let codeSec = new ByteBuffer(65536);
     emitU32(codeSec, defFns);
     d = prog.firstChild;
@@ -2012,9 +2785,26 @@ function emitWasmModule(
         }
         let needsSpSaveFlag = retValSz > 0 || (!isClosureBox && (usesMvCall || fnUsesStackAlloc(d.right, fnRetValFlags, fnRetValFlagsCount, sroaLoc0, sroaMaxLoc if sroaCount > 0 else 0, 0)));
 
-        let extraLocals = d.intVal - paramCount;
+        let effMaxLoc = d.intVal;
         localTypes.clear();
-        if (extraLocals > 0 && d.extPtr != 0) {
+        if (!emitWasmNames && !usesPcFlag && sroaCount == 0 && d.intVal > paramCount && d.extPtr != 0) {
+          if (computeLocalReuse(d.right, paramCount, d.intVal, d.extPtr as i32*, localReuseState)) {
+            effMaxLoc = localReuseState.newLocalCount;
+            let rli = 0;
+            let rCnt = effMaxLoc - paramCount;
+            while (rli < rCnt) {
+              localTypes.writeByte(localReuseState.newValTypes[rli] as i32);
+              rli += 1;
+            }
+          } else {
+            let li = paramCount;
+            while (li < d.intVal) {
+              let lTy = (d.extPtr as i32*)[li];
+              localTypes.writeByte(wasmValType(lTy));
+              li += 1;
+            }
+          }
+        } else if (d.intVal > paramCount && d.extPtr != 0) {
           let li = paramCount;
           while (li < d.intVal) {
             let lTy = (d.extPtr as i32*)[li];
@@ -2022,7 +2812,7 @@ function emitWasmModule(
             li += 1;
           }
         }
-        let nextLoc = d.intVal;
+        let nextLoc = effMaxLoc;
         let scLoc = nextLoc;
         localTypes.writeByte(0x7f); // scratch i32
         nextLoc += 1;
@@ -2262,8 +3052,31 @@ function emitWasmModule(
         }
 
         let finalBody = bodyBuf;
+        let canTailCall = tailCallFlag && !needsSpSaveFlag && retValSz == 0 && !isMultiValRet && wIdx >= 0 && wIdx < metaFnCount;
+        let curTypeIdx = fnTypeIndices[wIdx] if canTailCall else -1;
         if (!emitWasmNames) {
-          finalBody = peepholeWasmBody(bodyBuf, localsEnd, peepState);
+          finalBody = peepholeWasmBody(
+            bodyBuf,
+            localsEnd,
+            peepState,
+            canTailCall,
+            interner,
+            fnTypeIndices,
+            curTypeIdx,
+            userFnStart,
+            userFnEnd
+          );
+        } else if (canTailCall) {
+          applyWasmTailCallsPreservingOffsets(
+            bodyBuf,
+            localsEnd,
+            peepState,
+            interner,
+            fnTypeIndices,
+            curTypeIdx,
+            userFnStart,
+            userFnEnd
+          );
         }
         emitU32(codeSec, finalBody.len);
         codeSec.writeBytes(finalBody.data, finalBody.len);

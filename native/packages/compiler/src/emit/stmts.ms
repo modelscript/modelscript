@@ -1,10 +1,59 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // WASM statement codegen and indirect-call table/element section helpers.
+import { alloc } from "@modelscript/std/mem/arena";
+import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { AstNode, NodeKind } from "../ir/ast";
 import { TY_NEVER, TY_VOID } from "../ir/types";
 import { emitI32, emitName, emitNumericCoercion, emitSection, EmitState, emitTypedZero, emitU32, wasmValType } from "./encode";
 import {} from "./exprs";
+
+const MAX_LOOP_FRAMES: i32 = 64;
+let loopFrameLabelPtr: usize = 0;
+let loopFrameLabelLen: usize = 0;
+let loopFrameBreakDepth: usize = 0;
+let loopFrameContDepth: usize = 0;
+let loopFrameCount: i32 = 0;
+
+function pushLoopFrame(labelPtr: usize, labelLen: i32, breakDepth: i32, contDepth: i32): void {
+  if (loopFrameLabelPtr == 0) {
+    loopFrameLabelPtr = alloc((MAX_LOOP_FRAMES as usize) * sizeof(usize));
+    loopFrameLabelLen = alloc((MAX_LOOP_FRAMES * 4) as usize);
+    loopFrameBreakDepth = alloc((MAX_LOOP_FRAMES * 4) as usize);
+    loopFrameContDepth = alloc((MAX_LOOP_FRAMES * 4) as usize);
+  }
+  if (loopFrameCount < MAX_LOOP_FRAMES) {
+    let idx = loopFrameCount;
+    (loopFrameLabelPtr as usize*)[idx] = labelPtr;
+    (loopFrameLabelLen as i32*)[idx] = labelLen;
+    (loopFrameBreakDepth as i32*)[idx] = breakDepth;
+    (loopFrameContDepth as i32*)[idx] = contDepth;
+  }
+  loopFrameCount += 1;
+}
+
+function popLoopFrame(): void {
+  if (loopFrameCount > 0) loopFrameCount -= 1;
+}
+
+function findLoopFrameDepth(labelPtr: usize, labelLen: i32, isContinue: bool, fallback: i32): i32 {
+  let top = loopFrameCount if loopFrameCount < MAX_LOOP_FRAMES else MAX_LOOP_FRAMES;
+  if (labelLen > 0) {
+    let i = top - 1;
+    while (i >= 0) {
+      let fLen = (loopFrameLabelLen as i32*)[i];
+      let fPtr = (loopFrameLabelPtr as usize*)[i];
+      if (fLen == labelLen && fPtr != 0 && bytesSliceEqual(fPtr, fLen, labelPtr, labelLen)) {
+        return (loopFrameContDepth as i32*)[i] if isContinue else (loopFrameBreakDepth as i32*)[i];
+      }
+      i -= 1;
+    }
+  }
+  if (top > 0) {
+    return (loopFrameContDepth as i32*)[top - 1] if isContinue else (loopFrameBreakDepth as i32*)[top - 1];
+  }
+  return fallback;
+}
 
 export extend EmitState {
   tryEmitSroaLet(node: AstNode): bool {
@@ -238,9 +287,13 @@ export extend EmitState {
       if (node.op == 1) {
         // Synthetic switch break-block: `break` targets this block; `continue` targets enclosing loop.
         let savedBreak = this.loopBreakDepth;
+        let contDepth = findLoopFrameDepth(0, 0, true, this.loopContinueDepth);
         this.blockVoid();
-        this.loopBreakDepth = this.blockDepth;
+        let breakDepth = this.blockDepth;
+        this.loopBreakDepth = breakDepth;
+        pushLoopFrame(0, 0, breakDepth, contDepth);
         this.emitStmt(node.right);
+        popLoopFrame();
         this.endBlock();
         this.loopBreakDepth = savedBreak;
         return;
@@ -255,10 +308,14 @@ export extend EmitState {
       }
 
       this.blockVoid(); // break target
-      this.loopBreakDepth = this.blockDepth;
+      let breakDepth = this.blockDepth;
+      this.loopBreakDepth = breakDepth;
 
       this.loopVoid(); // continue target
-      this.loopContinueDepth = this.blockDepth;
+      let contDepth = this.blockDepth;
+      this.loopContinueDepth = contDepth;
+
+      pushLoopFrame(node.extPtr, node.extLen, breakDepth, contDepth);
 
       if (hasLsp) {
         this.localGet(lsp);
@@ -270,6 +327,8 @@ export extend EmitState {
       this.brIf(1); // exit block
 
       this.emitStmt(node.right);
+
+      popLoopFrame();
 
       this.br(0); // loop
       this.endBlock();
@@ -299,7 +358,8 @@ export extend EmitState {
       }
 
       this.blockVoid(); // $break
-      this.loopBreakDepth = this.blockDepth;
+      let breakDepth = this.blockDepth;
+      this.loopBreakDepth = breakDepth;
 
       this.loopVoid(); // $top
       let topDepth = this.blockDepth;
@@ -316,9 +376,14 @@ export extend EmitState {
       }
 
       this.blockVoid(); // $continue -> step
-      this.loopContinueDepth = this.blockDepth;
+      let contDepth = this.blockDepth;
+      this.loopContinueDepth = contDepth;
+
+      pushLoopFrame(node.extPtr, node.extLen, breakDepth, contDepth);
 
       if (node.firstChild != null) this.emitStmt(node.firstChild);
+
+      popLoopFrame();
 
       this.endBlock(); // end $continue
 
@@ -343,12 +408,14 @@ export extend EmitState {
     }
 
       case NodeKind.Break: {
-        this.br(this.blockDepth - this.loopBreakDepth);
+        let target = findLoopFrameDepth(node.namePtr, node.nameLen, false, this.loopBreakDepth);
+        this.br(this.blockDepth - target);
         return;
       }
 
       case NodeKind.Continue: {
-        this.br(this.blockDepth - this.loopContinueDepth);
+        let target = findLoopFrameDepth(node.namePtr, node.nameLen, true, this.loopContinueDepth);
+        this.br(this.blockDepth - target);
         return;
       }
 

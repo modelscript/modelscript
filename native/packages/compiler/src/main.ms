@@ -9,7 +9,7 @@ import { printError } from "@modelscript/std/io";
 import { argumentCount, getArgument } from "@modelscript/std/sys";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
-import { emitWasmTier1, setEmitSharedMemory, setEmitWasmNames } from "./emit/wasm";
+import { emitWasmTier1, setEmitSharedMemory, setEmitWasmNames, setWasmTailCall } from "./emit/wasm";
 import { setEmitBoundsCheck } from "./emit/exprs";
 import { diagError, diagErrorCount, diagReset, diagSetWarningsAsErrors } from "./diag";
 import { setPkgTarget } from "./module/package";
@@ -47,6 +47,7 @@ import { lowerUnions } from "./passes/unions";
 import { lowerInterfaceValues } from "./passes/interfaces";
 import { lowerValueStructs } from "./passes/value-structs";
 import { inlineAnnotatedFunctions } from "./passes/inline";
+import { runLintWarnings } from "./passes/lint";
 import { optimizeProgram } from "./passes/opt";
 
 function readArgStr(idx: i32, maxLen: i32): StringView {
@@ -114,7 +115,10 @@ export function main(): i32 {
   let flagNoBoundsCheck = StringView.fromCString("--no-bounds-check" as usize);
   let flagEmitNames = StringView.fromCString("--emit-names" as usize);
   let flagSharedMemory = StringView.fromCString("--shared-memory" as usize);
+  let flagWasmTailCall = StringView.fromCString("--wasm-tail-call" as usize);
+  let flagWarn = StringView.fromCString("--warn" as usize);
   let flagDebug = StringView.fromCString("--debug" as usize);
+  let warnEnabled = false;
   let flagExplainAlloc = StringView.fromCString("--explain-alloc" as usize);
   let flagAllocStats = StringView.fromCString("--alloc-stats" as usize);
   let flagWarnRedundantStack = StringView.fromCString("--warn-redundant-stack-guard" as usize);
@@ -136,6 +140,8 @@ export function main(): i32 {
     if (arg.equals(flagEmitNames) || arg.equals(flagDebug)) setEmitWasmNames(true);
     if (arg.equals(flagDebug)) setEmitErrorTrace(true);
     if (arg.equals(flagSharedMemory)) setEmitSharedMemory(1);
+    if (arg.equals(flagWasmTailCall)) setWasmTailCall(true);
+    if (arg.equals(flagWarn)) warnEnabled = true;
     if (arg.equals(flagExplainAlloc)) setExplainAlloc(true);
     if (arg.equals(flagAllocStats)) setAllocStats(true);
     if (arg.equals(flagWarnRedundantStack)) setWarnRedundantStackGuard(true);
@@ -170,6 +176,7 @@ export function main(): i32 {
 
   let prog = loadEntryProgram(inPath);
   if (prog == null) return 2;
+  if (warnEnabled) runLintWarnings(prog);
   expandMacros(prog);
   elaborateProgram(prog);
   // Pre-monomorph union canonicalization: flatten nested `__union`, sort members

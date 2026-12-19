@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Type-checker diagnostic formatting and error counters, routed through DiagnosticRegistry.
+import { alloc } from "@modelscript/std/mem/arena";
+import { printError } from "@modelscript/std/io";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { StringView } from "@modelscript/std/text/string-view";
 import { exit } from "@modelscript/std/sys";
 import { AstNode } from "../ir/ast";
 import {
@@ -459,4 +462,66 @@ export function exitOnCheckErrors(): void {
 
 export function checkError(node: AstNode): void {
   checkErrorCode(node, CheckError.Unknown, 0, 0);
+}
+
+const LEV_MAX_LEN: i32 = 64;
+const LEV_MAX_DIST: i32 = 2;
+
+let gLevPrev: i32* = 0 as i32*;
+let gLevCurr: i32* = 0 as i32*;
+
+// Bounded Levenshtein distance between `a` and `b`.
+// Returns exact distance in [0..2], or 3 (> 2) when strings differ by more than 2 edits
+// or exceed the 64-byte identifier bound.
+export function editDistance(a: StringView, b: StringView): i32 {
+  let la = a.len as i32;
+  let lb = b.len as i32;
+  if (la < 0 || lb < 0) return LEV_MAX_DIST + 1;
+  let diff = la - lb;
+  if (diff < 0) diff = -diff;
+  if (diff > LEV_MAX_DIST) return LEV_MAX_DIST + 1;
+  if (la == 0) return lb;
+  if (lb == 0) return la;
+  if (!a.isValid() || !b.isValid()) return LEV_MAX_DIST + 1;
+  if (la > LEV_MAX_LEN || lb > LEV_MAX_LEN) return LEV_MAX_DIST + 1;
+
+  if ((gLevPrev as usize) == 0) {
+    gLevPrev = alloc(((LEV_MAX_LEN + 1) * 4) as usize) as i32*;
+    gLevCurr = alloc(((LEV_MAX_LEN + 1) * 4) as usize) as i32*;
+  }
+  let prev = gLevPrev;
+  let curr = gLevCurr;
+  for (let j = 0; j <= lb; j += 1) {
+    prev[j] = j;
+  }
+  let aData = a.data;
+  let bData = b.data;
+  for (let i = 1; i <= la; i += 1) {
+    curr[0] = i;
+    let rowMin = i;
+    let ca = aData[i - 1];
+    for (let j = 1; j <= lb; j += 1) {
+      let cost = 0 if ca == bData[j - 1] else 1;
+      let m = prev[j] + 1;
+      let ins = curr[j - 1] + 1;
+      if (ins < m) m = ins;
+      let sub = prev[j - 1] + cost;
+      if (sub < m) m = sub;
+      curr[j] = m;
+      if (m < rowMin) rowMin = m;
+    }
+    if (rowMin > LEV_MAX_DIST) return LEV_MAX_DIST + 1;
+    let tmp = prev;
+    prev = curr;
+    curr = tmp;
+  }
+  let res = prev[lb];
+  if (res > LEV_MAX_DIST) return LEV_MAX_DIST + 1;
+  return res;
+}
+
+export function diagHintDidYouMean(candidate: StringView): void {
+  if (!candidate.isValid() || candidate.len <= 0) return;
+  let out = `  help: did you mean '${candidate}'?\n`;
+  printError(out.data as usize, out.len);
 }
