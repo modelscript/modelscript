@@ -7,13 +7,14 @@ import { exit } from "@modelscript/std/sys";
 import { AstNode, DECL_FLAG_DECLARE, DECL_FLAG_EXPORT, NodeKind, newNode } from "../ir/ast";
 import { CST_ERROR, CstArena, CstNode } from "../parse/cst";
 import { HashMap } from "@modelscript/std/coll/hash-map";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { glrLowerErrorCount, setLowerFileId } from "../syntax/helpers";
 import { hasTopExecStmts, lowerGlrCstToAst, synthesizeMainFromTopStmts } from "../syntax/lower";
 import { aotGlrLastArena, parseWithAot } from "../parse/driver";
 import { resolvePackageImport } from "./package";
 import { ALLOC_FALLBACK_HEAP, ALLOC_FALLBACK_RC, getAllocFallback } from "../passes/alloc-config";
-import { diagCountError, diagRegisterFile, diagRegisterFileSource } from "../diag";
+import { diagCountError, diagErrorAtFileId, diagErrorAtFileIdSpan, diagFlushStructured, diagRegisterFile, diagRegisterFileSource } from "../diag";
+import { getCheckerExitOnError } from "../check/diag";
 import {
   findPrivateSymbol,
   PrivateSymbol,
@@ -24,16 +25,20 @@ import {
 } from "./mangle";
 
 class LoadedPath {
-  path: StringView;
+  path: String;
   expHead: usize;
+  allExportsHead: usize;
+  loadedDone: bool;
 
-  constructor(path: StringView) {
+  constructor(path: String) {
     this.path = path;
     this.expHead = 0;
+    this.allExportsHead = 0;
+    this.loadedDone = false;
   }
 }
 
-function dirnameLen(path: StringView): isize {
+function dirnameLen(path: String): isize {
   let i = path.len - 1;
   while (i >= 0) {
     let ch = path.data[i] as i32;
@@ -47,9 +52,9 @@ function isDotDot(data: u8*, start: isize, len: isize): bool {
   return len == 2 && (data[start] as i32) == '.' && (data[start + 1] as i32) == '.';
 }
 
-function canonicalizePath(raw: StringView): StringView {
+function canonicalizePath(raw: String): String {
   if (raw.len <= 0) {
-    return StringView.new(alloc(1), 0);
+    return String.new(alloc(1), 0);
   }
   let firstCh = raw.data[0] as i32;
   let isAbs = firstCh == '/' || firstCh == '\\';
@@ -94,7 +99,7 @@ function canonicalizePath(raw: StringView): StringView {
   if (segCount == 0) {
     let buf = alloc(2) as u8*;
     buf[0] = ('/' if isAbs else '.') as u8;
-    return StringView.fromBytes(buf, 1);
+    return String.fromBytes(buf, 1);
   }
 
   let totalLen: isize = 1 if isAbs else 0;
@@ -121,16 +126,16 @@ function canonicalizePath(raw: StringView): StringView {
     }
     pos += sl;
   }
-  return StringView.fromBytes(outBuf, totalLen);
+  return String.fromBytes(outBuf, totalLen);
 }
 
 function buildImportPath(
-  base: StringView,
-  rel: StringView,
+  base: String,
+  rel: String,
   ext0: i32,
   ext1: i32,
   ext2: i32
-): StringView {
+): String {
   let dirLen = dirnameLen(base);
   let rawLen = dirLen + rel.len + 3;
   let rawBuf = alloc(rawLen + 1) as u8*;
@@ -143,7 +148,7 @@ function buildImportPath(
   rawBuf[dirLen + rel.len] = ext0 as u8;
   rawBuf[dirLen + rel.len + 1] = ext1 as u8;
   rawBuf[dirLen + rel.len + 2] = ext2 as u8;
-  return canonicalizePath(StringView.fromBytes(rawBuf, rawLen));
+  return canonicalizePath(String.fromBytes(rawBuf, rawLen));
 }
 
 function hasCstErrorNode(arena: CstArena, nodeId: i32, depth: i32): bool {
@@ -158,20 +163,39 @@ function hasCstErrorNode(arena: CstArena, nodeId: i32, depth: i32): bool {
   return false;
 }
 
-function emitSimpleLoaderError(path: StringView, msg: u8*): void {
+function emitSimpleLoaderError(path: String, msg: u8*): void {
   diagCountError();
-  let out = `${path}${StringView.fromCString(msg as usize)}`;
+  let out = `${path}${String.fromCString(msg as usize)}`;
   printError(out.data as usize, out.len);
 }
 
-function reportCstError(
-  path: StringView,
+function offsetToLineCol(src: String, offset: isize, outLine: i32*, outCol: i32*): void {
+  let line = 1;
+  let col = 1;
+  for (i in 0..offset) {
+    if ((src.data[i] as i32) == '\n') {
+      line += 1;
+      col = 1;
+    } else {
+      col += 1;
+    }
+  }
+  outLine[0] = line;
+  outCol[0] = col;
+}
+
+function reportCstErrors(
+  fid: i32,
   arena: CstArena,
   nodeId: i32,
-  src: StringView,
-  depth: i32
-): bool {
-  if ((arena as usize) == 0 || depth > 1024 || nodeId < 0) return false;
+  src: String,
+  depth: i32,
+  seenStarts: i32*,
+  seenEnds: i32*,
+  countOut: i32*,
+  maxErrors: i32
+): void {
+  if ((arena as usize) == 0 || depth > 1024 || nodeId < 0 || countOut[0] >= maxErrors) return;
   let n = arena.nodePtr(nodeId) as CstNode;
   if (n.kind == CST_ERROR) {
     let start: isize = n.start as isize;
@@ -180,16 +204,23 @@ function reportCstError(
     let end: isize = n.end as isize;
     if (end < start) end = start;
     if (end > src.len) end = src.len;
-    let line = 1;
-    let col = 1;
-    for (i in 0..start) {
-      if ((src.data[i] as i32) == '\n') {
-        line += 1;
-        col = 1;
-      } else {
-        col += 1;
-      }
+    // Deduplicate identical (start, end) spans produced by recovery unwinding.
+    for (let si = 0; si < countOut[0]; si += 1) {
+      if (seenStarts[si] == (start as i32) && seenEnds[si] == (end as i32)) return;
     }
+    let idx = countOut[0];
+    seenStarts[idx] = start as i32;
+    seenEnds[idx] = end as i32;
+    countOut[0] = idx + 1;
+
+    let lcBuf = alloc(8) as i32*;
+    offsetToLineCol(src, start, lcBuf, (lcBuf as usize + 4) as i32*);
+    let line = lcBuf[0];
+    let col = lcBuf[1];
+    offsetToLineCol(src, end, lcBuf, (lcBuf as usize + 4) as i32*);
+    let endLine = lcBuf[0];
+    let endCol = lcBuf[1];
+
     let snipLen = end - start;
     if (snipLen > 32) snipLen = 32;
     let clippedLen: isize = 0;
@@ -198,55 +229,53 @@ function reportCstError(
       if (ch == '\n' || ch == '\r') break;
       clippedLen += 1;
     }
-    let out: StringView = "";
+    let msg: String = "";
     if (clippedLen > 0) {
-      out = `${path}:${line}:${col}: error: unexpected '${src.slice(start, start + clippedLen)}'\n`;
+      msg = `unexpected '${src.slice(start, start + clippedLen)}'`;
     } else {
-      out = `${path}:${line}:${col}: error: unexpected syntax\n`;
+      msg = "unexpected syntax";
     }
-    diagCountError();
-    printError(out.data as usize, out.len);
-    return true;
+    diagErrorAtFileIdSpan(fid, line, col, endLine, endCol, msg);
+    return;
   }
   let ch = n.firstChild;
-  while (ch >= 0) {
-    if (reportCstError(path, arena, ch, src, depth + 1)) return true;
+  while (ch >= 0 && countOut[0] < maxErrors) {
+    reportCstErrors(fid, arena, ch, src, depth + 1, seenStarts, seenEnds, countOut, maxErrors);
     ch = (arena.nodePtr(ch) as CstNode).nextSibling;
   }
-  return false;
 }
 
 class ModuleLoader {
-  private loaded: HashMap<StringView, LoadedPath>;
+  private loaded: HashMap<String, LoadedPath>;
   private firstExportedSym: usize;
   private nextModuleId: i32;
   private mergedTail: AstNode?;
 
   constructor() {
-    this.loaded = new HashMap<StringView, LoadedPath>(32);
+    this.loaded = new HashMap<String, LoadedPath>(32);
     this.firstExportedSym = 0;
     this.nextModuleId = 0;
     this.mergedTail = null;
   }
 
-  private findLoaded(path: StringView): LoadedPath {
-    let loaded: HashMap<StringView, LoadedPath> = this.loaded;
+  private findLoaded(path: String): LoadedPath {
+    let loaded: HashMap<String, LoadedPath> = this.loaded;
     return loaded.getOr(path, 0 as LoadedPath);
   }
 
-  private markLoaded(path: StringView): LoadedPath {
+  private markLoaded(path: String): LoadedPath {
     let lp = new LoadedPath(path);
-    let loaded: HashMap<StringView, LoadedPath> = this.loaded;
+    let loaded: HashMap<String, LoadedPath> = this.loaded;
     loaded.put(path, lp);
     return lp;
   }
 
-  private claimExportedSym(name: StringView): void {
+  private claimExportedSym(name: String): void {
     let ss = ShadowedSymbol { ptr: name.data as usize, len: name.len as i32, next: this.firstExportedSym };
     this.firstExportedSym = ss as usize;
   }
 
-  private pushPrivateSymbol(head: usize, oldName: StringView, newName: StringView): usize {
+  private pushPrivateSymbol(head: usize, oldName: String, newName: String): usize {
     let ps = PrivateSymbol {
       oldPtr: oldName.data as usize,
       oldLen: oldName.len as i32,
@@ -257,7 +286,7 @@ class ModuleLoader {
     return ps as usize;
   }
 
-  private rewriteNamespaceChain(head: AstNode?, ns: StringView, expHead: usize, depth: i32): void {
+  private rewriteNamespaceChain(head: AstNode?, ns: String, expHead: usize, depth: i32): void {
     let cur = head;
     while (cur != null) {
       let nxt = cur.next;
@@ -266,7 +295,7 @@ class ModuleLoader {
     }
   }
 
-  private destructureShadowsName(firstChild: AstNode?, ns: StringView): bool {
+  private destructureShadowsName(firstChild: AstNode?, ns: String): bool {
     let ch = firstChild;
     while (ch != null) {
       if ((ch.kind == NodeKind.Ident || ch.kind == NodeKind.Prop) && ch.nameLen > 0 && ch.nameView().equals(ns)) {
@@ -278,9 +307,26 @@ class ModuleLoader {
   }
 
   // Rewrites `ns.member` into `Ident(resolvedName)` for `import * as ns from "..."`.
-  private rewriteNamespaceRefs(node: AstNode?, ns: StringView, expHead: usize, depth: i32): void {
+  private rewriteNamespaceRefs(node: AstNode?, ns: String, expHead: usize, depth: i32): void {
     if (node == null || depth > 256) return;
     let k = node.kind;
+    if (k == NodeKind.TypeNamed && node.op == 2 && node.extLen > 0 && node.extView().equals(ns)) {
+      let mapped = node.nameView();
+      if (expHead != 0) {
+        let psPtr = findPrivateSymbol(expHead, mapped);
+        if (psPtr != 0) {
+          let ps = psPtr as PrivateSymbol;
+          mapped = String.new(ps.newPtr, ps.newLen);
+        }
+      }
+      node.extPtr = 0;
+      node.extLen = 0;
+      node.op = 0;
+      node.namePtr = mapped.data as usize;
+      node.nameLen = mapped.len as i32;
+      if (node.firstChild != null) this.rewriteNamespaceChain(node.firstChild, ns, expHead, depth + 1);
+      return;
+    }
     if (k == NodeKind.Member) {
       let base = node.left;
       if (base != null && base.kind == NodeKind.Ident) {
@@ -290,7 +336,7 @@ class ModuleLoader {
             let psPtr = findPrivateSymbol(expHead, mapped);
             if (psPtr != 0) {
               let ps = psPtr as PrivateSymbol;
-              mapped = StringView.new(ps.newPtr, ps.newLen);
+              mapped = String.new(ps.newPtr, ps.newLen);
             }
           }
           node.kind = NodeKind.Ident;
@@ -376,14 +422,14 @@ class ModuleLoader {
     let aChild = firstAlias;
     while (aChild != null) {
       if (aChild.kind == NodeKind.Prop && aChild.extLen > 0) {
-        let extName = StringView.new(aChild.extPtr, aChild.extLen);
+        let extName = String.new(aChild.extPtr, aChild.extLen);
         let localName = aChild.nameView() if aChild.nameLen > 0 else extName;
         let mappedName = extName;
         if (targetExpHead != 0) {
           let expPsPtr = findPrivateSymbol(targetExpHead, extName);
           if (expPsPtr != 0) {
             let expPs = expPsPtr as PrivateSymbol;
-            mappedName = StringView.new(expPs.newPtr, expPs.newLen);
+            mappedName = String.new(expPs.newPtr, expPs.newLen);
           }
         }
         if (!localName.equals(mappedName)) {
@@ -395,7 +441,7 @@ class ModuleLoader {
     return curHead;
   }
 
-  private loadModule(path: StringView, mergedProg: AstNode): LoadedPath {
+  private loadModule(path: String, mergedProg: AstNode): LoadedPath {
     let existingLp = this.findLoaded(path);
     if ((existingLp as usize) != 0) return existingLp;
     let lp = this.markLoaded(path);
@@ -403,30 +449,39 @@ class ModuleLoader {
     let src = readFileToStringView(path);
     if (!src.isValid()) {
       emitSimpleLoaderError(path, ":1:1: error: could not read file\n");
-      exit(2);
+      if (getCheckerExitOnError()) exit(2);
       return lp;
     }
 
     let root = parseWithAot(src);
     if (root < 0) {
       emitSimpleLoaderError(path, ":1:1: error: parse failed\n");
-      exit(1);
-      return lp;
-    }
-    if (hasCstErrorNode(aotGlrLastArena(), root, 0)) {
-      if (!reportCstError(path, aotGlrLastArena(), root, src, 0)) {
-        emitSimpleLoaderError(path, ":1:1: error: syntax error\n");
-      }
-      exit(1);
+      if (getCheckerExitOnError()) exit(1);
       return lp;
     }
     let fid = diagRegisterFile(path);
     diagRegisterFileSource(fid, src.data as usize, src.len as i32);
+    if (hasCstErrorNode(aotGlrLastArena(), root, 0)) {
+      let maxParseErrors = 20;
+      let seenStarts = alloc(maxParseErrors * 4) as i32*;
+      let seenEnds = alloc(maxParseErrors * 4) as i32*;
+      let countOut = alloc(4) as i32*;
+      countOut[0] = 0;
+      reportCstErrors(fid, aotGlrLastArena(), root, src, 0, seenStarts, seenEnds, countOut, maxParseErrors);
+      if (countOut[0] == 0) {
+        emitSimpleLoaderError(path, ":1:1: error: syntax error\n");
+      }
+      if (getCheckerExitOnError()) {
+        diagFlushStructured();
+        exit(1);
+      }
+      return lp;
+    }
     setLowerFileId(fid);
     let prog = lowerGlrCstToAst(aotGlrLastArena(), root, src.data as usize);
     if (glrLowerErrorCount() > 0) {
       emitSimpleLoaderError(path, ":1:1: error: CST lowering failed\n");
-      exit(1);
+      if (getCheckerExitOnError()) exit(1);
       return lp;
     }
     let modId = this.nextModuleId;
@@ -434,12 +489,12 @@ class ModuleLoader {
     if (modId == 0) {
       if (synthesizeMainFromTopStmts(prog) < 0) {
         emitSimpleLoaderError(path, ":1:1: error: cannot define both top-level statements and 'main()'\n");
-        exit(1);
+        if (getCheckerExitOnError()) exit(1);
         return lp;
       }
     } else if (hasTopExecStmts(prog)) {
       emitSimpleLoaderError(path, ":1:1: error: top-level statements are only allowed in the entry module\n");
-      exit(1);
+      if (getCheckerExitOnError()) exit(1);
       return lp;
     }
 
@@ -458,7 +513,7 @@ class ModuleLoader {
       let isExp: bool =
         !isPriv &&
         md.nameLen > 0 &&
-        (md.kind == NodeKind.Fn || md.kind == NodeKind.MacroFn || md.kind == NodeKind.GlobalLet || md.kind == NodeKind.Struct || md.kind == NodeKind.Class || md.kind == NodeKind.Enum || md.kind == NodeKind.Newtype || md.kind == NodeKind.Mmio || md.kind == NodeKind.Trait) &&
+        (md.kind == NodeKind.Fn || md.kind == NodeKind.MacroFn || md.kind == NodeKind.GlobalLet || md.kind == NodeKind.Struct || md.kind == NodeKind.Class || md.kind == NodeKind.Enum || md.kind == NodeKind.Newtype || md.kind == NodeKind.Mmio || md.kind == NodeKind.Trait || md.kind == NodeKind.Entity || md.kind == NodeKind.Metaclass) &&
         (md.op & DECL_FLAG_EXPORT) != 0;
 
       if (isPriv) {
@@ -469,6 +524,8 @@ class ModuleLoader {
         md.nameLen = mangled.len as i32;
       } else if (isExp) {
         let origName = md.nameView();
+        let expSym = ShadowedSymbol { ptr: origName.data as usize, len: origName.len as i32, next: lp.allExportsHead };
+        lp.allExportsHead = expSym as usize;
         if (modId > 0 && isShadowed(this.firstExportedSym, origName)) {
           let mangled = makeMangledName(modId, origName);
           privHead = this.pushPrivateSymbol(privHead, origName, mangled);
@@ -528,19 +585,37 @@ class ModuleLoader {
               let ten = te as PrivateSymbol;
               lp.expHead = this.pushPrivateSymbol(
                 lp.expHead,
-                StringView.new(ten.oldPtr, ten.oldLen),
-                StringView.new(ten.newPtr, ten.newLen)
+                String.new(ten.oldPtr, ten.oldLen),
+                String.new(ten.newPtr, ten.newLen)
               );
               te = ten.next;
             }
+            if ((targetLp as usize) != 0) {
+              let ae = targetLp.allExportsHead;
+              while (ae != 0) {
+                let aen = ae as ShadowedSymbol;
+                let copySym = ShadowedSymbol { ptr: aen.ptr, len: aen.len, next: lp.allExportsHead };
+                lp.allExportsHead = copySym as usize;
+                ae = aen.next;
+              }
+            }
           } else {
             lp.expHead = this.collectImportAliases(lp.expHead, targetExpHead, decl.firstChild);
+            let rx = decl.firstChild;
+            while (rx != null) {
+              if (rx.kind == NodeKind.Prop && rx.extLen > 0) {
+                let rexpName = rx.nameView() if rx.nameLen > 0 else String.new(rx.extPtr, rx.extLen);
+                let rs = ShadowedSymbol { ptr: rexpName.data as usize, len: rexpName.len as i32, next: lp.allExportsHead };
+                lp.allExportsHead = rs as usize;
+              }
+              rx = rx.next;
+            }
           }
           cur = decl.next;
           continue;
         }
         if (decl.intVal == 2 && decl.extLen > 0) {
-          let ns = StringView.new(decl.extPtr, decl.extLen);
+          let ns = String.new(decl.extPtr, decl.extLen);
           let rc = prog.firstChild;
           while (rc != null) {
             let nxtRc = rc.next;
@@ -551,6 +626,20 @@ class ModuleLoader {
           }
           cur = decl.next;
           continue;
+        }
+        if ((targetLp as usize) != 0 && targetLp.loadedDone && decl.firstChild != null) {
+          let chk: AstNode? = decl.firstChild;
+          while (chk != null) {
+            if (chk.kind == NodeKind.Prop && chk.extLen > 0) {
+              let wanted = String.new(chk.extPtr, chk.extLen);
+              if (!isShadowed(targetLp.allExportsHead, wanted)) {
+                let errLine = chk.line if chk.line > 0 else decl.line;
+                let errCol = chk.col if chk.col > 0 else decl.col;
+                diagErrorAtFileId(fid, errLine, errCol, `module '${importSpec}' does not export '${wanted}'`);
+              }
+            }
+            chk = chk.next;
+          }
         }
         impHead = this.collectImportAliases(impHead, targetExpHead, decl.firstChild);
       }
@@ -589,6 +678,7 @@ class ModuleLoader {
       cur = nextDecl;
     }
     this.mergedTail = tail;
+    lp.loadedDone = true;
     return lp;
   }
 
@@ -629,7 +719,7 @@ class ModuleLoader {
     return false;
   }
 
-  private astUsesIdent(node: AstNode?, name: StringView, depth: i32): bool {
+  private astUsesIdent(node: AstNode?, name: String, depth: i32): bool {
     if (node == null || depth > 128) return false;
     let cur: AstNode? = node;
     while (cur != null) {
@@ -645,7 +735,7 @@ class ModuleLoader {
     return false;
   }
 
-  private progDeclaresTopName(prog: AstNode, name: StringView): bool {
+  private progDeclaresTopName(prog: AstNode, name: String): bool {
     let cur = prog.firstChild;
     while (cur != null) {
       if (
@@ -663,7 +753,7 @@ class ModuleLoader {
     return false;
   }
 
-  private astRewriteTypeName(node: AstNode?, fromName: StringView, toName: StringView, depth: i32): void {
+  private astRewriteTypeName(node: AstNode?, fromName: String, toName: String, depth: i32): void {
     if (node == null || depth > 128) return;
     let cur: AstNode? = node;
     while (cur != null) {
@@ -680,7 +770,7 @@ class ModuleLoader {
     }
   }
 
-  private tryLoadPreludeSymbol(entryPath: StringView, mergedProg: AstNode, sym: StringView, pkgSpec: StringView): void {
+  private tryLoadPreludeSymbol(entryPath: String, mergedProg: AstNode, sym: String, pkgSpec: String): void {
     if (this.progDeclaresTopName(mergedProg, sym)) return;
     if (!this.astUsesIdent(mergedProg.firstChild, sym, 0)) return;
     let resolved = resolvePackageImport(entryPath, pkgSpec);
@@ -692,8 +782,8 @@ class ModuleLoader {
   // Compiler-generated code (`Type.new(...)` constructors, closures) calls the arena `alloc`, so the arena
   // module is always part of the program; user modules no longer have to import it. A missing std package is
   // not an error here (programs that never allocate still compile).
-  private loadPrelude(entryPath: StringView, mergedProg: AstNode): void {
-    let spec: StringView = "@modelscript/std/mem/arena";
+  private loadPrelude(entryPath: String, mergedProg: AstNode): void {
+    let spec: String = "@modelscript/std/mem/arena";
     let resolved = resolvePackageImport(entryPath, spec);
     if (resolved.isValid() && resolved.len > 0) {
       this.loadModule(canonicalizePath(resolved), mergedProg);
@@ -701,10 +791,9 @@ class ModuleLoader {
     // Implicitly load commonly used stdlib types when referenced and not locally declared.
     if (!entryPath.contains("/packages/std/")) {
       if (!this.progDeclaresTopName(mergedProg, "String") && this.astUsesIdent(mergedProg.firstChild, "String", 0)) {
-        let svRes = resolvePackageImport(entryPath, "@modelscript/std/text/string-view");
+        let svRes = resolvePackageImport(entryPath, "@modelscript/std/text/string");
         if (svRes.isValid() && svRes.len > 0) {
           this.loadModule(canonicalizePath(svRes), mergedProg);
-          this.astRewriteTypeName(mergedProg.firstChild, "String", "StringView", 0);
         }
       }
       this.tryLoadPreludeSymbol(entryPath, mergedProg, "Vector", "@modelscript/std/coll/vector");
@@ -713,7 +802,7 @@ class ModuleLoader {
       this.tryLoadPreludeSymbol(entryPath, mergedProg, "Error", "@modelscript/std/core/error");
     }
     if (this.astHasTemplate(mergedProg.firstChild, 0)) {
-      let bbSpec: StringView = "@modelscript/std/text/byte-buffer";
+      let bbSpec: String = "@modelscript/std/text/byte-buffer";
       let bbRes = resolvePackageImport(entryPath, bbSpec);
       if (bbRes.isValid() && bbRes.len > 0) {
         this.loadModule(canonicalizePath(bbRes), mergedProg);
@@ -721,14 +810,14 @@ class ModuleLoader {
     }
     let fb = getAllocFallback();
     if (fb == ALLOC_FALLBACK_HEAP || fb == ALLOC_FALLBACK_RC || this.astHasHeapAllocAnn(mergedProg.firstChild, 0)) {
-      let heapSpec: StringView = "@modelscript/std/mem/heap";
+      let heapSpec: String = "@modelscript/std/mem/heap";
       let heapRes = resolvePackageImport(entryPath, heapSpec);
       if (heapRes.isValid() && heapRes.len > 0) {
         this.loadModule(canonicalizePath(heapRes), mergedProg);
       }
     }
     if (fb == ALLOC_FALLBACK_RC) {
-      let rcSpec: StringView = "@modelscript/std/mem/rc";
+      let rcSpec: String = "@modelscript/std/mem/rc";
       let rcRes = resolvePackageImport(entryPath, rcSpec);
       if (rcRes.isValid() && rcRes.len > 0) {
         this.loadModule(canonicalizePath(rcRes), mergedProg);
@@ -736,7 +825,7 @@ class ModuleLoader {
     }
   }
 
-  public loadEntry(inPath: StringView): AstNode? {
+  public loadEntry(inPath: String): AstNode? {
     let mergedProg = newNode(NodeKind.Program, 1, 1);
     let entryPath = canonicalizePath(inPath);
     this.loadModule(entryPath, mergedProg);
@@ -745,7 +834,7 @@ class ModuleLoader {
   }
 }
 
-export function loadEntryProgram(inPath: StringView): AstNode? {
+export function loadEntryProgram(inPath: String): AstNode? {
   let loader = new ModuleLoader();
   return loader.loadEntry(inPath);
 }

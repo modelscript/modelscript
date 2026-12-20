@@ -16,3 +16,12 @@ export {
   CborReader,
   CborWriter,
 } from "./cbor";
+export {
+  CtrfReporter,
+  CtrfTestCase,
+  DiagSeverity,
+  SarifReporter,
+  SarifResult,
+  SarifRule,
+  TestOutcome,
+} from "./reporters";

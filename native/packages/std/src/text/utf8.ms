@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Strict RFC 3629 UTF-8 codec, validation, and code point iteration (`@modelscript/std/text/utf8`).
-import { StringView, isValidUtf8Bytes, utf8CharCount, utf8DecodeAt } from "@modelscript/std/text/string-view";
+import { String, isValidUtf8Bytes, utf8CharCount, utf8DecodeAt } from "@modelscript/std/text/string";
 
 export {
   Utf8CharIter,
@@ -10,7 +10,7 @@ export {
   utf8DecodeAt,
   utf8EncodeChar,
   utf8SeqLen,
-} from "./string-view";
+} from "./string";
 
 // Length of the sequence introduced by `lead`, or 0 when `lead` is not a valid lead byte.
 export function utf8SequenceLength(lead: u8): i32 {
@@ -23,16 +23,16 @@ export function utf8SequenceLength(lead: u8): i32 {
 }
 
 // Decodes the code point at byte `index` into a value, or -1 when malformed or truncated.
-export function decodeCodePoint(text: StringView, index: isize): i32 {
+export function decodeCodePoint(text: String, index: isize): i32 {
   return utf8DecodeAt(text.data, text.len, index);
 }
 
 // Validates that `text` is strictly valid RFC 3629 UTF-8.
-export function isValidUtf8(text: StringView): bool {
+export function isValidUtf8(text: String): bool {
   return isValidUtf8Bytes(text.data, text.len);
 }
 
 // Counts valid code points in `text`; invalid bytes count as 1 replacement step each.
-export function countCodePoints(text: StringView): isize {
+export function countCodePoints(text: String): isize {
   return utf8CharCount(text.data, text.len);
 }

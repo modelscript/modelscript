@@ -21,7 +21,7 @@
 // Runs right after `lowerThrows` and before `lowerInterfaceValues` / `lowerValueStructs`.
 import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { TK_ANDAND, TK_BANG, TK_EQ, TK_EQEQ, TK_NEQ } from "../parse/tokens";
 import {
   AstNode,
@@ -45,21 +45,21 @@ import {
 import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
 
 class UnionMember {
-  key: StringView;
+  key: String;
   typeNode: AstNode;
   tag: i32;
   next: UnionMember?;
 }
 
 class UnionSpec {
-  name: StringView;
+  name: String;
   members: UnionMember?;
   memberCount: i32;
   next: UnionSpec?;
 }
 
 class WidenHelperSpec {
-  name: StringView;
+  name: String;
   srcSpec: UnionSpec;
   dstSpec: UnionSpec;
   excludedMask: i32;
@@ -67,7 +67,7 @@ class WidenHelperSpec {
 }
 
 class NarrowedUnionVar {
-  name: StringView;
+  name: String;
   spec: UnionSpec;
   excludedMask: i32;
   isNullable: bool;
@@ -76,16 +76,16 @@ class NarrowedUnionVar {
 }
 
 class NonNullVar {
-  name: StringView;
+  name: String;
   next: NonNullVar?;
 }
 
 export function isUnionTypeNode(ty: AstNode?): bool {
   if (ty == null || ty.kind != NodeKind.TypeNamed) return false;
-  return ty.hasName(StringView.fromCString("__union" as usize));
+  return ty.hasName(String.fromCString("__union" as usize));
 }
 
-function compareStringViews(a: StringView, b: StringView): i32 {
+function compareStringViews(a: String, b: String): i32 {
   let aLen = a.len as i32;
   let bLen = b.len as i32;
   let minLen = aLen if aLen < bLen else bLen;
@@ -148,13 +148,13 @@ function writeMangledType(buf: ByteBuffer, ty: AstNode?): void {
   }
 }
 
-export function mangleTypeKey(ty: AstNode?): StringView {
+export function mangleTypeKey(ty: AstNode?): String {
   let b = new ByteBuffer(32);
   writeMangledType(b, ty);
   return b.toView();
 }
 
-function insertSortedUniqueMember(head: UnionMember?, key: StringView, ty: AstNode): UnionMember {
+function insertSortedUniqueMember(head: UnionMember?, key: String, ty: AstNode): UnionMember {
   let cur = head;
   let prev: UnionMember? = null;
   while (cur != null) {
@@ -198,7 +198,7 @@ function assignUnionMemberTags(head: UnionMember?): i32 {
   return idx;
 }
 
-function buildUnionNameFromMembers(members: UnionMember?): StringView {
+function buildUnionNameFromMembers(members: UnionMember?): String {
   let b = new ByteBuffer(48);
   b.writeString("__Union" as u8*);
   let cur = members;
@@ -210,7 +210,7 @@ function buildUnionNameFromMembers(members: UnionMember?): StringView {
   return b.toView();
 }
 
-export function canonicalUnionStructName(ty: AstNode): StringView {
+export function canonicalUnionStructName(ty: AstNode): String {
   let members = collectUnionMembersInto(ty, null);
   let count = assignUnionMemberTags(members);
   if (count == 1 && members != null) {
@@ -241,7 +241,7 @@ export function isErrorTypeCompatible(calleeErr: AstNode?, callerErr: AstNode?):
   return true;
 }
 
-function makeVariantFieldName(tag: i32): StringView {
+function makeVariantFieldName(tag: i32): String {
   let b = new ByteBuffer(12);
   b.writeString("_v" as u8*);
   b.writeDecimalI32(tag);
@@ -249,7 +249,7 @@ function makeVariantFieldName(tag: i32): StringView {
   return b.toView();
 }
 
-function makeWidenFnName(srcName: StringView, dstName: StringView): StringView {
+function makeWidenFnName(srcName: String, dstName: String): String {
   let b = new ByteBuffer(srcName.len + dstName.len + 20);
   b.writeString("__union_widen__" as u8*);
   b.writeView(srcName);
@@ -258,7 +258,7 @@ function makeWidenFnName(srcName: StringView, dstName: StringView): StringView {
   return b.toView();
 }
 
-function makeUnionLit(uName: StringView, tag: i32, expr: AstNode, line: i32, col: i32): AstNode {
+function makeUnionLit(uName: String, tag: i32, expr: AstNode, line: i32, col: i32): AstNode {
   let rec = newNode(NodeKind.RecordLit, line, col);
   rec.left = makeIdentView(uName, line, col);
   appendChild(rec, makeProp("tag" as usize, 3, makeInt(tag, line, col), line, col));
@@ -268,22 +268,22 @@ function makeUnionLit(uName: StringView, tag: i32, expr: AstNode, line: i32, col
   return rec;
 }
 
-function isIntPrimKey(key: StringView): bool {
+function isIntPrimKey(key: String): bool {
   return (
-    key.equals(StringView.fromCString("i8" as usize)) ||
-    key.equals(StringView.fromCString("u8" as usize)) ||
-    key.equals(StringView.fromCString("i16" as usize)) ||
-    key.equals(StringView.fromCString("u16" as usize)) ||
-    key.equals(StringView.fromCString("i32" as usize)) ||
-    key.equals(StringView.fromCString("u32" as usize)) ||
-    key.equals(StringView.fromCString("i64" as usize)) ||
-    key.equals(StringView.fromCString("u64" as usize)) ||
-    key.equals(StringView.fromCString("isize" as usize)) ||
-    key.equals(StringView.fromCString("usize" as usize))
+    key.equals(String.fromCString("i8" as usize)) ||
+    key.equals(String.fromCString("u8" as usize)) ||
+    key.equals(String.fromCString("i16" as usize)) ||
+    key.equals(String.fromCString("u16" as usize)) ||
+    key.equals(String.fromCString("i32" as usize)) ||
+    key.equals(String.fromCString("u32" as usize)) ||
+    key.equals(String.fromCString("i64" as usize)) ||
+    key.equals(String.fromCString("u64" as usize)) ||
+    key.equals(String.fromCString("isize" as usize)) ||
+    key.equals(String.fromCString("usize" as usize))
   );
 }
 
-function joinWithUnderscore(a: StringView, b: StringView): StringView {
+function joinWithUnderscore(a: String, b: String): String {
   let buf = new ByteBuffer(a.len + 1 + b.len);
   buf.writeView(a);
   buf.writeByte('_' as u8);
@@ -291,7 +291,7 @@ function joinWithUnderscore(a: StringView, b: StringView): StringView {
   return buf.toView();
 }
 
-function isIfTestingVarIs(stmt: AstNode?, varName: StringView): bool {
+function isIfTestingVarIs(stmt: AstNode?, varName: String): bool {
   if (stmt == null) return false;
   let target = stmt;
   if (target.kind == NodeKind.Block) {
@@ -308,7 +308,7 @@ function isIfTestingVarIs(stmt: AstNode?, varName: StringView): bool {
   return l != null && l.kind == NodeKind.Ident && l.hasName(varName);
 }
 
-function stmtDirectAssignsVar(node: AstNode?, varName: StringView, depth: i32): bool {
+function stmtDirectAssignsVar(node: AstNode?, varName: String, depth: i32): bool {
   if (node == null || depth > 96) return false;
   let k = node.kind;
   if (k == NodeKind.TypeNamed) return false;
@@ -367,7 +367,7 @@ function stmtDirectAssignsVar(node: AstNode?, varName: StringView, depth: i32): 
 
 // Rewrite reads of `varName` into `varName._v<tag>_0` inside a narrowed branch.
 // Stops rewriting within a block if `varName` is shadowed by `let varName` or directly reassigned (`varName = ...`).
-function substNarrowedExpr(expr: AstNode?, varName: StringView, fieldName: StringView, depth: i32): AstNode? {
+function substNarrowedExpr(expr: AstNode?, varName: String, fieldName: String, depth: i32): AstNode? {
   if (expr == null || depth > 96) return expr;
   let e = expr;
   let k = e.kind;
@@ -423,7 +423,7 @@ function substNarrowedExpr(expr: AstNode?, varName: StringView, fieldName: Strin
   return e;
 }
 
-function substNarrowedStmt(stmt: AstNode?, varName: StringView, fieldName: StringView, depth: i32): AstNode? {
+function substNarrowedStmt(stmt: AstNode?, varName: String, fieldName: String, depth: i32): AstNode? {
   if (stmt == null || depth > 96) return stmt;
   let s = stmt;
   let k = s.kind;
@@ -477,7 +477,7 @@ function substNarrowedStmt(stmt: AstNode?, varName: StringView, fieldName: Strin
   return substNarrowedExpr(s, varName, fieldName, depth + 1);
 }
 
-function substNarrowedBlock(blk: AstNode, varName: StringView, fieldName: StringView, depth: i32): void {
+function substNarrowedBlock(blk: AstNode, varName: String, fieldName: String, depth: i32): void {
   let prev: AstNode? = null;
   let cur = blk.firstChild;
   while (cur != null) {
@@ -521,7 +521,7 @@ class UnionsPass {
     this.narrowedVars = null;
   }
 
-  private findNarrowedVar(name: StringView): NarrowedUnionVar? {
+  private findNarrowedVar(name: String): NarrowedUnionVar? {
     let cur = this.narrowedVars;
     while (cur != null) {
       if (cur.name.equals(name)) {
@@ -533,13 +533,13 @@ class UnionsPass {
     return null;
   }
 
-  private getEffectiveExcludedMask(name: StringView, spec: UnionSpec): i32 {
+  private getEffectiveExcludedMask(name: String, spec: UnionSpec): i32 {
     let nv = this.findNarrowedVar(name);
     if (nv != null && nv.spec.name.equals(spec.name)) return nv.excludedMask;
     return 0;
   }
 
-  private getEffectiveIsNullable(name: StringView, baseNullable: bool): bool {
+  private getEffectiveIsNullable(name: String, baseNullable: bool): bool {
     return baseNullable && !this.isKnownNonNull(name);
   }
 
@@ -583,7 +583,7 @@ class UnionsPass {
     return true;
   }
 
-  private isKnownNonNull(name: StringView): bool {
+  private isKnownNonNull(name: String): bool {
     let cur = this.nonNullVars;
     while (cur != null) {
       if (cur.name.equals(name)) return true;
@@ -606,20 +606,20 @@ class UnionsPass {
     return false;
   }
 
-  private nullGuardVarName(cond: AstNode?, wantEqNull: bool): StringView {
-    if (cond == null || cond.kind != NodeKind.Binary) return StringView.new(0, 0);
+  private nullGuardVarName(cond: AstNode?, wantEqNull: bool): String {
+    if (cond == null || cond.kind != NodeKind.Binary) return String.new(0, 0);
     let expectedOp = TK_EQEQ if wantEqNull else TK_NEQ;
-    if (cond.op != expectedOp) return StringView.new(0, 0);
+    if (cond.op != expectedOp) return String.new(0, 0);
     let l = cond.left;
     let r = cond.right;
     if (l != null && r != null) {
       if (l.kind == NodeKind.Ident && r.kind == NodeKind.Null) return l.nameView();
       if (r.kind == NodeKind.Ident && l.kind == NodeKind.Null) return r.nameView();
     }
-    return StringView.new(0, 0);
+    return String.new(0, 0);
   }
 
-  private freshTmpName(): StringView {
+  private freshTmpName(): String {
     let b = new ByteBuffer(20);
     b.writeString("__u_tmp" as u8*);
     b.writeDecimalI32(this.tmpCounter);
@@ -627,7 +627,7 @@ class UnionsPass {
     return b.toView();
   }
 
-  private findUnionByName(name: StringView): UnionSpec? {
+  private findUnionByName(name: String): UnionSpec? {
     let cur = this.unions;
     while (cur != null) {
       if (cur.name.equals(name)) return cur;
@@ -645,7 +645,7 @@ class UnionsPass {
   private findTargetUnionForTypeNode(ty: AstNode?): UnionSpec? {
     if (ty == null || ty.kind != NodeKind.TypeNamed) return null;
     if (ty.firstChild == null) return this.findUnionByName(ty.nameView());
-    if (ty.hasName(StringView.fromCString("opt" as usize)) && ty.firstChild != null) {
+    if (ty.hasName(String.fromCString("opt" as usize)) && ty.firstChild != null) {
       return this.findUnionForTypeNode(ty.firstChild);
     }
     return null;
@@ -653,11 +653,11 @@ class UnionsPass {
 
   private isNullableUnionTypeNode(ty: AstNode?): bool {
     if (ty == null || ty.kind != NodeKind.TypeNamed || ty.firstChild == null) return false;
-    if (!ty.hasName(StringView.fromCString("opt" as usize))) return false;
+    if (!ty.hasName(String.fromCString("opt" as usize))) return false;
     return this.findUnionForTypeNode(ty.firstChild) != null;
   }
 
-  private findMemberTag(spec: UnionSpec, key: StringView): i32 {
+  private findMemberTag(spec: UnionSpec, key: String): i32 {
     let m = spec.members;
     while (m != null) {
       if (m.key.equals(key)) return m.tag;
@@ -714,7 +714,7 @@ class UnionsPass {
     return spec;
   }
 
-  private makeNarrowWidenFnName(srcName: StringView, dstName: StringView, excludedMask: i32): StringView {
+  private makeNarrowWidenFnName(srcName: String, dstName: String, excludedMask: i32): String {
     let b = new ByteBuffer(srcName.len + dstName.len + 32);
     b.writeString("__union_widen__" as u8*);
     b.writeView(srcName);
@@ -727,7 +727,7 @@ class UnionsPass {
     return b.toView();
   }
 
-  private ensureWidenHelper(srcSpec: UnionSpec, dstSpec: UnionSpec, excludedMask: i32): StringView {
+  private ensureWidenHelper(srcSpec: UnionSpec, dstSpec: UnionSpec, excludedMask: i32): String {
     let name = this.makeNarrowWidenFnName(srcSpec.name, dstSpec.name, excludedMask);
     let cur = this.widenHead;
     while (cur != null) {
@@ -922,7 +922,7 @@ class UnionsPass {
       }
     }
 
-    // Case 3: Integer literal matching a unique non-i32 integer member (e.g. `42` into `i64 | StringView`).
+    // Case 3: Integer literal matching a unique non-i32 integer member (e.g. `42` into `i64 | String`).
     if (expr.kind == NodeKind.Int) {
       let intTag = -1;
       let intCount = 0;
@@ -965,8 +965,8 @@ class UnionsPass {
         let baseTy: AstNode? = recvTy;
         if (
           recvTy.firstChild != null &&
-          (recvTy.hasName(StringView.fromCString("ptr" as usize)) ||
-            recvTy.hasName(StringView.fromCString("opt" as usize)))
+          (recvTy.hasName(String.fromCString("ptr" as usize)) ||
+            recvTy.hasName(String.fromCString("opt" as usize)))
         ) {
           baseTy = recvTy.firstChild;
         }
@@ -1250,7 +1250,7 @@ class UnionsPass {
           callee.kind == NodeKind.Member &&
           param != null &&
           param.kind == NodeKind.Param &&
-          (param.hasName(StringView.fromCString("this" as usize)) || param.hasName(StringView.fromCString("self" as usize)))
+          (param.hasName(String.fromCString("this" as usize)) || param.hasName(String.fromCString("self" as usize)))
         ) {
           param = param.next;
         }
@@ -1346,7 +1346,7 @@ class UnionsPass {
       // Detect `if (u is T)` or `if (!(u is T))` BEFORE lowering `s.left` so we can narrow branches!
       let cond = this.detectIsGuard(s.left);
       let isNeg = this.isNegatedIsGuard(s.left);
-      let narrowVar = StringView.new(0, 0);
+      let narrowVar = String.new(0, 0);
       let narrowSpec: UnionSpec? = null;
       let narrowTag = -1;
       let narrowIsNullable = false;
@@ -1477,14 +1477,14 @@ class UnionsPass {
     while (cur != null) {
       let nxt = cur.next;
       cur.next = null;
-      let guardNonNullVar = StringView.new(0, 0);
-      let guardIsVar = StringView.new(0, 0);
+      let guardNonNullVar = String.new(0, 0);
+      let guardIsVar = String.new(0, 0);
       let guardIsSpec: UnionSpec? = null;
       let guardIsMask = 0;
       let guardIsNullable = false;
       let guardIsImpliesNonNull = false;
       let isLetShadow = cur.kind == NodeKind.Let;
-      let shadowName = cur.nameView() if isLetShadow else StringView.new(0, 0);
+      let shadowName = cur.nameView() if isLetShadow else String.new(0, 0);
 
       if (cur.kind == NodeKind.If) {
         let thenExits = this.stmtAlwaysExits(cur.right, 0);
@@ -1640,7 +1640,7 @@ export function lowerUnions(prog: AstNode): void {
 // =============================================================================
 
 class TypeLayoutEntry {
-  name: StringView;
+  name: String;
   decl: AstNode;
   size: i32;
   align: i32;
@@ -1653,13 +1653,13 @@ class TypeLayoutEntry {
 
 class CompactVariantSpec {
   tag: i32;
-  overlayName: StringView;
+  overlayName: String;
   fieldsHead: AstNode?;
   next: CompactVariantSpec?;
 }
 
 class CompactEnumSpec {
-  name: StringView;
+  name: String;
   decl: AstNode;
   maxAlign: i32;
   payloadBytes: i32;
@@ -1676,7 +1676,7 @@ function isPow2I32(v: i32): bool {
   return v > 0 && (v & (v - 1)) == 0;
 }
 
-function parseCompactVariantTag(name: StringView): i32 {
+function parseCompactVariantTag(name: String): i32 {
   let len = name.len as i32;
   if (len < 5) return -1;
   if ((name.data[0] as i32) != '_' || (name.data[1] as i32) != 'v') return -1;
@@ -1709,7 +1709,7 @@ function parseCompactVariantTag(name: StringView): i32 {
   return tag;
 }
 
-function hasDeclAnnotation(decl: AstNode, name: StringView): bool {
+function hasDeclAnnotation(decl: AstNode, name: String): bool {
   let a = decl.extra;
   while (a != null) {
     if (a.hasName(name)) return true;
@@ -1722,11 +1722,11 @@ function declIsPacked(decl: AstNode): bool {
   if ((decl.intVal & 1) != 0) return true;
   let a = decl.extra;
   while (a != null) {
-    if (a.hasName(StringView.fromCString("packed" as usize))) return true;
-    if (a.hasName(StringView.fromCString("repr" as usize))) {
+    if (a.hasName(String.fromCString("packed" as usize))) return true;
+    if (a.hasName(String.fromCString("repr" as usize))) {
       let arg = a.firstChild;
       while (arg != null) {
-        if (arg.kind == NodeKind.Ident && arg.hasName(StringView.fromCString("packed" as usize))) {
+        if (arg.kind == NodeKind.Ident && arg.hasName(String.fromCString("packed" as usize))) {
           return true;
         }
         arg = arg.next;
@@ -1742,14 +1742,14 @@ function declExplicitAlign(decl: AstNode): i32 {
   let res = raw if isPow2I32(raw) else 0;
   let a = decl.extra;
   while (a != null) {
-    if (a.hasName(StringView.fromCString("align" as usize))) {
+    if (a.hasName(String.fromCString("align" as usize))) {
       if (isPow2I32(a.intVal) && a.intVal > res) res = a.intVal;
-    } else if (a.hasName(StringView.fromCString("repr" as usize))) {
+    } else if (a.hasName(String.fromCString("repr" as usize))) {
       let arg = a.firstChild;
       while (arg != null) {
         let al = arg.left;
         if (arg.kind == NodeKind.Call && al != null && al.kind == NodeKind.Ident &&
-            al.hasName(StringView.fromCString("align" as usize))) {
+            al.hasName(String.fromCString("align" as usize))) {
           let a0 = arg.firstChild;
           if (a0 != null && a0.kind == NodeKind.Int && isPow2I32(a0.intVal) && a0.intVal > res) {
             res = a0.intVal;
@@ -1765,16 +1765,16 @@ function declExplicitAlign(decl: AstNode): i32 {
 
 function isCompactCandidateStruct(d: AstNode): bool {
   if (d.kind != NodeKind.Struct) return false;
-  if (hasDeclAnnotation(d, StringView.fromCString("reference" as usize))) return false;
-  if (hasDeclAnnotation(d, StringView.fromCString("__compact_enum" as usize))) return false;
+  if (hasDeclAnnotation(d, String.fromCString("reference" as usize))) return false;
+  if (hasDeclAnnotation(d, String.fromCString("__compact_enum" as usize))) return false;
   if (declIsPacked(d)) return false;
   if (declExplicitAlign(d) > 8) return false;
   let f = d.firstChild;
   while (f != null && f.kind != NodeKind.Field) f = f.next;
   if (f == null) return false;
-  if (!f.hasName(StringView.fromCString("tag" as usize))) return false;
+  if (!f.hasName(String.fromCString("tag" as usize))) return false;
   let ttn = f.typeNode;
-  if (ttn == null || ttn.kind != NodeKind.TypeNamed || !ttn.hasName(StringView.fromCString("i32" as usize))) return false;
+  if (ttn == null || ttn.kind != NodeKind.TypeNamed || !ttn.hasName(String.fromCString("i32" as usize))) return false;
   let firstTag = -1;
   let distinctTags = 0;
   let cur = f.next;
@@ -1796,7 +1796,7 @@ function isCompactCandidateStruct(d: AstNode): bool {
   return distinctTags >= 2;
 }
 
-function makeOverlayStructName(enumName: StringView, tag: i32): StringView {
+function makeOverlayStructName(enumName: String, tag: i32): String {
   let b = new ByteBuffer(enumName.len + 16);
   b.writeView(enumName);
   b.writeString("__v" as u8*);
@@ -1804,7 +1804,7 @@ function makeOverlayStructName(enumName: StringView, tag: i32): StringView {
   return b.toView();
 }
 
-function addAnnotationNode(decl: AstNode, name: StringView): void {
+function addAnnotationNode(decl: AstNode, name: String): void {
   let an = newNode(NodeKind.Annotation, decl.line, decl.col);
   an.namePtr = name.data as usize;
   an.nameLen = name.len as i32;
@@ -1812,7 +1812,7 @@ function addAnnotationNode(decl: AstNode, name: StringView): void {
   decl.extra = an;
 }
 
-function makeInlineArrayTypeAst(elemName: StringView, count: i32, line: i32, col: i32): AstNode {
+function makeInlineArrayTypeAst(elemName: String, count: i32, line: i32, col: i32): AstNode {
   let arrTy = newNode(NodeKind.TypeNamed, line, col);
   arrTy.namePtr = "__array" as usize;
   arrTy.nameLen = 7;
@@ -1830,7 +1830,7 @@ function findCompactVariant(spec: CompactEnumSpec, tag: i32): CompactVariantSpec
   return null;
 }
 
-function compactSpecHasVariantField(spec: CompactEnumSpec, fieldName: StringView): CompactVariantSpec? {
+function compactSpecHasVariantField(spec: CompactEnumSpec, fieldName: String): CompactVariantSpec? {
   let tag = parseCompactVariantTag(fieldName);
   if (tag < 0) return null;
   let v = findCompactVariant(spec, tag);
@@ -1858,7 +1858,7 @@ class CompactEnumsPass {
     this.curFn = null;
   }
 
-  private freshTmp(prefix: StringView): StringView {
+  private freshTmp(prefix: String): String {
     let b = new ByteBuffer(prefix.len + 12);
     b.writeView(prefix);
     b.writeDecimalI32(this.tmpCounter);
@@ -1866,7 +1866,7 @@ class CompactEnumsPass {
     return b.toView();
   }
 
-  private findLayout(name: StringView): TypeLayoutEntry? {
+  private findLayout(name: String): TypeLayoutEntry? {
     let cur = this.layouts;
     while (cur != null) {
       if (cur.name.equals(name)) return cur;
@@ -1875,7 +1875,7 @@ class CompactEnumsPass {
     return null;
   }
 
-  private findNewtypeBase(name: StringView): AstNode? {
+  private findNewtypeBase(name: String): AstNode? {
     let cur = this.prog.firstChild;
     while (cur != null) {
       if (cur.kind == NodeKind.Newtype && cur.hasName(name)) return cur.typeNode;
@@ -1884,7 +1884,7 @@ class CompactEnumsPass {
     return null;
   }
 
-  private findCompact(name: StringView): CompactEnumSpec? {
+  private findCompact(name: String): CompactEnumSpec? {
     let cur = this.compacts;
     while (cur != null) {
       if (cur.name.equals(name)) return cur;
@@ -1899,45 +1899,45 @@ class CompactEnumsPass {
     if (ty.kind != NodeKind.TypeNamed || ty.nameLen <= 0) return false;
     let nv = ty.nameView();
 
-    if (nv.equals(StringView.fromCString("opt" as usize)) ||
-        nv.equals(StringView.fromCString("ptr" as usize)) ||
-        nv.equals(StringView.fromCString("Fn" as usize)) ||
-        nv.equals(StringView.fromCString("Slice" as usize)) ||
-        nv.equals(StringView.fromCString("usize" as usize)) ||
-        nv.equals(StringView.fromCString("isize" as usize)) ||
-        nv.equals(StringView.fromCString("i32" as usize)) ||
-        nv.equals(StringView.fromCString("u32" as usize)) ||
-        nv.equals(StringView.fromCString("f32" as usize)) ||
-        nv.equals(StringView.fromCString("bool" as usize)) ||
-        nv.equals(StringView.fromCString("str" as usize)) ||
-        nv.equals(StringView.fromCString("string" as usize))) {
+    if (nv.equals(String.fromCString("opt" as usize)) ||
+        nv.equals(String.fromCString("ptr" as usize)) ||
+        nv.equals(String.fromCString("Fn" as usize)) ||
+        nv.equals(String.fromCString("Slice" as usize)) ||
+        nv.equals(String.fromCString("usize" as usize)) ||
+        nv.equals(String.fromCString("isize" as usize)) ||
+        nv.equals(String.fromCString("i32" as usize)) ||
+        nv.equals(String.fromCString("u32" as usize)) ||
+        nv.equals(String.fromCString("f32" as usize)) ||
+        nv.equals(String.fromCString("bool" as usize)) ||
+        nv.equals(String.fromCString("str" as usize)) ||
+        nv.equals(String.fromCString("string" as usize))) {
       outBuf[0] = 4;
       outBuf[1] = 4;
       return true;
     }
-    if (nv.equals(StringView.fromCString("i8" as usize)) || nv.equals(StringView.fromCString("u8" as usize))) {
+    if (nv.equals(String.fromCString("i8" as usize)) || nv.equals(String.fromCString("u8" as usize))) {
       outBuf[0] = 1;
       outBuf[1] = 1;
       return true;
     }
-    if (nv.equals(StringView.fromCString("i16" as usize)) || nv.equals(StringView.fromCString("u16" as usize))) {
+    if (nv.equals(String.fromCString("i16" as usize)) || nv.equals(String.fromCString("u16" as usize))) {
       outBuf[0] = 2;
       outBuf[1] = 2;
       return true;
     }
-    if (nv.equals(StringView.fromCString("i64" as usize)) ||
-        nv.equals(StringView.fromCString("u64" as usize)) ||
-        nv.equals(StringView.fromCString("f64" as usize))) {
+    if (nv.equals(String.fromCString("i64" as usize)) ||
+        nv.equals(String.fromCString("u64" as usize)) ||
+        nv.equals(String.fromCString("f64" as usize))) {
       outBuf[0] = 8;
       outBuf[1] = 8;
       return true;
     }
-    if (nv.equals(StringView.fromCString("void" as usize)) || nv.equals(StringView.fromCString("never" as usize))) {
+    if (nv.equals(String.fromCString("void" as usize)) || nv.equals(String.fromCString("never" as usize))) {
       outBuf[0] = 0;
       outBuf[1] = 1;
       return true;
     }
-    if (nv.equals(StringView.fromCString("__array" as usize)) && ty.firstChild != null) {
+    if (nv.equals(String.fromCString("__array" as usize)) && ty.firstChild != null) {
       let elemBuf = alloc(8) as i32*;
       if (!this.computeTypeSizeAlign(ty.firstChild, elemBuf, depth + 1)) return false;
       let rn = ty.right;
@@ -2079,7 +2079,7 @@ class CompactEnumsPass {
     let d = this.prog.firstChild;
     while (d != null) {
       if (d.kind == NodeKind.Struct || d.kind == NodeKind.Class || d.kind == NodeKind.Entity || d.kind == NodeKind.Metaclass) {
-        let isVal = d.kind == NodeKind.Struct && !hasDeclAnnotation(d, StringView.fromCString("reference" as usize));
+        let isVal = d.kind == NodeKind.Struct && !hasDeclAnnotation(d, String.fromCString("reference" as usize));
         let le = TypeLayoutEntry {
           name: d.nameView(),
           decl: d,
@@ -2193,7 +2193,7 @@ class CompactEnumsPass {
           let ov = newNode(NodeKind.Struct, line, col);
           ov.namePtr = overlayName.data as usize;
           ov.nameLen = overlayName.len as i32;
-          addAnnotationNode(ov, StringView.fromCString("reference" as usize));
+          addAnnotationNode(ov, String.fromCString("reference" as usize));
           appendChild(ov, makeField("tag" as usize, 3, makeType("i32" as usize, 3, line, col), line, col));
           if (payloadAlign >= 8) {
             appendChild(ov, makeField("_pad" as usize, 4, makeType("i32" as usize, 3, line, col), line, col));
@@ -2241,32 +2241,32 @@ class CompactEnumsPass {
     }
 
     // Mark `E` as `@__compact_enum` and replace its fields with `tag: i32; _payload: ...`.
-    addAnnotationNode(d, StringView.fromCString("__compact_enum" as usize));
+    addAnnotationNode(d, String.fromCString("__compact_enum" as usize));
     d.firstChild = null;
     tagField.next = null;
     appendChild(d, tagField);
     if (maxPayloadBytes > 0) {
-      let payloadTy: AstNode = makeInlineArrayTypeAst(StringView.fromCString("u8" as usize), maxPayloadBytes, line, col);
+      let payloadTy: AstNode = makeInlineArrayTypeAst(String.fromCString("u8" as usize), maxPayloadBytes, line, col);
       if (payloadAlign >= 8) {
         let words8 = (maxPayloadBytes + 7) / 8;
-        payloadTy = makeInlineArrayTypeAst(StringView.fromCString("i64" as usize), words8, line, col);
+        payloadTy = makeInlineArrayTypeAst(String.fromCString("i64" as usize), words8, line, col);
       } else if (payloadAlign >= 4) {
         let words4 = (maxPayloadBytes + 3) / 4;
-        payloadTy = makeInlineArrayTypeAst(StringView.fromCString("u32" as usize), words4, line, col);
+        payloadTy = makeInlineArrayTypeAst(String.fromCString("u32" as usize), words4, line, col);
       }
       appendChild(d, makeField("_payload" as usize, 8, payloadTy, line, col));
     }
   }
 
-  private unwrapOptName(ty: AstNode?): StringView {
-    if (ty == null || ty.kind != NodeKind.TypeNamed) return StringView.new(0, 0);
+  private unwrapOptName(ty: AstNode?): String {
+    if (ty == null || ty.kind != NodeKind.TypeNamed) return String.new(0, 0);
     let fc = ty.firstChild;
     if (fc == null) return ty.nameView();
-    if (ty.hasName(StringView.fromCString("opt" as usize)) &&
+    if (ty.hasName(String.fromCString("opt" as usize)) &&
         fc.kind == NodeKind.TypeNamed && fc.firstChild == null) {
       return fc.nameView();
     }
-    return StringView.new(0, 0);
+    return String.new(0, 0);
   }
 
   private rewriteRecordLit(rec: AstNode): AstNode {
@@ -2294,8 +2294,8 @@ class CompactEnumsPass {
 
     let line = rec.line;
     let col = rec.col;
-    let crName = this.freshTmp(StringView.fromCString("__cr" as usize));
-    let coName = this.freshTmp(StringView.fromCString("__co" as usize));
+    let crName = this.freshTmp(String.fromCString("__cr" as usize));
+    let coName = this.freshTmp(String.fromCString("__co" as usize));
 
     let baseRec = newNode(NodeKind.RecordLit, line, col);
     baseRec.op = rec.op; // Preserve stack (1) / box (2) allocation mode!
@@ -2310,7 +2310,7 @@ class CompactEnumsPass {
       let nxt = p.next;
       p.next = null;
       if (p.kind == NodeKind.Prop) {
-        if (p.hasName(StringView.fromCString("tag" as usize))) {
+        if (p.hasName(String.fromCString("tag" as usize))) {
           tagProp = p;
         } else if (parseCompactVariantTag(p.nameView()) >= 0 && p.right != null) {
           let lhs = makeMember(makeIdentView(coName, p.line, p.col), p.namePtr, p.nameLen, p.line, p.col);

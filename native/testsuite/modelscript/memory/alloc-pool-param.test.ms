@@ -5,13 +5,13 @@
 // Non-escaping loop callers allocate 0 bytes in persistent Arena; escaping callers keep Arena persistence.
 import { alloc, arenaInit, arenaAllocatedBytes } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
-let gSavedLarge: StringView = StringView.new(0, 0);
-let gSavedRec: StringView = StringView.new(0, 0);
+let gSavedLarge: String = String.new(0, 0);
+let gSavedRec: String = String.new(0, 0);
 
 // Intentionally > 85 statements to exceed MAX_CLONE_BODY_STMTS (80) and trigger `__ms_pool`
-function buildLargeTag(seed: i32): StringView {
+function buildLargeTag(seed: i32): String {
   let acc = seed;
   acc += 1; acc += 2; acc += 3; acc += 4; acc += 5;
   acc += 1; acc += 2; acc += 3; acc += 4; acc += 5;
@@ -34,16 +34,16 @@ function buildLargeTag(seed: i32): StringView {
   out[0] = (65 + (acc % 26)) as u8;
   out[1] = (48 + (seed % 10)) as u8;
   out[2] = 0 as u8;
-  return StringView.fromBytes(out, 2);
+  return String.fromBytes(out, 2);
 }
 
 // Recursive fresh-allocating function with 2 distinct return allocation sites
-function buildRecursive(depth: i32): StringView {
+function buildRecursive(depth: i32): String {
   if (depth <= 0) {
     let base = alloc(4) as u8*;
     base[0] = 88 as u8; // 'X'
     base[1] = 0 as u8;
-    return StringView.fromBytes(base, 1);
+    return String.fromBytes(base, 1);
   }
   let sub = buildRecursive(depth - 1);
   let total = sub.len + 2;
@@ -52,7 +52,7 @@ function buildRecursive(depth: i32): StringView {
   copyBytes((out as usize) + 1, sub.data as usize, sub.len);
   out[sub.len + 1] = 93 as u8; // ']'
   out[total] = 0 as u8;
-  return StringView.fromBytes(out, total);
+  return String.fromBytes(out, total);
 }
 
 export function test_large_and_recursive_pool_specialization(): i32 {

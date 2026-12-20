@@ -2,9 +2,9 @@
 // Shared identifier joining, mangling, and decimal-formatting utilities for compiler passes.
 import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
-export function joinName(base: StringView, suffix: StringView): StringView {
+export function joinName(base: String, suffix: String): String {
   let bLen = base.len as i32;
   let sLen = suffix.len as i32;
   let total = bLen + sLen;
@@ -12,10 +12,10 @@ export function joinName(base: StringView, suffix: StringView): StringView {
   for (let i = 0; i < bLen; i += 1) buf[i] = base.data[i];
   for (let j = 0; j < sLen; j += 1) buf[bLen + j] = suffix.data[j];
   buf[total] = 0 as u8;
-  return StringView.fromBytes(buf, total as isize);
+  return String.fromBytes(buf, total as isize);
 }
 
-export function mangleJoin3(a: StringView, mid: StringView, b: StringView): StringView {
+export function mangleJoin3(a: String, mid: String, b: String): String {
   let aLen = a.len as i32;
   let mLen = mid.len as i32;
   let bLen = b.len as i32;
@@ -25,10 +25,10 @@ export function mangleJoin3(a: StringView, mid: StringView, b: StringView): Stri
   for (let j = 0; j < mLen; j += 1) buf[aLen + j] = mid.data[j];
   for (let k = 0; k < bLen; k += 1) buf[aLen + mLen + k] = b.data[k];
   buf[total] = 0 as u8;
-  return StringView.fromBytes(buf, total as isize);
+  return String.fromBytes(buf, total as isize);
 }
 
-export function joinTypeMethodName(cls: StringView, method: StringView): StringView {
+export function joinTypeMethodName(cls: String, method: String): String {
   let cLen = cls.len as i32;
   let mLen = method.len as i32;
   let total = cLen + 1 + mLen;
@@ -37,14 +37,14 @@ export function joinTypeMethodName(cls: StringView, method: StringView): StringV
   buf[cLen] = '_' as u8;
   for (let j = 0; j < mLen; j += 1) buf[cLen + 1 + j] = method.data[j];
   buf[total] = 0 as u8;
-  return StringView.fromBytes(buf, total as isize);
+  return String.fromBytes(buf, total as isize);
 }
 
-export function joinWithDoubleUnderscore(a: StringView, b: StringView): StringView {
-  return mangleJoin3(a, StringView.fromCString("__" as usize), b);
+export function joinWithDoubleUnderscore(a: String, b: String): String {
+  return mangleJoin3(a, String.fromCString("__" as usize), b);
 }
 
-export function joinImplMethodName(traitName: StringView, typeName: StringView, method: StringView): StringView {
+export function joinImplMethodName(traitName: String, typeName: String, method: String): String {
   let trLen = traitName.len as i32;
   let tyLen = typeName.len as i32;
   let mLen = method.len as i32;
@@ -68,7 +68,7 @@ export function joinImplMethodName(traitName: StringView, typeName: StringView, 
     pos += 1;
   }
   buf[pos] = 0 as u8;
-  return StringView.fromBytes(buf, pos as isize);
+  return String.fromBytes(buf, pos as isize);
 }
 
 export function writeDecInto(buf: u8*, pos: i32, val: i32): i32 {
@@ -107,7 +107,7 @@ export function writeDecimalI32(buf: ByteBuffer, val: i32): void {
   buf.writeDecimalI32(val);
 }
 
-export function freshIndexedName(prefix: StringView, idx: i32): StringView {
+export function freshIndexedName(prefix: String, idx: i32): String {
   let b = new ByteBuffer(prefix.len + 12);
   b.writeView(prefix);
   b.writeDecimalI32(idx);

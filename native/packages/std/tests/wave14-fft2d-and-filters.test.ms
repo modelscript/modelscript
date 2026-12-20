@@ -18,7 +18,7 @@ import {
 } from "@modelscript/std/math/signal";
 
 // Analytic magnitude response |H(e^{j*w})| of cascaded second-order sections.
-@no_alloc
+@effects(no_alloc)
 function sosMagnitudeAt(sos: f64*, nSections: isize, w: f64): f64 {
   let c1 = cos(w);
   let s1 = -sin(w);
@@ -43,7 +43,7 @@ function sosMagnitudeAt(sos: f64*, nSections: isize, w: f64): f64 {
   return mag;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runFft2dKernel(
   re: f64*,
   im: f64*,
@@ -173,7 +173,7 @@ export function test_fft2d_no_alloc(): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function dominantBin(frame: f64*, bins: isize): isize {
   let bestIdx: isize = 0;
   let bestVal = frame[0];
@@ -186,12 +186,12 @@ function dominantBin(frame: f64*, bins: isize): isize {
   return bestIdx;
 }
 
-@no_alloc
+@effects(no_alloc)
 function offsetPtr(base: f64*, offset: isize): f64* {
   return ((base as usize) + ((offset as usize) * sizeof(f64))) as f64*;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runStftKernel(
   sig: f64*,
   win: f64*,
@@ -274,7 +274,7 @@ export function test_stft_magnitude_no_alloc(): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function steadyStateGain(
   sos: f64*,
   state: f64*,
@@ -297,7 +297,7 @@ function steadyStateGain(
   return peak;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runButterworthKernel(
   sos: f64*,
   state: f64*,

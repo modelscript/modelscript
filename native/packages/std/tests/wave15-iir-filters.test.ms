@@ -15,7 +15,7 @@ import {
   sosReset,
 } from "@modelscript/std/math/signal";
 
-@no_alloc
+@effects(no_alloc)
 function steadyStateGain(
   sos: f64*,
   state: f64*,
@@ -39,7 +39,7 @@ function steadyStateGain(
   return sqrt(2.0 * sumSq / count);
 }
 
-@no_alloc
+@effects(no_alloc)
 function runSosFreqResponseKernel(sos: f64*, state: f64*): i32 {
   let sr = 8000.0;
   let fc = 1000.0;
@@ -89,7 +89,7 @@ export function test_sos_freq_response_mag_no_alloc(): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runButterworthBandKernel(sos: f64*, state: f64*): i32 {
   let sr = 8000.0;
   let lowHz = 800.0;
@@ -193,7 +193,7 @@ export function test_butterworth_band_filters_no_alloc(): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runChebyshev1Kernel(sosCheb: f64*, sosBut: f64*, state: f64*): i32 {
   let sr = 8000.0;
   let fc = 1000.0;

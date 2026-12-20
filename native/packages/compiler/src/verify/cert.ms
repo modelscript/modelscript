@@ -8,7 +8,7 @@
 import { alloc } from "@modelscript/std/mem/arena";
 import { print } from "@modelscript/std/io";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { diagFilePathForId } from "../diag";
 import { TK_EQEQ, TK_GT, TK_GTE, TK_LT, TK_LTE, TK_NEQ } from "../parse/tokens";
 import { Interval, ivIsEmpty } from "./interval";
@@ -19,6 +19,7 @@ export const CERT_FARKAS: i32 = 2;
 export const CERT_INTERVAL: i32 = 3;
 export const CERT_LRA: i32 = 4;
 export const CERT_EUF: i32 = 5;
+export const CERT_HORN: i32 = 6;
 
 // Non-negative integer weight for a hypothesis in a Farkas refutation.
 export class FarkasTerm {
@@ -33,24 +34,56 @@ export class FarkasTerm {
   }
 }
 
+// Exact integer-cleared LRA Farkas refutation certificate.
+// Each row `t` encodes `sum_v coeffs[t*numVars + v] * x_v <= rhs[t]` with weight `weights[t] > 0`.
+export class LraCertData {
+  numVars: i32;
+  termCount: i32;
+  coeffs: i32*;
+  rhs: i32*;
+  weights: i32*;
+  rhsSum: i32;
+
+  constructor(numVars: i32, termCount: i32, coeffs: i32*, rhs: i32*, weights: i32*) {
+    this.numVars = numVars;
+    this.termCount = termCount;
+    this.coeffs = coeffs;
+    this.rhs = rhs;
+    this.weights = weights;
+    this.rhsSum = 0;
+  }
+}
+
 export class ProofCert {
   kind: i32;
-  fnName: StringView;
-  goalText: StringView;
+  fnName: String;
+  goalText: String;
   fileId: i32;
   line: i32;
   col: i32;
   verified: bool;
   farkasTerms: FarkasTerm?;
   farkasRhs: i32;
+  octHypI: i32*;
+  octHypJ: i32*;
+  octHypC: i32*;
+  octHypCount: i32;
+  octNumVars: i32;
+  octSlack: i32;
   ivLo: f64;
   ivHi: f64;
+  ivOp: i32;
+  ivLLo: f64;
+  ivLHi: f64;
+  ivRLo: f64;
+  ivRHi: f64;
+  lraCert: LraCertData?;
   next: ProofCert?;
 
   constructor(
     kind: i32,
-    fnName: StringView,
-    goalText: StringView,
+    fnName: String,
+    goalText: String,
     fileId: i32,
     line: i32,
     col: i32,
@@ -65,8 +98,20 @@ export class ProofCert {
     this.verified = verified;
     this.farkasTerms = null;
     this.farkasRhs = 0;
+    this.octHypI = 0 as i32*;
+    this.octHypJ = 0 as i32*;
+    this.octHypC = 0 as i32*;
+    this.octHypCount = 0;
+    this.octNumVars = 0;
+    this.octSlack = 0;
     this.ivLo = 0.0;
     this.ivHi = 0.0;
+    this.ivOp = 0;
+    this.ivLLo = 0.0;
+    this.ivLHi = 0.0;
+    this.ivRLo = 0.0;
+    this.ivRHi = 0.0;
+    this.lraCert = null;
     this.next = null;
   }
 }
@@ -106,7 +151,7 @@ export function countVerifiedCerts(): i32 {
   return n;
 }
 
-export function hasVerifiedCertForFn(fnName: StringView): bool {
+export function hasVerifiedCertForFn(fnName: String): bool {
   let cur = gCertsHead;
   while (cur != null) {
     if (cur.verified && cur.fnName.equals(fnName)) return true;
@@ -168,6 +213,7 @@ export function verifyOctFarkasCert(
 
 // Independent TCB checker for an outward-rounded IEEE-754 interval comparison.
 export function verifyIntervalCmpCert(op: i32, li: Interval, ri: Interval): bool {
+  if (li.lo != li.lo || li.hi != li.hi || ri.lo != ri.lo || ri.hi != ri.hi) return false;
   if (ivIsEmpty(li) || ivIsEmpty(ri)) return false;
   if (op == TK_GT) return li.lo > ri.hi;
   if (op == TK_GTE) return li.lo >= ri.hi;
@@ -176,6 +222,41 @@ export function verifyIntervalCmpCert(op: i32, li: Interval, ri: Interval): bool
   if (op == TK_NEQ) return li.hi < ri.lo || li.lo > ri.hi;
   if (op == TK_EQEQ) return li.lo == li.hi && ri.lo == ri.hi && li.lo == ri.lo;
   return false;
+}
+
+// Independent exact-integer TCB verifier for an LRA Farkas refutation certificate.
+// Uses i64 accumulators to prevent intermediate overflow.
+export function verifyLraIntFarkasCert(d: LraCertData): bool {
+  if (d.numVars <= 0 || d.termCount <= 0) return false;
+  let colSum = alloc((d.numVars as usize) * 8) as i64*;
+  let v: i32 = 0;
+  while (v < d.numVars) {
+    colSum[v] = 0 as i64;
+    v += 1;
+  }
+  let rhsSum: i64 = 0 as i64;
+  let t: i32 = 0;
+  while (t < d.termCount) {
+    let w = d.weights[t];
+    if (w <= 0) return false;
+    let w64 = w as i64;
+    let rOff = t * d.numVars;
+    v = 0;
+    while (v < d.numVars) {
+      colSum[v] = colSum[v] + w64 * (d.coeffs[rOff + v] as i64);
+      v += 1;
+    }
+    rhsSum = rhsSum + w64 * (d.rhs[t] as i64);
+    t += 1;
+  }
+  v = 0;
+  while (v < d.numVars) {
+    if (colSum[v] != (0 as i64)) return false;
+    v += 1;
+  }
+  if (rhsSum >= (0 as i64)) return false;
+  d.rhsSum = rhsSum as i32;
+  return true;
 }
 
 // Independent TCB checker for an LRA Farkas refutation certificate.
@@ -228,16 +309,17 @@ export function verifyLraFarkasCert(
   return rhsSum < -eps;
 }
 
-function certKindName(kind: i32): StringView {
-  if (kind == CERT_DIRECT) return StringView.fromCString("direct" as usize);
-  if (kind == CERT_FARKAS) return StringView.fromCString("farkas" as usize);
-  if (kind == CERT_INTERVAL) return StringView.fromCString("interval" as usize);
-  if (kind == CERT_LRA) return StringView.fromCString("lra" as usize);
-  if (kind == CERT_EUF) return StringView.fromCString("euf" as usize);
-  return StringView.fromCString("none" as usize);
+function certKindName(kind: i32): String {
+  if (kind == CERT_DIRECT) return String.fromCString("direct" as usize);
+  if (kind == CERT_FARKAS) return String.fromCString("farkas" as usize);
+  if (kind == CERT_INTERVAL) return String.fromCString("interval" as usize);
+  if (kind == CERT_LRA) return String.fromCString("lra" as usize);
+  if (kind == CERT_EUF) return String.fromCString("euf" as usize);
+  if (kind == CERT_HORN) return String.fromCString("horn" as usize);
+  return String.fromCString("none" as usize);
 }
 
-function writeCertJsonEscaped(b: ByteBuffer, sv: StringView): void {
+function writeCertJsonEscaped(b: ByteBuffer, sv: String): void {
   b.writeByte('"' as u8);
   let i: isize = 0;
   while (i < sv.len) {
@@ -251,6 +333,62 @@ function writeCertJsonEscaped(b: ByteBuffer, sv: StringView): void {
     i += 1;
   }
   b.writeByte('"' as u8);
+}
+
+function ivCmpOpName(op: i32): u8* {
+  if (op == TK_GT) return "gt" as u8*;
+  if (op == TK_GTE) return "gte" as u8*;
+  if (op == TK_LT) return "lt" as u8*;
+  if (op == TK_LTE) return "lte" as u8*;
+  if (op == TK_NEQ) return "neq" as u8*;
+  if (op == TK_EQEQ) return "eqeq" as u8*;
+  return "" as u8*;
+}
+
+function isFiniteCertF64(v: f64): bool {
+  return v == v && v > -1.0e15 && v < 1.0e15;
+}
+
+function writeCertF64(b: ByteBuffer, v: f64): void {
+  if (!isFiniteCertF64(v)) {
+    b.writeString("null" as u8*);
+    return;
+  }
+  let iv = v as i64;
+  let diff = v - (iv as f64);
+  if (diff < 0.0) diff = -diff;
+  if (diff < 1.0e-12) {
+    b.writeDecimalI32(iv as i32);
+    return;
+  }
+  let x = v;
+  if (x < 0.0) {
+    b.writeByte('-' as u8);
+    x = -x;
+  }
+  let whole = x as i64;
+  let frac = ((x - (whole as f64)) * 1000000.0 + 0.5) as i64;
+  if (frac >= (1000000 as i64)) {
+    whole = whole + (1 as i64);
+    frac = frac - (1000000 as i64);
+  }
+  b.writeDecimalI32(whole as i32);
+  b.writeByte('.' as u8);
+  let digits = alloc(6 as usize) as u8*;
+  let f = frac as i32;
+  let di: i32 = 5;
+  while (di >= 0) {
+    digits[di] = (48 + (f % 10)) as u8;
+    f = f / 10;
+    di -= 1;
+  }
+  let last: i32 = 5;
+  while (last > 0 && digits[last] == ('0' as u8)) last -= 1;
+  let pi: i32 = 0;
+  while (pi <= last) {
+    b.writeByte(digits[pi]);
+    pi += 1;
+  }
 }
 
 export function emitCertsJson(): void {
@@ -289,6 +427,71 @@ export function emitCertsJson(): void {
         ft = ft.next;
       }
       b.writeByte(']' as u8);
+      if (cur.octHypCount > 0 && cur.octNumVars > 0) {
+        b.writeString(",\"numVars\":" as u8*);
+        b.writeDecimalI32(cur.octNumVars);
+        b.writeString(",\"slack\":" as u8*);
+        b.writeDecimalI32(cur.octSlack);
+        b.writeString(",\"hyps\":[" as u8*);
+        let hi: i32 = 0;
+        while (hi < cur.octHypCount) {
+          if (hi > 0) b.writeByte(',' as u8);
+          b.writeString("{\"i\":" as u8*);
+          b.writeDecimalI32(cur.octHypI[hi]);
+          b.writeString(",\"j\":" as u8*);
+          b.writeDecimalI32(cur.octHypJ[hi]);
+          b.writeString(",\"c\":" as u8*);
+          b.writeDecimalI32(cur.octHypC[hi]);
+          b.writeByte('}' as u8);
+          hi += 1;
+        }
+        b.writeByte(']' as u8);
+      }
+    } else if (cur.kind == CERT_INTERVAL && cur.ivOp != 0) {
+      if (
+        isFiniteCertF64(cur.ivLLo) && isFiniteCertF64(cur.ivLHi) &&
+        isFiniteCertF64(cur.ivRLo) && isFiniteCertF64(cur.ivRHi)
+      ) {
+        b.writeString(",\"interval\":{\"op\":\"" as u8*);
+        b.writeString(ivCmpOpName(cur.ivOp));
+        b.writeString("\",\"lLo\":" as u8*);
+        writeCertF64(b, cur.ivLLo);
+        b.writeString(",\"lHi\":" as u8*);
+        writeCertF64(b, cur.ivLHi);
+        b.writeString(",\"rLo\":" as u8*);
+        writeCertF64(b, cur.ivRLo);
+        b.writeString(",\"rHi\":" as u8*);
+        writeCertF64(b, cur.ivRHi);
+        b.writeByte('}' as u8);
+      }
+    } else if (cur.kind == CERT_LRA) {
+      let ld = cur.lraCert;
+      if (ld != null) {
+        b.writeString(",\"numVars\":" as u8*);
+        b.writeDecimalI32(ld.numVars);
+        b.writeString(",\"rhs\":" as u8*);
+        b.writeDecimalI32(ld.rhsSum);
+        b.writeString(",\"lraTerms\":[" as u8*);
+        let ti: i32 = 0;
+        while (ti < ld.termCount) {
+          if (ti > 0) b.writeByte(',' as u8);
+          b.writeString("{\"coeffs\":[" as u8*);
+          let vi: i32 = 0;
+          let rOff = ti * ld.numVars;
+          while (vi < ld.numVars) {
+            if (vi > 0) b.writeByte(',' as u8);
+            b.writeDecimalI32(ld.coeffs[rOff + vi]);
+            vi += 1;
+          }
+          b.writeString("],\"rhs\":" as u8*);
+          b.writeDecimalI32(ld.rhs[ti]);
+          b.writeString(",\"coeff\":" as u8*);
+          b.writeDecimalI32(ld.weights[ti]);
+          b.writeByte('}' as u8);
+          ti += 1;
+        }
+        b.writeByte(']' as u8);
+      }
     }
     b.writeByte('}' as u8);
     first = false;

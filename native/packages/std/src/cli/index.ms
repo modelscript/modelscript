@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Typed CLI flag and subcommand parser (`@modelscript/std/cli`).
-// Pure and testable over `Vector<StringView>` without depending on `process.argv`.
+// Pure and testable over `Vector<String>` without depending on `process.argv`.
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { Vector } from "@modelscript/std/coll/vector";
 import { HashMap } from "@modelscript/std/coll/hash-map";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { parseI64 } from "@modelscript/std/text/parse";
 
 export enum FlagKind {
@@ -15,31 +15,31 @@ export enum FlagKind {
 }
 
 struct FlagDef {
-  longName: StringView;
+  longName: String;
   shortName: u8;
   kind: i32;
   defaultInt: i64;
-  defaultStr: StringView;
+  defaultStr: String;
 }
 
-function cliErr(prefix: u8*, detail: StringView): Error {
+function cliErr(prefix: u8*, detail: String): Error {
   let buf = new ByteBuffer(64);
   buf.writeString(prefix);
   buf.writeView(detail);
   return Error.withMessage(ErrorKind.InvalidInput, 0, buf.toView());
 }
 
-function parseBoolValue(flag: StringView, val: StringView): bool throws Error {
-  let t1 = StringView.fromCString("true" as usize);
-  let t2 = StringView.fromCString("1" as usize);
-  let f1 = StringView.fromCString("false" as usize);
-  let f2 = StringView.fromCString("0" as usize);
+function parseBoolValue(flag: String, val: String): bool throws Error {
+  let t1 = String.fromCString("true" as usize);
+  let t2 = String.fromCString("1" as usize);
+  let f1 = String.fromCString("false" as usize);
+  let f2 = String.fromCString("0" as usize);
   if (val.equals(t1) || val.equals(t2)) return true;
   if (val.equals(f1) || val.equals(f2)) return false;
   throw cliErr("cli: invalid boolean value for flag: " as u8*, flag);
 }
 
-function parseIntValue(flag: StringView, val: StringView): i64 throws Error {
+function parseIntValue(flag: String, val: String): i64 throws Error {
   let parsed = parseI64(val) catch (e) {
     throw cliErr("cli: invalid integer value for flag: " as u8*, flag);
   };
@@ -47,61 +47,61 @@ function parseIntValue(flag: StringView, val: StringView): i64 throws Error {
 }
 
 export class CliResult {
-  subcommand: StringView;
-  positionals: Vector<StringView>;
-  private bools: HashMap<StringView, bool>;
-  private ints: HashMap<StringView, i64>;
-  private strs: HashMap<StringView, StringView>;
-  private seen: HashMap<StringView, bool>;
+  subcommand: String;
+  positionals: Vector<String>;
+  private bools: HashMap<String, bool>;
+  private ints: HashMap<String, i64>;
+  private strs: HashMap<String, String>;
+  private seen: HashMap<String, bool>;
 
   constructor() {
-    this.subcommand = StringView.new(0, 0);
-    this.positionals = new Vector<StringView>(8);
-    this.bools = new HashMap<StringView, bool>(16);
-    this.ints = new HashMap<StringView, i64>(16);
-    this.strs = new HashMap<StringView, StringView>(16);
-    this.seen = new HashMap<StringView, bool>(16);
+    this.subcommand = String.new(0, 0);
+    this.positionals = new Vector<String>(8);
+    this.bools = new HashMap<String, bool>(16);
+    this.ints = new HashMap<String, i64>(16);
+    this.strs = new HashMap<String, String>(16);
+    this.seen = new HashMap<String, bool>(16);
   }
 
-  getBool(name: StringView): bool {
+  getBool(name: String): bool {
     return this.bools.getOr(name, false);
   }
 
-  getInt(name: StringView): i64 {
+  getInt(name: String): i64 {
     return this.ints.getOr(name, 0 as i64);
   }
 
-  getStr(name: StringView): StringView {
-    return this.strs.getOr(name, StringView.new(0, 0));
+  getStr(name: String): String {
+    return this.strs.getOr(name, String.new(0, 0));
   }
 
-  hasFlag(name: StringView): bool {
+  hasFlag(name: String): bool {
     return this.seen.getOr(name, false);
   }
 
-  setBoolDefault(name: StringView, val: bool): void {
+  setBoolDefault(name: String, val: bool): void {
     this.bools.put(name, val);
   }
 
-  setIntDefault(name: StringView, val: i64): void {
+  setIntDefault(name: String, val: i64): void {
     this.ints.put(name, val);
   }
 
-  setStrDefault(name: StringView, val: StringView): void {
+  setStrDefault(name: String, val: String): void {
     this.strs.put(name, val);
   }
 
-  recordBool(name: StringView, val: bool): void {
+  recordBool(name: String, val: bool): void {
     this.bools.put(name, val);
     this.seen.put(name, true);
   }
 
-  recordInt(name: StringView, val: i64): void {
+  recordInt(name: String, val: i64): void {
     this.ints.put(name, val);
     this.seen.put(name, true);
   }
 
-  recordStr(name: StringView, val: StringView): void {
+  recordStr(name: String, val: String): void {
     this.strs.put(name, val);
     this.seen.put(name, true);
   }
@@ -109,45 +109,45 @@ export class CliResult {
 
 export class CliParser {
   private flags: Vector<FlagDef>;
-  private byLong: HashMap<StringView, isize>;
-  private subcommands: HashMap<StringView, bool>;
+  private byLong: HashMap<String, isize>;
+  private subcommands: HashMap<String, bool>;
 
   constructor() {
     this.flags = new Vector<FlagDef>(8);
-    this.byLong = new HashMap<StringView, isize>(16);
-    this.subcommands = new HashMap<StringView, bool>(8);
+    this.byLong = new HashMap<String, isize>(16);
+    this.subcommands = new HashMap<String, bool>(8);
   }
 
-  private shortByte(shortFlag: StringView): u8 {
+  private shortByte(shortFlag: String): u8 {
     if (shortFlag.len <= 0) return 0u8;
     return shortFlag.data[0];
   }
 
-  addBool(longName: StringView, shortName: StringView): void {
+  addBool(longName: String, shortName: String): void {
     let idx = this.flags.len;
     this.flags.push(FlagDef {
       longName: longName,
       shortName: this.shortByte(shortName),
       kind: FlagKind.Bool as i32,
       defaultInt: 0 as i64,
-      defaultStr: StringView.new(0, 0),
+      defaultStr: String.new(0, 0),
     });
     this.byLong.put(longName, idx);
   }
 
-  addInt(longName: StringView, shortName: StringView, defaultVal: i64): void {
+  addInt(longName: String, shortName: String, defaultVal: i64): void {
     let idx = this.flags.len;
     this.flags.push(FlagDef {
       longName: longName,
       shortName: this.shortByte(shortName),
       kind: FlagKind.Int as i32,
       defaultInt: defaultVal,
-      defaultStr: StringView.new(0, 0),
+      defaultStr: String.new(0, 0),
     });
     this.byLong.put(longName, idx);
   }
 
-  addStr(longName: StringView, shortName: StringView, defaultVal: StringView): void {
+  addStr(longName: String, shortName: String, defaultVal: String): void {
     let idx = this.flags.len;
     this.flags.push(FlagDef {
       longName: longName,
@@ -159,7 +159,7 @@ export class CliParser {
     this.byLong.put(longName, idx);
   }
 
-  addSubcommand(name: StringView): void {
+  addSubcommand(name: String): void {
     this.subcommands.put(name, true);
   }
 
@@ -171,7 +171,7 @@ export class CliParser {
     return -1;
   }
 
-  private applyFlagWithInlineValue(result: CliResult, def: FlagDef, rawArg: StringView, val: StringView): void throws Error {
+  private applyFlagWithInlineValue(result: CliResult, def: FlagDef, rawArg: String, val: String): void throws Error {
     if (def.kind == (FlagKind.Bool as i32)) {
       result.recordBool(def.longName, parseBoolValue(rawArg, val));
     } else if (def.kind == (FlagKind.Int as i32)) {
@@ -181,7 +181,7 @@ export class CliParser {
     }
   }
 
-  parse(args: Vector<StringView>): CliResult throws Error {
+  parse(args: Vector<String>): CliResult throws Error {
     let result = new CliResult();
     for (let i: isize = 0; i < this.flags.len; i += 1) {
       let def = this.flags.get(i);
@@ -194,7 +194,7 @@ export class CliParser {
       }
     }
 
-    let dashDash = StringView.fromCString("--" as usize);
+    let dashDash = String.fromCString("--" as usize);
     let afterEnd = false;
     let i: isize = 0;
 

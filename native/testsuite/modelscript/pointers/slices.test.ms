@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { alloc } from "@modelscript/std/mem/arena";
 import { Vector } from "@modelscript/std/coll/vector";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 function sumSlice(s: i32[]): i32 {
   let acc: i32 = 0;
@@ -41,7 +41,7 @@ export function test_fat_slice_u8_and_f64(): i32 {
 }
 
 export function test_struct_data_indexing(): i32 {
-  let s: StringView = StringView.fromCString("hello" as usize);
+  let s: String = String.fromCString("hello" as usize);
   if (s[0] != 104u8 || s[4] != 111u8) return 1;
 
   let v: Vector<i32> = new Vector<i32>(4);

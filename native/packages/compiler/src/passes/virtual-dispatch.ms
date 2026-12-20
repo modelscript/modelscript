@@ -10,7 +10,7 @@
 //   * Rewrites virtual method calls `recv.m(args...)` (and `Owner_m(recv, args...)`) outside
 //     `*__vdispatch_*` functions to `B__vdispatch_m(recv, args...)` based on `recv`'s static type.
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { diagErrorAtFileId } from "../diag";
 import { TK_AMP, TK_ANDAND, TK_EQ, TK_EQEQ, TK_NEQ, TK_OROR } from "../parse/tokens";
 import {
@@ -44,7 +44,7 @@ import {
 import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
 
 class MethodEntry {
-  mName: StringView;
+  mName: String;
   fn: AstNode;
   owner: ClassInfo;
   next: MethodEntry?;
@@ -52,7 +52,7 @@ class MethodEntry {
 
 class ClassInfo {
   decl: AstNode;
-  name: StringView;
+  name: String;
   parent: ClassInfo?;
   root: ClassInfo?;
   tag: i32;
@@ -63,15 +63,15 @@ class ClassInfo {
 
 class DispatchEntry {
   cls: ClassInfo;
-  mName: StringView;
+  mName: String;
   baseFn: AstNode;
-  dispatchName: StringView;
+  dispatchName: String;
   dispatchFn: AstNode;
   next: DispatchEntry?;
 }
 
 class LocalTypeEntry {
-  name: StringView;
+  name: String;
   ty: AstNode?;
   concreteCls: ClassInfo?;
   depth: i32;
@@ -89,14 +89,14 @@ class SuperCallEntry {
   next: SuperCallEntry?;
 }
 
-function join2(a: StringView, b: StringView): StringView {
+function join2(a: String, b: String): String {
   let buf = new ByteBuffer(a.len + b.len + 1);
   buf.writeView(a);
   buf.writeView(b);
   return buf.toView();
 }
 
-function join3(a: StringView, mid: StringView, b: StringView): StringView {
+function join3(a: String, mid: String, b: String): String {
   let buf = new ByteBuffer(a.len + mid.len + b.len + 1);
   buf.writeView(a);
   buf.writeView(mid);
@@ -121,19 +121,19 @@ function cloneTypeNode(ty: AstNode?): AstNode? {
 }
 
 function isReceiverParam(p: AstNode): bool {
-  return p.hasName(StringView.fromCString("this" as usize)) || p.hasName(StringView.fromCString("self" as usize));
+  return p.hasName(String.fromCString("this" as usize)) || p.hasName(String.fromCString("self" as usize));
 }
 
-function isExcludedMethodName(mName: StringView): bool {
+function isExcludedMethodName(mName: String): bool {
   if (mName.len <= 0) return true;
-  if (mName.equals(StringView.fromCString("constructor" as usize))) return true;
-  if (mName.equals(StringView.fromCString("destructor" as usize))) return true;
-  if (mName.equals(StringView.fromCString("new" as usize))) return true;
-  if (mName.startsWith(StringView.fromCString("__" as usize))) return true;
+  if (mName.equals(String.fromCString("constructor" as usize))) return true;
+  if (mName.equals(String.fromCString("destructor" as usize))) return true;
+  if (mName.equals(String.fromCString("new" as usize))) return true;
+  if (mName.startsWith(String.fromCString("__" as usize))) return true;
   return false;
 }
 
-function hasFieldOrProp(decl: AstNode, name: StringView): bool {
+function hasFieldOrProp(decl: AstNode, name: String): bool {
   let ch = decl.firstChild;
   while (ch != null) {
     if ((ch.kind == NodeKind.Field || ch.kind == NodeKind.Prop) && ch.hasName(name)) return true;
@@ -148,22 +148,22 @@ function isAllocCallNode(n: AstNode?): bool {
   if (callee == null || callee.kind != NodeKind.Ident) return false;
   let cname = callee.nameView();
   let isAllocName =
-    cname.equals(StringView.fromCString("alloc" as usize)) ||
-    cname.equals(StringView.fromCString("allocUninit" as usize)) ||
-    cname.equals(StringView.fromCString("__stackAlloc" as usize)) ||
-    cname.equals(StringView.fromCString("scratchAlloc" as usize)) ||
-    cname.equals(StringView.fromCString("scratchAllocPool" as usize)) ||
-    cname.equals(StringView.fromCString("scratchAllocPoolUninit" as usize)) ||
-    cname.equals(StringView.fromCString("rcAlloc" as usize)) ||
-    cname.equals(StringView.fromCString("rcAllocDtor" as usize)) ||
-    cname.equals(StringView.fromCString("Heap_allocate" as usize)) ||
-    cname.equals(StringView.fromCString("DefaultAllocator_allocate" as usize)) ||
-    cname.endsWith(StringView.fromCString("_allocate" as usize));
+    cname.equals(String.fromCString("alloc" as usize)) ||
+    cname.equals(String.fromCString("allocUninit" as usize)) ||
+    cname.equals(String.fromCString("__stackAlloc" as usize)) ||
+    cname.equals(String.fromCString("scratchAlloc" as usize)) ||
+    cname.equals(String.fromCString("scratchAllocPool" as usize)) ||
+    cname.equals(String.fromCString("scratchAllocPoolUninit" as usize)) ||
+    cname.equals(String.fromCString("rcAlloc" as usize)) ||
+    cname.equals(String.fromCString("rcAllocDtor" as usize)) ||
+    cname.equals(String.fromCString("Heap_allocate" as usize)) ||
+    cname.equals(String.fromCString("DefaultAllocator_allocate" as usize)) ||
+    cname.endsWith(String.fromCString("_allocate" as usize));
   if (!isAllocName) return false;
   let arg: AstNode? = n.firstChild;
   while (arg != null) {
     let ac = arg.left;
-    if (arg.kind == NodeKind.Call && ac != null && ac.kind == NodeKind.Ident && ac.hasName(StringView.fromCString("sizeof" as usize))) {
+    if (arg.kind == NodeKind.Call && ac != null && ac.kind == NodeKind.Ident && ac.hasName(String.fromCString("sizeof" as usize))) {
       return true;
     }
     arg = arg.next;
@@ -202,26 +202,26 @@ class VirtualDispatchPass {
     this.devirtCount = 0;
   }
 
-  private freshPrefixedName(prefix: u8*, idx: i32): StringView {
+  private freshPrefixedName(prefix: u8*, idx: i32): String {
     let b = new ByteBuffer(20);
     b.writeString(prefix);
     b.writeDecimalI32(idx);
     return b.toView();
   }
 
-  private freshVtName(): StringView {
+  private freshVtName(): String {
     let name = this.freshPrefixedName("__vt" as u8*, this.vtCounter);
     this.vtCounter += 1;
     return name;
   }
 
-  private freshIsName(): StringView {
+  private freshIsName(): String {
     let name = this.freshPrefixedName("__is" as u8*, this.isCounter);
     this.isCounter += 1;
     return name;
   }
 
-  private freshDcName(): StringView {
+  private freshDcName(): String {
     let name = this.freshPrefixedName("__dc" as u8*, this.dcCounter);
     this.dcCounter += 1;
     return name;
@@ -240,7 +240,7 @@ class VirtualDispatchPass {
     return false;
   }
 
-  private findClass(name: StringView): ClassInfo? {
+  private findClass(name: String): ClassInfo? {
     let cur = this.classes;
     while (cur != null) {
       if (cur.name.equals(name)) return cur;
@@ -260,7 +260,7 @@ class VirtualDispatchPass {
     return false;
   }
 
-  private findClassMethod(c: ClassInfo, mName: StringView): MethodEntry? {
+  private findClassMethod(c: ClassInfo, mName: String): MethodEntry? {
     let cur = c.methods;
     while (cur != null) {
       if (cur.mName.equals(mName)) return cur;
@@ -269,7 +269,7 @@ class VirtualDispatchPass {
     return null;
   }
 
-  private effectiveMethod(c: ClassInfo, mName: StringView): MethodEntry? {
+  private effectiveMethod(c: ClassInfo, mName: String): MethodEntry? {
     let cur: ClassInfo? = c;
     let steps = 0;
     while (cur != null && steps < 32) {
@@ -294,7 +294,7 @@ class VirtualDispatchPass {
     return null;
   }
 
-  private findDispatcher(cls: ClassInfo, mName: StringView): DispatchEntry? {
+  private findDispatcher(cls: ClassInfo, mName: String): DispatchEntry? {
     let cur = this.dispatchers;
     while (cur != null) {
       if (cur.cls == cls && cur.mName.equals(mName)) return cur;
@@ -369,7 +369,7 @@ class VirtualDispatchPass {
       let extName = fn.extView();
       let exact = this.findClass(extName);
       if (exact != null) {
-        let prefix = join2(exact.name, StringView.fromCString("_" as usize));
+        let prefix = join2(exact.name, String.fromCString("_" as usize));
         if (fnName.len > prefix.len && fnName.startsWith(prefix)) return exact;
         return null;
       }
@@ -380,11 +380,11 @@ class VirtualDispatchPass {
     while (c != null) {
       let prefixLen = (c.name.len as i32) + 1;
       if ((fnName.len as i32) > prefixLen && prefixLen > bestLen) {
-        let prefix = join2(c.name, StringView.fromCString("_" as usize));
+        let prefix = join2(c.name, String.fromCString("_" as usize));
         if (fnName.startsWith(prefix)) {
           let extOk = true;
           if (fn.extLen > 0) {
-            let genPrefix = join2(fn.extView(), StringView.fromCString("__" as usize));
+            let genPrefix = join2(fn.extView(), String.fromCString("__" as usize));
             if (!c.name.equals(fn.extView()) && !c.name.startsWith(genPrefix)) {
               extOk = false;
             }
@@ -443,7 +443,7 @@ class VirtualDispatchPass {
     if (callee == null || callee.kind != NodeKind.Member) return false;
     let recv = callee.left;
     if (recv == null || recv.kind != NodeKind.Ident) return false;
-    return recv.hasName(StringView.fromCString("super" as usize));
+    return recv.hasName(String.fromCString("super" as usize));
   }
 
   private scanPolyCandidatesInNode(n: AstNode?, depth: i32): void {
@@ -504,7 +504,7 @@ class VirtualDispatchPass {
   private isOverrideParamTypeCompatible(subTy: AstNode?, baseTy: AstNode?): bool {
     if (this.typeNodesEqual(subTy, baseTy)) return true;
     if (subTy == null || baseTy == null) return false;
-    let optName = StringView.fromCString("opt" as usize);
+    let optName = String.fromCString("opt" as usize);
     if (subTy.kind == NodeKind.TypeNamed && subTy.firstChild != null && subTy.hasName(optName)) {
       let uSub = subTy.firstChild;
       let uBase = baseTy;
@@ -540,7 +540,7 @@ class VirtualDispatchPass {
     return sp == null && bp == null;
   }
 
-  private effectiveCompatibleMethod(c: ClassInfo, mName: StringView, baseFn: AstNode): MethodEntry? {
+  private effectiveCompatibleMethod(c: ClassInfo, mName: String, baseFn: AstNode): MethodEntry? {
     let cur: ClassInfo? = c;
     let steps = 0;
     while (cur != null && steps < 32) {
@@ -656,7 +656,7 @@ class VirtualDispatchPass {
         n.fileId,
         n.line,
         n.col,
-        StringView.fromCString("'super' can only be used inside a subclass method" as usize)
+        String.fromCString("'super' can only be used inside a subclass method" as usize)
       );
       return;
     }
@@ -672,7 +672,7 @@ class VirtualDispatchPass {
     }
   }
 
-  private rewriteSuperCallsInNode(owner: ClassInfo, selfName: StringView, n: AstNode?, depth: i32): void {
+  private rewriteSuperCallsInNode(owner: ClassInfo, selfName: String, n: AstNode?, depth: i32): void {
     if (n == null || depth > MAX_AST_VISIT_DEPTH) return;
     let k = n.kind;
     if (nodeHasExprLeftChild(k) && n.left != null) this.rewriteSuperCallsInNode(owner, selfName, n.left, depth + 1);
@@ -711,7 +711,7 @@ class VirtualDispatchPass {
             n.fileId,
             n.line,
             n.col,
-            StringView.fromCString("method not found in base class for 'super' call" as usize)
+            String.fromCString("method not found in base class for 'super' call" as usize)
           );
         }
       }
@@ -727,7 +727,7 @@ class VirtualDispatchPass {
         let owner = this.matchMethodOwner(d) if (d.op & DECL_FLAG_STATIC) == 0 else null;
         if (owner != null && owner.parent != null) {
           let p0 = d.firstChild;
-          let selfName = p0.nameView() if (p0 != null && isReceiverParam(p0)) else StringView.fromCString("this" as usize);
+          let selfName = p0.nameView() if (p0 != null && isReceiverParam(p0)) else String.fromCString("this" as usize);
           this.rewriteSuperCallsInNode(owner, selfName, body, 0);
         } else {
           this.validateSuperCallsInvalid(body, 0);
@@ -743,7 +743,7 @@ class VirtualDispatchPass {
     let r = this.classes;
     while (r != null) {
       if (r.parent == null && r.isPoly != 0) {
-        let vtagName = StringView.fromCString("__vtag" as usize);
+        let vtagName = String.fromCString("__vtag" as usize);
         if (!hasFieldOrProp(r.decl, vtagName)) {
           let vtag = makeField(
             vtagName.data as usize,
@@ -801,19 +801,19 @@ class VirtualDispatchPass {
     return call;
   }
 
-  private emitDispatcher(b: ClassInfo, mName: StringView, baseMe: MethodEntry): void {
+  private emitDispatcher(b: ClassInfo, mName: String, baseMe: MethodEntry): void {
     let baseFn = baseMe.fn;
     let line = baseFn.line;
     let col = baseFn.col;
-    let dispName = join3(b.name, StringView.fromCString("__vdispatch_" as usize), mName);
+    let dispName = join3(b.name, String.fromCString("__vdispatch_" as usize), mName);
     let dispFn = newNode(NodeKind.Fn, line, col);
     dispFn.setNameView(dispName);
     dispFn.extPtr = b.name.data as usize;
     dispFn.extLen = b.name.len as i32;
     dispFn.op = baseFn.op & DECL_FLAG_PROTECTED;
     let ann = baseFn.typeNode;
-    let consumesName = StringView.fromCString("consumes" as usize);
-    let closesName = StringView.fromCString("closes" as usize);
+    let consumesName = String.fromCString("consumes" as usize);
+    let closesName = String.fromCString("closes" as usize);
     while (ann != null) {
       if (ann.kind == NodeKind.Annotation && (ann.hasName(consumesName) || ann.hasName(closesName))) {
         let copy = newNode(NodeKind.Annotation, ann.line, ann.col);
@@ -827,7 +827,7 @@ class VirtualDispatchPass {
     }
 
     let retTy = baseFn.extra;
-    let isVoid = retTy == null || retTy.hasName(StringView.fromCString("void" as usize));
+    let isVoid = retTy == null || retTy.hasName(String.fromCString("void" as usize));
     dispFn.extra = null if isVoid else cloneTypeNode(retTy);
     dispFn.throwsType = cloneTypeNode(baseFn.throwsType);
 
@@ -921,7 +921,7 @@ class VirtualDispatchPass {
     }
   }
 
-  private pushLocal(name: StringView, ty: AstNode?, concreteCls: ClassInfo?, depth: i32): void {
+  private pushLocal(name: String, ty: AstNode?, concreteCls: ClassInfo?, depth: i32): void {
     if (name.len <= 0) return;
     this.locals = LocalTypeEntry {
       name: name,
@@ -940,7 +940,7 @@ class VirtualDispatchPass {
     }
   }
 
-  private findLocalType(name: StringView): AstNode? {
+  private findLocalType(name: String): AstNode? {
     let cur = this.locals;
     while (cur != null) {
       if (cur.name.equals(name)) return cur.ty;
@@ -949,7 +949,7 @@ class VirtualDispatchPass {
     return null;
   }
 
-  private findLocalConcreteClass(name: StringView): ClassInfo? {
+  private findLocalConcreteClass(name: String): ClassInfo? {
     let cur = this.locals;
     while (cur != null) {
       if (cur.name.equals(name)) return cur.concreteCls;
@@ -958,7 +958,7 @@ class VirtualDispatchPass {
     return null;
   }
 
-  private setLocalConcreteClass(name: StringView, cls: ClassInfo?): void {
+  private setLocalConcreteClass(name: String, cls: ClassInfo?): void {
     let cur = this.locals;
     while (cur != null) {
       if (cur.name.equals(name)) {
@@ -969,7 +969,7 @@ class VirtualDispatchPass {
     }
   }
 
-  private invalidateLocalConcreteClass(name: StringView): void {
+  private invalidateLocalConcreteClass(name: String): void {
     let cur = this.locals;
     while (cur != null) {
       if (cur.name.equals(name)) {
@@ -1015,7 +1015,7 @@ class VirtualDispatchPass {
     return false;
   }
 
-  private assignsIdentInNode(n: AstNode?, name: StringView, depth: i32): bool {
+  private assignsIdentInNode(n: AstNode?, name: String, depth: i32): bool {
     if (n == null || depth > MAX_AST_VISIT_DEPTH) return false;
     let k = n.kind;
     if (k == NodeKind.Assign) {
@@ -1113,7 +1113,7 @@ class VirtualDispatchPass {
     return null;
   }
 
-  private findFieldTypeInHierarchy(cls: ClassInfo, fName: StringView): AstNode? {
+  private findFieldTypeInHierarchy(cls: ClassInfo, fName: String): AstNode? {
     let cur: ClassInfo? = cls;
     let steps = 0;
     while (cur != null && steps < 32) {
@@ -1135,7 +1135,7 @@ class VirtualDispatchPass {
     let steps = 0;
     while (cur != null && steps < 8) {
       if (cur.kind == NodeKind.TypeNamed && cur.firstChild != null) {
-        if (cur.hasName(StringView.fromCString("ptr" as usize)) || cur.hasName(StringView.fromCString("opt" as usize))) {
+        if (cur.hasName(String.fromCString("ptr" as usize)) || cur.hasName(String.fromCString("opt" as usize))) {
           cur = cur.firstChild;
           steps += 1;
           continue;
@@ -1280,7 +1280,7 @@ class VirtualDispatchPass {
     call: AstNode,
     recv: AstNode,
     staticCls: ClassInfo,
-    mName: StringView,
+    mName: String,
     disp: DispatchEntry,
     isMemberCall: bool,
     line: i32,
@@ -1373,7 +1373,7 @@ class VirtualDispatchPass {
     let cur = blk.firstChild;
     while (cur != null) {
       let nxt = cur.next;
-      if (cur.kind == NodeKind.Let && cur.nameView().startsWith(StringView.fromCString("__new" as usize))) {
+      if (cur.kind == NodeKind.Let && cur.nameView().startsWith(String.fromCString("__new" as usize))) {
         let castCls = this.allocCastClass(cur.right);
         if (castCls != null) {
           let line = cur.line;
@@ -1562,7 +1562,7 @@ class VirtualDispatchPass {
       if (rid != null && rid.kind == NodeKind.Ident) {
         let cls = this.findClass(rid.nameView());
         if (cls != null && cls.tag > 0) {
-          let vtagName = StringView.fromCString("__vtag" as usize);
+          let vtagName = String.fromCString("__vtag" as usize);
           if (!hasFieldOrProp(n, vtagName)) {
             let prop = makeProp(vtagName.data as usize, vtagName.len as i32, makeInt(cls.tag, n.line, n.col), n.line, n.col);
             prop.next = n.firstChild;
@@ -1581,7 +1581,7 @@ class VirtualDispatchPass {
   }
 
   private buildTagCheckCond(
-    tmpName: StringView,
+    tmpName: String,
     rootCls: ClassInfo,
     targetCls: ClassInfo,
     line: i32,
@@ -1632,7 +1632,7 @@ class VirtualDispatchPass {
       return;
     }
     let srcTyNode = this.unwrapWrapperType(this.resolveExprType(curFn, expr, 0));
-    if (srcTyNode != null && srcTyNode.kind == NodeKind.TypeNamed && srcTyNode.hasName(StringView.fromCString("__union" as usize))) {
+    if (srcTyNode != null && srcTyNode.kind == NodeKind.TypeNamed && srcTyNode.hasName(String.fromCString("__union" as usize))) {
       return;
     }
     let line = n.line;
@@ -1681,7 +1681,7 @@ class VirtualDispatchPass {
     let targetCls = this.targetClassFromTypeNode(ty);
     if (targetCls == null) return;
     let srcTyNode = this.unwrapWrapperType(this.resolveExprType(curFn, expr, 0));
-    if (srcTyNode != null && srcTyNode.kind == NodeKind.TypeNamed && srcTyNode.hasName(StringView.fromCString("__union" as usize))) {
+    if (srcTyNode != null && srcTyNode.kind == NodeKind.TypeNamed && srcTyNode.hasName(String.fromCString("__union" as usize))) {
       return;
     }
     if (srcTyNode != null && srcTyNode.kind == NodeKind.TypeNamed && srcTyNode.firstChild == null) {

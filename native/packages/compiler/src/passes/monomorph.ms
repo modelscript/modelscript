@@ -3,7 +3,7 @@
 // generic `struct Box<T> { ... }` / `class Box<T> { ... }` instantiations before typechecking.
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { diagErrorAtFileIdSpan } from "../diag";
 import { TK_ANDAND, TK_EQEQ, TK_GT, TK_GTE, TK_LT, TK_LTE, TK_MINUS, TK_NEQ, TK_OROR, TK_PLUS, TK_SLASH, TK_STAR } from "../parse/tokens";
@@ -16,23 +16,23 @@ import { Elaborator } from "../elaborate/util";
 import {} from "../elaborate/index";
 
 class TypeBinding {
-  paramName: StringView;
+  paramName: String;
   typeNode: AstNode?;
   next: TypeBinding?;
 }
 
 class ConstShadow {
-  name: StringView;
+  name: String;
   next: ConstShadow?;
 }
 
 class MonomorphSpec {
-  name: StringView;
+  name: String;
   next: MonomorphSpec?;
 }
 
 class CarFloatBinding {
-  name: StringView;
+  name: String;
   tyKind: i32; // 1 = f64, 2 = f32
   next: CarFloatBinding?;
 }
@@ -161,18 +161,18 @@ function writeDecimalI64Ident(val: i64, dst: usize, posIn: i32): i32 {
   return pos;
 }
 
-function isConstScalarTypeName(name: StringView): bool {
-  if (name.equals(StringView.fromCString("i8" as usize))) return true;
-  if (name.equals(StringView.fromCString("i16" as usize))) return true;
-  if (name.equals(StringView.fromCString("i32" as usize))) return true;
-  if (name.equals(StringView.fromCString("i64" as usize))) return true;
-  if (name.equals(StringView.fromCString("u8" as usize))) return true;
-  if (name.equals(StringView.fromCString("u16" as usize))) return true;
-  if (name.equals(StringView.fromCString("u32" as usize))) return true;
-  if (name.equals(StringView.fromCString("u64" as usize))) return true;
-  if (name.equals(StringView.fromCString("usize" as usize))) return true;
-  if (name.equals(StringView.fromCString("isize" as usize))) return true;
-  if (name.equals(StringView.fromCString("bool" as usize))) return true;
+function isConstScalarTypeName(name: String): bool {
+  if (name.equals(String.fromCString("i8" as usize))) return true;
+  if (name.equals(String.fromCString("i16" as usize))) return true;
+  if (name.equals(String.fromCString("i32" as usize))) return true;
+  if (name.equals(String.fromCString("i64" as usize))) return true;
+  if (name.equals(String.fromCString("u8" as usize))) return true;
+  if (name.equals(String.fromCString("u16" as usize))) return true;
+  if (name.equals(String.fromCString("u32" as usize))) return true;
+  if (name.equals(String.fromCString("u64" as usize))) return true;
+  if (name.equals(String.fromCString("usize" as usize))) return true;
+  if (name.equals(String.fromCString("isize" as usize))) return true;
+  if (name.equals(String.fromCString("bool" as usize))) return true;
   return false;
 }
 
@@ -190,7 +190,7 @@ function isConstParamDecl(prog: AstNode?, tp: AstNode): bool {
   return tp.op == 1 || isConstParamBound(prog, tp.typeNode);
 }
 
-function isConstParamByName(prog: AstNode?, tpHead: AstNode?, name: StringView): bool {
+function isConstParamByName(prog: AstNode?, tpHead: AstNode?, name: String): bool {
   let tp = tpHead;
   while (tp != null) {
     if (tp.hasName(name)) return isConstParamDecl(prog, tp);
@@ -226,7 +226,7 @@ function unwrapPtrOrOptType(ty: AstNode): AstNode {
   let steps = 0;
   while (steps < 8 && cur.kind == NodeKind.TypeNamed) {
     let fc = cur.firstChild;
-    if (fc != null && (cur.hasName(StringView.fromCString("ptr" as usize)) || cur.hasName(StringView.fromCString("opt" as usize)))) {
+    if (fc != null && (cur.hasName(String.fromCString("ptr" as usize)) || cur.hasName(String.fromCString("opt" as usize)))) {
       cur = fc;
       steps += 1;
     } else {
@@ -236,8 +236,8 @@ function unwrapPtrOrOptType(ty: AstNode): AstNode {
   return cur;
 }
 
-function mangledOrPlainTypeName(ty: AstNode): StringView {
-  if (ty.kind != NodeKind.TypeNamed) return StringView.fromBytes(0 as u8*, 0);
+function mangledOrPlainTypeName(ty: AstNode): String {
+  if (ty.kind != NodeKind.TypeNamed) return String.fromBytes(0 as u8*, 0);
   let fc = ty.firstChild;
   if (fc != null) return mangleSpecName(ty.nameView(), fc);
   return ty.nameView();
@@ -302,7 +302,7 @@ function writeTypeNodeIdent(ty: AstNode?, dst: usize, pos: i32): i32 {
   return pos;
 }
 
-function mangleSpecName(base: StringView, typeArgs: AstNode?): StringView {
+function mangleSpecName(base: String, typeArgs: AstNode?): String {
   let baseLen = base.len as i32;
   let total = baseLen;
   let ta = typeArgs;
@@ -324,10 +324,10 @@ function mangleSpecName(base: StringView, typeArgs: AstNode?): StringView {
     ta = ta.next;
   }
   buf[pos] = 0 as u8;
-  return StringView.fromBytes(buf, pos);
+  return String.fromBytes(buf, pos);
 }
 
-function findTypeBinding(bindings: TypeBinding?, name: StringView): AstNode? {
+function findTypeBinding(bindings: TypeBinding?, name: String): AstNode? {
   let cur = bindings;
   while (cur != null) {
     if (cur.paramName.equals(name)) return cur.typeNode;
@@ -336,7 +336,7 @@ function findTypeBinding(bindings: TypeBinding?, name: StringView): AstNode? {
   return null;
 }
 
-function isConstShadowed(shadows: ConstShadow?, name: StringView): bool {
+function isConstShadowed(shadows: ConstShadow?, name: String): bool {
   let cur = shadows;
   while (cur != null) {
     if (cur.name.equals(name)) return true;
@@ -345,7 +345,7 @@ function isConstShadowed(shadows: ConstShadow?, name: StringView): bool {
   return false;
 }
 
-function pushConstShadow(shadows: ConstShadow?, name: StringView): ConstShadow? {
+function pushConstShadow(shadows: ConstShadow?, name: String): ConstShadow? {
   if (name.len <= 0) return shadows;
   return ConstShadow { name: name, next: shadows };
 }
@@ -363,7 +363,7 @@ function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: Co
     }
     let dstTy = newNode(src.kind, src.line, src.col);
     copyAstNodeScalars(dstTy, src);
-    let isFixedArr = src.hasName(StringView.fromCString("__array" as usize));
+    let isFixedArr = src.hasName(String.fromCString("__array" as usize));
     dstTy.right = cloneAstSubstScoped(src.right, bindings, null, depth + 1);
     if (isFixedArr && dstTy.right != null && dstTy.right.kind == NodeKind.Binary) {
       let folded = tryFoldConstIntExpr(dstTy.right);
@@ -549,18 +549,18 @@ function cloneAstSubstScoped(node: AstNode?, bindings: TypeBinding?, shadows: Co
   if (dst.kind == NodeKind.Call && callee != null && arg0 != null) {
     if (
       callee.kind == NodeKind.Ident &&
-      (callee.hasName(StringView.fromCString("sizeof" as usize)) ||
-        callee.hasName(StringView.fromCString("alignof" as usize))) &&
+      (callee.hasName(String.fromCString("sizeof" as usize)) ||
+        callee.hasName(String.fromCString("alignof" as usize))) &&
       arg0.kind == NodeKind.Ident
     ) {
       let boundTy = findTypeBinding(bindings, arg0.nameView());
       if (boundTy != null) {
         let bt = boundTy;
         let bfc = bt.firstChild;
-        if (bfc != null && bt.hasName(StringView.fromCString("ptr" as usize))) {
+        if (bfc != null && bt.hasName(String.fromCString("ptr" as usize))) {
           arg0.namePtr = "usize" as usize;
           arg0.nameLen = 5;
-        } else if (bfc != null && bt.hasName(StringView.fromCString("opt" as usize))) {
+        } else if (bfc != null && bt.hasName(String.fromCString("opt" as usize))) {
           let optTy = cloneAstSubstScoped(bt, null, null, depth + 1);
           if (optTy != null) {
             optTy.next = arg0.next;
@@ -595,7 +595,7 @@ function buildBindings(paramHead: AstNode?, argHead: AstNode?): TypeBinding? {
   return head;
 }
 
-function findGenericDecl(prog: AstNode, kindA: i32, kindB: i32, name: StringView): AstNode? {
+function findGenericDecl(prog: AstNode, kindA: i32, kindB: i32, name: String): AstNode? {
   let cur = prog.firstChild;
   while (cur != null) {
     let d = cur;
@@ -607,11 +607,11 @@ function findGenericDecl(prog: AstNode, kindA: i32, kindB: i32, name: StringView
   return null;
 }
 
-function rewriteReceiverType(f: AstNode, newName: StringView): void {
+function rewriteReceiverType(f: AstNode, newName: String): void {
   let p = f.firstChild;
   if (p != null) {
     let tn = p.typeNode;
-    if (p.hasName(StringView.fromCString("self" as usize)) && tn != null) {
+    if (p.hasName(String.fromCString("self" as usize)) && tn != null) {
       tn.namePtr = newName.data as usize;
       tn.nameLen = newName.len as i32;
       tn.firstChild = null;
@@ -620,12 +620,12 @@ function rewriteReceiverType(f: AstNode, newName: StringView): void {
 }
 
 function isReceiverParamNode(p: AstNode): bool {
-  return p.hasName(StringView.fromCString("this" as usize)) || p.hasName(StringView.fromCString("self" as usize));
+  return p.hasName(String.fromCString("this" as usize)) || p.hasName(String.fromCString("self" as usize));
 }
 
 function isVoidTypeNodeOrNull(ty: AstNode?): bool {
   if (ty == null) return true;
-  return ty.kind == NodeKind.TypeNamed && ty.firstChild == null && ty.hasName(StringView.fromCString("void" as usize));
+  return ty.kind == NodeKind.TypeNamed && ty.firstChild == null && ty.hasName(String.fromCString("void" as usize));
 }
 
 function writeTypeNodeFormatted(buf: ByteBuffer, ty: AstNode?, bindings: TypeBinding?, depth: i32): void {
@@ -648,7 +648,7 @@ function writeTypeNodeFormatted(buf: ByteBuffer, ty: AstNode?, bindings: TypeBin
       return;
     }
   }
-  if (ty.kind == NodeKind.TypeNamed && ty.hasName(StringView.fromCString("Fn" as usize))) {
+  if (ty.kind == NodeKind.TypeNamed && ty.hasName(String.fromCString("Fn" as usize))) {
     buf.writeByte(40); // '('
     let pc = ty.firstChild;
     let first = true;
@@ -759,7 +759,7 @@ function typeNodesMatch(
   return true;
 }
 
-function findTraitMethodImplFn(prog: AstNode, traitName: StringView, tyName: StringView, methodName: StringView): AstNode? {
+function findTraitMethodImplFn(prog: AstNode, traitName: String, tyName: String, methodName: String): AstNode? {
   let implName = joinImplMethodName(traitName, tyName, methodName);
   let implFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, implName.data as usize, implName.len as i32);
   if (implFn != null) return implFn;
@@ -801,7 +801,7 @@ function checkTraitMethodSignature(prog: AstNode, ifaceFn: AstNode, implFn: AstN
   return true;
 }
 
-function hasTraitImplPrefix(prog: AstNode, traitName: StringView, tyName: StringView): bool {
+function hasTraitImplPrefix(prog: AstNode, traitName: String, tyName: String): bool {
   let trLen = traitName.len as i32;
   let tyLen = tyName.len as i32;
   let needPrefixLen = trLen + 2 + tyLen + 2;
@@ -845,7 +845,7 @@ function verifyTraitBoundForType(prog: AstNode, bn: AstNode, tan: AstNode, siteN
   }
 
   let bindings: TypeBinding? = TypeBinding {
-    paramName: StringView.fromCString("Self" as usize),
+    paramName: String.fromCString("Self" as usize),
     typeNode: tan,
     next: null,
   };
@@ -927,7 +927,7 @@ function verifyTraitBounds(prog: AstNode, tpHead: AstNode?, typeArgs: AstNode?, 
   return ok;
 }
 
-function makePrimTypeNode(name: StringView, line: i32, col: i32): AstNode {
+function makePrimTypeNode(name: String, line: i32, col: i32): AstNode {
   return makeTypeView(name, line, col);
 }
 
@@ -970,7 +970,7 @@ export function findConcreteDecl(prog: AstNode?, kind1: i32, kind2: i32, namePtr
   return null;
 }
 
-function isTypeParamName(tpHead: AstNode?, name: StringView): bool {
+function isTypeParamName(tpHead: AstNode?, name: String): bool {
   let tp = tpHead;
   while (tp != null) {
     if (tp.hasName(name)) return true;
@@ -989,16 +989,16 @@ function countTypeParams(tpHead: AstNode?): i32 {
   return count;
 }
 
-function mangledHeadArity(prog: AstNode?, name: StringView): i32 {
+function mangledHeadArity(prog: AstNode?, name: String): i32 {
   if (prog == null || name.len <= 0) return 0;
   let genSt = findGenericDecl(prog, NodeKind.Struct, NodeKind.Class, name);
   if (genSt != null) return countTypeParams(genSt.left);
   let genEn = findGenericDecl(prog, NodeKind.Enum, NodeKind.Enum, name);
   if (genEn != null) return countTypeParams(genEn.left);
   if (
-    name.equals(StringView.fromCString("ptr" as usize)) ||
-    name.equals(StringView.fromCString("opt" as usize)) ||
-    name.equals(StringView.fromCString("Slice" as usize))
+    name.equals(String.fromCString("ptr" as usize)) ||
+    name.equals(String.fromCString("opt" as usize)) ||
+    name.equals(String.fromCString("Slice" as usize))
   ) {
     return 1;
   }
@@ -1006,7 +1006,7 @@ function mangledHeadArity(prog: AstNode?, name: StringView): i32 {
 }
 
 // Returns the end offset of a single mangled type argument starting at `start` in `full`.
-function findMangledArgEnd(prog: AstNode?, full: StringView, start: i32, depth: i32): i32 {
+function findMangledArgEnd(prog: AstNode?, full: String, start: i32, depth: i32): i32 {
   let fullLen = full.len as i32;
   let pos = start;
   while (pos < fullLen && !(full.data[pos] == ('_' as u8) && pos + 1 < fullLen && full.data[pos + 1] == ('_' as u8))) {
@@ -1029,7 +1029,7 @@ function findMangledArgEnd(prog: AstNode?, full: StringView, start: i32, depth: 
 }
 
 // A specialization created earlier is named `<Base>__<arg>__<arg>`; recover simple argument types from it.
-function demangleArg(prog: AstNode?, seg: StringView): AstNode? {
+function demangleArg(prog: AstNode?, seg: String): AstNode? {
   let segLen = seg.len as i32;
   if (segLen <= 0) return null;
   if (isDigitBytes(seg.data as usize, segLen)) {
@@ -1083,7 +1083,7 @@ function findScopedVarType(
   curFn: AstNode?,
   node: AstNode?,
   target: AstNode,
-  name: StringView,
+  name: String,
   depth: i32
 ): AstNode? {
   if (node == null || depth > 64) return null;
@@ -1207,7 +1207,7 @@ function findScopedVarType(
   return null;
 }
 
-function findVarType(prog: AstNode?, curFn: AstNode?, node: AstNode?, name: StringView, depth: i32): AstNode? {
+function findVarType(prog: AstNode?, curFn: AstNode?, node: AstNode?, name: String, depth: i32): AstNode? {
   if (node == null || depth > 48) return null;
   let n = node;
   if ((n.kind == NodeKind.Param || n.kind == NodeKind.Let) && n.hasName(name)) {
@@ -1232,12 +1232,12 @@ function findVarType(prog: AstNode?, curFn: AstNode?, node: AstNode?, name: Stri
 }
 
 // Type of member `name` of `baseTy`: a field, or the return type of a method when `isMethod`.
-function memberType(prog: AstNode?, baseTy: AstNode?, name: StringView, isMethod: bool): AstNode? {
+function memberType(prog: AstNode?, baseTy: AstNode?, name: String, isMethod: bool): AstNode? {
   if (prog == null || baseTy == null) return null;
   let bt = baseTy;
   if (bt.kind != NodeKind.TypeNamed) return null;
   let bfc = bt.firstChild;
-  if ((bt.hasName(StringView.fromCString("ptr" as usize)) || bt.hasName(StringView.fromCString("opt" as usize))) && bfc != null) return memberType(prog, bfc, name, isMethod);
+  if ((bt.hasName(String.fromCString("ptr" as usize)) || bt.hasName(String.fromCString("opt" as usize))) && bfc != null) return memberType(prog, bfc, name, isMethod);
   if (bfc != null) {
     let g = findGenericDecl(prog, NodeKind.Struct, NodeKind.Class, bt.nameView());
     if (g == null) {
@@ -1286,32 +1286,32 @@ function memberType(prog: AstNode?, baseTy: AstNode?, name: StringView, isMethod
   return null;
 }
 
-function isPrimExact(ty: AstNode?, target: StringView): bool {
+function isPrimExact(ty: AstNode?, target: String): bool {
   if (ty == null) return false;
   let t = ty;
   return t.kind == NodeKind.TypeNamed && t.firstChild == null && t.hasName(target);
 }
 
-function isBuiltinPrimTypeName(name: StringView): bool {
-  if (name.equals(StringView.fromCString("void" as usize))) return true;
-  if (name.equals(StringView.fromCString("bool" as usize))) return true;
-  if (name.equals(StringView.fromCString("i8" as usize))) return true;
-  if (name.equals(StringView.fromCString("u8" as usize))) return true;
-  if (name.equals(StringView.fromCString("i16" as usize))) return true;
-  if (name.equals(StringView.fromCString("u16" as usize))) return true;
-  if (name.equals(StringView.fromCString("i32" as usize))) return true;
-  if (name.equals(StringView.fromCString("u32" as usize))) return true;
-  if (name.equals(StringView.fromCString("i64" as usize))) return true;
-  if (name.equals(StringView.fromCString("u64" as usize))) return true;
-  if (name.equals(StringView.fromCString("f32" as usize))) return true;
-  if (name.equals(StringView.fromCString("f64" as usize))) return true;
-  if (name.equals(StringView.fromCString("usize" as usize))) return true;
-  if (name.equals(StringView.fromCString("isize" as usize))) return true;
-  if (name.equals(StringView.fromCString("opt" as usize))) return true;
+function isBuiltinPrimTypeName(name: String): bool {
+  if (name.equals(String.fromCString("void" as usize))) return true;
+  if (name.equals(String.fromCString("bool" as usize))) return true;
+  if (name.equals(String.fromCString("i8" as usize))) return true;
+  if (name.equals(String.fromCString("u8" as usize))) return true;
+  if (name.equals(String.fromCString("i16" as usize))) return true;
+  if (name.equals(String.fromCString("u16" as usize))) return true;
+  if (name.equals(String.fromCString("i32" as usize))) return true;
+  if (name.equals(String.fromCString("u32" as usize))) return true;
+  if (name.equals(String.fromCString("i64" as usize))) return true;
+  if (name.equals(String.fromCString("u64" as usize))) return true;
+  if (name.equals(String.fromCString("f32" as usize))) return true;
+  if (name.equals(String.fromCString("f64" as usize))) return true;
+  if (name.equals(String.fromCString("usize" as usize))) return true;
+  if (name.equals(String.fromCString("isize" as usize))) return true;
+  if (name.equals(String.fromCString("opt" as usize))) return true;
   return false;
 }
 
-function stripModPrefixMono(name: StringView): StringView {
+function stripModPrefixMono(name: String): String {
   let len = name.len as i32;
   if (len > 3 && name.data[0] == ('_' as u8) && name.data[1] == ('m' as u8)) {
     let k = 2;
@@ -1323,15 +1323,15 @@ function stripModPrefixMono(name: StringView): StringView {
   return name;
 }
 
-function comptimeTypeTraitKind(name: StringView): i32 {
+function comptimeTypeTraitKind(name: String): i32 {
   let stripped = stripModPrefixMono(name);
-  if (stripped.equals(StringView.fromCString("comptimeIsClass" as usize))) return 1;
-  if (stripped.equals(StringView.fromCString("comptimeIsRefType" as usize))) return 2;
-  if (stripped.equals(StringView.fromCString("comptimeHasDestructor" as usize))) return 3;
+  if (stripped.equals(String.fromCString("comptimeIsClass" as usize))) return 1;
+  if (stripped.equals(String.fromCString("comptimeIsRefType" as usize))) return 2;
+  if (stripped.equals(String.fromCString("comptimeHasDestructor" as usize))) return 3;
   return 0;
 }
 
-function hasDeclAnnotationNamed(decl: AstNode, name: StringView): bool {
+function hasDeclAnnotationNamed(decl: AstNode, name: String): bool {
   let a = decl.extra;
   while (a != null) {
     if (a.kind == NodeKind.Annotation && a.hasName(name)) return true;
@@ -1349,7 +1349,7 @@ function evalComptimeTypeTrait(prog: AstNode, kind: i32, tyArg: AstNode?): i32 {
   // kind: 1 = comptimeIsClass, 2 = comptimeIsRefType, 3 = comptimeHasDestructor
   if (tyArg == null || tyArg.kind != NodeKind.TypeNamed) return 0;
   let ty = tyArg;
-  if (kind == 2 && ty.firstChild != null && ty.hasName(StringView.fromCString("opt" as usize))) {
+  if (kind == 2 && ty.firstChild != null && ty.hasName(String.fromCString("opt" as usize))) {
     let inner = ty.firstChild;
     if (inner != null && inner.kind == NodeKind.TypeNamed) {
       ty = inner;
@@ -1360,12 +1360,12 @@ function evalComptimeTypeTrait(prog: AstNode, kind: i32, tyArg: AstNode?): i32 {
   if (ty.firstChild != null) {
     let baseName = ty.nameView();
     if (
-      baseName.equals(StringView.fromCString("ptr" as usize)) ||
-      baseName.equals(StringView.fromCString("opt" as usize)) ||
-      baseName.equals(StringView.fromCString("Fn" as usize)) ||
-      baseName.equals(StringView.fromCString("Slice" as usize)) ||
-      baseName.equals(StringView.fromCString("__array" as usize)) ||
-      baseName.equals(StringView.fromCString("Tuple" as usize))
+      baseName.equals(String.fromCString("ptr" as usize)) ||
+      baseName.equals(String.fromCString("opt" as usize)) ||
+      baseName.equals(String.fromCString("Fn" as usize)) ||
+      baseName.equals(String.fromCString("Slice" as usize)) ||
+      baseName.equals(String.fromCString("__array" as usize)) ||
+      baseName.equals(String.fromCString("Tuple" as usize))
     ) {
       return 0;
     }
@@ -1379,14 +1379,14 @@ function evalComptimeTypeTrait(prog: AstNode, kind: i32, tyArg: AstNode?): i32 {
   }
   if (kind == 2) {
     if (d.kind == NodeKind.Class) return 1;
-    if (d.kind == NodeKind.Struct && hasDeclAnnotationNamed(d, StringView.fromCString("reference" as usize))) {
+    if (d.kind == NodeKind.Struct && hasDeclAnnotationNamed(d, String.fromCString("reference" as usize))) {
       return 1;
     }
     return 0;
   }
   if (kind == 3) {
-    let dtorMethodName = StringView.fromCString("destructor" as usize);
-    let closesAnnName = StringView.fromCString("closes" as usize);
+    let dtorMethodName = String.fromCString("destructor" as usize);
+    let closesAnnName = String.fromCString("closes" as usize);
     let curName = tyName;
     let curDecl: AstNode? = d;
     let hops = 0;
@@ -1432,12 +1432,12 @@ function hasUnresolvedType(prog: AstNode, ty: AstNode?, depth: i32): bool {
   if (t.kind != NodeKind.TypeNamed) return false;
   let tName = t.nameView();
   if (
-    tName.equals(StringView.fromCString("ptr" as usize)) ||
-    tName.equals(StringView.fromCString("Slice" as usize)) ||
-    tName.equals(StringView.fromCString("__array" as usize)) ||
-    tName.equals(StringView.fromCString("Tuple" as usize)) ||
-    tName.equals(StringView.fromCString("Fn" as usize)) ||
-    tName.equals(StringView.fromCString("opt" as usize))
+    tName.equals(String.fromCString("ptr" as usize)) ||
+    tName.equals(String.fromCString("Slice" as usize)) ||
+    tName.equals(String.fromCString("__array" as usize)) ||
+    tName.equals(String.fromCString("Tuple" as usize)) ||
+    tName.equals(String.fromCString("Fn" as usize)) ||
+    tName.equals(String.fromCString("opt" as usize))
   ) {
     let ch: AstNode? = t.firstChild;
     while (ch != null) {
@@ -1489,7 +1489,7 @@ function findResolvedReturnType(prog: AstNode, curFn: AstNode, stmt: AstNode?, d
 
 function refineLambdaFnReturnType(prog: AstNode, fn: AstNode): void {
   if (fn.kind != NodeKind.Fn || fn.left != null) return;
-  if (!fn.nameView().startsWith(StringView.fromCString("_lam_" as usize))) return;
+  if (!fn.nameView().startsWith(String.fromCString("_lam_" as usize))) return;
   let fex = fn.extra;
   if (fex == null || !hasUnresolvedType(prog, fex, 0)) return;
   let resolved = findResolvedReturnType(prog, fn, fn.right, 0);
@@ -1501,7 +1501,7 @@ function refineLambdaFnReturnType(prog: AstNode, fn: AstNode): void {
 function syncClosureCastReturnType(prog: AstNode, castNode: AstNode): void {
   if (castNode.kind != NodeKind.Cast || castNode.extLen <= 0) return;
   let tn = castNode.typeNode;
-  if (tn == null || tn.kind != NodeKind.TypeNamed || !tn.hasName(StringView.fromCString("Fn" as usize))) return;
+  if (tn == null || tn.kind != NodeKind.TypeNamed || !tn.hasName(String.fromCString("Fn" as usize))) return;
   let tr = tn.right;
   if (tr == null || !hasUnresolvedType(prog, tr, 0)) return;
   let lamFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, castNode.extPtr, castNode.extLen);
@@ -1513,7 +1513,7 @@ function syncClosureCastReturnType(prog: AstNode, castNode: AstNode): void {
   }
 }
 
-function findCarFloatKind(cars: CarFloatBinding?, name: StringView): i32 {
+function findCarFloatKind(cars: CarFloatBinding?, name: String): i32 {
   let cur = cars;
   while (cur != null) {
     if (cur.name.equals(name)) return cur.tyKind;
@@ -1526,11 +1526,11 @@ function collectCarFloats(node: AstNode?, head: CarFloatBinding?, depth: i32): C
   if (node == null || depth > 96) return head;
   let n = node;
   let acc = head;
-  if (n.kind == NodeKind.Let && n.nameView().startsWith(StringView.fromCString("_car_" as usize))) {
+  if (n.kind == NodeKind.Let && n.nameView().startsWith(String.fromCString("_car_" as usize))) {
     let tn = n.typeNode;
-    if (isPrimExact(tn, StringView.fromCString("f64" as usize))) {
+    if (isPrimExact(tn, String.fromCString("f64" as usize))) {
       acc = CarFloatBinding { name: n.nameView(), tyKind: 1, next: acc };
-    } else if (isPrimExact(tn, StringView.fromCString("f32" as usize))) {
+    } else if (isPrimExact(tn, String.fromCString("f32" as usize))) {
       acc = CarFloatBinding { name: n.nameView(), tyKind: 2, next: acc };
     }
   }
@@ -1550,10 +1550,10 @@ function makeCfrF64Index(cfrIdent: AstNode, idxNode: AstNode, line: i32, col: i3
   let cfrCopy = makeIdentView(cfrIdent.nameView(), cfrIdent.line, cfrIdent.col);
   let toUsize = newNode(NodeKind.Cast, line, col);
   toUsize.left = cfrCopy;
-  toUsize.typeNode = makePrimTypeNode(StringView.fromCString("usize" as usize), line, col);
+  toUsize.typeNode = makePrimTypeNode(String.fromCString("usize" as usize), line, col);
 
-  let ptrF64 = makePrimTypeNode(StringView.fromCString("ptr" as usize), line, col);
-  appendChild(ptrF64, makePrimTypeNode(StringView.fromCString("f64" as usize), line, col));
+  let ptrF64 = makePrimTypeNode(String.fromCString("ptr" as usize), line, col);
+  appendChild(ptrF64, makePrimTypeNode(String.fromCString("f64" as usize), line, col));
   let toPtrF64 = newNode(NodeKind.Cast, line, col);
   toPtrF64.left = toUsize;
   toPtrF64.typeNode = ptrF64;
@@ -1576,7 +1576,7 @@ function rewriteCfrFloatNodes(node: AstNode?, cars: CarFloatBinding?, depth: i32
     rewriteCfrFloatNodes(cn, cars, depth + 1);
     ch = cn.next;
   }
-  let cfrPrefix = StringView.fromCString("_cfr_" as usize);
+  let cfrPrefix = String.fromCString("_cfr_" as usize);
   if (n.kind == NodeKind.Assign) {
     let lhs = n.left;
     let rhs = n.right;
@@ -1592,7 +1592,7 @@ function rewriteCfrFloatNodes(node: AstNode?, cars: CarFloatBinding?, depth: i32
         idx != null &&
         rLeft != null &&
         rLeft.kind == NodeKind.Ident &&
-        isPrimExact(rTy, StringView.fromCString("i64" as usize))
+        isPrimExact(rTy, String.fromCString("i64" as usize))
       ) {
         let carKind = findCarFloatKind(cars, rLeft.nameView());
         if (carKind == 1) {
@@ -1600,7 +1600,7 @@ function rewriteCfrFloatNodes(node: AstNode?, cars: CarFloatBinding?, depth: i32
           n.right = rLeft;
         } else if (carKind == 2) {
           n.left = makeCfrF64Index(arr, idx, n.line, n.col);
-          rhs.typeNode = makePrimTypeNode(StringView.fromCString("f64" as usize), rhs.line, rhs.col);
+          rhs.typeNode = makePrimTypeNode(String.fromCString("f64" as usize), rhs.line, rhs.col);
         }
       }
     }
@@ -1620,7 +1620,7 @@ function rewriteCfrFloatNodes(node: AstNode?, cars: CarFloatBinding?, depth: i32
         idx.kind == NodeKind.Int &&
         idx.intVal == 0
       ) {
-        if (isPrimExact(nt, StringView.fromCString("void" as usize))) {
+        if (isPrimExact(nt, String.fromCString("void" as usize))) {
           n.kind = NodeKind.Block;
           n.op = 0;
           n.intVal = 0;
@@ -1628,13 +1628,13 @@ function rewriteCfrFloatNodes(node: AstNode?, cars: CarFloatBinding?, depth: i32
           n.right = null;
           n.typeNode = null;
           n.firstChild = null;
-        } else if (isPrimExact(nt, StringView.fromCString("f64" as usize))) {
+        } else if (isPrimExact(nt, String.fromCString("f64" as usize))) {
           let fIdx = makeCfrF64Index(arr, idx, n.line, n.col);
           n.kind = NodeKind.Index;
           n.left = fIdx.left;
           n.right = fIdx.right;
           n.typeNode = null;
-        } else if (isPrimExact(nt, StringView.fromCString("f32" as usize))) {
+        } else if (isPrimExact(nt, String.fromCString("f32" as usize))) {
           n.left = makeCfrF64Index(arr, idx, n.line, n.col);
         }
       }
@@ -1642,7 +1642,7 @@ function rewriteCfrFloatNodes(node: AstNode?, cars: CarFloatBinding?, depth: i32
   }
 }
 
-function mangleThrowsSuffix(base: StringView, errTy: AstNode): StringView {
+function mangleThrowsSuffix(base: String, errTy: AstNode): String {
   let baseLen = base.len as i32;
   let errLen = typeNodeToIdentLen(errTy);
   let total = baseLen + 10 + errLen; // "__throws__" = 10
@@ -1659,10 +1659,10 @@ function mangleThrowsSuffix(base: StringView, errTy: AstNode): StringView {
   }
   pos = writeTypeNodeIdent(errTy, buf as usize, pos);
   buf[pos] = 0 as u8;
-  return StringView.fromBytes(buf, pos);
+  return String.fromBytes(buf, pos);
 }
 
-function findMethodThrowsTypeInHierarchy(prog: AstNode, typeName: StringView, methodName: StringView): AstNode? {
+function findMethodThrowsTypeInHierarchy(prog: AstNode, typeName: String, methodName: String): AstNode? {
   let curName = typeName;
   let steps = 0;
   while (steps < 32) {
@@ -1730,8 +1730,8 @@ function findExprThrowingErrType(prog: AstNode, node: AstNode?, curFn: AstNode?,
         let rfc = rTy.firstChild;
         if (
           rfc != null &&
-          (rTy.hasName(StringView.fromCString("ptr" as usize)) ||
-            rTy.hasName(StringView.fromCString("opt" as usize)))
+          (rTy.hasName(String.fromCString("ptr" as usize)) ||
+            rTy.hasName(String.fromCString("opt" as usize)))
         ) {
           rTy = rfc;
         }
@@ -1780,7 +1780,7 @@ function findBoxTrampolineTargetFn(prog: AstNode, node: AstNode?, depth: i32): A
   return null;
 }
 
-function findClbBoxFnInNode(prog: AstNode, node: AstNode?, clbName: StringView, depth: i32): AstNode? {
+function findClbBoxFnInNode(prog: AstNode, node: AstNode?, clbName: String, depth: i32): AstNode? {
   if (node == null || depth > 48) return null;
   let n = node;
   if (n.kind == NodeKind.Assign) {
@@ -1805,7 +1805,7 @@ function findClbBoxFnInNode(prog: AstNode, node: AstNode?, clbName: StringView, 
           if (
             cal != null &&
             cal.kind == NodeKind.Ident &&
-            cal.hasName(StringView.fromCString("fnAddr" as usize)) &&
+            cal.hasName(String.fromCString("fnAddr" as usize)) &&
             a0 != null &&
             a0.kind == NodeKind.Ident
           ) {
@@ -1834,7 +1834,7 @@ function detectLocalVarCallbackThrowsType(
   prog: AstNode,
   curFn: AstNode?,
   node: AstNode?,
-  name: StringView,
+  name: String,
   depth: i32,
   hops: i32
 ): AstNode? {
@@ -1880,7 +1880,7 @@ function detectCallbackArgThrowsTypeDepth(prog: AstNode, curFn: AstNode?, arg: A
     return detectCallbackArgThrowsTypeDepth(prog, curFn, a.left, hops + 1);
   } else if (a.kind == NodeKind.Ident) {
     let name = a.nameView();
-    if (name.startsWith(StringView.fromCString("_clb_" as usize)) && curFn != null) {
+    if (name.startsWith(String.fromCString("_clb_" as usize)) && curFn != null) {
       let boxFn = findClbBoxFnInNode(prog, curFn.right, name, 0);
       if (boxFn != null && boxFn.right != null) {
         targetFn = findBoxTrampolineTargetFn(prog, boxFn.right, 0);
@@ -1910,7 +1910,7 @@ function detectCallbackArgThrowsTypeDepth(prog: AstNode, curFn: AstNode?, arg: A
   if (targetFn.throwsType != null) {
     return cloneAstTree(targetFn.throwsType, 0);
   }
-  if (targetFn.nameView().startsWith(StringView.fromCString("_lam_" as usize)) && targetFn.right != null) {
+  if (targetFn.nameView().startsWith(String.fromCString("_lam_" as usize)) && targetFn.right != null) {
     let inferredErr = findExprThrowingErrType(prog, targetFn.right, targetFn, 0);
     if (inferredErr != null) {
       targetFn.throwsType = cloneAstTree(inferredErr, 0);
@@ -1948,7 +1948,7 @@ class MonomorphPass {
   private finalRound: bool;
   private bindHead: TypeBinding?;
   private mismatchFound: bool;
-  private mismatchParam: StringView;
+  private mismatchParam: String;
   private mismatchExpected: i64;
   private mismatchActual: i64;
   private reportedMismatches: ReportedMismatchSite?;
@@ -1965,7 +1965,7 @@ class MonomorphPass {
     this.finalRound = false;
     this.bindHead = null;
     this.mismatchFound = false;
-    this.mismatchParam = StringView.fromBytes(0 as u8*, 0);
+    this.mismatchParam = String.fromBytes(0 as u8*, 0);
     this.mismatchExpected = 0;
     this.mismatchActual = 0;
     this.reportedMismatches = null;
@@ -1996,12 +1996,12 @@ class MonomorphPass {
 
   private resetMismatch(): void {
     this.mismatchFound = false;
-    this.mismatchParam = StringView.fromBytes(0 as u8*, 0);
+    this.mismatchParam = String.fromBytes(0 as u8*, 0);
     this.mismatchExpected = 0;
     this.mismatchActual = 0;
   }
 
-  private findSpec(name: StringView): bool {
+  private findSpec(name: String): bool {
     let cur = this.firstMonomorphSpec;
     while (cur != null) {
       if (cur.name.equals(name)) return true;
@@ -2010,11 +2010,11 @@ class MonomorphPass {
     return false;
   }
 
-  private addSpec(name: StringView): void {
+  private addSpec(name: String): void {
     this.firstMonomorphSpec = MonomorphSpec { name: name, next: this.firstMonomorphSpec };
   }
 
-  private findBinding(name: StringView): TypeBinding? {
+  private findBinding(name: String): TypeBinding? {
     let cur = this.bindHead;
     while (cur != null) {
       if (cur.paramName.equals(name)) return cur;
@@ -2023,7 +2023,7 @@ class MonomorphPass {
     return null;
   }
 
-  private bindTypeParam(paramName: StringView, ty: AstNode?): void {
+  private bindTypeParam(paramName: String, ty: AstNode?): void {
     this.bindHead = TypeBinding { paramName: paramName, typeNode: ty, next: this.bindHead };
   }
 
@@ -2057,7 +2057,7 @@ class MonomorphPass {
       if (this.findBinding(p.nameView()) == null) this.bindTypeParam(p.nameView(), cloneAstTree(a, 0));
       return;
     }
-    let fnName = StringView.fromCString("Fn" as usize);
+    let fnName = String.fromCString("Fn" as usize);
     if (p.nameView().equals(fnName)) {
       if (!a.nameView().equals(fnName)) return;
       let pc: AstNode? = pfc;
@@ -2213,7 +2213,7 @@ class MonomorphPass {
     this.bindHead = saved;
   }
 
-  private specializeGenericEnum(genDecl: AstNode, typeArgs: AstNode?, siteNode: AstNode): StringView {
+  private specializeGenericEnum(genDecl: AstNode, typeArgs: AstNode?, siteNode: AstNode): String {
     let g = genDecl;
     let spec = mangleSpecName(g.nameView(), typeArgs);
     if (!this.findSpec(spec)) {
@@ -2238,7 +2238,7 @@ class MonomorphPass {
     return spec;
   }
 
-  private specializeGenericStruct(genDecl: AstNode, typeArgs: AstNode?, siteNode: AstNode): StringView {
+  private specializeGenericStruct(genDecl: AstNode, typeArgs: AstNode?, siteNode: AstNode): String {
     let g = genDecl;
     let spec = mangleSpecName(g.nameView(), typeArgs);
     if (!this.findSpec(spec)) {
@@ -2301,7 +2301,7 @@ class MonomorphPass {
     return spec;
   }
 
-  private specializeGenericFn(genDecl: AstNode, typeArgs: AstNode?, rethrowsErrTy: AstNode?, siteNode: AstNode): StringView {
+  private specializeGenericFn(genDecl: AstNode, typeArgs: AstNode?, rethrowsErrTy: AstNode?, siteNode: AstNode): String {
     let g = genDecl;
     let spec = mangleSpecName(g.nameView(), typeArgs);
     if (rethrowsErrTy != null) {
@@ -2351,7 +2351,7 @@ class MonomorphPass {
     return spec;
   }
 
-  private specializeConcreteRethrowsFn(fnDecl: AstNode, rethrowsErrTy: AstNode): StringView {
+  private specializeConcreteRethrowsFn(fnDecl: AstNode, rethrowsErrTy: AstNode): String {
     let spec = mangleThrowsSuffix(fnDecl.nameView(), rethrowsErrTy);
     if (!this.findSpec(spec)) {
       this.addSpec(spec);
@@ -2453,13 +2453,13 @@ class MonomorphPass {
     if (expected == null || expected.kind != NodeKind.TypeNamed) return false;
     let target = expected;
     let tfc = target.firstChild;
-    if (tfc != null && target.hasName(StringView.fromCString("opt" as usize))) {
+    if (tfc != null && target.hasName(String.fromCString("opt" as usize))) {
       target = tfc;
       tfc = target.firstChild;
     }
     if (tfc != null) return false;
-    if (!target.hasName(StringView.fromCString("StringView" as usize))) return false;
-    return findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Struct, "StringView" as usize, 10) != null;
+    if (!target.hasName(String.fromCString("String" as usize))) return false;
+    return findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Struct, "String" as usize, 6) != null;
   }
 
   private coerceStrToStringView(strNode: AstNode): void {
@@ -2471,8 +2471,8 @@ class MonomorphPass {
     sCopy.namePtr = strNode.namePtr;
     sCopy.nameLen = byteLen;
 
-    let ptrTy = makePrimTypeNode(StringView.fromCString("ptr" as usize), line, col);
-    appendChild(ptrTy, makePrimTypeNode(StringView.fromCString("u8" as usize), line, col));
+    let ptrTy = makePrimTypeNode(String.fromCString("ptr" as usize), line, col);
+    appendChild(ptrTy, makePrimTypeNode(String.fromCString("u8" as usize), line, col));
     let castN = newNode(NodeKind.Cast, line, col);
     castN.fileId = strNode.fileId;
     castN.left = sCopy;
@@ -2491,7 +2491,7 @@ class MonomorphPass {
     pLen.right = makeInt(byteLen, line, col);
 
     strNode.kind = NodeKind.RecordLit;
-    strNode.left = makeIdentView(StringView.fromCString("StringView" as usize), line, col);
+    strNode.left = makeIdentView(String.fromCString("String" as usize), line, col);
     strNode.right = null;
     strNode.extra = null;
     strNode.namePtr = 0;
@@ -2502,7 +2502,7 @@ class MonomorphPass {
   }
 
   // Expected-type inference: `let x: Box<i32> = empty()`, `return none()`, `takes(err(e))`,
-  // and implicit `StringView` coercion from `"..."` string literals.
+  // and implicit `String` coercion from `"..."` string literals.
   // Must run before the declaration's own type node is specialised (which would mangle it).
   private specializeWithExpected(curFn: AstNode?, expr: AstNode?, expected: AstNode?): void {
     if (expr == null || expected == null) return;
@@ -2557,8 +2557,8 @@ class MonomorphPass {
     }
   }
 
-  private synthesizeSliceStruct(elemType: AstNode?): StringView {
-    let spec = mangleSpecName(StringView.fromCString("Slice" as usize), elemType);
+  private synthesizeSliceStruct(elemType: AstNode?): String {
+    let spec = mangleSpecName(String.fromCString("Slice" as usize), elemType);
     if (!this.findSpec(spec)) {
       this.addSpec(spec);
       this.monoCount += 1;
@@ -2581,7 +2581,7 @@ class MonomorphPass {
       let fLen = newNode(NodeKind.Field, 1, 1);
       fLen.namePtr = "len" as usize;
       fLen.nameLen = 3;
-      fLen.typeNode = makePrimTypeNode(StringView.fromCString("isize" as usize), 1, 1);
+      fLen.typeNode = makePrimTypeNode(String.fromCString("isize" as usize), 1, 1);
       appendChild(st, fLen);
 
       appendChild(this.prog, st);
@@ -2656,7 +2656,7 @@ class MonomorphPass {
             n.namePtr = s.data as usize;
             n.nameLen = s.len as i32;
             n.firstChild = null;
-          } else if (n.hasName(StringView.fromCString("Slice" as usize))) {
+          } else if (n.hasName(String.fromCString("Slice" as usize))) {
             let s = this.synthesizeSliceStruct(nfc);
             n.namePtr = s.data as usize;
             n.nameLen = s.len as i32;
@@ -2674,7 +2674,7 @@ class MonomorphPass {
           idNode.namePtr = s.data as usize;
           idNode.nameLen = s.len as i32;
           n.extra = null;
-        } else if (idNode.hasName(StringView.fromCString("Slice" as usize))) {
+        } else if (idNode.hasName(String.fromCString("Slice" as usize))) {
           let s = this.synthesizeSliceStruct(nex);
           idNode.namePtr = s.data as usize;
           idNode.nameLen = s.len as i32;
@@ -2684,13 +2684,13 @@ class MonomorphPass {
     } else if (n.kind == NodeKind.NewExpr) {
       let ntn = n.typeNode;
       if (ntn != null && ntn.kind == NodeKind.TypeNamed && ntn.firstChild == null) {
-        let ctorFull = joinTypeMethodName(ntn.nameView(), StringView.fromCString("constructor" as usize));
+        let ctorFull = joinTypeMethodName(ntn.nameView(), String.fromCString("constructor" as usize));
         let ctorFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, ctorFull.data as usize, ctorFull.len as i32);
         if (ctorFn != null) {
           let pc = ctorFn.firstChild;
           if (pc != null) {
             let p0 = pc;
-            if (p0.hasName(StringView.fromCString("this" as usize)) || p0.hasName(StringView.fromCString("self" as usize))) {
+            if (p0.hasName(String.fromCString("this" as usize)) || p0.hasName(String.fromCString("self" as usize))) {
               pc = p0.next;
             }
           }
@@ -2770,7 +2770,7 @@ class MonomorphPass {
                   // Skip leading `this` / `self` receiver parameter.
                   if (pc != null) {
                     let p0 = pc;
-                    if (p0.hasName(StringView.fromCString("this" as usize)) || p0.hasName(StringView.fromCString("self" as usize))) {
+                    if (p0.hasName(String.fromCString("this" as usize)) || p0.hasName(String.fromCString("self" as usize))) {
                       pc = p0.next;
                     }
                   }
@@ -3052,7 +3052,7 @@ class MonomorphPass {
     this.finalRound = false;
     let prevCount = -1;
     let rounds = 0;
-    let lamPrefix = StringView.fromCString("_lam_" as usize);
+    let lamPrefix = String.fromCString("_lam_" as usize);
     while (prevCount != this.monoCount && rounds < 16) {
       prevCount = this.monoCount;
       rounds += 1;
@@ -3113,15 +3113,15 @@ class MonomorphPass {
 export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode?, depth: i32): AstNode? {
   if (prog == null || expr == null || depth > 40) return null;
   let e = expr;
-  if (e.kind == NodeKind.Int) return makePrimTypeNode(StringView.fromCString("i32" as usize), e.line, e.col);
+  if (e.kind == NodeKind.Int) return makePrimTypeNode(String.fromCString("i32" as usize), e.line, e.col);
   if (e.kind == NodeKind.Float) {
-    if (e.op == 1) return makePrimTypeNode(StringView.fromCString("f32" as usize), e.line, e.col);
-    return makePrimTypeNode(StringView.fromCString("f64" as usize), e.line, e.col);
+    if (e.op == 1) return makePrimTypeNode(String.fromCString("f32" as usize), e.line, e.col);
+    return makePrimTypeNode(String.fromCString("f64" as usize), e.line, e.col);
   }
-  if (e.kind == NodeKind.Bool) return makePrimTypeNode(StringView.fromCString("bool" as usize), e.line, e.col);
+  if (e.kind == NodeKind.Bool) return makePrimTypeNode(String.fromCString("bool" as usize), e.line, e.col);
   if (e.kind == NodeKind.Str) {
-    let p = makePrimTypeNode(StringView.fromCString("ptr" as usize), e.line, e.col);
-    appendChild(p, makePrimTypeNode(StringView.fromCString("u8" as usize), e.line, e.col));
+    let p = makePrimTypeNode(String.fromCString("ptr" as usize), e.line, e.col);
+    appendChild(p, makePrimTypeNode(String.fromCString("u8" as usize), e.line, e.col));
     return p;
   }
   if (e.kind == NodeKind.Cast) {
@@ -3159,7 +3159,7 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
   if (e.kind == NodeKind.Binary) {
     let op = e.op;
     if (op == TK_EQEQ || op == TK_NEQ || op == TK_LT || op == TK_LTE || op == TK_GT || op == TK_GTE || op == TK_ANDAND || op == TK_OROR) {
-      return makePrimTypeNode(StringView.fromCString("bool" as usize), e.line, e.col);
+      return makePrimTypeNode(String.fromCString("bool" as usize), e.line, e.col);
     }
     let lt = inferExprTypeNode(prog, curFn, e.left, depth + 1);
     if (lt != null) return lt;
@@ -3177,7 +3177,7 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
   if (e.kind == NodeKind.Ident) {
     let eName = e.nameView();
     if (curFn != null) {
-      let thisName = StringView.fromCString("this" as usize);
+      let thisName = String.fromCString("this" as usize);
       if (e.hasName(thisName)) {
         let first = curFn.firstChild;
         if (first != null && first.hasName(thisName)) {
@@ -3217,11 +3217,11 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
       let base = inferExprTypeNode(prog, curFn, el, depth + 1);
       if (base == null) return null;
       let bfc = base.firstChild;
-      if (base.kind == NodeKind.TypeNamed && bfc != null && base.hasName(StringView.fromCString("opt" as usize))) {
+      if (base.kind == NodeKind.TypeNamed && bfc != null && base.hasName(String.fromCString("opt" as usize))) {
         base = bfc;
         bfc = base.firstChild;
       }
-      if (base.kind == NodeKind.TypeNamed && bfc != null && (base.hasName(StringView.fromCString("ptr" as usize)) || base.hasName(StringView.fromCString("Slice" as usize)) || base.hasName(StringView.fromCString("__array" as usize)))) {
+      if (base.kind == NodeKind.TypeNamed && bfc != null && (base.hasName(String.fromCString("ptr" as usize)) || base.hasName(String.fromCString("Slice" as usize)) || base.hasName(String.fromCString("__array" as usize)))) {
         return cloneAstTree(bfc, 0);
       }
       return null;
@@ -3239,7 +3239,7 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
     if (callee != null) {
       if (callee.kind == NodeKind.Ident) {
         if (comptimeTypeTraitKind(callee.nameView()) != 0) {
-          return makePrimTypeNode(StringView.fromCString("bool" as usize), e.line, e.col);
+          return makePrimTypeNode(String.fromCString("bool" as usize), e.line, e.col);
         }
         let genFn = findGenericDecl(prog, NodeKind.Fn, NodeKind.Fn, callee.nameView());
         if (genFn != null) {
@@ -3282,7 +3282,7 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
           let staticRet = memberType(prog, tyNode, callee.nameView(), true);
           if (staticRet != null) return staticRet;
           if (
-            callee.hasName(StringView.fromCString("new" as usize)) &&
+            callee.hasName(String.fromCString("new" as usize)) &&
             findConcreteDecl(prog, NodeKind.Struct, NodeKind.Class, baseNode.namePtr, baseNode.nameLen) != null
           ) {
             return tyNode;

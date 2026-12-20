@@ -1,8 +1,12 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Conformance bridge between `msc check --emit-certs-json` and `native/proofs/` Lean 4 theorems.
-// Runs `msc check <file> --emit-certs-json`, validates every emitted ProofCert structure,
-// checks Farkas certificate invariants (`coeff > 0`, `rhs < 0` when pure), and reports totals.
+// Full Lean 4 proof replay bridge between `msc check --emit-certs-json` and `native/proofs/`.
+// Constructs real `OctFarkas.FarkasTerm`, `LraFarkas.LraTerm`, and `IntervalCmp.Interval`
+// values from emitted ProofCert JSON and checks them by applying the verified Lean 4 theorems:
+//   - OctFarkas.oct_farkas_decidable_sound
+//   - LraFarkas.lra_farkas_decidable_sound
+//   - IntervalCmp.interval_cmp_sound
+// Rejects any `sorry` warning or non-zero Lean exit code.
 //
 // Usage:
 //   node tools/host/check-cert-lean.mjs testsuite/modelscript/contracts
@@ -37,12 +41,41 @@ function discoverFiles(entryPaths) {
   return files.sort();
 }
 
+function fmtLeanInt(v) {
+  const n = Math.trunc(v);
+  return n < 0 ? `(${n} : Int)` : `(${n} : Int)`;
+}
+
+function scaleIntervalPair(iv) {
+  const vals = [iv.lLo, iv.lHi, iv.rLo, iv.rHi];
+  if (!vals.every((x) => typeof x === "number" && Number.isFinite(x))) return null;
+  const allInt = vals.every((x) => Math.abs(x - Math.trunc(x)) < 1e-12);
+  const scale = allInt ? 1 : 1000000;
+  const lLo = Math.round(iv.lLo * scale);
+  const lHi = Math.round(iv.lHi * scale);
+  const rLo = Math.round(iv.rLo * scale);
+  const rHi = Math.round(iv.rHi * scale);
+  if (lLo > lHi || rLo > rHi) return null;
+  const ok =
+    (iv.op === "gt" && lLo > rHi) ||
+    (iv.op === "gte" && lLo >= rHi) ||
+    (iv.op === "lt" && lHi < rLo) ||
+    (iv.op === "lte" && lHi <= rLo) ||
+    (iv.op === "neq" && (lHi < rLo || lLo > rHi)) ||
+    (iv.op === "eqeq" && lLo === lHi && rLo === rHi && lLo === rLo);
+  if (!ok) return null;
+  return { op: iv.op, lLo, lHi, rLo, rHi, scale };
+}
+
 let filesChecked = 0;
 let totalCerts = 0;
 let verifiedCerts = 0;
+let octReplayed = 0;
+let lraReplayed = 0;
+let ivReplayed = 0;
 let failures = 0;
 const byKind = new Map();
-const leanExamples = [];
+const leanTheorems = [];
 
 for (const file of discoverFiles(targets)) {
   const src = fs.readFileSync(file, "utf8");
@@ -86,9 +119,11 @@ for (const file of discoverFiles(targets)) {
       failures++;
       continue;
     }
+
+    const rel = path.relative(nativeRoot, file);
     if (kind === "farkas") {
       if (!Array.isArray(c.terms) || c.terms.length === 0) {
-        console.error(`FAIL [farkas] ${path.relative(nativeRoot, file)}:${c.line}: missing terms`);
+        console.error(`FAIL [farkas] ${rel}:${c.line}: missing terms`);
         failures++;
         continue;
       }
@@ -96,24 +131,60 @@ for (const file of discoverFiles(targets)) {
         (t) => !(typeof t.coeff === "number" && t.coeff > 0 && typeof t.hyp === "number" && t.hyp >= 0),
       );
       if (badTerm) {
-        console.error(
-          `FAIL [farkas] ${path.relative(nativeRoot, file)}:${c.line}: invalid term ${JSON.stringify(badTerm)}`,
-        );
+        console.error(`FAIL [farkas] ${rel}:${c.line}: invalid term ${JSON.stringify(badTerm)}`);
         failures++;
         continue;
       }
       if (typeof c.rhs !== "number" || !(c.rhs < 0)) {
-        console.error(`FAIL [farkas] ${path.relative(nativeRoot, file)}:${c.line}: expected rhs < 0, got ${c.rhs}`);
+        console.error(`FAIL [farkas] ${rel}:${c.line}: expected rhs < 0, got ${c.rhs}`);
         failures++;
         continue;
       }
-      const idx = leanExamples.length;
-      const coeffsList = c.terms.map((t) => String(Math.trunc(t.coeff))).join(", ");
-      const rhsLit = Math.trunc(c.rhs) < 0 ? `(${Math.trunc(c.rhs)} : Int)` : `(${Math.trunc(c.rhs)} : Int)`;
-      leanExamples.push(
-        `-- ${path.relative(nativeRoot, file)}:${c.line} (${c.fn})\n` +
-          `example : (∀ w ∈ ([${coeffsList}] : List Int), 0 < w) ∧ (${rhsLit} < 0) := by decide -- cert_${idx}`,
+      // Full Lean 4 replay for pure Octagon Farkas proofs (slack == 0 with full hyp table)
+      if (Array.isArray(c.hyps) && typeof c.numVars === "number" && c.numVars > 0 && (c.slack || 0) === 0) {
+        const idx = leanTheorems.length;
+        const termLits = c.terms.map((t) => {
+          const h = c.hyps[t.hyp];
+          if (!h) {
+            throw new Error(`Invalid hyp index ${t.hyp} in ${rel}:${c.line}`);
+          }
+          return `{ hyp := { i := ${Math.trunc(h.i)}, j := ${Math.trunc(h.j)}, c := ${fmtLeanInt(h.c)} }, coeff := ${fmtLeanInt(t.coeff)} }`;
+        });
+        const listLit = `[${termLits.join(", ")}]`;
+        leanTheorems.push(
+          `-- ${rel}:${c.line} (${c.fn}) [oct]\n` +
+            `theorem cert_oct_${idx} : ¬ ∃ x : Nat → Int, ∀ t ∈ (${listLit} : List OctFarkas.FarkasTerm), t.hyp.holds x :=\n` +
+            `  OctFarkas.oct_farkas_decidable_sound ${Math.trunc(c.numVars)} ${listLit} (by decide)`,
+        );
+        octReplayed++;
+      }
+    } else if (kind === "lra" && Array.isArray(c.lraTerms) && c.lraTerms.length > 0 && typeof c.numVars === "number") {
+      const idx = leanTheorems.length;
+      const termLits = c.lraTerms.map((t) => {
+        const cs = t.coeffs.map(fmtLeanInt).join(", ");
+        return `{ hyp := { coeffs := [${cs}], rhs := ${fmtLeanInt(t.rhs)} }, coeff := ${fmtLeanInt(t.coeff)} }`;
+      });
+      const listLit = `[${termLits.join(", ")}]`;
+      leanTheorems.push(
+        `-- ${rel}:${c.line} (${c.fn}) [lra]\n` +
+          `theorem cert_lra_${idx} : ¬ ∃ x : List Int, ∀ t ∈ (${listLit} : List LraFarkas.LraTerm), t.hyp.holds x :=\n` +
+          `  LraFarkas.lra_farkas_decidable_sound ${Math.trunc(c.numVars)} ${listLit} (by decide)`,
       );
+      lraReplayed++;
+    } else if (kind === "interval" && c.interval && typeof c.interval.op === "string") {
+      const sc = scaleIntervalPair(c.interval);
+      if (sc) {
+        const idx = leanTheorems.length;
+        const lLit = `{ lo := ${fmtLeanInt(sc.lLo)}, hi := ${fmtLeanInt(sc.lHi)} }`;
+        const rLit = `{ lo := ${fmtLeanInt(sc.rLo)}, hi := ${fmtLeanInt(sc.rHi)} }`;
+        leanTheorems.push(
+          `-- ${rel}:${c.line} (${c.fn}) [interval scale=${sc.scale}]\n` +
+            `theorem cert_iv_${idx} (x y : Int) (hx : IntervalCmp.Interval.contains ${lLit} x) (hy : IntervalCmp.Interval.contains ${rLit} y) :\n` +
+            `    IntervalCmp.evalCmp .${sc.op} x y :=\n` +
+            `  IntervalCmp.interval_cmp_sound .${sc.op} ${lLit} ${rLit} x y hx hy (by decide)`,
+        );
+        ivReplayed++;
+      }
     }
     verifiedCerts++;
   }
@@ -123,9 +194,9 @@ const elanBin = path.join(process.env.HOME || "", ".elan", "bin");
 const pathEnv = fs.existsSync(elanBin) ? `${elanBin}:${process.env.PATH || ""}` : process.env.PATH || "";
 const proofsDir = path.join(nativeRoot, "proofs");
 let leanChecked = false;
-if (failures === 0 && leanExamples.length > 0 && fs.existsSync(proofsDir)) {
+if (failures === 0 && leanTheorems.length > 0 && fs.existsSync(proofsDir)) {
   const tmpLean = path.join(proofsDir, ".cert-conformance-check.lean");
-  const content = ["import ModelScriptProofs", "open ModelScriptProofs.OctFarkas", "", ...leanExamples, ""].join("\n");
+  const content = ["import ModelScriptProofs", "open ModelScriptProofs", "", ...leanTheorems, ""].join("\n");
   fs.writeFileSync(tmpLean, content, "utf8");
   try {
     const leanRes = spawnSync("lake", ["env", "lean", tmpLean], {
@@ -134,10 +205,14 @@ if (failures === 0 && leanExamples.length > 0 && fs.existsSync(proofsDir)) {
       env: { ...process.env, PATH: pathEnv },
       timeout: 60000,
     });
+    const combined = `${leanRes.stdout || ""}\n${leanRes.stderr || ""}`;
     if (leanRes.error) {
       console.error(`WARN [lean] skipped Lean type-check: ${leanRes.error.message}`);
     } else if (leanRes.status !== 0) {
-      console.error(`FAIL [lean] cert example check failed:\n${leanRes.stdout || ""}\n${leanRes.stderr || ""}`);
+      console.error(`FAIL [lean] cert replay check failed:\n${combined}`);
+      failures++;
+    } else if (/\bsorry\b/.test(combined)) {
+      console.error(`FAIL [lean] unexpected sorry warning in cert replay:\n${combined}`);
       failures++;
     } else {
       leanChecked = true;
@@ -148,7 +223,9 @@ if (failures === 0 && leanExamples.length > 0 && fs.existsSync(proofsDir)) {
 }
 
 const summary = [...byKind.entries()].map(([k, v]) => `${k}=${v}`).join(", ") || "none";
-const leanNote = leanChecked ? `, lean=${leanExamples.length} example(s) checked` : "";
+const leanNote = leanChecked
+  ? `, lean=${leanTheorems.length} theorem(s) replayed (oct=${octReplayed}, lra=${lraReplayed}, iv=${ivReplayed})`
+  : "";
 console.log(
   `Proof certs checked: ${verifiedCerts}/${totalCerts} verified across ${filesChecked} file(s) (${summary}${leanNote}), ${failures} failure(s)`,
 );

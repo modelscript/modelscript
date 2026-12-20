@@ -4,7 +4,7 @@
 // tag-aware tagged-enum == / != / clone, raw strings ending in backslash + \xNN escapes,
 // inclusive/OOB fat slices, inclusive range comprehensions, for..in destructuring over
 // Vector/Slice, wildcard destructuring side effects, and contextual keyword GLR safety.
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { Vector } from "@modelscript/std/coll/vector";
 
 struct Point {
@@ -262,14 +262,14 @@ export function test_tagged_enum_eq_and_clone(): i32 {
 }
 
 export function test_raw_string_and_hex_escapes(): i32 {
-  let path: StringView = r"C:\";
+  let path: String = r"C:\";
   if (path.len != 3) return 1;
   if (path[0] != 'C' || path[1] != ':' || path[2] != '\\') return 2;
 
-  let emptyRaw: StringView = r"";
+  let emptyRaw: String = r"";
   if (emptyRaw.len != 0) return 3;
 
-  let hexA: StringView = "\x41";
+  let hexA: String = "\x41";
   if (hexA.len != 1) return 4;
   if (hexA[0] != 'A') return 5;
 
@@ -286,7 +286,7 @@ export function test_inclusive_and_oob_slices(): i32 {
   if (inc.len != 3) return 1;
   if (inc[0] != 20 || inc[1] != 30 || inc[2] != 40) return 2;
 
-  let s: StringView = "hello";
+  let s: String = "hello";
   let sub = s[1..=3];
   if (sub.len != 3 || !sub.equals("ell")) return 3;
 

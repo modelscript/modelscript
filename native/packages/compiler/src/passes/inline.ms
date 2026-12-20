@@ -9,7 +9,7 @@
 //   - Recurses up to `MAX_INLINE_DEPTH = 4` to support nested `@inline` calls.
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import {
   AstNode,
   DECL_FLAG_ASYNC,
@@ -41,7 +41,7 @@ const AUTO_INLINE_MAX_CALLS: i32 = 3;
 const AUTO_INLINE_TRIVIAL_MAX_CALLS: i32 = 16;
 
 class InlineEntry {
-  name: StringView;
+  name: String;
   fnNode: AstNode;
   tmplBody: AstNode;
   paramCount: i32;
@@ -71,7 +71,7 @@ class ShadowName {
 
 function hasInlineAnnotation(fnNode: AstNode): bool {
   let ann = fnNode.typeNode;
-  let target = StringView.fromCString("inline" as usize);
+  let target = String.fromCString("inline" as usize);
   while (ann != null) {
     if (ann.kind == NodeKind.Annotation && ann.hasName(target)) {
       return true;
@@ -83,8 +83,8 @@ function hasInlineAnnotation(fnNode: AstNode): bool {
 
 function hasNoInlineAnnotation(fnNode: AstNode): bool {
   let ann = fnNode.typeNode;
-  let t1 = StringView.fromCString("no_inline" as usize);
-  let t2 = StringView.fromCString("noinline" as usize);
+  let t1 = String.fromCString("no_inline" as usize);
+  let t2 = String.fromCString("noinline" as usize);
   while (ann != null) {
     if (ann.kind == NodeKind.Annotation && (ann.hasName(t1) || ann.hasName(t2))) {
       return true;
@@ -97,19 +97,19 @@ function hasNoInlineAnnotation(fnNode: AstNode): bool {
 function isSimpleI32TypeNode(ty: AstNode?): bool {
   if (ty == null || ty.kind != NodeKind.TypeNamed) return false;
   if (ty.op != 0 || ty.firstChild != null || ty.right != null) return false;
-  return ty.hasName(StringView.fromCString("i32" as usize));
+  return ty.hasName(String.fromCString("i32" as usize));
 }
 
 function isSimpleF64TypeNode(ty: AstNode?): bool {
   if (ty == null || ty.kind != NodeKind.TypeNamed) return false;
   if (ty.op != 0 || ty.firstChild != null || ty.right != null) return false;
-  return ty.hasName(StringView.fromCString("f64" as usize));
+  return ty.hasName(String.fromCString("f64" as usize));
 }
 
 function isVoidTypeNode(ty: AstNode?): bool {
   if (ty == null) return true;
   if (ty.kind != NodeKind.TypeNamed) return false;
-  return ty.hasName(StringView.fromCString("void" as usize));
+  return ty.hasName(String.fromCString("void" as usize));
 }
 
 function countParams(fnNode: AstNode): i32 {
@@ -180,7 +180,7 @@ function pushLetShadows(letNode: AstNode, head: ShadowName?): ShadowName? {
   return out;
 }
 
-function nodeCallsSelf(node: AstNode?, fnName: StringView, depth: i32): bool {
+function nodeCallsSelf(node: AstNode?, fnName: String, depth: i32): bool {
   if (node == null) return false;
   if (depth > MAX_CLONE_DEPTH) return true;
   let k = node.kind;
@@ -361,29 +361,29 @@ function isBareIntLitExpr(n: AstNode?): bool {
   return false;
 }
 
-function isColdHelperName(name: StringView): bool {
-  if (name.contains(StringView.fromCString("__vtab_" as usize))) return true;
-  if (name.contains(StringView.fromCString("__vdisp_" as usize))) return true;
-  if (name.contains(StringView.fromCString("__vfn_" as usize))) return true;
-  if (name.contains(StringView.fromCString("diag" as usize))) return true;
-  if (name.contains(StringView.fromCString("Diag" as usize))) return true;
-  if (name.contains(StringView.fromCString("error" as usize))) return true;
-  if (name.contains(StringView.fromCString("Error" as usize))) return true;
-  if (name.contains(StringView.fromCString("panic" as usize))) return true;
-  if (name.contains(StringView.fromCString("Panic" as usize))) return true;
-  if (name.contains(StringView.fromCString("abort" as usize))) return true;
-  if (name.contains(StringView.fromCString("assert" as usize))) return true;
-  if (name.contains(StringView.fromCString("warn" as usize))) return true;
-  if (name.contains(StringView.fromCString("Warn" as usize))) return true;
-  if (name.contains(StringView.fromCString("print" as usize))) return true;
-  if (name.contains(StringView.fromCString("Print" as usize))) return true;
-  if (name.contains(StringView.fromCString("format" as usize))) return true;
-  if (name.contains(StringView.fromCString("Format" as usize))) return true;
+function isColdHelperName(name: String): bool {
+  if (name.contains(String.fromCString("__vtab_" as usize))) return true;
+  if (name.contains(String.fromCString("__vdisp_" as usize))) return true;
+  if (name.contains(String.fromCString("__vfn_" as usize))) return true;
+  if (name.contains(String.fromCString("diag" as usize))) return true;
+  if (name.contains(String.fromCString("Diag" as usize))) return true;
+  if (name.contains(String.fromCString("error" as usize))) return true;
+  if (name.contains(String.fromCString("Error" as usize))) return true;
+  if (name.contains(String.fromCString("panic" as usize))) return true;
+  if (name.contains(String.fromCString("Panic" as usize))) return true;
+  if (name.contains(String.fromCString("abort" as usize))) return true;
+  if (name.contains(String.fromCString("assert" as usize))) return true;
+  if (name.contains(String.fromCString("warn" as usize))) return true;
+  if (name.contains(String.fromCString("Warn" as usize))) return true;
+  if (name.contains(String.fromCString("print" as usize))) return true;
+  if (name.contains(String.fromCString("Print" as usize))) return true;
+  if (name.contains(String.fromCString("format" as usize))) return true;
+  if (name.contains(String.fromCString("Format" as usize))) return true;
   return false;
 }
 
 function isAutoInlineNameDisallowed(fn: AstNode): bool {
-  if (fn.hasName(StringView.fromCString("main" as usize))) return true;
+  if (fn.hasName(String.fromCString("main" as usize))) return true;
   if (fn.nameLen >= 2) {
     let p = fn.namePtr as u8*;
     if (p[0] == '_' && p[1] == '_') return true;
@@ -394,10 +394,10 @@ function isAutoInlineNameDisallowed(fn: AstNode): bool {
 function hasDisallowedAutoReturnType(fn: AstNode): bool {
   let rt = fn.extra;
   if (rt == null || rt.kind != NodeKind.TypeNamed) return false;
-  if (rt.hasName(StringView.fromCString("str" as usize))) return true;
-  if (rt.hasName(StringView.fromCString("StringView" as usize))) return true;
+  if (rt.hasName(String.fromCString("str" as usize))) return true;
+  if (rt.hasName(String.fromCString("String" as usize))) return true;
   if (rt.firstChild != null) {
-    if (rt.hasName(StringView.fromCString("f64" as usize)) || rt.hasName(StringView.fromCString("f32" as usize))) {
+    if (rt.hasName(String.fromCString("f64" as usize)) || rt.hasName(String.fromCString("f32" as usize))) {
       return true;
     }
   }
@@ -405,7 +405,7 @@ function hasDisallowedAutoReturnType(fn: AstNode): bool {
 }
 
 function hasDisallowedAutoParam(fn: AstNode): bool {
-  let thisSv = StringView.fromCString("this" as usize);
+  let thisSv = String.fromCString("this" as usize);
   let p = fn.firstChild;
   while (p != null) {
     if (p.kind != NodeKind.Param || p.nameLen <= 0) return true;
@@ -414,7 +414,7 @@ function hasDisallowedAutoParam(fn: AstNode): bool {
     // Skip unit-annotated types (`f64<m>`, `f32<s>`) until Block emission unwraps unit types.
     let tn = p.typeNode;
     if (tn != null && tn.kind == NodeKind.TypeNamed && tn.firstChild != null) {
-      if (tn.hasName(StringView.fromCString("f64" as usize)) || tn.hasName(StringView.fromCString("f32" as usize))) {
+      if (tn.hasName(String.fromCString("f64" as usize)) || tn.hasName(String.fromCString("f32" as usize))) {
         return true;
       }
     }
@@ -562,7 +562,7 @@ class InlinePass {
     return true;
   }
 
-  private isDuplicateFnName(name: StringView): bool {
+  private isDuplicateFnName(name: String): bool {
     let count = 0;
     let cur = this.prog.firstChild;
     while (cur != null) {
@@ -872,7 +872,7 @@ class InlinePass {
     return this.nodeCapturesShadowed(entry.tmplBody, localBound, outerShadow, 0);
   }
 
-  private freshInlineName(origPtr: usize, origLen: i32): StringView {
+  private freshInlineName(origPtr: usize, origLen: i32): String {
     let id = this.inlineCounter;
     this.inlineCounter += 1;
     let b = new ByteBuffer(origLen + 24);
@@ -893,7 +893,7 @@ class InlinePass {
     };
   }
 
-  private findInline(name: StringView): InlineEntry? {
+  private findInline(name: String): InlineEntry? {
     let cur = this.entries;
     while (cur != null) {
       if (cur.alive && cur.name.equals(name)) return cur;

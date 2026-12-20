@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Zero-allocation strided N-dimensional views (`NdView1`, `NdView2`, `NdView3`)
-// and `@no_alloc` `f64` kernels (`nd1Dot`, `nd1Axpy`, `nd2Matmul`).
+// and `@effects(no_alloc)` `f64` kernels (`nd1Dot`, `nd1Axpy`, `nd2Matmul`).
 
 export struct NdView1<T> {
   data: T*;
@@ -8,7 +8,6 @@ export struct NdView1<T> {
   len: isize;
   stride: isize;
 
-  @no_alloc
   static fromPtr(data: T*, len: isize): NdView1<T> {
     return NdView1<T> {
       data: data,
@@ -18,7 +17,6 @@ export struct NdView1<T> {
     };
   }
 
-  @no_alloc
   static fromSlice(s: T[]): NdView1<T> {
     return NdView1<T> {
       data: s.data,
@@ -28,17 +26,14 @@ export struct NdView1<T> {
     };
   }
 
-  @no_alloc
   get(i: isize): T {
     return this.data[this.offset + i * this.stride];
   }
 
-  @no_alloc
   set(i: isize, v: T): void {
     this.data[this.offset + i * this.stride] = v;
   }
 
-  @no_alloc
   slice(start: isize, end: isize, step: isize): NdView1<T> {
     if (step == 0) {
       return NdView1<T> { data: this.data, offset: this.offset, len: 0, stride: this.stride };
@@ -77,7 +72,6 @@ export struct NdView1<T> {
     };
   }
 
-  @no_alloc
   reverse(): NdView1<T> {
     if (this.len <= 0) {
       return NdView1<T> { data: this.data, offset: this.offset, len: 0, stride: -this.stride };
@@ -90,7 +84,6 @@ export struct NdView1<T> {
     };
   }
 
-  @no_alloc
   isContiguous(): bool {
     return this.stride == 1;
   }
@@ -104,7 +97,6 @@ export struct NdView2<T> {
   rowStride: isize;
   colStride: isize;
 
-  @no_alloc
   static fromRowMajor(data: T*, rows: isize, cols: isize): NdView2<T> {
     return NdView2<T> {
       data: data,
@@ -116,17 +108,14 @@ export struct NdView2<T> {
     };
   }
 
-  @no_alloc
   get(r: isize, c: isize): T {
     return this.data[this.offset + r * this.rowStride + c * this.colStride];
   }
 
-  @no_alloc
   set(r: isize, c: isize, v: T): void {
     this.data[this.offset + r * this.rowStride + c * this.colStride] = v;
   }
 
-  @no_alloc
   row(r: isize): NdView1<T> {
     return NdView1<T> {
       data: this.data,
@@ -136,7 +125,6 @@ export struct NdView2<T> {
     };
   }
 
-  @no_alloc
   col(c: isize): NdView1<T> {
     return NdView1<T> {
       data: this.data,
@@ -147,7 +135,6 @@ export struct NdView2<T> {
   }
 
   // O(1) zero-copy transpose by swapping rows/cols and rowStride/colStride.
-  @no_alloc
   transpose(): NdView2<T> {
     return NdView2<T> {
       data: this.data,
@@ -159,7 +146,6 @@ export struct NdView2<T> {
     };
   }
 
-  @no_alloc
   subview(r0: isize, r1: isize, c0: isize, c1: isize): NdView2<T> {
     let nr = r1 - r0;
     let nc = c1 - c0;
@@ -175,7 +161,6 @@ export struct NdView2<T> {
     };
   }
 
-  @no_alloc
   isContiguous(): bool {
     return this.colStride == 1 && this.rowStride == this.cols;
   }
@@ -191,7 +176,6 @@ export struct NdView3<T> {
   rowStride: isize;
   colStride: isize;
 
-  @no_alloc
   static fromRowMajor(data: T*, depth: isize, rows: isize, cols: isize): NdView3<T> {
     return NdView3<T> {
       data: data,
@@ -205,17 +189,14 @@ export struct NdView3<T> {
     };
   }
 
-  @no_alloc
   get(d: isize, r: isize, c: isize): T {
     return this.data[this.offset + d * this.depthStride + r * this.rowStride + c * this.colStride];
   }
 
-  @no_alloc
   set(d: isize, r: isize, c: isize, v: T): void {
     this.data[this.offset + d * this.depthStride + r * this.rowStride + c * this.colStride] = v;
   }
 
-  @no_alloc
   sliceDepth(d: isize): NdView2<T> {
     return NdView2<T> {
       data: this.data,
@@ -228,7 +209,6 @@ export struct NdView3<T> {
   }
 
   // O(1) zero-copy swap of the last two axes (rows <-> cols).
-  @no_alloc
   transposeLastTwo(): NdView3<T> {
     return NdView3<T> {
       data: this.data,
@@ -243,7 +223,35 @@ export struct NdView3<T> {
   }
 }
 
-@no_alloc
+// Statically verified 1D bounds predicate and strided index helpers.
+export function nd1InBounds(len: isize, i: isize): bool {
+  require len >= 0;
+  return i >= 0 && i < len;
+}
+
+export function nd1Index(offset: isize, i: isize, stride: isize): isize {
+  require offset >= 0 && i >= 0 && stride >= 0;
+  ensure result >= offset;
+  let delta = i * stride;
+  if (delta < 0) return offset;
+  let idx = offset + delta;
+  if (idx < offset) return offset;
+  return idx;
+}
+
+export function nd2Index(
+  offset: isize,
+  r: isize,
+  rowStride: isize,
+  c: isize,
+  colStride: isize
+): isize {
+  require offset >= 0 && r >= 0 && rowStride >= 0 && c >= 0 && colStride >= 0;
+  ensure result >= offset;
+  let rowOff = nd1Index(offset, r, rowStride);
+  return nd1Index(rowOff, c, colStride);
+}
+
 export function nd1Dot(a: NdView1<f64>, b: NdView1<f64>): f64 {
   let n = a.len if a.len < b.len else b.len;
   let acc = 0.0;
@@ -275,7 +283,6 @@ export function nd1Dot(a: NdView1<f64>, b: NdView1<f64>): f64 {
   return acc;
 }
 
-@no_alloc
 export function nd1Axpy(alpha: f64, x: NdView1<f64>, y: NdView1<f64>): void {
   let n = x.len if x.len < y.len else y.len;
   let i: isize = 0;
@@ -304,7 +311,6 @@ export function nd1Axpy(alpha: f64, x: NdView1<f64>, y: NdView1<f64>): void {
   }
 }
 
-@no_alloc
 export function nd2Matmul(a: NdView2<f64>, b: NdView2<f64>, out: NdView2<f64>): void {
   let m = a.rows;
   let kLen = a.cols;

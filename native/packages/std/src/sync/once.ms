@@ -55,3 +55,43 @@ export class Once {
     }
   }
 }
+
+// Thread-safe one-time initialized cell backed by `Once`.
+export class OnceLock<T> {
+  private once: Once;
+  private value: T;
+
+  constructor(placeholder: T) {
+    this.once = new Once();
+    this.value = placeholder;
+  }
+
+  isInitialized(): bool {
+    return this.once.isDone();
+  }
+
+  set(val: T): bool {
+    if (!this.once.begin()) return false;
+    this.value = val;
+    this.once.finish();
+    return true;
+  }
+
+  getOrInit(f: () => T): T rethrows {
+    if (this.once.isDone()) return this.value;
+    if (this.once.begin()) {
+      try {
+        this.value = f();
+        return this.value;
+      } finally {
+        this.once.finish();
+      }
+    }
+    this.once.callOnce(() => {});
+    return this.value;
+  }
+
+  getUnchecked(): T {
+    return this.value;
+  }
+}

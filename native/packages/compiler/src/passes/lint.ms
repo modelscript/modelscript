@@ -4,24 +4,24 @@
 //   - unused imports (`import { ... }` / `import * as ns`)
 //   - shadowed locals (inner block `let` hiding an active outer `let` in the same function)
 //   - unreachable `switch`/`match` arms after an unconditional wildcard `_` or `default` arm
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind } from "../ir/ast";
 import { TK_EQ } from "../parse/tokens";
 import { diagWarnAtFileIdSpan } from "../diag";
 
 const MAX_LINT_DEPTH: i32 = 256;
 
-function isIgnoredLocalName(name: StringView): bool {
+function isIgnoredLocalName(name: String): bool {
   if (!name.isValid() || name.len <= 0) return true;
   // Skip `_`-prefixed names (including compiler-generated `__` temps).
   if (name.data[0] == ('_' as u8)) return true;
-  if (name.equals(StringView.fromCString("this" as usize))) return true;
-  if (name.equals(StringView.fromCString("self" as usize))) return true;
+  if (name.equals(String.fromCString("this" as usize))) return true;
+  if (name.equals(String.fromCString("self" as usize))) return true;
   return false;
 }
 
 class LintLocalEntry {
-  name: StringView;
+  name: String;
   blockDepth: i32;
   used: bool;
   fileId: i32;
@@ -34,7 +34,7 @@ class LintLocalEntry {
 
 class LintImportEntry {
   fileId: i32;
-  name: StringView;
+  name: String;
   line: i32;
   col: i32;
   endLine: i32;
@@ -58,13 +58,13 @@ class LintPass {
     this.hasImports = false;
   }
 
-  private emitWarn(fileId: i32, line: i32, col: i32, endLine: i32, endCol: i32, msg: StringView): void {
+  private emitWarn(fileId: i32, line: i32, col: i32, endLine: i32, endCol: i32, msg: String): void {
     let ln = line if line > 0 else 1;
     let cl = col if col > 0 else 1;
     diagWarnAtFileIdSpan(fileId, ln, cl, endLine, endCol, msg);
   }
 
-  private addImport(fileId: i32, name: StringView, line: i32, col: i32, endLine: i32, endCol: i32): void {
+  private addImport(fileId: i32, name: String, line: i32, col: i32, endLine: i32, endCol: i32): void {
     if (fileId <= 0 || !name.isValid() || name.len <= 0) return;
     if (name.data[0] == ('_' as u8)) return;
     let e = LintImportEntry {
@@ -119,7 +119,7 @@ class LintPass {
     }
   }
 
-  private markImportUsed(fileId: i32, name: StringView): void {
+  private markImportUsed(fileId: i32, name: String): void {
     if (!this.hasImports || fileId <= 0 || !name.isValid() || name.len <= 0) return;
     let cur = this.importsHead;
     while (cur != null) {
@@ -213,7 +213,7 @@ class LintPass {
     }
   }
 
-  private markLocalUsed(name: StringView): void {
+  private markLocalUsed(name: String): void {
     if (!name.isValid() || name.len <= 0) return;
     let cur = this.localsHead;
     while (cur != null) {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// expect-error: @no_unsafe
+// expect-error: @effects(no_unsafe)
 class Foo {
   x: i32;
   constructor(x: i32) {
@@ -7,7 +7,7 @@ class Foo {
   }
 }
 
-@no_unsafe
+@effects(no_unsafe)
 function bad(addr: usize): Foo {
   return addr as Foo;
 }

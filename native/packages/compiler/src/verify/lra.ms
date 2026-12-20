@@ -4,7 +4,8 @@
 import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
+import { LraCertData, verifyLraIntFarkasCert } from "./cert";
 
 export const LRA_UNSAT: i32 = 0;
 export const LRA_SAT: i32 = 1;
@@ -32,6 +33,27 @@ const LRA_CONFLICT_ROW: i32 = 3;
 function f64Abs(x: f64): f64 {
   if (x < 0.0) return -x;
   return x;
+}
+
+function approxScaleToInt(x: f64, scale: i32, out: i32*): bool {
+  let scaled = x * (scale as f64);
+  if (scaled > 1.0e8 || scaled < -1.0e8 || scaled != scaled) return false;
+  let r: i32 = (scaled + 0.5) as i32 if scaled >= 0.0 else (scaled - 0.5) as i32;
+  if (f64Abs(scaled - (r as f64)) > 1.0e-6) return false;
+  out[0] = r;
+  return true;
+}
+
+function tightenBoundInt(valR: f64, valD: f64, isUpper: bool, scale: i32, out: i32*): bool {
+  if (!approxScaleToInt(valR, scale, out)) return false;
+  let v = out[0];
+  if (isUpper && valD < -LRA_ZERO_EPS) {
+    v -= 1;
+  } else if (!isUpper && valD > LRA_ZERO_EPS) {
+    v += 1;
+  }
+  out[0] = v;
+  return true;
 }
 
 function deltaCmp(ar: f64, ad: f64, br: f64, bd: f64): i32 {
@@ -124,7 +146,7 @@ export class LraTableau {
     }
   }
 
-  findVar(name: StringView): i32 {
+  findVar(name: String): i32 {
     let i: i32 = 0;
     while (i < this.userCount) {
       if (bytesSliceEqual(this.varPtrs[i], this.varLens[i] as usize, name.data as usize, name.len as usize)) {
@@ -135,7 +157,7 @@ export class LraTableau {
     return -1;
   }
 
-  internVar(name: StringView): i32 {
+  internVar(name: String): i32 {
     let existing = this.findVar(name);
     if (existing >= 0) return existing;
     if (this.userCount >= LRA_MAX_USER_VARS) return -1;
@@ -510,6 +532,182 @@ export class LraTableau {
     return false;
   }
 
+  // Extract a self-contained exact-integer Farkas certificate verified by `verifyLraIntFarkasCert`.
+  // Returns null if coefficients or bounds cannot be scaled cleanly to exact integers.
+  extractIntFarkasCert(): LraCertData? {
+    let tmp = alloc(4 as usize) as i32*;
+    if (this.conflictKind == LRA_CONFLICT_BOUND) {
+      let v = this.conflictVar;
+      if (v < 0 || v >= LRA_MAX_VARS || this.hasLo[v] == 0 || this.hasHi[v] == 0) return null;
+      let loVal = alloc(4 as usize) as i32*;
+      let hiVal = alloc(4 as usize) as i32*;
+      if (!tightenBoundInt(this.loR[v], this.loD[v], false, 1, loVal)) return null;
+      if (!tightenBoundInt(this.hiR[v], this.hiD[v], true, 1, hiVal)) return null;
+      let nv: i32 = 1;
+      let coeffs = alloc(8 as usize) as i32*;
+      let rhs = alloc(8 as usize) as i32*;
+      let weights = alloc(8 as usize) as i32*;
+      coeffs[0] = 1; rhs[0] = hiVal[0]; weights[0] = 1;
+      coeffs[1] = -1; rhs[1] = -loVal[0]; weights[1] = 1;
+      let cert = new LraCertData(nv, 2, coeffs, rhs, weights);
+      if (verifyLraIntFarkasCert(cert)) return cert;
+      return null;
+    }
+    if (this.conflictKind == LRA_CONFLICT_CONST) {
+      let rhsInt: i32 = -1;
+      if (approxScaleToInt(this.conflictRhs, 1, tmp)) {
+        rhsInt = tmp[0];
+        if (this.conflictOp == LRA_OP_LT) rhsInt -= 1;
+        else if (this.conflictOp == LRA_OP_GE) rhsInt = -rhsInt;
+        else if (this.conflictOp == LRA_OP_GT) rhsInt = -rhsInt - 1;
+      }
+      let coeffs = alloc(4 as usize) as i32*;
+      let rhs = alloc(4 as usize) as i32*;
+      let weights = alloc(4 as usize) as i32*;
+      coeffs[0] = 0; rhs[0] = rhsInt; weights[0] = 1;
+      let cert = new LraCertData(1, 1, coeffs, rhs, weights);
+      if (verifyLraIntFarkasCert(cert)) return cert;
+      return null;
+    }
+    if (this.conflictKind == LRA_CONFLICT_ROW) {
+      let r = this.conflictRow;
+      if (r < 0 || r >= this.rowCount) return null;
+      let b = this.rowBasic[r];
+      if (b < 0 || b >= this.totalVars) return null;
+      let rOff = r * LRA_MAX_VARS;
+
+      // Map active columns (basic var + nonzero row entries) to compact indices 0..nv-1.
+      let colMap = alloc((LRA_MAX_VARS as usize) * 4) as i32*;
+      let activeCols = alloc((LRA_MAX_VARS as usize) * 4) as i32*;
+      let j: i32 = 0;
+      while (j < LRA_MAX_VARS) {
+        colMap[j] = -1;
+        j += 1;
+      }
+      colMap[b] = 0;
+      activeCols[0] = b;
+      let nv: i32 = 1;
+      j = 0;
+      while (j < this.totalVars) {
+        if (j != b && f64Abs(this.coeffs[rOff + j]) > LRA_ZERO_EPS) {
+          colMap[j] = nv;
+          activeCols[nv] = j;
+          nv += 1;
+        }
+        j += 1;
+      }
+      let termCount = nv + 1;
+      let scales = alloc(28 as usize) as i32*;
+      scales[0] = 1; scales[1] = 2; scales[2] = 3; scales[3] = 4;
+      scales[4] = 6; scales[5] = 12; scales[6] = 60;
+
+      let si: i32 = 0;
+      while (si < 7) {
+        let dScale = scales[si];
+        let ok = true;
+        let intC = alloc((nv as usize) * 4) as i32*;
+        let intB = alloc((nv as usize) * 4) as i32*;
+        intC[0] = dScale;
+
+        // Basic variable bound (use scale 1 since integer bounds scale by D via weight D).
+        if (this.conflictLow) {
+          if (this.hasLo[b] == 0 || !tightenBoundInt(this.loR[b], this.loD[b], false, 1, tmp)) {
+            ok = false;
+          } else {
+            intB[0] = tmp[0];
+          }
+        } else {
+          if (this.hasHi[b] == 0 || !tightenBoundInt(this.hiR[b], this.hiD[b], true, 1, tmp)) {
+            ok = false;
+          } else {
+            intB[0] = tmp[0];
+          }
+        }
+
+        let k: i32 = 1;
+        while (ok && k < nv) {
+          let col = activeCols[k];
+          if (!approxScaleToInt(this.coeffs[rOff + col], dScale, tmp) || tmp[0] == 0) {
+            ok = false;
+            break;
+          }
+          let ci = tmp[0];
+          intC[k] = ci;
+          let needHi = (this.conflictLow && ci > 0) || (!this.conflictLow && ci < 0);
+          if (needHi) {
+            if (this.hasHi[col] == 0 || !tightenBoundInt(this.hiR[col], this.hiD[col], true, 1, tmp)) {
+              ok = false;
+            } else {
+              intB[k] = tmp[0];
+            }
+          } else {
+            if (this.hasLo[col] == 0 || !tightenBoundInt(this.loR[col], this.loD[col], false, 1, tmp)) {
+              ok = false;
+            } else {
+              intB[k] = tmp[0];
+            }
+          }
+          k += 1;
+        }
+
+        if (ok) {
+          let coeffs = alloc(((termCount * nv) as usize) * 4) as i32*;
+          let rhs = alloc((termCount as usize) * 4) as i32*;
+          let weights = alloc((termCount as usize) * 4) as i32*;
+          let z: i32 = 0;
+          while (z < termCount * nv) {
+            coeffs[z] = 0;
+            z += 1;
+          }
+          // Term 0: scaled row equality oriented to cancel basic var bound.
+          if (this.conflictLow) {
+            coeffs[0] = dScale;
+            k = 1;
+            while (k < nv) { coeffs[k] = -intC[k]; k += 1; }
+          } else {
+            coeffs[0] = -dScale;
+            k = 1;
+            while (k < nv) { coeffs[k] = intC[k]; k += 1; }
+          }
+          rhs[0] = 0;
+          weights[0] = 1;
+
+          // Term 1: basic variable bound with weight dScale.
+          if (this.conflictLow) {
+            coeffs[nv + 0] = -1;
+            rhs[1] = -intB[0];
+          } else {
+            coeffs[nv + 0] = 1;
+            rhs[1] = intB[0];
+          }
+          weights[1] = dScale;
+
+          // Terms 2..nv: non-basic variable bounds.
+          k = 1;
+          while (k < nv) {
+            let tIdx = k + 1;
+            let ci = intC[k];
+            let needHi = (this.conflictLow && ci > 0) || (!this.conflictLow && ci < 0);
+            let wAbs = ci if ci > 0 else -ci;
+            if (needHi) {
+              coeffs[tIdx * nv + k] = 1;
+              rhs[tIdx] = intB[k];
+            } else {
+              coeffs[tIdx * nv + k] = -1;
+              rhs[tIdx] = -intB[k];
+            }
+            weights[tIdx] = wAbs;
+            k += 1;
+          }
+          let cert = new LraCertData(nv, termCount, coeffs, rhs, weights);
+          if (verifyLraIntFarkasCert(cert)) return cert;
+        }
+        si += 1;
+      }
+    }
+    return null;
+  }
+
   // Format a concrete satisfying assignment (counterexample) when `check()` returned `LRA_SAT`.
   formatModel(b: ByteBuffer): bool {
     if (this.userCount <= 0) return false;
@@ -517,7 +715,7 @@ export class LraTableau {
     let i: i32 = 0;
     while (i < this.userCount) {
       if (!first) b.writeString(", " as u8*);
-      b.writeView(StringView.new(this.varPtrs[i], this.varLens[i] as isize));
+      b.writeView(String.new(this.varPtrs[i], this.varLens[i] as isize));
       b.writeString(" = " as u8*);
       let r = this.valR[i];
       let d = this.valD[i];

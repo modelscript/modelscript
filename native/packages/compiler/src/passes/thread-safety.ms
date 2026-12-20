@@ -11,12 +11,12 @@
 import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { AstNode, DECL_FLAG_DECLARE, NodeKind } from "../ir/ast";
 import { diagErrorAtFileId, diagFilePathForId } from "../diag";
 import { TK_AMP } from "../parse/tokens";
 import { getCheckThreads } from "./alloc-config";
-import { getEmitSharedMemory } from "../emit/wasm";
+import { getEmitSharedMemory } from "../emit/config";
 import { inferExprTypeNode } from "./monomorph";
 
 // Allocation tier constants matching `passes/alloc-analysis.ms` (kept local to avoid cycles).
@@ -439,7 +439,7 @@ function emitStackEscapeError(node: AstNode, boundary: i32): void {
   } else if (boundary == BOUNDARY_SPSC) {
     msg = "cannot pass Stack/Scratch/Region-allocated value across SpscRing.tryPush" as u8*;
   }
-  diagErrorAtFileId(node.fileId, node.line, node.col, StringView.fromCString(msg as usize));
+  diagErrorAtFileId(node.fileId, node.line, node.col, String.fromCString(msg as usize));
 }
 
 function emitMutableClassError(node: AstNode, te: TsTypeEntry): void {
@@ -1338,20 +1338,20 @@ class ThreadSafetyChecker {
 }
 
 class LockHeldNode {
-  name: StringView;
+  name: String;
   next: LockHeldNode?;
-  constructor(name: StringView, next: LockHeldNode?) {
+  constructor(name: String, next: LockHeldNode?) {
     this.name = name;
     this.next = next;
   }
 }
 
 class LockOrderEdge {
-  fromName: StringView;
-  toName: StringView;
+  fromName: String;
+  toName: String;
   node: AstNode;
   next: LockOrderEdge?;
-  constructor(fromName: StringView, toName: StringView, node: AstNode, next: LockOrderEdge?) {
+  constructor(fromName: String, toName: String, node: AstNode, next: LockOrderEdge?) {
     this.fromName = fromName;
     this.toName = toName;
     this.node = node;
@@ -1365,7 +1365,7 @@ class LockOrderGraph {
     this.edges = null;
   }
 
-  hasEdge(fromName: StringView, toName: StringView): bool {
+  hasEdge(fromName: String, toName: String): bool {
     let cur = this.edges;
     while (cur != null) {
       if (cur.fromName.equals(fromName) && cur.toName.equals(toName)) return true;
@@ -1374,12 +1374,12 @@ class LockOrderGraph {
     return false;
   }
 
-  addEdge(fromName: StringView, toName: StringView, node: AstNode): void {
+  addEdge(fromName: String, toName: String, node: AstNode): void {
     if (fromName.equals(toName) || this.hasEdge(fromName, toName)) return;
     this.edges = new LockOrderEdge(fromName, toName, node, this.edges);
   }
 
-  canReach(start: StringView, target: StringView, depth: i32): bool {
+  canReach(start: String, target: String, depth: i32): bool {
     if (depth > 16) return false;
     let cur = this.edges;
     while (cur != null) {
@@ -1393,7 +1393,7 @@ class LockOrderGraph {
   }
 }
 
-function removeHeldLock(head: LockHeldNode?, name: StringView): LockHeldNode? {
+function removeHeldLock(head: LockHeldNode?, name: String): LockHeldNode? {
   if (head == null) return null;
   if (head.name.equals(name)) return head.next;
   head.next = removeHeldLock(head.next, name);
@@ -1419,9 +1419,9 @@ function scanLockOrderStmt(st: AstNode?, held: LockHeldNode?, g: LockOrderGraph,
       if (recv != null && recv.kind == NodeKind.Ident) {
         let mName = cal.nameView();
         let lockName = recv.nameView();
-        if (mName.equals(StringView.fromCString("lock" as usize)) ||
-            mName.equals(StringView.fromCString("lockRead" as usize)) ||
-            mName.equals(StringView.fromCString("lockWrite" as usize))) {
+        if (mName.equals(String.fromCString("lock" as usize)) ||
+            mName.equals(String.fromCString("lockRead" as usize)) ||
+            mName.equals(String.fromCString("lockWrite" as usize))) {
           let h = held;
           while (h != null) {
             g.addEdge(h.name, lockName, st);
@@ -1429,9 +1429,9 @@ function scanLockOrderStmt(st: AstNode?, held: LockHeldNode?, g: LockOrderGraph,
           }
           return new LockHeldNode(lockName, held);
         }
-        if (mName.equals(StringView.fromCString("unlock" as usize)) ||
-            mName.equals(StringView.fromCString("unlockRead" as usize)) ||
-            mName.equals(StringView.fromCString("unlockWrite" as usize))) {
+        if (mName.equals(String.fromCString("unlock" as usize)) ||
+            mName.equals(String.fromCString("unlockRead" as usize)) ||
+            mName.equals(String.fromCString("unlockWrite" as usize))) {
           return removeHeldLock(held, lockName);
         }
       }

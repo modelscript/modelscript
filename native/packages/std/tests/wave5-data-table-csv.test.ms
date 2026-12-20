@@ -4,7 +4,7 @@ import { arenaAllocatedBytes, arenaInit } from "@modelscript/std/mem/arena";
 import { ErrorKind } from "@modelscript/std/core/error";
 import { Vector } from "@modelscript/std/coll/vector";
 import { HashSet } from "@modelscript/std/coll/hash-set";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { StringBuffer } from "@modelscript/std/text/string-buffer";
 import { assertEqual, assertFalse, assertNearF64, assertTrue } from "@modelscript/std/test/assert";
 import {
@@ -18,8 +18,8 @@ import { ColSummary } from "@modelscript/std/data/table";
 import { JsonValue, parseJson } from "@modelscript/std/json/index";
 import { sqrt } from "@modelscript/std/core/math";
 
-function sv(cstr: u8*): StringView {
-  return StringView.fromCString(cstr as usize);
+function sv(cstr: u8*): String {
+  return String.fromCString(cstr as usize);
 }
 
 export function test_csv_reader_rfc4180_edge_cases(): i32 {
@@ -27,7 +27,7 @@ export function test_csv_reader_rfc4180_edge_cases(): i32 {
   // Quoted commas, escaped "", embedded \n, \r\n line endings, trailing newline (no phantom row).
   let input = sv("a,b,c\r\n\"hello, \"\"world\"\"\",\"line1\nline2\",42\r\n,mid,\r\n" as u8*);
   let r = new CsvReader(input, 0u8);
-  let row = new Vector<StringView>(4);
+  let row = new Vector<String>(4);
 
   if (assertEqual(r.rowNumber(), 0 as isize) != 0) return 1;
   if (assertTrue(r.readRow(row)) != 0) return 2;
@@ -87,7 +87,7 @@ export function test_csv_writer_and_custom_delimiter_roundtrip(): i32 {
   let semi: u8 = 59u8; // ';'
   let w = new CsvWriter(buf, semi);
 
-  let r1 = new Vector<StringView>(3);
+  let r1 = new Vector<String>(3);
   r1.push(sv("alpha" as u8*));
   r1.push(sv("semi;colon" as u8*));
   r1.push(sv("quote \"here\"" as u8*));
@@ -100,7 +100,7 @@ export function test_csv_writer_and_custom_delimiter_roundtrip(): i32 {
 
   let encoded = buf.view();
   let reader = new CsvReader(encoded, semi);
-  let out = new Vector<StringView>(3);
+  let out = new Vector<String>(3);
 
   if (!reader.readRow(out)) return 1;
   if (out.len != 3) return 2;
@@ -119,7 +119,7 @@ export function test_csv_writer_and_custom_delimiter_roundtrip(): i32 {
   // Verify slice-based writeRow with default comma delimiter.
   let cbuf = new StringBuffer(64);
   let cw = new CsvWriter(cbuf, 0u8);
-  let parts = new Vector<StringView>(2);
+  let parts = new Vector<String>(2);
   parts.push(sv("one,two" as u8*));
   parts.push(sv("three" as u8*));
   cw.writeRow(parts.asSlice());
@@ -269,7 +269,7 @@ export function test_table_relational_ops(): i32 {
   ids.push(4 as i64);
   ids.push(5 as i64);
 
-  let grps = new Vector<StringView>(5);
+  let grps = new Vector<String>(5);
   grps.push(sv("A" as u8*));
   grps.push(sv("B" as u8*));
   grps.push(sv("A" as u8*));

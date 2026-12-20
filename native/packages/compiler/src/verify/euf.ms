@@ -4,7 +4,7 @@
 // Stage-0 compatible: flat SoA union-find, zero external deps.
 import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind } from "../ir/ast";
 import { TK_EQEQ, TK_NEQ } from "../parse/tokens";
 
@@ -17,12 +17,12 @@ const TERM_INDEX: i32 = 4;
 const TERM_CALL: i32 = 5;
 
 export class EufStoreEntry {
-  arrName: StringView;
+  arrName: String;
   idxTerm: i32;
   valTerm: i32;
   next: EufStoreEntry?;
 
-  constructor(arrName: StringView, idxTerm: i32, valTerm: i32, next: EufStoreEntry?) {
+  constructor(arrName: String, idxTerm: i32, valTerm: i32, next: EufStoreEntry?) {
     this.arrName = arrName;
     this.idxTerm = idxTerm;
     this.valTerm = valTerm;
@@ -275,7 +275,35 @@ export class EufContext {
     }
   }
 
-  recordArrayStore(arrName: StringView, idxExpr: AstNode?, valExpr: AstNode?): void {
+  reset(): void {
+    this.count = 0;
+    this.stores = null;
+    this.diseqs = null;
+  }
+
+  forgetVar(name: String): void {
+    if (this.count == 0 && this.stores == null && this.diseqs == null) return;
+    let np = name.data as usize;
+    let nl = name.len as i32;
+    let i: i32 = 0;
+    while (i < this.count) {
+      if (this.kind[i] == TERM_IDENT && this.sameName(i, np, nl)) {
+        this.reset();
+        return;
+      }
+      i += 1;
+    }
+    let st = this.stores;
+    while (st != null) {
+      if (st.arrName.equals(name)) {
+        this.reset();
+        return;
+      }
+      st = st.next;
+    }
+  }
+
+  recordArrayStore(arrName: String, idxExpr: AstNode?, valExpr: AstNode?): void {
     let idx = this.internExpr(idxExpr, 0);
     let val = this.internExpr(valExpr, 0);
     if (idx >= 0 && val >= 0) {

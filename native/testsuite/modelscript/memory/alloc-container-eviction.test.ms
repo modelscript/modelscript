@@ -8,7 +8,7 @@ import { HashMap } from "@modelscript/std/coll/hash-map";
 import { Vector } from "@modelscript/std/coll/vector";
 import { Heap } from "@modelscript/std/mem/heap";
 import { rcAlloc, rcStrongCount, rcRelease } from "@modelscript/std/mem/rc";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 class BoxedVal {
   a: i64;
@@ -175,11 +175,11 @@ export function test_vector_heap_and_rc_eviction(): i32 {
 
 export function test_non_owned_containers_unchanged(): i32 {
   arenaInit(4);
-  let m = new HashMap<i32, StringView>(4);
-  m.put(1, StringView.fromCString("hello" as usize));
-  m.put(1, StringView.fromCString("world" as usize));
+  let m = new HashMap<i32, String>(4);
+  m.put(1, String.fromCString("hello" as usize));
+  m.put(1, String.fromCString("world" as usize));
   let g3 = m.get(1);
-  if (g3 == null || !g3.equals(StringView.fromCString("world" as usize))) return 40;
+  if (g3 == null || !g3.equals(String.fromCString("world" as usize))) return 40;
 
   let v = new Vector<i32>(4);
   v.push(42);

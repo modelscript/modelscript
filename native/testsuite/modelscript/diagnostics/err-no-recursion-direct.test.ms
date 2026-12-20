@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // expect-error: may recurse
-@no_recursion
+@effects(no_recursion)
 function fact(n: i32): i32 {
   if (n <= 1) {
     return 1;

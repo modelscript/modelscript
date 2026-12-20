@@ -3,19 +3,68 @@
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
 import { ASCII_BACKSLASH, ASCII_DOT, ASCII_QUOTE, ASCII_SLASH, isAsciiSpace } from "@modelscript/std/text/ascii";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { readFile, readFileToStringView } from "@modelscript/std/fs";
 
+class ManifestCacheEntry {
+  path: String;
+  content: String;
+  next: usize;
+
+  constructor(path: String, content: String, next: usize) {
+    this.path = path;
+    this.content = content;
+    this.next = next;
+  }
+}
+
+let gManifestBuckets: usize = 0;
+let gProbeBuf: usize = 0;
+
+function manifestHash64(s: String): i32 {
+  let h: i32 = 2166136261 as i32;
+  let data = s.data;
+  let n = s.len;
+  for (let i: isize = 0; i < n; i += 1) {
+    h = (h ^ (data[i] as i32)) * (16777619 as i32);
+  }
+  return h & 63;
+}
+
+function readCachedManifest(path: String): String {
+  if (!path.isValid() || path.len <= 0) return emptyStr();
+  if (gManifestBuckets == 0) {
+    gManifestBuckets = alloc(64 * 8);
+  }
+  let buckets = gManifestBuckets as usize*;
+  let idx = manifestHash64(path);
+  let curPtr = buckets[idx];
+  while (curPtr != 0) {
+    let e = curPtr as ManifestCacheEntry;
+    if (e.path.equals(path)) return e.content;
+    curPtr = e.next;
+  }
+  let keyBuf = alloc(path.len + 1) as u8*;
+  copyBytes(keyBuf as usize, path.data as usize, path.len);
+  keyBuf[path.len] = 0 as u8;
+  let key = String.fromBytes(keyBuf, path.len);
+  let content = readFileToStringView(key);
+  let val = content if (content.isValid() && content.len > 0) else emptyStr();
+  let entry = new ManifestCacheEntry(key, val, buckets[idx]);
+  buckets[idx] = entry as usize;
+  return val;
+}
+
 struct PackageSpecifier {
-  pkgName: StringView;
-  subpath: StringView;
+  pkgName: String;
+  subpath: String;
 }
 
-function emptyStr(): StringView {
-  return StringView.new(0, 0);
+function emptyStr(): String {
+  return String.new(0, 0);
 }
 
-function joinPaths(dir: StringView, rel: StringView): StringView {
+function joinPaths(dir: String, rel: String): String {
   // Strip leading "./" from rel if present
   let rStart: isize = 0;
   if (rel.len >= 2 && rel.data[0] == ASCII_DOT && rel.data[1] == ASCII_SLASH) {
@@ -29,17 +78,17 @@ function joinPaths(dir: StringView, rel: StringView): StringView {
   if (needSlash != 0) out[dir.len] = ASCII_SLASH;
   if (rLen > 0) copyBytes((out as usize) + ((dir.len + needSlash) as usize), (rel.data as usize) + (rStart as usize), rLen);
   out[total] = 0 as u8;
-  return StringView.fromBytes(out, total);
+  return String.fromBytes(out, total);
 }
 
-function skipJsonWs(json: StringView, pos: isize): isize {
+function skipJsonWs(json: String, pos: isize): isize {
   while (pos < json.len && isAsciiSpace(json.data[pos])) {
     pos += 1;
   }
   return pos;
 }
 
-function skipJsonString(json: StringView, pos: isize): isize {
+function skipJsonString(json: String, pos: isize): isize {
   if (pos >= json.len || json.data[pos] != ASCII_QUOTE) return pos;
   pos += 1;
   while (pos < json.len) {
@@ -55,7 +104,7 @@ function skipJsonString(json: StringView, pos: isize): isize {
   return pos;
 }
 
-function skipJsonValue(json: StringView, pos: isize): isize {
+function skipJsonValue(json: String, pos: isize): isize {
   pos = skipJsonWs(json, pos);
   if (pos >= json.len) return pos;
   let ch = json.data[pos] as i32;
@@ -102,7 +151,7 @@ function skipJsonValue(json: StringView, pos: isize): isize {
 }
 
 // Find a key in a JSON object starting at objStart ('{'). Returns value start offset, or -1.
-function findJsonObjKey(json: StringView, objStart: isize, key: StringView): isize {
+function findJsonObjKey(json: String, objStart: isize, key: String): isize {
   let pos = skipJsonWs(json, objStart);
   if (pos >= json.len || (json.data[pos] as i32) != '{') return -1;
   pos += 1;
@@ -130,20 +179,20 @@ function findJsonObjKey(json: StringView, objStart: isize, key: StringView): isi
   return -1;
 }
 
-function readJsonStringAt(json: StringView, valPos: isize): StringView {
+function readJsonStringAt(json: String, valPos: isize): String {
   let pos = skipJsonWs(json, valPos);
   if (pos >= json.len || (json.data[pos] as i32) != '"') return emptyStr();
   let sStart = pos + 1;
   let sEnd = skipJsonString(json, pos);
   let sLen = (sEnd - 1) - sStart;
-  return StringView.new((json.data as usize) + (sStart as usize), sLen);
+  return String.new((json.data as usize) + (sStart as usize), sLen);
 }
 
 class PackageTargetState {
-  target: StringView;
+  target: String;
 
   constructor() {
-    this.target = StringView.new(0, 0);
+    this.target = String.new(0, 0);
   }
 }
 
@@ -155,24 +204,24 @@ function getPackageTargetState(): PackageTargetState {
   return state;
 }
 
-export function setPkgTarget(target: StringView): void {
+export function setPkgTarget(target: String): void {
   let state = getPackageTargetState();
   if (target.isValid() && target.len > 0) {
     let copy = alloc(target.len + 1) as u8*;
     copyBytes(copy as usize, target.data as usize, target.len);
     copy[target.len] = 0 as u8;
-    state.target = StringView.fromBytes(copy, target.len);
+    state.target = String.fromBytes(copy, target.len);
   } else {
-    state.target = StringView.new(0, 0);
+    state.target = String.new(0, 0);
   }
 }
 
-export function getPkgTarget(): StringView {
+export function getPkgTarget(): String {
   return getPackageTargetState().target;
 }
 
 // Resolve conditional export value (string or { <target>, wasm, default, node, import })
-function resolveExportTarget(json: StringView, valPos: isize): StringView {
+function resolveExportTarget(json: String, valPos: isize): String {
   let pos = skipJsonWs(json, valPos);
   if (pos >= json.len) return emptyStr();
   let ch = json.data[pos] as i32;
@@ -197,7 +246,7 @@ function resolveExportTarget(json: StringView, valPos: isize): StringView {
 }
 
 // Match wildcard export pattern like "./std/*" against subpath "./std/data/json"
-function matchWildcardExport(json: StringView, exportsPos: isize, sub: StringView): StringView {
+function matchWildcardExport(json: String, exportsPos: isize, sub: String): String {
   let pos = skipJsonWs(json, exportsPos);
   if (pos >= json.len || (json.data[pos] as i32) != '{') return emptyStr();
   pos += 1;
@@ -247,7 +296,7 @@ function matchWildcardExport(json: StringView, exportsPos: isize, sub: StringVie
               copyBytes((outBuf as usize) + ((tStar + capLen) as usize), (target.data as usize) + ((tStar + 1) as usize), tailLen);
             }
             outBuf[outLen] = 0 as u8;
-            return StringView.fromBytes(outBuf, outLen);
+            return String.fromBytes(outBuf, outLen);
           }
         }
       }
@@ -257,7 +306,7 @@ function matchWildcardExport(json: StringView, exportsPos: isize, sub: StringVie
   return emptyStr();
 }
 
-function resolveInPackageDir(pkgDir: StringView, pkgJson: StringView, sub: StringView): StringView {
+function resolveInPackageDir(pkgDir: String, pkgJson: String, sub: String): String {
   let exportsPos = findJsonObjKey(pkgJson, 0, "exports");
   if (exportsPos >= 0) {
     let wsPos = skipJsonWs(pkgJson, exportsPos);
@@ -297,7 +346,7 @@ function resolveInPackageDir(pkgDir: StringView, pkgJson: StringView, sub: Strin
 }
 
 // Parse bare specifier "@scope/pkg/sub/path" or "pkg/sub" into (pkgName, subpath "./...")
-function splitPackageSpecifierifier(spec: StringView): PackageSpecifier {
+function splitPackageSpecifierifier(spec: String): PackageSpecifier {
   let slashCount = 0;
   let splitIdx: isize = -1;
   let isScoped = spec.len > 0 && (spec.data[0] as i32) == '@';
@@ -320,28 +369,28 @@ function splitPackageSpecifierifier(spec: StringView): PackageSpecifier {
   copyBytes((subBuf as usize) + 1, (spec.data as usize) + (splitIdx as usize), restLen);
   subBuf[1 + restLen] = 0 as u8;
   return PackageSpecifier {
-    pkgName: StringView.fromBytes(spec.data, splitIdx),
-    subpath: StringView.fromBytes(subBuf, restLen + 1),
+    pkgName: String.fromBytes(spec.data, splitIdx),
+    subpath: String.fromBytes(subBuf, restLen + 1),
   };
 }
 
-function fileExists(path: StringView): bool {
+function fileExists(path: String): bool {
   if (!path.isValid() || path.len <= 0) return false;
-  let probeBuf = alloc(16);
-  let probe = readFile(path.data as usize, path.len, probeBuf, 16);
+  if (gProbeBuf == 0) gProbeBuf = alloc(16);
+  let probe = readFile(path.data as usize, path.len, gProbeBuf, 16);
   return probe >= 0 || probe == -2;
 }
 
-function concatPrefix(prefix: StringView, rest: StringView): StringView {
+function concatPrefix(prefix: String, rest: String): String {
   let total = prefix.len + rest.len;
   let out = alloc(total + 1) as u8*;
   if (prefix.len > 0) copyBytes(out as usize, prefix.data as usize, prefix.len);
   if (rest.len > 0) copyBytes((out as usize) + (prefix.len as usize), rest.data as usize, rest.len);
   out[total] = 0 as u8;
-  return StringView.fromBytes(out, total);
+  return String.fromBytes(out, total);
 }
 
-function buildScopedFromColon(scope: StringView, rest: StringView, withAt: bool): StringView {
+function buildScopedFromColon(scope: String, rest: String, withAt: bool): String {
   let lead: isize = 1 if withAt else 0;
   let total = lead + scope.len + 1 + rest.len;
   let out = alloc(total + 1) as u8*;
@@ -356,10 +405,10 @@ function buildScopedFromColon(scope: StringView, rest: StringView, withAt: bool)
   pos += 1;
   if (rest.len > 0) copyBytes((out as usize) + (pos as usize), rest.data as usize, rest.len);
   out[total] = 0 as u8;
-  return StringView.fromBytes(out, total);
+  return String.fromBytes(out, total);
 }
 
-function resolvePackageImportDirect(fromFile: StringView, spec: StringView): StringView {
+function resolvePackageImportDirect(fromFile: String, spec: String): String {
   let parsed = splitPackageSpecifierifier(spec);
 
   // Compute starting directory from fromFile
@@ -375,12 +424,12 @@ function resolvePackageImportDirect(fromFile: StringView, spec: StringView): Str
 
   let curDirData = fromFile.data;
   let curDirLen = dirLen;
-  let pkgJsonRel: StringView = "package.json";
-  let packagesRel: StringView = "packages";
-  let lockRel: StringView = ".modelscript/lock.json";
-  let nameKey: StringView = "name";
-  let pkgsKey: StringView = "packages";
-  let pathKey: StringView = "path";
+  let pkgJsonRel: String = "package.json";
+  let packagesRel: String = "packages";
+  let lockRel: String = ".modelscript/lock.json";
+  let nameKey: String = "name";
+  let pkgsKey: String = "packages";
+  let pathKey: String = "path";
 
   // Short folder name for workspace lookup (`@scope/std` -> `std`, `foo` -> `foo`)
   let shortName = parsed.pkgName;
@@ -391,8 +440,8 @@ function resolvePackageImportDirect(fromFile: StringView, spec: StringView): Str
 
   // Walk up directories looking for package.json, packages/<pkg>/package.json, or .modelscript/lock.json
   for (step in 0..16) {
-    let curDir: StringView = StringView.fromBytes(curDirData, curDirLen) if curDirLen > 0 else ".";
-    let pkgJson = readFileToStringView(joinPaths(curDir, pkgJsonRel));
+    let curDir: String = String.fromBytes(curDirData, curDirLen) if curDirLen > 0 else ".";
+    let pkgJson = readCachedManifest(joinPaths(curDir, pkgJsonRel));
     if (pkgJson.isValid() && pkgJson.len > 0) {
       let namePos = findJsonObjKey(pkgJson, 0, nameKey);
       if (namePos >= 0) {
@@ -408,7 +457,7 @@ function resolvePackageImportDirect(fromFile: StringView, spec: StringView): Str
 
     // Check workspace packages/<shortName>/package.json
     let wsPkgDir = joinPaths(joinPaths(curDir, packagesRel), shortName);
-    let wsPkgJson = readFileToStringView(joinPaths(wsPkgDir, pkgJsonRel));
+    let wsPkgJson = readCachedManifest(joinPaths(wsPkgDir, pkgJsonRel));
     if (wsPkgJson.isValid() && wsPkgJson.len > 0) {
       let namePos = findJsonObjKey(wsPkgJson, 0, nameKey);
       if (namePos >= 0) {
@@ -423,7 +472,7 @@ function resolvePackageImportDirect(fromFile: StringView, spec: StringView): Str
     }
 
     // Check .modelscript/lock.json in curDir
-    let lockJson = readFileToStringView(joinPaths(curDir, lockRel));
+    let lockJson = readCachedManifest(joinPaths(curDir, lockRel));
     if (lockJson.isValid() && lockJson.len > 0) {
       let pkgsPos = findJsonObjKey(lockJson, 0, pkgsKey);
       if (pkgsPos < 0) pkgsPos = 0;
@@ -433,7 +482,7 @@ function resolvePackageImportDirect(fromFile: StringView, spec: StringView): Str
         if (pathPos >= 0) {
           let storeDir = readJsonStringAt(lockJson, pathPos);
           if (storeDir.isValid() && storeDir.len > 0) {
-            let depPkgJson = readFileToStringView(joinPaths(storeDir, pkgJsonRel));
+            let depPkgJson = readCachedManifest(joinPaths(storeDir, pkgJsonRel));
             if (depPkgJson.isValid() && depPkgJson.len > 0) {
               let resolved = resolveInPackageDir(storeDir, depPkgJson, parsed.subpath);
               if (resolved.isValid() && resolved.len > 0) {
@@ -460,7 +509,7 @@ function resolvePackageImportDirect(fromFile: StringView, spec: StringView): Str
   return emptyStr();
 }
 
-export function resolvePackageImport(fromFile: StringView, spec: StringView): StringView {
+export function resolvePackageImport(fromFile: String, spec: String): String {
   if (!spec.isValid() || spec.len <= 0) return emptyStr();
 
   // Handle `scope:rest` shorthand (e.g. `std:mem`, `thirdparty:lib`)
@@ -468,9 +517,9 @@ export function resolvePackageImport(fromFile: StringView, spec: StringView): St
   if (colonIdx > 0 && colonIdx + 1 < spec.len && (spec.data[0] as i32) != '@') {
     let scope = spec.slice(0, colonIdx);
     let rest = spec.slice(colonIdx + 1, spec.len);
-    let stdName: StringView = "std";
+    let stdName: String = "std";
     if (scope.equals(stdName)) {
-      let stdPrefix: StringView = "@modelscript/std/";
+      let stdPrefix: String = "@modelscript/std/";
       return resolvePackageImportDirect(fromFile, concatPrefix(stdPrefix, rest));
     }
     let scopedSpec = buildScopedFromColon(scope, rest, true);
@@ -489,7 +538,7 @@ export function resolvePackageImport(fromFile: StringView, spec: StringView): St
   // Handle bare single-segment specifier (e.g. `coll`, `mem`, `io`):
   // try `@modelscript/std/<spec>` first (when the resolved file exists), then fall back to package `<spec>`.
   if ((spec.data[0] as i32) != '@' && spec.indexOf('/' as u8) < 0) {
-    let stdPrefix: StringView = "@modelscript/std/";
+    let stdPrefix: String = "@modelscript/std/";
     let stdRes = resolvePackageImportDirect(fromFile, concatPrefix(stdPrefix, spec));
     if (stdRes.isValid() && stdRes.len > 0 && fileExists(stdRes)) {
       return stdRes;

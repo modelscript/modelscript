@@ -54,7 +54,7 @@ function defaultStr(s: String = "fallback"): String {
 }
 
 function test_strings_and_exports(): i32 {
-  // Re-export alias `String` -> `StringView` + literal coercion
+  // Re-export alias `String` -> `String` + literal coercion
   let s: String = "hello";
   if (s != "hello" || "hello" != s) return 1;
   if (s == "world") return 2;
@@ -298,7 +298,7 @@ function test_for_in_and_defaults(): i32 {
   for (x in v) { sv += x; }
   if (sv != 12) return 3;
 
-  // StringView for..in (bytes)
+  // String for..in (bytes)
   let str: String = "ABC";
   let sb = 0;
   for (ch in str) { sb += ch as i32; }

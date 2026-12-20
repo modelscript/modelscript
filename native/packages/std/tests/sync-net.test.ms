@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { arenaAllocatedBytes, arenaInit } from "@modelscript/std/mem/arena";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { Atomic, fence } from "@modelscript/std/sync/atomic";
 import { Mutex, MutexGuard } from "@modelscript/std/sync/mutex";

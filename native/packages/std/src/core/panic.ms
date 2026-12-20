@@ -2,16 +2,16 @@
 // Unrecoverable failure: prints `panic: <message>` to stderr and exits with status 101.
 import { exitProcess, writeStderr } from "@modelscript/std/sys/pal";
 import { cStringLength } from "@modelscript/std/mem/bytes";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
-export function panicString(message: StringView): void {
+export function panicString(message: String): void {
   writeStderr("panic: " as usize, 7);
   if (message.len > 0) writeStderr(message.data as usize, message.len as usize);
   writeStderr("\n" as usize, 1);
   exitProcess(101);
 }
 
-export function panicIfString(condition: bool, message: StringView): void {
+export function panicIfString(condition: bool, message: String): void {
   if (condition) panicString(message);
 }
 

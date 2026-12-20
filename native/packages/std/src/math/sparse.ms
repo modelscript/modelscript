@@ -10,7 +10,6 @@ import { dotF64 } from "@modelscript/std/math/stats";
 
 const BREAKDOWN_EPS: f64 = 1e-300;
 
-@no_alloc
 function isFiniteF64(x: f64): bool {
   let inf = 1.0 / 0.0;
   return x == x && x > -inf && x < inf;
@@ -290,7 +289,6 @@ export class CooBuilder {
 }
 
 // Sparse matrix-vector multiply: `y = A * x`. Caller must ensure `y` does not alias `x`.
-@no_alloc
 export function spmv(a: CsrMatrix, x: f64*, y: f64*): void {
   let rows = a.rows;
   if (rows <= 0) return;
@@ -310,7 +308,6 @@ export function spmv(a: CsrMatrix, x: f64*, y: f64*): void {
 
 // Conjugate Gradient solver for symmetric positive definite (SPD) systems `A * x = b`.
 // `scratch` must have length >= 3 * n (`r, p, ap`).
-@no_alloc
 export function solveCg(
   a: CsrMatrix,
   b: f64*,
@@ -385,7 +382,6 @@ export function solveCg(
 
 // BiCGSTAB solver for non-symmetric sparse linear systems `A * x = b`.
 // `scratch` must have length >= 6 * n (`r, rHat, p, v, s, t`).
-@no_alloc
 export function solveBiCgStab(
   a: CsrMatrix,
   b: f64*,

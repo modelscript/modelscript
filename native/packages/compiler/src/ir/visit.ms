@@ -6,10 +6,10 @@
 //   * No closures / function-pointer types (uses slot-based iteration instead).
 //   * Every non-empty `switch` case ends with `break;` or `return;`.
 //   * No `case A | B:` combined case patterns.
-//   * No `hasName("literal")` — always pass `StringView.fromCString(...)`.
+//   * No `hasName("literal")` — always pass `String.fromCString(...)`.
 //   * Recursion depth bounded by `MAX_AST_VISIT_DEPTH` (128).
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind } from "./ast";
 
 export const MAX_AST_VISIT_DEPTH: i32 = 128;
@@ -402,17 +402,17 @@ export function astContainsNode(root: AstNode?, target: AstNode, depth: i32): bo
 // =============================================================================
 
 class CanonUnionMember {
-  key: StringView;
+  key: String;
   ty: AstNode;
   next: CanonUnionMember?;
 }
 
 export function isAstUnionType(ty: AstNode?): bool {
   if (ty == null || ty.kind != NodeKind.TypeNamed) return false;
-  return ty.hasName(StringView.fromCString("__union" as usize));
+  return ty.hasName(String.fromCString("__union" as usize));
 }
 
-function compareKeyViews(a: StringView, b: StringView): i32 {
+function compareKeyViews(a: String, b: String): i32 {
   let aLen = a.len as i32;
   let bLen = b.len as i32;
   let minLen = aLen if aLen < bLen else bLen;
@@ -429,7 +429,7 @@ function compareKeyViews(a: StringView, b: StringView): i32 {
   return 0;
 }
 
-function insertSortedUniqueCanonMember(head: CanonUnionMember?, key: StringView, ty: AstNode): CanonUnionMember {
+function insertSortedUniqueCanonMember(head: CanonUnionMember?, key: String, ty: AstNode): CanonUnionMember {
   let cur = head;
   let prev: CanonUnionMember? = null;
   while (cur != null) {
@@ -508,7 +508,7 @@ export function writeCanonicalAstTypeKey(buf: ByteBuffer, ty: AstNode?, depth: i
   }
 }
 
-export function canonicalAstTypeKey(ty: AstNode?): StringView {
+export function canonicalAstTypeKey(ty: AstNode?): String {
   let b = new ByteBuffer(32);
   writeCanonicalAstTypeKey(b, ty, 0);
   return b.toView();

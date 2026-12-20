@@ -12,12 +12,12 @@ import {
   spmv,
 } from "@modelscript/std/math/sparse";
 
-@no_alloc
+@effects(no_alloc)
 function runSpmvKernel(a: CsrMatrix, x: f64*, y: f64*): void {
   spmv(a, x, y);
 }
 
-@no_alloc
+@effects(no_alloc)
 function runCgKernel(
   a: CsrMatrix,
   b: f64*,
@@ -29,7 +29,7 @@ function runCgKernel(
   return solveCg(a, b, x, scratch, tol, maxIters);
 }
 
-@no_alloc
+@effects(no_alloc)
 function runBiCgStabKernel(
   a: CsrMatrix,
   b: f64*,

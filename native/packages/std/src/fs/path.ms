@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Lexical, `/`-separated path helpers over `StringView` (no filesystem access).
+// Lexical, `/`-separated path helpers over `String` (no filesystem access).
 import { ASCII_DOT, ASCII_SLASH } from "@modelscript/std/text/ascii";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 export class Path {
-  private static lastSeparator(path: StringView): isize {
+  private static lastSeparator(path: String): isize {
     let i = path.len - 1;
     while (i >= 0) {
       if (path.data[i] == ASCII_SLASH) return i;
@@ -15,7 +15,7 @@ export class Path {
   }
 
   // Joins with exactly one `/` between the parts; an absolute `tail` replaces `head`.
-  static join(head: StringView, tail: StringView): StringView {
+  static join(head: String, tail: String): String {
     if (head.len == 0) return tail;
     if (tail.len > 0 && tail.data[0] == ASCII_SLASH) return tail;
     let buffer = new ByteBuffer(head.len + tail.len + 2);
@@ -26,20 +26,20 @@ export class Path {
   }
 
   // Everything before the last `/` (`""` when there is none, `"/"` for a root-level entry).
-  static parent(path: StringView): StringView {
+  static parent(path: String): String {
     let sep = Path.lastSeparator(path);
     if (sep < 0) return path.slice(0, 0);
     if (sep == 0) return path.slice(0, 1);
     return path.slice(0, sep);
   }
 
-  static fileName(path: StringView): StringView {
+  static fileName(path: String): String {
     let sep = Path.lastSeparator(path);
     return path.slice(sep + 1, path.len);
   }
 
   // Extension of the file name without the dot (`""` when absent or for dotfiles).
-  static extension(path: StringView): StringView {
+  static extension(path: String): String {
     let name = Path.fileName(path);
     let i = name.len - 1;
     while (i > 0) {
@@ -49,7 +49,7 @@ export class Path {
     return name.slice(name.len, name.len);
   }
 
-  static isAbsolute(path: StringView): bool {
+  static isAbsolute(path: String): bool {
     return path.len > 0 && path.data[0] == ASCII_SLASH;
   }
 }

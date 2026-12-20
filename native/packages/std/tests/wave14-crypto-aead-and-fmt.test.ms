@@ -15,11 +15,11 @@ import {
   poly1305Mac,
 } from "@modelscript/std/crypto";
 import { fmtFloat, fmtInt, fmtStr, fmtU64 } from "@modelscript/std/fmt";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { assertEqual, assertFalse, assertTrue } from "@modelscript/std/test/assert";
 
-function sv(s: u8*): StringView {
-  return StringView.fromCString(s as usize);
+function sv(s: u8*): String {
+  return String.fromCString(s as usize);
 }
 
 function hexNibble(c: u8): i32 {
@@ -109,7 +109,7 @@ export function test_hkdf_sha256_rfc5869(): i32 {
 
 // ---------- RFC 8439 ChaCha20, Poly1305 & AEAD (0 arena bytes!) ----------
 
-@no_alloc
+@effects(no_alloc)
 function runRfc8439AeadKernel(
   blockKey: u8*,
   blockNonce: u8*,

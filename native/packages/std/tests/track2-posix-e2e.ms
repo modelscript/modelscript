@@ -1,0 +1,349 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Track 2 POSIX + TCP/HTTP loopback end-to-end integration test.
+// Compiled via: msc --emit=c23 --target=posix --shared-memory
+// Linked via:   clang -std=c23 -O2 -pthread -lm
+// Invoked with: <bin> --probe hello-posix <tmpDir> <port>
+// With env:     MS_E2E_ENV=ok42
+import { alloc, arenaInit } from "@modelscript/std/mem/arena";
+import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
+import { Vector } from "@modelscript/std/coll/vector";
+import { printError, printLine } from "@modelscript/std/io";
+import { Atomic } from "@modelscript/std/sync/atomic";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { parseI32 } from "@modelscript/std/text/parse";
+import { String } from "@modelscript/std/text/string";
+import { SocketAddress } from "@modelscript/std/net/address";
+import { TcpListener, TcpStream } from "@modelscript/std/net/tcp";
+import {
+  HttpHeader,
+  HttpResponse,
+  formatHttpResponse,
+  httpGet,
+  httpPost,
+  parseHttpRequest,
+} from "@modelscript/std/http";
+import {
+  POSIX_POLLIN,
+  POSIX_POLLOUT,
+  closeDescriptor,
+  copyArgument,
+  copyEnvironmentEntry,
+  countArguments,
+  countEnvironmentEntries,
+  openDirectory,
+  pollDescriptor,
+  readDirectoryRaw,
+  resolveIpv4,
+  spawnProcess,
+  waitProcess,
+} from "@modelscript/std/sys/pal/posix/index";
+
+function fail(code: i32, msg: String): i32 {
+  printError(msg.data as usize, msg.len as usize);
+  printError("\n" as usize, 1);
+  return code;
+}
+
+function readArg(index: i32): String {
+  let buf = alloc(512);
+  let n = copyArgument(index, buf, 512);
+  if (n <= 0) return String.new(0, 0);
+  return String.new(buf, n as isize);
+}
+
+function spawnShellExit(script: String): i32 {
+  let sh: String = "/bin/sh";
+  let dashC: String = "-c";
+  let slots = alloc(24) as u32*;
+  slots[0] = (sh.data as usize) as u32;
+  slots[1] = sh.len as u32;
+  slots[2] = (dashC.data as usize) as u32;
+  slots[3] = dashC.len as u32;
+  slots[4] = (script.data as usize) as u32;
+  slots[5] = script.len as u32;
+  let pid = spawnProcess(sh.data as usize, sh.len as usize, slots as usize, 3);
+  if (pid <= 0) return -1000 + pid;
+  let statusPtr = alloc(4) as i32*;
+  statusPtr[0] = -1;
+  let waited = waitProcess(pid, statusPtr as usize);
+  if (waited != pid) return -2000 + waited;
+  return statusPtr[0];
+}
+
+function hasEnvEntry(expected: String): bool {
+  let n = countEnvironmentEntries();
+  if (n <= 0) return false;
+  let buf = alloc(1024);
+  for (let i = 0; i < n; i += 1) {
+    let len = copyEnvironmentEntry(i, buf, 1024);
+    if (len == (expected.len as i32)) {
+      if (bytesSliceEqual(buf, len, expected.data as usize, expected.len as i32)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+class HttpServerState {
+  port: i32;
+  ready: Atomic<i32>;
+  done: Atomic<i32>;
+  err: Atomic<i32>;
+
+  constructor(port: i32) {
+    this.port = port;
+    this.ready = new Atomic<i32>(0);
+    this.done = new Atomic<i32>(0);
+    this.err = new Atomic<i32>(0);
+  }
+}
+
+function readFullHttpRequest(conn: TcpStream): String {
+  let reqBuf = new ByteBuffer(1024);
+  let chunk = alloc(1024) as u8*;
+  let headerSep: String = "\r\n\r\n";
+  let clKey: String = "Content-Length:";
+  let headerEnd: isize = -1;
+  let expectedBodyLen: isize = 0;
+
+  while (true) {
+    let n = conn.read(chunk, 1024) catch (e) {
+      let _ek = e.kind;
+      break;
+    };
+    if (n <= 0) break;
+    reqBuf.writeBytes(chunk, n as isize);
+    let view = reqBuf.toView();
+    if (headerEnd < 0) {
+      let sep = view.find(headerSep);
+      if (sep >= 0) {
+        headerEnd = sep;
+        let clPos = view.slice(0, headerEnd).find(clKey);
+        if (clPos >= 0) {
+          let after = view.slice(clPos + clKey.len, headerEnd);
+          let lineEnd = after.indexOf(13u8);
+          let rawVal = after.slice(0, lineEnd) if lineEnd >= 0 else after;
+          let trimmed = rawVal.trim();
+          let parsed = parseI32(trimmed) catch 0;
+          if (parsed > 0) expectedBodyLen = parsed as isize;
+        }
+      }
+    }
+    if (headerEnd >= 0 && view.len >= headerEnd + 4 + expectedBodyLen) {
+      break;
+    }
+  }
+  return reqBuf.toView();
+}
+
+function writeAll(conn: TcpStream, data: String): bool {
+  let sent: isize = 0;
+  while (sent < data.len) {
+    let n = conn.write(((data.data as usize) + (sent as usize)) as u8*, (data.len - sent) as usize) catch (e) {
+      let _ek = e.kind;
+      return false;
+    };
+    if (n <= 0) return false;
+    sent += n as isize;
+  }
+  return true;
+}
+
+function signalReady(st: HttpServerState): void {
+  st.ready.store(1);
+  atomicNotify(st.ready.cell, 1);
+}
+
+function signalDone(st: HttpServerState): void {
+  st.done.store(1);
+  atomicNotify(st.done.cell, 1);
+}
+
+function httpServerWorker(arg: usize): void {
+  let st = arg as HttpServerState;
+  let listener = TcpListener.bind(SocketAddress.loopback(st.port)) catch (e) {
+    st.err.store(50 + e.kind);
+    signalReady(st);
+    signalDone(st);
+    return;
+  };
+  signalReady(st);
+  for (let i = 0; i < 2; i += 1) {
+    let conn = listener.accept() catch (e) {
+      st.err.store(100 + e.kind);
+      listener.close() catch (_ce) {};
+      signalDone(st);
+      return;
+    };
+    let rawReq = readFullHttpRequest(conn);
+    let req = parseHttpRequest(rawReq) catch (e) {
+      st.err.store(200 + e.kind);
+      conn.close() catch (_ce) {};
+      listener.close() catch (_ce) {};
+      signalDone(st);
+      return;
+    };
+
+    let statusCode: i32 = 404;
+    let reason: String = "Not Found";
+    let body: String = "not-found";
+    if (req.method.equals("GET") && req.target.equals("/ping")) {
+      statusCode = 200;
+      reason = "OK";
+      body = "hello-get";
+    } else if (req.method.equals("POST") && req.target.equals("/echo")) {
+      statusCode = 200;
+      reason = "OK";
+      body = req.body;
+    }
+
+    let hdrs = new Vector<HttpHeader>(2);
+    hdrs.push(HttpHeader { name: "Content-Type", value: "text/plain" });
+    hdrs.push(HttpHeader { name: "Connection", value: "close" });
+    let wire = formatHttpResponse(HttpResponse {
+      statusCode: statusCode,
+      reason: reason,
+      version: "HTTP/1.1",
+      headers: hdrs,
+      body: body,
+    });
+    if (!writeAll(conn, wire)) {
+      st.err.store(300 + i);
+    }
+    conn.close() catch (_ce) {};
+  }
+  listener.close() catch (_ce) {};
+  signalDone(st);
+}
+
+function waitServerReady(st: HttpServerState): void {
+  while (true) {
+    let cur = st.ready.load();
+    if (cur != 0) break;
+    atomicWait32(st.ready.cell, cur, -1);
+  }
+}
+
+function waitServerDone(st: HttpServerState): void {
+  while (true) {
+    let cur = st.done.load();
+    if (cur != 0) break;
+    atomicWait32(st.done.cell, cur, -1);
+  }
+}
+
+export function main(): i32 {
+  arenaInit(32);
+
+  // 1. CLI arguments
+  let argc = countArguments();
+  if (argc != 4) return fail(10, "FAIL step1: expected 4 CLI args");
+  let arg0 = readArg(0);
+  let arg1 = readArg(1);
+  let tmpDir = readArg(2);
+  let portStr = readArg(3);
+  if (!arg0.equals("--probe")) return fail(11, "FAIL step1: arg0 != --probe");
+  if (!arg1.equals("hello-posix")) return fail(12, "FAIL step1: arg1 != hello-posix");
+  let port = parseI32(portStr) catch -1;
+  if (port <= 0 || port > 65535) return fail(13, "FAIL step1: invalid port arg");
+  printLine("PASS [1/7] CLI arguments verified");
+
+  // 2. Environment variables
+  if (!hasEnvEntry("MS_E2E_ENV=ok42")) return fail(20, "FAIL step2: missing MS_E2E_ENV=ok42");
+  printLine("PASS [2/7] environment entry MS_E2E_ENV=ok42 verified");
+
+  // 3. IPv4 resolution
+  let localhost: String = "127.0.0.1";
+  let ip = resolveIpv4(localhost.data as usize, localhost.len as usize);
+  if (ip != (0x7f000001 as i64)) return fail(30, "FAIL step3: resolveIpv4(127.0.0.1) mismatch");
+  printLine("PASS [3/7] resolveIpv4(127.0.0.1) == 0x7f000001");
+
+  // 4. Process spawn + waitpid
+  let rc0 = spawnShellExit("exit 0");
+  if (rc0 != 0) return fail(40, "FAIL step4: /bin/sh -c 'exit 0' did not return 0");
+  let rc7 = spawnShellExit("exit 7");
+  if (rc7 != 7) return fail(41, "FAIL step4: /bin/sh -c 'exit 7' did not return 7");
+  printLine("PASS [4/7] spawnProcess/waitProcess exit codes 0 and 7 verified");
+
+  // 5. Directory read (readDirectoryRaw)
+  let dirFd = openDirectory(tmpDir.data as usize, tmpDir.len as usize);
+  if (dirFd < 0) return fail(50, "FAIL step5: openDirectory failed");
+  let dirBuf = alloc(4096);
+  let sawAlpha = false;
+  let sawBeta = false;
+  let cookie: i64 = 0 as i64;
+  while (true) {
+    let nread = readDirectoryRaw(dirFd, dirBuf, 4096, cookie);
+    if (nread < 0) {
+      closeDescriptor(dirFd);
+      return fail(51, "FAIL step5: readDirectoryRaw failed");
+    }
+    if (nread == 0) break;
+    let off = 0;
+    while (off + 24 <= nread) {
+      let base = dirBuf + (off as usize);
+      let nextCookie = (base as i64*)[0];
+      let nameLen = ((base + 16) as u32*)[0] as i32;
+      if (off + 24 + nameLen > nread) break;
+      let name = String.new(base + 24, nameLen as isize);
+      if (name.equals("alpha.txt")) sawAlpha = true;
+      if (name.equals("beta.txt")) sawBeta = true;
+      cookie = nextCookie;
+      off += 24 + nameLen;
+    }
+  }
+  closeDescriptor(dirFd);
+  if (!sawAlpha || !sawBeta) return fail(52, "FAIL step5: missing alpha.txt or beta.txt in readDirectoryRaw output");
+  printLine("PASS [5/7] readDirectoryRaw found alpha.txt and beta.txt");
+
+  // 6. poll(2) readiness on stdout descriptor
+  let pollMask = pollDescriptor(1, POSIX_POLLOUT, 100);
+  if (pollMask < 0) return fail(60, "FAIL step6: pollDescriptor(stdout, POLLOUT) returned negative");
+  let pollDirMask = pollDescriptor(0, POSIX_POLLIN | POSIX_POLLOUT, 0);
+  if (pollDirMask < 0) return fail(61, "FAIL step6: pollDescriptor(stdin, POLLIN|POLLOUT, 0) returned negative");
+  printLine("PASS [6/7] pollDescriptor returned non-negative readiness mask");
+
+  // 7. Live loopback TCP + HTTP/1.1 GET & POST round-trip
+  let addr = SocketAddress.loopback(port);
+  let srvState = new HttpServerState(port);
+  let tid = threadSpawn(httpServerWorker, 0, srvState);
+  if (tid <= 0) {
+    return fail(71, "FAIL step7: threadSpawn failed");
+  }
+  waitServerReady(srvState);
+  if (srvState.err.load() != 0) {
+    waitServerDone(srvState);
+    return fail(70, "FAIL step7: TcpListener.bind failed in worker");
+  }
+
+  let hostHdr = `127.0.0.1:${port}`;
+  let getResp = httpGet(addr, hostHdr, "/ping") catch (e) {
+    waitServerDone(srvState);
+    let _ek = e.kind;
+    return fail(72, "FAIL step7: httpGet(/ping) failed");
+  };
+  if (getResp.statusCode != 200 || !getResp.body.equals("hello-get")) {
+    waitServerDone(srvState);
+    return fail(73, "FAIL step7: httpGet(/ping) unexpected status or body");
+  }
+
+  let postBody: String = "echo-payload-99";
+  let postResp = httpPost(addr, hostHdr, "/echo", "text/plain", postBody) catch (e) {
+    waitServerDone(srvState);
+    let _ek = e.kind;
+    return fail(74, "FAIL step7: httpPost(/echo) failed");
+  };
+  if (postResp.statusCode != 200 || !postResp.body.equals(postBody)) {
+    waitServerDone(srvState);
+    return fail(75, "FAIL step7: httpPost(/echo) unexpected status or body");
+  }
+
+  waitServerDone(srvState);
+  if (srvState.err.load() != 0) {
+    return fail(76, "FAIL step7: HTTP server worker recorded an error");
+  }
+  printLine("PASS [7/7] loopback TCP + HTTP/1.1 GET /ping & POST /echo round-trip verified");
+  printLine("ALL POSIX E2E TESTS PASSED (7/7)");
+  return 0;
+}

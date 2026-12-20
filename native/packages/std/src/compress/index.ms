@@ -8,7 +8,7 @@
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 const CRC32_POLY: u32 = 0xEDB88320 as u32;
 const ADLER_MOD: u32 = 65521 as u32;
@@ -21,9 +21,30 @@ const MAX_MATCH: isize = 258;
 const MAX_CHAIN: i32 = 32;
 const MAX_STORED_BLOCK: isize = 65535;
 const MAX_CODE_BITS: i32 = 15;
+export const DEFAULT_MAX_INFLATE_BYTES: isize = 67108864;
+
+let gCrc32Table: u32* = 0 as u32*;
+
+function getCrc32Table(): u32* {
+  if ((gCrc32Table as usize) != 0) return gCrc32Table;
+  let table = alloc(1024) as u32*;
+  for (let n: i32 = 0; n < 256; n += 1) {
+    let c = n as u32;
+    for (let k = 0; k < 8; k += 1) {
+      if ((c & (1 as u32)) != (0 as u32)) {
+        c = (c >> (1 as u32)) ^ CRC32_POLY;
+      } else {
+        c = c >> (1 as u32);
+      }
+    }
+    table[n] = c;
+  }
+  gCrc32Table = table;
+  return table;
+}
 
 function compressErr(kind: i32, msg: u8*): Error {
-  return Error.withMessage(kind, 0, StringView.fromCString(msg as usize));
+  return Error.withMessage(kind, 0, String.fromCString(msg as usize));
 }
 
 function readU16LE(data: u8*, pos: isize): u32 {
@@ -77,19 +98,7 @@ export function crc32(data: u8*, len: isize): u32 {
     return crc ^ (0xFFFFFFFF as u32);
   }
 
-  let table = alloc(1024) as u32*;
-  for (let n: i32 = 0; n < 256; n += 1) {
-    let c = n as u32;
-    for (let k = 0; k < 8; k += 1) {
-      if ((c & (1 as u32)) != (0 as u32)) {
-        c = (c >> (1 as u32)) ^ CRC32_POLY;
-      } else {
-        c = c >> (1 as u32);
-      }
-    }
-    table[n] = c;
-  }
-
+  let table = getCrc32Table();
   for (let i: isize = 0; i < len; i += 1) {
     let idx = ((crc ^ (data[i] as u32)) & (255 as u32)) as isize;
     crc = table[idx] ^ (crc >> (8 as u32));
@@ -97,7 +106,7 @@ export function crc32(data: u8*, len: isize): u32 {
   return crc ^ (0xFFFFFFFF as u32);
 }
 
-export function crc32View(v: StringView): u32 {
+export function crc32View(v: String): u32 {
   return crc32(v.data, v.len);
 }
 
@@ -553,10 +562,13 @@ class HuffmanTable {
   }
 }
 
-function decodeHuffmanBlock(br: BitReader, litTree: HuffmanTable, distTree: HuffmanTable, out: ByteBuffer): void throws Error {
+function decodeHuffmanBlock(br: BitReader, litTree: HuffmanTable, distTree: HuffmanTable, out: ByteBuffer, maxOutputBytes: isize): void throws Error {
   while (true) {
     let sym = litTree.decode(br);
     if (sym < 256) {
+      if (out.len + 1 > maxOutputBytes) {
+        throw compressErr(ErrorKind.OutOfBounds, "deflate: decompressed output exceeds limit" as u8*);
+      }
       out.writeByte(sym);
     } else if (sym == 256) {
       break;
@@ -576,6 +588,9 @@ function decodeHuffmanBlock(br: BitReader, litTree: HuffmanTable, distTree: Huff
       if (matchDist <= 0 || matchDist > out.len) {
         throw compressErr(ErrorKind.InvalidInput, "deflate: distance exceeds output window" as u8*);
       }
+      if (out.len + matchLen > maxOutputBytes) {
+        throw compressErr(ErrorKind.OutOfBounds, "deflate: decompressed output exceeds limit" as u8*);
+      }
 
       out.ensure(matchLen);
       for (let i: isize = 0; i < matchLen; i += 1) {
@@ -590,9 +605,10 @@ function decodeHuffmanBlock(br: BitReader, litTree: HuffmanTable, distTree: Huff
   }
 }
 
-// Full RFC 1951 INFLATE decoder (stored, fixed Huffman, and dynamic Huffman blocks).
-export function inflateRaw(data: u8*, len: isize): ByteBuffer throws Error {
+// Full RFC 1951 INFLATE decoder (stored, fixed Huffman, and dynamic Huffman blocks) with output size cap.
+export function inflateRawWithLimit(data: u8*, len: isize, maxOutputBytes: isize): ByteBuffer throws Error {
   if (len < 0) throw compressErr(ErrorKind.InvalidInput, "deflate: negative input length" as u8*);
+  if (maxOutputBytes < 0) throw compressErr(ErrorKind.InvalidInput, "deflate: negative output limit" as u8*);
   if ((data as usize) == 0 || len == 0) {
     throw compressErr(ErrorKind.UnexpectedEof, "deflate: empty input stream" as u8*);
   }
@@ -600,6 +616,7 @@ export function inflateRaw(data: u8*, len: isize): ByteBuffer throws Error {
   let br = new BitReader(data, len);
   let outCap = len * 2;
   if (outCap < 64) outCap = 64;
+  if (outCap > maxOutputBytes && maxOutputBytes > 0) outCap = maxOutputBytes;
   let out = new ByteBuffer(outCap);
 
   let litLengths = alloc(320 * 4) as i32*;
@@ -622,6 +639,9 @@ export function inflateRaw(data: u8*, len: isize): ByteBuffer throws Error {
       if ((bLen ^ (0xFFFF as u32)) != bNLen) {
         throw compressErr(ErrorKind.InvalidInput, "deflate: stored block length mismatch" as u8*);
       }
+      if (out.len + (bLen as isize) > maxOutputBytes) {
+        throw compressErr(ErrorKind.OutOfBounds, "deflate: decompressed output exceeds limit" as u8*);
+      }
       br.readAlignedBytes(out, bLen as isize);
     } else if (btype == 1) {
       for (let i = 0; i <= 143; i += 1) litLengths[i] = 8;
@@ -631,7 +651,7 @@ export function inflateRaw(data: u8*, len: isize): ByteBuffer throws Error {
       for (let i = 0; i < 32; i += 1) distLengths[i] = 5;
       litTree.build(litLengths, 288);
       distTree.build(distLengths, 32);
-      decodeHuffmanBlock(br, litTree, distTree, out);
+      decodeHuffmanBlock(br, litTree, distTree, out, maxOutputBytes);
     } else if (btype == 2) {
       let hlit = (br.readBits(5) as i32) + 257;
       let hdist = (br.readBits(5) as i32) + 1;
@@ -688,13 +708,18 @@ export function inflateRaw(data: u8*, len: isize): ByteBuffer throws Error {
       for (let i = 0; i < hdist; i += 1) distLengths[i] = allLengths[hlit + i];
       litTree.build(litLengths, hlit);
       distTree.build(distLengths, hdist);
-      decodeHuffmanBlock(br, litTree, distTree, out);
+      decodeHuffmanBlock(br, litTree, distTree, out, maxOutputBytes);
     } else {
       throw compressErr(ErrorKind.InvalidInput, "deflate: invalid block type 3" as u8*);
     }
   }
 
   return out;
+}
+
+// Full RFC 1951 INFLATE decoder (stored, fixed Huffman, and dynamic Huffman blocks).
+export function inflateRaw(data: u8*, len: isize): ByteBuffer throws Error {
+  return inflateRawWithLimit(data, len, DEFAULT_MAX_INFLATE_BYTES);
 }
 
 // RFC 1952 gzip compression.
@@ -718,8 +743,8 @@ export function gzipCompress(data: u8*, len: isize): ByteBuffer {
   return out;
 }
 
-// RFC 1952 gzip decompression with header flag handling and CRC32/ISIZE validation.
-export function gzipDecompress(data: u8*, len: isize): ByteBuffer throws Error {
+// RFC 1952 gzip decompression with header flag handling, output limit, and CRC32/ISIZE validation.
+export function gzipDecompressWithLimit(data: u8*, len: isize, maxOutputBytes: isize): ByteBuffer throws Error {
   if ((data as usize) == 0 || len < 18) {
     throw compressErr(ErrorKind.UnexpectedEof, "gzip: input too short" as u8*);
   }
@@ -785,7 +810,7 @@ export function gzipDecompress(data: u8*, len: isize): ByteBuffer throws Error {
     throw compressErr(ErrorKind.UnexpectedEof, "gzip: missing deflate payload" as u8*);
   }
 
-  let out = inflateRaw((data as usize + pos as usize) as u8*, payloadEnd - pos);
+  let out = inflateRawWithLimit((data as usize + pos as usize) as u8*, payloadEnd - pos, maxOutputBytes);
 
   let expectedCrc = readU32LE(data, payloadEnd);
   let expectedSize = readU32LE(data, payloadEnd + 4);
@@ -800,4 +825,8 @@ export function gzipDecompress(data: u8*, len: isize): ByteBuffer throws Error {
   }
 
   return out;
+}
+
+export function gzipDecompress(data: u8*, len: isize): ByteBuffer throws Error {
+  return gzipDecompressWithLimit(data, len, DEFAULT_MAX_INFLATE_BYTES);
 }

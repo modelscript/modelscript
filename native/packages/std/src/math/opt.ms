@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Zero-allocation numerical optimization: 1D Golden Section & Brent minimization,
 // Nelder-Mead simplex, dense BFGS, and limited-memory L-BFGS (Nocedal two-loop recursion).
-// All functions are `@no_alloc` and bare-metal safe.
+// All functions are `@effects(no_alloc)` and bare-metal safe.
 import { abs, isNaN, max, sqrt } from "@modelscript/std/core/math";
 
 const F64_EPS: f64 = 2.220446049250313e-16;
@@ -38,13 +38,11 @@ export struct MultiOptResult {
   converged: bool;
 }
 
-@no_alloc
 function isFiniteF64(x: f64): bool {
   let inf = 1.0 / 0.0;
   return x == x && x > -inf && x < inf;
 }
 
-@no_alloc
 function vecDot(a: f64*, b: f64*, n: isize): f64 {
   let sum = 0.0;
   for (let i: isize = 0; i < n; i += 1) {
@@ -53,7 +51,6 @@ function vecDot(a: f64*, b: f64*, n: isize): f64 {
   return sum;
 }
 
-@no_alloc
 function vecNorm(a: f64*, n: isize): f64 {
   let maxAbs = 0.0;
   for (let i: isize = 0; i < n; i += 1) {
@@ -71,14 +68,12 @@ function vecNorm(a: f64*, n: isize): f64 {
   return maxAbs * sqrt(sumSq);
 }
 
-@no_alloc
 function vecCopy(dst: f64*, src: f64*, n: isize): void {
   for (let i: isize = 0; i < n; i += 1) {
     dst[i] = src[i];
   }
 }
 
-@no_alloc
 function setIdentity(h: f64*, n: isize): void {
   for (let i: isize = 0; i < n; i += 1) {
     let row = i * n;
@@ -88,7 +83,6 @@ function setIdentity(h: f64*, n: isize): void {
   }
 }
 
-@no_alloc
 function setScaledIdentity(h: f64*, scale: f64, n: isize): void {
   for (let i: isize = 0; i < n; i += 1) {
     let row = i * n;
@@ -100,7 +94,6 @@ function setScaledIdentity(h: f64*, scale: f64, n: isize): void {
 
 // 1D Golden-section minimization of unimodal `f(x, ctx)` on bracket [a, b].
 // Swaps bounds if `a > b`. Returns `converged = false` for invalid bounds, `tol <= 0`, or `maxIter <= 0`.
-@no_alloc
 export function goldenSectionMin(
   f: (f64, usize) => f64,
   ctx: usize,
@@ -173,7 +166,6 @@ export function goldenSectionMin(
 
 // 1D Brent minimization combining parabolic interpolation with golden-section safeguard.
 // Swaps bounds if `a > b`. Superlinear convergence on smooth unimodal functions.
-@no_alloc
 export function brentMin1D(
   f: (f64, usize) => f64,
   ctx: usize,
@@ -294,7 +286,6 @@ export function brentMin1D(
 //   `scratchWork` length >= `4 * n` (`centroid, xr, xe, xc`)
 // Uses `xOut[0..n]` as initial guess and writes the best vertex back into `xOut`.
 // `MultiOptResult.gradNorm` reports the final simplex L-infinity parameter radius.
-@no_alloc
 export function nelderMead(
   f: (f64*, isize, usize) => f64,
   ctx: usize,
@@ -504,7 +495,6 @@ export function nelderMead(
 //   `hWork` length >= `n * n` (inverse Hessian approximation, initialized to identity)
 //   `work` length >= `6 * n` (`g, gNew, p, s, y, hy`)
 // Uses `xOut[0..n]` as initial guess and updates it in place.
-@no_alloc
 export function bfgsMinimize(
   fg: (f64*, f64*, isize, usize) => f64,
   ctx: usize,
@@ -682,7 +672,6 @@ export function bfgsMinimize(
 //   `work` length >= `2 * m * n + 2 * m + 5 * n`
 //   (`sHist[m*n], yHist[m*n], rho[m], alpha[m], g[n], gNew[n], p[n], q[n], xTry[n]`)
 // Uses `xOut[0..n]` as initial guess and updates it in place.
-@no_alloc
 export function lbfgsMinimize(
   fg: (f64*, f64*, isize, usize) => f64,
   ctx: usize,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Wait-free bounded single-producer single-consumer ring buffer (`SpscRing<T>`).
 // Power-of-two capacity with inline atomic `head` and `tail` indices separated by cache-line
-// padding to reduce false sharing. Zero locks; all operations are `@no_block`.
+// padding to reduce false sharing. Zero locks; all operations are `@effects(no_block)`.
 import { alloc } from "@modelscript/std/mem/arena";
 
 function nextPow2(n: isize): isize {
@@ -62,33 +62,33 @@ export class SpscRing<T> {
     atomicStore(&this.head, 0, 0);
   }
 
-  @no_block
+  @effects(no_block)
   capacity(): isize {
     return this.cap;
   }
 
-  @no_block
+  @effects(no_block)
   len(): isize {
     let tail = atomicLoad(&this.tail, 0);
     let head = atomicLoad(&this.head, 0);
     return ((tail - head) as u32) as isize;
   }
 
-  @no_block
+  @effects(no_block)
   isEmpty(): bool {
     let head = atomicLoad(&this.head, 0);
     let tail = atomicLoad(&this.tail, 0);
     return head == tail;
   }
 
-  @no_block
+  @effects(no_block)
   isFull(): bool {
     let tail = atomicLoad(&this.tail, 0);
     let head = atomicLoad(&this.head, 0);
     return ((tail - head) as u32) >= (this.cap as u32);
   }
 
-  @no_block
+  @effects(no_block)
   tryPush(val: T): bool {
     let tail = atomicLoad(&this.tail, 0);
     let head = atomicLoad(&this.head, 0);
@@ -99,7 +99,7 @@ export class SpscRing<T> {
     return true;
   }
 
-  @no_block
+  @effects(no_block)
   tryPop(): T? {
     let head = atomicLoad(&this.head, 0);
     let tail = atomicLoad(&this.tail, 0);

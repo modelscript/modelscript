@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Arena-backed growable generic vector (`Vector<T>`). `len` / `cap` / indices are `isize`.
 // Indexed access is bounds-checked and panics; use `getUnchecked` / `setUnchecked` on hot paths.
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { Allocator } from "@modelscript/std/mem/allocator";
 import { Heap } from "@modelscript/std/mem/heap";
 import { rcHasDtor, rcRetain, rcRelease, rcStrongCount } from "@modelscript/std/mem/rc";
 import { copyBytes, moveBytes } from "@modelscript/std/mem/bytes";
@@ -29,6 +30,7 @@ function initVectorHeap<T>(v: Vector<T>, cap: isize): Vector<T> {
   v.elemOwner = ElemOwner.None;
   v.elemDtor = null;
   v.backingHeap = true;
+  v.allocator = null;
   return v;
 }
 
@@ -39,6 +41,7 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
   elemOwner: ElemOwner;
   elemDtor: ((usize) => void)?;
   backingHeap: bool;
+  allocator: Allocator?;
 
   constructor(initCap: isize = 8) {
     if (initCap == -1) {
@@ -48,6 +51,7 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
       this.elemOwner = ElemOwner.None;
       this.elemDtor = null;
       this.backingHeap = true;
+      this.allocator = null;
       return;
     }
     let cap = initCap;
@@ -59,6 +63,7 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
     this.elemOwner = ElemOwner.None;
     this.elemDtor = null;
     this.backingHeap = false;
+    this.allocator = null;
   }
 
   // Construct a vector whose header and backing buffer live on the TLSF `Heap` (0 arena bytes).
@@ -69,16 +74,38 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
     return initVectorHeap<T>(new<Heap> Vector<T>(-1), cap);
   }
 
+  // Construct a vector whose backing buffer is allocated and freed via `allocator`.
+  static withAllocator(allocator: Allocator, initCap: isize = 8): Vector<T> {
+    let cap = initCap;
+    if (cap < 8) cap = 8;
+    let v = new Vector<T>(-1);
+    let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
+    v.allocator = allocator;
+    v.backingHeap = false;
+    v.data = allocator.allocate((cap * esz) as usize) as T*;
+    v.len = 0;
+    v.cap = cap;
+    v.elemOwner = ElemOwner.None;
+    v.elemDtor = null;
+    return v;
+  }
+
   // Migrate backing buffer storage to the TLSF `Heap` so growth frees old buffers and `destructor()` reclaims it.
   useHeapBacking(): void {
     if (this.backingHeap) return;
     let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
     let cap = this.cap;
     if (cap < 8) cap = 8;
+    let oldData = this.data;
     let next = Heap.allocate(cap * esz) as T*;
-    if (this.len > 0 && (this.data as usize) != 0) {
-      copyBytes(next as usize, this.data as usize, this.len * esz);
+    if (this.len > 0 && (oldData as usize) != 0) {
+      copyBytes(next as usize, oldData as usize, this.len * esz);
     }
+    let oldAlloc = this.allocator;
+    if (oldAlloc != null && (oldData as usize) != 0) {
+      oldAlloc.free(oldData as usize);
+    }
+    this.allocator = null;
     this.data = next;
     this.cap = cap;
     this.backingHeap = true;
@@ -145,6 +172,16 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
     } else if (this.elemDtor != null) {
       this.clear();
     }
+    let customAlloc = this.allocator;
+    if (customAlloc != null) {
+      if ((this.data as usize) != 0) {
+        customAlloc.free(this.data as usize);
+        this.data = 0 as T*;
+        this.len = 0;
+        this.cap = 0;
+      }
+      return;
+    }
     if (this.backingHeap && (this.data as usize) != 0) {
       Heap.deallocate(this.data as usize);
       this.data = 0 as T*;
@@ -158,6 +195,20 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
     if (this.len + extra <= this.cap) return;
     let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
     let newCap = growCapacity(this.cap as usize, (this.len + extra) as usize, 8) as isize;
+    let customAlloc = this.allocator;
+    if (customAlloc != null) {
+      let oldData = this.data;
+      let next = customAlloc.allocate((newCap * esz) as usize) as T*;
+      if (this.len > 0 && (oldData as usize) != 0) {
+        copyBytes(next as usize, oldData as usize, (this.len * esz) as usize);
+      }
+      if ((oldData as usize) != 0) {
+        customAlloc.free(oldData as usize);
+      }
+      this.data = next;
+      this.cap = newCap;
+      return;
+    }
     if (this.backingHeap) {
       let oldData = this.data;
       let next = Heap.allocate(newCap * esz) as T*;
@@ -175,6 +226,13 @@ export class Vector<T> implements Iterable<T, VectorIter<T>> {
     copyBytes(next as usize, this.data as usize, this.len * esz);
     this.data = next;
     this.cap = newCap;
+  }
+
+  remainingCapacity(): isize {
+    ensure result >= 0;
+    let rem = this.cap - this.len;
+    if (rem < 0) return 0;
+    return rem;
   }
 
   push(val: T): void {
@@ -428,6 +486,15 @@ export class VectorIter<T> implements Iterator<T> {
   }
 }
 
+// Clamps `idx` into `[0, len - 1]` for non-empty sequences.
+export function clampIndex(idx: isize, len: isize): isize {
+  require len > 0;
+  ensure result >= 0 && result < len;
+  if (idx < 0) return 0;
+  if (idx >= len) return len - 1;
+  return idx;
+}
+
 // Returns a new vector formed by applying `f` to each element of `src`.
 export function mapVector<T, U>(src: Vector<T>, f: (T) => U): Vector<U> rethrows {
   let out: Vector<U> = new Vector<U>(src.len);
@@ -448,11 +515,14 @@ export function foldVector<T, U>(src: Vector<T>, init: U, f: (U, T) => U): U ret
 
 // Stable merge sort in ascending order using `<` (for ordered primitives).
 // Free function rather than a method so `Vector<T>` can hold non-ordered types like structs and classes.
+@alloc(ManualScratch)
 export function sortVector<T>(v: Vector<T>): void {
   if (v.len < 2) return;
   let esz: usize = (sizeof(usize) as usize) if comptimeIsRefType<T>() else (sizeof(T) as usize);
-  let scratch = alloc((v.len as usize) * esz) as T*;
+  let mark = scratchMark();
+  let scratch = scratchAlloc((v.len as usize) * esz) as T*;
   mergeSortRange<T>(v.data, scratch, 0, v.len);
+  scratchReset(mark);
 }
 
 // Index of `val` in a vector sorted ascending, or -1 (for ordered primitives).

@@ -53,6 +53,7 @@ export {
   regionExit,
 } from "./region";
 export {
+  alignUpUsize,
   bytesEqual,
   bytesSliceEqual,
   compareBytes,
@@ -60,8 +61,9 @@ export {
   cStringLength,
   fillBytes,
   findByte,
+  isValidSliceRange,
   moveBytes,
   swapBytes,
   zeroBytes,
 } from "./bytes";
-export { Allocator } from "./allocator";
+export { Allocator, ArenaAllocator, CountingAllocator, ScratchAllocator } from "./allocator";

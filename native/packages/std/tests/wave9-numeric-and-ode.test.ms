@@ -89,7 +89,7 @@ function lvInvariant(prey: f64, pred: f64): f64 {
   return LV_DELTA * prey - LV_GAMMA * log(prey) + LV_BETA * pred - LV_ALPHA * log(pred);
 }
 
-@no_alloc
+@effects(no_alloc)
 function runRootFindingKernel(
   fnCubic: (f64) => f64,
   dfnCubic: (f64) => f64,
@@ -137,7 +137,7 @@ function runRootFindingKernel(
 
 export function test_root_finding_no_alloc(): i32 {
   arenaInit(4);
-  // Pre-wrap top-level function callbacks outside the @no_alloc region.
+  // Pre-wrap top-level function callbacks outside the @effects(no_alloc) region.
   let fnCubic: (f64) => f64 = fCubic;
   let dfnCubic: (f64) => f64 = dfCubic;
   let fnDottie: (f64) => f64 = fDottie;
@@ -153,7 +153,7 @@ export function test_root_finding_no_alloc(): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runQuadratureKernel(fnSin: (f64) => f64, fnPow8: (f64) => f64): i32 {
   // integral_0^pi sin(x) dx = 2
   let sSin = simpson(fnSin, 0.0, PI, 1201); // odd n rounds up to 1202 (error ~5.2e-13 < 1e-12)
@@ -194,7 +194,7 @@ export function test_quadrature_no_alloc(): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runInterpAndLuKernel(
   xs: f64*,
   ys: f64*,
@@ -275,7 +275,7 @@ export function test_interp_and_lu_no_alloc(): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runOdeKernels(
   fnDecay: (f64, f64*, f64*) => void,
   fnHarmonic: (f64, f64*, f64*) => void,

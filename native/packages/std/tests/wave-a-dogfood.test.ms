@@ -2,12 +2,12 @@
 // Wave A dogfooding test across `@modelscript/std`:
 // - Default interface methods on `InputStream` / `OutputStream` with implicit `throws` propagation & `try { } catch`
 // - `rethrows` on `Vector.map`, `Deque.map`, `HashMap.forEach`, `HashSet.forEach`
-// - `StringView` literals, `b"..."` byte slices, `Vector.asSlice()`, `for (x in slice)`, `|>`, `..=`
+// - `String` literals, `b"..."` byte slices, `Vector.asSlice()`, `for (x in slice)`, `|>`, `..=`
 // - `static` factory methods on `SocketAddress` and `Instant`
 import { arenaInit } from "@modelscript/std/mem/arena";
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { parseI32 } from "@modelscript/std/text/parse";
 import { InputStream, OutputStream } from "@modelscript/std/io/stream";
 import { BufferOutputStream, SliceInputStream } from "@modelscript/std/io/memory";
@@ -17,7 +17,7 @@ import { SocketAddress } from "@modelscript/std/net/address";
 import { Instant } from "@modelscript/std/sys/time";
 import { assertEqual, assertTrue } from "@modelscript/std/test/assert";
 
-function writeGreetingAndReadBack(): StringView throws Error {
+function writeGreetingAndReadBack(): String throws Error {
   let buf = new ByteBuffer(16);
   let out: OutputStream = new BufferOutputStream(buf);
   out.writeView("hello");
@@ -28,12 +28,12 @@ function writeGreetingAndReadBack(): StringView throws Error {
   return inp.readToEnd();
 }
 
-function parseVectorStrict(items: Vector<StringView>): Vector<i32> throws Error {
-  return items.map<i32>((s: StringView) => parseI32(s));
+function parseVectorStrict(items: Vector<String>): Vector<i32> throws Error {
+  return items.map<i32>((s: String) => parseI32(s));
 }
 
-function parseDequeStrict(items: Deque<StringView>): Deque<i32> throws Error {
-  return items.map<i32>((s: StringView) => parseI32(s));
+function parseDequeStrict(items: Deque<String>): Deque<i32> throws Error {
+  return items.map<i32>((s: String) => parseI32(s));
 }
 
 function addOne(x: i32): i32 {
@@ -46,7 +46,7 @@ function mulBy(x: i32, factor: i32): i32 {
 
 export function test_stream_default_methods_and_try_catch(): i32 {
   arenaInit(16);
-  let got: StringView = "";
+  let got: String = "";
   let caught = false;
   try {
     got = writeGreetingAndReadBack();
@@ -78,11 +78,11 @@ export function test_vector_and_deque_rethrows(): i32 {
   arenaInit(16);
 
   // Pure lambda on Vector.map requires no `catch` or `throws`
-  let words: Vector<StringView> = new Vector<StringView>(4);
+  let words: Vector<String> = new Vector<String>(4);
   words.push("10");
   words.push("20");
   words.push("30");
-  let lengths = words.map<isize>((s: StringView) => s.len);
+  let lengths = words.map<isize>((s: String) => s.len);
   if (assertEqual(lengths.len, 3 as isize) != 0) return 1;
   if (assertEqual(lengths.get(0), 2 as isize) != 0) return 2;
 
@@ -92,7 +92,7 @@ export function test_vector_and_deque_rethrows(): i32 {
   if (assertEqual(parsed.get(0) + parsed.get(1) + parsed.get(2), 60) != 0) return 5;
 
   // Throwing lambda — error path + inline `catch` fallback
-  let badWords: Vector<StringView> = new Vector<StringView>(4);
+  let badWords: Vector<String> = new Vector<String>(4);
   badWords.push("42");
   badWords.push("not-a-number");
   let errKind = 0;
@@ -104,15 +104,15 @@ export function test_vector_and_deque_rethrows(): i32 {
   if (assertEqual(errKind, ErrorKind.InvalidInput as i32) != 0) return 6;
 
   // Inline `catch` fallback inside pure lambda
-  let safeParsed = badWords.map<i32>((s: StringView) => parseI32(s) catch -1);
+  let safeParsed = badWords.map<i32>((s: String) => parseI32(s) catch -1);
   if (assertEqual(safeParsed.get(0), 42) != 0) return 7;
   if (assertEqual(safeParsed.get(1), -1) != 0) return 8;
 
   // Deque.map with `rethrows` (pure and throwing)
-  let dq: Deque<StringView> = new Deque<StringView>(4);
+  let dq: Deque<String> = new Deque<String>(4);
   dq.pushBack("7");
   dq.pushBack("8");
-  let dqLens = dq.map<isize>((s: StringView) => s.len);
+  let dqLens = dq.map<isize>((s: String) => s.len);
   if (assertEqual(dqLens.get(0) + dqLens.get(1), 2 as isize) != 0) return 9;
 
   let dqNums = parseDequeStrict(dq) catch (e) { return 10; };

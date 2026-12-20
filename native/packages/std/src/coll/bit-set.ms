@@ -1,9 +1,31 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Fixed-capacity packed bitset (`BitSet`) backed by 64-bit words (`u64*`).
-// All bit queries, mutations, SWAR popcount, word-skipping scans, and bulk bitwise ops are `@no_alloc`.
+// All bit queries, mutations, SWAR popcount, word-skipping scans, and bulk bitwise ops are `@effects(no_alloc)`.
 import { alloc } from "@modelscript/std/mem/arena";
 import { Heap } from "@modelscript/std/mem/heap";
 import { zeroBytes } from "@modelscript/std/mem/bytes";
+
+// Statically verified word count needed to pack `numBits` bits into 64-bit words.
+export function bitsetWordCount(numBits: isize): isize {
+  require numBits >= 0;
+  ensure result >= 0;
+  if (numBits == 0) return 0;
+  return (numBits - 1) / 64 + 1;
+}
+
+// Statically verified 64-bit word index containing `bit`.
+export function bitsetWordIndex(bit: isize): isize {
+  require bit >= 0;
+  ensure result >= 0;
+  return bit / 64;
+}
+
+// Statically verified bit shift within a 64-bit word for `bit`.
+export function bitsetBitShift(bit: isize): isize {
+  require bit >= 0;
+  ensure result >= 0 && result < 64;
+  return bit % 64;
+}
 
 // SWAR popcount constants for 64-bit words.
 const SWAR_M1: u64 = 6148914691236517205 as u64;  // 0x5555555555555555
@@ -11,7 +33,6 @@ const SWAR_M2: u64 = 3689348814741910323 as u64;  // 0x3333333333333333
 const SWAR_M4: u64 = 1085102592571150095 as u64;  // 0x0f0f0f0f0f0f0f0f
 const SWAR_H01: u64 = 72340172838076673 as u64;   // 0x0101010101010101
 
-@no_alloc
 function popcountU64(v: u64): isize {
   let x = v - ((v >> (1 as u64)) & SWAR_M1);
   x = (x & SWAR_M2) + ((x >> (2 as u64)) & SWAR_M2);
@@ -19,7 +40,6 @@ function popcountU64(v: u64): isize {
   return ((x * SWAR_H01) >> (56 as u64)) as isize;
 }
 
-@no_alloc
 function ctzU64(v: u64): isize {
   if (v == (0 as u64)) return 64;
   let n: isize = 0;
@@ -109,7 +129,6 @@ export class BitSet {
     }
   }
 
-  @no_alloc
   private maskTail(): void {
     let tail: isize = this.bitCapacity & 63;
     if (tail != 0 && this.wordCount > 0) {
@@ -119,7 +138,6 @@ export class BitSet {
     }
   }
 
-  @no_alloc
   test(bit: isize): bool {
     if (bit < 0 || bit >= this.bitCapacity) return false;
     let wi = bit >> 6;
@@ -127,7 +145,13 @@ export class BitSet {
     return (this.words[wi] & mask) != (0 as u64);
   }
 
-  @no_alloc
+  testUnchecked(bit: isize): bool {
+    require bit >= 0 && bit < this.bitCapacity;
+    let wi = bit >> 6;
+    let mask = (1 as u64) << ((bit & 63) as u64);
+    return (this.words[wi] & mask) != (0 as u64);
+  }
+
   set(bit: isize): void {
     if (bit < 0 || bit >= this.bitCapacity) return;
     let wi = bit >> 6;
@@ -135,7 +159,13 @@ export class BitSet {
     this.words[wi] = this.words[wi] | mask;
   }
 
-  @no_alloc
+  setUnchecked(bit: isize): void {
+    require bit >= 0 && bit < this.bitCapacity;
+    let wi = bit >> 6;
+    let mask = (1 as u64) << ((bit & 63) as u64);
+    this.words[wi] = this.words[wi] | mask;
+  }
+
   clear(bit: isize): void {
     if (bit < 0 || bit >= this.bitCapacity) return;
     let wi = bit >> 6;
@@ -143,7 +173,6 @@ export class BitSet {
     this.words[wi] = this.words[wi] & ~mask;
   }
 
-  @no_alloc
   toggle(bit: isize): void {
     if (bit < 0 || bit >= this.bitCapacity) return;
     let wi = bit >> 6;
@@ -151,7 +180,6 @@ export class BitSet {
     this.words[wi] = this.words[wi] ^ mask;
   }
 
-  @no_alloc
   clearAll(): void {
     let z: u64 = 0 as u64;
     for (let i: isize = 0; i < this.wordCount; i += 1) {
@@ -159,7 +187,6 @@ export class BitSet {
     }
   }
 
-  @no_alloc
   setAll(): void {
     if (this.bitCapacity <= 0 || this.wordCount <= 0) return;
     let ones: u64 = ~(0 as u64);
@@ -175,7 +202,6 @@ export class BitSet {
     }
   }
 
-  @no_alloc
   countOnes(): isize {
     ensure result >= 0;
     let total: isize = 0;
@@ -188,7 +214,6 @@ export class BitSet {
     return total;
   }
 
-  @no_alloc
   nextSetBit(fromBit: isize): isize {
     if (this.bitCapacity <= 0) return -1;
     let start: isize = fromBit if fromBit > 0 else 0;
@@ -213,7 +238,6 @@ export class BitSet {
     return -1;
   }
 
-  @no_alloc
   unionInPlace(other: BitSet): void {
     let n = this.wordCount if this.wordCount < other.wordCount else other.wordCount;
     for (let i: isize = 0; i < n; i += 1) {
@@ -222,7 +246,6 @@ export class BitSet {
     this.maskTail();
   }
 
-  @no_alloc
   intersectInPlace(other: BitSet): void {
     let n = this.wordCount if this.wordCount < other.wordCount else other.wordCount;
     for (let i: isize = 0; i < n; i += 1) {
@@ -234,7 +257,6 @@ export class BitSet {
     }
   }
 
-  @no_alloc
   differenceInPlace(other: BitSet): void {
     let n = this.wordCount if this.wordCount < other.wordCount else other.wordCount;
     for (let i: isize = 0; i < n; i += 1) {
@@ -242,7 +264,6 @@ export class BitSet {
     }
   }
 
-  @no_alloc
   equals(other: BitSet): bool {
     let n = this.wordCount if this.wordCount < other.wordCount else other.wordCount;
     for (let i: isize = 0; i < n; i += 1) {

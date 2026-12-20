@@ -3,7 +3,7 @@
 import { ErrorKind } from "@modelscript/std/core/error";
 import { arenaAllocatedBytes, arenaInit } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { assertNearF64 } from "@modelscript/std/test/assert";
 import {
   JsonQueryKind,
@@ -17,17 +17,17 @@ import {
   jsonQuerySumF64,
 } from "@modelscript/std/json/query";
 
-function sv(cstr: u8*): StringView {
-  return StringView.fromCString(cstr as usize);
+function sv(cstr: u8*): String {
+  return String.fromCString(cstr as usize);
 }
 
-function storeDoc(): StringView {
+function storeDoc(): String {
   return sv(
     "{\"store\":{\"name\":\"BookHouse\",\"books\":[{\"title\":\"Dune\",\"price\":12.5},{\"title\":\"Solaris\",\"price\":15.0},{\"title\":\"Neuromancer\",\"price\":19.75}]},\"flags\":{\"active\":true,\"disabled\":false,\"empty\":null},\"count\":42,\"big\":9007199254740993}" as u8*,
   );
 }
 
-function ordersDoc(): StringView {
+function ordersDoc(): String {
   return sv(
     "{\"orders\":[{\"customer\":\"alice\",\"items\":[{\"sku\":\"a1\",\"price\":10.5},{\"sku\":\"a2\",\"price\":4.25}]},{\"customer\":\"bob\",\"items\":[{\"sku\":\"b1\",\"price\":7.0}]},{\"customer\":\"carol\",\"items\":[{\"sku\":\"c1\",\"price\":1.5},{\"sku\":\"c2\",\"price\":2.75},{\"sku\":\"c3\",\"price\":3.0}]}]}" as u8*,
   );
@@ -104,7 +104,7 @@ export function test_json_query_nested_lookups(): i32 {
   if (!allRootNames.get(0).equals(sv("first" as u8*))) return 43;
   if (!allRootNames.get(1).equals(sv("second" as u8*))) return 44;
 
-  // Zero-copy guarantee: returned StringView points strictly inside input buffer.
+  // Zero-copy guarantee: returned String points strictly inside input buffer.
   let baseAddr = doc.data as usize;
   let endAddr = baseAddr + (doc.len as usize);
   let sliceAddr = name.data as usize;
@@ -246,7 +246,7 @@ export function test_json_query_errors(): i32 {
   return 0;
 }
 
-function buildItemsPayload(n: i32): StringView {
+function buildItemsPayload(n: i32): String {
   let buf = new ByteBuffer((n as isize) * 48 + 32);
   buf.writeString("{\"items\":[" as u8*);
   for (let i = 0; i < n; i += 1) {

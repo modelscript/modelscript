@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Zero-allocation SIMD descriptive statistics over contiguous `f64` buffers.
-// All functions are `@no_alloc` and bare-metal safe.
+// All functions are `@effects(no_alloc)` and bare-metal safe.
 import { max, min, sqrt } from "@modelscript/std/core/math";
 
 export struct MinMax {
@@ -15,7 +15,6 @@ export struct LinRegResult {
 }
 
 // 2-wide `f64x2` SIMD sum over `data[0..n]` with scalar tail.
-@no_alloc
 export function sumF64(data: f64*, n: isize): f64 {
   if (n <= 0) return 0.0;
   let i: isize = 0;
@@ -33,13 +32,11 @@ export function sumF64(data: f64*, n: isize): f64 {
   return acc;
 }
 
-@no_alloc
 export function meanF64(data: f64*, n: isize): f64 {
   if (n <= 0) return 0.0;
   return sumF64(data, n) / (n as f64);
 }
 
-@no_alloc
 function sumSqDevF64(data: f64*, n: isize, mean: f64): f64 {
   let i: isize = 0;
   let vMean = f64x2Splat(mean);
@@ -60,7 +57,6 @@ function sumSqDevF64(data: f64*, n: isize, mean: f64): f64 {
 }
 
 // Population variance (two-pass SIMD `f64x2`). Returns `0.0` if `n <= 0`.
-@no_alloc
 export function varianceF64(data: f64*, n: isize): f64 {
   ensure result >= 0.0;
   if (n <= 0) return 0.0;
@@ -69,7 +65,6 @@ export function varianceF64(data: f64*, n: isize): f64 {
 }
 
 // Sample variance with Bessel correction (`n - 1` denominator). Returns `0.0` if `n < 2`.
-@no_alloc
 export function sampleVarianceF64(data: f64*, n: isize): f64 {
   ensure result >= 0.0;
   if (n < 2) return 0.0;
@@ -78,7 +73,6 @@ export function sampleVarianceF64(data: f64*, n: isize): f64 {
 }
 
 // Population standard deviation. Returns `0.0` if `n <= 0`.
-@no_alloc
 export function stddevF64(data: f64*, n: isize): f64 {
   ensure result >= 0.0;
   if (n <= 0) return 0.0;
@@ -86,7 +80,6 @@ export function stddevF64(data: f64*, n: isize): f64 {
 }
 
 // Minimum and maximum of `data[0..n]` using 2-wide `f64x2` SIMD (`f64x2Min`/`f64x2Max`) with scalar tail.
-@no_alloc
 export function minMaxF64(data: f64*, n: isize): MinMax {
   if (n <= 0) return MinMax { min: 0.0, max: 0.0 };
   if (n == 1) return MinMax { min: data[0], max: data[0] };
@@ -113,7 +106,6 @@ export function minMaxF64(data: f64*, n: isize): MinMax {
 }
 
 // 2-wide `f64x2` SIMD dot product over `a[0..n]` and `b[0..n]`.
-@no_alloc
 export function dotF64(a: f64*, b: f64*, n: isize): f64 {
   if (n <= 0) return 0.0;
   let i: isize = 0;
@@ -133,7 +125,6 @@ export function dotF64(a: f64*, b: f64*, n: isize): f64 {
   return acc;
 }
 
-@no_alloc
 export function normL2F64(data: f64*, n: isize): f64 {
   ensure result >= 0.0;
   if (n <= 0) return 0.0;
@@ -141,7 +132,6 @@ export function normL2F64(data: f64*, n: isize): f64 {
 }
 
 // Population covariance (two-pass SIMD `f64x2`). Returns `0.0` if `n <= 0`.
-@no_alloc
 export function covarianceF64(x: f64*, y: f64*, n: isize): f64 {
   if (n <= 0) return 0.0;
   let mx = meanF64(x, n);
@@ -166,7 +156,6 @@ export function covarianceF64(x: f64*, y: f64*, n: isize): f64 {
 }
 
 // Pearson correlation coefficient. Returns `0.0` if `n <= 0` or either series is constant.
-@no_alloc
 export function pearsonCorrF64(x: f64*, y: f64*, n: isize): f64 {
   if (n <= 0) return 0.0;
   let mx = meanF64(x, n);
@@ -203,7 +192,6 @@ export function pearsonCorrF64(x: f64*, y: f64*, n: isize): f64 {
 }
 
 // Ordinary least squares linear regression (`y = slope * x + intercept`).
-@no_alloc
 export function linRegF64(x: f64*, y: f64*, n: isize): LinRegResult {
   if (n <= 0) return LinRegResult { slope: 0.0, intercept: 0.0, r2: 0.0 };
   let mx = meanF64(x, n);

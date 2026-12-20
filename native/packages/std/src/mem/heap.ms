@@ -377,8 +377,14 @@ export class HeapAllocator implements Allocator {
     }
 
     let ctrl = this.controlPtr;
-    removeFreeBlock(ctrl, blk, hdrSize);
     let avail = blockSize(blk);
+    if (avail < want) {
+      let grown = this.growHeap(want);
+      if (grown == 0 || blockSize(grown) < want) return 0;
+      blk = grown;
+      avail = blockSize(blk);
+    }
+    removeFreeBlock(ctrl, blk, hdrSize);
     if (avail - want >= hdrSize + MIN_BLOCK_SIZE) {
       let split = blk + hdrSize + want;
       let after = blockNextPhys(blk, hdrSize);
@@ -399,6 +405,7 @@ export class HeapAllocator implements Allocator {
   free(ptr: usize): void {
     if (ptr == 0 || this.controlPtr == 0) return;
     let hdrSize = blockHeaderSize();
+    if (ptr < hdrSize) return;
     let hdr = ptr - hdrSize;
     if (blockIsFree(hdr) || blockIsSentinel(hdr)) return;
     let ctrl = this.controlPtr;
@@ -433,7 +440,9 @@ export class HeapAllocator implements Allocator {
     if (ptr == 0) return this.allocate(newBytes);
     if (this.controlPtr == 0) return 0;
     let hdrSize = blockHeaderSize();
+    if (ptr < hdrSize) return 0;
     let hdr = ptr - hdrSize;
+    if (blockIsFree(hdr) || blockIsSentinel(hdr)) return 0;
     let oldSize = blockSize(hdr);
     let req = newBytes if newBytes > 0 else 8;
     let want = alignUpPowerOfTwo(req, 8);

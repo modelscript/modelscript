@@ -2,7 +2,7 @@
 // Compile-time static reactive dependency graph lowering for `signal`, `derived`, and `effect`.
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind, makeIdent, makeInt, makeLet, newNode } from "../ir/ast";
 import { cloneAstTree, copyAstNodeScalars } from "../ir/clone";
 import { diagErrorAtFileId } from "../diag";
@@ -318,7 +318,7 @@ function matchArmBindsName(arm: AstNode, namePtr: usize, nameLen: i32): bool {
   return false;
 }
 
-function makeRwTempName(state: ReactiveState): StringView {
+function makeRwTempName(state: ReactiveState): String {
   let id = state.nextTempId;
   state.nextTempId += 1;
   let b = new ByteBuffer(24);
@@ -327,7 +327,7 @@ function makeRwTempName(state: ReactiveState): StringView {
   return b.toView();
 }
 
-function makeHygieneName(state: ReactiveState, origPtr: usize, origLen: i32): StringView {
+function makeHygieneName(state: ReactiveState, origPtr: usize, origLen: i32): String {
   let id = state.nextRenameId;
   state.nextRenameId += 1;
   let b = new ByteBuffer((origLen + 24) as isize);

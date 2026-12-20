@@ -4,7 +4,7 @@
 // RFC 8259 round-trip via `parseJson`), plus `BTreeSet<T>` and `LruCache<K, V>`
 // (arena and `withHeap` modes with 0-leak teardown).
 import { arenaInit, arenaAllocatedBytes } from "@modelscript/std/mem/arena";
-import { ByteBuffer, StringView } from "@modelscript/std/text";
+import { ByteBuffer, String } from "@modelscript/std/text";
 import { parseJson, JsonValue } from "@modelscript/std/json";
 import { BTreeSet } from "@modelscript/std/coll/btree-set";
 import { LruCache } from "@modelscript/std/coll/lru-cache";
@@ -20,7 +20,7 @@ struct Point {
 struct CustomJson {
   code: i32;
 
-  toJson(): StringView {
+  toJson(): String {
     let b = new ByteBuffer(16);
     b.writeBytes("{\"custom\":" as u8*, 10 as isize);
     b.writeDecimalI32(this.code);
@@ -31,7 +31,7 @@ struct CustomJson {
 
 @derive(Json)
 class Record {
-  msg: StringView;
+  msg: String;
   optVal: i32?;
   pt: Point;
   bad: f64;
@@ -40,7 +40,7 @@ class Record {
   tag: u16;
   custom: CustomJson;
 
-  constructor(msg: StringView, optVal: i32?, pt: Point, bad: f64, pinf: f64, ninf: f64, tag: u16, custom: CustomJson) {
+  constructor(msg: String, optVal: i32?, pt: Point, bad: f64, pinf: f64, ninf: f64, tag: u16, custom: CustomJson) {
     this.msg = msg;
     this.optVal = optVal;
     this.pt = pt;
@@ -52,7 +52,7 @@ class Record {
   }
 }
 
-function makeControlStr(): StringView {
+function makeControlStr(): String {
   let b = new ByteBuffer(32);
   b.writeBytes("a\"b\\c\nd\re\tf" as u8*, 11 as isize);
   b.writeByte(8);  // \b

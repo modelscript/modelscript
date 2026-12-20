@@ -11,7 +11,6 @@ import {
   DECL_FLAG_DECLARE,
   DECL_FLAG_EXPORT,
   DECL_FLAG_GETTER,
-  DECL_FLAG_NO_GC,
   DECL_FLAG_OVERRIDE,
   DECL_FLAG_PRIVATE,
   DECL_FLAG_PROTECTED,
@@ -92,7 +91,7 @@ import {
   TOK_KW_WO,
 } from "../../gen/cst-kinds";
 
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { CstLoweringContext, currentLowerFileId, glrResetLowerErrors } from "./helpers";
 import {} from "./types";
 import {} from "./stmts";
@@ -230,16 +229,6 @@ export extend CstLoweringContext {
     let annHead = this.annPtr;
     if (annHead != null) {
       fnNode.typeNode = annHead;
-      let aCur: AstNode? = annHead;
-      while (aCur != null) {
-        let aName = aCur.nameView();
-        let isNoGc = aName == "no_gc";
-        let isGc = aName == "gc";
-        let isKernel = aName == "kernel";
-        if (isNoGc || isKernel) flags = flags | DECL_FLAG_NO_GC;
-        if (isGc) flags = flags & (~DECL_FLAG_NO_GC);
-        aCur = aCur.next;
-      }
     }
     if (contractHead != null) {
       if (fnNode.typeNode == null) {
@@ -463,19 +452,6 @@ export extend CstLoweringContext {
   lowerTopDeclCst(topId: i32): AstNode? {
     let cv = this.children(topId);
     let i = this.collectTopAnnotations(cv, 0);
-    let aCur = this.annPtr;
-    while (aCur != null) {
-      if (aCur.nameView() == "module") {
-        let mArg = aCur.firstChild;
-        while (mArg != null) {
-          if (mArg.kind == NodeKind.Ident && mArg.nameView() == "no_gc") {
-            this.modFlags = this.modFlags | DECL_FLAG_NO_GC;
-          }
-          mArg = mArg.next;
-        }
-      }
-      aCur = aCur.next;
-    }
     if (i >= cv.count) return null;
     let dId = cv.items[i];
     let dk = this.node(dId).kind;
@@ -583,6 +559,7 @@ export extend CstLoweringContext {
         let nv = this.children(dId);
         let nt = newNode(NodeKind.Newtype, 1, 1);
         this.setNodeSpan(nt, dId);
+        nt.intVal = 1 if dk == CST_R_TYPE_ALIAS_DECL else 0;
         let j = 0;
         if (j < nv.count && this.node(nv.items[j]).kind == CST_R_MODIFIERS) { nt.op = this.lowerModifiersCst(nv.items[j]) & DECL_FLAG_EXPORT; j += 1; }
         else if (j < nv.count && this.tokIs(nv.items[j], TOK_KW_EXPORT)) { nt.op = DECL_FLAG_EXPORT; j += 1; }
@@ -740,15 +717,20 @@ export extend CstLoweringContext {
         let im = newNode(NodeKind.Impl, 1, 1);
         this.setNodeSpan(im, dId);
         let j = 0;
+        let tpCstId = -1;
+        let targetTyCstId = -1;
+        let extraTail: AstNode = im;
         if (j < ev.count && this.node(ev.items[j]).kind == CST_R_MODIFIERS) { im.op = this.lowerModifiersCst(ev.items[j]) & DECL_FLAG_EXPORT; j += 1; }
         else if (j < ev.count && this.tokIs(ev.items[j], TOK_KW_EXPORT)) { im.op = DECL_FLAG_EXPORT; j += 1; }
         j += 1; // skip `extend`
         if (j < ev.count && this.node(ev.items[j]).kind == CST_R_TYPE_PARAMS) {
-          im.left = this.lowerTypeParamsList(ev.items[j]);
+          tpCstId = ev.items[j];
+          im.left = this.lowerTypeParamsList(tpCstId);
           j += 1;
         }
         if (j < ev.count && this.node(ev.items[j]).kind == CST_R_TYPE_REF) {
-          im.typeNode = this.lowerTypeRefCst(ev.items[j]);
+          targetTyCstId = ev.items[j];
+          im.typeNode = this.lowerTypeRefCst(targetTyCstId);
           j += 1;
         }
         let savedAnn = this.annPtr;
@@ -758,11 +740,27 @@ export extend CstLoweringContext {
           let ck = this.node(ev.items[j]).kind;
           if (ck == CST_R_TYPE_LIST && im.nameLen == 0) {
             let tv = this.children(ev.items[j]);
-            if (tv.count > 0) {
-              let fn0 = this.lowerTypeRefCst(tv.items[0]);
-              if (fn0 != null) {
-                im.namePtr = fn0.namePtr;
-                im.nameLen = fn0.nameLen;
+            let ifaceIdx = 0;
+            for (let ti = 0; ti < tv.count; ti += 1) {
+              if (this.node(tv.items[ti]).kind == CST_R_TYPE_REF) {
+                let fn0 = this.lowerTypeRefCst(tv.items[ti]);
+                if (fn0 != null) {
+                  if (ifaceIdx == 0) {
+                    im.namePtr = fn0.namePtr;
+                    im.nameLen = fn0.nameLen;
+                  } else if (targetTyCstId >= 0) {
+                    let extraIm = newNode(NodeKind.Impl, 1, 1);
+                    this.setNodeSpan(extraIm, tv.items[ti]);
+                    extraIm.op = im.op;
+                    extraIm.namePtr = fn0.namePtr;
+                    extraIm.nameLen = fn0.nameLen;
+                    extraIm.typeNode = this.lowerTypeRefCst(targetTyCstId);
+                    if (tpCstId >= 0) extraIm.left = this.lowerTypeParamsList(tpCstId);
+                    extraTail.next = extraIm;
+                    extraTail = extraIm;
+                  }
+                  ifaceIdx += 1;
+                }
               }
             }
           } else if (ck == CST_R_WHERE_CLAUSE) {

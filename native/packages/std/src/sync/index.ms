@@ -19,7 +19,8 @@ export {
   spawnRace,
   spawnSleep,
 } from "./reactor";
+export { Condvar } from "./condvar";
 export { LockGuard, Locked, Mutex, MutexGuard } from "./mutex";
-export { Once, OnceState } from "./once";
+export { Once, OnceLock, OnceState } from "./once";
 export { ReadGuard, RwLock, RwLocked, RwReadGuard, RwWriteGuard, WriteGuard } from "./rwlock";
 export { SpscRing } from "./spsc";

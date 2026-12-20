@@ -1,14 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Zero-GC cryptographic primitives (`@modelscript/std/crypto`): SHA-256 (FIPS 180-4),
 // HMAC-SHA256 (RFC 2104 / RFC 4231), HKDF-SHA256 (RFC 5869), constant-time digest
-// comparison, and `@no_alloc` ChaCha20-Poly1305 AEAD (RFC 8439).
+// comparison, and `@effects(no_alloc)` ChaCha20-Poly1305 AEAD (RFC 8439).
 import { alloc } from "@modelscript/std/mem/arena";
 import { copyBytes, zeroBytes } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 const SHA256_BLOCK_SIZE: isize = 64;
 const SHA256_DIGEST_SIZE: isize = 32;
+
+// Rounds `len` up to a multiple of `blockSize` (returns `len` on overflow).
+export function paddedBlockLen(len: isize, blockSize: isize): isize {
+  require len >= 0 && blockSize > 0;
+  ensure result >= len;
+  let rem = len % blockSize;
+  if (rem == 0) return len;
+  let pad = blockSize - rem;
+  let total = len + pad;
+  if (total < len) return len;
+  return total;
+}
 
 function rotr32(x: u32, n: u32): u32 {
   return (x >> n) | (x << ((32 as u32) - n));
@@ -157,7 +169,7 @@ function compressBlock(state: u32*, block: u8*, w: u32*): void {
   state[7] = state[7] + h;
 }
 
-function bytesToLowerHex(data: u8*, len: isize): StringView {
+function bytesToLowerHex(data: u8*, len: isize): String {
   let digits = "0123456789abcdef" as u8*;
   let out = new ByteBuffer(len * 2);
   for (let i: isize = 0; i < len; i += 1) {
@@ -226,7 +238,7 @@ export class Sha256 {
     }
   }
 
-  updateView(sv: StringView): void {
+  updateView(sv: String): void {
     this.update(sv.data, sv.len);
   }
 
@@ -264,14 +276,31 @@ export function sha256(data: u8*, len: isize, out32: u8*): void {
   hasher.finalize(out32);
 }
 
-export function sha256View(sv: StringView, out32: u8*): void {
+export function sha256View(sv: String, out32: u8*): void {
   sha256(sv.data, sv.len, out32);
 }
 
-export function sha256Hex(sv: StringView): StringView {
+export function sha256Hex(sv: String): String {
   let digest = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
   sha256View(sv, digest);
   return bytesToLowerHex(digest, SHA256_DIGEST_SIZE);
+}
+
+// Branchless constant-time u32 selection: returns `a` if `cond != 0`, else `b`.
+export function ctSelectU32(cond: u32, a: u32, b: u32): u32 {
+  let nz: u32 = (1 as u32) if cond != (0 as u32) else (0 as u32);
+  let mask: u32 = (0 as u32) - nz;
+  return (mask & a) | ((~mask) & b);
+}
+
+// Volatile memory scrub to prevent dead-store elimination of cryptographic secrets.
+export function memZeroize(ptr: u8*, len: isize): void {
+  if ((ptr as usize) == 0 || len <= 0) return;
+  let i: isize = 0;
+  while (i < len) {
+    volatileStore<u8>(ptr + i, 0 as u8);
+    i += 1;
+  }
 }
 
 export function hmacSha256(key: u8*, keyLen: isize, msg: u8*, msgLen: isize, out32: u8*): void {
@@ -301,13 +330,18 @@ export function hmacSha256(key: u8*, keyLen: isize, msg: u8*, msgLen: isize, out
   outer.update(opad, SHA256_BLOCK_SIZE);
   outer.update(innerDigest, SHA256_DIGEST_SIZE);
   outer.finalize(out32);
+
+  memZeroize(keyBlock, SHA256_BLOCK_SIZE);
+  memZeroize(ipad, SHA256_BLOCK_SIZE);
+  memZeroize(opad, SHA256_BLOCK_SIZE);
+  memZeroize(innerDigest, SHA256_DIGEST_SIZE);
 }
 
-export function hmacSha256View(key: StringView, msg: StringView, out32: u8*): void {
+export function hmacSha256View(key: String, msg: String, out32: u8*): void {
   hmacSha256(key.data, key.len, msg.data, msg.len, out32);
 }
 
-export function hmacSha256Hex(key: StringView, msg: StringView): StringView {
+export function hmacSha256Hex(key: String, msg: String): String {
   let digest = alloc(SHA256_DIGEST_SIZE as usize) as u8*;
   hmacSha256View(key, msg, digest);
   return bytesToLowerHex(digest, SHA256_DIGEST_SIZE);
@@ -435,15 +469,13 @@ export function hkdfSha256(
 }
 
 // ============================================================================
-// ChaCha20-Poly1305 AEAD (RFC 8439) — 100% @no_alloc, bare-metal safe
+// ChaCha20-Poly1305 AEAD (RFC 8439) — 100% @effects(no_alloc), bare-metal safe
 // ============================================================================
 
-@no_alloc
 function rotl32(x: u32, n: u32): u32 {
   return (x << n) | (x >> ((32 as u32) - n));
 }
 
-@no_alloc
 function loadLe32(p: u8*, offset: isize): u32 {
   return (p[offset] as u32)
     | ((p[offset + 1] as u32) << (8 as u32))
@@ -451,7 +483,6 @@ function loadLe32(p: u8*, offset: isize): u32 {
     | ((p[offset + 3] as u32) << (24 as u32));
 }
 
-@no_alloc
 function storeLe32(p: u8*, offset: isize, v: u32): void {
   p[offset] = (v & (0xff as u32)) as u8;
   p[offset + 1] = ((v >> (8 as u32)) & (0xff as u32)) as u8;
@@ -459,7 +490,6 @@ function storeLe32(p: u8*, offset: isize, v: u32): void {
   p[offset + 3] = ((v >> (24 as u32)) & (0xff as u32)) as u8;
 }
 
-@no_alloc
 function xorWordBytes(input: u8*, output: u8*, offset: isize, limit: isize, word: u32): void {
   if (offset < limit) output[offset] = input[offset] ^ ((word & (0xff as u32)) as u8);
   if (offset + 1 < limit) output[offset + 1] = input[offset + 1] ^ (((word >> (8 as u32)) & (0xff as u32)) as u8);
@@ -468,7 +498,6 @@ function xorWordBytes(input: u8*, output: u8*, offset: isize, limit: isize, word
 }
 
 // RFC 8439 §2.3: Computes a single 64-byte ChaCha20 keystream block.
-@no_alloc
 export function chacha20Block(key: u8*, counter: u32, nonce: u8*, out64: u8*): void {
   let s0: u32 = 0x61707865 as u32;
   let s1: u32 = 0x3320646e as u32;
@@ -555,7 +584,6 @@ export function chacha20Block(key: u8*, counter: u32, nonce: u8*, out64: u8*): v
 }
 
 // RFC 8439 §2.4: ChaCha20 XOR stream cipher. Safe in-place when `output == input`.
-@no_alloc
 export function chacha20Xor(
   key: u8*,
   counter: u32,
@@ -675,7 +703,6 @@ struct Poly1305 {
   pad2: u32;
   pad3: u32;
 
-  @no_alloc
   static fromWords(
     k0: u32,
     k1: u32,
@@ -719,7 +746,6 @@ struct Poly1305 {
     };
   }
 
-  @no_alloc
   static fromKey(key32: u8*): Poly1305 {
     return Poly1305.fromWords(
       loadLe32(key32, 0),
@@ -733,7 +759,6 @@ struct Poly1305 {
     );
   }
 
-  @no_alloc
   processBlock(m0: u32, m1: u32, m2: u32, m3: u32, hibit: u64): void {
     let w0 = m0 as u64;
     let w1 = m1 as u64;
@@ -789,7 +814,6 @@ struct Poly1305 {
     this.h4 = h4;
   }
 
-  @no_alloc
   processPaddedBytes(data: u8*, len: isize, appendOne: bool): void {
     if (len <= 0 || (data as usize) == 0) return;
     let hibit = (1 as u64) << (24 as u64);
@@ -835,7 +859,6 @@ struct Poly1305 {
   }
 
   // Finalizes h mod (2^130 - 5), adds s mod 2^128, and writes the 16-byte tag.
-  @no_alloc
   finish(tagOut16: u8*): void {
     let mask26 = 0x3ffffff as u64;
     let h0 = this.h0;
@@ -881,7 +904,6 @@ struct Poly1305 {
     storeLe32(tagOut16, 12, (t & mask32) as u32);
   }
 
-  @no_alloc
   finishEquals(expectedTag16: u8*): bool {
     let mask26 = 0x3ffffff as u64;
     let h0 = this.h0;
@@ -935,7 +957,6 @@ struct Poly1305 {
 }
 
 // RFC 8439 §2.5: Computes the 16-byte Poly1305 authentication tag.
-@no_alloc
 export function poly1305Mac(key32: u8*, msg: u8*, msgLen: isize, tagOut16: u8*): void {
   if ((key32 as usize) == 0 || (tagOut16 as usize) == 0) return;
   let st = Poly1305.fromKey(key32);
@@ -944,7 +965,6 @@ export function poly1305Mac(key32: u8*, msg: u8*, msgLen: isize, tagOut16: u8*):
 }
 
 // RFC 8439 §2.6: Derives a Poly1305 one-time key using ChaCha20 block counter = 0.
-@no_alloc
 function initPoly1305ForAead(key32: u8*, nonce12: u8*): Poly1305 {
   let s0: u32 = 0x61707865 as u32;
   let s1: u32 = 0x3320646e as u32;
@@ -1022,7 +1042,6 @@ function initPoly1305ForAead(key32: u8*, nonce12: u8*): Poly1305 {
   );
 }
 
-@no_alloc
 function feedAeadPoly1305(
   st: Poly1305,
   aad: u8*,
@@ -1049,7 +1068,6 @@ function feedAeadPoly1305(
 
 // RFC 8439 §2.8: ChaCha20-Poly1305 AEAD authenticated encryption.
 // Safe in-place when `ciphertextOut == plaintext` (MAC is computed after encryption).
-@no_alloc
 export function chacha20Poly1305Seal(
   key32: u8*,
   nonce12: u8*,
@@ -1069,7 +1087,6 @@ export function chacha20Poly1305Seal(
 // RFC 8439 §2.8: ChaCha20-Poly1305 AEAD authenticated decryption.
 // Verifies the 16-byte tag in constant time BEFORE decrypting; returns `false` on tamper
 // without modifying `plaintextOut`. Safe in-place when `plaintextOut == ciphertext`.
-@no_alloc
 export function chacha20Poly1305Open(
   key32: u8*,
   nonce12: u8*,
@@ -1085,4 +1102,46 @@ export function chacha20Poly1305Open(
   if (!st.finishEquals(tag16)) return false;
   chacha20Xor(key32, 1 as u32, nonce12, ciphertext, plaintextOut, len);
   return true;
+}
+
+// Volatile-safe zeroization barrier so dead-store elimination cannot erase secret wiping.
+export function secureZeroBytes(dst: usize, len: usize): void {
+  if (dst == 0 || len == 0) return;
+  memZeroize(dst as u8*, len as isize);
+}
+
+// Owned secret byte buffer with explicit zeroize() and RAII close() support.
+export class SecretBytes {
+  data: u8*;
+  len: isize;
+  wiped: bool;
+
+  constructor(data: u8*, len: isize) {
+    this.data = data;
+    this.len = len;
+    this.wiped = false;
+  }
+
+  static fromBytes(src: u8*, len: isize): SecretBytes {
+    let n = len if len > 0 else 0;
+    let buf = alloc((n if n > 0 else 1) as usize) as u8*;
+    if (n > 0 && (src as usize) != 0) copyBytes(buf as usize, src as usize, n as usize);
+    return new SecretBytes(buf, n);
+  }
+
+  zeroize(): void {
+    if (!this.wiped && this.len > 0) {
+      secureZeroBytes(this.data as usize, this.len as usize);
+    }
+    this.wiped = true;
+  }
+
+  close(): void {
+    this.zeroize();
+  }
+
+  equalsConstantTime(other: SecretBytes): bool {
+    if (this.len != other.len) return false;
+    return constantTimeEqual(this.data, other.data, this.len);
+  }
 }

@@ -9,7 +9,6 @@ const JACOBI_REL_TOL: f64 = 1e-14;
 const SVD_ZERO_REL_TOL: f64 = 1e-15;
 const EPS_F64: f64 = 2.220446049250313e-16;
 
-@no_alloc
 function isFiniteF64(x: f64): bool {
   let inf = 1.0 / 0.0;
   return x == x && x > -inf && x < inf;
@@ -18,7 +17,6 @@ function isFiniteF64(x: f64): bool {
 // Row-major SPD Cholesky factorization `A = L * L^T`.
 // Reads the lower triangle of `a` (safe in-place when `lOut == a`) and zeroes the upper triangle of `lOut`.
 // Returns `false` if `n <= 0`, inputs are non-finite, or `a` is not symmetric positive definite.
-@no_alloc
 export function choleskyDecompose(a: f64*, lOut: f64*, n: isize): bool {
   if (n <= 0) return false;
   for (let i: isize = 0; i < n; i += 1) {
@@ -48,7 +46,6 @@ export function choleskyDecompose(a: f64*, lOut: f64*, n: isize): bool {
 
 // Solve `L * L^T * x = b` given lower-triangular row-major factor `l` (`scratch` length >= `n`).
 // Safe when `xOut` aliases `b`.
-@no_alloc
 export function choleskySolve(l: f64*, b: f64*, xOut: f64*, scratch: f64*, n: isize): void {
   if (n <= 0) return;
 
@@ -77,7 +74,6 @@ export function choleskySolve(l: f64*, b: f64*, xOut: f64*, scratch: f64*, n: is
 // Householder QR decomposition for `m >= n` row-major matrix `a`.
 // Produces `m x m` orthogonal `qOut` and `m x n` upper-triangular `rOut` (`scratch` length >= `m`).
 // Does not mutate `a`. Returns `false` if `m <= 0`, `n <= 0`, `m < n`, or inputs are non-finite.
-@no_alloc
 export function qrDecompose(
   a: f64*,
   qOut: f64*,
@@ -170,7 +166,6 @@ export function qrDecompose(
 // Householder least-squares solver for `min ||A * x - b||_2` (`m >= n`) without forming `Q`.
 // `scratch` length must be >= `m * n + m`. Does not mutate `a` or `b`.
 // Returns `false` if `m <= 0`, `n <= 0`, `m < n`, inputs are non-finite, or `a` is rank-deficient.
-@no_alloc
 export function qrLeastSquares(
   a: f64*,
   b: f64*,
@@ -286,7 +281,6 @@ export function qrLeastSquares(
 // Does not mutate `a`. Symmetrizes `a` into `work`, outputs eigenvalues sorted descending
 // in `evalsOut` and orthonormal column eigenvectors in `evecsOut`.
 // Returns `true` if off-diagonal norm converges below tolerance within `maxSweeps`.
-@no_alloc
 export function jacobiEigenSym(
   a: f64*,
   evalsOut: f64*,
@@ -430,7 +424,6 @@ export function jacobiEigenSym(
 
 // Determinant of row-major `n x n` matrix `a` via LU decomposition with partial pivoting.
 // `work` length must be >= `n * n`. Does not mutate `a`.
-@no_alloc
 export function matDet(a: f64*, work: f64*, n: isize): f64 {
   if (n <= 0) return 0.0;
   if (n == 1) return a[0];
@@ -489,7 +482,6 @@ export function matDet(a: f64*, work: f64*, n: isize): f64 {
 // Matrix inverse of row-major `n x n` matrix `a` via Gauss-Jordan elimination with partial pivoting.
 // `work` length must be >= `n * n`. Does not mutate `a`.
 // Returns `false` if `n <= 0`, inputs are non-finite, or `a` is singular.
-@no_alloc
 export function matInv(a: f64*, invOut: f64*, work: f64*, n: isize): bool {
   if (n <= 0) return false;
 
@@ -572,7 +564,6 @@ export function matInv(a: f64*, invOut: f64*, work: f64*, n: isize): bool {
 // Singular values are sorted descending; rank-deficient/zero columns of `U` are completed to an
 // orthonormal basis via two-pass modified Gram-Schmidt so `U^T * U == I_n`.
 // Returns `false` if dimensions/maxSweeps are invalid, inputs are non-finite, or sweeps fail to converge.
-@no_alloc
 export function svdDecompose(
   a: f64*,
   uOut: f64*,
@@ -812,7 +803,6 @@ export function svdDecompose(
 // `vtWork` (`n * n`), `scratch` (`>= m`).
 // Truncates singular values `<= rcond * sigma_max`; if `rcond < 0.0`, defaults to `max(m, n) * eps * sigma_max`.
 // Returns `false` if dimensions/rcond are invalid or SVD fails.
-@no_alloc
 export function matPinv(
   a: f64*,
   pinvOut: f64*,

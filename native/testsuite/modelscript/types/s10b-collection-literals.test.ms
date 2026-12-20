@@ -3,12 +3,12 @@
 // - `[a, b, c]` and `[]` targeting `Vector<T>`
 // - `[a, b, c]` and `[]` targeting `Slice<T>` and `T[]`
 // - `{ "k": v, ... }`, `{ k: v, ... }`, and `{}` targeting `HashMap<K, V>`
-// - Passing/returning target-typed literals, assignment, nested literals, and StringView coercion
+// - Passing/returning target-typed literals, assignment, nested literals, and String coercion
 // - Preserving untargeted and raw pointer `i32*` array literals
 import { arenaInit } from "@modelscript/std/mem/arena";
 import { Vector } from "@modelscript/std/coll/vector";
 import { HashMap } from "@modelscript/std/coll/hash-map";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 function sumVec(v: Vector<i32>): i32 {
   let acc: i32 = 0;
@@ -50,15 +50,15 @@ function makeEmptySlice(): i32[] {
   return [];
 }
 
-function lookupAge(m: HashMap<StringView, i32>, key: StringView): i32 {
+function lookupAge(m: HashMap<String, i32>, key: String): i32 {
   return m.getOr(key, -1);
 }
 
-function makeScores(): HashMap<StringView, i32> {
+function makeScores(): HashMap<String, i32> {
   return { "alice": 100, "bob": 85 };
 }
 
-function makeEmptyMap(): HashMap<StringView, i32> {
+function makeEmptyMap(): HashMap<String, i32> {
   return {};
 }
 
@@ -84,11 +84,11 @@ export function test_vector_literals(): i32 {
   v = [5, 6];
   if (v.len != 2 || v[0] != 5 || v[1] != 6) return 8;
 
-  // Vector<StringView> element coercion
-  let words: Vector<StringView> = ["hello", "world"];
+  // Vector<String> element coercion
+  let words: Vector<String> = ["hello", "world"];
   if (words.len != 2) return 9;
-  if (!words[0].equals(StringView.fromCString("hello" as usize))) return 10;
-  if (!words[1].equals(StringView.fromCString("world" as usize))) return 11;
+  if (!words[0].equals(String.fromCString("hello" as usize))) return 10;
+  if (!words[1].equals(String.fromCString("world" as usize))) return 11;
 
   return 0;
 }
@@ -124,7 +124,7 @@ export function test_slice_literals(): i32 {
 export function test_hashmap_literals(): i32 {
   arenaInit(4);
   // String-keyed map literal
-  let m: HashMap<StringView, i32> = { "a": 1, "b": 2, "c": 3 };
+  let m: HashMap<String, i32> = { "a": 1, "b": 2, "c": 3 };
   if (m.len != 3) return 1;
   if (m.getOr("a", -1) != 1) return 2;
   if (m.getOr("b", -1) != 2) return 3;
@@ -132,11 +132,11 @@ export function test_hashmap_literals(): i32 {
   if (m.getOr("z", -1) != -1) return 5;
 
   // Ident-keyed map literal
-  let mi: HashMap<StringView, i32> = { foo: 10, bar: 20 };
+  let mi: HashMap<String, i32> = { foo: 10, bar: 20 };
   if (mi.len != 2 || mi.getOr("foo", -1) != 10 || mi.getOr("bar", -1) != 20) return 6;
 
   // Empty map literal
-  let em: HashMap<StringView, i32> = {};
+  let em: HashMap<String, i32> = {};
   if (em.len != 0) return 7;
   em.put("k", 99);
   if (em.len != 1 || em.getOr("k", -1) != 99) return 8;
@@ -149,7 +149,7 @@ export function test_hashmap_literals(): i32 {
   if (retEmpty.len != 0) return 11;
 
   // Nested map + vector literal
-  let nested: HashMap<StringView, Vector<i32>> = { "nums": [10, 20, 30], "empty": [] };
+  let nested: HashMap<String, Vector<i32>> = { "nums": [10, 20, 30], "empty": [] };
   if (nested.len != 2) return 12;
   let nv = nested.get("nums");
   if (nv == null || nv.len != 3 || nv[1] != 20) return 13;
@@ -165,7 +165,7 @@ export function test_hashmap_literals(): i32 {
 
 struct SliceHolder {
   nums: i32[];
-  words: Slice<StringView>;
+  words: Slice<String>;
 }
 
 class VecHolder {
@@ -188,10 +188,10 @@ function pickSlice(flag: bool): i32[] {
 export function test_nested_struct_ctor_ternary_and_nullable(): i32 {
   arenaInit(4);
 
-  // Struct field target typing + Slice<StringView>
+  // Struct field target typing + Slice<String>
   let h = SliceHolder { nums: [5, 6, 7], words: ["alpha", "beta"] };
   if (h.nums.len != 3 || h.nums[2] != 7) return 1;
-  if (h.words.len != 2 || !h.words[0].equals(StringView.fromCString("alpha" as usize)) || !h.words[1].equals(StringView.fromCString("beta" as usize))) return 2;
+  if (h.words.len != 2 || !h.words[0].equals(String.fromCString("alpha" as usize)) || !h.words[1].equals(String.fromCString("beta" as usize))) return 2;
 
   // Constructor argument target typing
   let vh = new VecHolder([9, 8, 7]);

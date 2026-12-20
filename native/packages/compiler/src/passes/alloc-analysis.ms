@@ -17,11 +17,15 @@ import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { printError } from "@modelscript/std/io";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import {
   AstNode,
   DECL_FLAG_DECLARE,
   DECL_FLAG_EXPORT,
+  DECL_FLAG_RC_MANAGED,
+  LET_FLAG_ESCAPES,
+  LET_FLAG_HEAP_OWNED,
+  LET_FLAG_RC_OWNED,
   NodeKind,
   appendChild,
   makeBlock,
@@ -37,6 +41,7 @@ import {
 import { diagErrorAtFileId, diagFilePathForId, diagWarnAtFileId } from "../diag";
 import { cloneAstSubstIdent } from "../elaborate/util";
 import { findTypeCleanupFn } from "./resources";
+import { synthesizeFieldDestructorsOnly } from "./raii";
 import {
   TK_ANDAND,
   TK_EQ,
@@ -86,9 +91,7 @@ export const ALLOC_TIER_MANUAL_SCRATCH: i32 = 10; // Explicit opt-in for manual 
 export const ALLOC_TIER_REGION: i32 = 11; // Scoped `@region` bump-arena pool (`regionEnter`/`regionAlloc`/`regionExit`)
 
 // Bit flags set on `NodeKind.Let.op` for RAII cleanup in `raii.ms`.
-export const LET_FLAG_HEAP_OWNED: i32 = 4;
-export const LET_FLAG_RC_OWNED: i32 = 8;
-export const LET_FLAG_ESCAPES: i32 = 16;
+// Ownership flags (`LET_FLAG_HEAP_OWNED`, `LET_FLAG_RC_OWNED`, `LET_FLAG_ESCAPES`) live in `ir/ast.ms`.
 
 // Escape reason codes for diagnostics and `--explain-alloc`.
 const ESC_NONE: i32 = 0;
@@ -147,7 +150,7 @@ function escapeReasonStr(reason: i32): u8* {
   return "conservative escape" as u8*;
 }
 
-function svEqLit(sv: StringView, lit: u8*, litLen: i32): bool {
+function svEqLit(sv: String, lit: u8*, litLen: i32): bool {
   return sv.len == (litLen as isize) && bytesSliceEqual(sv.data as usize, sv.len as i32, lit as usize, litLen);
 }
 
@@ -188,21 +191,21 @@ function parseVariantFieldTagAlloc(namePtr: usize, nameLen: i32): i32 {
   return tag;
 }
 
-function makeJoinedName(a: StringView, suffix: u8*, suffixLen: i32): StringView {
+function makeJoinedName(a: String, suffix: u8*, suffixLen: i32): String {
   let b = new ByteBuffer(a.len + (suffixLen as isize) + 1);
   b.writeView(a);
   b.writeBytes(suffix, suffixLen as isize);
   b.writeByte(0);
-  return StringView.fromBytes(b.data, a.len + (suffixLen as isize));
+  return String.fromBytes(b.data, a.len + (suffixLen as isize));
 }
 
-function makeMethodName(typeName: StringView, methodName: StringView): StringView {
+function makeMethodName(typeName: String, methodName: String): String {
   let b = new ByteBuffer(typeName.len + 1 + methodName.len + 1);
   b.writeView(typeName);
   b.writeByte(95); // '_'
   b.writeView(methodName);
   b.writeByte(0);
-  return StringView.fromBytes(b.data, typeName.len + 1 + methodName.len);
+  return String.fromBytes(b.data, typeName.len + 1 + methodName.len);
 }
 
 class AllocAnnParseResult {
@@ -228,7 +231,7 @@ function parseAllocAnnotation(annHead: AstNode?, isFnTarget: bool): AllocAnnPars
     if (an.kind == NodeKind.Annotation && nodeNameEq(an, "alloc" as u8*, 5)) {
       annNode = an;
       if (seen > 0) {
-        diagErrorAtFileId(an.fileId, an.line, an.col, StringView.fromCString("duplicate @alloc annotation" as usize));
+        diagErrorAtFileId(an.fileId, an.line, an.col, String.fromCString("duplicate @alloc annotation" as usize));
         return new AllocAnnParseResult(-1, annNode);
       }
       seen = 1;
@@ -238,11 +241,11 @@ function parseAllocAnnotation(annHead: AstNode?, isFnTarget: bool): AllocAnnPars
           an.fileId,
           an.line,
           an.col,
-          StringView.fromCString("@alloc expects exactly one Alloc variant (Stack, Scratch, Arena, Heap, NoRetain, or ManualScratch)" as usize)
+          String.fromCString("@alloc expects exactly one Alloc variant (Stack, Scratch, Arena, Heap, NoRetain, or ManualScratch)" as usize)
         );
         return new AllocAnnParseResult(-1, annNode);
       }
-      let variant = StringView.new(0, 0);
+      let variant = String.new(0, 0);
       if (arg.kind == NodeKind.Ident) {
         variant = arg.nameView();
       } else if (arg.kind == NodeKind.Member) {
@@ -254,7 +257,7 @@ function parseAllocAnnotation(annHead: AstNode?, isFnTarget: bool): AllocAnnPars
             arg.fileId if arg.fileId > 0 else an.fileId,
             arg.line if arg.line > 0 else an.line,
             arg.col if arg.col > 0 else an.col,
-            StringView.fromCString("invalid @alloc argument; expected Alloc.<Variant> or bare variant name" as usize)
+            String.fromCString("invalid @alloc argument; expected Alloc.<Variant> or bare variant name" as usize)
           );
           return new AllocAnnParseResult(-1, annNode);
         }
@@ -263,7 +266,7 @@ function parseAllocAnnotation(annHead: AstNode?, isFnTarget: bool): AllocAnnPars
           an.fileId,
           an.line,
           an.col,
-          StringView.fromCString("invalid @alloc argument; expected Alloc enum variant (Stack, Scratch, Arena, Heap, NoRetain, or ManualScratch)" as usize)
+          String.fromCString("invalid @alloc argument; expected Alloc enum variant (Stack, Scratch, Arena, Heap, NoRetain, or ManualScratch)" as usize)
         );
         return new AllocAnnParseResult(-1, annNode);
       }
@@ -652,7 +655,7 @@ class AllocAnalysisPass {
     return -1;
   }
 
-  private findFnIdxView(sv: StringView): i32 {
+  private findFnIdxView(sv: String): i32 {
     return this.findFnIdx(sv.data as usize, sv.len as i32);
   }
 
@@ -698,7 +701,7 @@ class AllocAnalysisPass {
       if (nodeNameEq(tyNode, "u16" as u8*, 3) || nodeNameEq(tyNode, "i16" as u8*, 3)) {
         return 2 if depth > 0 else 4;
       }
-      if (nodeNameEq(tyNode, "StringView" as u8*, 10)) return 8;
+      if (nodeNameEq(tyNode, "String" as u8*, 6)) return 8;
       if (
         nodeNameEq(tyNode, "opt" as u8*, 3) ||
         nodeNameEq(tyNode, "ptr" as u8*, 3) ||
@@ -750,7 +753,7 @@ class AllocAnalysisPass {
     return sz;
   }
 
-  private stripModuleManglePrefix(sv: StringView): StringView {
+  private stripModuleManglePrefix(sv: String): String {
     if (sv.len >= 4 && sv.data[0] == 95u8 && sv.data[1] == 109u8) { // "_m"
       let i: isize = 2;
       while (i < sv.len && sv.data[i] >= 48u8 && sv.data[i] <= 57u8) i += 1;
@@ -761,7 +764,7 @@ class AllocAnalysisPass {
     return sv;
   }
 
-  private isAllocatorInternalName(rawSv: StringView): bool {
+  private isAllocatorInternalName(rawSv: String): bool {
     let sv = this.stripModuleManglePrefix(rawSv);
     return (
       svEqLit(sv, "alloc" as u8*, 5) ||
@@ -817,8 +820,10 @@ class AllocAnalysisPass {
       svEqLit(sv, "regionMarkSlow" as u8*, 14) ||
       svEqLit(sv, "ByteBuffer_allocBuf" as u8*, 19) ||
       svEqLit(sv, "ByteBuffer_initWithPool" as u8*, 23) ||
-      sv.startsWith(StringView.fromCString("HeapAllocator_" as usize)) ||
-      sv.startsWith(StringView.fromCString("ArenaAllocator_" as usize))
+      sv.startsWith(String.fromCString("HeapAllocator_" as usize)) ||
+      sv.startsWith(String.fromCString("ArenaAllocator_" as usize)) ||
+      sv.startsWith(String.fromCString("ScratchAllocator_" as usize)) ||
+      sv.startsWith(String.fromCString("CountingAllocator_" as usize))
     );
   }
 
@@ -908,8 +913,6 @@ class AllocAnalysisPass {
               isRef = 1;
             } else if (nodeNameEq(a, "local" as u8*, 5)) {
               isScoped = 2;
-            } else if (nodeNameEq(a, "scoped" as u8*, 6)) {
-              isScoped = 1;
             }
           }
           a = a.next;
@@ -919,8 +922,6 @@ class AllocAnalysisPass {
           if (ta.kind == NodeKind.Annotation) {
             if (nodeNameEq(ta, "local" as u8*, 5)) {
               isScoped = 2;
-            } else if (nodeNameEq(ta, "scoped" as u8*, 6) && isScoped == 0) {
-              isScoped = 1;
             }
           }
           ta = ta.next;
@@ -1090,7 +1091,7 @@ class AllocAnalysisPass {
     let seInit = this.structsHead;
     while (seInit != null) {
       let se = seInit;
-      let seName = StringView.new(se.namePtr, se.nameLen as isize);
+      let seName = String.new(se.namePtr, se.nameLen as isize);
       let cleanupFn = findTypeCleanupFn(this.prog, seName);
       if (cleanupFn.len > 0) {
         se.hasDtor = 1;
@@ -1150,7 +1151,7 @@ class AllocAnalysisPass {
   // Builtin stdlib summary for low-level non-retaining memory/string operations.
   // Returns: 1 = handled as builtin, 0 = not a known builtin.
   // Sets `this.qBuiltinRetAlias` (bitmask of params aliased by return).
-  private checkBuiltinSummary(rawName: StringView): i32 {
+  private checkBuiltinSummary(rawName: String): i32 {
     this.qBuiltinRetAlias = 0 as u32;
     let name = this.stripModuleManglePrefix(rawName);
     if (
@@ -1166,16 +1167,16 @@ class AllocAnalysisPass {
       svEqLit(name, "findByte" as u8*, 8) ||
       svEqLit(name, "isAsciiSpace" as u8*, 12) ||
       svEqLit(name, "isAsciiDigit" as u8*, 12) ||
-      svEqLit(name, "StringView_equals" as u8*, 17) ||
-      svEqLit(name, "StringView_compare" as u8*, 18) ||
-      svEqLit(name, "StringView_startsWith" as u8*, 21) ||
-      svEqLit(name, "StringView_endsWith" as u8*, 19) ||
-      svEqLit(name, "StringView_indexOf" as u8*, 18) ||
-      svEqLit(name, "StringView_find" as u8*, 15) ||
-      svEqLit(name, "StringView_contains" as u8*, 19) ||
-      svEqLit(name, "StringView_hash" as u8*, 15) ||
-      svEqLit(name, "StringView_isValid" as u8*, 18) ||
-      svEqLit(name, "StringView_isEmpty" as u8*, 18) ||
+      svEqLit(name, "String_equals" as u8*, 13) ||
+      svEqLit(name, "String_compare" as u8*, 14) ||
+      svEqLit(name, "String_startsWith" as u8*, 17) ||
+      svEqLit(name, "String_endsWith" as u8*, 15) ||
+      svEqLit(name, "String_indexOf" as u8*, 14) ||
+      svEqLit(name, "String_find" as u8*, 11) ||
+      svEqLit(name, "String_contains" as u8*, 15) ||
+      svEqLit(name, "String_hash" as u8*, 11) ||
+      svEqLit(name, "String_isValid" as u8*, 14) ||
+      svEqLit(name, "String_isEmpty" as u8*, 14) ||
       svEqLit(name, "printError" as u8*, 10) ||
       svEqLit(name, "print" as u8*, 5) ||
       svEqLit(name, "writeStderr" as u8*, 11) ||
@@ -1201,11 +1202,11 @@ class AllocAnalysisPass {
       return 1;
     }
     if (
-      svEqLit(name, "StringView_new" as u8*, 14) ||
-      svEqLit(name, "StringView_fromBytes" as u8*, 20) ||
-      svEqLit(name, "StringView_fromCString" as u8*, 22) ||
-      svEqLit(name, "StringView_slice" as u8*, 16) ||
-      svEqLit(name, "StringView_trim" as u8*, 15)
+      svEqLit(name, "String_new" as u8*, 10) ||
+      svEqLit(name, "String_fromBytes" as u8*, 16) ||
+      svEqLit(name, "String_fromCString" as u8*, 18) ||
+      svEqLit(name, "String_slice" as u8*, 12) ||
+      svEqLit(name, "String_trim" as u8*, 11)
     ) {
       this.qBuiltinRetAlias = 1 as u32; // return aliases param 0 (ptr / this)
       return 1;
@@ -1343,20 +1344,20 @@ class AllocAnalysisPass {
         if (cand != null && cand.isScoped != 0) scopedSe = cand;
       }
       if (scopedSe != null && scopedSe.isScoped != 0) {
-        let fnName = StringView.new(fnS.namePtr, fnS.nameLen as isize);
-        let ctorSuffix = StringView.fromCString("_constructor" as usize);
+        let fnName = String.new(fnS.namePtr, fnS.nameLen as isize);
+        let ctorSuffix = String.fromCString("_constructor" as usize);
         let isOwnCtorRet = false;
         if (toReturn && fnName.len > ctorSuffix.len && fnName.endsWith(ctorSuffix)) {
           let ctorOwner = fnName.slice(0, fnName.len - ctorSuffix.len);
-          let scopedName = StringView.new(scopedSe.namePtr, scopedSe.nameLen as isize);
+          let scopedName = String.new(scopedSe.namePtr, scopedSe.nameLen as isize);
           if (ctorOwner.equals(scopedName)) {
             isOwnCtorRet = true;
           }
         }
         if (!isOwnCtorRet) {
-          let dispName = this.stripModuleManglePrefix(StringView.new(scopedSe.namePtr, scopedSe.nameLen as isize));
+          let dispName = this.stripModuleManglePrefix(String.new(scopedSe.namePtr, scopedSe.nameLen as isize));
           let mb = new ByteBuffer(160);
-          mb.writeString("cannot escape @local value of type '" as u8* if scopedSe.isScoped == 2 else "cannot escape @scoped value of type '" as u8*);
+          mb.writeString("cannot escape @local value of type '" as u8*);
           mb.writeView(dispName);
           mb.writeString("' (" as u8*);
           mb.writeString(escapeReasonStr(reason));
@@ -1586,19 +1587,19 @@ class AllocAnalysisPass {
     }
   }
 
-  private isKnownStdContainerMethod(rawName: StringView): bool {
+  private isKnownStdContainerMethod(rawName: String): bool {
     let sv = this.stripModuleManglePrefix(rawName);
     return (
-      sv.startsWith(StringView.fromCString("Vector__" as usize)) ||
-      sv.startsWith(StringView.fromCString("HashMap__" as usize)) ||
-      sv.startsWith(StringView.fromCString("HashSet__" as usize)) ||
-      sv.startsWith(StringView.fromCString("Deque__" as usize)) ||
-      sv.startsWith(StringView.fromCString("ByteBuffer_" as usize))
+      sv.startsWith(String.fromCString("Vector__" as usize)) ||
+      sv.startsWith(String.fromCString("HashMap__" as usize)) ||
+      sv.startsWith(String.fromCString("HashSet__" as usize)) ||
+      sv.startsWith(String.fromCString("Deque__" as usize)) ||
+      sv.startsWith(String.fromCString("ByteBuffer_" as usize))
     );
   }
 
   // Union summaries across a callee and all closed-world subclass/trait overrides (`Prefix_method`).
-  private queryClosedWorldCallee(calleeName: StringView): void {
+  private queryClosedWorldCallee(calleeName: String): void {
     this.qParamEscapes = 0 as u32;
     this.qParamEscapesNonRc = 0 as u32;
     this.qRetAliasesParam = 0 as u32;
@@ -1666,7 +1667,7 @@ class AllocAnalysisPass {
             let edge = ((this.subtypes as usize*)[ei]) as SubtypeEdge;
             if (edge.parentLen == curLen && bytesSliceEqual(edge.parentPtr, edge.parentLen, curPtr, curLen)) {
               let subMethod = makeJoinedName(
-                StringView.new(edge.childPtr, edge.childLen as isize),
+                String.new(edge.childPtr, edge.childLen as isize),
                 methodSuffix.data,
                 methodSuffix.len as i32
               );
@@ -1944,7 +1945,7 @@ class AllocAnalysisPass {
       if (objProv.typeNameLen > 0 && this.isFieldPureScalar(objProv.typeNamePtr, objProv.typeNameLen, node.namePtr, node.nameLen)) {
         return makeEmptyProv();
       }
-      // Common scalar field `len` / `cap` on StringView / ByteBuffer
+      // Common scalar field `len` / `cap` on String / ByteBuffer
       if (nodeNameEq(node, "len" as u8*, 3) || nodeNameEq(node, "cap" as u8*, 3)) {
         return makeEmptyProv();
       }
@@ -1989,12 +1990,12 @@ class AllocAnalysisPass {
       if (baseProv.typeNameLen == 12 && bytesSliceEqual(baseProv.typeNamePtr, 12, "__scalar_ptr" as usize, 12)) {
         return makeEmptyProv();
       }
-      // Indexing `StringView.data[i]` or `ByteBuffer.data[i]` (`u8*`) produces a `u8` scalar;
+      // Indexing `String.data[i]` or `ByteBuffer.data[i]` (`u8*`) produces a `u8` scalar;
       // do NOT drop provenance for generic containers like `Vector<Handle>.data[i]`!
       let lNode = node.left;
       if (lNode != null && lNode.kind == NodeKind.Member && nodeNameEq(lNode, "data" as u8*, 4) && baseProv.typeNameLen > 0) {
-        let bt = this.stripModuleManglePrefix(StringView.new(baseProv.typeNamePtr, baseProv.typeNameLen as isize));
-        if (svEqLit(bt, "StringView" as u8*, 10) || svEqLit(bt, "ByteBuffer" as u8*, 10)) {
+        let bt = this.stripModuleManglePrefix(String.new(baseProv.typeNamePtr, baseProv.typeNameLen as isize));
+        if (svEqLit(bt, "String" as u8*, 6) || svEqLit(bt, "ByteBuffer" as u8*, 10)) {
           return makeEmptyProv();
         }
       }
@@ -2453,7 +2454,7 @@ class AllocAnalysisPass {
 
         // Determine static call (`Type.method(...)`) vs instance call (`obj.method(...)`)
         let isStaticCall = false;
-        let resolvedTypeName = StringView.new(0, 0);
+        let resolvedTypeName = String.new(0, 0);
         if (
           baseExpr != null &&
           baseExpr.kind == NodeKind.Ident &&
@@ -2463,7 +2464,7 @@ class AllocAnalysisPass {
           let bName = baseExpr.nameView();
           if (
             this.findStructEntry(baseExpr.namePtr, baseExpr.nameLen) != null ||
-            svEqLit(bName, "StringView" as u8*, 10) ||
+            svEqLit(bName, "String" as u8*, 6) ||
             svEqLit(bName, "Path" as u8*, 4) ||
             svEqLit(bName, "Heap" as u8*, 4) ||
             svEqLit(bName, "Arena" as u8*, 5) ||
@@ -2480,7 +2481,7 @@ class AllocAnalysisPass {
             if (blIdx >= 0) {
               let bl = this.getLocal(blIdx);
               if (bl.typeNameLen > 0) {
-                resolvedTypeName = StringView.new(bl.typeNamePtr, bl.typeNameLen as isize);
+                resolvedTypeName = String.new(bl.typeNamePtr, bl.typeNameLen as isize);
               }
             }
           }
@@ -2520,9 +2521,9 @@ class AllocAnalysisPass {
             retProv.typeNameLen = pf.retTypeNameLen;
             retIsScalarOrVoid = this.isScalarOrVoidReturnType(pf.retTypeNamePtr, pf.retTypeNameLen);
             retIsPureScalarOrVoid = this.isPureScalarOrVoidTypeName(pf.retTypeNamePtr, pf.retTypeNameLen);
-          } else if (svEqLit(resolvedTypeName, "StringView" as u8*, 10) && (svEqLit(methName, "new" as u8*, 3) || svEqLit(methName, "fromBytes" as u8*, 9) || svEqLit(methName, "fromCString" as u8*, 11) || svEqLit(methName, "slice" as u8*, 5) || svEqLit(methName, "trim" as u8*, 4) || svEqLit(methName, "add" as u8*, 3))) {
-            retProv.typeNamePtr = "StringView" as usize;
-            retProv.typeNameLen = 10;
+          } else if (svEqLit(resolvedTypeName, "String" as u8*, 6) && (svEqLit(methName, "new" as u8*, 3) || svEqLit(methName, "fromBytes" as u8*, 9) || svEqLit(methName, "fromCString" as u8*, 11) || svEqLit(methName, "slice" as u8*, 5) || svEqLit(methName, "trim" as u8*, 4) || svEqLit(methName, "add" as u8*, 3))) {
+            retProv.typeNamePtr = "String" as usize;
+            retProv.typeNameLen = 6;
           }
           let ai = 0;
 
@@ -2733,8 +2734,8 @@ class AllocAnalysisPass {
           } else if (rCal.kind == NodeKind.Ident) {
             let cView = this.stripModuleManglePrefix(rCal.nameView());
             if (
-              cView.startsWith(StringView.fromCString("Weak__" as usize)) &&
-              cView.endsWith(StringView.fromCString("_upgrade" as usize))
+              cView.startsWith(String.fromCString("Weak__" as usize)) &&
+              cView.endsWith(String.fromCString("_upgrade" as usize))
             ) {
               isWeakUpgrade = true;
             }
@@ -2798,11 +2799,18 @@ class AllocAnalysisPass {
       let prevLoop = this.curLoopNode;
       this.curLoopDepth = prevDepth + 1;
       this.curLoopNode = stmt;
-      // Analyze loop body twice so loop-carried assignments propagate within a single pass
+      // Iterate outermost loop body until local provenance converges (bounded at 8) to avoid 8^depth blowup on nested loops.
       if (stmt.right != null) {
         this.analyzeStmt(stmt.right, depth + 1);
         if (this.checkingScoped == 0) {
-          this.analyzeStmt(stmt.right, depth + 1);
+          let maxExtra = 3 if prevDepth == 0 else 1;
+          let lIter = 0;
+          while (lIter < maxExtra) {
+            let prevCh = this.changed;
+            this.analyzeStmt(stmt.right, depth + 1);
+            if (this.changed == prevCh) break;
+            lIter += 1;
+          }
         }
       }
       this.curLoopDepth = prevDepth;
@@ -2826,7 +2834,15 @@ class AllocAnalysisPass {
         this.analyzeStmt(stmt.firstChild, depth + 1);
         if (stmt.right != null) this.analyzeExpr(stmt.right, null, depth + 1);
         if (this.checkingScoped == 0) {
-          this.analyzeStmt(stmt.firstChild, depth + 1);
+          let maxExtra = 3 if prevDepth == 0 else 1;
+          let lIter = 0;
+          while (lIter < maxExtra) {
+            let prevCh = this.changed;
+            this.analyzeStmt(stmt.firstChild, depth + 1);
+            if (stmt.right != null) this.analyzeExpr(stmt.right, null, depth + 1);
+            if (this.changed == prevCh) break;
+            lIter += 1;
+          }
         }
       } else if (stmt.right != null) {
         this.analyzeExpr(stmt.right, null, depth + 1);
@@ -2917,7 +2933,7 @@ class AllocAnalysisPass {
 
   private runFixedPoint(): void {
     let iter = 0;
-    while (iter < 10) {
+    while (iter < 16) {
       this.changed = 0;
       let i = 0;
       while (i < this.fnCount) {
@@ -2926,6 +2942,90 @@ class AllocAnalysisPass {
       }
       if (this.changed == 0 && iter >= 1) break;
       iter += 1;
+    }
+  }
+
+  private refreshDestructors(): void {
+    let seInit = this.structsHead;
+    while (seInit != null) {
+      let se = seInit;
+      if (se.hasDtor == 0) {
+        let seName = String.new(se.namePtr, se.nameLen as isize);
+        let cleanupFn = findTypeCleanupFn(this.prog, seName);
+        if (cleanupFn.len > 0) {
+          se.hasDtor = 1;
+          se.dtorTypeNamePtr = se.namePtr;
+          se.dtorTypeNameLen = se.nameLen;
+          se.dtorFnNamePtr = cleanupFn.data as usize;
+          se.dtorFnNameLen = cleanupFn.len as i32;
+        }
+      }
+      seInit = se.next;
+    }
+    let seCur = this.structsHead;
+    while (seCur != null) {
+      let se = seCur;
+      if (se.isClass != 0 && se.hasDtor == 0 && se.declNode != null) {
+        let curDecl: AstNode? = se.declNode;
+        let hops = 0;
+        while (curDecl != null && curDecl.kind == NodeKind.Class && hops < 8) {
+          let baseTy = curDecl.right;
+          if (baseTy == null || baseTy.kind != NodeKind.TypeNamed || baseTy.nameLen <= 0) break;
+          let baseSe = this.findStructEntry(baseTy.namePtr, baseTy.nameLen);
+          if (baseSe == null) break;
+          if (baseSe.hasDtor != 0) {
+            se.hasDtor = 1;
+            se.dtorTypeNamePtr = baseSe.dtorTypeNamePtr if baseSe.dtorTypeNameLen > 0 else baseSe.namePtr;
+            se.dtorTypeNameLen = baseSe.dtorTypeNameLen if baseSe.dtorTypeNameLen > 0 else baseSe.nameLen;
+            se.dtorFnNamePtr = baseSe.dtorFnNamePtr;
+            se.dtorFnNameLen = baseSe.dtorFnNameLen;
+            break;
+          }
+          curDecl = baseSe.declNode;
+          hops += 1;
+        }
+      }
+      seCur = se.next;
+    }
+  }
+
+  private markRcManagedClasses(): void {
+    let fi = 0;
+    while (fi < this.fnCount) {
+      let s = this.getFn(fi).sitesHead;
+      while (s != null) {
+        if (s.kind == SITE_NEW_EXPR && s.finalTier == ALLOC_TIER_RC && s.node.typeNode != null) {
+          let ty = s.node.typeNode;
+          if (ty.kind == NodeKind.TypeNamed && ty.nameLen > 0) {
+            let se = this.findStructEntry(ty.namePtr, ty.nameLen);
+            if (se != null && se.declNode != null && se.isClass != 0) {
+              se.declNode.op = se.declNode.op | DECL_FLAG_RC_MANAGED;
+            }
+          }
+        }
+        s = s.next;
+      }
+      fi += 1;
+    }
+    // Only keep `DECL_FLAG_RC_MANAGED` on classes whose `new` sites are ALL RC-allocated;
+    // mixed-tier classes (e.g. Arena `Vector`/`HashMap` in `parseJson` alongside Rc
+    // `withAllocator`/`filter` sites) must not receive unconditional `rcRetain`/`rcRelease`.
+    fi = 0;
+    while (fi < this.fnCount) {
+      let s = this.getFn(fi).sitesHead;
+      while (s != null) {
+        if (s.kind == SITE_NEW_EXPR && s.finalTier != ALLOC_TIER_RC && s.node.typeNode != null) {
+          let ty = s.node.typeNode;
+          if (ty.kind == NodeKind.TypeNamed && ty.nameLen > 0) {
+            let se = this.findStructEntry(ty.namePtr, ty.nameLen);
+            if (se != null && se.declNode != null && se.isClass != 0) {
+              se.declNode.op = se.declNode.op & (~DECL_FLAG_RC_MANAGED);
+            }
+          }
+        }
+        s = s.next;
+      }
+      fi += 1;
     }
   }
 
@@ -2941,12 +3041,12 @@ class AllocAnalysisPass {
     return se != null && se.isClass != 0 && se.isCyclic != 0;
   }
 
-  private getOrCreateRcCycleTracer(typeName: StringView): StringView {
+  private getOrCreateRcCycleTracer(typeName: String): String {
     let b = new ByteBuffer(typeName.len + 16);
     b.writeString("__rc_trace_" as u8*);
     b.writeView(typeName);
     b.writeByte(0);
-    let trampName = StringView.fromBytes(b.data, typeName.len + 11);
+    let trampName = String.fromBytes(b.data, typeName.len + 11);
     if (this.findFnIdxView(trampName) >= 0) return trampName;
 
     let fnNode = newNode(NodeKind.Fn, 1, 1);
@@ -2963,7 +3063,7 @@ class AllocAnalysisPass {
     let castObj = newNode(NodeKind.Cast, 1, 1);
     castObj.left = makeIdent("__p" as usize, 3, 1, 1);
     castObj.typeNode = makeTypeView(typeName, 1, 1);
-    let objName = StringView.fromCString("__o" as usize);
+    let objName = String.fromCString("__o" as usize);
     let objLet = makeLetView(objName, castObj, 1, 1);
     objLet.typeNode = makeTypeView(typeName, 1, 1);
     appendChild(body, objLet);
@@ -3086,9 +3186,9 @@ class AllocAnalysisPass {
           }
         }
         if (gSe != null) {
-          let dispName = this.stripModuleManglePrefix(StringView.new(gSe.namePtr, gSe.nameLen as isize));
+          let dispName = this.stripModuleManglePrefix(String.new(gSe.namePtr, gSe.nameLen as isize));
           let mb = new ByteBuffer(160);
-          mb.writeString("cannot escape @local value of type '" as u8* if gSe.isScoped == 2 else "cannot escape @scoped value of type '" as u8*);
+          mb.writeString("cannot escape @local value of type '" as u8*);
           mb.writeView(dispName);
           mb.writeString("' (stored in global)" as u8*);
           diagErrorAtFileId(decl.fileId, decl.line, decl.col, mb.toView());
@@ -3108,18 +3208,18 @@ class AllocAnalysisPass {
     this.checkingScoped = 0;
   }
 
-  private getOrCreateRcDtorTrampoline(typeName: StringView): StringView {
+  private getOrCreateRcDtorTrampoline(typeName: String): String {
     let b = new ByteBuffer(typeName.len + 12);
     b.writeString("__rc_dtor_" as u8*);
     b.writeView(typeName);
     b.writeByte(0);
-    let trampName = StringView.fromBytes(b.data, typeName.len + 10);
+    let trampName = String.fromBytes(b.data, typeName.len + 10);
     if (this.findFnIdxView(trampName) >= 0) return trampName;
 
     let dtorName = makeJoinedName(typeName, "_destructor" as u8*, 11);
     let dtorSe = this.findStructEntry(typeName.data as usize, typeName.len as i32);
     if (dtorSe != null && dtorSe.dtorFnNameLen > 0) {
-      dtorName = StringView.new(dtorSe.dtorFnNamePtr, dtorSe.dtorFnNameLen as isize);
+      dtorName = String.new(dtorSe.dtorFnNamePtr, dtorSe.dtorFnNameLen as isize);
     } else {
       let resolved = findTypeCleanupFn(this.prog, typeName);
       if (resolved.len > 0) dtorName = resolved;
@@ -3171,7 +3271,7 @@ class AllocAnalysisPass {
     let dtorTypeView = ty.nameView();
     let se = this.findStructEntry(ty.namePtr, ty.nameLen);
     if (se != null && se.dtorTypeNameLen > 0) {
-      dtorTypeView = StringView.new(se.dtorTypeNamePtr, se.dtorTypeNameLen as isize);
+      dtorTypeView = String.new(se.dtorTypeNamePtr, se.dtorTypeNameLen as isize);
     }
     let trampName = this.getOrCreateRcDtorTrampoline(dtorTypeView);
     let ln = s.letNode;
@@ -3258,13 +3358,13 @@ class AllocAnalysisPass {
         while (pi < fnS.paramCount) {
           let bit = (1 as u32) << (pi as u32);
           if ((fnS.paramEscapes & bit) != (0 as u32)) {
-            let pName = StringView.new((fnS.paramNamePtrs as usize*)[pi], (fnS.paramNameLens as i32*)[pi] as isize);
+            let pName = String.new((fnS.paramNamePtrs as usize*)[pi], (fnS.paramNameLens as i32*)[pi] as isize);
             let escLine = (fnS.paramEscapeLines as i32*)[pi];
             let escReason = (fnS.paramEscapeReasons as i32*)[pi];
             let an = fnS.noRetainAnnNode;
             let mb = new ByteBuffer(192);
             mb.writeString("function '" as u8*);
-            mb.writeView(StringView.new(fnS.namePtr, fnS.nameLen as isize));
+            mb.writeView(String.new(fnS.namePtr, fnS.nameLen as isize));
             mb.writeString("' marked @alloc(NoRetain) retains parameter '" as u8*);
             mb.writeView(pName);
             mb.writeString("' at line " as u8*);
@@ -3289,7 +3389,7 @@ class AllocAnalysisPass {
         mb.writeString("manual scratch API '" as u8*);
         mb.writeView(callNode.nameView());
         mb.writeString("' in function '" as u8*);
-        mb.writeView(StringView.new(fnS.namePtr, fnS.nameLen as isize));
+        mb.writeView(String.new(fnS.namePtr, fnS.nameLen as isize));
         mb.writeString("' requires @alloc(ManualScratch) (or use alloc()/new for automatic scratch placement)" as u8*);
         let fid = callNode.fileId if callNode.fileId > 0 else fnS.node.fileId;
         let ln = callNode.line if callNode.line > 0 else fnS.node.line;
@@ -3341,12 +3441,12 @@ class AllocAnalysisPass {
           s.explicitTier != ALLOC_TIER_ARENA &&
           s.explicitTier != ALLOC_TIER_HEAP
         ) {
-          let rBind = s.letNode.nameView() if s.letNode != null else StringView.fromCString("<alloc>" as usize);
+          let rBind = s.letNode.nameView() if s.letNode != null else String.fromCString("<alloc>" as usize);
           let mb = new ByteBuffer(224);
           mb.writeString("cannot escape @region-allocated value '" as u8*);
           mb.writeView(rBind);
           mb.writeString("' from function '" as u8*);
-          mb.writeView(StringView.new(fnS.namePtr, fnS.nameLen as isize));
+          mb.writeView(String.new(fnS.namePtr, fnS.nameLen as isize));
           mb.writeString("' (" as u8*);
           mb.writeString(escapeReasonStr(s.escapeReason));
           mb.writeString(")" as u8*);
@@ -3486,7 +3586,7 @@ class AllocAnalysisPass {
           let fid = an.fileId if (an != null && an.fileId > 0) else s.node.fileId;
           let ln = an.line if (an != null && an.line > 0) else s.node.line;
           let cl = an.col if (an != null && an.col > 0) else s.node.col;
-          let bindName = s.letNode.nameView() if s.letNode != null else StringView.fromCString("<alloc>" as usize);
+          let bindName = s.letNode.nameView() if s.letNode != null else String.fromCString("<alloc>" as usize);
 
           if ((ex == ALLOC_TIER_STACK || ex == ALLOC_TIER_SCRATCH) && escapes) {
             // Compile error: unsafe stack/scratch annotation on escaping value
@@ -3527,7 +3627,7 @@ class AllocAnalysisPass {
               fid,
               ln,
               cl,
-              StringView.fromCString("@alloc(Heap) requires @modelscript/std/mem/heap runtime" as usize)
+              String.fromCString("@alloc(Heap) requires @modelscript/std/mem/heap runtime" as usize)
             );
             s.finalTier = ALLOC_TIER_ARENA;
           } else {
@@ -3596,7 +3696,7 @@ class AllocAnalysisPass {
     b.writeByte(58);
     b.writeDecimalI32(s.node.col);
     b.writeString(": alloc [" as u8*);
-    b.writeView(StringView.new(fnS.namePtr, fnS.nameLen as isize));
+    b.writeView(String.new(fnS.namePtr, fnS.nameLen as isize));
     let sLet = s.letNode;
     if (sLet != null && sLet.nameLen > 0) {
       b.writeString(" :: " as u8*);
@@ -3619,10 +3719,10 @@ class AllocAnalysisPass {
 
   // Phase 4: Clone a fresh-allocating callee (`fnS`) into `fnName__ms_scratch` whose returned fresh
   // allocation writes directly into dual-scratch pool 1 (`scratchAllocPool(1, ...)`), with zero copies.
-  private getOrCreateScratchClone(callee: FnSummary): StringView {
+  private getOrCreateScratchClone(callee: FnSummary): String {
     if (callee.scratchCloneIdx >= 0) {
       let existing = this.getFn(callee.scratchCloneIdx);
-      return StringView.new(existing.namePtr, existing.nameLen as isize);
+      return String.new(existing.namePtr, existing.nameLen as isize);
     }
     let freshSite = callee.retFreshSite;
     let freshSiteNode = callee.retFreshSiteNode;
@@ -3645,14 +3745,14 @@ class AllocAnalysisPass {
       callee.isRecursive != 0 ||
       callee.bodyStmtCount > MAX_CLONE_BODY_STMTS
     ) {
-      return StringView.new(0, 0);
+      return String.new(0, 0);
     }
 
     let origFn = callee.node;
     let cloneFn = cloneAstSubstIdent(origFn, 0, 0, 0, 0);
-    if (cloneFn == null) return StringView.new(0, 0);
+    if (cloneFn == null) return String.new(0, 0);
 
-    let cloneName = makeJoinedName(StringView.new(callee.namePtr, callee.nameLen as isize), "__ms_scratch" as u8*, 12);
+    let cloneName = makeJoinedName(String.new(callee.namePtr, callee.nameLen as isize), "__ms_scratch" as u8*, 12);
     cloneFn.setNameView(cloneName);
     cloneFn.op = cloneFn.op & (~DECL_FLAG_EXPORT); // internal clone
 
@@ -3661,7 +3761,7 @@ class AllocAnalysisPass {
     let targetCol = freshSiteNode.col;
     let targetKind = freshSiteNode.kind;
     let rewritten = this.rewriteCloneAllocSite(cloneFn.right, targetKind, targetLine, targetCol, 0);
-    if (rewritten == 0) return StringView.new(0, 0);
+    if (rewritten == 0) return String.new(0, 0);
 
     appendChild(this.prog, cloneFn);
 
@@ -3682,10 +3782,10 @@ class AllocAnalysisPass {
 
   // Hidden `__allocPool: i32` specialization for large (> MAX_CLONE_BODY_STMTS), recursive,
   // or multi-return-site fresh-allocating functions (`fnName__ms_pool(..., __allocPool: i32)`).
-  private getOrCreatePoolClone(callee: FnSummary): StringView {
+  private getOrCreatePoolClone(callee: FnSummary): String {
     if (callee.poolCloneIdx >= 0) {
       let existing = this.getFn(callee.poolCloneIdx);
-      return StringView.new(existing.namePtr, existing.nameLen as isize);
+      return String.new(existing.namePtr, existing.nameLen as isize);
     }
     let freshSite = callee.retFreshSite;
     if (
@@ -3705,14 +3805,14 @@ class AllocAnalysisPass {
       freshSite.escapesPersistent != 0 ||
       freshSite.isReassigned != 0
     ) {
-      return StringView.new(0, 0);
+      return String.new(0, 0);
     }
 
     let origFn = callee.node;
     let cloneFn = cloneAstSubstIdent(origFn, 0, 0, 0, 0);
-    if (cloneFn == null) return StringView.new(0, 0);
+    if (cloneFn == null) return String.new(0, 0);
 
-    let cloneName = makeJoinedName(StringView.new(callee.namePtr, callee.nameLen as isize), "__ms_pool" as u8*, 9);
+    let cloneName = makeJoinedName(String.new(callee.namePtr, callee.nameLen as isize), "__ms_pool" as u8*, 9);
     cloneFn.setNameView(cloneName);
     cloneFn.op = cloneFn.op & (~DECL_FLAG_EXPORT);
 
@@ -3732,11 +3832,11 @@ class AllocAnalysisPass {
       }
       cs = cs.next;
     }
-    if (rewritten == 0) return StringView.new(0, 0);
+    if (rewritten == 0) return String.new(0, 0);
 
     // Forward `__allocPool` through any recursive self-calls inside `cloneFn`
     if (callee.isRecursive != 0) {
-      this.rewritePoolCloneSelfCalls(cloneFn.right, StringView.new(callee.namePtr, callee.nameLen as isize), cloneName, 0);
+      this.rewritePoolCloneSelfCalls(cloneFn.right, String.new(callee.namePtr, callee.nameLen as isize), cloneName, 0);
     }
 
     appendChild(this.prog, cloneFn);
@@ -3791,7 +3891,7 @@ class AllocAnalysisPass {
     return count;
   }
 
-  private rewritePoolCloneSelfCalls(node: AstNode?, origName: StringView, cloneName: StringView, depth: i32): void {
+  private rewritePoolCloneSelfCalls(node: AstNode?, origName: String, cloneName: String, depth: i32): void {
     if (node == null || depth > 128) return;
     let cur: AstNode? = node;
     while (cur != null) {
@@ -3848,7 +3948,7 @@ class AllocAnalysisPass {
     return count;
   }
 
-  private freshRegionMarkName(): StringView {
+  private freshRegionMarkName(): String {
     let b = new ByteBuffer(24);
     b.writeString("__reg_mark_" as u8*);
     b.writeDecimalI32(this.regionMarkCounter);
@@ -3878,7 +3978,7 @@ class AllocAnalysisPass {
     blk.firstChild = markLet;
   }
 
-  private freshMarkName(): StringView {
+  private freshMarkName(): String {
     let b = new ByteBuffer(24);
     b.writeString("__ms_sm" as u8*);
     b.writeDecimalI32(this.markCounter);
@@ -3964,7 +4064,7 @@ class AllocAnalysisPass {
   }
 
   // Phase 4: Rewrite allocation sites according to `s.finalTier` and insert automatic scratch scopes.
-  private isPrimitiveTypeName(name: StringView): bool {
+  private isPrimitiveTypeName(name: String): bool {
     return (
       svEqLit(name, "i8" as u8*, 2) ||
       svEqLit(name, "u8" as u8*, 2) ||
@@ -3983,7 +4083,7 @@ class AllocAnalysisPass {
     );
   }
 
-  private resolveElemStructCandidate(cand: StringView, prevChar: u8, rawName: StringView, sepPos: isize): StringView {
+  private resolveElemStructCandidate(cand: String, prevChar: u8, rawName: String, sepPos: isize): String {
     if (cand.len > 0 && this.findStructEntry(cand.data as usize, cand.len as i32) != null) {
       return cand;
     }
@@ -3994,18 +4094,18 @@ class AllocAnalysisPass {
         return mangled;
       }
     }
-    return StringView.new(0, 0);
+    return String.new(0, 0);
   }
 
   // Extract the element/value type name from monomorphized container names, preserving nested
   // generic type arguments (e.g. `Vector__Resource` -> `Resource`, `Vector___m3_Resource` -> `_m3_Resource`,
   // `Vector__Vector__i64` -> `Vector__i64`, `HashMap__i64__Vector__f64` -> `Vector__f64`,
   // `HashMap__StringView__Vector__Vector__f64` -> `Vector__Vector__f64`).
-  private extractContainerElemName(rawName: StringView): StringView {
+  private extractContainerElemName(rawName: String): String {
     let stripped = this.stripModuleManglePrefix(rawName);
     let prefixLen = rawName.len - stripped.len;
 
-    if (stripped.startsWith(StringView.fromCString("Vector__" as usize))) {
+    if (stripped.startsWith(String.fromCString("Vector__" as usize))) {
       let elemOffset = prefixLen + 8;
       if (elemOffset < rawName.len) {
         let elemCand = rawName.slice(elemOffset, rawName.len);
@@ -4022,7 +4122,7 @@ class AllocAnalysisPass {
         }
         return elemCand;
       }
-    } else if (stripped.startsWith(StringView.fromCString("HashMap__" as usize))) {
+    } else if (stripped.startsWith(String.fromCString("HashMap__" as usize))) {
       let keyStart = prefixLen + 9;
       let sep = keyStart + 1;
       while (sep + 1 < rawName.len) {
@@ -4052,7 +4152,7 @@ class AllocAnalysisPass {
       }
       i += 1;
     }
-    if (lastSep < 0 || lastSep + 2 >= rawName.len) return StringView.new(0, 0);
+    if (lastSep < 0 || lastSep + 2 >= rawName.len) return String.new(0, 0);
     let elemName = rawName.slice(lastSep + 2, rawName.len);
     let prevChar: u8 = rawName.data[lastSep - 1] if lastSep > 0 else 0u8;
     let resolvedLast = this.resolveElemStructCandidate(elemName, prevChar, rawName, lastSep);
@@ -4113,17 +4213,17 @@ class AllocAnalysisPass {
     // Ignore `Weak<T>` / `Weak__T` and raw pointers `ptr<T>`
     if (
       svEqLit(stripped, "Weak" as u8*, 4) ||
-      stripped.startsWith(StringView.fromCString("Weak__" as usize)) ||
+      stripped.startsWith(String.fromCString("Weak__" as usize)) ||
       svEqLit(stripped, "ptr" as u8*, 3)
     ) {
       return;
     }
     let targetIdx = -1;
     if (
-      stripped.startsWith(StringView.fromCString("Vector__" as usize)) ||
-      stripped.startsWith(StringView.fromCString("HashMap__" as usize)) ||
-      stripped.startsWith(StringView.fromCString("HashSet__" as usize)) ||
-      stripped.startsWith(StringView.fromCString("Deque__" as usize))
+      stripped.startsWith(String.fromCString("Vector__" as usize)) ||
+      stripped.startsWith(String.fromCString("HashMap__" as usize)) ||
+      stripped.startsWith(String.fromCString("HashSet__" as usize)) ||
+      stripped.startsWith(String.fromCString("Deque__" as usize))
     ) {
       let elemName = this.extractContainerElemName(rawName);
       if (elemName.len > 0) {
@@ -4226,7 +4326,7 @@ class AllocAnalysisPass {
         if (getWarnRcCycle()) {
           let decl = se.declNode;
           if (decl != null) {
-            let clsName = this.stripModuleManglePrefix(StringView.new(se.namePtr, se.nameLen as isize));
+            let clsName = this.stripModuleManglePrefix(String.new(se.namePtr, se.nameLen as isize));
             let mb = new ByteBuffer(160);
             mb.writeString("class '" as u8*);
             mb.writeView(clsName);
@@ -4249,8 +4349,8 @@ class AllocAnalysisPass {
     if (tn == null || tn.kind != NodeKind.TypeNamed || tn.nameLen <= 0) return;
     let rawName = tn.nameView();
     let stripped = this.stripModuleManglePrefix(rawName);
-    let isMap = stripped.startsWith(StringView.fromCString("HashMap__" as usize));
-    let isVec = stripped.startsWith(StringView.fromCString("Vector__" as usize));
+    let isMap = stripped.startsWith(String.fromCString("HashMap__" as usize));
+    let isVec = stripped.startsWith(String.fromCString("Vector__" as usize));
     if (!isMap && !isVec) return;
 
     let elemName = this.extractContainerElemName(rawName);
@@ -4328,7 +4428,7 @@ class AllocAnalysisPass {
     ln.next = es;
   }
 
-  private freshRcBarrierName(prefix: u8*): StringView {
+  private freshRcBarrierName(prefix: u8*): String {
     let b = new ByteBuffer(24);
     b.writeString(prefix);
     b.writeDecimalI32(this.rcBarrierCounter);
@@ -4480,7 +4580,7 @@ class AllocAnalysisPass {
     if (expr.kind == NodeKind.NewExpr) return expr.op == ALLOC_TIER_RC;
     let exprFirst = expr.firstChild;
     if (expr.kind == NodeKind.Block && exprFirst != null && exprFirst.kind == NodeKind.Let) {
-      return exprFirst.nameView().startsWith(StringView.fromCString("__rc_t" as usize));
+      return exprFirst.nameView().startsWith(String.fromCString("__rc_t" as usize));
     }
     if (expr.kind == NodeKind.Call && expr.left != null) {
       let cal = expr.left;
@@ -4494,8 +4594,8 @@ class AllocAnalysisPass {
         }
         let stripped = this.stripModuleManglePrefix(cal.nameView());
         if (
-          stripped.startsWith(StringView.fromCString("Weak__" as usize)) &&
-          stripped.endsWith(StringView.fromCString("_upgrade" as usize))
+          stripped.startsWith(String.fromCString("Weak__" as usize)) &&
+          stripped.endsWith(String.fromCString("_upgrade" as usize))
         ) {
           return true;
         }
@@ -4506,7 +4606,7 @@ class AllocAnalysisPass {
     return false;
   }
 
-  private makeRcCallGuard(fnPtr: usize, fnLen: i32, varName: StringView, line: i32, col: i32): AstNode {
+  private makeRcCallGuard(fnPtr: usize, fnLen: i32, varName: String, line: i32, col: i32): AstNode {
     let call = makeCall(makeIdent(fnPtr, fnLen, line, col), line, col);
     let castArg = newNode(NodeKind.Cast, line, col);
     castArg.left = makeIdentView(varName, line, col);
@@ -4531,7 +4631,7 @@ class AllocAnalysisPass {
     return guardIf;
   }
 
-  private cloneSimpleLhs(lhs: AstNode, hoistedObjName: StringView, line: i32, col: i32): AstNode {
+  private cloneSimpleLhs(lhs: AstNode, hoistedObjName: String, line: i32, col: i32): AstNode {
     if (lhs.kind == NodeKind.Ident) {
       return makeIdentView(lhs.nameView(), line, col);
     }
@@ -4548,7 +4648,7 @@ class AllocAnalysisPass {
 
   private buildRcWriteBarrierBlock(lhs: AstNode, rhs: AstNode, line: i32, col: i32): AstNode {
     let blk = makeBlock(line, col);
-    let hoistedObj = StringView.new(0, 0);
+    let hoistedObj = String.new(0, 0);
     if (lhs.kind == NodeKind.Member && lhs.left != null && lhs.left.kind != NodeKind.Ident) {
       hoistedObj = this.freshRcBarrierName("__rc_obj" as u8*);
       appendChild(blk, makeLetView(hoistedObj, lhs.left, line, col));
@@ -4585,10 +4685,10 @@ class AllocAnalysisPass {
     return blk;
   }
 
-  private isHeapFactoryCallee(name: StringView): bool {
+  private isHeapFactoryCallee(name: String): bool {
     let stripped = this.stripModuleManglePrefix(name);
-    if (stripped.endsWith(StringView.fromCString("_withHeap" as usize))) return true;
-    if (stripped.startsWith(StringView.fromCString("newHeap" as usize))) return true;
+    if (stripped.endsWith(String.fromCString("_withHeap" as usize))) return true;
+    if (stripped.startsWith(String.fromCString("newHeap" as usize))) return true;
     return false;
   }
 
@@ -4811,7 +4911,7 @@ class AllocAnalysisPass {
     let fi = 0;
     while (fi < this.fnCount) {
       let f = this.getFn(fi);
-      if (f.isExtern == 0 && f.isAllocatorInternal == 0 && this.isHeapFactoryCallee(StringView.new(f.namePtr, f.nameLen as isize))) {
+      if (f.isExtern == 0 && f.isAllocatorInternal == 0 && this.isHeapFactoryCallee(String.new(f.namePtr, f.nameLen as isize))) {
         f.retHeapOwned = 1;
       }
       fi += 1;
@@ -4851,7 +4951,7 @@ class AllocAnalysisPass {
       if (
         init != null &&
         n.nameLen > 0 &&
-        !n.nameView().startsWith(StringView.fromCString("__" as usize)) &&
+        !n.nameView().startsWith(String.fromCString("__" as usize)) &&
         (n.op & LET_FLAG_RC_OWNED) == 0 &&
         init.kind == NodeKind.Call &&
         !this.isHeapOwnedCallNode(init) &&
@@ -4941,7 +5041,7 @@ class AllocAnalysisPass {
       if (
         init != null &&
         n.nameLen > 0 &&
-        !n.nameView().startsWith(StringView.fromCString("__" as usize)) &&
+        !n.nameView().startsWith(String.fromCString("__" as usize)) &&
         (n.op & (LET_FLAG_RC_OWNED | LET_FLAG_HEAP_OWNED | LET_FLAG_ESCAPES)) == 0
       ) {
         let baseInit: AstNode = init;
@@ -5080,7 +5180,13 @@ class AllocAnalysisPass {
           } else if (tier == ALLOC_TIER_RC) {
             n.op = ALLOC_TIER_RC;
             let ln = s.letNode;
-            if (ln != null && s.escapesNonRcField == 0 && (s.escapesPersistent == 0 || fnS.hasManualRc == 0)) {
+            let isCoalesceInit = false;
+            if (ln != null) {
+              let lnr = ln.right;
+              while (lnr != null && lnr.kind == NodeKind.Cast) lnr = lnr.left;
+              if (lnr != null && lnr.kind == NodeKind.Coalesce) isCoalesceInit = true;
+            }
+            if (ln != null && !isCoalesceInit && s.escapesNonRcField == 0 && (s.escapesPersistent == 0 || fnS.hasManualRc == 0)) {
               ln.op = ln.op | LET_FLAG_RC_OWNED;
             }
             if (this.hasRcSetRawDtor != 0 && newTy != null && this.isClassWithDtor(newTy)) {
@@ -5134,7 +5240,13 @@ class AllocAnalysisPass {
           } else if (tier == ALLOC_TIER_RC) {
             n.left = makeIdent("rcAlloc" as usize, 7, n.line, n.col);
             let ln = s.letNode;
-            if (ln != null && (s.escapesPersistent == 0 || fnS.hasManualRc == 0)) {
+            let isCoalesceInit = false;
+            if (ln != null) {
+              let lnr = ln.right;
+              while (lnr != null && lnr.kind == NodeKind.Cast) lnr = lnr.left;
+              if (lnr != null && lnr.kind == NodeKind.Coalesce) isCoalesceInit = true;
+            }
+            if (ln != null && !isCoalesceInit && (s.escapesPersistent == 0 || fnS.hasManualRc == 0)) {
               ln.op = ln.op | LET_FLAG_RC_OWNED;
             }
           }
@@ -5215,6 +5327,12 @@ class AllocAnalysisPass {
     }
     if (this.hasHeapRuntime != 0) {
       this.propagateRetHeapOwned();
+    }
+    if (this.hasRcRuntime != 0) {
+      // Mark RC-managed classes and synthesize field destructors BEFORE lowering emits `rcSetRawDtor`.
+      this.markRcManagedClasses();
+      synthesizeFieldDestructorsOnly(this.prog);
+      this.refreshDestructors();
     }
     this.applyLowering();
   }

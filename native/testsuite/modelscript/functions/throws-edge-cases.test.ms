@@ -8,7 +8,7 @@
 // 6. Chained throwing calls (`makeReader().readVal()`) and inherited throwing methods (`Sub extends Base`)
 import { arenaInit } from "@modelscript/std/mem/arena";
 import { Error, ERROR_KIND_INVALID_INPUT, ERROR_KIND_NOT_FOUND } from "@modelscript/std/core/error";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { parseI32 } from "@modelscript/std/text/parse";
 import { Vector } from "@modelscript/std/coll/vector";
 
@@ -269,8 +269,8 @@ function runMapUsize(v: Vector<i32>): Vector<usize> throws Error {
   return v.map<usize>((x: i32) => toUsizeThrowing(x));
 }
 
-function runMapLocalClosureVar(words: Vector<StringView>): Vector<i32> throws Error {
-  let cb = (s: StringView) => parseI32(s);
+function runMapLocalClosureVar(words: Vector<String>): Vector<i32> throws Error {
+  let cb = (s: String) => parseI32(s);
   return words.map<i32>(cb);
 }
 
@@ -349,7 +349,7 @@ export function test_rethrows_void_float_i64_usize_and_local_var(): i32 {
   if (usErr != 99) return 14;
 
   // 5f. Local closure variable passed to `vec.map<i32>(cb)`
-  let words = new Vector<StringView>(4);
+  let words = new Vector<String>(4);
   words.push("11");
   words.push("22");
   let parsed = runMapLocalClosureVar(words) catch (e) { return 15; };

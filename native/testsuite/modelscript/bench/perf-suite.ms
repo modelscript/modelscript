@@ -28,7 +28,7 @@ import {
   regionExit,
 } from "@modelscript/std/mem/region";
 import { monotonicNowNs } from "@modelscript/std/sys/time";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 function emitBench(name: u8*, iters: i64, totalNs: u64, checksum: u64): void {
   let f = new Formatter();
@@ -44,8 +44,8 @@ function emitBench(name: u8*, iters: i64, totalNs: u64, checksum: u64): void {
     .print();
 }
 
-function sv(cstr: u8*): StringView {
-  return StringView.fromCString(cstr as usize);
+function sv(cstr: u8*): String {
+  return String.fromCString(cstr as usize);
 }
 
 // ---------- 1. simd_broadcast: fused f64 `(a .+ b) .* c` over 4,096 elements x 200 iters ----------
@@ -83,7 +83,7 @@ function benchSimdBroadcast(): u64 {
   return checksum;
 }
 
-// ---------- 2. ndview_matmul: 32x32 @no_alloc nd2Matmul x 50 iters ----------
+// ---------- 2. ndview_matmul: 32x32 @effects(no_alloc) nd2Matmul x 50 iters ----------
 
 function benchNdviewMatmul(): u64 {
   let dim: isize = 32;
@@ -416,9 +416,9 @@ function benchTableGroupby(): u64 {
   return checksum;
 }
 
-// ---------- 10. sparse_cg: 50x50 Poisson CooBuilder -> CsrMatrix + @no_alloc solveCg x 100 iters ----------
+// ---------- 10. sparse_cg: 50x50 Poisson CooBuilder -> CsrMatrix + @effects(no_alloc) solveCg x 100 iters ----------
 
-@no_alloc
+@effects(no_alloc)
 function runBenchCg(
   a: CsrMatrix,
   b: f64*,
@@ -616,7 +616,7 @@ function benchRosenbrockStiff(): u64 {
   return checksum;
 }
 
-// ---------- 15. chacha20_aead: @no_alloc ChaCha20-Poly1305 seal + open over 2 KiB x 200 iters ----------
+// ---------- 15. chacha20_aead: @effects(no_alloc) ChaCha20-Poly1305 seal + open over 2 KiB x 200 iters ----------
 
 function benchChacha20Aead(): u64 {
   let msgLen: isize = 2048;

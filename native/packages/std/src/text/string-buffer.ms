@@ -7,8 +7,7 @@ import { copyBytes } from "@modelscript/std/mem/bytes";
 import { growCapacity } from "@modelscript/std/core/num";
 import { Display } from "@modelscript/std/core/ops";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { String } from "@modelscript/std/text/string";
-import { Utf8CharIter, utf8EncodeChar } from "@modelscript/std/text/string-view";
+import { String, Utf8CharIter, utf8EncodeChar } from "@modelscript/std/text/string";
 
 function initStringBufferHeap(s: StringBuffer, c: isize): StringBuffer {
   let b = Heap.allocate(sizeof(ByteBuffer)) as ByteBuffer;

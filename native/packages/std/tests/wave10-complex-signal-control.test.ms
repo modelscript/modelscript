@@ -14,7 +14,7 @@ import {
   hannWindow,
 } from "@modelscript/std/math/signal";
 
-@no_alloc
+@effects(no_alloc)
 function runComplexKernel(): i32 {
   let z0 = Complex.zero();
   if (z0.re != 0.0 || z0.im != 0.0) return 1;
@@ -88,7 +88,7 @@ export function test_complex_no_alloc(): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runWindowsAndConvolveKernel(
   win: f64*,
   sig: f64*,
@@ -155,7 +155,7 @@ export function test_windows_and_convolve_no_alloc(): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runBiquadKernel(
   lp: BiquadFilter,
   hp: BiquadFilter,
@@ -260,7 +260,7 @@ export function test_biquad_filter_no_alloc(): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runPidKernel(pid: PidController, pidClamp: PidController): i32 {
   // 1) Closed-loop first-order plant: dy/dt = (-y + u) / tauPlant, tauPlant = 1.0
   pid.reset();
@@ -306,7 +306,7 @@ export function test_pid_controller_no_alloc(): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runKalmanKernel(kf: Kalman1D): i32 {
   let truth = 25.0;
   let prevP = kf.p;

@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Zero-copy HTTP/1.1 request and response parser and serializer (`@modelscript/std/http`).
 import { Error, ErrorKind } from "@modelscript/std/core/error";
+import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { Vector } from "@modelscript/std/coll/vector";
+import { SocketAddress } from "@modelscript/std/net/address";
+import { TcpStream } from "@modelscript/std/net/tcp";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
-import { StringView } from "@modelscript/std/text/string-view";
 import { parseI64 } from "@modelscript/std/text/parse";
 
 export struct HttpHeader {
-  name: StringView;
-  value: StringView;
+  name: String;
+  value: String;
 }
 
 function toLowerByte(b: u8): u8 {
@@ -17,7 +19,7 @@ function toLowerByte(b: u8): u8 {
   return b;
 }
 
-function asciiEqualIgnoreCase(a: StringView, b: StringView): bool {
+function asciiEqualIgnoreCase(a: String, b: String): bool {
   if (a.len != b.len) return false;
   for (let i: isize = 0; i < a.len; i += 1) {
     if (toLowerByte(a.data[i]) != toLowerByte(b.data[i])) return false;
@@ -25,7 +27,7 @@ function asciiEqualIgnoreCase(a: StringView, b: StringView): bool {
   return true;
 }
 
-function findHeader(headers: Vector<HttpHeader>, name: StringView): StringView? {
+function findHeader(headers: Vector<HttpHeader>, name: String): String? {
   for (let i: isize = 0; i < headers.len; i += 1) {
     let h = headers.get(i);
     if (asciiEqualIgnoreCase(h.name, name)) return h.value;
@@ -33,7 +35,7 @@ function findHeader(headers: Vector<HttpHeader>, name: StringView): StringView? 
   return null;
 }
 
-function hasHeaderNamed(headers: Vector<HttpHeader>, name: StringView): bool {
+function hasHeaderNamed(headers: Vector<HttpHeader>, name: String): bool {
   for (let i: isize = 0; i < headers.len; i += 1) {
     if (asciiEqualIgnoreCase(headers.get(i).name, name)) return true;
   }
@@ -41,10 +43,10 @@ function hasHeaderNamed(headers: Vector<HttpHeader>, name: StringView): bool {
 }
 
 function httpErr(kind: i32, msg: u8*): Error {
-  return Error.withMessage(kind, 0, StringView.fromCString(msg as usize));
+  return Error.withMessage(kind, 0, String.fromCString(msg as usize));
 }
 
-function isValidHeaderName(name: StringView): bool {
+function isValidHeaderName(name: String): bool {
   if (name.len <= 0) return false;
   for (let i: isize = 0; i < name.len; i += 1) {
     let c = name.data[i] as i32;
@@ -53,8 +55,8 @@ function isValidHeaderName(name: StringView): bool {
   return true;
 }
 
-function isValidHttpVersion(version: StringView): bool {
-  let prefix = StringView.fromCString("HTTP/" as usize);
+function isValidHttpVersion(version: String): bool {
+  let prefix = String.fromCString("HTTP/" as usize);
   if (!version.startsWith(prefix)) return false;
   if (version.len < 8) return false;
   // Expect HTTP/d.d
@@ -68,9 +70,63 @@ function isValidHttpVersion(version: StringView): bool {
   return true;
 }
 
-function parseHeadersAndBody(raw: StringView, headerSectionEnd: isize, firstLineEnd: isize, headers: Vector<HttpHeader>): StringView throws Error {
-  let crlf = StringView.fromCString("\r\n" as usize);
+function parseHexChunkSize(line: String): isize throws Error {
+  let semi = line.indexOf(59u8);
+  let sizeView = line.slice(0, semi) if semi >= 0 else line;
+  let trimmed = sizeView.trim();
+  if (trimmed.len <= 0) throw httpErr(ErrorKind.InvalidInput, "http: empty chunk size" as u8*);
+  let acc: isize = 0;
+  for (let i: isize = 0; i < trimmed.len; i += 1) {
+    let c = trimmed.data[i] as i32;
+    let d = -1;
+    if (c >= 48 && c <= 57) d = c - 48;
+    else if (c >= 65 && c <= 70) d = c - 55;
+    else if (c >= 97 && c <= 102) d = c - 87;
+    if (d < 0) throw httpErr(ErrorKind.InvalidInput, "http: invalid hex digit in chunk size" as u8*);
+    if (acc > 0x07FFFFFF) throw httpErr(ErrorKind.OutOfBounds, "http: chunk size overflow" as u8*);
+    acc = (acc << 4) | (d as isize);
+  }
+  return acc;
+}
+
+function decodeChunkedBody(raw: String): String throws Error {
+  let crlf = String.fromCString("\r\n" as usize);
+  let out = new ByteBuffer(raw.len);
+  let pos: isize = 0;
+  while (true) {
+    if (pos >= raw.len) throw httpErr(ErrorKind.UnexpectedEof, "http: truncated chunked body" as u8*);
+    let rest = raw.slice(pos, raw.len);
+    let lineEndRel = rest.find(crlf);
+    if (lineEndRel < 0) throw httpErr(ErrorKind.UnexpectedEof, "http: missing CRLF after chunk size" as u8*);
+    let sizeLine = rest.slice(0, lineEndRel);
+    let chunkLen = parseHexChunkSize(sizeLine);
+    pos = pos + lineEndRel + 2;
+    if (chunkLen == 0) {
+      if (pos + 2 > raw.len || raw.data[pos] != 13u8 || raw.data[pos + 1] != 10u8) {
+        throw httpErr(ErrorKind.UnexpectedEof, "http: missing terminating CRLF in chunked body" as u8*);
+      }
+      return out.toView();
+    }
+    if (pos + chunkLen + 2 > raw.len) {
+      throw httpErr(ErrorKind.UnexpectedEof, "http: truncated chunk payload" as u8*);
+    }
+    out.writeBytes((raw.data as usize + pos as usize) as u8*, chunkLen);
+    pos += chunkLen;
+    if (raw.data[pos] != 13u8 || raw.data[pos + 1] != 10u8) {
+      throw httpErr(ErrorKind.InvalidInput, "http: missing CRLF after chunk payload" as u8*);
+    }
+    pos += 2;
+  }
+}
+
+function parseHeadersAndBody(raw: String, headerSectionEnd: isize, firstLineEnd: isize, headers: Vector<HttpHeader>): String throws Error {
+  let crlf = String.fromCString("\r\n" as usize);
   let pos = firstLineEnd + 2;
+  let clName = String.fromCString("Content-Length" as usize);
+  let teName = String.fromCString("Transfer-Encoding" as usize);
+  let clCount: i32 = 0;
+  let teCount: i32 = 0;
+  let teValue = String.new(0, 0);
 
   while (pos < headerSectionEnd) {
     let rest = raw.slice(pos, headerSectionEnd);
@@ -81,14 +137,38 @@ function parseHeadersAndBody(raw: StringView, headerSectionEnd: isize, firstLine
     let name = line.slice(0, colon);
     if (!isValidHeaderName(name)) throw httpErr(ErrorKind.InvalidInput, "http: invalid header name" as u8*);
     let value = line.slice(colon + 1, line.len).trim();
+    for (let vi: isize = 0; vi < value.len; vi += 1) {
+      let vc = value.data[vi];
+      if (vc == 13u8 || vc == 10u8) {
+        throw httpErr(ErrorKind.InvalidInput, "http: header value contains CR/LF" as u8*);
+      }
+    }
+    if (asciiEqualIgnoreCase(name, clName)) clCount += 1;
+    if (asciiEqualIgnoreCase(name, teName)) {
+      teCount += 1;
+      teValue = value;
+    }
     headers.push(HttpHeader { name: name, value: value });
     if (lineEndRel < 0) break;
     pos = pos + lineEndRel + 2;
   }
 
+  // RFC 9112 §6.3 smuggling rejection
+  if (clCount > 0 && teCount > 0) {
+    throw httpErr(ErrorKind.InvalidInput, "http: smuggling rejected (both Content-Length and Transfer-Encoding)" as u8*);
+  }
+  if (clCount > 1) {
+    throw httpErr(ErrorKind.InvalidInput, "http: duplicate Content-Length header" as u8*);
+  }
+
   let bodyStart = headerSectionEnd + 4;
   let remaining = raw.slice(bodyStart, raw.len);
-  let clName = StringView.fromCString("Content-Length" as usize);
+  if (teCount > 0) {
+    if (teCount > 1 || !asciiEqualIgnoreCase(teValue, String.fromCString("chunked" as usize))) {
+      throw httpErr(ErrorKind.InvalidInput, "http: unsupported Transfer-Encoding" as u8*);
+    }
+    return decodeChunkedBody(remaining);
+  }
   let clVal = findHeader(headers, clName);
   if (clVal != null) {
     let cl = parseI64(clVal) catch (e) {
@@ -104,68 +184,68 @@ function parseHeadersAndBody(raw: StringView, headerSectionEnd: isize, firstLine
 }
 
 export struct HttpRequest {
-  method: StringView;
-  target: StringView;
-  version: StringView;
+  method: String;
+  target: String;
+  version: String;
   headers: Vector<HttpHeader>;
-  body: StringView;
+  body: String;
 
-  getHeader(name: StringView): StringView? {
+  getHeader(name: String): String? {
     return findHeader(this.headers, name);
   }
 }
 
 export struct HttpResponse {
   statusCode: i32;
-  reason: StringView;
-  version: StringView;
+  reason: String;
+  version: String;
   headers: Vector<HttpHeader>;
-  body: StringView;
+  body: String;
 
-  getHeader(name: StringView): StringView? {
+  getHeader(name: String): String? {
     return findHeader(this.headers, name);
   }
 }
 
-export function statusReason(code: i32): StringView {
+export function statusReason(code: i32): String {
   switch (code) {
-    case 100: return StringView.fromCString("Continue" as usize);
-    case 101: return StringView.fromCString("Switching Protocols" as usize);
-    case 200: return StringView.fromCString("OK" as usize);
-    case 201: return StringView.fromCString("Created" as usize);
-    case 202: return StringView.fromCString("Accepted" as usize);
-    case 204: return StringView.fromCString("No Content" as usize);
-    case 301: return StringView.fromCString("Moved Permanently" as usize);
-    case 302: return StringView.fromCString("Found" as usize);
-    case 304: return StringView.fromCString("Not Modified" as usize);
-    case 307: return StringView.fromCString("Temporary Redirect" as usize);
-    case 308: return StringView.fromCString("Permanent Redirect" as usize);
-    case 400: return StringView.fromCString("Bad Request" as usize);
-    case 401: return StringView.fromCString("Unauthorized" as usize);
-    case 403: return StringView.fromCString("Forbidden" as usize);
-    case 404: return StringView.fromCString("Not Found" as usize);
-    case 405: return StringView.fromCString("Method Not Allowed" as usize);
-    case 408: return StringView.fromCString("Request Timeout" as usize);
-    case 409: return StringView.fromCString("Conflict" as usize);
-    case 413: return StringView.fromCString("Payload Too Large" as usize);
-    case 415: return StringView.fromCString("Unsupported Media Type" as usize);
-    case 422: return StringView.fromCString("Unprocessable Entity" as usize);
-    case 429: return StringView.fromCString("Too Many Requests" as usize);
-    case 500: return StringView.fromCString("Internal Server Error" as usize);
-    case 501: return StringView.fromCString("Not Implemented" as usize);
-    case 502: return StringView.fromCString("Bad Gateway" as usize);
-    case 503: return StringView.fromCString("Service Unavailable" as usize);
-    case 504: return StringView.fromCString("Gateway Timeout" as usize);
-    default: return StringView.fromCString("Unknown" as usize);
+    case 100: return String.fromCString("Continue" as usize);
+    case 101: return String.fromCString("Switching Protocols" as usize);
+    case 200: return String.fromCString("OK" as usize);
+    case 201: return String.fromCString("Created" as usize);
+    case 202: return String.fromCString("Accepted" as usize);
+    case 204: return String.fromCString("No Content" as usize);
+    case 301: return String.fromCString("Moved Permanently" as usize);
+    case 302: return String.fromCString("Found" as usize);
+    case 304: return String.fromCString("Not Modified" as usize);
+    case 307: return String.fromCString("Temporary Redirect" as usize);
+    case 308: return String.fromCString("Permanent Redirect" as usize);
+    case 400: return String.fromCString("Bad Request" as usize);
+    case 401: return String.fromCString("Unauthorized" as usize);
+    case 403: return String.fromCString("Forbidden" as usize);
+    case 404: return String.fromCString("Not Found" as usize);
+    case 405: return String.fromCString("Method Not Allowed" as usize);
+    case 408: return String.fromCString("Request Timeout" as usize);
+    case 409: return String.fromCString("Conflict" as usize);
+    case 413: return String.fromCString("Payload Too Large" as usize);
+    case 415: return String.fromCString("Unsupported Media Type" as usize);
+    case 422: return String.fromCString("Unprocessable Entity" as usize);
+    case 429: return String.fromCString("Too Many Requests" as usize);
+    case 500: return String.fromCString("Internal Server Error" as usize);
+    case 501: return String.fromCString("Not Implemented" as usize);
+    case 502: return String.fromCString("Bad Gateway" as usize);
+    case 503: return String.fromCString("Service Unavailable" as usize);
+    case 504: return String.fromCString("Gateway Timeout" as usize);
+    default: return String.fromCString("Unknown" as usize);
   }
 }
 
-export function parseHttpRequest(raw: StringView): HttpRequest throws Error {
-  let sep = StringView.fromCString("\r\n\r\n" as usize);
+export function parseHttpRequest(raw: String): HttpRequest throws Error {
+  let sep = String.fromCString("\r\n\r\n" as usize);
   let headerEnd = raw.find(sep);
   if (headerEnd < 0) throw httpErr(ErrorKind.InvalidInput, "http: missing CRLFCRLF terminator" as u8*);
 
-  let crlf = StringView.fromCString("\r\n" as usize);
+  let crlf = String.fromCString("\r\n" as usize);
   let lineEnd = raw.slice(0, headerEnd).find(crlf);
   let reqLineEnd = lineEnd if lineEnd >= 0 else headerEnd;
   let reqLine = raw.slice(0, reqLineEnd);
@@ -194,12 +274,12 @@ export function parseHttpRequest(raw: StringView): HttpRequest throws Error {
   };
 }
 
-export function parseHttpResponse(raw: StringView): HttpResponse throws Error {
-  let sep = StringView.fromCString("\r\n\r\n" as usize);
+export function parseHttpResponse(raw: String): HttpResponse throws Error {
+  let sep = String.fromCString("\r\n\r\n" as usize);
   let headerEnd = raw.find(sep);
   if (headerEnd < 0) throw httpErr(ErrorKind.InvalidInput, "http: missing CRLFCRLF terminator" as u8*);
 
-  let crlf = StringView.fromCString("\r\n" as usize);
+  let crlf = String.fromCString("\r\n" as usize);
   let lineEnd = raw.slice(0, headerEnd).find(crlf);
   let statusLineEnd = lineEnd if lineEnd >= 0 else headerEnd;
   let statusLine = raw.slice(0, statusLineEnd);
@@ -212,7 +292,7 @@ export function parseHttpResponse(raw: StringView): HttpResponse throws Error {
   let afterVersion = statusLine.slice(sp1 + 1, statusLine.len);
   let sp2 = afterVersion.indexOf(32u8);
   let codeText = afterVersion.slice(0, sp2) if sp2 >= 0 else afterVersion;
-  let reason = afterVersion.slice(sp2 + 1, afterVersion.len) if sp2 >= 0 else StringView.new(0, 0);
+  let reason = afterVersion.slice(sp2 + 1, afterVersion.len) if sp2 >= 0 else String.new(0, 0);
 
   if (codeText.len != 3) throw httpErr(ErrorKind.InvalidInput, "http: invalid status code" as u8*);
   let codeWide = parseI64(codeText) catch (e) {
@@ -232,9 +312,9 @@ export function parseHttpResponse(raw: StringView): HttpResponse throws Error {
   };
 }
 
-export function formatHttpRequest(req: HttpRequest): StringView {
+export function formatHttpRequest(req: HttpRequest): String {
   let buf = new ByteBuffer(128 + req.body.len);
-  let version = req.version if !req.version.isEmpty() else StringView.fromCString("HTTP/1.1" as usize);
+  let version = req.version if !req.version.isEmpty() else String.fromCString("HTTP/1.1" as usize);
   buf.writeView(req.method);
   buf.writeByte(32);
   buf.writeView(req.target);
@@ -250,7 +330,7 @@ export function formatHttpRequest(req: HttpRequest): StringView {
     buf.writeString("\r\n" as u8*);
   }
 
-  let clName = StringView.fromCString("Content-Length" as usize);
+  let clName = String.fromCString("Content-Length" as usize);
   if (req.body.len > 0 && !hasHeaderNamed(req.headers, clName)) {
     buf.writeString("Content-Length: " as u8*);
     buf.writeDecimalI64(req.body.len as i64);
@@ -262,9 +342,9 @@ export function formatHttpRequest(req: HttpRequest): StringView {
   return buf.toView();
 }
 
-export function formatHttpResponse(res: HttpResponse): StringView {
+export function formatHttpResponse(res: HttpResponse): String {
   let buf = new ByteBuffer(128 + res.body.len);
-  let version = res.version if !res.version.isEmpty() else StringView.fromCString("HTTP/1.1" as usize);
+  let version = res.version if !res.version.isEmpty() else String.fromCString("HTTP/1.1" as usize);
   let reason = res.reason if !res.reason.isEmpty() else statusReason(res.statusCode);
   buf.writeView(version);
   buf.writeByte(32);
@@ -281,7 +361,7 @@ export function formatHttpResponse(res: HttpResponse): StringView {
     buf.writeString("\r\n" as u8*);
   }
 
-  let clName = StringView.fromCString("Content-Length" as usize);
+  let clName = String.fromCString("Content-Length" as usize);
   if (res.body.len > 0 && !hasHeaderNamed(res.headers, clName)) {
     buf.writeString("Content-Length: " as u8*);
     buf.writeDecimalI64(res.body.len as i64);
@@ -294,12 +374,12 @@ export function formatHttpResponse(res: HttpResponse): StringView {
 }
 
 export struct UrlParts {
-  scheme: StringView;
-  host: StringView;
+  scheme: String;
+  host: String;
   port: i32;
-  path: StringView;
-  query: StringView;
-  fragment: StringView;
+  path: String;
+  query: String;
+  fragment: String;
 }
 
 export struct QueryParam {
@@ -315,7 +395,7 @@ function isAsciiDigit(b: u8): bool {
   return b >= 48u8 && b <= 57u8;
 }
 
-function isValidScheme(scheme: StringView): bool {
+function isValidScheme(scheme: String): bool {
   if (scheme.len <= 0) return false;
   if (!isAsciiAlpha(scheme.data[0])) return false;
   for (let i: isize = 1; i < scheme.len; i += 1) {
@@ -334,7 +414,7 @@ function hexDigitValue(b: u8): i32 {
   return -1;
 }
 
-function lastIndexOfByte(v: StringView, byte: u8): isize {
+function lastIndexOfByte(v: String, byte: u8): isize {
   let i = v.len - 1;
   while (i >= 0) {
     if (v.data[i] == byte) return i;
@@ -343,8 +423,8 @@ function lastIndexOfByte(v: StringView, byte: u8): isize {
   return -1;
 }
 
-export function parseUrl(raw: StringView): UrlParts throws Error {
-  let sep = StringView.fromCString("://" as usize);
+export function parseUrl(raw: String): UrlParts throws Error {
+  let sep = String.fromCString("://" as usize);
   let sepIdx = raw.find(sep);
   if (sepIdx <= 0) {
     throw httpErr(ErrorKind.InvalidInput, "http: missing URL scheme" as u8*);
@@ -355,14 +435,14 @@ export function parseUrl(raw: StringView): UrlParts throws Error {
   }
 
   let rest = raw.slice(sepIdx + 3, raw.len);
-  let fragment = StringView.new(0, 0);
+  let fragment = String.new(0, 0);
   let hashIdx = rest.indexOf(35u8); // '#'
   if (hashIdx >= 0) {
     fragment = rest.slice(hashIdx + 1, rest.len);
     rest = rest.slice(0, hashIdx);
   }
 
-  let query = StringView.new(0, 0);
+  let query = String.new(0, 0);
   let qIdx = rest.indexOf(63u8); // '?'
   if (qIdx >= 0) {
     query = rest.slice(qIdx + 1, rest.len);
@@ -370,7 +450,7 @@ export function parseUrl(raw: StringView): UrlParts throws Error {
   }
 
   let authority = rest;
-  let path = StringView.new(0, 0);
+  let path = String.new(0, 0);
   let slashIdx = rest.indexOf(47u8); // '/'
   if (slashIdx >= 0) {
     authority = rest.slice(0, slashIdx);
@@ -389,7 +469,7 @@ export function parseUrl(raw: StringView): UrlParts throws Error {
   }
 
   let host = hostPort;
-  let portStr = StringView.new(0, 0);
+  let portStr = String.new(0, 0);
   let hasPort = false;
 
   if (hostPort.data[0] == 91u8) {
@@ -437,9 +517,9 @@ export function parseUrl(raw: StringView): UrlParts throws Error {
     }
     port = parsedPort as i32;
   } else {
-    if (asciiEqualIgnoreCase(scheme, StringView.fromCString("http" as usize))) {
+    if (asciiEqualIgnoreCase(scheme, String.fromCString("http" as usize))) {
       port = 80;
-    } else if (asciiEqualIgnoreCase(scheme, StringView.fromCString("https" as usize))) {
+    } else if (asciiEqualIgnoreCase(scheme, String.fromCString("https" as usize))) {
       port = 443;
     }
   }
@@ -455,7 +535,7 @@ export function parseUrl(raw: StringView): UrlParts throws Error {
 }
 
 // Decodes application/x-www-form-urlencoded text (`+` -> space, `%XX` -> byte).
-export function urlDecode(s: StringView): String {
+export function urlDecode(s: String): String {
   if (s.len <= 0) return String.new(0, 0);
   let buf = new ByteBuffer(s.len);
   let i: isize = 0;
@@ -482,7 +562,7 @@ export function urlDecode(s: StringView): String {
   return buf.toView();
 }
 
-export function parseQueryString(query: StringView): Vector<QueryParam> {
+export function parseQueryString(query: String): Vector<QueryParam> {
   let params = new Vector<QueryParam>(8);
   let q = query;
   if (q.len > 0 && q.data[0] == 63u8) {
@@ -512,8 +592,8 @@ export function parseQueryString(query: StringView): Vector<QueryParam> {
 }
 
 // RFC 9112 chunked transfer-coding decoder.
-export function decodeChunkedBody(body: StringView): String throws Error {
-  let crlf = StringView.fromCString("\r\n" as usize);
+export function decodeChunkedBody(body: String): String throws Error {
+  let crlf = String.fromCString("\r\n" as usize);
   let out = new ByteBuffer(body.len);
   let pos: isize = 0;
 
@@ -556,7 +636,7 @@ export function decodeChunkedBody(body: StringView): String throws Error {
       if (trailer.startsWith(crlf)) {
         return out.toView();
       }
-      let crlfCrlf = StringView.fromCString("\r\n\r\n" as usize);
+      let crlfCrlf = String.fromCString("\r\n\r\n" as usize);
       if (trailer.find(crlfCrlf) >= 0) {
         return out.toView();
       }
@@ -572,4 +652,112 @@ export function decodeChunkedBody(body: StringView): String throws Error {
     }
     pos = pos + chunkSize + 2;
   }
+}
+
+// Returns true if `s` contains CR (0x0D) or LF (0x0A) bytes (CRLF-injection guard).
+export function containsCrLf(s: String): bool {
+  for (let i: isize = 0; i < s.len; i += 1) {
+    let b = s.data[i];
+    if (b == 13u8 || b == 10u8) return true;
+  }
+  return false;
+}
+
+// Builds a validated HTTP/1.1 wire request string with `Host`, optional `Content-Type`,
+// and `Connection: close`. Rejects CR/LF injection in header/request-line fields.
+export function buildHttpRequest(
+  method: String,
+  host: String,
+  path: String,
+  contentType: String,
+  body: String
+): String throws Error {
+  if (method.isEmpty() || containsCrLf(method) || method.indexOf(32u8) >= 0) {
+    throw httpErr(ErrorKind.InvalidInput, "http: invalid request method" as u8*);
+  }
+  if (host.isEmpty() || containsCrLf(host)) {
+    throw httpErr(ErrorKind.InvalidInput, "http: invalid Host header" as u8*);
+  }
+  if (containsCrLf(path) || path.indexOf(32u8) >= 0) {
+    throw httpErr(ErrorKind.InvalidInput, "http: invalid request path" as u8*);
+  }
+  if (containsCrLf(contentType)) {
+    throw httpErr(ErrorKind.InvalidInput, "http: invalid Content-Type header" as u8*);
+  }
+  let target = path if !path.isEmpty() else String.fromCString("/" as usize);
+  let headers = new Vector<HttpHeader>(4);
+  headers.push(HttpHeader { name: String.fromCString("Host" as usize), value: host });
+  if (!contentType.isEmpty()) {
+    headers.push(HttpHeader { name: String.fromCString("Content-Type" as usize), value: contentType });
+  }
+  headers.push(HttpHeader {
+    name: String.fromCString("Connection" as usize),
+    value: String.fromCString("close" as usize),
+  });
+  return formatHttpRequest(HttpRequest {
+    method: method,
+    target: target,
+    version: String.fromCString("HTTP/1.1" as usize),
+    headers: headers,
+    body: body,
+  });
+}
+
+// Performs an HTTP/1.1 request over a TCP connection, reading until peer close and
+// parsing via `parseHttpResponse` (enforces CL+TE smuggling rejection and chunk decoding).
+@alloc(ManualScratch)
+export function httpRequestOverTcp(
+  address: SocketAddress,
+  host: String,
+  method: String,
+  path: String,
+  contentType: String,
+  body: String
+): HttpResponse throws Error {
+  let wire = buildHttpRequest(method, host, path, contentType, body);
+  let stream = TcpStream.connect(address);
+  let respBuf = new ByteBuffer(4096);
+  let mark = scratchMark();
+  let chunkCap: usize = 4096;
+  let chunk = scratchAlloc(chunkCap) as u8*;
+  try {
+    let sent: isize = 0;
+    while (sent < wire.len) {
+      let n = stream.write(((wire.data as usize) + (sent as usize)) as u8*, (wire.len - sent) as usize);
+      if (n <= 0) {
+        throw httpErr(ErrorKind.BrokenPipe, "http: short write on TCP stream" as u8*);
+      }
+      sent += n as isize;
+    }
+    while (true) {
+      let n = stream.read(chunk, chunkCap);
+      if (n == 0) break;
+      respBuf.writeBytes(chunk, n as isize);
+    }
+  } finally {
+    scratchReset(mark);
+    stream.close() catch (_ce) {};
+  }
+  return parseHttpResponse(respBuf.toView());
+}
+
+export function httpGet(address: SocketAddress, host: String, path: String): HttpResponse throws Error {
+  return httpRequestOverTcp(
+    address,
+    host,
+    String.fromCString("GET" as usize),
+    path,
+    String.new(0, 0),
+    String.new(0, 0)
+  );
+}
+
+export function httpPost(
+  address: SocketAddress,
+  host: String,
+  path: String,
+  contentType: String,
+  body: String
+): HttpResponse throws Error {
+  return httpRequestOverTcp(address, host, String.fromCString("POST" as usize), path, contentType, body);
 }

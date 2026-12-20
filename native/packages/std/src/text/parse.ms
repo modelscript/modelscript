@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Strict number parsing for `StringView`. Rejects empty input, stray characters and overflow via `throws Error`.
+// Strict number parsing for `String`. Rejects empty input, stray characters and overflow via `throws Error`.
 import { Error, ErrorKind } from "@modelscript/std/core/error";
-import { alloc } from "@modelscript/std/mem/arena";
-import { StringView } from "@modelscript/std/text/string-view";
+import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { String } from "@modelscript/std/text/string";
 
-function parseMagnitude(text: StringView, limit: u64): u64 throws Error {
+function parseMagnitude(text: String, limit: u64): u64 throws Error {
   if (text.len <= 0) throw Error.new(ErrorKind.InvalidInput, 0);
   let ten = 10 as u64;
   let acc = 0 as u64;
@@ -18,7 +18,7 @@ function parseMagnitude(text: StringView, limit: u64): u64 throws Error {
   return acc;
 }
 
-export function parseI64(text: StringView): i64 throws Error {
+export function parseI64(text: String): i64 throws Error {
   let negative = text.len > 0 && text.data[0] == 45u8;
   let digits = text;
   if (negative || (text.len > 0 && text.data[0] == 43u8)) digits = text.slice(1, text.len);
@@ -29,7 +29,7 @@ export function parseI64(text: StringView): i64 throws Error {
   return magnitude as i64;
 }
 
-export function parseI32(text: StringView): i32 throws Error {
+export function parseI32(text: String): i32 throws Error {
   let wide = parseI64(text);
   if (wide < (-2147483648 as i64) || wide > (2147483647 as i64)) {
     throw Error.new(ErrorKind.OutOfBounds, 0);
@@ -186,6 +186,7 @@ function fpBuildDecimal(num: u32*, digits: u8*, count: i32): i32 {
   return len;
 }
 
+@alloc(ManualScratch)
 function fpDecimalToF64(digits: u8*, sigDigitsIn: i32, decExpIn: i32, stickyTrunc: bool): f64 {
   let sigDigits = sigDigitsIn;
   let decExp = decExpIn;
@@ -210,16 +211,16 @@ function fpDecimalToF64(digits: u8*, sigDigitsIn: i32, decExpIn: i32, stickyTrun
     return mf / p10;
   }
 
-  let bitsBuf = alloc(8);
+  let bitsBuf = scratchAlloc(8);
   let posInfBits = (0x7ff00000 as u64) << 32;
   let sciExp = decExp + sigDigits;
   if (sciExp < -326) return 0.0;
   if (sciExp > 310) return fpBitsToF64(posInfBits, bitsBuf);
 
   // Exact BigInt fallback: V = (num / den) * 2^binExp.
-  let num = alloc(FP_BIG_WORDS * 4) as u32*;
-  let den = alloc(FP_BIG_WORDS * 4) as u32*;
-  let tmp = alloc(FP_BIG_WORDS * 4) as u32*;
+  let num = scratchAlloc(FP_BIG_WORDS * 4) as u32*;
+  let den = scratchAlloc(FP_BIG_WORDS * 4) as u32*;
+  let tmp = scratchAlloc(FP_BIG_WORDS * 4) as u32*;
   let numLen = fpBuildDecimal(num, digits, sigDigits);
   den[0] = 1 as u32;
   let denLen = 1;
@@ -304,7 +305,8 @@ function fpDecimalToF64(digits: u8*, sigDigitsIn: i32, decExpIn: i32, stickyTrun
 }
 
 // Parses `[+-]digits[.digits][(e|E)[+-]digits]` with exact IEEE-754 round-to-nearest-even conversion.
-export function parseF64(text: StringView): f64 throws Error {
+@alloc(ManualScratch)
+export function parseF64(text: String): f64 throws Error {
   let n = text.len;
   let i: isize = 0;
   if (n <= 0) throw Error.new(ErrorKind.InvalidInput, 0);
@@ -343,7 +345,8 @@ export function parseF64(text: StringView): f64 throws Error {
   }
   if (i != n) throw Error.new(ErrorKind.InvalidInput, 0);
 
-  let digits = alloc(FP_MAX_DIGITS + 2) as u8*;
+  let mark = scratchMark();
+  let digits = scratchAlloc(FP_MAX_DIGITS + 2) as u8*;
   let sigDigits = 0;
   let decExp = 0;
   let stickyTrunc = false;
@@ -393,6 +396,7 @@ export function parseF64(text: StringView): f64 throws Error {
     else decExp += expVal;
   }
   let value = fpDecimalToF64(digits, sigDigits, decExp, stickyTrunc);
+  scratchReset(mark);
   if (value == 0.0) return -0.0 if negative else 0.0;
   return -value if negative else value;
 }

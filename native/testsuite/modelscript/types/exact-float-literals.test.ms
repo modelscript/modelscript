@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Track 13A: exact IEEE-754 binary64 bit-pattern parity for compiler float literals and std/text/parse.parseF64.
 import { alloc, arenaInit } from "@modelscript/std/mem/arena";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { parseF64 } from "@modelscript/std/text/parse";
 
 function bitsOf(x: f64): u64 {
@@ -14,7 +14,7 @@ function u64Hex(hi: u32, lo: u32): u64 {
   return ((hi as u64) << 32) | (lo as u64);
 }
 
-function checkParsed(litBits: u64, text: StringView, expected: u64, code: i32): i32 {
+function checkParsed(litBits: u64, text: String, expected: u64, code: i32): i32 {
   if (litBits != expected) return code;
   let p = parseF64(text) catch (e) { return code + 100; };
   if (bitsOf(p) != expected) return code + 200;

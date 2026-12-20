@@ -14,7 +14,7 @@ function odd(n: i32): i32 {
   return even(n - 1);
 }
 
-@no_recursion
+@effects(no_recursion)
 function entry(): i32 {
   return even(4);
 }

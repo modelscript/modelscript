@@ -16,7 +16,7 @@
 // Generic bounds (`<T: Sink>`) keep using the trait directly.
 // Runs after monomorphization and before value-struct lowering; type information comes from monomorph.ms.
 import { alloc } from "@modelscript/std/mem/arena";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { TK_AMP, TK_ANDAND, TK_EQ, TK_OROR, TK_PLUS } from "../parse/tokens";
 import {
   AstNode,
@@ -47,7 +47,7 @@ import {
 } from "../ir/visit";
 import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
 
-function concat3(a: StringView, mid: StringView, b: StringView): StringView {
+function concat3(a: String, mid: String, b: String): String {
   let alen = a.len as i32;
   let mlen = mid.len as i32;
   let blen = b.len as i32;
@@ -57,36 +57,36 @@ function concat3(a: StringView, mid: StringView, b: StringView): StringView {
   for (let j = 0; j < mlen; j += 1) buf[alen + j] = mid.data[j];
   for (let k = 0; k < blen; k += 1) buf[alen + mlen + k] = b.data[k];
   buf[total] = 0 as u8;
-  return StringView.fromBytes(buf, total as isize);
+  return String.fromBytes(buf, total as isize);
 }
 
-function dynName(t: AstNode): StringView {
-  return concat3(t.nameView(), StringView.fromCString("__dyn" as usize), StringView.new(0, 0));
+function dynName(t: AstNode): String {
+  return concat3(t.nameView(), String.fromCString("__dyn" as usize), String.new(0, 0));
 }
 
-function fromName(t: AstNode, implName: StringView): StringView {
-  return concat3(t.nameView(), StringView.fromCString("__dyn_from_" as usize), implName);
+function fromName(t: AstNode, implName: String): String {
+  return concat3(t.nameView(), String.fromCString("__dyn_from_" as usize), implName);
 }
 
-function dispatchName(t: AstNode, methodName: StringView): StringView {
-  return concat3(t.nameView(), StringView.fromCString("__dyn_" as usize), methodName);
+function dispatchName(t: AstNode, methodName: String): String {
+  return concat3(t.nameView(), String.fromCString("__dyn_" as usize), methodName);
 }
 
-function boxName(t: AstNode, implName: StringView): StringView {
-  return concat3(t.nameView(), StringView.fromCString("__box_" as usize), implName);
+function boxName(t: AstNode, implName: String): String {
+  return concat3(t.nameView(), String.fromCString("__box_" as usize), implName);
 }
 
-function vtabName(t: AstNode, implName: StringView): StringView {
-  return concat3(t.nameView(), StringView.fromCString("__vtab_" as usize), implName);
+function vtabName(t: AstNode, implName: String): String {
+  return concat3(t.nameView(), String.fromCString("__vtab_" as usize), implName);
 }
 
-function vfnName(t: AstNode, implName: StringView, methodName: StringView): StringView {
-  let prefix = concat3(t.nameView(), StringView.fromCString("__vfn_" as usize), implName);
-  return concat3(prefix, StringView.fromCString("_" as usize), methodName);
+function vfnName(t: AstNode, implName: String, methodName: String): String {
+  let prefix = concat3(t.nameView(), String.fromCString("__vfn_" as usize), implName);
+  return concat3(prefix, String.fromCString("_" as usize), methodName);
 }
 
-function vdispName(t: AstNode, methodName: StringView): StringView {
-  return concat3(t.nameView(), StringView.fromCString("__vdisp_" as usize), methodName);
+function vdispName(t: AstNode, methodName: String): String {
+  return concat3(t.nameView(), String.fromCString("__vdisp_" as usize), methodName);
 }
 
 function cloneType(ty: AstNode?): AstNode? {
@@ -110,12 +110,12 @@ function cloneType(ty: AstNode?): AstNode? {
 }
 
 function isReceiverParam(p: AstNode): bool {
-  return p.hasName(StringView.fromCString("this" as usize)) || p.hasName(StringView.fromCString("self" as usize));
+  return p.hasName(String.fromCString("this" as usize)) || p.hasName(String.fromCString("self" as usize));
 }
 
 function isValueStructDecl(decl: AstNode): bool {
   if (decl.kind != NodeKind.Struct) return false;
-  let refName = StringView.fromCString("reference" as usize);
+  let refName = String.fromCString("reference" as usize);
   let a = decl.extra;
   while (a != null) {
     if (a.hasName(refName)) return false;
@@ -164,7 +164,7 @@ class InterfaceFnSnap {
 }
 
 class LocalImplEntry {
-  name: StringView;
+  name: String;
   tr: TraitEntry?;
   implDecl: AstNode?;
   depth: i32;
@@ -196,7 +196,7 @@ class InterfacePass {
     this.devirtCount = 0;
   }
 
-  private findTrait(name: StringView): TraitEntry? {
+  private findTrait(name: String): TraitEntry? {
     let tr = this.traitsHead;
     while (tr != null) {
       if (tr.decl.hasName(name)) return tr;
@@ -225,7 +225,7 @@ class InterfacePass {
     this.hasImpls = true;
   }
 
-  private implTagOf(tr: TraitEntry, name: StringView): i32 {
+  private implTagOf(tr: TraitEntry, name: String): i32 {
     let im = tr.implsHead;
     while (im != null) {
       if (im.decl.hasName(name)) return im.tag;
@@ -250,7 +250,7 @@ class InterfacePass {
         while (tm != null) {
           if (tm.kind == NodeKind.Fn && ((tm.op & DECL_FLAG_GETTER) != 0 || (tm.op & DECL_FLAG_SETTER) != 0)) {
             let isSet = (tm.op & DECL_FLAG_SETTER) != 0;
-            let pfx: StringView = StringView.fromCString("_set_" as usize) if isSet else StringView.fromCString("_get_" as usize);
+            let pfx: String = String.fromCString("_set_" as usize) if isSet else String.fromCString("_get_" as usize);
             if (!tm.nameView().startsWith(pfx)) {
               let nb = new ByteBuffer(tm.nameLen + 6);
               nb.writeView(pfx);
@@ -380,9 +380,9 @@ class InterfacePass {
   // ---------------------------------------------------------------------------------------------
 
   // Hoisted function implementing `method` for implementor `impl` (struct method or `extend` method), or null.
-  private findImplMethod(traitDecl: AstNode, implDecl: AstNode, methodName: StringView): AstNode? {
-    let sep1 = StringView.fromCString("_" as usize);
-    let sep2 = StringView.fromCString("__" as usize);
+  private findImplMethod(traitDecl: AstNode, implDecl: AstNode, methodName: String): AstNode? {
+    let sep1 = String.fromCString("_" as usize);
+    let sep2 = String.fromCString("__" as usize);
     let structFn = concat3(implDecl.nameView(), sep1, methodName);
     let f = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, structFn.data as usize, structFn.len as i32);
     if (f != null) return f;
@@ -391,7 +391,7 @@ class InterfacePass {
     return findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, full.data as usize, full.len as i32);
   }
 
-  private substituteTypeNameInChain(head: AstNode?, targetName: StringView, toName: StringView, depth: i32): void {
+  private substituteTypeNameInChain(head: AstNode?, targetName: String, toName: String, depth: i32): void {
     let cur = head;
     while (cur != null && depth < MAX_AST_VISIT_DEPTH) {
       this.substituteTypeNameInNode(cur, targetName, toName, depth);
@@ -399,7 +399,7 @@ class InterfacePass {
     }
   }
 
-  private substituteTypeNameInNode(node: AstNode?, targetName: StringView, toName: StringView, depth: i32): void {
+  private substituteTypeNameInNode(node: AstNode?, targetName: String, toName: String, depth: i32): void {
     if (node == null || depth >= MAX_AST_VISIT_DEPTH) return;
     let k = node.kind;
     if ((k == NodeKind.TypeNamed && node.firstChild == null) || k == NodeKind.Ident) {
@@ -417,8 +417,8 @@ class InterfacePass {
   }
 
   private synthesizeDefaultMethods(): void {
-    let selfView = StringView.fromCString("Self" as usize);
-    let sep1 = StringView.fromCString("_" as usize);
+    let selfView = String.fromCString("Self" as usize);
+    let sep1 = String.fromCString("_" as usize);
     let tr = this.traitsHead;
     while (tr != null) {
       let im = tr.implsHead;
@@ -484,7 +484,7 @@ class InterfacePass {
     appendChild(this.prog, cls);
   }
 
-  private emitBoxClass(t: AstNode, implDecl: AstNode): StringView {
+  private emitBoxClass(t: AstNode, implDecl: AstNode): String {
     let line = t.line;
     let col = t.col;
     let bn = boxName(t, implDecl.nameView());
@@ -500,7 +500,7 @@ class InterfacePass {
     return bn;
   }
 
-  private emitThunk(t: AstNode, implDecl: AstNode, sig: AstNode): StringView {
+  private emitThunk(t: AstNode, implDecl: AstNode, sig: AstNode): String {
     let line = sig.line;
     let col = sig.col;
     let name = vfnName(t, implDecl.nameView(), sig.nameView());
@@ -516,7 +516,7 @@ class InterfacePass {
     }
     let sigExtra = sig.extra;
     fn.extra = cloneType(sigExtra);
-    let isVoid = sigExtra == null || sigExtra.hasName(StringView.fromCString("void" as usize));
+    let isVoid = sigExtra == null || sigExtra.hasName(String.fromCString("void" as usize));
     if (isVoid) fn.extra = null;
     let blk = makeBlock(line, col);
     let implFn = this.findImplMethod(t, implDecl, sig.nameView());
@@ -541,7 +541,7 @@ class InterfacePass {
     return name;
   }
 
-  private emitVtabFn(t: AstNode, implDecl: AstNode): StringView {
+  private emitVtabFn(t: AstNode, implDecl: AstNode): String {
     let line = t.line;
     let col = t.col;
     let name = vtabName(t, implDecl.nameView());
@@ -549,11 +549,11 @@ class InterfacePass {
     fn.namePtr = name.data as usize;
     fn.nameLen = name.len as i32;
     let mCount = 0;
-    let firstParamName: StringView = StringView.new(0, 0);
+    let firstParamName: String = String.new(0, 0);
     let m = t.firstChild;
     while (m != null) {
       if (m.kind == NodeKind.Fn) {
-        let pName = concat3(StringView.fromCString("f" as usize), StringView.fromCString("_" as usize), m.nameView());
+        let pName = concat3(String.fromCString("f" as usize), String.fromCString("_" as usize), m.nameView());
         if (mCount == 0) firstParamName = pName;
         appendChild(fn, makeParam(pName.data as usize, pName.len as i32, makeType("usize" as usize, 5, line, col), line, col));
         mCount += 1;
@@ -629,7 +629,7 @@ class InterfacePass {
     appendChild(this.prog, fn);
   }
 
-  private emitVdispFn(tr: TraitEntry, sig: AstNode): StringView {
+  private emitVdispFn(tr: TraitEntry, sig: AstNode): String {
     let t = tr.decl;
     let line = sig.line;
     let col = sig.col;
@@ -647,7 +647,7 @@ class InterfacePass {
     }
     let sigExtra = sig.extra;
     fn.extra = cloneType(sigExtra);
-    let isVoid = sigExtra == null || sigExtra.hasName(StringView.fromCString("void" as usize));
+    let isVoid = sigExtra == null || sigExtra.hasName(String.fromCString("void" as usize));
     if (isVoid) fn.extra = null;
     let blk = makeBlock(line, col);
     if (!isVoid) {
@@ -671,8 +671,8 @@ class InterfacePass {
     fn.namePtr = name.data as usize;
     fn.nameLen = name.len as i32;
     let ann = sig.typeNode;
-    let consumesName = StringView.fromCString("consumes" as usize);
-    let closesName = StringView.fromCString("closes" as usize);
+    let consumesName = String.fromCString("consumes" as usize);
+    let closesName = String.fromCString("closes" as usize);
     while (ann != null) {
       if (ann.kind == NodeKind.Annotation && (ann.hasName(consumesName) || ann.hasName(closesName))) {
         let copy = newNode(NodeKind.Annotation, ann.line, ann.col);
@@ -693,7 +693,7 @@ class InterfacePass {
     }
     let sigExtra = sig.extra;
     fn.extra = cloneType(sigExtra);
-    let isVoid = sigExtra == null || sigExtra.hasName(StringView.fromCString("void" as usize));
+    let isVoid = sigExtra == null || sigExtra.hasName(String.fromCString("void" as usize));
     if (isVoid) fn.extra = null;
     // Call `T__vdisp_m(load<i32>(self.vtable + slotIdx * 4), self.data, args...)` -> lowered to `call_indirect`.
     let loadCall = makeCall(makeIdent("load" as usize, 4, line, col), line, col);
@@ -797,7 +797,7 @@ class InterfacePass {
     }
   }
 
-  private findSignature(tr: TraitEntry, methodName: StringView): AstNode? {
+  private findSignature(tr: TraitEntry, methodName: String): AstNode? {
     let m = tr.decl.firstChild;
     while (m != null) {
       if (m.kind == NodeKind.Fn && m.hasName(methodName)) return m;
@@ -806,7 +806,7 @@ class InterfacePass {
     return null;
   }
 
-  private pushLocalImpl(name: StringView, tr: TraitEntry?, implDecl: AstNode?, depth: i32): void {
+  private pushLocalImpl(name: String, tr: TraitEntry?, implDecl: AstNode?, depth: i32): void {
     if (name.len <= 0) return;
     this.localImpls = LocalImplEntry {
       name: name,
@@ -825,7 +825,7 @@ class InterfacePass {
     }
   }
 
-  private findLocalImpl(name: StringView, tr: TraitEntry): AstNode? {
+  private findLocalImpl(name: String, tr: TraitEntry): AstNode? {
     let cur = this.localImpls;
     while (cur != null) {
       if (cur.name.equals(name)) {
@@ -837,7 +837,7 @@ class InterfacePass {
     return null;
   }
 
-  private setLocalImpl(name: StringView, tr: TraitEntry?, implDecl: AstNode?): void {
+  private setLocalImpl(name: String, tr: TraitEntry?, implDecl: AstNode?): void {
     let cur = this.localImpls;
     while (cur != null) {
       if (cur.name.equals(name)) {
@@ -849,7 +849,7 @@ class InterfacePass {
     }
   }
 
-  private invalidateLocalImpl(name: StringView): void {
+  private invalidateLocalImpl(name: String): void {
     let cur = this.localImpls;
     while (cur != null) {
       if (cur.name.equals(name)) {
@@ -949,7 +949,7 @@ class InterfacePass {
     let calleeLeft = callee.left;
     if (callee.kind != NodeKind.Member || calleeLeft == null) return;
     let baseTy = inferExprTypeNode(this.prog, curFn, calleeLeft, 0);
-    let sep1 = StringView.fromCString("_" as usize);
+    let sep1 = String.fromCString("_" as usize);
     if (baseTy == null && calleeLeft.kind == NodeKind.Ident) {
       // `Type.method(...)`: the base names a type, not a value.
       if (findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Class, calleeLeft.namePtr, calleeLeft.nameLen) != null) {

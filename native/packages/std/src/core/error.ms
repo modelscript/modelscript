@@ -2,7 +2,7 @@
 // Portable error value used with `throws Error` across the io / fs / net / str / sys APIs.
 import { Eq } from "@modelscript/std/core/ops";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 export enum ErrorKind {
   None = 0,
@@ -46,10 +46,10 @@ export const ERROR_KIND_OTHER: i32 = 14;
 class ErrorCause {
   kind: i32;
   code: i32;
-  message: StringView;
+  message: String;
   cause: ErrorCause?;
 
-  constructor(kind: i32, code: i32, message: StringView, cause: ErrorCause?) {
+  constructor(kind: i32, code: i32, message: String, cause: ErrorCause?) {
     this.kind = kind;
     this.code = code;
     this.message = message;
@@ -63,23 +63,23 @@ class ErrorCause {
 export struct Error implements Eq<Error> {
   kind: i32;
   code: i32;
-  message: StringView;
+  message: String;
   cause: ErrorCause?;
 
   new(kind: i32, code: i32): Error {
     this.kind = kind;
     this.code = code;
-    this.message = StringView.new(0, 0);
+    this.message = String.new(0, 0);
     this.cause = null;
   }
 
-  static withMessage(kind: i32, code: i32, message: StringView): Error {
+  static withMessage(kind: i32, code: i32, message: String): Error {
     let e = Error.new(kind, code);
     e.message = message;
     return e;
   }
 
-  static withCause(kind: i32, code: i32, message: StringView, cause: Error): Error {
+  static withCause(kind: i32, code: i32, message: String, cause: Error): Error {
     let e = Error.new(kind, code);
     e.message = message;
     e.cause = new ErrorCause(cause.kind, cause.code, cause.message, cause.cause);
@@ -133,30 +133,30 @@ export struct Error implements Eq<Error> {
     return Error.fromErrno(-negativeErrno);
   }
 
-  static describeKind(k: i32): StringView {
-    if (k == ErrorKind.NotFound) return StringView.new("not found" as usize, 9);
-    if (k == ErrorKind.PermissionDenied) return StringView.new("permission denied" as usize, 17);
-    if (k == ErrorKind.AlreadyExists) return StringView.new("already exists" as usize, 14);
-    if (k == ErrorKind.InvalidInput) return StringView.new("invalid input" as usize, 13);
-    if (k == ErrorKind.WouldBlock) return StringView.new("operation would block" as usize, 21);
-    if (k == ErrorKind.BrokenPipe) return StringView.new("broken pipe" as usize, 11);
-    if (k == ErrorKind.ConnectionRefused) return StringView.new("connection refused" as usize, 18);
-    if (k == ErrorKind.ConnectionReset) return StringView.new("connection reset" as usize, 16);
-    if (k == ErrorKind.TimedOut) return StringView.new("timed out" as usize, 9);
-    if (k == ErrorKind.Unsupported) return StringView.new("unsupported" as usize, 11);
-    if (k == ErrorKind.UnexpectedEof) return StringView.new("unexpected end of stream" as usize, 24);
-    if (k == ErrorKind.OutOfBounds) return StringView.new("out of bounds" as usize, 13);
-    if (k == ErrorKind.InvalidDescriptor) return StringView.new("invalid descriptor" as usize, 18);
-    if (k == ErrorKind.None) return StringView.new("no error" as usize, 8);
-    return StringView.new("other error" as usize, 11);
+  static describeKind(k: i32): String {
+    if (k == ErrorKind.NotFound) return String.new("not found" as usize, 9);
+    if (k == ErrorKind.PermissionDenied) return String.new("permission denied" as usize, 17);
+    if (k == ErrorKind.AlreadyExists) return String.new("already exists" as usize, 14);
+    if (k == ErrorKind.InvalidInput) return String.new("invalid input" as usize, 13);
+    if (k == ErrorKind.WouldBlock) return String.new("operation would block" as usize, 21);
+    if (k == ErrorKind.BrokenPipe) return String.new("broken pipe" as usize, 11);
+    if (k == ErrorKind.ConnectionRefused) return String.new("connection refused" as usize, 18);
+    if (k == ErrorKind.ConnectionReset) return String.new("connection reset" as usize, 16);
+    if (k == ErrorKind.TimedOut) return String.new("timed out" as usize, 9);
+    if (k == ErrorKind.Unsupported) return String.new("unsupported" as usize, 11);
+    if (k == ErrorKind.UnexpectedEof) return String.new("unexpected end of stream" as usize, 24);
+    if (k == ErrorKind.OutOfBounds) return String.new("out of bounds" as usize, 13);
+    if (k == ErrorKind.InvalidDescriptor) return String.new("invalid descriptor" as usize, 18);
+    if (k == ErrorKind.None) return String.new("no error" as usize, 8);
+    return String.new("other error" as usize, 11);
   }
 
-  describe(): StringView {
+  describe(): String {
     if (!this.message.isEmpty()) return this.message;
     return Error.describeKind(this.kind);
   }
 
-  causeChain(): StringView {
+  causeChain(): String {
     let b = new ByteBuffer(64);
     b.writeView(this.describe());
     let cur = this.cause;
@@ -174,7 +174,7 @@ export struct Error implements Eq<Error> {
     return b.toView();
   }
 
-  toString(): StringView {
+  toString(): String {
     return this.describe();
   }
 

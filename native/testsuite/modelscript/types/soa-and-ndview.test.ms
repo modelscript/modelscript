@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Track 2D: SoA columnar containers and zero-alloc strided NdView1/2/3 + @no_alloc kernels.
+// Track 2D: SoA columnar containers and zero-alloc strided NdView1/2/3 + @effects(no_alloc) kernels.
 import { alloc, arenaAllocatedBytes } from "@modelscript/std/mem/arena";
 import { Column, SoA2, SoA3, SoA4 } from "@modelscript/std/coll/soa";
 import { NdView1, NdView2, NdView3, nd1Dot, nd1Axpy, nd2Matmul } from "@modelscript/std/math";
@@ -64,7 +64,7 @@ export function test_soa_containers(): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runNdViewKernels(aPtr: f64*, bPtr: f64*, mAPtr: f64*, mBPtr: f64*, mOutPtr: f64*, t3Ptr: f64*): i32 {
   // NdView1 slicing, reverse, contiguity
   let va = NdView1<f64>.fromPtr(aPtr, 7);

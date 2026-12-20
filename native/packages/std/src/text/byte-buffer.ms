@@ -6,7 +6,7 @@
 import { alloc, scratchAllocPool } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { growCapacity } from "@modelscript/std/core/num";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 export class ByteBuffer {
   data: u8*;
@@ -52,8 +52,8 @@ export class ByteBuffer {
   }
 
   // Borrowed view of the written bytes (invalidated by later writes that grow the buffer).
-  toView(): StringView {
-    return StringView.new(this.data as usize, this.len);
+  toView(): String {
+    return String.new(this.data as usize, this.len);
   }
 
   writeByte(v: i32): void {
@@ -79,7 +79,7 @@ export class ByteBuffer {
     }
   }
 
-  writeView(view: StringView): void {
+  writeView(view: String): void {
     this.writeBytes(view.data, view.len);
   }
 

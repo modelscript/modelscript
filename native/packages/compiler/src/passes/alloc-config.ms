@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Target-aware configuration for whole-program static memory management.
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { getPkgTarget } from "../module/package";
 
 export const ALLOC_FALLBACK_ARENA: i32 = 0;
@@ -89,17 +89,17 @@ export function getStackAllocLimit(): i32 {
   let t = getPkgTarget();
   if (t.len > 0) {
     if (
-      t.equals(StringView.fromCString("embedded" as usize)) ||
-      t.startsWith(StringView.fromCString("arm-none" as usize)) ||
-      t.startsWith(StringView.fromCString("thumb" as usize))
+      t.equals(String.fromCString("embedded" as usize)) ||
+      t.startsWith(String.fromCString("arm-none" as usize)) ||
+      t.startsWith(String.fromCString("thumb" as usize))
     ) {
       return 256;
     }
     if (
-      t.equals(StringView.fromCString("freestanding" as usize)) ||
-      t.equals(StringView.fromCString("kernel" as usize)) ||
-      t.equals(StringView.fromCString("baremetal" as usize)) ||
-      t.equals(StringView.fromCString("bare-metal" as usize))
+      t.equals(String.fromCString("freestanding" as usize)) ||
+      t.equals(String.fromCString("kernel" as usize)) ||
+      t.equals(String.fromCString("baremetal" as usize)) ||
+      t.equals(String.fromCString("bare-metal" as usize))
     ) {
       return 512;
     }
@@ -116,11 +116,11 @@ export function getStackAlignment(): i32 {
   let t = getPkgTarget();
   if (t.len > 0) {
     if (
-      t.startsWith(StringView.fromCString("x86_64" as usize)) ||
-      t.startsWith(StringView.fromCString("arm64" as usize)) ||
-      t.startsWith(StringView.fromCString("aarch64" as usize)) ||
-      t.equals(StringView.fromCString("posix" as usize)) ||
-      t.equals(StringView.fromCString("kernel" as usize))
+      t.startsWith(String.fromCString("x86_64" as usize)) ||
+      t.startsWith(String.fromCString("arm64" as usize)) ||
+      t.startsWith(String.fromCString("aarch64" as usize)) ||
+      t.equals(String.fromCString("posix" as usize)) ||
+      t.equals(String.fromCString("kernel" as usize))
     ) {
       return 16;
     }

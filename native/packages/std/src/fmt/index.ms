@@ -9,7 +9,6 @@ import { allocUninit } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
-import { StringView } from "@modelscript/std/text/string-view";
 
 function writeRepeatByte(buf: ByteBuffer, byteVal: u8, count: isize): void {
   if (count <= 0) return;
@@ -213,7 +212,7 @@ function alignCode(c: u8): i32 {
 }
 
 // Grammar: [:] [[fill]align] [sign] [#] [0] [width] [.precision] [type]
-function parseFormatSpec(spec: StringView): FormatSpec {
+function parseFormatSpec(spec: String): FormatSpec {
   let hasFill = false;
   let fill: u8 = 32u8;
   let align: i32 = 0;
@@ -299,8 +298,8 @@ function signByteFor(isNeg: bool, signFlag: i32): u8 {
 function writeAlignedNumber(
   buf: ByteBuffer,
   signByte: u8,
-  prefix: StringView,
-  body: StringView,
+  prefix: String,
+  body: String,
   s: FormatSpec,
   isSpecial: bool
 ): void {
@@ -358,7 +357,7 @@ export class Formatter {
     return this;
   }
 
-  view(text: StringView): Formatter {
+  view(text: String): Formatter {
     this.buffer.writeView(text);
     return this;
   }
@@ -414,7 +413,7 @@ export class Formatter {
     return this;
   }
 
-  padLeft(text: StringView, width: isize, fill: u8): Formatter {
+  padLeft(text: String, width: isize, fill: u8): Formatter {
     let charLen = text.charCount();
     if (width > charLen) {
       writeRepeatByte(this.buffer, fill, width - charLen);
@@ -423,7 +422,7 @@ export class Formatter {
     return this;
   }
 
-  padRight(text: StringView, width: isize, fill: u8): Formatter {
+  padRight(text: String, width: isize, fill: u8): Formatter {
     let charLen = text.charCount();
     this.buffer.writeView(text);
     if (width > charLen) {
@@ -458,28 +457,28 @@ export class Formatter {
     return this;
   }
 
-  u64Spec(value: u64, spec: StringView): Formatter {
+  u64Spec(value: u64, spec: String): Formatter {
     let s = parseFormatSpec(spec);
     let tmp = new ByteBuffer(64);
-    let prefix = StringView.new(0, 0);
+    let prefix = String.new(0, 0);
     let signByte = signByteFor(false, s.sign);
     if (s.kind == 120u8 || s.kind == 88u8) {
       // 'x' or 'X'
       let upper = s.kind == 88u8;
       if (s.altForm) {
-        prefix = StringView.fromCString(("0X" if upper else "0x") as usize);
+        prefix = String.fromCString(("0X" if upper else "0x") as usize);
       }
       writeHexU64To(tmp, value, 1, upper);
     } else if (s.kind == 98u8) {
       // 'b'
       if (s.altForm) {
-        prefix = StringView.fromCString("0b" as usize);
+        prefix = String.fromCString("0b" as usize);
       }
       writeBinaryU64To(tmp, value);
     } else if (s.kind == 111u8) {
       // 'o'
       if (s.altForm) {
-        prefix = StringView.fromCString("0o" as usize);
+        prefix = String.fromCString("0o" as usize);
       }
       writeOctalU64To(tmp, value);
     } else {
@@ -489,7 +488,7 @@ export class Formatter {
     return this;
   }
 
-  intSpec(value: i64, spec: StringView): Formatter {
+  intSpec(value: i64, spec: String): Formatter {
     let s = parseFormatSpec(spec);
     if (s.kind == 120u8 || s.kind == 88u8 || s.kind == 98u8 || s.kind == 111u8) {
       return this.u64Spec(value as u64, spec);
@@ -499,17 +498,17 @@ export class Formatter {
     let tmp = new ByteBuffer(32);
     tmp.writeDecimalU64(mag);
     let signByte = signByteFor(neg, s.sign);
-    writeAlignedNumber(this.buffer, signByte, StringView.new(0, 0), tmp.toView(), s, false);
+    writeAlignedNumber(this.buffer, signByte, String.new(0, 0), tmp.toView(), s, false);
     return this;
   }
 
-  floatSpec(value: f64, spec: StringView): Formatter {
+  floatSpec(value: f64, spec: String): Formatter {
     let s = parseFormatSpec(spec);
     let prec: i32 = s.precision if s.hasPrecision else 6;
     let isSci = s.kind == 101u8 || s.kind == 69u8; // 'e' or 'E'
     let upper = s.kind == 69u8;
     let tmp = new ByteBuffer(48);
-    let emptyPrefix = StringView.new(0, 0);
+    let emptyPrefix = String.new(0, 0);
 
     if (value != value) {
       tmp.writeString(("NAN" if upper else "nan") as u8*);
@@ -536,7 +535,7 @@ export class Formatter {
     return this;
   }
 
-  strSpec(text: StringView, spec: StringView): Formatter {
+  strSpec(text: String, spec: String): Formatter {
     let s = parseFormatSpec(spec);
     if (s.width <= 0) {
       this.buffer.writeView(text);
@@ -587,7 +586,7 @@ export class Formatter {
   }
 
   // Borrowed view of everything written so far.
-  toView(): StringView {
+  toView(): String {
     return this.buffer.toView();
   }
 
@@ -607,37 +606,37 @@ export class Formatter {
   }
 }
 
-export function formatI32(value: i32): StringView {
+export function formatI32(value: i32): String {
   let f = new Formatter();
   f.i32(value);
   return f.toView();
 }
 
-export function formatF64(value: f64, digits: i32): StringView {
+export function formatF64(value: f64, digits: i32): String {
   let f = new Formatter();
   f.f64(value, digits);
   return f.toView();
 }
 
-export function fmtInt(value: i64, spec: StringView): StringView {
+export function fmtInt(value: i64, spec: String): String {
   let f = new Formatter();
   f.intSpec(value, spec);
   return f.toView();
 }
 
-export function fmtU64(value: u64, spec: StringView): StringView {
+export function fmtU64(value: u64, spec: String): String {
   let f = new Formatter();
   f.u64Spec(value, spec);
   return f.toView();
 }
 
-export function fmtFloat(value: f64, spec: StringView): StringView {
+export function fmtFloat(value: f64, spec: String): String {
   let f = new Formatter();
   f.floatSpec(value, spec);
   return f.toView();
 }
 
-export function fmtStr(text: StringView, spec: StringView): StringView {
+export function fmtStr(text: String, spec: String): String {
   let f = new Formatter();
   f.strSpec(text, spec);
   return f.toView();

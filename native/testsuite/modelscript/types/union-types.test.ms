@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // General union types (`A | B`, `A | B | C`, `A | B | null`), order-independence,
 // implicit widening, subset-to-superset widening, `is` narrowing, and `==`/`!=`.
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 struct Alpha {
   a: i32;
@@ -32,9 +32,9 @@ function acceptOrderBA(x: Beta | Alpha): i32 {
   return acceptOrderAB(x);
 }
 
-function widenReturn(flag: bool): i32 | StringView {
+function widenReturn(flag: bool): i32 | String {
   if (flag) return 42;
-  return StringView.fromCString("hello" as usize);
+  return String.fromCString("hello" as usize);
 }
 
 function widenThree(x: Alpha | Beta): Alpha | Beta | Gamma {
@@ -70,8 +70,8 @@ function acceptMaybeUnion(u: Alpha | Beta | null): i32 {
 }
 
 export function test_primitive_and_struct_union(): i32 {
-  let u1: i32 | StringView = 10;
-  let u2: i32 | StringView = StringView.fromCString("abc" as usize);
+  let u1: i32 | String = 10;
+  let u2: i32 | String = String.fromCString("abc" as usize);
 
   let s1 = 0;
   if (u1 is i32) {
@@ -92,11 +92,11 @@ export function test_primitive_and_struct_union(): i32 {
   let r1 = widenReturn(true);
   if (!(r1 is i32)) return 3;
   let r2 = widenReturn(false);
-  if (!(r2 is StringView)) return 4;
+  if (!(r2 is String)) return 4;
 
   // Reassignment widening
-  u1 = StringView.fromCString("xy" as usize);
-  if (u1 is StringView) {
+  u1 = String.fromCString("xy" as usize);
+  if (u1 is String) {
     if (u1.len != 2) return 5;
   } else {
     return 6;

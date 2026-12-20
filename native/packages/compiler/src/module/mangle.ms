@@ -2,7 +2,7 @@
 // Private and shadowed symbol name mangling for multi-file module linking.
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { ScratchGuard, alloc, scratchAlloc } from "@modelscript/std/mem/arena";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind } from "../ir/ast";
 import { TK_IN } from "../parse/tokens";
 
@@ -20,7 +20,7 @@ export class ShadowedSymbol {
   next: usize;
 }
 
-export function makeMangledName(modId: i32, name: StringView): StringView {
+export function makeMangledName(modId: i32, name: String): String {
   let buf = alloc(name.len + 16) as u8*;
   buf[0] = '_' as u8;
   buf[1] = 'm' as u8;
@@ -46,10 +46,10 @@ export function makeMangledName(modId: i32, name: StringView): StringView {
   buf[pos] = '_' as u8;
   pos += 1;
   if (name.len > 0) copyBytes((buf as usize) + (pos as usize), name.data as usize, name.len);
-  return StringView.fromBytes(buf, pos + name.len);
+  return String.fromBytes(buf, pos + name.len);
 }
 
-export function findPrivateSymbol(head: usize, name: StringView): usize {
+export function findPrivateSymbol(head: usize, name: String): usize {
   let cur = head;
   while (cur != 0) {
     let ps = cur as PrivateSymbol;
@@ -59,7 +59,7 @@ export function findPrivateSymbol(head: usize, name: StringView): usize {
   return 0;
 }
 
-export function isShadowed(shadowHead: usize, name: StringView): bool {
+export function isShadowed(shadowHead: usize, name: String): bool {
   let cur = shadowHead;
   while (cur != 0) {
     let ss = cur as ShadowedSymbol;
@@ -70,7 +70,7 @@ export function isShadowed(shadowHead: usize, name: StringView): bool {
 }
 
 @alloc(ManualScratch)
-function pushShadow(shadowHead: usize, name: StringView): usize {
+function pushShadow(shadowHead: usize, name: String): usize {
   if (name.len <= 0 || (name.data as usize) == 0) return shadowHead;
   let ssPtr = scratchAlloc(sizeof(ShadowedSymbol));
   let ss = ssPtr as ShadowedSymbol;
@@ -271,7 +271,7 @@ function mangleNodeRefs(node: AstNode, privHead: usize, shadowHead: usize): void
               mangleAstRefs(alt.typeNode, privHead, shadowHead);
               mangleAstRefs(alt.left, privHead, shadowHead);
               if (alt.extLen > 0) {
-                armShadow = pushShadow(armShadow, StringView.new(alt.extPtr, alt.extLen));
+                armShadow = pushShadow(armShadow, String.new(alt.extPtr, alt.extLen));
               }
               if (alt.firstChild != null) {
                 armShadow = pushDestructureShadows(alt.firstChild, armShadow);
@@ -282,7 +282,7 @@ function mangleNodeRefs(node: AstNode, privHead: usize, shadowHead: usize): void
             mangleAstRefs(c.typeNode, privHead, shadowHead);
             mangleAstRefs(c.left, privHead, shadowHead);
             if (c.extLen > 0) {
-              armShadow = pushShadow(armShadow, StringView.new(c.extPtr, c.extLen));
+              armShadow = pushShadow(armShadow, String.new(c.extPtr, c.extLen));
             }
             if (c.firstChild != null) {
               armShadow = pushDestructureShadows(c.firstChild, armShadow);

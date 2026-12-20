@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Content-Hashed Proof Lockfile Emitter (`--emit-proof-lock`).
-// Computes deterministic FNV-1a 64-bit hashes over each `@verified` function's
-// AST + contracts so CI can cache Lean 4 / formal verification results.
+// Content-Hashed Proof Lockfile Emitter & Verifier (`--emit-proof-lock`, `--check-proof-lock=<path>`).
+// Computes deterministic SHA-256 digests over each `@verified` function's canonical AST,
+// types, exact IEEE-754 float bits, contracts, and transitive local callees so CI can
+// cache Lean 4 / formal verification results reliably.
+import { sha256Hex } from "@modelscript/std/crypto";
+import { readFileToStringView } from "@modelscript/std/fs";
 import { print } from "@modelscript/std/io";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
+import { diagError } from "../diag";
 import { AstNode, DECL_FLAG_DECLARE, NodeKind } from "../ir/ast";
+import { f64ToBits } from "../ir/mir-builder";
 import { countVerifiedCerts } from "./cert";
 
 let gEmitProofLock: bool = false;
@@ -18,45 +23,6 @@ export function getEmitProofLock(): bool {
   return gEmitProofLock;
 }
 
-function fnvMixByte(h: u64, b: u64): u64 {
-  return (h ^ b) * (1099511628211 as u64);
-}
-
-function fnvMixI32(h: u64, v: i32): u64 {
-  let u = v as u64;
-  let r = fnvMixByte(h, u & (255 as u64));
-  r = fnvMixByte(r, (u >> (8 as u64)) & (255 as u64));
-  r = fnvMixByte(r, (u >> (16 as u64)) & (255 as u64));
-  return fnvMixByte(r, (u >> (24 as u64)) & (255 as u64));
-}
-
-function fnvMixView(h: u64, sv: StringView): u64 {
-  let r = h;
-  let i: isize = 0;
-  while (i < sv.len) {
-    r = fnvMixByte(r, sv.data[i] as u64);
-    i += 1;
-  }
-  return r;
-}
-
-function hashAstNode(h: u64, n: AstNode?, depth: i32): u64 {
-  if (n == null || depth > 48) return fnvMixByte(h, 0 as u64);
-  let r = fnvMixI32(h, n.kind);
-  r = fnvMixI32(r, n.op);
-  r = fnvMixI32(r, n.intVal);
-  if (n.nameLen > 0) r = fnvMixView(r, n.nameView());
-  r = hashAstNode(r, n.left, depth + 1);
-  r = hashAstNode(r, n.right, depth + 1);
-  r = hashAstNode(r, n.extra, depth + 1);
-  let ch = n.firstChild;
-  while (ch != null) {
-    r = hashAstNode(r, ch, depth + 1);
-    ch = ch.next;
-  }
-  return r;
-}
-
 function writeHexU64(b: ByteBuffer, v: u64): void {
   let shift: i32 = 60;
   while (shift >= 0) {
@@ -67,9 +33,118 @@ function writeHexU64(b: ByteBuffer, v: u64): void {
   }
 }
 
+class VisitedFn {
+  name: String;
+  next: VisitedFn?;
+  constructor(name: String, next: VisitedFn?) {
+    this.name = name;
+    this.next = next;
+  }
+}
+
+function isVisitedFn(head: VisitedFn?, name: String): bool {
+  let cur = head;
+  while (cur != null) {
+    if (cur.name.equals(name)) return true;
+    cur = cur.next;
+  }
+  return false;
+}
+
+function findLocalFnByName(prog: AstNode, name: String): AstNode? {
+  let cur = prog.firstChild;
+  while (cur != null) {
+    if (cur.kind == NodeKind.Fn && (cur.op & DECL_FLAG_DECLARE) == 0 && cur.right != null) {
+      if (cur.nameView().equals(name)) return cur;
+    }
+    cur = cur.next;
+  }
+  return null;
+}
+
+function serializeAstNode(b: ByteBuffer, n: AstNode?, depth: i32): void {
+  if (n == null || depth > 48) {
+    b.writeString("N;" as u8*);
+    return;
+  }
+  b.writeByte('(' as u8);
+  b.writeDecimalI32(n.kind);
+  b.writeByte(',' as u8);
+  b.writeDecimalI32(n.op);
+  b.writeByte(',' as u8);
+  b.writeDecimalI32(n.intVal);
+  if (n.kind == NodeKind.Float) {
+    b.writeString(",f" as u8*);
+    writeHexU64(b, f64ToBits(n.floatVal) as u64);
+  }
+  if (n.nameLen > 0) {
+    b.writeByte(':' as u8);
+    b.writeDecimalI32(n.nameLen as i32);
+    b.writeByte('=' as u8);
+    b.writeView(n.nameView());
+  }
+  b.writeByte('[' as u8);
+  serializeAstNode(b, n.typeNode, depth + 1);
+  serializeAstNode(b, n.left, depth + 1);
+  serializeAstNode(b, n.right, depth + 1);
+  serializeAstNode(b, n.extra, depth + 1);
+  let ch = n.firstChild;
+  while (ch != null) {
+    serializeAstNode(b, ch, depth + 1);
+    ch = ch.next;
+  }
+  b.writeString("])" as u8*);
+}
+
+function collectTransitiveCallees(
+  b: ByteBuffer,
+  prog: AstNode,
+  n: AstNode?,
+  visited: VisitedFn?,
+  depth: i32,
+  callDepth: i32
+): VisitedFn? {
+  if (n == null || depth > 48 || callDepth > 8) return visited;
+  let vis = visited;
+  if (n.kind == NodeKind.Call && n.left != null && n.left.kind == NodeKind.Ident) {
+    let cname = n.left.nameView();
+    if (!isVisitedFn(vis, cname)) {
+      let callee = findLocalFnByName(prog, cname);
+      if (callee != null) {
+        vis = new VisitedFn(cname, vis);
+        b.writeString("|callee:" as u8*);
+        b.writeView(cname);
+        b.writeByte('=' as u8);
+        serializeAstNode(b, callee, 0);
+        vis = collectTransitiveCallees(b, prog, callee.right, vis, 0, callDepth + 1);
+      }
+    }
+  }
+  vis = collectTransitiveCallees(b, prog, n.left, vis, depth + 1, callDepth);
+  vis = collectTransitiveCallees(b, prog, n.right, vis, depth + 1, callDepth);
+  vis = collectTransitiveCallees(b, prog, n.extra, vis, depth + 1, callDepth);
+  let ch = n.firstChild;
+  while (ch != null) {
+    vis = collectTransitiveCallees(b, prog, ch, vis, depth + 1, callDepth);
+    ch = ch.next;
+  }
+  return vis;
+}
+
+function computeVerifiedFnHash(prog: AstNode, fn: AstNode): String {
+  let b = new ByteBuffer(1024);
+  b.writeString("ms-proof-lock-v2:" as u8*);
+  b.writeView(fn.nameView());
+  b.writeByte(':' as u8);
+  serializeAstNode(b, fn, 0);
+  let vis = new VisitedFn(fn.nameView(), null);
+  collectTransitiveCallees(b, prog, fn.right, vis, 0, 0);
+  return sha256Hex(b.toView());
+}
+
 function isVerifiedNode(fn: AstNode): bool {
   let cur = fn.typeNode;
-  let target = StringView.fromCString("verified" as usize);
+  let target = String.fromCString("verified" as usize);
   while (cur != null) {
     if (cur.kind == NodeKind.Annotation && cur.hasName(target)) return true;
     cur = cur.next;
@@ -79,20 +154,19 @@ function isVerifiedNode(fn: AstNode): bool {
 
 export function emitProofLockJson(prog: AstNode): void {
   let b = new ByteBuffer(512);
-  b.writeString("{\"version\":1,\"verifiedCerts\":" as u8*);
+  b.writeString("{\"version\":2,\"verifiedCerts\":" as u8*);
   b.writeDecimalI32(countVerifiedCerts());
   b.writeString(",\"entries\":[" as u8*);
   let cur = prog.firstChild;
   let first = true;
   while (cur != null) {
     if (cur.kind == NodeKind.Fn && cur.right != null && (cur.op & DECL_FLAG_DECLARE) == 0 && isVerifiedNode(cur)) {
-      let h: u64 = 14695981039346656037 as u64;
-      h = hashAstNode(h, cur, 0);
+      let hex = computeVerifiedFnHash(prog, cur);
       if (!first) b.writeByte(',' as u8);
       b.writeString("{\"fn\":\"" as u8*);
       b.writeView(cur.nameView());
       b.writeString("\",\"hash\":\"" as u8*);
-      writeHexU64(b, h);
+      b.writeView(hex);
       b.writeString("\"}" as u8*);
       first = false;
     }
@@ -100,4 +174,58 @@ export function emitProofLockJson(prog: AstNode): void {
   }
   b.writeString("]}\n" as u8*);
   print(b.data as usize, b.len as usize);
+}
+
+function lockContainsEntry(lockText: String, fnName: String, expectedHex: String): bool {
+  let pat = new ByteBuffer(128);
+  pat.writeString("{\"fn\":\"" as u8*);
+  pat.writeView(fnName);
+  pat.writeString("\",\"hash\":\"" as u8*);
+  pat.writeView(expectedHex);
+  pat.writeString("\"}" as u8*);
+  let p = pat.toView();
+  if (p.len > lockText.len) return false;
+  let i: isize = 0;
+  let lim = lockText.len - p.len;
+  while (i <= lim) {
+    let ok = true;
+    let j: isize = 0;
+    while (j < p.len) {
+      if (lockText.data[i + j] != p.data[j]) {
+        ok = false;
+        break;
+      }
+      j += 1;
+    }
+    if (ok) return true;
+    i += 1;
+  }
+  return false;
+}
+
+export function verifyProofLockFile(prog: AstNode, lockPath: String): bool {
+  let content = readFileToStringView(lockPath);
+  if (content.len <= 0) {
+    diagError("check-proof-lock: failed to read lockfile");
+    return false;
+  }
+  let allOk = true;
+  let cur = prog.firstChild;
+  while (cur != null) {
+    if (cur.kind == NodeKind.Fn && cur.right != null && (cur.op & DECL_FLAG_DECLARE) == 0 && isVerifiedNode(cur)) {
+      let nm = cur.nameView();
+      let hex = computeVerifiedFnHash(prog, cur);
+      if (!lockContainsEntry(content, nm, hex)) {
+        let mb = new ByteBuffer(192);
+        mb.writeString("check-proof-lock: hash mismatch or missing entry for '" as u8*);
+        mb.writeView(nm);
+        mb.writeByte('\'' as u8);
+        mb.writeByte(0);
+        diagError(mb.data as u8*);
+        allOk = false;
+      }
+    }
+    cur = cur.next;
+  }
+  return allOk;
 }

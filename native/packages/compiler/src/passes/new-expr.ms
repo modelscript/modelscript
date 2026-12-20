@@ -83,7 +83,7 @@ function isTypeOrIdentNode(ty: AstNode?): bool {
 function isStringViewTypeNode(ty: AstNode?): bool {
   if (!isTypeOrIdentNode(ty) || ty == null || ty.firstChild != null || ty.nameLen <= 0) return false;
   let stripped = stripModPrefixView(ty.nameView());
-  return stripped == "StringView";
+  return stripped == "String";
 }
 
 function isU8PtrTypeNode(ty: AstNode?): bool {

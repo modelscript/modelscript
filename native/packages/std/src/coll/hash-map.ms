@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Generic open-addressing hash map (`HashMap<K, V>`).
-// Key type `K` must provide `hash(): u64` and `equals(other: K): bool` (`StringView`, `i64`, `i32`, `u64`, `usize`, or any user struct/class).
+// Key type `K` must provide `hash(): u64` and `equals(other: K): bool` (`String`, `i64`, `i32`, `u64`, `usize`, or any user struct/class).
 import { alloc } from "@modelscript/std/mem/arena";
+import { Allocator } from "@modelscript/std/mem/allocator";
 import { Heap } from "@modelscript/std/mem/heap";
 import { rcHasDtor, rcRetain, rcRelease, rcStrongCount } from "@modelscript/std/mem/rc";
 import { hashInteger } from "@modelscript/std/core/hash";
@@ -22,6 +23,21 @@ export enum ElemOwner {
   None = 0,
   Heap = 1,
   Rc = 2,
+}
+
+// Statically verified masked slot index in `[0, mask]`.
+export function hashSlotIndex(hash: u64, mask: isize): isize {
+  require mask >= 0;
+  ensure result >= 0 && result <= mask;
+  let masked = (hash & (mask as u64)) as isize;
+  if (masked < 0 || masked > mask) return 0;
+  return masked;
+}
+
+// Statically verified 75% load-factor check (`count / cap >= 3 / 4` without division).
+export function hashLoadExceeds(count: isize, cap: isize): bool {
+  require count >= 0 && cap >= 0;
+  return count * 4 >= cap * 3;
 }
 
 function hashTableInitialCap(minCap: isize): isize {
@@ -56,6 +72,7 @@ function initHashMapHeap<K, V>(m: HashMap<K, V>, cap: isize): HashMap<K, V> {
   m.valOwner = ElemOwner.None;
   m.valDtor = null;
   m.backingHeap = true;
+  m.allocator = null;
   return m;
 }
 
@@ -74,6 +91,7 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
   valOwner: ElemOwner;
   valDtor: ((usize) => void)?;
   backingHeap: bool;
+  allocator: Allocator?;
 
   constructor(initCap: isize = 8) {
     if (initCap == -1) {
@@ -86,6 +104,7 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
       this.valOwner = ElemOwner.None;
       this.valDtor = null;
       this.backingHeap = true;
+      this.allocator = null;
       return;
     }
     let cap = hashTableInitialCap(initCap);
@@ -100,6 +119,7 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
     this.valOwner = ElemOwner.None;
     this.valDtor = null;
     this.backingHeap = false;
+    this.allocator = null;
   }
 
   // Construct a map whose header and backing arrays live on the TLSF `Heap` (0 arena bytes).
@@ -107,6 +127,25 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
   static withHeap(initCap: isize): HashMap<K, V> {
     let cap = hashTableInitialCap(initCap);
     return initHashMapHeap<K, V>(new<Heap> HashMap<K, V>(-1), cap);
+  }
+
+  // Construct a map whose backing arrays are allocated and freed via `allocator`.
+  static withAllocator(allocator: Allocator, initCap: isize = 8): HashMap<K, V> {
+    let cap = hashTableInitialCap(initCap);
+    let m = new HashMap<K, V>(-1);
+    let kSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<K>() else (sizeof(K) as isize);
+    let vSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<V>() else (sizeof(V) as isize);
+    m.allocator = allocator;
+    m.backingHeap = false;
+    m.states = allocator.allocate(cap as usize) as u8*;
+    m.keys = allocator.allocate((cap * kSz) as usize) as K*;
+    m.values = allocator.allocate((cap * vSz) as usize) as V*;
+    m.len = 0;
+    m.used = 0;
+    m.cap = cap;
+    m.valOwner = ElemOwner.None;
+    m.valDtor = null;
+    return m;
   }
 
   // Enable automatic Heap deallocation of values on overwrite, remove, clear, and destructor.
@@ -170,6 +209,25 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
     } else if (this.valDtor != null) {
       this.clear();
     }
+    let customAlloc = this.allocator;
+    if (customAlloc != null) {
+      if ((this.states as usize) != 0) {
+        customAlloc.free(this.states as usize);
+        this.states = 0 as u8*;
+      }
+      if ((this.keys as usize) != 0) {
+        customAlloc.free(this.keys as usize);
+        this.keys = 0 as K*;
+      }
+      if ((this.values as usize) != 0) {
+        customAlloc.free(this.values as usize);
+        this.values = 0 as V*;
+      }
+      this.cap = 0;
+      this.len = 0;
+      this.used = 0;
+      return;
+    }
     if (this.backingHeap) {
       if ((this.states as usize) != 0) {
         Heap.deallocate(this.states as usize);
@@ -210,7 +268,12 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
     let savedDtor = this.valDtor;
     let kSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<K>() else (sizeof(K) as isize);
     let vSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<V>() else (sizeof(V) as isize);
-    if (this.backingHeap) {
+    let customAlloc = this.allocator;
+    if (customAlloc != null) {
+      this.states = customAlloc.allocate(newCap as usize) as u8*;
+      this.keys = customAlloc.allocate((newCap * kSz) as usize) as K*;
+      this.values = customAlloc.allocate((newCap * vSz) as usize) as V*;
+    } else if (this.backingHeap) {
       this.states = Heap.allocate(newCap) as u8*;
       this.keys = Heap.allocate(newCap * kSz) as K*;
       this.values = Heap.allocate(newCap * vSz) as V*;
@@ -227,7 +290,11 @@ export class HashMap<K, V> implements Iterable<HashMapEntry<K, V>, HashMapIter<K
     for (let i: isize = 0; i < oldCap; i += 1) {
       if (oldStates[i] == (SlotState.Used as u8)) this.put(oldKeys[i], oldValues[i]);
     }
-    if (this.backingHeap) {
+    if (customAlloc != null) {
+      if ((oldStates as usize) != 0) customAlloc.free(oldStates as usize);
+      if ((oldKeys as usize) != 0) customAlloc.free(oldKeys as usize);
+      if ((oldValues as usize) != 0) customAlloc.free(oldValues as usize);
+    } else if (this.backingHeap) {
       if ((oldStates as usize) != 0) Heap.deallocate(oldStates as usize);
       if ((oldKeys as usize) != 0) Heap.deallocate(oldKeys as usize);
       if ((oldValues as usize) != 0) Heap.deallocate(oldValues as usize);

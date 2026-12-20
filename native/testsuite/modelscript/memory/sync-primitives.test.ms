@@ -216,7 +216,7 @@ export function test_rwlock_and_rwlocked(): i32 {
   return 0;
 }
 
-@no_block
+@effects(no_block)
 function spscPushPopStep(ring: SpscRing<i32>, val: i32): i32 {
   if (!ring.tryPush(val)) return -1;
   let out = ring.tryPop();
@@ -276,7 +276,7 @@ export function test_spsc_ring_boundaries_and_wraparound(): i32 {
   if (assertTrue(ring.isEmpty()) != 0) return 32;
   if (assertTrue(ring.tryPop() == null) != 0) return 33;
 
-  // Sustained multi-wraparound stress in @no_block helper.
+  // Sustained multi-wraparound stress in @effects(no_block) helper.
   for (let k = 0; k < 200; k += 1) {
     if (assertEqual(spscPushPopStep(ring, k + 1000), k + 1000) != 0) return 34;
   }

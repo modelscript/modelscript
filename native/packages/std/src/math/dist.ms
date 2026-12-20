@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Zero-allocation special functions, probability distributions, non-parametric
 // quantiles, and hypothesis tests over contiguous `f64` buffers.
-// All functions are `@no_alloc` and bare-metal safe (0 arena bytes).
+// All functions are `@effects(no_alloc)` and bare-metal safe (0 arena bytes).
 import {
   LN2,
   PI,
@@ -38,7 +38,6 @@ const MAX_SERIES_ITERS: i32 = 500;
 
 // Cody (1969) rational Chebyshev core for `erf`/`erfc`.
 // If `wantErfc` is false, returns `erf(x)`; otherwise returns `erfc(x)`.
-@no_alloc
 function calerf(x: f64, wantErfc: bool): f64 {
   if (isNaN(x)) return x;
   let inf = 1.0 / 0.0;
@@ -122,19 +121,16 @@ function calerf(x: f64, wantErfc: bool): f64 {
 }
 
 // Gauss error function `erf(x) = (2/sqrt(pi)) * int_0^x exp(-t^2) dt`.
-@no_alloc
 export function erf(x: f64): f64 {
   return calerf(x, false);
 }
 
 // Complementary error function `erfc(x) = 1 - erf(x)`.
-@no_alloc
 export function erfc(x: f64): f64 {
   return calerf(x, true);
 }
 
 // Lanczos g=7, n=9 approximation for `ln(Gamma(x))` on `x >= 0.5`.
-@no_alloc
 function lgammaPos(x: f64): f64 {
   let z = x - 1.0;
   let a = 0.99999999999980993;
@@ -151,7 +147,6 @@ function lgammaPos(x: f64): f64 {
 }
 
 // Natural logarithm of `|Gamma(x)|` via Lanczos (g=7, n=9) and Euler reflection.
-@no_alloc
 export function lgamma(x: f64): f64 {
   if (isNaN(x)) return x;
   let inf = 1.0 / 0.0;
@@ -165,7 +160,6 @@ export function lgamma(x: f64): f64 {
 }
 
 // Gamma function `Gamma(x)`.
-@no_alloc
 export function tgamma(x: f64): f64 {
   if (isNaN(x)) return x;
   let inf = 1.0 / 0.0;
@@ -188,14 +182,12 @@ export function tgamma(x: f64): f64 {
 }
 
 // Log-beta function `ln(B(a, b)) = ln(Gamma(a)) + ln(Gamma(b)) - ln(Gamma(a + b))`.
-@no_alloc
 export function lbeta(a: f64, b: f64): f64 {
   if (isNaN(a) || isNaN(b) || a <= 0.0 || b <= 0.0) return 0.0 / 0.0;
   return lgamma(a) + lgamma(b) - lgamma(a + b);
 }
 
 // Euler beta function `B(a, b) = Gamma(a) * Gamma(b) / Gamma(a + b)`.
-@no_alloc
 export function betaFn(a: f64, b: f64): f64 {
   let lb = lbeta(a, b);
   if (isNaN(lb)) return lb;
@@ -203,7 +195,6 @@ export function betaFn(a: f64, b: f64): f64 {
 }
 
 // Power series for regularized lower incomplete gamma `P(a, x)` (best for `x < a + 1`).
-@no_alloc
 function gammaIncSeries(a: f64, x: f64): f64 {
   let logPrefix = a * log(x) - x - lgammaPosOrReflect(a);
   let ap = a;
@@ -223,14 +214,12 @@ function gammaIncSeries(a: f64, x: f64): f64 {
   return p;
 }
 
-@no_alloc
 function lgammaPosOrReflect(a: f64): f64 {
   if (a >= 0.5) return lgammaPos(a);
   return LOG_PI - log(abs(sin(PI * a))) - lgammaPos(1.0 - a);
 }
 
 // Modified Lentz continued fraction for regularized upper incomplete gamma `Q(a, x)` (best for `x >= a + 1`).
-@no_alloc
 function gammaIncCf(a: f64, x: f64): f64 {
   let logPrefix = a * log(x) - x - lgammaPosOrReflect(a);
   let b = x + 1.0 - a;
@@ -259,7 +248,6 @@ function gammaIncCf(a: f64, x: f64): f64 {
 }
 
 // Regularized lower incomplete gamma function `P(a, x) = gamma(a, x) / Gamma(a)`.
-@no_alloc
 export function gammaIncLowerP(a: f64, x: f64): f64 {
   if (isNaN(a) || isNaN(x) || a <= 0.0 || x < 0.0) return 0.0 / 0.0;
   if (x == 0.0) return 0.0;
@@ -269,7 +257,6 @@ export function gammaIncLowerP(a: f64, x: f64): f64 {
 }
 
 // Regularized upper incomplete gamma function `Q(a, x) = Gamma(a, x) / Gamma(a)`.
-@no_alloc
 export function gammaIncUpperQ(a: f64, x: f64): f64 {
   if (isNaN(a) || isNaN(x) || a <= 0.0 || x < 0.0) return 0.0 / 0.0;
   if (x == 0.0) return 1.0;
@@ -279,7 +266,6 @@ export function gammaIncUpperQ(a: f64, x: f64): f64 {
 }
 
 // Regularized incomplete beta function `I_x(a, b)` via symmetry + modified Lentz CF.
-@no_alloc
 export function betaIncI(x: f64, a: f64, b: f64): f64 {
   if (isNaN(x) || isNaN(a) || isNaN(b) || a <= 0.0 || b <= 0.0 || x < 0.0 || x > 1.0) {
     return 0.0 / 0.0;
@@ -349,7 +335,6 @@ export function betaIncI(x: f64, a: f64, b: f64): f64 {
 // ---------------------------------------------------------------------------
 
 // Normal (Gaussian) probability density function.
-@no_alloc
 export function normalPdf(x: f64, mu: f64, sigma: f64): f64 {
   if (isNaN(x) || isNaN(mu) || isNaN(sigma) || sigma <= 0.0) return 0.0 / 0.0;
   let z = (x - mu) / sigma;
@@ -357,7 +342,6 @@ export function normalPdf(x: f64, mu: f64, sigma: f64): f64 {
 }
 
 // Normal (Gaussian) cumulative distribution function.
-@no_alloc
 export function normalCdf(x: f64, mu: f64, sigma: f64): f64 {
   if (isNaN(x) || isNaN(mu) || isNaN(sigma) || sigma <= 0.0) return 0.0 / 0.0;
   let z = (x - mu) / sigma;
@@ -365,7 +349,6 @@ export function normalCdf(x: f64, mu: f64, sigma: f64): f64 {
 }
 
 // Normal quantile (inverse CDF) via Acklam's rational approximation + 1 Halley step.
-@no_alloc
 export function normalQuantile(p: f64, mu: f64, sigma: f64): f64 {
   if (isNaN(p) || isNaN(mu) || isNaN(sigma) || sigma <= 0.0 || p < 0.0 || p > 1.0) {
     return 0.0 / 0.0;
@@ -418,7 +401,6 @@ export function normalQuantile(p: f64, mu: f64, sigma: f64): f64 {
 }
 
 // Student's t probability density function.
-@no_alloc
 export function studentTPdf(x: f64, df: f64): f64 {
   if (isNaN(x) || isNaN(df) || df <= 0.0) return 0.0 / 0.0;
   if (abs(x) == 1.0 / 0.0) return 0.0;
@@ -427,7 +409,6 @@ export function studentTPdf(x: f64, df: f64): f64 {
 }
 
 // Student's t upper tail probability `P(T >= x)` for `x >= 0`.
-@no_alloc
 function studentTUpperTail(x: f64, df: f64): f64 {
   if (x == 0.0) return 0.5;
   let s = x / sqrt(df);
@@ -436,7 +417,6 @@ function studentTUpperTail(x: f64, df: f64): f64 {
 }
 
 // Student's t cumulative distribution function.
-@no_alloc
 export function studentTCdf(x: f64, df: f64): f64 {
   if (isNaN(x) || isNaN(df) || df <= 0.0) return 0.0 / 0.0;
   let inf = 1.0 / 0.0;
@@ -448,7 +428,6 @@ export function studentTCdf(x: f64, df: f64): f64 {
 }
 
 // Student's t quantile (inverse CDF) via exact closed forms (df=1,2) and safeguarded Newton-bisection.
-@no_alloc
 export function studentTQuantile(p: f64, df: f64): f64 {
   if (isNaN(p) || isNaN(df) || df <= 0.0 || p < 0.0 || p > 1.0) return 0.0 / 0.0;
   let inf = 1.0 / 0.0;
@@ -503,7 +482,6 @@ export function studentTQuantile(p: f64, df: f64): f64 {
 }
 
 // Chi-square probability density function.
-@no_alloc
 export function chiSquarePdf(x: f64, df: f64): f64 {
   if (isNaN(x) || isNaN(df) || df <= 0.0) return 0.0 / 0.0;
   if (x < 0.0) return 0.0;
@@ -519,7 +497,6 @@ export function chiSquarePdf(x: f64, df: f64): f64 {
 }
 
 // Chi-square cumulative distribution function.
-@no_alloc
 export function chiSquareCdf(x: f64, df: f64): f64 {
   if (isNaN(x) || isNaN(df) || df <= 0.0) return 0.0 / 0.0;
   if (x <= 0.0) return 0.0;
@@ -528,7 +505,6 @@ export function chiSquareCdf(x: f64, df: f64): f64 {
 }
 
 // Chi-square quantile (inverse CDF) via Wilson-Hilferty start + safeguarded Newton-bisection.
-@no_alloc
 export function chiSquareQuantile(p: f64, df: f64): f64 {
   if (isNaN(p) || isNaN(df) || df <= 0.0 || p < 0.0 || p > 1.0) return 0.0 / 0.0;
   if (p == 0.0) return 0.0;
@@ -587,7 +563,6 @@ export function chiSquareQuantile(p: f64, df: f64): f64 {
 }
 
 // Exponential probability density function (rate parameterization).
-@no_alloc
 export function expPdf(x: f64, rate: f64): f64 {
   if (isNaN(x) || isNaN(rate) || rate <= 0.0) return 0.0 / 0.0;
   if (x < 0.0) return 0.0;
@@ -595,7 +570,6 @@ export function expPdf(x: f64, rate: f64): f64 {
 }
 
 // Exponential cumulative distribution function (rate parameterization).
-@no_alloc
 export function expCdf(x: f64, rate: f64): f64 {
   if (isNaN(x) || isNaN(rate) || rate <= 0.0) return 0.0 / 0.0;
   if (x <= 0.0) return 0.0;
@@ -603,7 +577,6 @@ export function expCdf(x: f64, rate: f64): f64 {
 }
 
 // Exponential quantile (inverse CDF, rate parameterization).
-@no_alloc
 export function expQuantile(p: f64, rate: f64): f64 {
   if (isNaN(p) || isNaN(rate) || rate <= 0.0 || p < 0.0 || p > 1.0) return 0.0 / 0.0;
   if (p == 0.0) return 0.0;
@@ -612,7 +585,6 @@ export function expQuantile(p: f64, rate: f64): f64 {
 }
 
 // Gamma probability density function (shape, rate parameterization).
-@no_alloc
 export function gammaPdf(x: f64, shape: f64, rate: f64): f64 {
   if (isNaN(x) || isNaN(shape) || isNaN(rate) || shape <= 0.0 || rate <= 0.0) return 0.0 / 0.0;
   if (x < 0.0) return 0.0;
@@ -627,7 +599,6 @@ export function gammaPdf(x: f64, shape: f64, rate: f64): f64 {
 }
 
 // Gamma cumulative distribution function (shape, rate parameterization).
-@no_alloc
 export function gammaCdf(x: f64, shape: f64, rate: f64): f64 {
   if (isNaN(x) || isNaN(shape) || isNaN(rate) || shape <= 0.0 || rate <= 0.0) return 0.0 / 0.0;
   if (x <= 0.0) return 0.0;
@@ -636,7 +607,6 @@ export function gammaCdf(x: f64, shape: f64, rate: f64): f64 {
 }
 
 // Beta probability density function.
-@no_alloc
 export function betaPdf(x: f64, a: f64, b: f64): f64 {
   if (isNaN(x) || isNaN(a) || isNaN(b) || a <= 0.0 || b <= 0.0) return 0.0 / 0.0;
   if (x < 0.0 || x > 1.0) return 0.0;
@@ -655,7 +625,6 @@ export function betaPdf(x: f64, a: f64, b: f64): f64 {
 }
 
 // Beta cumulative distribution function.
-@no_alloc
 export function betaCdf(x: f64, a: f64, b: f64): f64 {
   if (isNaN(x) || isNaN(a) || isNaN(b) || a <= 0.0 || b <= 0.0) return 0.0 / 0.0;
   if (x <= 0.0) return 0.0;
@@ -664,7 +633,6 @@ export function betaCdf(x: f64, a: f64, b: f64): f64 {
 }
 
 // Poisson probability mass function `P(X = k)`.
-@no_alloc
 export function poissonPmf(k: i64, lambda: f64): f64 {
   if (isNaN(lambda) || lambda < 0.0) return 0.0 / 0.0;
   if (k < 0) return 0.0;
@@ -675,7 +643,6 @@ export function poissonPmf(k: i64, lambda: f64): f64 {
 }
 
 // Poisson cumulative distribution function `P(X <= k) = Q(k + 1, lambda)`.
-@no_alloc
 export function poissonCdf(k: i64, lambda: f64): f64 {
   if (isNaN(lambda) || lambda < 0.0) return 0.0 / 0.0;
   if (k < 0) return 0.0;
@@ -685,7 +652,6 @@ export function poissonCdf(k: i64, lambda: f64): f64 {
 }
 
 // Binomial probability mass function `P(X = k)` for `X ~ Bin(n, p)`.
-@no_alloc
 export function binomialPmf(k: i64, n: i64, p: f64): f64 {
   if (isNaN(p) || n < 0 || p < 0.0 || p > 1.0) return 0.0 / 0.0;
   if (k < 0 || k > n) return 0.0;
@@ -699,7 +665,6 @@ export function binomialPmf(k: i64, n: i64, p: f64): f64 {
 }
 
 // Binomial cumulative distribution function `P(X <= k) = I_{1-p}(n - k, k + 1)`.
-@no_alloc
 export function binomialCdf(k: i64, n: i64, p: f64): f64 {
   if (isNaN(p) || n < 0 || p < 0.0 || p > 1.0) return 0.0 / 0.0;
   if (k < 0) return 0.0;
@@ -713,7 +678,6 @@ export function binomialCdf(k: i64, n: i64, p: f64): f64 {
 // Non-Parametric Quantiles (Deterministic Iterative Heapsort)
 // ---------------------------------------------------------------------------
 
-@no_alloc
 function siftDown(arr: f64*, start: isize, end: isize): void {
   let root = start;
   while (true) {
@@ -730,7 +694,6 @@ function siftDown(arr: f64*, start: isize, end: isize): void {
   }
 }
 
-@no_alloc
 function heapSortF64(arr: f64*, n: isize): void {
   if (n <= 1) return;
   let start = (n - 2) / 2;
@@ -748,7 +711,6 @@ function heapSortF64(arr: f64*, n: isize): void {
   }
 }
 
-@no_alloc
 function sortedQuantileType7(sorted: f64*, n: isize, p: f64): f64 {
   let pos = p * ((n - 1) as f64);
   let lo = floor(pos) as isize;
@@ -758,7 +720,6 @@ function sortedQuantileType7(sorted: f64*, n: isize, p: f64): f64 {
   return sorted[lo] + frac * (sorted[hi] - sorted[lo]);
 }
 
-@no_alloc
 function copyAndSortF64(data: f64*, scratch: f64*, n: isize): bool {
   let i: isize = 0;
   while (i < n) {
@@ -773,7 +734,6 @@ function copyAndSortF64(data: f64*, scratch: f64*, n: isize): bool {
 
 // Empirical quantile using R type-7 / NumPy `linear` interpolation.
 // Copies `data[0..n]` into caller-provided `scratch[0..n]` and sorts via iterative heapsort.
-@no_alloc
 export function quantileF64(data: f64*, scratch: f64*, n: isize, p: f64): f64 {
   if (n <= 0 || isNaN(p) || p < 0.0 || p > 1.0) return 0.0 / 0.0;
   if (n == 1) return data[0];
@@ -782,13 +742,11 @@ export function quantileF64(data: f64*, scratch: f64*, n: isize, p: f64): f64 {
 }
 
 // Sample median (50th percentile) using caller-provided `scratch[0..n]`.
-@no_alloc
 export function medianF64(data: f64*, scratch: f64*, n: isize): f64 {
   return quantileF64(data, scratch, n, 0.5);
 }
 
 // Interquartile range (`Q75 - Q25`) using caller-provided `scratch[0..n]`.
-@no_alloc
 export function iqrF64(data: f64*, scratch: f64*, n: isize): f64 {
   if (n <= 0) return 0.0 / 0.0;
   if (n == 1) return (0.0 / 0.0) if isNaN(data[0]) else 0.0;
@@ -812,7 +770,6 @@ export struct ChiSquareTestResult {
   pValue: f64;
 }
 
-@no_alloc
 function sampleMeanF64(data: f64*, n: isize): f64 {
   let sum = 0.0;
   let i: isize = 0;
@@ -825,7 +782,6 @@ function sampleMeanF64(data: f64*, n: isize): f64 {
   return sum / (n as f64);
 }
 
-@no_alloc
 function sampleVarFromMeanF64(data: f64*, n: isize, mean: f64): f64 {
   let acc = 0.0;
   let i: isize = 0;
@@ -838,7 +794,6 @@ function sampleVarFromMeanF64(data: f64*, n: isize, mean: f64): f64 {
 }
 
 // One-sample Student's t-test against hypothesized mean `mu0` (two-sided p-value).
-@no_alloc
 export function oneSampleTTest(data: f64*, n: isize, mu0: f64): TTestResult {
   let nan = 0.0 / 0.0;
   if (n < 2 || isNaN(mu0)) return TTestResult { tStat: nan, df: nan, pValue: nan };
@@ -858,7 +813,6 @@ export function oneSampleTTest(data: f64*, n: isize, mu0: f64): TTestResult {
 }
 
 // Two-sample Welch's t-test with Welch-Satterthwaite degrees of freedom (two-sided p-value).
-@no_alloc
 export function twoSampleWelchTTest(a: f64*, na: isize, b: f64*, nb: isize): TTestResult {
   let nan = 0.0 / 0.0;
   if (na < 2 || nb < 2) return TTestResult { tStat: nan, df: nan, pValue: nan };
@@ -883,7 +837,6 @@ export function twoSampleWelchTTest(a: f64*, na: isize, b: f64*, nb: isize): TTe
 }
 
 // Pearson's chi-square goodness-of-fit test (`df = k - 1`).
-@no_alloc
 export function chiSquareGofTest(observed: f64*, expected: f64*, k: isize): ChiSquareTestResult {
   let nan = 0.0 / 0.0;
   if (k < 2) return ChiSquareTestResult { chi2Stat: nan, df: nan, pValue: nan };

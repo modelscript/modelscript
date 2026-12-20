@@ -7,7 +7,6 @@ import { bytesEqual } from "@modelscript/std/mem/bytes";
 import { Vector } from "@modelscript/std/coll/vector";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
-import { StringView } from "@modelscript/std/text/string-view";
 import {
   DateTime,
   Instant,
@@ -37,8 +36,8 @@ import {
   urlDecode,
 } from "@modelscript/std/http";
 
-function sv(cstr: u8*): StringView {
-  return StringView.fromCString(cstr as usize);
+function sv(cstr: u8*): String {
+  return String.fromCString(cstr as usize);
 }
 
 function s(cstr: u8*): String {

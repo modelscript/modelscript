@@ -5,22 +5,22 @@ import { Vector, sortVector } from "@modelscript/std/coll/vector";
 import { FnvHasher } from "@modelscript/std/core/hash";
 import { assertEqual, assertFalse, assertNotEqual, assertTrue } from "@modelscript/std/test/assert";
 import { ByteBuffer, writeToBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { parseI32 } from "@modelscript/std/text/parse";
 
 export function test_str_methods(): i32 {
   arenaInit(16);
-  let a: StringView = StringView.fromCString("modelscript" as usize);
-  let b: StringView = StringView.new("modelscript" as usize, 11);
-  let p: StringView = StringView.fromCString("model" as usize);
-  let sub: StringView = a.slice(0, 5);
+  let a: String = String.fromCString("modelscript" as usize);
+  let b: String = String.new("modelscript" as usize, 11);
+  let p: String = String.fromCString("model" as usize);
+  let sub: String = a.slice(0, 5);
   if (assertTrue(a.equals(b)) != 0) return 1;
   if (assertTrue(a.startsWith(p)) != 0) return 2;
   if (assertTrue(sub.equals(p)) != 0) return 3;
   if (assertFalse(a.equals(p)) != 0) return 4;
 
-  let n1: StringView = StringView.fromCString("42" as usize);
-  let n2: StringView = StringView.fromCString("-137" as usize);
+  let n1: String = String.fromCString("42" as usize);
+  let n2: String = String.fromCString("-137" as usize);
   if (assertEqual(parseI32(n1) catch -1, 42) != 0) return 5;
   if (assertEqual(parseI32(n2) catch 0, -137) != 0) return 6;
   return 0;
@@ -31,8 +31,8 @@ export function test_buf_methods_and_option(): i32 {
   let b: ByteBuffer = new ByteBuffer(8);
   b.writeString("x=" as u8*);
   b.writeDecimalI32(42);
-  let got: StringView = StringView.new(b.data as usize, b.len);
-  let exp: StringView = StringView.fromCString("x=42" as usize);
+  let got: String = String.new(b.data as usize, b.len);
+  let exp: String = String.fromCString("x=42" as usize);
   if (assertTrue(got.equals(exp)) != 0) return 1;
 
   let bin: ByteBuffer = new ByteBuffer(16);
@@ -103,32 +103,32 @@ export function test_byte_buffer_scratch_and_formatting(): i32 {
 
   let hex0 = new ByteBuffer(8);
   hex0.writeHexU32(0, 0);
-  if (assertTrue(hex0.toView().equals(StringView.fromCString("0" as usize))) != 0) return 5;
+  if (assertTrue(hex0.toView().equals(String.fromCString("0" as usize))) != 0) return 5;
   hex0.clear();
   hex0.writeHexU32(0, 4);
-  if (assertTrue(hex0.toView().equals(StringView.fromCString("0000" as usize))) != 0) return 6;
+  if (assertTrue(hex0.toView().equals(String.fromCString("0000" as usize))) != 0) return 6;
   hex0.clear();
   hex0.writeHexU32(0x1a, 0);
-  if (assertTrue(hex0.toView().equals(StringView.fromCString("1a" as usize))) != 0) return 7;
+  if (assertTrue(hex0.toView().equals(String.fromCString("1a" as usize))) != 0) return 7;
 
   let dec = new ByteBuffer(64);
   dec.writeDecimalF64(10000000000000000.0, 0);
-  if (assertTrue(dec.toView().equals(StringView.fromCString("10000000000000000" as usize))) != 0) return 8;
+  if (assertTrue(dec.toView().equals(String.fromCString("10000000000000000" as usize))) != 0) return 8;
   dec.clear();
   dec.writeDecimalF64(100000000000000000000.0, 2);
-  if (assertTrue(dec.toView().equals(StringView.fromCString("1.00e+20" as usize))) != 0) return 9;
+  if (assertTrue(dec.toView().equals(String.fromCString("1.00e+20" as usize))) != 0) return 9;
   dec.clear();
   dec.writeDecimalF64(10000000000.0, 12);
-  if (assertTrue(dec.toView().equals(StringView.fromCString("10000000000.000000000000" as usize))) != 0) return 10;
+  if (assertTrue(dec.toView().equals(String.fromCString("10000000000.000000000000" as usize))) != 0) return 10;
   dec.clear();
   dec.writeDecimalF64(1.0 / 0.0, 2);
-  if (assertTrue(dec.toView().equals(StringView.fromCString("inf" as usize))) != 0) return 11;
+  if (assertTrue(dec.toView().equals(String.fromCString("inf" as usize))) != 0) return 11;
   dec.clear();
   dec.writeDecimalF64(-1.0 / 0.0, 2);
-  if (assertTrue(dec.toView().equals(StringView.fromCString("-inf" as usize))) != 0) return 12;
+  if (assertTrue(dec.toView().equals(String.fromCString("-inf" as usize))) != 0) return 12;
   dec.clear();
   dec.writeDecimalF64(0.0 / 0.0, 2);
-  if (assertTrue(dec.toView().equals(StringView.fromCString("nan" as usize))) != 0) return 13;
+  if (assertTrue(dec.toView().equals(String.fromCString("nan" as usize))) != 0) return 13;
   return 0;
 }
 

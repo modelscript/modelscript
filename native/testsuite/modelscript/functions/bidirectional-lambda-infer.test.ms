@@ -3,7 +3,7 @@
 import { arenaInit } from "@modelscript/std/mem/arena";
 import { Vector } from "@modelscript/std/coll/vector";
 import { HashMap } from "@modelscript/std/coll/hash-map";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 function applyPair(a: i32, b: i32, f: (i32, i32) => i32): i32 {
   return f(a, b);
@@ -17,7 +17,7 @@ function emptySliceRet(): Slice<i32> {
   return [];
 }
 
-function emptyMapRet(): HashMap<StringView, i32> {
+function emptyMapRet(): HashMap<String, i32> {
   return {};
 }
 
@@ -36,7 +36,7 @@ class Sink {
     return s.len as i32;
   }
 
-  takeMap(m: HashMap<StringView, i32>): i32 {
+  takeMap(m: HashMap<String, i32>): i32 {
     return m.len as i32;
   }
 }

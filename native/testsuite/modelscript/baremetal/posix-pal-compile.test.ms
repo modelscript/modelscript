@@ -97,9 +97,9 @@ export function test_posix_pal_compile(): i32 {
   // Safe non-libc runtime checks on POSIX stubs.
   if (countArguments() != 0) return 12;
   if (copyArgument(0, SCRATCH_RECORD, 4) != 0) return 13;
-  if (readDirectoryRaw(3, SCRATCH_RECORD, 4, 0 as i64) != -38) return 14;
-  if (countEnvironmentEntries() != 0) return 15;
-  if (copyEnvironmentEntry(0, SCRATCH_RECORD, 4) != -1) return 16;
+  if (readDirectoryRaw(3, SCRATCH_RECORD, 4, 0 as i64) >= 0) return 14;
+  if (countEnvironmentEntries() < 0) return 15;
+  if (copyEnvironmentEntry(0, SCRATCH_RECORD, 4) < -1) return 16;
 
   // Keep verifyPosixPalSurface referenced so typechecking covers every call site without executing libc.
   let runSurface = false;

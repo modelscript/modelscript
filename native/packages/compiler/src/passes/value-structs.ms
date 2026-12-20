@@ -8,12 +8,26 @@
 // method receiver is always passed by reference so methods mutate the variable they are called on.
 import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
-import { AstNode, NodeKind, appendChild, makeBool, makeIdent, makeIdentView, makeInt, makeLetView, makeTypeView, newNode } from "../ir/ast";
+import { String } from "@modelscript/std/text/string";
+import {
+  AstNode,
+  DECL_FLAG_RC_MANAGED,
+  NodeKind,
+  appendChild,
+  makeBool,
+  makeCall,
+  makeIdent,
+  makeIdentView,
+  makeInt,
+  makeLetView,
+  makeType,
+  makeTypeView,
+  newNode,
+} from "../ir/ast";
 import { TK_BANG, TK_EQ, TK_EQEQ, TK_LT, TK_NEQ, TK_PLUSEQ } from "../parse/tokens";
 import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
 
-function hasAnnotation(decl: AstNode, name: StringView): bool {
+function hasAnnotation(decl: AstNode, name: String): bool {
   let a = decl.extra;
   while (a != null) {
     let an = a;
@@ -26,7 +40,7 @@ function hasAnnotation(decl: AstNode, name: StringView): bool {
 function isValueDecl(d: AstNode?): bool {
   if (d == null) return false;
   if (d.kind != NodeKind.Struct) return false;
-  if (hasAnnotation(d, StringView.fromCString("reference" as usize))) return false;
+  if (hasAnnotation(d, String.fromCString("reference" as usize))) return false;
   return true;
 }
 
@@ -34,7 +48,7 @@ function isLvalue(e: AstNode): bool {
   return e.kind == NodeKind.Ident || e.kind == NodeKind.Member || e.kind == NodeKind.Index;
 }
 
-function parseVariantFieldTag(name: StringView): i32 {
+function parseVariantFieldTag(name: String): i32 {
   let len = name.len as i32;
   if (len < 5) return -1;
   if ((name.data[0] as i32) != '_' || (name.data[1] as i32) != 'v') return -1;
@@ -68,10 +82,10 @@ function parseVariantFieldTag(name: StringView): i32 {
 }
 
 function isCompactTaggedEnumStruct(d: AstNode): bool {
-  return d.kind == NodeKind.Struct && hasAnnotation(d, StringView.fromCString("__compact_enum" as usize));
+  return d.kind == NodeKind.Struct && hasAnnotation(d, String.fromCString("__compact_enum" as usize));
 }
 
-function parseCompactOverlayTag(candName: StringView, enumName: StringView): i32 {
+function parseCompactOverlayTag(candName: String, enumName: String): i32 {
   let prefixLen = (enumName.len as i32) + 3; // "<enumName>__v"
   let cLen = candName.len as i32;
   if (cLen <= prefixLen) return -1;
@@ -95,9 +109,9 @@ function isTaggedEnumStruct(d: AstNode): bool {
   let f = d.firstChild;
   while (f != null && f.kind != NodeKind.Field) f = f.next;
   if (f == null) return false;
-  if (!f.hasName(StringView.fromCString("tag" as usize))) return false;
+  if (!f.hasName(String.fromCString("tag" as usize))) return false;
   let ttn = f.typeNode;
-  if (ttn == null || ttn.kind != NodeKind.TypeNamed || !ttn.hasName(StringView.fromCString("i32" as usize))) return false;
+  if (ttn == null || ttn.kind != NodeKind.TypeNamed || !ttn.hasName(String.fromCString("i32" as usize))) return false;
   let hasVariantField = false;
   let cur = f.next;
   while (cur != null) {
@@ -119,29 +133,29 @@ function hasEarlierFieldWithTag(d: AstNode, stopAt: AstNode, tag: i32): bool {
   return false;
 }
 
-function suffixName(d: AstNode, suffix: StringView): StringView {
+function suffixName(d: AstNode, suffix: String): String {
   let slen = suffix.len as i32;
   let total = d.nameLen + slen;
   let buf = alloc((total + 1) as usize) as u8*;
   for (let i = 0; i < d.nameLen; i += 1) buf[i] = (d.namePtr as u8*)[i];
   for (let j = 0; j < slen; j += 1) buf[d.nameLen + j] = suffix.data[j];
   buf[total] = 0 as u8;
-  return StringView.fromBytes(buf, total as isize);
+  return String.fromBytes(buf, total as isize);
 }
 
-function cloneFnName(d: AstNode): StringView {
-  return suffixName(d, StringView.fromCString("__vclone" as usize));
+function cloneFnName(d: AstNode): String {
+  return suffixName(d, String.fromCString("__vclone" as usize));
 }
 
-function boxCloneFnName(d: AstNode): StringView {
-  return suffixName(d, StringView.fromCString("__vbox" as usize));
+function boxCloneFnName(d: AstNode): String {
+  return suffixName(d, String.fromCString("__vbox" as usize));
 }
 
-function eqFnName(d: AstNode): StringView {
-  return suffixName(d, StringView.fromCString("__veq" as usize));
+function eqFnName(d: AstNode): String {
+  return suffixName(d, String.fromCString("__veq" as usize));
 }
 
-function hasNameSuffix(name: StringView, suffix: StringView): bool {
+function hasNameSuffix(name: String, suffix: String): bool {
   let nlen = name.len as i32;
   let slen = suffix.len as i32;
   if (nlen <= slen) return false;
@@ -156,7 +170,7 @@ function isVboxCallExpr(e: AstNode): bool {
   if (e.kind != NodeKind.Call) return false;
   let cal = e.left;
   if (cal == null || cal.kind != NodeKind.Ident) return false;
-  return hasNameSuffix(cal.nameView(), StringView.fromCString("__vbox" as usize));
+  return hasNameSuffix(cal.nameView(), String.fromCString("__vbox" as usize));
 }
 
 function isVcloneCallForDecl(e: AstNode, d: AstNode): bool {
@@ -178,14 +192,14 @@ function makeTypeNode(d: AstNode, line: i32, col: i32): AstNode {
 }
 
 function makeOptTypeNode(d: AstNode, line: i32, col: i32): AstNode {
-  let opt = makeTypeView(StringView.fromCString("opt" as usize), line, col);
+  let opt = makeTypeView(String.fromCString("opt" as usize), line, col);
   appendChild(opt, makeTypeNode(d, line, col));
   return opt;
 }
 
 function isInlineArrayType(ty: AstNode?): bool {
   if (ty == null || ty.kind != NodeKind.TypeNamed) return false;
-  if (!ty.hasName(StringView.fromCString("__array" as usize))) return false;
+  if (!ty.hasName(String.fromCString("__array" as usize))) return false;
   if (ty.firstChild == null) return false;
   let r = ty.right;
   return r != null && r.kind == NodeKind.Int;
@@ -205,6 +219,7 @@ class ValueStructPass {
   private eqHead: ValueDeclQueueNode?;
   private eqTail: ValueDeclQueueNode?;
   private eqIdxCounter: i32;
+  private hasRcRetain: bool;
 
   constructor(prog: AstNode) {
     this.prog = prog;
@@ -215,9 +230,85 @@ class ValueStructPass {
     this.eqHead = null;
     this.eqTail = null;
     this.eqIdxCounter = 0;
+    this.hasRcRetain = false;
   }
 
-  private freshEqIdxName(): StringView {
+  private hasFnNamed(name: String): bool {
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Fn && cur.hasName(name)) return true;
+      cur = cur.next;
+    }
+    return false;
+  }
+
+  private isRcManagedClassName(name: String): bool {
+    if (!this.hasRcRetain) return false;
+    let cur = this.prog.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Class && cur.hasName(name) && (cur.op & DECL_FLAG_RC_MANAGED) != 0) {
+        return true;
+      }
+      cur = cur.next;
+    }
+    return false;
+  }
+
+  private rcFieldKind(ty: AstNode?): i32 {
+    // Returns 0 = not RC-managed, 1 = direct RC class, 2 = opt<RC class>.
+    if (!this.hasRcRetain || ty == null) return 0;
+    if (ty.kind == NodeKind.TypeNamed && ty.firstChild == null && ty.nameLen > 0) {
+      return 1 if this.isRcManagedClassName(ty.nameView()) else 0;
+    }
+    let optName = String.fromCString("opt" as usize);
+    if (ty.kind == NodeKind.TypeNamed && ty.hasName(optName) && ty.firstChild != null) {
+      let inner = ty.firstChild;
+      if (inner != null && inner.kind == NodeKind.TypeNamed && inner.firstChild == null && inner.nameLen > 0) {
+        return 2 if this.isRcManagedClassName(inner.nameView()) else 0;
+      }
+    }
+    return 0;
+  }
+
+  private makeRcRetainFieldStmt(objName: String, fieldName: String, isOpt: bool, line: i32, col: i32): AstNode {
+    let blk = newNode(NodeKind.Block, line, col);
+    let tmpName = String.fromCString("__rcf" as usize);
+    let srcMem = newNode(NodeKind.Member, line, col);
+    srcMem.left = makeIdentView(objName, line, col);
+    srcMem.namePtr = fieldName.data as usize;
+    srcMem.nameLen = fieldName.len as i32;
+    appendChild(blk, makeLetView(tmpName, srcMem, line, col));
+
+    let argCast = newNode(NodeKind.Cast, line, col);
+    argCast.left = makeIdentView(tmpName, line, col);
+    argCast.typeNode = makeType("usize" as usize, 5, line, col);
+    let callNode = makeCall(makeIdent("rcRetain" as usize, 8, line, col), line, col);
+    appendChild(callNode, argCast);
+    let cs = newNode(NodeKind.ExprStmt, line, col);
+    cs.left = callNode;
+
+    let nonNull = newNode(NodeKind.Binary, line, col);
+    nonNull.op = TK_NEQ;
+    if (isOpt) {
+      nonNull.left = makeIdentView(tmpName, line, col);
+      nonNull.right = newNode(NodeKind.Null, line, col);
+    } else {
+      let chkCast = newNode(NodeKind.Cast, line, col);
+      chkCast.left = makeIdentView(tmpName, line, col);
+      chkCast.typeNode = makeType("usize" as usize, 5, line, col);
+      nonNull.left = chkCast;
+      nonNull.right = makeInt(0, line, col);
+    }
+    let thenBlk = newNode(NodeKind.Block, line, col);
+    appendChild(thenBlk, cs);
+    let guardIf = newNode(NodeKind.If, line, col);
+    guardIf.left = nonNull;
+    guardIf.right = thenBlk;
+    appendChild(blk, guardIf);
+    return blk;
+  }
+
+  private freshEqIdxName(): String {
     let b = new ByteBuffer(16);
     b.writeString("_ei" as u8*);
     b.writeDecimalI32(this.eqIdxCounter);
@@ -225,7 +316,7 @@ class ValueStructPass {
     return b.toView();
   }
 
-  private freshCloneTmpName(): StringView {
+  private freshCloneTmpName(): String {
     let b = new ByteBuffer(16);
     b.writeString("__vc" as u8*);
     b.writeDecimalI32(this.eqIdxCounter);
@@ -243,13 +334,13 @@ class ValueStructPass {
 
   private optValueDeclOfType(ty: AstNode?): AstNode? {
     if (ty == null || ty.kind != NodeKind.TypeNamed || ty.firstChild == null) return null;
-    if (!ty.hasName(StringView.fromCString("opt" as usize))) return null;
+    if (!ty.hasName(String.fromCString("opt" as usize))) return null;
     return this.valueDeclOfType(ty.firstChild);
   }
 
   private structImplementsEq(d: AstNode): bool {
-    let eqName = StringView.fromCString("Eq" as usize);
-    let eqPrefix = StringView.fromCString("Eq__" as usize);
+    let eqName = String.fromCString("Eq" as usize);
+    let eqPrefix = String.fromCString("Eq__" as usize);
     let t = d.typeNode;
     while (t != null) {
       if (t.kind == NodeKind.TypeNamed) {
@@ -380,9 +471,9 @@ class ValueStructPass {
   }
 
   private makeEqCall(d: AstNode, lhs: AstNode, rhs: AstNode, line: i32, col: i32): AstNode {
-    if (d.hasName(StringView.fromCString("StringView" as usize))) {
+    if (d.hasName(String.fromCString("String" as usize))) {
       let call = newNode(NodeKind.Call, line, col);
-      call.left = makeIdentView(StringView.fromCString("StringView_equals" as usize), line, col);
+      call.left = makeIdentView(String.fromCString("String_equals" as usize), line, col);
       lhs.next = null;
       rhs.next = null;
       appendChild(call, lhs);
@@ -709,8 +800,8 @@ class ValueStructPass {
           let tag = parseCompactOverlayTag(ov.nameView(), enumName);
           if (tag >= 0) {
             let tagBlk = newNode(NodeKind.Block, line, col);
-            let caName = StringView.fromCString("__ca" as usize);
-            let cbName = StringView.fromCString("__cb" as usize);
+            let caName = String.fromCString("__ca" as usize);
+            let cbName = String.fromCString("__cb" as usize);
             let castA = newNode(NodeKind.Cast, line, col);
             castA.left = makeIdent("a" as usize, 1, line, col);
             castA.typeNode = makeTypeView(ov.nameView(), line, col);
@@ -966,9 +1057,9 @@ class ValueStructPass {
           let tag = parseCompactOverlayTag(ov.nameView(), enumName);
           if (tag >= 0) {
             let tagBlk = newNode(NodeKind.Block, line, col);
-            let crName = StringView.fromCString("__cr" as usize);
-            let coName = StringView.fromCString("__co" as usize);
-            let csName = StringView.fromCString("__cs" as usize);
+            let crName = String.fromCString("__cr" as usize);
+            let coName = String.fromCString("__co" as usize);
+            let csName = String.fromCString("__cs" as usize);
 
             let rec = newNode(NodeKind.RecordLit, line, col);
             if (boxed) rec.op = 2;
@@ -1024,6 +1115,11 @@ class ValueStructPass {
                 let es = newNode(NodeKind.ExprStmt, line, col);
                 es.left = asg;
                 appendChild(tagBlk, es);
+
+                let rcKind = this.rcFieldKind(g.typeNode);
+                if (rcKind > 0) {
+                  appendChild(tagBlk, this.makeRcRetainFieldStmt(csName, g.nameView(), rcKind == 2, line, col));
+                }
 
                 if (this.inlineArrayNeedsDeepClone(g.typeNode, 0)) {
                   let dstArr = newNode(NodeKind.Member, line, col);
@@ -1132,6 +1228,17 @@ class ValueStructPass {
             let retRec = newNode(NodeKind.Return, line, col);
             retRec.left = rec;
             let tagBlk = newNode(NodeKind.Block, line, col);
+            let rg: AstNode? = fnode;
+            while (rg != null) {
+              let rgnode = rg;
+              if (rgnode.kind == NodeKind.Field && parseVariantFieldTag(rgnode.nameView()) == tag) {
+                let rcKind = this.rcFieldKind(rgnode.typeNode);
+                if (rcKind > 0) {
+                  appendChild(tagBlk, this.makeRcRetainFieldStmt(String.fromCString("src" as usize), rgnode.nameView(), rcKind == 2, line, col));
+                }
+              }
+              rg = rgnode.next;
+            }
             appendChild(tagBlk, retRec);
             let ifTag = newNode(NodeKind.If, line, col);
             ifTag.left = tagEq;
@@ -1195,7 +1302,7 @@ class ValueStructPass {
     }
     let blk = newNode(NodeKind.Block, line, col);
     if (hasDeepArrayField) {
-      let dstName = StringView.fromCString("__dst" as usize);
+      let dstName = String.fromCString("__dst" as usize);
       appendChild(blk, makeLetView(dstName, rec, line, col));
       let df = d.firstChild;
       while (df != null) {
@@ -1215,8 +1322,28 @@ class ValueStructPass {
       }
       let retDst = newNode(NodeKind.Return, line, col);
       retDst.left = makeIdentView(dstName, line, col);
+      let rf = d.firstChild;
+      while (rf != null) {
+        if (rf.kind == NodeKind.Field) {
+          let rcKind = this.rcFieldKind(rf.typeNode);
+          if (rcKind > 0) {
+            appendChild(blk, this.makeRcRetainFieldStmt(String.fromCString("src" as usize), rf.nameView(), rcKind == 2, line, col));
+          }
+        }
+        rf = rf.next;
+      }
       appendChild(blk, retDst);
     } else {
+      let rf = d.firstChild;
+      while (rf != null) {
+        if (rf.kind == NodeKind.Field) {
+          let rcKind = this.rcFieldKind(rf.typeNode);
+          if (rcKind > 0) {
+            appendChild(blk, this.makeRcRetainFieldStmt(String.fromCString("src" as usize), rf.nameView(), rcKind == 2, line, col));
+          }
+        }
+        rf = rf.next;
+      }
       let retNode = newNode(NodeKind.Return, line, col);
       retNode.left = rec;
       appendChild(blk, retNode);
@@ -1233,6 +1360,7 @@ class ValueStructPass {
       cur = cur.next;
     }
     if (!any) return;
+    this.hasRcRetain = this.hasFnNamed(String.fromCString("rcRetain" as usize));
     let fnsHead: ValueDeclQueueNode? = null;
     let fnsTail: ValueDeclQueueNode? = null;
     cur = this.prog.firstChild;

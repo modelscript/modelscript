@@ -3,7 +3,7 @@
 // Built directly on `JsonReader` with zero DOM tree allocation and fixed-size path storage.
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { Vector } from "@modelscript/std/coll/vector";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { parseI64 } from "@modelscript/std/text/parse";
 import { JsonReader, JsonToken, JsonTokenKind } from "@modelscript/std/json/stream";
 
@@ -30,7 +30,7 @@ export enum JsonQueryKind {
 
 export struct JsonQueryValue {
   kind: JsonQueryKind;
-  text: StringView;
+  text: String;
   boolVal: bool;
   numVal: f64;
 }
@@ -41,8 +41,8 @@ struct QueryResult {
   sum: f64;
 }
 
-function emptyView(): StringView {
-  return StringView.new(0, 0);
+function emptyView(): String {
+  return String.new(0, 0);
 }
 
 function missingValue(): JsonQueryValue {
@@ -91,7 +91,7 @@ function tokenToQueryValue(tok: JsonToken): JsonQueryValue {
 }
 
 function queryErr(pos: isize, msg: u8*): Error {
-  return Error.withMessage(ErrorKind.InvalidInput, pos as i32, StringView.fromCString(msg as usize));
+  return Error.withMessage(ErrorKind.InvalidInput, pos as i32, String.fromCString(msg as usize));
 }
 
 function isDigit(c: u8): bool {
@@ -115,7 +115,7 @@ class JsonPath {
   src: u8*;
   count: i32;
 
-  constructor(path: StringView) {
+  constructor(path: String) {
     this.src = path.data;
     this.count = 0;
   }
@@ -159,7 +159,7 @@ class JsonPath {
     this.count = idx + 1;
   }
 
-  keyMatches(level: i32, tokText: StringView): bool {
+  keyMatches(level: i32, tokText: String): bool {
     let wantLen = this.keyLens[level];
     if (tokText.len != wantLen) return false;
     let start = this.keyStarts[level];
@@ -218,7 +218,7 @@ function parseBracketSegment(compiled: JsonPath, data: u8*, len: isize, pos: isi
   return i + 1;
 }
 
-function compilePath(path: StringView): JsonPath throws Error {
+function compilePath(path: String): JsonPath throws Error {
   if (path.len <= 0 || (path.data as usize) == 0) {
     throw queryErr(0, "json-query: empty path" as u8*);
   }
@@ -268,7 +268,7 @@ function skipRestOfContainer(reader: JsonReader): void throws Error {
   }
 }
 
-function evalQuery(json: StringView, path: StringView, mode: i32, outStrings: Vector<StringView>?): QueryResult throws Error {
+function evalQuery(json: String, path: String, mode: i32, outStrings: Vector<String>?): QueryResult throws Error {
   let compiled = compilePath(path);
   let reader = new JsonReader(json);
   let activeDepth: i32 = 0;
@@ -390,44 +390,44 @@ function evalQuery(json: StringView, path: StringView, mode: i32, outStrings: Ve
   };
 }
 
-export function jsonQueryFirst(json: StringView, path: StringView): JsonQueryValue throws Error {
+export function jsonQueryFirst(json: String, path: String): JsonQueryValue throws Error {
   return evalQuery(json, path, MODE_FIRST, null).value;
 }
 
-export function jsonQueryString(json: StringView, path: StringView): StringView? throws Error {
+export function jsonQueryString(json: String, path: String): String? throws Error {
   let v = jsonQueryFirst(json, path);
   if (v.kind != JsonQueryKind.String) return null;
   return v.text;
 }
 
-export function jsonQueryF64(json: StringView, path: StringView): f64? throws Error {
+export function jsonQueryF64(json: String, path: String): f64? throws Error {
   let v = jsonQueryFirst(json, path);
   if (v.kind != JsonQueryKind.Number) return null;
   return v.numVal;
 }
 
-export function jsonQueryI64(json: StringView, path: StringView): i64? throws Error {
+export function jsonQueryI64(json: String, path: String): i64? throws Error {
   let v = jsonQueryFirst(json, path);
   if (v.kind != JsonQueryKind.Number) return null;
   return parseI64(v.text);
 }
 
-export function jsonQueryBool(json: StringView, path: StringView): bool? throws Error {
+export function jsonQueryBool(json: String, path: String): bool? throws Error {
   let v = jsonQueryFirst(json, path);
   if (v.kind != JsonQueryKind.Bool) return null;
   return v.boolVal;
 }
 
-export function jsonQueryCount(json: StringView, path: StringView): isize throws Error {
+export function jsonQueryCount(json: String, path: String): isize throws Error {
   return evalQuery(json, path, MODE_COUNT, null).count;
 }
 
-export function jsonQuerySumF64(json: StringView, path: StringView): f64 throws Error {
+export function jsonQuerySumF64(json: String, path: String): f64 throws Error {
   return evalQuery(json, path, MODE_SUM, null).sum;
 }
 
-export function jsonQueryStrings(json: StringView, path: StringView): Vector<StringView> throws Error {
-  let out = new Vector<StringView>(8);
+export function jsonQueryStrings(json: String, path: String): Vector<String> throws Error {
+  let out = new Vector<String>(8);
   evalQuery(json, path, MODE_STRINGS, out);
   return out;
 }

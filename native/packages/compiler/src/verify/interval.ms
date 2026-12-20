@@ -2,7 +2,7 @@
 // Outward-rounded IEEE-754 f64 Interval domain & HC4 contractor.
 // Ported from packages/compiler/std/{math/rounding,verify/interval,verify/hc4}.ms
 // for native stage0-compatible compilation.
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 const ROUND_PHI: f64 = 1.1102230246251568e-16;
 const ROUND_TWO_MIN_NORM: f64 = 4.450147717014403e-308;
@@ -86,41 +86,58 @@ export function ivTop(): Interval {
   return new Interval(f64NegInf(), f64PosInf());
 }
 
+export function ivHasNaN(a: Interval): bool {
+  return a.lo != a.lo || a.hi != a.hi;
+}
+
 export function ivIsEmpty(a: Interval): bool {
-  return a.lo != a.lo || a.hi != a.hi || a.lo > a.hi;
+  if (ivHasNaN(a)) return false;
+  return a.lo > a.hi;
 }
 
 export function ivContainsZero(a: Interval): bool {
+  if (ivHasNaN(a)) return true;
   if (ivIsEmpty(a)) return false;
   return a.lo <= 0.0 && a.hi >= 0.0;
 }
 
 export function ivIsZero(a: Interval): bool {
-  if (ivIsEmpty(a)) return false;
+  if (ivHasNaN(a) || ivIsEmpty(a)) return false;
   return a.lo == 0.0 && a.hi == 0.0;
 }
 
 export function ivNeg(a: Interval): Interval {
+  if (ivHasNaN(a)) return ivTop();
   if (ivIsEmpty(a)) return a;
   return new Interval(-a.hi, -a.lo);
 }
 
 export function ivAdd(a: Interval, b: Interval): Interval {
+  if (ivHasNaN(a) || ivHasNaN(b)) return ivTop();
   if (ivIsEmpty(a) || ivIsEmpty(b)) return new Interval(1.0, 0.0);
-  return new Interval(nextDown(a.lo + b.lo), nextUp(a.hi + b.hi));
+  let lo: f64 = a.lo + b.lo;
+  let hi: f64 = a.hi + b.hi;
+  if (lo != lo || hi != hi) return ivTop();
+  return new Interval(nextDown(lo), nextUp(hi));
 }
 
 export function ivSub(a: Interval, b: Interval): Interval {
+  if (ivHasNaN(a) || ivHasNaN(b)) return ivTop();
   if (ivIsEmpty(a) || ivIsEmpty(b)) return new Interval(1.0, 0.0);
-  return new Interval(nextDown(a.lo - b.hi), nextUp(a.hi - b.lo));
+  let lo: f64 = a.lo - b.hi;
+  let hi: f64 = a.hi - b.lo;
+  if (lo != lo || hi != hi) return ivTop();
+  return new Interval(nextDown(lo), nextUp(hi));
 }
 
 export function ivMul(a: Interval, b: Interval): Interval {
+  if (ivHasNaN(a) || ivHasNaN(b)) return ivTop();
   if (ivIsEmpty(a) || ivIsEmpty(b)) return new Interval(1.0, 0.0);
   let p1: f64 = a.lo * b.lo;
   let p2: f64 = a.lo * b.hi;
   let p3: f64 = a.hi * b.lo;
   let p4: f64 = a.hi * b.hi;
+  if (p1 != p1 || p2 != p2 || p3 != p3 || p4 != p4) return ivTop();
   let mn: f64 = p1;
   if (p2 < mn) mn = p2;
   if (p3 < mn) mn = p3;
@@ -133,6 +150,7 @@ export function ivMul(a: Interval, b: Interval): Interval {
 }
 
 export function ivDiv(a: Interval, b: Interval): Interval {
+  if (ivHasNaN(a) || ivHasNaN(b)) return ivTop();
   if (ivIsEmpty(a) || ivIsEmpty(b) || ivContainsZero(b)) return ivTop();
   let invLo: f64 = nextDown(1.0 / b.hi);
   let invHi: f64 = nextUp(1.0 / b.lo);
@@ -140,6 +158,7 @@ export function ivDiv(a: Interval, b: Interval): Interval {
 }
 
 export function ivIntersect(a: Interval, b: Interval): Interval {
+  if (ivHasNaN(a) || ivHasNaN(b)) return ivTop();
   if (ivIsEmpty(a) || ivIsEmpty(b)) return new Interval(1.0, 0.0);
   let lo: f64 = a.lo if a.lo > b.lo else b.lo;
   let hi: f64 = a.hi if a.hi < b.hi else b.hi;
@@ -147,6 +166,7 @@ export function ivIntersect(a: Interval, b: Interval): Interval {
 }
 
 export function ivJoin(a: Interval, b: Interval): Interval {
+  if (ivHasNaN(a) || ivHasNaN(b)) return ivTop();
   if (ivIsEmpty(a)) return new Interval(b.lo, b.hi);
   if (ivIsEmpty(b)) return new Interval(a.lo, a.hi);
   let lo: f64 = a.lo if a.lo < b.lo else b.lo;
@@ -175,19 +195,19 @@ export function hc4RevAdd(x: Interval, y: Interval, z: Interval): bool {
 }
 
 export class IntervalEnv {
-  name: StringView;
+  name: String;
   iv: Interval;
   valid: bool;
   next: IntervalEnv?;
 
-  constructor(name: StringView, iv: Interval, valid: bool, next: IntervalEnv?) {
+  constructor(name: String, iv: Interval, valid: bool, next: IntervalEnv?) {
     this.name = name;
     this.iv = iv;
     this.valid = valid;
     this.next = next;
   }
 
-  lookup(name: StringView): Interval? {
+  lookup(name: String): Interval? {
     let cur: IntervalEnv? = this;
     while (cur != null) {
       if (cur.name.equals(name)) {
@@ -199,11 +219,11 @@ export class IntervalEnv {
     return null;
   }
 
-  bind(name: StringView, iv: Interval): IntervalEnv {
+  bind(name: String, iv: Interval): IntervalEnv {
     return new IntervalEnv(name, new Interval(iv.lo, iv.hi), true, this);
   }
 
-  forget(name: StringView): IntervalEnv {
+  forget(name: String): IntervalEnv {
     return new IntervalEnv(name, ivTop(), false, this);
   }
 
@@ -212,16 +232,16 @@ export class IntervalEnv {
   }
 }
 
-export function ivEnvLookup(env: IntervalEnv?, name: StringView): Interval? {
+export function ivEnvLookup(env: IntervalEnv?, name: String): Interval? {
   if (env == null) return null;
   return env.lookup(name);
 }
 
-export function ivEnvBind(env: IntervalEnv?, name: StringView, iv: Interval): IntervalEnv {
+export function ivEnvBind(env: IntervalEnv?, name: String, iv: Interval): IntervalEnv {
   return new IntervalEnv(name, new Interval(iv.lo, iv.hi), true, env);
 }
 
-export function ivEnvForget(env: IntervalEnv?, name: StringView): IntervalEnv {
+export function ivEnvForget(env: IntervalEnv?, name: String): IntervalEnv {
   return new IntervalEnv(name, ivTop(), false, env);
 }
 

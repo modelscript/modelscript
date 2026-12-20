@@ -5,7 +5,6 @@ import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { Eq, Ord } from "@modelscript/std/core/ops";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
-import { StringView } from "@modelscript/std/text/string-view";
 
 const SECONDS_PER_DAY: i64 = 86400 as i64;
 const SECONDS_PER_HOUR: i64 = 3600 as i64;
@@ -13,7 +12,7 @@ const SECONDS_PER_MINUTE: i64 = 60 as i64;
 const MILLIS_PER_SECOND: i64 = 1000 as i64;
 
 function dtErr(msg: u8*): Error {
-  return Error.withMessage(ErrorKind.InvalidInput, 0, StringView.fromCString(msg as usize));
+  return Error.withMessage(ErrorKind.InvalidInput, 0, String.fromCString(msg as usize));
 }
 
 export function isLeapYear(year: i32): bool {
@@ -77,7 +76,7 @@ function writePadded(buf: ByteBuffer, value: i32, width: i32): void {
   }
 }
 
-function parseDigits(s: StringView, pos: isize, count: isize): i32 throws Error {
+function parseDigits(s: String, pos: isize, count: isize): i32 throws Error {
   if (pos < 0 || pos + count > s.len) {
     throw dtErr("datetime: unexpected end of ISO-8601 string" as u8*);
   }
@@ -146,7 +145,7 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
     return dt;
   }
 
-  static parseIso8601(s: StringView): DateTime throws Error {
+  static parseIso8601(s: String): DateTime throws Error {
     let pos: isize = 0;
     let negYear = false;
     if (pos < s.len && s.data[pos] == 45u8) {

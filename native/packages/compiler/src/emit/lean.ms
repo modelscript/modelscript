@@ -3,8 +3,8 @@
 // Captures pre-lowered `require` / `ensure` / `invariant` / `decreases` AST nodes
 // right after `validateAndInheritContracts(prog)` so proofs reflect user contracts.
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
-import { diagFilePathForId } from "../diag";
+import { String } from "@modelscript/std/text/string";
+import { diagErrorAtFileId, diagFilePathForId } from "../diag";
 import { cloneAstTree } from "../ir/clone";
 import { cloneAstSubstIdent } from "../elaborate/util";
 import { findFnByName } from "../elaborate/decls";
@@ -41,6 +41,7 @@ import {
 let gEmitLeanMode: bool = false;
 let gLeanBitVec: bool = false;
 let gLeanUnprovedOnly: bool = false;
+let gLeanAllowSorry: bool = false;
 let gLeanEntryPathPtr: usize = 0;
 let gLeanEntryPathLen: isize = 0;
 let gCapturedLean: ByteBuffer? = null;
@@ -61,6 +62,10 @@ export function setLeanUnprovedOnly(on: bool): void {
   gLeanUnprovedOnly = on;
 }
 
+export function setLeanAllowSorry(on: bool): void {
+  gLeanAllowSorry = on;
+}
+
 export function setLeanEntryPath(ptr: usize, len: isize): void {
   gLeanEntryPathPtr = ptr;
   gLeanEntryPathLen = len;
@@ -79,7 +84,7 @@ function writeIndent(b: ByteBuffer, n: i32): void {
 }
 
 // Strip internal module mangling prefix `_m<digits>_` for readable Lean 4 identifiers.
-function stripModulePrefix(sv: StringView): StringView {
+function stripModulePrefix(sv: String): String {
   if (sv.len < 4) return sv;
   if (sv.data[0] != ('_' as u8) || sv.data[1] != ('m' as u8)) return sv;
   let i: isize = 2;
@@ -101,33 +106,33 @@ function writeLeanType(b: ByteBuffer, ty: AstNode?): void {
   }
   if (ty.kind == NodeKind.TypeNamed) {
     let nm = ty.nameView();
-    if (nm.equals(StringView.fromCString("i32" as usize)) || nm.equals(StringView.fromCString("isize" as usize))) {
+    if (nm.equals(String.fromCString("i32" as usize)) || nm.equals(String.fromCString("isize" as usize))) {
       b.writeString("BitVec 32" as u8* if gLeanBitVec else "Int" as u8*);
       return;
     }
-    if (nm.equals(StringView.fromCString("i64" as usize))) {
+    if (nm.equals(String.fromCString("i64" as usize))) {
       b.writeString("BitVec 64" as u8* if gLeanBitVec else "Int" as u8*);
       return;
     }
-    if (nm.equals(StringView.fromCString("i8" as usize)) || nm.equals(StringView.fromCString("i16" as usize))) {
+    if (nm.equals(String.fromCString("i8" as usize)) || nm.equals(String.fromCString("i16" as usize))) {
       b.writeString("BitVec 32" as u8* if gLeanBitVec else "Int" as u8*);
       return;
     }
-    if (nm.equals(StringView.fromCString("u8" as usize)) || nm.equals(StringView.fromCString("u16" as usize)) ||
-        nm.equals(StringView.fromCString("u32" as usize)) || nm.equals(StringView.fromCString("u64" as usize)) ||
-        nm.equals(StringView.fromCString("usize" as usize))) {
+    if (nm.equals(String.fromCString("u8" as usize)) || nm.equals(String.fromCString("u16" as usize)) ||
+        nm.equals(String.fromCString("u32" as usize)) || nm.equals(String.fromCString("u64" as usize)) ||
+        nm.equals(String.fromCString("usize" as usize))) {
       b.writeString("BitVec 32" as u8* if gLeanBitVec else "Nat" as u8*);
       return;
     }
-    if (nm.equals(StringView.fromCString("f32" as usize)) || nm.equals(StringView.fromCString("f64" as usize))) {
+    if (nm.equals(String.fromCString("f32" as usize)) || nm.equals(String.fromCString("f64" as usize))) {
       b.writeString("Float" as u8*);
       return;
     }
-    if (nm.equals(StringView.fromCString("bool" as usize))) {
+    if (nm.equals(String.fromCString("bool" as usize))) {
       b.writeString("Bool" as u8*);
       return;
     }
-    if (nm.equals(StringView.fromCString("void" as usize))) {
+    if (nm.equals(String.fromCString("void" as usize))) {
       b.writeString("Unit" as u8*);
       return;
     }
@@ -264,12 +269,17 @@ function writeLeanExpr(b: ByteBuffer, e: AstNode?, isProp: bool, depth: i32): vo
     b.writeByte(')' as u8);
     return;
   }
-  b.writeString("sorry" as u8*);
+  if (gLeanAllowSorry) {
+    b.writeString("sorry" as u8*);
+  } else {
+    diagErrorAtFileId(e.fileId, e.line, e.col, String.fromCString("emit=lean: unsupported expression (pass --lean-allow-sorry to stub)" as usize));
+    b.writeString("sorry" as u8*);
+  }
 }
 
-function isInternalCompilerName(sv: StringView): bool {
+function isInternalCompilerName(sv: String): bool {
   if (sv.len >= 2 && sv.data[0] == ('_' as u8) && sv.data[1] == ('_' as u8)) return true;
-  if (sv.startsWith(StringView.fromCString("test_" as usize))) return true;
+  if (sv.startsWith(String.fromCString("test_" as usize))) return true;
   return false;
 }
 
@@ -354,6 +364,9 @@ function collectFnContractsForLean(fn: AstNode, bag: LeanContractBag): void {
 
 function emitLeanStmtList(b: ByteBuffer, st: AstNode?, indent: i32, depth: i32): void {
   if (depth > 32) {
+    if (!gLeanAllowSorry && st != null) {
+      diagErrorAtFileId(st.fileId, st.line, st.col, String.fromCString("emit=lean: statement nesting depth exceeded (pass --lean-allow-sorry to stub)" as usize));
+    }
     writeIndent(b, indent);
     b.writeString("sorry\n" as u8*);
     return;
@@ -431,15 +444,15 @@ function findLoopDecreasesExpr(body: AstNode?): AstNode? {
 }
 
 class LeanVarList {
-  name: StringView;
+  name: String;
   next: LeanVarList?;
-  constructor(name: StringView, next: LeanVarList?) {
+  constructor(name: String, next: LeanVarList?) {
     this.name = name;
     this.next = next;
   }
 }
 
-function leanVarListContains(head: LeanVarList?, nm: StringView): bool {
+function leanVarListContains(head: LeanVarList?, nm: String): bool {
   let cur = head;
   while (cur != null) {
     if (cur.name.equals(nm)) return true;
@@ -545,7 +558,7 @@ function findTopLevelLoop(body: AstNode?): AstNode? {
   return null;
 }
 
-function emitTailRecLoopHelper(b: ByteBuffer, fn: AstNode, nm: StringView, loopNode: AstNode): LeanVarList? {
+function emitTailRecLoopHelper(b: ByteBuffer, fn: AstNode, nm: String, loopNode: AstNode): LeanVarList? {
   let isFor = loopNode.kind == NodeKind.For;
   let loopBody = loopNode.firstChild if isFor else loopNode.right;
   let dec = findLoopDecreasesExpr(loopBody);
@@ -590,7 +603,11 @@ function emitTailRecLoopHelper(b: ByteBuffer, fn: AstNode, nm: StringView, loopN
   b.writeString("termination_by (" as u8*);
   writeLeanExpr(b, dec, false, 0);
   b.writeString(").toNat\ndecreasing_by\n  " as u8*);
-  b.writeString("first | bv_decide | sorry\n\n" as u8* if gLeanBitVec else "first | omega | sorry\n\n" as u8*);
+  if (gLeanAllowSorry) {
+    b.writeString("first | bv_decide | sorry\n\n" as u8* if gLeanBitVec else "first | omega | sorry\n\n" as u8*);
+  } else {
+    b.writeString("bv_decide\n\n" as u8* if gLeanBitVec else "omega\n\n" as u8*);
+  }
   return vars;
 }
 
@@ -601,6 +618,9 @@ function emitLeanLoopContractNotes(b: ByteBuffer, body: AstNode?, indent: i32): 
     b.writeString("-- termination_by (" as u8*);
     writeLeanExpr(b, dec, false, 0);
     b.writeString(").toNat\n" as u8*);
+  }
+  if (!gLeanAllowSorry && body != null) {
+    diagErrorAtFileId(body.fileId, body.line, body.col, String.fromCString("emit=lean: unsupported loop construct (pass --lean-allow-sorry to stub)" as usize));
   }
   writeIndent(b, indent);
   b.writeString("sorry\n" as u8*);
@@ -895,6 +915,9 @@ function emitLeanFn(b: ByteBuffer, fn: AstNode, prog: AstNode): void {
     writeLeanExpr(b, ens.expr, true, 0);
     b.writeString(" := by\n" as u8*);
     if (bag.hasLoop) {
+      if (!gLeanAllowSorry) {
+        diagErrorAtFileId(fn.fileId, fn.line, fn.col, String.fromCString("emit=lean: loop ensures theorem requires --lean-allow-sorry" as usize));
+      }
       b.writeString("  sorry\n\n" as u8*);
     } else if (gLeanBitVec) {
       b.writeString("  unfold " as u8*);
@@ -960,7 +983,7 @@ export function emitLean(prog: AstNode): ByteBuffer {
   b.writeString("namespace ModelScript\n\n" as u8*);
 
   let entryFileId: i32 = -1;
-  let entryPath = StringView.new(gLeanEntryPathPtr, gLeanEntryPathLen);
+  let entryPath = String.new(gLeanEntryPathPtr, gLeanEntryPathLen);
   let scan = prog.firstChild;
   while (scan != null) {
     if (scan.fileId > 0) {

@@ -98,8 +98,27 @@ export function bytesSliceEqual(aPtr: usize, aLen: usize, bPtr: usize, bLen: usi
   return bytesEqual(aPtr, bPtr, aLen);
 }
 
+// Rounds `n` up to a multiple of `align` (returns `n` when `align <= 1` or on overflow).
+export function alignUpUsize(n: usize, align: usize): usize {
+  ensure result >= n;
+  if (align <= 1) return n;
+  let rem = n % align;
+  if (rem == 0) return n;
+  let add = align - rem;
+  let out = n + add;
+  if (out < n) return n;
+  return out;
+}
+
+// Returns `true` iff `[start, end)` is a valid half-open range within `[0, len]`.
+export function isValidSliceRange(len: isize, start: isize, end: isize): bool {
+  require len >= 0;
+  return start >= 0 && start <= end && end <= len;
+}
+
 // Lexicographic comparison: negative, zero or positive.
 export function compareBytes(a: usize, aLen: usize, b: usize, bLen: usize): i32 {
+  ensure result >= -1 && result <= 1;
   let n = aLen if aLen < bLen else bLen;
   let pa = a as u8*;
   let pb = b as u8*;

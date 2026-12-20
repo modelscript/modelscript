@@ -75,7 +75,7 @@ class BigClass {
   }
 }
 
-@no_alloc
+@effects(no_alloc)
 function runStatsEvenKernel(x: f64*, y: f64*): i32 {
   // x = [1, 2, 3, 4, 5, 6] -> sum=21, mean=3.5, pop var=35/12=2.916666..., sample var=3.5
   let s = sumF64(x, 6);
@@ -109,7 +109,7 @@ function runStatsEvenKernel(x: f64*, y: f64*): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runStatsOddKernel(x: f64*, y: f64*, negY: f64*): i32 {
   // x = [2, 4, 4, 4, 5, 5, 7] -> n=7 (odd tail), sum=31
   // With [-1, 3, -5, 7, 2] (n=5): sum=6, mean=1.2, var=((4.84+3.24+38.44+33.64+0.64)/5)=16.16
@@ -173,7 +173,7 @@ export function test_stats_simd_no_alloc(): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runFftKernels(
   re: f64*,
   im: f64*,

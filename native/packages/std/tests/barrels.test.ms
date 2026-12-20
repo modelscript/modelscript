@@ -12,7 +12,7 @@ import {
   swapBytes,
   zeroBytes,
 } from "@modelscript/std/mem";
-import { ASCII_SLASH, ByteBuffer, StringView, isAsciiDigit, isAsciiSpace } from "@modelscript/std/text";
+import { ASCII_SLASH, ByteBuffer, String, isAsciiDigit, isAsciiSpace } from "@modelscript/std/text";
 import { Deque, Vector, binarySearchSlice, sort } from "@modelscript/std/coll";
 import { Path } from "@modelscript/std/fs";
 import { SocketAddress } from "@modelscript/std/net";
@@ -36,7 +36,7 @@ export function test_namespace_barrels(): i32 {
 
   let b = new<Arena> ByteBuffer(16);
   b.writeString("hi" as u8*);
-  if (assertTrue(b.toView().equals(StringView.fromCString("hi" as usize))) != 0) return 6;
+  if (assertTrue(b.toView().equals(String.fromCString("hi" as usize))) != 0) return 6;
 
   let v = new Vector<i32>(4);
   v.push(3);
@@ -51,8 +51,8 @@ export function test_namespace_barrels(): i32 {
   for (let x in dq) dqSum += x;
   if (assertEqual(dqSum, 30) != 0) return 23;
 
-  let joined = Path.join(StringView.fromCString("/tmp" as usize), StringView.fromCString("a.ms" as usize));
-  if (assertTrue(Path.extension(joined).equals(StringView.fromCString("ms" as usize))) != 0) return 8;
+  let joined = Path.join(String.fromCString("/tmp" as usize), String.fromCString("a.ms" as usize));
+  if (assertTrue(Path.extension(joined).equals(String.fromCString("ms" as usize))) != 0) return 8;
 
   let addr = SocketAddress.loopback(8080);
   if (assertEqual(addr.octet(0), 127) != 0) return 9;

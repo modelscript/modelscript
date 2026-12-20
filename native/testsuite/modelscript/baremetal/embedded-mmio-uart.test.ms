@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // msc-flags: --target=embedded
-// Embedded bare-metal MMIO UART test: `@profile(embedded)`, `@isr_safe`, `@no_alloc`, and `@interrupt`.
+// Embedded bare-metal MMIO UART test: `@profile(embedded)`, `@effects(isr_safe)`, `@effects(no_alloc)`, and `@interrupt`.
 
 mmio UartRegs @ 0x4000_1000 {
   reg CTRL: u32 @ 0x00 rw {
@@ -27,13 +27,13 @@ function uartInit(base: usize, baud: u32): void {
   uart.CTRL().setEN(1);
 }
 
-@no_alloc
+@effects(no_alloc)
 function uartCanTransmit(base: usize): bool {
   let uart = UartRegs.at(base);
   return uart.STATUS().TXE() != 0u32;
 }
 
-@isr_safe
+@effects(isr_safe)
 function uartWriteByteIsrSafe(base: usize, b: u8): bool {
   if (!uartCanTransmit(base)) return false;
   let uart = UartRegs.at(base);

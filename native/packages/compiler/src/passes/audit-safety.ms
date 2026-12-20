@@ -3,8 +3,10 @@
 // Summarizes statically proved proof certificates, remaining runtime contract checks,
 // trusted FFI (`@external` / `declare`) declarations, `mmio` hardware blocks, and raw pointer casts.
 import { print } from "@modelscript/std/io";
+import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { AstNode, DECL_FLAG_DECLARE, NodeKind } from "../ir/ast";
+import { getRuntimeContractGuardCount } from "../elaborate/index";
 import { countVerifiedCerts } from "../verify/cert";
 import { getVerifiedMirBlocks } from "./verify-post-opt";
 
@@ -35,8 +37,9 @@ class AuditCounters {
 }
 
 function isPtrTypeNode(ty: AstNode?): bool {
-  if (ty == null) return false;
-  return ty.kind == NodeKind.TypeNamed && ty.op > 0;
+  if (ty == null || ty.kind != NodeKind.TypeNamed) return false;
+  if (ty.op > 0) return true;
+  return ty.nameLen == 3 && bytesSliceEqual(ty.namePtr, 3, "ptr" as usize, 3);
 }
 
 function scanAuditNode(node: AstNode?, c: AuditCounters, depth: i32): void {
@@ -74,13 +77,14 @@ export function emitSafetyAuditReport(prog: AstNode): void {
     cur = cur.next;
   }
   let proved = countVerifiedCerts();
+  let runtimeGuards = c.contractGuards + getRuntimeContractGuardCount();
   let b = new ByteBuffer(256);
   b.writeString("{\"functions\":" as u8*);
   b.writeDecimalI32(c.fns);
   b.writeString(",\"provedCerts\":" as u8*);
   b.writeDecimalI32(proved);
   b.writeString(",\"runtimeContractGuards\":" as u8*);
-  b.writeDecimalI32(c.contractGuards);
+  b.writeDecimalI32(runtimeGuards);
   b.writeString(",\"externFfiDecls\":" as u8*);
   b.writeDecimalI32(c.externFns);
   b.writeString(",\"mmioBlocks\":" as u8*);

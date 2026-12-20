@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Regex -> Thompson NFA -> Subset-Construction DFA Table Compiler in ModelScript
 import { alloc } from "@modelscript/std/mem/arena";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 const NFA_EPS: i32 = -1;
 const NFA_ANY: i32 = -2;
@@ -30,10 +30,10 @@ class NfaBuilder {
   count: i32;
   cap: i32;
   overflow: bool;
-  pat: StringView;
+  pat: String;
   pos: isize;
 
-  constructor(pat: StringView) {
+  constructor(pat: String) {
     this.cap = 128;
     this.statesPtr = alloc(128 * sizeof(NfaState));
     this.count = 0;
@@ -225,7 +225,7 @@ function setEmpty(a: i32*, words: i32): bool {
   return true;
 }
 
-export function compileRegexToDfa(pat: StringView, tokKind: i32): DfaTable {
+export function compileRegexToDfa(pat: String, tokKind: i32): DfaTable {
   let b = new NfaBuilder(pat);
   let frag = parseAlt(b);
   let maxDfaStates = 64;
@@ -302,7 +302,7 @@ export function compileRegexToDfa(pat: StringView, tokKind: i32): DfaTable {
   return DfaTable { trans: trans, accept: accept, stateCount: stateCount };
 }
 
-export function dfaMatch(dt: DfaTable, src: StringView, start: isize): isize {
+export function dfaMatch(dt: DfaTable, src: String, start: isize): isize {
   let state = 0;
   let lastAcceptEnd: isize = -1;
   if (dt.accept[0] != 0) lastAcceptEnd = start;

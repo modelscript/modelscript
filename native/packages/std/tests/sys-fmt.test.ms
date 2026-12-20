@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { arenaInit } from "@modelscript/std/mem/arena";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { StringBuffer } from "@modelscript/std/text/string-buffer";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { parseF64, parseI32, parseI64 } from "@modelscript/std/text/parse";
@@ -13,15 +13,15 @@ import { environmentCount, getEnvironment } from "@modelscript/std/sys/env";
 import { argumentCount } from "@modelscript/std/sys";
 import { assertEqual, assertFalse, assertNearF64, assertTrue } from "@modelscript/std/test/assert";
 
-function view(text: u8*): StringView {
-  return StringView.fromCString(text as usize);
+function view(text: u8*): String {
+  return String.fromCString(text as usize);
 }
 
 export function test_formatter(): i32 {
   arenaInit(16);
   let f: Formatter = new Formatter();
   f.text("x=").i32(-42).text(" y=").f64(2.5, 2).text(" h=").hex(255, 4).text(" ").bool(true).text(" ").u64(18446744073709551615 as u64).text(" ").i64(-9223372036854775807 as i64);
-  let expected: StringView = view("x=-42 y=2.50 h=00ff true 18446744073709551615 -9223372036854775807" as u8*);
+  let expected: String = view("x=-42 y=2.50 h=00ff true 18446744073709551615 -9223372036854775807" as u8*);
   if (assertTrue(f.toView().equals(expected)) != 0) return 1;
   let g: Formatter = new Formatter();
   g.i32(-2147483648).text(" ").f64(0.05, 3).text(" ").f64(-1.0, 0).text(" ").i32(0);
@@ -48,7 +48,7 @@ export function test_parse(): i32 {
 
 export function test_string_ops(): i32 {
   arenaInit(16);
-  let a: StringView = view("  hello world  " as u8*);
+  let a: String = view("  hello world  " as u8*);
   if (assertTrue(a.trim().equals(view("hello world" as u8*))) != 0) return 1;
   if (assertEqual(a.trim().find(view("world" as u8*)), 6 as isize) != 0) return 2;
   if (assertTrue(view("modelscript" as u8*).endsWith(view("script" as u8*))) != 0) return 3;
@@ -65,7 +65,7 @@ export function test_string_ops(): i32 {
 
 export function test_utf8(): i32 {
   arenaInit(16);
-  let ascii: StringView = view("abc" as u8*);
+  let ascii: String = view("abc" as u8*);
   if (assertTrue(isValidUtf8(ascii)) != 0) return 1;
   let b: ByteBuffer = new ByteBuffer(8);
   b.writeByte(195);

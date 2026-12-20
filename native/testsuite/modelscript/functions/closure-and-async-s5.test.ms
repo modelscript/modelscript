@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { arenaInit } from "@modelscript/std/mem/arena";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 function applyI32(f: () => i32): i32 {
   return f();
@@ -101,7 +101,7 @@ async function pairAsync(x: i32): (i32, i32) {
 async function asyncWithTemplateAcrossAwait(n: i32): i32 {
   let msg = `val=${n}`;
   let (a, b) = await pairAsync(n);
-  if (!msg.equals(StringView.fromCString("val=12" as usize))) return -1;
+  if (!msg.equals(String.fromCString("val=12" as usize))) return -1;
   return a + b;
 }
 
@@ -114,10 +114,10 @@ export function test_async_template_and_destructure(): i32 {
 
 // 7. `Class extends Base` field access in elaboration (type inference through `decl.right`)
 class BaseRecord {
-  label: StringView;
+  label: String;
   count: u32;
 
-  constructor(label: StringView, count: u32) {
+  constructor(label: String, count: u32) {
     this.label = label;
     this.count = count;
   }
@@ -126,7 +126,7 @@ class BaseRecord {
 class ChildRecord extends BaseRecord {
   extra: i32;
 
-  constructor(label: StringView, count: u32, extra: i32) {
+  constructor(label: String, count: u32, extra: i32) {
     super(label, count);
     this.extra = extra;
   }
@@ -135,9 +135,9 @@ class ChildRecord extends BaseRecord {
 export function test_class_extends_base_field_elab(): i32 {
   arenaInit(4);
   let bigU32: u32 = 3000000000 as u32;
-  let c = new ChildRecord(StringView.fromCString("ok" as usize), bigU32, 9);
-  // Template string elaboration must infer `c.label` as `StringView` and `c.count` as `u32` (not negative i32!)
+  let c = new ChildRecord(String.fromCString("ok" as usize), bigU32, 9);
+  // Template string elaboration must infer `c.label` as `String` and `c.count` as `u32` (not negative i32!)
   let formatted = `${c.label}:${c.count}`;
-  if (!formatted.equals(StringView.fromCString("ok:3000000000" as usize))) return 1;
+  if (!formatted.equals(String.fromCString("ok:3000000000" as usize))) return 1;
   return 0;
 }

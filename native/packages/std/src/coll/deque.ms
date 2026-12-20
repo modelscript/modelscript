@@ -5,6 +5,15 @@ import { Heap } from "@modelscript/std/mem/heap";
 import { Iterable, Iterator } from "@modelscript/std/core/iter";
 import { panic } from "@modelscript/std/core/panic";
 
+// Statically verified ring-buffer slot index `(head + offset) mod cap` without overflow or division.
+export function dequeRingIndex(head: isize, offset: isize, cap: isize): isize {
+  require cap > 0 && head >= 0 && head < cap && offset >= 0 && offset < cap;
+  ensure result >= 0 && result < cap;
+  let rem = cap - head;
+  if (offset >= rem) return offset - rem;
+  return head + offset;
+}
+
 // Stage0 / bootstrap fallback: compilers supporting Track 2C type traits fold
 // `comptimeIsRefType<T>()` to a boolean literal in `passes/monomorph.ms` before checking.
 function comptimeIsRefType<T>(): bool {
@@ -70,6 +79,22 @@ export class Deque<T> implements Iterable<T, DequeIter<T>> {
     return this.len == 0;
   }
 
+  size(): isize {
+    ensure result >= 0;
+    return this.len if this.len >= 0 else 0;
+  }
+
+  peekFront(): T? {
+    if (this.len <= 0 || this.cap <= 0) return null;
+    return this.data[this.head];
+  }
+
+  peekBack(): T? {
+    if (this.len <= 0 || this.cap <= 0) return null;
+    let slot = dequeRingIndex(this.head, this.len - 1, this.cap);
+    return this.data[slot];
+  }
+
   grow(): void {
     if (this.len < this.cap) return;
     let esz: isize = (sizeof(usize) as isize) if comptimeIsRefType<T>() else (sizeof(T) as isize);
@@ -122,6 +147,12 @@ export class Deque<T> implements Iterable<T, DequeIter<T>> {
   get(idx: isize): T {
     require idx >= 0 && idx < this.len;
     if (idx < 0 || idx >= this.len) panic("Deque.get: index out of bounds" as u8*);
+    return this.data[(this.head + idx) % this.cap];
+  }
+
+  // Unchecked element access for verified call sites where `0 <= idx < this.len`.
+  getUnchecked(idx: isize): T {
+    require idx >= 0 && idx < this.len;
     return this.data[(this.head + idx) % this.cap];
   }
 

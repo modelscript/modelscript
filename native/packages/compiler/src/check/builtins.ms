@@ -3,7 +3,7 @@
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind } from "../ir/ast";
 import { diagErrorAtFileId } from "../diag";
 import {
@@ -190,6 +190,9 @@ import {
   BUILTIN_SUBGROUP_BALLOT,
   BUILTIN_SUBGROUP_ID,
   BUILTIN_SUBGROUP_REDUCE_ADD_F32,
+  BUILTIN_CT_DECLASSIFY_I32,
+  BUILTIN_MEM_ZEROIZE,
+  BUILTIN_SELECT_CT_I32,
   BUILTIN_SUBGROUP_SHUFFLE_F32,
   BUILTIN_SYMBOLIC,
   BUILTIN_SYSCALL,
@@ -395,7 +398,7 @@ function emitNonSendSpawnError(ctx: CheckContext, node: AstNode, ty: i32): void 
     node.fileId,
     node.line,
     node.col,
-    StringView.new(b.data as usize, (b.len - 1) as isize)
+    String.new(b.data as usize, (b.len - 1) as isize)
   );
 }
 
@@ -437,6 +440,15 @@ export extend CheckContext {
   }
 
   checkBuiltinCall(node: AstNode, cp: usize, cl: i32): i32 {
+    if (cl < 3) return -1;
+    // O(1) first-byte pre-filter: all builtins start with one of `_acefhilmorstvw`.
+    switch ((cp as u8*)[0] as i32) {
+      case '_': case 'a': case 'c': case 'e': case 'f': case 'h': case 'i':
+      case 'l': case 'm': case 'o': case 'r': case 's': case 't': case 'v': case 'w':
+        break;
+      default:
+        return -1;
+    }
     // __qty(val, unit)
     if (bytesSliceEqual(cp, cl, "__qty" as usize, 5)) {
       node.resolvedIdx = BUILTIN_SYMBOLIC;
@@ -804,6 +816,24 @@ export extend CheckContext {
       node.resolvedIdx = BUILTIN_SUBGROUP_SHUFFLE_F32;
       node.resolvedType = TY_F32;
       return TY_F32;
+    }
+    // select_ct_i32(cond, a, b) -> BUILTIN_SELECT_CT_I32 (-191)
+    if (bytesSliceEqual(cp, cl, "select_ct_i32" as usize, 13)) {
+      node.resolvedIdx = BUILTIN_SELECT_CT_I32;
+      node.resolvedType = TY_I32;
+      return TY_I32;
+    }
+    // mem_zeroize(ptr, len) -> BUILTIN_MEM_ZEROIZE (-192)
+    if (bytesSliceEqual(cp, cl, "mem_zeroize" as usize, 11)) {
+      node.resolvedIdx = BUILTIN_MEM_ZEROIZE;
+      node.resolvedType = TY_VOID;
+      return TY_VOID;
+    }
+    // ct_declassify_i32(x) -> BUILTIN_CT_DECLASSIFY_I32 (-193)
+    if (bytesSliceEqual(cp, cl, "ct_declassify_i32" as usize, 17)) {
+      node.resolvedIdx = BUILTIN_CT_DECLASSIFY_I32;
+      node.resolvedType = TY_I32;
+      return TY_I32;
     }
     // __ms_sym_ptr() -> -41, __ms_sym_count() -> -42, __ms_prop_ptr() -> -43, __ms_prop_count() -> -44
     if (bytesSliceEqual(cp, cl, "__ms_sym_ptr" as usize, 12)) {

@@ -4,7 +4,7 @@
 // with parameter substitution and hygienic local variable renaming before elaboration.
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind, appendChild, makeIdent, newNode } from "../ir/ast";
 import { copyAstNodeScalars } from "../ir/clone";
 
@@ -12,7 +12,7 @@ const MAX_MACRO_DEPTH: i32 = 64;
 const MAX_CLONE_DEPTH: i32 = 128;
 
 class MacroEntry {
-  name: StringView;
+  name: String;
   fnNode: AstNode;
   next: MacroEntry?;
 }
@@ -30,7 +30,7 @@ function isQuoteCall(node: AstNode?): bool {
   if (node == null) return false;
   let callee = node.left;
   if (node.kind != NodeKind.Call || callee == null) return false;
-  return callee.kind == NodeKind.Ident && callee.hasName(StringView.fromCString("__quote" as usize));
+  return callee.kind == NodeKind.Ident && callee.hasName(String.fromCString("__quote" as usize));
 }
 
 function isStmtKind(kind: i32): bool {
@@ -110,7 +110,7 @@ class MacroPass {
     this.macros = null;
   }
 
-  private freshLocalName(origPtr: usize, origLen: i32): StringView {
+  private freshLocalName(origPtr: usize, origLen: i32): String {
     let id = this.macroCounter;
     this.macroCounter += 1;
     let b = new ByteBuffer(origLen + 24);
@@ -143,7 +143,7 @@ class MacroPass {
     };
   }
 
-  private findMacro(name: StringView): AstNode? {
+  private findMacro(name: String): AstNode? {
     let cur = this.macros;
     while (cur != null) {
       if (cur.name.equals(name)) return cur.fnNode;

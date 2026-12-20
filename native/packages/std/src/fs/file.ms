@@ -27,7 +27,7 @@ import { alloc } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { Vector } from "@modelscript/std/coll/vector";
 import { Path } from "@modelscript/std/fs/path";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 function readLittleEndianU32(base: usize): u32 {
   let p = base as u8*;
@@ -44,7 +44,7 @@ function readLittleEndianI64(base: usize): i64 {
 }
 
 export struct DirectoryEntry {
-  name: StringView;
+  name: String;
   isDirectory: bool;
 }
 
@@ -64,49 +64,49 @@ export class File implements InputStream, OutputStream {
     }
   }
 
-  private static openWithFlags(path: StringView, flags: i32): File throws Error {
+  private static openWithFlags(path: String, flags: i32): File throws Error {
     let fd = openPath(path.data as usize, path.len as usize, flags);
     if (fd < 0) throw Error.fromNegativeErrno(fd);
     return new File(fd as Descriptor);
   }
 
-  static open(path: StringView): File throws Error {
+  static open(path: String): File throws Error {
     return File.openWithFlags(path, OpenFlags.Read);
   }
 
-  static create(path: StringView): File throws Error {
+  static create(path: String): File throws Error {
     return File.openWithFlags(path, OpenFlags.Write | OpenFlags.Create | OpenFlags.Truncate);
   }
 
-  static openAppend(path: StringView): File throws Error {
+  static openAppend(path: String): File throws Error {
     return File.openWithFlags(path, OpenFlags.Write | OpenFlags.Create | OpenFlags.Append);
   }
 
-  static exists(path: StringView): bool {
+  static exists(path: String): bool {
     return pathKind(path.data as usize, path.len as usize) >= 0;
   }
 
-  static isFile(path: StringView): bool {
+  static isFile(path: String): bool {
     return pathKind(path.data as usize, path.len as usize) == FileKind.Regular;
   }
 
-  static size(path: StringView): i64 throws Error {
+  static size(path: String): i64 throws Error {
     let size = pathSize(path.data as usize, path.len as usize);
     if (size < (0 as i64)) throw Error.fromErrno(-size as i32);
     return size;
   }
 
-  static remove(path: StringView): void throws Error {
+  static remove(path: String): void throws Error {
     let n = unlinkPath(path.data as usize, path.len as usize);
     if (n < 0) throw Error.fromNegativeErrno(n);
   }
 
-  static readAll(path: StringView): StringView throws Error {
+  static readAll(path: String): String throws Error {
     let file = File.open(path);
     return readToEnd(file);
   }
 
-  static writeAll(path: StringView, data: StringView): void throws Error {
+  static writeAll(path: String, data: String): void throws Error {
     let file = File.create(path);
     writeAll(file, data);
     file.close();
@@ -151,16 +151,16 @@ export class File implements InputStream, OutputStream {
 }
 
 export class Directory {
-  static exists(path: StringView): bool {
+  static exists(path: String): bool {
     return pathKind(path.data as usize, path.len as usize) == FileKind.Directory;
   }
 
-  static create(path: StringView): void throws Error {
+  static create(path: String): void throws Error {
     let n = makeDirectory(path.data as usize, path.len as usize);
     if (n < 0) throw Error.fromNegativeErrno(n);
   }
 
-  static createAll(path: StringView): void throws Error {
+  static createAll(path: String): void throws Error {
     if (path.len <= 0 || Directory.exists(path)) return;
     for (let i: isize = 1; i < path.len; i += 1) {
       if (path.data[i] == '/') {
@@ -171,12 +171,12 @@ export class Directory {
     if (!Directory.exists(path)) Directory.create(path);
   }
 
-  static remove(path: StringView): void throws Error {
+  static remove(path: String): void throws Error {
     let n = removeDirectory(path.data as usize, path.len as usize);
     if (n < 0) throw Error.fromNegativeErrno(n);
   }
 
-  static removeAll(path: StringView): void throws Error {
+  static removeAll(path: String): void throws Error {
     if (!File.exists(path)) return;
     if (!Directory.exists(path)) {
       File.remove(path);
@@ -192,7 +192,7 @@ export class Directory {
     Directory.remove(path);
   }
 
-  static read(path: StringView): Vector<DirectoryEntry> throws Error {
+  static read(path: String): Vector<DirectoryEntry> throws Error {
     let fd = openDirectory(path.data as usize, path.len as usize);
     if (fd < 0) throw Error.fromNegativeErrno(fd);
     try {
@@ -225,7 +225,7 @@ export class Directory {
             copyBytes(nameBuf, buf + pos + 24, nameLen);
             (nameBuf as u8*)[nameLen] = 0u8;
             result.push(DirectoryEntry {
-              name: StringView.new(nameBuf, nameLen as isize),
+              name: String.new(nameBuf, nameLen as isize),
               isDirectory: kind == FileKind.Directory
             });
           }

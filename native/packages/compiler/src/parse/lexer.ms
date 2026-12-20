@@ -3,7 +3,7 @@
 import { alloc } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { Vector } from "@modelscript/std/coll/vector";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { DfaTable, compileRegexToDfa, dfaMatch } from "./regex";
 // Indentation-scanner pseudo-token kinds.
 export const SCAN_INDENT: i32 = 900;
@@ -37,15 +37,27 @@ export struct Token {
   end: i32;
 }
 
+function kwHashBucket(ptr: usize, len: i32, caseInsensitive: i32): i32 {
+  let h: i32 = 2166136261 as i32;
+  let p = ptr as u8*;
+  for (i in 0..len) {
+    let b = p[i] as i32;
+    if (caseInsensitive != 0) b = foldAsciiLower(b);
+    h = (h ^ b) * (16777619 as i32);
+  }
+  return h & 255;
+}
+
 export class KeywordEntry {
   ptr: usize;
   len: i32;
   kind: i32;
   langMask: i32;
   next: usize;
+  bucketNext: usize;
 
-  view(): StringView {
-    return StringView.new(this.ptr, this.len as isize);
+  view(): String {
+    return String.new(this.ptr, this.len as isize);
   }
 }
 
@@ -55,8 +67,8 @@ export class LineCommentRule {
   col0Only: i32;
   next: usize;
 
-  view(): StringView {
-    return StringView.new(this.ptr, this.len as isize);
+  view(): String {
+    return String.new(this.ptr, this.len as isize);
   }
 }
 
@@ -67,12 +79,12 @@ export class BlockCommentRule {
   closeLen: i32;
   next: usize;
 
-  openView(): StringView {
-    return StringView.new(this.openPtr, this.openLen as isize);
+  openView(): String {
+    return String.new(this.openPtr, this.openLen as isize);
   }
 
-  closeView(): StringView {
-    return StringView.new(this.closePtr, this.closeLen as isize);
+  closeView(): String {
+    return String.new(this.closePtr, this.closeLen as isize);
   }
 }
 
@@ -87,6 +99,7 @@ export class DslLexer {
   srcLen: i32;
   pos: i32;
   firstKw: usize;
+  kwBuckets: usize;
   ops: Vector<KeywordEntry>;
   toksPtr: usize;
   tokCount: i32;
@@ -98,6 +111,7 @@ export class DslLexer {
   regexTokens: Vector<RegexTokenRule>;
   indentEnabled: i32;
   activeLangMask: i32;
+  defaultLangMask: i32;
   singleQuoteIdent: i32;
   contextualFlags: usize;
 
@@ -106,6 +120,7 @@ export class DslLexer {
     this.srcLen = srcLen;
     this.pos = 0;
     this.firstKw = 0;
+    this.kwBuckets = alloc(256 * 8);
     this.ops = new Vector<KeywordEntry>(16);
     this.tokCap = 512;
     this.toksPtr = alloc(512 * sizeof(Token));
@@ -116,12 +131,35 @@ export class DslLexer {
     this.blockComments = new Vector<BlockCommentRule>(8);
     this.regexTokens = new Vector<RegexTokenRule>(8);
     this.indentEnabled = 0;
-    this.activeLangMask = LANG_EN | LANG_AR;
+    this.activeLangMask = LANG_EN;
+    this.defaultLangMask = LANG_EN;
     this.singleQuoteIdent = 0;
     this.contextualFlags = 0;
   }
 
-  addContextualKeywordView(word: StringView, kind: i32): void {
+  resetForSource(srcPtr: usize, srcLen: i32): void {
+    this.srcPtr = srcPtr;
+    this.srcLen = srcLen;
+    this.pos = 0;
+    this.tokCount = 0;
+    this.activeLangMask = this.defaultLangMask;
+  }
+
+  private rehashKeywords(): void {
+    if (this.kwBuckets == 0) this.kwBuckets = alloc(256 * 8);
+    let buckets = this.kwBuckets as usize*;
+    for (let bi = 0; bi < 256; bi += 1) buckets[bi] = 0;
+    let kPtr = this.firstKw;
+    while (kPtr != 0) {
+      let k = kPtr as KeywordEntry;
+      let b = kwHashBucket(k.ptr, k.len, this.caseInsensitive);
+      k.bucketNext = buckets[b];
+      buckets[b] = kPtr;
+      kPtr = k.next;
+    }
+  }
+
+  addContextualKeywordView(word: String, kind: i32): void {
     this.addKeywordView(word, kind);
     if (kind >= 0 && kind < 1024) {
       if (this.contextualFlags == 0) {
@@ -141,7 +179,11 @@ export class DslLexer {
 
   setCaseInsensitive(enabled: i32): void {
     if ((this as usize) == 0) return;
-    this.caseInsensitive = 1 if enabled != 0 else 0;
+    let nextVal = 1 if enabled != 0 else 0;
+    if (this.caseInsensitive != nextVal) {
+      this.caseInsensitive = nextVal;
+      if (this.firstKw != 0) this.rehashKeywords();
+    }
   }
 
   setDefaultComments(enabled: i32): void {
@@ -159,15 +201,15 @@ export class DslLexer {
     this.singleQuoteIdent = 1 if enabled != 0 else 0;
   }
 
-  srcView(): StringView {
-    return StringView.new(this.srcPtr, this.srcLen as isize);
+  srcView(): String {
+    return String.new(this.srcPtr, this.srcLen as isize);
   }
 
-  tokenView(tok: Token): StringView {
-    return StringView.new(this.srcPtr + (tok.start as usize), (tok.end - tok.start) as isize);
+  tokenView(tok: Token): String {
+    return String.new(this.srcPtr + (tok.start as usize), (tok.end - tok.start) as isize);
   }
 
-  addLineCommentView(prefix: StringView, col0Only: i32): void {
+  addLineCommentView(prefix: String, col0Only: i32): void {
     if ((this as usize) == 0 || (prefix.data as usize) == 0 || prefix.len <= 0) return;
     let r = LineCommentRule {
       ptr: prefix.data as usize,
@@ -180,10 +222,10 @@ export class DslLexer {
   }
 
   addLineComment(prefixPtr: usize, prefixLen: i32, col0Only: i32): void {
-    this.addLineCommentView(StringView.new(prefixPtr, prefixLen as isize), col0Only);
+    this.addLineCommentView(String.new(prefixPtr, prefixLen as isize), col0Only);
   }
 
-  addBlockCommentView(open: StringView, close: StringView): void {
+  addBlockCommentView(open: String, close: String): void {
     if ((this as usize) == 0 || (open.data as usize) == 0 || open.len <= 0 || (close.data as usize) == 0 || close.len <= 0) return;
     let r = BlockCommentRule {
       openPtr: open.data as usize,
@@ -197,10 +239,10 @@ export class DslLexer {
   }
 
   addBlockComment(openPtr: usize, openLen: i32, closePtr: usize, closeLen: i32): void {
-    this.addBlockCommentView(StringView.new(openPtr, openLen as isize), StringView.new(closePtr, closeLen as isize));
+    this.addBlockCommentView(String.new(openPtr, openLen as isize), String.new(closePtr, closeLen as isize));
   }
 
-  addRegexTokenView(pat: StringView, kind: i32): bool {
+  addRegexTokenView(pat: String, kind: i32): bool {
     if ((this as usize) == 0 || (pat.data as usize) == 0 || pat.len <= 0) return false;
     let dfa = compileRegexToDfa(pat, kind);
     if ((dfa as usize) == 0) return false;
@@ -211,28 +253,40 @@ export class DslLexer {
   }
 
   addRegexToken(patPtr: usize, patLen: i32, kind: i32): bool {
-    return this.addRegexTokenView(StringView.new(patPtr, patLen as isize), kind);
+    return this.addRegexTokenView(String.new(patPtr, patLen as isize), kind);
   }
 
-  addKeywordLangView(kw: StringView, kind: i32, langMask: i32): void {
+  addKeywordLangView(kw: String, kind: i32, langMask: i32): void {
     if ((this as usize) == 0 || (kw.data as usize) == 0 || kw.len <= 0) return;
-    let k = KeywordEntry { ptr: kw.data as usize, len: kw.len as i32, kind: kind, langMask: langMask, next: this.firstKw };
-    this.firstKw = k as usize;
+    if (this.kwBuckets == 0) this.kwBuckets = alloc(256 * 8);
+    let b = kwHashBucket(kw.data as usize, kw.len as i32, this.caseInsensitive);
+    let buckets = this.kwBuckets as usize*;
+    let k = KeywordEntry {
+      ptr: kw.data as usize,
+      len: kw.len as i32,
+      kind: kind,
+      langMask: langMask,
+      next: this.firstKw,
+      bucketNext: buckets[b],
+    };
+    let kAddr = k as usize;
+    this.firstKw = kAddr;
+    buckets[b] = kAddr;
   }
 
   addKeywordLang(kwPtr: usize, kwLen: i32, kind: i32, langMask: i32): void {
-    this.addKeywordLangView(StringView.new(kwPtr, kwLen as isize), kind, langMask);
+    this.addKeywordLangView(String.new(kwPtr, kwLen as isize), kind, langMask);
   }
 
-  addKeywordView(kw: StringView, kind: i32): void {
+  addKeywordView(kw: String, kind: i32): void {
     this.addKeywordLangView(kw, kind, LANG_ALL);
   }
 
   addKeyword(kwPtr: usize, kwLen: i32, kind: i32): void {
-    this.addKeywordLangView(StringView.new(kwPtr, kwLen as isize), kind, LANG_ALL);
+    this.addKeywordLangView(String.new(kwPtr, kwLen as isize), kind, LANG_ALL);
   }
 
-  addOpView(op: StringView, kind: i32): void {
+  addOpView(op: String, kind: i32): void {
     if ((this as usize) == 0 || (op.data as usize) == 0 || op.len <= 0) return;
     let o = KeywordEntry { ptr: op.data as usize, len: op.len as i32, kind: kind, next: 0 };
     let ops: Vector<KeywordEntry> = this.ops;
@@ -240,7 +294,7 @@ export class DslLexer {
   }
 
   addOp(opPtr: usize, opLen: i32, kind: i32): void {
-    this.addOpView(StringView.new(opPtr, opLen as isize), kind);
+    this.addOpView(String.new(opPtr, opLen as isize), kind);
   }
 
   tokenize(): i32 {
@@ -270,31 +324,34 @@ export class DslLexer {
 
   private matchKw(start: i32, end: i32): i32 {
     let len = end - start;
-    let kPtr = this.firstKw;
+    if (this.kwBuckets == 0 || len <= 0) return LEX_IDENT;
+    let startPtr = this.srcPtr + (start as usize);
+    let b = kwHashBucket(startPtr, len, this.caseInsensitive);
+    let kPtr = (this.kwBuckets as usize*)[b];
     while (kPtr != 0) {
       let k = kPtr as KeywordEntry;
       if ((k.langMask & this.activeLangMask) != 0 && k.len == len) {
         let ok = true;
         for (i in 0..len) {
-          let a = (this.srcPtr as u8*)[start + i] as i32;
-          let b = (k.ptr as u8*)[i] as i32;
+          let a = (startPtr as u8*)[i] as i32;
+          let kb = (k.ptr as u8*)[i] as i32;
           if (this.caseInsensitive != 0) {
             a = foldAsciiLower(a);
-            b = foldAsciiLower(b);
+            kb = foldAsciiLower(kb);
           }
-          if (a != b) {
+          if (a != kb) {
             ok = false;
             break;
           }
         }
         if (ok) return k.kind;
       }
-      kPtr = k.next;
+      kPtr = k.bucketNext;
     }
     return LEX_IDENT;
   }
 
-  private matchBestRegex(src: StringView, pos: i32, outKindPtr: i32*): i32 {
+  private matchBestRegex(src: String, pos: i32, outKindPtr: i32*): i32 {
     let bestLen = 0;
     let bestKind = 0;
     let tail = src.slice(pos as isize, src.len);
@@ -309,7 +366,7 @@ export class DslLexer {
     return bestLen;
   }
 
-  private scanLangDirective(src: StringView): void {
+  private scanLangDirective(src: String): void {
     // Only recognize `@lang("es,fr")` at top of file outside comments/strings.
     let limit = this.srcLen if this.srcLen < 512 else 512;
     let b = this.srcPtr as u8*;
@@ -866,7 +923,7 @@ export class DslLexer {
   }
 }
 
-export function dslLangTagToMaskView(tag: StringView): i32 {
+export function dslLangTagToMaskView(tag: String): i32 {
   if (tag == "en") return LANG_EN;
   if (tag == "ar") return LANG_AR;
   if (tag == "es") return LANG_ES;
@@ -880,7 +937,7 @@ export function dslLangTagToMaskView(tag: StringView): i32 {
 }
 
 export function dslLangTagToMask(ptr: usize, len: i32): i32 {
-  return dslLangTagToMaskView(StringView.new(ptr, len as isize));
+  return dslLangTagToMaskView(String.new(ptr, len as isize));
 }
 
 function isAlpha(c: i32): bool {
@@ -895,7 +952,7 @@ function utf8SeqLen(b: i32): i32 {
   return 1;
 }
 
-function decodeUtf8At(src: StringView, pos: i32, outLenPtr: i32*): i32 {
+function decodeUtf8At(src: String, pos: i32, outLenPtr: i32*): i32 {
   let srcLen = src.len as i32;
   let b0 = src.data[pos as isize] as i32;
   if (b0 < 0x80) {
@@ -984,7 +1041,7 @@ function isDigit(c: i32): bool {
   return c >= '0' && c <= '9';
 }
 
-function digitStepVal(src: StringView, pos: i32, outStepPtr: i32*): i32 {
+function digitStepVal(src: String, pos: i32, outStepPtr: i32*): i32 {
   let srcLen = src.len as i32;
   if (pos >= srcLen) return -1;
   let b0 = src.data[pos as isize] as i32;
@@ -1015,7 +1072,7 @@ function foldAsciiLower(b: i32): i32 {
   return b;
 }
 
-function matchSliceAt(src: StringView, pos: i32, pat: StringView): bool {
+function matchSliceAt(src: String, pos: i32, pat: String): bool {
   if (pos < 0 || ((pos as isize) + pat.len) > src.len) return false;
   for (i in 0..pat.len) {
     if (src.data[(pos as isize) + i] != pat.data[i]) return false;

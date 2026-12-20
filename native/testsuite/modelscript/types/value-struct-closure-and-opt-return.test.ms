@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import {
   BTreeMap,
   FilterIter,
@@ -10,8 +10,8 @@ import {
   foldIter,
 } from "@modelscript/std/coll";
 
-function sv(cstr: u8*): StringView {
-  return StringView.fromCString(cstr as usize);
+function sv(cstr: u8*): String {
+  return String.fromCString(cstr as usize);
 }
 
 export function test_value_struct_closure_adapters(): i32 {
@@ -79,20 +79,20 @@ export function test_value_struct_closure_adapters(): i32 {
 }
 
 export function test_nullable_value_struct_return_no_alias(): i32 {
-  let sm = new BTreeMap<StringView, i32>();
+  let sm = new BTreeMap<String, i32>();
   sm.set(sv("delta" as u8*), 4);
   sm.set(sv("alpha" as u8*), 1);
   sm.set(sv("charlie" as u8*), 3);
   sm.set(sv("bravo" as u8*), 2);
 
   // Calling sv("delta") / sv("zzzzz") AFTER sm.maxKey() MUST NOT clobber xk.
-  let xk: StringView? = sm.maxKey();
+  let xk: String? = sm.maxKey();
   if (xk == null) return 1;
   let _clobber = sv("zzzzz" as u8*);
   if (xk.data[0] != 100u8) return 20;
   if (!xk.equals(sv("delta" as u8*))) return 2;
 
-  let mk: StringView? = sm.minKey();
+  let mk: String? = sm.minKey();
   if (mk == null) return 3;
   let _clobber2 = sv("yyyyy" as u8*);
   if (mk.data[0] != 97u8) return 21;

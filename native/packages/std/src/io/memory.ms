@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// In-memory streams: write into a `ByteBuffer`, read from a `StringView`.
+// In-memory streams: write into a `ByteBuffer`, read from a `String`.
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { Error } from "@modelscript/std/core/error";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { InputStream, OutputStream } from "@modelscript/std/io/stream";
 
 export class BufferOutputStream implements OutputStream {
@@ -22,10 +22,10 @@ export class BufferOutputStream implements OutputStream {
 }
 
 export class SliceInputStream implements InputStream {
-  source: StringView;
+  source: String;
   position: isize;
 
-  constructor(source: StringView) {
+  constructor(source: String) {
     this.source = source;
     this.position = 0;
   }

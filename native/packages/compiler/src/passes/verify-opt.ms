@@ -5,7 +5,7 @@
 // (refuting `before < after` and `before > after`).
 import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { diagErrorAtFileId } from "../diag";
 import { AstNode, DECL_FLAG_DECLARE, NodeKind, newNode } from "../ir/ast";
 import { cloneAstTree } from "../ir/clone";
@@ -28,11 +28,11 @@ export function getValidatedOptFns(): i32 {
 }
 
 class OptSnapshot {
-  fnName: StringView;
+  fnName: String;
   retExpr: AstNode;
   next: OptSnapshot?;
 
-  constructor(fnName: StringView, retExpr: AstNode, next: OptSnapshot?) {
+  constructor(fnName: String, retExpr: AstNode, next: OptSnapshot?) {
     this.fnName = fnName;
     this.retExpr = retExpr;
     this.next = next;
@@ -42,18 +42,18 @@ class OptSnapshot {
 let gSnapshots: OptSnapshot? = null;
 
 class LetSubst {
-  name: StringView;
+  name: String;
   expr: AstNode;
   next: LetSubst?;
 
-  constructor(name: StringView, expr: AstNode, next: LetSubst?) {
+  constructor(name: String, expr: AstNode, next: LetSubst?) {
     this.name = name;
     this.expr = expr;
     this.next = next;
   }
 }
 
-function findLetSubst(subs: LetSubst?, name: StringView): AstNode? {
+function findLetSubst(subs: LetSubst?, name: String): AstNode? {
   let cur = subs;
   while (cur != null) {
     if (cur.name.equals(name)) return cur.expr;
@@ -177,17 +177,24 @@ function singleReturnExpr(body: AstNode?): AstNode? {
   return null;
 }
 
-function proveExprEquiv(before: AstNode, after: AstNode): bool {
-  if (astEqOpt(before, after, 0)) return true;
+const VAL_PROVED: i32 = 1;
+const VAL_UNVALIDATED: i32 = 0;
+const VAL_MISMATCH: i32 = -1;
+
+function proveExprEquiv(before: AstNode, after: AstNode): i32 {
+  if (astEqOpt(before, after, 0)) return VAL_PROVED;
   if (before.kind == NodeKind.Ternary && after.kind == NodeKind.Ternary) {
     let bt = before.right;
     let be = before.extra;
     let at = after.right;
     let ae = after.extra;
     if (bt != null && be != null && at != null && ae != null) {
-      return astEqOpt(before.left, after.left, 0) &&
-        proveExprEquiv(bt, at) &&
-        proveExprEquiv(be, ae);
+      if (!astEqOpt(before.left, after.left, 0)) return VAL_MISMATCH;
+      let rt = proveExprEquiv(bt, at);
+      let re = proveExprEquiv(be, ae);
+      if (rt == VAL_MISMATCH || re == VAL_MISMATCH) return VAL_MISMATCH;
+      if (rt == VAL_PROVED && re == VAL_PROVED) return VAL_PROVED;
+      return VAL_UNVALIDATED;
     }
   }
   return proveLinearEquiv(before, after);
@@ -229,8 +236,9 @@ function collectLinearPolyOpt(e: AstNode?, tab: LraTableau, coeffs: f64*, constO
   return false;
 }
 
-function proveLinearEquiv(before: AstNode, after: AstNode): bool {
+function proveLinearEquiv(before: AstNode, after: AstNode): i32 {
   // Check if `before - after == 0` identically via LRA Simplex refutation of `< 0` and `> 0`.
+  // Non-linear expressions return VAL_UNVALIDATED (never falsely reported as proved!).
   let ops: i32 = 0;
   while (ops < 2) {
     let tab = new LraTableau();
@@ -242,14 +250,15 @@ function proveLinearEquiv(before: AstNode, after: AstNode): bool {
       i += 1;
     }
     cOut[0] = 0.0;
-    if (!collectLinearPolyOpt(before, tab, coeffs, cOut, 1.0, 0)) return true; // non-linear: skip conservatively
-    if (!collectLinearPolyOpt(after, tab, coeffs, cOut, -1.0, 0)) return true;
+    if (!collectLinearPolyOpt(before, tab, coeffs, cOut, 1.0, 0)) return VAL_UNVALIDATED;
+    if (!collectLinearPolyOpt(after, tab, coeffs, cOut, -1.0, 0)) return VAL_UNVALIDATED;
     let op = LRA_OP_LT if ops == 0 else LRA_OP_GT;
     let ok = tab.addConstraint(coeffs, tab.userCount, op, -cOut[0]);
-    if (ok && tab.check(64) != LRA_UNSAT) return false;
+    if (!ok) return VAL_UNVALIDATED;
+    if (tab.check(64) != LRA_UNSAT) return VAL_MISMATCH;
     ops += 1;
   }
-  return true;
+  return VAL_PROVED;
 }
 
 export function snapshotBeforeOpt(prog: AstNode): void {
@@ -282,13 +291,14 @@ export function verifyAfterOpt(prog: AstNode): void {
         if (snap.fnName.equals(nm)) {
           let afterRet = singleReturnExpr(cur.right);
           if (afterRet != null) {
-            if (!proveExprEquiv(snap.retExpr, afterRet)) {
+            let res = proveExprEquiv(snap.retExpr, afterRet);
+            if (res == VAL_MISMATCH) {
               let mb = new ByteBuffer(128);
               mb.writeString("verify-opt: optimization changed semantics of '" as u8*);
               mb.writeView(nm);
               mb.writeByte('\'' as u8);
               diagErrorAtFileId(cur.fileId, cur.line, cur.col, mb.toView());
-            } else {
+            } else if (res == VAL_PROVED) {
               gValidatedOptFns += 1;
             }
           }

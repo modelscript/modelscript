@@ -2,7 +2,7 @@
 // Compact CSR Binary GLR Table Serializer & Loader (`TBLB` v1)
 // Ported from packages/dsl/src/codegen/parser/{tables-blob,tables-loader}.ts
 import { alloc } from "@modelscript/std/mem/arena";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { DslLexer } from "./lexer";
 import { glrAddPrecRule, glrNewPrecTable } from "./disambig";
@@ -108,7 +108,7 @@ export function glrSerializeTablesBlob(
   return out.len;
 }
 
-export function glrLoadTablesBlob(blob: StringView, outTermMap: usize*): usize {
+export function glrLoadTablesBlob(blob: String, outTermMap: usize*): usize {
   let blobPtr = blob.data as usize;
   let blobLen = blob.len;
   if (blobLen < 36) return 0;
@@ -199,7 +199,7 @@ export function glrLoadTablesBlob(blob: StringView, outTermMap: usize*): usize {
   return tblPtr;
 }
 
-export function glrLoadTablesBlobLexer(blob: StringView, lex: DslLexer): i32 {
+export function glrLoadTablesBlobLexer(blob: String, lex: DslLexer): i32 {
   let blobPtr = blob.data as usize;
   let blobLen = blob.len;
   if (blobLen < 36) return 0;
@@ -271,7 +271,7 @@ export function glrLoadTablesBlobLexer(blob: StringView, lex: DslLexer): i32 {
   return count;
 }
 
-export function glrLoadTablesBlobPrec(blob: StringView): usize {
+export function glrLoadTablesBlobPrec(blob: String): usize {
   let blobPtr = blob.data as usize;
   let blobLen = blob.len;
   if (blobLen < 36) return 0;

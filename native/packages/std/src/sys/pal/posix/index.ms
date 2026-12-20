@@ -81,6 +81,85 @@ declare function libcSend(fd: i32, buf: usize, len: usize, flags: i32): isize;
 @alloc(NoRetain)
 declare function libcShutdown(fd: i32, how: i32): i32;
 
+@external("libc", "poll")
+@alloc(NoRetain)
+declare function libcPoll(fds: usize, nfds: i32, timeoutMs: i32): i32;
+
+// ---------------------------------------------------------------------------
+// Hosted C23 runtime bridge imports (`emit/c23-runtime.ms`)
+//
+// Exact ABI contract:
+// - `ms_posix_errno(): i32`
+//     Returns positive `errno` from the last failed libc call, or 0 if unset.
+// - `ms_posix_readdir(fd: i32, bufPtr: usize, bufLen: i32, cookie: i64): i32`
+//     Reads directory entries starting at entry index `cookie` into `[bufPtr, bufPtr + bufLen)`
+//     using the 24-byte WASI `dirent` layout (little-endian):
+//       [0..7]   d_next: u64   (next entry cookie)
+//       [8..15]  d_ino: u64    (inode number or 0)
+//       [16..19] d_namlen: u32 (entry name length in bytes, no NUL)
+//       [20]     d_type: u8    (3 = Directory, 4 = Regular, 0 = Unknown)
+//       [21..23] padding (0)
+//       [24..24+d_namlen-1] UTF-8 entry name bytes (not NUL-terminated)
+//     Skips "." and "..". Returns bytes written (0 = EOF) or negative `-errno`.
+// - `ms_posix_environ_count(): i32`
+//     Returns count of entries in `extern char **environ` (>= 0).
+// - `ms_posix_environ_get(index: i32, outPtr: usize, maxLen: i32): i32`
+//     Copies `environ[index]` ("KEY=VALUE") into `[outPtr, outPtr + maxLen)` (NUL-terminated if
+//     `n < maxLen`). Returns bytes copied excluding NUL (>= 0), or -1 if out of range / invalid.
+// - `ms_posix_args_count(): i32`
+//     Returns `argc - 1` (argument count excluding `argv[0]`), or 0 when `argc <= 1`.
+// - `ms_posix_args_get(index: i32, outPtr: usize, maxLen: i32): i32`
+//     Copies `argv[index + 1]` into `[outPtr, outPtr + maxLen)` (NUL-terminated if `n < maxLen`).
+//     Returns bytes copied excluding NUL (>= 0), or 0 if out of range / invalid.
+// - `ms_posix_spawn(pathPtr: usize, pathLen: i32, argvPtr: usize, argvCount: i32): i32`
+//     Spawns executable `pathPtr[0..pathLen]`. `argvPtr` points to `argvCount` contiguous 8-byte
+//     `(ptr: u32, len: u32)` little-endian linear-memory slice pairs for `argv[0..argvCount-1]`;
+//     if `argvCount == 0`, passes `{ path, NULL }`. Returns child PID (> 0) or `-errno`.
+// - `ms_posix_waitpid(pid: i32, outStatusPtr: usize): i32`
+//     Calls `waitpid(pid, &rawStatus, 0)`. If `outStatusPtr != 0`, stores normalized `i32` exit
+//     code (`WIFEXITED ? WEXITSTATUS : (WIFSIGNALED ? 128 + WTERMSIG : rawStatus)`).
+//     Returns waited PID (> 0) or `-errno`.
+// - `ms_net_resolve_ipv4(hostPtr: usize, hostLen: i32): i64`
+//     Resolves hostname or dotted-quad IPv4 `hostPtr[0..hostLen]` via `inet_pton`/`getaddrinfo`.
+//     Returns host-byte-order `u32` zero-extended into low 32 bits (`>= 0`) or negative `-errno`.
+// ---------------------------------------------------------------------------
+
+@external("env", "ms_posix_errno")
+@alloc(NoRetain)
+declare function msPosixErrno(): i32;
+
+@external("env", "ms_posix_readdir")
+@alloc(NoRetain)
+declare function msPosixReaddir(fd: i32, bufPtr: usize, bufLen: i32, cookie: i64): i32;
+
+@external("env", "ms_posix_environ_count")
+@alloc(NoRetain)
+declare function msPosixEnvironCount(): i32;
+
+@external("env", "ms_posix_environ_get")
+@alloc(NoRetain)
+declare function msPosixEnvironGet(index: i32, outPtr: usize, maxLen: i32): i32;
+
+@external("env", "ms_posix_args_count")
+@alloc(NoRetain)
+declare function msPosixArgsCount(): i32;
+
+@external("env", "ms_posix_args_get")
+@alloc(NoRetain)
+declare function msPosixArgsGet(index: i32, outPtr: usize, maxLen: i32): i32;
+
+@external("env", "ms_posix_spawn")
+@alloc(NoRetain)
+declare function msPosixSpawn(pathPtr: usize, pathLen: i32, argvPtr: usize, argvCount: i32): i32;
+
+@external("env", "ms_posix_waitpid")
+@alloc(NoRetain)
+declare function msPosixWaitpid(pid: i32, outStatusPtr: usize): i32;
+
+@external("env", "ms_net_resolve_ipv4")
+@alloc(NoRetain)
+declare function msNetResolveIpv4(hostPtr: usize, hostLen: i32): i64;
+
 // ---------------------------------------------------------------------------
 // Fixed low-memory scratch area (matches `wasi.ms`; below data segment at 1024)
 // ---------------------------------------------------------------------------
@@ -92,9 +171,10 @@ export const SCRATCH_SIZES: usize = 32;
 export const SCRATCH_WIDE: usize = 40;
 export const SCRATCH_RECORD: usize = 64;
 
-// Dedicated NUL-terminated path scratch buffer (addresses 256..767, below data segment at 1024).
-const SCRATCH_PATH: usize = 256;
-const SCRATCH_PATH_MAX: usize = 511;
+// Dedicated NUL-terminated path scratch buffer (addresses 576..1023, safely above
+// arena.ms 512..527, heap.ms 528..543, region.ms 544..547, rc.ms 548..551, and below data segment at 1024).
+const SCRATCH_PATH: usize = 576;
+const SCRATCH_PATH_MAX: usize = 447;
 
 // ---------------------------------------------------------------------------
 // Core types, descriptors, and flags (matches `wasi.ms`)
@@ -159,6 +239,19 @@ const POSIX_SHUT_RD: i32 = 0;
 const POSIX_SHUT_WR: i32 = 1;
 const POSIX_SHUT_RDWR: i32 = 2;
 
+// POSIX poll(2) event bits (Linux values).
+export const POSIX_POLLIN: i32 = 1;
+export const POSIX_POLLOUT: i32 = 4;
+export const POSIX_POLLERR: i32 = 8;
+export const POSIX_POLLHUP: i32 = 16;
+export const POSIX_POLLNVAL: i32 = 32;
+
+// Returns the last captured POSIX `errno` if positive, or `fallback`.
+function lastErrno(fallback: i32): i32 {
+  let e = msPosixErrno();
+  return e if e > 0 else fallback;
+}
+
 // Copies `pathPtr[0..pathLen]` into `SCRATCH_PATH` and appends a NUL byte.
 // Returns 0 on success or `-36` (`-ENAMETOOLONG`) if the path does not fit.
 function stageCStringPath(pathPtr: usize, pathLen: usize): i32 {
@@ -183,7 +276,7 @@ export function writeDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
   let written: usize = 0;
   while (written < len) {
     let n = libcWrite(descriptor, ptr + written, len - written);
-    if (n < 0) return -ERR_EIO;
+    if (n < 0) return -lastErrno(ERR_EIO);
     if (n == 0) break;
     written += n as usize;
   }
@@ -194,13 +287,13 @@ export function writeDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
 export function readDescriptor(descriptor: i32, ptr: usize, len: usize): i32 {
   if (len == 0) return 0;
   let n = libcRead(descriptor, ptr, len);
-  if (n < 0) return -ERR_EIO;
+  if (n < 0) return -lastErrno(ERR_EIO);
   return n as i32;
 }
 
 export function closeDescriptor(descriptor: i32): i32 {
   let r = libcClose(descriptor);
-  return -ERR_EBADF if r < 0 else 0;
+  return -lastErrno(ERR_EBADF) if r < 0 else 0;
 }
 
 // Opens `path` (NUL-terminated into `SCRATCH_PATH` before calling libc `open`).
@@ -216,7 +309,7 @@ export function openPath(pathPtr: usize, pathLen: usize, flags: i32): i32 {
   if ((flags & OpenFlags.Append) != 0) oflags = oflags | POSIX_O_APPEND;
   if ((flags & OpenFlags.Directory) != 0) oflags = oflags | POSIX_O_DIRECTORY;
   let fd = libcOpen(SCRATCH_PATH, oflags, 420);
-  if (fd < 0) return -ERR_ENOENT;
+  if (fd < 0) return -lastErrno(ERR_ENOENT);
   return fd;
 }
 
@@ -228,13 +321,15 @@ export function writeStderr(ptr: usize, len: usize): i32 {
   return writeDescriptor(STDERR_DESCRIPTOR, ptr, len);
 }
 
-// Argument vector access requires the C entry shim (`argc`/`argv`); stubbed for standalone WASM/POSIX linking.
+// Number of program arguments, excluding the program name (`argv[0]`).
 export function countArguments(): i32 {
-  return 0;
+  return msPosixArgsCount();
 }
 
+// Copies argument `index` (0 = first after `argv[0]`) into `outPtr`, NUL-terminated when it fits.
+// Returns the number of bytes copied (excluding the terminator), or 0 if absent.
 export function copyArgument(index: i32, outPtr: usize, maxLen: usize): i32 {
-  return 0;
+  return msPosixArgsGet(index, outPtr, maxLen as i32);
 }
 
 export function exitProcess(code: i32): void {
@@ -248,7 +343,7 @@ export function exitProcess(code: i32): void {
 // Repositions the descriptor. Returns the new absolute offset, or `-errno`.
 export function seekDescriptor(descriptor: i32, offset: i64, whence: i32): i64 {
   let pos = libcLseek(descriptor, offset, whence);
-  if (pos < (0 as i64)) return -(ERR_EINVAL as i64);
+  if (pos < (0 as i64)) return -(lastErrno(ERR_EINVAL) as i64);
   return pos;
 }
 
@@ -256,21 +351,21 @@ export function unlinkPath(pathPtr: usize, pathLen: usize): i32 {
   let stageErr = stageCStringPath(pathPtr, pathLen);
   if (stageErr != 0) return stageErr;
   let r = libcUnlink(SCRATCH_PATH);
-  return -ERR_ENOENT if r < 0 else 0;
+  return -lastErrno(ERR_ENOENT) if r < 0 else 0;
 }
 
 export function makeDirectory(pathPtr: usize, pathLen: usize): i32 {
   let stageErr = stageCStringPath(pathPtr, pathLen);
   if (stageErr != 0) return stageErr;
   let r = libcMkdir(SCRATCH_PATH, 493); // 0o755
-  return -ERR_EIO if r < 0 else 0;
+  return -lastErrno(ERR_EIO) if r < 0 else 0;
 }
 
 export function removeDirectory(pathPtr: usize, pathLen: usize): i32 {
   let stageErr = stageCStringPath(pathPtr, pathLen);
   if (stageErr != 0) return stageErr;
   let r = libcRmdir(SCRATCH_PATH);
-  return -ERR_EIO if r < 0 else 0;
+  return -lastErrno(ERR_EIO) if r < 0 else 0;
 }
 
 // Portable file-kind probe without depending on platform-specific `struct stat` layouts:
@@ -303,9 +398,10 @@ export function openDirectory(pathPtr: usize, pathLen: usize): i32 {
   return openPath(pathPtr, pathLen, OpenFlags.Read | OpenFlags.Directory);
 }
 
-// Raw directory record layouts differ across POSIX kernels (`getdents64` vs `dirent`); not yet bridged.
+// Reads directory records in the 24-byte WASI `dirent` layout via the hosted C23 bridge.
+// Returns total bytes written (0 = EOF) or `-errno`.
 export function readDirectoryRaw(descriptor: i32, bufPtr: usize, bufLen: usize, cookie: i64): i32 {
-  return -ERR_ENOSYS;
+  return msPosixReaddir(descriptor, bufPtr, bufLen as i32, cookie);
 }
 
 // ---------------------------------------------------------------------------
@@ -406,11 +502,49 @@ export function shutdownSocket(socket: i32, how: i32): i32 {
 // Environment PAL functions (matches `wasi-env.ms`)
 // ---------------------------------------------------------------------------
 
-// Reading POSIX `extern char **environ` requires a C runtime bridge function; returns 0 / -1 until linked.
 export function countEnvironmentEntries(): i32 {
-  return 0;
+  return msPosixEnvironCount();
 }
 
 export function copyEnvironmentEntry(index: i32, outPtr: usize, maxLen: usize): i32 {
-  return -1;
+  return msPosixEnvironGet(index, outPtr, maxLen as i32);
+}
+
+// ---------------------------------------------------------------------------
+// Readiness polling, process spawning, and DNS resolution
+// ---------------------------------------------------------------------------
+
+// Polls a single descriptor using `struct pollfd { i32 fd; i16 events; i16 revents; }` at `SCRATCH_RECORD`.
+// `events` uses `POSIX_POLLIN` (1) / `POSIX_POLLOUT` (4).
+// Returns `revents` bitmask on readiness, `0` on timeout, or `-errno` on failure.
+export function pollDescriptor(fd: i32, events: i32, timeoutMs: i32): i32 {
+  let pfd32 = SCRATCH_RECORD as i32*;
+  let pfdBytes = SCRATCH_RECORD as u8*;
+  pfd32[0] = fd;
+  pfdBytes[4] = (events & 255) as u8;
+  pfdBytes[5] = ((events >> 8) & 255) as u8;
+  pfdBytes[6] = 0u8;
+  pfdBytes[7] = 0u8;
+  let r = libcPoll(SCRATCH_RECORD, 1, timeoutMs);
+  if (r < 0) return -lastErrno(ERR_EIO);
+  if (r == 0) return 0;
+  return (pfdBytes[6] as i32) | ((pfdBytes[7] as i32) << 8);
+}
+
+// Spawns executable `pathPtr[0..pathLen]` with `argvCount` contiguous 8-byte `(ptr: u32, len: u32)`
+// linear-memory pairs at `argvPtr`. Returns child PID (`> 0`) or `-errno`.
+export function spawnProcess(pathPtr: usize, pathLen: usize, argvPtr: usize, argvCount: i32): i32 {
+  return msPosixSpawn(pathPtr, pathLen as i32, argvPtr, argvCount);
+}
+
+// Waits for child `pid` and stores normalized exit status at `outStatusPtr` (when non-zero).
+// Returns waited PID (`> 0`) or `-errno`.
+export function waitProcess(pid: i32, outStatusPtr: usize): i32 {
+  return msPosixWaitpid(pid, outStatusPtr);
+}
+
+// Resolves hostname or dotted-quad IPv4 `hostPtr[0..hostLen]`.
+// Returns host-byte-order `u32` in the low 32 bits (`>= 0`) or negative `-errno`.
+export function resolveIpv4(hostPtr: usize, hostLen: usize): i64 {
+  return msNetResolveIpv4(hostPtr, hostLen as i32);
 }

@@ -22,6 +22,27 @@ const RC_FLAG_BUFFERED: i32 = 16;
 const RC_FLAG_CYCLIC: i32 = 32;
 
 const MAX_CYCLE_NODES: i32 = 256;
+// Shared low-memory lock slot for cycle collector tables (above region.ms 544..547, below posix SCRATCH_PATH 576).
+const RC_CYCLE_LOCK_ADDR: usize = 548;
+const RC_SPIN_BACKOFF_MAX: i32 = 64;
+
+function acquireRcLock(): void {
+  let lockPtr = RC_CYCLE_LOCK_ADDR as i32*;
+  if (atomicCas<i32>(lockPtr, 0, 1, 0) == 0) return;
+  let backoff: i32 = 1;
+  while (atomicCas<i32>(lockPtr, 0, 1, 0) != 0) {
+    let i: i32 = 0;
+    while (i < backoff && atomicLoad<i32>(lockPtr, 0) != 0) {
+      i += 1;
+    }
+    if (backoff < RC_SPIN_BACKOFF_MAX) backoff = backoff << 1;
+  }
+}
+
+function releaseRcLock(): void {
+  atomicStore<i32>(RC_CYCLE_LOCK_ADDR as i32*, 0, 0);
+}
+
 let gCyclePtrs: usize = 0;
 let gCycleTracers: usize = 0;
 let gCycleCount: i32 = 0;
@@ -48,8 +69,21 @@ function getRcColor(hdr: usize): i32 {
 }
 
 function setRcColor(hdr: usize, color: i32): void {
-  let f = atomicLoad<i32>((hdr + 8) as i32*, 0);
-  atomicStore<i32>((hdr + 8) as i32*, (f & (~RC_COLOR_MASK)) | color, 0);
+  let flagPtr = (hdr + 8) as i32*;
+  while (true) {
+    let cur = atomicLoad<i32>(flagPtr, 0);
+    let next = (cur & (~RC_COLOR_MASK)) | color;
+    if (cur == next || atomicCas<i32>(flagPtr, cur, next, 0) == cur) return;
+  }
+}
+
+function clearRcFlag(hdr: usize, mask: i32): void {
+  let flagPtr = (hdr + 8) as i32*;
+  while (true) {
+    let cur = atomicLoad<i32>(flagPtr, 0);
+    let next = cur & (~mask);
+    if (cur == next || atomicCas<i32>(flagPtr, cur, next, 0) == cur) return;
+  }
 }
 
 function findCycleTracer(ptr: usize): usize {
@@ -80,8 +114,12 @@ function removeCycleTracer(ptr: usize): void {
 
 export function rcSetCycleTracer(ptr: usize, tracerFn: usize): void {
   if (ptr == 0 || tracerFn == 0) return;
+  acquireRcLock();
   ensureCycleTables();
-  if (gCyclePtrs == 0) return;
+  if (gCyclePtrs == 0) {
+    releaseRcLock();
+    return;
+  }
   let hdr = ptr - RC_HEADER;
   atomicOr<i32>((hdr + 8) as i32*, RC_FLAG_CYCLIC, 0);
   let ptrs = gCyclePtrs as usize*;
@@ -89,6 +127,7 @@ export function rcSetCycleTracer(ptr: usize, tracerFn: usize): void {
   for (let i: i32 = 0; i < gCycleCount; i += 1) {
     if (ptrs[i] == ptr) {
       tracers[i] = tracerFn;
+      releaseRcLock();
       return;
     }
   }
@@ -97,9 +136,11 @@ export function rcSetCycleTracer(ptr: usize, tracerFn: usize): void {
     tracers[gCycleCount] = tracerFn;
     gCycleCount += 1;
   }
+  releaseRcLock();
 }
 
 function rcPossibleRoot(ptr: usize): void {
+  acquireRcLock();
   let hdr = ptr - RC_HEADER;
   if (getRcColor(hdr) != RC_COLOR_PURPLE) {
     setRcColor(hdr, RC_COLOR_PURPLE);
@@ -113,6 +154,7 @@ function rcPossibleRoot(ptr: usize): void {
       }
     }
   }
+  releaseRcLock();
 }
 
 function cycleMarkGray(ptr: usize): void {
@@ -216,7 +258,11 @@ export function rcCycleVisitChild(child: usize): void {
 // Runs Bacon-Rajan 3-phase trial-deletion on buffered cyclic RC candidates.
 // Returns the number of unreachable cyclic objects reclaimed.
 export function rcCollectCycles(): i32 {
-  if (gPurpleCount == 0 || gPurpleRoots == 0) return 0;
+  acquireRcLock();
+  if (gPurpleCount == 0 || gPurpleRoots == 0) {
+    releaseRcLock();
+    return 0;
+  }
   let roots = gPurpleRoots as usize*;
   let n = gPurpleCount;
   gCollectedCount = 0;
@@ -232,8 +278,7 @@ export function rcCollectCycles(): i32 {
       roots[keep] = p;
       keep += 1;
     } else {
-      let f = atomicLoad<i32>((hdr + 8) as i32*, 0);
-      atomicStore<i32>((hdr + 8) as i32*, f & (~RC_FLAG_BUFFERED), 0);
+      clearRcFlag(hdr, RC_FLAG_BUFFERED);
     }
   }
 
@@ -248,8 +293,7 @@ export function rcCollectCycles(): i32 {
     let p = roots[i];
     if (p == 0) continue;
     let hdr = p - RC_HEADER;
-    let f = atomicLoad<i32>((hdr + 8) as i32*, 0);
-    atomicStore<i32>((hdr + 8) as i32*, f & (~RC_FLAG_BUFFERED), 0);
+    clearRcFlag(hdr, RC_FLAG_BUFFERED);
   }
   for (let i: i32 = 0; i < keep; i += 1) {
     let p = roots[i];
@@ -257,7 +301,9 @@ export function rcCollectCycles(): i32 {
     if (p == 0) continue;
     cycleCollectWhite(p);
   }
-  return gCollectedCount;
+  let collected = gCollectedCount;
+  releaseRcLock();
+  return collected;
 }
 
 function invokeRcDtor(dtor: (usize) => void, ptr: usize): void {
@@ -317,7 +363,9 @@ export function rcReuseOrAlloc(oldPtr: usize, bytes: usize, dtorFn: usize): usiz
       ((hdr + 16) as usize*)[0] = dtorFn;
       atomicStore<i32>(strongPtr, 1, 0);
       atomicStore<i32>(weakPtr, 1, 0);
+      acquireRcLock();
       gRcReuseCount += 1;
+      releaseRcLock();
       return oldPtr;
     }
     rcRelease(oldPtr);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Wave S5-StdHost regression tests: IEEE-754 math range, parseF64 subnormals & 0e400,
-// StringView slicing/negative-len guards, Weak<T> copy safety, Heap coalescing/double-free,
+// String slicing/negative-len guards, Weak<T> copy safety, Heap coalescing/double-free,
 // RC+container single-destructor, and introsort robustness.
 import { alloc, allocAligned, arenaInit } from "@modelscript/std/mem/arena";
 import { HeapAllocator } from "@modelscript/std/mem/heap";
@@ -16,7 +16,7 @@ import { Vector } from "@modelscript/std/coll/vector";
 import { HashMap } from "@modelscript/std/coll/hash-map";
 import { sortBy, sortSlice } from "@modelscript/std/coll/sort";
 import { exp, isNaN, sqrt } from "@modelscript/std/core/math";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { parseF64 } from "@modelscript/std/text/parse";
 import { assertEqual, assertFalse, assertNearF64, assertTrue } from "@modelscript/std/test/assert";
 
@@ -67,7 +67,7 @@ export function test_parse_f64_zero_exp_and_subnormal(): i32 {
 
 export function test_string_view_slice_and_guards(): i32 {
   arenaInit(4);
-  let s: StringView = "hello";
+  let s: String = "hello";
   let outOfRange = s.slice(100, 200);
   if (assertEqual(outOfRange.len, 0 as isize) != 0) return 1;
   if (assertTrue((outOfRange.data as usize) == (s.data as usize) + 5usize) != 0) return 2;
@@ -75,7 +75,7 @@ export function test_string_view_slice_and_guards(): i32 {
   let reversed = s.slice(4, 2);
   if (assertEqual(reversed.len, 0 as isize) != 0) return 3;
 
-  let neg = StringView.new(s.data as usize, -5);
+  let neg = String.new(s.data as usize, -5);
   if (assertTrue(neg.equals("")) != 0) return 4;
   if (assertEqual(neg.compare(""), 0) != 0) return 5;
   if (assertTrue(neg.startsWith("")) != 0) return 6;

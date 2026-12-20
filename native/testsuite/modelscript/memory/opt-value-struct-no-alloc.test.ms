@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { alloc, arenaAllocatedBytes, arenaInit } from "@modelscript/std/mem/arena";
 import { cStringLength } from "@modelscript/std/mem/bytes";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { Mat4, NdView2 } from "@modelscript/std/math";
 
 struct Pair {
@@ -9,60 +9,60 @@ struct Pair {
   b: i32;
 }
 
-@no_alloc
-function svLiteral(cstr: u8*): StringView {
-  return StringView { data: cstr, len: cStringLength(cstr as usize) as isize };
+@effects(no_alloc)
+function svLiteral(cstr: u8*): String {
+  return String { data: cstr, len: cStringLength(cstr as usize) as isize };
 }
 
-@no_alloc
-function sv(cstr: u8*): StringView {
-  return StringView.fromCString(cstr as usize);
+@effects(no_alloc)
+function sv(cstr: u8*): String {
+  return String.fromCString(cstr as usize);
 }
 
-@no_alloc
-function maybeStringView(flag: bool, ptr: u8*): StringView? {
+@effects(no_alloc)
+function maybeStringView(flag: bool, ptr: u8*): String? {
   if (!flag) return null;
   let s = svLiteral(ptr);
   return s;
 }
 
-@no_alloc
-function maybeStringViewTernary(flag: bool, a: u8*, b: u8*): StringView? {
+@effects(no_alloc)
+function maybeStringViewTernary(flag: bool, a: u8*, b: u8*): String? {
   let sa = svLiteral(a);
-  let sb: StringView? = svLiteral(b) if flag else null;
+  let sb: String? = svLiteral(b) if flag else null;
   return sb if flag else sa;
 }
 
-@no_alloc
+@effects(no_alloc)
 function maybePair(flag: bool, a: i32, b: i32): Pair? {
   if (!flag) return null;
   return Pair { a: a, b: b };
 }
 
-@no_alloc
+@effects(no_alloc)
 function maybePairLvalue(flag: bool, p: Pair): Pair? {
   if (!flag) return null;
   return p;
 }
 
-@no_alloc
+@effects(no_alloc)
 function maybePairForward(flag: bool, a: i32, b: i32): Pair? {
   let p = maybePair(flag, a, b);
   return p;
 }
 
-@no_alloc
+@effects(no_alloc)
 function maybeMat4Inverse(m: Mat4): Mat4? {
   return m.inverse();
 }
 
-@no_alloc
+@effects(no_alloc)
 function maybeNdView2(data: f64*, rows: isize, cols: isize, ok: bool): NdView2<f64>? {
   if (!ok) return null;
   return NdView2<f64>.fromRowMajor(data, rows, cols);
 }
 
-@no_alloc
+@effects(no_alloc)
 function callStringViewOnce(i: i32): i32 {
   let s = maybeStringView((i & 1) == 0, "hello" as u8*);
   let _clobber = svLiteral("zzzzz" as u8*);
@@ -84,7 +84,7 @@ function callStringViewOnce(i: i32): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function callPairOnce(i: i32): i32 {
   let b0 = arenaAllocatedBytes();
   let p = maybePair((i & 1) == 0, i, i + 10);
@@ -113,7 +113,7 @@ function callPairOnce(i: i32): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function callMat4Once(i: i32, good: Mat4, singular: Mat4): i32 {
   if ((i & 1) == 0) {
     let inv = maybeMat4Inverse(good);
@@ -129,24 +129,24 @@ function callMat4Once(i: i32, good: Mat4, singular: Mat4): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function callStringViewCtorOnce(i: i32): i32 {
   let b0 = arenaAllocatedBytes();
-  let s1 = StringView.fromCString("hello" as usize);
-  let s2 = StringView.fromBytes("world" as u8*, 5);
+  let s1 = String.fromCString("hello" as usize);
+  let s2 = String.fromBytes("world" as u8*, 5);
   if (arenaAllocatedBytes() != b0) return 11;
   if (s1.len != 5 || s1.data[0] != 104u8) return 1;
   if (s2.len != 5 || s2.data[0] != 119u8) return 2;
   if ((i & 1) == 0) {
-    if (!s1.equals(StringView.fromBytes("hello" as u8*, 5))) return 3;
+    if (!s1.equals(String.fromBytes("hello" as u8*, 5))) return 3;
   } else {
-    if (!s2.equals(StringView.fromCString("world" as usize))) return 4;
+    if (!s2.equals(String.fromCString("world" as usize))) return 4;
   }
   if (arenaAllocatedBytes() != b0) return 12;
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function callNdViewOnce(i: i32, buf: f64*): i32 {
   let v = maybeNdView2(buf, 2, 2, (i & 1) == 0);
   if ((i & 1) == 0) {
@@ -172,7 +172,7 @@ export function test_opt_value_struct_no_alloc(): i32 {
   good.set(1, 1, 4.0);
   let singular = Mat4.zero();
 
-  // Warmup / aliasing check with two live StringView? values across clobbering calls.
+  // Warmup / aliasing check with two live String? values across clobbering calls.
   let s1 = maybeStringView(true, "delta" as u8*);
   if (s1 == null) return 10;
   let _z1 = sv("zzzzz" as u8*);

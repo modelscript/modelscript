@@ -4,7 +4,7 @@
 // and lightweight `--debug` error trace frames (`msErrorTraceCount`, `msErrorTraceFramePtr`, `msErrorTraceFrameLen`).
 import { arenaInit } from "@modelscript/std/mem/arena";
 import { Error, ErrorKind } from "@modelscript/std/core/error";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 struct BigClobber {
   a: i64;
@@ -17,10 +17,10 @@ function clobberShadowStack(): BigClobber {
   return BigClobber { a: 0x11111111i64, b: 0x22222222i64, c: 0x33333333i64, d: 0x44444444i64 };
 }
 
-function traceFrameView(idx: i32): StringView {
+function traceFrameView(idx: i32): String {
   let ptr = msErrorTraceFramePtr(idx);
   let len = msErrorTraceFrameLen(idx);
-  return StringView.new(ptr, len as isize);
+  return String.new(ptr, len as isize);
 }
 
 export function test_error_defaults_no_cause(): i32 {

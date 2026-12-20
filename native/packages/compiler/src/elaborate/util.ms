@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import {
   AstNode,
   NodeKind,
@@ -36,7 +36,7 @@ import {
 import { EnumVariantInfo, evalComptimeExpr, findFnByName, findTypeDeclByName, joinMethodName } from "./decls";
 import {} from "./exprs";
 
-function writeElabTempDigits(buf: usize, startPos: i32, id: i32): StringView {
+function writeElabTempDigits(buf: usize, startPos: i32, id: i32): String {
   let pos = startPos;
   let n = id;
   if (n == 0) {
@@ -57,10 +57,10 @@ function writeElabTempDigits(buf: usize, startPos: i32, id: i32): StringView {
     }
   }
   (buf as u8*)[pos] = 0 as u8;
-  return StringView.fromBytes(buf as u8*, pos as isize);
+  return String.fromBytes(buf as u8*, pos as isize);
 }
 
-export function makeElabTempName(prefix0: u8, prefix1: u8, prefix2: u8, id: i32): StringView {
+export function makeElabTempName(prefix0: u8, prefix1: u8, prefix2: u8, id: i32): String {
   let buf = alloc(18);
   (buf as u8*)[0] = '_' as u8;
   (buf as u8*)[1] = prefix0;
@@ -70,7 +70,7 @@ export function makeElabTempName(prefix0: u8, prefix1: u8, prefix2: u8, id: i32)
   return writeElabTempDigits(buf, 5, id);
 }
 
-export function makeElabDoubleTempName(prefix0: u8, prefix1: u8, id: i32): StringView {
+export function makeElabDoubleTempName(prefix0: u8, prefix1: u8, id: i32): String {
   let buf = alloc(16);
   (buf as u8*)[0] = '_' as u8;
   (buf as u8*)[1] = '_' as u8;
@@ -107,7 +107,7 @@ export function makeElabLet(namePtr: usize, nameLen: i32, typeNode: AstNode?, in
   return n;
 }
 
-export function makeElabLetView(name: StringView, typeNode: AstNode?, initExpr: AstNode?, line: i32, col: i32): AstNode {
+export function makeElabLetView(name: String, typeNode: AstNode?, initExpr: AstNode?, line: i32, col: i32): AstNode {
   return makeElabLet(name.data as usize, name.len as i32, typeNode, initExpr, line, col);
 }
 
@@ -119,7 +119,7 @@ export function makeElabPtrTypeNode(innerTypeNode: AstNode?, line: i32, col: i32
 
 export function isElabOptTypeNode(typeNode: AstNode?): bool {
   if (typeNode == null) return false;
-  return typeNode.kind == NodeKind.TypeNamed && typeNode.hasName(StringView.fromCString("opt" as usize));
+  return typeNode.kind == NodeKind.TypeNamed && typeNode.hasName(String.fromCString("opt" as usize));
 }
 
 export function unwrapElabOptTypeNode(typeNode: AstNode?): AstNode? {
@@ -127,7 +127,7 @@ export function unwrapElabOptTypeNode(typeNode: AstNode?): AstNode? {
   let steps = 0;
   while (cur != null && steps < 8) {
     let fc = cur.firstChild;
-    if (cur.kind == NodeKind.TypeNamed && fc != null && cur.hasName(StringView.fromCString("opt" as usize))) {
+    if (cur.kind == NodeKind.TypeNamed && fc != null && cur.hasName(String.fromCString("opt" as usize))) {
       cur = fc;
       steps += 1;
       continue;
@@ -139,22 +139,22 @@ export function unwrapElabOptTypeNode(typeNode: AstNode?): AstNode? {
 
 export function isElabFnTypeNode(typeNode: AstNode?): bool {
   if (typeNode == null) return false;
-  return typeNode.kind == NodeKind.TypeNamed && typeNode.hasName(StringView.fromCString("Fn" as usize));
+  return typeNode.kind == NodeKind.TypeNamed && typeNode.hasName(String.fromCString("Fn" as usize));
 }
 
 export function isElabVoidTypeNode(typeNode: AstNode?): bool {
   if (typeNode == null) return true;
-  return typeNode.kind == NodeKind.TypeNamed && typeNode.hasName(StringView.fromCString("void" as usize));
+  return typeNode.kind == NodeKind.TypeNamed && typeNode.hasName(String.fromCString("void" as usize));
 }
 
 export function isElabF64TypeNode(typeNode: AstNode?): bool {
   if (typeNode == null) return false;
-  return typeNode.kind == NodeKind.TypeNamed && typeNode.hasName(StringView.fromCString("f64" as usize));
+  return typeNode.kind == NodeKind.TypeNamed && typeNode.hasName(String.fromCString("f64" as usize));
 }
 
 export function isElabF32TypeNode(typeNode: AstNode?): bool {
   if (typeNode == null) return false;
-  return typeNode.kind == NodeKind.TypeNamed && typeNode.hasName(StringView.fromCString("f32" as usize));
+  return typeNode.kind == NodeKind.TypeNamed && typeNode.hasName(String.fromCString("f32" as usize));
 }
 
 export function makeElabFnTypeNode(paramHead: AstNode?, retTyNode: AstNode?, line: i32, col: i32): AstNode {
@@ -191,7 +191,7 @@ export function unwrapElabPtrOrOptType(typeNode: AstNode?): AstNode? {
   while (cur != null && steps < 8) {
     let fc = cur.firstChild;
     if (cur.kind == NodeKind.TypeNamed && fc != null &&
-        (cur.hasName(StringView.fromCString("ptr" as usize)) || cur.hasName(StringView.fromCString("opt" as usize)))) {
+        (cur.hasName(String.fromCString("ptr" as usize)) || cur.hasName(String.fromCString("opt" as usize)))) {
       cur = fc;
       steps += 1;
       continue;
@@ -213,7 +213,7 @@ export function isLikelyFloatExpr(expr: AstNode?): bool {
   if (expr.kind == NodeKind.Float) return true;
   let tn = expr.typeNode;
   if (expr.kind == NodeKind.Cast && tn != null) {
-    if (tn.hasName(StringView.fromCString("f64" as usize))) {
+    if (tn.hasName(String.fromCString("f64" as usize))) {
       return true;
     }
   }
@@ -223,18 +223,18 @@ export function isLikelyFloatExpr(expr: AstNode?): bool {
 }
 
 // Returns 1=sum, 2=count, 3=min, 4=max, 5=any, 6=all, 0=none
-export function matchCompReductionKind(name: StringView): i32 {
-  if (name.equals(StringView.fromCString("sum" as usize))) return 1;
-  if (name.equals(StringView.fromCString("count" as usize))) return 2;
-  if (name.equals(StringView.fromCString("min" as usize))) return 3;
-  if (name.equals(StringView.fromCString("max" as usize))) return 4;
-  if (name.equals(StringView.fromCString("any" as usize))) return 5;
-  if (name.equals(StringView.fromCString("all" as usize))) return 6;
+export function matchCompReductionKind(name: String): i32 {
+  if (name.equals(String.fromCString("sum" as usize))) return 1;
+  if (name.equals(String.fromCString("count" as usize))) return 2;
+  if (name.equals(String.fromCString("min" as usize))) return 3;
+  if (name.equals(String.fromCString("max" as usize))) return 4;
+  if (name.equals(String.fromCString("any" as usize))) return 5;
+  if (name.equals(String.fromCString("all" as usize))) return 6;
   return 0;
 }
 
 export function buildRangeLoopCmp(
-  varName: StringView,
+  varName: String,
   loExpr: AstNode?,
   hiExpr: AstNode?,
   inclusive: bool,
@@ -266,7 +266,7 @@ export function buildRangeLoopCmp(
 }
 
 export function buildRangeLoop(
-  varName: StringView,
+  varName: String,
   loExpr: AstNode?,
   hiExpr: AstNode?,
   condExpr: AstNode?,
@@ -341,7 +341,7 @@ class CaptureBound {
   next: CaptureBound?;
 }
 
-function isNameInParams(name: StringView, paramHead: AstNode?): bool {
+function isNameInParams(name: String, paramHead: AstNode?): bool {
   let p = paramHead;
   while (p != null) {
     if (p.hasName(name)) return true;
@@ -350,16 +350,16 @@ function isNameInParams(name: StringView, paramHead: AstNode?): bool {
   return false;
 }
 
-function isNameInCaptureBound(name: StringView, boundHead: CaptureBound?): bool {
+function isNameInCaptureBound(name: String, boundHead: CaptureBound?): bool {
   let cur = boundHead;
   while (cur != null) {
-    if (name.equals(StringView.new(cur.namePtr, cur.nameLen as isize))) return true;
+    if (name.equals(String.new(cur.namePtr, cur.nameLen as isize))) return true;
     cur = cur.next;
   }
   return false;
 }
 
-function pushCaptureBound(name: StringView, head: CaptureBound?): CaptureBound? {
+function pushCaptureBound(name: String, head: CaptureBound?): CaptureBound? {
   if (name.isEmpty() || (name.data as usize) == 0) return head;
   let b = CaptureBound {
     namePtr: name.data as usize,
@@ -398,7 +398,7 @@ export class Elaborator {
     return tid;
   }
 
-  recordElabPrefix(pfx: StringView, uri: StringView): void {
+  recordElabPrefix(pfx: String, uri: String): void {
     let p = PrefixBinding {
       pfxPtr: pfx.data as usize,
       pfxLen: pfx.len as i32,
@@ -409,38 +409,38 @@ export class Elaborator {
     this.prefixHead = p;
   }
 
-  resolveElabPrefixUri(pfx: StringView, loc: StringView): StringView {
+  resolveElabPrefixUri(pfx: String, loc: String): String {
     let cur = this.prefixHead;
     let locLen = loc.len as i32;
     while (cur != null) {
-      if (pfx.equals(StringView.new(cur.pfxPtr, cur.pfxLen as isize))) {
+      if (pfx.equals(String.new(cur.pfxPtr, cur.pfxLen as isize))) {
         let total = cur.uriLen + locLen;
         let buf = alloc(total + 1);
         copyBytes(buf, cur.uriPtr, cur.uriLen as usize);
         copyBytes(buf + (cur.uriLen as usize), loc.data as usize, locLen as usize);
         (buf as u8*)[total] = 0 as u8;
-        return StringView.fromBytes(buf as u8*, total as isize);
+        return String.fromBytes(buf as u8*, total as isize);
       }
       cur = cur.next;
     }
-    return StringView.new(0, 0);
+    return String.new(0, 0);
   }
 
-  findElabLam(name: StringView): LambdaBinding? {
+  findElabLam(name: String): LambdaBinding? {
     let cur = this.lamHead;
     while (cur != null) {
-      if (name.equals(StringView.new(cur.varPtr, cur.varLen as isize))) return cur;
+      if (name.equals(String.new(cur.varPtr, cur.varLen as isize))) return cur;
       cur = cur.next;
     }
     return null;
   }
 
-  invalidateElabLam(name: StringView): void {
+  invalidateElabLam(name: String): void {
     let prev: LambdaBinding? = null;
     let cur = this.lamHead;
     while (cur != null) {
       let nxt = cur.next;
-      if (name.equals(StringView.new(cur.varPtr, cur.varLen as isize))) {
+      if (name.equals(String.new(cur.varPtr, cur.varLen as isize))) {
         if (prev == null) this.lamHead = nxt;
         else prev.next = nxt;
       } else {
@@ -450,28 +450,28 @@ export class Elaborator {
     }
   }
 
-  findElabLocal(name: StringView): ElaborationLocal? {
+  findElabLocal(name: String): ElaborationLocal? {
     let cur = this.localHead;
     while (cur != null) {
-      if (name.equals(StringView.new(cur.varPtr, cur.varLen as isize))) return cur;
+      if (name.equals(String.new(cur.varPtr, cur.varLen as isize))) return cur;
       cur = cur.next;
     }
     return null;
   }
 
-  findElabLocalType(name: StringView): i32 {
+  findElabLocalType(name: String): i32 {
     let lp = this.findElabLocal(name);
     if (lp != null) return lp.typeKind;
     return -1;
   }
 
-  findElabLocalArrLen(name: StringView): i32 {
+  findElabLocalArrLen(name: String): i32 {
     let lp = this.findElabLocal(name);
     if (lp != null) return lp.arrLen;
     return 0;
   }
 
-  resolveElabLocalCallRetType(name: StringView): AstNode? {
+  resolveElabLocalCallRetType(name: String): AstNode? {
     let loc = this.findElabLocal(name);
     if (loc != null) {
       let ltn = unwrapElabOptTypeNode(loc.typeNode);
@@ -531,7 +531,7 @@ export class Elaborator {
       return makeElabU8PtrType(line, col);
     }
     if (expr.kind == NodeKind.Template) {
-      return makeType("StringView" as usize, 10, line, col);
+      return makeType("String" as usize, 6, line, col);
     }
     if (expr.kind == NodeKind.Null) {
       return makeType("usize" as usize, 5, line, col);
@@ -605,7 +605,7 @@ export class Elaborator {
         if (
           at.kind == NodeKind.TypeNamed &&
           atc != null &&
-          (at.hasName(StringView.fromCString("ptr" as usize)) || at.hasName(StringView.fromCString("Slice" as usize)))
+          (at.hasName(String.fromCString("ptr" as usize)) || at.hasName(String.fromCString("Slice" as usize)))
         ) {
           return cloneAstSubstIdent(atc, 0, 0, 0, 0);
         }
@@ -687,7 +687,7 @@ export class Elaborator {
         let pt = this.inferTypeNodeFromExprDepth(el, depth + 1);
         if (pt != null) {
           let ptc = pt.firstChild;
-          if (pt.kind == NodeKind.TypeNamed && pt.hasName(StringView.fromCString("ptr" as usize)) && ptc != null) {
+          if (pt.kind == NodeKind.TypeNamed && pt.hasName(String.fromCString("ptr" as usize)) && ptc != null) {
             return cloneAstSubstIdent(ptc, 0, 0, 0, 0);
           }
         }
@@ -704,8 +704,8 @@ export class Elaborator {
       }
       let lt = this.inferTypeNodeFromExprDepth(el, depth + 1);
       let rt = this.inferTypeNodeFromExprDepth(er, depth + 1);
-      if (lt != null && lt.hasName(StringView.fromCString("f64" as usize))) return lt;
-      if (rt != null && rt.hasName(StringView.fromCString("f64" as usize))) return rt;
+      if (lt != null && lt.hasName(String.fromCString("f64" as usize))) return lt;
+      if (rt != null && rt.hasName(String.fromCString("f64" as usize))) return rt;
       return lt if lt != null else rt;
     }
     if (expr.kind == NodeKind.Coalesce && er != null) {
@@ -747,14 +747,14 @@ export class Elaborator {
   inferTypeKindFromAst(typeNode: AstNode?, initExpr: AstNode?): i32 {
     if (typeNode != null) {
       let tv = typeNode.nameView();
-      if (tv.startsWith(StringView.fromCString("_Tup_" as usize))) return 4;
-      if (tv.equals(StringView.fromCString("Tuple" as usize))) return 4;
-      if (tv.equals(StringView.fromCString("MsValue" as usize))) return 3;
-      if (tv.equals(StringView.fromCString("f64" as usize))) return 1;
-      if (tv.equals(StringView.fromCString("str" as usize))) return 2;
+      if (tv.startsWith(String.fromCString("_Tup_" as usize))) return 4;
+      if (tv.equals(String.fromCString("Tuple" as usize))) return 4;
+      if (tv.equals(String.fromCString("MsValue" as usize))) return 3;
+      if (tv.equals(String.fromCString("f64" as usize))) return 1;
+      if (tv.equals(String.fromCString("str" as usize))) return 2;
       let fc = typeNode.firstChild;
-      if (tv.equals(StringView.fromCString("ptr" as usize)) && fc != null) {
-        if (fc.hasName(StringView.fromCString("u8" as usize))) return 2; // u8*
+      if (tv.equals(String.fromCString("ptr" as usize)) && fc != null) {
+        if (fc.hasName(String.fromCString("u8" as usize))) return 2; // u8*
       }
     }
     if (initExpr != null) {
@@ -778,7 +778,7 @@ export class Elaborator {
       }
       let rl = initExpr.left;
       if (initExpr.kind == NodeKind.RecordLit && rl != null) {
-        if (rl.nameView().startsWith(StringView.fromCString("_Tup_" as usize))) return 4;
+        if (rl.nameView().startsWith(String.fromCString("_Tup_" as usize))) return 4;
       }
       if (initExpr.kind == NodeKind.Call && rl != null) {
         if (rl.kind == NodeKind.Ident) {
@@ -804,7 +804,7 @@ export class Elaborator {
     return 0;
   }
 
-  recordElabLocal(name: StringView, typeNode: AstNode?, initExpr: AstNode?): void {
+  recordElabLocal(name: String, typeNode: AstNode?, initExpr: AstNode?): void {
     if ((name.data as usize) == 0 || name.isEmpty()) return;
     let tk = this.inferTypeKindFromAst(typeNode, initExpr);
     let alen = this.inferElabArrLen(initExpr);
@@ -865,7 +865,7 @@ export function makeElabCast(expr: AstNode?, typeNode: AstNode?, line: i32, col:
   return c;
 }
 
-export function makeElabCall1(fnName: StringView, arg0: AstNode?, line: i32, col: i32): AstNode {
+export function makeElabCall1(fnName: String, arg0: AstNode?, line: i32, col: i32): AstNode {
   let c = newNode(NodeKind.Call, line, col);
   c.left = makeIdentView(fnName, line, col);
   appendChild(c, arg0);
@@ -907,7 +907,7 @@ export extend Elaborator {
       appendChild(hoistBlk, makeElabLetView(feName, makeElabI64PtrType(n.line, n.col), makeElabCast(n.left, makeElabI64PtrType(n.line, n.col), n.line, n.col), n.line, n.col));
     }
     let cfBytes = makeInt((1 + argumentCount) * 8, n.line, n.col);
-    appendChild(hoistBlk, makeElabLetView(cfName, makeElabI64PtrType(n.line, n.col), makeElabCast(makeElabCall1(StringView.fromCString("__stackAlloc" as usize), cfBytes, n.line, n.col), makeElabI64PtrType(n.line, n.col), n.line, n.col), n.line, n.col));
+    appendChild(hoistBlk, makeElabLetView(cfName, makeElabI64PtrType(n.line, n.col), makeElabCast(makeElabCall1(String.fromCString("__stackAlloc" as usize), cfBytes, n.line, n.col), makeElabI64PtrType(n.line, n.col), n.line, n.col), n.line, n.col));
     appendChild(hoistBlk, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdx(cfName, makeInt(0, n.line, n.col), n.line, n.col), makeElabCast(makeElabCast(makeIdentView(feName, n.line, n.col), makeElabUsizeType(n.line, n.col), n.line, n.col), makeElabI64Type(n.line, n.col), n.line, n.col), n.line, n.col), n.line, n.col));
 
     ac = n.firstChild;
@@ -949,7 +949,7 @@ export extend Elaborator {
 
     if (hasFnSig && origCalleeTy != null) {
       let ciCall = newNode(NodeKind.Call, n.line, n.col);
-      ciCall.left = makeIdentView(StringView.fromCString("callIndirect1" as usize), n.line, n.col);
+      ciCall.left = makeIdentView(String.fromCString("callIndirect1" as usize), n.line, n.col);
       ciCall.typeNode = cloneAstSubstIdent(origCalleeTy, 0, 0, 0, 0);
       ciCall.intVal = argumentCount;
       appendChild(ciCall, makeElabCast(makeElabIdx(feName, makeInt(0, n.line, n.col), n.line, n.col), makeElabUsizeType(n.line, n.col), n.line, n.col));
@@ -991,7 +991,7 @@ export extend Elaborator {
       return;
     }
 
-    n.left = makeIdentView(StringView.fromCString("callIndirect1" as usize), n.line, n.col);
+    n.left = makeIdentView(String.fromCString("callIndirect1" as usize), n.line, n.col);
     n.firstChild = null;
     appendChild(n, makeElabCast(makeElabIdx(feName, makeInt(0, n.line, n.col), n.line, n.col), makeElabUsizeType(n.line, n.col), n.line, n.col));
     appendChild(n, makeElabCast(makeIdentView(cfName, n.line, n.col), makeElabUsizeType(n.line, n.col), n.line, n.col));
@@ -1018,7 +1018,7 @@ export function makeElabAssign(op: i32, lhs: AstNode?, rhs: AstNode?, line: i32,
   return a;
 }
 
-export function makeElabIdx(arrName: StringView, idxExpr: AstNode?, line: i32, col: i32): AstNode {
+export function makeElabIdx(arrName: String, idxExpr: AstNode?, line: i32, col: i32): AstNode {
   let ix = newNode(NodeKind.Index, line, col);
   ix.left = makeIdentView(arrName, line, col);
   ix.right = idxExpr;
@@ -1060,7 +1060,7 @@ export function cloneAstSubstIdent(node: AstNode?, oldPtr: usize, oldLen: i32, n
 
 export function cloneAstSubstGroup(
   node: AstNode?,
-  gName: StringView,
+  gName: String,
   keyExpr: AstNode?,
   cntExpr: AstNode?,
   sumExpr: AstNode?,
@@ -1071,22 +1071,22 @@ export function cloneAstSubstGroup(
   let sl = node.left;
   if (node.kind == NodeKind.Member && sl != null && sl.kind == NodeKind.Ident) {
     if (sl.hasName(gName)) {
-      if (node.hasName(StringView.fromCString("key" as usize))) {
+      if (node.hasName(String.fromCString("key" as usize))) {
         return cloneAstSubstIdent(keyExpr, 0, 0, 0, 0);
       }
-      if (node.hasName(StringView.fromCString("count" as usize))) {
+      if (node.hasName(String.fromCString("count" as usize))) {
         return cloneAstSubstIdent(cntExpr, 0, 0, 0, 0);
       }
-      if (node.hasName(StringView.fromCString("sum" as usize))) {
+      if (node.hasName(String.fromCString("sum" as usize))) {
         return cloneAstSubstIdent(sumExpr, 0, 0, 0, 0);
       }
-      if (node.hasName(StringView.fromCString("min" as usize))) {
+      if (node.hasName(String.fromCString("min" as usize))) {
         return cloneAstSubstIdent(minExpr, 0, 0, 0, 0);
       }
-      if (node.hasName(StringView.fromCString("max" as usize))) {
+      if (node.hasName(String.fromCString("max" as usize))) {
         return cloneAstSubstIdent(maxExpr, 0, 0, 0, 0);
       }
-      if (node.hasName(StringView.fromCString("avg" as usize))) {
+      if (node.hasName(String.fromCString("avg" as usize))) {
         return makeElabBin(
           TK_SLASH,
           cloneAstSubstIdent(sumExpr, 0, 0, 0, 0),
@@ -1122,14 +1122,14 @@ function pushCaptureBoundList(first: AstNode?, head: CaptureBound?): CaptureBoun
   return b;
 }
 
-export function matchElabBufCounterName(bufName: StringView): StringView {
+export function matchElabBufCounterName(bufName: String): String {
   let bufPtr = bufName.data as usize;
   let bufLen = bufName.len as i32;
   if (bufLen < 6 || (bufPtr as u8*)[0] != '_' || (bufPtr as u8*)[2] != 'b' || (bufPtr as u8*)[3] != 'f' || (bufPtr as u8*)[4] != '_') {
-    return StringView.new(0, 0);
+    return String.new(0, 0);
   }
   let p1 = (bufPtr as u8*)[1];
-  if (p1 != 'q' && p1 != 'g' && p1 != 'c' && p1 != 'p') return StringView.new(0, 0);
+  if (p1 != 'q' && p1 != 'g' && p1 != 'c' && p1 != 'p') return String.new(0, 0);
   let outPtr = alloc(32) as u8*;
   outPtr[0] = '_' as u8;
   outPtr[1] = p1;
@@ -1147,7 +1147,7 @@ export function matchElabBufCounterName(bufName: StringView): StringView {
     outPtr[i] = (bufPtr as u8*)[i];
   }
   let outLen = bufLen if bufLen < 31 else 31;
-  return StringView.fromBytes(outPtr, outLen as isize);
+  return String.fromBytes(outPtr, outLen as isize);
 }
 
 export function isFilterPredExpr(expr: AstNode?): bool {
@@ -1166,10 +1166,10 @@ export function isFilterPredExpr(expr: AstNode?): bool {
   return false;
 }
 
-export function matchStreamTermKind(name: StringView): i32 {
+export function matchStreamTermKind(name: String): i32 {
   let r = matchCompReductionKind(name);
   if (r != 0) return r;
-  if (name.equals(StringView.fromCString("toVec" as usize))) {
+  if (name.equals(String.fromCString("toVec" as usize))) {
     return 7;
   }
   return 0;
@@ -1306,7 +1306,7 @@ export extend Elaborator {
   }
 
   buildIterLoop(
-    varName: StringView,
+    varName: String,
     iter: AstNode?,
     condExpr: AstNode?,
     bodyStmt: AstNode?,
@@ -1396,7 +1396,7 @@ export extend Elaborator {
     let valExpr: AstNode? = null;
     if (isPow) {
       let cp = newNode(NodeKind.Call, n.line, n.col);
-      cp.left = makeIdentView(StringView.fromCString("__pow" as usize), n.line, n.col);
+      cp.left = makeIdentView(String.fromCString("__pow" as usize), n.line, n.col);
       appendChild(cp, lhsEl);
       appendChild(cp, rhsEl);
       this.lowerExprInStmt(cp, hoistBlk);

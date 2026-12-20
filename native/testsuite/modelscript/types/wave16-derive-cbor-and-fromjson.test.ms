@@ -6,7 +6,7 @@
 // invalid/missing JSON fields.
 import { arenaInit } from "@modelscript/std/mem/arena";
 import { Error, ErrorKind } from "@modelscript/std/core/error";
-import { ByteBuffer, StringView } from "@modelscript/std/text";
+import { ByteBuffer, String } from "@modelscript/std/text";
 import { parseJson, JsonValue } from "@modelscript/std/json";
 import { CborReader, CborKind } from "@modelscript/std/data/cbor";
 
@@ -21,20 +21,20 @@ struct Point {
 struct Segment {
   start: Point;
   end: Point;
-  label: StringView;
+  label: String;
   weight: u64;
 }
 
 @derive(Eq, Json, FromJson, Cbor)
 class Config {
-  name: StringView;
+  name: String;
   enabled: bool;
   retries: i32;
   timeout: f64;
   port: i32?;
   origin: Point;
 
-  constructor(name: StringView, enabled: bool, retries: i32, timeout: f64, port: i32?, origin: Point) {
+  constructor(name: String, enabled: bool, retries: i32, timeout: f64, port: i32?, origin: Point) {
     this.name = name;
     this.enabled = enabled;
     this.retries = retries;
@@ -70,17 +70,17 @@ struct CustomCodec {
   }
 }
 
-function parsePointHelper(raw: StringView): Point throws Error {
+function parsePointHelper(raw: String): Point throws Error {
   let parsed = parseJson(raw);
   return Point.fromJson(parsed);
 }
 
-function parseSegmentHelper(raw: StringView): Segment throws Error {
+function parseSegmentHelper(raw: String): Segment throws Error {
   let parsed = parseJson(raw);
   return Segment.fromJson(parsed);
 }
 
-function parseConfigHelper(raw: StringView): Config throws Error {
+function parseConfigHelper(raw: String): Config throws Error {
   let parsed = parseJson(raw);
   return Config.fromJson(parsed);
 }

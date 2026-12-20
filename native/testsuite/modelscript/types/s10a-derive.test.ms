@@ -5,7 +5,7 @@
 import { arenaInit } from "@modelscript/std/mem/arena";
 import { Eq, Display } from "@modelscript/std/core/ops";
 import { HashMap } from "@modelscript/std/coll/hash-map";
-import { ByteBuffer, String, StringView } from "@modelscript/std/text";
+import { ByteBuffer, String, String } from "@modelscript/std/text";
 
 @derive(Eq, Hash, Display, Clone)
 struct Point {
@@ -56,7 +56,7 @@ struct CustomDisplay {
 enum Cmd {
   Stop,
   Move(dx: i32, dy: i32),
-  Label(msg: StringView),
+  Label(msg: String),
   Scale(f64),
 }
 

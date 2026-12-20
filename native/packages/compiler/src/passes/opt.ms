@@ -12,7 +12,7 @@
 //   - Pass C scans remaining identifier reads and removes unused pure `Let` bindings.
 import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import {
   AstNode,
   DECL_FLAG_DECLARE,
@@ -22,7 +22,7 @@ import {
   makeMember,
   NodeKind,
 } from "../ir/ast";
-import { TY_F32 } from "../ir/types";
+import { TY_F32, TY_U32, TY_U64, TY_USIZE } from "../ir/types";
 import {
   TK_AMP,
   TK_ANDAND,
@@ -214,7 +214,7 @@ function isPureGvnHint(h: i32): bool {
 function isEligibleI64TypeNode(ty: AstNode?): bool {
   if (ty == null || ty.kind != NodeKind.TypeNamed) return false;
   if (ty.op != 0 || ty.firstChild != null || ty.right != null) return false;
-  return ty.hasName(StringView.fromCString("i64" as usize));
+  return ty.hasName(String.fromCString("i64" as usize));
 }
 
 function isCseOp(op: i32): bool {
@@ -392,7 +392,7 @@ function isPureExpr(n: AstNode?, depth: i32): bool {
   return false;
 }
 
-function isSimpleNamedType(ty: AstNode?, expected: StringView): bool {
+function isSimpleNamedType(ty: AstNode?, expected: String): bool {
   if (ty == null) return true;
   if (ty.kind != NodeKind.TypeNamed) return false;
   if (ty.op != 0 || ty.firstChild != null || ty.right != null) return false;
@@ -400,31 +400,31 @@ function isSimpleNamedType(ty: AstNode?, expected: StringView): bool {
 }
 
 function isEligibleIntTypeNode(ty: AstNode?): bool {
-  return isSimpleNamedType(ty, StringView.fromCString("i32" as usize));
+  return isSimpleNamedType(ty, String.fromCString("i32" as usize));
 }
 
 function isEligibleBoolTypeNode(ty: AstNode?): bool {
-  return isSimpleNamedType(ty, StringView.fromCString("bool" as usize));
+  return isSimpleNamedType(ty, String.fromCString("bool" as usize));
 }
 
 function isEligibleFloat64TypeNode(ty: AstNode?): bool {
-  return isSimpleNamedType(ty, StringView.fromCString("f64" as usize));
+  return isSimpleNamedType(ty, String.fromCString("f64" as usize));
 }
 
 function isTypeNodeNullableOrPtr(ty: AstNode?): bool {
   if (ty == null || ty.kind != NodeKind.TypeNamed) return false;
   return (
-    ty.hasName(StringView.fromCString("opt" as usize)) ||
-    ty.hasName(StringView.fromCString("ptr" as usize)) ||
-    ty.hasName(StringView.fromCString("__union" as usize))
+    ty.hasName(String.fromCString("opt" as usize)) ||
+    ty.hasName(String.fromCString("ptr" as usize)) ||
+    ty.hasName(String.fromCString("__union" as usize))
   );
 }
 
 function isTypeNodeSliceOrArray(ty: AstNode?): bool {
   if (ty == null || ty.kind != NodeKind.TypeNamed) return false;
   return (
-    ty.hasName(StringView.fromCString("Slice" as usize)) ||
-    ty.hasName(StringView.fromCString("__array" as usize))
+    ty.hasName(String.fromCString("Slice" as usize)) ||
+    ty.hasName(String.fromCString("__array" as usize))
   );
 }
 
@@ -433,23 +433,23 @@ function inferTypeHintFromTypeNode(ty: AstNode?): i32 {
   if (ty.kind != NodeKind.TypeNamed || ty.op != 0 || ty.firstChild != null || ty.right != null) {
     return HINT_OTHER;
   }
-  if (ty.hasName(StringView.fromCString("i32" as usize))) return HINT_I32;
-  if (ty.hasName(StringView.fromCString("i64" as usize))) return HINT_I64;
+  if (ty.hasName(String.fromCString("i32" as usize))) return HINT_I32;
+  if (ty.hasName(String.fromCString("i64" as usize))) return HINT_I64;
   if (
-    ty.hasName(StringView.fromCString("u32" as usize)) ||
-    ty.hasName(StringView.fromCString("u64" as usize)) ||
-    ty.hasName(StringView.fromCString("u8" as usize)) ||
-    ty.hasName(StringView.fromCString("i8" as usize)) ||
-    ty.hasName(StringView.fromCString("i16" as usize)) ||
-    ty.hasName(StringView.fromCString("u16" as usize)) ||
-    ty.hasName(StringView.fromCString("isize" as usize)) ||
-    ty.hasName(StringView.fromCString("usize" as usize))
+    ty.hasName(String.fromCString("u32" as usize)) ||
+    ty.hasName(String.fromCString("u64" as usize)) ||
+    ty.hasName(String.fromCString("u8" as usize)) ||
+    ty.hasName(String.fromCString("i8" as usize)) ||
+    ty.hasName(String.fromCString("i16" as usize)) ||
+    ty.hasName(String.fromCString("u16" as usize)) ||
+    ty.hasName(String.fromCString("isize" as usize)) ||
+    ty.hasName(String.fromCString("usize" as usize))
   ) {
     return HINT_INT;
   }
-  if (ty.hasName(StringView.fromCString("f64" as usize))) return HINT_FLOAT;
-  if (ty.hasName(StringView.fromCString("f32" as usize))) return HINT_F32;
-  if (ty.hasName(StringView.fromCString("bool" as usize))) return HINT_BOOL;
+  if (ty.hasName(String.fromCString("f64" as usize))) return HINT_FLOAT;
+  if (ty.hasName(String.fromCString("f32" as usize))) return HINT_F32;
+  if (ty.hasName(String.fromCString("bool" as usize))) return HINT_BOOL;
   return HINT_OTHER;
 }
 
@@ -458,9 +458,9 @@ function isConstInt32TypeNode(ty: AstNode?): bool {
     return false;
   }
   return (
-    ty.hasName(StringView.fromCString("isize" as usize)) ||
-    ty.hasName(StringView.fromCString("usize" as usize)) ||
-    ty.hasName(StringView.fromCString("u32" as usize))
+    ty.hasName(String.fromCString("isize" as usize)) ||
+    ty.hasName(String.fromCString("usize" as usize)) ||
+    ty.hasName(String.fromCString("u32" as usize))
   );
 }
 
@@ -2669,8 +2669,8 @@ class OptPass {
     return true;
   }
 
-  private makeLicmTempName(): StringView {
-    let pView = StringView.fromCString("__ms_licm_" as usize);
+  private makeLicmTempName(): String {
+    let pView = String.fromCString("__ms_licm_" as usize);
     let pBytes = pView.data as u8*;
     let pLen = pView.len as i32;
     while (true) {
@@ -2710,7 +2710,7 @@ class OptPass {
         !this.hasIdentInList(this.paramHead, namePtr, total) &&
         this.countNameDeclsInAst(this.curFnBody, namePtr, total, 0) == 0
       ) {
-        return StringView.new(namePtr, total as isize);
+        return String.new(namePtr, total as isize);
       }
     }
   }
@@ -3411,38 +3411,18 @@ class OptPass {
     }
 
     // Form 2: `i < (len - c)` (`maxOff = c`) or `i <= (len - c)` (`maxOff = c - 1`).
+    // Guard against unsigned `len - c` underflow (e.g. `len == 0` when `len` is u32/usize/u64).
     if (this.isIdentName(lhs, idxPtr, idxLen) && rhs.kind == NodeKind.Binary && rhs.op == TK_MINUS) {
       let rr = rhs.right;
-      if (rr != null && isConstI32(rr)) {
+      let rl = rhs.left;
+      let rlTy = rl.resolvedType if rl != null else 0;
+      let rlUnsigned = rlTy == TY_U32 || rlTy == TY_USIZE || rlTy == TY_U64;
+      if (rr != null && isConstI32(rr) && !rlUnsigned) {
         let c = rr.intVal;
-        if (op == TK_LT && c >= 0 && c <= BCE_MAX_CONST_OFF) {
-          let b = this.resolveLenExpr(rhs.left, lenAliases);
+        if (op == TK_LT && c == 0) {
+          let b = this.resolveLenExpr(rl, lenAliases);
           if (b != null) {
-            b.maxOff = c;
-            b.next = acc;
-            return b;
-          }
-        } else if (op == TK_LTE && c >= 1 && c <= BCE_MAX_CONST_OFF) {
-          let b = this.resolveLenExpr(rhs.left, lenAliases);
-          if (b != null) {
-            b.maxOff = c - 1;
-            b.next = acc;
-            return b;
-          }
-        }
-      }
-    }
-
-    // Form 3: `i <= (len + (-c))` is already folded to `len - c`; handle `(i + c) <= len - d` if needed.
-    if (op == TK_LTE && this.matchIndexPlusOffset(lhs, idxPtr, idxLen) && rhs.kind == NodeKind.Binary && rhs.op == TK_MINUS) {
-      let rr = rhs.right;
-      if (rr != null && isConstI32(rr)) {
-        let lhsOff = this.tmpBceOff;
-        let d = rr.intVal;
-        if (lhsOff >= 0 && lhsOff <= BCE_MAX_CONST_OFF && d >= 1 && d <= BCE_MAX_CONST_OFF) {
-          let b = this.resolveLenExpr(rhs.left, lenAliases);
-          if (b != null) {
-            b.maxOff = lhsOff + d - 1;
+            b.maxOff = 0;
             b.next = acc;
             return b;
           }
@@ -3488,7 +3468,8 @@ class OptPass {
     if (k == NodeKind.Index) {
       if (this.matchIndexPlusOffset(n.right, idxPtr, idxLen)) {
         let off = this.tmpBceOff;
-        let nonNeg = ((startVal as i64) + (off as i64)) >= 0;
+        let sum64 = (startVal as i64) + (off as i64);
+        let nonNeg = sum64 >= 0 && sum64 <= 2147483647;
         if (nonNeg) {
           let b: BceBound? = bounds;
           while (b != null) {
@@ -3534,6 +3515,16 @@ class OptPass {
       if (lhs.nameLen == fieldLen && bytesSliceEqual(lhs.namePtr, fieldLen, fieldPtr, fieldLen)) {
         return true;
       }
+    }
+    if (k == NodeKind.Unary && (n.op == TK_PLUSPLUS || n.op == TK_MINUSMINUS) &&
+        n.left != null && n.left.kind == NodeKind.Member) {
+      let lhs = n.left;
+      if (lhs.nameLen == fieldLen && bytesSliceEqual(lhs.namePtr, fieldLen, fieldPtr, fieldLen)) {
+        return true;
+      }
+    }
+    if (k == NodeKind.Assign && n.left != null && n.left.kind == NodeKind.Unary && n.left.op == TK_STAR) {
+      return true;
     }
     if (n.left != null && this.bodyAssignsField(n.left, fieldPtr, fieldLen, depth + 1)) return true;
     if (n.right != null && this.bodyAssignsField(n.right, fieldPtr, fieldLen, depth + 1)) return true;

@@ -2,12 +2,12 @@
 // Tests heterogeneous multi-field tagged enums, qualified Enum.Variant patterns,
 // OR-patterns, guards, negative integer patterns, disambiguating shared variant names,
 // and enum switch inside generic class methods.
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 enum Cmd {
   Stop,
   Move(dx: i32, dy: i32),
-  Label(msg: StringView),
+  Label(msg: String),
   Scale(f64),
 }
 
@@ -100,14 +100,14 @@ export function test_tagged_enum_payloads(): i32 {
   if (evalCmd(Cmd.Stop()) != 0) return 2;
   if (evalCmd(Cmd.Move(3, 4)) != 34) return 3;
   if (evalCmd(Cmd.Move(-2, 5)) != -7) return 4;
-  if (evalCmd(Cmd.Label(StringView.fromCString("hello" as usize))) != 5) return 5;
+  if (evalCmd(Cmd.Label(String.fromCString("hello" as usize))) != 5) return 5;
   if (evalCmd(Cmd.Scale(1.25)) != 125) return 6;
 
   // case-style switch with guards & multi-field destructuring
   if (evalCmdCase(Cmd.Stop) != 100) return 7;
   if (evalCmdCase(Cmd.Move(3, 10)) != 13) return 8;
   if (evalCmdCase(Cmd.Move(3, 2)) != 6) return 9;
-  if (evalCmdCase(Cmd.Label(StringView.fromCString("hi" as usize))) != 3) return 10;
+  if (evalCmdCase(Cmd.Label(String.fromCString("hi" as usize))) != 3) return 10;
   if (evalCmdCase(Cmd.Scale(7.9)) != 7) return 11;
 
   // OR-patterns on enums (expression switch)

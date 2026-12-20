@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Portable whole-file operations (`@modelscript/std/fs`). Stage0-safe; richer APIs live in `fs/file`.
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import {
   OpenFlags,
@@ -10,7 +10,7 @@ import {
   readDescriptor,
   writeDescriptor
 } from "@modelscript/std/sys/pal";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 export { Path } from "./path";
 
 // Reads up to `maxLen` bytes. Returns the byte count, -1 on any I/O error, or -2 when the file is larger.
@@ -49,23 +49,27 @@ export function writeFile(pathPtr: usize, pathLen: usize, dataPtr: usize, dataLe
   return 0;
 }
 
-// Reads a whole file into a NUL-terminated arena copy. Returns `StringView(0, -1)` on failure
+// Reads a whole file into a NUL-terminated arena copy. Returns `String(0, -1)` on failure
 // (use `fs/file`'s `readAllToView` for a `Result`).
-export function readFileToStringView(path: StringView): StringView {
+@alloc(ManualScratch)
+export function readFileToStringView(path: String): String {
   let cap: usize = 65536;
+  let mark = scratchMark();
   while (true) {
-    let tmpBuf = alloc(cap);
+    let tmpBuf = scratchAlloc(cap);
     let n = readFile(path.data as usize, path.len as usize, tmpBuf, cap);
     if (n == -2) {
       cap = cap * 2;
       continue;
     }
     if (n < 0) {
-      return StringView.new(0, -1);
+      scratchReset(mark);
+      return String.new(0, -1);
     }
     let outBuf = alloc(n + 1);
     copyBytes(outBuf, tmpBuf, n as usize);
     (outBuf as u8*)[n] = 0 as u8;
-    return StringView.new(outBuf, n);
+    scratchReset(mark);
+    return String.new(outBuf, n);
   }
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { arenaInit } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { StringBuffer } from "@modelscript/std/text/string-buffer";
 import {
   Utf8CharIter,
@@ -19,8 +19,8 @@ import {
 import { Formatter, fmtFloat, fmtInt, fmtStr, fmtU64 } from "@modelscript/std/fmt";
 import { assertEqual, assertFalse, assertTrue } from "@modelscript/std/test/assert";
 
-function sv(s: u8*): StringView {
-  return StringView.fromCString(s as usize);
+function sv(s: u8*): String {
+  return String.fromCString(s as usize);
 }
 
 function makeBuf1(b0: i32): ByteBuffer {

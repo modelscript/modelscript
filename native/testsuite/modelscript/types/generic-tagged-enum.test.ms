@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Tests generic tagged enums (`enum Either<L, R> { Left(L), Right(R) }`)
 // instantiated with multiple concrete type argument combinations and matched exhaustively.
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 enum Either<L, R> {
   Left(L),
@@ -22,7 +22,7 @@ function scoreNumEither(e: Either<i32, f64>): i32 {
   return 0;
 }
 
-function scoreTextEither(e: Either<StringView, i32>): i32 {
+function scoreTextEither(e: Either<String, i32>): i32 {
   return switch (e) {
     Either.Left(s) => s.len as i32,
     Either.Right(n) => n + 100,
@@ -44,8 +44,8 @@ export function test_generic_tagged_enum(): i32 {
   if (scoreNumEither(a) != 42) return 1;
   if (scoreNumEither(b) != 35) return 2;
 
-  let c = Either<StringView, i32>.Left(StringView.fromCString("modelscript" as usize));
-  let d = Either<StringView, i32>.Right(7);
+  let c = Either<String, i32>.Left(String.fromCString("modelscript" as usize));
+  let d = Either<String, i32>.Right(7);
   if (scoreTextEither(c) != 11) return 3;
   if (scoreTextEither(d) != 107) return 4;
 

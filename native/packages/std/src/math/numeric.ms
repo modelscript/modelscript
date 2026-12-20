@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Zero-allocation numerical methods: root finding, quadrature, interpolation, and dense LU solve.
-// All functions are `@no_alloc` and bare-metal safe.
+// All functions are `@effects(no_alloc)` and bare-metal safe.
 import { abs, isNaN, max } from "@modelscript/std/core/math";
 
 const F64_EPS: f64 = 2.220446049250313e-16;
@@ -20,7 +20,6 @@ export struct RootResult {
 }
 
 // Bisection root finder on bracket [a, b] where f(a) and f(b) have opposite signs.
-@no_alloc
 export function bisect(f: (f64) => f64, a: f64, b: f64, tol: f64, maxIters: i32): RootResult {
   let lo = a;
   let hi = b;
@@ -63,7 +62,6 @@ export function bisect(f: (f64) => f64, a: f64, b: f64, tol: f64, maxIters: i32)
 }
 
 // Brent-Dekker root finder combining bisection, secant, and inverse quadratic interpolation.
-@no_alloc
 export function brent(f: (f64) => f64, a: f64, b: f64, tol: f64, maxIters: i32): RootResult {
   let xa = a;
   let xb = b;
@@ -160,7 +158,6 @@ export function brent(f: (f64) => f64, a: f64, b: f64, tol: f64, maxIters: i32):
 }
 
 // 1D Newton-Raphson root finder using analytic derivative `df`.
-@no_alloc
 export function newton1D(
   f: (f64) => f64,
   df: (f64) => f64,
@@ -200,7 +197,6 @@ export function newton1D(
 }
 
 // Composite Simpson's rule on [a, b]; automatically rounds `n` up to an even integer >= 2.
-@no_alloc
 export function simpson(f: (f64) => f64, a: f64, b: f64, n: isize): f64 {
   if (a == b) return 0.0;
   let m: isize = 2 if n < 2 else n;
@@ -216,7 +212,6 @@ export function simpson(f: (f64) => f64, a: f64, b: f64, n: isize): f64 {
 }
 
 // Composite 5-point Gauss-Legendre quadrature on [a, b] (exact for polynomials up to degree 9).
-@no_alloc
 export function gaussLegendre5(f: (f64) => f64, a: f64, b: f64, panels: isize): f64 {
   if (a == b) return 0.0;
   let np: isize = 1 if panels < 1 else panels;
@@ -236,13 +231,11 @@ export function gaussLegendre5(f: (f64) => f64, a: f64, b: f64, panels: isize): 
 }
 
 // Linear interpolation between `a` and `b` at parameter `t`.
-@no_alloc
 export function lerp(a: f64, b: f64, t: f64): f64 {
   return (1.0 - t) * a + t * b;
 }
 
 // 1D linear interpolation over sorted knots `xs[0..n]` / `ys[0..n]` with boundary clamping.
-@no_alloc
 export function interp1DLinear(xs: f64*, ys: f64*, n: isize, x: f64): f64 {
   if (n <= 0) return 0.0;
   if (n == 1) return ys[0];
@@ -271,7 +264,6 @@ export function interp1DLinear(xs: f64*, ys: f64*, n: isize, x: f64): f64 {
 // Zero-allocation Gaussian elimination with partial pivoting on row-major `n x n` matrix `a`
 // and RHS `b`, writing solution into `x`. Mutates `a` and `b` in place.
 // Returns `false` if `n <= 0` or the matrix is singular.
-@no_alloc
 export function luSolveInPlace(a: f64*, b: f64*, x: f64*, n: isize): bool {
   if (n <= 0) return false;
 
@@ -339,7 +331,6 @@ export function luSolveInPlace(a: f64*, b: f64*, x: f64*, n: isize): bool {
   return true;
 }
 
-@no_alloc
 function isFiniteF64(x: f64): bool {
   let inf = 1.0 / 0.0;
   return !isNaN(x) && abs(x) < inf;
@@ -350,7 +341,6 @@ function isFiniteF64(x: f64): bool {
 // Does not modify `sub`, `diag`, `sup`, or `rhs`.
 // `scratch` must have length >= 2 * n (`cPrime`, `dPrime`).
 // Returns `false` if `n <= 0` or a zero/non-finite pivot or result is encountered.
-@no_alloc
 export function tridiagSolve(
   sub: f64*,
   diag: f64*,
@@ -414,7 +404,6 @@ export function tridiagSolve(
 // Shared C^2 cubic spline builder storing [a_i, b_i, c_i, d_i] per interval in `coeffsOut`
 // (length >= 4 * (n - 1)) such that S_i(x) = a_i + b_i*dx + c_i*dx^2 + d_i*dx^3 with dx = x - xs[i].
 // `scratch` must have length >= 7 * n (`sub, diag, sup, rhs, c, thomasScratch[2*n]`).
-@no_alloc
 function buildCubicSpline(
   xs: f64*,
   ys: f64*,
@@ -501,7 +490,6 @@ function buildCubicSpline(
 // Fits a C^2 natural cubic spline (S''(xs[0]) = S''(xs[n-1]) = 0) over strictly increasing knots.
 // Writes 4 coefficients [a_i, b_i, c_i, d_i] per interval into `coeffsOut` (length >= 4 * (n - 1)).
 // `scratch` must have length >= 7 * n (`sub, diag, sup, rhs, c, thomasScratch[2*n]`).
-@no_alloc
 export function cubicSplineNatural(
   xs: f64*,
   ys: f64*,
@@ -515,7 +503,6 @@ export function cubicSplineNatural(
 // Fits a C^2 clamped cubic spline (S'(xs[0]) = dy0, S'(xs[n-1]) = dyN) over strictly increasing knots.
 // Writes 4 coefficients [a_i, b_i, c_i, d_i] per interval into `coeffsOut` (length >= 4 * (n - 1)).
 // `scratch` must have length >= 7 * n (`sub, diag, sup, rhs, c, thomasScratch[2*n]`).
-@no_alloc
 export function cubicSplineClamped(
   xs: f64*,
   ys: f64*,
@@ -528,7 +515,6 @@ export function cubicSplineClamped(
   return buildCubicSpline(xs, ys, dy0, dyN, true, coeffsOut, scratch, n);
 }
 
-@no_alloc
 function findSplineInterval(xs: f64*, n: isize, x: f64): isize {
   if (x <= xs[0]) return 0;
   if (x >= xs[n - 1]) return n - 2;
@@ -547,7 +533,6 @@ function findSplineInterval(xs: f64*, n: isize, x: f64): isize {
 
 // Evaluates a fitted cubic spline at `x` via O(log n) binary search and Horner's scheme.
 // Outside [xs[0], xs[n-1]], clamps to the endpoint interval polynomial.
-@no_alloc
 export function cubicSplineEval(xs: f64*, coeffs: f64*, n: isize, x: f64): f64 {
   if (n < 2) return 0.0;
   if (isNaN(x)) return x;
@@ -563,7 +548,6 @@ export function cubicSplineEval(xs: f64*, coeffs: f64*, n: isize, x: f64): f64 {
 
 // Evaluates the exact first derivative S'(x) of a fitted cubic spline at `x`.
 // Outside [xs[0], xs[n-1]], clamps to the endpoint interval polynomial derivative.
-@no_alloc
 export function cubicSplineDeriv(xs: f64*, coeffs: f64*, n: isize, x: f64): f64 {
   if (n < 2) return 0.0;
   if (isNaN(x)) return x;

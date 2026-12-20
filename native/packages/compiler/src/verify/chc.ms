@@ -2,7 +2,7 @@
 // Lightweight CHC / IC3-style Inductive Loop-Invariant Synthesizer (`verify/chc.ms`).
 // Automatically synthesizes & inductively verifies monotonic lower/upper bounds on
 // loop-mutated scalar variables when no hand-written `invariant` is supplied.
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind } from "../ir/ast";
 import { TK_MINUS, TK_MINUSEQ, TK_MINUSMINUS, TK_PLUS, TK_PLUSEQ, TK_PLUSPLUS } from "../parse/tokens";
 import { OCT_INF, Octagon } from "./octagon";
@@ -19,7 +19,7 @@ function mergeDir(a: i32, b: i32): i32 {
   return DIR_MIXED;
 }
 
-function classifyVarUpdateInStmt(st: AstNode?, varName: StringView, depth: i32): i32 {
+function classifyVarUpdateInStmt(st: AstNode?, varName: String, depth: i32): i32 {
   if (st == null || depth > 32) return DIR_NONE;
   let k = st.kind;
   if (k == NodeKind.Block) {
@@ -92,7 +92,7 @@ export function synthesizeChcLoopInvariants(
   let halfInf = OCT_INF / 2;
   let v: i32 = 0;
   while (v < entryOct.varCount) {
-    let nm = StringView.new(entryOct.varPtrs[v], entryOct.varLens[v] as isize);
+    let nm = String.new(entryOct.varPtrs[v], entryOct.varLens[v] as isize);
     let dir = classifyVarUpdateInStmt(loopBody, nm, 0);
     if (stepNode != null) {
       dir = mergeDir(dir, classifyVarUpdateInStmt(stepNode, nm, 0));

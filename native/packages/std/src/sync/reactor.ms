@@ -6,6 +6,7 @@
 // zero `Option<T>`, and zero manual scratch management.
 import { Vector } from "@modelscript/std/coll/vector";
 import { Executor, Waker } from "@modelscript/std/sync/executor";
+import { POLL_READ, POLL_WRITE, pollFdReadiness } from "@modelscript/std/sys/pal/wasi-poll";
 import { monotonicNowNs } from "@modelscript/std/sys/time";
 
 export const INTEREST_READ: i32 = 1;
@@ -21,6 +22,10 @@ function addMsToNs(baseNs: u64, delayMs: u64): u64 {
 
 function invokePoll(pollFn: (usize) => bool, ctx: usize): bool {
   return pollFn(ctx);
+}
+
+function invokeReadinessPoll(pollFn: (i32, i32, u64) => i32, fd: i32, events: i32, timeoutNs: u64): i32 {
+  return pollFn(fd, events, timeoutNs);
 }
 
 class TimerEntry {
@@ -215,6 +220,7 @@ export class Reactor {
   private nextInterestId: u32;
   private clockOverride: bool;
   private fakeNowNs: u64;
+  private pollBackend: ((i32, i32, u64) => i32)?;
 
   constructor() {
     this.executor = new Executor();
@@ -224,6 +230,7 @@ export class Reactor {
     this.nextInterestId = 1;
     this.clockOverride = false;
     this.fakeNowNs = 0 as u64;
+    this.pollBackend = null;
   }
 
   static withExecutor(executor: Executor): Reactor {
@@ -299,6 +306,77 @@ export class Reactor {
       i += 1;
     }
     return woken;
+  }
+
+  // Installs a custom readiness poll backend `(fd, events, timeoutNs) => readyMask`.
+  // When unset, `pollOs` delegates to WASI-P1 `pollFdReadiness`.
+  setPollBackend(fn: (i32, i32, u64) => i32): void {
+    this.pollBackend = fn;
+  }
+
+  // Polls active OS readiness interests once, coalescing interests that share the same `fd`.
+  // Passes `timeoutNs` only to the first poll call and `0` thereafter.
+  // Wakes matching interests via `notifyReady` and returns the total number of woken wakers.
+  pollOs(timeoutNs: u64): i32 {
+    let woken: i32 = 0;
+    let remainingTimeout = timeoutNs;
+    let backend = this.pollBackend;
+    let i: isize = 0;
+    while (i < this.interests.len) {
+      let entry = this.interests.getUnchecked(i);
+      if (!entry.cancelled) {
+        let alreadyPolled = false;
+        let j: isize = 0;
+        while (j < i) {
+          let prev = this.interests.getUnchecked(j);
+          if (!prev.cancelled && prev.fd == entry.fd) {
+            alreadyPolled = true;
+            break;
+          }
+          j += 1;
+        }
+        if (!alreadyPolled) {
+          let combinedEvents = 0;
+          let k: isize = i;
+          while (k < this.interests.len) {
+            let cur = this.interests.getUnchecked(k);
+            if (!cur.cancelled && cur.fd == entry.fd) {
+              combinedEvents = combinedEvents | cur.events;
+            }
+            k += 1;
+          }
+          let pollEvents = 0;
+          if ((combinedEvents & INTEREST_READ) != 0) pollEvents = pollEvents | POLL_READ;
+          if ((combinedEvents & INTEREST_WRITE) != 0) pollEvents = pollEvents | POLL_WRITE;
+          if (pollEvents != 0) {
+            let ready: i32 = 0;
+            if (backend != null) {
+              ready = invokeReadinessPoll(backend, entry.fd, pollEvents, remainingTimeout);
+            } else {
+              ready = pollFdReadiness(entry.fd, pollEvents, remainingTimeout);
+            }
+            remainingTimeout = 0 as u64;
+            if (ready > 0) {
+              let interestReady = 0;
+              if ((ready & POLL_READ) != 0) interestReady = interestReady | INTEREST_READ;
+              if ((ready & POLL_WRITE) != 0) interestReady = interestReady | INTEREST_WRITE;
+              if (interestReady != 0) {
+                woken += this.notifyReady(entry.fd, interestReady);
+              }
+            }
+          }
+        }
+      }
+      i += 1;
+    }
+    return woken;
+  }
+
+  // Polls OS readiness, wakes expired timers at `nowNs()`, and runs one executor tick.
+  pollOnce(timeoutNs: u64): i32 {
+    this.pollOs(timeoutNs);
+    this.timers.pollExpired(this.nowNs());
+    return this.executor.runTick() as i32;
   }
 
   // Poll expired timers at `nowNs` and run one cooperative drain pass over ready tasks.

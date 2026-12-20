@@ -2,13 +2,29 @@
 // Ordered cache-friendly B-tree map (`BTreeMap<K, V>`) with branching factor `ORDER = 8`
 // (minimum degree `T = 4`, up to 7 keys and 8 children per node).
 // Key type `K` must provide `compare(other: K): i32` (`i32`, `i64`, `u64`, `usize`,
-// `StringView`, `Duration`, `DateTime`, or any user type implementing `Ord<K>`).
+// `String`, `Duration`, `DateTime`, or any user type implementing `Ord<K>`).
 import { alloc } from "@modelscript/std/mem/arena";
+import { Allocator } from "@modelscript/std/mem/allocator";
+import { Heap } from "@modelscript/std/mem/heap";
 
 export const BTREE_ORDER: isize = 8;
 const MIN_DEGREE: isize = 4; // ORDER / 2
 const MAX_KEYS: isize = 7;   // 2 * MIN_DEGREE - 1
 const MAX_CHILDREN: isize = 8; // 2 * MIN_DEGREE
+
+// Statically verified maximum key count per node for a B-tree of branching factor `order`.
+export function btreeMaxKeys(order: isize): isize {
+  require order >= 2;
+  ensure result == order - 1 && result >= 1;
+  return order - 1;
+}
+
+// Statically verified child pointer count for an internal B-tree node with `keyCount` keys.
+export function btreeChildCount(keyCount: isize): isize {
+  require keyCount >= 0;
+  ensure result == keyCount + 1;
+  return keyCount + 1;
+}
 
 export extend i64 {
   compare(other: i64): i32 {
@@ -56,11 +72,9 @@ class BTreeNode<K, V> {
   isLeaf: bool;
 
   constructor(isLeaf: bool) {
-    let kSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<K>() else (sizeof(K) as isize);
-    let vSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<V>() else (sizeof(V) as isize);
-    this.keys = alloc(MAX_KEYS * kSz) as K*;
-    this.values = alloc(MAX_KEYS * vSz) as V*;
-    this.children = alloc(MAX_CHILDREN * sizeof(usize)) as usize*;
+    this.keys = 0 as K*;
+    this.values = 0 as V*;
+    this.children = 0 as usize*;
     this.numKeys = 0;
     this.isLeaf = isLeaf;
   }
@@ -74,13 +88,79 @@ class BTreeNode<K, V> {
   }
 }
 
+function allocBTreeNode<K, V>(isLeaf: bool, backingHeap: bool, customAlloc: Allocator?): BTreeNode<K, V> {
+  let kSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<K>() else (sizeof(K) as isize);
+  let vSz: isize = (sizeof(usize) as isize) if comptimeIsRefType<V>() else (sizeof(V) as isize);
+  let cSz: isize = sizeof(usize) as isize;
+  if (customAlloc != null) {
+    let n = new BTreeNode<K, V>(isLeaf);
+    n.keys = customAlloc.allocate((MAX_KEYS * kSz) as usize) as K*;
+    n.values = customAlloc.allocate((MAX_KEYS * vSz) as usize) as V*;
+    n.children = customAlloc.allocate((MAX_CHILDREN * cSz) as usize) as usize*;
+    return n;
+  }
+  if (backingHeap) {
+    let n = new<Heap> BTreeNode<K, V>(isLeaf);
+    n.keys = Heap.allocate((MAX_KEYS * kSz) as usize) as K*;
+    n.values = Heap.allocate((MAX_KEYS * vSz) as usize) as V*;
+    n.children = Heap.allocate((MAX_CHILDREN * cSz) as usize) as usize*;
+    return n;
+  }
+  let n = new BTreeNode<K, V>(isLeaf);
+  n.keys = alloc((MAX_KEYS * kSz) as usize) as K*;
+  n.values = alloc((MAX_KEYS * vSz) as usize) as V*;
+  n.children = alloc((MAX_CHILDREN * cSz) as usize) as usize*;
+  return n;
+}
+
+function freeBTreeNode<K, V>(node: BTreeNode<K, V>, backingHeap: bool, customAlloc: Allocator?): void {
+  if (customAlloc != null) {
+    if ((node.keys as usize) != 0) customAlloc.free(node.keys as usize);
+    if ((node.values as usize) != 0) customAlloc.free(node.values as usize);
+    if ((node.children as usize) != 0) customAlloc.free(node.children as usize);
+    return;
+  }
+  if (backingHeap) {
+    if ((node.keys as usize) != 0) Heap.deallocate(node.keys as usize);
+    if ((node.values as usize) != 0) Heap.deallocate(node.values as usize);
+    if ((node.children as usize) != 0) Heap.deallocate(node.children as usize);
+    Heap.deallocate(node as usize);
+  }
+}
+
 export class BTreeMap<K, V> {
-  private root: BTreeNode<K, V>;
+  private root: BTreeNode<K, V>?;
   private count: isize;
+  private backingHeap: bool;
+  allocator: Allocator?;
 
   constructor() {
-    this.root = new BTreeNode<K, V>(true);
+    this.root = null;
     this.count = 0;
+    this.backingHeap = false;
+    this.allocator = null;
+  }
+
+  // Construct a map whose header and B-tree nodes live on the TLSF `Heap` (0 arena bytes).
+  // `free()` recursively reclaims every node and returns all blocks to TLSF free lists.
+  static withHeap(): BTreeMap<K, V> {
+    let m = new<Heap> BTreeMap<K, V>();
+    m.backingHeap = true;
+    m.allocator = null;
+    return m;
+  }
+
+  // Construct a map whose node arrays are allocated and freed via `allocator`.
+  static withAllocator(allocator: Allocator): BTreeMap<K, V> {
+    let m = new BTreeMap<K, V>();
+    m.backingHeap = false;
+    m.allocator = allocator;
+    return m;
+  }
+
+  @closes
+  free(): void {
+    this.clear();
   }
 
   len(): isize {
@@ -92,8 +172,21 @@ export class BTreeMap<K, V> {
     return this.count == 0;
   }
 
+  private freeNodes(node: BTreeNode<K, V>): void {
+    if (!node.isLeaf) {
+      for (let i: isize = 0; i <= node.numKeys; i += 1) {
+        this.freeNodes(node.child(i));
+      }
+    }
+    freeBTreeNode<K, V>(node, this.backingHeap, this.allocator);
+  }
+
   clear(): void {
-    this.root = new BTreeNode<K, V>(true);
+    let r = this.root;
+    if (r != null && (this.backingHeap || this.allocator != null)) {
+      this.freeNodes(r);
+    }
+    this.root = null;
     this.count = 0;
   }
 
@@ -113,7 +206,7 @@ export class BTreeMap<K, V> {
 
   get(key: K): V? {
     let cur = this.root;
-    while (true) {
+    while (cur != null) {
       let idx = this.findIndex(cur, key);
       if (idx < cur.numKeys && cur.keys[idx].compare(key) == 0) {
         return cur.values[idx];
@@ -121,11 +214,12 @@ export class BTreeMap<K, V> {
       if (cur.isLeaf) return null;
       cur = cur.child(idx);
     }
+    return null;
   }
 
   contains(key: K): bool {
     let cur = this.root;
-    while (true) {
+    while (cur != null) {
       let idx = this.findIndex(cur, key);
       if (idx < cur.numKeys && cur.keys[idx].compare(key) == 0) {
         return true;
@@ -133,11 +227,12 @@ export class BTreeMap<K, V> {
       if (cur.isLeaf) return false;
       cur = cur.child(idx);
     }
+    return false;
   }
 
   minKey(): K? {
-    if (this.count == 0) return null;
     let cur = this.root;
+    if (this.count == 0 || cur == null) return null;
     while (!cur.isLeaf) {
       cur = cur.child(0);
     }
@@ -145,8 +240,8 @@ export class BTreeMap<K, V> {
   }
 
   maxKey(): K? {
-    if (this.count == 0) return null;
     let cur = this.root;
+    if (this.count == 0 || cur == null) return null;
     while (!cur.isLeaf) {
       cur = cur.child(cur.numKeys);
     }
@@ -156,7 +251,7 @@ export class BTreeMap<K, V> {
   // Splits full child `parent.child(idx)` (which has MAX_KEYS keys).
   private splitChild(parent: BTreeNode<K, V>, idx: isize): void {
     let full = parent.child(idx);
-    let right = new BTreeNode<K, V>(full.isLeaf);
+    let right = allocBTreeNode<K, V>(full.isLeaf, this.backingHeap, this.allocator);
     right.numKeys = MIN_DEGREE - 1;
 
     for (let j: isize = 0; j < MIN_DEGREE - 1; j += 1) {
@@ -193,7 +288,7 @@ export class BTreeMap<K, V> {
   // Updates an existing key in place without modifying tree structure; returns true if found.
   private updateExisting(key: K, val: V): bool {
     let cur = this.root;
-    while (true) {
+    while (cur != null) {
       let idx = this.findIndex(cur, key);
       if (idx < cur.numKeys && cur.keys[idx].compare(key) == 0) {
         cur.values[idx] = val;
@@ -202,6 +297,7 @@ export class BTreeMap<K, V> {
       if (cur.isLeaf) return false;
       cur = cur.child(idx);
     }
+    return false;
   }
 
   private insertNonFull(node: BTreeNode<K, V>, key: K, val: V): void {
@@ -242,13 +338,22 @@ export class BTreeMap<K, V> {
     if (this.updateExisting(key, val)) {
       return;
     }
-    if (this.root.numKeys == MAX_KEYS) {
-      let newRoot = new BTreeNode<K, V>(false);
-      newRoot.setChild(0, this.root);
+    let r = this.root;
+    if (r == null) {
+      let nr = allocBTreeNode<K, V>(true, this.backingHeap, this.allocator);
+      this.root = nr;
+      this.insertNonFull(nr, key, val);
+      return;
+    }
+    if (r.numKeys == MAX_KEYS) {
+      let newRoot = allocBTreeNode<K, V>(false, this.backingHeap, this.allocator);
+      newRoot.setChild(0, r);
       this.splitChild(newRoot, 0);
       this.root = newRoot;
+      this.insertNonFull(newRoot, key, val);
+      return;
     }
-    this.insertNonFull(this.root, key, val);
+    this.insertNonFull(r, key, val);
   }
 
   private borrowFromPrev(node: BTreeNode<K, V>, idx: isize): void {
@@ -330,6 +435,7 @@ export class BTreeMap<K, V> {
       node.children[i - 1] = node.children[i];
     }
     node.numKeys -= 1;
+    freeBTreeNode<K, V>(sib, this.backingHeap, this.allocator);
   }
 
   private fillChild(node: BTreeNode<K, V>, idx: isize): void {
@@ -391,10 +497,17 @@ export class BTreeMap<K, V> {
   }
 
   remove(key: K): bool {
-    if (this.count == 0) return false;
-    let removed = this.removeFromNode(this.root, key);
-    if (this.root.numKeys == 0 && !this.root.isLeaf) {
-      this.root = this.root.child(0);
+    let r = this.root;
+    if (this.count == 0 || r == null) return false;
+    let removed = this.removeFromNode(r, key);
+    if (r.numKeys == 0) {
+      if (r.isLeaf) {
+        freeBTreeNode<K, V>(r, this.backingHeap, this.allocator);
+        this.root = null;
+      } else {
+        this.root = r.child(0);
+        freeBTreeNode<K, V>(r, this.backingHeap, this.allocator);
+      }
     }
     if (removed) {
       this.count -= 1;
@@ -415,7 +528,8 @@ export class BTreeMap<K, V> {
   }
 
   forEach(fn: (K, V) => void): void rethrows {
-    if (this.count == 0) return;
-    this.forEachNode(this.root, fn);
+    let r = this.root;
+    if (this.count == 0 || r == null) return;
+    this.forEachNode(r, fn);
   }
 }

@@ -6,7 +6,7 @@ Minimal, grammar-driven replacement for `packages/compiler`.
 
 - `packages/` — workspace ModelScript packages:
   - `compiler/` (`@modelscript/compiler`) — self-hosted compiler & DSL:
-    - `bin/msc` — launcher for the self-hosted compiler (`dist/msc.wasm`).
+    - `bin/msc` — native-first POSIX launcher (prefers up-to-date `dist/msc_native`, falls back to `dist/msc.wasm` via Node; set `MSC_USE_WASM=1` to force WASM).
     - `src/` — pipeline-aligned kebab-case modules: `main.ms`, `diag.ms`, `parse/`, `syntax/`, `module/`, `ir/`, `elaborate/`, `passes/`, `check/`, `emit/`, and `grammar/` ([modelscript.ms](packages/compiler/src/grammar/modelscript.ms), `regen.ms`).
     - `gen/` — generated grammar artifacts (`stage0-grammar.ms`, `modelscript.tblb`, `cst-kinds.ms`; do not edit by hand).
   - `std/` (`@modelscript/std`) — short namespaces (`core`, `mem`, `str`, `coll`, `io`, `fs`, `fmt`, `sys`, `net`, `sync`, `test`) with full-word types/functions (`InputStream`, `OutputStream`, `StringView`, `Vector<T>`, `throws Error`, `readAllToView`). See `packages/std/README.md`.
@@ -19,13 +19,18 @@ Minimal, grammar-driven replacement for `packages/compiler`.
 
 ```bash
 cd native
-pnpm run bootstrap       # source-only cold start: asc -> stage0 fixed point -> msc0 -> dist/msc.wasm
-pnpm run build           # self-host packages/compiler/src/main.ms with ./bin/msc
-pnpm run regen:grammar   # regenerate packages/compiler/gen/{stage0-grammar.ms,modelscript.tblb,cst-kinds.ms}
-pnpm run check <file>    # parse + elaborate + typecheck only
-pnpm run test            # fast native tests (in-process)
-pnpm run test:bootstrap  # bootstrap tests against stage0 only
-pnpm run verify          # regen -> gen1 -> gen2 -> gen3, require gen2 == gen3, then tests
+make build               # self-host packages/compiler/src/main.ms with ./packages/compiler/bin/msc
+make build-native        # build and verify native dist/msc_native (used automatically by bin/msc)
+make regen-grammar       # regenerate packages/compiler/gen/{stage0-grammar.ms,modelscript.tblb,cst-kinds.ms}
+make test                # parallel WASM test suite (pass JOBS=N to override concurrency)
+make test-gc             # parallel --memory=gc test suite
+make test-c23            # parallel C23 backend test suite
+make test-mir-backends   # parallel WASM-MIR vs C23-MIR parity suite
+make test-all            # run all test suites (including certs, GPU, phase6/7, POSIX E2E, LSP)
+make verify              # regen -> gen1 -> gen2 -> gen3, require gen2 == gen3, then parallel tests
+make verify-native       # C23 self-hosting fixed-point verification
+# Source-only cold start (only command requiring `asc` via pnpm/node):
+pnpm run bootstrap       # asc -> stage0 fixed point -> msc0 -> dist/msc.wasm
 ```
 
 `verify` uses the standard three-generation fixed point (gen2 == gen3), so codegen changes converge after one extra generation instead of failing the gate.

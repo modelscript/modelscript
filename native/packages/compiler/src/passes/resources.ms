@@ -5,7 +5,7 @@
 // Runs in `Elaborator.run()` right after `validateAndInheritContracts(prog)` and right before
 // `lowerAsyncFunctions(prog)` / `lowerStmtNode` (so `NodeKind.Await` and `LET_FLAG_USING` are visible).
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { diagErrorAtFileId } from "../diag";
 import {
   AstNode,
@@ -17,11 +17,11 @@ import {
 import { findFnByName, joinMethodName } from "../elaborate/decls";
 
 class ClosesMethodNode {
-  name: StringView;
+  name: String;
   isDefault: bool;
   next: ClosesMethodNode?;
 
-  constructor(name: StringView, isDefault: bool, next: ClosesMethodNode?) {
+  constructor(name: String, isDefault: bool, next: ClosesMethodNode?) {
     this.name = name;
     this.isDefault = isDefault;
     this.next = next;
@@ -29,14 +29,14 @@ class ClosesMethodNode {
 }
 
 export class ResourceTypeInfo {
-  name: StringView;
+  name: String;
   isLocal: bool;
   isResource: bool;
   hasDtor: bool;
   closesHead: ClosesMethodNode?;
   next: ResourceTypeInfo?;
 
-  constructor(name: StringView, isLocal: bool, isResource: bool, hasDtor: bool) {
+  constructor(name: String, isLocal: bool, isResource: bool, hasDtor: bool) {
     this.name = name;
     this.isLocal = isLocal;
     this.isResource = isResource;
@@ -45,7 +45,7 @@ export class ResourceTypeInfo {
     this.next = null;
   }
 
-  hasClosesMethod(methodName: StringView): bool {
+  hasClosesMethod(methodName: String): bool {
     let cur = this.closesHead;
     while (cur != null) {
       if (cur.name.equals(methodName)) return true;
@@ -54,7 +54,7 @@ export class ResourceTypeInfo {
     return false;
   }
 
-  defaultOrUniqueCloses(): StringView {
+  defaultOrUniqueCloses(): String {
     let cur = this.closesHead;
     let first: ClosesMethodNode? = null;
     let count = 0;
@@ -65,13 +65,13 @@ export class ResourceTypeInfo {
       cur = cur.next;
     }
     if (count == 1 && first != null) return first.name;
-    return StringView.new(0, 0);
+    return String.new(0, 0);
   }
 }
 
 let gResTypesHead: ResourceTypeInfo? = null;
 
-function hasAnn(head: AstNode?, target: StringView): bool {
+function hasAnn(head: AstNode?, target: String): bool {
   let cur = head;
   while (cur != null) {
     if (cur.kind == NodeKind.Annotation && cur.hasName(target)) return true;
@@ -81,14 +81,14 @@ function hasAnn(head: AstNode?, target: StringView): bool {
 }
 
 function isDefaultClosesAnn(ann: AstNode): bool {
-  let defSv = StringView.fromCString("default" as usize);
+  let defSv = String.fromCString("default" as usize);
   let arg = ann.firstChild;
   if (arg != null && (arg.kind == NodeKind.Ident || arg.kind == NodeKind.Str) && arg.hasName(defSv)) return true;
   if (ann.extLen > 0 && ann.extView().equals(defSv)) return true;
   return false;
 }
 
-function findResType(name: StringView): ResourceTypeInfo? {
+function findResType(name: String): ResourceTypeInfo? {
   let cur = gResTypesHead;
   while (cur != null) {
     if (cur.name.equals(name)) return cur;
@@ -99,17 +99,15 @@ function findResType(name: StringView): ResourceTypeInfo? {
 
 function collectResourceTypes(prog: AstNode): void {
   gResTypesHead = null;
-  let localSv = StringView.fromCString("local" as usize);
-  let scopedSv = StringView.fromCString("scoped" as usize);
-  let resourceSv = StringView.fromCString("resource" as usize);
-  let closesSv = StringView.fromCString("closes" as usize);
-  let dtorSv = StringView.fromCString("destructor" as usize);
+  let localSv = String.fromCString("local" as usize);
+  let resourceSv = String.fromCString("resource" as usize);
+  let closesSv = String.fromCString("closes" as usize);
+  let dtorSv = String.fromCString("destructor" as usize);
 
   let cur = prog.firstChild;
   while (cur != null) {
     if (cur.kind == NodeKind.Struct || cur.kind == NodeKind.Class) {
-      let isLocal = hasAnn(cur.extra, localSv) || hasAnn(cur.typeNode, localSv) ||
-                    hasAnn(cur.extra, scopedSv) || hasAnn(cur.typeNode, scopedSv);
+      let isLocal = hasAnn(cur.extra, localSv) || hasAnn(cur.typeNode, localSv);
       let isResource = hasAnn(cur.extra, resourceSv) || hasAnn(cur.typeNode, resourceSv);
       if (isLocal || isResource) {
         let tName = cur.nameView();
@@ -172,7 +170,7 @@ function collectResourceTypes(prog: AstNode): void {
   }
 }
 
-export function findResourceCleanupMethod(prog: AstNode, typeName: StringView): StringView {
+export function findResourceCleanupMethod(prog: AstNode, typeName: String): String {
   let info = findResType(typeName);
   if (info == null) collectResourceTypes(prog);
   info = findResType(typeName);
@@ -184,24 +182,24 @@ export function findResourceCleanupMethod(prog: AstNode, typeName: StringView): 
   if (fullFn.len > typeName.len + 1) {
     return fullFn.slice(typeName.len + 1, fullFn.len);
   }
-  if (findFnByName(prog, joinMethodName(typeName, StringView.fromCString("close" as usize))) != null) {
-    return StringView.fromCString("close" as usize);
+  if (findFnByName(prog, joinMethodName(typeName, String.fromCString("close" as usize))) != null) {
+    return String.fromCString("close" as usize);
   }
-  if (findFnByName(prog, joinMethodName(typeName, StringView.fromCString("exit" as usize))) != null) {
-    return StringView.fromCString("exit" as usize);
+  if (findFnByName(prog, joinMethodName(typeName, String.fromCString("exit" as usize))) != null) {
+    return String.fromCString("exit" as usize);
   }
-  return StringView.new(0, 0);
+  return String.new(0, 0);
 }
 
 // Unified cleanup hook lookup for ANY class/struct (whether `@resource` or not).
 // Resolution order:
 //   1. Non-throwing 0-arg `@closes("default")` method on `typeName`
 //   2. Sole non-throwing 0-arg `@closes` method on `typeName`
-// Returns the full hoisted function name (e.g. `Box__i32_drop`), or empty `StringView`.
-export function findTypeCleanupFn(prog: AstNode, typeName: StringView): StringView {
-  if (typeName.len <= 0) return StringView.new(0, 0);
-  let closesSv = StringView.fromCString("closes" as usize);
-  let singleCloses = StringView.new(0, 0);
+// Returns the full hoisted function name (e.g. `Box__i32_drop`), or empty `String`.
+export function findTypeCleanupFn(prog: AstNode, typeName: String): String {
+  if (typeName.len <= 0) return String.new(0, 0);
+  let closesSv = String.fromCString("closes" as usize);
+  let singleCloses = String.new(0, 0);
   let closesCount = 0;
 
   let cur = prog.firstChild;
@@ -238,10 +236,10 @@ export function findTypeCleanupFn(prog: AstNode, typeName: StringView): StringVi
   }
 
   if (closesCount == 1) return singleCloses;
-  return StringView.new(0, 0);
+  return String.new(0, 0);
 }
 
-export function isClosesMethodOnType(prog: AstNode, typeName: StringView, methodName: StringView): bool {
+export function isClosesMethodOnType(prog: AstNode, typeName: String, methodName: String): bool {
   let info = findResType(typeName);
   if (info == null) collectResourceTypes(prog);
   info = findResType(typeName);
@@ -249,16 +247,16 @@ export function isClosesMethodOnType(prog: AstNode, typeName: StringView, method
   let joined = joinMethodName(typeName, methodName);
   let fn = findFnByName(prog, joined);
   if (fn != null) {
-    return hasAnn(fn.typeNode, StringView.fromCString("closes" as usize));
+    return hasAnn(fn.typeNode, String.fromCString("closes" as usize));
   }
   return false;
 }
 
-function inferLocalTypeName(prog: AstNode, letStmt: AstNode): StringView {
+function inferLocalTypeName(prog: AstNode, letStmt: AstNode): String {
   let tn = letStmt.typeNode;
   if (tn != null && tn.kind == NodeKind.TypeNamed) return tn.nameView();
   let rhs = letStmt.right;
-  if (rhs == null) return StringView.new(0, 0);
+  if (rhs == null) return String.new(0, 0);
   if (rhs.kind == NodeKind.NewExpr && rhs.typeNode != null && rhs.typeNode.kind == NodeKind.TypeNamed) {
     return rhs.typeNode.nameView();
   }
@@ -279,11 +277,11 @@ function inferLocalTypeName(prog: AstNode, letStmt: AstNode): StringView {
       }
     }
   }
-  return StringView.new(0, 0);
+  return String.new(0, 0);
 }
 
 class TrackedLocal {
-  name: StringView;
+  name: String;
   info: ResourceTypeInfo;
   open: bool;
   isUsing: bool;
@@ -294,7 +292,7 @@ class TrackedLocal {
   next: TrackedLocal?;
 
   constructor(
-    name: StringView,
+    name: String,
     info: ResourceTypeInfo,
     isUsing: bool,
     fileId: i32,
@@ -354,7 +352,7 @@ function mergeOpenState(snap: OpenSnapshot?): void {
   }
 }
 
-function findTracked(head: TrackedLocal?, name: StringView): TrackedLocal? {
+function findTracked(head: TrackedLocal?, name: String): TrackedLocal? {
   let cur = head;
   while (cur != null) {
     if (cur.name.equals(name)) return cur;
@@ -542,7 +540,7 @@ function checkStmtResources(stmt: AstNode?, st: ResourceState, blockDepth: i32, 
 }
 
 function validateDefaultCloses(prog: AstNode): void {
-  let closesSv = StringView.fromCString("closes" as usize);
+  let closesSv = String.fromCString("closes" as usize);
   let cur = prog.firstChild;
   while (cur != null) {
     if (cur.kind == NodeKind.Class || cur.kind == NodeKind.Struct) {

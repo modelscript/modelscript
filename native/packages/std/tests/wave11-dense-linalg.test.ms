@@ -14,27 +14,27 @@ import {
   svdDecompose,
 } from "@modelscript/std/math/dense";
 
-@no_alloc
+@effects(no_alloc)
 function runCholeskyDecompose(a: f64*, lOut: f64*, n: isize): bool {
   return choleskyDecompose(a, lOut, n);
 }
 
-@no_alloc
+@effects(no_alloc)
 function runCholeskySolve(l: f64*, b: f64*, xOut: f64*, scratch: f64*, n: isize): void {
   choleskySolve(l, b, xOut, scratch, n);
 }
 
-@no_alloc
+@effects(no_alloc)
 function runQrDecompose(a: f64*, qOut: f64*, rOut: f64*, scratch: f64*, m: isize, n: isize): bool {
   return qrDecompose(a, qOut, rOut, scratch, m, n);
 }
 
-@no_alloc
+@effects(no_alloc)
 function runQrLeastSquares(a: f64*, b: f64*, xOut: f64*, scratch: f64*, m: isize, n: isize): bool {
   return qrLeastSquares(a, b, xOut, scratch, m, n);
 }
 
-@no_alloc
+@effects(no_alloc)
 function runJacobiEigenSym(
   a: f64*,
   evalsOut: f64*,
@@ -46,17 +46,17 @@ function runJacobiEigenSym(
   return jacobiEigenSym(a, evalsOut, evecsOut, work, n, maxSweeps);
 }
 
-@no_alloc
+@effects(no_alloc)
 function runMatDet(a: f64*, work: f64*, n: isize): f64 {
   return matDet(a, work, n);
 }
 
-@no_alloc
+@effects(no_alloc)
 function runMatInv(a: f64*, invOut: f64*, work: f64*, n: isize): bool {
   return matInv(a, invOut, work, n);
 }
 
-@no_alloc
+@effects(no_alloc)
 function runSvdDecompose(
   a: f64*,
   uOut: f64*,
@@ -70,7 +70,7 @@ function runSvdDecompose(
   return svdDecompose(a, uOut, sOut, vtOut, work, m, n, maxSweeps);
 }
 
-@no_alloc
+@effects(no_alloc)
 function runMatPinv(
   a: f64*,
   pinvOut: f64*,

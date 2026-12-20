@@ -4,7 +4,7 @@ import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { Eq, Ord } from "@modelscript/std/core/ops";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { parseI32 } from "@modelscript/std/text/parse";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 export struct SocketAddress implements Eq<SocketAddress>, Ord<SocketAddress> {
   address: u32;
@@ -41,7 +41,7 @@ export struct SocketAddress implements Eq<SocketAddress>, Ord<SocketAddress> {
   }
 
   // Parses `a.b.c.d:port`.
-  static parse(text: StringView): SocketAddress throws Error {
+  static parse(text: String): SocketAddress throws Error {
     let colon = text.indexOf(58u8);
     if (colon < 0) throw Error.new(ErrorKind.InvalidInput, 0);
     let host = text.slice(0, colon);

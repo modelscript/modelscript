@@ -3,10 +3,10 @@
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
 import { cloneAstTree, copyAstNodeScalars } from "../ir/clone";
-import { DIM_OVERFLOW, dimAdd, dimSub, parseUnitDim, parseUnitScale } from "../ir/units";
+import { DIM_OVERFLOW, dimAdd, dimSub, parseUnitDim, parseUnitOffset, parseUnitScale } from "../ir/units";
 import {
   TK_AMP,
   TK_ANDAND,
@@ -184,7 +184,7 @@ function appendNarrowPath(buf: ByteBuffer, n: AstNode): void {
   }
 }
 
-export function formatNarrowPath(n: AstNode): StringView {
+export function formatNarrowPath(n: AstNode): String {
   let buf = new ByteBuffer(64);
   appendNarrowPath(buf, n);
   return buf.toView();
@@ -257,7 +257,7 @@ function hasMethodReceiverParam(fnDecl: AstNode?): bool {
     (p.nameLen == 4 && bytesSliceEqual(p.namePtr, 4, "self" as usize, 4));
 }
 
-function makeRefTempName(id: i32): StringView {
+function makeRefTempName(id: i32): String {
   let buf = alloc(24);
   let b = buf as u8*;
   b[0] = '_' as u8;
@@ -286,7 +286,7 @@ function makeRefTempName(id: i32): StringView {
     }
   }
   b[pos] = 0 as u8;
-  return StringView.fromBytes(b, pos as isize);
+  return String.fromBytes(b, pos as isize);
 }
 
 function cloneAstSubstSelf(node: AstNode?, tmpPtr: usize, tmpLen: i32, depth: i32): AstNode? {
@@ -377,7 +377,7 @@ function noteDefinedHere(fnNode: AstNode?): void {
       fnNode.col,
       fnNode.endLine,
       fnNode.endCol,
-      StringView.fromCString("defined here" as usize)
+      String.fromCString("defined here" as usize)
     );
   }
 }
@@ -398,7 +398,7 @@ export extend CheckContext {
     while (lPtr != 0) {
       let l = lPtr as LocalInfo;
       if (!isInternalDiagName(l.namePtr, l.nameLen)) {
-        let d = editDistance(target, StringView.new(l.namePtr, l.nameLen as isize));
+        let d = editDistance(target, String.new(l.namePtr, l.nameLen as isize));
         if (d > 0 && d < bestDist) {
           bestDist = d;
           bestPtr = l.namePtr;
@@ -411,7 +411,7 @@ export extend CheckContext {
     while (gPtr != 0) {
       let g = gPtr as GlobalInfo;
       if (!isInternalDiagName(g.namePtr, g.nameLen)) {
-        let d = editDistance(target, StringView.new(g.namePtr, g.nameLen as isize));
+        let d = editDistance(target, String.new(g.namePtr, g.nameLen as isize));
         if (d > 0 && d < bestDist) {
           bestDist = d;
           bestPtr = g.namePtr;
@@ -421,7 +421,7 @@ export extend CheckContext {
       gPtr = g.next;
     }
     if (bestPtr != 0 && bestLen > 0) {
-      diagHintDidYouMean(StringView.new(bestPtr, bestLen as isize));
+      diagHintDidYouMean(String.new(bestPtr, bestLen as isize));
     }
   }
 
@@ -435,7 +435,7 @@ export extend CheckContext {
     while (fPtr != 0) {
       let f = fPtr as FunctionInfo;
       if (!isInternalDiagName(f.namePtr, f.nameLen)) {
-        let d = editDistance(target, StringView.new(f.namePtr, f.nameLen as isize));
+        let d = editDistance(target, String.new(f.namePtr, f.nameLen as isize));
         if (d > 0 && d < bestDist) {
           bestDist = d;
           bestPtr = f.namePtr;
@@ -445,7 +445,7 @@ export extend CheckContext {
       fPtr = f.next;
     }
     if (bestPtr != 0 && bestLen > 0) {
-      diagHintDidYouMean(StringView.new(bestPtr, bestLen as isize));
+      diagHintDidYouMean(String.new(bestPtr, bestLen as isize));
     }
   }
 
@@ -475,7 +475,7 @@ export extend CheckContext {
           let mPtr = f.namePtr + (prefixLen as usize);
           let mLen = f.nameLen - prefixLen;
           if (!isInternalDiagName(mPtr, mLen)) {
-            let d = editDistance(target, StringView.new(mPtr, mLen as isize));
+            let d = editDistance(target, String.new(mPtr, mLen as isize));
             if (d > 0 && d < bestDist) {
               bestDist = d;
               bestPtr = mPtr;
@@ -489,7 +489,7 @@ export extend CheckContext {
       steps += 1;
     }
     if (bestPtr != 0 && bestLen > 0) {
-      diagHintDidYouMean(StringView.new(bestPtr, bestLen as isize));
+      diagHintDidYouMean(String.new(bestPtr, bestLen as isize));
     }
   }
 
@@ -507,7 +507,7 @@ export extend CheckContext {
       while (fPtr != 0) {
         let f = fPtr as FieldInfo;
         if (!isInternalDiagName(f.namePtr, f.nameLen)) {
-          let d = editDistance(target, StringView.new(f.namePtr, f.nameLen as isize));
+          let d = editDistance(target, String.new(f.namePtr, f.nameLen as isize));
           if (d > 0 && d < bestDist) {
             bestDist = d;
             bestPtr = f.namePtr;
@@ -521,7 +521,7 @@ export extend CheckContext {
       steps += 1;
     }
     if (bestPtr != 0 && bestLen > 0) {
-      diagHintDidYouMean(StringView.new(bestPtr, bestLen as isize));
+      diagHintDidYouMean(String.new(bestPtr, bestLen as isize));
     }
   }
 
@@ -872,7 +872,19 @@ export extend CheckContext {
       pi += 1;
     }
     if (argNode != null || paramNode != null) {
-      checkErrorCode(callee, CheckError.ArityMismatch, 0, 0);
+      let expCount = pi;
+      let pRest = paramNode;
+      while (pRest != null) {
+        expCount += 1;
+        pRest = pRest.next;
+      }
+      let actCount = ai;
+      let aRest = argNode;
+      while (aRest != null) {
+        actCount += 1;
+        aRest = aRest.next;
+      }
+      checkErrorCode(callee, CheckError.ArityMismatch, expCount, actCount);
       noteDefinedHere(fnNode);
     }
   }
@@ -1492,7 +1504,7 @@ export extend CheckContext {
         }
       }
     }
-    // `Eq` equality operators (`==`, `!=`) for structs/classes explicitly implementing `Eq` (and `StringView`)
+    // `Eq` equality operators (`==`, `!=`) for structs/classes explicitly implementing `Eq` (and `String`)
     let isEqStruct = false;
     if (isStructId(ult) && (op == TK_EQEQ || op == TK_NEQ) && urt != TY_NULL) {
       if (this.structImplementsInterface(ult - TY_STRUCT_BASE, "Eq" as usize, 2)) {
@@ -1501,7 +1513,7 @@ export extend CheckContext {
         let eqStPtr = this.findStructById(ult - TY_STRUCT_BASE);
         if (eqStPtr != 0) {
           let eqStInfo = (eqStPtr as StructInfo);
-          if (eqStInfo.nameLen == 10 && bytesSliceEqual(eqStInfo.namePtr, 10, "StringView" as usize, 10)) {
+          if (eqStInfo.nameLen == 6 && bytesSliceEqual(eqStInfo.namePtr, 6, "String" as usize, 6)) {
             isEqStruct = true;
           }
         }
@@ -2418,10 +2430,6 @@ export extend CheckContext {
         return TY_I32;
       }
       let st = (stPtr as StructInfo);
-      if (this.inNoGc && st.isManaged != 0) {
-        checkError(node);
-        return TY_I32;
-      }
       // Expand ...spread items into NodeKind.Prop(field, base.field) for non-overridden fields
       let spPrev: AstNode? = null;
       let spCur = node.firstChild;
@@ -2984,10 +2992,11 @@ export extend CheckContext {
           return TY_F64;
         }
         let scale = parseUnitScale(unitNode.namePtr, unitNode.nameLen);
+        let offset = parseUnitOffset(unitNode.namePtr, unitNode.nameLen);
         let unitTy = makeUnitType(TY_F64, dim);
         if (!this.inSymBlock && this.writeEmitMeta) {
           node.kind = NodeKind.Float;
-          node.floatVal = numVal * scale;
+          node.floatVal = numVal * scale + offset;
           node.left = null;
           node.firstChild = null;
           node.resolvedIdx = 0;
@@ -3017,23 +3026,32 @@ export extend CheckContext {
     if (callee.kind == NodeKind.Ident) {
       let cp = callee.namePtr;
       let cl = callee.nameLen;
-      let bRes = this.checkBuiltinCall(node, cp, cl);
-      if (bRes != -1) {
-        if (!this.inSymBlock && node.resolvedIdx < 0) {
-          let bid = node.resolvedIdx;
-          if (
-            bid == -3 || bid == -21 || bid == -22 || bid == -23 ||
-            bid == -28 || bid == -30 || bid == -31 ||
-            (bid <= -45 && bid >= -51) ||
-            bid == -55 || bid == -56 || bid == -61
-          ) {
-            this.invalidateAllNarrowedPaths();
-          }
-        }
-        this.argTypesTop = savedArgTop;
-        return bRes;
+      let isFence1Arg = cl == 5 && (this.argTypesTop - savedArgTop) == 1 && bytesSliceEqual(cp, 5, "fence" as usize, 5);
+      // Resolve user/module functions before builtins when there is no explicit type arg
+      // (preserving 1-arg intrinsic `fence(0)` called by 0-arg `@modelscript/std/sync/atomic.fence()`).
+      let fnPtr: usize = 0;
+      if (node.extra == null && !isFence1Arg) {
+        fnPtr = this.findFunction(cp, cl);
       }
-      let fnPtr = this.findFunction(cp, cl);
+      if (fnPtr == 0) {
+        let bRes = this.checkBuiltinCall(node, cp, cl);
+        if (bRes != -1) {
+          if (!this.inSymBlock && node.resolvedIdx < 0) {
+            let bid = node.resolvedIdx;
+            if (
+              bid == -3 || bid == -21 || bid == -22 || bid == -23 ||
+              bid == -28 || bid == -30 || bid == -31 ||
+              (bid <= -45 && bid >= -51) ||
+              bid == -55 || bid == -56 || bid == -61
+            ) {
+              this.invalidateAllNarrowedPaths();
+            }
+          }
+          this.argTypesTop = savedArgTop;
+          return bRes;
+        }
+        fnPtr = this.findFunction(cp, cl);
+      }
       if (fnPtr == 0) {
         this.argTypesTop = savedArgTop;
         if (this.inSymBlock) {
@@ -3404,7 +3422,7 @@ export extend CheckContext {
             }
           }
           if (hasDot) {
-            this.pushNarrowedPath(StringView.new(node.namePtr, node.nameLen as isize));
+            this.pushNarrowedPath(String.new(node.namePtr, node.nameLen as isize));
           } else {
             this.pushNarrowedLocal(node.namePtr, node.nameLen);
           }
@@ -3450,7 +3468,7 @@ export extend CheckContext {
               node.fileId,
               node.line,
               node.col,
-              StringView.fromCString("cannot cast nullable type to non-nullable type with 'as'; narrow with a null check or use '??'" as usize)
+              String.fromCString("cannot cast nullable type to non-nullable type with 'as'; narrow with a null check or use '??'" as usize)
             );
           } else if (uSrc == TY_NULL && isStructId(uDst)) {
             checkErrorCode(node, CheckError.TypeMismatch, ty, rawSrcTy);
@@ -3474,7 +3492,7 @@ export extend CheckContext {
                   node.fileId,
                   node.line,
                   node.col,
-                  StringView.fromCString("raw pointer punning cast is forbidden under '@no_unsafe'" as usize)
+                  String.fromCString("raw pointer punning cast is forbidden under '@effects(no_unsafe)'" as usize)
                 );
               }
             }
@@ -3518,7 +3536,7 @@ export extend CheckContext {
           node.fileId,
           node.line,
           node.col,
-          StringView.fromCString("'await' can only be used inside an 'async' function" as usize)
+          String.fromCString("'await' can only be used inside an 'async' function" as usize)
         );
         node.resolvedType = TY_ERROR;
         return TY_ERROR;

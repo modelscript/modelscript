@@ -4,7 +4,7 @@
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { Vector } from "@modelscript/std/coll/vector";
 import { HashMap } from "@modelscript/std/coll/hash-map";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { StringBuffer } from "@modelscript/std/text/string-buffer";
 import { parseF64 } from "@modelscript/std/text/parse";
 
@@ -14,13 +14,13 @@ export enum JsonValue {
   Null,
   Bool(bool),
   Number(f64),
-  Str(StringView),
+  Str(String),
   Array(Vector<JsonValue>),
-  Object(HashMap<StringView, JsonValue>),
+  Object(HashMap<String, JsonValue>),
 }
 
 function jsonErr(pos: isize, msg: u8*): Error {
-  return Error.withMessage(ErrorKind.InvalidInput, pos as i32, StringView.fromCString(msg as usize));
+  return Error.withMessage(ErrorKind.InvalidInput, pos as i32, String.fromCString(msg as usize));
 }
 
 function isJsonWs(c: u8): bool {
@@ -62,7 +62,7 @@ class JsonParser {
   pos: isize;
   depth: i32;
 
-  constructor(input: StringView) {
+  constructor(input: String) {
     this.data = input.data;
     this.len = input.len;
     this.pos = 0;
@@ -101,7 +101,7 @@ class JsonParser {
     return acc;
   }
 
-  private parseStringRaw(): StringView throws Error {
+  private parseStringRaw(): String throws Error {
     if (this.peek() != 34) throw jsonErr(this.pos, "json: expected string" as u8*);
     this.pos += 1;
     let start = this.pos;
@@ -110,7 +110,7 @@ class JsonParser {
       let c = this.data[this.pos];
       if (c == 34u8) {
         if (!hasEscape) {
-          let s = StringView.new((this.data as usize) + (start as usize), this.pos - start);
+          let s = String.new((this.data as usize) + (start as usize), this.pos - start);
           this.pos += 1;
           return s;
         }
@@ -127,7 +127,7 @@ class JsonParser {
 
     let buf = new StringBuffer((this.pos - start) + 16);
     if (this.pos > start) {
-      buf.append(StringView.new((this.data as usize) + (start as usize), this.pos - start));
+      buf.append(String.new((this.data as usize) + (start as usize), this.pos - start));
     }
     while (this.pos < this.len) {
       let c = this.data[this.pos];
@@ -207,7 +207,7 @@ class JsonParser {
       }
       while (this.pos < this.len && isJsonDigit(this.data[this.pos])) this.pos += 1;
     }
-    let slice = StringView.new((this.data as usize) + (start as usize), this.pos - start);
+    let slice = String.new((this.data as usize) + (start as usize), this.pos - start);
     let num = parseF64(slice);
     return JsonValue.Number(num);
   }
@@ -246,7 +246,7 @@ class JsonParser {
     this.depth += 1;
     if (this.depth > MAX_JSON_DEPTH) throw jsonErr(this.pos, "json: nesting depth exceeded" as u8*);
     this.pos += 1; // '{'
-    let map = new HashMap<StringView, JsonValue>(8);
+    let map = new HashMap<String, JsonValue>(8);
     this.skipWs();
     if (this.peek() == 125) {
       this.pos += 1;
@@ -301,7 +301,7 @@ class JsonParser {
   }
 }
 
-export function parseJson(input: StringView): JsonValue throws Error {
+export function parseJson(input: String): JsonValue throws Error {
   let parser = new JsonParser(input);
   let val = parser.parseValue();
   parser.skipWs();
@@ -317,7 +317,7 @@ function writeHexByte(buf: StringBuffer, b: i32): void {
   buf.appendByte(digits[b & 15] as i32);
 }
 
-function writeJsonString(buf: StringBuffer, s: StringView): void {
+function writeJsonString(buf: StringBuffer, s: String): void {
   buf.appendByte(34);
   for (let i: isize = 0; i < s.len; i += 1) {
     let c = s.data[i] as i32;
@@ -360,25 +360,69 @@ function writeJsonNumber(buf: StringBuffer, value: f64): void {
       return;
     }
   }
-  let startLen = buf.len();
-  buf.appendF64(value, 6);
-  // Trim trailing fractional zeros cleanly.
-  let end = buf.buffer.len;
-  let hasDot = false;
-  for (let i: isize = startLen; i < end; i += 1) {
-    if (buf.buffer.data[i] == 46u8) {
-      hasDot = true;
-      break;
-    }
+  let x = value;
+  if (x < 0.0) {
+    buf.appendByte(45); // '-'
+    x = -x;
   }
-  if (hasDot) {
-    while (buf.buffer.len > startLen && buf.buffer.data[buf.buffer.len - 1] == 48u8) {
-      buf.buffer.len -= 1;
+  // Normalize x into [1.0, 10.0) computing base-10 exponent exp10.
+  let exp10: i32 = 0;
+  while (x >= 1.0e16) { x = x / 1.0e16; exp10 += 16; }
+  while (x >= 1.0e8) { x = x / 1.0e8; exp10 += 8; }
+  while (x >= 1.0e4) { x = x / 1.0e4; exp10 += 4; }
+  while (x >= 1.0e2) { x = x / 1.0e2; exp10 += 2; }
+  while (x >= 10.0) { x = x / 10.0; exp10 += 1; }
+  while (x < 1.0e-16) { x = x * 1.0e16; exp10 -= 16; }
+  while (x < 1.0e-8) { x = x * 1.0e8; exp10 -= 8; }
+  while (x < 1.0e-4) { x = x * 1.0e4; exp10 -= 4; }
+  while (x < 1.0e-2) { x = x * 1.0e2; exp10 -= 2; }
+  while (x < 1.0) { x = x * 10.0; exp10 -= 1; }
+
+  // Extract 15 significant decimal digits with round-to-nearest.
+  let scaled = (x * 1.0e14 + 0.5) as u64;
+  if (scaled >= (1000000000000000 as u64)) {
+    scaled = scaled / (10 as u64);
+    exp10 += 1;
+  }
+  let digits = [
+    48u8, 48u8, 48u8, 48u8, 48u8,
+    48u8, 48u8, 48u8, 48u8, 48u8,
+    48u8, 48u8, 48u8, 48u8, 48u8,
+  ];
+  let tmp = scaled;
+  let di: i32 = 14;
+  while (di >= 0) {
+    digits[di] = (48 + ((tmp % (10 as u64)) as i32)) as u8;
+    tmp = tmp / (10 as u64);
+    di -= 1;
+  }
+  let sigLen: i32 = 15;
+  while (sigLen > 1 && digits[sigLen - 1] == 48u8) sigLen -= 1;
+
+  if (exp10 < -4 || exp10 >= 15) {
+    buf.appendByte(digits[0] as i32);
+    if (sigLen > 1) {
+      buf.appendByte(46); // '.'
+      for (let k = 1; k < sigLen; k += 1) buf.appendByte(digits[k] as i32);
     }
-    if (buf.buffer.len > startLen && buf.buffer.data[buf.buffer.len - 1] == 46u8) {
-      buf.buffer.len -= 1;
-    }
-    buf.terminate();
+    buf.appendByte(101); // 'e'
+    if (exp10 >= 0) buf.appendByte(43); // '+'
+    buf.appendI64(exp10 as i64);
+    return;
+  }
+
+  let intDigits = exp10 + 1;
+  if (intDigits <= 0) {
+    buf.appendCString("0." as u8*);
+    for (let z = 0; z < -intDigits; z += 1) buf.appendByte(48);
+    for (let k = 0; k < sigLen; k += 1) buf.appendByte(digits[k] as i32);
+  } else if (intDigits >= sigLen) {
+    for (let k = 0; k < sigLen; k += 1) buf.appendByte(digits[k] as i32);
+    for (let z = sigLen; z < intDigits; z += 1) buf.appendByte(48);
+  } else {
+    for (let k = 0; k < intDigits; k += 1) buf.appendByte(digits[k] as i32);
+    buf.appendByte(46);
+    for (let k = intDigits; k < sigLen; k += 1) buf.appendByte(digits[k] as i32);
   }
 }
 
@@ -421,7 +465,7 @@ function writeJsonValue(buf: StringBuffer, v: JsonValue): void {
   }
 }
 
-export function stringifyJson(v: JsonValue): StringView {
+export function stringifyJson(v: JsonValue): String {
   let buf = new StringBuffer(64);
   writeJsonValue(buf, v);
   return buf.toString();

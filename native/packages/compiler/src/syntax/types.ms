@@ -364,6 +364,7 @@ export extend CstLoweringContext {
     ann.nameLen = this.textLen(nameId);
 
     let isExtAnn = this.litEq(nameId, "external" as usize) || this.litEq(nameId, "extern" as usize) || this.litEq(nameId, "خارجي" as usize);
+    let isWgSizeAnn = this.litEq(nameId, "workgroup_size" as usize);
     let hasInt = false;
     let sawFirstStr = false;
 
@@ -399,9 +400,12 @@ export extend CstLoweringContext {
               ann.extLen = argExpr.nameLen;
               sawFirstStr = true;
             }
-          } else if (argExpr.kind == NodeKind.Int && !hasInt) {
-            ann.intVal = argExpr.intVal;
-            hasInt = true;
+          } else if (argExpr.kind == NodeKind.Int) {
+            if (!hasInt) {
+              ann.intVal = argExpr.intVal;
+              hasInt = true;
+            }
+            if (isWgSizeAnn) appendChild(ann, argExpr);
           } else if (argExpr.kind == NodeKind.Ident || argExpr.kind == NodeKind.Member || argExpr.kind == NodeKind.Call) {
             appendChild(ann, argExpr);
           }

@@ -12,7 +12,6 @@ mmio GpioRegs @ 0x4002_0000 {
   }
 }
 
-@no_alloc
 function delay(cycles: u32): void {
   let i: u32 = 0u32;
   while (i < cycles) {
@@ -20,7 +19,7 @@ function delay(cycles: u32): void {
   }
 }
 
-@no_alloc
+@effects(no_alloc)
 export function kernel_main(): i32 {
   let gpio = GpioRegs.at(GpioRegs.defaultBase());
   // Configure pin 5 as general-purpose output (0b01).

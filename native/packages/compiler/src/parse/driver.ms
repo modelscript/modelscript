@@ -3,8 +3,8 @@
 import { alloc } from "@modelscript/std/mem/arena";
 import { printError } from "@modelscript/std/io";
 import { readFile } from "@modelscript/std/fs";
-import { StringView } from "@modelscript/std/text/string-view";
-import { DslLexer } from "./lexer";
+import { String } from "@modelscript/std/text/string";
+import { DslLexer, LANG_EN } from "./lexer";
 import { CstArena } from "./cst";
 import { glrParse, GlrTable } from "./glr";
 import { glrSetActivePrecTable } from "./disambig";
@@ -17,6 +17,8 @@ class ParserDriver {
   cachedTblPtr: usize;
   cachedTermMapPtr: usize;
   cachedPrecTblPtr: usize;
+  cachedLexer: DslLexer?;
+  defaultLangMask: i32;
 
   constructor() {
     this.lastArena = null;
@@ -25,24 +27,32 @@ class ParserDriver {
     this.cachedTblPtr = 0;
     this.cachedTermMapPtr = 0;
     this.cachedPrecTblPtr = 0;
+    this.cachedLexer = null;
+    this.defaultLangMask = LANG_EN;
+  }
+
+  private tryReadTblb(path: String, buf: usize, maxBlob: i32): i32 {
+    return readFile(path.data as usize, path.len as i32, buf, maxBlob);
   }
 
   ensureTblbLoaded(): bool {
     if (this.cachedTblPtr != 0) return true;
     let maxBlob = 1048576;
     let blobBuf = alloc(maxBlob);
-    let tblbPath: StringView = "packages/compiler/gen/modelscript.tblb";
-    let n = readFile(tblbPath.data as usize, tblbPath.len as i32, blobBuf, maxBlob);
+    let n = this.tryReadTblb("packages/compiler/gen/modelscript.tblb", blobBuf, maxBlob);
+    if (n <= 0) n = this.tryReadTblb("native/packages/compiler/gen/modelscript.tblb", blobBuf, maxBlob);
+    if (n <= 0) n = this.tryReadTblb("../packages/compiler/gen/modelscript.tblb", blobBuf, maxBlob);
+    if (n <= 0) n = this.tryReadTblb("../../packages/compiler/gen/modelscript.tblb", blobBuf, maxBlob);
     if (n <= 0) {
-      let msg: StringView = "error: failed to read packages/compiler/gen/modelscript.tblb\n";
+      let msg: String = "error: failed to read packages/compiler/gen/modelscript.tblb\n";
       printError(msg.data as usize, msg.len as i32);
       return false;
     }
     let tmOut = alloc(8) as usize*;
-    let blob = StringView.new(blobBuf, n);
+    let blob = String.new(blobBuf, n);
     let tblPtr = glrLoadTablesBlob(blob, tmOut);
     if (tblPtr == 0) {
-      let msg: StringView = "error: invalid TBLB binary in packages/compiler/gen/modelscript.tblb\n";
+      let msg: String = "error: invalid TBLB binary in packages/compiler/gen/modelscript.tblb\n";
       printError(msg.data as usize, msg.len as i32);
       return false;
     }
@@ -51,14 +61,20 @@ class ParserDriver {
     this.cachedTblPtr = tblPtr;
     this.cachedTermMapPtr = tmOut[0];
     this.cachedPrecTblPtr = glrLoadTablesBlobPrec(blob);
+    let lex = new DslLexer(0, 0);
+    glrLoadTablesBlobLexer(blob, lex);
+    lex.defaultLangMask = this.defaultLangMask;
+    lex.activeLangMask = this.defaultLangMask;
+    this.cachedLexer = lex;
     return true;
   }
 
-  parse(src: StringView): i32 {
+  parse(src: String): i32 {
     if (!this.ensureTblbLoaded()) return -1;
     let tbl = this.cachedTblPtr as GlrTable;
-    let lex = new DslLexer(src.data as usize, src.len);
-    glrLoadTablesBlobLexer(StringView.new(this.cachedBlobPtr, this.cachedBlobLen), lex);
+    let lex = this.cachedLexer;
+    if (lex == null) return -1;
+    lex.resetForSource(src.data as usize, src.len);
     lex.tokenize();
     let arena = new CstArena(src.data as usize, src.len, 1024);
     this.lastArena = arena;
@@ -81,6 +97,16 @@ export function aotGlrLastArena(): CstArena {
   return getParserDriver().lastArena ?? (0 as CstArena);
 }
 
-export function parseWithAot(src: StringView): i32 {
+export function setParserDefaultLangMask(mask: i32): void {
+  let d = getParserDriver();
+  d.defaultLangMask = mask;
+  let lex = d.cachedLexer;
+  if (lex != null) {
+    lex.defaultLangMask = mask;
+    lex.activeLangMask = mask;
+  }
+}
+
+export function parseWithAot(src: String): i32 {
   return getParserDriver().parse(src);
 }

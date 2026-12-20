@@ -2,7 +2,7 @@
 import { arenaAllocatedBytes, arenaInit } from "@modelscript/std/mem/arena";
 import { Error } from "@modelscript/std/core/error";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { InputStream, OutputStream, copyStream, readExact, readToEnd, writeAll, writeLine } from "@modelscript/std/io/stream";
 import { BufferOutputStream, SliceInputStream } from "@modelscript/std/io/memory";
 import { BufferedInputStream, BufferedOutputStream } from "@modelscript/std/io/buffered";
@@ -12,9 +12,9 @@ export function test_memory_streams(): i32 {
   arenaInit(16);
   let sink = new ByteBuffer(4);
   let out = new BufferOutputStream(sink);
-  writeAll(out, StringView.fromCString("hello" as usize)) catch (e) { return 1; };
-  writeLine(out, StringView.fromCString(" world" as usize)) catch (e) { return 2; };
-  let expected: StringView = StringView.fromCString("hello world\n" as usize);
+  writeAll(out, String.fromCString("hello" as usize)) catch (e) { return 1; };
+  writeLine(out, String.fromCString(" world" as usize)) catch (e) { return 2; };
+  let expected: String = String.fromCString("hello world\n" as usize);
   if (assertTrue(sink.toView().equals(expected)) != 0) return 3;
 
   let input = new SliceInputStream(expected);
@@ -24,7 +24,7 @@ export function test_memory_streams(): i32 {
   let again = new SliceInputStream(expected);
   let head: u8* = (sink.data as u8*);
   readExact(again, head, 5) catch (e) { return 6; };
-  let tooMuch = new SliceInputStream(StringView.fromCString("ab" as usize));
+  let tooMuch = new SliceInputStream(String.fromCString("ab" as usize));
   let failed = false;
   readExact(tooMuch, head, 5) catch (e) { failed = true; };
   if (assertTrue(failed) != 0) return 7;
@@ -40,21 +40,21 @@ export function test_buffered_stream(): i32 {
   if (assertEqual(sink.len, 0) != 0) return 2;
   buffered.write("defghijk" as u8*, 8) catch (e) { return 3; };
   buffered.flush() catch (e) { return 4; };
-  if (assertTrue(sink.toView().equals(StringView.fromCString("abcdefghijk" as usize))) != 0) return 5;
+  if (assertTrue(sink.toView().equals(String.fromCString("abcdefghijk" as usize))) != 0) return 5;
   return 0;
 }
 
 export function test_buffered_input_stream(): i32 {
   arenaInit(16);
-  let src = new SliceInputStream(StringView.fromCString("first\r\nsecond\nthird" as usize));
+  let src = new SliceInputStream(String.fromCString("first\r\nsecond\nthird" as usize));
   let reader = new BufferedInputStream(src, 4);
   let l1 = reader.readLine() catch (e) { return 1; };
   if (assertTrue(l1 != null) != 0) return 2;
-  if (assertTrue((l1 ?? StringView.new(0, 0)).equals(StringView.fromCString("first" as usize))) != 0) return 3;
+  if (assertTrue((l1 ?? String.new(0, 0)).equals(String.fromCString("first" as usize))) != 0) return 3;
   let l2 = reader.readLine() catch (e) { return 4; };
-  if (assertTrue((l2 ?? StringView.new(0, 0)).equals(StringView.fromCString("second" as usize))) != 0) return 5;
+  if (assertTrue((l2 ?? String.new(0, 0)).equals(String.fromCString("second" as usize))) != 0) return 5;
   let l3 = reader.readLine() catch (e) { return 6; };
-  if (assertTrue((l3 ?? StringView.new(0, 0)).equals(StringView.fromCString("third" as usize))) != 0) return 7;
+  if (assertTrue((l3 ?? String.new(0, 0)).equals(String.fromCString("third" as usize))) != 0) return 7;
   let eof = reader.readLine() catch (e) { return 8; };
   if (assertFalse(eof != null) != 0) return 9;
   return 0;
@@ -64,17 +64,17 @@ export function test_streams_are_values_of_interface_type(): i32 {
   arenaInit(16);
   let sink = new ByteBuffer(4);
   let out: OutputStream = new BufferOutputStream(sink);
-  let src: InputStream = new SliceInputStream(StringView.fromCString("copy me" as usize));
+  let src: InputStream = new SliceInputStream(String.fromCString("copy me" as usize));
   let copied = copyStream(src, out) catch (e) { return 1; };
   if (assertTrue(copied == (7 as i64)) != 0) return 2;
-  if (assertTrue(sink.toView().equals(StringView.fromCString("copy me" as usize))) != 0) return 3;
+  if (assertTrue(sink.toView().equals(String.fromCString("copy me" as usize))) != 0) return 3;
 
   let sink2 = new ByteBuffer(4);
   let layered: OutputStream = new BufferedOutputStream(new BufferOutputStream(sink2), 4);
-  writeAll(layered, StringView.fromCString("xyz" as usize)) catch (e) { return 4; };
+  writeAll(layered, String.fromCString("xyz" as usize)) catch (e) { return 4; };
   if (assertEqual(sink2.len, 0) != 0) return 5;
   layered.flush() catch (e) { return 6; };
-  if (assertTrue(sink2.toView().equals(StringView.fromCString("xyz" as usize))) != 0) return 7;
+  if (assertTrue(sink2.toView().equals(String.fromCString("xyz" as usize))) != 0) return 7;
   return 0;
 }
 
@@ -101,18 +101,18 @@ export function test_write_line_copy_scratch_and_empty_flush(): i32 {
   arenaInit(16);
   let sink = new ByteBuffer(64);
   let out = new BufferOutputStream(sink);
-  let n = writeLine(out, StringView.fromCString("hello" as usize)) catch -1;
+  let n = writeLine(out, String.fromCString("hello" as usize)) catch -1;
   if (assertEqual(n, 6) != 0) return 1;
 
   let dstBuf = new ByteBuffer(64);
   let dst: OutputStream = new BufferOutputStream(dstBuf);
-  let src: InputStream = new SliceInputStream(StringView.fromCString("scratch copy test" as usize));
+  let src: InputStream = new SliceInputStream(String.fromCString("scratch copy test" as usize));
   let beforeArena = arenaAllocatedBytes();
   let copied = copyStream(src, dst) catch (-1 as i64);
   let afterArena = arenaAllocatedBytes();
   if (assertEqual(copied, 17 as i64) != 0) return 2;
   if (assertEqual(afterArena, beforeArena) != 0) return 3;
-  if (assertTrue(dstBuf.toView().equals(StringView.fromCString("scratch copy test" as usize))) != 0) return 4;
+  if (assertTrue(dstBuf.toView().equals(String.fromCString("scratch copy test" as usize))) != 0) return 4;
 
   let innerBuf = new ByteBuffer(16);
   let counting = new FlushCountingOutputStream(innerBuf);

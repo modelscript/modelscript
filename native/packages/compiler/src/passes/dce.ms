@@ -4,7 +4,7 @@
 // Starts from exported functions (`export`, `main`, `_start`) and global initializers, then transitively marks
 // functions referenced by `Ident` (exact name) or `Member` (hoisted method suffix `_<name>`). Runs before
 // checking (so wasm function indices are assigned densely with zero remapping).
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind } from "../ir/ast";
 import {
   TK_EQEQ,
@@ -24,8 +24,8 @@ import {
 
 function isRootFn(d: AstNode): bool {
   if (d.isExport() && d.fileId <= 1) return true; // exported from entry or single-file AST
-  if (d.hasName(StringView.fromCString("main" as usize))) return true;
-  if (d.hasName(StringView.fromCString("_start" as usize))) return true;
+  if (d.hasName(String.fromCString("main" as usize))) return true;
+  if (d.hasName(String.fromCString("_start" as usize))) return true;
   return false;
 }
 
@@ -45,7 +45,7 @@ class DceFnEntry {
 }
 
 class DceMethodNameEntry {
-  name: StringView;
+  name: String;
   next: DceMethodNameEntry?;
 }
 
@@ -84,7 +84,7 @@ class DcePass {
     this.seenOpDiv = false;
   }
 
-  private findType(name: StringView): DceTypeEntry? {
+  private findType(name: String): DceTypeEntry? {
     let t = this.typesHead;
     while (t != null) {
       if (t.node.hasName(name)) return t;
@@ -107,13 +107,13 @@ class DcePass {
     }
   }
 
-  private markTypeUsed(name: StringView): void {
+  private markTypeUsed(name: String): void {
     if (name.len <= 0) return;
     let t = this.findType(name);
     if (t != null) this.markTypeEntryUsed(t);
   }
 
-  private hasSeenMethod(name: StringView): bool {
+  private hasSeenMethod(name: String): bool {
     let cur = this.seenMethods;
     while (cur != null) {
       if (cur.name.equals(name)) return true;
@@ -139,10 +139,10 @@ class DcePass {
   private markAlloc(): void {
     if (this.seenAlloc) return;
     this.seenAlloc = true;
-    this.markByExactName(StringView.fromCString("alloc" as usize));
+    this.markByExactName(String.fromCString("alloc" as usize));
   }
 
-  private markByExactName(name: StringView): void {
+  private markByExactName(name: String): void {
     let e = this.fnsHead;
     while (e != null) {
       if (!e.used) {
@@ -156,7 +156,7 @@ class DcePass {
 
   // Type-aware match for hoisted methods `<Type>_<member>` (only when `<Type>` is used) and
   // conservative match for unowned/impl methods (`extLen == 0`, `<Trait>__<Type>__<member>`).
-  private markByMethodSuffix(name: StringView): void {
+  private markByMethodSuffix(name: String): void {
     if (this.hasSeenMethod(name)) return;
     this.seenMethods = DceMethodNameEntry { name: name, next: this.seenMethods };
 
@@ -194,25 +194,25 @@ class DcePass {
       case 0: {
         if (this.seenOpAdd) return;
         this.seenOpAdd = true;
-        this.markByMethodSuffix(StringView.fromCString("add" as usize));
+        this.markByMethodSuffix(String.fromCString("add" as usize));
         break;
       }
       case 1: {
         if (this.seenOpSub) return;
         this.seenOpSub = true;
-        this.markByMethodSuffix(StringView.fromCString("sub" as usize));
+        this.markByMethodSuffix(String.fromCString("sub" as usize));
         break;
       }
       case 2: {
         if (this.seenOpMul) return;
         this.seenOpMul = true;
-        this.markByMethodSuffix(StringView.fromCString("mul" as usize));
+        this.markByMethodSuffix(String.fromCString("mul" as usize));
         break;
       }
       case 3: {
         if (this.seenOpDiv) return;
         this.seenOpDiv = true;
-        this.markByMethodSuffix(StringView.fromCString("div" as usize));
+        this.markByMethodSuffix(String.fromCString("div" as usize));
         break;
       }
     }
@@ -351,22 +351,22 @@ class DcePass {
           case TK_MINUS: { this.markByOpKind(1); break; }
           case TK_STAR: { this.markByOpKind(2); break; }
           case TK_SLASH: { this.markByOpKind(3); break; }
-          case TK_PERCENT: { this.markByMethodSuffix(StringView.fromCString("rem" as usize)); break; }
+          case TK_PERCENT: { this.markByMethodSuffix(String.fromCString("rem" as usize)); break; }
           case TK_LT:
           case TK_LTE:
           case TK_GT:
           case TK_GTE: {
-            this.markByMethodSuffix(StringView.fromCString("compare" as usize));
+            this.markByMethodSuffix(String.fromCString("compare" as usize));
             break;
           }
           case TK_EQEQ:
           case TK_NEQ: {
-            this.markByMethodSuffix(StringView.fromCString("equals" as usize));
+            this.markByMethodSuffix(String.fromCString("equals" as usize));
             break;
           }
         }
       } else if (k == NodeKind.Unary && n.op == TK_MINUS) {
-        this.markByMethodSuffix(StringView.fromCString("neg" as usize));
+        this.markByMethodSuffix(String.fromCString("neg" as usize));
       } else if (k == NodeKind.Assign) {
         if (n.op == TK_PLUSEQ) this.markByOpKind(0);
         else if (n.op == TK_MINUSEQ) this.markByOpKind(1);

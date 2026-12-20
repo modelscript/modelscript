@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Canonical SoA MIR Optimization Pipeline Driver.
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { MirModule } from "../../ir/mir";
+import { computeFuncCanonicalHash } from "../../ir/mir-builder";
+import { mirAnalyzeFunc } from "../../ir/mir-cfg";
+import { verifyMir } from "../../ir/mir-verify";
+import { mirRunFuncDce } from "./mir-dce";
+import { mirRunGvn } from "./mir-gvn";
+import { mirRunInline, mirRunTailRecToLoop } from "./mir-inline";
+import { mirRunLicm } from "./mir-licm";
+import { mirRunMem2Reg } from "./mir-mem2reg";
+import { mirRunSccp } from "./mir-sccp";
+import { mirRunSroa } from "./mir-sroa";
+import { mirRunVectorize } from "./mir-vectorize";
+
+function verifyPass(mod: MirModule, passName: u8*, errOut: ByteBuffer?): bool {
+  if (verifyMir(mod, errOut) > 0) {
+    if (errOut != null) {
+      let eo = errOut;
+      eo.writeString("mir-opt failed after pass: " as u8*);
+      eo.writeString(passName);
+      eo.writeByte(10);
+    }
+    return false;
+  }
+  return true;
+}
+
+export function optimizeMir(
+  mod: MirModule,
+  level: i32,
+  verifyEachPass: bool,
+  errOut: ByteBuffer?
+): i32 {
+  if (level <= 0) return 0;
+
+  for (let i = 0; i < mod.fnCount; i += 1) {
+    let fn = mod.getFunc(i);
+    if (fn.blkCount <= 0) continue;
+
+    mirRunSroa(mod, fn);
+    if (verifyEachPass && !verifyPass(mod, "sroa" as u8*, errOut)) return 1;
+
+    mirRunMem2Reg(mod, fn);
+    if (verifyEachPass && !verifyPass(mod, "mem2reg" as u8*, errOut)) return 1;
+
+    mirRunSccp(mod, fn);
+    if (verifyEachPass && !verifyPass(mod, "sccp" as u8*, errOut)) return 1;
+
+    mirRunGvn(mod, fn);
+    if (verifyEachPass && !verifyPass(mod, "gvn" as u8*, errOut)) return 1;
+
+    mirRunLicm(mod, fn);
+    if (verifyEachPass && !verifyPass(mod, "licm" as u8*, errOut)) return 1;
+
+    mirRunTailRecToLoop(mod, fn);
+    if (verifyEachPass && !verifyPass(mod, "tailrec" as u8*, errOut)) return 1;
+
+    if (level >= 2) {
+      mirRunInline(mod, fn);
+      if (verifyEachPass && !verifyPass(mod, "inline" as u8*, errOut)) return 1;
+    }
+
+    mirRunSccp(mod, fn);
+    if (verifyEachPass && !verifyPass(mod, "sccp2" as u8*, errOut)) return 1;
+    mirRunGvn(mod, fn);
+    if (verifyEachPass && !verifyPass(mod, "gvn2" as u8*, errOut)) return 1;
+    if (level >= 2) {
+      mirRunVectorize(mod, fn);
+      if (verifyEachPass && !verifyPass(mod, "vectorize" as u8*, errOut)) return 1;
+    }
+    mirRunFuncDce(mod, fn);
+    mirAnalyzeFunc(fn);
+    computeFuncCanonicalHash(mod, fn);
+    if (verifyEachPass && !verifyPass(mod, "dce" as u8*, errOut)) return 1;
+  }
+
+  return 0;
+}

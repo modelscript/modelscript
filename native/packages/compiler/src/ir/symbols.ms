@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind } from "./ast";
 import { parseUnitExpr } from "./units";
 
@@ -130,7 +130,6 @@ export class CheckContext {
   curBlock: i32;
   domPtr: usize;
   domWords: i32;
-  inNoGc: bool;
   inNoUnsafe: bool;
   firstNewtype: usize;
   inferRet: bool;
@@ -157,7 +156,6 @@ export class CheckContext {
     this.constEvalOk = false;
     this.inSymBlock = false;
     this.isSsa = false;
-    this.inNoGc = false;
     this.inNoUnsafe = false;
     this.inferRet = false;
     this.structBuckets = alloc(256 * 8);
@@ -559,7 +557,10 @@ export class CheckContext {
       if (nt.baseType == 0 && tn != null) {
         nt.baseType = -1;
         let bt = this.resolveTypeNode(tn);
-        nt.baseType = bt if bt != 0 else TY_I32;
+        nt.baseType = bt if (bt != 0 && bt != -1) else TY_ERROR;
+      }
+      if (nt.isAlias != 0 && nt.predicate == null && nt.unitLen == 0) {
+        return nt.baseType if nt.baseType != -1 else TY_ERROR;
       }
       return TY_NEWTYPE_BASE + nt.id;
     }
@@ -569,7 +570,7 @@ export class CheckContext {
       return TY_STRUCT_BASE + (stPtr as StructInfo).id;
     }
     checkErrorCode(node, CheckError.UnknownType, 0, 0);
-    return TY_I32;
+    return TY_ERROR;
   }
 
   pushArgType(ty: i32): void {
@@ -655,7 +656,7 @@ export class CheckContext {
     this.firstLocal = lPtr;
   }
 
-  pushNarrowedPath(key: StringView): void {
+  pushNarrowedPath(key: String): void {
     if (key.len <= 0) return;
     let kLen = key.len as i32;
     let kBuf = alloc(kLen as usize);
@@ -670,7 +671,7 @@ export class CheckContext {
     this.firstNarrowPath = ePtr;
   }
 
-  isNarrowedPath(key: StringView): bool {
+  isNarrowedPath(key: String): bool {
     let kLen = key.len as i32;
     if (kLen <= 0) return false;
     let kPtr = key.data as usize;
@@ -685,7 +686,7 @@ export class CheckContext {
     return false;
   }
 
-  invalidateNarrowedPaths(prefix: StringView): void {
+  invalidateNarrowedPaths(prefix: String): void {
     let pLen = prefix.len as i32;
     if (pLen <= 0) return;
     let pPtr = prefix.data as usize;

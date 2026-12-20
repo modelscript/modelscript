@@ -5,7 +5,7 @@
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 export interface InputStream {
   // Reads at most `len` bytes. Returns the count (0 = end of stream).
@@ -33,7 +33,7 @@ export interface InputStream {
   }
 
   // Reads until end of stream into a NUL-terminated arena buffer.
-  readToEnd(): StringView throws Error {
+  readToEnd(): String throws Error {
     let buffer = new ByteBuffer(4096);
     while (true) {
       buffer.ensure(4096);
@@ -46,8 +46,8 @@ export interface InputStream {
     return buffer.toView();
   }
 
-  // Reads until end of stream and returns a `StringView` (alias for `readToEnd`).
-  readAllToView(): StringView throws Error {
+  // Reads until end of stream and returns a `String` (alias for `readToEnd`).
+  readAllToView(): String throws Error {
     return this.readToEnd();
   }
 }
@@ -63,7 +63,7 @@ export interface OutputStream {
   }
 
   // Writes every byte of `view`, looping over short writes.
-  writeView(view: StringView): i32 throws Error {
+  writeView(view: String): i32 throws Error {
     let done: isize = 0;
     while (done < view.len) {
       let n = this.write(((view.data as usize) + (done as usize)) as u8*, (view.len - done) as usize);
@@ -74,7 +74,7 @@ export interface OutputStream {
   }
 
   // Writes `view` followed by `\n`.
-  writeLine(view: StringView): i32 throws Error {
+  writeLine(view: String): i32 throws Error {
     let n1 = this.writeView(view);
     let n2 = this.writeView("\n");
     return n1 + n2;
@@ -82,16 +82,16 @@ export interface OutputStream {
 }
 
 // Writes every byte of `view`, looping over short writes.
-export function writeAll(output: OutputStream, view: StringView): i32 throws Error {
+export function writeAll(output: OutputStream, view: String): i32 throws Error {
   return output.writeView(view);
 }
 
 export function writeCString(output: OutputStream, text: u8*): i32 throws Error {
-  return output.writeView(StringView.fromCString(text as usize));
+  return output.writeView(String.fromCString(text as usize));
 }
 
 // Writes `view` followed by `\n`.
-export function writeLine(output: OutputStream, view: StringView): i32 throws Error {
+export function writeLine(output: OutputStream, view: String): i32 throws Error {
   return output.writeLine(view);
 }
 
@@ -101,12 +101,12 @@ export function readExact(input: InputStream, buffer: u8*, len: usize): i32 thro
 }
 
 // Reads until end of stream into a NUL-terminated arena buffer.
-export function readToEnd(input: InputStream): StringView throws Error {
+export function readToEnd(input: InputStream): String throws Error {
   return input.readToEnd();
 }
 
-// Reads until end of stream into a `StringView`.
-export function readAllToView(input: InputStream): StringView throws Error {
+// Reads until end of stream into a `String`.
+export function readAllToView(input: InputStream): String throws Error {
   return input.readAllToView();
 }
 
@@ -117,7 +117,7 @@ export function copyStream(input: InputStream, output: OutputStream): i64 throws
   while (true) {
     let n = input.read(chunk, 4096);
     if (n <= 0) break;
-    output.writeView(StringView.new(chunk as usize, n as isize));
+    output.writeView(String.new(chunk as usize, n as isize));
     total += n as i64;
   }
   return total;

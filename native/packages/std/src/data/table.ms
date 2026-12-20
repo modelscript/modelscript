@@ -10,7 +10,7 @@ import { hashInteger } from "@modelscript/std/core/hash";
 import { sqrt } from "@modelscript/std/core/math";
 import { Vector } from "@modelscript/std/coll/vector";
 import { HashMap } from "@modelscript/std/coll/hash-map";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { StringBuffer } from "@modelscript/std/text/string-buffer";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { parseF64, parseI64 } from "@modelscript/std/text/parse";
@@ -33,10 +33,10 @@ export struct ColSummary {
 }
 
 function makeInvalidInput(msg: u8*): Error {
-  return Error.withMessage(ErrorKind.InvalidInput, 0, StringView.fromCString(msg as usize));
+  return Error.withMessage(ErrorKind.InvalidInput, 0, String.fromCString(msg as usize));
 }
 
-function isBoolTrue(s: StringView): bool {
+function isBoolTrue(s: String): bool {
   if (s.len == 1 && s.data[0] == 49u8) return true;
   if (s.len == 4) {
     let c0 = s.data[0];
@@ -49,7 +49,7 @@ function isBoolTrue(s: StringView): bool {
   return false;
 }
 
-function isBoolFalse(s: StringView): bool {
+function isBoolFalse(s: String): bool {
   if (s.len == 1 && s.data[0] == 48u8) return true;
   if (s.len == 5) {
     let c0 = s.data[0];
@@ -299,7 +299,7 @@ function writeJsonHexByte(buf: StringBuffer, b: i32): void {
   buf.appendByte(digits[b & 15] as i32);
 }
 
-function writeJsonString(buf: StringBuffer, s: StringView): void {
+function writeJsonString(buf: StringBuffer, s: String): void {
   buf.appendByte(34);
   for (let i: isize = 0; i < s.len; i += 1) {
     let c = s.data[i] as i32;
@@ -387,21 +387,21 @@ function readF64LE(data: u8*, pos: isize, scratch: u8*): f64 {
   return load<f64>(scratch as usize);
 }
 
-function copyStrToArena(data: u8*, pos: isize, strLen: isize): StringView {
-  if (strLen <= 0) return StringView.new(0, 0);
+function copyStrToArena(data: u8*, pos: isize, strLen: isize): String {
+  if (strLen <= 0) return String.new(0, 0);
   let dst = alloc(strLen as usize);
   copyBytes(dst, (data as usize) + (pos as usize), strLen as usize);
-  return StringView.new(dst, strLen);
+  return String.new(dst, strLen);
 }
 
 function initTableHeap(t: Table): Table {
-  t.names = Vector<StringView>.withHeap(8);
+  t.names = Vector<String>.withHeap(8);
   t.kinds = Vector<ColumnKind>.withHeap(8);
   t.slotIndices = Vector<isize>.withHeap(8);
   t.nullCols = Vector<usize>.withHeap(8);
   t.i64Cols = Vector<Vector<i64>>.withHeap(4);
   t.f64Cols = Vector<Vector<f64>>.withHeap(4);
-  t.strCols = Vector<Vector<StringView>>.withHeap(4);
+  t.strCols = Vector<Vector<String>>.withHeap(4);
   t.boolCols = Vector<Vector<u8>>.withHeap(4);
   t.backingHeap = true;
   t.destroyed = false;
@@ -412,25 +412,25 @@ function initTableHeap(t: Table): Table {
 // Arena-backed by default (`new Table()` / `Table.create()`); use `Table.withHeap()`
 // for deterministic TLSF heap backing reclaimed by the idempotent `destructor()`.
 export class Table {
-  names: Vector<StringView>;
+  names: Vector<String>;
   kinds: Vector<ColumnKind>;
   slotIndices: Vector<isize>;
   nullCols: Vector<usize>;
   i64Cols: Vector<Vector<i64>>;
   f64Cols: Vector<Vector<f64>>;
-  strCols: Vector<Vector<StringView>>;
+  strCols: Vector<Vector<String>>;
   boolCols: Vector<Vector<u8>>;
   backingHeap: bool;
   destroyed: bool;
 
   constructor() {
-    this.names = new Vector<StringView>(8);
+    this.names = new Vector<String>(8);
     this.kinds = new Vector<ColumnKind>(8);
     this.slotIndices = new Vector<isize>(8);
     this.nullCols = new Vector<usize>(8);
     this.i64Cols = new Vector<Vector<i64>>(4);
     this.f64Cols = new Vector<Vector<f64>>(4);
-    this.strCols = new Vector<Vector<StringView>>(4);
+    this.strCols = new Vector<Vector<String>>(4);
     this.boolCols = new Vector<Vector<u8>>(4);
     this.backingHeap = false;
     this.destroyed = false;
@@ -546,7 +546,7 @@ export class Table {
     return this.f64Cols.getUnchecked(slot);
   }
 
-  private getStrCol(slot: isize): Vector<StringView> {
+  private getStrCol(slot: isize): Vector<String> {
     return this.strCols.getUnchecked(slot);
   }
 
@@ -568,7 +568,7 @@ export class Table {
     return this.slotIndices.getUnchecked(col);
   }
 
-  private addColumnOfKind(name: StringView, kind: ColumnKind): isize {
+  private addColumnOfKind(name: String, kind: ColumnKind): isize {
     if (kind == ColumnKind.Int64) return this.addI64Column(name);
     if (kind == ColumnKind.Float64) return this.addF64Column(name);
     if (kind == ColumnKind.Str) return this.addStrColumn(name);
@@ -620,7 +620,7 @@ export class Table {
     return (raw as Vector<u8>).getUnchecked(row) != 0u8;
   }
 
-  addI64Column(name: StringView): isize {
+  addI64Column(name: String): isize {
     let colIdx = this.names.len;
     let slot = this.i64Cols.len;
     let buf: Vector<i64>;
@@ -637,7 +637,7 @@ export class Table {
     return colIdx;
   }
 
-  addF64Column(name: StringView): isize {
+  addF64Column(name: String): isize {
     let colIdx = this.names.len;
     let slot = this.f64Cols.len;
     let buf: Vector<f64>;
@@ -654,14 +654,14 @@ export class Table {
     return colIdx;
   }
 
-  addStrColumn(name: StringView): isize {
+  addStrColumn(name: String): isize {
     let colIdx = this.names.len;
     let slot = this.strCols.len;
-    let buf: Vector<StringView>;
+    let buf: Vector<String>;
     if (this.backingHeap) {
-      buf = Vector<StringView>.withHeap(8);
+      buf = Vector<String>.withHeap(8);
     } else {
-      buf = new Vector<StringView>(8);
+      buf = new Vector<String>(8);
     }
     this.strCols.push(buf);
     this.names.push(name);
@@ -671,7 +671,7 @@ export class Table {
     return colIdx;
   }
 
-  addBoolColumn(name: StringView): isize {
+  addBoolColumn(name: String): isize {
     let colIdx = this.names.len;
     let slot = this.boolCols.len;
     let buf: Vector<u8>;
@@ -704,14 +704,14 @@ export class Table {
     return this.getBoolCol(slot).len;
   }
 
-  columnIndex(name: StringView): isize {
+  columnIndex(name: String): isize {
     for (let i: isize = 0; i < this.names.len; i += 1) {
       if (this.names.getUnchecked(i).equals(name)) return i;
     }
     return -1;
   }
 
-  columnName(col: isize): StringView {
+  columnName(col: isize): String {
     this.checkCol(col);
     return this.names.getUnchecked(col);
   }
@@ -737,7 +737,7 @@ export class Table {
     this.onPushNonNull(col);
   }
 
-  pushStr(col: isize, v: StringView): void {
+  pushStr(col: isize, v: String): void {
     let slot = this.expectKind(col, ColumnKind.Str);
     this.getStrCol(slot).push(v);
     this.onPushNonNull(col);
@@ -794,7 +794,7 @@ export class Table {
     return this.getF64Col(slot).get(row);
   }
 
-  getStr(col: isize, row: isize): StringView {
+  getStr(col: isize, row: isize): String {
     let slot = this.expectKind(col, ColumnKind.Str);
     return this.getStrCol(slot).get(row);
   }
@@ -832,7 +832,7 @@ export class Table {
     } else if (k == ColumnKind.Float64) {
       dst.getF64Col(dstSlot).push(0.0);
     } else if (k == ColumnKind.Str) {
-      dst.getStrCol(dstSlot).push(StringView.new(0, 0));
+      dst.getStrCol(dstSlot).push(String.new(0, 0));
     } else {
       dst.getBoolCol(dstSlot).push(0u8);
     }
@@ -847,11 +847,11 @@ export class Table {
     return out;
   }
 
-  static fromCsv(input: StringView, kinds: ColumnKind[], hasHeader: bool): Table throws Error {
+  static fromCsv(input: String, kinds: ColumnKind[], hasHeader: bool): Table throws Error {
     let table = Table.create();
     let numCols = kinds.len;
     let reader = new CsvReader(input, 0u8);
-    let row = new Vector<StringView>(numCols if numCols > 8 else 8);
+    let row = new Vector<String>(numCols if numCols > 8 else 8);
 
     if (hasHeader) {
       if (!reader.readRow(row)) {
@@ -927,8 +927,8 @@ export class Table {
     writer.endRow();
 
     let cellBuf = new StringBuffer(32);
-    let trueView = StringView.fromCString("true" as usize);
-    let falseView = StringView.fromCString("false" as usize);
+    let trueView = String.fromCString("true" as usize);
+    let falseView = String.fromCString("false" as usize);
     for (let r: isize = 0; r < rows; r += 1) {
       for (let c: isize = 0; c < cols; c += 1) {
         let k = this.kinds.getUnchecked(c);
@@ -1240,7 +1240,7 @@ export class Table {
       let keyVec = this.getStrCol(keySlot);
       out.addStrColumn(keyName);
       out.addF64Column(valName);
-      let groups = new HashMap<StringView, isize>(rows if rows > 8 else 8);
+      let groups = new HashMap<String, isize>(rows if rows > 8 else 8);
       for (let r: isize = 0; r < rows; r += 1) {
         let k = keyVec.getUnchecked(r);
         let v = valVec.getUnchecked(r);
@@ -1295,12 +1295,12 @@ export class Table {
     let rows = this.rowCount();
 
     let out = Table.create();
-    let keyName = StringView.fromCString("key" as usize);
-    let countName = StringView.fromCString("count" as usize);
-    let sumName = StringView.fromCString("sum" as usize);
-    let meanName = StringView.fromCString("mean" as usize);
-    let minName = StringView.fromCString("min" as usize);
-    let maxName = StringView.fromCString("max" as usize);
+    let keyName = String.fromCString("key" as usize);
+    let countName = String.fromCString("count" as usize);
+    let sumName = String.fromCString("sum" as usize);
+    let meanName = String.fromCString("mean" as usize);
+    let minName = String.fromCString("min" as usize);
+    let maxName = String.fromCString("max" as usize);
 
     if (keyKind == ColumnKind.Str) {
       let keySlot = this.slotIndices.getUnchecked(keyCol);
@@ -1317,7 +1317,7 @@ export class Table {
       let minSlot = out.slotIndices.getUnchecked(minCol);
       let maxSlot = out.slotIndices.getUnchecked(maxCol);
 
-      let groups = new HashMap<StringView, isize>(rows if rows > 8 else 8);
+      let groups = new HashMap<String, isize>(rows if rows > 8 else 8);
       for (let r: isize = 0; r < rows; r += 1) {
         let k = keyVec.getUnchecked(r);
         let v = valVec.getUnchecked(r);
@@ -1430,7 +1430,7 @@ export class Table {
     let out = Table.create();
     out.addColumnOfKind(this.names.getUnchecked(keyCol1), k1Kind);
     out.addColumnOfKind(this.names.getUnchecked(keyCol2), k2Kind);
-    let sumCol = out.addF64Column(StringView.fromCString("sum" as usize));
+    let sumCol = out.addF64Column(String.fromCString("sum" as usize));
     let sumSlot = out.slotIndices.getUnchecked(sumCol);
 
     if (rows == 0) return out;
@@ -1444,7 +1444,7 @@ export class Table {
       let k1Null = this.isNullUnchecked(keyCol1, r);
       let k2Null = this.isNullUnchecked(keyCol2, r);
       let k1I64: i64 = 0 as i64;
-      let k1Str = StringView.new(0, 0);
+      let k1Str = String.new(0, 0);
       let h1: u64 = nullHash1;
       if (!k1Null) {
         if (k1Kind == ColumnKind.Int64) {
@@ -1456,7 +1456,7 @@ export class Table {
         }
       }
       let k2I64: i64 = 0 as i64;
-      let k2Str = StringView.new(0, 0);
+      let k2Str = String.new(0, 0);
       let h2: u64 = nullHash2;
       if (!k2Null) {
         if (k2Kind == ColumnKind.Int64) {
@@ -1620,7 +1620,7 @@ export class Table {
         out.addColumnOfKind(other.names.getUnchecked(c), other.columnKind(c));
       }
     }
-    let matchedCol = out.addBoolColumn(StringView.fromCString("_matched" as usize));
+    let matchedCol = out.addBoolColumn(String.fromCString("_matched" as usize));
 
     if (leftRows == 0) return out;
 
@@ -1804,7 +1804,7 @@ export class Table {
     if (leftRows == 0 || rightRows == 0) return out;
 
     // Build intrusive hash index over `other` in reverse so matches emit in right-table order.
-    let heads = new HashMap<StringView, isize>(rightRows if rightRows > 8 else 8);
+    let heads = new HashMap<String, isize>(rightRows if rightRows > 8 else 8);
     let nextRow = new Vector<isize>(rightRows);
     for (let r: isize = 0; r < rightRows; r += 1) {
       nextRow.push(-1);
@@ -1870,7 +1870,7 @@ export class Table {
 
     if (leftRows == 0) return out;
 
-    let heads = new HashMap<StringView, isize>(rightRows if rightRows > 8 else 8);
+    let heads = new HashMap<String, isize>(rightRows if rightRows > 8 else 8);
     let nextRow = new Vector<isize>(rightRows if rightRows > 0 else 1);
     if (rightRows > 0) {
       for (let r: isize = 0; r < rightRows; r += 1) {
@@ -1941,7 +1941,7 @@ export class Table {
     let ptr = vec.data;
 
     let out = Table.create();
-    let dstCol = out.addF64Column(StringView.fromCString("rolling_mean" as usize));
+    let dstCol = out.addF64Column(String.fromCString("rolling_mean" as usize));
     for (let i: isize = 0; i < rows; i += 1) {
       if (i < windowSize - 1) {
         out.pushNull(dstCol);
@@ -1977,7 +1977,7 @@ export class Table {
     let ptr = vec.data;
 
     let out = Table.create();
-    let dstCol = out.addF64Column(StringView.fromCString("lag" as usize));
+    let dstCol = out.addF64Column(String.fromCString("lag" as usize));
     for (let i: isize = 0; i < rows; i += 1) {
       if (offset > i) {
         out.pushF64(dstCol, fillVal);
@@ -2005,7 +2005,7 @@ export class Table {
     let ptr = vec.data;
 
     let out = Table.create();
-    let dstCol = out.addF64Column(StringView.fromCString("lead" as usize));
+    let dstCol = out.addF64Column(String.fromCString("lead" as usize));
     for (let i: isize = 0; i < rows; i += 1) {
       if (offset >= rows - i) {
         out.pushF64(dstCol, fillVal);
@@ -2030,7 +2030,7 @@ export class Table {
     let ptr = vec.data;
 
     let out = Table.create();
-    let dstCol = out.addI64Column(StringView.fromCString("rank" as usize));
+    let dstCol = out.addI64Column(String.fromCString("rank" as usize));
     if (rows == 0) return out;
 
     let order = new Vector<isize>(rows if rows > 8 else 8);
@@ -2072,11 +2072,11 @@ export class Table {
 
   // Serializes rows as newline-delimited RFC 8259 JSON objects (`\n`-separated).
   // Properly escapes string characters and emits `null` for null cells and `NaN`/`±Inf` floats.
-  toNdJson(): StringView {
+  toNdJson(): String {
     let cols = this.colCount();
     let rows = this.rowCount();
     if (cols == 0 || rows == 0) {
-      return StringView.new(0, 0);
+      return String.new(0, 0);
     }
     let est = rows * cols * 16;
     let out = new StringBuffer(est if est > 64 else 64);

@@ -14,7 +14,7 @@
 // Runs right after `monomorphProgram` and before `checkEffects`, `analyzeAndLowerAllocations`,
 // `lowerThrows`, `lowerUnions`, `lowerValueStructs`, `lowerRaii`, and `checkProgram`.
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { TK_AMP, TK_ANDAND, TK_BANG, TK_EQ, TK_EQEQ, TK_NEQ, TK_OROR } from "../parse/tokens";
 import {
   AstNode,
@@ -35,14 +35,14 @@ import {
 import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
 
 class ScalarOptSpec {
-  scalarName: StringView;
-  structName: StringView;
+  scalarName: String;
+  structName: String;
   scalarType: AstNode;
   next: ScalarOptSpec?;
 }
 
 class NarrowVar {
-  name: StringView;
+  name: String;
   spec: ScalarOptSpec;
   active: i32;
   next: NarrowVar?;
@@ -67,7 +67,7 @@ function cloneSimpleType(ty: AstNode): AstNode {
   return cn;
 }
 
-function isPrimitiveScalarName(name: StringView): bool {
+function isPrimitiveScalarName(name: String): bool {
   let len = name.len as i32;
   if (len < 2 || len > 5) return false;
   let c0 = name.data[0] as i32;
@@ -78,23 +78,23 @@ function isPrimitiveScalarName(name: StringView): bool {
     return false;
   }
   if (len == 3) {
-    if (name.equals(StringView.fromCString("i16" as usize))) return true;
-    if (name.equals(StringView.fromCString("u16" as usize))) return true;
-    if (name.equals(StringView.fromCString("i32" as usize))) return true;
-    if (name.equals(StringView.fromCString("u32" as usize))) return true;
-    if (name.equals(StringView.fromCString("i64" as usize))) return true;
-    if (name.equals(StringView.fromCString("u64" as usize))) return true;
-    if (name.equals(StringView.fromCString("f32" as usize))) return true;
-    if (name.equals(StringView.fromCString("f64" as usize))) return true;
+    if (name.equals(String.fromCString("i16" as usize))) return true;
+    if (name.equals(String.fromCString("u16" as usize))) return true;
+    if (name.equals(String.fromCString("i32" as usize))) return true;
+    if (name.equals(String.fromCString("u32" as usize))) return true;
+    if (name.equals(String.fromCString("i64" as usize))) return true;
+    if (name.equals(String.fromCString("u64" as usize))) return true;
+    if (name.equals(String.fromCString("f32" as usize))) return true;
+    if (name.equals(String.fromCString("f64" as usize))) return true;
     return false;
   }
   if (len == 4) {
-    return name.equals(StringView.fromCString("bool" as usize));
+    return name.equals(String.fromCString("bool" as usize));
   }
   if (len == 5) {
     return (
-      name.equals(StringView.fromCString("isize" as usize)) ||
-      name.equals(StringView.fromCString("usize" as usize))
+      name.equals(String.fromCString("isize" as usize)) ||
+      name.equals(String.fromCString("usize" as usize))
     );
   }
   return false;
@@ -133,7 +133,7 @@ function isScalarTypeNode(prog: AstNode, ty: AstNode?): bool {
   return false;
 }
 
-function underlyingScalarPrimName(prog: AstNode, ty: AstNode): StringView {
+function underlyingScalarPrimName(prog: AstNode, ty: AstNode): String {
   let name = ty.nameView();
   if (isPrimitiveScalarName(name)) return name;
   let curPtr = ty.namePtr;
@@ -141,20 +141,20 @@ function underlyingScalarPrimName(prog: AstNode, ty: AstNode): StringView {
   let steps = 0;
   while (steps < 12) {
     let nt = findConcreteDecl(prog, NodeKind.Newtype, NodeKind.Newtype, curPtr, curLen);
-    if (nt == null) return StringView.fromCString("i32" as usize);
+    if (nt == null) return String.fromCString("i32" as usize);
     let baseTy = nt.typeNode;
     if (baseTy == null || baseTy.kind != NodeKind.TypeNamed || baseTy.firstChild != null) {
-      return StringView.fromCString("i32" as usize);
+      return String.fromCString("i32" as usize);
     }
     if (isPrimitiveScalarName(baseTy.nameView())) return baseTy.nameView();
     curPtr = baseTy.namePtr;
     curLen = baseTy.nameLen;
     steps += 1;
   }
-  return StringView.fromCString("i32" as usize);
+  return String.fromCString("i32" as usize);
 }
 
-function makeOptStructName(scalarName: StringView): StringView {
+function makeOptStructName(scalarName: String): String {
   let b = new ByteBuffer(scalarName.len + 12);
   b.writeString("__Opt__" as u8*);
   b.writeView(scalarName);
@@ -163,34 +163,34 @@ function makeOptStructName(scalarName: StringView): StringView {
 
 function makeTypedZero(prog: AstNode, scalarTy: AstNode, line: i32, col: i32): AstNode {
   let name = scalarTy.nameView();
-  if (name.equals(StringView.fromCString("bool" as usize))) {
+  if (name.equals(String.fromCString("bool" as usize))) {
     return makeBool(0, line, col);
   }
-  if (name.equals(StringView.fromCString("f64" as usize))) {
+  if (name.equals(String.fromCString("f64" as usize))) {
     let fn64 = newNode(NodeKind.Float, line, col);
     fn64.floatVal = 0.0;
     fn64.op = 0;
     return fn64;
   }
-  if (name.equals(StringView.fromCString("f32" as usize))) {
+  if (name.equals(String.fromCString("f32" as usize))) {
     let fn32 = newNode(NodeKind.Float, line, col);
     fn32.floatVal = 0.0;
     fn32.op = 1;
     return fn32;
   }
-  if (name.equals(StringView.fromCString("i32" as usize))) {
+  if (name.equals(String.fromCString("i32" as usize))) {
     return makeInt(0, line, col);
   }
   let prim = underlyingScalarPrimName(prog, scalarTy);
   let innerZero: AstNode = makeInt(0, line, col);
-  if (prim.equals(StringView.fromCString("bool" as usize))) {
+  if (prim.equals(String.fromCString("bool" as usize))) {
     innerZero = makeBool(0, line, col);
-  } else if (prim.equals(StringView.fromCString("f64" as usize))) {
+  } else if (prim.equals(String.fromCString("f64" as usize))) {
     let z64 = newNode(NodeKind.Float, line, col);
     z64.floatVal = 0.0;
     z64.op = 0;
     innerZero = z64;
-  } else if (prim.equals(StringView.fromCString("f32" as usize))) {
+  } else if (prim.equals(String.fromCString("f32" as usize))) {
     let z32 = newNode(NodeKind.Float, line, col);
     z32.floatVal = 0.0;
     z32.op = 1;
@@ -225,10 +225,10 @@ function isCfrSlotExpr(e: AstNode): bool {
   if (e.kind != NodeKind.Index) return false;
   let arr = e.left;
   if (arr == null || arr.kind != NodeKind.Ident) return false;
-  return arr.nameView().startsWith(StringView.fromCString("_cfr_" as usize));
+  return arr.nameView().startsWith(String.fromCString("_cfr_" as usize));
 }
 
-function isOptStructRecordLit(expr: AstNode, structName: StringView): bool {
+function isOptStructRecordLit(expr: AstNode, structName: String): bool {
   if (expr.kind != NodeKind.RecordLit) return false;
   let id = expr.left;
   return id != null && id.kind == NodeKind.Ident && id.hasName(structName);
@@ -236,12 +236,12 @@ function isOptStructRecordLit(expr: AstNode, structName: StringView): bool {
 
 function isReceiverParam(p: AstNode): bool {
   return (
-    p.hasName(StringView.fromCString("this" as usize)) ||
-    p.hasName(StringView.fromCString("self" as usize))
+    p.hasName(String.fromCString("this" as usize)) ||
+    p.hasName(String.fromCString("self" as usize))
   );
 }
 
-function isCoalesceTempName(name: StringView): bool {
+function isCoalesceTempName(name: String): bool {
   let len = name.len as i32;
   if (len < 5) return false;
   return (
@@ -257,7 +257,7 @@ function isOptTypeNode(ty: AstNode?): bool {
     ty != null &&
     ty.kind == NodeKind.TypeNamed &&
     ty.firstChild != null &&
-    ty.hasName(StringView.fromCString("opt" as usize))
+    ty.hasName(String.fromCString("opt" as usize))
   );
 }
 
@@ -266,8 +266,8 @@ function isSizeofOrAlignofCall(node: AstNode): bool {
   let callee = node.left;
   if (callee == null || callee.kind != NodeKind.Ident) return false;
   return (
-    callee.hasName(StringView.fromCString("sizeof" as usize)) ||
-    callee.hasName(StringView.fromCString("alignof" as usize))
+    callee.hasName(String.fromCString("sizeof" as usize)) ||
+    callee.hasName(String.fromCString("alignof" as usize))
   );
 }
 
@@ -286,7 +286,7 @@ class ScalarOptPass {
     this.tmpCounter = 0;
   }
 
-  private freshTmpName(): StringView {
+  private freshTmpName(): String {
     let b = new ByteBuffer(16);
     b.writeString("__so_" as u8*);
     b.writeDecimalI32(this.tmpCounter);
@@ -294,7 +294,7 @@ class ScalarOptPass {
     return b.toView();
   }
 
-  private findSpecByScalarName(name: StringView): ScalarOptSpec? {
+  private findSpecByScalarName(name: String): ScalarOptSpec? {
     let cur = this.specs;
     while (cur != null) {
       if (cur.scalarName.equals(name)) return cur;
@@ -303,7 +303,7 @@ class ScalarOptPass {
     return null;
   }
 
-  private findSpecByStructName(name: StringView): ScalarOptSpec? {
+  private findSpecByStructName(name: String): ScalarOptSpec? {
     let cur = this.specs;
     while (cur != null) {
       if (cur.structName.equals(name)) return cur;
@@ -373,7 +373,7 @@ class ScalarOptPass {
     }
   }
 
-  private findNarrowed(name: StringView): ScalarOptSpec? {
+  private findNarrowed(name: String): ScalarOptSpec? {
     let cur = this.narrowed;
     while (cur != null) {
       if (cur.name.equals(name)) {
@@ -385,11 +385,11 @@ class ScalarOptPass {
     return null;
   }
 
-  private pushNarrowed(head: NarrowVar?, name: StringView, spec: ScalarOptSpec): NarrowVar {
+  private pushNarrowed(head: NarrowVar?, name: String, spec: ScalarOptSpec): NarrowVar {
     return NarrowVar { name: name, spec: spec, active: 1, next: head };
   }
 
-  private pushDisabledNarrow(head: NarrowVar?, name: StringView): NarrowVar? {
+  private pushDisabledNarrow(head: NarrowVar?, name: String): NarrowVar? {
     let cur = head;
     while (cur != null) {
       if (cur.name.equals(name)) {
@@ -650,7 +650,7 @@ class ScalarOptPass {
     return null;
   }
 
-  private resolveConstructorFn(className: StringView): AstNode? {
+  private resolveConstructorFn(className: String): AstNode? {
     let b = new ByteBuffer(className.len + 16);
     b.writeView(className);
     b.writeString("_constructor" as u8*);
@@ -914,7 +914,7 @@ class ScalarOptPass {
         this.lowerCallArgs(e, calleeFn.firstChild, skipRecv, depth);
       } else if (e.left != null) {
         let calleeTy = inferExprTypeNode(this.prog, this.curFn, e.left, 0);
-        if (calleeTy != null && calleeTy.kind == NodeKind.TypeNamed && calleeTy.hasName(StringView.fromCString("Fn" as usize))) {
+        if (calleeTy != null && calleeTy.kind == NodeKind.TypeNamed && calleeTy.hasName(String.fromCString("Fn" as usize))) {
           this.lowerIndirectCallArgs(e, calleeTy, depth);
         } else {
           this.lowerCallArgs(e, null, false, depth);
@@ -972,7 +972,7 @@ class ScalarOptPass {
 
     if (k == NodeKind.ArrayLit) {
       let elemExp: AstNode? = null;
-      if (expected != null && expected.kind == NodeKind.TypeNamed && expected.hasName(StringView.fromCString("__array" as usize))) {
+      if (expected != null && expected.kind == NodeKind.TypeNamed && expected.hasName(String.fromCString("__array" as usize))) {
         elemExp = expected.firstChild;
       }
       let prev: AstNode? = null;
@@ -1153,12 +1153,12 @@ class ScalarOptPass {
   private syncClosureReturnIfNeeded(expr: AstNode?, expected: AstNode?): void {
     if (expr == null || expected == null) return;
     if (expr.kind != NodeKind.Cast || expr.extLen <= 0) return;
-    if (expected.kind != NodeKind.TypeNamed || !expected.hasName(StringView.fromCString("Fn" as usize))) return;
+    if (expected.kind != NodeKind.TypeNamed || !expected.hasName(String.fromCString("Fn" as usize))) return;
     let expRet = expected.right;
     let spec = this.specForTypeNode(expRet);
     if (spec == null) return;
     let castTy = expr.typeNode;
-    if (castTy == null || castTy.kind != NodeKind.TypeNamed || !castTy.hasName(StringView.fromCString("Fn" as usize))) return;
+    if (castTy == null || castTy.kind != NodeKind.TypeNamed || !castTy.hasName(String.fromCString("Fn" as usize))) return;
     let curRet = castTy.right;
     if (curRet != null && curRet.kind == NodeKind.TypeNamed && curRet.firstChild == null && curRet.hasName(spec.structName)) {
       return;

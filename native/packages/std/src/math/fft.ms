@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Zero-allocation in-place iterative Radix-2 Cooley-Tukey FFT / IFFT.
-// All functions are `@no_alloc` and bare-metal safe.
+// All functions are `@effects(no_alloc)` and bare-metal safe.
 import { TAU, cos, sin, sqrt } from "@modelscript/std/core/math";
 
-@no_alloc
 export function isPowerOfTwo(n: isize): bool {
   return n > 0 && (n & (n - 1)) == 0;
 }
 
-@no_alloc
 function fftCore(re: f64*, im: f64*, n: isize, inverse: bool): bool {
   if (n <= 0 || !isPowerOfTwo(n)) return false;
   if (n == 1) return true;
@@ -78,19 +76,16 @@ function fftCore(re: f64*, im: f64*, n: isize, inverse: bool): bool {
 
 // Forward in-place radix-2 FFT with twiddle angle `-TAU * k / m`.
 // Returns `false` if `n <= 0` or `n` is not a power of two.
-@no_alloc
 export function fftInPlace(re: f64*, im: f64*, n: isize): bool {
   return fftCore(re, im, n, false);
 }
 
 // Inverse in-place radix-2 FFT with twiddle angle `+TAU * k / m` and `1/n` scaling.
 // Returns `false` if `n <= 0` or `n` is not a power of two.
-@no_alloc
 export function ifftInPlace(re: f64*, im: f64*, n: isize): bool {
   return fftCore(re, im, n, true);
 }
 
-@no_alloc
 export function magnitudeSpectrum(re: f64*, im: f64*, outMag: f64*, n: isize): void {
   if (n <= 0) return;
   for (let i: isize = 0; i < n; i += 1) {
@@ -100,12 +95,10 @@ export function magnitudeSpectrum(re: f64*, im: f64*, outMag: f64*, n: isize): v
   }
 }
 
-@no_alloc
 function offsetF64Ptr(base: f64*, offset: isize): f64* {
   return ((base as usize) + ((offset as usize) * sizeof(f64))) as f64*;
 }
 
-@no_alloc
 function fft2dCore(
   re: f64*,
   im: f64*,
@@ -151,7 +144,6 @@ function fft2dCore(
 // Forward in-place row-major 2D radix-2 FFT (`rows` x `cols`, powers of two).
 // `scratch` must hold at least `2 * rows` f64 elements (when `rows > 1`).
 // Returns `false` on invalid dimensions or null pointers.
-@no_alloc
 export function fft2dInPlace(
   re: f64*,
   im: f64*,
@@ -165,7 +157,6 @@ export function fft2dInPlace(
 // Inverse in-place row-major 2D radix-2 FFT (`rows` x `cols`, powers of two).
 // Scales by `1 / (rows * cols)` across the row and column passes.
 // `scratch` must hold at least `2 * rows` f64 elements (when `rows > 1`).
-@no_alloc
 export function ifft2dInPlace(
   re: f64*,
   im: f64*,
@@ -181,7 +172,6 @@ export function ifft2dInPlace(
 // Writes `bins = winLen / 2 + 1` magnitudes per frame row-major into `outMag`.
 // If `windowBuf` is null (`0`), a rectangular window (all `1.0`) is used.
 // Returns the number of frames written (`0` on invalid arguments or `n < winLen`).
-@no_alloc
 export function stftMagnitude(
   signal: f64*,
   n: isize,

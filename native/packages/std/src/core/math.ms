@@ -657,3 +657,19 @@ export function tanh(x: f64): f64 {
   let r = (e2 - 1.0) / (e2 + 1.0);
   return -r if x < 0.0 else r;
 }
+
+// Statically verified integer clamp helper with require/ensure contracts.
+export function clampI64(x: i64, lo: i64, hi: i64): i64 {
+  require lo <= hi;
+  ensure result >= lo && result <= hi;
+  if (x < lo) return lo;
+  if (x > hi) return hi;
+  return x;
+}
+
+// Statically verified non-underflowing subtraction on `usize`.
+export function checkedSubUsize(a: usize, b: usize): usize {
+  require a >= b;
+  ensure result <= a;
+  return a - b;
+}

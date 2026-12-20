@@ -488,12 +488,14 @@ language modelscript {
     fn_type = seq("(", optional(fn_type_params), ")", "=>", type_ref);
     tuple_type = seq("(", type_ref, ",", optional(type_list), ")");
     unit_exp = seq(optional("-"), int_lit);
-    unit_factor = seq(ident, optional(seq("^", unit_exp)));
+    unit_atom = choice(ident, seq("(", unit_type_expr, ")"));
+    unit_factor = seq(unit_atom, optional(seq("^", unit_exp)));
     unit_type_expr = choice(
       seq(int_lit, "/", unit_factor, repeat(choice(seq("*", unit_factor), seq("/", unit_factor)))),
       seq(type_primary, "/", unit_factor, repeat(choice(seq("*", unit_factor), seq("/", unit_factor)))),
       seq(type_primary, "^", unit_exp, repeat(choice(seq("*", unit_factor), seq("/", unit_factor)))),
-      seq(type_primary, unit_factor, repeat(choice(seq("*", unit_factor), seq("/", unit_factor))))
+      seq(type_primary, unit_factor, repeat(choice(seq("*", unit_factor), seq("/", unit_factor)))),
+      seq("(", unit_type_expr, ")", optional(seq("^", unit_exp)), repeat(choice(seq("*", unit_factor), seq("/", unit_factor))))
     );
     type_arg = choice(type_ref, unit_type_expr, int_lit);
     type_base = choice(fn_type, tuple_type, seq("(", type_ref, ")"), qname, ident);

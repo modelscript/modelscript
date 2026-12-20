@@ -2,7 +2,7 @@
 // Ordered cache-friendly B-tree set (`BTreeSet<T>`) with branching factor `ORDER = 8`
 // (minimum degree `T = 4`, up to 7 keys and 8 children per node).
 // Element type `T` must provide `compare(other: T): i32` (`i32`, `i64`, `u64`, `usize`,
-// `StringView`, `Duration`, `DateTime`, or any user type implementing `Ord<T>`).
+// `String`, `Duration`, `DateTime`, or any user type implementing `Ord<T>`).
 // Supports both arena allocation (`new BTreeSet<T>()`) and zero-arena TLSF heap allocation
 // (`BTreeSet<T>.withHeap()`, reclaimed via `destructor()`).
 import { alloc } from "@modelscript/std/mem/arena";

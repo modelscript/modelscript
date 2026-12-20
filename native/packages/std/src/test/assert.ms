@@ -3,7 +3,8 @@
 // `if (assertEqual(a, b) != 0) return 1;`. Use `expect*` to fail loudly instead: it prints the failure and exits.
 import { bytesEqual } from "@modelscript/std/mem/bytes";
 import { exitProcess, writeStderr } from "@modelscript/std/sys/pal";
-import { StringView } from "@modelscript/std/text/string-view";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { String } from "@modelscript/std/text/string";
 
 export function assertTrue(cond: bool): i32 {
   if (cond) return 0;
@@ -38,7 +39,7 @@ export function assertBytesEqual(a: usize, b: usize, len: usize): i32 {
 }
 
 // Aborts the process (status 70) with `message` when `cond` is false.
-export function expect(cond: bool, message: StringView): void {
+export function expect(cond: bool, message: String): void {
   if (cond) return;
   writeStderr("assertion failed: " as usize, 18);
   if (message.len > 0) writeStderr(message.data as usize, message.len as usize);
@@ -55,4 +56,34 @@ export function expectCString(cond: bool, message: u8*): void {
   writeStderr(message as usize, n as usize);
   writeStderr("\n" as usize, 1);
   exitProcess(70);
+}
+
+// Equality assertion for i64 that prints a structured diff to stderr on mismatch.
+export function assertEqualI64Diff(actual: i64, expected: i64, label: String): i32 {
+  if (actual == expected) return 0;
+  let b = new ByteBuffer(96);
+  b.writeString("FAIL " as u8*);
+  if (label.len > 0) b.writeView(label);
+  b.writeString(": expected=" as u8*);
+  b.writeDecimalI64(expected);
+  b.writeString(", actual=" as u8*);
+  b.writeDecimalI64(actual);
+  b.writeByte(10);
+  writeStderr(b.data as usize, b.len as usize);
+  return 1;
+}
+
+// Equality assertion for String that prints a structured diff to stderr on mismatch.
+export function assertEqualStringDiff(actual: String, expected: String, label: String): i32 {
+  if (actual.equals(expected)) return 0;
+  let b = new ByteBuffer(128 + actual.len + expected.len);
+  b.writeString("FAIL " as u8*);
+  if (label.len > 0) b.writeView(label);
+  b.writeString(": expected=\"" as u8*);
+  if (expected.len > 0) b.writeView(expected);
+  b.writeString("\", actual=\"" as u8*);
+  if (actual.len > 0) b.writeView(actual);
+  b.writeString("\"\n" as u8*);
+  writeStderr(b.data as usize, b.len as usize);
+  return 1;
 }

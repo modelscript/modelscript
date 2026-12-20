@@ -2,7 +2,7 @@
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
 import { alloc } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { AstNode, DECL_FLAG_ASYNC, NodeKind, appendChild, newNode } from "../ir/ast";
 import { cloneAstTree } from "../ir/clone";
 import { diagErrorAtFileId } from "../diag";
@@ -304,7 +304,7 @@ export extend CstLoweringContext {
         copyBytes(wrapBuf + 10, innerPtr + (exprStart as usize), exprLen as isize);
         (wrapBuf as u8*)[10 + exprLen] = ';' as u8;
         (wrapBuf as u8*)[wrapLen] = 0u8;
-        let subRoot = parseWithAot(StringView.new(wrapBuf, wrapLen as isize));
+        let subRoot = parseWithAot(String.new(wrapBuf, wrapLen as isize));
         let loweredOk = false;
         if (subRoot >= 0) {
           let subArena = aotGlrLastArena();

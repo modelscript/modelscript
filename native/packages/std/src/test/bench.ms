@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Lightweight timing benchmark helper (`@modelscript/std/test/bench`).
 import { monotonicNowNs } from "@modelscript/std/sys/time";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 export struct BenchResult {
-  name: StringView;
+  name: String;
   iterations: i64;
   totalNs: i64;
   avgNs: f64;
 }
 
-export function runBench(name: StringView, iterations: i64, fn: () => void): BenchResult {
+export function runBench(name: String, iterations: i64, fn: () => void): BenchResult {
   if (iterations <= (0 as i64)) {
     return BenchResult {
       name: name,

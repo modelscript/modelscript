@@ -9,7 +9,7 @@
 import { arenaInit } from "@modelscript/std/mem/arena";
 import { Display } from "@modelscript/std/core/ops";
 import { Error, ERROR_KIND_NOT_FOUND, ERROR_KIND_PERMISSION_DENIED } from "@modelscript/std/core/error";
-import { String, StringView, StringBuffer, ByteBuffer } from "@modelscript/std/text";
+import { String, String, StringBuffer, ByteBuffer } from "@modelscript/std/text";
 import { Formatter } from "@modelscript/std/fmt";
 import { assertEqual, assertFalse, assertTrue, expect } from "@modelscript/std/test/assert";
 
@@ -77,8 +77,8 @@ export function test_default_string_literals(): i32 {
   let rawBytes: u8[] = b"xy";
   if (assertEqual(rawBytes.len, 2 as isize) != 0) return 16;
 
-  // String and StringView remain unified alias
-  let sv: StringView = s;
+  // String and String remain unified alias
+  let sv: String = s;
   if (assertTrue(sv == "world") != 0) return 17;
   return 0;
 }

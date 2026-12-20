@@ -6,7 +6,7 @@ import { Rng, SplitMix64 } from "@modelscript/std/math/random";
 
 const N_SAMPLES: i32 = 20000;
 
-@no_alloc
+@effects(no_alloc)
 function runNoAllocSamplingKernel(rng: Rng, bufI64: i64*, bufF64: f64*): i32 {
   let uSum = 0.0;
   let uSumSq = 0.0;

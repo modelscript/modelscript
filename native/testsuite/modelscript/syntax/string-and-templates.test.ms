@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Phase E5 regression tests: String / StringView unification, StringBuffer,
+// Phase E5 regression tests: String / String unification, StringBuffer,
 // String operators (+, ==, !=, <, <=, >, >=), template string interpolation,
 // and view-lifetime safety across escaping returns.
-import { String, StringView, StringBuffer, ByteBuffer } from "@modelscript/std/text";
+import { String, String, StringBuffer, ByteBuffer } from "@modelscript/std/text";
 
 function joinPair(a: String, b: String): String {
   return a + b;
@@ -22,7 +22,7 @@ function clobberScratch(): i32 {
 
 export function test_string_and_string_view_interop(): i32 {
   let s: String = "hello";
-  let v: StringView = s;
+  let v: String = s;
   let back: String = v;
   if (back.len != 5) return 1;
   if (!back.equals("hello")) return 2;
@@ -31,7 +31,7 @@ export function test_string_and_string_view_interop(): i32 {
   if (cs.len != 5) return 3;
   if (!cs.equals("world")) return 4;
 
-  let v2: StringView = StringView.fromCString("world" as usize);
+  let v2: String = String.fromCString("world" as usize);
   if (cs != v2) return 5;
   if (!(cs == v2)) return 6;
   return 0;

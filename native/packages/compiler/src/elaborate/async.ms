@@ -10,12 +10,11 @@
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { diagErrorAtFileId } from "../diag";
 import {
   AstNode,
   DECL_FLAG_ASYNC,
-  DECL_FLAG_NO_GC,
   NodeKind,
   appendChild,
   makeBlock,
@@ -126,32 +125,32 @@ function writeDec(buf: u8*, pos: i32, val: i32): i32 {
   return pos;
 }
 
-function makeFutureStructName(fnNamePtr: usize, fnNameLen: i32): StringView {
+function makeFutureStructName(fnNamePtr: usize, fnNameLen: i32): String {
   let total = fnNameLen + 8; // "__Future"
   let buf = alloc(total + 1);
   copyBytes(buf, fnNamePtr, fnNameLen as usize);
   copyBytes(buf + (fnNameLen as usize), "__Future" as usize, 8);
   (buf as u8*)[total] = 0 as u8;
-  return StringView.new(buf, total as isize);
+  return String.new(buf, total as isize);
 }
 
-function makeSubFieldName(idx: i32): StringView {
+function makeSubFieldName(idx: i32): String {
   let buf = alloc(24) as u8*;
   copyBytes(buf as usize, "__sub_" as usize, 6);
   let pos = writeDec(buf, 6, idx);
   buf[pos] = 0 as u8;
-  return StringView.new(buf as usize, pos as isize);
+  return String.new(buf as usize, pos as isize);
 }
 
-function makeAwaitTmpName(idx: i32): StringView {
+function makeAwaitTmpName(idx: i32): String {
   let buf = alloc(24) as u8*;
   copyBytes(buf as usize, "__aw_" as usize, 5);
   let pos = writeDec(buf, 5, idx);
   buf[pos] = 0 as u8;
-  return StringView.new(buf as usize, pos as isize);
+  return String.new(buf as usize, pos as isize);
 }
 
-function makeAlocFieldName(idx: i32, srcPtr: usize, srcLen: i32): StringView {
+function makeAlocFieldName(idx: i32, srcPtr: usize, srcLen: i32): String {
   let buf = alloc(srcLen + 24) as u8*;
   copyBytes(buf as usize, "__aloc_" as usize, 7);
   let pos = writeDec(buf, 7, idx);
@@ -160,7 +159,7 @@ function makeAlocFieldName(idx: i32, srcPtr: usize, srcLen: i32): StringView {
   copyBytes((buf as usize) + (pos as usize), srcPtr, srcLen as usize);
   pos += srcLen;
   buf[pos] = 0 as u8;
-  return StringView.new(buf as usize, pos as isize);
+  return String.new(buf as usize, pos as isize);
 }
 
 function nameEq(aPtr: usize, aLen: i32, bPtr: usize, bLen: i32): bool {
@@ -262,14 +261,7 @@ function isPropagatedAsyncAnnotation(an: AstNode): bool {
   if (nameEq(p, l, "profile" as usize, 7)) return true;
   if (nameEq(p, l, "interrupt" as usize, 9)) return true;
   if (nameEq(p, l, "task" as usize, 4)) return true;
-  if (nameEq(p, l, "no_alloc" as usize, 8)) return true;
-  if (nameEq(p, l, "no_throws" as usize, 9)) return true;
-  if (nameEq(p, l, "no_block" as usize, 8)) return true;
-  if (nameEq(p, l, "no_unsafe" as usize, 9)) return true;
-  if (nameEq(p, l, "isr_safe" as usize, 8)) return true;
   if (nameEq(p, l, "pure" as usize, 4)) return true;
-  if (nameEq(p, l, "no_gc" as usize, 5)) return true;
-  if (nameEq(p, l, "kernel" as usize, 6)) return true;
   return false;
 }
 
@@ -685,12 +677,12 @@ function hasDeferStmt(blk: AstNode): bool {
   return false;
 }
 
-function makeAsyncTmpName(prefixPtr: usize, prefixLen: i32, idx: i32): StringView {
+function makeAsyncTmpName(prefixPtr: usize, prefixLen: i32, idx: i32): String {
   let buf = alloc(prefixLen + 20) as u8*;
   copyBytes(buf as usize, prefixPtr, prefixLen as usize);
   let pos = writeDec(buf, prefixLen, idx);
   buf[pos] = 0 as u8;
-  return StringView.new(buf as usize, pos as isize);
+  return String.new(buf as usize, pos as isize);
 }
 
 function findEnumVariantFieldType(scrutTy: AstNode?, varNamePtr: usize, varNameLen: i32, bindIdx: i32): AstNode? {
@@ -787,7 +779,7 @@ class AsyncLowerCtx {
     this.nextAuxId = 0;
   }
 
-  freshAuxName(prefixPtr: usize, prefixLen: i32): StringView {
+  freshAuxName(prefixPtr: usize, prefixLen: i32): String {
     let idx = this.nextAuxId;
     this.nextAuxId += 1;
     return makeAsyncTmpName(prefixPtr, prefixLen, idx);
@@ -1021,7 +1013,7 @@ class AsyncLowerCtx {
       fid,
       errNode.line,
       errNode.col,
-      StringView.fromCString("'await' is not supported inside 'match' guards, 'defer', or 'with' statements" as usize)
+      String.fromCString("'await' is not supported inside 'match' guards, 'defer', or 'with' statements" as usize)
     );
   }
 
@@ -1055,7 +1047,7 @@ class AsyncLowerCtx {
     }
     if (k == NodeKind.Bool) return makeType("bool" as usize, 4, expr.line, expr.col);
     if (k == NodeKind.Str || k == NodeKind.Fstr) return makeType("usize" as usize, 5, expr.line, expr.col);
-    if (k == NodeKind.Template) return makeType("StringView" as usize, 10, expr.line, expr.col);
+    if (k == NodeKind.Template) return makeType("String" as usize, 6, expr.line, expr.col);
     if ((k == NodeKind.Cast || k == NodeKind.NewExpr) && expr.typeNode != null) {
       let cloned = cloneAstTree(expr.typeNode, 0);
       if (cloned != null) return cloned;
@@ -1938,7 +1930,7 @@ class AsyncLowerCtx {
           tmpLen = tmpName.len as i32;
         }
         let tmpTy = this.inferExprType(makeIdent(tmpPtr, tmpLen, ln, cl), ln, cl);
-        let isTup = tmpTy.kind == NodeKind.TypeNamed && tmpTy.nameView().startsWith(StringView.fromCString("_Tup_" as usize));
+        let isTup = tmpTy.kind == NodeKind.TypeNamed && tmpTy.nameView().startsWith(String.fromCString("_Tup_" as usize));
         let bCur = stmt.firstChild;
         let bi = 0;
         while (bCur != null) {
@@ -2301,7 +2293,7 @@ class AsyncLowerCtx {
         isDeque ||
         nameEq(colTy.namePtr, colTy.nameLen, "Vector" as usize, 6) ||
         nameEq(colTy.namePtr, colTy.nameLen, "Slice" as usize, 5) ||
-        nameEq(colTy.namePtr, colTy.nameLen, "StringView" as usize, 10) ||
+        nameEq(colTy.namePtr, colTy.nameLen, "String" as usize, 6) ||
         nameEq(colTy.namePtr, colTy.nameLen, "ByteBuffer" as usize, 10) ||
         nameEq(colTy.namePtr, colTy.nameLen, "__array" as usize, 7)
       );
@@ -2342,7 +2334,7 @@ class AsyncLowerCtx {
         }
 
         let elemTy: AstNode? = null;
-        if (colTy != null && (nameEq(colTy.namePtr, colTy.nameLen, "StringView" as usize, 10) || nameEq(colTy.namePtr, colTy.nameLen, "ByteBuffer" as usize, 10))) {
+        if (colTy != null && (nameEq(colTy.namePtr, colTy.nameLen, "String" as usize, 6) || nameEq(colTy.namePtr, colTy.nameLen, "ByteBuffer" as usize, 10))) {
           elemTy = makeType("u8" as usize, 2, ln, cl);
         } else if (colTy != null && colTy.firstChild != null) {
           elemTy = cloneAstTree(colTy.firstChild, 0);
@@ -2444,7 +2436,7 @@ class AsyncLowerCtx {
       let savedCondScope = this.curScope;
       if (isDestr) {
         let elemDecl = findStructDecl(this.prog, elemTy.namePtr, elemTy.nameLen) if (elemTy != null && elemTy.kind == NodeKind.TypeNamed) else null;
-        let isTup = elemTy != null && elemTy.kind == NodeKind.TypeNamed && elemTy.nameView().startsWith(StringView.fromCString("_Tup_" as usize));
+        let isTup = elemTy != null && elemTy.kind == NodeKind.TypeNamed && elemTy.nameView().startsWith(String.fromCString("_Tup_" as usize));
         let bCur = stmt.firstChild;
         let bi = 0;
         while (bCur != null) {
@@ -2822,7 +2814,6 @@ function lowerOneAsyncFn(prog: AstNode, asyncFns: AsyncFnInfo?, fn: AstNode, inf
   pollFn.fileId = fn.fileId;
   pollFn.namePtr = "poll" as usize;
   pollFn.nameLen = 4;
-  pollFn.op = fn.op & DECL_FLAG_NO_GC;
   pollFn.typeNode = cloneAsyncAnnotations(fn.typeNode);
   pollFn.extra = makeType("bool" as usize, 4, ln, cl);
 
@@ -2867,7 +2858,6 @@ function lowerOneAsyncFn(prog: AstNode, asyncFns: AsyncFnInfo?, fn: AstNode, inf
   blockOnFn.fileId = fn.fileId;
   blockOnFn.namePtr = "blockOn" as usize;
   blockOnFn.nameLen = 7;
-  blockOnFn.op = fn.op & DECL_FLAG_NO_GC;
   blockOnFn.typeNode = cloneAsyncAnnotations(fn.typeNode);
   if (!info.isVoid && info.retType != null) {
     blockOnFn.extra = cloneAstTree(info.retType, 0);
@@ -2939,12 +2929,12 @@ class LamCapList {
   hasThis: bool;
 }
 
-function makeAsyncLamName(idx: i32): StringView {
+function makeAsyncLamName(idx: i32): String {
   let buf = alloc(32) as u8*;
   copyBytes(buf as usize, "__async_lam_" as usize, 12);
   let pos = writeDec(buf, 12, idx);
   buf[pos] = 0 as u8;
-  return StringView.new(buf as usize, pos as isize);
+  return String.new(buf as usize, pos as isize);
 }
 
 function findLamScope(scope: LamScopeVar?, namePtr: usize, nameLen: i32): LamScopeVar? {
@@ -3046,7 +3036,7 @@ function inferAsyncLamExprType(
   }
   if (k == NodeKind.Bool) return makeType("bool" as usize, 4, expr.line, expr.col);
   if (k == NodeKind.Str || k == NodeKind.Fstr) return makeType("usize" as usize, 5, expr.line, expr.col);
-  if (k == NodeKind.Template) return makeType("StringView" as usize, 10, expr.line, expr.col);
+  if (k == NodeKind.Template) return makeType("String" as usize, 6, expr.line, expr.col);
   if ((k == NodeKind.Cast || k == NodeKind.NewExpr) && expr.typeNode != null) {
     let cloned = cloneAstTree(expr.typeNode, 0);
     if (cloned != null) return cloned;

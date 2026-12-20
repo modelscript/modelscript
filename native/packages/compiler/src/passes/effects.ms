@@ -10,7 +10,7 @@
 //   - `@module(realtime | kernel | embedded | pure | no_alloc | no_throws | no_block | no_unsafe | no_recursion | isr_safe)`
 //   - `@interrupt` / `@interrupt(...)` (enforces `isr_safe`: `no_alloc | no_block | no_throws`)
 //   - `@task(...)` (validates task metadata and enforces any specified effect/profile constraints)
-//   - Shorthand annotations: `@no_alloc`, `@no_throws`, `@no_block`, `@no_unsafe`, `@no_recursion`, `@isr_safe`, `@pure`
+//   - Shorthand annotation: `@pure`
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
@@ -583,24 +583,6 @@ class EffectChecker {
               }
               taskArg = taskArg.next;
             }
-            break;
-          case "no_alloc":
-            this.applyConstraint(entry, EFF_NO_ALLOC, REQ_SRC_SHORTHAND, "no_alloc" as usize, 8);
-            break;
-          case "no_throws":
-            this.applyConstraint(entry, EFF_NO_THROWS, REQ_SRC_SHORTHAND, "no_throws" as usize, 9);
-            break;
-          case "no_block":
-            this.applyConstraint(entry, EFF_NO_BLOCK, REQ_SRC_SHORTHAND, "no_block" as usize, 8);
-            break;
-          case "no_unsafe":
-            this.applyConstraint(entry, EFF_NO_UNSAFE, REQ_SRC_SHORTHAND, "no_unsafe" as usize, 9);
-            break;
-          case "no_recursion":
-            this.applyConstraint(entry, EFF_NO_RECURSION, REQ_SRC_SHORTHAND, "no_recursion" as usize, 12);
-            break;
-          case "isr_safe":
-            this.applyConstraint(entry, EFF_ISR_SAFE, REQ_SRC_SHORTHAND, "isr_safe" as usize, 8);
             break;
           case "pure":
             this.applyConstraint(entry, EFF_PURE, REQ_SRC_SHORTHAND, "pure" as usize, 4);

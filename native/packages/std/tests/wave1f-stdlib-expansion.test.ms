@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Track 1F tests: JsonReader, Duration, SmallVec, BTreeMap, math/linalg, test/bench.
 import { ErrorKind } from "@modelscript/std/core/error";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { JsonReader, JsonTokenKind } from "@modelscript/std/json/stream";
 import { Duration } from "@modelscript/std/time";
@@ -11,8 +11,8 @@ import { Mat4, PI, Vec2, Vec3, Vec4, solve2, solve3, sqrt } from "@modelscript/s
 import { BenchResult, runBench } from "@modelscript/std/test/bench";
 import { assertNearF64 } from "@modelscript/std/test/assert";
 
-function sv(cstr: u8*): StringView {
-  return StringView.fromCString(cstr as usize);
+function sv(cstr: u8*): String {
+  return String.fromCString(cstr as usize);
 }
 
 // ---------- JsonReader ----------
@@ -122,7 +122,7 @@ export function test_json_stream_errors(): i32 {
   for (let i = 0; i < 129; i += 1) deep.writeByte(91);
   for (let i = 0; i < 129; i += 1) deep.writeByte(93);
   let deepView = deep.toView();
-  let dr = new JsonReader(StringView.new(deepView.data as usize, deepView.len));
+  let dr = new JsonReader(String.new(deepView.data as usize, deepView.len));
   let hitDepthErr = false;
   for (let i = 0; i < 270; i += 1) {
     let t = dr.nextToken() catch (e) {
@@ -314,8 +314,8 @@ export function test_btree_map_insert_split_remove_order(): i32 {
   if (!m.isEmpty() || m.len() != 0) return 17;
   if (m.minKey() != null || m.maxKey() != null) return 18;
 
-  // StringView keys ordered lexicographically.
-  let sm = new BTreeMap<StringView, i32>();
+  // String keys ordered lexicographically.
+  let sm = new BTreeMap<String, i32>();
   let dKey = sv("delta" as u8*);
   let aKey = sv("alpha" as u8*);
   let cKey = sv("charlie" as u8*);

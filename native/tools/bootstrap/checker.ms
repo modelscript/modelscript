@@ -636,38 +636,38 @@ function s0ChkJoin(aPtr: usize, aLen: i32, bPtr: usize, bLen: i32, outLen: usize
   return buf;
 }
 
-function isStringViewType(ctx: CheckContext, ty: i32): bool {
+function isStringType(ctx: CheckContext, ty: i32): bool {
   let u = unwrapNewtype(ctx, ty);
   if (!isStructId(u)) return false;
   let stPtr = findStructById(ctx, u - TY_STRUCT_BASE);
   if (stPtr == 0) return false;
   let st = changetype<StructInfo>(stPtr);
-  if (chkMatchLit(st.namePtr, st.nameLen, 83, 116, 114, 105, 110, 103, 86, 105, 101, 119, 10)) return true; // "StringView"
+  if (chkMatchLit(st.namePtr, st.nameLen, 83, 116, 114, 105, 110, 103, 0, 0, 0, 0, 6)) return true; // "String"
   if (chkMatchLit(st.namePtr, st.nameLen, 83, 116, 114, 105, 110, 103, 0, 0, 0, 0, 6)) return true; // "String"
   return false;
 }
 
-function findStringViewNewFn(ctx: CheckContext): usize {
-  let svNew = s0ChkLitStr(83, 116, 114, 105, 110, 103, 86, 105, 101, 119, 10);
+function findStringNewFn(ctx: CheckContext): usize {
+  let svNew = s0ChkLitStr(83, 116, 114, 105, 110, 103, 0, 0, 0, 0, 6);
   let suf = s0ChkLitStr(95, 110, 101, 119, 0, 0, 0, 0, 0, 0, 4);
   let lenOut = alloc(4);
-  let nm = s0ChkJoin(svNew, 10, suf, 4, lenOut);
+  let nm = s0ChkJoin(svNew, 6, suf, 4, lenOut);
   return findFn(ctx, nm, load<i32>(lenOut));
 }
 
-function findStringViewEqualsFn(ctx: CheckContext): usize {
-  let sv = s0ChkLitStr(83, 116, 114, 105, 110, 103, 86, 105, 101, 119, 10);
+function findStringEqualsFn(ctx: CheckContext): usize {
+  let sv = s0ChkLitStr(83, 116, 114, 105, 110, 103, 0, 0, 0, 0, 6);
   let suf = s0ChkLitStr(95, 101, 113, 117, 97, 108, 115, 0, 0, 0, 7);
   let lenOut = alloc(4);
-  let nm = s0ChkJoin(sv, 10, suf, 7, lenOut);
+  let nm = s0ChkJoin(sv, 6, suf, 7, lenOut);
   return findFn(ctx, nm, load<i32>(lenOut));
 }
 
-function tryCoerceStrLitToStringView(ctx: CheckContext, exprPtr: usize, expectedTy: i32): i32 {
-  if (exprPtr == 0 || !isStringViewType(ctx, expectedTy)) return 0;
+function tryCoerceStrLitToString(ctx: CheckContext, exprPtr: usize, expectedTy: i32): i32 {
+  if (exprPtr == 0 || !isStringType(ctx, expectedTy)) return 0;
   let node = changetype<AstNode>(exprPtr);
   if (node.kind != NK_STR) return 0;
-  let fnPtr = findStringViewNewFn(ctx);
+  let fnPtr = findStringNewFn(ctx);
   if (fnPtr == 0) return 0;
   let fnInfo = changetype<FnInfo>(fnPtr);
   let dataOff = node.resolvedIdx;
@@ -774,7 +774,7 @@ function appendMissingDefaultArgs(ctx: CheckContext, callNode: AstNode, fnInfo: 
     let defClone = cloneAstExprChk(pNode.right);
     let aTy = checkExpr(ctx, defClone);
     let pTy = pNode.resolvedType;
-    let cTy = tryCoerceStrLitToStringView(ctx, defClone, pTy);
+    let cTy = tryCoerceStrLitToString(ctx, defClone, pTy);
     if (cTy != 0) aTy = cTy;
     if (!isCompatibleType(ctx, pTy, aTy) && !(isNullLiteral(defClone) && isNullableType(ctx, pTy))) {
       checkErrorCode(changetype<AstNode>(defClone), CERR_ARG_TYPE_MISMATCH, pTy, aTy);
@@ -878,7 +878,7 @@ function checkFstrExpr(ctx: CheckContext, exprPtr: usize): i32 {
       let cTy = checkExpr(ctx, ch);
       let uTy = unwrapNewtype(ctx, cTy);
       let nmLen = alloc(4);
-      if (isStringViewType(ctx, cTy)) {
+      if (isStringType(ctx, cTy)) {
         let nm = makeChkSbCallName(sbPfx, 13, 97, 112, 112, 101, 110, 100, 0, 0, 0, 0, 6, nmLen);
         stmtCall = makeChkCall2(nm, load<i32>(nmLen), makeChkIdent(tmpPtr, tmpLen, cn.line, cn.col), ch, cn.line, cn.col);
       } else if (uTy == TY_STR || uTy == TY_PTR_U8) {
@@ -1707,21 +1707,21 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
       op == TK_GT ||
       op == TK_GTE
     );
-    // String / StringView `==` and `!=` sugar (with string literal coercion on either side)
+    // String / String `==` and `!=` sugar (with string literal coercion on either side)
     if (
       (op == TK_EQEQ || op == TK_NEQ) &&
       !isNullLiteral(node.left) &&
       !isNullLiteral(node.right) &&
-      (isStringViewType(ctx, lt) || isStringViewType(ctx, rt))
+      (isStringType(ctx, lt) || isStringType(ctx, rt))
     ) {
-      let svTy: i32 = (isStringViewType(ctx, lt) ? lt : rt);
-      if (isStringViewType(ctx, svTy)) {
-        let cl = tryCoerceStrLitToStringView(ctx, node.left, svTy);
+      let svTy: i32 = (isStringType(ctx, lt) ? lt : rt);
+      if (isStringType(ctx, svTy)) {
+        let cl = tryCoerceStrLitToString(ctx, node.left, svTy);
         if (cl != 0) { lt = cl; ult = unwrapNewtype(ctx, lt); }
-        let cr = tryCoerceStrLitToStringView(ctx, node.right, svTy);
+        let cr = tryCoerceStrLitToString(ctx, node.right, svTy);
         if (cr != 0) { rt = cr; urt = unwrapNewtype(ctx, rt); }
-        if (isStringViewType(ctx, lt) && isStringViewType(ctx, rt)) {
-          let eqFnPtr = findStringViewEqualsFn(ctx);
+        if (isStringType(ctx, lt) && isStringType(ctx, rt)) {
+          let eqFnPtr = findStringEqualsFn(ctx);
           if (eqFnPtr != 0) {
             let eqFn = changetype<FnInfo>(eqFnPtr);
             let idPtr = newNode(NK_IDENT, node.line, node.col);
@@ -1888,11 +1888,11 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
     }
     let tt = checkExpr(ctx, node.right);
     let et = checkExpr(ctx, node.extra);
-    if (isStringViewType(ctx, tt) && changetype<AstNode>(node.extra).kind == NK_STR) {
-      let c = tryCoerceStrLitToStringView(ctx, node.extra, tt);
+    if (isStringType(ctx, tt) && changetype<AstNode>(node.extra).kind == NK_STR) {
+      let c = tryCoerceStrLitToString(ctx, node.extra, tt);
       if (c != 0) et = c;
-    } else if (isStringViewType(ctx, et) && changetype<AstNode>(node.right).kind == NK_STR) {
-      let c = tryCoerceStrLitToStringView(ctx, node.right, et);
+    } else if (isStringType(ctx, et) && changetype<AstNode>(node.right).kind == NK_STR) {
+      let c = tryCoerceStrLitToString(ctx, node.right, et);
       if (c != 0) tt = c;
     }
     let uTt = unwrapNewtype(ctx, tt);
@@ -1951,7 +1951,7 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
     }
     let lt = checkExpr(ctx, node.left);
     let rt = checkExpr(ctx, node.right);
-    let coercedR = tryCoerceStrLitToStringView(ctx, node.right, lt);
+    let coercedR = tryCoerceStrLitToString(ctx, node.right, lt);
     if (coercedR != 0) rt = coercedR;
     if (ctx.inSymBlock == 0 && !isCompatibleType(ctx, lt, rt) && !(isNullLiteral(node.right) && isNullableType(ctx, lt))) {
       checkErrorCode(node, CERR_TYPE_MISMATCH, lt, rt);
@@ -2199,7 +2199,7 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
           }
           if (prop.right != 0) {
             checkExpr(ctx, prop.right);
-            tryCoerceStrLitToStringView(ctx, prop.right, prop.resolvedType);
+            tryCoerceStrLitToString(ctx, prop.right, prop.resolvedType);
           }
         }
         pPtr = prop.next;
@@ -2404,7 +2404,7 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
       while (argNodePtr != 0 && paramNodePtr != 0) {
         let aTy: i32 = load<i32>(ctx.argTypesPtr + (((savedArgTop + ai) * 4) as usize));
         let pTy: i32 = (fnInfo.paramTypesPtr != 0 && ai < fnInfo.paramCount ? load<i32>(fnInfo.paramTypesPtr + ((ai * 4) as usize)) : changetype<AstNode>(paramNodePtr).resolvedType);
-        let cArgTy = tryCoerceStrLitToStringView(ctx, argNodePtr, pTy);
+        let cArgTy = tryCoerceStrLitToString(ctx, argNodePtr, pTy);
         if (cArgTy != 0) aTy = cArgTy;
         if (!isCompatibleType(ctx, pTy, aTy) && !(isNullLiteral(argNodePtr) && isNullableType(ctx, pTy))) {
           checkErrorCode(changetype<AstNode>(argNodePtr), CERR_ARG_TYPE_MISMATCH, pTy, aTy);
@@ -2488,7 +2488,7 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
           let ai: i32 = 0;
           while (aP != 0 && pP != 0) {
             let pTy: i32 = (fnInfo.paramTypesPtr != 0 && ai < fnInfo.paramCount ? load<i32>(fnInfo.paramTypesPtr + ((ai * 4) as usize)) : changetype<AstNode>(pP).resolvedType);
-            tryCoerceStrLitToStringView(ctx, aP, pTy);
+            tryCoerceStrLitToString(ctx, aP, pTy);
             aP = changetype<AstNode>(aP).next;
             pP = changetype<AstNode>(pP).next;
             ai += 1;
@@ -2558,7 +2558,7 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
             let ai: i32 = 0;
             while (aP != 0 && pP != 0) {
               let pTy: i32 = (fnInfo.paramTypesPtr != 0 && ai < fnInfo.paramCount ? load<i32>(fnInfo.paramTypesPtr + ((ai * 4) as usize)) : changetype<AstNode>(pP).resolvedType);
-              tryCoerceStrLitToStringView(ctx, aP, pTy);
+              tryCoerceStrLitToString(ctx, aP, pTy);
               aP = changetype<AstNode>(aP).next;
               pP = changetype<AstNode>(pP).next;
               ai += 1;
@@ -2623,7 +2623,7 @@ function checkStmt(ctx: CheckContext, stmtPtr: usize): void {
     if (node.typeNode != 0) {
       ty = resolveTypeNode(ctx, node.typeNode);
       if (hasInit) {
-        let cInit = tryCoerceStrLitToStringView(ctx, node.right, ty);
+        let cInit = tryCoerceStrLitToString(ctx, node.right, ty);
         if (cInit != 0) initTy = cInit;
       }
       if (hasInit && !isCompatibleType(ctx, ty, initTy) && !(isNullLiteral(node.right) && isNullableType(ctx, ty))) {
@@ -2649,7 +2649,7 @@ function checkStmt(ctx: CheckContext, stmtPtr: usize): void {
     if (node.left != 0) {
       let rt = checkExpr(ctx, node.left);
       if (ctx.inferRet == 0) {
-        let cRt = tryCoerceStrLitToStringView(ctx, node.left, ctx.curRetType);
+        let cRt = tryCoerceStrLitToString(ctx, node.left, ctx.curRetType);
         if (cRt != 0) rt = cRt;
       }
       if (ctx.inferRet != 0) {
@@ -2740,7 +2740,7 @@ function checkStmt(ctx: CheckContext, stmtPtr: usize): void {
       checkStmt(ctx, stmtPtr);
       return;
     }
-    // Indexable container: struct with `.len` and `.data` (Vector, StringView, ByteBuffer, custom) or `.len` + `.get(i)`
+    // Indexable container: struct with `.len` and `.data` (Vector, String, ByteBuffer, custom) or `.len` + `.get(i)`
     let cTy = unwrapNewtype(ctx, checkExpr(ctx, iterPtr));
     if (isTypedPtr(cTy)) cTy = unwrapNewtype(ctx, ptrElemType(cTy));
     if (isStructId(cTy)) {

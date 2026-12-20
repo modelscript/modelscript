@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Zero-allocation ODE solvers: RK4, adaptive Dormand-Prince RK45 (DOPRI5),
 // and L-stable stiff implicit Shampine-Reichelt Rosenbrock-23 (MATLAB ode23s).
-// All functions are `@no_alloc` and bare-metal safe.
+// All functions are `@effects(no_alloc)` and bare-metal safe.
 import { abs, isNaN, max, min, pow, sqrt } from "@modelscript/std/core/math";
 
 // Dormand-Prince 5(4) Butcher tableau coefficients (Hairer, Norsett, Wanner Vol. I, Table 5.2).
@@ -72,7 +72,6 @@ export struct OdeIntegrateResult {
 // Classical 4th-order Runge-Kutta step.
 // `scratch` must have length >= 5 * n (`k1, k2, k3, k4, yTmp`).
 // Aliasing `yOut == y` is safe.
-@no_alloc
 export function rk4Step(
   f: (f64, f64*, f64*) => void,
   t: f64,
@@ -112,7 +111,6 @@ export function rk4Step(
 // Adaptive Dormand-Prince RK45 (5(4) embedded) single step.
 // `scratch` must have length >= 8 * n (`k1..k7, yTmp`).
 // Writes `yOut` only when `accepted` is true, so aliasing `yOut == y` is safe.
-@no_alloc
 export function rk45Step(
   f: (f64, f64*, f64*) => void,
   t: f64,
@@ -209,7 +207,6 @@ export function rk45Step(
 
 // In-place adaptive Dormand-Prince RK45 integrator from `t0` to `tEnd`.
 // Clamps the final step to hit `tEnd` exactly. `scratch` must have length >= 8 * n.
-@no_alloc
 export function rk45Integrate(
   f: (f64, f64*, f64*) => void,
   t0: f64,
@@ -269,7 +266,6 @@ export function rk45Integrate(
   return OdeIntegrateResult { tEnd: t, steps: steps, rejected: rejected, converged: false };
 }
 
-@no_alloc
 function isFiniteOde(x: f64): bool {
   let inf = 1.0 / 0.0;
   return !isNaN(x) && abs(x) < inf;
@@ -277,7 +273,6 @@ function isFiniteOde(x: f64): bool {
 
 // Factors row-major `n x n` matrix `a` in place into P * A = L * U with partial pivoting.
 // Stores row permutation indices in `piv` as `f64` (exact for n < 2^53).
-@no_alloc
 function luFactorInPlace(a: f64*, piv: f64*, n: isize): bool {
   let maxA = 0.0;
   let total = n * n;
@@ -328,7 +323,6 @@ function luFactorInPlace(a: f64*, piv: f64*, n: isize): bool {
 
 // Solves A * x = rhs using the factorization produced by `luFactorInPlace`.
 // Does not mutate `lu`, `piv`, or `rhs`. Aliasing `xOut == rhs` is safe.
-@no_alloc
 function luBackSub(lu: f64*, piv: f64*, rhs: f64*, xOut: f64*, n: isize): void {
   for (let i: isize = 0; i < n; i += 1) {
     xOut[i] = rhs[i];
@@ -367,7 +361,6 @@ function luBackSub(lu: f64*, piv: f64*, rhs: f64*, xOut: f64*, n: isize): void {
 // `scratch` must have length >= n * n + 9 * n:
 //   [f0(n), ft(n), yTmp(n), fTmp(n), k1(n), k2(n), k3(n), rhs(n), piv(n), W(n*n)].
 // Writes `yOut` only when `accepted` is true, so aliasing `yOut == y` is safe.
-@no_alloc
 export function rosenbrock23Step(
   f: (f64, f64*, f64*) => void,
   t: f64,
@@ -514,7 +507,6 @@ export function rosenbrock23Step(
 // In-place adaptive L-stable stiff Rosenbrock-23 (ode23s) integrator from `t0` to `tEnd`.
 // Supports forward and backward integration and clamps the final step to hit `tEnd` exactly.
 // `scratch` must have length >= n * n + 9 * n.
-@no_alloc
 export function rosenbrock23Integrate(
   f: (f64, f64*, f64*) => void,
   t0: f64,

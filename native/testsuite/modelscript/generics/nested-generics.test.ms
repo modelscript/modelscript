@@ -2,7 +2,7 @@
 import { arenaInit } from "@modelscript/std/mem/arena";
 import { Vector } from "@modelscript/std/coll/vector";
 import { HashMap } from "@modelscript/std/coll/hash-map";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 export function test_nested_vector_and_hashmap(): i32 {
   arenaInit(16);
@@ -26,14 +26,14 @@ export function test_nested_vector_and_hashmap(): i32 {
   }
   if (total != 42) return 1;
 
-  let m = new HashMap<StringView, Vector<i32>>(4);
-  let kA = StringView.fromCString("alpha" as usize);
-  let kB = StringView.fromCString("beta" as usize);
+  let m = new HashMap<String, Vector<i32>>(4);
+  let kA = String.fromCString("alpha" as usize);
+  let kB = String.fromCString("beta" as usize);
   m.put(kA, row0);
   m.put(kB, row1);
 
-  let gotA = m.get(StringView.fromCString("alpha" as usize));
-  let gotB = m.get(StringView.fromCString("beta" as usize));
+  let gotA = m.get(String.fromCString("alpha" as usize));
+  let gotB = m.get(String.fromCString("beta" as usize));
   if (gotA == null || gotB == null) return 4;
   if (gotA.get(0) + gotA.get(1) != 30) return 2;
   if (gotB.get(0) + gotB.get(1) != 12) return 3;

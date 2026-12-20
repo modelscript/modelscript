@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Zero-copy RFC 4180 streaming CSV reader and writer (`@modelscript/std/data/csv`).
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { StringBuffer } from "@modelscript/std/text/string-buffer";
 import { Vector } from "@modelscript/std/coll/vector";
 
@@ -17,15 +17,15 @@ export enum CsvFieldStatus {
 
 export struct CsvField {
   status: CsvFieldStatus;
-  raw: StringView;
+  raw: String;
   hasQuotes: bool;
 }
 
-function emptyView(): StringView {
-  return StringView.new(0, 0);
+function emptyView(): String {
+  return String.new(0, 0);
 }
 
-function makeField(status: CsvFieldStatus, raw: StringView, hasQuotes: bool): CsvField {
+function makeField(status: CsvFieldStatus, raw: String, hasQuotes: bool): CsvField {
   return CsvField {
     status: status,
     raw: raw,
@@ -33,7 +33,7 @@ function makeField(status: CsvFieldStatus, raw: StringView, hasQuotes: bool): Cs
   };
 }
 
-// Zero-copy streaming RFC 4180 CSV reader over a borrowed `StringView`.
+// Zero-copy streaming RFC 4180 CSV reader over a borrowed `String`.
 // Supports quoted fields, escaped `""`, embedded delimiters and newlines inside quotes,
 // `\r\n` / `\n` row endings, and trailing newline without producing a phantom empty row.
 export class CsvReader {
@@ -46,7 +46,7 @@ export class CsvReader {
   private inRow: bool;
   private scratch: StringBuffer?;
 
-  constructor(input: StringView, delimiter: u8) {
+  constructor(input: String, delimiter: u8) {
     this.data = input.data;
     this.len = input.len if input.len > 0 else 0;
     this.pos = 0;
@@ -120,7 +120,7 @@ export class CsvReader {
         if (c == this.delim || c == BYTE_CR || c == BYTE_LF) break;
         this.pos += 1;
       }
-      let raw = StringView.new((this.data as usize) + (start as usize), end - start);
+      let raw = String.new((this.data as usize) + (start as usize), end - start);
       if (this.pos < this.len && this.data[this.pos] == this.delim) {
         this.pos += 1;
         this.pendingEmpty = true;
@@ -140,7 +140,7 @@ export class CsvReader {
       if (c == this.delim || c == BYTE_CR || c == BYTE_LF) break;
       this.pos += 1;
     }
-    let raw = StringView.new((this.data as usize) + (start as usize), this.pos - start);
+    let raw = String.new((this.data as usize) + (start as usize), this.pos - start);
     if (this.pos < this.len && this.data[this.pos] == this.delim) {
       this.pos += 1;
       this.pendingEmpty = true;
@@ -156,7 +156,7 @@ export class CsvReader {
 
   // Strips surrounding quotes (if present) and decodes doubled `""` quotes into `"`.
   // Writes decoded bytes into `out` (after clearing it) and returns `out.view()`.
-  unescapeField(raw: StringView, out: StringBuffer): StringView {
+  unescapeField(raw: String, out: StringBuffer): String {
     out.clear();
     if (raw.len >= 2 && raw.data[0] == BYTE_QUOTE && raw.data[raw.len - 1] == BYTE_QUOTE) {
       let end = raw.len - 1;
@@ -187,7 +187,7 @@ export class CsvReader {
 
   // Clears `out` and reads one complete row. Returns `false` at EOF.
   // Unquoted fields are pushed zero-copy; quoted fields are unescaped into an owned view.
-  readRow(out: Vector<StringView>): bool {
+  readRow(out: Vector<String>): bool {
     out.clear();
     let first = this.nextField();
     if (first.status == CsvFieldStatus.Eof) return false;
@@ -229,7 +229,7 @@ export class CsvWriter {
     this.colIndex = 0;
   }
 
-  private needsQuoting(field: StringView): bool {
+  private needsQuoting(field: String): bool {
     for (let i: isize = 0; i < field.len; i += 1) {
       let c = field.data[i];
       if (c == this.delim || c == BYTE_QUOTE || c == BYTE_CR || c == BYTE_LF) {
@@ -239,7 +239,7 @@ export class CsvWriter {
     return false;
   }
 
-  writeField(field: StringView): void {
+  writeField(field: String): void {
     if (this.colIndex > 0) {
       this.out.appendByte(this.delim as i32);
     }
@@ -266,14 +266,14 @@ export class CsvWriter {
     this.colIndex = 0;
   }
 
-  writeRow(fields: StringView[]): void {
+  writeRow(fields: String[]): void {
     for (let i: isize = 0; i < fields.len; i += 1) {
       this.writeField(fields.data[i]);
     }
     this.endRow();
   }
 
-  writeRowVector(fields: Vector<StringView>): void {
+  writeRowVector(fields: Vector<String>): void {
     for (let i: isize = 0; i < fields.len; i += 1) {
       this.writeField(fields.getUnchecked(i));
     }

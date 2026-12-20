@@ -215,8 +215,13 @@ export const BUILTIN_I32X4_MAX_S: i32 = -187;
 export const BUILTIN_I32X4_ABS: i32 = -188;
 export const BUILTIN_I32X4_NEG: i32 = -189;
 export const BUILTIN_THREAD_JOIN: i32 = -190;
+export const BUILTIN_SELECT_CT_I32: i32 = -191;
+export const BUILTIN_MEM_ZEROIZE: i32 = -192;
+export const BUILTIN_CT_DECLASSIFY_I32: i32 = -193;
 
-// Reserved -191..-199 for Wave 2 comptime type traits & region hooks.
+// Reserved -194..-199 for Wave 2 comptime type traits & region hooks.
+export const BUILTIN_MIR_SP_SAVE: i32 = -194;
+export const BUILTIN_MIR_SP_RESTORE: i32 = -195;
 
 export function isSimdVecType(ty: i32): bool {
   return ty == TY_V128 || ty == TY_F32X4 || ty == TY_F64X2 || ty == TY_I32X4;
@@ -646,4 +651,5 @@ export class NewtypeInfo {
   id: i32;
   hashNext: usize;
   predicate: AstNode?;
+  isAlias: i32;
 }

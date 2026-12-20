@@ -2,7 +2,7 @@
 // Cost-ranked GLR Error Recovery & EOF Completion Engine
 // Ported from packages/dsl/src/codegen/runtime/parser/{recovery-config,recovery,recovery-repair}.ts
 import { alloc, scratchAlloc } from "@modelscript/std/mem/arena";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import {
   DslLexer,
   Token,
@@ -495,7 +495,7 @@ function recLineIndentAt(srcPtr: usize, pos: i32): i32 {
   return ind;
 }
 
-function recIsDamerauDist1(a: StringView, b: StringView): bool {
+function recIsDamerauDist1(a: String, b: String): bool {
   let aLen = a.len as i32;
   let bLen = b.len as i32;
   if (aLen < 2 || bLen < 2) return false;

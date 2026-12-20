@@ -100,7 +100,7 @@ function fgExtRosenbrock(x: f64*, g: f64*, n: isize, ctx: usize): f64 {
   return fx;
 }
 
-@no_alloc
+@effects(no_alloc)
 function run1DKernel(ctxPtr: usize): i32 {
   // 1) Shifted quadratic (x - 2)^2 + 1 on [0, 5]
   let gs1: OptResult = goldenSectionMin(fQuad1D, ctxPtr, 0.0, 5.0, 1e-8, 200);
@@ -164,7 +164,7 @@ export function test_1d_golden_and_brent_no_alloc(): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runNelderMeadKernel(
   x2: f64*,
   s2: f64*,
@@ -227,7 +227,7 @@ export function test_nelder_mead_no_alloc(): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runBfgsKernel(
   x2: f64*,
   h2: f64*,
@@ -292,7 +292,7 @@ export function test_bfgs_no_alloc(): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runLbfgsKernel(x: f64*, work: f64*): i32 {
   let n: isize = 10;
   let m: isize = 6;

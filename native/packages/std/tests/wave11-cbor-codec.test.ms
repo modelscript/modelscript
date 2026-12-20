@@ -2,11 +2,11 @@
 // Track 11D: RFC 8949 CBOR encoder & zero-copy pull decoder verification.
 import { arenaAllocatedBytes, arenaInit } from "@modelscript/std/mem/arena";
 import { abs } from "@modelscript/std/core/math";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { CborKind, CborReader, CborWriter } from "@modelscript/std/data/cbor";
 
-function sv(cstr: u8*): StringView {
-  return StringView.fromCString(cstr as usize);
+function sv(cstr: u8*): String {
+  return String.fromCString(cstr as usize);
 }
 
 function bytesEq(got: Slice<u8>, expected: u8*, expLen: isize): bool {
@@ -17,7 +17,7 @@ function bytesEq(got: Slice<u8>, expected: u8*, expLen: isize): bool {
   return true;
 }
 
-@no_alloc
+@effects(no_alloc)
 function peekCheck(r: CborReader): CborKind {
   return r.peekKind();
 }

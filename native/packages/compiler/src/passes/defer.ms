@@ -7,8 +7,9 @@
 //     and error breaks (`Break` with `op == 1`, synthesized by `throws.ms` for throws inside `try`).
 //   - `break` and `continue` run all pending `defer`s up to the enclosing `while` / `for` loop boundary.
 //   - Early exits are tracked through blocks, `if`, `while` and `for`; other statement kinds are left as-is.
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { AstNode, NodeKind, appendChild, makeIdentView, makeInt, makeLetView, newNode } from "../ir/ast";
 import { cloneAstSubstIdent } from "../elaborate/util";
 
@@ -17,11 +18,18 @@ class DeferEnvironment {
   deferNode: AstNode?;
   isLoop: i32;
   isErr: i32;
+  isSynthetic: i32;
+  labelPtr: usize;
+  labelLen: i32;
   next: DeferEnvironment?;
 }
 
 function pushEnv(deferNode: AstNode?, isLoop: i32, isErr: i32, next: DeferEnvironment?): DeferEnvironment {
-  return DeferEnvironment { deferNode: deferNode, isLoop: isLoop, isErr: isErr, next: next };
+  return DeferEnvironment { deferNode: deferNode, isLoop: isLoop, isErr: isErr, isSynthetic: 0, labelPtr: 0, labelLen: 0, next: next };
+}
+
+function pushLoopEnv(isSynthetic: i32, labelPtr: usize, labelLen: i32, next: DeferEnvironment?): DeferEnvironment {
+  return DeferEnvironment { deferNode: null, isLoop: 1, isErr: 0, isSynthetic: isSynthetic, labelPtr: labelPtr, labelLen: labelLen, next: next };
 }
 
 class StatementList {
@@ -38,15 +46,34 @@ function appendStmt(list: StatementList, stmt: AstNode): void {
 }
 
 // Builds a block holding clones of the pending deferred statements from `env` up to (not including) `stop`.
-// When `untilLoop` is set, stops at the nearest loop marker (for break/continue).
-function deferBlock(env: DeferEnvironment?, stop: DeferEnvironment?, untilLoop: bool, includeErr: bool, line: i32, col: i32): AstNode {
+// When `untilLoop` is set, stops at the nearest matching loop marker (skipping synthetic switch/try
+// wrappers on `continue`, and walking out to matching labeled loops when `targetLen > 0`).
+function deferBlock(
+  env: DeferEnvironment?,
+  stop: DeferEnvironment?,
+  untilLoop: bool,
+  includeErr: bool,
+  isContinue: bool,
+  targetPtr: usize,
+  targetLen: i32,
+  line: i32,
+  col: i32
+): AstNode {
   let blk = newNode(NodeKind.Block, line, col);
   let tail: AstNode? = null;
   let cur = env;
   while (cur != null && cur != stop) {
     let e = cur;
     if (e.isLoop != 0) {
-      if (untilLoop) break;
+      if (untilLoop) {
+        if (targetLen > 0) {
+          if (e.labelLen == targetLen && bytesSliceEqual(e.labelPtr, targetLen as usize, targetPtr, targetLen as usize)) {
+            break;
+          }
+        } else if (!isContinue || e.isSynthetic == 0) {
+          break;
+        }
+      }
     } else if (e.isErr == 0 || includeErr) {
       let copy = cloneAstSubstIdent(e.deferNode, 0, 0, 0, 0);
       if (copy != null) {
@@ -126,7 +153,7 @@ class DeferPass {
     this.curFnRetTy = null;
   }
 
-  private tmpName(): StringView {
+  private tmpName(): String {
     let b = new ByteBuffer(24);
     b.writeString("__defer_ret" as u8*);
     b.writeDecimalI32(this.tmpCounter);
@@ -135,7 +162,7 @@ class DeferPass {
   }
 
   private lowerReturn(n: AstNode, env: DeferEnvironment?): AstNode {
-    let defers = deferBlock(env, null, false, n.op != 0, n.line, n.col);
+    let defers = deferBlock(env, null, false, n.op != 0, false, 0, 0, n.line, n.col);
     if (defers.firstChild == null) return n;
     let retExpr = n.left;
     if (retExpr == null) return wrapWithDefers(n, defers);
@@ -196,7 +223,7 @@ class DeferPass {
             let name = this.tmpName();
             let letNode = makeLetView(name, replExpr, c.line, c.col);
             appendStmt(list, letNode);
-            let own = deferBlock(cur, env, false, false, blk.line, blk.col);
+            let own = deferBlock(cur, env, false, false, false, 0, 0, blk.line, blk.col);
             let d = own.firstChild;
             while (d != null) {
               let dn = d.next;
@@ -279,7 +306,7 @@ class DeferPass {
       return n;
     }
     if (k == NodeKind.While) {
-      let loopEnv = pushEnv(null, 1, 0, env);
+      let loopEnv = pushLoopEnv(1 if n.op == 1 else 0, n.extPtr, n.extLen, env);
       n.left = this.lowerExpr(n.left, loopEnv);
       n.right = this.lowerStmt(n.right, loopEnv);
       return n;
@@ -293,7 +320,7 @@ class DeferPass {
           n.extra = this.lowerExpr(ex, env);
         }
       }
-      let loopEnv = pushEnv(null, 1, 0, env);
+      let loopEnv = pushLoopEnv(0, n.extPtr, n.extLen, env);
       n.left = this.lowerExpr(n.left, loopEnv);
       n.right = this.lowerExpr(n.right, loopEnv);
       n.firstChild = this.lowerStmt(n.firstChild, loopEnv);
@@ -304,8 +331,9 @@ class DeferPass {
       return this.lowerReturn(n, env);
     }
     if (k == NodeKind.Break || k == NodeKind.Continue) {
+      let isCont = k == NodeKind.Continue;
       let includeErr = k == NodeKind.Break && n.op == 1;
-      return wrapWithDefers(n, deferBlock(env, null, true, includeErr, n.line, n.col));
+      return wrapWithDefers(n, deferBlock(env, null, true, includeErr, isCont, n.namePtr, n.nameLen, n.line, n.col));
     }
     if (k == NodeKind.DeleteStmt) {
       n.left = this.lowerExpr(n.left, env);
@@ -337,7 +365,7 @@ class DeferPass {
     }
     // Falling off the end of the block runs this block's own defers (unless it already exited).
     if (cur != env && !endsWithExit(lastStmt, 0)) {
-      let own = deferBlock(cur, env, false, false, blk.line, blk.col);
+      let own = deferBlock(cur, env, false, false, false, 0, 0, blk.line, blk.col);
       let d = own.firstChild;
       while (d != null) {
         let dn = d.next;
@@ -357,8 +385,8 @@ class DeferPass {
       if (d.kind == NodeKind.Fn && body != null) {
         let retTy = d.extra;
         this.curFnIsVoid = retTy != null && retTy.kind == NodeKind.TypeNamed && (
-          retTy.hasName(StringView.fromCString("void" as usize)) ||
-          retTy.hasName(StringView.fromCString("never" as usize))
+          retTy.hasName(String.fromCString("void" as usize)) ||
+          retTy.hasName(String.fromCString("never" as usize))
         );
         this.curFnRetTy = null if this.curFnIsVoid else retTy;
         d.right = this.lowerStmt(body, null);

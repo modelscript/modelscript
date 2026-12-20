@@ -2,7 +2,7 @@
 // Track 11C verification:
 // 1. High-precision (< 2 ULP) core/math.ms sin, cos, exp via Cody-Waite range reduction.
 // 2. `__scalar_ptr` field propagation for automatic TLSF RAII (`withHeap` class mutating `this.buf[i]` directly).
-// 3. Zero-alloc capture-free static callbacks inside `@no_alloc` loops.
+// 3. Zero-alloc capture-free static callbacks inside `@effects(no_alloc)` loops.
 import { alloc, arenaAllocatedBytes, arenaInit } from "@modelscript/std/mem/arena";
 import { Heap } from "@modelscript/std/mem/heap";
 import { sin, cos, exp, abs, PI, E } from "@modelscript/std/core/math";
@@ -54,17 +54,17 @@ class HeapBitBuf {
   }
 }
 
-@no_alloc
+@effects(no_alloc)
 function doubleVal(x: i32): i32 {
   return x * 2;
 }
 
-@no_alloc
+@effects(no_alloc)
 function applyCb(cb: (i32) => i32, x: i32): i32 {
   return cb(x);
 }
 
-@no_alloc
+@effects(no_alloc)
 function sumDirectCallbacks(n: i32): i32 {
   let acc = 0;
   for (let i = 0; i < n; i += 1) {

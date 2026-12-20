@@ -1,0 +1,398 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// MIR Dominator-Tree Global Value Numbering (GVN) & Redundant Load Elimination.
+// Scoped watermark tables guarantee every replacement strictly dominates its use;
+// preserves IF_VOLATILE loads, SEC_SECRET/IF_CONST_TIME ops, and OVF_TRAP ops.
+import { alloc } from "@modelscript/std/mem/arena";
+import { MirFunc, MirModule } from "../../ir/mir";
+import { mirAnalyzeFunc } from "../../ir/mir-cfg";
+import {
+  IF_CONST_TIME,
+  instIsVolatile,
+  instOvfMode,
+  MIR_CC_EQ,
+  MIR_CC_NE,
+  MIR_OP_ADD,
+  MIR_OP_AND,
+  MIR_OP_ATOMIC_CAS,
+  MIR_OP_ATOMIC_LOAD,
+  MIR_OP_ATOMIC_RMW,
+  MIR_OP_ATOMIC_STORE,
+  MIR_OP_BARRIER,
+  MIR_OP_BUILTIN,
+  MIR_OP_CALL,
+  MIR_OP_CALL_INDIRECT,
+  MIR_OP_CAST,
+  MIR_OP_CONST_BOOL,
+  MIR_OP_CONST_FLOAT,
+  MIR_OP_CONST_INT,
+  MIR_OP_CONST_NULL,
+  MIR_OP_FADD,
+  MIR_OP_FCMP,
+  MIR_OP_FENCE,
+  MIR_OP_FIELD_ADDR,
+  MIR_OP_FMUL,
+  MIR_OP_FNEG,
+  MIR_OP_GC_SET,
+  MIR_OP_GLOBAL_LOAD,
+  MIR_OP_GLOBAL_STORE,
+  MIR_OP_ICMP,
+  MIR_OP_INDEX_ADDR,
+  MIR_OP_LOAD,
+  MIR_OP_LSHR,
+  MIR_OP_MEM_COPY,
+  MIR_OP_MEM_FILL,
+  MIR_OP_MEM_GROW,
+  MIR_OP_MEM_ZEROIZE,
+  MIR_OP_MUL,
+  MIR_OP_ND_STORE,
+  MIR_OP_NEG,
+  MIR_OP_OR,
+  MIR_OP_SELECT,
+  MIR_OP_SELECT_CT,
+  MIR_OP_STACK_LOAD,
+  MIR_OP_STACK_STORE,
+  MIR_OP_STORE,
+  MIR_OP_SUB,
+  MIR_OP_XOR,
+  mirOpIsFloatBinary,
+  mirOpIsIntBinary,
+  mirOpIsIntDivRem,
+  OVF_TRAP,
+  VF_NOTRAP,
+} from "../../ir/mir-types";
+import { mirInitValMap, mirReplaceAllUses, mirResolveVal, mirUnlinkInst } from "./mir-opt-util";
+
+function isGvnPureOp(op: i32, flags: i32, dstFlags: i32): bool {
+  if (instIsVolatile(flags) || (flags & IF_CONST_TIME) != 0) return false;
+  if (mirOpIsIntDivRem(op) && (dstFlags & VF_NOTRAP) == 0) return false;
+  if ((op == MIR_OP_ADD || op == MIR_OP_SUB || op == MIR_OP_MUL) && instOvfMode(flags) == OVF_TRAP) return false;
+  return op == MIR_OP_CONST_INT ||
+    op == MIR_OP_CONST_BOOL ||
+    op == MIR_OP_CONST_FLOAT ||
+    op == MIR_OP_CONST_NULL ||
+    mirOpIsIntBinary(op) ||
+    mirOpIsFloatBinary(op) ||
+    op == MIR_OP_NEG ||
+    op == MIR_OP_FNEG ||
+    op == MIR_OP_ICMP ||
+    op == MIR_OP_FCMP ||
+    op == MIR_OP_CAST ||
+    op == MIR_OP_FIELD_ADDR ||
+    op == MIR_OP_INDEX_ADDR ||
+    op == MIR_OP_SELECT ||
+    op == MIR_OP_SELECT_CT;
+}
+
+function isCommutative(op: i32, extra: i32): bool {
+  if (op == MIR_OP_ADD || op == MIR_OP_MUL || op == MIR_OP_AND || op == MIR_OP_OR || op == MIR_OP_XOR) return true;
+  if (op == MIR_OP_FADD || op == MIR_OP_FMUL) return true;
+  if ((op == MIR_OP_ICMP || op == MIR_OP_FCMP) && (extra == MIR_CC_EQ || extra == MIR_CC_NE)) return true;
+  return false;
+}
+
+// Memory kind: 0=STACK_LOAD/STORE (key=slot), 1=GLOBAL_LOAD/STORE (key=gid), 2=LOAD/STORE (key=addr)
+class GvnCtx {
+  mod: MirModule;
+  fn: MirFunc;
+  valMap: i32*;
+  vc: i32;
+  eliminated: i32;
+
+  // Scoped GVN table (flat arrays, restored by watermark on DFS exit)
+  vnCap: i32;
+  vnCount: i32;
+  vnOp: i32*;
+  vnTy: i32*;
+  vnFlags: i32*;
+  vnExtra: i32*;
+  vnImm: i64*;
+  vnA0: i32*;
+  vnA1: i32*;
+  vnA2: i32*;
+  vnDst: i32*;
+
+  // Scoped Mem table (flat arrays, invalidation sets memKind=-1)
+  memCap: i32;
+  memCount: i32;
+  memKind: i32*;
+  memKey: i32*;
+  memTy: i32*;
+  memVal: i32*;
+
+  // Domtree adjacency lists
+  domHead: i32*;
+  domNext: i32*;
+
+  constructor(mod: MirModule, fn: MirFunc) {
+    this.mod = mod;
+    this.fn = fn;
+    this.vc = fn.valCount;
+    this.valMap = mirInitValMap(this.vc);
+    this.eliminated = 0;
+
+    this.vnCap = 256;
+    this.vnCount = 0;
+    this.vnOp = alloc(256 * 4) as i32*;
+    this.vnTy = alloc(256 * 4) as i32*;
+    this.vnFlags = alloc(256 * 4) as i32*;
+    this.vnExtra = alloc(256 * 4) as i32*;
+    this.vnImm = alloc(256 * 8) as i64*;
+    this.vnA0 = alloc(256 * 4) as i32*;
+    this.vnA1 = alloc(256 * 4) as i32*;
+    this.vnA2 = alloc(256 * 4) as i32*;
+    this.vnDst = alloc(256 * 4) as i32*;
+
+    this.memCap = 128;
+    this.memCount = 0;
+    this.memKind = alloc(128 * 4) as i32*;
+    this.memKey = alloc(128 * 4) as i32*;
+    this.memTy = alloc(128 * 4) as i32*;
+    this.memVal = alloc(128 * 4) as i32*;
+
+    let n = fn.blkCount;
+    this.domHead = alloc((n + 1) as usize * 4) as i32*;
+    this.domNext = alloc((n + 1) as usize * 4) as i32*;
+    for (let i = 0; i <= n; i += 1) {
+      this.domHead[i] = -1;
+      this.domNext[i] = -1;
+    }
+    for (let ri = 1; ri < fn.rpoCount; ri += 1) {
+      let b = fn.rpo[ri];
+      let p = fn.blkIdom[b];
+      if (p >= 0 && p < n && p != b) {
+        this.domNext[b] = this.domHead[p];
+        this.domHead[p] = b;
+      }
+    }
+  }
+
+  private lookupVn(op: i32, ty: i32, flags: i32, extra: i32, imm: i64, a0: i32, a1: i32, a2: i32): i32 {
+    let i = this.vnCount - 1;
+    while (i >= 0) {
+      if (
+        this.vnOp[i] == op &&
+        this.vnTy[i] == ty &&
+        this.vnFlags[i] == flags &&
+        this.vnExtra[i] == extra &&
+        this.vnImm[i] == imm &&
+        this.vnA0[i] == a0 &&
+        this.vnA1[i] == a1 &&
+        this.vnA2[i] == a2
+      ) {
+        return this.vnDst[i];
+      }
+      i -= 1;
+    }
+    return -1;
+  }
+
+  private pushVn(op: i32, ty: i32, flags: i32, extra: i32, imm: i64, a0: i32, a1: i32, a2: i32, dst: i32): void {
+    if (this.vnCount >= 4096) return;
+    if (this.vnCount >= this.vnCap) {
+      let nc = this.vnCap * 2;
+      let o = alloc((nc as usize) * 4) as i32*;
+      let t = alloc((nc as usize) * 4) as i32*;
+      let f = alloc((nc as usize) * 4) as i32*;
+      let e = alloc((nc as usize) * 4) as i32*;
+      let im = alloc((nc as usize) * 8) as i64*;
+      let x0 = alloc((nc as usize) * 4) as i32*;
+      let x1 = alloc((nc as usize) * 4) as i32*;
+      let x2 = alloc((nc as usize) * 4) as i32*;
+      let d = alloc((nc as usize) * 4) as i32*;
+      for (let k = 0; k < this.vnCount; k += 1) {
+        o[k] = this.vnOp[k]; t[k] = this.vnTy[k]; f[k] = this.vnFlags[k];
+        e[k] = this.vnExtra[k]; im[k] = this.vnImm[k]; x0[k] = this.vnA0[k];
+        x1[k] = this.vnA1[k]; x2[k] = this.vnA2[k]; d[k] = this.vnDst[k];
+      }
+      this.vnOp = o; this.vnTy = t; this.vnFlags = f; this.vnExtra = e;
+      this.vnImm = im; this.vnA0 = x0; this.vnA1 = x1; this.vnA2 = x2; this.vnDst = d;
+      this.vnCap = nc;
+    }
+    let idx = this.vnCount;
+    this.vnOp[idx] = op; this.vnTy[idx] = ty; this.vnFlags[idx] = flags;
+    this.vnExtra[idx] = extra; this.vnImm[idx] = imm; this.vnA0[idx] = a0;
+    this.vnA1[idx] = a1; this.vnA2[idx] = a2; this.vnDst[idx] = dst;
+    this.vnCount = idx + 1;
+  }
+
+  private lookupMem(kind: i32, key: i32, ty: i32): i32 {
+    let i = this.memCount - 1;
+    while (i >= 0) {
+      if (this.memKind[i] == kind && this.memKey[i] == key && this.mod.typeEquals(this.memTy[i], ty)) {
+        return this.memVal[i];
+      }
+      i -= 1;
+    }
+    return -1;
+  }
+
+  private pushMem(kind: i32, key: i32, ty: i32, val: i32): void {
+    if (this.memCount >= 2048) return;
+    if (this.memCount >= this.memCap) {
+      let nc = this.memCap * 2;
+      let mk = alloc((nc as usize) * 4) as i32*;
+      let ky = alloc((nc as usize) * 4) as i32*;
+      let mt = alloc((nc as usize) * 4) as i32*;
+      let mv = alloc((nc as usize) * 4) as i32*;
+      for (let i = 0; i < this.memCount; i += 1) {
+        mk[i] = this.memKind[i]; ky[i] = this.memKey[i];
+        mt[i] = this.memTy[i]; mv[i] = this.memVal[i];
+      }
+      this.memKind = mk; this.memKey = ky; this.memTy = mt; this.memVal = mv;
+      this.memCap = nc;
+    }
+    let idx = this.memCount;
+    this.memKind[idx] = kind;
+    this.memKey[idx] = key;
+    this.memTy[idx] = ty;
+    this.memVal[idx] = val;
+    this.memCount = idx + 1;
+  }
+
+  walkBlock(bid: i32): void {
+    let fn = this.fn;
+    let vnMark = this.vnCount;
+    let memMark = this.memCount;
+    // Snapshot memKind before invalidations so backtracking restores accurately.
+    let savedKinds = alloc((memMark + 1) as usize * 4) as i32*;
+    for (let i = 0; i < memMark; i += 1) savedKinds[i] = this.memKind[i];
+
+    // Conservatively clear incoming mem facts at join blocks and loop headers so stores from
+    // non-dominating predecessors or loop back-edges are never clobbered by dominator-tree forwarding.
+    if (fn.blkPredCount[bid] > 1 || fn.blkLoopHeader[bid] == bid) {
+      for (let i = 0; i < this.memCount; i += 1) this.memKind[i] = -1;
+    }
+
+    let ii = fn.blkFirstInst[bid];
+    while (ii >= 0) {
+      let nxt = fn.instNext[ii];
+      let op = fn.instOp[ii] as i32;
+      let flags = fn.instFlags[ii] as i32;
+      let ty = fn.instTy[ii];
+      let dst = fn.instDstVal[ii];
+      let extra = fn.instExtra[ii];
+      let imm = fn.instImm64[ii];
+      let ac = fn.instArgCount[ii] as i32;
+      let as0 = fn.instArgStart[ii];
+      let dstFlags = fn.valFlags[dst] if (dst >= 0 && dst < this.vc) else 0;
+
+      // Redundant load elimination (skip volatile loads)
+      if (op == MIR_OP_STACK_LOAD && ac == 1 && !instIsVolatile(flags) && dst >= 0) {
+        let slot = mirResolveVal(this.valMap, fn.argPool[as0], this.vc);
+        let hit = this.lookupMem(0, slot, ty);
+        if (hit >= 0) {
+          this.valMap[dst] = hit;
+          mirUnlinkInst(fn, ii);
+          this.eliminated += 1;
+          ii = nxt;
+          continue;
+        }
+        this.pushMem(0, slot, ty, dst);
+      } else if (op == MIR_OP_STACK_STORE && ac == 2 && !instIsVolatile(flags)) {
+        let slot = mirResolveVal(this.valMap, fn.argPool[as0], this.vc);
+        let val = mirResolveVal(this.valMap, fn.argPool[as0 + 1], this.vc);
+        for (let i = 0; i < this.memCount; i += 1) {
+          if (this.memKind[i] == 0 && this.memKey[i] == slot) this.memKind[i] = -1;
+        }
+        if (val >= 0 && val < this.vc) this.pushMem(0, slot, fn.valTy[val], val);
+      } else if (op == MIR_OP_GLOBAL_LOAD && !instIsVolatile(flags) && dst >= 0) {
+        let hit = this.lookupMem(1, extra, ty);
+        if (hit >= 0) {
+          this.valMap[dst] = hit;
+          mirUnlinkInst(fn, ii);
+          this.eliminated += 1;
+          ii = nxt;
+          continue;
+        }
+        this.pushMem(1, extra, ty, dst);
+      } else if (op == MIR_OP_GLOBAL_STORE && ac == 1 && !instIsVolatile(flags)) {
+        let val = mirResolveVal(this.valMap, fn.argPool[as0], this.vc);
+        for (let i = 0; i < this.memCount; i += 1) {
+          if (this.memKind[i] == 1 && this.memKey[i] == extra) this.memKind[i] = -1;
+          if (this.memKind[i] == 2) this.memKind[i] = -1;
+        }
+        if (val >= 0 && val < this.vc) this.pushMem(1, extra, fn.valTy[val], val);
+      } else if (op == MIR_OP_LOAD && ac == 1 && !instIsVolatile(flags) && dst >= 0) {
+        let addr = mirResolveVal(this.valMap, fn.argPool[as0], this.vc);
+        let hit = this.lookupMem(2, addr, ty);
+        if (hit >= 0) {
+          this.valMap[dst] = hit;
+          mirUnlinkInst(fn, ii);
+          this.eliminated += 1;
+          ii = nxt;
+          continue;
+        }
+        this.pushMem(2, addr, ty, dst);
+      } else if (
+        op == MIR_OP_STORE ||
+        op == MIR_OP_ND_STORE ||
+        op == MIR_OP_MEM_COPY ||
+        op == MIR_OP_MEM_FILL ||
+        op == MIR_OP_MEM_GROW ||
+        op == MIR_OP_MEM_ZEROIZE ||
+        op == MIR_OP_CALL ||
+        op == MIR_OP_CALL_INDIRECT ||
+        op == MIR_OP_BUILTIN ||
+        op == MIR_OP_ATOMIC_LOAD ||
+        op == MIR_OP_ATOMIC_STORE ||
+        op == MIR_OP_ATOMIC_RMW ||
+        op == MIR_OP_ATOMIC_CAS ||
+        op == MIR_OP_FENCE ||
+        op == MIR_OP_BARRIER ||
+        op == MIR_OP_GC_SET
+      ) {
+        // Invalidate heap/global loads; keep non-address-taken stack slot entries intact across calls!
+        for (let i = 0; i < this.memCount; i += 1) {
+          if (this.memKind[i] == 1 || this.memKind[i] == 2) this.memKind[i] = -1;
+        }
+        if (op == MIR_OP_STORE && ac == 2 && !instIsVolatile(flags)) {
+          let addr = mirResolveVal(this.valMap, fn.argPool[as0], this.vc);
+          let val = mirResolveVal(this.valMap, fn.argPool[as0 + 1], this.vc);
+          if (val >= 0 && val < this.vc) this.pushMem(2, addr, fn.valTy[val], val);
+        }
+      } else if (dst >= 0 && dst < this.vc && isGvnPureOp(op, flags, dstFlags)) {
+        let a0 = mirResolveVal(this.valMap, fn.argPool[as0], this.vc) if ac >= 1 else -1;
+        let a1 = mirResolveVal(this.valMap, fn.argPool[as0 + 1], this.vc) if ac >= 2 else -1;
+        let a2 = mirResolveVal(this.valMap, fn.argPool[as0 + 2], this.vc) if ac >= 3 else -1;
+        if (ac == 2 && isCommutative(op, extra) && a0 > a1) {
+          let tmp = a0;
+          a0 = a1;
+          a1 = tmp;
+        }
+        let hit = this.lookupVn(op, ty, flags, extra, imm, a0, a1, a2);
+        if (hit >= 0) {
+          this.valMap[dst] = hit;
+          mirUnlinkInst(fn, ii);
+          this.eliminated += 1;
+          ii = nxt;
+          continue;
+        }
+        this.pushVn(op, ty, flags, extra, imm, a0, a1, a2, dst);
+      }
+      ii = nxt;
+    }
+
+    let child = this.domHead[bid];
+    while (child >= 0) {
+      this.walkBlock(child);
+      child = this.domNext[child];
+    }
+
+    this.vnCount = vnMark;
+    this.memCount = memMark;
+    for (let i = 0; i < memMark; i += 1) this.memKind[i] = savedKinds[i];
+  }
+}
+
+export function mirRunGvn(mod: MirModule, fn: MirFunc): i32 {
+  if (fn.blkCount <= 0 || fn.valCount <= 0) return 0;
+  if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
+  let ctx = new GvnCtx(mod, fn);
+  if (fn.rpoCount > 0) ctx.walkBlock(fn.rpo[0]);
+  if (ctx.eliminated > 0) {
+    mirReplaceAllUses(fn, ctx.valMap);
+  }
+  let _keep = MIR_OP_LSHR;
+  if (_keep < 0) return 0;
+  return ctx.eliminated;
+}

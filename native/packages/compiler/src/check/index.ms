@@ -3,19 +3,19 @@
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import {
   AstNode,
   DECL_FLAG_ABSTRACT,
   DECL_FLAG_DECLARE,
   DECL_FLAG_EXPORT,
-  DECL_FLAG_NO_GC,
   DECL_FLAG_READONLY,
   DECL_FLAG_SSA,
   NodeKind,
   newNode,
 } from "../ir/ast";
 import {
+  arrayElemType,
   FieldInfo,
   FunctionInfo,
   GlobalInfo,
@@ -49,9 +49,9 @@ import {
   NarrowPathEntry,
   typeByteSize,
 } from "../ir/symbols";
-import { CheckError, checkError, checkErrorCode, exitOnCheckErrors, setAccumulateErrors } from "./diag";
+import { CheckError, checkError, checkErrorCode, exitOnCheckErrors, setAccumulateErrors, setCheckDiagContext } from "./diag";
 import { coerceFloatLiteralToF32, isFloatLiteralExpr } from "./exprs";
-import { getEmitSharedMemory } from "../emit/wasm";
+import { getEmitSharedMemory } from "../emit/config";
 import { TK_EQ } from "../parse/tokens";
 
 let gWarnStrict: bool = false;
@@ -60,61 +60,126 @@ export function setWarnStrict(enabled: bool): void {
   gWarnStrict = enabled;
 }
 
+class ClsMapEntry {
+  namePtr: usize;
+  nameLen: i32;
+  node: AstNode;
+  next: usize;
+}
+
+class MethodSetEntry {
+  namePtr: usize;
+  nameLen: i32;
+  next: usize;
+}
+
+class AbsFnItem {
+  node: AstNode;
+  next: usize;
+}
+
+function findClsInBuckets(buckets: usize*, namePtr: usize, nameLen: i32): AstNode? {
+  let curPtr = buckets[fnvHash256(namePtr, nameLen)];
+  while (curPtr != 0) {
+    let e = curPtr as ClsMapEntry;
+    if (e.nameLen == nameLen && bytesSliceEqual(e.namePtr, e.nameLen, namePtr, nameLen)) {
+      return e.node;
+    }
+    curPtr = e.next;
+  }
+  return null;
+}
+
+function hasMethodInBuckets(buckets: usize*, namePtr: usize, nameLen: i32): bool {
+  let curPtr = buckets[fnvHash256(namePtr, nameLen)];
+  while (curPtr != 0) {
+    let e = curPtr as MethodSetEntry;
+    if (e.nameLen == nameLen && bytesSliceEqual(e.namePtr, e.nameLen, namePtr, nameLen)) {
+      return true;
+    }
+    curPtr = e.next;
+  }
+  return false;
+}
+
 function checkAbstractMethodOverrides(prog: AstNode): void {
+  let clsBuckets = alloc(256 * 8) as usize*;
+  let methodBuckets = alloc(256 * 8) as usize*;
+  let absHead: usize = 0;
+
+  let scan = prog.firstChild;
+  while (scan != null) {
+    if (scan.kind == NodeKind.Class && scan.nameLen > 0) {
+      let b = fnvHash256(scan.namePtr, scan.nameLen);
+      let e = ClsMapEntry { namePtr: scan.namePtr, nameLen: scan.nameLen, node: scan, next: clsBuckets[b] };
+      clsBuckets[b] = e as usize;
+    } else if (scan.kind == NodeKind.Fn && scan.extLen > 0 && scan.nameLen > 0) {
+      if ((scan.op & DECL_FLAG_ABSTRACT) != 0) {
+        let a = AbsFnItem { node: scan, next: absHead };
+        absHead = a as usize;
+      } else {
+        let mb = fnvHash256(scan.namePtr, scan.nameLen);
+        let me = MethodSetEntry { namePtr: scan.namePtr, nameLen: scan.nameLen, next: methodBuckets[mb] };
+        methodBuckets[mb] = me as usize;
+      }
+    }
+    scan = scan.next;
+  }
+
+  // Check circular class inheritance (`extends`) in O(N * depth).
+  let cycCur = prog.firstChild;
+  while (cycCur != null) {
+    if (cycCur.kind == NodeKind.Class && cycCur.right != null && cycCur.nameLen > 0) {
+      let ownName = cycCur.nameView();
+      let baseRef: AstNode? = cycCur.right;
+      let hops = 0;
+      while (baseRef != null && baseRef.kind == NodeKind.TypeNamed && hops < 32) {
+        if (baseRef.hasName(ownName)) {
+          diagErrorAtFileId(cycCur.fileId, cycCur.line, cycCur.col, "circular class inheritance detected");
+          break;
+        }
+        let baseDecl = findClsInBuckets(clsBuckets, baseRef.namePtr, baseRef.nameLen);
+        baseRef = baseDecl.right if baseDecl != null else null;
+        hops += 1;
+      }
+    }
+    cycCur = cycCur.next;
+  }
+
+  if (absHead == 0) return;
+
   let sub = prog.firstChild;
+  let keyBuf = new ByteBuffer(128);
   while (sub != null) {
     if (sub.kind == NodeKind.Class && (sub.op & DECL_FLAG_ABSTRACT) == 0 && sub.right != null) {
       let baseRef: AstNode? = sub.right;
       let hops = 0;
       while (baseRef != null && baseRef.kind == NodeKind.TypeNamed && hops < 16) {
         let baseName = baseRef.nameView();
-        let fnCur = prog.firstChild;
-        while (fnCur != null) {
-          if (
-            fnCur.kind == NodeKind.Fn &&
-            (fnCur.op & DECL_FLAG_ABSTRACT) != 0 &&
-            fnCur.extLen > 0 &&
-            fnCur.extView().equals(baseName)
-          ) {
-            let mPfxLen = baseName.len as i32 + 1;
+        let aPtr = absHead;
+        while (aPtr != 0) {
+          let fnCur = (aPtr as AbsFnItem).node;
+          if (fnCur.extView().equals(baseName)) {
+            let mPfxLen = baseName.len + 1;
             if (fnCur.nameLen > mPfxLen) {
-              let mName = fnCur.nameView().slice(mPfxLen as isize, fnCur.nameLen as isize);
+              let mName = fnCur.nameView().slice(mPfxLen, fnCur.nameLen as isize);
               let implFound = false;
               let walkCls: AstNode? = sub;
               let wHops = 0;
               while (walkCls != null && wHops < 16 && !implFound) {
                 let wName = walkCls.nameView();
-                let cand = prog.firstChild;
-                while (cand != null) {
-                  if (
-                    cand.kind == NodeKind.Fn &&
-                    (cand.op & DECL_FLAG_ABSTRACT) == 0 &&
-                    cand.extLen > 0 &&
-                    cand.extView().equals(wName)
-                  ) {
-                    let cPfxLen = wName.len as i32 + 1;
-                    if (cand.nameLen == cPfxLen + (mName.len as i32)) {
-                      let cMName = cand.nameView().slice(cPfxLen as isize, cand.nameLen as isize);
-                      if (cMName.equals(mName)) {
-                        implFound = true;
-                        break;
-                      }
-                    }
-                  }
-                  cand = cand.next;
+                keyBuf.clear();
+                keyBuf.writeView(wName);
+                keyBuf.writeByte('_' as u8);
+                keyBuf.writeView(mName);
+                if (hasMethodInBuckets(methodBuckets, keyBuf.data as usize, keyBuf.len as i32)) {
+                  implFound = true;
+                  break;
                 }
                 if (wName.equals(baseName)) break;
                 let wBase = walkCls.right;
                 if (wBase == null || wBase.kind != NodeKind.TypeNamed) break;
-                let nextCls = prog.firstChild;
-                walkCls = null;
-                while (nextCls != null) {
-                  if (nextCls.kind == NodeKind.Class && nextCls.hasName(wBase.nameView())) {
-                    walkCls = nextCls;
-                    break;
-                  }
-                  nextCls = nextCls.next;
-                }
+                walkCls = findClsInBuckets(clsBuckets, wBase.namePtr, wBase.nameLen);
                 wHops += 1;
               }
               if (!implFound) {
@@ -122,22 +187,108 @@ function checkAbstractMethodOverrides(prog: AstNode): void {
               }
             }
           }
-          fnCur = fnCur.next;
+          aPtr = (aPtr as AbsFnItem).next;
         }
-        let nextBaseDecl: AstNode? = null;
-        let scanB = prog.firstChild;
-        while (scanB != null) {
-          if (scanB.kind == NodeKind.Class && scanB.hasName(baseName)) {
-            nextBaseDecl = scanB;
-            break;
-          }
-          scanB = scanB.next;
-        }
+        let nextBaseDecl = findClsInBuckets(clsBuckets, baseRef.namePtr, baseRef.nameLen);
         baseRef = nextBaseDecl.right if nextBaseDecl != null else null;
         hops += 1;
       }
     }
     sub = sub.next;
+  }
+}
+
+function isTaggedVariantFieldNameRaw(ptr: usize, len: i32): bool {
+  if (len < 5) return false;
+  let b = ptr as u8*;
+  if (b[0] != 95u8 || b[1] != 118u8) return false; // "_v"
+  let i = 2;
+  let tagDigits = 0;
+  while (i < len && b[i] >= 48u8 && b[i] <= 57u8) {
+    tagDigits += 1;
+    i += 1;
+  }
+  if (tagDigits == 0 || i >= len || b[i] != 95u8) return false; // "_"
+  i += 1;
+  let idxDigits = 0;
+  while (i < len && b[i] >= 48u8 && b[i] <= 57u8) {
+    idxDigits += 1;
+    i += 1;
+  }
+  return idxDigits > 0 && i == len;
+}
+
+function isUncompactedTaggedEnumStruct(st: StructInfo): bool {
+  let fPtr = st.firstField;
+  if (fPtr == 0) return false;
+  let f0 = fPtr as FieldInfo;
+  if (f0.nameLen != 3 || !bytesSliceEqual(f0.namePtr, 3, "tag" as usize, 3)) return false;
+  if (f0.typeId != TY_I32) return false;
+  let variantFields = 0;
+  let curPtr = f0.next;
+  while (curPtr != 0) {
+    let f = curPtr as FieldInfo;
+    if (!isTaggedVariantFieldNameRaw(f.namePtr, f.nameLen)) return false;
+    variantFields += 1;
+    curPtr = f.next;
+  }
+  return variantFields > 0;
+}
+
+function checkRecursiveValueStructDfs(
+  ctx: CheckContext,
+  targetId: i32,
+  curId: i32,
+  visited: u8*,
+  depth: i32
+): bool {
+  if (depth > 32 || curId < 0 || curId >= ctx.structCount) return false;
+  let stPtr = ctx.findStructById(curId);
+  if (stPtr == 0) return false;
+  let st = stPtr as StructInfo;
+  if (st.isValue == 0) return false;
+  if (isUncompactedTaggedEnumStruct(st)) return false;
+  if (visited[curId] != 0u8) return false;
+  visited[curId] = 1u8;
+
+  let fPtr = st.firstField;
+  while (fPtr != 0) {
+    let f = fPtr as FieldInfo;
+    let fNom = f.nominalTypeId if f.nominalTypeId != 0 else f.typeId;
+    let uF = ctx.unwrapNewtype(fNom);
+    if (!isNullableType(fNom) && !isNullableType(uF)) {
+      let elemTy = uF;
+      while (isArrayType(elemTy)) elemTy = arrayElemType(elemTy);
+      let phys = ctx.unwrapPhysicalType(elemTy);
+      if (isStructId(phys)) {
+        let childId = phys - TY_STRUCT_BASE;
+        if (childId == targetId) return true;
+        if (checkRecursiveValueStructDfs(ctx, targetId, childId, visited, depth + 1)) return true;
+      }
+    }
+    fPtr = f.next;
+  }
+  return false;
+}
+
+function checkRecursiveValueStructs(ctx: CheckContext, prog: AstNode): void {
+  if (ctx.structCount <= 0) return;
+  let visited = alloc(ctx.structCount as usize) as u8*;
+  let decl = prog.firstChild;
+  while (decl != null) {
+    if (decl.kind == NodeKind.Struct && decl.nameLen > 0) {
+      let stPtr = ctx.findStruct(decl.namePtr, decl.nameLen);
+      if (stPtr != 0) {
+        let st = stPtr as StructInfo;
+        if (st.isValue != 0 && !isUncompactedTaggedEnumStruct(st)) {
+          for (let vi = 0; vi < ctx.structCount; vi += 1) visited[vi] = 0u8;
+          if (checkRecursiveValueStructDfs(ctx, st.id, st.id, visited, 0)) {
+            diagErrorAtFileId(decl.fileId, decl.line, decl.col, "recursive value struct has infinite size");
+          }
+        }
+      }
+    }
+    decl = decl.next;
   }
 }
 
@@ -914,9 +1065,9 @@ export extend CheckContext {
 function resolveDeclIsManaged(decl: AstNode): i32 {
   // Under default `--memory=auto`, `class` is a linear-memory reference type and WasmGC is opt-in via `@managed`.
   // Under `--memory=gc` / `--wasm-gc`, user `class` declarations default to WasmGC (`@managed`) unless `@unmanaged`;
-  // under `--wasm-gc`, stdlib linear-memory allocator internals (`fileId != 0`) stay linear-memory unless `@managed`.
+  // under `--wasm-gc`, stdlib linear-memory allocator internals (`fileId > 1`) stay linear-memory unless `@managed`.
   let defaultManaged = getMemoryMode() == MEMORY_MODE_GC && decl.kind == NodeKind.Class;
-  if (defaultManaged && getWasmGcNative() && decl.fileId != 0) defaultManaged = false;
+  if (defaultManaged && getWasmGcNative() && decl.fileId > 1) defaultManaged = false;
   let res = 1 if defaultManaged else 0;
   if ((decl.intVal & 2) != 0) res = 1;
   else if ((decl.intVal & 4) != 0) res = 0;
@@ -1634,6 +1785,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
   setAccumulateErrors(1);
   let ctx = new CheckContext();
   ctx.writeEmitMeta = writeEmitMeta;
+  setCheckDiagContext(ctx);
 
   // Pass 1a: Register newtypes, structs, classes, entities, and metaclasses
   let decl = prog.firstChild;
@@ -1649,6 +1801,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       nt.predicate = decl.right;
       nt.unitPtr = decl.extPtr;
       nt.unitLen = decl.extLen;
+      nt.isAlias = 1 if decl.intVal == 1 else 0;
       nt.next = ctx.firstNewtype;
       ctx.firstNewtype = ntPtr;
       if (ctx.newtypeBuckets != 0) {
@@ -1825,6 +1978,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
   }
 
   // Pass 1c: Register globals and functions (imports first, then defined)
+  checkRecursiveValueStructs(ctx, prog);
   checkAbstractMethodOverrides(prog);
   let fnIdx = 0;
   // Imports
@@ -2067,7 +2221,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
               matchedBaseNode.col,
               matchedBaseNode.endLine,
               matchedBaseNode.endCol,
-              StringView.fromCString("defined here" as usize)
+              String.fromCString("defined here" as usize)
             );
           }
         }
@@ -2085,17 +2239,11 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       ctx.inferRet = decl.extra == null;
       ctx.inferredRetType = TY_VOID;
       ctx.isSsa = (decl.op & DECL_FLAG_SSA) != 0;
-      ctx.inNoGc = (decl.op & DECL_FLAG_NO_GC) != 0;
       ctx.inNoUnsafe = false;
       if (decl.typeNode != null) {
         let an: AstNode? = decl.typeNode;
         while (an != null) {
-          let isNoGc = bytesSliceEqual(an.namePtr, an.nameLen, "no_gc" as usize, 5);
-          let isKernel = bytesSliceEqual(an.namePtr, an.nameLen, "kernel" as usize, 6);
-          if (isNoGc || isKernel) ctx.inNoGc = true;
-          if (bytesSliceEqual(an.namePtr, an.nameLen, "no_unsafe" as usize, 9)) {
-            ctx.inNoUnsafe = true;
-          } else if (
+          if (
             bytesSliceEqual(an.namePtr, an.nameLen, "effects" as usize, 7) ||
             bytesSliceEqual(an.namePtr, an.nameLen, "module" as usize, 6)
           ) {
@@ -2167,7 +2315,6 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       }
       ctx.inferRet = false;
       ctx.isSsa = false;
-      ctx.inNoGc = false;
       ctx.inNoUnsafe = false;
       if (writeEmitMeta) {
         // Store total local count (params + body locals) in decl.intVal and labelCount in decl.extLen

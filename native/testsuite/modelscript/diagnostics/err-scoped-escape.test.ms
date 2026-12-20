@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // expect-error: cannot escape @local
-// Phase E1B: `@scoped` types (including `MutexGuard`) cannot escape their defining scope.
+// Phase E1B: `@local` types (including `MutexGuard`) cannot escape their defining scope.
 import { Mutex, MutexGuard } from "@modelscript/std/sync/mutex";
 
-@scoped
+@local
 struct ScopedToken {
   id: i32;
 }

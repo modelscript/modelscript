@@ -1,0 +1,2351 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Direct Canonical SoA Structured SSA MIR -> Idiomatic Native C23 emitter.
+// Zero generics; Stage-0 compatible. Dual-mode hosted POSIX/WASI & -DMS_FREESTANDING.
+// Features:
+//   - Zero-memory scalar STACK_SLOT promotion to native C23 stack locals
+//   - Native C23 locals for SSA values & block params (zero-initialized)
+//   - Flat labels + goto + native switch + parallel-copy temps for cyclic edges
+//   - Full C23 UB guards (unsigned wrapping ops, INT_MIN/-1 div guard, shift masking)
+//   - Exact IEEE-754 bit constants via ms_f32_from_bits / ms_f64_from_bits
+//   - Branchless ms_select_ct_* & volatile-barriered ms_mem_zeroize / MMIO
+//   - MS_STATIC_MEM_PAGES & #line debug emission honoring --static-mem-pages / --debug
+//   - #ifdef MS_TEST_MAIN runner matching emit/c23.ms
+import { alloc } from "@modelscript/std/mem/arena";
+import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { MirFunc, MirModule } from "../ir/mir";
+import { bitsToF64 } from "../ir/mir-builder";
+import {
+  BUILTIN_ATOMIC_ADD,
+  BUILTIN_ATOMIC_AND,
+  BUILTIN_ATOMIC_MAX,
+  BUILTIN_ATOMIC_MIN,
+  BUILTIN_ATOMIC_NOTIFY,
+  BUILTIN_ATOMIC_OR,
+  BUILTIN_ATOMIC_SUB,
+  BUILTIN_ATOMIC_WAIT,
+  BUILTIN_ATOMIC_WAIT64,
+  BUILTIN_ATOMIC_XCHG,
+  BUILTIN_ATOMIC_XOR,
+  BUILTIN_CALL_INDIRECT1,
+  BUILTIN_CALL_INDIRECT_RANGE,
+  BUILTIN_CLI,
+  BUILTIN_F32_ABS,
+  BUILTIN_F32_CEIL,
+  BUILTIN_F32_COPYSIGN,
+  BUILTIN_F32_FLOOR,
+  BUILTIN_F32_MAX,
+  BUILTIN_F32_MIN,
+  BUILTIN_F32_NEAREST,
+  BUILTIN_F32_SQRT,
+  BUILTIN_F32_TRUNC,
+  BUILTIN_F32X4_ABS,
+  BUILTIN_F32X4_ADD,
+  BUILTIN_F32X4_CEIL,
+  BUILTIN_F32X4_DIV,
+  BUILTIN_F32X4_EXTRACT,
+  BUILTIN_F32X4_FLOOR,
+  BUILTIN_F32X4_MAX,
+  BUILTIN_F32X4_MIN,
+  BUILTIN_F32X4_MUL,
+  BUILTIN_F32X4_NEAREST,
+  BUILTIN_F32X4_NEG,
+  BUILTIN_F32X4_SPLAT,
+  BUILTIN_F32X4_SQRT,
+  BUILTIN_F32X4_SUB,
+  BUILTIN_F32X4_TRUNC,
+  BUILTIN_F64_ABS,
+  BUILTIN_F64_CEIL,
+  BUILTIN_F64_COPYSIGN,
+  BUILTIN_F64_FLOOR,
+  BUILTIN_F64_MAX,
+  BUILTIN_F64_MIN,
+  BUILTIN_F64_NEAREST,
+  BUILTIN_F64_SQRT,
+  BUILTIN_F64_TRUNC,
+  BUILTIN_F64X2_ABS,
+  BUILTIN_F64X2_ADD,
+  BUILTIN_F64X2_CEIL,
+  BUILTIN_F64X2_DIV,
+  BUILTIN_F64X2_EXTRACT,
+  BUILTIN_F64X2_FLOOR,
+  BUILTIN_F64X2_MAX,
+  BUILTIN_F64X2_MIN,
+  BUILTIN_F64X2_MUL,
+  BUILTIN_F64X2_NEAREST,
+  BUILTIN_F64X2_NEG,
+  BUILTIN_F64X2_SPLAT,
+  BUILTIN_F64X2_SQRT,
+  BUILTIN_F64X2_SUB,
+  BUILTIN_F64X2_TRUNC,
+  BUILTIN_HLT,
+  BUILTIN_I32X4_ABS,
+  BUILTIN_I32X4_ADD,
+  BUILTIN_I32X4_AND,
+  BUILTIN_I32X4_EXTRACT,
+  BUILTIN_I32X4_MAX_S,
+  BUILTIN_I32X4_MIN_S,
+  BUILTIN_I32X4_MUL,
+  BUILTIN_I32X4_NEG,
+  BUILTIN_I32X4_OR,
+  BUILTIN_I32X4_SPLAT,
+  BUILTIN_I32X4_SUB,
+  BUILTIN_I32X4_XOR,
+  BUILTIN_INB,
+  BUILTIN_INL,
+  BUILTIN_INVLPG,
+  BUILTIN_INW,
+  BUILTIN_IO_BARRIER,
+  BUILTIN_MIR_SP_RESTORE,
+  BUILTIN_MIR_SP_SAVE,
+  BUILTIN_OUTB,
+  BUILTIN_OUTL,
+  BUILTIN_OUTW,
+  BUILTIN_RDMSR,
+  BUILTIN_RDTSC,
+  BUILTIN_READ_CR2,
+  BUILTIN_READ_CR3,
+  BUILTIN_SIMD_LOAD128,
+  BUILTIN_SIMD_STORE128,
+  BUILTIN_STACK_ALLOC,
+  BUILTIN_STATIC_ASSERT,
+  BUILTIN_STI,
+  BUILTIN_SUBGROUP_BALLOT,
+  BUILTIN_CT_DECLASSIFY_I32,
+  BUILTIN_SYSCALL,
+  BUILTIN_TARGET_MODE,
+  BUILTIN_THREAD_ID,
+  BUILTIN_THREAD_ID_X,
+  BUILTIN_THREAD_ID_Y,
+  BUILTIN_THREAD_ID_Z,
+  BUILTIN_THREAD_JOIN,
+  BUILTIN_THREAD_SPAWN,
+  BUILTIN_THREAD_YIELD,
+  BUILTIN_TRAP,
+  BUILTIN_V128_AND,
+  BUILTIN_V128_NOT,
+  BUILTIN_V128_OR,
+  BUILTIN_V128_XOR,
+  BUILTIN_WORKGROUP_LOAD_F32,
+  BUILTIN_WORKGROUP_STORE_F32,
+  BUILTIN_WRITE_CR3,
+} from "../ir/types";
+import {
+  CAST_BITCAST,
+  CAST_FPEXT,
+  CAST_FPTOSI,
+  CAST_FPTOUI,
+  CAST_FPTRUNC,
+  CAST_INTTOPTR,
+  CAST_PTRTOINT,
+  CAST_SEXT,
+  CAST_SITOFP,
+  CAST_TRUNC,
+  CAST_UITOFP,
+  CAST_ZEXT,
+  LINK_EXPORT,
+  LINK_IMPORT,
+  MIR_CC_EQ,
+  MIR_CC_NE,
+  MIR_CC_SGE,
+  MIR_CC_SGT,
+  MIR_CC_SLE,
+  MIR_CC_SLT,
+  MIR_CC_UGE,
+  MIR_CC_UGT,
+  MIR_CC_ULE,
+  MIR_CC_ULT,
+  MIR_OP_ADD,
+  MIR_OP_AND,
+  MIR_OP_ASHR,
+  MIR_OP_ATOMIC_CAS,
+  MIR_OP_ATOMIC_LOAD,
+  MIR_OP_ATOMIC_RMW,
+  MIR_OP_ATOMIC_STORE,
+  MIR_OP_BARRIER,
+  MIR_OP_BITNOT,
+  MIR_OP_BUILTIN,
+  MIR_OP_CALL,
+  MIR_OP_CALL_INDIRECT,
+  MIR_OP_CAST,
+  MIR_OP_CONST_BOOL,
+  MIR_OP_CONST_FLOAT,
+  MIR_OP_CONST_INT,
+  MIR_OP_CONST_NULL,
+  MIR_OP_COPY,
+  MIR_OP_FADD,
+  MIR_OP_FCMP,
+  MIR_OP_FDIV,
+  MIR_OP_FENCE,
+  MIR_OP_FIELD_ADDR,
+  MIR_OP_FMA,
+  MIR_OP_FMUL,
+  MIR_OP_FN_ADDR,
+  MIR_OP_FNEG,
+  MIR_OP_FREM,
+  MIR_OP_FSUB,
+  MIR_OP_GLOBAL_LOAD,
+  MIR_OP_GLOBAL_STORE,
+  MIR_OP_ICMP,
+  MIR_OP_INDEX_ADDR,
+  MIR_OP_LNOT,
+  MIR_OP_LOAD,
+  MIR_OP_LSHR,
+  MIR_OP_MEM_COPY,
+  MIR_OP_MEM_FILL,
+  MIR_OP_MEM_GROW,
+  MIR_OP_MEM_ZEROIZE,
+  MIR_OP_MUL,
+  MIR_OP_NEG,
+  MIR_OP_NOP,
+  MIR_OP_OR,
+  MIR_OP_PROVED_GUARD,
+  MIR_OP_SDIV,
+  MIR_OP_SELECT,
+  MIR_OP_SELECT_CT,
+  MIR_OP_SHL,
+  MIR_OP_SREM,
+  MIR_OP_STACK_LOAD,
+  MIR_OP_STACK_SLOT,
+  MIR_OP_STACK_STORE,
+  MIR_OP_STORE,
+  MIR_OP_STR_ADDR,
+  MIR_OP_SUB,
+  MIR_OP_SUBGROUP_OP,
+  MIR_OP_UDIV,
+  MIR_OP_UREM,
+  MIR_OP_VEC_OP,
+  MIR_OP_XOR,
+  MIR_TY_BOOL,
+  MIR_TY_BV,
+  MIR_TY_F32,
+  MIR_TY_F64,
+  MIR_TY_INT,
+  MIR_TY_PTR,
+  MIR_TY_VEC,
+  MIR_TY_VOID,
+  SG_BALLOT,
+  TERM_BR,
+  TERM_JMP,
+  TERM_RET,
+  TERM_SWITCH,
+  TERM_UNREACHABLE,
+  TY_MIR_F32X4,
+  TY_MIR_F64X2,
+  TY_MIR_I32,
+  TY_MIR_I32X4,
+  TY_MIR_VOID,
+  VEC_ADD,
+  VEC_DIV,
+  VEC_EXTRACT,
+  VEC_FMA,
+  VEC_HADD,
+  VEC_LOAD_128,
+  VEC_MASKED_LOAD,
+  VEC_MASKED_STORE,
+  VEC_MUL,
+  VEC_SPLAT,
+  VEC_STORE_128,
+  VEC_SUB,
+  OVF_TRAP,
+  instIsVolatile,
+  instOvfMode,
+} from "../ir/mir-types";
+import { getStackAlignment, getStackAllocLimit } from "../passes/alloc-config";
+import { getC23EmitDebugLines, getC23StaticMemPages } from "./c23-header";
+import { emitC23ExternBridge, emitC23RuntimePreamble, emitC23ThreadPool } from "./c23-runtime";
+import { getSanitizeOverflow } from "./config";
+
+function isValidFreestandingExportNameMir(ptr: usize, len: i32): bool {
+  if (ptr == 0 || len <= 0) return false;
+  let src = ptr as u8*;
+  if (len >= 2 && (src[0] as i32) == 95 && (src[1] as i32) == 95) return false;
+  let c0 = src[0] as i32;
+  let ok0 = (c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122) || c0 == 95;
+  if (!ok0) return false;
+  let i = 1;
+  while (i < len) {
+    let c = src[i] as i32;
+    let ok = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95;
+    if (!ok) return false;
+    i += 1;
+  }
+  return true;
+}
+
+function mirAtomicElemTy(mod: MirModule, fn: MirFunc, ptrVal: i32, fallbackTy: i32): i32 {
+  let _m = mod;
+  let _f = fn;
+  let _p = ptrVal;
+  return fallbackTy;
+}
+
+function mirCTypeStr(mod: MirModule, ty: i32): u8* {
+  if (ty <= 0 || ty >= mod.tyCount) return "void" as u8*;
+  let k = mod.tyKind[ty];
+  if (k == MIR_TY_VOID) return "void" as u8*;
+  if (k == MIR_TY_BOOL) return "bool" as u8*;
+  if (k == MIR_TY_F32) return "float" as u8*;
+  if (k == MIR_TY_F64) return "double" as u8*;
+  if (k == MIR_TY_VEC) {
+    if (ty == TY_MIR_F32X4) return "ms_f32x4" as u8*;
+    if (ty == TY_MIR_F64X2) return "ms_f64x2" as u8*;
+    if (ty == TY_MIR_I32X4) return "ms_i32x4" as u8*;
+    return "ms_v128" as u8*;
+  }
+  if (k == MIR_TY_INT) {
+    let bits = mod.tyBits[ty];
+    let sgn = mod.tyLenOrRank[ty] != 0;
+    if (bits == 8) return ("int8_t" as u8*) if sgn else ("uint8_t" as u8*);
+    if (bits == 16) return ("int16_t" as u8*) if sgn else ("uint16_t" as u8*);
+    if (bits == 64) return ("int64_t" as u8*) if sgn else ("uint64_t" as u8*);
+    return ("int32_t" as u8*) if sgn else ("uint32_t" as u8*);
+  }
+  if (k == MIR_TY_BV) return ("uint64_t" as u8*) if mod.tyBits[ty] > 32 else ("uint32_t" as u8*);
+  if (k == MIR_TY_PTR) return "uint32_t" as u8*;
+  return "int32_t" as u8*;
+}
+
+function mirLoadStoreSuffix(mod: MirModule, ty: i32): u8* {
+  if (ty <= 0 || ty >= mod.tyCount) return "i32" as u8*;
+  let k = mod.tyKind[ty];
+  if (k == MIR_TY_BOOL) return "bool" as u8*;
+  if (k == MIR_TY_F32) return "f32" as u8*;
+  if (k == MIR_TY_F64) return "f64" as u8*;
+  if (k == MIR_TY_INT) {
+    let bits = mod.tyBits[ty];
+    let sgn = mod.tyLenOrRank[ty] != 0;
+    if (bits == 8) return ("i8" as u8*) if sgn else ("u8" as u8*);
+    if (bits == 16) return ("i16" as u8*) if sgn else ("u16" as u8*);
+    if (bits == 64) return ("i64" as u8*) if sgn else ("u64" as u8*);
+    return ("i32" as u8*) if sgn else ("u32" as u8*);
+  }
+  if (k == MIR_TY_BV) return ("u64" as u8*) if mod.tyBits[ty] > 32 else ("u32" as u8*);
+  if (k == MIR_TY_PTR) return "u32" as u8*;
+  return "i32" as u8*;
+}
+
+function mirCZeroExpr(mod: MirModule, ty: i32): u8* {
+  if (ty <= 0 || ty >= mod.tyCount) return "0" as u8*;
+  let k = mod.tyKind[ty];
+  if (k == MIR_TY_BOOL) return "false" as u8*;
+  if (k == MIR_TY_F32) return "0.0f" as u8*;
+  if (k == MIR_TY_F64) return "0.0" as u8*;
+  if (k == MIR_TY_VEC) return "{0}" as u8*;
+  if (k == MIR_TY_INT) {
+    let bits = mod.tyBits[ty];
+    let sgn = mod.tyLenOrRank[ty] != 0;
+    if (bits == 64) return ("0LL" as u8*) if sgn else ("0ULL" as u8*);
+    return ("0" as u8*) if sgn else ("0u" as u8*);
+  }
+  if (k == MIR_TY_BV) return ("0ULL" as u8*) if mod.tyBits[ty] > 32 else ("0u" as u8*);
+  if (k == MIR_TY_PTR) return "0u" as u8*;
+  return "0" as u8*;
+}
+
+function mirIsI64C(mod: MirModule, ty: i32): bool {
+  if (ty < 0 || ty >= mod.tyCount) return false;
+  let k = mod.tyKind[ty];
+  return (k == MIR_TY_INT && mod.tyBits[ty] == 64) || (k == MIR_TY_BV && mod.tyBits[ty] > 32);
+}
+
+function mirIsF32C(mod: MirModule, ty: i32): bool {
+  return ty >= 0 && ty < mod.tyCount && mod.tyKind[ty] == MIR_TY_F32;
+}
+
+function mirIsF64C(mod: MirModule, ty: i32): bool {
+  return ty >= 0 && ty < mod.tyCount && mod.tyKind[ty] == MIR_TY_F64;
+}
+
+function mirIsVecC(mod: MirModule, ty: i32): bool {
+  return ty >= 0 && ty < mod.tyCount && mod.tyKind[ty] == MIR_TY_VEC;
+}
+
+function mirIsSignedC(mod: MirModule, ty: i32): bool {
+  if (ty < 0 || ty >= mod.tyCount) return true;
+  if (mod.tyKind[ty] == MIR_TY_INT) return mod.tyLenOrRank[ty] != 0;
+  return false;
+}
+
+function mirByteSizeC(mod: MirModule, ty: i32): i32 {
+  if (ty <= 0 || ty >= mod.tyCount) return 4;
+  let k = mod.tyKind[ty];
+  if (k == MIR_TY_BOOL) return 1;
+  if (k == MIR_TY_INT) return (mod.tyBits[ty] + 7) >> 3;
+  if (k == MIR_TY_BV) return 8 if mod.tyBits[ty] > 32 else 4;
+  if (k == MIR_TY_F32) return 4;
+  if (k == MIR_TY_F64) return 8;
+  if (k == MIR_TY_VEC) return 16;
+  return 4;
+}
+
+function mirCmpOpStr(cc: i32): u8* {
+  switch (cc) {
+    case MIR_CC_EQ: return "==" as u8*;
+    case MIR_CC_NE: return "!=" as u8*;
+    case MIR_CC_SLT:
+    case MIR_CC_ULT: return "<" as u8*;
+    case MIR_CC_SLE:
+    case MIR_CC_ULE: return "<=" as u8*;
+    case MIR_CC_SGT:
+    case MIR_CC_UGT: return ">" as u8*;
+    case MIR_CC_SGE:
+    case MIR_CC_UGE: return ">=" as u8*;
+    default: return "==" as u8*;
+  }
+}
+
+function mirCmpIsUnsigned(cc: i32): bool {
+  return cc == MIR_CC_ULT || cc == MIR_CC_ULE || cc == MIR_CC_UGT || cc == MIR_CC_UGE;
+}
+
+function c23BytesStartsWith(hPtr: usize, hLen: i32, pPtr: usize, pLen: i32): bool {
+  if (hLen < pLen) return false;
+  let hb = hPtr as u8*;
+  let pb = pPtr as u8*;
+  for (let i = 0; i < pLen; i += 1) {
+    if (hb[i] != pb[i]) return false;
+  }
+  return true;
+}
+
+function c23BytesContains(hPtr: usize, hLen: i32, nPtr: usize, nLen: i32): bool {
+  if (nLen <= 0) return true;
+  if (hLen < nLen) return false;
+  let hb = hPtr as u8*;
+  let nb = nPtr as u8*;
+  let lim = hLen - nLen;
+  for (let i = 0; i <= lim; i += 1) {
+    let ok = true;
+    for (let j = 0; j < nLen; j += 1) {
+      if (hb[i + j] != nb[j]) { ok = false; break; }
+    }
+    if (ok) return true;
+  }
+  return false;
+}
+
+function mirCAbiClass(mod: MirModule, ty: i32): i32 {
+  if (ty <= 0 || ty >= mod.tyCount) return 0;
+  let k = mod.tyKind[ty];
+  if (k == MIR_TY_VOID) return 0;
+  if (k == MIR_TY_BOOL || k == MIR_TY_PTR) return 1;
+  if (k == MIR_TY_INT) return 2 if mod.tyBits[ty] > 32 else 1;
+  if (k == MIR_TY_F32) return 3;
+  if (k == MIR_TY_F64) return 4;
+  if (k == MIR_TY_VEC) return 5;
+  return 1;
+}
+
+class C23MirWriter {
+  out: ByteBuffer;
+  mod: MirModule;
+  emitDebugLines: bool;
+  lastLine: i32;
+  fnHasRetSlot: u8*;
+
+  constructor(out: ByteBuffer, mod: MirModule) {
+    this.out = out;
+    this.mod = mod;
+    this.emitDebugLines = getC23EmitDebugLines();
+    this.lastLine = -1;
+    let fc = mod.fnCount;
+    let hrs = alloc((fc + 1) as usize) as u8*;
+    for (let i = 0; i <= fc; i += 1) hrs[i] = 0 as u8;
+    for (let i = 0; i < fc; i += 1) {
+      let f = mod.getFunc(i);
+      if (f.linkage == LINK_IMPORT) continue;
+      if (f.paramCount >= 1 && c23BytesContains(f.namePtr, f.nameLen, "__vdisp_" as usize, 8)) {
+        if (f.retTy != TY_MIR_VOID && mod.tyKind[f.retTy] != MIR_TY_VOID) {
+          hrs[i] = 1 as u8;
+        }
+        continue;
+      }
+      for (let bi = 0; bi < f.blkCount; bi += 1) {
+        let ii = f.blkFirstInst[bi];
+        let found = false;
+        while (ii >= 0) {
+          if ((f.instOp[ii] as i32) == MIR_OP_STACK_SLOT && f.instImm64[ii] == (3 as i64)) {
+            hrs[i] = 1 as u8;
+            found = true;
+            break;
+          }
+          ii = f.instNext[ii];
+        }
+        if (found) break;
+      }
+    }
+    this.fnHasRetSlot = hrs;
+  }
+
+  w(s: u8*): void { this.out.writeString(s); }
+  wb(c: i32): void { this.out.writeByte(c as u8); }
+  wi(v: i32): void { this.out.writeDecimalI32(v); }
+  wu32(v: u32): void {
+    let tmp = alloc(16) as u8*;
+    if (v == (0 as u32)) { this.wb(48); return; }
+    let n = 0;
+    let x = v;
+    while (x > (0 as u32)) {
+      tmp[n] = (48 + ((x % (10 as u32)) as i32)) as u8;
+      x = x / (10 as u32);
+      n += 1;
+    }
+    let i = n - 1;
+    while (i >= 0) { this.wb(tmp[i] as i32); i -= 1; }
+  }
+  wi64(v: i64): void {
+    if (v == ((-9223372036854775807 as i64) - (1 as i64))) {
+      this.w("INT64_MIN" as u8*);
+      return;
+    }
+    if (v < (0 as i64)) {
+      this.wb(45);
+      this.wu64((0 as u64) - (v as u64));
+      return;
+    }
+    this.wu64(v as u64);
+  }
+  wu64(v: u64): void {
+    if (v == (0 as u64)) { this.wb(48); return; }
+    let tmp = alloc(24) as u8*;
+    let n = 0;
+    let x = v;
+    while (x > (0 as u64)) {
+      tmp[n] = (48 + ((x % (10 as u64)) as i32)) as u8;
+      x = x / (10 as u64);
+      n += 1;
+    }
+    let i = n - 1;
+    while (i >= 0) { this.wb(tmp[i] as i32); i -= 1; }
+  }
+  wHexU32(v: u32): void {
+    this.w("0x" as u8*);
+    let hex = "0123456789abcdef" as u8*;
+    let sh = 28;
+    while (sh >= 0) {
+      let nib = ((v >> (sh as u32)) & (15 as u32)) as i32;
+      this.wb(hex[nib] as i32);
+      sh -= 4;
+    }
+    this.wb(117); // u
+  }
+  wHexU64(v: u64): void {
+    this.w("0x" as u8*);
+    let hex = "0123456789abcdef" as u8*;
+    let sh = 60;
+    while (sh >= 0) {
+      let nib = ((v >> (sh as u64)) & (15 as u64)) as i32;
+      this.wb(hex[nib] as i32);
+      sh -= 4;
+    }
+    this.w("ULL" as u8*);
+  }
+  wVal(v: i32): void { this.w("__v_" as u8*); this.wi(v); }
+  wSlot(v: i32): void { this.w("__s_" as u8*); this.wi(v); }
+  wFn(idx: i32): void { this.w("__ms_fn_" as u8*); this.wi(idx); }
+  wGlob(idx: i32): void { this.w("__ms_g_" as u8*); this.wi(idx); }
+  wIntLit(ty: i32, bits: i64): void {
+    if (mirIsI64C(this.mod, ty)) {
+      if (mirIsSignedC(this.mod, ty)) {
+        if (bits == ((-9223372036854775807 as i64) - (1 as i64))) {
+          this.w("INT64_MIN" as u8*);
+        } else {
+          this.wb(40); this.wi64(bits); this.w("LL)" as u8*);
+        }
+      } else {
+        this.wb(40); this.wu64(bits as u64); this.w("ULL)" as u8*);
+      }
+      return;
+    }
+    let iv = bits as i32;
+    if (iv == (-2147483647 - 1)) {
+      this.w("((int32_t)INT32_MIN)" as u8*);
+      return;
+    }
+    this.w("((" as u8*);
+    this.w(mirCTypeStr(this.mod, ty));
+    this.w(")(" as u8*);
+    this.wi(iv);
+    this.w("))" as u8*);
+  }
+  wFloatLit(ty: i32, bits: i64): void {
+    if (mirIsF32C(this.mod, ty)) {
+      let tmp = alloc(4);
+      (tmp as f32*)[0] = bitsToF64(bits) as f32;
+      let u = (tmp as u32*)[0];
+      this.w("ms_f32_from_bits(" as u8*);
+      this.wHexU32(u);
+      this.wb(41);
+      return;
+    }
+    this.w("ms_f64_from_bits(" as u8*);
+    this.wHexU64(bits as u64);
+    this.wb(41);
+  }
+  wEscapedCBytes(ptr: usize, len: i32): void {
+    let p = ptr as u8*;
+    this.wb(34);
+    for (let i = 0; i < len; i += 1) {
+      let c = p[i] as i32;
+      if (c >= 32 && c <= 126 && c != 34 && c != 92 && c != 63) {
+        this.wb(c);
+      } else {
+        this.wb(92);
+        this.wb(48 + ((c >> 6) & 7));
+        this.wb(48 + ((c >> 3) & 7));
+        this.wb(48 + (c & 7));
+      }
+    }
+    this.wb(34);
+  }
+  wSanitizedBytes(ptr: usize, len: i32): void {
+    let p = ptr as u8*;
+    for (let i = 0; i < len; i += 1) {
+      let c = p[i] as i32;
+      if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95) {
+        this.wb(c);
+      } else {
+        this.wb(95);
+      }
+    }
+  }
+  wVecArg(v: i32, wantTy: i32): void {
+    this.w("MS_VBITCAST(" as u8*);
+    this.w(mirCTypeStr(this.mod, wantTy));
+    this.w(", " as u8*);
+    this.wVal(v);
+    this.wb(41);
+  }
+  wCastedLoad(ty: i32, ptrExpr: i32, isVol: bool): void {
+    if (mirIsVecC(this.mod, ty)) {
+      this.w("ms_load_v128_as_" as u8*);
+      if (ty == TY_MIR_F32X4) this.w("f32x4(" as u8*);
+      else if (ty == TY_MIR_F64X2) this.w("f64x2(" as u8*);
+      else if (ty == TY_MIR_I32X4) this.w("i32x4(" as u8*);
+      else this.w("v128(" as u8*);
+      this.wVal(ptrExpr);
+      this.wb(41);
+      return;
+    }
+    if (isVol) {
+      this.w("ms_load_vol_" as u8*);
+      this.w(mirLoadStoreSuffix(this.mod, ty));
+      this.w("((uint32_t)" as u8*);
+      this.wVal(ptrExpr);
+      this.wb(41);
+      return;
+    }
+    this.w("((" as u8*);
+    this.w(mirCTypeStr(this.mod, ty));
+    this.w(")ms_load_" as u8*);
+    this.w(mirLoadStoreSuffix(this.mod, ty));
+    this.w("((uint32_t)" as u8*);
+    this.wVal(ptrExpr);
+    this.w("))" as u8*);
+  }
+  wCastedStore(ty: i32, ptrExpr: i32, valExpr: i32, isVol: bool): void {
+    if (mirIsVecC(this.mod, ty)) {
+      this.w("  ms_store_v128_raw(" as u8*);
+      this.wVal(ptrExpr);
+      this.w(", (const void *)&" as u8*);
+      this.wVal(valExpr);
+      this.w(");\n" as u8*);
+      return;
+    }
+    if (isVol) {
+      this.w("  ms_store_vol_" as u8*);
+      this.w(mirLoadStoreSuffix(this.mod, ty));
+      this.w("((uint32_t)" as u8*);
+      this.wVal(ptrExpr);
+      this.w(", (" as u8*);
+      this.w(mirCTypeStr(this.mod, ty));
+      this.w(")" as u8*);
+      this.wVal(valExpr);
+      this.w(");\n" as u8*);
+      return;
+    }
+    this.w("  ms_store_" as u8*);
+    this.w(mirLoadStoreSuffix(this.mod, ty));
+    this.w("((uint32_t)" as u8*);
+    this.wVal(ptrExpr);
+    this.w(", (" as u8*);
+    this.w(mirCTypeStr(this.mod, ty));
+    this.w(")" as u8*);
+    this.wVal(valExpr);
+    this.w(");\n" as u8*);
+  }
+  emitStructLayouts(): void {
+    let mod = this.mod;
+    if (mod.structCount <= 0) return;
+    this.w("/* MIR struct layouts */\n" as u8*);
+    for (let si = 0; si < mod.structCount; si += 1) {
+      let sz = mod.structSize[si];
+      let al = mod.structAlign[si];
+      let fs = mod.structFieldStart[si];
+      let fc = mod.structFieldCount[si];
+      this.w("typedef struct ms_mir_layout_" as u8*);
+      this.wi(si);
+      this.wb(95);
+      this.wSanitizedBytes(mod.structNamePtr[si], mod.structNameLen[si]);
+      this.w(" { /* size=" as u8*);
+      this.wi(sz);
+      this.w(" align=" as u8*);
+      this.wi(al);
+      this.w(" */\n" as u8*);
+      for (let j = 0; j < fc; j += 1) {
+        let fi = fs + j;
+        this.w("  /* field " as u8*);
+        this.wSanitizedBytes(mod.fieldNamePtr[fi], mod.fieldNameLen[fi]);
+        this.w(" off=" as u8*);
+        this.wi(mod.fieldOffset[fi]);
+        this.w(" size=" as u8*);
+        this.wi(mod.fieldSize[fi]);
+        this.w(" */\n" as u8*);
+      }
+      this.w("  uint8_t _bytes[" as u8*);
+      this.wi(sz if sz > 0 else 1);
+      this.w("];\n} ms_mir_layout_" as u8*);
+      this.wi(si);
+      this.wb(95);
+      this.wSanitizedBytes(mod.structNamePtr[si], mod.structNameLen[si]);
+      this.w(";\n" as u8*);
+    }
+    this.wb(10);
+  }
+  emitPreamble(stackBase: i32, stackLimit: i32, bumpStart: i32, minPages: i32): void {
+    let staticPages = getC23StaticMemPages();
+    if (staticPages < minPages) staticPages = minPages;
+    emitC23RuntimePreamble(
+      this.out,
+      this.mod.dataLen,
+      stackBase,
+      stackLimit,
+      bumpStart,
+      minPages,
+      staticPages,
+      getStackAlignment(),
+      getStackAllocLimit(),
+      getSanitizeOverflow() != 0
+    );
+  }
+
+  emitGlobalsAndData(): void {
+    let mod = this.mod;
+    for (let i = 0; i < mod.globalCount; i += 1) {
+      let gTy = mod.globalTy[i];
+      this.w("static " as u8*);
+      this.w(mirCTypeStr(mod, gTy));
+      this.wb(32);
+      this.wGlob(i);
+      this.w(" = " as u8*);
+      let ik = mod.globalInitKind[i] as i32;
+      let ib = mod.globalInitBits[i];
+      if (ik == 1) this.wIntLit(gTy, ib);
+      else this.w(mirCZeroExpr(mod, gTy));
+      this.w(";\n" as u8*);
+    }
+    this.w("\nstatic bool __ms_inited = false;\n" as u8*);
+    this.w("#ifdef MS_FREESTANDING\nvoid __ms_init(void) {\n#else\nstatic void __ms_init(void) {\n#endif\n" as u8*);
+    this.w("  if (__ms_inited) return;\n" as u8*);
+    this.w("  __ms_inited = true;\n" as u8*);
+    this.w("  __ms_ensure_mem();\n" as u8*);
+    this.w("  __ms_sp = MS_STACK_BASE;\n" as u8*);
+    this.w("#ifndef MS_FREESTANDING\n  __ms_sp_limit = MS_STACK_LIMIT;\n  __ms_tid = 0;\n#endif\n" as u8*);
+    this.w("  __ms_bump = 0u;\n  __ms_bump_lim = 0u;\n" as u8*);
+    for (let si = 0; si < mod.strCount; si += 1) {
+      let off = mod.strOffset[si];
+      let slen = mod.strLen[si];
+      this.w("  ms_mem_copy_raw(__ms_mem + " as u8*);
+      this.wi(off);
+      this.w("u, " as u8*);
+      this.wEscapedCBytes(mod.strPtr[si], slen);
+      this.w(", " as u8*);
+      this.wi(slen + 1);
+      this.w("u);\n" as u8*);
+    }
+    for (let i = 0; i < mod.globalCount; i += 1) {
+      let ik = mod.globalInitKind[i] as i32;
+      let ib = mod.globalInitBits[i];
+      let gTy = mod.globalTy[i];
+      if (ik == 2) {
+        this.w("  " as u8*); this.wGlob(i); this.w(" = " as u8*); this.wFloatLit(gTy, ib); this.w(";\n" as u8*);
+      } else if (ik == 1) {
+        this.w("  " as u8*); this.wGlob(i); this.w(" = " as u8*); this.wIntLit(gTy, ib); this.w(";\n" as u8*);
+      }
+    }
+    this.w("}\n\n" as u8*);
+    this.w("#ifdef MS_TEST_MAIN\n#ifndef MS_FREESTANDING\n" as u8*);
+    this.w("static void __ms_reset(void) {\n" as u8*);
+    this.w("  __ms_join_all_threads();\n" as u8*);
+    this.w("  __ms_inited = false;\n" as u8*);
+    this.w("  if (__ms_mem != NULL) {\n" as u8*);
+    this.w("    uint32_t init_pages = (MS_MIN_PAGES > 32u) ? MS_MIN_PAGES : 32u;\n" as u8*);
+    this.w("    if (__ms_mem_is_mmap) {\n" as u8*);
+    this.w("#if defined(__linux__) && defined(MADV_DONTNEED) && (SIZE_MAX >= 4294967296ULL)\n" as u8*);
+    this.w("      if (madvise(__ms_mem, (size_t)__ms_mem_pages * 65536u, MADV_DONTNEED) == 0) {\n" as u8*);
+    this.w("        __ms_mem_pages = init_pages;\n" as u8*);
+    this.w("      } else {\n" as u8*);
+    this.w("        munmap(__ms_mem, (size_t)4294967296ULL);\n" as u8*);
+    this.w("        __ms_mem_is_mmap = false; __ms_mem = NULL; __ms_mem_pages = 0u;\n" as u8*);
+    this.w("      }\n" as u8*);
+    this.w("#else\n" as u8*);
+    this.w("      if (__ms_mem_pages != init_pages) {\n" as u8*);
+    this.w("#if (defined(__unix__) || defined(__APPLE__)) && (SIZE_MAX >= 4294967296ULL)\n" as u8*);
+    this.w("        munmap(__ms_mem, (size_t)4294967296ULL);\n" as u8*);
+    this.w("#endif\n" as u8*);
+    this.w("        __ms_mem_is_mmap = false; __ms_mem = NULL; __ms_mem_pages = 0u;\n" as u8*);
+    this.w("      } else { __builtin_memset(__ms_mem, 0, (size_t)init_pages * 65536u); }\n" as u8*);
+    this.w("#endif\n" as u8*);
+    this.w("    } else if (__ms_mem_pages != init_pages) {\n" as u8*);
+    this.w("      free(__ms_mem); __ms_mem = NULL; __ms_mem_pages = 0u;\n" as u8*);
+    this.w("    } else { __builtin_memset(__ms_mem, 0, (size_t)init_pages * 65536u); }\n" as u8*);
+    this.w("  }\n" as u8*);
+    for (let i = 0; i < mod.globalCount; i += 1) {
+      let gTy = mod.globalTy[i];
+      this.w("  " as u8*); this.wGlob(i); this.w(" = " as u8*); this.w(mirCZeroExpr(mod, gTy)); this.w(";\n" as u8*);
+    }
+    this.w("  __ms_init();\n}\n#else\n" as u8*);
+    this.w("static void __ms_reset(void) {\n" as u8*);
+    this.w("  __ms_inited = false;\n" as u8*);
+    this.w("  ms_mem_zero_raw(__ms_mem, (size_t)__ms_mem_pages * 65536u);\n" as u8*);
+    for (let i = 0; i < mod.globalCount; i += 1) {
+      let gTy = mod.globalTy[i];
+      this.w("  " as u8*); this.wGlob(i); this.w(" = " as u8*); this.w(mirCZeroExpr(mod, gTy)); this.w(";\n" as u8*);
+    }
+    this.w("  __ms_init();\n}\n#endif\n#endif\n\n" as u8*);
+  }
+
+  emitFnTableAndThreadPool(): void {
+    let mod = this.mod;
+    let fnTableLen = 0;
+    for (let i = 0; i < mod.fnCount; i += 1) {
+      let f = mod.getFunc(i);
+      if (f.id + 1 > fnTableLen) fnTableLen = f.id + 1;
+    }
+    if (fnTableLen <= 0) fnTableLen = 1;
+    let hasFnId = alloc(((fnTableLen + 1) as usize) * 4) as i32*;
+    for (let i = 0; i <= fnTableLen; i += 1) hasFnId[i] = 0;
+    for (let i = 0; i < mod.fnCount; i += 1) {
+      let f = mod.getFunc(i);
+      if (f.id >= 0 && f.id < fnTableLen) hasFnId[f.id] = 1;
+    }
+    this.w("#define MS_FN_TABLE_LEN " as u8*);
+    this.wi(fnTableLen);
+    this.w("u\nstatic void (*const __ms_fn_table[MS_FN_TABLE_LEN])(void) = {\n" as u8*);
+    for (let fi = 0; fi < fnTableLen; fi += 1) {
+      if (hasFnId[fi] != 0) {
+        this.w("  (void (*)(void))" as u8*);
+        this.wFn(fi);
+        this.w(",\n" as u8*);
+      } else {
+        this.w("  (void (*)(void))0,\n" as u8*);
+      }
+    }
+    this.w("};\n\n" as u8*);
+    emitC23ThreadPool(this.out);
+  }
+
+  emitFuncSig(fn: MirFunc, isStatic: bool): void {
+    if (isStatic) this.w("static " as u8*);
+    this.w(mirCTypeStr(this.mod, fn.retTy));
+    this.wb(32);
+    this.wFn(fn.id);
+    this.wb(40);
+    if (fn.paramCount == 0) {
+      this.w("void" as u8*);
+    } else {
+      for (let pi = 0; pi < fn.paramCount; pi += 1) {
+        if (pi > 0) this.w(", " as u8*);
+        let pv = fn.paramValStart + pi;
+        this.w(mirCTypeStr(this.mod, fn.valTy[pv]));
+        this.wb(32);
+        this.wVal(pv);
+      }
+    }
+    this.wb(41);
+  }
+
+  emitImportStub(fn: MirFunc): void {
+    this.w("static " as u8*);
+    this.w(mirCTypeStr(this.mod, fn.retTy));
+    this.wb(32);
+    this.wFn(fn.id);
+    this.wb(40);
+    if (fn.paramCount == 0) {
+      this.w("void" as u8*);
+    } else {
+      for (let pi = 0; pi < fn.paramCount; pi += 1) {
+        if (pi > 0) this.w(", " as u8*);
+        let pv = fn.paramValStart + pi;
+        this.w(mirCTypeStr(this.mod, fn.valTy[pv]));
+        this.wb(32);
+        this.wVal(pi);
+      }
+    }
+    this.wb(41);
+    let sPtr = fn.impSymPtr if fn.impSymLen > 0 else fn.namePtr;
+    let sLen = fn.impSymLen if fn.impSymLen > 0 else fn.nameLen;
+    let retIsVoid = fn.retTy == TY_MIR_VOID || this.mod.tyKind[fn.retTy] == MIR_TY_VOID;
+    emitC23ExternBridge(
+      this.out,
+      fn.impModPtr,
+      fn.impModLen,
+      sPtr,
+      sLen,
+      fn.paramCount,
+      retIsVoid,
+      mirCTypeStr(this.mod, fn.retTy),
+      mirCZeroExpr(this.mod, fn.retTy),
+      "__v_" as u8*
+    );
+    this.wb(10);
+  }
+
+  emitDebugLine(locId: i32): void {
+    if (!this.emitDebugLines || locId <= 0 || locId >= this.mod.locCount) return;
+    let line = this.mod.locLine[locId];
+    if (line <= 0 || line == this.lastLine) return;
+    this.lastLine = line;
+    this.w("#line " as u8*);
+    this.wi(line);
+    this.wb(10);
+  }
+
+  emitEdgeCopies(fn: MirFunc, targetBlk: i32, argStart: i32, argCount: i32): void {
+    if (argCount <= 0 || targetBlk < 0 || targetBlk >= fn.blkCount) return;
+    let pStart = fn.blkParamStart[targetBlk];
+    let pCount = fn.blkParamCount[targetBlk];
+    let n = argCount if argCount < pCount else pCount;
+    if (n <= 0) return;
+    if (n == 1) {
+      let src = fn.argPool[argStart];
+      let dst = fn.argPool[pStart];
+      this.w("    " as u8*);
+      this.wVal(dst);
+      this.w(" = " as u8*);
+      this.wVal(src);
+      this.w(";\n" as u8*);
+      return;
+    }
+    this.w("    {\n" as u8*);
+    for (let i = 0; i < n; i += 1) {
+      let src = fn.argPool[argStart + i];
+      let dst = fn.argPool[pStart + i];
+      this.w("      " as u8*);
+      this.w(mirCTypeStr(this.mod, fn.valTy[dst]));
+      this.w(" __pc_" as u8*);
+      this.wi(i);
+      this.w(" = " as u8*);
+      this.wVal(src);
+      this.w(";\n" as u8*);
+    }
+    for (let i = 0; i < n; i += 1) {
+      let dst = fn.argPool[pStart + i];
+      this.w("      " as u8*);
+      this.wVal(dst);
+      this.w(" = __pc_" as u8*);
+      this.wi(i);
+      this.w(";\n" as u8*);
+    }
+    this.w("    }\n" as u8*);
+  }
+
+  emitFunctionBody(fn: MirFunc): void {
+    let mod = this.mod;
+    if (fn.paramCount >= 1 && c23BytesContains(fn.namePtr, fn.nameLen, "__vdisp_" as usize, 8)) {
+      this.emitFuncSig(fn, fn.linkage != LINK_EXPORT);
+      this.w(" {\n  if (MS_UNLIKELY(!__ms_inited)) __ms_init();\n  switch ((int32_t)" as u8*);
+      this.wVal(fn.paramValStart);
+      this.w(") {\n" as u8*);
+      let retCls = mirCAbiClass(mod, fn.retTy);
+      let isVoidRet = retCls == 0;
+      let fwdCount = fn.paramCount - 1;
+      for (let ci = 0; ci < mod.fnCount; ci += 1) {
+        let cand = mod.getFunc(ci);
+        if (cand.paramCount != fwdCount) continue;
+        if (mirCAbiClass(mod, cand.retTy) != retCls) continue;
+        let matchArgs = true;
+        for (let k = 0; k < fwdCount; k += 1) {
+          if (mirCAbiClass(mod, cand.valTy[cand.paramValStart + k]) != mirCAbiClass(mod, fn.valTy[fn.paramValStart + 1 + k])) {
+            matchArgs = false;
+            break;
+          }
+        }
+        if (!matchArgs) continue;
+        this.w("    case " as u8*); this.wi(cand.id); this.w(": " as u8*);
+        if (!isVoidRet) {
+          if (retCls == 5) {
+            this.w("return MS_VBITCAST(" as u8*);
+            this.w(mirCTypeStr(mod, fn.retTy));
+            this.w(", " as u8*);
+          } else {
+            this.w("return (" as u8*);
+            this.w(mirCTypeStr(mod, fn.retTy));
+            this.w(")(" as u8*);
+          }
+        }
+        this.wFn(cand.id);
+        this.w("(" as u8*);
+        for (let k = 0; k < fwdCount; k += 1) {
+          if (k > 0) this.w(", " as u8*);
+          let cPTy = cand.valTy[cand.paramValStart + k];
+          let cCls = mirCAbiClass(mod, cPTy);
+          if (cCls == 5) {
+            this.w("MS_VBITCAST(" as u8*);
+            this.w(mirCTypeStr(mod, cPTy));
+            this.w(", " as u8*);
+            this.wVal(fn.paramValStart + 1 + k);
+            this.w(")" as u8*);
+          } else {
+            this.w("(" as u8*);
+            this.w(mirCTypeStr(mod, cPTy));
+            this.w(")" as u8*);
+            this.wVal(fn.paramValStart + 1 + k);
+          }
+        }
+        if (!isVoidRet) this.w("));\n" as u8*);
+        else this.w("); return;\n" as u8*);
+      }
+      this.w("    default: __builtin_trap();\n  }\n}\n\n" as u8*);
+      return;
+    }
+    let vc = fn.valCount;
+    this.lastLine = -1;
+
+    // 1. Identify promotable scalar STACK_SLOTs (imm64 == 0, extra == 0, only non-volatile STACK_LOAD/STORE).
+    let slotPromoted = alloc(((vc + 1) as usize) * 4) as i32*;
+    for (let i = 0; i <= vc; i += 1) slotPromoted[i] = 0;
+    let anySlot = false;
+    for (let bi = 0; bi < fn.blkCount; bi += 1) {
+      let ii = fn.blkFirstInst[bi];
+      while (ii >= 0) {
+        if ((fn.instOp[ii] as i32) == MIR_OP_STACK_SLOT && fn.instImm64[ii] == (0 as i64) && fn.instExtra[ii] == 0) {
+          let dst = fn.instDstVal[ii];
+          if (dst >= 0 && dst < vc) { slotPromoted[dst] = 1; anySlot = true; }
+        }
+        ii = fn.instNext[ii];
+      }
+    }
+    if (anySlot) {
+      for (let bi = 0; bi < fn.blkCount; bi += 1) {
+        let ii = fn.blkFirstInst[bi];
+        while (ii >= 0) {
+          let op = fn.instOp[ii] as i32;
+          let ac = fn.instArgCount[ii] as i32;
+          let ast = fn.instArgStart[ii];
+          for (let k = 0; k < ac; k += 1) {
+            let av = fn.argPool[ast + k];
+            if (av >= 0 && av < vc && slotPromoted[av] == 1) {
+              let ok = !instIsVolatile(fn.instFlags[ii] as i32) && ((op == MIR_OP_STACK_LOAD && k == 0) || (op == MIR_OP_STACK_STORE && k == 0));
+              if (!ok) slotPromoted[av] = 0;
+            }
+          }
+          ii = fn.instNext[ii];
+        }
+        let top = fn.blkTermOp[bi];
+        if (top == TERM_BR || top == TERM_SWITCH) {
+          let cv = fn.blkCondVal[bi];
+          if (cv >= 0 && cv < vc) slotPromoted[cv] = 0;
+        } else if (top == TERM_RET) {
+          let rv = fn.blkRetVal[bi];
+          if (rv >= 0 && rv < vc) slotPromoted[rv] = 0;
+        }
+        let a0s = fn.blkArg0Start[bi];
+        for (let k = 0; k < fn.blkArg0Count[bi]; k += 1) {
+          let av = fn.argPool[a0s + k];
+          if (av >= 0 && av < vc) slotPromoted[av] = 0;
+        }
+        let a1s = fn.blkArg1Start[bi];
+        for (let k = 0; k < fn.blkArg1Count[bi]; k += 1) {
+          let av = fn.argPool[a1s + k];
+          if (av >= 0 && av < vc) slotPromoted[av] = 0;
+        }
+      }
+    }
+
+    let isClosureBox = c23BytesStartsWith(fn.namePtr, fn.nameLen, "_lmb_" as usize, 5) ||
+      c23BytesStartsWith(fn.namePtr, fn.nameLen, "_fnw_" as usize, 5);
+    let hasOwnRetSlot = false;
+    let usesCalleeOrLocalStack = false;
+    for (let bi = 0; bi < fn.blkCount; bi += 1) {
+      let ii = fn.blkFirstInst[bi];
+      while (ii >= 0) {
+        let op = fn.instOp[ii] as i32;
+        if (op == MIR_OP_STACK_SLOT) {
+          let dst = fn.instDstVal[ii];
+          let isProm = dst >= 0 && dst < vc && slotPromoted[dst] == 1;
+          if (fn.instImm64[ii] == (3 as i64)) hasOwnRetSlot = true;
+          else if (!isProm && fn.instImm64[ii] != (2 as i64) && fn.instImm64[ii] != (4 as i64)) usesCalleeOrLocalStack = true;
+        } else if (
+          op == MIR_OP_CALL_INDIRECT ||
+          (op == MIR_OP_BUILTIN &&
+            (fn.instExtra[ii] == BUILTIN_STACK_ALLOC ||
+              fn.instExtra[ii] == BUILTIN_CALL_INDIRECT1 ||
+              fn.instExtra[ii] == BUILTIN_CALL_INDIRECT_RANGE ||
+              fn.instExtra[ii] == BUILTIN_MIR_SP_SAVE ||
+              fn.instExtra[ii] == BUILTIN_MIR_SP_RESTORE))
+        ) {
+          usesCalleeOrLocalStack = true;
+        } else if (op == MIR_OP_CALL) {
+          let callee = fn.instExtra[ii];
+          if (callee >= 0 && callee < mod.fnCount && this.fnHasRetSlot[callee] != (0 as u8)) {
+            usesCalleeOrLocalStack = true;
+          }
+        }
+        ii = fn.instNext[ii];
+      }
+    }
+    let usesShadow = hasOwnRetSlot || (!isClosureBox && usesCalleeOrLocalStack);
+
+    this.emitFuncSig(fn, fn.linkage != LINK_EXPORT);
+    this.w(" {\n" as u8*);
+    this.w("  if (MS_UNLIKELY(!__ms_inited)) __ms_init();\n" as u8*);
+    if (usesShadow) this.w("  uint32_t __ms_saved_sp = __ms_sp;\n" as u8*);
+
+    // Mark entry params so we don't redeclare them.
+    let isEntryParam = alloc(((vc + 1) as usize) * 4) as i32*;
+    for (let i = 0; i <= vc; i += 1) isEntryParam[i] = 0;
+    for (let pi = 0; pi < fn.paramCount; pi += 1) {
+      let pv = fn.paramValStart + pi;
+      if (pv >= 0 && pv < vc) isEntryParam[pv] = 1;
+    }
+
+    // Declare locals for block params, live SSA values, and promoted scalar STACK_SLOTs.
+    let declared = alloc(((vc + 1) as usize) * 4) as i32*;
+    for (let i = 0; i <= vc; i += 1) declared[i] = isEntryParam[i];
+
+    for (let bi = 0; bi < fn.blkCount; bi += 1) {
+      let bps = fn.blkParamStart[bi];
+      let bpc = fn.blkParamCount[bi];
+      for (let pi = 0; pi < bpc; pi += 1) {
+        let pv = fn.argPool[bps + pi];
+        if (pv >= 0 && pv < vc && declared[pv] == 0 && fn.valTy[pv] != TY_MIR_VOID) {
+          declared[pv] = 1;
+          this.w("  " as u8*);
+          this.w(mirCTypeStr(mod, fn.valTy[pv]));
+          this.wb(32);
+          this.wVal(pv);
+          this.w(" = " as u8*);
+          this.w(mirCZeroExpr(mod, fn.valTy[pv]));
+          this.w(";\n" as u8*);
+        }
+      }
+      let ii = fn.blkFirstInst[bi];
+      while (ii >= 0) {
+        let dst = fn.instDstVal[ii];
+        if (dst >= 0 && dst < vc && declared[dst] == 0) {
+          if (slotPromoted[dst] == 1) {
+            declared[dst] = 1;
+            let pTy = fn.valTy[dst];
+            let eTy = mod.tyElem[pTy] if (pTy >= 0 && pTy < mod.tyCount && mod.tyKind[pTy] == MIR_TY_PTR) else TY_MIR_I32;
+            this.w("  " as u8*);
+            this.w(mirCTypeStr(mod, eTy));
+            this.wb(32);
+            this.wSlot(dst);
+            this.w(" = " as u8*);
+            this.w(mirCZeroExpr(mod, eTy));
+            this.w(";\n" as u8*);
+          } else if (fn.valTy[dst] != TY_MIR_VOID && mod.tyKind[fn.valTy[dst]] != MIR_TY_VOID) {
+            declared[dst] = 1;
+            this.w("  " as u8*);
+            this.w(mirCTypeStr(mod, fn.valTy[dst]));
+            this.wb(32);
+            this.wVal(dst);
+            this.w(" = " as u8*);
+            this.w(mirCZeroExpr(mod, fn.valTy[dst]));
+            this.w(";\n" as u8*);
+          }
+        }
+        ii = fn.instNext[ii];
+      }
+    }
+
+    // Emit blocks
+    for (let bi = 0; bi < fn.blkCount; bi += 1) {
+      if (fn.blkCount > 1 || bi > 0) {
+        this.w("bb" as u8*);
+        this.wi(bi);
+        this.w(": ;\n" as u8*);
+      }
+      let ii = fn.blkFirstInst[bi];
+      while (ii >= 0) {
+        this.emitInst(fn, ii, slotPromoted);
+        ii = fn.instNext[ii];
+      }
+      let top = fn.blkTermOp[bi];
+      if (top == TERM_JMP) {
+        let s0 = fn.blkSucc0[bi];
+        this.emitEdgeCopies(fn, s0, fn.blkArg0Start[bi], fn.blkArg0Count[bi]);
+        this.w("  goto bb" as u8*); this.wi(s0); this.w(";\n" as u8*);
+      } else if (top == TERM_BR) {
+        let cv = fn.blkCondVal[bi];
+        let s0 = fn.blkSucc0[bi];
+        let s1 = fn.blkSucc1[bi];
+        this.w("  if (" as u8*); this.wVal(cv); this.w(") {\n" as u8*);
+        this.emitEdgeCopies(fn, s0, fn.blkArg0Start[bi], fn.blkArg0Count[bi]);
+        this.w("    goto bb" as u8*); this.wi(s0); this.w(";\n" as u8*);
+        this.w("  } else {\n" as u8*);
+        this.emitEdgeCopies(fn, s1, fn.blkArg1Start[bi], fn.blkArg1Count[bi]);
+        this.w("    goto bb" as u8*); this.wi(s1); this.w(";\n  }\n" as u8*);
+      } else if (top == TERM_SWITCH) {
+        let cv = fn.blkCondVal[bi];
+        let swStart = fn.blkSwitchStart[bi];
+        let swCount = fn.blkSwitchCount[bi];
+        this.w("  switch (" as u8*); this.wVal(cv); this.w(") {\n" as u8*);
+        for (let k = 0; k < swCount; k += 1) {
+          this.w("    case " as u8*);
+          if (mirIsI64C(mod, fn.valTy[cv])) { this.wi64(fn.switchVals[swStart + k]); this.w("LL" as u8*); }
+          else this.wi(fn.switchVals[swStart + k] as i32);
+          this.w(": goto bb" as u8*); this.wi(fn.switchTargets[swStart + k]); this.w(";\n" as u8*);
+        }
+        this.w("    default: goto bb" as u8*); this.wi(fn.blkSucc0[bi]); this.w(";\n  }\n" as u8*);
+      } else if (top == TERM_RET) {
+        if (usesShadow) this.w("  __ms_sp = __ms_saved_sp;\n" as u8*);
+        if (fn.retTy != TY_MIR_VOID && mod.tyKind[fn.retTy] != MIR_TY_VOID) {
+          this.w("  return " as u8*); this.wVal(fn.blkRetVal[bi]); this.w(";\n" as u8*);
+        } else {
+          this.w("  return;\n" as u8*);
+        }
+      } else if (top == TERM_UNREACHABLE) {
+        this.w("  __builtin_trap();\n" as u8*);
+      }
+    }
+    if (fn.blkCount == 0 && fn.retTy != TY_MIR_VOID && mod.tyKind[fn.retTy] != MIR_TY_VOID) {
+      this.w("  __builtin_trap();\n" as u8*);
+    }
+    this.w("}\n\n" as u8*);
+  }
+
+  private emitInst(fn: MirFunc, ii: i32, slotPromoted: i32*): void {
+    let mod = this.mod;
+    let op = fn.instOp[ii] as i32;
+    let ty = fn.instTy[ii];
+    let dst = fn.instDstVal[ii];
+    let ast = fn.instArgStart[ii];
+    let ac = fn.instArgCount[ii] as i32;
+    let ex = fn.instExtra[ii];
+    let imm = fn.instImm64[ii];
+    let isVol = instIsVolatile(fn.instFlags[ii] as i32);
+
+    this.emitDebugLine(fn.instLocId[ii]);
+
+    switch (op) {
+      case MIR_OP_NOP:
+      case MIR_OP_PROVED_GUARD:
+        return;
+
+      case MIR_OP_CONST_INT: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.wIntLit(ty, imm); this.w(";\n" as u8*);
+        return;
+      }
+      case MIR_OP_CONST_BOOL: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(("true;\n" as u8*) if imm != (0 as i64) else ("false;\n" as u8*));
+        return;
+      }
+      case MIR_OP_CONST_FLOAT: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.wFloatLit(ty, imm); this.w(";\n" as u8*);
+        return;
+      }
+      case MIR_OP_CONST_NULL: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = 0u;\n" as u8*);
+        return;
+      }
+      case MIR_OP_STR_ADDR:
+      case MIR_OP_FN_ADDR: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")" as u8*); this.wi(imm as i32); this.w(";\n" as u8*);
+        return;
+      }
+      case MIR_OP_COPY: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.wVal(fn.argPool[ast]); this.w(";\n" as u8*);
+        return;
+      }
+      case MIR_OP_SELECT: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
+        this.wVal(fn.argPool[ast]); this.w(" ? " as u8*);
+        this.wVal(fn.argPool[ast + 1]); this.w(" : " as u8*);
+        this.wVal(fn.argPool[ast + 2]); this.w(";\n" as u8*);
+        return;
+      }
+      case MIR_OP_SELECT_CT: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
+        if (mirIsF64C(mod, ty)) this.w("ms_select_ct_f64(" as u8*);
+        else if (mirIsF32C(mod, ty)) this.w("ms_select_ct_f32(" as u8*);
+        else if (mirIsI64C(mod, ty)) this.w("ms_select_ct_i64(" as u8*);
+        else this.w("ms_select_ct_i32(" as u8*);
+        this.wVal(fn.argPool[ast]); this.w(", " as u8*);
+        this.wVal(fn.argPool[ast + 1]); this.w(", " as u8*);
+        this.wVal(fn.argPool[ast + 2]); this.w(");\n" as u8*);
+        return;
+      }
+      case MIR_OP_ADD:
+      case MIR_OP_SUB:
+      case MIR_OP_MUL:
+      case MIR_OP_AND:
+      case MIR_OP_OR:
+      case MIR_OP_XOR:
+      case MIR_OP_SHL:
+      case MIR_OP_LSHR:
+      case MIR_OP_UDIV:
+      case MIR_OP_UREM: {
+        let is64 = mirIsI64C(mod, ty);
+        let lv = fn.argPool[ast];
+        let rv = fn.argPool[ast + 1];
+        if (
+          (op == MIR_OP_ADD || op == MIR_OP_SUB || op == MIR_OP_MUL) &&
+          instOvfMode(fn.instFlags[ii] as i32) == OVF_TRAP &&
+          mirIsSignedC(mod, ty) &&
+          ty >= 0 && ty < mod.tyCount && mod.tyKind[ty] == MIR_TY_INT &&
+          (mod.tyBits[ty] == 32 || mod.tyBits[ty] == 64)
+        ) {
+          this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
+          if (op == MIR_OP_ADD) this.w("ms_checked_add_i64(" as u8* if is64 else "ms_checked_add_i32(" as u8*);
+          else if (op == MIR_OP_SUB) this.w("ms_checked_sub_i64(" as u8* if is64 else "ms_checked_sub_i32(" as u8*);
+          else this.w("ms_checked_mul_i64(" as u8* if is64 else "ms_checked_mul_i32(" as u8*);
+          this.wVal(lv); this.w(", " as u8*); this.wVal(rv); this.w(");\n" as u8*);
+          return;
+        }
+        if (op == MIR_OP_UDIV || op == MIR_OP_UREM) {
+          this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")" as u8*);
+          if (op == MIR_OP_UDIV) this.w("ms_i64_div_u(" as u8* if is64 else "ms_i32_div_u(" as u8*);
+          else this.w("ms_i64_rem_u(" as u8* if is64 else "ms_i32_rem_u(" as u8*);
+          this.w("(uint64_t)" as u8* if is64 else "(uint32_t)" as u8*);
+          this.wVal(lv); this.w(", " as u8*);
+          this.w("(uint64_t)" as u8* if is64 else "(uint32_t)" as u8*);
+          this.wVal(rv); this.w(");\n" as u8*);
+          return;
+        }
+        let uCast = ("(uint64_t)" as u8*) if is64 else ("(uint32_t)" as u8*);
+        let shMask = (" & 63u)" as u8*) if is64 else (" & 31u)" as u8*);
+        this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")(" as u8*);
+        this.w(uCast); this.wVal(lv);
+        if (op == MIR_OP_ADD) this.w(" + " as u8*);
+        else if (op == MIR_OP_SUB) this.w(" - " as u8*);
+        else if (op == MIR_OP_MUL) this.w(" * " as u8*);
+        else if (op == MIR_OP_AND) this.w(" & " as u8*);
+        else if (op == MIR_OP_OR) this.w(" | " as u8*);
+        else if (op == MIR_OP_XOR) this.w(" ^ " as u8*);
+        else if (op == MIR_OP_SHL) this.w(" << " as u8*);
+        else this.w(" >> " as u8*);
+        if (op == MIR_OP_SHL || op == MIR_OP_LSHR) {
+          this.w("(" as u8*); this.w(uCast); this.wVal(rv); this.w(shMask);
+        } else {
+          this.w(uCast); this.wVal(rv);
+        }
+        this.w(");\n" as u8*);
+        return;
+      }
+      case MIR_OP_SDIV:
+      case MIR_OP_SREM: {
+        let is64 = mirIsI64C(mod, ty);
+        this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")" as u8*);
+        if (op == MIR_OP_SDIV) this.w("ms_i64_div_s(" as u8* if is64 else "ms_i32_div_s(" as u8*);
+        else this.w("ms_i64_rem_s(" as u8* if is64 else "ms_i32_rem_s(" as u8*);
+        this.wVal(fn.argPool[ast]); this.w(", " as u8*); this.wVal(fn.argPool[ast + 1]); this.w(");\n" as u8*);
+        return;
+      }
+      case MIR_OP_ASHR: {
+        let is64 = mirIsI64C(mod, ty);
+        this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")" as u8*);
+        this.w("ms_i64_shr_s(" as u8* if is64 else "ms_i32_shr_s(" as u8*);
+        this.wVal(fn.argPool[ast]); this.w(", " as u8*); this.wVal(fn.argPool[ast + 1]); this.w(");\n" as u8*);
+        return;
+      }
+      case MIR_OP_NEG: {
+        let is64 = mirIsI64C(mod, ty);
+        let uCast = ("(uint64_t)" as u8*) if is64 else ("(uint32_t)" as u8*);
+        this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty));
+        this.w(")((" as u8*); this.w("uint64_t" as u8* if is64 else "uint32_t" as u8*);
+        this.w(")0 - " as u8*); this.w(uCast); this.wVal(fn.argPool[ast]); this.w(");\n" as u8*);
+        return;
+      }
+      case MIR_OP_BITNOT: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty));
+        this.w(")(~" as u8*); this.wVal(fn.argPool[ast]); this.w(");\n" as u8*);
+        return;
+      }
+      case MIR_OP_LNOT: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = !" as u8*); this.wVal(fn.argPool[ast]); this.w(";\n" as u8*);
+        return;
+      }
+      case MIR_OP_FADD:
+      case MIR_OP_FSUB:
+      case MIR_OP_FMUL:
+      case MIR_OP_FDIV: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.wVal(fn.argPool[ast]);
+        if (op == MIR_OP_FADD) this.w(" + " as u8*);
+        else if (op == MIR_OP_FSUB) this.w(" - " as u8*);
+        else if (op == MIR_OP_FMUL) this.w(" * " as u8*);
+        else this.w(" / " as u8*);
+        this.wVal(fn.argPool[ast + 1]); this.w(";\n" as u8*);
+        return;
+      }
+      case MIR_OP_FREM: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
+        this.w("ms_frem_f32(" as u8* if mirIsF32C(mod, ty) else "ms_frem_f64(" as u8*);
+        this.wVal(fn.argPool[ast]); this.w(", " as u8*); this.wVal(fn.argPool[ast + 1]); this.w(");\n" as u8*);
+        return;
+      }
+      case MIR_OP_FMA: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
+        this.wVal(fn.argPool[ast]); this.w(" * " as u8*);
+        this.wVal(fn.argPool[ast + 1]); this.w(" + " as u8*);
+        this.wVal(fn.argPool[ast + 2]); this.w(";\n" as u8*);
+        return;
+      }
+      case MIR_OP_FNEG: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = -" as u8*); this.wVal(fn.argPool[ast]); this.w(";\n" as u8*);
+        return;
+      }
+      case MIR_OP_ICMP: {
+        let lv = fn.argPool[ast];
+        let rv = fn.argPool[ast + 1];
+        let is64 = mirIsI64C(mod, fn.valTy[lv]);
+        let uns = mirCmpIsUnsigned(ex);
+        let castStr = ("(uint64_t)" as u8* if uns else "(int64_t)" as u8*) if is64 else ("(uint32_t)" as u8* if uns else "(int32_t)" as u8*);
+        this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*);
+        this.w(castStr); this.wVal(lv); this.wb(32); this.w(mirCmpOpStr(ex)); this.wb(32);
+        this.w(castStr); this.wVal(rv); this.w(");\n" as u8*);
+        return;
+      }
+      case MIR_OP_FCMP: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*);
+        this.wVal(fn.argPool[ast]); this.wb(32); this.w(mirCmpOpStr(ex)); this.wb(32);
+        this.wVal(fn.argPool[ast + 1]); this.w(");\n" as u8*);
+        return;
+      }
+      case MIR_OP_CAST: {
+        let srcV = fn.argPool[ast];
+        let srcTy = fn.valTy[srcV];
+        this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
+        if (mirIsVecC(mod, srcTy) && mirIsVecC(mod, ty)) {
+          this.wVecArg(srcV, ty);
+          this.w(";\n" as u8*);
+        } else if (ex == CAST_BITCAST && mirIsF32C(mod, srcTy) && !mirIsF32C(mod, ty)) {
+          this.w("(" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")ms_f32_to_bits(" as u8*); this.wVal(srcV); this.w(");\n" as u8*);
+        } else if (ex == CAST_BITCAST && mirIsF32C(mod, ty) && !mirIsF32C(mod, srcTy)) {
+          this.w("ms_f32_from_bits((uint32_t)" as u8*); this.wVal(srcV); this.w(");\n" as u8*);
+        } else if (ex == CAST_BITCAST && mirIsF64C(mod, srcTy) && mirIsI64C(mod, ty)) {
+          this.w("(" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")ms_f64_to_bits(" as u8*); this.wVal(srcV); this.w(");\n" as u8*);
+        } else if (ex == CAST_BITCAST && mirIsF64C(mod, ty) && mirIsI64C(mod, srcTy)) {
+          this.w("ms_f64_from_bits((uint64_t)" as u8*); this.wVal(srcV); this.w(");\n" as u8*);
+        } else if (ex == CAST_FPTOUI && !mirIsI64C(mod, ty)) {
+          this.w("(" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")(uint32_t)" as u8*); this.wVal(srcV); this.w(";\n" as u8*);
+        } else if (ex == CAST_FPTOUI && mirIsI64C(mod, ty)) {
+          this.w("(" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")(uint64_t)" as u8*); this.wVal(srcV); this.w(";\n" as u8*);
+        } else if (ex == CAST_ZEXT) {
+          this.w("(" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")(" as u8*);
+          let sz = mirByteSizeC(mod, srcTy);
+          if (sz == 1) this.w("uint8_t" as u8*);
+          else if (sz == 2) this.w("uint16_t" as u8*);
+          else if (sz == 8) this.w("uint64_t" as u8*);
+          else this.w("uint32_t" as u8*);
+          this.w(")" as u8*); this.wVal(srcV); this.w(";\n" as u8*);
+        } else {
+          this.w("(" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")" as u8*); this.wVal(srcV); this.w(";\n" as u8*);
+        }
+        return;
+      }
+      case MIR_OP_STACK_SLOT: {
+        if (dst >= 0 && dst < fn.valCount && slotPromoted[dst] == 1) return;
+        if (imm == (3 as i64)) {
+          let sz = ex if ex > 0 else 8;
+          let aligned = (sz + 7) & ~7;
+          if (aligned < 8) aligned = 8;
+          this.w("  if (__ms_saved_sp + " as u8*); this.wi(aligned);
+          this.w("u <= __ms_sp_limit) { " as u8*); this.wVal(dst);
+          this.w(" = __ms_saved_sp; __ms_saved_sp += " as u8*); this.wi(aligned);
+          this.w("u; } else { " as u8*); this.wVal(dst);
+          this.w(" = ms_bump_alloc_zero(" as u8*); this.wi(aligned); this.w("u); }\n" as u8*);
+          return;
+        }
+        this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
+        if (imm == (2 as i64) || imm == (4 as i64)) {
+          this.w("ms_bump_alloc_zero(" as u8*); this.wi(ex if ex > 0 else 8); this.w("u);\n" as u8*);
+        } else {
+          let pTy = fn.valTy[dst];
+          let eTy = mod.tyElem[pTy] if (pTy >= 0 && pTy < mod.tyCount && mod.tyKind[pTy] == MIR_TY_PTR) else TY_MIR_I32;
+          let sz = ex if ex > 0 else mirByteSizeC(mod, eTy);
+          this.w("ms_stack_alloc_zero(" as u8*); this.wi(sz); this.w("u);\n" as u8*);
+        }
+        return;
+      }
+      case MIR_OP_STACK_LOAD: {
+        let sv = fn.argPool[ast];
+        if (sv >= 0 && sv < fn.valCount && slotPromoted[sv] == 1) {
+          this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.wSlot(sv); this.w(";\n" as u8*);
+          return;
+        }
+        this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
+        this.wCastedLoad(ty, sv, isVol);
+        this.w(";\n" as u8*);
+        return;
+      }
+      case MIR_OP_STACK_STORE: {
+        let sv = fn.argPool[ast];
+        let vv = fn.argPool[ast + 1];
+        if (sv >= 0 && sv < fn.valCount && slotPromoted[sv] == 1) {
+          this.w("  " as u8*); this.wSlot(sv); this.w(" = " as u8*); this.wVal(vv); this.w(";\n" as u8*);
+          return;
+        }
+        this.wCastedStore(fn.valTy[vv], sv, vv, isVol);
+        return;
+      }
+      case MIR_OP_LOAD: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
+        this.wCastedLoad(ty, fn.argPool[ast], isVol);
+        this.w(";\n" as u8*);
+        return;
+      }
+      case MIR_OP_STORE: {
+        let vv = fn.argPool[ast + 1];
+        this.wCastedStore(fn.valTy[vv], fn.argPool[ast], vv, isVol);
+        return;
+      }
+      case MIR_OP_FIELD_ADDR: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = (uint32_t)(" as u8*);
+        this.wVal(fn.argPool[ast]); this.w(" + " as u8*); this.wi(ex); this.w("u);\n" as u8*);
+        return;
+      }
+      case MIR_OP_INDEX_ADDR: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = (uint32_t)(" as u8*);
+        this.wVal(fn.argPool[ast]); this.w(" + (uint32_t)" as u8*);
+        this.wVal(fn.argPool[ast + 1]); this.w(" * " as u8*); this.wi(ex); this.w("u);\n" as u8*);
+        return;
+      }
+      case MIR_OP_GLOBAL_LOAD: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.wGlob(ex); this.w(";\n" as u8*);
+        return;
+      }
+      case MIR_OP_GLOBAL_STORE: {
+        this.w("  " as u8*); this.wGlob(ex); this.w(" = " as u8*); this.wVal(fn.argPool[ast]); this.w(";\n" as u8*);
+        return;
+      }
+      case MIR_OP_MEM_COPY: {
+        this.w("  ms_mem_copy_raw(__ms_mem + (uint32_t)" as u8*);
+        this.wVal(fn.argPool[ast]); this.w(", __ms_mem + (uint32_t)" as u8*);
+        this.wVal(fn.argPool[ast + 1]); this.w(", (size_t)" as u8*);
+        this.wVal(fn.argPool[ast + 2]); this.w(");\n" as u8*);
+        return;
+      }
+      case MIR_OP_MEM_FILL: {
+        this.w("  ms_mem_fill_raw(__ms_mem + (uint32_t)" as u8*);
+        this.wVal(fn.argPool[ast]); this.w(", (uint8_t)" as u8*);
+        this.wVal(fn.argPool[ast + 1]); this.w(", (size_t)" as u8*);
+        this.wVal(fn.argPool[ast + 2]); this.w(");\n" as u8*);
+        return;
+      }
+      case MIR_OP_MEM_ZEROIZE: {
+        this.w("  ms_mem_zeroize_raw(__ms_mem + (uint32_t)" as u8*);
+        this.wVal(fn.argPool[ast]); this.w(", (size_t)" as u8*);
+        this.wVal(fn.argPool[ast + 1]); this.w(");\n" as u8*);
+        return;
+      }
+      case MIR_OP_MEM_GROW: {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = ms_mem_grow(" as u8*);
+        this.wVal(fn.argPool[ast]); this.w(");\n" as u8*);
+        return;
+      }
+      case MIR_OP_CALL: {
+        this.w("  " as u8*);
+        if (ty != TY_MIR_VOID && mod.tyKind[ty] != MIR_TY_VOID) {
+          this.wVal(dst); this.w(" = " as u8*);
+        }
+        this.wFn(ex); this.wb(40);
+        for (let k = 0; k < ac; k += 1) {
+          if (k > 0) this.w(", " as u8*);
+          this.wVal(fn.argPool[ast + k]);
+        }
+        this.w(");\n" as u8*);
+        return;
+      }
+      case MIR_OP_CALL_INDIRECT: {
+        let fnIdxV = fn.argPool[ast];
+        this.w("  { uint32_t __fi = (uint32_t)" as u8*); this.wVal(fnIdxV);
+        this.w("; if (MS_UNLIKELY(__fi >= MS_FN_TABLE_LEN || __ms_fn_table[__fi] == NULL)) __ms_trap(); " as u8*);
+        if (ty != TY_MIR_VOID && mod.tyKind[ty] != MIR_TY_VOID) {
+          this.wVal(dst); this.w(" = " as u8*);
+        }
+        this.w("((" as u8*);
+        this.w(mirCTypeStr(mod, ty));
+        this.w(" (*)(" as u8*);
+        if (ac <= 1) {
+          this.w("void" as u8*);
+        } else {
+          for (let k = 1; k < ac; k += 1) {
+            if (k > 1) this.w(", " as u8*);
+            this.w(mirCTypeStr(mod, fn.valTy[fn.argPool[ast + k]]));
+          }
+        }
+        this.w("))__ms_fn_table[__fi])(" as u8*);
+        for (let k = 1; k < ac; k += 1) {
+          if (k > 1) this.w(", " as u8*);
+          this.wVal(fn.argPool[ast + k]);
+        }
+        this.w("); }\n" as u8*);
+        return;
+      }
+      case MIR_OP_ATOMIC_LOAD: {
+        let ptrV = fn.argPool[ast];
+        let elemTy = mirAtomicElemTy(mod, fn, ptrV, ty);
+        let ct = mirCTypeStr(mod, elemTy);
+        this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*);
+        this.w(mirCTypeStr(mod, ty)); this.w(")MS_ATOMIC_LOAD(" as u8*);
+        this.w(ct); this.w(", (uint32_t)" as u8*);
+        this.wVal(ptrV); this.w(");\n" as u8*);
+        return;
+      }
+      case MIR_OP_ATOMIC_STORE: {
+        let ptrV = fn.argPool[ast];
+        let vv = fn.argPool[ast + 1];
+        let elemTy = mirAtomicElemTy(mod, fn, ptrV, fn.valTy[vv]);
+        let ct = mirCTypeStr(mod, elemTy);
+        this.w("  MS_ATOMIC_STORE(" as u8*);
+        this.w(ct); this.w(", (uint32_t)" as u8*);
+        this.wVal(ptrV); this.w(", " as u8*); this.wVal(vv); this.w(");\n" as u8*);
+        return;
+      }
+      case MIR_OP_ATOMIC_CAS: {
+        let ptrV = fn.argPool[ast];
+        let elemTy = mirAtomicElemTy(mod, fn, ptrV, ty);
+        let ct = mirCTypeStr(mod, elemTy);
+        this.w("  { " as u8*); this.w(ct); this.w(" __ex = (" as u8*); this.w(ct); this.w(")" as u8*); this.wVal(fn.argPool[ast + 1]);
+        this.w("; __atomic_compare_exchange_n((" as u8*); this.w(ct);
+        this.w(" *)(__ms_mem + (uint32_t)" as u8*); this.wVal(ptrV);
+        this.w("), &__ex, (" as u8*); this.w(ct); this.w(")" as u8*); this.wVal(fn.argPool[ast + 2]);
+        this.w(", false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST); " as u8*);
+        this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")__ex; }\n" as u8*);
+        return;
+      }
+      case MIR_OP_ATOMIC_RMW: {
+        let ptrV = fn.argPool[ast];
+        let elemTy = mirAtomicElemTy(mod, fn, ptrV, ty);
+        let ct = mirCTypeStr(mod, elemTy);
+        if (ex == BUILTIN_ATOMIC_MIN || ex == BUILTIN_ATOMIC_MAX) {
+          let cmp = (" > " as u8*) if ex == BUILTIN_ATOMIC_MAX else (" < " as u8*);
+          this.w("  { " as u8*); this.w(ct); this.w(" *__ap = (" as u8*); this.w(ct);
+          this.w(" *)(__ms_mem + (uint32_t)" as u8*); this.wVal(ptrV);
+          this.w("); " as u8*); this.w(ct); this.w(" __av = (" as u8*); this.w(ct); this.w(")" as u8*); this.wVal(fn.argPool[ast + 1]);
+          this.w("; " as u8*); this.w(ct); this.w(" __ov = __atomic_load_n(__ap, __ATOMIC_SEQ_CST);\n" as u8*);
+          this.w("    while (1) { " as u8*); this.w(ct); this.w(" __nv = (__av" as u8*);
+          this.w(cmp); this.w("__ov) ? __av : __ov; if (__atomic_compare_exchange_n(__ap, &__ov, __nv, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) break; } " as u8*);
+          this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")__ov; }\n" as u8*);
+          return;
+        }
+        this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")" as u8*);
+        if (ex == BUILTIN_ATOMIC_SUB) this.w("MS_ATOMIC_SUB(" as u8*);
+        else if (ex == BUILTIN_ATOMIC_AND) this.w("MS_ATOMIC_AND(" as u8*);
+        else if (ex == BUILTIN_ATOMIC_OR) this.w("MS_ATOMIC_OR(" as u8*);
+        else if (ex == BUILTIN_ATOMIC_XOR) this.w("MS_ATOMIC_XOR(" as u8*);
+        else if (ex == BUILTIN_ATOMIC_XCHG) this.w("MS_ATOMIC_XCHG(" as u8*);
+        else this.w("MS_ATOMIC_ADD(" as u8*);
+        this.w(ct); this.w(", (uint32_t)" as u8*);
+        this.wVal(ptrV); this.w(", " as u8*); this.wVal(fn.argPool[ast + 1]);
+        this.w(");\n" as u8*);
+        return;
+      }
+      case MIR_OP_FENCE: {
+        this.w("  ms_fence();\n" as u8*);
+        return;
+      }
+      case MIR_OP_BARRIER: {
+        return;
+      }
+      case MIR_OP_SUBGROUP_OP: {
+        if (dst >= 0 && ty != TY_MIR_VOID && mod.tyKind[ty] != MIR_TY_VOID) {
+          this.w("  " as u8*);
+          this.wVal(dst);
+          this.w(" = " as u8*);
+          if (ex == SG_BALLOT) {
+            this.w("((" as u8*);
+            if (ac >= 1) this.wVal(fn.argPool[ast]); else this.w("0" as u8*);
+            this.w(") != 0 ? 1 : 0);\n" as u8*);
+          } else if (ac >= 1) {
+            this.wVal(fn.argPool[ast]);
+            this.w(";\n" as u8*);
+          } else {
+            this.w(mirCZeroExpr(mod, ty));
+            this.w(";\n" as u8*);
+          }
+        }
+        return;
+      }
+      case MIR_OP_VEC_OP: {
+        this.emitVecOp(fn, ex, ty, dst, ast, ac, imm);
+        return;
+      }
+      case MIR_OP_BUILTIN: {
+        this.emitBuiltin(fn, ex, ty, dst, ast, ac);
+        return;
+      }
+      default: {
+        if (dst >= 0 && ty != TY_MIR_VOID && mod.tyKind[ty] != MIR_TY_VOID) {
+          this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(mirCZeroExpr(mod, ty)); this.w(";\n" as u8*);
+        }
+        return;
+      }
+    }
+  }
+
+  private emitVecOp(fn: MirFunc, sub: i32, ty: i32, dst: i32, ast: i32, ac: i32, imm: i64): void {
+    let mod = this.mod;
+    let hasDst = dst >= 0 && ty != TY_MIR_VOID && mod.tyKind[ty] != MIR_TY_VOID;
+    if (sub == VEC_LOAD_128 && ac >= 1 && hasDst) {
+      let fnName = "ms_load_v128_as_f32x4" as u8* if ty == TY_MIR_F32X4 else (
+        "ms_load_v128_as_f64x2" as u8* if ty == TY_MIR_F64X2 else (
+          "ms_load_v128_as_i32x4" as u8* if ty == TY_MIR_I32X4 else "ms_load_v128_as_v128" as u8*
+        )
+      );
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(fnName);
+      this.w("((uint32_t)" as u8*); this.wVal(fn.argPool[ast]); this.w(");\n" as u8*);
+      return;
+    }
+    if (sub == VEC_STORE_128 && ac >= 2) {
+      this.w("  ms_store_v128_raw((uint32_t)" as u8*); this.wVal(fn.argPool[ast]);
+      this.w(", &" as u8*); this.wVal(fn.argPool[ast + 1]); this.w(");\n" as u8*);
+      return;
+    }
+    if (sub == VEC_SPLAT && ac >= 1 && hasDst) {
+      let spName = "ms_f32x4_splat" as u8* if ty == TY_MIR_F32X4 else (
+        "ms_f64x2_splat" as u8* if ty == TY_MIR_F64X2 else "ms_i32x4_splat" as u8*
+      );
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(spName);
+      this.w("(" as u8*); this.wVal(fn.argPool[ast]); this.w(");\n" as u8*);
+      return;
+    }
+    if ((sub == VEC_ADD || sub == VEC_SUB || sub == VEC_MUL || sub == VEC_DIV) && ac >= 2 && hasDst) {
+      let opS = " + " as u8* if sub == VEC_ADD else (
+        " - " as u8* if sub == VEC_SUB else (" * " as u8* if sub == VEC_MUL else " / " as u8*)
+      );
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
+      this.wVal(fn.argPool[ast]); this.w(opS); this.wVal(fn.argPool[ast + 1]); this.w(";\n" as u8*);
+      return;
+    }
+    if (sub == VEC_FMA && ac >= 3 && hasDst) {
+      this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*);
+      this.wVal(fn.argPool[ast]); this.w(" * " as u8*); this.wVal(fn.argPool[ast + 1]);
+      this.w(") + " as u8*); this.wVal(fn.argPool[ast + 2]); this.w(";\n" as u8*);
+      return;
+    }
+    if (sub == VEC_HADD && ac >= 1 && hasDst) {
+      let srcV = fn.argPool[ast];
+      let vTy = fn.valTy[srcV];
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
+      if (vTy == TY_MIR_F64X2) {
+        this.wVal(srcV); this.w("[0] + " as u8*); this.wVal(srcV); this.w("[1];\n" as u8*);
+      } else {
+        this.wVal(srcV); this.w("[0] + " as u8*); this.wVal(srcV); this.w("[1] + " as u8*);
+        this.wVal(srcV); this.w("[2] + " as u8*); this.wVal(srcV); this.w("[3];\n" as u8*);
+      }
+      return;
+    }
+    if (sub == VEC_EXTRACT && ac >= 1 && hasDst) {
+      let srcV = fn.argPool[ast];
+      let vTy = fn.valTy[srcV];
+      let lane = (imm as i32) & (1 if vTy == TY_MIR_F64X2 else 3);
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
+      this.wVal(srcV); this.w("[" as u8*); this.wi(lane); this.w("];\n" as u8*);
+      return;
+    }
+    if (sub == VEC_MASKED_LOAD && ac >= 2 && hasDst) {
+      let lanes = 2 if ty == TY_MIR_F64X2 else 4;
+      let sType = "double" as u8* if ty == TY_MIR_F64X2 else ("float" as u8* if ty == TY_MIR_F32X4 else "int32_t" as u8*);
+      this.w("  { " as u8*); this.w(mirCTypeStr(mod, ty)); this.w(" __ml = {0}; " as u8*);
+      this.w("for (int __l = 0; __l < " as u8*); this.wi(lanes);
+      this.w("; __l++) { if (" as u8*); this.wVal(fn.argPool[ast + 1]);
+      this.w(" > __l) { " as u8*); this.w(sType);
+      this.w(" __e = 0; ms_mem_copy_raw(&__e, __ms_mem + (uint32_t)" as u8*);
+      this.wVal(fn.argPool[ast]); this.w(" + (uint32_t)__l * sizeof(" as u8*); this.w(sType);
+      this.w("), sizeof(" as u8*); this.w(sType); this.w(")); __ml[__l] = __e; } } " as u8*);
+      this.wVal(dst); this.w(" = __ml; }\n" as u8*);
+      return;
+    }
+    if (sub == VEC_MASKED_STORE && ac >= 3) {
+      let vTy = fn.valTy[fn.argPool[ast + 1]];
+      let lanes = 2 if vTy == TY_MIR_F64X2 else 4;
+      let sType = "double" as u8* if vTy == TY_MIR_F64X2 else ("float" as u8* if vTy == TY_MIR_F32X4 else "int32_t" as u8*);
+      this.w("  for (int __l = 0; __l < " as u8*); this.wi(lanes);
+      this.w("; __l++) { if (" as u8*); this.wVal(fn.argPool[ast + 2]);
+      this.w(" > __l) { " as u8*); this.w(sType); this.w(" __e = " as u8*);
+      this.wVal(fn.argPool[ast + 1]); this.w("[__l]; ms_mem_copy_raw(__ms_mem + (uint32_t)" as u8*);
+      this.wVal(fn.argPool[ast]); this.w(" + (uint32_t)__l * sizeof(" as u8*); this.w(sType);
+      this.w("), &__e, sizeof(" as u8*); this.w(sType); this.w(")); } }\n" as u8*);
+      return;
+    }
+    if (hasDst) {
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(mirCZeroExpr(mod, ty)); this.w(";\n" as u8*);
+    }
+  }
+
+  private emitBuiltin(fn: MirFunc, id: i32, ty: i32, dst: i32, ast: i32, ac: i32): void {
+    let mod = this.mod;
+    let hasDst = dst >= 0 && ty != TY_MIR_VOID && mod.tyKind[ty] != MIR_TY_VOID;
+    // Scalar math builtins (zero-libc via __builtin_*)
+    let mfn = "" as u8*;
+    switch (id) {
+      case BUILTIN_F64_SQRT: mfn = "__builtin_sqrt" as u8*; break;
+      case BUILTIN_F64_FLOOR: mfn = "__builtin_floor" as u8*; break;
+      case BUILTIN_F64_CEIL: mfn = "__builtin_ceil" as u8*; break;
+      case BUILTIN_F64_NEAREST: mfn = "__builtin_rint" as u8*; break;
+      case BUILTIN_F64_TRUNC: mfn = "__builtin_trunc" as u8*; break;
+      case BUILTIN_F64_ABS: mfn = "__builtin_fabs" as u8*; break;
+      case BUILTIN_F64_MIN: mfn = "ms_f64_min" as u8*; break;
+      case BUILTIN_F64_MAX: mfn = "ms_f64_max" as u8*; break;
+      case BUILTIN_F64_COPYSIGN: mfn = "__builtin_copysign" as u8*; break;
+      case BUILTIN_F32_SQRT: mfn = "__builtin_sqrtf" as u8*; break;
+      case BUILTIN_F32_FLOOR: mfn = "__builtin_floorf" as u8*; break;
+      case BUILTIN_F32_CEIL: mfn = "__builtin_ceilf" as u8*; break;
+      case BUILTIN_F32_NEAREST: mfn = "__builtin_rintf" as u8*; break;
+      case BUILTIN_F32_TRUNC: mfn = "__builtin_truncf" as u8*; break;
+      case BUILTIN_F32_ABS: mfn = "__builtin_fabsf" as u8*; break;
+      case BUILTIN_F32_MIN: mfn = "ms_f32_min" as u8*; break;
+      case BUILTIN_F32_MAX: mfn = "ms_f32_max" as u8*; break;
+      case BUILTIN_F32_COPYSIGN: mfn = "__builtin_copysignf" as u8*; break;
+      default: break;
+    }
+    if (mfn[0] != (0 as u8)) {
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(mfn); this.wb(40);
+      for (let k = 0; k < ac; k += 1) {
+        if (k > 0) this.w(", " as u8*);
+        this.wVal(fn.argPool[ast + k]);
+      }
+      this.w(");\n" as u8*);
+      return;
+    }
+    // 128-bit SIMD builtins
+    if (id == BUILTIN_SIMD_LOAD128) {
+      this.w("  " as u8*); this.wVal(dst); this.w(" = ms_load_v128_as_" as u8*);
+      if (ty == TY_MIR_F32X4) this.w("f32x4(" as u8*);
+      else if (ty == TY_MIR_F64X2) this.w("f64x2(" as u8*);
+      else if (ty == TY_MIR_I32X4) this.w("i32x4(" as u8*);
+      else this.w("v128(" as u8*);
+      this.wVal(fn.argPool[ast]); this.w(");\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_SIMD_STORE128) {
+      this.w("  ms_store_v128_raw(" as u8*); this.wVal(fn.argPool[ast]);
+      this.w(", (const void *)&" as u8*); this.wVal(fn.argPool[ast + 1]); this.w(");\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_F32X4_SPLAT || id == BUILTIN_F64X2_SPLAT || id == BUILTIN_I32X4_SPLAT) {
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
+      if (id == BUILTIN_F32X4_SPLAT) this.w("ms_f32x4_splat(" as u8*);
+      else if (id == BUILTIN_F64X2_SPLAT) this.w("ms_f64x2_splat(" as u8*);
+      else this.w("ms_i32x4_splat(" as u8*);
+      this.wVal(fn.argPool[ast]); this.w(");\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_F32X4_EXTRACT || id == BUILTIN_F64X2_EXTRACT || id == BUILTIN_I32X4_EXTRACT) {
+      let wt = TY_MIR_F32X4 if id == BUILTIN_F32X4_EXTRACT else (TY_MIR_F64X2 if id == BUILTIN_F64X2_EXTRACT else TY_MIR_I32X4);
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
+      this.wVecArg(fn.argPool[ast], wt); this.wb(91); this.wVal(fn.argPool[ast + 1]); this.w("];\n" as u8*);
+      return;
+    }
+    if (
+      id == BUILTIN_F32X4_ADD || id == BUILTIN_F64X2_ADD || id == BUILTIN_I32X4_ADD ||
+      id == BUILTIN_F32X4_SUB || id == BUILTIN_F64X2_SUB || id == BUILTIN_I32X4_SUB ||
+      id == BUILTIN_F32X4_MUL || id == BUILTIN_F64X2_MUL || id == BUILTIN_I32X4_MUL ||
+      id == BUILTIN_F32X4_DIV || id == BUILTIN_F64X2_DIV ||
+      id == BUILTIN_I32X4_AND || id == BUILTIN_V128_AND ||
+      id == BUILTIN_I32X4_OR || id == BUILTIN_V128_OR ||
+      id == BUILTIN_I32X4_XOR || id == BUILTIN_V128_XOR
+    ) {
+      let wt = TY_MIR_F32X4;
+      if (id == BUILTIN_F64X2_ADD || id == BUILTIN_F64X2_SUB || id == BUILTIN_F64X2_MUL || id == BUILTIN_F64X2_DIV) wt = TY_MIR_F64X2;
+      else if (id == BUILTIN_I32X4_ADD || id == BUILTIN_I32X4_SUB || id == BUILTIN_I32X4_MUL || id == BUILTIN_I32X4_AND || id == BUILTIN_I32X4_OR || id == BUILTIN_I32X4_XOR) wt = TY_MIR_I32X4;
+      else if (id == BUILTIN_V128_AND || id == BUILTIN_V128_OR || id == BUILTIN_V128_XOR) wt = 13; // TY_MIR_V128
+      let bop = " + " as u8*;
+      if (id == BUILTIN_F32X4_SUB || id == BUILTIN_F64X2_SUB || id == BUILTIN_I32X4_SUB) bop = " - " as u8*;
+      else if (id == BUILTIN_F32X4_MUL || id == BUILTIN_F64X2_MUL || id == BUILTIN_I32X4_MUL) bop = " * " as u8*;
+      else if (id == BUILTIN_F32X4_DIV || id == BUILTIN_F64X2_DIV) bop = " / " as u8*;
+      else if (id == BUILTIN_I32X4_AND || id == BUILTIN_V128_AND) bop = " & " as u8*;
+      else if (id == BUILTIN_I32X4_OR || id == BUILTIN_V128_OR) bop = " | " as u8*;
+      else if (id == BUILTIN_I32X4_XOR || id == BUILTIN_V128_XOR) bop = " ^ " as u8*;
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
+      if (ty != wt) { this.w("MS_VBITCAST(" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(", " as u8*); }
+      this.wb(40); this.wVecArg(fn.argPool[ast], wt); this.w(bop); this.wVecArg(fn.argPool[ast + 1], wt); this.wb(41);
+      if (ty != wt) this.wb(41);
+      this.w(";\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_V128_NOT) {
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
+      if (ty != 13) { this.w("MS_VBITCAST(" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(", " as u8*); }
+      this.w("~" as u8*); this.wVecArg(fn.argPool[ast], 13);
+      if (ty != 13) this.wb(41);
+      this.w(";\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_F32X4_NEG || id == BUILTIN_F64X2_NEG || id == BUILTIN_I32X4_NEG) {
+      let wt = TY_MIR_F32X4 if id == BUILTIN_F32X4_NEG else (TY_MIR_F64X2 if id == BUILTIN_F64X2_NEG else TY_MIR_I32X4);
+      this.w("  " as u8*); this.wVal(dst); this.w(" = -" as u8*); this.wVecArg(fn.argPool[ast], wt); this.w(";\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_MIR_SP_SAVE) {
+      if (hasDst) {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = (int32_t)__ms_sp;\n" as u8*);
+      }
+      return;
+    }
+    if (id == BUILTIN_MIR_SP_RESTORE) {
+      if (ac >= 1) {
+        this.w("  __ms_sp = (uint32_t)" as u8*); this.wVal(fn.argPool[ast]); this.w(";\n" as u8*);
+      }
+      return;
+    }
+    if (id == BUILTIN_STACK_ALLOC) {
+      this.w("  " as u8*); this.wVal(dst); this.w(" = ms_stack_alloc_zero((uint32_t)" as u8*);
+      if (ac >= 1) this.wVal(fn.argPool[ast]);
+      else this.w("8u" as u8*);
+      this.w(");\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_CALL_INDIRECT1) {
+      this.w("  " as u8*);
+      if (hasDst) { this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")" as u8*); }
+      this.w("__ms_call_indirect1((int32_t)" as u8*);
+      if (ac >= 1) this.wVal(fn.argPool[ast]); else this.w("0" as u8*);
+      this.w(", (int32_t)" as u8*);
+      if (ac >= 2) this.wVal(fn.argPool[ast + 1]); else this.w("0" as u8*);
+      this.w(");\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_CALL_INDIRECT_RANGE) {
+      this.w("  " as u8*);
+      if (hasDst) { this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")" as u8*); }
+      this.w("__ms_call_indirect_range((int32_t)" as u8*);
+      if (ac >= 1) this.wVal(fn.argPool[ast]); else this.w("0" as u8*);
+      this.w(", (int32_t)" as u8*);
+      if (ac >= 2) this.wVal(fn.argPool[ast + 1]); else this.w("0" as u8*);
+      this.w(", (int32_t)" as u8*);
+      if (ac >= 3) this.wVal(fn.argPool[ast + 2]); else this.w("0" as u8*);
+      this.w(", (int32_t)" as u8*);
+      if (ac >= 4) this.wVal(fn.argPool[ast + 3]); else this.w("0" as u8*);
+      this.w(");\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_TRAP) {
+      this.w("  __ms_trap();\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_IO_BARRIER) {
+      this.w("  ms_io_barrier();\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_THREAD_YIELD) {
+      this.w("  ms_thread_yield();\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_THREAD_ID) {
+      if (hasDst) { this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")ms_thread_id();\n" as u8*); }
+      return;
+    }
+    if (id == BUILTIN_THREAD_SPAWN) {
+      this.w("  " as u8*);
+      if (hasDst) { this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")" as u8*); }
+      this.w("ms_thread_spawn((uint32_t)(" as u8*);
+      if (ac >= 1) this.wVal(fn.argPool[ast]); else this.w("0u" as u8*);
+      this.w("), (uint32_t)(" as u8*);
+      if (ac >= 2) this.wVal(fn.argPool[ast + 1]); else this.w("0u" as u8*);
+      this.w("), (uint32_t)(" as u8*);
+      if (ac >= 3) this.wVal(fn.argPool[ast + 2]); else this.w("0u" as u8*);
+      this.w("));\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_THREAD_JOIN) {
+      this.w("  " as u8*);
+      if (hasDst) { this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")" as u8*); }
+      this.w("ms_thread_join((int32_t)(" as u8*);
+      if (ac >= 1) this.wVal(fn.argPool[ast]); else this.w("0" as u8*);
+      this.w("));\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_ATOMIC_WAIT) {
+      this.w("  " as u8*);
+      if (hasDst) { this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")" as u8*); }
+      this.w("ms_atomic_wait32((uint32_t)(" as u8*);
+      if (ac >= 1) this.wVal(fn.argPool[ast]); else this.w("0u" as u8*);
+      this.w("), (int32_t)(" as u8*);
+      if (ac >= 2) this.wVal(fn.argPool[ast + 1]); else this.w("0" as u8*);
+      this.w("), (int64_t)(" as u8*);
+      if (ac >= 3) this.wVal(fn.argPool[ast + 2]); else this.w("-1" as u8*);
+      this.w("));\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_ATOMIC_WAIT64) {
+      this.w("  " as u8*);
+      if (hasDst) { this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")" as u8*); }
+      this.w("ms_atomic_wait64((uint32_t)(" as u8*);
+      if (ac >= 1) this.wVal(fn.argPool[ast]); else this.w("0u" as u8*);
+      this.w("), (int64_t)(" as u8*);
+      if (ac >= 2) this.wVal(fn.argPool[ast + 1]); else this.w("0LL" as u8*);
+      this.w("), (int64_t)(" as u8*);
+      if (ac >= 3) this.wVal(fn.argPool[ast + 2]); else this.w("-1" as u8*);
+      this.w("));\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_ATOMIC_NOTIFY) {
+      this.w("  " as u8*);
+      if (hasDst) { this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")" as u8*); }
+      this.w("ms_atomic_notify((uint32_t)(" as u8*);
+      if (ac >= 1) this.wVal(fn.argPool[ast]); else this.w("0u" as u8*);
+      this.w("), (uint32_t)(" as u8*);
+      if (ac >= 2) this.wVal(fn.argPool[ast + 1]); else this.w("0xffffffffu" as u8*);
+      this.w("));\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_CLI) { this.w("  ms_bm_cli();\n" as u8*); return; }
+    if (id == BUILTIN_STI) { this.w("  ms_bm_sti();\n" as u8*); return; }
+    if (id == BUILTIN_HLT) { this.w("  ms_bm_hlt();\n" as u8*); return; }
+    if (id == BUILTIN_INB || id == BUILTIN_INW || id == BUILTIN_INL) {
+      this.w("  " as u8*);
+      if (hasDst) { this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")" as u8*); }
+      if (id == BUILTIN_INB) this.w("((uint32_t)ms_bm_inb((uint16_t)(" as u8*);
+      else if (id == BUILTIN_INW) this.w("((uint32_t)ms_bm_inw((uint16_t)(" as u8*);
+      else this.w("(ms_bm_inl((uint16_t)(" as u8*);
+      if (ac >= 1) this.wVal(fn.argPool[ast]); else this.w("0u" as u8*);
+      if (id == BUILTIN_INL) this.w(")));\n" as u8*);
+      else this.w(")));\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_OUTB || id == BUILTIN_OUTW || id == BUILTIN_OUTL) {
+      if (ac >= 2) {
+        if (id == BUILTIN_OUTB) {
+          this.w("  ms_bm_outb((uint16_t)(" as u8*); this.wVal(fn.argPool[ast]);
+          this.w("), (uint8_t)(" as u8*); this.wVal(fn.argPool[ast + 1]); this.w("));\n" as u8*);
+        } else if (id == BUILTIN_OUTW) {
+          this.w("  ms_bm_outw((uint16_t)(" as u8*); this.wVal(fn.argPool[ast]);
+          this.w("), (uint16_t)(" as u8*); this.wVal(fn.argPool[ast + 1]); this.w("));\n" as u8*);
+        } else {
+          this.w("  ms_bm_outl((uint16_t)(" as u8*); this.wVal(fn.argPool[ast]);
+          this.w("), (uint32_t)(" as u8*); this.wVal(fn.argPool[ast + 1]); this.w("));\n" as u8*);
+        }
+      }
+      return;
+    }
+    if (id == BUILTIN_RDTSC) {
+      if (hasDst) { this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")ms_bm_rdtsc();\n" as u8*); }
+      else this.w("  (void)ms_bm_rdtsc();\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_READ_CR3) {
+      if (hasDst) { this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(")ms_bm_read_cr3();\n" as u8*); }
+      else this.w("  (void)ms_bm_read_cr3();\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_WRITE_CR3) {
+      if (ac >= 1) {
+        this.w("  ms_bm_write_cr3((uint64_t)(" as u8*); this.wVal(fn.argPool[ast]); this.w("));\n" as u8*);
+      }
+      return;
+    }
+    if (id == BUILTIN_INVLPG) {
+      if (ac >= 1) {
+        this.w("  ms_bm_invlpg((uintptr_t)(" as u8*); this.wVal(fn.argPool[ast]); this.w("));\n" as u8*);
+      }
+      return;
+    }
+    if (id == BUILTIN_STATIC_ASSERT || id == BUILTIN_WORKGROUP_STORE_F32) {
+      return;
+    }
+    if (
+      id == BUILTIN_F32X4_MIN || id == BUILTIN_F32X4_MAX || id == BUILTIN_F32X4_SQRT || id == BUILTIN_F32X4_ABS ||
+      id == BUILTIN_F32X4_FLOOR || id == BUILTIN_F32X4_CEIL || id == BUILTIN_F32X4_TRUNC || id == BUILTIN_F32X4_NEAREST
+    ) {
+      this.w("  { ms_f32x4 __va = " as u8*); this.wVecArg(fn.argPool[ast], TY_MIR_F32X4);
+      if (id == BUILTIN_F32X4_MIN || id == BUILTIN_F32X4_MAX) {
+        this.w("; ms_f32x4 __vb = " as u8*); this.wVecArg(fn.argPool[ast + 1], TY_MIR_F32X4);
+      }
+      this.w("; for (int __l = 0; __l < 4; __l++) " as u8*); this.wVal(dst); this.w("[__l] = " as u8*);
+      if (id == BUILTIN_F32X4_MIN) this.w("ms_f32_min(__va[__l], __vb[__l]); }\n" as u8*);
+      else if (id == BUILTIN_F32X4_MAX) this.w("ms_f32_max(__va[__l], __vb[__l]); }\n" as u8*);
+      else if (id == BUILTIN_F32X4_SQRT) this.w("__builtin_sqrtf(__va[__l]); }\n" as u8*);
+      else if (id == BUILTIN_F32X4_ABS) this.w("__builtin_fabsf(__va[__l]); }\n" as u8*);
+      else if (id == BUILTIN_F32X4_FLOOR) this.w("__builtin_floorf(__va[__l]); }\n" as u8*);
+      else if (id == BUILTIN_F32X4_CEIL) this.w("__builtin_ceilf(__va[__l]); }\n" as u8*);
+      else if (id == BUILTIN_F32X4_TRUNC) this.w("__builtin_truncf(__va[__l]); }\n" as u8*);
+      else this.w("__builtin_rintf(__va[__l]); }\n" as u8*);
+      return;
+    }
+    if (
+      id == BUILTIN_F64X2_MIN || id == BUILTIN_F64X2_MAX || id == BUILTIN_F64X2_SQRT || id == BUILTIN_F64X2_ABS ||
+      id == BUILTIN_F64X2_FLOOR || id == BUILTIN_F64X2_CEIL || id == BUILTIN_F64X2_TRUNC || id == BUILTIN_F64X2_NEAREST
+    ) {
+      this.w("  { ms_f64x2 __va = " as u8*); this.wVecArg(fn.argPool[ast], TY_MIR_F64X2);
+      if (id == BUILTIN_F64X2_MIN || id == BUILTIN_F64X2_MAX) {
+        this.w("; ms_f64x2 __vb = " as u8*); this.wVecArg(fn.argPool[ast + 1], TY_MIR_F64X2);
+      }
+      this.w("; for (int __l = 0; __l < 2; __l++) " as u8*); this.wVal(dst); this.w("[__l] = " as u8*);
+      if (id == BUILTIN_F64X2_MIN) this.w("ms_f64_min(__va[__l], __vb[__l]); }\n" as u8*);
+      else if (id == BUILTIN_F64X2_MAX) this.w("ms_f64_max(__va[__l], __vb[__l]); }\n" as u8*);
+      else if (id == BUILTIN_F64X2_SQRT) this.w("__builtin_sqrt(__va[__l]); }\n" as u8*);
+      else if (id == BUILTIN_F64X2_ABS) this.w("__builtin_fabs(__va[__l]); }\n" as u8*);
+      else if (id == BUILTIN_F64X2_FLOOR) this.w("__builtin_floor(__va[__l]); }\n" as u8*);
+      else if (id == BUILTIN_F64X2_CEIL) this.w("__builtin_ceil(__va[__l]); }\n" as u8*);
+      else if (id == BUILTIN_F64X2_TRUNC) this.w("__builtin_trunc(__va[__l]); }\n" as u8*);
+      else this.w("__builtin_rint(__va[__l]); }\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_I32X4_MIN_S || id == BUILTIN_I32X4_MAX_S || id == BUILTIN_I32X4_ABS) {
+      this.w("  { ms_i32x4 __va = " as u8*); this.wVecArg(fn.argPool[ast], TY_MIR_I32X4);
+      if (id == BUILTIN_I32X4_MIN_S || id == BUILTIN_I32X4_MAX_S) {
+        this.w("; ms_i32x4 __vb = " as u8*); this.wVecArg(fn.argPool[ast + 1], TY_MIR_I32X4);
+      }
+      this.w("; for (int __l = 0; __l < 4; __l++) " as u8*); this.wVal(dst); this.w("[__l] = " as u8*);
+      if (id == BUILTIN_I32X4_MIN_S) this.w("(__va[__l] < __vb[__l] ? __va[__l] : __vb[__l]); }\n" as u8*);
+      else if (id == BUILTIN_I32X4_MAX_S) this.w("(__va[__l] > __vb[__l] ? __va[__l] : __vb[__l]); }\n" as u8*);
+      else this.w("(int32_t)(__va[__l] < 0 ? 0u - (uint32_t)__va[__l] : (uint32_t)__va[__l]); }\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_CT_DECLASSIFY_I32 && ac >= 1 && hasDst) {
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.wVal(fn.argPool[ast]); this.w(";\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_TARGET_MODE && hasDst) {
+      this.w("  " as u8*); this.wVal(dst); this.w(" = 1;\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_SYSCALL && hasDst) {
+      this.w("  " as u8*); this.wVal(dst); this.w(" = -1LL;\n" as u8*);
+      return;
+    }
+    if (
+      hasDst && (
+        id == BUILTIN_THREAD_ID_X || id == BUILTIN_THREAD_ID_Y ||
+        id == BUILTIN_THREAD_ID_Z || id == BUILTIN_SUBGROUP_BALLOT ||
+        id == BUILTIN_READ_CR2 || id == BUILTIN_RDMSR ||
+        id == BUILTIN_WORKGROUP_LOAD_F32
+      )
+    ) {
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(mirCZeroExpr(mod, ty)); this.w(";\n" as u8*);
+      return;
+    }
+    if (hasDst) {
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(mirCZeroExpr(mod, ty)); this.w(";\n" as u8*);
+    }
+  }
+
+  emitIndirectDispatchers(): void {
+    let mod = this.mod;
+    let is32IntPtrBool = (ty: i32): bool => {
+      if (ty <= 0 || ty >= mod.tyCount) return false;
+      let k = mod.tyKind[ty];
+      if (k == MIR_TY_BOOL || k == MIR_TY_PTR) return true;
+      if (k == MIR_TY_INT && mod.tyBits[ty] <= 32) return true;
+      return false;
+    };
+    this.w("static int32_t __ms_call_indirect1(int32_t fnIdx, int32_t a0) {\n" as u8*);
+    this.w("  switch (fnIdx) {\n" as u8*);
+    for (let i = 0; i < mod.fnCount; i += 1) {
+      let f = mod.getFunc(i);
+      if (f.paramCount != 1) continue;
+      if (!is32IntPtrBool(f.valTy[f.paramValStart])) continue;
+      let isVoidRet = f.retTy == TY_MIR_VOID || mod.tyKind[f.retTy] == MIR_TY_VOID;
+      if (!isVoidRet && !is32IntPtrBool(f.retTy)) continue;
+      this.w("    case " as u8*); this.wi(f.id); this.w(": " as u8*);
+      if (isVoidRet) {
+        this.wFn(f.id); this.w("((" as u8*); this.w(mirCTypeStr(mod, f.valTy[f.paramValStart]));
+        this.w(")a0); return 0;\n" as u8*);
+      } else {
+        this.w("return (int32_t)" as u8*); this.wFn(f.id); this.w("((" as u8*);
+        this.w(mirCTypeStr(mod, f.valTy[f.paramValStart])); this.w(")a0);\n" as u8*);
+      }
+    }
+    this.w("    default: __builtin_trap();\n  }\n}\n\n" as u8*);
+
+    this.w("static int32_t __ms_call_indirect_range(int32_t fnIdx, int32_t lo, int32_t hi, int32_t ctx) {\n" as u8*);
+    this.w("  switch (fnIdx) {\n" as u8*);
+    for (let i = 0; i < mod.fnCount; i += 1) {
+      let f = mod.getFunc(i);
+      if (f.paramCount != 3) continue;
+      if (!is32IntPtrBool(f.valTy[f.paramValStart])) continue;
+      if (!is32IntPtrBool(f.valTy[f.paramValStart + 1])) continue;
+      if (!is32IntPtrBool(f.valTy[f.paramValStart + 2])) continue;
+      let isVoidRet = f.retTy == TY_MIR_VOID || mod.tyKind[f.retTy] == MIR_TY_VOID;
+      if (!isVoidRet && !is32IntPtrBool(f.retTy)) continue;
+      this.w("    case " as u8*); this.wi(f.id); this.w(": " as u8*);
+      if (isVoidRet) {
+        this.wFn(f.id); this.w("((" as u8*); this.w(mirCTypeStr(mod, f.valTy[f.paramValStart]));
+        this.w(")lo, (" as u8*); this.w(mirCTypeStr(mod, f.valTy[f.paramValStart + 1]));
+        this.w(")hi, (" as u8*); this.w(mirCTypeStr(mod, f.valTy[f.paramValStart + 2]));
+        this.w(")ctx); return 0;\n" as u8*);
+      } else {
+        this.w("return (int32_t)" as u8*); this.wFn(f.id); this.w("((" as u8*);
+        this.w(mirCTypeStr(mod, f.valTy[f.paramValStart])); this.w(")lo, (" as u8*);
+        this.w(mirCTypeStr(mod, f.valTy[f.paramValStart + 1])); this.w(")hi, (" as u8*);
+        this.w(mirCTypeStr(mod, f.valTy[f.paramValStart + 2])); this.w(")ctx);\n" as u8*);
+      }
+    }
+    this.w("    default: __builtin_trap();\n  }\n}\n\n" as u8*);
+  }
+
+  emitFreestandingExports(): void {
+    let mod = this.mod;
+    let hasExports = false;
+    for (let i = 0; i < mod.fnCount; i += 1) {
+      let f = mod.getFunc(i);
+      if (f.linkage == LINK_EXPORT && isValidFreestandingExportNameMir(f.namePtr, f.nameLen)) {
+        hasExports = true;
+        break;
+      }
+    }
+    if (!hasExports) return;
+    this.w("#ifdef MS_FREESTANDING\n" as u8*);
+    for (let i = 0; i < mod.fnCount; i += 1) {
+      let f = mod.getFunc(i);
+      if (f.linkage != LINK_EXPORT || !isValidFreestandingExportNameMir(f.namePtr, f.nameLen)) continue;
+      let isVoidRet = f.retTy == TY_MIR_VOID || mod.tyKind[f.retTy] == MIR_TY_VOID;
+      this.w(mirCTypeStr(mod, f.retTy));
+      this.wb(32);
+      this.wSanitizedBytes(f.namePtr, f.nameLen);
+      this.wb(40);
+      if (f.paramCount == 0) {
+        this.w("void" as u8*);
+      } else {
+        for (let pi = 0; pi < f.paramCount; pi += 1) {
+          if (pi > 0) this.w(", " as u8*);
+          let pv = f.paramValStart + pi;
+          this.w(mirCTypeStr(mod, f.valTy[pv]));
+          this.w(" msp_" as u8*);
+          this.wi(pi);
+        }
+      }
+      this.w(") { " as u8*);
+      if (!isVoidRet) this.w("return " as u8*);
+      this.wFn(f.id);
+      this.wb(40);
+      for (let pi = 0; pi < f.paramCount; pi += 1) {
+        if (pi > 0) this.w(", " as u8*);
+        this.w("msp_" as u8*);
+        this.wi(pi);
+      }
+      this.w("); }\n" as u8*);
+    }
+    this.w("#endif\n\n" as u8*);
+  }
+
+  emitTestMain(): void {
+    let mod = this.mod;
+    let mainFnId = -1;
+    let testCount = 0;
+    for (let i = 0; i < mod.fnCount; i += 1) {
+      let f = mod.getFunc(i);
+      if (f.linkage != LINK_EXPORT || f.paramCount != 0) continue;
+      if (f.nameLen == 4 && bytesSliceEqual(f.namePtr, 4, "main" as usize, 4)) mainFnId = f.id;
+      else if (f.nameLen >= 5 && bytesSliceEqual(f.namePtr, 5, "test_" as usize, 5)) testCount += 1;
+    }
+    this.w("#if defined(MS_TEST_MAIN) && !defined(MS_FREESTANDING)\n" as u8*);
+    this.w("int main(int argc, char **argv) {\n" as u8*);
+    this.w("  __ms_argc = argc;\n  __ms_argv = argv;\n  __ms_init();\n" as u8*);
+    if (mainFnId >= 0) {
+      let mf = mod.getFunc(mainFnId);
+      if (mf.retTy == TY_MIR_VOID || mod.tyKind[mf.retTy] == MIR_TY_VOID) {
+        this.w("  " as u8*); this.wFn(mainFnId); this.w("();\n  __ms_join_all_threads();\n  return 0;\n" as u8*);
+      } else {
+        this.w("  int __rc = (int)" as u8*); this.wFn(mainFnId); this.w("();\n  __ms_join_all_threads();\n  return __rc;\n" as u8*);
+      }
+    } else if (testCount > 0) {
+      this.w("  int __ms_fail = 0;\n" as u8*);
+      for (let i = 0; i < mod.fnCount; i += 1) {
+        let f = mod.getFunc(i);
+        if (f.linkage != LINK_EXPORT || f.paramCount != 0) continue;
+        if (f.nameLen >= 5 && bytesSliceEqual(f.namePtr, 5, "test_" as usize, 5)) {
+          if (f.retTy == TY_MIR_VOID || mod.tyKind[f.retTy] == MIR_TY_VOID) {
+            this.w("  __ms_reset(); " as u8*); this.wFn(f.id); this.w("();\n" as u8*);
+          } else {
+            this.w("  { __ms_reset(); int __rc = (int)" as u8*); this.wFn(f.id);
+            this.w("(); if (__rc != 0) { fprintf(stderr, \"FAIL " as u8*);
+            this.wSanitizedBytes(f.namePtr, f.nameLen);
+            this.w(" %d\\n\", __rc); __ms_fail = 1; } }\n" as u8*);
+          }
+        }
+      }
+      this.w("  __ms_join_all_threads();\n" as u8*);
+      this.w("  return __ms_fail;\n" as u8*);
+    } else {
+      this.w("  __ms_join_all_threads();\n  return 0;\n" as u8*);
+    }
+    this.w("}\n#endif\n" as u8*);
+    if (mainFnId >= 0) {
+      let mf = mod.getFunc(mainFnId);
+      this.w("#if !defined(MS_TEST_MAIN) && !defined(MS_FREESTANDING)\n" as u8*);
+      this.w("int main(int argc, char **argv) {\n" as u8*);
+      this.w("  __ms_argc = argc;\n  __ms_argv = argv;\n  __ms_init();\n" as u8*);
+      if (mf.retTy == TY_MIR_VOID || mod.tyKind[mf.retTy] == MIR_TY_VOID) {
+        this.w("  " as u8*); this.wFn(mainFnId); this.w("();\n  __ms_join_all_threads();\n  return 0;\n}\n#endif\n" as u8*);
+      } else {
+        this.w("  int __rc = (int)" as u8*); this.wFn(mainFnId); this.w("();\n  __ms_join_all_threads();\n  return __rc;\n}\n#endif\n" as u8*);
+      }
+    }
+  }
+}
+
+export function emitC23Mir(mod: MirModule): ByteBuffer {
+  let out = new ByteBuffer(16384);
+  let cw = new C23MirWriter(out, mod);
+
+  let usesThreads = false;
+  for (let i = 0; i < mod.fnCount; i += 1) {
+    let f = mod.getFunc(i);
+    if (f.linkage == LINK_IMPORT) continue;
+    for (let bi = 0; bi < f.blkCount; bi += 1) {
+      let ii = f.blkFirstInst[bi];
+      while (ii >= 0) {
+        if ((f.instOp[ii] as i32) == MIR_OP_BUILTIN) {
+          let bid = f.instExtra[ii];
+          if (
+            bid == BUILTIN_THREAD_SPAWN ||
+            bid == BUILTIN_THREAD_JOIN ||
+            bid == BUILTIN_ATOMIC_WAIT ||
+            bid == BUILTIN_ATOMIC_WAIT64
+          ) {
+            usesThreads = true;
+            break;
+          }
+        }
+        ii = f.instNext[ii];
+      }
+      if (usesThreads) break;
+    }
+    if (usesThreads) break;
+  }
+
+  let stackBase = (mod.dataLen + 15) & ~15;
+  if (stackBase < 65536) stackBase = 65536;
+  let stackLimit = stackBase + 262144;
+  let bumpStart = (stackLimit + 32 * 65536) if usesThreads else stackLimit;
+  let minPages = (bumpStart + 65535) / 65536;
+  if (minPages < 16) minPages = 16;
+
+  cw.emitPreamble(stackBase, stackLimit, bumpStart, minPages);
+  cw.emitStructLayouts();
+
+  // Forward declarations for all functions
+  for (let i = 0; i < mod.fnCount; i += 1) {
+    let f = mod.getFunc(i);
+    cw.emitFuncSig(f, f.linkage != LINK_EXPORT);
+    cw.w(";\n" as u8*);
+  }
+  cw.w("static int32_t __ms_call_indirect1(int32_t fnIdx, int32_t a0);\n" as u8*);
+  cw.w("static int32_t __ms_call_indirect_range(int32_t fnIdx, int32_t lo, int32_t hi, int32_t ctx);\n\n" as u8*);
+
+  cw.emitFnTableAndThreadPool();
+  cw.emitGlobalsAndData();
+
+  // Import stubs
+  for (let i = 0; i < mod.fnCount; i += 1) {
+    let f = mod.getFunc(i);
+    if (f.linkage == LINK_IMPORT) cw.emitImportStub(f);
+  }
+  cw.emitIndirectDispatchers();
+
+  // Defined function bodies
+  for (let i = 0; i < mod.fnCount; i += 1) {
+    let f = mod.getFunc(i);
+    if (f.linkage != LINK_IMPORT) cw.emitFunctionBody(f);
+  }
+
+  cw.emitFreestandingExports();
+  cw.emitTestMain();
+  return out;
+}

@@ -2,7 +2,7 @@
 // expect-error: uses unsafe operations
 import { scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 
-@no_unsafe
+@effects(no_unsafe)
 @alloc(ManualScratch)
 function badNoUnsafeScratch(): i32 {
   let m = scratchMark();

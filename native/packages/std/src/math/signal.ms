@@ -4,7 +4,6 @@
 import { PI, TAU, cos, cosh, log, pow, sin, sinh, sqrt, tan } from "@modelscript/std/core/math";
 
 // Symmetric Hann window of length `n`.
-@no_alloc
 export function hannWindow(out: f64*, n: isize): void {
   if (n <= 0) return;
   if (n == 1) {
@@ -19,7 +18,6 @@ export function hannWindow(out: f64*, n: isize): void {
 }
 
 // Symmetric Hamming window of length `n`.
-@no_alloc
 export function hammingWindow(out: f64*, n: isize): void {
   if (n <= 0) return;
   if (n == 1) {
@@ -34,7 +32,6 @@ export function hammingWindow(out: f64*, n: isize): void {
 }
 
 // Symmetric Blackman window of length `n`.
-@no_alloc
 export function blackmanWindow(out: f64*, n: isize): void {
   if (n <= 0) return;
   if (n == 1) {
@@ -50,7 +47,6 @@ export function blackmanWindow(out: f64*, n: isize): void {
 
 // Full discrete linear FIR convolution.
 // Writes `sigLen + kernelLen - 1` samples to `out`. `out` must not alias `sig` or `kernel`.
-@no_alloc
 export function convolve1D(
   sig: f64*,
   sigLen: isize,
@@ -139,18 +135,15 @@ export class BiquadFilter {
     return new BiquadFilter(b0, 0.0, -b0, a1, a2);
   }
 
-  @no_alloc
   reset(): void {
     this.z1 = 0.0;
     this.z2 = 0.0;
   }
 
-  @no_alloc
   process(x: f64): f64 {
     return this.processSample(x);
   }
 
-  @no_alloc
   processSample(x: f64): f64 {
     let y = this.b0 * x + this.z1;
     this.z1 = this.b1 * x - this.a1 * y + this.z2;
@@ -158,7 +151,6 @@ export class BiquadFilter {
     return y;
   }
 
-  @no_alloc
   processBlock(input: f64*, output: f64*, n: isize): void {
     for (let i: isize = 0; i < n; i += 1) {
       output[i] = this.processSample(input[i]);
@@ -166,7 +158,6 @@ export class BiquadFilter {
   }
 }
 
-@no_alloc
 function designButterworthSos(
   order: isize,
   sampleRate: f64,
@@ -211,7 +202,6 @@ function designButterworthSos(
 // Designs an even-order cascaded Butterworth low-pass filter as `order / 2` second-order sections.
 // Writes `[b0, b1, b2, a1, a2]` per section into `sosOut` (length >= 5 * nSections).
 // Returns `nSections`, or `0` on invalid arguments.
-@no_alloc
 export function butterworthLowPassSos(
   order: isize,
   sampleRate: f64,
@@ -225,7 +215,6 @@ export function butterworthLowPassSos(
 // Designs an even-order cascaded Butterworth high-pass filter as `order / 2` second-order sections.
 // Writes `[b0, b1, b2, a1, a2]` per section into `sosOut` (length >= 5 * nSections).
 // Returns `nSections`, or `0` on invalid arguments.
-@no_alloc
 export function butterworthHighPassSos(
   order: isize,
   sampleRate: f64,
@@ -237,7 +226,6 @@ export function butterworthHighPassSos(
 }
 
 // Zeroes the `2 * nSections` Direct Form II Transposed state buffer `[z1, z2]` per section.
-@no_alloc
 export function sosReset(state: f64*, nSections: isize): void {
   if (nSections <= 0 || (state as usize) == 0) return;
   let total = nSections * 2;
@@ -247,7 +235,6 @@ export function sosReset(state: f64*, nSections: isize): void {
 }
 
 // Processes a single sample through `nSections` cascaded second-order sections (Direct Form II Transposed).
-@no_alloc
 export function sosProcessSample(sos: f64*, state: f64*, nSections: isize, x: f64): f64 {
   let v = x;
   for (let k: isize = 0; k < nSections; k += 1) {
@@ -270,7 +257,6 @@ export function sosProcessSample(sos: f64*, state: f64*, nSections: isize, x: f6
 
 // Processes a block of `n` samples through `nSections` cascaded second-order sections.
 // Safe for in-place operation when `output == input`.
-@no_alloc
 export function sosProcessBlock(
   sos: f64*,
   state: f64*,
@@ -288,7 +274,6 @@ export function sosProcessBlock(
 // Evaluates exact |H(e^{j*w})| magnitude response of `nSections` cascaded second-order sections
 // at `freqHz` (in Hz) for sampling rate `sampleRate` (in Hz).
 // Returns `NaN` on invalid arguments.
-@no_alloc
 export function sosFreqResponseMag(
   sos: f64*,
   nSections: isize,
@@ -324,7 +309,6 @@ export function sosFreqResponseMag(
   return mag;
 }
 
-@no_alloc
 function designButterworthBandSos(
   order: isize,
   sampleRate: f64,
@@ -379,7 +363,6 @@ function designButterworthBandSos(
 // Butterworth Q scaling so passband peaks cleanly at 0 dB (`|H(fc)| = 1.0`).
 // Writes `[b0, b1, b2, a1, a2]` per section into `sosOut` (length >= 5 * nSections).
 // Returns `nSections`, or `0` on invalid arguments.
-@no_alloc
 export function butterworthBandPassSos(
   order: isize,
   sampleRate: f64,
@@ -394,7 +377,6 @@ export function butterworthBandPassSos(
 // Designs an even-order cascaded Butterworth band-stop (notch) filter as `order / 2` second-order sections.
 // Writes `[b0, b1, b2, a1, a2]` per section into `sosOut` (length >= 5 * nSections).
 // Returns `nSections`, or `0` on invalid arguments.
-@no_alloc
 export function butterworthBandStopSos(
   order: isize,
   sampleRate: f64,
@@ -406,7 +388,6 @@ export function butterworthBandStopSos(
   return designButterworthBandSos(order, sampleRate, lowHz, highHz, sosOut, maxSections, true);
 }
 
-@no_alloc
 function designChebyshev1Sos(
   order: isize,
   rippleDb: f64,
@@ -472,7 +453,6 @@ function designChebyshev1Sos(
 // Normalized so even-order DC gain equals `10^(-rippleDb / 20)` and passband oscillates within
 // `[10^(-rippleDb / 20), 1.0]`. Writes `[b0, b1, b2, a1, a2]` per section into `sosOut`.
 // Returns `nSections`, or `0` on invalid arguments.
-@no_alloc
 export function chebyshev1LowPassSos(
   order: isize,
   rippleDb: f64,
@@ -488,7 +468,6 @@ export function chebyshev1LowPassSos(
 // Normalized so even-order Nyquist gain equals `10^(-rippleDb / 20)` and passband oscillates within
 // `[10^(-rippleDb / 20), 1.0]`. Writes `[b0, b1, b2, a1, a2]` per section into `sosOut`.
 // Returns `nSections`, or `0` on invalid arguments.
-@no_alloc
 export function chebyshev1HighPassSos(
   order: isize,
   rippleDb: f64,
@@ -527,7 +506,6 @@ export class PidController {
     this.hasPrev = false;
   }
 
-  @no_alloc
   reset(): void {
     this.integral = 0.0;
     this.prevError = 0.0;
@@ -535,7 +513,6 @@ export class PidController {
     this.hasPrev = false;
   }
 
-  @no_alloc
   step(setpoint: f64, measurement: f64, dt: f64): f64 {
     let error = setpoint - measurement;
     let p = this.kp * error;
@@ -591,14 +568,12 @@ export class Kalman1D {
     this.r = r;
   }
 
-  @no_alloc
   predict(u: f64): f64 {
     this.x = this.x + u;
     this.p = this.p + this.q;
     return this.x;
   }
 
-  @no_alloc
   update(z: f64): f64 {
     let denom = this.p + this.r;
     if (denom <= 0.0) {

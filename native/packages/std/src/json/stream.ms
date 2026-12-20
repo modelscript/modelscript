@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Zero-copy pull-token RFC 8259 JSON streaming reader (`@modelscript/std/json/stream`).
-// Parses directly over a `StringView` with O(1) memory (no heap/DOM allocations).
+// Parses directly over a `String` with O(1) memory (no heap/DOM allocations).
 import { Error, ErrorKind } from "@modelscript/std/core/error";
-import { StringView } from "@modelscript/std/text/string-view";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { String } from "@modelscript/std/text/string";
 import { parseF64 } from "@modelscript/std/text/parse";
 
 const MAX_JSON_DEPTH: i32 = 128;
@@ -31,12 +32,100 @@ export enum JsonTokenKind {
 
 export struct JsonToken {
   kind: JsonTokenKind;
-  text: StringView;
+  text: String;
   boolVal: bool;
   numVal: f64;
+
+  unescapedText(): String throws Error {
+    return unescapeJsonString(this.text);
+  }
 }
 
-function makeToken(kind: JsonTokenKind, text: StringView, boolVal: bool, numVal: f64): JsonToken {
+function appendUtf8Cp(buf: ByteBuffer, cp: i32): void {
+  if (cp <= 0x7F) {
+    buf.writeByte(cp);
+  } else if (cp <= 0x7FF) {
+    buf.writeByte(0xC0 | (cp >> 6));
+    buf.writeByte(0x80 | (cp & 0x3F));
+  } else if (cp <= 0xFFFF) {
+    buf.writeByte(0xE0 | (cp >> 12));
+    buf.writeByte(0x80 | ((cp >> 6) & 0x3F));
+    buf.writeByte(0x80 | (cp & 0x3F));
+  } else {
+    buf.writeByte(0xF0 | (cp >> 18));
+    buf.writeByte(0x80 | ((cp >> 12) & 0x3F));
+    buf.writeByte(0x80 | ((cp >> 6) & 0x3F));
+    buf.writeByte(0x80 | (cp & 0x3F));
+  }
+}
+
+function parseHex4Slice(data: u8*, pos: isize, len: isize): i32 throws Error {
+  if (pos + 4 > len) throw streamErr(pos, "json: incomplete unicode escape" as u8*);
+  let acc = 0;
+  for (let i: isize = 0; i < 4; i += 1) {
+    let d = hexVal(data[pos + i]);
+    if (d < 0) throw streamErr(pos + i, "json: invalid hex digit in unicode escape" as u8*);
+    acc = (acc << 4) | d;
+  }
+  return acc;
+}
+
+// Decodes RFC 8259 string escapes (zero-copy when `raw` contains no backslash).
+export function unescapeJsonString(raw: String): String throws Error {
+  let hasEsc = false;
+  for (let i: isize = 0; i < raw.len; i += 1) {
+    if (raw.data[i] == 92u8) { hasEsc = true; break; }
+  }
+  if (!hasEsc) return raw;
+  let out = new ByteBuffer(raw.len);
+  let i: isize = 0;
+  while (i < raw.len) {
+    let c = raw.data[i];
+    if (c != 92u8) {
+      out.writeByte(c as i32);
+      i += 1;
+      continue;
+    }
+    i += 1;
+    if (i >= raw.len) throw streamErr(i, "json: unterminated escape sequence" as u8*);
+    let esc = raw.data[i];
+    i += 1;
+    if (esc == 34u8) out.writeByte(34);
+    else if (esc == 92u8) out.writeByte(92);
+    else if (esc == 47u8) out.writeByte(47);
+    else if (esc == 98u8) out.writeByte(8);
+    else if (esc == 102u8) out.writeByte(12);
+    else if (esc == 110u8) out.writeByte(10);
+    else if (esc == 114u8) out.writeByte(13);
+    else if (esc == 116u8) out.writeByte(9);
+    else if (esc == 117u8) {
+      let hi = parseHex4Slice(raw.data, i, raw.len);
+      i += 4;
+      if (hi >= 0xD800 && hi <= 0xDBFF) {
+        if (i + 2 > raw.len || raw.data[i] != 92u8 || raw.data[i + 1] != 117u8) {
+          throw streamErr(i, "json: unpaired high surrogate" as u8*);
+        }
+        i += 2;
+        let lo = parseHex4Slice(raw.data, i, raw.len);
+        i += 4;
+        if (lo < 0xDC00 || lo > 0xDFFF) {
+          throw streamErr(i, "json: invalid low surrogate" as u8*);
+        }
+        let cp = 0x10000 + (((hi - 0xD800) << 10) | (lo - 0xDC00));
+        appendUtf8Cp(out, cp);
+      } else if (hi >= 0xDC00 && hi <= 0xDFFF) {
+        throw streamErr(i, "json: unexpected low surrogate" as u8*);
+      } else {
+        appendUtf8Cp(out, hi);
+      }
+    } else {
+      throw streamErr(i - 1, "json: invalid escape sequence" as u8*);
+    }
+  }
+  return out.toView();
+}
+
+function makeToken(kind: JsonTokenKind, text: String, boolVal: bool, numVal: f64): JsonToken {
   return JsonToken {
     kind: kind,
     text: text,
@@ -45,12 +134,12 @@ function makeToken(kind: JsonTokenKind, text: StringView, boolVal: bool, numVal:
   };
 }
 
-function emptyView(): StringView {
-  return StringView.new(0, 0);
+function emptyView(): String {
+  return String.new(0, 0);
 }
 
 function streamErr(pos: isize, msg: u8*): Error {
-  return Error.withMessage(ErrorKind.InvalidInput, pos as i32, StringView.fromCString(msg as usize));
+  return Error.withMessage(ErrorKind.InvalidInput, pos as i32, String.fromCString(msg as usize));
 }
 
 function isWs(c: u8): bool {
@@ -68,7 +157,7 @@ function hexVal(c: u8): i32 {
   return -1;
 }
 
-// Pull-based RFC 8259 JSON tokenizer over a borrowed `StringView`.
+// Pull-based RFC 8259 JSON tokenizer over a borrowed `String`.
 // Tracks container nesting in a 128-bit inline bitset (two `u64` words) for O(1) memory.
 // For unescaped strings and keys, `token.text` is a zero-copy slice of the input.
 // For strings containing escape sequences, all escapes and UTF-16 surrogate pairs are
@@ -83,7 +172,7 @@ export class JsonReader {
   private stackLo: u64;
   private stackHi: u64;
 
-  constructor(input: StringView) {
+  constructor(input: String) {
     this.data = input.data;
     this.len = input.len;
     this.pos = 0;
@@ -165,7 +254,7 @@ export class JsonReader {
     return acc;
   }
 
-  private readStringSlice(): StringView throws Error {
+  private readStringSlice(): String throws Error {
     if (this.peek() != 34) {
       throw streamErr(this.pos, "json: expected string" as u8*);
     }
@@ -174,7 +263,7 @@ export class JsonReader {
     while (this.pos < this.len) {
       let c = this.data[this.pos];
       if (c == 34u8) {
-        let s = StringView.new((this.data as usize) + (start as usize), this.pos - start);
+        let s = String.new((this.data as usize) + (start as usize), this.pos - start);
         this.pos += 1;
         return s;
       }
@@ -245,7 +334,7 @@ export class JsonReader {
       }
       while (this.pos < this.len && isDigit(this.data[this.pos])) this.pos += 1;
     }
-    let slice = StringView.new((this.data as usize) + (start as usize), this.pos - start);
+    let slice = String.new((this.data as usize) + (start as usize), this.pos - start);
     let num = parseF64(slice);
     this.state = STATE_DONE if this.depth == 0 else STATE_EXPECT_COMMA_OR_END;
     return makeToken(JsonTokenKind.Number, slice, false, num);
@@ -260,7 +349,7 @@ export class JsonReader {
       this.pushContainer(true);
       this.pos += 1;
       this.state = STATE_EXPECT_KEY_OR_END;
-      return makeToken(JsonTokenKind.ObjectStart, StringView.new((this.data as usize) + (start as usize), 1), false, 0.0);
+      return makeToken(JsonTokenKind.ObjectStart, String.new((this.data as usize) + (start as usize), 1), false, 0.0);
     }
     if (c == 91) {
       // '['
@@ -268,7 +357,7 @@ export class JsonReader {
       this.pushContainer(false);
       this.pos += 1;
       this.state = STATE_EXPECT_VALUE_OR_END;
-      return makeToken(JsonTokenKind.ArrayStart, StringView.new((this.data as usize) + (start as usize), 1), false, 0.0);
+      return makeToken(JsonTokenKind.ArrayStart, String.new((this.data as usize) + (start as usize), 1), false, 0.0);
     }
     if (c == 34) {
       let s = this.readStringSlice();
@@ -279,7 +368,7 @@ export class JsonReader {
       let start = this.pos;
       if (this.matchLiteral("true" as u8*, 4)) {
         this.state = STATE_DONE if this.depth == 0 else STATE_EXPECT_COMMA_OR_END;
-        return makeToken(JsonTokenKind.Bool, StringView.new((this.data as usize) + (start as usize), 4), true, 0.0);
+        return makeToken(JsonTokenKind.Bool, String.new((this.data as usize) + (start as usize), 4), true, 0.0);
       }
       throw streamErr(this.pos, "json: invalid literal" as u8*);
     }
@@ -287,7 +376,7 @@ export class JsonReader {
       let start = this.pos;
       if (this.matchLiteral("false" as u8*, 5)) {
         this.state = STATE_DONE if this.depth == 0 else STATE_EXPECT_COMMA_OR_END;
-        return makeToken(JsonTokenKind.Bool, StringView.new((this.data as usize) + (start as usize), 5), false, 0.0);
+        return makeToken(JsonTokenKind.Bool, String.new((this.data as usize) + (start as usize), 5), false, 0.0);
       }
       throw streamErr(this.pos, "json: invalid literal" as u8*);
     }
@@ -295,7 +384,7 @@ export class JsonReader {
       let start = this.pos;
       if (this.matchLiteral("null" as u8*, 4)) {
         this.state = STATE_DONE if this.depth == 0 else STATE_EXPECT_COMMA_OR_END;
-        return makeToken(JsonTokenKind.Null, StringView.new((this.data as usize) + (start as usize), 4), false, 0.0);
+        return makeToken(JsonTokenKind.Null, String.new((this.data as usize) + (start as usize), 4), false, 0.0);
       }
       throw streamErr(this.pos, "json: invalid literal" as u8*);
     }
@@ -324,7 +413,7 @@ export class JsonReader {
         let start = this.pos;
         this.pos += 1;
         this.popContainer();
-        return makeToken(JsonTokenKind.ArrayEnd, StringView.new((this.data as usize) + (start as usize), 1), false, 0.0);
+        return makeToken(JsonTokenKind.ArrayEnd, String.new((this.data as usize) + (start as usize), 1), false, 0.0);
       }
       return this.readValue();
     }
@@ -334,7 +423,7 @@ export class JsonReader {
         let start = this.pos;
         this.pos += 1;
         this.popContainer();
-        return makeToken(JsonTokenKind.ObjectEnd, StringView.new((this.data as usize) + (start as usize), 1), false, 0.0);
+        return makeToken(JsonTokenKind.ObjectEnd, String.new((this.data as usize) + (start as usize), 1), false, 0.0);
       }
       if (this.peek() != 34) {
         throw streamErr(this.pos, "json: expected object key or '}'" as u8*);
@@ -369,7 +458,7 @@ export class JsonReader {
         let start = this.pos;
         this.pos += 1;
         this.popContainer();
-        return makeToken(JsonTokenKind.ObjectEnd, StringView.new((this.data as usize) + (start as usize), 1), false, 0.0);
+        return makeToken(JsonTokenKind.ObjectEnd, String.new((this.data as usize) + (start as usize), 1), false, 0.0);
       }
       if (c == 44) {
         this.pos += 1;
@@ -388,7 +477,7 @@ export class JsonReader {
       let start = this.pos;
       this.pos += 1;
       this.popContainer();
-      return makeToken(JsonTokenKind.ArrayEnd, StringView.new((this.data as usize) + (start as usize), 1), false, 0.0);
+      return makeToken(JsonTokenKind.ArrayEnd, String.new((this.data as usize) + (start as usize), 1), false, 0.0);
     }
     if (c == 44) {
       this.pos += 1;
@@ -421,7 +510,7 @@ export class JsonReader {
   }
 
   // Consumes the next token if it is a `Key` matching `key`; otherwise restores reader state and returns `false`.
-  expectKey(key: StringView): bool {
+  expectKey(key: String): bool {
     let savedPos = this.pos;
     let savedState = this.state;
     let savedDepth = this.depth;

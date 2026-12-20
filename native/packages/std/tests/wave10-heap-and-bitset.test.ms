@@ -236,7 +236,7 @@ export function test_binary_heap_with_heap_zero_leak(): i32 {
   return 0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function runBitSetOpsKernel(a: BitSet, b: BitSet, c: BitSet, expected: BitSet): i32 {
   a.clearAll();
   b.clearAll();
@@ -324,7 +324,7 @@ export function test_bitset_ops_and_no_alloc(): i32 {
   if (odd.countOnes() != 100 || !odd.test(99) || odd.test(100)) return 50;
   if (odd.nextSetBit(99) != 99 || odd.nextSetBit(100) != -1) return 51;
 
-  // Verify 0 arena bytes allocated during @no_alloc bitset operations.
+  // Verify 0 arena bytes allocated during @effects(no_alloc) bitset operations.
   let m0 = arenaAllocatedBytes();
   let rc = runBitSetOpsKernel(a, b, c, expected);
   let m1 = arenaAllocatedBytes();

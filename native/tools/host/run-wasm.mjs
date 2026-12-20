@@ -360,6 +360,12 @@ export function createHostImports(getMem, cliArgs = [], opts = {}) {
     sock_shutdown() {
       return 52;
     },
+    poll_oneoff(_inPtr, _outPtr, _nsubs, neventsPtr) {
+      if (neventsPtr >>> 0) {
+        new DataView(getMem().buffer).setUint32(neventsPtr >>> 0, 0, true);
+      }
+      return 52;
+    },
     proc_exit(code) {
       onExit(code | 0);
     },
@@ -432,6 +438,42 @@ export function createHostImports(getMem, cliArgs = [], opts = {}) {
     },
     ms_net_udp_recv_from() {
       return -52;
+    },
+    ms_net_resolve_ipv4() {
+      return -52n;
+    },
+    ms_posix_errno() {
+      return 38;
+    },
+    ms_posix_readdir() {
+      return -38;
+    },
+    ms_posix_environ_count() {
+      return 0;
+    },
+    ms_posix_environ_get() {
+      return -1;
+    },
+    ms_posix_args_count() {
+      return 0;
+    },
+    ms_posix_args_get() {
+      return 0;
+    },
+    ms_posix_spawn() {
+      return -38;
+    },
+    ms_posix_spawn_io() {
+      return -38;
+    },
+    ms_posix_waitpid() {
+      return -38;
+    },
+    ms_posix_self_exe() {
+      return -38;
+    },
+    ms_posix_cpu_count() {
+      return 1;
     },
     host_thread_id() {
       return threadId;

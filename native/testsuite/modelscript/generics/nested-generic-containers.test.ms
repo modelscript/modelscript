@@ -1,27 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Track 6B: Nested generic containers (`Vector<Vector<i64>>`, `Vector<Vector<f64>>`,
-// `Vector<Vector<StringView>>`, `HashMap<i64, Vector<f64>>`) with both arena `new` and `.withHeap()`.
+// `Vector<Vector<String>>`, `HashMap<i64, Vector<f64>>`) with both arena `new` and `.withHeap()`.
 import { arenaAllocatedBytes, arenaInit } from "@modelscript/std/mem/arena";
 import { rcStrongCount } from "@modelscript/std/mem/rc";
 import { Vector } from "@modelscript/std/coll/vector";
 import { HashMap } from "@modelscript/std/coll/hash-map";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { assertEqual, assertNearF64, assertTrue } from "@modelscript/std/test/assert";
 
-function sv(cstr: u8*): StringView {
-  return StringView.fromCString(cstr as usize);
+function sv(cstr: u8*): String {
+  return String.fromCString(cstr as usize);
 }
 
 class NestedHolder {
   i64Cols: Vector<Vector<i64>>;
   f64Cols: Vector<Vector<f64>>;
-  strCols: Vector<Vector<StringView>>;
+  strCols: Vector<Vector<String>>;
   f64Map: HashMap<i64, Vector<f64>>;
 
   constructor() {
     this.i64Cols = new Vector<Vector<i64>>(4);
     this.f64Cols = new Vector<Vector<f64>>(4);
-    this.strCols = new Vector<Vector<StringView>>(4);
+    this.strCols = new Vector<Vector<String>>(4);
     this.f64Map = new HashMap<i64, Vector<f64>>(4);
   }
 }
@@ -73,12 +73,12 @@ export function test_nested_generic_containers_arena(): i32 {
   gf.push(rf0);
   gf.push(rf1);
 
-  // 3. Vector<Vector<StringView>>
-  let gs = new Vector<Vector<StringView>>(4);
-  let rs0 = new Vector<StringView>(4);
+  // 3. Vector<Vector<String>>
+  let gs = new Vector<Vector<String>>(4);
+  let rs0 = new Vector<String>(4);
   rs0.push(sv("alpha" as u8*));
   rs0.push(sv("beta" as u8*));
-  let rs1 = new Vector<StringView>(4);
+  let rs1 = new Vector<String>(4);
   rs1.push(sv("gamma" as u8*));
   gs.push(rs0);
   gs.push(rs1);
@@ -112,7 +112,7 @@ export function test_nested_generic_containers_arena(): i32 {
   if (assertNearF64(gf.get(0).get(0), 3.5, 1e-12) != 0) return 5;
   if (assertNearF64(gf.get(0).get(1), -1.25, 1e-12) != 0) return 6;
 
-  // Verify StringView nested vector values.
+  // Verify String nested vector values.
   if (assertEqual(gs.len, 2 as isize) != 0) return 7;
   if (assertTrue(gs.get(0).get(0).equals(sv("alpha" as u8*))) != 0) return 8;
   if (assertTrue(gs.get(0).get(1).equals(sv("beta" as u8*))) != 0) return 9;
@@ -172,8 +172,8 @@ export function test_nested_generic_containers_arena(): i32 {
   if (sI[1].get(0) != 99i64) return 25;
   if (assertNearF64(sF[1].get(0), 2.75, 1e-12) != 0) return 26;
 
-  // Verify HashMap<StringView, Vector<Vector<f64>>>.
-  let deep = new HashMap<StringView, Vector<Vector<f64>>>(4);
+  // Verify HashMap<String, Vector<Vector<f64>>>.
+  let deep = new HashMap<String, Vector<Vector<f64>>>(4);
   deep.put(sv("grid" as u8*), gf);
   let gotDeep = deep.get(sv("grid" as u8*));
   if (gotDeep == null) return 27;
@@ -220,9 +220,9 @@ export function test_nested_generic_containers_heap(): i32 {
   rf0.push(2.25);
   gf.push(rf0);
 
-  let gs = Vector<Vector<StringView>>.withHeap(4);
+  let gs = Vector<Vector<String>>.withHeap(4);
   gs.ownHeapElems();
-  let rs0 = Vector<StringView>.withHeap(4);
+  let rs0 = Vector<String>.withHeap(4);
   rs0.push(sv("one" as u8*));
   rs0.push(sv("two" as u8*));
   gs.push(rs0);

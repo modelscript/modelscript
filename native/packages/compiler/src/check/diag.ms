@@ -3,7 +3,7 @@
 import { alloc } from "@modelscript/std/mem/arena";
 import { printError } from "@modelscript/std/io";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { exit } from "@modelscript/std/sys";
 import { AstNode } from "../ir/ast";
 import {
@@ -40,13 +40,18 @@ import {
   TY_F32X4,
   TY_F64X2,
   TY_I32X4,
+  TY_NEWTYPE_BASE,
+  TY_STRUCT_BASE,
   TY_VOID,
+  NewtypeInfo,
+  StructInfo,
   unitBaseType,
   unitDim,
   unwrapNullable,
 } from "../ir/types";
+import { CheckContext } from "../ir/symbols";
 import { dimI, dimJ, dimK, dimL, dimM, dimN, dimT } from "../ir/units";
-import { diagErrorAtFileIdSpanSeverity, diagErrorCount } from "../diag";
+import { DIAG_FORMAT_TEXT, diagErrorAtFileIdSpanSeverity, diagErrorCount, diagFlushStructured, diagGetFormat } from "../diag";
 
 export enum CheckError {
   Unknown = 0,
@@ -179,9 +184,37 @@ function bufTypeName(b: ByteBuffer, ty: i32): void {
     b.writeView(`[${arrayLen(ty)}]`);
     return;
   }
-  if (isNewtypeId(ty)) { b.writeString("newtype" as u8*); return; }
+  if (isNewtypeId(ty)) {
+    let ctx = checkerDiag().activeCtx;
+    if (ctx != null) {
+      let ntPtr = ctx.findNewtypeById(ty - TY_NEWTYPE_BASE);
+      if (ntPtr != 0) {
+        let nt = ntPtr as NewtypeInfo;
+        if (nt.namePtr != 0 && nt.nameLen > 0) {
+          b.writeBytes(nt.namePtr as u8*, nt.nameLen as isize);
+          return;
+        }
+      }
+    }
+    b.writeString("newtype" as u8*);
+    return;
+  }
   if (isTypedPtr(ty)) { bufTypeName(b, ptrElemType(ty)); b.writeByte(42); return; } // '*'
-  if (isStructId(ty)) { b.writeString("struct" as u8*); return; }
+  if (isStructId(ty)) {
+    let ctx = checkerDiag().activeCtx;
+    if (ctx != null) {
+      let stPtr = ctx.findStructById(ty - TY_STRUCT_BASE);
+      if (stPtr != 0) {
+        let st = stPtr as StructInfo;
+        if (st.namePtr != 0 && st.nameLen > 0) {
+          b.writeBytes(st.namePtr as u8*, st.nameLen as isize);
+          return;
+        }
+      }
+    }
+    b.writeString("struct" as u8*);
+    return;
+  }
   b.writeString("unknown" as u8*);
 }
 
@@ -267,6 +300,12 @@ function emitEnglishError(b: ByteBuffer, node: AstNode, errCode: i32, expectedTy
     case CheckError.ArityMismatch: {
       b.writeString("Wrong argument count for" as u8*);
       bufQuotedName(b, node);
+      if (expectedTy != 0 || actualTy != 0) {
+        b.writeString(": expected " as u8*);
+        b.writeDecimalI32(expectedTy);
+        b.writeString(", got " as u8*);
+        b.writeDecimalI32(actualTy);
+      }
       return;
     }
     case CheckError.TypeMismatch: {
@@ -402,11 +441,13 @@ class CheckerDiagnostics {
   public accumulateErrors: bool;
   public locale: i32;
   public exitOnError: bool;
+  public activeCtx: CheckContext?;
 
   constructor() {
     this.accumulateErrors = false;
     this.locale = DiagnosticLocale.En;
     this.exitOnError = true;
+    this.activeCtx = null;
   }
 
   public reportErrorCode(node: AstNode, errCode: i32, expectedTy: i32, actualTy: i32): void {
@@ -426,11 +467,17 @@ class CheckerDiagnostics {
     }
 
     diagErrorAtFileIdSpanSeverity(node.fileId, ln, cl, node.endLine, node.endCol, severity, b.toView());
-    if (!this.accumulateErrors && this.exitOnError) exit(1);
+    if (!this.accumulateErrors && this.exitOnError) {
+      if (diagGetFormat() != DIAG_FORMAT_TEXT) diagFlushStructured();
+      exit(1);
+    }
   }
 
   public exitOnErrors(): void {
-    if (diagErrorCount() > 0 && this.exitOnError) exit(1);
+    if (diagErrorCount() > 0 && this.exitOnError) {
+      if (diagGetFormat() != DIAG_FORMAT_TEXT) diagFlushStructured();
+      exit(1);
+    }
   }
 }
 
@@ -442,9 +489,22 @@ function checkerDiag(): CheckerDiagnostics {
   return d;
 }
 
+export function setCheckDiagContext(ctx: CheckContext?): void {
+  checkerDiag().activeCtx = ctx;
+}
+
 export function setAccumulateErrors(v: i32): void {
   let d = checkerDiag();
   d.accumulateErrors = v != 0;
+}
+
+export function setCheckerExitOnError(v: bool): void {
+  let d = checkerDiag();
+  d.exitOnError = v;
+}
+
+export function getCheckerExitOnError(): bool {
+  return checkerDiag().exitOnError;
 }
 
 export function checkErrorCount(): i32 {
@@ -479,7 +539,7 @@ let gLevCurr: i32* = 0 as i32*;
 // Bounded Levenshtein distance between `a` and `b`.
 // Returns exact distance in [0..2], or 3 (> 2) when strings differ by more than 2 edits
 // or exceed the 64-byte identifier bound.
-export function editDistance(a: StringView, b: StringView): i32 {
+export function editDistance(a: String, b: String): i32 {
   let la = a.len as i32;
   let lb = b.len as i32;
   if (la < 0 || lb < 0) return LEV_MAX_DIST + 1;
@@ -526,7 +586,7 @@ export function editDistance(a: StringView, b: StringView): i32 {
   return res;
 }
 
-export function diagHintDidYouMean(candidate: StringView): void {
+export function diagHintDidYouMean(candidate: String): void {
   if (!candidate.isValid() || candidate.len <= 0) return;
   let out = `  help: did you mean '${candidate}'?\n`;
   printError(out.data as usize, out.len);

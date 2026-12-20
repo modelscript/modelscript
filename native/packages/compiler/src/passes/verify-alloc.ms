@@ -5,18 +5,18 @@
 // verifying that no `__stackAlloc(...)` pointer or `@local`/`@scoped` local directly escapes via
 // `return`, global variable assignment, or field assignment (excluding a type's own constructor).
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { diagErrorAtFileId } from "../diag";
 import { AstNode, DECL_FLAG_DECLARE, NodeKind } from "../ir/ast";
 
 class LocalTag {
-  name: StringView;
+  name: String;
   isStack: bool;
   isLocal: bool;
-  typeName: StringView;
+  typeName: String;
   next: LocalTag?;
 
-  constructor(name: StringView, isStack: bool, isLocal: bool, typeName: StringView, next: LocalTag?) {
+  constructor(name: String, isStack: bool, isLocal: bool, typeName: String, next: LocalTag?) {
     this.name = name;
     this.isStack = isStack;
     this.isLocal = isLocal;
@@ -26,20 +26,19 @@ class LocalTag {
 }
 
 class LocalTypeEntry {
-  name: StringView;
+  name: String;
   next: LocalTypeEntry?;
-  constructor(name: StringView, next: LocalTypeEntry?) {
+  constructor(name: String, next: LocalTypeEntry?) {
     this.name = name;
     this.next = next;
   }
 }
 
 function hasLocalAnn(head: AstNode?): bool {
-  let localSv = StringView.fromCString("local" as usize);
-  let scopedSv = StringView.fromCString("scoped" as usize);
+  let localSv = String.fromCString("local" as usize);
   let cur = head;
   while (cur != null) {
-    if (cur.kind == NodeKind.Annotation && (cur.hasName(localSv) || cur.hasName(scopedSv))) {
+    if (cur.kind == NodeKind.Annotation && cur.hasName(localSv)) {
       return true;
     }
     cur = cur.next;
@@ -47,7 +46,7 @@ function hasLocalAnn(head: AstNode?): bool {
   return false;
 }
 
-function isLocalTypeName(head: LocalTypeEntry?, name: StringView): bool {
+function isLocalTypeName(head: LocalTypeEntry?, name: String): bool {
   let cur = head;
   while (cur != null) {
     if (cur.name.equals(name)) return true;
@@ -56,7 +55,7 @@ function isLocalTypeName(head: LocalTypeEntry?, name: StringView): bool {
   return false;
 }
 
-function isGlobalName(prog: AstNode, name: StringView): bool {
+function isGlobalName(prog: AstNode, name: String): bool {
   let cur = prog.firstChild;
   while (cur != null) {
     if (cur.kind == NodeKind.GlobalLet && cur.hasName(name)) return true;
@@ -65,7 +64,7 @@ function isGlobalName(prog: AstNode, name: StringView): bool {
   return false;
 }
 
-function findLocalTag(head: LocalTag?, name: StringView): LocalTag? {
+function findLocalTag(head: LocalTag?, name: String): LocalTag? {
   let cur = head;
   while (cur != null) {
     if (cur.name.equals(name)) return cur;
@@ -77,18 +76,18 @@ function findLocalTag(head: LocalTag?, name: StringView): LocalTag? {
 function isStackAllocCall(expr: AstNode?): bool {
   if (expr == null || expr.kind != NodeKind.Call) return false;
   let cal = expr.left;
-  return cal != null && cal.kind == NodeKind.Ident && cal.hasName(StringView.fromCString("__stackAlloc" as usize));
+  return cal != null && cal.kind == NodeKind.Ident && cal.hasName(String.fromCString("__stackAlloc" as usize));
 }
 
-function isOwnCtor(fn: AstNode, typeName: StringView): bool {
+function isOwnCtor(fn: AstNode, typeName: String): bool {
   if (typeName.len <= 0) return false;
   let fnName = fn.nameView();
-  let suffix = StringView.fromCString("_constructor" as usize);
+  let suffix = String.fromCString("_constructor" as usize);
   if (fnName.len <= suffix.len || !fnName.endsWith(suffix)) return false;
   return fnName.slice(0, fnName.len - suffix.len).equals(typeName);
 }
 
-function reportStackEscape(node: AstNode, name: StringView, reason: StringView): void {
+function reportStackEscape(node: AstNode, name: String, reason: String): void {
   let mb = new ByteBuffer(128);
   mb.writeString("verify-alloc: stack/local value '" as u8*);
   mb.writeView(name);
@@ -121,7 +120,7 @@ function verifyStmt(
   if (k == NodeKind.Let) {
     let isStack = isStackAllocCall(stmt.right);
     let isLoc = false;
-    let tName = StringView.new(0, 0);
+    let tName = String.new(0, 0);
     let tn = stmt.typeNode;
     if (tn != null && tn.kind == NodeKind.TypeNamed && isLocalTypeName(localTypes, tn.nameView())) {
       isLoc = true;
@@ -148,7 +147,7 @@ function verifyStmt(
     if (ret != null && ret.kind == NodeKind.Ident) {
       let tag = findLocalTag(tags, ret.nameView());
       if (tag != null && (tag.isStack || (tag.isLocal && !isOwnCtor(fn, tag.typeName)))) {
-        reportStackEscape(stmt, tag.name, StringView.fromCString("return" as usize));
+        reportStackEscape(stmt, tag.name, String.fromCString("return" as usize));
       }
     }
     return tags;
@@ -160,9 +159,9 @@ function verifyStmt(
       if (tag != null && tag.isStack) {
         let lhs = ex.left;
         if (lhs != null && lhs.kind == NodeKind.Ident && isGlobalName(prog, lhs.nameView())) {
-          reportStackEscape(stmt, tag.name, StringView.fromCString("global store" as usize));
+          reportStackEscape(stmt, tag.name, String.fromCString("global store" as usize));
         } else if (lhs != null && lhs.kind == NodeKind.Member) {
-          reportStackEscape(stmt, tag.name, StringView.fromCString("field store" as usize));
+          reportStackEscape(stmt, tag.name, String.fromCString("field store" as usize));
         }
       }
     }
@@ -187,12 +186,12 @@ function verifyStmt(
 const SHADOW_STACK_WCSU_LIMIT: i32 = 262144;
 
 class BorrowTag {
-  viewName: StringView;
-  ownerName: StringView;
+  viewName: String;
+  ownerName: String;
   invalidated: bool;
   next: BorrowTag?;
 
-  constructor(viewName: StringView, ownerName: StringView, next: BorrowTag?) {
+  constructor(viewName: String, ownerName: String, next: BorrowTag?) {
     this.viewName = viewName;
     this.ownerName = ownerName;
     this.invalidated = false;
@@ -200,21 +199,21 @@ class BorrowTag {
   }
 }
 
-function isViewMethodName(m: StringView): bool {
-  return m.equals(StringView.fromCString("asView" as usize)) ||
-    m.equals(StringView.fromCString("toView" as usize)) ||
-    m.equals(StringView.fromCString("asSlice" as usize));
+function isViewMethodName(m: String): bool {
+  return m.equals(String.fromCString("asView" as usize)) ||
+    m.equals(String.fromCString("toView" as usize)) ||
+    m.equals(String.fromCString("asSlice" as usize));
 }
 
-function isMutatingContainerMethod(m: StringView): bool {
-  return m.equals(StringView.fromCString("push" as usize)) ||
-    m.equals(StringView.fromCString("clear" as usize)) ||
-    m.equals(StringView.fromCString("resize" as usize)) ||
-    m.equals(StringView.fromCString("reserve" as usize)) ||
-    m.equals(StringView.fromCString("append" as usize));
+function isMutatingContainerMethod(m: String): bool {
+  return m.equals(String.fromCString("push" as usize)) ||
+    m.equals(String.fromCString("clear" as usize)) ||
+    m.equals(String.fromCString("resize" as usize)) ||
+    m.equals(String.fromCString("reserve" as usize)) ||
+    m.equals(String.fromCString("append" as usize));
 }
 
-function invalidateBorrowsOf(head: BorrowTag?, ownerName: StringView): void {
+function invalidateBorrowsOf(head: BorrowTag?, ownerName: String): void {
   let cur = head;
   while (cur != null) {
     if (cur.ownerName.equals(ownerName)) cur.invalidated = true;
@@ -222,7 +221,7 @@ function invalidateBorrowsOf(head: BorrowTag?, ownerName: StringView): void {
   }
 }
 
-function resetBorrowView(head: BorrowTag?, viewName: StringView): void {
+function resetBorrowView(head: BorrowTag?, viewName: String): void {
   let cur = head;
   while (cur != null) {
     if (cur.viewName.equals(viewName)) cur.invalidated = false;
@@ -338,14 +337,14 @@ function sumDirectStackBytes(node: AstNode?, depth: i32): i32 {
 }
 
 class FnStackEntry {
-  name: StringView;
+  name: String;
   directBytes: i32;
   wcsuBytes: i32;
   state: i32; // 0 = unvisited, 1 = visiting (cycle), 2 = done
   fnNode: AstNode;
   next: FnStackEntry?;
 
-  constructor(name: StringView, directBytes: i32, fnNode: AstNode, next: FnStackEntry?) {
+  constructor(name: String, directBytes: i32, fnNode: AstNode, next: FnStackEntry?) {
     this.name = name;
     this.directBytes = directBytes;
     this.wcsuBytes = directBytes;
@@ -355,7 +354,7 @@ class FnStackEntry {
   }
 }
 
-function findFnStackEntry(head: FnStackEntry?, name: StringView): FnStackEntry? {
+function findFnStackEntry(head: FnStackEntry?, name: String): FnStackEntry? {
   let cur = head;
   while (cur != null) {
     if (cur.name.equals(name)) return cur;

@@ -5,7 +5,7 @@ import { binarySearch, reverseSlice, sortSlice } from "@modelscript/std/coll/sor
 import { Deque } from "@modelscript/std/coll/deque";
 import { HashMap } from "@modelscript/std/coll/hash-map";
 import { HashSet } from "@modelscript/std/coll/hash-set";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { assertEqual, assertFalse, assertTrue } from "@modelscript/std/test/assert";
 
 export function test_vector_extended(): i32 {
@@ -55,15 +55,15 @@ export function test_int_map(): i32 {
 
 export function test_string_map(): i32 {
   arenaInit(16);
-  let m = new HashMap<StringView, i32>(4);
-  let a: StringView = StringView.fromCString("alpha" as usize);
-  let b: StringView = StringView.fromCString("beta" as usize);
+  let m = new HashMap<String, i32>(4);
+  let a: String = String.fromCString("alpha" as usize);
+  let b: String = String.fromCString("beta" as usize);
   m.put(a, 1);
   m.put(b, 2);
-  for (let i = 0; i < 50; i += 1) m.put(StringView.new(("k" as usize) + 0, 1), i);
+  for (let i = 0; i < 50; i += 1) m.put(String.new(("k" as usize) + 0, 1), i);
   if (assertEqual(m.get(a) ?? 0, 1) != 0) return 1;
-  if (assertEqual(m.getOr(StringView.fromCString("beta" as usize), 0), 2) != 0) return 2;
-  if (assertFalse(m.contains(StringView.fromCString("gamma" as usize))) != 0) return 3;
+  if (assertEqual(m.getOr(String.fromCString("beta" as usize), 0), 2) != 0) return 2;
+  if (assertFalse(m.contains(String.fromCString("gamma" as usize))) != 0) return 3;
   if (assertEqual(m.len, 3) != 0) return 4;
   return 0;
 }
@@ -101,11 +101,11 @@ export function test_sets(): i32 {
   if (assertEqual(ints.len(), 2 as isize) != 0) return 3;
   if (assertTrue(ints.remove(5 as i64)) != 0) return 4;
   if (assertFalse(ints.contains(5 as i64)) != 0) return 5;
-  let words = new HashSet<StringView>(4);
-  if (assertTrue(words.add(StringView.fromCString("alpha" as usize))) != 0) return 6;
-  if (assertFalse(words.add(StringView.fromCString("alpha" as usize))) != 0) return 7;
-  if (assertTrue(words.contains(StringView.fromCString("alpha" as usize))) != 0) return 8;
-  if (assertFalse(words.contains(StringView.fromCString("beta" as usize))) != 0) return 9;
+  let words = new HashSet<String>(4);
+  if (assertTrue(words.add(String.fromCString("alpha" as usize))) != 0) return 6;
+  if (assertFalse(words.add(String.fromCString("alpha" as usize))) != 0) return 7;
+  if (assertTrue(words.contains(String.fromCString("alpha" as usize))) != 0) return 8;
+  if (assertFalse(words.contains(String.fromCString("beta" as usize))) != 0) return 9;
   return 0;
 }
 
@@ -124,12 +124,12 @@ struct PointKey {
 
 export function test_generic_hash_map_and_set(): i32 {
   arenaInit(16);
-  let sm: HashMap<StringView, i32> = new HashMap<StringView, i32>(4);
-  let k1: StringView = StringView.fromCString("one" as usize);
-  let k2: StringView = StringView.fromCString("two" as usize);
+  let sm: HashMap<String, i32> = new HashMap<String, i32>(4);
+  let k1: String = String.fromCString("one" as usize);
+  let k2: String = String.fromCString("two" as usize);
   sm.put(k1, 1);
   sm.put(k2, 2);
-  if (assertEqual(sm.getOr(StringView.fromCString("one" as usize), 0), 1) != 0) return 1;
+  if (assertEqual(sm.getOr(String.fromCString("one" as usize), 0), 1) != 0) return 1;
   if (assertEqual(sm.get(k2) ?? 0, 2) != 0) return 2;
   if (assertTrue(sm.remove(k1)) != 0) return 3;
   if (assertFalse(sm.contains(k1)) != 0) return 4;

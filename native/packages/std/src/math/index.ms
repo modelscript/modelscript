@@ -77,6 +77,7 @@ export {
   rosenbrock23Step,
   rosenbrock23Integrate,
 } from "./ode";
+export { tsit5Step, tsit5Integrate, sdirk2Step, sdirk2Integrate } from "./ode-ext";
 export { IterativeSolveResult, CsrMatrix, CooBuilder, spmv, solveCg, solveBiCgStab } from "./sparse";
 export { SplitMix64, Rng } from "./random";
 export { Complex } from "./complex";
@@ -120,6 +121,13 @@ export {
   lbfgsMinimize,
 } from "./opt";
 export {
+  SimplexStatus,
+  SimplexResult,
+  simplexSolveLP,
+  nsga2NonDominatedSort,
+  nsga2CrowdingDistance,
+} from "./opt-ext";
+export {
   erf,
   erfc,
   lgamma,
@@ -158,3 +166,47 @@ export {
   twoSampleWelchTTest,
   chiSquareGofTest,
 } from "./dist";
+export {
+  EftPair,
+  twoSum,
+  twoProd,
+  roundDown,
+  roundUp,
+  IntervalF64,
+  Zonotope,
+  MonomialBasis,
+  TaylorModel,
+  certifyPsdInterval,
+  solveLyapunovMatrix,
+  stlRobustnessAlways,
+  stlRobustnessEventually,
+  stlRobustnessUntil,
+} from "./reach";
+export {
+  PhiloxKey,
+  Philox4x32Out,
+  philox4x32_10,
+  philoxSplit,
+  philoxUniformF64,
+  philoxBoxMuller,
+  sobolSample1D,
+  sobolSampleND,
+  UqSummary,
+  uqMeanVar,
+  uqSobolFirstOrder,
+  uqSobolTotalEffect,
+  utPropagate,
+  PCE_HERMITE,
+  PCE_LEGENDRE,
+  evalOrthonormalPoly1D,
+  PceSurrogate,
+  PBox,
+  kushnerDynkinFailureBound,
+} from "./uq";
+export {
+  ukfPredict,
+  ukfUpdate,
+  particleFilterNormalizeWeights,
+  particleFilterEss,
+  particleFilterResampleSystematic,
+} from "./uq-ext";

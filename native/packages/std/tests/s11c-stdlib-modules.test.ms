@@ -4,7 +4,7 @@ import { ErrorKind } from "@modelscript/std/core/error";
 import { alloc } from "@modelscript/std/mem/arena";
 import { fillBytes } from "@modelscript/std/mem/bytes";
 import { Vector } from "@modelscript/std/coll/vector";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import {
   Sha256,
   constantTimeEqual,
@@ -26,8 +26,8 @@ import {
   statusReason,
 } from "@modelscript/std/http";
 
-function sv(cstr: u8*): StringView {
-  return StringView.fromCString(cstr as usize);
+function sv(cstr: u8*): String {
+  return String.fromCString(cstr as usize);
 }
 
 export function test_sha256_nist_vectors(): i32 {
@@ -104,7 +104,7 @@ export function test_hmac_sha256_vectors(): i32 {
   let longKey = alloc(131) as u8*;
   fillBytes(longKey as usize, 0xaau8, 131);
   let msg6 = sv("Test Using Larger Than Block-Size Key - Hash Key First" as u8*);
-  let mac6Hex = hmacSha256Hex(StringView.fromBytes(longKey, 131), msg6);
+  let mac6Hex = hmacSha256Hex(String.fromBytes(longKey, 131), msg6);
   if (!mac6Hex.equals(sv("60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54" as u8*))) {
     return 3;
   }
@@ -121,7 +121,7 @@ export function test_cli_parser(): i32 {
   parser.addSubcommand(sv("serve" as u8*));
   parser.addSubcommand(sv("build" as u8*));
 
-  let args = new Vector<StringView>(16);
+  let args = new Vector<String>(16);
   args.push(sv("serve" as u8*));
   args.push(sv("-v" as u8*));
   args.push(sv("--port=9090" as u8*));
@@ -144,7 +144,7 @@ export function test_cli_parser(): i32 {
   if (!res.positionals.get(1).equals(sv("extra.ms" as u8*))) return 11;
 
   // Defaults + --flag val + -p val
-  let args2 = new Vector<StringView>(8);
+  let args2 = new Vector<String>(8);
   args2.push(sv("-p" as u8*));
   args2.push(sv("3000" as u8*));
   args2.push(sv("build" as u8*));
@@ -155,7 +155,7 @@ export function test_cli_parser(): i32 {
   if (res2.hasFlag(sv("host" as u8*))) return 16;
 
   // Long flag with separate value (--port 4000 --host example.org)
-  let args3 = new Vector<StringView>(8);
+  let args3 = new Vector<String>(8);
   args3.push(sv("--port" as u8*));
   args3.push(sv("4000" as u8*));
   args3.push(sv("--host" as u8*));
@@ -175,7 +175,7 @@ export function test_cli_errors(): i32 {
   parser.addStr(sv("out" as u8*), sv("o" as u8*), sv("" as u8*));
 
   let gotUnknown = false;
-  let a1 = new Vector<StringView>(4);
+  let a1 = new Vector<String>(4);
   a1.push(sv("--nope" as u8*));
   parser.parse(a1) catch (e) {
     if (e.kind == (ErrorKind.InvalidInput as i32)) gotUnknown = true;
@@ -183,7 +183,7 @@ export function test_cli_errors(): i32 {
   if (!gotUnknown) return 1;
 
   let gotBadInt = false;
-  let a2 = new Vector<StringView>(4);
+  let a2 = new Vector<String>(4);
   a2.push(sv("--count=abc" as u8*));
   parser.parse(a2) catch (e) {
     if (e.kind == (ErrorKind.InvalidInput as i32)) gotBadInt = true;
@@ -191,7 +191,7 @@ export function test_cli_errors(): i32 {
   if (!gotBadInt) return 2;
 
   let gotMissing = false;
-  let a3 = new Vector<StringView>(4);
+  let a3 = new Vector<String>(4);
   a3.push(sv("-o" as u8*));
   parser.parse(a3) catch (e) {
     if (e.kind == (ErrorKind.InvalidInput as i32)) gotMissing = true;
@@ -243,8 +243,8 @@ export function test_http_request_and_response(): i32 {
   let emptyHeaders = new Vector<HttpHeader>(2);
   let autoRes = HttpResponse {
     statusCode: 200,
-    reason: StringView.new(0, 0),
-    version: StringView.new(0, 0),
+    reason: String.new(0, 0),
+    version: String.new(0, 0),
     headers: emptyHeaders,
     body: sv("ok" as u8*),
   };

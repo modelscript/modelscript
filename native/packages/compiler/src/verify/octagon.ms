@@ -3,7 +3,7 @@
 // Ported from packages/compiler/std/verify/octagon.ms for native stage0-compatible compilation.
 import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { FarkasTerm, verifyOctFarkasCert } from "./cert";
 
 export const OCT_INF: i32 = 1000000000;
@@ -31,6 +31,7 @@ export class Octagon {
   hypC: i32*;
   hypCount: i32;
   conflictNode: i32;
+  lastSlack: i32;
   varPtrs: usize*;
   varLens: i32*;
 
@@ -48,6 +49,7 @@ export class Octagon {
     this.hypC = alloc((MAX_OCT_HYPS * 4) as usize) as i32*;
     this.hypCount = 0;
     this.conflictNode = -1;
+    this.lastSlack = 0;
     this.varPtrs = alloc((nv * 8) as usize) as usize*;
     this.varLens = alloc((nv * 4) as usize) as i32*;
     let m: i32* = this.mat;
@@ -103,7 +105,7 @@ export class Octagon {
     }
   }
 
-  findVar(name: StringView): i32 {
+  findVar(name: String): i32 {
     let i: i32 = 0;
     while (i < this.varCount) {
       if (bytesSliceEqual(this.varPtrs[i], this.varLens[i] as usize, name.data as usize, name.len as usize)) {
@@ -114,7 +116,7 @@ export class Octagon {
     return -1;
   }
 
-  internVar(name: StringView): i32 {
+  internVar(name: String): i32 {
     let existing = this.findVar(name);
     if (existing >= 0) return existing;
     if (this.varCount >= this.numVars) return -1;
@@ -398,6 +400,7 @@ export class Octagon {
       let terms = this.traceFarkasEdge(this.conflictNode, this.conflictNode, initMult, null, slackOut, okOut, 0);
       if (okOut[0] != 0 && terms != null) {
         if (verifyOctFarkasCert(this.hypI, this.hypJ, this.hypC, this.hypCount, this.varCount, terms, slackOut[0], rhsOut)) {
+          this.lastSlack = slackOut[0];
           return terms;
         }
       }
@@ -415,7 +418,7 @@ export class Octagon {
     while (i < this.varCount) {
       res.varPtrs[i] = this.varPtrs[i];
       res.varLens[i] = this.varLens[i];
-      map[i] = other.findVar(StringView.new(this.varPtrs[i], this.varLens[i] as isize));
+      map[i] = other.findVar(String.new(this.varPtrs[i], this.varLens[i] as isize));
       i += 1;
     }
     let d = this.dim;
@@ -466,10 +469,10 @@ export class Octagon {
     let pm: i32* = this.mat;
     let i: i32 = 0;
     while (i < this.varCount) {
-      let oi = next.findVar(StringView.new(this.varPtrs[i], this.varLens[i] as isize));
+      let oi = next.findVar(String.new(this.varPtrs[i], this.varLens[i] as isize));
       let j: i32 = 0;
       while (j < this.varCount) {
-        let oj = next.findVar(StringView.new(this.varPtrs[j], this.varLens[j] as isize));
+        let oj = next.findVar(String.new(this.varPtrs[j], this.varLens[j] as isize));
         let s1: i32 = 0;
         while (s1 < 2) {
           let s2: i32 = 0;

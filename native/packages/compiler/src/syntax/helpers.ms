@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
 import { alloc, scratchAlloc } from "@modelscript/std/mem/arena";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { AstNode } from "../ir/ast";
 import { CST_ERROR, CstArena, CstNode } from "../parse/cst";
 import { cstIsNamedRule } from "../../gen/cst-kinds";
@@ -495,7 +495,7 @@ function decodeEscapes(src: usize, len: i32, outLenPtr: i32*): usize {
 
 export function setNormalizedTypeName(n: AstNode, p: usize, len: i32): void {
   if (len > 0 && ((p as u8*)[0] as i32) >= 0x80) {
-    let s = StringView.new(p, len as isize);
+    let s = String.new(p, len as isize);
     if (s == "ص٣٢" || s == "صحيح٣٢") { n.namePtr = "i32" as usize; n.nameLen = 3; return; }
     if (s == "ص٦٤" || s == "صحيح٦٤") { n.namePtr = "i64" as usize; n.nameLen = 3; return; }
     if (s == "ع٣٢" || s == "عشري٣٢") { n.namePtr = "f32" as usize; n.nameLen = 3; return; }

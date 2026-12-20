@@ -1,6 +1,15 @@
-#!/usr/bin/env node
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// `msc` launcher: runs the self-hosted compiler (dist/msc.wasm) via the native host ABI.
-import { runWasmFile } from "../../../tools/host/run-wasm.mjs";
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Native-first `msc` launcher: prefers up-to-date `dist/msc_native`, falling back to `dist/msc.wasm`.
+set -eu
 
-process.exit(await runWasmFile(new URL("../../../dist/msc.wasm", import.meta.url), process.argv.slice(2)));
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+NATIVE_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../../.." && pwd -P)
+NATIVE_BIN="$NATIVE_ROOT/dist/msc_native"
+WASM_BIN="$NATIVE_ROOT/dist/msc.wasm"
+
+if [ -z "${MSC_USE_WASM:-}" ] && [ -x "$NATIVE_BIN" ] && { [ ! -e "$WASM_BIN" ] || [ ! "$WASM_BIN" -nt "$NATIVE_BIN" ]; }; then
+  exec "$NATIVE_BIN" "$@"
+fi
+
+exec node "$NATIVE_ROOT/tools/host/run-wasm.mjs" "$WASM_BIN" "$@"

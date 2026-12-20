@@ -11,7 +11,7 @@
 //
 // Zero backtracking (guaranteed O(n * m) matching), zero GC, zero manual scratch management.
 import { Error, ErrorKind } from "@modelscript/std/core/error";
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { Vector } from "@modelscript/std/coll/vector";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
@@ -411,55 +411,48 @@ export class Regex {
   private states: Vector<NfaState>;
   private classes: Vector<CharClass>;
   private startState: i32;
-  private curr: i32*;
-  private currLen: i32;
-  private next: i32*;
-  private nextLen: i32;
-  private seen: i32*;
-  private stack: i32*;
-  private gen: i32;
 
   constructor(states: Vector<NfaState>, classes: Vector<CharClass>, startState: i32) {
     this.states = states;
     this.classes = classes;
     this.startState = startState;
-    let n = states.len;
-    let bytes = (n if n > 0 else 1) * 4;
-    this.curr = alloc(bytes) as i32*;
-    this.currLen = 0;
-    this.next = alloc(bytes) as i32*;
-    this.nextLen = 0;
-    this.seen = alloc(bytes) as i32*;
-    this.stack = alloc(bytes * 2) as i32*;
-    this.gen = 0;
   }
 
-  private addEpsilon(list: i32*, listLen: i32, stateIdx: i32, pos: isize, textLen: isize): i32 {
+  private addEpsilon(
+    list: i32*,
+    listLen: i32,
+    stateIdx: i32,
+    pos: isize,
+    textLen: isize,
+    seen: i32*,
+    stack: i32*,
+    gen: i32
+  ): i32 {
     if (stateIdx < 0) return listLen;
     let outLen = listLen;
     let sp = 0;
-    this.stack[sp] = stateIdx;
+    stack[sp] = stateIdx;
     sp += 1;
     while (sp > 0) {
       sp -= 1;
-      let sIdx = this.stack[sp];
+      let sIdx = stack[sp];
       if (sIdx < 0) continue;
-      if (this.seen[sIdx] == this.gen) continue;
-      this.seen[sIdx] = this.gen;
+      if (seen[sIdx] == gen) continue;
+      seen[sIdx] = gen;
       let st = this.states.getUnchecked(sIdx as isize);
       if (st.op == OP_SPLIT) {
-        this.stack[sp] = st.out1;
+        stack[sp] = st.out1;
         sp += 1;
-        this.stack[sp] = st.out;
+        stack[sp] = st.out;
         sp += 1;
       } else if (st.op == OP_BOL) {
         if (pos == 0) {
-          this.stack[sp] = st.out;
+          stack[sp] = st.out;
           sp += 1;
         }
       } else if (st.op == OP_EOL) {
         if (pos == textLen) {
-          this.stack[sp] = st.out;
+          stack[sp] = st.out;
           sp += 1;
         }
       } else {
@@ -478,22 +471,34 @@ export class Regex {
     return false;
   }
 
-  // Attempts to match starting at `startPos`. Returns the end byte index of the longest match, or -1.
+  // Attempts to match starting at `startPos`. Thread-safe & zero persistent allocation.
+  // Returns the end byte index of the longest match, or -1.
+  @alloc(ManualScratch)
   findEnd(text: String, startPos: isize): i32 {
     let textLen = text.len;
     if (startPos < 0 || startPos > textLen) return -1;
-    this.gen += 1;
-    this.currLen = this.addEpsilon(this.curr, 0, this.startState, startPos, textLen);
+    let n = this.states.len;
+    let cnt = n if n > 0 else 1;
+    let bytes = (cnt as usize) * 4;
+    let mark = scratchMark();
+    let curr = scratchAlloc(bytes) as i32*;
+    let next = scratchAlloc(bytes) as i32*;
+    let seen = scratchAlloc(bytes) as i32*;
+    let stack = scratchAlloc(bytes * 2) as i32*;
+    for (let zi = 0; zi < cnt; zi += 1) seen[zi] = 0;
+    let gen: i32 = 1;
+
+    let currLen = this.addEpsilon(curr, 0, this.startState, startPos, textLen, seen, stack, gen);
     let lastMatch: i32 = -1;
-    if (this.hasMatchState(this.curr, this.currLen)) lastMatch = startPos as i32;
+    if (this.hasMatchState(curr, currLen)) lastMatch = startPos as i32;
 
     let pos = startPos;
-    while (pos < textLen && this.currLen > 0) {
+    while (pos < textLen && currLen > 0) {
       let byte = text.data[pos] as i32;
-      this.gen += 1;
+      gen += 1;
       let nextLen = 0;
-      for (let i = 0; i < this.currLen; i += 1) {
-        let sIdx = this.curr[i];
+      for (let i = 0; i < currLen; i += 1) {
+        let sIdx = curr[i];
         let st = this.states.getUnchecked(sIdx as isize);
         let matched = false;
         if (st.op == OP_LITERAL) {
@@ -504,16 +509,17 @@ export class Regex {
           matched = classContains(this.classes.getUnchecked(st.val as isize), byte);
         }
         if (matched) {
-          nextLen = this.addEpsilon(this.next, nextLen, st.out, pos + 1, textLen);
+          nextLen = this.addEpsilon(next, nextLen, st.out, pos + 1, textLen, seen, stack, gen);
         }
       }
-      let tmp = this.curr;
-      this.curr = this.next;
-      this.next = tmp;
-      this.currLen = nextLen;
+      let tmp = curr;
+      curr = next;
+      next = tmp;
+      currLen = nextLen;
       pos += 1;
-      if (this.hasMatchState(this.curr, this.currLen)) lastMatch = pos as i32;
+      if (this.hasMatchState(curr, currLen)) lastMatch = pos as i32;
     }
+    scratchReset(mark);
     return lastMatch;
   }
 

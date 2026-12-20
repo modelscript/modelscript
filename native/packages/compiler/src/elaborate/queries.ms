@@ -2,7 +2,7 @@
 // Elaboration for path expressions, graph queries, and comprehensions.
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind, appendChild, makeIdent, makeIdentView, makeInt, makeLet, makeLetView, newNode } from "../ir/ast";
 import {
   TK_AMP,
@@ -55,8 +55,8 @@ class QueryClauseRev {
 }
 
 class FusedQueryStage {
-  varName: StringView;
-  tmpName: StringView;
+  varName: String;
+  tmpName: String;
   condExpr: AstNode?;
   selectExpr: AstNode?;
   letHead: AstNode?;
@@ -91,19 +91,19 @@ function isFusibleCompNode(c: AstNode?, allowLimit: bool): bool {
 function qIsSliceTypeNode(tn: AstNode?): bool {
   if (tn == null || tn.kind != NodeKind.TypeNamed) return false;
   let nv = tn.nameView();
-  return nv.equals(StringView.fromCString("Slice" as usize)) || nv.startsWith(StringView.fromCString("Slice__" as usize));
+  return nv.equals(String.fromCString("Slice" as usize)) || nv.startsWith(String.fromCString("Slice__" as usize));
 }
 
 function qPtrFromSliceType(tn: AstNode?, line: i32, col: i32): AstNode {
   if (tn != null) {
     let fc = tn.firstChild;
-    if (tn.hasName(StringView.fromCString("Slice" as usize)) && fc != null) {
+    if (tn.hasName(String.fromCString("Slice" as usize)) && fc != null) {
       let pt = newNode(NodeKind.TypeNamed, line, col);
-      pt.setNameView(StringView.fromCString("ptr" as usize));
+      pt.setNameView(String.fromCString("ptr" as usize));
       appendChild(pt, cloneAstSubstIdent(fc, 0, 0, 0, 0));
       return pt;
     }
-    if (tn.nameView().equals(StringView.fromCString("Slice__f64" as usize))) {
+    if (tn.nameView().equals(String.fromCString("Slice__f64" as usize))) {
       return makeElabPtrType(true, line, col);
     }
   }
@@ -113,14 +113,14 @@ function qPtrFromSliceType(tn: AstNode?, line: i32, col: i32): AstNode {
 function qIsFloatContainerType(tn: AstNode?): bool {
   if (tn == null || tn.kind != NodeKind.TypeNamed) return false;
   let nv = tn.nameView();
-  if (nv.equals(StringView.fromCString("Slice__f64" as usize))) return true;
-  if (nv.equals(StringView.fromCString("ptr" as usize)) || nv.equals(StringView.fromCString("Slice" as usize))) {
+  if (nv.equals(String.fromCString("Slice__f64" as usize))) return true;
+  if (nv.equals(String.fromCString("ptr" as usize)) || nv.equals(String.fromCString("Slice" as usize))) {
     return isElabF64TypeNode(tn.firstChild);
   }
   return false;
 }
 
-function qSubstStageExpr(expr: AstNode?, oldName: StringView, newName: StringView): AstNode? {
+function qSubstStageExpr(expr: AstNode?, oldName: String, newName: String): AstNode? {
   if (expr == null) return null;
   if (oldName.isEmpty() || newName.isEmpty()) return expr;
   return cloneAstSubstIdent(expr, oldName.data as usize, oldName.len as i32, newName.data as usize, newName.len as i32);
@@ -160,8 +160,8 @@ export extend Elaborator {
   lowerExprPathRec(n: AstNode, hoistBlk: AstNode?): bool {
     let k = n.kind;
     this.lowerExprInStmt(n.left, hoistBlk);
-    let qrName = StringView.fromCString("qgraphReach" as usize);
-    let qiName = StringView.fromCString("qgraphIn" as usize);
+    let qrName = String.fromCString("qgraphReach" as usize);
+    let qiName = String.fromCString("qgraphIn" as usize);
     let hasFn = hasFnByName(this.prog, qrName) if k == NodeKind.PathRec else hasFnByName(this.prog, qiName);
     let baseNode = n.left;
     if (hasFn && baseNode != null) {
@@ -224,7 +224,7 @@ export extend Elaborator {
       if (isFusibleQueryNode(cur, isOuter)) {
         let st = new FusedQueryStage();
         st.varName = cur.nameView();
-        st.tmpName = StringView.new(0, 0);
+        st.tmpName = String.new(0, 0);
         st.selectExpr = cur.right;
         st.condExpr = null;
         st.letHead = null;
@@ -237,7 +237,7 @@ export extend Elaborator {
       } else if (isFusibleCompNode(cur, isOuter)) {
         let st = new FusedQueryStage();
         st.varName = cur.nameView();
-        st.tmpName = StringView.new(0, 0);
+        st.tmpName = String.new(0, 0);
         st.selectExpr = cur.left;
         st.condExpr = cur.extra;
         st.letHead = null;
@@ -253,12 +253,12 @@ export extend Elaborator {
         cur.right != null &&
         cur.right.kind != NodeKind.Ident &&
         isFilterPredExpr(cur.right) &&
-        this.findElabLocal(StringView.fromCString("it" as usize)) == null
+        this.findElabLocal(String.fromCString("it" as usize)) == null
       ) {
-        let itName = StringView.fromCString("it" as usize);
+        let itName = String.fromCString("it" as usize);
         let st = new FusedQueryStage();
         st.varName = itName;
-        st.tmpName = StringView.new(0, 0);
+        st.tmpName = String.new(0, 0);
         st.selectExpr = makeIdentView(itName, cur.line, cur.col);
         st.condExpr = cur.right;
         st.letHead = null;
@@ -294,7 +294,7 @@ export extend Elaborator {
     // Check that we know how to iterate srcExpr before committing to fused codegen
     let srcMode = 0; // 1=Range, 2=ArrayLit, 3=ElabBuf(_qbf/_cbf), 4=LocalArrLen, 5=Slice
     let srcArrLen = 0;
-    let srcCntName = StringView.new(0, 0);
+    let srcCntName = String.new(0, 0);
     let srcTyNode: AstNode? = null;
     if (srcExpr.kind == NodeKind.Range) {
       srcMode = 1;
@@ -400,11 +400,11 @@ export extend Elaborator {
     } else {
       let memData = newNode(NodeKind.Member, line, col);
       memData.left = srcExpr;
-      memData.setNameView(StringView.fromCString("data" as usize));
+      memData.setNameView(String.fromCString("data" as usize));
       appendChild(hoistBlk, makeElabLetView(srcPtrName, qPtrFromSliceType(srcTyNode, line, col), memData, line, col));
       let memLen = newNode(NodeKind.Member, line, col);
       memLen.left = cloneAstSubstIdent(srcExpr, 0, 0, 0, 0);
-      memLen.setNameView(StringView.fromCString("len" as usize));
+      memLen.setNameView(String.fromCString("len" as usize));
       appendChild(hoistBlk, makeLetView(srcLenName, makeElabCast(memLen, makeElabI32Type(line, col), line, col), line, col));
       let safeCnt = newNode(NodeKind.Ternary, line, col);
       safeCnt.left = makeElabBin(TK_GT, makeIdentView(srcLenName, line, col), makeInt(0, line, col), line, col);
@@ -466,10 +466,10 @@ export extend Elaborator {
   buildFusedStageStmt(
     stage: FusedQueryStage,
     prevSelect: AstNode?,
-    bufName: StringView,
-    idxName: StringView,
+    bufName: String,
+    idxName: String,
     hasLimit: bool,
-    limName: StringView,
+    limName: String,
     line: i32,
     col: i32
   ): AstNode {
@@ -532,7 +532,7 @@ export extend Elaborator {
           nl.right != null &&
           nl.right.kind != NodeKind.Ident &&
           isFilterPredExpr(nl.right) &&
-          this.findElabLocal(StringView.fromCString("it" as usize)) == null
+          this.findElabLocal(String.fromCString("it" as usize)) == null
         )
       )
     ) {
@@ -778,7 +778,7 @@ export extend Elaborator {
 
         // Collect grouped rows into _qbf_N
         let giName = makeElabTempName('g', 'i', 't', tid);
-        let groupVar = StringView.new(groupVarPtr, groupVarLen as isize);
+        let groupVar = String.new(groupVarPtr, groupVarLen as isize);
         let selSub = cloneAstSubstGroup(nr, groupVar, makeElabIdx(gkName, makeIdentView(giName, n.line, n.col), n.line, n.col), makeElabIdx(gcName, makeIdentView(giName, n.line, n.col), n.line, n.col), makeElabIdx(gsName, makeIdentView(giName, n.line, n.col), n.line, n.col), makeElabIdx(gmnName, makeIdentView(giName, n.line, n.col), n.line, n.col), makeElabIdx(gmxName, makeIdentView(giName, n.line, n.col), n.line, n.col)) if groupVarPtr != 0 else nr;
         let colBlk = newNode(NodeKind.Block, n.line, n.col);
         appendChild(colBlk, makeElabExprStmt(makeElabAssign(TK_EQ, makeElabIdx(bufName, makeIdentView(idxName, n.line, n.col), n.line, n.col), selSub, n.line, n.col), n.line, n.col));

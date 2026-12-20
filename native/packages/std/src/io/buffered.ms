@@ -3,7 +3,7 @@
 import { copyBytes, moveBytes } from "@modelscript/std/mem/bytes";
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { InputStream, OutputStream } from "@modelscript/std/io/stream";
 
 export class BufferedInputStream implements InputStream {
@@ -56,7 +56,7 @@ export class BufferedInputStream implements InputStream {
   }
 
   // Reads up to the next `\n` (stripped, along with optional `\r`), returning `null` at EOF.
-  readLine(): StringView? throws Error {
+  readLine(): String? throws Error {
     let out = new ByteBuffer(64);
     let sawAny = false;
     while (true) {

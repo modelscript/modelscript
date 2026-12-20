@@ -15,12 +15,10 @@ const JUMP_3: u64 = 0x39abdc4529b1661cu64;
 // Exact IEEE-754 power of two: 2^-53 = 1.0 / 9007199254740992.0.
 const INV_2_53: f64 = 1.0 / 9007199254740992.0;
 
-@no_alloc
 function rotl64(x: u64, k: u64): u64 {
   return (x << k) | (x >> (64u64 - k));
 }
 
-@no_alloc
 function splitMix64Mix(z0: u64): u64 {
   let z = (z0 ^ (z0 >> 30u64)) * SM_MUL1;
   z = (z ^ (z >> 27u64)) * SM_MUL2;
@@ -31,12 +29,10 @@ function splitMix64Mix(z0: u64): u64 {
 export struct SplitMix64 {
   state: u64;
 
-  @no_alloc
   static fromSeed(seed: u64): SplitMix64 {
     return SplitMix64 { state: seed };
   }
 
-  @no_alloc
   nextU64(): u64 {
     this.state = this.state + SM_GAMMA;
     return splitMix64Mix(this.state);
@@ -44,7 +40,7 @@ export struct SplitMix64 {
 }
 
 // Xoshiro256** deterministic PRNG with Marsaglia polar normal cache.
-// All sampling, shuffling, and jump methods are `@no_alloc`.
+// All sampling, shuffling, and jump methods are `@effects(no_alloc)`.
 export class Rng {
   s0: u64;
   s1: u64;
@@ -72,7 +68,6 @@ export class Rng {
     return new Rng(s0, s1, s2, s3);
   }
 
-  @no_alloc
   nextU64(): u64 {
     let result = rotl64(this.s1 * 5u64, 7u64) * 9u64;
     let t = this.s1 << 17u64;
@@ -88,20 +83,17 @@ export class Rng {
     return result;
   }
 
-  @no_alloc
   nextU32(): u32 {
     return (this.nextU64() >> 32u64) as u32;
   }
 
   // Uniform 53-bit double in `[0.0, 1.0)`.
-  @no_alloc
   nextF64(): f64 {
     ensure result >= 0.0 && result < 1.0;
     return ((this.nextU64() >> 11u64) as f64) * INV_2_53;
   }
 
   // Unbiased rejection-sampled integer in `[lo, hi)`. Returns `lo` if `hi <= lo`.
-  @no_alloc
   nextRangeI64(lo: i64, hi: i64): i64 {
     if (hi <= lo) return lo;
     let range: u64 = (hi as u64) - (lo as u64);
@@ -117,7 +109,6 @@ export class Rng {
     return lo;
   }
 
-  @no_alloc
   nextBool(prob: f64): bool {
     if (prob <= 0.0) return false;
     if (prob >= 1.0) return true;
@@ -125,7 +116,6 @@ export class Rng {
   }
 
   // Gaussian sample via Marsaglia polar method with cached spare value.
-  @no_alloc
   nextNormal(mean: f64, stddev: f64): f64 {
     if (this.hasSpare) {
       this.hasSpare = false;
@@ -146,7 +136,6 @@ export class Rng {
   }
 
   // Exponential sample with rate `lambda > 0`: `-log(1.0 - u) / lambda`.
-  @no_alloc
   nextExponential(lambda: f64): f64 {
     if (lambda <= 0.0) return 0.0;
     let u = this.nextF64();
@@ -157,7 +146,6 @@ export class Rng {
   }
 
   // In-place Fisher-Yates shuffle over `data[0..n]`.
-  @no_alloc
   shuffleF64(data: f64*, n: isize): void {
     if (n <= 1) return;
     let i = n - 1;
@@ -171,7 +159,6 @@ export class Rng {
   }
 
   // In-place Fisher-Yates shuffle over `data[0..n]`.
-  @no_alloc
   shuffleI64(data: i64*, n: isize): void {
     if (n <= 1) return;
     let i = n - 1;
@@ -185,13 +172,11 @@ export class Rng {
   }
 
   // Standard Xoshiro256** 2^128-step jump (produces non-overlapping substreams).
-  @no_alloc
   jump(): void {
     this.jumpStream();
   }
 
   // Backwards-compatible alias for `jump()`.
-  @no_alloc
   jumpStream(): void {
     let t0 = 0u64;
     let t1 = 0u64;

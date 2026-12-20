@@ -3,12 +3,12 @@
 // and compact little-endian columnar binary wire format ("MSCT").
 import { arenaInit } from "@modelscript/std/mem/arena";
 import { ErrorKind } from "@modelscript/std/core/error";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { assertEqual, assertFalse, assertNearF64, assertTrue } from "@modelscript/std/test/assert";
 import { ColumnKind, Table } from "@modelscript/std/data/index";
 
-function sv(cstr: u8*): StringView {
-  return StringView.fromCString(cstr as usize);
+function sv(cstr: u8*): String {
+  return String.fromCString(cstr as usize);
 }
 
 function testFnv1a32(data: u8*, len: isize): u32 {

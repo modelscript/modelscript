@@ -4,7 +4,7 @@
 -- Proves over any ordered scalar domain (instantiated to `Int` here; identical
 -- order axioms hold for `Rat` and outward-rounded finite `Float` enclosures)
 -- that if `x ∈ [l.lo, l.hi]`, `y ∈ [r.lo, r.hi]`, and `verifyIntervalCmpCert op l r = true`,
--- then `op x y` holds.
+-- then `op x y` holds. Also proves scaled interval comparison soundness.
 
 namespace ModelScriptProofs.IntervalCmp
 
@@ -55,5 +55,27 @@ theorem interval_cmp_sound (op : CmpOp) (l r : Interval) (x y : Int)
   · rcases hx with ⟨hxLo, hxHi⟩
     rcases hy with ⟨hyLo, hyHi⟩
     cases op <;> simp [evalCmp] at hCert ⊢ <;> omega
+
+theorem interval_cmp_scaled_sound (op : CmpOp) (s : Int) (l r : Interval) (x y : Int)
+    (hs : 0 < s)
+    (hx : l.contains (s * x))
+    (hy : r.contains (s * y))
+    (hCert : verifyIntervalCmpCert op l r = true) :
+    evalCmp op x y := by
+  have hScaled : evalCmp op (s * x) (s * y) :=
+    interval_cmp_sound op l r (s * x) (s * y) hx hy hCert
+  cases op <;> simp [evalCmp] at hScaled ⊢
+  · -- gt: s * y < s * x → y < x
+    exact Int.lt_of_mul_lt_mul_left hScaled (Int.le_of_lt hs)
+  · -- gte: s * y ≤ s * x → y ≤ x
+    exact Int.le_of_mul_le_mul_left hScaled hs
+  · -- lt: s * x < s * y → x < y
+    exact Int.lt_of_mul_lt_mul_left hScaled (Int.le_of_lt hs)
+  · -- lte: s * x ≤ s * y → x ≤ y
+    exact Int.le_of_mul_le_mul_left hScaled hs
+  · -- neq: s * x ≠ s * y → x ≠ y
+    intro heq; apply hScaled; rw [heq]
+  · -- eqeq: s * x = s * y → x = y
+    exact Int.eq_of_mul_eq_mul_left (Int.ne_of_gt hs) hScaled
 
 end ModelScriptProofs.IntervalCmp

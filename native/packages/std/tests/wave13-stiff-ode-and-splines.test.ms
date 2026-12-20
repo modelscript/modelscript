@@ -66,12 +66,12 @@ function odeBlowupNaN(t: f64, y: f64*, dydt: f64*): void {
 //                          p'(x) = 6x^2 - 6x + 4
 // -----------------------------------------------------------------------------
 
-@no_alloc
+@effects(no_alloc)
 function polyVal(x: f64): f64 {
   return ((2.0 * x - 3.0) * x + 4.0) * x - 5.0;
 }
 
-@no_alloc
+@effects(no_alloc)
 function polyDeriv(x: f64): f64 {
   return (6.0 * x - 6.0) * x + 4.0;
 }
@@ -80,7 +80,7 @@ function polyDeriv(x: f64): f64 {
 // Tridiagonal solver tests (zero-alloc)
 // -----------------------------------------------------------------------------
 
-@no_alloc
+@effects(no_alloc)
 function runTridiagKernel(
   sub: f64*,
   diag: f64*,
@@ -161,7 +161,7 @@ export function test_tridiag_solve_no_alloc(): i32 {
 // Natural & clamped cubic spline tests (zero-alloc)
 // -----------------------------------------------------------------------------
 
-@no_alloc
+@effects(no_alloc)
 function runCubicSplineKernel(
   xsPoly: f64*,
   ysPoly: f64*,
@@ -297,7 +297,7 @@ export function test_cubic_splines_no_alloc(): i32 {
 // Stiff implicit Rosenbrock-23 (ode23s) tests (zero-alloc)
 // -----------------------------------------------------------------------------
 
-@no_alloc
+@effects(no_alloc)
 function runRosenbrock23Kernel(
   fnPr: (f64, f64*, f64*) => void,
   fnCoupled: (f64, f64*, f64*) => void,

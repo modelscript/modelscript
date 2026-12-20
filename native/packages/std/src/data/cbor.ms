@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Zero-copy RFC 8949 CBOR encoder and pull decoder (`@modelscript/std/data/cbor`).
 // Canonical shortest-length integer encoding, IEEE-754 big-endian floats (`0xfb` / `0xfa`),
-// and borrowed `StringView` / `Slice<u8>` decoding directly over caller memory.
+// and borrowed `String` / `Slice<u8>` decoding directly over caller memory.
 import { Error, ErrorKind } from "@modelscript/std/core/error";
 import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView, isValidUtf8Bytes } from "@modelscript/std/text/string-view";
+import { String, isValidUtf8Bytes } from "@modelscript/std/text/string";
 
 const MAX_CBOR_DEPTH: i32 = 128;
 const MAX_I64_AS_U64: u64 = 0x7fffffffffffffffu64;
@@ -24,7 +24,7 @@ export enum CborKind {
 }
 
 function cborErr(kind: i32, pos: isize, msg: u8*): Error {
-  return Error.withMessage(kind, pos as i32, StringView.fromCString(msg as usize));
+  return Error.withMessage(kind, pos as i32, String.fromCString(msg as usize));
 }
 
 // Canonical RFC 8949 CBOR encoder backed by an arena-growable `ByteBuffer`.
@@ -134,7 +134,7 @@ export class CborWriter {
     }
   }
 
-  writeText(sv: StringView): void {
+  writeText(sv: String): void {
     let n: isize = sv.len if sv.len > 0 else 0;
     this.writeHead(3u8, n as u64);
     if (n > 0) {
@@ -178,7 +178,6 @@ export class CborReader {
     this.scratch = alloc(8) as u8*;
   }
 
-  @no_alloc
   peekKind(): CborKind {
     if (this.pos >= this.len || (this.data as usize) == 0) {
       return CborKind.Eof;
@@ -379,7 +378,7 @@ export class CborReader {
     return Slice<u8> { data: ptr, len: n };
   }
 
-  readText(): StringView throws Error {
+  readText(): String throws Error {
     let savedPos = this.pos;
     let nU64 = this.readArg(3);
     let rem = (this.len - this.pos) as u64;
@@ -394,7 +393,7 @@ export class CborReader {
       throw cborErr(ErrorKind.InvalidInput, this.pos, "cbor: invalid utf-8 text string" as u8*);
     }
     this.pos += n;
-    return StringView.new(ptr as usize, n);
+    return String.new(ptr as usize, n);
   }
 
   readArrayLen(): u64 throws Error {

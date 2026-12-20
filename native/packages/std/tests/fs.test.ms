@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { alloc, arenaInit } from "@modelscript/std/mem/arena";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 import { Directory, DirectoryEntry, File } from "@modelscript/std/fs/file";
 import { Path } from "@modelscript/std/fs/path";
 import { readFileToStringView } from "@modelscript/std/fs";
@@ -10,11 +10,11 @@ import { SeekWhence } from "@modelscript/std/sys/pal/wasi-fs";
 
 export function test_file_roundtrip(): i32 {
   arenaInit(16);
-  let dir: StringView = "dist/std_test_dir";
+  let dir: String = "dist/std_test_dir";
   if (File.exists(dir)) Directory.remove(dir) catch (e) {};
   Directory.create(dir) catch (e) { return 1; };
   if (assertTrue(Directory.exists(dir)) != 0) return 2;
-  let path: StringView = Path.join(dir, "a.txt");
+  let path: String = Path.join(dir, "a.txt");
   File.writeAll(path, "hello file") catch (e) { return 3; };
   if (assertTrue(File.isFile(path)) != 0) return 4;
   let sz = File.size(path) catch (-1 as i64);
@@ -71,11 +71,11 @@ export function test_paths(): i32 {
 
 export function test_read_directory_and_mkdir_all(): i32 {
   arenaInit(16);
-  let nested: StringView = "dist/std_dir_a/sub";
-  let root: StringView = "dist/std_dir_a";
+  let nested: String = "dist/std_dir_a/sub";
+  let root: String = "dist/std_dir_a";
   Directory.createAll(nested) catch (e) { return 1; };
   if (assertTrue(Directory.exists(nested)) != 0) return 2;
-  let f1: StringView = Path.join(root, "alpha.txt");
+  let f1: String = Path.join(root, "alpha.txt");
   File.writeAll(f1, "hi") catch (e) { return 3; };
 
   let entries = Directory.read(root) catch (e) { return 4; };
@@ -92,7 +92,7 @@ export function test_read_directory_and_mkdir_all(): i32 {
 
 export function test_file_and_directory_static_and_raii(): i32 {
   arenaInit(16);
-  let dir: StringView = "dist/std_static_dir";
+  let dir: String = "dist/std_static_dir";
   if (Directory.exists(dir)) Directory.removeAll(dir) catch (e) {};
   Directory.createAll(dir) catch (e) { return 1; };
   if (assertTrue(Directory.exists(dir)) != 0) return 2;

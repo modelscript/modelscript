@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // String namespace barrel (`@modelscript/std/text`).
-export { StringView } from "./string-view";
 export { String } from "./string";
 export { StringBuffer } from "./string-buffer";
 export { ByteBuffer } from "./byte-buffer";
@@ -19,6 +18,28 @@ export {
   utf8SequenceLength,
 } from "./utf8";
 export { joinViews, replace, split, splitByte, toLowerAscii, toUpperAscii } from "./ops";
+export {
+  composeCanonical,
+  decodeUtf8WithNext,
+  decomposeCanonical,
+  encodeUtf8Into,
+  equalsIgnoreCaseUtf8,
+  graphemeClusterCount,
+  isCombiningMark,
+  isRegionalIndicator,
+  isUnicodeAlphabetic,
+  isUnicodeAlphanumeric,
+  isUnicodeLowercase,
+  isUnicodeNumeric,
+  isUnicodeUppercase,
+  isUnicodeWhitespace,
+  normalizeNfcUtf8,
+  normalizeNfdUtf8,
+  toLowerCodepoint,
+  toLowerUtf8,
+  toUpperCodepoint,
+  toUpperUtf8,
+} from "./unicode";
 export {
   ASCII_APOS,
   ASCII_BACKSLASH,

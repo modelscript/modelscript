@@ -4,6 +4,7 @@
 // i32 using 4-bit signed exponents in [-7, +7] encoded as ((e + 7) & 15) ^ 7 so
 // that DIM_ZERO == 0 represents dimensionless (0, 0, 0, 0, 0, 0, 0) and bit 31
 // stays 0 so DIM_OVERFLOW == -1 and `d < 0` checks remain valid.
+import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 
 export const DIM_ZERO: i32 = 0;
@@ -162,6 +163,11 @@ function parseEngUnitDim(ptr: usize, len: i32): i32 {
     if (bytesSliceEqual(ptr, 3, "kWh" as usize, 3)) return packDim7(2, 1, -2, 0, 0, 0, 0);
     return -1;
   }
+  if (len == 4) {
+    if (bytesSliceEqual(ptr, 4, "degC" as usize, 4)) return packDim7(0, 0, 0, 0, 1, 0, 0);
+    if (bytesSliceEqual(ptr, 4, "degF" as usize, 4)) return packDim7(0, 0, 0, 0, 1, 0, 0);
+    return -1;
+  }
   return -1;
 }
 
@@ -180,7 +186,19 @@ function parseEngUnitScale(ptr: usize, len: i32): f64 {
     if (bytesSliceEqual(ptr, 3, "kWh" as usize, 3)) return 3600000.0;
     return 1.0;
   }
+  if (len == 4) {
+    if (bytesSliceEqual(ptr, 4, "degC" as usize, 4)) return 1.0;
+    if (bytesSliceEqual(ptr, 4, "degF" as usize, 4)) return 5.0 / 9.0;
+    return 1.0;
+  }
   return 1.0;
+}
+
+export function parseUnitOffset(ptr: usize, len: i32): f64 {
+  if (ptr == 0 || len != 4) return 0.0;
+  if (bytesSliceEqual(ptr, 4, "degC" as usize, 4)) return 273.15;
+  if (bytesSliceEqual(ptr, 4, "degF" as usize, 4)) return 255.3722222222222;
+  return 0.0;
 }
 
 function siPrefixScale(c: i32): f64 {
@@ -286,24 +304,40 @@ function isUnitDigit(c: i32): bool {
   return c >= 48 && c <= 57;
 }
 
-export function parseUnitExpr(ptr: usize, len: i32): i32 {
-  if (ptr == 0 || len <= 0) return -1;
-  let bytes = ptr as u8*;
-  let pos = 0;
+function parseUnitGroup(ptr: usize, bytes: u8*, len: i32, posOut: i32*, stopOnRparen: bool, depth: i32): i32 {
+  if (depth > 16) return -1;
+  let pos = posOut[0];
   let curDim = DIM_ZERO;
   let isDiv = false;
   let sawAny = false;
 
   while (pos < len) {
     while (pos < len && isUnitSpace(bytes[pos] as i32)) pos += 1;
-    if (pos >= len) break;
+    if (pos >= len) {
+      if (stopOnRparen) return -1;
+      break;
+    }
+
+    let ch = bytes[pos] as i32;
+    if (ch == 41) {
+      // ')'
+      if (!stopOnRparen || !sawAny) return -1;
+      posOut[0] = pos + 1;
+      return curDim;
+    }
 
     let fDim = DIM_ZERO;
-    if (!sawAny && (bytes[pos] as i32) == 49) {
-      // Leading dimensionless '1' as in "1/s"
+    if (ch == 40) {
+      // '('
+      posOut[0] = pos + 1;
+      fDim = parseUnitGroup(ptr, bytes, len, posOut, true, depth + 1);
+      if (fDim < 0) return -1;
+      pos = posOut[0];
+    } else if (!sawAny && ch == 49) {
+      // Leading dimensionless '1' as in "1/s" or "1/(s*m)"
       pos += 1;
       fDim = DIM_ZERO;
-    } else if (isUnitAlpha(bytes[pos] as i32)) {
+    } else if (isUnitAlpha(ch)) {
       let idStart = pos;
       while (pos < len && (isUnitAlpha(bytes[pos] as i32) || isUnitDigit(bytes[pos] as i32))) {
         pos += 1;
@@ -312,9 +346,9 @@ export function parseUnitExpr(ptr: usize, len: i32): i32 {
       let tokLen = pos - idStart;
       fDim = parseUnitDim(tokPtr, tokLen);
       if (fDim < 0) return -1;
-      // Reject scaled/prefixed units (e.g., km, ms, cm, mV, g) in type annotations so unit
-      // types always represent canonical SI scale (1.0) with zero runtime conversion cost.
-      if (parseUnitScale(tokPtr, tokLen) != 1.0) return -1;
+      // Reject scaled/prefixed or affine units (e.g., km, ms, degC, degF) in type annotations so
+      // unit types always represent canonical SI scale (1.0, offset 0.0) with zero runtime cost.
+      if (parseUnitScale(tokPtr, tokLen) != 1.0 || parseUnitOffset(tokPtr, tokLen) != 0.0) return -1;
     } else {
       return -1;
     }
@@ -348,25 +382,40 @@ export function parseUnitExpr(ptr: usize, len: i32): i32 {
     sawAny = true;
 
     while (pos < len && isUnitSpace(bytes[pos] as i32)) pos += 1;
-    if (pos >= len) break;
+    if (pos >= len) {
+      if (stopOnRparen) return -1;
+      break;
+    }
     let sep = bytes[pos] as i32;
-    if (sep == 42) {
+    if (sep == 41) {
+      if (!stopOnRparen) return -1;
+      posOut[0] = pos + 1;
+      return curDim;
+    } else if (sep == 42) {
       // '*'
       isDiv = false;
       pos += 1;
       while (pos < len && isUnitSpace(bytes[pos] as i32)) pos += 1;
-      if (pos >= len) return -1;
+      if (pos >= len || (bytes[pos] as i32) == 41) return -1;
     } else if (sep == 47) {
       // '/'
       isDiv = true;
       pos += 1;
       while (pos < len && isUnitSpace(bytes[pos] as i32)) pos += 1;
-      if (pos >= len) return -1;
+      if (pos >= len || (bytes[pos] as i32) == 41) return -1;
     } else {
       return -1;
     }
   }
 
-  if (!sawAny) return -1;
+  if (stopOnRparen || !sawAny) return -1;
+  posOut[0] = pos;
   return curDim;
+}
+
+export function parseUnitExpr(ptr: usize, len: i32): i32 {
+  if (ptr == 0 || len <= 0) return -1;
+  let posBuf = alloc(4) as i32*;
+  posBuf[0] = 0;
+  return parseUnitGroup(ptr, ptr as u8*, len, posBuf, false, 0);
 }

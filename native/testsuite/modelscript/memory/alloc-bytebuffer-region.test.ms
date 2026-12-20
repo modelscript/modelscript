@@ -3,19 +3,19 @@
 // and zero-copy specialization of static factory methods (`Builder.make(...)`).
 import { alloc, arenaAllocatedBytes, arenaInit } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 class LabelFactory {
-  static make(n: i32): StringView {
+  static make(n: i32): String {
     let out = alloc(16) as u8*;
     out[0] = (65 + (n % 26)) as u8;
     out[1] = 0u8;
-    return StringView.fromBytes(out, 1);
+    return String.fromBytes(out, 1);
   }
 }
 
 @alloc(NoRetain)
-function firstByte(v: StringView): i32 {
+function firstByte(v: String): i32 {
   return (v.data[0] as i32) if v.len > 0 else 0;
 }
 

@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // AST node kinds, declaration flag constants, AstNode struct, and shared node-construction helpers.
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
-import { StringView } from "@modelscript/std/text/string-view";
+import { String } from "@modelscript/std/text/string";
 
 export const DECL_FLAG_EXPORT: i32 = 1;
 export const DECL_FLAG_DECLARE: i32 = 2;
 export const DECL_FLAG_SSA: i32 = 8;
-export const DECL_FLAG_NO_GC: i32 = 16;
 export const DECL_FLAG_PRIVATE: i32 = 32;
 export const DECL_FLAG_PROTECTED: i32 = 64;
 export const DECL_FLAG_STATIC: i32 = 128;
@@ -18,6 +17,7 @@ export const DECL_FLAG_SETTER: i32 = 4096;
 export const DECL_FLAG_CALLABLE: i32 = 8192;
 export const DECL_FLAG_READONLY: i32 = 16384;
 export const DECL_FLAG_ABSTRACT: i32 = 32768;
+export const DECL_FLAG_RC_MANAGED: i32 = 65536;
 
 // `NodeKind.Contract.op` kinds.
 export const CONTRACT_REQUIRE: i32 = 0;
@@ -26,7 +26,10 @@ export const CONTRACT_INVARIANT: i32 = 2;
 export const CONTRACT_DECREASES: i32 = 3;
 export const CONTRACT_IMPLEMENTS: i32 = 4;
 
-// `NodeKind.Let.op` flag for `using x = expr;` (bits 1..2 destructure, 4/8/16 alloc/raii).
+// `NodeKind.Let.op` flags (bits 1..2 destructure, 4/8/16 alloc/raii, 32 using).
+export const LET_FLAG_HEAP_OWNED: i32 = 4;
+export const LET_FLAG_RC_OWNED: i32 = 8;
+export const LET_FLAG_ESCAPES: i32 = 16;
 export const LET_FLAG_USING: i32 = 32;
 
 // Node kinds
@@ -137,10 +140,10 @@ export class AstNode {
   throwsType: AstNode?;
 
   // Named role accessors (zero-cost readability wrappers over compact AstNode slots).
-  nameView(): StringView { return StringView.new(this.namePtr, this.nameLen as isize); }
-  setNameView(name: StringView): void { this.namePtr = name.data as usize; this.nameLen = name.len as i32; }
-  extView(): StringView { return StringView.new(this.extPtr, this.extLen as isize); }
-  hasName(name: StringView): bool { return this.nameLen == (name.len as i32) && bytesSliceEqual(this.namePtr, this.nameLen, name.data as usize, name.len as i32); }
+  nameView(): String { return String.new(this.namePtr, this.nameLen as isize); }
+  setNameView(name: String): void { this.namePtr = name.data as usize; this.nameLen = name.len as i32; }
+  extView(): String { return String.new(this.extPtr, this.extLen as isize); }
+  hasName(name: String): bool { return this.nameLen == (name.len as i32) && bytesSliceEqual(this.namePtr, this.nameLen, name.data as usize, name.len as i32); }
   isExport(): bool { return (this.op & DECL_FLAG_EXPORT) != 0; }
   isDeclare(): bool { return (this.op & DECL_FLAG_DECLARE) != 0; }
   isStatic(): bool { return (this.op & DECL_FLAG_STATIC) != 0; }
@@ -167,19 +170,19 @@ export function newNode(kind: i32, line: i32, col: i32): AstNode {
   return AstNode { kind: kind, line: line, col: col };
 }
 
-export function nodeNameView(node: AstNode): StringView {
-  return StringView.new(node.namePtr, node.nameLen);
+export function nodeNameView(node: AstNode): String {
+  return String.new(node.namePtr, node.nameLen);
 }
 
-export function makeIdentView(name: StringView, line: i32, col: i32): AstNode {
+export function makeIdentView(name: String, line: i32, col: i32): AstNode {
   return makeIdent(name.data as usize, name.len as i32, line, col);
 }
 
-export function makeTypeView(name: StringView, line: i32, col: i32): AstNode {
+export function makeTypeView(name: String, line: i32, col: i32): AstNode {
   return makeType(name.data as usize, name.len as i32, line, col);
 }
 
-export function makeLetView(name: StringView, initNode: AstNode?, line: i32, col: i32): AstNode {
+export function makeLetView(name: String, initNode: AstNode?, line: i32, col: i32): AstNode {
   return makeLet(name.data as usize, name.len as i32, initNode, line, col);
 }
 
