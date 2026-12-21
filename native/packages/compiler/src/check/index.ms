@@ -14,11 +14,13 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import {
   AstNode,
+  BLOCK_FLAG_UNSAFE,
   DECL_FLAG_ABSTRACT,
   DECL_FLAG_DECLARE,
   DECL_FLAG_EXPORT,
   DECL_FLAG_READONLY,
   DECL_FLAG_SSA,
+  DECL_FLAG_UNSAFE,
   NodeKind,
   newNode,
 } from "../ir/ast";
@@ -58,7 +60,16 @@ import {
   typeByteSize,
 } from "../ir/symbols";
 import { CheckError, checkError, checkErrorCode, exitOnCheckErrors, setAccumulateErrors, setCheckDiagContext } from "./diag";
-import { coerceFloatLiteralToF32, isFloatLiteralExpr } from "./exprs";
+import {
+  borrowIsAffineType,
+  borrowMergeInvalidated,
+  borrowRecordView,
+  borrowResetFn,
+  borrowRestoreInvalidated,
+  borrowSaveInvalidated,
+  borrowViewCount,
+} from "./borrow";
+import { coerceFloatLiteralToF32, enterUnsafeScope, exitUnsafeScope, isFloatLiteralExpr } from "./exprs";
 import { getEmitSharedMemory } from "../emit/config";
 import { TK_EQ } from "../parse/tokens";
 
@@ -670,6 +681,8 @@ export extend CheckContext {
 
     switch (k) {
       case NodeKind.Block: {
+        let enteredUnsafe = (node.op & BLOCK_FLAG_UNSAFE) != 0;
+        if (enteredUnsafe) enterUnsafeScope();
         this.scopeDepth += 1;
         let cur = node.firstChild;
         while (cur != null) {
@@ -689,6 +702,7 @@ export extend CheckContext {
         }
         this.popScopeLocals(this.scopeDepth);
         this.scopeDepth -= 1;
+        if (enteredUnsafe) exitUnsafeScope();
         return;
       }
       case NodeKind.Let: {
@@ -723,6 +737,9 @@ export extend CheckContext {
           }
         }
         let idx = this.addLocal(node.namePtr, node.nameLen, ty, this.curBlock);
+        if (hasInit && initNode != null && initNode.kind == NodeKind.Ident && !this.writeEmitMeta && borrowIsAffineType(this, initTy)) {
+          this.markConsumedExpr(initNode);
+        }
         if (hasInit && node.intVal == 1) {
           let lpConst = this.findLocal(node.namePtr, node.nameLen);
           if (lpConst != 0) (lpConst as LocalInfo).isConst = 1;
@@ -757,7 +774,9 @@ export extend CheckContext {
             let ownPtr = this.findLocal(ownerExpr.namePtr, ownerExpr.nameLen);
             let newLp = this.findLocal(node.namePtr, node.nameLen);
             if (ownPtr != 0 && newLp != 0) {
-              (newLp as LocalInfo).viewOwnerIdx = (ownPtr as LocalInfo).localIdx;
+              let ownIdx = (ownPtr as LocalInfo).localIdx;
+              (newLp as LocalInfo).viewOwnerIdx = ownIdx;
+              if (!this.writeEmitMeta) borrowRecordView(idx, ownIdx);
             }
           }
         }
@@ -866,6 +885,14 @@ export extend CheckContext {
           nNpSnap = nsi;
         }
 
+        let nViewSnap = borrowViewCount();
+        let snapViewInv = 0 as i32*;
+        let thenViewInv = 0 as i32*;
+        if (nViewSnap > 0) {
+          snapViewInv = scratchAlloc(nViewSnap * 4) as i32*;
+          borrowSaveInvalidated(snapViewInv, nViewSnap);
+        }
+
         this.scopeDepth += 1;
         this.pushNarrowedFromCond(condNode, 1);
         this.checkStmt(node.right);
@@ -873,6 +900,13 @@ export extend CheckContext {
         this.scopeDepth -= 1;
 
         let thenFalls = !(stmtAlwaysReturns(node.right) || stmtAlwaysExitsLoop(node.right));
+        if (nViewSnap > 0) {
+          if (thenFalls) {
+            thenViewInv = scratchAlloc(nViewSnap * 4) as i32*;
+            borrowSaveInvalidated(thenViewInv, nViewSnap);
+          }
+          borrowRestoreInvalidated(snapViewInv, nViewSnap);
+        }
         if (nSnap > 0) {
           if (thenFalls) {
             thenTys = scratchAlloc(nSnap * 4) as i32*;
@@ -908,6 +942,15 @@ export extend CheckContext {
         let elseFalls = true;
         if (node.extra != null) {
           elseFalls = !(stmtAlwaysReturns(node.extra) || stmtAlwaysExitsLoop(node.extra));
+        }
+        if (nViewSnap > 0) {
+          if (thenFalls && elseFalls) {
+            borrowMergeInvalidated(thenViewInv, nViewSnap);
+          } else if (thenFalls && !elseFalls) {
+            borrowRestoreInvalidated(thenViewInv, nViewSnap);
+          } else if (!thenFalls && !elseFalls) {
+            borrowRestoreInvalidated(snapViewInv, nViewSnap);
+          }
         }
         if (nSnap > 0) {
           for (let k3 = 0; k3 < nSnap; k3++) {
@@ -2286,6 +2329,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       ctx.curOwnerStructId = (fnInfoPtr as FunctionInfo).ownerStructId if fnInfoPtr != 0 else -1;
       ctx.firstLocal = 0;
       ctx.firstNarrowPath = 0;
+      borrowResetFn();
       ctx.localCount = 0;
       ctx.localTypesCap = 0;
       ctx.localTypesPtr = 0;
@@ -2340,7 +2384,10 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
         ctx.computeDominators(decl.right);
       }
       ctx.inConstructor = decl.nameLen > 12 && bytesSliceEqual(decl.namePtr + ((decl.nameLen - 12) as usize), 12, "_constructor" as usize, 12);
+      let fnIsUnsafe = (decl.op & DECL_FLAG_UNSAFE) != 0;
+      if (fnIsUnsafe) enterUnsafeScope();
       ctx.checkStmt(decl.right);
+      if (fnIsUnsafe) exitUnsafeScope();
       ctx.inConstructor = false;
       if (fnInfoPtr != 0) {
         let cFi = (fnInfoPtr as FunctionInfo);
@@ -2380,6 +2427,7 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       }
       ctx.firstLocal = 0;
       ctx.firstNarrowPath = 0;
+      borrowResetFn();
       ctx.firstLabel = 0;
       ctx.domPtr = 0;
       ctx.usePool1 = false;

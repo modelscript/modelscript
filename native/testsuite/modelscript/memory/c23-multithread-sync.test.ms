@@ -18,16 +18,18 @@ class WaitState {
 }
 
 function waitWorker(arg: usize): void {
-  let st = arg as WaitState;
-  if (threadId() <= 0) {
-    st.badTid.fetchAdd(1);
-  }
-  for (let i = 0; i < 100; i += 1) {
-    st.counter.fetchAdd(1);
-  }
-  let prev = st.done.fetchAdd(1);
-  if (prev + 1 >= 2) {
-    atomicNotify(st.done.cell, 1);
+  unsafe {
+    let st = arg as WaitState;
+    if (threadId() <= 0) {
+      st.badTid.fetchAdd(1);
+    }
+    for (let i = 0; i < 100; i += 1) {
+      st.counter.fetchAdd(1);
+    }
+    let prev = st.done.fetchAdd(1);
+    if (prev + 1 >= 2) {
+      atomicNotify(st.done.cell, 1);
+    }
   }
 }
 
@@ -48,11 +50,13 @@ export function test_thread_spawn_atomic_wait_notify(): i32 {
 }
 
 function mutexWorker(arg: usize): void {
-  let lk = arg as Locked<i32>;
-  for (let i = 0; i < 500; i += 1) {
-    lk.mutex.lock();
-    lk.value = lk.value + 1;
-    lk.mutex.unlock();
+  unsafe {
+    let lk = arg as Locked<i32>;
+    for (let i = 0; i < 500; i += 1) {
+      lk.mutex.lock();
+      lk.value = lk.value + 1;
+      lk.mutex.unlock();
+    }
   }
 }
 
@@ -74,10 +78,12 @@ export function test_thread_mutex_contention(): i32 {
 }
 
 function spscProducer(arg: usize): void {
-  let ring = arg as SpscRing<i32>;
-  for (let i = 1; i <= 64; i += 1) {
-    while (!ring.tryPush(i)) {
-      threadYield();
+  unsafe {
+    let ring = arg as SpscRing<i32>;
+    for (let i = 1; i <= 64; i += 1) {
+      while (!ring.tryPush(i)) {
+        threadYield();
+      }
     }
   }
 }
@@ -102,11 +108,13 @@ export function test_thread_spsc_ring(): i32 {
 }
 
 function channelProducer(arg: usize): void {
-  let ch = arg as Channel<i32>;
-  for (let i = 1; i <= 32; i += 1) {
-    ch.send(i);
+  unsafe {
+    let ch = arg as Channel<i32>;
+    for (let i = 1; i <= 32; i += 1) {
+      ch.send(i);
+    }
+    ch.close();
   }
-  ch.close();
 }
 
 export function test_thread_channel_blocking(): i32 {
@@ -147,42 +155,44 @@ class HeapStressState {
 }
 
 function heapStressWorker(arg: usize): void {
-  let st = arg as HeapStressState;
-  let tag = st.nextTag.fetchAdd(1);
-  let ptrs = alloc((64 as usize) * (sizeof(usize) as usize)) as usize*;
-  let sizes = alloc(64 * 4) as i32*;
-  for (let i = 0; i < 64; i += 1) {
-    let sz = 24 + ((i * 37 + tag * 13) % 233);
-    sizes[i] = sz;
-    let p = Heap.allocate(sz as usize);
-    if (p == 0) {
-      st.bad.fetchAdd(1);
-      ptrs[i] = 0;
-      continue;
-    }
-    ptrs[i] = p;
-    let b = p as u8*;
-    for (let j = 0; j < sz; j += 1) {
-      b[j] = ((tag * 97 + i * 13 + j * 7) & 255) as u8;
-    }
-  }
-  for (let i = 0; i < 64; i += 1) {
-    let p = ptrs[i];
-    if (p == 0) continue;
-    let sz = sizes[i];
-    let b = p as u8*;
-    for (let j = 0; j < sz; j += 1) {
-      let exp = ((tag * 97 + i * 13 + j * 7) & 255) as u8;
-      if (b[j] != exp) {
+  unsafe {
+    let st = arg as HeapStressState;
+    let tag = st.nextTag.fetchAdd(1);
+    let ptrs = alloc((64 as usize) * (sizeof(usize) as usize)) as usize*;
+    let sizes = alloc(64 * 4) as i32*;
+    for (let i = 0; i < 64; i += 1) {
+      let sz = 24 + ((i * 37 + tag * 13) % 233);
+      sizes[i] = sz;
+      let p = Heap.allocate(sz as usize);
+      if (p == 0) {
         st.bad.fetchAdd(1);
-        break;
+        ptrs[i] = 0;
+        continue;
+      }
+      ptrs[i] = p;
+      let b = p as u8*;
+      for (let j = 0; j < sz; j += 1) {
+        b[j] = ((tag * 97 + i * 13 + j * 7) & 255) as u8;
       }
     }
-    Heap.deallocate(p);
-  }
-  let prev = st.done.fetchAdd(1);
-  if (prev + 1 >= 2) {
-    atomicNotify(st.done.cell, 1);
+    for (let i = 0; i < 64; i += 1) {
+      let p = ptrs[i];
+      if (p == 0) continue;
+      let sz = sizes[i];
+      let b = p as u8*;
+      for (let j = 0; j < sz; j += 1) {
+        let exp = ((tag * 97 + i * 13 + j * 7) & 255) as u8;
+        if (b[j] != exp) {
+          st.bad.fetchAdd(1);
+          break;
+        }
+      }
+      Heap.deallocate(p);
+    }
+    let prev = st.done.fetchAdd(1);
+    if (prev + 1 >= 2) {
+      atomicNotify(st.done.cell, 1);
+    }
   }
 }
 
@@ -192,32 +202,36 @@ export function test_thread_concurrent_tlsf_heap(): i32 {
   let probe = Heap.allocate(32);
   if (probe == 0) return 1;
   Heap.deallocate(probe);
-  let hdrPtr = (probe - hdrSize + (sizeof(usize) as usize)) as usize*;
-  let beforeHdr = hdrPtr[0];
-  if ((beforeHdr & 1) == 0) return 2;
+  unsafe {
+    let hdrPtr = (probe - hdrSize + (sizeof(usize) as usize)) as usize*;
+    let beforeHdr = hdrPtr[0];
+    if ((beforeHdr & 1) == 0) return 2;
 
-  let st = new HeapStressState();
-  let t1 = threadSpawn(heapStressWorker, 0, st);
-  let t2 = threadSpawn(heapStressWorker, 0, st);
-  if (t1 <= 0 || t2 <= 0) return 3;
-  while (true) {
-    let cur = st.done.load();
-    if (cur >= 2) break;
-    atomicWait32(st.done.cell, cur, -1);
+    let st = new HeapStressState();
+    let t1 = threadSpawn(heapStressWorker, 0, st);
+    let t2 = threadSpawn(heapStressWorker, 0, st);
+    if (t1 <= 0 || t2 <= 0) return 3;
+    while (true) {
+      let cur = st.done.load();
+      if (cur >= 2) break;
+      atomicWait32(st.done.cell, cur, -1);
+    }
+    if (st.bad.load() != 0) return 4;
+    let afterHdr = hdrPtr[0];
+    if (afterHdr != beforeHdr) return 5;
+    let fullSize = beforeHdr & ~(7 as usize);
+    let check = Heap.allocate(fullSize);
+    if (check != probe) return 6;
+    Heap.deallocate(check);
+    return 0;
   }
-  if (st.bad.load() != 0) return 4;
-  let afterHdr = hdrPtr[0];
-  if (afterHdr != beforeHdr) return 5;
-  let fullSize = beforeHdr & ~(7 as usize);
-  let check = Heap.allocate(fullSize);
-  if (check != probe) return 6;
-  Heap.deallocate(check);
-  return 0;
 }
 
 function joinAddWorker(arg: usize): void {
-  let counter = arg as Atomic<i32>;
-  counter.fetchAdd(100);
+  unsafe {
+    let counter = arg as Atomic<i32>;
+    counter.fetchAdd(100);
+  }
 }
 
 export function test_thread_join_deterministic(): i32 {

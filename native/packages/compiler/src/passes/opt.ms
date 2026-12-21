@@ -751,6 +751,7 @@ function replaceStmtWithBlockPreserveNext(stmt: AstNode, taken: AstNode?): void 
   stmt.firstChild = null;
   if (taken != null) {
     if (taken.kind == NodeKind.Block) {
+      stmt.op = taken.op;
       stmt.firstChild = taken.firstChild;
     } else {
       taken.next = null;

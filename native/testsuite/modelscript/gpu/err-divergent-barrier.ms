@@ -7,6 +7,6 @@ export function bad_divergent_barrier(dst: f32*): void {
   let lid = local_id_x();
   if (lid < 16) {
     workgroup_barrier();
-    dst[lid] = 1.0 as f32;
+    unsafe { dst[lid] = 1.0 as f32; }
   }
 }

@@ -15,34 +15,38 @@ class HeapBitBuf {
   constructor(words: i32) {
     this.words = words;
     this.useHeap = false;
-    this.buf = alloc((words as usize) * (8 as usize)) as u64*;
+    unsafe { this.buf = alloc((words as usize) * (8 as usize)) as u64*; }
     for (let i: i32 = 0; i < words; i += 1) {
-      this.buf[i] = 0u64;
+      unsafe { this.buf[i] = 0u64; }
     }
   }
 
   static withHeap(words: i32): HeapBitBuf {
-    let b = Heap.allocate(sizeof(HeapBitBuf)) as HeapBitBuf;
-    b.words = words;
-    b.useHeap = true;
-    b.buf = Heap.allocate((words as usize) * (8 as usize)) as u64*;
-    for (let i: i32 = 0; i < words; i += 1) {
-      b.buf[i] = 0u64;
+    unsafe {
+      let b = Heap.allocate(sizeof(HeapBitBuf)) as HeapBitBuf;
+      b.words = words;
+      b.useHeap = true;
+      b.buf = Heap.allocate((words as usize) * (8 as usize)) as u64*;
+      for (let i: i32 = 0; i < words; i += 1) {
+        b.buf[i] = 0u64;
+      }
+      return b;
     }
-    return b;
   }
 
   setBit(idx: i32): void {
     let w = idx / 64;
     let bit = idx % 64;
     // Direct `this.buf[w]` read/write with NO local binding workaround.
-    this.buf[w] = this.buf[w] | (1u64 << (bit as u64));
+    unsafe { this.buf[w] = this.buf[w] | (1u64 << (bit as u64)); }
   }
 
   hasBit(idx: i32): bool {
     let w = idx / 64;
     let bit = idx % 64;
-    return (this.buf[w] & (1u64 << (bit as u64))) != 0u64;
+    let res: bool = false;
+    unsafe { res = (this.buf[w] & (1u64 << (bit as u64))) != 0u64; }
+    return res;
   }
 
   @closes

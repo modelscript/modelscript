@@ -65,10 +65,12 @@ export function test_heap_raw_alloc_raii(): i32 {
   arenaInit(4);
   let acc = 0;
   for (let i = 0; i < 100; i += 1) {
-    @alloc(Heap) let buf = alloc(32) as i32*;
-    buf[0] = i;
-    buf[1] = i * 2;
-    acc += buf[0] + buf[1];
+    unsafe {
+      @alloc(Heap) let buf = alloc(32) as i32*;
+      buf[0] = i;
+      buf[1] = i * 2;
+      acc += buf[0] + buf[1];
+    }
   }
   if (acc != 14850) return 1;
   return 0;

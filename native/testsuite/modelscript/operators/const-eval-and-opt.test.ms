@@ -45,7 +45,7 @@ struct StrideMat {
     let acc: i32 = 0;
     let base = row * this.stride;
     for (let i = 0; i < this.cols; i += 1) {
-      acc += this.data[base + i];
+      unsafe { acc += this.data[base + i]; }
     }
     return acc;
   }
@@ -211,20 +211,22 @@ export function test_copy_propagation(): i32 {
 
 export function test_licm_and_bce_loops(): i32 {
   let raw = [1, 2, 3, 4, 5, 6];
-  let s = IntSlice { data: raw as i32*, len: 6 };
-  let mat = StrideMat { data: raw as i32*, len: 6, cols: 3, stride: 3 };
-  let cfg = LoopCfg { limit: 5, weight: 2 };
+  unsafe {
+    let s = IntSlice { data: raw as i32*, len: 6 };
+    let mat = StrideMat { data: raw as i32*, len: 6, cols: 3, stride: 3 };
+    let cfg = LoopCfg { limit: 5, weight: 2 };
 
-  // (1+2+3+4+5+6) * 3 = 63
-  if (sumSliceFor(s, mat) != 63) return 1;
-  // (1+2+3+4+5+6) * 2 = 42
-  if (sumSliceWhile(s, cfg) != 42) return 2;
-  // (1+2+3+4+5+6) + 6 * (3 + 3) = 21 + 36 = 57
-  if (sumSliceWithExplicitHoist(s, mat) != 57) return 3;
-  // row 1: raw[3] + raw[4] + raw[5] = 4 + 5 + 6 = 15
-  if (mat.dotRow(1) != 15) return 4;
-  // Nullable base with 0 iterations must not trap.
-  if (nullableLoopSafe(0, null) != 0) return 5;
-  if (nullableLoopSafe(3, cfg) != 15) return 6;
+    // (1+2+3+4+5+6) * 3 = 63
+    if (sumSliceFor(s, mat) != 63) return 1;
+    // (1+2+3+4+5+6) * 2 = 42
+    if (sumSliceWhile(s, cfg) != 42) return 2;
+    // (1+2+3+4+5+6) + 6 * (3 + 3) = 21 + 36 = 57
+    if (sumSliceWithExplicitHoist(s, mat) != 57) return 3;
+    // row 1: raw[3] + raw[4] + raw[5] = 4 + 5 + 6 = 15
+    if (mat.dotRow(1) != 15) return 4;
+    // Nullable base with 0 iterations must not trap.
+    if (nullableLoopSafe(0, null) != 0) return 5;
+    if (nullableLoopSafe(3, cfg) != 15) return 6;
+  }
   return 0;
 }

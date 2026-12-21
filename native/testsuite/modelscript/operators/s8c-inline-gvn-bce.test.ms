@@ -151,51 +151,55 @@ export function test_gvn_i64_and_value_struct_safe(): i32 {
 
 export function test_bce_len_alias_and_offsets(): i32 {
   let raw = [1, 2, 3, 4, 5, 6];
-  let arr = IntSlice { data: raw as i32*, len: 6 };
-  let n = arr.len;
+  unsafe {
+    let arr = IntSlice { data: raw as i32*, len: 6 };
+    let n = arr.len;
 
-  // `let n = arr.len;` in for loop
-  let sum1: i32 = 0;
-  for (let i = 0; i < n; i += 1) {
-    sum1 += arr[i];
-  }
-  if (sum1 != 21) return 1;
+    // `let n = arr.len;` in for loop
+    let sum1: i32 = 0;
+    for (let i = 0; i < n; i += 1) {
+      sum1 += arr[i];
+    }
+    if (sum1 != 21) return 1;
 
-  // `i + 1 < n` accessing both `arr[i]` and `arr[i + 1]`
-  let pairSum: i32 = 0;
-  for (let i = 0; i + 1 < n; i += 1) {
-    pairSum += arr[i] + arr[i + 1];
-  }
-  // (1+2)+(2+3)+(3+4)+(4+5)+(5+6) = 3+5+7+9+11 = 35
-  if (pairSum != 35) return 2;
+    // `i + 1 < n` accessing both `arr[i]` and `arr[i + 1]`
+    let pairSum: i32 = 0;
+    for (let i = 0; i + 1 < n; i += 1) {
+      pairSum += arr[i] + arr[i + 1];
+    }
+    // (1+2)+(2+3)+(3+4)+(4+5)+(5+6) = 3+5+7+9+11 = 35
+    if (pairSum != 35) return 2;
 
-  // `i < arr.len - 2` accessing `arr[i + 2]` and `arr[i]`
-  let tripleDiff: i32 = 0;
-  for (let i = 0; i < arr.len - 2; i += 1) {
-    tripleDiff += arr[i + 2] - arr[i];
-  }
-  // (3-1)+(4-2)+(5-3)+(6-4) = 8
-  if (tripleDiff != 8) return 3;
+    // `i < arr.len - 2` accessing `arr[i + 2]` and `arr[i]`
+    let tripleDiff: i32 = 0;
+    for (let i = 0; i < arr.len - 2; i += 1) {
+      tripleDiff += arr[i + 2] - arr[i];
+    }
+    // (3-1)+(4-2)+(5-3)+(6-4) = 8
+    if (tripleDiff != 8) return 3;
 
-  // `i = 1; i < n` accessing `arr[i - 1]` and `arr[i]`
-  let stepSum: i32 = 0;
-  for (let i = 1; i < n; i += 1) {
-    stepSum += arr[i] - arr[i - 1];
+    // `i = 1; i < n` accessing `arr[i - 1]` and `arr[i]`
+    let stepSum: i32 = 0;
+    for (let i = 1; i < n; i += 1) {
+      stepSum += arr[i] - arr[i - 1];
+    }
+    if (stepSum != 5) return 4;
   }
-  if (stepSum != 5) return 4;
   return 0;
 }
 
 export function test_bce_while_len_alias(): i32 {
   let raw = [1, 2, 3, 4, 5, 6];
-  let buf = new IntBuf(raw as i32*, 6);
-  let m = buf.len;
-  let sum2: i32 = 0;
-  let k = 0;
-  while (k < m) {
-    sum2 += buf.data[k];
-    k += 1;
+  unsafe {
+    let buf = new IntBuf(raw as i32*, 6);
+    let m = buf.len;
+    let sum2: i32 = 0;
+    let k = 0;
+    while (k < m) {
+      sum2 += buf.data[k];
+      k += 1;
+    }
+    if (sum2 != 21) return 1;
   }
-  if (sum2 != 21) return 1;
   return 0;
 }

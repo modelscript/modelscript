@@ -99,7 +99,7 @@ export function test_rc_runtime_present(): i32 {
   arenaInit(4);
   let p = rcAlloc(16);
   if (p == 0) return 1;
-  (p as i32*)[0] = 42;
+  unsafe { (p as i32*)[0] = 42; }
   if (rcStrongCount(p) != 1) return 2;
   rcRelease(p);
   return 0;
@@ -173,7 +173,7 @@ export function test_non_rc_heap_field_write_barriers(): i32 {
     if (h.nums.len != 16 || h.nums.get(15) != 115) return 5;
 
     // 4. Direct cast of `Heap.allocate(...) as RawNode`
-    h.raw = Heap.allocate(sizeof(RawNode)) as RawNode;
+    unsafe { h.raw = Heap.allocate(sizeof(RawNode)) as RawNode; }
     let r1 = h.raw;
     if (r1 == null) return 6;
     r1.val = i;
@@ -183,7 +183,7 @@ export function test_non_rc_heap_field_write_barriers(): i32 {
 
     // 5. Local `let p = Heap.allocate(...); h.raw = p as RawNode;`
     let p = Heap.allocate(sizeof(RawNode));
-    h.raw = p as RawNode;
+    unsafe { h.raw = p as RawNode; }
     let r2 = h.raw;
     if (r2 == null) return 8;
     r2.val = i + 5;

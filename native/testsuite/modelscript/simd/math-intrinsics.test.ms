@@ -166,56 +166,58 @@ export function test_f32_scalar_intrinsics(): i32 {
 
 export function test_simd_math_intrinsics(): i32 {
   let inf32: f32 = 1.0f32 / 0.0f32;
-  let f32Buf = alloc(16) as f32*;
-  f32Buf[0] = 4.0f32;
-  f32Buf[1] = -9.0f32;
-  f32Buf[2] = -0.0f32;
-  f32Buf[3] = inf32;
-  let vf32 = simdLoad128(f32Buf);
+  unsafe {
+    let f32Buf = alloc(16) as f32*;
+    f32Buf[0] = 4.0f32;
+    f32Buf[1] = -9.0f32;
+    f32Buf[2] = -0.0f32;
+    f32Buf[3] = inf32;
+    let vf32 = simdLoad128(f32Buf);
 
-  let v32Abs = f32x4Abs(vf32);
-  if (f32x4Extract(v32Abs, 0) != 4.0f32) return 1;
-  if (f32x4Extract(v32Abs, 1) != 9.0f32) return 2;
-  if (!isPosZeroF32(f32x4Extract(v32Abs, 2))) return 3;
-  if (f32x4Extract(v32Abs, 3) != inf32) return 4;
+    let v32Abs = f32x4Abs(vf32);
+    if (f32x4Extract(v32Abs, 0) != 4.0f32) return 1;
+    if (f32x4Extract(v32Abs, 1) != 9.0f32) return 2;
+    if (!isPosZeroF32(f32x4Extract(v32Abs, 2))) return 3;
+    if (f32x4Extract(v32Abs, 3) != inf32) return 4;
 
-  let v32Neg = f32x4Neg(vf32);
-  if (f32x4Extract(v32Neg, 0) != -4.0f32) return 5;
-  if (f32x4Extract(v32Neg, 1) != 9.0f32) return 6;
-  if (!isPosZeroF32(f32x4Extract(v32Neg, 2))) return 7;
-  if (f32x4Extract(v32Neg, 3) != -inf32) return 8;
+    let v32Neg = f32x4Neg(vf32);
+    if (f32x4Extract(v32Neg, 0) != -4.0f32) return 5;
+    if (f32x4Extract(v32Neg, 1) != 9.0f32) return 6;
+    if (!isPosZeroF32(f32x4Extract(v32Neg, 2))) return 7;
+    if (f32x4Extract(v32Neg, 3) != -inf32) return 8;
 
-  let v32Sqrt = f32x4Sqrt(vf32);
-  if (f32x4Extract(v32Sqrt, 0) != 2.0f32) return 9;
-  let s1 = f32x4Extract(v32Sqrt, 1);
-  if (s1 == s1) return 10; // sqrt(-9) must be NaN
-  if (!isNegZeroF32(f32x4Extract(v32Sqrt, 2))) return 11;
-  if (f32x4Extract(v32Sqrt, 3) != inf32) return 12;
+    let v32Sqrt = f32x4Sqrt(vf32);
+    if (f32x4Extract(v32Sqrt, 0) != 2.0f32) return 9;
+    let s1 = f32x4Extract(v32Sqrt, 1);
+    if (s1 == s1) return 10; // sqrt(-9) must be NaN
+    if (!isNegZeroF32(f32x4Extract(v32Sqrt, 2))) return 11;
+    if (f32x4Extract(v32Sqrt, 3) != inf32) return 12;
 
-  let f64Buf = alloc(16) as f64*;
-  f64Buf[0] = -16.0;
-  f64Buf[1] = 25.0;
-  let vf64 = simdLoad128(f64Buf);
+    let f64Buf = alloc(16) as f64*;
+    f64Buf[0] = -16.0;
+    f64Buf[1] = 25.0;
+    let vf64 = simdLoad128(f64Buf);
 
-  let v64Abs = f64x2Abs(vf64);
-  if (f64x2Extract(v64Abs, 0) != 16.0 || f64x2Extract(v64Abs, 1) != 25.0) return 13;
+    let v64Abs = f64x2Abs(vf64);
+    if (f64x2Extract(v64Abs, 0) != 16.0 || f64x2Extract(v64Abs, 1) != 25.0) return 13;
 
-  let v64Neg = f64x2Neg(vf64);
-  if (f64x2Extract(v64Neg, 0) != 16.0 || f64x2Extract(v64Neg, 1) != -25.0) return 14;
+    let v64Neg = f64x2Neg(vf64);
+    if (f64x2Extract(v64Neg, 0) != 16.0 || f64x2Extract(v64Neg, 1) != -25.0) return 14;
 
-  let v64Sqrt = f64x2Sqrt(vf64);
-  if (!isNaN(f64x2Extract(v64Sqrt, 0))) return 15;
-  if (f64x2Extract(v64Sqrt, 1) != 5.0) return 16;
+    let v64Sqrt = f64x2Sqrt(vf64);
+    if (!isNaN(f64x2Extract(v64Sqrt, 0))) return 15;
+    if (f64x2Extract(v64Sqrt, 1) != 5.0) return 16;
 
-  // -0.0 sign preservation on f64x2Neg / f64x2Abs / f64x2Sqrt
-  let zBuf = alloc(16) as f64*;
-  zBuf[0] = 0.0;
-  zBuf[1] = -0.0;
-  let vz = simdLoad128(zBuf);
-  if (!isNegZeroF64(f64x2Extract(f64x2Neg(vz), 0))) return 17;
-  if (!isPosZeroF64(f64x2Extract(f64x2Neg(vz), 1))) return 18;
-  if (!isPosZeroF64(f64x2Extract(f64x2Abs(vz), 1))) return 19;
-  if (!isNegZeroF64(f64x2Extract(f64x2Sqrt(vz), 1))) return 20;
+    // -0.0 sign preservation on f64x2Neg / f64x2Abs / f64x2Sqrt
+    let zBuf = alloc(16) as f64*;
+    zBuf[0] = 0.0;
+    zBuf[1] = -0.0;
+    let vz = simdLoad128(zBuf);
+    if (!isNegZeroF64(f64x2Extract(f64x2Neg(vz), 0))) return 17;
+    if (!isPosZeroF64(f64x2Extract(f64x2Neg(vz), 1))) return 18;
+    if (!isPosZeroF64(f64x2Extract(f64x2Abs(vz), 1))) return 19;
+    if (!isNegZeroF64(f64x2Extract(f64x2Sqrt(vz), 1))) return 20;
+  }
   return 0;
 }
 
@@ -328,135 +330,137 @@ export function test_extended_simd_builtins(): i32 {
   let nzero64 = -0.0;
 
   // f64x2Min / f64x2Max: negatives, -0.0, NaN, Inf
-  let a64 = alloc(16) as f64*;
-  let b64 = alloc(16) as f64*;
-  a64[0] = 0.0;
-  a64[1] = -3.5;
-  b64[0] = nzero64;
-  b64[1] = 2.25;
-  let va64 = simdLoad128(a64);
-  let vb64 = simdLoad128(b64);
-  let vMin64 = f64x2Min(va64, vb64);
-  let vMax64 = f64x2Max(va64, vb64);
-  if (!isNegZeroF64(f64x2Extract(vMin64, 0))) return 1;
-  if (f64x2Extract(vMin64, 1) != -3.5) return 2;
-  if (!isPosZeroF64(f64x2Extract(vMax64, 0))) return 3;
-  if (f64x2Extract(vMax64, 1) != 2.25) return 4;
+  unsafe {
+    let a64 = alloc(16) as f64*;
+    let b64 = alloc(16) as f64*;
+    a64[0] = 0.0;
+    a64[1] = -3.5;
+    b64[0] = nzero64;
+    b64[1] = 2.25;
+    let va64 = simdLoad128(a64);
+    let vb64 = simdLoad128(b64);
+    let vMin64 = f64x2Min(va64, vb64);
+    let vMax64 = f64x2Max(va64, vb64);
+    if (!isNegZeroF64(f64x2Extract(vMin64, 0))) return 1;
+    if (f64x2Extract(vMin64, 1) != -3.5) return 2;
+    if (!isPosZeroF64(f64x2Extract(vMax64, 0))) return 3;
+    if (f64x2Extract(vMax64, 1) != 2.25) return 4;
 
-  // NaN propagation on f64x2Min / f64x2Max (both operand positions)
-  let n64a = alloc(16) as f64*;
-  let n64b = alloc(16) as f64*;
-  n64a[0] = nan64;
-  n64a[1] = 1.0;
-  n64b[0] = 1.0;
-  n64b[1] = nan64;
-  let vnMin = f64x2Min(simdLoad128(n64a), simdLoad128(n64b));
-  let vnMax = f64x2Max(simdLoad128(n64a), simdLoad128(n64b));
-  if (!isNaN(f64x2Extract(vnMin, 0)) || !isNaN(f64x2Extract(vnMin, 1))) return 5;
-  if (!isNaN(f64x2Extract(vnMax, 0)) || !isNaN(f64x2Extract(vnMax, 1))) return 6;
+    // NaN propagation on f64x2Min / f64x2Max (both operand positions)
+    let n64a = alloc(16) as f64*;
+    let n64b = alloc(16) as f64*;
+    n64a[0] = nan64;
+    n64a[1] = 1.0;
+    n64b[0] = 1.0;
+    n64b[1] = nan64;
+    let vnMin = f64x2Min(simdLoad128(n64a), simdLoad128(n64b));
+    let vnMax = f64x2Max(simdLoad128(n64a), simdLoad128(n64b));
+    if (!isNaN(f64x2Extract(vnMin, 0)) || !isNaN(f64x2Extract(vnMin, 1))) return 5;
+    if (!isNaN(f64x2Extract(vnMax, 0)) || !isNaN(f64x2Extract(vnMax, 1))) return 6;
 
-  // f64x2Floor / f64x2Ceil / f64x2Trunc / f64x2Nearest (negatives, ties-to-even, -0.0, NaN, Inf)
-  let r64 = alloc(16) as f64*;
-  r64[0] = 2.5;
-  r64[1] = -2.5;
-  let vr64 = simdLoad128(r64);
-  let f64Fl = f64x2Floor(vr64);
-  let f64Cl = f64x2Ceil(vr64);
-  let f64Tr = f64x2Trunc(vr64);
-  let f64Nr = f64x2Nearest(vr64);
-  if (f64x2Extract(f64Fl, 0) != 2.0 || f64x2Extract(f64Fl, 1) != -3.0) return 7;
-  if (f64x2Extract(f64Cl, 0) != 3.0 || f64x2Extract(f64Cl, 1) != -2.0) return 8;
-  if (f64x2Extract(f64Tr, 0) != 2.0 || f64x2Extract(f64Tr, 1) != -2.0) return 9;
-  if (f64x2Extract(f64Nr, 0) != 2.0 || f64x2Extract(f64Nr, 1) != -2.0) return 10;
+    // f64x2Floor / f64x2Ceil / f64x2Trunc / f64x2Nearest (negatives, ties-to-even, -0.0, NaN, Inf)
+    let r64 = alloc(16) as f64*;
+    r64[0] = 2.5;
+    r64[1] = -2.5;
+    let vr64 = simdLoad128(r64);
+    let f64Fl = f64x2Floor(vr64);
+    let f64Cl = f64x2Ceil(vr64);
+    let f64Tr = f64x2Trunc(vr64);
+    let f64Nr = f64x2Nearest(vr64);
+    if (f64x2Extract(f64Fl, 0) != 2.0 || f64x2Extract(f64Fl, 1) != -3.0) return 7;
+    if (f64x2Extract(f64Cl, 0) != 3.0 || f64x2Extract(f64Cl, 1) != -2.0) return 8;
+    if (f64x2Extract(f64Tr, 0) != 2.0 || f64x2Extract(f64Tr, 1) != -2.0) return 9;
+    if (f64x2Extract(f64Nr, 0) != 2.0 || f64x2Extract(f64Nr, 1) != -2.0) return 10;
 
-  let r64b = alloc(16) as f64*;
-  r64b[0] = 3.5;
-  r64b[1] = -3.5;
-  let f64NrB = f64x2Nearest(simdLoad128(r64b));
-  if (f64x2Extract(f64NrB, 0) != 4.0 || f64x2Extract(f64NrB, 1) != -4.0) return 11;
+    let r64b = alloc(16) as f64*;
+    r64b[0] = 3.5;
+    r64b[1] = -3.5;
+    let f64NrB = f64x2Nearest(simdLoad128(r64b));
+    if (f64x2Extract(f64NrB, 0) != 4.0 || f64x2Extract(f64NrB, 1) != -4.0) return 11;
 
-  let r64z = alloc(16) as f64*;
-  r64z[0] = -0.5;
-  r64z[1] = nan64;
-  let vr64z = simdLoad128(r64z);
-  if (!isNegZeroF64(f64x2Extract(f64x2Ceil(vr64z), 0)) || !isNaN(f64x2Extract(f64x2Ceil(vr64z), 1))) return 12;
-  if (!isNegZeroF64(f64x2Extract(f64x2Trunc(vr64z), 0)) || !isNaN(f64x2Extract(f64x2Trunc(vr64z), 1))) return 13;
-  if (!isNegZeroF64(f64x2Extract(f64x2Nearest(vr64z), 0)) || !isNaN(f64x2Extract(f64x2Nearest(vr64z), 1))) return 14;
-  if (f64x2Extract(f64x2Floor(vr64z), 0) != -1.0 || !isNaN(f64x2Extract(f64x2Floor(vr64z), 1))) return 15;
+    let r64z = alloc(16) as f64*;
+    r64z[0] = -0.5;
+    r64z[1] = nan64;
+    let vr64z = simdLoad128(r64z);
+    if (!isNegZeroF64(f64x2Extract(f64x2Ceil(vr64z), 0)) || !isNaN(f64x2Extract(f64x2Ceil(vr64z), 1))) return 12;
+    if (!isNegZeroF64(f64x2Extract(f64x2Trunc(vr64z), 0)) || !isNaN(f64x2Extract(f64x2Trunc(vr64z), 1))) return 13;
+    if (!isNegZeroF64(f64x2Extract(f64x2Nearest(vr64z), 0)) || !isNaN(f64x2Extract(f64x2Nearest(vr64z), 1))) return 14;
+    if (f64x2Extract(f64x2Floor(vr64z), 0) != -1.0 || !isNaN(f64x2Extract(f64x2Floor(vr64z), 1))) return 15;
 
-  let r64i = alloc(16) as f64*;
-  r64i[0] = inf64;
-  r64i[1] = ninf64;
-  let vr64i = simdLoad128(r64i);
-  if (f64x2Extract(f64x2Min(vr64i, f64x2Splat(0.0)), 0) != 0.0 || f64x2Extract(f64x2Min(vr64i, f64x2Splat(0.0)), 1) != ninf64) return 16;
-  if (f64x2Extract(f64x2Max(vr64i, f64x2Splat(0.0)), 0) != inf64 || f64x2Extract(f64x2Max(vr64i, f64x2Splat(0.0)), 1) != 0.0) return 17;
+    let r64i = alloc(16) as f64*;
+    r64i[0] = inf64;
+    r64i[1] = ninf64;
+    let vr64i = simdLoad128(r64i);
+    if (f64x2Extract(f64x2Min(vr64i, f64x2Splat(0.0)), 0) != 0.0 || f64x2Extract(f64x2Min(vr64i, f64x2Splat(0.0)), 1) != ninf64) return 16;
+    if (f64x2Extract(f64x2Max(vr64i, f64x2Splat(0.0)), 0) != inf64 || f64x2Extract(f64x2Max(vr64i, f64x2Splat(0.0)), 1) != 0.0) return 17;
 
-  // f32x4Floor / f32x4Ceil / f32x4Trunc / f32x4Nearest
-  let r32 = alloc(16) as f32*;
-  r32[0] = 2.5f32;
-  r32[1] = 3.5f32;
-  r32[2] = -2.5f32;
-  r32[3] = -3.5f32;
-  let vr32 = simdLoad128(r32);
+    // f32x4Floor / f32x4Ceil / f32x4Trunc / f32x4Nearest
+    let r32 = alloc(16) as f32*;
+    r32[0] = 2.5f32;
+    r32[1] = 3.5f32;
+    r32[2] = -2.5f32;
+    r32[3] = -3.5f32;
+    let vr32 = simdLoad128(r32);
 
-  let f32Fl = f32x4Floor(vr32);
-  if (f32x4Extract(f32Fl, 0) != 2.0f32 || f32x4Extract(f32Fl, 1) != 3.0f32) return 18;
-  if (f32x4Extract(f32Fl, 2) != -3.0f32 || f32x4Extract(f32Fl, 3) != -4.0f32) return 19;
+    let f32Fl = f32x4Floor(vr32);
+    if (f32x4Extract(f32Fl, 0) != 2.0f32 || f32x4Extract(f32Fl, 1) != 3.0f32) return 18;
+    if (f32x4Extract(f32Fl, 2) != -3.0f32 || f32x4Extract(f32Fl, 3) != -4.0f32) return 19;
 
-  let f32Cl = f32x4Ceil(vr32);
-  if (f32x4Extract(f32Cl, 0) != 3.0f32 || f32x4Extract(f32Cl, 1) != 4.0f32) return 20;
-  if (f32x4Extract(f32Cl, 2) != -2.0f32 || f32x4Extract(f32Cl, 3) != -3.0f32) return 21;
+    let f32Cl = f32x4Ceil(vr32);
+    if (f32x4Extract(f32Cl, 0) != 3.0f32 || f32x4Extract(f32Cl, 1) != 4.0f32) return 20;
+    if (f32x4Extract(f32Cl, 2) != -2.0f32 || f32x4Extract(f32Cl, 3) != -3.0f32) return 21;
 
-  let f32Tr = f32x4Trunc(vr32);
-  if (f32x4Extract(f32Tr, 0) != 2.0f32 || f32x4Extract(f32Tr, 1) != 3.0f32) return 22;
-  if (f32x4Extract(f32Tr, 2) != -2.0f32 || f32x4Extract(f32Tr, 3) != -3.0f32) return 23;
+    let f32Tr = f32x4Trunc(vr32);
+    if (f32x4Extract(f32Tr, 0) != 2.0f32 || f32x4Extract(f32Tr, 1) != 3.0f32) return 22;
+    if (f32x4Extract(f32Tr, 2) != -2.0f32 || f32x4Extract(f32Tr, 3) != -3.0f32) return 23;
 
-  let f32Nr = f32x4Nearest(vr32);
-  if (f32x4Extract(f32Nr, 0) != 2.0f32 || f32x4Extract(f32Nr, 1) != 4.0f32) return 24;
-  if (f32x4Extract(f32Nr, 2) != -2.0f32 || f32x4Extract(f32Nr, 3) != -4.0f32) return 25;
+    let f32Nr = f32x4Nearest(vr32);
+    if (f32x4Extract(f32Nr, 0) != 2.0f32 || f32x4Extract(f32Nr, 1) != 4.0f32) return 24;
+    if (f32x4Extract(f32Nr, 2) != -2.0f32 || f32x4Extract(f32Nr, 3) != -4.0f32) return 25;
 
-  let r32z = alloc(16) as f32*;
-  r32z[0] = -0.5f32;
-  r32z[1] = 0.5f32;
-  r32z[2] = -0.0f32;
-  r32z[3] = 0.0f32 / 0.0f32;
-  let vr32z = simdLoad128(r32z);
-  if (!isNegZeroF32(f32x4Extract(f32x4Ceil(vr32z), 0)) || !isNegZeroF32(f32x4Extract(f32x4Trunc(vr32z), 0))) return 26;
-  if (!isNegZeroF32(f32x4Extract(f32x4Nearest(vr32z), 0)) || !isPosZeroF32(f32x4Extract(f32x4Nearest(vr32z), 1))) return 27;
-  let n32 = f32x4Extract(f32x4Floor(vr32z), 3);
-  if (n32 == n32) return 28;
+    let r32z = alloc(16) as f32*;
+    r32z[0] = -0.5f32;
+    r32z[1] = 0.5f32;
+    r32z[2] = -0.0f32;
+    r32z[3] = 0.0f32 / 0.0f32;
+    let vr32z = simdLoad128(r32z);
+    if (!isNegZeroF32(f32x4Extract(f32x4Ceil(vr32z), 0)) || !isNegZeroF32(f32x4Extract(f32x4Trunc(vr32z), 0))) return 26;
+    if (!isNegZeroF32(f32x4Extract(f32x4Nearest(vr32z), 0)) || !isPosZeroF32(f32x4Extract(f32x4Nearest(vr32z), 1))) return 27;
+    let n32 = f32x4Extract(f32x4Floor(vr32z), 3);
+    if (n32 == n32) return 28;
 
-  // i32x4MinS / i32x4MaxS / i32x4Abs / i32x4Neg (including INT32_MIN = -2147483648)
-  let intMin: i32 = -2147483647 - 1;
-  let intMax: i32 = 2147483647;
-  let ia = alloc(16) as i32*;
-  let ib = alloc(16) as i32*;
-  ia[0] = intMin;
-  ia[1] = -7;
-  ia[2] = 0;
-  ia[3] = 42;
-  ib[0] = -1;
-  ib[1] = 5;
-  ib[2] = -3;
-  ib[3] = intMax;
-  let via = simdLoad128(ia);
-  let vib = simdLoad128(ib);
+    // i32x4MinS / i32x4MaxS / i32x4Abs / i32x4Neg (including INT32_MIN = -2147483648)
+    let intMin: i32 = -2147483647 - 1;
+    let intMax: i32 = 2147483647;
+    let ia = alloc(16) as i32*;
+    let ib = alloc(16) as i32*;
+    ia[0] = intMin;
+    ia[1] = -7;
+    ia[2] = 0;
+    ia[3] = 42;
+    ib[0] = -1;
+    ib[1] = 5;
+    ib[2] = -3;
+    ib[3] = intMax;
+    let via = simdLoad128(ia);
+    let vib = simdLoad128(ib);
 
-  let viMin = i32x4MinS(via, vib);
-  if (i32x4Extract(viMin, 0) != intMin || i32x4Extract(viMin, 1) != -7) return 29;
-  if (i32x4Extract(viMin, 2) != -3 || i32x4Extract(viMin, 3) != 42) return 30;
+    let viMin = i32x4MinS(via, vib);
+    if (i32x4Extract(viMin, 0) != intMin || i32x4Extract(viMin, 1) != -7) return 29;
+    if (i32x4Extract(viMin, 2) != -3 || i32x4Extract(viMin, 3) != 42) return 30;
 
-  let viMax = i32x4MaxS(via, vib);
-  if (i32x4Extract(viMax, 0) != -1 || i32x4Extract(viMax, 1) != 5) return 31;
-  if (i32x4Extract(viMax, 2) != 0 || i32x4Extract(viMax, 3) != intMax) return 32;
+    let viMax = i32x4MaxS(via, vib);
+    if (i32x4Extract(viMax, 0) != -1 || i32x4Extract(viMax, 1) != 5) return 31;
+    if (i32x4Extract(viMax, 2) != 0 || i32x4Extract(viMax, 3) != intMax) return 32;
 
-  let viAbs = i32x4Abs(via);
-  if (i32x4Extract(viAbs, 0) != intMin) return 33; // wrapping two's complement
-  if (i32x4Extract(viAbs, 1) != 7 || i32x4Extract(viAbs, 2) != 0 || i32x4Extract(viAbs, 3) != 42) return 34;
+    let viAbs = i32x4Abs(via);
+    if (i32x4Extract(viAbs, 0) != intMin) return 33; // wrapping two's complement
+    if (i32x4Extract(viAbs, 1) != 7 || i32x4Extract(viAbs, 2) != 0 || i32x4Extract(viAbs, 3) != 42) return 34;
 
-  let viNeg = i32x4Neg(via);
-  if (i32x4Extract(viNeg, 0) != intMin) return 35; // wrapping two's complement
-  if (i32x4Extract(viNeg, 1) != 7 || i32x4Extract(viNeg, 2) != 0 || i32x4Extract(viNeg, 3) != -42) return 36;
+    let viNeg = i32x4Neg(via);
+    if (i32x4Extract(viNeg, 0) != intMin) return 35; // wrapping two's complement
+    if (i32x4Extract(viNeg, 1) != 7 || i32x4Extract(viNeg, 2) != 0 || i32x4Extract(viNeg, 3) != -42) return 36;
+  }
 
   return 0;
 }

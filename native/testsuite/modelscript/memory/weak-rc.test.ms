@@ -85,11 +85,11 @@ export function test_rc_alloc_dtor_closure(): i32 {
 
   let dtor: (usize) => void = (p: usize) => {
     gDestroyCalls += 1;
-    gDestroyedVal = (p as i32*)[0];
+    unsafe { gDestroyedVal = (p as i32*)[0]; }
   };
   let p = rcAllocDtor(8, dtor as usize);
   if (p == 0) return 1;
-  (p as i32*)[0] = 555;
+  unsafe { (p as i32*)[0] = 555; }
   if (rcStrongCount(p) != 1) return 2;
   if (rcWeakCount(p) != 0) return 3;
   rcRelease(p);

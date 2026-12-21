@@ -19,9 +19,11 @@ function testCongruence(x: i32, y: i32): i32 {
 
 @verified
 function testArrayStoreRead(i: i32): i32 {
-  let buf = alloc(32 as usize) as i32*;
-  buf[i] = 42;
-  return requireEq(buf[i], 42);
+  unsafe {
+    let buf = alloc(32 as usize) as i32*;
+    buf[i] = 42;
+    return requireEq(buf[i], 42);
+  }
 }
 
 export function test_prover_euf_arrays(): i32 {

@@ -69,9 +69,13 @@ export function test_default_string_literals(): i32 {
 
   // Explicit casts and prefixes remain 100% intact
   let cp: u8* = c"hi";
-  if (cp[0] != 104u8 || cp[1] != 105u8 || cp[2] != 0u8) return 13;
+  unsafe {
+    if (cp[0] != 104u8 || cp[1] != 105u8 || cp[2] != 0u8) return 13;
+  }
   let p = "foo" as u8*;
-  if (p[0] != 102u8 || p[3] != 0u8) return 14;
+  unsafe {
+    if (p[0] != 102u8 || p[3] != 0u8) return 14;
+  }
   let u = "foo" as usize;
   if (assertTrue(u != 0 as usize) != 0) return 15;
   let rawBytes: u8[] = b"xy";
@@ -173,7 +177,9 @@ export function test_std_text_diagnostics_migration(): i32 {
   if (assertTrue(e1.describe() == "not found") != 0) return 1;
   if (assertTrue(e1.toString() == "not found") != 0) return 2;
   let cDesc: u8* = e1.describeCString();
-  if (cDesc[0] != 110u8) return 3;
+  unsafe {
+    if (cDesc[0] != 110u8) return 3;
+  }
   let e2 = Error.new(ERROR_KIND_PERMISSION_DENIED, 2);
   if (assertTrue(e2.describe() == "permission denied") != 0) return 4;
 

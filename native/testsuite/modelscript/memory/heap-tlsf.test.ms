@@ -3,172 +3,182 @@
 import { Heap, HeapAllocator, SlabAllocator } from "@modelscript/std/mem";
 
 function fillBytesSeq(ptr: usize, len: usize, seed: u8): void {
-  let p = ptr as u8*;
-  let i: usize = 0;
-  while (i < len) {
-    p[i] = ((seed as u32 + (i as u32) * 13u32) & 255u32) as u8;
-    i += 1;
+  unsafe {
+    let p = ptr as u8*;
+    let i: usize = 0;
+    while (i < len) {
+      p[i] = ((seed as u32 + (i as u32) * 13u32) & 255u32) as u8;
+      i += 1;
+    }
   }
 }
 
 function checkBytesSeq(ptr: usize, len: usize, seed: u8): bool {
-  let p = ptr as u8*;
-  let i: usize = 0;
-  while (i < len) {
-    let want = ((seed as u32 + (i as u32) * 13u32) & 255u32) as u8;
-    if (p[i] != want) return false;
-    i += 1;
+  unsafe {
+    let p = ptr as u8*;
+    let i: usize = 0;
+    while (i < len) {
+      let want = ((seed as u32 + (i as u32) * 13u32) & 255u32) as u8;
+      if (p[i] != want) return false;
+      i += 1;
+    }
+    return true;
   }
-  return true;
 }
 
 function checkZero(ptr: usize, len: usize): bool {
-  let p = ptr as u8*;
-  let i: usize = 0;
-  while (i < len) {
-    if (p[i] != 0u8) return false;
-    i += 1;
+  unsafe {
+    let p = ptr as u8*;
+    let i: usize = 0;
+    while (i < len) {
+      if (p[i] != 0u8) return false;
+      i += 1;
+    }
+    return true;
   }
-  return true;
 }
 
 export function test_tlsf_size_classes_and_alignment(): i32 {
   let h = new HeapAllocator();
-  let sizes: usize* = h.allocate(16 * sizeof(usize)) as usize*;
-  if (sizes == 0) return 1;
-  if (((sizes as usize) & 7) != 0) return 2;
+  unsafe {
+    let sizes: usize* = h.allocate(16 * sizeof(usize)) as usize*;
+    if (sizes == 0) return 1;
+    if (((sizes as usize) & 7) != 0) return 2;
 
-  sizes[0] = 1;
-  sizes[1] = 7;
-  sizes[2] = 8;
-  sizes[3] = 16;
-  sizes[4] = 24;
-  sizes[5] = 32;
-  sizes[6] = 64;
-  sizes[7] = 120;
-  sizes[8] = 128;
-  sizes[9] = 129;
-  sizes[10] = 255;
-  sizes[11] = 256;
-  sizes[12] = 1000;
-  sizes[13] = 4096;
-  sizes[14] = 32768;
-  sizes[15] = 131072;
+    sizes[0] = 1;
+    sizes[1] = 7;
+    sizes[2] = 8;
+    sizes[3] = 16;
+    sizes[4] = 24;
+    sizes[5] = 32;
+    sizes[6] = 64;
+    sizes[7] = 120;
+    sizes[8] = 128;
+    sizes[9] = 129;
+    sizes[10] = 255;
+    sizes[11] = 256;
+    sizes[12] = 1000;
+    sizes[13] = 4096;
+    sizes[14] = 32768;
+    sizes[15] = 131072;
 
-  let ptrs = h.allocate(16 * sizeof(usize)) as usize*;
-  if (ptrs == 0) return 3;
+    let ptrs = h.allocate(16 * sizeof(usize)) as usize*;
+    if (ptrs == 0) return 3;
 
-  // Allocate all size classes, verify alignment & zero-init, write unique pattern.
-  for (let i = 0; i < 16; i += 1) {
-    let sz = sizes[i];
-    let p = h.allocate(sz);
-    if (p == 0) return 10 + i;
-    if ((p & 7) != 0) return 30 + i;
-    let checkLen = sz if sz < 256 else (256 as usize);
-    if (!checkZero(p, checkLen)) return 50 + i;
-    fillBytesSeq(p, checkLen, (i * 17 + 3) as u8);
-    ptrs[i] = p;
+    // Allocate all size classes, verify alignment & zero-init, write unique pattern.
+    for (let i = 0; i < 16; i += 1) {
+      let sz = sizes[i];
+      let p = h.allocate(sz);
+      if (p == 0) return 10 + i;
+      if ((p & 7) != 0) return 30 + i;
+      let checkLen = sz if sz < 256 else (256 as usize);
+      if (!checkZero(p, checkLen)) return 50 + i;
+      fillBytesSeq(p, checkLen, (i * 17 + 3) as u8);
+      ptrs[i] = p;
+    }
+
+    // Verify no overlap / corruption across all live blocks.
+    for (let i = 0; i < 16; i += 1) {
+      let sz = sizes[i];
+      let checkLen = sz if sz < 256 else (256 as usize);
+      if (!checkBytesSeq(ptrs[i], checkLen, (i * 17 + 3) as u8)) return 70 + i;
+    }
+
+    // Free in LIFO order.
+    let j = 15;
+    while (j >= 0) {
+      h.free(ptrs[j]);
+      j -= 1;
+    }
+
+    // Reallocate in FIFO order and verify reuse & integrity.
+    for (let i = 0; i < 16; i += 1) {
+      let sz = sizes[i];
+      let p = h.allocate(sz);
+      if (p == 0 || (p & 7) != 0) return 90 + i;
+      let checkLen = sz if sz < 256 else (256 as usize);
+      if (!checkZero(p, checkLen)) return 110 + i;
+      fillBytesSeq(p, checkLen, (i * 23 + 9) as u8);
+      ptrs[i] = p;
+    }
+    for (let i = 0; i < 16; i += 1) {
+      let sz = sizes[i];
+      let checkLen = sz if sz < 256 else (256 as usize);
+      if (!checkBytesSeq(ptrs[i], checkLen, (i * 23 + 9) as u8)) return 130 + i;
+    }
+    for (let i = 0; i < 16; i += 1) {
+      h.free(ptrs[i]);
+    }
+
+    h.free(ptrs as usize);
+    h.free(sizes as usize);
+    return 0;
   }
-
-  // Verify no overlap / corruption across all live blocks.
-  for (let i = 0; i < 16; i += 1) {
-    let sz = sizes[i];
-    let checkLen = sz if sz < 256 else (256 as usize);
-    if (!checkBytesSeq(ptrs[i], checkLen, (i * 17 + 3) as u8)) return 70 + i;
-  }
-
-  // Free in LIFO order.
-  let j = 15;
-  while (j >= 0) {
-    h.free(ptrs[j]);
-    j -= 1;
-  }
-
-  // Reallocate in FIFO order and verify reuse & integrity.
-  for (let i = 0; i < 16; i += 1) {
-    let sz = sizes[i];
-    let p = h.allocate(sz);
-    if (p == 0 || (p & 7) != 0) return 90 + i;
-    let checkLen = sz if sz < 256 else (256 as usize);
-    if (!checkZero(p, checkLen)) return 110 + i;
-    fillBytesSeq(p, checkLen, (i * 23 + 9) as u8);
-    ptrs[i] = p;
-  }
-  for (let i = 0; i < 16; i += 1) {
-    let sz = sizes[i];
-    let checkLen = sz if sz < 256 else (256 as usize);
-    if (!checkBytesSeq(ptrs[i], checkLen, (i * 23 + 9) as u8)) return 130 + i;
-  }
-  for (let i = 0; i < 16; i += 1) {
-    h.free(ptrs[i]);
-  }
-
-  h.free(ptrs as usize);
-  h.free(sizes as usize);
-  return 0;
 }
 
 export function test_tlsf_coalesce_and_no_unbounded_growth(): i32 {
   let h = new HeapAllocator();
-  let slots = h.allocate(32 * sizeof(usize)) as usize*;
-  if (slots == 0) return 1;
+  unsafe {
+    let slots = h.allocate(32 * sizeof(usize)) as usize*;
+    if (slots == 0) return 1;
 
-  // Warm up with 32 blocks of 4 KiB each (128 KiB total).
-  for (let i = 0; i < 32; i += 1) {
-    let p = h.allocate(4096);
-    if (p == 0 || (p & 7) != 0) return 2;
-    fillBytesSeq(p, 64, i as u8);
-    slots[i] = p;
-  }
-  for (let i = 0; i < 32; i += 1) {
-    h.free(slots[i]);
-  }
-
-  let pagesAfterWarmup = memory.grow(0);
-
-  // Repeat 20 rounds of allocate + free in alternating FIFO/LIFO/pseudo-random orders.
-  for (let round = 0; round < 20; round += 1) {
+    // Warm up with 32 blocks of 4 KiB each (128 KiB total).
     for (let i = 0; i < 32; i += 1) {
-      let sz = (2048 + ((i * 197 + round * 53) & 2047)) as usize;
-      let p = h.allocate(sz);
-      if (p == 0 || (p & 7) != 0) return 3;
-      fillBytesSeq(p, 32, (round + i) as u8);
+      let p = h.allocate(4096);
+      if (p == 0 || (p & 7) != 0) return 2;
+      fillBytesSeq(p, 64, i as u8);
       slots[i] = p;
     }
     for (let i = 0; i < 32; i += 1) {
-      if (!checkBytesSeq(slots[i], 32, (round + i) as u8)) return 4;
+      h.free(slots[i]);
     }
-    if ((round % 3) == 0) {
-      // LIFO free
-      let k = 31;
-      while (k >= 0) {
-        h.free(slots[k]);
-        k -= 1;
-      }
-    } else if ((round % 3) == 1) {
-      // FIFO free
+
+    let pagesAfterWarmup = memory.grow(0);
+
+    // Repeat 20 rounds of allocate + free in alternating FIFO/LIFO/pseudo-random orders.
+    for (let round = 0; round < 20; round += 1) {
       for (let i = 0; i < 32; i += 1) {
-        h.free(slots[i]);
+        let sz = (2048 + ((i * 197 + round * 53) & 2047)) as usize;
+        let p = h.allocate(sz);
+        if (p == 0 || (p & 7) != 0) return 3;
+        fillBytesSeq(p, 32, (round + i) as u8);
+        slots[i] = p;
       }
-    } else {
-      // Strided pseudo-random free (coprime step 13 mod 32)
-      let idx = 7;
       for (let i = 0; i < 32; i += 1) {
-        h.free(slots[idx]);
-        idx = (idx + 13) & 31;
+        if (!checkBytesSeq(slots[i], 32, (round + i) as u8)) return 4;
+      }
+      if ((round % 3) == 0) {
+        // LIFO free
+        let k = 31;
+        while (k >= 0) {
+          h.free(slots[k]);
+          k -= 1;
+        }
+      } else if ((round % 3) == 1) {
+        // FIFO free
+        for (let i = 0; i < 32; i += 1) {
+          h.free(slots[i]);
+        }
+      } else {
+        // Strided pseudo-random free (coprime step 13 mod 32)
+        let idx = 7;
+        for (let i = 0; i < 32; i += 1) {
+          h.free(slots[idx]);
+          idx = (idx + 13) & 31;
+        }
       }
     }
+
+    // Coalescing must allow a single large 120 KiB allocation without growing memory!
+    let big = h.allocate(120000);
+    if (big == 0 || (big & 7) != 0) return 5;
+    let pagesAfterCycles = memory.grow(0);
+    if (pagesAfterCycles != pagesAfterWarmup) return 6;
+
+    h.free(big);
+    h.free(slots as usize);
+    return 0;
   }
-
-  // Coalescing must allow a single large 120 KiB allocation without growing memory!
-  let big = h.allocate(120000);
-  if (big == 0 || (big & 7) != 0) return 5;
-  let pagesAfterCycles = memory.grow(0);
-  if (pagesAfterCycles != pagesAfterWarmup) return 6;
-
-  h.free(big);
-  h.free(slots as usize);
-  return 0;
 }
 
 export function test_tlsf_double_free_safety(): i32 {

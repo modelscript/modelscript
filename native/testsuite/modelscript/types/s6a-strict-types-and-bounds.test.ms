@@ -44,7 +44,9 @@ struct IntSlice {
   sumFor(): i32 {
     let total = 0;
     for (let i = 0; i < this.len; i += 1) {
-      total += this.data[i];
+      unsafe {
+        total += this.data[i];
+      }
     }
     return total;
   }
@@ -53,7 +55,9 @@ struct IntSlice {
     let total = 0;
     let i = 0;
     while (i < this.len) {
-      total += this.data[i];
+      unsafe {
+        total += this.data[i];
+      }
       i += 1;
     }
     return total;
@@ -90,8 +94,10 @@ export function test_f32_literal_and_explicit_cast(): i32 {
 export function test_explicit_usize_class_and_str_casts(): i32 {
   let l = new Leaf(42);
   let addr: usize = l;
-  let back = addr as Leaf;
-  if (back.v != 42) return 1;
+  unsafe {
+    let back = addr as Leaf;
+    if (back.v != 42) return 1;
+  }
   let s = "hello";
   let sp: usize = s as usize;
   let su: u8* = s as u8*;
@@ -130,14 +136,16 @@ export function test_fixed_array_slice_and_bce(): i32 {
   }
   if (fsum != 100) return 1;
 
-  let buf = alloc(16) as i32*;
-  buf[0] = 1;
-  buf[1] = 2;
-  buf[2] = 3;
-  buf[3] = 4;
-  let s = IntSlice { data: buf, len: 4 };
-  if (sumSlice(s) != 10) return 2;
-  if (s.sumFor() != 10) return 3;
-  if (s.sumWhile() != 10) return 4;
+  unsafe {
+    let buf = alloc(16) as i32*;
+    buf[0] = 1;
+    buf[1] = 2;
+    buf[2] = 3;
+    buf[3] = 4;
+    let s = IntSlice { data: buf, len: 4 };
+    if (sumSlice(s) != 10) return 2;
+    if (s.sumFor() != 10) return 3;
+    if (s.sumWhile() != 10) return 4;
+  }
   return 0;
 }

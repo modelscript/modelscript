@@ -47,8 +47,10 @@ export function test_const_generic_sizeof_and_inline_layout(): i32 {
   if (bi.get(0) != 10 || bi.get(1) != 20 || bi.get(2) != 30 || bi.get(3) != 40) return 11;
 
   // Verify inline contiguous storage directly in memory
-  let raw = (bi as usize) as i32*;
-  if (raw[0] != 10 || raw[1] != 20 || raw[2] != 30 || raw[3] != 40 || raw[4] != 4) return 12;
+  unsafe {
+    let raw = (bi as usize) as i32*;
+    if (raw[0] != 10 || raw[1] != 20 || raw[2] != 30 || raw[3] != 40 || raw[4] != 4) return 12;
+  }
 
   // Direct external write & read on inline array field
   bi.data[2] = 99;

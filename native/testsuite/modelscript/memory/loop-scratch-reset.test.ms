@@ -38,10 +38,12 @@ export function test_while_loop_scratch_reset_o1(): i32 {
     b.writeString("iter=" as u8*);
     b.writeDecimalI32(i);
 
-    let tmp = alloc(8192) as u8*;
-    tmp[0] = (i & 255) as u8;
-    tmp[8191] = ((i + 1) & 255) as u8;
-    acc += (b.len as i32) + (tmp[0] as i32);
+    unsafe {
+      let tmp = alloc(8192) as u8*;
+      tmp[0] = (i & 255) as u8;
+      tmp[8191] = ((i + 1) & 255) as u8;
+      acc += (b.len as i32) + (tmp[0] as i32);
+    }
 
     i += 1;
   }
@@ -86,13 +88,17 @@ export function test_for_loop_scratch_reset_and_outer_escape_soundness(): i32 {
   let escaped: u8* = 0 as u8*;
   let k: i32 = 0;
   while (k < 4) {
-    let buf = alloc(64) as u8*;
-    buf[0] = (65 + k) as u8;
-    buf[1] = (97 + k) as u8;
-    escaped = buf;
+    unsafe {
+      let buf = alloc(64) as u8*;
+      buf[0] = (65 + k) as u8;
+      buf[1] = (97 + k) as u8;
+      escaped = buf;
+    }
     k += 1;
   }
   if (escaped == (0 as u8*)) return 13;
-  if (escaped[0] != 68u8 || escaped[1] != 100u8) return 14;
+  unsafe {
+    if (escaped[0] != 68u8 || escaped[1] != 100u8) return 14;
+  }
   return 0;
 }

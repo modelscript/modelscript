@@ -69,19 +69,25 @@ export function test_enum_and_newtype_address_of_and_slice(): i32 {
 
   let arr: ColumnKind* = v.data;
   let pElem: ColumnKind* = &arr[1];
-  if (*pElem != ColumnKind.Str) return 1;
-  *pElem = ColumnKind.Float64;
+  unsafe {
+    if (*pElem != ColumnKind.Str) return 1;
+    *pElem = ColumnKind.Float64;
+  }
   if (v.get(1) != ColumnKind.Float64) return 2;
 
   let rec = ColumnMeta { id: 7, kind: ColumnKind.Str, tag: 42 as TagId };
   let pField: ColumnKind* = &rec.kind;
-  if (*pField != ColumnKind.Str) return 3;
-  *pField = ColumnKind.Bool;
+  unsafe {
+    if (*pField != ColumnKind.Str) return 3;
+    *pField = ColumnKind.Bool;
+  }
   if (rec.kind != ColumnKind.Bool) return 4;
 
   let pTagField: TagId* = &rec.tag;
-  if (((*pTagField) as i32) != 42) return 5;
-  *pTagField = 99 as TagId;
+  unsafe {
+    if (((*pTagField) as i32) != 42) return 5;
+    *pTagField = 99 as TagId;
+  }
   if ((rec.tag as i32) != 99) return 6;
 
   let tags = new Vector<TagId>(3);
@@ -95,7 +101,9 @@ export function test_enum_and_newtype_address_of_and_slice(): i32 {
   if (assertEqual(readTagSlice(ts2), 60) != 0) return 8;
 
   let pTagElem: TagId* = &tp[2];
-  if (((*pTagElem) as i32) != 30) return 9;
+  unsafe {
+    if (((*pTagElem) as i32) != 30) return 9;
+  }
 
   return 0;
 }

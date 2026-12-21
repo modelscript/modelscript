@@ -45,9 +45,11 @@ class KernelPacket {
 function kernelWriteMailbox(mailboxAddr: usize, value: u32): u32 {
   let out: u32 = 0u32;
   critical {
-    volatileStore<u32>(mailboxAddr as u32*, value);
-    ioBarrier();
-    out = volatileLoad<u32>(mailboxAddr as u32*);
+    unsafe {
+      volatileStore<u32>(mailboxAddr as u32*, value);
+      ioBarrier();
+      out = volatileLoad<u32>(mailboxAddr as u32*);
+    }
   }
   return out;
 }
@@ -105,7 +107,9 @@ export function test_kernel_static_allocator_and_mmio(): i32 {
   // Verify volatileStore / ioBarrier / volatileLoad inside @profile(kernel) + critical block.
   let got = kernelWriteMailbox(mailboxAddr, 0xCAFE_BABEu32);
   if (got != 0xCAFE_BABEu32) return 14;
-  if (volatileLoad<u32>(mailboxAddr as u32*) != 0xCAFE_BABEu32) return 15;
+  unsafe {
+    if (volatileLoad<u32>(mailboxAddr as u32*) != 0xCAFE_BABEu32) return 15;
+  }
 
   return 0;
 }

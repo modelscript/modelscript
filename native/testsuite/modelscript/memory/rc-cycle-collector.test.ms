@@ -21,27 +21,33 @@ class CycleNode {
 }
 
 function traceCycleNode(ptr: usize): i32 {
-  let n = ptr as CycleNode;
-  if (n.peer != null) {
-    rcCycleVisitChild(n.peer as usize);
+  unsafe {
+    let n = ptr as CycleNode;
+    if (n.peer != null) {
+      rcCycleVisitChild(n.peer as usize);
+    }
   }
   return 0;
 }
 
 function closeCycleNode(ptr: usize): i32 {
-  let n = ptr as CycleNode;
-  gCyclesClosed += n.id;
+  unsafe {
+    let n = ptr as CycleNode;
+    gCyclesClosed += n.id;
+  }
   return 0;
 }
 
 function makeNode(id: i32): CycleNode {
   let raw = rcAlloc(sizeof(CycleNode) as usize);
-  let n = raw as CycleNode;
-  n.id = id;
-  n.peer = null;
-  rcSetRawDtor(raw, fnAddr(closeCycleNode) as usize);
-  rcSetCycleTracer(raw, fnAddr(traceCycleNode) as usize);
-  return n;
+  unsafe {
+    let n = raw as CycleNode;
+    n.id = id;
+    n.peer = null;
+    rcSetRawDtor(raw, fnAddr(closeCycleNode) as usize);
+    rcSetCycleTracer(raw, fnAddr(traceCycleNode) as usize);
+    return n;
+  }
 }
 
 export function test_rc_cycle_collector(): i32 {

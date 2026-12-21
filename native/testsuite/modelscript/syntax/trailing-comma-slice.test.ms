@@ -8,8 +8,10 @@ export function test_trailing_comma_slice(): i32 {
   if (s[1] != 30) return 2;
 
   let s2 = arr[0:4:2,];
-  if (s2[0] != 10) return 3;
-  if (s2[1] != 30) return 4;
+  unsafe {
+    if (s2[0] != 10) return 3;
+    if (s2[1] != 30) return 4;
+  }
 
   return 0;
 }

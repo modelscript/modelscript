@@ -281,16 +281,20 @@ export function test_string_buffer_with_heap_zero_arena_leak(): i32 {
 
 function allocHeapPlain(v: i32): PlainClass {
   let p = Heap.allocate(sizeof(PlainClass));
-  let obj = p as PlainClass;
-  obj.n = v;
-  return obj;
+  unsafe {
+    let obj = p as PlainClass;
+    obj.n = v;
+    return obj;
+  }
 }
 
 function allocRcPlain(v: i32): PlainClass {
   let p = rcAlloc(sizeof(PlainClass));
-  let obj = p as PlainClass;
-  obj.n = v;
-  return obj;
+  unsafe {
+    let obj = p as PlainClass;
+    obj.n = v;
+    return obj;
+  }
 }
 
 export function test_with_heap_elem_ownership_semantics(): i32 {

@@ -28,26 +28,32 @@ import {
 let gArenaEscape: usize = 0;
 
 function fillPattern(ptr: usize, count: i32, seed: i32): void {
-  let p = ptr as i32*;
-  for (let i = 0; i < count; i += 1) {
-    p[i] = seed + i * 7;
+  unsafe {
+    let p = ptr as i32*;
+    for (let i = 0; i < count; i += 1) {
+      p[i] = seed + i * 7;
+    }
   }
 }
 
 function checkPattern(ptr: usize, count: i32, seed: i32): bool {
-  let p = ptr as i32*;
-  for (let i = 0; i < count; i += 1) {
-    if (p[i] != seed + i * 7) return false;
+  unsafe {
+    let p = ptr as i32*;
+    for (let i = 0; i < count; i += 1) {
+      if (p[i] != seed + i * 7) return false;
+    }
+    return true;
   }
-  return true;
 }
 
 function checkZeroed(ptr: usize, bytes: i32): bool {
-  let p = ptr as u8*;
-  for (let i = 0; i < bytes; i += 1) {
-    if (p[i] != 0u8) return false;
+  unsafe {
+    let p = ptr as u8*;
+    for (let i = 0; i < bytes; i += 1) {
+      if (p[i] != 0u8) return false;
+    }
+    return true;
   }
-  return true;
 }
 
 export function test_shared_arena_basic_and_mark_reset(): i32 {

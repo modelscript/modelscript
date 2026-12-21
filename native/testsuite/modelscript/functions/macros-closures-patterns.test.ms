@@ -44,15 +44,17 @@ export function test_macros_closures_and_patterns(): i32 {
   if (addTwice(5, 32) != 42) return 2;
 
   // Unannotated pointer capture + mutable ref capture
-  let m = alloc(4) as i32*;
-  m[0] = 6;
-  let count = 10;
-  let bump = () => {
-    count += m[0];
-  };
-  bump();
-  callVoid(bump);
-  if (count != 22) return 3;
+  unsafe {
+    let m = alloc(4) as i32*;
+    m[0] = 6;
+    let count = 10;
+    let bump = () => {
+      unsafe { count += m[0]; }
+    };
+    bump();
+    callVoid(bump);
+    if (count != 22) return 3;
+  }
 
   // Match if guards + tuple destructuring
   if (scoreStage(Stage.Active(15)) != 30) return 4;

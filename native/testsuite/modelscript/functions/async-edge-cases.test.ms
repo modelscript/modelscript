@@ -223,11 +223,23 @@ async function nonAwaitingForHoisted(n: i32): i32 {
 }
 
 // 5. Type inference across `await` (`i64`, `GlobalLet`, `Binary` promotion, `Index`, `*p`, `new Derived`, `extends`)
+function readF64At(arr: f64*, idx: i32): f64 {
+  let v = 0.0;
+  unsafe { v = arr[idx]; }
+  return v;
+}
+
+function derefF64(arr: f64*): f64 {
+  let v = 0.0;
+  unsafe { v = *arr; }
+  return v;
+}
+
 async function inferTypesAcrossAwait(arr: f64*): i32 {
   let big = 5000000000;
   let mixed = 1 + gScaleF64; // 3.5 (f64 promoted from RHS GlobalLet)
-  let elem = arr[1]; // f64 from ptr<f64> indexing
-  let derefVal = *arr; // f64 from Unary *
+  let elem = readF64At(arr, 1); // f64 from ptr<f64> indexing
+  let derefVal = derefF64(arr); // f64 from Unary *
   let obj = new DerivedItem(3.0, 4);
   let bf = obj.baseVal; // 3.0 from superclass field
   let bm = obj.getDouble(); // 6.0 from superclass method
@@ -308,9 +320,11 @@ export function test_non_awaiting_for_and_infer_types(): i32 {
   // n=4: acc = 5 + 1 + 2 + 3 + 4 = 15, bonus = 150, extra = 45 -> 195
   if (nonAwaitingForHoisted(4).blockOn() != 195) return 1;
 
-  let buf = alloc(16) as f64*;
-  buf[0] = 1.5;
-  buf[1] = 2.0;
-  if (inferTypesAcrossAwait(buf).blockOn() != 126) return 2;
+  unsafe {
+    let buf = alloc(16) as f64*;
+    buf[0] = 1.5;
+    buf[1] = 2.0;
+    if (inferTypesAcrossAwait(buf).blockOn() != 126) return 2;
+  }
   return 0;
 }

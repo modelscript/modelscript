@@ -18,7 +18,9 @@ class ArenaDoc {
     let pad = Arena.allocate(32);
     gPad = pad;
     for (let i = 0; i < 8; i += 1) {
-      (pad as i32*)[i] = 1;
+      unsafe {
+        (pad as i32*)[i] = 1;
+      }
     }
     this.items = new<Arena> Vector<String>(4);
     this.meta = new<Arena> HashMap<String, i32>(8);
@@ -42,7 +44,9 @@ export function test_raii_arena_fields_no_rc_release(): i32 {
   }
   if (lenBefore != 1) return 2;
   for (let i = 0; i < 8; i += 1) {
-    if ((gPad as i32*)[i] != 1) return 10 + i;
+    unsafe {
+      if ((gPad as i32*)[i] != 1) return 10 + i;
+    }
   }
   return 0;
 }

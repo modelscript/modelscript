@@ -13,7 +13,7 @@ class Counter {
 }
 
 @inline function bumpPtr(p: i32*): void {
-  p[0] = p[0] + 1;
+  unsafe { p[0] = p[0] + 1; }
 }
 
 @inline function addCounter(c: Counter, delta: i32): void {
@@ -23,8 +23,12 @@ class Counter {
 }
 
 function bump(p: i32*): i32 {
-  p[0] = p[0] + 1;
-  return p[0];
+  let out: i32 = 0;
+  unsafe {
+    p[0] = p[0] + 1;
+    out = p[0];
+  }
+  return out;
 }
 
 @inline function dbl(x: i32): i32 {
@@ -95,11 +99,13 @@ export function test_inline_value_and_void(): i32 {
   if (addMul(5, 5) != 0) return 2;
 
   // Void @inline function mutating pointer state
-  let ptr = alloc(4) as i32*;
-  ptr[0] = 10;
-  bumpPtr(ptr);
-  bumpPtr(ptr);
-  if (ptr[0] != 12) return 3;
+  unsafe {
+    let ptr = alloc(4) as i32*;
+    ptr[0] = 10;
+    bumpPtr(ptr);
+    bumpPtr(ptr);
+    if (ptr[0] != 12) return 3;
+  }
 
   // Void @inline function mutating class state + field pointer
   let c = Counter { val: 5 };
@@ -115,10 +121,12 @@ export function test_inline_single_eval_nested_and_hygiene(): i32 {
   arenaInit(4);
 
   // Side-effecting argument evaluated exactly once
-  let counterPtr = alloc(4) as i32*;
-  counterPtr[0] = 0;
-  let res = dbl(bump(counterPtr));
-  if (res != 2 || counterPtr[0] != 1) return 1;
+  unsafe {
+    let counterPtr = alloc(4) as i32*;
+    counterPtr[0] = 0;
+    let res = dbl(bump(counterPtr));
+    if (res != 2 || counterPtr[0] != 1) return 1;
+  }
 
   // Nested @inline calls (outerAdd -> innerScale, plus @inline in argument position)
   // innerScale(2) = 7, innerScale(4) = 13 -> outerAdd(2, 4) = 20
@@ -152,10 +160,12 @@ export function test_inline_early_return(): i32 {
   if (earlyLet(3, 4) != 7) return 10;
 
   // Argument evaluated once even when used in multiple branches of lowered ternary
-  let ptr = alloc(4) as i32*;
-  ptr[0] = 0;
-  let m = maxI32(bump(ptr), 0); // bump returns 1; 1 > 0 -> returns 1
-  if (m != 1 || ptr[0] != 1) return 11;
+  unsafe {
+    let ptr = alloc(4) as i32*;
+    ptr[0] = 0;
+    let m = maxI32(bump(ptr), 0); // bump returns 1; 1 > 0 -> returns 1
+    if (m != 1 || ptr[0] != 1) return 11;
+  }
 
   // Loop-containing @inline function falls back to normal call cleanly
   if (loopReturnFallback(5) != 30) return 12;

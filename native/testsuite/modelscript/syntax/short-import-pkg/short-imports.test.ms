@@ -25,8 +25,10 @@ export function test_short_std_and_scoped_imports(): i32 {
   if (!s.contains(42) || s.contains(7)) return 2;
 
   // Aliased bare namespace import `import mem as m;`
-  let buf = m.alloc(8) as u8*;
-  if ((buf as usize) == 0) return 3;
+  unsafe {
+    let buf = m.alloc(8) as u8*;
+    if ((buf as usize) == 0) return 3;
+  }
 
   // `std:core` named, aliased namespace, and quoted `"std:core/math"`
   if (max(3, 9) != 9) return 4;

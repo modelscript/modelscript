@@ -26,12 +26,14 @@ let gSavedPathLen: isize = 0;
 // Unannotated `joinPaths`: mixed escaping and non-escaping callers!
 function joinPaths(dir: String, rel: String): String {
   let total = dir.len + 1 + rel.len;
-  let out = alloc(total + 1) as u8*;
-  if (dir.len > 0) copyBytes(out as usize, dir.data as usize, dir.len);
-  out[dir.len] = 47u8; // '/'
-  if (rel.len > 0) copyBytes((out as usize) + ((dir.len + 1) as usize), rel.data as usize, rel.len);
-  out[total] = 0u8;
-  return String.fromBytes(out, total);
+  unsafe {
+    let out = alloc(total + 1) as u8*;
+    if (dir.len > 0) copyBytes(out as usize, dir.data as usize, dir.len);
+    out[dir.len] = 47u8; // '/'
+    if (rel.len > 0) copyBytes((out as usize) + ((dir.len + 1) as usize), rel.data as usize, rel.len);
+    out[total] = 0u8;
+    return String.fromBytes(out, total);
+  }
 }
 
 // Borrowed slice: return aliases parameter `src` (no allocation).
@@ -46,7 +48,7 @@ function hashPath(p: String): i32 {
   let acc: i32 = 0;
   let i: isize = 0;
   while (i < p.len) {
-    acc = acc + (p.data[i] as i32);
+    unsafe { acc = acc + (p.data[i] as i32); }
     i += 1;
   }
   return acc;
@@ -64,10 +66,12 @@ export function test_stack_local_and_guard(): i32 {
   let sum = 0;
   for (let i = 0; i < 1000; i += 1) {
     @alloc(Stack) let p = new Pair(i, i + 1);
-    let tmp = alloc(64) as i32*;
-    tmp[0] = p.a;
-    tmp[1] = p.b;
-    sum += tmp[0] + tmp[1];
+    unsafe {
+      let tmp = alloc(64) as i32*;
+      tmp[0] = p.a;
+      tmp[1] = p.b;
+      sum += tmp[0] + tmp[1];
+    }
   }
   let after = arenaAllocatedBytes();
   if (after != before) return 1; // 0 arena bytes allocated across 1000 iterations!

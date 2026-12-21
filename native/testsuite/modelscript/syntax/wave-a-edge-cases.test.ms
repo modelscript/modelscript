@@ -246,12 +246,16 @@ export function test_tagged_enum_eq_and_clone(): i32 {
   if (!(pCopy == TaggedVal.Pt(Point { x: 3, y: 4 }))) return 13;
 
   // Pollute inactive payload slot of Empty; tag-aware == and clone must ignore it.
-  let rawE1 = (e1 as usize) as i32*;
-  rawE1[1] = 12345;
+  unsafe {
+    let rawE1 = (e1 as usize) as i32*;
+    rawE1[1] = 12345;
+  }
   if (!(e0 == e1)) return 14;
   let e1Cloned = e1;
-  let rawE1Cloned = (e1Cloned as usize) as i32*;
-  if (rawE1Cloned[1] != 0) return 15;
+  unsafe {
+    let rawE1Cloned = (e1Cloned as usize) as i32*;
+    if (rawE1Cloned[1] != 0) return 15;
+  }
 
   // Recursive enum Nil must clone and compare without infinite recursion.
   let nil0 = RecList.Nil;

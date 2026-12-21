@@ -4,7 +4,7 @@ import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { alloc, scratchAlloc, scratchAllocPool, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
-import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
+import { AstNode, BLOCK_FLAG_UNSAFE, CAST_FLAG_SAFE, CAST_FLAG_USER, DECL_FLAG_DECLARE, DECL_FLAG_UNSAFE, INDEX_FLAG_USER, NodeKind, appendChild, newNode } from "../ir/ast";
 import { cloneAstTree, copyAstNodeScalars } from "../ir/clone";
 import { DIM_OVERFLOW, dimAdd, dimSub, parseUnitDim, parseUnitOffset, parseUnitScale } from "../ir/units";
 import {
@@ -66,6 +66,7 @@ import {
   TY_NEVER,
   TY_NEWTYPE_BASE,
   TY_NULL,
+  TY_PTR_U8,
   TY_STR,
   TY_STRUCT_BASE,
   TY_U16,
@@ -78,19 +79,156 @@ import {
   unwrapNullable,
   Visibility,
   BUILTIN_CALL_INDIRECT,
+  BUILTIN_CLI,
   BUILTIN_FN_ADDR,
+  BUILTIN_HLT,
+  BUILTIN_INB,
+  BUILTIN_INL,
+  BUILTIN_INVLPG,
+  BUILTIN_INW,
+  BUILTIN_LOAD,
   BUILTIN_MEM_COPY,
   BUILTIN_MEM_FILL,
   BUILTIN_MEM_GROW,
+  BUILTIN_MEM_ZEROIZE,
+  BUILTIN_OUTB,
+  BUILTIN_OUTL,
+  BUILTIN_OUTW,
   BUILTIN_STATIC_ASSERT,
+  BUILTIN_STI,
+  BUILTIN_STORE,
   BUILTIN_SYMBOLIC,
+  BUILTIN_VOLATILE_LOAD,
+  BUILTIN_VOLATILE_STORE,
 } from "../ir/types";
 import {
   CheckContext,
   typeByteSize,
 } from "../ir/symbols";
 import { CheckError, checkError, checkErrorCode, diagHintDidYouMean, editDistance } from "./diag";
-import { diagErrorAtFileId, diagNoteAtFileIdSpan, diagWarnAtFileId } from "../diag";
+import {
+  borrowCheckViewUse,
+  borrowClearView,
+  borrowIsAffineType,
+  borrowOnOwnerMutate,
+  checkCallBorrowAliasing,
+  isMutatingContainerMethod,
+} from "./borrow";
+import { diagErrorAtFileId, diagFilePathForId, diagNoteAtFileIdSpan, diagWarnAtFileId } from "../diag";
+
+let gInUnsafeDepth: i32 = 0;
+let gAddrOfIndexNode: AstNode? = null;
+
+export function enterUnsafeScope(): void {
+  gInUnsafeDepth += 1;
+}
+
+export function exitUnsafeScope(): void {
+  if (gInUnsafeDepth > 0) gInUnsafeDepth -= 1;
+}
+
+export function isInUnsafeScope(): bool {
+  return gInUnsafeDepth > 0;
+}
+
+function strContainsLit(hay: String, needle: u8*, needleLen: i32): bool {
+  if (!hay.isValid() || hay.len < needleLen || needleLen <= 0) return false;
+  let limit = (hay.len as i32) - needleLen;
+  let hPtr = hay.data as usize;
+  let i = 0;
+  while (i <= limit) {
+    if (bytesSliceEqual(hPtr + (i as usize), needleLen, needle as usize, needleLen)) {
+      return true;
+    }
+    i += 1;
+  }
+  return false;
+}
+
+export function isUnsafeExemptFile(fileId: i32): bool {
+  if (fileId <= 0) return true;
+  let p = diagFilePathForId(fileId);
+  if (!p.isValid() || p.len <= 0) return true;
+  if (strContainsLit(p, "packages/std/tests/" as u8*, 19)) return true;
+  if (strContainsLit(p, "packages/query/" as u8*, 15)) return true;
+  if (strContainsLit(p, "packages/compiler/" as u8*, 18)) return true;
+  if (strContainsLit(p, "tools/bootstrap/" as u8*, 16)) return true;
+  return false;
+}
+
+function hasExternalAnnotation(fnNode: AstNode): bool {
+  let ann = fnNode.typeNode;
+  while (ann != null) {
+    if (
+      ann.kind == NodeKind.Annotation &&
+      (bytesSliceEqual(ann.namePtr, ann.nameLen, "external" as usize, 8) ||
+        bytesSliceEqual(ann.namePtr, ann.nameLen, "extern" as usize, 6))
+    ) {
+      return true;
+    }
+    ann = ann.next;
+  }
+  return false;
+}
+
+function checkUnsafeFnCall(node: AstNode, fnInfo: FunctionInfo): void {
+  let fnNode = fnInfo.nodePtr;
+  if (fnNode == null) return;
+  if (isInUnsafeScope() || isUnsafeExemptFile(node.fileId)) return;
+  if ((fnNode.op & DECL_FLAG_UNSAFE) != 0) {
+    diagErrorAtFileId(
+      node.fileId,
+      node.line,
+      node.col,
+      String.fromCString("call to 'unsafe' function requires an 'unsafe' block or 'unsafe function'" as usize)
+    );
+    return;
+  }
+  if ((fnNode.op & DECL_FLAG_DECLARE) != 0 && hasExternalAnnotation(fnNode)) {
+    if (!isUnsafeExemptFile(fnNode.fileId)) {
+      diagErrorAtFileId(
+        node.fileId,
+        node.line,
+        node.col,
+        String.fromCString("call to '@external' FFI function requires an 'unsafe' block or 'unsafe function'" as usize)
+      );
+    }
+  }
+}
+
+function isUnsafeBuiltinId(bid: i32): bool {
+  return (
+    bid == BUILTIN_LOAD ||
+    bid == BUILTIN_STORE ||
+    bid == BUILTIN_VOLATILE_LOAD ||
+    bid == BUILTIN_VOLATILE_STORE ||
+    bid == BUILTIN_MEM_COPY ||
+    bid == BUILTIN_MEM_FILL ||
+    bid == BUILTIN_MEM_ZEROIZE ||
+    bid == BUILTIN_INB ||
+    bid == BUILTIN_OUTB ||
+    bid == BUILTIN_INW ||
+    bid == BUILTIN_OUTW ||
+    bid == BUILTIN_INL ||
+    bid == BUILTIN_OUTL ||
+    bid == BUILTIN_CLI ||
+    bid == BUILTIN_STI ||
+    bid == BUILTIN_HLT ||
+    bid == BUILTIN_INVLPG
+  );
+}
+
+function checkUnsafeBuiltinCall(node: AstNode, bid: i32): void {
+  if (!isUnsafeBuiltinId(bid)) return;
+  if (!isInUnsafeScope() && !isUnsafeExemptFile(node.fileId)) {
+    diagErrorAtFileId(
+      node.fileId,
+      node.line,
+      node.col,
+      String.fromCString("call to low-level memory/MMIO intrinsic requires an 'unsafe' block or 'unsafe function'" as usize)
+    );
+  }
+}
 
 const TARGET_PTR_SIZE: i32 = 4;
 
@@ -1165,6 +1303,8 @@ export extend CheckContext {
       }
       if (l.consumed != 0 && !this.writeEmitMeta) {
         checkErrorCode(node, CheckError.AlreadyConsumed, 0, 0);
+      } else if (!this.writeEmitMeta && !isInUnsafeScope() && !isUnsafeExemptFile(node.fileId)) {
+        borrowCheckViewUse(node, l.localIdx);
       }
       node.resolvedIdx = l.localIdx;
       node.resolvedType = this.unwrapPhysicalType(l.typeId);
@@ -1337,7 +1477,12 @@ export extend CheckContext {
 
   checkExprUnary(node: AstNode): i32 {
     let k = node.kind;
+    let prevAddrIdx = gAddrOfIndexNode;
+    if (node.op == TK_AMP && node.left != null && node.left.kind == NodeKind.Index) {
+      gAddrOfIndexNode = node.left;
+    }
     let t = this.checkExpr(node.left);
+    gAddrOfIndexNode = prevAddrIdx;
     if (t == TY_ERROR) {
       node.resolvedType = TY_ERROR;
       return TY_ERROR;
@@ -1346,6 +1491,13 @@ export extend CheckContext {
     if (node.op == TK_STAR) {
       if (!isPtrType(ut) && !isStructId(ut)) {
         checkErrorCode(node, CheckError.InvalidOp, 0, t);
+      } else if (isPtrType(ut) && !isInUnsafeScope() && !isUnsafeExemptFile(node.fileId)) {
+        diagErrorAtFileId(
+          node.fileId,
+          node.line,
+          node.col,
+          String.fromCString("raw pointer dereference requires an 'unsafe' block or 'unsafe function'" as usize)
+        );
       }
       let derefTy = ptrElemType( ut if isNewtypeId(t) else t);
       node.resolvedType = this.unwrapPhysicalType(derefTy);
@@ -2055,6 +2207,13 @@ export extend CheckContext {
     if (!this.inSymBlock && node.op == TK_EQ) {
       if (lhsLocalIdx >= 0) {
         this.setLocalConsumed(lhsLocalIdx, 0);
+        if (!this.writeEmitMeta && !isInUnsafeScope() && !isUnsafeExemptFile(node.fileId)) {
+          borrowClearView(lhsLocalIdx);
+          borrowOnOwnerMutate(lhsLocalIdx);
+        }
+      }
+      if (!this.writeEmitMeta && node.right != null && node.right.kind == NodeKind.Ident && borrowIsAffineType(this, rt)) {
+        this.markConsumedExpr(node.right);
       }
     }
     if (lt == TY_ERROR || rt == TY_ERROR) {
@@ -2430,6 +2589,21 @@ export extend CheckContext {
       node.resolvedType = arrTy;
       return arrTy;
     } else if (isPtrType(arrTy)) {
+      if (
+        isTypedPtr(arrTy) &&
+        node != gAddrOfIndexNode &&
+        (node.op & INDEX_FLAG_USER) != 0 &&
+        !isInUnsafeScope() &&
+        !isUnsafeExemptFile(node.fileId) &&
+        !(lNode != null && lNode.kind == NodeKind.Cast && (lNode.op & CAST_FLAG_USER) == 0)
+      ) {
+        diagErrorAtFileId(
+          node.fileId,
+          node.line,
+          node.col,
+          String.fromCString("raw pointer indexing requires an 'unsafe' block or 'unsafe function'" as usize)
+        );
+      }
       if (
         node.op != 4 &&
         this.writeEmitMeta &&
@@ -3096,13 +3270,25 @@ export extend CheckContext {
       return TY_F64;
     }
 
+    if (!this.writeEmitMeta && !isInUnsafeScope() && !isUnsafeExemptFile(node.fileId)) {
+      checkCallBorrowAliasing(node, callee);
+    }
     let savedArgTop = this.argTypesTop;
     let arg = node.firstChild;
     while (arg != null) {
       if (arg.kind == NodeKind.Prop && arg.right != null) {
-        this.pushArgType(this.checkExpr(arg.right));
+        let propVal = arg.right;
+        let aTy = this.checkExpr(propVal);
+        this.pushArgType(aTy);
+        if (!this.writeEmitMeta && propVal.kind == NodeKind.Ident && borrowIsAffineType(this, aTy)) {
+          this.markConsumedExpr(propVal);
+        }
       } else {
-        this.pushArgType(this.checkExpr(arg));
+        let aTy = this.checkExpr(arg);
+        this.pushArgType(aTy);
+        if (!this.writeEmitMeta && arg.kind == NodeKind.Ident && borrowIsAffineType(this, aTy)) {
+          this.markConsumedExpr(arg);
+        }
       }
       arg = arg.next;
     }
@@ -3120,6 +3306,7 @@ export extend CheckContext {
       if (fnPtr == 0) {
         let bRes = this.checkBuiltinCall(node, cp, cl);
         if (bRes != -1) {
+          checkUnsafeBuiltinCall(node, node.resolvedIdx);
           if (!this.inSymBlock && node.resolvedIdx < 0) {
             let bid = node.resolvedIdx;
             if (
@@ -3150,6 +3337,7 @@ export extend CheckContext {
         return TY_ERROR;
       }
       let fnInfo = (fnPtr as FunctionInfo);
+      checkUnsafeFnCall(node, fnInfo);
       // Verify argument count & types
       if (this.reorderNamedCallArgs(node, callee, fnInfo, savedArgTop, false)) {
         this.checkCallArgs(node, callee, fnInfo, savedArgTop, false);
@@ -3190,6 +3378,7 @@ export extend CheckContext {
           bytesSliceEqual(lhs.namePtr, lhs.nameLen, "memory" as usize, 6) &&
           bytesSliceEqual(callee.namePtr, callee.nameLen, "copy" as usize, 4)
         ) {
+          checkUnsafeBuiltinCall(node, BUILTIN_MEM_COPY);
           if (!this.inSymBlock) this.invalidateAllNarrowedPaths();
           this.argTypesTop = savedArgTop;
           node.resolvedIdx = BUILTIN_MEM_COPY;
@@ -3201,6 +3390,7 @@ export extend CheckContext {
           bytesSliceEqual(lhs.namePtr, lhs.nameLen, "memory" as usize, 6) &&
           bytesSliceEqual(callee.namePtr, callee.nameLen, "fill" as usize, 4)
         ) {
+          checkUnsafeBuiltinCall(node, BUILTIN_MEM_FILL);
           if (!this.inSymBlock) this.invalidateAllNarrowedPaths();
           this.argTypesTop = savedArgTop;
           node.resolvedIdx = BUILTIN_MEM_FILL;
@@ -3226,6 +3416,7 @@ export extend CheckContext {
         }
         if (fnPtr != 0) {
           let fnInfo = (fnPtr as FunctionInfo);
+          checkUnsafeFnCall(node, fnInfo);
           if (this.reorderNamedCallArgs(node, callee, fnInfo, savedArgTop, false)) {
             this.checkCallArgs(node, callee, fnInfo, savedArgTop, false);
           }
@@ -3270,6 +3461,7 @@ export extend CheckContext {
           let fnPtr = findMethodByParts(this, st.namePtr, st.nameLen, callee.namePtr, callee.nameLen);
           if (fnPtr != 0) {
             let fnInfo = (fnPtr as FunctionInfo);
+            checkUnsafeFnCall(node, fnInfo);
             let hasRecv = hasMethodReceiverParam(fnInfo.nodePtr);
             if (this.reorderNamedCallArgs(node, callee, fnInfo, savedArgTop, hasRecv)) {
               this.checkCallArgs(node, callee, fnInfo, savedArgTop, hasRecv);
@@ -3277,6 +3469,17 @@ export extend CheckContext {
             this.checkMemberVisibility(callee, fnInfo.vis, fnInfo.ownerStructId);
             if (fnInfo.isConsumes != 0 && hasRecv && !this.writeEmitMeta) {
               this.markConsumedExpr(callee.left);
+            } else if (
+              !this.writeEmitMeta &&
+              !isInUnsafeScope() &&
+              !isUnsafeExemptFile(node.fileId) &&
+              hasRecv &&
+              isMutatingContainerMethod(callee.namePtr, callee.nameLen) &&
+              callee.left != null &&
+              callee.left.kind == NodeKind.Ident
+            ) {
+              let ownLP = this.findLocal(callee.left.namePtr, callee.left.nameLen);
+              if (ownLP != 0) borrowOnOwnerMutate((ownLP as LocalInfo).localIdx);
             }
             if (this.writeEmitMeta) {
               if (hasRecv) {
@@ -3316,6 +3519,7 @@ export extend CheckContext {
           let fnPtr = findMethodByParts(this, recvNamePtr, recvNameLen, callee.namePtr, callee.nameLen);
           if (fnPtr != 0) {
             let fnInfo = (fnPtr as FunctionInfo);
+            checkUnsafeFnCall(node, fnInfo);
             let hasRecv = hasMethodReceiverParam(fnInfo.nodePtr);
             if (this.reorderNamedCallArgs(node, callee, fnInfo, savedArgTop, hasRecv)) {
               this.checkCallArgs(node, callee, fnInfo, savedArgTop, hasRecv);
@@ -3323,6 +3527,17 @@ export extend CheckContext {
             this.checkMemberVisibility(callee, fnInfo.vis, fnInfo.ownerStructId);
             if (fnInfo.isConsumes != 0 && hasRecv && !this.writeEmitMeta) {
               this.markConsumedExpr(callee.left);
+            } else if (
+              !this.writeEmitMeta &&
+              !isInUnsafeScope() &&
+              !isUnsafeExemptFile(node.fileId) &&
+              hasRecv &&
+              isMutatingContainerMethod(callee.namePtr, callee.nameLen) &&
+              callee.left != null &&
+              callee.left.kind == NodeKind.Ident
+            ) {
+              let ownLP = this.findLocal(callee.left.namePtr, callee.left.nameLen);
+              if (ownLP != 0) borrowOnOwnerMutate((ownLP as LocalInfo).localIdx);
             }
             if (this.writeEmitMeta) {
               if (hasRecv) {
@@ -3418,6 +3633,8 @@ export extend CheckContext {
       case NodeKind.Unary: return this.checkExprUnary(node);
       case NodeKind.Binary: return this.checkExprBinary(node);
       case NodeKind.Block: {
+        let enteredUnsafe = (node.op & BLOCK_FLAG_UNSAFE) != 0;
+        if (enteredUnsafe) enterUnsafeScope();
         let isNonNullAssert = node.op == 3;
         let assertSawNullable = false;
         let assertNonNullErr = false;
@@ -3488,6 +3705,7 @@ export extend CheckContext {
         }
         this.popScopeLocals(this.scopeDepth);
         this.scopeDepth -= 1;
+        if (enteredUnsafe) exitUnsafeScope();
         if (isNonNullAssert && assertSawNullable && node.nameLen > 0) {
           let hasDot = false;
           let nb = node.namePtr as u8*;
@@ -3520,7 +3738,7 @@ export extend CheckContext {
         }
         node.intVal = srcTy;
         node.resolvedType = dstPhys;
-        if (node.op == 1) {
+        if ((node.op & CAST_FLAG_SAFE) != 0) {
           let uSrc = unwrapNullable(rawSrcTy);
           if (!isStructId(ty)) {
             checkErrorCode(node, CheckError.TypeMismatch, ty, rawSrcTy);
@@ -3569,6 +3787,21 @@ export extend CheckContext {
                   node.line,
                   node.col,
                   String.fromCString("raw pointer punning cast is forbidden under '@effects(no_unsafe)'" as usize)
+                );
+              }
+            } else if ((node.op & CAST_FLAG_USER) != 0 && !isInUnsafeScope() && !isUnsafeExemptFile(node.fileId)) {
+              let isNullCast = uSrc == TY_NULL || (lNode != null && lNode.kind == NodeKind.Int && lNode.intVal == 0 && lNode.intVal64 == (0 as i64));
+              let isSafeStrToU8 = uSrc == TY_STR && uDst == TY_PTR_U8;
+              let isUnsafePtrCast =
+                (isTypedPtr(uDst) && !isNullCast && !isSafeStrToU8 && uSrc != uDst) ||
+                (isTypedPtr(uSrc) && isStructId(uDst)) ||
+                (uSrc == TY_USIZE && isStructId(uDst) && !isNullCast);
+              if (isUnsafePtrCast) {
+                diagErrorAtFileId(
+                  node.fileId,
+                  node.line,
+                  node.col,
+                  String.fromCString("raw pointer cast requires an 'unsafe' block or 'unsafe function'" as usize)
                 );
               }
             }

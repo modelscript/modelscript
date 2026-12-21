@@ -115,11 +115,13 @@ export function test_template_comments_and_hex_escape(): i32 {
   let s = `\x41:${/* block comment */ x + 1 // line comment
   }:Z`;
   if (s.len != 5) return 1;
-  if ((s.data[0] as i32) != 65) return 2; // 'A' from \x41
-  if ((s.data[1] as i32) != ':') return 3;
-  if ((s.data[2] as i32) != '6') return 4;
-  if ((s.data[3] as i32) != ':') return 5;
-  if ((s.data[4] as i32) != 'Z') return 6;
+  unsafe {
+    if ((s.data[0] as i32) != 65) return 2; // 'A' from \x41
+    if ((s.data[1] as i32) != ':') return 3;
+    if ((s.data[2] as i32) != '6') return 4;
+    if ((s.data[3] as i32) != ':') return 5;
+    if ((s.data[4] as i32) != 'Z') return 6;
+  }
   return 0;
 }
 

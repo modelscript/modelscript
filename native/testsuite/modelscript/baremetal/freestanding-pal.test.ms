@@ -42,7 +42,9 @@ let gCapturedExitCode: i32 = -999;
 function testWriteHook(fd: i32, ptr: usize, len: usize): i32 {
   gCapturedFd = fd;
   gCapturedLen = len as i32;
-  if (len > 0) gCapturedFirstByte = (ptr as u8*)[0];
+  unsafe {
+    if (len > 0) gCapturedFirstByte = (ptr as u8*)[0];
+  }
   return len as i32;
 }
 
@@ -69,9 +71,11 @@ export function test_freestanding_pal(): i32 {
   let msgAddr = base + 16;
   let poolBase = base + 64;
 
-  let msg = msgAddr as u8*;
-  msg[0] = 0x48u8; // 'H'
-  msg[1] = 0x69u8; // 'i'
+  unsafe {
+    let msg = msgAddr as u8*;
+    msg[0] = 0x48u8; // 'H'
+    msg[1] = 0x69u8; // 'i'
+  }
 
   // Unimplemented OS operations return -38 (-ENOSYS).
   if (openPath(msgAddr, 2, OpenFlags.Read) != -38) return 9;
@@ -85,22 +89,22 @@ export function test_freestanding_pal(): i32 {
   if (writeStderr(msgAddr, 2) != -38) return 15;
 
   // Direct UART byte store helper.
-  volatileStore<u8>(uartAddr as u8*, 0u8);
+  unsafe { volatileStore<u8>(uartAddr as u8*, 0u8); }
   freestandingUartWriteByte(uartAddr, 0x5Au8);
-  if (volatileLoad<u8>(uartAddr as u8*) != 0x5Au8) return 16;
+  unsafe { if (volatileLoad<u8>(uartAddr as u8*) != 0x5Au8) return 16; }
 
   // Configuring UART address routes writeStdout / writeStderr to volatileStore<u8>.
-  volatileStore<u8>(uartAddr as u8*, 0u8);
+  unsafe { volatileStore<u8>(uartAddr as u8*, 0u8); }
   setFreestandingUartAddr(uartAddr);
   if (writeStdout(msgAddr, 2) != 2) return 17;
-  if (volatileLoad<u8>(uartAddr as u8*) != 0x69u8) return 18; // last byte 'i'
+  unsafe { if (volatileLoad<u8>(uartAddr as u8*) != 0x69u8) return 18; } // last byte 'i'
 
   // Write hook takes precedence over UART address.
-  volatileStore<u8>(uartAddr as u8*, 0xAAu8);
+  unsafe { volatileStore<u8>(uartAddr as u8*, 0xAAu8); }
   setFreestandingWriteHook(testWriteHook);
   if (writeStderr(msgAddr, 2) != 2) return 19;
   if (gCapturedFd != STDERR_DESCRIPTOR || gCapturedLen != 2 || gCapturedFirstByte != 0x48u8) return 20;
-  if (volatileLoad<u8>(uartAddr as u8*) != 0xAAu8) return 21; // untouched
+  unsafe { if (volatileLoad<u8>(uartAddr as u8*) != 0xAAu8) return 21; } // untouched
   if (writeDescriptor(7, msgAddr, 1) != 1 || gCapturedFd != 7) return 22;
 
   // Exit hook intercepts exitProcess without trapping.
@@ -113,15 +117,17 @@ export function test_freestanding_pal(): i32 {
   if (freestandingStaticCapacity() != 32 || freestandingStaticUsedBytes() != 0) return 24;
 
   // Poison pool memory first to prove zero-initialization.
-  let poolBytes = poolBase as u8*;
-  for (let i = 0; i < 32; i += 1) {
-    poolBytes[i] = 0xFFu8;
+  unsafe {
+    let poolBytes = poolBase as u8*;
+    for (let i = 0; i < 32; i += 1) {
+      poolBytes[i] = 0xFFu8;
+    }
   }
 
   let p1 = freestandingStaticAlloc(3); // rounded up to 8
   if (p1 != poolBase || (p1 & 7) != 0) return 25;
   if (freestandingStaticUsedBytes() != 8) return 26;
-  if ((p1 as u8*)[0] != 0u8 || (p1 as u8*)[7] != 0u8) return 27;
+  unsafe { if ((p1 as u8*)[0] != 0u8 || (p1 as u8*)[7] != 0u8) return 27; }
 
   let p2 = freestandingStaticAlloc(16);
   if (p2 != poolBase + 8 || (p2 & 7) != 0) return 28;

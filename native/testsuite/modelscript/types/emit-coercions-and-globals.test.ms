@@ -51,7 +51,9 @@ export function test_global_inits(): i32 {
   if (gNegF64 != -1.5) return 1;
   if (gNegI32 != -7) return 2;
   let p = gStr as u8*;
-  if (p[0] != 104u8 || p[1] != 101u8 || p[4] != 111u8) return 3;
+  unsafe {
+    if (p[0] != 104u8 || p[1] != 101u8 || p[4] != 111u8) return 3;
+  }
   return 0;
 }
 
@@ -65,15 +67,17 @@ export function test_void_ternary(): i32 {
 }
 
 export function test_atomic_u8_odd_offset(): i32 {
-  let buf = alloc(16) as u8*;
-  let oddPtr = ((buf as usize) + 3) as u8*;
-  atomicStore<u8>(oddPtr, 0x5au8, 0);
-  let v = atomicLoad<u8>(oddPtr, 0);
-  if (v != 0x5au8) return 1;
-  let prev = atomicAdd<u8>(oddPtr, 3u8, 0);
-  if (prev != 0x5au8) return 2;
-  let after = atomicLoad<u8>(oddPtr, 0);
-  if (after != 0x5du8) return 3;
+  unsafe {
+    let buf = alloc(16) as u8*;
+    let oddPtr = ((buf as usize) + 3) as u8*;
+    atomicStore<u8>(oddPtr, 0x5au8, 0);
+    let v = atomicLoad<u8>(oddPtr, 0);
+    if (v != 0x5au8) return 1;
+    let prev = atomicAdd<u8>(oddPtr, 3u8, 0);
+    if (prev != 0x5au8) return 2;
+    let after = atomicLoad<u8>(oddPtr, 0);
+    if (after != 0x5du8) return 3;
+  }
   return 0;
 }
 

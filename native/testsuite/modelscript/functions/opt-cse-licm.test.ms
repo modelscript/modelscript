@@ -166,7 +166,8 @@ export function test_licm_while_for_and_zero_iters(): i32 {
 function earlyReturnHelper(): i32 {
   return 42;
   let _dead = bumpCounter();
-  let _probe = deadHostProbeAfterReturn(0, 0 as i64, 0 as usize);
+  let _probe: i32 = 0;
+  unsafe { _probe = deadHostProbeAfterReturn(0, 0 as i64, 0 as usize); }
   return _dead + _probe;
 }
 
@@ -176,7 +177,9 @@ function foldedBranchEarlyReturn(x: i32): i32 {
     return x + 10;
   }
   bumpCounter();
-  return deadHostProbeAfterReturn(0, 0 as i64, 0 as usize);
+  let _probe: i32 = 0;
+  unsafe { _probe = deadHostProbeAfterReturn(0, 0 as i64, 0 as usize); }
+  return _probe;
 }
 
 function loopBreakContinuePruning(): i32 {
@@ -185,14 +188,18 @@ function loopBreakContinuePruning(): i32 {
     if (i == 1) {
       continue;
       bumpCounter();
-      let _p1 = deadHostProbeAfterReturn(0, 0 as i64, 0 as usize);
-      sum += _p1;
+      unsafe {
+        let _p1 = deadHostProbeAfterReturn(0, 0 as i64, 0 as usize);
+        sum += _p1;
+      }
     }
     if (i == 3) {
       break;
       bumpCounter();
-      let _p2 = deadHostProbeAfterReturn(0, 0 as i64, 0 as usize);
-      sum += _p2;
+      unsafe {
+        let _p2 = deadHostProbeAfterReturn(0, 0 as i64, 0 as usize);
+        sum += _p2;
+      }
     }
     sum += i + 1;
   }

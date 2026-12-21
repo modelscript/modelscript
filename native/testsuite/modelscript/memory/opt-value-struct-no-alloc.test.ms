@@ -68,7 +68,9 @@ function callStringViewOnce(i: i32): i32 {
   let _clobber = svLiteral("zzzzz" as u8*);
   if ((i & 1) == 0) {
     if (s == null) return 1;
-    if (s.data[0] != 104u8) return 2;
+    unsafe {
+      if (s.data[0] != 104u8) return 2;
+    }
     if (!s.equals(svLiteral("hello" as u8*))) return 3;
   } else {
     if (s != null) return 4;
@@ -135,8 +137,10 @@ function callStringViewCtorOnce(i: i32): i32 {
   let s1 = String.fromCString("hello" as usize);
   let s2 = String.fromBytes("world" as u8*, 5);
   if (arenaAllocatedBytes() != b0) return 11;
-  if (s1.len != 5 || s1.data[0] != 104u8) return 1;
-  if (s2.len != 5 || s2.data[0] != 119u8) return 2;
+  unsafe {
+    if (s1.len != 5 || s1.data[0] != 104u8) return 1;
+    if (s2.len != 5 || s2.data[0] != 119u8) return 2;
+  }
   if ((i & 1) == 0) {
     if (!s1.equals(String.fromBytes("hello" as u8*, 5))) return 3;
   } else {
@@ -161,55 +165,57 @@ function callNdViewOnce(i: i32, buf: f64*): i32 {
 export function test_opt_value_struct_no_alloc(): i32 {
   arenaInit(4);
 
-  let buf = alloc(4 * 8) as f64*;
-  buf[0] = 1.0;
-  buf[1] = 2.0;
-  buf[2] = 3.0;
-  buf[3] = 4.0;
+  unsafe {
+    let buf = alloc(4 * 8) as f64*;
+    buf[0] = 1.0;
+    buf[1] = 2.0;
+    buf[2] = 3.0;
+    buf[3] = 4.0;
 
-  let good = Mat4.identity();
-  good.set(0, 0, 2.0);
-  good.set(1, 1, 4.0);
-  let singular = Mat4.zero();
+    let good = Mat4.identity();
+    good.set(0, 0, 2.0);
+    good.set(1, 1, 4.0);
+    let singular = Mat4.zero();
 
-  // Warmup / aliasing check with two live String? values across clobbering calls.
-  let s1 = maybeStringView(true, "delta" as u8*);
-  if (s1 == null) return 10;
-  let _z1 = sv("zzzzz" as u8*);
-  if (s1.data[0] != 100u8 || !s1.equals(sv("delta" as u8*))) return 11;
-  let s2 = maybeStringView(true, "alpha" as u8*);
-  if (s2 == null) return 12;
-  let _z2 = sv("zzzzz" as u8*);
-  if (s2.data[0] != 97u8 || !s2.equals(sv("alpha" as u8*))) return 13;
-  if (s1.data[0] != 100u8 || !s1.equals(sv("delta" as u8*))) return 14;
+    // Warmup / aliasing check with two live String? values across clobbering calls.
+    let s1 = maybeStringView(true, "delta" as u8*);
+    if (s1 == null) return 10;
+    let _z1 = sv("zzzzz" as u8*);
+    if (s1.data[0] != 100u8 || !s1.equals(sv("delta" as u8*))) return 11;
+    let s2 = maybeStringView(true, "alpha" as u8*);
+    if (s2 == null) return 12;
+    let _z2 = sv("zzzzz" as u8*);
+    if (s2.data[0] != 97u8 || !s2.equals(sv("alpha" as u8*))) return 13;
+    if (s1.data[0] != 100u8 || !s1.equals(sv("delta" as u8*))) return 14;
 
-  // Null + non-null alias check for Pair?.
-  let p1 = maybePair(true, 11, 22);
-  let p2 = maybePair(true, 33, 44);
-  if (p1 == null || p2 == null) return 15;
-  if (p1.a != 11 || p1.b != 22 || p2.a != 33 || p2.b != 44) return 16;
+    // Null + non-null alias check for Pair?.
+    let p1 = maybePair(true, 11, 22);
+    let p2 = maybePair(true, 33, 44);
+    if (p1 == null || p2 == null) return 15;
+    if (p1.a != 11 || p1.b != 22 || p2.a != 33 || p2.b != 44) return 16;
 
-  // Strictly zero arena allocations across 200 calls per type.
-  let before = arenaAllocatedBytes();
-  for (let i = 0; i < 200; i += 1) {
-    let rc1 = callStringViewOnce(i);
-    if (rc1 != 0) return 100 + rc1;
-    if (arenaAllocatedBytes() != before) return 501;
-    let rc2 = callPairOnce(i);
-    if (rc2 != 0) return 200 + rc2;
-    if (arenaAllocatedBytes() != before) return 502;
-    let rc3 = callMat4Once(i, good, singular);
-    if (rc3 != 0) return 300 + rc3;
-    if (arenaAllocatedBytes() != before) return 503;
-    let rc4 = callNdViewOnce(i, buf);
-    if (rc4 != 0) return 400 + rc4;
-    if (arenaAllocatedBytes() != before) return 504;
-    let rc5 = callStringViewCtorOnce(i);
-    if (rc5 != 0) return 600 + rc5;
-    if (arenaAllocatedBytes() != before) return 505;
+    // Strictly zero arena allocations across 200 calls per type.
+    let before = arenaAllocatedBytes();
+    for (let i = 0; i < 200; i += 1) {
+      let rc1 = callStringViewOnce(i);
+      if (rc1 != 0) return 100 + rc1;
+      if (arenaAllocatedBytes() != before) return 501;
+      let rc2 = callPairOnce(i);
+      if (rc2 != 0) return 200 + rc2;
+      if (arenaAllocatedBytes() != before) return 502;
+      let rc3 = callMat4Once(i, good, singular);
+      if (rc3 != 0) return 300 + rc3;
+      if (arenaAllocatedBytes() != before) return 503;
+      let rc4 = callNdViewOnce(i, buf);
+      if (rc4 != 0) return 400 + rc4;
+      if (arenaAllocatedBytes() != before) return 504;
+      let rc5 = callStringViewCtorOnce(i);
+      if (rc5 != 0) return 600 + rc5;
+      if (arenaAllocatedBytes() != before) return 505;
+    }
+    let after = arenaAllocatedBytes();
+    if (after != before) return 500;
+
+    return 0;
   }
-  let after = arenaAllocatedBytes();
-  if (after != before) return 500;
-
-  return 0;
 }

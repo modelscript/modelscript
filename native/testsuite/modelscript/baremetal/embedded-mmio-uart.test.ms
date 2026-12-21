@@ -59,40 +59,42 @@ export function test_embedded_mmio_uart(): i32 {
   if (page < 0) return 1;
   let base = (page as usize) << 16;
 
-  let words = base as u32*;
-  let bytes = base as u8*;
-  words[0] = 0u32;
-  words[1] = 0u32;
-  words[2] = 0u32;
-  words[3] = 0u32;
+  unsafe {
+    let words = base as u32*;
+    let bytes = base as u8*;
+    words[0] = 0u32;
+    words[1] = 0u32;
+    words[2] = 0u32;
+    words[3] = 0u32;
 
-  if (UartRegs.defaultBase() != (0x4000_1000 as usize)) return 2;
+    if (UartRegs.defaultBase() != (0x4000_1000 as usize)) return 2;
 
-  uartInit(base, 96u32);
-  let uart = UartRegs.at(base);
-  if (uart.CTRL().EN() != 1u32) return 3;
-  if (uart.CTRL().TXEN() != 1u32) return 4;
-  if (uart.CTRL().BAUD() != 96u32) return 5;
+    uartInit(base, 96u32);
+    let uart = UartRegs.at(base);
+    if (uart.CTRL().EN() != 1u32) return 3;
+    if (uart.CTRL().TXEN() != 1u32) return 4;
+    if (uart.CTRL().BAUD() != 96u32) return 5;
 
-  // Verify exact bit layout: (96 << 8) | (1 << 1) | 1
-  if (words[0] != ((96u32 << 8u32) | 3u32)) return 6;
+    // Verify exact bit layout: (96 << 8) | (1 << 1) | 1
+    if (words[0] != ((96u32 << 8u32) | 3u32)) return 6;
 
-  // STATUS.TXE == 0 blocks transmit
-  if (uartWriteByteIsrSafe(base, 0x41u8)) return 7;
-  if (bytes[8] != 0u8) return 8;
+    // STATUS.TXE == 0 blocks transmit
+    if (uartWriteByteIsrSafe(base, 0x41u8)) return 7;
+    if (bytes[8] != 0u8) return 8;
 
-  // Mark STATUS.TXE == 1 and transmit 'A'
-  words[1] = 1u32 << 7u32;
-  if (!uartWriteByteIsrSafe(base, 0x41u8)) return 9;
-  if (bytes[8] != 0x41u8) return 10;
+    // Mark STATUS.TXE == 1 and transmit 'A'
+    words[1] = 1u32 << 7u32;
+    if (!uartWriteByteIsrSafe(base, 0x41u8)) return 9;
+    if (bytes[8] != 0x41u8) return 10;
 
-  // Trigger @interrupt handler with RXNE == 1
-  gIsrIrqCount = 0;
-  gLastRxBase = base;
-  words[1] = (1u32 << 6u32) | (1u32 << 7u32);
-  uartIrqHandler();
-  if (gIsrIrqCount != 1) return 11;
-  if (bytes[8] != 0x21u8) return 12;
+    // Trigger @interrupt handler with RXNE == 1
+    gIsrIrqCount = 0;
+    gLastRxBase = base;
+    words[1] = (1u32 << 6u32) | (1u32 << 7u32);
+    uartIrqHandler();
+    if (gIsrIrqCount != 1) return 11;
+    if (bytes[8] != 0x21u8) return 12;
+  }
 
   return 0;
 }

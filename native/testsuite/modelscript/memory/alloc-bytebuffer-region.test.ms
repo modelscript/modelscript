@@ -7,16 +7,20 @@ import { String } from "@modelscript/std/text/string";
 
 class LabelFactory {
   static make(n: i32): String {
-    let out = alloc(16) as u8*;
-    out[0] = (65 + (n % 26)) as u8;
-    out[1] = 0u8;
-    return String.fromBytes(out, 1);
+    unsafe {
+      let out = alloc(16) as u8*;
+      out[0] = (65 + (n % 26)) as u8;
+      out[1] = 0u8;
+      return String.fromBytes(out, 1);
+    }
   }
 }
 
 @alloc(NoRetain)
 function firstByte(v: String): i32 {
-  return (v.data[0] as i32) if v.len > 0 else 0;
+  let out: i32 = 0;
+  unsafe { out = (v.data[0] as i32) if v.len > 0 else 0; }
+  return out;
 }
 
 export function test_bytebuffer_zero_arena_loop(): i32 {

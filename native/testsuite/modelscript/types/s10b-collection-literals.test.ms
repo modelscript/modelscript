@@ -226,6 +226,8 @@ export function test_untargeted_array_and_ptr_unchanged(): i32 {
   let raw = [1, 2, 3];
   let p: i32* = [4, 5, 6];
   if (raw[0] + raw[1] + raw[2] != 6) return 1;
-  if (p[0] + p[1] + p[2] != 15) return 2;
+  unsafe {
+    if (p[0] + p[1] + p[2] != 15) return 2;
+  }
   return 0;
 }

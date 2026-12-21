@@ -6,9 +6,9 @@ import { alloc, arenaInit } from "@modelscript/std/mem/arena";
 
 let gRawPtr: usize = 0;
 
-export function test_ptr_launder_warning(): i32 {
+export function test_ptr_launder_warning(): i32 { unsafe {
   arenaInit(4);
   let buf = alloc(32) as u8*;
   gRawPtr = buf as usize;
   return 0 if gRawPtr != 0 else 1;
-}
+}}

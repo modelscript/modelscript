@@ -43,11 +43,13 @@ export function test_stdlib_contracts_and_resources(): i32 {
   if (dq.get(0) != 10) return 3;
   if (dq.get(1) != 20) return 4;
 
-  let arr = alloc((3 * 8) as usize) as f64*;
-  arr[0] = 3.0;
-  arr[1] = 4.0;
-  arr[2] = 0.0;
-  let total = checkedStats(arr, 3);
-  if (total <= 0.0) return 5;
+  unsafe {
+    let arr = alloc((3 * 8) as usize) as f64*;
+    arr[0] = 3.0;
+    arr[1] = 4.0;
+    arr[2] = 0.0;
+    let total = checkedStats(arr, 3);
+    if (total <= 0.0) return 5;
+  }
   return 0;
 }

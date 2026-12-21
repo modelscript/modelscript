@@ -54,24 +54,26 @@ function doubleVal(x: i32): i32 {
 export function test_cast_then_index_unparenthesized(): i32 {
   arenaInit(4);
   let ptr: usize = alloc(16);
-  ptr as u8*[0] = 65u8;
-  ptr as u8*[1] = 66u8;
-  ptr as u8*[2] = 67u8;
-  let idx = 2;
-  if (ptr as u8*[0] != 65u8) return 1;
-  if (ptr as u8*[1] != 66u8) return 2;
-  if (ptr as u8*[idx] != 67u8) return 3;
+  unsafe {
+    ptr as u8*[0] = 65u8;
+    ptr as u8*[1] = 66u8;
+    ptr as u8*[2] = 67u8;
+    let idx = 2;
+    if (ptr as u8*[0] != 65u8) return 1;
+    if (ptr as u8*[1] != 66u8) return 2;
+    if (ptr as u8*[idx] != 67u8) return 3;
 
-  let iptr: usize = alloc(16);
-  iptr as i32*[0] = 100;
-  iptr as i32*[1] = 200;
-  if (iptr as i32*[0] + iptr as i32*[1] != 300) return 4;
+    let iptr: usize = alloc(16);
+    iptr as i32*[0] = 100;
+    iptr as i32*[1] = 200;
+    if (iptr as i32*[0] + iptr as i32*[1] != 300) return 4;
 
-  // Slice cast `as u8[]` still parses as Slice<u8>
-  let bs: u8[] = alloc(16) as u8[];
-  bs.data = ptr as u8*;
-  bs.len = 3;
-  if (bs[0] != 65u8 || bs[2] != 67u8) return 5;
+    // Slice cast `as u8[]` still parses as Slice<u8>
+    let bs: u8[] = alloc(16) as u8[];
+    bs.data = ptr as u8*;
+    bs.len = 3;
+    if (bs[0] != 65u8 || bs[2] != 67u8) return 5;
+  }
 
   return 0;
 }

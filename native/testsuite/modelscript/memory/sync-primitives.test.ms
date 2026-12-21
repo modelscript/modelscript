@@ -359,28 +359,30 @@ class ChanConsumer {
 }
 
 function pollChanConsumer(ctx: usize): bool {
-  let c = ctx as ChanConsumer;
-  c.polls += 1;
-  let w: Waker = c.exec.waker(c.taskId);
-  while (true) {
-    let st = c.ch.pollReceive(w);
-    switch (st) {
-      Ok(v) => {
-        c.received.push(v);
-        if (c.targetCount > 0 && c.received.len >= c.targetCount) {
+  unsafe {
+    let c = ctx as ChanConsumer;
+    c.polls += 1;
+    let w: Waker = c.exec.waker(c.taskId);
+    while (true) {
+      let st = c.ch.pollReceive(w);
+      switch (st) {
+        Ok(v) => {
+          c.received.push(v);
+          if (c.targetCount > 0 && c.received.len >= c.targetCount) {
+            return true;
+          }
+        }
+        Empty => {
+          return false;
+        }
+        Closed => {
+          c.sawClosed = true;
           return true;
         }
       }
-      Empty => {
-        return false;
-      }
-      Closed => {
-        c.sawClosed = true;
-        return true;
-      }
     }
+    return false;
   }
-  return false;
 }
 
 export function test_channel_executor_wake_on_send_and_close(): i32 {

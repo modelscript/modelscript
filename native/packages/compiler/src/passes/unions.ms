@@ -1059,7 +1059,7 @@ class UnionsPass {
     if (k == NodeKind.RecordLit) skipLeft = true;
     else if (k == NodeKind.Call && e.left != null && e.left.kind == NodeKind.Ident) skipLeft = true;
     else if (k == NodeKind.Is && e.left != null && e.left.kind == NodeKind.Ident) skipLeft = true;
-    else if (k == NodeKind.Cast && e.op == 1 && e.left != null && e.left.kind == NodeKind.Ident) skipLeft = true;
+    else if (k == NodeKind.Cast && (e.op & 1) != 0 && e.left != null && e.left.kind == NodeKind.Ident) skipLeft = true;
     else if (k == NodeKind.Assign && e.op == TK_EQ && e.left != null && e.left.kind == NodeKind.Ident) skipLeft = true;
 
     if (k == NodeKind.Assign) {
@@ -1155,7 +1155,7 @@ class UnionsPass {
     }
 
     // 2. Lower `expr as? T` when `expr` has union (or nullable union) type.
-    if (k == NodeKind.Cast && e.op == 1 && e.left != null && e.typeNode != null) {
+    if (k == NodeKind.Cast && (e.op & 1) != 0 && e.left != null && e.typeNode != null) {
       let lhsTy = inferExprTypeNodeRef(this.prog, this.curFn, e.left, 0);
       let uSpec = this.findTargetUnionForTypeNode(lhsTy);
       if (uSpec != null) {

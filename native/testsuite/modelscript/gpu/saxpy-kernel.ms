@@ -6,6 +6,6 @@
 export function saxpy_kernel(x: f32*, y: f32*, a: f32, n: i32): void {
   let gid = thread_id_x();
   if (gid < n) {
-    y[gid] = a * x[gid] + y[gid];
+    unsafe { y[gid] = a * x[gid] + y[gid]; }
   }
 }

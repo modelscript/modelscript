@@ -94,10 +94,12 @@ export function test_struct_fixed_f64_field(): i32 {
 export function test_broadcast_f64_array_lit(): i32 {
   let a = [1.0, 2.0, 3.0, 4.0, 5.0];
   let r = a .+ a;
-  if (r[0] != 2.0) return 1;
-  if (r[1] != 4.0) return 2;
-  if (r[2] != 6.0) return 3;
-  if (r[3] != 8.0) return 4;
-  if (r[4] != 10.0) return 5;
+  unsafe {
+    if (r[0] != 2.0) return 1;
+    if (r[1] != 4.0) return 2;
+    if (r[2] != 6.0) return 3;
+    if (r[3] != 8.0) return 4;
+    if (r[4] != 10.0) return 5;
+  }
   return 0;
 }

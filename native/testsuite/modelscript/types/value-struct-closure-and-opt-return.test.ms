@@ -89,17 +89,23 @@ export function test_nullable_value_struct_return_no_alias(): i32 {
   let xk: String? = sm.maxKey();
   if (xk == null) return 1;
   let _clobber = sv("zzzzz" as u8*);
-  if (xk.data[0] != 100u8) return 20;
+  unsafe {
+    if (xk.data[0] != 100u8) return 20;
+  }
   if (!xk.equals(sv("delta" as u8*))) return 2;
 
   let mk: String? = sm.minKey();
   if (mk == null) return 3;
   let _clobber2 = sv("yyyyy" as u8*);
-  if (mk.data[0] != 97u8) return 21;
+  unsafe {
+    if (mk.data[0] != 97u8) return 21;
+  }
   if (!mk.equals(sv("alpha" as u8*))) return 4;
 
   // Check xk is STILL intact after minKey() and more sv() calls.
-  if (xk.data[0] != 100u8 || !xk.equals(sv("delta" as u8*))) return 5;
+  unsafe {
+    if (xk.data[0] != 100u8 || !xk.equals(sv("delta" as u8*))) return 5;
+  }
 
   return 0;
 }

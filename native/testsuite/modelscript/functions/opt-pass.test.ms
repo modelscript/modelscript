@@ -17,7 +17,7 @@ class OptBox {
 }
 
 function mutateViaPtr(p: i32*): void {
-  p[0] = p[0] + 7;
+  unsafe { p[0] = p[0] + 7; }
 }
 
 function runtimeAddOne(v: i32): i32 {
@@ -59,22 +59,26 @@ export function test_opt_dead_branch_elimination(): i32 {
   if (condTrue) {
     out = 42;
   } else {
-    out = deadHostProbe(0, 0 as i64, 0 as usize);
+    unsafe { out = deadHostProbe(0, 0 as i64, 0 as usize); }
   }
   if (out != 42) return 1;
 
   if (condFalse) {
-    out = deadHostProbe(0, 0 as i64, 0 as usize);
+    unsafe { out = deadHostProbe(0, 0 as i64, 0 as usize); }
   }
   if (out != 42) return 2;
 
   while (condFalse) {
-    out = deadHostProbe(0, 0 as i64, 0 as usize);
+    unsafe { out = deadHostProbe(0, 0 as i64, 0 as usize); }
   }
   if (out != 42) return 3;
 
-  let t1 = 100 if condTrue else deadHostProbe(0, 0 as i64, 0 as usize);
-  let t2 = deadHostProbe(0, 0 as i64, 0 as usize) if condFalse else 200;
+  let t1 = 0;
+  let t2 = 0;
+  unsafe {
+    t1 = 100 if condTrue else deadHostProbe(0, 0 as i64, 0 as usize);
+    t2 = deadHostProbe(0, 0 as i64, 0 as usize) if condFalse else 200;
+  }
   if (t1 != 100 || t2 != 200) return 4;
 
   // Composed with @inline early-return expansion (call-by-value args + folded Ternary)
@@ -114,10 +118,12 @@ export function test_opt_mutable_and_addrof_not_folded(): i32 {
   if (total != 6) return 3;
 
   // Heap pointer sanity
-  let p = alloc(4) as i32*;
-  p[0] = 9;
-  mutateViaPtr(p);
-  if (p[0] != 16) return 4;
+  unsafe {
+    let p = alloc(4) as i32*;
+    p[0] = 9;
+    mutateViaPtr(p);
+    if (p[0] != 16) return 4;
+  }
 
   return 0;
 }

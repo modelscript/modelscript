@@ -23,23 +23,27 @@ export function test_inline_nested_sizeof_and_offsets(): i32 {
   if (p0 != base) return 3;
   if (p1 != base + 8) return 4;
   // Direct memory check: the 4 i32s are laid out contiguously at base[0..3].
-  let raw = base as i32*;
-  if (raw[0] != 1 || raw[1] != 2 || raw[2] != 3 || raw[3] != 4) return 5;
-  s.finish.y = 99;
-  if (raw[3] != 99) return 6;
+  unsafe {
+    let raw = base as i32*;
+    if (raw[0] != 1 || raw[1] != 2 || raw[2] != 3 || raw[3] != 4) return 5;
+    s.finish.y = 99;
+    if (raw[3] != 99) return 6;
+  }
   return 0;
 }
 
 export function test_contiguous_value_struct_array(): i32 {
   arenaInit(16);
-  let arr: Point* = alloc(3 * sizeof(Point)) as Point*;
-  arr[0] = Point { x: 10, y: 20 };
-  arr[1] = Point { x: 30, y: 40 };
-  arr[2] = Point { x: 50, y: 60 };
-  if ((arr[1] as usize) - (arr[0] as usize) != 8) return 1;
-  if (arr[1].x != 30 || arr[2].y != 60) return 2;
-  let raw = (arr as usize) as i32*;
-  if (raw[2] != 30 || raw[5] != 60) return 3;
+  unsafe {
+    let arr: Point* = alloc(3 * sizeof(Point)) as Point*;
+    arr[0] = Point { x: 10, y: 20 };
+    arr[1] = Point { x: 30, y: 40 };
+    arr[2] = Point { x: 50, y: 60 };
+    if ((arr[1] as usize) - (arr[0] as usize) != 8) return 1;
+    if (arr[1].x != 30 || arr[2].y != 60) return 2;
+    let raw = (arr as usize) as i32*;
+    if (raw[2] != 30 || raw[5] != 60) return 3;
+  }
 
   let v: Vector<Point> = new Vector<Point>(4);
   v.push(Point { x: 7, y: 8 });

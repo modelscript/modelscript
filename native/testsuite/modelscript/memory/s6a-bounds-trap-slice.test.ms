@@ -12,7 +12,9 @@ function readAt(s: IntSlice, i: i32): i32 {
 }
 
 export function main(): i32 {
-  let buf = alloc(16) as i32*;
-  let s = IntSlice { data: buf, len: 4 };
-  return readAt(s, 4);
+  unsafe {
+    let buf = alloc(16) as i32*;
+    let s = IntSlice { data: buf, len: 4 };
+    return readAt(s, 4);
+  }
 }

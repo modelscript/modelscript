@@ -124,30 +124,32 @@ function runNdViewKernels(aPtr: f64*, bPtr: f64*, mAPtr: f64*, mBPtr: f64*, mOut
 }
 
 export function test_ndview_no_alloc(): i32 {
-  let aPtr = alloc(7 * 8) as f64*;
-  let bPtr = alloc(7 * 8) as f64*;
-  for (let i: isize = 0; i < 7; i += 1) {
-    aPtr[i] = (i + 1) as f64;
-    bPtr[i] = (i + 2) as f64;
-  }
-  let mAPtr = alloc(6 * 8) as f64*;
-  let mBPtr = alloc(6 * 8) as f64*;
-  let mOutPtr = alloc(4 * 8) as f64*;
-  mAPtr[0] = 1.0; mAPtr[1] = 2.0; mAPtr[2] = 3.0;
-  mAPtr[3] = 4.0; mAPtr[4] = 5.0; mAPtr[5] = 6.0;
-  mBPtr[0] = 7.0; mBPtr[1] = 8.0;
-  mBPtr[2] = 9.0; mBPtr[3] = 10.0;
-  mBPtr[4] = 11.0; mBPtr[5] = 12.0;
+  unsafe {
+    let aPtr = alloc(7 * 8) as f64*;
+    let bPtr = alloc(7 * 8) as f64*;
+    for (let i: isize = 0; i < 7; i += 1) {
+      aPtr[i] = (i + 1) as f64;
+      bPtr[i] = (i + 2) as f64;
+    }
+    let mAPtr = alloc(6 * 8) as f64*;
+    let mBPtr = alloc(6 * 8) as f64*;
+    let mOutPtr = alloc(4 * 8) as f64*;
+    mAPtr[0] = 1.0; mAPtr[1] = 2.0; mAPtr[2] = 3.0;
+    mAPtr[3] = 4.0; mAPtr[4] = 5.0; mAPtr[5] = 6.0;
+    mBPtr[0] = 7.0; mBPtr[1] = 8.0;
+    mBPtr[2] = 9.0; mBPtr[3] = 10.0;
+    mBPtr[4] = 11.0; mBPtr[5] = 12.0;
 
-  let t3Ptr = alloc(12 * 8) as f64*;
-  for (let i: isize = 0; i < 12; i += 1) {
-    t3Ptr[i] = i as f64;
-  }
+    let t3Ptr = alloc(12 * 8) as f64*;
+    for (let i: isize = 0; i < 12; i += 1) {
+      t3Ptr[i] = i as f64;
+    }
 
-  let m0 = arenaAllocatedBytes();
-  let rc = runNdViewKernels(aPtr, bPtr, mAPtr, mBPtr, mOutPtr, t3Ptr);
-  let m1 = arenaAllocatedBytes();
-  if (rc != 0) return rc;
-  if (m1 != m0) return 99;
+    let m0 = arenaAllocatedBytes();
+    let rc = runNdViewKernels(aPtr, bPtr, mAPtr, mBPtr, mOutPtr, t3Ptr);
+    let m1 = arenaAllocatedBytes();
+    if (rc != 0) return rc;
+    if (m1 != m0) return 99;
+  }
   return 0;
 }

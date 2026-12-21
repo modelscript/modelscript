@@ -71,12 +71,14 @@ export function test_nullable_value_struct_and_slice(): i32 {
   if (hp.x != 7 || hp.y != 9) return 6;
 
   // 3. Slice<Point> indexing stride
-  let raw = alloc(2 * sizeof(Point)) as Point*;
-  raw[0] = Point { x: 11, y: 22 };
-  raw[1] = Point { x: 33, y: 44 };
-  let s = Slice<Point> { data: raw, len: 2 };
-  if (s[0].x != 11 || s[0].y != 22) return 7;
-  if (s[1].x != 33 || s[1].y != 44) return 8;
+  unsafe {
+    let raw = alloc(2 * sizeof(Point)) as Point*;
+    raw[0] = Point { x: 11, y: 22 };
+    raw[1] = Point { x: 33, y: 44 };
+    let s = Slice<Point> { data: raw, len: 2 };
+    if (s[0].x != 11 || s[0].y != 22) return 7;
+    if (s[1].x != 33 || s[1].y != 44) return 8;
+  }
 
   // 4. sizeof(Point[10]) and alignof(i32[10])
   if (sizeof(Point[10]) != 10 * sizeof(Point)) return 9;

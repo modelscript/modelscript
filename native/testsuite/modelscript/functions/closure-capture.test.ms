@@ -22,10 +22,16 @@ export function test_closure_capture_direct_and_indirect(): i32 {
   if (applyFn(addBoth, 8) != 20) return 4;
 
   // Nested expression-body capture after initializing heap closure box
-  let m: i32* = alloc(4) as i32*;
-  m[0] = 7;
-  let withPtr = (v: i32) => v * m[0];
-  if (withPtr(6) != 42) return 5;
-  if (applyFn(withPtr, 3) != 21) return 6;
+  unsafe {
+    let m: i32* = alloc(4) as i32*;
+    m[0] = 7;
+    let withPtr = (v: i32) => {
+      let res = 0;
+      unsafe { res = m[0]; }
+      return v * res;
+    };
+    if (withPtr(6) != 42) return 5;
+    if (applyFn(withPtr, 3) != 21) return 6;
+  }
   return 0;
 }

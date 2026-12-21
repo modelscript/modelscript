@@ -6,12 +6,14 @@ struct Box<T> { value: T; }
 function pick<T>(x: T): T { return x; }
 
 export function test_generic_struct(): i32 {
-  let b: Box<i32> = alloc(16) as Box<i32>;
-  b.value = 41;
-  if (b.value + 1 != 42) return 1;
-  let d: Box<f64> = alloc(16) as Box<f64>;
-  d.value = 2.5;
-  if (d.value != 2.5) return 2;
+  unsafe {
+    let b: Box<i32> = alloc(16) as Box<i32>;
+    b.value = 41;
+    if (b.value + 1 != 42) return 1;
+    let d: Box<f64> = alloc(16) as Box<f64>;
+    d.value = 2.5;
+    if (d.value != 2.5) return 2;
+  }
   return 0;
 }
 

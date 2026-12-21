@@ -12,7 +12,7 @@ function verifyLongOpenPath(buf: usize): i32 {
 }
 
 export function test_p0_posix_scratch_path_safe(): i32 {
-  // Verify safe non-libc POSIX stub calls leave allocator control slots 512..551 intact.
+  unsafe { // Verify safe non-libc POSIX stub calls leave allocator control slots 512..551 intact.
   let s0 = (512 as usize as i32*)[0];
   let s1 = (516 as usize as i32*)[0];
   let s2 = (520 as usize as i32*)[0];
@@ -29,6 +29,6 @@ export function test_p0_posix_scratch_path_safe(): i32 {
   if ((520 as usize as i32*)[0] != s2) return 5;
   if ((528 as usize as i32*)[0] != s3) return 6;
   if ((544 as usize as i32*)[0] != s4) return 7;
-  if ((548 as usize as i32*)[0] != s5) return 8;
+  if ((548 as usize as i32*)[0] != s5) return 8; }
   return 0;
 }

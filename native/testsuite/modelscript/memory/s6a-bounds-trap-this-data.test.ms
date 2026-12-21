@@ -7,12 +7,16 @@ struct IntSlice {
   len: i32;
 
   readData(i: i32): i32 {
-    return this.data[i];
+    let val: i32 = 0;
+    unsafe { val = this.data[i]; }
+    return val;
   }
 }
 
 export function main(): i32 {
-  let buf = alloc(16) as i32*;
-  let s = IntSlice { data: buf, len: 4 };
-  return s.readData(-1);
+  unsafe {
+    let buf = alloc(16) as i32*;
+    let s = IntSlice { data: buf, len: 4 };
+    return s.readData(-1);
+  }
 }

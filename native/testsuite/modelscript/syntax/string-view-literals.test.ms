@@ -61,12 +61,16 @@ export function test_string_view_implicit_literals(): i32 {
 
 export function test_c_string_literal(): i32 {
   let cp: u8* = c"hi";
-  if (cp[0] != 104u8) return 1;
-  if (cp[1] != 105u8) return 2;
-  if (cp[2] != 0u8) return 3;
+  unsafe {
+    if (cp[0] != 104u8) return 1;
+    if (cp[1] != 105u8) return 2;
+    if (cp[2] != 0u8) return 3;
+  }
 
   let empty = c"";
-  if (empty[0] != 0u8) return 4;
+  unsafe {
+    if (empty[0] != 0u8) return 4;
+  }
 
   return 0;
 }

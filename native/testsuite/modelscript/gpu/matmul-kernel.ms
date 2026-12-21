@@ -8,9 +8,11 @@ export function matmul_kernel(a: f32*, b: f32*, c: f32*, n: i32): void {
   let row = thread_id_y();
   if (row < n && col < n) {
     let sum: f32 = 0.0 as f32;
-    for (let k = 0; k < n; k += 1) {
-      sum = sum + a[row * n + k] * b[k * n + col];
+    unsafe {
+      for (let k = 0; k < n; k += 1) {
+        sum = sum + a[row * n + k] * b[k * n + col];
+      }
+      c[row * n + col] = sum;
     }
-    c[row * n + col] = sum;
   }
 }

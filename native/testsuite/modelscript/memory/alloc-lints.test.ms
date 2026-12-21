@@ -7,7 +7,7 @@ import { alloc, arenaInit } from "@modelscript/std/mem/arena";
 
 let gEscape: usize = 0;
 
-export function test_alloc_lint_warnings(): i32 {
+export function test_alloc_lint_warnings(): i32 { unsafe {
   arenaInit(4);
   @alloc(Arena) let subopt = alloc(32) as i32*;
   subopt[0] = 1;
@@ -20,4 +20,4 @@ export function test_alloc_lint_warnings(): i32 {
   big[0] = 3;
 
   return 0 if (subopt[0] + red[0] + big[0] == 6) else 1;
-}
+}}

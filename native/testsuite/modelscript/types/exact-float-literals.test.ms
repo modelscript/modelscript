@@ -6,8 +6,10 @@ import { parseF64 } from "@modelscript/std/text/parse";
 
 function bitsOf(x: f64): u64 {
   let buf = alloc(8);
-  (buf as f64*)[0] = x;
-  return (buf as u64*)[0];
+  unsafe {
+    (buf as f64*)[0] = x;
+    return (buf as u64*)[0];
+  }
 }
 
 function u64Hex(hi: u32, lo: u32): u64 {

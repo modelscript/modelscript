@@ -66,7 +66,9 @@ function mutateViaPtr(p: Pair*): void {
 
 @no_inline
 function mutateI32Ptr(vp: i32*): void {
-  *vp = *vp + 50;
+  unsafe {
+    *vp = *vp + 50;
+  }
 }
 
 @no_inline
@@ -198,7 +200,9 @@ export function test_sroa_escape_fallbacks(): i32 {
 
   // 4. Address-taken (pointer cast escape and individual field `&fp.a`)
   let ap = Pair { a: 1, b: 2 };
-  mutateViaPtr(ap as usize as Pair*);
+  unsafe {
+    mutateViaPtr(ap as usize as Pair*);
+  }
   if (ap.a != 101 || ap.b != 202) return 4;
 
   let fp = Pair { a: 7, b: 8 };
@@ -229,12 +233,16 @@ export function test_sroa_nested_record_lit_and_string_dedup(): i32 {
   let e1 = "";
   let e2 = "";
   if ((e1 as usize) != (e2 as usize)) return 4;
-  if ((e1 as u8*)[0] != 0) return 5;
+  unsafe {
+    if ((e1 as u8*)[0] != 0) return 5;
+  }
 
   // Prefix / embedded NUL literals must NOT merge!
   let pShort = "abc";
   let pNull = "abc\0def";
   if ((pShort as usize) == (pNull as usize)) return 6;
-  if ((pNull as u8*)[0] != 'a' || (pNull as u8*)[3] != 0 || (pNull as u8*)[4] != 'd') return 7;
+  unsafe {
+    if ((pNull as u8*)[0] != 'a' || (pNull as u8*)[3] != 0 || (pNull as u8*)[4] != 'd') return 7;
+  }
   return 0;
 }

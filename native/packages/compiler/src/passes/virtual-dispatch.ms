@@ -470,7 +470,7 @@ class VirtualDispatchPass {
           this.anyPoly = 1;
         }
       }
-    } else if (k == NodeKind.Cast && n.op == 1) {
+    } else if (k == NodeKind.Cast && (n.op & 1) != 0) {
       this.hasSafeCasts = 1;
       let cls = this.targetClassFromTypeNode(n.typeNode);
       if (cls != null) {
@@ -1592,7 +1592,7 @@ class VirtualDispatchPass {
     }
 
     if (k == NodeKind.Cast) {
-      if (n.op == 1) {
+      if ((n.op & 1) != 0) {
         this.rewriteSafeCastNode(curFn, n);
         return;
       }

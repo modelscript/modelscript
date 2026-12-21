@@ -21,18 +21,22 @@ class BoxedVal {
 
 function allocHeapBox(v: i64): BoxedVal {
   let p = Heap.allocate(sizeof(BoxedVal));
-  let b = p as BoxedVal;
-  b.a = v;
-  b.b = v * 2;
-  return b;
+  unsafe {
+    let b = p as BoxedVal;
+    b.a = v;
+    b.b = v * 2;
+    return b;
+  }
 }
 
 function allocRcBox(v: i64): BoxedVal {
   let p = rcAlloc(sizeof(BoxedVal));
-  let b = p as BoxedVal;
-  b.a = v;
-  b.b = v * 3;
-  return b;
+  unsafe {
+    let b = p as BoxedVal;
+    b.a = v;
+    b.b = v * 3;
+    return b;
+  }
 }
 
 export function test_hashmap_heap_eviction(): i32 {
@@ -191,8 +195,10 @@ export function test_non_owned_containers_unchanged(): i32 {
 let gEvictedSum: i64 = 0;
 
 function onEvictBox(p: usize): void {
-  let b = p as BoxedVal;
-  gEvictedSum += b.a;
+  unsafe {
+    let b = p as BoxedVal;
+    gEvictedSum += b.a;
+  }
 }
 
 export function test_custom_element_destructor_chaining(): i32 {

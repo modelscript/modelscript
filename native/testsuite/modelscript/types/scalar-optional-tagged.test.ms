@@ -138,18 +138,20 @@ export function test_scalar_zero_vs_null_all_types(): i32 {
 export function test_scalar_opt_pointer_arrays(): i32 {
   arenaInit(16);
   // Properly sized buffer using sizeof(T) via generic helper
-  let slot = alloc(2 * sizeOfType<i32?>()) as i32?*;
-  slot[0] = null;
-  slot[1] = 55;
-  let pp = alloc(sizeOfType<i32?*>()) as i32?**;
-  pp[0] = slot;
-  if (pp[0][0] != null) return 1;
-  if (pp[0][1] != 55) return 2;
-  let ppOpt: i32?**? = null;
-  if (ppOpt != null) return 3;
-  ppOpt = pp;
-  if (ppOpt == null) return 4;
-  if (ppOpt[0][1] != 55) return 5;
+  unsafe {
+    let slot = alloc(2 * sizeOfType<i32?>()) as i32?*;
+    slot[0] = null;
+    slot[1] = 55;
+    let pp = alloc(sizeOfType<i32?*>()) as i32?**;
+    pp[0] = slot;
+    if (pp[0][0] != null) return 1;
+    if (pp[0][1] != 55) return 2;
+    let ppOpt: i32?**? = null;
+    if (ppOpt != null) return 3;
+    ppOpt = pp;
+    if (ppOpt == null) return 4;
+    if (ppOpt[0][1] != 55) return 5;
+  }
   return 0;
 }
 

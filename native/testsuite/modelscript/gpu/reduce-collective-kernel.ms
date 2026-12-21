@@ -10,7 +10,7 @@ export function reduce_collective_kernel(src: f32*, dst: f32*, n: i32): void {
   let idx = wg * 64 + lid;
   let val: f32 = 0.0 as f32;
   if (idx < n) {
-    val = src[idx];
+    unsafe { val = src[idx]; }
   }
   let sgSum = subgroup_reduce_add_f32(val);
   let shuf = subgroup_shuffle_f32(sgSum, 0);
@@ -19,6 +19,6 @@ export function reduce_collective_kernel(src: f32*, dst: f32*, n: i32): void {
   workgroup_barrier();
   let loaded = workgroupLoadF32(lid);
   if (idx < n) {
-    dst[idx] = loaded + (sg as f32);
+    unsafe { dst[idx] = loaded + (sg as f32); }
   }
 }

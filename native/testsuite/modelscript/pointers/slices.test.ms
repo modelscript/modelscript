@@ -12,31 +12,37 @@ function sumSlice(s: i32[]): i32 {
 }
 
 export function test_fat_slice_i32(): i32 {
-  let s: i32[] = alloc(16) as i32[];
-  s.data = alloc(16) as i32*;
-  s.len = 4;
-  s[0] = 10;
-  s[1] = 20;
-  s[2] = 5;
-  s[3] = 7;
-  if (sumSlice(s) != 42) return 1;
+  unsafe {
+    let s: i32[] = alloc(16) as i32[];
+    s.data = alloc(16) as i32*;
+    s.len = 4;
+    s[0] = 10;
+    s[1] = 20;
+    s[2] = 5;
+    s[3] = 7;
+    if (sumSlice(s) != 42) return 1;
+  }
   return 0;
 }
 
 export function test_fat_slice_u8_and_f64(): i32 {
-  let bs: u8[] = alloc(16) as u8[];
-  bs.data = alloc(8) as u8*;
-  bs.len = 2;
-  bs[0] = 65u8;
-  bs[1] = 66u8;
-  if (bs[0] != 65u8 || bs[1] != 66u8) return 1;
+  unsafe {
+    let bs: u8[] = alloc(16) as u8[];
+    bs.data = alloc(8) as u8*;
+    bs.len = 2;
+    bs[0] = 65u8;
+    bs[1] = 66u8;
+    if (bs[0] != 65u8 || bs[1] != 66u8) return 1;
+  }
 
-  let fs: f64[] = alloc(16) as f64[];
-  fs.data = alloc(16) as f64*;
-  fs.len = 2;
-  fs[0] = 1.5;
-  fs[1] = 2.5;
-  if (fs[0] + fs[1] != 4.0) return 2;
+  unsafe {
+    let fs: f64[] = alloc(16) as f64[];
+    fs.data = alloc(16) as f64*;
+    fs.len = 2;
+    fs[0] = 1.5;
+    fs[1] = 2.5;
+    if (fs[0] + fs[1] != 4.0) return 2;
+  }
   return 0;
 }
 

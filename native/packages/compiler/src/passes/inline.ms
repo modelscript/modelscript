@@ -12,6 +12,7 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import {
   AstNode,
+  BLOCK_FLAG_UNSAFE,
   DECL_FLAG_ASYNC,
   DECL_FLAG_DECLARE,
   DECL_FLAG_EXPORT,
@@ -21,6 +22,7 @@ import {
   DECL_FLAG_RETHROWS,
   DECL_FLAG_SSA,
   DECL_FLAG_STATIC,
+  DECL_FLAG_UNSAFE,
   NodeKind,
   appendChild,
   makeBlock,
@@ -428,6 +430,7 @@ function isEligibleInlineFn(fn: AstNode, paramCount: i32, isVoid: bool): bool {
   if (hasNoInlineAnnotation(fn)) return false;
   if (!hasInlineAnnotation(fn)) return false;
   if ((fn.op & DECL_FLAG_DECLARE) != 0) return false;
+  if ((fn.op & DECL_FLAG_UNSAFE) != 0) return false;
   if ((fn.op & 4) != 0 || (fn.op & DECL_FLAG_SSA) != 0) return false;
   if (fn.left != null) return false;
   if (fn.throwsType != null) return false;
@@ -453,7 +456,8 @@ function isEligibleAutoInlineFn(fn: AstNode, paramCount: i32, isVoid: bool): boo
     (fn.op & DECL_FLAG_OVERRIDE) != 0 ||
     (fn.op & DECL_FLAG_PRIVATE) != 0 ||
     (fn.op & DECL_FLAG_PROTECTED) != 0 ||
-    (fn.op & DECL_FLAG_STATIC) != 0
+    (fn.op & DECL_FLAG_STATIC) != 0 ||
+    (fn.op & DECL_FLAG_UNSAFE) != 0
   ) {
     return false;
   }
@@ -1206,7 +1210,21 @@ class InlinePass {
       return this.cloneAst(stmt.left, bindings, 0);
     }
     if (k == NodeKind.Block) {
-      return this.lowerTailReturnList(stmt.firstChild, bindings);
+      let res = this.lowerTailReturnList(stmt.firstChild, bindings);
+      if (res != null && (stmt.op & BLOCK_FLAG_UNSAFE) != 0) {
+        if (res.kind == NodeKind.Block) {
+          res.op = res.op | BLOCK_FLAG_UNSAFE;
+        } else {
+          let ub = makeBlock(stmt.line, stmt.col);
+          ub.endSpan = stmt.endSpan;
+          ub.fileId = stmt.fileId;
+          ub.op = BLOCK_FLAG_UNSAFE;
+          res.next = null;
+          appendChild(ub, res);
+          return ub;
+        }
+      }
+      return res;
     }
     if (k == NodeKind.If) {
       let cond = this.cloneAst(stmt.left, bindings, 0);

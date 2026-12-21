@@ -12,9 +12,11 @@ export function test_query_fusion_2stage(): i32 {
 
   // Exactly 1 output buffer of 10 * 4 = 40 B (never 2 * 40 B = 80 B).
   if (delta >= 80) return 1;
-  if (res[0] != 10) return 2;
-  if (res[1] != 14) return 3;
-  if (res[2] != 18) return 4;
+  unsafe {
+    if (res[0] != 10) return 2;
+    if (res[1] != 14) return 3;
+    if (res[2] != 18) return 4;
+  }
   return 0;
 }
 
@@ -29,9 +31,11 @@ export function test_query_fusion_3stage(): i32 {
 
   // Exactly 1 output buffer of 12 * 4 = 48 B (never 2 * 48 B = 96 B or 3 * 48 B = 144 B).
   if (delta >= 96) return 1;
-  if (res[0] != 20) return 2;
-  if (res[1] != 24) return 3;
-  if (res[2] != 28) return 4;
+  unsafe {
+    if (res[0] != 20) return 2;
+    if (res[1] != 24) return 3;
+    if (res[2] != 28) return 4;
+  }
   return 0;
 }
 
@@ -47,11 +51,13 @@ export function test_query_fusion_filter_index_chain(): i32 {
 
   // Exactly 1 output buffer (10 * 4 = 40 B; unfused would allocate 40 + 256 + 256 = 552 B).
   if (delta >= 80) return 1;
-  if (res[0] != 3) return 2;
-  if (res[1] != 4) return 3;
-  if (res[2] != 5) return 4;
-  if (res[3] != 6) return 5;
-  if (res[4] != 7) return 6;
+  unsafe {
+    if (res[0] != 3) return 2;
+    if (res[1] != 4) return 3;
+    if (res[2] != 5) return 4;
+    if (res[3] != 6) return 5;
+    if (res[4] != 7) return 6;
+  }
   return 0;
 }
 
@@ -64,10 +70,12 @@ export function test_query_fusion_local_array(): i32 {
 
   // Exactly 1 output buffer of 8 * 4 = 32 B (unfused would allocate 256 + 256 = 512 B).
   if (delta >= 64) return 1;
-  if (res[0] != 4) return 2;
-  if (res[0] != 4) return 100 + res[0];
-  if (res[1] != 7) return 3;
-  if (res[2] != 6) return 4;
-  if (res[3] != 3) return 5;
+  unsafe {
+    if (res[0] != 4) return 2;
+    if (res[0] != 4) return 100 + res[0];
+    if (res[1] != 7) return 3;
+    if (res[2] != 6) return 4;
+    if (res[3] != 3) return 5;
+  }
   return 0;
 }

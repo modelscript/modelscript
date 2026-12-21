@@ -7,11 +7,13 @@ import { Vector } from "@modelscript/std/coll/vector";
 
 export function test_string_view_pointer_array(): i32 {
   arenaInit(16);
-  let arr: String* = alloc(16) as String*;
-  arr[0] = String.fromCString("alpha" as usize);
-  arr[1] = String.fromCString("beta" as usize);
-  if (!arr[0].equals(String.fromCString("alpha" as usize))) return 1;
-  if (!arr[1].equals(String.fromCString("beta" as usize))) return 2;
+  unsafe {
+    let arr: String* = alloc(16) as String*;
+    arr[0] = String.fromCString("alpha" as usize);
+    arr[1] = String.fromCString("beta" as usize);
+    if (!arr[0].equals(String.fromCString("alpha" as usize))) return 1;
+    if (!arr[1].equals(String.fromCString("beta" as usize))) return 2;
+  }
   return 0;
 }
 

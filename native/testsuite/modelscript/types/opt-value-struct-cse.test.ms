@@ -44,7 +44,9 @@ export function test_pointer_aliased_licm(): i32 {
   while (i < 4) {
     let v = box.val + 1;
     sum += v;
-    *p = *p + 1;
+    unsafe {
+      *p = *p + 1;
+    }
     i += 1;
   }
   // Iterations: val=1 (v=2), val=2 (v=3), val=3 (v=4), val=4 (v=5) => sum = 14
