@@ -18,7 +18,7 @@ import { HashMap } from "@modelscript/std/coll/hash-map";
 import { String } from "@modelscript/std/text/string";
 import { glrLowerErrorCount, setLowerFileId } from "../syntax/helpers";
 import { hasTopExecStmts, lowerGlrCstToAst, synthesizeMainFromTopStmts } from "../syntax/lower";
-import { aotGlrLastArena, ensureAotTablesLoaded, parseWithAotPool1, releaseAotGlrArena } from "../parse/driver";
+import { aotGlrFormatRichError, aotGlrLastArena, ensureAotTablesLoaded, parseWithAotPool1, releaseAotGlrArena } from "../parse/driver";
 import { resolvePackageImport } from "./package";
 import { ALLOC_FALLBACK_HEAP, ALLOC_FALLBACK_RC, getAllocFallback } from "../passes/alloc-config";
 import { diagCountError, diagErrorAtFileId, diagErrorAtFileIdSpan, diagFlushStructured, diagRegisterFile, diagRegisterFileSource } from "../diag";
@@ -31,15 +31,125 @@ import {
   makeMangledName,
   mangleAstRefs,
 } from "./mangle";
+import {
+  CompilerDb,
+  compilerDbRecordImport,
+  compilerDbRecordInput,
+  compilerDbRecordModule,
+  computeContentHash64,
+  computeFileExportedSignatureHash,
+  formatHash64Hex,
+  hashMixBytes,
+  hashMixU64,
+  saveCachedAst,
+  tryLoadCachedAst,
+} from "./query-driver";
+
+let gLoaderQueryDb: usize = 0;
+let gModCount: i32 = 0;
+let gModCap: i32 = 0;
+let gModPathPtrs: usize* = 0 as usize*;
+let gModPathLens: i32* = 0 as i32*;
+let gModHashes: u64* = 0 as u64*;
+let gModSigHashes: u64* = 0 as u64*;
+
+function resetLoadedModules(): void {
+  gModCount = 0;
+}
+
+function recordLoadedModule(modId: i32, path: String, srcHash: u64, sigHash: u64): void {
+  if (gModCount >= gModCap) {
+    let newCap = (gModCap * 2) if gModCap > 0 else 64;
+    let newPtrs = alloc((newCap as usize) * sizeof(usize)) as usize*;
+    let newLens = alloc((newCap as usize) * 4) as i32*;
+    let newHashes = alloc((newCap as usize) * 8) as u64*;
+    let newSigHashes = alloc((newCap as usize) * 8) as u64*;
+    for (let i: i32 = 0; i < gModCount; i += 1) {
+      newPtrs[i] = gModPathPtrs[i];
+      newLens[i] = gModPathLens[i];
+      newHashes[i] = gModHashes[i];
+      newSigHashes[i] = gModSigHashes[i];
+    }
+    gModPathPtrs = newPtrs;
+    gModPathLens = newLens;
+    gModHashes = newHashes;
+    gModSigHashes = newSigHashes;
+    gModCap = newCap;
+  }
+  let idx = gModCount;
+  gModPathPtrs[idx] = path.data as usize;
+  gModPathLens[idx] = path.len as i32;
+  gModHashes[idx] = srcHash;
+  gModSigHashes[idx] = sigHash;
+  gModCount = idx + 1;
+  if (gLoaderQueryDb != 0) {
+    let db = gLoaderQueryDb as CompilerDb;
+    // Record the 8-byte content digest instead of duplicating full source text in compiler.qdb2.
+    let hashBox = alloc(8) as u64*;
+    hashBox[0] = srcHash;
+    compilerDbRecordInput(db, modId, path, hashBox as usize, 8);
+    compilerDbRecordModule(db, path, srcHash, sigHash);
+  }
+}
+
+export function setLoaderQueryDb(db: CompilerDb?): void {
+  gLoaderQueryDb = (db as usize) if db != null else 0;
+}
+
+export function getLoadedModuleCount(): i32 {
+  return gModCount;
+}
+
+export function getLoadedModulePath(idx: i32): String {
+  if (idx < 0 || idx >= gModCount) return String.new(0, 0);
+  return String.new(gModPathPtrs[idx], gModPathLens[idx] as isize);
+}
+
+export function getLoadedModulePathPtrs(): usize* {
+  return gModPathPtrs;
+}
+
+export function getLoadedModulePathLens(): i32* {
+  return gModPathLens;
+}
+
+export function getLoadedModuleHashes(): u64* {
+  return gModHashes;
+}
+
+export function getLoadedModuleSigHashes(): u64* {
+  return gModSigHashes;
+}
+
+export function getLoadedModulePaths(outPtrs: usize*, outLens: i32*, maxCount: i32): i32 {
+  let n = gModCount if gModCount < maxCount else maxCount;
+  if (n < 0) return 0;
+  for (let i: i32 = 0; i < n; i += 1) {
+    outPtrs[i] = gModPathPtrs[i];
+    outLens[i] = gModPathLens[i];
+  }
+  return n;
+}
+
+export function computeModuleGraphHash(seed: u64): u64 {
+  let h = seed;
+  for (let i: i32 = 0; i < gModCount; i += 1) {
+    h = hashMixBytes(h, gModPathPtrs[i], gModPathLens[i]);
+    h = hashMixU64(h, gModHashes[i]);
+  }
+  return h;
+}
 
 class LoadedPath {
   path: String;
+  modId: i32;
   expHead: usize;
   allExportsHead: usize;
   loadedDone: bool;
 
   constructor(path: String) {
     this.path = path;
+    this.modId = -1;
     this.expHead = 0;
     this.allExportsHead = 0;
     this.loadedDone = false;
@@ -237,20 +347,7 @@ function reportCstErrors(
     let endLine = lcBuf[0];
     let endCol = lcBuf[1];
 
-    let snipLen = end - start;
-    if (snipLen > 32) snipLen = 32;
-    let clippedLen: isize = 0;
-    while (clippedLen < snipLen) {
-      let ch = src.data[start + clippedLen] as i32;
-      if (ch == '\n' || ch == '\r') break;
-      clippedLen += 1;
-    }
-    let msg: String = "";
-    if (clippedLen > 0) {
-      msg = `unexpected '${src.slice(start, start + clippedLen)}'`;
-    } else {
-      msg = "unexpected syntax";
-    }
+    let msg: String = aotGlrFormatRichError(arena, nodeId, start as i32, end as i32, src);
     diagErrorAtFileIdSpan(fid, line, col, endLine, endCol, msg);
     return;
   }
@@ -472,48 +569,93 @@ class ModuleLoader {
       return lp;
     }
 
-    ensureAotTablesLoaded();
-    let cstMark = scratchMarkPool(1);
-    let root = parseWithAotPool1(src);
-    let cstArena = aotGlrLastArena();
-    if (root < 0) {
-      releaseAotGlrArena(cstArena);
-      scratchResetPool(1, cstMark);
-      emitSimpleLoaderError(path, ":1:1: error: parse failed\n");
-      if (getCheckerExitOnError()) exit(1);
-      return lp;
-    }
+    let srcHash = computeContentHash64(src.data as usize, src.len as i32);
     let fid = diagRegisterFile(path);
     diagRegisterFileSource(fid, src.data as usize, src.len as i32);
-    if (hasCstErrorNode(cstArena, root, 0)) {
-      let maxParseErrors = 20;
-      let seenStarts = alloc(maxParseErrors * 4) as i32*;
-      let seenEnds = alloc(maxParseErrors * 4) as i32*;
-      let countOut = alloc(4) as i32*;
-      countOut[0] = 0;
-      reportCstErrors(fid, cstArena, root, src, 0, seenStarts, seenEnds, countOut, maxParseErrors);
+
+    let prog: AstNode? = null;
+    let sigHash: u64 = 0 as u64;
+    let srcHashHex = String.new(0, 0);
+    let astCacheHit = false;
+    if (gLoaderQueryDb != 0) {
+      let db = gLoaderQueryDb as CompilerDb;
+      srcHashHex = formatHash64Hex(srcHash);
+      let sigBox = alloc(8) as u64*;
+      let cachedProg = tryLoadCachedAst(
+        db.cacheDir,
+        srcHashHex,
+        srcHash,
+        src.data as usize,
+        src.len as i32,
+        fid,
+        sigBox
+      );
+      if (cachedProg != null) {
+        prog = cachedProg;
+        sigHash = sigBox[0];
+        astCacheHit = true;
+      }
+    }
+
+    if (!astCacheHit) {
+      ensureAotTablesLoaded();
+      let cstMark = scratchMarkPool(1);
+      let root = parseWithAotPool1(src);
+      let cstArena = aotGlrLastArena();
+      if (root < 0) {
+        releaseAotGlrArena(cstArena);
+        scratchResetPool(1, cstMark);
+        emitSimpleLoaderError(path, ":1:1: error: parse failed\n");
+        if (getCheckerExitOnError()) exit(1);
+        return lp;
+      }
+      if (hasCstErrorNode(cstArena, root, 0)) {
+        let maxParseErrors = 20;
+        let seenStarts = alloc(maxParseErrors * 4) as i32*;
+        let seenEnds = alloc(maxParseErrors * 4) as i32*;
+        let countOut = alloc(4) as i32*;
+        countOut[0] = 0;
+        reportCstErrors(fid, cstArena, root, src, 0, seenStarts, seenEnds, countOut, maxParseErrors);
+        releaseAotGlrArena(cstArena);
+        scratchResetPool(1, cstMark);
+        if (countOut[0] == 0) {
+          emitSimpleLoaderError(path, ":1:1: error: syntax error\n");
+        }
+        if (getCheckerExitOnError()) {
+          diagFlushStructured();
+          exit(1);
+        }
+        return lp;
+      }
+      setLowerFileId(fid);
+      let lowered = lowerGlrCstToAst(cstArena, root, src.data as usize);
       releaseAotGlrArena(cstArena);
       scratchResetPool(1, cstMark);
-      if (countOut[0] == 0) {
-        emitSimpleLoaderError(path, ":1:1: error: syntax error\n");
+      if (glrLowerErrorCount() > 0) {
+        emitSimpleLoaderError(path, ":1:1: error: CST lowering failed\n");
+        if (getCheckerExitOnError()) exit(1);
+        return lp;
       }
-      if (getCheckerExitOnError()) {
-        diagFlushStructured();
-        exit(1);
+      prog = lowered;
+      sigHash = computeFileExportedSignatureHash(lowered, -1);
+      if (gLoaderQueryDb != 0) {
+        let db = gLoaderQueryDb as CompilerDb;
+        saveCachedAst(
+          db.cacheDir,
+          srcHashHex,
+          srcHash,
+          sigHash,
+          lowered,
+          src.data as usize,
+          src.len as i32
+        );
       }
-      return lp;
     }
-    setLowerFileId(fid);
-    let prog = lowerGlrCstToAst(cstArena, root, src.data as usize);
-    releaseAotGlrArena(cstArena);
-    scratchResetPool(1, cstMark);
-    if (glrLowerErrorCount() > 0) {
-      emitSimpleLoaderError(path, ":1:1: error: CST lowering failed\n");
-      if (getCheckerExitOnError()) exit(1);
-      return lp;
-    }
+    if (prog == null) return lp;
     let modId = this.nextModuleId;
     this.nextModuleId += 1;
+    lp.modId = modId;
+    recordLoadedModule(modId, path, srcHash, sigHash);
     if (modId == 0) {
       if (synthesizeMainFromTopStmts(prog) < 0) {
         emitSimpleLoaderError(path, ":1:1: error: cannot define both top-level statements and 'main()'\n");
@@ -621,6 +763,9 @@ class ModuleLoader {
             let tsPath = buildImportPath(path, importSpec, '.', 't', 's');
             targetLp = this.loadModule(tsPath, mergedProg);
           }
+        }
+        if ((targetLp as usize) != 0 && targetLp.modId >= 0 && gLoaderQueryDb != 0) {
+          compilerDbRecordImport(gLoaderQueryDb as CompilerDb, modId, targetLp.modId);
         }
         let targetExpHead: usize = targetLp.expHead if (targetLp as usize) != 0 else 0;
         if (decl.intVal == 1) {
@@ -880,6 +1025,7 @@ class ModuleLoader {
 }
 
 export function loadEntryProgram(inPath: String): AstNode? {
+  resetLoadedModules();
   let loader = new ModuleLoader();
   return loader.loadEntry(inPath);
 }

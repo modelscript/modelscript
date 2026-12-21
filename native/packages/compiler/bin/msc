@@ -8,6 +8,11 @@ NATIVE_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../../.." && pwd -P)
 NATIVE_BIN="$NATIVE_ROOT/dist/msc_native"
 WASM_BIN="$NATIVE_ROOT/dist/msc.wasm"
 
+if [ "${1:-}" = "build" ]; then
+  shift
+  exec node "$NATIVE_ROOT/tools/host/msc-build.mjs" "$@"
+fi
+
 if [ -z "${MSC_USE_WASM:-}" ] && [ -x "$NATIVE_BIN" ] && { [ ! -e "$WASM_BIN" ] || [ ! "$WASM_BIN" -nt "$NATIVE_BIN" ]; }; then
   exec "$NATIVE_BIN" "$@"
 fi
