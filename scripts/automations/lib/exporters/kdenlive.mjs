@@ -396,6 +396,23 @@ export function exportKdenliveProject(timeline, projectOutDir) {
     }
   }
 
+  // 2b. Optional presenter portrait producer in main bin
+  if (typeof media.presenterAvatar === "string" && media.presenterAvatar) {
+    producersXml.push(
+      [
+        `  <producer id="image_presenter" in="00:00:00.000" out="${totalOutTc}">`,
+        `    <property name="length">${durationFrames}</property>`,
+        `    <property name="eof">pause</property>`,
+        `    <property name="resource">${escapeXml(media.presenterAvatar)}</property>`,
+        `    <property name="mlt_service">qimage</property>`,
+        `    <property name="kdenlive:clipname">Presenter Avatar</property>`,
+        `    <property name="kdenlive:clip_type">2</property>`,
+        `  </producer>`,
+      ].join("\n"),
+    );
+    binProducers.push("image_presenter");
+  }
+
   // 3. Build V1 entries + intro/outro kdenlivetitle producers
   /** @type {Array<{ producerId: string, startFrame: number, endFrame: number, inFrame?: number }>} */
   const v1Entries = [];

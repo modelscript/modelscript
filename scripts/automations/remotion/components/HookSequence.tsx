@@ -16,6 +16,7 @@ import type { HookCutSpec, HookSectionSpec } from "../types.js";
 import {
   FilmGrainOverlay,
   LIGHT_BG,
+  LinearMeshBackdrop,
   MONO_FONT_STACK,
   ModelScriptMark,
   OBSIDIAN_BG,
@@ -91,7 +92,7 @@ const HookCutItem: React.FC<{
         fontFamily: SANS_FONT_STACK,
       }}
     >
-      {/* Background Photo / B-Roll */}
+      {/* Background Photo / B-Roll (or Studio Aurora Backdrop when no image/video src is set) */}
       {cut.src ? (
         <AbsoluteFill
           style={{
@@ -117,7 +118,9 @@ const HookCutItem: React.FC<{
             />
           )}
         </AbsoluteFill>
-      ) : null}
+      ) : (
+        <LinearMeshBackdrop theme={theme} />
+      )}
 
       {/* Vignette over photo/video */}
       <AbsoluteFill

@@ -22,6 +22,23 @@ export interface TimelineMedia {
   voiceovers: string[];
   logoDark?: string | null;
   logoLight?: string | null;
+  presenterAvatar?: string | null;
+}
+
+export interface PresenterOverlaySpec {
+  src: string;
+  name?: string | undefined;
+  position?: "bottom-right" | "bottom-left" | "top-right" | "top-left" | undefined;
+  size?: number | undefined;
+  marginX?: number | undefined;
+  marginY?: number | undefined;
+  objectPosition?: string | undefined;
+  imageScale?: number | undefined;
+  imageOffsetX?: number | undefined;
+  imageOffsetY?: number | undefined;
+  showDuringHook?: boolean | undefined;
+  showDuringShowcase?: boolean | undefined;
+  showDuringOutro?: boolean | undefined;
 }
 
 export interface InfoTile {
@@ -184,6 +201,7 @@ export interface TimelineProject {
   hook?: HookSectionSpec | undefined;
   showcase?: ShowcaseSectionSpec | undefined;
   outro?: OutroSectionSpec | undefined;
+  presenter?: PresenterOverlaySpec | undefined;
   speechIntervals?: SpeechInterval[] | undefined;
   tracks: {
     v1: V1Clip[];

@@ -13,6 +13,7 @@ import { renderMedia, selectComposition } from "@remotion/renderer";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { findFallbackChromium } from "../browser.mjs";
@@ -130,6 +131,31 @@ export async function startMediaServer(rootDir) {
   };
 }
 
+export const DEFAULT_RENDER_CONCURRENCY = Math.max(1, os.cpus().length);
+
+/**
+ * Bundles the Remotion composition once so multi-theme renders can reuse the
+ * compiled webpack bundle without paying bundling cost per variant.
+ *
+ * @returns {Promise<string>}
+ */
+export async function bundleRemotionProject() {
+  return bundle({
+    entryPoint: REMOTION_ENTRY,
+    webpackOverride: (config) => ({
+      ...config,
+      resolve: {
+        ...config.resolve,
+        extensionAlias: {
+          ...config.resolve?.extensionAlias,
+          ".js": [".ts", ".tsx", ".js"],
+          ".jsx": [".tsx", ".jsx"],
+        },
+      },
+    }),
+  });
+}
+
 /**
  * Renders `out/final.mp4` inside `projectOutDir` using Remotion.
  *
@@ -137,6 +163,8 @@ export async function startMediaServer(rootDir) {
  *   timeline: Record<string, unknown>,
  *   projectOutDir: string,
  *   outputPath?: string,
+ *   serveUrl?: string,
+ *   concurrency?: number,
  *   onProgress?: (progressPct: number) => void,
  * }} options
  * @returns {Promise<string>} Path to rendered `final.mp4`
@@ -144,26 +172,23 @@ export async function startMediaServer(rootDir) {
 export async function renderWithRemotion(options) {
   const { timeline, projectOutDir } = options;
   const outputLocation = options.outputPath ?? path.join(projectOutDir, "out", "final.mp4");
+  const envConcurrency = Number.parseInt(process.env.REMOTION_CONCURRENCY ?? "", 10);
+  const maxConcurrency = Math.max(1, os.cpus().length);
+  const concurrency = Math.max(
+    1,
+    Math.min(
+      maxConcurrency,
+      options.concurrency ??
+        (Number.isFinite(envConcurrency) && envConcurrency >= 1 ? envConcurrency : DEFAULT_RENDER_CONCURRENCY),
+    ),
+  );
   fs.mkdirSync(path.dirname(outputLocation), { recursive: true });
 
   const mediaServer = await startMediaServer(projectOutDir);
   const browserExecutable = findFallbackChromium();
 
   try {
-    const serveUrl = await bundle({
-      entryPoint: REMOTION_ENTRY,
-      webpackOverride: (config) => ({
-        ...config,
-        resolve: {
-          ...config.resolve,
-          extensionAlias: {
-            ...config.resolve?.extensionAlias,
-            ".js": [".ts", ".tsx", ".js"],
-            ".jsx": [".tsx", ".jsx"],
-          },
-        },
-      }),
-    });
+    const serveUrl = options.serveUrl ?? (await bundleRemotionProject());
 
     const inputProps = {
       timeline,
@@ -185,8 +210,8 @@ export async function renderWithRemotion(options) {
       outputLocation,
       inputProps,
       browserExecutable,
-      concurrency: 6,
-      offthreadVideoThreads: 2,
+      concurrency,
+      offthreadVideoThreads: Math.min(4, concurrency),
       offthreadVideoCacheSizeInBytes: 512 * 1024 * 1024,
       timeoutInMilliseconds: 120_000,
       onProgress: ({ progress }) => {
@@ -198,7 +223,7 @@ export async function renderWithRemotion(options) {
       },
     });
 
-    // Post-render audio mastering pass (-14 LUFS / -1 dBTP) copying H.264 video stream losslessly
+    // Post-render audio safety limiter (non-pumping, preserves steady background music volume)
     const masteredTmp = `${outputLocation}.master-${Date.now()}.mp4`;
     try {
       await execFileAsync("ffmpeg", [
@@ -210,7 +235,7 @@ export async function renderWithRemotion(options) {
         "-c:v",
         "copy",
         "-af",
-        "loudnorm=I=-14:TP=-1.0:LRA=11",
+        "alimiter=limit=0.95:attack=5:release=50",
         "-c:a",
         "aac",
         "-b:a",

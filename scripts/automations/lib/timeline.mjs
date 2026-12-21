@@ -245,6 +245,71 @@ function stageLogoAssets(projectOutDir) {
 }
 
 /**
+ * Stages an optional circular presenter portrait into `<projectOutDir>/media/overlays/`.
+ *
+ * @param {{
+ *   presenterCfg: Record<string, unknown> | null,
+ *   projectDir?: string,
+ *   assetsDir?: string,
+ *   projectOutDir: string,
+ * }} options
+ * @returns {Record<string, unknown> | undefined}
+ */
+function stagePresenterOverlay(options) {
+  const { presenterCfg, projectDir, assetsDir, projectOutDir } = options;
+  if (!presenterCfg || typeof presenterCfg !== "object") return undefined;
+
+  const rawAvatar = typeof presenterCfg.avatar === "string" ? presenterCfg.avatar.trim() : "";
+  if (!rawAvatar) return undefined;
+
+  const candidates = path.isAbsolute(rawAvatar)
+    ? [rawAvatar]
+    : [
+        projectDir ? path.resolve(projectDir, rawAvatar) : null,
+        assetsDir ? path.resolve(assetsDir, rawAvatar) : null,
+        path.resolve(process.cwd(), rawAvatar),
+      ].filter((p) => typeof p === "string");
+
+  const resolvedSrc = candidates.find((p) => fs.existsSync(p) && fs.statSync(p).isFile());
+  if (!resolvedSrc) {
+    console.warn(`[automations] Presenter avatar not found: ${rawAvatar}`);
+    return undefined;
+  }
+
+  const overlaysDir = path.join(projectOutDir, "media", "overlays");
+  fs.mkdirSync(overlaysDir, { recursive: true });
+  const ext = path.extname(resolvedSrc).toLowerCase() || ".jpg";
+  const destName = `presenter${ext}`;
+  fs.copyFileSync(resolvedSrc, path.join(overlaysDir, destName));
+
+  const validPos =
+    presenterCfg.position === "bottom-left" ||
+    presenterCfg.position === "top-right" ||
+    presenterCfg.position === "top-left" ||
+    presenterCfg.position === "bottom-right"
+      ? presenterCfg.position
+      : "bottom-right";
+
+  return {
+    src: `media/overlays/${destName}`,
+    ...(typeof presenterCfg.name === "string" && presenterCfg.name.trim() ? { name: presenterCfg.name.trim() } : {}),
+    position: validPos,
+    ...(typeof presenterCfg.size === "number" ? { size: presenterCfg.size } : {}),
+    ...(typeof presenterCfg.marginX === "number" ? { marginX: presenterCfg.marginX } : {}),
+    ...(typeof presenterCfg.marginY === "number" ? { marginY: presenterCfg.marginY } : {}),
+    ...(typeof presenterCfg.objectPosition === "string" ? { objectPosition: presenterCfg.objectPosition } : {}),
+    ...(typeof presenterCfg.imageScale === "number" ? { imageScale: presenterCfg.imageScale } : {}),
+    ...(typeof presenterCfg.imageOffsetX === "number" ? { imageOffsetX: presenterCfg.imageOffsetX } : {}),
+    ...(typeof presenterCfg.imageOffsetY === "number" ? { imageOffsetY: presenterCfg.imageOffsetY } : {}),
+    ...(typeof presenterCfg.showDuringHook === "boolean" ? { showDuringHook: presenterCfg.showDuringHook } : {}),
+    ...(typeof presenterCfg.showDuringShowcase === "boolean"
+      ? { showDuringShowcase: presenterCfg.showDuringShowcase }
+      : {}),
+    ...(typeof presenterCfg.showDuringOutro === "boolean" ? { showDuringOutro: presenterCfg.showDuringOutro } : {}),
+  };
+}
+
+/**
  * Formats milliseconds into SubRip timestamp (`HH:MM:SS,mmm`).
  *
  * @param {number} ms
@@ -778,9 +843,9 @@ export async function assembleProject(options) {
   const voById = new Map();
   for (let idx = 0; idx < ttsQueue.length; idx++) {
     const cue = ttsQueue[idx];
-    const manualVo = optionalAudio.voiceovers.find(
-      (v) => v.filename.startsWith(`vo-${cue.id}.`) || v.filename.includes(`-${cue.id}.`),
-    );
+    const manualVo =
+      optionalAudio.voiceovers.find((v) => v.filename.startsWith(`vo-${cue.id}.`)) ??
+      optionalAudio.voiceovers.find((v) => v.filename.includes(`-${cue.id}.`));
 
     /** @type {string | null} */
     let voRelPath = manualVo ? manualVo.relPath : null;
@@ -1066,10 +1131,11 @@ export async function assembleProject(options) {
       : Math.round(baseTimelineFrames);
     const maxTargetFrames = sceneVo ? minTargetFrames + msToFrames(260) : Math.round(baseTimelineFrames);
 
+    const lockNativeRate = storyboard.lockNativePlaybackRate === true;
     let tempoScale = 1.0;
-    if (sceneVo && baseTimelineFrames < minTargetFrames && baseTimelineFrames > 0) {
+    if (!lockNativeRate && sceneVo && baseTimelineFrames < minTargetFrames && baseTimelineFrames > 0) {
       tempoScale = Math.max(0.55, baseTimelineFrames / minTargetFrames);
-    } else if (sceneVo && baseTimelineFrames > maxTargetFrames) {
+    } else if (!lockNativeRate && sceneVo && baseTimelineFrames > maxTargetFrames) {
       tempoScale = Math.min(2.6, baseTimelineFrames / (minTargetFrames + msToFrames(80)));
     }
 
@@ -1111,10 +1177,33 @@ export async function assembleProject(options) {
     while (sceneVo && tlCursor - sceneStartFrame < minTargetFrames && guardIter < 12) {
       guardIter++;
       const lastSeg = baseSegs[baseSegs.length - 1];
+      const remaining = minTargetFrames - (tlCursor - sceneStartFrame);
+      if (lockNativeRate) {
+        // Hold smoothly on the final frame without backward loop jumps.
+        const holdIn = Math.max(lastSeg.sourceInFrame, lastSeg.sourceOutFrame - 1);
+        const holdOut = lastSeg.sourceOutFrame;
+        const clipStart = tlCursor;
+        const clipEnd = tlCursor + remaining;
+        captureIdx++;
+        /** @type {{ id: string, kind: "video", src: string, timelineStartFrame: number, timelineEndFrame: number, sourceInFrame: number, sourceOutFrame: number, playbackRate: number }} */
+        const holdClip = {
+          id: `capture-${captureIdx}`,
+          kind: "video",
+          src: "media/raw/capture.mp4",
+          timelineStartFrame: clipStart,
+          timelineEndFrame: clipEnd,
+          sourceInFrame: holdIn,
+          sourceOutFrame: holdOut,
+          playbackRate: 1,
+        };
+        v1Clips.push(holdClip);
+        sceneClips.push(holdClip);
+        tlCursor = clipEnd;
+        break;
+      }
       const tailLen = Math.min(24, Math.max(4, lastSeg.sourceOutFrame - lastSeg.sourceInFrame));
       const tailIn = lastSeg.sourceOutFrame - tailLen;
       const tailOut = lastSeg.sourceOutFrame;
-      const remaining = minTargetFrames - (tlCursor - sceneStartFrame);
       const tailRate = Math.max(0.55, Math.min(1, tailLen / remaining));
       const roundedRate = Math.abs(tailRate - 1) <= 0.04 ? 1 : Number(tailRate.toFixed(3));
       const holdDur = Math.min(remaining, Math.max(1, Math.round(tailLen / roundedRate)));
@@ -1565,6 +1654,16 @@ export async function assembleProject(options) {
   }
 
   const stagedLogos = stageLogoAssets(projectOutDir);
+  const presenterCfg =
+    storyboard.presenter && typeof storyboard.presenter === "object"
+      ? /** @type {Record<string, unknown>} */ (storyboard.presenter)
+      : null;
+  const assembledPresenter = stagePresenterOverlay({
+    presenterCfg,
+    projectDir: scenario.projectDir,
+    assetsDir: scenario.assetsDir,
+    projectOutDir,
+  });
 
   const timeline = {
     version: 2,
@@ -1590,6 +1689,7 @@ export async function assembleProject(options) {
       voiceovers: a1Clips.map((clip) => clip.src),
       logoDark: stagedLogos.logoDark,
       logoLight: stagedLogos.logoLight,
+      presenterAvatar: typeof assembledPresenter?.src === "string" ? assembledPresenter.src : null,
     },
     hook:
       assembledHookCuts.length > 0
@@ -1609,6 +1709,7 @@ export async function assembleProject(options) {
           }
         : undefined,
     outro: assembledOutro,
+    presenter: assembledPresenter,
     speechIntervals,
     tracks: {
       v1: v1Clips,

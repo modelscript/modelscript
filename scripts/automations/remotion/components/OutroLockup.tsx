@@ -5,6 +5,7 @@ import { AbsoluteFill, Easing, OffthreadVideo, interpolate, spring, useCurrentFr
 import type { OutroSectionSpec } from "../types.js";
 import {
   FilmGrainOverlay,
+  LIGHT_BG,
   LinearMeshBackdrop,
   MONO_FONT_STACK,
   ModelScriptMark,
@@ -17,7 +18,9 @@ export const OutroLockup: React.FC<{
   outro: OutroSectionSpec;
   mediaBaseUrl: string;
   logoUrl: string;
-}> = ({ outro, mediaBaseUrl, logoUrl }) => {
+  theme?: "dark" | "light";
+}> = ({ outro, mediaBaseUrl, logoUrl, theme = "dark" }) => {
+  const isLight = theme === "light";
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const duration = Math.max(30, outro.endFrame - outro.startFrame);
@@ -63,13 +66,13 @@ export const OutroLockup: React.FC<{
   return (
     <AbsoluteFill
       style={{
-        backgroundColor: OBSIDIAN_BG,
+        backgroundColor: isLight ? LIGHT_BG : OBSIDIAN_BG,
         fontFamily: SANS_FONT_STACK,
         overflow: "hidden",
         opacity: fadeOut,
       }}
     >
-      <LinearMeshBackdrop />
+      <LinearMeshBackdrop theme={theme} />
 
       {outro.bgVideoSrc ? (
         <AbsoluteFill style={{ pointerEvents: "none", transform: `scale(${bgScale.toFixed(4)})` }}>
@@ -130,7 +133,7 @@ export const OutroLockup: React.FC<{
                 fontWeight: 800,
                 letterSpacing: "-0.038em",
                 lineHeight: 1.08,
-                color: "#f8fafc",
+                color: isLight ? "#0f172a" : "#f8fafc",
                 padding: "0 8px 2px 2px",
                 clipPath: `inset(0 ${wordmarkReveal.toFixed(2)}% 0 0)`,
               }}
@@ -146,12 +149,12 @@ export const OutroLockup: React.FC<{
               fontWeight: 800,
               letterSpacing: "-0.042em",
               lineHeight: 1.08,
-              color: "#f8fafc",
+              color: isLight ? "#0f172a" : "#f8fafc",
               textWrap: "balance",
               marginBottom: 18,
               opacity: taglineSpring,
               transform: `translateY(${(1 - taglineSpring) * 20}px)`,
-              textShadow: "0 16px 44px rgba(0, 0, 0, 0.68)",
+              textShadow: isLight ? "none" : "0 16px 44px rgba(0, 0, 0, 0.68)",
             }}
           >
             {outro.headline}
@@ -163,7 +166,7 @@ export const OutroLockup: React.FC<{
                 fontSize: 20.5,
                 fontWeight: 500,
                 letterSpacing: "-0.01em",
-                color: "#a1a1aa",
+                color: isLight ? "#475569" : "#a1a1aa",
                 maxWidth: 1060,
                 lineHeight: 1.45,
                 marginBottom: 38,
@@ -184,9 +187,13 @@ export const OutroLockup: React.FC<{
               gap: 14,
               padding: "15px 38px",
               borderRadius: 999,
-              background: "linear-gradient(135deg, rgba(14, 165, 233, 0.2) 0%, rgba(99, 102, 241, 0.24) 100%)",
-              border: "1px solid rgba(56, 189, 248, 0.52)",
-              boxShadow: "0 20px 52px rgba(0, 0, 0, 0.6), 0 0 36px rgba(56, 189, 248, 0.18)",
+              background: isLight
+                ? "linear-gradient(135deg, rgba(14, 165, 233, 0.14) 0%, rgba(99, 102, 241, 0.16) 100%)"
+                : "linear-gradient(135deg, rgba(14, 165, 233, 0.2) 0%, rgba(99, 102, 241, 0.24) 100%)",
+              border: isLight ? "1px solid rgba(2, 132, 199, 0.42)" : "1px solid rgba(56, 189, 248, 0.52)",
+              boxShadow: isLight
+                ? "0 18px 40px rgba(15, 23, 42, 0.12), 0 0 28px rgba(14, 165, 233, 0.12)"
+                : "0 20px 52px rgba(0, 0, 0, 0.6), 0 0 36px rgba(56, 189, 248, 0.18)",
               opacity: ctaSpring,
               transform: `translateY(${(1 - ctaSpring) * 16}px) scale(${0.95 + 0.05 * ctaSpring})`,
               overflow: "hidden",
@@ -207,7 +214,7 @@ export const OutroLockup: React.FC<{
                 fontSize: 28,
                 fontWeight: 700,
                 letterSpacing: "-0.02em",
-                color: "#f8fafc",
+                color: isLight ? "#0f172a" : "#f8fafc",
               }}
             >
               {outro.cta}
@@ -216,7 +223,7 @@ export const OutroLockup: React.FC<{
               style={{
                 fontSize: 24,
                 fontWeight: 600,
-                color: "#38bdf8",
+                color: isLight ? "#0284c7" : "#38bdf8",
                 lineHeight: 1,
               }}
             >

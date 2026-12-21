@@ -1,0 +1,159 @@
+{
+  "title": "ModelScript — Robotic Arm Simulation & 3D Zonotope Verification Tubes",
+  "subtitle": "Browser-Native Modelica Compilation, Reachability Envelopes & WebGL 3D Path Tubes",
+  "theme": "dark",
+  "burnInCaptions": true,
+  "lockNativePlaybackRate": true,
+  "presenter": {
+    "avatar": "assets/presenter.jpg",
+    "position": "bottom-right",
+    "size": 168,
+    "marginX": 36,
+    "marginY": 28,
+    "objectPosition": "56% 42%",
+    "imageScale": 1.22,
+    "imageOffsetX": -10,
+    "imageOffsetY": 2,
+    "showDuringHook": true,
+    "showDuringShowcase": true,
+    "showDuringOutro": true
+  },
+  "hook": {
+    "cuts": [
+      {
+        "id": "title-card",
+        "src": "",
+        "durationMs": 4200,
+        "glassPanel": true,
+        "showLogo": true,
+        "basmalaArabic": "بِسْمِ ٱللَّٰهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
+        "basmalaEnglish": "In the Name of God, the Most Gracious, the Most Merciful",
+        "kicker": "ModelScript · Browser-Native Verification",
+        "headline": "Robotic Arm Zonotope Verification",
+        "subheadline": "Modelica MultiBody Simulation, Bounded Reachability Envelopes & 3D Path Tubes in WebAssembly",
+        "narration": "Let's walk through ModelScript's browser-native robotic arm simulation and formal Zonotope verification tubes.",
+        "caption": "Walk through ModelScript's browser-native robotic arm simulation and formal Zonotope verification tubes."
+      }
+    ]
+  },
+  "outro": {
+    "durationMs": 4400,
+    "headline": "Try ModelScript Today",
+    "subheadline": "Compile, Simulate & Formally Verify Physical Systems Directly in Your Browser",
+    "cta": "modelscript.org",
+    "narration": "Try the robotic arm and 3D Zonotope verification tubes yourself today — live in your browser at modelscript dot org."
+  },
+  "speedRampWaits": {
+    "enabled": false,
+    "minWaitMs": 1400,
+    "rate": 1.0
+  },
+  "audio": {
+    "tts": {
+      "enabled": true,
+      "provider": "gemini",
+      "voice": "Mako",
+      "rate": "+2%"
+    },
+    "clickSfx": false,
+    "clickVolume": 0.0,
+    "transitionSfx": false,
+    "transitionVolume": 0.0,
+    "chimeVolume": 0.0,
+    "ambientPad": false,
+    "musicVolume": 0.065,
+    "musicDuckVolume": 0.065
+  },
+  "scenes": {
+    "hero-workbench": {
+      "browserUrl": "modelscript.org · RoboticArmMultiBody.mo",
+      "statusBadge": "WASM · Modelica-compat",
+      "callout": {
+        "title": "ModelScript Studio",
+        "subtitle": "Zero-Install Browser Workbench",
+        "position": "bottom-left"
+      },
+      "narration": "Welcome to ModelScript. Right on our landing page, you get a full WebAssembly engineering workbench — no installs, running locally inside your browser.",
+      "caption": "Explore the live browser-native ModelScript workbench with RoboticArmMultiBody.mo running locally in WebAssembly.",
+      "zoom": {
+        "scale": 1.0,
+        "focus": "center"
+      }
+    },
+    "modelica-source": {
+      "browserUrl": "modelscript.org · RoboticArmMultiBody.mo",
+      "statusBadge": "WASM · Live LSP",
+      "callout": {
+        "title": "3-DOF Robotic Packing Cell",
+        "subtitle": "MSL PID Servo Drives & 12 .obj Meshes",
+        "position": "bottom-left"
+      },
+      "narration": "Here we're inspecting a three-degree-of-freedom robotic packing cell written in Modelica, complete with closed-loop PID servo drives and twelve procedural 3D meshes.",
+      "caption": "Inspect the 3-DOF Modelica robotic packing cell with closed-loop PID servo drives and 12 procedural 3D meshes.",
+      "zoom": {
+        "scale": 1.0,
+        "focus": "center"
+      }
+    },
+    "simulate-nominal": {
+      "browserUrl": "modelscript.org · Simulation",
+      "statusBadge": "WASM · DAE Solver",
+      "callout": {
+        "title": "Real-Time DAE Simulation",
+        "subtitle": "Interactive Joint Waveforms",
+        "position": "bottom-left"
+      },
+      "narration": "Switching to Simulation compiles and solves the coupled DAE system in milliseconds, letting us scrub live joint trajectories directly in the browser.",
+      "caption": "Compile and solve the coupled Modelica DAE system in WebAssembly, then scrub live joint trajectories.",
+      "zoom": {
+        "scale": 1.0,
+        "focus": "center"
+      }
+    },
+    "zonotope-bands": {
+      "browserUrl": "modelscript.org · Formal Zonotope Verify",
+      "statusBadge": "WASM · Zonotope Reachability",
+      "callout": {
+        "title": "Zonotope Reachability Envelopes",
+        "subtitle": "Bounded Parameter Uncertainty on tcpY",
+        "position": "bottom-left"
+      },
+      "narration": "Instead of trusting a single nominal run, we switch to formal set-based verification with Zonotopes, bounding parameter uncertainty to compute reachability envelopes for the gripper trajectory.",
+      "caption": "Switch to Zonotope reachability mode and compute bounded parameter uncertainty envelopes across tcpY.",
+      "zoom": {
+        "scale": 1.0,
+        "focus": "center"
+      }
+    },
+    "zonotope-3d-tubes": {
+      "browserUrl": "modelscript.org · 3D Path Tubes",
+      "statusBadge": "WebGL · 3D Zonotope Tubes",
+      "callout": {
+        "title": "3D Zonotope Verification Tubes",
+        "subtitle": "Live Animated Swept Volume & Ghost Poses",
+        "position": "bottom-left"
+      },
+      "narration": "Now jump into the 3D view. Those glowing translucent envelopes are our 3D Zonotope verification tubes — projecting the reachable swept volume directly onto the live animated robotic arm.",
+      "caption": "Switch to 3D to visualize translucent Zonotope Path Tubes and ghost poses over the animated packing cell.",
+      "zoom": {
+        "scale": 1.0,
+        "focus": "center"
+      }
+    },
+    "orbit-3d-tubes": {
+      "browserUrl": "modelscript.org · 3D Path Tubes",
+      "statusBadge": "WebGL · 3D Zonotope Tubes",
+      "callout": {
+        "title": "Interactive 3D Clearance Orbit",
+        "subtitle": "Hardware-Accelerated WebGL Viewport",
+        "position": "bottom-left"
+      },
+      "narration": "We can orbit freely in hardware WebGL to inspect clearance over the conveyor and packing box from every angle across the entire uncertainty set.",
+      "caption": "Orbit freely in hardware WebGL to inspect 3D Zonotope verification tube clearance from every angle.",
+      "zoom": {
+        "scale": 1.0,
+        "focus": "center"
+      }
+    }
+  }
+}

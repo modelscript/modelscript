@@ -27,9 +27,14 @@ import {
   transcodeToMp4,
 } from "./lib/browser.mjs";
 import { exportKdenliveProject } from "./lib/exporters/kdenlive.mjs";
-import { hasFfmpeg, startCdpRecorder } from "./lib/recorder.mjs";
+import { hasFfmpeg, hasVaapiH264, startCdpRecorder } from "./lib/recorder.mjs";
 import { loadScenarios, scaffoldVideoProject } from "./lib/registry.mjs";
-import { renderWithRemotion, startMediaServer } from "./lib/renderer/remotion-render.mjs";
+import {
+  DEFAULT_RENDER_CONCURRENCY,
+  bundleRemotionProject,
+  renderWithRemotion,
+  startMediaServer,
+} from "./lib/renderer/remotion-render.mjs";
 import { assembleProject } from "./lib/timeline.mjs";
 
 const DEFAULT_OUT_DIR = path.join(REPO_ROOT, "reports", "automations");
@@ -68,6 +73,8 @@ function parseArgs(argv) {
   let fps = 30;
   /** @type {boolean | undefined} */
   let softwareGl;
+  let softwareEncode = false;
+  let concurrency = DEFAULT_RENDER_CONCURRENCY;
   let autoServe = true;
   let steps = DEFAULT_MOUSE_STEPS;
   let help = false;
@@ -84,6 +91,8 @@ function parseArgs(argv) {
       format = "mp4";
     } else if (arg === "--software-gl") {
       softwareGl = true;
+    } else if (arg === "--software-encode") {
+      softwareEncode = true;
     } else if (arg === "--no-auto-serve") {
       autoServe = false;
     } else if (arg === "--no-kdenlive") {
@@ -140,6 +149,12 @@ function parseArgs(argv) {
         throw new Error(`Invalid --steps="${arg}". Expected a positive integer.`);
       }
       steps = parsed;
+    } else if (arg.startsWith("--concurrency=")) {
+      const parsed = Number.parseInt(arg.slice("--concurrency=".length), 10);
+      if (!Number.isFinite(parsed) || parsed < 1 || parsed > 64) {
+        throw new Error(`Invalid --concurrency="${arg}". Expected an integer between 1 and 64.`);
+      }
+      concurrency = parsed;
     } else if (!arg.startsWith("-") && !scenarioId) {
       scenarioId = arg;
     } else {
@@ -166,6 +181,8 @@ function parseArgs(argv) {
     studio,
     fps,
     softwareGl,
+    softwareEncode,
+    concurrency,
     autoServe,
     steps,
     help,
@@ -191,12 +208,14 @@ Options:
   --url=<url>                        Target URL for capture (defaults to scenario default or local docs dist)
   --theme=both|light|dark            Color scheme and VitePress appearance (default: both)
   --format=mp4|webm                  Output container format for CDP recorder (default: mp4)
-  --fps=<n>                          Target frame rate (default: 60)
+  --fps=<n>                          Target frame rate (default: 30)
+  --concurrency=<n>                  Remotion render worker concurrency (default: ${DEFAULT_RENDER_CONCURRENCY}; lower keeps laptops cool)
   --recorder=cdp|playwright          Video capture engine (default: cdp with ffmpeg, fallback to playwright)
   --out-dir=<path>                   Root directory for generated project bundles (default: reports/automations)
   --steps=<n>                        Default mouse movement steps (default: ${DEFAULT_MOUSE_STEPS})
   --headed                           Launch visible Chromium window while capturing
   --software-gl                      Force SwiftShader software WebGL instead of hardware GPU
+  --software-encode                  Disable VA-API GPU H.264 capture encoding and force CPU libx264
   --mp4                              Shorthand for --format=mp4
   --no-auto-serve                    Disable automatic static server fallback for apps/docs dist
   --help, -h                         Show this help message
@@ -227,6 +246,12 @@ async function runCaptureStage({ scenario, projectOutDir, args }) {
   const useCdpRecorder = args.recorder === "cdp" && hasFfmpeg();
   const theme = args.theme ?? scenario.defaultTheme ?? "light";
   const glMode = (args.softwareGl ?? !hasHardwareGpu()) ? "SwiftShader (CPU)" : "Hardware GPU";
+  const encodeMode =
+    !useCdpRecorder || args.format === "webm"
+      ? "Software"
+      : !args.softwareEncode && hasVaapiH264()
+        ? "VA-API GPU (h264_vaapi)"
+        : "CPU (libx264)";
 
   const rawDir = path.join(projectOutDir, "media", "raw");
   fs.mkdirSync(rawDir, { recursive: true });
@@ -237,7 +262,7 @@ async function runCaptureStage({ scenario, projectOutDir, args }) {
 
   console.log(`[automations] Capturing "${scenario.id}" (${scenario.name})`);
   console.log(
-    `[automations] URL: ${targetUrl} | ${DEFAULT_VIEWPORT.width}x${DEFAULT_VIEWPORT.height}@${useCdpRecorder ? `${args.fps}fps (CDP+ffmpeg)` : "25fps (Playwright)"} | WebGL: ${glMode} | Theme: ${theme}`,
+    `[automations] URL: ${targetUrl} | ${DEFAULT_VIEWPORT.width}x${DEFAULT_VIEWPORT.height}@${useCdpRecorder ? `${args.fps}fps (CDP+ffmpeg)` : "25fps (Playwright)"} | WebGL: ${glMode} | Encode: ${encodeMode} | Theme: ${theme}`,
   );
 
   const browser = await launchRecordingBrowser({
@@ -268,6 +293,7 @@ async function runCaptureStage({ scenario, projectOutDir, args }) {
           width: DEFAULT_VIEWPORT.width,
           height: DEFAULT_VIEWPORT.height,
           fps: args.fps,
+          softwareEncode: args.softwareEncode,
         })
       : null;
 
@@ -403,7 +429,28 @@ function exportThumbnailFromVideo(videoPath, outPngPath, atSec = 1.8) {
 }
 
 /**
- * Runs capture -> assemble -> render -> thumbnail export for a single theme variant.
+ * Copies cached `vo-*.wav` + `.sha256` stems between theme variants so multi-theme runs
+ * synthesize TTS only once and share identical narration timing across dark and light outputs.
+ *
+ * @param {string} srcVariantDir
+ * @param {string} destVariantDir
+ */
+function seedCachedVoiceovers(srcVariantDir, destVariantDir) {
+  const srcAudio = path.join(srcVariantDir, "media", "audio");
+  if (!fs.existsSync(srcAudio)) return;
+  const destAudio = path.join(destVariantDir, "media", "audio");
+  fs.mkdirSync(destAudio, { recursive: true });
+  for (const file of fs.readdirSync(srcAudio)) {
+    if (!file.startsWith("vo-")) continue;
+    const destPath = path.join(destAudio, file);
+    if (!fs.existsSync(destPath)) {
+      fs.copyFileSync(path.join(srcAudio, file), destPath);
+    }
+  }
+}
+
+/**
+ * Runs the assemble stage for a single theme variant and returns its canonical timeline.
  *
  * @param {{
  *   scenario: import("./lib/registry.mjs").AutomationScenario,
@@ -412,20 +459,10 @@ function exportThumbnailFromVideo(videoPath, outPngPath, atSec = 1.8) {
  *   variantOutDir: string,
  * }} opts
  */
-async function runThemeVariant({ scenario, args, theme, variantOutDir }) {
+async function runAssembleStage({ scenario, args, theme, variantOutDir }) {
   fs.mkdirSync(variantOutDir, { recursive: true });
-  const shouldCapture = args.stage === "capture" || (args.stage === "all" && !args.inputVideo);
   const shouldAssemble = args.stage === "assemble" || args.stage === "all";
   const shouldRender = args.stage === "render" || args.stage === "all";
-
-  if (shouldCapture) {
-    await runCaptureStage({
-      scenario,
-      projectOutDir: variantOutDir,
-      args: { ...args, theme },
-    });
-  }
-
   const timelinePath = path.join(variantOutDir, "timeline.json");
   /** @type {Record<string, unknown> | null} */
   let timeline = null;
@@ -454,14 +491,32 @@ async function runThemeVariant({ scenario, args, theme, variantOutDir }) {
     timeline = JSON.parse(fs.readFileSync(timelinePath, "utf8"));
   }
 
+  return { timeline, timelinePath };
+}
+
+/**
+ * Runs the Remotion render + thumbnail export stage for a single theme variant.
+ *
+ * @param {{
+ *   scenario: import("./lib/registry.mjs").AutomationScenario,
+ *   args: ReturnType<typeof parseArgs>,
+ *   theme: "light" | "dark",
+ *   variantOutDir: string,
+ *   timeline: Record<string, unknown> | null,
+ *   timelinePath: string,
+ *   serveUrl?: string,
+ * }} opts
+ */
+async function runRenderStage({ scenario, args, theme, variantOutDir, timeline, timelinePath, serveUrl }) {
   if (args.studio) {
     if (!timeline) {
       throw new Error(`No timeline.json found at ${timelinePath}. Run --stage=assemble first.`);
     }
     await launchRemotionStudio(timeline, variantOutDir);
-    return { finalPath: null, thumbnailPath: null, timelinePath };
+    return { finalPath: null, thumbnailPath: null };
   }
 
+  const shouldRender = args.stage === "render" || args.stage === "all";
   /** @type {string | null} */
   let finalPath = null;
   /** @type {string | null} */
@@ -471,10 +526,12 @@ async function runThemeVariant({ scenario, args, theme, variantOutDir }) {
     if (!timeline) {
       throw new Error(`No timeline.json found at ${timelinePath}. Run --stage=assemble first.`);
     }
-    console.log(`[automations] [${theme}] Rendering final MP4 with Remotion...`);
+    console.log(`[automations] [${theme}] Rendering final MP4 with Remotion (concurrency=${args.concurrency})...`);
     finalPath = await renderWithRemotion({
       timeline,
       projectOutDir: variantOutDir,
+      serveUrl,
+      concurrency: args.concurrency,
       onProgress: (pct) => console.log(`  [${scenario.id}:${theme}] Remotion render: ${pct}%`),
     });
     const sizeMb = (fs.statSync(finalPath).size / (1024 * 1024)).toFixed(2);
@@ -489,7 +546,7 @@ async function runThemeVariant({ scenario, args, theme, variantOutDir }) {
     }
   }
 
-  return { finalPath, thumbnailPath, timelinePath };
+  return { finalPath, thumbnailPath };
 }
 
 async function main() {
@@ -542,27 +599,68 @@ async function main() {
       ? ["dark", "light"]
       : [args.theme];
 
-  for (const theme of requestedThemes) {
+  const variantPlans = requestedThemes.map((theme) => {
     const useRootForSingle = requestedThemes.length === 1 && args.studio;
     const variantOutDir = useRootForSingle ? projectOutDir : path.join(projectOutDir, "variants", theme);
-    const { finalPath, thumbnailPath } = await runThemeVariant({
+    fs.mkdirSync(variantOutDir, { recursive: true });
+    return { theme, variantOutDir };
+  });
+
+  // Phase 1: Run ALL real-time captures first while the machine is cool (before heavy Remotion renders).
+  const shouldCapture = args.stage === "capture" || (args.stage === "all" && !args.inputVideo);
+  if (shouldCapture) {
+    for (const plan of variantPlans) {
+      await runCaptureStage({
+        scenario,
+        projectOutDir: plan.variantOutDir,
+        args: { ...args, theme: plan.theme },
+      });
+    }
+  }
+
+  // Phase 2: Assemble ALL timelines, sharing synthesized TTS stems across themes.
+  /** @type {Array<{ theme: "light" | "dark", variantOutDir: string, timeline: Record<string, unknown> | null, timelinePath: string }>} */
+  const assembledPlans = [];
+  for (let i = 0; i < variantPlans.length; i++) {
+    const plan = variantPlans[i];
+    if (i > 0) {
+      seedCachedVoiceovers(variantPlans[0].variantOutDir, plan.variantOutDir);
+    }
+    const { timeline, timelinePath } = await runAssembleStage({
       scenario,
       args,
-      theme,
-      variantOutDir,
+      theme: plan.theme,
+      variantOutDir: plan.variantOutDir,
+    });
+    assembledPlans.push({ ...plan, timeline, timelinePath });
+  }
+
+  // Phase 3: Render ALL Remotion outputs offline at thermal-friendly concurrency (bundling once).
+  const needsRemotionRender = !args.studio && !args.noRemotion && (args.stage === "render" || args.stage === "all");
+  const sharedServeUrl = needsRemotionRender ? await bundleRemotionProject() : undefined;
+
+  for (const plan of assembledPlans) {
+    const { finalPath, thumbnailPath } = await runRenderStage({
+      scenario,
+      args,
+      theme: plan.theme,
+      variantOutDir: plan.variantOutDir,
+      timeline: plan.timeline,
+      timelinePath: plan.timelinePath,
+      serveUrl: sharedServeUrl,
     });
 
     if (finalPath && fs.existsSync(finalPath)) {
-      const themedFinalDest = path.join(sharedOutDir, `final-${theme}.mp4`);
+      const themedFinalDest = path.join(sharedOutDir, `final-${plan.theme}.mp4`);
       fs.copyFileSync(finalPath, themedFinalDest);
-      if (theme === "dark" || requestedThemes.length === 1) {
+      if (plan.theme === "dark" || requestedThemes.length === 1) {
         fs.copyFileSync(finalPath, path.join(sharedOutDir, "final.mp4"));
       }
     }
     if (thumbnailPath && fs.existsSync(thumbnailPath)) {
-      const themedThumbDest = path.join(sharedOutDir, `thumbnail-${theme}.png`);
+      const themedThumbDest = path.join(sharedOutDir, `thumbnail-${plan.theme}.png`);
       fs.copyFileSync(thumbnailPath, themedThumbDest);
-      if (theme === "dark" || requestedThemes.length === 1) {
+      if (plan.theme === "dark" || requestedThemes.length === 1) {
         fs.copyFileSync(thumbnailPath, path.join(sharedOutDir, "thumbnail.png"));
       }
     }

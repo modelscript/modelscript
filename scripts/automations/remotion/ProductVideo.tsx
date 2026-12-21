@@ -5,6 +5,7 @@ import { AbsoluteFill, Audio, Sequence, useCurrentFrame, useVideoConfig } from "
 import { BrowserShowcase } from "./components/BrowserShowcase.js";
 import { HookSequence } from "./components/HookSequence.js";
 import { OutroLockup } from "./components/OutroLockup.js";
+import { PresenterOverlay } from "./components/PresenterOverlay.js";
 import { LIGHT_BG, OBSIDIAN_BG, SANS_FONT_STACK, joinMediaUrl } from "./components/StudioBackdrop.js";
 import { buildSpeechEnvelopeRegions, computeSmoothDuckedVolume } from "./lib/audio-ducking.js";
 import type {
@@ -114,7 +115,11 @@ function deriveFallbackActs(timeline: ProductVideoProps["timeline"]): {
   return { hook, showcase, outro };
 }
 
-const SubtitleOverlay: React.FC<{ clips: V3CaptionClip[]; theme?: "dark" | "light" }> = ({ clips, theme = "dark" }) => {
+const SubtitleOverlay: React.FC<{
+  clips: V3CaptionClip[];
+  theme?: "dark" | "light";
+  hasPresenter?: boolean;
+}> = ({ clips, theme = "dark", hasPresenter = false }) => {
   const frame = useCurrentFrame();
   if (!clips.length) return null;
   const active = clips.find((c) => frame >= c.startFrame && frame < c.endFrame);
@@ -126,7 +131,7 @@ const SubtitleOverlay: React.FC<{ clips: V3CaptionClip[]; theme?: "dark" | "ligh
       style={{
         position: "absolute",
         left: 160,
-        right: 160,
+        right: hasPresenter ? 240 : 160,
         bottom: 24,
         display: "flex",
         justifyContent: "center",
@@ -136,14 +141,12 @@ const SubtitleOverlay: React.FC<{ clips: V3CaptionClip[]; theme?: "dark" | "ligh
     >
       <div
         style={{
-          maxWidth: 1320,
+          maxWidth: hasPresenter ? 1200 : 1320,
           padding: "10px 24px",
           borderRadius: 12,
-          background: isLight ? "rgba(255, 255, 255, 0.92)" : "rgba(9, 13, 24, 0.84)",
+          background: isLight ? "rgba(255, 255, 255, 0.95)" : "rgba(9, 13, 24, 0.90)",
           border: isLight ? "1px solid rgba(15, 23, 42, 0.14)" : "1px solid rgba(255, 255, 255, 0.14)",
           boxShadow: isLight ? "0 12px 32px rgba(15, 23, 42, 0.14)" : "0 12px 32px rgba(0, 0, 0, 0.55)",
-          backdropFilter: "blur(12px)",
-          WebkitBackdropFilter: "blur(12px)",
           color: isLight ? "#0f172a" : "#f8fafc",
           fontFamily: SANS_FONT_STACK,
           fontSize: 23,
@@ -160,13 +163,18 @@ const SubtitleOverlay: React.FC<{ clips: V3CaptionClip[]; theme?: "dark" | "ligh
 };
 
 export const ProductVideo: React.FC<ProductVideoProps> = ({ timeline, mediaBaseUrl }) => {
-  const { fps } = useVideoConfig();
-  const { tracks, media, speechIntervals } = timeline;
+  const { fps, durationInFrames } = useVideoConfig();
+  const { tracks, media, speechIntervals, presenter } = timeline;
   const theme: "dark" | "light" = timeline.theme === "light" ? "light" : "dark";
   const isLight = theme === "light";
   const frame = useCurrentFrame();
   void frame;
-  const logoUrl = joinMediaUrl(mediaBaseUrl, media.logoDark ?? "media/overlays/ms-logo-on-dark.png");
+  const logoUrl = joinMediaUrl(
+    mediaBaseUrl,
+    isLight
+      ? (media.logoLight ?? media.logoDark ?? "media/overlays/ms-logo.png")
+      : (media.logoDark ?? "media/overlays/ms-logo-on-dark.png"),
+  );
 
   const { hook, showcase, outro } = useMemo(() => deriveFallbackActs(timeline), [timeline]);
   const mergedSpeech = useMemo(
@@ -222,12 +230,24 @@ export const ProductVideo: React.FC<ProductVideoProps> = ({ timeline, mediaBaseU
       {/* Act 3 (5–10s): Product Logo, Visionary Tagline & Call-To-Action Lockup */}
       {outro ? (
         <Sequence from={outro.startFrame} durationInFrames={Math.max(1, outro.endFrame - outro.startFrame)}>
-          <OutroLockup outro={outro} mediaBaseUrl={mediaBaseUrl} logoUrl={logoUrl} />
+          <OutroLockup outro={outro} mediaBaseUrl={mediaBaseUrl} logoUrl={logoUrl} theme={theme} />
         </Sequence>
       ) : null}
 
       {/* V3: Burned-in English Subtitle Overlay */}
-      <SubtitleOverlay clips={tracks.v3} theme={theme} />
+      <SubtitleOverlay clips={tracks.v3} theme={theme} hasPresenter={Boolean(presenter?.src)} />
+
+      {/* V4: Circular Presenter Avatar Overlay (bottom-right with voice-reactive speaking halo) */}
+      <PresenterOverlay
+        presenter={presenter}
+        mediaBaseUrl={mediaBaseUrl}
+        mergedSpeech={mergedSpeech}
+        hook={hook}
+        showcase={showcase}
+        outro={outro}
+        totalDurationFrames={durationInFrames}
+        theme={theme}
+      />
 
       {/* A1: Pause-Synced Voiceover Stems */}
       {tracks.a1.map((clip) => {

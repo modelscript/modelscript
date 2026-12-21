@@ -21,6 +21,48 @@ export function hasFfmpeg() {
   return result.status === 0;
 }
 
+/** @type {boolean | null} */
+let cachedVaapiH264 = null;
+
+/**
+ * Checks whether Intel/AMD Linux VA-API H.264 hardware encoding is usable on
+ * `/dev/dri/renderD128` so CDP screencast capture offloads encoding off the CPU.
+ *
+ * @returns {boolean}
+ */
+export function hasVaapiH264() {
+  if (cachedVaapiH264 !== null) return cachedVaapiH264;
+  if (!fs.existsSync("/dev/dri/renderD128")) {
+    cachedVaapiH264 = false;
+    return false;
+  }
+  const probe = spawnSync(
+    "ffmpeg",
+    [
+      "-loglevel",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "color=c=black:s=128x128:d=0.1:r=10",
+      "-vaapi_device",
+      "/dev/dri/renderD128",
+      "-vf",
+      "format=nv12,hwupload",
+      "-c:v",
+      "h264_vaapi",
+      "-frames:v",
+      "1",
+      "-f",
+      "null",
+      "-",
+    ],
+    { stdio: "ignore", timeout: 5000 },
+  );
+  cachedVaapiH264 = probe.status === 0;
+  return cachedVaapiH264;
+}
+
 /**
  * Parses an ffprobe rational frame rate string (e.g. `"60/1"` or `"60000/1001"`).
  *
@@ -91,11 +133,13 @@ export async function probeMedia(filePath) {
  *   height?: number,
  *   fps?: number,
  *   quality?: number,
+ *   softwareEncode?: boolean,
  * }} options
  * @returns {Promise<{
  *   stop: () => Promise<{ outputPath: string, framesReceived: number, durationMs: number }>,
  *   nowMs: () => number,
  *   getStartTimeMs: () => number | null,
+ *   encoder: "h264_vaapi" | "libx264" | "libvpx-vp9",
  * }>}
  */
 export async function startCdpRecorder(page, options) {
@@ -105,27 +149,39 @@ export async function startCdpRecorder(page, options) {
   const quality = options.quality ?? 72;
   const outputPath = options.outputPath;
   const isMp4 = outputPath.toLowerCase().endsWith(".mp4");
+  const useVaapi = isMp4 && !options.softwareEncode && hasVaapiH264();
+  /** @type {"h264_vaapi" | "libx264" | "libvpx-vp9"} */
+  const encoder = !isMp4 ? "libvpx-vp9" : useVaapi ? "h264_vaapi" : "libx264";
 
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 
-  const codecArgs = isMp4
-    ? [
-        "-c:v",
-        "libx264",
-        "-preset",
-        "ultrafast",
-        "-crf",
-        "15",
-        "-g",
-        "15",
-        "-keyint_min",
-        "15",
-        "-pix_fmt",
-        "yuv420p",
-        "-movflags",
-        "+faststart",
-      ]
-    : ["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "24", "-deadline", "realtime", "-cpu-used", "5", "-row-mt", "1"];
+  const vaapiDeviceArgs = useVaapi ? ["-vaapi_device", "/dev/dri/renderD128"] : [];
+  // CDP screencast already outputs exact viewport dimensions (maxWidth x maxHeight),
+  // so avoid a redundant full-frame CPU scale pass on every frame.
+  const vfChain = useVaapi ? `fps=${fps},format=nv12,hwupload` : `fps=${fps}`;
+
+  const codecArgs = !isMp4
+    ? ["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "24", "-deadline", "realtime", "-cpu-used", "5", "-row-mt", "1"]
+    : useVaapi
+      ? ["-c:v", "h264_vaapi", "-qp", "18", "-g", "15", "-bf", "0", "-movflags", "+faststart"]
+      : [
+          "-c:v",
+          "libx264",
+          "-preset",
+          "ultrafast",
+          "-crf",
+          "16",
+          "-g",
+          "15",
+          "-keyint_min",
+          "15",
+          "-bf",
+          "0",
+          "-pix_fmt",
+          "yuv420p",
+          "-movflags",
+          "+faststart",
+        ];
 
   const ffmpeg = spawn(
     "ffmpeg",
@@ -133,6 +189,7 @@ export async function startCdpRecorder(page, options) {
       "-y",
       "-loglevel",
       "error",
+      ...vaapiDeviceArgs,
       "-thread_queue_size",
       "512",
       "-use_wallclock_as_timestamps",
@@ -144,7 +201,7 @@ export async function startCdpRecorder(page, options) {
       "-i",
       "-",
       "-vf",
-      `fps=${fps},scale=${width}:${height}:flags=lanczos`,
+      vfChain,
       "-r",
       String(fps),
       ...codecArgs,
@@ -205,20 +262,27 @@ export async function startCdpRecorder(page, options) {
     if (firstFrameAtMs === null) {
       firstFrameAtMs = lastLiveFrameAtMs;
     }
-    ffmpeg.stdin.write(buf);
+    if (!ffmpeg.stdin.writableNeedDrain) {
+      ffmpeg.stdin.write(buf);
+    }
   });
+
+  // On a 60Hz compositor, capturing every 2nd frame for <=30fps halves Chromium JPEG encoding,
+  // base64 IPC transfer, and ffmpeg MJPEG decode overhead without losing target frame rate.
+  const everyNthFrame = fps <= 30 ? 2 : 1;
 
   await cdp.send("Page.startScreencast", {
     format: "jpeg",
     quality,
     maxWidth: width,
     maxHeight: height,
-    everyNthFrame: 1,
+    everyNthFrame,
   });
 
   return {
     nowMs,
     getStartTimeMs,
+    encoder,
     async stop() {
       if (stopped) {
         let durationMs = nowMs();
