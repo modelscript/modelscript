@@ -2110,6 +2110,24 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
         extraN.resolvedType = uTt;
       }
       et = tt;
+    } else if (
+      (uTt == TY_I64 || uTt == TY_U64) &&
+      (uEt == TY_I32 || uEt == TY_U32 || uEt == TY_I8 || uEt == TY_U8 || uEt == TY_I16 || uEt == TY_U16 || uEt == TY_USIZE)
+    ) {
+      let extraN = changetype<AstNode>(node.extra);
+      if (extraN.kind == NK_INT) extraN.resolvedType = uTt;
+      et = tt;
+    } else if (
+      (uEt == TY_I64 || uEt == TY_U64) &&
+      (uTt == TY_I32 || uTt == TY_U32 || uTt == TY_I8 || uTt == TY_U8 || uTt == TY_I16 || uTt == TY_U16 || uTt == TY_USIZE)
+    ) {
+      let rightN = changetype<AstNode>(node.right);
+      if (rightN.kind == NK_INT) rightN.resolvedType = uEt;
+      tt = et;
+    } else if (uTt == TY_F64 && uEt == TY_F32) {
+      et = tt;
+    } else if (uTt == TY_F32 && uEt == TY_F64) {
+      tt = et;
     } else if (!isCompatibleType(ctx, tt, et) && !isCompatibleType(ctx, et, tt)) {
       checkErrorCode(node, CERR_TYPE_MISMATCH, tt, et);
     }

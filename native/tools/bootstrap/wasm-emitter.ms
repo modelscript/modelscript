@@ -288,6 +288,29 @@ function scanFnScratchFlags(nodePtr: usize, depth: i32): i32 {
   return fl;
 }
 
+function emitTernaryCoerce(b: usize, src: i32, dst: i32, dstVt: i32): void {
+  if (wasmValType(src) == dstVt) return;
+  if (dstVt == 0x7e) {
+    if (src == TY_F64) emitByte(b, (0xb1 if dst == TY_U64 else 0xb0));
+    else if (src == TY_F32) emitByte(b, (0xaf if dst == TY_U64 else 0xae));
+    else emitByte(b, (0xad if (dst == TY_U64 || src == TY_U32) else 0xac));
+  } else if (dstVt == 0x7c) {
+    if (src == TY_F32) emitByte(b, 0xbb);
+    else if (src == TY_I64) emitByte(b, 0xb9);
+    else if (src == TY_U64) emitByte(b, 0xba);
+    else emitByte(b, 0xb7);
+  } else if (dstVt == 0x7d) {
+    if (src == TY_F64) emitByte(b, 0xb6);
+    else if (src == TY_I64) emitByte(b, 0xb4);
+    else if (src == TY_U64) emitByte(b, 0xb5);
+    else emitByte(b, 0xb2);
+  } else {
+    if (src == TY_F64) emitByte(b, 0xaa);
+    else if (src == TY_F32) emitByte(b, 0xa8);
+    else if (src == TY_I64 || src == TY_U64) emitByte(b, 0xa7);
+  }
+}
+
 export function emitExpr(st: EmitState, exprPtr: usize): void {
   if (exprPtr == 0) return;
   let b = st.out;
@@ -617,11 +640,15 @@ export function emitExpr(st: EmitState, exprPtr: usize): void {
       st.blockDepth -= 1;
       return;
     }
-    emitByte(b, 0x04); emitByte(b, wasmValType(node.resolvedType));
+    let resTy = node.resolvedType;
+    let resVt = wasmValType(resTy);
+    emitByte(b, 0x04); emitByte(b, resVt);
     st.blockDepth += 1;
     emitExpr(st, node.right);
+    emitTernaryCoerce(b, changetype<AstNode>(node.right).resolvedType, resTy, resVt);
     emitByte(b, 0x05);
     emitExpr(st, node.extra);
+    emitTernaryCoerce(b, changetype<AstNode>(node.extra).resolvedType, resTy, resVt);
     emitByte(b, 0x0b);
     st.blockDepth -= 1;
     return;

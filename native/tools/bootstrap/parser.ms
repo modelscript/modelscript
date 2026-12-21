@@ -1864,6 +1864,10 @@ function parseStmt(streamPtr: usize): usize {
   if (tok.kind == TK_LBRACE) {
     return parseBlock(streamPtr);
   }
+  if (tok.kind == TK_IDENT && tokIsWord(tok, 117, 110, 115, 97, 102, 101, 6) && tokAt(streamPtr, 1).kind == TK_LBRACE) {
+    advance(streamPtr);
+    return parseBlock(streamPtr);
+  }
   if (isMatchAhead(streamPtr)) {
     return parseMatch(streamPtr, false);
   }
