@@ -45,7 +45,14 @@ export const TY_MIR_I32X4: i32 = 16;
 export const TY_MIR_PTR_U8: i32 = 17;
 export const TY_MIR_RNG_KEY: i32 = 18;
 export const TY_MIR_DYN: i32 = 19;
-export const MIR_PRIM_TYPE_COUNT: i32 = 20;
+export const TY_MIR_F32X8: i32 = 20;
+export const TY_MIR_F64X4: i32 = 21;
+export const TY_MIR_I32X8: i32 = 22;
+export const TY_MIR_I8X16: i32 = 23;
+export const TY_MIR_I16X8: i32 = 24;
+export const TY_MIR_I64X2: i32 = 25;
+export const TY_MIR_U32X4: i32 = 26;
+export const MIR_PRIM_TYPE_COUNT: i32 = 27;
 
 // ─── 6+1 Structured Region Kinds ─────────────────────────────────────────────
 export const REG_SEQ: i32 = 0;
@@ -319,6 +326,26 @@ export const VEC_HADD: i32 = 9;
 export const VEC_MASKED_LOAD: i32 = 10;
 export const VEC_MASKED_STORE: i32 = 11;
 export const VEC_EXTRACT: i32 = 12;
+export const VEC_SELECT: i32 = 13;
+export const VEC_MIN: i32 = 14;
+export const VEC_MAX: i32 = 15;
+export const VEC_HMIN: i32 = 16;
+export const VEC_HMAX: i32 = 17;
+export const VEC_CMP_LT: i32 = 18;
+export const VEC_CMP_LE: i32 = 19;
+export const VEC_CMP_GT: i32 = 20;
+export const VEC_CMP_GE: i32 = 21;
+export const VEC_CMP_EQ: i32 = 22;
+export const VEC_CMP_NE: i32 = 23;
+export const VEC_AND: i32 = 24;
+export const VEC_OR: i32 = 25;
+export const VEC_XOR: i32 = 26;
+export const VEC_LOAD_256: i32 = 27;
+export const VEC_STORE_256: i32 = 28;
+
+export function mirVecTyIs256(ty: i32): bool {
+  return ty == TY_MIR_F32X8 || ty == TY_MIR_F64X4 || ty == TY_MIR_I32X8;
+}
 
 // ─── MIR_OP_SUBGROUP_OP sub-opcodes (instExtra) ──────────────────────────────
 export const SG_REDUCE_ADD_F32: i32 = 1;

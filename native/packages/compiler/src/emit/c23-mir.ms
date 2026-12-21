@@ -12,7 +12,10 @@
 //   - #ifdef MS_TEST_MAIN runner matching emit/c23.ms
 import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
+import { writeFile } from "@modelscript/std/sys/bootstrap/fs";
+import { FileKind, makeDirectory, pathKind } from "@modelscript/std/sys/pal/wasi-fs";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { String } from "@modelscript/std/text/string";
 import { MirFunc, MirModule } from "../ir/mir";
 import { bitsToF64 } from "../ir/mir-builder";
 import {
@@ -99,6 +102,12 @@ import {
   BUILTIN_MIR_SP_RESTORE,
   BUILTIN_MIR_SP_SAVE,
   BUILTIN_OUTB,
+  BUILTIN_LOCAL_ID_X,
+  BUILTIN_LOCAL_ID_Y,
+  BUILTIN_LOCAL_ID_Z,
+  BUILTIN_NUM_WORKGROUPS_X,
+  BUILTIN_NUM_WORKGROUPS_Y,
+  BUILTIN_NUM_WORKGROUPS_Z,
   BUILTIN_OUTL,
   BUILTIN_OUTW,
   BUILTIN_RDMSR,
@@ -111,6 +120,9 @@ import {
   BUILTIN_STATIC_ASSERT,
   BUILTIN_STI,
   BUILTIN_SUBGROUP_BALLOT,
+  BUILTIN_SUBGROUP_ID,
+  BUILTIN_SUBGROUP_INVOCATION_ID,
+  BUILTIN_SUBGROUP_SIZE,
   BUILTIN_CT_DECLASSIFY_I32,
   BUILTIN_SYSCALL,
   BUILTIN_TARGET_MODE,
@@ -126,6 +138,9 @@ import {
   BUILTIN_V128_NOT,
   BUILTIN_V128_OR,
   BUILTIN_V128_XOR,
+  BUILTIN_WORKGROUP_ID_X,
+  BUILTIN_WORKGROUP_ID_Y,
+  BUILTIN_WORKGROUP_ID_Z,
   BUILTIN_WORKGROUP_LOAD_F32,
   BUILTIN_WORKGROUP_STORE_F32,
   BUILTIN_WRITE_CR3,
@@ -231,22 +246,46 @@ import {
   TERM_SWITCH,
   TERM_UNREACHABLE,
   TY_MIR_F32X4,
+  TY_MIR_F32X8,
   TY_MIR_F64X2,
+  TY_MIR_F64X4,
+  TY_MIR_I16X8,
   TY_MIR_I32,
   TY_MIR_I32X4,
+  TY_MIR_I32X8,
+  TY_MIR_I64X2,
+  TY_MIR_I8X16,
+  TY_MIR_U32X4,
   TY_MIR_VOID,
   VEC_ADD,
+  VEC_AND,
+  VEC_CMP_EQ,
+  VEC_CMP_GE,
+  VEC_CMP_GT,
+  VEC_CMP_LE,
+  VEC_CMP_LT,
+  VEC_CMP_NE,
   VEC_DIV,
   VEC_EXTRACT,
   VEC_FMA,
   VEC_HADD,
+  VEC_HMAX,
+  VEC_HMIN,
   VEC_LOAD_128,
+  VEC_LOAD_256,
   VEC_MASKED_LOAD,
   VEC_MASKED_STORE,
+  VEC_MAX,
+  VEC_MIN,
   VEC_MUL,
+  VEC_OR,
+  VEC_SELECT,
   VEC_SPLAT,
   VEC_STORE_128,
+  VEC_STORE_256,
   VEC_SUB,
+  VEC_XOR,
+  mirVecTyIs256,
   OVF_TRAP,
   instIsVolatile,
   instOvfMode,
@@ -291,6 +330,13 @@ function mirCTypeStr(mod: MirModule, ty: i32): u8* {
     if (ty == TY_MIR_F32X4) return "ms_f32x4" as u8*;
     if (ty == TY_MIR_F64X2) return "ms_f64x2" as u8*;
     if (ty == TY_MIR_I32X4) return "ms_i32x4" as u8*;
+    if (ty == TY_MIR_U32X4) return "ms_u32x4" as u8*;
+    if (ty == TY_MIR_I8X16) return "ms_i8x16" as u8*;
+    if (ty == TY_MIR_I16X8) return "ms_i16x8" as u8*;
+    if (ty == TY_MIR_I64X2) return "ms_i64x2" as u8*;
+    if (ty == TY_MIR_F32X8) return "ms_f32x8" as u8*;
+    if (ty == TY_MIR_F64X4) return "ms_f64x4" as u8*;
+    if (ty == TY_MIR_I32X8) return "ms_i32x8" as u8*;
     return "ms_v128" as u8*;
   }
   if (k == MIR_TY_INT) {
@@ -375,7 +421,7 @@ function mirByteSizeC(mod: MirModule, ty: i32): i32 {
   if (k == MIR_TY_BV) return 8 if mod.tyBits[ty] > 32 else 4;
   if (k == MIR_TY_F32) return 4;
   if (k == MIR_TY_F64) return 8;
-  if (k == MIR_TY_VEC) return 16;
+  if (k == MIR_TY_VEC) return 32 if (mirVecTyIs256(ty) || mod.tyBits[ty] == 256) else 16;
   return 4;
 }
 
@@ -443,12 +489,14 @@ class C23MirWriter {
   emitDebugLines: bool;
   lastLine: i32;
   fnHasRetSlot: u8*;
+  splitMode: bool;
 
   constructor(out: ByteBuffer, mod: MirModule) {
     this.out = out;
     this.mod = mod;
     this.emitDebugLines = getC23EmitDebugLines();
     this.lastLine = -1;
+    this.splitMode = false;
     let fc = mod.fnCount;
     let hrs = alloc((fc + 1) as usize) as u8*;
     for (let i = 0; i <= fc; i += 1) hrs[i] = 0 as u8;
@@ -732,9 +780,10 @@ class C23MirWriter {
 
   emitGlobalsAndData(): void {
     let mod = this.mod;
+    let stPrefix = ("" if this.splitMode else "static ") as u8*;
     for (let i = 0; i < mod.globalCount; i += 1) {
       let gTy = mod.globalTy[i];
-      this.w("static " as u8*);
+      this.w(stPrefix);
       this.w(mirCTypeStr(mod, gTy));
       this.wb(32);
       this.wGlob(i);
@@ -745,8 +794,14 @@ class C23MirWriter {
       else this.w(mirCZeroExpr(mod, gTy));
       this.w(";\n" as u8*);
     }
-    this.w("\nstatic bool __ms_inited = false;\n" as u8*);
-    this.w("#ifdef MS_FREESTANDING\nvoid __ms_init(void) {\n#else\nstatic void __ms_init(void) {\n#endif\n" as u8*);
+    this.w("\n" as u8*);
+    this.w(stPrefix);
+    this.w("bool __ms_inited = false;\n" as u8*);
+    if (this.splitMode) {
+      this.w("void __ms_init(void) {\n" as u8*);
+    } else {
+      this.w("#ifdef MS_FREESTANDING\nvoid __ms_init(void) {\n#else\nstatic void __ms_init(void) {\n#endif\n" as u8*);
+    }
     this.w("  if (__ms_inited) return;\n" as u8*);
     this.w("  __ms_inited = true;\n" as u8*);
     this.w("  __ms_ensure_mem();\n" as u8*);
@@ -830,9 +885,13 @@ class C23MirWriter {
       let f = mod.getFunc(i);
       if (f.id >= 0 && f.id < fnTableLen) hasFnId[f.id] = 1;
     }
-    this.w("#define MS_FN_TABLE_LEN " as u8*);
-    this.wi(fnTableLen);
-    this.w("u\nstatic void (*const __ms_fn_table[MS_FN_TABLE_LEN])(void) = {\n" as u8*);
+    if (!this.splitMode) {
+      this.w("#define MS_FN_TABLE_LEN " as u8*);
+      this.wi(fnTableLen);
+      this.w("u\n" as u8*);
+      this.w("static " as u8*);
+    }
+    this.w("void (*const __ms_fn_table[MS_FN_TABLE_LEN])(void) = {\n" as u8*);
     for (let fi = 0; fi < fnTableLen; fi += 1) {
       if (hasFnId[fi] != 0) {
         this.w("  (void (*)(void))" as u8*);
@@ -843,11 +902,11 @@ class C23MirWriter {
       }
     }
     this.w("};\n\n" as u8*);
-    emitC23ThreadPool(this.out);
+    if (!this.splitMode) emitC23ThreadPool(this.out);
   }
 
   emitFuncSig(fn: MirFunc, isStatic: bool): void {
-    if (isStatic) this.w("static " as u8*);
+    if (isStatic && !this.splitMode) this.w("static " as u8*);
     this.w(mirCTypeStr(this.mod, fn.retTy));
     this.wb(32);
     this.wFn(fn.id);
@@ -867,7 +926,7 @@ class C23MirWriter {
   }
 
   emitImportStub(fn: MirFunc): void {
-    this.w("static " as u8*);
+    if (!this.splitMode) this.w("static " as u8*);
     this.w(mirCTypeStr(this.mod, fn.retTy));
     this.wb(32);
     this.wFn(fn.id);
@@ -1687,33 +1746,101 @@ class C23MirWriter {
     }
   }
 
+  private vecLaneCount(ty: i32): i32 {
+    if (ty == TY_MIR_I8X16) return 16;
+    if (ty == TY_MIR_I16X8 || ty == TY_MIR_F32X8 || ty == TY_MIR_I32X8) return 8;
+    if (ty == TY_MIR_F64X2 || ty == TY_MIR_I64X2) return 2;
+    return 4;
+  }
+
+  private vecScalarCStr(ty: i32): u8* {
+    if (ty == TY_MIR_F64X2 || ty == TY_MIR_F64X4) return "double" as u8*;
+    if (ty == TY_MIR_F32X4 || ty == TY_MIR_F32X8) return "float" as u8*;
+    if (ty == TY_MIR_I8X16) return "int8_t" as u8*;
+    if (ty == TY_MIR_I16X8) return "int16_t" as u8*;
+    if (ty == TY_MIR_I64X2) return "int64_t" as u8*;
+    if (ty == TY_MIR_U32X4) return "uint32_t" as u8*;
+    return "int32_t" as u8*;
+  }
+
   private emitVecOp(fn: MirFunc, sub: i32, ty: i32, dst: i32, ast: i32, ac: i32, imm: i64): void {
     let mod = this.mod;
     let hasDst = dst >= 0 && ty != TY_MIR_VOID && mod.tyKind[ty] != MIR_TY_VOID;
-    if (sub == VEC_LOAD_128 && ac >= 1 && hasDst) {
-      let fnName = "ms_load_v128_as_f32x4" as u8* if ty == TY_MIR_F32X4 else (
-        "ms_load_v128_as_f64x2" as u8* if ty == TY_MIR_F64X2 else (
-          "ms_load_v128_as_i32x4" as u8* if ty == TY_MIR_I32X4 else "ms_load_v128_as_v128" as u8*
-        )
-      );
+    if ((sub == VEC_LOAD_128 || sub == VEC_LOAD_256) && ac >= 1 && hasDst) {
+      let fnName = "ms_load_v128_as_v128" as u8*;
+      if (ty == TY_MIR_F32X4) fnName = "ms_load_v128_as_f32x4" as u8*;
+      else if (ty == TY_MIR_F64X2) fnName = "ms_load_v128_as_f64x2" as u8*;
+      else if (ty == TY_MIR_I32X4) fnName = "ms_load_v128_as_i32x4" as u8*;
+      else if (ty == TY_MIR_U32X4) fnName = "ms_load_v128_as_u32x4" as u8*;
+      else if (ty == TY_MIR_I8X16) fnName = "ms_load_v128_as_i8x16" as u8*;
+      else if (ty == TY_MIR_I16X8) fnName = "ms_load_v128_as_i16x8" as u8*;
+      else if (ty == TY_MIR_I64X2) fnName = "ms_load_v128_as_i64x2" as u8*;
+      else if (ty == TY_MIR_F32X8) fnName = "ms_load_v256_as_f32x8" as u8*;
+      else if (ty == TY_MIR_F64X4) fnName = "ms_load_v256_as_f64x4" as u8*;
+      else if (ty == TY_MIR_I32X8) fnName = "ms_load_v256_as_i32x8" as u8*;
       this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(fnName);
       this.w("((uint32_t)" as u8*); this.wVal(fn.argPool[ast]); this.w(");\n" as u8*);
       return;
     }
-    if (sub == VEC_STORE_128 && ac >= 2) {
-      this.w("  ms_store_v128_raw((uint32_t)" as u8*); this.wVal(fn.argPool[ast]);
-      this.w(", &" as u8*); this.wVal(fn.argPool[ast + 1]); this.w(");\n" as u8*);
+    if ((sub == VEC_STORE_128 || sub == VEC_STORE_256) && ac >= 2) {
+      let valV = fn.argPool[ast + 1];
+      let stFn = "  ms_store_v256_raw((uint32_t)" as u8* if (sub == VEC_STORE_256 || mirVecTyIs256(fn.valTy[valV])) else "  ms_store_v128_raw((uint32_t)" as u8*;
+      this.w(stFn); this.wVal(fn.argPool[ast]);
+      this.w(", &" as u8*); this.wVal(valV); this.w(");\n" as u8*);
       return;
     }
     if (sub == VEC_SPLAT && ac >= 1 && hasDst) {
-      let spName = "ms_f32x4_splat" as u8* if ty == TY_MIR_F32X4 else (
-        "ms_f64x2_splat" as u8* if ty == TY_MIR_F64X2 else "ms_i32x4_splat" as u8*
-      );
+      let spName = "ms_i32x4_splat" as u8*;
+      if (ty == TY_MIR_F32X4) spName = "ms_f32x4_splat" as u8*;
+      else if (ty == TY_MIR_F64X2) spName = "ms_f64x2_splat" as u8*;
+      else if (ty == TY_MIR_U32X4) spName = "ms_u32x4_splat" as u8*;
+      else if (ty == TY_MIR_I8X16) spName = "ms_i8x16_splat" as u8*;
+      else if (ty == TY_MIR_I16X8) spName = "ms_i16x8_splat" as u8*;
+      else if (ty == TY_MIR_I64X2) spName = "ms_i64x2_splat" as u8*;
+      else if (ty == TY_MIR_F32X8) spName = "ms_f32x8_splat" as u8*;
+      else if (ty == TY_MIR_F64X4) spName = "ms_f64x4_splat" as u8*;
+      else if (ty == TY_MIR_I32X8) spName = "ms_i32x8_splat" as u8*;
       this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(spName);
       this.w("(" as u8*); this.wVal(fn.argPool[ast]); this.w(");\n" as u8*);
       return;
     }
-    if ((sub == VEC_ADD || sub == VEC_SUB || sub == VEC_MUL || sub == VEC_DIV) && ac >= 2 && hasDst) {
+    if ((sub == VEC_AND || sub == VEC_OR || sub == VEC_XOR) && ac >= 2 && hasDst) {
+      let words = 8 if mirVecTyIs256(ty) else 4;
+      let opCh = "&" as u8* if sub == VEC_AND else ("|" as u8* if sub == VEC_OR else "^" as u8*);
+      this.w("  { uint32_t __a[" as u8*); this.wi(words); this.w("], __b[" as u8*); this.wi(words);
+      this.w("], __r[" as u8*); this.wi(words); this.w("]; __builtin_memcpy(__a, &" as u8*);
+      this.wVal(fn.argPool[ast]); this.w(", sizeof(__a)); __builtin_memcpy(__b, &" as u8*);
+      this.wVal(fn.argPool[ast + 1]); this.w(", sizeof(__b)); for (int __i=0;__i<" as u8*);
+      this.wi(words); this.w(";__i++) __r[__i]=__a[__i] " as u8*); this.w(opCh);
+      this.w(" __b[__i]; __builtin_memcpy(&" as u8*); this.wVal(dst); this.w(", __r, sizeof(__r)); }\n" as u8*);
+      return;
+    }
+    if ((sub == VEC_ADD || sub == VEC_SUB || sub == VEC_MUL || sub == VEC_DIV || sub == VEC_MIN || sub == VEC_MAX) && ac >= 2 && hasDst) {
+      let wFn = "" as u8*;
+      if (sub == VEC_MIN || sub == VEC_MAX) {
+        let isMax = sub == VEC_MAX;
+        if (ty == TY_MIR_F32X4) wFn = "ms_f32x4_max(" as u8* if isMax else "ms_f32x4_min(" as u8*;
+        else if (ty == TY_MIR_F64X2) wFn = "ms_f64x2_max(" as u8* if isMax else "ms_f64x2_min(" as u8*;
+        else if (ty == TY_MIR_F32X8) wFn = "ms_f32x8_max(" as u8* if isMax else "ms_f32x8_min(" as u8*;
+        else if (ty == TY_MIR_F64X4) wFn = "ms_f64x4_max(" as u8* if isMax else "ms_f64x4_min(" as u8*;
+        else if (ty == TY_MIR_I32X4) wFn = "ms_i32x4_max_s(" as u8* if isMax else "ms_i32x4_min_s(" as u8*;
+        else if (ty == TY_MIR_I32X8) wFn = "ms_i32x8_max_s(" as u8* if isMax else "ms_i32x8_min_s(" as u8*;
+        else if (ty == TY_MIR_U32X4) wFn = "ms_u32x4_max(" as u8* if isMax else "ms_u32x4_min(" as u8*;
+        else if (ty == TY_MIR_I8X16) wFn = "ms_i8x16_max_s(" as u8* if isMax else "ms_i8x16_min_s(" as u8*;
+        else if (ty == TY_MIR_I16X8) wFn = "ms_i16x8_max_s(" as u8* if isMax else "ms_i16x8_min_s(" as u8*;
+        else if (ty == TY_MIR_I64X2) wFn = "ms_i64x2_max_s(" as u8* if isMax else "ms_i64x2_min_s(" as u8*;
+      } else if (sub == VEC_ADD || sub == VEC_SUB || sub == VEC_MUL) {
+        if (ty == TY_MIR_I32X4) wFn = "ms_i32x4_add(" as u8* if sub == VEC_ADD else ("ms_i32x4_sub(" as u8* if sub == VEC_SUB else "ms_i32x4_mul(" as u8*);
+        else if (ty == TY_MIR_I32X8) wFn = "ms_i32x8_add(" as u8* if sub == VEC_ADD else ("ms_i32x8_sub(" as u8* if sub == VEC_SUB else "ms_i32x8_mul(" as u8*);
+        else if (ty == TY_MIR_I8X16) wFn = "ms_i8x16_add(" as u8* if sub == VEC_ADD else ("ms_i8x16_sub(" as u8* if sub == VEC_SUB else "ms_i8x16_mul(" as u8*);
+        else if (ty == TY_MIR_I16X8) wFn = "ms_i16x8_add(" as u8* if sub == VEC_ADD else ("ms_i16x8_sub(" as u8* if sub == VEC_SUB else "ms_i16x8_mul(" as u8*);
+        else if (ty == TY_MIR_I64X2) wFn = "ms_i64x2_add(" as u8* if sub == VEC_ADD else ("ms_i64x2_sub(" as u8* if sub == VEC_SUB else "ms_i64x2_mul(" as u8*);
+      }
+      if (wFn[0] != 0u8) {
+        this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(wFn);
+        this.wVal(fn.argPool[ast]); this.w(", " as u8*); this.wVal(fn.argPool[ast + 1]); this.w(");\n" as u8*);
+        return;
+      }
       let opS = " + " as u8* if sub == VEC_ADD else (
         " - " as u8* if sub == VEC_SUB else (" * " as u8* if sub == VEC_MUL else " / " as u8*)
       );
@@ -1722,34 +1849,103 @@ class C23MirWriter {
       return;
     }
     if (sub == VEC_FMA && ac >= 3 && hasDst) {
-      this.w("  " as u8*); this.wVal(dst); this.w(" = (" as u8*);
-      this.wVal(fn.argPool[ast]); this.w(" * " as u8*); this.wVal(fn.argPool[ast + 1]);
-      this.w(") + " as u8*); this.wVal(fn.argPool[ast + 2]); this.w(";\n" as u8*);
+      let fmaFn = "ms_f32x4_fma(" as u8*;
+      if (ty == TY_MIR_F64X2) fmaFn = "ms_f64x2_fma(" as u8*;
+      else if (ty == TY_MIR_F32X8) fmaFn = "ms_f32x8_fma(" as u8*;
+      else if (ty == TY_MIR_F64X4) fmaFn = "ms_f64x4_fma(" as u8*;
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(fmaFn);
+      this.wVal(fn.argPool[ast]); this.w(", " as u8*);
+      this.wVal(fn.argPool[ast + 1]); this.w(", " as u8*);
+      this.wVal(fn.argPool[ast + 2]); this.w(");\n" as u8*);
       return;
     }
-    if (sub == VEC_HADD && ac >= 1 && hasDst) {
+    if (sub >= VEC_CMP_LT && sub <= VEC_CMP_NE && ac >= 2 && hasDst) {
+      let aV = fn.argPool[ast];
+      let bV = fn.argPool[ast + 1];
+      let vTy = fn.valTy[aV];
+      let lanes = this.vecLaneCount(vTy);
+      let is64 = vTy == TY_MIR_F64X2 || vTy == TY_MIR_F64X4 || vTy == TY_MIR_I64X2;
+      let is16 = vTy == TY_MIR_I16X8;
+      let is8 = vTy == TY_MIR_I8X16;
+      let uType = "uint64_t" as u8* if is64 else ("uint16_t" as u8* if is16 else ("uint8_t" as u8* if is8 else "uint32_t" as u8*));
+      let onesLit = "UINT64_MAX" as u8* if is64 else ("UINT16_MAX" as u8* if is16 else ("UINT8_MAX" as u8* if is8 else "UINT32_MAX" as u8*));
+      let cmpOp = "<" as u8* if sub == VEC_CMP_LT else (
+        "<=" as u8* if sub == VEC_CMP_LE else (
+          ">" as u8* if sub == VEC_CMP_GT else (
+            ">=" as u8* if sub == VEC_CMP_GE else ("==" as u8* if sub == VEC_CMP_EQ else "!=" as u8*)
+          )
+        )
+      );
+      this.w("  { " as u8*); this.w(uType); this.w(" __m[" as u8*); this.wi(lanes);
+      this.w("]; for (int __i=0;__i<" as u8*); this.wi(lanes);
+      this.w(";__i++) __m[__i] = (" as u8*); this.wVal(aV); this.w("[__i] " as u8*); this.w(cmpOp);
+      this.w(" " as u8*); this.wVal(bV); this.w("[__i]) ? " as u8*); this.w(onesLit);
+      this.w(" : 0; __builtin_memcpy(&" as u8*); this.wVal(dst); this.w(", __m, sizeof(__m)); }\n" as u8*);
+      return;
+    }
+    if (sub == VEC_SELECT && ac >= 3 && hasDst) {
+      let words = 8 if mirVecTyIs256(ty) else 4;
+      this.w("  { uint32_t __m[" as u8*); this.wi(words); this.w("], __a[" as u8*); this.wi(words);
+      this.w("], __b[" as u8*); this.wi(words); this.w("], __r[" as u8*); this.wi(words);
+      this.w("]; __builtin_memcpy(__m, &" as u8*); this.wVal(fn.argPool[ast]);
+      this.w(", sizeof(__m)); __builtin_memcpy(__a, &" as u8*); this.wVal(fn.argPool[ast + 1]);
+      this.w(", sizeof(__a)); __builtin_memcpy(__b, &" as u8*); this.wVal(fn.argPool[ast + 2]);
+      this.w(", sizeof(__b)); for (int __i=0;__i<" as u8*); this.wi(words);
+      this.w(";__i++) __r[__i]=(__a[__i]&__m[__i])|(__b[__i]&~__m[__i]); __builtin_memcpy(&" as u8*);
+      this.wVal(dst); this.w(", __r, sizeof(__r)); }\n" as u8*);
+      return;
+    }
+    if ((sub == VEC_HADD || sub == VEC_HMIN || sub == VEC_HMAX) && ac >= 1 && hasDst) {
       let srcV = fn.argPool[ast];
       let vTy = fn.valTy[srcV];
-      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
-      if (vTy == TY_MIR_F64X2) {
-        this.wVal(srcV); this.w("[0] + " as u8*); this.wVal(srcV); this.w("[1];\n" as u8*);
+      let lanes = this.vecLaneCount(vTy);
+      let sType = this.vecScalarCStr(vTy);
+      if (sub == VEC_HADD) {
+        if (vTy == TY_MIR_I32X4 || vTy == TY_MIR_I32X8 || vTy == TY_MIR_I8X16 || vTy == TY_MIR_I16X8 || vTy == TY_MIR_I64X2) {
+          let uT = "uint64_t" as u8* if vTy == TY_MIR_I64X2 else ("uint16_t" as u8* if vTy == TY_MIR_I16X8 else ("uint8_t" as u8* if vTy == TY_MIR_I8X16 else "uint32_t" as u8*));
+          this.w("  { " as u8*); this.w(uT); this.w(" __acc = 0; for (int __i=0;__i<" as u8*);
+          this.wi(lanes); this.w(";__i++) __acc = (" as u8*); this.w(uT); this.w(")(__acc + (" as u8*);
+          this.w(uT); this.w(")" as u8*); this.wVal(srcV); this.w("[__i]); " as u8*);
+          this.wVal(dst); this.w(" = (" as u8*); this.w(sType); this.w(")__acc; }\n" as u8*);
+        } else {
+          this.w("  { " as u8*); this.w(sType); this.w(" __acc = " as u8*); this.wVal(srcV);
+          this.w("[0]; for (int __i=1;__i<" as u8*); this.wi(lanes); this.w(";__i++) __acc += " as u8*);
+          this.wVal(srcV); this.w("[__i]; " as u8*); this.wVal(dst); this.w(" = __acc; }\n" as u8*);
+        }
       } else {
-        this.wVal(srcV); this.w("[0] + " as u8*); this.wVal(srcV); this.w("[1] + " as u8*);
-        this.wVal(srcV); this.w("[2] + " as u8*); this.wVal(srcV); this.w("[3];\n" as u8*);
+        let isMax = sub == VEC_HMAX;
+        if (vTy == TY_MIR_F32X4 || vTy == TY_MIR_F32X8) {
+          let fnM = "ms_f32_max(" as u8* if isMax else "ms_f32_min(" as u8*;
+          this.w("  { float __acc = " as u8*); this.wVal(srcV); this.w("[0]; for (int __i=1;__i<" as u8*);
+          this.wi(lanes); this.w(";__i++) __acc = " as u8*); this.w(fnM); this.w("__acc, " as u8*);
+          this.wVal(srcV); this.w("[__i]); " as u8*); this.wVal(dst); this.w(" = __acc; }\n" as u8*);
+        } else if (vTy == TY_MIR_F64X2 || vTy == TY_MIR_F64X4) {
+          let fnM = "ms_f64_max(" as u8* if isMax else "ms_f64_min(" as u8*;
+          this.w("  { double __acc = " as u8*); this.wVal(srcV); this.w("[0]; for (int __i=1;__i<" as u8*);
+          this.wi(lanes); this.w(";__i++) __acc = " as u8*); this.w(fnM); this.w("__acc, " as u8*);
+          this.wVal(srcV); this.w("[__i]); " as u8*); this.wVal(dst); this.w(" = __acc; }\n" as u8*);
+        } else {
+          let cmpC = " > " as u8* if isMax else " < " as u8*;
+          this.w("  { " as u8*); this.w(sType); this.w(" __acc = " as u8*); this.wVal(srcV);
+          this.w("[0]; for (int __i=1;__i<" as u8*); this.wi(lanes); this.w(";__i++) if (" as u8*);
+          this.wVal(srcV); this.w("[__i]" as u8*); this.w(cmpC); this.w("__acc) __acc = " as u8*);
+          this.wVal(srcV); this.w("[__i]; " as u8*); this.wVal(dst); this.w(" = __acc; }\n" as u8*);
+        }
       }
       return;
     }
     if (sub == VEC_EXTRACT && ac >= 1 && hasDst) {
       let srcV = fn.argPool[ast];
       let vTy = fn.valTy[srcV];
-      let lane = (imm as i32) & (1 if vTy == TY_MIR_F64X2 else 3);
+      let lanes = this.vecLaneCount(vTy);
+      let lane = (imm as i32) & (lanes - 1);
       this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
       this.wVal(srcV); this.w("[" as u8*); this.wi(lane); this.w("];\n" as u8*);
       return;
     }
     if (sub == VEC_MASKED_LOAD && ac >= 2 && hasDst) {
-      let lanes = 2 if ty == TY_MIR_F64X2 else 4;
-      let sType = "double" as u8* if ty == TY_MIR_F64X2 else ("float" as u8* if ty == TY_MIR_F32X4 else "int32_t" as u8*);
+      let lanes = this.vecLaneCount(ty);
+      let sType = this.vecScalarCStr(ty);
       this.w("  { " as u8*); this.w(mirCTypeStr(mod, ty)); this.w(" __ml = {0}; " as u8*);
       this.w("for (int __l = 0; __l < " as u8*); this.wi(lanes);
       this.w("; __l++) { if (" as u8*); this.wVal(fn.argPool[ast + 1]);
@@ -1762,8 +1958,8 @@ class C23MirWriter {
     }
     if (sub == VEC_MASKED_STORE && ac >= 3) {
       let vTy = fn.valTy[fn.argPool[ast + 1]];
-      let lanes = 2 if vTy == TY_MIR_F64X2 else 4;
-      let sType = "double" as u8* if vTy == TY_MIR_F64X2 else ("float" as u8* if vTy == TY_MIR_F32X4 else "int32_t" as u8*);
+      let lanes = this.vecLaneCount(vTy);
+      let sType = this.vecScalarCStr(vTy);
       this.w("  for (int __l = 0; __l < " as u8*); this.wi(lanes);
       this.w("; __l++) { if (" as u8*); this.wVal(fn.argPool[ast + 2]);
       this.w(" > __l) { " as u8*); this.w(sType); this.w(" __e = " as u8*);
@@ -1841,10 +2037,22 @@ class C23MirWriter {
       this.wVecArg(fn.argPool[ast], wt); this.wb(91); this.wVal(fn.argPool[ast + 1]); this.w("];\n" as u8*);
       return;
     }
+    if (id == BUILTIN_I32X4_ADD || id == BUILTIN_I32X4_SUB || id == BUILTIN_I32X4_MUL) {
+      let iFn = "ms_i32x4_add(" as u8* if id == BUILTIN_I32X4_ADD else (
+        "ms_i32x4_sub(" as u8* if id == BUILTIN_I32X4_SUB else "ms_i32x4_mul(" as u8*
+      );
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*);
+      if (ty != TY_MIR_I32X4) { this.w("MS_VBITCAST(" as u8*); this.w(mirCTypeStr(mod, ty)); this.w(", " as u8*); }
+      this.w(iFn); this.wVecArg(fn.argPool[ast], TY_MIR_I32X4); this.w(", " as u8*);
+      this.wVecArg(fn.argPool[ast + 1], TY_MIR_I32X4); this.wb(41);
+      if (ty != TY_MIR_I32X4) this.wb(41);
+      this.w(";\n" as u8*);
+      return;
+    }
     if (
-      id == BUILTIN_F32X4_ADD || id == BUILTIN_F64X2_ADD || id == BUILTIN_I32X4_ADD ||
-      id == BUILTIN_F32X4_SUB || id == BUILTIN_F64X2_SUB || id == BUILTIN_I32X4_SUB ||
-      id == BUILTIN_F32X4_MUL || id == BUILTIN_F64X2_MUL || id == BUILTIN_I32X4_MUL ||
+      id == BUILTIN_F32X4_ADD || id == BUILTIN_F64X2_ADD ||
+      id == BUILTIN_F32X4_SUB || id == BUILTIN_F64X2_SUB ||
+      id == BUILTIN_F32X4_MUL || id == BUILTIN_F64X2_MUL ||
       id == BUILTIN_F32X4_DIV || id == BUILTIN_F64X2_DIV ||
       id == BUILTIN_I32X4_AND || id == BUILTIN_V128_AND ||
       id == BUILTIN_I32X4_OR || id == BUILTIN_V128_OR ||
@@ -1852,11 +2060,11 @@ class C23MirWriter {
     ) {
       let wt = TY_MIR_F32X4;
       if (id == BUILTIN_F64X2_ADD || id == BUILTIN_F64X2_SUB || id == BUILTIN_F64X2_MUL || id == BUILTIN_F64X2_DIV) wt = TY_MIR_F64X2;
-      else if (id == BUILTIN_I32X4_ADD || id == BUILTIN_I32X4_SUB || id == BUILTIN_I32X4_MUL || id == BUILTIN_I32X4_AND || id == BUILTIN_I32X4_OR || id == BUILTIN_I32X4_XOR) wt = TY_MIR_I32X4;
+      else if (id == BUILTIN_I32X4_AND || id == BUILTIN_I32X4_OR || id == BUILTIN_I32X4_XOR) wt = TY_MIR_I32X4;
       else if (id == BUILTIN_V128_AND || id == BUILTIN_V128_OR || id == BUILTIN_V128_XOR) wt = 13; // TY_MIR_V128
       let bop = " + " as u8*;
-      if (id == BUILTIN_F32X4_SUB || id == BUILTIN_F64X2_SUB || id == BUILTIN_I32X4_SUB) bop = " - " as u8*;
-      else if (id == BUILTIN_F32X4_MUL || id == BUILTIN_F64X2_MUL || id == BUILTIN_I32X4_MUL) bop = " * " as u8*;
+      if (id == BUILTIN_F32X4_SUB || id == BUILTIN_F64X2_SUB) bop = " - " as u8*;
+      else if (id == BUILTIN_F32X4_MUL || id == BUILTIN_F64X2_MUL) bop = " * " as u8*;
       else if (id == BUILTIN_F32X4_DIV || id == BUILTIN_F64X2_DIV) bop = " / " as u8*;
       else if (id == BUILTIN_I32X4_AND || id == BUILTIN_V128_AND) bop = " & " as u8*;
       else if (id == BUILTIN_I32X4_OR || id == BUILTIN_V128_OR) bop = " | " as u8*;
@@ -1876,8 +2084,13 @@ class C23MirWriter {
       this.w(";\n" as u8*);
       return;
     }
-    if (id == BUILTIN_F32X4_NEG || id == BUILTIN_F64X2_NEG || id == BUILTIN_I32X4_NEG) {
-      let wt = TY_MIR_F32X4 if id == BUILTIN_F32X4_NEG else (TY_MIR_F64X2 if id == BUILTIN_F64X2_NEG else TY_MIR_I32X4);
+    if (id == BUILTIN_I32X4_NEG) {
+      this.w("  " as u8*); this.wVal(dst); this.w(" = ms_i32x4_neg(" as u8*);
+      this.wVecArg(fn.argPool[ast], TY_MIR_I32X4); this.w(");\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_F32X4_NEG || id == BUILTIN_F64X2_NEG) {
+      let wt = TY_MIR_F32X4 if id == BUILTIN_F32X4_NEG else TY_MIR_F64X2;
       this.w("  " as u8*); this.wVal(dst); this.w(" = -" as u8*); this.wVecArg(fn.argPool[ast], wt); this.w(";\n" as u8*);
       return;
     }
@@ -2052,49 +2265,62 @@ class C23MirWriter {
       id == BUILTIN_F32X4_MIN || id == BUILTIN_F32X4_MAX || id == BUILTIN_F32X4_SQRT || id == BUILTIN_F32X4_ABS ||
       id == BUILTIN_F32X4_FLOOR || id == BUILTIN_F32X4_CEIL || id == BUILTIN_F32X4_TRUNC || id == BUILTIN_F32X4_NEAREST
     ) {
-      this.w("  { ms_f32x4 __va = " as u8*); this.wVecArg(fn.argPool[ast], TY_MIR_F32X4);
+      let vfn = "ms_f32x4_min(" as u8* if id == BUILTIN_F32X4_MIN else (
+        "ms_f32x4_max(" as u8* if id == BUILTIN_F32X4_MAX else (
+          "ms_f32x4_sqrt(" as u8* if id == BUILTIN_F32X4_SQRT else (
+            "ms_f32x4_abs(" as u8* if id == BUILTIN_F32X4_ABS else (
+              "ms_f32x4_floor(" as u8* if id == BUILTIN_F32X4_FLOOR else (
+                "ms_f32x4_ceil(" as u8* if id == BUILTIN_F32X4_CEIL else (
+                  "ms_f32x4_trunc(" as u8* if id == BUILTIN_F32X4_TRUNC else "ms_f32x4_nearest(" as u8*
+                )
+              )
+            )
+          )
+        )
+      );
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(vfn);
+      this.wVecArg(fn.argPool[ast], TY_MIR_F32X4);
       if (id == BUILTIN_F32X4_MIN || id == BUILTIN_F32X4_MAX) {
-        this.w("; ms_f32x4 __vb = " as u8*); this.wVecArg(fn.argPool[ast + 1], TY_MIR_F32X4);
+        this.w(", " as u8*); this.wVecArg(fn.argPool[ast + 1], TY_MIR_F32X4);
       }
-      this.w("; for (int __l = 0; __l < 4; __l++) " as u8*); this.wVal(dst); this.w("[__l] = " as u8*);
-      if (id == BUILTIN_F32X4_MIN) this.w("ms_f32_min(__va[__l], __vb[__l]); }\n" as u8*);
-      else if (id == BUILTIN_F32X4_MAX) this.w("ms_f32_max(__va[__l], __vb[__l]); }\n" as u8*);
-      else if (id == BUILTIN_F32X4_SQRT) this.w("__builtin_sqrtf(__va[__l]); }\n" as u8*);
-      else if (id == BUILTIN_F32X4_ABS) this.w("__builtin_fabsf(__va[__l]); }\n" as u8*);
-      else if (id == BUILTIN_F32X4_FLOOR) this.w("__builtin_floorf(__va[__l]); }\n" as u8*);
-      else if (id == BUILTIN_F32X4_CEIL) this.w("__builtin_ceilf(__va[__l]); }\n" as u8*);
-      else if (id == BUILTIN_F32X4_TRUNC) this.w("__builtin_truncf(__va[__l]); }\n" as u8*);
-      else this.w("__builtin_rintf(__va[__l]); }\n" as u8*);
+      this.w(");\n" as u8*);
       return;
     }
     if (
       id == BUILTIN_F64X2_MIN || id == BUILTIN_F64X2_MAX || id == BUILTIN_F64X2_SQRT || id == BUILTIN_F64X2_ABS ||
       id == BUILTIN_F64X2_FLOOR || id == BUILTIN_F64X2_CEIL || id == BUILTIN_F64X2_TRUNC || id == BUILTIN_F64X2_NEAREST
     ) {
-      this.w("  { ms_f64x2 __va = " as u8*); this.wVecArg(fn.argPool[ast], TY_MIR_F64X2);
+      let vfn = "ms_f64x2_min(" as u8* if id == BUILTIN_F64X2_MIN else (
+        "ms_f64x2_max(" as u8* if id == BUILTIN_F64X2_MAX else (
+          "ms_f64x2_sqrt(" as u8* if id == BUILTIN_F64X2_SQRT else (
+            "ms_f64x2_abs(" as u8* if id == BUILTIN_F64X2_ABS else (
+              "ms_f64x2_floor(" as u8* if id == BUILTIN_F64X2_FLOOR else (
+                "ms_f64x2_ceil(" as u8* if id == BUILTIN_F64X2_CEIL else (
+                  "ms_f64x2_trunc(" as u8* if id == BUILTIN_F64X2_TRUNC else "ms_f64x2_nearest(" as u8*
+                )
+              )
+            )
+          )
+        )
+      );
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(vfn);
+      this.wVecArg(fn.argPool[ast], TY_MIR_F64X2);
       if (id == BUILTIN_F64X2_MIN || id == BUILTIN_F64X2_MAX) {
-        this.w("; ms_f64x2 __vb = " as u8*); this.wVecArg(fn.argPool[ast + 1], TY_MIR_F64X2);
+        this.w(", " as u8*); this.wVecArg(fn.argPool[ast + 1], TY_MIR_F64X2);
       }
-      this.w("; for (int __l = 0; __l < 2; __l++) " as u8*); this.wVal(dst); this.w("[__l] = " as u8*);
-      if (id == BUILTIN_F64X2_MIN) this.w("ms_f64_min(__va[__l], __vb[__l]); }\n" as u8*);
-      else if (id == BUILTIN_F64X2_MAX) this.w("ms_f64_max(__va[__l], __vb[__l]); }\n" as u8*);
-      else if (id == BUILTIN_F64X2_SQRT) this.w("__builtin_sqrt(__va[__l]); }\n" as u8*);
-      else if (id == BUILTIN_F64X2_ABS) this.w("__builtin_fabs(__va[__l]); }\n" as u8*);
-      else if (id == BUILTIN_F64X2_FLOOR) this.w("__builtin_floor(__va[__l]); }\n" as u8*);
-      else if (id == BUILTIN_F64X2_CEIL) this.w("__builtin_ceil(__va[__l]); }\n" as u8*);
-      else if (id == BUILTIN_F64X2_TRUNC) this.w("__builtin_trunc(__va[__l]); }\n" as u8*);
-      else this.w("__builtin_rint(__va[__l]); }\n" as u8*);
+      this.w(");\n" as u8*);
       return;
     }
     if (id == BUILTIN_I32X4_MIN_S || id == BUILTIN_I32X4_MAX_S || id == BUILTIN_I32X4_ABS) {
-      this.w("  { ms_i32x4 __va = " as u8*); this.wVecArg(fn.argPool[ast], TY_MIR_I32X4);
+      let vfn = "ms_i32x4_min_s(" as u8* if id == BUILTIN_I32X4_MIN_S else (
+        "ms_i32x4_max_s(" as u8* if id == BUILTIN_I32X4_MAX_S else "ms_i32x4_abs(" as u8*
+      );
+      this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(vfn);
+      this.wVecArg(fn.argPool[ast], TY_MIR_I32X4);
       if (id == BUILTIN_I32X4_MIN_S || id == BUILTIN_I32X4_MAX_S) {
-        this.w("; ms_i32x4 __vb = " as u8*); this.wVecArg(fn.argPool[ast + 1], TY_MIR_I32X4);
+        this.w(", " as u8*); this.wVecArg(fn.argPool[ast + 1], TY_MIR_I32X4);
       }
-      this.w("; for (int __l = 0; __l < 4; __l++) " as u8*); this.wVal(dst); this.w("[__l] = " as u8*);
-      if (id == BUILTIN_I32X4_MIN_S) this.w("(__va[__l] < __vb[__l] ? __va[__l] : __vb[__l]); }\n" as u8*);
-      else if (id == BUILTIN_I32X4_MAX_S) this.w("(__va[__l] > __vb[__l] ? __va[__l] : __vb[__l]); }\n" as u8*);
-      else this.w("(int32_t)(__va[__l] < 0 ? 0u - (uint32_t)__va[__l] : (uint32_t)__va[__l]); }\n" as u8*);
+      this.w(");\n" as u8*);
       return;
     }
     if (id == BUILTIN_CT_DECLASSIFY_I32 && ac >= 1 && hasDst) {
@@ -2109,12 +2335,53 @@ class C23MirWriter {
       this.w("  " as u8*); this.wVal(dst); this.w(" = -1LL;\n" as u8*);
       return;
     }
+    if (id == BUILTIN_WORKGROUP_STORE_F32 && ac >= 2) {
+      this.w("  ms_wg_store_f32((int32_t)" as u8*);
+      this.wVal(fn.argPool[ast]); this.w(", (float)" as u8*);
+      this.wVal(fn.argPool[ast + 1]); this.w(");\n" as u8*);
+      return;
+    }
+    if (id == BUILTIN_WORKGROUP_LOAD_F32 && ac >= 1 && hasDst) {
+      this.w("  " as u8*); this.wVal(dst); this.w(" = ms_wg_load_f32((int32_t)" as u8*);
+      this.wVal(fn.argPool[ast]); this.w(");\n" as u8*);
+      return;
+    }
+    if (hasDst && (id == BUILTIN_THREAD_ID_X || id == BUILTIN_THREAD_ID_Y || id == BUILTIN_THREAD_ID_Z)) {
+      let comp = "0" as u8* if id == BUILTIN_THREAD_ID_X else ("1" as u8* if id == BUILTIN_THREAD_ID_Y else "2" as u8*);
+      this.w("  " as u8*); this.wVal(dst); this.w(" = (int32_t)__ms_gpu_tid[" as u8*); this.w(comp); this.w("];\n" as u8*);
+      return;
+    }
+    if (hasDst && (id == BUILTIN_LOCAL_ID_X || id == BUILTIN_LOCAL_ID_Y || id == BUILTIN_LOCAL_ID_Z)) {
+      let comp = "0" as u8* if id == BUILTIN_LOCAL_ID_X else ("1" as u8* if id == BUILTIN_LOCAL_ID_Y else "2" as u8*);
+      this.w("  " as u8*); this.wVal(dst); this.w(" = (int32_t)__ms_gpu_lid[" as u8*); this.w(comp); this.w("];\n" as u8*);
+      return;
+    }
+    if (hasDst && (id == BUILTIN_WORKGROUP_ID_X || id == BUILTIN_WORKGROUP_ID_Y || id == BUILTIN_WORKGROUP_ID_Z)) {
+      let comp = "0" as u8* if id == BUILTIN_WORKGROUP_ID_X else ("1" as u8* if id == BUILTIN_WORKGROUP_ID_Y else "2" as u8*);
+      this.w("  " as u8*); this.wVal(dst); this.w(" = (int32_t)__ms_gpu_wgid[" as u8*); this.w(comp); this.w("];\n" as u8*);
+      return;
+    }
+    if (hasDst && (id == BUILTIN_NUM_WORKGROUPS_X || id == BUILTIN_NUM_WORKGROUPS_Y || id == BUILTIN_NUM_WORKGROUPS_Z)) {
+      let comp = "0" as u8* if id == BUILTIN_NUM_WORKGROUPS_X else ("1" as u8* if id == BUILTIN_NUM_WORKGROUPS_Y else "2" as u8*);
+      this.w("  " as u8*); this.wVal(dst); this.w(" = (int32_t)__ms_gpu_nwg[" as u8*); this.w(comp); this.w("];\n" as u8*);
+      return;
+    }
+    if (hasDst && id == BUILTIN_SUBGROUP_ID) {
+      this.w("  " as u8*); this.wVal(dst); this.w(" = (int32_t)__ms_gpu_sg_id;\n" as u8*);
+      return;
+    }
+    if (hasDst && id == BUILTIN_SUBGROUP_SIZE) {
+      this.w("  " as u8*); this.wVal(dst); this.w(" = (int32_t)__ms_gpu_sg_size;\n" as u8*);
+      return;
+    }
+    if (hasDst && id == BUILTIN_SUBGROUP_INVOCATION_ID) {
+      this.w("  " as u8*); this.wVal(dst); this.w(" = (int32_t)__ms_gpu_sg_inv;\n" as u8*);
+      return;
+    }
     if (
       hasDst && (
-        id == BUILTIN_THREAD_ID_X || id == BUILTIN_THREAD_ID_Y ||
-        id == BUILTIN_THREAD_ID_Z || id == BUILTIN_SUBGROUP_BALLOT ||
-        id == BUILTIN_READ_CR2 || id == BUILTIN_RDMSR ||
-        id == BUILTIN_WORKGROUP_LOAD_F32
+        id == BUILTIN_SUBGROUP_BALLOT ||
+        id == BUILTIN_READ_CR2 || id == BUILTIN_RDMSR
       )
     ) {
       this.w("  " as u8*); this.wVal(dst); this.w(" = " as u8*); this.w(mirCZeroExpr(mod, ty)); this.w(";\n" as u8*);
@@ -2134,7 +2401,8 @@ class C23MirWriter {
       if (k == MIR_TY_INT && mod.tyBits[ty] <= 32) return true;
       return false;
     };
-    this.w("static int32_t __ms_call_indirect1(int32_t fnIdx, int32_t a0) {\n" as u8*);
+    if (!this.splitMode) this.w("static " as u8*);
+    this.w("int32_t __ms_call_indirect1(int32_t fnIdx, int32_t a0) {\n" as u8*);
     this.w("  switch (fnIdx) {\n" as u8*);
     for (let i = 0; i < mod.fnCount; i += 1) {
       let f = mod.getFunc(i);
@@ -2153,7 +2421,8 @@ class C23MirWriter {
     }
     this.w("    default: __builtin_trap();\n  }\n}\n\n" as u8*);
 
-    this.w("static int32_t __ms_call_indirect_range(int32_t fnIdx, int32_t lo, int32_t hi, int32_t ctx) {\n" as u8*);
+    if (!this.splitMode) this.w("static " as u8*);
+    this.w("int32_t __ms_call_indirect_range(int32_t fnIdx, int32_t lo, int32_t hi, int32_t ctx) {\n" as u8*);
     this.w("  switch (fnIdx) {\n" as u8*);
     for (let i = 0; i < mod.fnCount; i += 1) {
       let f = mod.getFunc(i);
@@ -2348,4 +2617,298 @@ export function emitC23Mir(mod: MirModule): ByteBuffer {
   cw.emitFreestandingExports();
   cw.emitTestMain();
   return out;
+}
+
+function c23SplitFnv1a64(ptr: usize, len: isize): u64 {
+  let raw = ptr as u8*;
+  let h: u64 = 0xcbf29ce484222325 as u64;
+  for (let i: isize = 0; i < len; i += 1) {
+    h = h ^ (raw[i] as u64);
+    h = h * (0x100000001b3 as u64);
+  }
+  return h;
+}
+
+function c23SplitFnv1a32(ptr: usize, len: i32): u32 {
+  let raw = ptr as u8*;
+  let h: u32 = 0x811c9dc5 as u32;
+  for (let i: i32 = 0; i < len; i += 1) {
+    h = h ^ (raw[i] as u32);
+    h = h * (0x01000193 as u32);
+  }
+  return h;
+}
+
+function c23SplitWriteHex64(out: ByteBuffer, v: u64): void {
+  let hex = "0123456789abcdef" as u8*;
+  for (let i: i32 = 0; i < 16; i += 1) {
+    let shift = ((15 - i) * 4) as u64;
+    let nib = ((v >> shift) & (0xf as u64)) as i32;
+    out.writeByte(hex[nib]);
+  }
+}
+
+function c23SplitEnsureDir(dir: String): bool {
+  if (!dir.isValid() || dir.len <= 0) return false;
+  let k = pathKind(dir.data as usize, dir.len as usize);
+  if (k == FileKind.Directory) return true;
+  if (k >= 0) return false;
+  let i: isize = 1;
+  while (i < dir.len) {
+    if ((dir.data[i] as i32) == '/') {
+      let pref = dir.slice(0, i);
+      let pk = pathKind(pref.data as usize, pref.len as usize);
+      if (pk < 0) {
+        let rc = makeDirectory(pref.data as usize, pref.len as usize);
+        if (rc < 0 && pathKind(pref.data as usize, pref.len as usize) != FileKind.Directory) return false;
+      } else if (pk != FileKind.Directory) {
+        return false;
+      }
+    }
+    i += 1;
+  }
+  let rcFinal = makeDirectory(dir.data as usize, dir.len as usize);
+  if (rcFinal < 0 && pathKind(dir.data as usize, dir.len as usize) != FileKind.Directory) return false;
+  return true;
+}
+
+function c23SplitJoinPath(dir: String, fileName: String): String {
+  let needSlash: isize = 1 if (dir.len > 0 && (dir.data[dir.len - 1] as i32) != '/') else 0;
+  let total = dir.len + needSlash + fileName.len;
+  let buf = alloc((total + 1) as usize) as u8*;
+  for (let i: isize = 0; i < dir.len; i += 1) buf[i] = dir.data[i];
+  if (needSlash != 0) buf[dir.len] = '/' as u8;
+  for (let i: isize = 0; i < fileName.len; i += 1) buf[dir.len + needSlash + i] = fileName.data[i];
+  buf[total] = 0 as u8;
+  return String.fromBytes(buf, total);
+}
+
+// Rewrites top-level non-inline `static <decl>[ = <init>];` lines into
+// `#ifdef MS_SPLIT_RUNTIME ... #else extern ...; #endif` so all split TUs share
+// a single definition of the runtime state globals while keeping inline helpers intact.
+function c23SplitTransformHeaderPreamble(dst: ByteBuffer, src: ByteBuffer): void {
+  let data = src.data as u8*;
+  let total = src.len;
+  let pos: isize = 0;
+  while (pos < total) {
+    let lineStart = pos;
+    while (pos < total && (data[pos] as i32) != 10) pos += 1;
+    let lineLen = pos - lineStart;
+    let hasNl = pos < total;
+    if (hasNl) pos += 1;
+
+    let isTopStaticData = false;
+    if (
+      lineLen > 7 &&
+      bytesSliceEqual((data as usize) + (lineStart as usize), 7, "static " as usize, 7)
+    ) {
+      let restStart = lineStart + 7;
+      let restLen = lineLen - 7;
+      let isInline = restLen >= 7 && bytesSliceEqual((data as usize) + (restStart as usize), 7, "inline " as usize, 7);
+      let endsSemi = (data[lineStart + lineLen - 1] as i32) == ';';
+      if (!isInline && endsSemi) {
+        isTopStaticData = true;
+      }
+    }
+
+    if (!isTopStaticData) {
+      dst.writeBytes(((data as usize) + (lineStart as usize)) as u8*, lineLen);
+      if (hasNl) dst.writeByte(10);
+      continue;
+    }
+
+    let restStart = lineStart + 7;
+    let restLen = lineLen - 7;
+    dst.writeString("#ifdef MS_SPLIT_RUNTIME\n" as u8*);
+    dst.writeBytes(((data as usize) + (restStart as usize)) as u8*, restLen);
+    dst.writeString("\n#else\nextern " as u8*);
+
+    // Strip optional `_Alignas(...) ` prefix and ` = <init>` suffix for valid C23 `extern`.
+    let extStart = restStart;
+    let extEnd = lineStart + lineLen - 1; // before ';'
+    if (
+      extEnd - extStart > 10 &&
+      bytesSliceEqual((data as usize) + (extStart as usize), 9, "_Alignas(" as usize, 9)
+    ) {
+      let p = extStart + 9;
+      while (p < extEnd && (data[p] as i32) != ')') p += 1;
+      if (p < extEnd) {
+        p += 1;
+        while (p < extEnd && (data[p] as i32) == ' ') p += 1;
+        extStart = p;
+      }
+    }
+    let eqPos = extStart;
+    while (eqPos < extEnd && (data[eqPos] as i32) != '=') eqPos += 1;
+    let declEnd = eqPos;
+    while (declEnd > extStart && (data[declEnd - 1] as i32) == ' ') declEnd -= 1;
+    dst.writeBytes(((data as usize) + (extStart as usize)) as u8*, declEnd - extStart);
+    dst.writeString(";\n#endif\n" as u8*);
+  }
+}
+
+export function emitC23MirSplit(mod: MirModule, outDir: String): i32 {
+  if (!c23SplitEnsureDir(outDir)) return -1;
+
+  let usesThreads = false;
+  let defCount: i32 = 0;
+  for (let i = 0; i < mod.fnCount; i += 1) {
+    let f = mod.getFunc(i);
+    if (f.linkage == LINK_IMPORT) continue;
+    defCount += 1;
+    for (let bi = 0; bi < f.blkCount; bi += 1) {
+      let ii = f.blkFirstInst[bi];
+      while (ii >= 0) {
+        if ((f.instOp[ii] as i32) == MIR_OP_BUILTIN) {
+          let bid = f.instExtra[ii];
+          if (
+            bid == BUILTIN_THREAD_SPAWN ||
+            bid == BUILTIN_THREAD_JOIN ||
+            bid == BUILTIN_ATOMIC_WAIT ||
+            bid == BUILTIN_ATOMIC_WAIT64
+          ) {
+            usesThreads = true;
+            break;
+          }
+        }
+        ii = f.instNext[ii];
+      }
+      if (usesThreads) break;
+    }
+  }
+
+  let stackBase = (mod.dataLen + 15) & ~15;
+  if (stackBase < 65536) stackBase = 65536;
+  let stackLimit = stackBase + 262144;
+  let bumpStart = (stackLimit + 32 * 65536) if usesThreads else stackLimit;
+  let minPages = (bumpStart + 65535) / 65536;
+  if (minPages < 16) minPages = 16;
+
+  // Deterministic power-of-two bucket count so adding/removing a function
+  // leaves unchanged buckets byte-for-byte identical.
+  let numBuckets: i32 = 1;
+  if (defCount > 2048) numBuckets = 64;
+  else if (defCount > 512) numBuckets = 32;
+  else if (defCount > 32) numBuckets = 16;
+  let bucketMask = (numBuckets - 1) as u32;
+
+  let fnTableLen = 0;
+  for (let i = 0; i < mod.fnCount; i += 1) {
+    let f = mod.getFunc(i);
+    if (f.id + 1 > fnTableLen) fnTableLen = f.id + 1;
+  }
+  if (fnTableLen <= 0) fnTableLen = 1;
+
+  // 1. Build ms_common.h
+  let rawPre = new ByteBuffer(8192);
+  let preWriter = new C23MirWriter(rawPre, mod);
+  preWriter.splitMode = true;
+  preWriter.emitPreamble(stackBase, stackLimit, bumpStart, minPages);
+
+  let hdr = new ByteBuffer(16384);
+  hdr.writeString("#pragma once\n" as u8*);
+  c23SplitTransformHeaderPreamble(hdr, rawPre);
+
+  let hc = new C23MirWriter(hdr, mod);
+  hc.splitMode = true;
+  hc.emitStructLayouts();
+  hc.w("extern bool __ms_inited;\nvoid __ms_init(void);\n" as u8*);
+  for (let i = 0; i < mod.globalCount; i += 1) {
+    hc.w("extern " as u8*);
+    hc.w(mirCTypeStr(mod, mod.globalTy[i]));
+    hc.wb(32);
+    hc.wGlob(i);
+    hc.w(";\n" as u8*);
+  }
+  hc.w("#define MS_FN_TABLE_LEN " as u8*);
+  hc.wi(fnTableLen);
+  hc.w("u\nextern void (*const __ms_fn_table[MS_FN_TABLE_LEN])(void);\n\n" as u8*);
+  for (let i = 0; i < mod.fnCount; i += 1) {
+    let f = mod.getFunc(i);
+    hc.emitFuncSig(f, false);
+    hc.w(";\n" as u8*);
+  }
+  hc.w("int32_t __ms_call_indirect1(int32_t fnIdx, int32_t a0);\n" as u8*);
+  hc.w("int32_t __ms_call_indirect_range(int32_t fnIdx, int32_t lo, int32_t hi, int32_t ctx);\n" as u8*);
+
+  let hdrPath = c23SplitJoinPath(outDir, "ms_common.h");
+  if (writeFile(hdrPath.data as usize, hdrPath.len as usize, hdr.data as usize, hdr.len as usize) < 0) {
+    return -1;
+  }
+
+  let manifest = new ByteBuffer(1024);
+  manifest.writeString("# ms_common.h " as u8*);
+  c23SplitWriteHex64(manifest, c23SplitFnv1a64(hdr.data as usize, hdr.len));
+  manifest.writeByte(10);
+
+  // 2. Build unit_runtime.c (single definition of runtime state, globals, init, stubs, dispatchers, main)
+  let rt = new ByteBuffer(8192);
+  rt.writeString("#define MS_SPLIT_RUNTIME 1\n#include \"ms_common.h\"\n\n" as u8*);
+  let rw = new C23MirWriter(rt, mod);
+  rw.splitMode = true;
+  rw.emitFnTableAndThreadPool();
+  emitC23ThreadPool(rt);
+  rw.emitGlobalsAndData();
+  for (let i = 0; i < mod.fnCount; i += 1) {
+    let f = mod.getFunc(i);
+    if (f.linkage == LINK_IMPORT) rw.emitImportStub(f);
+  }
+  rw.emitIndirectDispatchers();
+  rw.emitFreestandingExports();
+  rw.emitTestMain();
+
+  let rtPath = c23SplitJoinPath(outDir, "unit_runtime.c");
+  if (writeFile(rtPath.data as usize, rtPath.len as usize, rt.data as usize, rt.len as usize) < 0) {
+    return -1;
+  }
+  manifest.writeString("unit_runtime.c " as u8*);
+  c23SplitWriteHex64(manifest, c23SplitFnv1a64(rt.data as usize, rt.len));
+  manifest.writeByte(10);
+
+  // 3. Emit bucketed unit_<N>.c files (skipping empty buckets)
+  let fnBucket = alloc(((mod.fnCount + 1) as usize) * 4) as i32*;
+  let bucketCount = alloc((numBuckets as usize) * 4) as i32*;
+  for (let b = 0; b < numBuckets; b += 1) bucketCount[b] = 0;
+  for (let i = 0; i < mod.fnCount; i += 1) {
+    let f = mod.getFunc(i);
+    if (f.linkage == LINK_IMPORT) {
+      fnBucket[i] = -1;
+      continue;
+    }
+    let bh = (c23SplitFnv1a32(f.namePtr, f.nameLen) & bucketMask) as i32;
+    fnBucket[i] = bh;
+    bucketCount[bh] = bucketCount[bh] + 1;
+  }
+
+  for (let b = 0; b < numBuckets; b += 1) {
+    if (bucketCount[b] <= 0) continue;
+    let ub = new ByteBuffer(8192);
+    ub.writeString("#include \"ms_common.h\"\n\n" as u8*);
+    let uw = new C23MirWriter(ub, mod);
+    uw.splitMode = true;
+    for (let i = 0; i < mod.fnCount; i += 1) {
+      if (fnBucket[i] == b) {
+        uw.emitFunctionBody(mod.getFunc(i));
+      }
+    }
+    let nameBuf = new ByteBuffer(32);
+    nameBuf.writeString("unit_" as u8*);
+    nameBuf.writeDecimalI32(b);
+    nameBuf.writeString(".c" as u8*);
+    let uName = nameBuf.toView();
+    let uPath = c23SplitJoinPath(outDir, uName);
+    if (writeFile(uPath.data as usize, uPath.len as usize, ub.data as usize, ub.len as usize) < 0) {
+      return -1;
+    }
+    manifest.writeView(uName);
+    manifest.writeByte(32);
+    c23SplitWriteHex64(manifest, c23SplitFnv1a64(ub.data as usize, ub.len));
+    manifest.writeByte(10);
+  }
+
+  let manPath = c23SplitJoinPath(outDir, "manifest.txt");
+  if (writeFile(manPath.data as usize, manPath.len as usize, manifest.data as usize, manifest.len as usize) < 0) {
+    return -1;
+  }
+  return 0;
 }

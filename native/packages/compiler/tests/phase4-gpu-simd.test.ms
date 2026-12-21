@@ -57,7 +57,7 @@ import {
   DEP_LOOP_INDEPENDENT,
 } from "../src/passes/mir-opt/mir-dependence";
 import { mirAnalyzeUniformity } from "../src/passes/mir-opt/mir-uniformity";
-import { mirRunVectorize } from "../src/passes/mir-opt/mir-vectorize";
+import { mirRunVectorize, setVecFastMath } from "../src/passes/mir-opt/mir-vectorize";
 
 function countMirOp(fn: MirFunc, op: i32): i32 {
   let c = 0;
@@ -270,7 +270,10 @@ export function test_mir_auto_vectorize_and_roundtrip(): i32 {
   b2.setTermRet(exit2, acc2);
   mirAnalyzeFunc(fDot);
 
-  if (mirRunVectorize(mod, fDot) != 1) return 4;
+  setVecFastMath(true);
+  let dotVec = mirRunVectorize(mod, fDot);
+  setVecFastMath(false);
+  if (dotVec != 1) return 4;
   computeFuncCanonicalHash(mod, fDot);
 
   // 3. i32 elementwise add loop
@@ -377,8 +380,9 @@ export function test_wgsl_and_spirv_mir_emit(): i32 {
   k.wgSizeX = 64; k.wgSizeY = 1; k.wgSizeZ = 1;
   mod.addFunc(k);
   let b = new MirBuilder(mod, k);
-  let pA = b.addFuncParam(TY_MIR_PTR_U8);
-  let pB = b.addFuncParam(TY_MIR_PTR_U8);
+  let ptrF32 = mod.internPtrType(TY_MIR_F32, 0);
+  let pA = b.addFuncParam(ptrF32);
+  let pB = b.addFuncParam(ptrF32);
   let pN = b.addFuncParam(TY_MIR_I32);
   let reg = b.addRegion(REG_SEQ, -1, EFF_ALL, UNIF_WORKGROUP, 0);
   let bb0 = b.addBlock(reg);
@@ -391,8 +395,8 @@ export function test_wgsl_and_spirv_mir_emit(): i32 {
   b.setTermBr(bb0, inBounds, bbBody, 0, 0, bbExit, 0, 0);
 
   b.positionAtBlock(bbBody);
-  let addrA = b.appendInst2(MIR_OP_INDEX_ADDR, TY_MIR_PTR_U8, 0, 4, 0 as i64, 0, pA, gid);
-  let addrB = b.appendInst2(MIR_OP_INDEX_ADDR, TY_MIR_PTR_U8, 0, 4, 0 as i64, 0, pB, gid);
+  let addrA = b.appendInst2(MIR_OP_INDEX_ADDR, ptrF32, 0, 4, 0 as i64, 0, pA, gid);
+  let addrB = b.appendInst2(MIR_OP_INDEX_ADDR, ptrF32, 0, 4, 0 as i64, 0, pB, gid);
   let va = b.appendInst1(MIR_OP_LOAD, TY_MIR_F32, 0, 0, 0 as i64, 0, addrA);
   let vb = b.appendInst1(MIR_OP_LOAD, TY_MIR_F32, 0, 0, 0 as i64, 0, addrB);
   let sum = b.appendInst2(MIR_OP_FADD, TY_MIR_F32, 0, 0, 0 as i64, 0, va, vb);

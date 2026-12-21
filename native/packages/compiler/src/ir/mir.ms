@@ -31,8 +31,12 @@ import {
   TY_MIR_DYN,
   TY_MIR_F32,
   TY_MIR_F64,
+  TY_MIR_I16,
   TY_MIR_I32,
+  TY_MIR_I64,
+  TY_MIR_I8,
   TY_MIR_RNG_KEY,
+  TY_MIR_U32,
   TY_MIR_U8,
   TY_MIR_VOID,
 } from "./mir-types";
@@ -1195,6 +1199,13 @@ export class MirModule {
     this.pushRawType(MIR_TY_PTR, 32, TY_MIR_U8, 0, AS_GENERIC, 0, 0); // 17 PTR_U8
     this.pushRawType(MIR_TY_RNG_KEY, 128, 0, 0, 0, 0, 0);     // 18 RNG_KEY
     this.pushRawType(MIR_TY_DYN, 64, 0, 0, 0, 0, 0);          // 19 DYN
+    this.pushRawType(MIR_TY_VEC, 256, TY_MIR_F32, 8, 0, 0, 0);// 20 F32X8
+    this.pushRawType(MIR_TY_VEC, 256, TY_MIR_F64, 4, 0, 0, 0);// 21 F64X4
+    this.pushRawType(MIR_TY_VEC, 256, TY_MIR_I32, 8, 0, 0, 0);// 22 I32X8
+    this.pushRawType(MIR_TY_VEC, 128, TY_MIR_I8, 16, 0, 0, 0);// 23 I8X16
+    this.pushRawType(MIR_TY_VEC, 128, TY_MIR_I16, 8, 0, 0, 0);// 24 I16X8
+    this.pushRawType(MIR_TY_VEC, 128, TY_MIR_I64, 2, 0, 0, 0);// 25 I64X2
+    this.pushRawType(MIR_TY_VEC, 128, TY_MIR_U32, 4, 0, 0, 0);// 26 U32X4
   }
 
   pushTypeExtra(val: i32): i32 {

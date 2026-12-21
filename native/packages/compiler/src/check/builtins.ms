@@ -171,11 +171,16 @@ import {
   BUILTIN_LIDT,
   BUILTIN_LOAD,
   BUILTIN_LOCAL_ID_X,
+  BUILTIN_LOCAL_ID_Y,
+  BUILTIN_LOCAL_ID_Z,
   BUILTIN_LTR,
   BUILTIN_MS_PROP_COUNT,
   BUILTIN_MS_PROP_PTR,
   BUILTIN_MS_SYM_COUNT,
   BUILTIN_MS_SYM_PTR,
+  BUILTIN_NUM_WORKGROUPS_X,
+  BUILTIN_NUM_WORKGROUPS_Y,
+  BUILTIN_NUM_WORKGROUPS_Z,
   BUILTIN_OUTB,
   BUILTIN_OUTL,
   BUILTIN_OUTW,
@@ -189,11 +194,13 @@ import {
   BUILTIN_STORE,
   BUILTIN_SUBGROUP_BALLOT,
   BUILTIN_SUBGROUP_ID,
+  BUILTIN_SUBGROUP_INVOCATION_ID,
   BUILTIN_SUBGROUP_REDUCE_ADD_F32,
   BUILTIN_CT_DECLASSIFY_I32,
   BUILTIN_MEM_ZEROIZE,
   BUILTIN_SELECT_CT_I32,
   BUILTIN_SUBGROUP_SHUFFLE_F32,
+  BUILTIN_SUBGROUP_SIZE,
   BUILTIN_SYMBOLIC,
   BUILTIN_SYSCALL,
   BUILTIN_TARGET_MODE,
@@ -209,6 +216,8 @@ import {
   BUILTIN_VOLATILE_STORE,
   BUILTIN_WORKGROUP_BARRIER,
   BUILTIN_WORKGROUP_ID_X,
+  BUILTIN_WORKGROUP_ID_Y,
+  BUILTIN_WORKGROUP_ID_Z,
   BUILTIN_WORKGROUP_LOAD_F32,
   BUILTIN_WORKGROUP_STORE_F32,
   BUILTIN_WRITE_CR3,
@@ -527,8 +536,8 @@ export extend CheckContext {
       node.resolvedType = TY_VOID;
       return TY_VOID;
     }
-    // atomicCas<T>(ptr, expected, desired, order) -> -22
-    if (bytesSliceEqual(cp, cl, "atomicCas" as usize, 9)) {
+    // atomicCas<T> / atomicCAS<T>(ptr, expected, desired, order) -> -22
+    if (bytesSliceEqual(cp, cl, "atomicCas" as usize, 9) || bytesSliceEqual(cp, cl, "atomicCAS" as usize, 9)) {
       let ex = node.extra;
       let fc = node.firstChild;
       let nArgs = countBuiltinArgs(fc);
@@ -781,15 +790,45 @@ export extend CheckContext {
         default: break;
       }
     }
-    // workgroup_id_x -> BUILTIN_WORKGROUP_ID_X (-33)
-    if (bytesSliceEqual(cp, cl, "workgroup_id_x" as usize, 14)) {
-      node.resolvedIdx = BUILTIN_WORKGROUP_ID_X;
+    // workgroup_id_x / y / z -> BUILTIN_WORKGROUP_ID_X / Y / Z
+    if (cl == 14 && bytesSliceEqual(cp, 13, "workgroup_id_" as usize, 13)) {
+      let axis = (cp as u8*)[13] as i32;
+      switch (axis) {
+        case 'x': { node.resolvedIdx = BUILTIN_WORKGROUP_ID_X; node.resolvedType = TY_I32; return TY_I32; }
+        case 'y': { node.resolvedIdx = BUILTIN_WORKGROUP_ID_Y; node.resolvedType = TY_I32; return TY_I32; }
+        case 'z': { node.resolvedIdx = BUILTIN_WORKGROUP_ID_Z; node.resolvedType = TY_I32; return TY_I32; }
+        default: break;
+      }
+    }
+    // local_id_x / y / z -> BUILTIN_LOCAL_ID_X / Y / Z
+    if (cl == 10 && bytesSliceEqual(cp, 9, "local_id_" as usize, 9)) {
+      let axis = (cp as u8*)[9] as i32;
+      switch (axis) {
+        case 'x': { node.resolvedIdx = BUILTIN_LOCAL_ID_X; node.resolvedType = TY_I32; return TY_I32; }
+        case 'y': { node.resolvedIdx = BUILTIN_LOCAL_ID_Y; node.resolvedType = TY_I32; return TY_I32; }
+        case 'z': { node.resolvedIdx = BUILTIN_LOCAL_ID_Z; node.resolvedType = TY_I32; return TY_I32; }
+        default: break;
+      }
+    }
+    // num_workgroups_x / y / z -> BUILTIN_NUM_WORKGROUPS_X / Y / Z
+    if (cl == 16 && bytesSliceEqual(cp, 15, "num_workgroups_" as usize, 15)) {
+      let axis = (cp as u8*)[15] as i32;
+      switch (axis) {
+        case 'x': { node.resolvedIdx = BUILTIN_NUM_WORKGROUPS_X; node.resolvedType = TY_I32; return TY_I32; }
+        case 'y': { node.resolvedIdx = BUILTIN_NUM_WORKGROUPS_Y; node.resolvedType = TY_I32; return TY_I32; }
+        case 'z': { node.resolvedIdx = BUILTIN_NUM_WORKGROUPS_Z; node.resolvedType = TY_I32; return TY_I32; }
+        default: break;
+      }
+    }
+    // subgroup_size -> BUILTIN_SUBGROUP_SIZE (-217)
+    if (bytesSliceEqual(cp, cl, "subgroup_size" as usize, 13)) {
+      node.resolvedIdx = BUILTIN_SUBGROUP_SIZE;
       node.resolvedType = TY_I32;
       return TY_I32;
     }
-    // local_id_x -> BUILTIN_LOCAL_ID_X (-34)
-    if (bytesSliceEqual(cp, cl, "local_id_x" as usize, 10)) {
-      node.resolvedIdx = BUILTIN_LOCAL_ID_X;
+    // subgroup_invocation_id -> BUILTIN_SUBGROUP_INVOCATION_ID (-218)
+    if (bytesSliceEqual(cp, cl, "subgroup_invocation_id" as usize, 22)) {
+      node.resolvedIdx = BUILTIN_SUBGROUP_INVOCATION_ID;
       node.resolvedType = TY_I32;
       return TY_I32;
     }

@@ -63,3 +63,71 @@ export function workgroupInclusiveScanAddF32(
   }
   return cur;
 }
+
+// 2D/3D thread & workgroup indexing helpers (backed by native GPU builtins).
+export function gpuLocalIdX(): i32 {
+  return local_id_x();
+}
+
+export function gpuLocalIdY(): i32 {
+  return local_id_y();
+}
+
+export function gpuLocalIdZ(): i32 {
+  return local_id_z();
+}
+
+export function gpuWorkgroupIdX(): i32 {
+  return workgroup_id_x();
+}
+
+export function gpuWorkgroupIdY(): i32 {
+  return workgroup_id_y();
+}
+
+export function gpuWorkgroupIdZ(): i32 {
+  return workgroup_id_z();
+}
+
+export function gpuNumWorkgroupsX(): i32 {
+  return num_workgroups_x();
+}
+
+export function gpuNumWorkgroupsY(): i32 {
+  return num_workgroups_y();
+}
+
+export function gpuNumWorkgroupsZ(): i32 {
+  return num_workgroups_z();
+}
+
+export function gpuLocalLinearId2D(wgSizeX: i32): i32 {
+  return local_id_y() * wgSizeX + local_id_x();
+}
+
+export function gpuLocalLinearId3D(wgSizeX: i32, wgSizeY: i32): i32 {
+  return (local_id_z() * wgSizeY + local_id_y()) * wgSizeX + local_id_x();
+}
+
+export function gpuGlobalLinearId2D(width: i32): i32 {
+  return thread_id_y() * width + thread_id_x();
+}
+
+export function gpuSubgroupSize(): i32 {
+  return subgroup_size();
+}
+
+export function gpuSubgroupInvocationId(): i32 {
+  return subgroup_invocation_id();
+}
+
+// Automatic two-level subgroup + workgroup sum reduction using hardware builtins.
+// Requires uniform call across all invocations in a 1D workgroup of size `wgSize`.
+export function workgroupReduceAddF32Auto(val: f32, wgSize: i32): f32 {
+  let lid: i32 = local_id_x();
+  let sgSize: i32 = subgroup_size();
+  let laneId: i32 = subgroup_invocation_id();
+  let sgId: i32 = subgroup_id();
+  let numSubgroups: i32 = (wgSize + sgSize - 1) / sgSize;
+  return workgroupReduceAddF32(val, lid, sgId, laneId, numSubgroups);
+}

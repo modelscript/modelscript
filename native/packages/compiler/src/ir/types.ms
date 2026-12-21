@@ -223,6 +223,17 @@ export const BUILTIN_CT_DECLASSIFY_I32: i32 = -193;
 export const BUILTIN_MIR_SP_SAVE: i32 = -194;
 export const BUILTIN_MIR_SP_RESTORE: i32 = -195;
 
+// GPU 2D/3D workgroup/thread indexing & subgroup builtins (Wave 2D).
+export const BUILTIN_LOCAL_ID_Y: i32 = -210;
+export const BUILTIN_LOCAL_ID_Z: i32 = -211;
+export const BUILTIN_WORKGROUP_ID_Y: i32 = -212;
+export const BUILTIN_WORKGROUP_ID_Z: i32 = -213;
+export const BUILTIN_NUM_WORKGROUPS_X: i32 = -214;
+export const BUILTIN_NUM_WORKGROUPS_Y: i32 = -215;
+export const BUILTIN_NUM_WORKGROUPS_Z: i32 = -216;
+export const BUILTIN_SUBGROUP_SIZE: i32 = -217;
+export const BUILTIN_SUBGROUP_INVOCATION_ID: i32 = -218;
+
 export function isSimdVecType(ty: i32): bool {
   return ty == TY_V128 || ty == TY_F32X4 || ty == TY_F64X2 || ty == TY_I32X4;
 }

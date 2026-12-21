@@ -20,6 +20,7 @@ import {
   MIR_OP_CALL_INDIRECT,
   MIR_OP_CONST_INT,
   MIR_OP_FENCE,
+  MIR_OP_FIELD_ADDR,
   MIR_OP_GLOBAL_STORE,
   MIR_OP_ICMP,
   MIR_OP_INDEX_ADDR,
@@ -38,11 +39,20 @@ import {
   MIR_OP_STORE,
   MIR_OP_SUB,
   MIR_OP_SUBGROUP_OP,
+  MIR_TY_PTR,
+  MIR_TY_STRUCT,
   TERM_BR,
   TERM_JMP,
   TY_MIR_F32,
   TY_MIR_F64,
+  TY_MIR_I16,
   TY_MIR_I32,
+  TY_MIR_I64,
+  TY_MIR_I8,
+  TY_MIR_U16,
+  TY_MIR_U32,
+  TY_MIR_U64,
+  TY_MIR_U8,
 } from "../../ir/mir-types";
 
 export const DEP_NONE: i32 = 0;
@@ -237,6 +247,9 @@ export function analyzeAffineDependence(
 export class MirLoopDepInfo {
   hdrBlk: i32;
   bodyBlk: i32;
+  thenBlk: i32;
+  elseBlk: i32;
+  mergeBlk: i32;
   latchBlk: i32;
   exitBlk: i32;
   preheaderBlk: i32;
@@ -248,6 +261,8 @@ export class MirLoopDepInfo {
   step: i32;
   isCanonical: bool;
   hasCarriedDep: bool;
+  hasSameBaseDep: bool;
+  needsAliasGuard: bool;
   canParallelize: bool;
   canVectorize: bool;
   elemTy: i32;
@@ -265,6 +280,9 @@ export class MirLoopDepInfo {
   constructor(hdrBlk: i32) {
     this.hdrBlk = hdrBlk;
     this.bodyBlk = -1;
+    this.thenBlk = -1;
+    this.elseBlk = -1;
+    this.mergeBlk = -1;
     this.latchBlk = -1;
     this.exitBlk = -1;
     this.preheaderBlk = -1;
@@ -276,6 +294,8 @@ export class MirLoopDepInfo {
     this.step = 0;
     this.isCanonical = false;
     this.hasCarriedDep = false;
+    this.hasSameBaseDep = false;
+    this.needsAliasGuard = false;
     this.canParallelize = false;
     this.canVectorize = false;
     this.elemTy = -1;
@@ -294,6 +314,9 @@ export class MirLoopDepInfo {
   reset(hdrBlk: i32): void {
     this.hdrBlk = hdrBlk;
     this.bodyBlk = -1;
+    this.thenBlk = -1;
+    this.elseBlk = -1;
+    this.mergeBlk = -1;
     this.latchBlk = -1;
     this.exitBlk = -1;
     this.preheaderBlk = -1;
@@ -305,6 +328,8 @@ export class MirLoopDepInfo {
     this.step = 0;
     this.isCanonical = false;
     this.hasCarriedDep = false;
+    this.hasSameBaseDep = false;
+    this.needsAliasGuard = false;
     this.canParallelize = false;
     this.canVectorize = false;
     this.elemTy = -1;
@@ -509,23 +534,137 @@ function extractAffinePtr(
 }
 
 function mirElemSizeForTy(ty: i32): i32 {
-  if (ty == TY_MIR_F32 || ty == TY_MIR_I32) return 4;
-  if (ty == TY_MIR_F64) return 8;
+  if (ty == TY_MIR_I8 || ty == TY_MIR_U8) return 1;
+  if (ty == TY_MIR_I16 || ty == TY_MIR_U16) return 2;
+  if (ty == TY_MIR_F32 || ty == TY_MIR_I32 || ty == TY_MIR_U32) return 4;
+  if (ty == TY_MIR_F64 || ty == TY_MIR_I64 || ty == TY_MIR_U64) return 8;
   return 0;
 }
 
-function areDistinctBases(fn: MirFunc, b1: i32, b2: i32): bool {
+function isVecSupportedElemTy(ty: i32): bool {
+  return (
+    ty == TY_MIR_F32 || ty == TY_MIR_F64 || ty == TY_MIR_I32 ||
+    ty == TY_MIR_U32 || ty == TY_MIR_I8 || ty == TY_MIR_I16 || ty == TY_MIR_I64
+  );
+}
+
+// Walks a chain of MIR_OP_FIELD_ADDR instructions to find (rootPtr, totalByteOffset, hasFieldAddr).
+function resolveFieldAddrRoot(
+  fn: MirFunc,
+  val: i32,
+  outRoot: i32*,
+  outOff: i32*,
+  outDirectFieldSize: i32*,
+  mod: MirModule
+): bool {
+  let cur = val;
+  let totalOff = 0;
+  let sawField = false;
+  let fieldSz = -1;
+  let depth = 0;
+  while (depth < 4 && cur >= 0 && cur < fn.valCount) {
+    let di = fn.valDefInst[cur];
+    if (di < 0 || (fn.instOp[di] as i32) != MIR_OP_FIELD_ADDR) break;
+    if ((fn.instArgCount[di] as i32) < 1) break;
+    let base = fn.argPool[fn.instArgStart[di]];
+    let fOff = fn.instExtra[di];
+    if (!sawField && base >= 0 && base < fn.valCount) {
+      let bTy = fn.valTy[base];
+      if (bTy >= 0 && bTy < mod.tyCount && mod.tyKind[bTy] == MIR_TY_PTR) {
+        let sTy = mod.tyElem[bTy];
+        if (sTy >= 0 && sTy < mod.tyCount && mod.tyKind[sTy] == MIR_TY_STRUCT) {
+          let sIdx = mod.tyExtraStart[sTy];
+          if (sIdx >= 0 && sIdx < mod.structCount) {
+            let fs = mod.structFieldStart[sIdx];
+            let fc = mod.structFieldCount[sIdx];
+            for (let k = 0; k < fc; k += 1) {
+              if (mod.fieldOffset[fs + k] == fOff) {
+                fieldSz = mod.fieldSize[fs + k];
+                break;
+              }
+            }
+          }
+        }
+      }
+    }
+    totalOff += fOff;
+    sawField = true;
+    cur = base;
+    depth += 1;
+  }
+  outRoot[0] = cur;
+  outOff[0] = totalOff;
+  outDirectFieldSize[0] = fieldSz;
+  return sawField;
+}
+
+@alloc(ManualScratch)
+export function areDistinctMirBases(
+  mod: MirModule,
+  fn: MirFunc,
+  b1: i32,
+  b2: i32,
+  span1Bytes: i32,
+  span2Bytes: i32
+): bool {
+  if (b1 == b2) return false;
+  if (b1 < 0 || b1 >= fn.valCount || b2 < 0 || b2 >= fn.valCount) return false;
+
+  let scMark = scratchMark();
+  let r1Buf = scratchAlloc(4) as i32*;
+  let o1Buf = scratchAlloc(4) as i32*;
+  let s1Buf = scratchAlloc(4) as i32*;
+  let r2Buf = scratchAlloc(4) as i32*;
+  let o2Buf = scratchAlloc(4) as i32*;
+  let s2Buf = scratchAlloc(4) as i32*;
+  let f1 = resolveFieldAddrRoot(fn, b1, r1Buf, o1Buf, s1Buf, mod);
+  let f2 = resolveFieldAddrRoot(fn, b2, r2Buf, o2Buf, s2Buf, mod);
+  let root1 = r1Buf[0];
+  let root2 = r2Buf[0];
+  let off1 = o1Buf[0];
+  let off2 = o2Buf[0];
+  let fSz1 = s1Buf[0];
+  let fSz2 = s2Buf[0];
+  scratchReset(scMark);
+
+  let d1 = fn.valDefInst[root1];
+  let d2 = fn.valDefInst[root2];
+  let isSlot1 = d1 >= 0 && (fn.instOp[d1] as i32) == MIR_OP_STACK_SLOT;
+  let isSlot2 = d2 >= 0 && (fn.instOp[d2] as i32) == MIR_OP_STACK_SLOT;
+  let isParam1 = fn.valIsParam[root1] != 0u8;
+  let isParam2 = fn.valIsParam[root2] != 0u8;
+
+  // Distinct local stack allocations never alias each other or incoming pointer parameters.
+  if (isSlot1 && isSlot2 && root1 != root2) return true;
+  if ((isSlot1 && isParam2) || (isParam1 && isSlot2)) return true;
+
+  // Disjoint struct/object fields on the same base pointer (e.g. this.x[i] vs this.y[i]).
+  if (root1 == root2 && (f1 || f2) && off1 != off2) {
+    let sz1 = fSz1 if fSz1 > 0 else span1Bytes;
+    let sz2 = fSz2 if fSz2 > 0 else span2Bytes;
+    if (sz1 > 0 && sz2 > 0) {
+      let end1 = (off1 as i64) + (sz1 as i64);
+      let end2 = (off2 as i64) + (sz2 as i64);
+      if (end1 <= (off2 as i64) || end2 <= (off1 as i64)) return true;
+    }
+  }
+
+  // Distinct unknown pointer parameters may alias at runtime — return false so
+  // callers either stay conservative or emit a runtime overlap guard.
+  return false;
+}
+
+export function areDistinctBases(fn: MirFunc, b1: i32, b2: i32): bool {
   if (b1 == b2) return false;
   if (b1 < 0 || b1 >= fn.valCount || b2 < 0 || b2 >= fn.valCount) return false;
   let d1 = fn.valDefInst[b1];
   let d2 = fn.valDefInst[b2];
-  let p1 = fn.valIsParam[b1] != 0u8;
-  let p2 = fn.valIsParam[b2] != 0u8;
   let s1 = d1 >= 0 && (fn.instOp[d1] as i32) == MIR_OP_STACK_SLOT;
   let s2 = d2 >= 0 && (fn.instOp[d2] as i32) == MIR_OP_STACK_SLOT;
+  let p1 = fn.valIsParam[b1] != 0u8;
+  let p2 = fn.valIsParam[b2] != 0u8;
   if (s1 && s2) return true;
   if ((s1 && p2) || (p1 && s2)) return true;
-  if (p1 && p2) return true; // Assume non-aliasing parameter slices/pointers for counted loop analysis.
   return false;
 }
 
@@ -554,8 +693,12 @@ export function analyzeMirLoopDependenceInto(mod: MirModule, fn: MirFunc, hdrBlk
   info.bodyBlk = bodyBlk;
   info.exitBlk = exitBlk;
 
-  // Locate single backedge (body -> hdr or body -> latch -> hdr)
+  // Locate single backedge (straight-line body -> [latch] -> hdr, OR simple diamond
+  // body(BR) -> then [+ else] -> merge -> [latch] -> hdr).
   let latchBlk = -1;
+  let thenBlk = -1;
+  let elseBlk = -1;
+  let mergeBlk = -1;
   if (fn.blkTermOp[bodyBlk] == TERM_JMP && fn.blkSucc0[bodyBlk] == hdrBlk) {
     latchBlk = bodyBlk;
   } else if (fn.blkTermOp[bodyBlk] == TERM_JMP) {
@@ -563,8 +706,52 @@ export function analyzeMirLoopDependenceInto(mod: MirModule, fn: MirFunc, hdrBlk
     if (nxt >= 0 && nxt != hdrBlk && fn.blkLoopHeader[nxt] == hdrBlk && fn.blkTermOp[nxt] == TERM_JMP && fn.blkSucc0[nxt] == hdrBlk) {
       latchBlk = nxt;
     }
+  } else if (fn.blkTermOp[bodyBlk] == TERM_BR) {
+    let t0 = fn.blkSucc0[bodyBlk];
+    let t1 = fn.blkSucc1[bodyBlk];
+    if (
+      t0 >= 0 && t1 >= 0 && t0 != hdrBlk && t1 != hdrBlk &&
+      fn.blkLoopHeader[t0] == hdrBlk && fn.blkLoopHeader[t1] == hdrBlk
+    ) {
+      if (fn.blkTermOp[t0] == TERM_JMP && fn.blkSucc0[t0] == t1) {
+        // if (cond) { thenBlk } mergeBlk
+        thenBlk = t0;
+        mergeBlk = t1;
+      } else if (fn.blkTermOp[t1] == TERM_JMP && fn.blkSucc0[t1] == t0) {
+        // if (!cond) { elseBlk } mergeBlk
+        elseBlk = t1;
+        mergeBlk = t0;
+      } else if (
+        fn.blkTermOp[t0] == TERM_JMP && fn.blkTermOp[t1] == TERM_JMP &&
+        fn.blkSucc0[t0] == fn.blkSucc0[t1]
+      ) {
+        let mg = fn.blkSucc0[t0];
+        if (mg >= 0 && mg != hdrBlk && fn.blkLoopHeader[mg] == hdrBlk) {
+          thenBlk = t0;
+          elseBlk = t1;
+          mergeBlk = mg;
+        }
+      }
+      if (mergeBlk >= 0) {
+        if (fn.blkTermOp[mergeBlk] == TERM_JMP && fn.blkSucc0[mergeBlk] == hdrBlk) {
+          latchBlk = mergeBlk;
+        } else if (fn.blkTermOp[mergeBlk] == TERM_JMP) {
+          let nxt = fn.blkSucc0[mergeBlk];
+          if (nxt >= 0 && nxt != hdrBlk && fn.blkLoopHeader[nxt] == hdrBlk && fn.blkTermOp[nxt] == TERM_JMP && fn.blkSucc0[nxt] == hdrBlk) {
+            latchBlk = nxt;
+          } else {
+            mergeBlk = -1;
+          }
+        } else {
+          mergeBlk = -1;
+        }
+      }
+    }
   }
   if (latchBlk < 0) return;
+  info.thenBlk = thenBlk;
+  info.elseBlk = elseBlk;
+  info.mergeBlk = mergeBlk;
   info.latchBlk = latchBlk;
 
   // Require exactly 2 predecessors to hdr (preheader + latch).
@@ -588,7 +775,12 @@ export function analyzeMirLoopDependenceInto(mod: MirModule, fn: MirFunc, hdrBlk
 
   // Bound must be defined outside the loop.
   let boundDefBlk = fn.valDefBlock[boundVal];
-  if (boundDefBlk == hdrBlk || boundDefBlk == bodyBlk || boundDefBlk == latchBlk) return;
+  if (
+    boundDefBlk == hdrBlk || boundDefBlk == bodyBlk || boundDefBlk == latchBlk ||
+    (thenBlk >= 0 && boundDefBlk == thenBlk) ||
+    (elseBlk >= 0 && boundDefBlk == elseBlk) ||
+    (mergeBlk >= 0 && boundDefBlk == mergeBlk)
+  ) return;
 
   let scMark = scratchMark();
   let cBuf = scratchAlloc(4) as i32*;
@@ -660,9 +852,15 @@ export function analyzeMirLoopDependenceInto(mod: MirModule, fn: MirFunc, hdrBlk
   let unitStrideAll = true;
   let hasAnyMem = false;
 
-  for (let pass = 0; pass < 2; pass += 1) {
-    let bid = bodyBlk if pass == 0 else latchBlk;
-    if (pass == 1 && latchBlk == bodyBlk) break;
+  for (let pass = 0; pass < 5; pass += 1) {
+    let bid = -1;
+    if (pass == 0) bid = bodyBlk;
+    else if (pass == 1) bid = thenBlk;
+    else if (pass == 2) bid = elseBlk;
+    else if (pass == 3) bid = mergeBlk;
+    else bid = latchBlk;
+    if (bid < 0) continue;
+    if (pass == 4 && (bid == bodyBlk || bid == mergeBlk)) continue;
     let ii = fn.blkFirstInst[bid];
     while (ii >= 0) {
       let op = fn.instOp[ii] as i32;
@@ -730,10 +928,13 @@ export function analyzeMirLoopDependenceInto(mod: MirModule, fn: MirFunc, hdrBlk
       if (i == j) continue;
       let b1 = info.accBaseVal[i];
       let b2 = info.accBaseVal[j];
-      if (areDistinctBases(fn, b1, b2)) continue;
+      let span1 = (hi - lo + 1) * info.accElemSize[i] if (hasFin && hi >= lo && info.accCoeff[i] == 1 && info.accOffset[i] == 0) else 0;
+      let span2 = (hi - lo + 1) * info.accElemSize[j] if (hasFin && hi >= lo && info.accCoeff[j] == 1 && info.accOffset[j] == 0) else 0;
+      if (areDistinctMirBases(mod, fn, b1, b2, span1, span2)) continue;
       if (b1 != b2) {
         info.hasCarriedDep = true;
-        break;
+        info.needsAliasGuard = true;
+        continue;
       }
       if (
         hasAffineDependence(
@@ -743,16 +944,23 @@ export function analyzeMirLoopDependenceInto(mod: MirModule, fn: MirFunc, hdrBlk
         )
       ) {
         info.hasCarriedDep = true;
+        info.hasSameBaseDep = true;
         break;
       }
     }
-    if (info.hasCarriedDep) break;
+    if (info.hasSameBaseDep) break;
   }
 
   info.canParallelize = info.isCanonical && !info.hasCarriedDep && hasAnyMem;
-  if (info.canParallelize && info.step == 1 && unitStrideAll && (vecElemTy == TY_MIR_F32 || vecElemTy == TY_MIR_F64 || vecElemTy == TY_MIR_I32)) {
+  if (
+    info.isCanonical && !info.hasSameBaseDep && hasAnyMem &&
+    info.step == 1 && unitStrideAll && isVecSupportedElemTy(vecElemTy)
+  ) {
     info.elemTy = vecElemTy;
-    info.vecWidth = 2 if vecElemTy == TY_MIR_F64 else 4;
+    if (vecElemTy == TY_MIR_I8) info.vecWidth = 16;
+    else if (vecElemTy == TY_MIR_I16) info.vecWidth = 8;
+    else if (vecElemTy == TY_MIR_F64 || vecElemTy == TY_MIR_I64) info.vecWidth = 2;
+    else info.vecWidth = 4;
     info.canVectorize = true;
   }
   scratchReset(scMark);

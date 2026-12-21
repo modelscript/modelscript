@@ -102,7 +102,13 @@ import {
   BUILTIN_INW,
   BUILTIN_IO_BARRIER,
   BUILTIN_MIR_SP_RESTORE,
+  BUILTIN_LOCAL_ID_X,
+  BUILTIN_LOCAL_ID_Y,
+  BUILTIN_LOCAL_ID_Z,
   BUILTIN_MIR_SP_SAVE,
+  BUILTIN_NUM_WORKGROUPS_X,
+  BUILTIN_NUM_WORKGROUPS_Y,
+  BUILTIN_NUM_WORKGROUPS_Z,
   BUILTIN_RDMSR,
   BUILTIN_RDTSC,
   BUILTIN_READ_CR2,
@@ -113,6 +119,9 @@ import {
   BUILTIN_STATIC_ASSERT,
   BUILTIN_STI,
   BUILTIN_SUBGROUP_BALLOT,
+  BUILTIN_SUBGROUP_ID,
+  BUILTIN_SUBGROUP_INVOCATION_ID,
+  BUILTIN_SUBGROUP_SIZE,
   BUILTIN_CT_DECLASSIFY_I32,
   BUILTIN_SYSCALL,
   BUILTIN_TARGET_MODE,
@@ -128,6 +137,9 @@ import {
   BUILTIN_V128_NOT,
   BUILTIN_V128_OR,
   BUILTIN_V128_XOR,
+  BUILTIN_WORKGROUP_ID_X,
+  BUILTIN_WORKGROUP_ID_Y,
+  BUILTIN_WORKGROUP_ID_Z,
   BUILTIN_WORKGROUP_LOAD_F32,
   BUILTIN_WORKGROUP_STORE_F32,
 } from "../ir/types";
@@ -237,23 +249,47 @@ import {
   TERM_UNREACHABLE,
   TY_MIR_F32,
   TY_MIR_F32X4,
+  TY_MIR_F32X8,
   TY_MIR_F64,
   TY_MIR_F64X2,
+  TY_MIR_F64X4,
+  TY_MIR_I16X8,
   TY_MIR_I32,
   TY_MIR_I32X4,
+  TY_MIR_I32X8,
+  TY_MIR_I64X2,
+  TY_MIR_I8X16,
+  TY_MIR_U32X4,
   TY_MIR_VOID,
   VEC_ADD,
+  VEC_AND,
+  VEC_CMP_EQ,
+  VEC_CMP_GE,
+  VEC_CMP_GT,
+  VEC_CMP_LE,
+  VEC_CMP_LT,
+  VEC_CMP_NE,
   VEC_DIV,
   VEC_EXTRACT,
   VEC_FMA,
   VEC_HADD,
+  VEC_HMAX,
+  VEC_HMIN,
   VEC_LOAD_128,
+  VEC_LOAD_256,
   VEC_MASKED_LOAD,
   VEC_MASKED_STORE,
+  VEC_MAX,
+  VEC_MIN,
   VEC_MUL,
+  VEC_OR,
+  VEC_SELECT,
   VEC_SPLAT,
   VEC_STORE_128,
+  VEC_STORE_256,
   VEC_SUB,
+  VEC_XOR,
+  mirVecTyIs256,
   instIsVolatile,
   instOvfMode,
   OVF_TRAP,
@@ -315,6 +351,11 @@ function mirIsF64(mod: MirModule, ty: i32): bool {
   return ty >= 0 && ty < mod.tyCount && mod.tyKind[ty] == MIR_TY_F64;
 }
 
+function mirIsVec256(mod: MirModule, ty: i32): bool {
+  if (mirVecTyIs256(ty)) return true;
+  return ty >= 0 && ty < mod.tyCount && mod.tyKind[ty] == MIR_TY_VEC && mod.tyBits[ty] == 256;
+}
+
 function mirIsVec(mod: MirModule, ty: i32): bool {
   return ty >= 0 && ty < mod.tyCount && mod.tyKind[ty] == MIR_TY_VEC;
 }
@@ -336,7 +377,7 @@ function mirTypeByteSize(mod: MirModule, ty: i32): i32 {
   if (k == MIR_TY_BV) return 8 if mod.tyBits[ty] > 32 else 4;
   if (k == MIR_TY_F32) return 4;
   if (k == MIR_TY_F64) return 8;
-  if (k == MIR_TY_VEC) return 16;
+  if (k == MIR_TY_VEC) return 32 if (mirVecTyIs256(ty) || mod.tyBits[ty] == 256) else 16;
   return 4;
 }
 
@@ -598,6 +639,7 @@ class WasmMirFnCtx {
   allocFnIdx: i32;
   spillAllocFnIdx: i32;
   staticSlotCursor: i32*;
+  wgMemBase: i32;
   typeCall1Idx: i32;
   typeCallRangeIdx: i32;
   fnHasRetSlot: u8*;
@@ -605,7 +647,8 @@ class WasmMirFnCtx {
   usesShadowStack: bool;
 
   // Value / slot local mappings
-  valLocal: i32*;      // ValId -> WASM local index (-1 if none / promoted slot)
+  valLocal: i32*;      // ValId -> WASM local index (-1 if none / promoted slot); lo 128b for 256-bit vecs
+  valLocalHi: i32*;    // ValId -> WASM local index for hi 128b half of legalized 256-bit vecs
   slotPromoted: i32*;  // ValId -> WASM local index if STACK_SLOT promoted to scalar local, else -1
   locWts: i32*;
   locWtCap: i32;
@@ -623,6 +666,8 @@ class WasmMirFnCtx {
   scrF32: i32;
   scrF64: i32;
   scrV128: i32;
+  scrV128_2: i32;
+  scrV128_3: i32;
 
   // Tail-call & debug line-map state
   tailCallEnabled: bool;
@@ -675,6 +720,7 @@ class WasmMirFnCtx {
     allocFnIdx: i32,
     spillAllocFnIdx: i32,
     staticSlotCursor: i32*,
+    wgMemBase: i32,
     typeCall1Idx: i32,
     typeCallRangeIdx: i32,
     fnHasRetSlot: u8*,
@@ -700,15 +746,18 @@ class WasmMirFnCtx {
     this.allocFnIdx = allocFnIdx;
     this.spillAllocFnIdx = spillAllocFnIdx;
     this.staticSlotCursor = staticSlotCursor;
+    this.wgMemBase = wgMemBase;
     this.typeCall1Idx = typeCall1Idx;
     this.typeCallRangeIdx = typeCallRangeIdx;
     this.fnHasRetSlot = fnHasRetSlot;
     this.structToGcTypeIdx = structToGcTypeIdx;
     this.usesShadowStack = false;
     this.valLocal = scratchAlloc(((fn.valCount + 1) as usize) * 4) as i32*;
+    this.valLocalHi = scratchAlloc(((fn.valCount + 1) as usize) * 4) as i32*;
     this.slotPromoted = scratchAlloc(((fn.valCount + 1) as usize) * 4) as i32*;
     for (let i = 0; i <= fn.valCount; i += 1) {
       this.valLocal[i] = -1;
+      this.valLocalHi[i] = -1;
       this.slotPromoted[i] = -1;
     }
     this.locWts = 0 as i32*;
@@ -725,6 +774,8 @@ class WasmMirFnCtx {
     this.scrF32 = -1;
     this.scrF64 = -1;
     this.scrV128 = -1;
+    this.scrV128_2 = -1;
+    this.scrV128_3 = -1;
     this.tailCallEnabled = getWasmTailCall();
     this.emitLineMap = getEmitWasmNames();
     this.lastLine = -1;
@@ -1184,7 +1235,11 @@ class WasmMirFnCtx {
     this.usesShadowStack = hasOwnRetSlot || (!isClosureBox && usesCalleeOrLocalStack);
 
     // 2. Allocate WASM locals (params 0..paramCount-1 are implicit).
-    let locWtCap = vc + 36 + maxEdgeArgs * 5;
+    let needV256 = false;
+    for (let vi = 0; vi < vc; vi += 1) {
+      if (mirIsVec256(mod, fn.valTy[vi])) { needV256 = true; needV128 = true; break; }
+    }
+    let locWtCap = vc * (2 if needV256 else 1) + 40 + maxEdgeArgs * 7;
     this.locWtCap = locWtCap;
     this.locWts = scratchAlloc((locWtCap as usize) * 4) as i32*;
     this.extraLocCount = 0;
@@ -1205,6 +1260,9 @@ class WasmMirFnCtx {
         let pv = fn.argPool[bps + pi];
         if (pv >= 0 && pv < vc && this.valLocal[pv] < 0) {
           this.valLocal[pv] = this.allocLoc(this.valTypeCode(fn.valTy[pv]));
+          if (mirIsVec256(mod, fn.valTy[pv])) {
+            this.valLocalHi[pv] = this.allocLoc(WT_V128);
+          }
         }
       }
       let ii = fn.blkFirstInst[bi];
@@ -1217,6 +1275,9 @@ class WasmMirFnCtx {
             this.slotPromoted[dst] = this.allocLoc(this.valTypeCode(eTy));
           } else if (fn.valTy[dst] != TY_MIR_VOID && this.valLocal[dst] < 0) {
             this.valLocal[dst] = this.allocLoc(this.valTypeCode(fn.valTy[dst]));
+            if (mirIsVec256(mod, fn.valTy[dst])) {
+              this.valLocalHi[dst] = this.allocLoc(WT_V128);
+            }
           }
         }
         ii = fn.instNext[ii];
@@ -1233,7 +1294,11 @@ class WasmMirFnCtx {
     if (needScrI64_3) this.scrI64_3 = this.allocLoc(WT_I64);
     this.scrF32 = this.allocLoc(WT_F32);
     this.scrF64 = this.allocLoc(WT_F64);
-    if (needV128) this.scrV128 = this.allocLoc(WT_V128);
+    if (needV128) {
+      this.scrV128 = this.allocLoc(WT_V128);
+      this.scrV128_2 = this.allocLoc(WT_V128);
+      this.scrV128_3 = this.allocLoc(WT_V128);
+    }
 
     // Parallel copy temps (when any block has >1 block param).
     if (maxEdgeArgs > 1) {
@@ -1800,23 +1865,41 @@ class WasmMirFnCtx {
       let dst = fn.argPool[pStart];
       this.emitLoadVal(src);
       this.emitStoreVal(dst);
+      if (mirIsVec256(mod, fn.valTy[dst]) && this.valLocalHi[dst] >= 0) {
+        if (this.valLocalHi[src] >= 0) this.localGet(this.valLocalHi[src]);
+        else this.emitZeroV128();
+        this.localSet(this.valLocalHi[dst]);
+      }
       return;
     }
     // Parallel copy: stash all sources in typed temps first, then assign to destinations.
     let tmpLocs = scratchAlloc(((n + 1) as usize) * 4) as i32*;
+    let tmpLocsHi = scratchAlloc(((n + 1) as usize) * 4) as i32*;
     for (let i = 0; i < n; i += 1) {
       let src = fn.argPool[argStart + i];
       let dst = fn.argPool[pStart + i];
       let wtC = this.valTypeCode(fn.valTy[dst]);
       let tl = this.allocLoc(wtC) if wtC < 0 else (this.pCopyBase[this.wtBucket(wtC)] + i);
       tmpLocs[i] = tl;
+      tmpLocsHi[i] = -1;
       this.emitLoadVal(src);
       this.localSet(tl);
+      if (mirIsVec256(mod, fn.valTy[dst]) && this.valLocalHi[dst] >= 0) {
+        let th = this.allocLoc(WT_V128);
+        tmpLocsHi[i] = th;
+        if (this.valLocalHi[src] >= 0) this.localGet(this.valLocalHi[src]);
+        else this.emitZeroV128();
+        this.localSet(th);
+      }
     }
     for (let i = 0; i < n; i += 1) {
       let dst = fn.argPool[pStart + i];
       this.localGet(tmpLocs[i]);
       this.emitStoreVal(dst);
+      if (tmpLocsHi[i] >= 0 && this.valLocalHi[dst] >= 0) {
+        this.localGet(tmpLocsHi[i]);
+        this.localSet(this.valLocalHi[dst]);
+      }
     }
   }
 
@@ -1968,6 +2051,11 @@ class WasmMirFnCtx {
         if (ac >= 1) this.emitLoadVal(fn.argPool[ast]);
         else this.emitZero(ty);
         this.emitStoreVal(dst);
+        if (mirIsVec256(mod, ty) && this.valLocalHi[dst] >= 0) {
+          if (ac >= 1 && this.valLocalHi[fn.argPool[ast]] >= 0) this.localGet(this.valLocalHi[fn.argPool[ast]]);
+          else this.emitZeroV128();
+          this.localSet(this.valLocalHi[dst]);
+        }
         return;
       }
       case MIR_OP_SELECT:
@@ -2665,95 +2753,410 @@ class WasmMirFnCtx {
     }
   }
 
+  private emitZeroV128(): void {
+    this.b.writeByte(0xfd);
+    emitU32(this.b, 12);
+    for (let z = 0; z < 16; z += 1) this.b.writeByte(0);
+  }
+
+  private emitLoadVecHi(v: i32): void {
+    if (v >= 0 && v < this.fn.valCount && this.valLocalHi[v] >= 0) {
+      this.localGet(this.valLocalHi[v]);
+    } else {
+      this.emitZeroV128();
+    }
+  }
+
+  private emitStoreVecHi(v: i32): void {
+    if (v >= 0 && v < this.fn.valCount && this.valLocalHi[v] >= 0) {
+      this.localSet(this.valLocalHi[v]);
+    } else {
+      this.drop();
+    }
+  }
+
+  // Maps a 128-bit or 256-bit vector type to its 128-bit lane-equivalent type.
+  private halfVecTy(ty: i32): i32 {
+    if (ty == TY_MIR_F32X8) return TY_MIR_F32X4;
+    if (ty == TY_MIR_F64X4) return TY_MIR_F64X2;
+    if (ty == TY_MIR_I32X8) return TY_MIR_I32X4;
+    return ty;
+  }
+
+  // Emits a 128-bit binary vec op on the top two v128 stack values.
+  private emitVecBin128(hTy: i32, sub: i32): void {
+    let b = this.b;
+    if (sub == VEC_AND) { b.writeByte(0xfd); emitU32(b, 78); return; }
+    if (sub == VEC_OR) { b.writeByte(0xfd); emitU32(b, 80); return; }
+    if (sub == VEC_XOR) { b.writeByte(0xfd); emitU32(b, 81); return; }
+    if (sub == VEC_MUL && hTy == TY_MIR_I8X16) {
+      // Exact 8-bit wrapping lane multiply (WASM SIMD128 has no i8x16.mul).
+      this.localSet(this.scrV128_2); // b
+      this.localSet(this.scrV128);   // a
+      this.emitZeroV128();
+      this.localSet(this.scrV128_3); // res
+      for (let l = 0; l < 16; l += 1) {
+        this.localGet(this.scrV128_3);
+        this.localGet(this.scrV128);
+        b.writeByte(0xfd); emitU32(b, 21); b.writeByte(l); // i8x16.extract_lane_s
+        this.localGet(this.scrV128_2);
+        b.writeByte(0xfd); emitU32(b, 21); b.writeByte(l);
+        b.writeByte(0x6c); // i32.mul
+        b.writeByte(0xfd); emitU32(b, 23); b.writeByte(l); // i8x16.replace_lane
+        this.localSet(this.scrV128_3);
+      }
+      this.localGet(this.scrV128_3);
+      return;
+    }
+    if ((sub == VEC_MIN || sub == VEC_MAX) && hTy == TY_MIR_I64X2) {
+      // WASM SIMD128 has no i64x2.min/max_s: use lt_s/gt_s + v128.bitselect!
+      this.localSet(this.scrV128_2); // b
+      this.localSet(this.scrV128);   // a
+      this.localGet(this.scrV128);
+      this.localGet(this.scrV128_2);
+      this.localGet(this.scrV128);
+      this.localGet(this.scrV128_2);
+      b.writeByte(0xfd); emitU32(b, 217 if sub == VEC_MAX else 216); // gt_s / lt_s
+      b.writeByte(0xfd); emitU32(b, 82); // v128.bitselect
+      return;
+    }
+    let vop = 0;
+    if (hTy == TY_MIR_F32X4) {
+      if (sub == VEC_ADD) vop = 228;
+      else if (sub == VEC_SUB) vop = 229;
+      else if (sub == VEC_MUL) vop = 230;
+      else if (sub == VEC_DIV) vop = 231;
+      else if (sub == VEC_MIN) vop = 232;
+      else vop = 233;
+    } else if (hTy == TY_MIR_F64X2) {
+      if (sub == VEC_ADD) vop = 240;
+      else if (sub == VEC_SUB) vop = 241;
+      else if (sub == VEC_MUL) vop = 242;
+      else if (sub == VEC_DIV) vop = 243;
+      else if (sub == VEC_MIN) vop = 244;
+      else vop = 245;
+    } else if (hTy == TY_MIR_I8X16) {
+      if (sub == VEC_ADD) vop = 110;
+      else if (sub == VEC_SUB) vop = 113;
+      else if (sub == VEC_MIN) vop = 118;
+      else vop = 120;
+    } else if (hTy == TY_MIR_I16X8) {
+      if (sub == VEC_ADD) vop = 142;
+      else if (sub == VEC_SUB) vop = 145;
+      else if (sub == VEC_MUL) vop = 149;
+      else if (sub == VEC_MIN) vop = 150;
+      else vop = 152;
+    } else if (hTy == TY_MIR_I64X2) {
+      if (sub == VEC_ADD) vop = 206;
+      else if (sub == VEC_SUB) vop = 209;
+      else vop = 213; // i64x2.mul
+    } else if (hTy == TY_MIR_U32X4) {
+      if (sub == VEC_ADD) vop = 174;
+      else if (sub == VEC_SUB) vop = 177;
+      else if (sub == VEC_MUL) vop = 181;
+      else if (sub == VEC_MIN) vop = 183;
+      else vop = 185;
+    } else {
+      if (sub == VEC_ADD) vop = 174;
+      else if (sub == VEC_SUB) vop = 177;
+      else if (sub == VEC_MUL) vop = 181;
+      else if (sub == VEC_MIN) vop = 182;
+      else vop = 184;
+    }
+    b.writeByte(0xfd); emitU32(b, vop);
+  }
+
+  private emitVecCmp128(hTy: i32, sub: i32): void {
+    let b = this.b;
+    let cop = 0;
+    if (hTy == TY_MIR_F32X4) {
+      if (sub == VEC_CMP_EQ) cop = 65;
+      else if (sub == VEC_CMP_NE) cop = 66;
+      else if (sub == VEC_CMP_LT) cop = 67;
+      else if (sub == VEC_CMP_GT) cop = 68;
+      else if (sub == VEC_CMP_LE) cop = 69;
+      else cop = 70;
+    } else if (hTy == TY_MIR_F64X2) {
+      if (sub == VEC_CMP_EQ) cop = 71;
+      else if (sub == VEC_CMP_NE) cop = 72;
+      else if (sub == VEC_CMP_LT) cop = 73;
+      else if (sub == VEC_CMP_GT) cop = 74;
+      else if (sub == VEC_CMP_LE) cop = 75;
+      else cop = 76;
+    } else if (hTy == TY_MIR_I8X16) {
+      if (sub == VEC_CMP_EQ) cop = 35;
+      else if (sub == VEC_CMP_NE) cop = 36;
+      else if (sub == VEC_CMP_LT) cop = 37;
+      else if (sub == VEC_CMP_GT) cop = 39;
+      else if (sub == VEC_CMP_LE) cop = 41;
+      else cop = 43;
+    } else if (hTy == TY_MIR_I16X8) {
+      if (sub == VEC_CMP_EQ) cop = 45;
+      else if (sub == VEC_CMP_NE) cop = 46;
+      else if (sub == VEC_CMP_LT) cop = 47;
+      else if (sub == VEC_CMP_GT) cop = 49;
+      else if (sub == VEC_CMP_LE) cop = 51;
+      else cop = 53;
+    } else if (hTy == TY_MIR_I64X2) {
+      if (sub == VEC_CMP_EQ) cop = 214;
+      else if (sub == VEC_CMP_NE) cop = 215;
+      else if (sub == VEC_CMP_LT) cop = 216;
+      else if (sub == VEC_CMP_GT) cop = 217;
+      else if (sub == VEC_CMP_LE) cop = 218;
+      else cop = 219;
+    } else if (hTy == TY_MIR_U32X4) {
+      if (sub == VEC_CMP_EQ) cop = 55;
+      else if (sub == VEC_CMP_NE) cop = 56;
+      else if (sub == VEC_CMP_LT) cop = 58;
+      else if (sub == VEC_CMP_GT) cop = 60;
+      else if (sub == VEC_CMP_LE) cop = 62;
+      else cop = 64;
+    } else {
+      if (sub == VEC_CMP_EQ) cop = 55;
+      else if (sub == VEC_CMP_NE) cop = 56;
+      else if (sub == VEC_CMP_LT) cop = 57;
+      else if (sub == VEC_CMP_GT) cop = 59;
+      else if (sub == VEC_CMP_LE) cop = 61;
+      else cop = 63;
+    }
+    b.writeByte(0xfd); emitU32(b, cop);
+  }
+
+  private emitVecHRedFromScr128(hTy: i32, redOp: i32): void {
+    let b = this.b;
+    // Expects input v128 already in this.scrV128; leaves scalar on stack.
+    let binSub = VEC_ADD if redOp == VEC_HADD else (VEC_MIN if redOp == VEC_HMIN else VEC_MAX);
+    // Step 1: swap 64-bit halves and combine
+    this.localGet(this.scrV128);
+    this.localGet(this.scrV128);
+    this.localGet(this.scrV128);
+    b.writeByte(0xfd); emitU32(b, 13);
+    b.writeByte(8); b.writeByte(9); b.writeByte(10); b.writeByte(11);
+    b.writeByte(12); b.writeByte(13); b.writeByte(14); b.writeByte(15);
+    b.writeByte(0); b.writeByte(1); b.writeByte(2); b.writeByte(3);
+    b.writeByte(4); b.writeByte(5); b.writeByte(6); b.writeByte(7);
+    this.emitVecBin128(hTy, binSub);
+    if (hTy == TY_MIR_F64X2) {
+      b.writeByte(0xfd); emitU32(b, 33); b.writeByte(0);
+      return;
+    }
+    if (hTy == TY_MIR_I64X2) {
+      b.writeByte(0xfd); emitU32(b, 29); b.writeByte(0);
+      return;
+    }
+    this.localSet(this.scrV128);
+    // Step 2: swap 32-bit pairs and combine
+    this.localGet(this.scrV128);
+    this.localGet(this.scrV128);
+    this.localGet(this.scrV128);
+    b.writeByte(0xfd); emitU32(b, 13);
+    b.writeByte(4); b.writeByte(5); b.writeByte(6); b.writeByte(7);
+    b.writeByte(0); b.writeByte(1); b.writeByte(2); b.writeByte(3);
+    b.writeByte(12); b.writeByte(13); b.writeByte(14); b.writeByte(15);
+    b.writeByte(8); b.writeByte(9); b.writeByte(10); b.writeByte(11);
+    this.emitVecBin128(hTy, binSub);
+    if (hTy == TY_MIR_F32X4) {
+      b.writeByte(0xfd); emitU32(b, 31); b.writeByte(0);
+      return;
+    }
+    if (hTy == TY_MIR_I32X4 || hTy == TY_MIR_U32X4) {
+      b.writeByte(0xfd); emitU32(b, 27); b.writeByte(0);
+      return;
+    }
+    this.localSet(this.scrV128);
+    // Step 3: swap 16-bit pairs and combine
+    this.localGet(this.scrV128);
+    this.localGet(this.scrV128);
+    this.localGet(this.scrV128);
+    b.writeByte(0xfd); emitU32(b, 13);
+    b.writeByte(2); b.writeByte(3); b.writeByte(0); b.writeByte(1);
+    b.writeByte(6); b.writeByte(7); b.writeByte(4); b.writeByte(5);
+    b.writeByte(10); b.writeByte(11); b.writeByte(8); b.writeByte(9);
+    b.writeByte(14); b.writeByte(15); b.writeByte(12); b.writeByte(13);
+    this.emitVecBin128(hTy, binSub);
+    if (hTy == TY_MIR_I16X8) {
+      b.writeByte(0xfd); emitU32(b, 24); b.writeByte(0); // i16x8.extract_lane_s
+      return;
+    }
+    this.localSet(this.scrV128);
+    // Step 4 (i8x16): swap adjacent bytes and combine
+    this.localGet(this.scrV128);
+    this.localGet(this.scrV128);
+    this.localGet(this.scrV128);
+    b.writeByte(0xfd); emitU32(b, 13);
+    b.writeByte(1); b.writeByte(0); b.writeByte(3); b.writeByte(2);
+    b.writeByte(5); b.writeByte(4); b.writeByte(7); b.writeByte(6);
+    b.writeByte(9); b.writeByte(8); b.writeByte(11); b.writeByte(10);
+    b.writeByte(13); b.writeByte(12); b.writeByte(15); b.writeByte(14);
+    this.emitVecBin128(hTy, binSub);
+    b.writeByte(0xfd); emitU32(b, 21); b.writeByte(0); // i8x16.extract_lane_s
+  }
+
   private emitVecOp(sub: i32, ty: i32, dst: i32, ast: i32, ac: i32, imm: i64): void {
     let fn = this.fn;
     let b = this.b;
-    if (sub == VEC_LOAD_128 && ac >= 1) {
-      this.emitLoadVal(fn.argPool[ast]);
+    let mod = this.mod;
+    let is256 = mirIsVec256(mod, ty);
+    let hTy = this.halfVecTy(ty);
+
+    if ((sub == VEC_LOAD_128 || sub == VEC_LOAD_256) && ac >= 1) {
+      let ptrV = fn.argPool[ast];
+      this.emitLoadVal(ptrV);
       b.writeByte(0xfd); emitU32(b, 0); emitU32(b, 2); emitU32(b, 0);
       this.emitStoreVal(dst);
+      if (is256 || sub == VEC_LOAD_256) {
+        this.emitLoadVal(ptrV);
+        b.writeByte(0xfd); emitU32(b, 0); emitU32(b, 2); emitU32(b, 16);
+        this.emitStoreVecHi(dst);
+      }
       return;
     }
-    if (sub == VEC_STORE_128 && ac >= 2) {
-      this.emitLoadVal(fn.argPool[ast]);
-      this.emitLoadVal(fn.argPool[ast + 1]);
+    if ((sub == VEC_STORE_128 || sub == VEC_STORE_256) && ac >= 2) {
+      let ptrV = fn.argPool[ast];
+      let valV = fn.argPool[ast + 1];
+      this.emitLoadVal(ptrV);
+      this.emitLoadVal(valV);
       b.writeByte(0xfd); emitU32(b, 11); emitU32(b, 2); emitU32(b, 0);
+      if (sub == VEC_STORE_256 || mirIsVec256(mod, fn.valTy[valV])) {
+        this.emitLoadVal(ptrV);
+        this.emitLoadVecHi(valV);
+        b.writeByte(0xfd); emitU32(b, 11); emitU32(b, 2); emitU32(b, 16);
+      }
       return;
     }
     if (sub == VEC_SPLAT && ac >= 1) {
-      this.emitLoadVal(fn.argPool[ast]);
-      let spOp = 19 if ty == TY_MIR_F32X4 else (20 if ty == TY_MIR_F64X2 else 17);
+      let srcV = fn.argPool[ast];
+      let spOp = 17;
+      if (hTy == TY_MIR_F32X4) spOp = 19;
+      else if (hTy == TY_MIR_F64X2) spOp = 20;
+      else if (hTy == TY_MIR_I64X2) spOp = 18;
+      else if (hTy == TY_MIR_I16X8) spOp = 16;
+      else if (hTy == TY_MIR_I8X16) spOp = 15;
+      this.emitLoadVal(srcV);
       b.writeByte(0xfd); emitU32(b, spOp);
-      this.emitStoreVal(dst);
+      if (is256) {
+        this.localTee(this.scrV128);
+        this.emitStoreVal(dst);
+        this.localGet(this.scrV128);
+        this.emitStoreVecHi(dst);
+      } else {
+        this.emitStoreVal(dst);
+      }
       return;
     }
-    if ((sub == VEC_ADD || sub == VEC_SUB || sub == VEC_MUL || sub == VEC_DIV) && ac >= 2) {
-      this.emitLoadVal(fn.argPool[ast]);
-      this.emitLoadVal(fn.argPool[ast + 1]);
-      let vop = 0;
-      if (ty == TY_MIR_F32X4) {
-        if (sub == VEC_ADD) vop = 228;
-        else if (sub == VEC_SUB) vop = 229;
-        else if (sub == VEC_MUL) vop = 230;
-        else vop = 231;
-      } else if (ty == TY_MIR_F64X2) {
-        if (sub == VEC_ADD) vop = 240;
-        else if (sub == VEC_SUB) vop = 241;
-        else if (sub == VEC_MUL) vop = 242;
-        else vop = 243;
-      } else {
-        if (sub == VEC_ADD) vop = 174;
-        else if (sub == VEC_SUB) vop = 177;
-        else vop = 181;
-      }
-      b.writeByte(0xfd); emitU32(b, vop);
+    if (
+      (sub == VEC_ADD || sub == VEC_SUB || sub == VEC_MUL || sub == VEC_DIV ||
+       sub == VEC_MIN || sub == VEC_MAX || sub == VEC_AND || sub == VEC_OR || sub == VEC_XOR) &&
+      ac >= 2
+    ) {
+      let aV = fn.argPool[ast];
+      let bV = fn.argPool[ast + 1];
+      this.emitLoadVal(aV);
+      this.emitLoadVal(bV);
+      this.emitVecBin128(hTy, sub);
       this.emitStoreVal(dst);
+      if (is256) {
+        this.emitLoadVecHi(aV);
+        this.emitLoadVecHi(bV);
+        this.emitVecBin128(hTy, sub);
+        this.emitStoreVecHi(dst);
+      }
       return;
     }
     if (sub == VEC_FMA && ac >= 3) {
-      this.emitLoadVal(fn.argPool[ast]);
-      this.emitLoadVal(fn.argPool[ast + 1]);
-      let mulOp = 230 if ty == TY_MIR_F32X4 else 242;
-      let addOp = 228 if ty == TY_MIR_F32X4 else 240;
+      let aV = fn.argPool[ast];
+      let bV = fn.argPool[ast + 1];
+      let cV = fn.argPool[ast + 2];
+      let mulOp = 230 if hTy == TY_MIR_F32X4 else 242;
+      let addOp = 228 if hTy == TY_MIR_F32X4 else 240;
+      this.emitLoadVal(aV);
+      this.emitLoadVal(bV);
       b.writeByte(0xfd); emitU32(b, mulOp);
-      this.emitLoadVal(fn.argPool[ast + 2]);
+      this.emitLoadVal(cV);
       b.writeByte(0xfd); emitU32(b, addOp);
       this.emitStoreVal(dst);
+      if (is256) {
+        this.emitLoadVecHi(aV);
+        this.emitLoadVecHi(bV);
+        b.writeByte(0xfd); emitU32(b, mulOp);
+        this.emitLoadVecHi(cV);
+        b.writeByte(0xfd); emitU32(b, addOp);
+        this.emitStoreVecHi(dst);
+      }
       return;
     }
-    if (sub == VEC_HADD && ac >= 1) {
+    if (sub >= VEC_CMP_LT && sub <= VEC_CMP_NE && ac >= 2) {
+      let aV = fn.argPool[ast];
+      let bV = fn.argPool[ast + 1];
+      let srcTy = fn.valTy[aV];
+      let cmp256 = mirIsVec256(mod, srcTy) || is256;
+      let chTy = this.halfVecTy(srcTy);
+      this.emitLoadVal(aV);
+      this.emitLoadVal(bV);
+      this.emitVecCmp128(chTy, sub);
+      this.emitStoreVal(dst);
+      if (cmp256) {
+        this.emitLoadVecHi(aV);
+        this.emitLoadVecHi(bV);
+        this.emitVecCmp128(chTy, sub);
+        this.emitStoreVecHi(dst);
+      }
+      return;
+    }
+    if (sub == VEC_SELECT && ac >= 3) {
+      let mV = fn.argPool[ast];
+      let tV = fn.argPool[ast + 1];
+      let fV = fn.argPool[ast + 2];
+      // WASM v128.bitselect stack order: [trueVal, falseVal, mask]
+      this.emitLoadVal(tV);
+      this.emitLoadVal(fV);
+      this.emitLoadVal(mV);
+      b.writeByte(0xfd); emitU32(b, 82);
+      this.emitStoreVal(dst);
+      if (is256) {
+        this.emitLoadVecHi(tV);
+        this.emitLoadVecHi(fV);
+        this.emitLoadVecHi(mV);
+        b.writeByte(0xfd); emitU32(b, 82);
+        this.emitStoreVecHi(dst);
+      }
+      return;
+    }
+    if ((sub == VEC_HADD || sub == VEC_HMIN || sub == VEC_HMAX) && ac >= 1) {
       let srcV = fn.argPool[ast];
       let vTy = fn.valTy[srcV];
-      if (vTy == TY_MIR_F64X2) {
-        this.emitLoadVal(srcV); b.writeByte(0xfd); emitU32(b, 33); b.writeByte(0);
-        this.emitLoadVal(srcV); b.writeByte(0xfd); emitU32(b, 33); b.writeByte(1);
-        b.writeByte(0xa0); // f64.add
-      } else if (vTy == TY_MIR_F32X4) {
-        this.emitLoadVal(srcV); b.writeByte(0xfd); emitU32(b, 31); b.writeByte(0);
-        this.emitLoadVal(srcV); b.writeByte(0xfd); emitU32(b, 31); b.writeByte(1);
-        b.writeByte(0x92); // f32.add
-        this.emitLoadVal(srcV); b.writeByte(0xfd); emitU32(b, 31); b.writeByte(2);
-        b.writeByte(0x92);
-        this.emitLoadVal(srcV); b.writeByte(0xfd); emitU32(b, 31); b.writeByte(3);
-        b.writeByte(0x92);
-      } else {
-        this.emitLoadVal(srcV); b.writeByte(0xfd); emitU32(b, 27); b.writeByte(0);
-        this.emitLoadVal(srcV); b.writeByte(0xfd); emitU32(b, 27); b.writeByte(1);
-        b.writeByte(0x6a); // i32.add
-        this.emitLoadVal(srcV); b.writeByte(0xfd); emitU32(b, 27); b.writeByte(2);
-        b.writeByte(0x6a);
-        this.emitLoadVal(srcV); b.writeByte(0xfd); emitU32(b, 27); b.writeByte(3);
-        b.writeByte(0x6a);
+      let vhTy = this.halfVecTy(vTy);
+      let binSub = VEC_ADD if sub == VEC_HADD else (VEC_MIN if sub == VEC_HMIN else VEC_MAX);
+      this.emitLoadVal(srcV);
+      if (mirIsVec256(mod, vTy)) {
+        this.emitLoadVecHi(srcV);
+        this.emitVecBin128(vhTy, binSub);
       }
+      this.localSet(this.scrV128);
+      this.emitVecHRedFromScr128(vhTy, sub);
       this.emitStoreVal(dst);
       return;
     }
     if (sub == VEC_EXTRACT && ac >= 1) {
       let srcV = fn.argPool[ast];
       let vTy = fn.valTy[srcV];
-      let lane = (imm as i32) & (1 if vTy == TY_MIR_F64X2 else 3);
-      let exOp = 33 if vTy == TY_MIR_F64X2 else (31 if vTy == TY_MIR_F32X4 else 27);
-      this.emitLoadVal(srcV);
+      let isSrc256 = mirIsVec256(mod, vTy);
+      let vhTy = this.halfVecTy(vTy);
+      let halfLanes = 16 if vhTy == TY_MIR_I8X16 else (8 if vhTy == TY_MIR_I16X8 else (2 if (vhTy == TY_MIR_F64X2 || vhTy == TY_MIR_I64X2) else 4));
+      let totalLanes = halfLanes * (2 if isSrc256 else 1);
+      let lane = (imm as i32) & (totalLanes - 1);
+      let exOp = 27;
+      if (vhTy == TY_MIR_F64X2) exOp = 33;
+      else if (vhTy == TY_MIR_F32X4) exOp = 31;
+      else if (vhTy == TY_MIR_I64X2) exOp = 29;
+      else if (vhTy == TY_MIR_I16X8) exOp = 24;
+      else if (vhTy == TY_MIR_I8X16) exOp = 21;
+      if (isSrc256 && lane >= halfLanes) {
+        this.emitLoadVecHi(srcV);
+        lane = lane - halfLanes;
+      } else {
+        this.emitLoadVal(srcV);
+      }
       b.writeByte(0xfd); emitU32(b, exOp); b.writeByte(lane);
       this.emitStoreVal(dst);
       return;
@@ -2761,28 +3164,38 @@ class WasmMirFnCtx {
     if (sub == VEC_MASKED_LOAD && ac >= 2) {
       let ptrV = fn.argPool[ast];
       let cntV = fn.argPool[ast + 1];
-      let lanes = 2 if ty == TY_MIR_F64X2 else 4;
-      let esz = 8 if ty == TY_MIR_F64X2 else 4;
-      let repOp = 34 if ty == TY_MIR_F64X2 else (32 if ty == TY_MIR_F32X4 else 28);
-      let ldOp = 0x2b if ty == TY_MIR_F64X2 else (0x2a if ty == TY_MIR_F32X4 else 0x28);
-      let ldAl = 3 if ty == TY_MIR_F64X2 else 2;
-      b.writeByte(0xfd); emitU32(b, 12);
-      for (let z = 0; z < 16; z += 1) b.writeByte(0);
-      this.localSet(this.scrV128);
-      for (let l = 0; l < lanes; l += 1) {
-        this.emitLoadVal(cntV);
-        this.i32Const(l);
-        b.writeByte(0x4a); // i32.gt_s
-        b.writeByte(0x04); b.writeByte(0x40);
-        this.localGet(this.scrV128);
-        this.emitLoadVal(ptrV);
-        b.writeByte(ldOp); emitU32(b, ldAl); emitU32(b, l * esz);
-        b.writeByte(0xfd); emitU32(b, repOp); b.writeByte(l);
+      let is64 = hTy == TY_MIR_F64X2 || hTy == TY_MIR_I64X2;
+      let esz = 1 if hTy == TY_MIR_I8X16 else (2 if hTy == TY_MIR_I16X8 else (8 if is64 else 4));
+      let halfLanes = 16 / esz;
+      let repOp = 28;
+      let ldOp = 0x28;
+      let ldAl = 2;
+      if (hTy == TY_MIR_F64X2) { repOp = 34; ldOp = 0x2b; ldAl = 3; }
+      else if (hTy == TY_MIR_F32X4) { repOp = 32; ldOp = 0x2a; ldAl = 2; }
+      else if (hTy == TY_MIR_I64X2) { repOp = 30; ldOp = 0x29; ldAl = 3; }
+      else if (hTy == TY_MIR_I16X8) { repOp = 26; ldOp = 0x2e; ldAl = 1; }
+      else if (hTy == TY_MIR_I8X16) { repOp = 23; ldOp = 0x2c; ldAl = 0; }
+      let halves = 2 if is256 else 1;
+      for (let h = 0; h < halves; h += 1) {
+        this.emitZeroV128();
         this.localSet(this.scrV128);
-        b.writeByte(0x0b);
+        for (let l = 0; l < halfLanes; l += 1) {
+          let gl = h * halfLanes + l;
+          this.emitLoadVal(cntV);
+          this.i32Const(gl);
+          b.writeByte(0x4a); // i32.gt_s
+          b.writeByte(0x04); b.writeByte(0x40);
+          this.localGet(this.scrV128);
+          this.emitLoadVal(ptrV);
+          b.writeByte(ldOp); emitU32(b, ldAl); emitU32(b, gl * esz);
+          b.writeByte(0xfd); emitU32(b, repOp); b.writeByte(l);
+          this.localSet(this.scrV128);
+          b.writeByte(0x0b);
+        }
+        this.localGet(this.scrV128);
+        if (h == 0) this.emitStoreVal(dst);
+        else this.emitStoreVecHi(dst);
       }
-      this.localGet(this.scrV128);
-      this.emitStoreVal(dst);
       return;
     }
     if (sub == VEC_MASKED_STORE && ac >= 3) {
@@ -2790,27 +3203,44 @@ class WasmMirFnCtx {
       let vecV = fn.argPool[ast + 1];
       let cntV = fn.argPool[ast + 2];
       let vTy = fn.valTy[vecV];
-      let lanes = 2 if vTy == TY_MIR_F64X2 else 4;
-      let esz = 8 if vTy == TY_MIR_F64X2 else 4;
-      let exOp = 33 if vTy == TY_MIR_F64X2 else (31 if vTy == TY_MIR_F32X4 else 27);
-      let stOp = 0x39 if vTy == TY_MIR_F64X2 else (0x38 if vTy == TY_MIR_F32X4 else 0x36);
-      let stAl = 3 if vTy == TY_MIR_F64X2 else 2;
-      for (let l = 0; l < lanes; l += 1) {
-        this.emitLoadVal(cntV);
-        this.i32Const(l);
-        b.writeByte(0x4a); // i32.gt_s
-        b.writeByte(0x04); b.writeByte(0x40);
-        this.emitLoadVal(ptrV);
-        this.emitLoadVal(vecV);
-        b.writeByte(0xfd); emitU32(b, exOp); b.writeByte(l);
-        b.writeByte(stOp); emitU32(b, stAl); emitU32(b, l * esz);
-        b.writeByte(0x0b);
+      let isV256 = mirIsVec256(mod, vTy);
+      let vhTy = this.halfVecTy(vTy);
+      let is64 = vhTy == TY_MIR_F64X2 || vhTy == TY_MIR_I64X2;
+      let esz = 1 if vhTy == TY_MIR_I8X16 else (2 if vhTy == TY_MIR_I16X8 else (8 if is64 else 4));
+      let halfLanes = 16 / esz;
+      let exOp = 27;
+      let stOp = 0x36;
+      let stAl = 2;
+      if (vhTy == TY_MIR_F64X2) { exOp = 33; stOp = 0x39; stAl = 3; }
+      else if (vhTy == TY_MIR_F32X4) { exOp = 31; stOp = 0x38; stAl = 2; }
+      else if (vhTy == TY_MIR_I64X2) { exOp = 29; stOp = 0x37; stAl = 3; }
+      else if (vhTy == TY_MIR_I16X8) { exOp = 24; stOp = 0x3b; stAl = 1; }
+      else if (vhTy == TY_MIR_I8X16) { exOp = 21; stOp = 0x3a; stAl = 0; }
+      let halves = 2 if isV256 else 1;
+      for (let h = 0; h < halves; h += 1) {
+        for (let l = 0; l < halfLanes; l += 1) {
+          let gl = h * halfLanes + l;
+          this.emitLoadVal(cntV);
+          this.i32Const(gl);
+          b.writeByte(0x4a); // i32.gt_s
+          b.writeByte(0x04); b.writeByte(0x40);
+          this.emitLoadVal(ptrV);
+          if (h == 0) this.emitLoadVal(vecV);
+          else this.emitLoadVecHi(vecV);
+          b.writeByte(0xfd); emitU32(b, exOp); b.writeByte(l);
+          b.writeByte(stOp); emitU32(b, stAl); emitU32(b, gl * esz);
+          b.writeByte(0x0b);
+        }
       }
       return;
     }
     if (dst >= 0 && ty != TY_MIR_VOID) {
       this.emitZero(ty);
       this.emitStoreVal(dst);
+      if (is256) {
+        this.emitZeroV128();
+        this.emitStoreVecHi(dst);
+      }
     }
   }
 
@@ -3194,10 +3624,57 @@ class WasmMirFnCtx {
       }
       return;
     }
+    if (id == BUILTIN_WORKGROUP_STORE_F32 && ac >= 2 && this.wgMemBase > 0) {
+      // __wg_f32[idx & 1023] = val
+      this.i32Const(this.wgMemBase);
+      this.emitLoadVal(fn.argPool[ast]);
+      this.i32Const(1023);
+      b.writeByte(0x71); // i32.and
+      this.i32Const(2);
+      b.writeByte(0x74); // i32.shl (*4)
+      b.writeByte(0x6a); // i32.add
+      this.emitLoadVal(fn.argPool[ast + 1]);
+      b.writeByte(0x38); emitU32(b, 2); emitU32(b, 0); // f32.store align=4 offset=0
+      return;
+    }
+    if (id == BUILTIN_WORKGROUP_LOAD_F32 && ac >= 1 && this.wgMemBase > 0) {
+      if (dst >= 0 && ty != TY_MIR_VOID) {
+        this.i32Const(this.wgMemBase);
+        this.emitLoadVal(fn.argPool[ast]);
+        this.i32Const(1023);
+        b.writeByte(0x71); // i32.and
+        this.i32Const(2);
+        b.writeByte(0x74); // i32.shl (*4)
+        b.writeByte(0x6a); // i32.add
+        b.writeByte(0x2a); emitU32(b, 2); emitU32(b, 0); // f32.load align=4 offset=0
+        this.emitStoreVal(dst);
+      }
+      return;
+    }
+    if (
+      id == BUILTIN_NUM_WORKGROUPS_X ||
+      id == BUILTIN_NUM_WORKGROUPS_Y ||
+      id == BUILTIN_NUM_WORKGROUPS_Z ||
+      id == BUILTIN_SUBGROUP_SIZE
+    ) {
+      if (dst >= 0 && ty != TY_MIR_VOID) {
+        this.i32Const(1);
+        this.emitStoreVal(dst);
+      }
+      return;
+    }
     if (
       id == BUILTIN_THREAD_ID_X ||
       id == BUILTIN_THREAD_ID_Y ||
       id == BUILTIN_THREAD_ID_Z ||
+      id == BUILTIN_LOCAL_ID_X ||
+      id == BUILTIN_LOCAL_ID_Y ||
+      id == BUILTIN_LOCAL_ID_Z ||
+      id == BUILTIN_WORKGROUP_ID_X ||
+      id == BUILTIN_WORKGROUP_ID_Y ||
+      id == BUILTIN_WORKGROUP_ID_Z ||
+      id == BUILTIN_SUBGROUP_ID ||
+      id == BUILTIN_SUBGROUP_INVOCATION_ID ||
       id == BUILTIN_SUBGROUP_BALLOT ||
       id == BUILTIN_TARGET_MODE ||
       id == BUILTIN_INB ||
@@ -3523,20 +4000,29 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
   let staticDataCursor = (mod.dataLen + 7) & ~7;
   if (staticDataCursor < 1024) staticDataCursor = 1024;
   let staticSlotStart = staticDataCursor;
+  let wgMemBase = 0;
   for (let i = 0; i < fnCount; i += 1) {
     let f = mod.getFunc(i);
     if (f.linkage == LINK_IMPORT) continue;
     for (let bi = 0; bi < f.blkCount; bi += 1) {
       let ii = f.blkFirstInst[bi];
       while (ii >= 0) {
-        if ((f.instOp[ii] as i32) == MIR_OP_STACK_SLOT && f.instImm64[ii] == (4 as i64)) {
+        let op = f.instOp[ii] as i32;
+        if (op == MIR_OP_STACK_SLOT && f.instImm64[ii] == (4 as i64)) {
           let sz = f.instExtra[ii] if f.instExtra[ii] > 0 else 8;
           let al = (sz + 7) & ~7;
           staticDataCursor += al;
+        } else if (op == MIR_OP_BUILTIN && (f.instExtra[ii] == BUILTIN_WORKGROUP_LOAD_F32 || f.instExtra[ii] == BUILTIN_WORKGROUP_STORE_F32)) {
+          wgMemBase = 1;
         }
         ii = f.instNext[ii];
       }
     }
+  }
+  if (wgMemBase != 0) {
+    staticDataCursor = (staticDataCursor + 15) & ~15;
+    wgMemBase = staticDataCursor;
+    staticDataCursor += 4096; // 1024 * f32 workgroup shared fallback buffer (zero-init linear memory)
   }
   let staticSlotCursor = scratchAllocPool(1, 4) as i32*;
   staticSlotCursor[0] = staticSlotStart;
@@ -3710,6 +4196,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
         fnAllocIdx,
         fnSpillAllocIdx,
         staticSlotCursor,
+        wgMemBase,
         typeCall1Idx,
         typeCallRangeIdx,
         fnHasRetSlot,

@@ -4,6 +4,7 @@ import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { MirModule } from "../../ir/mir";
 import { computeFuncCanonicalHash } from "../../ir/mir-builder";
 import { mirAnalyzeFunc } from "../../ir/mir-cfg";
+import { CC_KERNEL } from "../../ir/mir-types";
 import { verifyMir } from "../../ir/mir-verify";
 import { mirRunFuncDce } from "./mir-dce";
 import { mirRunGvn } from "./mir-gvn";
@@ -12,7 +13,41 @@ import { mirRunLicm } from "./mir-licm";
 import { mirRunMem2Reg } from "./mir-mem2reg";
 import { mirRunSccp } from "./mir-sccp";
 import { mirRunSroa } from "./mir-sroa";
-import { mirRunVectorize } from "./mir-vectorize";
+import { isVecFastMath, mirRunVectorize, setVecFastMath } from "./mir-vectorize";
+
+export function setFastMath(enabled: bool): void {
+  setVecFastMath(enabled);
+}
+
+export function isFastMath(): bool {
+  return isVecFastMath();
+}
+
+let gMirOptSplicedMask: u8* = 0 as u8*;
+let gMirOptSplicedCount: i32 = 0;
+let gMirOptSkipPreOpt: bool = false;
+let gMirOptSkippedCount: i32 = 0;
+let gMirOptRanCount: i32 = 0;
+
+export function setMirOptSplicedMask(mask: u8*, count: i32, preOptimized: bool): void {
+  gMirOptSplicedMask = mask;
+  gMirOptSplicedCount = count;
+  gMirOptSkipPreOpt = preOptimized;
+}
+
+export function clearMirOptSplicedMask(): void {
+  gMirOptSplicedMask = 0 as u8*;
+  gMirOptSplicedCount = 0;
+  gMirOptSkipPreOpt = false;
+}
+
+export function getMirOptSkippedCount(): i32 {
+  return gMirOptSkippedCount;
+}
+
+export function getMirOptRanCount(): i32 {
+  return gMirOptRanCount;
+}
 
 function verifyPass(mod: MirModule, passName: u8*, errOut: ByteBuffer?): bool {
   if (verifyMir(mod, errOut) > 0) {
@@ -33,11 +68,24 @@ export function optimizeMir(
   verifyEachPass: bool,
   errOut: ByteBuffer?
 ): i32 {
+  gMirOptSkippedCount = 0;
+  gMirOptRanCount = 0;
   if (level <= 0) return 0;
 
   for (let i = 0; i < mod.fnCount; i += 1) {
     let fn = mod.getFunc(i);
     if (fn.blkCount <= 0) continue;
+    if (
+      gMirOptSkipPreOpt &&
+      (gMirOptSplicedMask as usize) != 0 &&
+      i >= 0 &&
+      i < gMirOptSplicedCount &&
+      gMirOptSplicedMask[i] != 0u8
+    ) {
+      gMirOptSkippedCount += 1;
+      continue;
+    }
+    gMirOptRanCount += 1;
 
     mirRunSroa(mod, fn);
     if (verifyEachPass && !verifyPass(mod, "sroa" as u8*, errOut)) return 1;
@@ -66,7 +114,7 @@ export function optimizeMir(
     if (verifyEachPass && !verifyPass(mod, "sccp2" as u8*, errOut)) return 1;
     mirRunGvn(mod, fn);
     if (verifyEachPass && !verifyPass(mod, "gvn2" as u8*, errOut)) return 1;
-    if (level >= 2) {
+    if (level >= 2 && fn.cc != CC_KERNEL) {
       mirRunVectorize(mod, fn);
       if (verifyEachPass && !verifyPass(mod, "vectorize" as u8*, errOut)) return 1;
     }

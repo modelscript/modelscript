@@ -4,10 +4,14 @@
 // linear resource balance, and constant-time security invariants.
 import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
+import { exit } from "@modelscript/std/sys/bootstrap/sys";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { diagError, diagFlushStructured } from "../../diag";
 import { MirFunc, MirModule } from "../../ir/mir";
 import { MirBuilder } from "../../ir/mir-builder";
 import { mirAnalyzeFunc } from "../../ir/mir-cfg";
 import {
+  CC_KERNEL,
   MIR_OP_CALL,
   MIR_OP_LINEAR_CONSUME,
   MIR_OP_LINEAR_MAKE,
@@ -23,6 +27,7 @@ import {
   VF_LINEAR,
 } from "../../ir/mir-types";
 import { mirComputeAllBlockUseCounts, mirInitValMap, mirReplaceAllUses, mirUnlinkInst } from "./mir-opt-util";
+import { mirVerifyUniformityPostInline } from "./mir-uniformity";
 
 @alloc(ManualScratch)
 export function mirRunTailRecToLoop(mod: MirModule, fn: MirFunc): i32 {
@@ -663,5 +668,14 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
     mirReplaceAllUses(fn, fullMap);
   }
   scratchReset(scMark);
+  if (inlined > 0 && fn.cc == CC_KERNEL) {
+    let unifErr = new ByteBuffer(256);
+    if (mirVerifyUniformityPostInline(mod, fn, unifErr) > 0) {
+      unifErr.writeByte(0);
+      diagError(unifErr.data as u8*);
+      diagFlushStructured();
+      exit(2);
+    }
+  }
   return inlined;
 }
