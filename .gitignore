@@ -14,6 +14,7 @@ prebuilds/
 coverage/
 ctrf/
 .cache/
+.msc-cache/
 .lake/
 .nx/
 graph.json
