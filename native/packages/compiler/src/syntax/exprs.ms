@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
-import { alloc, scratchAlloc, scratchMark, scratchMarkPool, scratchReset, scratchResetPool } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
-import { String } from "@modelscript/std/text/string";
-import { AstNode, DECL_FLAG_ASYNC, NodeKind, appendChild, newNode } from "../ir/ast";
+import { AstNode, CAST_FLAG_SAFE, CAST_FLAG_USER, DECL_FLAG_ASYNC, INDEX_FLAG_USER, NodeKind, appendChild, newNode } from "../ir/ast";
 import { cloneAstTree } from "../ir/clone";
 import { diagErrorAtFileId } from "../diag";
 import { CstArena, CstNode } from "../parse/cst";
-import { aotGlrLastArena, ensureAotTablesLoaded, parseWithAotPool1, releaseAotGlrArena, setAotGlrLastArena } from "../parse/driver";
 import {
   TK_AMP,
   TK_AMPEQ,
@@ -48,16 +46,29 @@ import {
   TK_STAREQ,
   TK_TILDE,
 } from "../parse/tokens";
-import { LEX_FLOAT, LEX_IDENT, LEX_INT, LEX_STR, LEX_TEMPLATE } from "../parse/lexer";
+import { LEX_FLOAT, LEX_IDENT, LEX_INT, LEX_STR } from "../parse/lexer";
 import {
+  CST_F_BODY,
+  CST_F_CONDITION,
+  CST_F_ELSE_BRANCH,
+  CST_F_EXPR,
+  CST_F_GUARD,
+  CST_F_HEAD,
+  CST_F_MID,
+  CST_F_OP,
+  CST_F_PATTERN,
+  CST_F_SCRUTINEE,
+  CST_F_TAIL,
+  CST_F_TEXT,
+  CST_F_THEN_BRANCH,
   CST_R_ARG,
   CST_R_ARG_LIST,
+  CST_R_ARITH_EXPR,
   CST_R_ARRAY_LIT,
   CST_R_ASSIGN_EXPR,
   CST_R_ASSIGN_OP,
   CST_R_AWAIT_EXPR,
   CST_R_BIN_EXPR,
-  CST_R_BIN_OP,
   CST_R_BLOCK,
   CST_R_CATCH_EXPR,
   CST_R_COMP_CLAUSE,
@@ -66,6 +77,7 @@ import {
   CST_R_DO_EXPR,
   CST_R_EXPR,
   CST_R_EXPR_BLOCK,
+  CST_R_GENERIC_CALL,
   CST_R_INDEX_ARGS,
   CST_R_LAMBDA_EXPR,
   CST_R_LAMBDA_PARAM,
@@ -91,6 +103,7 @@ import {
   CST_R_STMT,
   CST_R_STMT_EXPR,
   CST_R_SWITCH_EXPR,
+  CST_R_TEMPLATE_LIT,
   CST_R_TYPE_ARG,
   CST_R_TYPE_REF,
   CST_R_UNARY_EXPR,
@@ -119,95 +132,19 @@ function compoundBinOpCst(aOp: i32): i32 {
 }
 
 
-function findFirstExprCst(arena: CstArena, nodeId: i32, depth: i32): i32 {
-  if (nodeId < 0 || depth > 64) return -1;
-  let n = arena.nodePtr(nodeId) as CstNode;
-  if (n.kind == CST_R_EXPR) return nodeId;
-  let ch = n.firstChild;
-  while (ch >= 0) {
-    let found = findFirstExprCst(arena, ch, depth + 1);
-    if (found >= 0) return found;
-    ch = (arena.nodePtr(ch) as CstNode).nextSibling;
-  }
-  return -1;
-}
-
-function skipNestedTemplateInExpr(innerPtr: usize, innerLen: i32, start: i32): i32 {
-  let b = innerPtr as u8*;
-  let i = start + 1;
-  while (i < innerLen) {
-    let sc = b[i] as i32;
-    if (sc == '\\' && i + 1 < innerLen) {
-      i += 2;
-      continue;
-    }
-    if (sc == '`') {
-      return i + 1;
-    }
-    if (sc == '$' && i + 1 < innerLen && (b[i + 1] as i32) == '{') {
-      i += 2;
-      let bd = 1;
-      while (i < innerLen && bd > 0) {
-        let ic = b[i] as i32;
-        if (ic == '/' && i + 1 < innerLen && (b[i + 1] as i32) == '/') {
-          i += 2;
-          while (i < innerLen && (b[i] as i32) != '\n') i += 1;
-          continue;
-        }
-        if (ic == '/' && i + 1 < innerLen && (b[i + 1] as i32) == '*') {
-          i += 2;
-          while (i + 1 < innerLen && !((b[i] as i32) == '*' && (b[i + 1] as i32) == '/')) i += 1;
-          if (i + 1 < innerLen) i += 2;
-          else i = innerLen;
-          continue;
-        }
-        if (ic == '"') {
-          i += 1;
-          while (i < innerLen && (b[i] as i32) != '"') {
-            if ((b[i] as i32) == '\\' && i + 1 < innerLen) i += 2;
-            else i += 1;
-          }
-          if (i < innerLen) i += 1;
-          continue;
-        }
-        if (ic == '\'') {
-          i += 1;
-          if (i < innerLen && (b[i] as i32) == '\\' && i + 1 < innerLen) i += 2;
-          else if (i < innerLen) i += 1;
-          if (i < innerLen && (b[i] as i32) == '\'') i += 1;
-          continue;
-        }
-        if (ic == '`') {
-          i = skipNestedTemplateInExpr(innerPtr, innerLen, i);
-          continue;
-        }
-        if (ic == '{') bd += 1;
-        else if (ic == '}') bd -= 1;
-        i += 1;
-      }
-      continue;
-    }
-    i += 1;
-  }
-  return innerLen;
-}
-
 export extend CstLoweringContext {
   @alloc(ManualScratch)
-  lowerTemplateLitCst(tokId: i32): AstNode {
+  decodeTemplateChunk(tokId: i32, stripHead: i32, stripTail: i32, outLen: i32*): usize {
     let tn = this.node(tokId);
     let rawLen = tn.end - tn.start;
     let rawPtr = this.srcPtr + (tn.start as usize);
-    let innerPtr = rawPtr + 1 if rawLen >= 2 else rawPtr;
-    let innerLen = rawLen - 2 if rawLen >= 2 else 0;
-
-    let tpl = newNode(NodeKind.Template, 1, 1);
-    this.setNodeSpan(tpl, tokId);
+    let innerLen = rawLen - stripHead - stripTail;
+    if (innerLen < 0) innerLen = 0;
+    let innerPtr = rawPtr + (stripHead as usize);
 
     let scMark = scratchMark();
     let chunkBuf = scratchAlloc((innerLen + 1) as usize) as u8*;
     let chunkLen = 0;
-    let hasInterp = false;
     let i = 0;
     while (i < innerLen) {
       let ch = (innerPtr as u8*)[i] as i32;
@@ -232,154 +169,59 @@ export extend CstLoweringContext {
         i += 2;
         continue;
       }
-      if (ch == '$' && i + 1 < innerLen && ((innerPtr as u8*)[i + 1] as i32) == '{') {
-        hasInterp = true;
-        if (chunkLen > 0) {
-          let litCopy = alloc(chunkLen + 1);
-          copyBytes(litCopy, chunkBuf as usize, chunkLen as isize);
-          (litCopy as u8*)[chunkLen] = 0u8;
-          let litNode = newNode(NodeKind.Str, tpl.line, tpl.col);
-          litNode.fileId = tpl.fileId;
-          litNode.op = 1;
-          litNode.namePtr = litCopy;
-          litNode.nameLen = chunkLen;
-          appendChild(tpl, litNode);
-          chunkLen = 0;
-        }
-        i += 2;
-        let exprStart = i;
-        let braceDepth = 1;
-        while (i < innerLen && braceDepth > 0) {
-          let ic = (innerPtr as u8*)[i] as i32;
-          if (ic == '/' && i + 1 < innerLen && ((innerPtr as u8*)[i + 1] as i32) == '/') {
-            i += 2;
-            while (i < innerLen && ((innerPtr as u8*)[i] as i32) != '\n') i += 1;
-            continue;
-          }
-          if (ic == '/' && i + 1 < innerLen && ((innerPtr as u8*)[i + 1] as i32) == '*') {
-            i += 2;
-            while (i + 1 < innerLen && !(((innerPtr as u8*)[i] as i32) == '*' && ((innerPtr as u8*)[i + 1] as i32) == '/')) i += 1;
-            if (i + 1 < innerLen) i += 2;
-            else i = innerLen;
-            continue;
-          }
-          if (ic == '"') {
-            i += 1;
-            while (i < innerLen && ((innerPtr as u8*)[i] as i32) != '"') {
-              if (((innerPtr as u8*)[i] as i32) == '\\' && i + 1 < innerLen) i += 2;
-              else i += 1;
-            }
-            if (i < innerLen) i += 1;
-            continue;
-          }
-          if (ic == '\'') {
-            i += 1;
-            if (i < innerLen && ((innerPtr as u8*)[i] as i32) == '\\' && i + 1 < innerLen) i += 2;
-            else if (i < innerLen) i += 1;
-            if (i < innerLen && ((innerPtr as u8*)[i] as i32) == '\'') i += 1;
-            continue;
-          }
-          if (ic == '`') {
-            i = skipNestedTemplateInExpr(innerPtr, innerLen, i);
-            continue;
-          }
-          if (ic == '{') braceDepth += 1;
-          else if (ic == '}') braceDepth -= 1;
-          if (braceDepth > 0) i += 1;
-        }
-        let exprEnd = i;
-        if (i < innerLen && ((innerPtr as u8*)[i] as i32) == '}') i += 1;
-        let exprLen = exprEnd - exprStart;
-        if (braceDepth > 0 || exprLen <= 0) {
-          glrIncLowerError();
-          diagErrorAtFileId(
-            tpl.fileId,
-            tpl.line,
-            tpl.col,
-            "empty or unterminated template interpolation `${...}`"
-          );
-          continue;
-        }
-        let wrapLen = 10 + exprLen + 1;
-        let wrapBuf = alloc(wrapLen + 1);
-        copyBytes(wrapBuf, "let __t = " as usize, 10);
-        copyBytes(wrapBuf + 10, innerPtr + (exprStart as usize), exprLen as isize);
-        (wrapBuf as u8*)[10 + exprLen] = ';' as u8;
-        (wrapBuf as u8*)[wrapLen] = 0u8;
-        let prevArena = aotGlrLastArena();
-        ensureAotTablesLoaded();
-        let subMark = scratchMarkPool(1);
-        let subRoot = parseWithAotPool1(String.new(wrapBuf, wrapLen as isize));
-        let subArena = aotGlrLastArena();
-        let loweredOk = false;
-        if (subRoot >= 0) {
-          let exprCstId = findFirstExprCst(subArena, subRoot, 0);
-          if (exprCstId >= 0) {
-            let subScMark = scratchMark();
-            let subCtx = scratchAlloc(sizeof(CstLoweringContext)) as CstLoweringContext;
-            subCtx.arena = subArena;
-            subCtx.srcPtr = wrapBuf;
-            subCtx.lcBuf = scratchAlloc(24);
-            subCtx.extPtr = 0;
-            subCtx.extLen = 0;
-            subCtx.annPtr = null;
-            subCtx.modFlags = 0;
-            subCtx.scMark = 0;
-            subCtx.fileId = this.fileId;
-            subCtx.buildLineStarts(wrapLen);
-            let subExpr = subCtx.lowerExprCst(exprCstId);
-            scratchReset(subScMark);
-            if (subExpr != null) {
-              subExpr.line = tpl.line;
-              subExpr.col = tpl.col;
-              subExpr.fileId = tpl.fileId;
-              appendChild(tpl, subExpr);
-              loweredOk = true;
-            }
-          }
-        }
-        releaseAotGlrArena(subArena);
-        scratchResetPool(1, subMark);
-        setAotGlrLastArena(prevArena);
-        if (!loweredOk) {
-          glrIncLowerError();
-          diagErrorAtFileId(
-            tpl.fileId,
-            tpl.line,
-            tpl.col,
-            "malformed expression inside template interpolation `${...}`"
-          );
-        }
-        continue;
-      }
       chunkBuf[chunkLen] = ch as u8;
       chunkLen += 1;
       i += 1;
     }
+    let litCopy = alloc((chunkLen + 1) as usize);
+    if (chunkLen > 0) copyBytes(litCopy, chunkBuf as usize, chunkLen as isize);
+    (litCopy as u8*)[chunkLen] = 0u8;
+    scratchReset(scMark);
+    outLen[0] = chunkLen;
+    return litCopy;
+  }
 
-    if (!hasInterp) {
-      let litCopy = alloc((chunkLen + 1) as usize);
-      copyBytes(litCopy, chunkBuf as usize, chunkLen as isize);
-      (litCopy as u8*)[chunkLen] = 0u8;
-      scratchReset(scMark);
+  lowerTemplateLitCst(tmplId: i32): AstNode {
+    let tpl = newNode(NodeKind.Template, 1, 1);
+    this.setNodeSpan(tpl, tmplId);
+    let lenOut = (this.lcBuf + 20) as i32*;
+
+    let textTok = this.childByField(tmplId, CST_F_TEXT);
+    if (textTok >= 0) {
+      let ptr = this.decodeTemplateChunk(textTok, 1, 1, lenOut);
       tpl.intVal = 0;
-      tpl.namePtr = litCopy;
-      tpl.nameLen = chunkLen;
+      tpl.namePtr = ptr;
+      tpl.nameLen = lenOut[0];
       return tpl;
     }
-    if (chunkLen > 0) {
-      let litCopy = alloc(chunkLen + 1);
-      copyBytes(litCopy, chunkBuf as usize, chunkLen as isize);
-      (litCopy as u8*)[chunkLen] = 0u8;
-      let litNode = newNode(NodeKind.Str, tpl.line, tpl.col);
-      litNode.fileId = tpl.fileId;
-      litNode.op = 1;
-      litNode.namePtr = litCopy;
-      litNode.nameLen = chunkLen;
-      appendChild(tpl, litNode);
+
+    let hasInterp = false;
+    let ch = this.node(tmplId).firstChild;
+    while (ch >= 0) {
+      let fid = this.fieldOf(ch);
+      if (fid == CST_F_HEAD || fid == CST_F_MID || fid == CST_F_TAIL) {
+        hasInterp = true;
+        let stripTail = 2 if (fid == CST_F_HEAD || fid == CST_F_MID) else 1;
+        let ptr = this.decodeTemplateChunk(ch, 1, stripTail, lenOut);
+        if (lenOut[0] > 0) {
+          let litNode = newNode(NodeKind.Str, tpl.line, tpl.col);
+          this.setNodeSpan(litNode, ch);
+          litNode.op = 1;
+          litNode.namePtr = ptr;
+          litNode.nameLen = lenOut[0];
+          appendChild(tpl, litNode);
+        }
+      } else if (fid == CST_F_EXPR) {
+        hasInterp = true;
+        let subExpr = this.lowerExprCst(ch);
+        if (subExpr != null) {
+          appendChild(tpl, subExpr);
+        }
+      }
+      ch = this.node(ch).nextSibling;
     }
-    scratchReset(scMark);
-    tpl.intVal = 1;
+
+    tpl.intVal = 1 if hasInterp else 0;
     return tpl;
   }
 
@@ -759,7 +601,7 @@ export extend CstLoweringContext {
       sp.nameLen = lenOut[0];
       return sp;
     }
-    if (fk == LEX_TEMPLATE) {
+    if (fk == CST_R_TEMPLATE_LIT) {
       return this.lowerTemplateLitCst(first);
     }
     if (this.tokIs(first, TOK_KW_TRUE)) {
@@ -810,6 +652,50 @@ export extend CstLoweringContext {
     let i = 1;
     while (i < cv.count) {
       let cid = cv.items[i];
+      if (this.node(cid).kind == CST_R_GENERIC_CALL) {
+        let gv = this.children(cid);
+        let gi = 0;
+        let tArg: AstNode? = null;
+        let tLast: AstNode? = null;
+        while (gi < gv.count) {
+          let gk = this.node(gv.items[gi]).kind;
+          if (gk == CST_R_TYPE_ARG || gk == CST_R_TYPE_REF) {
+            let ta = this.lowerTypeArgCst(gv.items[gi]) if gk == CST_R_TYPE_ARG else this.lowerTypeRefCst(gv.items[gi]);
+            if (tArg == null) { tArg = ta; tLast = ta; }
+            else if (tLast != null) { tLast.next = ta; tLast = ta; }
+          } else if (this.litEq(gv.items[gi], ">" as usize)) {
+            gi += 1;
+            break;
+          }
+          gi += 1;
+        }
+        if (gi < gv.count && this.litEq(gv.items[gi], "(" as usize)) {
+          let gc = newNode(NodeKind.Call, 1, 1);
+          this.setNodeSpan(gc, postId);
+          gc.left = expr;
+          gc.extra = tArg;
+          gi += 1;
+          if (gi < gv.count && this.node(gv.items[gi]).kind == CST_R_ARG_LIST) {
+            this.lowerArgListInto(gv.items[gi], gc);
+          }
+          expr = gc;
+          i += 1;
+          continue;
+        } else if (gi + 1 < gv.count && this.litEq(gv.items[gi], "." as usize)) {
+          let mn = newNode(NodeKind.Member, 1, 1);
+          this.setNodeSpan(mn, postId);
+          mn.left = expr;
+          mn.extra = tArg;
+          let mTok = gv.items[gi + 1];
+          mn.namePtr = this.textPtr(mTok);
+          mn.nameLen = this.textLen(mTok);
+          expr = mn;
+          i += 1;
+          continue;
+        }
+        i += 1;
+        continue;
+      }
       if (this.litEq(cid, "<" as usize) && i + 2 < cv.count && (this.node(cv.items[i + 1]).kind == CST_R_TYPE_ARG || this.node(cv.items[i + 1]).kind == CST_R_TYPE_REF)) {
         let tArg = this.lowerTypeArgCst(cv.items[i + 1]) if this.node(cv.items[i + 1]).kind == CST_R_TYPE_ARG else this.lowerTypeRefCst(cv.items[i + 1]);
         let tLast: AstNode? = tArg;
@@ -1081,6 +967,7 @@ export extend CstLoweringContext {
                 } else {
                   let idxN = newNode(NodeKind.Index, 1, 1);
                   this.setNodeSpan(idxN, cid);
+                  idxN.op = INDEX_FLAG_USER;
                   idxN.left = expr;
                   idxN.right = loExpr;
                   expr = idxN;
@@ -1089,6 +976,7 @@ export extend CstLoweringContext {
                 if (loExpr != null) {
                   let idxN = newNode(NodeKind.Index, 1, 1);
                   this.setNodeSpan(idxN, cid);
+                  idxN.op = INDEX_FLAG_USER;
                   idxN.left = expr;
                   idxN.right = loExpr;
                   expr = idxN;
@@ -1114,7 +1002,7 @@ export extend CstLoweringContext {
         this.setNodeSpan(castN, cid);
         castN.left = expr;
         castN.typeNode = ty;
-        castN.op = 1 if isSafe else 0;
+        castN.op = (CAST_FLAG_SAFE | CAST_FLAG_USER) if isSafe else CAST_FLAG_USER;
         expr = castN;
         i = typeIdx + 1;
         continue;
@@ -1257,84 +1145,30 @@ export extend CstLoweringContext {
     return newNode(NodeKind.Int, 1, 1);
   }
 
-  cstUnwrapBinOp(opId: i32): i32 {
-    if (this.node(opId).kind == CST_R_BIN_OP) {
-      let ov = this.children(opId);
-      if (ov.count >= 1) return ov.items[0];
-    }
-    return opId;
-  }
-
-  cstBinOpIsShr(opId: i32): bool {
-    if (this.node(opId).kind == CST_R_BIN_OP) {
-      let ov = this.children(opId);
-      if (ov.count >= 2) return true;
-      if (ov.count == 1) return this.litEq(ov.items[0], ">>" as usize);
-    }
-    return this.litEq(opId, ">>" as usize);
-  }
-
-  cstBinOpCode(opId: i32): i32 {
-    if (this.node(opId).kind == CST_R_BIN_OP) {
-      let ov = this.children(opId);
-      if (ov.count >= 2) return TK_SHR;
-      if (ov.count == 1) opId = ov.items[0];
-    }
-    if (this.litEq(opId, "??" as usize)) return TK_QMARK_QMARK;
-    if (this.litEq(opId, "||" as usize)) return TK_OROR;
-    if (this.litEq(opId, "&&" as usize)) return TK_ANDAND;
-    if (this.litEq(opId, "|" as usize)) return TK_PIPE;
-    if (this.litEq(opId, "^" as usize)) return TK_CARET;
-    if (this.litEq(opId, "&" as usize)) return TK_AMP;
-    if (this.litEq(opId, "==" as usize)) return TK_EQEQ;
-    if (this.litEq(opId, "!=" as usize)) return TK_NEQ;
-    if (this.litEq(opId, "<=" as usize)) return TK_LTE;
-    if (this.litEq(opId, ">=" as usize)) return TK_GTE;
-    if (this.litEq(opId, "<" as usize)) return TK_LT;
-    if (this.litEq(opId, ">" as usize)) return TK_GT;
-    if (this.tokIs(opId, TOK_KW_IN)) return TK_IN;
-    if (this.tokIs(opId, TOK_KW_IS)) return TK_IS;
-    if (this.litEq(opId, ".." as usize) || this.litEq(opId, "..=" as usize)) return TK_DOTDOT;
-    if (this.litEq(opId, "<<" as usize)) return TK_SHL;
-    if (this.litEq(opId, ">>" as usize)) return TK_SHR;
-    if (this.litEq(opId, "+" as usize) || this.litEq(opId, ".+" as usize)) return TK_PLUS;
-    if (this.litEq(opId, "-" as usize) || this.litEq(opId, ".-" as usize)) return TK_MINUS;
-    if (this.litEq(opId, "*" as usize) || this.litEq(opId, ".*" as usize)) return TK_STAR;
-    if (this.litEq(opId, "/" as usize) || this.litEq(opId, "./" as usize)) return TK_SLASH;
-    if (this.litEq(opId, "%" as usize)) return TK_PERCENT;
-    return 0;
-  }
-
-  cstBinOpPrec(opId: i32): i32 {
-    if (this.node(opId).kind == CST_R_BIN_OP) {
-      let ov = this.children(opId);
-      if (ov.count >= 2) return 13;
-      if (ov.count == 1) opId = ov.items[0];
-    }
-    if (this.litEq(opId, "|>" as usize)) return 3;
-    if (this.litEq(opId, "??" as usize)) return 4;
-    if (this.litEq(opId, "||" as usize)) return 5;
-    if (this.litEq(opId, "&&" as usize)) return 6;
-    if (this.litEq(opId, "|" as usize)) return 7;
-    if (this.litEq(opId, "^" as usize)) return 8;
-    if (this.litEq(opId, "&" as usize)) return 9;
-    if (this.litEq(opId, "==" as usize) || this.litEq(opId, "!=" as usize)) return 10;
-    if (
-      this.litEq(opId, "<=" as usize) || this.litEq(opId, ">=" as usize) ||
-      this.litEq(opId, "<" as usize) || this.litEq(opId, ">" as usize) ||
-      this.tokIs(opId, TOK_KW_IN) || this.tokIs(opId, TOK_KW_IS)
-    ) return 11;
-    if (this.litEq(opId, ".." as usize) || this.litEq(opId, "..=" as usize)) return 12;
-    if (this.litEq(opId, "<<" as usize) || this.litEq(opId, ">>" as usize)) return 13;
-    if (
-      this.litEq(opId, "+" as usize) || this.litEq(opId, "-" as usize) ||
-      this.litEq(opId, ".+" as usize) || this.litEq(opId, ".-" as usize)
-    ) return 14;
-    if (
-      this.litEq(opId, "*" as usize) || this.litEq(opId, "/" as usize) ||
-      this.litEq(opId, "%" as usize) || this.litEq(opId, ".*" as usize) ||
-      this.litEq(opId, "./" as usize)
-    ) return 15;
+  cstBinOpCode(opTok: i32, isShr: bool): i32 {
+    if (isShr) return TK_SHR;
+    if (this.litEq(opTok, "??" as usize)) return TK_QMARK_QMARK;
+    if (this.litEq(opTok, "||" as usize)) return TK_OROR;
+    if (this.litEq(opTok, "&&" as usize)) return TK_ANDAND;
+    if (this.litEq(opTok, "|" as usize)) return TK_PIPE;
+    if (this.litEq(opTok, "^" as usize)) return TK_CARET;
+    if (this.litEq(opTok, "&" as usize)) return TK_AMP;
+    if (this.litEq(opTok, "==" as usize)) return TK_EQEQ;
+    if (this.litEq(opTok, "!=" as usize)) return TK_NEQ;
+    if (this.litEq(opTok, "<=" as usize)) return TK_LTE;
+    if (this.litEq(opTok, ">=" as usize)) return TK_GTE;
+    if (this.litEq(opTok, "<" as usize)) return TK_LT;
+    if (this.litEq(opTok, ">" as usize)) return TK_GT;
+    if (this.tokIs(opTok, TOK_KW_IN)) return TK_IN;
+    if (this.tokIs(opTok, TOK_KW_IS)) return TK_IS;
+    if (this.litEq(opTok, ".." as usize) || this.litEq(opTok, "..=" as usize)) return TK_DOTDOT;
+    if (this.litEq(opTok, "<<" as usize)) return TK_SHL;
+    if (this.litEq(opTok, ">>" as usize)) return TK_SHR;
+    if (this.litEq(opTok, "+" as usize) || this.litEq(opTok, ".+" as usize)) return TK_PLUS;
+    if (this.litEq(opTok, "-" as usize) || this.litEq(opTok, ".-" as usize)) return TK_MINUS;
+    if (this.litEq(opTok, "*" as usize) || this.litEq(opTok, ".*" as usize)) return TK_STAR;
+    if (this.litEq(opTok, "/" as usize) || this.litEq(opTok, "./" as usize)) return TK_SLASH;
+    if (this.litEq(opTok, "%" as usize)) return TK_PERCENT;
     return 0;
   }
 
@@ -1342,246 +1176,114 @@ export extend CstLoweringContext {
     return opCode == TK_LT || opCode == TK_LTE || opCode == TK_GT || opCode == TK_GTE;
   }
 
-  leftmostTokenIsLParen(nodeId: i32): bool {
-    let rProbe = nodeId;
-    while (rProbe >= 0 && this.node(rProbe).firstChild >= 0) {
-      rProbe = this.node(rProbe).firstChild;
-    }
-    return rProbe >= 0 && this.litEq(rProbe, "(" as usize);
+  isRelChainCstNode(id: i32): bool {
+    if (id < 0 || this.node(id).kind != CST_R_BIN_EXPR) return false;
+    let opTok = this.childByField(id, CST_F_OP);
+    if (opTok < 0) return false;
+    if (this.nextChildByField(id, opTok, CST_F_OP) >= 0) return false;
+    return this.isRelChainOp(this.cstBinOpCode(opTok, false));
   }
 
-  lowerBinPratt(items: i32*, count: i32, pos: i32*, minPrec: i32): AstNode {
-    let lhsIdx = pos[0];
-    pos[0] = lhsIdx + 1;
-    let lhs = this.lowerBinLevelCst(items[lhsIdx]);
-    while (pos[0] + 1 < count) {
-      let opPos = pos[0];
-      let opNodeId = items[opPos];
-      let opPrec = this.cstBinOpPrec(opNodeId);
-      if (opPrec < minPrec) break;
-      let opTok = this.cstUnwrapBinOp(opNodeId);
-      let isPipe = opPrec == 3 && this.litEq(opTok, "|>" as usize);
-      let opCode = 0 if isPipe else this.cstBinOpCode(opNodeId);
-      pos[0] = opPos + 1;
-
-      if (isPipe) {
-        let rhs = this.lowerBinPratt(items, count, pos, opPrec + 1);
-        if (rhs.kind == NodeKind.Call) {
-          lhs.next = rhs.firstChild;
-          rhs.firstChild = lhs;
-          lhs = rhs;
-        } else {
-          let cNode = newNode(NodeKind.Call, 1, 1);
-          this.setNodeSpan(cNode, opTok);
-          cNode.left = rhs;
-          appendChild(cNode, lhs);
-          lhs = cNode;
-        }
-        continue;
-      }
-
-      if (opCode == TK_QMARK_QMARK) {
-        let rhs = this.lowerBinPratt(items, count, pos, opPrec + 1);
-        let cNode = newNode(NodeKind.Coalesce, 1, 1);
-        this.setNodeSpan(cNode, opTok);
-        cNode.left = lhs;
-        cNode.right = rhs;
-        lhs = cNode;
-        continue;
-      }
-
-      if (opCode == TK_DOTDOT) {
-        let rhs = this.lowerBinPratt(items, count, pos, opPrec + 1);
-        let rNode = newNode(NodeKind.Range, 1, 1);
-        this.setNodeSpan(rNode, opTok);
-        rNode.op = 1 if this.litEq(opTok, "..=" as usize) else 0;
-        rNode.left = lhs;
-        rNode.right = rhs;
-        lhs = rNode;
-        continue;
-      }
-
-      if (opCode == TK_IS) {
-        let rhsExpr = this.lowerBinPratt(items, count, pos, opPrec + 1);
-        let isNode = newNode(NodeKind.Is, 1, 1);
-        this.setNodeSpan(isNode, opTok);
-        isNode.left = lhs;
-        if (rhsExpr.kind == NodeKind.Ident) {
-          let tNode = newNode(NodeKind.TypeNamed, 1, 1);
-          tNode.namePtr = rhsExpr.namePtr;
-          tNode.nameLen = rhsExpr.nameLen;
-          isNode.typeNode = tNode;
-        }
-        lhs = isNode;
-        continue;
-      }
-
-      if (this.isRelChainOp(opCode)) {
-        let rhsMidPos = pos[0];
-        let rhs = this.lowerBinPratt(items, count, pos, opPrec + 1);
-        let hasNextRel = false;
-        let nextOpCode = 0;
-        if (pos[0] + 1 < count) {
-          nextOpCode = this.cstBinOpCode(items[pos[0]]);
-          hasNextRel = this.isRelChainOp(nextOpCode);
-        }
-        if (!hasNextRel) {
-          let bn = newNode(NodeKind.Binary, 1, 1);
-          this.setNodeSpan(bn, opTok);
-          bn.op = opCode;
-          bn.left = lhs;
-          bn.right = rhs;
-          lhs = bn;
-          continue;
-        }
-
-        // Chained relational comparison (`a < b < c`) or GLR generic-call recovery (`ident < Type > ( args )`)
-        let chainAcc: AstNode? = null;
-        let prevRhs: AstNode = rhs;
-        if (
-          opCode == TK_LT &&
-          nextOpCode == TK_GT &&
-          (lhs.kind == NodeKind.Ident || lhs.kind == NodeKind.Member) &&
-          rhs.kind == NodeKind.Ident &&
-          this.leftmostTokenIsLParen(items[pos[0] + 1])
-        ) {
-          let gtOpPos = pos[0];
-          pos[0] = gtOpPos + 1;
-          let rhs2 = this.lowerBinPratt(items, count, pos, opPrec + 1);
-          let tn = newNode(NodeKind.TypeNamed, 1, 1);
-          this.setNodeSpan(tn, items[rhsMidPos]);
-          tn.namePtr = rhs.namePtr;
-          tn.nameLen = rhs.nameLen;
-          tn.extPtr = rhs.extPtr;
-          tn.extLen = rhs.extLen;
-          tn.op = rhs.op;
-          let parentOfBase: AstNode? = null;
-          let baseNode: AstNode? = rhs2;
-          while (baseNode != null) {
-            let bk = baseNode.kind;
-            if (bk == NodeKind.Member || bk == NodeKind.OptMember || bk == NodeKind.Index || bk == NodeKind.Slice || bk == NodeKind.Cast || bk == NodeKind.PathInv || bk == NodeKind.PathRec) {
-              parentOfBase = baseNode;
-              baseNode = baseNode.left;
-            } else {
-              break;
-            }
-          }
-          let gc = newNode(NodeKind.Call, 1, 1);
-          this.setNodeSpan(gc, items[lhsIdx]);
-          gc.left = lhs;
-          gc.extra = tn;
-          if (baseNode != null) {
-            if (baseNode.kind == NodeKind.ArrayLit && baseNode.op == 1) {
-              let chArg = baseNode.firstChild;
-              while (chArg != null) {
-                let nxtArg = chArg.next;
-                chArg.next = null;
-                appendChild(gc, chArg);
-                chArg = nxtArg;
-              }
-            } else {
-              appendChild(gc, baseNode);
-            }
-          }
-          let resNode = gc;
-          if (parentOfBase != null) {
-            parentOfBase.left = gc;
-            resNode = rhs2;
-          }
-          prevRhs = resNode;
-        } else {
-          let firstCmp = newNode(NodeKind.Binary, 1, 1);
-          this.setNodeSpan(firstCmp, opTok);
-          firstCmp.op = opCode;
-          firstCmp.left = lhs;
-          firstCmp.right = rhs;
-          chainAcc = firstCmp;
-        }
-        while (pos[0] + 1 < count) {
-          let rOpNode = items[pos[0]];
-          let rOp = this.cstBinOpCode(rOpNode);
-          if (!this.isRelChainOp(rOp)) break;
-          let rOpTok = this.cstUnwrapBinOp(rOpNode);
-          pos[0] = pos[0] + 1;
-          let rRhs = this.lowerBinPratt(items, count, pos, opPrec + 1);
-          let cm = newNode(NodeKind.Binary, 1, 1);
-          this.setNodeSpan(cm, rOpTok);
-          cm.op = rOp;
-          cm.left = prevRhs;
-          cm.right = rRhs;
-          if (chainAcc == null) chainAcc = cm;
-          else {
-            let an = newNode(NodeKind.Binary, 1, 1);
-            an.op = TK_ANDAND;
-            an.left = chainAcc;
-            an.right = cm;
-            chainAcc = an;
-          }
-          prevRhs = rRhs;
-        }
-        lhs = chainAcc if chainAcc != null else prevRhs;
-        continue;
-      }
-
-      let rhs = this.lowerBinPratt(items, count, pos, opPrec + 1);
-      let bn = newNode(NodeKind.Binary, 1, 1);
-      this.setNodeSpan(bn, opTok);
-      bn.op = opCode;
-      bn.left = lhs;
-      bn.right = rhs;
-      if (opCode != TK_SHR && this.textLen(opTok) == 2 && ((this.textPtr(opTok) as u8*)[0] as i32) == '.') {
-        bn.intVal = 1;
-      }
-      lhs = bn;
-    }
-    return lhs;
+  binExprRhsCst(id: i32): i32 {
+    let cv = this.children(id);
+    if (cv.count == 0) return -1;
+    return cv.items[cv.count - 1];
   }
 
-  @alloc(ManualScratch)
+  lowerBinExprCst(id: i32): AstNode {
+    let cv = this.children(id);
+    if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
+    if (cv.count == 1) return this.lowerBinLevelCst(cv.items[0]);
+    let lhsId = cv.items[0];
+    let rhsId = cv.items[cv.count - 1];
+    let opTok = this.childByField(id, CST_F_OP);
+    if (opTok < 0 && cv.count >= 2) opTok = cv.items[1];
+    let isShr = opTok >= 0 && this.nextChildByField(id, opTok, CST_F_OP) >= 0;
+    let isPipe = !isShr && this.litEq(opTok, "|>" as usize);
+    let opCode = 0 if isPipe else this.cstBinOpCode(opTok, isShr);
+
+    if (isPipe) {
+      let lhs = this.lowerBinLevelCst(lhsId);
+      let rhs = this.lowerBinLevelCst(rhsId);
+      if (rhs.kind == NodeKind.Call) {
+        lhs.next = rhs.firstChild;
+        rhs.firstChild = lhs;
+        return rhs;
+      }
+      let cNode = newNode(NodeKind.Call, 1, 1);
+      this.setNodeSpan(cNode, opTok);
+      cNode.left = rhs;
+      appendChild(cNode, lhs);
+      return cNode;
+    }
+
+    if (opCode == TK_QMARK_QMARK) {
+      let cNode = newNode(NodeKind.Coalesce, 1, 1);
+      this.setNodeSpan(cNode, opTok);
+      cNode.left = this.lowerBinLevelCst(lhsId);
+      cNode.right = this.lowerBinLevelCst(rhsId);
+      return cNode;
+    }
+
+    if (opCode == TK_DOTDOT) {
+      let rNode = newNode(NodeKind.Range, 1, 1);
+      this.setNodeSpan(rNode, opTok);
+      rNode.op = 1 if this.litEq(opTok, "..=" as usize) else 0;
+      rNode.left = this.lowerBinLevelCst(lhsId);
+      rNode.right = this.lowerBinLevelCst(rhsId);
+      return rNode;
+    }
+
+    if (opCode == TK_IS) {
+      let isNode = newNode(NodeKind.Is, 1, 1);
+      this.setNodeSpan(isNode, opTok);
+      isNode.left = this.lowerBinLevelCst(lhsId);
+      let rhsExpr = this.lowerBinLevelCst(rhsId);
+      if (rhsExpr.kind == NodeKind.Ident) {
+        let tNode = newNode(NodeKind.TypeNamed, 1, 1);
+        tNode.namePtr = rhsExpr.namePtr;
+        tNode.nameLen = rhsExpr.nameLen;
+        isNode.typeNode = tNode;
+      }
+      return isNode;
+    }
+
+    if (this.isRelChainOp(opCode) && this.isRelChainCstNode(lhsId)) {
+      let prevChain = this.lowerBinExprCst(lhsId);
+      let prevRhsId = this.binExprRhsCst(lhsId);
+      let cm = newNode(NodeKind.Binary, 1, 1);
+      this.setNodeSpan(cm, opTok);
+      cm.op = opCode;
+      cm.left = this.lowerBinLevelCst(prevRhsId);
+      cm.right = this.lowerBinLevelCst(rhsId);
+      let an = newNode(NodeKind.Binary, 1, 1);
+      this.setNodeSpan(an, opTok);
+      an.op = TK_ANDAND;
+      an.left = prevChain;
+      an.right = cm;
+      return an;
+    }
+
+    let bn = newNode(NodeKind.Binary, 1, 1);
+    this.setNodeSpan(bn, opTok);
+    bn.op = opCode;
+    bn.left = this.lowerBinLevelCst(lhsId);
+    bn.right = this.lowerBinLevelCst(rhsId);
+    if (!isShr && opCode != TK_SHR && this.textLen(opTok) == 2 && ((this.textPtr(opTok) as u8*)[0] as i32) == '.') {
+      bn.intVal = 1;
+    }
+    return bn;
+  }
+
   lowerBinLevelCst(id: i32): AstNode {
     let k = this.node(id).kind;
     if (k == CST_R_CATCH_EXPR) return this.lowerCatchExprCst(id);
     if (k == CST_R_UNARY_EXPR) return this.lowerUnaryCst(id);
     if (k == CST_R_POSTFIX_EXPR) return this.lowerPostfixCst(id);
     if (k == CST_R_PRIMARY_EXPR) return this.lowerPrimaryCst(id);
+    if (k == CST_R_BIN_EXPR || k == CST_R_ARITH_EXPR) return this.lowerBinExprCst(id);
     let cv = this.children(id);
     if (cv.count == 0) return newNode(NodeKind.Int, 1, 1);
-    if (cv.count == 1) return this.lowerBinLevelCst(cv.items[0]);
-    if (k == CST_R_BIN_EXPR) {
-      let nOps = 0;
-      let cur = id;
-      while (cur >= 0 && this.node(cur).kind == CST_R_BIN_EXPR) {
-        let scv = this.children(cur);
-        if (scv.count == 3) {
-          nOps += 1;
-          cur = scv.items[0];
-        } else {
-          break;
-        }
-      }
-      if (nOps == 0) {
-        return this.lowerBinLevelCst(cv.items[0]);
-      }
-      let flatCount = nOps * 2 + 1;
-      let scMark = scratchMark();
-      let flat = scratchAlloc((flatCount * 4) as usize) as i32*;
-      let idx = flatCount - 1;
-      cur = id;
-      while (idx >= 2 && cur >= 0 && this.node(cur).kind == CST_R_BIN_EXPR) {
-        let scv = this.children(cur);
-        if (scv.count != 3) break;
-        flat[idx] = scv.items[2];
-        flat[idx - 1] = scv.items[1];
-        idx -= 2;
-        cur = scv.items[0];
-      }
-      flat[0] = cur;
-      let posBuf = scratchAlloc(4) as i32*;
-      posBuf[0] = 0;
-      let res = this.lowerBinPratt(flat, flatCount, posBuf, 1);
-      scratchReset(scMark);
-      return res;
-    }
     return this.lowerBinLevelCst(cv.items[0]);
   }
 
@@ -1696,7 +1398,7 @@ export extend CstLoweringContext {
   lowerExprCst(id: i32): AstNode? {
     if (id < 0) return null;
     let n = this.node(id);
-    if (n.kind == CST_R_BIN_EXPR) return this.lowerBinLevelCst(id);
+    if (n.kind == CST_R_BIN_EXPR || n.kind == CST_R_ARITH_EXPR) return this.lowerBinLevelCst(id);
     if (n.kind == CST_R_COND_EXPR) return this.lowerTernaryCst(id);
     if (n.kind == CST_R_EXPR) {
       let cv = this.children(id);
@@ -1785,25 +1487,15 @@ export extend CstLoweringContext {
   }
 
   lowerIfStmtCst(id: i32): AstNode {
-    let cv = this.children(id);
     let isComptime = this.node(id).kind == CST_R_COMPTIME_IF_STMT;
     let n = newNode(NodeKind.ComptimeIf if isComptime else NodeKind.If, 1, 1);
     this.setNodeSpan(n, id);
-    let i = 0;
-    while (i < cv.count && this.node(cv.items[i]).kind != CST_R_EXPR) i += 1;
-    if (i < cv.count) {
-      n.left = this.lowerExprCst(cv.items[i]);
-      i += 1;
-    }
-    while (i < cv.count && this.node(cv.items[i]).kind != CST_R_STMT) i += 1;
-    if (i < cv.count) {
-      n.right = this.lowerStmtCst(cv.items[i]);
-      i += 1;
-    }
-    while (i < cv.count && this.node(cv.items[i]).kind != CST_R_STMT) i += 1;
-    if (i < cv.count) {
-      n.extra = this.lowerStmtCst(cv.items[i]);
-    }
+    let condId = this.childByField(id, CST_F_CONDITION);
+    if (condId >= 0) n.left = this.lowerExprCst(condId);
+    let thenId = this.childByField(id, CST_F_THEN_BRANCH);
+    if (thenId >= 0) n.right = this.lowerStmtCst(thenId);
+    let elseId = this.childByField(id, CST_F_ELSE_BRANCH);
+    if (elseId >= 0) n.extra = this.lowerStmtCst(elseId);
     return n;
   }
 
@@ -2084,36 +1776,34 @@ export extend CstLoweringContext {
   }
 
   lowerMatchCst(id: i32): AstNode {
-    let cv = this.children(id);
     let mNode = newNode(NodeKind.Match, 1, 1);
     this.setNodeSpan(mNode, id);
-    if (cv.count >= 3 && this.node(cv.items[2]).kind == CST_R_EXPR) {
-      mNode.left = this.lowerExprCst(cv.items[2]);
+    let scrutId = this.childByField(id, CST_F_SCRUTINEE);
+    if (scrutId >= 0) {
+      mNode.left = this.lowerExprCst(scrutId);
     }
-    for (let i = 4; i < cv.count; i++) {
+    let cv = this.children(id);
+    for (let i = 0; i < cv.count; i++) {
       let cid = cv.items[i];
       if (this.node(cid).kind == CST_R_MATCH_ARM) {
-        let av = this.children(cid);
-        if (av.count == 0) continue;
+        let patId = this.childByField(cid, CST_F_PATTERN);
+        if (patId < 0) continue;
         let arm = newNode(NodeKind.Prop, 1, 1);
         this.setNodeSpan(arm, cid);
-        this.lowerPatternIntoArm(av.items[0], arm);
-        let j = 1;
-        while (j < av.count && !this.litEq(av.items[j], "=>" as usize)) {
-          if (!this.litEq(av.items[j], "if" as usize)) {
-            arm.extra = this.lowerExprCst(av.items[j]);
-          }
-          j += 1;
+        this.lowerPatternIntoArm(patId, arm);
+        let guardId = this.childByField(cid, CST_F_GUARD);
+        if (guardId >= 0) {
+          arm.extra = this.lowerExprCst(guardId);
         }
-        if (j + 1 < av.count) {
-          let rhsId = av.items[j + 1];
-          let rk = this.node(rhsId).kind;
+        let bodyId = this.childByField(cid, CST_F_BODY);
+        if (bodyId >= 0) {
+          let rk = this.node(bodyId).kind;
           if (rk == CST_R_BLOCK || rk == CST_R_RETURN_STMT) {
-            arm.right = this.lowerStmtCst(rhsId);
+            arm.right = this.lowerStmtCst(bodyId);
           } else if (rk == CST_R_EXPR) {
             let es = newNode(NodeKind.ExprStmt, 1, 1);
-            this.setNodeSpan(es, rhsId);
-            es.left = this.lowerExprCst(rhsId);
+            this.setNodeSpan(es, bodyId);
+            es.left = this.lowerExprCst(bodyId);
             arm.right = es;
           }
         }

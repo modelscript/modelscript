@@ -17,6 +17,12 @@ import {
   LEX_TEMPLATE,
 } from "../parse/lexer";
 import { glrAct } from "../parse/glr";
+import {
+  TOK_TMPL_NO_SUB,
+  TOK_TMPL_HEAD,
+  TOK_TMPL_MID,
+  TOK_TMPL_TAIL,
+} from "../parse/tokens";
 import { reloc, relocNode, relocNodePtr, symLitEq, SymbolicNode, symStrEq } from "./sym";
 
 const MAX_SYMS: i32 = 2048;
@@ -46,6 +52,8 @@ export struct GrammarSymbol {
   isContextual: i32;
 }
 
+export const PROD_FLAG_PASSTHROUGH: i32 = 2;
+
 export struct GrammarProduction {
   lhs: i32;
   rhsLen: i32;
@@ -53,6 +61,7 @@ export struct GrammarProduction {
   cstKind: i32;
   prec: i32;
   assoc: i32;
+  flags: i32;
 }
 
 class GrammarItemSet {
@@ -74,6 +83,7 @@ export class GlrCompiler {
   fieldPtrs: usize;
   fieldLens: i32*;
   fieldCount: i32;
+  curRuleFlags: i32;
 }
 
 export struct GlrBuildResult {
@@ -85,6 +95,189 @@ export struct GlrBuildResult {
   conflictTop: i32;
   confJson: usize;
   termMapPtr: usize;
+  shiftReduceCount: i32;
+  reduceReduceCount: i32;
+  declaredConflictCount: i32;
+  undeclaredConflictCount: i32;
+  hasConflictBudget: i32;
+  conflictBudgetExceeded: i32;
+  conflictReportPtr: usize;
+}
+
+// Conflict declaration entry parsed from `conflicts { ... }` blocks.
+// Kinds:
+//   1 = expect("term") or expect("shift/reduce"|"reduce/reduce", "term")
+//   2 = expect(stateId, "term") or expect(stateId, "term", "shift/reduce"|"reduce/reduce")
+//   3 = symbol/nonterminal rule match: `sym;` or `[symA, symB];`
+struct ConflictRule {
+  kind: i32;
+  stateId: i32;     // -1 = any state
+  conflictKind: i32; // 0 = any, 1 = shift/reduce, 2 = reduce/reduce
+  namePtr: usize;
+  nameLen: i32;
+  altPtr: usize;
+  altLen: i32;
+}
+
+class ConflictSpec {
+  rulesPtr: usize;
+  ruleCount: i32;
+  ruleCap: i32;
+  hasBudget: i32;
+  maxSr: i32;
+  maxRr: i32;
+}
+
+function unwrapConflictStmt(rawNode: SymbolicNode?, baseDelta: usize): SymbolicNode? {
+  let sn = relocNode(rawNode, baseDelta);
+  if (sn == null) return null;
+  if (sn.kind == NodeKind.ExprStmt && sn.leftPtr != 0) {
+    return relocNodePtr(sn.leftPtr, baseDelta);
+  }
+  return sn;
+}
+
+function parseConflictKindTag(ptr: usize, len: i32): i32 {
+  if (symLitEq(ptr, len, "shift/reduce") || symLitEq(ptr, len, "sr") || symLitEq(ptr, len, "shift_reduce")) {
+    return 1;
+  }
+  if (symLitEq(ptr, len, "reduce/reduce") || symLitEq(ptr, len, "rr") || symLitEq(ptr, len, "reduce_reduce")) {
+    return 2;
+  }
+  return 0;
+}
+
+function pushConflictRule(
+  spec: ConflictSpec,
+  kind: i32,
+  stateId: i32,
+  cKind: i32,
+  nPtr: usize,
+  nLen: i32,
+  aPtr: usize,
+  aLen: i32
+): void {
+  if (spec.ruleCount >= spec.ruleCap) return;
+  let r = (spec.rulesPtr + (spec.ruleCount as usize) * (sizeof(ConflictRule) as usize)) as ConflictRule;
+  r.kind = kind;
+  r.stateId = stateId;
+  r.conflictKind = cKind;
+  r.namePtr = nPtr;
+  r.nameLen = nLen;
+  r.altPtr = aPtr;
+  r.altLen = aLen;
+  spec.ruleCount += 1;
+}
+
+function parseConflictDeclarations(conflictsFirstExpr: usize, baseDelta: usize): ConflictSpec {
+  let cap = 256;
+  let spec = ConflictSpec {
+    rulesPtr: alloc((cap as usize) * (sizeof(ConflictRule) as usize)),
+    ruleCount: 0,
+    ruleCap: cap,
+    hasBudget: 0,
+    maxSr: 0,
+    maxRr: 0,
+  };
+  if (conflictsFirstExpr == 0) return spec;
+
+  let cur = relocNodePtr(conflictsFirstExpr, 0);
+  while (cur != null) {
+    let rawStmt = relocNode(cur, baseDelta);
+    if (rawStmt == null) break;
+    let sn = unwrapConflictStmt(cur, baseDelta);
+    if (sn != null) {
+      let cnm = reloc(sn.namePtr, baseDelta);
+      if (sn.kind == NodeKind.Call && symLitEq(cnm, sn.nameLen, "expect_budget") && sn.leftPtr != 0) {
+        let a1 = relocNodePtr(sn.leftPtr, baseDelta);
+        if (a1 != null) {
+          spec.hasBudget = 1;
+          spec.maxSr = a1.intVal;
+          let a2 = relocNode(a1.next, baseDelta);
+          spec.maxRr = a2.intVal if a2 != null else 0;
+        }
+      } else if (sn.kind == NodeKind.Call && (symLitEq(cnm, sn.nameLen, "expect") || symLitEq(cnm, sn.nameLen, "allow")) && sn.leftPtr != 0) {
+        let a1 = relocNodePtr(sn.leftPtr, baseDelta);
+        if (a1 != null) {
+          let a2 = relocNode(a1.next, baseDelta);
+          let a3 = relocNode(a2.next, baseDelta) if a2 != null else null;
+          if (a1.kind == NodeKind.Int && a2 != null) {
+            let ck = 0;
+            if (a3 != null && a3.nameLen > 0) ck = parseConflictKindTag(reloc(a3.namePtr, baseDelta), a3.nameLen);
+            if (a2.nameLen > 0) {
+              pushConflictRule(spec, 2, a1.intVal, ck, reloc(a2.namePtr, baseDelta), a2.nameLen, 0, 0);
+            }
+          } else if (a2 != null && a1.nameLen > 0 && a2.nameLen > 0) {
+            let ck1 = parseConflictKindTag(reloc(a1.namePtr, baseDelta), a1.nameLen);
+            if (ck1 != 0) {
+              pushConflictRule(spec, 1, -1, ck1, reloc(a2.namePtr, baseDelta), a2.nameLen, 0, 0);
+            } else {
+              pushConflictRule(
+                spec,
+                3,
+                -1,
+                0,
+                reloc(a1.namePtr, baseDelta),
+                a1.nameLen,
+                reloc(a2.namePtr, baseDelta),
+                a2.nameLen
+              );
+            }
+          } else if (a1.nameLen > 0) {
+            pushConflictRule(spec, 1, -1, 0, reloc(a1.namePtr, baseDelta), a1.nameLen, 0, 0);
+          }
+        }
+      } else if (sn.kind == NodeKind.ArrayLit && sn.leftPtr != 0) {
+        let e1 = relocNodePtr(sn.leftPtr, baseDelta);
+        if (e1 != null && e1.nameLen > 0) {
+          let e2 = relocNode(e1.next, baseDelta);
+          let aPtr: usize = reloc(e2.namePtr, baseDelta) if (e2 != null && e2.nameLen > 0) else 0;
+          let aLen: i32 = e2.nameLen if (e2 != null && e2.nameLen > 0) else 0;
+          pushConflictRule(spec, 3, -1, 0, reloc(e1.namePtr, baseDelta), e1.nameLen, aPtr, aLen);
+        }
+      } else if ((sn.kind == NodeKind.Ident || sn.kind == NodeKind.Str) && sn.nameLen > 0) {
+        pushConflictRule(spec, 3, -1, 0, cnm, sn.nameLen, 0, 0);
+      }
+    }
+    cur = rawStmt.next;
+  }
+  return spec;
+}
+
+function conflictMatchesSpec(
+  spec: ConflictSpec,
+  gc: GlrCompiler,
+  stateId: i32,
+  termPtr: usize,
+  termLen: i32,
+  isShiftReduce: bool,
+  acts: i32*,
+  actCnt: i32
+): bool {
+  if (spec.ruleCount <= 0) return false;
+  let cKind = 1 if isShiftReduce else 2;
+  for (let i = 0; i < spec.ruleCount; i++) {
+    let r = (spec.rulesPtr + (i as usize) * (sizeof(ConflictRule) as usize)) as ConflictRule;
+    if (r.stateId >= 0 && r.stateId != stateId) continue;
+    if (r.conflictKind != 0 && r.conflictKind != cKind) continue;
+    if (r.kind == 1 || r.kind == 2) {
+      if (symStrEq(r.namePtr, r.nameLen, termPtr, termLen)) return true;
+    } else if (r.kind == 3) {
+      let hit1 = symStrEq(r.namePtr, r.nameLen, termPtr, termLen);
+      let hit2 = (r.altLen == 0) || symStrEq(r.altPtr, r.altLen, termPtr, termLen);
+      for (let a = 0; a < actCnt; a++) {
+        if (((acts[a] >> 24) & 0xff) != GlrAction.Reduce) continue;
+        let rp = acts[a] & 0xffffff;
+        let rpr = (gc.prodsPtr + (rp as usize) * (sizeof(GrammarProduction) as usize)) as GrammarProduction;
+        let lhsSym = (gc.symsPtr + (rpr.lhs as usize) * (sizeof(GrammarSymbol) as usize)) as GrammarSymbol;
+        if (!hit1 && symStrEq(r.namePtr, r.nameLen, lhsSym.namePtr, lhsSym.nameLen)) hit1 = true;
+        if (!hit2 && r.altLen > 0 && symStrEq(r.altPtr, r.altLen, lhsSym.namePtr, lhsSym.nameLen)) hit2 = true;
+        if (hit1 && hit2) return true;
+      }
+      if (hit1 && hit2) return true;
+    }
+  }
+  return false;
 }
 
 export function bufJsonStr(b: ByteBuffer, p: u8*, len: i32): void {
@@ -195,6 +388,7 @@ function addProd(gc: GlrCompiler, lhs: i32, rhs: i32*, rhsLen: i32, cstKind: i32
   p.cstKind = (cstKind | RK_ANON_BIT) if (isAnonHelperSym(gc, lhs) && (cstKind & RK_ANON_BIT) == 0) else cstKind;
   p.prec = prec;
   p.assoc = assoc;
+  p.flags = gc.curRuleFlags;
   gc.prodCount += 1;
 }
 
@@ -298,6 +492,50 @@ function recordHelper(
   ht.count = idx + 1;
 }
 
+function isTerminalOnlySym(rawNode: SymbolicNode?, delta: usize): bool {
+  let n = relocNode(rawNode, delta);
+  if (n == null) return false;
+  if (n.kind == NodeKind.Str) return true;
+  if (n.kind == NodeKind.Ident) {
+    let np = reloc(n.namePtr, delta);
+    if (
+      symLitEq(np, n.nameLen, "ident") ||
+      symLitEq(np, n.nameLen, "int_lit") ||
+      symLitEq(np, n.nameLen, "float_lit") ||
+      symLitEq(np, n.nameLen, "str_lit") ||
+      symLitEq(np, n.nameLen, "tmpl_no_sub") ||
+      symLitEq(np, n.nameLen, "tmpl_head") ||
+      symLitEq(np, n.nameLen, "tmpl_mid") ||
+      symLitEq(np, n.nameLen, "tmpl_tail") ||
+      symLitEq(np, n.nameLen, "eof")
+    ) return true;
+    return false;
+  }
+  if (n.kind == NodeKind.Call) {
+    let np = reloc(n.namePtr, delta);
+    if (symLitEq(np, n.nameLen, "semanticToken") || symLitEq(np, n.nameLen, "field")) {
+      let a1 = relocNodePtr(n.leftPtr, delta);
+      let a2: SymbolicNode? = a1.next if a1 != null else null;
+      return isTerminalOnlySym(a2, delta);
+    }
+    if (symLitEq(np, n.nameLen, "contextual") || symLitEq(np, n.nameLen, "token")) {
+      return isTerminalOnlySym(relocNodePtr(n.leftPtr, 0), delta);
+    }
+    if (symLitEq(np, n.nameLen, "seq") || symLitEq(np, n.nameLen, "choice")) {
+      let a = relocNodePtr(n.leftPtr, 0);
+      if (a == null) return false;
+      while (a != null) {
+        if (!isTerminalOnlySym(a, delta)) return false;
+        let an = relocNode(a, delta);
+        if (an == null) break;
+        a = an.next;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
 function lowerSymToBnf(gc: GlrCompiler, ht: HelperInternTable, rawNode: SymbolicNode?, precLevel: i32, assocLevel: i32): i32 {
   let n = relocNode(rawNode, gc.delta);
   if (n == null) {
@@ -318,7 +556,10 @@ function lowerSymToBnf(gc: GlrCompiler, ht: HelperInternTable, rawNode: Symbolic
     if (symLitEq(namePtr, n.nameLen, "int_lit")) return internSym(gc, namePtr, n.nameLen, 1, LEX_INT);
     if (symLitEq(namePtr, n.nameLen, "float_lit")) return internSym(gc, namePtr, n.nameLen, 1, LEX_FLOAT);
     if (symLitEq(namePtr, n.nameLen, "str_lit")) return internSym(gc, namePtr, n.nameLen, 1, LEX_STR);
-    if (symLitEq(namePtr, n.nameLen, "template_lit")) return internSym(gc, namePtr, n.nameLen, 1, LEX_TEMPLATE);
+    if (symLitEq(namePtr, n.nameLen, "tmpl_no_sub")) return internSym(gc, namePtr, n.nameLen, 1, TOK_TMPL_NO_SUB);
+    if (symLitEq(namePtr, n.nameLen, "tmpl_head")) return internSym(gc, namePtr, n.nameLen, 1, TOK_TMPL_HEAD);
+    if (symLitEq(namePtr, n.nameLen, "tmpl_mid")) return internSym(gc, namePtr, n.nameLen, 1, TOK_TMPL_MID);
+    if (symLitEq(namePtr, n.nameLen, "tmpl_tail")) return internSym(gc, namePtr, n.nameLen, 1, TOK_TMPL_TAIL);
     if (symLitEq(namePtr, n.nameLen, "eof")) return 1;
     if (symLitEq(namePtr, n.nameLen, "blank")) {
       let rb = alloc(4) as i32*;
@@ -340,7 +581,9 @@ function lowerSymToBnf(gc: GlrCompiler, ht: HelperInternTable, rawNode: Symbolic
         if (len >= MAX_RHS) {
           lrOverflow("lr-build error: MAX_RHS capacity exceeded\n" as usize, 42);
         }
-        rhs[len] = lowerSymToBnf(gc, ht, a, 0, 0);
+        let cPrec = precLevel if (precLevel > 0 && isTerminalOnlySym(a, gc.delta)) else 0;
+        let cAssoc = assocLevel if cPrec > 0 else 0;
+        rhs[len] = lowerSymToBnf(gc, ht, a, cPrec, cAssoc);
         len += 1;
         let an = relocNode(a, gc.delta);
         if (an == null) break;
@@ -422,7 +665,8 @@ function lowerSymToBnf(gc: GlrCompiler, ht: HelperInternTable, rawNode: Symbolic
       symLitEq(namePtr, n.nameLen, "prec") ||
       symLitEq(namePtr, n.nameLen, "prec_left") ||
       symLitEq(namePtr, n.nameLen, "prec_right") ||
-      symLitEq(namePtr, n.nameLen, "prec_dynamic")
+      symLitEq(namePtr, n.nameLen, "prec_dynamic") ||
+      symLitEq(namePtr, n.nameLen, "prec_nonassoc")
     ) {
       let a1 = relocNodePtr(n.leftPtr, gc.delta);
       let a2: SymbolicNode? = a1.next if a1 != null else null;
@@ -430,7 +674,11 @@ function lowerSymToBnf(gc: GlrCompiler, ht: HelperInternTable, rawNode: Symbolic
       let av = 0;
       if (symLitEq(namePtr, n.nameLen, "prec_right")) av = 1;
       else if (symLitEq(namePtr, n.nameLen, "prec_dynamic")) av = 2;
+      else if (symLitEq(namePtr, n.nameLen, "prec_nonassoc")) av = 3;
       return lowerSymToBnf(gc, ht, a2, pv if pv > 0 else 1, av);
+    }
+    if (symLitEq(namePtr, n.nameLen, "passthrough")) {
+      return lowerSymToBnf(gc, ht, relocNodePtr(n.leftPtr, 0), precLevel, assocLevel);
     }
     if (symLitEq(namePtr, n.nameLen, "field")) {
       let a1 = relocNodePtr(n.leftPtr, gc.delta);
@@ -439,15 +687,17 @@ function lowerSymToBnf(gc: GlrCompiler, ht: HelperInternTable, rawNode: Symbolic
       if (a1 != null) {
         if (a1.nameLen > 0) fid = internFieldName(gc, reloc(a1.namePtr, gc.delta), a1.nameLen);
       }
-      let innerSym = lowerSymToBnf(gc, ht, a2, precLevel, assocLevel);
+      let fPrec = precLevel if (precLevel > 0 && isTerminalOnlySym(a2, gc.delta)) else 0;
+      let fAssoc = assocLevel if fPrec > 0 else 0;
+      let innerSym = lowerSymToBnf(gc, ht, a2, fPrec, fAssoc);
       if (fid <= 0) return innerSym;
       let rf = alloc(4) as i32*;
       rf[0] = innerSym;
-      let exf = findHelper(ht, HK_FIELD, precLevel, assocLevel, fid, rf, 1);
+      let exf = findHelper(ht, HK_FIELD, fPrec, fAssoc, fid, rf, 1);
       if (exf >= 0) return exf;
       let hf = newHelperNonTerm(gc);
-      addProd(gc, hf, rf, 1, (100 + hf) | RK_ANON_BIT | (fid << 16), precLevel, assocLevel);
-      recordHelper(ht, HK_FIELD, hf, precLevel, assocLevel, fid, rf, 1);
+      addProd(gc, hf, rf, 1, (100 + hf) | RK_ANON_BIT | (fid << 16), fPrec, fAssoc);
+      recordHelper(ht, HK_FIELD, hf, fPrec, fAssoc, fid, rf, 1);
       return hf;
     }
     if (symLitEq(namePtr, n.nameLen, "semanticToken")) {
@@ -490,13 +740,21 @@ function lowerTopRuleRhs(gc: GlrCompiler, ht: HelperInternTable, lhsSym: i32, ra
     }
     return;
   }
+  if (n.kind == NodeKind.Call && symLitEq(namePtr, n.nameLen, "passthrough")) {
+    let prevFlags = gc.curRuleFlags;
+    gc.curRuleFlags = prevFlags | PROD_FLAG_PASSTHROUGH;
+    lowerTopRuleRhs(gc, ht, lhsSym, relocNodePtr(n.leftPtr, 0), precLevel, assocLevel);
+    gc.curRuleFlags = prevFlags;
+    return;
+  }
   if (
     n.kind == NodeKind.Call &&
     (
       symLitEq(namePtr, n.nameLen, "prec") ||
       symLitEq(namePtr, n.nameLen, "prec_left") ||
       symLitEq(namePtr, n.nameLen, "prec_right") ||
-      symLitEq(namePtr, n.nameLen, "prec_dynamic")
+      symLitEq(namePtr, n.nameLen, "prec_dynamic") ||
+      symLitEq(namePtr, n.nameLen, "prec_nonassoc")
     )
   ) {
     let a1 = relocNodePtr(n.leftPtr, gc.delta);
@@ -505,6 +763,7 @@ function lowerTopRuleRhs(gc: GlrCompiler, ht: HelperInternTable, lhsSym: i32, ra
     let av = 0;
     if (symLitEq(namePtr, n.nameLen, "prec_right")) av = 1;
     else if (symLitEq(namePtr, n.nameLen, "prec_dynamic")) av = 2;
+    else if (symLitEq(namePtr, n.nameLen, "prec_nonassoc")) av = 3;
     lowerTopRuleRhs(gc, ht, lhsSym, a2, pv if pv > 0 else 1, av);
     return;
   }
@@ -516,7 +775,9 @@ function lowerTopRuleRhs(gc: GlrCompiler, ht: HelperInternTable, lhsSym: i32, ra
       if (len >= MAX_RHS) {
         lrOverflow("lr-build error: MAX_RHS capacity exceeded\n" as usize, 42);
       }
-      rhs[len] = lowerSymToBnf(gc, ht, a, 0, 0);
+      let cPrec = precLevel if (precLevel > 0 && isTerminalOnlySym(a, gc.delta)) else 0;
+      let cAssoc = assocLevel if cPrec > 0 else 0;
+      rhs[len] = lowerSymToBnf(gc, ht, a, cPrec, cAssoc);
       len += 1;
       let an = relocNode(a, gc.delta);
       if (an == null) break;
@@ -625,6 +886,17 @@ export function buildGlrFromRulesEx(
   srcLen: i32,
   baseDelta: usize
 ): usize {
+  return buildGlrFromRulesWithConflicts(rulesFirstExpr, formatsFirstExpr, 0, srcPtr, srcLen, baseDelta);
+}
+
+export function buildGlrFromRulesWithConflicts(
+  rulesFirstExpr: usize,
+  formatsFirstExpr: usize,
+  conflictsFirstExpr: usize,
+  srcPtr: usize,
+  srcLen: i32,
+  baseDelta: usize
+): usize {
   let gc = GlrCompiler {
     symsPtr: alloc(MAX_SYMS * sizeof(GrammarSymbol)),
     symCount: 0,
@@ -638,6 +910,7 @@ export function buildGlrFromRulesEx(
     fieldPtrs: alloc(MAX_FIELDS * 2 * sizeof(usize)),
     fieldLens: alloc(MAX_FIELDS * 4) as i32*,
     fieldCount: 0,
+    curRuleFlags: 0,
   };
 
   internSym(gc, "$accept" as usize, 7, 0, 0);
@@ -695,6 +968,7 @@ export function buildGlrFromRulesEx(
   p0.cstKind = 100;
   p0.prec = 0;
   p0.assoc = 0;
+  p0.flags = 0;
 
   let termSyms = alloc(MAX_SYMS * 4) as i32*;
   let nonTermSyms = alloc(MAX_SYMS * 4) as i32*;
@@ -789,9 +1063,15 @@ export function buildGlrFromRulesEx(
     (tbl.ruleKindPtr as i32*)[p] = pr.cstKind;
   }
 
+  let confSpec = parseConflictDeclarations(conflictsFirstExpr, baseDelta);
   let confJson = new ByteBuffer(4096);
   confJson.writeByte('[');
+  let confReport = new ByteBuffer(4096);
   let firstConf = 1;
+  let shiftReduceCount = 0;
+  let reduceReduceCount = 0;
+  let declaredConflictCount = 0;
+  let undeclaredConflictCount = 0;
 
   // Compute nullable, FIRST bitsets, and LALR(1) per-item lookaheads
   let laWords = (numTerms + 31) >> 5;
@@ -978,6 +1258,8 @@ export function buildGlrFromRulesEx(
 
   let acts = alloc(64 * 4) as i32*;
   let redProds = alloc(64 * 4) as i32*;
+  let shiftPrecs = alloc(64 * 4) as i32*;
+  let shiftAssocs = alloc(64 * 4) as i32*;
   for (let s = 0; s < stateCount; s++) {
     let curSet = (statesPtr as usize*)[s * 2] as GrammarItemSet;
     for (let nt = 0; nt < numNonTerms; nt++) {
@@ -988,14 +1270,16 @@ export function buildGlrFromRulesEx(
       let symId = termSyms[t];
       let actCnt = 0;
       let shiftTarget = gotoTrans[s * symStride + symId];
-      let maxShiftPrec = 0;
+      let shiftItemCnt = 0;
       if (shiftTarget >= 0) {
         for (let it = 0; it < curSet.count; it++) {
           let pIdS = curSet.prods[it];
           let dotS = curSet.dots[it];
           let prS = (gc.prodsPtr + ((pIdS * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
-          if (dotS < prS.rhsLen && prS.rhs[dotS] == symId && prS.prec > maxShiftPrec) {
-            maxShiftPrec = prS.prec;
+          if (dotS < prS.rhsLen && prS.rhs[dotS] == symId && shiftItemCnt < 64) {
+            shiftPrecs[shiftItemCnt] = prS.prec;
+            shiftAssocs[shiftItemCnt] = prS.assoc;
+            shiftItemCnt += 1;
           }
         }
       }
@@ -1016,19 +1300,43 @@ export function buildGlrFromRulesEx(
         }
       }
       let keepShift = 1 if shiftTarget >= 0 else 0;
-      let tSym = (gc.symsPtr + ((symId * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
-      let preferElseShift = shiftTarget >= 0 && symLitEq(tSym.namePtr, tSym.nameLen, "else");
       if (acceptFound != 0 && actCnt < 64) { acts[actCnt] = glrAct(GlrAction.Accept, 0); actCnt += 1; }
       for (let ri = 0; ri < redCnt; ri++) {
-        if (preferElseShift) continue;
         let rp = redProds[ri];
         let rpr = (gc.prodsPtr + ((rp * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
-        if (shiftTarget >= 0 && maxShiftPrec > 0 && rpr.prec > 0 && rpr.assoc != 2) {
-          if (maxShiftPrec > rpr.prec) continue;
-          if (maxShiftPrec == rpr.prec && rpr.assoc == 1) continue;
-          keepShift = 0;
+        let dropReduce = false;
+        let shiftAllowedByThisRed = false;
+        if (shiftTarget >= 0 && shiftItemCnt > 0 && rpr.prec > 0 && rpr.assoc != 2) {
+          let allShiftResolved = true;
+          let allShiftBeatRed = true;
+          for (let si = 0; si < shiftItemCnt; si++) {
+            let sp = shiftPrecs[si];
+            let sa = shiftAssocs[si];
+            if (sp <= 0 || sa == 2) {
+              allShiftResolved = false;
+              allShiftBeatRed = false;
+              shiftAllowedByThisRed = true;
+              continue;
+            }
+            if (sp > rpr.prec) {
+              shiftAllowedByThisRed = true;
+            } else if (sp < rpr.prec) {
+              allShiftBeatRed = false;
+            } else {
+              if (sa == 1 || rpr.assoc == 1) {
+                shiftAllowedByThisRed = true;
+              } else if (sa == 3 || rpr.assoc == 3) {
+                dropReduce = true;
+                allShiftBeatRed = false;
+              } else {
+                allShiftBeatRed = false;
+              }
+            }
+          }
+          if (allShiftResolved && allShiftBeatRed) dropReduce = true;
+          if (!shiftAllowedByThisRed) keepShift = 0;
         }
-        if (actCnt < 64) {
+        if (!dropReduce && actCnt < 64) {
           acts[actCnt] = glrAct(GlrAction.Reduce, rp);
           actCnt += 1;
         }
@@ -1044,7 +1352,7 @@ export function buildGlrFromRulesEx(
         for (let a = 0; a < actCnt; a++) {
           let rp = acts[a] & 0xffffff;
           let rpr = (gc.prodsPtr + ((rp * sizeof(GrammarProduction)) as usize)) as GrammarProduction;
-          if (rpr.prec <= 0 || rpr.assoc == 2) {
+          if (rpr.prec <= 0 || rpr.assoc == 2 || rpr.assoc == 3) {
             allHavePrec = false;
             break;
           }
@@ -1075,17 +1383,64 @@ export function buildGlrFromRulesEx(
           conflictTop += 1;
         }
         (tbl.actionPtr as i32*)[s * numTerms + t] = glrAct(GlrAction.Split, splitOff);
+        let isSr = shiftTarget >= 0;
+        if (isSr) shiftReduceCount += 1;
+        else reduceReduceCount += 1;
+        let tSym = (gc.symsPtr + ((symId * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
+        let isDecl = conflictMatchesSpec(confSpec, gc, s, tSym.namePtr, tSym.nameLen, isSr, acts, actCnt);
+        if (isDecl) declaredConflictCount += 1;
+        else undeclaredConflictCount += 1;
         if (firstConf == 0) confJson.writeByte(',');
         firstConf = 0;
-        let tSym = (gc.symsPtr + ((symId * sizeof(GrammarSymbol)) as usize)) as GrammarSymbol;
         confJson.writeString("{\"state\":" as u8*); confJson.writeDecimalI32(s);
         confJson.writeString(",\"term\":" as u8*); bufJsonStr(confJson, tSym.namePtr as u8*, tSym.nameLen);
-        confJson.writeString(",\"kind\":" as u8*); confJson.writeString(("\"shift/reduce\"" if shiftTarget >= 0 else "\"reduce/reduce\"") as u8*);
-        confJson.writeByte('}');
+        confJson.writeString(",\"kind\":" as u8*);
+        if (isSr) confJson.writeString("\"shift/reduce\"" as u8*);
+        else confJson.writeString("\"reduce/reduce\"" as u8*);
+        confJson.writeString(",\"declared\":" as u8*);
+        if (isDecl) confJson.writeString("true" as u8*);
+        else confJson.writeString("false" as u8*);
+        confJson.writeString(",\"lhs\":[" as u8*);
+        let firstLhs = true;
+        for (let a = 0; a < actCnt; a++) {
+          if (((acts[a] >> 24) & 0xff) != GlrAction.Reduce) continue;
+          let rp = acts[a] & 0xffffff;
+          let rpr = (gc.prodsPtr + (rp as usize) * (sizeof(GrammarProduction) as usize)) as GrammarProduction;
+          let lhsSym = (gc.symsPtr + (rpr.lhs as usize) * (sizeof(GrammarSymbol) as usize)) as GrammarSymbol;
+          if (!firstLhs) confJson.writeByte(',');
+          firstLhs = false;
+          bufJsonStr(confJson, lhsSym.namePtr as u8*, lhsSym.nameLen);
+        }
+        confJson.writeString("]}" as u8*);
+        confReport.writeString("  [" as u8*);
+        if (isDecl) confReport.writeString("declared" as u8*);
+        else confReport.writeString("UNDECLARED" as u8*);
+        confReport.writeString("] state " as u8*);
+        confReport.writeDecimalI32(s);
+        if (isSr) confReport.writeString(" shift/reduce on '" as u8*);
+        else confReport.writeString(" reduce/reduce on '" as u8*);
+        confReport.writeBytes(tSym.namePtr as u8*, tSym.nameLen);
+        confReport.writeString("' (reduce:" as u8*);
+        for (let a = 0; a < actCnt; a++) {
+          if (((acts[a] >> 24) & 0xff) != GlrAction.Reduce) continue;
+          let rp = acts[a] & 0xffffff;
+          let rpr = (gc.prodsPtr + (rp as usize) * (sizeof(GrammarProduction) as usize)) as GrammarProduction;
+          let lhsSym = (gc.symsPtr + (rpr.lhs as usize) * (sizeof(GrammarSymbol) as usize)) as GrammarSymbol;
+          confReport.writeByte(' ');
+          confReport.writeBytes(lhsSym.namePtr as u8*, lhsSym.nameLen);
+        }
+        confReport.writeString(")\n" as u8*);
       }
     }
   }
   confJson.writeByte(']');
+
+  let budgetExceeded = 0;
+  if (confSpec.hasBudget != 0) {
+    if (shiftReduceCount > confSpec.maxSr || reduceReduceCount > confSpec.maxRr) {
+      budgetExceeded = 1;
+    }
+  }
 
   let termMapPtr = alloc(numTerms * 4 + 8);
   for (let t = 0; t < numTerms; t++) {
@@ -1093,7 +1448,7 @@ export function buildGlrFromRulesEx(
     (termMapPtr as i32*)[t] = s.tokKind;
   }
 
-  let resPtr = alloc(sizeof(GlrBuildResult));
+  let resPtr = alloc(sizeof(GlrBuildResult) as usize);
   let res = resPtr as GlrBuildResult;
   res.gcPtr = gc as usize;
   res.tblPtr = tblPtr;
@@ -1103,5 +1458,12 @@ export function buildGlrFromRulesEx(
   res.conflictTop = conflictTop;
   res.confJson = confJson as usize;
   res.termMapPtr = termMapPtr;
+  res.shiftReduceCount = shiftReduceCount;
+  res.reduceReduceCount = reduceReduceCount;
+  res.declaredConflictCount = declaredConflictCount;
+  res.undeclaredConflictCount = undeclaredConflictCount;
+  res.hasConflictBudget = confSpec.hasBudget;
+  res.conflictBudgetExceeded = budgetExceeded;
+  res.conflictReportPtr = confReport as usize;
   return resPtr;
 }

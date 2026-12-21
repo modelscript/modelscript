@@ -273,6 +273,13 @@ async function runSingleTest(file, index) {
   }
 
   fs.mkdirSync(path.join(testRunDir, "dist"), { recursive: true });
+  const tblbSrc = path.join(nativeRoot, "packages", "compiler", "gen", "modelscript.tblb");
+  const tblbDstDir = path.join(testRunDir, "packages", "compiler", "gen");
+  const tblbDst = path.join(tblbDstDir, "modelscript.tblb");
+  if (fs.existsSync(tblbSrc) && !fs.existsSync(tblbDst)) {
+    fs.mkdirSync(tblbDstDir, { recursive: true });
+    fs.symlinkSync(tblbSrc, tblbDst);
+  }
   const exec = await runProcess(binPath, [], { cwd: testRunDir, timeoutMs: 30000 });
   const execOk =
     !exec.error && !exec.timedOut && (expectTrap ? exec.status !== 0 || exec.signal !== null : exec.status === 0);

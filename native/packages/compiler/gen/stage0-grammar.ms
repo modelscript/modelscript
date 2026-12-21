@@ -7,13 +7,12 @@ import {
   TK_RETURN, TK_STRUCT, TK_SWITCH, TK_TRUE, TK_WHILE
 } from "../../../tools/bootstrap/lexer";
 
-export const GR_RULE_COUNT: i32 = 140;
+export const GR_RULE_COUNT: i32 = 145;
 export const GR_KW_COUNT: i32 = 26;
 
 export function classifyGeneratedKeyword(ptr: usize, len: i32): i32 {
   if (len == 8 && load<u8>(ptr + 0) == 99 && load<u8>(ptr + 1) == 111 && load<u8>(ptr + 2) == 110 && load<u8>(ptr + 3) == 116 && load<u8>(ptr + 4) == 105 && load<u8>(ptr + 5) == 110 && load<u8>(ptr + 6) == 117 && load<u8>(ptr + 7) == 101) return TK_CONTINUE; // continue
   if (len == 5 && load<u8>(ptr + 0) == 98 && load<u8>(ptr + 1) == 114 && load<u8>(ptr + 2) == 101 && load<u8>(ptr + 3) == 97 && load<u8>(ptr + 4) == 107) return TK_BREAK; // break
-  if (len == 7 && load<u8>(ptr + 0) == 100 && load<u8>(ptr + 1) == 101 && load<u8>(ptr + 2) == 102 && load<u8>(ptr + 3) == 97 && load<u8>(ptr + 4) == 117 && load<u8>(ptr + 5) == 108 && load<u8>(ptr + 6) == 116) return TK_DEFAULT; // default
   if (len == 4 && load<u8>(ptr + 0) == 99 && load<u8>(ptr + 1) == 97 && load<u8>(ptr + 2) == 115 && load<u8>(ptr + 3) == 101) return TK_CASE; // case
   if (len == 6 && load<u8>(ptr + 0) == 115 && load<u8>(ptr + 1) == 119 && load<u8>(ptr + 2) == 105 && load<u8>(ptr + 3) == 116 && load<u8>(ptr + 4) == 99 && load<u8>(ptr + 5) == 104) return TK_SWITCH; // switch
   if (len == 2 && load<u8>(ptr + 0) == 105 && load<u8>(ptr + 1) == 110) return TK_IN; // in
@@ -23,6 +22,7 @@ export function classifyGeneratedKeyword(ptr: usize, len: i32): i32 {
   if (len == 5 && load<u8>(ptr + 0) == 102 && load<u8>(ptr + 1) == 97 && load<u8>(ptr + 2) == 108 && load<u8>(ptr + 3) == 115 && load<u8>(ptr + 4) == 101) return TK_FALSE; // false
   if (len == 4 && load<u8>(ptr + 0) == 116 && load<u8>(ptr + 1) == 114 && load<u8>(ptr + 2) == 117 && load<u8>(ptr + 3) == 101) return TK_TRUE; // true
   if (len == 2 && load<u8>(ptr + 0) == 105 && load<u8>(ptr + 1) == 102) return TK_IF; // if
+  if (len == 7 && load<u8>(ptr + 0) == 100 && load<u8>(ptr + 1) == 101 && load<u8>(ptr + 2) == 102 && load<u8>(ptr + 3) == 97 && load<u8>(ptr + 4) == 117 && load<u8>(ptr + 5) == 108 && load<u8>(ptr + 6) == 116) return TK_DEFAULT; // default
   if (len == 4 && load<u8>(ptr + 0) == 101 && load<u8>(ptr + 1) == 108 && load<u8>(ptr + 2) == 115 && load<u8>(ptr + 3) == 101) return TK_ELSE; // else
   if (len == 3 && load<u8>(ptr + 0) == 108 && load<u8>(ptr + 1) == 101 && load<u8>(ptr + 2) == 116) return TK_LET; // let
   if (len == 4 && load<u8>(ptr + 0) == 106 && load<u8>(ptr + 1) == 117 && load<u8>(ptr + 2) == 109 && load<u8>(ptr + 3) == 112) return TK_JUMP; // jump

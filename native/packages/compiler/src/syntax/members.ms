@@ -5,6 +5,11 @@ import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
 import { TK_EQ } from "../parse/tokens";
 import { LEX_IDENT, LEX_INT, LEX_STR } from "../parse/lexer";
 import {
+  CST_F_KW,
+  CST_F_NAME,
+  CST_F_NAMES,
+  CST_F_TYPE,
+  CST_F_VALUE,
   CST_R_ANNOTATED_PROP_DECL,
   CST_R_ANNOTATION,
   CST_R_BLOCK_DECL,
@@ -16,6 +21,7 @@ import {
   CST_R_LET_STMT,
   CST_R_METHOD_DECL,
   CST_R_PROP_DECL,
+  CST_R_PROP_TYPED_INIT,
   CST_R_QNAME,
   CST_R_RECORD_ITEM,
   CST_R_RECORD_LIT,
@@ -27,6 +33,7 @@ import {
   CST_R_TYPE_PRIMARY,
   CST_R_TYPE_REF,
   CST_R_WHEN_STMT,
+  TOK_OP_STARSTAR,
 } from "../../gen/cst-kinds";
 
 import { CstLoweringContext } from "./helpers";
@@ -57,22 +64,21 @@ export extend CstLoweringContext {
   lowerPropOrSymMember(memId: i32): AstNode? {
     let k = this.node(memId).kind;
     if (k == CST_R_BLOCK_DECL) {
-      let bv = this.children(memId);
-      if (bv.count == 0 || !this.litEq(bv.items[0], "block" as usize)) return null;
+      let kwId = this.childByField(memId, CST_F_KW);
+      if (kwId < 0 || !this.litEq(kwId, "block" as usize)) return null;
       let pNode = newNode(NodeKind.Prop, 1, 1);
       this.setNodeSpan(pNode, memId);
       pNode.op = 9;
-      for (let bi = 0; bi < bv.count; bi++) {
-        if (this.node(bv.items[bi]).kind == CST_R_IDENT_LIST) {
-          let iv = this.children(bv.items[bi]);
-          for (let ii = 0; ii < iv.count; ii++) {
-            if (this.node(iv.items[ii]).kind == LEX_IDENT) {
-              let idP = newNode(NodeKind.Ident, 1, 1);
-              this.setNodeSpan(idP, iv.items[ii]);
-              idP.namePtr = this.textPtr(iv.items[ii]);
-              idP.nameLen = this.textLen(iv.items[ii]);
-              appendChild(pNode, idP);
-            }
+      let namesId = this.childByField(memId, CST_F_NAMES);
+      if (namesId >= 0) {
+        let iv = this.children(namesId);
+        for (let ii = 0; ii < iv.count; ii++) {
+          if (this.node(iv.items[ii]).kind == LEX_IDENT) {
+            let idP = newNode(NodeKind.Ident, 1, 1);
+            this.setNodeSpan(idP, iv.items[ii]);
+            idP.namePtr = this.textPtr(iv.items[ii]);
+            idP.nameLen = this.textLen(iv.items[ii]);
+            appendChild(pNode, idP);
           }
         }
       }
@@ -90,14 +96,13 @@ export extend CstLoweringContext {
         }
         i += 1;
       }
-      if (i >= sv.count) return null;
-      let nameId = sv.items[i];
+      let nameId = this.childByField(memId, CST_F_NAME);
+      if (nameId < 0) return null;
       let blk = newNode(NodeKind.SymBlock, 1, 1);
       this.setNodeSpan(blk, memId);
       blk.namePtr = this.textPtr(nameId);
       blk.nameLen = this.textLen(nameId);
       if (annList != null) blk.extra = annList;
-      i += 1; // skip `{`
       while (i < sv.count) {
         let cid = sv.items[i];
         let ck = this.node(cid).kind;
@@ -142,9 +147,8 @@ export extend CstLoweringContext {
         }
         i += 1;
       }
-      if (i >= pv.count) return null;
-      if (i + 1 < pv.count && this.node(pv.items[i + 1]).kind == LEX_IDENT) i += 1;
-      let nameId = pv.items[i];
+      let nameId = this.childByField(memId, CST_F_NAME);
+      if (nameId < 0) return null;
       let pr = newNode(NodeKind.Prop, 1, 1);
       this.setNodeSpan(pr, memId);
       if (this.node(nameId).kind == LEX_STR) {
@@ -157,11 +161,20 @@ export extend CstLoweringContext {
       }
       if (annList != null) pr.extra = annList;
       if (isUnitProp) pr.intVal = 1;
+      while (i < pv.count && pv.items[i] != nameId) i += 1;
       i += 1;
       while (i < pv.count) {
         let cid = pv.items[i];
         let ck = this.node(cid).kind;
-        if (ck == CST_R_TYPE_REF) {
+        if (ck == CST_R_PROP_TYPED_INIT) {
+          let tid = this.childByField(cid, CST_F_TYPE);
+          if (tid >= 0) pr.typeNode = this.lowerTypeRefCst(tid);
+          let vid = this.childByField(cid, CST_F_VALUE);
+          if (vid >= 0) {
+            if (this.node(vid).kind == CST_R_RECORD_LIT) pr.right = this.lowerRecordLitCst(vid);
+            else pr.right = this.lowerExprCst(vid);
+          }
+        } else if (ck == CST_R_TYPE_REF) {
           pr.typeNode = this.lowerTypeRefCst(cid);
         } else if (ck == CST_R_FN_TYPE) {
           let fn2 = newNode(NodeKind.TypeNamed, 1, 1);
@@ -208,7 +221,7 @@ export extend CstLoweringContext {
             appendChild(pn, baseTy);
             pr.typeNode = pn;
             i += 1;
-          } else if (i + 1 < pv.count && this.litEq(pv.items[i + 1], "**" as usize)) {
+          } else if (i + 1 < pv.count && this.tokIs(pv.items[i + 1], TOK_OP_STARSTAR)) {
             let innerPtr = newNode(NodeKind.TypeNamed, 1, 1);
             this.setNodeSpan(innerPtr, memId);
             innerPtr.namePtr = "ptr" as usize;
@@ -364,15 +377,15 @@ export extend CstLoweringContext {
   }
 
   lowerPrefixDeclCst(id: i32): AstNode? {
-    let cv = this.children(id);
-    // [ ident("prefix"), ident, "=", str_lit, ";"? ]
-    if (cv.count < 4) return null;
+    let nameId = this.childByField(id, CST_F_NAME);
+    let valId = this.childByField(id, CST_F_VALUE);
+    if (nameId < 0 || valId < 0) return null;
     let n = newNode(NodeKind.Prefix, 1, 1);
     this.setNodeSpan(n, id);
-    n.namePtr = this.textPtr(cv.items[1]);
-    n.nameLen = this.textLen(cv.items[1]);
+    n.namePtr = this.textPtr(nameId);
+    n.nameLen = this.textLen(nameId);
     let lenOut = (this.lcBuf + 20) as i32*;
-    n.extPtr = this.unquote(cv.items[3], lenOut);
+    n.extPtr = this.unquote(valId, lenOut);
     n.extLen = lenOut[0];
     return n;
   }

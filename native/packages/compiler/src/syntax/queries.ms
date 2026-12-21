@@ -5,6 +5,11 @@ import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
 import { TK_IN } from "../parse/tokens";
 import { LEX_IDENT, LEX_STR } from "../parse/lexer";
 import {
+  CST_F_EXPR,
+  CST_F_FILTER,
+  CST_F_NAME,
+  CST_F_TAG,
+  CST_F_VALUE,
   CST_R_ARRAY_ELEM,
   CST_R_COMP_CLAUSE,
   CST_R_EXPR,
@@ -16,6 +21,10 @@ import {
   CST_R_TYPE_ARG,
   CST_R_TYPE_PRIMARY,
   CST_R_TYPE_REF,
+  TOK_KW_FOR,
+  TOK_KW_IF,
+  TOK_OP_DOTDOTDOT,
+  TOK_OP_LTGT,
 } from "../../gen/cst-kinds";
 
 import { CstLoweringContext } from "./helpers";
@@ -143,23 +152,24 @@ export extend CstLoweringContext {
   lowerCompClauseCst(compId: i32): AstNode {
     let cv = this.children(compId);
     // [ expr, ("for", ident, "in", bin_expr)+, ("if", bin_expr)? ]
-    let exprNode: AstNode? = this.lowerExprCst(cv.items[0]) if cv.count >= 1 else null;
+    let bodyExprId = this.childByField(compId, CST_F_EXPR);
+    let exprNode: AstNode? = this.lowerExprCst(bodyExprId) if bodyExprId >= 0 else null;
     let scMark = scratchMark();
     let varIds = scratchAlloc(64 * 4) as i32*;
     let iterIds = scratchAlloc(64 * 4) as i32*;
     let clauseCount = 0;
-    let filterId = -1;
-    let i = 1;
+    let filterId = this.childByField(compId, CST_F_FILTER);
+    let i = 0;
     while (i < cv.count) {
-      if (this.litEq(cv.items[i], "for" as usize) && i + 3 < cv.count) {
+      if (this.tokIs(cv.items[i], TOK_KW_FOR) && i + 3 < cv.count) {
         if (clauseCount < 64) {
           varIds[clauseCount] = cv.items[i + 1];
           iterIds[clauseCount] = cv.items[i + 3];
           clauseCount += 1;
         }
         i += 4;
-      } else if (this.litEq(cv.items[i], "if" as usize) && i + 1 < cv.count) {
-        filterId = cv.items[i + 1];
+      } else if (this.tokIs(cv.items[i], TOK_KW_IF) && i + 1 < cv.count) {
+        if (filterId < 0) filterId = cv.items[i + 1];
         i += 2;
       } else {
         i += 1;
@@ -207,13 +217,14 @@ export extend CstLoweringContext {
       let cid = cv.items[i];
       if (this.node(cid).kind == CST_R_ARRAY_ELEM) {
         let ev = this.children(cid);
-        if (ev.count == 2 && this.litEq(ev.items[0], "..." as usize)) {
+        let valId = this.childByField(cid, CST_F_VALUE);
+        if (ev.count == 2 && this.tokIs(ev.items[0], TOK_OP_DOTDOTDOT) && valId >= 0) {
           let sp = newNode(NodeKind.Spread, 1, 1);
           this.setNodeSpan(sp, cid);
-          sp.left = this.lowerExprCst(ev.items[1]);
+          sp.left = this.lowerExprCst(valId);
           appendChild(arrNode, sp);
-        } else if (ev.count >= 1 && this.node(ev.items[0]).kind == CST_R_EXPR) {
-          appendChild(arrNode, this.lowerExprCst(ev.items[0]));
+        } else if (valId >= 0) {
+          appendChild(arrNode, this.lowerExprCst(valId));
         }
       }
     }
@@ -280,13 +291,14 @@ export extend CstLoweringContext {
       let cid = cv.items[i];
       if (this.node(cid).kind == CST_R_RECORD_ITEM) {
         let iv = this.children(cid);
-        if (iv.count >= 2 && this.litEq(iv.items[0], "..." as usize)) {
+        let kId = this.childByField(cid, CST_F_NAME);
+        let vId = this.childByField(cid, CST_F_VALUE);
+        if (iv.count >= 2 && this.tokIs(iv.items[0], TOK_OP_DOTDOTDOT) && vId >= 0) {
           let sp = newNode(NodeKind.Spread, 1, 1);
           this.setNodeSpan(sp, cid);
-          sp.left = this.lowerExprCst(iv.items[1]);
+          sp.left = this.lowerExprCst(vId);
           appendChild(rec, sp);
-        } else if (iv.count >= 3) {
-          let kId = iv.items[0];
+        } else if (kId >= 0 && vId >= 0) {
           let pn = newNode(NodeKind.Prop, 1, 1);
           this.setNodeSpan(pn, cid);
           if (this.node(kId).kind == LEX_STR) {
@@ -297,10 +309,9 @@ export extend CstLoweringContext {
             pn.namePtr = this.textPtr(kId);
             pn.nameLen = this.textLen(kId);
           }
-          pn.right = this.lowerExprCst(iv.items[2]);
+          pn.right = this.lowerExprCst(vId);
           appendChild(rec, pn);
-        } else if (iv.count == 1 && this.node(iv.items[0]).kind == LEX_IDENT) {
-          let kId = iv.items[0];
+        } else if (kId >= 0) {
           let pn = newNode(NodeKind.Prop, 1, 1);
           this.setNodeSpan(pn, cid);
           pn.namePtr = this.textPtr(kId);
@@ -321,7 +332,7 @@ export extend CstLoweringContext {
 
   lowerMsxElemCst(msxId: i32): AstNode {
     let cv = this.children(msxId);
-    let isFrag = cv.count > 0 && this.litEq(cv.items[0], "<>" as usize);
+    let isFrag = cv.count > 0 && this.tokIs(cv.items[0], TOK_OP_LTGT);
 
     let propTail: MsxPropRev? = null;
     let propCount = 0;
@@ -404,9 +415,10 @@ export extend CstLoweringContext {
 
     let tagPtr: usize = 0;
     let tagLen = 0;
-    if (cv.count >= 2) {
-      tagPtr = this.textPtr(cv.items[1]);
-      tagLen = this.textLen(cv.items[1]);
+    let tagId = this.childByField(msxId, CST_F_TAG);
+    if (tagId >= 0) {
+      tagPtr = this.textPtr(tagId);
+      tagLen = this.textLen(tagId);
     }
     let firstCh = ((tagPtr as u8*)[0] as i32) if (tagPtr != 0 && tagLen > 0) else 0;
     if (firstCh >= 'A' && firstCh <= 'Z') {

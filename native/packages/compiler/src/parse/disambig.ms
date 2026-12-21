@@ -11,6 +11,9 @@ export enum Associativity {
   NonAssoc = 3,
 }
 
+export const PREC_FLAG_FRAGILE: i32 = 1;
+export const PREC_FLAG_PASSTHROUGH: i32 = 2;
+
 struct GlrPrecedenceRule {
   ruleId: i32;
   prec: i32;
@@ -92,8 +95,8 @@ function glrPickByPrec(precTblPtr: usize, ruleA: i32, ruleB: i32): i32 {
   let precB = (rpB as GlrPrecedenceRule).prec;
   if (precA != precB) return -1 if precA > precB else 1;
 
-  let fragA = (rpA as GlrPrecedenceRule).isFragile if rpA != 0 else 0;
-  let fragB = (rpB as GlrPrecedenceRule).isFragile if rpB != 0 else 0;
+  let fragA = ((rpA as GlrPrecedenceRule).isFragile & PREC_FLAG_FRAGILE) if rpA != 0 else 0;
+  let fragB = ((rpB as GlrPrecedenceRule).isFragile & PREC_FLAG_FRAGILE) if rpB != 0 else 0;
   if (fragA != fragB) return -1 if fragA < fragB else 1;
 
   let assocA = (rpA as GlrPrecedenceRule).assoc if rpA != 0 else Associativity.None;
@@ -108,7 +111,10 @@ function glrPickByPrec(precTblPtr: usize, ruleA: i32, ruleB: i32): i32 {
 let gErrCountStack: i32* = 0 as i32*;
 let gErrCountStackCap: i32 = 0;
 
-function countSubtreeErrors(arena: CstArena, rootId: i32, maxVisit: i32): i32 {
+let gDynScoreOut: i32 = 0;
+
+function scoreSubtree(arena: CstArena, rootId: i32, precTblPtr: usize, maxVisit: i32): i32 {
+  gDynScoreOut = 0;
   if ((arena as usize) == 0 || rootId < 0) return 0;
   if (gErrCountStackCap < maxVisit) {
     gErrCountStack = alloc((maxVisit as usize) * 4) as i32*;
@@ -119,6 +125,7 @@ function countSubtreeErrors(arena: CstArena, rootId: i32, maxVisit: i32): i32 {
   stack[sp] = rootId;
   sp += 1;
   let errs = 0;
+  let dynScore = 0;
   let visited = 0;
   while (sp > 0 && visited < maxVisit) {
     sp -= 1;
@@ -126,6 +133,12 @@ function countSubtreeErrors(arena: CstArena, rootId: i32, maxVisit: i32): i32 {
     let nid = stack[sp];
     let n = arena.nodePtr(nid) as CstNode;
     if (n.kind == CST_ERROR) errs += 1;
+    if (precTblPtr != 0) {
+      let rp = findPrecRule(precTblPtr, n.kind);
+      if (rp != 0 && (rp as GlrPrecedenceRule).assoc == Associativity.None) {
+        dynScore += (rp as GlrPrecedenceRule).prec;
+      }
+    }
     let c = n.firstChild;
     while (c >= 0 && sp < maxVisit) {
       stack[sp] = c;
@@ -133,6 +146,7 @@ function countSubtreeErrors(arena: CstArena, rootId: i32, maxVisit: i32): i32 {
       c = (arena.nodePtr(c) as CstNode).nextSibling;
     }
   }
+  gDynScoreOut = dynScore;
   return errs;
 }
 
@@ -155,9 +169,13 @@ export function glrIsPreferredSubtree(
     let isErrB = nB.kind == CST_ERROR;
     if (isErrA != isErrB) return !isErrA;
 
-    let errsA = countSubtreeErrors(arena, nodeA, 256);
-    let errsB = countSubtreeErrors(arena, nodeB, 256);
+    let errsA = scoreSubtree(arena, nodeA, precTblPtr, 256);
+    let dynA = gDynScoreOut;
+    let errsB = scoreSubtree(arena, nodeB, precTblPtr, 256);
+    let dynB = gDynScoreOut;
     if (errsA != errsB) return errsA < errsB;
+
+    if (dynA != dynB) return dynA > dynB;
 
     if (precTblPtr != 0) {
       let cmp = glrPickByPrec(precTblPtr, nA.kind, nB.kind);
@@ -261,7 +279,7 @@ export function glrIsPassThroughPrecRule(ruleId: i32): bool {
   let i = 0;
   while (i < pt.count) {
     let e = (pt.entriesPtr + ((i * sizeof(GlrPrecedenceRule)) as usize)) as GlrPrecedenceRule;
-    if (e.ruleId == ruleId) return (e.prec >= 3 && e.prec <= 9) || (e.prec >= 11 && e.prec <= 14);
+    if (e.ruleId == ruleId) return (e.isFragile & PREC_FLAG_PASSTHROUGH) != 0;
     i += 1;
   }
   return false;

@@ -57,6 +57,155 @@ export struct GlrTableView {
   conflictPtr: usize;
 }
 
+// Mirrors `table-codec.ms:GlrCombTable` layout exactly (avoids circular import with table-codec.ms).
+struct RecCombView {
+  numStates: i32;
+  numTerms: i32;
+  numNonTerms: i32;
+  numProds: i32;
+  conflictLen: i32;
+  actCombLen: i32;
+  actMaskWords: i32;
+  actMaskRowCount: i32;
+  gotoCombLen: i32;
+  wideIds: i32;
+  actNzRaw: i32;
+  gotoNzRaw: i32;
+  actBasePtr: usize;
+  actGroupPtr: usize;
+  actDefaultPtr: usize;
+  actDefMaskRowPtr: usize;
+  actMaskBitsPtr: usize;
+  actCheckPtr: usize;
+  actValPtr: usize;
+  gotoBasePtr: usize;
+  gotoGroupPtr: usize;
+  gotoCheckPtr: usize;
+  gotoValPtr: usize;
+  ruleLhsPtr: usize;
+  ruleLenPtr: usize;
+  ruleKindPtr: usize;
+  conflictPtr: usize;
+  termMapPtr: usize;
+}
+
+// Mirrors `table-codec.ms:GlrRecv{Pair,Sync,Table}` layouts exactly.
+struct RecRecvPair {
+  openTokId: i32;
+  closeTokId: i32;
+  closeInsertCost: i32;
+  bracketDeletePenalty: i32;
+}
+
+struct RecRecvSync {
+  tokId: i32;
+  insertCost: i32;
+  eofPriority: i32;
+  flags: i32; // bit 0 = panicSync, bit 1 = eofCloser
+}
+
+struct RecRecvView {
+  costIdentInsert: i32;
+  costBaseInsert: i32;
+  costOpenerInsert: i32;
+  costBaseDelete: i32;
+  costSubstituteBase: i32;
+  penaltyNewlineCross: i32;
+  eofMaxCompletions: i32;
+  pairCount: i32;
+  pairsPtr: usize;
+  syncCount: i32;
+  syncsPtr: usize;
+}
+
+let gRecCombTblPtr: usize = 0;
+let gRecRecvTblPtr: usize = 0;
+
+export function recSetActiveCombTable(ctPtr: usize): void {
+  gRecCombTblPtr = ctPtr;
+}
+
+export function recSetActiveRecvTable(rtPtr: usize): void {
+  gRecRecvTblPtr = rtPtr;
+}
+
+@inline
+function recReadU32(p: usize, idx: i32): i32 {
+  return ((p + (idx as usize) * 4) as i32*)[0];
+}
+
+function recLookupActionComb(tbl: RecCombView, state: i32, term: i32): i32 {
+  if (state < 0 || state >= tbl.numStates || term < 0 || term >= tbl.numTerms) return 0;
+  let base = recReadU32(tbl.actBasePtr, state);
+  let slot = base + term;
+  if (slot >= 0 && slot < tbl.actCombLen) {
+    let grp = 0;
+    let chk = 0;
+    if (tbl.wideIds == 0) {
+      grp = ((tbl.actGroupPtr + (state as usize) * 2) as u16*)[0] as i32;
+      chk = ((tbl.actCheckPtr + (slot as usize) * 2) as u16*)[0] as i32;
+    } else {
+      grp = recReadU32(tbl.actGroupPtr, state);
+      chk = recReadU32(tbl.actCheckPtr, slot);
+    }
+    if (grp != 0 && chk == grp) {
+      return recReadU32(tbl.actValPtr, slot);
+    }
+  }
+  let defAct = recReadU32(tbl.actDefaultPtr, state);
+  if (defAct != 0) {
+    let mRow = recReadU32(tbl.actDefMaskRowPtr, state);
+    if (mRow >= 0) {
+      let wordIdx = mRow * tbl.actMaskWords + (term >> 5);
+      let word = recReadU32(tbl.actMaskBitsPtr, wordIdx);
+      if (((word >> (term & 31)) & 1) != 0) return defAct;
+    }
+  }
+  return 0;
+}
+
+function recLookupGotoComb(tbl: RecCombView, state: i32, nt: i32): i32 {
+  if (state < 0 || state >= tbl.numStates || nt < 0 || nt >= tbl.numNonTerms) return 0;
+  let base = recReadU32(tbl.gotoBasePtr, state);
+  let slot = base + nt;
+  if (slot >= 0 && slot < tbl.gotoCombLen) {
+    let grp = 0;
+    let chk = 0;
+    if (tbl.wideIds == 0) {
+      grp = ((tbl.gotoGroupPtr + (state as usize) * 2) as u16*)[0] as i32;
+      chk = ((tbl.gotoCheckPtr + (slot as usize) * 2) as u16*)[0] as i32;
+      if (grp != 0 && chk == grp) {
+        return ((tbl.gotoValPtr + (slot as usize) * 2) as u16*)[0] as i32;
+      }
+    } else {
+      grp = recReadU32(tbl.gotoGroupPtr, state);
+      chk = recReadU32(tbl.gotoCheckPtr, slot);
+      if (grp != 0 && chk == grp) {
+        return recReadU32(tbl.gotoValPtr, slot);
+      }
+    }
+  }
+  return 0;
+}
+
+@inline
+function recLookupAction(tbl: GlrTableView, state: i32, termIdx: i32): i32 {
+  if (gRecCombTblPtr != 0) {
+    return recLookupActionComb(gRecCombTblPtr as RecCombView, state, termIdx);
+  }
+  if (tbl.actionPtr == 0) return 0;
+  return recReadU32(tbl.actionPtr, state * tbl.numTerms + termIdx);
+}
+
+@inline
+function recLookupGoto(tbl: GlrTableView, state: i32, lhs: i32): i32 {
+  if (gRecCombTblPtr != 0) {
+    return recLookupGotoComb(gRecCombTblPtr as RecCombView, state, lhs);
+  }
+  if (tbl.gotoPtr == 0) return 0;
+  return recReadU32(tbl.gotoPtr, state * tbl.numNonTerms + lhs);
+}
+
 export class GlrStack {
   statesPtr: usize;
   nodesPtr: usize;
@@ -294,7 +443,7 @@ function glrReduceOne(
   s.depth = base;
   s.reduceCount += 1;
   let st = topState(sPtr);
-  let nextSt = (tbl.gotoPtr as i32*)[st * tbl.numNonTerms + lhs];
+  let nextSt = recLookupGoto(tbl, st, lhs);
   pushFrame(sPtr, nextSt, outNode);
 }
 
@@ -384,7 +533,7 @@ export function glrStepToken(
     let sFast = startHead as GlrStack;
     while (reduceSteps < 4096) {
       let st = (sFast.statesPtr as i32*)[sFast.depth - 1];
-      let act = (tbl.actionPtr as i32*)[st * tbl.numTerms + termIdx];
+      let act = recLookupAction(tbl, st, termIdx);
       let op = (act >> 24) & 0xff;
       if (op == GlrAction.Reduce) {
         glrReduceOne(tbl, arenaPtr, startHead, act & 0xffffff, tok.start, false);
@@ -422,7 +571,7 @@ export function glrStepToken(
 
     if (termIdx < 0) continue;
     let st = topState(sPtr);
-    let act = (tbl.actionPtr as i32*)[st * tbl.numTerms + termIdx];
+    let act = recLookupAction(tbl, st, termIdx);
     let op = (act >> 24) & 0xff;
     if (op == GlrAction.Err) continue;
 
@@ -451,10 +600,28 @@ export function glrStepToken(
 }
 
 function recIsCloserKind(kind: i32): bool {
+  if (gRecRecvTblPtr != 0) {
+    let rt = gRecRecvTblPtr as RecRecvView;
+    let pSz = sizeof(RecRecvPair) as usize;
+    for (let i = 0; i < rt.pairCount; i++) {
+      let pe = (rt.pairsPtr + (i as usize) * pSz) as RecRecvPair;
+      if (pe.closeTokId == kind) return true;
+    }
+    return false;
+  }
   return kind == 1000 + ')' || kind == 1000 + ']' || kind == 1000 + '}';
 }
 
 function recIsOpenerKind(kind: i32): bool {
+  if (gRecRecvTblPtr != 0) {
+    let rt = gRecRecvTblPtr as RecRecvView;
+    let pSz = sizeof(RecRecvPair) as usize;
+    for (let i = 0; i < rt.pairCount; i++) {
+      let pe = (rt.pairsPtr + (i as usize) * pSz) as RecRecvPair;
+      if (pe.openTokId == kind) return true;
+    }
+    return false;
+  }
   return kind == 1000 + '(' || kind == 1000 + '[' || kind == 1000 + '{';
 }
 
@@ -462,12 +629,133 @@ function recIsBracketKind(kind: i32): bool {
   return recIsCloserKind(kind) || recIsOpenerKind(kind);
 }
 
+function recBracketDeletePenalty(kind: i32): i32 {
+  if (gRecRecvTblPtr != 0) {
+    let rt = gRecRecvTblPtr as RecRecvView;
+    let pSz = sizeof(RecRecvPair) as usize;
+    for (let i = 0; i < rt.pairCount; i++) {
+      let pe = (rt.pairsPtr + (i as usize) * pSz) as RecRecvPair;
+      if (pe.openTokId == kind || pe.closeTokId == kind) return pe.bracketDeletePenalty;
+    }
+    return 0;
+  }
+  return COST_DELETE_BRACKET_PENALTY if recIsBracketKind(kind) else 0;
+}
+
+function recIsPanicSyncKind(kind: i32): bool {
+  if (gRecRecvTblPtr != 0) {
+    let rt = gRecRecvTblPtr as RecRecvView;
+    let sSz = sizeof(RecRecvSync) as usize;
+    for (let i = 0; i < rt.syncCount; i++) {
+      let se = (rt.syncsPtr + (i as usize) * sSz) as RecRecvSync;
+      if (se.tokId == kind && (se.flags & 1) != 0) return true;
+    }
+    return false;
+  }
+  return kind == 1000 + ';' || kind == 1000 + '}';
+}
+
+function recEofCloserPriority(kind: i32): i32 {
+  if (gRecRecvTblPtr != 0) {
+    let rt = gRecRecvTblPtr as RecRecvView;
+    let sSz = sizeof(RecRecvSync) as usize;
+    for (let i = 0; i < rt.syncCount; i++) {
+      let se = (rt.syncsPtr + (i as usize) * sSz) as RecRecvSync;
+      if (se.tokId == kind && (se.flags & 2) != 0) return se.eofPriority;
+    }
+    return 100;
+  }
+  return 10 if kind == (1000 + '}') else (20 if kind == (1000 + ')') else (30 if kind == (1000 + ';') else (40 if kind == (1000 + ']') else 100)));
+}
+
+function recEofMaxCompletions(): i32 {
+  if (gRecRecvTblPtr != 0) {
+    let v = (gRecRecvTblPtr as RecRecvView).eofMaxCompletions;
+    if (v > 0) return v;
+  }
+  return MAX_EOF_COMPLETIONS;
+}
+
 function recInsertCost(kind: i32): i32 {
+  if (gRecRecvTblPtr != 0) {
+    let rt = gRecRecvTblPtr as RecRecvView;
+    let pSz = sizeof(RecRecvPair) as usize;
+    for (let i = 0; i < rt.pairCount; i++) {
+      let pe = (rt.pairsPtr + (i as usize) * pSz) as RecRecvPair;
+      if (pe.closeTokId == kind) return pe.closeInsertCost;
+    }
+    let sSz = sizeof(RecRecvSync) as usize;
+    for (let i = 0; i < rt.syncCount; i++) {
+      let se = (rt.syncsPtr + (i as usize) * sSz) as RecRecvSync;
+      if (se.tokId == kind) return se.insertCost;
+    }
+    if (kind == LEX_IDENT) return rt.costIdentInsert;
+    if (recIsOpenerKind(kind)) return rt.costOpenerInsert;
+    return rt.costBaseInsert;
+  }
   if (recIsCloserKind(kind)) return COST_INSERT_CLOSER;
   if (kind == LEX_IDENT) return COST_INSERT_IDENT;
   if (kind == 1000 + ';') return COST_INSERT_SEMI;
   if (recIsOpenerKind(kind)) return COST_INSERT_OPENER;
   return COST_INSERT_BASE;
+}
+
+function recSubstituteBaseCost(): i32 {
+  if (gRecRecvTblPtr != 0) return (gRecRecvTblPtr as RecRecvView).costSubstituteBase;
+  return COST_SUBSTITUTE_BASE;
+}
+
+function recExpectedPriority(kind: i32): i32 {
+  if (kind == LEX_EOF) return 4;
+  if (recIsPanicSyncKind(kind) || recIsCloserKind(kind)) return 0;
+  if (kind >= 1000) return 1;
+  if (kind >= LEX_OP_BASE) return 1;
+  if (kind >= LEX_KW_BASE) return 2;
+  return 3;
+}
+
+// Collects up to 4 highest-priority expected terminal tokIds from the failing GLR state(s).
+function recCollectExpectedToks(
+  tbl: GlrTableView,
+  head: usize,
+  termMapPtr: usize,
+  termMapCount: i32,
+  outToks: i32*
+): i32 {
+  let limit = tbl.numTerms if tbl.numTerms < termMapCount else termMapCount;
+  let bestPrio = alloc(16) as i32*;
+  for (let k = 0; k < 4; k++) {
+    outToks[k] = -1;
+    bestPrio[k] = 99;
+  }
+  let count = 0;
+  for (let t = 0; t < limit; t++) {
+    let tokKind = ((termMapPtr + (t as usize) * 4) as i32*)[0];
+    if (tokKind == LEX_EOF) continue;
+    if (!recHeadAllowsTerm(tbl, head, t)) continue;
+    let prio = recExpectedPriority(tokKind);
+    if (count < 4) {
+      let ins = count;
+      while (ins > 0 && prio < bestPrio[ins - 1]) {
+        outToks[ins] = outToks[ins - 1];
+        bestPrio[ins] = bestPrio[ins - 1];
+        ins -= 1;
+      }
+      outToks[ins] = tokKind;
+      bestPrio[ins] = prio;
+      count += 1;
+    } else if (prio < bestPrio[3]) {
+      let ins = 3;
+      while (ins > 0 && prio < bestPrio[ins - 1]) {
+        outToks[ins] = outToks[ins - 1];
+        bestPrio[ins] = bestPrio[ins - 1];
+        ins -= 1;
+      }
+      outToks[ins] = tokKind;
+      bestPrio[ins] = prio;
+    }
+  }
+  return count;
 }
 
 function recHasNewlineBetween(a: CstArena, startPos: i32, endPos: i32): bool {
@@ -562,10 +850,11 @@ function recKeywordTypoBonus(lex: DslLexer, tok: Token, candKind: i32): i32 {
 
 function recDeleteCost(arenaPtr: CstArena, lexPtr: DslLexer, tok: Token, nextTok: Token): i32 {
   let a = arenaPtr;
-  let cost = COST_DELETE_BASE;
-  if (recIsBracketKind(tok.kind)) cost += COST_DELETE_BRACKET_PENALTY;
+  let baseDel = (gRecRecvTblPtr as RecRecvView).costBaseDelete if gRecRecvTblPtr != 0 else COST_DELETE_BASE;
+  let nlPen = (gRecRecvTblPtr as RecRecvView).penaltyNewlineCross if gRecRecvTblPtr != 0 else PENALTY_DELETE_NEWLINE_CROSS;
+  let cost = baseDel + recBracketDeletePenalty(tok.kind);
   if (recHasNewlineBetween(arenaPtr, tok.end, nextTok.start)) {
-    cost += PENALTY_DELETE_NEWLINE_CROSS;
+    cost += nlPen;
     let curInd = recLineIndentAt(a.srcPtr, tok.start);
     let nextInd = recLineIndentAt(a.srcPtr, nextTok.start);
     if (nextInd <= curInd) cost += 60;
@@ -578,7 +867,7 @@ function recHeadAllowsTerm(tbl: GlrTableView, head: usize, termIdx: i32): bool {
   let sc = head;
   while (sc != 0) {
     let st = topState(sc);
-    let act = (tbl.actionPtr as i32*)[st * tbl.numTerms + termIdx];
+    let act = recLookupAction(tbl, st, termIdx);
     if (((act >> 24) & 0xff) != GlrAction.Err) return true;
     sc = (sc as GlrStack).next;
   }
@@ -697,6 +986,9 @@ export function glrRecoverLocal(
   let tok = lexPtr.tokenAt(tokIdx) as Token;
   let curTermIdx = mapTokToTerm(tok.kind, termMapPtr, termMapCount);
   let nextTok = lexPtr.tokenAt(tokIdx + 1) as Token;
+  let failState = topState(savedHead) if savedHead != 0 else -1;
+  let expBuf = alloc(16) as i32*;
+  let expCnt = recCollectExpectedToks(tbl, savedHead, termMapPtr, termMapCount, expBuf);
 
   let bestScore = 0x3fffffff;
   let bestKind = RecoveryKind.None;
@@ -754,8 +1046,8 @@ export function glrRecoverLocal(
         tblPtr, arenaPtr, insNext, lexPtr, tokIdx + 1, termMapPtr, termMapCount, LOCAL_CONFIRM_SHIFTS
       );
       if (subConf >= 1) {
-        let sCost = COST_SUBSTITUTE_BASE + (recInsertCost(candKind) - 100) - recKeywordTypoBonus(lexPtr, tok, candKind);
-        if (recIsBracketKind(tok.kind) && !recIsBracketKind(candKind)) sCost += COST_DELETE_BRACKET_PENALTY;
+        let sCost = recSubstituteBaseCost() + (recInsertCost(candKind) - 100) - recKeywordTypoBonus(lexPtr, tok, candKind);
+        if (recIsBracketKind(tok.kind) && !recIsBracketKind(candKind)) sCost += recBracketDeletePenalty(tok.kind);
         let sScore = sCost - subConf * 150;
         if (sScore < bestScore) {
           bestScore = sScore;
@@ -886,16 +1178,21 @@ export function glrRecoverLocal(
       out.cost = qCost[winNode];
       out.nextHead = qHeads[winNode];
       out.nextTokIdx = qTokIdx[winNode];
+      a.recordErrorMeta(-1, tok.start, tok.end, tok.kind, failState, out.kind, expBuf[0], expBuf[1], expBuf[2], expBuf[3], expCnt);
       return;
     }
   }
 
   a.nodeCount = savedNodeCount;
-  if (bestKind == RecoveryKind.None) return;
+  if (bestKind == RecoveryKind.None) {
+    a.recordErrorMeta(-1, tok.start, tok.end, tok.kind, failState, RecoveryKind.None, expBuf[0], expBuf[1], expBuf[2], expBuf[3], expCnt);
+    return;
+  }
 
   out.kind = bestKind;
   out.errStart = tok.start;
   out.errEnd = tok.end;
+  a.recordErrorMeta(-1, tok.start, tok.end, tok.kind, failState, bestKind, expBuf[0], expBuf[1], expBuf[2], expBuf[3], expCnt);
 
   if (bestKind == RecoveryKind.Delete) {
     out.nextHead = cloneStackList(savedHead, 4);
@@ -925,6 +1222,11 @@ export function glrCompleteAtEof(
   let eofTermIdx = mapTokToTerm(LEX_EOF, termMapPtr, termMapCount);
   if (savedHead == 0 || eofTermIdx < 0) return -1;
 
+  let failState = topState(savedHead);
+  let expBuf = alloc(16) as i32*;
+  let expCnt = recCollectExpectedToks(tbl, savedHead, termMapPtr, termMapCount, expBuf);
+  arenaPtr.recordErrorMeta(-1, eofTok.start, eofTok.end, LEX_EOF, failState, RecoveryKind.Insert, expBuf[0], expBuf[1], expBuf[2], expBuf[3], expCnt);
+
   let curHead = cloneStackList(savedHead, 4);
   let accOut = alloc(4) as i32*;
   let synTokPtr = alloc(sizeof(Token));
@@ -933,17 +1235,18 @@ export function glrCompleteAtEof(
   synTok.end = eofTok.start;
 
   let limit = tbl.numTerms if tbl.numTerms < termMapCount else termMapCount;
+  let maxSteps = recEofMaxCompletions();
   let step = 0;
-  while (step < MAX_EOF_COMPLETIONS && curHead != 0) {
+  while (step < maxSteps && curHead != 0) {
     step += 1;
-    // Try preferred EOF closers first: '}', ')', ']', ';'
+    // Try preferred EOF closers from RECV table first
     let chosenTerm = -1;
     let bestCost = 0x3fffffff;
     for (let candTerm = 0; candTerm < limit; candTerm++) {
       let candKind = (termMapPtr as i32*)[candTerm ];
       if (candKind == LEX_EOF) continue;
       if (!recHeadAllowsTerm(tbl, curHead, candTerm)) continue;
-      let c = 10 if candKind == (1000 + '}') else (20 if candKind == (1000 + ')') else (30 if candKind == (1000 + ';') else (40 if candKind == (1000 + ']') else 100)));
+      let c = recEofCloserPriority(candKind);
       if (c < bestCost) {
         bestCost = c;
         chosenTerm = candTerm;
@@ -983,26 +1286,33 @@ export function glrRecoverUnwind(
   let st = savedHead as GlrStack;
   let hasCtx = (lexPtr as usize) != 0 && lexPtr.hasContextualKeywords();
   let identTermIdx = mapTokToTerm(LEX_IDENT, termMapPtr, termMapCount) if hasCtx else -1;
+  let failState = topState(savedHead);
+  let expBuf = alloc(16) as i32*;
+  let expCnt = recCollectExpectedToks(tbl, savedHead, termMapPtr, termMapCount, expBuf);
 
-  for (let skip = 0; skip <= 2; skip++) {
+  for (let skip = 0; skip <= 4; skip++) {
     let t = lexPtr.tokenAt(tokIdx + skip) as Token;
     let tIdx = mapTokToTerm(t.kind, termMapPtr, termMapCount);
     let isCtx = hasCtx && identTermIdx >= 0 && lexPtr.isContextualTok(t.kind);
+    if (skip > 2 && !recIsPanicSyncKind(t.kind) && t.kind != LEX_EOF) {
+      continue;
+    }
     if (tIdx < 0 && !isCtx) continue;
     for (let d = st.depth - 1; d >= 1; d--) {
       let fState = (st.statesPtr as i32*)[d ];
       let canAct = false;
       if (tIdx >= 0) {
-        let act = (tbl.actionPtr as i32*)[fState * tbl.numTerms + tIdx];
+        let act = recLookupAction(tbl, fState, tIdx);
         if (((act >> 24) & 0xff) != GlrAction.Err) canAct = true;
       }
       if (!canAct && isCtx) {
-        let idAct = (tbl.actionPtr as i32*)[fState * tbl.numTerms + identTermIdx];
+        let idAct = recLookupAction(tbl, fState, identTermIdx);
         if (((idAct >> 24) & 0xff) != GlrAction.Err) canAct = true;
       }
       if (canAct) {
         let firstTok = lexPtr.tokenAt(tokIdx) as Token;
         let errNode = arenaPtr.newNode(CST_ERROR, firstTok.start, t.start if t.start > firstTok.start else firstTok.end);
+        arenaPtr.recordErrorMeta(errNode, firstTok.start, t.start if t.start > firstTok.start else firstTok.end, firstTok.kind, failState, RecoveryKind.Delete, expBuf[0], expBuf[1], expBuf[2], expBuf[3], expCnt);
         for (let pi = d + 1; pi < st.depth; pi++) {
           let popNid = (st.nodesPtr as i32*)[pi ];
           if (popNid >= 0) arenaPtr.addChild(errNode, arenaPtr.detachCopy(popNid));

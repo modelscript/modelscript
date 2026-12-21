@@ -65,6 +65,30 @@ export class CstLoweringContext {
     return n.firstChild < 0 && n.kind == tokKind;
   }
 
+  fieldOf(childId: i32): i32 {
+    return this.arena.fieldOf(childId);
+  }
+
+  childByField(nodeId: i32, fid: i32): i32 {
+    return this.nextChildByField(nodeId, -1, fid);
+  }
+
+  nextChildByField(nodeId: i32, prevChild: i32, fid: i32): i32 {
+    if (nodeId < 0 || fid <= 0) return -1;
+    let ch = this.node(nodeId).firstChild;
+    let foundPrev = prevChild < 0;
+    while (ch >= 0) {
+      let cn = this.node(ch);
+      if (!foundPrev) {
+        if (ch == prevChild) foundPrev = true;
+      } else if (cn.kind != CST_ERROR && this.arena.fieldOf(ch) == fid) {
+        return ch;
+      }
+      ch = cn.nextSibling;
+    }
+    return -1;
+  }
+
   litEq(id: i32, lit: usize): bool {
     if (id < 0) return false;
     let n = this.node(id);

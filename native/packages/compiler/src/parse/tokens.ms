@@ -85,3 +85,9 @@ export const TK_SHREQ: i32 = 87;     // >>=
 export const TK_ANDANDEQ: i32 = 88;  // &&=
 export const TK_OROREQ: i32 = 89;    // ||=
 export const TK_QMARK_QMARKEQ: i32 = 90; // ??=
+
+// Modal template literal token kinds (disjoint from TK_* 0..90 and LEX_KW_BASE 100+).
+export const TOK_TMPL_NO_SUB: i32 = 91; // `plain`
+export const TOK_TMPL_HEAD: i32 = 92;   // `...${
+export const TOK_TMPL_MID: i32 = 93;    // }...${
+export const TOK_TMPL_TAIL: i32 = 94;   // }...`

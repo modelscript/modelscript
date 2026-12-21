@@ -1,8 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // AST node kinds, declaration flag constants, AstNode struct, and shared node-construction helpers.
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, pool2Alloc, pool2AllocatedBytes, pool2Init, pool2Reset } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { String } from "@modelscript/std/text/string";
+
+let gAstPoolEnabled: bool = false;
+
+export function astPoolInit(): void {
+  pool2Init(32);
+  gAstPoolEnabled = true;
+}
+
+export function astPoolReset(): void {
+  if (gAstPoolEnabled) {
+    pool2Reset();
+  }
+}
+
+export function astPoolAllocatedBytes(): usize {
+  return pool2AllocatedBytes();
+}
 
 let gAstBitBuf: usize = 0;
 
@@ -40,6 +57,17 @@ export const DECL_FLAG_ABSTRACT: i32 = 32768;
 export const DECL_FLAG_RC_MANAGED: i32 = 65536;
 export const DECL_FLAG_OVERLOAD: i32 = 131072;
 export const DECL_FLAG_MDISPATCH: i32 = 262144;
+export const DECL_FLAG_UNSAFE: i32 = 524288;
+
+// `NodeKind.Block.op` bit flags (avoid colliding with legacy exact values 1/2/3).
+export const BLOCK_FLAG_UNSAFE: i32 = 8;
+
+// `NodeKind.Cast.op` bit flags.
+export const CAST_FLAG_SAFE: i32 = 1;
+export const CAST_FLAG_USER: i32 = 2;
+
+// `NodeKind.Index.op` bit flags (avoid colliding with legacy exact value 4 = in-bounds/optional).
+export const INDEX_FLAG_USER: i32 = 8;
 
 // `NodeKind.Contract.op` kinds.
 export const CONTRACT_REQUIRE: i32 = 0;
@@ -185,6 +213,7 @@ export class AstNode {
   isOverride(): bool { return (this.op & DECL_FLAG_OVERRIDE) != 0; }
   isRethrows(): bool { return (this.op & DECL_FLAG_RETHROWS) != 0; }
   isAsync(): bool { return (this.op & DECL_FLAG_ASYNC) != 0; }
+  isUnsafe(): bool { return (this.op & DECL_FLAG_UNSAFE) != 0; }
   isGetter(): bool { return (this.op & DECL_FLAG_GETTER) != 0; }
   isSetter(): bool { return (this.op & DECL_FLAG_SETTER) != 0; }
   fnTypeParams(): AstNode? { return this.left; }
@@ -200,6 +229,13 @@ export class AstNode {
 }
 
 export function newNode(kind: i32, line: i32, col: i32): AstNode {
+  if (gAstPoolEnabled) {
+    let n = pool2Alloc(sizeof(AstNode) as usize) as AstNode;
+    n.kind = kind;
+    n.line = line;
+    n.col = col;
+    return n;
+  }
   return AstNode { kind: kind, line: line, col: col };
 }
 

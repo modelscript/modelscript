@@ -1,106 +1,284 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Lossless recursive-descent `ir(mir)` parser and structural equality checker.
+// Table-driven GLR `ir(mir)` parser and structural equality checker.
+// Parses textual MIR using the generated `language mir` TBLB v2 tables
+// (`gen/mir-tblb.ms` + `gen/mir-cst-kinds.ms`) and lowers the CST via field IDs
+// (`MIR_CST_F_*`) directly into `MirModule`.
 // Zero generics; preserves every ID, float bit pattern, byte string, ValMeta,
 // VerifyMeta, UncertMeta, LocEntry, Cert, and canonical SHA-256 identically.
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
+import { CstArena, CstNode, CST_ERROR } from "../parse/cst";
+import { glrActivePrecTable, glrSetActivePrecTable } from "../parse/disambig";
+import { glrActiveCombTable, glrParse, glrSetActiveCombTable, GlrTable } from "../parse/glr";
+import { DslLexer } from "../parse/lexer";
+import {
+  glrExpandCombToDenseTable,
+  glrLoadTablesBlob,
+  glrLoadTablesBlobComb,
+  glrLoadTablesBlobLexer,
+  glrLoadTablesBlobPrec,
+  TBLB_MAGIC,
+  TBLB_VERSION_V2,
+} from "../parse/table-codec";
+import { loadEmbeddedMirTblb } from "../../gen/mir-tblb";
+import {
+  MIR_CST_F_ADDR_SPACE,
+  MIR_CST_F_ALIAS_REGION,
+  MIR_CST_F_ALIGN,
+  MIR_CST_F_ANNS,
+  MIR_CST_F_ARGS,
+  MIR_CST_F_BITS,
+  MIR_CST_F_BLOCKS,
+  MIR_CST_F_CC,
+  MIR_CST_F_COL,
+  MIR_CST_F_COND,
+  MIR_CST_F_DEFAULT_BLK,
+  MIR_CST_F_DIALECT,
+  MIR_CST_F_DIST_KIND,
+  MIR_CST_F_DST,
+  MIR_CST_F_EFF,
+  MIR_CST_F_ELEM,
+  MIR_CST_F_ELSE_ARGS,
+  MIR_CST_F_ELSE_BLK,
+  MIR_CST_F_EXTRA,
+  MIR_CST_F_EXTRAS,
+  MIR_CST_F_EXTRA_START,
+  MIR_CST_F_FIELDS,
+  MIR_CST_F_FILE,
+  MIR_CST_F_FLAGS,
+  MIR_CST_F_HEADER,
+  MIR_CST_F_HI,
+  MIR_CST_F_ID,
+  MIR_CST_F_IMM,
+  MIR_CST_F_IMP,
+  MIR_CST_F_IMPMOD,
+  MIR_CST_F_IMPSYM,
+  MIR_CST_F_INIT,
+  MIR_CST_F_INLINED,
+  MIR_CST_F_IS_CONST,
+  MIR_CST_F_ITEMS,
+  MIR_CST_F_KIND,
+  MIR_CST_F_LAYOUT_ATTRS,
+  MIR_CST_F_LEN,
+  MIR_CST_F_LINE,
+  MIR_CST_F_LINK,
+  MIR_CST_F_LO,
+  MIR_CST_F_LOC,
+  MIR_CST_F_LOR,
+  MIR_CST_F_MANAGED,
+  MIR_CST_F_META,
+  MIR_CST_F_NAME,
+  MIR_CST_F_OFF,
+  MIR_CST_F_OP,
+  MIR_CST_F_PARAMS,
+  MIR_CST_F_PARENT,
+  MIR_CST_F_PSTART,
+  MIR_CST_F_REGION,
+  MIR_CST_F_REGIONS,
+  MIR_CST_F_REPR,
+  MIR_CST_F_RET,
+  MIR_CST_F_ROOT,
+  MIR_CST_F_SEC_LABEL,
+  MIR_CST_F_SHA256,
+  MIR_CST_F_SIG,
+  MIR_CST_F_SIG_ATTRS,
+  MIR_CST_F_SIZE,
+  MIR_CST_F_SPACE,
+  MIR_CST_F_TARGET,
+  MIR_CST_F_THEN_ARGS,
+  MIR_CST_F_THEN_BLK,
+  MIR_CST_F_TY,
+  MIR_CST_F_U0,
+  MIR_CST_F_U1,
+  MIR_CST_F_U2,
+  MIR_CST_F_U3,
+  MIR_CST_F_U4,
+  MIR_CST_F_U5,
+  MIR_CST_F_UNIF,
+  MIR_CST_F_UNIFORMITY,
+  MIR_CST_F_VAL,
+  MIR_CST_F_VALID,
+  MIR_CST_F_VALUE,
+  MIR_CST_F_WG,
+  MIR_CST_F_X,
+  MIR_CST_F_Y,
+  MIR_CST_F_Z,
+  MIR_CST_R_BB_DECL,
+  MIR_CST_R_BB_ITEM,
+  MIR_CST_R_BR_STMT,
+  MIR_CST_R_CERT_DECL,
+  MIR_CST_R_DATA_DECL,
+  MIR_CST_R_FN_DECL,
+  MIR_CST_R_GLOBAL_DECL,
+  MIR_CST_R_INST_ANN,
+  MIR_CST_R_INST_STMT,
+  MIR_CST_R_JMP_STMT,
+  MIR_CST_R_LOC_DECL,
+  MIR_CST_R_MIR_MODULE,
+  MIR_CST_R_MOD_ITEM,
+  MIR_CST_R_NONE_STMT,
+  MIR_CST_R_PMETA_STMT,
+  MIR_CST_R_REGION_DECL,
+  MIR_CST_R_RET_STMT,
+  MIR_CST_R_STR_DECL,
+  MIR_CST_R_STRUCT_DECL,
+  MIR_CST_R_STRUCT_FIELD_DECL,
+  MIR_CST_R_SWITCH_STMT,
+  MIR_CST_R_TYPE_DECL,
+  MIR_CST_R_TYPE_REF,
+  MIR_CST_R_UNCERT_META_ANN,
+  MIR_CST_R_UNREACHABLE_STMT,
+  MIR_CST_R_VAL_META_ANN,
+  MIR_CST_R_VAL_REF,
+  MIR_CST_R_VERIFY_META_ANN,
+  MIR_CST_R_YIELD_STMT,
+} from "../../gen/mir-cst-kinds";
 import { MirFunc, MirModule } from "./mir";
 import { MirBuilder } from "./mir-builder";
 import {
-  MIR_OP_ADD,
-  MIR_OP_AND,
-  MIR_OP_ASHR,
-  MIR_OP_ATOMIC_CAS,
-  MIR_OP_ATOMIC_LOAD,
-  MIR_OP_ATOMIC_RMW,
-  MIR_OP_ATOMIC_STORE,
-  MIR_OP_BARRIER,
-  MIR_OP_BITNOT,
-  MIR_OP_BUILTIN,
-  MIR_OP_CALL,
-  MIR_OP_CALL_INDIRECT,
-  MIR_OP_CAST,
-  MIR_OP_CONST_BOOL,
-  MIR_OP_CONST_FLOAT,
-  MIR_OP_CONST_INT,
-  MIR_OP_CONST_NULL,
-  MIR_OP_COPY,
   MIR_OP_DIALECT_OP,
-  MIR_OP_FADD,
-  MIR_OP_FCMP,
-  MIR_OP_FDIV,
-  MIR_OP_FENCE,
-  MIR_OP_FIELD_ADDR,
-  MIR_OP_FMA,
-  MIR_OP_FMUL,
-  MIR_OP_FN_ADDR,
-  MIR_OP_FNEG,
-  MIR_OP_FREM,
-  MIR_OP_FSUB,
-  MIR_OP_GHOST_ASSERT,
-  MIR_OP_GLOBAL_ADDR,
-  MIR_OP_GLOBAL_LOAD,
-  MIR_OP_GLOBAL_STORE,
-  MIR_OP_ICMP,
-  MIR_OP_INDEX_ADDR,
-  MIR_OP_LINEAR_CONSUME,
-  MIR_OP_LINEAR_MAKE,
-  MIR_OP_LNOT,
-  MIR_OP_LOAD,
-  MIR_OP_LSHR,
-  MIR_OP_MEM_COPY,
-  MIR_OP_MEM_FILL,
-  MIR_OP_MEM_GROW,
-  MIR_OP_MEM_ZEROIZE,
-  MIR_OP_MUL,
-  MIR_OP_ND_LOAD,
-  MIR_OP_ND_STORE,
-  MIR_OP_NEG,
   MIR_OP_NOP,
-  MIR_OP_OR,
-  MIR_OP_PROVED_GUARD,
-  MIR_OP_SDIV,
-  MIR_OP_SELECT,
-  MIR_OP_SELECT_CT,
-  MIR_OP_SHL,
-  MIR_OP_SREM,
-  MIR_OP_STACK_LOAD,
-  MIR_OP_STACK_SLOT,
-  MIR_OP_STACK_STORE,
-  MIR_OP_STORE,
-  MIR_OP_STR_ADDR,
-  MIR_OP_SUB,
-  MIR_OP_SUBGROUP_OP,
-  MIR_OP_UDIV,
-  MIR_OP_UREM,
-  MIR_OP_VEC_OP,
-  MIR_OP_XOR,
   mirOpName,
   TERM_NONE,
 } from "./mir-types";
+
+// ============================================================================
+// Cached `language mir` GLR parser state (loaded once per process)
+// ============================================================================
+
+class MirParserDriver {
+  combTblPtr: usize;
+  tblPtr: usize;
+  termMapPtr: usize;
+  precTblPtr: usize;
+  lexer: DslLexer?;
+  arena: CstArena?;
+  opNamePtrs: usize*;
+  opNameLens: i32*;
+  opCount: i32;
+
+  constructor() {
+    this.combTblPtr = 0;
+    this.tblPtr = 0;
+    this.termMapPtr = 0;
+    this.precTblPtr = 0;
+    this.lexer = null;
+    this.arena = null;
+    this.opCount = MIR_OP_DIALECT_OP + 1;
+    let ptrs = alloc((this.opCount as usize) * (sizeof(usize) as usize)) as usize*;
+    let lens = alloc((this.opCount as usize) * 4) as i32*;
+    for (let op = 0; op < this.opCount; op += 1) {
+      let nm = mirOpName(op);
+      let nl = cstrLen(nm);
+      ptrs[op] = nm as usize;
+      lens[op] = nl;
+    }
+    this.opNamePtrs = ptrs;
+    this.opNameLens = lens;
+  }
+
+  @alloc(ManualScratch)
+  ensureLoaded(): bool {
+    if (this.tblPtr != 0) return true;
+    let scMk = scratchMark();
+    let embLenOut = scratchAlloc(4) as i32*;
+    embLenOut[0] = 0;
+    let blobBuf = loadEmbeddedMirTblb(embLenOut);
+    let n = embLenOut[0];
+    if (blobBuf == 0 || n <= 0) {
+      scratchReset(scMk);
+      return false;
+    }
+
+    let tmOut = scratchAlloc(8) as usize*;
+    tmOut[0] = 0;
+    let blob = String.new(blobBuf, n as isize);
+    let combTblPtr: usize = 0;
+    let tblPtr: usize = 0;
+    if (n >= 12 && readLeU32Safe(blobBuf, 0) == TBLB_MAGIC && readLeU32Safe(blobBuf, 4) == TBLB_VERSION_V2) {
+      combTblPtr = glrLoadTablesBlobComb(blob, tmOut);
+      if (combTblPtr != 0) {
+        tblPtr = glrExpandCombToDenseTable(combTblPtr);
+      }
+    } else {
+      tblPtr = glrLoadTablesBlob(blob, tmOut);
+    }
+    let termMapPtr = tmOut[0];
+    scratchReset(scMk);
+
+    if (tblPtr == 0) return false;
+    let lex = new DslLexer(0, 0);
+    glrLoadTablesBlobLexer(blob, lex);
+
+    this.combTblPtr = combTblPtr;
+    this.tblPtr = tblPtr;
+    this.termMapPtr = termMapPtr;
+    this.precTblPtr = glrLoadTablesBlobPrec(blob);
+    this.lexer = lex;
+    return true;
+  }
+
+  acquireArena(srcPtr: usize, srcLen: i32): CstArena {
+    let existing = this.arena;
+    if (existing != null) {
+      existing.reset(srcPtr, srcLen);
+      return existing;
+    }
+    let initCap = srcLen / 4;
+    if (initCap < 512) initCap = 512;
+    if (initCap > 65536) initCap = 65536;
+    let created = new CstArena(srcPtr, srcLen, initCap);
+    this.arena = created;
+    return created;
+  }
+
+  opFromSpan(ptr: usize, len: i32): i32 {
+    if (len <= 0) return -1;
+    let firstByte = (ptr as u8*)[0];
+    for (let op = 0; op < this.opCount; op += 1) {
+      if (op == MIR_OP_NOP) {
+        if (len == 3 && bytesSliceEqual(ptr, len, "nop" as usize, 3)) return MIR_OP_NOP;
+        continue;
+      }
+      if (this.opNameLens[op] == len) {
+        let np = this.opNamePtrs[op];
+        if ((np as u8*)[0] == firstByte && bytesSliceEqual(ptr, len, np, len)) {
+          return op;
+        }
+      }
+    }
+    return -1;
+  }
+}
+
+let gMirDriver: MirParserDriver? = null;
+
+function getMirDriver(): MirParserDriver {
+  let d = gMirDriver;
+  if (d != null) return d;
+  let created = new MirParserDriver();
+  gMirDriver = created;
+  return created;
+}
+
+// ============================================================================
+// Low-level span decoding helpers
+// ============================================================================
+
+function readLeU32Safe(ptr: usize, off: i32): i32 {
+  let b = ptr as u8*;
+  return (b[off] as i32) |
+    ((b[off + 1] as i32) << 8) |
+    ((b[off + 2] as i32) << 16) |
+    ((b[off + 3] as i32) << 24);
+}
 
 function cstrLen(p: u8*): i32 {
   let n = 0;
   while (p[n] != 0u8) n += 1;
   return n;
-}
-
-function opFromName(ptr: usize, len: i32): i32 {
-  // Check exact match against canonical opcode mnemonics
-  for (let op = 0; op <= MIR_OP_DIALECT_OP; op += 1) {
-    let nm = mirOpName(op);
-    if (op != MIR_OP_NOP || (len == 3 && bytesSliceEqual(ptr, len, "nop" as usize, 3))) {
-      let nl = cstrLen(nm);
-      if (nl == len && bytesSliceEqual(ptr, len, nm as usize, nl)) {
-        // Avoid returning NOP for unknown strings whose default name is "nop"
-        if (op == MIR_OP_NOP) return MIR_OP_NOP;
-        return op;
-      }
-    }
-  }
-  return -1;
 }
 
 function hexNibVal(c: i32): i32 {
@@ -110,245 +288,338 @@ function hexNibVal(c: i32): i32 {
   return -1;
 }
 
-class MirParser {
+function isMirWs(c: i32): bool {
+  return c == 32 || c == 9 || c == 10 || c == 13;
+}
+
+function skipWsInSpan(data: u8*, pos: i32, end: i32): i32 {
+  let i = pos;
+  while (i < end) {
+    let c = data[i] as i32;
+    if (isMirWs(c)) {
+      i += 1;
+    } else if (c == 47 && i + 1 < end && (data[i + 1] as i32) == 47) {
+      i += 2;
+      while (i < end && (data[i] as i32) != 10) i += 1;
+    } else {
+      break;
+    }
+  }
+  return i;
+}
+
+function parseI32Span(data: u8*, start: i32, end: i32): i32 {
+  let i = skipWsInSpan(data, start, end);
+  let neg = false;
+  if (i < end && (data[i] as i32) == 45) {
+    neg = true;
+    i = skipWsInSpan(data, i + 1, end);
+  }
+  if (i + 1 < end && (data[i] as i32) == 48 && ((data[i + 1] as i32) == 120 || (data[i + 1] as i32) == 88)) {
+    i += 2;
+    let v: u32 = 0 as u32;
+    while (i < end) {
+      let c = data[i] as i32;
+      if (c == 95) { i += 1; continue; }
+      let d = hexNibVal(c);
+      if (d < 0) break;
+      v = (v << (4 as u32)) | (d as u32);
+      i += 1;
+    }
+    return (v as i32) if !neg else -(v as i32);
+  }
+  let val = 0;
+  while (i < end) {
+    let c = data[i] as i32;
+    if (c < 48 || c > 57) break;
+    val = val * 10 + (c - 48);
+    i += 1;
+  }
+  return -val if neg else val;
+}
+
+function parseI64Span(data: u8*, start: i32, end: i32): i64 {
+  let i = skipWsInSpan(data, start, end);
+  let neg = false;
+  if (i < end && (data[i] as i32) == 45) {
+    neg = true;
+    i = skipWsInSpan(data, i + 1, end);
+  }
+  if (i + 1 < end && (data[i] as i32) == 48 && ((data[i + 1] as i32) == 120 || (data[i + 1] as i32) == 88)) {
+    i += 2;
+    let v: u64 = 0 as u64;
+    while (i < end) {
+      let c = data[i] as i32;
+      if (c == 95) { i += 1; continue; }
+      let d = hexNibVal(c);
+      if (d < 0) break;
+      v = (v << (4 as u64)) | (d as u64);
+      i += 1;
+    }
+    let iv = v as i64;
+    return -iv if neg else iv;
+  }
+  let val: i64 = 0 as i64;
+  while (i < end) {
+    let c = data[i] as i32;
+    if (c < 48 || c > 57) break;
+    val = val * (10 as i64) + ((c - 48) as i64);
+    i += 1;
+  }
+  return -val if neg else val;
+}
+
+function parseEscapedStringSpan(data: u8*, start: i32, end: i32): String {
+  let i = skipWsInSpan(data, start, end);
+  if (i >= end || (data[i] as i32) != 34) return "";
+  i += 1;
+  let b = new ByteBuffer(64);
+  while (i < end) {
+    let c = data[i] as i32;
+    i += 1;
+    if (c == 34) break;
+    if (c == 92 && i < end) {
+      let e = data[i] as i32;
+      i += 1;
+      if (e == 110) b.writeByte(10);
+      else if (e == 114) b.writeByte(13);
+      else if (e == 116) b.writeByte(9);
+      else if (e == 120 && i + 1 < end) {
+        let h0 = hexNibVal(data[i] as i32);
+        let h1 = hexNibVal(data[i + 1] as i32);
+        i += 2;
+        b.writeByte(((h0 << 4) | h1) & 0xff);
+      } else {
+        b.writeByte(e);
+      }
+    } else {
+      b.writeByte(c);
+    }
+  }
+  return b.toView();
+}
+
+function parseTypeRefSpan(data: u8*, start: i32, end: i32): i32 {
+  let i = skipWsInSpan(data, start, end);
+  if (i < end && (data[i] as i32) == 37) i = skipWsInSpan(data, i + 1, end); // '%'
+  if (i < end && (data[i] as i32) == 116) i = skipWsInSpan(data, i + 1, end); // 't'
+  return parseI32Span(data, i, end);
+}
+
+function parseValRefSpan(data: u8*, start: i32, end: i32): i32 {
+  let i = skipWsInSpan(data, start, end);
+  if (i < end && (data[i] as i32) == 37) i = skipWsInSpan(data, i + 1, end); // '%'
+  if (i < end && (data[i] as i32) == 118) i = skipWsInSpan(data, i + 1, end); // 'v'
+  return parseI32Span(data, i, end);
+}
+
+function parseBlockRefSpan(data: u8*, start: i32, end: i32): i32 {
+  let i = skipWsInSpan(data, start, end);
+  if (i + 1 < end && (data[i] as i32) == 98 && (data[i + 1] as i32) == 98) {
+    i = skipWsInSpan(data, i + 2, end); // "bb"
+  }
+  return parseI32Span(data, i, end);
+}
+
+// ============================================================================
+// Field-driven CST lowering helpers
+// ============================================================================
+
+function childByField(a: CstArena, parentId: i32, fid: i32): i32 {
+  if (parentId < 0) return -1;
+  let cur = (a.nodePtr(parentId) as CstNode).firstChild;
+  while (cur >= 0) {
+    if (a.fieldOf(cur) == fid) return cur;
+    cur = (a.nodePtr(cur) as CstNode).nextSibling;
+  }
+  return -1;
+}
+
+function nodeI32(a: CstArena, data: u8*, id: i32): i32 {
+  if (id < 0) return 0;
+  let n = a.nodePtr(id) as CstNode;
+  return parseI32Span(data, n.start, n.end);
+}
+
+function nodeI64(a: CstArena, data: u8*, id: i32): i64 {
+  if (id < 0) return 0 as i64;
+  let n = a.nodePtr(id) as CstNode;
+  return parseI64Span(data, n.start, n.end);
+}
+
+function nodeStr(a: CstArena, data: u8*, id: i32): String {
+  if (id < 0) return "";
+  let n = a.nodePtr(id) as CstNode;
+  return parseEscapedStringSpan(data, n.start, n.end);
+}
+
+function nodeTypeRef(a: CstArena, data: u8*, id: i32): i32 {
+  if (id < 0) return 0;
+  let n = a.nodePtr(id) as CstNode;
+  return parseTypeRefSpan(data, n.start, n.end);
+}
+
+function nodeValRef(a: CstArena, data: u8*, id: i32): i32 {
+  if (id < 0) return -1;
+  let n = a.nodePtr(id) as CstNode;
+  return parseValRefSpan(data, n.start, n.end);
+}
+
+function nodeBlockRef(a: CstArena, data: u8*, id: i32): i32 {
+  if (id < 0) return -1;
+  let n = a.nodePtr(id) as CstNode;
+  return parseBlockRefSpan(data, n.start, n.end);
+}
+
+function unwrapKind(a: CstArena, id: i32, wrapKind: i32): i32 {
+  if (id < 0) return -1;
+  let n = a.nodePtr(id) as CstNode;
+  if (n.kind == wrapKind && n.firstChild >= 0) return n.firstChild;
+  return id;
+}
+
+class MirLowerCtx {
+  arena: CstArena;
   data: u8*;
-  len: i32;
-  pos: i32;
+  drv: MirParserDriver;
   errOut: ByteBuffer?;
   errCount: i32;
 
-  constructor(ptr: usize, len: i32, errOut: ByteBuffer?) {
-    this.data = ptr as u8*;
-    this.len = len;
-    this.pos = 0;
+  constructor(arena: CstArena, data: u8*, drv: MirParserDriver, errOut: ByteBuffer?) {
+    this.arena = arena;
+    this.data = data;
+    this.drv = drv;
     this.errOut = errOut;
     this.errCount = 0;
   }
 
-  fail(msg: u8*): void {
+  fail(pos: i32, msg: u8*): void {
     this.errCount += 1;
     let b = new ByteBuffer(128);
     b.writeString("mir-parse @" as u8*);
-    b.writeDecimalI32(this.pos);
+    b.writeDecimalI32(pos);
     b.writeString(": " as u8*);
     b.writeString(msg);
-    if (this.errOut != null) {
-      let eo = this.errOut;
+    let eo = this.errOut;
+    if (eo != null) {
       eo.writeBytes(b.data, b.len);
       eo.writeByte(10);
     }
   }
 
-  skipWs(): void {
-    while (this.pos < this.len) {
-      let c = this.data[this.pos] as i32;
-      if (c == 32 || c == 9 || c == 10 || c == 13) {
-        this.pos += 1;
-      } else if (c == 47 && this.pos + 1 < this.len && (this.data[this.pos + 1] as i32) == 47) {
-        while (this.pos < this.len && (this.data[this.pos] as i32) != 10) this.pos += 1;
-      } else {
-        break;
-      }
-    }
-  }
-
-  peekByte(): i32 {
-    this.skipWs();
-    if (this.pos >= this.len) return -1;
-    return this.data[this.pos] as i32;
-  }
-
-  matchLit(lit: u8*): bool {
-    this.skipWs();
-    let ll = cstrLen(lit);
-    if (this.pos + ll > this.len) return false;
-    if (bytesSliceEqual((this.data as usize) + (this.pos as usize), ll, lit as usize, ll)) {
-      this.pos += ll;
-      return true;
-    }
-    return false;
-  }
-
-  expectLit(lit: u8*): bool {
-    if (!this.matchLit(lit)) {
-      this.fail("unexpected token" as u8*);
-      return false;
-    }
-    return true;
-  }
-
-  parseIdentLen(): i32 {
-    this.skipWs();
-    let start = this.pos;
-    while (this.pos < this.len) {
-      let c = this.data[this.pos] as i32;
-      let ok = (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95 || c == 46;
-      if (!ok) break;
-      this.pos += 1;
-    }
-    return this.pos - start;
-  }
-
-  parseI32(): i32 {
-    this.skipWs();
-    let neg = false;
-    if (this.pos < this.len && (this.data[this.pos] as i32) == 45) {
-      neg = true;
-      this.pos += 1;
-    }
-    if (this.pos + 1 < this.len && (this.data[this.pos] as i32) == 48 && (this.data[this.pos + 1] as i32) == 120) {
-      this.pos += 2;
-      let v: u32 = 0 as u32;
-      while (this.pos < this.len) {
-        let d = hexNibVal(this.data[this.pos] as i32);
-        if (d < 0) break;
-        v = (v << (4 as u32)) | (d as u32);
-        this.pos += 1;
-      }
-      return (v as i32) if !neg else -(v as i32);
-    }
-    let val = 0;
-    while (this.pos < this.len) {
-      let c = this.data[this.pos] as i32;
-      if (c < 48 || c > 57) break;
-      val = val * 10 + (c - 48);
-      this.pos += 1;
-    }
-    return -val if neg else val;
-  }
-
-  parseHex64(): i64 {
-    this.skipWs();
-    if (!this.matchLit("0x" as u8*)) {
-      return this.parseI32() as i64;
-    }
-    let v: u64 = 0 as u64;
-    while (this.pos < this.len) {
-      let d = hexNibVal(this.data[this.pos] as i32);
-      if (d < 0) break;
-      v = (v << (4 as u64)) | (d as u64);
-      this.pos += 1;
-    }
-    return v as i64;
-  }
-
-  parseEscapedString(): String {
-    this.skipWs();
-    if (!this.matchLit("\"" as u8*)) {
-      this.fail("expected quoted string" as u8*);
-      return "";
-    }
-    let b = new ByteBuffer(64);
-    while (this.pos < this.len) {
-      let c = this.data[this.pos] as i32;
-      this.pos += 1;
-      if (c == 34) break;
-      if (c == 92 && this.pos < this.len) {
-        let e = this.data[this.pos] as i32;
-        this.pos += 1;
-        if (e == 110) b.writeByte(10);
-        else if (e == 114) b.writeByte(13);
-        else if (e == 116) b.writeByte(9);
-        else if (e == 120 && this.pos + 1 < this.len) {
-          let h0 = hexNibVal(this.data[this.pos] as i32);
-          let h1 = hexNibVal(this.data[this.pos + 1] as i32);
-          this.pos += 2;
-          b.writeByte(((h0 << 4) | h1) & 0xff);
-        } else {
-          b.writeByte(e);
-        }
-      } else {
-        b.writeByte(c);
-      }
-    }
-    return b.toView();
-  }
-
-  parseTypeRef(): i32 {
-    this.expectLit("%t" as u8*);
-    return this.parseI32();
-  }
-
-  parseValRef(): i32 {
-    this.expectLit("%v" as u8*);
-    return this.parseI32();
-  }
-
-  parseBlockRef(): i32 {
-    this.expectLit("bb" as u8*);
-    return this.parseI32();
-  }
-
-  parseArgList(fn: MirFunc, outStart: i32*): i32 {
-    this.expectLit("(" as u8*);
+  lowerArgList(fn: MirFunc, argListId: i32, outStart: i32*): i32 {
     let start = fn.argCount;
     let count = 0;
-    while (this.peekByte() != 41 && this.pos < this.len) {
-      if (count > 0) this.expectLit("," as u8*);
-      let v = this.parseValRef();
-      fn.pushArg(v);
-      count += 1;
+    if (argListId >= 0) {
+      let a = this.arena;
+      let vlist = childByField(a, argListId, MIR_CST_F_ARGS);
+      if (vlist >= 0) {
+        let cur = (a.nodePtr(vlist) as CstNode).firstChild;
+        while (cur >= 0) {
+          let cn = a.nodePtr(cur) as CstNode;
+          if (cn.kind == MIR_CST_R_VAL_REF) {
+            fn.pushArg(parseValRefSpan(this.data, cn.start, cn.end));
+            count += 1;
+          }
+          cur = cn.nextSibling;
+        }
+      }
     }
-    this.expectLit(")" as u8*);
     outStart[0] = start;
     return count;
   }
 
-  parseFunc(mod: MirModule): void {
-    this.expectLit("@" as u8*);
-    let nameSv = this.parseEscapedString();
-    this.expectLit("sig=" as u8*);
-    let sigTy = this.parseTypeRef();
-    this.expectLit("ret=" as u8*);
-    let retTy = this.parseTypeRef();
-    this.expectLit("link=" as u8*);
-    let link = this.parseI32();
-    this.expectLit("cc=" as u8*);
-    let cc = this.parseI32();
-    this.expectLit("eff=" as u8*);
-    let eff = this.parseI32();
-    this.expectLit("root=" as u8*);
-    let rootReg = this.parseI32();
-    this.expectLit("pstart=" as u8*);
-    let pstart = this.parseI32();
-    this.expectLit("params=[" as u8*);
-    let pTypes = alloc(64 * 4) as i32*;
-    let pCap = 64;
-    let pCount = 0;
-    while (this.peekByte() != 93 && this.pos < this.len) {
-      if (pCount > 0) this.expectLit("," as u8*);
-      let pt = this.parseTypeRef();
-      if (pCount >= pCap) {
-        let nc = pCap * 2;
-        let np = alloc((nc as usize) * 4) as i32*;
-        for (let k = 0; k < pCount; k += 1) np[k] = pTypes[k];
-        pTypes = np;
-        pCap = nc;
+  lowerTypeDecl(mod: MirModule, id: i32): void {
+    let a = this.arena;
+    let d = this.data;
+    let tid = nodeTypeRef(a, d, childByField(a, id, MIR_CST_F_ID));
+    let kind = nodeI32(a, d, childByField(a, id, MIR_CST_F_KIND));
+    let bits = nodeI32(a, d, childByField(a, id, MIR_CST_F_BITS));
+    let elem = nodeI32(a, d, childByField(a, id, MIR_CST_F_ELEM));
+    let lor = nodeI32(a, d, childByField(a, id, MIR_CST_F_LOR));
+    let asp = nodeI32(a, d, childByField(a, id, MIR_CST_F_SPACE));
+    let es = nodeI32(a, d, childByField(a, id, MIR_CST_F_EXTRA_START));
+    let ec = 0;
+    let firstEs = mod.tyExtraUsed;
+    let extrasNode = childByField(a, id, MIR_CST_F_EXTRAS);
+    if (extrasNode >= 0) {
+      let cur = (a.nodePtr(extrasNode) as CstNode).firstChild;
+      while (cur >= 0) {
+        let cn = a.nodePtr(cur) as CstNode;
+        if (cn.start < cn.end && (d[cn.start] as i32) != 44) {
+          mod.pushTypeExtra(parseI32Span(d, cn.start, cn.end));
+          ec += 1;
+        }
+        cur = cn.nextSibling;
       }
-      pTypes[pCount] = pt;
-      pCount += 1;
     }
-    this.expectLit("]" as u8*);
-    this.expectLit("sha256=" as u8*);
-    let sha = this.parseEscapedString();
+    let useEs = firstEs if ec > 0 else es;
+    let actualTid = mod.addRawTypeExact(kind, bits, elem, lor, asp, useEs, ec);
+    if (actualTid != tid) {
+      this.fail((a.nodePtr(id) as CstNode).start, "type ID mismatch" as u8*);
+    }
+  }
+
+  lowerStructDecl(mod: MirModule, id: i32): void {
+    let a = this.arena;
+    let d = this.data;
+    let hdr = childByField(a, id, MIR_CST_F_HEADER);
+    if (hdr < 0) return;
+    let nm = nodeStr(a, d, childByField(a, hdr, MIR_CST_F_NAME));
+    let sz = nodeI32(a, d, childByField(a, hdr, MIR_CST_F_SIZE));
+    let al = nodeI32(a, d, childByField(a, hdr, MIR_CST_F_ALIGN));
+    let rp = nodeI32(a, d, childByField(a, hdr, MIR_CST_F_REPR));
+    let isv = nodeI32(a, d, childByField(a, hdr, MIR_CST_F_VALUE));
+    let mNode = childByField(a, hdr, MIR_CST_F_MANAGED);
+    let ism = nodeI32(a, d, mNode) if mNode >= 0 else 0;
+    let sid = mod.addStruct(nm.data as usize, nm.len as i32, sz, al, rp, isv);
+    mod.structIsManaged[sid] = (1 if ism != 0 else 0) as u8;
+
+    let cur = (a.nodePtr(id) as CstNode).firstChild;
+    while (cur >= 0) {
+      let cn = a.nodePtr(cur) as CstNode;
+      if (a.fieldOf(cur) == MIR_CST_F_FIELDS || cn.kind == MIR_CST_R_STRUCT_FIELD_DECL) {
+        let fnm = nodeStr(a, d, childByField(a, cur, MIR_CST_F_NAME));
+        let fty = nodeTypeRef(a, d, childByField(a, cur, MIR_CST_F_TY));
+        let foff = nodeI32(a, d, childByField(a, cur, MIR_CST_F_OFF));
+        let fsz = nodeI32(a, d, childByField(a, cur, MIR_CST_F_SIZE));
+        mod.addStructField(sid, fnm.data as usize, fnm.len as i32, fty, foff, fsz);
+      }
+      cur = cn.nextSibling;
+    }
+  }
+
+  lowerFuncDecl(mod: MirModule, id: i32): void {
+    let a = this.arena;
+    let d = this.data;
+    let nameSv = nodeStr(a, d, childByField(a, id, MIR_CST_F_NAME));
+    let sigAttrs = childByField(a, id, MIR_CST_F_SIG_ATTRS);
+    let layoutAttrs = childByField(a, id, MIR_CST_F_LAYOUT_ATTRS);
+    let sigTy = nodeTypeRef(a, d, childByField(a, sigAttrs, MIR_CST_F_SIG));
+    let retTy = nodeTypeRef(a, d, childByField(a, sigAttrs, MIR_CST_F_RET));
+    let link = nodeI32(a, d, childByField(a, sigAttrs, MIR_CST_F_LINK));
+    let cc = nodeI32(a, d, childByField(a, sigAttrs, MIR_CST_F_CC));
+    let eff = nodeI32(a, d, childByField(a, sigAttrs, MIR_CST_F_EFF));
+    let rootReg = nodeI32(a, d, childByField(a, layoutAttrs, MIR_CST_F_ROOT));
+    let pstart = nodeI32(a, d, childByField(a, layoutAttrs, MIR_CST_F_PSTART));
+    let sha = nodeStr(a, d, childByField(a, layoutAttrs, MIR_CST_F_SHA256));
+
     let wgX = 0;
     let wgY = 0;
     let wgZ = 0;
-    if (this.matchLit("wg=" as u8*)) {
-      wgX = this.parseI32();
-      this.expectLit("," as u8*);
-      wgY = this.parseI32();
-      this.expectLit("," as u8*);
-      wgZ = this.parseI32();
+    let wgNode = childByField(a, id, MIR_CST_F_WG);
+    if (wgNode >= 0) {
+      wgX = nodeI32(a, d, childByField(a, wgNode, MIR_CST_F_X));
+      wgY = nodeI32(a, d, childByField(a, wgNode, MIR_CST_F_Y));
+      wgZ = nodeI32(a, d, childByField(a, wgNode, MIR_CST_F_Z));
     }
     let impModSv: String = "";
     let impSymSv: String = "";
-    if (this.matchLit("impmod=" as u8*)) {
-      impModSv = this.parseEscapedString();
-      this.expectLit("impsym=" as u8*);
-      impSymSv = this.parseEscapedString();
+    let impNode = childByField(a, id, MIR_CST_F_IMP);
+    if (impNode >= 0) {
+      impModSv = nodeStr(a, d, childByField(a, impNode, MIR_CST_F_IMPMOD));
+      impSymSv = nodeStr(a, d, childByField(a, impNode, MIR_CST_F_IMPSYM));
     }
-    this.expectLit("{" as u8*);
 
     let fn = new MirFunc(0, nameSv.data as usize, nameSv.len as i32, sigTy, retTy, link, cc, eff);
     fn.rootRegion = rootReg;
@@ -368,346 +639,350 @@ class MirParser {
     mod.addFunc(fn);
 
     let bld = new MirBuilder(mod, fn);
-    // Pre-allocate function params so IDs match 0..pCount-1.
-    for (let p = 0; p < pCount; p += 1) {
-      bld.addFuncParam(pTypes[p]);
-    }
-
-    // Parse regions first.
-    while (this.matchLit("region" as u8*)) {
-      this.expectLit("#" as u8*);
-      let _rid = this.parseI32();
-      let _kLen = this.parseIdentLen();
-      this.expectLit("kind=" as u8*);
-      let rkind = this.parseI32();
-      this.expectLit("parent=" as u8*);
-      let rpar = this.parseI32();
-      this.expectLit("eff=" as u8*);
-      let reff = this.parseI32();
-      this.expectLit("unif=" as u8*);
-      let run = this.parseI32();
-      this.expectLit("meta=" as u8*);
-      let rmeta = this.parseI32();
-      this.expectLit("dialect=" as u8*);
-      let rdial = this.parseI32();
-      this.expectLit(";" as u8*);
-      let nid = bld.addRegion(rkind, rpar, reff, run, rdial);
-      fn.regMetaIdx[nid] = rmeta;
-      if (rootReg >= 0 && nid == rootReg) fn.rootRegion = rootReg;
-      if (_rid < 0 || _kLen < 0) return;
-    }
-
-    // Parse blocks and instructions.
-    let tmpStart = alloc(4) as i32*;
-    while (this.matchLit("bb" as u8*)) {
-      let bid = this.parseI32();
-      this.expectLit("region=" as u8*);
-      let regId = this.parseI32();
-      let newBid = bld.addBlock(regId);
-      if (newBid != bid) {
-        this.fail("block ID sequence mismatch" as u8*);
-      }
-      this.expectLit("(" as u8*);
-      while (this.peekByte() != 41 && this.pos < this.len) {
-        if (fn.blkParamCount[newBid] > 0) this.expectLit("," as u8*);
-        let pv = this.parseValRef();
-        this.expectLit(":" as u8*);
-        let pt = this.parseTypeRef();
-        bld.addBlockParamAt(newBid, pv, pt);
-      }
-      this.expectLit(")" as u8*);
-      this.expectLit("{" as u8*);
-
-      while (this.peekByte() != 125 && this.pos < this.len) {
-        if (this.matchLit("jmp" as u8*)) {
-          let tgt = this.parseBlockRef();
-          let ac = this.parseArgList(fn, tmpStart);
-          this.expectLit(";" as u8*);
-          bld.setTermJmp(newBid, tgt, tmpStart[0], ac);
-        } else if (this.matchLit("br" as u8*)) {
-          let cv = this.parseValRef();
-          this.expectLit("," as u8*);
-          let tBlk = this.parseBlockRef();
-          let tCnt = this.parseArgList(fn, tmpStart);
-          let tStart = tmpStart[0];
-          this.expectLit("," as u8*);
-          let eBlk = this.parseBlockRef();
-          let eCnt = this.parseArgList(fn, tmpStart);
-          let eStart = tmpStart[0];
-          this.expectLit(";" as u8*);
-          bld.setTermBr(newBid, cv, tBlk, tStart, tCnt, eBlk, eStart, eCnt);
-        } else if (this.matchLit("switch" as u8*)) {
-          let cv = this.parseValRef();
-          this.expectLit("," as u8*);
-          let defBlk = this.parseBlockRef();
-          this.expectLit("[" as u8*);
-          let swStart = fn.switchCount;
-          let swCnt = 0;
-          while (this.peekByte() != 93 && this.pos < this.len) {
-            if (swCnt > 0) this.expectLit("," as u8*);
-            let caseVal = this.parseHex64();
-            this.expectLit("=>" as u8*);
-            let tgtBlk = this.parseBlockRef();
-            fn.pushSwitchCase(caseVal, tgtBlk);
-            swCnt += 1;
-          }
-          this.expectLit("]" as u8*);
-          this.expectLit(";" as u8*);
-          bld.setTermSwitch(newBid, cv, defBlk, swStart, swCnt);
-        } else if (this.matchLit("ret" as u8*)) {
-          let rv = -1;
-          if (this.peekByte() != 59) rv = this.parseValRef();
-          this.expectLit(";" as u8*);
-          bld.setTermRet(newBid, rv);
-        } else if (this.matchLit("yield" as u8*)) {
-          let yv = -1;
-          if (this.peekByte() != 59) yv = this.parseValRef();
-          this.expectLit(";" as u8*);
-          bld.setTermYield(newBid, yv);
-        } else if (this.matchLit("unreachable" as u8*)) {
-          this.expectLit(";" as u8*);
-          bld.setTermUnreachable(newBid);
-        } else if (this.matchLit("none" as u8*)) {
-          this.expectLit(";" as u8*);
-          fn.blkTermOp[newBid] = TERM_NONE;
-        } else if (this.matchLit("pmeta" as u8*)) {
-          let pv = this.parseValRef();
-          this.expectLit("(" as u8*);
-          let ar = this.parseI32();
-          this.expectLit("," as u8*);
-          let asp = this.parseI32();
-          this.expectLit("," as u8*);
-          let un = this.parseI32();
-          this.expectLit("," as u8*);
-          let sl = this.parseI32();
-          this.expectLit("," as u8*);
-          let vf = this.parseI32();
-          this.expectLit(")" as u8*);
-          this.expectLit(";" as u8*);
-          bld.setValMeta(pv, ar, asp, un, sl, vf);
-        } else {
-          let expectedDst = -1;
-          if (this.matchLit("void" as u8*)) {
-            expectedDst = -1;
-          } else {
-            expectedDst = this.parseValRef();
-          }
-          this.expectLit(":" as u8*);
-          let ty = this.parseTypeRef();
-          this.expectLit("=" as u8*);
-          this.skipWs();
-          let opStart = (this.data as usize) + (this.pos as usize);
-          let opLen = this.parseIdentLen();
-          let op = opFromName(opStart, opLen);
-          if (op < 0) {
-            this.fail("unknown MIR opcode" as u8*);
-            return;
-          }
-          this.expectLit("flags=" as u8*);
-          let flags = this.parseI32();
-          this.expectLit("extra=" as u8*);
-          let extra = this.parseI32();
-          this.expectLit("imm=" as u8*);
-          let imm = this.parseHex64();
-          this.expectLit("loc=#" as u8*);
-          let locId = this.parseI32();
-          let ac = this.parseArgList(fn, tmpStart);
-          let dst = bld.emitInstRawAt(expectedDst, op, ty, flags, extra, imm, locId, tmpStart[0], ac);
-          while (this.peekByte() != 59 && this.pos < this.len) {
-            if (this.matchLit("m(" as u8*)) {
-              let ar = this.parseI32();
-              this.expectLit("," as u8*);
-              let asp = this.parseI32();
-              this.expectLit("," as u8*);
-              let un = this.parseI32();
-              this.expectLit("," as u8*);
-              let sl = this.parseI32();
-              this.expectLit("," as u8*);
-              let vf = this.parseI32();
-              this.expectLit(")" as u8*);
-              if (dst >= 0) bld.setValMeta(dst, ar, asp, un, sl, vf);
-            } else if (this.matchLit("vm(" as u8*)) {
-              let u0 = this.parseI32();
-              this.expectLit("," as u8*);
-              let u1 = this.parseI32();
-              this.expectLit("," as u8*);
-              let u2 = this.parseI32();
-              this.expectLit("," as u8*);
-              let u3 = this.parseI32();
-              this.expectLit("," as u8*);
-              let u4 = this.parseI32();
-              this.expectLit("," as u8*);
-              let u5 = this.parseI32();
-              this.expectLit(")" as u8*);
-              if (dst >= 0) {
-                fn.ensureVerifyMeta();
-                fn.vmUnitDimId[dst] = u0;
-                fn.vmIntervalId[dst] = u1;
-                fn.vmZonoId[dst] = u2;
-                fn.vmDistId[dst] = u3;
-                fn.vmCertId[dst] = u4;
-                fn.vmGhostPredId[dst] = u5;
-              }
-            } else if (this.matchLit("um(" as u8*)) {
-              let dk = this.parseI32();
-              this.expectLit("," as u8*);
-              let lo = this.parseHex64();
-              this.expectLit("," as u8*);
-              let hi = this.parseHex64();
-              this.expectLit(")" as u8*);
-              if (dst >= 0) {
-                fn.ensureUncertMeta();
-                fn.umDistKind[dst] = dk as u8;
-                fn.umLoBits[dst] = lo;
-                fn.umHiBits[dst] = hi;
-              }
-            } else {
-              this.fail("unexpected instruction annotation" as u8*);
-              break;
-            }
-          }
-          this.expectLit(";" as u8*);
+    let paramsNode = childByField(a, layoutAttrs, MIR_CST_F_PARAMS);
+    if (paramsNode >= 0) {
+      let pcur = (a.nodePtr(paramsNode) as CstNode).firstChild;
+      while (pcur >= 0) {
+        let pcn = a.nodePtr(pcur) as CstNode;
+        if (pcn.kind == MIR_CST_R_TYPE_REF) {
+          bld.addFuncParam(parseTypeRefSpan(d, pcn.start, pcn.end));
         }
+        pcur = pcn.nextSibling;
       }
-      this.expectLit("}" as u8*);
     }
-    this.expectLit("}" as u8*);
+
+    let tmpStart = alloc(4) as i32*;
+    let cur = (a.nodePtr(id) as CstNode).firstChild;
+    while (cur >= 0) {
+      let cn = a.nodePtr(cur) as CstNode;
+      let fid = a.fieldOf(cur);
+      if (fid == MIR_CST_F_REGIONS || cn.kind == MIR_CST_R_REGION_DECL) {
+        let rkind = nodeI32(a, d, childByField(a, cur, MIR_CST_F_KIND));
+        let rpar = nodeI32(a, d, childByField(a, cur, MIR_CST_F_PARENT));
+        let reff = nodeI32(a, d, childByField(a, cur, MIR_CST_F_EFF));
+        let run = nodeI32(a, d, childByField(a, cur, MIR_CST_F_UNIF));
+        let rmeta = nodeI32(a, d, childByField(a, cur, MIR_CST_F_META));
+        let rdial = nodeI32(a, d, childByField(a, cur, MIR_CST_F_DIALECT));
+        let nid = bld.addRegion(rkind, rpar, reff, run, rdial);
+        fn.regMetaIdx[nid] = rmeta;
+        if (rootReg >= 0 && nid == rootReg) fn.rootRegion = rootReg;
+      } else if (fid == MIR_CST_F_BLOCKS || cn.kind == MIR_CST_R_BB_DECL) {
+        this.lowerBlockDecl(fn, bld, cur, tmpStart);
+      }
+      cur = cn.nextSibling;
+    }
   }
 
-  parseModule(): MirModule? {
-    if (!this.expectLit("ir(mir)" as u8*)) return null;
-    if (!this.expectLit("module" as u8*)) return null;
-    if (!this.expectLit("{" as u8*)) return null;
-    let mod = new MirModule();
-
-    while (this.peekByte() != 125 && this.pos < this.len && this.errCount == 0) {
-      if (this.matchLit("type" as u8*)) {
-        let _tid = this.parseTypeRef();
-        this.expectLit("=" as u8*);
-        let _klen = this.parseIdentLen();
-        let kind = this.parseI32();
-        let bits = this.parseI32();
-        let elem = this.parseI32();
-        let lor = this.parseI32();
-        let asp = this.parseI32();
-        let es = this.parseI32();
-        this.expectLit("[" as u8*);
-        let ec = 0;
-        let firstEs = mod.tyExtraUsed;
-        while (this.peekByte() != 93 && this.pos < this.len) {
-          if (ec > 0) this.expectLit("," as u8*);
-          let ev = this.parseI32();
-          mod.pushTypeExtra(ev);
-          ec += 1;
+  lowerBlockDecl(fn: MirFunc, bld: MirBuilder, id: i32, tmpStart: i32*): void {
+    let a = this.arena;
+    let d = this.data;
+    let bid = nodeBlockRef(a, d, childByField(a, id, MIR_CST_F_ID));
+    let regId = nodeI32(a, d, childByField(a, id, MIR_CST_F_REGION));
+    let newBid = bld.addBlock(regId);
+    if (newBid != bid) {
+      this.fail((a.nodePtr(id) as CstNode).start, "block ID sequence mismatch" as u8*);
+    }
+    let paramsNode = childByField(a, id, MIR_CST_F_PARAMS);
+    if (paramsNode >= 0) {
+      let pcur = (a.nodePtr(paramsNode) as CstNode).firstChild;
+      while (pcur >= 0) {
+        let pcn = a.nodePtr(pcur) as CstNode;
+        if (pcn.firstChild >= 0) {
+          let valNode = childByField(a, pcur, MIR_CST_F_VAL);
+          let tyNode = childByField(a, pcur, MIR_CST_F_TY);
+          if (valNode >= 0 && tyNode >= 0) {
+            bld.addBlockParamAt(newBid, nodeValRef(a, d, valNode), nodeTypeRef(a, d, tyNode));
+          }
         }
-        this.expectLit("]" as u8*);
-        this.expectLit(";" as u8*);
-        let useEs = firstEs if ec > 0 else es;
-        let actualTid = mod.addRawTypeExact(kind, bits, elem, lor, asp, useEs, ec);
-        if (actualTid != _tid || _klen < 0) {
-          this.fail("type ID mismatch" as u8*);
-        }
-      } else if (this.matchLit("struct" as u8*)) {
-        this.expectLit("@" as u8*);
-        let nm = this.parseEscapedString();
-        this.expectLit("size=" as u8*);
-        let sz = this.parseI32();
-        this.expectLit("align=" as u8*);
-        let al = this.parseI32();
-        this.expectLit("repr=" as u8*);
-        let rp = this.parseI32();
-        this.expectLit("value=" as u8*);
-        let isv = this.parseI32();
-        let ism = 0;
-        if (this.matchLit("managed=" as u8*)) ism = this.parseI32();
-        this.expectLit("{" as u8*);
-        let sid = mod.addStruct(nm.data as usize, nm.len as i32, sz, al, rp, isv);
-        mod.structIsManaged[sid] = (1 if ism != 0 else 0) as u8;
-        while (this.matchLit("field" as u8*)) {
-          this.expectLit("@" as u8*);
-          let fnm = this.parseEscapedString();
-          this.expectLit("ty=" as u8*);
-          let fty = this.parseTypeRef();
-          this.expectLit("off=" as u8*);
-          let foff = this.parseI32();
-          this.expectLit("size=" as u8*);
-          let fsz = this.parseI32();
-          this.expectLit(";" as u8*);
-          mod.addStructField(sid, fnm.data as usize, fnm.len as i32, fty, foff, fsz);
-        }
-        this.expectLit("}" as u8*);
-      } else if (this.matchLit("global" as u8*)) {
-        this.expectLit("@" as u8*);
-        let gnm = this.parseEscapedString();
-        this.expectLit("ty=" as u8*);
-        let gty = this.parseTypeRef();
-        this.expectLit("init=" as u8*);
-        let ginit = this.parseI32();
-        this.expectLit("bits=" as u8*);
-        let gbits = this.parseHex64();
-        this.expectLit("space=" as u8*);
-        let gsp = this.parseI32();
-        this.expectLit("link=" as u8*);
-        let glink = this.parseI32();
-        this.expectLit("const=" as u8*);
-        let gconst = this.parseI32();
-        this.expectLit(";" as u8*);
-        mod.addGlobal(gnm.data as usize, gnm.len as i32, gty, ginit, gbits, gsp, glink, gconst);
-      } else if (this.matchLit("data" as u8*)) {
-        mod.dataLen = this.parseI32();
-        this.expectLit(";" as u8*);
-      } else if (this.matchLit("str" as u8*)) {
-        this.expectLit("#" as u8*);
-        let _sid = this.parseI32();
-        let soff = 0;
-        if (this.matchLit("off=" as u8*)) soff = this.parseI32();
-        let sv = this.parseEscapedString();
-        this.expectLit(";" as u8*);
-        let actual = mod.addStringWithOffset(sv.data as usize, sv.len as i32, soff);
-        if (actual != _sid) this.fail("string ID mismatch" as u8*);
-      } else if (this.matchLit("cert" as u8*)) {
-        this.expectLit("#" as u8*);
-        let _cid = this.parseI32();
-        this.expectLit("kind=" as u8*);
-        let ck = this.parseI32();
-        this.expectLit("valid=" as u8*);
-        let cv = this.parseI32();
-        this.expectLit("loc=#" as u8*);
-        let cloc = this.parseI32();
-        this.expectLit(";" as u8*);
-        let actual = mod.addCert(ck, cv, cloc);
-        if (actual != _cid) this.fail("cert ID mismatch" as u8*);
-      } else if (this.matchLit("loc" as u8*)) {
-        this.expectLit("#" as u8*);
-        let _lid = this.parseI32();
-        this.expectLit("file=" as u8*);
-        let lf = this.parseI32();
-        this.expectLit("line=" as u8*);
-        let ll = this.parseI32();
-        this.expectLit("col=" as u8*);
-        let lc = this.parseI32();
-        this.expectLit("inlined=" as u8*);
-        let li = this.parseI32();
-        this.expectLit(";" as u8*);
-        let actual = mod.addLoc(lf, ll, lc, li);
-        if (actual != _lid) this.fail("loc ID mismatch" as u8*);
-      } else if (this.matchLit("fn" as u8*)) {
-        this.parseFunc(mod);
-      } else {
-        this.fail("unexpected top-level MIR item" as u8*);
-        break;
+        pcur = pcn.nextSibling;
       }
     }
-    this.expectLit("}" as u8*);
+
+    let cur = (a.nodePtr(id) as CstNode).firstChild;
+    while (cur >= 0) {
+      let cn = a.nodePtr(cur) as CstNode;
+      if (a.fieldOf(cur) == MIR_CST_F_ITEMS || cn.kind == MIR_CST_R_BB_ITEM) {
+        let stmtId = unwrapKind(a, cur, MIR_CST_R_BB_ITEM);
+        if (stmtId >= 0) {
+          this.lowerBlockItem(fn, bld, newBid, stmtId, tmpStart);
+        }
+      }
+      cur = cn.nextSibling;
+    }
+  }
+
+  lowerBlockItem(fn: MirFunc, bld: MirBuilder, bid: i32, stmtId: i32, tmpStart: i32*): void {
+    let a = this.arena;
+    let d = this.data;
+    let kind = (a.nodePtr(stmtId) as CstNode).kind;
+
+    if (kind == MIR_CST_R_INST_STMT) {
+      let dstNode = childByField(a, stmtId, MIR_CST_F_DST);
+      let expectedDst = -1;
+      if (dstNode >= 0) {
+        let dChild = (a.nodePtr(dstNode) as CstNode).firstChild;
+        if (dChild >= 0 && (a.nodePtr(dChild) as CstNode).kind == MIR_CST_R_VAL_REF) {
+          expectedDst = nodeValRef(a, d, dChild);
+        }
+      }
+      let ty = nodeTypeRef(a, d, childByField(a, stmtId, MIR_CST_F_TY));
+      let opNode = childByField(a, stmtId, MIR_CST_F_OP);
+      let opStart = 0;
+      let opLen = 0;
+      if (opNode >= 0) {
+        let on = a.nodePtr(opNode) as CstNode;
+        opStart = on.start;
+        opLen = on.end - on.start;
+      }
+      let op = this.drv.opFromSpan((d as usize) + (opStart as usize), opLen);
+      if (op < 0) {
+        this.fail(opStart, "unknown MIR opcode" as u8*);
+        return;
+      }
+      let flags = nodeI32(a, d, childByField(a, stmtId, MIR_CST_F_FLAGS));
+      let extra = nodeI32(a, d, childByField(a, stmtId, MIR_CST_F_EXTRA));
+      let imm = nodeI64(a, d, childByField(a, stmtId, MIR_CST_F_IMM));
+      let locId = nodeI32(a, d, childByField(a, stmtId, MIR_CST_F_LOC));
+      let ac = this.lowerArgList(fn, childByField(a, stmtId, MIR_CST_F_ARGS), tmpStart);
+      let dst = bld.emitInstRawAt(expectedDst, op, ty, flags, extra, imm, locId, tmpStart[0], ac);
+
+      if (dst >= 0) {
+        let acur = (a.nodePtr(stmtId) as CstNode).firstChild;
+        while (acur >= 0) {
+          let acn = a.nodePtr(acur) as CstNode;
+          if (a.fieldOf(acur) == MIR_CST_F_ANNS || acn.kind == MIR_CST_R_INST_ANN) {
+            let annId = unwrapKind(a, acur, MIR_CST_R_INST_ANN);
+            if (annId >= 0) {
+              let ak = (a.nodePtr(annId) as CstNode).kind;
+              if (ak == MIR_CST_R_VAL_META_ANN) {
+                let tagId = (a.nodePtr(annId) as CstNode).firstChild;
+                if (tagId < 0) { this.fail((a.nodePtr(annId) as CstNode).start, "expected m(...) annotation" as u8*); return; }
+                let tn = a.nodePtr(tagId) as CstNode;
+                if (tn.end - tn.start != 1 || (d[tn.start] as i32) != 109) {
+                  this.fail(tn.start, "expected m(...) annotation" as u8*);
+                  return;
+                }
+                let ar = nodeI32(a, d, childByField(a, annId, MIR_CST_F_ALIAS_REGION));
+                let asp = nodeI32(a, d, childByField(a, annId, MIR_CST_F_ADDR_SPACE));
+                let un = nodeI32(a, d, childByField(a, annId, MIR_CST_F_UNIFORMITY));
+                let sl = nodeI32(a, d, childByField(a, annId, MIR_CST_F_SEC_LABEL));
+                let vf = nodeI32(a, d, childByField(a, annId, MIR_CST_F_FLAGS));
+                bld.setValMeta(dst, ar, asp, un, sl, vf);
+              } else if (ak == MIR_CST_R_VERIFY_META_ANN) {
+                fn.ensureVerifyMeta();
+                fn.vmUnitDimId[dst] = nodeI32(a, d, childByField(a, annId, MIR_CST_F_U0));
+                fn.vmIntervalId[dst] = nodeI32(a, d, childByField(a, annId, MIR_CST_F_U1));
+                fn.vmZonoId[dst] = nodeI32(a, d, childByField(a, annId, MIR_CST_F_U2));
+                fn.vmDistId[dst] = nodeI32(a, d, childByField(a, annId, MIR_CST_F_U3));
+                fn.vmCertId[dst] = nodeI32(a, d, childByField(a, annId, MIR_CST_F_U4));
+                fn.vmGhostPredId[dst] = nodeI32(a, d, childByField(a, annId, MIR_CST_F_U5));
+              } else if (ak == MIR_CST_R_UNCERT_META_ANN) {
+                fn.ensureUncertMeta();
+                fn.umDistKind[dst] = nodeI32(a, d, childByField(a, annId, MIR_CST_F_DIST_KIND)) as u8;
+                fn.umLoBits[dst] = nodeI64(a, d, childByField(a, annId, MIR_CST_F_LO));
+                fn.umHiBits[dst] = nodeI64(a, d, childByField(a, annId, MIR_CST_F_HI));
+              }
+            }
+          }
+          acur = acn.nextSibling;
+        }
+      }
+      return;
+    }
+
+    if (kind == MIR_CST_R_JMP_STMT) {
+      let tgt = nodeBlockRef(a, d, childByField(a, stmtId, MIR_CST_F_TARGET));
+      let ac = this.lowerArgList(fn, childByField(a, stmtId, MIR_CST_F_ARGS), tmpStart);
+      bld.setTermJmp(bid, tgt, tmpStart[0], ac);
+      return;
+    }
+    if (kind == MIR_CST_R_BR_STMT) {
+      let cv = nodeValRef(a, d, childByField(a, stmtId, MIR_CST_F_COND));
+      let tBlk = nodeBlockRef(a, d, childByField(a, stmtId, MIR_CST_F_THEN_BLK));
+      let tCnt = this.lowerArgList(fn, childByField(a, stmtId, MIR_CST_F_THEN_ARGS), tmpStart);
+      let tStart = tmpStart[0];
+      let eBlk = nodeBlockRef(a, d, childByField(a, stmtId, MIR_CST_F_ELSE_BLK));
+      let eCnt = this.lowerArgList(fn, childByField(a, stmtId, MIR_CST_F_ELSE_ARGS), tmpStart);
+      let eStart = tmpStart[0];
+      bld.setTermBr(bid, cv, tBlk, tStart, tCnt, eBlk, eStart, eCnt);
+      return;
+    }
+    if (kind == MIR_CST_R_SWITCH_STMT) {
+      let cv = nodeValRef(a, d, childByField(a, stmtId, MIR_CST_F_COND));
+      let defBlk = nodeBlockRef(a, d, childByField(a, stmtId, MIR_CST_F_DEFAULT_BLK));
+      let swStart = fn.switchCount;
+      let swCnt = 0;
+      let casesNode = childByField(a, stmtId, MIR_CST_F_CASES);
+      if (casesNode >= 0) {
+        let ccur = (a.nodePtr(casesNode) as CstNode).firstChild;
+        while (ccur >= 0) {
+          let ccn = a.nodePtr(ccur) as CstNode;
+          if (ccn.firstChild >= 0) {
+            let vNode = childByField(a, ccur, MIR_CST_F_VAL);
+            let tNode = childByField(a, ccur, MIR_CST_F_TARGET);
+            if (vNode >= 0 && tNode >= 0) {
+              fn.pushSwitchCase(nodeI64(a, d, vNode), nodeBlockRef(a, d, tNode));
+              swCnt += 1;
+            }
+          }
+          ccur = ccn.nextSibling;
+        }
+      }
+      bld.setTermSwitch(bid, cv, defBlk, swStart, swCnt);
+      return;
+    }
+    if (kind == MIR_CST_R_RET_STMT) {
+      let vNode = childByField(a, stmtId, MIR_CST_F_VAL);
+      let rv = nodeValRef(a, d, vNode) if vNode >= 0 else -1;
+      bld.setTermRet(bid, rv);
+      return;
+    }
+    if (kind == MIR_CST_R_YIELD_STMT) {
+      let vNode = childByField(a, stmtId, MIR_CST_F_VAL);
+      let yv = nodeValRef(a, d, vNode) if vNode >= 0 else -1;
+      bld.setTermYield(bid, yv);
+      return;
+    }
+    if (kind == MIR_CST_R_UNREACHABLE_STMT) {
+      bld.setTermUnreachable(bid);
+      return;
+    }
+    if (kind == MIR_CST_R_NONE_STMT) {
+      fn.blkTermOp[bid] = TERM_NONE;
+      return;
+    }
+    if (kind == MIR_CST_R_PMETA_STMT) {
+      let pv = nodeValRef(a, d, childByField(a, stmtId, MIR_CST_F_VAL));
+      let ar = nodeI32(a, d, childByField(a, stmtId, MIR_CST_F_ALIAS_REGION));
+      let asp = nodeI32(a, d, childByField(a, stmtId, MIR_CST_F_ADDR_SPACE));
+      let un = nodeI32(a, d, childByField(a, stmtId, MIR_CST_F_UNIFORMITY));
+      let sl = nodeI32(a, d, childByField(a, stmtId, MIR_CST_F_SEC_LABEL));
+      let vf = nodeI32(a, d, childByField(a, stmtId, MIR_CST_F_FLAGS));
+      bld.setValMeta(pv, ar, asp, un, sl, vf);
+      return;
+    }
+  }
+
+  lowerModule(rootId: i32): MirModule? {
+    let a = this.arena;
+    let d = this.data;
+    let mod = new MirModule();
+    let cur = (a.nodePtr(rootId) as CstNode).firstChild;
+    while (cur >= 0 && this.errCount == 0) {
+      let cn = a.nodePtr(cur) as CstNode;
+      let itemId = unwrapKind(a, cur, MIR_CST_R_MOD_ITEM);
+      if (itemId >= 0) {
+        let ik = (a.nodePtr(itemId) as CstNode).kind;
+        if (ik == MIR_CST_R_TYPE_DECL) {
+          this.lowerTypeDecl(mod, itemId);
+        } else if (ik == MIR_CST_R_STRUCT_DECL) {
+          this.lowerStructDecl(mod, itemId);
+        } else if (ik == MIR_CST_R_GLOBAL_DECL) {
+          let gnm = nodeStr(a, d, childByField(a, itemId, MIR_CST_F_NAME));
+          let gty = nodeTypeRef(a, d, childByField(a, itemId, MIR_CST_F_TY));
+          let ginit = nodeI32(a, d, childByField(a, itemId, MIR_CST_F_INIT));
+          let gbits = nodeI64(a, d, childByField(a, itemId, MIR_CST_F_BITS));
+          let gsp = nodeI32(a, d, childByField(a, itemId, MIR_CST_F_SPACE));
+          let glink = nodeI32(a, d, childByField(a, itemId, MIR_CST_F_LINK));
+          let gconst = nodeI32(a, d, childByField(a, itemId, MIR_CST_F_IS_CONST));
+          mod.addGlobal(gnm.data as usize, gnm.len as i32, gty, ginit, gbits, gsp, glink, gconst);
+        } else if (ik == MIR_CST_R_DATA_DECL) {
+          mod.dataLen = nodeI32(a, d, childByField(a, itemId, MIR_CST_F_LEN));
+        } else if (ik == MIR_CST_R_STR_DECL) {
+          let sid = nodeI32(a, d, childByField(a, itemId, MIR_CST_F_ID));
+          let offNode = childByField(a, itemId, MIR_CST_F_OFF);
+          let soff = nodeI32(a, d, offNode) if offNode >= 0 else 0;
+          let sv = nodeStr(a, d, childByField(a, itemId, MIR_CST_F_VALUE));
+          let actual = mod.addStringWithOffset(sv.data as usize, sv.len as i32, soff);
+          if (actual != sid) this.fail((a.nodePtr(itemId) as CstNode).start, "string ID mismatch" as u8*);
+        } else if (ik == MIR_CST_R_CERT_DECL) {
+          let cid = nodeI32(a, d, childByField(a, itemId, MIR_CST_F_ID));
+          let ck = nodeI32(a, d, childByField(a, itemId, MIR_CST_F_KIND));
+          let cv = nodeI32(a, d, childByField(a, itemId, MIR_CST_F_VALID));
+          let cloc = nodeI32(a, d, childByField(a, itemId, MIR_CST_F_LOC));
+          let actual = mod.addCert(ck, cv, cloc);
+          if (actual != cid) this.fail((a.nodePtr(itemId) as CstNode).start, "cert ID mismatch" as u8*);
+        } else if (ik == MIR_CST_R_LOC_DECL) {
+          let lid = nodeI32(a, d, childByField(a, itemId, MIR_CST_F_ID));
+          let lf = nodeI32(a, d, childByField(a, itemId, MIR_CST_F_FILE));
+          let ll = nodeI32(a, d, childByField(a, itemId, MIR_CST_F_LINE));
+          let lc = nodeI32(a, d, childByField(a, itemId, MIR_CST_F_COL));
+          let li = nodeI32(a, d, childByField(a, itemId, MIR_CST_F_INLINED));
+          let actual = mod.addLoc(lf, ll, lc, li);
+          if (actual != lid) this.fail((a.nodePtr(itemId) as CstNode).start, "loc ID mismatch" as u8*);
+        } else if (ik == MIR_CST_R_FN_DECL) {
+          this.lowerFuncDecl(mod, itemId);
+        }
+      }
+      cur = cn.nextSibling;
+    }
     if (this.errCount > 0) return null;
     return mod;
   }
 }
 
 export function parseMir(srcPtr: usize, srcLen: i32, errOut: ByteBuffer?): MirModule? {
-  let p = new MirParser(srcPtr, srcLen, errOut);
-  return p.parseModule();
+  if (srcPtr == 0 || srcLen <= 0) {
+    if (errOut != null) {
+      let eo = errOut;
+      eo.writeString("mir-parse @0: empty MIR input\n" as u8*);
+    }
+    return null;
+  }
+  let drv = getMirDriver();
+  if (!drv.ensureLoaded()) {
+    if (errOut != null) {
+      let eo = errOut;
+      eo.writeString("mir-parse @0: failed to load embedded mir.tblb\n" as u8*);
+    }
+    return null;
+  }
+  let lex = drv.lexer;
+  if (lex == null) return null;
+  let tbl = drv.tblPtr as GlrTable;
+
+  lex.resetForSource(srcPtr, srcLen);
+  lex.setRecordModeSnapshots(false);
+  lex.tokenize();
+
+  let arena = drv.acquireArena(srcPtr, srcLen);
+  let prevPrec = glrActivePrecTable();
+  let prevComb = glrActiveCombTable();
+  glrSetActivePrecTable(drv.precTblPtr);
+  glrSetActiveCombTable(drv.combTblPtr);
+  let rootId = glrParse(drv.tblPtr, lex, arena, drv.termMapPtr, tbl.numTerms);
+  glrSetActivePrecTable(prevPrec);
+  glrSetActiveCombTable(prevComb);
+
+  if (rootId < 0 || (arena.nodePtr(rootId) as CstNode).kind != MIR_CST_R_MIR_MODULE) {
+    if (errOut != null) {
+      let eo = errOut;
+      eo.writeString("mir-parse @0: GLR parse failed\n" as u8*);
+    }
+    return null;
+  }
+  for (let i = 0; i < arena.nodeCount; i += 1) {
+    let n = arena.nodePtr(i) as CstNode;
+    if (n.kind == CST_ERROR) {
+      let b = new ByteBuffer(128);
+      b.writeString("mir-parse @" as u8*);
+      b.writeDecimalI32(n.start);
+      b.writeString(": syntax error\n" as u8*);
+      if (errOut != null) {
+        let eo = errOut;
+        eo.writeBytes(b.data, b.len);
+      }
+      return null;
+    }
+  }
+
+  let ctx = new MirLowerCtx(arena, srcPtr as u8*, drv, errOut);
+  return ctx.lowerModule(rootId);
 }
+
+// ============================================================================
+// Structural equality checker (unchanged contract)
+// ============================================================================
 
 function eqErr(errOut: ByteBuffer?, msg: u8*): bool {
   if (errOut != null) {

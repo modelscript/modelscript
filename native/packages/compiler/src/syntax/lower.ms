@@ -19,6 +19,7 @@ import {
   DECL_FLAG_RETHROWS,
   DECL_FLAG_SETTER,
   DECL_FLAG_STATIC,
+  DECL_FLAG_UNSAFE,
   NodeKind,
   appendChild,
   newNode,
@@ -73,9 +74,38 @@ import {
   CST_R_TYPE_PARAMS,
   CST_R_THROWS_CLAUSE,
   CST_R_TYPE_REF,
+  CST_R_UNSAFE_STMT,
   CST_R_WHERE_CLAUSE,
   CST_R_WHILE_STMT,
   CST_R_WITH_STMT,
+  CST_F_ACCESS,
+  CST_F_ALIAS,
+  CST_F_BASE,
+  CST_F_BODY,
+  CST_F_ERROR_TYPE,
+  CST_F_EXTENDS,
+  CST_F_HI,
+  CST_F_IMPLEMENTS,
+  CST_F_ITEMS,
+  CST_F_LO,
+  CST_F_LOCAL,
+  CST_F_METACLASS,
+  CST_F_MODIFIERS,
+  CST_F_NAME,
+  CST_F_OFFSET,
+  CST_F_PARAMS,
+  CST_F_PATH,
+  CST_F_PKG,
+  CST_F_PREDICATE,
+  CST_F_RETURN_TYPE,
+  CST_F_SCOPE,
+  CST_F_TARGET,
+  CST_F_THROWS,
+  CST_F_TYPE,
+  CST_F_TYPE_PARAMS,
+  CST_F_VALUE,
+  CST_F_WHERE,
+  TOK_KW_ABSTRACT,
   TOK_KW_AS,
   TOK_KW_ASYNC,
   TOK_KW_CONST,
@@ -84,10 +114,18 @@ import {
   TOK_KW_EXPORT,
   TOK_KW_FROM,
   TOK_KW_FUNCTION,
+  TOK_KW_GET,
   TOK_KW_IMPLEMENTS,
   TOK_KW_MACRO,
+  TOK_KW_OVERRIDE,
+  TOK_KW_PRIVATE,
+  TOK_KW_PROTECTED,
+  TOK_KW_READONLY,
   TOK_KW_RETHROWS,
   TOK_KW_RO,
+  TOK_KW_SET,
+  TOK_KW_STATIC,
+  TOK_KW_UNSAFE,
   TOK_KW_WO,
 } from "../../gen/cst-kinds";
 
@@ -106,12 +144,12 @@ export extend CstLoweringContext {
       let cid = mv.items[i];
       if (this.tokIs(cid, TOK_KW_EXPORT)) flags = flags | DECL_FLAG_EXPORT;
       else if (this.tokIs(cid, TOK_KW_DECLARE)) flags = flags | DECL_FLAG_DECLARE;
-      else if (this.litEq(cid, "static" as usize)) flags = flags | DECL_FLAG_STATIC;
-      else if (this.litEq(cid, "private" as usize)) flags = flags | DECL_FLAG_PRIVATE;
-      else if (this.litEq(cid, "protected" as usize)) flags = flags | DECL_FLAG_PROTECTED;
-      else if (this.litEq(cid, "override" as usize)) flags = flags | DECL_FLAG_OVERRIDE;
-      else if (this.litEq(cid, "readonly" as usize)) flags = flags | DECL_FLAG_READONLY;
-      else if (this.litEq(cid, "abstract" as usize)) flags = flags | DECL_FLAG_ABSTRACT;
+      else if (this.tokIs(cid, TOK_KW_STATIC)) flags = flags | DECL_FLAG_STATIC;
+      else if (this.tokIs(cid, TOK_KW_PRIVATE)) flags = flags | DECL_FLAG_PRIVATE;
+      else if (this.tokIs(cid, TOK_KW_PROTECTED)) flags = flags | DECL_FLAG_PROTECTED;
+      else if (this.tokIs(cid, TOK_KW_OVERRIDE)) flags = flags | DECL_FLAG_OVERRIDE;
+      else if (this.tokIs(cid, TOK_KW_READONLY)) flags = flags | DECL_FLAG_READONLY;
+      else if (this.tokIs(cid, TOK_KW_ABSTRACT)) flags = flags | DECL_FLAG_ABSTRACT;
     }
     return flags;
   }
@@ -122,109 +160,99 @@ export extend CstLoweringContext {
     let fnNode = newNode(NodeKind.MacroFn if fk == CST_R_MACRO_FN_DECL else NodeKind.Fn, 1, 1);
     this.setNodeSpan(fnNode, fnId);
 
+    let nameId = this.childByField(fnId, CST_F_NAME);
     let flags = 0;
-    let i = 0;
-    while (i < cv.count) {
+    for (let i = 0; i < cv.count; i++) {
       let cid = cv.items[i];
-      if (this.node(cid).kind == CST_R_ANNOTATION) {
+      if (cid == nameId) break;
+      let ck = this.node(cid).kind;
+      if (ck == CST_R_ANNOTATION) {
         let an = this.lowerAnnotationCst(cid);
         if (an != null) {
           an.next = this.annPtr;
           this.annPtr = an;
         }
-        i += 1;
-      }
-      else if (this.node(cid).kind == CST_R_MODIFIERS) { flags = flags | this.lowerModifiersCst(cid); i += 1; }
-      else if (this.tokIs(cid, TOK_KW_EXPORT)) { flags = flags | DECL_FLAG_EXPORT; i += 1; }
-      else if (this.tokIs(cid, TOK_KW_DECLARE)) { flags = flags | DECL_FLAG_DECLARE; i += 1; }
-      else if (
-        (this.tokIs(cid, TOK_KW_ASYNC) || this.litEq(cid, "async" as usize)) &&
-        !(i + 1 < cv.count && (this.litEq(cv.items[i + 1], "(" as usize) || this.node(cv.items[i + 1]).kind == CST_R_TYPE_PARAMS))
-      ) {
+      } else if (ck == CST_R_MODIFIERS) {
+        flags = flags | this.lowerModifiersCst(cid);
+      } else if (this.tokIs(cid, TOK_KW_EXPORT)) {
+        flags = flags | DECL_FLAG_EXPORT;
+      } else if (this.tokIs(cid, TOK_KW_DECLARE)) {
+        flags = flags | DECL_FLAG_DECLARE;
+      } else if (this.tokIs(cid, TOK_KW_ASYNC)) {
         flags = flags | DECL_FLAG_ASYNC;
-        i += 1;
-      }
-      else if (
-        this.litEq(cid, "get" as usize) &&
-        !(i + 1 < cv.count && (this.litEq(cv.items[i + 1], "(" as usize) || this.node(cv.items[i + 1]).kind == CST_R_TYPE_PARAMS))
-      ) {
+      } else if (this.tokIs(cid, TOK_KW_UNSAFE)) {
+        flags = flags | DECL_FLAG_UNSAFE;
+      } else if (this.tokIs(cid, TOK_KW_GET)) {
         flags = flags | DECL_FLAG_GETTER;
-        i += 1;
-      }
-      else if (
-        this.litEq(cid, "set" as usize) &&
-        !(i + 1 < cv.count && (this.litEq(cv.items[i + 1], "(" as usize) || this.node(cv.items[i + 1]).kind == CST_R_TYPE_PARAMS))
-      ) {
+      } else if (this.tokIs(cid, TOK_KW_SET)) {
         flags = flags | DECL_FLAG_SETTER;
-        i += 1;
-      }
-      else if (this.tokIs(cid, TOK_KW_MACRO)) { i += 1; }
-      else if (this.tokIs(cid, TOK_KW_FUNCTION)) {
-        i += 1;
+      } else if (this.tokIs(cid, TOK_KW_MACRO) || this.tokIs(cid, TOK_KW_FUNCTION)) {
+        // marker keyword before name
+      } else if (nameId < 0) {
+        nameId = cid;
         break;
+      }
+    }
+    if (nameId >= 0) {
+      fnNode.namePtr = this.textPtr(nameId);
+      fnNode.nameLen = this.textLen(nameId);
+    }
+    let tpId = this.childByField(fnId, CST_F_TYPE_PARAMS);
+    if (tpId >= 0) fnNode.left = this.lowerTypeParamsList(tpId);
+    let paramsId = this.childByField(fnId, CST_F_PARAMS);
+    if (paramsId >= 0) this.lowerParamListInto(paramsId, fnNode);
+    let retId = this.childByField(fnId, CST_F_RETURN_TYPE);
+    if (retId >= 0) fnNode.extra = this.lowerTypeRefCst(retId);
+    let throwsId = this.childByField(fnId, CST_F_THROWS);
+    if (throwsId >= 0) {
+      let errTyId = this.childByField(throwsId, CST_F_ERROR_TYPE);
+      if (errTyId >= 0) {
+        fnNode.throwsType = this.lowerTypeRefCst(errTyId);
       } else {
-        break;
-      }
-    }
-    if (i < cv.count) {
-      fnNode.namePtr = this.textPtr(cv.items[i]);
-      fnNode.nameLen = this.textLen(cv.items[i]);
-      i += 1;
-    }
-    if (i < cv.count && this.node(cv.items[i]).kind == CST_R_TYPE_PARAMS) {
-      fnNode.left = this.lowerTypeParamsList(cv.items[i]);
-      i += 1;
-    }
-    let contractHead: AstNode? = null;
-    let contractTail: AstNode? = null;
-    while (i < cv.count) {
-      let cid = cv.items[i];
-      let ck = this.node(cid).kind;
-      if (ck == CST_R_PARAM_LIST) {
-        this.lowerParamListInto(cid, fnNode);
-      } else if (ck == CST_R_TYPE_REF) {
-        fnNode.extra = this.lowerTypeRefCst(cid);
-      } else if (ck == CST_R_THROWS_CLAUSE) {
-        let tv = this.children(cid);
+        let tv = this.children(throwsId);
         for (let ti = 0; ti < tv.count; ti++) {
-          if (this.node(tv.items[ti]).kind == CST_R_TYPE_REF) {
-            fnNode.throwsType = this.lowerTypeRefCst(tv.items[ti]);
-            break;
-          } else if (this.tokIs(tv.items[ti], TOK_KW_RETHROWS) || this.litEq(tv.items[ti], "rethrows" as usize)) {
+          if (this.tokIs(tv.items[ti], TOK_KW_RETHROWS)) {
             flags = flags | DECL_FLAG_RETHROWS;
           }
         }
-      } else if (ck == CST_R_WHERE_CLAUSE) {
-        this.applyWhereClauseBounds(cid, fnNode.left);
-      } else if (ck == CST_R_TYPE_LIST) {
-        // `implements FuncInterface1, FuncInterface2` on `fn_decl`.
-        let tlv = this.children(cid);
-        for (let ti = 0; ti < tlv.count; ti++) {
-          if (this.node(tlv.items[ti]).kind == CST_R_TYPE_REF) {
-            let implTy = this.lowerTypeRefCst(tlv.items[ti]);
-            if (implTy != null) {
-              let cn = newNode(NodeKind.Contract, 1, 1);
-              this.setNodeSpan(cn, tlv.items[ti]);
-              cn.op = CONTRACT_IMPLEMENTS;
-              cn.left = implTy;
-              if (contractTail == null) contractHead = cn;
-              else contractTail.next = cn;
-              contractTail = cn;
-            }
+      }
+    }
+    let whereId = this.childByField(fnId, CST_F_WHERE);
+    if (whereId >= 0) this.applyWhereClauseBounds(whereId, fnNode.left);
+
+    let contractHead: AstNode? = null;
+    let contractTail: AstNode? = null;
+    let implListId = this.childByField(fnId, CST_F_IMPLEMENTS);
+    if (implListId >= 0) {
+      let tlv = this.children(implListId);
+      for (let ti = 0; ti < tlv.count; ti++) {
+        if (this.node(tlv.items[ti]).kind == CST_R_TYPE_REF) {
+          let implTy = this.lowerTypeRefCst(tlv.items[ti]);
+          if (implTy != null) {
+            let cn = newNode(NodeKind.Contract, 1, 1);
+            this.setNodeSpan(cn, tlv.items[ti]);
+            cn.op = CONTRACT_IMPLEMENTS;
+            cn.left = implTy;
+            if (contractTail == null) contractHead = cn;
+            else contractTail.next = cn;
+            contractTail = cn;
           }
         }
-      } else if (ck == CST_R_SIG_CONTRACT_CLAUSE) {
+      }
+    }
+    for (let i = 0; i < cv.count; i++) {
+      let cid = cv.items[i];
+      if (this.node(cid).kind == CST_R_SIG_CONTRACT_CLAUSE) {
         let cn = this.lowerSigContractClauseCst(cid);
         if (cn != null) {
           if (contractTail == null) contractHead = cn;
           else contractTail.next = cn;
           contractTail = cn;
         }
-      } else if (ck == CST_R_BLOCK) {
-        fnNode.right = this.lowerBlockCst(cid);
       }
-      i += 1;
     }
+    let bodyId = this.childByField(fnId, CST_F_BODY);
+    if (bodyId >= 0) fnNode.right = this.lowerBlockCst(bodyId);
     if (this.modFlags != 0) flags = flags | this.modFlags;
     let annHead = this.annPtr;
     if (annHead != null) {
@@ -256,18 +284,33 @@ export extend CstLoweringContext {
     let isClass = this.node(stId).kind == CST_R_CLASS_DECL;
     let sn = newNode(NodeKind.Class if isClass else NodeKind.Struct, 1, 1);
     this.setNodeSpan(sn, stId);
-    let i = 0;
-    if (i < cv.count && this.node(cv.items[i]).kind == CST_R_MODIFIERS) { sn.op = this.lowerModifiersCst(cv.items[i]) & (DECL_FLAG_EXPORT | DECL_FLAG_ABSTRACT); i += 1; }
-    else if (i < cv.count && this.tokIs(cv.items[i], TOK_KW_EXPORT)) { sn.op = DECL_FLAG_EXPORT; i += 1; }
-    if (i < cv.count) i += 1; // skip `struct` / `class`
-    if (i < cv.count) {
-      sn.namePtr = this.textPtr(cv.items[i]);
-      sn.nameLen = this.textLen(cv.items[i]);
-      i += 1;
+    let modId = this.childByField(stId, CST_F_MODIFIERS);
+    if (modId >= 0) sn.op = this.lowerModifiersCst(modId) & (DECL_FLAG_EXPORT | DECL_FLAG_ABSTRACT);
+    let nameId = this.childByField(stId, CST_F_NAME);
+    if (nameId >= 0) {
+      sn.namePtr = this.textPtr(nameId);
+      sn.nameLen = this.textLen(nameId);
     }
-    if (i < cv.count && this.node(cv.items[i]).kind == CST_R_TYPE_PARAMS) {
-      sn.left = this.lowerTypeParamsList(cv.items[i]);
-      i += 1;
+    let tpId = this.childByField(stId, CST_F_TYPE_PARAMS);
+    if (tpId >= 0) sn.left = this.lowerTypeParamsList(tpId);
+    let baseId = this.childByField(stId, CST_F_BASE);
+    if (baseId >= 0) sn.right = this.lowerTypeRefCst(baseId);
+    let whereId = this.childByField(stId, CST_F_WHERE);
+    if (whereId >= 0) this.applyWhereClauseBounds(whereId, sn.left);
+    let implListId = this.childByField(stId, CST_F_IMPLEMENTS);
+    if (implListId >= 0) {
+      let tlv = this.children(implListId);
+      let tailImpl: AstNode? = null;
+      for (let ti = 0; ti < tlv.count; ti++) {
+        if (this.node(tlv.items[ti]).kind == CST_R_TYPE_REF) {
+          let implTy = this.lowerTypeRefCst(tlv.items[ti]);
+          if (implTy != null) {
+            if (tailImpl == null) sn.typeNode = implTy;
+            else tailImpl.next = implTy;
+            tailImpl = implTy;
+          }
+        }
+      }
     }
     let packedFlags = 0;
     let annHead = this.annPtr;
@@ -289,7 +332,7 @@ export extend CstLoweringContext {
     let savedAnn = this.annPtr;
     let savedExtPtr = this.extPtr;
     let savedExtLen = this.extLen;
-    while (i < cv.count) {
+    for (let i = 0; i < cv.count; i++) {
       let cid = cv.items[i];
       let ck = this.node(cid).kind;
       if (ck == CST_R_FN_DECL || ck == CST_R_METHOD_DECL) {
@@ -297,48 +340,26 @@ export extend CstLoweringContext {
         appendChild(sn, this.lowerFnDeclCst(cid));
       } else if (ck == CST_R_REQUIRE_STMT) {
         appendChild(sn, this.lowerContractStmtCst(cid, CONTRACT_REQUIRE));
-      } else if (ck == CST_R_TYPE_REF && sn.right == null) {
-        sn.right = this.lowerTypeRefCst(cid);
-      } else if (ck == CST_R_WHERE_CLAUSE) {
-        this.applyWhereClauseBounds(cid, sn.left);
-      } else if (ck == CST_R_TYPE_LIST) {
-        // `implements A, B`: kept as a chain of type nodes in `typeNode` (used by interface-value lowering).
-        let tlv = this.children(cid);
-        let tailImpl: AstNode? = null;
-        for (let ti = 0; ti < tlv.count; ti++) {
-          if (this.node(tlv.items[ti]).kind == CST_R_TYPE_REF) {
-            let implTy = this.lowerTypeRefCst(tlv.items[ti]);
-            if (implTy != null) {
-              if (tailImpl == null) sn.typeNode = implTy;
-              else tailImpl.next = implTy;
-              tailImpl = implTy;
-            }
-          }
-        }
       } else if (ck == CST_R_FIELD_DECL) {
         let fv = this.children(cid);
-        let fi = this.collectTopAnnotations(fv, 0);
-        let fieldFlags = 0;
-        if (fi < fv.count && this.node(fv.items[fi]).kind == CST_R_MODIFIERS) {
-          fieldFlags = this.lowerModifiersCst(fv.items[fi]);
-          fi += 1;
-        }
-        if (fi < fv.count) {
+        this.collectTopAnnotations(fv, 0);
+        let fModId = this.childByField(cid, CST_F_MODIFIERS);
+        let fieldFlags = this.lowerModifiersCst(fModId) if fModId >= 0 else 0;
+        let fNameId = this.childByField(cid, CST_F_NAME);
+        if (fNameId >= 0) {
           let fn2 = newNode(NodeKind.Field, 1, 1);
           this.setNodeSpan(fn2, cid);
           fn2.op = fieldFlags;
-          fn2.namePtr = this.textPtr(fv.items[fi]);
-          fn2.nameLen = this.textLen(fv.items[fi]);
+          fn2.namePtr = this.textPtr(fNameId);
+          fn2.nameLen = this.textLen(fNameId);
           if (this.annPtr != null) fn2.extra = this.annPtr;
-          for (let k = fi + 1; k < fv.count; k++) {
-            let fck = this.node(fv.items[k]).kind;
-            if (fck == CST_R_TYPE_REF) fn2.typeNode = this.lowerTypeRefCst(fv.items[k]);
-            else if (fck == CST_R_EXPR) fn2.right = this.lowerExprCst(fv.items[k]);
-          }
+          let fTyId = this.childByField(cid, CST_F_TYPE);
+          if (fTyId >= 0) fn2.typeNode = this.lowerTypeRefCst(fTyId);
+          let fValId = this.childByField(cid, CST_F_VALUE);
+          if (fValId >= 0) fn2.right = this.lowerExprCst(fValId);
           appendChild(sn, fn2);
         }
       }
-      i += 1;
     }
     this.annPtr = savedAnn;
     this.extPtr = savedExtPtr;
@@ -347,15 +368,15 @@ export extend CstLoweringContext {
   }
 
   lowerMmioFieldCst(fId: i32): AstNode {
-    let fv = this.children(fId);
     let fn2 = newNode(NodeKind.MmioField, 1, 1);
     this.setNodeSpan(fn2, fId);
-    if (fv.count > 0) {
-      fn2.namePtr = this.textPtr(fv.items[0]);
-      fn2.nameLen = this.textLen(fv.items[0]);
+    let nameId = this.childByField(fId, CST_F_NAME);
+    if (nameId >= 0) {
+      fn2.namePtr = this.textPtr(nameId);
+      fn2.nameLen = this.textLen(nameId);
     }
-    if (fv.count > 2) {
-      let tyId = fv.items[2];
+    let tyId = this.childByField(fId, CST_F_TYPE);
+    if (tyId >= 0) {
       let tn = newNode(NodeKind.TypeNamed, 1, 1);
       this.setNodeSpan(tn, tyId);
       if (this.litEq(tyId, "bit" as usize)) {
@@ -367,24 +388,12 @@ export extend CstLoweringContext {
       }
       fn2.typeNode = tn;
     }
-    let lo = 0;
-    let hi = 0;
-    let hasLo = false;
-    let hasHi = false;
-    for (let k = 3; k < fv.count; k++) {
-      let cid = fv.items[k];
-      if (this.node(cid).kind == LEX_INT) {
-        if (!hasLo) {
-          lo = this.parseInt(cid);
-          hasLo = true;
-        } else if (!hasHi) {
-          hi = this.parseInt(cid);
-          hasHi = true;
-        }
-      }
-    }
+    let loId = this.childByField(fId, CST_F_LO);
+    let hiId = this.childByField(fId, CST_F_HI);
+    let lo = this.parseInt(loId) if loId >= 0 else 0;
+    let hi = this.parseInt(hiId) if hiId >= 0 else 0;
     fn2.intVal = lo;
-    fn2.op = (hi - lo) if (hasHi && hi > lo) else 1;
+    fn2.op = (hi - lo) if (hiId >= 0 && hi > lo) else 1;
     return fn2;
   }
 
@@ -392,26 +401,28 @@ export extend CstLoweringContext {
     let rv = this.children(rId);
     let rn = newNode(NodeKind.MmioReg, 1, 1);
     this.setNodeSpan(rn, rId);
-    if (rv.count > 1) {
-      rn.namePtr = this.textPtr(rv.items[1]);
-      rn.nameLen = this.textLen(rv.items[1]);
+    let nameId = this.childByField(rId, CST_F_NAME);
+    if (nameId >= 0) {
+      rn.namePtr = this.textPtr(nameId);
+      rn.nameLen = this.textLen(nameId);
     }
-    for (let k = 2; k < rv.count; k++) {
+    let tyId = this.childByField(rId, CST_F_TYPE);
+    if (tyId >= 0) rn.typeNode = this.lowerTypeRefCst(tyId);
+    let offId = this.childByField(rId, CST_F_OFFSET);
+    if (offId >= 0) rn.intVal = this.parseInt(offId);
+    let accId = this.childByField(rId, CST_F_ACCESS);
+    if (accId >= 0) {
+      let av = this.children(accId);
+      if (av.count > 0) {
+        let aid = av.items[0];
+        if (this.tokIs(aid, TOK_KW_RO)) rn.op = 1;
+        else if (this.tokIs(aid, TOK_KW_WO)) rn.op = 2;
+        else rn.op = 0;
+      }
+    }
+    for (let k = 0; k < rv.count; k++) {
       let cid = rv.items[k];
-      let ck = this.node(cid).kind;
-      if (ck == CST_R_TYPE_REF) {
-        rn.typeNode = this.lowerTypeRefCst(cid);
-      } else if (ck == LEX_INT) {
-        rn.intVal = this.parseInt(cid);
-      } else if (ck == CST_R_MMIO_ACCESS) {
-        let av = this.children(cid);
-        if (av.count > 0) {
-          let aid = av.items[0];
-          if (this.tokIs(aid, TOK_KW_RO) || this.litEq(aid, "ro" as usize)) rn.op = 1;
-          else if (this.tokIs(aid, TOK_KW_WO) || this.litEq(aid, "wo" as usize)) rn.op = 2;
-          else rn.op = 0;
-        }
-      } else if (ck == CST_R_MMIO_FIELD_DECL) {
+      if (this.node(cid).kind == CST_R_MMIO_FIELD_DECL) {
         appendChild(rn, this.lowerMmioFieldCst(cid));
       }
     }
@@ -422,27 +433,21 @@ export extend CstLoweringContext {
     let mv = this.children(mId);
     let mn = newNode(NodeKind.Mmio, 1, 1);
     this.setNodeSpan(mn, mId);
-    let j = 0;
-    if (j < mv.count && this.node(mv.items[j]).kind == CST_R_MODIFIERS) {
-      mn.op = this.lowerModifiersCst(mv.items[j]) & DECL_FLAG_EXPORT;
-      j += 1;
-    } else if (j < mv.count && this.tokIs(mv.items[j], TOK_KW_EXPORT)) {
-      mn.op = DECL_FLAG_EXPORT;
-      j += 1;
+    let modId = this.childByField(mId, CST_F_MODIFIERS);
+    if (modId >= 0) mn.op = this.lowerModifiersCst(modId) & DECL_FLAG_EXPORT;
+    let nameId = this.childByField(mId, CST_F_NAME);
+    if (nameId >= 0) {
+      mn.namePtr = this.textPtr(nameId);
+      mn.nameLen = this.textLen(nameId);
     }
-    j += 1; // skip `mmio`
-    if (j < mv.count) {
-      mn.namePtr = this.textPtr(mv.items[j]);
-      mn.nameLen = this.textLen(mv.items[j]);
-      j += 1;
+    let baseId = this.childByField(mId, CST_F_BASE);
+    if (baseId >= 0) {
+      mn.intVal = 1;
+      mn.intVal64 = this.parseInt64(baseId);
     }
-    for (let k = j; k < mv.count; k++) {
+    for (let k = 0; k < mv.count; k++) {
       let cid = mv.items[k];
-      let ck = this.node(cid).kind;
-      if (ck == LEX_INT) {
-        mn.intVal = 1;
-        mn.intVal64 = this.parseInt64(cid);
-      } else if (ck == CST_R_MMIO_REG_DECL) {
+      if (this.node(cid).kind == CST_R_MMIO_REG_DECL) {
         appendChild(mn, this.lowerMmioRegCst(cid));
       }
     }
@@ -471,83 +476,88 @@ export extend CstLoweringContext {
         if (dk == CST_R_REEXPORT_DECL) {
           imp.intVal = 1;
         }
-        let sawFrom = false;
+        let hasFrom = false;
         for (let j = 0; j < iv.count; j++) {
-          let cid = iv.items[j];
-          let ck = this.node(cid).kind;
-          if (this.tokIs(cid, TOK_KW_FROM)) {
-            sawFrom = true;
-          } else if (ck == CST_R_IMPORT_LIST || ck == CST_R_REEXPORT_LIST) {
-            let lv = this.children(cid);
-            for (let k = 0; k < lv.count; k++) {
-              let sk = this.node(lv.items[k]).kind;
-              if (sk == CST_R_IMPORT_SPEC || sk == CST_R_REEXPORT_SPEC) {
-                let sv = this.children(lv.items[k]);
-                if (sv.count >= 3 && this.tokIs(sv.items[1], TOK_KW_AS)) {
-                  let an = newNode(NodeKind.Prop, 1, 1);
-                  an.extPtr = this.textPtr(sv.items[0]);
-                  an.extLen = this.textLen(sv.items[0]);
-                  an.namePtr = this.textPtr(sv.items[2]);
-                  an.nameLen = this.textLen(sv.items[2]);
-                  appendChild(imp, an);
-                } else if (sv.count >= 1) {
-                  let an = newNode(NodeKind.Prop, 1, 1);
-                  an.extPtr = this.textPtr(sv.items[0]);
-                  an.extLen = this.textLen(sv.items[0]);
+          if (this.tokIs(iv.items[j], TOK_KW_FROM)) { hasFrom = true; break; }
+        }
+        let itemsId = this.childByField(dId, CST_F_ITEMS);
+        if (itemsId >= 0) {
+          let lv = this.children(itemsId);
+          for (let k = 0; k < lv.count; k++) {
+            let sid = lv.items[k];
+            let sk = this.node(sid).kind;
+            if (sk == CST_R_IMPORT_SPEC || sk == CST_R_REEXPORT_SPEC) {
+              let specNameId = this.childByField(sid, CST_F_NAME);
+              let specAliasId = this.childByField(sid, CST_F_ALIAS);
+              if (specNameId >= 0) {
+                let an = newNode(NodeKind.Prop, 1, 1);
+                an.extPtr = this.textPtr(specNameId);
+                an.extLen = this.textLen(specNameId);
+                if (specAliasId >= 0) {
+                  an.namePtr = this.textPtr(specAliasId);
+                  an.nameLen = this.textLen(specAliasId);
+                } else {
                   an.namePtr = 0;
                   an.nameLen = 0;
-                  appendChild(imp, an);
+                }
+                appendChild(imp, an);
+              }
+            }
+          }
+        }
+        let aliasId = this.childByField(dId, CST_F_ALIAS);
+        if (hasFrom && aliasId >= 0) {
+          imp.intVal = 2;
+          imp.extPtr = this.textPtr(aliasId);
+          imp.extLen = this.textLen(aliasId);
+        }
+        let pathId = this.childByField(dId, CST_F_PATH);
+        if (pathId >= 0) {
+          let pk = this.node(pathId).kind;
+          if (pk == LEX_STR) {
+            let lenOut = (this.lcBuf + 20) as i32*;
+            imp.namePtr = this.unquote(pathId, lenOut);
+            imp.nameLen = lenOut[0];
+          } else if (pk == CST_R_IMPORT_SCOPED_PATH) {
+            let scopeId = this.childByField(pathId, CST_F_SCOPE);
+            let pkgId = this.childByField(pathId, CST_F_PKG);
+            if (scopeId >= 0 && pkgId >= 0) {
+              let sPtr = this.textPtr(scopeId);
+              let sLen = this.textLen(scopeId);
+              let pPtr = this.textPtr(pkgId);
+              let pLen = this.textLen(pkgId);
+              let total = sLen + 1 + pLen;
+              let buf = alloc((total + 1) as isize) as u8*;
+              copyBytes(buf as usize, sPtr, sLen as usize);
+              buf[sLen as isize] = ':' as u8;
+              copyBytes((buf as usize) + ((sLen + 1) as usize), pPtr, pLen as usize);
+              buf[total as isize] = 0 as u8;
+              imp.namePtr = buf as usize;
+              imp.nameLen = total;
+              if (!hasFrom && dk == CST_R_IMPORT_DECL) {
+                imp.intVal = 2;
+                if (aliasId >= 0) {
+                  imp.extPtr = this.textPtr(aliasId);
+                  imp.extLen = this.textLen(aliasId);
+                } else {
+                  imp.extPtr = pPtr;
+                  imp.extLen = pLen;
                 }
               }
             }
-          } else if (this.litEq(cid, "*" as usize) && j + 2 < iv.count && this.tokIs(iv.items[j + 1], TOK_KW_AS)) {
-            imp.intVal = 2;
-            imp.extPtr = this.textPtr(iv.items[j + 2]);
-            imp.extLen = this.textLen(iv.items[j + 2]);
-            j += 2;
-          } else if (ck == LEX_STR) {
-            let lenOut = (this.lcBuf + 20) as i32*;
-            imp.namePtr = this.unquote(cid, lenOut);
-            imp.nameLen = lenOut[0];
-          } else if (ck == CST_R_IMPORT_SCOPED_PATH) {
-            let sv = this.children(cid);
-            let scopeId = sv.items[0];
-            let pkgId = sv.items[2];
-            let sPtr = this.textPtr(scopeId);
-            let sLen = this.textLen(scopeId);
-            let pPtr = this.textPtr(pkgId);
-            let pLen = this.textLen(pkgId);
-            let total = sLen + 1 + pLen;
-            let buf = alloc((total + 1) as isize) as u8*;
-            copyBytes(buf as usize, sPtr, sLen as usize);
-            buf[sLen as isize] = ':' as u8;
-            copyBytes((buf as usize) + ((sLen + 1) as usize), pPtr, pLen as usize);
-            buf[total as isize] = 0 as u8;
-            imp.namePtr = buf as usize;
-            imp.nameLen = total;
-            if (!sawFrom && dk == CST_R_IMPORT_DECL) {
-              imp.intVal = 2;
-              imp.extPtr = pPtr;
-              imp.extLen = pLen;
-              if (j + 2 < iv.count && this.tokIs(iv.items[j + 1], TOK_KW_AS)) {
-                imp.extPtr = this.textPtr(iv.items[j + 2]);
-                imp.extLen = this.textLen(iv.items[j + 2]);
-                j += 2;
-              }
-            }
-          } else if (ck == LEX_IDENT && imp.nameLen == 0) {
-            let idPtr = this.textPtr(cid);
-            let idLen = this.textLen(cid);
+          } else if (pk == LEX_IDENT) {
+            let idPtr = this.textPtr(pathId);
+            let idLen = this.textLen(pathId);
             imp.namePtr = idPtr;
             imp.nameLen = idLen;
-            if (!sawFrom && dk == CST_R_IMPORT_DECL) {
+            if (!hasFrom && dk == CST_R_IMPORT_DECL) {
               imp.intVal = 2;
-              imp.extPtr = idPtr;
-              imp.extLen = idLen;
-              if (j + 2 < iv.count && this.tokIs(iv.items[j + 1], TOK_KW_AS)) {
-                imp.extPtr = this.textPtr(iv.items[j + 2]);
-                imp.extLen = this.textLen(iv.items[j + 2]);
-                j += 2;
+              if (aliasId >= 0) {
+                imp.extPtr = this.textPtr(aliasId);
+                imp.extLen = this.textLen(aliasId);
+              } else {
+                imp.extPtr = idPtr;
+                imp.extLen = idLen;
               }
             }
           }
@@ -556,26 +566,20 @@ export extend CstLoweringContext {
       }
       case CST_R_NEWTYPE_DECL:
       case CST_R_TYPE_ALIAS_DECL: {
-        let nv = this.children(dId);
         let nt = newNode(NodeKind.Newtype, 1, 1);
         this.setNodeSpan(nt, dId);
         nt.intVal = 1 if dk == CST_R_TYPE_ALIAS_DECL else 0;
-        let j = 0;
-        if (j < nv.count && this.node(nv.items[j]).kind == CST_R_MODIFIERS) { nt.op = this.lowerModifiersCst(nv.items[j]) & DECL_FLAG_EXPORT; j += 1; }
-        else if (j < nv.count && this.tokIs(nv.items[j], TOK_KW_EXPORT)) { nt.op = DECL_FLAG_EXPORT; j += 1; }
-        j += 1; // skip `newtype`
-        if (j < nv.count) {
-          nt.namePtr = this.textPtr(nv.items[j]);
-          nt.nameLen = this.textLen(nv.items[j]);
+        let modId = this.childByField(dId, CST_F_MODIFIERS);
+        if (modId >= 0) nt.op = this.lowerModifiersCst(modId) & DECL_FLAG_EXPORT;
+        let nameId = this.childByField(dId, CST_F_NAME);
+        if (nameId >= 0) {
+          nt.namePtr = this.textPtr(nameId);
+          nt.nameLen = this.textLen(nameId);
         }
-        for (let k = j + 1; k < nv.count; k++) {
-          let nck = this.node(nv.items[k]).kind;
-          if (nck == CST_R_TYPE_REF && nt.typeNode == null) {
-            nt.typeNode = this.lowerTypeRefCst(nv.items[k]);
-          } else if (nck == CST_R_EXPR) {
-            nt.right = this.lowerExprCst(nv.items[k]);
-          }
-        }
+        let targetId = this.childByField(dId, CST_F_TARGET if dk == CST_R_TYPE_ALIAS_DECL else CST_F_BASE);
+        if (targetId >= 0) nt.typeNode = this.lowerTypeRefCst(targetId);
+        let predId = this.childByField(dId, CST_F_PREDICATE);
+        if (predId >= 0) nt.right = this.lowerExprCst(predId);
         let annCur = this.annPtr;
         while (annCur != null) {
           if (annCur.nameView() == "unit") {
@@ -590,47 +594,41 @@ export extend CstLoweringContext {
         let ev = this.children(dId);
         let en = newNode(NodeKind.Enum, 1, 1);
         this.setNodeSpan(en, dId);
-        let j = 0;
-        if (j < ev.count && this.node(ev.items[j]).kind == CST_R_MODIFIERS) { en.op = this.lowerModifiersCst(ev.items[j]) & DECL_FLAG_EXPORT; j += 1; }
-        else if (j < ev.count && this.tokIs(ev.items[j], TOK_KW_EXPORT)) { en.op = DECL_FLAG_EXPORT; j += 1; }
-        j += 1; // skip `enum`
-        if (j < ev.count) {
-          en.namePtr = this.textPtr(ev.items[j]);
-          en.nameLen = this.textLen(ev.items[j]);
-          j += 1;
+        let modId = this.childByField(dId, CST_F_MODIFIERS);
+        if (modId >= 0) en.op = this.lowerModifiersCst(modId) & DECL_FLAG_EXPORT;
+        let nameId = this.childByField(dId, CST_F_NAME);
+        if (nameId >= 0) {
+          en.namePtr = this.textPtr(nameId);
+          en.nameLen = this.textLen(nameId);
         }
-        if (j < ev.count && this.node(ev.items[j]).kind == CST_R_TYPE_PARAMS) {
-          en.left = this.lowerTypeParamsList(ev.items[j]);
-          j += 1;
-        }
+        let tpId = this.childByField(dId, CST_F_TYPE_PARAMS);
+        if (tpId >= 0) en.left = this.lowerTypeParamsList(tpId);
         if (this.annPtr != null) en.extra = this.annPtr;
-        for (let k = j; k < ev.count; k++) {
-          if (this.node(ev.items[k]).kind == CST_R_ENUM_VARIANT) {
-            let vv = this.children(ev.items[k]);
-            if (vv.count >= 1) {
+        for (let k = 0; k < ev.count; k++) {
+          let vId = ev.items[k];
+          if (this.node(vId).kind == CST_R_ENUM_VARIANT) {
+            let vNameId = this.childByField(vId, CST_F_NAME);
+            if (vNameId >= 0) {
               let vn = newNode(NodeKind.Prop, 1, 1);
-              this.setNodeSpan(vn, ev.items[k]);
-              vn.namePtr = this.textPtr(vv.items[0]);
-              vn.nameLen = this.textLen(vv.items[0]);
-              for (let m = 1; m < vv.count; m++) {
-                let mk = this.node(vv.items[m]).kind;
-                if (mk == CST_R_EXPR) vn.right = this.lowerExprCst(vv.items[m]);
-                else if (mk == CST_R_TYPE_REF) {
+              this.setNodeSpan(vn, vId);
+              vn.namePtr = this.textPtr(vNameId);
+              vn.nameLen = this.textLen(vNameId);
+              let valId = this.childByField(vId, CST_F_VALUE);
+              if (valId >= 0) vn.right = this.lowerExprCst(valId);
+              let vv = this.children(vId);
+              for (let m = 0; m < vv.count; m++) {
+                let fId = vv.items[m];
+                let mk = this.node(fId).kind;
+                if (mk == CST_R_ENUM_VARIANT_FIELD) {
                   let fn2 = newNode(NodeKind.Field, 1, 1);
-                  this.setNodeSpan(fn2, vv.items[m]);
-                  fn2.typeNode = this.lowerTypeRefCst(vv.items[m]);
-                  appendChild(vn, fn2);
-                } else if (mk == CST_R_ENUM_VARIANT_FIELD) {
-                  let fv = this.children(vv.items[m]);
-                  let fn2 = newNode(NodeKind.Field, 1, 1);
-                  this.setNodeSpan(fn2, vv.items[m]);
-                  if (fv.count >= 3 && this.litEq(fv.items[1], ":" as usize)) {
-                    fn2.namePtr = this.textPtr(fv.items[0]);
-                    fn2.nameLen = this.textLen(fv.items[0]);
-                    fn2.typeNode = this.lowerTypeRefCst(fv.items[2]);
-                  } else if (fv.count >= 1 && this.node(fv.items[0]).kind == CST_R_TYPE_REF) {
-                    fn2.typeNode = this.lowerTypeRefCst(fv.items[0]);
+                  this.setNodeSpan(fn2, fId);
+                  let fnNameId = this.childByField(fId, CST_F_NAME);
+                  if (fnNameId >= 0) {
+                    fn2.namePtr = this.textPtr(fnNameId);
+                    fn2.nameLen = this.textLen(fnNameId);
                   }
+                  let fnTyId = this.childByField(fId, CST_F_TYPE);
+                  if (fnTyId >= 0) fn2.typeNode = this.lowerTypeRefCst(fnTyId);
                   appendChild(vn, fn2);
                 }
               }
@@ -644,58 +642,65 @@ export extend CstLoweringContext {
         let tv = this.children(dId);
         let tr = newNode(NodeKind.Trait, 1, 1);
         this.setNodeSpan(tr, dId);
-        let j = 0;
-        if (j < tv.count && this.node(tv.items[j]).kind == CST_R_MODIFIERS) { tr.op = this.lowerModifiersCst(tv.items[j]) & DECL_FLAG_EXPORT; j += 1; }
-        else if (j < tv.count && this.tokIs(tv.items[j], TOK_KW_EXPORT)) { tr.op = DECL_FLAG_EXPORT; j += 1; }
-        j += 1;
-        if (j < tv.count) {
-          tr.namePtr = this.textPtr(tv.items[j]);
-          tr.nameLen = this.textLen(tv.items[j]);
+        let modId = this.childByField(dId, CST_F_MODIFIERS);
+        if (modId >= 0) tr.op = this.lowerModifiersCst(modId) & DECL_FLAG_EXPORT;
+        let nameId = this.childByField(dId, CST_F_NAME);
+        if (nameId >= 0) {
+          tr.namePtr = this.textPtr(nameId);
+          tr.nameLen = this.textLen(nameId);
+        }
+        let tpId = this.childByField(dId, CST_F_TYPE_PARAMS);
+        if (tpId >= 0) tr.left = this.lowerTypeParamsList(tpId);
+        let paramsId = this.childByField(dId, CST_F_PARAMS);
+        if (paramsId >= 0) {
+          tr.op = tr.op | DECL_FLAG_CALLABLE;
+          this.lowerParamListInto(paramsId, tr);
+        }
+        let retId = this.childByField(dId, CST_F_RETURN_TYPE);
+        if (retId >= 0) tr.extra = this.lowerTypeRefCst(retId);
+        let throwsId = this.childByField(dId, CST_F_THROWS);
+        if (throwsId >= 0) {
+          let errTyId = this.childByField(throwsId, CST_F_ERROR_TYPE);
+          if (errTyId >= 0) {
+            tr.throwsType = this.lowerTypeRefCst(errTyId);
+          } else {
+            let thv = this.children(throwsId);
+            for (let ti = 0; ti < thv.count; ti++) {
+              if (this.tokIs(thv.items[ti], TOK_KW_RETHROWS)) {
+                tr.op = tr.op | DECL_FLAG_RETHROWS;
+              }
+            }
+          }
         }
         let savedAnn = this.annPtr;
         let savedExtPtr = this.extPtr;
         let savedExtLen = this.extLen;
         let tailBase: AstNode? = null;
-        for (let k = j + 1; k < tv.count; k++) {
+        let extListId = this.childByField(dId, CST_F_EXTENDS);
+        if (extListId >= 0) {
+          let tlv = this.children(extListId);
+          for (let ti = 0; ti < tlv.count; ti++) {
+            if (this.node(tlv.items[ti]).kind == CST_R_TYPE_REF) {
+              let baseTy = this.lowerTypeRefCst(tlv.items[ti]);
+              if (baseTy != null) {
+                if (tailBase == null) tr.typeNode = baseTy;
+                else tailBase.next = baseTy;
+                tailBase = baseTy;
+              }
+            }
+          }
+        }
+        for (let k = 0; k < tv.count; k++) {
           let tid = tv.items[k];
           let tk = this.node(tid).kind;
           if (this.litEq(tid, "(" as usize)) {
             tr.op = tr.op | DECL_FLAG_CALLABLE;
-          } else if (tk == CST_R_TYPE_PARAMS && tr.left == null) {
-            tr.left = this.lowerTypeParamsList(tid);
-          } else if (tk == CST_R_PARAM_LIST) {
-            tr.op = tr.op | DECL_FLAG_CALLABLE;
-            this.lowerParamListInto(tid, tr);
-          } else if (tk == CST_R_TYPE_REF) {
-            tr.extra = this.lowerTypeRefCst(tid);
-          } else if (tk == CST_R_THROWS_CLAUSE) {
-            let thv = this.children(tid);
-            for (let ti = 0; ti < thv.count; ti++) {
-              if (this.node(thv.items[ti]).kind == CST_R_TYPE_REF) {
-                tr.throwsType = this.lowerTypeRefCst(thv.items[ti]);
-                break;
-              } else if (this.tokIs(thv.items[ti], TOK_KW_RETHROWS) || this.litEq(thv.items[ti], "rethrows" as usize)) {
-                tr.op = tr.op | DECL_FLAG_RETHROWS;
-              }
-            }
           } else if (tk == CST_R_SIG_CONTRACT_CLAUSE) {
             let cn = this.lowerSigContractClauseCst(tid);
             if (cn != null) {
               if (tailBase == null) tr.typeNode = cn;
               else tailBase.next = cn;
               tailBase = cn;
-            }
-          } else if (tk == CST_R_TYPE_LIST) {
-            let tlv = this.children(tid);
-            for (let ti = 0; ti < tlv.count; ti++) {
-              if (this.node(tlv.items[ti]).kind == CST_R_TYPE_REF) {
-                let baseTy = this.lowerTypeRefCst(tlv.items[ti]);
-                if (baseTy != null) {
-                  if (tailBase == null) tr.typeNode = baseTy;
-                  else tailBase.next = baseTy;
-                  tailBase = baseTy;
-                }
-              }
             }
           } else if (tk == CST_R_FN_DECL || tk == CST_R_METHOD_DECL) {
             this.annPtr = null; this.extPtr = 0; this.extLen = 0;
@@ -716,62 +721,53 @@ export extend CstLoweringContext {
         let ev = this.children(dId);
         let im = newNode(NodeKind.Impl, 1, 1);
         this.setNodeSpan(im, dId);
-        let j = 0;
-        let tpCstId = -1;
-        let targetTyCstId = -1;
         let extraTail: AstNode = im;
-        if (j < ev.count && this.node(ev.items[j]).kind == CST_R_MODIFIERS) { im.op = this.lowerModifiersCst(ev.items[j]) & DECL_FLAG_EXPORT; j += 1; }
-        else if (j < ev.count && this.tokIs(ev.items[j], TOK_KW_EXPORT)) { im.op = DECL_FLAG_EXPORT; j += 1; }
-        j += 1; // skip `extend`
-        if (j < ev.count && this.node(ev.items[j]).kind == CST_R_TYPE_PARAMS) {
-          tpCstId = ev.items[j];
-          im.left = this.lowerTypeParamsList(tpCstId);
-          j += 1;
+        let modId = this.childByField(dId, CST_F_MODIFIERS);
+        if (modId >= 0) im.op = this.lowerModifiersCst(modId) & DECL_FLAG_EXPORT;
+        let tpCstId = this.childByField(dId, CST_F_TYPE_PARAMS);
+        if (tpCstId >= 0) im.left = this.lowerTypeParamsList(tpCstId);
+        let targetTyCstId = this.childByField(dId, CST_F_TARGET);
+        if (targetTyCstId >= 0) im.typeNode = this.lowerTypeRefCst(targetTyCstId);
+        let implListId = this.childByField(dId, CST_F_IMPLEMENTS);
+        if (implListId >= 0) {
+          let tv = this.children(implListId);
+          let ifaceIdx = 0;
+          for (let ti = 0; ti < tv.count; ti += 1) {
+            if (this.node(tv.items[ti]).kind == CST_R_TYPE_REF) {
+              let fn0 = this.lowerTypeRefCst(tv.items[ti]);
+              if (fn0 != null) {
+                if (ifaceIdx == 0) {
+                  im.namePtr = fn0.namePtr;
+                  im.nameLen = fn0.nameLen;
+                  im.extra = fn0;
+                } else if (targetTyCstId >= 0) {
+                  let extraIm = newNode(NodeKind.Impl, 1, 1);
+                  this.setNodeSpan(extraIm, tv.items[ti]);
+                  extraIm.op = im.op;
+                  extraIm.namePtr = fn0.namePtr;
+                  extraIm.nameLen = fn0.nameLen;
+                  extraIm.extra = fn0;
+                  extraIm.typeNode = this.lowerTypeRefCst(targetTyCstId);
+                  if (tpCstId >= 0) extraIm.left = this.lowerTypeParamsList(tpCstId);
+                  extraTail.next = extraIm;
+                  extraTail = extraIm;
+                }
+                ifaceIdx += 1;
+              }
+            }
+          }
         }
-        if (j < ev.count && this.node(ev.items[j]).kind == CST_R_TYPE_REF) {
-          targetTyCstId = ev.items[j];
-          im.typeNode = this.lowerTypeRefCst(targetTyCstId);
-          j += 1;
-        }
+        let whereId = this.childByField(dId, CST_F_WHERE);
+        if (whereId >= 0) this.applyWhereClauseBounds(whereId, im.left);
         let savedAnn = this.annPtr;
         let savedExtPtr = this.extPtr;
         let savedExtLen = this.extLen;
-        while (j < ev.count) {
+        for (let j = 0; j < ev.count; j++) {
           let ck = this.node(ev.items[j]).kind;
-          if (ck == CST_R_TYPE_LIST && im.nameLen == 0) {
-            let tv = this.children(ev.items[j]);
-            let ifaceIdx = 0;
-            for (let ti = 0; ti < tv.count; ti += 1) {
-              if (this.node(tv.items[ti]).kind == CST_R_TYPE_REF) {
-                let fn0 = this.lowerTypeRefCst(tv.items[ti]);
-                if (fn0 != null) {
-                  if (ifaceIdx == 0) {
-                    im.namePtr = fn0.namePtr;
-                    im.nameLen = fn0.nameLen;
-                    im.extra = fn0;
-                  } else if (targetTyCstId >= 0) {
-                    let extraIm = newNode(NodeKind.Impl, 1, 1);
-                    this.setNodeSpan(extraIm, tv.items[ti]);
-                    extraIm.op = im.op;
-                    extraIm.namePtr = fn0.namePtr;
-                    extraIm.nameLen = fn0.nameLen;
-                    extraIm.extra = fn0;
-                    extraIm.typeNode = this.lowerTypeRefCst(targetTyCstId);
-                    if (tpCstId >= 0) extraIm.left = this.lowerTypeParamsList(tpCstId);
-                    extraTail.next = extraIm;
-                    extraTail = extraIm;
-                  }
-                  ifaceIdx += 1;
-                }
-              }
-            }
-          } else if (ck == CST_R_WHERE_CLAUSE) {
-            this.applyWhereClauseBounds(ev.items[j], im.left);
-          } else if (ck == CST_R_FN_DECL || ck == CST_R_METHOD_DECL) {
+          if (ck == CST_R_FN_DECL || ck == CST_R_METHOD_DECL) {
             this.annPtr = null; this.extPtr = 0; this.extLen = 0;
             appendChild(im, this.lowerFnDeclCst(ev.items[j]));
           }
-          j += 1;
         }
         this.annPtr = savedAnn;
         this.extPtr = savedExtPtr;
@@ -784,73 +780,63 @@ export extend CstLoweringContext {
         let gv = this.children(dId);
         let gn = newNode(NodeKind.GlobalLet, 1, 1);
         this.setNodeSpan(gn, dId);
-        let j = 0;
-        if (j < gv.count && this.node(gv.items[j]).kind == CST_R_MODIFIERS) { gn.op = this.lowerModifiersCst(gv.items[j]) & DECL_FLAG_EXPORT; j += 1; }
-        else if (j < gv.count && this.tokIs(gv.items[j], TOK_KW_EXPORT)) { gn.op = DECL_FLAG_EXPORT; j += 1; }
-        if (j < gv.count) {
-          if (this.tokIs(gv.items[j], TOK_KW_CONST)) gn.intVal = 1;
-          j += 1;
+        let modId = this.childByField(dId, CST_F_MODIFIERS);
+        if (modId >= 0) gn.op = this.lowerModifiersCst(modId) & DECL_FLAG_EXPORT;
+        for (let j = 0; j < gv.count; j++) {
+          if (this.tokIs(gv.items[j], TOK_KW_CONST)) { gn.intVal = 1; break; }
         }
-        if (j < gv.count) {
-          gn.namePtr = this.textPtr(gv.items[j]);
-          gn.nameLen = this.textLen(gv.items[j]);
-          j += 1;
+        let nameId = this.childByField(dId, CST_F_NAME);
+        if (nameId >= 0) {
+          gn.namePtr = this.textPtr(nameId);
+          gn.nameLen = this.textLen(nameId);
         }
-        for (let k = j; k < gv.count; k++) {
-          let ck = this.node(gv.items[k]).kind;
-          if (ck == CST_R_TYPE_REF) gn.typeNode = this.lowerTypeRefCst(gv.items[k]);
-          else if (ck == CST_R_EXPR) gn.right = this.lowerExprCst(gv.items[k]);
-        }
+        let tyId = this.childByField(dId, CST_F_TYPE);
+        if (tyId >= 0) gn.typeNode = this.lowerTypeRefCst(tyId);
+        let valId = this.childByField(dId, CST_F_VALUE);
+        if (valId >= 0) gn.right = this.lowerExprCst(valId);
         if (this.annPtr != null) gn.extra = this.annPtr;
         return gn;
       }
       case CST_R_META_DECL: {
-        let mv = this.children(dId);
         let mn = newNode(NodeKind.Metaclass, 1, 1);
         this.setNodeSpan(mn, dId);
-        let j = 0;
-        if (j < mv.count && this.node(mv.items[j]).kind == CST_R_MODIFIERS) { mn.op = this.lowerModifiersCst(mv.items[j]) & DECL_FLAG_EXPORT; j += 1; }
-        else if (j < mv.count && this.tokIs(mv.items[j], TOK_KW_EXPORT)) { mn.op = DECL_FLAG_EXPORT; j += 1; }
-        j += 1; // skip `meta`
-        if (j < mv.count) {
-          mn.namePtr = this.textPtr(mv.items[j]);
-          mn.nameLen = this.textLen(mv.items[j]);
-          j += 1;
+        let modId = this.childByField(dId, CST_F_MODIFIERS);
+        if (modId >= 0) mn.op = this.lowerModifiersCst(modId) & DECL_FLAG_EXPORT;
+        let nameId = this.childByField(dId, CST_F_NAME);
+        if (nameId >= 0) {
+          mn.namePtr = this.textPtr(nameId);
+          mn.nameLen = this.textLen(nameId);
         }
         if (this.annPtr != null) mn.extra = this.annPtr;
-        for (let k = j; k < mv.count; k++) {
-          let ck = this.node(mv.items[k]).kind;
-          if (ck == CST_R_TYPE_REF) mn.left = this.lowerTypeRefCst(mv.items[k]);
-          else if (ck == CST_R_RECORD_BODY) this.lowerRecordBodyInto(mv.items[k], mn);
-        }
+        let baseId = this.childByField(dId, CST_F_BASE);
+        if (baseId >= 0) mn.left = this.lowerTypeRefCst(baseId);
+        let bodyId = this.childByField(dId, CST_F_BODY);
+        if (bodyId >= 0) this.lowerRecordBodyInto(bodyId, mn);
         return mn;
       }
       case CST_R_ENTITY_DECL: {
-        let ev = this.children(dId);
         let en = newNode(NodeKind.Entity, 1, 1);
         this.setNodeSpan(en, dId);
-        let j = 0;
-        if (j < ev.count && this.node(ev.items[j]).kind == CST_R_MODIFIERS) { en.op = this.lowerModifiersCst(ev.items[j]) & DECL_FLAG_EXPORT; j += 1; }
-        else if (j < ev.count && this.tokIs(ev.items[j], TOK_KW_EXPORT)) { en.op = DECL_FLAG_EXPORT; j += 1; }
-        if (j < ev.count && !this.tokIs(ev.items[j], TOK_KW_ENTITY)) {
+        let modId = this.childByField(dId, CST_F_MODIFIERS);
+        if (modId >= 0) en.op = this.lowerModifiersCst(modId) & DECL_FLAG_EXPORT;
+        let metaId = this.childByField(dId, CST_F_METACLASS);
+        if (metaId >= 0) {
           let metaTy = newNode(NodeKind.TypeNamed, 1, 1);
-          this.setNodeSpan(metaTy, ev.items[j]);
-          metaTy.namePtr = this.textPtr(ev.items[j]);
-          metaTy.nameLen = this.textLen(ev.items[j]);
+          this.setNodeSpan(metaTy, metaId);
+          metaTy.namePtr = this.textPtr(metaId);
+          metaTy.nameLen = this.textLen(metaId);
           en.typeNode = metaTy;
         }
-        j += 1;
-        if (j < ev.count) {
-          en.namePtr = this.textPtr(ev.items[j]);
-          en.nameLen = this.textLen(ev.items[j]);
-          j += 1;
+        let nameId = this.childByField(dId, CST_F_NAME);
+        if (nameId >= 0) {
+          en.namePtr = this.textPtr(nameId);
+          en.nameLen = this.textLen(nameId);
         }
         if (this.annPtr != null) en.extra = this.annPtr;
-        for (let k = j; k < ev.count; k++) {
-          let ck = this.node(ev.items[k]).kind;
-          if (ck == CST_R_TYPE_REF) en.left = this.lowerTypeRefCst(ev.items[k]);
-          else if (ck == CST_R_RECORD_BODY) this.lowerRecordBodyInto(ev.items[k], en);
-        }
+        let baseId = this.childByField(dId, CST_F_BASE);
+        if (baseId >= 0) en.left = this.lowerTypeRefCst(baseId);
+        let bodyId = this.childByField(dId, CST_F_BODY);
+        if (bodyId >= 0) this.lowerRecordBodyInto(bodyId, en);
         return en;
       }
       case CST_R_PREFIX_DECL:
@@ -862,6 +848,7 @@ export extend CstLoweringContext {
       case CST_R_FOR_STMT:
       case CST_R_SWITCH_STMT:
       case CST_R_WITH_STMT:
+      case CST_R_UNSAFE_STMT:
       case CST_R_RETURN_STMT:
         return this.lowerStmtCst(dId);
       case CST_R_EXPR:
