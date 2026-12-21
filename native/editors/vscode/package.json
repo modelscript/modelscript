@@ -1,0 +1,191 @@
+{
+  "name": "modelscript-native",
+  "displayName": "ModelScript (Native)",
+  "version": "0.1.0",
+  "description": "Language support and native LSP client for ModelScript (.ms) source files powered by msc.",
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Debuggers",
+    "Testing"
+  ],
+  "keywords": [
+    "modelscript",
+    "ms",
+    "lsp",
+    "dap",
+    "compiler",
+    "wasm",
+    "c23",
+    "x64",
+    "gpu"
+  ],
+  "homepage": "https://modelscript.org",
+  "bugs": {
+    "url": "https://github.com/modelscript/modelscript/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/modelscript/modelscript.git",
+    "directory": "native/editors/vscode"
+  },
+  "license": "AGPL-3.0-or-later",
+  "publisher": "modelscript",
+  "main": "./out/extension.js",
+  "scripts": {
+    "build": "tsc -p ./",
+    "check": "tsc --noEmit -p ./",
+    "compile": "tsc -p ./",
+    "test": "node test/smoke.mjs",
+    "watch": "tsc -watch -p ./"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "modelscript.restartLsp",
+        "title": "ModelScript: Restart Language Server"
+      },
+      {
+        "command": "modelscript.buildCurrentFile",
+        "title": "ModelScript: Build Current File"
+      },
+      {
+        "command": "modelscript.runCurrentTest",
+        "title": "ModelScript: Run Current Test File"
+      },
+      {
+        "command": "modelscript.showSafetyAudit",
+        "title": "ModelScript: Show Safety Audit"
+      },
+      {
+        "command": "modelscript.showAllocStats",
+        "title": "ModelScript: Show Allocation Stats"
+      },
+      {
+        "command": "modelscript.lintFix",
+        "title": "ModelScript: Lint & Auto-Fix Current File"
+      }
+    ],
+    "configuration": {
+      "title": "ModelScript",
+      "properties": {
+        "modelscript.compilerPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the native msc compiler binary or launcher script. Leave empty to auto-detect."
+        },
+        "modelscript.inlayHints.allocTiers": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable inlay hints showing inferred allocation tiers when supported by the language server."
+        },
+        "modelscript.lint.strict": {
+          "type": "boolean",
+          "default": false,
+          "description": "Pass --warn-strict when running compiler check commands."
+        },
+        "modelscript.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Traces communication between VS Code and the ModelScript language server."
+        }
+      }
+    },
+    "debuggers": [
+      {
+        "type": "modelscript",
+        "label": "ModelScript",
+        "languages": [
+          "modelscript"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [
+              "program"
+            ],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "Absolute path to a ModelScript (.ms) file to debug.",
+                "default": "${file}"
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Automatically stop after launch.",
+                "default": false
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Optional program arguments.",
+                "default": []
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Working directory for the debug adapter.",
+                "default": "${workspaceFolder}"
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "modelscript",
+            "request": "launch",
+            "name": "Debug ModelScript File",
+            "program": "${file}",
+            "stopOnEntry": false
+          }
+        ]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "modelscript",
+        "scopeName": "source.modelscript",
+        "path": "./syntaxes/modelscript.tmLanguage.json"
+      }
+    ],
+    "languages": [
+      {
+        "id": "modelscript",
+        "aliases": [
+          "ModelScript",
+          "modelscript"
+        ],
+        "extensions": [
+          ".ms"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ]
+  },
+  "activationEvents": [
+    "onLanguage:modelscript",
+    "onDebugResolve:modelscript",
+    "onCommand:modelscript.restartLsp",
+    "onCommand:modelscript.buildCurrentFile",
+    "onCommand:modelscript.runCurrentTest",
+    "onCommand:modelscript.showSafetyAudit",
+    "onCommand:modelscript.showAllocStats",
+    "onCommand:modelscript.lintFix"
+  ],
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.4.0"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  }
+}

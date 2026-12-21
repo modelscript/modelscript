@@ -13,6 +13,7 @@
     "build": "./packages/compiler/bin/msc packages/compiler/src/main.ms -o dist/msc.wasm",
     "build:grammar": "./packages/compiler/bin/msc packages/compiler/src/grammar/modelscript.ms -o dist/ms_grammar.wasm",
     "build:native": "node tools/host/verify-native-msc.mjs --keep",
+    "build:split": "node tools/host/msc-build.mjs",
     "build:stage0": "./packages/compiler/bin/msc tools/bootstrap/main.ms -o dist/bootstrap.wasm",
     "check": "./packages/compiler/bin/msc check",
     "compile": "./packages/compiler/bin/msc",
@@ -23,9 +24,11 @@
     "test:c23": "node tools/host/test-native-c23.mjs",
     "test:c23:release": "node tools/host/test-native-c23.mjs --release",
     "test:certs": "node tools/host/test-certs-and-lean.mjs",
+    "test:dap": "node tools/host/test-dap.mjs",
     "test:fuzz": "node tools/host/fuzz-soundness.mjs",
     "test:gc": "node tools/host/test-runner.mjs --msc-flag=--memory=gc testsuite/modelscript/contracts testsuite/modelscript/control-flow testsuite/modelscript/functions testsuite/modelscript/operators testsuite/modelscript/syntax",
     "test:gpu": "node tools/host/test-gpu-backends.mjs",
+    "test:lint-fix": "node tools/host/test-lint-fix.mjs",
     "test:lsp": "node tools/host/test-lsp.mjs",
     "test:mir": "node tools/host/test-runner.mjs --msc-flag=--verify-mir-roundtrip",
     "test:mir:backends": "node tools/host/test-mir-backends.mjs",
@@ -34,6 +37,7 @@
     "test:phase7": "node tools/host/test-phase7-rel.mjs && node tools/host/test-phase7-sync.mjs",
     "test:posix": "node tools/host/test-posix-e2e.mjs",
     "test:track1": "node tools/host/test-track1-mir-flags.mjs",
+    "test:x64": "node tools/host/test-x64-backend.mjs",
     "verify": "./packages/compiler/bin/msc packages/compiler/src/grammar/regen.ms -o dist/regen.wasm && node tools/host/run-wasm.mjs dist/regen.wasm && ./packages/compiler/bin/msc packages/compiler/src/main.ms -o dist/msc_gen1.wasm && node tools/host/run-wasm.mjs dist/msc_gen1.wasm packages/compiler/src/main.ms -o dist/msc_gen2.wasm && node tools/host/run-wasm.mjs dist/msc_gen2.wasm packages/compiler/src/main.ms -o dist/msc_gen3.wasm && cmp dist/msc_gen2.wasm dist/msc_gen3.wasm && cp dist/msc_gen3.wasm dist/msc.wasm && node tools/host/test-runner.mjs",
     "verify:native": "node tools/host/verify-native-msc.mjs"
   }

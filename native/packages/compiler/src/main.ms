@@ -9,12 +9,25 @@ import { print, printError } from "@modelscript/std/sys/bootstrap/io";
 import { argumentCount, getArgument } from "@modelscript/std/sys/bootstrap/sys";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
-import { emitC23Header, setC23EmitDebugLines, setC23StaticMemPages } from "./emit/c23-header";
-import { emitC23Mir } from "./emit/c23-mir";
+import { emitC23Header, getC23EmitDebugLines, getC23StaticMemPages, setC23EmitDebugLines, setC23StaticMemPages } from "./emit/c23-header";
+import { emitC23Mir, emitC23MirSplit } from "./emit/c23-mir";
+import { emitElfX64, emitObjX64 } from "./emit/x64-mir";
+import { runDapServer } from "./dap/server";
 import { runLspServer } from "./lsp/server";
 import { runNativeTests } from "./test-runner";
 import { emitLean, getCapturedLeanOutput, setEmitLeanMode, setLeanAllowSorry, setLeanEntryPath, setLeanIntBitVec, setLeanUnprovedOnly } from "./emit/lean";
-import { setEmitBoundsCheck, setEmitSharedMemory, setEmitWasmNames, setSanitizeOverflow, setWasmTailCall } from "./emit/config";
+import {
+  getEmitBoundsCheck,
+  getEmitSharedMemory,
+  getEmitWasmNames,
+  getSanitizeOverflow,
+  getWasmTailCall,
+  setEmitBoundsCheck,
+  setEmitSharedMemory,
+  setEmitWasmNames,
+  setSanitizeOverflow,
+  setWasmTailCall,
+} from "./emit/config";
 import { emitWasmMir } from "./emit/wasm-mir";
 import { emitWgslMir } from "./emit/wgsl-mir";
 import { emitSpirvMir } from "./emit/spirv-mir";
@@ -30,12 +43,41 @@ import {
   diagSetWarningsAsErrors,
 } from "./diag";
 import { setPkgTarget } from "./module/package";
-import { loadEntryProgram } from "./module/loader";
+import {
+  computeModuleGraphHash,
+  getLoadedModuleCount,
+  getLoadedModuleHashes,
+  getLoadedModulePathLens,
+  getLoadedModulePathPtrs,
+  loadEntryProgram,
+  setLoaderQueryDb,
+} from "./module/loader";
+import {
+  cleanCacheDir,
+  compilerDbClassifyDirtyModules,
+  compilerDbLoadSnapshot,
+  compilerDbNew,
+  compilerDbRecordSignature,
+  compilerDbSaveSnapshot,
+  computeExportedSignatureHash,
+  formatHash64Hex,
+  hashMixBytes,
+  hashMixI32,
+  hashMixU64,
+  readDepsManifestMirKey,
+  saveCachedMir,
+  saveCachedMirWithHashes,
+  saveDepsManifest,
+  tryLoadCachedMir,
+  tryLoadCachedMirIndex,
+  verifyDepsManifest,
+} from "./module/query-driver";
 import { LANG_AR, LANG_EN } from "./parse/lexer";
-import { setParserDefaultLangMask } from "./parse/driver";
+import { setParserDefaultLangMask, setTablesPathOverride } from "./parse/driver";
 import { checkErrorCount, DiagnosticLocale, setCheckDiagLocale } from "./check/diag";
 import { checkProgram, checkProgramPreOpt, setWarnStrict } from "./check/index";
 import { elaborateProgram } from "./elaborate/index";
+import { astPoolAllocatedBytes, astPoolInit, astPoolReset } from "./ir/ast";
 import { canonicalizeUnionTypesInProgram } from "./ir/visit";
 import { expandMacros } from "./passes/macros";
 import { deferLowerProgram } from "./passes/defer";
@@ -50,7 +92,10 @@ import {
   MEMORY_MODE_AUTO,
   MEMORY_MODE_GC,
   MEMORY_MODE_STATIC,
+  getAllocFallback,
   getAllocStats,
+  getMemoryMode,
+  getWasmGcNative,
   setAllocFallback,
   setAllocStats,
   setAutoPlacementEnabled,
@@ -79,7 +124,8 @@ import { lowerUnions } from "./passes/unions";
 import { lowerInterfaceValues } from "./passes/interfaces";
 import { lowerValueStructs } from "./passes/value-structs";
 import { inlineAnnotatedFunctions } from "./passes/inline";
-import { runLintWarnings } from "./passes/lint";
+import { runLintWarnings, setLintRuleFilter, setLintStrict } from "./passes/lint";
+import { runLintCli } from "./passes/lint-fix";
 import { optimizeProgram } from "./passes/opt";
 import { getVerifyOpt, setVerifyOpt, snapshotBeforeOpt, verifyAfterOpt } from "./passes/verify-opt";
 import { verifyPostOptProgram } from "./passes/verify-post-opt";
@@ -95,12 +141,23 @@ import {
 } from "./passes/contracts";
 import { emitCertsJson, getEmitCertsJson, setEmitCertsJson } from "./verify/cert";
 import { emitProofLockJson, getEmitProofLock, setEmitProofLock, verifyProofLockFile } from "./verify/proof-lock";
-import { emitSafetyAuditReport, getAuditSafety, setAuditSafety } from "./passes/audit-safety";
-import { lowerHirToMir, setEmitMirLocs } from "./passes/hir-to-mir";
+import { auditSafetyStdReport, emitSafetyAuditReport, getAuditSafety, setAuditSafety } from "./passes/audit-safety";
+import {
+  clearIncrementalMirBase,
+  getLoweredFnBodyHashCount,
+  getLoweredFnBodyHashes,
+  lowerHirToMir,
+  setEmitMirLocs,
+  setIncrementalMirBase,
+  setIncrementalMirPreOptimized,
+  setIncrementalMirPrevHashes,
+} from "./passes/hir-to-mir";
+import { MirModule } from "./ir/mir";
 import { verifyMir } from "./ir/mir-verify";
 import { printMir } from "./ir/mir-print";
 import { mirStructuralEqual, parseMir } from "./ir/mir-parse";
-import { optimizeMir } from "./passes/mir-opt/mir-opt";
+import { optimizeMir, setFastMath } from "./passes/mir-opt/mir-opt";
+import { setSimdWidth } from "./passes/mir-opt/mir-vectorize";
 import { MirOptSnapshot, snapshotMirBeforeOpt, verifyMirAfterOpt } from "./passes/mir-opt/mir-verify-opt";
 
 function readArgStr(idx: i32, maxLen: i32): String {
@@ -151,10 +208,103 @@ function printAllocStatsSummary(): void {
   let b = new ByteBuffer(128);
   b.writeString("alloc-stats: arena=" as u8*);
   b.writeDecimalU64((arenaAllocatedBytes() as u32) as u64);
+  b.writeString("B astPool=" as u8*);
+  b.writeDecimalU64((astPoolAllocatedBytes() as u32) as u64);
   b.writeString("B scratch=" as u8*);
   b.writeDecimalU64((scratchAllocatedBytes() as u32) as u64);
   b.writeString("B\n" as u8*);
   printError(b.data as usize, b.len);
+}
+
+function computeCompileFlagHash(
+  optMirLevel: i32,
+  emitC23Mode: bool,
+  emitWgslMode: bool,
+  emitSpirvMode: bool,
+  emitMirLocs: bool
+): u64 {
+  let h: u64 = 0xcbf29ce484222325 as u64;
+  // Cache format version tag (bump if compiler lowering/codegen changes).
+  h = hashMixI32(h, 1);
+  h = hashMixI32(h, optMirLevel);
+  h = hashMixI32(h, 1 if emitC23Mode else 0);
+  h = hashMixI32(h, 1 if emitWgslMode else 0);
+  h = hashMixI32(h, 1 if emitSpirvMode else 0);
+  h = hashMixI32(h, 1 if emitMirLocs else 0);
+  h = hashMixI32(h, getEmitBoundsCheck());
+  h = hashMixI32(h, getEmitSharedMemory());
+  h = hashMixI32(h, 1 if getEmitWasmNames() else 0);
+  h = hashMixI32(h, getSanitizeOverflow());
+  h = hashMixI32(h, 1 if getWasmTailCall() else 0);
+  h = hashMixI32(h, 1 if getWasmGcNative() else 0);
+  h = hashMixI32(h, getMemoryMode());
+  h = hashMixI32(h, getAllocFallback());
+  h = hashMixI32(h, getC23StaticMemPages());
+  h = hashMixI32(h, 1 if getC23EmitDebugLines() else 0);
+  return h;
+}
+
+function writeMirBackendOutput(
+  mirMod: MirModule,
+  outPath: String,
+  emitWgslMode: bool,
+  emitSpirvMode: bool,
+  emitC23Mode: bool,
+  emitC23SplitMode: bool,
+  emitElfX64Mode: bool,
+  emitObjX64Mode: bool
+): i32 {
+  if (emitElfX64Mode) {
+    let xRc = emitElfX64(mirMod, outPath);
+    recordAllocPhase("emitElfX64" as u8*);
+    if (xRc != 0) {
+      diagError("failed to emit x86-64 ELF64 executable");
+      diagFlushStructured();
+      return 3;
+    }
+    diagFlushStructured();
+    if (getAllocStats()) printAllocStatsSummary();
+    return 0;
+  }
+  if (emitObjX64Mode) {
+    let oRc = emitObjX64(mirMod, outPath);
+    recordAllocPhase("emitObjX64" as u8*);
+    if (oRc != 0) {
+      diagError("failed to emit x86-64 ELF64 object file");
+      diagFlushStructured();
+      return 3;
+    }
+    diagFlushStructured();
+    if (getAllocStats()) printAllocStatsSummary();
+    return 0;
+  }
+  if (emitC23SplitMode) {
+    let splitRc = emitC23MirSplit(mirMod, outPath);
+    recordAllocPhase("emitC23MirSplit" as u8*);
+    if (splitRc < 0) {
+      diagError("failed to write split C23 output directory");
+      diagFlushStructured();
+      return 3;
+    }
+    diagFlushStructured();
+    if (getAllocStats()) printAllocStatsSummary();
+    return 0;
+  }
+  let mirOutBuf = emitWgslMir(mirMod) if emitWgslMode else (
+    emitSpirvMir(mirMod) if emitSpirvMode else (
+      emitC23Mir(mirMod) if emitC23Mode else emitWasmMir(mirMod)
+    )
+  );
+  recordAllocPhase("emitWasmMir" as u8*);
+  let wrMirOut = writeFile(outPath.data as usize, outPath.len, mirOutBuf.data as usize, mirOutBuf.len);
+  if (wrMirOut < 0) {
+    diagError("failed to write MIR backend output file");
+    diagFlushStructured();
+    return 3;
+  }
+  diagFlushStructured();
+  if (getAllocStats()) printAllocStatsSummary();
+  return 0;
 }
 
 export function main(): i32 {
@@ -163,12 +313,60 @@ export function main(): i32 {
 
   let argc = argumentCount();
   if (argc < 1) {
-    diagError("usage: msc [check|test] [options] <input.ms> [-o <out.wasm>]");
+    diagError("usage: msc [check|test|clean] [options] <input.ms> [-o <out.wasm>]");
     return 1;
   }
   let firstArg = readArgStr(0, 64);
   if (firstArg.equals("test")) {
     return runNativeTests(argc, 1);
+  }
+  if (firstArg.equals("lint")) {
+    let lintFix = false;
+    let lintDryRun = false;
+    let lintStrict = false;
+    let lintRule: String = "";
+    let lintDisable: String = "";
+    let lintInPath: String = "";
+    let rulePrefix: String = "--rule=";
+    let disablePrefix: String = "--disable-rule=";
+    let dashP: String = "-";
+    for (let li = 1; li < argc; li += 1) {
+      let larg = readArgStr(li, 512);
+      if (larg.equals("--fix")) lintFix = true;
+      else if (larg.equals("--dry-run")) lintDryRun = true;
+      else if (larg.equals("--warn-strict")) lintStrict = true;
+      else if (larg.startsWith(rulePrefix)) lintRule = larg.slice(rulePrefix.len, larg.len);
+      else if (larg.startsWith(disablePrefix)) lintDisable = larg.slice(disablePrefix.len, larg.len);
+      else if (!larg.startsWith(dashP) && lintInPath.len == 0) lintInPath = larg;
+    }
+    if (lintInPath.len <= 0) {
+      diagError("usage: msc lint [--fix] [--dry-run] [--rule=<id>] [--disable-rule=<id>] [--warn-strict] <input.ms>");
+      return 1;
+    }
+    return runLintCli(lintInPath, lintFix, lintDryRun, lintRule, lintDisable, lintStrict);
+  }
+  if (firstArg.equals("clean")) {
+    let cleanDir: String = ".msc-cache";
+    let cleanDirPrefix: String = "--cache-dir=";
+    for (let ci = 1; ci < argc; ci += 1) {
+      let carg = readArgStr(ci, 512);
+      if (carg.startsWith(cleanDirPrefix)) {
+        cleanDir = carg.slice(cleanDirPrefix.len, carg.len);
+      }
+    }
+    let removed = cleanCacheDir(cleanDir);
+    if (removed < 0) {
+      diagError("failed to clean cache directory");
+      return 1;
+    }
+    let cb = new ByteBuffer(128);
+    cb.writeString("cleaned " as u8*);
+    cb.writeView(cleanDir);
+    cb.writeString(" (" as u8*);
+    cb.writeDecimalI32(removed);
+    cb.writeString(" entries)\n" as u8*);
+    print(cb.data as usize, cb.len as usize);
+    return 0;
   }
 
   let checkOnly = false;
@@ -189,9 +387,22 @@ export function main(): i32 {
   let staticMemPrefix: String = "--static-mem-pages=";
   let emitHeaderPrefix: String = "--emit-header=";
   let checkProofLockPrefix: String = "--check-proof-lock=";
+  let cacheDirPrefix: String = "--cache-dir=";
+  let tablesPrefix: String = "--tables=";
+  let simdWidthPrefix: String = "--simd-width=";
+  let ruleFilterPrefix: String = "--rule=";
+  let disableRulePrefix: String = "--disable-rule=";
+  let lintRuleFilter: String = "";
+  let lintDisableFilter: String = "";
+  let auditSafetyStdFlag = false;
   let checkProofLockPath: String = "";
+  let cacheDir: String = ".msc-cache";
+  let noCacheFlag = false;
   let dashPrefix: String = "-";
   let emitC23Mode = false;
+  let emitC23SplitMode = false;
+  let emitElfX64Mode = false;
+  let emitObjX64Mode = false;
   let emitLeanMode = false;
   let emitMirMode = false;
   let emitWgslMode = false;
@@ -212,12 +423,19 @@ export function main(): i32 {
     let arg = readArgStr(i, 512);
     switch (arg) {
       case "--help": {
-        let helpMsg: String = "usage: msc [check|test] [options] <input.ms> [-o <out.wasm>]\noptions: --lsp --emit=wasm|c23|lean|mir|wasm-mir|c23-mir|wgsl-mir|spirv-mir --mir --emit-header[=<path.h>] --static-mem-pages=<N> --verify=infer|strict|runtime|off --verify-mir --verify-mir-roundtrip --verify-mir-opt --opt-mir[=0|1|2] --diag-format=text|json|sarif --target=<t> --memory=auto|gc|static --wasm-gc --shared-memory --wasm-tail-call --sanitize=overflow|bounds|all --check-bounds --no-bounds-check --check-threads --warn --warn-strict --warnings-as-errors --debug --emit-names --emit-contracts-json --emit-certs-json --emit-proof-lock --check-proof-lock=<path> --lean-allow-sorry --audit-safety --verify-opt --lang=ar --version\n";
+        let helpMsg: String = "usage: msc [check|test|lint|clean|build] [options] <input.ms> [-o <out.wasm>]\noptions: --lsp --dap --emit=wasm|c23|lean|mir|wasm-mir|c23-mir|c23-split|wgsl-mir|spirv-mir|elf-x64|x64-obj --mir --emit-header[=<path.h>] --static-mem-pages=<N> --no-cache --cache-dir=<path> --tables=<path> --fast-math --simd-width=128|256 --verify=infer|strict|runtime|off --verify-mir --verify-mir-roundtrip --verify-mir-opt --opt-mir[=0|1|2] --diag-format=text|json|sarif --target=<t> --memory=auto|gc|static --wasm-gc --shared-memory --wasm-tail-call --sanitize=overflow|bounds|all --check-bounds --no-bounds-check --check-threads --warn --warn-strict --warnings-as-errors --rule=<id> --disable-rule=<id> --debug --emit-names --emit-contracts-json --emit-certs-json --emit-proof-lock --check-proof-lock=<path> --lean-allow-sorry --audit-safety --audit-safety-std --verify-opt --lang=ar --version\n";
         print(helpMsg.data as usize, helpMsg.len as usize);
         return 0;
       }
+      case "--no-cache": {
+        noCacheFlag = true;
+        break;
+      }
       case "--lsp": {
         return runLspServer();
+      }
+      case "--dap": {
+        return runDapServer();
       }
       case "-h": {
         let helpMsg: String = "usage: msc [check] [options] <input.ms> [-o <out.wasm>]\n";
@@ -298,6 +516,7 @@ export function main(): i32 {
       }
       case "--warn-strict": {
         setWarnStrict(true);
+        setLintStrict(true);
         break;
       }
       case "--warnings-as-errors": {
@@ -336,6 +555,10 @@ export function main(): i32 {
         setAuditSafety(true);
         break;
       }
+      case "--audit-safety-std": {
+        auditSafetyStdFlag = true;
+        break;
+      }
       case "--emit-proof-lock": {
         setEmitProofLock(true);
         break;
@@ -367,6 +590,10 @@ export function main(): i32 {
       case "--opt-mir": {
         optMirLevel = 2;
         optMirExplicit = true;
+        break;
+      }
+      case "--fast-math": {
+        setFastMath(true);
         break;
       }
       case "--mir": {
@@ -445,26 +672,40 @@ export function main(): i32 {
           let em = arg.slice(emitPrefix.len, arg.len);
           if (em == "c23" || em == "c") {
             emitC23Mode = true;
+            emitC23SplitMode = false;
             emitLeanMode = false;
             emitMirMode = false;
           } else if (em == "lean") {
             emitLeanMode = true;
             emitC23Mode = false;
+            emitC23SplitMode = false;
             emitMirMode = false;
             setEmitLeanMode(true);
           } else if (em == "mir") {
             emitMirMode = true;
             emitC23Mode = false;
+            emitC23SplitMode = false;
             emitLeanMode = false;
           } else if (em == "wasm-mir") {
             useMirBackend = true;
             emitC23Mode = false;
+            emitC23SplitMode = false;
             emitLeanMode = false;
             emitMirMode = false;
             if (!optMirExplicit) optMirLevel = 2;
           } else if (em == "c23-mir") {
             useMirBackend = true;
             emitC23Mode = true;
+            emitC23SplitMode = false;
+            emitLeanMode = false;
+            emitMirMode = false;
+            emitWgslMode = false;
+            emitSpirvMode = false;
+            if (!optMirExplicit) optMirLevel = 2;
+          } else if (em == "c23-split") {
+            useMirBackend = true;
+            emitC23Mode = true;
+            emitC23SplitMode = true;
             emitLeanMode = false;
             emitMirMode = false;
             emitWgslMode = false;
@@ -475,6 +716,7 @@ export function main(): i32 {
             emitWgslMode = true;
             emitSpirvMode = false;
             emitC23Mode = false;
+            emitC23SplitMode = false;
             emitLeanMode = false;
             emitMirMode = false;
             if (!optMirExplicit) optMirLevel = 2;
@@ -483,11 +725,39 @@ export function main(): i32 {
             emitSpirvMode = true;
             emitWgslMode = false;
             emitC23Mode = false;
+            emitC23SplitMode = false;
+            emitElfX64Mode = false;
+            emitObjX64Mode = false;
+            emitLeanMode = false;
+            emitMirMode = false;
+            if (!optMirExplicit) optMirLevel = 2;
+          } else if (em == "elf-x64") {
+            useMirBackend = true;
+            emitElfX64Mode = true;
+            emitObjX64Mode = false;
+            emitC23Mode = false;
+            emitC23SplitMode = false;
+            emitWgslMode = false;
+            emitSpirvMode = false;
+            emitLeanMode = false;
+            emitMirMode = false;
+            if (!optMirExplicit) optMirLevel = 2;
+          } else if (em == "x64-obj") {
+            useMirBackend = true;
+            emitObjX64Mode = true;
+            emitElfX64Mode = false;
+            emitC23Mode = false;
+            emitC23SplitMode = false;
+            emitWgslMode = false;
+            emitSpirvMode = false;
             emitLeanMode = false;
             emitMirMode = false;
             if (!optMirExplicit) optMirLevel = 2;
           } else if (em == "wasm") {
             emitC23Mode = false;
+            emitC23SplitMode = false;
+            emitElfX64Mode = false;
+            emitObjX64Mode = false;
             emitLeanMode = false;
             emitMirMode = false;
             emitWgslMode = false;
@@ -496,6 +766,10 @@ export function main(): i32 {
             diagError("unknown --emit mode");
             return 1;
           }
+        } else if (arg.startsWith(ruleFilterPrefix)) {
+          lintRuleFilter = arg.slice(ruleFilterPrefix.len, arg.len);
+        } else if (arg.startsWith(disableRulePrefix)) {
+          lintDisableFilter = arg.slice(disableRulePrefix.len, arg.len);
         } else if (arg.startsWith(verifyPrefix)) {
           let vm = arg.slice(verifyPrefix.len, arg.len);
           if (vm == "strict") setVerifyMode(VERIFY_MODE_STRICT);
@@ -536,6 +810,18 @@ export function main(): i32 {
           emitHeaderPath = arg.slice(emitHeaderPrefix.len, arg.len);
         } else if (arg.startsWith(checkProofLockPrefix)) {
           checkProofLockPath = arg.slice(checkProofLockPrefix.len, arg.len);
+        } else if (arg.startsWith(cacheDirPrefix)) {
+          cacheDir = arg.slice(cacheDirPrefix.len, arg.len);
+        } else if (arg.startsWith(tablesPrefix)) {
+          setTablesPathOverride(arg.slice(tablesPrefix.len, arg.len));
+        } else if (arg.startsWith(simdWidthPrefix)) {
+          let sw = parsePositiveI32(arg.slice(simdWidthPrefix.len, arg.len));
+          if (sw == 128 || sw == 256) {
+            setSimdWidth(sw);
+          } else {
+            diagError("unknown --simd-width value (expected 128 or 256)");
+            return 1;
+          }
         } else if (arg.startsWith(dashPrefix)) {
           let mb = new ByteBuffer(128);
           mb.writeString("unknown flag '" as u8*);
@@ -558,7 +844,13 @@ export function main(): i32 {
     diagError("usage: msc [check] [options] <input.ms> [-o <out.wasm>]");
     return 1;
   }
-  if (emitC23Mode && !outPathExplicit) {
+  if (emitC23SplitMode && !outPathExplicit) {
+    outPath = "out_c23_split";
+  } else if (emitElfX64Mode && !outPathExplicit) {
+    outPath = "out.elf";
+  } else if (emitObjX64Mode && !outPathExplicit) {
+    outPath = "out.o";
+  } else if (emitC23Mode && !outPathExplicit) {
     outPath = "out.c";
   } else if (emitLeanMode && !outPathExplicit) {
     outPath = "out.lean";
@@ -573,15 +865,88 @@ export function main(): i32 {
     setLeanEntryPath(inPath.data as usize, inPath.len);
   }
 
+  let effectiveUseMir = useMirBackend || (!emitLeanMode && !emitMirMode && !emitWgslMode && !emitSpirvMode);
+  let effectiveOptMir = optMirLevel;
+  if (effectiveUseMir && !useMirBackend && !optMirExplicit) {
+    effectiveOptMir = 2;
+  }
+  let cacheEnabled = !noCacheFlag && cacheDir.len > 0 && !outPath.equals("__mem__.wasm");
+  let cacheReadEligible =
+    cacheEnabled &&
+    effectiveUseMir &&
+    !checkOnly &&
+    !emitLeanMode &&
+    !emitMirMode &&
+    !warnEnabled &&
+    !verifyMirMode &&
+    !verifyMirRoundtripMode &&
+    !verifyMirOptMode &&
+    !getVerifyOpt() &&
+    !getAuditSafety() &&
+    !auditSafetyStdFlag &&
+    !getEmitContractsJson() &&
+    !getEmitCertsJson() &&
+    !getEmitProofLock() &&
+    checkProofLockPath.len == 0 &&
+    !emitHeaderMode;
+
+  let emitMirLocsPlanned = getEmitWasmNames() || emitMirMode || verifyMirRoundtripMode || emitC23Mode;
+  let flagHash = computeCompileFlagHash(
+    effectiveOptMir,
+    emitC23Mode || emitElfX64Mode || emitObjX64Mode,
+    emitWgslMode,
+    emitSpirvMode,
+    emitMirLocsPlanned
+  );
+  if (emitElfX64Mode) flagHash = hashMixI32(flagHash, 0x783634);
+  if (emitObjX64Mode) flagHash = hashMixI32(flagHash, 0x783635);
+  let entryKeyHex = formatHash64Hex(hashMixBytes(flagHash, inPath.data as usize, inPath.len as i32));
+  let prevCdb = compilerDbNew(cacheDir);
+  let hasPrevCdb = false;
+  if (cacheEnabled) {
+    hasPrevCdb = compilerDbLoadSnapshot(prevCdb, cacheDir);
+  }
+  let cdb = compilerDbNew(cacheDir);
+  if (cacheEnabled && hasPrevCdb) {
+    compilerDbLoadSnapshot(cdb, cacheDir);
+  }
+
   gLastPhaseArena = (arenaAllocatedBytes() as u32) as u64;
   gLastPhaseScratch = (scratchAllocatedBytes() as u32) as u64;
+
+  // Fast path: warm incremental cache hit skips parsing, lowering, checking, and optimization.
+  if (cacheReadEligible) {
+    let hitMirKey = verifyDepsManifest(cacheDir, entryKeyHex);
+    if (hitMirKey.len == 16) {
+      let cachedMod = tryLoadCachedMir(cacheDir, hitMirKey);
+      if (cachedMod != null) {
+        recordAllocPhase("cacheHit" as u8*);
+        if (emitC23Mode || emitWgslMode || emitSpirvMode || emitElfX64Mode || emitObjX64Mode) {
+          setWasmGcNative(false);
+        }
+        return writeMirBackendOutput(cachedMod, outPath, emitWgslMode, emitSpirvMode, emitC23Mode, emitC23SplitMode, emitElfX64Mode, emitObjX64Mode);
+      }
+    }
+    recordAllocPhase("cacheMiss" as u8*);
+  }
+
+  astPoolInit();
+  setLoaderQueryDb(cdb if cacheEnabled else null);
   let prog = loadEntryProgram(inPath);
+  setLoaderQueryDb(null);
   recordAllocPhase("loadEntryProgram" as u8*);
   if (prog == null) {
     diagFlushStructured();
     return 2;
   }
-  if (warnEnabled) runLintWarnings(prog);
+  if (auditSafetyStdFlag) {
+    auditSafetyStdReport(prog);
+    if (checkOnly) return 0;
+  }
+  if (warnEnabled) {
+    setLintRuleFilter(lintRuleFilter, lintDisableFilter);
+    runLintWarnings(prog);
+  }
   expandMacros(prog);
   recordAllocPhase("expandMacros" as u8*);
   elaborateProgram(prog);
@@ -701,13 +1066,37 @@ export function main(): i32 {
   }
 
   if (emitMirMode || verifyMirMode || verifyMirRoundtripMode || optMirLevel > 0 || useMirBackend) {
-    // WasmGC `0xfb` struct ops are WASM-only; lower managed classes to linear memory for C23/GPU backends.
-    if (emitC23Mode || emitWgslMode || emitSpirvMode) {
+    // WasmGC `0xfb` struct ops are WASM-only; lower managed classes to linear memory for C23/GPU/x64 backends.
+    if (emitC23Mode || emitWgslMode || emitSpirvMode || emitElfX64Mode || emitObjX64Mode) {
       setWasmGcNative(false);
     }
     setEmitMirLocs(getEmitWasmNames() || emitMirMode || verifyMirRoundtripMode || emitC23Mode);
+    clearIncrementalMirBase();
+    if (cacheEnabled && hasPrevCdb) {
+      let prevKey = readDepsManifestMirKey(cacheDir, entryKeyHex);
+      if (prevKey.len == 16) {
+        let prevIdx = tryLoadCachedMirIndex(cacheDir, prevKey);
+        if (prevIdx != null) {
+          let maxMods = cdb.modCount if cdb.modCount > 0 else 1;
+          let stBuf = alloc((maxMods as usize) * 4) as i32*;
+          let invBuf = alloc(maxMods as usize) as u8*;
+          compilerDbClassifyDirtyModules(cdb, prevCdb, stBuf, invBuf, maxMods);
+          setIncrementalMirBase(prevIdx.mod, invBuf, maxMods, 0 as u64*, 0);
+          setIncrementalMirPrevHashes(prevIdx.fnBodyHashes, prevIdx.fnCount);
+          setIncrementalMirPreOptimized(true);
+        }
+      }
+    }
     let mirMod = lowerHirToMir(prog, checkCtx);
     recordAllocPhase("lowerHirToMir" as u8*);
+    let precomputedSigHash: u64 = 0 as u64;
+    if (useMirBackend && cacheEnabled) {
+      precomputedSigHash = computeExportedSignatureHash(prog);
+    }
+    if (useMirBackend && !emitHeaderMode) {
+      astPoolReset();
+      recordAllocPhase("astPoolReset" as u8*);
+    }
     let mirErrBuf = new ByteBuffer(256);
     let mirErrs = verifyMir(mirMod, mirErrBuf);
     recordAllocPhase("verifyMir" as u8*);
@@ -781,6 +1170,25 @@ export function main(): i32 {
       }
     }
     if (useMirBackend) {
+      if (cacheEnabled) {
+        let sigHash = precomputedSigHash;
+        let sigHashHex = formatHash64Hex(sigHash);
+        let mirKeyHex = formatHash64Hex(computeModuleGraphHash(flagHash));
+        compilerDbRecordSignature(cdb, 0, sigHash);
+        if (saveCachedMirWithHashes(cacheDir, mirKeyHex, mirMod, getLoweredFnBodyHashes(), getLoweredFnBodyHashCount())) {
+          saveDepsManifest(
+            cacheDir,
+            entryKeyHex,
+            mirKeyHex,
+            sigHashHex,
+            getLoadedModuleCount(),
+            getLoadedModulePathPtrs(),
+            getLoadedModulePathLens(),
+            getLoadedModuleHashes()
+          );
+          compilerDbSaveSnapshot(cdb, cacheDir);
+        }
+      }
       if (emitHeaderMode) {
         let hdrBuf = emitC23Header(prog, checkCtx);
         let hdrPath = emitHeaderPath;
@@ -797,21 +1205,7 @@ export function main(): i32 {
           return 3;
         }
       }
-      let mirOutBuf = emitWgslMir(mirMod) if emitWgslMode else (
-        emitSpirvMir(mirMod) if emitSpirvMode else (
-          emitC23Mir(mirMod) if emitC23Mode else emitWasmMir(mirMod)
-        )
-      );
-      recordAllocPhase("emitWasmMir" as u8*);
-      let wrMirOut = writeFile(outPath.data as usize, outPath.len, mirOutBuf.data as usize, mirOutBuf.len);
-      if (wrMirOut < 0) {
-        diagError("failed to write MIR backend output file");
-        diagFlushStructured();
-        return 3;
-      }
-      diagFlushStructured();
-      if (getAllocStats()) printAllocStatsSummary();
-      return 0;
+      return writeMirBackendOutput(mirMod, outPath, emitWgslMode, emitSpirvMode, emitC23Mode, emitC23SplitMode, emitElfX64Mode, emitObjX64Mode);
     }
   }
 

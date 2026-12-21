@@ -10,8 +10,8 @@ JOB_FLAG := $(if $(JOBS),--jobs=$(JOBS),)
 .PHONY: help build build-native build-grammar build-stage0 regen-grammar \
         verify verify-native test test-native test-bootstrap test-gc test-c23 test-c23-release \
         test-mir test-mir-opt test-mir-backends test-certs test-gpu test-phase6 \
-        test-phase7 test-track1 test-posix test-lsp test-fuzz test-all \
-        bench-native clean-tmp
+        test-phase7 test-track1 test-posix test-lsp test-dap test-lint-fix test-x64 \
+        test-fuzz test-all bench-native bench-incr clean-tmp
 
 help:
 	@echo "ModelScript Native (zero-pnpm Makefile)"
@@ -38,8 +38,11 @@ help:
 	@echo "  make test-track1        MIR flag parity tests"
 	@echo "  make test-posix         Native POSIX + TCP/HTTP loopback E2E"
 	@echo "  make test-lsp           Native JSON-RPC LSP integration tests"
+	@echo "  make test-dap           Native JSON-RPC DAP integration tests"
+	@echo "  make test-lint-fix      Lint auto-fix & rule filter E2E tests"
+	@echo "  make test-x64           Direct x86-64 ELF64 backend tests (JOBS=N)"
 	@echo "  make test-fuzz          Soundness fuzzer"
-	@echo "  make test-all           Run full test suite (all checks)"
+	@echo "  make test-all           Run full test suite (all 14 suites)"
 	@echo "  make bench-native       WASM-MIR vs C23-MIR benchmark parity"
 	@echo "  make clean-tmp          Remove temporary scratch dirs under dist/"
 
@@ -57,7 +60,9 @@ build-stage0:
 
 regen-grammar:
 	$(MSC) packages/compiler/src/grammar/regen.ms -o dist/regen.wasm
-	$(NODE) tools/host/run-wasm.mjs dist/regen.wasm
+	$(NODE) tools/host/run-wasm.mjs dist/regen.wasm --strict-conflicts
+	$(MSC) packages/compiler/src/grammar/regen-mir.ms -o dist/regen-mir.wasm
+	$(NODE) tools/host/run-wasm.mjs dist/regen-mir.wasm --strict-conflicts
 
 verify: regen-grammar
 	$(MSC) packages/compiler/src/main.ms -o dist/msc_gen1.wasm
@@ -120,13 +125,47 @@ test-posix:
 test-lsp:
 	$(NODE) tools/host/test-lsp.mjs
 
+test-dap:
+	$(NODE) tools/host/test-dap.mjs
+
+test-x64:
+	$(NODE) tools/host/test-x64-backend.mjs $(JOB_FLAG)
+
+test-lint-fix:
+	$(NODE) tools/host/test-lint-fix.mjs
+
+build-split:
+	$(NODE) tools/host/msc-build.mjs
+
 test-fuzz:
 	$(NODE) tools/host/fuzz-soundness.mjs
 
-test-all: test test-gc test-c23 test-mir-backends test-certs test-gpu test-phase6 test-phase7 test-track1 test-posix test-lsp
+test-all: test test-gc test-c23 test-mir-backends test-certs test-gpu test-phase6 test-phase7 test-track1 test-posix test-lsp test-dap test-lint-fix test-x64
 
 bench-native:
 	$(NODE) tools/host/bench-wasm-vs-c23.mjs
 
+bench-incr:
+	@set -eu; \
+	TMPDIR_INCR="dist/.bench-incr-tmp"; \
+	rm -rf "$$TMPDIR_INCR"; \
+	mkdir -p "$$TMPDIR_INCR/tools"; \
+	trap 'rm -rf "$$TMPDIR_INCR"' EXIT; \
+	cp -r tools/bootstrap "$$TMPDIR_INCR/tools/bootstrap"; \
+	ln -s "$$PWD/packages" "$$TMPDIR_INCR/packages"; \
+	SRC="$$TMPDIR_INCR/tools/bootstrap/main.ms"; \
+	CACHE="$$TMPDIR_INCR/cache"; \
+	t0=$$(date +%s%3N); $(MSC) --no-cache tools/bootstrap/main.ms -o "$$TMPDIR_INCR/nocache.wasm"; t1=$$(date +%s%3N); \
+	t2=$$(date +%s%3N); $(MSC) --cache-dir="$$CACHE" tools/bootstrap/main.ms -o "$$TMPDIR_INCR/cold.wasm"; t3=$$(date +%s%3N); \
+	t4=$$(date +%s%3N); $(MSC) --cache-dir="$$CACHE" tools/bootstrap/main.ms -o "$$TMPDIR_INCR/warm.wasm"; t5=$$(date +%s%3N); \
+	cmp "$$TMPDIR_INCR/nocache.wasm" "$$TMPDIR_INCR/cold.wasm"; \
+	cmp "$$TMPDIR_INCR/nocache.wasm" "$$TMPDIR_INCR/warm.wasm"; \
+	$(MSC) --cache-dir="$$CACHE" "$$SRC" -o "$$TMPDIR_INCR/edit_base.wasm"; \
+	printf '\n// 1-line body edit comment\n' >> "$$SRC"; \
+	t6=$$(date +%s%3N); $(MSC) --cache-dir="$$CACHE" "$$SRC" -o "$$TMPDIR_INCR/edit.wasm"; t7=$$(date +%s%3N); \
+	$(MSC) --no-cache "$$SRC" -o "$$TMPDIR_INCR/edit_nocache.wasm"; \
+	cmp "$$TMPDIR_INCR/edit_nocache.wasm" "$$TMPDIR_INCR/edit.wasm"; \
+	echo "bench-incr: no-cache=$$((t1-t0))ms cold=$$((t3-t2))ms warm=$$((t5-t4))ms edit=$$((t7-t6))ms (bit-for-bit identical)"
+
 clean-tmp:
-	rm -rf dist/.c23-tmp-* dist/.gpu-tmp-* dist/.mir-backends-tmp-* dist/.track1-flags-* dist/.posix-e2e-tmp dist/.lsp-test-* dist/.msc-test-tmp*
+	rm -rf dist/.c23-tmp-* dist/.gpu-tmp-* dist/.mir-backends-tmp-* dist/.track1-flags-* dist/.posix-e2e-tmp dist/.lsp-test-* dist/.msc-test-tmp* dist/.w* dist/.bench-incr-tmp
