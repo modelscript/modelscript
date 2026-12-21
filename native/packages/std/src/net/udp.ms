@@ -3,7 +3,7 @@
 // datagram sockets on hosted C23; `ErrorKind.Unsupported` on WASI Preview 1 / freestanding targets.
 import { Error } from "@modelscript/std/core/error";
 import { Descriptor, INVALID_DESCRIPTOR, closeDescriptor } from "@modelscript/std/sys/pal";
-import { bindUdp, getSocketLocalPort, receiveUdpFrom, sendUdpTo } from "@modelscript/std/sys/pal/wasi-net";
+import { bindUdp, getSocketLocalPort, receiveUdpFrom, sendUdpTo } from "@modelscript/std/sys/pal/net";
 import { SocketAddress } from "@modelscript/std/net/address";
 
 @resource

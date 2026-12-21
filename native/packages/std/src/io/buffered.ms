@@ -70,6 +70,25 @@ export class BufferedInputStream implements InputStream {
     if (out.len > 0 && out.data[out.len - 1] == '\r') out.len -= 1;
     return out.toView();
   }
+
+  // Returns an iterator yielding each line until EOF (`null`).
+  lines(): LinesIter {
+    return new LinesIter(this);
+  }
+}
+
+export class LinesIter {
+  private stream: BufferedInputStream;
+
+  constructor(stream: BufferedInputStream) {
+    this.stream = stream;
+  }
+
+  next(): String? throws Error {
+    let line = this.stream.readLine();
+    if (line == null) return null;
+    return line;
+  }
 }
 
 export class BufferedOutputStream implements OutputStream {

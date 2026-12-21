@@ -2,19 +2,21 @@
 // MIR Loop-Invariant Code Motion (LICM):
 // Hoists pure, non-volatile, non-trapping instructions whose operands are all
 // defined in blocks strictly dominating a loop header's unique preheader.
-import { alloc } from "@modelscript/std/mem/arena";
+import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { MirFunc, MirModule } from "../../ir/mir";
 import { mirAnalyzeFunc, mirDominates } from "../../ir/mir-cfg";
 import { TERM_JMP } from "../../ir/mir-types";
 import { mirInsertInstBeforeEnd, mirIsPureHoistable } from "./mir-opt-util";
 
+@alloc(ManualScratch)
 export function mirRunLicm(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 1 || fn.valCount <= 0) return 0;
   if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
 
+  let scMark = scratchMark();
   let n = fn.blkCount;
   let hoisted = 0;
-  let inLoop = alloc(n as usize) as u8*;
+  let inLoop = scratchAlloc(n as usize) as u8*;
 
   for (let hi = 0; hi < fn.rpoCount; hi += 1) {
     let h = fn.rpo[hi];
@@ -83,6 +85,7 @@ export function mirRunLicm(mod: MirModule, fn: MirFunc): i32 {
       }
     }
   }
+  scratchReset(scMark);
   if (mod.tyCount < 0) return 0;
   return hoisted;
 }

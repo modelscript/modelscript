@@ -258,14 +258,61 @@ export function createHostImports(getMem, cliArgs = [], opts = {}) {
       new DataView(getMem().buffer).setBigUint64(newOffsetPtr >>> 0, BigInt(next), true);
       return 0;
     },
-    path_filestat_get(_dirfd, _flags, pathPtr, pathLen, outPtr) {
+    path_filestat_get(_dirfd, flags, pathPtr, pathLen, outPtr) {
       try {
-        const st = fs.statSync(resolveReadPath(readUtf8(pathPtr, pathLen)));
+        const p = resolveReadPath(readUtf8(pathPtr, pathLen));
+        const st = flags & 1 ? fs.statSync(p) : fs.lstatSync(p);
         const dv = new DataView(getMem().buffer);
         const base = outPtr >>> 0;
         for (let i = 0; i < 64; i += 8) dv.setBigUint64(base + i, 0n, true);
-        dv.setUint8(base + 16, st.isDirectory() ? 3 : 4);
+        const kind = st.isSymbolicLink() ? 7 : st.isDirectory() ? 3 : 4;
+        dv.setUint8(base + 16, kind);
         dv.setBigUint64(base + 32, BigInt(st.size), true);
+        dv.setBigUint64(base + 40, BigInt(Math.floor(st.atimeMs)) * 1000000n, true);
+        dv.setBigUint64(base + 48, BigInt(Math.floor(st.mtimeMs)) * 1000000n, true);
+        dv.setBigUint64(base + 56, BigInt(Math.floor(st.ctimeMs)) * 1000000n, true);
+        return 0;
+      } catch {
+        return 44;
+      }
+    },
+    path_rename(_oldDirfd, oldPtr, oldLen, _newDirfd, newPtr, newLen) {
+      try {
+        fs.renameSync(readUtf8(oldPtr, oldLen), readUtf8(newPtr, newLen));
+        return 0;
+      } catch {
+        return 44;
+      }
+    },
+    fd_filestat_set_size(fd, size) {
+      const entry = fds.get(fd);
+      if (!entry || entry.mode !== "w") return 8;
+      const targetLen = Number(size);
+      if (targetLen < 0) return 28;
+      const current = Buffer.concat(entry.chunks);
+      if (targetLen <= current.length) {
+        entry.chunks = [current.subarray(0, targetLen)];
+      } else {
+        const padded = Buffer.alloc(targetLen);
+        current.copy(padded);
+        entry.chunks = [padded];
+      }
+      return 0;
+    },
+    path_symlink(targetPtr, targetLen, _dirfd, linkPtr, linkLen) {
+      try {
+        fs.symlinkSync(readUtf8(targetPtr, targetLen), readUtf8(linkPtr, linkLen));
+        return 0;
+      } catch {
+        return 44;
+      }
+    },
+    path_readlink(_dirfd, pathPtr, pathLen, bufPtr, bufLen, bufUsedPtr) {
+      try {
+        const target = Buffer.from(fs.readlinkSync(readUtf8(pathPtr, pathLen)), "utf8");
+        const n = Math.min(target.length, bufLen >>> 0);
+        new Uint8Array(getMem().buffer).set(target.subarray(0, n), bufPtr >>> 0);
+        new DataView(getMem().buffer).setUint32(bufUsedPtr >>> 0, n, true);
         return 0;
       } catch {
         return 44;
@@ -439,7 +486,20 @@ export function createHostImports(getMem, cliArgs = [], opts = {}) {
     ms_net_udp_recv_from() {
       return -52;
     },
-    ms_net_resolve_ipv4() {
+    ms_net_resolve_ipv4(hostPtr, hostLen) {
+      const host = readUtf8(hostPtr, hostLen);
+      if (host === "localhost") return 0x7f000001n;
+      const parts = host.split(".");
+      if (parts.length === 4) {
+        let out = 0;
+        for (let i = 0; i < 4; i++) {
+          if (!/^\d+$/.test(parts[i])) return -52n;
+          const v = Number(parts[i]);
+          if (v < 0 || v > 255) return -52n;
+          out = ((out << 8) | v) >>> 0;
+        }
+        return BigInt(out);
+      }
       return -52n;
     },
     ms_posix_errno() {

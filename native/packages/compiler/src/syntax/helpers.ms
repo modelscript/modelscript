@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
-import { alloc, scratchAlloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { String } from "@modelscript/std/text/string";
 import { AstNode } from "../ir/ast";
 import { CST_ERROR, CstArena, CstNode } from "../parse/cst";
@@ -177,8 +177,7 @@ export class CstLoweringContext {
     this.lineColAt(cn.end, (lcAddr + 8) as i32*, (lcAddr + 12) as i32*);
     ast.line = lc[0];
     ast.col = lc[1];
-    ast.endLine = lc[2];
-    ast.endCol = lc[3];
+    ast.setEndSpan(lc[2], lc[3]);
     ast.fileId = this.fileId;
   }
 
@@ -223,7 +222,7 @@ export class CstLoweringContext {
       }
     }
     let v = 0;
-    let stepBox = alloc(4) as i32*;
+    let stepBox = (this.lcBuf + 16) as i32*;
     let i = s;
     while (i < e) {
       let dv = cstDigitVal(this.srcPtr, e, i, stepBox);
@@ -278,7 +277,7 @@ export class CstLoweringContext {
       }
     }
     let v = 0i64;
-    let stepBox = alloc(4) as i32*;
+    let stepBox = (this.lcBuf + 16) as i32*;
     let i = s;
     while (i < e) {
       let dv = cstDigitVal(this.srcPtr, e, i, stepBox);
@@ -292,12 +291,14 @@ export class CstLoweringContext {
     return v;
   }
 
+  @alloc(ManualScratch)
   parseFloat(id: i32): f64 {
     let n = this.node(id);
     let s = n.start;
     let e = n.end;
-    let stepBox = alloc(4) as i32*;
-    let digits = alloc(FP_MAX_DIGITS + 2) as u8*;
+    let stepBox = (this.lcBuf + 16) as i32*;
+    let scMark = scratchMark();
+    let digits = scratchAlloc(FP_MAX_DIGITS + 2) as u8*;
     let sigDigits = 0;
     let decExp = 0;
     let stickyTrunc = false;
@@ -357,7 +358,9 @@ export class CstLoweringContext {
         else decExp += expVal;
       }
     }
-    return fpDecimalToF64(digits, sigDigits, decExp, stickyTrunc);
+    let fv = fpDecimalToF64(digits, sigDigits, decExp, stickyTrunc);
+    scratchReset(scMark);
+    return fv;
   }
 
   unquote(id: i32, outLenPtr: i32*): usize {
@@ -673,6 +676,7 @@ function fpBuildDecimal(num: u32*, digits: u8*, count: i32): i32 {
   return len;
 }
 
+@alloc(ManualScratch)
 function fpDecimalToF64(digits: u8*, sigDigitsIn: i32, decExpIn: i32, stickyTrunc: bool): f64 {
   let sigDigits = sigDigitsIn;
   let decExp = decExpIn;
@@ -697,16 +701,17 @@ function fpDecimalToF64(digits: u8*, sigDigitsIn: i32, decExpIn: i32, stickyTrun
     return mf / p10;
   }
 
-  let bitsBuf = alloc(8);
+  let scMark = scratchMark();
+  let bitsBuf = scratchAlloc(8);
   let posInfBits = (0x7ff00000 as u64) << 32;
   let sciExp = decExp + sigDigits;
-  if (sciExp < -326) return 0.0;
-  if (sciExp > 310) return fpBitsToF64(posInfBits, bitsBuf);
+  if (sciExp < -326) { scratchReset(scMark); return 0.0; }
+  if (sciExp > 310) { let infV = fpBitsToF64(posInfBits, bitsBuf); scratchReset(scMark); return infV; }
 
   // Exact BigInt fallback: V = (num / den) * 2^binExp.
-  let num = alloc(FP_BIG_WORDS * 4) as u32*;
-  let den = alloc(FP_BIG_WORDS * 4) as u32*;
-  let tmp = alloc(FP_BIG_WORDS * 4) as u32*;
+  let num = scratchAlloc((FP_BIG_WORDS * 4) as usize) as u32*;
+  let den = scratchAlloc((FP_BIG_WORDS * 4) as usize) as u32*;
+  let tmp = scratchAlloc((FP_BIG_WORDS * 4) as usize) as u32*;
   let numLen = fpBuildDecimal(num, digits, sigDigits);
   den[0] = 1 as u32;
   let denLen = 1;
@@ -731,8 +736,8 @@ function fpDecimalToF64(digits: u8*, sigDigitsIn: i32, decExpIn: i32, stickyTrun
   }
   if (!ge) e2 -= 1;
 
-  if (e2 > 1023) return fpBitsToF64(posInfBits, bitsBuf);
-  if (e2 < -1076) return 0.0;
+  if (e2 > 1023) { let infV = fpBitsToF64(posInfBits, bitsBuf); scratchReset(scMark); return infV; }
+  if (e2 < -1076) { scratchReset(scMark); return 0.0; }
 
   let lsbExp = (e2 - 52) if e2 >= -1022 else -1074;
   let shift = binExp - lsbExp;
@@ -773,7 +778,9 @@ function fpDecimalToF64(digits: u8*, sigDigitsIn: i32, decExpIn: i32, stickyTrun
   }
 
   if (lsbExp == -1074) {
-    return fpBitsToF64(q, bitsBuf);
+    let subV = fpBitsToF64(q, bitsBuf);
+    scratchReset(scMark);
+    return subV;
   }
   let one52 = (1 as u64) << 52;
   let one53 = (1 as u64) << 53;
@@ -784,8 +791,12 @@ function fpDecimalToF64(digits: u8*, sigDigitsIn: i32, decExpIn: i32, stickyTrun
   }
   let expField = lsbExp + 52 + 1023;
   if (expField >= 2047) {
-    return fpBitsToF64(posInfBits, bitsBuf);
+    let infV2 = fpBitsToF64(posInfBits, bitsBuf);
+    scratchReset(scMark);
+    return infV2;
   }
   let bits = ((expField as u64) << 52) | (q & mantMask);
-  return fpBitsToF64(bits, bitsBuf);
+  let resV = fpBitsToF64(bits, bitsBuf);
+  scratchReset(scMark);
+  return resV;
 }

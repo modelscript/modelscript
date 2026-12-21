@@ -6,7 +6,7 @@
 // Runs in `Elaborator.run()` after `synthesizeDefaultInterfaceMethods(prog)` and before
 // `lowerFnContracts(fn)` / `lowerAsyncFunctions(prog)`.
 import { alloc } from "@modelscript/std/mem/arena";
-import { print } from "@modelscript/std/io";
+import { print } from "@modelscript/std/sys/bootstrap/io";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { diagErrorAtFileId, diagFilePathForId } from "../diag";
@@ -51,6 +51,7 @@ import {
 } from "../parse/tokens";
 import { findFnByName, findTypeDeclByName, joinMethodName } from "../elaborate/decls";
 import { cloneAstSubstIdent } from "../elaborate/util";
+import { getOverloadRegistry } from "./overloads";
 import { MAX_OCT_VARS, OCT_INF, Octagon } from "../verify/octagon";
 import {
   Interval,
@@ -146,6 +147,86 @@ let gCurrentCheckFnNamePtr: usize = 0;
 let gCurrentCheckFnNameLen: isize = 0;
 let gLastCounterexamplePtr: usize = 0;
 let gLastCounterexampleLen: isize = 0;
+let gOctPool: usize* = 0 as usize*;
+let gOctPoolLen: i32 = 0;
+let gEufPool: usize* = 0 as usize*;
+let gEufPoolLen: i32 = 0;
+let gSharedLra: LraTableau? = null;
+let gSharedExactLra: ExactLraSimplex? = null;
+
+function acquireOctagon(): Octagon {
+  if (gOctPoolLen > 0) {
+    gOctPoolLen -= 1;
+    let o = (gOctPool[gOctPoolLen]) as Octagon;
+    o.reset();
+    return o;
+  }
+  return new Octagon(MAX_OCT_VARS);
+}
+
+function acquireOctagonCopy(src: Octagon): Octagon {
+  let o = acquireOctagon();
+  o.copyFrom(src);
+  return o;
+}
+
+function releaseOctagon(o: Octagon): void {
+  if ((gOctPool as usize) == 0) {
+    gOctPool = alloc((64 as usize) * (sizeof(usize) as usize)) as usize*;
+  }
+  if (gOctPoolLen < 64) {
+    gOctPool[gOctPoolLen] = o as usize;
+    gOctPoolLen += 1;
+  }
+}
+
+function acquireEuf(): EufContext {
+  if (gEufPoolLen > 0) {
+    gEufPoolLen -= 1;
+    let e = (gEufPool[gEufPoolLen]) as EufContext;
+    e.reset();
+    return e;
+  }
+  return new EufContext();
+}
+
+function acquireEufCopy(src: EufContext): EufContext {
+  let e = acquireEuf();
+  e.copyFrom(src);
+  return e;
+}
+
+function releaseEuf(e: EufContext): void {
+  if ((gEufPool as usize) == 0) {
+    gEufPool = alloc((64 as usize) * (sizeof(usize) as usize)) as usize*;
+  }
+  if (gEufPoolLen < 64) {
+    gEufPool[gEufPoolLen] = e as usize;
+    gEufPoolLen += 1;
+  }
+}
+
+function acquireSharedLra(): LraTableau {
+  let cur = gSharedLra;
+  if (cur != null) {
+    cur.reset();
+    return cur;
+  }
+  let created = new LraTableau();
+  gSharedLra = created;
+  return created;
+}
+
+function acquireSharedExactLra(): ExactLraSimplex {
+  let cur = gSharedExactLra;
+  if (cur != null) {
+    cur.reset();
+    return cur;
+  }
+  let created = new ExactLraSimplex();
+  gSharedExactLra = created;
+  return created;
+}
 
 export function setVerifyMode(mode: i32): void {
   gVerifyMode = mode;
@@ -705,7 +786,7 @@ function writeExprText(b: ByteBuffer, e: AstNode?, depth: i32): void {
     return;
   }
   if (k == NodeKind.Float) {
-    let iv = e.floatVal as i32;
+    let iv = e.getFloatVal() as i32;
     b.writeDecimalI32(iv);
     b.writeString(".0" as u8*);
     return;
@@ -838,7 +919,7 @@ function astExprEqual(a: AstNode?, b: AstNode?, depth: i32): bool {
   let k = a.kind;
   if (k == NodeKind.Ident) return a.nameView().equals(b.nameView());
   if (k == NodeKind.Int) return a.intVal == b.intVal;
-  if (k == NodeKind.Float) return a.floatVal == b.floatVal;
+  if (k == NodeKind.Float) return a.getFloatVal() == b.getFloatVal();
   if (k == NodeKind.Bool) return (a.intVal != 0) == (b.intVal != 0);
   if (k == NodeKind.Null) return true;
   if (k == NodeKind.Member) {
@@ -1306,42 +1387,57 @@ function evalOctCmpRefute(oct: Octagon, op: i32, lNode: AstNode?, rNode: AstNode
   if (!ls.ok || !rs.ok) return PRED_UNKNOWN;
 
   if (op == TK_NEQ) {
-    let t1 = oct.clone();
+    let t1 = acquireOctagonCopy(oct);
     if (addLinearLeInOct(t1, ls, rs, 0) && addLinearLeInOct(t1, rs, ls, 0) && !t1.close()) {
-      if (checkOctRefutationCert(t1)) return PRED_TRUE;
+      let ok1 = checkOctRefutationCert(t1);
+      releaseOctagon(t1);
+      if (ok1) return PRED_TRUE;
       return PRED_UNKNOWN;
     }
-    let tl = oct.clone();
+    releaseOctagon(t1);
+    let tl = acquireOctagonCopy(oct);
     let ltUnsat = addLinearLeInOct(tl, ls, rs, -1) && !tl.close();
-    let tg = oct.clone();
+    releaseOctagon(tl);
+    if (!ltUnsat) return PRED_UNKNOWN;
+    let tg = acquireOctagonCopy(oct);
     let gtUnsat = addLinearLeInOct(tg, rs, ls, -1) && !tg.close();
-    if (ltUnsat && gtUnsat) return PRED_FALSE;
+    releaseOctagon(tg);
+    if (gtUnsat) return PRED_FALSE;
     return PRED_UNKNOWN;
   }
   if (op == TK_EQEQ) {
-    let t1 = oct.clone();
+    let t1 = acquireOctagonCopy(oct);
     if (addLinearLeInOct(t1, ls, rs, 0) && addLinearLeInOct(t1, rs, ls, 0) && !t1.close()) {
+      releaseOctagon(t1);
       return PRED_FALSE;
     }
-    let tl = oct.clone();
+    releaseOctagon(t1);
+    let tl = acquireOctagonCopy(oct);
     let ltUnsat = addLinearLeInOct(tl, ls, rs, -1) && !tl.close();
-    let tg = oct.clone();
+    let ltCert = ltUnsat && checkOctRefutationCert(tl);
+    releaseOctagon(tl);
+    if (!ltCert) return PRED_UNKNOWN;
+    let tg = acquireOctagonCopy(oct);
     let gtUnsat = addLinearLeInOct(tg, rs, ls, -1) && !tg.close();
-    if (ltUnsat && gtUnsat) {
-      if (checkOctRefutationCert(tl) && checkOctRefutationCert(tg)) return PRED_TRUE;
-      return PRED_UNKNOWN;
-    }
+    let gtCert = gtUnsat && checkOctRefutationCert(tg);
+    releaseOctagon(tg);
+    if (gtCert) return PRED_TRUE;
     return PRED_UNKNOWN;
   }
   let negOp = negateCmpOp(op);
   if (negOp < 0) return PRED_UNKNOWN;
-  let tn = oct.clone();
+  let tn = acquireOctagonCopy(oct);
   if (addCmpInOct(tn, negOp, lNode, rNode, consts) && !tn.close()) {
-    if (checkOctRefutationCert(tn)) return PRED_TRUE;
+    let okn = checkOctRefutationCert(tn);
+    releaseOctagon(tn);
+    if (okn) return PRED_TRUE;
     return PRED_UNKNOWN;
   }
-  let tp = oct.clone();
-  if (addCmpInOct(tp, op, lNode, rNode, consts) && !tp.close()) {
+  releaseOctagon(tn);
+  let tp = acquireOctagonCopy(oct);
+  let pUnsat = addCmpInOct(tp, op, lNode, rNode, consts) && !tp.close();
+  releaseOctagon(tp);
+  if (pUnsat) {
     return PRED_FALSE;
   }
   return PRED_UNKNOWN;
@@ -1379,7 +1475,7 @@ function evalOctPredStatus(oct: Octagon, expr: AstNode?, consts: ConstIntEntry?,
 function evalExprInterval(expr: AstNode?, ivEnv: IntervalEnv?, consts: ConstIntEntry?, depth: i32): Interval? {
   if (expr == null || depth > 20) return null;
   if (expr.kind == NodeKind.Float) {
-    let fv = expr.floatVal;
+    let fv = expr.getFloatVal();
     if (fv == 0.0) return ivRange(0.0, 0.0);
     return ivConst(fv);
   }
@@ -1456,7 +1552,7 @@ function evalExprZonotope(
   depth: i32
 ): Zonotope? {
   if (expr == null || depth > 20) return null;
-  if (expr.kind == NodeKind.Float) return zonoConst(expr.floatVal);
+  if (expr.kind == NodeKind.Float) return zonoConst(expr.getFloatVal());
   if (expr.kind == NodeKind.Int) return zonoConst(expr.intVal as f64);
   if (expr.kind == NodeKind.Ident) {
     let name = expr.nameView();
@@ -2177,7 +2273,7 @@ function substCallArgsIntoExpr(expr: AstNode, params: AstNode?, args: AstNode?, 
   let res = newNode(expr.kind, expr.line, expr.col);
   res.op = expr.op;
   res.intVal = expr.intVal;
-  res.floatVal = expr.floatVal;
+  res.intVal64 = expr.intVal64;
   res.namePtr = expr.namePtr;
   res.nameLen = expr.nameLen;
   if (expr.left != null) res.left = substCallArgsIntoExpr(expr.left, params, args, depth + 1);
@@ -2410,12 +2506,12 @@ class CheckEnv {
   floatVars: StrList;
   inLoop: bool;
 
-  constructor(facts: FactEntry?, consts: ConstIntEntry?, oct: Octagon, iv: IntervalEnv?) {
+  constructor(facts: FactEntry?, consts: ConstIntEntry?, oct: Octagon, iv: IntervalEnv?, euf: EufContext) {
     this.facts = facts;
     this.consts = consts;
     this.oct = oct;
     this.iv = iv;
-    this.euf = new EufContext();
+    this.euf = euf;
     this.floatVars = new StrList();
     this.inLoop = false;
   }
@@ -2561,7 +2657,7 @@ function evalNumericConstF64(e: AstNode?, consts: ConstIntEntry?, okOut: i32*): 
   okOut[0] = 0;
   if (e == null) return 0.0;
   if (e.kind == NodeKind.Int) { okOut[0] = 1; return e.intVal as f64; }
-  if (e.kind == NodeKind.Float) { okOut[0] = 1; return e.floatVal; }
+  if (e.kind == NodeKind.Float) { okOut[0] = 1; return e.getFloatVal(); }
   if (e.kind == NodeKind.Unary && e.op == TK_MINUS) {
     let v = evalNumericConstF64(e.left, consts, okOut);
     return -v;
@@ -2588,7 +2684,7 @@ function parseLinearPoly(
     return true;
   }
   if (e.kind == NodeKind.Float) {
-    constOut[0] = constOut[0] + sign * e.floatVal;
+    constOut[0] = constOut[0] + sign * e.getFloatVal();
     return true;
   }
   let k = exprVarKey(e);
@@ -2802,7 +2898,7 @@ function tryExactLiaFromLra(tab: LraTableau): bool {
   }
   if (!hasFrac) return false;
 
-  let ex = new ExactLraSimplex();
+  let ex = acquireSharedExactLra();
   for (let v = 0; v < nu; v += 1) {
     ex.internVar(String.new(tab.varPtrs[v], tab.varLens[v] as isize));
   }
@@ -2926,7 +3022,7 @@ function dpllCheckUnsat(
     }
   }
 
-  let tab = new LraTableau();
+  let tab = acquireSharedLra();
   cur = clauses;
   while (cur != null) {
     if (!assertClauseInLra(tab, cur.expr, cur.negated, consts, 0)) {
@@ -3043,11 +3139,15 @@ function assertIntoEnv(env: CheckEnv, expr: AstNode?, negated: bool): void {
 }
 
 function cloneCheckEnv(env: CheckEnv): CheckEnv {
-  let c = new CheckEnv(env.facts, env.consts, env.oct.clone(), env.iv);
-  c.euf = env.euf.clone();
+  let c = new CheckEnv(env.facts, env.consts, acquireOctagonCopy(env.oct), env.iv, acquireEufCopy(env.euf));
   if (env.floatVars.head != null) c.floatVars = cloneStrList(env.floatVars);
   c.inLoop = env.inLoop;
   return c;
+}
+
+function releaseCheckEnv(env: CheckEnv): void {
+  releaseOctagon(env.oct);
+  releaseEuf(env.euf);
 }
 
 function blockHasLet(blk: AstNode): bool {
@@ -3394,15 +3494,23 @@ function checkCallsInStmt(stmt: AstNode?, caller: AstNode, prog: AstNode, env: C
     if (thenTerm && !elseTerm) {
       env.facts = elseEnv.facts;
       env.consts = elseEnv.consts;
+      let oldOct = env.oct;
       env.oct = elseEnv.oct;
+      elseEnv.oct = oldOct;
       env.iv = elseEnv.iv;
+      let oldEuf = env.euf;
       env.euf = elseEnv.euf;
+      elseEnv.euf = oldEuf;
     } else if (!thenTerm && elseTerm) {
       env.facts = thenEnv.facts;
       env.consts = thenEnv.consts;
+      let oldOct = env.oct;
       env.oct = thenEnv.oct;
+      thenEnv.oct = oldOct;
       env.iv = thenEnv.iv;
+      let oldEuf = env.euf;
       env.euf = thenEnv.euf;
+      thenEnv.euf = oldEuf;
     } else if (!thenTerm && !elseTerm) {
       let mutated = new StrList();
       collectAssignedVars(stmt.right, mutated, 0);
@@ -3414,9 +3522,11 @@ function checkCallsInStmt(stmt: AstNode?, caller: AstNode, prog: AstNode, env: C
         env.euf.forgetVar(mc.text);
         mc = mc.next;
       }
-      env.oct = thenEnv.oct.joinWith(elseEnv.oct);
+      thenEnv.oct.joinInto(elseEnv.oct, env.oct);
       env.iv = ivEnvJoin(thenEnv.iv, elseEnv.iv);
     }
+    releaseCheckEnv(thenEnv);
+    releaseCheckEnv(elseEnv);
     return;
   }
   if (k == NodeKind.While) {
@@ -3437,7 +3547,7 @@ function checkCallsInStmt(stmt: AstNode?, caller: AstNode, prog: AstNode, env: C
       }
       ic = ic.next;
     }
-    let preLoopOct = env.oct.clone();
+    let preLoopOct = acquireOctagonCopy(env.oct);
     let mutated = new StrList();
     collectAssignedVars(stmt.right, mutated, 0);
     let bodyEnv = cloneCheckEnv(env);
@@ -3482,6 +3592,8 @@ function checkCallsInStmt(stmt: AstNode?, caller: AstNode, prog: AstNode, env: C
     if (!stmtHasBreak(stmt.right, 0)) {
       assertIntoEnv(env, stmt.left, true);
     }
+    releaseOctagon(preLoopOct);
+    releaseCheckEnv(bodyEnv);
     return;
   }
   if (k == NodeKind.For) {
@@ -3547,6 +3659,7 @@ function checkCallsInStmt(stmt: AstNode?, caller: AstNode, prog: AstNode, env: C
       assertIntoEnv(env, stmt.left, true);
     }
     if (initName.len > 0) forgetVarInEnv(env, initName);
+    releaseCheckEnv(bodyEnv);
     return;
   }
   if (k == NodeKind.ForIn) {
@@ -3558,6 +3671,7 @@ function checkCallsInStmt(stmt: AstNode?, caller: AstNode, prog: AstNode, env: C
     forgetVarsInEnv(bodyEnv, mutated);
     checkCallsInStmt(stmt.right, caller, prog, bodyEnv, depth + 1);
     forgetVarsInEnv(env, mutated);
+    releaseCheckEnv(bodyEnv);
     return;
   }
   if (k == NodeKind.Return) {
@@ -3569,7 +3683,10 @@ function checkCallsInStmt(stmt: AstNode?, caller: AstNode, prog: AstNode, env: C
         let resultSv = String.fromCString("result" as usize);
         let retEnv = cloneCheckEnv(env);
         let rv = stmt.left;
-        if (rv == null) return;
+        if (rv == null) {
+          releaseCheckEnv(retEnv);
+          return;
+        }
         let rvLeft = rv.left;
         if (rv.kind == NodeKind.Unary && rv.op == TK_MINUS && rvLeft != null && rvLeft.kind == NodeKind.Ident) {
           let srcV = retEnv.oct.findVar(rvLeft.nameView());
@@ -3624,6 +3741,7 @@ function checkCallsInStmt(stmt: AstNode?, caller: AstNode, prog: AstNode, env: C
           }
           ec = ec.next;
         }
+        releaseCheckEnv(retEnv);
       }
     }
     updateEnvOnAssignExpr(env, stmt.left);
@@ -3712,17 +3830,94 @@ function checkRealtimeLoopsRec(stmt: AstNode?, depth: i32): void {
   }
 }
 
+function stmtCallsAnyFnName(s: AstNode?, names: StrList, depth: i32): bool {
+  if (s == null || names.head == null || depth > 64) return false;
+  if (s.kind == NodeKind.Lambda) return false;
+  if (s.kind == NodeKind.Call && s.left != null && s.left.kind == NodeKind.Ident) {
+    if (names.contains(s.left.nameView())) return true;
+  }
+  if (stmtCallsAnyFnName(s.left, names, depth + 1)) return true;
+  if (stmtCallsAnyFnName(s.right, names, depth + 1)) return true;
+  if (stmtCallsAnyFnName(s.extra, names, depth + 1)) return true;
+  let ch = s.firstChild;
+  while (ch != null) {
+    if (stmtCallsAnyFnName(ch, names, depth + 1)) return true;
+    ch = ch.next;
+  }
+  return false;
+}
+
+function checkMultiMethodLiskov(): void {
+  let reg = getOverloadRegistry();
+  if (reg == null) return;
+
+  // 1. Validate Liskov subtyping on every `sub < base` edge inside polymorphic overload families.
+  let edge = reg.liskovEdges;
+  while (edge != null) {
+    let subFn = edge.subEntry.fn;
+    let baseFn = edge.baseEntry.fn;
+    if (subFn.right != null && baseFn.right != null) {
+      let baseHasReq = listHasContractKind(baseFn.typeNode, CONTRACT_REQUIRE);
+      let baseHasEns = listHasContractKind(baseFn.typeNode, CONTRACT_ENSURE);
+      checkThrowsLiskov(subFn, baseFn, edge.subEntry.isClassMethod);
+      if (!baseHasReq && fnHasTopLevelRequire(subFn)) {
+        diagErrorAtFileId(
+          subFn.fileId,
+          subFn.line,
+          subFn.col,
+          "overloaded method cannot strengthen precondition of less-specific overload"
+        );
+      }
+      if (baseHasEns) {
+        let subParams = skipReceiverParam(subFn.firstChild);
+        let baseParams = skipReceiverParam(baseFn.firstChild);
+        let bc = baseFn.typeNode;
+        while (bc != null) {
+          if (bc.kind == NodeKind.Contract && bc.op == CONTRACT_ENSURE) {
+            let inherited = cloneContractWithParamSubst(bc, baseParams, subParams);
+            if (inherited != null) appendContractToFn(subFn, inherited);
+          }
+          bc = bc.next;
+        }
+      }
+    }
+    edge = edge.next;
+  }
+
+  // 2. Attach base contracts onto synthesized multi-dispatchers before Lean 4 capture & contract lowering.
+  let disp = reg.dispatchers;
+  while (disp != null) {
+    let baseEntry = disp.baseEntry;
+    if (baseEntry != null) {
+      let baseFn = baseEntry.fn;
+      let dispFn = disp.dispFn;
+      let baseParams = skipReceiverParam(baseFn.firstChild) if (baseEntry.hasReceiver && !baseEntry.isClassMethod) else baseFn.firstChild;
+      let dispParams = dispFn.firstChild;
+      let bc = baseFn.typeNode;
+      while (bc != null) {
+        if (bc.kind == NodeKind.Contract && (bc.op == CONTRACT_REQUIRE || bc.op == CONTRACT_ENSURE)) {
+          let inherited = cloneContractWithParamSubst(bc, baseParams, dispParams);
+          if (inherited != null) appendContractToFn(dispFn, inherited);
+        }
+        bc = bc.next;
+      }
+    }
+    disp = disp.next;
+  }
+}
+
 export function validateAndInheritContracts(prog: AstNode): void {
   gSummariesHead = null;
   gSummariesTail = null;
   resetProofCerts();
+  checkMultiMethodLiskov();
 
   // 1. Validate object vs. callable interface kind on `struct`/`class` and inherit object interface contracts + invariants.
   let cur = prog.firstChild;
   while (cur != null) {
     let d = cur;
     if ((d.kind == NodeKind.Struct || d.kind == NodeKind.Class) && d.left == null) {
-      let invList = new ContractList();
+      let invList: ContractList? = null;
       let prevCh: AstNode? = null;
       let ch = d.firstChild;
       while (ch != null) {
@@ -3730,7 +3925,14 @@ export function validateAndInheritContracts(prog: AstNode): void {
         if (ch.kind == NodeKind.Contract && ch.op == CONTRACT_REQUIRE) {
           if (prevCh == null) d.firstChild = nxtCh;
           else prevCh.next = nxtCh;
-          invList.push(ch);
+          let existing = invList;
+          if (existing != null) {
+            existing.push(ch);
+          } else {
+            let created = new ContractList();
+            invList = created;
+            created.push(ch);
+          }
         } else {
           prevCh = ch;
         }
@@ -3745,13 +3947,21 @@ export function validateAndInheritContracts(prog: AstNode): void {
             if ((tr.op & DECL_FLAG_CALLABLE) != 0) {
               diagErrorAtFileId(t.fileId, t.line, t.col, "type cannot implement a callable interface");
             } else {
-              inheritMethodContracts(prog, tr, d, invList);
+              let existing = invList;
+              if (existing != null) {
+                inheritMethodContracts(prog, tr, d, existing);
+              } else {
+                let created = new ContractList();
+                invList = created;
+                inheritMethodContracts(prog, tr, d, created);
+              }
             }
           }
         }
         t = t.next;
       }
-      attachInvariantsToTypeMethods(prog, d, invList);
+      let finalInv = invList;
+      if (finalInv != null) attachInvariantsToTypeMethods(prog, d, finalInv);
     } else if (d.kind == NodeKind.Impl && d.nameLen > 0) {
       let tyNode = d.typeNode;
       if (tyNode != null && tyNode.kind == NodeKind.TypeNamed) {
@@ -3774,11 +3984,11 @@ export function validateAndInheritContracts(prog: AstNode): void {
   // 2. Validate callable `interface` implementations on standalone functions (`fn ... implements CallableI`).
   cur = prog.firstChild;
   while (cur != null) {
-    if (cur.kind == NodeKind.Fn) {
+    if (cur.kind == NodeKind.Fn && cur.typeNode != null) {
       let fn = cur;
       let keepHead: AstNode? = null;
       let keepTail: AstNode? = null;
-      let inheritedBox = new ContractList();
+      let inheritedBox: ContractList? = null;
       let ann: AstNode? = fn.typeNode;
       while (ann != null) {
         let nxt = ann.next;
@@ -3814,7 +4024,16 @@ export function validateAndInheritContracts(prog: AstNode): void {
                 while (tc != null) {
                   if (tc.kind == NodeKind.Contract && (tc.op == CONTRACT_REQUIRE || tc.op == CONTRACT_ENSURE)) {
                     let inherited = cloneContractWithParamSubst(tc, tr.firstChild, fn.firstChild);
-                    if (inherited != null) inheritedBox.push(inherited);
+                    if (inherited != null) {
+                      let existingIb = inheritedBox;
+                      if (existingIb != null) {
+                        existingIb.push(inherited);
+                      } else {
+                        let createdIb = new ContractList();
+                        inheritedBox = createdIb;
+                        createdIb.push(inherited);
+                      }
+                    }
                   }
                   tc = tc.next;
                 }
@@ -3829,60 +4048,68 @@ export function validateAndInheritContracts(prog: AstNode): void {
         ann = nxt;
       }
       fn.typeNode = keepHead;
-      let ih = inheritedBox.head;
-      while (ih != null) {
-        let nxtIh = ih.next;
-        appendContractToFn(fn, ih);
-        ih = nxtIh;
+      let ibDone = inheritedBox;
+      if (ibDone != null) {
+        let ih = ibDone.head;
+        while (ih != null) {
+          let nxtIh = ih.next;
+          appendContractToFn(fn, ih);
+          ih = nxtIh;
+        }
       }
     }
     cur = cur.next;
   }
 
   // 3. Static contract inference (preconditions, postconditions, `modifies` frame, entity equations).
-  cur = prog.firstChild;
-  while (cur != null) {
-    if (cur.kind == NodeKind.Fn && cur.right != null && (cur.op & DECL_FLAG_DECLARE) == 0) {
-      let sum = new FnContractSummary(cur.nameView(), cur.fileId, cur.line, cur.col, false);
-      let tc = cur.typeNode;
-      let initFacts: FactEntry? = null;
-      while (tc != null) {
-        if (tc.kind == NodeKind.Contract) {
-          if (tc.op == CONTRACT_REQUIRE) {
-            collectContractStrings(tc, sum.requires);
-            if (tc.intVal == 0 && tc.left != null) initFacts = pushConjunctFacts(tc.left, false, initFacts);
-          } else if (tc.op == CONTRACT_ENSURE) {
-            collectContractStrings(tc, sum.ensures);
+  if (gVerifyMode != VERIFY_MODE_OFF || gEmitContractsJson) {
+    cur = prog.firstChild;
+    while (cur != null) {
+      if (cur.kind == NodeKind.Fn && cur.right != null && (cur.op & DECL_FLAG_DECLARE) == 0) {
+        let sum = new FnContractSummary(cur.nameView(), cur.fileId, cur.line, cur.col, false);
+        let tc = cur.typeNode;
+        let initFacts: FactEntry? = null;
+        while (tc != null) {
+          if (tc.kind == NodeKind.Contract) {
+            if (tc.op == CONTRACT_REQUIRE) {
+              collectContractStrings(tc, sum.requires);
+              if (tc.intVal == 0 && tc.left != null) initFacts = pushConjunctFacts(tc.left, false, initFacts);
+            } else if (tc.op == CONTRACT_ENSURE) {
+              collectContractStrings(tc, sum.ensures);
+            }
           }
+          tc = tc.next;
         }
-        tc = tc.next;
+        let retState = new ReturnCheckState();
+        inferFromStmt(cur.right, cur, prog, initFacts, sum, retState, 0);
+        if (retState.sawReturn && retState.allNonNeg) {
+          sum.inferredEnsures.addUnique(String.fromCString("result >= 0" as usize));
+        }
+        recordSummary(sum);
+      } else if (cur.kind == NodeKind.Entity) {
+        let sum = new FnContractSummary(cur.nameView(), cur.fileId, cur.line, cur.col, true);
+        inferEntityEquationPreconditions(cur, sum);
+        recordSummary(sum);
       }
-      let retState = new ReturnCheckState();
-      inferFromStmt(cur.right, cur, prog, initFacts, sum, retState, 0);
-      if (retState.sawReturn && retState.allNonNeg) {
-        sum.inferredEnsures.addUnique(String.fromCString("result >= 0" as usize));
-      }
-      recordSummary(sum);
-    } else if (cur.kind == NodeKind.Entity) {
-      let sum = new FnContractSummary(cur.nameView(), cur.fileId, cur.line, cur.col, true);
-      inferEntityEquationPreconditions(cur, sum);
-      recordSummary(sum);
+      cur = cur.next;
     }
-    cur = cur.next;
   }
 
   // 4. Call-site static discharge & violation checks + realtime `decreases` checks (skipped when `--verify=off` or program has no contracts in non-strict mode).
   if (gVerifyMode != VERIFY_MODE_OFF) {
+    let reqFnNames = new StrList();
     let runStep4 = gVerifyMode == VERIFY_MODE_STRICT;
-    if (!runStep4) {
-      let sc = prog.firstChild;
-      while (sc != null) {
-        if (sc.kind == NodeKind.Fn && sc.right != null && (sc.op & DECL_FLAG_DECLARE) == 0 && fnHasAnyContractOrVerify(sc)) {
+    let sc = prog.firstChild;
+    while (sc != null) {
+      if (sc.kind == NodeKind.Fn && sc.right != null && (sc.op & DECL_FLAG_DECLARE) == 0) {
+        if (collectSingleExprRequires(sc).head != null) {
+          reqFnNames.addUnique(sc.nameView());
           runStep4 = true;
-          break;
+        } else if (!runStep4 && fnHasAnyContractOrVerify(sc)) {
+          runStep4 = true;
         }
-        sc = sc.next;
       }
+      sc = sc.next;
     }
     if (!runStep4) {
       let sumCheck = gSummariesHead;
@@ -3898,10 +4125,18 @@ export function validateAndInheritContracts(prog: AstNode): void {
       cur = prog.firstChild;
       while (cur != null) {
         if (cur.kind == NodeKind.Fn && cur.right != null && (cur.op & DECL_FLAG_DECLARE) == 0) {
+          if (
+            gVerifyMode != VERIFY_MODE_STRICT &&
+            !fnHasAnyContractOrVerify(cur) &&
+            !stmtCallsAnyFnName(cur.right, reqFnNames, 0)
+          ) {
+            cur = cur.next;
+            continue;
+          }
           let curFnName = cur.nameView();
           gCurrentCheckFnNamePtr = curFnName.data as usize;
           gCurrentCheckFnNameLen = curFnName.len;
-          let env = new CheckEnv(null, null, new Octagon(MAX_OCT_VARS), null);
+          let env = new CheckEnv(null, null, acquireOctagon(), null, acquireEuf());
           let fp = cur.firstChild;
           while (fp != null) {
             if (fp.kind == NodeKind.Param && isFloatTypeNode(fp.typeNode) && fp.nameLen > 0) {
@@ -3927,6 +4162,7 @@ export function validateAndInheritContracts(prog: AstNode): void {
             tc = tc.next;
           }
           checkCallsInStmt(cur.right, cur, prog, env, 0);
+          releaseCheckEnv(env);
 
           if (hasProfileRealtime(cur) && (gVerifyMode == VERIFY_MODE_STRICT || isVerifiedFn(cur))) {
             checkRealtimeLoopsRec(cur.right, 0);

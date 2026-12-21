@@ -7,6 +7,7 @@
 //   [offset -16: flags (i32)]       (bit 0: RC_FLAG_RAW_DTOR, bit 1: RC_FLAG_HAS_DTOR)
 //   [offset -12: payloadCap (i32)]  (payload capacity in bytes for Perceus in-place reuse)
 //   [offset -8:  dtorFn (usize)]    (optional destructor: closure `(usize) => void` or raw `(usize) => i32` if flags & 1)
+import { alloc } from "@modelscript/std/mem/arena";
 import { zeroBytes } from "@modelscript/std/mem/bytes";
 import { Heap } from "@modelscript/std/mem/heap";
 
@@ -110,6 +111,21 @@ function removeCycleTracer(ptr: usize): void {
       return;
     }
   }
+}
+
+function removeCycleAndPurpleLocked(ptr: usize): void {
+  if (ptr == 0) return;
+  acquireRcLock();
+  removeCycleTracer(ptr);
+  if (gPurpleRoots != 0 && gPurpleCount > 0) {
+    let roots = gPurpleRoots as usize*;
+    for (let i: i32 = 0; i < gPurpleCount; i += 1) {
+      if (roots[i] == ptr) {
+        roots[i] = 0;
+      }
+    }
+  }
+  releaseRcLock();
 }
 
 export function rcSetCycleTracer(ptr: usize, tracerFn: usize): void {
@@ -342,13 +358,14 @@ export function rcReuseOrAlloc(oldPtr: usize, bytes: usize, dtorFn: usize): usiz
     let strongPtr = hdr as i32*;
     let weakPtr = (hdr + 4) as i32*;
     let cap = ((hdr + 12) as i32*)[0];
+    let flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
     if (
       atomicLoad<i32>(strongPtr, 0) == 1 &&
       atomicLoad<i32>(weakPtr, 0) == 1 &&
+      (flags & (RC_FLAG_CYCLIC | RC_FLAG_BUFFERED)) == 0 &&
       cap >= 0 &&
       bytes <= (cap as usize)
     ) {
-      let flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
       if ((flags & RC_FLAG_HAS_DTOR) != 0) {
         let oldDtorFn = ((hdr + 16) as usize*)[0];
         if ((flags & RC_FLAG_RAW_DTOR) != 0) {
@@ -409,8 +426,8 @@ export function rcRelease(ptr: usize): void {
   }
   if (cur == 1) {
     let flags = atomicLoad<i32>((hdr + 8) as i32*, 0);
-    if ((flags & RC_FLAG_CYCLIC) != 0) {
-      removeCycleTracer(ptr);
+    if ((flags & (RC_FLAG_CYCLIC | RC_FLAG_BUFFERED)) != 0) {
+      removeCycleAndPurpleLocked(ptr);
     }
     if ((flags & RC_FLAG_HAS_DTOR) != 0) {
       let dtorFn = ((hdr + 16) as usize*)[0];
@@ -509,6 +526,80 @@ export class Weak<T> {
   release(): void {
     if (this.ptr != 0) {
       rcWeakRelease(this.ptr);
+      this.ptr = 0;
+    }
+  }
+}
+
+// Typed reference-counted handle wrapping `rcAlloc`/`rcRetain`/`rcRelease`/`rcStrongCount`/`rcWeakCount`.
+// Payload storage of type `T` lives on the TLSF `Heap` with the 24-byte RC header.
+export class Rc<T> {
+  ptr: usize;
+
+  constructor(value: T) {
+    let raw = rcAlloc(sizeof(T) as usize);
+    if (raw != 0) {
+      let slot = raw as T*;
+      slot[0] = value;
+    }
+    this.ptr = raw;
+  }
+
+  static fromRaw(ptr: usize): Rc<T> {
+    let r = alloc(sizeof(Rc<T>) as usize) as Rc<T>;
+    r.ptr = ptr;
+    return r;
+  }
+
+  get(): T {
+    return (this.ptr as T*)[0];
+  }
+
+  set(value: T): void {
+    if (this.ptr != 0) {
+      let slot = this.ptr as T*;
+      slot[0] = value;
+    }
+  }
+
+  raw(): usize {
+    return this.ptr;
+  }
+
+  retain(): void {
+    if (this.ptr != 0) {
+      rcRetain(this.ptr);
+    }
+  }
+
+  clone(): Rc<T> {
+    if (this.ptr != 0) {
+      rcRetain(this.ptr);
+    }
+    return Rc<T>.fromRaw(this.ptr);
+  }
+
+  // Returns a `Weak<T>` tracking the same RC header (`isAlive()`, `weakCount()`).
+  // For value types `T`, prefer `weak.isAlive()` and `rcWeakUpgrade(rc.raw())` over casting payload address as `T`.
+  downgrade(): Weak<T> {
+    if (this.ptr != 0) {
+      rcWeakRetain(this.ptr);
+    }
+    return new Weak<T>(this.ptr);
+  }
+
+  strongCount(): i32 {
+    return rcStrongCount(this.ptr);
+  }
+
+  weakCount(): i32 {
+    return rcWeakCount(this.ptr);
+  }
+
+  @closes
+  release(): void {
+    if (this.ptr != 0) {
+      rcRelease(this.ptr);
       this.ptr = 0;
     }
   }

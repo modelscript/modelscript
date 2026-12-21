@@ -43,6 +43,10 @@ declare function hostNetUdpSendTo(fd: i32, ptr: usize, len: usize, ip: u32, port
 @alloc(NoRetain)
 declare function hostNetUdpRecvFrom(fd: i32, ptr: usize, len: usize, outIpPtr: usize, outPortPtr: usize): i32;
 
+@external("env", "ms_net_resolve_ipv4")
+@alloc(NoRetain)
+declare function hostNetResolveIpv4(hostPtr: usize, hostLen: i32): i64;
+
 export enum ShutdownHow {
   Read = 1,
   Write = 2,
@@ -118,4 +122,9 @@ export function sendUdpTo(fd: i32, ptr: usize, len: usize, ip: u32, port: i32): 
 // Receives a UDP datagram, optionally writing host-order sender IP/port when non-zero pointers are given.
 export function receiveUdpFrom(fd: i32, ptr: usize, len: usize, outIpPtr: usize, outPortPtr: usize): i32 {
   return hostNetUdpRecvFrom(fd, ptr, len, outIpPtr, outPortPtr);
+}
+
+// Resolves hostname or dotted-quad IPv4 `hostPtr[0..hostLen]`. Returns host-order u32 (`>= 0`) or `-errno`.
+export function resolveIpv4(hostPtr: usize, hostLen: usize): i64 {
+  return hostNetResolveIpv4(hostPtr, hostLen as i32);
 }

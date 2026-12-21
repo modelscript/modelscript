@@ -62,6 +62,10 @@ export function toUpperAscii(text: String): String {
 }
 
 export extend String {
+  static join(parts: Vector<String>, separator: String): String {
+    return joinViews(parts, separator);
+  }
+
   split(separator: String): Vector<String> {
     return split(this, separator);
   }

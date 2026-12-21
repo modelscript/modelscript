@@ -1,0 +1,11 @@
+{
+  "name": "@modelscript/query",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GC-free linear-memory Salsa-2022 incremental query engine and multi-domain workspace index.",
+  "license": "AGPL-3.0-or-later",
+  "exports": {
+    ".": "./src/index.ms",
+    "./*": "./src/*.ms"
+  }
+}

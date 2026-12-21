@@ -2,8 +2,16 @@
 // String namespace barrel (`@modelscript/std/text`).
 export { String } from "./string";
 export { StringBuffer } from "./string-buffer";
-export { ByteBuffer } from "./byte-buffer";
-export { parseF64, parseI32, parseI64 } from "./parse";
+export { ByteBuffer, writeToBuffer } from "./byte-buffer";
+export {
+  latin1Decode,
+  latin1Encode,
+  utf16BeDecode,
+  utf16BeEncode,
+  utf16LeDecode,
+  utf16LeEncode,
+} from "./codec";
+export { parseF64, parseI32, parseI64, parseI64Radix, parseU64, parseU64Radix } from "./parse";
 export {
   Utf8CharIter,
   countCodePoints,

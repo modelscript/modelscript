@@ -116,7 +116,7 @@ function astEqOpt(a: AstNode?, b: AstNode?, depth: i32): bool {
   let k = a.kind;
   if (k == NodeKind.Int) return a.intVal == b.intVal;
   if (k == NodeKind.Bool) return (a.intVal != 0) == (b.intVal != 0);
-  if (k == NodeKind.Float) return a.floatVal == b.floatVal;
+  if (k == NodeKind.Float) return a.getFloatVal() == b.getFloatVal();
   if (k == NodeKind.Ident) return a.nameView().equals(b.nameView());
   if (k == NodeKind.Unary) return a.op == b.op && astEqOpt(a.left, b.left, depth + 1);
   if (k == NodeKind.Binary) {

@@ -42,7 +42,7 @@ import {
   makeTypeView,
   newNode,
 } from "../ir/ast";
-import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
+import { findConcreteDecl, findConcreteMethodDecl, inferExprTypeNodeRef } from "./monomorph";
 
 class UnionMember {
   key: String;
@@ -881,7 +881,7 @@ class UnionsPass {
       return expr;
     }
 
-    let exprTy = inferExprTypeNode(this.prog, this.curFn, expr, 0);
+    let exprTy = inferExprTypeNodeRef(this.prog, this.curFn, expr, 0);
     if (exprTy == null) return expr;
 
     let exprKey = mangleTypeKey(exprTy);
@@ -956,11 +956,10 @@ class UnionsPass {
     if (callee.kind == NodeKind.Member && callee.left != null) {
       let recv = callee.left;
       if (recv.kind == NodeKind.Ident) {
-        let staticFull = joinWithUnderscore(recv.nameView(), callee.nameView());
-        let sFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, staticFull.data as usize, staticFull.len as i32);
+        let sFn = findConcreteMethodDecl(this.prog, recv.nameView(), callee.nameView());
         if (sFn != null) return sFn;
       }
-      let recvTy = inferExprTypeNode(this.prog, this.curFn, recv, 0);
+      let recvTy = inferExprTypeNodeRef(this.prog, this.curFn, recv, 0);
       if (recvTy != null && recvTy.kind == NodeKind.TypeNamed) {
         let baseTy: AstNode? = recvTy;
         if (
@@ -971,8 +970,7 @@ class UnionsPass {
           baseTy = recvTy.firstChild;
         }
         if (baseTy != null && baseTy.kind == NodeKind.TypeNamed && baseTy.firstChild == null) {
-          let mFull = joinWithUnderscore(baseTy.nameView(), callee.nameView());
-          return findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, mFull.data as usize, mFull.len as i32);
+          return findConcreteMethodDecl(this.prog, baseTy.nameView(), callee.nameView());
         }
       }
     }
@@ -1092,7 +1090,7 @@ class UnionsPass {
 
     // 1. Lower `expr is T` when `expr` has union (or nullable union) type.
     if (k == NodeKind.Is && e.left != null && e.typeNode != null) {
-      let lhsTy = inferExprTypeNode(this.prog, this.curFn, e.left, 0);
+      let lhsTy = inferExprTypeNodeRef(this.prog, this.curFn, e.left, 0);
       let uSpec = this.findTargetUnionForTypeNode(lhsTy);
       if (uSpec != null) {
         let isNullable = this.isNullableUnionTypeNode(lhsTy);
@@ -1158,7 +1156,7 @@ class UnionsPass {
 
     // 2. Lower `expr as? T` when `expr` has union (or nullable union) type.
     if (k == NodeKind.Cast && e.op == 1 && e.left != null && e.typeNode != null) {
-      let lhsTy = inferExprTypeNode(this.prog, this.curFn, e.left, 0);
+      let lhsTy = inferExprTypeNodeRef(this.prog, this.curFn, e.left, 0);
       let uSpec = this.findTargetUnionForTypeNode(lhsTy);
       if (uSpec != null) {
         let isNullable = this.isNullableUnionTypeNode(lhsTy);
@@ -1231,7 +1229,7 @@ class UnionsPass {
 
     // 3. Implicit widening in `Assign` RHS.
     if (k == NodeKind.Assign && e.op == TK_EQ && e.left != null && e.right != null) {
-      let lhsTy = inferExprTypeNode(this.prog, this.curFn, e.left, 0);
+      let lhsTy = inferExprTypeNodeRef(this.prog, this.curFn, e.left, 0);
       if (lhsTy != null) {
         e.right = this.widenExprIfNeeded(e.right, lhsTy);
       }
@@ -1354,7 +1352,7 @@ class UnionsPass {
       let nonNullGuardElse = this.nullGuardVarName(s.left, true);
       if (cond != null && cond.left != null && cond.typeNode != null) {
         let condL = cond.left;
-        let lhsTy = inferExprTypeNode(this.prog, this.curFn, condL, 0);
+        let lhsTy = inferExprTypeNodeRef(this.prog, this.curFn, condL, 0);
         let uSpec = this.findTargetUnionForTypeNode(lhsTy);
         if (uSpec != null) {
           let tag = this.findMemberTag(uSpec, mangleTypeKey(cond.typeNode));
@@ -1501,7 +1499,7 @@ class UnionsPass {
           let isNeg = this.isNegatedIsGuard(cur.left);
           if (isCond != null && isCond.left != null && isCond.typeNode != null) {
             let condL = isCond.left;
-            let lhsTy = inferExprTypeNode(this.prog, this.curFn, condL, 0);
+            let lhsTy = inferExprTypeNodeRef(this.prog, this.curFn, condL, 0);
             let uSpec = this.findTargetUnionForTypeNode(lhsTy);
             if (uSpec != null && uSpec.memberCount < 31) {
               let tag = this.findMemberTag(uSpec, mangleTypeKey(isCond.typeNode));
@@ -2399,7 +2397,7 @@ class CompactEnumsPass {
     if (k == NodeKind.Member && e.left != null) {
       let vTag = parseCompactVariantTag(e.nameView());
       if (vTag >= 0) {
-        let baseTy = inferExprTypeNode(this.prog, this.curFn, e.left, 0);
+        let baseTy = inferExprTypeNodeRef(this.prog, this.curFn, e.left, 0);
         let baseName = this.unwrapOptName(baseTy);
         if (baseName.len > 0) {
           let spec = this.findCompact(baseName);

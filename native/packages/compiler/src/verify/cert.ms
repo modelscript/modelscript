@@ -6,7 +6,7 @@
 // provenance or Interval enclosure) and passes it to this small, self-contained
 // checker before trusting a static discharge or erasing a runtime check.
 import { alloc } from "@modelscript/std/mem/arena";
-import { print } from "@modelscript/std/io";
+import { print } from "@modelscript/std/sys/bootstrap/io";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { diagFilePathForId } from "../diag";

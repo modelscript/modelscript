@@ -3,7 +3,7 @@
 // and MIR counted-loop dependence/vectorizability extractor.
 // Ported and adapted from packages/compiler/std/verify/ai-heap-interproc.ms.
 // Zero generics; pure SoA linear-memory structures.
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { MirFunc, MirModule } from "../../ir/mir";
 import { mirAnalyzeFunc } from "../../ir/mir-cfg";
 import {
@@ -80,6 +80,57 @@ function gcdAffine(a: i32, b: i32): i32 {
 }
 
 // Tests whether c1 * i + d1 == c2 * j + d2 has a solution with i, j in [lo, hi] and i != j.
+function hasAffineDependence(
+  c1In: i32,
+  d1In: i32,
+  c2In: i32,
+  d2In: i32,
+  lo: i32,
+  hi: i32,
+  hasFiniteBounds: bool
+): bool {
+  if (hasFiniteBounds) {
+    if (lo > hi || lo == hi) return false;
+  }
+  if (c1In == c2In && d1In == d2In && c1In != 0) return false;
+
+  let rhs = d2In - d1In;
+  if (c1In == 0 && c2In == 0) {
+    return d1In == d2In;
+  }
+
+  let g = gcdAffine(c1In, c2In);
+  if (g > 0 && (rhs % g) != 0) return false;
+
+  if (hasFiniteBounds) {
+    let minC1 = (c1In as i64) * (lo as i64) if c1In >= 0 else (c1In as i64) * (hi as i64);
+    let maxC1 = (c1In as i64) * (hi as i64) if c1In >= 0 else (c1In as i64) * (lo as i64);
+    let negC2 = -(c2In as i64);
+    let minNegC2 = negC2 * (lo as i64) if negC2 >= 0 else negC2 * (hi as i64);
+    let maxNegC2 = negC2 * (hi as i64) if negC2 >= 0 else negC2 * (lo as i64);
+    let rhs64 = rhs as i64;
+    if (rhs64 < minC1 + minNegC2 || rhs64 > maxC1 + maxNegC2) return false;
+
+    if ((hi as i64) - (lo as i64) <= (256 as i64)) {
+      for (let i = lo; i <= hi; i += 1) {
+        let val = (c1In as i64) * (i as i64) + (d1In as i64);
+        if (c2In == 0) {
+          if (val == (d2In as i64)) return true;
+        } else {
+          let num = val - (d2In as i64);
+          let c2_64 = c2In as i64;
+          if ((num % c2_64) == (0 as i64)) {
+            let j64 = num / c2_64;
+            if (j64 >= (lo as i64) && j64 <= (hi as i64) && j64 != (i as i64)) return true;
+          }
+        }
+      }
+      return false;
+    }
+  }
+  return true;
+}
+
 export function analyzeAffineDependence(
   c1In: i32,
   d1In: i32,
@@ -230,20 +281,41 @@ export class MirLoopDepInfo {
     this.elemTy = -1;
     this.vecWidth = 0;
     this.accessCount = 0;
-    this.accessCap = 16;
-    this.accBaseVal = alloc(16 * 4) as i32*;
-    this.accCoeff = alloc(16 * 4) as i32*;
-    this.accOffset = alloc(16 * 4) as i32*;
-    this.accElemSize = alloc(16 * 4) as i32*;
-    this.accIsStore = alloc(16 * 4) as i32*;
-    this.accInstId = alloc(16 * 4) as i32*;
-    this.accTy = alloc(16 * 4) as i32*;
+    this.accessCap = 0;
+    this.accBaseVal = 0 as i32*;
+    this.accCoeff = 0 as i32*;
+    this.accOffset = 0 as i32*;
+    this.accElemSize = 0 as i32*;
+    this.accIsStore = 0 as i32*;
+    this.accInstId = 0 as i32*;
+    this.accTy = 0 as i32*;
+  }
+
+  reset(hdrBlk: i32): void {
+    this.hdrBlk = hdrBlk;
+    this.bodyBlk = -1;
+    this.latchBlk = -1;
+    this.exitBlk = -1;
+    this.preheaderBlk = -1;
+    this.ivSlotOrParam = -1;
+    this.ivIsParam = false;
+    this.ivVal = -1;
+    this.ivInitVal = -1;
+    this.boundVal = -1;
+    this.step = 0;
+    this.isCanonical = false;
+    this.hasCarriedDep = false;
+    this.canParallelize = false;
+    this.canVectorize = false;
+    this.elemTy = -1;
+    this.vecWidth = 0;
+    this.accessCount = 0;
   }
 
   addAccess(baseVal: i32, coeff: i32, off: i32, elemSize: i32, isStore: i32, instId: i32, ty: i32): void {
     let idx = this.accessCount;
     if (idx >= this.accessCap) {
-      let nc = this.accessCap * 2;
+      let nc = (this.accessCap * 2) if this.accessCap > 0 else 16;
       let nb = alloc((nc as usize) * 4) as i32*;
       let ncf = alloc((nc as usize) * 4) as i32*;
       let no = alloc((nc as usize) * 4) as i32*;
@@ -292,6 +364,7 @@ function getConstInt(fn: MirFunc, val: i32, outVal: i32*): bool {
 }
 
 // Extracts affine form `idx = coeff * ivVal + off` into outCoeff[0], outOff[0].
+@alloc(ManualScratch)
 function extractAffineIdx(fn: MirFunc, idxVal: i32, ivVal: i32, outCoeff: i32*, outOff: i32*, depth: i32): bool {
   if (depth > 6 || idxVal < 0 || idxVal >= fn.valCount) return false;
   if (idxVal == ivVal) {
@@ -299,7 +372,7 @@ function extractAffineIdx(fn: MirFunc, idxVal: i32, ivVal: i32, outCoeff: i32*, 
     outOff[0] = 0;
     return true;
   }
-  let cBuf = alloc(4) as i32*;
+  let cBuf = scratchAlloc(4) as i32*;
   if (getConstInt(fn, idxVal, cBuf)) {
     outCoeff[0] = 0;
     outOff[0] = cBuf[0];
@@ -314,10 +387,10 @@ function extractAffineIdx(fn: MirFunc, idxVal: i32, ivVal: i32, outCoeff: i32*, 
   let a0 = fn.argPool[as0];
   let a1 = fn.argPool[as0 + 1];
   if (op == MIR_OP_ADD || op == MIR_OP_SUB) {
-    let lc = alloc(4) as i32*;
-    let lo = alloc(4) as i32*;
-    let rc = alloc(4) as i32*;
-    let ro = alloc(4) as i32*;
+    let lc = scratchAlloc(4) as i32*;
+    let lo = scratchAlloc(4) as i32*;
+    let rc = scratchAlloc(4) as i32*;
+    let ro = scratchAlloc(4) as i32*;
     if (!extractAffineIdx(fn, a0, ivVal, lc, lo, depth + 1)) return false;
     if (!extractAffineIdx(fn, a1, ivVal, rc, ro, depth + 1)) return false;
     if (op == MIR_OP_ADD) {
@@ -330,10 +403,10 @@ function extractAffineIdx(fn: MirFunc, idxVal: i32, ivVal: i32, outCoeff: i32*, 
     return true;
   }
   if (op == MIR_OP_MUL) {
-    let lc = alloc(4) as i32*;
-    let lo = alloc(4) as i32*;
-    let rc = alloc(4) as i32*;
-    let ro = alloc(4) as i32*;
+    let lc = scratchAlloc(4) as i32*;
+    let lo = scratchAlloc(4) as i32*;
+    let rc = scratchAlloc(4) as i32*;
+    let ro = scratchAlloc(4) as i32*;
     if (!extractAffineIdx(fn, a0, ivVal, lc, lo, depth + 1)) return false;
     if (!extractAffineIdx(fn, a1, ivVal, rc, ro, depth + 1)) return false;
     if (lc[0] == 0) {
@@ -349,10 +422,10 @@ function extractAffineIdx(fn: MirFunc, idxVal: i32, ivVal: i32, outCoeff: i32*, 
     return false;
   }
   if (op == MIR_OP_SHL) {
-    let sc = alloc(4) as i32*;
+    let sc = scratchAlloc(4) as i32*;
     if (getConstInt(fn, a1, sc) && sc[0] >= 0 && sc[0] < 31) {
-      let lc = alloc(4) as i32*;
-      let lo = alloc(4) as i32*;
+      let lc = scratchAlloc(4) as i32*;
+      let lo = scratchAlloc(4) as i32*;
       if (!extractAffineIdx(fn, a0, ivVal, lc, lo, depth + 1)) return false;
       let mul = 1 << sc[0];
       outCoeff[0] = lc[0] * mul;
@@ -364,6 +437,7 @@ function extractAffineIdx(fn: MirFunc, idxVal: i32, ivVal: i32, outCoeff: i32*, 
 }
 
 // Extracts affine pointer `ptr = base + (coeff * iv + off) * elemSize`.
+@alloc(ManualScratch)
 function extractAffinePtr(
   fn: MirFunc,
   ptrVal: i32,
@@ -403,7 +477,7 @@ function extractAffinePtr(
       if (oop == MIR_OP_MUL && oac == 2) {
         let m0 = fn.argPool[oas];
         let m1 = fn.argPool[oas + 1];
-        let cBuf = alloc(4) as i32*;
+        let cBuf = scratchAlloc(4) as i32*;
         if (getConstInt(fn, m1, cBuf) && cBuf[0] == defaultElemSz) {
           if (extractAffineIdx(fn, m0, ivVal, outCoeff, outOff, 0)) {
             outBase[0] = a0;
@@ -420,7 +494,7 @@ function extractAffinePtr(
       } else if (oop == MIR_OP_SHL && oac == 2) {
         let s0 = fn.argPool[oas];
         let s1 = fn.argPool[oas + 1];
-        let cBuf = alloc(4) as i32*;
+        let cBuf = scratchAlloc(4) as i32*;
         if (getConstInt(fn, s1, cBuf) && cBuf[0] >= 0 && cBuf[0] < 8 && (1 << cBuf[0]) == defaultElemSz) {
           if (extractAffineIdx(fn, s0, ivVal, outCoeff, outOff, 0)) {
             outBase[0] = a0;
@@ -455,24 +529,25 @@ function areDistinctBases(fn: MirFunc, b1: i32, b2: i32): bool {
   return false;
 }
 
-export function analyzeMirLoopDependence(mod: MirModule, fn: MirFunc, hdrBlk: i32): MirLoopDepInfo {
+@alloc(ManualScratch)
+export function analyzeMirLoopDependenceInto(mod: MirModule, fn: MirFunc, hdrBlk: i32, info: MirLoopDepInfo): void {
   if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
-  let info = new MirLoopDepInfo(hdrBlk);
-  if (hdrBlk < 0 || hdrBlk >= fn.blkCount) return info;
-  if (fn.blkLoopHeader[hdrBlk] != hdrBlk) return info;
-  if (fn.blkTermOp[hdrBlk] != TERM_BR) return info;
+  info.reset(hdrBlk);
+  if (hdrBlk < 0 || hdrBlk >= fn.blkCount) return;
+  if (fn.blkLoopHeader[hdrBlk] != hdrBlk) return;
+  if (fn.blkTermOp[hdrBlk] != TERM_BR) return;
 
   let brCond = fn.blkCondVal[hdrBlk];
-  if (brCond < 0 || brCond >= fn.valCount) return info;
+  if (brCond < 0 || brCond >= fn.valCount) return;
   let condInst = fn.valDefInst[brCond];
-  if (condInst < 0 || (fn.instOp[condInst] as i32) != MIR_OP_ICMP) return info;
+  if (condInst < 0 || (fn.instOp[condInst] as i32) != MIR_OP_ICMP) return;
   let cc = fn.instExtra[condInst];
-  if (cc != MIR_CC_SLT && cc != MIR_CC_ULT) return info;
+  if (cc != MIR_CC_SLT && cc != MIR_CC_ULT) return;
 
   let s0 = fn.blkSucc0[hdrBlk];
   let s1 = fn.blkSucc1[hdrBlk];
-  if (s0 < 0 || s1 < 0) return info;
-  if (fn.blkLoopHeader[s0] != hdrBlk || fn.blkLoopHeader[s1] == hdrBlk) return info;
+  if (s0 < 0 || s1 < 0) return;
+  if (fn.blkLoopHeader[s0] != hdrBlk || fn.blkLoopHeader[s1] == hdrBlk) return;
 
   let bodyBlk = s0;
   let exitBlk = s1;
@@ -489,42 +564,43 @@ export function analyzeMirLoopDependence(mod: MirModule, fn: MirFunc, hdrBlk: i3
       latchBlk = nxt;
     }
   }
-  if (latchBlk < 0) return info;
+  if (latchBlk < 0) return;
   info.latchBlk = latchBlk;
 
   // Require exactly 2 predecessors to hdr (preheader + latch).
   let pStart = fn.blkPredStart[hdrBlk];
   let pCount = fn.blkPredCount[hdrBlk];
-  if (pCount != 2) return info;
+  if (pCount != 2) return;
   let pr0 = fn.preds[pStart];
   let pr1 = fn.preds[pStart + 1];
   let preBlk = -1;
   if (pr0 == latchBlk && pr1 != latchBlk) preBlk = pr1;
   else if (pr1 == latchBlk && pr0 != latchBlk) preBlk = pr0;
-  else return info;
+  else return;
   info.preheaderBlk = preBlk;
 
   // Identify induction variable (SSA block-param form preferred, or stack.slot form).
   let ivCmpLhs = fn.argPool[fn.instArgStart[condInst]];
   let boundVal = fn.argPool[fn.instArgStart[condInst] + 1];
-  if (ivCmpLhs < 0 || boundVal < 0) return info;
+  if (ivCmpLhs < 0 || boundVal < 0) return;
   info.boundVal = boundVal;
   info.ivVal = ivCmpLhs;
 
   // Bound must be defined outside the loop.
   let boundDefBlk = fn.valDefBlock[boundVal];
-  if (boundDefBlk == hdrBlk || boundDefBlk == bodyBlk || boundDefBlk == latchBlk) return info;
+  if (boundDefBlk == hdrBlk || boundDefBlk == bodyBlk || boundDefBlk == latchBlk) return;
 
-  let cBuf = alloc(4) as i32*;
+  let scMark = scratchMark();
+  let cBuf = scratchAlloc(4) as i32*;
   let hdrParamCount = fn.blkParamCount[hdrBlk];
   let hdrParamStart = fn.blkParamStart[hdrBlk];
 
   // Case A: SSA block-param IV (post-mem2reg).
   if (hdrParamCount >= 1 && fn.argPool[hdrParamStart] == ivCmpLhs) {
-    if (fn.blkArg0Count[latchBlk] != hdrParamCount) return info;
+    if (fn.blkArg0Count[latchBlk] != hdrParamCount) { scratchReset(scMark); return; }
     let ivNext = fn.argPool[fn.blkArg0Start[latchBlk]];
     let ni = fn.valDefInst[ivNext];
-    if (ni < 0 || (fn.instOp[ni] as i32) != MIR_OP_ADD) return info;
+    if (ni < 0 || (fn.instOp[ni] as i32) != MIR_OP_ADD) { scratchReset(scMark); return; }
     let n0 = fn.argPool[fn.instArgStart[ni]];
     let n1 = fn.argPool[fn.instArgStart[ni] + 1];
     if (n0 == ivCmpLhs && getConstInt(fn, n1, cBuf) && cBuf[0] > 0) {
@@ -532,7 +608,8 @@ export function analyzeMirLoopDependence(mod: MirModule, fn: MirFunc, hdrBlk: i3
     } else if (n1 == ivCmpLhs && getConstInt(fn, n0, cBuf) && cBuf[0] > 0) {
       info.step = cBuf[0];
     } else {
-      return info;
+      scratchReset(scMark);
+      return;
     }
     info.ivIsParam = true;
     info.ivSlotOrParam = 0;
@@ -546,9 +623,9 @@ export function analyzeMirLoopDependence(mod: MirModule, fn: MirFunc, hdrBlk: i3
   } else {
     // Case B: stack.slot IV
     let di = fn.valDefInst[ivCmpLhs];
-    if (di < 0 || (fn.instOp[di] as i32) != MIR_OP_STACK_LOAD) return info;
+    if (di < 0 || (fn.instOp[di] as i32) != MIR_OP_STACK_LOAD) { scratchReset(scMark); return; }
     let slot = fn.argPool[fn.instArgStart[di]];
-    if (slot < 0) return info;
+    if (slot < 0) { scratchReset(scMark); return; }
     let stepFound = 0;
     let scanBlk = latchBlk;
     let li = fn.blkFirstInst[scanBlk];
@@ -565,7 +642,7 @@ export function analyzeMirLoopDependence(mod: MirModule, fn: MirFunc, hdrBlk: i3
       }
       li = fn.instNext[li];
     }
-    if (stepFound <= 0) return info;
+    if (stepFound <= 0) { scratchReset(scMark); return; }
     info.ivIsParam = false;
     info.ivSlotOrParam = slot;
     info.step = stepFound;
@@ -575,10 +652,10 @@ export function analyzeMirLoopDependence(mod: MirModule, fn: MirFunc, hdrBlk: i3
   // Scan body (+ latch if separate) for disallowed ops and affine memory accesses.
   let hasUnsafe = false;
   let hasUnknownStore = false;
-  let baseBuf = alloc(4) as i32*;
-  let coeffBuf = alloc(4) as i32*;
-  let offBuf = alloc(4) as i32*;
-  let eszBuf = alloc(4) as i32*;
+  let baseBuf = scratchAlloc(4) as i32*;
+  let coeffBuf = scratchAlloc(4) as i32*;
+  let offBuf = scratchAlloc(4) as i32*;
+  let eszBuf = scratchAlloc(4) as i32*;
   let vecElemTy = -1;
   let unitStrideAll = true;
   let hasAnyMem = false;
@@ -631,12 +708,13 @@ export function analyzeMirLoopDependence(mod: MirModule, fn: MirFunc, hdrBlk: i3
 
   if (hasUnsafe || hasUnknownStore) {
     info.hasCarriedDep = true;
-    return info;
+    scratchReset(scMark);
+    return;
   }
 
   // Pairwise dependence checks (store-vs-store, store-vs-load)
-  let initBuf = alloc(4) as i32*;
-  let bndBuf = alloc(4) as i32*;
+  let initBuf = scratchAlloc(4) as i32*;
+  let bndBuf = scratchAlloc(4) as i32*;
   let hasFin = false;
   let lo = 0;
   let hi = 0;
@@ -657,12 +735,13 @@ export function analyzeMirLoopDependence(mod: MirModule, fn: MirFunc, hdrBlk: i3
         info.hasCarriedDep = true;
         break;
       }
-      let dr = analyzeAffineDependence(
-        info.accCoeff[i], info.accOffset[i],
-        info.accCoeff[j], info.accOffset[j],
-        lo, hi, hasFin
-      );
-      if (dr.dependent) {
+      if (
+        hasAffineDependence(
+          info.accCoeff[i], info.accOffset[i],
+          info.accCoeff[j], info.accOffset[j],
+          lo, hi, hasFin
+        )
+      ) {
         info.hasCarriedDep = true;
         break;
       }
@@ -676,5 +755,12 @@ export function analyzeMirLoopDependence(mod: MirModule, fn: MirFunc, hdrBlk: i3
     info.vecWidth = 2 if vecElemTy == TY_MIR_F64 else 4;
     info.canVectorize = true;
   }
+  scratchReset(scMark);
+}
+
+@alloc(ManualScratch)
+export function analyzeMirLoopDependence(mod: MirModule, fn: MirFunc, hdrBlk: i32): MirLoopDepInfo {
+  let info = new MirLoopDepInfo(hdrBlk);
+  analyzeMirLoopDependenceInto(mod, fn, hdrBlk, info);
   return info;
 }

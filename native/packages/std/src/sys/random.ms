@@ -2,7 +2,7 @@
 // Random numbers (`@modelscript/std/sys/random`): OS entropy and a fast seedable xorshift64* generator.
 import { alloc } from "@modelscript/std/mem/arena";
 import { Error } from "@modelscript/std/core/error";
-import { fillRandomBytes } from "@modelscript/std/sys/pal/wasi-random";
+import { fillRandomBytes } from "@modelscript/std/sys/pal/random";
 
 export function fillSecureBytes(ptr: usize, len: usize): void throws Error {
   let n = fillRandomBytes(ptr, len);

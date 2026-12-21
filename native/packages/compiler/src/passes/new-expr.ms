@@ -38,7 +38,7 @@ import {
   ALLOC_TIER_STACK_BUF_A,
   ALLOC_TIER_STACK_BUF_B,
 } from "./alloc-analysis";
-import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
+import { findConcreteDecl, inferExprTypeNodeRef } from "./monomorph";
 import { findTypeCleanupFn } from "./resources";
 
 function stripModPrefixView(sv: String): String {
@@ -402,8 +402,8 @@ class NewExprPass {
         n.fileId,
         line,
         col,
-        n.endLine,
-        n.endCol,
+        n.getEndLine(),
+        n.getEndCol(),
         errMsg
       );
     }
@@ -754,8 +754,8 @@ class NewExprPass {
             prop.fileId,
             prop.line,
             prop.col,
-            prop.endLine,
-            prop.endCol,
+            prop.getEndLine(),
+            prop.getEndCol(),
             errMsg
           );
           return;
@@ -882,7 +882,7 @@ class NewExprPass {
         let lhs = n.left;
         let rhs = n.right;
         if (lhs != null && rhs != null) {
-          let lhsTy = inferExprTypeNode(this.prog, curFn, lhs, 0);
+          let lhsTy = inferExprTypeNodeRef(this.prog, curFn, lhs, 0);
           if (lhsTy != null) this.tryLowerCollectionLit(curFn, rhs, lhsTy, depth + 1);
         }
         break;
@@ -907,7 +907,7 @@ class NewExprPass {
         let ty = n.typeNode;
         if (ty != null && ty.nameLen > 0) {
           let ctorSuffix: String = "_constructor";
-          let ctorName = joinName(ty.nameView(), ctorSuffix);
+          let ctorName = n.extView() if n.extLen > 0 else joinName(ty.nameView(), ctorSuffix);
           let ctorFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, ctorName.data as usize, ctorName.len as i32);
           if (ctorFn != null) {
             let arg = n.firstChild;
@@ -1065,7 +1065,7 @@ class NewExprPass {
     }
 
     let ctorSuffix: String = "_constructor";
-    let ctorName = joinName(ty.nameView(), ctorSuffix);
+    let ctorName = n.extView() if n.extLen > 0 else joinName(ty.nameView(), ctorSuffix);
     let ctorFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, ctorName.data as usize, ctorName.len as i32);
 
     if (ctorFn == null) {
@@ -1074,7 +1074,7 @@ class NewExprPass {
         b.writeString("class '" as u8*);
         b.writeBytes(ty.namePtr as u8*, ty.nameLen);
         b.writeString("' has no constructor, cannot pass arguments to 'new'" as u8*);
-        diagErrorAtFileIdSpan(n.fileId, line, col, n.endLine, n.endCol, b.toView());
+        diagErrorAtFileIdSpan(n.fileId, line, col, n.getEndLine(), n.getEndCol(), b.toView());
       }
       n.kind = NodeKind.Cast;
       n.op = 0;
@@ -1133,7 +1133,7 @@ class NewExprPass {
     let line = n.line;
     let col = n.col;
     let allocTy = n.extra;
-    let objTy = inferExprTypeNode(this.prog, curFn, objExpr, 0);
+    let objTy = inferExprTypeNodeRef(this.prog, curFn, objExpr, 0);
 
     let tmp = this.freshTmpName();
     let letNode = makeLetView(tmp, objExpr, line, col);

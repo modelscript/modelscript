@@ -17,7 +17,7 @@ import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind } from "../ir/ast";
 import { diagErrorAtFileId } from "../diag";
 import { TK_STAR } from "../parse/tokens";
-import { inferExprTypeNode } from "./monomorph";
+import { inferExprTypeNodeRef } from "./monomorph";
 
 // Effect / capability lattice bitmask (shared positions for required constraints and observed effects).
 export const EFF_NONE: i32 = 0;
@@ -407,7 +407,7 @@ class EffectChecker {
 
   private inferTypeNodeForExpr(curFn: AstNode?, expr: AstNode?): AstNode? {
     if (expr == null) return null;
-    let inferred = unwrapEffectTypeNode(inferExprTypeNode(this.prog, curFn, expr, 0));
+    let inferred = unwrapEffectTypeNode(inferExprTypeNodeRef(this.prog, curFn, expr, 0));
     if (inferred != null && inferred.kind == NodeKind.TypeNamed && inferred.nameLen > 0) {
       return inferred;
     }

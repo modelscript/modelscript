@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
-import { alloc } from "@modelscript/std/mem/arena";
+import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
 import { TK_IN } from "../parse/tokens";
 import { LEX_IDENT, LEX_STR } from "../parse/lexer";
@@ -63,8 +63,7 @@ function splitTrailingSpacedQty(expr: AstNode?, outBox: ExprBox): AstNode? {
     if (unitStr == null) return null;
     valNode.next = null;
     let idn = newNode(NodeKind.Ident, unitStr.line, unitStr.col);
-    idn.endLine = unitStr.endLine;
-    idn.endCol = unitStr.endCol;
+    idn.endSpan = unitStr.endSpan;
     idn.namePtr = unitStr.namePtr;
     idn.nameLen = unitStr.nameLen;
     outBox.node = valNode;
@@ -93,6 +92,7 @@ function splitTrailingSpacedQty(expr: AstNode?, outBox: ExprBox): AstNode? {
   return null;
 }
 
+@alloc(ManualScratch)
 function appendGraphQueryClause(qNode: AstNode, expr: AstNode?, hasOuterIn: bool): AstNode? {
   if (expr == null) return null;
   if (expr.kind == NodeKind.Binary && expr.op == TK_IN) {
@@ -106,10 +106,12 @@ function appendGraphQueryClause(qNode: AstNode, expr: AstNode?, hasOuterIn: bool
   if (hasOuterIn && expr.kind == NodeKind.Binary && expr.op == TK_IN) {
     let rn = expr.right;
     if (rn != null) {
-      let rhsBox = alloc(sizeof(ExprBox)) as ExprBox;
+      let scMark = scratchMark();
+      let rhsBox = scratchAlloc(sizeof(ExprBox)) as ExprBox;
       rhsBox.node = null;
       detachedId = splitTrailingSpacedQty(rn, rhsBox);
       if (detachedId != null) expr.right = rhsBox.node;
+      scratchReset(scMark);
     }
   }
   let cl = newNode(NodeKind.Prop, 1, 1);
@@ -137,12 +139,14 @@ function makeMsxCall3(fnPtr: usize, fnLen: i32, a: AstNode?, b: AstNode?, c: Ast
 
 
 export extend CstLoweringContext {
+  @alloc(ManualScratch)
   lowerCompClauseCst(compId: i32): AstNode {
     let cv = this.children(compId);
     // [ expr, ("for", ident, "in", bin_expr)+, ("if", bin_expr)? ]
     let exprNode: AstNode? = this.lowerExprCst(cv.items[0]) if cv.count >= 1 else null;
-    let varIds = alloc(64 * 4) as i32*;
-    let iterIds = alloc(64 * 4) as i32*;
+    let scMark = scratchMark();
+    let varIds = scratchAlloc(64 * 4) as i32*;
+    let iterIds = scratchAlloc(64 * 4) as i32*;
     let clauseCount = 0;
     let filterId = -1;
     let i = 1;
@@ -162,6 +166,7 @@ export extend CstLoweringContext {
       }
     }
     if (clauseCount == 0) {
+      scratchReset(scMark);
       let cn = newNode(NodeKind.Comp, 1, 1);
       this.setNodeSpan(cn, compId);
       cn.left = exprNode;
@@ -183,6 +188,7 @@ export extend CstLoweringContext {
       curBody = cn;
       ci -= 1;
     }
+    scratchReset(scMark);
     if (curBody != null) return curBody;
     return newNode(NodeKind.Comp, 1, 1);
   }
@@ -284,7 +290,7 @@ export extend CstLoweringContext {
           let pn = newNode(NodeKind.Prop, 1, 1);
           this.setNodeSpan(pn, cid);
           if (this.node(kId).kind == LEX_STR) {
-            let lenOut = alloc(4) as i32*;
+            let lenOut = (this.lcBuf + 20) as i32*;
             pn.namePtr = this.unquote(kId, lenOut);
             pn.nameLen = lenOut[0];
           } else {
@@ -331,7 +337,7 @@ export extend CstLoweringContext {
         if (av.count >= 1 && propCount < 128) {
           let valExpr: AstNode? = null;
           if (av.count >= 3 && this.node(av.items[2]).kind == LEX_STR) {
-            let lenOut = alloc(4) as i32*;
+            let lenOut = (this.lcBuf + 20) as i32*;
             let sn = newNode(NodeKind.Str, 1, 1);
             sn.namePtr = this.unquote(av.items[2], lenOut);
             sn.nameLen = lenOut[0];
@@ -360,7 +366,7 @@ export extend CstLoweringContext {
         } else if (chv.count >= 3 && this.node(chv.items[1]).kind == CST_R_EXPR) {
           cNode = this.lowerExprCst(chv.items[1]);
         } else if (chv.count == 1 && this.node(chv.items[0]).kind == LEX_STR) {
-          let lenOut = alloc(4) as i32*;
+          let lenOut = (this.lcBuf + 20) as i32*;
           let sn = newNode(NodeKind.Str, 1, 1);
           sn.namePtr = this.unquote(chv.items[0], lenOut);
           sn.nameLen = lenOut[0];

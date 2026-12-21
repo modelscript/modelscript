@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { alloc } from "./arena";
+import { s0Alloc } from "./arena";
 import { classifyGeneratedKeyword } from "../../packages/compiler/gen/stage0-grammar";
 
 // Token kinds
@@ -96,6 +96,7 @@ export const TK_TMPL_TAIL: i32 = 89; // }...`
 
 export const TOK_SIZE: i32 = 48;
 
+@reference
 export struct Token {
   kind: i32;
   ptr: usize;
@@ -107,6 +108,7 @@ export struct Token {
   intVal64: i64;
 }
 
+@reference
 export struct TokenStream {
   tokensPtr: usize;
   count: i32;
@@ -139,13 +141,13 @@ function classifyIdent(ptr: usize, len: i32): i32 {
 
 export function tokenize(srcPtr: usize, srcLen: i32): usize {
   let maxTokens = (srcLen + 2);
-  let tokensPtr = alloc(maxTokens * TOK_SIZE);
+  let tokensPtr = s0Alloc(maxTokens * TOK_SIZE);
   let count = 0;
 
   let i = 0;
   let line = 1;
   let col = 1;
-  let tmplStack = alloc(64); // up to 16 nested template strings
+  let tmplStack = s0Alloc(64); // up to 16 nested template strings
   let tmplTop: i32 = 0;
 
   while (i < srcLen) {
@@ -268,7 +270,7 @@ export function tokenize(srcPtr: usize, srcLen: i32): usize {
             }
             let k = 0;
             while (k < expVal) {
-              fval = (expNeg ? (fval * 0.1) : (fval * 10.0));
+              fval = ((fval * 0.1) if expNeg else (fval * 10.0));
               k += 1;
             }
           }
@@ -351,7 +353,7 @@ export function tokenize(srcPtr: usize, srcLen: i32): usize {
       tok.kind = TK_STR;
       let rawLen = i - start;
       if (hasEsc) {
-        let decPtr = alloc(rawLen + 1);
+        let decPtr = s0Alloc(rawLen + 1);
         let ri = 0;
         let wi = 0;
         while (ri < rawLen) {
@@ -420,7 +422,7 @@ export function tokenize(srcPtr: usize, srcLen: i32): usize {
       let outPtr = srcPtr + (start as usize);
       let outLen = rawLen;
       if (hasEsc) {
-        let decPtr = alloc(rawLen + 1);
+        let decPtr = s0Alloc(rawLen + 1);
         let ri = 0;
         let wi = 0;
         while (ri < rawLen) {
@@ -479,7 +481,7 @@ export function tokenize(srcPtr: usize, srcLen: i32): usize {
     }
 
     // Multi-char and single-char operators / punctuation
-    let c2 = (i + 1 < srcLen ? (load<u8>(srcPtr + ((i + 1) as usize)) as i32) : 0);
+    let c2 = ((load<u8>(srcPtr + ((i + 1) as usize)) as i32) if i + 1 < srcLen else 0);
     tok.ptr = srcPtr + (i as usize);
     tok.len = 1;
 
@@ -560,7 +562,7 @@ export function tokenize(srcPtr: usize, srcLen: i32): usize {
   eofTok.col = col;
   count += 1;
 
-  let streamPtr = alloc(sizeof(TokenStream));
+  let streamPtr = s0Alloc(sizeof(TokenStream));
   let stream = changetype<TokenStream>(streamPtr);
   stream.tokensPtr = tokensPtr;
   stream.count = count;

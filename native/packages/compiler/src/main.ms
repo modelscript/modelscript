@@ -4,9 +4,9 @@
 //   msc <input.ms> [-o <out.wasm>]   Compile to WebAssembly
 //   msc check <input.ms>             Parse, elaborate, and typecheck without codegen
 import { alloc, arenaAllocatedBytes, arenaInit, scratchAllocatedBytes } from "@modelscript/std/mem/arena";
-import { writeFile } from "@modelscript/std/fs";
-import { print, printError } from "@modelscript/std/io";
-import { argumentCount, getArgument } from "@modelscript/std/sys";
+import { writeFile } from "@modelscript/std/sys/bootstrap/fs";
+import { print, printError } from "@modelscript/std/sys/bootstrap/io";
+import { argumentCount, getArgument } from "@modelscript/std/sys/bootstrap/sys";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { emitC23Header, setC23EmitDebugLines, setC23StaticMemPages } from "./emit/c23-header";
@@ -40,6 +40,7 @@ import { canonicalizeUnionTypesInProgram } from "./ir/visit";
 import { expandMacros } from "./passes/macros";
 import { deferLowerProgram } from "./passes/defer";
 import { monomorphProgram } from "./passes/monomorph";
+import { resolveOverloadsPhase2 } from "./passes/overloads";
 import { lowerScalarOptionals } from "./passes/scalar-opt";
 import { checkEffects } from "./passes/effects";
 import {
@@ -95,7 +96,7 @@ import {
 import { emitCertsJson, getEmitCertsJson, setEmitCertsJson } from "./verify/cert";
 import { emitProofLockJson, getEmitProofLock, setEmitProofLock, verifyProofLockFile } from "./verify/proof-lock";
 import { emitSafetyAuditReport, getAuditSafety, setAuditSafety } from "./passes/audit-safety";
-import { lowerHirToMir } from "./passes/hir-to-mir";
+import { lowerHirToMir, setEmitMirLocs } from "./passes/hir-to-mir";
 import { verifyMir } from "./ir/mir-verify";
 import { printMir } from "./ir/mir-print";
 import { mirStructuralEqual, parseMir } from "./ir/mir-parse";
@@ -121,12 +122,37 @@ function parsePositiveI32(sv: String): i32 {
   return acc;
 }
 
+let gAllocPhasesEnabled: bool = false;
+let gLastPhaseArena: u64 = 0 as u64;
+let gLastPhaseScratch: u64 = 0 as u64;
+
+function recordAllocPhase(label: u8*): void {
+  if (!gAllocPhasesEnabled) return;
+  let curA = (arenaAllocatedBytes() as u32) as u64;
+  let curS = (scratchAllocatedBytes() as u32) as u64;
+  let dA = (curA - gLastPhaseArena) if curA >= gLastPhaseArena else (0 as u64);
+  let dS = (curS - gLastPhaseScratch) if curS >= gLastPhaseScratch else (0 as u64);
+  gLastPhaseArena = curA;
+  gLastPhaseScratch = curS;
+  let b = new ByteBuffer(128);
+  b.writeString("phase " as u8*);
+  b.writeString(label);
+  b.writeString(": +arena=" as u8*);
+  b.writeDecimalU64(dA);
+  b.writeString("B (tot=" as u8*);
+  b.writeDecimalU64(curA);
+  b.writeString("B) +scratch=" as u8*);
+  b.writeDecimalU64(dS);
+  b.writeString("B\n" as u8*);
+  printError(b.data as usize, b.len);
+}
+
 function printAllocStatsSummary(): void {
   let b = new ByteBuffer(128);
   b.writeString("alloc-stats: arena=" as u8*);
-  b.writeDecimalI32(arenaAllocatedBytes() as i32);
+  b.writeDecimalU64((arenaAllocatedBytes() as u32) as u64);
   b.writeString("B scratch=" as u8*);
-  b.writeDecimalI32(scratchAllocatedBytes() as i32);
+  b.writeDecimalU64((scratchAllocatedBytes() as u32) as u64);
   b.writeString("B\n" as u8*);
   printError(b.data as usize, b.len);
 }
@@ -251,6 +277,11 @@ export function main(): i32 {
       }
       case "--alloc-stats": {
         setAllocStats(true);
+        break;
+      }
+      case "--alloc-phases": {
+        setAllocStats(true);
+        gAllocPhasesEnabled = true;
         break;
       }
       case "--warn-redundant-stack-guard": {
@@ -542,14 +573,19 @@ export function main(): i32 {
     setLeanEntryPath(inPath.data as usize, inPath.len);
   }
 
+  gLastPhaseArena = (arenaAllocatedBytes() as u32) as u64;
+  gLastPhaseScratch = (scratchAllocatedBytes() as u32) as u64;
   let prog = loadEntryProgram(inPath);
+  recordAllocPhase("loadEntryProgram" as u8*);
   if (prog == null) {
     diagFlushStructured();
     return 2;
   }
   if (warnEnabled) runLintWarnings(prog);
   expandMacros(prog);
+  recordAllocPhase("expandMacros" as u8*);
   elaborateProgram(prog);
+  recordAllocPhase("elaborateProgram" as u8*);
   // Pre-monomorph union canonicalization: flatten nested `__union`, sort members
   // lexicographically, and deduplicate (keeping node name `"__union"`) so generic
   // containers like `Box<A | B>` / `Box<B | A>` and virtual method overrides over
@@ -557,18 +593,26 @@ export function main(): i32 {
   // can still inspect union error types in `throws A | B` clauses.
   canonicalizeUnionTypesInProgram(prog);
   monomorphProgram(prog);
+  recordAllocPhase("monomorphProgram" as u8*);
   // Re-canonicalize any union types produced by monomorph substitution (e.g. `T | i32` -> `u32 | i32`).
   canonicalizeUnionTypesInProgram(prog);
+  // Phase 2 overload resolution: resolve calls inside newly-monomorphized generic functions
+  // and validate newly-hoisted methods on monomorphized generic structs/classes.
+  resolveOverloadsPhase2(prog);
+  recordAllocPhase("resolveOverloads2" as u8*);
   lowerScalarOptionals(prog);
   checkEffects(prog);
+  recordAllocPhase("effects" as u8*);
   if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
   analyzeAndLowerAllocations(prog);
+  recordAllocPhase("allocAnalysis" as u8*);
   if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
   verifyAllocPlacement(prog);
   if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
   checkThreadSafety(prog);
   if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
   lowerNewExprs(prog);
+  recordAllocPhase("lowerNewExprs" as u8*);
   // Pass order: `lowerVirtualDispatch` MUST precede `lowerThrows` because `passes/throws.ms`
   // suppresses unhandled-throws diagnostics inside `*__vdispatch_*` wrappers (`isVdispatchName`)
   // and wraps non-throwing subclass overrides into `__ErrRet__<T>__<E>`.
@@ -576,18 +620,25 @@ export function main(): i32 {
   // `isErrorTypeCompatible` on `throws A | B` and synthesizes `__union` error types for
   // multi-error `try { ... } catch` blocks (`scanTryBlockErrType`).
   lowerVirtualDispatch(prog);
+  recordAllocPhase("lowerVirtualDispatch" as u8*);
   if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
   lowerThrows(prog);
+  recordAllocPhase("lowerThrows" as u8*);
   lowerUnions(prog);
+  recordAllocPhase("lowerUnions" as u8*);
   lowerInterfaceValues(prog);
+  recordAllocPhase("lowerInterfaceValues" as u8*);
   lowerValueStructs(prog);
+  recordAllocPhase("lowerValueStructs" as u8*);
   lowerRaii(prog);
   deferLowerProgram(prog);
   inlineAnnotatedFunctions(prog);
+  recordAllocPhase("raii+defer+inline" as u8*);
   if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
   // Type-check full unoptimized, unpruned AST before opt & DCE so dead branches
   // and uncalled functions are checked without clobbering owner metadata.
   checkProgramPreOpt(prog);
+  recordAllocPhase("checkPreOpt" as u8*);
   if (checkErrorCount() > 0 || diagErrorCount() > 0) { diagFlushStructured(); return 2; }
   if (checkOnly) {
     if (checkProofLockPath.len > 0 && !verifyProofLockFile(prog, checkProofLockPath)) {
@@ -628,12 +679,14 @@ export function main(): i32 {
   }
   snapshotBeforeOpt(prog);
   optimizeProgram(prog);
+  recordAllocPhase("optimizeProgram" as u8*);
   verifyAfterOpt(prog);
   if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
   pruneUnusedExterns(prog);
   verifyPostOptProgram(prog);
   if (diagErrorCount() > 0) { diagFlushStructured(); return 2; }
   let checkCtx = checkProgram(prog);
+  recordAllocPhase("checkProgram" as u8*);
   if (checkErrorCount() > 0 || diagErrorCount() > 0) { diagFlushStructured(); return 2; }
 
   if (
@@ -652,9 +705,12 @@ export function main(): i32 {
     if (emitC23Mode || emitWgslMode || emitSpirvMode) {
       setWasmGcNative(false);
     }
+    setEmitMirLocs(getEmitWasmNames() || emitMirMode || verifyMirRoundtripMode || emitC23Mode);
     let mirMod = lowerHirToMir(prog, checkCtx);
+    recordAllocPhase("lowerHirToMir" as u8*);
     let mirErrBuf = new ByteBuffer(256);
     let mirErrs = verifyMir(mirMod, mirErrBuf);
+    recordAllocPhase("verifyMir" as u8*);
     if (mirErrs > 0) {
       if (mirErrBuf.len > 0) {
         mirErrBuf.writeByte(0);
@@ -668,6 +724,7 @@ export function main(): i32 {
       let doMirVerifyOpt = getVerifyOpt();
       let mirSnap = snapshotMirBeforeOpt(mirMod) if doMirVerifyOpt else new MirOptSnapshot(0);
       let optRc = optimizeMir(mirMod, optMirLevel, verifyMirOptMode || verifyMirMode, optErr);
+      recordAllocPhase("optimizeMir" as u8*);
       if (optRc != 0) {
         optErr.writeByte(0);
         diagError(optErr.data as u8*);
@@ -745,6 +802,7 @@ export function main(): i32 {
           emitC23Mir(mirMod) if emitC23Mode else emitWasmMir(mirMod)
         )
       );
+      recordAllocPhase("emitWasmMir" as u8*);
       let wrMirOut = writeFile(outPath.data as usize, outPath.len, mirOutBuf.data as usize, mirOutBuf.len);
       if (wrMirOut < 0) {
         diagError("failed to write MIR backend output file");

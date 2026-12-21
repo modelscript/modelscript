@@ -46,6 +46,7 @@ import {
   TK_STAR,
 } from "../parse/tokens";
 import { Elaborator, cloneAstSubstIdent } from "./util";
+import { joinGenericImplMethodName } from "../ir/names";
 
 export class EnumVariantInfo {
   namePtr: usize;
@@ -449,6 +450,51 @@ export function hasFnByName(prog: AstNode, name: String): bool {
   return false;
 }
 
+export function findMethodFnByName(prog: AstNode, cls: String, m: String): AstNode? {
+  let clsLen = cls.len as i32;
+  let mLen = m.len as i32;
+  let total = clsLen + 1 + mLen;
+  let cur = prog.firstChild;
+  while (cur != null) {
+    if (
+      cur.kind == NodeKind.Fn &&
+      cur.nameLen == total &&
+      (cur.namePtr as u8*)[clsLen] == 95u8 &&
+      bytesSliceEqual(cur.namePtr, clsLen, cls.data as usize, clsLen) &&
+      bytesSliceEqual(cur.namePtr + ((clsLen + 1) as usize), mLen, m.data as usize, mLen)
+    ) {
+      return cur;
+    }
+    cur = cur.next;
+  }
+  return null;
+}
+
+export function hasMethodFnByName(prog: AstNode, cls: String, m: String): bool {
+  return findMethodFnByName(prog, cls, m) != null;
+}
+
+export function findAccessorFnByName(prog: AstNode, cls: String, isSetter: bool, m: String): AstNode? {
+  let clsLen = cls.len as i32;
+  let mLen = m.len as i32;
+  let total = clsLen + 6 + mLen;
+  let tag = "__set_" as usize if isSetter else "__get_" as usize;
+  let cur = prog.firstChild;
+  while (cur != null) {
+    if (
+      cur.kind == NodeKind.Fn &&
+      cur.nameLen == total &&
+      bytesSliceEqual(cur.namePtr, clsLen, cls.data as usize, clsLen) &&
+      bytesSliceEqual(cur.namePtr + (clsLen as usize), 6, tag, 6) &&
+      bytesSliceEqual(cur.namePtr + ((clsLen + 6) as usize), mLen, m.data as usize, mLen)
+    ) {
+      return cur;
+    }
+    cur = cur.next;
+  }
+  return null;
+}
+
 export function makeTempName(prefix0: i32, prefix1: i32, idx: i32): String {
   let b = alloc(16);
   (b as u8*)[0] = '_' as u8;
@@ -635,7 +681,7 @@ function declHasMethodOrDerive(
   methodName: String,
   deriveName: String
 ): bool {
-  if (hasFnByName(prog, joinMethodName(typeName, methodName))) return true;
+  if (hasMethodFnByName(prog, typeName, methodName)) return true;
   let cur: AstNode? = decl;
   let hops = 0;
   while (cur != null && hops < 16) {
@@ -765,7 +811,7 @@ function deriveMakeMixHashStmt(hName: String, pName: String, valExpr: AstNode, l
 
 function deriveMakeZeroFloat(isF32: bool, ln: i32, cl: i32): AstNode {
   let z = newNode(NodeKind.Float, ln, cl);
-  z.floatVal = 0.0;
+  z.setFloatVal(0.0);
   if (isF32) return mmioMakeCastNode(z, makeType("f32" as usize, 3, ln, cl), ln, cl);
   return z;
 }
@@ -1252,15 +1298,15 @@ function deriveAppendJsonStmtsInner(
       appendChild(outBlk, letFv);
 
       let fOne1 = newNode(NodeKind.Float, ln, cl);
-      fOne1.floatVal = 1.0;
+      fOne1.setFloatVal(1.0);
       let fZero1 = newNode(NodeKind.Float, ln, cl);
-      fZero1.floatVal = 0.0;
+      fZero1.setFloatVal(0.0);
       let posInf1 = mmioMakeBin(TK_SLASH, fOne1, fZero1, ln, cl);
 
       let fOne2 = newNode(NodeKind.Float, ln, cl);
-      fOne2.floatVal = 1.0;
+      fOne2.setFloatVal(1.0);
       let fZero2 = newNode(NodeKind.Float, ln, cl);
-      fZero2.floatVal = 0.0;
+      fZero2.setFloatVal(0.0);
       let posInf2 = mmioMakeBin(TK_SLASH, fOne2, fZero2, ln, cl);
       let negInf = newNode(NodeKind.Unary, ln, cl);
       negInf.op = TK_MINUS;
@@ -1728,9 +1774,9 @@ function deriveAppendFromJsonValue(
       appendChild(outBlk, letV);
 
       let z1 = newNode(NodeKind.Float, ln, cl);
-      z1.floatVal = 0.0;
+      z1.setFloatVal(0.0);
       let z2 = newNode(NodeKind.Float, ln, cl);
-      z2.floatVal = 0.0;
+      z2.setFloatVal(0.0);
       let nanExpr: AstNode = mmioMakeBin(TK_SLASH, z1, z2, ln, cl);
       if (isF32) nanExpr = mmioMakeCastNode(nanExpr, makeType("f32" as usize, 3, ln, cl), ln, cl);
 
@@ -2508,8 +2554,44 @@ export function findFnByName(prog: AstNode, name: String): AstNode? {
   return null;
 }
 
+export function countFnsByName(prog: AstNode, name: String): i32 {
+  let count = 0;
+  let cur = prog.firstChild;
+  while (cur != null) {
+    if (cur.kind == NodeKind.Fn && cur.hasName(name)) count += 1;
+    cur = cur.next;
+  }
+  return count;
+}
+
+export class FnNodeList {
+  fn: AstNode;
+  next: FnNodeList?;
+}
+
+export function findAllFnsByName(prog: AstNode, name: String): FnNodeList? {
+  let head: FnNodeList? = null;
+  let tail: FnNodeList? = null;
+  let cur = prog.firstChild;
+  while (cur != null) {
+    if (cur.kind == NodeKind.Fn && cur.hasName(name)) {
+      let item = FnNodeList { fn: cur, next: null };
+      if (tail == null) {
+        head = item;
+        tail = item;
+      } else {
+        tail.next = item;
+        tail = item;
+      }
+    }
+    cur = cur.next;
+  }
+  return head;
+}
+
 function makeForwardWrapper(orig: AstNode, alias: String, target: String): AstNode {
   let w = newNode(NodeKind.Fn, orig.line, orig.col);
+  w.fileId = orig.fileId;
   w.namePtr = alias.data as usize;
   w.nameLen = alias.len as i32;
   w.op = orig.op;
@@ -2566,11 +2648,30 @@ export function lowerImplDecl(prog: AstNode, im: AstNode): void {
       } else {
         let implMemberName = prefixAccessorName(isSetter, origName) if (isGetter || isSetter) else origName;
         let mangled = joinImplMethodName(im.nameView(), tyNode.nameView(), implMemberName);
+        let traitRef = im.extra;
+        if (traitRef != null && traitRef.firstChild != null && hasFnByName(prog, mangled)) {
+          mangled = joinGenericImplMethodName(im.nameView(), traitRef.firstChild, tyNode.nameView(), implMemberName);
+        }
         cur.setNameView(mangled);
         appendChild(prog, cur);
 
         if (!hasFnByName(prog, shortName)) {
-          appendChild(prog, makeForwardWrapper(cur, shortName, mangled));
+          let fwd = makeForwardWrapper(cur, shortName, mangled);
+          fwd.extPtr = tyNode.namePtr;
+          fwd.extLen = tyNode.nameLen;
+          appendChild(prog, fwd);
+        } else if (traitRef != null && traitRef.firstChild != null) {
+          // Multi-parameter trait impl (e.g., `Mul<f64, Mat>` alongside `Mul<Vec, Vec>`):
+          // append a second concrete method under `<Owner>_<method>` so `passes/overloads.ms`
+          // groups and mangles both signatures cleanly by RHS parameter type!
+          let ovCopy = cloneAstSubstIdent(cur, 0, 0, 0, 0);
+          if (ovCopy != null) {
+            ovCopy.next = null;
+            ovCopy.extPtr = tyNode.namePtr;
+            ovCopy.extLen = tyNode.nameLen;
+            ovCopy.setNameView(shortName);
+            appendChild(prog, ovCopy);
+          }
         }
       }
     }

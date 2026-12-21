@@ -106,7 +106,7 @@ function isKeyChar(c: u8): bool {
     c == 45u8;
 }
 
-class JsonPath {
+class CompiledJsonPath {
   kinds: i32[32];
   keyStarts: isize[32];
   keyLens: isize[32];
@@ -170,7 +170,7 @@ class JsonPath {
   }
 }
 
-function parseKeySegment(compiled: JsonPath, data: u8*, len: isize, pos: isize): isize throws Error {
+function parseKeySegment(compiled: CompiledJsonPath, data: u8*, len: isize, pos: isize): isize throws Error {
   let start = pos;
   let i = pos;
   while (i < len && isKeyChar(data[i])) {
@@ -184,7 +184,7 @@ function parseKeySegment(compiled: JsonPath, data: u8*, len: isize, pos: isize):
   return i;
 }
 
-function parseBracketSegment(compiled: JsonPath, data: u8*, len: isize, pos: isize): isize throws Error {
+function parseBracketSegment(compiled: CompiledJsonPath, data: u8*, len: isize, pos: isize): isize throws Error {
   // Caller has already consumed '['.
   if (pos >= len) {
     throw queryErr(pos, "json-query: unclosed bracket" as u8*);
@@ -218,11 +218,11 @@ function parseBracketSegment(compiled: JsonPath, data: u8*, len: isize, pos: isi
   return i + 1;
 }
 
-function compilePath(path: String): JsonPath throws Error {
+function compilePath(path: String): CompiledJsonPath throws Error {
   if (path.len <= 0 || (path.data as usize) == 0) {
     throw queryErr(0, "json-query: empty path" as u8*);
   }
-  let compiled = new JsonPath(path);
+  let compiled = new CompiledJsonPath(path);
   let data = path.data;
   let len = path.len;
   let i: isize = 0;
@@ -430,4 +430,38 @@ export function jsonQueryStrings(json: String, path: String): Vector<String> thr
   let out = new Vector<String>(8);
   evalQuery(json, path, MODE_STRINGS, out);
   return out;
+}
+
+export class JsonPath {
+  static queryFirst(json: String, path: String): JsonQueryValue throws Error {
+    return jsonQueryFirst(json, path);
+  }
+
+  static queryString(json: String, path: String): String? throws Error {
+    return jsonQueryString(json, path);
+  }
+
+  static queryF64(json: String, path: String): f64? throws Error {
+    return jsonQueryF64(json, path);
+  }
+
+  static queryI64(json: String, path: String): i64? throws Error {
+    return jsonQueryI64(json, path);
+  }
+
+  static queryBool(json: String, path: String): bool? throws Error {
+    return jsonQueryBool(json, path);
+  }
+
+  static queryCount(json: String, path: String): isize throws Error {
+    return jsonQueryCount(json, path);
+  }
+
+  static querySumF64(json: String, path: String): f64 throws Error {
+    return jsonQuerySumF64(json, path);
+  }
+
+  static queryStrings(json: String, path: String): Vector<String> throws Error {
+    return jsonQueryStrings(json, path);
+  }
 }

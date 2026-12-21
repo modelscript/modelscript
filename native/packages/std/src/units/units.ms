@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SI Base-Exponent Dimension Algebra & Affine displayUnit Conversion Table (`@modelscript/std/units`).
 // Ported from packages/compiler/std/units/units.ms.
+import { powInteger } from "@modelscript/std/core/math";
 import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
+import { String } from "@modelscript/std/text/string";
 
 export class UnitSpec {
   namePtr: usize;
@@ -201,4 +203,144 @@ export function unitPow(uPtr: usize, exp: i32): usize {
 export function unitConvert(fromPtr: usize, toPtr: usize, val: f64): f64 {
   if (!unitCompatible(fromPtr, toPtr)) return val;
   return unitFromSI(toPtr, unitToSI(fromPtr, val));
+}
+
+// Idiomatic value-type representation of an SI base-exponent dimension with affine conversion
+// (`si = value * scale + offset`).
+export struct Unit {
+  m: i32;
+  kg: i32;
+  s: i32;
+  a: i32;
+  k: i32;
+  mol: i32;
+  cd: i32;
+  scale: f64;
+  offset: f64;
+
+  static dim(
+    m: i32,
+    kg: i32,
+    s: i32,
+    a: i32,
+    k: i32,
+    mol: i32,
+    cd: i32,
+    scale: f64 = 1.0,
+    offset: f64 = 0.0
+  ): Unit {
+    return Unit {
+      m: m,
+      kg: kg,
+      s: s,
+      a: a,
+      k: k,
+      mol: mol,
+      cd: cd,
+      scale: scale if scale != 0.0 else 1.0,
+      offset: offset,
+    };
+  }
+
+  isCompatible(other: Unit): bool {
+    return (
+      this.m == other.m &&
+      this.kg == other.kg &&
+      this.s == other.s &&
+      this.a == other.a &&
+      this.k == other.k &&
+      this.mol == other.mol &&
+      this.cd == other.cd
+    );
+  }
+
+  isDimensionless(): bool {
+    return (
+      this.m == 0 &&
+      this.kg == 0 &&
+      this.s == 0 &&
+      this.a == 0 &&
+      this.k == 0 &&
+      this.mol == 0 &&
+      this.cd == 0
+    );
+  }
+
+  toSI(val: f64): f64 {
+    return val * this.scale + this.offset;
+  }
+
+  fromSI(siVal: f64): f64 {
+    if (this.scale == 0.0) return siVal;
+    return (siVal - this.offset) / this.scale;
+  }
+
+  // Converts `val` from `this` unit to `target`. Returns `val` unchanged if incompatible.
+  convertTo(target: Unit, val: f64): f64 {
+    if (!this.isCompatible(target)) return val;
+    return target.fromSI(this.toSI(val));
+  }
+
+  mul(other: Unit): Unit {
+    return Unit {
+      m: this.m + other.m,
+      kg: this.kg + other.kg,
+      s: this.s + other.s,
+      a: this.a + other.a,
+      k: this.k + other.k,
+      mol: this.mol + other.mol,
+      cd: this.cd + other.cd,
+      scale: this.scale * other.scale,
+      offset: 0.0,
+    };
+  }
+
+  div(other: Unit): Unit {
+    let sc: f64 = (this.scale / other.scale) if other.scale != 0.0 else this.scale;
+    return Unit {
+      m: this.m - other.m,
+      kg: this.kg - other.kg,
+      s: this.s - other.s,
+      a: this.a - other.a,
+      k: this.k - other.k,
+      mol: this.mol - other.mol,
+      cd: this.cd - other.cd,
+      scale: sc,
+      offset: 0.0,
+    };
+  }
+
+  pow(exp: i32): Unit {
+    return Unit {
+      m: this.m * exp,
+      kg: this.kg * exp,
+      s: this.s * exp,
+      a: this.a * exp,
+      k: this.k * exp,
+      mol: this.mol * exp,
+      cd: this.cd * exp,
+      scale: powInteger(this.scale, exp) if this.scale != 0.0 else 1.0,
+      offset: 0.0,
+    };
+  }
+}
+
+// High-level lookup facade over the built-in SI & affine unit registry.
+export class UnitRegistry {
+  static lookup(name: String): Unit? {
+    let ptr = unitLookup(name.data as usize, name.len as i32);
+    if (ptr == 0) return null;
+    let spec: UnitSpec = (ptr as UnitSpec);
+    return Unit {
+      m: spec.m,
+      kg: spec.kg,
+      s: spec.s,
+      a: spec.a,
+      k: spec.k,
+      mol: spec.mol,
+      cd: spec.cd,
+      scale: spec.scale,
+      offset: spec.offset,
+    };
+  }
 }

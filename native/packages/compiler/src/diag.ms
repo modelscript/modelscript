@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Structured compiler diagnostics (`file:line:col: error: ...`).
 import { alloc } from "@modelscript/std/mem/arena";
-import { print, printError } from "@modelscript/std/io";
+import { print, printError } from "@modelscript/std/sys/bootstrap/io";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { Vector } from "@modelscript/std/coll/vector";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";

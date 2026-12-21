@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Bare-metal zero-allocation LAPACK-class dense linear algebra kernels (row-major `f64`).
 import { abs, copysign, isNaN, max, sqrt } from "@modelscript/std/core/math";
+import { alloc } from "@modelscript/std/mem/arena";
 
 const SINGULAR_REL_TOL: f64 = 1e-14;
 const RANK_REL_TOL: f64 = 1e-12;
@@ -851,4 +852,178 @@ export function matPinv(
   }
 
   return true;
+}
+
+// High-level row-major dense `f64` matrix wrapper backed by arena-allocated contiguous storage.
+// Existing free functions remain zero-allocation.
+export class Matrix {
+  rows: isize;
+  cols: isize;
+  data: f64*;
+
+  constructor(rows: isize, cols: isize, data: f64*) {
+    this.rows = rows;
+    this.cols = cols;
+    this.data = data;
+  }
+
+  static zeros(rows: isize, cols: isize): Matrix {
+    if (rows <= 0 || cols <= 0) {
+      return new Matrix(0, 0, 0 as f64*);
+    }
+    let total = rows * cols;
+    let buf = alloc((total * 8) as usize) as f64*;
+    for (let i: isize = 0; i < total; i += 1) {
+      buf[i] = 0.0;
+    }
+    return new Matrix(rows, cols, buf);
+  }
+
+  static identity(n: isize): Matrix {
+    let m = Matrix.zeros(n, n);
+    for (let i: isize = 0; i < n; i += 1) {
+      m.data[i * n + i] = 1.0;
+    }
+    return m;
+  }
+
+  static fromArray(rows: isize, cols: isize, src: f64*): Matrix {
+    if (rows <= 0 || cols <= 0 || (src as usize) == 0) {
+      return new Matrix(0, 0, 0 as f64*);
+    }
+    let total = rows * cols;
+    let buf = alloc((total * 8) as usize) as f64*;
+    for (let i: isize = 0; i < total; i += 1) {
+      buf[i] = src[i];
+    }
+    return new Matrix(rows, cols, buf);
+  }
+
+  get(r: isize, c: isize): f64 {
+    return this.data[r * this.cols + c];
+  }
+
+  set(r: isize, c: isize, val: f64): void {
+    this.data[r * this.cols + c] = val;
+  }
+
+  det(): f64 {
+    if (this.rows <= 0 || this.rows != this.cols || (this.data as usize) == 0) {
+      return 0.0 / 0.0;
+    }
+    let n = this.rows;
+    let work = alloc((n * n * 8) as usize) as f64*;
+    return matDet(this.data, work, n);
+  }
+
+  inv(): Matrix? {
+    if (this.rows <= 0 || this.rows != this.cols || (this.data as usize) == 0) {
+      return null;
+    }
+    let n = this.rows;
+    let total = n * n;
+    let invOut = alloc((total * 8) as usize) as f64*;
+    let work = alloc((total * 8) as usize) as f64*;
+    if (!matInv(this.data, invOut, work, n)) {
+      return null;
+    }
+    return new Matrix(n, n, invOut);
+  }
+
+  pinv(rcond: f64 = -1.0): Matrix? {
+    if (this.rows <= 0 || this.cols <= 0 || (this.data as usize) == 0) {
+      return null;
+    }
+    let m = this.rows;
+    let n = this.cols;
+    if (m >= n) {
+      let pinvOut = alloc((n * m * 8) as usize) as f64*;
+      let uWork = alloc((m * n * 8) as usize) as f64*;
+      let sWork = alloc((n * 8) as usize) as f64*;
+      let vtWork = alloc((n * n * 8) as usize) as f64*;
+      let scratch = alloc((m * 8) as usize) as f64*;
+      if (!matPinv(this.data, pinvOut, uWork, sWork, vtWork, scratch, m, n, rcond)) {
+        return null;
+      }
+      return new Matrix(n, m, pinvOut);
+    }
+    // Wide matrix (m < n): compute (A^T)^+ then transpose back.
+    let at = alloc((n * m * 8) as usize) as f64*;
+    for (let r: isize = 0; r < m; r += 1) {
+      for (let c: isize = 0; c < n; c += 1) {
+        at[c * m + r] = this.data[r * n + c];
+      }
+    }
+    let atPinv = alloc((m * n * 8) as usize) as f64*;
+    let uWork = alloc((n * m * 8) as usize) as f64*;
+    let sWork = alloc((m * 8) as usize) as f64*;
+    let vtWork = alloc((m * m * 8) as usize) as f64*;
+    let scratch = alloc((n * 8) as usize) as f64*;
+    if (!matPinv(at, atPinv, uWork, sWork, vtWork, scratch, n, m, rcond)) {
+      return null;
+    }
+    let out = alloc((n * m * 8) as usize) as f64*;
+    for (let r: isize = 0; r < m; r += 1) {
+      for (let c: isize = 0; c < n; c += 1) {
+        out[c * m + r] = atPinv[r * n + c];
+      }
+    }
+    return new Matrix(n, m, out);
+  }
+
+  cholesky(): Matrix? {
+    if (this.rows <= 0 || this.rows != this.cols || (this.data as usize) == 0) {
+      return null;
+    }
+    let n = this.rows;
+    let lOut = alloc((n * n * 8) as usize) as f64*;
+    if (!choleskyDecompose(this.data, lOut, n)) {
+      return null;
+    }
+    return new Matrix(n, n, lOut);
+  }
+
+  mul(other: Matrix): Matrix? {
+    if (
+      this.rows <= 0 ||
+      this.cols <= 0 ||
+      other.rows <= 0 ||
+      other.cols <= 0 ||
+      this.cols != other.rows
+    ) {
+      return null;
+    }
+    let m = this.rows;
+    let kLen = this.cols;
+    let n = other.cols;
+    let out = Matrix.zeros(m, n);
+    for (let i: isize = 0; i < m; i += 1) {
+      let rowA = i * kLen;
+      let rowC = i * n;
+      for (let k: isize = 0; k < kLen; k += 1) {
+        let aik = this.data[rowA + k];
+        let rowB = k * n;
+        for (let j: isize = 0; j < n; j += 1) {
+          out.data[rowC + j] += aik * other.data[rowB + j];
+        }
+      }
+    }
+    return out;
+  }
+
+  solve(b: Matrix): Matrix? {
+    if (
+      this.rows <= 0 ||
+      this.rows != this.cols ||
+      b.rows != this.rows ||
+      b.cols <= 0 ||
+      (this.data as usize) == 0 ||
+      (b.data as usize) == 0
+    ) {
+      return null;
+    }
+    let invMat = this.inv();
+    if (invMat == null) return null;
+    return invMat.mul(b);
+  }
 }

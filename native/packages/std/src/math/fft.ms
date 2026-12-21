@@ -2,9 +2,10 @@
 // Zero-allocation in-place iterative Radix-2 Cooley-Tukey FFT / IFFT.
 // All functions are `@effects(no_alloc)` and bare-metal safe.
 import { TAU, cos, sin, sqrt } from "@modelscript/std/core/math";
+import { isPowerOfTwo as coreIsPowerOfTwo } from "@modelscript/std/core/num";
 
 export function isPowerOfTwo(n: isize): bool {
-  return n > 0 && (n & (n - 1)) == 0;
+  return n > 0 && coreIsPowerOfTwo(n as usize);
 }
 
 function fftCore(re: f64*, im: f64*, n: isize, inverse: bool): bool {

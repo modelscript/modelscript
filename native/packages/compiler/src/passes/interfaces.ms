@@ -45,7 +45,7 @@ import {
   nodeHasExprRightChild,
   nodeHasFirstChildList,
 } from "../ir/visit";
-import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
+import { findConcreteDecl, findConcreteMethodDecl, inferExprTypeNodeRef } from "./monomorph";
 
 function concat3(a: String, mid: String, b: String): String {
   let alen = a.len as i32;
@@ -183,6 +183,8 @@ class InterfacePass {
   private traitsTail: TraitEntry?;
   private hasImpls: bool;
   private localImpls: LocalImplEntry?;
+  private freeLocalImpls: LocalImplEntry?;
+  private freeSavedImpls: SavedLocalImpl?;
   private scopeDepth: i32;
   private devirtCount: i32;
 
@@ -192,6 +194,8 @@ class InterfacePass {
     this.traitsTail = null;
     this.hasImpls = false;
     this.localImpls = null;
+    this.freeLocalImpls = null;
+    this.freeSavedImpls = null;
     this.scopeDepth = 0;
     this.devirtCount = 0;
   }
@@ -764,7 +768,7 @@ class InterfacePass {
   private convertTo(curFn: AstNode, expr: AstNode, expectedTy: AstNode?): AstNode {
     let tr = this.activeTraitOfType(expectedTy);
     if (tr == null) return expr;
-    let actual = inferExprTypeNode(this.prog, curFn, expr, 0);
+    let actual = inferExprTypeNodeRef(this.prog, curFn, expr, 0);
     if (actual == null) return expr;
     if (actual.kind != NodeKind.TypeNamed || actual.firstChild != null) return expr;
     let atName = actual.nameView();
@@ -808,6 +812,18 @@ class InterfacePass {
 
   private pushLocalImpl(name: String, tr: TraitEntry?, implDecl: AstNode?, depth: i32): void {
     if (name.len <= 0) return;
+    if (tr == null && this.localImpls == null) return;
+    let node = this.freeLocalImpls;
+    if (node != null) {
+      this.freeLocalImpls = node.next;
+      node.name = name;
+      node.tr = tr;
+      node.implDecl = implDecl;
+      node.depth = depth;
+      node.next = this.localImpls;
+      this.localImpls = node;
+      return;
+    }
     this.localImpls = LocalImplEntry {
       name: name,
       tr: tr,
@@ -822,6 +838,10 @@ class InterfacePass {
       let top = this.localImpls;
       if (top == null || top.depth < depth) break;
       this.localImpls = top.next;
+      top.tr = null;
+      top.implDecl = null;
+      top.next = this.freeLocalImpls;
+      this.freeLocalImpls = top;
     }
   }
 
@@ -864,7 +884,16 @@ class InterfacePass {
     let head: SavedLocalImpl? = null;
     let cur = this.localImpls;
     while (cur != null) {
-      head = SavedLocalImpl { entry: cur, implDecl: cur.implDecl, next: head };
+      let node = this.freeSavedImpls;
+      if (node != null) {
+        this.freeSavedImpls = node.next;
+        node.entry = cur;
+        node.implDecl = cur.implDecl;
+        node.next = head;
+        head = node;
+      } else {
+        head = SavedLocalImpl { entry: cur, implDecl: cur.implDecl, next: head };
+      }
       cur = cur.next;
     }
     return head;
@@ -875,6 +904,17 @@ class InterfacePass {
     while (cur != null) {
       cur.entry.implDecl = cur.implDecl;
       cur = cur.next;
+    }
+  }
+
+  private releaseSavedImpls(saved: SavedLocalImpl?): void {
+    let cur = saved;
+    while (cur != null) {
+      let nxt = cur.next;
+      cur.implDecl = null;
+      cur.next = this.freeSavedImpls;
+      this.freeSavedImpls = cur;
+      cur = nxt;
     }
   }
 
@@ -926,7 +966,7 @@ class InterfacePass {
       let prop = this.findLocalImpl(expr.nameView(), tr);
       if (prop != null) return prop;
     }
-    let actual = inferExprTypeNode(this.prog, curFn, expr, 0);
+    let actual = inferExprTypeNodeRef(this.prog, curFn, expr, 0);
     if (actual == null) return null;
     if (actual.kind != NodeKind.TypeNamed || actual.firstChild != null) return null;
     let atName = actual.nameView();
@@ -948,13 +988,12 @@ class InterfacePass {
     }
     let calleeLeft = callee.left;
     if (callee.kind != NodeKind.Member || calleeLeft == null) return;
-    let baseTy = inferExprTypeNode(this.prog, curFn, calleeLeft, 0);
+    let baseTy = inferExprTypeNodeRef(this.prog, curFn, calleeLeft, 0);
     let sep1 = String.fromCString("_" as usize);
     if (baseTy == null && calleeLeft.kind == NodeKind.Ident) {
       // `Type.method(...)`: the base names a type, not a value.
       if (findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Class, calleeLeft.namePtr, calleeLeft.nameLen) != null) {
-        let sfull = concat3(calleeLeft.nameView(), sep1, callee.nameView());
-        let sf = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, sfull.data as usize, sfull.len as i32);
+        let sf = findConcreteMethodDecl(this.prog, calleeLeft.nameView(), callee.nameView());
         if (sf != null) this.convertArgs(curFn, n, sf.firstChild, false);
       }
       return;
@@ -1058,6 +1097,7 @@ class InterfacePass {
         this.restoreLocalImpls(saved);
         if (n.extra != null) this.walkExprs(curFn, n.extra, depth + 1);
         this.restoreLocalImpls(saved);
+        this.releaseSavedImpls(saved);
         this.invalidateAssignedIn(n.right, 0);
         this.invalidateAssignedIn(n.extra, 0);
         p = n.next;
@@ -1076,6 +1116,7 @@ class InterfacePass {
           ch = nextCh;
         }
         this.restoreLocalImpls(saved);
+        this.releaseSavedImpls(saved);
         this.invalidateAssignedIn(n.firstChild, 0);
         p = n.next;
         continue;
@@ -1088,6 +1129,7 @@ class InterfacePass {
         if (n.right != null) this.walkExprs(curFn, n.right, depth + 1);
         if (n.extra != null) this.walkExprs(curFn, n.extra, depth + 1);
         this.restoreLocalImpls(saved);
+        this.releaseSavedImpls(saved);
         this.invalidateAssignedIn(n.left, 0);
         this.invalidateAssignedIn(n.right, 0);
         this.invalidateAssignedIn(n.extra, 0);
@@ -1099,6 +1141,7 @@ class InterfacePass {
         let saved = this.saveLocalImpls();
         if (n.right != null) this.walkExprs(curFn, n.right, depth + 1);
         this.restoreLocalImpls(saved);
+        this.releaseSavedImpls(saved);
         this.invalidateAssignedIn(n.right, 0);
         p = n.next;
         continue;
@@ -1131,7 +1174,7 @@ class InterfacePass {
         let nl = n.left;
         let nr = n.right;
         if (n.op == TK_EQ && nl != null && nr != null) {
-          let lhsTy = inferExprTypeNode(this.prog, curFn, nl, 0);
+          let lhsTy = inferExprTypeNodeRef(this.prog, curFn, nl, 0);
           let tr = this.activeTraitOfType(lhsTy);
           let newImpl: AstNode? = this.knownImplOfExpr(curFn, tr, nr) if (tr != null && nl.kind == NodeKind.Ident) else null;
           n.right = this.convertTo(curFn, nr, lhsTy);

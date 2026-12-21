@@ -48,6 +48,19 @@ export class MirBuilder {
     this.curBlock = -1;
   }
 
+  resetFor(fn: MirFunc): void {
+    this.fn = fn;
+    this.curRegion = fn.rootRegion;
+    this.curBlock = -1;
+  }
+
+  resetForMod(mod: MirModule, fn: MirFunc): void {
+    this.mod = mod;
+    this.fn = fn;
+    this.curRegion = fn.rootRegion;
+    this.curBlock = -1;
+  }
+
   private allocVal(ty: i32, defBlock: i32, defInst: i32, isParam: i32): i32 {
     let fn = this.fn;
     let v = fn.valCount;
@@ -56,11 +69,13 @@ export class MirBuilder {
     fn.valDefInst[v] = defInst;
     fn.valDefBlock[v] = defBlock;
     fn.valIsParam[v] = isParam as u8;
-    fn.valAliasRegion[v] = 0;
-    fn.valAddrSpace[v] = 0u8;
-    fn.valUniformity[v] = 0u8;
-    fn.valSecLabel[v] = 0u8;
-    fn.valFlags[v] = 0;
+    if (fn.hasValMeta != 0) {
+      fn.valAliasRegion[v] = 0;
+      fn.valAddrSpace[v] = 0u8;
+      fn.valUniformity[v] = 0u8;
+      fn.valSecLabel[v] = 0u8;
+      fn.valFlags[v] = 0;
+    }
     fn.valCount = v + 1;
     return v;
   }
@@ -75,11 +90,13 @@ export class MirBuilder {
         fn.valDefInst[i] = -1;
         fn.valDefBlock[i] = -1;
         fn.valIsParam[i] = 0u8;
-        fn.valAliasRegion[i] = 0;
-        fn.valAddrSpace[i] = 0u8;
-        fn.valUniformity[i] = 0u8;
-        fn.valSecLabel[i] = 0u8;
-        fn.valFlags[i] = 0;
+        if (fn.hasValMeta != 0) {
+          fn.valAliasRegion[i] = 0;
+          fn.valAddrSpace[i] = 0u8;
+          fn.valUniformity[i] = 0u8;
+          fn.valSecLabel[i] = 0u8;
+          fn.valFlags[i] = 0;
+        }
       }
       fn.valCount = v + 1;
     }
@@ -130,11 +147,6 @@ export class MirBuilder {
     fn.blkArg1Count[bid] = 0;
     fn.blkSwitchStart[bid] = 0;
     fn.blkSwitchCount[bid] = 0;
-    fn.blkPredStart[bid] = 0;
-    fn.blkPredCount[bid] = 0;
-    fn.blkIdom[bid] = -1;
-    fn.blkLoopDepth[bid] = 0;
-    fn.blkLoopHeader[bid] = -1;
     fn.blkCount = bid + 1;
     if (regionId >= 0 && regionId < fn.regCount) {
       if (fn.regFirstBlock[regionId] < 0) {
@@ -233,7 +245,7 @@ export class MirBuilder {
     fn.instArgStart[idx] = argStart;
     fn.instArgCount[idx] = argCount as u16;
     fn.instExtra[idx] = extra;
-    fn.instLocId[idx] = locId;
+    fn.setInstLocId(idx, locId);
     fn.instImm64[idx] = imm64;
     fn.instCount = idx + 1;
     this.linkInst(bid, idx);
@@ -265,7 +277,7 @@ export class MirBuilder {
     fn.instArgStart[idx] = argStart;
     fn.instArgCount[idx] = argCount as u16;
     fn.instExtra[idx] = extra;
-    fn.instLocId[idx] = locId;
+    fn.setInstLocId(idx, locId);
     fn.instImm64[idx] = imm64;
     fn.instCount = idx + 1;
     this.linkInst(bid, idx);
@@ -410,11 +422,7 @@ export class MirBuilder {
   setValMeta(v: i32, aliasRegion: i32, addrSpace: i32, uniformity: i32, secLabel: i32, flags: i32): void {
     let fn = this.fn;
     if (v < 0 || v >= fn.valCount) return;
-    fn.valAliasRegion[v] = aliasRegion;
-    fn.valAddrSpace[v] = addrSpace as u8;
-    fn.valUniformity[v] = uniformity as u8;
-    fn.valSecLabel[v] = secLabel as u8;
-    fn.valFlags[v] = flags;
+    fn.setValMetaAll(v, aliasRegion, addrSpace as u8, uniformity as u8, secLabel as u8, flags);
   }
 
   setValCert(v: i32, certId: i32): void {

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Unicode character properties and simple case folding (`@modelscript/std/text/unicode`).
-// Reuses strict RFC 3629 UTF-8 primitives from `./utf8` with zero duplication and zero allocator cycles.
+// Reuses strict RFC 3629 UTF-8 primitives from `@modelscript/std/text/string` with zero duplication and zero allocator cycles.
 import { ByteBuffer } from "./byte-buffer";
-import { String } from "./string";
-import { utf8DecodeAt, utf8EncodeChar, utf8SeqLen } from "./utf8";
+import { String, utf8DecodeAt, utf8EncodeChar, utf8SeqLen } from "@modelscript/std/text/string";
 
 // Decodes one UTF-8 scalar value at `pos`, writing the next byte offset into `outNextPos[0]` when non-null.
 // Returns the decoded code point, or `-1` on invalid sequence / EOF / OOB.
@@ -23,6 +22,12 @@ export function decodeUtf8WithNext(data: u8*, len: isize, pos: isize, outNextPos
 // Encodes scalar value `cp` into `outBuf[0..4)`. Returns byte count 1..4, or 0 if invalid/null.
 export function encodeUtf8Into(cp: i32, outBuf: u8*): i32 {
   return utf8EncodeChar(cp, outBuf) as i32;
+}
+
+function appendUtf8Cp(buf: ByteBuffer, cp: i32): void {
+  buf.ensure(4);
+  let written = utf8EncodeChar(cp, ((buf.data as usize) + (buf.len as usize)) as u8*);
+  buf.len += written;
 }
 
 export function isUnicodeUppercase(cp: i32): bool {
@@ -201,10 +206,7 @@ export function toLowerUtf8(s: String): String {
       buf.writeByte(s.data[pos] as i32);
       pos += 1;
     } else {
-      let mapped = toLowerCodepoint(cp);
-      buf.ensure(4);
-      let written = utf8EncodeChar(mapped, ((buf.data as usize) + (buf.len as usize)) as u8*);
-      buf.len += written;
+      appendUtf8Cp(buf, toLowerCodepoint(cp));
       pos += step if step > 0 else 1;
     }
   }
@@ -222,10 +224,7 @@ export function toUpperUtf8(s: String): String {
       buf.writeByte(s.data[pos] as i32);
       pos += 1;
     } else {
-      let mapped = toUpperCodepoint(cp);
-      buf.ensure(4);
-      let written = utf8EncodeChar(mapped, ((buf.data as usize) + (buf.len as usize)) as u8*);
-      buf.len += written;
+      appendUtf8Cp(buf, toUpperCodepoint(cp));
       pos += step if step > 0 else 1;
     }
   }
@@ -492,12 +491,6 @@ export function composeCanonical(base: i32, comb: i32): i32 {
     if (comb == 0x0308) return 0x00FF; // ÿ
   }
   return -1;
-}
-
-function appendUtf8Cp(buf: ByteBuffer, cp: i32): void {
-  buf.ensure(4);
-  let written = utf8EncodeChar(cp, ((buf.data as usize) + (buf.len as usize)) as u8*);
-  buf.len += written;
 }
 
 function sortCombiningRun(cps: i32*, start: isize, end: isize): void {

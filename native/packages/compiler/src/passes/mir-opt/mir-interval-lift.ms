@@ -7,7 +7,7 @@
 //   - `mirBuildIntervalFunc`: lifts a scalar f64 MirFunc into a validated outward-rounded
 //     interval enclosure MirFunc supporting `@join(hull)` and `@join(split, max=K)`.
 //   - `mirEmitSimdNegLoHiAdd`: SIMD `(-lo, +hi)` f64x2 interval addition helper.
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { MirFunc, MirModule } from "../../ir/mir";
 import { computeFuncCanonicalHash, f64ToBits, MirBuilder } from "../../ir/mir-builder";
 import { mirAnalyzeFunc } from "../../ir/mir-cfg";
@@ -215,8 +215,10 @@ export function mirEmitSimdNegLoHiAdd(bld: MirBuilder, aVec: i32, bVec: i32, loc
 // Rewrites every f64 FADD/FSUB/FMUL/FDIV/FMA carrying FPR_RTN or FPR_RTP into
 // an RNE operation widened outward by `|raw| * 2^-52 + DBL_MIN`.
 // Guarantees identical bit-level behavior on WASM-MIR and C23-MIR without fesetround.
+@alloc(ManualScratch)
 export function mirLowerFpRounding(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 0 || fn.instCount <= 0) return 0;
+  let scMark = scratchMark();
   let oldValCap = fn.valCount;
   let valMap = mirInitValMap(oldValCap);
   let extraMapCap = oldValCap * 10 + 64;
@@ -297,7 +299,7 @@ export function mirLowerFpRounding(mod: MirModule, fn: MirFunc): i32 {
       let as0 = fn.instArgStart[ii];
       let args = ivIntArr(ac, 0);
       for (let ai = 0; ai < ac; ai += 1) args[ai] = fn.argPool[as0 + ai];
-      let locId = fn.instLocId[ii];
+      let locId = fn.getInstLocId(ii);
       let rawV = bld.appendInstN(op, TY_MIR_F64, clearedFlags, fn.instExtra[ii], fn.instImm64[ii], locId, args, ac);
       let absV = bld.appendInst1(MIR_OP_BUILTIN, TY_MIR_F64, 0, BUILTIN_F64_ABS, 0 as i64, locId, rawV);
       let epsV = bld.appendInst0(MIR_OP_CONST_FLOAT, TY_MIR_F64, 0, 0, f64ToBits(F64_OUTWARD_EPS), locId);
@@ -332,6 +334,7 @@ export function mirLowerFpRounding(mod: MirModule, fn: MirFunc): i32 {
     }
     mirReplaceAllUses(fn, fullMap);
   }
+  scratchReset(scMark);
   return loweredCount;
 }
 

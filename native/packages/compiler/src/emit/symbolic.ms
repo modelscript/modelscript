@@ -84,11 +84,11 @@ function emitStrToData(buf: ByteBuffer, baseAddr: usize, ptr: u8*, len: isize): 
 
 function evalConstNumber(val: AstNode?): f64 {
   if (val == null) return 0.0;
-  if (val.kind == NodeKind.Float) return val.floatVal;
+  if (val.kind == NodeKind.Float) return val.getFloatVal();
   if (val.kind == NodeKind.Int) return val.intVal as f64;
   let inner = val.left;
   if (val.kind == NodeKind.Unary && val.op == TK_MINUS && inner != null) {
-    if (inner.kind == NodeKind.Float) return -inner.floatVal;
+    if (inner.kind == NodeKind.Float) return -inner.getFloatVal();
     if (inner.kind == NodeKind.Int) return -(inner.intVal as f64);
   }
   return 0.0;
@@ -129,7 +129,7 @@ function emitSymNode(buf: ByteBuffer, baseAddr: usize, node: AstNode?): usize {
   rec.op = node.op;
   rec.resolvedType = node.resolvedType;
   rec.intVal = node.intVal;
-  rec.floatVal = node.floatVal;
+  rec.floatVal = node.getFloatVal() if node.kind == NodeKind.Float else 0.0;
   rec.nameAddr = nameAddr;
   rec.nameLen = nameLen;
   rec.leftAddr = leftAddr;

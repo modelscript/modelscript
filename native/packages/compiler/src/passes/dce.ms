@@ -4,6 +4,7 @@
 // Starts from exported functions (`export`, `main`, `_start`) and global initializers, then transitively marks
 // functions referenced by `Ident` (exact name) or `Member` (hoisted method suffix `_<name>`). Runs before
 // checking (so wasm function indices are assigned densely with zero remapping).
+import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind } from "../ir/ast";
 import {
@@ -176,12 +177,35 @@ class DcePass {
               d.nameView().endsWith(name)
             ) {
               this.markFn(e);
+            } else if (
+              d.nameLen > tLen + 1 + nameLen + 6 &&
+              (d.namePtr as u8*)[tLen] == ('_' as u8) &&
+              bytesSliceEqual(d.namePtr, tLen, owner.node.namePtr, tLen) &&
+              bytesSliceEqual(d.namePtr + ((tLen + 1) as usize), nameLen, name.data as usize, nameLen) &&
+              bytesSliceEqual(d.namePtr + ((tLen + 1 + nameLen) as usize), 6, "__ov__" as usize, 6)
+            ) {
+              // Keep overloaded operator methods (`<Owner>_<op>__ov__<Rhs>`) alive.
+              this.markFn(e);
             }
           }
         } else if (d.nameLen > nameLen + 1) {
           let sepPos = d.nameLen - nameLen - 1;
           if ((d.namePtr as u8*)[sepPos] == ('_' as u8) && d.nameView().endsWith(name)) {
             this.markFn(e);
+          } else {
+            let ovNeed = nameLen + 7; // `_<name>__ov__`
+            let i = 0;
+            while (i + ovNeed < d.nameLen) {
+              if (
+                (d.namePtr as u8*)[i] == ('_' as u8) &&
+                bytesSliceEqual(d.namePtr + ((i + 1) as usize), nameLen, name.data as usize, nameLen) &&
+                bytesSliceEqual(d.namePtr + ((i + 1 + nameLen) as usize), 6, "__ov__" as usize, 6)
+              ) {
+                this.markFn(e);
+                break;
+              }
+              i += 1;
+            }
           }
         }
       }

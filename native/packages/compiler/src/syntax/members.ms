@@ -148,7 +148,7 @@ export extend CstLoweringContext {
       let pr = newNode(NodeKind.Prop, 1, 1);
       this.setNodeSpan(pr, memId);
       if (this.node(nameId).kind == LEX_STR) {
-        let lenOut = alloc(4) as i32*;
+        let lenOut = (this.lcBuf + 20) as i32*;
         pr.namePtr = this.unquote(nameId, lenOut);
         pr.nameLen = lenOut[0];
       } else {
@@ -371,7 +371,7 @@ export extend CstLoweringContext {
     this.setNodeSpan(n, id);
     n.namePtr = this.textPtr(cv.items[1]);
     n.nameLen = this.textLen(cv.items[1]);
-    let lenOut = alloc(4) as i32*;
+    let lenOut = (this.lcBuf + 20) as i32*;
     n.extPtr = this.unquote(cv.items[3], lenOut);
     n.extLen = lenOut[0];
     return n;

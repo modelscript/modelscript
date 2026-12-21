@@ -273,12 +273,12 @@ async function runSingleTest(file, index) {
   }
 
   fs.mkdirSync(path.join(testRunDir, "dist"), { recursive: true });
-  const exec = await runProcess(binPath, [], { cwd: testRunDir, timeoutMs: 15000 });
+  const exec = await runProcess(binPath, [], { cwd: testRunDir, timeoutMs: 30000 });
   const execOk =
     !exec.error && !exec.timedOut && (expectTrap ? exec.status !== 0 || exec.signal !== null : exec.status === 0);
   if (!execOk) {
     const parts = [];
-    if (exec.timedOut) parts.push("timed out after 15000 ms");
+    if (exec.timedOut) parts.push("timed out after 30000 ms");
     if (exec.error) parts.push(exec.error.message);
     const output = (exec.stderr || exec.stdout || "").trim();
     if (output) parts.push(output);

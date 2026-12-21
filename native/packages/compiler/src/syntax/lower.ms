@@ -506,7 +506,7 @@ export extend CstLoweringContext {
             imp.extLen = this.textLen(iv.items[j + 2]);
             j += 2;
           } else if (ck == LEX_STR) {
-            let lenOut = alloc(4) as i32*;
+            let lenOut = (this.lcBuf + 20) as i32*;
             imp.namePtr = this.unquote(cid, lenOut);
             imp.nameLen = lenOut[0];
           } else if (ck == CST_R_IMPORT_SCOPED_PATH) {
@@ -748,12 +748,14 @@ export extend CstLoweringContext {
                   if (ifaceIdx == 0) {
                     im.namePtr = fn0.namePtr;
                     im.nameLen = fn0.nameLen;
+                    im.extra = fn0;
                   } else if (targetTyCstId >= 0) {
                     let extraIm = newNode(NodeKind.Impl, 1, 1);
                     this.setNodeSpan(extraIm, tv.items[ti]);
                     extraIm.op = im.op;
                     extraIm.namePtr = fn0.namePtr;
                     extraIm.nameLen = fn0.nameLen;
+                    extraIm.extra = fn0;
                     extraIm.typeNode = this.lowerTypeRefCst(targetTyCstId);
                     if (tpCstId >= 0) extraIm.left = this.lowerTypeParamsList(tpCstId);
                     extraTail.next = extraIm;
@@ -1021,7 +1023,7 @@ export function lowerGlrCstToAst(arena: CstArena, rootId: i32, srcPtr: usize): A
   let ctx = (scratchAlloc(sizeof(CstLoweringContext))) as CstLoweringContext;
   ctx.arena = arena;
   ctx.srcPtr = srcPtr;
-  ctx.lcBuf = scratchAlloc(16);
+  ctx.lcBuf = scratchAlloc(24);
   ctx.extPtr = 0;
   ctx.extLen = 0;
   ctx.annPtr = null;

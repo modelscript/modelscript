@@ -13,9 +13,9 @@
 //   5. Verifies `@alloc(...)` assertions (errors on unsafe overrides; lints on redundant/suboptimal overrides).
 //   6. Specializes mixed-site fresh-allocating callees (`fn__ms_scratch`) to allocate directly into the caller's
 //      scratch pool (pool 1) with zero memory copies.
-import { alloc } from "@modelscript/std/mem/arena";
-import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
-import { printError } from "@modelscript/std/io";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
+import { printError } from "@modelscript/std/sys/bootstrap/io";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import {
@@ -74,7 +74,7 @@ import {
   getWarnRcCycle,
   getWarnRedundantStackGuard,
 } from "./alloc-config";
-import { inferExprTypeNode } from "./monomorph";
+import { inferExprTypeNodeRef } from "./monomorph";
 
 // Placement tier constants matching `enum Alloc` in `@modelscript/std/mem/arena`.
 export const ALLOC_TIER_UNSET: i32 = 0;
@@ -199,13 +199,27 @@ function makeJoinedName(a: String, suffix: u8*, suffixLen: i32): String {
   return String.fromBytes(b.data, a.len + (suffixLen as isize));
 }
 
-function makeMethodName(typeName: String, methodName: String): String {
-  let b = new ByteBuffer(typeName.len + 1 + methodName.len + 1);
-  b.writeView(typeName);
-  b.writeByte(95); // '_'
-  b.writeView(methodName);
-  b.writeByte(0);
-  return String.fromBytes(b.data, typeName.len + 1 + methodName.len);
+@alloc(ManualScratch)
+function makeJoinedNameScratch(a: String, suffix: u8*, suffixLen: i32): String {
+  let total = a.len + (suffixLen as isize);
+  let bufPtr = scratchAlloc((total + 1) as usize);
+  let buf = bufPtr as u8*;
+  if (a.len > 0) copyBytes(bufPtr, a.data as usize, a.len as usize);
+  if (suffixLen > 0) copyBytes(bufPtr + (a.len as usize), suffix as usize, suffixLen as usize);
+  buf[total] = 0u8;
+  return String.fromBytes(buf, total);
+}
+
+@alloc(ManualScratch)
+function makeMethodNameScratch(typeName: String, methodName: String): String {
+  let total = typeName.len + 1 + methodName.len;
+  let bufPtr = scratchAlloc((total + 1) as usize);
+  let buf = bufPtr as u8*;
+  if (typeName.len > 0) copyBytes(bufPtr, typeName.data as usize, typeName.len as usize);
+  buf[typeName.len] = 95u8; // '_'
+  if (methodName.len > 0) copyBytes(bufPtr + ((typeName.len + 1) as usize), methodName.data as usize, methodName.len as usize);
+  buf[total] = 0u8;
+  return String.fromBytes(buf, total);
 }
 
 class AllocAnnParseResult {
@@ -468,22 +482,13 @@ class ExprProv {
   scopedTypeLen: i32;
 }
 
+@alloc(ManualScratch)
 function makeEmptyProv(): ExprProv {
-  return ExprProv {
-    paramMask: 0 as u32,
-    siteIdx: -1,
-    siteMask: 0 as u64,
-    hasOverflowSite: 0,
-    isPtrDerivedUsize: 0,
-    isGlobalOrStatic: 0,
-    isLocalObj: 0,
-    localIdx: -1,
-    typeNamePtr: 0,
-    typeNameLen: 0,
-    isScoped: 0,
-    scopedTypePtr: 0,
-    scopedTypeLen: 0,
-  };
+  let pPtr = scratchAlloc(sizeof(ExprProv));
+  let p = pPtr as ExprProv;
+  p.siteIdx = -1;
+  p.localIdx = -1;
+  return p;
 }
 
 function mergeProv(a: ExprProv, b: ExprProv): ExprProv {
@@ -1226,6 +1231,7 @@ class AllocAnalysisPass {
     return -1;
   }
 
+  @alloc(ManualScratch)
   private addLocalSlot(namePtr: usize, nameLen: i32, typeNamePtr: usize, typeNameLen: i32, isParam: i32, paramIdx: i32, declNode: AstNode?): i32 {
     if (this.localCount >= MAX_LOCALS_PER_FN) return -1;
     let sc = 0;
@@ -1239,30 +1245,23 @@ class AllocAnalysisPass {
         scLen = se.nameLen;
       }
     }
-    let slot = LocalSlot {
-      namePtr: namePtr,
-      nameLen: nameLen,
-      typeNamePtr: typeNamePtr,
-      typeNameLen: typeNameLen,
-      scopeLoopDepth: this.curLoopDepth,
-      scopeBlockDepth: this.curBlockDepth,
-      isParam: isParam,
-      paramIdx: paramIdx,
-      declNode: declNode,
-      paramMask: ((1 as u32) << (paramIdx as u32)) if (isParam != 0 && paramIdx < MAX_TRACKED_PARAMS) else (0 as u32),
-      siteIdx: -1,
-      siteMask: 0 as u64,
-      hasOverflowSite: 0,
-      isPtrDerivedUsize: 0,
-      isGlobalOrStatic: 0,
-      isScoped: sc,
-      scopedTypePtr: scPtr,
-      scopedTypeLen: scLen,
-      isReassigned: 0,
-      explicitTier: ALLOC_TIER_UNSET,
-      escapesReturn: 0,
-      escapesPersistent: 0,
-    };
+    let slotPtr = scratchAlloc(sizeof(LocalSlot));
+    let slot = slotPtr as LocalSlot;
+    slot.namePtr = namePtr;
+    slot.nameLen = nameLen;
+    slot.typeNamePtr = typeNamePtr;
+    slot.typeNameLen = typeNameLen;
+    slot.scopeLoopDepth = this.curLoopDepth;
+    slot.scopeBlockDepth = this.curBlockDepth;
+    slot.isParam = isParam;
+    slot.paramIdx = paramIdx;
+    slot.declNode = declNode;
+    slot.paramMask = ((1 as u32) << (paramIdx as u32)) if (isParam != 0 && paramIdx < MAX_TRACKED_PARAMS) else (0 as u32);
+    slot.siteIdx = -1;
+    slot.isScoped = sc;
+    slot.scopedTypePtr = scPtr;
+    slot.scopedTypeLen = scLen;
+    slot.explicitTier = ALLOC_TIER_UNSET;
     let idx = this.localCount;
     this.setLocal(idx, slot);
     this.localCount += 1;
@@ -1666,7 +1665,7 @@ class AllocAnalysisPass {
           while (ei < this.subtypeCount) {
             let edge = ((this.subtypes as usize*)[ei]) as SubtypeEdge;
             if (edge.parentLen == curLen && bytesSliceEqual(edge.parentPtr, edge.parentLen, curPtr, curLen)) {
-              let subMethod = makeJoinedName(
+              let subMethod = makeJoinedNameScratch(
                 String.new(edge.childPtr, edge.childLen as isize),
                 methodSuffix.data,
                 methodSuffix.len as i32
@@ -2200,10 +2199,11 @@ class AllocAnalysisPass {
       let ty = node.typeNode;
       let knownSz = 32;
       let ctorFnIdx = -1;
+      let ctorName = String.new(0, 0);
       if (ty != null && ty.kind == NodeKind.TypeNamed) {
         let se = this.findStructEntry(ty.namePtr, ty.nameLen);
         if (se != null) knownSz = se.byteSize;
-        let ctorName = makeJoinedName(ty.nameView(), "_constructor" as u8*, 12);
+        ctorName = makeJoinedNameScratch(ty.nameView(), "_constructor" as u8*, 12);
         ctorFnIdx = this.findFnIdxView(ctorName);
       }
 
@@ -2246,7 +2246,7 @@ class AllocAnalysisPass {
           this.changed = 1;
         }
         ctorEscapes = cf.paramEscapes;
-        if (ty != null && ty.kind == NodeKind.TypeNamed && this.isKnownStdContainerMethod(makeJoinedName(ty.nameView(), "_constructor" as u8*, 12))) {
+        if (ctorName.len > 0 && this.isKnownStdContainerMethod(ctorName)) {
           ctorEscapes = ctorEscapes & (~(1 as u32));
         }
         if ((ctorEscapes & (1 as u32)) != (0 as u32)) {
@@ -2486,7 +2486,7 @@ class AllocAnalysisPass {
             }
           }
           if (resolvedTypeName.len == 0) {
-            let recTy = inferExprTypeNode(this.prog, fnS.node, baseExpr, 0);
+            let recTy = inferExprTypeNodeRef(this.prog, fnS.node, baseExpr, 0);
             if (recTy != null && recTy.kind == NodeKind.TypeNamed && recTy.nameLen > 0) {
               resolvedTypeName = recTy.nameView();
             }
@@ -2494,7 +2494,7 @@ class AllocAnalysisPass {
         }
 
         if (resolvedTypeName.len > 0) {
-          let fullName = makeMethodName(resolvedTypeName, methName);
+          let fullName = makeMethodNameScratch(resolvedTypeName, methName);
           this.queryClosedWorldCallee(fullName);
 
           let pEsc = this.qParamEscapes;
@@ -2874,8 +2874,10 @@ class AllocAnalysisPass {
     }
   }
 
+  @alloc(ManualScratch)
   private analyzeFunction(fnS: FnSummary, isFirstPass: bool): void {
     if (fnS.isExtern != 0 || fnS.node.right == null) return;
+    let scMark = scratchMark();
     this.curFn = fnS;
     this.localCount = 0;
     this.curLoopDepth = 0;
@@ -2929,6 +2931,8 @@ class AllocAnalysisPass {
     }
 
     this.curFn = null;
+    this.localCount = 0;
+    scratchReset(scMark);
   }
 
   private runFixedPoint(): void {
@@ -2989,6 +2993,37 @@ class AllocAnalysisPass {
     }
   }
 
+  private clearRcManagedForExplicitNew(n: AstNode?, depth: i32): void {
+    if (n == null || depth > 128) return;
+    if (n.kind == NodeKind.NewExpr) {
+      let ex = n.extra;
+      let ty = n.typeNode;
+      if (ex != null && ty != null) {
+        let isRcExplicit = (ex.kind == NodeKind.Ident || ex.kind == NodeKind.Member) && nodeNameEq(ex, "Rc" as u8*, 2);
+        if (!isRcExplicit && ty.kind == NodeKind.TypeNamed && ty.nameLen > 0) {
+          let se = this.findStructEntry(ty.namePtr, ty.nameLen);
+          if (se != null && se.declNode != null && se.isClass != 0) {
+            se.declNode.op = se.declNode.op & (~DECL_FLAG_RC_MANAGED);
+          }
+        }
+      }
+      let arg = n.firstChild;
+      while (arg != null) {
+        this.clearRcManagedForExplicitNew(arg, depth + 1);
+        arg = arg.next;
+      }
+      return;
+    }
+    if (n.left != null) this.clearRcManagedForExplicitNew(n.left, depth + 1);
+    if (n.right != null) this.clearRcManagedForExplicitNew(n.right, depth + 1);
+    if (n.extra != null) this.clearRcManagedForExplicitNew(n.extra, depth + 1);
+    let ch = n.firstChild;
+    while (ch != null) {
+      this.clearRcManagedForExplicitNew(ch, depth + 1);
+      ch = ch.next;
+    }
+  }
+
   private markRcManagedClasses(): void {
     let fi = 0;
     while (fi < this.fnCount) {
@@ -3026,6 +3061,15 @@ class AllocAnalysisPass {
         s = s.next;
       }
       fi += 1;
+    }
+    // Also clear `DECL_FLAG_RC_MANAGED` for classes with explicit non-RC `new<Arena|Heap|Scratch|Stack|Region>`
+    // sites, which bypass `sitesHead` because `node.extra != null`.
+    let decl = this.prog.firstChild;
+    while (decl != null) {
+      if ((decl.kind == NodeKind.Fn || decl.kind == NodeKind.GlobalLet) && decl.right != null) {
+        this.clearRcManagedForExplicitNew(decl.right, 0);
+      }
+      decl = decl.next;
     }
   }
 
@@ -4975,7 +5019,7 @@ class AllocAnalysisPass {
               isRcTarget = true;
             }
           } else if (lhs.kind == NodeKind.Member && lhs.left != null) {
-            let objTy = inferExprTypeNode(this.prog, fnS.node, lhs.left, 0);
+            let objTy = inferExprTypeNodeRef(this.prog, fnS.node, lhs.left, 0);
             if (objTy != null && objTy.kind == NodeKind.TypeNamed && nodeNameEq(objTy, "opt" as u8*, 3) && objTy.firstChild != null) {
               objTy = objTy.firstChild;
             }
@@ -5056,7 +5100,7 @@ class AllocAnalysisPass {
             return;
           }
           let ty = n.typeNode;
-          if (ty == null) ty = inferExprTypeNode(this.prog, fnS.node, init, 0);
+          if (ty == null) ty = inferExprTypeNodeRef(this.prog, fnS.node, init, 0);
           if (ty != null && ty.kind == NodeKind.TypeNamed && nodeNameEq(ty, "opt" as u8*, 3) && ty.firstChild != null) {
             ty = ty.firstChild;
           }

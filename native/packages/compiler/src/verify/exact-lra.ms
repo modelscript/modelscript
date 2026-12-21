@@ -244,6 +244,38 @@ export class ExactLraSimplex {
     }
   }
 
+  reset(): void {
+    this.userCount = 0;
+    this.totalVars = EXACT_MAX_USER_VARS;
+    this.rowCount = 0;
+    this.conflictKind = EC_NONE;
+    this.conflictVar = -1;
+    this.conflictRow = -1;
+    this.conflictLow = false;
+    this.conflictRhs = 0 as i64;
+    this.unsat = false;
+    this.overflowed = false;
+    for (let i = 0; i < EXACT_MAX_VARS; i += 1) {
+      this.hasLo[i] = 0 as u8;
+      this.loRN[i] = 0 as i64; this.loRD[i] = 1 as i64;
+      this.loDN[i] = 0 as i64; this.loDD[i] = 1 as i64;
+      this.hasHi[i] = 0 as u8;
+      this.hiRN[i] = 0 as i64; this.hiRD[i] = 1 as i64;
+      this.hiDN[i] = 0 as i64; this.hiDD[i] = 1 as i64;
+      this.valRN[i] = 0 as i64; this.valRD[i] = 1 as i64;
+      this.valDN[i] = 0 as i64; this.valDD[i] = 1 as i64;
+      this.isBasic[i] = 0 as u8;
+    }
+    let totalCells = EXACT_MAX_ROWS * EXACT_MAX_VARS;
+    for (let i = 0; i < totalCells; i += 1) {
+      this.cN[i] = 0 as i64;
+      this.cD[i] = 1 as i64;
+    }
+    for (let r = 0; r < EXACT_MAX_ROWS; r += 1) {
+      this.rowBasic[r] = -1;
+    }
+  }
+
   clone(): ExactLraSimplex {
     let cp = new ExactLraSimplex();
     cp.userCount = this.userCount;

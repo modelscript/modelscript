@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Type-checker diagnostic formatting and error counters, routed through DiagnosticRegistry.
 import { alloc } from "@modelscript/std/mem/arena";
-import { printError } from "@modelscript/std/io";
+import { printError } from "@modelscript/std/sys/bootstrap/io";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
-import { exit } from "@modelscript/std/sys";
+import { exit } from "@modelscript/std/sys/bootstrap/sys";
 import { AstNode } from "../ir/ast";
 import {
   arrayElemType,
@@ -466,7 +466,7 @@ class CheckerDiagnostics {
       emitEnglishError(b, node, errCode, expectedTy, actualTy);
     }
 
-    diagErrorAtFileIdSpanSeverity(node.fileId, ln, cl, node.endLine, node.endCol, severity, b.toView());
+    diagErrorAtFileIdSpanSeverity(node.fileId, ln, cl, node.getEndLine(), node.getEndCol(), severity, b.toView());
     if (!this.accumulateErrors && this.exitOnError) {
       if (diagGetFormat() != DIAG_FORMAT_TEXT) diagFlushStructured();
       exit(1);

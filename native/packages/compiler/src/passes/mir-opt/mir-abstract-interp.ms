@@ -392,7 +392,7 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
             rpStore(curRp, dst, rpNeg(a, ovfMode, outFlag));
             if (outFlag[0] != 0) {
               if (phase == 1) res.provedNoOverflowOps += 1;
-              if (annotateFlags) fn.valFlags[dst] = fn.valFlags[dst] | VF_NOTRAP;
+              if (annotateFlags) fn.orValFlags(dst, VF_NOTRAP);
             }
           } else if (op == MIR_OP_BITNOT && ac >= 1 && dst >= 0 && dst < vc) {
             rpStore(curRp, dst, rpNot(rpLoad(curRp, fn.argPool[as0])));
@@ -412,7 +412,7 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
             rpStore(curRp, dst, r);
             if (outFlag[0] != 0) {
               if (phase == 1) res.provedNoOverflowOps += 1;
-              if (annotateFlags) fn.valFlags[dst] = fn.valFlags[dst] | VF_NOTRAP;
+              if (annotateFlags) fn.orValFlags(dst, VF_NOTRAP);
             }
           } else if ((op == MIR_OP_SDIV || op == MIR_OP_UDIV || op == MIR_OP_SREM || op == MIR_OP_UREM) && ac >= 2 && dst >= 0 && dst < vc) {
             let a = rpLoad(curRp, fn.argPool[as0]);
@@ -425,9 +425,9 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
             if (outFlag[0] != 0) {
               if (phase == 1) res.provedNonZeroDivs += 1;
               if (annotateFlags) {
-                fn.valFlags[dst] = fn.valFlags[dst] | VF_NOTRAP;
+                fn.orValFlags(dst, VF_NOTRAP);
                 let bv = fn.argPool[as0 + 1];
-                if (bv >= 0 && bv < vc) fn.valFlags[bv] = fn.valFlags[bv] | VF_NONZERO;
+                if (bv >= 0 && bv < vc) fn.orValFlags(bv, VF_NONZERO);
               }
             }
           } else if (op == MIR_OP_AND && ac >= 2 && dst >= 0 && dst < vc) {
@@ -450,7 +450,7 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
             feStore(curFe, dst, rf);
             if (feIsDefinitelyFinite(rf)) {
               if (phase == 1) res.provedFiniteFloats += 1;
-              if (annotateFlags) fn.valFlags[dst] = fn.valFlags[dst] | VF_FINITE;
+              if (annotateFlags) fn.orValFlags(dst, VF_FINITE);
             }
           } else if ((op == MIR_OP_FADD || op == MIR_OP_FSUB || op == MIR_OP_FMUL || op == MIR_OP_FDIV) && ac >= 2 && dst >= 0 && dst < vc) {
             let a = feLoad(curFe, fn.argPool[as0]);
@@ -463,7 +463,7 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
             feStore(curFe, dst, rf);
             if (feIsDefinitelyFinite(rf)) {
               if (phase == 1) res.provedFiniteFloats += 1;
-              if (annotateFlags) fn.valFlags[dst] = fn.valFlags[dst] | VF_FINITE;
+              if (annotateFlags) fn.orValFlags(dst, VF_FINITE);
             }
           } else if ((op == MIR_OP_PROVED_GUARD || op == MIR_OP_GHOST_ASSERT) && ac >= 1) {
             let cv = fn.argPool[as0];
@@ -471,7 +471,7 @@ export function mirRunAbstractInterp(mod: MirModule, fn: MirFunc, annotateFlags:
               let cr = rpLoad(curRp, cv);
               if (!cr.isBot && cr.lo == (1 as i64) && cr.hi == (1 as i64)) {
                 if (phase == 1) res.provedGuards += 1;
-                if (annotateFlags) fn.valFlags[cv] = fn.valFlags[cv] | VF_NONZERO;
+                if (annotateFlags) fn.orValFlags(cv, VF_NONZERO);
               }
             }
           } else if (dst >= 0 && dst < vc) {

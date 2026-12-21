@@ -1025,7 +1025,6 @@ function wrapStmtWithTrailing(stmt: AstNode, extraHead: AstNode?): void {
   stmt.op = 0;
   stmt.intVal = 0;
   stmt.intVal64 = 0;
-  stmt.floatVal = 0.0;
   stmt.namePtr = 0;
   stmt.nameLen = 0;
   stmt.typeNode = null;
@@ -1073,7 +1072,6 @@ function wrapAssignInPlace(state: ReactiveState, assignNode: AstNode, props: Ast
   assignNode.op = 0;
   assignNode.intVal = 0;
   assignNode.intVal64 = 0;
-  assignNode.floatVal = 0.0;
   assignNode.namePtr = 0;
   assignNode.nameLen = 0;
   assignNode.typeNode = null;
@@ -2044,12 +2042,32 @@ function lowerStmtNoScope(state: ReactiveState, stmt: AstNode?): void {
   }
 }
 
+function astHasReactiveNode(node: AstNode?, depth: i32): bool {
+  if (node == null || depth > 128) return false;
+  let k = node.kind;
+  if (k == NodeKind.Signal || k == NodeKind.Derived || k == NodeKind.Effect) return true;
+  if (k == NodeKind.Member || k == NodeKind.OptMember || k == NodeKind.Cast || k == NodeKind.Is) {
+    return astHasReactiveNode(node.left, depth + 1);
+  }
+  if (node.left != null && astHasReactiveNode(node.left, depth + 1)) return true;
+  if (node.right != null && astHasReactiveNode(node.right, depth + 1)) return true;
+  if (node.extra != null && astHasReactiveNode(node.extra, depth + 1)) return true;
+  let ch = node.firstChild;
+  while (ch != null) {
+    if (astHasReactiveNode(ch, depth + 1)) return true;
+    ch = ch.next;
+  }
+  return false;
+}
+
 export function lowerReactiveBlock(blk: AstNode): void {
+  if (!astHasReactiveNode(blk, 0)) return;
   let state = new ReactiveState();
   lowerBlockInScope(state, blk, null, null, null, 0, true);
 }
 
 export function lowerReactiveStmt(stmt: AstNode?): void {
+  if (stmt == null || !astHasReactiveNode(stmt, 0)) return;
   let state = new ReactiveState();
   lowerStmtNoScope(state, stmt);
 }

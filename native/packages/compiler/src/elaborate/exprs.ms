@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
-import { exit } from "@modelscript/std/sys";
+import { exit } from "@modelscript/std/sys/bootstrap/sys";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import {
@@ -48,10 +48,14 @@ import {
 } from "../parse/tokens";
 import {
   EnumVariantInfo,
+  countFnsByName,
   declHasDerive,
+  findAccessorFnByName,
   findFnByName,
+  findMethodFnByName,
   findTypeDeclByName,
   hasFnByName,
+  hasMethodFnByName,
   joinAccessorMethodName,
   joinMethodName,
   makeVariantFieldName,
@@ -180,8 +184,7 @@ function findTypeAccessorFn(prog: AstNode, typeName: String, isSetter: bool, pro
   let curName = typeName;
   let steps = 0;
   while (curName.len > 0 && steps < 32) {
-    let accName = joinAccessorMethodName(curName, isSetter, propName);
-    let fnNode = findFnByName(prog, accName);
+    let fnNode = findAccessorFnByName(prog, curName, isSetter, propName);
     if (fnNode != null && (fnNode.op & flag) != 0) {
       return fnNode;
     }
@@ -194,14 +197,20 @@ function findTypeAccessorFn(prog: AstNode, typeName: String, isSetter: bool, pro
       break;
     }
   }
+  let pLen = propName.len as i32;
+  let accTag = "_set_" as usize if isSetter else "_get_" as usize;
   let tCur = prog.firstChild;
   while (tCur != null) {
     if (tCur.kind == NodeKind.Trait && tCur.hasName(typeName)) {
       let mCur = tCur.firstChild;
       while (mCur != null) {
         if (mCur.kind == NodeKind.Fn && (mCur.op & flag) != 0) {
-          let accMName = makeAccessorMethodMemberName(isSetter, propName);
-          if (mCur.hasName(propName) || mCur.hasName(accMName)) {
+          if (
+            mCur.hasName(propName) ||
+            (mCur.nameLen == 5 + pLen &&
+              bytesSliceEqual(mCur.namePtr, 5, accTag, 5) &&
+              bytesSliceEqual(mCur.namePtr + 5, pLen, propName.data as usize, pLen))
+          ) {
             return mCur;
           }
         }
@@ -878,7 +887,7 @@ function typeImplementsDisplay(prog: AstNode, typeName: String): bool {
     }
   }
   if (!found) return false;
-  return hasFnByName(prog, joinMethodName(typeName, String.fromCString("toString" as usize)));
+  return hasMethodFnByName(prog, typeName, String.fromCString("toString" as usize));
 }
 
 function emitNonDisplayTemplateError(fileId: i32, line: i32, col: i32, typeName: String): void {
@@ -1433,7 +1442,7 @@ export extend Elaborator {
         let cLeft = ch.left;
         if (unwrapTailExprStmt && ck == NodeKind.ExprStmt && cLeft != null) {
           let valExpr: AstNode = cLeft;
-          let tailHoist = newNode(NodeKind.Block, valExpr.line, valExpr.col);
+          let tailHoist = this.acquireHoistBlock(valExpr.line, valExpr.col);
           this.lowerExprInStmt(valExpr, tailHoist);
           valExpr.next = null;
           let hFirst = tailHoist.firstChild;
@@ -1451,10 +1460,11 @@ export extend Elaborator {
             if (prev == null) blk.firstChild = valExpr;
             else prev.next = valExpr;
           }
+          this.releaseHoistBlock(tailHoist);
         } else if (ck == NodeKind.Block) {
           let savedInner = this.localHead;
           this.lowerExprBlock(ch, unwrapTailExprStmt);
-          this.localHead = savedInner;
+          this.releaseElabLocalsTo(savedInner);
         } else if (
           ck == NodeKind.ExprStmt ||
           ck == NodeKind.Let ||
@@ -1469,7 +1479,7 @@ export extend Elaborator {
           ck == NodeKind.Try
         ) {
           if (ck == NodeKind.ExprStmt || ck == NodeKind.Let || ck == NodeKind.Return || ck == NodeKind.If) {
-            let hoistBlk = newNode(NodeKind.Block, ch.line, ch.col);
+            let hoistBlk = this.acquireHoistBlock(ch.line, ch.col);
             this.lowerStmtExprs(ch, hoistBlk);
             let hFirst = hoistBlk.firstChild;
             if (hFirst != null) {
@@ -1483,10 +1493,11 @@ export extend Elaborator {
               else prev.next = hFirst;
               hLast.next = ch;
             }
+            this.releaseHoistBlock(hoistBlk);
           }
           this.lowerStmtNode(ch);
         } else {
-          let tailHoist = newNode(NodeKind.Block, ch.line, ch.col);
+          let tailHoist = this.acquireHoistBlock(ch.line, ch.col);
           this.lowerExprInStmt(ch, tailHoist);
           let hFirst = tailHoist.firstChild;
           if (hFirst != null) {
@@ -1500,6 +1511,7 @@ export extend Elaborator {
             else prev.next = hFirst;
             hLast.next = ch;
           }
+          this.releaseHoistBlock(tailHoist);
         }
         break;
       }
@@ -1507,7 +1519,7 @@ export extend Elaborator {
       let cLeft = ch.left;
       let isOptStmt = ck == NodeKind.ExprStmt && cLeft != null && this.isOptChainExpr(cLeft);
       if (!isOptStmt && (ck == NodeKind.Let || ck == NodeKind.Return || ck == NodeKind.ExprStmt || ck == NodeKind.If)) {
-        let hoistBlk = newNode(NodeKind.Block, ch.line, ch.col);
+        let hoistBlk = this.acquireHoistBlock(ch.line, ch.col);
         this.lowerStmtExprs(ch, hoistBlk);
         let hFirst = hoistBlk.firstChild;
         if (hFirst != null) {
@@ -1522,6 +1534,7 @@ export extend Elaborator {
           hLast.next = ch;
           prev = hLast;
         }
+        this.releaseHoistBlock(hoistBlk);
       }
       this.lowerStmtNode(ch);
       if (ck == NodeKind.Let && ch.kind == NodeKind.Block) {
@@ -1651,7 +1664,7 @@ export extend Elaborator {
             }
             condExpr = makeElabBin(TK_ANDAND, condExpr, gExpr, alt.line, alt.col);
           }
-          this.localHead = savedLocH;
+          this.releaseElabLocalsTo(savedLocH);
           let tern = newNode(NodeKind.Ternary, alt.line, alt.col);
           tern.left = condExpr;
           tern.right = rhsVal;
@@ -1693,7 +1706,7 @@ export extend Elaborator {
         rhsVal = wrapBlk;
       }
       if (arm.op == 2 && ae == null) {
-        this.localHead = savedLocH;
+        this.releaseElabLocalsTo(savedLocH);
         defVal = rhsVal;
         hasDefault = true;
       } else {
@@ -1752,7 +1765,7 @@ export extend Elaborator {
             condExpr = makeElabBin(TK_ANDAND, condExpr, gExpr, arm.line, arm.col);
           }
         }
-        this.localHead = savedLocH;
+        this.releaseElabLocalsTo(savedLocH);
         let tern = newNode(NodeKind.Ternary, arm.line, arm.col);
         tern.left = condExpr;
         tern.right = rhsVal;
@@ -1780,7 +1793,7 @@ export extend Elaborator {
     n.kind = curExpr.kind;
     n.op = curExpr.op;
     n.intVal = curExpr.intVal;
-    n.floatVal = curExpr.floatVal;
+    n.intVal64 = curExpr.intVal64;
     n.namePtr = curExpr.namePtr;
     n.nameLen = curExpr.nameLen;
     n.left = curExpr.left;
@@ -1815,7 +1828,7 @@ export extend Elaborator {
           return true;
         }
         if (ev == 1) {
-          n.kind = a0.kind; n.op = a0.op; n.intVal = a0.intVal; n.floatVal = a0.floatVal;
+          n.kind = a0.kind; n.op = a0.op; n.intVal = a0.intVal; n.intVal64 = a0.intVal64;
           n.namePtr = a0.namePtr; n.nameLen = a0.nameLen; n.left = a0.left;
           n.right = a0.right; n.extra = a0.extra; n.firstChild = a0.firstChild;
           return true;
@@ -2359,6 +2372,7 @@ export extend Elaborator {
   wrapNamedFnAsClosure(idNode: AstNode, hoistBlk: AstNode?): void {
     if (hoistBlk == null || idNode.kind != NodeKind.Ident) return;
     if (this.findElabLocal(idNode.nameView()) != null || this.findElabLam(idNode.nameView()) != null) return;
+    if (countFnsByName(this.prog, idNode.nameView()) != 1) return;
     let targetFn = findFnByName(this.prog, idNode.nameView());
     if (targetFn == null) return;
     this.emitFnClosureWrapper(idNode, targetFn, targetFn.firstChild, null, null, hoistBlk);
@@ -2391,7 +2405,9 @@ export extend Elaborator {
         ch = ch.next;
       }
     }
-    let targetFn = findFnByName(this.prog, joinMethodName(recvTy.nameView(), memNode.nameView()));
+    let mFullName = joinMethodName(recvTy.nameView(), memNode.nameView());
+    if (countFnsByName(this.prog, mFullName) != 1) return;
+    let targetFn = findFnByName(this.prog, mFullName);
     if (targetFn == null) return;
     let p0 = targetFn.firstChild;
     let hasRecv = p0 != null && (p0.hasName(String.fromCString("this" as usize)) || p0.hasName(String.fromCString("self" as usize)));
@@ -2964,7 +2980,7 @@ export extend Elaborator {
       if (found != null) break;
       ch = ch.next;
     }
-    this.localHead = savedLoc;
+    this.releaseElabLocalsTo(savedLoc);
     return found;
   }
 
@@ -3098,6 +3114,7 @@ export extend Elaborator {
     }
     gLastCellBoxedFn = savedLastBoxed;
     this.lamHead = savedLamH;
+    this.releaseElabLocalsTo(null);
     this.localHead = savedLocH;
     appendChild(this.prog, fnN);
 
@@ -3741,7 +3758,7 @@ export extend Elaborator {
         this.lowerExprInStmt(ml, hoistBlk);
         let propName = expr.nameView();
         if (!hasAccessorMethodPrefix(propName)) {
-          let recvTy = unwrapElabPtrOrOptType(this.inferTypeNodeFromExpr(ml));
+          let recvTy = unwrapElabPtrOrOptType(this.inferTypeNodeFromExprRef(ml));
           if (
             recvTy != null &&
             recvTy.kind == NodeKind.TypeNamed &&
@@ -3750,8 +3767,7 @@ export extend Elaborator {
           ) {
             let memCopy = newNode(NodeKind.Member, expr.line, expr.col);
             memCopy.fileId = expr.fileId;
-            memCopy.endLine = expr.endLine;
-            memCopy.endCol = expr.endCol;
+            memCopy.endSpan = expr.endSpan;
             memCopy.left = ml;
             memCopy.setNameView(makeAccessorMethodMemberName(false, propName));
             expr.kind = NodeKind.Call;
@@ -3809,7 +3825,7 @@ export extend Elaborator {
       let nTy = expr.typeNode;
       if (nTy != null) {
         let ctorDecl = findTypeDeclByName(this.prog, nTy.nameView());
-        let ctorFn = findFnByName(this.prog, joinMethodName(nTy.nameView(), String.fromCString("constructor" as usize)));
+        let ctorFn = findMethodFnByName(this.prog, nTy.nameView(), String.fromCString("constructor" as usize));
         let cSkipRecv = true;
         if (ctorFn == null && ctorDecl != null) {
           let ctorName = String.fromCString("constructor" as usize);
@@ -3844,7 +3860,7 @@ export extend Elaborator {
     // Fused stream pipeline: `(lo..hi).filter(x => cond).map(x => expr).sum()` (or count/min/max/any/all/toVec)
     if (k == NodeKind.Call && nl != null && nl.kind == NodeKind.Member) {
       if (this.lowerExprCall3(expr, hoistBlk)) return;
-      let memCalleeTy = unwrapElabOptTypeNode(this.inferTypeNodeFromExpr(nl));
+      let memCalleeTy = unwrapElabOptTypeNode(this.inferTypeNodeFromExprRef(nl));
       if (isElabFnTypeNode(memCalleeTy)) {
         this.rewriteClosureCallExpr(expr, hoistBlk);
         return;
@@ -3854,7 +3870,7 @@ export extend Elaborator {
         if (mRecv.kind == NodeKind.Str && hasStringViewDecl(this.prog)) {
           coerceStrToStringViewElab(mRecv);
         }
-        let mRecvTy = unwrapElabPtrOrOptType(this.inferTypeNodeFromExpr(mRecv));
+        let mRecvTy = unwrapElabPtrOrOptType(this.inferTypeNodeFromExprRef(mRecv));
         if (mRecvTy == null && mRecv.kind == NodeKind.Ident && this.findElabLocal(mRecv.nameView()) == null) {
           let staticDecl = findTypeDeclByName(this.prog, mRecv.nameView());
           if (staticDecl != null) {
@@ -3863,7 +3879,7 @@ export extend Elaborator {
         }
         if (mRecvTy != null) {
           let mDecl = findTypeDeclByName(this.prog, mRecvTy.nameView());
-          let mFn = findFnByName(this.prog, joinMethodName(mRecvTy.nameView(), nl.nameView()));
+          let mFn = findMethodFnByName(this.prog, mRecvTy.nameView(), nl.nameView());
           let mSkipRecv = true;
           if (mFn == null && mDecl != null) {
             let mc = mDecl.firstChild;
@@ -3889,14 +3905,12 @@ export extend Elaborator {
               this.lowerExprInStmt(mRecv, hoistBlk);
               let gMem = newNode(NodeKind.Member, nl.line, nl.col);
               gMem.fileId = nl.fileId;
-              gMem.endLine = nl.endLine;
-              gMem.endCol = nl.endCol;
+              gMem.endSpan = nl.endSpan;
               gMem.left = mRecv;
               gMem.setNameView(makeAccessorMethodMemberName(false, nl.nameView()));
               let gCall = newNode(NodeKind.Call, nl.line, nl.col);
               gCall.fileId = nl.fileId;
-              gCall.endLine = nl.endLine;
-              gCall.endCol = nl.endCol;
+              gCall.endSpan = nl.endSpan;
               gCall.left = gMem;
               expr.left = gCall;
               this.rewriteClosureCallExpr(expr, hoistBlk);
@@ -3918,7 +3932,7 @@ export extend Elaborator {
         this.lowerExprInStmt(ml, hoistBlk);
         let propName = nl.nameView();
         if (!hasAccessorMethodPrefix(propName)) {
-          let recvTy = unwrapElabPtrOrOptType(this.inferTypeNodeFromExpr(ml));
+          let recvTy = unwrapElabPtrOrOptType(this.inferTypeNodeFromExprRef(ml));
           if (
             recvTy != null &&
             recvTy.kind == NodeKind.TypeNamed &&
@@ -3935,8 +3949,7 @@ export extend Elaborator {
               this.lowerExprInStmt(nrAssign, hoistBlk);
               let sMem = newNode(NodeKind.Member, nl.line, nl.col);
               sMem.fileId = nl.fileId;
-              sMem.endLine = nl.endLine;
-              sMem.endCol = nl.endCol;
+              sMem.endSpan = nl.endSpan;
               sMem.left = ml;
               sMem.setNameView(makeAccessorMethodMemberName(true, propName));
               nrAssign.next = null;
@@ -3972,8 +3985,7 @@ export extend Elaborator {
               let rhsCombined = makeElabBin(binOp, gCall, nrAssign, expr.line, expr.col);
               let sMem = newNode(NodeKind.Member, nl.line, nl.col);
               sMem.fileId = nl.fileId;
-              sMem.endLine = nl.endLine;
-              sMem.endCol = nl.endCol;
+              sMem.endSpan = nl.endSpan;
               sMem.left = recvForSet;
               sMem.setNameView(makeAccessorMethodMemberName(true, propName));
               rhsCombined.next = null;
@@ -3986,7 +3998,7 @@ export extend Elaborator {
             }
             if (getterFn != null && setterFn == null) {
               let errMsg = `Cannot assign to read-only property '${propName}'`;
-              diagErrorAtFileIdSpan(nl.fileId, nl.line, nl.col, nl.endLine, nl.endCol, errMsg);
+              diagErrorAtFileIdSpan(nl.fileId, nl.line, nl.col, nl.getEndLine(), nl.getEndCol(), errMsg);
               return;
             }
           }
@@ -3994,7 +4006,7 @@ export extend Elaborator {
       }
     }
     if (k == NodeKind.Assign && expr.op == TK_EQ && nrAssign != null) {
-      let lhsTy = this.inferTypeNodeFromExpr(nl);
+      let lhsTy = this.inferTypeNodeFromExprRef(nl);
       this.prepareFnArgNode(nrAssign, lhsTy, hoistBlk);
       if (nrAssign.kind == NodeKind.Str && isStringViewTypeNodeElab(lhsTy) && hasStringViewDecl(this.prog)) {
         coerceStrToStringViewElab(nrAssign);
@@ -4038,7 +4050,7 @@ export extend Elaborator {
         if (tr.kind == NodeKind.Block) {
           let savedLoc = this.localHead;
           this.lowerStmtBlock(tr);
-          this.localHead = savedLoc;
+          this.releaseElabLocalsTo(savedLoc);
         } else {
           this.lowerExprInStmt(tr, hoistBlk);
         }
@@ -4049,7 +4061,7 @@ export extend Elaborator {
     if (k == NodeKind.Block) {
       let savedLoc = this.localHead;
       this.lowerExprBlock(expr, false);
-      this.localHead = savedLoc;
+      this.releaseElabLocalsTo(savedLoc);
       return;
     }
 
@@ -4133,12 +4145,14 @@ export extend Elaborator {
       nr = expr.right;
       if (nl != null) this.lowerExprInStmt(nl, hoistBlk);
       if (nr != null) {
-        let rhsHoist = newNode(NodeKind.Block, expr.line, expr.col);
+        let rhsHoist = this.acquireHoistBlock(expr.line, expr.col);
         this.lowerExprInStmt(nr, rhsHoist);
         if (rhsHoist.firstChild != null) {
           nr.next = null;
           appendChild(rhsHoist, nr);
           expr.right = rhsHoist;
+        } else {
+          this.releaseHoistBlock(rhsHoist);
         }
       }
       return;
@@ -4150,21 +4164,25 @@ export extend Elaborator {
       let ne = expr.extra;
       if (nl != null) this.lowerExprInStmt(nl, hoistBlk);
       if (nr != null) {
-        let thenHoist = newNode(NodeKind.Block, expr.line, expr.col);
+        let thenHoist = this.acquireHoistBlock(expr.line, expr.col);
         this.lowerExprInStmt(nr, thenHoist);
         if (thenHoist.firstChild != null) {
           nr.next = null;
           appendChild(thenHoist, nr);
           expr.right = thenHoist;
+        } else {
+          this.releaseHoistBlock(thenHoist);
         }
       }
       if (ne != null) {
-        let elseHoist = newNode(NodeKind.Block, expr.line, expr.col);
+        let elseHoist = this.acquireHoistBlock(expr.line, expr.col);
         this.lowerExprInStmt(ne, elseHoist);
         if (elseHoist.firstChild != null) {
           ne.next = null;
           appendChild(elseHoist, ne);
           expr.extra = elseHoist;
+        } else {
+          this.releaseHoistBlock(elseHoist);
         }
       }
       return;
@@ -4197,11 +4215,11 @@ export extend Elaborator {
         coerceStrToStringViewElab(nl);
         coerceStrToStringViewElab(nr);
       } else if (nr.kind == NodeKind.Str && nl.kind != NodeKind.Str) {
-        if (isStringViewTypeNodeElab(this.inferTypeNodeFromExpr(nl))) {
+        if (isStringViewTypeNodeElab(this.inferTypeNodeFromExprRef(nl))) {
           coerceStrToStringViewElab(nr);
         }
       } else if (nl.kind == NodeKind.Str && nr.kind != NodeKind.Str) {
-        if (isStringViewTypeNodeElab(this.inferTypeNodeFromExpr(nr))) {
+        if (isStringViewTypeNodeElab(this.inferTypeNodeFromExprRef(nr))) {
           coerceStrToStringViewElab(nl);
         }
       }
@@ -4432,7 +4450,7 @@ export extend Elaborator {
         }
         ch = nxt;
       }
-      this.localHead = savedLoc;
+      this.releaseElabLocalsTo(savedLoc);
       return activeMap;
     }
     if (k == NodeKind.Let) {
@@ -4606,7 +4624,7 @@ export extend Elaborator {
     this.rewriteCellStmt(body, needCellHead, activeMap);
     // Keep param cell locals recorded if they were hoisted into curHoistBlk
     if (curHoistBlk == null || curStmt != body.firstChild) {
-      this.localHead = savedLoc;
+      this.releaseElabLocalsTo(savedLoc);
     }
 
     if (prependHead != null && prependTail != null) {
@@ -4657,7 +4675,7 @@ export extend Elaborator {
               loc.typeNode = cloneAstSubstIdent(cr.typeNode, 0, 0, 0, 0);
             }
           } else if (loc != null && loc.typeNode == null) {
-            let infStr = this.inferTypeNodeFromExpr(cr);
+            let infStr = this.inferTypeNodeFromExprRef(cr);
             if (isStringViewTypeNodeElab(infStr)) {
               loc.typeNode = makeType("String" as usize, 6, cr.line, cr.col);
             }
@@ -4966,7 +4984,7 @@ export extend Elaborator {
     let cp = newNode(node.kind, node.line, node.col);
     cp.op = node.op;
     cp.intVal = node.intVal;
-    cp.floatVal = node.floatVal;
+    cp.intVal64 = node.intVal64;
     cp.namePtr = node.namePtr;
     cp.nameLen = node.nameLen;
     cp.typeNode = node.typeNode;

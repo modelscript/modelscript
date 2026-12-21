@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { alloc, host_eprint, host_exit, printI32 } from "./arena";
+import { s0Alloc, host_eprint, host_exit, printI32 } from "./arena";
 import {
   AstNode,
   isSymBlockName,
@@ -194,7 +194,7 @@ function appendEprintInt(buf: usize, pos: i32, v: i32): i32 {
     store<u8>(buf + pos, 48);
     return pos + 1;
   }
-  let tmp = alloc(16);
+  let tmp = s0Alloc(16);
   let n = 0;
   let val = v;
   if (val < 0) val = -val;
@@ -213,14 +213,14 @@ function appendEprintInt(buf: usize, pos: i32, v: i32): i32 {
 
 function syntaxError(tok: Token): void {
   if (parserRecoverMode != 0) {
-    let ln = (tok.line > 0 ? tok.line : 1);
-    let cl = (tok.col > 0 ? tok.col : 1);
+    let ln = (tok.line if tok.line > 0 else 1);
+    let cl = (tok.col if tok.col > 0 else 1);
     if (ln == lastErrLine && cl == lastErrCol) return;
     lastErrLine = ln;
     lastErrCol = cl;
-    let eb = alloc(256);
+    let eb = s0Alloc(256);
     let ep = 0;
-    let tokSpan = (tok.len > 0 ? tok.len : 1);
+    let tokSpan = (tok.len if tok.len > 0 else 1);
     ep = appendEprintInt(eb, ep, ln);
     store<u8>(eb + ep, 58); ep += 1; // ':'
     ep = appendEprintInt(eb, ep, cl);
@@ -236,7 +236,7 @@ function syntaxError(tok: Token): void {
     store<u8>(eb + ep + 13, 112); store<u8>(eb + ep + 14, 101); store<u8>(eb + ep + 15, 99); store<u8>(eb + ep + 16, 116);
     store<u8>(eb + ep + 17, 101); store<u8>(eb + ep + 18, 100); store<u8>(eb + ep + 19, 32); store<u8>(eb + ep + 20, 39);
     ep += 21;
-    let tlen = (tok.len < 32 ? tok.len : 32);
+    let tlen = (tok.len if tok.len < 32 else 32);
     let ti = 0;
     while (ti < tlen) {
       store<u8>(eb + ep, load<u8>(tok.ptr + ti));
@@ -300,7 +300,7 @@ function parseType(streamPtr: usize): usize {
     if (matchTok(streamPtr, TK_ARROW)) {
       parseType(streamPtr);
       nodePtr = newNode(NK_TYPE_NAMED, tok.line, tok.col);
-      let fnName = alloc(3);
+      let fnName = s0Alloc(3);
       store<u8>(fnName, 70); store<u8>(fnName + 1, 110); store<u8>(fnName + 2, 0); // "Fn"
       changetype<AstNode>(nodePtr).namePtr = fnName;
       changetype<AstNode>(nodePtr).nameLen = 2;
@@ -308,7 +308,7 @@ function parseType(streamPtr: usize): usize {
       nodePtr = innerTy;
     } else {
       nodePtr = newNode(NK_TYPE_NAMED, tok.line, tok.col);
-      let fnName = alloc(3);
+      let fnName = s0Alloc(3);
       store<u8>(fnName, 70); store<u8>(fnName + 1, 110); store<u8>(fnName + 2, 0);
       changetype<AstNode>(nodePtr).namePtr = fnName;
       changetype<AstNode>(nodePtr).nameLen = 2;
@@ -334,11 +334,15 @@ function parseType(streamPtr: usize): usize {
     }
   }
   while (peek(streamPtr) == TK_STAR || peek(streamPtr) == TK_QUESTION || (peek(streamPtr) == TK_LBRACKET && tokAt(streamPtr, 1).kind == TK_RBRACKET)) {
+    if (peek(streamPtr) == TK_STAR) {
+      let ak = tokAt(streamPtr, 1).kind;
+      if (ak == TK_INT || ak == TK_FLOAT || ak == TK_IDENT || ak == TK_LPAREN) break;
+    }
     if (matchTok(streamPtr, TK_QUESTION)) continue;
     if (matchTok(streamPtr, TK_LBRACKET)) {
       expect(streamPtr, TK_RBRACKET);
       let slNode = newNode(NK_TYPE_NAMED, tok.line, tok.col);
-      let sName = alloc(6);
+      let sName = s0Alloc(6);
       store<u8>(sName, 83); store<u8>(sName + 1, 108); store<u8>(sName + 2, 105);
       store<u8>(sName + 3, 99); store<u8>(sName + 4, 101); store<u8>(sName + 5, 0); // "Slice"
       changetype<AstNode>(slNode).namePtr = sName;
@@ -350,9 +354,9 @@ function parseType(streamPtr: usize): usize {
     advance(streamPtr);
     let ptrNode = newNode(NK_TYPE_NAMED, tok.line, tok.col);
     let pn = changetype<AstNode>(ptrNode);
-    let pName = alloc(4);
+    let pName = s0Alloc(4);
     store<u8>(pName, 112); store<u8>(pName + 1, 116); store<u8>(pName + 2, 114); store<u8>(pName + 3, 0); // "ptr"
-    pn.namePtr = pName;
+    changetype<AstNode>(ptrNode).namePtr = pName;
     pn.nameLen = 3;
     appendChild(ptrNode, nodePtr);
     nodePtr = ptrNode;
@@ -484,7 +488,7 @@ let s0CoalesceCounter: i32 = 0;
 function makeTempIdentName(p0: u8, p1: u8, outLenPtr: usize): usize {
   let n: i32 = s0CoalesceCounter;
   s0CoalesceCounter += 1;
-  let buf = alloc(20);
+  let buf = s0Alloc(20);
   store<u8>(buf, 95);       // '_'
   store<u8>(buf + 1, 95);   // '_'
   store<u8>(buf + 2, 115);  // 's'
@@ -496,7 +500,7 @@ function makeTempIdentName(p0: u8, p1: u8, outLenPtr: usize): usize {
     store<u8>(buf + 6, 48);
     pos = 7;
   } else {
-    let tmp = alloc(12);
+    let tmp = s0Alloc(12);
     let k: i32 = 0;
     while (n > 0) {
       store<u8>(tmp + (k as usize), (48 + (n % 10)) as u8);
@@ -541,7 +545,7 @@ function lowerNullCoalesce(left: usize, right: usize, line: i32, col: i32): usiz
     base1 = cloneIdentNode(left);
     base2 = cloneIdentNode(left);
   } else {
-    let lenOut = alloc(4);
+    let lenOut = s0Alloc(4);
     let tmpPtr = makeTempIdentName(110, 99, lenOut); // "__s0ncN"
     let tmpLen = load<i32>(lenOut);
     letPtr = newNode(NK_LET, line, col);
@@ -638,6 +642,7 @@ function parseMatchPatCond(streamPtr: usize, swPtr: usize, swLen: i32, line: i32
   return cond;
 }
 
+@reference
 struct S0MatchArm {
   cond: usize;
   body: usize;
@@ -653,7 +658,7 @@ function parseMatch(streamPtr: usize, isExpr: bool): usize {
   expect(streamPtr, TK_RPAREN);
   expect(streamPtr, TK_LBRACE);
 
-  let lenOut = alloc(4);
+  let lenOut = s0Alloc(4);
   let swPtr = makeTempIdentName(109, 116, lenOut); // "__s0mtN"
   let swLen = load<i32>(lenOut);
 
@@ -675,14 +680,14 @@ function parseMatch(streamPtr: usize, isExpr: bool): usize {
     expect(streamPtr, TK_ARROW);
     let body: usize = 0;
     if (isExpr) {
-      body = (peek(streamPtr) == TK_LBRACE ? parseBlock(streamPtr) : parseExpr(streamPtr));
+      body = (parseBlock(streamPtr) if peek(streamPtr) == TK_LBRACE else parseExpr(streamPtr));
     } else {
-      body = (peek(streamPtr) == TK_LBRACE ? parseBlock(streamPtr) : parseStmt(streamPtr));
+      body = (parseBlock(streamPtr) if peek(streamPtr) == TK_LBRACE else parseStmt(streamPtr));
     }
     if (cond == 0) {
       defBody = body;
     } else {
-      let aPtr = alloc(sizeof(S0MatchArm));
+      let aPtr = s0Alloc(sizeof(S0MatchArm));
       let a = changetype<S0MatchArm>(aPtr);
       a.cond = cond;
       a.body = body;
@@ -698,7 +703,7 @@ function parseMatch(streamPtr: usize, isExpr: bool): usize {
   expect(streamPtr, TK_RBRACE);
 
   if (isExpr) {
-    let curExpr: usize = (defBody != 0 ? defBody : newNode(NK_INT, kwTok.line, kwTok.col));
+    let curExpr: usize = (defBody if defBody != 0 else newNode(NK_INT, kwTok.line, kwTok.col));
     // Fold arms right-to-left via reverse list
     let rev: usize = 0;
     let ac = armHead;
@@ -1082,7 +1087,64 @@ function isGenericCallAhead(streamPtr: usize): bool {
   }
   if (depth != 0) return false;
   let after = tokAt(streamPtr, off).kind;
-  return after == TK_LPAREN || after == TK_LBRACE;
+  return after == TK_LPAREN || after == TK_LBRACE || after == TK_DOT;
+}
+
+// Detect `sizeof(Ident<Type, ...>[*|?]*)` so generic type args inside `sizeof(...)` parse as types.
+function isGenericTypeInSizeofAhead(streamPtr: usize): bool {
+  if (tokAt(streamPtr, 0).kind != TK_IDENT) return false;
+  if (tokAt(streamPtr, 1).kind != TK_LT) return false;
+  let off = 2;
+  let depth = 1;
+  while (depth > 0 && off < 64) {
+    let k = tokAt(streamPtr, off).kind;
+    if (k == TK_LT) depth += 1;
+    else if (k == TK_GT) depth -= 1;
+    else if (k == TK_SHR) depth -= 2;
+    else if (k != TK_IDENT && k != TK_COMMA && k != TK_STAR && k != TK_QUESTION) return false;
+    off += 1;
+  }
+  if (depth != 0) return false;
+  while (off < 64) {
+    let k = tokAt(streamPtr, off).kind;
+    if (k == TK_STAR || k == TK_QUESTION) off += 1;
+    else break;
+  }
+  return tokAt(streamPtr, off).kind == TK_RPAREN;
+}
+
+function isSizeofIdentNode(exprPtr: usize): bool {
+  if (exprPtr == 0) return false;
+  let n = changetype<AstNode>(exprPtr);
+  if (n.kind != NK_IDENT || n.nameLen != 6 || n.namePtr == 0) return false;
+  return load<u8>(n.namePtr) == 115 && // s
+    load<u8>(n.namePtr + 1) == 105 && // i
+    load<u8>(n.namePtr + 2) == 122 && // z
+    load<u8>(n.namePtr + 3) == 101 && // e
+    load<u8>(n.namePtr + 4) == 111 && // o
+    load<u8>(n.namePtr + 5) == 102; // f
+}
+
+function isContractKw(tok: Token): bool {
+  if (tok.kind != TK_IDENT || tok.ptr == 0) return false;
+  if (tok.len == 6) {
+    return load<u8>(tok.ptr) == 101 && // e
+      load<u8>(tok.ptr + 1) == 110 && // n
+      load<u8>(tok.ptr + 2) == 115 && // s
+      load<u8>(tok.ptr + 3) == 117 && // u
+      load<u8>(tok.ptr + 4) == 114 && // r
+      load<u8>(tok.ptr + 5) == 101; // e
+  }
+  if (tok.len == 7) {
+    return load<u8>(tok.ptr) == 114 && // r
+      load<u8>(tok.ptr + 1) == 101 && // e
+      load<u8>(tok.ptr + 2) == 113 && // q
+      load<u8>(tok.ptr + 3) == 117 && // u
+      load<u8>(tok.ptr + 4) == 105 && // i
+      load<u8>(tok.ptr + 5) == 114 && // r
+      load<u8>(tok.ptr + 6) == 101; // e
+  }
+  return false;
 }
 
 function parsePostfix(streamPtr: usize): usize {
@@ -1111,6 +1173,17 @@ function parsePostfix(streamPtr: usize): usize {
         expr = recPtr;
         continue;
       }
+      if (matchTok(streamPtr, TK_DOT)) {
+        let memberTok = expect(streamPtr, TK_IDENT);
+        let memPtr = newNode(NK_MEMBER, memberTok.line, memberTok.col);
+        let mem = changetype<AstNode>(memPtr);
+        mem.left = expr;
+        mem.namePtr = memberTok.ptr;
+        mem.nameLen = memberTok.len;
+        mem.extra = typeArg;
+        expr = memPtr;
+        continue;
+      }
       expect(streamPtr, TK_LPAREN);
       let callPtr = newNode(NK_CALL, tok.line, tok.col);
       let call = changetype<AstNode>(callPtr);
@@ -1129,6 +1202,12 @@ function parsePostfix(streamPtr: usize): usize {
     if (matchTok(streamPtr, TK_LPAREN)) {
       let callPtr = newNode(NK_CALL, tok.line, tok.col);
       changetype<AstNode>(callPtr).left = expr;
+      if (isSizeofIdentNode(expr) && isGenericTypeInSizeofAhead(streamPtr)) {
+        appendChild(callPtr, parseType(streamPtr));
+        expect(streamPtr, TK_RPAREN);
+        expr = callPtr;
+        continue;
+      }
       if (peek(streamPtr) != TK_RPAREN) {
         let firstArg = parseExpr(streamPtr);
         if (peek(streamPtr) == TK_FOR) {
@@ -1156,7 +1235,7 @@ function parsePostfix(streamPtr: usize): usize {
         base1 = cloneIdentNode(expr);
         base2 = cloneIdentNode(expr);
       } else {
-        let lenOut = alloc(4);
+        let lenOut = s0Alloc(4);
         let tmpPtr = makeTempIdentName(111, 99, lenOut); // "__s0ocN"
         let tmpLen = load<i32>(lenOut);
         letPtr = newNode(NK_LET, memberTok.line, memberTok.col);
@@ -1256,7 +1335,7 @@ function parsePostfix(streamPtr: usize): usize {
     }
     if (matchTok(streamPtr, TK_LBRACKET)) {
       if (matchTok(streamPtr, TK_COLON)) {
-        let hiExpr: usize = (peek(streamPtr) != TK_RBRACKET ? parseExpr(streamPtr) : 0);
+        let hiExpr: usize = (parseExpr(streamPtr) if peek(streamPtr) != TK_RBRACKET else 0);
         expect(streamPtr, TK_RBRACKET);
         let slPtr = newNode(NK_SLICE, tok.line, tok.col);
         let sl = changetype<AstNode>(slPtr);
@@ -1268,7 +1347,7 @@ function parsePostfix(streamPtr: usize): usize {
       }
       let idxExpr = parseExpr(streamPtr);
       if (matchTok(streamPtr, TK_COLON)) {
-        let hiExpr: usize = (peek(streamPtr) != TK_RBRACKET ? parseExpr(streamPtr) : 0);
+        let hiExpr: usize = (parseExpr(streamPtr) if peek(streamPtr) != TK_RBRACKET else 0);
         expect(streamPtr, TK_RBRACKET);
         let slPtr = newNode(NK_SLICE, tok.line, tok.col);
         let sl = changetype<AstNode>(slPtr);
@@ -1306,7 +1385,7 @@ function parsePostfix(streamPtr: usize): usize {
       oneNode.intVal64 = 1 as i64;
       let assignPtr = newNode(NK_ASSIGN, tok.line, tok.col);
       let a = changetype<AstNode>(assignPtr);
-      a.op = (tok.kind == TK_PLUSPLUS ? TK_PLUSEQ : TK_MINUSEQ);
+      a.op = (TK_PLUSEQ if tok.kind == TK_PLUSPLUS else TK_MINUSEQ);
       a.left = expr;
       a.right = onePtr;
       expr = assignPtr;
@@ -1430,7 +1509,7 @@ function parseBinary(streamPtr: usize, minPrec: i32): usize {
       continue;
     }
     let binPtr = newNode(
-      ((tok.kind == TK_DOTDOT || tok.kind == TK_DOTDOT_EQ) ? NK_RANGE : NK_BINARY),
+      (NK_RANGE if (tok.kind == TK_DOTDOT || tok.kind == TK_DOTDOT_EQ) else NK_BINARY),
       tok.line,
       tok.col
     );
@@ -1492,7 +1571,28 @@ function isLambdaParenAhead(streamPtr: usize): bool {
     else if (k == TK_RPAREN) depth -= 1;
     off += 1;
   }
-  return tokAt(streamPtr, off).kind == TK_ARROW;
+  let nextK = tokAt(streamPtr, off).kind;
+  if (nextK == TK_ARROW) return true;
+  if (nextK != TK_COLON) return false;
+  off += 1;
+  let angleDepth = 0;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  while (true) {
+    let k = tokAt(streamPtr, off).kind;
+    if (k == TK_EOF) return false;
+    let atTop = (angleDepth == 0 && parenDepth == 0 && bracketDepth == 0);
+    if (atTop && k == TK_ARROW) return true;
+    if (atTop && (k == TK_SEMI || k == TK_LBRACE || k == TK_RBRACE || k == TK_EQ || k == TK_COMMA)) return false;
+    if (k == TK_LT) angleDepth += 1;
+    else if (k == TK_GT && angleDepth > 0) angleDepth -= 1;
+    else if (k == TK_SHR && angleDepth >= 2) angleDepth -= 2;
+    else if (k == TK_LPAREN) parenDepth += 1;
+    else if (k == TK_RPAREN && parenDepth > 0) parenDepth -= 1;
+    else if (k == TK_LBRACKET) bracketDepth += 1;
+    else if (k == TK_RBRACKET && bracketDepth > 0) bracketDepth -= 1;
+    off += 1;
+  }
 }
 
 function cloneAstExpr(srcPtr: usize): usize {
@@ -1551,7 +1651,7 @@ function parseExpr(streamPtr: usize): usize {
     pNode.namePtr = pTok.ptr;
     pNode.nameLen = pTok.len;
     appendChild(lamPtr, pPtr);
-    changetype<AstNode>(lamPtr).right = (peek(streamPtr) == TK_LBRACE ? parseBlock(streamPtr) : parseExpr(streamPtr));
+    changetype<AstNode>(lamPtr).right = (parseBlock(streamPtr) if peek(streamPtr) == TK_LBRACE else parseExpr(streamPtr));
     return lamPtr;
   }
   if (isLambdaParenAhead(streamPtr)) {
@@ -1572,8 +1672,11 @@ function parseExpr(streamPtr: usize): usize {
       }
     }
     expect(streamPtr, TK_RPAREN);
+    if (matchTok(streamPtr, TK_COLON)) {
+      changetype<AstNode>(lamPtr).typeNode = parseType(streamPtr);
+    }
     expect(streamPtr, TK_ARROW);
-    changetype<AstNode>(lamPtr).right = (peek(streamPtr) == TK_LBRACE ? parseBlock(streamPtr) : parseExpr(streamPtr));
+    changetype<AstNode>(lamPtr).right = (parseBlock(streamPtr) if peek(streamPtr) == TK_LBRACE else parseExpr(streamPtr));
     return lamPtr;
   }
   let left = parseTernary(streamPtr);
@@ -1744,6 +1847,7 @@ function swRewriteBreaks(stmtPtr: usize, donePtr: usize, doneLen: i32, depth: i3
   return stmtPtr;
 }
 
+@reference
 struct S0SwitchArm {
   cond: usize;
   body: usize;
@@ -1773,6 +1877,39 @@ function parseStmt(streamPtr: usize): usize {
     changetype<AstNode>(dPtr).left = parseExpr(streamPtr);
     matchTok(streamPtr, TK_SEMI);
     return dPtr;
+  }
+  if (isContractKw(tok)) {
+    let nk = tokAt(streamPtr, 1).kind;
+    if (
+      nk != TK_EQ && nk != TK_PLUSEQ && nk != TK_MINUSEQ && nk != TK_STAREQ &&
+      nk != TK_SLASHEQ && nk != TK_PERCENTEQ && nk != TK_AMPEQ && nk != TK_PIPEEQ &&
+      nk != TK_CARETEQ && nk != TK_DOT && nk != TK_QMARK_DOT && nk != TK_LBRACKET &&
+      nk != TK_COLON && nk != TK_SEMI && nk != TK_RBRACE
+    ) {
+      advance(streamPtr);
+      let braceDepth = 0;
+      let parenDepth = 0;
+      let bracketDepth = 0;
+      while (peek(streamPtr) != TK_EOF) {
+        let k = peek(streamPtr);
+        if (k == TK_LBRACE) braceDepth += 1;
+        else if (k == TK_RBRACE) {
+          if (braceDepth == 0) break;
+          braceDepth -= 1;
+        } else if (k == TK_LPAREN) parenDepth += 1;
+        else if (k == TK_RPAREN) {
+          if (parenDepth > 0) parenDepth -= 1;
+        } else if (k == TK_LBRACKET) bracketDepth += 1;
+        else if (k == TK_RBRACKET) {
+          if (bracketDepth > 0) bracketDepth -= 1;
+        } else if (k == TK_SEMI && braceDepth == 0 && parenDepth == 0 && bracketDepth == 0) {
+          advance(streamPtr);
+          break;
+        }
+        advance(streamPtr);
+      }
+      return newNode(NK_BLOCK, tok.line, tok.col);
+    }
   }
   if (matchTok(streamPtr, TK_LET)) {
     let nameTok = expect(streamPtr, TK_IDENT);
@@ -1862,14 +1999,14 @@ function parseStmt(streamPtr: usize): usize {
       load<u8>(ctTok.ptr + 7) == 101
     );
     if (isComptime) advance(streamPtr);
-    let ifPtr = newNode( (isComptime ? NK_COMPTIME_IF : NK_IF), tok.line, tok.col);
+    let ifPtr = newNode( (NK_COMPTIME_IF if isComptime else NK_IF), tok.line, tok.col);
     let node = changetype<AstNode>(ifPtr);
     expect(streamPtr, TK_LPAREN);
     node.left = parseExpr(streamPtr);
     expect(streamPtr, TK_RPAREN);
-    node.right = (peek(streamPtr) == TK_LBRACE ? parseBlock(streamPtr) : parseStmt(streamPtr));
+    node.right = (parseBlock(streamPtr) if peek(streamPtr) == TK_LBRACE else parseStmt(streamPtr));
     if (matchTok(streamPtr, TK_ELSE)) {
-      node.extra = (peek(streamPtr) == TK_LBRACE ? parseBlock(streamPtr) : parseStmt(streamPtr));
+      node.extra = (parseBlock(streamPtr) if peek(streamPtr) == TK_LBRACE else parseStmt(streamPtr));
     }
     return ifPtr;
   }
@@ -1892,7 +2029,7 @@ function parseStmt(streamPtr: usize): usize {
   ) {
     advance(streamPtr);
     let dPtr = newNode(NK_DEFER, tok.line, tok.col);
-    changetype<AstNode>(dPtr).left = (peek(streamPtr) == TK_LBRACE ? parseBlock(streamPtr) : parseStmt(streamPtr));
+    changetype<AstNode>(dPtr).left = (parseBlock(streamPtr) if peek(streamPtr) == TK_LBRACE else parseStmt(streamPtr));
     return dPtr;
   }
   if (
@@ -1910,7 +2047,7 @@ function parseStmt(streamPtr: usize): usize {
     advance(streamPtr);
     let dPtr = newNode(NK_DEFER, tok.line, tok.col);
     changetype<AstNode>(dPtr).op = 1;
-    changetype<AstNode>(dPtr).left = (peek(streamPtr) == TK_LBRACE ? parseBlock(streamPtr) : parseStmt(streamPtr));
+    changetype<AstNode>(dPtr).left = (parseBlock(streamPtr) if peek(streamPtr) == TK_LBRACE else parseStmt(streamPtr));
     return dPtr;
   }
   if (matchTok(streamPtr, TK_JUMP)) {
@@ -1985,7 +2122,7 @@ function parseStmt(streamPtr: usize): usize {
     expect(streamPtr, TK_LPAREN);
     node.left = parseExpr(streamPtr);
     expect(streamPtr, TK_RPAREN);
-    node.right = (peek(streamPtr) == TK_LBRACE ? parseBlock(streamPtr) : parseStmt(streamPtr));
+    node.right = (parseBlock(streamPtr) if peek(streamPtr) == TK_LBRACE else parseStmt(streamPtr));
     return whilePtr;
   }
   if (matchTok(streamPtr, TK_SWITCH)) {
@@ -1995,7 +2132,7 @@ function parseStmt(streamPtr: usize): usize {
     expect(streamPtr, TK_RPAREN);
     expect(streamPtr, TK_LBRACE);
 
-    let lenOut = alloc(4);
+    let lenOut = s0Alloc(4);
     let swNamePtr = makeTempIdentName(115, 119, lenOut); // "__s0swN"
     let swNameLen = load<i32>(lenOut);
     let letSw = newNode(NK_LET, tok.line, tok.col);
@@ -2082,13 +2219,13 @@ function parseStmt(streamPtr: usize): usize {
         }
         let _lc = lastChild;
       }
-      let aPtr = alloc(sizeof(S0SwitchArm));
+      let aPtr = s0Alloc(sizeof(S0SwitchArm));
       let a = changetype<S0SwitchArm>(aPtr);
       a.cond = cond;
       a.body = bodyBlk;
       a.isDefault = isDef;
-      a.hasBreak = (hBrk ? 1 : 0);
-      a.endsWithExit = (eExit ? 1 : 0);
+      a.hasBreak = (1 if hBrk else 0);
+      a.endsWithExit = (1 if eExit else 0);
       a.line = armTok.line;
       a.col = armTok.col;
       a.next = 0;
@@ -2136,7 +2273,7 @@ function parseStmt(streamPtr: usize): usize {
       ac = armHead;
       while (ac != 0) {
         let a = changetype<S0SwitchArm>(ac);
-        let rewritten = (a.hasBreak != 0 ? (needDone ? swRewriteBreaks(a.body, donePtr, doneLen, 0) : a.body) : a.body);
+        let rewritten = ((swRewriteBreaks(a.body, donePtr, doneLen, 0) if needDone else a.body) if a.hasBreak != 0 else a.body);
         if (a.hasBreak != 0 && !needDone) {
           // Strip unconditional trailing NK_BREAK only
           let bHead: usize = 0;
@@ -2183,7 +2320,7 @@ function parseStmt(streamPtr: usize): usize {
       ac = armHead;
       while (ac != 0) {
         let a = changetype<S0SwitchArm>(ac);
-        let rewritten = (a.hasBreak != 0 ? swRewriteBreaks(a.body, donePtr, doneLen, 0) : a.body);
+        let rewritten = (swRewriteBreaks(a.body, donePtr, doneLen, 0) if a.hasBreak != 0 else a.body);
         // Prepend `__s0sfN = true;` inside arm
         let setFall = swMakeSetBool(fallPtr, fallLen, 1, a.line, a.col);
         changetype<AstNode>(setFall).next = changetype<AstNode>(rewritten).firstChild;
@@ -2239,7 +2376,7 @@ function parseStmt(streamPtr: usize): usize {
       advance(streamPtr); // 'in'
       let iterExpr = parseExpr(streamPtr);
       expect(streamPtr, TK_RPAREN);
-      let bodyStmt = (peek(streamPtr) == TK_LBRACE ? parseBlock(streamPtr) : parseStmt(streamPtr));
+      let bodyStmt = (parseBlock(streamPtr) if peek(streamPtr) == TK_LBRACE else parseStmt(streamPtr));
       let fiPtr = newNode(NK_FOR_IN, tok.line, tok.col);
       let fi = changetype<AstNode>(fiPtr);
       fi.namePtr = varTok.ptr;
@@ -2263,7 +2400,7 @@ function parseStmt(streamPtr: usize): usize {
       node.right = parseExpr(streamPtr);
     }
     expect(streamPtr, TK_RPAREN);
-    node.firstChild = (peek(streamPtr) == TK_LBRACE ? parseBlock(streamPtr) : parseStmt(streamPtr));
+    node.firstChild = (parseBlock(streamPtr) if peek(streamPtr) == TK_LBRACE else parseStmt(streamPtr));
     return forPtr;
   }
   // Empty semicolon
@@ -2422,7 +2559,7 @@ function parseImportPathSpec(streamPtr: usize, impPtr: usize, isBareImport: bool
   if (matchTok(streamPtr, TK_COLON)) {
     let pkgTok = expect(streamPtr, TK_IDENT);
     let total = firstTok.len + 1 + pkgTok.len;
-    let buf = alloc(total + 1);
+    let buf = s0Alloc(total + 1);
     for (let i: i32 = 0; i < firstTok.len; i++) {
       store<u8>(buf + (i as usize), load<u8>(firstTok.ptr + (i as usize)));
     }
@@ -2461,8 +2598,8 @@ function parseImportPathSpec(streamPtr: usize, impPtr: usize, isBareImport: bool
 
 function parseTopDecl(streamPtr: usize): usize {
   skipAnnotations(streamPtr);
-  let isExport = (matchTok(streamPtr, TK_EXPORT) ? 1 : 0);
-  let isDeclare = (matchTok(streamPtr, TK_DECLARE) ? 1 : 0);
+  let isExport = (1 if matchTok(streamPtr, TK_EXPORT) else 0);
+  let isDeclare = (1 if matchTok(streamPtr, TK_DECLARE) else 0);
 
   let tok = tokAt(streamPtr, 0);
 
@@ -2590,7 +2727,7 @@ function parseTopDecl(streamPtr: usize): usize {
   if (matchTok(streamPtr, TK_STRUCT)) {
     let isClass = tok.len == 5 && load<u8>(tok.ptr) == 99;
     let nameTok = expect(streamPtr, TK_IDENT);
-    let stPtr = newNode( (isClass ? NK_CLASS : NK_STRUCT), nameTok.line, nameTok.col);
+    let stPtr = newNode( (NK_CLASS if isClass else NK_STRUCT), nameTok.line, nameTok.col);
     let st = changetype<AstNode>(stPtr);
     st.namePtr = nameTok.ptr;
     st.nameLen = nameTok.len;
@@ -2727,7 +2864,8 @@ function parseTopDecl(streamPtr: usize): usize {
     return imPtr;
   }
 
-  // Skip top-level `interface Name<...> [extends ...] { ... }` so stage0 can import std modules that declare interfaces.
+  // Parse top-level `interface Name<...> [extends ...] { ... }` as a stub `@reference` class
+  // so stage0 can typecheck std modules that declare interfaces (`Allocator`, `InputStream`, `OutputStream`, ...).
   if (
     tok.kind == TK_IDENT &&
     tok.len == 9 &&
@@ -2737,18 +2875,72 @@ function parseTopDecl(streamPtr: usize): usize {
     load<u8>(tok.ptr + 8) == 101
   ) {
     advance(streamPtr); // `interface`
-    if (peek(streamPtr) == TK_IDENT) advance(streamPtr);
-    parseOptTypeParams(streamPtr);
+    let nameTok = expect(streamPtr, TK_IDENT);
+    let stPtr = newNode(NK_CLASS, nameTok.line, nameTok.col);
+    let st = changetype<AstNode>(stPtr);
+    st.namePtr = nameTok.ptr;
+    st.nameLen = nameTok.len;
+    st.op = isExport;
+    st.left = parseOptTypeParams(streamPtr);
     while (peek(streamPtr) != TK_LBRACE && peek(streamPtr) != TK_EOF) advance(streamPtr);
-    if (matchTok(streamPtr, TK_LBRACE)) {
-      let depth = 1;
-      while (depth > 0 && peek(streamPtr) != TK_EOF) {
-        if (matchTok(streamPtr, TK_LBRACE)) depth += 1;
-        else if (matchTok(streamPtr, TK_RBRACE)) depth -= 1;
-        else advance(streamPtr);
+    let dfPtr = newNode(NK_FIELD, nameTok.line, nameTok.col);
+    let df = changetype<AstNode>(dfPtr);
+    let dfName = s0Alloc(9);
+    store<u8>(dfName, 95); store<u8>(dfName + 1, 115); store<u8>(dfName + 2, 48);
+    store<u8>(dfName + 3, 105); store<u8>(dfName + 4, 102); store<u8>(dfName + 5, 97);
+    store<u8>(dfName + 6, 99); store<u8>(dfName + 7, 101); store<u8>(dfName + 8, 0);
+    df.namePtr = dfName;
+    df.nameLen = 8;
+    let dfTy = newNode(NK_TYPE_NAMED, nameTok.line, nameTok.col);
+    let i32Name = s0Alloc(4);
+    store<u8>(i32Name, 105); store<u8>(i32Name + 1, 51); store<u8>(i32Name + 2, 50); store<u8>(i32Name + 3, 0);
+    changetype<AstNode>(dfTy).namePtr = i32Name;
+    changetype<AstNode>(dfTy).nameLen = 3;
+    df.typeNode = dfTy;
+    appendChild(stPtr, dfPtr);
+    expect(streamPtr, TK_LBRACE);
+    while (peek(streamPtr) != TK_RBRACE && peek(streamPtr) != TK_EOF) {
+      if (peek(streamPtr) == TK_AT) skipAnnotations(streamPtr);
+      if (
+        peek(streamPtr) == TK_IDENT &&
+        (
+          (tokAt(streamPtr, 0).len == 6 && tokIsWord(tokAt(streamPtr, 0), 112, 117, 98, 108, 105, 99, 6)) ||
+          (tokAt(streamPtr, 0).len == 7 && tokHasPrefix6(tokAt(streamPtr, 0), 112, 114, 105, 118, 97, 116) && load<u8>(tokAt(streamPtr, 0).ptr + 6) == 101) ||
+          (tokAt(streamPtr, 0).len == 9 && tokHasPrefix6(tokAt(streamPtr, 0), 112, 114, 111, 116, 101, 99) && load<u8>(tokAt(streamPtr, 0).ptr + 6) == 116 && load<u8>(tokAt(streamPtr, 0).ptr + 7) == 101 && load<u8>(tokAt(streamPtr, 0).ptr + 8) == 100)
+        )
+      ) {
+        advance(streamPtr);
       }
+      if (
+        peek(streamPtr) == TK_FN ||
+        (peek(streamPtr) == TK_IDENT && (tokAt(streamPtr, 1).kind == TK_LPAREN || tokAt(streamPtr, 1).kind == TK_LT))
+      ) {
+        let mPtr = parseFnDecl(streamPtr, 0, 0);
+        let mn = changetype<AstNode>(mPtr);
+        if (mn.right == 0) {
+          mn.op = mn.op | 32;
+          mn.right = newNode(NK_BLOCK, mn.line, mn.col);
+        }
+        appendChild(stPtr, mPtr);
+        continue;
+      }
+      if (peek(streamPtr) == TK_IDENT && tokAt(streamPtr, 1).kind == TK_COLON) {
+        let fTok = advance(streamPtr);
+        advance(streamPtr);
+        let fTy = parseType(streamPtr);
+        let fPtr = newNode(NK_FIELD, fTok.line, fTok.col);
+        let fNode = changetype<AstNode>(fPtr);
+        fNode.namePtr = fTok.ptr;
+        fNode.nameLen = fTok.len;
+        fNode.typeNode = fTy;
+        appendChild(stPtr, fPtr);
+        matchTok(streamPtr, TK_SEMI);
+        continue;
+      }
+      advance(streamPtr);
     }
-    return 0;
+    expect(streamPtr, TK_RBRACE);
+    return stPtr;
   }
 
   if (

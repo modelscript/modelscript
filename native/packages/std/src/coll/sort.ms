@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Generic in-place sorting, reversing, and binary search over contiguous buffers (`T*`).
+// Generic in-place sorting, reversing, partitioning, deduplication, and binary search.
+import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
+import { Vector } from "./vector";
+
+// Stage0 / bootstrap fallback: compilers supporting Track 2C type traits fold
+// `comptimeIsRefType<T>()` to a boolean literal in `passes/monomorph.ms` before checking.
+function comptimeIsRefType<T>(): bool {
+  return false;
+}
 
 // In-place insertion sort for small ranges [lo, hi] (inclusive).
 function insertionSort<T>(data: T*, lo: isize, hi: isize): void {
@@ -239,4 +247,131 @@ export function binarySearch<T>(data: T*, len: isize, target: T): isize {
 // Binary search in a sorted fat slice; returns matching index or -1.
 export function binarySearchSlice<T>(items: T[], target: T): isize {
   return binarySearch<T>(items.data, items.len, target);
+}
+
+// Stable merge sort over `data[lo, hi)`; `scratch` must hold at least `hi` elements.
+@alloc(NoRetain)
+function stableMergeSortRange<T>(data: T*, scratch: T*, lo: isize, hi: isize): void {
+  if (hi - lo < 2) return;
+  let mid = lo + ((hi - lo) >> 1);
+  stableMergeSortRange<T>(data, scratch, lo, mid);
+  stableMergeSortRange<T>(data, scratch, mid, hi);
+  let i = lo;
+  let j = mid;
+  let k = lo;
+  while (i < mid && j < hi) {
+    if (data[j] < data[i]) {
+      scratch[k] = data[j];
+      j += 1;
+    } else {
+      scratch[k] = data[i];
+      i += 1;
+    }
+    k += 1;
+  }
+  while (i < mid) {
+    scratch[k] = data[i];
+    i += 1;
+    k += 1;
+  }
+  while (j < hi) {
+    scratch[k] = data[j];
+    j += 1;
+    k += 1;
+  }
+  for (let m = lo; m < hi; m += 1) data[m] = scratch[m];
+}
+
+// Stable merge sort of fat slice `items` in ascending order (in-place, scratch-backed).
+@alloc(ManualScratch)
+export function stableSortSlice<T>(items: T[]): void {
+  if (items.len < 2) return;
+  let esz: usize = (sizeof(usize) as usize) if comptimeIsRefType<T>() else (sizeof(T) as usize);
+  let mark = scratchMark();
+  let scratch = scratchAlloc((items.len as usize) * esz) as T*;
+  stableMergeSortRange<T>(items.data, scratch, 0, items.len);
+  scratchReset(mark);
+}
+
+// Stable merge sort over `data[lo, hi)` using comparator `cmp(a, b)` (< 0 if a < b).
+function stableMergeSortByRange<T>(data: T*, scratch: T*, lo: isize, hi: isize, cmp: (T, T) => i32): void rethrows {
+  if (hi - lo < 2) return;
+  let mid = lo + ((hi - lo) >> 1);
+  stableMergeSortByRange<T>(data, scratch, lo, mid, cmp);
+  stableMergeSortByRange<T>(data, scratch, mid, hi, cmp);
+  let i = lo;
+  let j = mid;
+  let k = lo;
+  while (i < mid && j < hi) {
+    if (cmp(data[j], data[i]) < 0) {
+      scratch[k] = data[j];
+      j += 1;
+    } else {
+      scratch[k] = data[i];
+      i += 1;
+    }
+    k += 1;
+  }
+  while (i < mid) {
+    scratch[k] = data[i];
+    i += 1;
+    k += 1;
+  }
+  while (j < hi) {
+    scratch[k] = data[j];
+    j += 1;
+    k += 1;
+  }
+  for (let m = lo; m < hi; m += 1) data[m] = scratch[m];
+}
+
+// Stable merge sort of fat slice `items` in-place using comparator `cmp(a, b)` (< 0 if a < b).
+@alloc(ManualScratch)
+export function stableSortSliceBy<T>(items: T[], cmp: (T, T) => i32): void rethrows {
+  if (items.len < 2) return;
+  let esz: usize = (sizeof(usize) as usize) if comptimeIsRefType<T>() else (sizeof(T) as usize);
+  let mark = scratchMark();
+  let scratch = scratchAlloc((items.len as usize) * esz) as T*;
+  stableMergeSortByRange<T>(items.data, scratch, 0, items.len, cmp);
+  scratchReset(mark);
+}
+
+// Partitions `items` in-place so all elements satisfying `pred` precede all others.
+// Returns the count of matching elements (index of the first non-matching element).
+export function partitionSlice<T>(items: T[], pred: (T) => bool): isize rethrows {
+  let data = items.data;
+  let n = items.len;
+  let write: isize = 0;
+  let read: isize = 0;
+  while (read < n) {
+    if (pred(data[read])) {
+      if (write != read) {
+        let tmp = data[write];
+        data[write] = data[read];
+        data[read] = tmp;
+      }
+      write += 1;
+    }
+    read += 1;
+  }
+  return write;
+}
+
+// Removes consecutive duplicate elements from `vec` in-place.
+export function dedupVector<T>(vec: Vector<T>): void {
+  let n = vec.len;
+  if (n <= 1) return;
+  let write: isize = 1;
+  let read: isize = 1;
+  while (read < n) {
+    let cur = vec.data[read];
+    if (cur != vec.data[write - 1]) {
+      if (write != read) {
+        vec.setUnchecked(write, cur);
+      }
+      write += 1;
+    }
+    read += 1;
+  }
+  vec.truncate(write);
 }

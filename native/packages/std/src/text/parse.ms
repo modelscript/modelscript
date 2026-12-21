@@ -29,6 +29,51 @@ export function parseI64(text: String): i64 throws Error {
   return magnitude as i64;
 }
 
+function digitValueForRadix(c: i32): i32 {
+  if (c >= 48 && c <= 57) return c - 48;       // '0'..'9'
+  if (c >= 65 && c <= 90) return c - 55;       // 'A'..'Z'
+  if (c >= 97 && c <= 122) return c - 87;      // 'a'..'z'
+  return -1;
+}
+
+function parseMagnitudeRadix(text: String, radix: i32, limit: u64): u64 throws Error {
+  if (radix < 2 || radix > 36) throw Error.new(ErrorKind.InvalidInput, 0);
+  if (text.len <= 0) throw Error.new(ErrorKind.InvalidInput, 0);
+  let r = radix as u64;
+  let acc = 0 as u64;
+  for (let i: isize = 0; i < text.len; i += 1) {
+    let dv = digitValueForRadix(text.data[i] as i32);
+    if (dv < 0 || dv >= radix) throw Error.new(ErrorKind.InvalidInput, 0);
+    let digit = dv as u64;
+    if (acc > (limit - digit) / r) throw Error.new(ErrorKind.OutOfBounds, 0);
+    acc = acc * r + digit;
+  }
+  return acc;
+}
+
+export function parseI64Radix(text: String, radix: i32): i64 throws Error {
+  if (radix < 2 || radix > 36) throw Error.new(ErrorKind.InvalidInput, 0);
+  let negative = text.len > 0 && text.data[0] == 45u8;
+  let digits = text;
+  if (negative || (text.len > 0 && text.data[0] == 43u8)) digits = text.slice(1, text.len);
+  let limit = 9223372036854775807 as u64;
+  if (negative) limit = limit + (1 as u64);
+  let magnitude = parseMagnitudeRadix(digits, radix, limit);
+  if (negative) return ((0 as u64) - magnitude) as i64;
+  return magnitude as i64;
+}
+
+export function parseU64Radix(text: String, radix: i32): u64 throws Error {
+  if (radix < 2 || radix > 36) throw Error.new(ErrorKind.InvalidInput, 0);
+  let digits = text;
+  if (text.len > 0 && text.data[0] == 43u8) digits = text.slice(1, text.len);
+  return parseMagnitudeRadix(digits, radix, 0xFFFFFFFFFFFFFFFF as u64);
+}
+
+export function parseU64(text: String): u64 throws Error {
+  return parseU64Radix(text, 10);
+}
+
 export function parseI32(text: String): i32 throws Error {
   let wide = parseI64(text);
   if (wide < (-2147483648 as i64) || wide > (2147483647 as i64)) {

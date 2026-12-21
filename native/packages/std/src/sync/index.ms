@@ -19,8 +19,13 @@ export {
   spawnRace,
   spawnSleep,
 } from "./reactor";
+export { Barrier } from "./barrier";
+export { ConcurrentHashMap } from "./concurrent-map";
 export { Condvar } from "./condvar";
+export { CancellationSource, CancellationToken, Future, FutureState, Promise } from "./future";
 export { LockGuard, Locked, Mutex, MutexGuard } from "./mutex";
 export { Once, OnceLock, OnceState } from "./once";
+export { TaskPool, Thread } from "./pool";
 export { ReadGuard, RwLock, RwLocked, RwReadGuard, RwWriteGuard, WriteGuard } from "./rwlock";
+export { Semaphore } from "./semaphore";
 export { SpscRing } from "./spsc";

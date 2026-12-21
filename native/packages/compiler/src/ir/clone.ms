@@ -9,13 +9,11 @@ export function copyAstNodeScalars(dst: AstNode, src: AstNode): void {
   dst.op = src.op;
   dst.intVal = src.intVal;
   dst.intVal64 = src.intVal64;
-  dst.floatVal = src.floatVal;
   dst.namePtr = src.namePtr;
   dst.nameLen = src.nameLen;
   dst.extPtr = src.extPtr;
   dst.extLen = src.extLen;
-  dst.endLine = src.endLine;
-  dst.endCol = src.endCol;
+  dst.endSpan = src.endSpan;
   dst.fileId = src.fileId;
 }
 

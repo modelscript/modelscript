@@ -341,8 +341,8 @@ class MirParser {
       this.expectLit("," as u8*);
       wgZ = this.parseI32();
     }
-    let impModSv = "";
-    let impSymSv = "";
+    let impModSv: String = "";
+    let impSymSv: String = "";
     if (this.matchLit("impmod=" as u8*)) {
       impModSv = this.parseEscapedString();
       this.expectLit("impsym=" as u8*);
@@ -812,7 +812,7 @@ export function mirStructuralEqual(a: MirModule, b: MirModule, errOut: ByteBuffe
       let ia = fa.blkFirstInst[bi];
       let ib = fb.blkFirstInst[bi];
       while (ia >= 0 && ib >= 0) {
-        if (fa.instOp[ia] != fb.instOp[ib] || fa.instFlags[ia] != fb.instFlags[ib] || fa.instTy[ia] != fb.instTy[ib] || fa.instDstVal[ia] != fb.instDstVal[ib] || fa.instExtra[ia] != fb.instExtra[ib] || fa.instLocId[ia] != fb.instLocId[ib] || fa.instImm64[ia] != fb.instImm64[ib] || fa.instArgCount[ia] != fb.instArgCount[ib]) {
+        if (fa.instOp[ia] != fb.instOp[ib] || fa.instFlags[ia] != fb.instFlags[ib] || fa.instTy[ia] != fb.instTy[ib] || fa.instDstVal[ia] != fb.instDstVal[ib] || fa.instExtra[ia] != fb.instExtra[ib] || fa.getInstLocId(ia) != fb.getInstLocId(ib) || fa.instImm64[ia] != fb.instImm64[ib] || fa.instArgCount[ia] != fb.instArgCount[ib]) {
           return eqErr(errOut, "inst entry" as u8*);
         }
         let ac = fa.instArgCount[ia] as i32;
@@ -842,14 +842,14 @@ export function mirStructuralEqual(a: MirModule, b: MirModule, errOut: ByteBuffe
     // so unlinked dead gap ValIds left by DCE/SCCP/GVN don't cause false mismatches.
     for (let p = 0; p < fa.paramCount; p += 1) {
       let v = fa.paramValStart + p;
-      if (fa.valTy[v] != fb.valTy[v] || fa.valAliasRegion[v] != fb.valAliasRegion[v] || fa.valAddrSpace[v] != fb.valAddrSpace[v] || fa.valUniformity[v] != fb.valUniformity[v] || fa.valSecLabel[v] != fb.valSecLabel[v] || fa.valFlags[v] != fb.valFlags[v]) {
+      if (fa.valTy[v] != fb.valTy[v] || fa.getValAliasRegion(v) != fb.getValAliasRegion(v) || fa.getValAddrSpace(v) != fb.getValAddrSpace(v) || fa.getValUniformity(v) != fb.getValUniformity(v) || fa.getValSecLabel(v) != fb.getValSecLabel(v) || fa.getValFlags(v) != fb.getValFlags(v)) {
         return eqErr(errOut, "param val meta" as u8*);
       }
     }
     for (let bi = 0; bi < fa.blkCount; bi += 1) {
       for (let pi = 0; pi < fa.blkParamCount[bi]; pi += 1) {
         let v = fa.argPool[fa.blkParamStart[bi] + pi];
-        if (fa.valTy[v] != fb.valTy[v] || fa.valAliasRegion[v] != fb.valAliasRegion[v] || fa.valAddrSpace[v] != fb.valAddrSpace[v] || fa.valUniformity[v] != fb.valUniformity[v] || fa.valSecLabel[v] != fb.valSecLabel[v] || fa.valFlags[v] != fb.valFlags[v]) {
+        if (fa.valTy[v] != fb.valTy[v] || fa.getValAliasRegion(v) != fb.getValAliasRegion(v) || fa.getValAddrSpace(v) != fb.getValAddrSpace(v) || fa.getValUniformity(v) != fb.getValUniformity(v) || fa.getValSecLabel(v) != fb.getValSecLabel(v) || fa.getValFlags(v) != fb.getValFlags(v)) {
           return eqErr(errOut, "block param val meta" as u8*);
         }
       }
@@ -857,7 +857,7 @@ export function mirStructuralEqual(a: MirModule, b: MirModule, errOut: ByteBuffe
       while (ii >= 0) {
         let v = fa.instDstVal[ii];
         if (v >= 0) {
-          if (fa.valTy[v] != fb.valTy[v] || fa.valAliasRegion[v] != fb.valAliasRegion[v] || fa.valAddrSpace[v] != fb.valAddrSpace[v] || fa.valUniformity[v] != fb.valUniformity[v] || fa.valSecLabel[v] != fb.valSecLabel[v] || fa.valFlags[v] != fb.valFlags[v]) {
+          if (fa.valTy[v] != fb.valTy[v] || fa.getValAliasRegion(v) != fb.getValAliasRegion(v) || fa.getValAddrSpace(v) != fb.getValAddrSpace(v) || fa.getValUniformity(v) != fb.getValUniformity(v) || fa.getValSecLabel(v) != fb.getValSecLabel(v) || fa.getValFlags(v) != fb.getValFlags(v)) {
             return eqErr(errOut, "inst val meta" as u8*);
           }
         }

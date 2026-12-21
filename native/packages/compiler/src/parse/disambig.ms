@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Precedence- and associativity-aware GLR ambiguity & deferred-node disambiguation
 // Ported from packages/dsl/src/codegen/runtime/parser/loop/{loop-deferred,loop-glr,loop-tree}.ts
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { CST_ERROR, CstArena, CstNode } from "./cst";
 
 export enum Associativity {
@@ -105,9 +105,16 @@ function glrPickByPrec(precTblPtr: usize, ruleA: i32, ruleB: i32): i32 {
   return 0;
 }
 
+let gErrCountStack: i32* = 0 as i32*;
+let gErrCountStackCap: i32 = 0;
+
 function countSubtreeErrors(arena: CstArena, rootId: i32, maxVisit: i32): i32 {
   if ((arena as usize) == 0 || rootId < 0) return 0;
-  let stack = alloc(maxVisit * 4) as i32*;
+  if (gErrCountStackCap < maxVisit) {
+    gErrCountStack = alloc((maxVisit as usize) * 4) as i32*;
+    gErrCountStackCap = maxVisit;
+  }
+  let stack = gErrCountStack;
   let sp = 0;
   stack[sp] = rootId;
   sp += 1;
@@ -176,6 +183,7 @@ function stackTopNode(s: GlrStackHeader): i32 {
   return (s.nodesPtr as i32*)[s.depth - 1];
 }
 
+@alloc(ManualScratch)
 function glrPruneStacksByPrecNodes(
   arena: CstArena,
   head: GlrStackHeader?,
@@ -191,7 +199,8 @@ function glrPruneStacksByPrecNodes(
   }
   if (total <= maxStacks) return head;
 
-  let arr = alloc(total * 8) as usize*;
+  let scMark = scratchMark();
+  let arr = scratchAlloc((total as usize) * 8) as usize*;
   cur = head;
   let idx = 0;
   while (cur != null) {
@@ -229,6 +238,7 @@ function glrPruneStacksByPrecNodes(
     outHead = sp;
     i -= 1;
   }
+  scratchReset(scMark);
   return outHead;
 }
 

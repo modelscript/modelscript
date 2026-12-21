@@ -512,7 +512,7 @@ export class HeapAllocator implements Allocator {
 export class Heap {
   static allocate(bytes: usize): usize {
     acquireHeapLock();
-    let heapPtr = atomicLoad<i32>(HEAP_DEFAULT_ADDR as i32*, 0) as usize;
+    let heapPtr = (atomicLoad<i32>(HEAP_DEFAULT_ADDR as i32*, 0) as u32) as usize;
     if (heapPtr == 0) {
       let h = new HeapAllocator();
       heapPtr = h as usize;
@@ -526,7 +526,7 @@ export class Heap {
   static deallocate(ptr: usize): void {
     if (ptr == 0) return;
     acquireHeapLock();
-    let heapPtr = atomicLoad<i32>(HEAP_DEFAULT_ADDR as i32*, 0) as usize;
+    let heapPtr = (atomicLoad<i32>(HEAP_DEFAULT_ADDR as i32*, 0) as u32) as usize;
     if (heapPtr != 0) {
       (heapPtr as HeapAllocator).free(ptr);
     }
@@ -535,7 +535,7 @@ export class Heap {
 
   static reallocate(ptr: usize, newBytes: usize): usize {
     acquireHeapLock();
-    let heapPtr = atomicLoad<i32>(HEAP_DEFAULT_ADDR as i32*, 0) as usize;
+    let heapPtr = (atomicLoad<i32>(HEAP_DEFAULT_ADDR as i32*, 0) as u32) as usize;
     if (heapPtr == 0) {
       let h = new HeapAllocator();
       heapPtr = h as usize;

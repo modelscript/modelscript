@@ -2,7 +2,7 @@
   "name": "@modelscript/std",
   "version": "0.1.0",
   "private": true,
-  "description": "ModelScript native standard library: short C-style namespaces (core, mem, text, coll, io, fs, fmt, sys, sym, net, sync, test), full-word types and functions.",
+  "description": "ModelScript native standard library: short C-style namespaces (core, mem, text, coll, io, fs, fmt, sys, sym, net, sync, log, test, gpu), full-word types and functions.",
   "license": "AGPL-3.0-or-later",
   "exports": {
     "./core": "./src/core/index.ms",
@@ -28,6 +28,55 @@
     "./sys": "./src/sys/index.ms",
     "./sym": "./src/sym/index.ms",
     "./units": "./src/units/index.ms",
+    "./i18n": "./src/i18n/index.ms",
+    "./log": "./src/log/index.ms",
+    "./test": "./src/test/index.ms",
+    "./gpu": "./src/gpu/index.ms",
+    "./sys/bootstrap/fs": "./src/sys/bootstrap/fs.ms",
+    "./sys/bootstrap/io": "./src/sys/bootstrap/io.ms",
+    "./sys/bootstrap/sys": "./src/sys/bootstrap/sys.ms",
+    "./sys/pal/fs": {
+      "posix": "./src/sys/pal/posix/index.ms",
+      "wasip2": "./src/sys/pal/wasi-fs.ms",
+      "wasip1": "./src/sys/pal/wasi-fs.ms",
+      "wasm": "./src/sys/pal/wasi-fs.ms",
+      "default": "./src/sys/pal/wasi-fs.ms"
+    },
+    "./sys/pal/net": {
+      "posix": "./src/sys/pal/posix/index.ms",
+      "wasip2": "./src/sys/pal/wasi-net.ms",
+      "wasip1": "./src/sys/pal/wasi-net.ms",
+      "wasm": "./src/sys/pal/wasi-net.ms",
+      "default": "./src/sys/pal/wasi-net.ms"
+    },
+    "./sys/pal/env": {
+      "posix": "./src/sys/pal/posix/index.ms",
+      "wasip2": "./src/sys/pal/wasi-env.ms",
+      "wasip1": "./src/sys/pal/wasi-env.ms",
+      "wasm": "./src/sys/pal/wasi-env.ms",
+      "default": "./src/sys/pal/wasi-env.ms"
+    },
+    "./sys/pal/random": {
+      "posix": "./src/sys/pal/posix/index.ms",
+      "wasip2": "./src/sys/pal/wasi-random.ms",
+      "wasip1": "./src/sys/pal/wasi-random.ms",
+      "wasm": "./src/sys/pal/wasi-random.ms",
+      "default": "./src/sys/pal/wasi-random.ms"
+    },
+    "./sys/pal/time": {
+      "posix": "./src/sys/pal/posix/index.ms",
+      "wasip2": "./src/sys/pal/wasi-time.ms",
+      "wasip1": "./src/sys/pal/wasi-time.ms",
+      "wasm": "./src/sys/pal/wasi-time.ms",
+      "default": "./src/sys/pal/wasi-time.ms"
+    },
+    "./sys/pal/poll": {
+      "posix": "./src/sys/pal/posix/index.ms",
+      "wasip2": "./src/sys/pal/wasi-poll.ms",
+      "wasip1": "./src/sys/pal/wasi-poll.ms",
+      "wasm": "./src/sys/pal/wasi-poll.ms",
+      "default": "./src/sys/pal/wasi-poll.ms"
+    },
     "./sys/pal": {
       "wasip2": "./src/sys/pal/wasip2/index.ms",
       "posix": "./src/sys/pal/posix/index.ms",

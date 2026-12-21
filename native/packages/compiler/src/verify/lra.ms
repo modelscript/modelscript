@@ -146,6 +146,45 @@ export class LraTableau {
     }
   }
 
+  reset(): void {
+    this.userCount = 0;
+    this.totalVars = LRA_MAX_USER_VARS;
+    this.rowCount = 0;
+    this.unsat = false;
+    this.conflictKind = LRA_CONFLICT_NONE;
+    this.conflictVar = -1;
+    this.conflictRow = -1;
+    this.conflictLow = false;
+    this.conflictOp = 0;
+    this.conflictRhs = 0.0;
+    let i: i32 = 0;
+    while (i < LRA_MAX_VARS) {
+      this.hasLo[i] = 0;
+      this.loR[i] = 0.0;
+      this.loD[i] = 0.0;
+      this.hasHi[i] = 0;
+      this.hiR[i] = 0.0;
+      this.hiD[i] = 0.0;
+      this.valR[i] = 0.0;
+      this.valD[i] = 0.0;
+      this.isBasic[i] = 0;
+      i += 1;
+    }
+    let totalCells = LRA_MAX_ROWS * LRA_MAX_VARS;
+    i = 0;
+    while (i < totalCells) {
+      this.coeffs[i] = 0.0;
+      this.origCoeffs[i] = 0.0;
+      i += 1;
+    }
+    let totalMult = LRA_MAX_ROWS * LRA_MAX_ROWS;
+    i = 0;
+    while (i < totalMult) {
+      this.rowMult[i] = 0.0;
+      i += 1;
+    }
+  }
+
   findVar(name: String): i32 {
     let i: i32 = 0;
     while (i < this.userCount) {

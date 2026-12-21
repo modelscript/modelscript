@@ -376,7 +376,7 @@ export function mirAnalyzeUniformity(mod: MirModule, fn: MirFunc, errOut: ByteBu
   }
 
   for (let v = 0; v < vc; v += 1) {
-    fn.valUniformity[v] = valUnif[v] as u8;
+    fn.setValUniformity(v, valUnif[v] as u8);
   }
 
   // Enforce barrier & subgroup collective uniformity safety.

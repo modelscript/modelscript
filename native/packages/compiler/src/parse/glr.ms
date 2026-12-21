@@ -144,13 +144,7 @@ function ensureBackupCap(stackPtr: usize, minCap: i32): void {
 function fastNewNode(a: CstArena, kind: i32, start: i32, end: i32): i32 {
   let id = a.nodeCount;
   if (id >= a.nodeCap) {
-    let newCap = a.nodeCap * 2;
-    let newBuf = alloc(newCap * CST_NODE_SIZE);
-    if (id > 0) {
-      copyI32s(newBuf, a.nodesPtr, id * (CST_NODE_SIZE >> 2));
-    }
-    a.nodesPtr = newBuf;
-    a.nodeCap = newCap;
+    a.growNodes();
   }
   a.nodeCount = id + 1;
   let n = (a.nodesPtr + ((id * CST_NODE_SIZE) as usize)) as CstNode;

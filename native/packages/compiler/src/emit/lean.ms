@@ -193,7 +193,7 @@ function writeLeanExpr(b: ByteBuffer, e: AstNode?, isProp: bool, depth: i32): vo
     return;
   }
   if (k == NodeKind.Float) {
-    writeLeanFloat(b, e.floatVal);
+    writeLeanFloat(b, e.getFloatVal());
     return;
   }
   if (k == NodeKind.Bool) {
@@ -267,6 +267,15 @@ function writeLeanExpr(b: ByteBuffer, e: AstNode?, isProp: bool, depth: i32): vo
       arg = arg.next;
     }
     b.writeByte(')' as u8);
+    return;
+  }
+  if (k == NodeKind.Is) {
+    b.writeString("(decide (" as u8*);
+    writeLeanExpr(b, e.left, false, depth + 1);
+    b.writeString(" = " as u8*);
+    if (e.typeNode != null) b.writeView(e.typeNode.nameView());
+    else b.writeString("_" as u8*);
+    b.writeString("))" as u8*);
     return;
   }
   if (gLeanAllowSorry) {

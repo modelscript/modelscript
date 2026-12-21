@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Stage-0-safe process arguments and exit (`@modelscript/std/sys/bootstrap/sys`).
+// Used by `packages/compiler` during cold-start bootstrap. General callers should use `@modelscript/std/sys`.
+import * as pal from "@modelscript/std/sys/pal";
+
+export function argumentCount(): i32 {
+  return pal.countArguments();
+}
+
+export function getArgument(index: i32, outPtr: usize, maxLen: usize): i32 {
+  return pal.copyArgument(index, outPtr, maxLen);
+}
+
+export function exit(code: i32): void {
+  pal.exitProcess(code);
+}

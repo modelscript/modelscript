@@ -133,8 +133,8 @@ export function test_mir_security_lattice_and_ct_preservation(): i32 {
   let pB = bOk.addFuncParam(TY_MIR_I32);
   let pBuf = bOk.addFuncParam(TY_MIR_PTR_U8);
   let pLen = bOk.addFuncParam(TY_MIR_I32);
-  fOk.valSecLabel[pCond] = SEC_SECRET as u8;
-  fOk.valSecLabel[pA] = SEC_SECRET as u8;
+  fOk.setValSecLabel(pCond, SEC_SECRET as u8);
+  fOk.setValSecLabel(pA, SEC_SECRET as u8);
   let rOk = bOk.addRegion(REG_SEQ, -1, EFF_ALL, UNIF_WORKGROUP, 0);
   let bb0 = bOk.addBlock(rOk);
   bOk.positionAtBlock(bb0);
@@ -145,7 +145,7 @@ export function test_mir_security_lattice_and_ct_preservation(): i32 {
   mirAnalyzeFunc(fOk);
   let errOk = new ByteBuffer(128);
   if (mirAnalyzeSecurity(modOk, fOk, errOk) != 0) return 1;
-  if (((fOk.valSecLabel[dec] as i32) & SEC_SECRET) != 0) return 2;
+  if (((fOk.getValSecLabel(dec) as i32) & SEC_SECRET) != 0) return 2;
   if (optimizeMir(modOk, 2, true, errOk) != 0) return 3;
   if (countMirOp(fOk, MIR_OP_SELECT_CT) != 1) return 4;
   if (countMirOp(fOk, MIR_OP_MEM_ZEROIZE) != 1) return 5;
@@ -156,7 +156,7 @@ export function test_mir_security_lattice_and_ct_preservation(): i32 {
   modBr.addFunc(fBr);
   let bBr = new MirBuilder(modBr, fBr);
   let bs = bBr.addFuncParam(TY_MIR_I32);
-  fBr.valSecLabel[bs] = SEC_SECRET as u8;
+  fBr.setValSecLabel(bs, SEC_SECRET as u8);
   let rBr = bBr.addRegion(REG_SEQ, -1, EFF_ALL, UNIF_WORKGROUP, 0);
   let s0 = bBr.addBlock(rBr);
   let s1 = bBr.addBlock(rBr);
@@ -183,7 +183,7 @@ export function test_mir_security_lattice_and_ct_preservation(): i32 {
   let bOp = new MirBuilder(modOp, fOp);
   let opPtr = bOp.addFuncParam(TY_MIR_PTR_U8);
   let opSec = bOp.addFuncParam(TY_MIR_I32);
-  fOp.valSecLabel[opSec] = SEC_SECRET as u8;
+  fOp.setValSecLabel(opSec, SEC_SECRET as u8);
   let rOp = bOp.addRegion(REG_SEQ, -1, EFF_ALL, UNIF_WORKGROUP, 0);
   let o0 = bOp.addBlock(rOp);
   bOp.positionAtBlock(o0);

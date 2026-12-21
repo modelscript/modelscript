@@ -2,7 +2,7 @@
 // Clocks (`@modelscript/std/sys/time`): monotonic `Instant`s and wall-clock Unix time.
 import { Error } from "@modelscript/std/core/error";
 import { Eq, Ord, Sub } from "@modelscript/std/core/ops";
-import { monotonicNanoseconds, realtimeNanoseconds } from "@modelscript/std/sys/pal/wasi-time";
+import { monotonicNanoseconds, realtimeNanoseconds } from "@modelscript/std/sys/pal/time";
 
 export struct Instant implements Eq<Instant>, Ord<Instant>, Sub<Instant, i64> {
   nanoseconds: i64;

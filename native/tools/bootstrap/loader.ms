@@ -1,4 +1,4 @@
-import { alloc, host_eprint, host_exit, host_read_file, sliceEq } from "./arena";
+import { s0Alloc, host_eprint, host_exit, host_read_file, sliceEq } from "./arena";
 import {
   AstNode,
   NK_BLOCK,
@@ -58,12 +58,14 @@ import {
 import { tokenize } from "./lexer";
 import { parseProgram } from "./parser";
 
+@reference
 struct LoadedPath {
   ptr: usize;
   len: i32;
   next: usize;
 }
 
+@reference
 struct PrivSym {
   oldPtr: usize;
   oldLen: i32;
@@ -72,6 +74,7 @@ struct PrivSym {
   next: usize;
 }
 
+@reference
 struct ModAlias {
   modPtr: usize;
   modLen: i32;
@@ -82,6 +85,7 @@ struct ModAlias {
   next: usize;
 }
 
+@reference
 struct ImportMap {
   declPtr: usize;
   pathPtr: usize;
@@ -113,7 +117,7 @@ function addModAlias(modPtr: usize, modLen: i32, aliasPtr: usize, aliasLen: i32,
     }
     cur = ma.next;
   }
-  let maPtr = alloc(sizeof(ModAlias));
+  let maPtr = s0Alloc(sizeof(ModAlias));
   let ma = changetype<ModAlias>(maPtr);
   ma.modPtr = modPtr;
   ma.modLen = modLen;
@@ -166,7 +170,7 @@ function resolveTargetAlias(head: usize, ptr: usize, len: i32, outLenPtr: usize)
 
 function pushAlias(head: usize, oldPtr: usize, oldLen: i32, newPtr: usize, newLen: i32): usize {
   if (oldLen <= 0 || newLen <= 0 || sliceEq(oldPtr, oldLen, newPtr, newLen)) return head;
-  let psPtr = alloc(sizeof(PrivSym));
+  let psPtr = s0Alloc(sizeof(PrivSym));
   let ps = changetype<PrivSym>(psPtr);
   ps.oldPtr = oldPtr;
   ps.oldLen = oldLen;
@@ -204,7 +208,7 @@ function isLoaded(ptr: usize, len: i32): bool {
 }
 
 function markLoaded(ptr: usize, len: i32): void {
-  let lpPtr = alloc(sizeof(LoadedPath));
+  let lpPtr = s0Alloc(sizeof(LoadedPath));
   let lp = changetype<LoadedPath>(lpPtr);
   lp.ptr = ptr;
   lp.len = len;
@@ -248,7 +252,7 @@ function buildImportPath(basePtr: usize, baseLen: i32, relPtr: usize, relLen: i3
   }
   let cleanRelLen = relLen - rStart;
   let totalLen = dirLen + cleanRelLen + 3;
-  let buf = alloc(totalLen + 1);
+  let buf = s0Alloc(totalLen + 1);
   let i = 0;
   while (i < dirLen) {
     store<u8>(buf + (i as usize), load<u8>(basePtr + (i as usize)));
@@ -269,7 +273,7 @@ function buildImportPath(basePtr: usize, baseLen: i32, relPtr: usize, relLen: i3
 function readWholeFile(pathPtr: usize, pathLen: i32, outLenPtr: usize): usize {
   let cap = 262144;
   while (true) {
-    let buf = alloc(cap);
+    let buf = s0Alloc(cap);
     let n = host_read_file(pathPtr, pathLen, buf, cap);
     if (n == -2) {
       cap = cap * 2;
@@ -281,7 +285,7 @@ function readWholeFile(pathPtr: usize, pathLen: i32, outLenPtr: usize): usize {
 }
 
 function makeMangledName(modId: i32, ptr: usize, len: i32, outLenPtr: usize): usize {
-  let buf = alloc(len + 16);
+  let buf = s0Alloc(len + 16);
   store<u8>(buf, 95);     // '_'
   store<u8>(buf + 1, 109); // 'm'
   let pos = 2;
@@ -289,7 +293,7 @@ function makeMangledName(modId: i32, ptr: usize, len: i32, outLenPtr: usize): us
     store<u8>(buf + 2, 48);
     pos = 3;
   } else {
-    let tmp = alloc(12);
+    let tmp = s0Alloc(12);
     let ti = 0;
     let v = modId;
     while (v > 0) {
@@ -491,7 +495,7 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
   if (isLoaded(pathPtr, pathLen)) return;
   markLoaded(pathPtr, pathLen);
 
-  let lenOut = alloc(4);
+  let lenOut = s0Alloc(4);
   let srcBuf = readWholeFile(pathPtr, pathLen, lenOut);
   let srcLen = load<i32>(lenOut);
   if (srcLen < 0) {
@@ -515,10 +519,10 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
       ((md.kind == NK_FN && (md.op & 3) == 0) || (md.kind == NK_GLOBAL_LET && (md.op & 1) == 0)) &&
       md.nameLen > 0
     ) {
-      let newLenOut = alloc(4);
+      let newLenOut = s0Alloc(4);
       let newPtr = makeMangledName(modId, md.namePtr, md.nameLen, newLenOut);
       let newLen = load<i32>(newLenOut);
-      let psPtr = alloc(sizeof(PrivSym));
+      let psPtr = s0Alloc(sizeof(PrivSym));
       let ps = changetype<PrivSym>(psPtr);
       ps.oldPtr = md.namePtr;
       ps.oldLen = md.nameLen;
@@ -572,7 +576,7 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
           let pkgLen = s2 - (s1 + 1);
           let subLen = decl.nameLen - (s2 + 1);
           let baseLen = 9 + pkgLen + 5 + subLen; // "packages/" + pkg + "/src/" + sub
-          let outBuf = alloc(baseLen + 16);
+          let outBuf = s0Alloc(baseLen + 16);
           store<u8>(outBuf + 0, 112); store<u8>(outBuf + 1, 97); store<u8>(outBuf + 2, 99);
           store<u8>(outBuf + 3, 107); store<u8>(outBuf + 4, 97); store<u8>(outBuf + 5, 103);
           store<u8>(outBuf + 6, 101); store<u8>(outBuf + 7, 115); store<u8>(outBuf + 8, 47);
@@ -582,7 +586,7 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
           store<u8>(outBuf + m + 3, 99); store<u8>(outBuf + m + 4, 47);
           for (let i: i32 = 0; i < subLen; i++) store<u8>(outBuf + ((14 + pkgLen + i) as usize), load<u8>(decl.namePtr + ((s2 + 1 + i) as usize)));
           let e = baseLen as usize;
-          let probeBuf = alloc(16);
+          let probeBuf = s0Alloc(16);
           // 1. Try <base>.ms
           store<u8>(outBuf + e, 46); store<u8>(outBuf + e + 1, 109); store<u8>(outBuf + e + 2, 115);
           let pr1 = host_read_file(outBuf, baseLen + 3, probeBuf, 16);
@@ -603,8 +607,59 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
               store<u8>(outBuf + e, 47); store<u8>(outBuf + e + 1, 119); store<u8>(outBuf + e + 2, 97);
               store<u8>(outBuf + e + 3, 115); store<u8>(outBuf + e + 4, 105); store<u8>(outBuf + e + 5, 46);
               store<u8>(outBuf + e + 6, 109); store<u8>(outBuf + e + 7, 115);
-              resolvedPtr = outBuf; resolvedLen = baseLen + 8;
-              loadModule(outBuf, baseLen + 8, mergedProg);
+              let pr3 = host_read_file(outBuf, baseLen + 8, probeBuf, 16);
+              if (pr3 >= 0 || pr3 == -2) {
+                resolvedPtr = outBuf; resolvedLen = baseLen + 8;
+                loadModule(outBuf, baseLen + 8, mergedProg);
+              } else {
+                // 4. Try <parent>/wasi-<cap>.ms for `@modelscript/std/sys/pal/<cap>`
+                //    where <cap> is one of fs, net, env, random, time, poll.
+                let matchedPal = false;
+                let lastSlash: i32 = -1;
+                for (let i: i32 = 0; i < baseLen; i++) {
+                  if (load<u8>(outBuf + (i as usize)) == 47) lastSlash = i;
+                }
+                if (lastSlash >= 8 && lastSlash + 1 < baseLen) {
+                  let pfx = outBuf + ((lastSlash - 8) as usize);
+                  let capPtr = outBuf + ((lastSlash + 1) as usize);
+                  let capLen = baseLen - (lastSlash + 1);
+                  let isSysPal = (
+                    load<u8>(pfx) == 47 && load<u8>(pfx + 1) == 115 && load<u8>(pfx + 2) == 121 &&
+                    load<u8>(pfx + 3) == 115 && load<u8>(pfx + 4) == 47 && load<u8>(pfx + 5) == 112 &&
+                    load<u8>(pfx + 6) == 97 && load<u8>(pfx + 7) == 108 && load<u8>(pfx + 8) == 47
+                  );
+                  let isPalCap = false;
+                  if (isSysPal) {
+                    // "fs", "net", "env", "time", "poll", "random"
+                    if (capLen == 2 && load<u8>(capPtr) == 102 && load<u8>(capPtr + 1) == 115) isPalCap = true;
+                    else if (capLen == 3 && load<u8>(capPtr) == 110 && load<u8>(capPtr + 1) == 101 && load<u8>(capPtr + 2) == 116) isPalCap = true;
+                    else if (capLen == 3 && load<u8>(capPtr) == 101 && load<u8>(capPtr + 1) == 110 && load<u8>(capPtr + 2) == 118) isPalCap = true;
+                    else if (capLen == 4 && load<u8>(capPtr) == 116 && load<u8>(capPtr + 1) == 105 && load<u8>(capPtr + 2) == 109 && load<u8>(capPtr + 3) == 101) isPalCap = true;
+                    else if (capLen == 4 && load<u8>(capPtr) == 112 && load<u8>(capPtr + 1) == 111 && load<u8>(capPtr + 2) == 108 && load<u8>(capPtr + 3) == 108) isPalCap = true;
+                    else if (capLen == 6 && load<u8>(capPtr) == 114 && load<u8>(capPtr + 1) == 97 && load<u8>(capPtr + 2) == 110 && load<u8>(capPtr + 3) == 100 && load<u8>(capPtr + 4) == 111 && load<u8>(capPtr + 5) == 109) isPalCap = true;
+                  }
+                  if (isPalCap) {
+                    let wasiBuf = s0Alloc(baseLen + 16);
+                    for (let i: i32 = 0; i <= lastSlash; i++) store<u8>(wasiBuf + (i as usize), load<u8>(outBuf + (i as usize)));
+                    let wp = (lastSlash + 1) as usize;
+                    store<u8>(wasiBuf + wp, 119); store<u8>(wasiBuf + wp + 1, 97); store<u8>(wasiBuf + wp + 2, 115);
+                    store<u8>(wasiBuf + wp + 3, 105); store<u8>(wasiBuf + wp + 4, 45);
+                    for (let i: i32 = 0; i < capLen; i++) store<u8>(wasiBuf + wp + 5 + (i as usize), load<u8>(capPtr + (i as usize)));
+                    let we = (baseLen + 5) as usize;
+                    store<u8>(wasiBuf + we, 46); store<u8>(wasiBuf + we + 1, 109); store<u8>(wasiBuf + we + 2, 115);
+                    let pr4 = host_read_file(wasiBuf, baseLen + 8, probeBuf, 16);
+                    if (pr4 >= 0 || pr4 == -2) {
+                      resolvedPtr = wasiBuf; resolvedLen = baseLen + 8;
+                      loadModule(wasiBuf, baseLen + 8, mergedProg);
+                      matchedPal = true;
+                    }
+                  }
+                }
+                if (!matchedPal) {
+                  resolvedPtr = outBuf; resolvedLen = baseLen + 8;
+                  loadModule(outBuf, baseLen + 8, mergedProg);
+                }
+              }
             }
           }
           handledPkg = true;
@@ -631,7 +686,7 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
         if (subLen > 0) {
           // Try `packages/std/src/<sub>/index.ms`, then `packages/std/src/<sub>.ms`
           let baseLen = 17 + subLen; // "packages/std/src/" + sub
-          let outBuf = alloc(baseLen + 16);
+          let outBuf = s0Alloc(baseLen + 16);
           store<u8>(outBuf + 0, 112); store<u8>(outBuf + 1, 97); store<u8>(outBuf + 2, 99);
           store<u8>(outBuf + 3, 107); store<u8>(outBuf + 4, 97); store<u8>(outBuf + 5, 103);
           store<u8>(outBuf + 6, 101); store<u8>(outBuf + 7, 115); store<u8>(outBuf + 8, 47);
@@ -640,7 +695,7 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
           store<u8>(outBuf + 15, 99); store<u8>(outBuf + 16, 47);
           for (let i: i32 = 0; i < subLen; i++) store<u8>(outBuf + ((17 + i) as usize), load<u8>(subPtr + (i as usize)));
           let e = baseLen as usize;
-          let probeBuf = alloc(16);
+          let probeBuf = s0Alloc(16);
           store<u8>(outBuf + e, 47); store<u8>(outBuf + e + 1, 105); store<u8>(outBuf + e + 2, 110);
           store<u8>(outBuf + e + 3, 100); store<u8>(outBuf + e + 4, 101); store<u8>(outBuf + e + 5, 120);
           store<u8>(outBuf + e + 6, 46); store<u8>(outBuf + e + 7, 109); store<u8>(outBuf + e + 8, 115);
@@ -661,7 +716,7 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
         }
       }
       if (!handledPkg) {
-        let probeBuf = alloc(16);
+        let probeBuf = s0Alloc(16);
         let msPath = buildImportPath(pathPtr, pathLen, decl.namePtr, decl.nameLen, 46, 109, 115, lenOut); // ".ms"
         let msLen = load<i32>(lenOut);
         let probe = host_read_file(msPath, msLen, probeBuf, 16);
@@ -676,7 +731,7 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
         }
       }
       if (resolvedPtr != 0 && resolvedLen > 0) {
-        let imPtr = alloc(sizeof(ImportMap));
+        let imPtr = s0Alloc(sizeof(ImportMap));
         let im = changetype<ImportMap>(imPtr);
         im.declPtr = cur;
         im.pathPtr = resolvedPtr;
@@ -690,14 +745,14 @@ export function loadModule(pathPtr: usize, pathLen: i32, mergedProg: usize): voi
 
   // Build import alias map (including re-export aliases from imported modules) and register this module's re-exports.
   let aliasHead: usize = 0;
-  let tmpLenOut = alloc(4);
+  let tmpLenOut = s0Alloc(4);
   cur = prog.firstChild;
   while (cur != 0) {
     let decl = changetype<AstNode>(cur);
     if (decl.kind == NK_IMPORT) {
       let imPtr = resolveImportMap(impMapHead, cur);
-      let modPtr: usize = (imPtr != 0 ? changetype<ImportMap>(imPtr).pathPtr : 0);
-      let modLen: i32 = (imPtr != 0 ? changetype<ImportMap>(imPtr).pathLen : 0);
+      let modPtr: usize = (changetype<ImportMap>(imPtr).pathPtr if imPtr != 0 else 0);
+      let modLen: i32 = (changetype<ImportMap>(imPtr).pathLen if imPtr != 0 else 0);
       if (decl.intVal == 2 && decl.extLen > 0) {
         let rc = prog.firstChild;
         while (rc != 0) {
@@ -833,7 +888,7 @@ export function loadEntryProgram(inPath: usize, inLen: i32): usize {
   resetLoadedModules();
   let mergedProg = newNode(NK_PROGRAM, 1, 1);
   loadModule(inPath, inLen, mergedProg);
-  // Implicit arena prelude (only when the program does not already define `alloc`, e.g. stage0 itself).
+  // Implicit arena prelude (only when the program does not already define `s0Alloc`, e.g. stage0 itself).
   let hasAlloc = false;
   let ac = changetype<AstNode>(mergedProg).firstChild;
   while (ac != 0) {
@@ -845,9 +900,9 @@ export function loadEntryProgram(inPath: usize, inLen: i32): usize {
     ac = ad.next;
   }
   if (!hasAlloc) {
-  let arenaPath = alloc(32);
+  let arenaPath = s0Alloc(32);
   store<u8>(arenaPath + 0, 112); store<u8>(arenaPath + 1, 97); store<u8>(arenaPath + 2, 99); store<u8>(arenaPath + 3, 107); store<u8>(arenaPath + 4, 97); store<u8>(arenaPath + 5, 103); store<u8>(arenaPath + 6, 101); store<u8>(arenaPath + 7, 115); store<u8>(arenaPath + 8, 47); store<u8>(arenaPath + 9, 115); store<u8>(arenaPath + 10, 116); store<u8>(arenaPath + 11, 100); store<u8>(arenaPath + 12, 47); store<u8>(arenaPath + 13, 115); store<u8>(arenaPath + 14, 114); store<u8>(arenaPath + 15, 99); store<u8>(arenaPath + 16, 47); store<u8>(arenaPath + 17, 109); store<u8>(arenaPath + 18, 101); store<u8>(arenaPath + 19, 109); store<u8>(arenaPath + 20, 47); store<u8>(arenaPath + 21, 97); store<u8>(arenaPath + 22, 114); store<u8>(arenaPath + 23, 101); store<u8>(arenaPath + 24, 110); store<u8>(arenaPath + 25, 97); store<u8>(arenaPath + 26, 46); store<u8>(arenaPath + 27, 109); store<u8>(arenaPath + 28, 115);
-  let probeBuf = alloc(16);
+  let probeBuf = s0Alloc(16);
   let pr = host_read_file(arenaPath, 29, probeBuf, 16);
     if (pr >= 0 || pr == -2) {
       loadModule(arenaPath, 29, mergedProg);
@@ -855,14 +910,14 @@ export function loadEntryProgram(inPath: usize, inLen: i32): usize {
   }
   if (gHasFstr != 0) {
     // Auto-load "packages/std/src/text/string-buffer.ms" (40 bytes) for template string lowering.
-    let sbPath = alloc(48);
+    let sbPath = s0Alloc(48);
     store<u8>(sbPath + 0, 112); store<u8>(sbPath + 1, 97); store<u8>(sbPath + 2, 99); store<u8>(sbPath + 3, 107); store<u8>(sbPath + 4, 97); store<u8>(sbPath + 5, 103); store<u8>(sbPath + 6, 101); store<u8>(sbPath + 7, 115);
     store<u8>(sbPath + 8, 47); store<u8>(sbPath + 9, 115); store<u8>(sbPath + 10, 116); store<u8>(sbPath + 11, 100); store<u8>(sbPath + 12, 47); store<u8>(sbPath + 13, 115); store<u8>(sbPath + 14, 114); store<u8>(sbPath + 15, 99);
     store<u8>(sbPath + 16, 47); store<u8>(sbPath + 17, 116); store<u8>(sbPath + 18, 101); store<u8>(sbPath + 19, 120); store<u8>(sbPath + 20, 116); store<u8>(sbPath + 21, 47);
     store<u8>(sbPath + 22, 115); store<u8>(sbPath + 23, 116); store<u8>(sbPath + 24, 114); store<u8>(sbPath + 25, 105); store<u8>(sbPath + 26, 110); store<u8>(sbPath + 27, 103); store<u8>(sbPath + 28, 45);
     store<u8>(sbPath + 29, 98); store<u8>(sbPath + 30, 117); store<u8>(sbPath + 31, 102); store<u8>(sbPath + 32, 102); store<u8>(sbPath + 33, 101); store<u8>(sbPath + 34, 114);
     store<u8>(sbPath + 35, 46); store<u8>(sbPath + 36, 109); store<u8>(sbPath + 37, 115);
-    let probeBuf2 = alloc(16);
+    let probeBuf2 = s0Alloc(16);
     let pr2 = host_read_file(sbPath, 38, probeBuf2, 16);
     if (pr2 >= 0 || pr2 == -2) {
       loadModule(sbPath, 38, mergedProg);

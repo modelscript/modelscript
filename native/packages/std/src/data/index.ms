@@ -25,3 +25,25 @@ export {
   SarifRule,
   TestOutcome,
 } from "./reporters";
+export {
+  IniDocument,
+  parseIni,
+} from "./ini";
+export {
+  TomlDocument,
+  TomlKind,
+  TomlValue,
+  parseToml,
+} from "./toml";
+export {
+  YamlKind,
+  YamlValue,
+  parseYaml,
+} from "./yaml";
+export {
+  XmlAttr,
+  XmlNode,
+  XmlNodeKind,
+  parseXml,
+  stringifyXml,
+} from "./xml";

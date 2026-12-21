@@ -7,6 +7,15 @@ import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 
+export interface Seek {
+  // Repositions the stream relative to `whence` (0 = Start, 1 = Current, 2 = End).
+  seek(offset: i64, whence: i32): i64 throws Error;
+  // Returns the current stream offset in bytes.
+  position(): i64 throws Error;
+  // Resets the stream offset to 0.
+  rewind(): i64 throws Error;
+}
+
 export interface InputStream {
   // Reads at most `len` bytes. Returns the count (0 = end of stream).
   read(buffer: u8*, len: usize): i32 throws Error;

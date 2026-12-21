@@ -34,6 +34,7 @@ export class Octagon {
   lastSlack: i32;
   varPtrs: usize*;
   varLens: i32*;
+  joinMap: i32*;
 
   constructor(maxVars: i32) {
     let nv: i32 = maxVars if maxVars > 0 else 1;
@@ -52,6 +53,7 @@ export class Octagon {
     this.lastSlack = 0;
     this.varPtrs = alloc((nv * 8) as usize) as usize*;
     this.varLens = alloc((nv * 4) as usize) as i32*;
+    this.joinMap = alloc((nv * 4) as usize) as i32*;
     let m: i32* = this.mat;
     let pk: i32* = this.predKind;
     let pnode: i32* = this.predK;
@@ -127,38 +129,70 @@ export class Octagon {
     return idx;
   }
 
-  clone(): Octagon {
-    let copy = new Octagon(this.numVars);
-    copy.varCount = this.varCount;
-    copy.hypCount = this.hypCount;
-    copy.conflictNode = this.conflictNode;
+  reset(): void {
+    let oldDim = this.varCount * 2;
+    let d = this.dim;
+    let m: i32* = this.mat;
+    let pk: i32* = this.predKind;
+    let pnode: i32* = this.predK;
     let i: i32 = 0;
-    while (i < this.varCount) {
-      copy.varPtrs[i] = this.varPtrs[i];
-      copy.varLens[i] = this.varLens[i];
+    while (i < oldDim) {
+      let j: i32 = 0;
+      while (j < oldDim) {
+        let idx = i * d + j;
+        m[idx] = 0 if i == j else OCT_INF;
+        pk[idx] = PRED_BASE;
+        pnode[idx] = -1;
+        j += 1;
+      }
+      i += 1;
+    }
+    this.varCount = 0;
+    this.hypCount = 0;
+    this.conflictNode = -1;
+    this.lastSlack = 0;
+  }
+
+  copyFrom(src: Octagon): void {
+    this.reset();
+    this.varCount = src.varCount;
+    this.hypCount = src.hypCount;
+    this.conflictNode = src.conflictNode;
+    this.lastSlack = src.lastSlack;
+    let i: i32 = 0;
+    while (i < src.varCount) {
+      this.varPtrs[i] = src.varPtrs[i];
+      this.varLens[i] = src.varLens[i];
       i += 1;
     }
     let h: i32 = 0;
-    while (h < this.hypCount) {
-      copy.hypI[h] = this.hypI[h];
-      copy.hypJ[h] = this.hypJ[h];
-      copy.hypC[h] = this.hypC[h];
+    while (h < src.hypCount) {
+      this.hypI[h] = src.hypI[h];
+      this.hypJ[h] = src.hypJ[h];
+      this.hypC[h] = src.hypC[h];
       h += 1;
     }
-    let activeDim = this.varCount * 2;
+    let activeDim = src.varCount * 2;
     let d = this.dim;
+    let sd = src.dim;
     let r: i32 = 0;
     while (r < activeDim) {
       let c: i32 = 0;
       while (c < activeDim) {
-        let idx = r * d + c;
-        copy.mat[idx] = this.mat[idx];
-        copy.predKind[idx] = this.predKind[idx];
-        copy.predK[idx] = this.predK[idx];
+        let dstIdx = r * d + c;
+        let srcIdx = r * sd + c;
+        this.mat[dstIdx] = src.mat[srcIdx];
+        this.predKind[dstIdx] = src.predKind[srcIdx];
+        this.predK[dstIdx] = src.predK[srcIdx];
         c += 1;
       }
       r += 1;
     }
+  }
+
+  clone(): Octagon {
+    let copy = new Octagon(this.numVars);
+    copy.copyFrom(this);
     return copy;
   }
 
@@ -409,21 +443,22 @@ export class Octagon {
     return null;
   }
 
-  // Pointwise max (lub) over variables present in `this`, remapping indices from `other`.
-  joinWith(other: Octagon): Octagon {
-    let res = new Octagon(this.numVars);
-    res.varCount = this.varCount;
-    let map = alloc((this.numVars * 4) as usize) as i32*;
+  // Pointwise max (lub) over variables present in `this`, writing into `dst` without allocating.
+  joinInto(other: Octagon, dst: Octagon): void {
+    dst.reset();
+    dst.varCount = this.varCount;
+    let map = dst.joinMap;
     let i: i32 = 0;
     while (i < this.varCount) {
-      res.varPtrs[i] = this.varPtrs[i];
-      res.varLens[i] = this.varLens[i];
+      dst.varPtrs[i] = this.varPtrs[i];
+      dst.varLens[i] = this.varLens[i];
       map[i] = other.findVar(String.new(this.varPtrs[i], this.varLens[i] as isize));
       i += 1;
     }
-    let d = this.dim;
+    let d = dst.dim;
+    let ad = this.dim;
     let od = other.dim;
-    let rm: i32* = res.mat;
+    let rm: i32* = dst.mat;
     let am: i32* = this.mat;
     let om: i32* = other.mat;
     let v1: i32 = 0;
@@ -441,7 +476,7 @@ export class Octagon {
             if (ri == rj) {
               rm[ri * d + rj] = 0;
             } else {
-              let va = am[ri * d + rj];
+              let va = am[ri * ad + rj];
               let vb = OCT_INF;
               if (ov1 >= 0 && ov2 >= 0) {
                 vb = om[(ov1 * 2 + s1) * od + (ov2 * 2 + s2)];
@@ -458,7 +493,13 @@ export class Octagon {
       }
       v1 += 1;
     }
-    res.snapshotHyps();
+    dst.snapshotHyps();
+  }
+
+  // Pointwise max (lub) over variables present in `this`, remapping indices from `other`.
+  joinWith(other: Octagon): Octagon {
+    let res = new Octagon(this.numVars);
+    this.joinInto(other, res);
     return res;
   }
 

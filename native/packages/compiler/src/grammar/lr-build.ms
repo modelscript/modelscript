@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // LALR(1)/GLR parse-table builder from reified `meta language` grammar rules.
 import { alloc } from "@modelscript/std/mem/arena";
-import { printError } from "@modelscript/std/io";
-import { exit } from "@modelscript/std/sys";
+import { printError } from "@modelscript/std/sys/bootstrap/io";
+import { exit } from "@modelscript/std/sys/bootstrap/sys";
 import { NodeKind } from "../ir/ast";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import {

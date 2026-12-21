@@ -70,3 +70,7 @@ export class DescriptorOutputStream implements OutputStream {
     if (n < 0) throw Error.fromNegativeErrno(n);
   }
 }
+
+export function stdin(): DescriptorInputStream {
+  return new DescriptorInputStream(STDIN_DESCRIPTOR as Descriptor);
+}

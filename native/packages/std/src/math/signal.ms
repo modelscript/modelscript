@@ -2,6 +2,7 @@
 // Zero-allocation DSP (windows, FIR convolution, BiquadFilter) and control
 // (PidController, Kalman1D). Bare-metal safe (imports only `@modelscript/std/core/math`).
 import { PI, TAU, cos, cosh, log, pow, sin, sinh, sqrt, tan } from "@modelscript/std/core/math";
+import { alloc } from "@modelscript/std/mem/arena";
 
 // Symmetric Hann window of length `n`.
 export function hannWindow(out: f64*, n: isize): void {
@@ -477,6 +478,117 @@ export function chebyshev1HighPassSos(
   maxSections: isize
 ): isize {
   return designChebyshev1Sos(order, rippleDb, sampleRate, cutoffHz, sosOut, maxSections, true);
+}
+
+// High-level object wrapper around cascaded second-order sections (`[b0, b1, b2, a1, a2]` per section).
+// Factory methods allocate coefficients and filter state from the implicit arena; existing free functions
+// remain zero-allocation.
+export class SosFilter {
+  sos: f64*;
+  state: f64*;
+  nSections: isize;
+
+  constructor(sos: f64*, state: f64*, nSections: isize) {
+    this.sos = sos;
+    this.state = state;
+    this.nSections = nSections;
+  }
+
+  static empty(): SosFilter {
+    return new SosFilter(0 as f64*, 0 as f64*, 0);
+  }
+
+  static butterworthLowPass(order: isize, sampleRate: f64, cutoffHz: f64): SosFilter {
+    if (order < 2 || (order & 1) != 0) return SosFilter.empty();
+    let maxSections = order >> 1;
+    let sos = alloc((maxSections * 5 * 8) as usize) as f64*;
+    let nSec = butterworthLowPassSos(order, sampleRate, cutoffHz, sos, maxSections);
+    if (nSec <= 0) return SosFilter.empty();
+    let state = alloc((nSec * 2 * 8) as usize) as f64*;
+    sosReset(state, nSec);
+    return new SosFilter(sos, state, nSec);
+  }
+
+  static butterworthHighPass(order: isize, sampleRate: f64, cutoffHz: f64): SosFilter {
+    if (order < 2 || (order & 1) != 0) return SosFilter.empty();
+    let maxSections = order >> 1;
+    let sos = alloc((maxSections * 5 * 8) as usize) as f64*;
+    let nSec = butterworthHighPassSos(order, sampleRate, cutoffHz, sos, maxSections);
+    if (nSec <= 0) return SosFilter.empty();
+    let state = alloc((nSec * 2 * 8) as usize) as f64*;
+    sosReset(state, nSec);
+    return new SosFilter(sos, state, nSec);
+  }
+
+  static butterworthBandPass(order: isize, sampleRate: f64, lowHz: f64, highHz: f64): SosFilter {
+    if (order < 2 || (order & 1) != 0) return SosFilter.empty();
+    let maxSections = order >> 1;
+    let sos = alloc((maxSections * 5 * 8) as usize) as f64*;
+    let nSec = butterworthBandPassSos(order, sampleRate, lowHz, highHz, sos, maxSections);
+    if (nSec <= 0) return SosFilter.empty();
+    let state = alloc((nSec * 2 * 8) as usize) as f64*;
+    sosReset(state, nSec);
+    return new SosFilter(sos, state, nSec);
+  }
+
+  static butterworthBandStop(order: isize, sampleRate: f64, lowHz: f64, highHz: f64): SosFilter {
+    if (order < 2 || (order & 1) != 0) return SosFilter.empty();
+    let maxSections = order >> 1;
+    let sos = alloc((maxSections * 5 * 8) as usize) as f64*;
+    let nSec = butterworthBandStopSos(order, sampleRate, lowHz, highHz, sos, maxSections);
+    if (nSec <= 0) return SosFilter.empty();
+    let state = alloc((nSec * 2 * 8) as usize) as f64*;
+    sosReset(state, nSec);
+    return new SosFilter(sos, state, nSec);
+  }
+
+  static chebyshev1LowPass(order: isize, rippleDb: f64, sampleRate: f64, cutoffHz: f64): SosFilter {
+    if (order < 2 || (order & 1) != 0) return SosFilter.empty();
+    let maxSections = order >> 1;
+    let sos = alloc((maxSections * 5 * 8) as usize) as f64*;
+    let nSec = chebyshev1LowPassSos(order, rippleDb, sampleRate, cutoffHz, sos, maxSections);
+    if (nSec <= 0) return SosFilter.empty();
+    let state = alloc((nSec * 2 * 8) as usize) as f64*;
+    sosReset(state, nSec);
+    return new SosFilter(sos, state, nSec);
+  }
+
+  static chebyshev1HighPass(order: isize, rippleDb: f64, sampleRate: f64, cutoffHz: f64): SosFilter {
+    if (order < 2 || (order & 1) != 0) return SosFilter.empty();
+    let maxSections = order >> 1;
+    let sos = alloc((maxSections * 5 * 8) as usize) as f64*;
+    let nSec = chebyshev1HighPassSos(order, rippleDb, sampleRate, cutoffHz, sos, maxSections);
+    if (nSec <= 0) return SosFilter.empty();
+    let state = alloc((nSec * 2 * 8) as usize) as f64*;
+    sosReset(state, nSec);
+    return new SosFilter(sos, state, nSec);
+  }
+
+  reset(): void {
+    sosReset(this.state, this.nSections);
+  }
+
+  processSample(x: f64): f64 {
+    if (this.nSections <= 0 || (this.sos as usize) == 0 || (this.state as usize) == 0) {
+      return x;
+    }
+    return sosProcessSample(this.sos, this.state, this.nSections, x);
+  }
+
+  processBlock(input: f64*, output: f64*, n: isize): void {
+    if (n <= 0) return;
+    if (this.nSections <= 0 || (this.sos as usize) == 0 || (this.state as usize) == 0) {
+      for (let i: isize = 0; i < n; i += 1) {
+        output[i] = input[i];
+      }
+      return;
+    }
+    sosProcessBlock(this.sos, this.state, this.nSections, input, output, n);
+  }
+
+  freqResponseMag(freqHz: f64, sampleRate: f64): f64 {
+    return sosFreqResponseMag(this.sos, this.nSections, freqHz, sampleRate);
+  }
 }
 
 // Discrete-time PID controller with output clamping, conditional-integration anti-windup,

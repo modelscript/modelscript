@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // TCP streams and listeners over WASI sockets (`throws Error`).
 import { Error, ErrorKind } from "@modelscript/std/core/error";
-import { ShutdownHow, acceptConnection, bindTcp, connectTcp, getSocketLocalPort, receiveSocket, sendSocket, shutdownSocket } from "@modelscript/std/sys/pal/wasi-net";
+import { ShutdownHow, acceptConnection, bindTcp, connectTcp, getSocketLocalPort, receiveSocket, sendSocket, shutdownSocket } from "@modelscript/std/sys/pal/net";
 import { Descriptor, INVALID_DESCRIPTOR, closeDescriptor } from "@modelscript/std/sys/pal";
 import { InputStream, OutputStream } from "@modelscript/std/io/stream";
 import { SocketAddress } from "@modelscript/std/net/address";

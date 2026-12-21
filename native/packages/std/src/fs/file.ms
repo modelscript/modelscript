@@ -17,17 +17,27 @@ import {
   openDirectory,
   pathKind,
   pathSize,
+  pathStat,
   readDirectoryRaw,
+  readLinkPath,
   removeDirectory,
+  renamePath,
   seekDescriptor,
+  symlinkPath,
+  truncateDescriptor,
   unlinkPath,
-} from "@modelscript/std/sys/pal/wasi-fs";
-import { InputStream, OutputStream, readToEnd, writeAll } from "@modelscript/std/io/stream";
-import { alloc } from "@modelscript/std/mem/arena";
+} from "@modelscript/std/sys/pal/fs";
+import { InputStream, OutputStream, Seek, copyStream, readToEnd, writeAll } from "@modelscript/std/io/stream";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { Vector } from "@modelscript/std/coll/vector";
 import { Path } from "@modelscript/std/fs/path";
+import { getEnvironment } from "@modelscript/std/sys/env";
+import { monotonicNowNs } from "@modelscript/std/sys/time";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
+
+let gTempCounter: u64 = 0 as u64;
 
 function readLittleEndianU32(base: usize): u32 {
   let p = base as u8*;
@@ -48,8 +58,19 @@ export struct DirectoryEntry {
   isDirectory: bool;
 }
 
+export struct FileMetadata {
+  kind: i32;
+  size: i64;
+  isFile: bool;
+  isDirectory: bool;
+  isSymlink: bool;
+  accessedNs: i64;
+  modifiedNs: i64;
+  createdNs: i64;
+}
+
 @resource
-export class File implements InputStream, OutputStream {
+export class File implements InputStream, OutputStream, Seek {
   private descriptor: Descriptor;
 
   constructor(descriptor: Descriptor) {
@@ -101,6 +122,77 @@ export class File implements InputStream, OutputStream {
     if (n < 0) throw Error.fromNegativeErrno(n);
   }
 
+  @alloc(ManualScratch)
+  private static statWithFollow(path: String, followSymlinks: bool): FileMetadata throws Error {
+    let mark = scratchMark();
+    let buf = scratchAlloc(40);
+    let rc = pathStat(path.data as usize, path.len as usize, followSymlinks, buf);
+    let slots = buf as i64*;
+    let kind = slots[0] as i32;
+    let size = slots[1];
+    let accessedNs = slots[2];
+    let modifiedNs = slots[3];
+    let createdNs = slots[4];
+    scratchReset(mark);
+    if (rc < 0) throw Error.fromNegativeErrno(rc);
+    return FileMetadata {
+      kind: kind,
+      size: size,
+      isFile: kind == (FileKind.Regular as i32),
+      isDirectory: kind == (FileKind.Directory as i32),
+      isSymlink: kind == (FileKind.Symlink as i32),
+      accessedNs: accessedNs,
+      modifiedNs: modifiedNs,
+      createdNs: createdNs,
+    };
+  }
+
+  @alloc(ManualScratch)
+  static stat(path: String): FileMetadata throws Error {
+    return File.statWithFollow(path, true);
+  }
+
+  @alloc(ManualScratch)
+  static lstat(path: String): FileMetadata throws Error {
+    return File.statWithFollow(path, false);
+  }
+
+  static rename(src: String, dst: String): void throws Error {
+    let n = renamePath(src.data as usize, src.len as usize, dst.data as usize, dst.len as usize);
+    if (n < 0) throw Error.fromNegativeErrno(n);
+  }
+
+  static symlink(target: String, link: String): void throws Error {
+    let n = symlinkPath(target.data as usize, target.len as usize, link.data as usize, link.len as usize);
+    if (n < 0) throw Error.fromNegativeErrno(n);
+  }
+
+  @alloc(ManualScratch)
+  static readLink(path: String): String throws Error {
+    let cap: usize = 4096;
+    while (true) {
+      let mark = scratchMark();
+      let buf = scratchAlloc(cap);
+      let n = readLinkPath(path.data as usize, path.len as usize, buf, cap);
+      if (n < 0) {
+        scratchReset(mark);
+        throw Error.fromNegativeErrno(n);
+      }
+      if ((n as usize) >= cap && cap < (65536 as usize)) {
+        scratchReset(mark);
+        cap = cap * (2 as usize);
+        continue;
+      }
+      let len = n as usize;
+      let copy = alloc(len + 1);
+      if (len > 0) copyBytes(copy, buf, len);
+      (copy as u8*)[len] = 0u8;
+      scratchReset(mark);
+      return String.new(copy, len as isize);
+    }
+    return "";
+  }
+
   static readAll(path: String): String throws Error {
     let file = File.open(path);
     return readToEnd(file);
@@ -110,6 +202,36 @@ export class File implements InputStream, OutputStream {
     let file = File.create(path);
     writeAll(file, data);
     file.close();
+  }
+
+  static copy(src: String, dst: String): void throws Error {
+    let input = File.open(src);
+    let output = File.create(dst);
+    copyStream(input, output);
+    output.flush();
+    output.close();
+    input.close();
+  }
+
+  // Returns a unique path candidate inside `$TMPDIR` (or `/tmp`) using monotonic time and a counter.
+  static tempPath(prefix: String): String {
+    let envDir = getEnvironment("TMPDIR");
+    let base: String = "/tmp";
+    if (envDir != null) {
+      let d = envDir;
+      if (d.len > 0) base = d;
+    }
+    gTempCounter = gTempCounter + (1 as u64);
+    let ts = monotonicNowNs();
+    let name = new ByteBuffer(prefix.len + 48);
+    if (prefix.len > 0) {
+      name.writeView(prefix);
+      name.writeByte('-' as i32);
+    }
+    name.writeDecimalU64(ts);
+    name.writeByte('-' as i32);
+    name.writeDecimalU64(gTempCounter);
+    return Path.join(base, name.toView());
   }
 
   read(buffer: u8*, len: usize): i32 throws Error {
@@ -125,6 +247,11 @@ export class File implements InputStream, OutputStream {
   }
 
   flush(): void throws Error {}
+
+  truncate(size: i64): void throws Error {
+    let n = truncateDescriptor(this.descriptor as i32, size);
+    if (n < 0) throw Error.fromNegativeErrno(n);
+  }
 
   seek(offset: i64, whence: i32): i64 throws Error {
     let position = seekDescriptor(this.descriptor as i32, offset, whence);
@@ -190,6 +317,26 @@ export class Directory {
       else File.remove(child);
     }
     Directory.remove(path);
+  }
+
+  private static walkInto(dir: String, out: Vector<String>): void throws Error {
+    let entries = Directory.read(dir);
+    for (let i: isize = 0; i < entries.len; i += 1) {
+      let entry = entries.get(i);
+      let child = Path.join(dir, entry.name);
+      if (entry.isDirectory) {
+        Directory.walkInto(child, out);
+      } else {
+        out.push(child);
+      }
+    }
+  }
+
+  // Recursively lists all non-directory file paths under `root`.
+  static walk(root: String): Vector<String> throws Error {
+    let out = new Vector<String>(16);
+    Directory.walkInto(root, out);
+    return out;
   }
 
   static read(path: String): Vector<DirectoryEntry> throws Error {

@@ -269,3 +269,73 @@ export function regionActiveDepth(): i32 {
   if (poolPtr == 0) return 0;
   return (poolPtr as RegionPool).depth;
 }
+
+// RAII scope guard that enters a nested bump region on construction and exits it on scope exit.
+@local
+@resource
+export class RegionGuard {
+  private mark: usize;
+  private active: bool;
+
+  constructor() {
+    this.mark = regionEnter();
+    this.active = true;
+  }
+
+  alloc(bytes: usize): usize {
+    return regionAlloc(bytes);
+  }
+
+  allocUninit(bytes: usize): usize {
+    return regionAllocUninit(bytes);
+  }
+
+  @closes
+  dispose(): void {
+    if (this.active) {
+      this.active = false;
+      regionExit(this.mark);
+    }
+  }
+}
+
+// RAII scoped bump-region handle over `regionEnter` / `regionExit`.
+@local
+@resource
+export class Region {
+  private mark: usize;
+  private active: bool;
+
+  constructor() {
+    this.mark = regionEnter();
+    this.active = true;
+  }
+
+  alloc(bytes: usize): usize {
+    return regionAlloc(bytes);
+  }
+
+  allocUninit(bytes: usize): usize {
+    return regionAllocUninit(bytes);
+  }
+
+  allocatedBytes(): usize {
+    return regionAllocatedBytes();
+  }
+
+  depth(): i32 {
+    return regionActiveDepth();
+  }
+
+  isActive(): bool {
+    return this.active;
+  }
+
+  @closes
+  dispose(): void {
+    if (this.active) {
+      this.active = false;
+      regionExit(this.mark);
+    }
+  }
+}

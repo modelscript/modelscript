@@ -16,6 +16,7 @@
 //     so `defer` runs on exit and thrown errors jump cleanly to `handler`.
 //
 // Runs after monomorphization / virtual-dispatch and before interface-values / value-structs / defer / checker.
+import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { diagErrorAtFileIdSpan } from "../diag";
@@ -40,7 +41,7 @@ import {
   makeTypeView,
   newNode,
 } from "../ir/ast";
-import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
+import { findConcreteDecl, findConcreteMethodDecl, inferExprTypeNodeRef } from "./monomorph";
 import { canonicalUnionStructName, isErrorTypeCompatible, isUnionTypeNode, mangleTypeKey } from "./unions";
 
 const ERR_TRACE_CAP: i32 = 16;
@@ -659,6 +660,26 @@ class ThrowsPass {
     return null;
   }
 
+  private findThrowFnByTypeMethod(typeName: String, methodName: String): ThrowingFunctionInfo? {
+    let tLen = typeName.len;
+    let mLen = methodName.len;
+    let wantLen = tLen + 1 + mLen;
+    let cur = this.throwFns;
+    while (cur != null) {
+      let cn = cur.name;
+      if (
+        cn.len == wantLen &&
+        cn.data[tLen] == ('_' as u8) &&
+        cn.startsWith(typeName) &&
+        bytesSliceEqual((cn.data as usize) + ((tLen + 1) as usize), mLen as i32, methodName.data as usize, mLen as i32)
+      ) {
+        return cur;
+      }
+      cur = cur.next;
+    }
+    return null;
+  }
+
   private findThrowTraitMethod(traitName: String, methodName: String): ThrowingTraitMethodInfo? {
     let cur = this.throwTraits;
     while (cur != null) {
@@ -672,8 +693,7 @@ class ThrowsPass {
     let curName = typeName;
     let steps = 0;
     while (steps < 32) {
-      let mFull = joinTypeMethodName(curName, methodName);
-      let mInfo = this.findThrowFnByName(mFull);
+      let mInfo = this.findThrowFnByTypeMethod(curName, methodName);
       if (mInfo != null) return mInfo;
       let cls = findConcreteDecl(this.prog, NodeKind.Class, NodeKind.Class, curName.data as usize, curName.len as i32);
       if (cls == null) break;
@@ -692,10 +712,9 @@ class ThrowsPass {
     let steps = 0;
     while (steps < 32) {
       if (isMethod) {
-        let mFull = joinTypeMethodName(curName, memberName);
-        let tInfo = this.findThrowFnByName(mFull);
+        let tInfo = this.findThrowFnByTypeMethod(curName, memberName);
         if (tInfo != null) return tInfo.origRetType;
-        let mFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, mFull.data as usize, mFull.len as i32);
+        let mFn = findConcreteMethodDecl(this.prog, curName, memberName);
         if (mFn != null) return mFn.extra;
       } else {
         let decl = findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Class, curName.data as usize, curName.len as i32);
@@ -767,7 +786,7 @@ class ThrowsPass {
     if (k == NodeKind.Ident) {
       let tmpTy = this.findTempType(e.nameView(), 0);
       if (tmpTy != null) return tmpTy;
-      let inferred = inferExprTypeNode(this.prog, this.curFn, e, 0);
+      let inferred = inferExprTypeNodeRef(this.prog, this.curFn, e, 0);
       if (inferred != null) return this.unwrapErrRetType(inferred);
       let eName = e.nameView();
       let gc = this.prog.firstChild;
@@ -794,7 +813,7 @@ class ThrowsPass {
           if (ft != null) return ft;
         }
       }
-      return this.unwrapErrRetType(inferExprTypeNode(this.prog, this.curFn, e, 0));
+      return this.unwrapErrRetType(inferExprTypeNodeRef(this.prog, this.curFn, e, 0));
     }
     if (k == NodeKind.Call) {
       let callee = e.left;
@@ -807,10 +826,9 @@ class ThrowsPass {
         } else if (callee.kind == NodeKind.Member && callee.left != null) {
           let recv = callee.left;
           if (recv.kind == NodeKind.Ident) {
-            let staticFull = joinTypeMethodName(recv.nameView(), callee.nameView());
-            let sInfo = this.findThrowFnByName(staticFull);
+            let sInfo = this.findThrowFnByTypeMethod(recv.nameView(), callee.nameView());
             if (sInfo != null) return sInfo.origRetType;
-            let sFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, staticFull.data as usize, staticFull.len as i32);
+            let sFn = findConcreteMethodDecl(this.prog, recv.nameView(), callee.nameView());
             if (sFn != null) return sFn.extra;
           }
           let baseTy = this.unwrapWrapperType(this.resolveExprValueType(recv, depth + 1));
@@ -820,7 +838,7 @@ class ThrowsPass {
           }
         }
       }
-      return this.unwrapErrRetType(inferExprTypeNode(this.prog, this.curFn, e, 0));
+      return this.unwrapErrRetType(inferExprTypeNodeRef(this.prog, this.curFn, e, 0));
     }
     if (k == NodeKind.Cast && e.typeNode != null) {
       return e.typeNode;
@@ -828,7 +846,7 @@ class ThrowsPass {
     if (k == NodeKind.Try && e.left != null) {
       return this.resolveExprValueType(e.left, depth + 1);
     }
-    return this.unwrapErrRetType(inferExprTypeNode(this.prog, this.curFn, e, 0));
+    return this.unwrapErrRetType(inferExprTypeNodeRef(this.prog, this.curFn, e, 0));
   }
 
   private resolveErrRetValueType(rawErrRetExpr: AstNode?): AstNode? {
@@ -867,8 +885,7 @@ class ThrowsPass {
       if (recv == null) return null;
       // Static method call `Type.method(...)`
       if (recv.kind == NodeKind.Ident) {
-        let staticFull = joinTypeMethodName(recv.nameView(), callee.nameView());
-        let sInfo = this.findThrowFnByName(staticFull);
+        let sInfo = this.findThrowFnByTypeMethod(recv.nameView(), callee.nameView());
         if (sInfo != null) return sInfo.errType;
       }
       // Instance method / inherited method / interface method call `recv.method(...)`
@@ -996,7 +1013,7 @@ class ThrowsPass {
   }
 
   private reportThrowsError(node: AstNode, msg: String): void {
-    diagErrorAtFileIdSpan(node.fileId, node.line, node.col, node.endLine, node.endCol, msg);
+    diagErrorAtFileIdSpan(node.fileId, node.line, node.col, node.getEndLine(), node.getEndCol(), msg);
   }
 
   private appendHoist(h: HoistList, stmt: AstNode): void {

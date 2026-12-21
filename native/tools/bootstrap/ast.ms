@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { alloc } from "./arena";
+import { s0Alloc } from "./arena";
 
 // Node kinds
 export const NK_PROGRAM: i32 = 1;
@@ -74,6 +74,7 @@ export const NK_TRY: i32 = 71;
 export const NK_NEW_EXPR: i32 = 72;
 export const NK_DELETE_STMT: i32 = 73;
 
+@reference
 export struct AstNode {
   kind: i32;
   line: i32;
@@ -100,7 +101,7 @@ export struct AstNode {
 }
 
 export function newNode(kind: i32, line: i32, col: i32): usize {
-  let ptr = alloc(sizeof(AstNode));
+  let ptr = s0Alloc(sizeof(AstNode));
   let node = changetype<AstNode>(ptr);
   node.kind = kind;
   node.line = line;

@@ -9,9 +9,17 @@
 //   - Parallel-copy temps for cyclic SSA block-parameter edges
 //   - Shadow stack (__sp) & bump heap (__bump) with memory.grow
 //   - Full scalar/float/cast/memory/atomic/SIMD/math builtin coverage
-import { alloc } from "@modelscript/std/mem/arena";
+import {
+  alloc,
+  scratchAlloc,
+  scratchAllocPool,
+  scratchMark,
+  scratchMarkPool,
+  scratchReset,
+  scratchResetPool,
+} from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
-import { growI32, MirFunc, MirModule } from "../ir/mir";
+import { MirFunc, MirModule } from "../ir/mir";
 import { bitsToF64 } from "../ir/mir-builder";
 import {
   BUILTIN_ATOMIC_ADD,
@@ -415,6 +423,20 @@ function bytesContains(hPtr: usize, hLen: i32, nPtr: usize, nLen: i32): bool {
 }
 
 // ─── Zero-generic WASM Function Signature Interner ───────────────────────────
+@alloc(ManualScratch)
+function growI32Scratch(old: i32*, count: i32, newCap: i32): i32* {
+  let n = scratchAlloc((newCap as usize) * 4) as i32*;
+  for (let i = 0; i < count; i += 1) n[i] = old[i];
+  return n;
+}
+
+@alloc(ManualScratch)
+function newScratchBufPool1(cap: isize): ByteBuffer {
+  let b = new ByteBuffer(1);
+  b.initWithPool(cap, 2);
+  return b;
+}
+
 class MirSigTable {
   sigBuf: ByteBuffer;
   tmpBuf: ByteBuffer;
@@ -423,21 +445,23 @@ class MirSigTable {
   count: i32;
   cap: i32;
 
+  @alloc(ManualScratch)
   constructor() {
-    this.sigBuf = new ByteBuffer(256);
-    this.tmpBuf = new ByteBuffer(64);
+    this.sigBuf = newScratchBufPool1(256);
+    this.tmpBuf = newScratchBufPool1(64);
     this.cap = 32;
     this.count = 0;
-    this.offs = alloc(32 * 4) as i32*;
-    this.lens = alloc(32 * 4) as i32*;
+    this.offs = scratchAllocPool(1, 32 * 4) as i32*;
+    this.lens = scratchAllocPool(1, 32 * 4) as i32*;
   }
 
+  @alloc(ManualScratch)
   private ensureCap(need: i32): void {
     if (need <= this.cap) return;
     let nc = this.cap * 2;
     while (nc < need) nc = nc * 2;
-    let no = alloc((nc as usize) * 4) as i32*;
-    let nl = alloc((nc as usize) * 4) as i32*;
+    let no = scratchAllocPool(1, (nc as usize) * 4) as i32*;
+    let nl = scratchAllocPool(1, (nc as usize) * 4) as i32*;
     for (let i = 0; i < this.count; i += 1) {
       no[i] = this.offs[i];
       nl[i] = this.lens[i];
@@ -557,6 +581,7 @@ class WasmMirFnCtx {
   mod: MirModule;
   fn: MirFunc;
   b: ByteBuffer;
+  outBuf: ByteBuffer;
   fnMap: i32*;
   fnTypeIdx: i32*;
   bumpGlobalIdx: i32;
@@ -628,9 +653,12 @@ class WasmMirFnCtx {
   mergeChildCount: i32*;
   mergeChildPool: i32*;
 
+  @alloc(ManualScratch)
   constructor(
     mod: MirModule,
     fn: MirFunc,
+    bodyBuf: ByteBuffer,
+    outBuf: ByteBuffer,
     fnMap: i32*,
     fnTypeIdx: i32*,
     bumpGlobalIdx: i32,
@@ -654,7 +682,8 @@ class WasmMirFnCtx {
   ) {
     this.mod = mod;
     this.fn = fn;
-    this.b = new ByteBuffer(2048);
+    this.b = bodyBuf;
+    this.outBuf = outBuf;
     this.fnMap = fnMap;
     this.fnTypeIdx = fnTypeIdx;
     this.bumpGlobalIdx = bumpGlobalIdx;
@@ -676,8 +705,8 @@ class WasmMirFnCtx {
     this.fnHasRetSlot = fnHasRetSlot;
     this.structToGcTypeIdx = structToGcTypeIdx;
     this.usesShadowStack = false;
-    this.valLocal = alloc(((fn.valCount + 1) as usize) * 4) as i32*;
-    this.slotPromoted = alloc(((fn.valCount + 1) as usize) * 4) as i32*;
+    this.valLocal = scratchAlloc(((fn.valCount + 1) as usize) * 4) as i32*;
+    this.slotPromoted = scratchAlloc(((fn.valCount + 1) as usize) * 4) as i32*;
     for (let i = 0; i <= fn.valCount; i += 1) {
       this.valLocal[i] = -1;
       this.slotPromoted[i] = -1;
@@ -706,7 +735,7 @@ class WasmMirFnCtx {
     this.lineNums = 0 as i32*;
     this.lineCols = 0 as i32*;
     this.localsHeaderLen = 0;
-    this.pCopyBase = alloc(5 * 4) as i32*;
+    this.pCopyBase = scratchAlloc(5 * 4) as i32*;
     for (let i = 0; i < 5; i += 1) this.pCopyBase[i] = -1;
     this.pCopyCount = 0;
     this.dispatchDepth = 0;
@@ -735,11 +764,12 @@ class WasmMirFnCtx {
     return this.structToGcTypeIdx[sIdx];
   }
 
+  @alloc(ManualScratch)
   private allocLoc(wt: i32): i32 {
     let idx = this.extraLocCount;
     if (idx >= this.locWtCap) {
       let nc = this.locWtCap * 2 if this.locWtCap > 0 else 64;
-      let nl = alloc((nc as usize) * 4) as i32*;
+      let nl = scratchAlloc((nc as usize) * 4) as i32*;
       for (let i = 0; i < idx; i += 1) nl[i] = this.locWts[i];
       this.locWts = nl;
       this.locWtCap = nc;
@@ -1006,17 +1036,18 @@ class WasmMirFnCtx {
     b.writeByte(0x0b);
   }
 
+  @alloc(ManualScratch)
   emitFunctionBody(): ByteBuffer {
     let fn = this.fn;
     let mod = this.mod;
     let vc = fn.valCount;
 
     // 1. Identify promotable scalar STACK_SLOTs (imm64 == 0, extra == 0, only non-volatile STACK_LOAD/STORE).
-    let slotState = alloc(((vc + 1) as usize) * 4) as i32*; // 0=none, 1=cand, -1=bad
+    let slotState = scratchAlloc(((vc + 1) as usize) * 4) as i32*; // 0=none, 1=cand, -1=bad
     for (let i = 0; i <= vc; i += 1) slotState[i] = 0;
     let anySlot = false;
     let maxEdgeArgs = 0;
-    let needBucket = alloc(5 * 4) as i32*;
+    let needBucket = scratchAlloc(5 * 4) as i32*;
     for (let k = 0; k < 5; k += 1) needBucket[k] = 0;
     let needV128 = false;
     let needScrI64_3 = false;
@@ -1155,7 +1186,7 @@ class WasmMirFnCtx {
     // 2. Allocate WASM locals (params 0..paramCount-1 are implicit).
     let locWtCap = vc + 36 + maxEdgeArgs * 5;
     this.locWtCap = locWtCap;
-    this.locWts = alloc((locWtCap as usize) * 4) as i32*;
+    this.locWts = scratchAlloc((locWtCap as usize) * 4) as i32*;
     this.extraLocCount = 0;
     let isSingleStraight = fn.blkCount == 1 && (fn.blkTermOp[0] == TERM_RET || fn.blkTermOp[0] == TERM_UNREACHABLE);
     let useStructured = (!isSingleStraight && fn.blkCount > 1) && this.prepareStructuredCfg();
@@ -1284,7 +1315,8 @@ class WasmMirFnCtx {
     this.b.writeByte(0x0b); // end function
 
     // 4. Assemble RLE local declarations + body bytes.
-    let out = new ByteBuffer(this.b.len + 64);
+    let out = this.outBuf;
+    out.clear();
     let grpCount = 0;
     let gi = 0;
     while (gi < extraCount) {
@@ -1306,6 +1338,7 @@ class WasmMirFnCtx {
     return out;
   }
 
+  @alloc(ManualScratch)
   private prepareStructuredCfg(): bool {
     let fn = this.fn;
     let n = fn.blkCount;
@@ -1314,9 +1347,9 @@ class WasmMirFnCtx {
     let rpoCount = fn.rpoCount;
     if (rpoCount <= 0) return false;
 
-    let fwdInCount = alloc((n as usize) * 4) as i32*;
-    let isLoopHdr = alloc(n as usize) as u8*;
-    let isMerge = alloc(n as usize) as u8*;
+    let fwdInCount = scratchAlloc((n as usize) * 4) as i32*;
+    let isLoopHdr = scratchAlloc(n as usize) as u8*;
+    let isMerge = scratchAlloc(n as usize) as u8*;
     for (let i = 0; i < n; i += 1) {
       fwdInCount[i] = 0;
       isLoopHdr[i] = 0 as u8;
@@ -1386,7 +1419,7 @@ class WasmMirFnCtx {
     }
 
     // Pass 2: mark merge nodes and count merge children per idom.
-    let mcCount = alloc((n as usize) * 4) as i32*;
+    let mcCount = scratchAlloc((n as usize) * 4) as i32*;
     for (let i = 0; i < n; i += 1) mcCount[i] = 0;
     let totalMergeChildren = 0;
     for (let ri = 1; ri < rpoCount; ri += 1) {
@@ -1401,9 +1434,9 @@ class WasmMirFnCtx {
     }
 
     // Pass 3: CSR mergeChildPool filled in descending rpoPos order (outermost first, innermost last).
-    let mStart = alloc((n as usize) * 4) as i32*;
-    let mCount = alloc((n as usize) * 4) as i32*;
-    let cursor = alloc((n as usize) * 4) as i32*;
+    let mStart = scratchAlloc((n as usize) * 4) as i32*;
+    let mCount = scratchAlloc((n as usize) * 4) as i32*;
+    let cursor = scratchAlloc((n as usize) * 4) as i32*;
     let off = 0;
     for (let i = 0; i < n; i += 1) {
       mStart[i] = off;
@@ -1411,7 +1444,7 @@ class WasmMirFnCtx {
       cursor[i] = off;
       off += mcCount[i];
     }
-    let pool = alloc(((totalMergeChildren + 1) as usize) * 4) as i32*;
+    let pool = scratchAlloc(((totalMergeChildren + 1) as usize) * 4) as i32*;
     let ri = rpoCount - 1;
     while (ri >= 1) {
       let b = fn.rpo[ri];
@@ -1424,8 +1457,8 @@ class WasmMirFnCtx {
       ri -= 1;
     }
 
-    let blkDepth = alloc((n as usize) * 4) as i32*;
-    let loopDepth = alloc((n as usize) * 4) as i32*;
+    let blkDepth = scratchAlloc((n as usize) * 4) as i32*;
+    let loopDepth = scratchAlloc((n as usize) * 4) as i32*;
     for (let i = 0; i < n; i += 1) {
       blkDepth[i] = -1;
       loopDepth[i] = -1;
@@ -1468,9 +1501,10 @@ class WasmMirFnCtx {
     this.emitStructuredTree(tgtBlk);
   }
 
+  @alloc(ManualScratch)
   private recordInstLoc(ii: i32): void {
     if (!this.emitLineMap) return;
-    let locId = this.fn.instLocId[ii];
+    let locId = this.fn.getInstLocId(ii);
     if (locId <= 0 || locId >= this.mod.locCount) return;
     let line = this.mod.locLine[locId];
     if (line <= 0 || line == this.lastLine) return;
@@ -1479,9 +1513,9 @@ class WasmMirFnCtx {
     let idx = this.lineCount;
     if (idx + 1 > this.lineCap) {
       let nc = (this.lineCap * 2) if this.lineCap >= 16 else 16;
-      this.lineOffs = growI32(this.lineOffs, idx, nc);
-      this.lineNums = growI32(this.lineNums, idx, nc);
-      this.lineCols = growI32(this.lineCols, idx, nc);
+      this.lineOffs = growI32Scratch(this.lineOffs, idx, nc);
+      this.lineNums = growI32Scratch(this.lineNums, idx, nc);
+      this.lineCols = growI32Scratch(this.lineCols, idx, nc);
       this.lineCap = nc;
     }
     this.lineOffs[idx] = this.b.len as i32;
@@ -1558,6 +1592,7 @@ class WasmMirFnCtx {
     b.writeByte(0x00);
   }
 
+  @alloc(ManualScratch)
   private emitStructuredNode(bi: i32): void {
     let fn = this.fn;
     let b = this.b;
@@ -1614,8 +1649,8 @@ class WasmMirFnCtx {
         if (allOk && span64 >= (0 as i64) && span64 <= (256 as i64) && span64 <= ((swCount * 4 + 16) as i64)) {
           let span = span64 as i32;
           let tblLen = span + 1;
-          let tbl = alloc((tblLen as usize) * 4) as i32*;
-          let seen = alloc(tblLen as usize) as u8*;
+          let tbl = scratchAlloc((tblLen as usize) * 4) as i32*;
+          let seen = scratchAlloc(tblLen as usize) as u8*;
           let defDepth = this.emitStructuredLabelDepth(bi, defBlk);
           for (let j = 0; j < tblLen; j += 1) {
             tbl[j] = defDepth;
@@ -1751,6 +1786,7 @@ class WasmMirFnCtx {
     b.writeByte(0x0b); // end if
   }
 
+  @alloc(ManualScratch)
   private emitEdgeCopies(targetBlk: i32, argStart: i32, argCount: i32): void {
     let fn = this.fn;
     let mod = this.mod;
@@ -1767,7 +1803,7 @@ class WasmMirFnCtx {
       return;
     }
     // Parallel copy: stash all sources in typed temps first, then assign to destinations.
-    let tmpLocs = alloc(((n + 1) as usize) * 4) as i32*;
+    let tmpLocs = scratchAlloc(((n + 1) as usize) * 4) as i32*;
     for (let i = 0; i < n; i += 1) {
       let src = fn.argPool[argStart + i];
       let dst = fn.argPool[pStart + i];
@@ -3191,8 +3227,10 @@ class WasmMirFnCtx {
   }
 }
 
+@alloc(ManualScratch)
 function emitIndexedLocalName(buf: ByteBuffer, prefixByte: i32, idx: i32): void {
-  let digits = alloc(16) as u8*;
+  let m = scratchMark();
+  let digits = scratchAlloc(16) as u8*;
   let v = idx;
   let dLen = 0;
   if (v == 0) {
@@ -3212,10 +3250,13 @@ function emitIndexedLocalName(buf: ByteBuffer, prefixByte: i32, idx: i32): void 
     buf.writeByte(digits[k] as i32);
     k -= 1;
   }
+  scratchReset(m);
 }
 
+@alloc(ManualScratch)
 export function emitWasmMir(mod: MirModule): ByteBuffer {
   let out = new ByteBuffer(8192);
+  let m1 = scratchMarkPool(1);
   // WASM header: magic \0asm, version 1
   out.writeByte(0x00); out.writeByte(0x61); out.writeByte(0x73); out.writeByte(0x6d);
   out.writeByte(0x01); out.writeByte(0x00); out.writeByte(0x00); out.writeByte(0x00);
@@ -3258,7 +3299,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
   let importMem = sharedMem;
   let threadImpCount = 3 if usesSharedThreads else 0;
 
-  let fnMap = alloc(((fnCount + 1) as usize) * 4) as i32*;
+  let fnMap = scratchAllocPool(1, ((fnCount + 1) as usize) * 4) as i32*;
   let impCount = 0;
   let defCount = 0;
   for (let i = 0; i < fnCount; i += 1) {
@@ -3301,8 +3342,8 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
 
   // Count managed structs for native WasmGC `rec` group + `0x5f` struct types.
   let gcStructCount = 0;
-  let managedOrd = alloc(((mod.structCount + 1) as usize) * 4) as i32*;
-  let structToGcTypeIdx = alloc(((mod.structCount + 1) as usize) * 4) as i32*;
+  let managedOrd = scratchAllocPool(1, ((mod.structCount + 1) as usize) * 4) as i32*;
+  let structToGcTypeIdx = scratchAllocPool(1, ((mod.structCount + 1) as usize) * 4) as i32*;
   for (let s = 0; s < mod.structCount; s += 1) {
     structToGcTypeIdx[s] = -1;
     if (mod.structIsManaged[s] != 0u8) {
@@ -3315,8 +3356,8 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
 
   // Intern function signatures (two-pass when gcStructCount > 0 so real type indices appear in sigs).
   let sigs = new MirSigTable();
-  let fnTypeIdx = alloc(((fnCount + 1) as usize) * 4) as i32*;
-  let vdispSigIdx = alloc(((fnCount + 1) as usize) * 4) as i32*;
+  let fnTypeIdx = scratchAllocPool(1, ((fnCount + 1) as usize) * 4) as i32*;
+  let vdispSigIdx = scratchAllocPool(1, ((fnCount + 1) as usize) * 4) as i32*;
   let passMap = managedOrd if gcStructCount > 0 else structToGcTypeIdx;
   for (let i = 0; i < fnCount; i += 1) {
     let f = mod.getFunc(i);
@@ -3330,7 +3371,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
   let threadSpawnSigIdx = sigs.internI32Sig(2) if usesSharedThreads else 0;
   let threadIdSigIdx = sigs.internI32Sig(0) if usesSharedThreads else 0;
   let threadJoinSigIdx = sigs.internI32Sig(1) if usesSharedThreads else 0;
-  let fnHasRetSlot = alloc((fnCount + 1) as usize) as u8*;
+  let fnHasRetSlot = scratchAllocPool(1, (fnCount + 1) as usize) as u8*;
   for (let i = 0; i <= fnCount; i += 1) fnHasRetSlot[i] = 0 as u8;
   for (let i = 0; i < fnCount; i += 1) {
     let f = mod.getFunc(i);
@@ -3384,7 +3425,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
 
   // 1. Type section
   if (sigs.count > 0 || gcStructCount > 0) {
-    let typeSec = new ByteBuffer(sigs.sigBuf.len + gcStructCount * 32 + 32);
+    let typeSec = newScratchBufPool1(sigs.sigBuf.len + gcStructCount * 32 + 32);
     if (gcStructCount > 0) {
       emitU32(typeSec, 1);
       typeSec.writeByte(0x4e); // WasmGC rec group
@@ -3415,7 +3456,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
   // 2. Import section
   let totalImpEntries = totalImpCount + (1 if importMem else 0);
   if (totalImpEntries > 0) {
-    let impSec = new ByteBuffer(512);
+    let impSec = newScratchBufPool1(512);
     emitU32(impSec, totalImpEntries);
     for (let i = 0; i < fnCount; i += 1) {
       let f = mod.getFunc(i);
@@ -3458,7 +3499,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
 
   // 3. Function section
   if (defCount > 0) {
-    let fnSec = new ByteBuffer(256);
+    let fnSec = newScratchBufPool1(256);
     emitU32(fnSec, defCount);
     for (let i = 0; i < fnCount; i += 1) {
       let f = mod.getFunc(i);
@@ -3470,7 +3511,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
 
   // 4. Table section
   if (needTable && totalFnCount > 0) {
-    let tblSec = new ByteBuffer(32);
+    let tblSec = newScratchBufPool1(32);
     emitU32(tblSec, 1);
     tblSec.writeByte(0x70); // funcref
     tblSec.writeByte(0x00); // min only
@@ -3497,7 +3538,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
       }
     }
   }
-  let staticSlotCursor = alloc(4) as i32*;
+  let staticSlotCursor = scratchAllocPool(1, 4) as i32*;
   staticSlotCursor[0] = staticSlotStart;
   let effectiveDataEnd = staticDataCursor if staticDataCursor > mod.dataLen else mod.dataLen;
   let stackBase = (effectiveDataEnd + 15) & ~15;
@@ -3511,7 +3552,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
 
   // 5. Memory section (omitted when importing env.memory)
   if (!importMem) {
-    let memSec = new ByteBuffer(16);
+    let memSec = newScratchBufPool1(16);
     emitU32(memSec, 1);
     memSec.writeByte(0x00);
     emitU32(memSec, minPages);
@@ -3522,7 +3563,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
   let bumpGlobalIdx = mod.globalCount;
   let spGlobalIdx = mod.globalCount + 1;
   let spLimitGlobalIdx = (mod.globalCount + 2) if sharedMem else -1;
-  let globSec = new ByteBuffer(256);
+  let globSec = newScratchBufPool1(256);
   emitU32(globSec, mod.globalCount + (3 if sharedMem else 2));
   for (let i = 0; i < mod.globalCount; i += 1) {
     let gTy = mod.globalTy[i];
@@ -3568,7 +3609,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
     let f = mod.getFunc(i);
     if (f.linkage == LINK_EXPORT) expCount += 1;
   }
-  let expSec = new ByteBuffer(512);
+  let expSec = newScratchBufPool1(512);
   emitU32(expSec, expCount);
   emitName(expSec, "memory" as u8*, 6);
   expSec.writeByte(0x02);
@@ -3590,7 +3631,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
 
   // 9. Element section
   if (needTable && totalFnCount > 0) {
-    let elSec = new ByteBuffer(totalFnCount * 4 + 16);
+    let elSec = newScratchBufPool1(totalFnCount * 4 + 16);
     emitU32(elSec, 1);
     elSec.writeByte(0x00);
     elSec.writeByte(0x41); emitI32(elSec, 0); elSec.writeByte(0x0b);
@@ -3608,26 +3649,29 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
   let lineTableSecBuf: ByteBuffer? = null;
   let lineTableFnCount = 0;
   if (emitNames) {
-    localNamesSub = new ByteBuffer(2048);
-    lineTableSecBuf = new ByteBuffer(2048);
+    localNamesSub = newScratchBufPool1(2048);
+    lineTableSecBuf = newScratchBufPool1(2048);
   }
   if (defCount > 0) {
-    let codeSec = new ByteBuffer(16384);
+    let codeSec = newScratchBufPool1(16384);
+    let sharedVb = newScratchBufPool1(64);
+    let sharedBodyBuf = new ByteBuffer(4096);
+    let sharedOutBuf = new ByteBuffer(4096);
     emitU32(codeSec, defCount);
     for (let i = 0; i < fnCount; i += 1) {
       let f = mod.getFunc(i);
       if (f.linkage == LINK_IMPORT) continue;
       if (vdispSigIdx[i] >= 0) {
-        let vb = new ByteBuffer(64);
-        emitU32(vb, 0); // 0 extra locals
+        sharedVb.clear();
+        emitU32(sharedVb, 0); // 0 extra locals
         for (let pi = 1; pi < f.paramCount; pi += 1) {
-          vb.writeByte(0x20); emitU32(vb, pi);
+          sharedVb.writeByte(0x20); emitU32(sharedVb, pi);
         }
-        vb.writeByte(0x20); emitU32(vb, 0); // __fp
-        vb.writeByte(0x11); emitU32(vb, vdispSigIdx[i]); vb.writeByte(0x00); // call_indirect
-        vb.writeByte(0x0b); // end
-        emitU32(codeSec, vb.len);
-        codeSec.writeBytes(vb.data, vb.len);
+        sharedVb.writeByte(0x20); emitU32(sharedVb, 0); // __fp
+        sharedVb.writeByte(0x11); emitU32(sharedVb, vdispSigIdx[i]); sharedVb.writeByte(0x00); // call_indirect
+        sharedVb.writeByte(0x0b); // end
+        emitU32(codeSec, sharedVb.len);
+        codeSec.writeBytes(sharedVb.data, sharedVb.len);
         if (emitNames && localNamesSub != null && f.paramCount > 0) {
           emitU32(localNamesSub, fnMap[i]);
           emitU32(localNamesSub, f.paramCount);
@@ -3642,9 +3686,14 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
       let isPoolInt = isMirPoolInternalFn(f, i, allocMirIdx);
       let fnAllocIdx = -1 if isPoolInt else allocFnWasmIdx;
       let fnSpillAllocIdx = -1 if isPoolInt else (scratchAllocWasmIdx if scratchAllocWasmIdx >= 0 else allocFnWasmIdx);
+      let fnScMark = scratchMark();
+      sharedBodyBuf.clear();
+      sharedOutBuf.clear();
       let ctx = new WasmMirFnCtx(
         mod,
         f,
+        sharedBodyBuf,
+        sharedOutBuf,
         fnMap,
         fnTypeIdx,
         bumpGlobalIdx,
@@ -3694,13 +3743,15 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
         }
         lineTableFnCount += 1;
       }
+      scratchReset(fnScMark);
     }
+    out.ensure(codeSec.len + mod.dataLen + 65536);
     emitSection(out, 10, codeSec);
   }
 
   // 11. Data section (one active segment per string literal at its exact offset, NUL-terminated)
   if (mod.strCount > 0) {
-    let dataSec = new ByteBuffer(mod.dataLen + mod.strCount * 12 + 16);
+    let dataSec = newScratchBufPool1(mod.dataLen + mod.strCount * 12 + 16);
     emitU32(dataSec, mod.strCount);
     for (let si = 0; si < mod.strCount; si += 1) {
       let off = mod.strOffset[si];
@@ -3717,7 +3768,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
   // 12. Custom "name" section (subsection 1: function names, subsection 2: local names)
   //     and custom "source_lines" line table, gated on --emit-names / --debug.
   if (emitNames && mod.fnCount + threadImpCount > 0) {
-    let fnNamesSub = new ByteBuffer(mod.fnCount * 24 + 64);
+    let fnNamesSub = newScratchBufPool1(mod.fnCount * 24 + 64);
     emitU32(fnNamesSub, mod.fnCount + threadImpCount);
     let nIdx = 0;
     for (let i = 0; i < mod.fnCount; i += 1) {
@@ -3741,13 +3792,13 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
         nIdx += 1;
       }
     }
-    let nameSec = new ByteBuffer(fnNamesSub.len + 64);
+    let nameSec = newScratchBufPool1(fnNamesSub.len + 64);
     emitName(nameSec, "name" as u8*, 4);
     nameSec.writeByte(0x01); // subsection 1: function names
     emitU32(nameSec, fnNamesSub.len);
     nameSec.writeBytes(fnNamesSub.data, fnNamesSub.len);
     if (localNamesSub != null && localNamesFnCount > 0) {
-      let locPayload = new ByteBuffer(localNamesSub.len + 16);
+      let locPayload = newScratchBufPool1(localNamesSub.len + 16);
       emitU32(locPayload, localNamesFnCount);
       locPayload.writeBytes(localNamesSub.data, localNamesSub.len);
       nameSec.writeByte(0x02); // subsection 2: local variable names
@@ -3756,7 +3807,7 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
     }
     emitSection(out, 0, nameSec);
     if (lineTableSecBuf != null && lineTableFnCount > 0) {
-      let srcSec = new ByteBuffer(lineTableSecBuf.len + 32);
+      let srcSec = newScratchBufPool1(lineTableSecBuf.len + 32);
       emitName(srcSec, "source_lines" as u8*, 12);
       emitU32(srcSec, 1); // format version 1
       emitU32(srcSec, lineTableFnCount);
@@ -3765,5 +3816,6 @@ export function emitWasmMir(mod: MirModule): ByteBuffer {
     }
   }
 
+  scratchResetPool(1, m1);
   return out;
 }

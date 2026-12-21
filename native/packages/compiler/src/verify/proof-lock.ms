@@ -4,8 +4,8 @@
 // types, exact IEEE-754 float bits, contracts, and transitive local callees so CI can
 // cache Lean 4 / formal verification results reliably.
 import { sha256Hex } from "@modelscript/std/crypto";
-import { readFileToStringView } from "@modelscript/std/fs";
-import { print } from "@modelscript/std/io";
+import { readFileToStringView } from "@modelscript/std/sys/bootstrap/fs";
+import { print } from "@modelscript/std/sys/bootstrap/io";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { diagError } from "../diag";
@@ -75,7 +75,7 @@ function serializeAstNode(b: ByteBuffer, n: AstNode?, depth: i32): void {
   b.writeDecimalI32(n.intVal);
   if (n.kind == NodeKind.Float) {
     b.writeString(",f" as u8*);
-    writeHexU64(b, f64ToBits(n.floatVal) as u64);
+    writeHexU64(b, n.intVal64 as u64);
   }
   if (n.nameLen > 0) {
     b.writeByte(':' as u8);

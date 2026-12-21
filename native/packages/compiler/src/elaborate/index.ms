@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
-import { exit } from "@modelscript/std/sys";
+import { exit } from "@modelscript/std/sys/bootstrap/sys";
 import { String } from "@modelscript/std/text/string";
 import {
   AstNode,
@@ -33,6 +33,7 @@ import {
   elaborateEntity,
   evalComptimeExpr,
   findFnByName,
+  findMethodFnByName,
   findTypeDeclByName,
   hoistMethods,
   isEqOrConnectName,
@@ -73,6 +74,8 @@ import {
   isClosesMethodOnType,
 } from "../passes/resources";
 import { captureLeanFromProgram } from "../emit/lean";
+import { canonicalizeUnionTypesInProgram } from "../ir/visit";
+import { resolveOverloadsPhase1 } from "../passes/overloads";
 
 function isTupleTypeNode(tp: AstNode?): bool {
   if (tp == null) return false;
@@ -124,8 +127,7 @@ function findMethodOnTypeDecl(prog: AstNode, decl: AstNode, methodName: String):
   let cur: AstNode? = decl;
   let hops = 0;
   while (cur != null && hops < 8) {
-    let mFull = joinMethodName(cur.nameView(), methodName);
-    let hoisted = findFnByName(prog, mFull);
+    let hoisted = findMethodFnByName(prog, cur.nameView(), methodName);
     if (hoisted != null) return hoisted;
     let ch = cur.firstChild;
     while (ch != null) {
@@ -948,7 +950,7 @@ export extend Elaborator {
     node.kind = chosen.kind;
     node.op = chosen.op;
     node.intVal = chosen.intVal;
-    node.floatVal = chosen.floatVal;
+    node.intVal64 = chosen.intVal64;
     node.namePtr = chosen.namePtr;
     node.nameLen = chosen.nameLen;
     node.typeNode = chosen.typeNode;
@@ -983,7 +985,7 @@ export extend Elaborator {
     let savedLoc = this.localHead;
     this.recordElabLocal(tmpName, null, ln.right);
     if (body != null) this.lowerStmtNode(body);
-    this.localHead = savedLoc;
+    this.releaseElabLocalsTo(savedLoc);
 
     node.kind = NodeKind.Block;
     node.left = null;
@@ -1774,7 +1776,7 @@ export extend Elaborator {
             this.lowerExprInStmt(altGuard, gHoist);
           }
           if (altBody != null) this.lowerStmtNode(altBody);
-          this.localHead = savedLocH;
+          this.releaseElabLocalsTo(savedLocH);
 
           let armBlk = newNode(NodeKind.Block, alt.line, alt.col);
           let cmpNodeOpt: AstNode? = this.buildRichPatternCond(alt, scrIdent, scrTy, scrRaw, scrutEnum, true) if isAltRich else this.buildPatternAtomCond(alt, altEv, scrName);
@@ -1843,7 +1845,7 @@ export extend Elaborator {
         this.lowerExprInStmt(ae, gHoist);
       }
       if (ar != null) this.lowerStmtNode(ar);
-      this.localHead = savedLocH;
+      this.releaseElabLocalsTo(savedLocH);
 
       if (arm.op == 2 && ae == null && arm.extLen == 0) {
         defaultBody = ar;
@@ -2163,7 +2165,7 @@ export extend Elaborator {
       this.recordElabLocal(node.nameView(), iterElemTy, null);
     }
     this.lowerStmtNode(node.right);
-    this.localHead = savedLoc;
+    this.releaseElabLocalsTo(savedLoc);
     let iterNode = node.left;
     if (iterNode == null) return;
     if (iterNode.kind == NodeKind.Range) {
@@ -2497,7 +2499,7 @@ export extend Elaborator {
           ck == NodeKind.Throw ||
           ck == NodeKind.DeleteStmt)
       ) {
-        let hoistBlk = newNode(NodeKind.Block, ch.line, ch.col);
+        let hoistBlk = this.acquireHoistBlock(ch.line, ch.col);
         this.lowerStmtExprs(ch, hoistBlk);
         let hFirst = hoistBlk.firstChild;
         if (hFirst != null) {
@@ -2512,6 +2514,7 @@ export extend Elaborator {
           hLast.next = ch;
           prev = hLast;
         }
+        this.releaseHoistBlock(hoistBlk);
       }
       this.lowerStmtNode(ch);
       if (isUsing && ch.kind == NodeKind.Let) {
@@ -2572,17 +2575,18 @@ export extend Elaborator {
       prev = ch;
       ch = nxt;
     }
-    this.localHead = savedLoc;
+    this.releaseElabLocalsTo(savedLoc);
   }
 
   lowerStmtLet(node: AstNode): void {
-    let hoistBlk = newNode(NodeKind.Block, node.line, node.col);
+    let hoistBlk = this.acquireHoistBlock(node.line, node.col);
     this.lowerStmtExprs(node, hoistBlk);
     let bindsHead = node.firstChild;
     let isStructDestr = node.op == 2;
     node.kind = NodeKind.Block;
     node.op = 0;
     node.firstChild = hoistBlk.firstChild;
+    this.releaseHoistBlock(hoistBlk);
     let nr = node.right;
     let nrLeft = nr.left if nr != null else null;
     let rhsTup = nr != null && nr.kind == NodeKind.RecordLit && nrLeft != null && isTupStructName(nrLeft.nameView());
@@ -2723,21 +2727,24 @@ export extend Elaborator {
       return;
     }
     if (k == NodeKind.Let || k == NodeKind.Return || k == NodeKind.ExprStmt || k == NodeKind.Throw || k == NodeKind.DeleteStmt) {
-      let hoistBlk = newNode(NodeKind.Block, stmt.line, stmt.col);
+      let hoistBlk = this.acquireHoistBlock(stmt.line, stmt.col);
       this.lowerStmtExprs(stmt, hoistBlk);
       if (hoistBlk.firstChild != null) {
         this.wrapHoistIntoBlock(stmt, hoistBlk);
       }
+      this.releaseHoistBlock(hoistBlk);
       return;
     }
     if (k == NodeKind.If) {
       if (sleft != null) {
-        let hoistBlk = newNode(NodeKind.Block, stmt.line, stmt.col);
+        let hoistBlk = this.acquireHoistBlock(stmt.line, stmt.col);
         this.lowerExprInStmt(sleft, hoistBlk);
         if (hoistBlk.firstChild != null) {
           this.wrapHoistIntoBlock(stmt, hoistBlk);
+          this.releaseHoistBlock(hoistBlk);
           return;
         }
+        this.releaseHoistBlock(hoistBlk);
       }
       this.lowerStmtNode(stmt.right);
       let sextra = stmt.extra;
@@ -2746,12 +2753,14 @@ export extend Elaborator {
     }
     if (k == NodeKind.While) {
       if (sleft != null) {
-        let condHoist = newNode(NodeKind.Block, stmt.line, stmt.col);
+        let condHoist = this.acquireHoistBlock(stmt.line, stmt.col);
         this.lowerExprInStmt(sleft, condHoist);
         if (condHoist.firstChild != null) {
           sleft.next = null;
           appendChild(condHoist, sleft);
           stmt.left = condHoist;
+        } else {
+          this.releaseHoistBlock(condHoist);
         }
       }
       this.lowerStmtNode(stmt.right);
@@ -2768,7 +2777,7 @@ export extend Elaborator {
       return;
     }
     if (k == NodeKind.For) {
-      let initHoist = newNode(NodeKind.Block, stmt.line, stmt.col);
+      let initHoist = this.acquireHoistBlock(stmt.line, stmt.col);
       let sExtra = stmt.extra;
       if (sExtra != null) {
         if (sExtra.kind == NodeKind.Let && sExtra.typeNode != null) {
@@ -2778,22 +2787,26 @@ export extend Elaborator {
       }
       let sCond = stmt.left;
       if (sCond != null) {
-        let condHoist = newNode(NodeKind.Block, stmt.line, stmt.col);
+        let condHoist = this.acquireHoistBlock(stmt.line, stmt.col);
         this.lowerExprInStmt(sCond, condHoist);
         if (condHoist.firstChild != null) {
           sCond.next = null;
           appendChild(condHoist, sCond);
           stmt.left = condHoist;
+        } else {
+          this.releaseHoistBlock(condHoist);
         }
       }
       let sStep = stmt.right;
       if (sStep != null) {
-        let stepHoist = newNode(NodeKind.Block, stmt.line, stmt.col);
+        let stepHoist = this.acquireHoistBlock(stmt.line, stmt.col);
         this.lowerExprInStmt(sStep, stepHoist);
         if (stepHoist.firstChild != null) {
           sStep.next = null;
           appendChild(stepHoist, sStep);
           stmt.right = stepHoist;
+        } else {
+          this.releaseHoistBlock(stepHoist);
         }
       }
       let sfc = stmt.firstChild;
@@ -2802,7 +2815,7 @@ export extend Elaborator {
         let cp = newNode(stmt.kind, stmt.line, stmt.col);
         cp.op = stmt.op;
         cp.intVal = stmt.intVal;
-        cp.floatVal = stmt.floatVal;
+        cp.intVal64 = stmt.intVal64;
         cp.namePtr = stmt.namePtr;
         cp.nameLen = stmt.nameLen;
         cp.typeNode = stmt.typeNode;
@@ -2826,6 +2839,7 @@ export extend Elaborator {
         stmt.extPtr = 0;
         stmt.extLen = 0;
       }
+      this.releaseHoistBlock(initHoist);
     }
   }
 
@@ -2916,7 +2930,7 @@ export extend Elaborator {
         let lhs = n.left;
         let rhs = n.right;
         if (lhs != null && rhs != null && lhs.kind != NodeKind.Null && rhs.kind != NodeKind.Null) {
-          let lhsTy = this.inferTypeNodeFromExpr(lhs);
+          let lhsTy = this.inferTypeNodeFromExprRef(lhs);
           if (lhsTy != null && lhsTy.kind == NodeKind.TypeNamed) {
             let decl = findTypeDeclByName(this.prog, lhsTy.nameView());
             if (decl != null && decl.kind == NodeKind.Struct && declImplementsEq(decl)) {
@@ -3002,6 +3016,11 @@ export extend Elaborator {
     // Synthesize default interface methods for implementing structs/classes before lowering function bodies
     synthesizeDefaultInterfaceMethods(prog);
 
+    // Canonicalize union types and resolve closed-world multi-method overloads / unified multi-dispatch
+    // before contract inheritance and Lean 4 capture so all downstream passes see uniquely named callees.
+    canonicalizeUnionTypesInProgram(prog);
+    resolveOverloadsPhase1(prog);
+
     // Validate object vs. callable interface kind, inherit interface contracts & invariants,
     // enforce Liskov precondition rules, and attach class/struct invariants to constructors & public methods.
     validateAndInheritContracts(prog);
@@ -3030,7 +3049,7 @@ export extend Elaborator {
       if (cur.kind == NodeKind.Fn && cur.right != null && !(cur.extLen > 0 && cur.left != null)) {
         this.curFn = cur;
         this.lamHead = null;
-        this.localHead = null;
+        this.releaseElabLocalsTo(null);
         let pCur = cur.firstChild;
         while (pCur != null) {
           this.recordElabLocal(pCur.nameView(), pCur.typeNode, null);
@@ -3042,13 +3061,13 @@ export extend Elaborator {
         this.boxOuterMutCapturedInFn(cur, null, null);
         this.lowerStmtNode(cur.right);
         this.lowerValueStructEqInNode(cur.right, 0);
+        this.releaseElabLocalsTo(null);
         this.curFn = null;
       } else if (cur.kind == NodeKind.Metaclass || cur.kind == NodeKind.Entity) {
         cur.resolvedIdx = 0;
       }
       cur = cur.next;
     }
-    let _a = alloc(0);
   }
 }
 

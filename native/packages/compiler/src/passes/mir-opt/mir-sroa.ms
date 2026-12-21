@@ -3,7 +3,7 @@
 // Splits non-escaping STACK_SLOT aggregates accessed exclusively through
 // constant-offset FIELD_ADDR + non-volatile LOAD/STORE into per-field scalar
 // STACK_SLOTs (up to 16 distinct fields per aggregate), unlocking Mem2Reg!
-import { alloc } from "@modelscript/std/mem/arena";
+import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { MirFunc, MirModule } from "../../ir/mir";
 import { MirBuilder } from "../../ir/mir-builder";
 import {
@@ -21,18 +21,33 @@ import { mirUnlinkInst } from "./mir-opt-util";
 
 const MAX_SROA_FIELDS: i32 = 16;
 
+let gSroaBld: MirBuilder? = null;
+
+function acquireSroaBuilder(mod: MirModule, fn: MirFunc): MirBuilder {
+  let existing = gSroaBld;
+  if (existing != null) {
+    existing.resetForMod(mod, fn);
+    return existing;
+  }
+  let created = new MirBuilder(mod, fn);
+  gSroaBld = created;
+  return created;
+}
+
 function markEscaped(escaped: u8*, v: i32, vc: i32): void {
   if (v >= 0 && v < vc) escaped[v] = 1u8;
 }
 
+@alloc(ManualScratch)
 export function mirRunSroa(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 0 || fn.valCount <= 0) return 0;
+  let scMark = scratchMark();
   let vc = fn.valCount;
-  let isSlot = alloc(vc as usize) as u8*;
-  let slotBad = alloc(vc as usize) as u8*;
-  let isFieldAddrOf = alloc((vc as usize) * 4) as i32*;
-  let faOff = alloc((vc as usize) * 4) as i32*;
-  let faInst = alloc((vc as usize) * 4) as i32*;
+  let isSlot = scratchAlloc(vc as usize) as u8*;
+  let slotBad = scratchAlloc(vc as usize) as u8*;
+  let isFieldAddrOf = scratchAlloc((vc as usize) * 4) as i32*;
+  let faOff = scratchAlloc((vc as usize) * 4) as i32*;
+  let faInst = scratchAlloc((vc as usize) * 4) as i32*;
   for (let v = 0; v < vc; v += 1) {
     isSlot[v] = 0u8;
     slotBad[v] = 0u8;
@@ -56,7 +71,10 @@ export function mirRunSroa(mod: MirModule, fn: MirFunc): i32 {
       ii = fn.instNext[ii];
     }
   }
-  if (slotCount == 0) return 0;
+  if (slotCount == 0) {
+    scratchReset(scMark);
+    return 0;
+  }
 
   // 2. Find FIELD_ADDRs directly derived from a STACK_SLOT; mark any other use of a slot as bad.
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
@@ -101,7 +119,7 @@ export function mirRunSroa(mod: MirModule, fn: MirFunc): i32 {
   }
 
   // 3. Verify every use of each candidate FIELD_ADDR is strictly non-volatile LOAD or STORE addr.
-  let faUseCount = alloc((vc as usize) * 4) as i32*;
+  let faUseCount = scratchAlloc((vc as usize) * 4) as i32*;
   for (let v = 0; v < vc; v += 1) faUseCount[v] = 0;
 
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
@@ -143,10 +161,9 @@ export function mirRunSroa(mod: MirModule, fn: MirFunc): i32 {
 
   // 4. For each surviving slot, collect (offset -> scalar MirType), check consistency & <= MAX_SROA_FIELDS.
   let splitCount = 0;
-  let bld = new MirBuilder(mod, fn);
-  let offs = alloc((MAX_SROA_FIELDS as usize) * 4) as i32*;
-  let tys = alloc((MAX_SROA_FIELDS as usize) * 4) as i32*;
-  let newSlots = alloc((MAX_SROA_FIELDS as usize) * 4) as i32*;
+  let offs = scratchAlloc((MAX_SROA_FIELDS as usize) * 4) as i32*;
+  let tys = scratchAlloc((MAX_SROA_FIELDS as usize) * 4) as i32*;
+  let newSlots = scratchAlloc((MAX_SROA_FIELDS as usize) * 4) as i32*;
 
   for (let s = 0; s < vc; s += 1) {
     if (isSlot[s] == 0u8 || slotBad[s] != 0u8) continue;
@@ -193,8 +210,11 @@ export function mirRunSroa(mod: MirModule, fn: MirFunc): i32 {
 
     // Emit scalar STACK_SLOTs at the HEAD of bb0 so they dominate every use in bb0 and beyond.
     let slotDefInst = fn.valDefInst[s];
-    let locId = fn.instLocId[slotDefInst] if slotDefInst >= 0 else 0;
+    let locId = fn.getInstLocId(slotDefInst) if slotDefInst >= 0 else 0;
     let firstInBb0 = fn.blkFirstInst[0];
+    fn.ensureInstCapExact(fn.instCount + fCnt);
+    fn.ensureValCapExact(fn.valCount + fCnt);
+    let bld = acquireSroaBuilder(mod, fn);
     bld.positionAtBlock(0);
     for (let k = 0; k < fCnt; k += 1) {
       let ptrTy = mod.internPtrType(tys[k], AS_STACK);
@@ -249,5 +269,6 @@ export function mirRunSroa(mod: MirModule, fn: MirFunc): i32 {
     splitCount += 1;
   }
 
+  scratchReset(scMark);
   return splitCount;
 }

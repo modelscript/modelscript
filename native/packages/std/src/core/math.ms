@@ -5,6 +5,8 @@ export const PI: f64 = 3.141592653589793;
 export const E: f64 = 2.718281828459045;
 export const TAU: f64 = 6.283185307179586;
 export const LN2: f64 = 0.6931471805599453;
+export const INFINITY: f64 = 1.0e309;
+export const NAN: f64 = 0.0 / 0.0;
 
 const FRAC_PI_2: f64 = 1.5707963267948966;
 const FRAC_PI_2_LO: f64 = 6.123233995736766e-17;
@@ -40,6 +42,14 @@ const TAN_PI_6_LO: f64 = 3.3450280739356345e-17;
 
 export function isNaN(x: f64): bool {
   return x != x;
+}
+
+export function isFinite(x: f64): bool {
+  return x == x && f64Abs(x) != (1.0 / 0.0);
+}
+
+export function isInf(x: f64): bool {
+  return f64Abs(x) == (1.0 / 0.0);
 }
 
 export function floor(x: f64): f64 {
@@ -672,4 +682,133 @@ export function checkedSubUsize(a: usize, b: usize): usize {
   require a >= b;
   ensure result <= a;
   return a - b;
+}
+
+// Real cube root via exact power-of-8 range reduction and cubic-convergent Halley iterations.
+export function cbrt(x: f64): f64 {
+  if (x != x || x == 0.0 || f64Abs(x) == (1.0 / 0.0)) return x;
+  let neg = x < 0.0;
+  let m = -x if neg else x;
+  let scale = 1.0;
+  let p192 = (POW2_64 * POW2_64) * POW2_64;
+  let pm192 = (POW2_M64 * POW2_M64) * POW2_M64;
+  let p48 = (POW2_16 * POW2_16) * POW2_16;
+  let pm48 = (POW2_M16 * POW2_M16) * POW2_M16;
+  let p12 = (POW2_4 * POW2_4) * POW2_4;
+  let pm12 = (POW2_M4 * POW2_M4) * POW2_M4;
+  while (m >= p192) { m *= pm192; scale *= POW2_64; }
+  while (m >= p48) { m *= pm48; scale *= POW2_16; }
+  while (m >= p12) { m *= pm12; scale *= POW2_4; }
+  while (m >= 8.0) { m *= 0.125; scale *= 2.0; }
+  while (m < pm192) { m *= p192; scale *= POW2_M64; }
+  while (m < pm48) { m *= p48; scale *= POW2_M16; }
+  while (m < pm12) { m *= p12; scale *= POW2_M4; }
+  while (m < 1.0) { m *= 8.0; scale *= 0.5; }
+  let y = 0.72 + 0.16 * m;
+  for (let i = 0; i < 5; i += 1) {
+    let y3 = (y * y) * y;
+    y = y * (y3 + 2.0 * m) / (2.0 * y3 + m);
+  }
+  let res = y * scale;
+  return -res if neg else res;
+}
+
+export function asinh(x: f64): f64 {
+  if (x != x || x == 0.0 || f64Abs(x) == (1.0 / 0.0)) return x;
+  let ax = f64Abs(x);
+  if (ax < 1.0e-8) return x;
+  let r: f64 = 0.0;
+  if (ax < 2.0) {
+    let ax2 = ax * ax;
+    r = log1p(ax + ax2 / (1.0 + f64Sqrt(1.0 + ax2)));
+  } else if (ax < 1.0e8) {
+    r = log(ax + f64Sqrt(ax * ax + 1.0));
+  } else {
+    r = log(ax) + LN2;
+  }
+  return f64Copysign(r, x);
+}
+
+export function acosh(x: f64): f64 {
+  if (x != x || x < 1.0) return 0.0 / 0.0;
+  if (x == (1.0 / 0.0)) return x;
+  if (x == 1.0) return 0.0;
+  if (x >= 1.0e8) return log(x) + LN2;
+  if (x < 2.0) {
+    let t = x - 1.0;
+    return log1p(t + f64Sqrt(2.0 * t + t * t));
+  }
+  return log(x + f64Sqrt((x - 1.0) * (x + 1.0)));
+}
+
+export function atanh(x: f64): f64 {
+  if (x != x) return x;
+  let ax = f64Abs(x);
+  if (ax > 1.0) return 0.0 / 0.0;
+  if (ax == 1.0) return f64Copysign(1.0 / 0.0, x);
+  if (x == 0.0) return x;
+  let r = 0.5 * log1p((2.0 * ax) / (1.0 - ax));
+  return f64Copysign(r, x);
+}
+
+// Fused multiply-add (a * b + c) using scaled Dekker splitting and TwoSum error-free transforms.
+export function fma(a: f64, b: f64, c: f64): f64 {
+  let inf = 1.0 / 0.0;
+  if (a != a || b != b || c != c) return 0.0 / 0.0;
+  if (f64Abs(a) == inf || f64Abs(b) == inf || f64Abs(c) == inf) {
+    return a * b + c;
+  }
+  if (a == 0.0 || b == 0.0) return a * b + c;
+
+  let sa = a;
+  let sb = b;
+  let sc = c;
+  let expShift = 0;
+  while (f64Abs(sa) >= 1.0e100) { sa *= POW2_M256; sc *= POW2_M256; expShift += 256; }
+  while (f64Abs(sb) >= 1.0e100) { sb *= POW2_M256; sc *= POW2_M256; expShift += 256; }
+  while (f64Abs(sa) < 1.0e-100) { sa *= POW2_256; sc *= POW2_256; expShift -= 256; }
+  while (f64Abs(sb) < 1.0e-100) { sb *= POW2_256; sc *= POW2_256; expShift -= 256; }
+
+  let p = sa * sb;
+  let pe = twoProdErr(sa, sb, p);
+
+  let s = p + sc;
+  if (f64Abs(s) == inf) {
+    let infRes = s;
+    while (expShift >= 256) { infRes *= POW2_256; expShift -= 256; }
+    while (expShift <= -256) { infRes *= POW2_M256; expShift += 256; }
+    return infRes;
+  }
+  let sv = s - p;
+  let se = (p - (s - sv)) + (sc - sv);
+
+  let e = se + pe;
+  let ev = e - se;
+  let ee = (se - (e - ev)) + (pe - ev);
+
+  let res = s + (e + ee);
+  while (expShift >= 256) { res *= POW2_256; expShift -= 256; }
+  while (expShift <= -256) { res *= POW2_M256; expShift += 256; }
+  return res;
+}
+
+// IEEE-754 floating-point remainder x - trunc(x / y) * y via exact Sterbenz doubling/halving.
+export function fmod(x: f64, y: f64): f64 {
+  let inf = 1.0 / 0.0;
+  if (x != x || y != y || y == 0.0 || f64Abs(x) == inf) return 0.0 / 0.0;
+  if (f64Abs(y) == inf) return x;
+  if (x == 0.0) return x;
+  let r = f64Abs(x);
+  let ay = f64Abs(y);
+  if (r < ay) return x;
+  let d = ay;
+  let halfR = r * 0.5;
+  while (d <= halfR) {
+    d *= 2.0;
+  }
+  while (r >= ay) {
+    if (r >= d) r -= d;
+    d *= 0.5;
+  }
+  return f64Copysign(r, x);
 }

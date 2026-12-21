@@ -17,7 +17,7 @@ import { diagErrorAtFileId, diagFilePathForId } from "../diag";
 import { TK_AMP } from "../parse/tokens";
 import { getCheckThreads } from "./alloc-config";
 import { getEmitSharedMemory } from "../emit/config";
-import { inferExprTypeNode } from "./monomorph";
+import { inferExprTypeNodeRef } from "./monomorph";
 
 // Allocation tier constants matching `passes/alloc-analysis.ms` (kept local to avoid cycles).
 const TS_TIER_STACK: i32 = 1;
@@ -599,7 +599,7 @@ class ThreadSafetyChecker {
           tnPtr = ty.namePtr;
           tnLen = ty.nameLen;
         } else if (decl.right != null) {
-          let inf = inferExprTypeNode(this.prog, null, decl.right, 0);
+          let inf = inferExprTypeNodeRef(this.prog, null, decl.right, 0);
           let uinf = unwrapOptArrayTypeNode(inf);
           if (uinf != null && uinf.kind == NodeKind.TypeNamed && uinf.nameLen > 0) {
             tnPtr = uinf.namePtr;
@@ -669,7 +669,7 @@ class ThreadSafetyChecker {
       }
     }
     if (fnDecl != null) {
-      let inf = inferExprTypeNode(this.prog, fnDecl, e, 0);
+      let inf = inferExprTypeNodeRef(this.prog, fnDecl, e, 0);
       let uinf = unwrapOptArrayTypeNode(inf);
       if (uinf != null && uinf.kind == NodeKind.TypeNamed && uinf.nameLen > 0) {
         return new StrippedName(uinf.namePtr, uinf.nameLen);

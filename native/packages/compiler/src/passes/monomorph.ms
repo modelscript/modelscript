@@ -595,6 +595,51 @@ function buildBindings(paramHead: AstNode?, argHead: AstNode?): TypeBinding? {
   return head;
 }
 
+function findGenericMethodDecl(prog: AstNode, typeName: String, methodName: String): AstNode? {
+  let tLen = typeName.len as i32;
+  let mLen = methodName.len as i32;
+  let total = tLen + 1 + mLen;
+  let cur = prog.firstChild;
+  while (cur != null) {
+    let d = cur;
+    if (
+      d.kind == NodeKind.Fn &&
+      d.left != null &&
+      d.nameLen == total &&
+      (d.namePtr as u8*)[tLen] == 95u8 &&
+      bytesSliceEqual(d.namePtr, tLen, typeName.data as usize, tLen) &&
+      bytesSliceEqual(d.namePtr + ((tLen + 1) as usize), mLen, methodName.data as usize, mLen)
+    ) {
+      return d;
+    }
+    cur = d.next;
+  }
+  return null;
+}
+
+export function findConcreteMethodDecl(prog: AstNode?, typeName: String, methodName: String): AstNode? {
+  if (prog == null) return null;
+  let tLen = typeName.len as i32;
+  let mLen = methodName.len as i32;
+  let total = tLen + 1 + mLen;
+  let cur = prog.firstChild;
+  while (cur != null) {
+    let d = cur;
+    if (
+      d.kind == NodeKind.Fn &&
+      d.left == null &&
+      d.nameLen == total &&
+      (d.namePtr as u8*)[tLen] == 95u8 &&
+      bytesSliceEqual(d.namePtr, tLen, typeName.data as usize, tLen) &&
+      bytesSliceEqual(d.namePtr + ((tLen + 1) as usize), mLen, methodName.data as usize, mLen)
+    ) {
+      return d;
+    }
+    cur = d.next;
+  }
+  return null;
+}
+
 function findGenericDecl(prog: AstNode, kindA: i32, kindB: i32, name: String): AstNode? {
   let cur = prog.firstChild;
   while (cur != null) {
@@ -767,8 +812,7 @@ function findTraitMethodImplFn(prog: AstNode, traitName: String, tyName: String,
   let curName = tyName;
   let steps = 0;
   while (steps < 32) {
-    let mFull = joinTypeMethodName(curName, methodName);
-    let mFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, mFull.data as usize, mFull.len as i32);
+    let mFn = findConcreteMethodDecl(prog, curName, methodName);
     if (mFn != null) return mFn;
     let cls = findConcreteDecl(prog, NodeKind.Class, NodeKind.Class, curName.data as usize, curName.len as i32);
     if (cls == null) break;
@@ -838,7 +882,7 @@ function verifyTraitBoundForType(prog: AstNode, bn: AstNode, tan: AstNode, siteN
       msg.writeString("' does not implement trait bound '" as u8*);
       msg.writeView(traitName);
       msg.writeByte(39); // '\''
-      diagErrorAtFileIdSpan(siteNode.fileId, siteNode.line, siteNode.col, siteNode.endLine, siteNode.endCol, msg.toView());
+      diagErrorAtFileIdSpan(siteNode.fileId, siteNode.line, siteNode.col, siteNode.getEndLine(), siteNode.getEndCol(), msg.toView());
       return false;
     }
     return true;
@@ -875,7 +919,7 @@ function verifyTraitBoundForType(prog: AstNode, bn: AstNode, tan: AstNode, siteN
         msg.writeString("': missing method '" as u8*);
         msg.writeView(mName);
         msg.writeByte(39); // '\''
-        diagErrorAtFileIdSpan(siteNode.fileId, siteNode.line, siteNode.col, siteNode.endLine, siteNode.endCol, msg.toView());
+        diagErrorAtFileIdSpan(siteNode.fileId, siteNode.line, siteNode.col, siteNode.getEndLine(), siteNode.getEndCol(), msg.toView());
         ok = false;
       } else if (!checkTraitMethodSignature(prog, mn, implFn, bindings)) {
         let msg = new ByteBuffer(224);
@@ -890,7 +934,7 @@ function verifyTraitBoundForType(prog: AstNode, bn: AstNode, tan: AstNode, siteN
         msg.writeString(", got " as u8*);
         writeMethodSigFormatted(msg, implFn, null);
         msg.writeByte(41); // ')'
-        diagErrorAtFileIdSpan(siteNode.fileId, siteNode.line, siteNode.col, siteNode.endLine, siteNode.endCol, msg.toView());
+        diagErrorAtFileIdSpan(siteNode.fileId, siteNode.line, siteNode.col, siteNode.getEndLine(), siteNode.getEndCol(), msg.toView());
         ok = false;
       }
     }
@@ -950,7 +994,7 @@ function reportCannotInfer(callee: AstNode, line: i32, col: i32): void {
   b.writeString("'; write " as u8*);
   b.writeBytes(namePtr as u8*, nameLen);
   b.writeString("<T>(...)" as u8*);
-  diagErrorAtFileIdSpan(callee.fileId, line, col, callee.endLine, callee.endCol, b.toView());
+  diagErrorAtFileIdSpan(callee.fileId, line, col, callee.getEndLine(), callee.getEndCol(), b.toView());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1072,9 +1116,9 @@ function containsAstNode(root: AstNode?, target: AstNode, depth: i32): bool {
 
 function letOrParamType(prog: AstNode?, curFn: AstNode?, n: AstNode, depth: i32): AstNode? {
   let tn = n.typeNode;
-  if (tn != null) return cloneAstTree(tn, 0);
+  if (tn != null) return tn;
   let nr = n.right;
-  if (n.kind == NodeKind.Let && nr != null) return inferExprTypeNode(prog, curFn, nr, depth + 8);
+  if (n.kind == NodeKind.Let && nr != null) return inferExprTypeNodeRef(prog, curFn, nr, depth + 8);
   return null;
 }
 
@@ -1174,7 +1218,7 @@ function findScopedVarType(
       let rInner = findScopedVarType(prog, curFn, n.right, target, name, depth + 1);
       if (rInner != null) return rInner;
       if ((n.op == 1 || n.op == 3) && n.nameLen > 0 && n.hasName(name)) {
-        if (n.throwsType != null) return cloneAstTree(n.throwsType, 0);
+        if (n.throwsType != null) return n.throwsType;
         if (prog != null && depth < 48) {
           let errTy = findExprThrowingErrType(prog, n.left, curFn, depth + 1);
           if (errTy != null) return errTy;
@@ -1212,9 +1256,9 @@ function findVarType(prog: AstNode?, curFn: AstNode?, node: AstNode?, name: Stri
   let n = node;
   if ((n.kind == NodeKind.Param || n.kind == NodeKind.Let) && n.hasName(name)) {
     let tn = n.typeNode;
-    if (tn != null) return cloneAstTree(tn, 0);
+    if (tn != null) return tn;
     let nr = n.right;
-    if (n.kind == NodeKind.Let && nr != null) return inferExprTypeNode(prog, curFn, nr, depth + 8);
+    if (n.kind == NodeKind.Let && nr != null) return inferExprTypeNodeRef(prog, curFn, nr, depth + 8);
   }
   if (n.kind == NodeKind.For && n.extra != null) {
     let er = findVarType(prog, curFn, n.extra, name, depth + 1);
@@ -1231,18 +1275,47 @@ function findVarType(prog: AstNode?, curFn: AstNode?, node: AstNode?, name: Stri
   return null;
 }
 
-// Type of member `name` of `baseTy`: a field, or the return type of a method when `isMethod`.
-function memberType(prog: AstNode?, baseTy: AstNode?, name: String, isMethod: bool): AstNode? {
+function memberTypeByNameRef(prog: AstNode?, typeName: String, name: String, isMethod: bool): AstNode? {
+  if (prog == null || typeName.len <= 0) return null;
+  let curTyName = typeName;
+  let steps = 0;
+  while (steps < 32) {
+    let d = findConcreteDecl(prog, NodeKind.Struct, NodeKind.Class, curTyName.data as usize, curTyName.len as i32);
+    if (d == null) return null;
+    if (isMethod) {
+      let f = findConcreteMethodDecl(prog, curTyName, name);
+      if (f != null) return f.extra;
+    } else {
+      let m = d.firstChild;
+      while (m != null) {
+        let mn = m;
+        if (mn.kind == NodeKind.Field && mn.hasName(name)) return mn.typeNode;
+        m = mn.next;
+      }
+    }
+    if (d.kind != NodeKind.Class) break;
+    let baseTy = d.right;
+    if (baseTy == null || baseTy.kind != NodeKind.TypeNamed || baseTy.nameLen <= 0) break;
+    let nextName = baseTy.nameView();
+    if (nextName.equals(curTyName)) break;
+    curTyName = nextName;
+    steps += 1;
+  }
+  return null;
+}
+
+// Read-only member type lookup (does not clone AST nodes or allocate joined method names for concrete types).
+function memberTypeRef(prog: AstNode?, baseTy: AstNode?, name: String, isMethod: bool): AstNode? {
   if (prog == null || baseTy == null) return null;
   let bt = baseTy;
   if (bt.kind != NodeKind.TypeNamed) return null;
   let bfc = bt.firstChild;
-  if ((bt.hasName(String.fromCString("ptr" as usize)) || bt.hasName(String.fromCString("opt" as usize))) && bfc != null) return memberType(prog, bfc, name, isMethod);
+  if ((bt.hasName(String.fromCString("ptr" as usize)) || bt.hasName(String.fromCString("opt" as usize))) && bfc != null) return memberTypeRef(prog, bfc, name, isMethod);
   if (bfc != null) {
     let g = findGenericDecl(prog, NodeKind.Struct, NodeKind.Class, bt.nameView());
     if (g == null) {
       let ge = findGenericDecl(prog, NodeKind.Enum, NodeKind.Enum, bt.nameView());
-      if (ge != null) return cloneAstTree(bt, 0);
+      if (ge != null) return bt;
       return null;
     }
     let bindings = buildBindings(g.left, bfc);
@@ -1258,32 +1331,13 @@ function memberType(prog: AstNode?, baseTy: AstNode?, name: String, isMethod: bo
     }
     return null;
   }
-  let curTyName = bt.nameView();
-  let steps = 0;
-  while (steps < 32) {
-    let d = findConcreteDecl(prog, NodeKind.Struct, NodeKind.Class, curTyName.data as usize, curTyName.len as i32);
-    if (d == null) return null;
-    if (isMethod) {
-      let full = joinTypeMethodName(curTyName, name);
-      let f = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, full.data as usize, full.len as i32);
-      if (f != null) return cloneAstTree(f.extra, 0);
-    } else {
-      let m = d.firstChild;
-      while (m != null) {
-        let mn = m;
-        if (mn.kind == NodeKind.Field && mn.hasName(name)) return cloneAstTree(mn.typeNode, 0);
-        m = mn.next;
-      }
-    }
-    if (d.kind != NodeKind.Class) break;
-    let baseTy = d.right;
-    if (baseTy == null || baseTy.kind != NodeKind.TypeNamed || baseTy.nameLen <= 0) break;
-    let nextName = baseTy.nameView();
-    if (nextName.equals(curTyName)) break;
-    curTyName = nextName;
-    steps += 1;
-  }
-  return null;
+  return memberTypeByNameRef(prog, bt.nameView(), name, isMethod);
+}
+
+// Type of member `name` of `baseTy`: a field, or the return type of a method when `isMethod`.
+function memberType(prog: AstNode?, baseTy: AstNode?, name: String, isMethod: bool): AstNode? {
+  let res = memberTypeRef(prog, baseTy, name, isMethod);
+  return cloneAstTree(res, 0) if res != null else null;
 }
 
 function isPrimExact(ty: AstNode?, target: String): bool {
@@ -1391,8 +1445,7 @@ function evalComptimeTypeTrait(prog: AstNode, kind: i32, tyArg: AstNode?): i32 {
     let curDecl: AstNode? = d;
     let hops = 0;
     while (curDecl != null && hops < 16) {
-      let hoistedName = joinTypeMethodName(curName, dtorMethodName);
-      if (findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, hoistedName.data as usize, hoistedName.len as i32) != null) {
+      if (findConcreteMethodDecl(prog, curName, dtorMethodName) != null) {
         return 1;
       }
       let pFn = prog.firstChild;
@@ -1469,8 +1522,8 @@ function findResolvedReturnType(prog: AstNode, curFn: AstNode, stmt: AstNode?, d
   if (stmt == null || depth > 32) return null;
   let s = stmt;
   if (s.kind == NodeKind.Return && s.left != null) {
-    let rty = inferExprTypeNode(prog, curFn, s.left, 0);
-    if (rty != null && !hasUnresolvedType(prog, rty, 0)) return rty;
+    let rty = inferExprTypeNodeRef(prog, curFn, s.left, 0);
+    if (rty != null && !hasUnresolvedType(prog, rty, 0)) return cloneAstTree(rty, 0);
     return null;
   }
   let r1 = findResolvedReturnType(prog, curFn, s.right, depth + 1);
@@ -1666,8 +1719,7 @@ function findMethodThrowsTypeInHierarchy(prog: AstNode, typeName: String, method
   let curName = typeName;
   let steps = 0;
   while (steps < 32) {
-    let mFull = joinTypeMethodName(curName, methodName);
-    let mFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, mFull.data as usize, mFull.len as i32);
+    let mFn = findConcreteMethodDecl(prog, curName, methodName);
     if (mFn != null && mFn.throwsType != null) {
       return cloneAstTree(mFn.throwsType, 0);
     }
@@ -1707,8 +1759,8 @@ function findExprThrowingErrType(prog: AstNode, node: AstNode?, curFn: AstNode?,
   if (k == NodeKind.Throw) {
     let el = n.left;
     if (el != null) {
-      let ety = inferExprTypeNode(prog, curFn, el, depth + 1);
-      if (ety != null) return ety;
+      let ety = inferExprTypeNodeRef(prog, curFn, el, depth + 1);
+      if (ety != null) return cloneAstTree(ety, 0);
     }
   }
   if (k == NodeKind.Call) {
@@ -1721,11 +1773,10 @@ function findExprThrowingErrType(prog: AstNode, node: AstNode?, curFn: AstNode?,
     } else if (callee != null && callee.kind == NodeKind.Member && callee.left != null) {
       let recv = callee.left;
       if (recv.kind == NodeKind.Ident) {
-        let sFull = joinTypeMethodName(recv.nameView(), callee.nameView());
-        let sFn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, sFull.data as usize, sFull.len as i32);
+        let sFn = findConcreteMethodDecl(prog, recv.nameView(), callee.nameView());
         if (sFn != null && sFn.throwsType != null) return cloneAstTree(sFn.throwsType, 0);
       }
-      let rTy = inferExprTypeNode(prog, curFn, recv, depth + 1);
+      let rTy = inferExprTypeNodeRef(prog, curFn, recv, depth + 1);
       if (rTy != null && rTy.kind == NodeKind.TypeNamed) {
         let rfc = rTy.firstChild;
         if (
@@ -1991,7 +2042,7 @@ class MonomorphPass {
     msg.writeString("', got '" as u8*);
     msg.writeDecimalI32(this.mismatchActual as i32);
     msg.writeString("'." as u8*);
-    diagErrorAtFileIdSpan(site.fileId, site.line, site.col, site.endLine, site.endCol, msg.toView());
+    diagErrorAtFileIdSpan(site.fileId, site.line, site.col, site.getEndLine(), site.getEndCol(), msg.toView());
   }
 
   private resetMismatch(): void {
@@ -2129,7 +2180,7 @@ class MonomorphPass {
       if (recvExpr != null) {
         let ptnR = pCur.typeNode;
         if (ptnR != null) {
-          let rAt = inferExprTypeNode(this.prog, curFn, recvExpr, 0);
+          let rAt = inferExprTypeNodeRef(this.prog, curFn, recvExpr, 0);
           if (rAt != null) this.unifyType(ptnR, rAt, g.left);
         }
       }
@@ -2140,7 +2191,7 @@ class MonomorphPass {
       let pn = pCur;
       let ptn = pn.typeNode;
       if (ptn != null) {
-        let at = inferExprTypeNode(this.prog, curFn, argCur, 0);
+        let at = inferExprTypeNodeRef(this.prog, curFn, argCur, 0);
         if (at != null) this.unifyType(ptn, at, g.left);
       }
       pCur = pn.next;
@@ -2193,7 +2244,7 @@ class MonomorphPass {
       if (recvExpr != null) {
         let ptnR = pCur.typeNode;
         if (ptnR != null) {
-          let rAt = inferExprTypeNode(this.prog, curFn, recvExpr, 0);
+          let rAt = inferExprTypeNodeRef(this.prog, curFn, recvExpr, 0);
           if (rAt != null) this.unifyType(ptnR, rAt, g.left);
         }
       }
@@ -2204,7 +2255,7 @@ class MonomorphPass {
       let pn = pCur;
       let ptn = pn.typeNode;
       if (ptn != null) {
-        let at = inferExprTypeNode(this.prog, curFn, argCur, 0);
+        let at = inferExprTypeNodeRef(this.prog, curFn, argCur, 0);
         if (at != null) this.unifyType(ptn, at, g.left);
       }
       pCur = pn.next;
@@ -2532,14 +2583,13 @@ class MonomorphPass {
     if (callee.kind == NodeKind.Member) {
       let cLeft = callee.left;
       if (cLeft == null || callee.extra != null) return;
-      let baseTy = inferExprTypeNode(this.prog, curFn, cLeft, 0);
+      let baseTy = inferExprTypeNodeRef(this.prog, curFn, cLeft, 0);
       if (baseTy != null) {
         let mTy = unwrapPtrOrOptType(baseTy);
         if (mTy.kind == NodeKind.TypeNamed) {
           let tyName = mangledOrPlainTypeName(mTy);
           if (tyName.len > 0) {
-            let full = joinTypeMethodName(tyName, callee.nameView());
-            let genMf = findGenericDecl(this.prog, NodeKind.Fn, NodeKind.Fn, full);
+            let genMf = findGenericMethodDecl(this.prog, tyName, callee.nameView());
             if (genMf != null) {
               this.specializeMemberGenericCall(curFn, e, callee, cLeft, genMf, expected, true);
             }
@@ -2547,8 +2597,7 @@ class MonomorphPass {
         }
       } else if (cLeft.kind == NodeKind.Ident) {
         if (findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Class, cLeft.namePtr, cLeft.nameLen) != null) {
-          let sFull = joinTypeMethodName(cLeft.nameView(), callee.nameView());
-          let genSf = findGenericDecl(this.prog, NodeKind.Fn, NodeKind.Fn, sFull);
+          let genSf = findGenericMethodDecl(this.prog, cLeft.nameView(), callee.nameView());
           if (genSf != null) {
             this.specializeMemberGenericCall(curFn, e, callee, cLeft, genSf, expected, false);
           }
@@ -2603,14 +2652,14 @@ class MonomorphPass {
       let nl = n.left;
       let nr = n.right;
       if (nl != null && nr != null) {
-        let lhsTy = inferExprTypeNode(this.prog, curFn, nl, 0);
+        let lhsTy = inferExprTypeNodeRef(this.prog, curFn, nl, 0);
         if (lhsTy != null) this.specializeWithExpected(curFn, nr, lhsTy);
       }
     } else if (n.kind == NodeKind.Try && n.op == 2) {
       let nl = n.left;
       let nr = n.right;
       if (nl != null && nr != null) {
-        let tryTy = inferExprTypeNode(this.prog, curFn, nl, 0);
+        let tryTy = inferExprTypeNodeRef(this.prog, curFn, nl, 0);
         if (tryTy != null) this.specializeWithExpected(curFn, nr, tryTy);
       }
     } else if (n.kind == NodeKind.RecordLit) {
@@ -2684,8 +2733,7 @@ class MonomorphPass {
     } else if (n.kind == NodeKind.NewExpr) {
       let ntn = n.typeNode;
       if (ntn != null && ntn.kind == NodeKind.TypeNamed && ntn.firstChild == null) {
-        let ctorFull = joinTypeMethodName(ntn.nameView(), String.fromCString("constructor" as usize));
-        let ctorFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, ctorFull.data as usize, ctorFull.len as i32);
+        let ctorFn = findConcreteMethodDecl(this.prog, ntn.nameView(), String.fromCString("constructor" as usize));
         if (ctorFn != null) {
           let pc = ctorFn.firstChild;
           if (pc != null) {
@@ -2753,18 +2801,17 @@ class MonomorphPass {
           let cLeft = callee.left;
           let cExtra = callee.extra;
           if (cLeft != null && cExtra == null) {
-            let baseTyRaw = inferExprTypeNode(this.prog, curFn, cLeft, 0);
+            let baseTyRaw = inferExprTypeNodeRef(this.prog, curFn, cLeft, 0);
             if (baseTyRaw != null && baseTyRaw.kind == NodeKind.TypeNamed) {
               let baseTy = unwrapPtrOrOptType(baseTyRaw);
               let tyName = mangledOrPlainTypeName(baseTy);
-              let full = joinTypeMethodName(tyName, callee.nameView());
-              let genMf = findGenericDecl(this.prog, NodeKind.Fn, NodeKind.Fn, full);
+              let genMf = findGenericMethodDecl(this.prog, tyName, callee.nameView());
               if (genMf != null) {
                 if (!this.specializeMemberGenericCall(curFn, n, callee, cLeft, genMf, null, true)) {
                   if (this.finalRound) reportCannotInfer(callee, n.line, n.col);
                 }
               } else if (baseTy.firstChild == null) {
-                let mf = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, full.data as usize, full.len as i32);
+                let mf = findConcreteMethodDecl(this.prog, tyName, callee.nameView());
                 if (mf != null) {
                   let pc = mf.firstChild;
                   // Skip leading `this` / `self` receiver parameter.
@@ -2813,14 +2860,13 @@ class MonomorphPass {
               }
             } else if (baseTyRaw == null && cLeft.kind == NodeKind.Ident) {
               if (findConcreteDecl(this.prog, NodeKind.Struct, NodeKind.Class, cLeft.namePtr, cLeft.nameLen) != null) {
-                let sFull = joinTypeMethodName(cLeft.nameView(), callee.nameView());
-                let genSf = findGenericDecl(this.prog, NodeKind.Fn, NodeKind.Fn, sFull);
+                let genSf = findGenericMethodDecl(this.prog, cLeft.nameView(), callee.nameView());
                 if (genSf != null) {
                   if (!this.specializeMemberGenericCall(curFn, n, callee, cLeft, genSf, null, false)) {
                     if (this.finalRound) reportCannotInfer(callee, n.line, n.col);
                   }
                 } else {
-                  let sf = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, sFull.data as usize, sFull.len as i32);
+                  let sf = findConcreteMethodDecl(this.prog, cLeft.nameView(), callee.nameView());
                   if (sf != null) {
                     let pc = sf.firstChild;
                     let ac = n.firstChild;
@@ -2911,10 +2957,10 @@ class MonomorphPass {
       let br = n.right;
       if (bl != null && br != null) {
         if (br.kind == NodeKind.Str && bl.kind != NodeKind.Str) {
-          let lhsTy = inferExprTypeNode(this.prog, nextFn, bl, 0);
+          let lhsTy = inferExprTypeNodeRef(this.prog, nextFn, bl, 0);
           if (this.isStringViewExpected(lhsTy)) this.coerceStrToStringView(br);
         } else if (bl.kind == NodeKind.Str && br.kind != NodeKind.Str) {
-          let rhsTy = inferExprTypeNode(this.prog, nextFn, br, 0);
+          let rhsTy = inferExprTypeNodeRef(this.prog, nextFn, br, 0);
           if (this.isStringViewExpected(rhsTy)) this.coerceStrToStringView(bl);
         }
       }
@@ -2979,10 +3025,10 @@ class MonomorphPass {
         if (ch.kind == NodeKind.Let) {
           let lTy = ch.typeNode;
           if (lTy == null && ch.right != null) {
-            lTy = inferExprTypeNode(this.prog, curFn, ch.right, 0);
+            lTy = inferExprTypeNodeRef(this.prog, curFn, ch.right, 0);
           }
           this.elab.recordElabLocal(ch.nameView(), lTy, ch.right);
-          let hoistBlk = newNode(NodeKind.Block, ch.line, ch.col);
+          let hoistBlk = this.elab.acquireHoistBlock(ch.line, ch.col);
           this.lowerDeferredMatchesInExpr(curFn, ch.right, hoistBlk, depth + 1);
           if (hoistBlk.firstChild != null) {
             let hTail = hoistBlk.firstChild;
@@ -2991,8 +3037,9 @@ class MonomorphPass {
             if (prev == null) stmt.firstChild = hoistBlk.firstChild;
             else prev.next = hoistBlk.firstChild;
           }
+          this.elab.releaseHoistBlock(hoistBlk);
         } else if (ch.kind == NodeKind.Return || ch.kind == NodeKind.ExprStmt) {
-          let hoistBlk = newNode(NodeKind.Block, ch.line, ch.col);
+          let hoistBlk = this.elab.acquireHoistBlock(ch.line, ch.col);
           this.lowerDeferredMatchesInExpr(curFn, ch.left, hoistBlk, depth + 1);
           if (hoistBlk.firstChild != null) {
             let hTail = hoistBlk.firstChild;
@@ -3001,6 +3048,7 @@ class MonomorphPass {
             if (prev == null) stmt.firstChild = hoistBlk.firstChild;
             else prev.next = hoistBlk.firstChild;
           }
+          this.elab.releaseHoistBlock(hoistBlk);
         } else {
           this.lowerDeferredMatchesInStmt(curFn, ch, depth + 1);
         }
@@ -3110,28 +3158,84 @@ class MonomorphPass {
   }
 }
 
-export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode?, depth: i32): AstNode? {
+let gPrimI32: AstNode? = null;
+let gPrimF32: AstNode? = null;
+let gPrimF64: AstNode? = null;
+let gPrimBool: AstNode? = null;
+let gPrimPtrU8: AstNode? = null;
+let gInferMonoPass: MonomorphPass? = null;
+let gInferMonoProg: AstNode? = null;
+
+function getPrimI32(): AstNode {
+  let p = gPrimI32;
+  if (p != null) return p;
+  let n = makePrimTypeNode(String.fromCString("i32" as usize), 1, 1);
+  gPrimI32 = n;
+  return n;
+}
+
+function getPrimF32(): AstNode {
+  let p = gPrimF32;
+  if (p != null) return p;
+  let n = makePrimTypeNode(String.fromCString("f32" as usize), 1, 1);
+  gPrimF32 = n;
+  return n;
+}
+
+function getPrimF64(): AstNode {
+  let p = gPrimF64;
+  if (p != null) return p;
+  let n = makePrimTypeNode(String.fromCString("f64" as usize), 1, 1);
+  gPrimF64 = n;
+  return n;
+}
+
+function getPrimBool(): AstNode {
+  let p = gPrimBool;
+  if (p != null) return p;
+  let n = makePrimTypeNode(String.fromCString("bool" as usize), 1, 1);
+  gPrimBool = n;
+  return n;
+}
+
+function getPrimPtrU8(): AstNode {
+  let p = gPrimPtrU8;
+  if (p != null) return p;
+  let n = makePrimTypeNode(String.fromCString("ptr" as usize), 1, 1);
+  appendChild(n, makePrimTypeNode(String.fromCString("u8" as usize), 1, 1));
+  gPrimPtrU8 = n;
+  return n;
+}
+
+function getInferMonoPass(prog: AstNode): MonomorphPass {
+  let p = gInferMonoPass;
+  if (p != null && gInferMonoProg == prog) return p;
+  let np = new MonomorphPass(prog);
+  gInferMonoPass = np;
+  gInferMonoProg = prog;
+  return np;
+}
+
+// Read-only syntactic type inference: returns borrowed AST type nodes or cached primitive singletons.
+// Callers MUST NOT mutate the returned node or chain it through `.next`.
+export function inferExprTypeNodeRef(prog: AstNode?, curFn: AstNode?, expr: AstNode?, depth: i32): AstNode? {
   if (prog == null || expr == null || depth > 40) return null;
   let e = expr;
-  if (e.kind == NodeKind.Int) return makePrimTypeNode(String.fromCString("i32" as usize), e.line, e.col);
+  if (e.kind == NodeKind.Int) return getPrimI32();
   if (e.kind == NodeKind.Float) {
-    if (e.op == 1) return makePrimTypeNode(String.fromCString("f32" as usize), e.line, e.col);
-    return makePrimTypeNode(String.fromCString("f64" as usize), e.line, e.col);
+    if (e.op == 1) return getPrimF32();
+    return getPrimF64();
   }
-  if (e.kind == NodeKind.Bool) return makePrimTypeNode(String.fromCString("bool" as usize), e.line, e.col);
-  if (e.kind == NodeKind.Str) {
-    let p = makePrimTypeNode(String.fromCString("ptr" as usize), e.line, e.col);
-    appendChild(p, makePrimTypeNode(String.fromCString("u8" as usize), e.line, e.col));
-    return p;
-  }
+  if (e.kind == NodeKind.Bool) return getPrimBool();
+  if (e.kind == NodeKind.Str) return getPrimPtrU8();
   if (e.kind == NodeKind.Cast) {
     if (e.extLen > 0) syncClosureCastReturnType(prog, e);
     let tn = e.typeNode;
-    if (tn != null) return cloneAstTree(tn, 0);
+    if (tn != null) return tn;
   }
   if (e.kind == NodeKind.NewExpr) {
     let tn = e.typeNode;
-    if (tn != null) return cloneAstTree(tn, 0);
+    if (tn != null) return tn;
   }
   if (e.kind == NodeKind.Block) {
     let fc = e.firstChild;
@@ -3149,30 +3253,30 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
         let bty = findVarType(prog, curFn, e, resNode.nameView(), 0);
         if (bty != null) return bty;
       }
-      return inferExprTypeNode(prog, curFn, resNode, depth + 1);
+      return inferExprTypeNodeRef(prog, curFn, resNode, depth + 1);
     }
   }
   if (e.kind == NodeKind.Unary) {
     let el = e.left;
-    if (el != null) return inferExprTypeNode(prog, curFn, el, depth + 1);
+    if (el != null) return inferExprTypeNodeRef(prog, curFn, el, depth + 1);
   }
   if (e.kind == NodeKind.Binary) {
     let op = e.op;
     if (op == TK_EQEQ || op == TK_NEQ || op == TK_LT || op == TK_LTE || op == TK_GT || op == TK_GTE || op == TK_ANDAND || op == TK_OROR) {
-      return makePrimTypeNode(String.fromCString("bool" as usize), e.line, e.col);
+      return getPrimBool();
     }
-    let lt = inferExprTypeNode(prog, curFn, e.left, depth + 1);
+    let lt = inferExprTypeNodeRef(prog, curFn, e.left, depth + 1);
     if (lt != null) return lt;
-    return inferExprTypeNode(prog, curFn, e.right, depth + 1);
+    return inferExprTypeNodeRef(prog, curFn, e.right, depth + 1);
   }
   if (e.kind == NodeKind.Ternary) {
-    let tt = inferExprTypeNode(prog, curFn, e.right, depth + 1);
+    let tt = inferExprTypeNodeRef(prog, curFn, e.right, depth + 1);
     if (tt != null) return tt;
-    return inferExprTypeNode(prog, curFn, e.extra, depth + 1);
+    return inferExprTypeNodeRef(prog, curFn, e.extra, depth + 1);
   }
   if (e.kind == NodeKind.Try) {
     let tl = e.left;
-    if (tl != null) return inferExprTypeNode(prog, curFn, tl, depth + 1);
+    if (tl != null) return inferExprTypeNodeRef(prog, curFn, tl, depth + 1);
   }
   if (e.kind == NodeKind.Ident) {
     let eName = e.nameView();
@@ -3182,7 +3286,7 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
         let first = curFn.firstChild;
         if (first != null && first.hasName(thisName)) {
           let ftn = first.typeNode;
-          if (ftn != null) return cloneAstTree(ftn, 0);
+          if (ftn != null) return ftn;
         }
       }
       let localTy = findScopedVarType(prog, curFn, curFn, e, eName, 0);
@@ -3194,9 +3298,9 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
       let gd = gc;
       if (gd.kind == NodeKind.GlobalLet && gd.hasName(eName)) {
         let gtn = gd.typeNode;
-        if (gtn != null) return cloneAstTree(gtn, 0);
+        if (gtn != null) return gtn;
         let gr = gd.right;
-        if (gr != null) return inferExprTypeNode(prog, null, gr, depth + 4);
+        if (gr != null) return inferExprTypeNodeRef(prog, null, gr, depth + 4);
       }
       gc = gd.next;
     }
@@ -3214,7 +3318,7 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
   if (e.kind == NodeKind.Index) {
     let el = e.left;
     if (el != null) {
-      let base = inferExprTypeNode(prog, curFn, el, depth + 1);
+      let base = inferExprTypeNodeRef(prog, curFn, el, depth + 1);
       if (base == null) return null;
       let bfc = base.firstChild;
       if (base.kind == NodeKind.TypeNamed && bfc != null && base.hasName(String.fromCString("opt" as usize))) {
@@ -3222,7 +3326,7 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
         bfc = base.firstChild;
       }
       if (base.kind == NodeKind.TypeNamed && bfc != null && (base.hasName(String.fromCString("ptr" as usize)) || base.hasName(String.fromCString("Slice" as usize)) || base.hasName(String.fromCString("__array" as usize)))) {
-        return cloneAstTree(bfc, 0);
+        return bfc;
       }
       return null;
     }
@@ -3230,8 +3334,8 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
   if (e.kind == NodeKind.Member) {
     let el = e.left;
     if (el != null) {
-      let base = inferExprTypeNode(prog, curFn, el, depth + 1);
-      return memberType(prog, base, e.nameView(), false);
+      let base = inferExprTypeNodeRef(prog, curFn, el, depth + 1);
+      return memberTypeRef(prog, base, e.nameView(), false);
     }
   }
   if (e.kind == NodeKind.Call) {
@@ -3239,14 +3343,14 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
     if (callee != null) {
       if (callee.kind == NodeKind.Ident) {
         if (comptimeTypeTraitKind(callee.nameView()) != 0) {
-          return makePrimTypeNode(String.fromCString("bool" as usize), e.line, e.col);
+          return getPrimBool();
         }
         let genFn = findGenericDecl(prog, NodeKind.Fn, NodeKind.Fn, callee.nameView());
         if (genFn != null) {
           let g = genFn;
           let typeArgs = e.extra;
           if (typeArgs == null) {
-            let pass = new MonomorphPass(prog);
+            let pass = getInferMonoPass(prog);
             typeArgs = pass.inferTypeArgs(curFn, e, genFn, null);
           }
           let gex = g.extra;
@@ -3255,51 +3359,81 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
         }
         let fn = findConcreteDecl(prog, NodeKind.Fn, NodeKind.Fn, callee.namePtr, callee.nameLen);
         if (fn == null) return null;
-        return cloneAstTree(fn.extra, 0);
+        return fn.extra;
       }
       let baseNode = callee.left;
       if (callee.kind == NodeKind.Member && baseNode != null) {
         // `Type.method(...)` / `Type<A>.method(...)`: the base is a type name, not a value.
         if (baseNode.kind == NodeKind.Ident && (curFn == null || findVarType(prog, curFn, curFn, baseNode.nameView(), 0) == null)) {
-          let tyNode = makePrimTypeNode(baseNode.nameView(), 1, 1);
           let cex = callee.extra;
-          if (cex != null) tyNode.firstChild = cloneAstChain(cex, 0);
-          let sFull = joinTypeMethodName(mangledOrPlainTypeName(tyNode), callee.nameView());
-          let genSf = findGenericDecl(prog, NodeKind.Fn, NodeKind.Fn, sFull);
-          if (genSf != null) {
-            let g = genSf;
-            let typeArgs = e.extra;
-            if (typeArgs == null) {
-              let pass = new MonomorphPass(prog);
-              typeArgs = pass.inferTypeArgsWithRecv(curFn, e, genSf, null, null, false);
+          if (cex == null) {
+            let bName = baseNode.nameView();
+            let cName = callee.nameView();
+            let genSf = findGenericMethodDecl(prog, bName, cName);
+            if (genSf != null) {
+              let g = genSf;
+              let typeArgs = e.extra;
+              if (typeArgs == null) {
+                let pass = getInferMonoPass(prog);
+                typeArgs = pass.inferTypeArgsWithRecv(curFn, e, genSf, null, null, false);
+              }
+              let gex = g.extra;
+              if (typeArgs != null && gex != null) {
+                return cloneAstSubst(gex, buildBindings(g.left, typeArgs), 0);
+              }
+              return null;
             }
-            let gex = g.extra;
-            if (typeArgs != null && gex != null) {
-              return cloneAstSubst(gex, buildBindings(g.left, typeArgs), 0);
+            let staticRet = memberTypeByNameRef(prog, bName, cName, true);
+            if (staticRet != null) return staticRet;
+            if (
+              callee.hasName(String.fromCString("new" as usize)) &&
+              findConcreteDecl(prog, NodeKind.Struct, NodeKind.Class, baseNode.namePtr, baseNode.nameLen) != null
+            ) {
+              return makePrimTypeNode(bName, 1, 1);
             }
-            return null;
-          }
-          let staticRet = memberType(prog, tyNode, callee.nameView(), true);
-          if (staticRet != null) return staticRet;
-          if (
-            callee.hasName(String.fromCString("new" as usize)) &&
-            findConcreteDecl(prog, NodeKind.Struct, NodeKind.Class, baseNode.namePtr, baseNode.nameLen) != null
-          ) {
-            return tyNode;
+          } else {
+            let tyNode = makePrimTypeNode(baseNode.nameView(), 1, 1);
+            tyNode.firstChild = cloneAstChain(cex, 0);
+            let genSf = findGenericMethodDecl(prog, mangledOrPlainTypeName(tyNode), callee.nameView());
+            if (genSf != null) {
+              let g = genSf;
+              let typeArgs = e.extra;
+              if (typeArgs == null) {
+                let pass = getInferMonoPass(prog);
+                typeArgs = pass.inferTypeArgsWithRecv(curFn, e, genSf, null, null, false);
+              }
+              let gex = g.extra;
+              if (typeArgs != null && gex != null) {
+                return cloneAstSubst(gex, buildBindings(g.left, typeArgs), 0);
+              }
+              return null;
+            }
+            let staticRet = memberTypeRef(prog, tyNode, callee.nameView(), true);
+            if (staticRet != null) return staticRet;
+            if (
+              callee.hasName(String.fromCString("new" as usize)) &&
+              findConcreteDecl(prog, NodeKind.Struct, NodeKind.Class, baseNode.namePtr, baseNode.nameLen) != null
+            ) {
+              return tyNode;
+            }
           }
         }
-        let baseRaw = inferExprTypeNode(prog, curFn, baseNode, depth + 1);
+        let baseRaw = inferExprTypeNodeRef(prog, curFn, baseNode, depth + 1);
         let base: AstNode? = unwrapPtrOrOptType(baseRaw) if baseRaw != null else null;
         if (base != null && base.kind == NodeKind.TypeNamed) {
-          let full = joinTypeMethodName(mangledOrPlainTypeName(base), callee.nameView());
-          let genMf = findGenericDecl(prog, NodeKind.Fn, NodeKind.Fn, full);
+          let genMf: AstNode? = null;
+          if (base.firstChild == null) {
+            genMf = findGenericMethodDecl(prog, base.nameView(), callee.nameView());
+          } else {
+            genMf = findGenericMethodDecl(prog, mangledOrPlainTypeName(base), callee.nameView());
+          }
           if (genMf != null) {
             let g = genMf;
             let typeArgs = e.extra;
             if (typeArgs == null) {
               let fp = g.firstChild;
               let hasRecvParam = fp != null && isReceiverParamNode(fp);
-              let pass = new MonomorphPass(prog);
+              let pass = getInferMonoPass(prog);
               typeArgs = pass.inferTypeArgsWithRecv(curFn, e, genMf, null, baseNode if hasRecvParam else null, hasRecvParam);
             }
             let gex = g.extra;
@@ -3320,7 +3454,7 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
                 if (mTypeArgs == null) {
                   let fp = mn.firstChild;
                   let hasRecvParam = fp != null && isReceiverParamNode(fp);
-                  let pass = new MonomorphPass(prog);
+                  let pass = getInferMonoPass(prog);
                   mTypeArgs = pass.inferTypeArgsWithRecv(curFn, e, mn, null, baseNode if hasRecvParam else null, hasRecvParam);
                 }
                 if (mTypeArgs != null) {
@@ -3342,11 +3476,22 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
             }
           }
         }
-        return memberType(prog, base, callee.nameView(), true);
+        return memberTypeRef(prog, base, callee.nameView(), true);
       }
     }
   }
   return null;
+}
+
+export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode?, depth: i32): AstNode? {
+  let res = inferExprTypeNodeRef(prog, curFn, expr, depth);
+  if (res == null) return null;
+  let cloned = cloneAstTree(res, 0);
+  if (cloned != null && expr != null && cloned.line == 1 && cloned.col == 1) {
+    cloned.line = expr.line;
+    cloned.col = expr.col;
+  }
+  return cloned;
 }
 
 export function monomorphProgram(prog: AstNode): i32 {

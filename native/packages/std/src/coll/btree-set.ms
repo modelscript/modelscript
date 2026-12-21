@@ -410,4 +410,89 @@ export class BTreeSet<T> {
     if (r == null || this.count == 0) return;
     this.forEachNode(r, fn);
   }
+
+  private unionInto(node: BTreeSetNode<T>, out: BTreeSet<T>): void {
+    for (let i: isize = 0; i < node.numKeys; i += 1) {
+      if (!node.isLeaf) {
+        this.unionInto(node.child(i), out);
+      }
+      out.insert(node.keys[i]);
+    }
+    if (!node.isLeaf) {
+      this.unionInto(node.child(node.numKeys), out);
+    }
+  }
+
+  private intersectInto(node: BTreeSetNode<T>, other: BTreeSet<T>, out: BTreeSet<T>): void {
+    for (let i: isize = 0; i < node.numKeys; i += 1) {
+      if (!node.isLeaf) {
+        this.intersectInto(node.child(i), other, out);
+      }
+      let k = node.keys[i];
+      if (other.contains(k)) out.insert(k);
+    }
+    if (!node.isLeaf) {
+      this.intersectInto(node.child(node.numKeys), other, out);
+    }
+  }
+
+  private diffInto(node: BTreeSetNode<T>, other: BTreeSet<T>, out: BTreeSet<T>): void {
+    for (let i: isize = 0; i < node.numKeys; i += 1) {
+      if (!node.isLeaf) {
+        this.diffInto(node.child(i), other, out);
+      }
+      let k = node.keys[i];
+      if (!other.contains(k)) out.insert(k);
+    }
+    if (!node.isLeaf) {
+      this.diffInto(node.child(node.numKeys), other, out);
+    }
+  }
+
+  private isSubsetNode(node: BTreeSetNode<T>, other: BTreeSet<T>): bool {
+    for (let i: isize = 0; i < node.numKeys; i += 1) {
+      if (!node.isLeaf) {
+        if (!this.isSubsetNode(node.child(i), other)) return false;
+      }
+      if (!other.contains(node.keys[i])) return false;
+    }
+    if (!node.isLeaf) {
+      return this.isSubsetNode(node.child(node.numKeys), other);
+    }
+    return true;
+  }
+
+  // Returns a new set containing all elements present in either `this` or `other`.
+  union(other: BTreeSet<T>): BTreeSet<T> {
+    let out = new BTreeSet<T>();
+    let r1 = this.root;
+    if (r1 != null && this.count > 0) this.unionInto(r1, out);
+    let r2 = other.root;
+    if (r2 != null && other.count > 0) other.unionInto(r2, out);
+    return out;
+  }
+
+  // Returns a new set containing elements present in both `this` and `other`.
+  intersection(other: BTreeSet<T>): BTreeSet<T> {
+    let out = new BTreeSet<T>();
+    let r = this.root;
+    if (r != null && this.count > 0 && other.count > 0) this.intersectInto(r, other, out);
+    return out;
+  }
+
+  // Returns a new set containing elements present in `this` but not in `other`.
+  difference(other: BTreeSet<T>): BTreeSet<T> {
+    let out = new BTreeSet<T>();
+    let r = this.root;
+    if (r != null && this.count > 0) this.diffInto(r, other, out);
+    return out;
+  }
+
+  // Returns `true` if every element in `this` is also contained in `other`.
+  isSubsetOf(other: BTreeSet<T>): bool {
+    if (this.count > other.count) return false;
+    let r = this.root;
+    if (r == null || this.count == 0) return true;
+    return this.isSubsetNode(r, other);
+  }
 }

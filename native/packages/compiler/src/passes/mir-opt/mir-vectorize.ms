@@ -9,7 +9,7 @@
 // optional single associative sum reductions (VEC_HADD), loop-invariant scalar
 // splats, O(1) preheader runtime non-overlap alias guards for pointer params,
 // and exact scalar tail fallback into the original loop header. Zero generics.
-import { alloc } from "@modelscript/std/mem/arena";
+import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { MirFunc, MirModule } from "../../ir/mir";
 import { f64ToBits, MirBuilder } from "../../ir/mir-builder";
 import { mirAnalyzeFunc } from "../../ir/mir-cfg";
@@ -62,7 +62,17 @@ import {
   VEC_STORE_128,
   VEC_SUB,
 } from "../../ir/mir-types";
-import { analyzeMirLoopDependence } from "./mir-dependence";
+import { analyzeMirLoopDependenceInto, MirLoopDepInfo } from "./mir-dependence";
+
+let gVecDepInfo: MirLoopDepInfo? = null;
+
+function acquireVecDepInfo(hdrBlk: i32): MirLoopDepInfo {
+  let existing = gVecDepInfo;
+  if (existing != null) return existing;
+  let created = new MirLoopDepInfo(hdrBlk);
+  gVecDepInfo = created;
+  return created;
+}
 
 function vecTyForElem(elemTy: i32): i32 {
   if (elemTy == TY_MIR_F32) return TY_MIR_F32X4;
@@ -207,8 +217,10 @@ function isValidVecOperand(
   );
 }
 
+@alloc(ManualScratch)
 function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
-  let dep = analyzeMirLoopDependence(mod, fn, hdrBlk);
+  let dep = acquireVecDepInfo(hdrBlk);
+  analyzeMirLoopDependenceInto(mod, fn, hdrBlk, dep);
   if (!dep.canVectorize) return false;
 
   let bodyBlk = dep.bodyBlk;
@@ -444,8 +456,8 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
   if (!hasVecStore && !hasReduce) return false;
 
   // Collect runtime non-overlap alias pairs for store-vs-other distinct pointer params (max 4).
-  let aliasA = alloc(4 * 4) as i32*;
-  let aliasB = alloc(4 * 4) as i32*;
+  let aliasA = scratchAlloc(4 * 4) as i32*;
+  let aliasB = scratchAlloc(4 * 4) as i32*;
   let aliasCount = 0;
   if (hasVecStore) {
     for (let i = 0; i < dep.accessCount; i += 1) {
@@ -490,7 +502,7 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
   }
 
   let origValCount = fn.valCount;
-  let valVecMap = alloc(((origValCount + 1) as usize) * 4) as i32*;
+  let valVecMap = scratchAlloc(((origValCount + 1) as usize) * 4) as i32*;
   for (let i = 0; i <= origValCount; i += 1) valVecMap[i] = -1;
 
   // vecPre: compute ivStart, optional runtime alias guard, splat invariants, jump to vecHdr.
@@ -592,7 +604,7 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
   while (bi2 >= 0) {
     let op = fn.instOp[bi2] as i32;
     let dst = fn.instDstVal[bi2];
-    let locId = fn.instLocId[bi2];
+    let locId = fn.getInstLocId(bi2);
     let ac = fn.instArgCount[bi2] as i32;
     let as0 = fn.instArgStart[bi2];
     if (bi2 == ivIncInst || bi2 == ivStoreInst || bi2 == accLoadInst || bi2 == accStoreInst) {
@@ -700,13 +712,15 @@ function tryVectorizeLoop(mod: MirModule, fn: MirFunc, hdrBlk: i32): bool {
   return true;
 }
 
+@alloc(ManualScratch)
 export function mirRunVectorize(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 0) return 0;
   if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
 
+  let scMark = scratchMark();
   let origBlkCount = fn.blkCount;
   let vectorized = 0;
-  let headers = alloc(((origBlkCount + 1) as usize) * 4) as i32*;
+  let headers = scratchAlloc(((origBlkCount + 1) as usize) * 4) as i32*;
   let hCount = 0;
   for (let bi = 0; bi < origBlkCount; bi += 1) {
     if (fn.blkLoopHeader[bi] == bi) {
@@ -719,5 +733,6 @@ export function mirRunVectorize(mod: MirModule, fn: MirFunc): i32 {
       vectorized += 1;
     }
   }
+  scratchReset(scMark);
   return vectorized;
 }

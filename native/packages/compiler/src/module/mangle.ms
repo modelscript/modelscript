@@ -29,19 +29,21 @@ export function makeMangledName(modId: i32, name: String): String {
     buf[2] = '0' as u8;
     pos = 3;
   } else {
-    let tmp = alloc(12) as u8*;
-    let ti = 0;
+    let digits = 0;
+    let vc = modId;
+    while (vc > 0) {
+      digits += 1;
+      vc = vc / 10;
+    }
+    let endPos = pos + (digits as isize);
+    let p = endPos;
     let v = modId;
     while (v > 0) {
-      tmp[ti] = ('0' + (v % 10)) as u8;
-      ti += 1;
+      p -= 1;
+      buf[p] = ('0' + (v % 10)) as u8;
       v = v / 10;
     }
-    while (ti > 0) {
-      ti -= 1;
-      buf[pos] = tmp[ti];
-      pos += 1;
-    }
+    pos = endPos;
   }
   buf[pos] = '_' as u8;
   pos += 1;

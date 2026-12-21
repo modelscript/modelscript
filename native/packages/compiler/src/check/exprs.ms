@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Expression type checking and builtin call validation.
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchAllocPool, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
@@ -184,8 +184,17 @@ function appendNarrowPath(buf: ByteBuffer, n: AstNode): void {
   }
 }
 
+let gNarrowPathBuf: ByteBuffer? = null;
+
 export function formatNarrowPath(n: AstNode): String {
+  let existing = gNarrowPathBuf;
+  if (existing != null) {
+    existing.clear();
+    appendNarrowPath(existing, n);
+    return existing.toView();
+  }
   let buf = new ByteBuffer(64);
+  gNarrowPathBuf = buf;
   appendNarrowPath(buf, n);
   return buf.toView();
 }
@@ -257,6 +266,7 @@ function hasMethodReceiverParam(fnDecl: AstNode?): bool {
     (p.nameLen == 4 && bytesSliceEqual(p.namePtr, 4, "self" as usize, 4));
 }
 
+@alloc(ManualScratch)
 function makeRefTempName(id: i32): String {
   let buf = alloc(24);
   let b = buf as u8*;
@@ -272,7 +282,8 @@ function makeRefTempName(id: i32): String {
     b[pos] = '0' as u8;
     pos += 1;
   } else {
-    let rev = alloc(12) as u8*;
+    let mark = scratchMark();
+    let rev = scratchAlloc(12) as u8*;
     let rc = 0;
     while (n > 0) {
       rev[rc] = ('0' + (n % 10)) as u8;
@@ -284,6 +295,7 @@ function makeRefTempName(id: i32): String {
       b[pos] = rev[rc];
       pos += 1;
     }
+    scratchReset(mark);
   }
   b[pos] = 0 as u8;
   return String.fromBytes(b, pos as isize);
@@ -330,9 +342,11 @@ function cloneResolvedExpr(node: AstNode?, depth: i32): AstNode? {
   return dst;
 }
 
-function buildMethodName(typePtr: usize, typeLen: i32, methPtr: usize, methLen: i32): usize {
+@alloc(ManualScratch)
+function findMethodByParts(ctx: CheckContext, typePtr: usize, typeLen: i32, methPtr: usize, methLen: i32): usize {
+  let mark = scratchMark();
   let total = typeLen + 1 + methLen;
-  let mPtr = alloc(total + 1);
+  let mPtr = scratchAlloc((total + 1) as usize);
   let mi = 0;
   while (mi < typeLen) {
     (mPtr as u8*)[mi] = (typePtr as u8*)[mi];
@@ -345,7 +359,9 @@ function buildMethodName(typePtr: usize, typeLen: i32, methPtr: usize, methLen: 
     mi += 1;
   }
   (mPtr as u8*)[total] = 0;
-  return mPtr;
+  let fnPtr = ctx.findFunction(mPtr, total);
+  scratchReset(mark);
+  return fnPtr;
 }
 
 export function isFloatLiteralExpr(node: AstNode?): bool {
@@ -375,8 +391,8 @@ function noteDefinedHere(fnNode: AstNode?): void {
       fnNode.fileId,
       fnNode.line,
       fnNode.col,
-      fnNode.endLine,
-      fnNode.endCol,
+      fnNode.getEndLine(),
+      fnNode.getEndCol(),
       String.fromCString("defined here" as usize)
     );
   }
@@ -689,6 +705,7 @@ export extend CheckContext {
     return this.evalConstExprWithSelf(node, false, 0 as i64);
   }
 
+  @alloc(ManualScratch)
   reorderNamedCallArgs(node: AstNode, callee: AstNode, fnInfo: FunctionInfo, savedArgTop: i32, skipRecv: bool): bool {
     let hasNamed = false;
     let scanArg = node.firstChild;
@@ -719,10 +736,11 @@ export extend CheckContext {
       return false;
     }
 
-    let paramNodes = alloc((pCount * 8) as usize) as usize*;
-    let slotNodes = alloc((pCount * 8) as usize) as usize*;
-    let slotTypes = alloc((pCount * 4) as usize) as i32*;
-    let slotFilled = alloc(pCount as usize) as u8*;
+    let scMark = scratchMark();
+    let paramNodes = scratchAlloc((pCount * 8) as usize) as usize*;
+    let slotNodes = scratchAlloc((pCount * 8) as usize) as usize*;
+    let slotTypes = scratchAlloc((pCount * 4) as usize) as i32*;
+    let slotFilled = scratchAlloc(pCount as usize) as u8*;
     let pi = 0;
     pScan = firstParam;
     while (pScan != null && pi < pCount) {
@@ -755,6 +773,7 @@ export extend CheckContext {
           k += 1;
         }
         if (matchIdx < 0 || slotFilled[matchIdx] != 0 || arg.right == null) {
+          scratchReset(scMark);
           checkErrorCode(arg, CheckError.ArityMismatch, 0, 0);
           noteDefinedHere(fnNode);
           return false;
@@ -764,6 +783,7 @@ export extend CheckContext {
         slotFilled[matchIdx] = 1;
       } else {
         if (seenNamed || ai >= pCount) {
+          scratchReset(scMark);
           checkErrorCode(arg, CheckError.ArityMismatch, 0, 0);
           noteDefinedHere(fnNode);
           return false;
@@ -781,12 +801,14 @@ export extend CheckContext {
       if (slotFilled[pi] == 0) {
         let pn = paramNodes[pi] as AstNode;
         if (pn.right == null) {
+          scratchReset(scMark);
           checkErrorCode(callee, CheckError.ArityMismatch, 0, 0);
           noteDefinedHere(fnNode);
           return false;
         }
         let defClone = cloneAstTree(pn.right, 0);
         if (defClone == null) {
+          scratchReset(scMark);
           checkErrorCode(callee, CheckError.ArityMismatch, 0, 0);
           noteDefinedHere(fnNode);
           return false;
@@ -808,6 +830,7 @@ export extend CheckContext {
       this.pushArgType(slotTypes[pi]);
       pi += 1;
     }
+    scratchReset(scMark);
     return true;
   }
 
@@ -978,8 +1001,7 @@ export extend CheckContext {
       if (this.constEvalOk) {
         if (pv == (0 as i64)) {
           let diagNode = newNode(valExpr.kind, valExpr.line, valExpr.col);
-          diagNode.endLine = valExpr.endLine;
-          diagNode.endCol = valExpr.endCol;
+          diagNode.endSpan = valExpr.endSpan;
           diagNode.fileId = valExpr.fileId;
           diagNode.namePtr = nt.namePtr;
           diagNode.nameLen = nt.nameLen;
@@ -1061,6 +1083,7 @@ export extend CheckContext {
     }
   }
 
+  @alloc(ManualScratch)
   pushTypeNarrowedLocal(namePtr: usize, nameLen: i32, targetTy: i32): void {
     if (!isStructId(targetTy)) return;
     let origPtr = this.findLocal(namePtr, nameLen);
@@ -1069,7 +1092,7 @@ export extend CheckContext {
     let uOrig = this.unwrapNewtype(unwrapNullable(orig.typeId));
     if (!isStructId(uOrig)) return;
     if (!this.isSubclassOf(targetTy - TY_STRUCT_BASE, uOrig - TY_STRUCT_BASE)) return;
-    let lPtr = alloc(sizeof(LocalInfo));
+    let lPtr = scratchAllocPool(1, sizeof(LocalInfo)) if this.usePool1 else alloc(sizeof(LocalInfo));
     let l = (lPtr as LocalInfo);
     l.namePtr = orig.namePtr;
     l.nameLen = orig.nameLen;
@@ -1084,6 +1107,7 @@ export extend CheckContext {
     this.firstLocal = lPtr;
   }
 
+  @alloc(ManualScratch)
   pushNarrowedFromCond(cond: AstNode?, targetNotNull: i32): void {
     if (cond == null) return;
     if (targetNotNull != 0 && cond.kind == NodeKind.Binary && cond.op == TK_ANDAND) {
@@ -1103,9 +1127,11 @@ export extend CheckContext {
         return;
       }
     }
-    let outBox = alloc(4) as i32*;
+    let m = scratchMark();
+    let outBox = scratchAlloc(4) as i32*;
     let idNode = extractNullCheck(cond, outBox);
     if (idNode != null && outBox[0] == targetNotNull) {
+      scratchReset(m);
       if (idNode.kind == NodeKind.Ident) {
         this.pushNarrowedLocal(idNode.namePtr, idNode.nameLen);
       } else if (idNode.kind == NodeKind.Member) {
@@ -1114,7 +1140,9 @@ export extend CheckContext {
       return;
     }
     let narrowNode = extractTypeNarrow(cond, outBox);
-    if (narrowNode != null && outBox[0] == targetNotNull && narrowNode.typeNode != null) {
+    let matched = narrowNode != null && outBox[0] == targetNotNull && narrowNode.typeNode != null;
+    scratchReset(m);
+    if (matched && narrowNode != null && narrowNode.typeNode != null) {
       let targetTy = this.resolveTypeNode(narrowNode.typeNode);
       this.pushTypeNarrowedLocal(narrowNode.namePtr, narrowNode.nameLen, targetTy);
     }
@@ -1205,24 +1233,74 @@ export extend CheckContext {
     return TY_BOOL;
   }
 
+  @alloc(ManualScratch)
   findStructMethod(stId: i32, mPtr: usize, mLen: i32): usize {
     let curId = stId;
     let hops = 0;
+    let m = scratchMark();
     while (curId >= 0 && hops < 16) {
       let stPtr = this.findStructById(curId);
       if (stPtr == 0) break;
       let stInfo = (stPtr as StructInfo);
       let fullLen = stInfo.nameLen + 1 + mLen;
-      let buf = alloc(fullLen + 1);
+      let buf = scratchAlloc((fullLen + 1) as usize);
       copyBytes(buf, stInfo.namePtr, stInfo.nameLen);
       (buf as u8*)[stInfo.nameLen] = '_' as u8;
       copyBytes(buf + ((stInfo.nameLen + 1) as usize), mPtr, mLen);
       (buf as u8*)[fullLen] = 0 as u8;
       let fnPtr = this.findFunction(buf, fullLen);
-      if (fnPtr != 0) return fnPtr;
+      if (fnPtr != 0) {
+        scratchReset(m);
+        return fnPtr;
+      }
       curId = stInfo.baseStructId;
       hops += 1;
     }
+    scratchReset(m);
+    return 0;
+  }
+
+  @alloc(ManualScratch)
+  findStructOperatorMethod(stId: i32, mPtr: usize, mLen: i32, rhsTy: i32, rhsNode: AstNode?): usize {
+    let exactPtr = this.findStructMethod(stId, mPtr, mLen);
+    if (exactPtr != 0) return exactPtr;
+    let curId = stId;
+    let hops = 0;
+    let uRhs = this.unwrapNewtype(rhsTy);
+    let m = scratchMark();
+    while (curId >= 0 && hops < 16) {
+      let stPtr = this.findStructById(curId);
+      if (stPtr == 0) break;
+      let stInfo = (stPtr as StructInfo);
+      let prefixLen = stInfo.nameLen + 1 + mLen + 6; // `<Owner>_<op>__ov__`
+      let buf = scratchAlloc((prefixLen + 1) as usize);
+      copyBytes(buf, stInfo.namePtr, stInfo.nameLen);
+      (buf as u8*)[stInfo.nameLen] = '_' as u8;
+      copyBytes(buf + ((stInfo.nameLen + 1) as usize), mPtr, mLen);
+      copyBytes(buf + ((stInfo.nameLen + 1 + mLen) as usize), "__ov__" as usize, 6);
+      (buf as u8*)[prefixLen] = 0 as u8;
+      let fPtr = this.firstFn;
+      while (fPtr != 0) {
+        let fi = fPtr as FunctionInfo;
+        if (
+          fi.paramCount == 2 &&
+          fi.paramTypesPtr != 0 &&
+          fi.nameLen > prefixLen &&
+          bytesSliceEqual(fi.namePtr, prefixLen, buf, prefixLen)
+        ) {
+          let p1Ty = (fi.paramTypesPtr as i32*)[1];
+          let uP1 = this.unwrapNewtype(p1Ty);
+          if (uP1 == uRhs || (rhsNode != null && this.isCompatibleWithExpr(p1Ty, rhsTy, rhsNode))) {
+            scratchReset(m);
+            return fPtr;
+          }
+        }
+        fPtr = fi.next;
+      }
+      curId = stInfo.baseStructId;
+      hops += 1;
+    }
+    scratchReset(m);
     return 0;
   }
 
@@ -1422,7 +1500,7 @@ export extend CheckContext {
         case TK_PERCENT: { mPtr = "rem" as usize; break; }
         default: break;
       }
-      let opFnPtr = this.findStructMethod(ult - TY_STRUCT_BASE, mPtr, 3);
+      let opFnPtr = this.findStructOperatorMethod(ult - TY_STRUCT_BASE, mPtr, 3, rt, node.right);
       if (opFnPtr != 0) {
         let fnInfo = (opFnPtr as FunctionInfo);
         let lhsNode = node.left;
@@ -1459,7 +1537,7 @@ export extend CheckContext {
     }
     // `Ord` comparison operators (`<`, `<=`, `>`, `>=`) -> `lhs.compare(rhs) <op> 0`
     if (isStructId(ult) && (op == TK_LT || op == TK_LTE || op == TK_GT || op == TK_GTE)) {
-      let cmpFnPtr = this.findStructMethod(ult - TY_STRUCT_BASE, "compare" as usize, 7);
+      let cmpFnPtr = this.findStructOperatorMethod(ult - TY_STRUCT_BASE, "compare" as usize, 7, rt, node.right);
       if (cmpFnPtr != 0) {
         let fnInfo = (cmpFnPtr as FunctionInfo);
         let lhsNode = node.left;
@@ -1520,7 +1598,7 @@ export extend CheckContext {
       }
     }
     if (isEqStruct) {
-      let eqFnPtr = this.findStructMethod(ult - TY_STRUCT_BASE, "equals" as usize, 6);
+      let eqFnPtr = this.findStructOperatorMethod(ult - TY_STRUCT_BASE, "equals" as usize, 6, rt, node.right);
       if (eqFnPtr != 0) {
         let fnInfo = (eqFnPtr as FunctionInfo);
         let lhsNode = node.left;
@@ -1757,6 +1835,7 @@ export extend CheckContext {
     return opTy;
   }
 
+  @alloc(ManualScratch)
   checkExprTernary(node: AstNode): i32 {
     let k = node.kind;
     let condNode = node.left;
@@ -1787,13 +1866,14 @@ export extend CheckContext {
       nSnap += 1;
       curLoc = (curLoc as LocalInfo).next;
     }
+    let snapMark = scratchMark();
     let snapPtrs = 0 as usize*;
     let snapConsumed = 0 as i32*;
     let thenConsumed = 0 as i32*;
     if (nSnap > 0) {
-      snapPtrs = alloc(nSnap * (sizeof(usize) as i32)) as usize*;
-      snapConsumed = alloc(nSnap * 4) as i32*;
-      thenConsumed = alloc(nSnap * 4) as i32*;
+      snapPtrs = scratchAlloc((nSnap as usize) * sizeof(usize)) as usize*;
+      snapConsumed = scratchAlloc((nSnap as usize) * 4) as i32*;
+      thenConsumed = scratchAlloc((nSnap as usize) * 4) as i32*;
       let si = 0;
       curLoc = this.firstLocal;
       while (curLoc != 0 && si < nSnap) {
@@ -1840,6 +1920,7 @@ export extend CheckContext {
         }
       }
     }
+    scratchReset(snapMark);
 
     if (tt == TY_ERROR || et == TY_ERROR) {
       node.resolvedType = TY_ERROR;
@@ -2117,6 +2198,7 @@ export extend CheckContext {
     return lt;
   }
 
+  @alloc(ManualScratch)
   checkExprMember(node: AstNode): i32 {
     let k = node.kind;
     let lNode = node.left;
@@ -2124,8 +2206,9 @@ export extend CheckContext {
     if (lNode != null && lNode.kind == NodeKind.Ident) {
       let idNode = lNode;
       if (this.findLocal(idNode.namePtr, idNode.nameLen) == 0 && this.findGlobal(idNode.namePtr, idNode.nameLen) == 0) {
+        let scMark = scratchMark();
         let qLen = idNode.nameLen + 1 + node.nameLen;
-        let qPtr = alloc(qLen + 1);
+        let qPtr = scratchAlloc((qLen + 1) as usize);
         let qi = 0;
         while (qi < idNode.nameLen) {
           (qPtr as u8*)[qi] = (idNode.namePtr as u8*)[qi];
@@ -2139,11 +2222,12 @@ export extend CheckContext {
         }
         (qPtr as u8*)[qLen] = 0;
         let gPtr = this.findGlobal(qPtr, qLen);
+        scratchReset(scMark);
         if (gPtr != 0) {
           let g = (gPtr as GlobalInfo);
           node.kind = NodeKind.Ident;
-          node.namePtr = qPtr;
-          node.nameLen = qLen;
+          node.namePtr = g.namePtr;
+          node.nameLen = g.nameLen;
           node.left = null;
           node.resolvedIdx = -(g.globalIdx + 1);
           node.resolvedType = this.unwrapPhysicalType(g.typeId);
@@ -2977,7 +3061,7 @@ export extend CheckContext {
       if (valNode != null && unitNode != null && unitNode.kind == NodeKind.Str) {
         let numVal: f64 = 0.0;
         if (valNode.kind == NodeKind.Float) {
-          numVal = valNode.floatVal;
+          numVal = valNode.getFloatVal();
         } else if (valNode.kind == NodeKind.Int) {
           let iv64 = valNode.intVal64 if (valNode.intVal64 as i32) == valNode.intVal else (valNode.intVal as i64);
           numVal = iv64 as f64;
@@ -2996,7 +3080,7 @@ export extend CheckContext {
         let unitTy = makeUnitType(TY_F64, dim);
         if (!this.inSymBlock && this.writeEmitMeta) {
           node.kind = NodeKind.Float;
-          node.floatVal = numVal * scale + offset;
+          node.setFloatVal(numVal * scale + offset);
           node.left = null;
           node.firstChild = null;
           node.resolvedIdx = 0;
@@ -3123,9 +3207,7 @@ export extend CheckContext {
           node.resolvedType = TY_VOID;
           return TY_VOID;
         }
-        let total = lhs.nameLen + 1 + callee.nameLen;
-        let mPtr = buildMethodName(lhs.namePtr, lhs.nameLen, callee.namePtr, callee.nameLen);
-        let fnPtr = this.findFunction(mPtr, total);
+        let fnPtr = findMethodByParts(this, lhs.namePtr, lhs.nameLen, callee.namePtr, callee.nameLen);
         if (fnPtr == 0) {
           let lhsStPtr = this.findStruct(lhs.namePtr, lhs.nameLen);
           if (lhsStPtr != 0) {
@@ -3135,9 +3217,7 @@ export extend CheckContext {
               let bStPtr = this.findStructById(curId);
               if (bStPtr == 0) break;
               let bSt = (bStPtr as StructInfo);
-              total = bSt.nameLen + 1 + callee.nameLen;
-              mPtr = buildMethodName(bSt.namePtr, bSt.nameLen, callee.namePtr, callee.nameLen);
-              fnPtr = this.findFunction(mPtr, total);
+              fnPtr = findMethodByParts(this, bSt.namePtr, bSt.nameLen, callee.namePtr, callee.nameLen);
               if (fnPtr != 0) break;
               curId = bSt.baseStructId;
               steps += 1;
@@ -3155,8 +3235,8 @@ export extend CheckContext {
           }
           if (this.writeEmitMeta) {
             callee.kind = NodeKind.Ident;
-            callee.namePtr = mPtr;
-            callee.nameLen = total;
+            callee.namePtr = fnInfo.namePtr;
+            callee.nameLen = fnInfo.nameLen;
             callee.left = null;
           }
           if (!this.inSymBlock) this.invalidateAllNarrowedPaths();
@@ -3187,9 +3267,7 @@ export extend CheckContext {
           let stPtr = this.findStructById(curStId);
           if (stPtr == 0) break;
           let st = (stPtr as StructInfo);
-          let total = st.nameLen + 1 + callee.nameLen;
-          let mPtr = buildMethodName(st.namePtr, st.nameLen, callee.namePtr, callee.nameLen);
-          let fnPtr = this.findFunction(mPtr, total);
+          let fnPtr = findMethodByParts(this, st.namePtr, st.nameLen, callee.namePtr, callee.nameLen);
           if (fnPtr != 0) {
             let fnInfo = (fnPtr as FunctionInfo);
             let hasRecv = hasMethodReceiverParam(fnInfo.nodePtr);
@@ -3209,8 +3287,8 @@ export extend CheckContext {
                 }
               }
               callee.kind = NodeKind.Ident;
-              callee.namePtr = mPtr;
-              callee.nameLen = total;
+              callee.namePtr = fnInfo.namePtr;
+              callee.nameLen = fnInfo.nameLen;
               callee.left = null;
             }
             if (!this.inSymBlock) this.invalidateAllNarrowedPaths();
@@ -3235,9 +3313,7 @@ export extend CheckContext {
         else if (recvTy == TY_F64) { recvNamePtr = "f64" as usize; recvNameLen = 3; }
         else if (recvTy == TY_BOOL) { recvNamePtr = "bool" as usize; recvNameLen = 4; }
         if (recvNamePtr != 0) {
-          let total = recvNameLen + 1 + callee.nameLen;
-          let mPtr = buildMethodName(recvNamePtr, recvNameLen, callee.namePtr, callee.nameLen);
-          let fnPtr = this.findFunction(mPtr, total);
+          let fnPtr = findMethodByParts(this, recvNamePtr, recvNameLen, callee.namePtr, callee.nameLen);
           if (fnPtr != 0) {
             let fnInfo = (fnPtr as FunctionInfo);
             let hasRecv = hasMethodReceiverParam(fnInfo.nodePtr);
@@ -3257,8 +3333,8 @@ export extend CheckContext {
                 }
               }
               callee.kind = NodeKind.Ident;
-              callee.namePtr = mPtr;
-              callee.nameLen = total;
+              callee.namePtr = fnInfo.namePtr;
+              callee.nameLen = fnInfo.nameLen;
               callee.left = null;
             }
             if (!this.inSymBlock) this.invalidateAllNarrowedPaths();

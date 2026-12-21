@@ -956,8 +956,7 @@ class InlinePass {
         src.line,
         src.col
       );
-      id.endLine = src.endLine;
-      id.endCol = src.endCol;
+      id.endSpan = src.endSpan;
       id.fileId = src.fileId;
       return id;
     }
@@ -1178,8 +1177,7 @@ class InlinePass {
 
   private makeTernaryNode(cond: AstNode, thenExpr: AstNode, elseExpr: AstNode, src: AstNode): AstNode {
     let tn = newNode(NodeKind.Ternary, src.line, src.col);
-    tn.endLine = src.endLine;
-    tn.endCol = src.endCol;
+    tn.endSpan = src.endSpan;
     tn.fileId = src.fileId;
     tn.left = cond;
     tn.right = thenExpr;
@@ -1230,8 +1228,7 @@ class InlinePass {
       return this.lowerFallthroughIf(head, firstNext, bindings);
     }
     let blk = makeBlock(head.line, head.col);
-    blk.endLine = head.endLine;
-    blk.endCol = head.endCol;
+    blk.endSpan = head.endSpan;
     blk.fileId = head.fileId;
     let curBindings = bindings;
     let cur: AstNode? = head;

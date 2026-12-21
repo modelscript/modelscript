@@ -175,7 +175,7 @@ function adEmitCloneInst(
   let ty = primalFn.instTy[ii];
   let ex = primalFn.instExtra[ii];
   let imm = primalFn.instImm64[ii];
-  let locId = primalFn.instLocId[ii];
+  let locId = primalFn.getInstLocId(ii);
   let ac = primalFn.instArgCount[ii] as i32;
   let as0 = primalFn.instArgStart[ii];
   for (let ai = 0; ai < ac; ai += 1) {

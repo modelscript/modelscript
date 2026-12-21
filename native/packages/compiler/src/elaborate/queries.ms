@@ -362,7 +362,7 @@ export extend Elaborator {
       prevIsF64 = curIsF64;
       s = s.outer;
     }
-    this.localHead = savedLoc;
+    this.releaseElabLocalsTo(savedLoc);
 
     let isF64 = prevIsF64;
     let elemSz = 8 if isF64 else 4;

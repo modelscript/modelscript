@@ -1228,7 +1228,7 @@ class C23MirWriter {
     let imm = fn.instImm64[ii];
     let isVol = instIsVolatile(fn.instFlags[ii] as i32);
 
-    this.emitDebugLine(fn.instLocId[ii]);
+    this.emitDebugLine(fn.getInstLocId(ii));
 
     switch (op) {
       case MIR_OP_NOP:

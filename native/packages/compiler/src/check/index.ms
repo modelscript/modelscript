@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Statement, CFG/dominator, declaration, and whole-program type checking.
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
-import { alloc } from "@modelscript/std/mem/arena";
+import {
+  alloc,
+  scratchAlloc,
+  scratchAllocPool,
+  scratchMark,
+  scratchMarkPool,
+  scratchReset,
+  scratchResetPool,
+} from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import {
@@ -102,25 +110,43 @@ function hasMethodInBuckets(buckets: usize*, namePtr: usize, nameLen: i32): bool
   return false;
 }
 
+@alloc(ManualScratch)
 function checkAbstractMethodOverrides(prog: AstNode): void {
-  let clsBuckets = alloc(256 * 8) as usize*;
-  let methodBuckets = alloc(256 * 8) as usize*;
+  let scMark = scratchMark();
+  let clsBuckets = scratchAlloc(256 * 8) as usize*;
+  let methodBuckets = scratchAlloc(256 * 8) as usize*;
+  for (let bi = 0; bi < 256; bi += 1) {
+    clsBuckets[bi] = 0;
+    methodBuckets[bi] = 0;
+  }
   let absHead: usize = 0;
 
   let scan = prog.firstChild;
   while (scan != null) {
     if (scan.kind == NodeKind.Class && scan.nameLen > 0) {
       let b = fnvHash256(scan.namePtr, scan.nameLen);
-      let e = ClsMapEntry { namePtr: scan.namePtr, nameLen: scan.nameLen, node: scan, next: clsBuckets[b] };
-      clsBuckets[b] = e as usize;
+      let ePtr = scratchAlloc(sizeof(ClsMapEntry));
+      let e = ePtr as ClsMapEntry;
+      e.namePtr = scan.namePtr;
+      e.nameLen = scan.nameLen;
+      e.node = scan;
+      e.next = clsBuckets[b];
+      clsBuckets[b] = ePtr;
     } else if (scan.kind == NodeKind.Fn && scan.extLen > 0 && scan.nameLen > 0) {
       if ((scan.op & DECL_FLAG_ABSTRACT) != 0) {
-        let a = AbsFnItem { node: scan, next: absHead };
-        absHead = a as usize;
+        let aPtr = scratchAlloc(sizeof(AbsFnItem));
+        let a = aPtr as AbsFnItem;
+        a.node = scan;
+        a.next = absHead;
+        absHead = aPtr;
       } else {
         let mb = fnvHash256(scan.namePtr, scan.nameLen);
-        let me = MethodSetEntry { namePtr: scan.namePtr, nameLen: scan.nameLen, next: methodBuckets[mb] };
-        methodBuckets[mb] = me as usize;
+        let mePtr = scratchAlloc(sizeof(MethodSetEntry));
+        let me = mePtr as MethodSetEntry;
+        me.namePtr = scan.namePtr;
+        me.nameLen = scan.nameLen;
+        me.next = methodBuckets[mb];
+        methodBuckets[mb] = mePtr;
       }
     }
     scan = scan.next;
@@ -146,10 +172,12 @@ function checkAbstractMethodOverrides(prog: AstNode): void {
     cycCur = cycCur.next;
   }
 
-  if (absHead == 0) return;
+  if (absHead == 0) {
+    scratchReset(scMark);
+    return;
+  }
 
   let sub = prog.firstChild;
-  let keyBuf = new ByteBuffer(128);
   while (sub != null) {
     if (sub.kind == NodeKind.Class && (sub.op & DECL_FLAG_ABSTRACT) == 0 && sub.right != null) {
       let baseRef: AstNode? = sub.right;
@@ -168,11 +196,16 @@ function checkAbstractMethodOverrides(prog: AstNode): void {
               let wHops = 0;
               while (walkCls != null && wHops < 16 && !implFound) {
                 let wName = walkCls.nameView();
-                keyBuf.clear();
-                keyBuf.writeView(wName);
-                keyBuf.writeByte('_' as u8);
-                keyBuf.writeView(mName);
-                if (hasMethodInBuckets(methodBuckets, keyBuf.data as usize, keyBuf.len as i32)) {
+                let kMark = scratchMark();
+                let kLen = (wName.len as i32) + 1 + (mName.len as i32);
+                let kPtr = scratchAlloc((kLen + 1) as usize);
+                copyBytes(kPtr, wName.data as usize, wName.len as usize);
+                (kPtr as u8*)[wName.len] = '_' as u8;
+                copyBytes(kPtr + ((wName.len + 1) as usize), mName.data as usize, mName.len as usize);
+                (kPtr as u8*)[kLen] = 0u8;
+                let hasMeth = hasMethodInBuckets(methodBuckets, kPtr, kLen);
+                scratchReset(kMark);
+                if (hasMeth) {
                   implFound = true;
                   break;
                 }
@@ -196,6 +229,7 @@ function checkAbstractMethodOverrides(prog: AstNode): void {
     }
     sub = sub.next;
   }
+  scratchReset(scMark);
 }
 
 function isTaggedVariantFieldNameRaw(ptr: usize, len: i32): bool {
@@ -271,9 +305,11 @@ function checkRecursiveValueStructDfs(
   return false;
 }
 
+@alloc(ManualScratch)
 function checkRecursiveValueStructs(ctx: CheckContext, prog: AstNode): void {
   if (ctx.structCount <= 0) return;
-  let visited = alloc(ctx.structCount as usize) as u8*;
+  let scMark = scratchMark();
+  let visited = scratchAlloc(ctx.structCount as usize) as u8*;
   let decl = prog.firstChild;
   while (decl != null) {
     if (decl.kind == NodeKind.Struct && decl.nameLen > 0) {
@@ -290,6 +326,7 @@ function checkRecursiveValueStructs(ctx: CheckContext, prog: AstNode): void {
     }
     decl = decl.next;
   }
+  scratchReset(scMark);
 }
 
 function checkConstraintNoAssign(node: AstNode?): void {
@@ -375,6 +412,7 @@ export extend CheckContext {
     return 0;
   }
 
+  @alloc(ManualScratch)
   collectLabels(stmt: AstNode?): void {
     if (stmt == null) return;
     let node = stmt;
@@ -385,7 +423,7 @@ export extend CheckContext {
         cur = cur.next;
       }
     } else if (node.kind == NodeKind.Label) {
-      let lPtr = alloc(sizeof(LabelInfo));
+      let lPtr = scratchAllocPool(1, sizeof(LabelInfo)) if this.usePool1 else alloc(sizeof(LabelInfo));
       let l = (lPtr as LabelInfo);
       l.namePtr = node.namePtr;
       l.nameLen = node.nameLen;
@@ -407,12 +445,13 @@ export extend CheckContext {
     }
   }
 
+  @alloc(ManualScratch)
   computeDominators(body: AstNode?): void {
     if (this.labelCount <= 0 || body == null) return;
     let n = this.labelCount;
     let w = (n + 31) >> 5;
-    let preds = alloc(n * w * 4);
-    let dom = alloc(n * w * 4);
+    let preds = scratchAllocPool(1, (n * w * 4) as usize) if this.usePool1 else alloc((n * w * 4) as usize);
+    let dom = scratchAllocPool(1, (n * w * 4) as usize) if this.usePool1 else alloc((n * w * 4) as usize);
 
     // Build CFG predecessor bitsets
     let curBlk = 0;
@@ -451,7 +490,7 @@ export extend CheckContext {
       b += 1;
     }
 
-    let tmp = alloc(w * 4);
+    let tmp = scratchAllocPool(1, (w * 4) as usize) if this.usePool1 else alloc((w * 4) as usize);
     let changed = true;
     while (changed) {
       changed = false;
@@ -573,6 +612,7 @@ export extend CheckContext {
     }
   }
 
+  @alloc(ManualScratch)
   snapshotUnconsumedLocals(outCount: i32*): usize* {
     outCount[0] = 0;
     if (this.writeEmitMeta) return 0 as usize*;
@@ -584,7 +624,7 @@ export extend CheckContext {
       cur = l.next;
     }
     if (nSnap <= 0) return 0 as usize*;
-    let snapPtrs = alloc(nSnap * (sizeof(usize) as i32)) as usize*;
+    let snapPtrs = scratchAlloc((nSnap as usize) * sizeof(usize)) as usize*;
     let si = 0;
     cur = this.firstLocal;
     while (cur != 0 && si < nSnap) {
@@ -613,8 +653,7 @@ export extend CheckContext {
       let l = (snapPtrs[i] as LocalInfo);
       if (l.consumed != 0) {
         let diagNode = newNode(loopNode.kind, loopNode.line, loopNode.col);
-        diagNode.endLine = loopNode.endLine;
-        diagNode.endCol = loopNode.endCol;
+        diagNode.endSpan = loopNode.endSpan;
         diagNode.fileId = loopNode.fileId;
         diagNode.namePtr = l.namePtr;
         diagNode.nameLen = l.nameLen;
@@ -623,6 +662,7 @@ export extend CheckContext {
     }
   }
 
+  @alloc(ManualScratch)
   checkStmt(stmt: AstNode?): void {
     if (stmt == null) return;
     let node = stmt;
@@ -773,6 +813,7 @@ export extend CheckContext {
         } else if (gWarnStrict && condNode != null && condTy != TY_ERROR && condTy != TY_BOOL) {
           diagWarnAtFileId(condNode.fileId, condNode.line, condNode.col, "condition should have type 'bool'");
         }
+        let snapMark = scratchMark();
         let nSnap = 0;
         let curLoc = this.firstLocal;
         while (curLoc != 0) {
@@ -785,9 +826,9 @@ export extend CheckContext {
         let snapConsumed = 0 as i32*;
         let thenConsumed = 0 as i32*;
         if (nSnap > 0) {
-          snapPtrs = alloc(nSnap * (sizeof(usize) as i32)) as usize*;
-          snapTys = alloc(nSnap * 4) as i32*;
-          snapConsumed = alloc(nSnap * 4) as i32*;
+          snapPtrs = scratchAlloc(nSnap * (sizeof(usize) as i32)) as usize*;
+          snapTys = scratchAlloc(nSnap * 4) as i32*;
+          snapConsumed = scratchAlloc(nSnap * 4) as i32*;
           let si = 0;
           curLoc = this.firstLocal;
           while (curLoc != 0 && si < nSnap) {
@@ -811,8 +852,8 @@ export extend CheckContext {
         let snapNpActives = 0 as i32*;
         let thenNpActives = 0 as i32*;
         if (nNpSnap > 0) {
-          snapNpPtrs = alloc(nNpSnap * (sizeof(usize) as i32)) as usize*;
-          snapNpActives = alloc(nNpSnap * 4) as i32*;
+          snapNpPtrs = scratchAlloc(nNpSnap * (sizeof(usize) as i32)) as usize*;
+          snapNpActives = scratchAlloc(nNpSnap * 4) as i32*;
           let nsi = 0;
           curNp = this.firstNarrowPath;
           while (curNp != 0 && nsi < nNpSnap) {
@@ -834,8 +875,8 @@ export extend CheckContext {
         let thenFalls = !(stmtAlwaysReturns(node.right) || stmtAlwaysExitsLoop(node.right));
         if (nSnap > 0) {
           if (thenFalls) {
-            thenTys = alloc(nSnap * 4) as i32*;
-            thenConsumed = alloc(nSnap * 4) as i32*;
+            thenTys = scratchAlloc(nSnap * 4) as i32*;
+            thenConsumed = scratchAlloc(nSnap * 4) as i32*;
           }
           for (let k2 = 0; k2 < nSnap; k2++) {
             let lp = (snapPtrs[k2] as LocalInfo);
@@ -848,7 +889,7 @@ export extend CheckContext {
           }
         }
         if (nNpSnap > 0) {
-          if (thenFalls) thenNpActives = alloc(nNpSnap * 4) as i32*;
+          if (thenFalls) thenNpActives = scratchAlloc(nNpSnap * 4) as i32*;
           for (let k2 = 0; k2 < nNpSnap; k2++) {
             let np = (snapNpPtrs[k2] as NarrowPathEntry);
             if (thenFalls) thenNpActives[k2] = np.active;
@@ -905,6 +946,7 @@ export extend CheckContext {
             }
           }
         }
+        scratchReset(snapMark);
 
         if (stmtAlwaysReturns(node.right) || stmtAlwaysExitsLoop(node.right)) {
           this.pushNarrowedFromCond(condNode, 0);
@@ -914,7 +956,8 @@ export extend CheckContext {
         return;
       }
       case NodeKind.While: {
-        let consSnapCountBox = alloc(4) as i32*;
+        let loopMark = scratchMark();
+        let consSnapCountBox = scratchAlloc(4) as i32*;
         consSnapCountBox[0] = 0;
         let consSnapPtrs = this.snapshotUnconsumedLocals(consSnapCountBox) if node.op == 0 else (0 as usize*);
         let condNode = node.left;
@@ -937,12 +980,14 @@ export extend CheckContext {
         if (consSnapCountBox[0] > 0 && !(stmtAlwaysReturns(node.right) || stmtAlwaysBreaksOrReturns(node.right))) {
           this.checkLoopConsumedLocals(node, consSnapPtrs, consSnapCountBox[0]);
         }
+        scratchReset(loopMark);
         return;
       }
       case NodeKind.For: {
         this.scopeDepth += 1;
         if (node.extra != null) this.checkStmt(node.extra);
-        let consSnapCountBox = alloc(4) as i32*;
+        let loopMark = scratchMark();
+        let consSnapCountBox = scratchAlloc(4) as i32*;
         let consSnapPtrs = this.snapshotUnconsumedLocals(consSnapCountBox);
         let condNode = node.left;
         if (condNode != null) {
@@ -969,6 +1014,7 @@ export extend CheckContext {
         if (consSnapCountBox[0] > 0 && !(stmtAlwaysReturns(node.firstChild) || stmtAlwaysBreaksOrReturns(node.firstChild))) {
           this.checkLoopConsumedLocals(node, consSnapPtrs, consSnapCountBox[0]);
         }
+        scratchReset(loopMark);
         if (gWarnStrict && !this.writeEmitMeta) {
           let curPc = this.firstLocal;
           while (curPc != 0) {
@@ -1732,15 +1778,21 @@ function fieldHasDefaultInit(ctx: CheckContext, stPtr: usize, namePtr: usize, na
   return false;
 }
 
+@alloc(ManualScratch)
 function checkConstructorDefiniteInit(ctx: CheckContext, decl: AstNode, ownStPtr: usize): void {
   let ownSt = (ownStPtr as StructInfo);
   if (ownSt.nameLen >= 2 && (ownSt.namePtr as u8*)[0] == ('_' as u8) && (ownSt.namePtr as u8*)[1] == ('_' as u8)) {
     return;
   }
-  let escapesBox = alloc(4) as i32*;
+  let escMark = scratchMark();
+  let escapesBox = scratchAlloc(4) as i32*;
   escapesBox[0] = 0;
   let assigned = collectCtorAssigned(decl.right, null, escapesBox, 0);
-  if (escapesBox[0] != 0) return;
+  if (escapesBox[0] != 0) {
+    scratchReset(escMark);
+    return;
+  }
+  scratchReset(escMark);
   let fPtr = ownSt.firstField;
   while (fPtr != 0) {
     let f = (fPtr as FieldInfo);
@@ -1780,6 +1832,7 @@ export function checkProgramWithSkip(prog: AstNode, skipMaskPtr: usize, skipMask
   return checkProgramInternal(prog, skipMaskPtr, skipMaskLen, true);
 }
 
+@alloc(ManualScratch)
 function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i32, writeEmitMeta: bool): CheckContext {
   diagReset();
   setAccumulateErrors(1);
@@ -2152,12 +2205,14 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
                     if (baseStPtr == 0) break;
                     let baseSt = baseStPtr as StructInfo;
                     let candLen = baseSt.nameLen + 1 + mLen;
-                    let candBuf = alloc((candLen + 1) as usize);
+                    let candMark = scratchMark();
+                    let candBuf = scratchAlloc((candLen + 1) as usize);
                     copyBytes(candBuf, baseSt.namePtr, baseSt.nameLen as usize);
                     (candBuf as u8*)[baseSt.nameLen] = '_' as u8;
                     copyBytes(candBuf + ((baseSt.nameLen + 1) as usize), mPtr, mLen as usize);
                     (candBuf as u8*)[candLen] = 0 as u8;
                     let baseFnPtr = ctx.findFunction(candBuf, candLen);
+                    scratchReset(candMark);
                     if (baseFnPtr != 0) {
                       let baseFi = baseFnPtr as FunctionInfo;
                       let baseNode = baseFi.nodePtr;
@@ -2219,19 +2274,21 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
               matchedBaseNode.fileId,
               matchedBaseNode.line,
               matchedBaseNode.col,
-              matchedBaseNode.endLine,
-              matchedBaseNode.endCol,
+              matchedBaseNode.getEndLine(),
+              matchedBaseNode.getEndCol(),
               String.fromCString("defined here" as usize)
             );
           }
         }
       }
+      let fnPool1Mark = scratchMarkPool(1);
+      ctx.usePool1 = true;
       ctx.curOwnerStructId = (fnInfoPtr as FunctionInfo).ownerStructId if fnInfoPtr != 0 else -1;
       ctx.firstLocal = 0;
       ctx.firstNarrowPath = 0;
       ctx.localCount = 0;
-      ctx.localTypesCap = 256;
-      ctx.localTypesPtr = alloc(1024);
+      ctx.localTypesCap = 0;
+      ctx.localTypesPtr = 0;
       ctx.scopeDepth = 0;
       ctx.loopDepth = 0;
       gLoopLabelTop = null;
@@ -2319,9 +2376,14 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       if (writeEmitMeta) {
         // Store total local count (params + body locals) in decl.intVal and labelCount in decl.extLen
         decl.intVal = ctx.localCount;
-        decl.extPtr = ctx.localTypesPtr;
         decl.extLen = ctx.labelCount;
       }
+      ctx.firstLocal = 0;
+      ctx.firstNarrowPath = 0;
+      ctx.firstLabel = 0;
+      ctx.domPtr = 0;
+      ctx.usePool1 = false;
+      scratchResetPool(1, fnPool1Mark);
     }
     decl = decl.next;
   }

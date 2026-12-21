@@ -2,7 +2,7 @@
 // Safety & TCB Audit Report (`msc --audit-safety`).
 // Summarizes statically proved proof certificates, remaining runtime contract checks,
 // trusted FFI (`@external` / `declare`) declarations, `mmio` hardware blocks, and raw pointer casts.
-import { print } from "@modelscript/std/io";
+import { print } from "@modelscript/std/sys/bootstrap/io";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { AstNode, DECL_FLAG_DECLARE, NodeKind } from "../ir/ast";

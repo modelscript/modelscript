@@ -100,7 +100,7 @@ class LintPass {
         if (decl.intVal == 2) {
           // Namespace import: `import * as ns from "..."`
           if (decl.extLen > 0) {
-            this.addImport(decl.fileId, decl.extView(), decl.line, decl.col, decl.endLine, decl.endCol);
+            this.addImport(decl.fileId, decl.extView(), decl.line, decl.col, decl.getEndLine(), decl.getEndCol());
           }
         } else {
           // Named import: `import { a, b as c } from "..."`
@@ -109,7 +109,7 @@ class LintPass {
             if (spec.kind == NodeKind.Prop) {
               let localName = spec.nameView() if spec.nameLen > 0 else spec.extView();
               let src = spec if spec.fileId > 0 else decl;
-              this.addImport(decl.fileId, localName, src.line, src.col, src.endLine, src.endCol);
+              this.addImport(decl.fileId, localName, src.line, src.col, src.getEndLine(), src.getEndCol());
             }
             spec = spec.next;
           }
@@ -235,7 +235,7 @@ class LintPass {
     while (cur != null) {
       if (cur.blockDepth < this.blockDepth && cur.name.equals(name)) {
         let msg = `local variable '${name}' shadows an outer binding`;
-        this.emitWarn(fid, node.line, node.col, node.endLine, node.endCol, msg);
+        this.emitWarn(fid, node.line, node.col, node.getEndLine(), node.getEndCol(), msg);
         break;
       }
       cur = cur.prev;
@@ -248,8 +248,8 @@ class LintPass {
       fileId: fid,
       line: node.line,
       col: node.col,
-      endLine: node.endLine,
-      endCol: node.endCol,
+      endLine: node.getEndLine(),
+      endCol: node.getEndCol(),
       prev: this.localsHead,
     };
     this.localsHead = entry;
@@ -329,7 +329,7 @@ class LintPass {
         while (arm != null) {
           let armFid = arm.fileId if arm.fileId > 0 else fid;
           if (seenWildcard) {
-            this.emitWarn(armFid, arm.line, arm.col, arm.endLine, arm.endCol, "unreachable switch arm");
+            this.emitWarn(armFid, arm.line, arm.col, arm.getEndLine(), arm.getEndCol(), "unreachable switch arm");
           } else if (arm.op == 2 && arm.extra == null) {
             seenWildcard = true;
           }

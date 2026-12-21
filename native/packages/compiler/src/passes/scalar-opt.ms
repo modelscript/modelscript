@@ -32,7 +32,7 @@ import {
   makeTypeView,
   newNode,
 } from "../ir/ast";
-import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
+import { findConcreteDecl, findConcreteMethodDecl, inferExprTypeNodeRef } from "./monomorph";
 
 class ScalarOptSpec {
   scalarName: String;
@@ -168,13 +168,13 @@ function makeTypedZero(prog: AstNode, scalarTy: AstNode, line: i32, col: i32): A
   }
   if (name.equals(String.fromCString("f64" as usize))) {
     let fn64 = newNode(NodeKind.Float, line, col);
-    fn64.floatVal = 0.0;
+    fn64.setFloatVal(0.0);
     fn64.op = 0;
     return fn64;
   }
   if (name.equals(String.fromCString("f32" as usize))) {
     let fn32 = newNode(NodeKind.Float, line, col);
-    fn32.floatVal = 0.0;
+    fn32.setFloatVal(0.0);
     fn32.op = 1;
     return fn32;
   }
@@ -187,12 +187,12 @@ function makeTypedZero(prog: AstNode, scalarTy: AstNode, line: i32, col: i32): A
     innerZero = makeBool(0, line, col);
   } else if (prim.equals(String.fromCString("f64" as usize))) {
     let z64 = newNode(NodeKind.Float, line, col);
-    z64.floatVal = 0.0;
+    z64.setFloatVal(0.0);
     z64.op = 0;
     innerZero = z64;
   } else if (prim.equals(String.fromCString("f32" as usize))) {
     let z32 = newNode(NodeKind.Float, line, col);
-    z32.floatVal = 0.0;
+    z32.setFloatVal(0.0);
     z32.op = 1;
     innerZero = z32;
   }
@@ -412,13 +412,13 @@ class ScalarOptPass {
     if (expr.kind == NodeKind.Ident && this.findNarrowed(expr.nameView()) != null) {
       return null;
     }
-    let ty = inferExprTypeNode(this.prog, this.curFn, expr, 0);
+    let ty = inferExprTypeNodeRef(this.prog, this.curFn, expr, 0);
     return this.specForTypeNode(ty);
   }
 
   private inferRawOptSpecOfIdent(ident: AstNode): ScalarOptSpec? {
     if (ident.kind != NodeKind.Ident) return null;
-    let ty = inferExprTypeNode(this.prog, this.curFn, ident, 0);
+    let ty = inferExprTypeNodeRef(this.prog, this.curFn, ident, 0);
     return this.specForTypeNode(ty);
   }
 
@@ -597,7 +597,7 @@ class ScalarOptPass {
       return makeOptRecordLit(this.prog, spec, false, null, expr.line, expr.col);
     }
     if (isOptStructRecordLit(expr, spec.structName)) return expr;
-    let ty = inferExprTypeNode(this.prog, this.curFn, expr, 0);
+    let ty = inferExprTypeNodeRef(this.prog, this.curFn, expr, 0);
     if (ty != null && ty.kind == NodeKind.TypeNamed && ty.firstChild == null && ty.hasName(spec.structName)) {
       return expr;
     }
@@ -613,28 +613,15 @@ class ScalarOptPass {
     if (callee.kind == NodeKind.Member && callee.left != null) {
       let base = callee.left;
       if (base.kind == NodeKind.Ident) {
-        let sName = base.nameView();
-        let mName = callee.nameView();
-        let b = new ByteBuffer(sName.len + mName.len + 4);
-        b.writeView(sName);
-        b.writeString("_" as u8*);
-        b.writeView(mName);
-        let staticName = b.toView();
-        let sFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, staticName.data as usize, staticName.len as i32);
+        let sFn = findConcreteMethodDecl(this.prog, base.nameView(), callee.nameView());
         if (sFn != null) return sFn;
       }
-      let baseTy = inferExprTypeNode(this.prog, this.curFn, base, 0);
+      let baseTy = inferExprTypeNodeRef(this.prog, this.curFn, base, 0);
       if (baseTy != null && baseTy.kind == NodeKind.TypeNamed && baseTy.firstChild == null) {
         let clsName = baseTy.nameView();
         let steps = 0;
         while (steps < 32) {
-          let mName2 = callee.nameView();
-          let mb = new ByteBuffer(clsName.len + mName2.len + 4);
-          mb.writeView(clsName);
-          mb.writeString("_" as u8*);
-          mb.writeView(mName2);
-          let fullName = mb.toView();
-          let mFn = findConcreteDecl(this.prog, NodeKind.Fn, NodeKind.Fn, fullName.data as usize, fullName.len as i32);
+          let mFn = findConcreteMethodDecl(this.prog, clsName, callee.nameView());
           if (mFn != null) return mFn;
           let cls = findConcreteDecl(this.prog, NodeKind.Class, NodeKind.Class, clsName.data as usize, clsName.len as i32);
           if (cls == null) break;
@@ -765,7 +752,7 @@ class ScalarOptPass {
         } else if (es != null && ts == null) {
           let er = e.right;
           if (er != null) {
-            let rTy = inferExprTypeNode(this.prog, this.curFn, er, 0);
+            let rTy = inferExprTypeNodeRef(this.prog, this.curFn, er, 0);
             if (er.kind == NodeKind.Null || (rTy != null && rTy.kind == NodeKind.TypeNamed && rTy.hasName(es.scalarName))) {
               effExp = makeTypeView(es.structName, e.line, e.col);
             }
@@ -860,7 +847,7 @@ class ScalarOptPass {
       if (nl != null) e.left = this.lowerExpr(nl, null, true, depth + 1);
       let lhsTy: AstNode? = null;
       if (e.op == TK_EQ && e.left != null) {
-        lhsTy = inferExprTypeNode(this.prog, this.curFn, e.left, 0);
+        lhsTy = inferExprTypeNodeRef(this.prog, this.curFn, e.left, 0);
       }
       if (e.right != null) e.right = this.lowerExpr(e.right, lhsTy, false, depth + 1);
       return e;
@@ -888,7 +875,7 @@ class ScalarOptPass {
           if (el.kind == NodeKind.Null) {
             return makeOptRecordLit(this.prog, castSpec, false, null, e.line, e.col);
           }
-          let elTy = inferExprTypeNode(this.prog, this.curFn, el, 0);
+          let elTy = inferExprTypeNodeRef(this.prog, this.curFn, el, 0);
           if (elTy != null && elTy.kind == NodeKind.TypeNamed && elTy.firstChild == null && elTy.hasName(castSpec.scalarName)) {
             return makeOptRecordLit(this.prog, castSpec, true, el, e.line, e.col);
           }
@@ -913,7 +900,7 @@ class ScalarOptPass {
         let skipRecv = isMethod;
         this.lowerCallArgs(e, calleeFn.firstChild, skipRecv, depth);
       } else if (e.left != null) {
-        let calleeTy = inferExprTypeNode(this.prog, this.curFn, e.left, 0);
+        let calleeTy = inferExprTypeNodeRef(this.prog, this.curFn, e.left, 0);
         if (calleeTy != null && calleeTy.kind == NodeKind.TypeNamed && calleeTy.hasName(String.fromCString("Fn" as usize))) {
           this.lowerIndirectCallArgs(e, calleeTy, depth);
         } else {
@@ -1185,7 +1172,7 @@ class ScalarOptPass {
           this.syncClosureReturnIfNeeded(n.left, cf.extra);
         }
       } else if (k == NodeKind.Assign && n.op == TK_EQ && n.left != null && n.right != null) {
-        let lhsTy = inferExprTypeNode(this.prog, this.curFn, n.left, 0);
+        let lhsTy = inferExprTypeNodeRef(this.prog, this.curFn, n.left, 0);
         this.syncClosureReturnIfNeeded(n.right, lhsTy);
       } else if (k == NodeKind.Call && !isSizeofOrAlignofCall(n)) {
         let callee = n.left;

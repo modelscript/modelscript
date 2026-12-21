@@ -99,10 +99,10 @@ function growMemoryLocked(pages: i32): i32 {
 }
 
 function getThreadTable(createIfMissing: bool): usize {
-  let tbl = atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as usize;
+  let tbl = (atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as u32) as usize;
   if (tbl != 0 || !createIfMissing) return tbl;
   acquireGrowLock();
-  tbl = atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as usize;
+  tbl = (atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as u32) as usize;
   if (tbl == 0) {
     let prevPages = memory.grow(1);
     if (prevPages < 0) {
@@ -125,11 +125,11 @@ function getThreadChunk(tid: i32, createIfMissing: bool): usize {
   let hops = norm >> THREAD_CHUNK_SHIFT;
   let h: i32 = 0;
   while (h < hops) {
-    let nxt = atomicLoad<i32>(cur as i32*, 0) as usize;
+    let nxt = (atomicLoad<i32>(cur as i32*, 0) as u32) as usize;
     if (nxt == 0) {
       if (!createIfMissing) return 0;
       acquireGrowLock();
-      nxt = atomicLoad<i32>(cur as i32*, 0) as usize;
+      nxt = (atomicLoad<i32>(cur as i32*, 0) as u32) as usize;
       if (nxt == 0) {
         let prevPages = memory.grow(1);
         if (prevPages < 0) {
@@ -165,7 +165,7 @@ function getThreadPool(tid: i32, poolKind: i32): usize {
   let slot = norm & (THREADS_PER_CHUNK - 1);
   let idx = slot * POOLS_PER_THREAD + poolKind;
   let entryAddr = chunk + THREAD_CHUNK_HEADER_BYTES + ((idx * (sizeof(usize) as i32)) as usize);
-  return atomicLoad<i32>(entryAddr as i32*, 0) as usize;
+  return (atomicLoad<i32>(entryAddr as i32*, 0) as u32) as usize;
 }
 
 function setThreadPool(tid: i32, poolKind: i32, poolPtr: usize): void {
@@ -534,16 +534,16 @@ export function scratchReset(mark: usize): void {
 
 export function arenaAllocatedBytes(): usize {
   let total: usize = 0;
-  let chunk = atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as usize;
+  let chunk = (atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as u32) as usize;
   if (chunk != 0) {
     while (chunk != 0) {
       let used = atomicLoad<i32>((chunk + 8) as i32*, 0);
       for (let t = 0; t < used; t += 1) {
         let entryAddr = chunk + THREAD_CHUNK_HEADER_BYTES + (((t * POOLS_PER_THREAD) * (sizeof(usize) as i32)) as usize);
-        let p = atomicLoad<i32>(entryAddr as i32*, 0) as usize;
+        let p = (atomicLoad<i32>(entryAddr as i32*, 0) as u32) as usize;
         if (p != 0) total = total + (p as BumpPool).totalAllocated;
       }
-      chunk = atomicLoad<i32>(chunk as i32*, 0) as usize;
+      chunk = (atomicLoad<i32>(chunk as i32*, 0) as u32) as usize;
     }
   } else if (gArena != 0) {
     total = total + (gArena as BumpPool).totalAllocated;
@@ -553,19 +553,19 @@ export function arenaAllocatedBytes(): usize {
 
 export function scratchAllocatedBytes(): usize {
   let total: usize = 0;
-  let chunk = atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as usize;
+  let chunk = (atomicLoad<i32>(ARENA_THREAD_TABLE_ADDR as i32*, 0) as u32) as usize;
   if (chunk != 0) {
     while (chunk != 0) {
       let used = atomicLoad<i32>((chunk + 8) as i32*, 0);
       for (let t = 0; t < used; t += 1) {
         let s0Addr = chunk + THREAD_CHUNK_HEADER_BYTES + (((t * POOLS_PER_THREAD + 1) * (sizeof(usize) as i32)) as usize);
-        let s0 = atomicLoad<i32>(s0Addr as i32*, 0) as usize;
+        let s0 = (atomicLoad<i32>(s0Addr as i32*, 0) as u32) as usize;
         if (s0 != 0) total = total + (s0 as BumpPool).totalAllocated;
         let s1Addr = chunk + THREAD_CHUNK_HEADER_BYTES + (((t * POOLS_PER_THREAD + 2) * (sizeof(usize) as i32)) as usize);
-        let s1 = atomicLoad<i32>(s1Addr as i32*, 0) as usize;
+        let s1 = (atomicLoad<i32>(s1Addr as i32*, 0) as u32) as usize;
         if (s1 != 0) total = total + (s1 as BumpPool).totalAllocated;
       }
-      chunk = atomicLoad<i32>(chunk as i32*, 0) as usize;
+      chunk = (atomicLoad<i32>(chunk as i32*, 0) as u32) as usize;
     }
   } else {
     if (gScratch != 0) total = total + (gScratch as BumpPool).totalAllocated;

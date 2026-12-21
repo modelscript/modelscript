@@ -7,7 +7,7 @@
 //   5. GPU Uniformity (barrier => wg uniform; subgroup.* => wg or sg uniform)
 //   6. Constant-Time Security (Secret never enters branch/switch/addr/index/div/rem)
 //   7. Proof Integrity (every proved_guard / vmCertId references valid uninvalidated cert)
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { diagError } from "../diag";
 import { MirFunc, MirModule } from "./mir";
@@ -272,7 +272,7 @@ class MirVerifyState {
       }
     }
     if (mirOpIsIntDivRem(op)) {
-      let notrap = dst >= 0 && dst < fn.valCount && (fn.valFlags[dst] & VF_NOTRAP) != 0;
+      let notrap = dst >= 0 && dst < fn.valCount && (fn.getValFlags(dst) & VF_NOTRAP) != 0;
       if (!notrap) eff = eff | EFF_TRAP;
     } else if ((op == MIR_OP_ADD || op == MIR_OP_SUB || op == MIR_OP_MUL) && instOvfMode(flags) == OVF_TRAP) {
       eff = eff | EFF_TRAP;
@@ -283,16 +283,18 @@ class MirVerifyState {
   private isLinearValue(v: i32): bool {
     let fn = this.fn;
     if (v < 0 || v >= fn.valCount) return false;
-    if ((fn.valFlags[v] & VF_LINEAR) != 0) return true;
+    if ((fn.getValFlags(v) & VF_LINEAR) != 0) return true;
     let ty = fn.valTy[v];
     return ty >= 0 && ty < this.mod.tyCount && this.mod.tyKind[ty] == MIR_TY_LINEAR;
   }
 
+  @alloc(ManualScratch)
   private verifyLinearBalance(): void {
     let fn = this.fn;
     let mod = this.mod;
+    let scMark = scratchMark();
     let linCount = 0;
-    let valToLin = alloc((fn.valCount as usize) * 4) as i32*;
+    let valToLin = scratchAlloc((fn.valCount as usize) * 4) as i32*;
     for (let v = 0; v < fn.valCount; v += 1) {
       if (this.isLinearValue(v)) {
         valToLin[v] = linCount;
@@ -301,14 +303,17 @@ class MirVerifyState {
         valToLin[v] = -1;
       }
     }
-    if (linCount == 0) return;
+    if (linCount == 0) {
+      scratchReset(scMark);
+      return;
+    }
 
     let n = fn.blkCount;
     // Per-block exit state for each linear value: -1=unseen, 0=live, 1=consumed, 2=err
     let totalSlots = n * linCount;
-    let inState = alloc(totalSlots as usize) as i8*;
-    let outState = alloc(totalSlots as usize) as i8*;
-    let curState = alloc(linCount as usize) as i8*;
+    let inState = scratchAlloc(totalSlots as usize) as i8*;
+    let outState = scratchAlloc(totalSlots as usize) as i8*;
+    let curState = scratchAlloc(linCount as usize) as i8*;
     for (let i = 0; i < totalSlots; i += 1) {
       inState[i] = -1 as i8;
       outState[i] = -1 as i8;
@@ -424,6 +429,7 @@ class MirVerifyState {
         }
       }
     }
+    scratchReset(scMark);
     if (mod.tyCount < 0) return;
   }
 
@@ -432,6 +438,7 @@ class MirVerifyState {
     if (secErrs > 0) this.errCount += secErrs;
   }
 
+  @alloc(ManualScratch)
   run(): i32 {
     let fn = this.fn;
     let mod = this.mod;
@@ -463,8 +470,9 @@ class MirVerifyState {
       }
     }
 
+    let scMark = scratchMark();
     // Build per-instruction position index inside each block.
-    let instPos = alloc((fn.instCount + 1) as usize * 4) as i32*;
+    let instPos = scratchAlloc((fn.instCount + 1) as usize * 4) as i32*;
     for (let bi = 0; bi < fn.blkCount; bi += 1) {
       let r = fn.blkRegionId[bi];
       if (r < 0 || r >= fn.regCount) {
@@ -480,7 +488,7 @@ class MirVerifyState {
     }
 
     let maxSuccCap = 2 + fn.switchCount;
-    let succBuf = alloc((maxSuccCap as usize) * 4) as i32*;
+    let succBuf = scratchAlloc((maxSuccCap as usize) * 4) as i32*;
 
     // Walk reachable blocks for invariants 1, 2, 4, 5, 7.
     for (let ri = 0; ri < fn.rpoCount; ri += 1) {
@@ -772,6 +780,7 @@ class MirVerifyState {
       this.errCount += mirAnalyzeUniformity(mod, fn, this.errOut);
     }
 
+    scratchReset(scMark);
     return this.errCount;
   }
 }
@@ -783,11 +792,20 @@ function opKeepUnused(x: i32): bool {
 
 export function verifyMir(mod: MirModule, errOut: ByteBuffer?): i32 {
   let totalErrors = 0;
+  let st: MirVerifyState? = null;
   for (let i = 0; i < mod.fnCount; i += 1) {
     let fn = mod.getFunc(i);
     if (fn.blkCount > 0) {
-      let st = new MirVerifyState(mod, fn, errOut);
-      totalErrors += st.run();
+      let curSt = st;
+      if (curSt == null) {
+        let created = new MirVerifyState(mod, fn, errOut);
+        st = created;
+        totalErrors += created.run();
+      } else {
+        curSt.fn = fn;
+        curSt.errCount = 0;
+        totalErrors += curSt.run();
+      }
     }
   }
   return totalErrors;

@@ -34,7 +34,7 @@ import {
   newNode,
 } from "../ir/ast";
 import { getRcReuse } from "./alloc-config";
-import { inferExprTypeNode } from "./monomorph";
+import { inferExprTypeNodeRef } from "./monomorph";
 import { findTypeCleanupFn, isClosesMethodOnType } from "./resources";
 
 class DestructorEntry {
@@ -876,7 +876,7 @@ class RaiiPass {
         let ex = n.extra;
         if (ex != null && ex.kind == NodeKind.Let && !this.isCompilerTemp(ex.nameView()) && ex.right != null) {
           let exTy = ex.typeNode;
-          if (exTy == null) exTy = inferExprTypeNode(this.prog, curFn, ex.right, 0);
+          if (exTy == null) exTy = inferExprTypeNodeRef(this.prog, curFn, ex.right, 0);
           let exDtor = this.findDtorForType(exTy);
           let exOwned = exDtor != null || (ex.op & (LET_FLAG_HEAP_OWNED | LET_FLAG_RC_OWNED)) != 0;
           if (exOwned) {
@@ -912,7 +912,7 @@ class RaiiPass {
         let initExpr = n.right;
         if (initExpr != null) {
           let ty = n.typeNode;
-          if (ty == null) ty = inferExprTypeNode(this.prog, curFn, initExpr, 0);
+          if (ty == null) ty = inferExprTypeNodeRef(this.prog, curFn, initExpr, 0);
           let isUsingGuarded = (
             nxt != null &&
             nxt.kind == NodeKind.Let &&
@@ -1251,13 +1251,12 @@ class RaiiPass {
     if (!this.hasFnNamed(String.fromCString("rcRelease" as usize))) return false;
     let cur = this.prog.firstChild;
     while (cur != null) {
-      if (cur.kind == NodeKind.Class && cur.hasName(name) && (cur.op & DECL_FLAG_RC_MANAGED) != 0) {
-        return true;
+      if (cur.kind == NodeKind.Class && cur.hasName(name)) {
+        return (cur.op & DECL_FLAG_RC_MANAGED) != 0;
       }
       cur = cur.next;
     }
-    let trampName = this.joinTypeFnName(String.fromCString("__rc_dtor_" as usize), name);
-    return this.hasFnNamed(trampName);
+    return false;
   }
 
   private findDtorByName(name: String): DestructorEntry? {

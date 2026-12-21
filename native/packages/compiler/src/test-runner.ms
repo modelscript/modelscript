@@ -6,9 +6,9 @@
 // Stage-0 compatible: zero generics, no `Class*` pointer arrays.
 import { alloc } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
-import { readFileToStringView } from "@modelscript/std/fs";
-import { print, printError } from "@modelscript/std/io";
-import { getArgument } from "@modelscript/std/sys";
+import { readFileToStringView } from "@modelscript/std/sys/bootstrap/fs";
+import { print, printError } from "@modelscript/std/sys/bootstrap/io";
+import { getArgument } from "@modelscript/std/sys/bootstrap/sys";
 import { closeDescriptor } from "@modelscript/std/sys/pal";
 import { FileKind, openDirectory, pathKind, readDirectoryRaw } from "@modelscript/std/sys/pal/wasi-fs";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";

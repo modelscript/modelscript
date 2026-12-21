@@ -4,6 +4,7 @@
 // VerifyMeta, UncertMeta, LocEntry, Cert, and canonical SHA-256 round-trips 1:1.
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { MirFunc, MirModule } from "./mir";
+import { computeFuncCanonicalHash } from "./mir-builder";
 import {
   MIR_PRIM_TYPE_COUNT,
   mirOpName,
@@ -96,7 +97,7 @@ function writeBlkArgs(b: ByteBuffer, fn: MirFunc, start: i32, count: i32): void 
   b.writeByte(41); // ')'
 }
 
-function printFunc(b: ByteBuffer, fn: MirFunc): void {
+function printFunc(b: ByteBuffer, mod: MirModule, fn: MirFunc): void {
   b.writeString("  fn @" as u8*);
   writeEscapedBytes(b, fn.namePtr, fn.nameLen);
   b.writeString(" sig=" as u8*);
@@ -120,6 +121,9 @@ function printFunc(b: ByteBuffer, fn: MirFunc): void {
   }
   b.writeString("] sha256=" as u8*);
   let sv = fn.canonicalSha256;
+  if (sv.len == 0 && fn.blkCount > 0) {
+    sv = computeFuncCanonicalHash(mod, fn);
+  }
   writeEscapedBytes(b, sv.data as usize, sv.len as i32);
   if (fn.wgSizeX > 0 || fn.wgSizeY > 0 || fn.wgSizeZ > 0) {
     b.writeString(" wg=" as u8*);
@@ -183,7 +187,7 @@ function printFunc(b: ByteBuffer, fn: MirFunc): void {
       let ac = fn.instArgCount[ii] as i32;
       let as0 = fn.instArgStart[ii];
       let extra = fn.instExtra[ii];
-      let locId = fn.instLocId[ii];
+      let locId = fn.getInstLocId(ii);
       let imm = fn.instImm64[ii];
 
       b.writeString("      " as u8*);
@@ -210,23 +214,25 @@ function printFunc(b: ByteBuffer, fn: MirFunc): void {
       writeBlkArgs(b, fn, as0, ac);
 
       if (dst >= 0 && dst < fn.valCount) {
-        let ar = fn.valAliasRegion[dst];
-        let asp = fn.valAddrSpace[dst] as i32;
-        let un = fn.valUniformity[dst] as i32;
-        let sl = fn.valSecLabel[dst] as i32;
-        let vf = fn.valFlags[dst];
-        if (ar != 0 || asp != 0 || un != 0 || sl != 0 || vf != 0) {
-          b.writeString(" m(" as u8*);
-          b.writeDecimalI32(ar);
-          b.writeByte(44);
-          b.writeDecimalI32(asp);
-          b.writeByte(44);
-          b.writeDecimalI32(un);
-          b.writeByte(44);
-          b.writeDecimalI32(sl);
-          b.writeByte(44);
-          writeHexU32(b, vf);
-          b.writeByte(41);
+        if (fn.hasValMeta != 0) {
+          let ar = fn.getValAliasRegion(dst);
+          let asp = fn.getValAddrSpace(dst) as i32;
+          let un = fn.getValUniformity(dst) as i32;
+          let sl = fn.getValSecLabel(dst) as i32;
+          let vf = fn.getValFlags(dst);
+          if (ar != 0 || asp != 0 || un != 0 || sl != 0 || vf != 0) {
+            b.writeString(" m(" as u8*);
+            b.writeDecimalI32(ar);
+            b.writeByte(44);
+            b.writeDecimalI32(asp);
+            b.writeByte(44);
+            b.writeDecimalI32(un);
+            b.writeByte(44);
+            b.writeDecimalI32(sl);
+            b.writeByte(44);
+            writeHexU32(b, vf);
+            b.writeByte(41);
+          }
         }
         if (fn.hasVerifyMeta != 0 && dst < fn.vmCap) {
           let u0 = fn.vmUnitDimId[dst];
@@ -272,39 +278,41 @@ function printFunc(b: ByteBuffer, fn: MirFunc): void {
     }
 
     // Print metadata for function/block params if non-default.
-    for (let pi = 0; pi < bpc; pi += 1) {
-      let pv = fn.argPool[bps + pi];
-      if (pv >= 0 && pv < fn.valCount) {
-        let ar = fn.valAliasRegion[pv];
-        let asp = fn.valAddrSpace[pv] as i32;
-        let un = fn.valUniformity[pv] as i32;
-        let sl = fn.valSecLabel[pv] as i32;
-        let vf = fn.valFlags[pv];
-        if (ar != 0 || asp != 0 || un != 0 || sl != 0 || vf != 0) {
-          b.writeString("      pmeta " as u8*);
-          writeValRef(b, pv);
-          b.writeString(" (" as u8*);
-          b.writeDecimalI32(ar);
-          b.writeByte(44);
-          b.writeDecimalI32(asp);
-          b.writeByte(44);
-          b.writeDecimalI32(un);
-          b.writeByte(44);
-          b.writeDecimalI32(sl);
-          b.writeByte(44);
-          writeHexU32(b, vf);
-          b.writeString(");\n" as u8*);
+    if (fn.hasValMeta != 0) {
+      for (let pi = 0; pi < bpc; pi += 1) {
+        let pv = fn.argPool[bps + pi];
+        if (pv >= 0 && pv < fn.valCount) {
+          let ar = fn.getValAliasRegion(pv);
+          let asp = fn.getValAddrSpace(pv) as i32;
+          let un = fn.getValUniformity(pv) as i32;
+          let sl = fn.getValSecLabel(pv) as i32;
+          let vf = fn.getValFlags(pv);
+          if (ar != 0 || asp != 0 || un != 0 || sl != 0 || vf != 0) {
+            b.writeString("      pmeta " as u8*);
+            writeValRef(b, pv);
+            b.writeString(" (" as u8*);
+            b.writeDecimalI32(ar);
+            b.writeByte(44);
+            b.writeDecimalI32(asp);
+            b.writeByte(44);
+            b.writeDecimalI32(un);
+            b.writeByte(44);
+            b.writeDecimalI32(sl);
+            b.writeByte(44);
+            writeHexU32(b, vf);
+            b.writeString(");\n" as u8*);
+          }
         }
       }
     }
-    if (bi == 0) {
+    if (bi == 0 && fn.hasValMeta != 0) {
       for (let fp = 0; fp < fn.paramCount; fp += 1) {
         let pv = fn.paramValStart + fp;
-        let ar = fn.valAliasRegion[pv];
-        let asp = fn.valAddrSpace[pv] as i32;
-        let un = fn.valUniformity[pv] as i32;
-        let sl = fn.valSecLabel[pv] as i32;
-        let vf = fn.valFlags[pv];
+        let ar = fn.getValAliasRegion(pv);
+        let asp = fn.getValAddrSpace(pv) as i32;
+        let un = fn.getValUniformity(pv) as i32;
+        let sl = fn.getValSecLabel(pv) as i32;
+        let vf = fn.getValFlags(pv);
         if (ar != 0 || asp != 0 || un != 0 || sl != 0 || vf != 0) {
           b.writeString("      pmeta " as u8*);
           writeValRef(b, pv);
@@ -502,7 +510,7 @@ export function printMir(mod: MirModule): ByteBuffer {
   }
 
   for (let fi = 0; fi < mod.fnCount; fi += 1) {
-    printFunc(b, mod.getFunc(fi));
+    printFunc(b, mod, mod.getFunc(fi));
   }
 
   b.writeString("}\n" as u8*);

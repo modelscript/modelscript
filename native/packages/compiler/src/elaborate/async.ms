@@ -418,7 +418,6 @@ function substAsyncTypeParams(ty: AstNode?, paramHead: AstNode?, argHead: AstNod
   res.op = ty.op;
   res.intVal = ty.intVal;
   res.intVal64 = ty.intVal64;
-  res.floatVal = ty.floatVal;
   if (ty.left != null) res.left = substAsyncTypeParams(ty.left, paramHead, argHead, depth + 1);
   if (ty.right != null) res.right = substAsyncTypeParams(ty.right, paramHead, argHead, depth + 1);
   if (ty.typeNode != null) res.typeNode = substAsyncTypeParams(ty.typeNode, paramHead, argHead, depth + 1);

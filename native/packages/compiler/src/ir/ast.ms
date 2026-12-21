@@ -1,7 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // AST node kinds, declaration flag constants, AstNode struct, and shared node-construction helpers.
+import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { String } from "@modelscript/std/text/string";
+
+let gAstBitBuf: usize = 0;
+
+function ensureAstBitBuf(): usize {
+  if (gAstBitBuf == 0) gAstBitBuf = alloc(8);
+  return gAstBitBuf;
+}
+
+export function astF64ToBits(v: f64): i64 {
+  let buf = ensureAstBitBuf();
+  (buf as f64*)[0] = v;
+  return (buf as i64*)[0];
+}
+
+export function astBitsToF64(bits: i64): f64 {
+  let buf = ensureAstBitBuf();
+  (buf as i64*)[0] = bits;
+  return (buf as f64*)[0];
+}
 
 export const DECL_FLAG_EXPORT: i32 = 1;
 export const DECL_FLAG_DECLARE: i32 = 2;
@@ -18,6 +38,8 @@ export const DECL_FLAG_CALLABLE: i32 = 8192;
 export const DECL_FLAG_READONLY: i32 = 16384;
 export const DECL_FLAG_ABSTRACT: i32 = 32768;
 export const DECL_FLAG_RC_MANAGED: i32 = 65536;
+export const DECL_FLAG_OVERLOAD: i32 = 131072;
+export const DECL_FLAG_MDISPATCH: i32 = 262144;
 
 // `NodeKind.Contract.op` kinds.
 export const CONTRACT_REQUIRE: i32 = 0;
@@ -115,12 +137,12 @@ export enum NodeKind {
 }
 
 export class AstNode {
+  intVal64: i64;
   kind: i32;
   line: i32;
   col: i32;
   op: i32;
   intVal: i32;
-  floatVal: f64;
   namePtr: usize;
   nameLen: i32;
   typeNode: AstNode?;
@@ -133,11 +155,22 @@ export class AstNode {
   resolvedIdx: i32;
   extPtr: usize;
   extLen: i32;
-  endLine: i32;
-  endCol: i32;
-  intVal64: i64;
+  endSpan: i32;
   fileId: i32;
   throwsType: AstNode?;
+
+  // Compact union/bitfield accessors (floatVal shares intVal64 bits; endLine/endCol pack into endSpan).
+  getFloatVal(): f64 { return astBitsToF64(this.intVal64); }
+  setFloatVal(v: f64): void { this.intVal64 = astF64ToBits(v); }
+  getEndLine(): i32 { return this.endSpan & 0xfffff; }
+  getEndCol(): i32 { return (this.endSpan >> 20) & 0xfff; }
+  setEndSpan(el: i32, ec: i32): void {
+    let l = el if el >= 0 else 0;
+    let c = ec if ec >= 0 else 0;
+    if (l > 0xfffff) l = 0xfffff;
+    if (c > 0xfff) c = 0xfff;
+    this.endSpan = l | (c << 20);
+  }
 
   // Named role accessors (zero-cost readability wrappers over compact AstNode slots).
   nameView(): String { return String.new(this.namePtr, this.nameLen as isize); }

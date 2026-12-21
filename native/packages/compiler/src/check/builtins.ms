@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Builtin intrinsic call type-checking (load/store, atomics, SIMD/GPU, volatile, reflection).
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind } from "../ir/ast";
@@ -1516,9 +1516,13 @@ export extend CheckContext {
     return false;
   }
 
+  @alloc(ManualScratch)
   isTypeSend(prog: AstNode, ty: i32): bool {
-    let visited = alloc(32 * 4) as i32*;
-    return this.isTypeSendInner(prog, ty, visited, 0);
+    let mark = scratchMark();
+    let visited = scratchAlloc(32 * 4) as i32*;
+    let ok = this.isTypeSendInner(prog, ty, visited, 0);
+    scratchReset(mark);
+    return ok;
   }
 
   isTypeSyncInner(prog: AstNode, ty: i32, visited: i32*, depth: i32): bool {
@@ -1569,9 +1573,13 @@ export extend CheckContext {
     return false;
   }
 
+  @alloc(ManualScratch)
   isTypeSync(prog: AstNode, ty: i32): bool {
-    let visited = alloc(32 * 4) as i32*;
-    return this.isTypeSyncInner(prog, ty, visited, 0);
+    let mark = scratchMark();
+    let visited = scratchAlloc(32 * 4) as i32*;
+    let ok = this.isTypeSyncInner(prog, ty, visited, 0);
+    scratchReset(mark);
+    return ok;
   }
 
   checkThreadSpawnSendNode(prog: AstNode, node: AstNode?): void {

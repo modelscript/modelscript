@@ -3,7 +3,7 @@
 // Stage-0 compatible: zero generics, no `Class*` pointer arrays, linked lists & typed primitive pointers only.
 import { alloc } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
-import { print } from "@modelscript/std/io";
+import { print } from "@modelscript/std/sys/bootstrap/io";
 import { STDIN_DESCRIPTOR, readDescriptor } from "@modelscript/std/sys/pal";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
@@ -868,8 +868,8 @@ function lspCollectSymbols(prog: AstNode): LspSymbol? {
         cur.kind,
         cur.line,
         cur.col,
-        cur.endLine,
-        cur.endCol,
+        cur.getEndLine(),
+        cur.getEndCol(),
         cur
       );
       if (tail == null) {
@@ -1032,7 +1032,8 @@ function lspFindEnclosingFn(prog: AstNode, line1: i32): AstNode? {
   while (cur != null) {
     if (cur.kind == NodeKind.Fn || cur.kind == NodeKind.MacroFn) {
       let sLine = cur.line;
-      let eLine = cur.endLine if cur.endLine >= sLine else sLine;
+      let ceLine = cur.getEndLine();
+      let eLine = ceLine if ceLine >= sLine else sLine;
       if (line1 >= sLine && line1 <= eLine) return cur;
     }
     cur = cur.next;
@@ -1303,7 +1304,7 @@ function handleDefinition(rawId: String, doc: LspDoc?, line0: i32, col0: i32): v
     if (encFn != null) {
       let localNode = lspFindLocalOrParam(encFn, word);
       if (localNode != null && localNode.line > 0) {
-        lspSendLocation(rawId, doc.uri, localNode.line, localNode.col, localNode.endLine, localNode.endCol, word.len as i32);
+        lspSendLocation(rawId, doc.uri, localNode.line, localNode.col, localNode.getEndLine(), localNode.getEndCol(), word.len as i32);
         return;
       }
     }
@@ -1326,7 +1327,7 @@ function handleDefinition(rawId: String, doc: LspDoc?, line0: i32, col0: i32): v
     if (fPtr != 0) {
       let fnNode = (fPtr as FunctionInfo).nodePtr;
       if (fnNode != null && fnNode.line > 0) {
-        lspSendLocation(rawId, doc.uri, fnNode.line, fnNode.col, fnNode.endLine, fnNode.endCol, word.len as i32);
+        lspSendLocation(rawId, doc.uri, fnNode.line, fnNode.col, fnNode.getEndLine(), fnNode.getEndCol(), word.len as i32);
         return;
       }
     }
@@ -1334,7 +1335,7 @@ function handleDefinition(rawId: String, doc: LspDoc?, line0: i32, col0: i32): v
     if (stPtr != 0) {
       let stNode = (stPtr as StructInfo).nodePtr;
       if (stNode != null && stNode.line > 0) {
-        lspSendLocation(rawId, doc.uri, stNode.line, stNode.col, stNode.endLine, stNode.endCol, word.len as i32);
+        lspSendLocation(rawId, doc.uri, stNode.line, stNode.col, stNode.getEndLine(), stNode.getEndCol(), word.len as i32);
         return;
       }
     }
@@ -1342,7 +1343,7 @@ function handleDefinition(rawId: String, doc: LspDoc?, line0: i32, col0: i32): v
     if (gPtr != 0) {
       let gNode = (gPtr as GlobalInfo).nodePtr;
       if (gNode != null && gNode.line > 0) {
-        lspSendLocation(rawId, doc.uri, gNode.line, gNode.col, gNode.endLine, gNode.endCol, word.len as i32);
+        lspSendLocation(rawId, doc.uri, gNode.line, gNode.col, gNode.getEndLine(), gNode.getEndCol(), word.len as i32);
         return;
       }
     }

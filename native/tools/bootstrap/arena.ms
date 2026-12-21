@@ -73,7 +73,7 @@ function allocSlow(bytes: i32): usize {
   return aligned;
 }
 
-export function alloc(bytes: i32): usize {
+export function s0Alloc(bytes: i32): usize {
   let aligned: usize = (arenaOffset + 7) & ~7;
   let next: usize = aligned + (bytes as usize);
   if (arenaBase != 0 && bytes > 0 && next >= aligned && next <= arenaLimit) {
@@ -107,7 +107,7 @@ export function sliceEq(aPtr: usize, aLen: i32, bPtr: usize, bLen: i32): bool {
 }
 
 export function printI32(val: i32): void {
-  let buf = alloc(16);
+  let buf = s0Alloc(16);
   let pos = 15;
   let neg = false;
   let n = val;

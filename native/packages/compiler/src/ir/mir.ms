@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Canonical SoA Structured SSA MIR container (`MirModule`, `MirFunc`).
 // Zero generics, linear-memory SoA arrays, lazy verify/uncertainty side-tables.
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAllocPool } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { String } from "@modelscript/std/text/string";
 import {
@@ -78,9 +78,52 @@ export function growUsize(oldPtr: usize*, oldCount: i32, newCap: i32): usize* {
   return np;
 }
 
+@alloc(ManualScratch)
+function growI32Pool(oldPtr: i32*, oldCount: i32, newCap: i32, usePool1: bool): i32* {
+  let bytes = (newCap as usize) * 4;
+  let np = (scratchAllocPool(1, bytes) if usePool1 else alloc(bytes)) as i32*;
+  if (oldCount > 0 && (oldPtr as usize) != 0) {
+    copyBytes(np as usize, oldPtr as usize, (oldCount as usize) * 4);
+  }
+  return np;
+}
+
+@alloc(ManualScratch)
+function growI64Pool(oldPtr: i64*, oldCount: i32, newCap: i32, usePool1: bool): i64* {
+  let bytes = (newCap as usize) * 8;
+  let np = (scratchAllocPool(1, bytes) if usePool1 else alloc(bytes)) as i64*;
+  if (oldCount > 0 && (oldPtr as usize) != 0) {
+    copyBytes(np as usize, oldPtr as usize, (oldCount as usize) * 8);
+  }
+  return np;
+}
+
+@alloc(ManualScratch)
+function growU16Pool(oldPtr: u16*, oldCount: i32, newCap: i32, usePool1: bool): u16* {
+  let bytes = (newCap as usize) * 2;
+  let np = (scratchAllocPool(1, bytes) if usePool1 else alloc(bytes)) as u16*;
+  if (oldCount > 0 && (oldPtr as usize) != 0) {
+    copyBytes(np as usize, oldPtr as usize, (oldCount as usize) * 2);
+  }
+  return np;
+}
+
+@alloc(ManualScratch)
+function growU8Pool(oldPtr: u8*, oldCount: i32, newCap: i32, usePool1: bool): u8* {
+  let bytes = newCap as usize;
+  let np = (scratchAllocPool(1, bytes) if usePool1 else alloc(bytes)) as u8*;
+  if (oldCount > 0 && (oldPtr as usize) != 0) {
+    copyBytes(np as usize, oldPtr as usize, oldCount as usize);
+  }
+  return np;
+}
+
 export function mirNextCap(cur: i32, need: i32, minCap: i32): i32 {
   let c = cur if cur >= minCap else minCap;
-  while (c < need) c = c * 2;
+  while (c < need) {
+    let step = (c >> 1) if c >= 128 else c;
+    c = c + step;
+  }
   return c;
 }
 
@@ -211,6 +254,13 @@ export class MirFunc {
   preds: i32*;
   cfgDirty: i32;
 
+  // Lazy side-table / staging flags
+  usePool1: bool;
+  hasInstLocs: i32;
+  instLocCap: i32;
+  hasValMeta: i32;
+  valMetaCap: i32;
+
   constructor(id: i32, namePtr: usize, nameLen: i32, sigTy: i32, retTy: i32, linkage: i32, cc: i32, effectMask: i32) {
     this.id = id;
     this.namePtr = namePtr;
@@ -232,77 +282,77 @@ export class MirFunc {
     this.wgSizeY = 0;
     this.wgSizeZ = 0;
 
-    this.regCap = 8;
+    this.regCap = 0;
     this.regCount = 0;
-    this.regKind = alloc(8 * 4) as i32*;
-    this.regParent = alloc(8 * 4) as i32*;
-    this.regFirstBlock = alloc(8 * 4) as i32*;
-    this.regBlockCount = alloc(8 * 4) as i32*;
-    this.regMetaIdx = alloc(8 * 4) as i32*;
-    this.regEffectMask = alloc(8 * 4) as i32*;
-    this.regUniformity = alloc(8 * 4) as i32*;
-    this.regDialectId = alloc(8 * 4) as i32*;
+    this.regKind = 0 as i32*;
+    this.regParent = 0 as i32*;
+    this.regFirstBlock = 0 as i32*;
+    this.regBlockCount = 0 as i32*;
+    this.regMetaIdx = 0 as i32*;
+    this.regEffectMask = 0 as i32*;
+    this.regUniformity = 0 as i32*;
+    this.regDialectId = 0 as i32*;
 
-    this.blkCap = 16;
+    this.blkCap = 0;
     this.blkCount = 0;
-    this.blkRegionId = alloc(16 * 4) as i32*;
-    this.blkFirstInst = alloc(16 * 4) as i32*;
-    this.blkLastInst = alloc(16 * 4) as i32*;
-    this.blkInstCount = alloc(16 * 4) as i32*;
-    this.blkParamStart = alloc(16 * 4) as i32*;
-    this.blkParamCount = alloc(16 * 4) as i32*;
-    this.blkTermOp = alloc(16 * 4) as i32*;
-    this.blkCondVal = alloc(16 * 4) as i32*;
-    this.blkRetVal = alloc(16 * 4) as i32*;
-    this.blkSucc0 = alloc(16 * 4) as i32*;
-    this.blkSucc1 = alloc(16 * 4) as i32*;
-    this.blkArg0Start = alloc(16 * 4) as i32*;
-    this.blkArg0Count = alloc(16 * 4) as i32*;
-    this.blkArg1Start = alloc(16 * 4) as i32*;
-    this.blkArg1Count = alloc(16 * 4) as i32*;
-    this.blkSwitchStart = alloc(16 * 4) as i32*;
-    this.blkSwitchCount = alloc(16 * 4) as i32*;
-    this.blkPredStart = alloc(16 * 4) as i32*;
-    this.blkPredCount = alloc(16 * 4) as i32*;
-    this.blkIdom = alloc(16 * 4) as i32*;
-    this.blkLoopDepth = alloc(16 * 4) as i32*;
-    this.blkLoopHeader = alloc(16 * 4) as i32*;
+    this.blkRegionId = 0 as i32*;
+    this.blkFirstInst = 0 as i32*;
+    this.blkLastInst = 0 as i32*;
+    this.blkInstCount = 0 as i32*;
+    this.blkParamStart = 0 as i32*;
+    this.blkParamCount = 0 as i32*;
+    this.blkTermOp = 0 as i32*;
+    this.blkCondVal = 0 as i32*;
+    this.blkRetVal = 0 as i32*;
+    this.blkSucc0 = 0 as i32*;
+    this.blkSucc1 = 0 as i32*;
+    this.blkArg0Start = 0 as i32*;
+    this.blkArg0Count = 0 as i32*;
+    this.blkArg1Start = 0 as i32*;
+    this.blkArg1Count = 0 as i32*;
+    this.blkSwitchStart = 0 as i32*;
+    this.blkSwitchCount = 0 as i32*;
+    this.blkPredStart = 0 as i32*;
+    this.blkPredCount = 0 as i32*;
+    this.blkIdom = 0 as i32*;
+    this.blkLoopDepth = 0 as i32*;
+    this.blkLoopHeader = 0 as i32*;
 
-    this.instCap = 64;
+    this.instCap = 0;
     this.instCount = 0;
-    this.instOp = alloc(64 * 2) as u16*;
-    this.instFlags = alloc(64 * 2) as u16*;
-    this.instTy = alloc(64 * 4) as i32*;
-    this.instDstVal = alloc(64 * 4) as i32*;
-    this.instArgStart = alloc(64 * 4) as i32*;
-    this.instArgCount = alloc(64 * 2) as u16*;
-    this.instExtra = alloc(64 * 4) as i32*;
-    this.instLocId = alloc(64 * 4) as i32*;
-    this.instImm64 = alloc(64 * 8) as i64*;
-    this.instBlockId = alloc(64 * 4) as i32*;
-    this.instPrev = alloc(64 * 4) as i32*;
-    this.instNext = alloc(64 * 4) as i32*;
+    this.instOp = 0 as u16*;
+    this.instFlags = 0 as u16*;
+    this.instTy = 0 as i32*;
+    this.instDstVal = 0 as i32*;
+    this.instArgStart = 0 as i32*;
+    this.instArgCount = 0 as u16*;
+    this.instExtra = 0 as i32*;
+    this.instLocId = 0 as i32*;
+    this.instImm64 = 0 as i64*;
+    this.instBlockId = 0 as i32*;
+    this.instPrev = 0 as i32*;
+    this.instNext = 0 as i32*;
 
-    this.argCap = 128;
+    this.argCap = 0;
     this.argCount = 0;
-    this.argPool = alloc(128 * 4) as i32*;
+    this.argPool = 0 as i32*;
 
-    this.switchCap = 8;
+    this.switchCap = 0;
     this.switchCount = 0;
-    this.switchVals = alloc(8 * 8) as i64*;
-    this.switchTargets = alloc(8 * 4) as i32*;
+    this.switchVals = 0 as i64*;
+    this.switchTargets = 0 as i32*;
 
-    this.valCap = 64;
+    this.valCap = 0;
     this.valCount = 0;
-    this.valTy = alloc(64 * 4) as i32*;
-    this.valDefInst = alloc(64 * 4) as i32*;
-    this.valDefBlock = alloc(64 * 4) as i32*;
-    this.valIsParam = alloc(64) as u8*;
-    this.valAliasRegion = alloc(64 * 4) as i32*;
-    this.valAddrSpace = alloc(64) as u8*;
-    this.valUniformity = alloc(64) as u8*;
-    this.valSecLabel = alloc(64) as u8*;
-    this.valFlags = alloc(64 * 4) as i32*;
+    this.valTy = 0 as i32*;
+    this.valDefInst = 0 as i32*;
+    this.valDefBlock = 0 as i32*;
+    this.valIsParam = 0 as u8*;
+    this.valAliasRegion = 0 as i32*;
+    this.valAddrSpace = 0 as u8*;
+    this.valUniformity = 0 as u8*;
+    this.valSecLabel = 0 as u8*;
+    this.valFlags = 0 as i32*;
 
     this.hasVerifyMeta = 0;
     this.vmCap = 0;
@@ -327,100 +377,298 @@ export class MirFunc {
     this.predCap = 0;
     this.preds = 0 as i32*;
     this.cfgDirty = 1;
+    this.usePool1 = false;
+    this.hasInstLocs = 0;
+    this.instLocCap = 0;
+    this.hasValMeta = 0;
+    this.valMetaCap = 0;
   }
 
   nameView(): String {
     return String.new(this.namePtr, this.nameLen as isize);
   }
 
+  @inline
+  getInstLocId(idx: i32): i32 {
+    return this.instLocId[idx] if (this.hasInstLocs != 0 && idx >= 0 && idx < this.instLocCap) else 0;
+  }
+
+  setInstLocId(idx: i32, locId: i32): void {
+    if (locId == 0 && this.hasInstLocs == 0) return;
+    if (this.hasInstLocs == 0 || idx >= this.instLocCap) this.ensureInstLocs(idx + 1);
+    this.instLocId[idx] = locId;
+  }
+
+  ensureInstLocs(need: i32): void {
+    let minNeed = this.instCap if this.instCap >= need else need;
+    if (this.hasInstLocs != 0 && this.instLocCap >= minNeed) return;
+    if (this.hasInstLocs == 0 && this.instLocCap >= minNeed) {
+      for (let i = 0; i < this.instLocCap; i += 1) this.instLocId[i] = 0;
+      this.hasInstLocs = 1;
+      return;
+    }
+    let copyCnt = this.instLocCap if this.hasInstLocs != 0 else 0;
+    let nc = minNeed;
+    this.instLocId = growI32Pool(this.instLocId, copyCnt, nc, this.usePool1);
+    this.instLocCap = nc;
+    this.hasInstLocs = 1;
+  }
+
+  @inline
+  getValAliasRegion(v: i32): i32 {
+    return this.valAliasRegion[v] if (this.hasValMeta != 0 && v >= 0 && v < this.valMetaCap) else 0;
+  }
+
+  @inline
+  getValAddrSpace(v: i32): u8 {
+    return this.valAddrSpace[v] if (this.hasValMeta != 0 && v >= 0 && v < this.valMetaCap) else 0u8;
+  }
+
+  @inline
+  getValUniformity(v: i32): u8 {
+    return this.valUniformity[v] if (this.hasValMeta != 0 && v >= 0 && v < this.valMetaCap) else 0u8;
+  }
+
+  @inline
+  getValSecLabel(v: i32): u8 {
+    return this.valSecLabel[v] if (this.hasValMeta != 0 && v >= 0 && v < this.valMetaCap) else 0u8;
+  }
+
+  @inline
+  getValFlags(v: i32): i32 {
+    return this.valFlags[v] if (this.hasValMeta != 0 && v >= 0 && v < this.valMetaCap) else 0;
+  }
+
+  ensureValMeta(): void {
+    let minNeed = this.valCap if this.valCap >= 8 else 8;
+    if (this.hasValMeta != 0 && this.valMetaCap >= minNeed) return;
+    if (this.hasValMeta == 0 && this.valMetaCap >= minNeed) {
+      for (let i = 0; i < this.valMetaCap; i += 1) {
+        this.valAliasRegion[i] = 0;
+        this.valAddrSpace[i] = 0u8;
+        this.valUniformity[i] = 0u8;
+        this.valSecLabel[i] = 0u8;
+        this.valFlags[i] = 0;
+      }
+      this.hasValMeta = 1;
+      return;
+    }
+    let oldCap = this.valMetaCap if this.hasValMeta != 0 else 0;
+    let nc = minNeed;
+    this.valAliasRegion = growI32Pool(this.valAliasRegion, oldCap, nc, this.usePool1);
+    this.valAddrSpace = growU8Pool(this.valAddrSpace, oldCap, nc, this.usePool1);
+    this.valUniformity = growU8Pool(this.valUniformity, oldCap, nc, this.usePool1);
+    this.valSecLabel = growU8Pool(this.valSecLabel, oldCap, nc, this.usePool1);
+    this.valFlags = growI32Pool(this.valFlags, oldCap, nc, this.usePool1);
+    this.valMetaCap = nc;
+    this.hasValMeta = 1;
+  }
+
+  setValSecLabel(v: i32, s: u8): void {
+    if (s == 0u8 && this.hasValMeta == 0) return;
+    if (this.hasValMeta == 0 || v >= this.valMetaCap) this.ensureValMeta();
+    this.valSecLabel[v] = s;
+  }
+
+  setValUniformity(v: i32, u: u8): void {
+    if (u == 0u8 && this.hasValMeta == 0) return;
+    if (this.hasValMeta == 0 || v >= this.valMetaCap) this.ensureValMeta();
+    this.valUniformity[v] = u;
+  }
+
+  orValFlags(v: i32, mask: i32): void {
+    if (mask == 0) return;
+    if (this.hasValMeta == 0 || v >= this.valMetaCap) this.ensureValMeta();
+    this.valFlags[v] = this.valFlags[v] | mask;
+  }
+
+  setValMetaAll(v: i32, ar: i32, asp: u8, unif: u8, sec: u8, flags: i32): void {
+    if (ar == 0 && asp == 0u8 && unif == 0u8 && sec == 0u8 && flags == 0 && this.hasValMeta == 0) return;
+    if (this.hasValMeta == 0 || v >= this.valMetaCap) this.ensureValMeta();
+    this.valAliasRegion[v] = ar;
+    this.valAddrSpace[v] = asp;
+    this.valUniformity[v] = unif;
+    this.valSecLabel[v] = sec;
+    this.valFlags[v] = flags;
+  }
+
   ensureRegCap(need: i32): void {
     if (need <= this.regCap) return;
-    let nc = mirNextCap(this.regCap, need, 8);
-    this.regKind = growI32(this.regKind, this.regCount, nc);
-    this.regParent = growI32(this.regParent, this.regCount, nc);
-    this.regFirstBlock = growI32(this.regFirstBlock, this.regCount, nc);
-    this.regBlockCount = growI32(this.regBlockCount, this.regCount, nc);
-    this.regMetaIdx = growI32(this.regMetaIdx, this.regCount, nc);
-    this.regEffectMask = growI32(this.regEffectMask, this.regCount, nc);
-    this.regUniformity = growI32(this.regUniformity, this.regCount, nc);
-    this.regDialectId = growI32(this.regDialectId, this.regCount, nc);
+    let nc = mirNextCap(this.regCap, need, 4);
+    let p1 = this.usePool1;
+    this.regKind = growI32Pool(this.regKind, this.regCount, nc, p1);
+    this.regParent = growI32Pool(this.regParent, this.regCount, nc, p1);
+    this.regFirstBlock = growI32Pool(this.regFirstBlock, this.regCount, nc, p1);
+    this.regBlockCount = growI32Pool(this.regBlockCount, this.regCount, nc, p1);
+    this.regMetaIdx = growI32Pool(this.regMetaIdx, this.regCount, nc, p1);
+    this.regEffectMask = growI32Pool(this.regEffectMask, this.regCount, nc, p1);
+    this.regUniformity = growI32Pool(this.regUniformity, this.regCount, nc, p1);
+    this.regDialectId = growI32Pool(this.regDialectId, this.regCount, nc, p1);
     this.regCap = nc;
   }
 
   ensureBlkCap(need: i32): void {
     if (need <= this.blkCap) return;
-    let nc = mirNextCap(this.blkCap, need, 16);
-    this.blkRegionId = growI32(this.blkRegionId, this.blkCount, nc);
-    this.blkFirstInst = growI32(this.blkFirstInst, this.blkCount, nc);
-    this.blkLastInst = growI32(this.blkLastInst, this.blkCount, nc);
-    this.blkInstCount = growI32(this.blkInstCount, this.blkCount, nc);
-    this.blkParamStart = growI32(this.blkParamStart, this.blkCount, nc);
-    this.blkParamCount = growI32(this.blkParamCount, this.blkCount, nc);
-    this.blkTermOp = growI32(this.blkTermOp, this.blkCount, nc);
-    this.blkCondVal = growI32(this.blkCondVal, this.blkCount, nc);
-    this.blkRetVal = growI32(this.blkRetVal, this.blkCount, nc);
-    this.blkSucc0 = growI32(this.blkSucc0, this.blkCount, nc);
-    this.blkSucc1 = growI32(this.blkSucc1, this.blkCount, nc);
-    this.blkArg0Start = growI32(this.blkArg0Start, this.blkCount, nc);
-    this.blkArg0Count = growI32(this.blkArg0Count, this.blkCount, nc);
-    this.blkArg1Start = growI32(this.blkArg1Start, this.blkCount, nc);
-    this.blkArg1Count = growI32(this.blkArg1Count, this.blkCount, nc);
-    this.blkSwitchStart = growI32(this.blkSwitchStart, this.blkCount, nc);
-    this.blkSwitchCount = growI32(this.blkSwitchCount, this.blkCount, nc);
-    this.blkPredStart = growI32(this.blkPredStart, this.blkCount, nc);
-    this.blkPredCount = growI32(this.blkPredCount, this.blkCount, nc);
-    this.blkIdom = growI32(this.blkIdom, this.blkCount, nc);
-    this.blkLoopDepth = growI32(this.blkLoopDepth, this.blkCount, nc);
-    this.blkLoopHeader = growI32(this.blkLoopHeader, this.blkCount, nc);
+    let nc = mirNextCap(this.blkCap, need, 8);
+    let p1 = this.usePool1;
+    this.blkRegionId = growI32Pool(this.blkRegionId, this.blkCount, nc, p1);
+    this.blkFirstInst = growI32Pool(this.blkFirstInst, this.blkCount, nc, p1);
+    this.blkLastInst = growI32Pool(this.blkLastInst, this.blkCount, nc, p1);
+    this.blkInstCount = growI32Pool(this.blkInstCount, this.blkCount, nc, p1);
+    this.blkParamStart = growI32Pool(this.blkParamStart, this.blkCount, nc, p1);
+    this.blkParamCount = growI32Pool(this.blkParamCount, this.blkCount, nc, p1);
+    this.blkTermOp = growI32Pool(this.blkTermOp, this.blkCount, nc, p1);
+    this.blkCondVal = growI32Pool(this.blkCondVal, this.blkCount, nc, p1);
+    this.blkRetVal = growI32Pool(this.blkRetVal, this.blkCount, nc, p1);
+    this.blkSucc0 = growI32Pool(this.blkSucc0, this.blkCount, nc, p1);
+    this.blkSucc1 = growI32Pool(this.blkSucc1, this.blkCount, nc, p1);
+    this.blkArg0Start = growI32Pool(this.blkArg0Start, this.blkCount, nc, p1);
+    this.blkArg0Count = growI32Pool(this.blkArg0Count, this.blkCount, nc, p1);
+    this.blkArg1Start = growI32Pool(this.blkArg1Start, this.blkCount, nc, p1);
+    this.blkArg1Count = growI32Pool(this.blkArg1Count, this.blkCount, nc, p1);
+    this.blkSwitchStart = growI32Pool(this.blkSwitchStart, this.blkCount, nc, p1);
+    this.blkSwitchCount = growI32Pool(this.blkSwitchCount, this.blkCount, nc, p1);
     this.blkCap = nc;
   }
 
   ensureInstCap(need: i32): void {
-    if (need <= this.instCap) return;
-    let nc = mirNextCap(this.instCap, need, 64);
-    this.instOp = growU16(this.instOp, this.instCount, nc);
-    this.instFlags = growU16(this.instFlags, this.instCount, nc);
-    this.instTy = growI32(this.instTy, this.instCount, nc);
-    this.instDstVal = growI32(this.instDstVal, this.instCount, nc);
-    this.instArgStart = growI32(this.instArgStart, this.instCount, nc);
-    this.instArgCount = growU16(this.instArgCount, this.instCount, nc);
-    this.instExtra = growI32(this.instExtra, this.instCount, nc);
-    this.instLocId = growI32(this.instLocId, this.instCount, nc);
-    this.instImm64 = growI64(this.instImm64, this.instCount, nc);
-    this.instBlockId = growI32(this.instBlockId, this.instCount, nc);
-    this.instPrev = growI32(this.instPrev, this.instCount, nc);
-    this.instNext = growI32(this.instNext, this.instCount, nc);
-    this.instCap = nc;
+    if (need > this.instCap) {
+      let nc = mirNextCap(this.instCap, need, 16);
+      let p1 = this.usePool1;
+      this.instOp = growU16Pool(this.instOp, this.instCount, nc, p1);
+      this.instFlags = growU16Pool(this.instFlags, this.instCount, nc, p1);
+      this.instTy = growI32Pool(this.instTy, this.instCount, nc, p1);
+      this.instDstVal = growI32Pool(this.instDstVal, this.instCount, nc, p1);
+      this.instArgStart = growI32Pool(this.instArgStart, this.instCount, nc, p1);
+      this.instArgCount = growU16Pool(this.instArgCount, this.instCount, nc, p1);
+      this.instExtra = growI32Pool(this.instExtra, this.instCount, nc, p1);
+      this.instImm64 = growI64Pool(this.instImm64, this.instCount, nc, p1);
+      this.instBlockId = growI32Pool(this.instBlockId, this.instCount, nc, p1);
+      this.instPrev = growI32Pool(this.instPrev, this.instCount, nc, p1);
+      this.instNext = growI32Pool(this.instNext, this.instCount, nc, p1);
+      this.instCap = nc;
+    }
+    if (this.hasInstLocs != 0 && need > this.instLocCap) {
+      let nc = mirNextCap(this.instLocCap, need, this.instCap);
+      this.instLocId = growI32Pool(this.instLocId, this.instLocCap, nc, this.usePool1);
+      this.instLocCap = nc;
+    }
+  }
+
+  ensureInstCapExact(need: i32): void {
+    if (need <= 0) return;
+    let p1 = this.usePool1;
+    if (need > this.instCap) {
+      this.instOp = growU16Pool(this.instOp, this.instCount, need, p1);
+      this.instFlags = growU16Pool(this.instFlags, this.instCount, need, p1);
+      this.instTy = growI32Pool(this.instTy, this.instCount, need, p1);
+      this.instDstVal = growI32Pool(this.instDstVal, this.instCount, need, p1);
+      this.instArgStart = growI32Pool(this.instArgStart, this.instCount, need, p1);
+      this.instArgCount = growU16Pool(this.instArgCount, this.instCount, need, p1);
+      this.instExtra = growI32Pool(this.instExtra, this.instCount, need, p1);
+      this.instImm64 = growI64Pool(this.instImm64, this.instCount, need, p1);
+      this.instBlockId = growI32Pool(this.instBlockId, this.instCount, need, p1);
+      this.instPrev = growI32Pool(this.instPrev, this.instCount, need, p1);
+      this.instNext = growI32Pool(this.instNext, this.instCount, need, p1);
+      this.instCap = need;
+    }
+    if (this.hasInstLocs != 0 && need > this.instLocCap) {
+      this.instLocId = growI32Pool(this.instLocId, this.instLocCap, need, p1);
+      this.instLocCap = need;
+    }
   }
 
   ensureArgCap(need: i32): void {
     if (need <= this.argCap) return;
-    let nc = mirNextCap(this.argCap, need, 128);
-    this.argPool = growI32(this.argPool, this.argCount, nc);
+    let nc = mirNextCap(this.argCap, need, 32);
+    this.argPool = growI32Pool(this.argPool, this.argCount, nc, this.usePool1);
     this.argCap = nc;
+  }
+
+  ensureArgCapExact(need: i32): void {
+    if (need <= this.argCap || need <= 0) return;
+    this.argPool = growI32Pool(this.argPool, this.argCount, need, this.usePool1);
+    this.argCap = need;
   }
 
   ensureSwitchCap(need: i32): void {
     if (need <= this.switchCap) return;
-    let nc = mirNextCap(this.switchCap, need, 8);
-    this.switchVals = growI64(this.switchVals, this.switchCount, nc);
-    this.switchTargets = growI32(this.switchTargets, this.switchCount, nc);
+    let nc = mirNextCap(this.switchCap, need, 4);
+    let p1 = this.usePool1;
+    this.switchVals = growI64Pool(this.switchVals, this.switchCount, nc, p1);
+    this.switchTargets = growI32Pool(this.switchTargets, this.switchCount, nc, p1);
     this.switchCap = nc;
   }
 
-  ensureValCap(need: i32): void {
+  ensureValCapExact(need: i32): void {
+    if (need <= 0) return;
+    let p1 = this.usePool1;
     if (need > this.valCap) {
-      let nc = mirNextCap(this.valCap, need, 64);
-      this.valTy = growI32(this.valTy, this.valCount, nc);
-      this.valDefInst = growI32(this.valDefInst, this.valCount, nc);
-      this.valDefBlock = growI32(this.valDefBlock, this.valCount, nc);
-      this.valIsParam = growU8(this.valIsParam, this.valCount, nc);
-      this.valAliasRegion = growI32(this.valAliasRegion, this.valCount, nc);
-      this.valAddrSpace = growU8(this.valAddrSpace, this.valCount, nc);
-      this.valUniformity = growU8(this.valUniformity, this.valCount, nc);
-      this.valSecLabel = growU8(this.valSecLabel, this.valCount, nc);
-      this.valFlags = growI32(this.valFlags, this.valCount, nc);
+      this.valTy = growI32Pool(this.valTy, this.valCount, need, p1);
+      this.valDefInst = growI32Pool(this.valDefInst, this.valCount, need, p1);
+      this.valDefBlock = growI32Pool(this.valDefBlock, this.valCount, need, p1);
+      this.valIsParam = growU8Pool(this.valIsParam, this.valCount, need, p1);
+      this.valCap = need;
+    }
+    if (this.hasValMeta != 0 && need > this.valMetaCap) {
+      this.valAliasRegion = growI32Pool(this.valAliasRegion, this.valMetaCap, need, p1);
+      this.valAddrSpace = growU8Pool(this.valAddrSpace, this.valMetaCap, need, p1);
+      this.valUniformity = growU8Pool(this.valUniformity, this.valMetaCap, need, p1);
+      this.valSecLabel = growU8Pool(this.valSecLabel, this.valMetaCap, need, p1);
+      this.valFlags = growI32Pool(this.valFlags, this.valMetaCap, need, p1);
+      this.valMetaCap = need;
+    }
+    if (this.hasVerifyMeta != 0 && need > this.vmCap) {
+      let oldCap = this.vmCap;
+      this.vmUnitDimId = growI32(this.vmUnitDimId, oldCap, need);
+      this.vmIntervalId = growI32(this.vmIntervalId, oldCap, need);
+      this.vmZonoId = growI32(this.vmZonoId, oldCap, need);
+      this.vmDistId = growI32(this.vmDistId, oldCap, need);
+      this.vmCertId = growI32(this.vmCertId, oldCap, need);
+      this.vmGhostPredId = growI32(this.vmGhostPredId, oldCap, need);
+      for (let i = oldCap; i < need; i += 1) {
+        this.vmUnitDimId[i] = 0;
+        this.vmIntervalId[i] = 0;
+        this.vmZonoId[i] = 0;
+        this.vmDistId[i] = 0;
+        this.vmCertId[i] = 0;
+        this.vmGhostPredId[i] = 0;
+      }
+      this.vmCap = need;
+    }
+    if (this.hasUncertMeta != 0 && need > this.umCap) {
+      let oldCap = this.umCap;
+      this.umLoBits = growI64(this.umLoBits, oldCap, need);
+      this.umHiBits = growI64(this.umHiBits, oldCap, need);
+      this.umDistKind = growU8(this.umDistKind, oldCap, need);
+      for (let i = oldCap; i < need; i += 1) {
+        this.umLoBits[i] = 0 as i64;
+        this.umHiBits[i] = 0 as i64;
+        this.umDistKind[i] = 0u8;
+      }
+      this.umCap = need;
+    }
+  }
+
+  ensureValCap(need: i32): void {
+    let p1 = this.usePool1;
+    if (need > this.valCap) {
+      let nc = mirNextCap(this.valCap, need, 8);
+      this.valTy = growI32Pool(this.valTy, this.valCount, nc, p1);
+      this.valDefInst = growI32Pool(this.valDefInst, this.valCount, nc, p1);
+      this.valDefBlock = growI32Pool(this.valDefBlock, this.valCount, nc, p1);
+      this.valIsParam = growU8Pool(this.valIsParam, this.valCount, nc, p1);
       this.valCap = nc;
+    }
+    if (this.hasValMeta != 0 && need > this.valMetaCap) {
+      let oldCap = this.valMetaCap;
+      let nc = mirNextCap(oldCap, need, this.valCap);
+      this.valAliasRegion = growI32Pool(this.valAliasRegion, oldCap, nc, p1);
+      this.valAddrSpace = growU8Pool(this.valAddrSpace, oldCap, nc, p1);
+      this.valUniformity = growU8Pool(this.valUniformity, oldCap, nc, p1);
+      this.valSecLabel = growU8Pool(this.valSecLabel, oldCap, nc, p1);
+      this.valFlags = growI32Pool(this.valFlags, oldCap, nc, p1);
+      this.valMetaCap = nc;
     }
     if (this.hasVerifyMeta != 0 && need > this.vmCap) {
       let oldCap = this.vmCap;
@@ -509,6 +757,238 @@ export class MirFunc {
     this.switchTargets[idx] = targetBlk;
     this.switchCount = idx + 1;
     return idx;
+  }
+
+  // Resets counts to 0 (keeping grown capacities) and copies header + entry parameters from `src`.
+  resetForReuse(src: MirFunc): void {
+    this.id = src.id;
+    this.namePtr = src.namePtr;
+    this.nameLen = src.nameLen;
+    this.sigTy = src.sigTy;
+    this.retTy = src.retTy;
+    this.linkage = src.linkage;
+    this.cc = src.cc;
+    this.effectMask = src.effectMask;
+    this.wgSizeX = src.wgSizeX;
+    this.wgSizeY = src.wgSizeY;
+    this.wgSizeZ = src.wgSizeZ;
+    this.rootRegion = -1;
+    this.canonicalSha256 = "";
+    this.regCount = 0;
+    this.blkCount = 0;
+    this.instCount = 0;
+    this.argCount = 0;
+    this.switchCount = 0;
+    this.valCount = 0;
+    this.paramValStart = src.paramValStart;
+    this.paramCount = src.paramCount;
+    this.hasVerifyMeta = 0;
+    this.hasUncertMeta = 0;
+    this.hasInstLocs = 0;
+    this.hasValMeta = 0;
+    this.rpoCount = 0;
+    this.predCount = 0;
+    this.cfgDirty = 1;
+    let vc = src.valCount;
+    if (vc > 0) {
+      this.ensureValCap(vc);
+      copyBytes(this.valTy as usize, src.valTy as usize, (vc as usize) * 4);
+      copyBytes(this.valDefInst as usize, src.valDefInst as usize, (vc as usize) * 4);
+      copyBytes(this.valDefBlock as usize, src.valDefBlock as usize, (vc as usize) * 4);
+      copyBytes(this.valIsParam as usize, src.valIsParam as usize, vc as usize);
+      if (src.hasValMeta != 0) {
+        this.ensureValMeta();
+        let copyCnt = vc if vc <= src.valMetaCap else src.valMetaCap;
+        copyBytes(this.valAliasRegion as usize, src.valAliasRegion as usize, (copyCnt as usize) * 4);
+        copyBytes(this.valAddrSpace as usize, src.valAddrSpace as usize, copyCnt as usize);
+        copyBytes(this.valUniformity as usize, src.valUniformity as usize, copyCnt as usize);
+        copyBytes(this.valSecLabel as usize, src.valSecLabel as usize, copyCnt as usize);
+        copyBytes(this.valFlags as usize, src.valFlags as usize, (copyCnt as usize) * 4);
+        for (let zi = copyCnt; zi < this.valMetaCap; zi += 1) {
+          this.valAliasRegion[zi] = 0;
+          this.valAddrSpace[zi] = 0u8;
+          this.valUniformity[zi] = 0u8;
+          this.valSecLabel[zi] = 0u8;
+          this.valFlags[zi] = 0;
+        }
+      }
+      this.valCount = vc;
+    }
+  }
+
+  resetPool1Backing(): void {
+    this.usePool1 = false;
+    this.regCap = 0; this.regCount = 0;
+    this.blkCap = 0; this.blkCount = 0;
+    this.instCap = 0; this.instCount = 0;
+    this.instLocCap = 0; this.hasInstLocs = 0;
+    this.argCap = 0; this.argCount = 0;
+    this.switchCap = 0; this.switchCount = 0;
+    this.valCap = 0; this.valCount = 0;
+    this.valMetaCap = 0; this.hasValMeta = 0;
+    this.vmCap = 0; this.hasVerifyMeta = 0;
+    this.umCap = 0; this.hasUncertMeta = 0;
+  }
+
+  // Copies lowered tables from staging `src` into compact, right-sized arrays on `this`.
+  copyCompactFrom(src: MirFunc): void {
+    this.rootRegion = src.rootRegion;
+    this.paramValStart = src.paramValStart;
+    this.paramCount = src.paramCount;
+    this.canonicalSha256 = "";
+    this.rpoCount = 0;
+    this.predCount = 0;
+    this.cfgDirty = 1;
+
+    let rc = src.regCount;
+    this.regCount = rc;
+    this.regCap = rc;
+    if (rc > 0) {
+      this.regKind = growI32(src.regKind, rc, rc);
+      this.regParent = growI32(src.regParent, rc, rc);
+      this.regFirstBlock = growI32(src.regFirstBlock, rc, rc);
+      this.regBlockCount = growI32(src.regBlockCount, rc, rc);
+      this.regMetaIdx = growI32(src.regMetaIdx, rc, rc);
+      this.regEffectMask = growI32(src.regEffectMask, rc, rc);
+      this.regUniformity = growI32(src.regUniformity, rc, rc);
+      this.regDialectId = growI32(src.regDialectId, rc, rc);
+    }
+
+    let bc = src.blkCount;
+    this.blkCount = bc;
+    this.blkCap = bc;
+    if (bc > 0) {
+      this.blkRegionId = growI32(src.blkRegionId, bc, bc);
+      this.blkFirstInst = growI32(src.blkFirstInst, bc, bc);
+      this.blkLastInst = growI32(src.blkLastInst, bc, bc);
+      this.blkInstCount = growI32(src.blkInstCount, bc, bc);
+      this.blkParamStart = growI32(src.blkParamStart, bc, bc);
+      this.blkParamCount = growI32(src.blkParamCount, bc, bc);
+      this.blkTermOp = growI32(src.blkTermOp, bc, bc);
+      this.blkCondVal = growI32(src.blkCondVal, bc, bc);
+      this.blkRetVal = growI32(src.blkRetVal, bc, bc);
+      this.blkSucc0 = growI32(src.blkSucc0, bc, bc);
+      this.blkSucc1 = growI32(src.blkSucc1, bc, bc);
+      this.blkArg0Start = growI32(src.blkArg0Start, bc, bc);
+      this.blkArg0Count = growI32(src.blkArg0Count, bc, bc);
+      this.blkArg1Start = growI32(src.blkArg1Start, bc, bc);
+      this.blkArg1Count = growI32(src.blkArg1Count, bc, bc);
+      this.blkSwitchStart = growI32(src.blkSwitchStart, bc, bc);
+      this.blkSwitchCount = growI32(src.blkSwitchCount, bc, bc);
+    }
+
+    let ic = src.instCount;
+    this.instCount = ic;
+    if (ic > 0) {
+      let iCap = ic;
+      this.instCap = iCap;
+      this.instOp = growU16(src.instOp, ic, iCap);
+      this.instFlags = growU16(src.instFlags, ic, iCap);
+      this.instTy = growI32(src.instTy, ic, iCap);
+      this.instDstVal = growI32(src.instDstVal, ic, iCap);
+      this.instArgStart = growI32(src.instArgStart, ic, iCap);
+      this.instArgCount = growU16(src.instArgCount, ic, iCap);
+      this.instExtra = growI32(src.instExtra, ic, iCap);
+      this.instImm64 = growI64(src.instImm64, ic, iCap);
+      this.instBlockId = growI32(src.instBlockId, ic, iCap);
+      this.instPrev = growI32(src.instPrev, ic, iCap);
+      this.instNext = growI32(src.instNext, ic, iCap);
+      if (src.hasInstLocs != 0) {
+        let copyCnt = ic if ic <= src.instLocCap else src.instLocCap;
+        this.instLocId = growI32(src.instLocId, copyCnt, iCap);
+        this.instLocCap = iCap;
+        this.hasInstLocs = 1;
+      } else {
+        this.instLocId = 0 as i32*;
+        this.instLocCap = 0;
+        this.hasInstLocs = 0;
+      }
+    } else {
+      this.instCap = 0;
+      this.instLocId = 0 as i32*;
+      this.instLocCap = 0;
+      this.hasInstLocs = 0;
+    }
+
+    let ac = src.argCount;
+    this.argCount = ac;
+    if (ac > 0) {
+      let aCap = ac;
+      this.argCap = aCap;
+      this.argPool = growI32(src.argPool, ac, aCap);
+    } else {
+      this.argCap = 0;
+    }
+
+    let sc = src.switchCount;
+    this.switchCount = sc;
+    this.switchCap = sc;
+    if (sc > 0) {
+      this.switchVals = growI64(src.switchVals, sc, sc);
+      this.switchTargets = growI32(src.switchTargets, sc, sc);
+    }
+
+    let vc = src.valCount;
+    this.valCount = vc;
+    if (vc > 0) {
+      let vCap = vc;
+      this.valCap = vCap;
+      this.valTy = growI32(src.valTy, vc, vCap);
+      this.valDefInst = growI32(src.valDefInst, vc, vCap);
+      this.valDefBlock = growI32(src.valDefBlock, vc, vCap);
+      this.valIsParam = growU8(src.valIsParam, vc, vCap);
+      if (src.hasValMeta != 0) {
+        let copyCnt = vc if vc <= src.valMetaCap else src.valMetaCap;
+        this.valAliasRegion = growI32(src.valAliasRegion, copyCnt, vCap);
+        this.valAddrSpace = growU8(src.valAddrSpace, copyCnt, vCap);
+        this.valUniformity = growU8(src.valUniformity, copyCnt, vCap);
+        this.valSecLabel = growU8(src.valSecLabel, copyCnt, vCap);
+        this.valFlags = growI32(src.valFlags, copyCnt, vCap);
+        this.valMetaCap = vCap;
+        this.hasValMeta = 1;
+      } else {
+        this.valAliasRegion = 0 as i32*;
+        this.valAddrSpace = 0 as u8*;
+        this.valUniformity = 0 as u8*;
+        this.valSecLabel = 0 as u8*;
+        this.valFlags = 0 as i32*;
+        this.valMetaCap = 0;
+        this.hasValMeta = 0;
+      }
+    } else {
+      this.valCap = 0;
+      this.valMetaCap = 0;
+      this.hasValMeta = 0;
+    }
+
+    if (src.hasVerifyMeta != 0 && vc > 0) {
+      let vCap = this.valCap;
+      let copyCnt = vc if vc <= src.vmCap else src.vmCap;
+      this.vmUnitDimId = growI32(src.vmUnitDimId, copyCnt, vCap);
+      this.vmIntervalId = growI32(src.vmIntervalId, copyCnt, vCap);
+      this.vmZonoId = growI32(src.vmZonoId, copyCnt, vCap);
+      this.vmDistId = growI32(src.vmDistId, copyCnt, vCap);
+      this.vmCertId = growI32(src.vmCertId, copyCnt, vCap);
+      this.vmGhostPredId = growI32(src.vmGhostPredId, copyCnt, vCap);
+      this.vmCap = vCap;
+      this.hasVerifyMeta = 1;
+    } else {
+      this.hasVerifyMeta = 0;
+      this.vmCap = 0;
+    }
+
+    if (src.hasUncertMeta != 0 && vc > 0) {
+      let vCap = this.valCap;
+      let copyCnt = vc if vc <= src.umCap else src.umCap;
+      this.umLoBits = growI64(src.umLoBits, copyCnt, vCap);
+      this.umHiBits = growI64(src.umHiBits, copyCnt, vCap);
+      this.umDistKind = growU8(src.umDistKind, copyCnt, vCap);
+      this.umCap = vCap;
+      this.hasUncertMeta = 1;
+    } else {
+      this.hasUncertMeta = 0;
+      this.umCap = 0;
+    }
   }
 }
 

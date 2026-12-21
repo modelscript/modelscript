@@ -49,6 +49,22 @@ declare function libcMkdir(path: usize, mode: i32): i32;
 @alloc(NoRetain)
 declare function libcRmdir(path: usize): i32;
 
+@external("libc", "rename")
+@alloc(NoRetain)
+declare function libcRename(oldPath: usize, newPath: usize): i32;
+
+@external("libc", "ftruncate")
+@alloc(NoRetain)
+declare function libcFtruncate(fd: i32, length: i64): i32;
+
+@external("libc", "symlink")
+@alloc(NoRetain)
+declare function libcSymlink(target: usize, linkPath: usize): i32;
+
+@external("libc", "readlink")
+@alloc(NoRetain)
+declare function libcReadlink(path: usize, buf: usize, bufSize: usize): isize;
+
 // ---------------------------------------------------------------------------
 // Time & randomness libc imports
 // ---------------------------------------------------------------------------
@@ -115,10 +131,19 @@ declare function libcPoll(fds: usize, nfds: i32, timeoutMs: i32): i32;
 //     Spawns executable `pathPtr[0..pathLen]`. `argvPtr` points to `argvCount` contiguous 8-byte
 //     `(ptr: u32, len: u32)` little-endian linear-memory slice pairs for `argv[0..argvCount-1]`;
 //     if `argvCount == 0`, passes `{ path, NULL }`. Returns child PID (> 0) or `-errno`.
+// - `ms_posix_spawn_io(pathPtr, pathLen, argvPtr, argvCount, cwdPtr, cwdLen, outPtr, outLen, errPtr, errLen): i32`
+//     Spawns executable `pathPtr[0..pathLen]` via `fork`/`execvp`, optionally changing working
+//     directory to `cwdPtr[0..cwdLen]` (when `cwdLen > 0`) and redirecting stdout/stderr to the
+//     files `outPtr[0..outLen]` / `errPtr[0..errLen]` (or `/dev/null` when length is 0).
+//     Returns child PID (> 0) or `-errno`.
 // - `ms_posix_waitpid(pid: i32, outStatusPtr: usize): i32`
 //     Calls `waitpid(pid, &rawStatus, 0)`. If `outStatusPtr != 0`, stores normalized `i32` exit
 //     code (`WIFEXITED ? WEXITSTATUS : (WIFSIGNALED ? 128 + WTERMSIG : rawStatus)`).
 //     Returns waited PID (> 0) or `-errno`.
+// - `ms_thread_spawn` / `ms_thread_join` / `ms_thread_yield` / `ms_thread_id`
+//     Exposed through the compiler thread intrinsics (`threadSpawn`, `threadJoin`, `threadYield`,
+//     `threadId`), which lower directly to the static inline helpers in `c23-runtime.ms` on POSIX
+//     C23 builds and to `env.host_thread_*` imports on shared-memory WASM builds.
 // - `ms_net_resolve_ipv4(hostPtr: usize, hostLen: i32): i64`
 //     Resolves hostname or dotted-quad IPv4 `hostPtr[0..hostLen]` via `inet_pton`/`getaddrinfo`.
 //     Returns host-byte-order `u32` zero-extended into low 32 bits (`>= 0`) or negative `-errno`.
@@ -152,6 +177,21 @@ declare function msPosixArgsGet(index: i32, outPtr: usize, maxLen: i32): i32;
 @alloc(NoRetain)
 declare function msPosixSpawn(pathPtr: usize, pathLen: i32, argvPtr: usize, argvCount: i32): i32;
 
+@external("env", "ms_posix_spawn_io")
+@alloc(NoRetain)
+declare function msPosixSpawnIo(
+  pathPtr: usize,
+  pathLen: i32,
+  argvPtr: usize,
+  argvCount: i32,
+  cwdPtr: usize,
+  cwdLen: i32,
+  outPtr: usize,
+  outLen: i32,
+  errPtr: usize,
+  errLen: i32
+): i32;
+
 @external("env", "ms_posix_waitpid")
 @alloc(NoRetain)
 declare function msPosixWaitpid(pid: i32, outStatusPtr: usize): i32;
@@ -159,6 +199,30 @@ declare function msPosixWaitpid(pid: i32, outStatusPtr: usize): i32;
 @external("env", "ms_net_resolve_ipv4")
 @alloc(NoRetain)
 declare function msNetResolveIpv4(hostPtr: usize, hostLen: i32): i64;
+
+@external("env", "ms_net_tcp_connect")
+@alloc(NoRetain)
+declare function hostNetTcpConnect(ip: u32, port: i32): i32;
+
+@external("env", "ms_net_tcp_bind")
+@alloc(NoRetain)
+declare function hostNetTcpBind(ip: u32, port: i32, backlog: i32): i32;
+
+@external("env", "ms_net_local_port")
+@alloc(NoRetain)
+declare function hostNetLocalPort(fd: i32): i32;
+
+@external("env", "ms_net_udp_bind")
+@alloc(NoRetain)
+declare function hostNetUdpBind(ip: u32, port: i32): i32;
+
+@external("env", "ms_net_udp_send_to")
+@alloc(NoRetain)
+declare function hostNetUdpSendTo(fd: i32, ptr: usize, len: usize, ip: u32, port: i32): i32;
+
+@external("env", "ms_net_udp_recv_from")
+@alloc(NoRetain)
+declare function hostNetUdpRecvFrom(fd: i32, ptr: usize, len: usize, outIpPtr: usize, outPortPtr: usize): i32;
 
 // ---------------------------------------------------------------------------
 // Fixed low-memory scratch area (matches `wasi.ms`; below data segment at 1024)
@@ -205,6 +269,7 @@ export enum SeekWhence {
 export enum FileKind {
   Directory = 3,
   Regular = 4,
+  Symlink = 7,
 }
 
 export enum ShutdownHow {
@@ -537,14 +602,173 @@ export function spawnProcess(pathPtr: usize, pathLen: usize, argvPtr: usize, arg
   return msPosixSpawn(pathPtr, pathLen as i32, argvPtr, argvCount);
 }
 
+// Spawns executable `pathPtr[0..pathLen]` with optional working directory `cwdPtr[0..cwdLen]`
+// and stdout/stderr redirection files `outPtr[0..outLen]` / `errPtr[0..errLen]` (`/dev/null` when len is 0).
+// Wraps `ms_posix_spawn_io` (stubbed to return `-38` / `-ENOSYS` on WASI hosts).
+// Returns child PID (`> 0`) or `-errno`.
+export function spawnProcessIo(
+  pathPtr: usize,
+  pathLen: usize,
+  argvPtr: usize,
+  argvCount: i32,
+  cwdPtr: usize,
+  cwdLen: usize,
+  outPtr: usize,
+  outLen: usize,
+  errPtr: usize,
+  errLen: usize
+): i32 {
+  return msPosixSpawnIo(
+    pathPtr,
+    pathLen as i32,
+    argvPtr,
+    argvCount,
+    cwdPtr,
+    cwdLen as i32,
+    outPtr,
+    outLen as i32,
+    errPtr,
+    errLen as i32
+  );
+}
+
 // Waits for child `pid` and stores normalized exit status at `outStatusPtr` (when non-zero).
 // Returns waited PID (`> 0`) or `-errno`.
 export function waitProcess(pid: i32, outStatusPtr: usize): i32 {
   return msPosixWaitpid(pid, outStatusPtr);
 }
 
+// ---------------------------------------------------------------------------
+// Threading PAL wrappers (`ms_thread_*` in `c23-runtime.ms:1020-1088`).
+// Named `posixThread*` to avoid shadowing the compiler's global thread
+// intrinsics (`threadSpawn`, `threadJoin`, `threadYield`, `threadId`) — which
+// are resolved after module functions in `check/builtins.ms` and would
+// otherwise hijack `sync/mutex.ms`, `sync/pool.ms`, and `mem/arena.ms` across
+// every `--target=posix` compilation unit.
+// ---------------------------------------------------------------------------
+
+// Spawns a worker thread invoking function-table entry `fnIdx` with `arg` and optional `stackTop`.
+// Returns thread ID (`> 0`) on success, or `<= 0` when unsupported / failed.
+export function posixThreadSpawn(fnIdx: usize, stackTop: usize, arg: usize): i32 {
+  return threadSpawn(fnIdx as usize, stackTop, arg);
+}
+
+// Joins thread `tid`. Returns `0` on success or `-1` if invalid / already joined / unsupported.
+export function posixThreadJoin(tid: i32): i32 {
+  return threadJoin(tid);
+}
+
+// Yields the current thread's time slice (`sched_yield()` on POSIX C23; no-op on WASM).
+export function posixThreadYield(): void {
+  threadYield();
+}
+
+// Returns the calling thread's ID (`0` on the main thread).
+export function posixThreadId(): i32 {
+  return threadId();
+}
+
 // Resolves hostname or dotted-quad IPv4 `hostPtr[0..hostLen]`.
 // Returns host-byte-order `u32` in the low 32 bits (`>= 0`) or negative `-errno`.
 export function resolveIpv4(hostPtr: usize, hostLen: usize): i64 {
   return msNetResolveIpv4(hostPtr, hostLen as i32);
+}
+
+export const POLL_READ: i32 = 1;
+export const POLL_WRITE: i32 = 2;
+export const POLL_ERROR: i32 = 4;
+
+export function pollFdReadiness(fd: i32, events: i32, timeoutNs: u64): i32 {
+  let pevents: i32 = 0;
+  if ((events & POLL_READ) != 0) pevents = pevents | POSIX_POLLIN;
+  if ((events & POLL_WRITE) != 0) pevents = pevents | POSIX_POLLOUT;
+  let timeoutMs = (timeoutNs / (1000000 as u64)) as i32;
+  let rev = pollDescriptor(fd, pevents, timeoutMs);
+  if (rev < 0) return rev;
+  let out: i32 = 0;
+  if ((rev & POSIX_POLLIN) != 0) out = out | POLL_READ;
+  if ((rev & POSIX_POLLOUT) != 0) out = out | POLL_WRITE;
+  if ((rev & (POSIX_POLLERR | POSIX_POLLHUP | POSIX_POLLNVAL)) != 0) out = out | POLL_ERROR;
+  return out;
+}
+
+export function pathStat(pathPtr: usize, pathLen: usize, _followSymlinks: bool, outPtr: usize): i32 {
+  let k = pathKind(pathPtr, pathLen);
+  if (k < 0) return k;
+  let sz = pathSize(pathPtr, pathLen) if k == FileKind.Regular else (0 as i64);
+  let out = outPtr as i64*;
+  out[0] = k as i64;
+  out[1] = sz if sz >= (0 as i64) else (0 as i64);
+  out[2] = 0 as i64;
+  out[3] = 0 as i64;
+  out[4] = 0 as i64;
+  return 0;
+}
+
+export function connectTcp(ip: u32, port: i32): i32 {
+  return hostNetTcpConnect(ip, port);
+}
+
+export function bindTcp(ip: u32, port: i32, backlog: i32): i32 {
+  return hostNetTcpBind(ip, port, backlog);
+}
+
+export function getSocketLocalPort(fd: i32): i32 {
+  return hostNetLocalPort(fd);
+}
+
+export function bindUdp(ip: u32, port: i32): i32 {
+  return hostNetUdpBind(ip, port);
+}
+
+export function sendUdpTo(fd: i32, ptr: usize, len: usize, ip: u32, port: i32): i32 {
+  return hostNetUdpSendTo(fd, ptr, len, ip, port);
+}
+
+export function receiveUdpFrom(fd: i32, ptr: usize, len: usize, outIpPtr: usize, outPortPtr: usize): i32 {
+  return hostNetUdpRecvFrom(fd, ptr, len, outIpPtr, outPortPtr);
+}
+
+function stageCStringPathAt(base: usize, maxLen: usize, pathPtr: usize, pathLen: usize): i32 {
+  if (pathLen > maxLen) return -ERR_ENAMETOOLONG;
+  let src = pathPtr as u8*;
+  let dst = base as u8*;
+  let i: usize = 0;
+  while (i < pathLen) {
+    dst[i] = src[i];
+    i += 1;
+  }
+  dst[pathLen] = 0u8;
+  return 0;
+}
+
+export function renamePath(oldPtr: usize, oldLen: usize, newPtr: usize, newLen: usize): i32 {
+  let e1 = stageCStringPathAt(576, 223, oldPtr, oldLen);
+  if (e1 != 0) return e1;
+  let e2 = stageCStringPathAt(800, 223, newPtr, newLen);
+  if (e2 != 0) return e2;
+  let r = libcRename(576, 800);
+  return -lastErrno(ERR_EIO) if r < 0 else 0;
+}
+
+export function truncateDescriptor(descriptor: i32, size: i64): i32 {
+  let r = libcFtruncate(descriptor, size);
+  return -lastErrno(ERR_EIO) if r < 0 else 0;
+}
+
+export function symlinkPath(targetPtr: usize, targetLen: usize, linkPtr: usize, linkLen: usize): i32 {
+  let e1 = stageCStringPathAt(576, 223, targetPtr, targetLen);
+  if (e1 != 0) return e1;
+  let e2 = stageCStringPathAt(800, 223, linkPtr, linkLen);
+  if (e2 != 0) return e2;
+  let r = libcSymlink(576, 800);
+  return -lastErrno(ERR_EIO) if r < 0 else 0;
+}
+
+export function readLinkPath(pathPtr: usize, pathLen: usize, outPtr: usize, maxLen: usize): i32 {
+  let stageErr = stageCStringPath(pathPtr, pathLen);
+  if (stageErr != 0) return stageErr;
+  let n = libcReadlink(SCRATCH_PATH, outPtr, maxLen);
+  if (n < 0) return -lastErrno(ERR_ENOENT);
+  return n as i32;
 }

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchMarkPool, scratchReset, scratchResetPool } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { String } from "@modelscript/std/text/string";
 import { AstNode, DECL_FLAG_ASYNC, NodeKind, appendChild, newNode } from "../ir/ast";
 import { cloneAstTree } from "../ir/clone";
 import { diagErrorAtFileId } from "../diag";
 import { CstArena, CstNode } from "../parse/cst";
-import { aotGlrLastArena, parseWithAot } from "../parse/driver";
+import { aotGlrLastArena, ensureAotTablesLoaded, parseWithAotPool1, releaseAotGlrArena, setAotGlrLastArena } from "../parse/driver";
 import {
   TK_AMP,
   TK_AMPEQ,
@@ -193,6 +193,7 @@ function skipNestedTemplateInExpr(innerPtr: usize, innerLen: i32, start: i32): i
 }
 
 export extend CstLoweringContext {
+  @alloc(ManualScratch)
   lowerTemplateLitCst(tokId: i32): AstNode {
     let tn = this.node(tokId);
     let rawLen = tn.end - tn.start;
@@ -203,7 +204,8 @@ export extend CstLoweringContext {
     let tpl = newNode(NodeKind.Template, 1, 1);
     this.setNodeSpan(tpl, tokId);
 
-    let chunkBuf = alloc(innerLen + 1) as u8*;
+    let scMark = scratchMark();
+    let chunkBuf = scratchAlloc((innerLen + 1) as usize) as u8*;
     let chunkLen = 0;
     let hasInterp = false;
     let i = 0;
@@ -304,16 +306,20 @@ export extend CstLoweringContext {
         copyBytes(wrapBuf + 10, innerPtr + (exprStart as usize), exprLen as isize);
         (wrapBuf as u8*)[10 + exprLen] = ';' as u8;
         (wrapBuf as u8*)[wrapLen] = 0u8;
-        let subRoot = parseWithAot(String.new(wrapBuf, wrapLen as isize));
+        let prevArena = aotGlrLastArena();
+        ensureAotTablesLoaded();
+        let subMark = scratchMarkPool(1);
+        let subRoot = parseWithAotPool1(String.new(wrapBuf, wrapLen as isize));
+        let subArena = aotGlrLastArena();
         let loweredOk = false;
         if (subRoot >= 0) {
-          let subArena = aotGlrLastArena();
           let exprCstId = findFirstExprCst(subArena, subRoot, 0);
           if (exprCstId >= 0) {
-            let subCtx = alloc(sizeof(CstLoweringContext)) as CstLoweringContext;
+            let subScMark = scratchMark();
+            let subCtx = scratchAlloc(sizeof(CstLoweringContext)) as CstLoweringContext;
             subCtx.arena = subArena;
             subCtx.srcPtr = wrapBuf;
-            subCtx.lcBuf = alloc(16);
+            subCtx.lcBuf = scratchAlloc(24);
             subCtx.extPtr = 0;
             subCtx.extLen = 0;
             subCtx.annPtr = null;
@@ -322,6 +328,7 @@ export extend CstLoweringContext {
             subCtx.fileId = this.fileId;
             subCtx.buildLineStarts(wrapLen);
             let subExpr = subCtx.lowerExprCst(exprCstId);
+            scratchReset(subScMark);
             if (subExpr != null) {
               subExpr.line = tpl.line;
               subExpr.col = tpl.col;
@@ -331,6 +338,9 @@ export extend CstLoweringContext {
             }
           }
         }
+        releaseAotGlrArena(subArena);
+        scratchResetPool(1, subMark);
+        setAotGlrLastArena(prevArena);
         if (!loweredOk) {
           glrIncLowerError();
           diagErrorAtFileId(
@@ -348,9 +358,12 @@ export extend CstLoweringContext {
     }
 
     if (!hasInterp) {
-      chunkBuf[chunkLen] = 0u8;
+      let litCopy = alloc((chunkLen + 1) as usize);
+      copyBytes(litCopy, chunkBuf as usize, chunkLen as isize);
+      (litCopy as u8*)[chunkLen] = 0u8;
+      scratchReset(scMark);
       tpl.intVal = 0;
-      tpl.namePtr = chunkBuf as usize;
+      tpl.namePtr = litCopy;
       tpl.nameLen = chunkLen;
       return tpl;
     }
@@ -365,6 +378,7 @@ export extend CstLoweringContext {
       litNode.nameLen = chunkLen;
       appendChild(tpl, litNode);
     }
+    scratchReset(scMark);
     tpl.intVal = 1;
     return tpl;
   }
@@ -408,7 +422,7 @@ export extend CstLoweringContext {
       let litNode: AstNode = newNode(NodeKind.Float, 1, 1) if this.node(nTok).kind == LEX_FLOAT else newNode(NodeKind.Int, 1, 1);
       this.setNodeSpan(litNode, nTok);
       if (this.node(nTok).kind == LEX_FLOAT) {
-        litNode.floatVal = this.parseFloat(nTok);
+        litNode.setFloatVal(this.parseFloat(nTok));
       } else {
         let v64 = this.parseInt64(nTok);
         litNode.intVal = v64 as i32;
@@ -434,7 +448,7 @@ export extend CstLoweringContext {
     if (nk == LEX_FLOAT) {
       let fp = newNode(NodeKind.Float, 1, 1);
       this.setNodeSpan(fp, nTok);
-      fp.floatVal = this.parseFloat(nTok);
+      fp.setFloatVal(this.parseFloat(nTok));
       appendChild(callNode, fp);
     } else {
       let ip = newNode(NodeKind.Int, 1, 1);
@@ -579,7 +593,7 @@ export extend CstLoweringContext {
             let pn = newNode(NodeKind.Prop, 1, 1);
             this.setNodeSpan(pn, cid);
             if (this.node(kId).kind == LEX_STR) {
-              let lenOut = alloc(4) as i32*;
+              let lenOut = (this.lcBuf + 20) as i32*;
               pn.namePtr = this.unquote(kId, lenOut);
               pn.nameLen = lenOut[0];
             } else {
@@ -601,7 +615,7 @@ export extend CstLoweringContext {
         if (this.node(nTok).kind == LEX_FLOAT) {
           let fp = newNode(NodeKind.Float, 1, 1);
           this.setNodeSpan(fp, nTok);
-          fp.floatVal = this.parseFloat(nTok);
+          fp.setFloatVal(this.parseFloat(nTok));
           return fp;
         }
         let ip = newNode(NodeKind.Int, 1, 1);
@@ -619,7 +633,7 @@ export extend CstLoweringContext {
     if (fk == LEX_FLOAT) {
       let fp = newNode(NodeKind.Float, 1, 1);
       this.setNodeSpan(fp, first);
-      fp.floatVal = this.parseFloat(first);
+      fp.setFloatVal(this.parseFloat(first));
       return fp;
     }
     if (fk == LEX_INT) {
@@ -637,7 +651,7 @@ export extend CstLoweringContext {
       let tagByte = (tagPtr as u8*)[0] as i32 if tagLen == 1 else 0;
       if (tagLen == 1 && tagByte == 'c') {
         // c"..." -> NUL-terminated u8* pointer (`"..." as u8*`)
-        let lenOut = alloc(4) as i32*;
+        let lenOut = (this.lcBuf + 20) as i32*;
         let sp = newNode(NodeKind.Str, 1, 1);
         this.setNodeSpan(sp, strTok);
         sp.namePtr = this.unquote(strTok, lenOut);
@@ -659,7 +673,7 @@ export extend CstLoweringContext {
       }
       if (tagLen == 1 && tagByte == 'b') {
         // b"..." -> u8[] fat slice `Slice<u8> { data: ("..." as u8*), len: <compile_time_byte_len> }`
-        let lenOut = alloc(4) as i32*;
+        let lenOut = (this.lcBuf + 20) as i32*;
         let sp = newNode(NodeKind.Str, 1, 1);
         this.setNodeSpan(sp, strTok);
         sp.namePtr = this.unquote(strTok, lenOut);
@@ -723,7 +737,7 @@ export extend CstLoweringContext {
         }
         return sp;
       }
-      let lenOut = alloc(4) as i32*;
+      let lenOut = (this.lcBuf + 20) as i32*;
       let sp = newNode(NodeKind.Str, 1, 1);
       this.setNodeSpan(sp, strTok);
       sp.namePtr = this.unquote(strTok, lenOut);
@@ -738,7 +752,7 @@ export extend CstLoweringContext {
       return sp;
     }
     if (fk == LEX_STR) {
-      let lenOut = alloc(4) as i32*;
+      let lenOut = (this.lcBuf + 20) as i32*;
       let sp = newNode(NodeKind.Str, 1, 1);
       this.setNodeSpan(sp, first);
       sp.namePtr = this.unquote(first, lenOut);
@@ -1523,6 +1537,7 @@ export extend CstLoweringContext {
     return lhs;
   }
 
+  @alloc(ManualScratch)
   lowerBinLevelCst(id: i32): AstNode {
     let k = this.node(id).kind;
     if (k == CST_R_CATCH_EXPR) return this.lowerCatchExprCst(id);
@@ -1548,7 +1563,8 @@ export extend CstLoweringContext {
         return this.lowerBinLevelCst(cv.items[0]);
       }
       let flatCount = nOps * 2 + 1;
-      let flat = alloc((flatCount * 4) as usize) as i32*;
+      let scMark = scratchMark();
+      let flat = scratchAlloc((flatCount * 4) as usize) as i32*;
       let idx = flatCount - 1;
       cur = id;
       while (idx >= 2 && cur >= 0 && this.node(cur).kind == CST_R_BIN_EXPR) {
@@ -1560,9 +1576,11 @@ export extend CstLoweringContext {
         cur = scv.items[0];
       }
       flat[0] = cur;
-      let posBuf = alloc(4) as i32*;
+      let posBuf = scratchAlloc(4) as i32*;
       posBuf[0] = 0;
-      return this.lowerBinPratt(flat, flatCount, posBuf, 1);
+      let res = this.lowerBinPratt(flat, flatCount, posBuf, 1);
+      scratchReset(scMark);
+      return res;
     }
     return this.lowerBinLevelCst(cv.items[0]);
   }
@@ -1811,13 +1829,13 @@ export extend CstLoweringContext {
       this.setNodeSpan(fp, atomId);
       let fv = this.parseFloat(tokId);
       if (neg) fv = -fv;
-      fp.floatVal = fv;
+      fp.setFloatVal(fv);
       return fp;
     }
     if (tk == LEX_STR) {
       let sp = newNode(NodeKind.Str, 1, 1);
       this.setNodeSpan(sp, atomId);
-      let lenOut = alloc(4) as i32*;
+      let lenOut = (this.lcBuf + 20) as i32*;
       sp.namePtr = this.unquote(tokId, lenOut);
       sp.nameLen = lenOut[0];
       return sp;

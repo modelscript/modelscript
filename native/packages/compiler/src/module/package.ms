@@ -4,7 +4,7 @@ import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
 import { ASCII_BACKSLASH, ASCII_DOT, ASCII_QUOTE, ASCII_SLASH, isAsciiSpace } from "@modelscript/std/text/ascii";
 import { String } from "@modelscript/std/text/string";
-import { readFile, readFileToStringView } from "@modelscript/std/fs";
+import { readFile, readFileToStringView } from "@modelscript/std/sys/bootstrap/fs";
 
 class ManifestCacheEntry {
   path: String;

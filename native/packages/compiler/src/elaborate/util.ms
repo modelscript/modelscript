@@ -33,7 +33,7 @@ import {
   TK_SLASH,
   TK_STAR,
 } from "../parse/tokens";
-import { EnumVariantInfo, evalComptimeExpr, findFnByName, findTypeDeclByName, joinMethodName } from "./decls";
+import { EnumVariantInfo, countFnsByName, evalComptimeExpr, findFnByName, findMethodFnByName, findTypeDeclByName, joinMethodName } from "./decls";
 import {} from "./exprs";
 
 function writeElabTempDigits(buf: usize, startPos: i32, id: i32): String {
@@ -89,7 +89,7 @@ export function makeElabIdent(namePtr: usize, nameLen: i32, line: i32, col: i32)
 
 export function makeElabFloat(v: f64, line: i32, col: i32): AstNode {
   let n = newNode(NodeKind.Float, line, col);
-  n.floatVal = v;
+  n.setFloatVal(v);
   return n;
 }
 
@@ -369,6 +369,80 @@ function pushCaptureBound(name: String, head: CaptureBound?): CaptureBound? {
   return b;
 }
 
+let gElabPrimI32: AstNode? = null;
+let gElabPrimI64: AstNode? = null;
+let gElabPrimF32: AstNode? = null;
+let gElabPrimF64: AstNode? = null;
+let gElabPrimBool: AstNode? = null;
+let gElabPrimU8Ptr: AstNode? = null;
+let gElabPrimString: AstNode? = null;
+let gElabPrimUsize: AstNode? = null;
+
+function getElabPrimI32(): AstNode {
+  let p = gElabPrimI32;
+  if (p != null) return p;
+  let n = makeType("i32" as usize, 3, 1, 1);
+  gElabPrimI32 = n;
+  return n;
+}
+
+function getElabPrimI64(): AstNode {
+  let p = gElabPrimI64;
+  if (p != null) return p;
+  let n = makeType("i64" as usize, 3, 1, 1);
+  gElabPrimI64 = n;
+  return n;
+}
+
+function getElabPrimF32(): AstNode {
+  let p = gElabPrimF32;
+  if (p != null) return p;
+  let n = makeType("f32" as usize, 3, 1, 1);
+  gElabPrimF32 = n;
+  return n;
+}
+
+function getElabPrimF64(): AstNode {
+  let p = gElabPrimF64;
+  if (p != null) return p;
+  let n = makeType("f64" as usize, 3, 1, 1);
+  gElabPrimF64 = n;
+  return n;
+}
+
+function getElabPrimBool(): AstNode {
+  let p = gElabPrimBool;
+  if (p != null) return p;
+  let n = makeType("bool" as usize, 4, 1, 1);
+  gElabPrimBool = n;
+  return n;
+}
+
+function getElabPrimU8Ptr(): AstNode {
+  let p = gElabPrimU8Ptr;
+  if (p != null) return p;
+  let n = makeType("ptr" as usize, 3, 1, 1);
+  appendChild(n, makeType("u8" as usize, 2, 1, 1));
+  gElabPrimU8Ptr = n;
+  return n;
+}
+
+function getElabPrimString(): AstNode {
+  let p = gElabPrimString;
+  if (p != null) return p;
+  let n = makeType("String" as usize, 6, 1, 1);
+  gElabPrimString = n;
+  return n;
+}
+
+function getElabPrimUsize(): AstNode {
+  let p = gElabPrimUsize;
+  if (p != null) return p;
+  let n = makeType("usize" as usize, 5, 1, 1);
+  gElabPrimUsize = n;
+  return n;
+}
+
 export class Elaborator {
   prog: AstNode;
   curFn: AstNode?;
@@ -378,7 +452,9 @@ export class Elaborator {
   lamHead: LambdaBinding?;
   prefixHead: PrefixBinding?;
   localHead: ElaborationLocal?;
+  freeLocalHead: ElaborationLocal?;
   firstEnumVar: EnumVariantInfo?;
+  freeHoistHead: AstNode?;
 
   constructor(prog: AstNode) {
     this.prog = prog;
@@ -389,7 +465,40 @@ export class Elaborator {
     this.lamHead = null;
     this.prefixHead = null;
     this.localHead = null;
+    this.freeLocalHead = null;
     this.firstEnumVar = null;
+    this.freeHoistHead = null;
+  }
+
+  releaseElabLocalsTo(saved: ElaborationLocal?): void {
+    let cur = this.localHead;
+    while (cur != null && cur != saved) {
+      let nxt = cur.next;
+      cur.typeNode = null;
+      cur.next = this.freeLocalHead;
+      this.freeLocalHead = cur;
+      cur = nxt;
+    }
+    this.localHead = saved;
+  }
+
+  acquireHoistBlock(line: i32, col: i32): AstNode {
+    let head = this.freeHoistHead;
+    if (head != null) {
+      this.freeHoistHead = head.next;
+      head.next = null;
+      head.firstChild = null;
+      head.line = line;
+      head.col = col;
+      return head;
+    }
+    return newNode(NodeKind.Block, line, col);
+  }
+
+  releaseHoistBlock(blk: AstNode): void {
+    blk.firstChild = null;
+    blk.next = this.freeHoistHead;
+    this.freeHoistHead = blk;
   }
 
   freshCompTempId(): i32 {
@@ -451,9 +560,11 @@ export class Elaborator {
   }
 
   findElabLocal(name: String): ElaborationLocal? {
+    let nPtr = name.data as usize;
+    let nLen = name.len as i32;
     let cur = this.localHead;
     while (cur != null) {
-      if (name.equals(String.new(cur.varPtr, cur.varLen as isize))) return cur;
+      if (cur.varLen == nLen && bytesSliceEqual(cur.varPtr, cur.varLen, nPtr, nLen)) return cur;
       cur = cur.next;
     }
     return null;
@@ -501,40 +612,40 @@ export class Elaborator {
     return 0;
   }
 
-  inferTypeNodeFromExprDepth(expr: AstNode?, depth: i32): AstNode? {
+  inferTypeNodeFromExprRefDepth(expr: AstNode?, depth: i32): AstNode? {
     if (expr == null || depth > 16) return null;
     let line = expr.line;
     let col = expr.col;
     let tn = expr.typeNode;
     if (expr.kind == NodeKind.Cast && tn != null) {
-      return cloneAstSubstIdent(tn, 0, 0, 0, 0);
+      return tn;
     }
     if (expr.kind == NodeKind.NewExpr && tn != null) {
-      return cloneAstSubstIdent(tn, 0, 0, 0, 0);
+      return tn;
     }
     if (expr.kind == NodeKind.Int) {
       let maxU32 = ((1 as i64) << (32 as i64)) - (1 as i64);
       let minI32 = (0 as i64) - ((1 as i64) << (31 as i64));
       if ((expr.intVal64 as i32) == expr.intVal && (expr.intVal64 > maxU32 || expr.intVal64 < minI32)) {
-        return makeType("i64" as usize, 3, line, col);
+        return getElabPrimI64();
       }
-      return makeType("i32" as usize, 3, line, col);
+      return getElabPrimI32();
     }
     if (expr.kind == NodeKind.Float) {
-      if (expr.op == 1) return makeType("f32" as usize, 3, line, col);
-      return makeType("f64" as usize, 3, line, col);
+      if (expr.op == 1) return getElabPrimF32();
+      return getElabPrimF64();
     }
     if (expr.kind == NodeKind.Bool) {
-      return makeType("bool" as usize, 4, line, col);
+      return getElabPrimBool();
     }
     if (expr.kind == NodeKind.Str || expr.kind == NodeKind.Fstr) {
-      return makeElabU8PtrType(line, col);
+      return getElabPrimU8Ptr();
     }
     if (expr.kind == NodeKind.Template) {
-      return makeType("String" as usize, 6, line, col);
+      return getElabPrimString();
     }
     if (expr.kind == NodeKind.Null) {
-      return makeType("usize" as usize, 5, line, col);
+      return getElabPrimUsize();
     }
     if (expr.kind == NodeKind.Lambda) {
       let nr = expr.right;
@@ -562,7 +673,7 @@ export class Elaborator {
             else if (rk == 2) retTy = makeElabU8PtrType(line, col);
             else retTy = makeType("i32" as usize, 3, line, col);
           }
-          this.localHead = savedLoc;
+          this.releaseElabLocalsTo(savedLoc);
         }
       }
       return makeElabFnTypeNode(expr.firstChild, retTy, line, col);
@@ -576,30 +687,30 @@ export class Elaborator {
     }
     if (expr.kind == NodeKind.ArrayLit && expr.op == 0) {
       let fc = expr.firstChild;
-      let elemTy = this.inferTypeNodeFromExprDepth(fc, depth + 1) if fc != null else makeType("i32" as usize, 3, line, col);
-      if (elemTy == null) elemTy = makeType("i32" as usize, 3, line, col);
+      let elemTy = this.inferTypeNodeFromExprRefDepth(fc, depth + 1) if fc != null else getElabPrimI32();
+      if (elemTy == null) elemTy = getElabPrimI32();
       let pt = makeType("ptr" as usize, 3, line, col);
-      appendChild(pt, elemTy);
+      appendChild(pt, cloneAstSubstIdent(elemTy, 0, 0, 0, 0));
       return pt;
     }
     if (expr.kind == NodeKind.Ident) {
       let lp = this.findElabLocal(expr.nameView());
       if (lp != null) {
         let ltn = lp.typeNode;
-        if (ltn != null) return cloneAstSubstIdent(ltn, 0, 0, 0, 0);
+        if (ltn != null) return ltn;
       }
       let cur = this.prog.firstChild;
       while (cur != null) {
         if (cur.kind == NodeKind.GlobalLet && cur.hasName(expr.nameView())) {
           let gtn = cur.typeNode;
-          if (gtn != null) return cloneAstSubstIdent(gtn, 0, 0, 0, 0);
+          if (gtn != null) return gtn;
         }
         cur = cur.next;
       }
       return null;
     }
     if (expr.kind == NodeKind.Index && el != null) {
-      let at = this.inferTypeNodeFromExprDepth(el, depth + 1);
+      let at = this.inferTypeNodeFromExprRefDepth(el, depth + 1);
       if (at != null) {
         let atc = at.firstChild;
         if (
@@ -607,13 +718,13 @@ export class Elaborator {
           atc != null &&
           (at.hasName(String.fromCString("ptr" as usize)) || at.hasName(String.fromCString("Slice" as usize)))
         ) {
-          return cloneAstSubstIdent(atc, 0, 0, 0, 0);
+          return atc;
         }
       }
       return null;
     }
     if ((expr.kind == NodeKind.Member || expr.kind == NodeKind.OptMember) && el != null) {
-      let recvTy = unwrapElabPtrOrOptType(this.inferTypeNodeFromExprDepth(el, depth + 1));
+      let recvTy = unwrapElabPtrOrOptType(this.inferTypeNodeFromExprRefDepth(el, depth + 1));
       if (recvTy != null) {
         let decl = findTypeDeclByName(this.prog, recvTy.nameView());
         let hops = 0;
@@ -623,7 +734,7 @@ export class Elaborator {
             let ftn = ch.typeNode;
             if ((ch.kind == NodeKind.Field || ch.kind == NodeKind.Prop) && ch.hasName(expr.nameView()) && ftn != null) {
               if (expr.kind == NodeKind.OptMember) return makeElabOptTypeNode(ftn, line, col);
-              return cloneAstSubstIdent(ftn, 0, 0, 0, 0);
+              return ftn;
             }
             ch = ch.next;
           }
@@ -649,32 +760,30 @@ export class Elaborator {
     if (expr.kind == NodeKind.Call && el != null) {
       if (el.kind == NodeKind.Ident) {
         let locRet = this.resolveElabLocalCallRetType(el.nameView());
-        if (locRet != null) return cloneAstSubstIdent(locRet, 0, 0, 0, 0);
+        if (locRet != null) return locRet;
         let cf = findFnByName(this.prog, el.nameView());
         if (cf != null) {
           let cfe = cf.extra;
-          if (cfe != null) return cloneAstSubstIdent(cfe, 0, 0, 0, 0);
+          if (cfe != null) return cfe;
         }
       } else if (el.kind == NodeKind.Member || el.kind == NodeKind.OptMember) {
         let cll = el.left;
         if (cll != null) {
-          let recvTy = unwrapElabPtrOrOptType(this.inferTypeNodeFromExprDepth(cll, depth + 1));
+          let recvTy = unwrapElabPtrOrOptType(this.inferTypeNodeFromExprRefDepth(cll, depth + 1));
           if (recvTy != null) {
-            let mName = joinMethodName(recvTy.nameView(), el.nameView());
-            let cf = findFnByName(this.prog, mName);
+            let cf = findMethodFnByName(this.prog, recvTy.nameView(), el.nameView());
             if (cf != null) {
               let cfe = cf.extra;
               if (cfe != null) {
                 if (el.kind == NodeKind.OptMember) return makeElabOptTypeNode(cfe, line, col);
-                return cloneAstSubstIdent(cfe, 0, 0, 0, 0);
+                return cfe;
               }
             }
           } else if (cll.kind == NodeKind.Ident) {
-            let mName = joinMethodName(cll.nameView(), el.nameView());
-            let cf = findFnByName(this.prog, mName);
+            let cf = findMethodFnByName(this.prog, cll.nameView(), el.nameView());
             if (cf != null) {
               let cfe = cf.extra;
-              if (cfe != null) return cloneAstSubstIdent(cfe, 0, 0, 0, 0);
+              if (cfe != null) return cfe;
             }
           }
         }
@@ -682,50 +791,50 @@ export class Elaborator {
       return null;
     }
     if (expr.kind == NodeKind.Unary) {
-      if (expr.op == TK_BANG) return makeType("bool" as usize, 4, line, col);
+      if (expr.op == TK_BANG) return getElabPrimBool();
       if (expr.op == TK_STAR && el != null) {
-        let pt = this.inferTypeNodeFromExprDepth(el, depth + 1);
+        let pt = this.inferTypeNodeFromExprRefDepth(el, depth + 1);
         if (pt != null) {
           let ptc = pt.firstChild;
           if (pt.kind == NodeKind.TypeNamed && pt.hasName(String.fromCString("ptr" as usize)) && ptc != null) {
-            return cloneAstSubstIdent(ptc, 0, 0, 0, 0);
+            return ptc;
           }
         }
         return null;
       }
-      if (expr.op == TK_MINUS && el != null) return this.inferTypeNodeFromExprDepth(el, depth + 1);
+      if (expr.op == TK_MINUS && el != null) return this.inferTypeNodeFromExprRefDepth(el, depth + 1);
       return null;
     }
     let er = expr.right;
     if (expr.kind == NodeKind.Binary) {
       let op = expr.op;
       if (op == TK_EQEQ || op == TK_NEQ || op == TK_LT || op == TK_LTE || op == TK_GT || op == TK_GTE || op == TK_ANDAND || op == TK_OROR || op == TK_IN) {
-        return makeType("bool" as usize, 4, line, col);
+        return getElabPrimBool();
       }
-      let lt = this.inferTypeNodeFromExprDepth(el, depth + 1);
-      let rt = this.inferTypeNodeFromExprDepth(er, depth + 1);
+      let lt = this.inferTypeNodeFromExprRefDepth(el, depth + 1);
+      let rt = this.inferTypeNodeFromExprRefDepth(er, depth + 1);
       if (lt != null && lt.hasName(String.fromCString("f64" as usize))) return lt;
       if (rt != null && rt.hasName(String.fromCString("f64" as usize))) return rt;
       return lt if lt != null else rt;
     }
     if (expr.kind == NodeKind.Coalesce && er != null) {
-      return this.inferTypeNodeFromExprDepth(er, depth + 1);
+      return this.inferTypeNodeFromExprRefDepth(er, depth + 1);
     }
     let ee = expr.extra;
     if (expr.kind == NodeKind.Ternary) {
       if (er != null && er.kind == NodeKind.Null && ee != null) {
-        let et = this.inferTypeNodeFromExprDepth(ee, depth + 1);
+        let et = this.inferTypeNodeFromExprRefDepth(ee, depth + 1);
         if (et != null) return makeElabOptTypeNode(et, line, col);
         return null;
       }
       if (ee != null && ee.kind == NodeKind.Null && er != null) {
-        let tt = this.inferTypeNodeFromExprDepth(er, depth + 1);
+        let tt = this.inferTypeNodeFromExprRefDepth(er, depth + 1);
         if (tt != null) return makeElabOptTypeNode(tt, line, col);
         return null;
       }
-      let tt = this.inferTypeNodeFromExprDepth(er, depth + 1);
+      let tt = this.inferTypeNodeFromExprRefDepth(er, depth + 1);
       if (tt != null) return tt;
-      return this.inferTypeNodeFromExprDepth(ee, depth + 1);
+      return this.inferTypeNodeFromExprRefDepth(ee, depth + 1);
     }
     let fc = expr.firstChild;
     if (expr.kind == NodeKind.Block && fc != null) {
@@ -735,13 +844,24 @@ export class Elaborator {
         if (nxt == null) break;
         last = nxt;
       }
-      return this.inferTypeNodeFromExprDepth(last, depth + 1);
+      return this.inferTypeNodeFromExprRefDepth(last, depth + 1);
     }
     return null;
   }
 
+  inferTypeNodeFromExprRef(expr: AstNode?): AstNode? {
+    return this.inferTypeNodeFromExprRefDepth(expr, 0);
+  }
+
   inferTypeNodeFromExpr(expr: AstNode?): AstNode? {
-    return this.inferTypeNodeFromExprDepth(expr, 0);
+    let res = this.inferTypeNodeFromExprRefDepth(expr, 0);
+    if (res == null) return null;
+    let cloned = cloneAstSubstIdent(res, 0, 0, 0, 0);
+    if (cloned != null && expr != null && cloned.line == 1 && cloned.col == 1) {
+      cloned.line = expr.line;
+      cloned.col = expr.col;
+    }
+    return cloned;
   }
 
   inferTypeKindFromAst(typeNode: AstNode?, initExpr: AstNode?): i32 {
@@ -773,7 +893,7 @@ export class Elaborator {
         if (lk > 0) return lk;
       }
       if (initExpr.kind == NodeKind.Index || initExpr.kind == NodeKind.Member) {
-        let et = this.inferTypeNodeFromExpr(initExpr);
+        let et = this.inferTypeNodeFromExprRef(initExpr);
         if (et != null) return this.inferTypeKindFromAst(et, null);
       }
       let rl = initExpr.left;
@@ -813,21 +933,32 @@ export class Elaborator {
       if (alen > 0) {
         tyNode = makeElabPtrType(tk == 1, 1, 1);
       } else {
-        tyNode = this.inferTypeNodeFromExpr(initExpr);
+        tyNode = this.inferTypeNodeFromExprRef(initExpr);
         if (tyNode == null) {
-          if (tk == 1) tyNode = makeType("f64" as usize, 3, 1, 1);
-          else if (tk == 2) tyNode = makeElabU8PtrType(1, 1);
+          if (tk == 1) tyNode = getElabPrimF64();
+          else if (tk == 2) tyNode = getElabPrimU8Ptr();
         }
       }
     }
-    let l = ElaborationLocal {
-      varPtr: name.data as usize,
-      varLen: name.len as i32,
-      typeKind: tk,
-      arrLen: alen,
-      typeNode: tyNode,
-      next: this.localHead,
-    };
+    let l = this.freeLocalHead;
+    if (l != null) {
+      this.freeLocalHead = l.next;
+      l.varPtr = name.data as usize;
+      l.varLen = name.len as i32;
+      l.typeKind = tk;
+      l.arrLen = alen;
+      l.typeNode = tyNode;
+      l.next = this.localHead;
+    } else {
+      l = ElaborationLocal {
+        varPtr: name.data as usize,
+        varLen: name.len as i32,
+        typeKind: tk,
+        arrLen: alen,
+        typeNode: tyNode,
+        next: this.localHead,
+      };
+    }
     this.localHead = l;
   }
 }
@@ -874,10 +1005,10 @@ export function makeElabCall1(fnName: String, arg0: AstNode?, line: i32, col: i3
 
 export extend Elaborator {
   rewriteClosureCallExpr(n: AstNode, hoistBlk: AstNode?): void {
-    let origCalleeTy = unwrapElabOptTypeNode(this.inferTypeNodeFromExpr(n.left));
+    let origCalleeTy = unwrapElabOptTypeNode(this.inferTypeNodeFromExprRef(n.left));
     this.lowerExprInStmt(n.left, hoistBlk);
     if (!isElabFnTypeNode(origCalleeTy)) {
-      origCalleeTy = unwrapElabOptTypeNode(this.inferTypeNodeFromExpr(n.left));
+      origCalleeTy = unwrapElabOptTypeNode(this.inferTypeNodeFromExprRef(n.left));
     }
     let hasFnSig = isElabFnTypeNode(origCalleeTy);
     let expParamCur: AstNode? = origCalleeTy.firstChild if (hasFnSig && origCalleeTy != null) else null;
@@ -1038,8 +1169,7 @@ export function cloneAstSubstIdent(node: AstNode?, oldPtr: usize, oldLen: i32, n
   if (node == null) return null;
   if (node.kind == NodeKind.Ident && bytesSliceEqual(node.namePtr, node.nameLen, oldPtr, oldLen)) {
     let id = makeIdent(newPtr, newLen, node.line, node.col);
-    id.endLine = node.endLine;
-    id.endCol = node.endCol;
+    id.endSpan = node.endSpan;
     id.fileId = node.fileId;
     return id;
   }
@@ -1428,6 +1558,7 @@ export extend Elaborator {
       cur = cur.next;
     }
     if (!hasNamed) return;
+    if (countFnsByName(this.prog, cal.nameView()) != 1) return;
     let fnNode = findFnByName(this.prog, cal.nameView());
     if (fnNode == null) return;
     let slotsHead = buildElabCallArgSlots(fnNode.firstChild, false);

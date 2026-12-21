@@ -25,7 +25,7 @@ import {
   newNode,
 } from "../ir/ast";
 import { TK_BANG, TK_EQ, TK_EQEQ, TK_LT, TK_NEQ, TK_PLUSEQ } from "../parse/tokens";
-import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
+import { findConcreteDecl, inferExprTypeNodeRef } from "./monomorph";
 
 function hasAnnotation(decl: AstNode, name: String): bool {
   let a = decl.extra;
@@ -539,7 +539,7 @@ class ValueStructPass {
       }
       return e;
     }
-    let ty = inferExprTypeNode(this.prog, curFn, e, 0);
+    let ty = inferExprTypeNodeRef(this.prog, curFn, e, 0);
     let d = this.valueDeclOfType(ty);
     if (d == optRetD) {
       let next = e.next;
@@ -563,7 +563,7 @@ class ValueStructPass {
     if (expr == null) return null;
     let e = expr;
     if (!isLvalue(e)) return e;
-    let ty = inferExprTypeNode(this.prog, curFn, e, 0);
+    let ty = inferExprTypeNodeRef(this.prog, curFn, e, 0);
     let d = this.valueDeclOfType(ty);
     if (d != null) {
       let next = e.next;
@@ -617,7 +617,7 @@ class ValueStructPass {
         let nr = n.right;
         if (nr != null) {
           if (n.typeNode == null && isLvalue(nr)) {
-            let origTy = inferExprTypeNode(this.prog, curFn, nr, 0);
+            let origTy = inferExprTypeNodeRef(this.prog, curFn, nr, 0);
             let origDecl = this.valueDeclOfType(origTy);
             if (origDecl != null) n.typeNode = makeTypeNode(origDecl, n.line, n.col);
           }
@@ -652,8 +652,8 @@ class ValueStructPass {
         let nl = n.left;
         let nr = n.right;
         if (nl != null && nr != null) {
-          let lt = inferExprTypeNode(this.prog, curFn, nl, 0);
-          let rt = inferExprTypeNode(this.prog, curFn, nr, 0);
+          let lt = inferExprTypeNodeRef(this.prog, curFn, nl, 0);
+          let rt = inferExprTypeNodeRef(this.prog, curFn, nr, 0);
           let ld = this.valueDeclOfType(lt);
           let rd = this.valueDeclOfType(rt);
           if (ld != null && ld == rd && !this.structImplementsEq(ld)) {
@@ -1380,7 +1380,7 @@ class ValueStructPass {
         let gr = d.right;
         if (gr != null) {
           if (d.typeNode == null && isLvalue(gr)) {
-            let origTy = inferExprTypeNode(this.prog, null, gr, 0);
+            let origTy = inferExprTypeNodeRef(this.prog, null, gr, 0);
             let origDecl = this.valueDeclOfType(origTy);
             if (origDecl != null) d.typeNode = makeTypeNode(origDecl, d.line, d.col);
           }
@@ -1395,15 +1395,25 @@ class ValueStructPass {
       this.walk(fnNode, fnNode.right, 0);
       fnItem = fnItem.next;
     }
-    let bq = this.boxCloneHead;
-    while (bq != null) {
-      this.emitCloneFn(bq.decl, true);
-      bq = bq.next;
-    }
-    let cq = this.cloneHead;
-    while (cq != null) {
-      this.emitCloneFn(cq.decl, false);
-      cq = cq.next;
+    let bqEmitted: ValueDeclQueueNode? = null;
+    let cqEmitted: ValueDeclQueueNode? = null;
+    let didWork = true;
+    while (didWork) {
+      didWork = false;
+      let bq = this.boxCloneHead if bqEmitted == null else bqEmitted.next;
+      while (bq != null) {
+        bqEmitted = bq;
+        this.emitCloneFn(bq.decl, true);
+        didWork = true;
+        bq = bq.next;
+      }
+      let cq = this.cloneHead if cqEmitted == null else cqEmitted.next;
+      while (cq != null) {
+        cqEmitted = cq;
+        this.emitCloneFn(cq.decl, false);
+        didWork = true;
+        cq = cq.next;
+      }
     }
     let eq = this.eqHead;
     while (eq != null) {

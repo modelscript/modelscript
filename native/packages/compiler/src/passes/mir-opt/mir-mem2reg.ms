@@ -3,7 +3,7 @@
 // non-volatile STACK_LOAD/STACK_STORE to pure SSA values via:
 //   1. Intra-block store->load forwarding & dead overwritten store elimination
 //   2. Single-store dominating promotion across blocks
-import { alloc } from "@modelscript/std/mem/arena";
+import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { MirFunc, MirModule } from "../../ir/mir";
 import { mirAnalyzeFunc, mirDominates } from "../../ir/mir-cfg";
 import {
@@ -14,17 +14,19 @@ import {
 } from "../../ir/mir-types";
 import { mirInitValMap, mirReplaceAllUses, mirUnlinkInst } from "./mir-opt-util";
 
+@alloc(ManualScratch)
 export function mirRunMem2Reg(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 0 || fn.valCount <= 0) return 0;
   if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
+  let scMark = scratchMark();
   let vc = fn.valCount;
 
-  let isSlot = alloc(vc as usize) as u8*;
-  let slotBad = alloc(vc as usize) as u8*;
-  let storeCount = alloc((vc as usize) * 4) as i32*;
-  let onlyStoreBlk = alloc((vc as usize) * 4) as i32*;
-  let onlyStoreVal = alloc((vc as usize) * 4) as i32*;
-  let onlyStoreInst = alloc((vc as usize) * 4) as i32*;
+  let isSlot = scratchAlloc(vc as usize) as u8*;
+  let slotBad = scratchAlloc(vc as usize) as u8*;
+  let storeCount = scratchAlloc((vc as usize) * 4) as i32*;
+  let onlyStoreBlk = scratchAlloc((vc as usize) * 4) as i32*;
+  let onlyStoreVal = scratchAlloc((vc as usize) * 4) as i32*;
+  let onlyStoreInst = scratchAlloc((vc as usize) * 4) as i32*;
 
   for (let v = 0; v < vc; v += 1) {
     isSlot[v] = 0u8;
@@ -49,7 +51,10 @@ export function mirRunMem2Reg(mod: MirModule, fn: MirFunc): i32 {
       ii = fn.instNext[ii];
     }
   }
-  if (!anySlot) return 0;
+  if (!anySlot) {
+    scratchReset(scMark);
+    return 0;
+  }
 
   // Check every use of every STACK_SLOT: only non-volatile STACK_LOAD(s) or STACK_STORE(s, val) allowed.
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
@@ -97,14 +102,14 @@ export function mirRunMem2Reg(mod: MirModule, fn: MirFunc): i32 {
   let promoted = 0;
 
   // Phase 1: Intra-block store->load forwarding & dead overwritten store removal.
-  let curVal = alloc((vc as usize) * 4) as i32*;
-  let lastStoreInst = alloc((vc as usize) * 4) as i32*;
+  let curVal = scratchAlloc((vc as usize) * 4) as i32*;
+  let lastStoreInst = scratchAlloc((vc as usize) * 4) as i32*;
   for (let v = 0; v < vc; v += 1) {
     curVal[v] = -1;
     lastStoreInst[v] = -1;
   }
 
-  let touched = alloc((vc as usize) * 4) as i32*;
+  let touched = scratchAlloc((vc as usize) * 4) as i32*;
   for (let ri = 0; ri < fn.rpoCount; ri += 1) {
     let bi = fn.rpo[ri];
     let tCnt = 0;
@@ -178,7 +183,7 @@ export function mirRunMem2Reg(mod: MirModule, fn: MirFunc): i32 {
   }
 
   // Build instruction positions for same-block dominance checks.
-  let instPos = alloc(((fn.instCount + 1) as usize) * 4) as i32*;
+  let instPos = scratchAlloc(((fn.instCount + 1) as usize) * 4) as i32*;
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
     let pos = 0;
     let ii = fn.blkFirstInst[bi];
@@ -263,5 +268,6 @@ export function mirRunMem2Reg(mod: MirModule, fn: MirFunc): i32 {
   if (promoted > 0) {
     mirReplaceAllUses(fn, valMap);
   }
+  scratchReset(scMark);
   return promoted;
 }

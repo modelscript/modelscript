@@ -2,7 +2,7 @@
 // MIR SCCP, Algebraic Simplification, Strength Reduction & Constant Branch Folding.
 // Preserves exact integer bitwidths, OVF_TRAP safety, NaN/Inf float semantics,
 // and SEC_SECRET / IF_CONST_TIME constant-time security invariants.
-import { alloc } from "@modelscript/std/mem/arena";
+import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { MirFunc, MirModule } from "../../ir/mir";
 import { bitsToF64, f64ToBits } from "../../ir/mir-builder";
 import { mirAnalyzeFunc } from "../../ir/mir-cfg";
@@ -66,8 +66,9 @@ import {
   TERM_JMP,
   TY_MIR_BOOL,
   TY_MIR_I32,
+  VF_LINEAR,
 } from "../../ir/mir-types";
-import { mirComputeSecretTaint, mirInitValMap, mirReplaceAllUses, mirUnlinkInst } from "./mir-opt-util";
+import { mirComputeAllBlockUseCounts, mirComputeSecretTaint, mirInitValMap, mirReplaceAllUses, mirUnlinkInst } from "./mir-opt-util";
 
 function maskIntBits(v: i64, bits: i32, signed: bool): i64 {
   if (bits >= 64) return v;
@@ -141,12 +142,14 @@ function rewriteToConstFloat(fn: MirFunc, ii: i32, bits: i64): void {
   fn.instImm64[ii] = bits;
 }
 
+@alloc(ManualScratch)
 export function mirRunSccp(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 0 || fn.valCount <= 0) return 0;
   if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
+  let scMark = scratchMark();
   let vc = fn.valCount;
-  let constKind = alloc(vc as usize) as u8*; // 0=unknown, 1=int/bool/null, 2=floatBits
-  let constVal = alloc((vc as usize) * 8) as i64*;
+  let constKind = scratchAlloc(vc as usize) as u8*; // 0=unknown, 1=int/bool/null, 2=floatBits
+  let constVal = scratchAlloc((vc as usize) * 8) as i64*;
   let sec = mirComputeSecretTaint(fn);
   let valMap = mirInitValMap(vc);
 
@@ -498,9 +501,12 @@ export function mirRunSccp(mod: MirModule, fn: MirFunc): i32 {
       if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
     }
 
-    // Strength reduction pass creating fresh constant operands safely (without mutating shared consts):
+    // Strength reduction pass:
     //   x * 2^k -> shl(x, k), udiv(x, 2^k) -> lshr(x, k), urem(x, 2^k) -> and(x, 2^k - 1)
+    // First scan to check if any candidate exists, and pre-count multi-use constants so we
+    // reuse single-use CONST_INTs in place and grow SoA arrays at most once with exact capacity.
     let origInstCnt = fn.instCount;
+    let srCandidates = 0;
     for (let bi = 0; bi < fn.blkCount; bi += 1) {
       let ii = fn.blkFirstInst[bi];
       while (ii >= 0 && ii < origInstCnt) {
@@ -523,53 +529,195 @@ export function mirRunSccp(mod: MirModule, fn: MirFunc): i32 {
           if (a1 >= 0 && a1 < vc && constKind[a1] == 1u8 && sec[a1] == 0u8) {
             let bits = mod.tyBits[ty];
             if (bits <= 0) bits = 32;
-            let k = posPow2Log(maskIntBits(constVal[a1], bits, false), bits);
-            if (k > 0) {
-              let newOp = MIR_OP_SHL if op == MIR_OP_MUL else (MIR_OP_LSHR if op == MIR_OP_UDIV else MIR_OP_AND);
-              let newImm: i64 = (k as i64) if op != MIR_OP_UREM else (((1 as i64) << (k as i64)) - (1 as i64));
-              // Create fresh constant right before ii in bi (so it strictly dominates ii!).
-              let cIdx = fn.instCount;
-              fn.ensureInstCap(cIdx + 1);
-              let cVal = fn.valCount;
-              fn.ensureValCap(cVal + 1);
-              fn.valTy[cVal] = ty;
-              fn.valDefInst[cVal] = cIdx;
-              fn.valDefBlock[cVal] = bi;
-              fn.valIsParam[cVal] = 0u8;
-              fn.valAliasRegion[cVal] = 0;
-              fn.valAddrSpace[cVal] = 0u8;
-              fn.valUniformity[cVal] = 0u8;
-              fn.valSecLabel[cVal] = 0u8;
-              fn.valFlags[cVal] = 0;
-              fn.valCount = cVal + 1;
-
-              fn.instOp[cIdx] = MIR_OP_CONST_INT as u16;
-              fn.instFlags[cIdx] = 0 as u16;
-              fn.instTy[cIdx] = ty;
-              fn.instDstVal[cIdx] = cVal;
-              fn.instArgStart[cIdx] = 0;
-              fn.instArgCount[cIdx] = 0 as u16;
-              fn.instExtra[cIdx] = 0;
-              fn.instLocId[cIdx] = fn.instLocId[ii];
-              fn.instImm64[cIdx] = newImm;
-              fn.instBlockId[cIdx] = bi;
-              let prev = fn.instPrev[ii];
-              fn.instPrev[cIdx] = prev;
-              fn.instNext[cIdx] = ii;
-              if (prev >= 0) fn.instNext[prev] = cIdx;
-              else fn.blkFirstInst[bi] = cIdx;
-              fn.instPrev[ii] = cIdx;
-              fn.blkInstCount[bi] += 1;
-              fn.instCount = cIdx + 1;
-
-              fn.instOp[ii] = newOp as u16;
-              fn.argPool[fn.instArgStart[ii] + 1] = cVal;
-              changed += 1;
+            if (posPow2Log(maskIntBits(constVal[a1], bits, false), bits) > 0) {
+              srCandidates += 1;
             }
           }
         }
         ii = fn.instNext[ii];
       }
+    }
+
+    if (srCandidates > 0) {
+      let srScMark = scratchMark();
+      let uses = mirComputeAllBlockUseCounts(fn);
+      let needNewConst = 0;
+      for (let bi = 0; bi < fn.blkCount; bi += 1) {
+        let ii = fn.blkFirstInst[bi];
+        while (ii >= 0 && ii < origInstCnt) {
+          let op = fn.instOp[ii] as i32;
+          let flags = fn.instFlags[ii] as i32;
+          let ty = fn.instTy[ii];
+          let dst = fn.instDstVal[ii];
+          let ac = fn.instArgCount[ii] as i32;
+          if (
+            ac == 2 &&
+            dst >= 0 &&
+            dst < vc &&
+            sec[dst] == 0u8 &&
+            (flags & IF_CONST_TIME) == 0 &&
+            mod.tyKind[ty] == MIR_TY_INT &&
+            (op == MIR_OP_MUL || op == MIR_OP_UDIV || op == MIR_OP_UREM) &&
+            !(op == MIR_OP_MUL && instOvfMode(flags) == OVF_TRAP)
+          ) {
+            let a1 = fn.argPool[fn.instArgStart[ii] + 1];
+            if (a1 >= 0 && a1 < vc && constKind[a1] == 1u8 && sec[a1] == 0u8) {
+              let bits = mod.tyBits[ty];
+              if (bits <= 0) bits = 32;
+              if (posPow2Log(maskIntBits(constVal[a1], bits, false), bits) > 0) {
+                let defA1 = fn.valDefInst[a1];
+                let canReuse =
+                  uses[a1] == 1 &&
+                  defA1 >= 0 &&
+                  (fn.instOp[defA1] as i32) == MIR_OP_CONST_INT &&
+                  fn.valTy[a1] == ty &&
+                  (fn.getValFlags(a1) & VF_LINEAR) == 0;
+                if (!canReuse) needNewConst += 1;
+              }
+            }
+          }
+          ii = fn.instNext[ii];
+        }
+      }
+      let freeInsts = scratchAlloc(((needNewConst + 1) as usize) * 4) as i32*;
+      let freeInstCnt = 0;
+      let freeVals = scratchAlloc(((needNewConst + 1) as usize) * 4) as i32*;
+      let freeValCnt = 0;
+      if (needNewConst > 0) {
+        for (let u = 0; u < origInstCnt && freeInstCnt < needNewConst; u += 1) {
+          if (fn.instBlockId[u] < 0) {
+            freeInsts[freeInstCnt] = u;
+            freeInstCnt += 1;
+          }
+        }
+        if (fn.hasVerifyMeta == 0 && fn.hasUncertMeta == 0) {
+          for (let v = 0; v < vc && freeValCnt < needNewConst; v += 1) {
+            if (fn.valIsParam[v] == 0u8 && uses[v] == 0) {
+              let di = fn.valDefInst[v];
+              if (di < 0 || di >= origInstCnt || fn.instBlockId[di] < 0) {
+                freeVals[freeValCnt] = v;
+                freeValCnt += 1;
+              }
+            }
+          }
+        }
+        let extraI = needNewConst - freeInstCnt;
+        let extraV = needNewConst - freeValCnt;
+        if (extraI > 0) fn.ensureInstCapExact(fn.instCount + extraI);
+        if (extraV > 0) fn.ensureValCapExact(fn.valCount + extraV);
+      }
+      let freeInstPos = 0;
+      let freeValPos = 0;
+
+      for (let bi = 0; bi < fn.blkCount; bi += 1) {
+        let ii = fn.blkFirstInst[bi];
+        while (ii >= 0 && ii < origInstCnt) {
+          let op = fn.instOp[ii] as i32;
+          let flags = fn.instFlags[ii] as i32;
+          let ty = fn.instTy[ii];
+          let dst = fn.instDstVal[ii];
+          let ac = fn.instArgCount[ii] as i32;
+          if (
+            ac == 2 &&
+            dst >= 0 &&
+            dst < vc &&
+            sec[dst] == 0u8 &&
+            (flags & IF_CONST_TIME) == 0 &&
+            mod.tyKind[ty] == MIR_TY_INT &&
+            (op == MIR_OP_MUL || op == MIR_OP_UDIV || op == MIR_OP_UREM) &&
+            !(op == MIR_OP_MUL && instOvfMode(flags) == OVF_TRAP)
+          ) {
+            let a1 = fn.argPool[fn.instArgStart[ii] + 1];
+            if (a1 >= 0 && a1 < vc && constKind[a1] == 1u8 && sec[a1] == 0u8) {
+              let bits = mod.tyBits[ty];
+              if (bits <= 0) bits = 32;
+              let k = posPow2Log(maskIntBits(constVal[a1], bits, false), bits);
+              if (k > 0) {
+                let newOp = MIR_OP_SHL if op == MIR_OP_MUL else (MIR_OP_LSHR if op == MIR_OP_UDIV else MIR_OP_AND);
+                let newImm: i64 = (k as i64) if op != MIR_OP_UREM else (((1 as i64) << (k as i64)) - (1 as i64));
+                let defA1 = fn.valDefInst[a1];
+                if (
+                  uses[a1] == 1 &&
+                  defA1 >= 0 &&
+                  (fn.instOp[defA1] as i32) == MIR_OP_CONST_INT &&
+                  fn.valTy[a1] == ty &&
+                  (fn.getValFlags(a1) & VF_LINEAR) == 0
+                ) {
+                  // Exclusive single-use constant: update immediate in-place without growing arrays.
+                  fn.instImm64[defA1] = newImm;
+                  constVal[a1] = newImm;
+                  fn.instOp[ii] = newOp as u16;
+                  changed += 1;
+                } else {
+                  // Shared constant: create fresh constant right before ii in bi (strictly dominates ii),
+                  // recycling dead unlinked inst/val slots first to avoid SoA reallocations.
+                  let cIdx = 0;
+                  if (freeInstPos < freeInstCnt) {
+                    cIdx = freeInsts[freeInstPos];
+                    freeInstPos += 1;
+                    let oldDeadDst = fn.instDstVal[cIdx];
+                    if (oldDeadDst >= 0 && oldDeadDst < fn.valCount && fn.valDefInst[oldDeadDst] == cIdx) {
+                      fn.valDefInst[oldDeadDst] = -1;
+                    }
+                  } else {
+                    cIdx = fn.instCount;
+                    fn.ensureInstCap(cIdx + 1);
+                    fn.instCount = cIdx + 1;
+                  }
+                  let cVal = 0;
+                  if (freeValPos < freeValCnt) {
+                    cVal = freeVals[freeValPos];
+                    freeValPos += 1;
+                    valMap[cVal] = cVal;
+                    sec[cVal] = 0u8;
+                    constKind[cVal] = 1u8;
+                    constVal[cVal] = newImm;
+                  } else {
+                    cVal = fn.valCount;
+                    fn.ensureValCap(cVal + 1);
+                    fn.valCount = cVal + 1;
+                  }
+                  fn.valTy[cVal] = ty;
+                  fn.valDefInst[cVal] = cIdx;
+                  fn.valDefBlock[cVal] = bi;
+                  fn.valIsParam[cVal] = 0u8;
+                  if (fn.hasValMeta != 0) {
+                    fn.valAliasRegion[cVal] = 0;
+                    fn.valAddrSpace[cVal] = 0u8;
+                    fn.valUniformity[cVal] = 0u8;
+                    fn.valSecLabel[cVal] = 0u8;
+                    fn.valFlags[cVal] = 0;
+                  }
+
+                  fn.instOp[cIdx] = MIR_OP_CONST_INT as u16;
+                  fn.instFlags[cIdx] = 0 as u16;
+                  fn.instTy[cIdx] = ty;
+                  fn.instDstVal[cIdx] = cVal;
+                  fn.instArgStart[cIdx] = 0;
+                  fn.instArgCount[cIdx] = 0 as u16;
+                  fn.instExtra[cIdx] = 0;
+                  fn.setInstLocId(cIdx, fn.getInstLocId(ii));
+                  fn.instImm64[cIdx] = newImm;
+                  fn.instBlockId[cIdx] = bi;
+                  let prev = fn.instPrev[ii];
+                  fn.instPrev[cIdx] = prev;
+                  fn.instNext[cIdx] = ii;
+                  if (prev >= 0) fn.instNext[prev] = cIdx;
+                  else fn.blkFirstInst[bi] = cIdx;
+                  fn.instPrev[ii] = cIdx;
+                  fn.blkInstCount[bi] += 1;
+
+                  fn.instOp[ii] = newOp as u16;
+                  fn.argPool[fn.instArgStart[ii] + 1] = cVal;
+                  changed += 1;
+                }
+              }
+            }
+          }
+          ii = fn.instNext[ii];
+        }
+      }
+      scratchReset(srScMark);
     }
 
     if (changed == 0) break;
@@ -578,6 +726,7 @@ export function mirRunSccp(mod: MirModule, fn: MirFunc): i32 {
     if (fn.valCount > vc) break;
   }
 
+  scratchReset(scMark);
   let _keep = TY_MIR_I32;
   if (_keep < 0) return 0;
   return totalChanges;

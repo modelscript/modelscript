@@ -2,8 +2,8 @@
 // Pure-ModelScript grammar artifact generator (`pnpm run regen:grammar`).
 // Emits packages/compiler/gen/stage0-grammar.ms, modelscript.tblb, and cst-kinds.ms.
 import { alloc, arenaInit } from "@modelscript/std/mem/arena";
-import { printError, print } from "@modelscript/std/io";
-import { writeFile } from "@modelscript/std/fs";
+import { printError, print } from "@modelscript/std/sys/bootstrap/io";
+import { writeFile } from "@modelscript/std/sys/bootstrap/fs";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { emitLanguageCstKindsMs, emitLanguageTablesBlob } from "./emit-tables";
 import { emitStage0Impl } from "./language";

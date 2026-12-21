@@ -25,8 +25,13 @@ function splitMix64Mix(z0: u64): u64 {
   return z ^ (z >> 31u64);
 }
 
+// Common interface for 64-bit pseudorandom number generators.
+export interface RngSource {
+  nextU64(): u64;
+}
+
 // Steele/Lea/Flood SplitMix64 64-bit mixer and PRNG (used to seed Xoshiro256**).
-export struct SplitMix64 {
+export struct SplitMix64 implements RngSource {
   state: u64;
 
   static fromSeed(seed: u64): SplitMix64 {
@@ -41,7 +46,7 @@ export struct SplitMix64 {
 
 // Xoshiro256** deterministic PRNG with Marsaglia polar normal cache.
 // All sampling, shuffling, and jump methods are `@effects(no_alloc)`.
-export class Rng {
+export class Rng implements RngSource {
   s0: u64;
   s1: u64;
   s2: u64;

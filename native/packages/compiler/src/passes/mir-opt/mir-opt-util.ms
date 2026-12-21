@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Shared zero-generic rewrite, use-count, unlink, hoist, and taint helpers
 // for all Canonical SoA MIR optimization passes.
-import { alloc } from "@modelscript/std/mem/arena";
+import { scratchAlloc } from "@modelscript/std/mem/arena";
 import { MirFunc } from "../../ir/mir";
 import {
   instIsVolatile,
@@ -52,8 +52,9 @@ import {
   VF_NOTRAP,
 } from "../../ir/mir-types";
 
+@alloc(ManualScratch)
 export function mirInitValMap(valCount: i32): i32* {
-  let m = alloc(((valCount + 1) as usize) * 4) as i32*;
+  let m = scratchAlloc(((valCount + 1) as usize) * 4) as i32*;
   for (let i = 0; i <= valCount; i += 1) m[i] = i;
   return m;
 }
@@ -136,9 +137,10 @@ export function mirReplaceAllUses(fn: MirFunc, valMap: i32*): i32 {
   return replaced;
 }
 
+@alloc(ManualScratch)
 export function mirComputeUseCounts(fn: MirFunc): i32* {
   let vc = fn.valCount;
-  let uses = alloc(((vc + 1) as usize) * 4) as i32*;
+  let uses = scratchAlloc(((vc + 1) as usize) * 4) as i32*;
   for (let i = 0; i <= vc; i += 1) uses[i] = 0;
   for (let ri = 0; ri < fn.rpoCount; ri += 1) {
     let bi = fn.rpo[ri];
@@ -182,9 +184,10 @@ export function mirComputeUseCounts(fn: MirFunc): i32* {
 }
 
 // Compute use counts across ALL blocks (safe even when checking pointer escape).
+@alloc(ManualScratch)
 export function mirComputeAllBlockUseCounts(fn: MirFunc): i32* {
   let vc = fn.valCount;
-  let uses = alloc(((vc + 1) as usize) * 4) as i32*;
+  let uses = scratchAlloc(((vc + 1) as usize) * 4) as i32*;
   for (let i = 0; i <= vc; i += 1) uses[i] = 0;
   for (let bi = 0; bi < fn.blkCount; bi += 1) {
     let ii = fn.blkFirstInst[bi];
@@ -311,7 +314,7 @@ export function mirIsPureHoistable(fn: MirFunc, ii: i32): bool {
   }
   let dst = fn.instDstVal[ii];
   if (mirOpIsIntDivRem(op)) {
-    if (dst < 0 || dst >= fn.valCount || (fn.valFlags[dst] & VF_NOTRAP) == 0) return false;
+    if (dst < 0 || dst >= fn.valCount || (fn.getValFlags(dst) & VF_NOTRAP) == 0) return false;
   }
   if ((op == MIR_OP_ADD || op == MIR_OP_SUB || op == MIR_OP_MUL) && instOvfMode(flags) == OVF_TRAP) {
     return false;
@@ -320,14 +323,16 @@ export function mirIsPureHoistable(fn: MirFunc, ii: i32): bool {
 }
 
 export function mirIsSecretVal(fn: MirFunc, v: i32): bool {
-  return v >= 0 && v < fn.valCount && ((fn.valSecLabel[v] as i32) & SEC_SECRET) != 0;
+  return v >= 0 && v < fn.valCount && ((fn.getValSecLabel(v) as i32) & SEC_SECRET) != 0;
 }
 
+@alloc(ManualScratch)
 export function mirComputeSecretTaint(fn: MirFunc): u8* {
   let vc = fn.valCount;
-  let sec = alloc((vc + 1) as usize) as u8*;
+  let sec = scratchAlloc((vc + 1) as usize) as u8*;
+  if (fn.hasValMeta == 0) return sec;
   for (let v = 0; v < vc; v += 1) {
-    sec[v] = (1 if ((fn.valSecLabel[v] as i32) & SEC_SECRET) != 0 else 0) as u8;
+    sec[v] = (1 if ((fn.getValSecLabel(v) as i32) & SEC_SECRET) != 0 else 0) as u8;
   }
   let changed = true;
   let iters = 0;

@@ -15,6 +15,8 @@ import { diagErrorAtFileId } from "../diag";
 import { TK_AMP, TK_ANDAND, TK_EQ, TK_EQEQ, TK_NEQ, TK_OROR } from "../parse/tokens";
 import {
   AstNode,
+  DECL_FLAG_MDISPATCH,
+  DECL_FLAG_OVERLOAD,
   DECL_FLAG_PRIVATE,
   DECL_FLAG_PROTECTED,
   DECL_FLAG_STATIC,
@@ -41,7 +43,7 @@ import {
   nodeHasExprRightChild,
   nodeHasFirstChildList,
 } from "../ir/visit";
-import { findConcreteDecl, inferExprTypeNode } from "./monomorph";
+import { findConcreteDecl, inferExprTypeNodeRef } from "./monomorph";
 
 class MethodEntry {
   mName: String;
@@ -176,6 +178,8 @@ class VirtualDispatchPass {
   private classes: ClassInfo?;
   private dispatchers: DispatchEntry?;
   private locals: LocalTypeEntry?;
+  private freeLocals: LocalTypeEntry?;
+  private freeSaved: SavedLocalCls?;
   private scopeDepth: i32;
   private vtCounter: i32;
   private isCounter: i32;
@@ -191,6 +195,8 @@ class VirtualDispatchPass {
     this.classes = null;
     this.dispatchers = null;
     this.locals = null;
+    this.freeLocals = null;
+    this.freeSaved = null;
     this.scopeDepth = 0;
     this.vtCounter = 0;
     this.isCounter = 0;
@@ -363,14 +369,21 @@ class VirtualDispatchPass {
     return count;
   }
 
+  private startsWithNameAndChar(hay: String, prefix: String, sep: u8): bool {
+    return hay.len > prefix.len + 1 && hay.startsWith(prefix) && hay.data[prefix.len] == sep;
+  }
+
+  private startsWithNameAndSep2(hay: String, prefix: String, s1: u8, s2: u8): bool {
+    return hay.len >= prefix.len + 2 && hay.startsWith(prefix) && hay.data[prefix.len] == s1 && hay.data[prefix.len + 1] == s2;
+  }
+
   private matchMethodOwner(fn: AstNode): ClassInfo? {
     let fnName = fn.nameView();
     if (fn.extLen > 0) {
       let extName = fn.extView();
       let exact = this.findClass(extName);
       if (exact != null) {
-        let prefix = join2(exact.name, String.fromCString("_" as usize));
-        if (fnName.len > prefix.len && fnName.startsWith(prefix)) return exact;
+        if (this.startsWithNameAndChar(fnName, exact.name, '_' as u8)) return exact;
         return null;
       }
     }
@@ -380,12 +393,11 @@ class VirtualDispatchPass {
     while (c != null) {
       let prefixLen = (c.name.len as i32) + 1;
       if ((fnName.len as i32) > prefixLen && prefixLen > bestLen) {
-        let prefix = join2(c.name, String.fromCString("_" as usize));
-        if (fnName.startsWith(prefix)) {
+        if (this.startsWithNameAndChar(fnName, c.name, '_' as u8)) {
           let extOk = true;
           if (fn.extLen > 0) {
-            let genPrefix = join2(fn.extView(), String.fromCString("__" as usize));
-            if (!c.name.equals(fn.extView()) && !c.name.startsWith(genPrefix)) {
+            let ev = fn.extView();
+            if (!c.name.equals(ev) && !this.startsWithNameAndSep2(c.name, ev, '_' as u8, '_' as u8)) {
               extOk = false;
             }
           }
@@ -404,7 +416,7 @@ class VirtualDispatchPass {
     let cur = this.prog.firstChild;
     while (cur != null) {
       let fn = cur;
-      if (fn.kind == NodeKind.Fn && fn.left == null && (fn.op & (DECL_FLAG_STATIC | DECL_FLAG_PRIVATE)) == 0) {
+      if (fn.kind == NodeKind.Fn && fn.left == null && (fn.op & (DECL_FLAG_STATIC | DECL_FLAG_PRIVATE | DECL_FLAG_OVERLOAD | DECL_FLAG_MDISPATCH)) == 0) {
         let owner = this.matchMethodOwner(fn);
         if (owner != null) {
           let fnName = fn.nameView();
@@ -923,6 +935,17 @@ class VirtualDispatchPass {
 
   private pushLocal(name: String, ty: AstNode?, concreteCls: ClassInfo?, depth: i32): void {
     if (name.len <= 0) return;
+    let node = this.freeLocals;
+    if (node != null) {
+      this.freeLocals = node.next;
+      node.name = name;
+      node.ty = ty;
+      node.concreteCls = concreteCls;
+      node.depth = depth;
+      node.next = this.locals;
+      this.locals = node;
+      return;
+    }
     this.locals = LocalTypeEntry {
       name: name,
       ty: ty,
@@ -937,6 +960,10 @@ class VirtualDispatchPass {
       let top = this.locals;
       if (top == null || top.depth < depth) break;
       this.locals = top.next;
+      top.ty = null;
+      top.concreteCls = null;
+      top.next = this.freeLocals;
+      this.freeLocals = top;
     }
   }
 
@@ -984,7 +1011,16 @@ class VirtualDispatchPass {
     let head: SavedLocalCls? = null;
     let cur = this.locals;
     while (cur != null) {
-      head = SavedLocalCls { entry: cur, concreteCls: cur.concreteCls, next: head };
+      let node = this.freeSaved;
+      if (node != null) {
+        this.freeSaved = node.next;
+        node.entry = cur;
+        node.concreteCls = cur.concreteCls;
+        node.next = head;
+        head = node;
+      } else {
+        head = SavedLocalCls { entry: cur, concreteCls: cur.concreteCls, next: head };
+      }
       cur = cur.next;
     }
     return head;
@@ -995,6 +1031,17 @@ class VirtualDispatchPass {
     while (cur != null) {
       cur.entry.concreteCls = cur.concreteCls;
       cur = cur.next;
+    }
+  }
+
+  private releaseSavedConcreteClasses(saved: SavedLocalCls?): void {
+    let cur = saved;
+    while (cur != null) {
+      let nxt = cur.next;
+      cur.concreteCls = null;
+      cur.next = this.freeSaved;
+      this.freeSaved = cur;
+      cur = nxt;
     }
   }
 
@@ -1169,7 +1216,7 @@ class VirtualDispatchPass {
         }
         gc = gc.next;
       }
-      return inferExprTypeNode(this.prog, curFn, expr, 0);
+      return inferExprTypeNodeRef(this.prog, curFn, expr, 0);
     }
     if (k == NodeKind.Block) {
       let fc = expr.firstChild;
@@ -1207,7 +1254,7 @@ class VirtualDispatchPass {
           if (fTy != null) return fTy;
         }
       }
-      return inferExprTypeNode(this.prog, curFn, expr, 0);
+      return inferExprTypeNodeRef(this.prog, curFn, expr, 0);
     }
     if (k == NodeKind.Call) {
       let callee = expr.left;
@@ -1226,9 +1273,9 @@ class VirtualDispatchPass {
           }
         }
       }
-      return inferExprTypeNode(this.prog, curFn, expr, 0);
+      return inferExprTypeNodeRef(this.prog, curFn, expr, 0);
     }
-    return inferExprTypeNode(this.prog, curFn, expr, 0);
+    return inferExprTypeNodeRef(this.prog, curFn, expr, 0);
   }
 
   private allocCastClass(node: AstNode?): ClassInfo? {
@@ -1473,6 +1520,7 @@ class VirtualDispatchPass {
       this.restoreLocalConcreteClasses(saved);
       if (n.extra != null) this.walkNode(curFn, n.extra, depth + 1);
       this.restoreLocalConcreteClasses(saved);
+      this.releaseSavedConcreteClasses(saved);
       this.invalidateAssignedIn(n.right, 0);
       this.invalidateAssignedIn(n.extra, 0);
       return;
@@ -1488,6 +1536,7 @@ class VirtualDispatchPass {
         ch = nxt;
       }
       this.restoreLocalConcreteClasses(saved);
+      this.releaseSavedConcreteClasses(saved);
       this.invalidateAssignedIn(n.firstChild, 0);
       return;
     }
@@ -1499,6 +1548,7 @@ class VirtualDispatchPass {
       if (n.right != null) this.walkNode(curFn, n.right, depth + 1);
       if (n.extra != null) this.walkNode(curFn, n.extra, depth + 1);
       this.restoreLocalConcreteClasses(saved);
+      this.releaseSavedConcreteClasses(saved);
       this.invalidateAssignedIn(n.left, 0);
       this.invalidateAssignedIn(n.right, 0);
       this.invalidateAssignedIn(n.extra, 0);
@@ -1509,6 +1559,7 @@ class VirtualDispatchPass {
       let saved = this.saveLocalConcreteClasses();
       if (n.right != null) this.walkNode(curFn, n.right, depth + 1);
       this.restoreLocalConcreteClasses(saved);
+      this.releaseSavedConcreteClasses(saved);
       this.invalidateAssignedIn(n.right, 0);
       return;
     }

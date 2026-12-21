@@ -1,57 +1,86 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Mathematics and linear algebra namespace (`@modelscript/std/math`).
+// See `./README.md` for module overview and allocation guarantees.
+
+// --- Scalar & Core Math ---
 export {
   E,
+  INFINITY,
   LN2,
+  NAN,
   PI,
   TAU,
+  abs,
+  absF32,
   acos,
+  acosh,
   asin,
+  asinh,
   atan,
   atan2,
+  atanh,
+  cbrt,
   ceil,
+  ceilF32,
+  checkedSubUsize,
+  clampI64,
+  copysign,
+  copysignF32,
   cos,
+  cosh,
   exp,
   expm1,
   floor,
+  floorF32,
+  fma,
+  fmod,
+  hypot,
+  isFinite,
+  isInf,
   isNaN,
   log,
   log10,
   log1p,
   log2,
+  max,
+  maxF32,
+  min,
+  minF32,
+  nearest,
+  nearestF32,
   pow,
   powInteger,
   round,
   sin,
+  sinh,
   sqrt,
+  sqrtF32,
   tan,
+  tanh,
+  trunc,
+  truncF32,
 } from "../core/math";
+export { Complex } from "./complex";
+export { Rng, RngSource, SplitMix64 } from "./random";
+
+// --- Linear Algebra & Views ---
 export { Mat4, Vec2, Vec3, Vec4, solve2, solve3 } from "./linalg";
 export { NdView1, NdView2, NdView3, nd1Dot, nd1Axpy, nd2Matmul } from "./ndview";
 export {
-  MinMax,
-  LinRegResult,
-  sumF64,
-  meanF64,
-  varianceF64,
-  sampleVarianceF64,
-  stddevF64,
-  minMaxF64,
-  dotF64,
-  normL2F64,
-  covarianceF64,
-  pearsonCorrF64,
-  linRegF64,
-} from "./stats";
-export {
-  isPowerOfTwo,
-  fftInPlace,
-  ifftInPlace,
-  magnitudeSpectrum,
-  fft2dInPlace,
-  ifft2dInPlace,
-  stftMagnitude,
-} from "./fft";
+  choleskyDecompose,
+  choleskySolve,
+  qrDecompose,
+  qrLeastSquares,
+  jacobiEigenSym,
+  matDet,
+  matInv,
+  svdDecompose,
+  matPinv,
+  Matrix,
+} from "./dense";
+export { IterativeSolveResult, CsrMatrix, CooBuilder, spmv, solveCg, solveBiCgStab } from "./sparse";
+
+// --- Numerical / ODE / Optimization ---
 export {
   RootResult,
   bisect,
@@ -78,39 +107,6 @@ export {
   rosenbrock23Integrate,
 } from "./ode";
 export { tsit5Step, tsit5Integrate, sdirk2Step, sdirk2Integrate } from "./ode-ext";
-export { IterativeSolveResult, CsrMatrix, CooBuilder, spmv, solveCg, solveBiCgStab } from "./sparse";
-export { SplitMix64, Rng } from "./random";
-export { Complex } from "./complex";
-export {
-  hannWindow,
-  hammingWindow,
-  blackmanWindow,
-  convolve1D,
-  BiquadFilter,
-  butterworthLowPassSos,
-  butterworthHighPassSos,
-  butterworthBandPassSos,
-  butterworthBandStopSos,
-  chebyshev1LowPassSos,
-  chebyshev1HighPassSos,
-  sosFreqResponseMag,
-  sosReset,
-  sosProcessSample,
-  sosProcessBlock,
-  PidController,
-  Kalman1D,
-} from "./signal";
-export {
-  choleskyDecompose,
-  choleskySolve,
-  qrDecompose,
-  qrLeastSquares,
-  jacobiEigenSym,
-  matDet,
-  matInv,
-  svdDecompose,
-  matPinv,
-} from "./dense";
 export {
   OptResult,
   MultiOptResult,
@@ -127,6 +123,23 @@ export {
   nsga2NonDominatedSort,
   nsga2CrowdingDistance,
 } from "./opt-ext";
+
+// --- Statistics / Distributions / UQ ---
+export {
+  MinMax,
+  LinRegResult,
+  sumF64,
+  meanF64,
+  varianceF64,
+  sampleVarianceF64,
+  stddevF64,
+  minMaxF64,
+  dotF64,
+  normL2F64,
+  covarianceF64,
+  pearsonCorrF64,
+  linRegF64,
+} from "./stats";
 export {
   erf,
   erfc,
@@ -167,22 +180,6 @@ export {
   chiSquareGofTest,
 } from "./dist";
 export {
-  EftPair,
-  twoSum,
-  twoProd,
-  roundDown,
-  roundUp,
-  IntervalF64,
-  Zonotope,
-  MonomialBasis,
-  TaylorModel,
-  certifyPsdInterval,
-  solveLyapunovMatrix,
-  stlRobustnessAlways,
-  stlRobustnessEventually,
-  stlRobustnessUntil,
-} from "./reach";
-export {
   PhiloxKey,
   Philox4x32Out,
   philox4x32_10,
@@ -210,3 +207,50 @@ export {
   particleFilterEss,
   particleFilterResampleSystematic,
 } from "./uq-ext";
+
+// --- Signal Processing / FFT / Reachability ---
+export {
+  isPowerOfTwo,
+  fftInPlace,
+  ifftInPlace,
+  magnitudeSpectrum,
+  fft2dInPlace,
+  ifft2dInPlace,
+  stftMagnitude,
+} from "./fft";
+export {
+  hannWindow,
+  hammingWindow,
+  blackmanWindow,
+  convolve1D,
+  BiquadFilter,
+  butterworthLowPassSos,
+  butterworthHighPassSos,
+  butterworthBandPassSos,
+  butterworthBandStopSos,
+  chebyshev1LowPassSos,
+  chebyshev1HighPassSos,
+  sosFreqResponseMag,
+  sosReset,
+  sosProcessSample,
+  sosProcessBlock,
+  SosFilter,
+  PidController,
+  Kalman1D,
+} from "./signal";
+export {
+  EftPair,
+  twoSum,
+  twoProd,
+  roundDown,
+  roundUp,
+  IntervalF64,
+  Zonotope,
+  MonomialBasis,
+  TaylorModel,
+  certifyPsdInterval,
+  solveLyapunovMatrix,
+  stlRobustnessAlways,
+  stlRobustnessEventually,
+  stlRobustnessUntil,
+} from "./reach";

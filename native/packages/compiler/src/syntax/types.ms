@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
+import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
 import { LEX_IDENT, LEX_INT } from "../parse/lexer";
 import {
@@ -46,6 +47,7 @@ export extend CstLoweringContext {
     }
   }
 
+  @alloc(ManualScratch)
   lowerTypeRefCst(nodeId: i32): AstNode? {
     if (nodeId < 0) return null;
     let cv = this.children(nodeId);
@@ -80,7 +82,8 @@ export extend CstLoweringContext {
       }
       if (memberDepth > 0) {
         let totalU = memberDepth + 1;
-        let uIds = alloc((totalU * 4) as usize) as i32*;
+        let scMark = scratchMark();
+        let uIds = scratchAlloc((totalU * 4) as usize) as i32*;
         let w = totalU - 1;
         let walk = nodeId;
         while (w > 0 && walk >= 0) {
@@ -111,6 +114,7 @@ export extend CstLoweringContext {
             }
           }
         }
+        scratchReset(scMark);
       } else {
         for (let ui = 0; ui < cv.count; ui += 1) {
           let ucid = cv.items[ui];

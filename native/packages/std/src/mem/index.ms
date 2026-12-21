@@ -6,11 +6,15 @@ export {
   Scratch,
   ScratchGuard,
   alloc,
+  allocAligned,
   allocInPool,
   allocInPoolUninit,
   allocUninit,
   arenaAllocatedBytes,
   arenaInit,
+  arenaMark,
+  arenaReset,
+  arenaThreadInit,
   scratchAlloc,
   scratchAllocPool,
   scratchAllocPoolUninit,
@@ -24,19 +28,24 @@ export {
 } from "./arena";
 export { Heap, HeapAllocator } from "./heap";
 export { SlabAllocator } from "./slab";
+export { ScratchPlanner } from "./scratch-plan";
 export { Box } from "./box";
 export {
   RC_FLAG_HAS_DTOR,
   RC_FLAG_RAW_DTOR,
+  Rc,
   Weak,
   rcAlloc,
   rcAllocDtor,
+  rcCollectCycles,
+  rcCycleVisitChild,
   rcHasDtor,
   rcRelease,
   rcResetReuseCount,
   rcRetain,
   rcReuseCount,
   rcReuseOrAlloc,
+  rcSetCycleTracer,
   rcSetRawDtor,
   rcStrongCount,
   rcWeakCount,
@@ -45,6 +54,8 @@ export {
   rcWeakUpgrade,
 } from "./rc";
 export {
+  Region,
+  RegionGuard,
   regionActiveDepth,
   regionAlloc,
   regionAllocUninit,

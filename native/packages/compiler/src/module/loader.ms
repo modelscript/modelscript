@@ -1,16 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Multi-file module loader, import resolver, and symbol linker.
-import { readFile, readFileToStringView } from "@modelscript/std/fs";
-import { alloc } from "@modelscript/std/mem/arena";
-import { printError } from "@modelscript/std/io";
-import { exit } from "@modelscript/std/sys";
+import { readFile, readFileToStringView } from "@modelscript/std/sys/bootstrap/fs";
+import {
+  alloc,
+  scratchAlloc,
+  scratchMark,
+  scratchMarkPool,
+  scratchReset,
+  scratchResetPool,
+} from "@modelscript/std/mem/arena";
+import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
+import { printError } from "@modelscript/std/sys/bootstrap/io";
+import { exit } from "@modelscript/std/sys/bootstrap/sys";
 import { AstNode, DECL_FLAG_DECLARE, DECL_FLAG_EXPORT, NodeKind, newNode } from "../ir/ast";
 import { CST_ERROR, CstArena, CstNode } from "../parse/cst";
 import { HashMap } from "@modelscript/std/coll/hash-map";
 import { String } from "@modelscript/std/text/string";
 import { glrLowerErrorCount, setLowerFileId } from "../syntax/helpers";
 import { hasTopExecStmts, lowerGlrCstToAst, synthesizeMainFromTopStmts } from "../syntax/lower";
-import { aotGlrLastArena, parseWithAot } from "../parse/driver";
+import { aotGlrLastArena, ensureAotTablesLoaded, parseWithAotPool1, releaseAotGlrArena } from "../parse/driver";
 import { resolvePackageImport } from "./package";
 import { ALLOC_FALLBACK_HEAP, ALLOC_FALLBACK_RC, getAllocFallback } from "../passes/alloc-config";
 import { diagCountError, diagErrorAtFileId, diagErrorAtFileIdSpan, diagFlushStructured, diagRegisterFile, diagRegisterFileSource } from "../diag";
@@ -52,15 +60,17 @@ function isDotDot(data: u8*, start: isize, len: isize): bool {
   return len == 2 && (data[start] as i32) == '.' && (data[start + 1] as i32) == '.';
 }
 
+@alloc(ManualScratch)
 function canonicalizePath(raw: String): String {
   if (raw.len <= 0) {
     return String.new(alloc(1), 0);
   }
+  let scMark = scratchMark();
   let firstCh = raw.data[0] as i32;
   let isAbs = firstCh == '/' || firstCh == '\\';
   let maxSegs = raw.len + 1;
-  let segStarts = alloc(maxSegs * 4) as i32*;
-  let segLens = alloc(maxSegs * 4) as i32*;
+  let segStarts = scratchAlloc((maxSegs as usize) * 4) as i32*;
+  let segLens = scratchAlloc((maxSegs as usize) * 4) as i32*;
   let segCount = 0;
 
   let i: isize = 0;
@@ -97,6 +107,7 @@ function canonicalizePath(raw: String): String {
   }
 
   if (segCount == 0) {
+    scratchReset(scMark);
     let buf = alloc(2) as u8*;
     buf[0] = ('/' if isAbs else '.') as u8;
     return String.fromBytes(buf, 1);
@@ -126,9 +137,11 @@ function canonicalizePath(raw: String): String {
     }
     pos += sl;
   }
+  scratchReset(scMark);
   return String.fromBytes(outBuf, totalLen);
 }
 
+@alloc(ManualScratch)
 function buildImportPath(
   base: String,
   rel: String,
@@ -136,9 +149,10 @@ function buildImportPath(
   ext1: i32,
   ext2: i32
 ): String {
+  let scMark = scratchMark();
   let dirLen = dirnameLen(base);
   let rawLen = dirLen + rel.len + 3;
-  let rawBuf = alloc(rawLen + 1) as u8*;
+  let rawBuf = scratchAlloc((rawLen + 1) as usize) as u8*;
   for (i in 0..dirLen) {
     rawBuf[i] = base.data[i];
   }
@@ -148,7 +162,9 @@ function buildImportPath(
   rawBuf[dirLen + rel.len] = ext0 as u8;
   rawBuf[dirLen + rel.len + 1] = ext1 as u8;
   rawBuf[dirLen + rel.len + 2] = ext2 as u8;
-  return canonicalizePath(String.fromBytes(rawBuf, rawLen));
+  let res = canonicalizePath(String.fromBytes(rawBuf, rawLen));
+  scratchReset(scMark);
+  return res;
 }
 
 function hasCstErrorNode(arena: CstArena, nodeId: i32, depth: i32): bool {
@@ -250,12 +266,14 @@ class ModuleLoader {
   private firstExportedSym: usize;
   private nextModuleId: i32;
   private mergedTail: AstNode?;
+  private probeBuf: usize;
 
   constructor() {
     this.loaded = new HashMap<String, LoadedPath>(32);
     this.firstExportedSym = 0;
     this.nextModuleId = 0;
     this.mergedTail = null;
+    this.probeBuf = alloc(16);
   }
 
   private findLoaded(path: String): LoadedPath {
@@ -441,6 +459,7 @@ class ModuleLoader {
     return curHead;
   }
 
+  @alloc(ManualScratch)
   private loadModule(path: String, mergedProg: AstNode): LoadedPath {
     let existingLp = this.findLoaded(path);
     if ((existingLp as usize) != 0) return existingLp;
@@ -453,21 +472,28 @@ class ModuleLoader {
       return lp;
     }
 
-    let root = parseWithAot(src);
+    ensureAotTablesLoaded();
+    let cstMark = scratchMarkPool(1);
+    let root = parseWithAotPool1(src);
+    let cstArena = aotGlrLastArena();
     if (root < 0) {
+      releaseAotGlrArena(cstArena);
+      scratchResetPool(1, cstMark);
       emitSimpleLoaderError(path, ":1:1: error: parse failed\n");
       if (getCheckerExitOnError()) exit(1);
       return lp;
     }
     let fid = diagRegisterFile(path);
     diagRegisterFileSource(fid, src.data as usize, src.len as i32);
-    if (hasCstErrorNode(aotGlrLastArena(), root, 0)) {
+    if (hasCstErrorNode(cstArena, root, 0)) {
       let maxParseErrors = 20;
       let seenStarts = alloc(maxParseErrors * 4) as i32*;
       let seenEnds = alloc(maxParseErrors * 4) as i32*;
       let countOut = alloc(4) as i32*;
       countOut[0] = 0;
-      reportCstErrors(fid, aotGlrLastArena(), root, src, 0, seenStarts, seenEnds, countOut, maxParseErrors);
+      reportCstErrors(fid, cstArena, root, src, 0, seenStarts, seenEnds, countOut, maxParseErrors);
+      releaseAotGlrArena(cstArena);
+      scratchResetPool(1, cstMark);
       if (countOut[0] == 0) {
         emitSimpleLoaderError(path, ":1:1: error: syntax error\n");
       }
@@ -478,7 +504,9 @@ class ModuleLoader {
       return lp;
     }
     setLowerFileId(fid);
-    let prog = lowerGlrCstToAst(aotGlrLastArena(), root, src.data as usize);
+    let prog = lowerGlrCstToAst(cstArena, root, src.data as usize);
+    releaseAotGlrArena(cstArena);
+    scratchResetPool(1, cstMark);
     if (glrLowerErrorCount() > 0) {
       emitSimpleLoaderError(path, ":1:1: error: CST lowering failed\n");
       if (getCheckerExitOnError()) exit(1);
@@ -500,6 +528,7 @@ class ModuleLoader {
 
     let privHead: usize = 0;
     let expHead: usize = 0;
+    let claimedInMod: usize = 0;
     let mCur = prog.firstChild;
     while (mCur != null) {
       let md = mCur;
@@ -526,16 +555,32 @@ class ModuleLoader {
         let origName = md.nameView();
         let expSym = ShadowedSymbol { ptr: origName.data as usize, len: origName.len as i32, next: lp.allExportsHead };
         lp.allExportsHead = expSym as usize;
-        if (modId > 0 && isShadowed(this.firstExportedSym, origName)) {
+        if (modId > 0 && isShadowed(claimedInMod, origName)) {
+          // Reuse the exact decision already made for this symbol name in the current module
+          // so multiple `export function foo(...)` overloads share one base family name.
+          let prevPs = findPrivateSymbol(expHead, origName);
+          if (prevPs != 0) {
+            let ps = prevPs as PrivateSymbol;
+            md.namePtr = ps.newPtr;
+            md.nameLen = ps.newLen;
+            if (md.kind == NodeKind.Fn) {
+              md.op = md.op & (~DECL_FLAG_EXPORT);
+            }
+          }
+        } else if (modId > 0 && isShadowed(this.firstExportedSym, origName)) {
           let mangled = makeMangledName(modId, origName);
           privHead = this.pushPrivateSymbol(privHead, origName, mangled);
           expHead = this.pushPrivateSymbol(expHead, origName, mangled);
+          let modSym = ShadowedSymbol { ptr: origName.data as usize, len: origName.len as i32, next: claimedInMod };
+          claimedInMod = modSym as usize;
 
           md.setNameView(mangled);
           if (md.kind == NodeKind.Fn) {
             md.op = md.op & (~DECL_FLAG_EXPORT);
           }
         } else {
+          let modSym = ShadowedSymbol { ptr: origName.data as usize, len: origName.len as i32, next: claimedInMod };
+          claimedInMod = modSym as usize;
           this.claimExportedSym(origName);
         }
       }
@@ -567,7 +612,7 @@ class ModuleLoader {
           }
         }
         if ((targetLp as usize) == 0) {
-          let probeBuf = alloc(16);
+          let probeBuf = this.probeBuf;
           let msPath = buildImportPath(path, importSpec, '.', 'm', 's');
           let probe = readFile(msPath.data as usize, msPath.len, probeBuf, 16);
           if (probe >= 0 || probe == -2) {

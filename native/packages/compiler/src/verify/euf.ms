@@ -67,22 +67,26 @@ export class EufContext {
     this.diseqs = null;
   }
 
-  clone(): EufContext {
-    let c = new EufContext();
-    c.count = this.count;
+  copyFrom(src: EufContext): void {
+    this.count = src.count;
     let i: i32 = 0;
-    while (i < this.count) {
-      c.kind[i] = this.kind[i];
-      c.namePtr[i] = this.namePtr[i];
-      c.nameLen[i] = this.nameLen[i];
-      c.intVal[i] = this.intVal[i];
-      c.arg0[i] = this.arg0[i];
-      c.arg1[i] = this.arg1[i];
-      c.parent[i] = this.parent[i];
+    while (i < src.count) {
+      this.kind[i] = src.kind[i];
+      this.namePtr[i] = src.namePtr[i];
+      this.nameLen[i] = src.nameLen[i];
+      this.intVal[i] = src.intVal[i];
+      this.arg0[i] = src.arg0[i];
+      this.arg1[i] = src.arg1[i];
+      this.parent[i] = src.parent[i];
       i += 1;
     }
-    c.stores = this.stores;
-    c.diseqs = this.diseqs;
+    this.stores = src.stores;
+    this.diseqs = src.diseqs;
+  }
+
+  clone(): EufContext {
+    let c = new EufContext();
+    c.copyFrom(this);
     return c;
   }
 

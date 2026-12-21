@@ -2,7 +2,7 @@
 // MIR Dominator-Tree Global Value Numbering (GVN) & Redundant Load Elimination.
 // Scoped watermark tables guarantee every replacement strictly dominates its use;
 // preserves IF_VOLATILE loads, SEC_SECRET/IF_CONST_TIME ops, and OVF_TRAP ops.
-import { alloc } from "@modelscript/std/mem/arena";
+import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { MirFunc, MirModule } from "../../ir/mir";
 import { mirAnalyzeFunc } from "../../ir/mir-cfg";
 import {
@@ -126,32 +126,60 @@ class GvnCtx {
   constructor(mod: MirModule, fn: MirFunc) {
     this.mod = mod;
     this.fn = fn;
+    this.vc = 0;
+    this.valMap = 0 as i32*;
+    this.eliminated = 0;
+    this.vnCap = 0;
+    this.vnCount = 0;
+    this.vnOp = 0 as i32*;
+    this.vnTy = 0 as i32*;
+    this.vnFlags = 0 as i32*;
+    this.vnExtra = 0 as i32*;
+    this.vnImm = 0 as i64*;
+    this.vnA0 = 0 as i32*;
+    this.vnA1 = 0 as i32*;
+    this.vnA2 = 0 as i32*;
+    this.vnDst = 0 as i32*;
+    this.memCap = 0;
+    this.memCount = 0;
+    this.memKind = 0 as i32*;
+    this.memKey = 0 as i32*;
+    this.memTy = 0 as i32*;
+    this.memVal = 0 as i32*;
+    this.domHead = 0 as i32*;
+    this.domNext = 0 as i32*;
+  }
+
+  @alloc(ManualScratch)
+  resetFor(mod: MirModule, fn: MirFunc): void {
+    this.mod = mod;
+    this.fn = fn;
     this.vc = fn.valCount;
     this.valMap = mirInitValMap(this.vc);
     this.eliminated = 0;
 
     this.vnCap = 256;
     this.vnCount = 0;
-    this.vnOp = alloc(256 * 4) as i32*;
-    this.vnTy = alloc(256 * 4) as i32*;
-    this.vnFlags = alloc(256 * 4) as i32*;
-    this.vnExtra = alloc(256 * 4) as i32*;
-    this.vnImm = alloc(256 * 8) as i64*;
-    this.vnA0 = alloc(256 * 4) as i32*;
-    this.vnA1 = alloc(256 * 4) as i32*;
-    this.vnA2 = alloc(256 * 4) as i32*;
-    this.vnDst = alloc(256 * 4) as i32*;
+    this.vnOp = scratchAlloc(256 * 4) as i32*;
+    this.vnTy = scratchAlloc(256 * 4) as i32*;
+    this.vnFlags = scratchAlloc(256 * 4) as i32*;
+    this.vnExtra = scratchAlloc(256 * 4) as i32*;
+    this.vnImm = scratchAlloc(256 * 8) as i64*;
+    this.vnA0 = scratchAlloc(256 * 4) as i32*;
+    this.vnA1 = scratchAlloc(256 * 4) as i32*;
+    this.vnA2 = scratchAlloc(256 * 4) as i32*;
+    this.vnDst = scratchAlloc(256 * 4) as i32*;
 
     this.memCap = 128;
     this.memCount = 0;
-    this.memKind = alloc(128 * 4) as i32*;
-    this.memKey = alloc(128 * 4) as i32*;
-    this.memTy = alloc(128 * 4) as i32*;
-    this.memVal = alloc(128 * 4) as i32*;
+    this.memKind = scratchAlloc(128 * 4) as i32*;
+    this.memKey = scratchAlloc(128 * 4) as i32*;
+    this.memTy = scratchAlloc(128 * 4) as i32*;
+    this.memVal = scratchAlloc(128 * 4) as i32*;
 
     let n = fn.blkCount;
-    this.domHead = alloc((n + 1) as usize * 4) as i32*;
-    this.domNext = alloc((n + 1) as usize * 4) as i32*;
+    this.domHead = scratchAlloc((n + 1) as usize * 4) as i32*;
+    this.domNext = scratchAlloc((n + 1) as usize * 4) as i32*;
     for (let i = 0; i <= n; i += 1) {
       this.domHead[i] = -1;
       this.domNext[i] = -1;
@@ -186,19 +214,20 @@ class GvnCtx {
     return -1;
   }
 
+  @alloc(ManualScratch)
   private pushVn(op: i32, ty: i32, flags: i32, extra: i32, imm: i64, a0: i32, a1: i32, a2: i32, dst: i32): void {
     if (this.vnCount >= 4096) return;
     if (this.vnCount >= this.vnCap) {
       let nc = this.vnCap * 2;
-      let o = alloc((nc as usize) * 4) as i32*;
-      let t = alloc((nc as usize) * 4) as i32*;
-      let f = alloc((nc as usize) * 4) as i32*;
-      let e = alloc((nc as usize) * 4) as i32*;
-      let im = alloc((nc as usize) * 8) as i64*;
-      let x0 = alloc((nc as usize) * 4) as i32*;
-      let x1 = alloc((nc as usize) * 4) as i32*;
-      let x2 = alloc((nc as usize) * 4) as i32*;
-      let d = alloc((nc as usize) * 4) as i32*;
+      let o = scratchAlloc((nc as usize) * 4) as i32*;
+      let t = scratchAlloc((nc as usize) * 4) as i32*;
+      let f = scratchAlloc((nc as usize) * 4) as i32*;
+      let e = scratchAlloc((nc as usize) * 4) as i32*;
+      let im = scratchAlloc((nc as usize) * 8) as i64*;
+      let x0 = scratchAlloc((nc as usize) * 4) as i32*;
+      let x1 = scratchAlloc((nc as usize) * 4) as i32*;
+      let x2 = scratchAlloc((nc as usize) * 4) as i32*;
+      let d = scratchAlloc((nc as usize) * 4) as i32*;
       for (let k = 0; k < this.vnCount; k += 1) {
         o[k] = this.vnOp[k]; t[k] = this.vnTy[k]; f[k] = this.vnFlags[k];
         e[k] = this.vnExtra[k]; im[k] = this.vnImm[k]; x0[k] = this.vnA0[k];
@@ -226,14 +255,15 @@ class GvnCtx {
     return -1;
   }
 
+  @alloc(ManualScratch)
   private pushMem(kind: i32, key: i32, ty: i32, val: i32): void {
     if (this.memCount >= 2048) return;
     if (this.memCount >= this.memCap) {
       let nc = this.memCap * 2;
-      let mk = alloc((nc as usize) * 4) as i32*;
-      let ky = alloc((nc as usize) * 4) as i32*;
-      let mt = alloc((nc as usize) * 4) as i32*;
-      let mv = alloc((nc as usize) * 4) as i32*;
+      let mk = scratchAlloc((nc as usize) * 4) as i32*;
+      let ky = scratchAlloc((nc as usize) * 4) as i32*;
+      let mt = scratchAlloc((nc as usize) * 4) as i32*;
+      let mv = scratchAlloc((nc as usize) * 4) as i32*;
       for (let i = 0; i < this.memCount; i += 1) {
         mk[i] = this.memKind[i]; ky[i] = this.memKey[i];
         mt[i] = this.memTy[i]; mv[i] = this.memVal[i];
@@ -249,12 +279,13 @@ class GvnCtx {
     this.memCount = idx + 1;
   }
 
+  @alloc(ManualScratch)
   walkBlock(bid: i32): void {
     let fn = this.fn;
     let vnMark = this.vnCount;
     let memMark = this.memCount;
     // Snapshot memKind before invalidations so backtracking restores accurately.
-    let savedKinds = alloc((memMark + 1) as usize * 4) as i32*;
+    let savedKinds = scratchAlloc((memMark + 1) as usize * 4) as i32*;
     for (let i = 0; i < memMark; i += 1) savedKinds[i] = this.memKind[i];
 
     // Conservatively clear incoming mem facts at join blocks and loop headers so stores from
@@ -274,7 +305,7 @@ class GvnCtx {
       let imm = fn.instImm64[ii];
       let ac = fn.instArgCount[ii] as i32;
       let as0 = fn.instArgStart[ii];
-      let dstFlags = fn.valFlags[dst] if (dst >= 0 && dst < this.vc) else 0;
+      let dstFlags = fn.getValFlags(dst) if (dst >= 0 && dst < this.vc) else 0;
 
       // Redundant load elimination (skip volatile loads)
       if (op == MIR_OP_STACK_LOAD && ac == 1 && !instIsVolatile(flags) && dst >= 0) {
@@ -384,15 +415,34 @@ class GvnCtx {
   }
 }
 
-export function mirRunGvn(mod: MirModule, fn: MirFunc): i32 {
-  if (fn.blkCount <= 0 || fn.valCount <= 0) return 0;
-  if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
-  let ctx = new GvnCtx(mod, fn);
+let gGvnCtx: GvnCtx? = null;
+
+@alloc(ManualScratch)
+function runGvnWithCtx(ctx: GvnCtx, mod: MirModule, fn: MirFunc): i32 {
+  ctx.resetFor(mod, fn);
   if (fn.rpoCount > 0) ctx.walkBlock(fn.rpo[0]);
   if (ctx.eliminated > 0) {
     mirReplaceAllUses(fn, ctx.valMap);
   }
+  return ctx.eliminated;
+}
+
+@alloc(ManualScratch)
+export function mirRunGvn(mod: MirModule, fn: MirFunc): i32 {
+  if (fn.blkCount <= 0 || fn.valCount <= 0) return 0;
+  if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
+  let scMark = scratchMark();
+  let existing = gGvnCtx;
+  let res = 0;
+  if (existing != null) {
+    res = runGvnWithCtx(existing, mod, fn);
+  } else {
+    let created = new GvnCtx(mod, fn);
+    gGvnCtx = created;
+    res = runGvnWithCtx(created, mod, fn);
+  }
+  scratchReset(scMark);
   let _keep = MIR_OP_LSHR;
   if (_keep < 0) return 0;
-  return ctx.eliminated;
+  return res;
 }

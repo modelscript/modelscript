@@ -6,7 +6,7 @@
 // zero `Option<T>`, and zero manual scratch management.
 import { Vector } from "@modelscript/std/coll/vector";
 import { Executor, Waker } from "@modelscript/std/sync/executor";
-import { POLL_READ, POLL_WRITE, pollFdReadiness } from "@modelscript/std/sys/pal/wasi-poll";
+import { POLL_READ, POLL_WRITE, pollFdReadiness } from "@modelscript/std/sys/pal/poll";
 import { monotonicNowNs } from "@modelscript/std/sys/time";
 
 export const INTEREST_READ: i32 = 1;

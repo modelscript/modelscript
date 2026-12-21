@@ -371,8 +371,38 @@ export function emitC23RuntimePreamble(
   out.writeString("  struct stat st; int af = (flags & 1) ? 0 : AT_SYMLINK_NOFOLLOW;\n" as u8*);
   out.writeString("  if (fstatat(ms_wasi_dirfd(dirfd), pbuf, &st, af) < 0) return ms_errno_to_wasi(errno);\n" as u8*);
   out.writeString("  memset(__ms_mem + out_ptr, 0, 64u);\n" as u8*);
-  out.writeString("  __ms_mem[out_ptr + 16u] = S_ISDIR(st.st_mode) ? 3u : (S_ISREG(st.st_mode) ? 4u : 0u);\n" as u8*);
-  out.writeString("  uint64_t sz = (uint64_t)st.st_size; memcpy(__ms_mem + out_ptr + 32u, &sz, 8u); return 0;\n}\n" as u8*);
+  out.writeString("  __ms_mem[out_ptr + 16u] = S_ISLNK(st.st_mode) ? 7u : (S_ISDIR(st.st_mode) ? 3u : (S_ISREG(st.st_mode) ? 4u : 0u));\n" as u8*);
+  out.writeString("  uint64_t sz = (uint64_t)st.st_size; memcpy(__ms_mem + out_ptr + 32u, &sz, 8u);\n" as u8*);
+  out.writeString("#if defined(__APPLE__)\n" as u8*);
+  out.writeString("  uint64_t atim = (uint64_t)st.st_atimespec.tv_sec * 1000000000ULL + (uint64_t)st.st_atimespec.tv_nsec;\n" as u8*);
+  out.writeString("  uint64_t mtim = (uint64_t)st.st_mtimespec.tv_sec * 1000000000ULL + (uint64_t)st.st_mtimespec.tv_nsec;\n" as u8*);
+  out.writeString("  uint64_t ctim = (uint64_t)st.st_ctimespec.tv_sec * 1000000000ULL + (uint64_t)st.st_ctimespec.tv_nsec;\n" as u8*);
+  out.writeString("#else\n" as u8*);
+  out.writeString("  uint64_t atim = (uint64_t)st.st_atim.tv_sec * 1000000000ULL + (uint64_t)st.st_atim.tv_nsec;\n" as u8*);
+  out.writeString("  uint64_t mtim = (uint64_t)st.st_mtim.tv_sec * 1000000000ULL + (uint64_t)st.st_mtim.tv_nsec;\n" as u8*);
+  out.writeString("  uint64_t ctim = (uint64_t)st.st_ctim.tv_sec * 1000000000ULL + (uint64_t)st.st_ctim.tv_nsec;\n" as u8*);
+  out.writeString("#endif\n" as u8*);
+  out.writeString("  memcpy(__ms_mem + out_ptr + 40u, &atim, 8u); memcpy(__ms_mem + out_ptr + 48u, &mtim, 8u); memcpy(__ms_mem + out_ptr + 56u, &ctim, 8u);\n" as u8*);
+  out.writeString("  return 0;\n}\n" as u8*);
+  out.writeString("static inline int32_t ms_wasi_path_rename(int32_t odir, uint32_t optr, int32_t olen, int32_t ndir, uint32_t nptr, int32_t nlen) {\n" as u8*);
+  out.writeString("  if (olen < 0 || olen > 4096 || nlen < 0 || nlen > 4096) return 28;\n" as u8*);
+  out.writeString("  char obuf[4097]; memcpy(obuf, __ms_mem + optr, (size_t)olen); obuf[olen] = 0;\n" as u8*);
+  out.writeString("  char nbuf[4097]; memcpy(nbuf, __ms_mem + nptr, (size_t)nlen); nbuf[nlen] = 0;\n" as u8*);
+  out.writeString("  return renameat(ms_wasi_dirfd(odir), obuf, ms_wasi_dirfd(ndir), nbuf) < 0 ? ms_errno_to_wasi(errno) : 0;\n}\n" as u8*);
+  out.writeString("static inline int32_t ms_wasi_fd_filestat_set_size(int32_t fd, int64_t sz) {\n" as u8*);
+  out.writeString("  if (sz < 0) return 28;\n" as u8*);
+  out.writeString("  return ftruncate(fd, (off_t)sz) < 0 ? ms_errno_to_wasi(errno) : 0;\n}\n" as u8*);
+  out.writeString("static inline int32_t ms_wasi_path_symlink(uint32_t tptr, int32_t tlen, int32_t dirfd, uint32_t lptr, int32_t llen) {\n" as u8*);
+  out.writeString("  if (tlen < 0 || tlen > 4096 || llen < 0 || llen > 4096) return 28;\n" as u8*);
+  out.writeString("  char tbuf[4097]; memcpy(tbuf, __ms_mem + tptr, (size_t)tlen); tbuf[tlen] = 0;\n" as u8*);
+  out.writeString("  char lbuf[4097]; memcpy(lbuf, __ms_mem + lptr, (size_t)llen); lbuf[llen] = 0;\n" as u8*);
+  out.writeString("  return symlinkat(tbuf, ms_wasi_dirfd(dirfd), lbuf) < 0 ? ms_errno_to_wasi(errno) : 0;\n}\n" as u8*);
+  out.writeString("static inline int32_t ms_wasi_path_readlink(int32_t dirfd, uint32_t pptr, int32_t plen, uint32_t bptr, int32_t blen, uint32_t out_used) {\n" as u8*);
+  out.writeString("  if (plen < 0 || plen > 4096 || blen < 0) return 28;\n" as u8*);
+  out.writeString("  char pbuf[4097]; memcpy(pbuf, __ms_mem + pptr, (size_t)plen); pbuf[plen] = 0;\n" as u8*);
+  out.writeString("  ssize_t n = readlinkat(ms_wasi_dirfd(dirfd), pbuf, (char *)(__ms_mem + bptr), (size_t)blen);\n" as u8*);
+  out.writeString("  if (n < 0) return ms_errno_to_wasi(errno);\n" as u8*);
+  out.writeString("  uint32_t u = (uint32_t)n; memcpy(__ms_mem + out_used, &u, 4u); return 0;\n}\n" as u8*);
   out.writeString("static inline int32_t ms_wasi_path_unlink_file(int32_t dirfd, uint32_t path_ptr, int32_t path_len) {\n" as u8*);
   out.writeString("  if (path_len < 0 || path_len > 4096) return 28;\n" as u8*);
   out.writeString("  char pbuf[4097]; memcpy(pbuf, __ms_mem + path_ptr, (size_t)path_len); pbuf[path_len] = 0;\n" as u8*);
@@ -1182,6 +1212,22 @@ export function emitC23ExternBridge(
     }
     if (rtMatch(symPtr, symLen, "path_filestat_get" as u8*) && paramCount >= 5) {
       rtEmitBridgeCall(out, true, "return 52;" as u8*, "ms_wasi_path_filestat_get" as u8*, 5, false, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "path_rename" as u8*) && paramCount >= 6) {
+      rtEmitBridgeCall(out, true, "return 52;" as u8*, "ms_wasi_path_rename" as u8*, 6, false, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "fd_filestat_set_size" as u8*) && paramCount >= 2) {
+      rtEmitBridgeCall(out, true, "return 52;" as u8*, "ms_wasi_fd_filestat_set_size" as u8*, 2, false, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "path_symlink" as u8*) && paramCount >= 5) {
+      rtEmitBridgeCall(out, true, "return 52;" as u8*, "ms_wasi_path_symlink" as u8*, 5, false, retTypeStr, argPrefix);
+      return;
+    }
+    if (rtMatch(symPtr, symLen, "path_readlink" as u8*) && paramCount >= 6) {
+      rtEmitBridgeCall(out, true, "return 52;" as u8*, "ms_wasi_path_readlink" as u8*, 6, false, retTypeStr, argPrefix);
       return;
     }
     if (rtMatch(symPtr, symLen, "path_unlink_file" as u8*) && paramCount >= 3) {

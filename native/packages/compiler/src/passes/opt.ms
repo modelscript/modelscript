@@ -10,7 +10,7 @@
 //     `Ternary(true/false)` branches, prunes unreachable post-terminator statements, and
 //     hoists pure loop-invariant `Let` bindings out of `While`/`For` loops.
 //   - Pass C scans remaining identifier reads and removes unused pure `Let` bindings.
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { String } from "@modelscript/std/text/string";
 import {
@@ -179,6 +179,159 @@ class BceBound {
   aliasPtr: usize;
   aliasLen: i32;
   next: BceBound?;
+}
+
+@alloc(ManualScratch)
+function optNewMutated(ptr: usize, len: i32, next: MutatedIdent?): MutatedIdent {
+  let n = scratchAlloc(sizeof(MutatedIdent)) as MutatedIdent;
+  n.ptr = ptr;
+  n.len = len;
+  n.next = next;
+  return n;
+}
+
+@alloc(ManualScratch)
+function optNewRead(ptr: usize, len: i32, next: ReadIdent?): ReadIdent {
+  let n = scratchAlloc(sizeof(ReadIdent)) as ReadIdent;
+  n.ptr = ptr;
+  n.len = len;
+  n.next = next;
+  return n;
+}
+
+@alloc(ManualScratch)
+function optNewFnRetHint(ptr: usize, len: i32, hint: i32, next: FnRetHint?): FnRetHint {
+  let n = scratchAlloc(sizeof(FnRetHint)) as FnRetHint;
+  n.ptr = ptr;
+  n.len = len;
+  n.hint = hint;
+  n.next = next;
+  return n;
+}
+
+@alloc(ManualScratch)
+function optNewConstBinding(
+  ptr: usize,
+  len: i32,
+  kind: i32,
+  intVal: i32,
+  floatVal: f64,
+  aliasPtr: usize,
+  aliasLen: i32,
+  isLocal: i32,
+  typeHint: i32,
+  next: ConstBinding?
+): ConstBinding {
+  let n = scratchAlloc(sizeof(ConstBinding)) as ConstBinding;
+  n.ptr = ptr;
+  n.len = len;
+  n.kind = kind;
+  n.intVal = intVal;
+  n.floatVal = floatVal;
+  n.aliasPtr = aliasPtr;
+  n.aliasLen = aliasLen;
+  n.isLocal = isLocal;
+  n.typeHint = typeHint;
+  n.next = next;
+  return n;
+}
+
+@alloc(ManualScratch)
+function optNewConstArrayBinding(
+  ptr: usize,
+  len: i32,
+  arrNode: AstNode,
+  elemCount: i32,
+  allowFloat: i32,
+  next: ConstArrayBinding?
+): ConstArrayBinding {
+  let n = scratchAlloc(sizeof(ConstArrayBinding)) as ConstArrayBinding;
+  n.ptr = ptr;
+  n.len = len;
+  n.arrNode = arrNode;
+  n.elemCount = elemCount;
+  n.allowFloat = allowFloat;
+  n.next = next;
+  return n;
+}
+
+@alloc(ManualScratch)
+function optNewLicmEntry(
+  basePtr: usize,
+  baseLen: i32,
+  fieldPtr: usize,
+  fieldLen: i32,
+  tempPtr: usize,
+  tempLen: i32,
+  next: LicmFieldEntry?
+): LicmFieldEntry {
+  let n = scratchAlloc(sizeof(LicmFieldEntry)) as LicmFieldEntry;
+  n.basePtr = basePtr;
+  n.baseLen = baseLen;
+  n.fieldPtr = fieldPtr;
+  n.fieldLen = fieldLen;
+  n.tempPtr = tempPtr;
+  n.tempLen = tempLen;
+  n.next = next;
+  return n;
+}
+
+@alloc(ManualScratch)
+function optNewCseEntry(
+  op: i32,
+  lKind: i32,
+  lInt: i32,
+  lInt64: i64,
+  lPtr: usize,
+  lLen: i32,
+  rKind: i32,
+  rInt: i32,
+  rInt64: i64,
+  rPtr: usize,
+  rLen: i32,
+  resHint: i32,
+  varPtr: usize,
+  varLen: i32,
+  next: CseEntry?
+): CseEntry {
+  let n = scratchAlloc(sizeof(CseEntry)) as CseEntry;
+  n.op = op;
+  n.lKind = lKind;
+  n.lInt = lInt;
+  n.lInt64 = lInt64;
+  n.lPtr = lPtr;
+  n.lLen = lLen;
+  n.rKind = rKind;
+  n.rInt = rInt;
+  n.rInt64 = rInt64;
+  n.rPtr = rPtr;
+  n.rLen = rLen;
+  n.resHint = resHint;
+  n.varPtr = varPtr;
+  n.varLen = varLen;
+  n.next = next;
+  return n;
+}
+
+@alloc(ManualScratch)
+function optNewLenAlias(aliasPtr: usize, aliasLen: i32, boundBase: AstNode, next: LenAlias?): LenAlias {
+  let n = scratchAlloc(sizeof(LenAlias)) as LenAlias;
+  n.aliasPtr = aliasPtr;
+  n.aliasLen = aliasLen;
+  n.boundBase = boundBase;
+  n.next = next;
+  return n;
+}
+
+@alloc(ManualScratch)
+function optNewBceBound(boundBase: AstNode, maxOff: i32, aliasPtr: usize, aliasLen: i32, next: BceBound?): BceBound {
+  let n = scratchAlloc(sizeof(BceBound)) as BceBound;
+  n.boundBase = boundBase;
+  n.maxOff = maxOff;
+  n.aliasPtr = aliasPtr;
+  n.aliasLen = aliasLen;
+  n.next = next;
+  return n;
 }
 
 function isCommutativeCseOp(op: i32): bool {
@@ -519,8 +672,7 @@ function setFloatInPlace(n: AstNode, val: f64): void {
   n.kind = NodeKind.Float;
   n.op = 0;
   n.intVal = 0;
-  n.intVal64 = 0;
-  n.floatVal = val;
+  n.setFloatVal(val);
   n.namePtr = 0;
   n.nameLen = 0;
   n.extPtr = 0;
@@ -561,7 +713,7 @@ function replaceNodeInPlacePreserveNext(dst: AstNode, src: AstNode): void {
   dst.col = src.col;
   dst.op = src.op;
   dst.intVal = src.intVal;
-  dst.floatVal = src.floatVal;
+  dst.intVal64 = src.intVal64;
   dst.namePtr = src.namePtr;
   dst.nameLen = src.nameLen;
   dst.typeNode = src.typeNode;
@@ -573,8 +725,7 @@ function replaceNodeInPlacePreserveNext(dst: AstNode, src: AstNode): void {
   dst.resolvedIdx = src.resolvedIdx;
   dst.extPtr = src.extPtr;
   dst.extLen = src.extLen;
-  dst.endLine = src.endLine;
-  dst.endCol = src.endCol;
+  dst.endSpan = src.endSpan;
   dst.intVal64 = src.intVal64;
   dst.fileId = src.fileId;
   dst.throwsType = src.throwsType;
@@ -680,11 +831,7 @@ class OptPass {
   private addMutated(namePtr: usize, nameLen: i32): void {
     if (namePtr == 0 || nameLen <= 0) return;
     if (this.isMutated(namePtr, nameLen)) return;
-    this.mutatedHead = MutatedIdent {
-      ptr: namePtr,
-      len: nameLen,
-      next: this.mutatedHead,
-    };
+    this.mutatedHead = optNewMutated(namePtr, nameLen, this.mutatedHead);
   }
 
   private isRead(namePtr: usize, nameLen: i32): bool {
@@ -694,11 +841,7 @@ class OptPass {
   private addRead(namePtr: usize, nameLen: i32): void {
     if (namePtr == 0 || nameLen <= 0) return;
     if (this.isRead(namePtr, nameLen)) return;
-    this.readHead = ReadIdent {
-      ptr: namePtr,
-      len: nameLen,
-      next: this.readHead,
-    };
+    this.readHead = optNewRead(namePtr, nameLen, this.readHead);
   }
 
   private isDeclared(namePtr: usize, nameLen: i32): bool {
@@ -708,21 +851,13 @@ class OptPass {
   private addDeclared(namePtr: usize, nameLen: i32): void {
     if (namePtr == 0 || nameLen <= 0) return;
     if (this.isDeclared(namePtr, nameLen)) return;
-    this.declaredHead = ReadIdent {
-      ptr: namePtr,
-      len: nameLen,
-      next: this.declaredHead,
-    };
+    this.declaredHead = optNewRead(namePtr, nameLen, this.declaredHead);
   }
 
   private addIdentUnique(head: ReadIdent?, namePtr: usize, nameLen: i32): ReadIdent? {
     if (namePtr == 0 || nameLen <= 0) return head;
     if (this.hasIdentInList(head, namePtr, nameLen)) return head;
-    return ReadIdent {
-      ptr: namePtr,
-      len: nameLen,
-      next: head,
-    };
+    return optNewRead(namePtr, nameLen, head);
   }
 
   private addTopDecl(namePtr: usize, nameLen: i32): void {
@@ -871,18 +1006,7 @@ class OptPass {
         bytesSliceEqual(cur.aliasPtr, cur.aliasLen, namePtr, nameLen)
       ) {
         if (this.findBinding(head, cur.ptr, cur.len) == cur) {
-          out = ConstBinding {
-            ptr: cur.ptr,
-            len: cur.len,
-            kind: CONST_NONE,
-            intVal: 0,
-            floatVal: 0.0,
-            aliasPtr: 0,
-            aliasLen: 0,
-            isLocal: cur.isLocal,
-            typeHint: cur.typeHint,
-            next: out,
-          };
+          out = optNewConstBinding(cur.ptr, cur.len, CONST_NONE, 0, 0.0, 0, 0, cur.isLocal, cur.typeHint, out);
         }
       }
       cur = cur.next;
@@ -894,18 +1018,7 @@ class OptPass {
     if (namePtr == 0 || nameLen <= 0) return head;
     this.addDeclared(namePtr, nameLen);
     let out = this.invalidateAliasesOf(head, namePtr, nameLen);
-    return ConstBinding {
-      ptr: namePtr,
-      len: nameLen,
-      kind: CONST_NONE,
-      intVal: 0,
-      floatVal: 0.0,
-      aliasPtr: 0,
-      aliasLen: 0,
-      isLocal: 1,
-      typeHint: HINT_UNKNOWN,
-      next: out,
-    };
+    return optNewConstBinding(namePtr, nameLen, CONST_NONE, 0, 0.0, 0, 0, 1, HINT_UNKNOWN, out);
   }
 
   private pushPatternShadows(pat: AstNode?, head: ConstBinding?, depth: i32): ConstBinding? {
@@ -1140,23 +1253,23 @@ class OptPass {
         (cur.rKind == NodeKind.Ident && cur.rLen == nameLen && bytesSliceEqual(cur.rPtr, cur.rLen, namePtr, nameLen))
       );
       if (!hit) {
-        let cloned = CseEntry {
-          op: cur.op,
-          lKind: cur.lKind,
-          lInt: cur.lInt,
-          lInt64: cur.lInt64,
-          lPtr: cur.lPtr,
-          lLen: cur.lLen,
-          rKind: cur.rKind,
-          rInt: cur.rInt,
-          rInt64: cur.rInt64,
-          rPtr: cur.rPtr,
-          rLen: cur.rLen,
-          resHint: cur.resHint,
-          varPtr: cur.varPtr,
-          varLen: cur.varLen,
-          next: null,
-        };
+        let cloned = optNewCseEntry(
+          cur.op,
+          cur.lKind,
+          cur.lInt,
+          cur.lInt64,
+          cur.lPtr,
+          cur.lLen,
+          cur.rKind,
+          cur.rInt,
+          cur.rInt64,
+          cur.rPtr,
+          cur.rLen,
+          cur.resHint,
+          cur.varPtr,
+          cur.varLen,
+          null
+        );
         if (outHead == null) {
           outHead = cloned;
         } else if (outTail != null) {
@@ -1333,23 +1446,23 @@ class OptPass {
       if (okI64 && !isBoolOp) resHint = HINT_I64;
       if (!okI32 && !okI64 && !okBool) return out;
     }
-    return CseEntry {
-      op: rhs.op,
-      lKind: ln.kind,
-      lInt: ln.intVal if (ln.kind == NodeKind.Int || ln.kind == NodeKind.Bool) else 0,
-      lInt64: ln.intVal64 if ln.kind == NodeKind.Int else (0 as i64),
-      lPtr: ln.namePtr if ln.kind == NodeKind.Ident else 0,
-      lLen: ln.nameLen if ln.kind == NodeKind.Ident else 0,
-      rKind: rn.kind,
-      rInt: rn.intVal if (rn.kind == NodeKind.Int || rn.kind == NodeKind.Bool) else 0,
-      rInt64: rn.intVal64 if rn.kind == NodeKind.Int else (0 as i64),
-      rPtr: rn.namePtr if rn.kind == NodeKind.Ident else 0,
-      rLen: rn.nameLen if rn.kind == NodeKind.Ident else 0,
-      resHint: resHint,
-      varPtr: letNode.namePtr,
-      varLen: letNode.nameLen,
-      next: out,
-    };
+    return optNewCseEntry(
+      rhs.op,
+      ln.kind,
+      ln.intVal if (ln.kind == NodeKind.Int || ln.kind == NodeKind.Bool) else 0,
+      ln.intVal64 if ln.kind == NodeKind.Int else (0 as i64),
+      ln.namePtr if ln.kind == NodeKind.Ident else 0,
+      ln.nameLen if ln.kind == NodeKind.Ident else 0,
+      rn.kind,
+      rn.intVal if (rn.kind == NodeKind.Int || rn.kind == NodeKind.Bool) else 0,
+      rn.intVal64 if rn.kind == NodeKind.Int else (0 as i64),
+      rn.namePtr if rn.kind == NodeKind.Ident else 0,
+      rn.nameLen if rn.kind == NodeKind.Ident else 0,
+      resHint,
+      letNode.namePtr,
+      letNode.nameLen,
+      out
+    );
   }
 
   private optLet(letNode: AstNode, bindings: ConstBinding?, cseHead: CseEntry?, depth: i32): ConstBinding? {
@@ -1391,9 +1504,9 @@ class OptPass {
       } else if (rhs.kind == NodeKind.Bool && isEligibleBoolTypeNode(ty)) {
         kind = CONST_BOOL;
         val = 1 if rhs.intVal != 0 else 0;
-      } else if (rhs.kind == NodeKind.Float && isEligibleFloat64TypeNode(ty) && isFiniteF64(rhs.floatVal)) {
+      } else if (rhs.kind == NodeKind.Float && isEligibleFloat64TypeNode(ty) && isFiniteF64(rhs.getFloatVal())) {
         kind = CONST_FLOAT;
-        fval = rhs.floatVal;
+        fval = rhs.getFloatVal();
       } else if (
         rhs.kind == NodeKind.Ident &&
         !isOwnedLet(letNode) &&
@@ -1419,18 +1532,18 @@ class OptPass {
         }
       }
     }
-    return ConstBinding {
-      ptr: letNode.namePtr,
-      len: letNode.nameLen,
-      kind: kind,
-      intVal: val,
-      floatVal: fval,
-      aliasPtr: aliasPtr,
-      aliasLen: aliasLen,
-      isLocal: 1,
-      typeHint: tyHint,
-      next: out,
-    };
+    return optNewConstBinding(
+      letNode.namePtr,
+      letNode.nameLen,
+      kind,
+      val,
+      fval,
+      aliasPtr,
+      aliasLen,
+      1,
+      tyHint,
+      out
+    );
   }
 
   private optLValue(lhs: AstNode?, bindings: ConstBinding?, depth: i32): void {
@@ -1456,8 +1569,8 @@ class OptPass {
     if (op == TK_PLUS) {
       if (isConstI32(ln)) {
         setIntInPlace(n, ln.intVal);
-      } else if (allowFloat && ln.kind == NodeKind.Float && isFiniteF64(ln.floatVal)) {
-        setFloatInPlace(n, ln.floatVal);
+      } else if (allowFloat && ln.kind == NodeKind.Float && isFiniteF64(ln.getFloatVal())) {
+        setFloatInPlace(n, ln.getFloatVal());
       }
       return;
     }
@@ -1467,8 +1580,8 @@ class OptPass {
         if (!isInt32Min(v)) {
           setIntInPlace(n, 0 - v);
         }
-      } else if (allowFloat && ln.kind == NodeKind.Float && isFiniteF64(ln.floatVal)) {
-        setFloatInPlace(n, -ln.floatVal);
+      } else if (allowFloat && ln.kind == NodeKind.Float && isFiniteF64(ln.getFloatVal())) {
+        setFloatInPlace(n, -ln.getFloatVal());
       }
       return;
     }
@@ -1559,8 +1672,8 @@ class OptPass {
       return;
     }
     if (allowFloat && ln.kind == NodeKind.Float && rn.kind == NodeKind.Float) {
-      let fa = ln.floatVal;
-      let fb = rn.floatVal;
+      let fa = ln.getFloatVal();
+      let fb = rn.getFloatVal();
       if (isFiniteF64(fa) && isFiniteF64(fb)) {
         switch (op) {
           case TK_PLUS: {
@@ -2281,18 +2394,7 @@ class OptPass {
             if (h == HINT_UNKNOWN && c.right != null) {
               h = this.inferExprTypeHint(c.right, curHints, 0);
             }
-            curHints = ConstBinding {
-              ptr: c.namePtr,
-              len: c.nameLen,
-              kind: CONST_NONE,
-              intVal: 0,
-              floatVal: 0.0,
-              aliasPtr: 0,
-              aliasLen: 0,
-              isLocal: 1,
-              typeHint: h,
-              next: curHints,
-            };
+            curHints = optNewConstBinding(c.namePtr, c.nameLen, CONST_NONE, 0, 0.0, 0, 0, 1, h, curHints);
           }
           prev = c;
         }
@@ -2306,18 +2408,7 @@ class OptPass {
       if (ex != null && ex.kind == NodeKind.Let && !isDestructureLet(ex) && ex.namePtr != 0 && ex.nameLen > 0) {
         let fh = inferTypeHintFromTypeNode(ex.typeNode);
         if (fh == HINT_UNKNOWN && ex.right != null) fh = this.inferExprTypeHint(ex.right, fHints, 0);
-        fHints = ConstBinding {
-          ptr: ex.namePtr,
-          len: ex.nameLen,
-          kind: CONST_NONE,
-          intVal: 0,
-          floatVal: 0.0,
-          aliasPtr: 0,
-          aliasLen: 0,
-          isLocal: 1,
-          typeHint: fh,
-          next: fHints,
-        };
+        fHints = optNewConstBinding(ex.namePtr, ex.nameLen, CONST_NONE, 0, 0.0, 0, 0, 1, fh, fHints);
       }
       if (node.left != null && this.eliminateDeadLets(node.left, fHints, depth + 1)) changed = true;
       if (node.right != null && this.eliminateDeadLets(node.right, fHints, depth + 1)) changed = true;
@@ -2669,15 +2760,17 @@ class OptPass {
     return true;
   }
 
+  @alloc(ManualScratch)
   private makeLicmTempName(): String {
     let pView = String.fromCString("__ms_licm_" as usize);
     let pBytes = pView.data as u8*;
     let pLen = pView.len as i32;
+    let scMark = scratchMark();
+    let digits = scratchAlloc(16) as u8*;
+    let tmp = scratchAlloc(16) as u8*;
     while (true) {
       let idx = this.licmCounter;
       this.licmCounter += 1;
-      let digits = alloc(16) as u8*;
-      let tmp = alloc(16) as u8*;
       let dLen = 0;
       if (idx == 0) {
         digits[0] = 48 as u8;
@@ -2710,6 +2803,7 @@ class OptPass {
         !this.hasIdentInList(this.paramHead, namePtr, total) &&
         this.countNameDeclsInAst(this.curFnBody, namePtr, total, 0) == 0
       ) {
+        scratchReset(scMark);
         return String.new(namePtr, total as isize);
       }
     }
@@ -2751,15 +2845,7 @@ class OptPass {
         if (base != null && base.kind == NodeKind.Ident) {
           if (this.findLicmEntry(out, base.namePtr, base.nameLen, n.namePtr, n.nameLen) == null) {
             let tmp = this.makeLicmTempName();
-            out = LicmFieldEntry {
-              basePtr: base.namePtr,
-              baseLen: base.nameLen,
-              fieldPtr: n.namePtr,
-              fieldLen: n.nameLen,
-              tempPtr: tmp.data as usize,
-              tempLen: tmp.len as i32,
-              next: out,
-            };
+            out = optNewLicmEntry(base.namePtr, base.nameLen, n.namePtr, n.nameLen, tmp.data as usize, tmp.len as i32, out);
           }
         }
       }
@@ -3260,12 +3346,7 @@ class OptPass {
       let hitRoot = root != null && root.nameLen == nameLen && bytesSliceEqual(root.namePtr, root.nameLen, namePtr, nameLen);
       let hitField = cur.boundBase.kind == NodeKind.Member && cur.boundBase.nameLen == nameLen && bytesSliceEqual(cur.boundBase.namePtr, cur.boundBase.nameLen, namePtr, nameLen);
       if (!hitAlias && !hitRoot && !hitField) {
-        let cloned = LenAlias {
-          aliasPtr: cur.aliasPtr,
-          aliasLen: cur.aliasLen,
-          boundBase: cur.boundBase,
-          next: null,
-        };
+        let cloned = optNewLenAlias(cur.aliasPtr, cur.aliasLen, cur.boundBase, null);
         if (outHead == null) outHead = cloned;
         else if (outTail != null) outTail.next = cloned;
         outTail = cloned;
@@ -3354,20 +3435,14 @@ class OptPass {
     if (n.kind == NodeKind.Member && n.nameLen == 3 && bytesSliceEqual(n.namePtr, 3, "len" as usize, 3)) {
       let base = n.left;
       if (base != null && this.bceBaseRootIdent(base) != null) {
-        return BceBound { boundBase: base, maxOff: 0, aliasPtr: 0, aliasLen: 0, next: null };
+        return optNewBceBound(base, 0, 0, 0, null);
       }
       return null;
     }
     if (n.kind == NodeKind.Ident && n.nameLen > 0) {
       let al = this.findLenAlias(lenAliases, n.namePtr, n.nameLen);
       if (al != null) {
-        return BceBound {
-          boundBase: al.boundBase,
-          maxOff: 0,
-          aliasPtr: al.aliasPtr,
-          aliasLen: al.aliasLen,
-          next: null,
-        };
+        return optNewBceBound(al.boundBase, 0, al.aliasPtr, al.aliasLen, null);
       }
     }
     return null;
@@ -3561,13 +3636,7 @@ class OptPass {
         else if (this.hasIdentInList(mutHead, b.aliasPtr, b.aliasLen)) ok = false;
       }
       if (ok) {
-        out = BceBound {
-          boundBase: b.boundBase,
-          maxOff: b.maxOff,
-          aliasPtr: b.aliasPtr,
-          aliasLen: b.aliasLen,
-          next: out,
-        };
+        out = optNewBceBound(b.boundBase, b.maxOff, b.aliasPtr, b.aliasLen, out);
       }
       b = b.next;
     }
@@ -3663,6 +3732,7 @@ class OptPass {
     return false;
   }
 
+  @alloc(ManualScratch)
   private elideLoopBoundsChecks(node: AstNode?, lenAliases: LenAlias?, depth: i32): void {
     if (node == null || depth > MAX_OPT_DEPTH) return;
     let k = node.kind;
@@ -3768,8 +3838,8 @@ class OptPass {
         // Contract-driven BCE: `if (!(0 <= idx && idx < a.len)) { __trap(); }` proves `a[idx]` in subsequent statements.
         let trapCond = this.isTrapGuardIf(c);
         if (trapCond != null) {
-          let iPtrBuf = alloc(8) as usize*;
-          let iLenBuf = alloc(4) as i32*;
+          let iPtrBuf = scratchAlloc(8) as usize*;
+          let iLenBuf = scratchAlloc(4) as i32*;
           iPtrBuf[0] = 0;
           iLenBuf[0] = 0;
           if (this.findContractBoundedIdx(trapCond, iPtrBuf, iLenBuf) && iLenBuf[0] > 0) {
@@ -3812,12 +3882,7 @@ class OptPass {
           let base = c.right.left;
           let rootId = this.bceBaseRootIdent(base);
           if (base != null && rootId != null && !this.hasIdentInList(this.addrTakenHead, rootId.namePtr, rootId.nameLen)) {
-            curAliases = LenAlias {
-              aliasPtr: c.namePtr,
-              aliasLen: c.nameLen,
-              boundBase: base,
-              next: curAliases,
-            };
+            curAliases = optNewLenAlias(c.namePtr, c.nameLen, base, curAliases);
           }
         }
         // Track preceding `let i = c;` / `i = c;` across hoisted pure `let` bindings (e.g. `let __ms_licm_0 = s.len;`).
@@ -4175,8 +4240,8 @@ class OptPass {
       setBoolInPlace(n, cur.intVal);
       return true;
     }
-    if (arrEntry.allowFloat != 0 && cur.kind == NodeKind.Float && isFiniteF64(cur.floatVal)) {
-      setFloatInPlace(n, cur.floatVal);
+    if (arrEntry.allowFloat != 0 && cur.kind == NodeKind.Float && isFiniteF64(cur.getFloatVal())) {
+      setFloatInPlace(n, cur.getFloatVal());
       return true;
     }
     return false;
@@ -4192,7 +4257,7 @@ class OptPass {
     let k = n.kind;
     if (k == NodeKind.Int) return isConstI32(n);
     if (k == NodeKind.Bool) return true;
-    if (k == NodeKind.Float) return allowFloat && n.resolvedType != TY_F32 && isFiniteF64(n.floatVal);
+    if (k == NodeKind.Float) return allowFloat && n.resolvedType != TY_F32 && isFiniteF64(n.getFloatVal());
     if (k == NodeKind.Ident) {
       let b = this.findConst(constBindings, n.namePtr, n.nameLen);
       if (b == null) return false;
@@ -4305,21 +4370,21 @@ class OptPass {
                 let okElem = (
                   isConstI32(elem) ||
                   elem.kind == NodeKind.Bool ||
-                  (arrAllowFloat && elem.kind == NodeKind.Float && isFiniteF64(elem.floatVal))
+                  (arrAllowFloat && elem.kind == NodeKind.Float && isFiniteF64(elem.getFloatVal()))
                 );
                 if (!okElem) allConst = false;
                 elemCount += 1;
                 elem = elem.next;
               }
               if (allConst && elemCount > 0) {
-                this.constGlobalArrays = ConstArrayBinding {
-                  ptr: d.namePtr,
-                  len: d.nameLen,
-                  arrNode: rhs,
-                  elemCount: elemCount,
-                  allowFloat: 1 if arrAllowFloat else 0,
-                  next: this.constGlobalArrays,
-                };
+                this.constGlobalArrays = optNewConstArrayBinding(
+                  d.namePtr,
+                  d.nameLen,
+                  rhs,
+                  elemCount,
+                  1 if arrAllowFloat else 0,
+                  this.constGlobalArrays
+                );
                 changed = true;
               }
             }
@@ -4333,61 +4398,17 @@ class OptPass {
             }
             if (isConstI32(rhs) && allowInt) {
               let savedHint = HINT_I32 if (tyHint == HINT_I32 || tyHint == HINT_UNKNOWN) else tyHint;
-              constBindings = ConstBinding {
-                ptr: d.namePtr,
-                len: d.nameLen,
-                kind: CONST_INT,
-                intVal: rhs.intVal,
-                floatVal: 0.0,
-                aliasPtr: 0,
-                aliasLen: 0,
-                isLocal: 0,
-                typeHint: savedHint,
-                next: constBindings,
-              };
+              constBindings = optNewConstBinding(d.namePtr, d.nameLen, CONST_INT, rhs.intVal, 0.0, 0, 0, 0, savedHint, constBindings);
               changed = true;
             } else if (rhs.kind == NodeKind.Bool && allowBool) {
-              constBindings = ConstBinding {
-                ptr: d.namePtr,
-                len: d.nameLen,
-                kind: CONST_BOOL,
-                intVal: 1 if rhs.intVal != 0 else 0,
-                floatVal: 0.0,
-                aliasPtr: 0,
-                aliasLen: 0,
-                isLocal: 0,
-                typeHint: HINT_BOOL,
-                next: constBindings,
-              };
+              constBindings = optNewConstBinding(d.namePtr, d.nameLen, CONST_BOOL, 1 if rhs.intVal != 0 else 0, 0.0, 0, 0, 0, HINT_BOOL, constBindings);
               changed = true;
-            } else if (rhs.kind == NodeKind.Float && allowFloat && isFiniteF64(rhs.floatVal)) {
-              constBindings = ConstBinding {
-                ptr: d.namePtr,
-                len: d.nameLen,
-                kind: CONST_FLOAT,
-                intVal: 0,
-                floatVal: rhs.floatVal,
-                aliasPtr: 0,
-                aliasLen: 0,
-                isLocal: 0,
-                typeHint: HINT_FLOAT,
-                next: constBindings,
-              };
+            } else if (rhs.kind == NodeKind.Float && allowFloat && isFiniteF64(rhs.getFloatVal())) {
+              constBindings = optNewConstBinding(d.namePtr, d.nameLen, CONST_FLOAT, 0, rhs.getFloatVal(), 0, 0, 0, HINT_FLOAT, constBindings);
               changed = true;
             } else if (isConstI32(rhs) && tyHint == HINT_FLOAT) {
               let fv = rhs.intVal as f64;
-              constBindings = ConstBinding {
-                ptr: d.namePtr,
-                len: d.nameLen,
-                kind: CONST_FLOAT,
-                intVal: 0,
-                floatVal: fv,
-                aliasPtr: 0,
-                aliasLen: 0,
-                isLocal: 0,
-                typeHint: HINT_FLOAT,
-                next: constBindings,
-              };
+              constBindings = optNewConstBinding(d.namePtr, d.nameLen, CONST_FLOAT, 0, fv, 0, 0, 0, HINT_FLOAT, constBindings);
               changed = true;
             }
           }
@@ -4406,18 +4427,7 @@ class OptPass {
         cb = cb.next;
         continue;
       }
-      this.globalTypeBindings = ConstBinding {
-        ptr: cb.ptr,
-        len: cb.len,
-        kind: cb.kind,
-        intVal: cb.intVal,
-        floatVal: cb.floatVal,
-        aliasPtr: 0,
-        aliasLen: 0,
-        isLocal: 0,
-        typeHint: cb.typeHint,
-        next: this.globalTypeBindings,
-      };
+      this.globalTypeBindings = optNewConstBinding(cb.ptr, cb.len, cb.kind, cb.intVal, cb.floatVal, 0, 0, 0, cb.typeHint, this.globalTypeBindings);
       cb = cb.next;
     }
   }
@@ -4439,32 +4449,18 @@ class OptPass {
         if (gHint == HINT_UNKNOWN && d.right != null) {
           gHint = this.inferExprTypeHint(d.right, null, 0);
         }
-        this.globalTypeBindings = ConstBinding {
-          ptr: d.namePtr,
-          len: d.nameLen,
-          kind: CONST_NONE,
-          intVal: 0,
-          floatVal: 0.0,
-          aliasPtr: 0,
-          aliasLen: 0,
-          isLocal: 0,
-          typeHint: gHint,
-          next: this.globalTypeBindings,
-        };
+        this.globalTypeBindings = optNewConstBinding(d.namePtr, d.nameLen, CONST_NONE, 0, 0.0, 0, 0, 0, gHint, this.globalTypeBindings);
       } else if (k == NodeKind.Fn && d.namePtr != 0 && d.nameLen > 0) {
         let rHint = inferTypeHintFromTypeNode(d.extra);
-        this.fnRetHints = FnRetHint {
-          ptr: d.namePtr,
-          len: d.nameLen,
-          hint: rHint,
-          next: this.fnRetHints,
-        };
+        this.fnRetHints = optNewFnRetHint(d.namePtr, d.nameLen, rHint, this.fnRetHints);
       }
       cur = d.next;
     }
   }
 
+  @alloc(ManualScratch)
   public run(): void {
+    let progMark = scratchMark();
     this.collectTopLevel();
     this.evalConstGlobals();
     let cur = this.prog.firstChild;
@@ -4477,6 +4473,7 @@ class OptPass {
         (d.op & 4) == 0 &&
         (d.op & DECL_FLAG_SSA) == 0
       ) {
+        let fnScMark = scratchMark();
         this.mutatedHead = null;
         this.addrTakenHead = null;
         this.capturedHead = null;
@@ -4500,18 +4497,7 @@ class OptPass {
             ) {
               this.nonNullBaseHead = this.addIdentUnique(this.nonNullBaseHead, p.namePtr, p.nameLen);
             }
-            fnBindings = ConstBinding {
-              ptr: p.namePtr,
-              len: p.nameLen,
-              kind: CONST_NONE,
-              intVal: 0,
-              floatVal: 0.0,
-              aliasPtr: 0,
-              aliasLen: 0,
-              isLocal: 1,
-              typeHint: inferTypeHintFromTypeNode(p.typeNode),
-              next: fnBindings,
-            };
+            fnBindings = optNewConstBinding(p.namePtr, p.nameLen, CONST_NONE, 0, 0.0, 0, 0, 1, inferTypeHintFromTypeNode(p.typeNode), fnBindings);
           }
           p = p.next;
         }
@@ -4528,9 +4514,11 @@ class OptPass {
           if (!this.eliminateDeadLets(d.right, this.fnTypeHints, 0)) break;
           pass += 1;
         }
+        scratchReset(fnScMark);
       }
       cur = d.next;
     }
+    scratchReset(progMark);
   }
 }
 

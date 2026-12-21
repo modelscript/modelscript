@@ -38,6 +38,14 @@ export function assertBytesEqual(a: usize, b: usize, len: usize): i32 {
   return 1;
 }
 
+export function assertSliceEqual<T>(actual: T[], expected: T[]): i32 {
+  if (actual.len != expected.len) return 1;
+  for (let i: isize = 0; i < actual.len; i += 1) {
+    if (actual.data[i] != expected.data[i]) return 1;
+  }
+  return 0;
+}
+
 // Aborts the process (status 70) with `message` when `cond` is false.
 export function expect(cond: bool, message: String): void {
   if (cond) return;

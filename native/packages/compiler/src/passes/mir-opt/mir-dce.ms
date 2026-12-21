@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // MIR Dead Code Elimination (per-function) & Whole-Module Reachability DCE.
-import { alloc } from "@modelscript/std/mem/arena";
+import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { MirFunc, MirModule } from "../../ir/mir";
 import { mirAnalyzeFunc } from "../../ir/mir-cfg";
@@ -17,6 +17,7 @@ import {
 } from "../../ir/mir-types";
 import { mirComputeUseCounts, mirUnlinkInst } from "./mir-opt-util";
 
+@alloc(ManualScratch)
 export function mirRunFuncDce(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 0) return 0;
   if (fn.cfgDirty != 0) mirAnalyzeFunc(fn);
@@ -49,6 +50,7 @@ export function mirRunFuncDce(mod: MirModule, fn: MirFunc): i32 {
   let iter = 0;
   while (iter < 8) {
     iter += 1;
+    let scMark = scratchMark();
     let uses = mirComputeUseCounts(fn);
     let passRemoved = 0;
     for (let ri = 0; ri < fn.rpoCount; ri += 1) {
@@ -62,7 +64,7 @@ export function mirRunFuncDce(mod: MirModule, fn: MirFunc): i32 {
           passRemoved += 1;
         } else if (!mirOpIsSideEffecting(op)) {
           let dst = fn.instDstVal[ii];
-          if (dst >= 0 && dst < fn.valCount && uses[dst] == 0 && (fn.valFlags[dst] & VF_LINEAR) == 0) {
+          if (dst >= 0 && dst < fn.valCount && uses[dst] == 0 && (fn.getValFlags(dst) & VF_LINEAR) == 0) {
             mirUnlinkInst(fn, ii);
             passRemoved += 1;
           }
@@ -70,6 +72,7 @@ export function mirRunFuncDce(mod: MirModule, fn: MirFunc): i32 {
         ii = nxt;
       }
     }
+    scratchReset(scMark);
     removed += passRemoved;
     if (passRemoved == 0) break;
   }
@@ -77,6 +80,7 @@ export function mirRunFuncDce(mod: MirModule, fn: MirFunc): i32 {
   return removed;
 }
 
+@alloc(ManualScratch)
 export function mirRunModuleReachabilityDce(mod: MirModule): i32 {
   let n = mod.fnCount;
   if (n <= 0) return 0;
@@ -94,8 +98,9 @@ export function mirRunModuleReachabilityDce(mod: MirModule): i32 {
     }
   }
 
-  let live = alloc(n as usize) as u8*;
-  let queue = alloc((n as usize) * 4) as i32*;
+  let scMark = scratchMark();
+  let live = scratchAlloc(n as usize) as u8*;
+  let queue = scratchAlloc((n as usize) * 4) as i32*;
   let qHead = 0;
   let qTail = 0;
   for (let i = 0; i < n; i += 1) {
@@ -143,5 +148,6 @@ export function mirRunModuleReachabilityDce(mod: MirModule): i32 {
       pruned += 1;
     }
   }
+  scratchReset(scMark);
   return pruned;
 }

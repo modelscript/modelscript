@@ -69,6 +69,60 @@ export class HashSet<K> implements Iterable<K, HashSetIter<K>> {
     this.map.clear();
   }
 
+  // Returns a new set containing all elements present in either `this` or `other`.
+  union(other: HashSet<K>): HashSet<K> {
+    let capSum = this.map.cap + other.map.cap;
+    let out = new HashSet<K>(capSum if capSum > 8 else 8);
+    let n1 = this.map.slotCount();
+    for (let i: isize = 0; i < n1; i += 1) {
+      if (this.map.slotUsed(i)) out.add(this.map.slotKey(i));
+    }
+    let n2 = other.map.slotCount();
+    for (let i: isize = 0; i < n2; i += 1) {
+      if (other.map.slotUsed(i)) out.add(other.map.slotKey(i));
+    }
+    return out;
+  }
+
+  // Returns a new set containing elements present in both `this` and `other`.
+  intersection(other: HashSet<K>): HashSet<K> {
+    let minCap = this.map.cap if this.map.cap < other.map.cap else other.map.cap;
+    let out = new HashSet<K>(minCap if minCap > 8 else 8);
+    let n = this.map.slotCount();
+    for (let i: isize = 0; i < n; i += 1) {
+      if (this.map.slotUsed(i)) {
+        let k: K = this.map.slotKey(i);
+        if (other.contains(k)) out.add(k);
+      }
+    }
+    return out;
+  }
+
+  // Returns a new set containing elements present in `this` but not in `other`.
+  difference(other: HashSet<K>): HashSet<K> {
+    let out = new HashSet<K>(this.map.cap if this.map.cap > 8 else 8);
+    let n = this.map.slotCount();
+    for (let i: isize = 0; i < n; i += 1) {
+      if (this.map.slotUsed(i)) {
+        let k: K = this.map.slotKey(i);
+        if (!other.contains(k)) out.add(k);
+      }
+    }
+    return out;
+  }
+
+  // Returns `true` if every element in `this` is also contained in `other`.
+  isSubsetOf(other: HashSet<K>): bool {
+    if (this.len() > other.len()) return false;
+    let n = this.map.slotCount();
+    for (let i: isize = 0; i < n; i += 1) {
+      if (this.map.slotUsed(i)) {
+        if (!other.contains(this.map.slotKey(i))) return false;
+      }
+    }
+    return true;
+  }
+
   // Invokes `f` on each element in the set.
   forEach(f: (K) => void): void rethrows {
     let n = this.map.slotCount();

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAllocPool } from "@modelscript/std/mem/arena";
 import { String } from "@modelscript/std/text/string";
 import { AstNode, NodeKind } from "./ast";
 import { parseUnitExpr } from "./units";
@@ -147,6 +147,7 @@ export class CheckContext {
   inConstructor: bool;
   refTempCounter: i32;
   constEvalOk: bool;
+  usePool1: bool;
 
   constructor() {
     this.firstNarrowPath = 0;
@@ -154,6 +155,7 @@ export class CheckContext {
     this.inConstructor = false;
     this.refTempCounter = 0;
     this.constEvalOk = false;
+    this.usePool1 = false;
     this.inSymBlock = false;
     this.isSsa = false;
     this.inNoUnsafe = false;
@@ -591,6 +593,7 @@ export class CheckContext {
     (this.argTypesPtr as i32*)[idx ] = ty;
   }
 
+  @alloc(ManualScratch)
   addLocal(namePtr: usize, nameLen: i32, typeId: i32, defBlock: i32): i32 {
     let idx = this.localCount;
     this.localCount += 1;
@@ -609,7 +612,7 @@ export class CheckContext {
       }
       (this.localTypesPtr as i32*)[idx ] = this.unwrapPhysicalType(typeId);
     }
-    let lPtr = alloc(sizeof(LocalInfo));
+    let lPtr = scratchAllocPool(1, sizeof(LocalInfo)) if this.usePool1 else alloc(sizeof(LocalInfo));
     let l = (lPtr as LocalInfo);
     l.namePtr = namePtr;
     l.nameLen = nameLen;
@@ -637,12 +640,13 @@ export class CheckContext {
     return origTy;
   }
 
+  @alloc(ManualScratch)
   pushNarrowedLocal(namePtr: usize, nameLen: i32): void {
     let origPtr = this.findLocal(namePtr, nameLen);
     if (origPtr == 0) return;
     let orig = (origPtr as LocalInfo);
     if (!isNullableType(orig.typeId)) return;
-    let lPtr = alloc(sizeof(LocalInfo));
+    let lPtr = scratchAllocPool(1, sizeof(LocalInfo)) if this.usePool1 else alloc(sizeof(LocalInfo));
     let l = (lPtr as LocalInfo);
     l.namePtr = orig.namePtr;
     l.nameLen = orig.nameLen;
@@ -656,12 +660,13 @@ export class CheckContext {
     this.firstLocal = lPtr;
   }
 
+  @alloc(ManualScratch)
   pushNarrowedPath(key: String): void {
     if (key.len <= 0) return;
     let kLen = key.len as i32;
-    let kBuf = alloc(kLen as usize);
+    let kBuf = scratchAllocPool(1, kLen as usize) if this.usePool1 else alloc(kLen as usize);
     copyBytes(kBuf, key.data as usize, kLen as usize);
-    let ePtr = alloc(sizeof(NarrowPathEntry));
+    let ePtr = scratchAllocPool(1, sizeof(NarrowPathEntry)) if this.usePool1 else alloc(sizeof(NarrowPathEntry));
     let e = (ePtr as NarrowPathEntry);
     e.keyPtr = kBuf;
     e.keyLen = kLen;

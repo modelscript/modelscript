@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Linear-memory concrete syntax tree arena (`CstArena`, `CstNode`).
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAllocPool } from "@modelscript/std/mem/arena";
 import { copyBytes } from "@modelscript/std/mem/bytes";
 
 export struct CstNode {
@@ -23,12 +23,35 @@ export class CstArena {
   nodeCap: i32;
   srcPtr: usize;
   srcLen: i32;
+  usePool1: bool;
 
   constructor(srcPtr: usize, srcLen: i32, initCap: i32) {
+    this.usePool1 = false;
+    this.nodeCount = 0;
+    this.srcPtr = srcPtr;
+    this.srcLen = srcLen;
+    if (initCap == 0) {
+      this.nodesPtr = 0;
+      this.nodeCap = 0;
+      return;
+    }
     let cap = initCap if initCap > 16 else 64;
     this.nodesPtr = alloc(cap * CST_NODE_SIZE);
-    this.nodeCount = 0;
     this.nodeCap = cap;
+  }
+
+  @alloc(ManualScratch)
+  static createPool1(srcPtr: usize, srcLen: i32, initCap: i32): CstArena {
+    let a = new CstArena(srcPtr, srcLen, 0);
+    let cap = initCap if initCap > 16 else 64;
+    a.usePool1 = true;
+    a.nodesPtr = scratchAllocPool(1, (cap * CST_NODE_SIZE) as usize);
+    a.nodeCap = cap;
+    return a;
+  }
+
+  reset(srcPtr: usize, srcLen: i32): void {
+    this.nodeCount = 0;
     this.srcPtr = srcPtr;
     this.srcLen = srcLen;
   }
@@ -37,13 +60,20 @@ export class CstArena {
     return this.nodesPtr + ((id * CST_NODE_SIZE) as usize);
   }
 
+  @alloc(ManualScratch)
+  growNodes(): void {
+    let newCap = (this.nodeCap * 2) if this.nodeCap > 0 else 64;
+    let newBuf = scratchAllocPool(1, (newCap * CST_NODE_SIZE) as usize) if this.usePool1 else alloc((newCap * CST_NODE_SIZE) as usize);
+    if (this.nodeCount > 0 && this.nodesPtr != 0) {
+      copyBytes(newBuf, this.nodesPtr, this.nodeCount * CST_NODE_SIZE);
+    }
+    this.nodesPtr = newBuf;
+    this.nodeCap = newCap;
+  }
+
   newNode(kind: i32, start: i32, end: i32): i32 {
     if (this.nodeCount >= this.nodeCap) {
-      let newCap = this.nodeCap * 2;
-      let newBuf = alloc(newCap * CST_NODE_SIZE);
-      copyBytes(newBuf, this.nodesPtr, this.nodeCount * CST_NODE_SIZE);
-      this.nodesPtr = newBuf;
-      this.nodeCap = newCap;
+      this.growNodes();
     }
     let id = this.nodeCount;
     this.nodeCount += 1;

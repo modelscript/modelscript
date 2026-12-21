@@ -114,6 +114,8 @@ export class DslLexer {
   defaultLangMask: i32;
   singleQuoteIdent: i32;
   contextualFlags: usize;
+  rxKindBox: usize;
+  cpLenBox: usize;
 
   constructor(srcPtr: usize, srcLen: i32) {
     this.srcPtr = srcPtr;
@@ -135,6 +137,8 @@ export class DslLexer {
     this.defaultLangMask = LANG_EN;
     this.singleQuoteIdent = 0;
     this.contextualFlags = 0;
+    this.rxKindBox = alloc(4);
+    this.cpLenBox = alloc(4);
   }
 
   resetForSource(srcPtr: usize, srcLen: i32): void {
@@ -481,8 +485,8 @@ export class DslLexer {
       indStack = alloc(128 * 4) as i32*;
       indStack[0] = 0;
     }
-    let rxKindBox = alloc(4);
-    let cpLenBox = alloc(4);
+    let rxKindBox = this.rxKindBox;
+    let cpLenBox = this.cpLenBox;
     let atLineStart = true;
     let i = 0;
 
@@ -509,7 +513,7 @@ export class DslLexer {
         }
         if (!isCommentLine) {
           for (lc in this.lineComments) {
-            if ((lc.col0Only == 0 || i == lineStart) && matchSliceAt(src, i, lc.view())) {
+            if ((lc.col0Only == 0 || i == lineStart) && matchRawAt(this.srcPtr, this.srcLen, i, lc.ptr, lc.len)) {
               isCommentLine = true;
               break;
             }
@@ -549,7 +553,7 @@ export class DslLexer {
       // Registered custom line comments
       let skippedComment = false;
       for (lc in this.lineComments) {
-        if ((lc.col0Only == 0 || atLineStart) && matchSliceAt(src, i, lc.view())) {
+        if ((lc.col0Only == 0 || atLineStart) && matchRawAt(this.srcPtr, this.srcLen, i, lc.ptr, lc.len)) {
           i += lc.len;
           while (i < this.srcLen && ((this.srcPtr as u8*)[i] as i32) != '\n') i += 1;
           skippedComment = true;
@@ -560,10 +564,10 @@ export class DslLexer {
 
       // Registered custom block comments
       for (bc in this.blockComments) {
-        if (matchSliceAt(src, i, bc.openView())) {
+        if (matchRawAt(this.srcPtr, this.srcLen, i, bc.openPtr, bc.openLen)) {
           i += bc.openLen;
           while (i < this.srcLen) {
-            if (matchSliceAt(src, i, bc.closeView())) {
+            if (matchRawAt(this.srcPtr, this.srcLen, i, bc.closePtr, bc.closeLen)) {
               i += bc.closeLen;
               break;
             }
@@ -838,7 +842,7 @@ export class DslLexer {
       if (rxLen > 0) {
         let bestOpLen = 0;
         for (opc in this.ops) {
-          if (opc.len > bestOpLen && matchSliceAt(src, i, opc.view())) {
+          if (opc.len > bestOpLen && matchRawAt(this.srcPtr, this.srcLen, i, opc.ptr, opc.len)) {
             bestOpLen = opc.len;
           }
         }
@@ -896,7 +900,7 @@ export class DslLexer {
       let bestLen = 0;
       let bestKind = 0;
       for (op in this.ops) {
-        if (op.len > bestLen && matchSliceAt(src, i, op.view())) {
+        if (op.len > bestLen && matchRawAt(this.srcPtr, this.srcLen, i, op.ptr, op.len)) {
           bestLen = op.len;
           bestKind = op.kind;
         }
@@ -1070,6 +1074,16 @@ function isHexDigit(c: i32): bool {
 function foldAsciiLower(b: i32): i32 {
   if (b >= 'A' && b <= 'Z') return b + 32;
   return b;
+}
+
+function matchRawAt(srcPtr: usize, srcLen: i32, pos: i32, patPtr: usize, patLen: i32): bool {
+  if (pos < 0 || pos + patLen > srcLen) return false;
+  let sb = srcPtr as u8*;
+  let pb = patPtr as u8*;
+  for (let i = 0; i < patLen; i += 1) {
+    if (sb[pos + i] != pb[i]) return false;
+  }
+  return true;
 }
 
 function matchSliceAt(src: String, pos: i32, pat: String): bool {

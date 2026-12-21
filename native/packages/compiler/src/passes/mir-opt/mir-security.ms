@@ -52,7 +52,7 @@ export function mirAnalyzeSecurity(mod: MirModule, fn: MirFunc, errOut: ByteBuff
   let n = fn.blkCount;
   let sec = alloc(((vc + 1) as usize)) as u8*;
   for (let v = 0; v < vc; v += 1) {
-    sec[v] = fn.valSecLabel[v];
+    sec[v] = fn.getValSecLabel(v);
   }
 
   let changed = true;
@@ -155,7 +155,7 @@ export function mirAnalyzeSecurity(mod: MirModule, fn: MirFunc, errOut: ByteBuff
   }
 
   for (let v = 0; v < vc; v += 1) {
-    fn.valSecLabel[v] = sec[v];
+    fn.setValSecLabel(v, sec[v]);
   }
 
   // Enforce constant-time non-interference: SEC_SECRET must never leak into timing channels.

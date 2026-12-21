@@ -230,6 +230,75 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
     return DateTime.fromUnixMillis(utcMs);
   }
 
+  // Parses using strftime-like specifiers: %Y (4-digit year, optional '-'), %m (01..12),
+  // %d (01..31), %H (00..23), %M (00..59), %S (00..59), and %% (literal '%').
+  static parseFormat(text: String, pattern: String): DateTime throws Error {
+    let year = 1970;
+    let month = 1;
+    let day = 1;
+    let hour = 0;
+    let minute = 0;
+    let second = 0;
+    let pPos: isize = 0;
+    let tPos: isize = 0;
+    while (pPos < pattern.len) {
+      let c = pattern.data[pPos] as i32;
+      if (c == 37 && pPos + 1 < pattern.len) {
+        let spec = pattern.data[pPos + 1] as i32;
+        if (spec == 89) {
+          // %Y
+          let neg = false;
+          if (tPos < text.len && text.data[tPos] == 45u8) {
+            neg = true;
+            tPos += 1;
+          }
+          let rawY = parseDigits(text, tPos, 4);
+          year = -rawY if neg else rawY;
+          tPos += 4;
+        } else if (spec == 109) {
+          // %m
+          month = parseDigits(text, tPos, 2);
+          tPos += 2;
+        } else if (spec == 100) {
+          // %d
+          day = parseDigits(text, tPos, 2);
+          tPos += 2;
+        } else if (spec == 72) {
+          // %H
+          hour = parseDigits(text, tPos, 2);
+          tPos += 2;
+        } else if (spec == 77) {
+          // %M
+          minute = parseDigits(text, tPos, 2);
+          tPos += 2;
+        } else if (spec == 83) {
+          // %S
+          second = parseDigits(text, tPos, 2);
+          tPos += 2;
+        } else if (spec == 37) {
+          // %%
+          if (tPos >= text.len || text.data[tPos] != 37u8) {
+            throw dtErr("datetime: expected literal '%' in formatted string" as u8*);
+          }
+          tPos += 1;
+        } else {
+          throw dtErr("datetime: unsupported format specifier" as u8*);
+        }
+        pPos += 2;
+      } else {
+        if (tPos >= text.len || (text.data[tPos] as i32) != c) {
+          throw dtErr("datetime: literal mismatch in formatted string" as u8*);
+        }
+        pPos += 1;
+        tPos += 1;
+      }
+    }
+    if (tPos != text.len) {
+      throw dtErr("datetime: unexpected trailing characters in formatted string" as u8*);
+    }
+    return DateTime.utc(year, month, day, hour, minute, second, 0);
+  }
+
   equals(other: DateTime): bool {
     return this.year == other.year &&
       this.month == other.month &&
@@ -281,6 +350,46 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
     return civilFromDays(newDays, this.hour, this.minute, this.second, this.millisecond);
   }
 
+  // Adds `months` (positive or negative), clamping `day` to the target month's last valid day.
+  addMonths(months: i32): DateTime {
+    let totalMonths = (this.year as i64) * (12 as i64) + ((this.month - 1) as i64) + (months as i64);
+    let newYear64 = totalMonths / (12 as i64);
+    let newMonth0 = totalMonths % (12 as i64);
+    if (newMonth0 < (0 as i64)) {
+      newMonth0 = newMonth0 + (12 as i64);
+      newYear64 = newYear64 - (1 as i64);
+    }
+    let newYear = newYear64 as i32;
+    let newMonth = (newMonth0 as i32) + 1;
+    let maxDay = daysInMonth(newYear, newMonth);
+    let newDay = maxDay if this.day > maxDay else this.day;
+    return DateTime {
+      year: newYear,
+      month: newMonth,
+      day: newDay,
+      hour: this.hour,
+      minute: this.minute,
+      second: this.second,
+      millisecond: this.millisecond,
+    };
+  }
+
+  // Adds `years` (positive or negative), clamping Feb 29 to Feb 28 in non-leap years.
+  addYears(years: i32): DateTime {
+    let newYear = this.year + years;
+    let maxDay = daysInMonth(newYear, this.month);
+    let newDay = maxDay if this.day > maxDay else this.day;
+    return DateTime {
+      year: newYear,
+      month: this.month,
+      day: newDay,
+      hour: this.hour,
+      minute: this.minute,
+      second: this.second,
+      millisecond: this.millisecond,
+    };
+  }
+
   formatIso8601(): String {
     let buf = new ByteBuffer(24);
     if (this.year < 0) {
@@ -330,6 +439,245 @@ export struct DateTime implements Eq<DateTime>, Ord<DateTime> {
     buf.writeByte(46);
     writePadded(buf, this.millisecond, 3);
     buf.writeByte(90);
+    return buf.toView();
+  }
+
+  // Formats using strftime-like specifiers: %Y (4-digit year), %m (01..12), %d (01..31),
+  // %H (00..23), %M (00..59), %S (00..59), and %% (literal '%').
+  format(pattern: String): String {
+    let buf = new ByteBuffer(pattern.len + 16);
+    let i: isize = 0;
+    while (i < pattern.len) {
+      let c = pattern.data[i] as i32;
+      if (c == 37 && i + 1 < pattern.len) {
+        let next = pattern.data[i + 1] as i32;
+        if (next == 89) {
+          // %Y
+          if (this.year < 0) {
+            buf.writeByte(45);
+            let y = -this.year;
+            if (y < 10000) writePadded(buf, y, 4);
+            else buf.writeDecimalI32(y);
+          } else {
+            if (this.year < 10000) writePadded(buf, this.year, 4);
+            else buf.writeDecimalI32(this.year);
+          }
+        } else if (next == 109) {
+          // %m
+          writePadded(buf, this.month, 2);
+        } else if (next == 100) {
+          // %d
+          writePadded(buf, this.day, 2);
+        } else if (next == 72) {
+          // %H
+          writePadded(buf, this.hour, 2);
+        } else if (next == 77) {
+          // %M
+          writePadded(buf, this.minute, 2);
+        } else if (next == 83) {
+          // %S
+          writePadded(buf, this.second, 2);
+        } else if (next == 37) {
+          // %%
+          buf.writeByte(37);
+        } else {
+          buf.writeByte(37);
+          buf.writeByte(next);
+        }
+        i += 2;
+      } else {
+        buf.writeByte(c);
+        i += 1;
+      }
+    }
+    return buf.toView();
+  }
+}
+
+// Fixed UTC offset in signed minutes east of UTC (range -1439..+1439, i.e., -23:59..+23:59).
+export struct UtcOffset {
+  totalMinutes: i32;
+
+  static utc(): UtcOffset {
+    return UtcOffset { totalMinutes: 0 };
+  }
+
+  static fromMinutes(minutes: i32): UtcOffset throws Error {
+    if (minutes < -1439 || minutes > 1439) {
+      throw dtErr("utcoffset: minutes out of range (-1439..1439)" as u8*);
+    }
+    return UtcOffset { totalMinutes: minutes };
+  }
+
+  // Constructs an offset from hours (-23..23) and minutes (0..59, or -59..59 when hours == 0).
+  // For negative hours, positive minutes extend the magnitude west of UTC (e.g. (-5, 30) => -05:30).
+  static fromHoursMinutes(hours: i32, minutes: i32): UtcOffset throws Error {
+    if (hours < -23 || hours > 23) {
+      throw dtErr("utcoffset: hours out of range (-23..23)" as u8*);
+    }
+    if (hours == 0) {
+      if (minutes < -59 || minutes > 59) {
+        throw dtErr("utcoffset: minutes out of range (-59..59)" as u8*);
+      }
+      return UtcOffset { totalMinutes: minutes };
+    }
+    if (minutes < 0 || minutes > 59) {
+      throw dtErr("utcoffset: minutes out of range (0..59)" as u8*);
+    }
+    let total = (hours * 60 + minutes) if hours > 0 else (hours * 60 - minutes);
+    return UtcOffset { totalMinutes: total };
+  }
+
+  toMinutes(): i32 {
+    return this.totalMinutes;
+  }
+
+  // Formats as "Z" for zero offset or "+HH:MM" / "-HH:MM" otherwise.
+  format(): String {
+    if (this.totalMinutes == 0) {
+      let buf = new ByteBuffer(1);
+      buf.writeByte(90); // 'Z'
+      return buf.toView();
+    }
+    let buf = new ByteBuffer(6);
+    let neg = this.totalMinutes < 0;
+    let absMin = -this.totalMinutes if neg else this.totalMinutes;
+    buf.writeByte(45 if neg else 43); // '-' or '+'
+    writePadded(buf, absMin / 60, 2);
+    buf.writeByte(58); // ':'
+    writePadded(buf, absMin % 60, 2);
+    return buf.toView();
+  }
+}
+
+// Local civil DateTime paired with a fixed UtcOffset (RFC 3339).
+export struct ZonedDateTime {
+  local: DateTime;
+  offset: UtcOffset;
+
+  static fromLocal(local: DateTime, offset: UtcOffset): ZonedDateTime {
+    return ZonedDateTime { local: local, offset: offset };
+  }
+
+  static fromUtc(utc: DateTime, offset: UtcOffset): ZonedDateTime {
+    let shifted = utc.addSeconds((offset.totalMinutes as i64) * SECONDS_PER_MINUTE);
+    return ZonedDateTime { local: shifted, offset: offset };
+  }
+
+  // Parses an RFC 3339 timestamp (`YYYY-MM-DDTHH:MM:SS[.frac](Z|z|±HH:MM)`), preserving local time and offset.
+  static parse(s: String): ZonedDateTime throws Error {
+    let pos: isize = 0;
+    let negYear = false;
+    if (pos < s.len && s.data[pos] == 45u8) {
+      negYear = true;
+      pos += 1;
+    }
+    let rawYear = parseDigits(s, pos, 4);
+    let year = -rawYear if negYear else rawYear;
+    pos += 4;
+
+    if (pos >= s.len || s.data[pos] != 45u8) throw dtErr("zoneddatetime: expected '-' after year" as u8*);
+    pos += 1;
+    let month = parseDigits(s, pos, 2);
+    pos += 2;
+
+    if (pos >= s.len || s.data[pos] != 45u8) throw dtErr("zoneddatetime: expected '-' after month" as u8*);
+    pos += 1;
+    let day = parseDigits(s, pos, 2);
+    pos += 2;
+
+    if (pos >= s.len || (s.data[pos] != 84u8 && s.data[pos] != 116u8)) {
+      throw dtErr("zoneddatetime: expected 'T' separator" as u8*);
+    }
+    pos += 1;
+    let hour = parseDigits(s, pos, 2);
+    pos += 2;
+
+    if (pos >= s.len || s.data[pos] != 58u8) throw dtErr("zoneddatetime: expected ':' after hour" as u8*);
+    pos += 1;
+    let minute = parseDigits(s, pos, 2);
+    pos += 2;
+
+    if (pos >= s.len || s.data[pos] != 58u8) throw dtErr("zoneddatetime: expected ':' after minute" as u8*);
+    pos += 1;
+    let second = parseDigits(s, pos, 2);
+    pos += 2;
+
+    let millisecond = 0;
+    if (pos < s.len && s.data[pos] == 46u8) {
+      pos += 1;
+      let fracCount = 0;
+      let scale = 100;
+      while (pos < s.len && s.data[pos] >= 48u8 && s.data[pos] <= 57u8) {
+        let d = (s.data[pos] as i32) - 48;
+        if (scale > 0) {
+          millisecond += d * scale;
+          scale = scale / 10;
+        }
+        fracCount += 1;
+        pos += 1;
+      }
+      if (fracCount == 0) throw dtErr("zoneddatetime: expected fractional digits after '.'" as u8*);
+    }
+
+    if (pos >= s.len) throw dtErr("zoneddatetime: missing timezone offset" as u8*);
+    let offset = UtcOffset.utc();
+    let tz = s.data[pos] as i32;
+    if (tz == 90 || tz == 122) {
+      pos += 1;
+    } else if (tz == 43 || tz == 45) {
+      let neg = tz == 45;
+      pos += 1;
+      let tzHour = parseDigits(s, pos, 2);
+      pos += 2;
+      if (pos >= s.len || s.data[pos] != 58u8) throw dtErr("zoneddatetime: expected ':' in timezone offset" as u8*);
+      pos += 1;
+      let tzMin = parseDigits(s, pos, 2);
+      pos += 2;
+      if (tzHour > 23 || tzMin > 59) throw dtErr("zoneddatetime: timezone offset out of range" as u8*);
+      let total = tzHour * 60 + tzMin;
+      offset = UtcOffset { totalMinutes: -total if neg else total };
+    } else {
+      throw dtErr("zoneddatetime: invalid timezone designator" as u8*);
+    }
+
+    if (pos != s.len) throw dtErr("zoneddatetime: unexpected trailing characters" as u8*);
+    let local = DateTime.utc(year, month, day, hour, minute, second, millisecond);
+    return ZonedDateTime { local: local, offset: offset };
+  }
+
+  toUtc(): DateTime {
+    return this.local.addSeconds(-(this.offset.totalMinutes as i64) * SECONDS_PER_MINUTE);
+  }
+
+  // Formats as RFC 3339 (`YYYY-MM-DDTHH:MM:SS[.mmm](Z|±HH:MM)`), omitting `.mmm` when millisecond == 0.
+  toRfc3339(): String {
+    let buf = new ByteBuffer(32);
+    if (this.local.year < 0) {
+      buf.writeByte(45);
+      let y = -this.local.year;
+      if (y < 10000) writePadded(buf, y, 4);
+      else buf.writeDecimalI32(y);
+    } else {
+      if (this.local.year < 10000) writePadded(buf, this.local.year, 4);
+      else buf.writeDecimalI32(this.local.year);
+    }
+    buf.writeByte(45);
+    writePadded(buf, this.local.month, 2);
+    buf.writeByte(45);
+    writePadded(buf, this.local.day, 2);
+    buf.writeByte(84);
+    writePadded(buf, this.local.hour, 2);
+    buf.writeByte(58);
+    writePadded(buf, this.local.minute, 2);
+    buf.writeByte(58);
+    writePadded(buf, this.local.second, 2);
+    if (this.local.millisecond != 0) {
+      buf.writeByte(46);
+      writePadded(buf, this.local.millisecond, 3);
+    }
+    let off = this.offset.format();
+    buf.writeView(off);
     return buf.toView();
   }
 }

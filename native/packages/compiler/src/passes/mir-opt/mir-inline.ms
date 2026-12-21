@@ -2,7 +2,7 @@
 // MIR Tail-Recursion-to-Loop & Single-Block Function Inlining.
 // Preserves region discipline, LocTable inlinedFrom chains, effect containment,
 // linear resource balance, and constant-time security invariants.
-import { alloc } from "@modelscript/std/mem/arena";
+import { scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { MirFunc, MirModule } from "../../ir/mir";
 import { MirBuilder } from "../../ir/mir-builder";
@@ -22,13 +22,14 @@ import {
   TY_MIR_VOID,
   VF_LINEAR,
 } from "../../ir/mir-types";
-import { mirInitValMap, mirReplaceAllUses, mirUnlinkInst } from "./mir-opt-util";
+import { mirComputeAllBlockUseCounts, mirInitValMap, mirReplaceAllUses, mirUnlinkInst } from "./mir-opt-util";
 
+@alloc(ManualScratch)
 export function mirRunTailRecToLoop(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 0 || fn.regCount != 1 || fn.blkParamCount[0] != 0) return 0;
   // Bail if any block already has a linear value (loop edge would need linear balancing).
   for (let v = 0; v < fn.valCount; v += 1) {
-    if ((fn.valFlags[v] & VF_LINEAR) != 0 || mod.tyKind[fn.valTy[v]] == MIR_TY_LINEAR) return 0;
+    if ((fn.getValFlags(v) & VF_LINEAR) != 0 || mod.tyKind[fn.valTy[v]] == MIR_TY_LINEAR) return 0;
   }
 
   // Detect any self-recursive tail call: last inst of block is CALL(fn.id) followed by TERM_RET(callDst).
@@ -101,6 +102,7 @@ export function mirRunTailRecToLoop(mod: MirModule, fn: MirFunc): i32 {
   fn.blkSwitchCount[loopHdr] = fn.blkSwitchCount[0];
 
   // Add loopHdr block params matching entry params, and rewrite uses in all blocks EXCEPT preheader bb0.
+  let scMark = scratchMark();
   let valMap = mirInitValMap(fn.valCount + fn.paramCount + 1);
   let preArgStart = fn.argCount;
   for (let p = 0; p < fn.paramCount; p += 1) {
@@ -114,7 +116,10 @@ export function mirRunTailRecToLoop(mod: MirModule, fn: MirFunc): i32 {
     fn.pushArg(fn.paramValStart + p);
   }
   let _unused = preArgStart;
-  if (_unused < 0) return 0;
+  if (_unused < 0) {
+    scratchReset(scMark);
+    return 0;
+  }
 
   let lim = fn.valCount;
   for (let bi = 1; bi < fn.blkCount; bi += 1) {
@@ -148,6 +153,7 @@ export function mirRunTailRecToLoop(mod: MirModule, fn: MirFunc): i32 {
       }
     }
   }
+  scratchReset(scMark);
 
   bld.setTermJmp(0, loopHdr, oldArgStart, fn.paramCount);
 
@@ -214,8 +220,8 @@ function canInlineCallee(caller: MirFunc, callee: MirFunc, mod: MirModule): bool
   if (caller.regCount > 0 && (callee.effectMask & ~caller.regEffectMask[0]) != 0) return false;
   // Bail on linear or secret values inside callee for simplicity/safety.
   for (let v = 0; v < callee.valCount; v += 1) {
-    if ((callee.valFlags[v] & VF_LINEAR) != 0 || mod.tyKind[callee.valTy[v]] == MIR_TY_LINEAR) return false;
-    if (((callee.valSecLabel[v] as i32) & SEC_SECRET) != 0) return false;
+    if ((callee.getValFlags(v) & VF_LINEAR) != 0 || mod.tyKind[callee.valTy[v]] == MIR_TY_LINEAR) return false;
+    if (((callee.getValSecLabel(v) as i32) & SEC_SECRET) != 0) return false;
   }
   let ii = callee.blkFirstInst[0];
   while (ii >= 0) {
@@ -232,10 +238,273 @@ function canInlineCallee(caller: MirFunc, callee: MirFunc, mod: MirModule): bool
   return true;
 }
 
+// O(1) bucketed free-arg-span allocator over dead unlinked instructions' argPool slices.
+// tops[0] = b1Top (len==1), tops[1] = b2Top (len==2), tops[2] = b3Top (len>=3).
+function tryAllocFreeArgSpan(
+  cac: i32,
+  spanStart: i32*,
+  spanLen: i32*,
+  b1: i32*,
+  b2: i32*,
+  b3: i32*,
+  tops: i32*
+): i32 {
+  if (cac <= 0) return 0;
+  if (cac == 1) {
+    if (tops[0] > 0) {
+      tops[0] = tops[0] - 1;
+      let idx = b1[tops[0]];
+      let s = spanStart[idx];
+      spanLen[idx] = 0;
+      return s;
+    }
+    if (tops[1] > 0) {
+      tops[1] = tops[1] - 1;
+      let idx = b2[tops[1]];
+      let s = spanStart[idx];
+      spanStart[idx] = s + 1;
+      spanLen[idx] = 1;
+      b1[tops[0]] = idx;
+      tops[0] = tops[0] + 1;
+      return s;
+    }
+    if (tops[2] > 0) {
+      let idx = b3[tops[2] - 1];
+      let s = spanStart[idx];
+      let rem = spanLen[idx] - 1;
+      spanStart[idx] = s + 1;
+      spanLen[idx] = rem;
+      if (rem == 2) {
+        tops[2] = tops[2] - 1;
+        b2[tops[1]] = idx;
+        tops[1] = tops[1] + 1;
+      }
+      return s;
+    }
+    return -1;
+  }
+  if (cac == 2) {
+    if (tops[1] > 0) {
+      tops[1] = tops[1] - 1;
+      let idx = b2[tops[1]];
+      let s = spanStart[idx];
+      spanLen[idx] = 0;
+      return s;
+    }
+    if (tops[2] > 0) {
+      let idx = b3[tops[2] - 1];
+      let s = spanStart[idx];
+      let rem = spanLen[idx] - 2;
+      spanStart[idx] = s + 2;
+      spanLen[idx] = rem;
+      if (rem == 2) {
+        tops[2] = tops[2] - 1;
+        b2[tops[1]] = idx;
+        tops[1] = tops[1] + 1;
+      } else if (rem == 1) {
+        tops[2] = tops[2] - 1;
+        b1[tops[0]] = idx;
+        tops[0] = tops[0] + 1;
+      }
+      return s;
+    }
+    return -1;
+  }
+  let k = tops[2] - 1;
+  while (k >= 0) {
+    let idx = b3[k];
+    if (spanLen[idx] >= cac) {
+      let s = spanStart[idx];
+      let rem = spanLen[idx] - cac;
+      spanStart[idx] = s + cac;
+      spanLen[idx] = rem;
+      if (rem < 3) {
+        tops[2] = tops[2] - 1;
+        b3[k] = b3[tops[2]];
+        if (rem == 2) {
+          b2[tops[1]] = idx;
+          tops[1] = tops[1] + 1;
+        } else if (rem == 1) {
+          b1[tops[0]] = idx;
+          tops[0] = tops[0] + 1;
+        }
+      }
+      return s;
+    }
+    k -= 1;
+  }
+  return -1;
+}
+
+@alloc(ManualScratch)
 export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
   if (fn.blkCount <= 0) return 0;
-  let inlined = 0;
+
+  // Pre-count exact instructions, values, and args to append across all inlineable call sites
+  // so we can recycle dead unlinked slots from earlier passes and grow SoA tables at most once.
+  let addInsts = 0;
+  let addVals = 0;
+  let addArgs = 0;
+  let anyInlineable = false;
+  for (let bi = 0; bi < fn.blkCount; bi += 1) {
+    let regEff = fn.regEffectMask[fn.blkRegionId[bi]] if fn.blkRegionId[bi] >= 0 else fn.effectMask;
+    let ii = fn.blkFirstInst[bi];
+    while (ii >= 0) {
+      if ((fn.instOp[ii] as i32) == MIR_OP_CALL) {
+        let calleeIdx = fn.instExtra[ii];
+        if (calleeIdx >= 0 && calleeIdx < mod.fnCount) {
+          let callee = mod.getFunc(calleeIdx);
+          if (
+            canInlineCallee(fn, callee, mod) &&
+            (callee.effectMask & ~regEff) == 0 &&
+            (fn.instArgCount[ii] as i32) == callee.paramCount
+          ) {
+            anyInlineable = true;
+            let ci = callee.blkFirstInst[0];
+            while (ci >= 0) {
+              if ((callee.instOp[ci] as i32) != MIR_OP_NOP) {
+                addInsts += 1;
+                addArgs += callee.instArgCount[ci] as i32;
+                if (callee.instTy[ci] != TY_MIR_VOID) addVals += 1;
+              }
+              ci = callee.instNext[ci];
+            }
+          }
+        }
+      }
+      ii = fn.instNext[ii];
+    }
+  }
+  if (!anyInlineable) return 0;
+
+  let scMark = scratchMark();
+  let origInstCount = fn.instCount;
   let maxValOrig = fn.valCount;
+
+  // Harvest free instruction slots, free value slots, and free argPool slices from already-unlinked insts.
+  let freeInsts = scratchAlloc(((origInstCount + 1) as usize) * 4) as i32*;
+  let freeInstCnt = 0;
+  let freeSpanStart = scratchAlloc(((origInstCount + 1) as usize) * 4) as i32*;
+  let freeSpanLen = scratchAlloc(((origInstCount + 1) as usize) * 4) as i32*;
+  let freeSpanCnt = 0;
+  for (let u = 0; u < origInstCount; u += 1) {
+    if (fn.instBlockId[u] < 0) {
+      freeInsts[freeInstCnt] = u;
+      freeInstCnt += 1;
+      let uac = fn.instArgCount[u] as i32;
+      if (uac > 0) {
+        let uas = fn.instArgStart[u];
+        if (uas >= 0 && uas + uac <= fn.argCount) {
+          freeSpanStart[freeSpanCnt] = uas;
+          freeSpanLen[freeSpanCnt] = uac;
+          freeSpanCnt += 1;
+        }
+        fn.instArgCount[u] = 0 as u16;
+      }
+    }
+  }
+
+  let freeVals = scratchAlloc(((maxValOrig + 1) as usize) * 4) as i32*;
+  let freeValCnt = 0;
+  if (addVals > 0 && fn.hasVerifyMeta == 0 && fn.hasUncertMeta == 0) {
+    let uses = mirComputeAllBlockUseCounts(fn);
+    for (let v = 0; v < maxValOrig; v += 1) {
+      if (fn.valIsParam[v] == 0u8 && uses[v] == 0) {
+        let di = fn.valDefInst[v];
+        if (di < 0 || di >= origInstCount || fn.instBlockId[di] < 0) {
+          freeVals[freeValCnt] = v;
+          freeValCnt += 1;
+        }
+      }
+    }
+  }
+
+  // Bucket free arg spans and compute exact argPool overflow via simulation on scratch copy.
+  let b1 = scratchAlloc(((freeSpanCnt + 1) as usize) * 4) as i32*;
+  let b2 = scratchAlloc(((freeSpanCnt + 1) as usize) * 4) as i32*;
+  let b3 = scratchAlloc(((freeSpanCnt + 1) as usize) * 4) as i32*;
+  let tops = scratchAlloc(12 as usize) as i32*;
+  tops[0] = 0;
+  tops[1] = 0;
+  tops[2] = 0;
+  for (let si = 0; si < freeSpanCnt; si += 1) {
+    let sl = freeSpanLen[si];
+    if (sl == 1) {
+      b1[tops[0]] = si;
+      tops[0] = tops[0] + 1;
+    } else if (sl == 2) {
+      b2[tops[1]] = si;
+      tops[1] = tops[1] + 1;
+    } else if (sl >= 3) {
+      b3[tops[2]] = si;
+      tops[2] = tops[2] + 1;
+    }
+  }
+
+  let needExtraArgs = 0;
+  if (addArgs > 0) {
+    if (freeSpanCnt == 0) {
+      needExtraArgs = addArgs;
+    } else {
+      let simScMark = scratchMark();
+      let simStart = scratchAlloc(((freeSpanCnt + 1) as usize) * 4) as i32*;
+      let simLen = scratchAlloc(((freeSpanCnt + 1) as usize) * 4) as i32*;
+      let simB1 = scratchAlloc(((freeSpanCnt + 1) as usize) * 4) as i32*;
+      let simB2 = scratchAlloc(((freeSpanCnt + 1) as usize) * 4) as i32*;
+      let simB3 = scratchAlloc(((freeSpanCnt + 1) as usize) * 4) as i32*;
+      let simTops = scratchAlloc(12 as usize) as i32*;
+      for (let si = 0; si < freeSpanCnt; si += 1) {
+        simStart[si] = freeSpanStart[si];
+        simLen[si] = freeSpanLen[si];
+      }
+      for (let k = 0; k < tops[0]; k += 1) simB1[k] = b1[k];
+      for (let k = 0; k < tops[1]; k += 1) simB2[k] = b2[k];
+      for (let k = 0; k < tops[2]; k += 1) simB3[k] = b3[k];
+      simTops[0] = tops[0];
+      simTops[1] = tops[1];
+      simTops[2] = tops[2];
+      for (let bi = 0; bi < fn.blkCount; bi += 1) {
+        let regEff = fn.regEffectMask[fn.blkRegionId[bi]] if fn.blkRegionId[bi] >= 0 else fn.effectMask;
+        let ii = fn.blkFirstInst[bi];
+        while (ii >= 0) {
+          if ((fn.instOp[ii] as i32) == MIR_OP_CALL) {
+            let calleeIdx = fn.instExtra[ii];
+            if (calleeIdx >= 0 && calleeIdx < mod.fnCount) {
+              let callee = mod.getFunc(calleeIdx);
+              if (
+                canInlineCallee(fn, callee, mod) &&
+                (callee.effectMask & ~regEff) == 0 &&
+                (fn.instArgCount[ii] as i32) == callee.paramCount
+              ) {
+                let ci = callee.blkFirstInst[0];
+                while (ci >= 0) {
+                  if ((callee.instOp[ci] as i32) != MIR_OP_NOP) {
+                    let cac = callee.instArgCount[ci] as i32;
+                    if (cac > 0 && tryAllocFreeArgSpan(cac, simStart, simLen, simB1, simB2, simB3, simTops) < 0) {
+                      needExtraArgs += cac;
+                    }
+                  }
+                  ci = callee.instNext[ci];
+                }
+              }
+            }
+          }
+          ii = fn.instNext[ii];
+        }
+      }
+      scratchReset(simScMark);
+    }
+  }
+
+  let needExtraInsts = addInsts - freeInstCnt;
+  let needExtraVals = addVals - freeValCnt;
+  if (needExtraInsts > 0) fn.ensureInstCapExact(fn.instCount + needExtraInsts);
+  if (needExtraVals > 0) fn.ensureValCapExact(fn.valCount + needExtraVals);
+  if (needExtraArgs > 0) fn.ensureArgCapExact(fn.argCount + needExtraArgs);
+
+  let freeInstPos = 0;
+  let freeValPos = 0;
+  let inlined = 0;
   let valMap = mirInitValMap(maxValOrig);
   let replacedAny = false;
 
@@ -264,11 +533,11 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
         continue;
       }
 
-      let callLoc = fn.instLocId[ii];
+      let callLoc = fn.getInstLocId(ii);
       let callDst = fn.instDstVal[ii];
       let callAs0 = fn.instArgStart[ii];
 
-      let cValMap = alloc(((callee.valCount + 1) as usize) * 4) as i32*;
+      let cValMap = scratchAlloc(((callee.valCount + 1) as usize) * 4) as i32*;
       for (let v = 0; v <= callee.valCount; v += 1) cValMap[v] = -1;
       for (let p = 0; p < callee.paramCount; p += 1) {
         cValMap[callee.paramValStart + p] = fn.argPool[callAs0 + p];
@@ -283,33 +552,73 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
           let cflags = callee.instFlags[ci] as i32;
           let cextra = callee.instExtra[ci];
           let cimm = callee.instImm64[ci];
-          let cloc = callee.instLocId[ci];
+          let cloc = callee.getInstLocId(ci);
           let newLoc = mod.addLoc(mod.locFileId[cloc], mod.locLine[cloc], mod.locCol[cloc], callLoc) if cloc > 0 else callLoc;
           let cac = callee.instArgCount[ci] as i32;
           let cas0 = callee.instArgStart[ci];
-          let newArgStart = fn.argCount;
-          for (let ai = 0; ai < cac; ai += 1) {
-            let oldAv = callee.argPool[cas0 + ai];
-            let mapped = cValMap[oldAv] if (oldAv >= 0 && oldAv < callee.valCount) else oldAv;
-            fn.pushArg(mapped);
+          let newArgStart = 0;
+          if (cac > 0) {
+            let reusedArg = tryAllocFreeArgSpan(cac, freeSpanStart, freeSpanLen, b1, b2, b3, tops);
+            if (reusedArg >= 0) {
+              newArgStart = reusedArg;
+              for (let ai = 0; ai < cac; ai += 1) {
+                let oldAv = callee.argPool[cas0 + ai];
+                let mapped = cValMap[oldAv] if (oldAv >= 0 && oldAv < callee.valCount) else oldAv;
+                fn.argPool[reusedArg + ai] = mapped;
+              }
+            } else {
+              newArgStart = fn.argCount;
+              for (let ai = 0; ai < cac; ai += 1) {
+                let oldAv = callee.argPool[cas0 + ai];
+                let mapped = cValMap[oldAv] if (oldAv >= 0 && oldAv < callee.valCount) else oldAv;
+                fn.pushArg(mapped);
+              }
+            }
           }
-          let nIdx = fn.instCount;
-          fn.ensureInstCap(nIdx + 1);
+          let nIdx = 0;
+          if (freeInstPos < freeInstCnt) {
+            nIdx = freeInsts[freeInstPos];
+            freeInstPos += 1;
+            let oldDeadDst = fn.instDstVal[nIdx];
+            if (oldDeadDst >= 0 && oldDeadDst < fn.valCount && fn.valDefInst[oldDeadDst] == nIdx) {
+              fn.valDefInst[oldDeadDst] = -1;
+            }
+          } else {
+            nIdx = fn.instCount;
+            fn.ensureInstCap(nIdx + 1);
+            fn.instCount = nIdx + 1;
+          }
           let nDst = -1;
           if (cty != TY_MIR_VOID) {
-            nDst = fn.valCount;
-            fn.ensureValCap(nDst + 1);
+            if (freeValPos < freeValCnt) {
+              nDst = freeVals[freeValPos];
+              freeValPos += 1;
+            } else {
+              nDst = fn.valCount;
+              fn.ensureValCap(nDst + 1);
+              fn.valCount = nDst + 1;
+            }
             let oldDst = callee.instDstVal[ci];
             fn.valTy[nDst] = cty;
             fn.valDefInst[nDst] = nIdx;
             fn.valDefBlock[nDst] = bi;
             fn.valIsParam[nDst] = 0u8;
-            fn.valAliasRegion[nDst] = callee.valAliasRegion[oldDst] if oldDst >= 0 else 0;
-            fn.valAddrSpace[nDst] = callee.valAddrSpace[oldDst] if oldDst >= 0 else 0u8;
-            fn.valUniformity[nDst] = callee.valUniformity[oldDst] if oldDst >= 0 else 0u8;
-            fn.valSecLabel[nDst] = callee.valSecLabel[oldDst] if oldDst >= 0 else 0u8;
-            fn.valFlags[nDst] = callee.valFlags[oldDst] if oldDst >= 0 else 0;
-            fn.valCount = nDst + 1;
+            if (oldDst >= 0 && callee.hasValMeta != 0) {
+              fn.setValMetaAll(
+                nDst,
+                callee.getValAliasRegion(oldDst),
+                callee.getValAddrSpace(oldDst),
+                callee.getValUniformity(oldDst),
+                callee.getValSecLabel(oldDst),
+                callee.getValFlags(oldDst)
+              );
+            } else if (fn.hasValMeta != 0) {
+              fn.valAliasRegion[nDst] = 0;
+              fn.valAddrSpace[nDst] = 0u8;
+              fn.valUniformity[nDst] = 0u8;
+              fn.valSecLabel[nDst] = 0u8;
+              fn.valFlags[nDst] = 0;
+            }
             if (oldDst >= 0 && oldDst < callee.valCount) cValMap[oldDst] = nDst;
           }
           fn.instOp[nIdx] = cop as u16;
@@ -319,7 +628,7 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
           fn.instArgStart[nIdx] = newArgStart;
           fn.instArgCount[nIdx] = cac as u16;
           fn.instExtra[nIdx] = cextra;
-          fn.instLocId[nIdx] = newLoc;
+          fn.setInstLocId(nIdx, newLoc);
           fn.instImm64[nIdx] = cimm;
           fn.instBlockId[nIdx] = bi;
           let prev = fn.instPrev[ii];
@@ -329,7 +638,6 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
           else fn.blkFirstInst[bi] = nIdx;
           fn.instPrev[ii] = nIdx;
           fn.blkInstCount[bi] += 1;
-          fn.instCount = nIdx + 1;
         }
         ci = callee.instNext[ci];
       }
@@ -354,5 +662,6 @@ export function mirRunInline(mod: MirModule, fn: MirFunc): i32 {
     for (let v = 0; v < maxValOrig; v += 1) fullMap[v] = valMap[v];
     mirReplaceAllUses(fn, fullMap);
   }
+  scratchReset(scMark);
   return inlined;
 }

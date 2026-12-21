@@ -366,6 +366,7 @@ function stepAction(
   return -1;
 }
 
+@alloc(ManualScratch)
 export function glrStepToken(
   tblPtr: usize,
   arenaPtr: CstArena,
@@ -407,9 +408,9 @@ export function glrStepToken(
     }
   }
 
-  let nextHeadPtr = alloc(8) as usize*;
+  let nextHeadPtr = scratchAlloc(8) as usize*;
   nextHeadPtr[0] = 0;
-  let reduceHeadPtr = alloc(8) as usize*;
+  let reduceHeadPtr = scratchAlloc(8) as usize*;
   reduceHeadPtr[0] = startHead;
 
   while (reduceHeadPtr[0] != 0 && reduceSteps < 4096) {

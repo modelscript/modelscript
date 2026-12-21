@@ -238,14 +238,12 @@ class MacroPass {
           return this.cloneAstMacroSubst(be, null, depth + 1);
         }
         let rn = makeIdent(b.newPtr, b.newLen, src.line, src.col);
-        rn.endLine = src.endLine;
-        rn.endCol = src.endCol;
+        rn.endSpan = src.endSpan;
         rn.fileId = src.fileId;
         return rn;
       }
       let id = makeIdent(src.namePtr, src.nameLen, src.line, src.col);
-      id.endLine = src.endLine;
-      id.endCol = src.endCol;
+      id.endSpan = src.endSpan;
       id.fileId = src.fileId;
       return id;
     }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
 import { copyBytes } from "@modelscript/std/mem/bytes";
-import { alloc } from "@modelscript/std/mem/arena";
+import { alloc, scratchAlloc, scratchMark, scratchReset } from "@modelscript/std/mem/arena";
 import {
   AstNode,
   CONTRACT_DECREASES,
@@ -219,6 +219,7 @@ export extend CstLoweringContext {
     swLoop.right = swLoopBody;
     return swLoop;
   }
+  @alloc(ManualScratch)
   lowerStmtCst(id: i32): AstNode? {
     if (id < 0) return null;
     let k = this.node(id).kind;
@@ -460,7 +461,8 @@ export extend CstLoweringContext {
           nameBuf[np] = '0' as u8;
           np += 1;
         } else {
-          let rev = alloc(12) as u8*;
+          let scMark = scratchMark();
+          let rev = scratchAlloc(12) as u8*;
           let rc = 0;
           while (v > 0) {
             rev[rc] = (('0' as i32) + (v % 10)) as u8;
@@ -472,6 +474,7 @@ export extend CstLoweringContext {
             nameBuf[np] = rev[rc];
             np += 1;
           }
+          scratchReset(scMark);
         }
         nameBuf[np] = 0 as u8;
         let ln = 1;
@@ -600,7 +603,8 @@ export extend CstLoweringContext {
           swNameBuf[swNameLen] = '0' as u8;
           swNameLen += 1;
         } else {
-          let tmpDigits = alloc(12) as u8*;
+          let scMark = scratchMark();
+          let tmpDigits = scratchAlloc(12) as u8*;
           let dc = 0;
           let v = swId;
           while (v > 0) {
@@ -613,6 +617,7 @@ export extend CstLoweringContext {
             swNameBuf[swNameLen] = tmpDigits[dc];
             swNameLen += 1;
           }
+          scratchReset(scMark);
         }
         swNameBuf[swNameLen] = 0u8;
         let swNamePtr = swNameBuf as usize;

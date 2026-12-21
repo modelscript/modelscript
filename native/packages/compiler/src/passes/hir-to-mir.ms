@@ -3,7 +3,14 @@
 // Zero generics; lowers every post-check HIR NodeKind into strictly-typed
 // REG_SEQ MIR with stack-slotted locals, explicit coercions, SSA block params
 // for short-circuit && / || and ternaries, LocTable entries, and SHA-256 hashes.
-import { alloc } from "@modelscript/std/mem/arena";
+import {
+  alloc,
+  scratchAlloc,
+  scratchMark,
+  scratchMarkPool,
+  scratchReset,
+  scratchResetPool,
+} from "@modelscript/std/mem/arena";
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { String } from "@modelscript/std/text/string";
@@ -256,6 +263,31 @@ import {
 const MAX_LOOP_STACK: i32 = 64;
 const MAX_LABEL_ENTRIES: i32 = 256;
 
+function evalConstF64(node: AstNode?): f64 {
+  if (node == null) return 0.0;
+  let n: AstNode? = node;
+  while (n != null && n.kind == NodeKind.Cast) n = n.left;
+  if (n == null) return 0.0;
+  if (n.kind == NodeKind.Float) return n.getFloatVal();
+  if (n.kind == NodeKind.Int) {
+    let iv = n.intVal64 if n.intVal64 != (0 as i64) else (n.intVal as i64);
+    return iv as f64;
+  }
+  if (n.kind == NodeKind.Unary) {
+    if (n.op == TK_MINUS) return -evalConstF64(n.left);
+    if (n.op == TK_PLUS) return evalConstF64(n.left);
+  }
+  if (n.kind == NodeKind.Binary) {
+    let l = evalConstF64(n.left);
+    let r = evalConstF64(n.right);
+    if (n.op == TK_PLUS) return l + r;
+    if (n.op == TK_MINUS) return l - r;
+    if (n.op == TK_STAR) return l * r;
+    if (n.op == TK_SLASH) return l / r;
+  }
+  return evalConstI64(n, 0) as f64;
+}
+
 class HirToMirLowerer {
   mod: MirModule;
   ctx: CheckContext;
@@ -284,6 +316,7 @@ class HirToMirLowerer {
   // Per-function local slot ValIds & MirTypes
   localSlotVals: i32*;
   localMirTys: i32*;
+  localSlotCap: i32;
   maxLocal: i32;
 
   // Loop break/continue target stack
@@ -303,6 +336,11 @@ class HirToMirLowerer {
   callArgBuf: i32*;
   callArgCap: i32;
   curFnRetValSize: i32;
+  stagingFn: MirFunc;
+  lastLocFileId: i32;
+  lastLocLine: i32;
+  lastLocCol: i32;
+  lastLocId: i32;
 
   constructor(mod: MirModule, ctx: CheckContext, prog: AstNode) {
     this.mod = mod;
@@ -314,9 +352,14 @@ class HirToMirLowerer {
     this.propCount = 0;
     this.annPtrAddr = 0;
     this.annCount = 0;
-    let dummyFn = new MirFunc(-1, "" as usize, 0, TY_MIR_VOID, TY_MIR_VOID, LINK_INTERNAL, CC_DEFAULT, EFF_ALL);
-    this.fn = dummyFn;
-    this.bld = new MirBuilder(mod, dummyFn);
+    let stagingFn = new MirFunc(-1, "" as usize, 0, TY_MIR_VOID, TY_MIR_VOID, LINK_INTERNAL, CC_DEFAULT, EFF_ALL);
+    this.stagingFn = stagingFn;
+    this.fn = stagingFn;
+    this.bld = new MirBuilder(mod, stagingFn);
+    this.lastLocFileId = -1;
+    this.lastLocLine = -1;
+    this.lastLocCol = -1;
+    this.lastLocId = 0;
 
     this.structCount = ctx.structCount;
     this.structMirTys = alloc(((ctx.structCount + 1) as usize) * 4) as i32*;
@@ -329,6 +372,7 @@ class HirToMirLowerer {
 
     this.localSlotVals = 0 as i32*;
     this.localMirTys = 0 as i32*;
+    this.localSlotCap = 0;
     this.maxLocal = -1;
 
     this.loopLblPtr = alloc((MAX_LOOP_STACK as usize) * sizeof(usize)) as usize*;
@@ -435,9 +479,17 @@ class HirToMirLowerer {
   }
 
   private nodeLoc(n: AstNode?): i32 {
-    if (n == null) return 0;
+    if (!gEmitMirLocs || n == null) return 0;
     if (n.line <= 0 && n.fileId <= 0) return 0;
-    return this.mod.addLoc(n.fileId, n.line, n.col, -1);
+    if (n.fileId == this.lastLocFileId && n.line == this.lastLocLine && n.col == this.lastLocCol) {
+      return this.lastLocId;
+    }
+    let id = this.mod.addLoc(n.fileId, n.line, n.col, -1);
+    this.lastLocFileId = n.fileId;
+    this.lastLocLine = n.line;
+    this.lastLocCol = n.col;
+    this.lastLocId = id;
+    return id;
   }
 
   private emitConstZero(ty: i32, locId: i32): i32 {
@@ -689,12 +741,16 @@ class HirToMirLowerer {
     }
   }
 
+  @alloc(ManualScratch)
   lowerModuleDecls(): void {
     let mod = this.mod;
     let ctx = this.ctx;
+    let declScMark = scratchMark();
+    let stgPool1Mark = scratchMarkPool(1);
+    this.stagingFn.usePool1 = true;
 
     // 1. Register structs in canonical `st.id` order (ctx.firstStruct is prepend-ordered!).
-    let orderedStructs = alloc(((this.structCount + 1) as usize) * sizeof(usize)) as usize*;
+    let orderedStructs = scratchAlloc(((this.structCount + 1) as usize) * sizeof(usize)) as usize*;
     for (let i = 0; i <= this.structCount; i += 1) orderedStructs[i] = 0;
     let stPtr = ctx.firstStruct;
     while (stPtr != 0) {
@@ -748,9 +804,9 @@ class HirToMirLowerer {
     this.strOffsets = alloc(((sc + 1) as usize) * 4) as i32*;
     this.strCanonIds = alloc(((sc + 1) as usize) * 4) as i32*;
     this.strCanonOffsets = alloc(((sc + 1) as usize) * 4) as i32*;
-    let uniqPtr = alloc(((sc + 1) as usize) * sizeof(usize)) as usize*;
-    let uniqLen = alloc(((sc + 1) as usize) * 4) as i32*;
-    let uniqOff = alloc(((sc + 1) as usize) * 4) as i32*;
+    let uniqPtr = scratchAlloc(((sc + 1) as usize) * sizeof(usize)) as usize*;
+    let uniqLen = scratchAlloc(((sc + 1) as usize) * 4) as i32*;
+    let uniqOff = scratchAlloc(((sc + 1) as usize) * 4) as i32*;
     let uniqCount = 0;
     let si = 0;
     sPtr = ctx.firstStr;
@@ -811,7 +867,7 @@ class HirToMirLowerer {
 
     // 3. Register globals (ordered by globalIdx)
     let gCount = ctx.globalCount;
-    let gArr = alloc(((gCount + 1) as usize) * sizeof(usize)) as usize*;
+    let gArr = scratchAlloc(((gCount + 1) as usize) * sizeof(usize)) as usize*;
     for (let i = 0; i <= gCount; i += 1) gArr[i] = 0;
     let gPtr = ctx.firstGlobal;
     while (gPtr != 0) {
@@ -833,31 +889,8 @@ class HirToMirLowerer {
           let rn: AstNode? = gn.right;
           while (rn != null && rn.kind == NodeKind.Cast) rn = rn.left;
           if (gTy == TY_MIR_F64 || gTy == TY_MIR_F32) {
-            if (rn != null) {
-              if (rn.kind == NodeKind.Float) {
-                initKind = 2;
-                initBits = f64ToBits(rn.floatVal);
-              } else if (rn.kind == NodeKind.Int) {
-                initKind = 2;
-                let iv = rn.intVal64 if rn.intVal64 != (0 as i64) else (rn.intVal as i64);
-                initBits = f64ToBits(iv as f64);
-              } else if (rn.kind == NodeKind.Unary && rn.op == TK_MINUS && rn.left != null) {
-                let dl: AstNode? = rn.left;
-                while (dl != null && dl.kind == NodeKind.Cast) dl = dl.left;
-                if (dl != null && dl.kind == NodeKind.Float) {
-                  initKind = 2;
-                  initBits = f64ToBits(-dl.floatVal);
-                } else if (dl != null && dl.kind == NodeKind.Int) {
-                  initKind = 2;
-                  let iv = dl.intVal64 if dl.intVal64 != (0 as i64) else (dl.intVal as i64);
-                  initBits = f64ToBits(-(iv as f64));
-                }
-              }
-            }
-            if (initKind == 0) {
-              initKind = 2;
-              initBits = f64ToBits(evalConstI64(gn.right, 0) as f64);
-            }
+            initKind = 2;
+            initBits = f64ToBits(evalConstF64(gn.right));
           } else if (gTy == TY_MIR_I64 || gTy == TY_MIR_U64) {
             initKind = 1;
             initBits = evalConstI64(gn.right, 0);
@@ -866,7 +899,7 @@ class HirToMirLowerer {
             initBits = this.findCanonStrOffset(rn.resolvedIdx) as i64;
           } else if (rn != null && rn.kind == NodeKind.Float) {
             initKind = 2;
-            initBits = f64ToBits(rn.floatVal);
+            initBits = rn.intVal64;
           } else {
             initKind = 1;
             initBits = evalConstI32(gn.right, 0) as i64;
@@ -880,7 +913,7 @@ class HirToMirLowerer {
 
     // 4. Pre-register all functions in exact wasmIdx order so MIR_OP_CALL indices match 1:1.
     let totalFns = ctx.importCount + ctx.defFnCount;
-    let fnArr = alloc(((totalFns + 1) as usize) * sizeof(usize)) as usize*;
+    let fnArr = scratchAlloc(((totalFns + 1) as usize) * sizeof(usize)) as usize*;
     for (let i = 0; i <= totalFns; i += 1) fnArr[i] = 0;
     let fiPtr = ctx.firstFn;
     while (fiPtr != 0) {
@@ -987,14 +1020,17 @@ class HirToMirLowerer {
         mfn.impModPtr = mPtr;
         mfn.impModLen = mLen;
       }
-      let mb = new MirBuilder(mod, mfn);
-      for (let pi = 0; pi < fi.paramCount; pi += 1) {
-        let pMir = mod.tyExtra[pStart + pi];
-        let pVal = mb.addFuncParam(pMir);
-        if (fnIsSecret) {
-          mfn.valSecLabel[pVal] = SEC_SECRET as u8;
-        } else if (fnIsConstTime && !mod.isPtrType(pMir)) {
-          mfn.valSecLabel[pVal] = SEC_SECRET as u8;
+      if (fi.paramCount > 0) {
+        mfn.ensureValCapExact(fi.paramCount);
+        this.bld.resetFor(mfn);
+        for (let pi = 0; pi < fi.paramCount; pi += 1) {
+          let pMir = mod.tyExtra[pStart + pi];
+          let pVal = this.bld.addFuncParam(pMir);
+          if (fnIsSecret) {
+            mfn.setValSecLabel(pVal, SEC_SECRET as u8);
+          } else if (fnIsConstTime && !mod.isPtrType(pMir)) {
+            mfn.setValSecLabel(pVal, SEC_SECRET as u8);
+          }
         }
       }
       mod.addFunc(mfn);
@@ -1019,6 +1055,9 @@ class HirToMirLowerer {
       this.emitSymGetterFunc("__ms_ann_ptr" as usize, 12, this.annPtrAddr as i64);
       this.emitSymGetterFunc("__ms_ann_count" as usize, 14, this.annCount as i64);
     }
+    this.stagingFn.resetPool1Backing();
+    scratchResetPool(1, stgPool1Mark);
+    scratchReset(declScMark);
   }
 
   private emitSymGetterFunc(namePtr: usize, nameLen: i32, val: i64): void {
@@ -1032,13 +1071,14 @@ class HirToMirLowerer {
     gb.setTermRet(entryBlk, cv);
     mod.addFunc(gfn);
     mirAnalyzeFunc(gfn);
-    computeFuncCanonicalHash(mod, gfn);
   }
 
   private lowerFunctionBody(mfn: MirFunc, fi: FunctionInfo, decl: AstNode): void {
-    this.fn = mfn;
-    let bld = new MirBuilder(this.mod, mfn);
-    this.bld = bld;
+    let stg = this.stagingFn;
+    stg.resetForReuse(mfn);
+    this.fn = stg;
+    let bld = this.bld;
+    bld.resetFor(stg);
     this.loopDepth = 0;
     this.lblCount = 0;
     this.curFnRetValSize = decl.intVal64 as i32;
@@ -1057,14 +1097,19 @@ class HirToMirLowerer {
 
     let slotCount = this.maxLocal + 1;
     if (slotCount < 0) slotCount = 0;
-    this.localSlotVals = alloc(((slotCount + 1) as usize) * 4) as i32*;
-    this.localMirTys = alloc(((slotCount + 1) as usize) * 4) as i32*;
+    if (slotCount + 1 > this.localSlotCap) {
+      let nc = this.localSlotCap * 2 if this.localSlotCap > 0 else 64;
+      while (nc < slotCount + 1) nc = nc * 2;
+      this.localSlotVals = alloc((nc as usize) * 4) as i32*;
+      this.localMirTys = alloc((nc as usize) * 4) as i32*;
+      this.localSlotCap = nc;
+    }
     for (let i = 0; i < slotCount; i += 1) {
       this.localSlotVals[i] = -1;
       this.localMirTys[i] = TY_MIR_VOID;
     }
     for (let pi = 0; pi < fi.paramCount && pi < slotCount; pi += 1) {
-      this.localMirTys[pi] = mfn.valTy[mfn.paramValStart + pi];
+      this.localMirTys[pi] = stg.valTy[stg.paramValStart + pi];
     }
     p = decl.firstChild;
     while (p != null) {
@@ -1085,27 +1130,28 @@ class HirToMirLowerer {
 
     // Store entry params into their stack slots.
     for (let pi = 0; pi < fi.paramCount && pi < slotCount; pi += 1) {
-      let pv = mfn.paramValStart + pi;
+      let pv = stg.paramValStart + pi;
       bld.appendInst2(MIR_OP_STACK_STORE, TY_MIR_VOID, 0, 0, 0 as i64, fnLoc, this.localSlotVals[pi], pv);
     }
 
     this.lowerStmt(decl.right);
 
     // Ensure every block has a terminator (dead merge blocks get unreachable).
-    for (let bi = 0; bi < mfn.blkCount; bi += 1) {
+    for (let bi = 0; bi < stg.blkCount; bi += 1) {
       if (!bld.blockIsTerminated(bi)) {
-        if (bi == bld.curBlock && mfn.retTy == TY_MIR_VOID) {
+        if (bi == bld.curBlock && stg.retTy == TY_MIR_VOID) {
           bld.setTermRet(bi, -1);
-        } else if (mfn.retTy == TY_MIR_VOID) {
+        } else if (stg.retTy == TY_MIR_VOID) {
           bld.setTermRet(bi, -1);
         } else {
           bld.setTermUnreachable(bi);
         }
       }
     }
+    mfn.copyCompactFrom(stg);
+    this.fn = mfn;
     if (entryBlk < 0) return;
     mirAnalyzeFunc(mfn);
-    computeFuncCanonicalHash(this.mod, mfn);
   }
 
   private lowerStmt(stmt: AstNode?): void {
@@ -1496,7 +1542,7 @@ class HirToMirLowerer {
       }
       case NodeKind.Float: {
         let ft = TY_MIR_F32 if dstTy == TY_MIR_F32 else TY_MIR_F64;
-        let bits = f64ToBits(expr.floatVal);
+        let bits = expr.intVal64;
         let v = bld.appendInst0(MIR_OP_CONST_FLOAT, ft, 0, 0, bits, locId);
         return this.emitCoerce(v, ft, dstTy, locId) if dstTy != ft && dstTy != TY_MIR_VOID else v;
       }
@@ -1640,43 +1686,7 @@ class HirToMirLowerer {
       case NodeKind.RecordLit:
       case NodeKind.ArrayLit: {
         if (k == NodeKind.RecordLit && getWasmGcNative() && dstTy >= 0 && dstTy < this.mod.tyCount && this.mod.tyKind[dstTy] == MIR_TY_GCREF) {
-          let sIdx = this.mod.tyExtraStart[dstTy];
-          let fs = this.mod.structFieldStart[sIdx];
-          let fc = this.mod.structFieldCount[sIdx];
-          let argVals = alloc(((fc + 1) as usize) * 4) as i32*;
-          for (let fi = 0; fi < fc; fi += 1) {
-            let fieldIdx = fs + fi;
-            let fTy = this.mod.fieldTy[fieldIdx];
-            let fOff = this.mod.fieldOffset[fieldIdx];
-            let fNamePtr = this.mod.fieldNamePtr[fieldIdx];
-            let fNameLen = this.mod.fieldNameLen[fieldIdx];
-            let matched: AstNode? = null;
-            let prop = expr.firstChild;
-            while (prop != null) {
-              if (prop.kind == NodeKind.Prop && prop.right != null) {
-                if (
-                  (fNameLen > 0 && prop.nameLen == fNameLen && bytesSliceEqual(prop.namePtr, prop.nameLen, fNamePtr, fNameLen)) ||
-                  prop.resolvedIdx == fOff
-                ) {
-                  matched = prop.right;
-                  break;
-                }
-              }
-              prop = prop.next;
-            }
-            if (matched != null) {
-              if (matched.kind == NodeKind.Null && this.mod.tyKind[fTy] == MIR_TY_GCREF) {
-                argVals[fi] = bld.appendInst0(MIR_OP_CONST_NULL, fTy, 0, 0, 0 as i64, locId);
-              } else {
-                let pv = this.lowerExpr(matched);
-                if (bld.blockIsTerminated(bld.curBlock)) return -1;
-                argVals[fi] = this.emitCoerce(pv, this.exprMirTy(pv), fTy, locId);
-              }
-            } else {
-              argVals[fi] = this.emitConstZero(fTy, locId);
-            }
-          }
-          return bld.appendInstN(MIR_OP_GC_NEW, dstTy, 0, sIdx, 0 as i64, locId, argVals, fc);
+          return this.lowerGcRecordLit(expr, dstTy, locId);
         }
         let sz = expr.resolvedIdx if expr.resolvedIdx > 0 else (8 if k == NodeKind.RecordLit else 4);
         let slotKind: i64 = (1 as i64) if (k == NodeKind.RecordLit && expr.op == 1) else (2 as i64);
@@ -2087,21 +2097,75 @@ class HirToMirLowerer {
     return this.bld.appendInst2(mop, ty, iFlags, 0, 0 as i64, locId, lhsV, rhsV);
   }
 
-  private lowerCall(expr: AstNode, dstTy: i32, locId: i32): i32 {
+  @alloc(ManualScratch)
+  private lowerGcRecordLit(expr: AstNode, dstTy: i32, locId: i32): i32 {
     let bld = this.bld;
-    let mod = this.mod;
-    let calleeIdx = expr.resolvedIdx;
+    let sIdx = this.mod.tyExtraStart[dstTy];
+    let fs = this.mod.structFieldStart[sIdx];
+    let fc = this.mod.structFieldCount[sIdx];
+    let scMark = scratchMark();
+    let argVals = scratchAlloc(((fc + 1) as usize) * 4) as i32*;
+    for (let fi = 0; fi < fc; fi += 1) {
+      let fieldIdx = fs + fi;
+      let fTy = this.mod.fieldTy[fieldIdx];
+      let fOff = this.mod.fieldOffset[fieldIdx];
+      let fNamePtr = this.mod.fieldNamePtr[fieldIdx];
+      let fNameLen = this.mod.fieldNameLen[fieldIdx];
+      let matched: AstNode? = null;
+      let prop = expr.firstChild;
+      while (prop != null) {
+        if (prop.kind == NodeKind.Prop && prop.right != null) {
+          if (
+            (fNameLen > 0 && prop.nameLen == fNameLen && bytesSliceEqual(prop.namePtr, prop.nameLen, fNamePtr, fNameLen)) ||
+            prop.resolvedIdx == fOff
+          ) {
+            matched = prop.right;
+            break;
+          }
+        }
+        prop = prop.next;
+      }
+      if (matched != null) {
+        if (matched.kind == NodeKind.Null && this.mod.tyKind[fTy] == MIR_TY_GCREF) {
+          argVals[fi] = bld.appendInst0(MIR_OP_CONST_NULL, fTy, 0, 0, 0 as i64, locId);
+        } else {
+          let pv = this.lowerExpr(matched);
+          if (bld.blockIsTerminated(bld.curBlock)) {
+            scratchReset(scMark);
+            return -1;
+          }
+          argVals[fi] = this.emitCoerce(pv, this.exprMirTy(pv), fTy, locId);
+        }
+      } else {
+        argVals[fi] = this.emitConstZero(fTy, locId);
+      }
+    }
+    let res = bld.appendInstN(MIR_OP_GC_NEW, dstTy, 0, sIdx, 0 as i64, locId, argVals, fc);
+    scratchReset(scMark);
+    return res;
+  }
 
-    // Lower argument expressions into a local array (re-entrancy safe via scratch copy).
+  @alloc(ManualScratch)
+  private lowerCall(expr: AstNode, dstTy: i32, locId: i32): i32 {
     let argc = 0;
     let a = expr.firstChild;
     while (a != null) {
       argc += 1;
       a = a.next;
     }
-    let args = alloc(((argc + 1) as usize) * 4) as i32*;
+    let scMark = scratchMark();
+    let args = scratchAlloc(((argc + 1) as usize) * 4) as i32*;
+    let res = this.lowerCallWithArgs(expr, dstTy, locId, args, argc);
+    scratchReset(scMark);
+    return res;
+  }
+
+  private lowerCallWithArgs(expr: AstNode, dstTy: i32, locId: i32, args: i32*, argc: i32): i32 {
+    let bld = this.bld;
+    let mod = this.mod;
+    let calleeIdx = expr.resolvedIdx;
     let ai = 0;
-    a = expr.firstChild;
+    let a = expr.firstChild;
     while (a != null) {
       if (calleeIdx == BUILTIN_THREAD_SPAWN && ai == 0 && a.kind == NodeKind.Ident) {
         args[ai] = bld.appendInst0(MIR_OP_FN_ADDR, TY_MIR_I32, 0, a.resolvedIdx, a.resolvedIdx as i64, locId);
@@ -2283,6 +2347,12 @@ class HirToMirLowerer {
     }
     return bld.appendInstN(MIR_OP_BUILTIN, dstTy, 0, calleeIdx, 0 as i64, locId, args, argc);
   }
+}
+
+let gEmitMirLocs: bool = true;
+
+export function setEmitMirLocs(enabled: bool): void {
+  gEmitMirLocs = enabled;
 }
 
 export function lowerHirToMir(prog: AstNode, ctx: CheckContext): MirModule {

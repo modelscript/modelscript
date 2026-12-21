@@ -72,7 +72,7 @@ export function optimizeMir(
     }
     mirRunFuncDce(mod, fn);
     mirAnalyzeFunc(fn);
-    computeFuncCanonicalHash(mod, fn);
+    fn.canonicalSha256 = "";
     if (verifyEachPass && !verifyPass(mod, "dce" as u8*, errOut)) return 1;
   }
 
